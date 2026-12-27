@@ -1,5 +1,6 @@
 import type { FeedChannel } from "../api/generated/contract/FeedChannel";
 import { nextFeedCache, QUOTE_TIER_PRIORITY, StreamCache } from "./hub";
+import { streamKeptLive, watchKeptLive } from "./keptLive";
 import { keptWhileHidden, type HubEvent, type HubFrame, type HubLinkState, type QuoteTier, type StreamId, type StreamRef, type SubscribeOptions, TAB_HEARTBEAT_MS, type TabMessage, type TicketReply, type WorkerMessage, streamId } from "./protocol";
 
 export interface WorkerLink {
@@ -84,6 +85,9 @@ export class HubFeed {
     page.every(() => {
       if (!this.gone) this.postState();
     }, TAB_HEARTBEAT_MS);
+    watchKeptLive(() => {
+      if (!this.page.visible()) this.postState();
+    });
     this.timeHidden();
     this.postState();
   }
@@ -199,7 +203,7 @@ export class HubFeed {
 
   private clearCache(keepBackground = false): void {
     for (const want of this.wants.values()) {
-      if (keepBackground && keptWhileHidden(want.ref.channel)) continue;
+      if (keepBackground && (keptWhileHidden(want.ref.channel) || streamKeptLive(want.ref))) continue;
       want.subscribed = false;
       want.rejected = null;
       want.link = null;
@@ -230,11 +234,8 @@ export class HubFeed {
         tiers[id] = want.tier;
       }
     }
-    if (tiers !== undefined) {
-      this.worker.post({ type: "state", visible, wants, tiers });
-    } else {
-      this.worker.post({ type: "state", visible, wants });
-    }
+    const kept = visible ? [] : wants.filter(streamKeptLive).map(streamId);
+    this.worker.post({ type: "state", visible, wants, ...(tiers !== undefined ? { tiers } : {}), ...(kept.length > 0 ? { kept } : {}) });
   }
 
   private onWorker(message: WorkerMessage): void {

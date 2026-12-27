@@ -4,7 +4,7 @@ import type { Accepts } from "./accepts";
 import { applyChanges, type CodeChange } from "./change";
 import { ASSIGN_OPS, blockEnd, codeCalls, codeLines, continuesBlock, definedNames, isBlankLine, isCode, isStatement, lineAt, targetsOf, tokenize, userNames } from "./lexer";
 import { freshName } from "./names";
-import { drawCalls, labelChange, plotCalls, quoted } from "./plots";
+import { alertCalls, drawCalls, labelChange, plotCalls, quoted, type PlotCall } from "./plots";
 
 export interface CodeSelection {
   readonly from: number;
@@ -36,15 +36,17 @@ function planned(source: string, kind: SnippetPlan["kind"], changes: readonly Co
 
 const targetStarts = (source: string): Set<number> => new Set(codeLines(source).flatMap((line) => targetsOf(line).map((token) => token.from)));
 
-function relabelled(snippet: string, source: string): string {
-  const taken = new Set(drawCalls(source).map((drawn) => drawn.label));
-  const labels = drawCalls(snippet).flatMap((plot) => {
+function relabelledBy(callsOf: (code: string) => PlotCall[], snippet: string, source: string): string {
+  const taken = new Set(callsOf(source).map((drawn) => drawn.label));
+  const labels = callsOf(snippet).flatMap((plot) => {
     const label = freshName(plot.label, taken);
     taken.add(label);
     return label === plot.label ? [] : [labelChange(plot, label)];
   });
   return applyChanges(snippet, labels);
 }
+
+const relabelled = (snippet: string, source: string) => relabelledBy(alertCalls, relabelledBy(drawCalls, snippet, source), source);
 
 function renamedVariables(snippet: string, source: string): string {
   const tokens = tokenize(snippet).filter(isCode);
@@ -65,7 +67,7 @@ function plotLine(expression: string, ko: string, condition: boolean): string {
   return `plot(${condition ? `1 if ${expression} else 0` : expression}, ${quoted(ko)})`;
 }
 
-const DRAWS: ReadonlySet<string> = new Set(["plot", "mark", "fill", "background", "bar_color", "number"]);
+const DRAWS: ReadonlySet<string> = new Set(["plot", "mark", "fill", "background", "bar_color", "number", "alert"]);
 
 function lineSnippet(entry: DictionaryEntry): string {
   if (entry.kind === "recipe") return entry.insert;

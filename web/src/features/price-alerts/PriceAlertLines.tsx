@@ -86,7 +86,7 @@ export function PriceAlertLines({ ctl, symbol, kind, axisWidth }: Props) {
         if (top === null || top < 0 || top > place.paneHeight) return null;
         const rate = rateFromLast(price, last);
         const side: AlertSide = isWaiting(alert) && last !== null ? sideFrom(price, last) ?? alert.side : alert.side;
-        const lit = ringing.some((entry) => entry.alert.id === alert.id);
+        const lit = ringing.some((entry) => entry.kind === "price" && entry.alert.id === alert.id);
         const style: LineStyle = { top, "--pa-near": String(rate === null ? NEAR_FLOOR : Math.max(NEAR_FLOOR, 1 - Math.abs(rate) * NEAR_PER_PERCENT)) };
         return (
           <div

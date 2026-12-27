@@ -168,6 +168,7 @@ const MINE: LibraryEntry = {
     paints: [],
     numbers: [],
     symbols: [],
+    alerts: [],
     frames: [],
     series: ["close"],
     place: "own",

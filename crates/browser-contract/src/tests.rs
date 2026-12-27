@@ -190,8 +190,12 @@ fn websocket_message_json_shape() {
         ),
         (ServerMessage::FeedLink { sub: "f0".into(), live: false, at: UnixSeconds(9) }, json!({"type": "feed_link", "sub": "f0", "live": false, "at": 9})),
         (
-            ServerMessage::Confirmed { sub: "c0".into(), seq: 8, bar },
+            ServerMessage::Confirmed { sub: "c0".into(), seq: 8, bar, incomplete: false },
             json!({"type": "confirmed", "sub": "c0", "seq": 8, "bar": {"t": 1_794_182_400, "o": 1.0, "h": 2.0, "l": 1.0, "c": 2.0, "v": 3}}),
+        ),
+        (
+            ServerMessage::Confirmed { sub: "c0".into(), seq: 8, bar, incomplete: true },
+            json!({"type": "confirmed", "sub": "c0", "seq": 8, "bar": {"t": 1_794_182_400, "o": 1.0, "h": 2.0, "l": 1.0, "c": 2.0, "v": 3}, "incomplete": true}),
         ),
         (
             ServerMessage::Reload { sub: "c0".into(), seq: 9, reason: ReloadReason::GapFilled, from: Some(UnixSeconds(4)) },

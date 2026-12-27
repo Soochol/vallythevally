@@ -29,6 +29,8 @@ import { formatPrice } from "../lib/format";
 import { isIndexCode, minutePeriodMinutes, PERIOD_LABEL, symbolSub } from "../lib/symbol";
 import { venueLabel } from "../lib/venue";
 import { type ShownRejection, shownRejection } from "../feed/shownRejection";
+import { keepSeriesLive } from "../feed/keptLive";
+import { seriesReadByAlerts } from "./indicators/alertJudge";
 import { preservesTickReplay } from "../features/tick-replay/scope";
 import { copyDisplayBars, displayLength, type FetchPage, filterRegularHistory, type History } from "./barFeed";
 import { type JumpAnchor, type JumpOutcome } from "./barJump";
@@ -442,6 +444,10 @@ export class ChartController {
         isPercentScale: () => this.view !== null && shownScale(this.view.settings) === "percent",
         period: () => this.period(),
         regularHoursOnly: () => this.regularIntradayFilterActive(),
+        alertHits: (hits) => {
+          const shown = hits.filter((hit) => this.judgesBar(hit.t));
+          if (shown.length > 0) deps.onIndicatorAlerts?.(shown);
+        },
         candlesOnTop: () => this.view?.settings.candlesOnTop ?? false,
         scalePriceOnly: () => this.view?.settings.scalePriceOnly ?? false,
         priceAxisGeometry: () => this.axisSizer.priceAxisGeometry(),
@@ -586,6 +592,10 @@ export class ChartController {
         reloadCoverFrom: () => this.timeTravel.reloadCoverFrom(),
         live: (h, bar) => this.onRealtime(h, bar, "live"),
         confirmed: (h, bar) => this.onRealtime(h, bar, "confirmed"),
+        closing: (bar) => {
+          if (this.judgesBar(bar.t)) this.indicators.noteBarEnded(bar.t);
+        },
+        closed: (_history, bar) => this.onBarClosed(bar),
         subError: (code) => {
           this.lastSubError = code;
           this.syncNotice();
@@ -1177,6 +1187,7 @@ export class ChartController {
     this.extremeTags.dispose();
     this.legend.dispose();
     this.chart.remove();
+    keepSeriesLive(this, []);
   }
 
   attach(factory: ExtensionFactory): () => void {
@@ -1516,14 +1527,7 @@ export class ChartController {
       this.realtimeSeen = true;
       return;
     }
-    if (
-      this.regularIntradayFilterActive() &&
-      !isRegularHoursBar(
-        bar.t,
-        minutePeriodMinutes(this.view!.period) ?? 1,
-        tradingHoursForTime(bar.t, useServerCalendarStore.getState().tradingHours),
-      )
-    ) {
+    if (this.outsideRegularView(bar.t)) {
       this.realtimeSeen = true;
       return;
     }
@@ -1561,6 +1565,23 @@ export class ChartController {
     }
     if (!awaitingKeep) this.refreshReady();
     if (!tail && prevLen === 0 && this.bars.length > 0 && !awaitingKeep) this.notifyViewport();
+  }
+
+  private outsideRegularView(t: UnixSeconds): boolean {
+    return this.regularIntradayFilterActive() && !isRegularHoursBar(
+      t,
+      minutePeriodMinutes(this.view!.period) ?? 1,
+      tradingHoursForTime(t, useServerCalendarStore.getState().tradingHours),
+    );
+  }
+
+  private judgesBar(t: UnixSeconds): boolean {
+    return !this.savedMode.active && !this.tickReplay.isActive() && !this.timeTravel.isCutoffBlockingRealtime() && !this.outsideRegularView(t);
+  }
+
+  private onBarClosed(bar: Bar): void {
+    const view = this.view;
+    if (view && this.judgesBar(bar.t)) this.indicators.judgeClosedBar({ symbol: view.symbol, venue: view.venue, period: view.period }, bar.t);
   }
 
   private onConnection(): void {
@@ -1629,8 +1650,7 @@ export class ChartController {
     if (!renderChanged && !microChanged) return;
     this.microFeedsActive = microFeedsActive;
     if (renderChanged) this.legendScheduler.setActive(active);
-    if (!microFeedsActive) this.stopMicroFeeds();
-    else this.syncMicroFeeds();
+    this.syncMicroFeeds();
   }
   private reportCorner(): void {
     const width = this.chart.priceScale("right").width();
@@ -1754,7 +1774,10 @@ export class ChartController {
   }
 
   private syncMicroFeeds(): void {
-    this.microFeeds.sync(this.view, this.microFeedsActive, this.feed.activeDate === null && !this.tickReplay.isActive());
+    const live = this.feed.activeDate === null && !this.tickReplay.isActive();
+    this.microFeeds.sync(this.view, this.microFeedsActive, live);
+    const view = live ? this.view : null;
+    keepSeriesLive(this, view ? seriesReadByAlerts(chartIndicators(view.settings, view.period, !isIndexCode(view.symbol)), this.seriesKey(view)) : []);
   }
 
   private syncCompare(): void {

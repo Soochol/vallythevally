@@ -37,10 +37,14 @@ import { useSimilarHotkeys } from "./features/similar/useSimilarHotkeys";
 import { useArrangementKeys } from "./features/workspace/useArrangementKeys";
 import { useWorkspaceTabGuard } from "./features/workspace/useWorkspaceTabGuard";
 import { useOpenFromAddress } from "./features/useOpenFromAddress";
-import { useCell } from "./stores/layout";
+import { useCell, useLayoutStore } from "./stores/layout";
 import { useIsVisitor, usePersistStore } from "./stores/persist";
 import { followEtfAlertsInOtherTabs, useEtfAlertsStore } from "./stores/etfAlerts";
+import { followIndicatorAlertsInOtherTabs, useIndicatorAlertsStore } from "./stores/indicatorAlerts";
 import { followPriceAlertsInOtherTabs, usePriceAlertsStore } from "./stores/priceAlerts";
+import { useCustomIndicators } from "./stores/customIndicators";
+import { anyIndicatorAlertOn, useAnyIndicatorAlertOn } from "./features/price-alerts/indicatorAlertsOn";
+import { useRingingStore } from "./features/price-alerts/ringing";
 import { useSelectionStore } from "./stores/selection";
 import { keepChosenClipsReady } from "./stores/eventSound";
 import { useUiStore } from "./stores/ui";
@@ -66,13 +70,15 @@ setIndicatorCodeOpener((indicatorId, reveal) => {
 });
 const LazyCodeSplit = lazy(() => loadScreenPart(() => import("./features/custom-indicator/CodeSplit")).then((module) => ({ default: module.CodeSplit })));
 const LazyPriceAlertHost = lazy(() => loadScreenPart(() => import("./features/price-alerts/PriceAlertHost")).then((module) => ({ default: module.PriceAlertHost })));
+const LazyIndicatorAlertHost = lazy(() => loadScreenPart(() => import("./features/price-alerts/IndicatorAlertHost")).then((module) => ({ default: module.IndicatorAlertHost })));
+const LazyAlertBanner = lazy(() => loadScreenPart(() => import("./features/price-alerts/AlertBanner")).then((module) => ({ default: module.AlertBanner })));
 const LazyEtfAlertHost = lazy(() => loadScreenPart(() => import("./features/price-alerts/EtfAlertHost")).then((module) => ({ default: module.EtfAlertHost })));
 const LazyChatWindow = lazy(() => loadScreenPart(() => import("./features/community/ChatWindow")).then((module) => ({ default: module.ChatWindow })));
 const LazyImportantNoticeBanner = lazy(() => loadScreenPart(() => import("./features/community/ImportantNoticeBanner")).then((module) => ({ default: module.ImportantNoticeBanner })));
 
 const isAnySoundEnabled = (): boolean => {
   const { orderSettings, tradeHighlight, sounds } = useUiStore.getState().prefs;
-  return orderSettings.sound || isTradeHighlightSoundEnabled(tradeHighlight) || (sounds.priceAlert && usePriceAlertsStore.getState().alerts.length > 0);
+  return orderSettings.sound || isTradeHighlightSoundEnabled(tradeHighlight) || (sounds.priceAlert && (usePriceAlertsStore.getState().alerts.length > 0 || anyIndicatorAlertOn(useLayoutStore.getState().layout, useCustomIndicators.getState().entries)));
 };
 
 export function ChartRoute() {
@@ -110,7 +116,12 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
   const codeOpen = useCustomIndicatorPanel((s) => s.target !== null || (s.resume && !visitor));
   useEffect(() => followPriceAlertsInOtherTabs(), []);
   useEffect(() => followEtfAlertsInOtherTabs(), []);
+  useEffect(() => followIndicatorAlertsInOtherTabs(), []);
   const hasPriceAlerts = usePriceAlertsStore((s) => s.alerts.length > 0) && !visitor;
+  const indicatorAlertOn = useAnyIndicatorAlertOn();
+  const unannounced = useIndicatorAlertsStore((s) => s.unannounced.length > 0);
+  const hasIndicatorAlerts = (indicatorAlertOn || unannounced) && !visitor;
+  const ringing = useRingingStore((s) => s.queue.length > 0);
   const hasEtfAlerts = useEtfAlertsStore((s) => s.rules.length > 0) && !visitor;
   const shellBodyRef = useRef<HTMLDivElement>(null);
 
@@ -170,6 +181,20 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
         <ScreenPartBoundary>
           <Suspense fallback={null}>
             <LazyPriceAlertHost />
+          </Suspense>
+        </ScreenPartBoundary>
+      )}
+      {hasIndicatorAlerts && (
+        <ScreenPartBoundary>
+          <Suspense fallback={null}>
+            <LazyIndicatorAlertHost />
+          </Suspense>
+        </ScreenPartBoundary>
+      )}
+      {(hasPriceAlerts || hasIndicatorAlerts || ringing) && (
+        <ScreenPartBoundary>
+          <Suspense fallback={null}>
+            <LazyAlertBanner />
           </Suspense>
         </ScreenPartBoundary>
       )}

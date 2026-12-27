@@ -251,3 +251,12 @@ fn the_analysis_names_the_other_stocks_the_paints_and_the_numbers() {
     assert_eq!(indicator["paints"], json!([{"label": "g", "kind": "background", "at": {"line": 1, "col": 1, "endLine": 1, "endCol": 30}}, {"label": "c", "kind": "bar_color", "at": {"line": 2, "col": 1, "endLine": 2, "endCol": 40}}]));
     assert_eq!((indicator["numbers"][0]["label"].clone(), indicator["numbers"][0]["side"].clone()), (json!("n"), json!("below")));
 }
+
+#[test]
+fn the_analysis_lists_alerts_without_offering_them_as_outputs() {
+    let analysis = service::analyze_indicator("alert(close > open, \"a\")\n");
+    assert_eq!(analysis["ok"], json!(true), "{analysis}");
+    let indicator = &analysis["indicator"];
+    assert_eq!(indicator["alerts"], json!([{"label": "a", "at": {"line": 1, "col": 1, "endLine": 1, "endCol": 25}}]));
+    assert_eq!((indicator["marks"].clone(), indicator["choices"].clone(), indicator["place"].clone()), (json!([]), json!([]), json!("price")));
+}

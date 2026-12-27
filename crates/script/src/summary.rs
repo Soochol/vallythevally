@@ -348,7 +348,8 @@ pub fn summarize_indicator(indicator: &Indicator) -> Vec<SummaryLine> {
         };
         SummaryLine { line: number.span.start.line, text: format!("차트에 숫자: {}일 때 봉 {side}에 {} 값 「{}」", phrases.phrase(number.when), phrases.phrase(number.value), number.label) }
     });
-    let mut lines: Vec<SummaryLine> = plots.chain(marks).chain(fills).chain(paints).chain(numbers).collect();
+    let alerts = indicator.alerts.iter().map(|alert| SummaryLine { line: alert.span.start.line, text: format!("알림: {}일 때 「{}」", phrases.phrase(alert.when), alert.label) });
+    let mut lines: Vec<SummaryLine> = plots.chain(marks).chain(fills).chain(paints).chain(numbers).chain(alerts).collect();
     let mut room = limits::EXPANDED_NODES;
     lines.extend(indicator.steps.iter().filter_map(|step| {
         let name = step.name.as_deref()?;

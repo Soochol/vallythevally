@@ -1,5 +1,6 @@
 import type { BroadcastItem, InboxNotificationItem, InboxResponse } from "../../api/community";
 import type { EtfAlertRing } from "../../stores/etfAlerts";
+import type { IndicatorRing } from "../../stores/indicatorAlerts";
 import { isRung, isUnseen, type PriceAlert, type RungAlert } from "../../stores/priceAlerts";
 
 interface Base {
@@ -12,6 +13,7 @@ export type ReceivedAlert = Base &
   (
     | { readonly kind: "price"; readonly alert: RungAlert }
     | { readonly kind: "etf"; readonly ring: EtfAlertRing }
+    | { readonly kind: "indicator"; readonly ring: IndicatorRing }
     | { readonly kind: "replies"; readonly postId: string; readonly items: readonly [InboxNotificationItem, ...InboxNotificationItem[]] }
     | { readonly kind: "notification"; readonly item: InboxNotificationItem }
     | { readonly kind: "broadcast"; readonly item: BroadcastItem }
@@ -20,6 +22,7 @@ export type ReceivedAlert = Base &
 export interface AlertSources {
   readonly alerts: readonly PriceAlert[];
   readonly rings: readonly EtfAlertRing[];
+  readonly indicatorRings?: readonly IndicatorRing[];
   readonly inbox: InboxResponse | undefined;
 }
 
@@ -46,10 +49,11 @@ function inboxAlerts({ notifications, broadcasts }: InboxResponse): readonly Rec
   return [...replies, ...single, ...sent];
 }
 
-export function receivedAlerts({ alerts, rings, inbox }: AlertSources): readonly ReceivedAlert[] {
+export function receivedAlerts({ alerts, rings, indicatorRings = [], inbox }: AlertSources): readonly ReceivedAlert[] {
   const price = alerts.filter(isRung).map((alert): ReceivedAlert => ({ kind: "price", key: `price:${alert.id}`, atMs: alert.ring.atMs, unseen: isUnseen(alert), alert }));
   const etf = rings.map((ring): ReceivedAlert => ({ kind: "etf", key: `etf:${ring.id}`, atMs: ring.rungAtMs, unseen: !ring.seen, ring }));
-  return [...price, ...etf, ...(inbox ? inboxAlerts(inbox) : [])].sort((a, b) => b.atMs - a.atMs);
+  const indicator = indicatorRings.map((ring): ReceivedAlert => ({ kind: "indicator", key: `indicator:${ring.id}`, atMs: ring.atMs, unseen: !ring.seen, ring }));
+  return [...price, ...etf, ...indicator, ...(inbox ? inboxAlerts(inbox) : [])].sort((a, b) => b.atMs - a.atMs);
 }
 
 export const unseenCount = (items: readonly ReceivedAlert[]): number => items.filter((item) => item.unseen).length;

@@ -220,7 +220,7 @@ function peerRuntime() {
 }
 
 const peerBar = (i: number, close: number): BarTuple => [bars[i]![0], close, close, close, close, 1, Number.NaN];
-const scripted = (id: string, reads: string[]): EngineRequest => ({ id, script: { source: id, params: {}, materials: [], reads, lines: [{ id: "plot:x", shift: 0, candle: false, column: 0, color: null }] } });
+const scripted = (id: string, reads: string[]): EngineRequest => ({ id, script: { source: id, params: {}, materials: [], reads, lines: [{ id: "plot:x", shift: 0, candle: false, column: 0, color: null }], alerts: [] } });
 const peerFrames = (closes: number[]): Frames => ({ "000660": columns(closes.map((c, i) => peerBar(i, c))), "1W": columns([bars[0]!]) });
 
 test("상대 종목 틱은 읽는 엔진의 진행 중 봉만 다시 그리고, 안 읽는 엔진에는 그 자료가 가지 않는다", async () => {

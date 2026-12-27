@@ -1,9 +1,11 @@
-import type { BarsQuery, SeriesKey } from "../api/bars";
+import { type BarsQuery, type SeriesKey, seriesKeyId } from "../api/bars";
 import type { Bar } from "../api/generated/Bar";
 import type { BarsPage } from "../api/generated/BarsPage";
 import type { SubErrorCode } from "../api/generated/SubErrorCode";
 import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import { ApiRequestError } from "../api/http";
+import { wallNow } from "../api/serverClock";
+import { barEndsAt, sameBar, samePrices } from "../lib/barClose";
 import type { MarketSocketLike, SubEvent } from "../feed/marketSocket";
 import { FILL_PARTIAL_MS, MAX_FILL_PAGES, OLDER_PAGE_MAX, olderPageLimit } from "./olderCover";
 import { type TradingHoursByDate, tradingHoursForTime } from "../lib/marketSession";
@@ -153,6 +155,8 @@ export interface FeedListener {
   /** 실시간으로 현재 봉이 바뀌었다. bar의 t는 가진 봉의 마지막 t보다 이르지 않다. */
   live(history: History, bar: Bar): void;
   confirmed(history: History, bar: Bar): void;
+  closing?(bar: Bar): void;
+  closed?(history: History, bar: Bar): void;
   /** 구독이 거절되었다. 나중에 `subscribed`가 오면 null로 다시 부른다. */
   subError(code: SubErrorCode | null): void;
 }
@@ -183,6 +187,10 @@ export class BarFeed {
   private olderFailed = false;
   private abort = new AbortController();
   private readonly olderWaiters = new Set<(failed: boolean) => void>();
+  private openedKeyId: string | null = null;
+  private openedAtMs = 0;
+  private readonly awaited = new Set<UnixSeconds>();
+  private readonly fired = new Set<UnixSeconds>();
 
   constructor(
     private readonly fetchPage: FetchPage,
@@ -194,11 +202,20 @@ export class BarFeed {
     this.unsubscribe?.();
     this.unsubscribe = null;
     this.key = key;
+    const keyId = seriesKeyId(key);
+    if (keyId !== this.openedKeyId) this.fired.clear();
+    this.openedKeyId = keyId;
     this.reload();
   }
 
   /** 같은 봉 열을 처음부터 다시 받는다. 구독은 그대로 둔다. */
   reload(): void {
+    this.openedAtMs = wallNow();
+    this.awaited.clear();
+    this.refetch();
+  }
+
+  private refetch(): void {
     const key = this.key;
     if (!key) return;
     this.abort.abort();
@@ -219,6 +236,8 @@ export class BarFeed {
         this.history = historyFromLatest(page);
         this.seqFloor = page.seq;
         this.listener.reset(this.history);
+        this.closeAwaitedIn(page.bars, gen);
+        if (gen !== this.generation) return;
         for (const m of buffered) {
           this.applyStream(m);
           if (gen !== this.generation) return;
@@ -306,6 +325,7 @@ export class BarFeed {
     this.history = null;
     this.buffer = null;
     this.olderFailed = false;
+    this.awaited.clear();
     this.abort.abort();
   }
 
@@ -406,22 +426,57 @@ export class BarFeed {
     if (this.seqFloor !== null && m.seq <= this.seqFloor) return;
     switch (m.type) {
       case "reload":
-        return this.reload();
+        return m.reason === "replaced" ? this.refetch() : this.reload();
       case "subscribed":
         if (m.current) this.applyLive(h, m.current);
         return;
       case "bar":
         return this.applyLive(h, m.bar);
-      case "confirmed": {
-        if (isOlderThanHeld(h, m.bar) && !isNewestClosed(h, m.bar)) return;
-        this.history = withConfirmed(h, m.bar);
-        return this.listener.confirmed(this.history, m.bar);
-      }
+      case "confirmed":
+        return this.applyConfirmed(h, m.bar, m.incomplete !== true);
       default: {
         const _exhaustive: never = m;
         return _exhaustive;
       }
     }
+  }
+
+  private applyConfirmed(h: History, b: Bar, complete: boolean): void {
+    const held = h.bars.findLast((bar) => bar.t === b.t);
+    if (isOlderThanHeld(h, b) && !isNewestClosed(h, b)) {
+      if (!complete || !this.awaited.has(b.t)) return;
+      if (held && samePrices(held, b)) return this.noteEnded(held, true);
+      return this.refetch();
+    }
+    const gen = this.generation;
+    if (!held || !sameBar(held, b)) {
+      this.history = withConfirmed(h, b);
+      this.listener.confirmed(this.history, b);
+      if (gen !== this.generation) return;
+    }
+    this.noteEnded(b, complete);
+  }
+
+  private closeAwaitedIn(bars: readonly Bar[], gen: number): void {
+    for (const t of [...this.awaited]) {
+      const bar = bars.findLast((held) => held.t === t);
+      if (bar) this.noteEnded(bar, true);
+      if (gen !== this.generation) return;
+    }
+  }
+
+  private noteEnded(bar: Bar, complete: boolean): void {
+    const { key, generation: gen } = this;
+    if (!key || !this.history || this.fired.has(bar.t) || barEndsAt(bar.t, key.period) * 1000 <= this.openedAtMs) return;
+    if (!this.awaited.has(bar.t)) {
+      this.awaited.add(bar.t);
+      this.listener.closing?.(bar);
+      if (gen !== this.generation) return;
+    }
+    if (!complete) return;
+    this.awaited.delete(bar.t);
+    this.fired.add(bar.t);
+    this.listener.closed?.(this.history, bar);
   }
 
   private applyLive(h: History, b: Bar): void {
@@ -436,6 +491,8 @@ export class BarFeed {
     const kept = withConfirmed(h, left);
     this.history = kept;
     this.listener.confirmed(kept, left);
+    if (gen !== this.generation) return;
+    this.noteEnded(left, false);
     if (gen !== this.generation) return;
     this.history = withLive(kept, b);
     this.listener.live(this.history, b);
@@ -454,8 +511,12 @@ export class BarFeed {
         const held = new Set(displayBars(h).map((bar) => bar.t));
         const missed = page.bars.some((bar) => bar.t > left.t && isOlderThanHeld(h, bar) && !held.has(bar.t));
         if (missed || !isNewestClosed(h, settled)) return this.reload();
-        this.history = withConfirmed(h, settled);
-        this.listener.confirmed(this.history, settled);
+        if (!sameBar(h.bars[h.bars.length - 1]!, settled)) {
+          this.history = withConfirmed(h, settled);
+          this.listener.confirmed(this.history, settled);
+          if (gen !== this.generation) return;
+        }
+        this.noteEnded(settled, true);
       },
       () => {},
     );

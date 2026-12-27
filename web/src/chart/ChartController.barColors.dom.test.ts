@@ -72,7 +72,7 @@ const MINE: LibraryEntry = {
   source: "",
   look: { plots: [], place: null },
   revision: 1,
-  definition: { name: "칠", source: "", params: [], plots: [], marks: [], fills: [], paints: [{ label: "급증", kind: "bar_color", at: SPAN }], numbers: [], series: ["close"], frames: [], symbols: [], place: "price", cloud: null, choices: [], unscreenable: null },
+  definition: { name: "칠", source: "", params: [], plots: [], marks: [], fills: [], paints: [{ label: "급증", kind: "bar_color", at: SPAN }], numbers: [], alerts: [], series: ["close"], frames: [], symbols: [], place: "price", cloud: null, choices: [], unscreenable: null },
 };
 
 const PAINTING: IndicatorConfig = {

@@ -234,6 +234,8 @@ function harness(
       olderLoading: () => { olderLoads++; },
       live: (h, b) => { last = h; events.push(`live ${b.t}:${b.c}`); },
       confirmed: (h, b) => { last = h; events.push(`confirmed ${b.t}:${b.c}`); },
+      closing: (b) => events.push(`closing ${b.t}:${b.c}`),
+      closed: (h, b) => { last = h; events.push(`closed ${b.t}:${b.c}`); },
       subError: (code) => events.push(`subError ${code}`),
     },
     socket,
@@ -1030,5 +1032,114 @@ describe("BarFeed fillOlder", () => {
     await vi.advanceTimersByTimeAsync(FILL_PARTIAL_MS * 2);
     expect(signals[2]!.aborted).toBe(true);
     expect(events).toEqual(["reset 500"]);
+  });
+});
+
+describe("BarFeed 끝난 봉 알림", () => {
+  afterEach(() => vi.useRealTimers());
+
+  const confirm = (seq: number, b: Bar, incomplete?: true): SubEvent => ({ type: "confirmed", sub: "s1", seq, bar: b, ...(incomplete ? { incomplete } : {}) });
+
+  async function opened(openedAtSec = 100) {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(openedAtSec * 1000);
+    const h = realtime();
+    h.feed.open(key("005930", "1m"));
+    h.calls[0]!.resolve(page([bar(0)], null, bar(60, 5)));
+    await h.flush();
+    h.events.length = 0;
+    return h;
+  }
+
+  test("완전한 봉은 closing과 closed가 한 번씩 이어서 온다", async () => {
+    const h = await opened();
+    h.push(confirm(1, bar(60, 6)));
+    h.push(confirm(2, bar(60, 6)));
+    expect(h.events).toEqual(["confirmed 60:6", "closing 60:6", "closed 60:6"]);
+  });
+
+  test("incomplete 뒤 같은 값이 오면 다시 그리지 않고 closed만 알린다", async () => {
+    const h = await opened();
+    h.push(confirm(1, bar(60, 6), true));
+    h.push({ type: "bar", sub: "s1", seq: 2, bar: bar(120, 7) });
+    h.push(confirm(3, bar(60, 6)));
+    expect(h.events).toEqual(["confirmed 60:6", "closing 60:6", "live 120:7", "closed 60:6"]);
+  });
+
+  test("incomplete 뒤 다른 값이 오면 고친 값으로 closed를 알린다", async () => {
+    const h = await opened();
+    h.push(confirm(1, bar(60, 6), true));
+    h.push(confirm(2, bar(60, 8)));
+    expect(h.events).toEqual(["confirmed 60:6", "closing 60:6", "confirmed 60:8", "closed 60:8"]);
+    expect(shown(h.history())).toEqual(["0:0", "60:8"]);
+  });
+
+  test("뒤 봉이 확정된 다음에 온 완전한 값도 t로 맞춰 closed를 알린다", async () => {
+    const h = await opened();
+    h.push(confirm(1, bar(60, 6), true));
+    h.push(confirm(2, bar(120, 7), true));
+    h.push(confirm(3, bar(60, 6)));
+    expect(h.events.filter((event) => event.startsWith("clos"))).toEqual(["closing 60:6", "closing 120:7", "closed 60:6"]);
+    expect(shown(h.history())).toEqual(["0:0", "60:6", "120:7"]);
+  });
+
+  test("replaced로 다시 받은 쪽에 기다리던 봉이 확정돼 있으면 closed를 알린다", async () => {
+    const h = await opened();
+    h.push(confirm(1, bar(60, 6), true));
+    h.push({ type: "reload", sub: "s1", seq: 2, reason: "replaced", from: 60 });
+    h.calls[1]!.resolve(page([bar(0), bar(60, 9)], null));
+    await h.flush();
+    expect(h.events).toEqual(["confirmed 60:6", "closing 60:6", "reset 2", "closed 60:9"]);
+  });
+
+  test.each([
+    ["resync", (h: Awaited<ReturnType<typeof opened>>) => h.push({ type: "resync" })],
+    ["다른 reload", (h: Awaited<ReturnType<typeof opened>>) => h.push({ type: "reload", sub: "s1", seq: 2, reason: "gap_filled", from: 60 })],
+    ["다시 받기", (h: Awaited<ReturnType<typeof opened>>) => h.feed.reload()],
+    ["다시 열기", (h: Awaited<ReturnType<typeof opened>>) => h.feed.open(key("005930", "1m"))],
+  ])("%s는 기다리던 봉을 버린다", async (_name, drop) => {
+    const h = await opened();
+    h.push(confirm(1, bar(60, 6), true));
+    drop(h);
+    h.calls[1]!.resolve(page([bar(0), bar(60, 6)], null));
+    await h.flush();
+    expect(h.events.filter((event) => event.startsWith("closed"))).toEqual([]);
+  });
+
+  test("같은 봉 열을 다시 받아도 closed는 t마다 한 번이다", async () => {
+    const h = await opened();
+    h.push(confirm(1, bar(60, 6)));
+    h.feed.reload();
+    h.calls[1]!.resolve(page([bar(0), bar(60, 6)], null));
+    await h.flush();
+    h.push(confirm(2, bar(60, 6)));
+    expect(h.events.filter((event) => event.startsWith("clos"))).toEqual(["closing 60:6", "closed 60:6"]);
+  });
+
+  test("열기 전에 끝난 봉은 알리지 않는다", async () => {
+    const h = await opened(500);
+    h.push(confirm(1, bar(60, 6)));
+    expect(h.events).toEqual(["confirmed 60:6"]);
+  });
+
+  test("끊긴 사이에 끝난 봉은 이어진 뒤 확정이 와도 알리지 않고, 그 뒤에 끝난 봉은 알린다", async () => {
+    const h = await opened();
+    vi.setSystemTime(130_000);
+    h.push({ type: "resync" });
+    h.calls[1]!.resolve(page([bar(0), bar(60, 6)], null, bar(120, 7)));
+    await h.flush();
+    h.push(confirm(1, bar(60, 6)));
+    vi.setSystemTime(182_000);
+    h.push(confirm(2, bar(120, 7)));
+    expect(h.events.filter((event) => event.startsWith("clos"))).toEqual(["closing 120:7", "closed 120:7"]);
+  });
+
+  test("확정 없이 다음 봉이 오면 앞 봉은 조회한 값을 받은 때에 closed다", async () => {
+    const h = await opened();
+    h.push({ type: "bar", sub: "s1", seq: 1, bar: bar(120, 8) });
+    expect(h.events).toEqual(["confirmed 60:5", "closing 60:5", "live 120:8"]);
+    h.calls[1]!.resolve(page([bar(0), bar(60, 5)], null, bar(120, 8)));
+    await h.flush();
+    expect(h.events.at(-1)).toBe("closed 60:5");
   });
 });

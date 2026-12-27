@@ -1,4 +1,5 @@
 import type { ApiRequestError } from "../api/http";
+import type { IndicatorAlertHit } from "./indicators/alertJudge";
 import type { Bar } from "../api/generated/Bar";
 import type { DayHistory } from "../api/generated/DayHistory";
 import type { InvestorNetSharesDay } from "../api/generated/InvestorNetSharesDay";
@@ -140,6 +141,7 @@ export interface ControllerDeps {
   onIndicatorSplit?: (indicatorId: string, insertAt: number) => void;
   onPriceIndicatorReorder?: (indicatorId: string, place: PriceReorderPlace) => void;
   onPanelStretch?: (stretches: Panel["stretch"][]) => void;
+  onIndicatorAlerts?: (hits: IndicatorAlertHit[]) => void;
   onCompareRemove?: (code: SymbolCode) => void;
   onCorner?: (corner: { width: number; height: number }) => void;
   onJumpBadge?: (state: JumpBadgeState | null) => void;

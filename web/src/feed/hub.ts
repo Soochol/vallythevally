@@ -44,6 +44,7 @@ interface Tab {
   visible: boolean;
   wants: Map<StreamId, StreamRef>;
   tiers: Map<StreamId, QuoteTier>;
+  kept: ReadonlySet<StreamId>;
   delivered: Map<StreamId, Cursor>;
   limitNotified: Set<StreamId>;
   seenAt: number;
@@ -100,18 +101,15 @@ function sameTiers(a: ReadonlyMap<StreamId, QuoteTier>, b: ReadonlyMap<StreamId,
   return true;
 }
 
-function activeWants(visible: boolean, wants: ReadonlyMap<StreamId, StreamRef>): Map<StreamId, StreamRef> {
-  if (visible) return new Map(wants);
-  const kept = new Map<StreamId, StreamRef>();
-  for (const [id, ref] of wants) {
-    if (keptWhileHidden(ref.channel)) kept.set(id, ref);
-  }
-  return kept;
+const receives = (tab: Pick<Tab, "visible" | "kept">, id: StreamId, ref: StreamRef): boolean => tab.visible || keptWhileHidden(ref.channel) || tab.kept.has(id);
+
+function activeWants(tab: Pick<Tab, "visible" | "wants" | "kept">): Map<StreamId, StreamRef> {
+  return new Map([...tab.wants].filter(([id, ref]) => receives(tab, id, ref)));
 }
 
 function tabWatches(tab: Tab, id: StreamId): boolean {
   const ref = tab.wants.get(id);
-  return ref !== undefined && (tab.visible || keptWhileHidden(ref.channel));
+  return ref !== undefined && receives(tab, id, ref);
 }
 
 const wireKey = (channel: string, venue: string, symbolId: number) => `${channel}|${venue}|#${symbolId}`;
@@ -386,7 +384,7 @@ export class FeedHub {
   receive(port: TabPort, message: TabMessage): void {
     switch (message.type) {
       case "state":
-        this.applyState(port, message.visible, message.wants, message.tiers);
+        this.applyState(port, message.visible, message.wants, message.tiers, message.kept);
         if (message.released) this.dropUnwantedLink();
         return;
       case "replay":
@@ -422,11 +420,12 @@ export class FeedHub {
     return count;
   }
 
-  private applyState(port: TabPort, visible: boolean, wants: readonly StreamRef[], tiers?: Readonly<Record<StreamId, QuoteTier>>): void {
+  private applyState(port: TabPort, visible: boolean, wants: readonly StreamRef[], tiers?: Readonly<Record<StreamId, QuoteTier>>, kept?: readonly StreamId[]): void {
     const tab = this.tabs.get(port) ?? {
       visible: false,
       wants: new Map<StreamId, StreamRef>(),
       tiers: new Map<StreamId, QuoteTier>(),
+      kept: new Set<StreamId>(),
       delivered: new Map<StreamId, Cursor>(),
       limitNotified: new Set<StreamId>(),
       seenAt: 0,
@@ -449,13 +448,15 @@ export class FeedHub {
         tab.limitNotified.delete(id);
       }
     }
-    const before = activeWants(tab.visible, tab.wants);
-    const after = activeWants(visible, next);
+    const before = activeWants(tab);
+    const nextKept = new Set(kept);
+    const after = activeWants({ visible, wants: next, kept: nextKept });
     const visibilityChanged = tab.visible !== visible;
     const tiersChanged = visible && !sameTiers(tab.tiers, nextTiers);
     tab.visible = visible;
     tab.wants = next;
     tab.tiers = nextTiers;
+    tab.kept = nextKept;
 
     const removed: StreamId[] = [];
     for (const id of before.keys()) if (!after.has(id)) removed.push(id);
@@ -522,7 +523,7 @@ export class FeedHub {
     const tab = this.tabs.get(port);
     if (!tab) return;
     this.tabs.delete(port);
-    const active = activeWants(tab.visible, tab.wants);
+    const active = activeWants(tab);
     if (active.size > 0) {
       for (const id of active.keys()) this.detachWatcher(id, true);
       this.rebalance();
@@ -574,7 +575,7 @@ export class FeedHub {
     const streamRanks = new Map<StreamId, number>();
     for (const tab of this.tabs.values()) {
       for (const [id, ref] of tab.wants) {
-        if (!tab.visible && !keptWhileHidden(ref.channel)) continue;
+        if (!receives(tab, id, ref)) continue;
         const baseRank = CHANNEL_QUOTA_PRIORITY[ref.channel];
         if (baseRank === null) continue;
         const rank = tab.visible

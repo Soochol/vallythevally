@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { formatPrice } from "../../lib/format";
 import { formatKstClock } from "../../lib/time";
 import { silenceAlerts } from "../../stores/alertSound";
+import { markIndicatorRingsSeen } from "../../stores/indicatorAlerts";
 import { useCell } from "../../stores/layout";
 import { markAlertsSeen } from "../../stores/priceAlerts";
 import { useSelectionStore } from "../../stores/selection";
@@ -12,7 +13,8 @@ import { useCurrentPage } from "../page-rail/currentPage";
 import { useSendSymbol } from "../pages/sendSymbol";
 import { useDocumentVisible } from "../workspace/windowVisibility";
 import { RUNG_TEXT } from "./alertText";
-import { clearRinging, type Ringing, useRingingStore } from "./ringing";
+import { indicatorDetail } from "./indicatorAlertText";
+import { clearRinging, type PriceRinging, type Ringing, useRingingStore } from "./ringing";
 import "./priceAlerts.css";
 
 const SHOWN_MS = 9_000;
@@ -20,7 +22,7 @@ const SPARK_WIDTH = 96;
 const SPARK_HEIGHT = 30;
 const SPARK_INSET = 4;
 
-function Spark({ alert, trail }: Ringing) {
+function Spark({ alert, trail }: PriceRinging) {
   const prices = trail.length > 1 ? trail : [alert.price, alert.ring.price];
   const low = Math.min(...prices, alert.price);
   const span = Math.max(...prices, alert.price) - low || 1;
@@ -33,6 +35,31 @@ function Spark({ alert, trail }: Ringing) {
       <path className="pa-spark-line" pathLength={1} d={line} />
       <circle className="pa-spark-dot" cx={xOf(prices.length - 1)} cy={yOf(prices.at(-1)!)} r={SPARK_INSET - 1} />
     </svg>
+  );
+}
+
+function subjectOf(ringing: Ringing): { readonly id: string; readonly code: string; readonly name: string } {
+  if (ringing.kind === "price") return ringing.alert;
+  const { id, symbol, name } = ringing.ring;
+  return { id, code: symbol, name };
+}
+
+function Text({ ringing, more }: { readonly ringing: Ringing; readonly more: number }) {
+  if (ringing.kind === "indicator") {
+    const { ring } = ringing;
+    return (
+      <div className="pa-isle-text">
+        <strong>{ring.name} <span className="pa-isle-price">{ring.label}</span></strong>
+        <span>{indicatorDetail(ring, more, formatKstClock(Math.floor(ring.atMs / 1_000)))}</span>
+      </div>
+    );
+  }
+  const { alert } = ringing;
+  return (
+    <div className="pa-isle-text">
+      <strong>{alert.name} <span className="pa-isle-price">{formatPrice(alert.price, false)}원 {RUNG_TEXT[alert.side]}</span></strong>
+      <span>{more > 0 ? `이어서 ${more}건 더 울림` : `현재가 ${formatPrice(alert.ring.price, false)}원, ${formatKstClock(Math.floor(alert.ring.atMs / 1_000))}`}</span>
+    </div>
   );
 }
 
@@ -65,24 +92,22 @@ export function AlertBanner() {
   }, [open]);
 
   if (latest === undefined) return null;
-  const { alert } = latest;
+  const { id, code, name } = subjectOf(latest);
   const more = queue.length - 1;
-  const onChart = onWorkspace && shownCode === alert.code;
+  const onChart = onWorkspace && shownCode === code;
   const confirm = () => {
     silenceAlerts();
-    markAlertsSeen(new Set(queue.map((ringing) => ringing.alert.id)));
+    markAlertsSeen(new Set(queue.flatMap((ringing) => (ringing.kind === "price" ? [ringing.alert.id] : []))));
+    markIndicatorRingsSeen(new Set(queue.flatMap((ringing) => (ringing.kind === "indicator" ? [ringing.ring.id] : []))));
     clearRinging();
-    if (!onChart) send({ code: alert.code, name: alert.name });
+    if (!onChart) send({ code, name });
   };
   return (
-    <div className="pa-isle phone:hidden" data-testid="price-alert-banner" data-side={alert.side}>
-      <div key={alert.id} role="alert" className="pa-isle-line">
-        <CompanyMark code={alert.code} name={alert.name} size="result" />
-        <div className="pa-isle-text">
-          <strong>{alert.name} <span className="pa-isle-price">{formatPrice(alert.price, false)}원 {RUNG_TEXT[alert.side]}</span></strong>
-          <span>{more > 0 ? `이어서 ${more}건 더 울림` : `현재가 ${formatPrice(alert.ring.price, false)}원, ${formatKstClock(Math.floor(alert.ring.atMs / 1_000))}`}</span>
-        </div>
-        <Spark {...latest} />
+    <div className="pa-isle phone:hidden" data-testid={latest.kind === "price" ? "price-alert-banner" : "indicator-alert-banner"} data-side={latest.kind === "price" ? latest.alert.side : "indicator"}>
+      <div key={id} role="alert" className="pa-isle-line">
+        <CompanyMark code={code} name={name} size="result" />
+        <Text ringing={latest} more={more} />
+        {latest.kind === "price" && <Spark {...latest} />}
         <button type="button" className="btn-primary" onClick={confirm}>{onChart ? "확인" : "차트 보기"}</button>
         <button type="button" className="icon-btn" aria-label="알림 닫기" onClick={() => { silenceAlerts(); clearRinging(); }}><CloseIcon /></button>
       </div>

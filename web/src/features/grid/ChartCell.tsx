@@ -27,6 +27,7 @@ import { useSimilarStore } from "../../stores/similar";
 import { useKeepDateOnPeriodChange, useUiStore, useVenue } from "../../stores/ui";
 import { DrawingOverlay } from "../drawings/DrawingOverlay";
 import { openIndicatorBubble, openLegendPop } from "../indicator-command/open";
+import { reportIndicatorHits } from "../price-alerts/reportIndicatorHits";
 import { codeTargetOf } from "../indicator-command/codeTarget";
 import { addMaLine, removeMaGroup, toggleMaGroup } from "../indicator-command/maActions";
 import { useCustomIndicatorPanel } from "../../stores/customIndicatorPanel";
@@ -106,6 +107,8 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
   const { settings: chartSettings, preview } = useShownSettings(cellId, cell.chartSettings);
   const ghost = useIndicatorGhost((s) => (s.current?.cellId === cellId ? s.current.config : null));
   const info = useSymbolInfo(cell.symbol).data;
+  const infoRef = useRef(info);
+  infoRef.current = info;
   const regularClosed = useSymbolRegularClosed(cell.symbol);
   const regularCalendarSupported = marketFeatureOn(useMarketSource(), "regularCalendarBars");
   const appVenue = useVenue();
@@ -162,6 +165,7 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
       onCorner: setCorner,
       onSource: setSource,
       onReplayGoCursor: setReplayGoCursor,
+      onIndicatorAlerts: (hits) => reportIndicatorHits(cellIdRef.current, (symbol) => (infoRef.current?.code === symbol ? infoRef.current.name : symbol), hits),
     });
     ctl.current = c;
     setVenueAnchor(c.venueAnchor);

@@ -3,7 +3,7 @@ import { beforeAll, expect, test } from "vitest";
 import init, * as wasm from "../../wasm/indicators/indicators.js";
 import initScript, * as script from "../../wasm/script/script.js";
 import type { IndicatorSpec } from "../../api/generated/IndicatorSpec";
-import { customOutputs } from "./custom";
+import { alertOutputs, customOutputs } from "./custom";
 import { materialsIn } from "./materials";
 import { Engines, type ScriptRuntime, type Wasm } from "./engines";
 import type { BarTuple, Columns, Created, EngineRequest, EngineResult, FromWorker, LineDraw, MaterialFeed, Point } from "./protocol";
@@ -42,7 +42,7 @@ function custom(id: string, source: string, params: Record<string, number> = {})
   const analysis = script.analyzeIndicator(source);
   if (!analysis.ok) throw new Error(analysis.diagnostics.map((d) => d.message).join(" "));
   const lines = customOutputs(analysis.indicator);
-  return { id, script: { source, params, lines, materials: materialsIn(analysis.indicator.series), reads: [...analysis.indicator.frames, ...analysis.indicator.symbols] } };
+  return { id, script: { source, params, lines, alerts: alertOutputs(analysis.indicator), materials: materialsIn(analysis.indicator.series), reads: [...analysis.indicator.frames, ...analysis.indicator.symbols] } };
 }
 
 const spec = (id: string, value: IndicatorSpec): EngineRequest => ({ id, spec: JSON.stringify(value) });

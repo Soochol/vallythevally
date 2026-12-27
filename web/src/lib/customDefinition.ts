@@ -1,4 +1,4 @@
-import type { ScriptChoice, ScriptFillSpec, ScriptMarkSpec, ScriptNumberSpec, ScriptPaintSpec, ScriptParamSpec, ScriptPlotSpec } from "../wasm/script/script.js";
+import type { ScriptAlertSpec, ScriptChoice, ScriptFillSpec, ScriptMarkSpec, ScriptNumberSpec, ScriptPaintSpec, ScriptParamSpec, ScriptPlotSpec } from "../wasm/script/script.js";
 
 export interface CustomDefinition {
   name: string;
@@ -9,6 +9,7 @@ export interface CustomDefinition {
   fills: ScriptFillSpec[];
   paints: ScriptPaintSpec[];
   numbers: ScriptNumberSpec[];
+  alerts: ScriptAlertSpec[];
   series: string[];
   frames: string[];
   symbols: string[];
