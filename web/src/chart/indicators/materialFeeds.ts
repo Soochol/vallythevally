@@ -22,7 +22,7 @@ import { type FeedMaterial, materialsOf, readCodes } from "./materials";
 import { alignedCloses, barWindow, completeFrameBars, frameBoundary, framePeriodOf, type FramePeriod, isLongerThan, periodSpan, sessionColumn, viCountColumn } from "./materialSeries";
 import type { Frames } from "./protocol";
 import { columnsOf, firstAtOrAfter, sameBar, sameBarListValues } from "./replayFuture";
-import { type BarLease, type BarSource, leaseBars, MAX_OLDER_PAGES } from "./sharedBars";
+import { type BarLease, type BarSource, leaseBars, MAX_OLDER_PAGES, OLDER_PAUSE_MS } from "./sharedBars";
 
 export interface MaterialFeedDeps {
   readonly fetchPage?: FetchPage;
@@ -52,6 +52,12 @@ interface IndexFeed {
   history: History | null;
   failed: boolean;
   pages: number;
+  pause: ReturnType<typeof setTimeout> | undefined;
+}
+
+function closeIndex({ feed, pause }: IndexFeed): void {
+  clearTimeout(pause);
+  feed.dispose();
 }
 
 interface Frame {
@@ -96,7 +102,7 @@ class Opened {
 
   close(): void {
     this.abort.abort();
-    for (const { feed } of this.indexes.values()) feed.dispose();
+    for (const held of this.indexes.values()) closeIndex(held);
     this.indexes.clear();
   }
 }
@@ -166,7 +172,7 @@ export class MaterialFeeds {
     const state = this.opened;
     const bars = this.host.bars();
     const specs = this.host.configs().flatMap((config) => (config.visible && isCustom(config.spec) ? [config.spec] : []));
-    this.syncReads(specs);
+    this.syncReads(specs, retry);
     if (state === null || bars.length === 0) return;
     const used = new Set(specs.flatMap(materialsOf));
     for (const [name, symbol] of INDEXES) this.syncIndex(state, name, symbol, used.has(name), retry);
@@ -236,7 +242,7 @@ export class MaterialFeeds {
     this.reads.clear();
   }
 
-  private syncReads(specs: readonly CustomSpec[]): void {
+  private syncReads(specs: readonly CustomSpec[], retry: boolean): void {
     const chart = this.opened?.key;
     const wanted = new Map<string, SeriesKey>();
     if (chart) {
@@ -254,6 +260,7 @@ export class MaterialFeeds {
     const first = this.host.bars()[0]?.t;
     for (const [code, key] of wanted) {
       const read = this.reads.get(code) ?? this.openRead(code, key);
+      if (retry) read.lease.resume();
       if (first !== undefined) read.lease.cover(coverFrom(code, first));
     }
   }
@@ -289,7 +296,7 @@ export class MaterialFeeds {
   private syncIndex(state: Opened, name: FeedMaterial, symbol: SymbolCode, wanted: boolean, retry: boolean): void {
     const held = state.indexes.get(name);
     if (!wanted) {
-      held?.feed.dispose();
+      if (held) closeIndex(held);
       state.indexes.delete(name);
     } else if (!held) {
       state.indexes.set(name, this.openIndex({ symbol, venue: null, period: state.key.period }));
@@ -330,7 +337,7 @@ export class MaterialFeeds {
       },
       this.deps.socket,
     );
-    const held: IndexFeed = { feed, history: null, failed: false, pages: 0 };
+    const held: IndexFeed = { feed, history: null, failed: false, pages: 0, pause: undefined };
     feed.open(key);
     return held;
   }
@@ -338,12 +345,18 @@ export class MaterialFeeds {
   private coverIndex(held: IndexFeed): void {
     const left = this.host.bars()[0]?.t;
     const first = held.history?.bars[0];
-    if (left === undefined || !first || held.failed || held.feed.filling) return;
+    if (left === undefined || !first || held.failed || held.feed.filling || held.pause !== undefined) return;
     if (first.t <= left || held.history!.nextBefore === null) {
       held.pages = 0;
     } else if (held.pages < MAX_OLDER_PAGES) {
       held.pages++;
       held.feed.needOlder();
+    } else {
+      held.pages = 0;
+      held.pause = setTimeout(() => {
+        held.pause = undefined;
+        this.coverIndex(held);
+      }, OLDER_PAUSE_MS);
     }
   }
 

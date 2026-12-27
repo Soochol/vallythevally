@@ -204,8 +204,9 @@ export class Engines {
     if (!held.reads.has(tick.symbol)) return null;
     held.engine.advanceSymbol?.(tick.symbol, tick.kind === "confirm", tick.bar);
     if (!held.current) return null;
+    const before = held.current.values;
     held.current.values = Array.from(held.engine.preview(...held.current.bar));
-    return this.tailDraws(held, held.current.values);
+    return this.tailDraws(held, held.current.values, before);
   }
 
   private step(period: Period, held: Held, kind: "preview" | "confirm", bar: EngineBar): LineDraw[] {
@@ -216,6 +217,7 @@ export class Engines {
       throw new Error(`이어지지 않는 봉입니다: ${t}`);
     }
     const values = Array.from(kind === "preview" ? held.engine.preview(...bar) : held.engine.pushConfirmed(...bar));
+    const before = held.current?.values ?? null;
     held.current = kind === "preview" ? { bar, values } : null;
     let regrid = false;
     if (!sameBar) {
@@ -226,16 +228,18 @@ export class Engines {
       }
     }
     held.up[held.times.length - 1] = bar[4] >= bar[1];
-    return this.tailDraws(held, values, regrid);
+    return this.tailDraws(held, values, before, regrid);
   }
 
-  private tailDraws(held: Held, values: number[], regrid = false): LineDraw[] {
+  private tailDraws(held: Held, values: number[], before: number[] | null, regrid = false): LineDraw[] {
     const index = held.times.length - 1;
     return held.lines.map((line, li): LineDraw => {
       if (regrid && line.shift > 0) return { op: "set", points: this.allPoints(held, li) };
       const color = held.color[li]!;
-      const point = this.pointAt(held, li, index, values[held.column[li]!]!, color === null ? undefined : values[color]!);
-      return point ? { op: "update", point } : { op: "none" };
+      const column = held.column[li]!;
+      const point = this.pointAt(held, li, index, values[column]!, color === null ? undefined : values[color]!);
+      if (point) return { op: "update", point };
+      return before && this.pointAt(held, li, index, before[column]!) ? { op: "set", points: this.allPoints(held, li) } : { op: "none" };
     });
   }
 

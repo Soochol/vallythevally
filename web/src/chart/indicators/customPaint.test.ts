@@ -212,3 +212,24 @@ test("5,000봉에서 세 가지를 모두 써도 보이는 범위만 찾아 그�
   expect([rects.length, texts.length]).toEqual([10, 21]);
   expect(f.lookups() - before).toBeLessThan(200);
 });
+
+const overlapping = (texts: readonly Text[]) => texts.flatMap((a, i) => texts.slice(i + 1)
+  .filter((b) => Math.abs(a.x - b.x) < ((a.text.length + b.text.length) * 6) / 2 && Math.abs(a.y - b.y) < 10)
+  .map((b) => `${a.text} x ${b.text}`));
+
+test("숫자는 같은 줄이 아닌 숫자와 두 봉 옆의 표시 이름과도 겹치지 않는다", () => {
+  const falling = Array.from({ length: 20 }, (_, i): Bar => ({ ...bar(i), h: 200 - i * 10, l: 0 }));
+  const stacked = fixture({ numbers: [{ label: "가", side: "above", at: SPAN }, { label: "나", side: "above", at: SPAN }] }, {
+    "number:가": numbers([[1, 70_100, true], [3, 69_900, true]]),
+    "number:나": numbers([[3, 71_200, true]]),
+  }, falling, 7).paint().texts;
+  expect(overlapping(stacked)).toEqual([]);
+  expect(stacked.length).toBeGreaterThan(0);
+
+  const beside = fixture({ marks: [{ label: "돌파", side: "above", at: SPAN }], numbers: [{ label: "값", side: "above", at: SPAN }] }, {
+    "number:값": numbers([[1, 70_100, true], [2, 70_200, true]]),
+    "mark:돌파": truth([[3, 1]]),
+  }, BARS, 7).paint().texts;
+  expect(overlapping(beside)).toEqual([]);
+  expect(beside.map(({ text }) => text)).toContain("돌파");
+});

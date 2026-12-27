@@ -6,6 +6,7 @@ import type { MarketSocketLike } from "../../feed/marketSocket";
 import { BarFeed, type FetchPage, type History } from "../barFeed";
 
 export const MAX_OLDER_PAGES = 20;
+export const OLDER_PAUSE_MS = 5_000;
 
 export interface BarSource {
   readonly fetchPage: FetchPage;
@@ -16,6 +17,7 @@ export interface BarLease {
   history(): History | null;
   unknownSymbol(): boolean;
   cover(from: UnixSeconds): void;
+  resume(): void;
   release(): void;
 }
 
@@ -30,6 +32,7 @@ class SharedBars {
   readonly holders = new Set<Holder>();
   private readonly feed: BarFeed;
   private retry: ReturnType<typeof setTimeout> | undefined;
+  private halted: (() => void) | null = null;
   private attempts = 0;
   private pages = 0;
 
@@ -81,7 +84,16 @@ class SharedBars {
     } else if (this.pages < MAX_OLDER_PAGES) {
       this.pages++;
       this.feed.needOlder();
+    } else {
+      this.pages = 0;
+      this.schedule(OLDER_PAUSE_MS, () => this.cover());
     }
+  }
+
+  resume(): void {
+    const run = this.halted;
+    this.halted = null;
+    run?.();
   }
 
   close(): void {
@@ -95,18 +107,26 @@ class SharedBars {
 
   private retryLater(error: ApiRequestError, run: () => void): void {
     const plan = nextQuoteRetryPlan(this.attempts, error, undefined, true);
-    if (!plan) return;
+    if (!plan) {
+      this.halted = run;
+      return;
+    }
     this.attempts++;
+    this.schedule(plan.delayMs, run);
+  }
+
+  private schedule(delayMs: number, run: () => void): void {
     this.stopRetry();
     this.retry = setTimeout(() => {
       this.retry = undefined;
       run();
-    }, plan.delayMs);
+    }, delayMs);
   }
 
   private stopRetry(): void {
     clearTimeout(this.retry);
     this.retry = undefined;
+    this.halted = null;
   }
 }
 
@@ -128,6 +148,7 @@ export function leaseBars(source: BarSource, key: SeriesKey, changed: () => void
       holder.from = from;
       shared.cover();
     },
+    resume: () => shared.resume(),
     release: () => {
       if (!shared.holders.delete(holder) || shared.holders.size > 0) return;
       shared.close();

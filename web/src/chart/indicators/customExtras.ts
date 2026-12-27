@@ -133,11 +133,18 @@ const sameMarks = (a: readonly BarMark[], b: readonly BarMark[]) =>
     return mark.t === other.t && mark.index === other.index && mark.price === other.price && mark.above === other.above && mark.level === other.level && mark.label === other.label && mark.color === other.color;
   }));
 
+interface Written {
+  readonly x: number;
+  readonly width: number;
+  readonly top: number;
+}
+
 type DrawTarget = Parameters<IPrimitivePaneRenderer["draw"]>[0];
 
 class BarMarkPrimitive implements ISeriesPrimitive<Time> {
   marks: readonly BarMark[] = [];
-  private rows: readonly (readonly BarMark[])[] = [];
+  private named: readonly (readonly BarMark[])[] = [];
+  private numbered: readonly (readonly BarMark[])[] = [];
   private depth = { above: 0, below: 0 };
   private attachment: SeriesAttachedParameter<Time> | null = null;
   private readonly widths = new Map<string, number>();
@@ -165,12 +172,14 @@ class BarMarkPrimitive implements ISeriesPrimitive<Time> {
     for (const mark of marks) {
       const side = mark.above ? "above" : "below";
       this.depth[side] = Math.max(this.depth[side], mark.level + 1);
-      const key = `${side}:${mark.level}`;
+      const key = `${typeof mark.label}:${side}:${mark.level}`;
       const row = rows.get(key);
       if (row) row.push(mark);
       else rows.set(key, [mark]);
     }
-    this.rows = [...rows.values()].map((row) => row.sort((a, b) => a.t - b.t));
+    const sorted = [...rows.values()].map((row) => row.sort((a, b) => a.t - b.t));
+    this.named = sorted.filter(([first]) => typeof first!.label === "string");
+    this.numbered = sorted.filter(([first]) => typeof first!.label === "number");
     this.attachment?.requestUpdate();
   }
 
@@ -204,7 +213,7 @@ class BarMarkPrimitive implements ISeriesPrimitive<Time> {
 
   private draw(target: DrawTarget): void {
     const attachment = this.attachment;
-    if (!attachment || this.rows.length === 0) return;
+    if (!attachment || this.marks.length === 0) return;
     const { chart, series } = attachment;
     const scale = chart.timeScale();
     const tokens = this.tokens();
@@ -228,49 +237,65 @@ class BarMarkPrimitive implements ISeriesPrimitive<Time> {
         if (!before || !after || beforeX == null || afterX == null) return false;
         return labelsCollide(beforeX, this.widthOf(context, this.textOf(before)), afterX, this.widthOf(context, this.textOf(after)));
       };
+      const written: Written[] = [];
+      const write = (mark: BarMark, x: number, anchor: number) => {
+        const text = this.textOf(mark);
+        context.fillStyle = mark.color;
+        context.textBaseline = mark.above ? "bottom" : "top";
+        context.strokeText(text, x, anchor);
+        context.fillText(text, x, anchor);
+        written.push({ x, width: this.widthOf(context, text), top: mark.above ? anchor - tokens.fontSize : anchor });
+      };
       const blockBars = 2 ** Math.ceil(Math.log2(THINNING_BLOCK_WIDTH / scale.options().barSpacing));
       const blockOf = (mark: BarMark) => Math.floor(mark.index / blockBars);
-      const named = (mark: BarMark | undefined) => (typeof mark?.label === "string" ? mark : undefined);
-      for (const row of this.rows) {
-        const firstOfBlock = (block: number) => firstFrom(row.length, (at) => blockOf(row[at]!) >= block);
-        const firstShown = row[firstFrom(row.length, (at) => (xOf(row[at]!) ?? Number.POSITIVE_INFINITY) >= 0)];
-        if (!firstShown) continue;
+      const firstOfBlock = (row: readonly BarMark[], block: number) => firstFrom(row.length, (at) => blockOf(row[at]!) >= block);
+      const firstBlock = Math.min(...[...this.named, ...this.numbered].map((row) => {
+        const shown = row[firstFrom(row.length, (at) => (xOf(row[at]!) ?? Number.POSITIVE_INFINITY) >= 0)];
+        return shown ? blockOf(shown) : Number.POSITIVE_INFINITY;
+      }));
+      for (const row of this.named) {
+        for (let i = firstOfBlock(row, firstBlock); i < row.length; i++) {
+          const mark = row[i]!;
+          const x = xOf(mark);
+          if (x === null) continue;
+          if (x > mediaSize.width) break;
+          const y = series.priceToCoordinate(mark.price);
+          if (y === null) continue;
+          const direction = mark.above ? -1 : 1;
+          const tip = y + direction * (ARROW_GAP + mark.level * step);
+          const base = tip + direction * ARROW_HEIGHT;
+          context.fillStyle = mark.color;
+          context.beginPath();
+          context.moveTo(x, tip);
+          context.lineTo(x - ARROW_HALF_WIDTH, base);
+          context.lineTo(x + ARROW_HALF_WIDTH, base);
+          context.closePath();
+          context.fill();
+          if (!collides(row[i - 1], mark) && !collides(mark, row[i + 1])) write(mark, x, base + direction * TEXT_GAP);
+        }
+      }
+      for (const row of this.numbered) {
         let block = Number.NaN;
         let opener: BarMark | undefined;
         let kept: BarMark | undefined;
-        for (let i = firstOfBlock(blockOf(firstShown)); i < row.length; i++) {
+        for (let i = firstOfBlock(row, firstBlock); i < row.length; i++) {
           const mark = row[i]!;
           const x = xOf(mark);
           if (x === null) continue;
           if (x > mediaSize.width) break;
           if (blockOf(mark) !== block) {
             block = blockOf(mark);
-            opener = row[firstOfBlock(block + 1)];
+            opener = row[firstOfBlock(row, block + 1)];
           }
-          const legible = typeof mark.label === "string"
-            ? !collides(named(row[i - 1]), mark) && !collides(mark, named(row[i + 1]))
-            : !collides(kept, mark) && !collides(mark, named(row[i + 1])) && !collides(mark, opener);
-          if (legible || named(mark)) kept = mark;
-          const y = x < 0 ? null : series.priceToCoordinate(mark.price);
+          if (collides(kept, mark) || collides(mark, opener)) continue;
+          const y = series.priceToCoordinate(mark.price);
           if (y === null) continue;
-          const direction = mark.above ? -1 : 1;
-          let anchor = y + direction * (ARROW_GAP + mark.level * step);
-          context.fillStyle = mark.color;
-          if (typeof mark.label === "string") {
-            const base = anchor + direction * ARROW_HEIGHT;
-            context.beginPath();
-            context.moveTo(x, anchor);
-            context.lineTo(x - ARROW_HALF_WIDTH, base);
-            context.lineTo(x + ARROW_HALF_WIDTH, base);
-            context.closePath();
-            context.fill();
-            anchor = base + direction * TEXT_GAP;
-          }
-          if (!legible) continue;
-          const text = this.textOf(mark);
-          context.textBaseline = mark.above ? "bottom" : "top";
-          context.strokeText(text, x, anchor);
-          context.fillText(text, x, anchor);
+          const anchor = y + (mark.above ? -1 : 1) * (ARROW_GAP + mark.level * step);
+          const top = mark.above ? anchor - tokens.fontSize : anchor;
+          const width = this.widthOf(context, this.textOf(mark));
+          if (written.some((other) => Math.abs(other.top - top) < tokens.fontSize && Math.abs(other.x - x) < (other.width + width) / 2)) continue;
+          kept = mark;
+          write(mark, x, anchor);
         }
       }
       context.restore();

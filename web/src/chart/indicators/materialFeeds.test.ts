@@ -429,6 +429,47 @@ describe("지표 코드가 읽는 긴 분봉과 다른 종목", () => {
     expect(fetchPage).toHaveBeenCalledTimes(5);
   });
 
+  test.each(["signed_out", "kiwoom_auth_failed"] as const)("%s로 멈춘 요청은 차트가 다시 불러올 때 이어 받고 실시간 값도 이어진다", async (code) => {
+    const net = fakeSocket();
+    let down = true;
+    const fetchPage = vi.fn((q: BarsQuery): Promise<FetchedPage> =>
+      down ? Promise.reject(new ApiRequestError(code, "막힘")) : Promise.resolve({ symbol: q.symbol, venue: q.venue, period: q.period, bars: [minute("09:00", 7)], current: null, nextBefore: null, seq: 0 }),
+    );
+    const f = chart([reading(["000660"], ["15m"])], { fetchPage, socket: net.socket });
+    await f.load();
+    down = false;
+    await f.load();
+    expect([f.closes("000660"), f.closes("15m")]).toEqual([[7], [7]]);
+    down = true;
+    net.resync();
+    await vi.advanceTimersByTimeAsync(600_000);
+    down = false;
+    await f.load();
+    net.emit("000660", "bar", minute("09:01", 105));
+    expect(f.closes("000660")).toEqual([7, 105]);
+    f.feeds.dispose();
+  });
+
+  test.each([
+    ["상대 종목", reading(["000660"])],
+    ["지수", custom(["kospi"])],
+  ])("거래가 드문 차트에서도 %s의 봉을 차트의 첫 봉까지 쉬어 가며 받는다", async (_name, config) => {
+    const PAGES = 45;
+    const last = minute("15:00").t;
+    const fetchPage = vi.fn((q: BarsQuery): Promise<FetchedPage> => {
+      const t = (q.before ?? last + 60) - 60;
+      return Promise.resolve({ symbol: q.symbol, venue: q.venue, period: q.period, bars: [{ ...minute("15:00", 1), t }], current: null, nextBefore: t, seq: 0 });
+    });
+    const f = chart([config], { fetchPage }, { bars: [{ ...minute("15:00"), t: last - (PAGES - 1) * 60 }, minute("15:00")] });
+    await f.load();
+    expect(fetchPage.mock.calls.length).toBeLessThan(PAGES);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fetchPage).toHaveBeenCalledTimes(PAGES);
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(fetchPage).toHaveBeenCalledTimes(PAGES);
+    f.feeds.dispose();
+  });
+
   test("과거 봉을 받지 못해도 받은 값은 남고 다시 받는다", async () => {
     let down = true;
     const fetchPage = vi.fn((q: BarsQuery): Promise<FetchedPage> => {

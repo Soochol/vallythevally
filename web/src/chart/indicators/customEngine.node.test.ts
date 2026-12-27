@@ -269,3 +269,21 @@ test("다른 종목과 긴 분봉을 읽는 지표는 틱마다 이어 계산한
   expect(whole[1]![0]).toEqual({ t: open + 900, v: 500 });
   expect((await run(30, "10m")).result).toMatchObject({ ok: false, error: "refused" });
 });
+
+test("진행 중인 봉에서 값이 비면 그 봉에 그린 선과 숫자를 지운다", async () => {
+  const { engines } = await ready();
+  const confirmed = bars.slice(0, 5);
+  const t = confirmed.at(-1)![0] + 86_400;
+  const [created] = create(engines, [custom("mine", 'number(close > open, sqrt(close - open), "폭")\nplot(sqrt(close - open), "선")')], confirmed, null);
+  let drawn = made(created).draws.map((draw) => applied([], draw));
+  const shown = (kind: "preview" | "confirm", close: number) => {
+    const [result] = send(engines, kind, [t, 100, 120, 90, close, 10, Number.NaN]);
+    const { draws } = ok(result) as Extract<EngineResult, { ok: true }>;
+    drawn = drawn.map((points, line) => applied(points, draws[line]!));
+    return drawn.map((points) => points.filter((point) => point.t === t).map((point) => point.v));
+  };
+  expect(shown("preview", 109)).toEqual([[3], [3]]);
+  expect(shown("preview", 91)).toEqual([[], []]);
+  expect(shown("preview", 109)).toEqual([[3], [3]]);
+  expect(shown("confirm", 91)).toEqual([[], []]);
+});
