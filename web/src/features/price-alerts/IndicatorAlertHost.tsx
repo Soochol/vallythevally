@@ -65,7 +65,7 @@ export function IndicatorAlertHost() {
       });
     };
     const releaseVisible = holdWhileVisible();
-    const unwatchTitle = watchUnseenTitle();
+    const unwatchTitle = watchUnseenTitle("indicator");
     const unsubscribe = useIndicatorAlertsStore.subscribe(ringFresh);
     ringFresh();
     return () => {

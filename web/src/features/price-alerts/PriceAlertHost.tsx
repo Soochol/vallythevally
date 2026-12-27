@@ -50,7 +50,7 @@ export function PriceAlertHost() {
     });
     watcher.current = created;
     created.sync(usePriceAlertsStore.getState().alerts);
-    const unwatchTitle = watchUnseenTitle();
+    const unwatchTitle = watchUnseenTitle("price");
     return () => {
       unwatchTitle();
       created.dispose();

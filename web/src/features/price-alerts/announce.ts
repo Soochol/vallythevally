@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { SOUND_EVENTS } from "../../persist/soundPrefs";
-import { silenceAlerts } from "../../stores/alertSound";
+import { type AlertKind, silenceAlerts } from "../../stores/alertSound";
 import { unseenAlertTitle } from "../../stores/alertTitle";
 import { isAlertEvent, preloadChosenClips } from "../../stores/soundClips";
 import { useUiStore } from "../../stores/ui";
@@ -15,15 +15,25 @@ export function useAlertClips(): void {
   useEffect(() => preloadChosenClips(sounds, ALERT_EVENTS), [sounds]);
 }
 
-export function watchUnseenTitle(): () => void {
+const unseenTitles = new Map<AlertKind, string>();
+
+function forgetTitle(kind: AlertKind): void {
+  const own = unseenTitles.get(kind);
+  unseenTitles.delete(kind);
+  if (own === unseenAlertTitle.get()) unseenAlertTitle.set([...unseenTitles.values()].at(-1) ?? null);
+}
+
+export function watchUnseenTitle(kind: AlertKind): () => void {
   const onVisible = () => {
-    if (!tabHidden()) unseenAlertTitle.set(null);
+    if (tabHidden()) return;
+    unseenTitles.clear();
+    unseenAlertTitle.set(null);
   };
   document.addEventListener("visibilitychange", onVisible);
   return () => {
     document.removeEventListener("visibilitychange", onVisible);
-    unseenAlertTitle.set(null);
-    silenceAlerts();
+    forgetTitle(kind);
+    silenceAlerts(kind);
   };
 }
 
@@ -38,6 +48,7 @@ export function announce({ ringings, sound, title, notice }: Announcement): void
   pushRinging(...ringings);
   sound?.();
   if (!tabHidden()) return;
+  unseenTitles.set(ringings[0]!.kind, title);
   unseenAlertTitle.set(title);
   notice();
 }

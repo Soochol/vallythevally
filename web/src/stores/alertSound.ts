@@ -15,7 +15,7 @@ const tones = (first: number, second: number): readonly ToneStep[] => [
 
 export const ALERT_TONES: Readonly<Record<AlertSide, readonly ToneStep[]>> = { up: tones(659.25, 987.77), down: tones(987.77, 659.25) };
 
-type AlertKind = "price" | "indicator";
+export type AlertKind = "price" | "indicator";
 
 const players: Record<AlertKind, TonePlayer> = { price: createTonePlayer(), indicator: createTonePlayer() };
 const SPEECH_TOPICS = { price: "alert", indicator: "indicator-alert" } as const satisfies Record<AlertKind, SpeechTopic>;
@@ -66,8 +66,8 @@ export function soundAlert(call: AlertCall, stillUnseen: () => boolean): void {
   }, REPEAT_EVERY_MS);
 }
 
-export function silenceAlerts(): void {
-  for (const kind of ["price", "indicator"] as const) {
+export function silenceAlerts(only?: AlertKind): void {
+  for (const kind of only === undefined ? (["price", "indicator"] as const) : [only]) {
     clearInterval(repeating[kind]);
     cutOff(kind);
   }
