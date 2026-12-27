@@ -440,3 +440,31 @@ for (const { width, height, theme } of MOBILE_MATRIX) {
     await expectTouchTargets(page);
   });
 }
+
+test.describe("휴대폰 운영 요청사항", () => {
+  test.use(PHONE);
+
+  test("목록을 먼저 보이고 요청을 누르면 내용으로 가며 목록으로 돌아오면 그 줄에 초점이 있다", async ({ page, scenario }) => {
+    new RequestsFixture(scenario, { accountId: "acct-op", nickname: "운영자", roles: ["operator"], requests: sampleSeeds(scenario.now) });
+    scenario.reply("/v1/ops/status", { body: SAMPLE_OPS_STATUS });
+    scenario.reply("/v1/ops/traffic", { body: sampleOpsTraffic("today") });
+    scenario.reply("/v1/ops/service-settings", { body: SAMPLE_SERVICE_SETTINGS });
+    scenario.reply("/v1/ops/collector/status", { body: SAMPLE_COLLECTOR_STATUS_PAGE });
+    scenario.reply("/v1/ops/collector/coverage", { body: SAMPLE_COLLECTOR_COVERAGE });
+    scenario.reply("/v1/ops/collector/disk", { body: SAMPLE_COLLECTOR_DISK });
+    await page.goto("/ops");
+
+    const main = page.getByRole("main", { name: "운영" });
+    await main.getByRole("tab", { name: /요청사항/ }).tap();
+    const row = main.getByRole("list", { name: "운영 요청사항 목록" }).locator(".rq-row").nth(1);
+    await expect(main.locator(".rq-thread")).toBeHidden();
+    await row.tap();
+    await expect(main.locator(".rq-thread")).toBeVisible();
+    await expect(row).toBeHidden();
+    await expectNoHorizontalScroll(page);
+    const back = main.getByRole("button", { name: "목록으로" });
+    await expect(back).toBeFocused();
+    await back.tap();
+    await expect(row).toBeFocused();
+  });
+});
