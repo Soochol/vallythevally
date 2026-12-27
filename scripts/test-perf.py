@@ -1,4 +1,5 @@
 import contextlib
+from dataclasses import replace
 from datetime import datetime
 import importlib.util
 import io
@@ -65,6 +66,21 @@ class ReadTests(unittest.TestCase):
         with patch.object(perf, "execute", return_value=(0, "test result: ok. 0 passed")):
             with self.assertRaisesRegex(ValueError, "journal"):
                 perf.measure(probe, ["journal"], ROOT)
+
+    def test_rust_probes_are_built_like_a_release_and_away_from_the_development_target(self):
+        for probe in perf.PROBES:
+            is_rust = "cargo" in (*probe.command, *probe.prepare)
+            self.assertEqual(probe.optimized, is_rust, probe.items[0].id)
+            with patch.object(perf, "execute", return_value=(0, "")) as execute, contextlib.suppress(ValueError, OSError):
+                perf.prepare(replace(probe, needs_web=False), ROOT)
+                perf.measure(probe, [probe.items[0].id], ROOT)
+            for call in execute.call_args_list:
+                environment = call.args[2]
+                if is_rust:
+                    self.assertEqual(environment["CARGO_PROFILE_DEV_OPT_LEVEL"], "3")
+                    self.assertEqual(environment["VALLY_CARGO_TARGET_DIR"], str(ROOT / "target/perf-optimized"))
+                else:
+                    self.assertIsNone(environment)
 
     def test_a_short_probe_records_the_middle_of_its_repeats(self):
         probe = next(probe for probe in perf.PROBES if probe.items[0].id == "journal")
@@ -166,7 +182,7 @@ class CommandTests(unittest.TestCase):
             return {"journal": values[root]}
         with patch.object(perf, "prepare"), patch.object(perf, "measure", side_effect=measured):
             arms = perf.compare_probe(probe, ["journal"], "old", "new")
-        self.assertEqual(seen, ["old", "new", "new", "old"] * perf.ALTERNATING_ROUNDS)
+        self.assertEqual(seen, ["old", "new", "new", "old"] * perf.OPTIMIZED_ALTERNATING_ROUNDS)
         self.assertEqual(perf.judge(arms["journal"]).kind, "빨라짐")
 
     def test_only_chart_actions_have_a_profile(self):
