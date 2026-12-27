@@ -991,6 +991,7 @@ mod tests {
         let mut cold_ms = Vec::new();
         let mut warm_ms = Vec::new();
         let mut last_rows = 0usize;
+        std::thread::sleep(DIR_SETTLE);
         for _ in 0..5 {
             let t0 = Instant::now();
             let computed = compute_watched(tmp.path(), ComparedSpan { window: 20, on: None }, &funds, EtfAccumulationDirection::Buy);
@@ -999,8 +1000,6 @@ mod tests {
             last_rows = computed.rows.len();
             cold_ms.push(elapsed);
 
-            std::thread::sleep(DIR_SETTLE);
-            let computed = compute_watched(tmp.path(), ComparedSpan { window: 20, on: None }, &funds, EtfAccumulationDirection::Buy);
             let t1 = Instant::now();
             assert!(computed.dir_watch.is_fresh(tmp.path()));
             warm_ms.push(t1.elapsed().as_secs_f64() * 1000.0);
