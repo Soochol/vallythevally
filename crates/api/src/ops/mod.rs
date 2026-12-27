@@ -102,7 +102,9 @@ fn record_view(meter: Arc<Meter>, surface: OpsSurface, viewer: RequireRole, now_
     if !meter.views.claim(key.clone(), now_ms) {
         return;
     }
+    let pending = meter.app.store.begin_view_audit();
     tokio::spawn(async move {
+        let _pending = pending;
         if let Err(error) = meter.app.store.append_audit(viewer.account, now_ms, viewer.device_key, AuditEvent::OpsViewed { surface }).await {
             tracing::warn!(%error, "운영 조회 감사를 남기지 못했습니다");
             meter.views.release(&key);

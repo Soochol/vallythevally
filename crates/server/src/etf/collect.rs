@@ -41,6 +41,7 @@ pub struct EtfBook {
     pdf_dir: OnceLock<PathBuf>,
     revision: AtomicU64,
     shares: super::shares::EtfSharesBook,
+    folder_reads: watch::Sender<u64>,
 }
 
 #[derive(Default)]
@@ -52,7 +53,7 @@ struct Collected {
 impl Default for EtfBook {
     fn default() -> Self {
         let base = Catalog::embedded();
-        EtfBook { current: RwLock::new(base.clone()), base, state: Mutex::default(), pdf_dir: OnceLock::new(), revision: AtomicU64::new(0), shares: super::shares::EtfSharesBook::default() }
+        EtfBook { current: RwLock::new(base.clone()), base, state: Mutex::default(), pdf_dir: OnceLock::new(), revision: AtomicU64::new(0), shares: super::shares::EtfSharesBook::default(), folder_reads: watch::Sender::default() }
     }
 }
 
@@ -108,6 +109,11 @@ impl EtfBook {
         if let Some(dir) = shares_dir {
             self.shares.read_folder(dir).await;
         }
+        self.folder_reads.send_modify(|reads| *reads += 1);
+    }
+
+    pub fn watch_folder_reads(&self) -> watch::Receiver<u64> {
+        self.folder_reads.subscribe()
     }
 
     fn restore(&self, loaded: Collected) {

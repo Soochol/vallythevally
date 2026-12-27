@@ -621,14 +621,7 @@ async fn the_session_feeds_books_to_the_quote_minutes() {
     let frames = [book("005930", "090001", 7), book("005930", "090059", 9), book("005930", "090100", 11)];
     frames.iter().for_each(|frame| run.push(frame));
     let quotes = || shared_data::read_quote_day(&shared, &DAY.to_string(), "005930").unwrap();
-    for _ in 0..200 {
-        settle().await;
-        if quotes().is_some_and(|day| day.minutes.len() == 2) {
-            break;
-        }
-        tokio::time::advance(FLUSH_EVERY).await;
-        tokio::task::spawn_blocking(|| std::thread::sleep(Duration::from_millis(2))).await.unwrap();
-    }
+    tokio::time::sleep(FLUSH_EVERY + Duration::from_millis(1)).await;
     let day = quotes().expect("분 호가 파일이 있다");
     let shown: Vec<(u16, i64)> = day.minutes.iter().map(|minute| (minute.minute, minute.combined.close.ask_total())).collect();
     assert_eq!(shown, [(540, 90), (541, 110)]);

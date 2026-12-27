@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use collector::collect::link::Events;
 use collector::collect::session::WallClock;
 use collector::protocol::{HubTapLine, KeyName};
-use collector::shared::hub::HubStats;
+use collector::shared::hub::{BATCH_WINDOW, HubStats};
 use collector::shared::hub::socket::{DecodedRecord, FORMAT_FOLDER, RecordKind, decode_records, socket_path};
 use collector::shared::{HubTapSetting, LiveTapConfig, LiveTapFeed, LiveTapWorker, spawn_live_tap};
 use tempfile::tempdir;
@@ -66,6 +66,27 @@ async fn until_connected(stats: &HubStats, wanted: bool) {
     panic!("연결 상태가 {wanted}가 되지 않았다: {:?}", stats.snapshot());
 }
 
+async fn until_drained(feed: &LiveTapFeed) {
+    let drained = async {
+        while feed.hub_queued() != Some(0) {
+            tokio::time::sleep(BATCH_WINDOW).await;
+        }
+    };
+    timeout(Duration::from_secs(30), drained).await.expect("허브 탭이 큐를 비우지 않았다");
+}
+
+async fn offer_until_dropped(feed: &LiveTapFeed, stats: &HubStats, recv_ms: i64, text: &Utf8Bytes) -> u64 {
+    let mut offered = 0;
+    while stats.snapshot().dropped == 0 {
+        for _ in 0..8 {
+            feed.offer_frame(recv_ms, text);
+            offered += 1;
+        }
+        until_drained(feed).await;
+    }
+    offered
+}
+
 async fn read_records(client: &mut UnixStream, count: usize) -> Vec<DecodedRecord> {
     let mut bytes = Vec::new();
     let mut records = Vec::new();
@@ -111,7 +132,7 @@ async fn a_connected_client_receives_every_record_in_order_with_the_original_byt
     for (number, text) in frames.iter().enumerate().take(151) {
         feed.offer_frame(BASE_MS + 10 + number as i64, text);
     }
-    tokio::time::sleep(Duration::from_millis(2)).await;
+    until_drained(&feed).await;
     feed.on_link(BASE_MS + 5_000, true);
     for (number, text) in frames.iter().enumerate().skip(151) {
         feed.offer_frame(BASE_MS + 10 + number as i64, text);
@@ -181,17 +202,7 @@ async fn a_client_that_stops_reading_loses_batches_then_the_link_is_cut_after_on
     let stalled = connected_client(dir.path(), &stats).await;
 
     let big = bulky_frame(40_000);
-    let mut offered = 0u64;
-    for _ in 0..200 {
-        for _ in 0..8 {
-            feed.offer_frame(BASE_MS, &big);
-            offered += 1;
-        }
-        tokio::time::sleep(Duration::from_millis(2)).await;
-        if stats.snapshot().dropped > 0 {
-            break;
-        }
-    }
+    let offered = offer_until_dropped(&feed, &stats, BASE_MS, &big).await;
     let blocked = stats.snapshot();
     assert!(blocked.connected && blocked.dropped > 0 && blocked.sent > 0, "{blocked:?}");
     assert!(blocked.sent + blocked.dropped <= offered, "{blocked:?} offered={offered}");
@@ -226,7 +237,7 @@ async fn a_slow_but_moving_client_is_never_cut() {
         for _ in 0..8 {
             feed.offer_frame(BASE_MS, &big);
         }
-        tokio::time::sleep(Duration::from_millis(2)).await;
+        until_drained(&feed).await;
         let mut sink = vec![0u8; 150_000];
         let _ = timeout(Duration::from_millis(1), client.read(&mut sink)).await;
         tokio::time::sleep(Duration::from_millis(600)).await;
@@ -249,13 +260,8 @@ async fn a_new_client_closes_the_old_connection() {
     let ended = timeout(Duration::from_secs(5), first.read(&mut buffer)).await.expect("옛 연결이 닫히지 않았다").unwrap();
     assert_eq!(ended, 0);
 
-    for _ in 0..1_000 {
-        feed.offer_frame(BASE_MS, &frame(1));
-        tokio::time::sleep(Duration::from_millis(2)).await;
-        if stats.snapshot().sent > 0 {
-            break;
-        }
-    }
+    until_connected(&stats, true).await;
+    feed.offer_frame(BASE_MS, &frame(1));
     let records = read_records(&mut second, 1).await;
     assert_eq!(records[0].kind, RecordKind::Frame);
     assert!(stats.snapshot().connected);
@@ -323,15 +329,7 @@ async fn a_link_down_survives_a_brief_wouldblock_batch_drop_and_is_delivered_nex
     assert_eq!(initial[0], DecodedRecord { recv_ms: BASE_MS + 1, kind: RecordKind::LinkUp, payload: Vec::new() });
 
     let big = bulky_frame(40_000);
-    for _ in 0..200 {
-        for _ in 0..8 {
-            feed.offer_frame(BASE_MS + 10, &big);
-        }
-        tokio::time::sleep(Duration::from_millis(2)).await;
-        if stats.snapshot().dropped > 0 {
-            break;
-        }
-    }
+    offer_until_dropped(&feed, &stats, BASE_MS + 10, &big).await;
     let before_down = stats.snapshot();
     assert!(before_down.connected && before_down.dropped > 0, "{before_down:?}");
 
@@ -340,7 +338,7 @@ async fn a_link_down_survives_a_brief_wouldblock_batch_drop_and_is_delivered_nex
         for _ in 0..4 {
             feed.offer_frame(BASE_MS + 501, &big);
         }
-        tokio::time::sleep(Duration::from_millis(2)).await;
+        until_drained(&feed).await;
     }
     let while_blocked = stats.snapshot();
     assert!(while_blocked.connected && while_blocked.dropped > before_down.dropped, "{while_blocked:?}");
@@ -416,15 +414,7 @@ async fn reconnecting_after_a_stall_delivers_the_current_link_state_first() {
     assert_eq!(initial[0].kind, RecordKind::LinkUp);
 
     let big = bulky_frame(40_000);
-    for _ in 0..200 {
-        for _ in 0..8 {
-            feed.offer_frame(BASE_MS + 10, &big);
-        }
-        tokio::time::sleep(Duration::from_millis(2)).await;
-        if stats.snapshot().dropped > 0 {
-            break;
-        }
-    }
+    offer_until_dropped(&feed, &stats, BASE_MS + 10, &big).await;
     feed.on_link(BASE_MS + 900, false);
     tokio::time::sleep(Duration::from_millis(1_200)).await;
     until_connected(&stats, false).await;

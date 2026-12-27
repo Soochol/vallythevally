@@ -303,16 +303,11 @@ async fn dropped_connections_free_their_slots_at_once_so_a_third_user_is_not_tol
     .await
     .expect("끊긴 요청은 공급자 응답을 기다리지 않고 중단된다");
     fake.release();
-    let mut third = None;
-    for _ in 0..100 {
-        let response = carol.post("/api/script/assist", &ask_body("셋")).await;
-        if response.status() != 503 {
-            third = Some(response);
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    let text = third.expect("끊긴 요청이 자리를 풀어 세 번째 사용자는 ai_busy를 받지 않는다").text().await.unwrap();
+    let both_slots = harness.assist_slots.acquire_many(2);
+    drop(tokio::time::timeout(Duration::from_secs(30), both_slots).await.expect("끊긴 요청이 자리를 푼다").unwrap());
+    let third = carol.post("/api/script/assist", &ask_body("셋")).await;
+    assert_ne!(third.status(), 503, "끊긴 요청이 자리를 풀어 세 번째 사용자는 ai_busy를 받지 않는다");
+    let text = third.text().await.unwrap();
     assert_eq!(result_of(&text)["kind"], "done");
 }
 

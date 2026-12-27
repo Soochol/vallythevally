@@ -6,7 +6,7 @@ use std::time::Duration;
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode};
 use collector::collect::link::{Events, Incoming};
-use collector::protocol::{Command, KeyName, QueryLane};
+use collector::protocol::{Command, KeyName, LaneHealth, QueryLane};
 use collector::query::screener_wire::{
     DAILY_PATH, DAY_QUOTES_PATH, DailyCursor, DailyPage, DailyQuery, DayQuotesRequest, DayQuotesResponse, MAX_DAY_QUOTES,
 };
@@ -28,6 +28,8 @@ use tokio::net::UnixStream;
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 use tower::ServiceExt;
+
+use crate::query_events::QueryEvents;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct RecordedCall {
@@ -255,6 +257,7 @@ struct QueryHarness {
     shared_dir: PathBuf,
     lanes: Vec<QueryLane>,
     transport: Arc<SyntheticKiwoom>,
+    events: QueryEvents,
     _commands: mpsc::UnboundedSender<Incoming>,
     stop: watch::Sender<bool>,
     child: JoinHandle<Result<(), String>>,
@@ -271,7 +274,8 @@ impl QueryHarness {
         std::fs::create_dir_all(&shared_dir).unwrap();
         let socket = root.path().join("run").join("query.sock");
         let transport = Arc::new(SyntheticKiwoom::default());
-        let (event_sink, _events) = std::sync::mpsc::channel();
+        let (event_sink, event_source) = std::sync::mpsc::channel();
+        let events = QueryEvents::new(event_source);
         let (commands, incoming) = mpsc::unbounded_channel();
         let (stop, shutdown) = watch::channel(false);
         let clock = Clock::fake(kst(KstDate::new(2026, 11, 9).unwrap(), 10, 0, 0));
@@ -290,24 +294,14 @@ impl QueryHarness {
         let child = tokio::spawn(run_query(parts));
         let lanes = vec![first, second];
         commands.send(Ok(Command::Lanes { lanes: lanes.clone() })).unwrap();
-        until_bound(&socket).await;
-        QueryHarness { _root: root, socket, shared_dir, lanes, transport, _commands: commands, stop, child }
+        events.until_answering().await;
+        QueryHarness { _root: root, socket, shared_dir, lanes, transport, events, _commands: commands, stop, child }
     }
 
     async fn shutdown(self) {
         let _ = self.stop.send(true);
         self.child.await.unwrap().unwrap();
     }
-}
-
-async fn until_bound(socket: &Path) {
-    for _ in 0..400 {
-        if socket.exists() {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
-    panic!("query socket did not bind: {}", socket.display());
 }
 
 fn decode_chunked(mut raw: &[u8]) -> Vec<u8> {
@@ -498,7 +492,8 @@ async fn daily_rejects_wrong_lane_unknown_lane_lost_lane_partial_cursor_and_unkn
 
     let issuing = harness.lanes.iter().find(|lane| lane.name.as_str() == cursor.lane).unwrap();
     std::fs::remove_file(&issuing.token_path).unwrap();
-    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let lost_lane = cursor.lane.clone();
+    harness.events.until_lanes("토큰 파일이 사라진 차선이 빠진다", move |lanes| lanes.iter().any(|lane| lane.name.as_str() == lost_lane && lane.health == LaneHealth::NoToken)).await;
 
     let before_lost_lane = harness.transport.call_count();
     let lost_query = DailyQuery::new(code, base, Some(cursor));

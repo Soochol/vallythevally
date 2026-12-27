@@ -29,6 +29,8 @@ use tokio::net::UnixStream;
 use tokio::sync::{mpsc, watch};
 use tower::ServiceExt;
 
+use crate::query_events::QueryEvents;
+
 fn day(y: i32, m: u8, d: u8) -> KstDate {
     KstDate::new(y, m, d).unwrap()
 }
@@ -162,7 +164,7 @@ async fn start_query_pool(root: &Path, shared_dir: &Path, clock: Clock) -> (Path
 
     let lane = QueryLane { name: KeyName::parse("lane-1").unwrap(), token_path, credential: credential_id("FAKE-APPKEY-lane-1") };
     let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
-    let (event_tx, _event_rx) = std::sync::mpsc::channel();
+    let (event_tx, event_rx) = std::sync::mpsc::channel();
     let (stop_tx, stop_rx) = watch::channel(false);
     let parts = QueryParts {
         transport: SyntheticKiwoom::new(),
@@ -176,12 +178,7 @@ async fn start_query_pool(root: &Path, shared_dir: &Path, clock: Clock) -> (Path
     };
     let handle = tokio::spawn(run_query(parts));
     cmd_tx.send(Ok(QueryCommand::Lanes { lanes: vec![lane] })).unwrap();
-    for _ in 0..400 {
-        if socket.exists() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
+    QueryEvents::new(event_rx).until_answering().await;
     assert!(socket.exists(), "query.sock did not bind");
     (socket, stop_tx, handle, cmd_tx)
 }

@@ -281,16 +281,11 @@ fn every_fixture_parses_into_the_wire_types_and_serializes_back_unchanged() {
 fn leftover_socket_at(sockets: &Path) {
     let socket = sockets.join("run").join("supervise.sock");
     std::fs::create_dir_all(socket.parent().unwrap()).unwrap();
-    drop(std::os::unix::net::UnixListener::bind(&socket).unwrap());
+    let never_listening = tokio::net::UnixSocket::new_stream().unwrap();
+    never_listening.bind(&socket).unwrap();
     assert!(socket.exists());
-    let refused = || std::os::unix::net::UnixStream::connect(&socket).is_err_and(|error| error.kind() == io::ErrorKind::ConnectionRefused);
-    for _ in 0..200 {
-        if refused() {
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    panic!("닫은 소켓이 계속 연결을 받는다");
+    let refused = std::os::unix::net::UnixStream::connect(&socket).unwrap_err();
+    assert_eq!(refused.kind(), io::ErrorKind::ConnectionRefused);
 }
 
 #[tokio::test(start_paused = true)]

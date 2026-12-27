@@ -83,7 +83,7 @@ mod tests {
 
     #[derive(Default)]
     struct FakeLogos {
-        calls: Mutex<Vec<String>>,
+        calls: watch::Sender<Vec<String>>,
         replies: Mutex<HashMap<String, (u16, String)>>,
     }
 
@@ -93,12 +93,12 @@ mod tests {
         }
 
         fn take_calls(&self) -> Vec<String> {
-            std::mem::take(&mut *self.calls.lock().unwrap())
+            self.calls.send_replace(Vec::new())
         }
     }
 
     async fn logo(State(fake): State<Arc<FakeLogos>>, AxumPath(file): AxumPath<String>) -> Response {
-        fake.calls.lock().unwrap().push(file.clone());
+        fake.calls.send_modify(|calls| calls.push(file.clone()));
         match fake.replies.lock().unwrap().get(&file).cloned() {
             Some((status, body)) => (StatusCode::from_u16(status).unwrap(), body).into_response(),
             None => StatusCode::NOT_FOUND.into_response(),
@@ -160,11 +160,12 @@ mod tests {
         let config = RunConfig { shared_dir: shared.to_owned(), logo_base_url: base.to_owned(), spacing: Duration::ZERO };
         let (stop, stopped) = watch::channel(false);
         let task = tokio::spawn(execute_with_shutdown(config, Clock::frozen(now), Duration::from_millis(5), stopped));
-        for _ in 0..40 {
-            if expected > 0 && fake.calls.lock().unwrap().len() >= expected {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(5)).await;
+        if expected == 0 {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        } else {
+            let mut calls = fake.calls.subscribe();
+            let asked = calls.wait_for(|calls| calls.len() >= expected);
+            tokio::time::timeout(Duration::from_secs(30), asked).await.expect("로고 요청이 다 오지 않았다").unwrap();
         }
         stop.send(true).unwrap();
         assert_eq!(task.await.unwrap(), ExitCode::SUCCESS);

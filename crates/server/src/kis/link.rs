@@ -351,7 +351,6 @@ impl KisLink {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
 
     use domain::KstDate;
@@ -364,12 +363,13 @@ mod tests {
     use crate::kis::transport::{HttpRequest, HttpResponse, Transport, TransportError};
 
     #[derive(Default)]
-    struct CountingIssue(AtomicUsize);
+    struct CountingIssue(watch::Sender<usize>);
 
     impl Transport for CountingIssue {
         fn send(&self, req: HttpRequest) -> BoxFuture<'static, Result<HttpResponse, TransportError>> {
             assert_eq!(req.path, "/oauth2/tokenP");
-            let count = self.0.fetch_add(1, Ordering::SeqCst) + 1;
+            self.0.send_modify(|issued| *issued += 1);
+            let count = *self.0.borrow();
             let body = format!(r#"{{"access_token":"FAKE-KIS-TOKEN-daily-{count}","expires_in":86400}}"#);
             Box::pin(async move { Ok(HttpResponse { status: 200, tr_cont: None, body }) })
         }
@@ -397,18 +397,15 @@ mod tests {
             settle().await;
             clock.jump(66 * 60);
             if connected {
-                for _ in 0..200 {
-                    if transport.0.load(Ordering::SeqCst) >= 2 {
-                        break;
-                    }
-                    tokio::time::sleep(Duration::from_millis(10)).await;
-                }
+                let mut issued = transport.0.subscribe();
+                let reissued = issued.wait_for(|issued| *issued >= 2);
+                tokio::time::timeout(Duration::from_secs(30), reissued).await.expect("20:05에 토큰을 다시 받지 않았다").unwrap();
             } else {
                 settle().await;
                 tokio::time::sleep(Duration::from_millis(20)).await;
                 settle().await;
             }
-            assert_eq!(transport.0.load(Ordering::SeqCst), if connected { 2 } else { 1 }, "연결된 키만 20:05에 다시 받는다(연결됨={connected})");
+            assert_eq!(*transport.0.borrow(), if connected { 2 } else { 1 }, "연결된 키만 20:05에 다시 받는다(연결됨={connected})");
         }
     }
 

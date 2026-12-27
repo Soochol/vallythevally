@@ -29,7 +29,7 @@ use broker_io::kiwoom::rest::KiwoomRest;
 use broker_io::kiwoom::token_file::credential_id;
 use broker_io::kiwoom::transport::{HttpRequest, HttpResponse, Transport, TransportError};
 use tokio::sync::{mpsc, watch};
-use tokio::time::sleep;
+use tokio::time::{sleep, timeout};
 use tokio_tungstenite::tungstenite::{Error as WsError, Message};
 
 const DATE: u32 = 20261207;
@@ -135,14 +135,18 @@ impl Sink<Message> for SyntheticSocket {
     }
 }
 
+fn count_regs(messages: &[Value]) -> usize {
+    messages.iter().filter(|message| message["trnm"] == "REG").count()
+}
+
 struct SyntheticWsPeer {
-    sent: Arc<Mutex<Vec<Value>>>,
+    sent: Arc<watch::Sender<Vec<Value>>>,
     inbound_sender: Mutex<Option<mpsc::UnboundedSender<Message>>>,
 }
 
 impl SyntheticWsPeer {
     fn new() -> Arc<SyntheticWsPeer> {
-        Arc::new(SyntheticWsPeer { sent: Arc::default(), inbound_sender: Mutex::default() })
+        Arc::new(SyntheticWsPeer { sent: Arc::new(watch::Sender::new(Vec::new())), inbound_sender: Mutex::default() })
     }
 
     fn push_real(&self, frame: Value) {
@@ -151,11 +155,17 @@ impl SyntheticWsPeer {
     }
 
     fn sent_messages(&self) -> Vec<Value> {
-        self.sent.lock().unwrap().clone()
+        self.sent.borrow().clone()
     }
 
     fn reg_count(&self) -> usize {
-        self.sent.lock().unwrap().iter().filter(|message| message["trnm"] == "REG").count()
+        count_regs(&self.sent.borrow())
+    }
+
+    async fn until_regs(&self, expected: usize) {
+        let mut sent = self.sent.subscribe();
+        let arrived = sent.wait_for(|messages| count_regs(messages) >= expected);
+        timeout(Duration::from_secs(60), arrived).await.expect("REG가 다 오지 않았다").unwrap();
     }
 }
 
@@ -169,7 +179,7 @@ impl Connector for SyntheticWsPeer {
             while let Some(text) = out_rx.recv().await {
                 let parsed: Value = serde_json::from_str(&text).unwrap();
                 let trnm = parsed["trnm"].as_str().unwrap_or("").to_owned();
-                sent.lock().unwrap().push(parsed);
+                sent.send_modify(|messages| messages.push(parsed));
                 if matches!(trnm.as_str(), "LOGIN" | "REG" | "REMOVE") {
                     let ack = json!({"trnm": trnm, "return_code": 0, "return_msg": ""});
                     let _ = in_tx.send(Message::Text(ack.to_string().into()));
@@ -337,12 +347,7 @@ async fn registration_batches_sector_codes_by_fifty_and_stores_0j_0u_frames_thro
 
     let expected_sector_batches = expected_codes.len().div_ceil(REGISTER_BATCH_SIZE);
     let expected_regs = 1 + expected_sector_batches * 2 + 2;
-    for _ in 0..200 {
-        if peer.reg_count() >= expected_regs {
-            break;
-        }
-        sleep(Duration::from_millis(10)).await;
-    }
+    peer.until_regs(expected_regs).await;
     assert_eq!(peer.reg_count(), expected_regs);
 
     let regs: Vec<Value> = peer.sent_messages().into_iter().filter(|message| message["trnm"] == "REG").collect();

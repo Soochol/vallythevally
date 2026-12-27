@@ -126,9 +126,9 @@ mod tests {
 
     #[derive(Default)]
     struct FakeHttp {
-        naver_calls: Mutex<Vec<String>>,
+        naver_calls: watch::Sender<Vec<String>>,
         naver_replies: Mutex<HashMap<String, Result<String, u16>>>,
-        krx_calls: Mutex<Vec<(String, Option<String>)>>,
+        krx_calls: watch::Sender<Vec<(String, Option<String>)>>,
         krx_replies: Mutex<HashMap<String, Result<Value, u16>>>,
     }
 
@@ -167,16 +167,16 @@ mod tests {
         }
 
         fn naver_count(&self) -> usize {
-            self.naver_calls.lock().unwrap().len()
+            self.naver_calls.borrow().len()
         }
 
         fn krx_count(&self) -> usize {
-            self.krx_calls.lock().unwrap().len()
+            self.krx_calls.borrow().len()
         }
     }
 
     async fn naver_handler(State(fake): State<Arc<FakeHttp>>, AxumPath(code): AxumPath<String>) -> Response {
-        fake.naver_calls.lock().unwrap().push(code.clone());
+        fake.naver_calls.send_modify(|calls| calls.push(code.clone()));
         match fake.naver_replies.lock().unwrap().get(&code).cloned() {
             Some(Ok(body)) => ([("content-type", "application/json; charset=utf-8")], body).into_response(),
             Some(Err(status)) => StatusCode::from_u16(status).unwrap().into_response(),
@@ -187,7 +187,7 @@ mod tests {
     async fn krx_handler(State(fake): State<Arc<FakeHttp>>, headers: HeaderMap, Query(query): Query<HashMap<String, String>>) -> Response {
         let bas_dd = query.get("basDd").cloned().unwrap_or_default();
         let auth = headers.get("AUTH_KEY").and_then(|v| v.to_str().ok()).map(str::to_owned);
-        fake.krx_calls.lock().unwrap().push((bas_dd.clone(), auth));
+        fake.krx_calls.send_modify(|calls| calls.push((bas_dd.clone(), auth)));
         match fake.krx_replies.lock().unwrap().get(&bas_dd).cloned() {
             Some(Ok(body)) => ([("content-type", "application/json; charset=utf-8")], body.to_string()).into_response(),
             Some(Err(status)) => StatusCode::from_u16(status).unwrap().into_response(),
@@ -588,12 +588,12 @@ mod tests {
         let (stop_tx, stop_rx) = watch::channel(false);
         let task = tokio::spawn(execute_with_shutdown(cfg, Clock::frozen(now), Duration::from_millis(10), stop_rx));
 
-        for _ in 0..200 {
-            if fake.naver_count() >= 1 && fake.krx_count() >= 1 {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
+        tokio::time::timeout(Duration::from_secs(30), async {
+            fake.naver_calls.subscribe().wait_for(|calls| !calls.is_empty()).await.map(drop).unwrap();
+            fake.krx_calls.subscribe().wait_for(|calls| !calls.is_empty()).await.map(drop).unwrap();
+        })
+        .await
+        .expect("두 원천 가운데 요청이 오지 않은 곳이 있다");
         let _ = stop_tx.send(true);
         assert_eq!(task.await.unwrap(), ExitCode::SUCCESS);
 
