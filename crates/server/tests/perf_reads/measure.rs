@@ -117,22 +117,32 @@ async fn call(client: &reqwest::Client, url: &str, body: Option<&Value>, data: &
     let (encoding, kind) = (header_of(header::CONTENT_ENCODING), header_of(header::CONTENT_TYPE));
     let bytes = response.bytes().await.map_err(failed)?;
     let elapsed = started.elapsed();
-    let mut text = String::new();
+    let mut raw = Vec::new();
     if encoding == "gzip" {
-        GzDecoder::new(bytes.as_ref()).read_to_string(&mut text).map_err(|error| format!("압축 풀기 실패: {error}"))?;
+        GzDecoder::new(bytes.as_ref()).read_to_end(&mut raw).map_err(|error| format!("압축 풀기 실패: {error}"))?;
     } else {
-        text = String::from_utf8_lossy(&bytes).into_owned();
+        raw = bytes.to_vec();
     }
+    let text = String::from_utf8_lossy(&raw);
     let shown = || text.chars().take(SHOWN_BODY_CHARS).collect::<String>();
     if status != reqwest::StatusCode::OK {
         return Err(format!("응답 {status}: {}", shown()));
     }
-    let body = parse(&kind, &text).map_err(|error| format!("JSON이 아닙니다({error}): {}", shown()))?;
+    let body = if kind.starts_with("application/octet-stream") {
+        span_streams(&raw)?
+    } else {
+        parse(&kind, &text).map_err(|error| format!("JSON이 아닙니다({error}): {}", shown()))?
+    };
     if has_data(body.pointer(data)) {
         Ok(elapsed)
     } else {
         Err(format!("'{data}' 자리에 자료가 없습니다: {}", shown()))
     }
+}
+
+fn span_streams(raw: &[u8]) -> Result<Value, String> {
+    let span = hoga_format::decode(raw).map_err(|error| format!("호가 구간이 아닙니다: {error}"))?;
+    Ok(Value::Object(span.streams.iter().filter(|stream| stream.rows() > 0).map(|stream| (format!("{:?}", stream.kind), stream.rows().into())).collect()))
 }
 
 fn parse(kind: &str, text: &str) -> serde_json::Result<Value> {
@@ -149,6 +159,7 @@ fn has_data(found: Option<&Value>) -> bool {
         Some(Value::Array(rows)) => !rows.is_empty(),
         Some(Value::Object(fields)) => !fields.is_empty(),
         Some(Value::String(text)) => !text.is_empty(),
-        Some(Value::Bool(_) | Value::Number(_)) => true,
+        Some(Value::Bool(held)) => *held,
+        Some(Value::Number(_)) => true,
     }
 }
