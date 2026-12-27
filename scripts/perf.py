@@ -39,6 +39,11 @@ SWEEP_SPEC = "e2e/perf-sweep.spec.ts"
 SWEEP_SCREENS = json.loads((ROOT / "web/e2e/perf-screens.json").read_text())["screens"]
 SWEEP_SCROLL_TARGET = 8
 DAYS_IN_WEEK = 7
+READS = json.loads((ROOT / "crates/server/tests/perf_reads/reads.json").read_text())["reads"]
+READ_TARGET = 200
+MARKET_READ_TARGET = 1000
+READ_PREFIX = "sweep-read-"
+READ_PHASES = {"first": "처음", "again": "다시"}
 OPTIMIZED_TARGET = "target/perf-optimized"
 RELEASE_SETTINGS = {
     "CARGO_PROFILE_DEV_OPT_LEVEL": "3",
@@ -71,6 +76,7 @@ class Probe:
     repeats: int = 1
     spec: str | None = None
     keeps_partial: bool = False
+    selection: str | None = None
 
 
 SCENE_LABELS = {"bars500": "봉 500개", "bars5000": "봉 5,000개", "windows8": "창 8개"}
@@ -92,6 +98,18 @@ def sweep_items(screen, details):
 SWEEP_ITEMS = {screen: sweep_items(screen, details) for screen, details in SWEEP_SCREENS.items()}
 
 
+def read_items(name, details):
+    target = MARKET_READ_TARGET if details.get("scansMarket") else READ_TARGET
+    return tuple(Item(f"{READ_PREFIX}{name}-{phase}", f"{details['label']} 조회 ({phase_label})", "ms", target) for phase, phase_label in READ_PHASES.items())
+
+
+READ_ITEMS = {name: read_items(name, details) for name, details in READS.items()}
+
+
+def read_of(item):
+    return item.removeprefix(READ_PREFIX).rsplit("-", 1)[0]
+
+
 def json_lines(text, prefix=""):
     return [json.loads(line[len(prefix):]) for line in text.splitlines() if line.startswith(f"{prefix}{{")]
 
@@ -102,6 +120,10 @@ def read_screen_arms(text):
 
 def read_scrub(text):
     return {"indicator-scrub": entry["pointerMoveToPaintedFrameMs"]["median"] for entry in json_lines(text) if "pointerMoveToPaintedFrameMs" in entry}
+
+
+def read_server_reads(text):
+    return {entry["id"]: entry["ms"] for entry in json_lines(text, "PERF_READ ")}
 
 
 FEED_LABELS = {"한가함 호가 → 호가 창": "feed-book", "한가함 체결 → 진행 중 분봉": "feed-candle"}
@@ -158,9 +180,11 @@ def screen_probe(items, spec, keeps_partial=False):
 
 SCREEN = screen_probe(SCREEN_ITEMS, SCREEN_SPEC)
 SWEEP = screen_probe(tuple(item for items in SWEEP_ITEMS.values() for item in items), SWEEP_SPEC, keeps_partial=True)
+SERVER_READS = Probe(tuple(item for items in READ_ITEMS.values() for item in items), cargo_test("server", ("--test", "perf_reads"), "perf_reads"), read_server_reads, optimized=True, repeats=5, keeps_partial=True, selection="VALLY_PERF_READS")
 PROBES = (
     SCREEN,
     SWEEP,
+    SERVER_READS,
     Probe((Item("indicator-scrub", "지표 숫자 끌기에서 그려질 때까지", "ms", 50),), web_measure("@measure 일봉", "e2e/indicator-scrub-perf.spec.ts"), read_scrub),
     Probe((Item("feed-book", "호가가 호가 창에 그려질 때까지", "ms", 50), Item("feed-candle", "체결이 진행 중 봉에 그려질 때까지", "ms", 50)), web_measure("한 종목 한가함 @measure", "e2e/direct-measure.spec.ts"), read_feed),
     Probe((Item("first-load", "앱을 처음 열 때 받는 JS (gzip)", "KB", 700),), ("pnpm", "chunks"), None, directory="web", deterministic=True, needs_web=True),
@@ -193,11 +217,11 @@ def screen_command(items, spec=SCREEN_SPEC):
 
 
 def swept_on(weekday):
-    return [item.id for index, items in enumerate(SWEEP_ITEMS.values()) if index % DAYS_IN_WEEK == weekday for item in items]
+    return [item.id for groups in (SWEEP_ITEMS, READ_ITEMS) for index, items in enumerate(groups.values()) if index % DAYS_IN_WEEK == weekday for item in items]
 
 
 def nightly_items(today):
-    swept = {item.id for item in SWEEP.items}
+    swept = {item.id for probe in (SWEEP, SERVER_READS) for item in probe.items}
     return [*(item for item in ITEMS if item not in swept), *swept_on(today.weekday())]
 
 
@@ -226,8 +250,11 @@ def require_values(values, items, code, output, keeps_partial=False):
     return {item: values[item] for item in items}
 
 
-def environment_of(probe, root):
-    return {**os.environ, **RELEASE_SETTINGS, "VALLY_CARGO_TARGET_DIR": str(root / OPTIMIZED_TARGET)} if probe.optimized else None
+def environment_of(probe, root, items=()):
+    if not probe.optimized:
+        return None
+    selected = {probe.selection: ",".join(dict.fromkeys(map(read_of, items)))} if probe.selection else {}
+    return {**os.environ, **RELEASE_SETTINGS, "VALLY_CARGO_TARGET_DIR": str(root / OPTIMIZED_TARGET), **selected}
 
 
 def prepare(probe, root):
@@ -241,7 +268,7 @@ def prepare(probe, root):
 
 def measure(probe, items, root):
     command = screen_command(items, probe.spec) if probe.spec else probe.command
-    code, output = execute(command, root / probe.directory, environment_of(probe, root))
+    code, output = execute(command, root / probe.directory, environment_of(probe, root, items))
     if probe.read is None:
         values = {} if code else {"first-load": first_load_kb(json.loads((root / "target/chunk-report/chunks.json").read_text())["chunks"], "main")}
     else:
@@ -250,8 +277,18 @@ def measure(probe, items, root):
 
 
 def measure_middle(probe, items, root):
-    samples = [measure(probe, items, root) for _ in range(probe.repeats)]
-    return {item: median(sample[item] for sample in samples) for item in items}
+    samples = []
+    failures = []
+    for _ in range(probe.repeats):
+        try:
+            samples.append(measure(probe, items, root))
+        except PartlyMeasured as error:
+            samples.append(error.values)
+            failures.append(str(error))
+    values = {item: median(sample[item] for sample in samples) for item in items if all(item in sample for sample in samples)}
+    if failures:
+        raise PartlyMeasured(failures[0], values)
+    return values
 
 
 def state_directory():
