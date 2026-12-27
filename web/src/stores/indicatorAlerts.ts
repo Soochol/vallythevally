@@ -9,6 +9,8 @@ export const VISIBLE_INDICATOR_ALERTS_LOCK = "vally.indicatorAlerts.visible";
 export const CLAIM_KEPT_MS = 6 * 60 * 60_000;
 export const HIDDEN_TAB_WAIT_MS = 400;
 const MAX_INDICATOR_RINGS = 50;
+const RINGS_KEPT_WHEN_FULL = 10;
+const CLAIM_KEPT_WHEN_FULL_MS = 5 * 60_000;
 const CLAIM_LOCK = "vally.indicatorAlerts.claim";
 
 export interface NamedIndicatorHit {
@@ -76,15 +78,26 @@ export const useIndicatorAlertsStore = create<IndicatorAlertsState>()(() => ({ r
 
 const current = (): Stored => (unsaved || deviceStorage() === null ? held : readStored());
 
-function save(next: Stored): void {
-  held = next;
+function written(next: Stored): boolean {
   const storage = deviceStorage();
+  if (storage === null) return false;
   try {
-    storage?.setItem(INDICATOR_ALERTS_STORAGE_KEY, JSON.stringify(next));
-    unsaved = storage === null;
+    storage.setItem(INDICATOR_ALERTS_STORAGE_KEY, JSON.stringify(next));
+    return true;
   } catch {
-    unsaved = true;
+    return false;
   }
+}
+
+const shrunk = ({ rings, claims }: Stored): Stored => ({
+  rings: rings.slice(0, RINGS_KEPT_WHEN_FULL),
+  claims: claims.filter(([, claimedAtMs]) => wallNow() - claimedAtMs < CLAIM_KEPT_WHEN_FULL_MS),
+});
+
+function save(next: Stored): void {
+  const saved = [next, shrunk(next)].find(written);
+  held = saved ?? next;
+  unsaved = saved === undefined;
 }
 
 export function followIndicatorAlertsInOtherTabs(): () => void {

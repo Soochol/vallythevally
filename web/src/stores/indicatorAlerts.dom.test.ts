@@ -65,6 +65,33 @@ describe("지표 알림 저장", () => {
     expect(full.takeUnannouncedRings()).toHaveLength(1);
   });
 
+  it("저장 공간이 차면 받은 알림과 오래된 차지 열쇠를 줄여 저장해 다른 탭이 다시 울리지 않는다", async () => {
+    const old = NOW - 60 * 60_000;
+    const seeded = JSON.stringify({
+      rings: Array.from({ length: 50 }, (_, i) => ({ id: `ring-${i}`, symbol: "005930", name: "삼성전자", period: "1m", label: "골든", atMs: old, seen: true })),
+      claims: Array.from({ length: 500 }, (_, i) => [`claim-${i}`, old]),
+    });
+    const values = new Map([[INDICATOR_ALERTS_STORAGE_KEY, seeded]]);
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        if (value.length > seeded.length) throw new DOMException("full", "QuotaExceededError");
+        values.set(key, value);
+      },
+    });
+    const openTab = async () => {
+      vi.resetModules();
+      return import("./indicatorAlerts");
+    };
+    const first = await openTab();
+    const second = await openTab();
+    await first.claimIndicatorHits([hit(1)]);
+    await second.claimIndicatorHits([hit(1)]);
+    expect(first.takeUnannouncedRings()).toHaveLength(1);
+    expect(second.takeUnannouncedRings()).toEqual([]);
+    expect(first.useIndicatorAlertsStore.getState().rings[0]).toMatchObject({ label: "골든", seen: false });
+  });
+
   it("새로 고쳐도 받은 알림과 읽음이 남는다", async () => {
     await claimIndicatorHits([hit(1)]);
     markIndicatorRingsSeen();
