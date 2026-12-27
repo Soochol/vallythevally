@@ -1,6 +1,4 @@
-use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
-use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -9,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 use ts_rs::TS;
 
-use super::accumulation::{FundSnapshot, discover_days, hash_day_dir, read_stored_snapshot};
+use super::accumulation::{DirWatch, Discovery, FundSnapshot, discover_days_detailed, read_watched_snapshot};
 use super::collect::pdf_dir;
 use super::history::compare;
 use super::{EtfChangeKind, EtfHost, EtfStyle, stock_name};
@@ -112,9 +110,15 @@ struct DailyMoves {
     days: Vec<DayMoves>,
 }
 
+struct DailyMovesEntry {
+    dir_watch: DirWatch,
+    catalog_revision: u64,
+    moves: Arc<DailyMoves>,
+}
+
 #[derive(Default)]
 pub(super) struct DailyMovesCache {
-    entry: Mutex<Option<(u64, Arc<DailyMoves>)>>,
+    entry: Mutex<Option<Arc<DailyMovesEntry>>>,
 }
 
 pub(super) fn parse_horizon(query: &HashMap<String, String>) -> Result<u32, ApiFailure> {
@@ -135,29 +139,19 @@ pub(super) fn parse_codes(query: &HashMap<String, String>) -> Result<HashSet<Sto
     Ok(codes)
 }
 
-fn stamp_of(dir: &Path, days: &[KstDate], catalog_revision: u64) -> u64 {
-    let mut hasher = DefaultHasher::new();
-    catalog_revision.hash(&mut hasher);
-    for day in days {
-        day.days_since_epoch().hash(&mut hasher);
-        hash_day_dir(&pdf_dir(dir, *day), &mut hasher);
-    }
-    hasher.finish()
+fn compared_days(discovery: &Discovery) -> Vec<KstDate> {
+    discovery.days[discovery.days.len().saturating_sub(MAX_COMPARED_DAYS + 1)..].to_vec()
 }
 
-fn compared_days(dir: &Path) -> Vec<KstDate> {
-    let mut days = discover_days(dir);
-    days.drain(..days.len().saturating_sub(MAX_COMPARED_DAYS + 1));
-    days
-}
-
-fn load_moves(dir: &Path, days: &[KstDate], funds: Vec<TrackedFund>) -> DailyMoves {
+fn load_moves(dir: &Path, funds: Vec<TrackedFund>, catalog_revision: u64) -> DailyMovesEntry {
+    let mut discovery = discover_days_detailed(dir);
+    let days = compared_days(&discovery);
     let mut by_day: Vec<DayMoves> = days.iter().skip(1).map(|day| DayMoves { day: *day, moves: Vec::new() }).collect();
     for (index, fund) in funds.iter().enumerate() {
         let file_name = format!("{}.json", fund.code.as_str());
         let mut before: Option<(usize, FundSnapshot)> = None;
         for (at, &day) in days.iter().enumerate() {
-            let Some(now) = read_stored_snapshot(&pdf_dir(dir, day).join(&file_name), fund.code, day) else { continue };
+            let Some(now) = read_watched_snapshot(pdf_dir(dir, day).join(&file_name), fund.code, day, &mut discovery.watched) else { continue };
             if let Some((was_at, was)) = &before
                 && at - was_at <= MAX_MISSED_DAYS + 1
             {
@@ -167,7 +161,7 @@ fn load_moves(dir: &Path, days: &[KstDate], funds: Vec<TrackedFund>) -> DailyMov
             before = Some((at, now));
         }
     }
-    DailyMoves { funds, days: by_day }
+    DailyMovesEntry { dir_watch: discovery.into_watch(), catalog_revision, moves: Arc::new(DailyMoves { funds, days: by_day }) }
 }
 
 impl DailyMovesCache {
@@ -179,18 +173,15 @@ impl DailyMovesCache {
         let catalog_revision = st.etf().revision();
         let funds = st.etf().catalog().funds().iter().filter(|fund| fund.style == EtfStyle::Active).map(|fund| TrackedFund { code: fund.code, name: fund.name.clone() }).collect();
         let known = entry.clone();
-        let loaded = tokio::task::spawn_blocking(move || {
-            let days = compared_days(&dir);
-            let stamp = stamp_of(&dir, &days, catalog_revision);
-            match known {
-                Some((known_stamp, moves)) if known_stamp == stamp => (stamp, moves),
-                _ => (stamp, Arc::new(load_moves(&dir, &days, funds))),
-            }
+        let loaded = tokio::task::spawn_blocking(move || match known {
+            Some(known) if known.catalog_revision == catalog_revision && known.dir_watch.is_fresh(&dir) => known,
+            _ => Arc::new(load_moves(&dir, funds, catalog_revision)),
         })
         .await;
         match loaded {
-            Ok((stamp, moves)) => {
-                *entry = Some((stamp, moves.clone()));
+            Ok(loaded) => {
+                let moves = loaded.moves.clone();
+                *entry = Some(loaded);
                 moves
             }
             Err(error) => {

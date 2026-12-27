@@ -8,7 +8,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use domain::{KstDate, StockCode};
 
@@ -24,6 +24,7 @@ use crate::http::ApiFailure;
 
 const MAX_AFTER_LAG_TRADING_DAYS: usize = 1;
 const MAX_AFTER_LAG_CALENDAR_DAYS: i64 = 5;
+const DIR_SETTLE: Duration = Duration::from_millis(100);
 
 pub(super) fn parse_window(query: &HashMap<String, String>) -> Result<u32, ApiFailure> {
     match query.get("window").map(String::as_str) {
@@ -49,18 +50,23 @@ pub(super) fn parse_direction(query: &HashMap<String, String>) -> Result<EtfAccu
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct FileStamp {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) struct FileStamp {
     len: u64,
     modified: Option<SystemTime>,
     #[cfg(unix)]
     ino: u64,
+    #[cfg(unix)]
+    changed: (i64, i64),
 }
 
+pub(super) type Watched = Vec<(PathBuf, Option<FileStamp>)>;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct DirWatch {
-    dir_names_fingerprint: u64,
-    watched_files: Vec<(PathBuf, Option<FileStamp>)>,
+pub(super) struct DirWatch {
+    day_dirs_fingerprint: u64,
+    settled: bool,
+    watched_files: Watched,
 }
 
 struct CacheEntry {
@@ -111,10 +117,23 @@ struct AggregatedStock {
     contributors: Vec<EtfAccumulationContributor>,
 }
 
-struct Discovery {
+struct DayDirs {
     days: Vec<KstDate>,
-    dir_names_fingerprint: u64,
-    watch_paths: Vec<PathBuf>,
+    fingerprint: u64,
+    settled: bool,
+}
+
+pub(super) struct Discovery {
+    pub(super) days: Vec<KstDate>,
+    day_dirs_fingerprint: u64,
+    settled: bool,
+    pub(super) watched: Watched,
+}
+
+impl Discovery {
+    pub(super) fn into_watch(self) -> DirWatch {
+        DirWatch::new(self.day_dirs_fingerprint, self.settled, self.watched)
+    }
 }
 
 fn max_calendar_span_days(window: u32) -> i64 {
@@ -150,26 +169,6 @@ fn is_snapshot_json_name(name: &OsStr) -> bool {
     }
 }
 
-fn fnv1a_bytes(bytes: &[u8]) -> u64 {
-    let mut hash = 0xcbf29ce484222325u64;
-    for &b in bytes {
-        hash ^= u64::from(b);
-        hash = hash.wrapping_mul(0x100000001b3);
-    }
-    hash
-}
-
-fn hash_snapshot_name(name: &OsStr) -> u64 {
-    #[cfg(unix)]
-    {
-        fnv1a_bytes(name.as_bytes())
-    }
-    #[cfg(not(unix))]
-    {
-        fnv1a_bytes(name.to_string_lossy().as_bytes())
-    }
-}
-
 fn file_stamp(path: &Path) -> Option<FileStamp> {
     let meta = std::fs::metadata(path).ok()?;
     Some(FileStamp {
@@ -177,6 +176,8 @@ fn file_stamp(path: &Path) -> Option<FileStamp> {
         modified: meta.modified().ok(),
         #[cfg(unix)]
         ino: meta.ino(),
+        #[cfg(unix)]
+        changed: (meta.ctime(), meta.ctime_nsec()),
     })
 }
 
@@ -197,153 +198,72 @@ fn scan_day_names(dir: &Path) -> Vec<KstDate> {
     days.into_iter().collect()
 }
 
-fn hash_day_snapshot_names(path: &Path, hasher: &mut DefaultHasher) {
-    let Ok(entries) = std::fs::read_dir(path) else {
-        0usize.hash(hasher);
-        return;
-    };
-    let mut count = 0usize;
-    let mut sum = 0u64;
-    let mut xor = 0u64;
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        if !is_snapshot_json_name(&name) {
-            continue;
-        }
-        let h = hash_snapshot_name(&name);
-        count += 1;
-        sum = sum.wrapping_add(h);
-        xor ^= h;
-    }
-    count.hash(hasher);
-    sum.hash(hasher);
-    xor.hash(hasher);
-}
-
-fn scan_dir_names_fingerprint(dir: &Path) -> u64 {
-    let all_dirs = scan_day_names(dir);
+fn scan_day_dirs(dir: &Path) -> DayDirs {
+    let days = scan_day_names(dir);
+    let now = SystemTime::now();
+    let mut settled = true;
     let mut hasher = DefaultHasher::new();
-    all_dirs.len().hash(&mut hasher);
-    for day in all_dirs {
+    days.len().hash(&mut hasher);
+    for &day in &days {
+        let stamp = file_stamp(&pdf_dir(dir, day));
+        settled &= stamp.and_then(|s| s.modified).is_none_or(|at| now.duration_since(at).map_or(true, |age| age >= DIR_SETTLE));
         day.days_since_epoch().hash(&mut hasher);
-        hash_day_snapshot_names(&pdf_dir(dir, day), &mut hasher);
+        stamp.hash(&mut hasher);
     }
-    hasher.finish()
+    DayDirs { days, fingerprint: hasher.finish(), settled }
 }
 
 impl DirWatch {
-    fn from_paths(dir_names_fingerprint: u64, paths: Vec<PathBuf>) -> DirWatch {
-        let mut seen = HashSet::with_capacity(paths.len());
-        let mut watched_files = Vec::with_capacity(paths.len());
-        for path in paths {
-            if seen.insert(path.clone()) {
-                let stamp = file_stamp(&path);
-                watched_files.push((path, stamp));
-            }
-        }
-        DirWatch { dir_names_fingerprint, watched_files }
+    fn new(day_dirs_fingerprint: u64, settled: bool, mut watched_files: Watched) -> DirWatch {
+        let mut seen = HashSet::with_capacity(watched_files.len());
+        watched_files.retain(|(path, _)| seen.insert(path.clone()));
+        DirWatch { day_dirs_fingerprint, settled, watched_files }
     }
 
-    fn is_fresh(&self, dir: &Path) -> bool {
-        if scan_dir_names_fingerprint(dir) != self.dir_names_fingerprint {
-            return false;
-        }
-        self.watched_files.iter().all(|(path, expected)| file_stamp(path) == *expected)
+    pub(super) fn is_fresh(&self, dir: &Path) -> bool {
+        self.settled
+            && scan_day_dirs(dir).fingerprint == self.day_dirs_fingerprint
+            && self.watched_files.iter().all(|(path, expected)| file_stamp(path) == *expected)
     }
 }
 
-fn inspect_day_dir(path: &Path, day: KstDate, hasher: &mut DefaultHasher, watch_paths: &mut Vec<PathBuf>) -> bool {
+fn inspect_day_dir(path: &Path, day: KstDate, watched: &mut Watched) -> bool {
     let Ok(entries) = std::fs::read_dir(path) else {
-        0usize.hash(hasher);
         return false;
     };
-    let mut count = 0usize;
-    let mut sum = 0u64;
-    let mut xor = 0u64;
-    let mut witness: Option<PathBuf> = None;
-    let mut candidates: Vec<PathBuf> = Vec::new();
+    let mut candidates = Watched::new();
     for entry in entries.flatten() {
         let name = entry.file_name();
         if !is_snapshot_json_name(&name) {
             continue;
         }
-        let h = hash_snapshot_name(&name);
-        count += 1;
-        sum = sum.wrapping_add(h);
-        xor ^= h;
-        if witness.is_none() {
-            let entry_path = entry.path();
-            let valid = name
-                .to_str()
-                .and_then(|text| text.strip_suffix(".json"))
-                .and_then(|stem| StockCode::parse(stem).ok())
-                .is_some_and(|code| is_valid_stored_snapshot(&entry_path, code, day));
-            if valid {
-                witness = Some(entry_path);
-            } else {
-                candidates.push(entry_path);
-            }
+        let entry_path = entry.path();
+        let stamp = file_stamp(&entry_path);
+        let valid = name
+            .to_str()
+            .and_then(|text| text.strip_suffix(".json"))
+            .and_then(|stem| StockCode::parse(stem).ok())
+            .is_some_and(|code| is_valid_stored_snapshot(&entry_path, code, day));
+        if valid {
+            watched.push((entry_path, stamp));
+            return true;
         }
+        candidates.push((entry_path, stamp));
     }
-    count.hash(hasher);
-    sum.hash(hasher);
-    xor.hash(hasher);
-    if let Some(valid_path) = witness {
-        watch_paths.push(valid_path);
-        true
-    } else {
-        watch_paths.extend(candidates);
-        false
-    }
+    watched.extend(candidates);
+    false
 }
 
-fn discover_days_detailed(dir: &Path) -> Discovery {
-    let all_dirs = scan_day_names(dir);
-    let mut hasher = DefaultHasher::new();
-    all_dirs.len().hash(&mut hasher);
-    let mut days = Vec::with_capacity(all_dirs.len());
-    let mut watch_paths = Vec::with_capacity(all_dirs.len());
-    for day in all_dirs {
-        day.days_since_epoch().hash(&mut hasher);
-        if inspect_day_dir(&pdf_dir(dir, day), day, &mut hasher, &mut watch_paths) {
+pub(super) fn discover_days_detailed(dir: &Path) -> Discovery {
+    let dirs = scan_day_dirs(dir);
+    let mut days = Vec::with_capacity(dirs.days.len());
+    let mut watched = Watched::with_capacity(dirs.days.len());
+    for day in dirs.days {
+        if inspect_day_dir(&pdf_dir(dir, day), day, &mut watched) {
             days.push(day);
         }
     }
-    Discovery { days, dir_names_fingerprint: hasher.finish(), watch_paths }
-}
-
-pub(super) fn discover_days(dir: &Path) -> Vec<KstDate> {
-    discover_days_detailed(dir).days
-}
-
-pub(super) fn hash_day_dir(path: &Path, hasher: &mut DefaultHasher) {
-    let Ok(entries) = std::fs::read_dir(path) else {
-        return;
-    };
-    let mut count = 0usize;
-    let mut sum = 0u64;
-    let mut xor = 0u64;
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        if !is_snapshot_json_name(&name) {
-            continue;
-        }
-        let mut entry_hasher = DefaultHasher::new();
-        hash_snapshot_name(&name).hash(&mut entry_hasher);
-        if let Ok(meta) = entry.metadata() {
-            meta.len().hash(&mut entry_hasher);
-            meta.modified().ok().hash(&mut entry_hasher);
-            #[cfg(unix)]
-            meta.ino().hash(&mut entry_hasher);
-        }
-        let h = entry_hasher.finish();
-        count += 1;
-        sum = sum.wrapping_add(h);
-        xor ^= h;
-    }
-    count.hash(hasher);
-    sum.hash(hasher);
-    xor.hash(hasher);
+    Discovery { days, day_dirs_fingerprint: dirs.fingerprint, settled: dirs.settled, watched }
 }
 
 fn parse_stored_snapshot(bytes: &[u8], code: StockCode, day: KstDate) -> Result<FundSnapshot, String> {
@@ -377,35 +297,18 @@ fn is_valid_stored_snapshot(path: &Path, code: StockCode, day: KstDate) -> bool 
     parse_stored_snapshot(&bytes, code, day).is_ok()
 }
 
-pub(super) fn read_stored_snapshot(path: &Path, code: StockCode, day: KstDate) -> Option<FundSnapshot> {
-    let bytes = match std::fs::read(path) {
-        Ok(bytes) => bytes,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
-        Err(e) => {
-            tracing::warn!(file = %path.display(), error = %e, "저장된 ETF 구성을 동시 매집 집계에 읽지 못했습니다");
-            return None;
-        }
-    };
-    match parse_stored_snapshot(&bytes, code, day) {
-        Ok(snapshot) => Some(snapshot),
-        Err(reason) => {
-            tracing::warn!(file = %path.display(), %reason, "저장된 ETF 구성을 동시 매집 집계에 쓰지 않습니다");
-            None
-        }
-    }
-}
-
-fn read_watched_snapshot(path: PathBuf, code: StockCode, day: KstDate, watch_paths: &mut Vec<PathBuf>) -> Option<FundSnapshot> {
+pub(super) fn read_watched_snapshot(path: PathBuf, code: StockCode, day: KstDate, watched: &mut Watched) -> Option<FundSnapshot> {
+    let stamp = file_stamp(&path);
     let bytes = match std::fs::read(&path) {
         Ok(bytes) => bytes,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
         Err(e) => {
-            watch_paths.push(path.clone());
+            watched.push((path.clone(), stamp));
             tracing::warn!(file = %path.display(), error = %e, "저장된 ETF 구성을 동시 매집 집계에 읽지 못했습니다");
             return None;
         }
     };
-    watch_paths.push(path.clone());
+    watched.push((path.clone(), stamp));
     match parse_stored_snapshot(&bytes, code, day) {
         Ok(snapshot) => Some(snapshot),
         Err(reason) => {
@@ -415,7 +318,7 @@ fn read_watched_snapshot(path: PathBuf, code: StockCode, day: KstDate, watch_pat
     }
 }
 
-fn load_fund_endpoints(dir: &Path, window_days: &[KstDate], code: StockCode, watch_paths: &mut Vec<PathBuf>) -> Option<(FundSnapshot, FundSnapshot)> {
+fn load_fund_endpoints(dir: &Path, window_days: &[KstDate], code: StockCode, watched: &mut Watched) -> Option<(FundSnapshot, FundSnapshot)> {
     if window_days.len() < 2 {
         return None;
     }
@@ -429,14 +332,14 @@ fn load_fund_endpoints(dir: &Path, window_days: &[KstDate], code: StockCode, wat
         if !is_fresh_after(idx, last_idx, day, to_day) {
             break;
         }
-        if let Some(snapshot) = read_watched_snapshot(pdf_dir(dir, day).join(&file_name), code, day, watch_paths) {
+        if let Some(snapshot) = read_watched_snapshot(pdf_dir(dir, day).join(&file_name), code, day, watched) {
             latest = Some((idx, snapshot));
             break;
         }
     }
     let (after_idx, after) = latest?;
     for &day in &window_days[..after_idx] {
-        if let Some(before) = read_watched_snapshot(pdf_dir(dir, day).join(&file_name), code, day, watch_paths) {
+        if let Some(before) = read_watched_snapshot(pdf_dir(dir, day).join(&file_name), code, day, watched) {
             return Some((before, after));
         }
     }
@@ -578,26 +481,26 @@ fn compute_watched(dir: &Path, span: ComparedSpan, funds: &[FundMeta], direction
     let mut discovery = discover_days_detailed(dir);
     let collected_days = discovery.days.len() as u32;
     if discovery.days.len() < 2 {
-        let dir_watch = DirWatch::from_paths(discovery.dir_names_fingerprint, discovery.watch_paths);
+        let dir_watch = discovery.into_watch();
         return ComputedDir { collected_days, compared_days: Vec::new(), range: None, rows: Vec::new(), dir_watch };
     }
     let window_days = window_slice(&discovery.days, span.window);
     let compared_days = window_days[1..].to_vec();
     let slice = compared_slice(window_days, span.on);
     if slice.len() < 2 {
-        let dir_watch = DirWatch::from_paths(discovery.dir_names_fingerprint, discovery.watch_paths);
+        let dir_watch = discovery.into_watch();
         return ComputedDir { collected_days, compared_days, range: None, rows: Vec::new(), dir_watch };
     }
     let from_date = slice[0];
     let to_date = slice[slice.len() - 1];
     let mut pairs = Vec::with_capacity(funds.len());
     for fund in funds {
-        if let Some((before, after)) = load_fund_endpoints(dir, slice, fund.code, &mut discovery.watch_paths) {
+        if let Some((before, after)) = load_fund_endpoints(dir, slice, fund.code, &mut discovery.watched) {
             pairs.push((fund.clone(), before, after));
         }
     }
     let rows = aggregate_pairs(&pairs, direction);
-    let dir_watch = DirWatch::from_paths(discovery.dir_names_fingerprint, discovery.watch_paths);
+    let dir_watch = discovery.into_watch();
     ComputedDir { collected_days, compared_days, range: Some((from_date, to_date)), rows, dir_watch }
 }
 
@@ -673,7 +576,7 @@ impl AccumulationCache {
                 compared_days: Vec::new(),
                 range: None,
                 rows: Vec::new(),
-                dir_watch: DirWatch { dir_names_fingerprint: 0, watched_files: Vec::new() },
+                dir_watch: DirWatch::new(0, false, Vec::new()),
             });
         let Some((from_date, to_date)) = computed.range else {
             let response = empty_response(span, style, direction, computed.collected_days, &computed.compared_days);
@@ -914,14 +817,67 @@ mod tests {
     #[test]
     fn empty_and_single_day_directories_yield_graceful_empty_stamp() {
         let tmp = tempfile::tempdir().unwrap();
-        assert_eq!(discover_days(tmp.path()), Vec::<KstDate>::new());
+        assert_eq!(discover_days_detailed(tmp.path()).days, Vec::<KstDate>::new());
         let d1 = KstDate::parse_yyyymmdd("20261118").unwrap();
         write_pdf(tmp.path(), d1, "444200", &[("005930", "삼성전자", 100.0, 10_000)]);
-        assert_eq!(discover_days(tmp.path()), vec![d1]);
+        assert_eq!(discover_days_detailed(tmp.path()).days, vec![d1]);
         let computed = compute_watched(tmp.path(), ComparedSpan { window: 5, on: None }, &[], EtfAccumulationDirection::Buy);
         assert_eq!(computed.collected_days, 1);
         assert!(computed.range.is_none());
-        assert!(computed.dir_watch.is_fresh(tmp.path()));
+        std::thread::sleep(DIR_SETTLE);
+        let settled = discover_days_detailed(tmp.path()).into_watch();
+        assert!(settled.is_fresh(tmp.path()));
+    }
+
+    #[test]
+    fn watch_turns_stale_on_every_change_that_can_alter_a_result() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let d1 = KstDate::parse_yyyymmdd("20261117").unwrap();
+        let d2 = KstDate::parse_yyyymmdd("20261118").unwrap();
+        let held: &[(&str, &str, f64, u32)] = &[("005930", "삼성전자", 100.0, 10_000)];
+        let changed: &[(&str, &str, f64, u32)] = &[("000660", "SK하이닉스", 100.0, 10_000)];
+        write_pdf(dir, d1, "444200", held);
+        write_pdf(dir, d2, "444200", held);
+        let file = pdf_dir(dir, d2).join("444200.json");
+        let code = StockCode::parse("444200").unwrap();
+        let watch = || {
+            std::thread::sleep(DIR_SETTLE);
+            let mut discovery = discover_days_detailed(dir);
+            read_watched_snapshot(file.clone(), code, d2, &mut discovery.watched);
+            let watch = discovery.into_watch();
+            assert!(watch.is_fresh(dir));
+            watch
+        };
+
+        let before = watch();
+        write_pdf(dir, d2, "444200", changed);
+        assert!(!before.is_fresh(dir), "읽은 파일을 그 자리에서 고침");
+
+        let before = watch();
+        let replacement = pdf_dir(dir, d1).join("replacement.tmp");
+        std::fs::write(&replacement, std::fs::read(pdf_dir(dir, d1).join("444200.json")).unwrap()).unwrap();
+        std::fs::rename(&replacement, pdf_dir(dir, d1).join("444200.json")).unwrap();
+        assert!(!before.is_fresh(dir), "파일을 바꿔치기함");
+
+        let before = watch();
+        write_pdf(dir, d1, "445290", held);
+        assert!(!before.is_fresh(dir), "있던 날짜에 파일이 더해짐");
+
+        let before = watch();
+        write_pdf(dir, KstDate::parse_yyyymmdd("20261119").unwrap(), "444200", held);
+        assert!(!before.is_fresh(dir), "새 날짜");
+
+        let before = watch();
+        std::fs::remove_file(pdf_dir(dir, d1).join("445290.json")).unwrap();
+        assert!(!before.is_fresh(dir), "파일이 지워짐");
+    }
+
+    #[test]
+    fn watch_of_a_just_written_day_is_not_trusted() {
+        let tmp = tempfile::tempdir().unwrap();
+        write_pdf(tmp.path(), KstDate::parse_yyyymmdd("20261118").unwrap(), "444200", &[("005930", "삼성전자", 100.0, 10_000)]);
+        assert!(!discover_days_detailed(tmp.path()).into_watch().is_fresh(tmp.path()));
     }
 
     #[test]
@@ -956,7 +912,7 @@ mod tests {
         .unwrap();
         write_pdf(tmp.path(), d_zero_holdings, "444200", &[]);
 
-        assert_eq!(discover_days(tmp.path()), vec![d1, d2]);
+        assert_eq!(discover_days_detailed(tmp.path()).days, vec![d1, d2]);
     }
 
     #[test]
@@ -996,10 +952,10 @@ mod tests {
         let d1 = KstDate::parse_yyyymmdd("20261118").unwrap();
         let code = StockCode::parse("444200").unwrap();
         write_pdf(tmp.path(), d1, code.as_str(), &[]);
-        assert!(read_stored_snapshot(&pdf_dir(tmp.path(), d1).join("444200.json"), code, d1).is_none());
+        assert!(read_watched_snapshot(pdf_dir(tmp.path(), d1).join("444200.json"), code, d1, &mut Vec::new()).is_none());
 
         write_pdf(tmp.path(), d1, code.as_str(), &[("005930", "삼성전자", 0.0, 10_000)]);
-        assert!(read_stored_snapshot(&pdf_dir(tmp.path(), d1).join("444200.json"), code, d1).is_none());
+        assert!(read_watched_snapshot(pdf_dir(tmp.path(), d1).join("444200.json"), code, d1, &mut Vec::new()).is_none());
     }
 
     #[test]
@@ -1043,6 +999,8 @@ mod tests {
             last_rows = computed.rows.len();
             cold_ms.push(elapsed);
 
+            std::thread::sleep(DIR_SETTLE);
+            let computed = compute_watched(tmp.path(), ComparedSpan { window: 20, on: None }, &funds, EtfAccumulationDirection::Buy);
             let t1 = Instant::now();
             assert!(computed.dir_watch.is_fresh(tmp.path()));
             warm_ms.push(t1.elapsed().as_secs_f64() * 1000.0);
