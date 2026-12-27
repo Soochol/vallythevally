@@ -5,7 +5,7 @@ use std::sync::atomic::AtomicBool;
 
 use crate::common::ScriptedTransport;
 use crate::table::Read;
-use crate::{broker_feeds, collected, collector, documents, etf, intraday, logos, market, overview, reasons, shared_boards};
+use crate::{broker_feeds, collected, collector, documents, etf, financials, intraday, investors, logos, market, overview, reasons, shared_boards};
 
 pub struct Launch {
     pub transport: ScriptedTransport,
@@ -31,6 +31,8 @@ pub const SCENES: &[Scene] = &[
     Scene { build: reasons::build, arm: reasons::arm },
     Scene { build: etf::build, arm: etf::arm },
     Scene { build: broker_feeds::build, arm: broker_feeds::arm },
+    Scene { build: investors::build, arm: investors::arm },
+    Scene { build: financials::build, arm: financials::arm },
 ];
 
 pub fn seeded() -> PathBuf {

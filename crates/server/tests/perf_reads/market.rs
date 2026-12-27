@@ -84,6 +84,15 @@ fn market_with(bars_per_stock: usize) -> KrxMarket {
     KrxMarket { days, stocks }
 }
 
+pub fn market_with_history(code: &str, bars_per_stock: usize) -> KrxMarket {
+    let mut market = market_with(TRANSPORT_BARS);
+    let days = market.days.clone();
+    for (index, stock) in market.stocks.iter_mut().enumerate().filter(|(_, stock)| stock.code == code) {
+        stock.bars = (DAILY_BAR_DAYS - bars_per_stock..DAILY_BAR_DAYS).map(|day| bar_of(index, day, days[day])).collect();
+    }
+    market
+}
+
 pub fn build(dir: &Path) {
     let path = dir.join(SCREENER_FILE);
     let market = market_with(0);

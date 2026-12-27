@@ -738,6 +738,42 @@
       "label": "뉴스 본문",
       "request": "/api/news/article?date=2026-11-06&seq=1000&pressCode=1&categoryCode=01",
       "data": "/bodyHtml"
+    },
+    "foreign-holdings": {
+      "route": "/api/symbols/{code}/foreign-holdings",
+      "label": "외국인 보유",
+      "request": "/api/symbols/005930/foreign-holdings?from=2026-08-10&to=2026-11-06",
+      "data": "/days/0"
+    },
+    "investor-net-shares": {
+      "route": "/api/symbols/{code}/investor-net-shares",
+      "label": "투자자 순매수 수량",
+      "request": "/api/symbols/005930/investor-net-shares?from=2026-08-10&to=2026-11-06",
+      "data": "/days/0"
+    },
+    "investor-days": {
+      "route": "/api/symbols/{code}/investor-days",
+      "label": "투자자별 매매",
+      "request": "/api/symbols/005930/investor-days?from=2026-08-10&to=2026-11-06&unit=shares",
+      "data": "/days/0"
+    },
+    "financial-source": {
+      "route": "/api/symbols/{code}/financial-source",
+      "label": "재무 원자료",
+      "request": "/api/symbols/005930/financial-source",
+      "data": "/collection/reports/2025~111011"
+    },
+    "financials-quarterly": {
+      "route": "/api/symbols/{code}/financials",
+      "label": "재무지표 분기",
+      "request": "/api/symbols/005930/financials?period=Q",
+      "data": "/series/0/points/0/value"
+    },
+    "financials-yearly": {
+      "route": "/api/symbols/{code}/financials",
+      "label": "재무지표 연간",
+      "request": "/api/symbols/005930/financials?period=Y",
+      "data": "/series/0/points/0/value"
     }
   },
   "excluded": {
