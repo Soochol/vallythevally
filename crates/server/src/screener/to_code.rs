@@ -307,7 +307,7 @@ const TIME_STOP: &str = "time_stop(20)";
 fn condition_rule(condition: &Condition) -> Result<String, String> {
     let expr = condition_expr(condition)?;
     let recent = recent_of(condition);
-    let rule = if recent > 1 { format!("count({expr}, {recent}) > 0") } else { expr };
+    let rule = if recent > 1 { format!("bars_since({expr}) < {recent}") } else { expr };
     match script::compile(&format!("{RULE_HEAD}\nbuy(when={rule})\n{TIME_STOP}\n")) {
         Ok(_) => Ok(rule),
         Err(_) => Err(format!("{} 조건은 값이 전략 코드에 쓸 수 있는 범위를 넘어 옮길 수 없습니다", kind_name(condition))),
@@ -505,6 +505,40 @@ mod tests {
         assert!(differing.is_empty(), "{}", differing.join("\n\n"));
         assert_eq!(kinds.len(), 16, "일봉으로 옮길 수 있는 조건 종류 16개를 모두 대조한다: {kinds:?}");
         assert!(nonempty >= cases().len() * 2 / 3, "고정 입력이 대부분의 조건에서 종목을 골라야 대조가 의미 있다: {nonempty}");
+    }
+
+    #[test]
+    fn stocks_with_less_history_than_the_recent_window_are_picked_by_both() {
+        const RECENT: usize = 100;
+        let days = open_days(KstDate::new(2025, 1, 2).unwrap(), 300);
+        let history_bars: Vec<usize> = (1..RECENT).chain([days.len(); 4]).collect();
+        let (_dir, store) = crate::backtest_run::tests::market_of(&history_bars, &days);
+        let edition = Edition::load(&store).unwrap();
+        let short: BTreeSet<String> = (0..RECENT - 1).map(|i| format!("{:06}", 300_000 + i)).collect();
+        let mut differing = Vec::new();
+        let mut kinds = BTreeSet::new();
+        let mut kinds_picking_short = BTreeSet::new();
+        for (label, mut conditions) in cases() {
+            for c in &mut conditions {
+                c["recentBars"] = json!(RECENT);
+                kinds.insert(c["kind"].as_str().unwrap().to_string());
+            }
+            let screen = screen(conditions.clone());
+            let converted = convert(&screen);
+            assert!(converted.unsupported.is_empty(), "{label}: {:?}", converted.unsupported);
+            let (screener, code) = (screener_picks(&edition, &store, &screen), code_picks(&edition, &converted.source));
+            if screener.iter().any(|c| short.contains(c)) {
+                kinds_picking_short.extend(conditions.iter().map(|c| c["kind"].as_str().unwrap().to_string()));
+            }
+            if screener != code {
+                let only_screener: Vec<_> = screener.difference(&code).collect();
+                let only_code: Vec<_> = code.difference(&screener).collect();
+                differing.push(format!("{label}: 스크리너만 {only_screener:?} / 코드만 {only_code:?}"));
+            }
+        }
+        assert!(differing.is_empty(), "{}", differing.join("\n"));
+        assert_eq!(kinds_picking_short, kinds, "모든 조건 종류에서 이력이 짧은 종목이 골라져야 대조가 의미 있다");
+        assert_eq!(kinds.len(), 16);
     }
 
     #[test]
