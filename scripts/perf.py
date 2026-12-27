@@ -235,18 +235,22 @@ def execute(command, directory, environment=None):
     return result.returncode, result.stdout
 
 
+def unmeasured(missing, code, output):
+    return f"측정값을 받지 못했습니다: {', '.join(missing)} (종료 코드 {code})\n{evidence.clean(output[-2000:])}"
+
+
 class PartlyMeasured(ValueError):
-    def __init__(self, message, values):
-        super().__init__(message)
-        self.values = values
+    def __init__(self, values, missing, code, output):
+        super().__init__(unmeasured(missing, code, output))
+        self.values, self.code, self.output = values, code, output
 
 
 def require_values(values, items, code, output, keeps_partial=False):
     missing = [item for item in items if item not in values]
     if missing and keeps_partial:
-        raise PartlyMeasured(f"측정값을 받지 못했습니다: {', '.join(missing)} (종료 코드 {code})\n{evidence.clean(output[-2000:])}", {item: values[item] for item in items if item in values})
+        raise PartlyMeasured({item: values[item] for item in items if item in values}, missing, code, output)
     if missing or code:
-        raise ValueError(f"측정값을 받지 못했습니다: {', '.join(missing or items)} (종료 코드 {code})\n{evidence.clean(output[-2000:])}")
+        raise ValueError(unmeasured(missing or items, code, output))
     return {item: values[item] for item in items}
 
 
@@ -284,10 +288,10 @@ def measure_middle(probe, items, root):
             samples.append(measure(probe, items, root))
         except PartlyMeasured as error:
             samples.append(error.values)
-            failures.append(str(error))
+            failures.append(error)
     values = {item: median(sample[item] for sample in samples) for item in items if all(item in sample for sample in samples)}
     if failures:
-        raise PartlyMeasured(failures[0], values)
+        raise PartlyMeasured(values, [item for item in items if item not in values], failures[0].code, failures[0].output)
     return values
 
 

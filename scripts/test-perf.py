@@ -67,10 +67,19 @@ class ServerReadTests(unittest.TestCase):
 
     def test_a_read_that_fails_once_records_nothing_and_the_others_keep_their_middle(self):
         items = ["sweep-read-symbol-first", "sweep-read-symbols-first"]
-        samples = [{items[0]: 1, items[1]: 9}, {items[0]: 3, items[1]: 9}, perf.PartlyMeasured("symbols를 재지 못함", {items[0]: 2}), {items[0]: 5, items[1]: 9}, {items[0]: 4, items[1]: 9}]
+        samples = [{items[0]: 1, items[1]: 9}, {items[0]: 3, items[1]: 9}, perf.PartlyMeasured({items[0]: 2}, [items[1]], 101, "첫 출력"), {items[0]: 5, items[1]: 9}, {items[0]: 4, items[1]: 9}]
         with patch.object(perf, "measure", side_effect=samples), self.assertRaisesRegex(perf.PartlyMeasured, "symbols") as raised:
             perf.measure_middle(perf.SERVER_READS, items, ROOT)
         self.assertEqual(raised.exception.values, {items[0]: 3})
+
+    def test_reads_that_fail_in_different_repeats_are_all_named_with_one_output(self):
+        items = ["sweep-read-symbol-first", "sweep-read-symbols-first", "sweep-read-quotes-first"]
+        complete = dict.fromkeys(items, 1)
+        samples = [perf.PartlyMeasured({items[1]: 1, items[2]: 1}, [items[0]], 101, "첫 출력"), complete, perf.PartlyMeasured({items[0]: 1, items[2]: 1}, [items[1]], 101, "둘째 출력"), complete, complete]
+        with patch.object(perf, "measure", side_effect=samples), self.assertRaises(perf.PartlyMeasured) as raised:
+            perf.measure_middle(perf.SERVER_READS, items, ROOT)
+        self.assertEqual(str(raised.exception), f"측정값을 받지 못했습니다: {items[0]}, {items[1]} (종료 코드 101)\n첫 출력")
+        self.assertEqual(raised.exception.values, {items[2]: 1})
 
 
 def record(**values):
