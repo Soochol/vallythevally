@@ -1,9 +1,8 @@
 import { useRefetchNamesOnConnect } from "./session/refetchNamesOnConnect";
-import { lazy, Suspense, useEffect, useRef } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Navigate, useLocation } from "react-router";
 import { useCommunityLiveSync } from "./features/community/useCommunityLiveSync";
 import { preloadWorkspaceOverview } from "./features/overview/preload";
-import { WorkspaceStage } from "./features/overview/WorkspaceStage";
 import { PageRail } from "./features/page-rail/PageRail";
 import { PageStage, type StagePageId } from "./features/page-rail/PageStage";
 import { preloadShellDialogs, RouteShell } from "./features/shell/RouteShell";
@@ -24,7 +23,7 @@ import { useCommPanelStore } from "./stores/commPanel";
 import { useCustomIndicatorPanel } from "./stores/customIndicatorPanel";
 import { setIndicatorCodeOpener } from "./features/screener/indicatorCodeLink";
 import { lazyDialog } from "./features/shell/lazyDialog";
-import { loadScreenPart, ScreenPartBoundary } from "./features/shell/screenPart";
+import { loadScreenPart, ScreenPartBoundary, ScreenPartFailure } from "./features/shell/screenPart";
 import { ConnectionViewHost } from "./features/status/ConnectionViewHost";
 import { RealtimeStopHost } from "./features/status/RealtimeStopHost";
 import { StatusBar } from "./features/status/StatusBar";
@@ -48,8 +47,7 @@ import { useRingingStore } from "./features/price-alerts/ringing";
 import { useSelectionStore } from "./stores/selection";
 import { keepChosenClipsReady } from "./stores/eventSound";
 import { useUiStore } from "./stores/ui";
-import { DrawingToolbar } from "./features/drawings/DrawingToolbar";
-import { WindowVisibleProvider } from "./features/workspace/windowVisibility";
+import { DeferredWorkspaceDesk } from "./features/workspace/deferredDesk";
 import { useWakeWorkspace } from "./features/workspace/workspaceAwake";
 import { WorkspaceSeatKeeper } from "./features/workspace/workspaceSeats";
 import { installKeyboardInset } from "./lib/keyboardInset";
@@ -131,6 +129,8 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
   const shellBodyRef = useRef<HTMLDivElement>(null);
 
   const awake = useWakeWorkspace(onWorkspace);
+  const [pageSettled, setPageSettled] = useState(false);
+  useEffect(() => preloadWhenIdle([() => setPageSettled(true)]), []);
   useEffect(() => {
     if (awake) preloadWhenIdle([() => { preloadWorkspaceOverview().catch(() => {}); }, preloadChartPops]);
   }, [awake]);
@@ -160,10 +160,11 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
           <div ref={shellBodyRef} className="comm-shell-body relative flex min-h-0 min-w-0 flex-1">
             <div className="relative flex min-h-0 min-w-0 flex-1">
               <div inert={!onWorkspace} className={"absolute inset-0 flex" + (onWorkspace ? "" : " invisible")}>
-                <WindowVisibleProvider value={onWorkspace}>
-                  <DrawingToolbar />
-                  <WorkspaceStage shown={onWorkspace} />
-                </WindowVisibleProvider>
+                {(onWorkspace || awake || pageSettled) && (
+                  <ScreenPartBoundary fallback={onWorkspace ? <ScreenPartFailure /> : null}>
+                    <DeferredWorkspaceDesk shown={onWorkspace} />
+                  </ScreenPartBoundary>
+                )}
               </div>
               {shownPage && <PageStage page={shownPage} />}
             </div>

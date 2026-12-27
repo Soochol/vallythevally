@@ -1,7 +1,7 @@
-import { type ComponentType, useEffect, useState } from "react";
+import type { ComponentType } from "react";
 import type { WindowId, WindowKind } from "../../layout/kinds";
 import { useCodeStage } from "../../stores/customIndicatorStage";
-import { loadScreenPart } from "../shell/screenPart";
+import { receivedPart } from "../shell/receivedPart";
 import { IndexIntradayHeadTools } from "../index-intraday/IndexIntradayHeadTools";
 import { IntegratedBadge } from "../market-window/parts";
 import { ScreenerPanel, ScreenerUpdatingMark } from "../screener/ScreenerPanel";
@@ -30,34 +30,9 @@ export interface WindowKindView {
   readonly head?: KindHead;
 }
 
-type LoadedWindow = { readonly Body: WindowBody } | { readonly error: unknown };
-
 export function lazyWindow<K extends string>(load: () => Promise<Record<K, WindowBody>>, key: K): WindowContent {
-  let pending: Promise<LoadedWindow> | null = null;
-  let received: LoadedWindow | null = null;
-  const loadOnce = () =>
-    (pending ??= load().then((module) => (received = { Body: module[key] })).catch((error: unknown) => {
-      pending = null;
-      throw error;
-    }));
-  function Content({ id }: { id: WindowId }) {
-    const [loaded, setLoaded] = useState(received);
-    useEffect(() => {
-      if (loaded !== null) return;
-      let mounted = true;
-      const show = (next: LoadedWindow) => {
-        if (mounted) setLoaded(next);
-      };
-      loadScreenPart(loadOnce).then(show, (error: unknown) => show({ error }));
-      return () => {
-        mounted = false;
-      };
-    }, [loaded]);
-    if (loaded === null) return null;
-    if ("error" in loaded) throw loaded.error;
-    return <loaded.Body id={id} />;
-  }
-  return { Content, overflow: "hidden", preload: () => void loadOnce().catch(() => {}) };
+  const { Part, preload } = receivedPart(() => load().then((module) => module[key]));
+  return { Content: Part, overflow: "hidden", preload };
 }
 
 const eagerWindow = (Content: WindowBody): WindowContent => ({ Content, overflow: "hidden", preload: () => {} });
