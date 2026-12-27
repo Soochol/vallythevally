@@ -4,7 +4,7 @@ import { serverModeProbe } from "./session/modeProbe";
 import { startServerModeMidnightRefresh } from "./session/serverModeLoad";
 import { startVisitorAccessWatch } from "./session/visitorAccessWatch";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { lazy, StrictMode, Suspense } from "react";
+import { lazy, type ReactElement, StrictMode, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import { createBrowserRouter, Navigate, RouterProvider, useLocation } from "react-router";
 import type { SymbolInfo } from "./api/generated/SymbolInfo";
@@ -13,7 +13,8 @@ import { retryDelay, shouldRetry } from "./api/retry";
 import { ChartRoute } from "./App";
 import { takeLoginFailure } from "./lib/loginFailure";
 import { holdLoginToken, LOGIN_PATH } from "./lib/loginLink";
-import { ALL_PAGES, BOARD_DETAIL_PATH, FORMER_HOME_PATH, JOURNAL_ANALYTICS_PATH, pageOfPath, pathOfPage, REQUESTS_DETAIL_PATH } from "./features/page-rail/pages";
+import { FORMER_HOME_PATH, pageOfPath, pathOfPage } from "./features/page-rail/pages";
+import { COLLECTOR_PATH, SOLO_PATHS, type SoloPath, STAGE_PATHS, UNKNOWN_PATH } from "./features/page-rail/routePaths";
 import { installBrowserContextMenuGuard } from "./features/shell/browserContextMenu";
 import { ShellErrorBoundary } from "./features/shell/ShellErrorBoundary";
 import { WINDOW_KIND_VIEWS } from "./features/workspace/windowKindViews";
@@ -76,27 +77,21 @@ startServerModeMidnightRefresh(undefined, {
   },
 });
 
-const registeredPages = ALL_PAGES;
-
 function FormerHomeRedirect() {
   const { search } = useLocation();
   return <Navigate to={{ pathname: pathOfPage("home"), search }} replace />;
 }
 
+const SOLO_PAGES: Record<SoloPath, ReactElement> = {
+  [LOGIN_PATH]: <ShellErrorBoundary><Suspense fallback={null}><LoginScreen /></Suspense></ShellErrorBoundary>,
+  [COLLECTOR_PATH]: <ShellErrorBoundary><Suspense fallback={null}><CollectorPage /></Suspense></ShellErrorBoundary>,
+  [FORMER_HOME_PATH]: <FormerHomeRedirect />,
+  [UNKNOWN_PATH]: <Navigate to="/" replace />,
+};
+
 const router = createBrowserRouter([
-  {
-    element: <ShellErrorBoundary><ChartRoute /></ShellErrorBoundary>,
-    children: [
-      ...registeredPages.map(({ path }) => ({ path })),
-      { path: JOURNAL_ANALYTICS_PATH },
-      { path: BOARD_DETAIL_PATH },
-      { path: REQUESTS_DETAIL_PATH },
-    ],
-  },
-  { path: LOGIN_PATH, element: <ShellErrorBoundary><Suspense fallback={null}><LoginScreen /></Suspense></ShellErrorBoundary> },
-  { path: "/collector", element: <ShellErrorBoundary><Suspense fallback={null}><CollectorPage /></Suspense></ShellErrorBoundary> },
-  { path: FORMER_HOME_PATH, element: <FormerHomeRedirect /> },
-  { path: "*", element: <Navigate to="/" replace /> },
+  { element: <ShellErrorBoundary><ChartRoute /></ShellErrorBoundary>, children: STAGE_PATHS.map((path) => ({ path })) },
+  ...SOLO_PATHS.map((path) => ({ path, element: SOLO_PAGES[path] })),
 ]);
 
 createRoot(document.getElementById("root")!).render(

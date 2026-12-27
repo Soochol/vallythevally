@@ -3,7 +3,7 @@ import argparse
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 import contextlib
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 import fcntl
 import json
@@ -35,6 +35,10 @@ IMPROVEMENT_WEEKDAYS = (1, 4)
 PROFILED_ITEMS = 2
 COMMITS_SHOWN = 40
 SCREEN_SPEC = "e2e/perf-screen.spec.ts"
+SWEEP_SPEC = "e2e/perf-sweep.spec.ts"
+SWEEP_SCREENS = json.loads((ROOT / "web/e2e/perf-screens.json").read_text())["screens"]
+SWEEP_SCROLL_TARGET = 8
+DAYS_IN_WEEK = 7
 OPTIMIZED_TARGET = "target/perf-optimized"
 RELEASE_SETTINGS = {
     "CARGO_PROFILE_DEV_OPT_LEVEL": "3",
@@ -65,15 +69,26 @@ class Probe:
     needs_web: bool = False
     optimized: bool = False
     repeats: int = 1
+    spec: str | None = None
+    keeps_partial: bool = False
 
 
 SCENE_LABELS = {"bars500": "봉 500개", "bars5000": "봉 5,000개", "windows8": "창 8개"}
 ACT_LABELS = {"hover": "차트 마우스 이동", "drag": "차트 끌기", "zoom": "차트 확대"}
 SCREEN_ITEMS = (
     *(Item(f"chart-{act}-{scene}", f"{act_label} ({scene_label})", "ms", 8) for scene, scene_label in SCENE_LABELS.items() for act, act_label in ACT_LABELS.items()),
-    Item("open-market", "시장 처음 열기", "ms", 1000),
-    Item("open-chart", "차트 처음 열기", "ms", 1000),
+    Item("open-market", "시장 처음 열기", "ms", 458),
+    Item("open-chart", "차트 처음 열기", "ms", 263),
 )
+
+
+def sweep_items(screen, details):
+    opened = Item(f"sweep-screen-{screen}-open", f"{details['label']} 열기", "ms", details["openTarget"])
+    scrolled = Item(f"sweep-screen-{screen}-scroll", f"{details['label']} 스크롤 한 번", "ms", SWEEP_SCROLL_TARGET)
+    return (opened,) if "noScroll" in details else (opened, scrolled)
+
+
+SWEEP_ITEMS = {screen: sweep_items(screen, details) for screen, details in SWEEP_SCREENS.items()}
 
 
 def json_lines(text, prefix=""):
@@ -134,9 +149,17 @@ def web_measure(grep, spec):
 
 
 INTEGRATION = ("--test", "integration")
-SCREEN = Probe(SCREEN_ITEMS, web_measure("@measure", SCREEN_SPEC), lambda text: {item: median(arms[0]) for item, arms in read_screen_arms(text).items()})
+
+
+def screen_probe(items, spec, keeps_partial=False):
+    return Probe(items, web_measure("@measure", spec), lambda text: {item: median(arms[0]) for item, arms in read_screen_arms(text).items()}, spec=spec, keeps_partial=keeps_partial)
+
+
+SCREEN = screen_probe(SCREEN_ITEMS, SCREEN_SPEC)
+SWEEP = screen_probe(tuple(item for items in SWEEP_ITEMS.values() for item in items), SWEEP_SPEC, keeps_partial=True)
 PROBES = (
     SCREEN,
+    SWEEP,
     Probe((Item("indicator-scrub", "지표 숫자 끌기에서 그려질 때까지", "ms", 50),), web_measure("@measure 일봉", "e2e/indicator-scrub-perf.spec.ts"), read_scrub),
     Probe((Item("feed-book", "호가가 호가 창에 그려질 때까지", "ms", 50), Item("feed-candle", "체결이 진행 중 봉에 그려질 때까지", "ms", 50)), web_measure("한 종목 한가함 @measure", "e2e/direct-measure.spec.ts"), read_feed),
     Probe((Item("first-load", "앱을 처음 열 때 받는 JS (gzip)", "KB", 700),), ("pnpm", "chunks"), None, directory="web", deterministic=True, needs_web=True),
@@ -164,8 +187,17 @@ def choose(names):
     return [item for item in ITEMS if not names or item in exact or (prefixes and item.startswith(prefixes))]
 
 
-def screen_command(items):
-    return web_measure(f"(?:{'|'.join(items)}) .*@measure", SCREEN_SPEC)
+def screen_command(items, spec=SCREEN_SPEC):
+    return web_measure(f"(?:{'|'.join(items)}) .*@measure", spec)
+
+
+def swept_on(weekday):
+    return [item.id for index, items in enumerate(SWEEP_ITEMS.values()) if index % DAYS_IN_WEEK == weekday for item in items]
+
+
+def nightly_items(today):
+    swept = {item.id for item in SWEEP.items}
+    return [*(item for item in ITEMS if item not in swept), *swept_on(today.weekday())]
 
 
 def chosen_probes(items):
@@ -178,8 +210,16 @@ def execute(command, directory, environment=None):
     return result.returncode, result.stdout
 
 
-def require_values(values, items, code, output):
+class PartlyMeasured(ValueError):
+    def __init__(self, message, values):
+        super().__init__(message)
+        self.values = values
+
+
+def require_values(values, items, code, output, keeps_partial=False):
     missing = [item for item in items if item not in values]
+    if missing and keeps_partial:
+        raise PartlyMeasured(f"측정값을 받지 못했습니다: {', '.join(missing)} (종료 코드 {code})\n{evidence.clean(output[-2000:])}", {item: values[item] for item in items if item in values})
     if missing or code:
         raise ValueError(f"측정값을 받지 못했습니다: {', '.join(missing or items)} (종료 코드 {code})\n{evidence.clean(output[-2000:])}")
     return {item: values[item] for item in items}
@@ -199,13 +239,13 @@ def prepare(probe, root):
 
 
 def measure(probe, items, root):
-    command = screen_command(items) if probe is SCREEN else probe.command
+    command = screen_command(items, probe.spec) if probe.spec else probe.command
     code, output = execute(command, root / probe.directory, environment_of(probe, root))
     if probe.read is None:
         values = {} if code else {"first-load": first_load_kb(json.loads((root / "target/chunk-report/chunks.json").read_text())["chunks"], "main")}
     else:
         values = probe.read(output)
-    return require_values(values, items, code, output)
+    return require_values(values, items, code, output, probe.keeps_partial)
 
 
 def measure_middle(probe, items, root):
@@ -347,11 +387,11 @@ def build_screen(root):
     return directory
 
 
-def compare_screen(items, before, after):
+def compare_screen(items, before, after, spec=SCREEN_SPEC):
     with ThreadPoolExecutor(2) as builds:
         old, new = builds.map(build_screen, (before, after))
     environment = {**os.environ, "VALLY_PERF_BEFORE_DIR": str(old), "VALLY_PERF_AFTER_DIR": str(new)}
-    code, output = execute(screen_command(items), ROOT, environment)
+    code, output = execute(screen_command(items, spec), ROOT, environment)
     return require_values(read_screen_arms(output), items, code, output)
 
 
@@ -374,6 +414,9 @@ def record(items, nightly=False):
         try:
             prepare(probe, ROOT)
             values.update(measure_middle(probe, chosen, ROOT))
+        except PartlyMeasured as error:
+            values.update(error.values)
+            failures.append(str(error))
         except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
             failures.append(str(error))
     directory = state_directory()
@@ -402,7 +445,7 @@ def verdicts_between(before, after, items):
     with checkout(commits[0]) as old, checkout(commits[1]) as new:
         verdicts = {}
         for probe, chosen in chosen_probes(items):
-            arms = compare_screen(chosen, old, new) if probe is SCREEN else compare_probe(probe, chosen, old, new)
+            arms = compare_screen(chosen, old, new, probe.spec) if probe.spec else compare_probe(probe, chosen, old, new)
             verdicts.update({item: judge(values) for item, values in arms.items()})
     return verdicts
 
@@ -421,7 +464,12 @@ def confirmed_slowdowns(history, rows):
             suspects[commit].append(row.item.id)
     parts = []
     for commit, items in suspects.items():
-        slower = {item: verdict for item, verdict in verdicts_between(commit, current, items).items() if verdict.kind == "느려짐"}
+        try:
+            verdicts = verdicts_between(commit, current, items)
+        except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+            parts.append(f"## 느려짐을 다시 재지 못함: {commit[:9]} → {current[:9]}\n\n{', '.join(items)}\n\n{error}")
+            continue
+        slower = {item: verdict for item, verdict in verdicts.items() if verdict.kind == "느려짐"}
         if slower:
             changes = git("log", "--first-parent", f"-{COMMITS_SHOWN}", "--format=- %h %s", f"{commit}..{current}")
             parts.append(f"## 느려짐 확인: {commit[:9]} → {current[:9]}\n\n번갈아 다시 재서 확인했다.\n\n{describe_verdicts(slower)}\n\n이 사이의 머지:\n{changes}")
@@ -437,11 +485,12 @@ def improvement(rows):
 
 
 def nightly(today):
-    _, failures = record(list(ITEMS), nightly=True)
+    _, failures = record(nightly_items(today), nightly=True)
     history = load_history(state_directory())
     parts = [f"## 재지 못한 항목\n\n{failure}" for failure in failures]
     if sum(1 for entry in history if entry.get("nightly")) > QUIET_NIGHTS and history[-1].get("nightly"):
-        rows = standings(history)
+        measured = history[-1]["values"]
+        rows = [row if row.item.id in measured else replace(row, suspected=False) for row in standings(history)]
         parts += confirmed_slowdowns(history, rows)
         if today.weekday() in IMPROVEMENT_WEEKDAYS:
             parts += improvement(rows)
@@ -478,7 +527,7 @@ def profiled(item):
 def main(arguments=None):
     parser = argparse.ArgumentParser(description="성능을 재고 기록하고 두 커밋을 비교한다")
     actions = parser.add_subparsers(dest="action", required=True)
-    for name, summary in (("run", "항목을 재고 커밋과 함께 기록한다"), ("compare", "두 커밋을 번갈아 재서 판정한다"), ("profile", "차트 동작에서 느린 함수 10개를 본다"), ("nightly", "모두 재고, 살필 것이 있을 때만 출력한다")):
+    for name, summary in (("run", "항목을 재고 커밋과 함께 기록한다"), ("compare", "두 커밋을 번갈아 재서 판정한다"), ("profile", "차트 동작에서 느린 함수 10개를 본다"), ("nightly", "매일 재는 항목과 그 요일의 훑기 항목을 재고, 살필 것이 있을 때만 출력한다")):
         action = actions.add_parser(name, help=summary)
         if name == "compare":
             action.add_argument("before")

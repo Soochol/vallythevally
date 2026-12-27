@@ -31,6 +31,7 @@ const BROKER_SPECS = [
   "**/multi-broker-order-capabilities.spec.ts",
   "**/mw-render.spec.ts",
   "**/operator-parity.spec.ts",
+  "**/perf-sweep.spec.ts",
   "**/order-boundary-click.spec.ts",
   "**/order-cancel-direct.spec.ts",
   "**/order-drag.spec.ts",

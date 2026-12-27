@@ -15,7 +15,7 @@ CORE_E2E_SPECS = (
     "e2e/phone-shell.spec.ts",
 )
 
-MEASURE_ONLY_SPECS = ("e2e/direct-measure.spec.ts",)
+MEASURE_ONLY_SPECS = ("e2e/direct-measure.spec.ts", "e2e/perf-sweep.spec.ts")
 
 MAX_SELECTED_SPECS = 10
 MAX_SELECTED_TESTS = 150
