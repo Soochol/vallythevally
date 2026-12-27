@@ -50,6 +50,21 @@ test("차트에서 가리킨 가격이 호가주문 창 줄에, 호가 줄에서
   await expect(chartOf(cell(page))).not.toHaveAttribute("data-linked-price");
 });
 
+test("차트에서 가리킨 가격은 매도·매수 줄 모두 가격·등락률 칸에만 표시된다", async ({ page, scenario }) => {
+  ordersOn(scenario);
+  tradingApi(scenario);
+  await openOrderWindow(page, scenario);
+  for (const [price, side] of [[BASE + 200, "ask"], [BASE - 200, "bid"]] as const) {
+    await hoverChartAt(page, price);
+    await expect(linkedRow(page)).toHaveAttribute("data-price", String(price));
+    await expect(linkedRow(page)).toHaveAttribute("data-side", side);
+    await expect(linkedRow(page)).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expect(linkedRow(page).locator(".mw-px")).toHaveCSS("background-image", /linear-gradient/);
+  }
+  await page.mouse.move(2, 2);
+  await expect(win(page).locator(`.mw-lr[data-price="${BASE - 200}"] .mw-px`)).toHaveCSS("background-image", "none");
+});
+
 test("차트에서 가리킨 가격은 같은 종목의 다른 차트에 가로선을 만들지 않는다", async ({ page, scenario }) => {
   ordersOn(scenario);
   tradingApi(scenario);
