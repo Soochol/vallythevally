@@ -17,6 +17,60 @@ SPEC = importlib.util.spec_from_file_location("perf", ROOT / "scripts/perf.py")
 perf = importlib.util.module_from_spec(SPEC)
 sys.modules["perf"] = perf
 SPEC.loader.exec_module(perf)
+import operator_parity
+
+
+def server_routes():
+    return {route for crate in ("server", "shared-reads") for route in operator_parity.discover_routes(ROOT / "crates" / crate / "src")}
+
+
+def coverage_problems(routes, reads, excluded):
+    measured = {details["route"] for details in reads.values()}
+    problems = {
+        "표에 없는 경로": routes - measured - set(excluded),
+        "재는 곳과 뺀 곳에 함께 있는 경로": measured & set(excluded),
+        "이제 없는 경로": (measured | set(excluded)) - routes,
+        "뺀 이유가 빈 경로": {route for route, reason in excluded.items() if not reason.strip()},
+    }
+    return [f"{kind}: {', '.join(sorted(found))}" for kind, found in problems.items() if found]
+
+
+class ReadCoverageTests(unittest.TestCase):
+    def test_every_server_route_is_measured_or_excluded_with_a_reason(self):
+        table = json.loads((ROOT / "crates/server/tests/perf_reads/reads.json").read_text())
+        self.assertEqual(coverage_problems(server_routes(), table["reads"], table["excluded"]), [])
+
+    def test_each_way_the_table_can_drift_names_the_route(self):
+        reads = {"a": {"route": "/api/a"}, "gone": {"route": "/api/gone"}, "both": {"route": "/api/both"}}
+        excluded = {"/api/both": "이유", "/api/blank": " "}
+        self.assertEqual(coverage_problems({"/api/a", "/api/both", "/api/blank", "/api/new"}, reads, excluded), [
+            "표에 없는 경로: /api/new",
+            "재는 곳과 뺀 곳에 함께 있는 경로: /api/both",
+            "이제 없는 경로: /api/gone",
+            "뺀 이유가 빈 경로: /api/blank",
+        ])
+
+
+class ServerReadTests(unittest.TestCase):
+    def test_every_read_has_a_first_and_an_again_item_with_its_target(self):
+        for name, details in perf.READS.items():
+            target = 1000 if details.get("scansMarket") else 200
+            for phase in ("first", "again"):
+                self.assertEqual(perf.ITEMS[f"sweep-read-{name}-{phase}"].target, target, name)
+
+    def test_only_the_chosen_reads_are_asked_of_the_server(self):
+        items = ["sweep-read-bars-daily-first", "sweep-read-bars-daily-again", "sweep-read-symbol-again"]
+        output = "".join(f'PERF_READ {{"id":"{item}","ms":{index}.5}}\n' for index, item in enumerate(items))
+        with patch.object(perf, "execute", return_value=(0, output)) as execute:
+            self.assertEqual(perf.measure(perf.SERVER_READS, items, ROOT), {items[0]: 0.5, items[1]: 1.5, items[2]: 2.5})
+        self.assertEqual(execute.call_args.args[2]["VALLY_PERF_READS"], "bars-daily,symbol")
+
+    def test_a_read_that_fails_once_records_nothing_and_the_others_keep_their_middle(self):
+        items = ["sweep-read-symbol-first", "sweep-read-symbols-first"]
+        samples = [{items[0]: 1, items[1]: 9}, {items[0]: 3, items[1]: 9}, perf.PartlyMeasured("symbols를 재지 못함", {items[0]: 2}), {items[0]: 5, items[1]: 9}, {items[0]: 4, items[1]: 9}]
+        with patch.object(perf, "measure", side_effect=samples), self.assertRaisesRegex(perf.PartlyMeasured, "symbols") as raised:
+            perf.measure_middle(perf.SERVER_READS, items, ROOT)
+        self.assertEqual(raised.exception.values, {items[0]: 3})
 
 
 def record(**values):
@@ -235,7 +289,7 @@ class NightlyTests(unittest.TestCase):
 
     def test_every_night_measures_the_daily_items_and_a_week_covers_the_sweep(self):
         week = [perf.nightly_items(datetime(2026, 12, 28 + day, 4, 30) if day < 4 else datetime(2027, 1, day - 3, 4, 30)) for day in range(7)]
-        swept = {item.id for item in perf.SWEEP.items}
+        swept = {item.id for probe in (perf.SWEEP, perf.SERVER_READS) for item in probe.items}
         daily = set(perf.ITEMS) - swept
         for items in week:
             self.assertEqual(set(items) - swept, daily)
