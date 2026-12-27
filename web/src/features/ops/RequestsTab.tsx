@@ -9,18 +9,18 @@ import {
   type OpsRequestStatusAction,
   updateOpsRequestStatus,
 } from "../../api/requests";
-import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
-import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
+import { ErrorState, Skeleton } from "../overlay/State";
 import { RequestListRow } from "../requests/RequestListRow";
 import { RequestThread } from "../requests/RequestThread";
 import "../requests/requests.css";
 import { Segmented } from "../ui/Segmented";
+import { SplitView } from "./SplitView";
 
 export function RequestsTab() {
-  const desktop = useMediaQuery(DESKTOP_QUERY);
   const queryClient = useQueryClient();
   const [filter, setFilter] = useState<OpsRequestFilter>("todo");
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [opened, setOpened] = useState(false);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -77,74 +77,71 @@ export function RequestsTab() {
     }
   };
 
-  return (
-    <div className={desktop ? "rq-split page-split" : "rq-split ops-rq-split"}>
-      <div className="rq-list" aria-label="운영 요청사항 목록">
-        <div className="rq-list-top">
-          <Segmented
-            label="보기"
-            variant="plain"
-            size="sm"
-            value={filter}
-            options={[
-              { value: "todo", label: `답할 것 ${waitingCount}` },
-              { value: "all", label: `전체 ${totalCount}` },
-            ]}
-            onChange={(next) => {
-              setFilter(next);
-              setSelectedId(null);
-              setActionError(null);
-            }}
-          />
-        </div>
-
-        {listQuery.isPending ? (
-          <Skeleton label="요청사항을 불러오는 중" shape="card" rows={3} />
-        ) : listQuery.isError ? (
-          <ErrorState message="요청사항을 불러오지 못했습니다" retry={() => void listQuery.refetch()} />
-        ) : items.length === 0 ? (
-          <EmptyState
-            kind="none"
-            title={filter === "todo" ? "답할 요청이 없습니다" : "요청이 없습니다"}
-          />
-        ) : (
-          items.map((item) => (
-            <RequestListRow
-              key={item.id}
-              item={item}
-              selected={activeId === item.id}
-              forOps
-              onSelect={(picked) => {
-                setSelectedId(picked.id);
-                setActionError(null);
-              }}
-            />
-          ))
-        )}
+  const list = (
+    <>
+      <div className="ops-filter">
+        <Segmented
+          label="보기"
+          variant="plain"
+          size="sm"
+          value={filter}
+          options={[
+            { value: "todo", label: `답할 것 ${waitingCount}` },
+            { value: "all", label: `전체 ${totalCount}` },
+          ]}
+          onChange={(next) => {
+            setFilter(next);
+            setSelectedId(null);
+            setActionError(null);
+          }}
+        />
       </div>
 
-      <div className="rq-pane">
-        {activeId === null ? (
-          <EmptyState kind="none" title="고른 요청이 없습니다" />
-        ) : detailQuery.isPending ? (
-          <Skeleton label="요청 내용을 불러오는 중" shape="card" rows={3} />
-        ) : detailQuery.isError || !detailQuery.data ? (
-          <ErrorState
-            message="요청 내용을 불러오지 못했습니다"
-            retry={() => void detailQuery.refetch()}
-          />
-        ) : (
-          <RequestThread
-            detail={detailQuery.data}
-            forOps
-            withReply
-            busy={busy}
-            error={actionError}
-            onSendReply={handleReply}
-            onChangeStatus={handleStatusChange}
-          />
-        )}
-      </div>
-    </div>
+      {listQuery.isPending ? (
+        <Skeleton label="요청사항을 불러오는 중" shape="card" rows={3} />
+      ) : listQuery.isError ? (
+        <ErrorState message="요청사항을 불러오지 못했습니다" retry={() => void listQuery.refetch()} />
+      ) : items.length === 0 ? (
+        <p className="ops-none">{filter === "todo" ? "답할 요청이 없습니다" : "요청이 없습니다"}</p>
+      ) : (
+        <ul className="ops-rows ops-requests" aria-label="운영 요청사항 목록">
+          {items.map((item) => (
+            <li key={item.id}>
+              <RequestListRow
+                item={item}
+                selected={activeId === item.id}
+                forOps
+                onSelect={(picked) => {
+                  setSelectedId(picked.id);
+                  setOpened(true);
+                  setActionError(null);
+                }}
+              />
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
   );
+
+  const detail =
+    activeId === null ? (
+      <p className="ops-none">고른 요청이 없습니다</p>
+    ) : detailQuery.isPending ? (
+      <Skeleton label="요청 내용을 불러오는 중" shape="card" rows={3} />
+    ) : detailQuery.isError || !detailQuery.data ? (
+      <ErrorState message="요청 내용을 불러오지 못했습니다" retry={() => void detailQuery.refetch()} />
+    ) : (
+      <RequestThread
+        detail={detailQuery.data}
+        forOps
+        withReply
+        busy={busy}
+        error={actionError}
+        onSendReply={handleReply}
+        onChangeStatus={handleStatusChange}
+      />
+    );
+
+  return <SplitView opened={opened} onBack={() => setOpened(false)} list={list} detail={detail} />;
 }

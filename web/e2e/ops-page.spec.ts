@@ -1,10 +1,12 @@
 import type { Locator, Page } from "@playwright/test";
 import type { OpsServiceSettings } from "../src/api/generated/contract/OpsServiceSettings";
 import type { OpsStatus } from "../src/api/generated/contract/OpsStatus";
+import type { OpsReportItem, SanctionItem } from "../src/api/community";
+import { CommunityFixture, type CommunityFixtureOptions, makeSampleBroadcast, makeSamplePost } from "./fixtures/community";
 import { toasts } from "./fixtures/toasts";
 import { expect, fixedWait, type Scenario, test } from "./harness";
 import { assertNoForbiddenCopy, expectMarketWithoutOps, OPS_GENERATED_AT, OPS_TRAFFIC_GAP, OPS_TRAFFIC_HUB_SILENT, SAMPLE_COLLECTOR_COVERAGE, SAMPLE_COLLECTOR_STATUS, SAMPLE_COLLECTOR_STATUS_PAGE, SAMPLE_OPS_STATUS, SAMPLE_SERVICE_SETTINGS, sampleOpsTraffic, setupPublicOpsSession } from "./fixtures/operator/opsData";
-import { PHONE } from "./phone";
+import { expectNoHorizontalScroll, PHONE } from "./phone";
 
 const WRITE_METHODS = new Set(["POST", "PUT", "DELETE", "PATCH"]);
 
@@ -113,13 +115,17 @@ test("운영자는 레일에서 운영 페이지를 열어 다섯 탭을 왼쪽 
   await expect(main.getByRole("region", { name: "디스크" })).toContainText("여유 800 GB");
   await assertNoForbiddenCopy(page, main);
 
-  await tab(page, "공지·메시지").click();
-  await expect(main.getByRole("heading", { name: "공지 · 전체 메시지 발송" })).toBeVisible();
-  await assertNoForbiddenCopy(page, main);
-
-  await tab(page, "신고·제재").click();
-  await expect(main.getByRole("heading", { name: "신고 검토" })).toBeVisible();
-  await assertNoForbiddenCopy(page, main);
+  for (const [name, content] of [
+    ["공지·메시지", main.getByRole("heading", { name: "새 메시지" })],
+    ["신고·제재", main.getByText("고른 신고가 없습니다")],
+    ["요청사항", main.getByText("고른 요청이 없습니다")],
+  ] as const) {
+    await tab(page, name).click();
+    await expect(content).toBeVisible();
+    const listed = (await filter(page, /^(게시 중|신고|답할 것) /).boundingBox())!;
+    expect((await content.boundingBox())!.x).toBeGreaterThan(listed.x + listed.width);
+    await assertNoForbiddenCopy(page, main);
+  }
 
   const paths = scenario.requests.map((request) => new URL(request.url()).pathname);
   for (const path of ["/v1/ops/status", "/v1/ops/collector/status", "/v1/ops/collector/coverage", "/v1/ops/collector/disk"]) expect(paths).toContain(path);
@@ -557,6 +563,171 @@ const HELP: readonly (readonly [string, readonly (readonly [string, string])[]])
 const overlaps = (a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }) =>
   a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 
+async function setupOpsCommunity(page: Page, scenario: Scenario, seeds: Pick<CommunityFixtureOptions, "broadcasts" | "reports" | "sanctions" | "posts">): Promise<void> {
+  await page.clock.setFixedTime(scenario.now);
+  setupPublicOpsSession(scenario, { roles: ["operator"] });
+  new CommunityFixture(scenario, { accountId: "acct-op", roles: ["operator"], now: () => scenario.now, ...seeds });
+}
+
+const sent = (scenario: Scenario, path: string) => writes(scenario).find((request) => new URL(request.url()).pathname === path)!;
+
+const HOUR = 3_600_000;
+
+function sampleMessages(now: number) {
+  return [
+    makeSampleBroadcast({ id: "bc-live", title: "연말 휴장 안내", severity: "important", visibleUntilMs: now + 24 * HOUR }),
+    makeSampleBroadcast({ id: "bc-expired", title: "지표 코드 기능 추가", visibleUntilMs: now - HOUR }),
+    makeSampleBroadcast({ id: "bc-retracted", title: "로그인 점검 안내", visibleUntilMs: now + HOUR, retractedAtMs: now - HOUR }),
+  ];
+}
+
+const report = (now: number, patch: Partial<OpsReportItem> & Pick<OpsReportItem, "id" | "targetKind" | "targetPreview">): OpsReportItem => ({
+  targetId: `target-${patch.id}`,
+  reporterAccount: "acct-reporter",
+  reason: "광고",
+  status: "open",
+  createdAtMs: now - HOUR,
+  reviewedBy: null,
+  reviewedAtMs: null,
+  targetAuthorAccount: "acct-spammer",
+  targetAuthorName: "새벽매매",
+  targetHidden: false,
+  targetFolded: false,
+  targetEditorPick: false,
+  targetReportCount: 1,
+  ...patch,
+});
+
+const sampleReports = (now: number): readonly OpsReportItem[] => [
+  report(now, { id: "rep-post", targetKind: "post", targetPreview: "오픈채팅으로 오시면 무료로 드립니다", targetReportCount: 3, targetFolded: true }),
+  report(now, { id: "rep-comment", targetKind: "comment", targetPreview: "그따위로 할 거면 접어라", reason: "욕설", targetAuthorName: "단타왕", targetAuthorAccount: null }),
+  report(now, { id: "rep-done", targetKind: "post", targetPreview: "이미 검토한 글", status: "reviewed" }),
+];
+
+const sampleSanctions = (now: number): readonly SanctionItem[] => [
+  { id: "s-live", accountId: "usr_7c1e", duration: "7d", reason: "도배", expiresAtMs: now + 24 * HOUR, issuedBy: "acct-op", createdAtMs: now - HOUR, liftedAtMs: null, active: true },
+  { id: "s-lifted", accountId: "usr_a04d", duration: "permanent", reason: "광고", expiresAtMs: null, issuedBy: "acct-op", createdAtMs: now - 2 * HOUR, liftedAtMs: now - HOUR, active: false },
+];
+
+test("공지·메시지는 게시 중과 지난 메시지를 거르고 다른 메시지를 보고 와도 초안을 지키며 보내고 거둔다", async ({ page, scenario }) => {
+  await setupOpsCommunity(page, scenario, { broadcasts: sampleMessages(scenario.now) });
+  await page.goto("/ops");
+  await tab(page, "공지·메시지").click();
+  const main = opsMain(page);
+  const listed = main.getByRole("list", { name: "보낸 메시지" }).getByRole("button");
+
+  await expect(filter(page, /^게시 중 1$/)).toBeChecked();
+  await expect(listed).toHaveText([/연말 휴장 안내게시 중중요.*까지/]);
+  await filter(page, /^지난 메시지 2$/).click();
+  await expect(listed).toHaveText([/지표 코드 기능 추가만료.*만료/, /로그인 점검 안내거둠.*거둠/]);
+
+  const title = main.getByRole("textbox", { name: "제목" });
+  const preview = main.getByRole("region", { name: "사용자에게 보이는 모습" });
+  await title.fill("점검 안내");
+  await main.getByRole("textbox", { name: "본문" }).fill("내일 새벽에 점검합니다");
+  await expect(preview).toContainText("점검 안내내일 새벽에 점검합니다종 알림 목록에만 보입니다");
+  await main.getByRole("radiogroup", { name: "종류" }).getByRole("radio", { name: "둘 다" }).click();
+  await main.getByRole("radiogroup", { name: "중요도" }).getByRole("radio", { name: "중요" }).click();
+  await expect(preview).toContainText("띠로 한 번 뜨고 게시판 공지 글로도 올라갑니다");
+
+  await listed.filter({ hasText: "지표 코드 기능 추가" }).click();
+  await expect(main.getByRole("heading", { name: "지표 코드 기능 추가" })).toBeVisible();
+  await main.getByRole("button", { name: "새 메시지" }).click();
+  await expect(title).toHaveValue("점검 안내");
+
+  await main.getByRole("button", { name: "발송", exact: true }).click();
+  await page.getByRole("alertdialog", { name: "메시지를 발송할까요?" }).getByRole("button", { name: "발송" }).click();
+  await expect(toasts(page)).toContainText("메시지를 발송했습니다");
+  await expect(title).toHaveValue("");
+  await expect(filter(page, /^게시 중 2$/)).toBeChecked();
+  expect(sent(scenario, "/v1/ops/broadcasts").postDataJSON()).toMatchObject({ kind: "both", severity: "important", title: "점검 안내", body: "내일 새벽에 점검합니다" });
+
+  await listed.filter({ hasText: "연말 휴장 안내" }).click();
+  await main.getByRole("button", { name: "거두기" }).click();
+  await page.getByRole("alertdialog", { name: "발송한 메시지를 거둘까요?" }).getByRole("button", { name: "거두기" }).click();
+  await expect(filter(page, /^지난 메시지 3$/)).toBeVisible();
+  await expect(main.getByRole("button", { name: "거두기" })).toHaveCount(0);
+  expect(sent(scenario, "/v1/ops/broadcasts/bc-live/retract")).toBeDefined();
+});
+
+test("새 메시지의 도움말은 누르면 뜨고 그 줄의 고르기를 가리지 않는다", async ({ page, scenario }) => {
+  await setupOpsCommunity(page, scenario, {});
+  await page.goto("/ops");
+  await tab(page, "공지·메시지").click();
+
+  for (const [name, text] of [["종류", "어디에 보일지 정합니다"], ["중요도", "중요로 보내면 화면 위에 띠로도"], ["표시 기간", "이 기간이 지나면 메시지가 저절로 내려갑니다"]] as const) {
+    const help = opsMain(page).getByRole("button", { name: `${name} 설명`, exact: true });
+    await help.click();
+    const bubble = page.getByRole("tooltip").filter({ hasText: text });
+    await expect(bubble).toBeVisible();
+    const bubbleBox = (await bubble.boundingBox())!;
+    const control = help.locator("xpath=ancestor::*[@data-help-row]").getByRole("radiogroup");
+    expect(overlaps(bubbleBox, (await control.boundingBox())!), name).toBe(false);
+    await help.click();
+    await expect(bubble).toHaveCount(0);
+  }
+});
+
+test("신고·제재는 검토할 신고 수를 탭에 보이고 글을 숨기고 작성자를 제재한다", async ({ page, scenario }) => {
+  await setupOpsCommunity(page, scenario, { reports: sampleReports(scenario.now), posts: [makeSamplePost({ id: "target-rep-post", title: "신고된 글" })] });
+  await page.goto("/ops");
+  const main = opsMain(page);
+  await expect(tab(page, "신고·제재")).toHaveText("신고·제재2");
+  await tab(page, "신고·제재").click();
+
+  await expect(filter(page, /^신고 2$/)).toBeChecked();
+  const open = main.getByRole("list", { name: "열린 신고" }).getByRole("button");
+  await expect(open).toHaveCount(2);
+  await expect(open.filter({ hasText: "오픈채팅" })).toContainText("신고 3건게시글, 새벽매매");
+  await expect(main.getByRole("list", { name: "검토한 신고" }).getByRole("button")).toContainText("검토 완료");
+
+  await open.filter({ hasText: "접어라" }).click();
+  await expect(main.getByRole("heading", { name: "단타왕의 댓글" })).toBeVisible();
+  await expect(main.getByRole("textbox", { name: "숨김 사유" })).toHaveCount(0);
+  await expect(main.getByRole("region", { name: "작성자 제재" })).toHaveCount(0);
+
+  await open.filter({ hasText: "오픈채팅" }).click();
+  await expect(main.getByRole("button", { name: "신고 해제" })).toBeVisible();
+  await expect(main.getByRole("button", { name: "운영 추천", exact: true })).toBeVisible();
+  await main.getByRole("textbox", { name: "숨김 사유" }).fill("광고 글");
+  await main.getByRole("button", { name: "숨기기" }).click();
+  await expect(toasts(page)).toContainText("글을 숨겼습니다");
+  expect(sent(scenario, "/v1/ops/community/posts/target-rep-post/hide").postDataJSON()).toEqual({ hidden: true, reason: "광고 글" });
+
+  const sanction = main.getByRole("region", { name: "작성자 제재" });
+  await expect(sanction.getByRole("textbox", { name: "제재 사유" })).toHaveValue("광고");
+  await sanction.getByRole("radiogroup", { name: "제재 기간" }).getByRole("radio", { name: "7일" }).click();
+  await sanction.getByRole("button", { name: "제재 적용" }).click();
+  await expect(filter(page, /^제재 중 1$/)).toBeVisible();
+  expect(sent(scenario, "/v1/ops/community/sanctions").postDataJSON()).toEqual({ accountId: "acct-spammer", duration: "7d", reason: "광고" });
+});
+
+test("제재 중 목록에서 새 제재를 걸고 해제한다", async ({ page, scenario }) => {
+  await setupOpsCommunity(page, scenario, { sanctions: sampleSanctions(scenario.now) });
+  await page.goto("/ops");
+  await tab(page, "신고·제재").click();
+  const main = opsMain(page);
+  await filter(page, /^제재 중 1$/).click();
+  const active = main.getByRole("list", { name: "적용 중인 제재" }).getByRole("button");
+  await expect(active).toHaveText([/usr_7c1e7일도배.*까지/]);
+  await expect(main.getByRole("list", { name: "끝난 제재" }).getByRole("button")).toHaveText([/usr_a04d해제됨광고기한 없음/]);
+
+  await main.getByRole("button", { name: "새 제재" }).click();
+  await main.getByRole("button", { name: "제재 적용" }).click();
+  await expect(main.getByRole("alert")).toHaveText("계정 ID를 입력하세요");
+  await main.getByRole("textbox", { name: "제재할 계정 ID" }).fill("usr_new");
+  await main.getByRole("textbox", { name: "제재 사유" }).fill("욕설");
+  await main.getByRole("button", { name: "제재 적용" }).click();
+  await expect(main.getByRole("heading", { name: "usr_new" })).toBeVisible();
+  await expect(active).toHaveCount(2);
+
+  await main.getByRole("button", { name: "해제", exact: true }).click();
+  await expect(toasts(page).filter({ hasText: "제재를 해제했습니다" })).toBeVisible();
+  await expect(active).toHaveCount(1);
+  await expect(main.getByRole("heading", { name: "usr_new" })).toBeVisible();
+  await expect(main.getByRole("button", { name: "해제", exact: true })).toHaveCount(0);
+});
+
 for (const [topicName, helps] of HELP) {
   test(`${topicName}의 설정 도움말은 누르면 뜨고 그 줄의 수와 단추를 가리지 않는다`, async ({ page, scenario }) => {
     setupPublicOpsSession(scenario, { roles: ["operator"] });
@@ -604,6 +775,35 @@ test("도움말은 키보드 초점과 마우스로도 열리고 입력 중 Esc�
 
 test.describe("휴대폰", () => {
   test.use(PHONE);
+
+  test("공지·메시지와 신고·제재도 목록에서 내용으로 갔다가 돌아온다", async ({ page, scenario }) => {
+    await setupOpsCommunity(page, scenario, { broadcasts: sampleMessages(scenario.now), reports: sampleReports(scenario.now), sanctions: sampleSanctions(scenario.now) });
+    await page.goto("/ops");
+    const main = opsMain(page);
+    const back = main.getByRole("button", { name: "목록으로" });
+
+    for (const [name, row, heading] of [
+      ["공지·메시지", /^연말 휴장 안내/, "연말 휴장 안내"],
+      ["신고·제재", /^그따위로/, "단타왕의 댓글"],
+    ] as const) {
+      await tab(page, name).click();
+      const item = main.getByRole("button", { name: row });
+      await expect(main.getByRole("heading", { name: heading })).toBeHidden();
+      await item.click();
+      await expect(main.getByRole("heading", { name: heading })).toBeVisible();
+      await expect(item).toBeHidden();
+      await expect(back).toBeFocused();
+      await expectNoHorizontalScroll(page);
+      await back.click();
+      await expect(item).toBeFocused();
+    }
+
+    await tab(page, "공지·메시지").click();
+    await main.getByRole("button", { name: "새 메시지" }).click();
+    await main.getByRole("button", { name: "중요도 설명" }).click();
+    await expect(page.getByRole("tooltip")).toContainText("중요로 보내면 화면 위에 띠로도");
+    await expectNoHorizontalScroll(page);
+  });
 
   test("목록을 먼저 보이고 항목을 누르면 내용으로 가며 목록으로 돌아오면 그 줄에 초점이 있다", async ({ page, scenario }) => {
     setupPublicOpsSession(scenario, { roles: ["operator"] });

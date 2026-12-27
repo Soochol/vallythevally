@@ -4,15 +4,6 @@
   padding-bottom: var(--s3);
 }
 
-.ops-rq-split {
-  display: grid;
-  grid-template-columns: 360px minmax(0, 1fr);
-  gap: var(--s3);
-  height: calc(100dvh - 13rem);
-  min-height: 520px;
-  padding-bottom: 0;
-}
-
 .rq-list {
   display: flex;
   flex-direction: column;
@@ -25,20 +16,6 @@
   padding-inline: var(--s2);
 }
 
-.ops-rq-split > .rq-list,
-.ops-rq-split > .rq-pane {
-  border-radius: var(--r-l);
-  background: var(--surface);
-}
-
-.ops-rq-split > .rq-list {
-  padding: var(--s1) 0;
-}
-
-.ops-rq-split > .rq-pane {
-  padding: var(--s4);
-}
-
 .rq-list-top {
   display: flex;
   flex: none;
@@ -49,14 +26,6 @@
 .page-split > .rq-list > .rq-list-top {
   min-height: var(--ctl-m);
   margin-bottom: var(--s2);
-}
-
-.ops-rq-split .rq-list-top {
-  min-height: var(--ctl-l);
-  padding: var(--s1) var(--s3);
-  color: var(--text);
-  font-size: var(--fs-b);
-  font-weight: 600;
 }
 
 .rq-row {
@@ -536,14 +505,6 @@
   padding: 0;
   overflow: hidden;
   border-radius: 0;
-}
-
-@media (width < 60rem) {
-  .ops-rq-split {
-    grid-template-columns: minmax(0, 1fr);
-    height: auto;
-    min-height: 0;
-  }
 }
 
 @media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {

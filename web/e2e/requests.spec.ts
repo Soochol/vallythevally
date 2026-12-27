@@ -1,5 +1,5 @@
 import { expect, test } from "./harness";
-import { SAMPLE_OPS_STATUS, sampleOpsTraffic, SAMPLE_SERVICE_SETTINGS } from "./fixtures/operator/opsData";
+import { SAMPLE_COLLECTOR_COVERAGE, SAMPLE_COLLECTOR_DISK, SAMPLE_COLLECTOR_STATUS_PAGE, SAMPLE_OPS_STATUS, sampleOpsTraffic, SAMPLE_SERVICE_SETTINGS } from "./fixtures/operator/opsData";
 import { RequestsFixture, type SeedRequest } from "./fixtures/requests";
 import { expectInputsReadable, expectNoHorizontalScroll, expectTouchTargets, PHONE, openPhonePlace, phoneTab } from "./phone";
 
@@ -343,6 +343,9 @@ test("운영자 페이지 요청사항 탭과 옆 막대 배지가 답할 것을
   scenario.reply("/v1/ops/status", { body: SAMPLE_OPS_STATUS });
   scenario.reply("/v1/ops/traffic", { body: sampleOpsTraffic("today") });
   scenario.reply("/v1/ops/service-settings", { body: SAMPLE_SERVICE_SETTINGS });
+  scenario.reply("/v1/ops/collector/status", { body: SAMPLE_COLLECTOR_STATUS_PAGE });
+  scenario.reply("/v1/ops/collector/coverage", { body: SAMPLE_COLLECTOR_COVERAGE });
+  scenario.reply("/v1/ops/collector/disk", { body: SAMPLE_COLLECTOR_DISK });
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/ops");
@@ -356,8 +359,7 @@ test("운영자 페이지 요청사항 탭과 옆 막대 배지가 답할 것을
   await expect(reqTab).toContainText("2");
   await reqTab.click();
 
-  const list = main.locator(".rq-list");
-  const rows = list.locator(".rq-row");
+  const rows = main.getByRole("list", { name: "운영 요청사항 목록" }).locator(".rq-row");
   await expect(rows).toHaveCount(2);
   await expect(rows.nth(0)).toContainText("호가창에서 잔량 합계를 숨길 수 있으면 좋겠습니다");
   await expect(rows.nth(1)).toContainText("ETF 화면에서 정렬을 바꾸면 고른 종목이 풀립니다");

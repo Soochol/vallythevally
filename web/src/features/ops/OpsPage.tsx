@@ -9,6 +9,8 @@ import { receivedAtIso, receivedAtText } from "../collector-board/labels";
 import { Skeleton } from "../overlay/State";
 import { panelDomId, tabDomId, type TabItem, Tabs } from "../ui/Tabs";
 import { CollectorTab } from "./CollectorTab";
+import { isReviewed } from "./communityModel";
+import { useOpsReports } from "./communityQueries";
 import { collectorTopics } from "./collectorTopics";
 import { StatusTab } from "./StatusTab";
 import { statusTopics } from "./statusTopics";
@@ -37,6 +39,7 @@ export function OpsPage() {
   const collectorStatus = useCollectorStatus();
   const coverage = useCollectorCoverage();
   const disk = useCollectorDisk();
+  const reportsQuery = useOpsReports();
   const pendingRequestsCount = useOpsPendingRequestsCount(true);
 
   const denied =
@@ -51,7 +54,7 @@ export function OpsPage() {
     { id: "status", label: "상태", count: status === null ? undefined : countOf(attentionCount(statusTopics(status, settings))) },
     { id: "collector", label: "시세 수신", count: countOf(attentionCount(collectorTopics(collectorStatus.data ?? null, coverage.data ?? null, disk.data ?? null))) },
     { id: "broadcast", label: "공지·메시지" },
-    { id: "moderation", label: "신고·제재" },
+    { id: "moderation", label: "신고·제재", count: countOf(reportsQuery.data?.reports.filter((report) => !isReviewed(report)).length ?? 0) },
     { id: "requests", label: "요청사항", count: countOf(pendingRequestsCount) },
   ];
 

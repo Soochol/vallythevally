@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { SAMPLE_OPS_STATUS, SAMPLE_SERVICE_SETTINGS, sampleOpsTraffic } from "./fixtures/operator/opsData";
+import { SAMPLE_COLLECTOR_COVERAGE, SAMPLE_COLLECTOR_DISK, SAMPLE_COLLECTOR_STATUS_PAGE, SAMPLE_OPS_STATUS, SAMPLE_SERVICE_SETTINGS, sampleOpsTraffic } from "./fixtures/operator/opsData";
 import { RequestsFixture } from "./fixtures/requests";
 import { expect, test } from "./harness";
 
@@ -25,6 +25,9 @@ test("로그인한 사용자는 보낼 내용을 확인하고 설명을 덧붙�
   scenario.reply("/v1/ops/status", { body: SAMPLE_OPS_STATUS });
   scenario.reply("/v1/ops/traffic", { body: sampleOpsTraffic("today") });
   scenario.reply("/v1/ops/service-settings", { body: SAMPLE_SERVICE_SETTINGS });
+  scenario.reply("/v1/ops/collector/status", { body: SAMPLE_COLLECTOR_STATUS_PAGE });
+  scenario.reply("/v1/ops/collector/coverage", { body: SAMPLE_COLLECTOR_COVERAGE });
+  scenario.reply("/v1/ops/collector/disk", { body: SAMPLE_COLLECTOR_DISK });
   await failRenderUntilRecovered(page, `${CRASH} ${"긴 내용 ".repeat(600)}`);
   await page.goto("/chart");
 

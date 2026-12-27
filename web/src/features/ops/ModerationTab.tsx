@@ -1,32 +1,30 @@
-import { type FormEvent, useState } from "react";
+import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  createOpsSanction,
   deleteOpsSanction,
-  fetchOpsReports,
   fetchOpsSanctions,
   formatCommunityTime,
-  formatFullDateTime,
   type OpsReportItem,
   resolvePostReports,
   type SanctionDuration,
+  type SanctionItem,
   setPostEditorPick,
   setPostHidden,
 } from "../../api/community";
 import { ApiRequestError } from "../../api/http";
 import { useSelectionStore } from "../../stores/selection";
 import { SymbolChip } from "../community/SymbolChip";
-import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
+import { ErrorState, Skeleton } from "../overlay/State";
 import { Badge } from "../ui/Badge";
 import { Segmented } from "../ui/Segmented";
+import { isReviewed, sanctionEndedLabel, sanctionUntil } from "./communityModel";
+import { OPS_REPORTS_KEY, useOpsReports } from "./communityQueries";
+import { SanctionForm } from "./SanctionForm";
+import { SplitRow, SplitView } from "./SplitView";
 import "../community/community.css";
-import "./opsCommunity.css";
 
-const SANCTION_DURATIONS = [
-  { value: "1d", label: "1일" },
-  { value: "7d", label: "7일" },
-  { value: "permanent", label: "영구" },
-] as const;
+type ModerationView = "reports" | "sanctions";
+type SanctionPick = { readonly kind: "first" } | { readonly kind: "new" } | { readonly kind: "sanction"; readonly id: string };
 
 const DURATION_LABELS: Record<SanctionDuration, string> = {
   "1d": "1일",
@@ -44,108 +42,58 @@ export function ModerationTab() {
   const queryClient = useQueryClient();
   const showToast = useSelectionStore((s) => s.showToast);
 
+  const [view, setView] = useState<ModerationView>("reports");
+  const [reportId, setReportId] = useState<string | null>(null);
+  const [sanctionPick, setSanctionPick] = useState<SanctionPick>({ kind: "first" });
+  const [opened, setOpened] = useState(false);
   const [hideReasons, setHideReasons] = useState<Readonly<Record<string, string>>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [sanctionAccountId, setSanctionAccountId] = useState("");
-  const [sanctionDuration, setSanctionDuration] = useState<SanctionDuration>("1d");
-  const [sanctionReason, setSanctionReason] = useState("");
-  const [sanctionError, setSanctionError] = useState<string | null>(null);
-  const [sanctionBusy, setSanctionBusy] = useState(false);
 
-  const reportsQuery = useQuery({
-    queryKey: ["ops", "community-reports"],
-    queryFn: ({ signal }) => fetchOpsReports(signal),
-    staleTime: 10_000,
-  });
-
+  const reportsQuery = useOpsReports();
   const sanctionsQuery = useQuery({
     queryKey: ["ops", "community-sanctions"],
     queryFn: ({ signal }) => fetchOpsSanctions(signal),
     staleTime: 10_000,
   });
 
-  const refreshReports = () => {
-    void queryClient.invalidateQueries({ queryKey: ["ops", "community-reports"] });
-  };
-
-  const refreshSanctions = () => {
-    void queryClient.invalidateQueries({ queryKey: ["ops", "community-sanctions"] });
-  };
-
-  const handleToggleHide = async (report: OpsReportItem) => {
+  const act = async (report: OpsReportItem, run: () => Promise<string>, failure: string) => {
     setBusyId(report.id);
     try {
+      showToast(await run(), { tone: "info" });
+      void queryClient.invalidateQueries({ queryKey: OPS_REPORTS_KEY });
+    } catch (err) {
+      showToast(err instanceof ApiRequestError ? err.message : failure, { tone: "error" });
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const toggleHide = (report: OpsReportItem) =>
+    act(report, async () => {
       const nextHidden = !report.targetHidden;
       const reason = hideReasons[report.targetId]?.trim() || "신고 검토 후 숨김";
       await setPostHidden(report.targetId, nextHidden, nextHidden ? reason : undefined);
-      showToast(nextHidden ? "글을 숨겼습니다" : "숨김을 해제했습니다", { tone: "info" });
-      refreshReports();
-    } catch (err) {
-      showToast(err instanceof ApiRequestError ? err.message : "숨김 처리에 실패했습니다", { tone: "error" });
-    } finally {
-      setBusyId(null);
-    }
-  };
+      return nextHidden ? "글을 숨겼습니다" : "숨김을 해제했습니다";
+    }, "숨김 처리에 실패했습니다");
 
-  const handleResolveReports = async (report: OpsReportItem) => {
-    setBusyId(report.id);
-    try {
+  const resolve = (report: OpsReportItem) =>
+    act(report, async () => {
       await resolvePostReports(report.targetId);
-      showToast("신고 접힘을 해제했습니다", { tone: "info" });
-      refreshReports();
-    } catch (err) {
-      showToast(err instanceof ApiRequestError ? err.message : "신고 해제에 실패했습니다", { tone: "error" });
-    } finally {
-      setBusyId(null);
-    }
-  };
+      return "신고 접힘을 해제했습니다";
+    }, "신고 해제에 실패했습니다");
 
-  const handleTogglePick = async (report: OpsReportItem) => {
-    setBusyId(report.id);
-    try {
-      const nextPicked = !report.targetEditorPick;
-      const res = await setPostEditorPick(report.targetId, nextPicked);
-      showToast(res.editorPick ? "운영 추천으로 지정했습니다" : "운영 추천을 해제했습니다", { tone: "info" });
-      refreshReports();
-    } catch (err) {
-      showToast(err instanceof ApiRequestError ? err.message : "추천 변경에 실패했습니다", { tone: "error" });
-    } finally {
-      setBusyId(null);
-    }
-  };
+  const togglePick = (report: OpsReportItem) =>
+    act(report, async () => {
+      const { editorPick } = await setPostEditorPick(report.targetId, !report.targetEditorPick);
+      return editorPick ? "운영 추천으로 지정했습니다" : "운영 추천을 해제했습니다";
+    }, "추천 변경에 실패했습니다");
 
-  const handleCreateSanction = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const accountId = sanctionAccountId.trim();
-    const reason = sanctionReason.trim();
-    if (!accountId) {
-      setSanctionError("계정 ID를 입력하세요");
-      return;
-    }
-    if (!reason) {
-      setSanctionError("제재 사유를 입력하세요");
-      return;
-    }
-    setSanctionBusy(true);
-    setSanctionError(null);
-    try {
-      await createOpsSanction({ accountId, duration: sanctionDuration, reason });
-      setSanctionAccountId("");
-      setSanctionReason("");
-      showToast("제재를 등록했습니다", { tone: "info" });
-      refreshSanctions();
-    } catch (err) {
-      setSanctionError(err instanceof ApiRequestError ? err.message : "제재를 등록하지 못했습니다");
-    } finally {
-      setSanctionBusy(false);
-    }
-  };
-
-  const handleLiftSanction = async (id: string) => {
+  const liftSanction = async (id: string) => {
     try {
       await deleteOpsSanction(id);
       showToast("제재를 해제했습니다", { tone: "info" });
-      refreshSanctions();
+      setSanctionPick({ kind: "sanction", id });
+      void queryClient.invalidateQueries({ queryKey: ["ops", "community-sanctions"] });
     } catch (err) {
       showToast(err instanceof ApiRequestError ? err.message : "제재를 해제하지 못했습니다", { tone: "error" });
     }
@@ -153,219 +101,231 @@ export function ModerationTab() {
 
   const spikes = reportsQuery.data?.symbolSpikes ?? [];
   const reports = reportsQuery.data?.reports ?? [];
-  const sanctions = sanctionsQuery.data?.sanctions ?? [];
+  const openReports = reports.filter((report) => !isReviewed(report));
+  const reviewedReports = reports.filter(isReviewed);
+  const report = reports.find((item) => item.id === reportId) ?? openReports[0] ?? reviewedReports[0] ?? null;
 
-  return (
-    <div className="ops-comm-wrap ops-moderation">
-      <div className="ops-moderation-main">
-      {spikes.length > 0 && (
-        <section className="ops-comm-card" aria-label="최근 1시간 급증 종목">
-          <h2 className="ops-comm-section-title page-part-title">최근 1시간 글 급증 종목</h2>
-          <div className="ops-comm-spikes">
-            {spikes.map((spike) => (
-              <div key={spike.symbol} className="ops-comm-spike-item">
-                <SymbolChip code={spike.symbol} />
-                <span className="ops-comm-spike-count num">
-                  {spike.postCount}건 · {spike.uniqueAuthors}명
-                </span>
-              </div>
-            ))}
-          </div>
+  const sanctions = sanctionsQuery.data?.sanctions ?? [];
+  const activeSanctions = sanctions.filter((item) => item.active);
+  const endedSanctions = sanctions.filter((item) => !item.active);
+  const sanction =
+    sanctionPick.kind === "new"
+      ? null
+      : (sanctions.find((item) => sanctionPick.kind === "sanction" && item.id === sanctionPick.id) ??
+        activeSanctions[0] ??
+        endedSanctions[0] ??
+        null);
+
+  const reportRows = (items: readonly OpsReportItem[], label: string) => (
+    <ul className="ops-rows" aria-label={label}>
+      {items.map((item) => (
+        <SplitRow
+          key={item.id}
+          title={item.targetPreview ?? "(내용 없음)"}
+          state={isReviewed(item) ? "검토 완료" : `신고 ${item.targetReportCount}건`}
+          tone={isReviewed(item) ? undefined : "warn"}
+          detail={`${TARGET_LABELS[item.targetKind]}, ${item.targetAuthorName ?? "알 수 없음"}`}
+          aside={formatCommunityTime(item.createdAtMs)}
+          current={item.id === report?.id}
+          onSelect={() => {
+            setReportId(item.id);
+            setOpened(true);
+          }}
+        />
+      ))}
+    </ul>
+  );
+
+  const sanctionRows = (items: readonly SanctionItem[], label: string) => (
+    <ul className="ops-rows" aria-label={label}>
+      {items.map((item) => (
+        <SplitRow
+          key={item.id}
+          title={item.accountId}
+          state={item.active ? DURATION_LABELS[item.duration] : sanctionEndedLabel(item)}
+          tone={item.active && item.duration === "permanent" ? "warn" : undefined}
+          detail={item.reason}
+          aside={sanctionUntil(item)}
+          current={item.id === sanction?.id}
+          onSelect={() => {
+            setSanctionPick({ kind: "sanction", id: item.id });
+            setOpened(true);
+          }}
+        />
+      ))}
+    </ul>
+  );
+
+  const reportList = reportsQuery.isPending ? (
+    <Skeleton label="신고 목록을 불러오는 중" shape="row" rows={3} />
+  ) : reportsQuery.isError ? (
+    <ErrorState message="신고 목록을 불러오지 못했습니다" retry={() => void reportsQuery.refetch()} />
+  ) : (
+    <>
+      {openReports.length === 0 ? <p className="ops-none">열린 신고가 없습니다</p> : reportRows(openReports, "열린 신고")}
+      {reviewedReports.length > 0 && (
+        <section className="ops-group">
+          <h2 className="ops-subtitle">검토한 신고</h2>
+          {reportRows(reviewedReports, "검토한 신고")}
         </section>
       )}
-
-      <section className="ops-comm-card" aria-label="신고 목록">
-        <h2 className="ops-comm-section-title page-part-title">신고 검토</h2>
-        {reportsQuery.isPending ? (
-          <Skeleton label="신고 목록을 불러오는 중" shape="card" rows={3} />
-        ) : reportsQuery.isError ? (
-          <ErrorState message="신고 목록을 불러오지 못했습니다" retry={() => void reportsQuery.refetch()} />
-        ) : reports.length === 0 ? (
-          <EmptyState title="열린 신고가 없습니다" />
-        ) : (
-          <ul className="ops-comm-report-list">
-            {reports.map((report) => {
-              const isPost = report.targetKind === "post";
-              const isBusy = busyId === report.id;
-              const isPicked = report.targetEditorPick;
-              const isReviewed = report.status === "reviewed";
-              const authorLabel = report.targetAuthorName ?? "알 수 없음";
-              return (
-                <li key={report.id} className="ops-comm-report-item">
-                  <div className="ops-comm-report-top">
-                    <Badge tone="neutral">{TARGET_LABELS[report.targetKind]}</Badge>
-                    <Badge tone={isReviewed ? "success" : "warning"}>{isReviewed ? "검토 완료" : "미검토"}</Badge>
-                    <Badge tone="warning">신고 {report.targetReportCount}건</Badge>
-                    {report.targetFolded && <Badge tone="warning">접힘</Badge>}
-                    {report.targetHidden && <Badge tone="danger">숨김</Badge>}
-                    {isPicked && <Badge tone="accent">운영 추천</Badge>}
-                    <span className="ops-comm-meta-text">
-                      작성자: {authorLabel}
-                      {report.targetAuthorAccount ? ` (${report.targetAuthorAccount})` : ""}
-                    </span>
-                    <span className="ops-comm-meta-text num">{formatCommunityTime(report.createdAtMs)}</span>
-                  </div>
-                  <p className="ops-comm-report-preview">{report.targetPreview ?? "(내용 없음)"}</p>
-                  <p className="ops-comm-meta-text">
-                    신고 사유: {report.reason} · 신고자: {report.reporterAccount}
-                  </p>
-                  <div className="ops-comm-report-actions">
-                    {isPost && (
-                      <>
-                        <input
-                          type="text"
-                          className="ui-field ops-comm-reason-input"
-                          value={hideReasons[report.targetId] ?? ""}
-                          placeholder="숨김 사유"
-                          aria-label="숨김 사유"
-                          onChange={(event) =>
-                            setHideReasons((prev) => ({ ...prev, [report.targetId]: event.target.value }))
-                          }
-                        />
-                        <button
-                          type="button"
-                          className={report.targetHidden ? "btn btn-sm" : "btn-danger btn-sm"}
-                          disabled={isBusy}
-                          onClick={() => void handleToggleHide(report)}
-                        >
-                          {report.targetHidden ? "숨김 해제" : "숨기기"}
-                        </button>
-                        {report.targetFolded && (
-                          <button
-                            type="button"
-                            className="btn btn-sm"
-                            disabled={isBusy}
-                            onClick={() => void handleResolveReports(report)}
-                          >
-                            신고 해제
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className="btn btn-sm"
-                          disabled={isBusy}
-                          onClick={() => void handleTogglePick(report)}
-                        >
-                          {isPicked ? "추천 해제" : "운영 추천"}
-                        </button>
-                      </>
-                    )}
-                    {report.targetAuthorAccount !== null && (
-                      <button
-                        type="button"
-                        className="btn-ghost btn-sm"
-                        onClick={() => {
-                          setSanctionAccountId(report.targetAuthorAccount!);
-                          setSanctionReason(report.reason);
-                        }}
-                      >
-                        작성자 제재 채우기
-                      </button>
-                    )}
-                  </div>
-                </li>
-              );
-            })}
+      {spikes.length > 0 && (
+        <section className="ops-group" aria-label="최근 1시간 급증 종목">
+          <h2 className="ops-subtitle">최근 1시간 글 급증 종목</h2>
+          <ul className="ops-spikes">
+            {spikes.map((spike) => (
+              <li key={spike.symbol}>
+                <SymbolChip code={spike.symbol} />
+                <span className="ops-note num">
+                  {spike.postCount}건 · {spike.uniqueAuthors}명
+                </span>
+              </li>
+            ))}
           </ul>
-        )}
-      </section>
+        </section>
+      )}
+    </>
+  );
 
-      </div>
+  const sanctionList = sanctionsQuery.isPending ? (
+    <Skeleton label="제재 목록을 불러오는 중" shape="row" rows={3} />
+  ) : sanctionsQuery.isError ? (
+    <ErrorState message="제재 목록을 불러오지 못했습니다" retry={() => void sanctionsQuery.refetch()} />
+  ) : (
+    <>
+      {activeSanctions.length === 0 ? <p className="ops-none">적용 중인 제재가 없습니다</p> : sanctionRows(activeSanctions, "적용 중인 제재")}
+      {endedSanctions.length > 0 && (
+        <section className="ops-group">
+          <h2 className="ops-subtitle">끝난 제재</h2>
+          {sanctionRows(endedSanctions, "끝난 제재")}
+        </section>
+      )}
+    </>
+  );
 
-      <section className="ops-comm-card ops-moderation-sanctions" aria-label="사용자 제재">
-        <h2 className="ops-comm-section-title page-part-title">사용자 제재</h2>
-        <form className="ops-comm-form" onSubmit={(event) => void handleCreateSanction(event)}>
-          <div className="ops-comm-sanction-row">
-            <input
-              type="text"
-              className="ui-field ops-comm-account-input"
-              value={sanctionAccountId}
-              placeholder="계정 ID"
-              aria-label="제재할 계정 ID"
-              onChange={(event) => {
-                setSanctionAccountId(event.target.value);
-                if (sanctionError !== null) setSanctionError(null);
-              }}
-            />
-            <Segmented
-              label="제재 기간"
-              variant="plain"
-              size="sm"
-              options={SANCTION_DURATIONS}
-              value={sanctionDuration}
-              onChange={(next) => setSanctionDuration(next)}
-            />
+  const reportDetail =
+    report === null ? (
+      <p className="ops-none">고른 신고가 없습니다</p>
+    ) : (
+      <article className="ops-message">
+        <div>
+          <h2 className="ops-pane-title">
+            {report.targetAuthorName ?? "알 수 없음"}의 {TARGET_LABELS[report.targetKind]}
+          </h2>
+          <p className="ops-note num">
+            신고 {report.targetReportCount}건, 사유 {report.reason}, {formatCommunityTime(report.createdAtMs)}
+          </p>
+          <p className="ops-note">
+            신고자 {report.reporterAccount}
+            {report.targetAuthorAccount === null ? "" : `, 작성자 계정 ${report.targetAuthorAccount}`}
+          </p>
+          <div className="ops-flags">
+            <Badge tone={isReviewed(report) ? "success" : "warning"}>{isReviewed(report) ? "검토 완료" : "미검토"}</Badge>
+            {report.targetFolded && <Badge tone="warning">접힘</Badge>}
+            {report.targetHidden && <Badge tone="danger">숨김</Badge>}
+            {report.targetEditorPick && <Badge tone="accent">운영 추천</Badge>}
           </div>
-          <div className="ops-comm-sanction-row">
+        </div>
+        <p className="ops-body">{report.targetPreview ?? "(내용 없음)"}</p>
+        {report.targetKind === "post" && (
+          <div className="ops-actions">
             <input
               type="text"
-              className="ui-field ops-comm-reason-input"
-              value={sanctionReason}
-              placeholder="제재 사유"
-              aria-label="제재 사유"
-              onChange={(event) => {
-                setSanctionReason(event.target.value);
-                if (sanctionError !== null) setSanctionError(null);
-              }}
+              className="ui-field ops-grow"
+              value={hideReasons[report.targetId] ?? ""}
+              placeholder="숨김 사유"
+              aria-label="숨김 사유"
+              onChange={(event) => setHideReasons((prev) => ({ ...prev, [report.targetId]: event.target.value }))}
             />
-            <button type="submit" className="btn-danger" disabled={sanctionBusy}>
-              제재 적용
+            <button
+              type="button"
+              className={report.targetHidden ? "btn" : "btn-danger"}
+              disabled={busyId === report.id}
+              onClick={() => void toggleHide(report)}
+            >
+              {report.targetHidden ? "숨김 해제" : "숨기기"}
+            </button>
+            {report.targetFolded && (
+              <button type="button" className="btn" disabled={busyId === report.id} onClick={() => void resolve(report)}>
+                신고 해제
+              </button>
+            )}
+            <button type="button" className="btn-ghost" disabled={busyId === report.id} onClick={() => void togglePick(report)}>
+              {report.targetEditorPick ? "추천 해제" : "운영 추천"}
             </button>
           </div>
-          {sanctionError !== null && <p role="alert" className="ops-comm-error">{sanctionError}</p>}
-        </form>
-
-        {sanctionsQuery.isPending ? (
-          <Skeleton label="제재 목록을 불러오는 중" shape="row" rows={3} />
-        ) : sanctionsQuery.isError ? (
-          <ErrorState message="제재 목록을 불러오지 못했습니다" retry={() => void sanctionsQuery.refetch()} />
-        ) : sanctions.length === 0 ? (
-          <EmptyState title="적용 중인 제재가 없습니다" />
-        ) : (
-          <div className="ops-comm-table-wrap">
-            <table className="ops-comm-table">
-              <thead className="ui-colhead" data-surface="page">
-                <tr>
-                  <th scope="col">계정</th>
-                  <th scope="col">기간</th>
-                  <th scope="col">사유</th>
-                  <th scope="col">만료</th>
-                  <th scope="col">작업</th>
-                </tr>
-              </thead>
-              <tbody>
-                {sanctions.map((item) => (
-                  <tr key={item.id}>
-                    <td>{item.accountId}</td>
-                    <td>
-                      <Badge tone={item.duration === "permanent" ? "danger" : "warning"}>
-                        {DURATION_LABELS[item.duration]}
-                      </Badge>
-                    </td>
-                    <td>{item.reason}</td>
-                    <td className="num">
-                      {item.expiresAtMs === null ? "영구" : formatFullDateTime(item.expiresAtMs)}
-                    </td>
-                    <td>
-                      {item.active ? (
-                        <button
-                          type="button"
-                          className="btn btn-sm"
-                          onClick={() => void handleLiftSanction(item.id)}
-                        >
-                          해제
-                        </button>
-                      ) : (
-                        <Badge tone="neutral">해제됨</Badge>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
         )}
-      </section>
-    </div>
+        {report.targetAuthorAccount !== null && (
+          <section className="ops-divided" aria-label="작성자 제재">
+            <h3 className="ops-subtitle">작성자 제재</h3>
+            <SanctionForm key={report.id} accountId={report.targetAuthorAccount} initialReason={report.reason} />
+          </section>
+        )}
+      </article>
+    );
+
+  const sanctionDetail =
+    sanctionPick.kind === "new" ? (
+      <>
+        <h2 className="ops-pane-title">새 제재</h2>
+        <SanctionForm accountId={null} onCreated={(id) => setSanctionPick({ kind: "sanction", id })} />
+      </>
+    ) : sanction === null ? (
+      <p className="ops-none">고른 제재가 없습니다</p>
+    ) : (
+      <article className="ops-message">
+        <div className="ops-pane-head">
+          <div>
+            <h2 className="ops-pane-title">{sanction.accountId}</h2>
+            <p className="ops-note num">
+              {DURATION_LABELS[sanction.duration]}, {sanction.active ? sanctionUntil(sanction) : sanctionEndedLabel(sanction)}
+            </p>
+          </div>
+          {sanction.active && (
+            <button type="button" className="btn btn-sm" onClick={() => void liftSanction(sanction.id)}>
+              해제
+            </button>
+          )}
+        </div>
+        <p className="ops-body">{sanction.reason}</p>
+      </article>
+    );
+
+  return (
+    <SplitView
+      opened={opened}
+      onBack={() => setOpened(false)}
+      list={
+        <>
+          <div className="ops-filter">
+            <Segmented<ModerationView>
+              label="보기"
+              variant="plain"
+              size="sm"
+              value={view}
+              options={[
+                { value: "reports", label: `신고 ${openReports.length}` },
+                { value: "sanctions", label: `제재 중 ${activeSanctions.length}` },
+              ]}
+              onChange={setView}
+            />
+            {view === "sanctions" && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => {
+                  setSanctionPick({ kind: "new" });
+                  setOpened(true);
+                }}
+              >
+                새 제재
+              </button>
+            )}
+          </div>
+          {view === "reports" ? reportList : sanctionList}
+        </>
+      }
+      detail={view === "reports" ? reportDetail : sanctionDetail}
+    />
   );
 }
