@@ -137,6 +137,15 @@ interface Submission {
   readonly request: (latest: OrderCommandContext, check: OrderCheck, confirmHighValue: boolean) => PlaceRequest;
 }
 
+interface Amendment {
+  readonly side: OrderSide;
+  readonly price: number;
+  readonly stop?: boolean;
+  readonly detail: (orders: readonly TradingOpenOrder[]) => string;
+  readonly pick: (ctx: OrderCommandContext, confirmed: readonly TradingOpenOrder[] | null) => readonly TradingOpenOrder[] | null;
+  readonly send: (orders: readonly TradingOpenOrder[]) => void;
+}
+
 interface SizingRequest {
   readonly side: OrderSide;
   readonly orderType: OrderEntryType;
@@ -350,131 +359,93 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
     });
   };
 
-  const moveOrder = (order: TradingOpenOrder, to: number, rule: TickRule, bounds: PriceBounds) => {
-    const from = bookPriceOf(order);
-    if (to === from || isAfterHoursOrder(order)) return;
+  const unchangedOrder = (ctx: OrderCommandContext, held: TradingOpenOrder): TradingOpenOrder | null => {
+    const listed = knownOrder(ctx, held.orderNo);
+    return listed !== undefined && listed.price === held.price && listed.stopPrice === held.stopPrice ? listed : null;
+  };
+
+  const unchangedOrders = (ctx: OrderCommandContext, held: readonly TradingOpenOrder[]): readonly TradingOpenOrder[] | null => {
+    const listed = held.map((order) => unchangedOrder(ctx, order)).filter((order) => order !== null);
+    return refusedBy(listed.length === 0 ? ORDER_CHANGED_TEXT : null) ? null : listed;
+  };
+
+  const amend = ({ side, price, stop = false, detail, pick, send }: Amendment) => {
+    const amendable = (ctx: OrderCommandContext, confirmed: readonly TradingOpenOrder[] | null): readonly TradingOpenOrder[] | null => {
+      const orders = pick(ctx, confirmed);
+      if (orders === null) return null;
+      return refusedBy(side === "buy" ? amendBuyProblem(orders, price, sink.capacityNow(ctx.capacity)) : null) ? null : orders;
+    };
     guardNewOrder(() => {
       const ctx = readContext();
-      if (!canAmend(ctx.capabilities)) {
-        sink.say({ tone: "error", text: AMEND_UNSUPPORTED_TEXT });
-        return;
-      }
-      const stop = isStopOrder(order);
-      const expected = requiredReach(stop ? "stop_limit" : "limit", order.side);
-      const amendable = (latest: OrderCommandContext): TradingOpenOrder | null => {
-        const listed = knownOrder(latest, order.orderNo);
-        if (listed === undefined || listed.price !== order.price || listed.stopPrice !== order.stopPrice) {
-          refusedBy(ORDER_CHANGED_TEXT);
-          return null;
-        }
-        return refusedBy(reachProblem(latest, to, expected, stop)) ? null : listed;
-      };
-      const current = amendable(ctx);
-      if (current === null) return;
-      const price = stop ? slackLimit(order.side, to, slackTenthsOf(order.side, from, order.price, rule, bounds), rule, bounds) : to;
-      if (refusedBy(order.side === "buy" ? amendBuyProblem([current], price, sink.capacityNow(ctx.capacity)) : null)) return;
-      const run = () => {
-        guardNewOrder(() => {
-          const latest = amendable(readContext());
-          if (latest !== null) sink.modifyAll([latest], price, stop ? to : undefined);
-        });
-      };
-      const highValue = needsHighValueConfirm(price, current.openQuantity);
+      if (refusedBy(canAmend(ctx.capabilities) ? null : AMEND_UNSUPPORTED_TEXT)) return;
+      const orders = amendable(ctx, null);
+      if (orders === null) return;
       if (!ctx.confirmOrders) {
-        run();
+        send(orders);
         return;
       }
-      const moved = `${formatPrice(from, false)}원 → ${formatPrice(to, false)}원`;
       ask(ctx, {
-        route: routesOf([order]),
-        side: order.side,
-        credit: order.credit,
+        route: routesOf(orders),
+        side,
+        credit: orders.every((order) => order.credit),
         verb: "정정",
         ...(stop ? { stop: true as const } : {}),
-        detail: stop ? `${stopWord(order.side)} ${moved} · 지정가 ${formatPrice(price, false)}원` : moved,
-        amount: price * current.openQuantity,
-        count: 1,
-        highValue,
-        run,
+        detail: detail(orders),
+        amount: price * quantityOf(orders),
+        count: orders.length,
+        highValue: orders.some((order) => needsHighValueConfirm(price, order.openQuantity)),
+        run: () =>
+          guardNewOrder(() => {
+            const latest = amendable(readContext(), orders);
+            if (latest !== null) send(latest);
+          }),
       });
     });
   };
 
-  const modifyOrders = (side: OrderSide, price: number, orders: readonly TradingOpenOrder[], to: number) => {
-    guardNewOrder(() => {
-      const ctx = readContext();
-      if (!canAmend(ctx.capabilities)) {
-        sink.say({ tone: "error", text: AMEND_UNSUPPORTED_TEXT });
-        return;
-      }
-      const totalOpen = orders.reduce((sum, order) => sum + order.openQuantity, 0);
-      const problem = side === "buy" ? amendBuyProblem(orders, to, sink.capacityNow(ctx.capacity)) : null;
-      if (problem) {
-        sink.say({ tone: "error", text: problem });
-        return;
-      }
-      const run = () => {
-        guardNewOrder(() => {
-          sink.modifyAll(orders, to);
-        });
-      };
-      const highValue = orders.some((order) => needsHighValueConfirm(to, order.openQuantity));
-      if (ctx.confirmOrders) {
-        ask(ctx, {
-          route: routesOf(orders),
-          side,
-          credit: orders.length > 0 && orders.every((order) => order.credit),
-          verb: "정정",
-          detail: `${formatPrice(price, false)}원 → ${formatPrice(to, false)}원`,
-          amount: to * totalOpen,
-          count: orders.length,
-          highValue,
-          run,
-        });
-      } else {
-        run();
-      }
+  const moveOrder = (order: TradingOpenOrder, to: number, rule: TickRule, bounds: PriceBounds) => {
+    const from = bookPriceOf(order);
+    if (to === from || isAfterHoursOrder(order)) return;
+    const { side } = order;
+    const stop = isStopOrder(order);
+    const price = stop ? slackLimit(side, to, slackTenthsOf(side, from, order.price, rule, bounds), rule, bounds) : to;
+    const moved = `${formatPrice(from, false)}원 → ${formatPrice(to, false)}원`;
+    amend({
+      side,
+      price,
+      stop,
+      detail: () => (stop ? `${stopWord(side)} ${moved} · 지정가 ${formatPrice(price, false)}원` : moved),
+      pick: (ctx) => {
+        const listed = unchangedOrders(ctx, [order]);
+        return listed === null || refusedBy(reachProblem(ctx, to, requiredReach(stop ? "stop_limit" : "limit", side), stop)) ? null : listed;
+      },
+      send: (orders) => sink.modifyAll(orders, price, stop ? to : undefined),
+    });
+  };
+
+  const modifyOrders = (side: OrderSide, price: number, held: readonly TradingOpenOrder[], to: number) => {
+    amend({
+      side,
+      price: to,
+      detail: () => `${formatPrice(price, false)}원 → ${formatPrice(to, false)}원`,
+      pick: (ctx, confirmed) => unchangedOrders(ctx, confirmed ?? held),
+      send: (orders) => sink.modifyAll(orders, to),
     });
   };
 
   const amendSide = (side: OrderSide, to: number, only?: ReadonlySet<string>) => {
-    guardNewOrder(() => {
-      const ctx = readContext();
-      if (!canAmend(ctx.capabilities)) {
-        sink.say({ tone: "error", text: AMEND_UNSUPPORTED_TEXT });
-        return;
-      }
-      const plan = planAmendAll(ctx.groups, sink.readPending(), ctx.code, side, to, only);
-      if (plan.kind === "empty") {
+    amend({
+      side,
+      price: to,
+      detail: (orders) => `${orders.length}건 · ${formatShares(quantityOf(orders))} → ${formatPrice(to, false)}원`,
+      pick: (ctx, confirmed) => {
+        const wanted = confirmed === null ? only : new Set(confirmed.map((order) => order.orderNo));
+        const plan = planAmendAll(ctx.groups, sink.readPending(), ctx.code, side, to, wanted);
+        if (plan.kind !== "empty") return plan.orders;
         sink.say(NOTHING_TO_AMEND);
-        return;
-      }
-      const { orders } = plan;
-      const problem = side === "buy" ? amendBuyProblem(orders, to, sink.capacityNow(ctx.capacity)) : null;
-      if (problem) {
-        sink.say({ tone: "error", text: problem });
-        return;
-      }
-      const run = () => {
-        guardNewOrder(() => sink.amendAll({ side, price: to, orders, retry: (orderNos) => amendSide(side, to, orderNos) }));
-      };
-      const highValue = orders.some((order) => needsHighValueConfirm(to, order.openQuantity));
-      if (ctx.confirmOrders) {
-        const quantity = quantityOf(orders);
-        ask(ctx, {
-          route: routesOf(orders),
-          side,
-          credit: orders.length > 0 && orders.every((order) => order.credit),
-          verb: "정정",
-          detail: `${orders.length}건 · ${formatShares(quantity)} → ${formatPrice(to, false)}원`,
-          amount: to * quantity,
-          count: orders.length,
-          highValue,
-          run,
-        });
-      } else {
-        run();
-      }
+        return null;
+      },
+      send: (orders) => sink.amendAll({ side, price: to, orders, retry: (orderNos) => amendSide(side, to, orderNos) }),
     });
   };
 

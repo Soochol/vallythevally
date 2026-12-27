@@ -4,7 +4,7 @@ import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import type { OrderQuotes } from "./orderCheck";
 import type { OrderConfirmRequest } from "./OrderConfirm";
 import { UNSUPPORTED_TEXT } from "./statusText";
-import { createOrderCommands, type OrderCommandContext, type OrderCommandSink, REACH_PASSED_TEXT } from "./orderCommand";
+import { createOrderCommands, type OrderCommandContext, type OrderCommandSink, ORDER_CHANGED_TEXT, REACH_PASSED_TEXT } from "./orderCommand";
 import { reachOrder, type StopLimitGate } from "./priceReach";
 import type { Capacity, BuyingPower, PriceGroup } from "./orderRules";
 import { BROKERS } from "../../lib/brokers";
@@ -253,7 +253,7 @@ describe("createOrderCommands", () => {
   });
 
   it("가격만 정정하는 계좌에서는 정정 드롭이 그대로 나간다", () => {
-    const ctx = makeContext({ capabilities: { ...BROKERS.kiwoom.trading, amend: "price_only" } });
+    const ctx = makeContext({ groups: RESTING, capabilities: { ...BROKERS.kiwoom.trading, amend: "price_only" } });
     const { sink } = makeSink();
     createOrderCommands(() => ctx, sink, NEVER_LOCKED).drop({ kind: "order", order: SAMPLE_ORDER }, { kind: "modify", price: 70_100 });
     expect(sink.modifyAll).toHaveBeenCalledWith([SAMPLE_ORDER], 70_100);
@@ -531,6 +531,65 @@ describe("합계 칸 전체 정정", () => {
     creditCmds.amendSide("buy", 70_100);
     expect(creditSink.amendAll).not.toHaveBeenCalled();
     expect(vi.mocked(creditSink.say).mock.calls[1]?.[0].text).toContain("신용 한도 500원을 넘습니다");
+  });
+});
+
+describe("정정하는 사이 바뀐 주문", () => {
+  const changed = [
+    ["다른 가격으로 정정됐으면", { ...SAMPLE_ORDER, price: 69_500 }],
+    ["더는 미체결이 아니면", null],
+  ] as const;
+
+  function setup(orders: readonly TradingOpenOrder[] = [SAMPLE_ORDER, SECOND_ORDER]) {
+    const { sink, confirms } = makeSink();
+    const state = { orders, capacity: { sellableQuantity: 0, buying: cashBuying(10_000_000) } as Capacity };
+    const groupsNow = () => new Map(state.orders.map((order) => [`${order.side}:${order.price}`, groupOf(order)]));
+    const commands = createOrderCommands(() => makeContext({ confirmOrders: true, groups: groupsNow(), capacity: state.capacity }), sink, NEVER_LOCKED);
+    return { sink, confirms, state, commands };
+  }
+
+  it.each(changed)("끄는 동안 %s 호가창에서 놓아도 보내지 않는다", (_, latest) => {
+    const { sink, confirms, commands } = setup(latest === null ? [] : [latest]);
+    commands.drop({ kind: "order", order: SAMPLE_ORDER }, { kind: "modify", price: 69_800 });
+    expect(confirms).toHaveLength(0);
+    expect(sink.say).toHaveBeenCalledExactlyOnceWith({ tone: "error", text: ORDER_CHANGED_TEXT });
+  });
+
+  it.each(changed)("확인하는 사이 %s 보내지 않는다", (_, latest) => {
+    const { sink, confirms, state, commands } = setup();
+    commands.modifyOrders("buy", 70_000, [SAMPLE_ORDER], 69_800);
+    state.orders = latest === null ? [] : [latest];
+    confirms[0]!.run();
+    expect(sink.modifyAll).not.toHaveBeenCalled();
+    expect(sink.say).toHaveBeenCalledExactlyOnceWith({ tone: "error", text: ORDER_CHANGED_TEXT });
+  });
+
+  it("묶음에서 일부만 체결됐으면 남은 주문의 지금 수량을 정정한다", () => {
+    const { sink, confirms, state, commands } = setup();
+    commands.modifyOrders("buy", 70_000, [SAMPLE_ORDER, SECOND_ORDER], 69_800);
+    const reduced = { ...SAMPLE_ORDER, openQuantity: 3 };
+    state.orders = [reduced];
+    confirms[0]!.run();
+    expect(sink.modifyAll).toHaveBeenCalledExactlyOnceWith([reduced], 69_800);
+  });
+
+  it("전체 정정은 확인한 주문만 보내고 그 뒤에 들어온 주문은 넣지 않는다", () => {
+    const { sink, confirms, state, commands } = setup([SAMPLE_ORDER]);
+    commands.amendSide("buy", 69_800);
+    state.orders = [SAMPLE_ORDER, SECOND_ORDER];
+    confirms[0]!.run();
+    expect(vi.mocked(sink.amendAll).mock.calls[0]?.[0].orders).toEqual([SAMPLE_ORDER]);
+  });
+
+  it("확인하는 사이 주문가능 금액이 줄면 보내지 않는다", () => {
+    const { sink, confirms, state, commands } = setup();
+    commands.modifyOrders("buy", 70_000, [SAMPLE_ORDER], 70_100);
+    commands.amendSide("buy", 70_100);
+    state.capacity = { sellableQuantity: 0, buying: cashBuying(1) };
+    for (const confirm of confirms) confirm.run();
+    expect(confirms).toHaveLength(2);
+    expect(sink.modifyAll).not.toHaveBeenCalled();
+    expect(sink.amendAll).not.toHaveBeenCalled();
   });
 });
 
