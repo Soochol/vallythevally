@@ -468,7 +468,9 @@ def profiled(item):
     found = json_lines(output, "PERF_PROFILE ")
     if code or not found:
         raise ValueError(f"함수별 시간을 받지 못했습니다 (종료 코드 {code})\n{evidence.clean(output[-2000:])}")
-    lines = [f"{ITEMS[item].label}: 동작 한 번에 스크립트 {found[0]['scriptMsPerStep']:.2f}ms", "", "| 함수 | 위치 | 동작 한 번 |", "|---|---|---:|"]
+    parts = found[0]["parts"]
+    rest = parts["task"] - parts["script"] - parts["style"] - parts["layout"]
+    lines = [f"{ITEMS[item].label}: 동작 한 번에 메인 스레드 {parts['task']:.2f}ms = 스크립트 {parts['script']:.2f} + 스타일 {parts['style']:.2f} + 배치 {parts['layout']:.2f} + 그 밖(그리기 포함) {rest:.2f}", f"함수별 측정을 켰을 때 스크립트 {found[0]['scriptMsPerStep']:.2f}ms", "", "| 함수 | 위치 | 동작 한 번 |", "|---|---|---:|"]
     lines += [f"| {cost['name']} | {cost['file']}:{cost['line']} | {cost['msPerStep']:.2f}ms |" for cost in found[0]["functions"]]
     return "\n".join(lines)
 
