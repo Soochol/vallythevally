@@ -112,6 +112,38 @@ describe("문장 옮기기", () => {
     expect(code(out.source)).toEqual(["up = close > open", "down = close < open"]);
   });
 
+  it("alertcondition은 alert가 되고 메시지를 버렸으면 알린다", () => {
+    const out = v5("up = close > open", 'alertcondition(up, "오름", "{{ticker}} 올랐습니다") // 신호', "alertcondition(message='x', title='내림\\n \\\"세게\\\"', condition=close < open)", 'alertcondition(ta.crossover(close, open), "돌파")', 'alertcondition(up, "빈 메시지", "")');
+    expect(body(out.source)).toEqual([
+      "up = close > open",
+      'alert(up, "오름")  # 신호 · 알림 메시지는 옮기지 않았습니다',
+      'alert(close < open, "내림 \\"세게\\"")  # 알림 메시지는 옮기지 않았습니다',
+      'alert(cross_up(close, open), "돌파")',
+      'alert(up, "빈 메시지")',
+    ]);
+    expect([out.movedLines, out.refusedLines, out.differingLines]).toEqual([5, 0, 0]);
+  });
+
+  it("alertcondition의 제목이 겹치면 처음 옮긴 것만 두고 나머지는 남긴다", () => {
+    const again = 'alertcondition(close < open, "신호")';
+    const out = v5("plot(close, ' 신호')", 'alertcondition(ta.rma(close, 3) > 0, "신호")', 'alertcondition(close > open, "신호")', again);
+    expect(code(out.source)).toEqual(['plot(close, "신호")', 'alert(close > open, "신호")']);
+    expect(reasonOf(out.source, again)).toBe("제목이 같은 알림이 이미 있어 옮길 수 없습니다");
+    const taken = convert([again], { takenAlerts: new Set(["신호"]), takenLabels: new Set(["신호"]) });
+    expect(reasonOf(taken.source, again)).toContain("제목이 같은");
+  });
+
+  it("alert라는 파인 이름은 바꿔서 알리는 함수와 겹치지 않는다", () => {
+    const out = v5("alert = close > open", 'alertcondition(alert, "오름")');
+    expect(code(out.source)).toEqual(["alert_2 = close > open", 'alert(alert_2, "오름")']);
+  });
+
+  it("알림은 선과 따로 16개까지만 옮긴다", () => {
+    const out = v5(...Array.from({ length: 16 }, (_, i) => `plot(close + ${i})`), ...Array.from({ length: 18 }, (_, i) => `alertcondition(close > ${i}, "알림 ${i}")`));
+    expect([out.movedLines, out.refusedLines]).toEqual([32, 2]);
+    expect(reasonOf(out.source, 'alertcondition(close > 17, "알림 17")')).toBe("알림은 16개까지 만듭니다");
+  });
+
   it("fill은 선 이름의 값을 쓰고 민 선은 지난 값을 쓴다", () => {
     const out = v5("m = ta.sma(close, 5)", "a = plot(m, offset=2)", "b = plot(open, display=display.none)", 'fill(a, b, color.red, "면")', "c = plot(close, offset=-1)", 'fill(a, c, title="x")', 'fill(a, b, 70, 30, color.red, color.blue)');
     expect(code(out.source)).toEqual(["m = sma(close, 5)", "plot(m, shift=2)", "plot(close, shift=-1)", 'fill(m[2], open, "면")'].sort((x, y) => out.source.indexOf(x!) - out.source.indexOf(y!)));
@@ -150,7 +182,15 @@ describe("문장 옮기기", () => {
     ["e = array.new_float(0)", "배열"],
     ["line.new(bar_index, low, bar_index, high)", "직접 그리는"],
     ["float[] g = na", "이 자료형"],
-    ['alertcondition(close > open, "a")', "알림"],
+    ['alert("올랐습니다", alert.freq_once_per_bar)', "조건이 아니라 메시지"],
+    ["alertcondition(close > open)", "제목이 없는"],
+    ['alertcondition(close > open, message="올랐습니다")', "제목이 없는"],
+    ['alertcondition(close > open, " ")', "제목이 없는"],
+    ["alertcondition(close > open, title=syminfo.ticker)", "따옴표"],
+    ['alertcondition(title="a")', "조건이 없는"],
+    ['alertcondition(close, "a")', "조건이 아닌"],
+    ['alertcondition(ta.rma(close, 3) > 0, "a")', "`ta.rma`"],
+    ['warned = alertcondition(close > open, "a")', "따로 쓴"],
     ["bgcolor(color.red)", "배경색"],
     ["plotchar(close)", "모양"],
     ["h = color.red", "색 값"],
@@ -428,6 +468,7 @@ describe("파인 코드인지", () => {
     "hline(70)",
     "bgcolor(close > open ? color.red : na)",
     "barcolor(close > open ? color.red : na)",
+    'alertcondition(close > open, "오름", "올랐습니다")',
     'plotshape(close > open, color=#ff0000)',
     'fast = ta.ema(close, 9) // 빠른 선\nplot(fast, color=#00ff00aa)',
     'len = input.int(5)\nk = input.string("a", options=["a", "b"])\nplot(ta.sma(close, len))',

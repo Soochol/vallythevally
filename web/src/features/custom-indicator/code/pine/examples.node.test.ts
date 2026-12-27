@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { beforeAll, describe, expect, it } from "vitest";
-import { customOutputs } from "../../../../chart/indicators/custom";
+import { alertOutputs, customOutputs } from "../../../../chart/indicators/custom";
 import init, * as script from "../../../../wasm/script/script.js";
 import { EXAMPLE_BARS } from "../../dictionary/exampleBars";
 import { convertPine } from "./convert";
@@ -30,6 +30,7 @@ function drawn(source: string): Drawn[] {
     ...indicator.marks.map((mark) => ({ kind: `mark ${mark.side}`, label: mark.label, columns: [read(`mark:${mark.label}`)] })),
     ...indicator.fills.map((fill) => ({ kind: "fill", label: fill.label, columns: [read(`fill:${fill.label}:a`), read(`fill:${fill.label}:b`)] })),
     ...indicator.paints.map((paint) => ({ kind: paint.kind, label: paint.label, columns: [read(`${paint.kind}:${paint.label}`)] })),
+    ...alertOutputs(indicator).map(({ label, column }) => ({ kind: "alert", label, columns: [Array.from(run.line(column))] })),
   ];
   run.free();
   return out;
@@ -125,5 +126,25 @@ describe("배경색과 봉 색", () => {
     expect(others).toEqual([]);
     expect(paint!.kind).toBe(kind);
     expect(paint!.columns).toEqual([expected]);
+  });
+});
+
+describe("알림 조건", () => {
+  const { open, close } = EXAMPLE_BARS;
+  const barsWhere = (holds: (bar: number) => boolean) => Array.from(close, (_, bar) => holds(bar));
+  const mean = (bar: number, length: number) => close.slice(bar - length + 1, bar + 1).reduce((sum, value) => sum + value, 0) / length;
+  const above = (bar: number) => mean(bar, 3) > mean(bar, 8);
+
+  it.each([
+    ["close > open", barsWhere((bar) => close[bar]! > open[bar]!)],
+    ["not (close > open)", barsWhere((bar) => close[bar]! <= open[bar]!)],
+    ["close > close[3] and close > open", barsWhere((bar) => bar >= 3 && close[bar]! > close[bar - 3]! && close[bar]! > open[bar]!)],
+    ["ta.crossover(ta.sma(close, 3), ta.sma(close, 8))", barsWhere((bar) => bar >= 8 && above(bar) && !above(bar - 1))],
+  ])("%s 은 파인과 같은 봉에서 참이다", (condition, expected) => {
+    expect(new Set(expected)).toEqual(new Set([true, false]));
+    const source = convert(`//@version=5\nplot(close, "종가")\nplotshape(close > open, "표시")\nalertcondition(${condition}, "신호", "메시지")`);
+    const alerts = drawn(source).filter((line) => line.kind === "alert");
+    expect(alerts.map((line) => line.label), source).toEqual(["신호"]);
+    expect(alerts[0]!.columns[0]!.map((value) => value === 1), source).toEqual(expected);
   });
 });
