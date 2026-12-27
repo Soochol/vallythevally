@@ -127,7 +127,7 @@ fn finalize_day_with_shared_succeeds_and_warns_when_micro_minutes_write_fails() 
         .with_writer(move || writer_handle.clone())
         .finish();
 
-    let report = tracing::subscriber::with_default(subscriber, || finalize_day_with_shared(&day_options(&data, DATE_1, 8), &shared)).unwrap();
+    let report = test_features::logs::with_default(subscriber, || finalize_day_with_shared(&day_options(&data, DATE_1, 8), &shared)).unwrap();
     assert!(report.passed);
     assert!(store_dir(&data, DATE_1).join(COMPLETE_FILE_NAME).is_file());
     assert!(daily_micro_path(&shared, DATE_1).is_file());

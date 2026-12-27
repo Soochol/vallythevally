@@ -265,7 +265,7 @@ mod tests {
                 .with_ansi(false)
                 .with_filter(tracing_subscriber::EnvFilter::new("warn")),
         );
-        let guard = tracing::subscriber::set_default(subscriber);
+        let guard = test_features::logs::set_default(subscriber);
         (out, guard)
     }
 

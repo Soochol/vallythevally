@@ -80,8 +80,7 @@ fn load_from_cache_on_a_thread_without_a_subscriber() {
 #[tokio::test]
 async fn failed_fetches_log_without_the_service_key() {
     let logs = LogCapture::default();
-    crate::log_interest::keep_second_dispatcher_alive();
-    let _guard = tracing::subscriber::set_default(
+    let _guard = test_features::logs::set_default(
         tracing_subscriber::fmt()
             .with_writer(logs.clone())
             .with_ansi(false)

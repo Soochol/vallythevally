@@ -630,7 +630,7 @@ mod tests {
         let out = Captured::default();
         let writer = out.clone();
         let subscriber = tracing_subscriber::registry().with(tracing_subscriber::fmt::layer().with_writer(move || writer.clone()).with_ansi(false).with_filter(filter));
-        let _guard = tracing::subscriber::set_default(subscriber);
+        let _guard = test_features::logs::set_default(subscriber);
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("ws://{}", listener.local_addr().unwrap());
         let peer = tokio::spawn(async move {

@@ -1038,7 +1038,7 @@ impl std::io::Write for CapturedLogs {
 #[tokio::test(start_paused = true)]
 async fn logs_errors_and_debug_output_never_contain_secrets_tokens_or_approval_keys() {
     let subscriber = tracing_subscriber::fmt().with_writer(|| CapturedLogs).with_ansi(false).with_max_level(tracing::Level::TRACE).finish();
-    let _guard = tracing::subscriber::set_default(subscriber);
+    let _guard = test_features::logs::set_default(subscriber);
     let mut outputs: Vec<String> = Vec::new();
 
     let home = Home::new();
