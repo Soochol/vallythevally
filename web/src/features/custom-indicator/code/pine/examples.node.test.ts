@@ -22,7 +22,7 @@ function drawn(source: string): Drawn[] {
   if (!analysis.ok) throw new Error(`${analysis.diagnostics.map((one) => `${one.line}: ${one.message}`).join(", ")}\n${source}`);
   const { indicator } = analysis;
   const { t, open, high, low, close, volume } = EXAMPLE_BARS;
-  const run = new script.IndicatorRun(source, [], new Float64Array(), t, open, high, low, close, volume, new Float64Array(t.length).fill(Number.NaN), [], new Float64Array(), "D", [], new Uint32Array(), new Float64Array());
+  const run = new script.IndicatorRun(source, [], new Float64Array(), t, open, high, low, close, volume, new Float64Array(t.length).fill(Number.NaN), [], new Float64Array(), "D", [], new Uint32Array(), new Float64Array(), new Uint8Array());
   const columns = new Map(customOutputs(indicator).map((output) => [output.id, output.column]));
   const read = (id: `plot:${string}` | `mark:${string}` | `fill:${string}`) => Array.from(run.line(columns.get(id as `plot:${string}`)!));
   const out: Drawn[] = [
