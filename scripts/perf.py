@@ -306,6 +306,10 @@ def load_history(directory):
     return [json.loads(line) for line in path.read_text().splitlines() if line] if path.is_file() else []
 
 
+class MeasuringElsewhere(Exception):
+    pass
+
+
 @contextlib.contextmanager
 def alone(directory):
     directory.mkdir(parents=True, exist_ok=True)
@@ -313,7 +317,7 @@ def alone(directory):
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            raise ValueError("다른 성능 측정이 돌고 있습니다") from None
+            raise MeasuringElsewhere("다른 성능 측정이 돌고 있습니다") from None
         yield
 
 
@@ -633,6 +637,9 @@ def main(arguments=None):
 if __name__ == "__main__":
     try:
         sys.exit(main())
+    except MeasuringElsewhere as error:
+        print(f"perf: {error}", file=sys.stderr)
+        sys.exit(BUSY_EXIT)
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
         print(f"perf: 실패: {evidence.clean(str(error))}", file=sys.stderr)
         sys.exit(1)

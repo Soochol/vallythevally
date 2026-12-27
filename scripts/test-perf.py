@@ -6,6 +6,7 @@ import io
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -324,8 +325,9 @@ class CommandTests(unittest.TestCase):
 
     def test_two_measurements_do_not_overlap(self):
         with perf.alone(self.state):
-            with self.assertRaisesRegex(ValueError, "다른 성능 측정"):
-                self.call("run")
+            second = subprocess.run([sys.executable, str(ROOT / "scripts/perf.py"), "nightly"], env={**os.environ, "VALLY_PERF_STATE_DIR": str(self.state)}, capture_output=True, text=True)
+        self.assertEqual((second.returncode, second.stdout), (perf.BUSY_EXIT, ""))
+        self.assertIn("다른 성능 측정", second.stderr)
 
     def test_comparison_alternates_the_two_commits(self):
         seen = []
