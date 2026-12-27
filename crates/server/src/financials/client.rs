@@ -19,6 +19,7 @@ mod discovery;
 mod tls_tests;
 
 pub type Row = BTreeMap<String, String>;
+pub type TransmissionLog = Arc<std::sync::Mutex<Vec<tokio::time::Instant>>>;
 
 const ATTEMPTS: u64 = 3;
 const REQUEST_SPACING: Duration = Duration::from_millis(250);
@@ -35,6 +36,7 @@ pub struct Client {
     directory: Mutex<Option<Arc<Vec<Row>>>>,
     pace: Mutex<Option<tokio::time::Instant>>,
     spacing: Duration,
+    transmissions: Option<TransmissionLog>,
     job: std::sync::Mutex<Option<JobContext>>,
 }
 
@@ -49,7 +51,12 @@ impl Client {
     pub fn with_spacing(key: Secret<String>, base: String, kind_base: String, spacing: Duration) -> Result<Self, Failure> {
         let http = dart_http_builder().build().map_err(|_| Failure::Network)?;
         let kind_http = kind_http_builder().build().map_err(|_| Failure::Network)?;
-        Ok(Self { http, kind_http, base, kind_base, key, directory: Mutex::new(None), pace: Mutex::new(None), spacing, job: std::sync::Mutex::new(None) })
+        Ok(Self { http, kind_http, base, kind_base, key, directory: Mutex::new(None), pace: Mutex::new(None), spacing, transmissions: None, job: std::sync::Mutex::new(None) })
+    }
+
+    pub fn logging_transmissions(mut self, log: TransmissionLog) -> Self {
+        self.transmissions = Some(log);
+        self
     }
 
     pub(super) async fn begin_job(&self, job: JobContext) -> Result<(), Failure> {
@@ -127,7 +134,9 @@ impl Client {
         let mut pace = self.pace.lock().await;
         if let Some(last) = *pace { tokio::time::sleep_until(last + self.spacing).await; }
         halt()?;
-        *pace = Some(tokio::time::Instant::now());
+        let sent_at = tokio::time::Instant::now();
+        *pace = Some(sent_at);
+        if let Some(log) = &self.transmissions { log.lock().unwrap().push(sent_at); }
         let response = self.http.get(format!("{}/api/{endpoint}", self.base)).query(&[("crtfc_key", self.key.expose())]).query(params).send().await.map_err(|_| Failure::Network)?;
         drop(pace);
         match response.status().as_u16() {
