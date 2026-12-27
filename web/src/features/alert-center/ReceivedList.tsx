@@ -2,8 +2,10 @@ import { useEffect, useRef } from "react";
 import { useNavigate } from "react-router";
 import { formatCommunityTime, formatFullDateTime } from "../../api/community";
 import { formatPrice } from "../../lib/format";
+import { periodBarLabel } from "../../lib/symbol";
 import { useAlertCenterStore } from "../../stores/alertCenter";
 import { removeEtfRing } from "../../stores/etfAlerts";
+import { removeIndicatorRing } from "../../stores/indicatorAlerts";
 import { movePriceAlert, removePriceAlert, type AlertSide, type RungAlert } from "../../stores/priceAlerts";
 import { BellIcon, ChatIcon, CloseIcon, MailIcon, MegaphoneIcon, StarIcon } from "../../ui/icons";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
@@ -29,6 +31,8 @@ function faceOf(entry: ReceivedAlert): Face {
       return { Icon: BellIcon, lead: entry.alert.name, detail: `${formatPrice(entry.alert.price, false)}${CROSSED_TEXT[entry.alert.side]}` };
     case "etf":
       return { Icon: BellIcon, lead: entry.ring.name, detail: `${ringDay(entry.ring.day)}, ${fundsText(entry.ring)} ${RING_SUMMARY[entry.ring.kind]}` };
+    case "indicator":
+      return { Icon: BellIcon, lead: entry.ring.name, detail: `${entry.ring.label}, ${periodBarLabel(entry.ring.period)}` };
     case "replies":
       return { Icon: ChatIcon, lead: `댓글 ${entry.items.length}개`, detail: entry.items[0].title, body: entry.items[0].body };
     case "notification":
@@ -74,6 +78,15 @@ function RowActions({ entry }: { readonly entry: ReceivedAlert }) {
       </div>
     );
   }
+  if (entry.kind === "indicator") {
+    return (
+      <div className="al-row-actions">
+        <button type="button" className="icon-btn al-remove" aria-label={`${entry.ring.name} ${entry.ring.label} 알림 지우기`} onClick={() => removeIndicatorRing(entry.ring.id)}>
+          <CloseIcon size={12} />
+        </button>
+      </div>
+    );
+  }
   return null;
 }
 
@@ -101,6 +114,11 @@ function ReceivedRow({ entry }: { readonly entry: ReceivedAlert }) {
       const { code, name } = entry.kind === "price" ? entry.alert : entry.ring;
       close();
       send({ code, name });
+      return;
+    }
+    if (entry.kind === "indicator") {
+      close();
+      send({ code: entry.ring.symbol, name: entry.ring.name });
       return;
     }
     const path = pathOf(entry);

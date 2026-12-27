@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 import { type InboxResponse, markInboxRead } from "../../api/community";
 import { markEtfRingsSeen } from "../../stores/etfAlerts";
+import { markIndicatorRingsSeen } from "../../stores/indicatorAlerts";
 import { markAlertsSeen } from "../../stores/priceAlerts";
 import { useSelectionStore } from "../../stores/selection";
 import type { ReceivedAlert } from "./receivedAlerts";
@@ -51,12 +52,17 @@ export function useReadAlerts() {
         markEtfRingsSeen(new Set([alert.ring.id]));
         return;
       }
+      if (alert.kind === "indicator") {
+        markIndicatorRingsSeen(new Set([alert.ring.id]));
+        return;
+      }
       const request = inboxReadOf(alert);
       if (request) void readInbox(request);
     },
     readAll(): void {
       markAlertsSeen();
       markEtfRingsSeen();
+      markIndicatorRingsSeen();
       if (enabled) void readInbox({ all: true });
     },
   }), [enabled, readInbox]);

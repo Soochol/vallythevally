@@ -3,6 +3,7 @@ import { useMemo } from "react";
 import { usePublicMode } from "../../api/serverMode";
 import { useAccountStore } from "../../stores/account";
 import { useEtfAlertsStore } from "../../stores/etfAlerts";
+import { useIndicatorAlertsStore } from "../../stores/indicatorAlerts";
 import { usePriceAlertsStore } from "../../stores/priceAlerts";
 import { receivedAlerts } from "./receivedAlerts";
 
@@ -24,8 +25,9 @@ export function useReceivedAlerts() {
   });
   const alerts = usePriceAlertsStore((s) => s.alerts);
   const rings = useEtfAlertsStore((s) => s.rings);
+  const indicatorRings = useIndicatorAlertsStore((s) => s.rings);
   const data = enabled ? inbox.data : undefined;
-  const items = useMemo(() => receivedAlerts({ alerts, rings, inbox: data }), [alerts, rings, data]);
+  const items = useMemo(() => receivedAlerts({ alerts, rings, indicatorRings, inbox: data }), [alerts, rings, indicatorRings, data]);
   return {
     items,
     inboxPending: enabled && inbox.isPending,
