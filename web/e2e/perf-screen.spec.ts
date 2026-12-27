@@ -4,7 +4,7 @@ import type { BrowserContext, CDPSession } from "@playwright/test";
 import { indexSourceMap, summarizeProfile, type CpuProfile, type SourceMapIndex } from "../dev/cpuProfile";
 import type { Bar } from "../src/api/generated/Bar";
 import { installChartProbe, nextChartFrame } from "./chart-probe";
-import { cell, DEFAULT_LAYOUT_ID, expect, test, type Scenario } from "./harness";
+import { cell, DEFAULT_LAYOUT_ID, expect, fixedWait, test, type Scenario } from "./harness";
 import { alternate, ARM_DIRS, type Cost, eachPart, mainThreadMs, report, serveBuild, STATIC_DIR } from "./perf-arms";
 
 const PROFILING = process.env.VALLY_PERF_PROFILE === "1";
@@ -171,7 +171,7 @@ async function openSwitcher(context: BrowserContext, directory: string) {
     await expect(cell(page)).toHaveAttribute("aria-label", new RegExp(`: ${name} `));
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await expect(cell(page).locator("[data-bar-count]")).toHaveAttribute("data-bar-count", "500");
-    await page.waitForTimeout(SWITCH_SETTLE_MS);
+    await fixedWait(page, SWITCH_SETTLE_MS, "종목을 바꾼 뒤에 이어지는 그리기까지 재는 시간에 넣는다");
     const after = await mainThreadMs(session);
     return eachPart((part) => after[part] - before[part]);
   };
