@@ -16,7 +16,7 @@ import { OLDER_PAGE_MAX } from "../olderCover";
 import { type DateRange, mergeRanges, missingFromRanges } from "../quotes/coverage";
 import type { IndicatorConfig } from "../settings";
 import { isCustom } from "./custom";
-import { type FeedMaterial, materialsOf } from "./materials";
+import { type FeedMaterial, INDEX_SYMBOLS, materialsOf } from "./materials";
 import { alignedCloses, barWindow, completeFrameBars, frameBoundary, framePeriodOf, type FramePeriod, isLongerThan, periodSpan, sessionColumn, viCountColumn } from "./materialSeries";
 import type { Columns } from "./protocol";
 import { columnsOf } from "./replayFuture";
@@ -38,7 +38,6 @@ export interface MaterialFeedHost {
   changed(frames: boolean): void;
 }
 
-const INDEXES = [["kospi", "IDX:001"], ["kosdaq", "IDX:101"]] as const satisfies readonly (readonly [FeedMaterial, SymbolCode])[];
 const MAX_OLDER_PAGES = 20;
 const VI_RANGE_DAYS = 366;
 
@@ -111,7 +110,7 @@ export class MaterialFeeds {
     if (state === null || bars.length === 0) return;
     const specs = this.host.configs().flatMap((config) => (config.visible && isCustom(config.spec) ? [config.spec] : []));
     const used = new Set(specs.flatMap(materialsOf));
-    for (const [name, symbol] of INDEXES) this.syncIndex(state, name, symbol, used.has(name), retry);
+    for (const [name, symbol] of INDEX_SYMBOLS) this.syncIndex(state, name, symbol, used.has(name), retry);
     if (used.has("vi_count") && !isIndexCode(state.key.symbol)) {
       if (retry && state.vi === "failed") state.vi = "idle";
       this.coverVi(state);

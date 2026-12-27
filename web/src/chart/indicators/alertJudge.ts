@@ -1,11 +1,13 @@
 import type { Period } from "../../api/generated/Period";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
+import type { SeriesKey } from "../../api/bars";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { wallNow } from "../../api/serverClock";
 import { barClosesAt } from "../../lib/barClose";
 import type { ShownVenue } from "../../lib/venue";
 import type { IndicatorConfig } from "../settings";
 import { isCustom } from "./custom";
+import { INDEX_SYMBOLS, materialsOf } from "./materials";
 import type { AlertedIndicator } from "./protocol";
 
 export const ALERT_NOTICED_LATE_MS = 45_000;
@@ -39,6 +41,13 @@ interface Asked {
 
 export function alertsOn({ visible, alertsOff, spec }: IndicatorConfig): boolean {
   return visible && !alertsOff && isCustom(spec) && (spec.definition?.alerts.length ?? 0) > 0;
+}
+
+export function seriesReadByAlerts(configs: readonly IndicatorConfig[], charted: SeriesKey): SeriesKey[] {
+  const alerting = configs.filter(alertsOn);
+  if (alerting.length === 0) return [];
+  const read = new Set(alerting.flatMap(({ spec }) => materialsOf(spec)));
+  return [charted, ...INDEX_SYMBOLS.filter(([name]) => read.has(name)).map(([, symbol]) => ({ symbol, venue: null, period: charted.period }))];
 }
 
 function computationsOf(configs: readonly IndicatorConfig[]): Computations {

@@ -10,6 +10,7 @@ import { ApiRequestError, getJson } from "../api/http";
 import type { FeedEvent, FeedRequest, SubEvent } from "../feed/marketSocket";
 import { tradeHistoryPath } from "../feed/tradeTape";
 import { isDayPeriod, UNSEQUENCED_HUB_BAR, type BarRoute, type FeedRoute } from "../feed/hubRoutes";
+import { seriesKeptLive } from "../feed/keptLive";
 import { kstDayStart, kstIsoDate } from "../lib/kst";
 import { serverNow, useServerClock, wallNow } from "../api/serverClock";
 import { barSettledAtMs, sameBar, samePrices } from "../lib/barClose";
@@ -51,6 +52,7 @@ export interface PollSpec<T> {
   readonly receive: (reply: T, askedAtMs: number, replayed: boolean) => void;
   readonly stop: (code: SubErrorCode) => void;
   readonly link?: (live: boolean, at: number) => void;
+  readonly keepsWhileHidden?: () => boolean;
 }
 
 function terminalError(error: unknown): SubErrorCode | null {
@@ -111,7 +113,7 @@ function openShared(deps: PollDeps, first: PollSpec<unknown>, forget: () => void
     timer = null;
     waitingSinceMs = null;
     if (closed) return;
-    if (attempted && deps.hidden()) return schedule((nowMs) => Math.max(nowMs + first.intervalMs, nextAskMs(nowMs)));
+    if (attempted && deps.hidden() && ![...shared.members].some((member) => member.keepsWhileHidden?.())) return schedule((nowMs) => Math.max(nowMs + first.intervalMs, nextAskMs(nowMs)));
     attempted = true;
     abort = new AbortController();
     const askedAtMs = deps.nowMs();
@@ -250,6 +252,7 @@ function barSpec(sub: string, key: SeriesKey, deliver: (event: SubEvent) => void
     path: () => path,
     shareKey: path,
     intervalMs: barPollMs(key),
+    keepsWhileHidden: () => seriesKeptLive(key),
     stop: (code) => deliver({ type: "sub_error", sub, code }),
     receive: (page, askedAtMs) => {
       const current = page.current;

@@ -1,5 +1,6 @@
 import type { Period } from "../../api/generated/Period";
 import type { FinancialMetric } from "../../api/generated/FinancialMetric";
+import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { kstDay } from "../../lib/kst";
 import { isCustom } from "./custom";
@@ -53,6 +54,8 @@ const isChartMaterial = (name: string): name is ChartMaterial => FAMILY_OF.has(n
 export const familyOf = (name: ChartMaterial): MaterialFamily => FAMILY_OF.get(name)!;
 
 export const materialsIn = (series: readonly string[]): ChartMaterial[] => series.filter(isChartMaterial);
+
+export const INDEX_SYMBOLS = [["kospi", "IDX:001"], ["kosdaq", "IDX:101"]] as const satisfies readonly (readonly [(typeof INDEX)[number], SymbolCode])[];
 
 export const materialsOf = (spec: IndicatorSpec): ChartMaterial[] => (isCustom(spec) && spec.definition ? materialsIn(spec.definition.series) : []);
 

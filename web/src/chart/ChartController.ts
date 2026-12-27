@@ -29,6 +29,8 @@ import { formatPrice } from "../lib/format";
 import { isIndexCode, minutePeriodMinutes, PERIOD_LABEL, symbolSub } from "../lib/symbol";
 import { venueLabel } from "../lib/venue";
 import { type ShownRejection, shownRejection } from "../feed/shownRejection";
+import { keepSeriesLive } from "../feed/keptLive";
+import { seriesReadByAlerts } from "./indicators/alertJudge";
 import { preservesTickReplay } from "../features/tick-replay/scope";
 import { copyDisplayBars, displayLength, type FetchPage, filterRegularHistory, type History } from "./barFeed";
 import { type JumpAnchor, type JumpOutcome } from "./barJump";
@@ -1183,6 +1185,7 @@ export class ChartController {
     this.extremeTags.dispose();
     this.legend.dispose();
     this.chart.remove();
+    keepSeriesLive(this, []);
   }
 
   attach(factory: ExtensionFactory): () => void {
@@ -1753,7 +1756,10 @@ export class ChartController {
   }
 
   private syncMicroFeeds(): void {
-    this.microFeeds.sync(this.view, this.microFeedsActive, this.feed.activeDate === null && !this.tickReplay.isActive());
+    const live = this.feed.activeDate === null && !this.tickReplay.isActive();
+    this.microFeeds.sync(this.view, this.microFeedsActive, live);
+    const view = live ? this.view : null;
+    keepSeriesLive(this, view ? seriesReadByAlerts(chartIndicators(view.settings, view.period, !isIndexCode(view.symbol)), this.seriesKey(view)) : []);
   }
 
   private syncCompare(): void {

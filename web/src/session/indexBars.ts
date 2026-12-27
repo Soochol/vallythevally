@@ -6,6 +6,7 @@ import { useServerCalendarStore } from "../api/serverMode";
 import { wallNow } from "../api/serverClock";
 import { barClosesAt, barSettledAtMs, MAX_TIMER_MS, REST_BAR_CLOSE_MS, REST_BAR_LAG_MS, sameBar } from "../lib/barClose";
 import { type BarRoute, bucketOf, isDayPeriod, periodStartMs, UNSEQUENCED_HUB_BAR } from "../feed/hubRoutes";
+import { seriesKeptLive } from "../feed/keptLive";
 import type { SubEvent } from "../feed/marketSocket";
 import type { HubEvent, StreamRef } from "../feed/protocol";
 import type { DirectQuoteSubscribeOptions } from "../feed/router";
@@ -331,6 +332,7 @@ function followIndexBars(live: LiveIndexSource, deps: PollDeps, key: SeriesKey, 
     shareKey: path,
     intervalMs: restMs,
     nextAskMs,
+    keepsWhileHidden: () => seriesKeptLive(key),
     receive: (page, askedAtMs, replayed) => {
       if (replayed && deps.nowMs() - askedAtMs > restMs) return poll?.repace();
       seenByRestMs = askedAtMs;
