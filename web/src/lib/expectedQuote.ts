@@ -10,6 +10,25 @@ export interface ExpectedPrice {
   readonly t: UnixSeconds;
 }
 
+interface PricedAt {
+  readonly atMs: number;
+  readonly price: number;
+  readonly previousClose: number;
+}
+
+export const expectedPriceOf = ({ atMs, price, previousClose }: PricedAt): ExpectedPrice | null => (price > 0 ? { price, previousClose, t: Math.floor(atMs / 1000) } : null);
+
+export const newerExpected = <Known extends ExpectedPrice>(next: ExpectedPrice, known: Known | null | undefined): ExpectedPrice | Known => (known != null && known.t > next.t ? known : next);
+
+type ClosedAt = Pick<PricedAt, "atMs" | "previousClose">;
+
+const dayOfMs = (atMs: number): number => kstDay(Math.floor(atMs / 1000));
+
+export function keptPreviousClose(next: ClosedAt, held: ClosedAt | null): number {
+  if (next.previousClose > 0 || held === null || dayOfMs(held.atMs) !== dayOfMs(next.atMs)) return next.previousClose;
+  return held.previousClose;
+}
+
 export interface ExpectedQuoteContext {
   readonly venue: Venue;
   readonly nxtEnabled: boolean | undefined;

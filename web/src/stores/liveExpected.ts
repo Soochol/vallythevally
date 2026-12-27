@@ -10,8 +10,7 @@ import { useMarketSessionSeconds } from "../api/serverClock";
 import { useServerCalendarStore } from "../api/serverMode";
 import { daySummaryQueryKey, fetchDaySummary } from "../api/userData";
 import type { HubEvent } from "../feed/protocol";
-import { type ExpectedPrice, quoteAtExpected } from "../lib/expectedQuote";
-import { kstDay } from "../lib/kst";
+import { type ExpectedPrice, expectedPriceOf, keptPreviousClose, newerExpected, quoteAtExpected } from "../lib/expectedQuote";
 import { isIndexCode } from "../lib/symbol";
 import { overlayQuote, type QuoteSource, supersedes, withoutQueryTime } from "./daySummary";
 
@@ -34,13 +33,6 @@ interface WatchedSymbol {
 }
 
 const NOTHING: LiveSymbol = { trade: null, expected: null };
-
-const dayOfMs = (atMs: number): number => kstDay(Math.floor(atMs / 1000));
-
-function keepingPreviousClose(next: QuoteState, shown: QuoteState | null): QuoteState {
-  if (next.previousClose > 0 || shown === null || dayOfMs(shown.atMs) !== dayOfMs(next.atMs)) return next;
-  return { ...next, previousClose: shown.previousClose };
-}
 
 export class LiveExpected {
   private readonly symbols = new Map<string, WatchedSymbol>();
@@ -101,14 +93,12 @@ export class LiveExpected {
   private take(watched: WatchedSymbol, { frame }: Extract<HubEvent, { type: "frame" }>): void {
     if (frame.body.channel === "quote" && frame.venue === watched.venue) {
       const next = frame.body.data;
-      if (supersedes(next, watched.trade)) watched.trade = keepingPreviousClose(next, watched.trade);
+      if (supersedes(next, watched.trade)) watched.trade = { ...next, previousClose: keptPreviousClose(next, watched.trade) };
       return;
     }
     if (frame.body.channel !== "expected") return;
-    const { atMs, price, previousClose } = frame.body.data;
-    const t = Math.floor(atMs / 1000);
-    if (price <= 0 || (watched.expected !== null && watched.expected.t > t)) return;
-    watched.expected = { price, t, previousClose };
+    const next = expectedPriceOf(frame.body.data);
+    if (next !== null) watched.expected = newerExpected(next, watched.expected);
   }
 
   private publish(watched: WatchedSymbol): void {

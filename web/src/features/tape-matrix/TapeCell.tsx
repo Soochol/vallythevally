@@ -1,4 +1,3 @@
-import { isExpectedQuote } from "../../lib/expectedQuote";
 import { useQueryClient } from "@tanstack/react-query";
 import { type CSSProperties, type MouseEvent, type RefObject, memo, useEffect, useRef, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
@@ -9,7 +8,6 @@ import { formatPercent } from "../../lib/format";
 import { VENUE_LABEL, shownVenue } from "../../lib/venue";
 import { useSymbolRegularClosed } from "../../stores/marketClosed";
 import { useExpectedQuote } from "../../stores/liveExpected";
-import { tradedQuoteOf } from "../../stores/quoteBook";
 import { quoteBook } from "../../stores/realtime";
 import { useSelectionStore } from "../../stores/selection";
 import { symbolDragProps } from "../../stores/symbolDrag";
@@ -25,6 +23,7 @@ import { singlePriceTradingOf, useMarketMoment } from "../market-window/marketMo
 import { openResultInCell } from "../screener/resultActions";
 import { useLiveGate } from "../workspace/windowVisibility";
 import type { TapeMatrixShow } from "../../layout/windows/tapeMatrixConfig";
+import { cellPriceOf, rateOf } from "./cellPrice";
 import { TAPE_DEPTH } from "./tapeGridLayout";
 import { focusTapeCell } from "./tapeCellSearch";
 import { clearTapeCell } from "./tapeGridActions";
@@ -43,11 +42,6 @@ function tapeRejectedMessage(code: ShownRejection): string {
     case "bad_request":
       return "잘못된 호가 구독 요청입니다";
   }
-}
-
-function rateOf(price: number, prevClose: number | null): number | null {
-  if (prevClose === null || prevClose <= 0) return null;
-  return ((price - prevClose) / prevClose) * 100;
 }
 
 interface TapeCellProps {
@@ -183,22 +177,11 @@ export const TapeCell = memo(function TapeCell({
   for (const level of visibleAsks) if (level.quantity > maxQty) maxQty = level.quantity;
   for (const level of visibleBids) if (level.quantity > maxQty) maxQty = level.quantity;
 
-  const served = tradedQuoteOf(watchQuote);
-  const quote = followsQuote && served !== undefined && (served.venue === null || served.venue === shown) ? served : undefined;
-  const lastPrice = quote?.price ?? feed.lastPrice;
-  const quotePrevClose = quote !== undefined && quote.price - quote.change > 0 ? quote.price - quote.change : null;
-  const tradedPrevClose = lastTrade !== null && feed.lastPriceAt === lastTrade.t ? lastTrade.previousClose : null;
-  const prevClose = quotePrevClose ?? tradedPrevClose ?? feed.previousClose;
-  const rate = quote !== undefined ? quote.changeRate : lastPrice !== null ? rateOf(lastPrice, prevClose) : null;
   const ownExpected = useExpectedQuote(code, shown, active && !followsQuote);
-  const followedExpected = followsQuote && watchQuote.quote !== undefined && isExpectedQuote(watchQuote.quote) && (watchQuote.quote.venue === null || watchQuote.quote.venue === shown) ? watchQuote.quote : null;
-  const expectedQuote = followedExpected ?? ownExpected;
-  const headPrice = expectedQuote?.price ?? lastPrice;
-  const headRate = expectedQuote?.changeRate ?? rate;
+  const { lastPrice, prevClose, headPrice, headRate, expectedQuote, expectedBase } = cellPriceOf({ venue: shown, followed: followsQuote ? watchQuote : null, lastTrade, feed, expected: ownExpected });
   const headTone = headRate !== null && headRate > 0 ? "tm-up" : headRate !== null && headRate < 0 ? "tm-down" : "";
 
   const expectedPrice = show.vi && expected !== null ? expected.price : null;
-  const expectedBase = expectedQuote !== null ? expectedQuote.price - expectedQuote.change : prevClose;
   const expectedRate = expected !== null ? rateOf(expected.price, expectedBase) : null;
 
   const askTotal = view?.totalAsk ?? 0;

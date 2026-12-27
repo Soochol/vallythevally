@@ -4,6 +4,7 @@ import type { Venue } from "../api/generated/Venue";
 import type { IndexState } from "../api/generated/contract/IndexState";
 import type { QuoteState } from "../api/generated/contract/QuoteState";
 import type { QuoteEvent, WatchRoute } from "./marketSocket";
+import { expectedPriceOf, keptPreviousClose } from "../lib/expectedQuote";
 import { kstDay } from "../lib/kst";
 import { isIndexCode } from "../lib/symbol";
 import type { SubscribableHub } from "./client";
@@ -33,14 +34,9 @@ export function stockQuote(
   symbol: SymbolCode,
   state: QuoteState,
   venue: Venue = "combined",
-  fallbackPreviousClose?: number,
 ): Quote | null {
   if (state.price <= 0) return null;
-  const previousClose = state.previousClose > 0
-    ? state.previousClose
-    : fallbackPreviousClose !== undefined && fallbackPreviousClose > 0
-      ? fallbackPreviousClose
-      : 0;
+  const previousClose = Math.max(0, state.previousClose);
   const change = previousClose > 0 ? state.price - previousClose : 0;
   const quote: Quote = {
     symbol,
@@ -188,17 +184,15 @@ export function publicWatchRoute({ hub, direct, deps = browserRouterDeps }: Publ
       (event) => {
         if (event.type === "rejected" || (event.type === "link" && !event.live)) return endExpectedPrice(code);
         if (event.type !== "frame" || event.frame.body.channel !== "expected" || venue !== currentVenue) return;
-        const { atMs, price, previousClose } = event.frame.body.data;
-        if (price <= 0) return;
-        currentEmit?.({ type: "expected_price", venue, symbol: code, price, previousClose, t: Math.floor(atMs / 1000) });
+        const expected = expectedPriceOf(event.frame.body.data);
+        if (expected !== null) currentEmit?.({ type: "expected_price", venue, symbol: code, ...expected });
       },
       tier,
     );
 
   const openStock = (slot: StockSlot): void => {
     const subscribedVenue = slot.venue;
-    let previousClose: number | undefined;
-    let baseDay: number | null = null;
+    let held: { readonly atMs: number; readonly previousClose: number } | null = null;
     attachSlot(
       slot,
       { channel: "quote", venue: subscribedVenue, symbol: slot.code },
@@ -207,12 +201,8 @@ export function publicWatchRoute({ hub, direct, deps = browserRouterDeps }: Publ
         if (event.frame.venue !== subscribedVenue || event.frame.venue !== currentVenue) return;
         markLimited(slot.code, false);
         const data = event.frame.body.data;
-        const day = kstDay(Math.floor(data.atMs / 1000));
-        if (baseDay !== null && baseDay !== day) previousClose = undefined;
-        baseDay = day;
-        if (data.previousClose > 0) previousClose = data.previousClose;
-        const resolvedClose = data.previousClose > 0 ? data.previousClose : previousClose;
-        emitQuote(stockQuote(slot.code, data, event.frame.venue, resolvedClose), event.frame.venue, resolvedClose === undefined);
+        held = { atMs: data.atMs, previousClose: keptPreviousClose(data, held) };
+        emitQuote(stockQuote(slot.code, { ...data, previousClose: held.previousClose }, event.frame.venue), event.frame.venue, held.previousClose <= 0);
       },
       slot.tier,
     );
