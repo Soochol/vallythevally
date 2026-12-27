@@ -43,9 +43,13 @@ function harness(options: { period?: SeriesKey["period"]; openAt?: string; seed?
   const stop = route.subscribe({ symbol: "005930", venue: "combined", period: options.period ?? "1m" }, "s1", (event) => got.push(event));
   const push = (kind: "snapshot" | "delta", coveredFrom: string, bars: MinuteBar[]) =>
     subs[0]!({ type: "frame", stream: ref, frame: { kind, venue: "combined", symbol: 1, sequence: 1, body: { channel: "bars", data: { coveredFromMs: kst(coveredFrom), bars } } } });
+  const lose = (cause: "socket_close" | "source_interrupted") => subs[0]!({ type: "link", stream: ref, live: false, atMs: Date.now(), cause });
+  const restore = () => subs[0]!({ type: "link", stream: ref, live: true, atMs: Date.now() });
+  const resubscribed = () => subs[0]!({ type: "subscribed", stream: ref });
+  const reject = () => subs[0]!({ type: "rejected", stream: ref, reason: "subscription_limit" });
   const to = (time: string, day?: string) => vi.advanceTimersByTimeAsync(kst(time, day) - Date.now());
   const confirmed = () => got.flatMap((event) => (event.type === "confirmed" ? [[event.bar.t, event.bar.c, event.incomplete === true ? "incomplete" : "complete"]] : []));
-  return { push, to, got, asked, answers, confirmed, stop };
+  return { push, lose, restore, resubscribed, reject, to, got, asked, answers, confirmed, stop };
 }
 
 const t = sec("09:00:00");
@@ -62,6 +66,67 @@ describe("허브 봉의 끝 알림", () => {
     await h.to("09:01:02");
     expect(h.confirmed()).toEqual([[t, 100, "complete"]]);
     await h.to("09:05:00");
+    expect(h.asked).toEqual([]);
+  });
+
+  const losses = [
+    ["허브 연결이 끊기면", (h: ReturnType<typeof harness>) => h.lose("socket_close")],
+    ["원천이 끊기면", (h: ReturnType<typeof harness>) => h.lose("source_interrupted")],
+    ["구독이 거절되면", (h: ReturnType<typeof harness>) => h.reject()],
+  ] as const;
+
+  test.each(losses)("봉 도중에 %s 그때까지의 값은 incomplete로 확정하고 조회로 대조한다", async (_name, lose) => {
+    const h = harness();
+    h.push("snapshot", "08:59:00", [minute("09:00:00", 110)]);
+    await h.to("09:00:05");
+    lose(h);
+    h.answers.push(page([bar(t, 115, 4)]));
+    await h.to("09:02:00");
+    expect(h.confirmed()).toEqual([[t, 110, "incomplete"], [t, 115, "complete"]]);
+    expect(h.asked).toHaveLength(1);
+  });
+
+  test.each([
+    ["원천이 돌아왔다고 알리면", (h: ReturnType<typeof harness>) => h.restore()],
+    ["다시 구독되면", (h: ReturnType<typeof harness>) => h.resubscribed()],
+  ])("봉이 끝나기 전에 %s 재생이 다 왔는지 알 수 없으므로 그 봉은 조회로 대조하고, 그 뒤에 시작한 봉은 바로 완전하다", async (_name, restored) => {
+    const h = harness();
+    h.push("snapshot", "08:59:00", [minute("09:00:00", 110)]);
+    await h.to("09:00:05");
+    h.lose("socket_close");
+    await h.to("09:00:20");
+    restored(h);
+    h.push("delta", "08:59:00", [minute("09:00:00", 112, 3)]);
+    h.answers.push(page([bar(t, 112, 3)]));
+    await h.to("09:01:30");
+    h.push("delta", "08:59:00", [minute("09:01:00", 120)]);
+    await h.to("09:02:30");
+    expect(h.confirmed()).toEqual([[t, 112, "incomplete"], [t, 112, "complete"], [sec("09:01:00"), 120, "complete"]]);
+    expect(h.asked).toHaveLength(1);
+  });
+
+  test("끊긴 사이에 지나간 봉들은 다음 체결이 와도 incomplete다", async () => {
+    const h = harness();
+    h.push("snapshot", "08:59:00", [minute("09:00:00", 110)]);
+    await h.to("09:00:05");
+    h.lose("socket_close");
+    await h.to("09:03:10");
+    h.resubscribed();
+    h.push("delta", "08:59:00", [minute("09:01:00", 101), minute("09:02:00", 102), minute("09:03:00", 103)]);
+    expect(h.confirmed().map(([at, , whole]) => [at, whole])).toEqual([
+      [t, "incomplete"],
+      [sec("09:01:00"), "incomplete"],
+      [sec("09:02:00"), "incomplete"],
+    ]);
+  });
+
+  test("이미 확정한 뒤에 끊기면 그 봉은 다시 묻지 않는다", async () => {
+    const h = harness();
+    h.push("snapshot", "08:59:00", [minute("09:00:00", 110)]);
+    await h.to("09:01:02");
+    h.lose("socket_close");
+    await h.to("09:05:00");
+    expect(h.confirmed()).toEqual([[t, 110, "complete"]]);
     expect(h.asked).toEqual([]);
   });
 

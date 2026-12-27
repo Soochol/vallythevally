@@ -21,7 +21,7 @@ import type { BarsPage } from "../api/generated/BarsPage";
 import { originOf } from "../api/savedSource";
 import { useServerCalendarStore } from "../api/serverMode";
 import { wallNow } from "../api/serverClock";
-import { sameBar } from "../lib/barClose";
+import { barClosesAt, sameBar } from "../lib/barClose";
 import { BarCloser, type BarCloserOutput } from "./barCloser";
 import { type PastBars, serverPastBars } from "./direct/pastBars";
 import type { FeedEvent, FeedRequest, SubEvent } from "./marketSocket";
@@ -468,6 +468,25 @@ export type MinuteChange = "data" | "restart";
 
 const MINUTES_KEPT = 480;
 
+export class LinkGaps {
+  private readonly spans: { readonly fromMs: number; untilMs: number }[] = [];
+
+  lost(atMs: number): void {
+    if (this.spans.at(-1)?.untilMs === Number.POSITIVE_INFINITY) return;
+    while (this.spans.length > 0 && this.spans[0]!.untilMs < atMs - MINUTES_KEPT * 60_000) this.spans.shift();
+    this.spans.push({ fromMs: atMs, untilMs: Number.POSITIVE_INFINITY });
+  }
+
+  restored(atMs: number): void {
+    const open = this.spans.at(-1);
+    if (open?.untilMs === Number.POSITIVE_INFINITY) open.untilMs = atMs;
+  }
+
+  touches(fromMs: number, untilMs: number): boolean {
+    return this.spans.some((span) => span.fromMs < untilMs && span.untilMs > fromMs);
+  }
+}
+
 const barOutput = (sub: string, deliver: (event: SubEvent) => void): BarCloserOutput => ({
   confirmed: (bar, complete) => deliver({ type: "confirmed", sub, seq: UNSEQUENCED_HUB_BAR, bar, ...(complete ? {} : { incomplete: true }) }),
   replaced: (from) => deliver({ type: "reload", sub, seq: UNSEQUENCED_HUB_BAR, reason: "replaced", from }),
@@ -545,6 +564,7 @@ export class HubBarEvents {
     private readonly past: PastBars,
     private readonly now: () => number,
     wall: () => number = now,
+    private readonly gaps: LinkGaps = new LinkGaps(),
   ) {
     this.delivery = new BarSubDelivery(sub, deliver);
     this.closer = new BarCloser(key, past, wall, barOutput(sub, deliver));
@@ -632,7 +652,7 @@ export class HubBarEvents {
       }
       for (const passed of store.tradedBuckets(previous + this.periodMinutes * 60_000, bucketMs, this.periodMinutes)) {
         const bar = store.bar(passed, this.periodMinutes);
-        if (bar) this.closer.close(bar.t, bar, store.complete(passed));
+        if (bar) this.closer.close(bar.t, bar, this.whole(store, passed));
       }
     }
     this.bucketMs = bucketMs;
@@ -645,7 +665,11 @@ export class HubBarEvents {
 
   private settleBucket(store: MinuteStore, bucketMs: number): void {
     const bar = this.knows(store, bucketMs) ? this.barOf(store, bucketMs) : null;
-    this.closer.close(seconds(bucketMs), bar, store.complete(bucketMs));
+    this.closer.close(seconds(bucketMs), bar, this.whole(store, bucketMs));
+  }
+
+  private whole(store: MinuteStore, bucketMs: number): boolean {
+    return store.complete(bucketMs) && !this.gaps.touches(bucketMs, barClosesAt(seconds(bucketMs), this.key.period) * 1000);
   }
 
   private recheckClosed(store: MinuteStore): void {
@@ -1078,6 +1102,7 @@ interface SharedMinutes {
   readonly fullViews: Set<BarView>;
   regularStore: MinuteStore | null;
   readonly regularViews: Set<BarView>;
+  readonly gaps: LinkGaps;
   subscribed: boolean;
   stop: () => void;
 }
@@ -1104,20 +1129,25 @@ export function hubBarRoute(
         const fullStore = new MinuteStore();
         const fullViews = new Set<BarView>();
         const regularViews = new Set<BarView>();
-        const created: SharedMinutes = { fullStore, fullViews, regularStore: null, regularViews, subscribed: false, stop: () => {} };
+        const gaps = new LinkGaps();
+        const created: SharedMinutes = { fullStore, fullViews, regularStore: null, regularViews, gaps, subscribed: false, stop: () => {} };
         shared.set(id, created);
         const stopFeed = feed.subscribe(ref, (event) => {
           if (event.type === "subscribed") {
+            gaps.restored(wall());
             created.subscribed = true;
             for (const view of [...fullViews, ...regularViews]) view.subscribed();
             return;
           }
           if (event.type === "rejected") {
+            gaps.lost(wall());
             created.subscribed = false;
             for (const view of [...fullViews, ...regularViews]) view.rejected(event.reason);
             return;
           }
           if (event.type === "link") {
+            if (event.live) gaps.restored(wall());
+            else gaps.lost(wall());
             created.subscribed = event.live;
             return;
           }
@@ -1159,7 +1189,7 @@ export function hubBarRoute(
         entry = created;
       }
       const period = key.period;
-      const view: BarView = isDayPeriod(period) ? new HubPeriodEvents(sub, { ...key, period }, handler, seeds, now, past, wall) : new HubBarEvents(sub, key, minutes ?? 1, handler, past, now, wall);
+      const view: BarView = isDayPeriod(period) ? new HubPeriodEvents(sub, { ...key, period }, handler, seeds, now, past, wall) : new HubBarEvents(sub, key, minutes ?? 1, handler, past, now, wall, entry.gaps);
       const isRegular = effectiveRegularHours(key.venue, Boolean(key.regularHours));
       if (isRegular) {
         if (entry.regularStore === null) {

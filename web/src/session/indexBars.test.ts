@@ -624,4 +624,17 @@ describe("지수 봉의 끝 알림", () => {
     expect(h.events.flatMap((event) => (event.type === "confirmed" ? [event.incomplete === true] : []))).toEqual([true, false]);
     expect(h.asked).toEqual([kst("10:00:30"), kst("10:01:14.500")]);
   });
+
+  test("봉 도중에 지수 연결이 끊기면 그때까지의 값은 incomplete로 확정하고 조회로 마무리한다", async () => {
+    const t = sec("10:00:00");
+    const seen = bar(t, [2_500, 2_500, 2_500, 2_500], 10);
+    const official = bar(t, [2_500, 2_504, 2_500, 2_504], 15);
+    const h = harness("1m", kst("10:00:30"), (nowMs) => (nowMs < kst("10:01:00") ? page([], seen) : page([official], null)));
+    await settle();
+    h.push(2_500, kst("10:00:30"), 900);
+    await h.advanceTo(kst("10:00:35"));
+    h.down();
+    await h.advanceTo(kst("10:02:00"));
+    expect(h.events.flatMap((event) => (event.type === "confirmed" ? [[event.bar.c, event.incomplete === true ? "incomplete" : "complete"]] : []))).toEqual([[2_504, "incomplete"], [2_504, "complete"]]);
+  });
 });
