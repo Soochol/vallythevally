@@ -9,6 +9,7 @@ import { PhoneHeaderPortal } from "../phone-shell/headerPortal";
 import type { PhoneScreenProps } from "../phone-shell/registry";
 import { EmptyState, PhoneStockRow } from "../phone-ui";
 import { useOverviewOn } from "../status/marketFeed";
+import { useWatchlistUnread, WatchlistUnread } from "../watch/WatchlistUnread";
 import { HomeRankingPreview } from "./HomeRankingPreview";
 import { formatIndexRate, formatLevel } from "./model";
 import { PhoneRiver } from "./PhoneRiver";
@@ -31,6 +32,7 @@ export default function PhoneHomeScreen({
   const publicMode = usePublicMode();
   const [selectedIndex, setSelectedIndex] = useState<HomePrimaryIndexId>("kospi");
   const data = useHomeData({ active, liveActive });
+  const watchlistUnread = useWatchlistUnread();
 
   const kospiCard = data.indices.find((card) => card.id === "kospi") ?? null;
   const kosdaqCard = data.indices.find((card) => card.id === "kosdaq") ?? null;
@@ -134,7 +136,9 @@ export default function PhoneHomeScreen({
 
             <div className="ph-watch-body">
               {data.watchPreview.length === 0 ? (
-                data.watchlistLoading ? (
+                watchlistUnread ? (
+                  <WatchlistUnread />
+                ) : data.watchlistLoading ? (
                   <EmptyState kind="waiting" title="관심종목을 불러오는 중입니다" />
                 ) : (
                   <EmptyState

@@ -21,6 +21,7 @@ import {
 import { EmptyState, PHONE_DENSITY_HEIGHT, PHONE_MAX_QUOTE_SUBSCRIPTIONS } from "../phone-ui";
 import { useBeforeConnect } from "../status/beforeConnect";
 import { MemoEditor } from "../watch/MemoEditor";
+import { useWatchlistUnread, WatchlistUnread } from "../watch/WatchlistUnread";
 import { useWatchWindowLease } from "../watch/watchLease";
 import { applyWatchPackToList, dropVacantMemo, dropWatchRow, eraseMemo, reorderWatchRow, stepMemo, stepWatchRow } from "../watch/watchlistEdits";
 import { WatchSpotMenu, type WatchSpotMenuState } from "../watch/WatchSpotMenu";
@@ -57,6 +58,7 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
   const density = usePhoneShellStore((s) => s.density);
   const rowHeight = PHONE_DENSITY_HEIGHT[density];
   const offline = useBeforeConnect() !== null;
+  const unread = useWatchlistUnread();
   const cap = useWatchlistSymbolCap();
   usePhoneViews({
     label: "관심 목록",
@@ -560,25 +562,29 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
 
       {list.symbols.length === 0 ? (
         <div ref={listScrollerRef} className="phone-watch-scroll">
-          <EmptyState kind="none" title="관심종목이 없습니다">
-            <p>관심 있는 종목을 담아 흐름을 한눈에 볼 수 있습니다</p>
-            <button type="button" className="btn-primary phone-watch-empty-cta" onClick={openPutSearch}>
-              종목 넣기
-            </button>
-            <div className="phone-watch-packs" role="group" aria-label="관심종목 묶음 넣기">
-              {WATCH_PACKS.map((pack) => (
-                <button
-                  key={pack.id}
-                  type="button"
-                  data-watch-pack={pack.id}
-                  className="phone-watch-pack-btn"
-                  onClick={() => applyWatchPackToList(list.id, pack)}
-                >
-                  {`+ ${pack.name} ${pack.codes.length}`}
-                </button>
-              ))}
-            </div>
-          </EmptyState>
+          {unread ? (
+            <WatchlistUnread />
+          ) : (
+            <EmptyState kind="none" title="관심종목이 없습니다">
+              <p>관심 있는 종목을 담아 흐름을 한눈에 볼 수 있습니다</p>
+              <button type="button" className="btn-primary phone-watch-empty-cta" onClick={openPutSearch}>
+                종목 넣기
+              </button>
+              <div className="phone-watch-packs" role="group" aria-label="관심종목 묶음 넣기">
+                {WATCH_PACKS.map((pack) => (
+                  <button
+                    key={pack.id}
+                    type="button"
+                    data-watch-pack={pack.id}
+                    className="phone-watch-pack-btn"
+                    onClick={() => applyWatchPackToList(list.id, pack)}
+                  >
+                    {`+ ${pack.name} ${pack.codes.length}`}
+                  </button>
+                ))}
+              </div>
+            </EmptyState>
+          )}
         </div>
       ) : activeTab === "table" ? (
         <PhoneWatchTableView

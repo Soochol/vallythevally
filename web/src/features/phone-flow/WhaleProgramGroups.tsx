@@ -6,6 +6,7 @@ import {
   formatSignedPairEok,
   type WhaleProgramPairInput,
 } from "./flowModel";
+import { useWatchlistUnread, WatchlistUnread } from "../watch/WatchlistUnread";
 
 export interface WhaleProgramGroupsProps {
   readonly items: readonly WhaleProgramPairInput[];
@@ -19,6 +20,7 @@ export const WhaleProgramGroups = memo(function WhaleProgramGroups({
   onSelectSymbol,
 }: WhaleProgramGroupsProps) {
   const model = useMemo(() => buildWhaleProgramGroups(items), [items]);
+  const unread = useWatchlistUnread();
 
   return (
     <section
@@ -26,7 +28,9 @@ export const WhaleProgramGroups = memo(function WhaleProgramGroups({
       aria-label="고래 프로그램 비교"
       data-testid="flow-whale-groups"
     >
-      {model.totalCount === 0 ? (
+      {model.totalCount === 0 && unread ? (
+        <WatchlistUnread />
+      ) : model.totalCount === 0 ? (
         <EmptyState
           kind="none"
           title={hasWatchlist ? "비교할 수급 자료가 아직 없습니다" : "관심종목이 비어 있습니다"}

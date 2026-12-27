@@ -4,8 +4,11 @@ import { EmptyState } from "../overlay/State";
 import { Kbd } from "../ui/Kbd";
 import { applyWatchPackToList } from "./watchlistEdits";
 import { openWatchSearch } from "./openWatchSearch";
+import { useWatchlistUnread, WatchlistUnread } from "./WatchlistUnread";
 
 export function WatchEmpty({ list }: { list: Watchlist }) {
+  const unread = useWatchlistUnread();
+  if (unread) return <WatchlistUnread />;
   return (
     <EmptyState title="관심종목이 없습니다">
       <p>
