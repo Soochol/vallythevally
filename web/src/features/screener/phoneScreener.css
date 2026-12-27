@@ -225,6 +225,11 @@
   color: var(--text);
 }
 
+.phone-scr-li-val-full {
+  white-space: normal;
+  word-break: keep-all;
+}
+
 .phone-scr-saved-item {
   min-height: 52px;
   padding: var(--s2);

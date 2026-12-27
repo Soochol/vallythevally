@@ -109,6 +109,7 @@ test("종류를 바꾸면 봉 주기와 봉 범위는 남고 나머지는 그 �
     value_range: { kind: "value_range", period: "W", recentBars: 3, field: "close", min: 1000, max: null },
     change: { kind: "change", period: "W", recentBars: 3, back: 1, minPct: 5, maxPct: null },
     near_extreme: { kind: "near_extreme", period: "W", recentBars: 3, extreme: "high", n: 200, withinPct: 5 },
+    price_compare: { kind: "price_compare", period: "D", recentBars: 1, left: "close", bar: { kind: "same" }, right: "open", test: { kind: "above" } },
     surge: { kind: "surge", period: "W", recentBars: 3, field: "volume", n: 20, times: 3 },
     volume_percent: { kind: "volume_percent", period: "W", recentBars: 3, minPct: 200 },
     volume_pivot_breakout: { kind: "volume_pivot_breakout", period: "W", recentBars: 3, n: 4 },
@@ -136,7 +137,9 @@ test("종류를 바꾸면 봉 주기와 봉 범위는 남고 나머지는 그 �
     const expectedReverted =
       kind === "quote_wall" || kind === "quote_totals" || kind === "quote_ratio"
         ? { kind: "new_high", period: "5m", recentBars: 3, field: "high", n: 60 }
-        : expected.new_high;
+        : kind === "price_compare"
+          ? { kind: "new_high", period: "D", recentBars: 1, field: "high", n: 200 }
+          : expected.new_high;
     expect(reverted).toEqual(expectedReverted);
   }
 });
@@ -172,7 +175,7 @@ test("신고가 값으로 거래량·거래대금을 골라 저장한 줄은 신
 test("종류 메뉴는 순위, 가격, 거래, 이동평균, 보조지표, 수급·미시, 호가 (분봉), 종목 묶음에 모든 조건을 한 번씩 담는다", () => {
   expect(KIND_GROUPS.map((g) => [g.label, g.kinds])).toEqual([
     ["순위", ["traded_value_rank", "volume_rank", "gain_rank", "loss_rank"]],
-    ["가격", ["new_high", "new_low", "value_range", "change", "near_extreme"]],
+    ["가격", ["new_high", "new_low", "value_range", "change", "near_extreme", "price_compare"]],
     ["거래", ["volume_range", "traded_value_range", "volume_high", "volume_pivot_breakout", "traded_value_high", "surge", "volume_percent"]],
     ["이동평균", ["ma_position", "ma_alignment", "ma_cross"]],
     ["보조지표", ["rsi", "macd", "stochastic", "bollinger", "ichimoku"]],

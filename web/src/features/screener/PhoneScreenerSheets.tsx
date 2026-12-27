@@ -19,11 +19,10 @@ import { useScreenerStore } from "../../stores/screener";
 import { CopyIcon, TrashIcon } from "../../ui/icons";
 import { Select } from "../menu/Select";
 import { PhoneBottomSheet } from "../phone-shell";
+import { type ConditionChoice, FULL_CONDITIONS, groupChoices, searchConditionChoices } from "../screen-dialog/conditionPick";
 import {
-  CHOICE_HINT,
-  CHOICE_LABEL,
   CustomParams,
-  fieldName,
+  errorText,
   KindFields,
   type LineUi,
   NumberBox,
@@ -38,8 +37,6 @@ import {
   excludesIn,
   type FieldKey,
   hasPivotBreakoutOption,
-  KIND_GROUPS,
-  type KindChoice,
   kindChoiceOf,
   MARKETS,
   removeCondition,
@@ -49,6 +46,7 @@ import {
 } from "../screen-dialog/screenForm";
 import { Switch } from "../ui/Switch";
 import { useCustomContext } from "./customContext";
+import { PREVIOUS_DAY_NOTE } from "./SentenceFields";
 import { MINUTE_PERIOD_SELECT_OPTIONS, PERIOD_SELECT_OPTIONS } from "./NumberToken";
 import { formatConditionLabel } from "./phoneScreenerModel";
 import { dropPendingOpen } from "./resultActions";
@@ -90,7 +88,8 @@ export interface PhoneScreenerSheetsProps {
   readonly bothBuyKnown: boolean;
   readonly onToggleBothBuy: () => void;
   readonly sheetDoneLabel: string;
-  readonly onAddConditionKind: (kind: KindChoice) => void;
+  readonly addRefused: boolean;
+  readonly onAddCondition: (pick: ConditionChoice) => void;
   readonly onClose: () => void;
 }
 
@@ -106,7 +105,8 @@ export function PhoneScreenerSheets({
   bothBuyKnown,
   onToggleBothBuy,
   sheetDoneLabel,
-  onAddConditionKind,
+  addRefused,
+  onAddCondition,
   onClose,
 }: PhoneScreenerSheetsProps) {
   const ids = useId();
@@ -123,6 +123,8 @@ export function PhoneScreenerSheets({
     setKindQuery("");
     onClose();
   };
+
+  if (sheet?.kind !== "addCondition" && kindQuery !== "") setKindQuery("");
 
   const activeConditionLine = useMemo(() => {
     if (sheet?.kind !== "condition" || !chosen) return null;
@@ -150,17 +152,7 @@ export function PhoneScreenerSheets({
 
   const custom = useCustomContext(chosen?.draft.conditions.some((line) => line.kind === "custom_indicator") ? "used" : "none");
 
-  const filteredKindGroups = useMemo(() => {
-    const q = kindQuery.trim().toLowerCase();
-    return KIND_GROUPS.map((group) => ({
-      label: group.label,
-      kinds: group.kinds.filter((kind) => {
-        if (q === "") return true;
-        const searchable = `${group.label} ${CHOICE_LABEL[kind]} ${CHOICE_HINT[kind]} ${kind}`.toLowerCase();
-        return searchable.includes(q);
-      }),
-    })).filter((group) => group.kinds.length > 0);
-  }, [kindQuery]);
+  const filteredKindGroups = useMemo(() => groupChoices(searchConditionChoices(kindQuery, { hints: true })), [kindQuery]);
 
   const renderConditionSheetContent = () => {
     if (!chosen || !activeConditionLine) return null;
@@ -216,6 +208,7 @@ export function PhoneScreenerSheets({
           {isBar && <span>봉이 있다</span>}
         </div>
 
+        {line.kind === "price_compare" && line.bar !== "same" && isMinutePeriod(line.period) && <p className="text-xs text-text-3">{PREVIOUS_DAY_NOTE}</p>}
         {line.kind === "custom_indicator" && <CustomParams ui={ui} line={line} onChange={updateLine} />}
         {line.kind === "custom_indicator" && isMinutePeriod(line.period) && <p className="text-xs text-text-3">{CUSTOM_MINUTE_NOTE}</p>}
         {hold && <p role={hold.kind === "broken" ? "alert" : "status"} className="text-xs text-warning">{hold.message}</p>}
@@ -244,7 +237,7 @@ export function PhoneScreenerSheets({
 
         {(Object.entries(ui.errors) as [FieldKey, string][]).map(([field, message]) => (
           <p key={field} id={`${ui.base}-${field}-error`} role="alert" className="text-xs text-danger">
-            {fieldName(ui.kind, field, custom.shelf.entries.find((entry) => line.kind === "custom_indicator" && entry.id === line.indicatorId)?.definition?.params)}: {message}
+            {errorText(ui.kind, field, message, custom.shelf.entries.find((entry) => line.kind === "custom_indicator" && entry.id === line.indicatorId)?.definition?.params)}
           </p>
         ))}
 
@@ -378,22 +371,20 @@ export function PhoneScreenerSheets({
             onChange={(event) => setKindQuery(event.target.value)}
             className="phone-scr-search-input"
           />
+          {addRefused && <p role="alert" className="text-xs text-danger">{FULL_CONDITIONS}</p>}
           {filteredKindGroups.map((group) => (
             <div key={group.label}>
               <div className="phone-scr-group-label">{group.label}</div>
-              {group.kinds.map((kind) => (
+              {group.rows.map((row) => (
                 <button
-                  key={kind}
+                  key={row.kind}
                   type="button"
                   className="phone-scr-kind-btn"
-                  data-kind={kind}
-                  onClick={() => {
-                    setKindQuery("");
-                    onAddConditionKind(kind);
-                  }}
+                  data-kind={row.kind}
+                  onClick={() => onAddCondition(row.pick)}
                 >
-                  <span className="phone-scr-kind-title">{CHOICE_LABEL[kind]}</span>
-                  <span className="phone-scr-kind-hint">{CHOICE_HINT[kind]}</span>
+                  <span className="phone-scr-kind-title">{row.label}</span>
+                  <span className="phone-scr-kind-hint">{row.hint}</span>
                 </button>
               ))}
             </div>

@@ -36,7 +36,7 @@ resetDomAfterEach();
 function RankLine({ onLine }: { onLine?: (line: ConditionDraft) => void }) {
   const [line, setLine] = useState<ConditionDraft>(() => changeKind(addCondition(draftOf(null)), 0, "volume_rank").conditions[0]!);
   onLine?.(line);
-  return <SentenceCondition ids="t" line={line} index={0} onChange={setLine} onKind={() => {}} />;
+  return <SentenceCondition ids="t" line={line} index={0} onChange={setLine} onPick={() => {}} />;
 }
 
 test("순위 숫자를 누르면 10·20·30·50·100·200을 고를 수 있고 고른 값이 줄에 들어간다", () => {
