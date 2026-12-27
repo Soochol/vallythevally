@@ -7,6 +7,7 @@ import type { CollectorCoverage } from "../api/generated/CollectorCoverage";
 import type { CollectorDisk } from "../api/generated/CollectorDisk";
 import type { CollectorStatusPage } from "../api/generated/CollectorStatusPage";
 import { ApiRequestError, getJson } from "../api/http";
+import { withinOpsSlots } from "../api/opsSlots";
 
 export function isOpsDeniedError(error: unknown): boolean {
   return error instanceof ApiRequestError && error.code === "not_found";
@@ -20,6 +21,11 @@ export const PUBLIC_STATUS_REFRESH_MS = 10_000;
 export const PUBLIC_SLOW_REFRESH_MS = 60_000;
 
 export const collectorBasePath = (publicMode: boolean): string => (publicMode ? PUBLIC_COLLECTOR : LOCAL_COLLECTOR);
+
+function readBoard<T>(publicMode: boolean, part: string, signal: AbortSignal): Promise<T> {
+  const read = () => getJson<T>(`${collectorBasePath(publicMode)}/${part}`, signal);
+  return publicMode ? withinOpsSlots(read) : read();
+}
 
 export function loginKey(status: ReturnType<typeof useAccountStore.getState>["status"]): string | null {
   if (!status) return null;
@@ -41,10 +47,9 @@ export const collectorAllowed = (access: ReturnType<typeof useCollectorAccess>):
 export function useCollectorStatus() {
   const publicMode = usePublicMode();
   const hidden = useDocumentHidden();
-  const base = collectorBasePath(publicMode);
   return useQuery({
     queryKey: ["collector", "status", publicMode ? "public" : "local"],
-    queryFn: ({ signal }) => getJson<CollectorStatusPage>(`${base}/status`, signal),
+    queryFn: ({ signal }) => readBoard<CollectorStatusPage>(publicMode, "status", signal),
     refetchInterval: (query) => (hidden || (publicMode && isOpsDeniedError(query.state.error)) ? false : publicMode ? PUBLIC_STATUS_REFRESH_MS : STATUS_REFRESH_MS),
     refetchIntervalInBackground: false,
   });
@@ -53,10 +58,9 @@ export function useCollectorStatus() {
 export function useCollectorCoverage() {
   const publicMode = usePublicMode();
   const hidden = useDocumentHidden();
-  const base = collectorBasePath(publicMode);
   return useQuery({
     queryKey: ["collector", "coverage", publicMode ? "public" : "local"],
-    queryFn: ({ signal }) => getJson<CollectorCoverage>(`${base}/coverage`, signal),
+    queryFn: ({ signal }) => readBoard<CollectorCoverage>(publicMode, "coverage", signal),
     refetchInterval: (query) => (hidden || (publicMode && isOpsDeniedError(query.state.error)) ? false : publicMode ? PUBLIC_SLOW_REFRESH_MS : SLOW_REFRESH_MS),
     refetchIntervalInBackground: false,
   });
@@ -65,10 +69,9 @@ export function useCollectorCoverage() {
 export function useCollectorDisk() {
   const publicMode = usePublicMode();
   const hidden = useDocumentHidden();
-  const base = collectorBasePath(publicMode);
   return useQuery({
     queryKey: ["collector", "disk", publicMode ? "public" : "local"],
-    queryFn: ({ signal }) => getJson<CollectorDisk>(`${base}/disk`, signal),
+    queryFn: ({ signal }) => readBoard<CollectorDisk>(publicMode, "disk", signal),
     refetchInterval: (query) => (hidden || (publicMode && isOpsDeniedError(query.state.error)) ? false : publicMode ? PUBLIC_SLOW_REFRESH_MS : SLOW_REFRESH_MS),
     refetchIntervalInBackground: false,
   });
