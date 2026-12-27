@@ -3,7 +3,7 @@ const REMOTE_START_LIMIT_MS = 1_500;
 const SENTENCE_LIMIT_MS = 15_000;
 const MAX_QUEUED = 4;
 
-export type SpeechTopic = "order" | "alert" | "preview";
+export type SpeechTopic = "order" | "alert" | "indicator-alert" | "preview";
 
 export interface SpeechRequest {
   readonly topic: SpeechTopic;
@@ -92,6 +92,8 @@ export function speak(request: SpeechRequest): void {
   queued = [...queued, request];
   speakNext();
 }
+
+export const isSpeaking = (topic: SpeechTopic): boolean => speaking?.topic === topic || queued.some((request) => request.topic === topic);
 
 export function stopSpeech(topic: SpeechTopic): void {
   queued = queued.filter((request) => request.topic !== topic);

@@ -25,6 +25,7 @@ export interface TonePlayer {
   stop(): void;
   dropBacklog(): void;
   isRunning(): boolean;
+  isSounding(): boolean;
   lastPlayedAt(): number;
 }
 
@@ -164,6 +165,10 @@ export function createTonePlayer(
     isRunning(): boolean {
       const ctx = peek();
       return ctx !== null && ctx.state === "running";
+    },
+    isSounding(): boolean {
+      const ctx = peek();
+      return ctx !== null && ctx.state === "running" && nextStart > ctx.currentTime;
     },
     lastPlayedAt(): number {
       return playedAt;
