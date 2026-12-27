@@ -88,14 +88,15 @@ test("F5: 시세 수신 현황판 계정 메뉴의 키 등록 시작은 시스�
   await expect(settings).toBeHidden();
 });
 
-test("공개 모드 운영자는 /ops 시세 수신 현황판 탭에서 /v1/ops/collector/*를 읽고 /api/collector/access는 호출하지 않는다", async ({ page: p, scenario }) => {
+test("공개 모드 운영자는 /ops 시세 수신 탭에서 /v1/ops/collector/*를 읽고 /api/collector/access는 호출하지 않는다", async ({ page: p, scenario }) => {
   setupPublicOpsSession(scenario, { roles: ["operator", "catalog_editor"] });
   await p.goto("/ops");
 
   const main = p.getByRole("main", { name: "운영" });
-  await main.getByRole("tab", { name: "시세 수신 현황판" }).click();
+  await main.getByRole("tab", { name: /^시세 수신/ }).click();
   await expect(main.getByRole("table", { name: "키별 상태" })).toBeVisible();
-  await expect(main.getByRole("region", { name: "디스크 사용량" })).toContainText("800 GB");
+  await main.getByRole("button", { name: /^디스크/ }).click();
+  await expect(main.getByRole("region", { name: "디스크" })).toContainText("800 GB");
 
   const paths = scenario.requests.map((req) => new URL(req.url()).pathname);
   expect(paths).toContain("/v1/ops/collector/status");

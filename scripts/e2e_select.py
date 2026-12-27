@@ -66,7 +66,7 @@ FEATURE_SPEC_PREFIXES = {
     "menu": ("context-menu-dismissal", "float-menus", "browser-contextmenu"),
     "move-reason": ("chart-move-reason",),
     "news": ("direct-news",),
-    "ops": ("ops-page", "requests"),
+    "ops": ("ops-page", "requests", "error-report", "operator-parity", "collector-board", "cardless-page"),
     "order": ("win-order", "win-normal-order", "order-", "multi-broker-order", "chart-price-order"),
     "overlay": ("overlay-input", "shared-overlays", "tooltip"),
     "page-rail": ("page-frame", "page-rail"),

@@ -204,7 +204,7 @@ export function BroadcastTab() {
     <article className="ops-message">
       <div className="ops-pane-head">
         <div>
-          <h2 className="ops-pane-title">{viewing.title}</h2>
+          <h2 className="page-part-title ops-pane-title">{viewing.title}</h2>
           <p className="ops-note">
             {KIND_LABELS[viewing.kind]}, {SEVERITY_LABELS[viewing.severity]}, {broadcastPeriod(viewing, nowMs)}
           </p>
@@ -221,7 +221,7 @@ export function BroadcastTab() {
 
   const form = (
     <>
-      <h2 className="ops-pane-title">새 메시지</h2>
+      <h2 className="page-part-title ops-pane-title">새 메시지</h2>
       <form className="ops-form" onSubmit={handlePrepareSend}>
         <div className="ops-form-choice" data-help-row>
           <span className="ops-form-label">

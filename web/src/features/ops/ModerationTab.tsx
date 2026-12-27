@@ -209,7 +209,7 @@ export function ModerationTab() {
     ) : (
       <article className="ops-message">
         <div>
-          <h2 className="ops-pane-title">
+          <h2 className="page-part-title ops-pane-title">
             {report.targetAuthorName ?? "알 수 없음"}의 {TARGET_LABELS[report.targetKind]}
           </h2>
           <p className="ops-note num">
@@ -267,7 +267,7 @@ export function ModerationTab() {
   const sanctionDetail =
     sanctionPick.kind === "new" ? (
       <>
-        <h2 className="ops-pane-title">새 제재</h2>
+        <h2 className="page-part-title ops-pane-title">새 제재</h2>
         <SanctionForm accountId={null} onCreated={(id) => setSanctionPick({ kind: "sanction", id })} />
       </>
     ) : sanction === null ? (
@@ -276,7 +276,7 @@ export function ModerationTab() {
       <article className="ops-message">
         <div className="ops-pane-head">
           <div>
-            <h2 className="ops-pane-title">{sanction.accountId}</h2>
+            <h2 className="page-part-title ops-pane-title">{sanction.accountId}</h2>
             <p className="ops-note num">
               {DURATION_LABELS[sanction.duration]}, {sanction.active ? sanctionUntil(sanction) : sanctionEndedLabel(sanction)}
             </p>

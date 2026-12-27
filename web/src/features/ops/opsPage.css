@@ -80,6 +80,7 @@
 
 [data-cardless] .page-frame.ops-page { padding: 0 var(--s3) var(--s5); }
 [data-cardless] .ops-panel { --bg: var(--page-well); }
+[data-cardless] .ops-head .ops-tabs { margin-block: calc(-1 * var(--s1)); }
 .ops-detail .sys-card { gap: var(--s2); padding: 0; border: 0; border-radius: 0; background: transparent; }
 .ops-detail table { min-width: 0; font-size: var(--fs-b); }
 .ops-detail :is(.sys-card td, .sys-card th) { white-space: nowrap; }
