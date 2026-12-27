@@ -6,11 +6,12 @@ import { stringValue } from "./input";
 import { differs, noted, PineRefusal } from "./operand";
 import { isReserved, reservedNames } from "./reserved";
 import { strictEnv, type Session } from "./scope";
+import { shadeOf, type Shade } from "./shade";
 import { pineItems, type PineItem, type PineStatement } from "./source";
 import { assignedNames, parseStatement, type Assigned, type CallNode, type Parsed } from "./statement";
 import { convertStatement, handleOf, type Conversion, type Outcome } from "./statements";
 import type { PineContext, PineConversion } from "./types";
-import type { PineVersion } from "./translate";
+import type { PineEnv, PineVersion } from "./translate";
 
 export { looksLikePine } from "./detect";
 
@@ -111,6 +112,22 @@ interface Built {
   readonly owners: readonly (number | null)[];
 }
 
+function heldShade(session: Session, name: string): Shade | null {
+  const binding = session.bindings.get(name);
+  return binding?.kind === "tainted" ? binding.shade : null;
+}
+
+function assignedShade(session: Session, env: PineEnv, parsed: Parsed | null, name: string): Shade | null {
+  const value = parsed?.kind === "refused" ? parsed.color : parsed?.kind === "declare" ? parsed.value : null;
+  if (!value || session.lastReassign.has(name)) return null;
+  try {
+    return shadeOf(value, env, (held) => heldShade(session, held));
+  } catch (error) {
+    if (error instanceof PineRefusal) return null;
+    throw error;
+  }
+}
+
 const commented = (comment: string) => (comment === "" ? "" : `  # ${comment}`);
 
 function build(plan: Plan, context: PineContext, forced: ReadonlyMap<number, string>): Built {
@@ -153,7 +170,7 @@ function build(plan: Plan, context: PineContext, forced: ReadonlyMap<number, str
     let reason = forced.get(at) ?? (indicator?.timeframed ? TIMEFRAMED : adrift ? ADRIFT : null);
     adrift ||= item.unindented;
     if (reason === null) {
-      const conversion: Conversion = { session, env, context: { env, at, used, changingColor: (node) => isChanging(node, plan.changing), handle: (name) => handleOf(session, name) } };
+      const conversion: Conversion = { session, env, context: { env, at, used, changingColor: (node) => isChanging(node, plan.changing), handle: (name) => handleOf(session, name), shade: (name) => heldShade(session, name) } };
       try {
         outcome = convertStatement(conversion, parsed!);
       } catch (error) {
@@ -164,7 +181,7 @@ function build(plan: Plan, context: PineContext, forced: ReadonlyMap<number, str
     const bound = new Set(outcome?.binds.map(([name]) => name));
     if (!outcome || outcome.hidden) {
       refuseLines(item, reason ?? HIDDEN);
-      for (const { name } of assigned) if (!bound.has(name)) session.bindings.set(name, { kind: "tainted" });
+      for (const { name } of assigned) if (!bound.has(name)) session.bindings.set(name, { kind: "tainted", shade: assignedShade(session, env, parsed, name) });
     }
     if (!outcome) return;
     for (const [name, binding] of outcome.binds) session.bindings.set(name, binding);

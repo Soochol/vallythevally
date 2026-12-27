@@ -69,6 +69,49 @@ describe("문장 옮기기", () => {
     expect(out.refusedLines).toBe(3);
   });
 
+  it("bgcolor와 barcolor는 조건만 background와 bar_color로 옮긴다", () => {
+    const out = v5("up = close > open", "bgcolor(up ? color.new(color.green, 80) : na)", 'barcolor(up and volume > 0 ? #00ff00 : na, title="매수세")', "bgcolor(close > open ? na : color.red)", 'barcolor(color=up ? color.rgb(1, 2, 3) : color(na), title="매수세")', "bgcolor(up ? color.red : na, show_last=10)");
+    expect(code(out.source)).toEqual(["up = close > open", 'background(up, "배경색 1")', 'bar_color(up and volume > 0, "매수세")', 'background(not (close > open), "배경색 2")', 'bar_color(up, "매수세 2")', 'background(up, "배경색 3")']);
+    expect(out.source).toContain("show_last");
+    expect([out.refusedLines, out.differingLines]).toEqual([0, 0]);
+  });
+
+  it("위에서 이름에 담은 한 가지 색도 색으로 알아본다", () => {
+    const out = v5("bull = color.green", "color bear = color.new(color.red, 70)", 'pick = input.color(color.blue, "색")', "soft = color.new(bull, 80)", "none = color.new(bull, 100)", "up = close > open", "bgcolor(up ? soft : none)", "barcolor(up ? na : bear)", "bgcolor(up ? pick : na)");
+    expect(code(out.source)).toEqual(["up = close > open", 'background(up, "배경색 1")', 'bar_color(not up, "봉 색 1")', 'background(up, "배경색 2")']);
+  });
+
+  it("background와 bar_color라는 파인 이름은 바꿔서 칠하는 함수와 겹치지 않는다", () => {
+    const out = v5("background = close > open", "bar_color = close < open", "bgcolor(background ? color.red : na)", "barcolor(bar_color ? color.red : na)");
+    expect(code(out.source)).toEqual(["background_2 = close > open", "bar_color_2 = close < open", 'background(background_2, "배경색 1")', 'bar_color(bar_color_2, "봉 색 1")']);
+  });
+
+  it.each([
+    ["bgcolor(color.new(color.red, 80))", "조건 없이"],
+    ["barcolor(#ff0000)", "조건 없이"],
+    ["bgcolor(na)", "그리지 않는"],
+    ["bgcolor(up ? na : color.new(color.red, 100))", "그리지 않는"],
+    ["bgcolor(up ? color.red : na, display=display.none)", "그리지 않는"],
+    ["bgcolor(up ? color.green : color.red)", "여러 색"],
+    ["barcolor(up ? color.green : down ? color.red : na)", "여러 색"],
+    ["bgcolor(up ? (down ? color.red : na) : na)", "여러 색"],
+    ["bgcolor(up ? color.from_gradient(close, 0, 1, color.red, color.blue) : na)", "봉마다"],
+    ["bgcolor(up ? color.new(color.red, close) : na)", "봉마다"],
+    ["bgcolor(up ? chosen : na)", "`chosen`"],
+    ["bgcolor(chosen)", "`chosen`"],
+    ["bgcolor(up ? twice : na)", "`twice`"],
+    ["bgcolor(up ? nowhere : na)", "알 수 없습니다"],
+    ["bgcolor(up ? close : na)", "색을 알 수 없는"],
+    ["bgcolor(close ? color.red : na)", "조건이 아닌"],
+    ["bgcolor(up ? color.red : na, offset=1)", "offset"],
+    ["bgcolor(ta.rma(close, 3) > 0 ? color.red : na)", "`ta.rma`"],
+    ["x = bgcolor(up ? color.red : na)", "그린 것을 담는"],
+  ])("%s 은 이유를 적고 남긴다", (written, reason) => {
+    const out = v5("up = close > open", "down = close < open", "chosen = up ? color.red : na", "twice = color.red", "twice := color.blue", written);
+    expect(reasonOf(out.source, written)).toContain(reason);
+    expect(code(out.source)).toEqual(["up = close > open", "down = close < open"]);
+  });
+
   it("fill은 선 이름의 값을 쓰고 민 선은 지난 값을 쓴다", () => {
     const out = v5("m = ta.sma(close, 5)", "a = plot(m, offset=2)", "b = plot(open, display=display.none)", 'fill(a, b, color.red, "면")', "c = plot(close, offset=-1)", 'fill(a, c, title="x")', 'fill(a, b, 70, 30, color.red, color.blue)');
     expect(code(out.source)).toEqual(["m = sma(close, 5)", "plot(m, shift=2)", "plot(close, shift=-1)", 'fill(m[2], open, "면")'].sort((x, y) => out.source.indexOf(x!) - out.source.indexOf(y!)));
@@ -303,6 +346,8 @@ describe("조용히 틀리지 않기", () => {
   it("선은 16개까지만 옮긴다", () => {
     const out = v5(...Array.from({ length: 20 }, (_, i) => `plot(close + ${i})`));
     expect([out.movedLines, out.refusedLines]).toEqual([16, 4]);
+    const painted = v5(...Array.from({ length: 10 }, (_, i) => `plot(close + ${i})`), ...Array.from({ length: 10 }, (_, i) => `bgcolor(close > ${i} ? color.red : na)`));
+    expect([painted.movedLines, painted.refusedLines]).toEqual([16, 4]);
   });
 });
 
@@ -381,6 +426,8 @@ describe("파인 코드인지", () => {
     "[a, b, c] = ta.macd(close, 12, 26, 9)",
     "plot(math.abs(close - open))",
     "hline(70)",
+    "bgcolor(close > open ? color.red : na)",
+    "barcolor(close > open ? color.red : na)",
     'plotshape(close > open, color=#ff0000)',
     'fast = ta.ema(close, 9) // 빠른 선\nplot(fast, color=#00ff00aa)',
     'len = input.int(5)\nk = input.string("a", options=["a", "b"])\nplot(ta.sma(close, len))',

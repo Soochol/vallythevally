@@ -5,10 +5,11 @@ import { paramInput, pinnedChoice } from "./input";
 import { isPrice, operand, price, refuse, type Operand } from "./operand";
 import { PINE_PAIRS } from "./pairs";
 import { callReason, nameReason, taintReason, UNREADABLE } from "./reasons";
+import type { Shade } from "./shade";
 import { addNotes, bindCall, pairNotes, type PineEnv, type PineVersion } from "./translate";
 import type { CallNode } from "./statement";
 
-export type Binding = { readonly kind: "value"; readonly value: Operand } | { readonly kind: "tainted" } | { readonly kind: "handle"; readonly handle: Handle };
+export type Binding = { readonly kind: "value"; readonly value: Operand } | { readonly kind: "tainted"; readonly shade: Shade | null } | { readonly kind: "handle"; readonly handle: Handle };
 
 export interface Session {
   readonly version: PineVersion;

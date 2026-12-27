@@ -1,7 +1,6 @@
 const DRAWING = "선·상자·글자를 직접 그리는 함수는 옮길 수 없습니다";
 const LISTS = "배열·행렬·맵은 옮길 수 없습니다";
 const SHAPES = "이 모양의 그림은 옮길 수 없습니다";
-const PAINT = "배경색·봉 색 칠하기는 옮길 수 없습니다";
 const ALERTS = "알림 조건은 옮길 수 없습니다";
 const ELSEWHERE = "다른 종목이나 다른 시간대의 값은 옮길 수 없습니다";
 const TRADING = "매매 함수(strategy)는 옮길 수 없습니다";
@@ -25,7 +24,7 @@ const BY_ROOT = new Map<string, string>([
   ["strategy", TRADING], ["request", ELSEWHERE], ["ticker", ELSEWHERE],
   ["array", LISTS], ["matrix", LISTS], ["map", LISTS],
   ["box", DRAWING], ["line", DRAWING], ["label", DRAWING], ["table", DRAWING], ["linefill", DRAWING], ["polyline", DRAWING],
-  ["alert", ALERTS], ["alertcondition", ALERTS], ["bgcolor", PAINT], ["barcolor", PAINT],
+  ["alert", ALERTS], ["alertcondition", ALERTS],
   ["plotchar", SHAPES], ["plotarrow", SHAPES], ["plotcandle", SHAPES], ["plotbar", SHAPES],
   ["color", COLOR], ["str", TEXT],
   ["indicator", "`indicator` 줄은 하나만 옮깁니다"], ["study", "옛 판의 `study` 줄은 옮길 수 없습니다"],
