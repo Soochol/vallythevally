@@ -559,8 +559,7 @@ impl Running {
 }
 
 pub(crate) fn cum(x: &[f64]) -> Vec<f64> {
-    let mut state = Running::default();
-    over(x.len(), |t| state.step(x[t]))
+    Running::default().whole(x)
 }
 
 pub(crate) fn round(x: f64, digits: f64) -> f64 {

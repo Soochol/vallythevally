@@ -1,7 +1,7 @@
 use std::array;
 use std::ops::Range;
 
-use super::{Blend, Convergence, Deviation, EXACT_WINDOW, Extreme, Feed, Flat, Midpoint, NAN, Portion, REFRESH, Recursive, Rolling, Side, Stochastic, Strength, Study, Weighted, balance, finite_or_nan, profile, spread_of, true_range};
+use super::{Blend, Convergence, Deviation, EXACT_WINDOW, Extreme, Feed, Flat, Midpoint, NAN, Portion, REFRESH, Recursive, Rolling, Running, Side, Stochastic, Strength, Study, Weighted, balance, finite_or_nan, profile, spread_of, true_range};
 use crate::builtins::Builtin;
 
 pub(crate) type Lines = Vec<(Builtin, Vec<f64>)>;
@@ -140,6 +140,37 @@ fn slide_stretches<S: Sliding>(x: &[f64], n: usize, refresh: Refresh, out: &mut 
     done
 }
 
+fn slide_on<S: Sliding>(mut held: S, new: &[f64], old: &[f64], n: f64, out: &mut [f64]) -> S {
+    for ((out, &new), &old) in out.iter_mut().zip(new).zip(old) {
+        held = held.slide(new, old, n);
+        *out = held.value(n);
+    }
+    held
+}
+
+fn slide_run<S: Sliding>(x: &[f64], n: usize, refresh: Refresh, filled: S, out: &mut [f64]) -> S {
+    let Refresh { first, every } = refresh;
+    let nf = n as f64;
+    let mut next = (first - 1).min(x.len());
+    let mut held = filled;
+    if next >= n {
+        out[n - 1] = held.value(nf);
+        held = slide_on(held, &x[n..next], x, nf, &mut out[n..next]);
+    }
+    if let Some(stretched) = slide_stretches(x, n, refresh, out) {
+        (next, held) = stretched;
+    }
+    while next < x.len() {
+        let end = x.len().min(next + every);
+        let window = next + 1 - n;
+        held = S::of(&x[window..=next]);
+        out[next] = held.value(nf);
+        held = slide_on(held, &x[next + 1..end], &x[window..], nf, &mut out[next + 1..end]);
+        next = end;
+    }
+    held
+}
+
 fn no_sum() -> f64 {
     std::iter::empty::<f64>().sum()
 }
@@ -157,18 +188,11 @@ fn window_folds(x: &[f64], n: usize, add: impl Fn(usize, f64) -> f64) -> [f64; W
 
 impl Rolling {
     fn sums_of_run(&mut self, x: &[f64], out: &mut [f64]) {
-        let refresh = Refresh { first: self.n.next_multiple_of(REFRESH), every: REFRESH };
-        let head = (refresh.first - 1).min(x.len());
-        for (t, out) in out[..head].iter_mut().enumerate() {
-            *out = self.sum(x, t);
-        }
-        let mut next = head;
-        if let Some((seen, sum)) = slide_stretches::<f64>(x, self.n, refresh, out) {
-            (self.seen, self.sum, next) = (seen, sum, seen);
-        }
-        for (t, out) in out.iter_mut().enumerate().skip(next) {
-            *out = self.sum(x, t);
-        }
+        let n = self.n;
+        let refresh = Refresh { first: n.next_multiple_of(REFRESH), every: REFRESH };
+        let filled = x[..x.len().min(n)].iter().fold(0.0, |sum, v| sum + v);
+        self.sum = slide_run(x, n, refresh, filled, out);
+        self.seen = x.len();
     }
 
     pub(crate) fn sums(&mut self, x: &[f64]) -> Vec<f64> {
@@ -189,18 +213,10 @@ impl Weighted {
         let n = self.n;
         run_by_run(x, self, || Weighted::new(n), |state, x, out| {
             let refresh = Refresh { first: n.next_multiple_of(REFRESH), every: REFRESH };
-            let head = (refresh.first - 1).min(x.len());
-            for (t, out) in out[..head].iter_mut().enumerate() {
-                *out = state.step(x, t);
-            }
-            let mut next = head;
-            if let Some((seen, Ramp { numerator, total })) = slide_stretches(x, n, refresh, out) {
-                *state = Weighted { n, seen, total, numerator };
-                next = seen;
-            }
-            for (t, out) in out.iter_mut().enumerate().skip(next) {
-                *out = state.step(x, t);
-            }
+            let empty = Ramp { numerator: 0.0, total: 0.0 };
+            let filled = x[..x.len().min(n)].iter().enumerate().fold(empty, |held, (i, v)| Ramp { numerator: held.numerator + (i + 1) as f64 * v, total: held.total + v });
+            let Ramp { numerator, total } = slide_run(x, n, refresh, filled, out);
+            *state = Weighted { n, seen: x.len(), total, numerator };
         })
     }
 }
@@ -211,10 +227,9 @@ impl Deviation {
         run_by_run(x, self, || Deviation::new(n), |state, x, out| {
             let mut next = 0;
             if n > EXACT_WINDOW {
-                if let Some((seen, Spread { mean, m2 })) = slide_stretches(x, n, Refresh { first: n, every: n }, out) {
-                    *state = Deviation { n, seen, mean, m2 };
-                    next = seen;
-                }
+                let Spread { mean, m2 } = slide_run(x, n, Refresh { first: n, every: n }, Spread { mean: 0.0, m2: 0.0 }, out);
+                *state = Deviation { n, seen: x.len(), mean, m2 };
+                next = x.len();
             } else {
                 let nf = n as f64;
                 for (start, out) in (0..x.len()).step_by(WINDOWS).zip(out.get_mut(n - 1..).unwrap_or_default().chunks_exact_mut(WINDOWS)) {
@@ -303,59 +318,74 @@ pub(crate) fn halfway(mut a: Vec<f64>, b: &[f64]) -> Vec<f64> {
     a
 }
 
+fn blended(x: &[f64], mut held: f64, out: &mut [f64], next: impl Fn(f64, f64) -> f64) -> f64 {
+    for (out, &v) in out.iter_mut().zip(x) {
+        if !v.is_nan() {
+            held = next(held, v);
+            *out = held;
+        }
+    }
+    held
+}
+
+impl Running {
+    pub(crate) fn whole(&mut self, x: &[f64]) -> Vec<f64> {
+        let mut out = vec![NAN; x.len()];
+        self.total = blended(x, self.total, &mut out, |total, v| total + v);
+        out
+    }
+}
+
 impl Recursive {
     pub(crate) fn whole(&mut self, x: &[f64]) -> Vec<f64> {
-        let mut out = Vec::with_capacity(x.len());
-        let mut rest = x.iter();
-        while self.last.is_none()
-            && let Some(&v) = rest.next()
-        {
-            out.push(self.step(v));
+        let mut out = vec![NAN; x.len()];
+        let mut at = 0;
+        while self.last.is_none() && at < x.len() {
+            out[at] = self.step(x[at]);
+            at += 1;
         }
-        let Some(last) = &mut self.last else { return out };
-        let mut held = *last;
+        let Some(held) = self.last else { return out };
         let nf = self.n as f64;
-        match self.blend {
+        let (x, rest) = (&x[at..], &mut out[at..]);
+        self.last = Some(match self.blend {
             Blend::Exponential => {
                 let alpha = 2.0 / (nf + 1.0);
                 let kept = 1.0 - alpha;
-                out.extend(rest.map(|&v| if v.is_nan() { NAN } else { held = alpha * v + kept * held; held }));
+                blended(x, held, rest, |held, v| alpha * v + kept * held)
             }
             Blend::Wilder => {
                 let kept = nf - 1.0;
-                out.extend(rest.map(|&v| if v.is_nan() { NAN } else { held = (held * kept + v) / nf; held }));
+                blended(x, held, rest, |held, v| (held * kept + v) / nf)
             }
-        }
-        *last = held;
+        });
         out
     }
 }
 
 impl Strength {
     pub(crate) fn whole(&mut self, x: &[f64]) -> Vec<f64> {
-        let mut out = Vec::with_capacity(x.len());
-        let mut rest = x.iter();
-        while self.seen < self.n
-            && let Some(&v) = rest.next()
-        {
-            out.push(self.step(v));
+        let mut out = vec![NAN; x.len()];
+        let mut at = 0;
+        while self.seen < self.n && at < x.len() {
+            out[at] = self.step(x[at]);
+            at += 1;
         }
         let Some(mut previous) = self.previous else { return out };
         let (mut gain, mut loss) = (self.gain, self.loss);
         let nf = self.n as f64;
         let kept = nf - 1.0;
         let mut seen = 0;
-        out.extend(rest.map(|&v| {
+        for (out, &v) in out[at..].iter_mut().zip(&x[at..]) {
             if v.is_nan() {
-                return NAN;
+                continue;
             }
             let change = v - previous;
             previous = v;
             seen += 1;
             gain = (gain * kept + change.max(0.0)) / nf;
             loss = (loss * kept + (-change).max(0.0)) / nf;
-            balance(gain, gain + loss)
-        }));
+            *out = balance(gain, gain + loss);
+        }
         *self = Strength { n: self.n, previous: Some(previous), seen: self.seen + seen, gain, loss };
         out
     }
