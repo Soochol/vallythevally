@@ -213,8 +213,8 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(seen, ["old", "new", "new", "old"] * perf.OPTIMIZED_ALTERNATING_ROUNDS)
         self.assertEqual(perf.judge(arms["journal"]).kind, "빨라짐")
 
-    def test_only_chart_actions_have_a_profile(self):
-        with patch.object(perf, "is_busy", return_value=False), self.assertRaisesRegex(ValueError, "차트 동작"):
+    def test_only_screen_items_have_a_profile(self):
+        with patch.object(perf, "is_busy", return_value=False), self.assertRaisesRegex(ValueError, "화면 항목만"):
             self.call("profile", "journal")
 
 

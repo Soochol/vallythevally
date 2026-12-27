@@ -1,10 +1,10 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import type { BrowserContext } from "@playwright/test";
+import type { BrowserContext, CDPSession } from "@playwright/test";
 import { indexSourceMap, summarizeProfile, type CpuProfile, type SourceMapIndex } from "../dev/cpuProfile";
 import type { Bar } from "../src/api/generated/Bar";
 import { installChartProbe, nextChartFrame } from "./chart-probe";
-import { DEFAULT_LAYOUT_ID, expect, test, type Scenario } from "./harness";
+import { cell, DEFAULT_LAYOUT_ID, expect, fixedWait, test, type Scenario } from "./harness";
 import { alternate, ARM_DIRS, type Cost, eachPart, mainThreadMs, report, serveBuild, STATIC_DIR } from "./perf-arms";
 
 const PROFILING = process.env.VALLY_PERF_PROFILE === "1";
@@ -13,6 +13,8 @@ const WARMUP_ROUNDS = 2;
 const ROUNDS = 10;
 const STEPS = 12;
 const OPEN_ROUNDS = 7;
+const SWITCH_SETTLE_MS = 300;
+const SWITCH_SYMBOLS = Array.from({ length: 20 }, (_, index) => ({ code: String(950_000 + index * 10), name: `합성${index}` }));
 const LAST_BAR = Date.parse("2026-11-06T15:19:00+09:00") / 1000;
 
 const SCENES = [
@@ -116,10 +118,85 @@ for (const scene of SCENES) for (const kind of ACTS) {
 for (const opening of OPENINGS) {
   test(`open-${opening.id} 주소를 열고 내용이 그려질 때까지의 시간 @measure`, async ({ page, context }) => {
     await page.close();
+    if (PROFILING) {
+      await profileOpening(context, opening.url, opening.ready);
+      return;
+    }
     const costs = await alternate(ARM_DIRS.map((directory) => () => openOnce(context, directory, opening.url, opening.ready)), OPEN_ROUNDS, 1);
     report(`open-${opening.id}`, costs);
   });
 }
+
+test("switch-chart 관심종목에서 고른 종목의 차트가 그려질 때까지의 메인 스레드 시간 @measure", async ({ page, context, scenario }) => {
+  await page.close();
+  seedSwitching(scenario);
+  const arms: Awaited<ReturnType<typeof openSwitcher>>[] = [];
+  for (const directory of ARM_DIRS) arms.push(await openSwitcher(context, directory));
+  if (PROFILING) {
+    const { session, switchSymbol } = arms[0]!;
+    for (let round = 0; round < WARMUP_ROUNDS; round++) await switchSymbol();
+    await startProfile(session);
+    const costs: Cost[] = [];
+    for (let round = 0; round < ROUNDS; round++) costs.push(await switchSymbol());
+    const { profile } = await session.send("Profiler.stop");
+    reportFunctions(profile as CpuProfile, ROUNDS, middleCost(costs));
+    return;
+  }
+  report("switch-chart", await alternate(arms.map((arm) => async () => (await arm.switchSymbol()).task), ROUNDS, WARMUP_ROUNDS));
+});
+
+function seedSwitching(scenario: Scenario): void {
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  scenario.documents.saveLayout({ ...layout, revision: layout.revision + 1, windows: layout.windows.map((window) => (window.kind === "chart" || window.kind === "watchlist" ? { ...window, link: "a" } : window)) });
+  const { lists, revision } = scenario.documents.watchlists();
+  scenario.documents.saveWatchlists({ lists: lists.map((list, index) => (index === 0 ? { ...list, symbols: SWITCH_SYMBOLS.map(({ code }) => code) } : list)), revision: revision + 1 });
+  for (const { code, name } of SWITCH_SYMBOLS) scenario.reply(`/api/symbols/${code}`, { body: { code, name, kind: "common", market: "kospi", nxtEnabled: false } });
+}
+
+async function openSwitcher(context: BrowserContext, directory: string) {
+  const page = await context.newPage();
+  await serveBuild(page, directory);
+  await page.goto("/chart");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  const rows = page.getByRole("complementary", { name: "관심종목" }).locator("li[data-code]");
+  await expect(rows).toHaveCount(SWITCH_SYMBOLS.length);
+  const session = await context.newCDPSession(page);
+  await session.send("Performance.enable");
+  let next = 0;
+  const switchSymbol = async (): Promise<Cost> => {
+    const { code, name } = SWITCH_SYMBOLS[next++]!;
+    await page.bringToFront();
+    const before = await mainThreadMs(session);
+    await rows.and(page.locator(`[data-code="${code}"]`)).locator("[data-main]").click();
+    await expect(cell(page)).toHaveAttribute("aria-label", new RegExp(`: ${name} `));
+    await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+    await expect(cell(page).locator("[data-bar-count]")).toHaveAttribute("data-bar-count", "500");
+    await fixedWait(page, SWITCH_SETTLE_MS, "종목을 바꾼 뒤에 이어지는 그리기까지 재는 시간에 넣는다");
+    const after = await mainThreadMs(session);
+    return eachPart((part) => after[part] - before[part]);
+  };
+  return { session, switchSymbol };
+}
+
+async function startProfile(session: CDPSession): Promise<void> {
+  await session.send("Profiler.enable");
+  await session.send("Profiler.start");
+}
+
+async function profileOpening(context: BrowserContext, url: string, ready: string): Promise<void> {
+  const page = await context.newPage();
+  await serveBuild(page, STATIC_DIR);
+  const session = await context.newCDPSession(page);
+  await session.send("Performance.enable");
+  await startProfile(session);
+  await page.goto(url);
+  await expect(page.locator(ready).first()).toBeVisible();
+  await nextChartFrame(page);
+  const { profile } = await session.send("Profiler.stop");
+  reportFunctions(profile as CpuProfile, 1, await mainThreadMs(session));
+}
+
+const middleCost = (costs: readonly Cost[]): Cost => eachPart((part) => costs.map((cost) => cost[part]).sort((a, b) => a - b)[Math.floor(costs.length / 2)]!);
 
 async function openOnce(context: BrowserContext, directory: string, url: string, ready: string): Promise<number> {
   const page = await context.newPage();
@@ -141,9 +218,8 @@ async function openOnce(context: BrowserContext, directory: string, url: string,
 async function reportProfile({ session, costPerStep }: Awaited<ReturnType<typeof openCharts>>, kind: Act): Promise<void> {
   const costs: Cost[] = [];
   for (let round = 0; round < WARMUP_ROUNDS + ROUNDS; round++) costs.push(await costPerStep(kind));
-  const middle = eachPart((part) => costs.slice(WARMUP_ROUNDS).map((cost) => cost[part]).sort((a, b) => a - b)[ROUNDS / 2]!);
-  await session.send("Profiler.enable");
-  await session.send("Profiler.start");
+  const middle = middleCost(costs.slice(WARMUP_ROUNDS));
+  await startProfile(session);
   for (let round = 0; round < ROUNDS; round++) await costPerStep(kind);
   const { profile } = await session.send("Profiler.stop");
   reportFunctions(profile as CpuProfile, ROUNDS * STEPS, middle);
