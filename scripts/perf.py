@@ -79,6 +79,7 @@ SCREEN_ITEMS = (
     *(Item(f"chart-{act}-{scene}", f"{act_label} ({scene_label})", "ms", 8) for scene, scene_label in SCENE_LABELS.items() for act, act_label in ACT_LABELS.items()),
     Item("open-market", "시장 처음 열기", "ms", 458),
     Item("open-chart", "차트 처음 열기", "ms", 263),
+    Item("switch-chart", "차트 종목 바꾸기", "ms", 50),
 )
 
 
@@ -511,8 +512,8 @@ def output_to_stderr():
 
 
 def profiled(item):
-    if item not in ITEMS or not item.startswith("chart-"):
-        raise ValueError(f"함수별 시간은 차트 동작만 잽니다: {', '.join(name for name in ITEMS if name.startswith('chart-'))}")
+    if item not in {screen.id for screen in SCREEN_ITEMS}:
+        raise ValueError(f"함수별 시간은 화면 항목만 잽니다: {', '.join(screen.id for screen in SCREEN_ITEMS)}")
     code, output = execute(screen_command([item]), ROOT, {**os.environ, "VALLY_PERF_PROFILE": "1"})
     found = json_lines(output, "PERF_PROFILE ")
     if code or not found:
