@@ -33,7 +33,7 @@ function receivingReason(page: CollectorStatusPage, status: CollectorStatus | nu
   const badKey = keys.find((key) => keyStateOf(key.state).tone === "bad");
   if (badKey !== undefined) return `${badKey.name} ${keyStateOf(badKey.state).label}`;
   const warnings = alerts.filter((alert) => alert.kind !== "plan_note").length;
-  return warnings > 0 ? `경보 ${formatCount(warnings)}` : null;
+  return warnings > 0 ? `경보 ${formatCount(alerts.length)}` : null;
 }
 
 function receivingTopic(page: CollectorStatusPage | null): CollectorTopic {
@@ -42,14 +42,14 @@ function receivingTopic(page: CollectorStatusPage | null): CollectorTopic {
   const { status } = page;
   const attention = receivingReason(page, status);
   if (status === null) return { ...unknownTopic("now", title, "받은 상태 없음"), attention };
-  const warnings = status.alerts.filter((alert) => alert.kind !== "plan_note").length;
+  const alertCount = status.alerts.length;
   return {
     id: "now",
     title,
     state: "정상",
     attention,
     detail: `${formatCount(status.today.receiving_stocks)} / ${formatCount(status.today.planned_stocks)}종목`,
-    aside: warnings > 0 ? `경보 ${formatCount(warnings)}` : "경보 없음",
+    aside: alertCount > 0 ? `경보 ${formatCount(alertCount)}` : "경보 없음",
   };
 }
 

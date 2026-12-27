@@ -19,6 +19,7 @@ interface LimitSpec {
   readonly name: string;
   readonly format: "count" | "dollar";
   readonly saved: (sources: Sources) => number | null;
+  readonly enforced?: (status: OpsStatus | null) => number | null;
   readonly use?: (status: OpsStatus | null) => number | null;
 }
 
@@ -32,12 +33,14 @@ const LIMITS: Readonly<Record<LimitId, LimitSpec>> = {
     name: "실시간 연결",
     format: "count",
     saved: ({ settings, status }) => settings?.realtimeLimits?.maxConnections ?? hubUse(status, "connections")?.limit ?? null,
+    enforced: (status) => hubUse(status, "connections")?.limit ?? null,
     use: (status) => hubUse(status, "connections")?.connections ?? null,
   },
   vis: {
     name: "방문자 연결",
     format: "count",
     saved: ({ settings, status }) => settings?.realtimeLimits?.maxVisitorConnections ?? hubUse(status, "visitors")?.limit ?? null,
+    enforced: (status) => hubUse(status, "visitors")?.limit ?? null,
     use: (status) => hubUse(status, "visitors")?.connections ?? null,
   },
   sym: { name: "방문자 종목", format: "count", saved: ({ settings }) => settings?.feedLimits?.visitorSymbols ?? null },
@@ -53,7 +56,7 @@ const LIMITS: Readonly<Record<LimitId, LimitSpec>> = {
     name: "오늘 AI 비용",
     format: "dollar",
     saved: ({ settings, status }) => settings?.assist.dailyBudgetMicros ?? (status?.assist.dailyBudgetMicros.state === "known" ? status.assist.dailyBudgetMicros.value : null),
-    use: (status) => (status?.assist.today.state === "known" ? status.assist.today.value.costMicros : null),
+    use: (status) => (status?.assist.today.state === "known" ? status.assist.today.value.costMicros + status.assist.today.value.heldMicros : null),
   },
   day: { name: "계정별 AI 하루 횟수", format: "count", saved: ({ settings }) => settings?.assistCalls.dayCalls ?? null },
   mon: { name: "계정별 AI 한 달 횟수", format: "count", saved: ({ settings }) => settings?.assistCalls.monthCalls ?? null },
@@ -65,6 +68,7 @@ export const limitFormat = (id: LimitId): "count" | "dollar" => LIMITS[id].forma
 
 export interface LimitView {
   readonly value: number | null;
+  readonly enforced: number | null;
   readonly use: number | null | undefined;
   readonly ratio: number | null;
   readonly hot: boolean;
@@ -73,9 +77,10 @@ export interface LimitView {
 export function limitView(id: LimitId, settings: OpsServiceSettings | null, status: OpsStatus | null): LimitView {
   const spec = LIMITS[id];
   const value = spec.saved({ settings, status });
+  const enforced = spec.enforced?.(status) ?? value;
   const use = spec.use === undefined ? undefined : spec.use(status);
-  const ratio = value === null || use === null || use === undefined ? null : value === 0 ? 1 : use / value;
-  return { value, use, ratio, hot: ratio !== null && ratio >= HOT_RATIO };
+  const ratio = enforced === null || use === null || use === undefined ? null : enforced === 0 ? 1 : use / enforced;
+  return { value, enforced, use, ratio, hot: ratio !== null && ratio >= HOT_RATIO };
 }
 
 export const limitValueText = (id: LimitId, value: number): string => (LIMITS[id].format === "dollar" ? formatBudgetMicros(value) : formatCount(value));

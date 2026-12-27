@@ -20,61 +20,63 @@ export function TopicSplit<Id extends string>({ topics, ready, notice, children 
   const listed = listedFor(filter);
   if (selected === undefined && ready) setSelected(listed[0]?.id ?? null);
   return (
-    <SplitView
-      opened={opened}
-      onBack={() => setOpened(false)}
-      list={
-        <>
-          {notice}
-          <div className="ops-filter">
-            <Segmented<TopicFilter>
-              label="보기"
-              variant="plain"
-              size="sm"
-              value={filter}
-              options={[
-                { value: "attention", label: `확인할 것 ${attentionCount(topics)}` },
-                { value: "all", label: `전체 ${topics.length}` },
-              ]}
-              onChange={(next) => {
-                if (next === filter) return;
-                setFilter(next);
-                setSelected(listedFor(next)[0]?.id ?? null);
-              }}
-            />
-          </div>
-          {listed.length === 0 ? (
-            <p className="ops-none">확인할 것이 없습니다</p>
+    <>
+      {notice}
+      <SplitView
+        opened={opened}
+        onBack={() => setOpened(false)}
+        list={
+          <>
+            <div className="ops-filter">
+              <Segmented<TopicFilter>
+                label="보기"
+                variant="plain"
+                size="sm"
+                value={filter}
+                options={[
+                  { value: "attention", label: `확인할 것 ${attentionCount(topics)}` },
+                  { value: "all", label: `전체 ${topics.length}` },
+                ]}
+                onChange={(next) => {
+                  if (next === filter) return;
+                  setFilter(next);
+                  setSelected(listedFor(next)[0]?.id ?? null);
+                }}
+              />
+            </div>
+            {listed.length === 0 ? (
+              <p className="ops-none">확인할 것이 없습니다</p>
+            ) : (
+              <ul className="ops-rows">
+                {listed.map((topic) => (
+                  <SplitRow
+                    key={topic.id}
+                    title={topic.title}
+                    state={topic.attention ?? topic.state}
+                    tone={topic.attention === null ? undefined : "warn"}
+                    detail={topic.detail}
+                    aside={topic.aside}
+                    current={topic.id === selected}
+                    onSelect={() => {
+                      setSelected(topic.id);
+                      setOpened(true);
+                    }}
+                  />
+                ))}
+              </ul>
+            )}
+          </>
+        }
+        detail={
+          selected === undefined ? (
+            <Skeleton label="운영 상태를 불러오는 중" />
+          ) : selected === null ? (
+            <p className="ops-none">고른 항목이 없습니다</p>
           ) : (
-            <ul className="ops-rows">
-              {listed.map((topic) => (
-                <SplitRow
-                  key={topic.id}
-                  title={topic.title}
-                  state={topic.attention ?? topic.state}
-                  tone={topic.attention === null ? undefined : "warn"}
-                  detail={topic.detail}
-                  aside={topic.aside}
-                  current={topic.id === selected}
-                  onSelect={() => {
-                    setSelected(topic.id);
-                    setOpened(true);
-                  }}
-                />
-              ))}
-            </ul>
-          )}
-        </>
-      }
-      detail={
-        selected === undefined ? (
-          <Skeleton label="운영 상태를 불러오는 중" />
-        ) : selected === null ? (
-          <p className="ops-none">고른 항목이 없습니다</p>
-        ) : (
-          <Fragment key={selected}>{children(selected)}</Fragment>
-        )
-      }
-    />
+            <Fragment key={selected}>{children(selected)}</Fragment>
+          )
+        }
+      />
+    </>
   );
 }

@@ -180,7 +180,7 @@ function Settings({ query, title = false, children }: SettingsProps) {
 }
 
 const switchFailure = (save: ServiceSave, kind: OpsServiceChange["kind"]): string | null =>
-  save.isError && save.variables.kind === kind ? saveFailureText(save.error) : null;
+  save.isError && save.variables.limit === undefined && save.variables.change.kind === kind ? saveFailureText(save.error) : null;
 
 interface PaneProps {
   readonly id: StatusTopicId;
@@ -190,7 +190,7 @@ interface PaneProps {
 }
 
 function Pane({ id, status, query, save }: PaneProps) {
-  const pending = save.isPending ? save.variables : null;
+  const pending = save.isPending ? save.variables.change : null;
   const rows = (settings: OpsServiceSettings, ids: readonly LimitId[]) => ids.map((limit) => <LimitRow key={limit} id={limit} settings={settings} status={status} save={save} />);
   const blockedNote = (settings: OpsServiceSettings, limit: LimitId) => {
     const reason = limitBlocked(limit, settings);
@@ -236,7 +236,7 @@ function Pane({ id, status, query, save }: PaneProps) {
                     value={access}
                     disabled={save.isPending}
                     failure={switchFailure(save, "visitor_access")}
-                    onChange={(visitorAccess) => save.mutate({ kind: "visitor_access", visitorAccess })}
+                    onChange={(visitorAccess) => save.mutate({ change: { kind: "visitor_access", visitorAccess } })}
                   />
                   <SettingSwitch
                     name="가입"
@@ -245,7 +245,7 @@ function Pane({ id, status, query, save }: PaneProps) {
                     value={gate}
                     disabled={save.isPending}
                     failure={switchFailure(save, "signup_gate")}
-                    onChange={(next) => save.mutate({ kind: "signup_gate", gate: next })}
+                    onChange={(next) => save.mutate({ change: { kind: "signup_gate", gate: next } })}
                   />
                   {rows(settings, ["acc"])}
                 </>
@@ -286,7 +286,7 @@ function Pane({ id, status, query, save }: PaneProps) {
                     disabled={save.isPending || !settings.assist.keyConfigured}
                     note={settings.assist.keyConfigured ? null : "공급자 키가 없어 켤 수 없습니다"}
                     failure={switchFailure(save, "assist_enabled")}
-                    onChange={(next) => save.mutate({ kind: "assist_enabled", enabled: next === "on" })}
+                    onChange={(next) => save.mutate({ change: { kind: "assist_enabled", enabled: next === "on" } })}
                   />
                   {rows(settings, ["cost", "day", "mon"])}
                   {blockedNote(settings, "day")}

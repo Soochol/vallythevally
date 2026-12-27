@@ -31,7 +31,7 @@ export function LimitRow({ id, settings, status, save }: Props) {
   const inputPrefix = useId();
   const [editing, setEditing] = useState<Editing | null>(null);
   const [rejected, setRejected] = useState<string | null>(null);
-  const [failure, setFailure] = useState<string | null>(null);
+  const failure = save.isError && save.variables.limit === id ? saveFailureText(save.error) : null;
   const opener = useRef<HTMLButtonElement>(null);
   const returnsFocus = useRef(false);
   useEffect(() => {
@@ -47,7 +47,6 @@ export function LimitRow({ id, settings, status, save }: Props) {
   const open = () => {
     if (locked) return;
     setRejected(null);
-    setFailure(null);
     const members = editedLimits(id, settings, status);
     setEditing({ members, drafts: Object.fromEntries(members.map((member) => [member, limitInputText(member, settings, status)])) });
   };
@@ -64,7 +63,7 @@ export function LimitRow({ id, settings, status, save }: Props) {
       return;
     }
     setRejected(null);
-    save.mutate(change.value, { onError: (error) => setFailure(saveFailureText(error)), onSettled: close });
+    save.mutate({ change: change.value, limit: id }, { onSettled: close });
   };
 
   if (editing !== null) {

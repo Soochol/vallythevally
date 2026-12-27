@@ -24,7 +24,7 @@ import { SplitRow, SplitView } from "./SplitView";
 import "../community/community.css";
 
 type ModerationView = "reports" | "sanctions";
-type SanctionPick = { readonly kind: "first" } | { readonly kind: "new" } | { readonly kind: "sanction"; readonly id: string };
+type SanctionPick = { readonly kind: "none" } | { readonly kind: "new" } | { readonly kind: "sanction"; readonly id: string };
 
 const DURATION_LABELS: Record<SanctionDuration, string> = {
   "1d": "1일",
@@ -44,7 +44,7 @@ export function ModerationTab() {
 
   const [view, setView] = useState<ModerationView>("reports");
   const [reportId, setReportId] = useState<string | null>(null);
-  const [sanctionPick, setSanctionPick] = useState<SanctionPick>({ kind: "first" });
+  const [sanctionPick, setSanctionPick] = useState<SanctionPick>({ kind: "none" });
   const [opened, setOpened] = useState(false);
   const [hideReasons, setHideReasons] = useState<Readonly<Record<string, string>>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -103,18 +103,16 @@ export function ModerationTab() {
   const reports = reportsQuery.data?.reports ?? [];
   const openReports = reports.filter((report) => !isReviewed(report));
   const reviewedReports = reports.filter(isReviewed);
-  const report = reports.find((item) => item.id === reportId) ?? openReports[0] ?? reviewedReports[0] ?? null;
+  const report = reports.find((item) => item.id === reportId) ?? null;
+  const firstReport = openReports[0] ?? reviewedReports[0];
+  if (reportId === null && firstReport !== undefined) setReportId(firstReport.id);
 
   const sanctions = sanctionsQuery.data?.sanctions ?? [];
   const activeSanctions = sanctions.filter((item) => item.active);
   const endedSanctions = sanctions.filter((item) => !item.active);
-  const sanction =
-    sanctionPick.kind === "new"
-      ? null
-      : (sanctions.find((item) => sanctionPick.kind === "sanction" && item.id === sanctionPick.id) ??
-        activeSanctions[0] ??
-        endedSanctions[0] ??
-        null);
+  const sanction = sanctions.find((item) => sanctionPick.kind === "sanction" && item.id === sanctionPick.id) ?? null;
+  const firstSanction = activeSanctions[0] ?? endedSanctions[0];
+  if (sanctionPick.kind === "none" && firstSanction !== undefined) setSanctionPick({ kind: "sanction", id: firstSanction.id });
 
   const reportRows = (items: readonly OpsReportItem[], label: string) => (
     <ul className="ops-rows" aria-label={label}>

@@ -45,7 +45,7 @@ test("받는 중은 가장 중요한 이유 하나를 적는다", () => {
   expect(reason({ ...page, judgment: "down", status: { ...status, today } })).toBe("감독 데몬이 꺼져 있습니다");
   expect(reason({ ...page, status: { ...status, today, alerts } })).toBe("12종목 끊김");
   expect(reason({ ...page, status: { ...status, keys: [{ ...status.keys[0]!, state: "stopped" }] } })).toBe("수신-01 멈춤");
-  expect(reason({ ...page, status: { ...status, alerts } })).toBe("경보 1");
+  expect(reason({ ...page, status: { ...status, alerts } })).toBe("경보 2");
   expect(byId(collectorTopics({ ...page, status: { ...status, alerts } }, coverage, disk)).univ!.attention).toBe("계획 안내 1건");
 });
 
@@ -60,4 +60,11 @@ test("받지 못한 자료는 알 수 없음이고 다섯 항목은 남는다", 
   const topics = collectorTopics(null, null, null);
   expect(topics.map((topic) => topic.state)).toEqual(["알 수 없음", "알 수 없음", "알 수 없음", "알 수 없음", "알 수 없음"]);
   expect(byId(collectorTopics({ ...page, status: null }, null, null)).now!.state).toBe("받은 상태 없음");
+});
+
+test("받는 중의 경보 수는 내용의 경보 표와 같고 계획 안내만 있으면 확인할 것이 아니다", () => {
+  const note = { at: "2026-11-18T08:00:00+09:00", kind: "plan_note", message: "안내" } as const;
+  const withAlerts = (alerts: CollectorStatus["alerts"]) => byId(collectorTopics({ ...page, status: { ...status, alerts } }, coverage, disk)).now;
+  expect(withAlerts([note])).toMatchObject({ attention: null, aside: "경보 1" });
+  expect(withAlerts([note, { ...note, kind: "disconnect" }])).toMatchObject({ attention: "경보 2", aside: "경보 2" });
 });

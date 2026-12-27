@@ -369,6 +369,8 @@ test("운영자 페이지 요청사항 탭과 옆 막대 배지가 답할 것을
 
   await expect(rows).toHaveCount(1);
   await expect(opsLink.locator(".page-rail-badge")).toHaveText("1");
+  await expect(main.locator(".rq-head")).toContainText("답변함");
+  await expect(main.locator(".ops-detail")).toContainText("다음 업데이트에 잔량 합계 숨김 옵션을 넣겠습니다.");
 
   await main.getByRole("radio", { name: /^전체/ }).click();
   await expect(rows).toHaveCount(3);

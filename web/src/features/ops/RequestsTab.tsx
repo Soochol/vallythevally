@@ -33,25 +33,23 @@ export function RequestsTab() {
   const items = listQuery.data?.items ?? [];
   const waitingCount = listQuery.data?.waitingCount ?? 0;
   const totalCount = listQuery.data?.totalCount ?? 0;
-  const activeId =
-    selectedId !== null && items.some((item) => item.id === selectedId)
-      ? selectedId
-      : (items[0]?.id ?? null);
+  const firstId = items[0]?.id;
+  if (selectedId === null && firstId !== undefined) setSelectedId(firstId);
 
   const detailQuery = useQuery({
-    queryKey: ["ops", "requests", "detail", activeId] as const,
-    queryFn: ({ signal }) => fetchOpsRequestDetail(activeId!, signal),
-    enabled: activeId !== null,
+    queryKey: ["ops", "requests", "detail", selectedId] as const,
+    queryFn: ({ signal }) => fetchOpsRequestDetail(selectedId!, signal),
+    enabled: selectedId !== null,
     staleTime: 15_000,
   });
 
   const handleReply = async (body: string): Promise<boolean> => {
-    if (activeId === null) return false;
+    if (selectedId === null) return false;
     setBusy(true);
     setActionError(null);
     try {
-      const updated = await createOpsRequestReply(activeId, body);
-      queryClient.setQueryData(["ops", "requests", "detail", activeId], updated);
+      const updated = await createOpsRequestReply(selectedId, body);
+      queryClient.setQueryData(["ops", "requests", "detail", selectedId], updated);
       void queryClient.invalidateQueries({ queryKey: ["ops", "requests"] });
       return true;
     } catch (error) {
@@ -63,12 +61,12 @@ export function RequestsTab() {
   };
 
   const handleStatusChange = async (action: OpsRequestStatusAction) => {
-    if (activeId === null) return;
+    if (selectedId === null) return;
     setBusy(true);
     setActionError(null);
     try {
-      const updated = await updateOpsRequestStatus(activeId, action);
-      queryClient.setQueryData(["ops", "requests", "detail", activeId], updated);
+      const updated = await updateOpsRequestStatus(selectedId, action);
+      queryClient.setQueryData(["ops", "requests", "detail", selectedId], updated);
       void queryClient.invalidateQueries({ queryKey: ["ops", "requests"] });
     } catch (error) {
       setActionError(error instanceof ApiRequestError ? error.message : "상태를 바꾸지 못했습니다");
@@ -109,7 +107,7 @@ export function RequestsTab() {
             <li key={item.id}>
               <RequestListRow
                 item={item}
-                selected={activeId === item.id}
+                selected={selectedId === item.id}
                 forOps
                 onSelect={(picked) => {
                   setSelectedId(picked.id);
@@ -125,7 +123,7 @@ export function RequestsTab() {
   );
 
   const detail =
-    activeId === null ? (
+    selectedId === null ? (
       <p className="ops-none">고른 요청이 없습니다</p>
     ) : detailQuery.isPending ? (
       <Skeleton label="요청 내용을 불러오는 중" shape="card" rows={3} />

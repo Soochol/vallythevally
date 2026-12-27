@@ -170,7 +170,7 @@ export function CollectorTab(queries: Queries) {
     <BoardErrorBoundary onRetry={dropBoardData}>
       <TopicSplit
         topics={collectorTopics(status.data ?? null, coverage.data ?? null, disk.data ?? null)}
-        ready={!status.isPending && !coverage.isPending && !disk.isPending}
+        ready={!status.isPending}
         notice={
           status.isError && (
             <Notice tone="warning" action={{ label: "다시 시도", onClick: () => void status.refetch() }}>

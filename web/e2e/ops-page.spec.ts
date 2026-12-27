@@ -5,7 +5,7 @@ import type { OpsReportItem, SanctionItem } from "../src/api/community";
 import { CommunityFixture, type CommunityFixtureOptions, makeSampleBroadcast, makeSamplePost } from "./fixtures/community";
 import { toasts } from "./fixtures/toasts";
 import { expect, fixedWait, type Scenario, test } from "./harness";
-import { assertNoForbiddenCopy, expectMarketWithoutOps, OPS_GENERATED_AT, OPS_TRAFFIC_GAP, OPS_TRAFFIC_HUB_SILENT, SAMPLE_COLLECTOR_COVERAGE, SAMPLE_COLLECTOR_STATUS, SAMPLE_COLLECTOR_STATUS_PAGE, SAMPLE_OPS_STATUS, SAMPLE_SERVICE_SETTINGS, sampleOpsTraffic, setupPublicOpsSession } from "./fixtures/operator/opsData";
+import { assertNoForbiddenCopy, expectMarketWithoutOps, OPS_GENERATED_AT, OPS_TRAFFIC_GAP, OPS_TRAFFIC_HUB_SILENT, SAMPLE_COLLECTOR_COVERAGE, SAMPLE_COLLECTOR_DISK, SAMPLE_COLLECTOR_STATUS, SAMPLE_COLLECTOR_STATUS_PAGE, SAMPLE_OPS_STATUS, SAMPLE_SERVICE_SETTINGS, sampleOpsTraffic, setupPublicOpsSession } from "./fixtures/operator/opsData";
 import { expectNoHorizontalScroll, PHONE } from "./phone";
 
 const WRITE_METHODS = new Set(["POST", "PUT", "DELETE", "PATCH"]);
@@ -277,7 +277,7 @@ test("지금 서비스 설정과 쓰는 양, 거절 수를 보고 고른 적 없
 
   await topic(page, "AI 보조").click();
   await expect(choice(page, "AI 보조", "켜짐")).toBeChecked();
-  await expect(settingsRegion(page)).toContainText("$0.1250 / $10.00");
+  await expect(settingsRegion(page)).toContainText("$0.1350 / $10.00");
   await expect(valueButton(page, "계정별 AI 하루 횟수")).toHaveText("10");
   await expect(valueButton(page, "계정별 AI 한 달 횟수")).toHaveText("100");
 
@@ -483,6 +483,62 @@ test("저장한 상한이 허브에 아직 없으면 적용 대기를 알리고 
   await expect(note).toHaveCount(0);
 });
 
+test("상한을 저장하는 중 다른 항목을 보고 와도 실패 이유가 남고 다음 저장을 시작하면 사라진다", async ({ page, scenario }) => {
+  setupPublicOpsSession(scenario, { roles: ["operator"] });
+  await openTopic(page, "공개와 가입");
+  const held = scenario.hold("/v1/ops/signup");
+  await editLimit(page, "계정", "100");
+  await held.received;
+  await topic(page, "로그인 메일").click();
+  held.reply({ status: 409, body: { code: "legal_not_ready", message: "올릴 수 없습니다" } });
+  await expect(valueButton(page, "로그인 메일 하루 발송 수")).toBeEnabled();
+
+  await topic(page, "공개와 가입").click();
+  await expect(settingsRegion(page).getByRole("alert")).toHaveText("저장하지 못했습니다. 올릴 수 없습니다");
+
+  scenario.reply("/v1/ops/visitor-access", { body: settingsWith({ visitorAccess: "charts" }) });
+  await choice(page, "방문자 공개", "차트만").click();
+  await expect(settingsRegion(page).getByRole("alert")).toHaveCount(0);
+});
+
+test("운영 조회는 서버가 받는 두 건까지만 한꺼번에 보낸다", async ({ page, scenario }) => {
+  setupPublicOpsSession(scenario, { roles: ["operator"] });
+  let active = 0;
+  let most = 0;
+  const slow = (path: string, body: object) =>
+    scenario.on(path, async () => {
+      active += 1;
+      most = Math.max(most, active);
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      active -= 1;
+      return { body };
+    });
+  slow("/v1/ops/status", SAMPLE_OPS_STATUS);
+  slow("/v1/ops/service-settings", SAMPLE_SERVICE_SETTINGS);
+  slow("/v1/ops/traffic", sampleOpsTraffic("today"));
+  slow("/v1/ops/collector/status", SAMPLE_COLLECTOR_STATUS_PAGE);
+  slow("/v1/ops/collector/coverage", SAMPLE_COLLECTOR_COVERAGE);
+  slow("/v1/ops/collector/disk", SAMPLE_COLLECTOR_DISK);
+  await page.goto("/ops");
+  await topic(page, "접속과 거절").click();
+  await tab(page, "시세 수신").click();
+  await expect(topic(page, "디스크")).toContainText("여유 800 GB");
+  expect(most).toBe(2);
+});
+
+test("좁은 화면에서 줄 아래로 뜬 풍선을 눌러도 뒤에 있는 설정은 바뀌지 않는다", async ({ page, scenario }) => {
+  await page.setViewportSize({ width: 900, height: 900 });
+  setupPublicOpsSession(scenario, { roles: ["operator"] });
+  await openTopic(page, "공개와 가입");
+  await settingsRegion(page).getByRole("button", { name: "방문자 공개 설명", exact: true }).click();
+  const bubble = (await page.getByRole("tooltip").boundingBox())!;
+  const pause = (await choice(page, "가입", "멈춤").boundingBox())!;
+  expect(overlaps(bubble, pause)).toBe(true);
+  await page.mouse.click(pause.x + pause.width / 2, pause.y + pause.height / 2);
+  await expect(choice(page, "가입", "열림")).toBeChecked();
+  expect(writes(scenario)).toEqual([]);
+});
+
 test("허브가 응답하지 않으면 적용됐는지 알 수 없고 짝의 값까지 입력해 저장한다", async ({ page, scenario }) => {
   setupPublicOpsSession(scenario, { roles: ["operator"], opsStatusReply: { body: { ...SAMPLE_OPS_STATUS, connections: { state: "unknown" }, visitors: { state: "unknown" } } } });
   await openTopic(page, "접속과 거절");
@@ -563,10 +619,10 @@ const HELP: readonly (readonly [string, readonly (readonly [string, string])[]])
 const overlaps = (a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }) =>
   a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 
-async function setupOpsCommunity(page: Page, scenario: Scenario, seeds: Pick<CommunityFixtureOptions, "broadcasts" | "reports" | "sanctions" | "posts">): Promise<void> {
+async function setupOpsCommunity(page: Page, scenario: Scenario, seeds: Pick<CommunityFixtureOptions, "broadcasts" | "reports" | "sanctions" | "posts">): Promise<CommunityFixture> {
   await page.clock.setFixedTime(scenario.now);
   setupPublicOpsSession(scenario, { roles: ["operator"] });
-  new CommunityFixture(scenario, { accountId: "acct-op", roles: ["operator"], now: () => scenario.now, ...seeds });
+  return new CommunityFixture(scenario, { accountId: "acct-op", roles: ["operator"], now: () => scenario.now, ...seeds });
 }
 
 const sent = (scenario: Scenario, path: string) => writes(scenario).find((request) => new URL(request.url()).pathname === path)!;
@@ -702,6 +758,27 @@ test("신고·제재는 검토할 신고 수를 탭에 보이고 글을 숨기�
   expect(sent(scenario, "/v1/ops/community/sanctions").postDataJSON()).toEqual({ accountId: "acct-spammer", duration: "7d", reason: "광고" });
 });
 
+test("처리하던 신고와 적던 제재는 새 신고가 와도 그대로 남고 새 신고 수는 탭에 보인다", async ({ page, scenario }) => {
+  const fixture = await setupOpsCommunity(page, scenario, {
+    reports: [report(scenario.now, { id: "rep-a", targetKind: "post", targetPreview: "가해 글", targetAuthorName: "가해자", targetAuthorAccount: "acct-a" })],
+    posts: [makeSamplePost({ id: "target-rep-a", title: "가해 글" })],
+  });
+  await page.goto("/ops");
+  const main = opsMain(page);
+  await tab(page, "신고·제재").click();
+  const sanction = main.getByRole("region", { name: "작성자 제재" });
+  await sanction.getByRole("radio", { name: "영구" }).click();
+  await sanction.getByRole("textbox", { name: "제재 사유" }).fill("반복 광고");
+
+  fixture.reports.unshift(report(scenario.now, { id: "rep-new", targetKind: "post", targetPreview: "새 글", targetAuthorName: "무관한사람", targetAuthorAccount: "acct-b" }));
+  await page.clock.runFor(31_000);
+
+  await expect(tab(page, "신고·제재")).toHaveText("신고·제재2");
+  await expect(main.getByRole("heading", { name: "가해자의 게시글" })).toBeVisible();
+  await expect(sanction.getByRole("radio", { name: "영구" })).toBeChecked();
+  await expect(sanction.getByRole("textbox", { name: "제재 사유" })).toHaveValue("반복 광고");
+});
+
 test("접히지 않은 게시글 신고도 해제하면 검토한 신고로 가고 탭 수가 준다", async ({ page, scenario }) => {
   await setupOpsCommunity(page, scenario, {
     reports: [report(scenario.now, { id: "rep-single", targetKind: "post", targetPreview: "한 번 신고된 글" })],
@@ -821,6 +898,18 @@ test.describe("휴대폰", () => {
     await main.getByRole("button", { name: "중요도 설명" }).click();
     await expect(page.getByRole("tooltip")).toContainText("중요로 보내면 화면 위에 띠로도");
     await expectNoHorizontalScroll(page);
+  });
+
+  test("내용을 보던 중 상태를 받지 못하면 그 자리에서 알리고 다시 받는다", async ({ page, scenario }) => {
+    setupPublicOpsSession(scenario, { roles: ["operator"] });
+    await page.goto("/ops");
+    await topic(page, "실시간 허브").tap();
+    scenario.reply("/v1/ops/status", { status: 500, body: { code: "internal", message: "실패" } });
+    await page.clock.runFor(11_000);
+    await expect(opsMain(page).getByText("서비스 상태를 불러오지 못했습니다")).toBeVisible();
+    scenario.reply("/v1/ops/status", { body: SAMPLE_OPS_STATUS });
+    await opsMain(page).getByRole("button", { name: "다시 시도" }).tap();
+    await expect(opsMain(page)).toContainText("2,400");
   });
 
   test("목록을 먼저 보이고 항목을 누르면 내용으로 가며 목록으로 돌아오면 그 줄에 초점이 있다", async ({ page, scenario }) => {

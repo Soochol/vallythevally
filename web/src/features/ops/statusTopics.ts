@@ -26,9 +26,9 @@ const labelOf = <T extends string>(options: readonly { readonly value: T; readon
   options.find((option) => option.value === value)?.label ?? UNKNOWN_LABEL;
 
 function useOfLimit(id: LimitId, settings: OpsServiceSettings | null, status: OpsStatus | null) {
-  const { value, use, hot } = limitView(id, settings, status);
+  const { enforced, use, hot } = limitView(id, settings, status);
   const used = use === null || use === undefined ? UNKNOWN_LABEL : limitUseText(id, use);
-  const limit = value === null ? UNKNOWN_LABEL : limitValueText(id, value);
+  const limit = enforced === null ? UNKNOWN_LABEL : limitValueText(id, enforced);
   const text = used === UNKNOWN_LABEL && limit === UNKNOWN_LABEL ? UNKNOWN_LABEL : `${used} / ${limit}`;
   return { text, hot };
 }

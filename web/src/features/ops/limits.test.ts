@@ -10,7 +10,7 @@ const sent = (id: LimitId, drafts: LimitDrafts, settings = OPS_SETTINGS, status 
 describe("상한의 지금 값과 쓰는 양", () => {
   test("저장한 값이 없으면 허브가 알려 준 상한을 쓴다", () => {
     expect(limitView("conn", OPS_SETTINGS, HEALTHY_STATUS)).toMatchObject({ value: 300, use: 18, hot: false });
-    expect(limitView("conn", { ...OPS_SETTINGS, realtimeLimits: { maxConnections: 20, maxVisitorConnections: 5 } }, HEALTHY_STATUS)).toMatchObject({ value: 20, ratio: 0.9, hot: true });
+    expect(limitView("conn", { ...OPS_SETTINGS, realtimeLimits: { maxConnections: 20, maxVisitorConnections: 5 } }, silentHub)).toMatchObject({ value: 20, enforced: 20, use: null });
   });
 
   test.each([
@@ -20,9 +20,20 @@ describe("상한의 지금 값과 쓰는 양", () => {
     expect(limitView("acc", OPS_SETTINGS, { ...HEALTHY_STATUS, accounts: { count: { state: "known", value: count }, limit: 50 } }).hot).toBe(hot);
   });
 
+  test("AI 비용은 서버처럼 예약한 비용까지 쓴 것으로 센다", () => {
+    const status = { ...HEALTHY_STATUS, assist: { ...HEALTHY_STATUS.assist, today: { state: "known", value: { calls: 9, costMicros: 6_000_000, heldMicros: 4_000_000 } } } } as const;
+    expect(limitView("cost", OPS_SETTINGS, status)).toMatchObject({ use: 10_000_000, ratio: 1, hot: true });
+  });
+
+  test("저장한 상한이 아직 적용되지 않았으면 허브가 쓰는 상한으로 비율을 낸다", () => {
+    const settings = { ...OPS_SETTINGS, realtimeLimits: { maxConnections: 1000, maxVisitorConnections: 200 } };
+    const status = { ...HEALTHY_STATUS, connections: { state: "known", value: { connections: 299, limit: 300, rejected: 5 } } } as const;
+    expect(limitView("conn", settings, status)).toMatchObject({ value: 1000, enforced: 300, hot: true });
+  });
+
   test("상한이 0이면 가득 찬 것이고 모르는 값은 비율이 없다", () => {
     expect(limitView("acc", { ...OPS_SETTINGS, signup: { gate: "open", maxAccounts: 0 } }, HEALTHY_STATUS)).toMatchObject({ value: 0, ratio: 1, hot: true });
-    expect(limitView("conn", OPS_SETTINGS, silentHub)).toEqual({ value: null, use: null, ratio: null, hot: false });
+    expect(limitView("conn", OPS_SETTINGS, silentHub)).toEqual({ value: null, enforced: null, use: null, ratio: null, hot: false });
     expect(limitView("sym", OPS_SETTINGS, null)).toMatchObject({ value: 20, use: undefined, ratio: null });
   });
 });
