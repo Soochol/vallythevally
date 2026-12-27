@@ -40,13 +40,13 @@
       "route": "/api/symbols/{code}/fundamentals",
       "label": "종목 기본 정보",
       "request": "/api/symbols/005930/fundamentals",
-      "data": "/symbol"
+      "data": "/marketCap"
     },
     "day-summary": {
       "route": "/api/symbols/{code}/day-summary",
       "label": "당일 요약",
       "request": "/api/symbols/005930/day-summary?venue=combined",
-      "data": "/symbol"
+      "data": "/price"
     },
     "krx-close": {
       "route": "/api/symbols/{code}/krx-close",
@@ -413,13 +413,13 @@
       "route": "/api/system/kiwoom/health",
       "label": "키움 요청 상태",
       "request": "/api/system/kiwoom/health",
-      "data": ""
+      "data": "/health"
     },
     "system-settings": {
       "route": "/api/system/settings",
       "label": "시스템 설정",
       "request": "/api/system/settings",
-      "data": ""
+      "data": "/dbPath"
     },
     "script-assist": {
       "route": "/api/script/assist",
@@ -443,13 +443,13 @@
       "route": "/api/collector/coverage",
       "label": "시세 받은 범위",
       "request": "/api/collector/coverage",
-      "data": ""
+      "data": "/days"
     },
     "collector-disk": {
       "route": "/api/collector/disk",
       "label": "저장 공간",
       "request": "/api/collector/disk",
-      "data": ""
+      "data": "/disk/raw"
     }
   },
   "excluded": {
