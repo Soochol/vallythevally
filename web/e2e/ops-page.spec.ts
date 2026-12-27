@@ -702,6 +702,24 @@ test("신고·제재는 검토할 신고 수를 탭에 보이고 글을 숨기�
   expect(sent(scenario, "/v1/ops/community/sanctions").postDataJSON()).toEqual({ accountId: "acct-spammer", duration: "7d", reason: "광고" });
 });
 
+test("접히지 않은 게시글 신고도 해제하면 검토한 신고로 가고 탭 수가 준다", async ({ page, scenario }) => {
+  await setupOpsCommunity(page, scenario, {
+    reports: [report(scenario.now, { id: "rep-single", targetKind: "post", targetPreview: "한 번 신고된 글" })],
+    posts: [makeSamplePost({ id: "target-rep-single", title: "한 번 신고된 글" })],
+  });
+  await page.goto("/ops");
+  const main = opsMain(page);
+  await tab(page, "신고·제재").click();
+  await expect(tab(page, "신고·제재")).toHaveText("신고·제재1");
+
+  await main.getByRole("button", { name: "신고 해제" }).click();
+
+  await expect(toasts(page)).toContainText("신고를 해제했습니다");
+  await expect(tab(page, "신고·제재")).toHaveText("신고·제재");
+  await expect(main.getByRole("list", { name: "검토한 신고" }).getByRole("button")).toContainText("한 번 신고된 글");
+  await expect(main.getByRole("button", { name: "신고 해제" })).toHaveCount(0);
+});
+
 test("제재 중 목록에서 새 제재를 걸고 해제한다", async ({ page, scenario }) => {
   await setupOpsCommunity(page, scenario, { sanctions: sampleSanctions(scenario.now) });
   await page.goto("/ops");

@@ -79,7 +79,7 @@ export function ModerationTab() {
   const resolve = (report: OpsReportItem) =>
     act(report, async () => {
       await resolvePostReports(report.targetId);
-      return "신고 접힘을 해제했습니다";
+      return report.targetFolded ? "신고 접힘을 해제했습니다" : "신고를 해제했습니다";
     }, "신고 해제에 실패했습니다");
 
   const togglePick = (report: OpsReportItem) =>
@@ -245,7 +245,7 @@ export function ModerationTab() {
             >
               {report.targetHidden ? "숨김 해제" : "숨기기"}
             </button>
-            {report.targetFolded && (
+            {(report.targetFolded || !isReviewed(report)) && (
               <button type="button" className="btn" disabled={busyId === report.id} onClick={() => void resolve(report)}>
                 신고 해제
               </button>
