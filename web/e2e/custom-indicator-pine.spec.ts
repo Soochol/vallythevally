@@ -8,7 +8,10 @@ const PINE = [
   'indicator("두 평균", overlay=true)',
   'fast = ta.sma(close, 5)',
   'slow = ta.ema(close, 20)',
-  'var count = 0',
+  'varip count = 0',
+  'var total = 0.0',
+  'total := total * 0.9 + close * 0.1',
+  'plot(total, "이은 평균")',
   'plot(fast, "빠름")',
   'plot(slow, "느림")',
   'bgcolor(fast > slow ? color.new(color.green, 80) : na, title="위")',
@@ -52,6 +55,7 @@ for (const theme of THEMES) {
     await panel(page).getByRole("button", { name: "바꾸기", exact: true }).click();
     await expect(panel(page).getByText(/줄을 바꿨습니다\. 옮기지 못한 1줄은 이유와 함께 주석으로 남겼습니다\. 1줄은 파인과 계산이 다릅니다/)).toBeVisible();
     await expect.poll(written(page)).toContain("fast = sma(close, 5)");
+    await expect.poll(written(page)).toContain("total = 0.0\nfor bar in bars:\n    total = total * 0.9 + close * 0.1");
     await expect.poll(written(page)).toContain('background(fast > slow, "위")\nbar_color(fast > slow, "봉")');
     await expect.poll(written(page)).toContain('alert(cross_up(fast, slow), "골든")  # 알림 메시지는 옮기지 않았습니다');
     await expect(code(page)).toBeFocused();

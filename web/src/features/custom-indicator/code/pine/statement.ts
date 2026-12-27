@@ -6,7 +6,7 @@ export type CallNode = Expr & { kind: "call" };
 
 export type Parsed =
   | { readonly kind: "refused"; readonly reason: string; readonly color: Expr | null }
-  | { readonly kind: "declare"; readonly target: string; readonly op: string; readonly types: readonly string[]; readonly value: Expr }
+  | { readonly kind: "declare"; readonly target: string; readonly op: string; readonly persists: boolean; readonly types: readonly string[]; readonly value: Expr }
   | { readonly kind: "unpack"; readonly targets: readonly string[]; readonly value: Expr }
   | { readonly kind: "call"; readonly name: string; readonly call: CallNode };
 
@@ -72,12 +72,13 @@ export function parseStatement({ tokens, block }: PineStatement): Parsed {
     if (op !== "=" || !listed || !value) return refused(UNREADABLE);
     return { kind: "unpack", targets: inner.filter((_, i) => i % 2 === 0).map((token) => token.text), value };
   }
+  const persists = before.length > 1 && head === "var";
   const target = before.at(-1);
   if (!target || target.kind !== "name" || before.at(-2)?.text === ".") return refused("이름 하나에 담는 줄만 옮길 수 있습니다");
-  const types = before.slice(0, -1).map((token) => token.text);
+  const types = before.slice(persists ? 1 : 0, -1).map((token) => token.text);
   const foreign = types.find((type) => !QUALIFIERS.has(type));
   if (foreign !== undefined) return refused(TYPE_REASONS.get(types.find((type) => TYPE_REASONS.has(type)) ?? "") ?? "이 자료형은 옮길 수 없습니다", foreign === "color" && types.at(-1) === "color" ? value : null);
-  return value ? { kind: "declare", target: target.text, op, types, value } : refused(UNREADABLE);
+  return value ? { kind: "declare", target: target.text, op, persists, types, value } : refused(UNREADABLE);
 }
 
 function rootName(tokens: readonly ExprToken[], at: number): string | null {

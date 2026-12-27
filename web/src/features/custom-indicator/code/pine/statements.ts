@@ -29,6 +29,7 @@ export interface Conversion {
 }
 
 const NOT_FRACTIONAL = new Set(["float", "simple", "series", "input"]);
+export const INDENT = "    ";
 const nothing: Outcome = { lines: [], binds: [], label: null, alert: null, hidden: false };
 
 function held(conversion: Conversion, target: string, value: Operand, types: readonly string[]): readonly [string, Binding] {
@@ -45,6 +46,7 @@ function held(conversion: Conversion, target: string, value: Operand, types: rea
       constInt,
       atDefault: reassigned ? null : value.atDefault,
       fromInput: value.fromInput,
+      carried: value.carried,
     }),
   }];
 }
@@ -58,9 +60,15 @@ function drawn(conversion: Conversion, name: string, call: CallNode, target: str
 
 const calledName = (node: Expr) => (node.kind === "call" && node.callee.kind === "name" ? node.callee.name : null);
 
+function firstBarKept(conversion: Conversion, target: string, name: string, made: Operand): Outcome {
+  const kept = { ...made, blank: made.blank === "none" ? made.blank : ("some" as const) };
+  const lines = [{ code: `${name} = ${made.text}`, notes: made.notes }, { code: `for ${conversion.session.barName} in bars:`, notes: [] }, { code: `${INDENT}${name} = ${name}`, notes: [] }];
+  return { ...nothing, lines, binds: [held(conversion, target, kept, [])] };
+}
+
 function declared(conversion: Conversion, parsed: Parsed & { kind: "declare" }): Outcome {
   const { session, env } = conversion;
-  const { target, op, types, value } = parsed;
+  const { target, op, persists, types, value } = parsed;
   const drawing = calledName(value);
   if (drawing !== null && isDraw(drawing)) {
     if (op !== "=" || (drawing !== "plot" && drawing !== "hline")) refuse("그린 것을 담는 줄은 `plot`·`hline`만 옮길 수 있습니다");
@@ -71,6 +79,7 @@ function declared(conversion: Conversion, parsed: Parsed & { kind: "declare" }):
   if (op === "=") {
     const made = translate(value, env);
     if (types.includes("bool") && made.missingLiteral) refuse("참거짓 값에 `na`를 담는 줄은 옮길 수 없습니다");
+    if (persists && made.varies && !session.lastReassign.has(target)) return firstBarKept(conversion, target, name, made);
     return { ...nothing, lines: [{ code: `${name} = ${made.text}`, notes: made.notes }], binds: [held(conversion, target, made, types)] };
   }
   const current = session.bindings.get(target);

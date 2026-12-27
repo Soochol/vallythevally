@@ -309,7 +309,7 @@ const PINE = `//@version=5
 indicator("두 평균", overlay=true)
 fast = ta.sma(close, 5)
 slow = ta.ema(close, 20)
-var count = 0
+varip count = 0
 plot(fast, "빠름")
 plot(slow, "느림")`;
 const QUESTION = "파인스크립트로 보입니다. 지표 코드로 바꿀까요?";
@@ -345,7 +345,7 @@ describe("파인스크립트 붙여 넣기", () => {
     const view = await paste(container, PINE);
     fireEvent.click(button("바꾸기"));
     expect(source()).toContain("fast = sma(close, 5)");
-    expect(source()).toContain("# var count = 0  ← ");
+    expect(source()).toContain("# varip count = 0  ← ");
     expect(source()).not.toContain("ta.");
     expect((loaded.analyze(source()) as { ok: boolean }).ok).toBe(true);
     expect(said(container)).toMatch(/^\d+줄을 바꿨습니다\. 옮기지 못한 1줄은 이유와 함께 주석으로 남겼습니다\. 1줄은 파인과 계산이 다릅니다/);

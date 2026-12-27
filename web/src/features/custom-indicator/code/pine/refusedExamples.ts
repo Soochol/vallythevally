@@ -26,12 +26,12 @@ const example = (name: string, version: 5 | 6, lines: readonly Line[], movedLabe
 
 export const REFUSED_PINE_EXAMPLES: readonly RefusedPineExample[] = [
   example(
-    "var 누적",
+    "varip 누적",
     5,
     [
       moved('indicator("누적 거래량")'),
       moved("total = volume * 1.0"),
-      no("var cumVol = 0.0"),
+      no("varip cumVol = 0.0"),
       no("cumVol := cumVol + volume"),
       moved("avg = ta.sma(volume, 5)"),
       moved('plot(avg, "평균")'),

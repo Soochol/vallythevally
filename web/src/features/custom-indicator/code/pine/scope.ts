@@ -4,9 +4,9 @@ import type { Handle } from "./draw";
 import { paramInput, pinnedChoice } from "./input";
 import { isPrice, operand, price, refuse, type Operand } from "./operand";
 import { PINE_PAIRS } from "./pairs";
-import { callReason, nameReason, taintReason, UNREADABLE } from "./reasons";
+import { callReason, CARRIED_PART, farReason, nameReason, taintReason, UNREADABLE } from "./reasons";
 import type { Shade } from "./shade";
-import { addNotes, bindCall, pairNotes, type PineEnv, type PineVersion } from "./translate";
+import { addNotes, bindCall, pairNotes, translate, type PineEnv, type PineVersion } from "./translate";
 import type { CallNode } from "./statement";
 
 export type Binding = { readonly kind: "value"; readonly value: Operand } | { readonly kind: "tainted"; readonly shade: Shade | null } | { readonly kind: "handle"; readonly handle: Handle };
@@ -17,6 +17,14 @@ export interface Session {
   readonly lastReassign: ReadonlyMap<string, number>;
   readonly rename: (name: string) => string;
   readonly naName: string;
+  readonly barName: string;
+  readonly done: Set<number>;
+  loop: Loop | null;
+}
+
+export interface Loop {
+  readonly names: ReadonlySet<string>;
+  past(name: string, bars: number): Operand;
 }
 
 export interface StatementEnv extends PineEnv {
@@ -25,6 +33,7 @@ export interface StatementEnv extends PineEnv {
 
 const INPUT_TEXT = ["tooltip", "inline", "group", "confirm", "display", "active"];
 const inputShape = (params: readonly string[]): PinePair => ({ ours: "param", differs: null, params, ignored: INPUT_TEXT });
+const FARTHEST = 2;
 const NAMED_INPUT = inputShape(["defval", "title"]);
 
 function numberText(node: Expr | null): string | null {
@@ -32,7 +41,7 @@ function numberText(node: Expr | null): string | null {
   return node?.kind === "unary" && node.op === "-" && node.operand.kind === "number" ? node.operand.text : null;
 }
 
-export function strictEnv(session: Session, at: number): StatementEnv {
+export function strictEnv(session: Session): StatementEnv {
   const bindingOf = (name: string) => session.bindings.get(name) ?? session.bindings.get(name.split(".")[0]!);
   const builtin = (name: string) => (session.bindings.has(name) ? null : name);
 
@@ -77,9 +86,22 @@ export function strictEnv(session: Session, at: number): StatementEnv {
       return refuse(name.startsWith("input.") ? `\`${name}\` 입력은 옮길 수 없습니다` : callReason(name));
     },
     lag(value, index) {
-      const changed = namesIn(value).find((name) => (session.lastReassign.get(name) ?? -1) >= at);
+      const changed = namesIn(value).find((name) => {
+        const last = session.lastReassign.get(name);
+        return last !== undefined && !session.done.has(last);
+      });
       const bars = index.kind === "number" ? index.text : "n";
       if (changed !== undefined) refuse(`\`${changed}[${bars}]\`이 가리키는 값이 파인과 달라집니다`);
+    },
+    past(value, index) {
+      const { loop } = session;
+      if (!loop || !namesIn(value).some((name) => loop.names.has(name))) return null;
+      if (value.kind !== "name") return refuse(CARRIED_PART);
+      const held = env.name(value.name);
+      if (index.kind === "number" && Number(index.text) === 0) return held;
+      const bars = translate(index, env).constInt;
+      if (typeof bars !== "number" || bars < 1) return refuse(CARRIED_PART);
+      return bars > FARTHEST ? refuse(farReason(value.name)) : loop.past(value.name, bars);
     },
   };
   return env;
