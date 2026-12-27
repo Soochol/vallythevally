@@ -1,5 +1,6 @@
 import { LEVEL, namesIn, type Expr } from "../expression";
 import { operand, refuse, wrap, type Note, type Operand } from "./operand";
+import { ALERT_CONDITION, alerted } from "./alert";
 import { draw, isDraw, type DrawContext, type Handle } from "./draw";
 import { PINE_PAIRS } from "./pairs";
 import { callReason, taintReason, UNUSED } from "./reasons";
@@ -16,6 +17,7 @@ export interface Outcome {
   readonly lines: readonly MovedLine[];
   readonly binds: readonly (readonly [string, Binding])[];
   readonly label: string | null;
+  readonly alert: string | null;
   readonly hidden: boolean;
 }
 
@@ -23,10 +25,11 @@ export interface Conversion {
   readonly session: Session;
   readonly env: StatementEnv;
   readonly context: DrawContext;
+  readonly alerts: ReadonlySet<string>;
 }
 
 const NOT_FRACTIONAL = new Set(["float", "simple", "series", "input"]);
-const nothing: Outcome = { lines: [], binds: [], label: null, hidden: false };
+const nothing: Outcome = { lines: [], binds: [], label: null, alert: null, hidden: false };
 
 function held(conversion: Conversion, target: string, value: Operand, types: readonly string[]): readonly [string, Binding] {
   const reassigned = conversion.session.lastReassign.has(target);
@@ -49,8 +52,8 @@ function held(conversion: Conversion, target: string, value: Operand, types: rea
 function drawn(conversion: Conversion, name: string, call: CallNode, target: string | null): Outcome {
   const made = draw(name, call, conversion.context);
   const binds: Outcome["binds"] = target === null || made.handle === null ? [] : [[target, { kind: "handle", handle: made.handle }]];
-  if (made.hidden) return { lines: [], binds, label: null, hidden: true };
-  return { lines: [{ code: made.code, notes: made.notes }], binds, label: made.label, hidden: false };
+  if (made.hidden) return { ...nothing, binds, hidden: true };
+  return { ...nothing, lines: [{ code: made.code, notes: made.notes }], binds, label: made.label };
 }
 
 const calledName = (node: Expr) => (node.kind === "call" && node.callee.kind === "name" ? node.callee.name : null);
@@ -108,6 +111,11 @@ function unpacked(conversion: Conversion, { targets, value }: Parsed & { kind: "
   return { ...nothing, lines: used.map((one) => ({ code: `${session.rename(one.target)} = ${wrap(one.value, LEVEL.conditional)}`, notes: one.value.notes })), binds };
 }
 
+function warned(conversion: Conversion, call: CallNode): Outcome {
+  const { line, label } = alerted(call, conversion.env, conversion.alerts);
+  return { ...nothing, lines: [line], alert: label };
+}
+
 export function convertStatement(conversion: Conversion, parsed: Parsed): Outcome {
   switch (parsed.kind) {
     case "refused":
@@ -118,6 +126,7 @@ export function convertStatement(conversion: Conversion, parsed: Parsed): Outcom
       return unpacked(conversion, parsed);
     case "call":
       conversion.env.callable(parsed.name);
+      if (parsed.name === ALERT_CONDITION) return warned(conversion, parsed.call);
       return isDraw(parsed.name) ? drawn(conversion, parsed.name, parsed.call, null) : refuse(PINE_PAIRS.has(parsed.name) ? UNUSED : callReason(parsed.name));
   }
 }

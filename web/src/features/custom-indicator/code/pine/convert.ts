@@ -134,6 +134,7 @@ function build(plan: Plan, context: PineContext, forced: ReadonlyMap<number, str
   const { indicator } = plan;
   const session: Session = { version: plan.version, bindings: new Map(), lastReassign: plan.lastReassign, rename: (name) => plan.renames.get(name) ?? name, naName: plan.naName };
   const used = new Set(context.takenLabels);
+  const alerts = new Set(context.takenAlerts);
   const lines: string[] = [];
   const owners: (number | null)[] = [];
   const counts = { moved: 0, differing: 0, refused: 0 };
@@ -170,7 +171,7 @@ function build(plan: Plan, context: PineContext, forced: ReadonlyMap<number, str
     let reason = forced.get(at) ?? (indicator?.timeframed ? TIMEFRAMED : adrift ? ADRIFT : null);
     adrift ||= item.unindented;
     if (reason === null) {
-      const conversion: Conversion = { session, env, context: { env, at, used, changingColor: (node) => isChanging(node, plan.changing), handle: (name) => handleOf(session, name), shade: (name) => heldShade(session, name) } };
+      const conversion: Conversion = { session, env, alerts, context: { env, at, used, changingColor: (node) => isChanging(node, plan.changing), handle: (name) => handleOf(session, name), shade: (name) => heldShade(session, name) } };
       try {
         outcome = convertStatement(conversion, parsed!);
       } catch (error) {
@@ -186,6 +187,7 @@ function build(plan: Plan, context: PineContext, forced: ReadonlyMap<number, str
     if (!outcome) return;
     for (const [name, binding] of outcome.binds) session.bindings.set(name, binding);
     if (outcome.label !== null) used.add(outcome.label);
+    if (outcome.alert !== null) alerts.add(outcome.alert);
     if (outcome.hidden) return;
     usedMissing ||= env.usedMissing;
     outcome.lines.forEach((line, i) => {

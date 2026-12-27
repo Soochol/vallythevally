@@ -1,7 +1,8 @@
 const DRAWING = "선·상자·글자를 직접 그리는 함수는 옮길 수 없습니다";
 const LISTS = "배열·행렬·맵은 옮길 수 없습니다";
 const SHAPES = "이 모양의 그림은 옮길 수 없습니다";
-const ALERTS = "알림 조건은 옮길 수 없습니다";
+const ALERT_MESSAGE = "파인 `alert()`는 조건이 아니라 메시지를 받아 옮길 수 없습니다";
+const ALERT_ALONE = "`alertcondition`은 한 줄에 따로 쓴 것만 옮길 수 있습니다";
 const ELSEWHERE = "다른 종목이나 다른 시간대의 값은 옮길 수 없습니다";
 const TRADING = "매매 함수(strategy)는 옮길 수 없습니다";
 export const BLOCK = "조건에 따라 나뉘는 블록은 옮길 수 없습니다";
@@ -24,7 +25,7 @@ const BY_ROOT = new Map<string, string>([
   ["strategy", TRADING], ["request", ELSEWHERE], ["ticker", ELSEWHERE],
   ["array", LISTS], ["matrix", LISTS], ["map", LISTS],
   ["box", DRAWING], ["line", DRAWING], ["label", DRAWING], ["table", DRAWING], ["linefill", DRAWING], ["polyline", DRAWING],
-  ["alert", ALERTS], ["alertcondition", ALERTS],
+  ["alert", ALERT_MESSAGE], ["alertcondition", ALERT_ALONE],
   ["plotchar", SHAPES], ["plotarrow", SHAPES], ["plotcandle", SHAPES], ["plotbar", SHAPES],
   ["color", COLOR], ["str", TEXT],
   ["indicator", "`indicator` 줄은 하나만 옮깁니다"], ["study", "옛 판의 `study` 줄은 옮길 수 없습니다"],

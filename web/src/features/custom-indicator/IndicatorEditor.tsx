@@ -20,7 +20,7 @@ import { fixFor } from "./code/fix";
 import { definedNames } from "./code/lexer";
 import { convertPine, looksLikePine } from "./code/pine/convert";
 import type { PineConversion } from "./code/pine/types";
-import { addPlotLine, drawCalls, MAX_PLOTS, removeDrawn, type NumberEdit } from "./code/plots";
+import { alertCalls, addPlotLine, drawCalls, MAX_PLOTS, removeDrawn, type NumberEdit } from "./code/plots";
 import { drawnLabels } from "./drawnLabels";
 import { planInsert, type SnippetPlan } from "./code/snippet";
 import { FunctionDictionary } from "./dictionary/FunctionDictionary";
@@ -206,7 +206,7 @@ export function IndicatorEditor(props: IndicatorEditorProps) {
     if (!view || !language) return;
     const { doc } = view.state;
     const outside = `${doc.sliceString(0, from)}\n${doc.sliceString(to)}`;
-    const converted = convertPine(text, { analyze: language.analyze, takenNames: definedNames(outside), takenLabels: new Set(drawCalls(outside).map((one) => one.label)) });
+    const converted = convertPine(text, { analyze: language.analyze, takenNames: definedNames(outside), takenLabels: new Set(drawCalls(outside).map((one) => one.label)), takenAlerts: new Set(alertCalls(outside).map((one) => one.label)) });
     if (!converted.fits) {
       setPine({ kind: "done", summary: "바꾼 코드가 너무 길어 바꾸지 않았습니다" });
       view.focus();
