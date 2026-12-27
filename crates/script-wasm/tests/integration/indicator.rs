@@ -260,3 +260,12 @@ fn the_analysis_lists_alerts_without_offering_them_as_outputs() {
     assert_eq!(indicator["alerts"], json!([{"label": "a", "at": {"line": 1, "col": 1, "endLine": 1, "endCol": 25}}]));
     assert_eq!((indicator["marks"].clone(), indicator["choices"].clone(), indicator["place"].clone()), (json!([]), json!([]), json!("price")));
 }
+
+#[test]
+fn columns_of_different_lengths_are_refused_before_the_code_is_run() {
+    let source = "plot(tf(\"60m\", close), \"a\")";
+    let short = Columns { value: &NO_VALUE[..1], ..columns(2, &[]) };
+    let expected = "봉 열 `value`의 길이가 1인데 2여야 합니다.";
+    assert_eq!(Run::new(source, &[], &[], &short, ChartBase::Day, Vec::new()).err().unwrap(), expected);
+    assert_eq!(Trace::new(source, &[], &[], &short, ChartBase::Day, Vec::new()).err().unwrap(), expected);
+}

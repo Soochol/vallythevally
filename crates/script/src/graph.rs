@@ -184,6 +184,17 @@ impl Graph {
         &self.nodes[id.index()]
     }
 
+    fn call(&self, builtin: Builtin, args: &[ExprId]) -> Option<ExprId> {
+        self.index.get(&Node::Call(builtin, args.to_vec())).copied()
+    }
+
+    pub(crate) fn computed_with(&self, id: ExprId) -> Vec<(Builtin, ExprId)> {
+        match self.node(id) {
+            Node::Call(builtin, args) => builtin.computed_together().iter().filter_map(|&other| Some((other, self.call(other, args)?))).filter(|&(_, other)| other != id).collect(),
+            _ => Vec::new(),
+        }
+    }
+
     pub fn ty(&self, id: ExprId) -> Ty {
         self.types[id.index()]
     }

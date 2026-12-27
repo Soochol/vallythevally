@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::cell::OnceCell;
 use std::fmt;
 
 use crate::ast::{BinaryOp, CompareOp};
@@ -206,6 +207,39 @@ struct FrameBars<'b> {
     visible: &'b [Option<u32>],
 }
 
+#[derive(Debug, Clone)]
+enum Slot<'b> {
+    Empty,
+    Computed(Column),
+    Lent(&'b [f64], OnceCell<Column>),
+}
+
+impl<'b> Slot<'b> {
+    fn lent(values: &'b [f64]) -> Self {
+        Slot::Lent(values, OnceCell::new())
+    }
+
+    fn is_empty(&self) -> bool {
+        matches!(self, Slot::Empty)
+    }
+
+    fn column(&self) -> Option<&Column> {
+        match self {
+            Slot::Empty => None,
+            Slot::Computed(column) => Some(column),
+            Slot::Lent(values, copy) => Some(copy.get_or_init(|| Column::Series(values.to_vec()))),
+        }
+    }
+
+    fn into_column(self) -> Option<Column> {
+        match self {
+            Slot::Empty => None,
+            Slot::Computed(column) => Some(column),
+            Slot::Lent(values, copy) => Some(copy.into_inner().unwrap_or_else(|| Column::Series(values.to_vec()))),
+        }
+    }
+}
+
 pub struct Evaluation<'p, 'b> {
     graph: &'p Graph,
     declared: &'p [Param],
@@ -213,12 +247,12 @@ pub struct Evaluation<'p, 'b> {
     bars: Bars<'b>,
     frames: Vec<FrameBars<'b>>,
     params: Vec<f64>,
-    columns: Vec<Option<Column>>,
+    columns: Vec<Slot<'b>>,
 }
 
 impl<'p, 'b> Evaluation<'p, 'b> {
     pub fn new(graph: &'p Graph, declared: &'p [Param], plan: &'p Plan, bars: Bars<'b>) -> Self {
-        Evaluation { graph, declared, plan, bars, frames: Vec::new(), params: declared.iter().map(|p| p.default).collect(), columns: vec![None; graph.len()] }
+        Evaluation { graph, declared, plan, bars, frames: Vec::new(), params: declared.iter().map(|p| p.default).collect(), columns: vec![Slot::Empty; graph.len()] }
     }
 
     pub fn add_frame(&mut self, period: Period, bars: Bars<'b>, visible: &'b [Option<u32>]) -> Result<(), ExecError> {
@@ -265,45 +299,44 @@ impl<'p, 'b> Evaluation<'p, 'b> {
         }
         self.params[usize::from(id.0)] = value;
         for dependent in self.plan.dependents(id) {
-            self.columns[dependent.index()] = None;
+            self.columns[dependent.index()] = Slot::Empty;
         }
         Ok(())
     }
 
     pub fn run(&mut self) -> Result<usize, ExecError> {
-        let mut computed = 0;
-        for &id in self.plan.order() {
-            if self.columns[id.index()].is_some() {
-                continue;
-            }
-            let column = self.compute(id)?;
-            self.columns[id.index()] = Some(column);
-            computed += 1;
-        }
-        Ok(computed)
+        self.run_only(|_, _| true)
     }
 
     pub fn run_scalars(&mut self) -> Result<usize, ExecError> {
-        let mut computed = 0;
-        for &id in self.plan.order() {
-            if self.columns[id.index()].is_some() || self.graph.ty(id).is_series() {
-                continue;
-            }
-            let column = self.compute(id)?;
-            self.columns[id.index()] = Some(column);
-            computed += 1;
-        }
-        Ok(computed)
+        self.run_only(|evaluation, id| !evaluation.graph.ty(id).is_series())
     }
 
     pub fn run_before_cross(&mut self) -> Result<usize, ExecError> {
+        self.run_only(|evaluation, id| !evaluation.plan.after_cross(id))
+    }
+
+    fn run_only(&mut self, wanted: impl Fn(&Self, ExprId) -> bool) -> Result<usize, ExecError> {
         let mut computed = 0;
         for &id in self.plan.order() {
-            if self.columns[id.index()].is_some() || self.plan.after_cross(id) {
+            if !self.columns[id.index()].is_empty() || !wanted(self, id) {
                 continue;
             }
-            let column = self.compute(id)?;
-            self.columns[id.index()] = Some(column);
+            match *self.graph.node(id) {
+                Node::Series(field) => self.columns[id.index()] = Slot::lent(self.bars.field(field)?),
+                Node::SeriesIn(field, _) => self.columns[id.index()] = Slot::lent(self.bars_of(self.graph.frame(id))?.field(field)?),
+                Node::Call(builtin, ref args) if !builtin.computed_together().is_empty() => {
+                    let mut together = vec![(builtin, id)];
+                    together.extend(self.graph.computed_with(id).into_iter().filter(|&(_, other)| self.columns[other.index()].is_empty() && self.plan.includes(other)));
+                    let builtins: Vec<Builtin> = together.iter().map(|&(builtin, _)| builtin).collect();
+                    let lines = self.lines(args, self.bars_of(self.graph.frame(id))?, &builtins)?;
+                    for ((_, values), &(_, at)) in lines.into_iter().zip(&together) {
+                        self.columns[at.index()] = Slot::Computed(Column::Series(values));
+                    }
+                    computed += together.len() - 1;
+                }
+                _ => self.columns[id.index()] = Slot::Computed(self.compute(id)?),
+            }
             computed += 1;
         }
         Ok(computed)
@@ -311,26 +344,29 @@ impl<'p, 'b> Evaluation<'p, 'b> {
 
     pub fn provide(&mut self, id: ExprId, column: Column) {
         if let Some(slot) = self.columns.get_mut(id.index()) {
-            *slot = Some(column);
+            *slot = Slot::Computed(column);
         }
     }
 
     pub fn take_column(&mut self, id: ExprId) -> Option<Column> {
-        self.columns.get_mut(id.index()).and_then(Option::take)
+        self.columns.get_mut(id.index()).and_then(|slot| std::mem::replace(slot, Slot::Empty).into_column())
     }
 
     pub fn column(&self, id: ExprId) -> Option<&Column> {
-        self.columns.get(id.index()).and_then(Option::as_ref)
+        self.columns.get(id.index()).and_then(Slot::column)
     }
 
     fn get(&self, id: ExprId) -> &Column {
-        match &self.columns[id.index()] {
+        match self.columns[id.index()].column() {
             Some(column) => column,
             None => unreachable!("계획 순서는 자식을 먼저 계산한다"),
         }
     }
 
     fn num(&self, id: ExprId) -> Num<'_> {
+        if let Slot::Lent(values, _) = self.columns[id.index()] {
+            return Num::Many(values);
+        }
         match self.get(id) {
             Column::Number(v) => Num::Scalar(*v),
             Column::Series(vs) => Num::Many(vs),
@@ -388,11 +424,15 @@ impl<'p, 'b> Evaluation<'p, 'b> {
         if ty.is_series() { Column::Condition(series()) } else { Column::Bool(scalar()) }
     }
 
+    fn unary(ty: Ty, x: Num<'_>, len: usize, f: impl Fn(f64) -> f64) -> Column {
+        Self::numbers(ty, || each(x, len, &f), || f(x.at(0)))
+    }
+
     fn flattened(&self, id: ExprId, len: usize) -> Cow<'_, [f64]> {
-        match self.get(id) {
-            Column::Condition(_) | Column::Bool(_) => Cow::Owned(self.conditions(id, len).iter().map(|&holds| f64::from(u8::from(holds))).collect()),
-            Column::Number(_) | Column::Series(_) => self.series(id, len),
+        if !self.graph.ty(id).is_boolean() {
+            return self.series(id, len);
         }
+        Cow::Owned(self.conditions(id, len).iter().map(|&holds| f64::from(u8::from(holds))).collect())
     }
 
     fn compute(&self, id: ExprId) -> Result<Column, ExecError> {
@@ -403,14 +443,19 @@ impl<'p, 'b> Evaluation<'p, 'b> {
         Ok(match graph.node(id) {
             Node::Number(bits) => Column::Number(f64::from_bits(*bits)),
             Node::Bool(b) => Column::Bool(*b),
-            Node::Series(field) => Column::Series(self.bars.field(*field)?.to_vec()),
-            Node::SeriesIn(field, _) => Column::Series(bars.field(*field)?.to_vec()),
+            Node::Series(_) | Node::SeriesIn(..) => unreachable!("봉에서 바로 읽는 계열은 계산하지 않고 빌린다"),
             Node::Read(feed, inner) => {
                 let visible = self.read(*feed)?.visible;
-                match self.get(*inner) {
-                    Column::Series(values) => Column::Series(visible.iter().map(|h| h.map_or(f64::NAN, |h| values[h as usize])).collect()),
-                    Column::Condition(values) => Column::Condition(visible.iter().map(|h| h.is_some_and(|h| values[h as usize])).collect()),
-                    scalar => scalar.clone(),
+                if graph.ty(*inner).is_boolean() {
+                    match self.truth(*inner) {
+                        Truth::Many(values) => Column::Condition(visible.iter().map(|h| h.is_some_and(|h| values[h as usize])).collect()),
+                        Truth::Scalar(value) => Column::Bool(value),
+                    }
+                } else {
+                    match self.num(*inner) {
+                        Num::Many(values) => Column::Series(visible.iter().map(|h| h.map_or(f64::NAN, |h| values[h as usize])).collect()),
+                        Num::Scalar(value) => Column::Number(value),
+                    }
                 }
             }
             Node::Param(param) => Column::Number(self.params[usize::from(param.0)]),
@@ -457,10 +502,8 @@ impl<'p, 'b> Evaluation<'p, 'b> {
                 }
             }
             Node::Held(..) => unreachable!("이어 계산하는 값의 앞 봉 자리는 뿌리에서 닿지 않는다"),
-            Node::Each(x, _) => match self.get(*x) {
-                Column::Number(_) | Column::Series(_) => Column::Series(self.series(*x, len).into_owned()),
-                Column::Bool(_) | Column::Condition(_) => Column::Condition(self.conditions(*x, len).into_owned()),
-            },
+            Node::Each(x, _) if graph.ty(*x).is_boolean() => Column::Condition(self.conditions(*x, len).into_owned()),
+            Node::Each(x, _) => Column::Series(self.series(*x, len).into_owned()),
             Node::Prior { start, x } => {
                 if ty.is_boolean() {
                     Column::Condition(earlier(self.truth(*start), &self.conditions(*x, len), len))
@@ -485,15 +528,21 @@ impl<'p, 'b> Evaluation<'p, 'b> {
         })
     }
 
+    fn lines(&self, args: &[ExprId], bars: Bars<'b>, wanted: &[Builtin]) -> Result<k::Lines, ExecError> {
+        let builtin = wanted[0];
+        let n = |i: usize| self.length(args[i], builtin.name(), 1.0);
+        Ok(match builtin {
+            Builtin::Macd | Builtin::MacdSignal | Builtin::MacdHist => k::Convergence::new(n(1)?, n(2)?, n(3)?).whole(&self.series(args[0], bars.len()), wanted),
+            Builtin::StochK | Builtin::StochD => k::Stochastic::new(n(0)?, n(1)?, n(2)?).whole(bars.high, bars.low, bars.close, &mut Vec::new(), &mut Vec::new(), wanted),
+            _ => self.study(args, bars, wanted)?,
+        })
+    }
+
     fn call(&self, builtin: Builtin, args: &[ExprId], ty: Ty, bars: Bars<'b>) -> Result<Column, ExecError> {
         let name = builtin.name();
         let len = bars.len();
         let arg = |i: usize| args[i];
         let window = |f: fn(&[f64], usize) -> Vec<f64>| -> Result<Column, ExecError> { Ok(Column::Series(f(&self.series(arg(0), len), self.length(arg(1), name, 1.0)?))) };
-        let unary = |f: fn(f64) -> f64| {
-            let x = self.num(arg(0));
-            Self::numbers(ty, || each(x, len, f), || f(x.at(0)))
-        };
         Ok(match builtin {
             Builtin::Sma => window(k::sma)?,
             Builtin::Ema => window(k::ema)?,
@@ -507,19 +556,6 @@ impl<'p, 'b> Evaluation<'p, 'b> {
             Builtin::Sum => window(k::sum)?,
             Builtin::Cum => Column::Series(k::cum(&self.series(arg(0), len))),
             Builtin::Shift => Column::Series(k::shift(&self.series(arg(0), len), self.length(arg(1), name, 0.0)?)),
-            Builtin::Macd | Builtin::MacdSignal | Builtin::MacdHist => {
-                let x = self.series(arg(0), len);
-                let macd = k::macd(&x, self.length(arg(1), name, 1.0)?, self.length(arg(2), name, 1.0)?, self.length(arg(3), name, 1.0)?);
-                Column::Series(match builtin {
-                    Builtin::Macd => macd.line,
-                    Builtin::MacdSignal => macd.signal,
-                    _ => macd.hist,
-                })
-            }
-            Builtin::StochK | Builtin::StochD => {
-                let (slow_k, slow_d) = k::stoch(bars.high, bars.low, bars.close, self.length(arg(0), name, 1.0)?, self.length(arg(1), name, 1.0)?, self.length(arg(2), name, 1.0)?);
-                Column::Series(if builtin == Builtin::StochK { slow_k } else { slow_d })
-            }
             Builtin::TrueRange => Column::Series(k::true_range(bars.high, bars.low, bars.close)),
             Builtin::Atr => Column::Series(k::rma(&k::true_range(bars.high, bars.low, bars.close), self.length(arg(0), name, 1.0)?)),
             Builtin::BbUpper | Builtin::BbMid | Builtin::BbLower => {
@@ -530,55 +566,56 @@ impl<'p, 'b> Evaluation<'p, 'b> {
                 if builtin == Builtin::BbMid {
                     Column::Series(mid)
                 } else {
-                    let sign = if builtin == Builtin::BbUpper { 1.0 } else { -1.0 };
+                    let sided = if builtin == Builtin::BbUpper { width } else { -width };
                     let sd = k::stdev(&x, n);
-                    Column::Series(mid.iter().zip(&sd).map(|(m, s)| m + sign * width * s).collect())
+                    Column::Series(mid.iter().zip(&sd).map(|(m, s)| m + sided * s).collect())
                 }
             }
             Builtin::IchimokuConversion | Builtin::IchimokuBase | Builtin::IchimokuSpanB => Column::Series(k::midpoint(bars.high, bars.low, self.length(arg(0), name, 1.0)?)),
             Builtin::IchimokuSpanA => {
                 let conversion = k::midpoint(bars.high, bars.low, self.length(arg(0), name, 1.0)?);
                 let base = k::midpoint(bars.high, bars.low, self.length(arg(1), name, 1.0)?);
-                Column::Series(conversion.iter().zip(&base).map(|(c, b)| (c + b) / 2.0).collect())
+                Column::Series(k::halfway(conversion, &base))
             }
-            Builtin::CrossUp | Builtin::CrossDown => Column::Condition(k::cross(&self.series(arg(0), len), &self.series(arg(1), len), builtin == Builtin::CrossUp)),
+            Builtin::CrossUp | Builtin::CrossDown => Column::Condition(k::cross(&self.series(arg(0), len), &self.series(arg(1), len), builtin == Builtin::CrossUp, |holds| holds)),
             Builtin::Rising | Builtin::Falling => Column::Condition(k::direction(&self.series(arg(0), len), self.length(arg(1), name, 1.0)?, builtin == Builtin::Rising)),
             Builtin::Count => Column::Series(k::count(&self.conditions(arg(0), len), self.length(arg(1), name, 1.0)?)),
             Builtin::BarsSince => Column::Series(k::bars_since(&self.conditions(arg(0), len))),
             Builtin::Defined => Column::Condition(self.series(arg(0), len).iter().map(|v| !v.is_nan()).collect()),
-            Builtin::Abs => unary(f64::abs),
-            Builtin::Log => unary(k::log),
-            Builtin::Sqrt => unary(k::sqrt),
+            Builtin::Abs => Self::unary(ty, self.num(arg(0)), len, f64::abs),
+            Builtin::Log => Self::unary(ty, self.num(arg(0)), len, k::log),
+            Builtin::Sqrt => Self::unary(ty, self.num(arg(0)), len, k::sqrt),
             Builtin::Min | Builtin::Max => {
                 let (a, b) = (self.num(arg(0)), self.num(arg(1)));
-                let pick = if builtin == Builtin::Min { k::nan_min } else { k::nan_max };
-                Self::numbers(ty, || zipped(a, b, len, pick), || pick(a.at(0), b.at(0)))
+                if builtin == Builtin::Min {
+                    Self::numbers(ty, || zipped(a, b, len, k::nan_min), || k::nan_min(a.at(0), b.at(0)))
+                } else {
+                    Self::numbers(ty, || zipped(a, b, len, k::nan_max), || k::nan_max(a.at(0), b.at(0)))
+                }
             }
             Builtin::RankTop | Builtin::RankPct => return Err(ExecError::CrossSection(name)),
             Builtin::Round => {
                 let (x, digits) = (self.num(arg(0)), self.scalar(arg(1)));
                 Self::numeric(ty, len, |t| k::round(x.at(t), digits), || k::round(x.at(0), digits))
             }
-            _ => self.study(builtin, args, ty, bars)?,
+            _ => {
+                let (_, values) = self.study(args, bars, &[builtin])?.swap_remove(0);
+                if ty.is_boolean() { Column::Condition(values.iter().map(|&v| v != 0.0).collect()) } else { Column::Series(values) }
+            }
         })
     }
 
-    fn study(&self, builtin: Builtin, args: &[ExprId], ty: Ty, bars: Bars<'b>) -> Result<Column, ExecError> {
+    fn study(&self, args: &[ExprId], bars: Bars<'b>, wanted: &[Builtin]) -> Result<k::Lines, ExecError> {
+        let builtin = wanted[0];
         let len = bars.len();
         let operands = builtin.operands(args);
-        let input = |id: Option<ExprId>| match id.map(|id| (id, self.get(id))) {
-            None => Cow::Borrowed(&[] as &[f64]),
-            Some((id, Column::Condition(_) | Column::Bool(_))) => Cow::Owned(self.conditions(id, len).iter().map(|&holds| f64::from(u8::from(holds))).collect()),
-            Some((id, _)) => self.series(id, len),
-        };
+        let input = |id: Option<ExprId>| id.map_or(Cow::Borrowed(&[] as &[f64]), |id| self.flattened(id, len));
         let (a, b) = (input(operands.a), input(operands.b));
         let n = operands.length.map_or(Ok(0), |id| self.length(id, builtin.name(), 1.0))?;
         let factors = operands.factors.map(|id| id.map_or(0.0, |id| self.scalar(id)));
         let mut study = k::Study::new(builtin, n, factors).expect("나머지 함수는 모두 study다");
         let feed = k::Feed { open: bars.open, high: bars.high, low: bars.low, close: bars.close, volume: bars.volume, days: bars.days, a: &a, b: &b };
-        let (mut fast, mut slow) = (Vec::new(), Vec::new());
-        let values = (0..len).map(|t| study.step(builtin, &feed, t, &mut fast, &mut slow));
-        Ok(if ty.is_boolean() { Column::Condition(values.map(|v| v != 0.0).collect()) } else { Column::Series(values.collect()) })
+        Ok(study.whole(builtin, &feed, &mut Vec::new(), &mut Vec::new(), wanted))
     }
 }
 
