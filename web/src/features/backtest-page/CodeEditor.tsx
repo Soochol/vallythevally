@@ -1,7 +1,7 @@
 import { type MutableRefObject, useEffect, useRef } from "react";
 import { acceptCompletion, autocompletion, closeCompletion, completionKeymap, type Completion, type CompletionContext, type CompletionResult } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
-import { bracketMatching, foldGutter, foldKeymap, foldService } from "@codemirror/language";
+import { bracketMatching, foldGutter, foldKeymap, foldService, indentService, indentUnit } from "@codemirror/language";
 import { lintGutter, setDiagnostics, type Diagnostic } from "@codemirror/lint";
 import { EditorState, Prec, RangeSetBuilder, StateEffect, StateField, type Extension } from "@codemirror/state";
 import { Decoration, EditorView, hoverTooltip, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, ViewPlugin, type DecorationSet, type Tooltip, type ViewUpdate } from "@codemirror/view";
@@ -109,6 +109,15 @@ const indentFold = foldService.of((state, lineStart) => {
     end = line.to;
   }
   return end > startLine.to ? { from: startLine.to, to: end } : null;
+});
+
+const INDENT = "    ";
+const OPENS_BLOCK = /:\s*$/;
+const COMMENT = /#.*$/;
+
+const blockIndent = indentService.of((context, pos) => {
+  const before = context.lineAt(pos, -1).text;
+  return OPENS_BLOCK.test(before.replace(COMMENT, "")) ? before.length - before.trimStart().length + INDENT.length : undefined;
 });
 
 function createTooltipDom(entry: ScriptEntry): HTMLElement {
@@ -385,6 +394,8 @@ export function CodeEditor({ source, onChange, diagnostics, service, formatTick 
       history(),
       bracketMatching(),
       indentFold,
+      indentUnit.of(INDENT),
+      blockIndent,
       foldGutter(),
       lintGutter(),
       errorLinesField,
