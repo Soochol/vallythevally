@@ -1,4 +1,5 @@
 import { AXIS_WIDTH } from "./axisFormat";
+import { setText } from "./textNode";
 import type { Bar } from "../api/generated/Bar";
 import type { Period } from "../api/generated/Period";
 import type { Quote } from "../api/generated/Quote";
@@ -102,16 +103,10 @@ function fittedPill(text: string): HTMLSpanElement {
   return pill;
 }
 
-function setText(element: Element, text: string): void {
-  const node = element.firstChild;
-  if (node instanceof Text) node.data = text;
-  else element.textContent = text;
-}
-
 function fillChange(element: HTMLElement, change: string): void {
   const split = change.lastIndexOf("  ");
   if (split < 0) {
-    element.textContent = change;
+    setText(element, change);
     return;
   }
   const parts = [change.slice(0, split + 2), change.slice(split + 2)];
@@ -186,7 +181,7 @@ function syncOhlcCell(cell: OhlcCellEls, [label, value, change]: LegendParts["ce
     }
     if (cell.changeText !== nextText) {
       cell.changeText = nextText;
-      cell.change.textContent = nextText;
+      setText(cell.change, nextText);
     }
     if (!cell.changeShown) {
       cell.changeShown = true;
@@ -553,9 +548,11 @@ export class Legend {
     if (!pointed) this.reserveQuotedTitle(expected === null && quotePreviousClose === null ? null : { close: closeText, change: title.change });
     if (this.lastCloseText !== closeText) {
       this.lastCloseText = closeText;
-      this.price.fields.close.textContent = title.close;
-      if (expected === null) this.expectedSpoken.remove();
-      else {
+      setText(this.price.fields.close, title.close);
+      if (expected === null) {
+        this.expectedMark.remove();
+        this.expectedSpoken.remove();
+      } else {
         this.price.fields.close.append(this.expectedMark);
         this.price.fields.close.after(this.expectedSpoken);
       }
@@ -577,7 +574,7 @@ export class Legend {
     }
     if (this.lastTimeText !== parts.time) {
       this.lastTimeText = parts.time;
-      this.price.fields.time.textContent = parts.time;
+      setText(this.price.fields.time, parts.time);
     }
     const fetchedHidden = status.fetched === "" || expected !== null;
     if (this.lastFetchedHidden !== fetchedHidden) {

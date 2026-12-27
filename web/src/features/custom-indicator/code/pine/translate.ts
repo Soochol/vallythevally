@@ -14,6 +14,7 @@ export interface PineEnv {
   foreign(node: Expr & { kind: "call" }): Operand;
   callable(name: string): void;
   lag(value: Expr, index: Expr): void;
+  past(value: Expr, index: Expr): Operand | null;
 }
 
 export interface OwnEnv {
@@ -235,7 +236,11 @@ function called(node: Expr & { kind: "call" }, env: Env): Operand {
 }
 
 function subscript(node: Expr & { kind: "subscript" }, env: Env): Operand {
-  if (env.strict) env.lag(node.value, node.index);
+  if (env.strict) {
+    const past = env.past(node.value, node.index);
+    if (past) return past;
+    env.lag(node.value, node.index);
+  }
   const value = translate(node.value, env);
   const lag = translate(node.index, env);
   if (value.type !== "bool" || !env.strict) return lagged(value, lag);

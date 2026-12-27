@@ -173,8 +173,9 @@ describe("문장 옮기기", () => {
   });
 
   it.each([
-    ["var a = 0", "var"],
-    ["varip b = 0", "var"],
+    ["varip b = 0", "varip"],
+    ["var a = array.new_float(0)", "배열"],
+    ["var line a = na", "직접 그리는"],
     ["f(x) => x * 2", "직접 만든 함수"],
     ["import a/b/1 as c", "라이브러리"],
     ['strategy.entry("L", strategy.long)', "매매"],
@@ -260,10 +261,9 @@ describe("조용히 틀리지 않기", () => {
   });
 
   it("바꾸는 이름의 지난 값은 마지막 대입 뒤에서만 쓴다", () => {
-    const out = v5("x = close", "y = x[1]", "z = (x + 1)[1]", "x := x - open", "w = x[1]", "x2 = 0.0", "x2 := x2[1] + 1", "plot(w)");
+    const out = v5("x = close", "y = x[1]", "z = (x + 1)[1]", "x := x - open", "w = x[1]", "plot(w)");
     expect(reasonOf(out.source, "y = x[1]")).toBe("`x[1]`이 가리키는 값이 파인과 달라집니다");
     expect(reasonOf(out.source, "z = (x + 1)[1]")).toContain("`x[1]`");
-    expect(reasonOf(out.source, "x2 := x2[1] + 1")).toContain("`x2[1]`");
     expect(code(out.source)).toContain("w = x[1]");
   });
 

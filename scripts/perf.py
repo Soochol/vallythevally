@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 import argparse
+from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 import contextlib
 from dataclasses import dataclass
+from datetime import datetime
 import fcntl
 import json
 import os
@@ -27,6 +29,10 @@ WOBBLE_FACTOR = 3
 BUSY_SHARE = 0.25
 BUSY_EXIT = 75
 ALTERNATING_ROUNDS = 3
+QUIET_NIGHTS = 3
+IMPROVEMENT_WEEKDAYS = (1, 4)
+PROFILED_ITEMS = 2
+COMMITS_SHOWN = 40
 SCREEN_SPEC = "e2e/perf-screen.spec.ts"
 
 
@@ -344,7 +350,7 @@ def compare_probe(probe, items, before, after):
     return arms
 
 
-def run(items):
+def record(items, nightly=False):
     values = {}
     failures = []
     for probe, chosen in chosen_probes(items):
@@ -355,15 +361,24 @@ def run(items):
             failures.append(str(error))
     directory = state_directory()
     if values:
-        record = {"commit": git("rev-parse", "HEAD"), "dirty": bool(git("status", "--porcelain")), "at": int(time.time()), "load": round(os.getloadavg()[0], 1), "values": values}
+        record = {"commit": git("rev-parse", "HEAD"), "dirty": bool(git("status", "--porcelain")), "at": int(time.time()), "load": round(os.getloadavg()[0], 1), "nightly": nightly, "values": values}
         with (directory / "history.jsonl").open("a") as history:
             history.write(f"{json.dumps(record, ensure_ascii=False)}\n")
-    print(describe([row for row in standings(load_history(directory)) if row.item.id in values]))
+    return values, failures
+
+
+def run(items):
+    values, failures = record(items)
+    print(describe([row for row in standings(load_history(state_directory())) if row.item.id in values]))
     if failures:
         raise ValueError("\n".join(failures))
 
 
 def compare(before, after, items):
+    print(describe_verdicts(verdicts_between(before, after, items)))
+
+
+def verdicts_between(before, after, items):
     commits = [git("rev-parse", "--verify", f"{name}^{{commit}}") for name in (before, after)]
     if commits[0] == commits[1]:
         raise ValueError("두 커밋이 같습니다")
@@ -372,33 +387,86 @@ def compare(before, after, items):
         for probe, chosen in chosen_probes(items):
             arms = compare_screen(chosen, old, new) if probe is SCREEN else compare_probe(probe, chosen, old, new)
             verdicts.update({item: judge(values) for item, values in arms.items()})
-    print(describe_verdicts(verdicts))
+    return verdicts
 
 
-def profile(item):
+def last_fast_commit(history, item):
+    earlier = [entry for entry in history[:-1] if item in entry["values"]][-RECENT_RUNS:]
+    return min(earlier, key=lambda entry: entry["values"][item])["commit"]
+
+
+def confirmed_slowdowns(history, rows):
+    suspects = defaultdict(list)
+    current = history[-1]["commit"]
+    for row in rows:
+        commit = last_fast_commit(history, row.item.id) if row.suspected and row.item.id in history[-1]["values"] else current
+        if commit != current:
+            suspects[commit].append(row.item.id)
+    parts = []
+    for commit, items in suspects.items():
+        slower = {item: verdict for item, verdict in verdicts_between(commit, current, items).items() if verdict.kind == "느려짐"}
+        if slower:
+            changes = git("log", "--first-parent", f"-{COMMITS_SHOWN}", "--format=- %h %s", f"{commit}..{current}")
+            parts.append(f"## 느려짐 확인: {commit[:9]} → {current[:9]}\n\n번갈아 다시 재서 확인했다.\n\n{describe_verdicts(slower)}\n\n이 사이의 머지:\n{changes}")
+    return parts
+
+
+def improvement(rows):
+    behind = [row for row in rows if row.over_target is not None and row.over_target > 1]
+    if not behind:
+        return ["## 개선할 차례\n\n모든 항목이 목표를 이뤘다. 목표를 낮출지 정한다."]
+    charts = [row.item.id for row in behind if row.item.id.startswith("chart-")][:PROFILED_ITEMS]
+    return [f"## 개선할 차례\n\n목표에 못 미친 항목:\n\n{describe(behind)}", *(profiled(item) for item in charts)]
+
+
+def nightly(today):
+    _, failures = record(list(ITEMS), nightly=True)
+    history = load_history(state_directory())
+    parts = [f"## 재지 못한 항목\n\n{failure}" for failure in failures]
+    if sum(1 for entry in history if entry.get("nightly")) > QUIET_NIGHTS and history[-1].get("nightly"):
+        rows = standings(history)
+        parts += confirmed_slowdowns(history, rows)
+        if today.weekday() in IMPROVEMENT_WEEKDAYS:
+            parts += improvement(rows)
+    return "\n\n".join(parts)
+
+
+@contextlib.contextmanager
+def output_to_stderr():
+    sys.stdout.flush()
+    kept = os.dup(1)
+    os.dup2(2, 1)
+    try:
+        yield
+    finally:
+        sys.stdout.flush()
+        os.dup2(kept, 1)
+        os.close(kept)
+
+
+def profiled(item):
     if item not in ITEMS or not item.startswith("chart-"):
         raise ValueError(f"함수별 시간은 차트 동작만 잽니다: {', '.join(name for name in ITEMS if name.startswith('chart-'))}")
     code, output = execute(screen_command([item]), ROOT, {**os.environ, "VALLY_PERF_PROFILE": "1"})
     found = json_lines(output, "PERF_PROFILE ")
     if code or not found:
         raise ValueError(f"함수별 시간을 받지 못했습니다 (종료 코드 {code})\n{evidence.clean(output[-2000:])}")
-    print(f"{ITEMS[item].label}: 동작 한 번에 스크립트 {found[0]['scriptMsPerStep']:.2f}ms\n")
-    print("| 함수 | 위치 | 동작 한 번 |\n|---|---|---:|")
-    for cost in found[0]["functions"]:
-        print(f"| {cost['name']} | {cost['file']}:{cost['line']} | {cost['msPerStep']:.2f}ms |")
+    lines = [f"{ITEMS[item].label}: 동작 한 번에 스크립트 {found[0]['scriptMsPerStep']:.2f}ms", "", "| 함수 | 위치 | 동작 한 번 |", "|---|---|---:|"]
+    lines += [f"| {cost['name']} | {cost['file']}:{cost['line']} | {cost['msPerStep']:.2f}ms |" for cost in found[0]["functions"]]
+    return "\n".join(lines)
 
 
 def main(arguments=None):
     parser = argparse.ArgumentParser(description="성능을 재고 기록하고 두 커밋을 비교한다")
     actions = parser.add_subparsers(dest="action", required=True)
-    for name, summary in (("run", "항목을 재고 커밋과 함께 기록한다"), ("compare", "두 커밋을 번갈아 재서 판정한다"), ("profile", "차트 동작에서 느린 함수 10개를 본다")):
+    for name, summary in (("run", "항목을 재고 커밋과 함께 기록한다"), ("compare", "두 커밋을 번갈아 재서 판정한다"), ("profile", "차트 동작에서 느린 함수 10개를 본다"), ("nightly", "모두 재고, 살필 것이 있을 때만 출력한다")):
         action = actions.add_parser(name, help=summary)
         if name == "compare":
             action.add_argument("before")
             action.add_argument("after")
         if name == "profile":
             action.add_argument("item")
-        else:
+        elif name != "nightly":
             action.add_argument("items", nargs="*", help="항목 이름이나 앞부분. 비우면 전부")
         action.add_argument("--ignore-load", action="store_true", help="PC가 바빠도 잰다")
     actions.add_parser("report", help="기록한 값을 목표에서 먼 순서로 보인다")
@@ -406,7 +474,7 @@ def main(arguments=None):
     if options.action == "report":
         print(describe(standings(load_history(state_directory()))))
         return 0
-    if options.action != "profile":
+    if options.action in ("run", "compare"):
         items = choose(options.items)
     with alone(state_directory()):
         if is_busy() and not options.ignore_load:
@@ -416,8 +484,13 @@ def main(arguments=None):
             run(items)
         elif options.action == "compare":
             compare(options.before, options.after, items)
+        elif options.action == "profile":
+            print(profiled(options.item))
         else:
-            profile(options.item)
+            with output_to_stderr():
+                found = nightly(datetime.now())
+            if found:
+                print(found)
     return 0
 
 

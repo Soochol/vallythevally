@@ -72,13 +72,15 @@ class FakeEl {
 
   constructor(readonly tagName: string) {}
 
+  get firstChild(): FakeEl | FakeText | null { return this.nodes[0] ?? null; }
   get children(): FakeEl[] { return this.nodes.filter((n): n is FakeEl => n instanceof FakeEl); }
   get textContent(): string {
     return this.nodes.length > 0 ? this.nodes.map((n) => n.textContent).join("") : this.text;
   }
   set textContent(value: string) {
     this.nodes.length = 0;
-    this.text = value;
+    this.text = "";
+    if (value !== "") this.append(value);
   }
   append(...items: (FakeEl | FakeText | string)[]) {
     for (const item of items) {
@@ -141,6 +143,7 @@ class FakeEl {
 }
 
 test("범례 OHLC 갱신은 셀 DOM을 다시 만들지 않고 텍스트와 등락률만 제자리에서 바꾼다", () => {
+  vi.stubGlobal("Text", FakeText);
   vi.stubGlobal("document", {
     createElement: (tag: string) => new FakeEl(tag),
     createTextNode: (text: string) => new FakeText(text),
@@ -201,6 +204,7 @@ test("범례 OHLC 갱신은 셀 DOM을 다시 만들지 않고 텍스트와 등�
 
 test("범례 머리줄의 정규장 배지는 setHead의 regularHoursOnly에 따라 보이고 숨는다", () => {
   const raf = vi.fn(() => 1);
+  vi.stubGlobal("Text", FakeText);
   vi.stubGlobal("document", {
     createElement: (tag: string) => new FakeEl(tag),
     createTextNode: (text: string) => new FakeText(text),
@@ -238,6 +242,7 @@ test("범례 머리줄의 정규장 배지는 setHead의 regularHoursOnly에 따
 });
 
 test("setTopRowMaxRight는 showLegend 여부와 무관하게 머리줄에 maxWidth를 걸고 범례 머리줄에 주기 요소를 두지 않는다", () => {
+  vi.stubGlobal("Text", FakeText);
   vi.stubGlobal("document", {
     createElement: (tag: string) => new FakeEl(tag),
     createTextNode: (text: string) => new FakeText(text),
