@@ -52,4 +52,14 @@ describe("오류 요청 본문", () => {
     expect(errorRequestDetail(description, crash("boom"))).toBe("");
     expect(length(errorRequestBody("설".repeat(1999), crash("boom")))).toBe(1999);
   });
+
+  it("반쪽만 남은 이모지는 서버가 읽을 수 있는 글자로 바꾼다", () => {
+    expect(errorRequestBody("\ud83d", crash("종목 \ud83d 없음", "at draw"))).toBe("\ufffd\n\nTypeError: 종목 \ufffd 없음\nat draw");
+  });
+
+  it("스택이 글자가 아니면 이름과 메시지만 적는다", () => {
+    const error = new Error("boom");
+    Object.defineProperty(error, "stack", { value: 42 });
+    expect(errorText(error)).toBe("Error: boom");
+  });
 });

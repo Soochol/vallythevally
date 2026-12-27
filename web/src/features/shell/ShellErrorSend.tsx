@@ -7,7 +7,7 @@ import { REQUEST_BODY_MAX } from "../requests/requestView";
 
 type SendState = { readonly kind: "idle" } | { readonly kind: "sending" } | { readonly kind: "failed"; readonly reason: string };
 
-export function ShellErrorSend({ error, onSent }: { readonly error: Error; onSent(): void }) {
+export function ShellErrorSend({ error, hidden, onSent }: { readonly error: Error; readonly hidden: boolean; onSent(): void }) {
   const [description, setDescription] = useState("");
   const [appVersion, setAppVersion] = useState(readWebAppVersion);
   const [send, setSend] = useState<SendState>({ kind: "idle" });
@@ -34,7 +34,7 @@ export function ShellErrorSend({ error, onSent }: { readonly error: Error; onSen
   };
 
   return (
-    <form className="shell-error-send" aria-label="오류 보내기" onSubmit={submit}>
+    <form hidden={hidden} className="shell-error-send" aria-label="오류 보내기" onSubmit={submit}>
       <label>
         <span>설명</span>
         <textarea

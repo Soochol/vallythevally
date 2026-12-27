@@ -18,10 +18,10 @@ const COPY_LABEL: Record<CopyState, string> = { idle: "오류 내용 복사", co
 export function ShellErrorScreen({ error, reload = () => location.reload() }: { error: Error; reload?: () => void }) {
   const [copy, setCopy] = useState<CopyState>("idle");
   const report = errorText(error);
-  const [sending, setSending] = useState<"closed" | "open" | "sent">("closed");
+  const [sending, setSending] = useState<"unopened" | "folded" | "open" | "sent">("unopened");
   const publicMode = usePublicMode();
   const signedIn = useAccountStore((s) => s.status?.state === "signed_in");
-  const canSend = isPageShown("requests", publicMode, { signedIn });
+  const canSend = sending !== "unopened" || isPageShown("requests", publicMode, { signedIn });
   const copyReport = () => navigator.clipboard.writeText(report).then(() => setCopy("copied"), () => setCopy("failed"));
   const openDefault = () => {
     suspendSetup();
@@ -39,12 +39,12 @@ export function ShellErrorScreen({ error, reload = () => location.reload() }: { 
           <button type="button" className="btn btn-lg" onClick={openDefault}>기본 화면으로 열기</button>
           <button type="button" className="btn-ghost btn-lg" onClick={() => void copyReport()}>{COPY_LABEL[copy]}</button>
           {canSend && (
-            <button type="button" className="btn-ghost btn-lg" aria-expanded={sending === "sent" ? undefined : sending === "open"} disabled={sending === "sent"} onClick={() => setSending(sending === "open" ? "closed" : "open")}>
+            <button type="button" className="btn-ghost btn-lg" aria-expanded={sending === "sent" ? undefined : sending === "open"} disabled={sending === "sent"} onClick={() => setSending(sending === "open" ? "folded" : "open")}>
               {sending === "sent" ? "보냈습니다" : "오류 보내기"}
             </button>
           )}
         </div>
-        {canSend && sending === "open" && <ShellErrorSend error={error} onSent={() => setSending("sent")} />}
+        {(sending === "open" || sending === "folded") && <ShellErrorSend error={error} hidden={sending === "folded"} onSent={() => setSending("sent")} />}
         <details className="shell-error-detail"><summary>자세히</summary><pre>{report}</pre></details>
       </div>
     </main>

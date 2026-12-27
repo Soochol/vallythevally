@@ -23,6 +23,7 @@
 .shell-error-detail pre { max-height: var(--size-180); margin-top: var(--size-8); padding: var(--size-8) var(--size-12); overflow: auto; border-radius: var(--r-s); background: var(--surface); font-family: var(--font-mono); font-size: var(--fs-xs); white-space: pre-wrap; overflow-wrap: anywhere; }
 .shell-error-send, .shell-error-send label, .shell-error-send section { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
 .shell-error-send { gap: var(--s3); }
+.shell-error-send[hidden] { display: none; }
 .shell-error-send :is(label > span, h2) { color: var(--text-3); font-size: var(--fs-xs); font-weight: 500; }
 .shell-error-send textarea { resize: vertical; }
 .shell-error-send pre { max-height: 20dvh; padding: var(--s2) var(--s3); overflow: auto; border-radius: var(--r-s); background: var(--surface); font-family: var(--font-mono); font-size: var(--fs-xs); white-space: pre-wrap; overflow-wrap: anywhere; }

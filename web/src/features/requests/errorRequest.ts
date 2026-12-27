@@ -1,10 +1,10 @@
 import { REQUEST_BODY_MAX } from "./requestView";
 
-const clean = (text: string): string => text.replace(/\r\n?/g, "\n").replace(/(?![\n\t])\p{Cc}/gu, "").trim();
+const clean = (text: string): string => text.replace(/\r\n?/g, "\n").replace(/(?![\n\t])\p{Cc}/gu, "").replace(/\p{Surrogate}/gu, "\ufffd").trim();
 
 export function errorText(error: Error): string {
   const header = error.message === "" ? error.name : `${error.name}: ${error.message}`;
-  const stack = error.stack ?? "";
+  const stack = typeof error.stack === "string" ? error.stack : "";
   return clean(stack.startsWith(header) ? stack : `${header}\n${stack}`);
 }
 
