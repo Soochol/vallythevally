@@ -88,7 +88,7 @@ class StandingTests(unittest.TestCase):
         self.assertFalse(series(10, 10, 20).suspected)
 
     def test_farthest_from_target_comes_first_and_missing_items_are_left_out(self):
-        rows = perf.standings([record(first_load=800, journal=12, chart_drag_bars500=24, open_chart=100)])
+        rows = perf.standings([record(first_load=800, journal=2 * perf.ITEMS["journal"].target, chart_drag_bars500=3 * perf.ITEMS["chart-drag-bars500"].target, open_chart=0.5 * perf.ITEMS["open-chart"].target)])
         self.assertEqual([row.item.id for row in rows], ["chart-drag-bars500", "journal", "open-chart", "first-load"])
 
     def test_best_is_the_fastest_ever(self):
