@@ -1,0 +1,198 @@
+use std::path::{Path, PathBuf};
+
+use domain::KstDate;
+use market_time::kst;
+use server::api::{BalanceSort, Excludes, KiwoomTheme, Market, NetDirection, Percent, Ranking, RankingFigures, RankingInvestor, RankingMarket, Shares, SymbolCode, TradeUnit, Venue, Won};
+use server::market_source::rankings::condition_key;
+use server::shared_data::{
+    Broker, ConditionEntry, ConditionState, DataKind, FeedWriter, Header, IndexRow, IntradayThemesBody, MinuteBar, MinuteInstrument, MinuteVenue, RankingsPartBody, ReceivedRanking, SharedRankingRow,
+    SnapshotBody, SnapshotRow, SourceKey, ThemeEntry, ThemesBody, minute_path, part_path, write_snapshot, write_snapshot_at,
+};
+
+use crate::market;
+use crate::scene::Launch;
+use crate::table::Read;
+
+pub const NXT_STOCKS: usize = 800;
+pub const MINUTE_STOCKS: usize = 600;
+pub const MINUTES_PER_DAY: usize = 300;
+pub const THEMES: usize = 200;
+pub const THEME_MEMBERS: usize = 50;
+pub const RANKING_ROWS: usize = 100;
+pub const SHARED_DIR: &str = "market-shared";
+pub const KEY_NAME: &str = "collect-01";
+const OPENING_HOUR: u32 = 9;
+const NOW_HOUR: u32 = 14;
+const CLOCK_START: &str = "20261106140000";
+const ROUTE_PREFIXES: [&str; 5] = ["/api/market-overview", "/api/heatmap/board", "/api/heatmap/flow", "/api/move-reasons", "/api/symbols/{code}/move-reason"];
+
+pub struct StockQuote {
+    pub code: String,
+    pub name: String,
+    pub current_won: u64,
+    pub base_won: u64,
+    pub volume: u64,
+    pub traded_million_won: u64,
+}
+
+impl StockQuote {
+    pub fn change_pct(&self) -> f64 {
+        (self.current_won as f64 - self.base_won as f64) / self.base_won as f64 * 100.0
+    }
+}
+
+pub fn today() -> KstDate {
+    market::last_day()
+}
+
+pub fn now_unix() -> i64 {
+    kst(today(), NOW_HOUR, 0, 0).unix()
+}
+
+pub fn quotes() -> Vec<StockQuote> {
+    let days = market::weekdays_through(today(), market::DAILY_BAR_DAYS);
+    let last = days.len() - 1;
+    market::codes()
+        .into_iter()
+        .enumerate()
+        .map(|(stock, code)| {
+            let bar = market::bar_of(stock, last, days[last]);
+            let base = market::bar_of(stock, last - 1, days[last - 1]).close;
+            StockQuote { name: market::name_of(stock), code, current_won: bar.close, base_won: base, volume: bar.volume, traded_million_won: bar.traded_million_won }
+        })
+        .collect()
+}
+
+pub fn header(kind: DataKind) -> Header {
+    Header::new(kind, today(), now_unix(), now_unix(), vec![SourceKey { key_name: KEY_NAME.into(), broker: Broker::Kiwoom }])
+}
+
+pub fn build(dir: &Path) {
+    let dir = dir.join(SHARED_DIR);
+    let quotes = quotes();
+    write_snapshots(&dir, &quotes);
+    write_minutes(&dir, &quotes);
+    write_themes(&dir, &quotes);
+    write_rankings(&dir, &quotes);
+}
+
+pub fn arm(seed: &Path, read: &Read, launch: &mut Launch) {
+    if ROUTE_PREFIXES.iter().any(|prefix| read.route.starts_with(prefix)) {
+        launch.overrides.push(("VALLY_SHARED_DATA_DIR", shared_dir(seed).into_os_string()));
+        launch.overrides.push(("VALLY_CLOCK_START", CLOCK_START.into()));
+    }
+}
+
+pub fn shared_dir(seed: &Path) -> PathBuf {
+    seed.join(SHARED_DIR)
+}
+
+fn write_snapshots(dir: &Path, quotes: &[StockQuote]) {
+    let day = today().yyyymmdd();
+    for (kind, count) in [(DataKind::SnapshotKrx, quotes.len()), (DataKind::SnapshotCombined, quotes.len()), (DataKind::SnapshotNxt, NXT_STOCKS)] {
+        let stocks = quotes
+            .iter()
+            .take(count)
+            .map(|quote| SnapshotRow {
+                code: quote.code.clone(),
+                day: day.clone(),
+                current_won: quote.current_won,
+                base_won: quote.base_won,
+                open_won: quote.base_won,
+                high_won: quote.current_won.max(quote.base_won),
+                low_won: quote.current_won.min(quote.base_won),
+                volume: quote.volume,
+                traded_million_won: quote.traded_million_won,
+                traded_at: Some(now_unix()),
+            })
+            .collect();
+        let indices = [("001", "코스피"), ("101", "코스닥")].map(|(code, name)| IndexRow { code: code.into(), name: name.into(), level: 2_700.0, change_rate: 0.8, trade_million_won: 12_000_000 }).to_vec();
+        write_snapshot(dir, header(kind), SnapshotBody { closing: false, requested: count as u32, missing: 0, stocks, indices }).unwrap();
+    }
+}
+
+fn write_minutes(dir: &Path, quotes: &[StockQuote]) {
+    let path = minute_path(dir, &today().yyyymmdd(), KEY_NAME);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let mut writer = FeedWriter::open_at(&path, header(DataKind::Minute)).unwrap();
+    for quote in quotes.iter().take(MINUTE_STOCKS) {
+        let bars: Vec<MinuteBar> = (0..MINUTES_PER_DAY)
+            .map(|offset| {
+                let minute = OPENING_HOUR as u16 * 60 + offset as u16;
+                let price = (quote.base_won as f64 + (quote.current_won as f64 - quote.base_won as f64) * offset as f64 / MINUTES_PER_DAY as f64).round();
+                let first = u32::from(minute) * 60;
+                MinuteBar { symbol: quote.code.clone(), instrument: MinuteInstrument::Stock, venue: Some(MinuteVenue::Combined), minute, open: price, high: price, low: price, close: price, volume: 100, value: 100 * price as i64, trades: 5, first_sec: first, last_sec: first + 59 }
+            })
+            .collect();
+        writer.append_batch(&bars).unwrap();
+    }
+}
+
+fn members_of(theme: usize, quotes: &[StockQuote]) -> Vec<&StockQuote> {
+    (0..THEME_MEMBERS).map(|member| &quotes[(theme * 17 + member) % quotes.len()]).collect()
+}
+
+fn write_themes(dir: &Path, quotes: &[StockQuote]) {
+    let entries = (0..THEMES).map(|theme| ThemeEntry { code: format!("{}", 100 + theme), name: format!("가상테마 {theme}"), members: members_of(theme, quotes).iter().map(|quote| quote.code.clone()).collect() }).collect();
+    write_snapshot(dir, header(DataKind::KiwoomThemes), ThemesBody { themes: entries }).unwrap();
+    let themes = (0..THEMES)
+        .map(|theme| KiwoomTheme {
+            code: format!("{}", 100 + theme),
+            name: format!("가상테마 {theme}"),
+            stock_count: THEME_MEMBERS as u64,
+            change_rate: (theme % 21) as f64 - 10.0,
+            period_return: (theme % 41) as f64 - 20.0,
+            rising: (theme % THEME_MEMBERS) as u64,
+            falling: (THEME_MEMBERS - theme % THEME_MEMBERS) as u64,
+            leaders: members_of(theme, quotes).iter().take(2).map(|quote| quote.name.clone()).collect(),
+        })
+        .collect();
+    write_snapshot(dir, header(DataKind::IntradayThemes), IntradayThemesBody { themes, pages: 2, complete: true, skipped: 0 }).unwrap();
+}
+
+fn write_rankings(dir: &Path, quotes: &[StockQuote]) {
+    let excludes = Excludes { etf_etn: false, preferred: false };
+    let balance = |market| Ranking::BidAskBalance { market, venue: Venue::Combined, sort: BalanceSort::NetBuyRemaining, excludes, exclude_managed: false };
+    let foreign = |market| Ranking::InvestorNetBuy { market, investor: RankingInvestor::Foreign, direction: NetDirection::NetBuy, unit: TradeUnit::Amount, excludes };
+    let program = |market| Ranking::Program { market, venue: Venue::Combined, direction: NetDirection::NetBuy, excludes };
+    let remaining = |index: usize| {
+        let buy = 100_000 + index as i64 * 997;
+        let sell = 150_000 - index as i64 * 401;
+        RankingFigures::BidAskBalance { total_sell_remaining: Shares(sell), total_buy_remaining: Shares(buy), net_buy_remaining: Shares(buy - sell), buy_ratio: Percent(buy as f64 / sell as f64 * 100.0) }
+    };
+    let amounts = |index: usize| {
+        let net = (RANKING_ROWS - index) as i64 * 1_000_000_000;
+        RankingFigures::NetAmounts { net: Won(net), buy: Won(net * 3), sell: Won(net * 2) }
+    };
+    let entry = |ranking: Ranking, skip: usize, figures: &dyn Fn(usize) -> RankingFigures| ConditionEntry {
+        key: condition_key(&ranking),
+        state: ConditionState::Ready,
+        last: Some(ReceivedRanking {
+            rows: quotes
+                .iter()
+                .skip(skip)
+                .take(RANKING_ROWS)
+                .enumerate()
+                .map(|(index, quote)| SharedRankingRow { code: SymbolCode(quote.code.clone()), name: quote.name.clone(), price: Some(Won(quote.current_won as i64)), change_rate: Some(Percent(quote.change_pct())), figures: figures(index) })
+                .collect(),
+            pages: 1,
+            end: true,
+            limited: false,
+            received_at: now_unix(),
+            broker: Broker::Kiwoom,
+            page_rows: Vec::new(),
+        }),
+    };
+    let conditions = vec![
+        entry(balance(Market::Kospi), 0, &remaining),
+        entry(balance(Market::Kosdaq), market::KOSPI_STOCKS, &remaining),
+        entry(foreign(RankingMarket::All), 0, &amounts),
+        entry(foreign(RankingMarket::Kospi), 0, &amounts),
+        entry(foreign(RankingMarket::Kosdaq), market::KOSPI_STOCKS, &amounts),
+        entry(program(Market::Kospi), 0, &amounts),
+        entry(program(Market::Kosdaq), market::KOSPI_STOCKS, &amounts),
+    ];
+    let path = part_path(dir, &today().yyyymmdd(), KEY_NAME);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    write_snapshot_at(path, header(DataKind::Rankings), RankingsPartBody { period_secs: 10, pages: 1, conditions }).unwrap();
+}
