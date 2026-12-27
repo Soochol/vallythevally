@@ -13,7 +13,7 @@ use server::kiwoom::link::LinkState;
 use crate::common::{ScriptedTransport, Server};
 use crate::logs::Logs;
 use crate::scene::{Launch, SCENES};
-use crate::table::Read;
+use crate::table::{After, Read};
 
 const AGAIN_CALLS: usize = 7;
 const READY_LIMIT: Duration = Duration::from_secs(60);
@@ -43,6 +43,9 @@ pub async fn measure(seed: &Path, read: &Read, logs: &Logs) -> Result<Sample, St
     let server = Server::spawn_with(&launch.transport, &launch.run_dir.join("server.lock"), &launch.run_dir, &overrides);
     let address = server.addr().await;
     ready(&server, &launch, logs).await?;
+    if let Some(after) = &read.after {
+        settle(&format!("http://{address}"), after).await?;
+    }
     let spawned = started.elapsed();
     let outcome = time(&format!("http://{address}"), read).await;
     if let Some(unscripted) = launch.transport.seen.unscripted_message() {
@@ -75,20 +78,33 @@ async fn ready(server: &Server, launch: &Launch, logs: &Logs) -> Result<(), Stri
     Ok(())
 }
 
+async fn settle(base: &str, after: &After) -> Result<(), String> {
+    let client = reqwest::Client::new();
+    let url = format!("{base}{}", after.request);
+    let started = Instant::now();
+    while let Err(failure) = call(&client, &url, None, &after.data).await {
+        if started.elapsed() > READY_LIMIT {
+            return Err(format!("먼저 부르는 조회가 {}초 안에 자료를 내지 않았습니다: {failure}", READY_LIMIT.as_secs()));
+        }
+        tokio::time::sleep(READY_POLL).await;
+    }
+    Ok(())
+}
+
 async fn time(base: &str, read: &Read) -> Result<(Duration, Duration), String> {
     let client = reqwest::Client::new();
     let url = format!("{base}{}", read.target());
-    let first = call(&client, &url, read).await?;
+    let first = call(&client, &url, read.body.as_ref(), &read.data).await?;
     let mut again = Vec::with_capacity(AGAIN_CALLS);
     for _ in 0..AGAIN_CALLS {
-        again.push(call(&client, &url, read).await?);
+        again.push(call(&client, &url, read.body.as_ref(), &read.data).await?);
     }
     again.sort_unstable();
     Ok((first, again[AGAIN_CALLS / 2]))
 }
 
-async fn call(client: &reqwest::Client, url: &str, read: &Read) -> Result<Duration, String> {
-    let request = match &read.body {
+async fn call(client: &reqwest::Client, url: &str, body: Option<&Value>, data: &str) -> Result<Duration, String> {
+    let request = match body {
         None => client.get(url),
         Some(body) => client.post(url).header(header::CONTENT_TYPE, "application/json").body(body.to_string()),
     }
@@ -112,10 +128,10 @@ async fn call(client: &reqwest::Client, url: &str, read: &Read) -> Result<Durati
         return Err(format!("응답 {status}: {}", shown()));
     }
     let body = parse(&kind, &text).map_err(|error| format!("JSON이 아닙니다({error}): {}", shown()))?;
-    if has_data(body.pointer(&read.data)) {
+    if has_data(body.pointer(data)) {
         Ok(elapsed)
     } else {
-        Err(format!("'{}' 자리에 자료가 없습니다: {}", read.data, shown()))
+        Err(format!("'{data}' 자리에 자료가 없습니다: {}", shown()))
     }
 }
 

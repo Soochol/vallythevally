@@ -541,6 +541,156 @@
       "request": "/api/market-overview/calendar",
       "data": "/events"
     },
+    "etf-funds": {
+      "route": "/api/etf/funds",
+      "label": "ETF 목록",
+      "request": "/api/etf/funds",
+      "data": "/funds/0/latestAumWon",
+      "after": {
+        "request": "/api/etf/premiums",
+        "data": "/rows/0"
+      }
+    },
+    "etf-fund": {
+      "route": "/api/etf/funds/{code}",
+      "label": "ETF 하나",
+      "request": "/api/etf/funds/091160",
+      "data": "/holdings/0/ma",
+      "after": {
+        "request": "/api/etf/premiums",
+        "data": "/rows/0"
+      }
+    },
+    "etf-similar": {
+      "route": "/api/etf/funds/{code}/similar",
+      "label": "닮은 ETF",
+      "request": "/api/etf/funds/091160/similar",
+      "data": "/items/0",
+      "after": {
+        "request": "/api/etf/premiums",
+        "data": "/rows/0"
+      }
+    },
+    "etf-history": {
+      "route": "/api/etf/funds/{code}/history",
+      "label": "ETF 구성 변화 기록",
+      "request": "/api/etf/funds/091160/history",
+      "data": "/pairs",
+      "after": {
+        "request": "/api/etf/premiums",
+        "data": "/rows/0"
+      }
+    },
+    "etf-changes": {
+      "route": "/api/etf/funds/{code}/changes",
+      "label": "ETF 두 날짜 구성 비교",
+      "request": "/api/etf/funds/091160/changes?before=2026-11-05&after=2026-11-06",
+      "data": "/rows",
+      "after": {
+        "request": "/api/etf/premiums",
+        "data": "/rows/0"
+      }
+    },
+    "etf-shares": {
+      "route": "/api/etf/funds/{code}/shares",
+      "label": "ETF 상장좌수",
+      "request": "/api/etf/funds/091160/shares?days=250",
+      "data": "/points",
+      "after": {
+        "request": "/api/etf/premiums",
+        "data": "/rows/0"
+      }
+    },
+    "etf-stock": {
+      "route": "/api/etf/stocks/{code}",
+      "label": "종목을 담은 ETF",
+      "request": "/api/etf/stocks/005930",
+      "data": "/holders",
+      "after": {
+        "request": "/api/etf/premiums",
+        "data": "/rows/0"
+      }
+    },
+    "etf-accumulation": {
+      "route": "/api/etf/accumulation",
+      "label": "ETF가 모으는 종목",
+      "request": "/api/etf/accumulation?window=20&style=all&direction=buy",
+      "data": "/rows",
+      "after": {
+        "request": "/api/etf/premiums",
+        "data": "/rows/0"
+      }
+    },
+    "etf-flows": {
+      "route": "/api/etf/flows",
+      "label": "ETF 자금 순위",
+      "request": "/api/etf/flows?window=20",
+      "data": "/rows",
+      "after": {
+        "request": "/api/etf/premiums",
+        "data": "/rows/0"
+      }
+    },
+    "etf-stock-flows": {
+      "route": "/api/etf/stock-flows",
+      "label": "ETF 자금이 드나든 종목",
+      "request": "/api/etf/stock-flows?window=20",
+      "data": "/inflows",
+      "after": {
+        "request": "/api/etf/premiums",
+        "data": "/rows/0"
+      }
+    },
+    "etf-stock-news": {
+      "route": "/api/etf/stock-news",
+      "label": "ETF 편입·편출 소식",
+      "request": "/api/etf/stock-news?codes={codes:50}&since=2026-10-30",
+      "data": "/items",
+      "after": {
+        "request": "/api/etf/premiums",
+        "data": "/rows/0"
+      }
+    },
+    "etf-move-scores": {
+      "route": "/api/etf/move-scores",
+      "label": "ETF 매매 뒤 성적",
+      "request": "/api/etf/move-scores?horizon=5",
+      "data": "/rows",
+      "after": {
+        "request": "/api/etf/premiums",
+        "data": "/rows/0"
+      }
+    },
+    "etf-leverage": {
+      "route": "/api/etf/leverage",
+      "label": "레버리지 ETF 되사기",
+      "request": "/api/etf/leverage",
+      "data": "/rows/0/exposures/0/funds",
+      "after": {
+        "request": "/api/etf/premiums",
+        "data": "/rows/0"
+      }
+    },
+    "etf-premiums": {
+      "route": "/api/etf/premiums",
+      "label": "ETF 괴리율",
+      "request": "/api/etf/premiums",
+      "data": "/rows",
+      "after": {
+        "request": "/api/etf/funds/091160/shares?days=20",
+        "data": "/points"
+      }
+    },
+    "etf-map": {
+      "route": "/api/etf/map",
+      "label": "ETF 지도",
+      "request": "/api/etf/map",
+      "data": "/funds",
+      "after": {
+        "request": "/api/etf/premiums",
+        "data": "/rows/0"
+      }
+    },
     "heatmap-board": {
       "route": "/api/heatmap/board",
       "label": "히트맵 시세판",

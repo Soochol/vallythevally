@@ -4,6 +4,7 @@ mod common;
 mod collected;
 mod collector;
 mod documents;
+mod etf;
 mod intraday;
 mod logos;
 mod logs;

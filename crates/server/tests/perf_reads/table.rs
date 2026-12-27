@@ -11,6 +11,13 @@ pub struct Read {
     pub request: String,
     pub body: Option<Value>,
     pub data: String,
+    pub after: Option<After>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct After {
+    pub request: String,
+    pub data: String,
 }
 
 #[derive(Debug, Deserialize)]
