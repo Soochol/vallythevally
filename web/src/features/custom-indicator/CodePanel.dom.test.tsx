@@ -88,7 +88,7 @@ it("기본 지표에서 쓰던 틀린 코드는 로그인한 뒤에 판이 다�
   await open({ kind: "builtin", configId: "m5", cellId: CELL });
   const view = EditorView.findFromDOM(await editorText())!;
   act(() => view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: "plot(sma(close, 7" } }));
-  fireEvent.click(screen.getByRole("button", { name: "저장" }));
+  fireEvent.click(screen.getByRole("button", { name: "로그인하고 저장" }));
   cleanup();
 
   const sent: CustomIndicatorInput[] = [];
@@ -162,8 +162,43 @@ it("새로 만들기는 빈 코드를 바로 열고, 복사본 만들기는 기�
   await press("불러오기");
   await press("새로 만들기");
   expect((await screen.findByLabelText<HTMLInputElement>("지표 이름")).value).toBe("새 지표");
-  expect(screen.getByRole("status").textContent).toBe("코드를 넣으면 내 지표에 저장됩니다");
+  expect(screen.getByRole("status").textContent).toBe("코드를 넣으면 저장됨");
   expect(names()).toEqual(["이동평균 2"]);
+});
+
+const pickMore = async (name: RegExp) => {
+  await press("더 보기");
+  await act(async () => void fireEvent.click(screen.getByRole("menuitem", { name })));
+};
+
+it("더 보기의 지우기는 빈 새 지표로 넘어가며 알리고, 되돌리면 지운 지표를 다시 연다", async () => {
+  await saveEntry({ id: "mine", name: "내 것", source: SOURCE, description: "설명", look: { place: null, plots: [] } });
+  await open({ kind: "mine", indicatorId: "mine", configId: null, cellId: CELL });
+  await pickMore(/^지우기/);
+  await waitFor(() => expect(names()).toEqual([]));
+  expect(target()).toMatchObject({ kind: "new" });
+  await waitFor(() => expect(screen.getByRole("status").textContent).toBe("‘내 것’ 지움"));
+  await press("지운 지표 되돌리기");
+  await waitFor(() => expect(target()).toMatchObject({ kind: "mine", indicatorId: "mine" }));
+  expect((await screen.findByLabelText<HTMLInputElement>("지표 이름")).value).toBe("내 것");
+  expect(names()).toEqual(["내 것"]);
+});
+
+it("이 차트에서 빼면 내 지표는 남고, 다시 넣을 수 있다", async () => {
+  await saveEntry({ id: "mine", name: "내 것", source: SOURCE, look: { place: null, plots: [] } });
+  await open({ kind: "mine", indicatorId: "mine", configId: null, cellId: CELL });
+  const kinds = () => lines().map((config) => config.spec.kind);
+  await pickMore(/^이 차트에 넣기/);
+  expect(kinds()).toEqual(["ma", "ma", "custom"]);
+  await pickMore(/^이 차트에서 빼기/);
+  expect(kinds()).toEqual(["ma", "ma"]);
+  expect(names()).toEqual(["내 것"]);
+});
+
+it("기본 지표의 더 보기에는 지우기와 처음 코드로가 없다", async () => {
+  await open({ kind: "builtin", configId: "m5", cellId: CELL });
+  await press("더 보기");
+  expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["복사본 만들기", "코드 전체 복사", "이 차트에서 빼기"]);
 });
 
 it("서버가 지우기를 거절하면 불러오기 목록에 지웠다고 남기지 않는다", async () => {

@@ -184,6 +184,10 @@ export function replacedCondition(condition: CustomCondition, slot: BrokenSlot, 
   return Object.keys(next).length === 0 ? rest : { ...rest, params: next };
 }
 
+export function conditionsUsing(screens: readonly Pick<Screen, "conditions">[], indicatorId: string): number {
+  return screens.flatMap(customConditions).filter((condition) => condition.indicatorId === indicatorId).length;
+}
+
 export function usedOutputs(screens: readonly Pick<Screen, "conditions">[], indicatorId: string): ReadonlySet<string> {
   return new Set(screens.flatMap((screen) => customConditions(screen).filter((condition) => condition.indicatorId === indicatorId).flatMap(conditionOutputs).map(outputKey)));
 }

@@ -27,6 +27,25 @@ export function saveView({ panel, save, unsaved, updatedAt, visitor }: SaveFacts
 
 export const justCopied = ({ history }: PanelState): boolean => history.length === 1 && history[0]!.kind === "copy";
 
+export function saveLabel(view: SaveView): string {
+  switch (view.kind) {
+    case "original":
+      return "고치면 복사본이 생김";
+    case "unwritten":
+      return "코드를 넣으면 저장됨";
+    case "saving":
+      return "저장하는 중";
+    case "failed":
+      return "저장하지 못함";
+    case "local":
+      return "이 브라우저에만 있음";
+    case "broken":
+      return "저장 안 됨";
+    case "account":
+      return "저장됨";
+  }
+}
+
 export function saveText(view: SaveView): string {
   switch (view.kind) {
     case "original":

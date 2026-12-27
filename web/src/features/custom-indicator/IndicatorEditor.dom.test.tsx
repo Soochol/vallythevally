@@ -31,7 +31,7 @@ afterEach(() => {
 
 const spies = () => ({ onRename: vi.fn(), onDescribe: vi.fn(), onSource: vi.fn(), onParam: vi.fn(), onPlotLook: vi.fn(), onPlace: vi.fn(), onUndo: vi.fn(), onClose: vi.fn(), onFill: vi.fn(), onRetry: vi.fn(), onTune: vi.fn(() => false) });
 
-type Extra = Partial<Pick<IndicatorEditorProps, "base" | "view" | "copied" | "onLogin" | "restore" | "canUndo" | "onCopy">>;
+type Extra = Partial<Pick<IndicatorEditorProps, "base" | "view" | "copied" | "onLogin" | "restore" | "canUndo" | "onCopy" | "description" | "chart" | "removal" | "removed">>;
 
 function Harness({ initial, watch, extra }: { initial: string; watch: ReturnType<typeof spies>; extra: Extra }) {
   const [source, setSource] = useState(initial);
@@ -71,6 +71,9 @@ function Harness({ initial, watch, extra }: { initial: string; watch: ReturnType
       canUndo={false}
       onUndo={watch.onUndo}
       onCopy={null}
+      chart={null}
+      removal={null}
+      removed={null}
       onTune={watch.onTune}
       onFill={watch.onFill}
       loading={false}
@@ -111,7 +114,8 @@ describe("지표 코드 판", () => {
     const { container } = await mount();
     expect(screen.getByLabelText<HTMLInputElement>("지표 이름").value).toBe("이동평균 2");
     expect(screen.getByLabelText<HTMLInputElement>("지표 설명").value).toBe("평균선");
-    expect(screen.getByRole("status").textContent).toBe("계정에 저장됨 · 09:00");
+    expect(screen.getByRole("status").textContent).toBe("저장됨");
+    expect(screen.getByRole("status").title).toBe("계정에 저장됨 · 09:00");
     expect(screen.getByRole("combobox", { name: "그리는 자리" }).textContent).toContain("저절로");
     expect(help(container)).toContain("5봉");
     await putCursor(container, 2);
@@ -266,12 +270,12 @@ describe("지표 코드 판", () => {
     const onLogin = vi.fn();
     await mount(AVERAGES, { view: { kind: "local" }, onLogin });
     expect(screen.getByRole("status").textContent).toBe("이 브라우저에만 있음");
-    fireEvent.click(button("저장"));
+    fireEvent.click(button("로그인하고 저장"));
     expect(onLogin).toHaveBeenCalled();
     cleanup();
     const { watch } = await mount(AVERAGES, { view: { kind: "failed" } });
-    expect(screen.queryByRole("button", { name: "저장" })).toBeNull();
-    expect(screen.getByRole("status").textContent).toBe("저장하지 못했습니다");
+    expect(screen.queryByRole("button", { name: "로그인하고 저장" })).toBeNull();
+    expect(screen.getByRole("status").textContent).toBe("저장하지 못함");
     fireEvent.click(button("다시 시도"));
     expect(watch.onRetry).toHaveBeenCalled();
   });
@@ -289,7 +293,7 @@ describe("지표 코드 판", () => {
 
   it("막 만든 복사본은 저장 상태 앞에 복사본을 만들었다고 알린다", async () => {
     await mount(AVERAGES, { copied: true });
-    expect(screen.getByRole("status").textContent).toBe("복사본을 만들었습니다 · 계정에 저장됨 · 09:00");
+    expect(screen.getByRole("status").textContent).toBe("복사본을 만들었습니다 · 저장됨");
   });
 
   it("처음 코드로는 처음과 다를 때만 누를 수 있다", async () => {
@@ -300,8 +304,40 @@ describe("지표 코드 판", () => {
     cleanup();
     await mount(AVERAGES, { restore: { changed: true, run } });
     fireEvent.click(button("더 보기"));
-    fireEvent.click(screen.getByRole("menuitem", { name: "처음 코드로" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /^처음 코드로/ }));
     expect(run).toHaveBeenCalled();
+  });
+
+  it("설명은 비어 있으면 숨고, 더 보기의 설명 적기로 적는다", async () => {
+    const { watch } = await mount(AVERAGES, { description: "" });
+    expect(screen.queryByLabelText("지표 설명")).toBeNull();
+    fireEvent.click(button("더 보기"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "설명 적기" }));
+    const about = screen.getByLabelText<HTMLInputElement>("지표 설명");
+    expect(document.activeElement).toBe(about);
+    fireEvent.change(about, { target: { value: "추세" } });
+    expect(watch.onDescribe).toHaveBeenCalledWith("추세");
+    fireEvent.blur(about);
+    expect(screen.queryByLabelText("지표 설명")).toBeNull();
+  });
+
+  it.each([[0, "내 지표에서 없앱니다"], [2, "스크리너 조건 2개가 이 지표를 씁니다"]])("지우기는 이 지표를 쓰는 스크리너 조건 %i개에 맞춰 알린다", async (conditions, hint) => {
+    const run = vi.fn();
+    await mount(AVERAGES, { removal: { conditions, run } });
+    fireEvent.click(button("더 보기"));
+    fireEvent.click(screen.getByRole("menuitem", { name: `지우기 ${hint}` }));
+    expect(run).toHaveBeenCalled();
+  });
+
+  it.each([["되면", () => Promise.resolve(), "코드를 복사했습니다"], ["막히면", () => Promise.reject(new Error("막힘")), "코드를 복사하지 못했습니다"]])("코드 전체 복사가 %s 그 결과를 알린다", async (_, writeText, said) => {
+    const write = vi.fn(writeText);
+    vi.stubGlobal("navigator", Object.create(navigator, { clipboard: { value: { writeText: write } } }));
+    await mount();
+    fireEvent.click(button("더 보기"));
+    await act(async () => void fireEvent.click(screen.getByRole("menuitem", { name: "코드 전체 복사" })));
+    vi.unstubAllGlobals();
+    expect(write).toHaveBeenCalledWith(AVERAGES);
+    expect(screen.getByRole("status").textContent).toBe(said);
   });
 });
 
