@@ -1,7 +1,7 @@
 use std::io::Write;
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 
 use contract::SymbolCode;
 use contract::device::DeviceKeyFingerprint;
@@ -55,13 +55,7 @@ impl Write for Captured {
     }
 }
 
-fn keep_second_dispatcher_alive() {
-    static SECOND: OnceLock<tracing::Dispatch> = OnceLock::new();
-    SECOND.get_or_init(|| tracing::Dispatch::new(tracing_subscriber::registry()));
-}
-
 fn dispatch_for(filter: &str, captured: &Captured) -> tracing::Dispatch {
-    keep_second_dispatcher_alive();
     let writer = captured.clone();
     let subscriber = tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::new(filter))
@@ -79,7 +73,7 @@ where
     let captured = Captured::default();
     let dispatch = dispatch_for(filter, &captured);
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
-    tracing::dispatcher::with_default(&dispatch, || {
+    test_features::logs::with_default(dispatch, || {
         runtime.block_on(body(captured.clone()));
     });
     captured.text()
@@ -505,7 +499,7 @@ fn ring_overflow_snapshot_resync_logs_summary_without_account_id() {
     let account = AccountId::from_bytes([0xab; 16]);
     std::thread::spawn(move || drop(hub_with_ring_resyncs(account))).join().unwrap();
 
-    tracing::dispatcher::with_default(&dispatch, || {
+    test_features::logs::with_default(dispatch, || {
         let mut hub = hub_with_ring_resyncs(account);
         assert!(matching_lines(&captured.text(), "링 버퍼 초과로 스냅샷을 다시 보냈다").is_empty());
         for _ in 0..7 {

@@ -211,7 +211,7 @@ impl Server {
         let thread = std::thread::spawn(move || {
             let log_filter = overrides.get("VALLY_LOG").map_or("server=info,broker_io=info", String::as_str);
             let subscriber = tracing_subscriber::registry().with(tracing_subscriber::fmt::layer().with_ansi(false).with_writer(move || writer.clone()).with_filter(tracing_subscriber::EnvFilter::new(log_filter)));
-            let _guard = tracing::subscriber::set_default(subscriber);
+            let _guard = test_features::logs::set_default(subscriber);
             let runtime = match overrides.get("SERVER_RUNTIME_THREADS") {
                 Some(threads) => tokio::runtime::Builder::new_multi_thread().worker_threads(threads.parse().unwrap()).enable_all().build().unwrap(),
                 None => tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap(),

@@ -70,7 +70,7 @@ fn capture_http_log() -> (Captured, tracing::subscriber::DefaultGuard) {
             .with_ansi(false)
             .with_filter(tracing_subscriber::EnvFilter::new("server::http_log=warn")),
     );
-    let guard = tracing::subscriber::set_default(subscriber);
+    let guard = test_features::logs::set_default(subscriber);
     (out, guard)
 }
 

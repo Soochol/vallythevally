@@ -781,7 +781,7 @@ async fn a_rejected_fill_notice_registration_does_not_log_the_hts_id() {
     let logs = CapturedLogs::default();
     let writer = logs.clone();
     let subscriber = tracing_subscriber::fmt().with_writer(move || writer.clone()).with_ansi(false).with_max_level(tracing::Level::TRACE).finish();
-    let _guard = tracing::subscriber::set_default(subscriber);
+    let _guard = test_features::logs::set_default(subscriber);
     let (mut rig, _notices) = rig_with(Some("fakehtslog77"));
     let mut peer = rig.connector.queue_connection();
     let samsung = stock("005930");

@@ -41,7 +41,7 @@ fn a_replacement_that_cannot_be_written_after_the_move_still_names_the_moved_fil
         let blocker = tracing_subscriber::fmt().with_writer(BlockPathWhenLogged(today.clone())).with_max_level(tracing::Level::WARN).finish();
         let fetched_at = KstTime { date: 20261118, ms_of_day: (7 * 60 + 20) * 60 * 1000 };
 
-        let failed = tracing::subscriber::with_default(blocker, || carry_previous_morning(data.path(), 20261118, fetched_at, "조회 원천이 응답하지 않았습니다".to_owned())).unwrap_err();
+        let failed = test_features::logs::with_default(blocker, || carry_previous_morning(data.path(), 20261118, fetched_at, "조회 원천이 응답하지 않았습니다".to_owned())).unwrap_err();
 
         let UniverseError::ReplacementNotWritten { moved, cause } = &failed else { panic!("{label}: {failed:?}") };
         let name = moved.path.file_name().unwrap().to_str().unwrap();

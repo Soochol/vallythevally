@@ -4289,7 +4289,7 @@ mod tests {
         let logs = Logs::default();
         let writer = logs.clone();
         let subscriber = tracing_subscriber::fmt().with_writer(move || writer.clone()).with_ansi(false).finish();
-        (logs, tracing::subscriber::set_default(subscriber))
+        (logs, test_features::logs::set_default(subscriber))
     }
 
     fn book_with(h: &Harness, asks: [Option<BookLevel>; crate::market_source::stream::BOOK_DEPTH]) -> StreamEvent {

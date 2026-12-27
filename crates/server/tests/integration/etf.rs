@@ -252,7 +252,7 @@ fn funds_that_fail_validation_are_not_loaded_and_the_reason_is_logged() {
     });
     let logs = Captured::default();
     let subscriber = tracing_subscriber::fmt().with_writer(logs.clone()).with_ansi(false).finish();
-    let _guard = tracing::subscriber::set_default(subscriber);
+    let _guard = test_features::logs::set_default(subscriber);
     let loaded = Catalog::load(&snapshot.to_string());
 
     let kept: Vec<_> = loaded.catalog.funds().iter().map(|f| f.code.as_str().to_owned()).collect();

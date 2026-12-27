@@ -19,7 +19,6 @@ mod futures_night_samples;
 mod futures_price_samples;
 mod history;
 mod hub_tap;
-mod log_interest;
 mod parse;
 mod plan;
 mod probe_tr;

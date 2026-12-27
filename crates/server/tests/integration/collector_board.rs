@@ -764,7 +764,7 @@ async fn down_waits_for_hysteresis_sends_recovery_and_unresponsive_alerts_immedi
 async fn a_telegram_that_fails_leaves_the_judgment_alone_and_its_token_out_of_the_log() {
     let capture = LogCapture::default();
     let subscriber = tracing_subscriber::fmt().with_writer(capture.clone()).with_ansi(false).with_max_level(tracing::Level::TRACE).finish();
-    let _guard = tracing::subscriber::set_default(subscriber);
+    let _guard = test_features::logs::set_default(subscriber);
     let hook = FakeTelegram::start(500).await;
     let folder = tempfile::tempdir().unwrap();
     let mut fixture = Fixture::start(Options { telegram: Some(hook.telegram(folder.path())), ..Options::allowed_board() }).await;

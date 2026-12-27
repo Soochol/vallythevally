@@ -3788,7 +3788,9 @@ dependencies = [
  "syn 3.0.9",
  "tokio",
  "tokio-rustls",
+ "tracing",
  "tracing-log",
+ "tracing-subscriber",
 ]
 
 [[package]]
