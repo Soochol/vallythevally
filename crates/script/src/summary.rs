@@ -90,7 +90,11 @@ impl Phrases<'_> {
 
     fn carried(&self, id: ExprId) -> String {
         let Some(origin) = self.graph.origin(id) else { return "봉마다 이어 계산한 값".into() };
-        let init = self.or_missing(origin.init);
+        let init = match self.graph.node(origin.init) {
+            Node::Bool(true) => "참".into(),
+            Node::Bool(false) => "거짓".into(),
+            _ => self.or_missing(origin.init),
+        };
         let outer = self.own.replace(Some(origin.held));
         let end = self.raw(origin.end);
         self.own.set(outer);

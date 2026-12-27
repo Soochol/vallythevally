@@ -32,7 +32,6 @@ function library(scenario: Scenario, ...initial: CustomIndicator[]): Map<string,
 }
 
 const EVIDENCE_DIR = path.resolve("../target/e2e-evidence");
-const EVIDENCE_2836 = path.resolve("../target/evidence-2836");
 const panel = (page: Page) => page.getByRole("complementary", { name: "지표 코드 판" });
 const code = (page: Page) => panel(page).getByRole("textbox", { name: "지표 코드" });
 const legend = (page: Page, n = 1) => cell(page, n).locator("[data-indicator-row]");
@@ -748,13 +747,13 @@ test("앞 봉의 결과를 잇는 반복은 색과 한국어 요약이 있고 �
   for (const word of ["for", "in", "bars", "na"]) await expect(code(page).locator(".bt-tok-keyword").getByText(word, { exact: true }).first(), word).toBeVisible();
   await code(page).locator(".cm-line").nth(13).click();
   await expect(panel(page).locator(".ci-help")).toContainText("봉마다 이어 계산한 값");
-  await mkdir(EVIDENCE_2836, { recursive: true });
-  await page.screenshot({ path: path.join(EVIDENCE_2836, "editor-supertrend.png") });
+  await mkdir(EVIDENCE_DIR, { recursive: true });
+  await page.screenshot({ path: path.join(EVIDENCE_DIR, "bar-loop-editor-supertrend.png") });
 
   await code(page).fill(SUPERTREND.replace("            위 = 가운데 + 폭", "            위 = sma(아래, 3)"));
   await expect(problem).toHaveAccessibleName(/^11줄: `?sma/);
   await expect(code(page).locator(".cm-line.bt-line-error")).toHaveText(/위 = sma\(아래, 3\)/);
-  await page.screenshot({ path: path.join(EVIDENCE_2836, "editor-loop-error.png") });
+  await page.screenshot({ path: path.join(EVIDENCE_DIR, "bar-loop-editor-loop-error.png") });
 });
 
 test("반복은 함수 사전과 자동 완성으로 넣고, 콜론 뒤 새 줄은 들여 쓴다", async ({ page, scenario }) => {
@@ -765,12 +764,12 @@ test("반복은 함수 사전과 자동 완성으로 넣고, 콜론 뒤 새 줄�
 
   const search = dictionary(page).getByRole("searchbox");
   await search.fill("앞 봉에서 이어 계산하기");
-  await mkdir(EVIDENCE_2836, { recursive: true });
-  await page.screenshot({ path: path.join(EVIDENCE_2836, "dictionary-loop.png") });
+  await mkdir(EVIDENCE_DIR, { recursive: true });
+  await page.screenshot({ path: path.join(EVIDENCE_DIR, "bar-loop-dictionary-loop.png") });
   await dictionary(page).getByRole("button", { name: "앞 봉에서 이어 계산하기 넣기" }).click();
   await expect.poll(codeText(page)).toBe('평균 = close\nfor bar in bars:\n    평균 += (close - 평균) * 2 / 21\nplot(평균, "이어 계산한 평균")');
   await search.fill("슈퍼트렌드를 코드로");
-  await page.screenshot({ path: path.join(EVIDENCE_2836, "dictionary-supertrend.png") });
+  await page.screenshot({ path: path.join(EVIDENCE_DIR, "bar-loop-dictionary-supertrend.png") });
 
   await code(page).fill("");
   await code(page).pressSequentially("s = 0");
@@ -779,7 +778,7 @@ test("반복은 함수 사전과 자동 완성으로 넣고, 콜론 뒤 새 줄�
   const loop = page.getByRole("option", { name: /^for bar in bars:/ });
   await expect(loop).toBeVisible();
   await page.clock.runFor(80);
-  await loop.click();
+  await page.keyboard.press("Enter");
   await page.keyboard.press("Enter");
   await code(page).pressSequentially("s = s + 1");
   await page.keyboard.press("Escape");

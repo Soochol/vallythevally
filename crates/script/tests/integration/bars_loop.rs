@@ -285,6 +285,8 @@ fn the_summary_says_what_is_carried_in_korean() {
     assert!(text.iter().any(|line| line.contains("종가 + 값 없음")), "{text:?}");
     let empty = script::summary::summarize_indicator(&drawn("s = na\nfor bar in bars:\n    s = close if close > open else s\nplot(s, \"a\")\n"));
     assert!(empty.iter().any(|line| line.text.contains("(처음 값 없음, 그다음 ")), "{empty:?}");
+    let off = script::summary::summarize_indicator(&drawn("on = False\nfor bar in bars:\n    on = not on\nplot(1 if on else 0, \"a\")\n"));
+    assert!(off.iter().any(|line| line.text.contains("(처음 거짓, 그다음 ")), "{off:?}");
 }
 
 #[test]
@@ -356,6 +358,8 @@ fn orders_and_drawings_are_refused_inside_the_loop() {
         let found = has(&format!("s = 0\nfor bar in bars:\n    s += 1\n    {call}\n"), Category::Invalid, "묶음 안에서는 주문·설정·그리기 함수를 부를 수 없습니다");
         assert_eq!((found.span.start.line, found.span.start.col), (4, 5));
     }
+    let alerted = script::compile_indicator("s = 0\nfor bar in bars:\n    alert(close > s, \"a\")\n").unwrap_err();
+    assert!(alerted.iter().any(|error| error.message.contains("묶음 안에서는 주문·설정·그리기 함수를 부를 수 없습니다")), "{}", render(&alerted));
     let errors = script::compile_indicator("s = 0\nfor bar in bars:\n    mark(close > s, \"a\")\n").unwrap_err();
     assert!(errors[0].message.contains("그리기 함수를 부를 수 없습니다"), "{}", render(&errors));
 }

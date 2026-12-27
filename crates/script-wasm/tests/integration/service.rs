@@ -122,6 +122,9 @@ fn completion_and_hover_offer_the_bar_loop_and_the_missing_value() {
     for prefix in ["f", "fo", "for"] {
         assert!(completed("x = close\n", prefix).contains(&loop_line), "{prefix}");
     }
+    for prefix in ["fo", "for"] {
+        assert_eq!(completed("x = close\n", prefix)[0], loop_line, "{prefix}");
+    }
     assert!(completed("x = close\n", "n").contains(&("na".to_string(), "keyword".to_string())));
     assert!(completed("na = 1\n", "n").iter().all(|(name, kind)| name != "na" || kind == "user_variable"));
     for name in ["na", "bars"] {

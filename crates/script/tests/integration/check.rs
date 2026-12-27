@@ -101,6 +101,7 @@ fn names_and_type_names_take_their_own_particle() {
         ("x = 1 if close > open else 1 > 2", (1, 5), "조건식의 두 값은 형이 같아야 하는데 숫자와 참거짓입니다."),
         ("x = 1 > 2 if close > open else 1", (1, 5), "조건식의 두 값은 형이 같아야 하는데 참거짓과 숫자입니다."),
         ("x = qqqqqn", (1, 5), "`qqqqqn`이라는 이름이 없습니다."),
+        ("x = nz(close)", (1, 5), "`nz`라는 이름이 없습니다."),
         ("x = qqqqqq", (1, 5), "`qqqqqq`라는 이름이 없습니다."),
         ("x = opeb", (1, 5), "`opeb`라는 이름이 없습니다. `open`을 뜻했나요?"),
         ("x = smaa(close, 5)", (1, 5), "`smaa`라는 이름이 없습니다. `sma`를 뜻했나요?"),

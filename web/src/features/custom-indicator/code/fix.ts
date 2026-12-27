@@ -49,7 +49,7 @@ function bitwiseFix(source: string, from: number, message: string): CodeFix | nu
 
 function guessFix(source: string, from: number, diagnostic: ScriptDiagnostic): CodeFix | null {
   const guess = GUESS.exec(diagnostic.message);
-  if (!guess || PINE_FUNCTION.test(diagnostic.message)) return null;
+  if (!guess) return null;
   const [, name, meant] = guess;
   const to = offsetAt(source, diagnostic.endLine, diagnostic.endCol);
   if (source.slice(from, to).normalize("NFC") !== name) return null;
