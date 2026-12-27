@@ -14,12 +14,12 @@ use kis_core::account::{KisAccountParts, KisBalancePage, KisBuyingPage, KisCredi
 use kis_core::api_id::KisTradingApiId;
 use kis_core::auth::rest_headers;
 use kis_core::classify::kis_code;
-use kis_core::error::{Category as KisCategory, judge_market as kis_judge_market};
+use kis_core::error::judge_market as kis_judge_market;
 use kis_core::query::{KisCursor, balance_query, buying_power_query, credit_buying_power_query, fills_query, has_more_pages, open_orders_query, page_cursor, path_with_query};
 use kiwoom_core::account::{KIWOOM_ACCOUNT_NUMBER_BODY, KIWOOM_BALANCE_BODY, KIWOOM_FUNDS_BODY, KIWOOM_OPEN_ORDERS_BODY, KiwoomAccountNumber, KiwoomBalancePage, KiwoomBuyingPage, KiwoomCreditBuyingPage, KiwoomCreditEligiblePage, KiwoomFillsPage, KiwoomFundsPage, KiwoomOpenOrdersPage, kiwoom_balance, kiwoom_buying_power, kiwoom_buying_power_body, kiwoom_credit_buying_power, kiwoom_credit_buying_power_body, kiwoom_credit_eligible, kiwoom_credit_eligible_body, kiwoom_fills, kiwoom_fills_body, kiwoom_funds, kiwoom_holdings, kiwoom_open_orders};
 use kiwoom_core::api_id::TradingApiId;
 use kiwoom_core::classify::kiwoom_code;
-use kiwoom_core::error::{CONFIRM_DELAY, Category, judge};
+use kiwoom_core::error::{CONFIRM_DELAY, Category, Failure, judge};
 use kiwoom_core::order_events::{kiwoom_day_fills_body, kiwoom_order_rows_body};
 use kiwoom_core::realized::kiwoom_realized_body;
 use serde::de::DeserializeOwned;
@@ -34,6 +34,7 @@ use super::key::{AccountPhase, BuyingPowerState, Entry, KeyPhase, SocketPhase};
 use super::lifecycle::Rejection;
 use super::orders::{CREDIT_INELIGIBLE_TEXT, CashLimitCheckRequest};
 use super::origin::{Sharers, names};
+use super::refusals::CallRefusal;
 use super::toss::{self, TossHttpOutcome, TossReadKind};
 use super::view::failed;
 use super::{Engine, MAX_READ_PAGES, ORDER_RATE_LIMIT_RESENDS, Pending};
@@ -313,36 +314,18 @@ impl Engine {
                             Some(_) => self.read_failed(now_ms, read, GatewayErrorCode::Unknown, None, out),
                         }
                     }
-                    Err(failure) => match failure.category() {
-                        Category::RateLimit if read.resends < ORDER_RATE_LIMIT_RESENDS => {
-                            if let Some(entry) = self.keys.get_mut(&read.key) {
-                                entry.windows.rate_limited(api.as_str(), now_ms);
-                                if let Some(allowance) = failure.rate_allowance() {
-                                    entry.windows.set_limit(api.as_str(), allowance);
-                                }
-                            }
+                    Err(failure) if failure.policy().stop.waits_for_second_answer() && !read.confirming && matches!(read.purpose, Purpose::Query { .. } | Purpose::History { .. } | Purpose::OrderRows { .. } | Purpose::OrderFills { .. } | Purpose::RealizedSales { .. } | Purpose::CreditPower { .. } | Purpose::CreditEligible { .. }) => {
+                        read.confirming = true;
+                        self.queued_reads.push((now_ms + CONFIRM_DELAY.as_millis() as i64, read));
+                    }
+                    Err(failure) => match self.kiwoom_call_refused(now_ms, read.key, api.as_str(), &failure) {
+                        CallRefusal::RateLimited if read.resends < ORDER_RATE_LIMIT_RESENDS => {
                             read.resends += 1;
                             self.send_read(now_ms, read, out);
                         }
-                        _ if failure.policy().stop.waits_for_second_answer() && !read.confirming && matches!(read.purpose, Purpose::Query { .. } | Purpose::History { .. } | Purpose::OrderRows { .. } | Purpose::OrderFills { .. } | Purpose::RealizedSales { .. } | Purpose::CreditPower { .. } | Purpose::CreditEligible { .. }) => {
-                            read.confirming = true;
-                            self.queued_reads.push((now_ms + CONFIRM_DELAY.as_millis() as i64, read));
-                        }
-                        category => match Rejection::kiwoom_call(&failure) {
-                            Some(rejection) => self.read_rejected(now_ms, read, rejection, out),
-                            None => {
-                                if let Purpose::History { request, span } = read.purpose
-                                    && let Some(outcome) = kiwoom_day_without_rows(&failure, span.from, now_ms)
-                                {
-                                    out.push(Output::Event(EngineEvent::AccountQueryResult { request, outcome, text: None }));
-                                } else if matches!(read.purpose, Purpose::OrderFills { .. }) && category == Category::BusinessRejected {
-                                    self.read_done(now_ms, read, out);
-                                } else {
-                                    let text = failure.business_message().map(str::to_owned);
-                                    self.read_failed(now_ms, read, kiwoom_code(category), text, out);
-                                }
-                            }
-                        },
+                        CallRefusal::RateLimited => self.kiwoom_read_refused(now_ms, read, Category::RateLimit, &failure, out),
+                        CallRefusal::KeyRejected(rejection) => self.read_rejected(now_ms, read, rejection, out),
+                        CallRefusal::Refused(category) => self.kiwoom_read_refused(now_ms, read, category, &failure, out),
                     },
                 }
             }
@@ -367,22 +350,18 @@ impl Engine {
                             self.read_failed(now_ms, read, GatewayErrorCode::Unknown, None, out);
                         }
                     }
-                    Some(failure) => match failure.category() {
-                        KisCategory::RateLimited if read.resends < ORDER_RATE_LIMIT_RESENDS => {
-                            if let Some(entry) = self.keys.get_mut(&read.key) {
-                                entry.windows.rate_limited(KIS_WINDOW, now_ms);
+                    Some(failure) => {
+                        let text = failure.message().map(str::to_owned);
+                        match self.kis_call_refused(now_ms, read.key, failure.category()) {
+                            CallRefusal::RateLimited if read.resends < ORDER_RATE_LIMIT_RESENDS => {
+                                read.resends += 1;
+                                self.send_read(now_ms, read, out);
                             }
-                            read.resends += 1;
-                            self.send_read(now_ms, read, out);
+                            CallRefusal::RateLimited => self.read_failed(now_ms, read, GatewayErrorCode::RateLimited, text, out),
+                            CallRefusal::KeyRejected(rejection) => self.read_rejected(now_ms, read, rejection, out),
+                            CallRefusal::Refused(category) => self.read_failed(now_ms, read, kis_code(category), text, out),
                         }
-                        category => match Rejection::kis_call(category) {
-                            Some(rejection) => self.read_rejected(now_ms, read, rejection, out),
-                            None => {
-                                let text = failure.message().map(str::to_owned);
-                                self.read_failed(now_ms, read, kis_code(category), text, out);
-                            }
-                        },
-                    },
+                    }
                 }
             }
             ReadSpec::Toss { kind, cursor, seen, .. } => {
@@ -418,6 +397,19 @@ impl Engine {
                     }
                 }
             }
+        }
+    }
+
+    fn kiwoom_read_refused(&mut self, now_ms: i64, read: Read, category: Category, failure: &Failure, out: &mut Vec<Output>) {
+        if let Purpose::History { request, span } = read.purpose
+            && let Some(outcome) = kiwoom_day_without_rows(failure, span.from, now_ms)
+        {
+            out.push(Output::Event(EngineEvent::AccountQueryResult { request, outcome, text: None }));
+        } else if matches!(read.purpose, Purpose::OrderFills { .. }) && category == Category::BusinessRejected {
+            self.read_done(now_ms, read, out);
+        } else {
+            let text = failure.business_message().map(str::to_owned);
+            self.read_failed(now_ms, read, kiwoom_code(category), text, out);
         }
     }
 

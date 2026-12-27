@@ -19,7 +19,7 @@ use crate::command::MarketQuery;
 use crate::event::{EngineEvent, MarketQueryError, MarketQueryOutcome};
 
 use super::key::{Drain, KeyPhase};
-use super::lifecycle::Rejection;
+use super::refusals::CallRefusal;
 use super::{Engine, Pending};
 
 use self::bars::{BarsCache, BarsJob, BarsRequest, ParsedBarsRequest};
@@ -510,14 +510,8 @@ impl Engine {
             HttpResult::Answered { status, body, next_key, continues_without_key } => (status, body, next_key, continues_without_key),
         };
         match judge(spec.api, status, &body) {
-            Err(failure) => match failure.category() {
-                Category::RateLimit => {
-                    if let Some(entry) = self.keys.get_mut(&key_id) {
-                        entry.windows.rate_limited(spec.api.as_str(), now_ms);
-                        if let Some(allowance) = failure.rate_allowance() {
-                            entry.windows.set_limit(spec.api.as_str(), allowance);
-                        }
-                    }
+            Err(failure) => match self.kiwoom_call_refused(now_ms, key_id, spec.api.as_str(), &failure) {
+                CallRefusal::RateLimited => {
                     self.refresh_market_wakes(now_ms);
                     if self.market_rest.queued.iter().any(|item| item.wake_at <= now_ms) {
                         self.drain_market_queue(now_ms, out);
@@ -532,24 +526,22 @@ impl Engine {
                         self.finish_market_job(now_ms, job, Err(MarketQueryError::RateLimited), out);
                     }
                 }
-                category => match Rejection::kiwoom_call(&failure) {
-                    Some(rejection) => {
-                        self.reject(now_ms, key_id, rejection, out);
-                        self.finish_market_job(now_ms, job, Err(MarketQueryError::NotConnected), out);
+                CallRefusal::KeyRejected(rejection) => {
+                    self.reject(now_ms, key_id, rejection, out);
+                    self.finish_market_job(now_ms, job, Err(MarketQueryError::NotConnected), out);
+                }
+                CallRefusal::Refused(category) => {
+                    if job.cancelled {
+                        return;
                     }
-                    None => {
-                        if job.cancelled {
-                            return;
-                        }
-                        match job.state.on_kiwoom_error(now_ms, category, &mut self.market_rest.bars_cache) {
-                            JobStep::Done(res) => self.finish_market_job(now_ms, job, res, out),
-                            JobStep::Call(next_spec) => {
-                                job.resends = 0;
-                                self.dispatch_market_job(now_ms, job, next_spec, out);
-                            }
+                    match job.state.on_kiwoom_error(now_ms, category, &mut self.market_rest.bars_cache) {
+                        JobStep::Done(res) => self.finish_market_job(now_ms, job, res, out),
+                        JobStep::Call(next_spec) => {
+                            job.resends = 0;
+                            self.dispatch_market_job(now_ms, job, next_spec, out);
                         }
                     }
-                },
+                }
             },
             Ok(_) => {
                 if job.cancelled {

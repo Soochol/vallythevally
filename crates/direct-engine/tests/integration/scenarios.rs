@@ -321,6 +321,10 @@ fn a_sixth_order_in_the_same_second_waits_for_the_window_and_a_rate_reply_is_res
     }
     let last = rig.reply(call, HttpResult::Answered { status: 429, body: RATE_BODY.to_owned(), next_key: None, continues_without_key: false });
     assert_eq!(result_of(&last, &idem("r")), vec![&refused(GatewayErrorCode::RateLimited)]);
+    let next = rig.command(Command::PlaceOrder { key: idem("after"), command: place(1, 1), confirm_high_value: false });
+    assert!(http_calls(&next).is_empty(), "the last refusal also holds the window");
+    rig.now = rig.engine.next_wake_ms().expect("held order");
+    assert_eq!(http_calls(&rig.send(Input::Tick)).len(), 1);
 }
 
 #[test]

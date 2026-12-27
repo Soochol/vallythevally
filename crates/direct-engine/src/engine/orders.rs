@@ -13,12 +13,12 @@ use kis_core::account::{KisBuyingPage, KisOrderAck, kis_account_parts, kis_buyin
 use kis_core::api_id::KisTradingApiId;
 use kis_core::auth::rest_headers;
 use kis_core::classify::kis_code;
-use kis_core::error::{Category as KisCategory, judge_market as kis_judge_market};
+use kis_core::error::{Category as KisCategory, Failure as KisFailure, judge_market as kis_judge_market};
 use kis_core::order::{credit_buy_request as kis_credit_buy_request, place_request as kis_place_request};
 use kiwoom_core::account::{KiwoomBuyingPage, KiwoomOrderAck, kiwoom_buying_power, kiwoom_buying_power_body};
 use kiwoom_core::api_id::TradingApiId;
 use kiwoom_core::classify::kiwoom_code;
-use kiwoom_core::error::{Category, judge};
+use kiwoom_core::error::{Category, Failure, judge};
 use kiwoom_core::order::{credit_buy_request, place_request};
 use toss_core::account::parse_buying_power as toss_parse_buying_power;
 use toss_core::order::parse_order_ack as toss_parse_order_ack;
@@ -28,9 +28,9 @@ use crate::event::EngineEvent;
 
 use super::credit_sell::{BrokerRejection, CreditSellMode, CreditSellSpec};
 use super::key::{BuyingPowerState, Entry};
-use super::lifecycle::Rejection;
 use super::origin::Change;
 use super::reads::{KisReadKind, Purpose, Read, pages};
+use super::refusals::CallRefusal;
 use super::toss::{self, TossHttpOutcome, TossReadKind};
 use super::view::{as_duplicate, failed, unknown_outcome};
 use super::{Engine, MAX_UNSENT_MEMORY, ORDER_RATE_LIMIT_RESENDS, Pending};
@@ -64,6 +64,18 @@ pub(super) struct Outbound {
     pub(super) revoked: bool,
     pub(super) original: Option<OrderNo>,
     pub(super) credit_sell: Option<Box<CreditSellMode>>,
+}
+
+fn kiwoom_order_rejection(category: Category, failure: &Failure) -> BrokerRejection {
+    BrokerRejection {
+        code: kiwoom_code(category),
+        reason: failure.business_message().map(str::to_owned),
+        clear_business: matches!(category, Category::BusinessRejected | Category::InvalidRequest | Category::Unsupported | Category::SymbolMismatch),
+    }
+}
+
+fn kis_order_rejection(category: KisCategory, failure: &KisFailure) -> BrokerRejection {
+    BrokerRejection { code: kis_code(category), reason: failure.message().map(str::to_owned), clear_business: category == KisCategory::BusinessRejected }
 }
 
 impl Outbound {
@@ -463,28 +475,17 @@ impl Engine {
                     Some(order_no) => self.on_order_accepted(now_ms, sent, order_no, out),
                     None => self.credit_sell_unknown(now_ms, sent, unreadable, out),
                 },
-                Err(failure) => match failure.category() {
-                    Category::RateLimit if sent.resends < ORDER_RATE_LIMIT_RESENDS => {
-                        if let Some(entry) = self.keys.get_mut(&sent.key) {
-                            entry.windows.rate_limited(api.as_str(), now_ms);
-                            if let Some(allowance) = failure.rate_allowance() {
-                                entry.windows.set_limit(api.as_str(), allowance);
-                            }
-                        }
+                Err(failure) => match self.kiwoom_call_refused(now_ms, sent.key, api.as_str(), &failure) {
+                    CallRefusal::RateLimited if sent.resends < ORDER_RATE_LIMIT_RESENDS => {
                         sent.resends += 1;
                         self.send_order(now_ms, sent, out);
                     }
-                    Category::UpstreamDown => self.credit_sell_unknown(now_ms, sent, faulted(OrderBrokerFault::UpstreamDown), out),
-                    Category::Transient => self.credit_sell_unknown(now_ms, sent, faulted(OrderBrokerFault::Transient), out),
-                    Category::Protocol => self.credit_sell_unknown(now_ms, sent, faulted(OrderBrokerFault::Protocol), out),
-                    category => match Rejection::kiwoom_call(&failure) {
-                        Some(rejection) => self.credit_sell_auth_rejected(now_ms, sent, rejection, out),
-                        None => {
-                            let clear_business = matches!(category, Category::BusinessRejected | Category::InvalidRequest | Category::Unsupported | Category::SymbolMismatch);
-                            let rejection = BrokerRejection { code: kiwoom_code(category), reason: failure.business_message().map(str::to_owned), clear_business };
-                            self.handle_order_rejection(now_ms, sent, rejection, out);
-                        }
-                    },
+                    CallRefusal::RateLimited => self.handle_order_rejection(now_ms, sent, kiwoom_order_rejection(Category::RateLimit, &failure), out),
+                    CallRefusal::KeyRejected(rejection) => self.credit_sell_auth_rejected(now_ms, sent, rejection, out),
+                    CallRefusal::Refused(Category::UpstreamDown) => self.credit_sell_unknown(now_ms, sent, faulted(OrderBrokerFault::UpstreamDown), out),
+                    CallRefusal::Refused(Category::Transient) => self.credit_sell_unknown(now_ms, sent, faulted(OrderBrokerFault::Transient), out),
+                    CallRefusal::Refused(Category::Protocol) => self.credit_sell_unknown(now_ms, sent, faulted(OrderBrokerFault::Protocol), out),
+                    CallRefusal::Refused(category) => self.handle_order_rejection(now_ms, sent, kiwoom_order_rejection(category, &failure), out),
                 },
             },
             OutboundApi::Kis(_) => match kis_judge_market(status, &body) {
@@ -492,23 +493,16 @@ impl Engine {
                     Some(order_no) => self.on_order_accepted(now_ms, sent, order_no, out),
                     None => self.credit_sell_unknown(now_ms, sent, unreadable, out),
                 },
-                Some(failure) => match failure.category() {
-                    KisCategory::RateLimited if sent.resends < ORDER_RATE_LIMIT_RESENDS => {
-                        if let Some(entry) = self.keys.get_mut(&sent.key) {
-                            entry.windows.rate_limited(KIS_WINDOW, now_ms);
-                        }
+                Some(failure) => match self.kis_call_refused(now_ms, sent.key, failure.category()) {
+                    CallRefusal::RateLimited if sent.resends < ORDER_RATE_LIMIT_RESENDS => {
                         sent.resends += 1;
                         self.send_order(now_ms, sent, out);
                     }
-                    KisCategory::Transient => self.credit_sell_unknown(now_ms, sent, faulted(OrderBrokerFault::Transient), out),
-                    KisCategory::Unknown => self.credit_sell_unknown(now_ms, sent, faulted(OrderBrokerFault::Unclassified), out),
-                    category => match Rejection::kis_call(category) {
-                        Some(rejection) => self.credit_sell_auth_rejected(now_ms, sent, rejection, out),
-                        None => {
-                            let rejection = BrokerRejection { code: kis_code(category), reason: failure.message().map(str::to_owned), clear_business: category == KisCategory::BusinessRejected };
-                            self.handle_order_rejection(now_ms, sent, rejection, out);
-                        }
-                    },
+                    CallRefusal::RateLimited => self.handle_order_rejection(now_ms, sent, kis_order_rejection(KisCategory::RateLimited, &failure), out),
+                    CallRefusal::KeyRejected(rejection) => self.credit_sell_auth_rejected(now_ms, sent, rejection, out),
+                    CallRefusal::Refused(KisCategory::Transient) => self.credit_sell_unknown(now_ms, sent, faulted(OrderBrokerFault::Transient), out),
+                    CallRefusal::Refused(KisCategory::Unknown) => self.credit_sell_unknown(now_ms, sent, faulted(OrderBrokerFault::Unclassified), out),
+                    CallRefusal::Refused(category) => self.handle_order_rejection(now_ms, sent, kis_order_rejection(category, &failure), out),
                 },
             },
             OutboundApi::Toss { .. } => {
