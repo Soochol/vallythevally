@@ -54,6 +54,66 @@ impl Materials {
     }
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct BarColumns<'a> {
+    pub t: &'a [f64],
+    pub open: &'a [f64],
+    pub high: &'a [f64],
+    pub low: &'a [f64],
+    pub close: &'a [f64],
+    pub volume: &'a [f64],
+    pub value: &'a [f64],
+    pub materials: &'a [(SeriesField, &'a [f64])],
+}
+
+impl BarColumns<'_> {
+    pub fn bar(&self, i: usize) -> Bar {
+        let materials = self.materials.iter().fold(Materials::default(), |held, (field, column)| held.with(*field, column[i]));
+        Bar { t: self.t[i], open: self.open[i], high: self.high[i], low: self.low[i], close: self.close[i], volume: self.volume[i], value: self.value[i], materials }
+    }
+
+    pub fn checked(self) -> Result<Self, ExecError> {
+        let expected = self.t.len();
+        let columns = [("open", self.open), ("high", self.high), ("low", self.low), ("close", self.close), ("volume", self.volume), ("value", self.value)];
+        match columns.into_iter().chain(self.materials.iter().map(|&(field, column)| (field.name(), column))).find(|(_, column)| column.len() != expected) {
+            Some((field, column)) => Err(ExecError::LengthMismatch { field, len: column.len(), expected }),
+            None => Ok(self),
+        }
+    }
+
+    fn acceptable(&self) -> bool {
+        let finite = |column: &[f64]| column.iter().fold(true, |all, v| all & v.is_finite());
+        let ascending = self.t.iter().zip(self.t.iter().skip(1)).fold(true, |all, (earlier, later)| all & (earlier < later));
+        ascending && [self.t, self.open, self.high, self.low, self.close, self.volume].into_iter().all(finite) && self.value.iter().fold(true, |all, v| all & !v.is_infinite())
+    }
+}
+
+pub trait ChartBars {
+    fn record(self, tape: &mut Tape) -> Result<(), RunError>;
+}
+
+impl<I: IntoIterator<Item = Bar>> ChartBars for I {
+    fn record(self, tape: &mut Tape) -> Result<(), RunError> {
+        let bars = self.into_iter();
+        tape.reserve(bars.size_hint().0);
+        for bar in bars {
+            tape.push_next(&bar)?;
+        }
+        Ok(())
+    }
+}
+
+impl ChartBars for BarColumns<'_> {
+    fn record(self, tape: &mut Tape) -> Result<(), RunError> {
+        self.checked().map_err(RunError::Exec)?;
+        if tape.len() > 0 || !self.acceptable() {
+            return (0..self.t.len()).map(|i| self.bar(i)).record(tape);
+        }
+        tape.take_columns(&self);
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum RunError {
     Exec(ExecError),
@@ -100,6 +160,17 @@ enum State {
     Study(k::Study, [Option<ExprId>; 2]),
 }
 
+impl State {
+    fn shared(&self) -> State {
+        match self {
+            State::Convergence(convergence) => State::Convergence(convergence.clone()),
+            State::Stochastic(stochastic) => State::Stochastic(stochastic.clone()),
+            State::Study(study, inputs) => State::Study(study.shared(), *inputs),
+            _ => unreachable!("함께 계산하는 함수의 상태만 나눈다"),
+        }
+    }
+}
+
 #[derive(Debug)]
 struct Cell {
     id: ExprId,
@@ -115,7 +186,7 @@ enum Extra {
 }
 
 #[derive(Debug, Default)]
-struct Tape {
+pub struct Tape {
     open: Vec<f64>,
     high: Vec<f64>,
     low: Vec<f64>,
@@ -186,15 +257,15 @@ pub struct IndicatorRun {
 }
 
 impl IndicatorRun {
-    pub fn new(indicator: Indicator, params: &[f64], bars: impl IntoIterator<Item = Bar>) -> Result<Self, RunError> {
+    pub fn new(indicator: Indicator, params: &[f64], bars: impl ChartBars) -> Result<Self, RunError> {
         Self::with_frames(indicator, params, ChartBase::Day, Vec::new(), bars)
     }
 
-    pub fn with_frames(indicator: Indicator, params: &[f64], base: ChartBase, frames: Vec<ChartFrame>, bars: impl IntoIterator<Item = Bar>) -> Result<Self, RunError> {
+    pub fn with_frames(indicator: Indicator, params: &[f64], base: ChartBase, frames: Vec<ChartFrame>, bars: impl ChartBars) -> Result<Self, RunError> {
         Self::computing(indicator.outputs(), Arc::new(indicator), params, base, frames, bars)
     }
 
-    pub(crate) fn computing(outputs: Vec<ExprId>, indicator: Arc<Indicator>, params: &[f64], base: ChartBase, frames: Vec<ChartFrame>, bars: impl IntoIterator<Item = Bar>) -> Result<Self, RunError> {
+    pub(crate) fn computing(outputs: Vec<ExprId>, indicator: Arc<Indicator>, params: &[f64], base: ChartBase, frames: Vec<ChartFrame>, bars: impl ChartBars) -> Result<Self, RunError> {
         let used = reachable(&indicator.graph, outputs.iter().copied());
         let params = indicator.params.iter().enumerate().map(|(i, p)| params.get(i).copied().unwrap_or(p.default)).collect();
         let script = Script { indicator, params };
@@ -220,9 +291,7 @@ impl IndicatorRun {
         let clocked = reads.iter().any(|read| matches!(read.align, Align::Closed(_) | Align::Same));
         let dated = reads.iter().any(|read| matches!(read.align, Align::Finished(_))) || order.iter().any(|&id| matches!(graph.node(id), Node::Call(Builtin::CumDay, _)));
         let mut tape = script.tape(&order, dated.then(Vec::new), clocked);
-        for bar in bars {
-            tape.push_next(&bar)?;
-        }
+        bars.record(&mut tape)?;
         let mut cells = script.cells(&order).map_err(RunError::Exec)?;
         script.settle(&mut cells, &mut tape, Below { base, reads: &reads });
         Ok(IndicatorRun { track: Track::new(&script, tape, cells), script, base, reads, outputs })
@@ -389,11 +458,11 @@ pub struct IndicatorTrace {
 }
 
 impl IndicatorTrace {
-    pub fn new(indicator: Indicator, params: &[f64], bars: impl IntoIterator<Item = Bar>) -> Result<Self, RunError> {
+    pub fn new(indicator: Indicator, params: &[f64], bars: impl ChartBars) -> Result<Self, RunError> {
         Self::with_frames(indicator, params, ChartBase::Day, Vec::new(), bars)
     }
 
-    pub fn with_frames(indicator: Indicator, params: &[f64], base: ChartBase, frames: Vec<ChartFrame>, bars: impl IntoIterator<Item = Bar>) -> Result<Self, RunError> {
+    pub fn with_frames(indicator: Indicator, params: &[f64], base: ChartBase, frames: Vec<ChartFrame>, bars: impl ChartBars) -> Result<Self, RunError> {
         let values = indicator.steps.iter().map(|s| s.value).collect();
         IndicatorRun::computing(values, Arc::new(indicator), params, base, frames, bars).map(|run| IndicatorTrace { run })
     }
@@ -464,6 +533,41 @@ impl Tape {
         Ok(())
     }
 
+    fn reserve(&mut self, more: usize) {
+        for column in [&mut self.open, &mut self.high, &mut self.low, &mut self.close, &mut self.volume, &mut self.value] {
+            column.reserve(more);
+        }
+        if let Some(days) = &mut self.days {
+            days.reserve(more);
+        }
+        for (_, column) in &mut self.extras {
+            column.reserve(more);
+        }
+    }
+
+    fn take_columns(&mut self, bars: &BarColumns) {
+        self.last_t = bars.t.last().copied();
+        self.open.extend_from_slice(bars.open);
+        self.high.extend_from_slice(bars.high);
+        self.low.extend_from_slice(bars.low);
+        self.close.extend_from_slice(bars.close);
+        self.volume.extend_from_slice(bars.volume);
+        self.value.extend(bars.value.iter().zip(bars.close).zip(bars.volume).map(|((&value, &close), &volume)| if value.is_nan() { close * volume } else { value }));
+        if let Some(days) = &mut self.days {
+            days.extend(bars.t.iter().map(|&t| calendar::day_number(t)));
+        }
+        for (held, column) in &mut self.extras {
+            match *held {
+                Extra::Start => column.extend_from_slice(bars.t),
+                Extra::Field(SeriesField::Time) => column.extend(bars.t.iter().map(|&t| calendar::kst_clock(t))),
+                Extra::Field(field) => match bars.materials.iter().rev().find(|(given, _)| *given == field) {
+                    Some((_, values)) => column.extend_from_slice(values),
+                    None => column.resize(bars.t.len(), f64::NAN),
+                },
+            }
+        }
+    }
+
     fn truncate(&mut self, len: usize) {
         for column in [&mut self.open, &mut self.high, &mut self.low, &mut self.close, &mut self.volume, &mut self.value] {
             column.truncate(len);
@@ -521,6 +625,7 @@ impl Script {
         let clocked = !matches!(feed, Feed::Period(period) if !period.is_minute());
         let settled = bars.len() - usize::from(forming);
         let mut tape = self.tape(order, clocked.then(Vec::new), clocked);
+        tape.reserve(settled);
         for bar in &bars[..settled] {
             tape.push_next(bar)?;
         }
@@ -553,22 +658,82 @@ impl Script {
     }
 
     fn settle(&self, cells: &mut [Cell], tape: &mut Tape, below: Below) {
-        for cell in cells {
-            if let Node::Series(field) | Node::SeriesIn(field, _) = self.indicator.graph.node(cell.id) {
-                tape.columns[cell.id.index()] = tape.series(*field).to_vec();
+        let mut settled = vec![false; cells.len()];
+        for at in 0..cells.len() {
+            if settled[at] {
                 continue;
             }
-            let len = tape.len();
-            if let Some(values) = self.column(tape, cell.id) {
-                tape.columns[cell.id.index()] = values;
+            let (cell, later) = cells[at..].split_first_mut().expect("`at`은 칸 안에 있다");
+            let Some((builtin, args)) = self.stateful(cell) else {
+                tape.columns[cell.id.index()] = self.column(tape, below, cell.id);
                 continue;
-            }
-            tape.columns[cell.id.index()].reserve(len);
-            for t in 0..len {
-                let v = self.step(tape, below, cell.id, t, &mut cell.state, &mut cell.fast, &mut cell.slow);
-                tape.columns[cell.id.index()].push(v);
+            };
+            let together = self.indicator.graph.computed_with(cell.id);
+            let together: Vec<(Builtin, usize)> = together.into_iter().filter_map(|(other, id)| Some((other, later.iter().position(|cell| cell.id == id)?))).collect();
+            let wanted: Vec<Builtin> = std::iter::once(builtin).chain(together.iter().map(|&(other, _)| other)).collect();
+            let mut lines = self.lines(tape, args, cell, &wanted).into_iter().map(|(_, values)| values);
+            tape.columns[cell.id.index()] = lines.next().expect("바라는 함수마다 선 하나를 낸다");
+            for ((_, ahead), values) in together.into_iter().zip(lines) {
+                let id = later[ahead].id;
+                tape.columns[id.index()] = values;
+                later[ahead] = Cell { id, state: cell.state.shared(), fast: cell.fast.clone(), slow: cell.slow.clone() };
+                settled[at + 1 + ahead] = true;
             }
         }
+    }
+
+    fn stateful(&self, cell: &Cell) -> Option<(Builtin, &[ExprId])> {
+        match (self.indicator.graph.node(cell.id), &cell.state) {
+            (_, State::Stateless | State::Carried) => None,
+            (Node::Call(builtin, args), _) => Some((*builtin, args)),
+            _ => None,
+        }
+    }
+
+    fn lines(&self, tape: &Tape, args: &[ExprId], cell: &mut Cell, wanted: &[Builtin]) -> k::Lines {
+        let builtin = wanted[0];
+        let x = args.first().map_or(&[] as &[f64], |id| tape.columns[id.index()].as_slice());
+        let (high, low, close) = (tape.high.as_slice(), tape.low.as_slice(), tape.close.as_slice());
+        let (fast, slow) = (&mut cell.fast, &mut cell.slow);
+        let values = match &mut cell.state {
+            State::Stateless | State::Carried => unreachable!("상태 있는 함수만 들어온다"),
+            State::Lag(n) => match builtin {
+                Builtin::Shift => k::shift(x, *n),
+                Builtin::Momentum | Builtin::Change => k::change(x, *n),
+                _ => k::pct_change(x, *n),
+            },
+            State::Rolling(rolling) if builtin == Builtin::Sum => rolling.sums(x),
+            State::Rolling(rolling) => rolling.means(x),
+            State::Weighted(weighted) => weighted.whole(x),
+            State::Deviation(deviation) => deviation.whole(x),
+            State::Bands(mean, deviation) => {
+                let (middle, spread) = (mean.means(x), deviation.whole(x));
+                let widened = |side: fn(f64, f64) -> f64| middle.iter().zip(&tape.columns[args[2].index()]).zip(&spread).map(|((&middle, &width), &spread)| side(middle, width * spread)).collect();
+                match builtin {
+                    Builtin::BbUpper => widened(|middle, reach| middle + reach),
+                    Builtin::BbLower => widened(|middle, reach| middle - reach),
+                    _ => middle,
+                }
+            }
+            State::Extreme(extreme) => extreme.whole(x),
+            State::Recursive(recursive) if builtin == Builtin::Atr => recursive.whole(&k::true_range(high, low, close)),
+            State::Recursive(recursive) => recursive.whole(x),
+            State::Strength(strength) => strength.whole(x),
+            State::Convergence(convergence) => return convergence.whole(x, wanted),
+            State::Stochastic(stochastic) => return stochastic.whole(high, low, close, fast, slow, wanted),
+            State::Midpoint(midpoint) => midpoint.whole(high, low),
+            State::Midpoints(conversion, base) => k::halfway(conversion.whole(high, low), &base.whole(high, low)),
+            State::Streak(streak) => streak.whole(x, number),
+            State::Tally(tally) => tally.whole(x, truth),
+            State::Since(since) => x.iter().enumerate().map(|(t, &holds)| since.step(truth(holds), t)).collect(),
+            State::Running(running) => x.iter().map(|&v| running.step(v)).collect(),
+            State::Study(study, [a, b]) => {
+                let input = |id: Option<ExprId>| id.map_or(&[] as &[f64], |id| tape.columns[id.index()].as_slice());
+                let feed = k::Feed { open: &tape.open, high, low, close, volume: &tape.volume, days: tape.days.as_deref(), a: input(*a), b: input(*b) };
+                return study.whole(builtin, &feed, fast, slow, wanted);
+            }
+        };
+        vec![(builtin, values)]
     }
 
     fn scalars(&self, order: &[ExprId]) -> Vec<f64> {
@@ -584,11 +749,24 @@ impl Script {
         scalars
     }
 
-    fn column(&self, tape: &Tape, id: ExprId) -> Option<Vec<f64>> {
+    fn column(&self, tape: &Tape, below: Below, id: ExprId) -> Vec<f64> {
         let graph = &self.indicator.graph;
         let len = tape.len();
-        let of = |child: ExprId| Lane::Many(tape.columns[child.index()].as_slice());
-        Some(match graph.node(id) {
+        if !graph.ty(id).is_series() {
+            return vec![self.pointwise(id, |child| tape.columns[child.index()].first().copied().unwrap_or(f64::NAN)).expect("봉마다 달라지지 않는 값은 식으로만 나온다"); len];
+        }
+        let of = |child: ExprId| match tape.columns[child.index()].as_slice() {
+            [first, ..] if !graph.ty(child).is_series() => Lane::Scalar(*first),
+            values => Lane::Many(values),
+        };
+        match graph.node(id) {
+            Node::Series(field) | Node::SeriesIn(field, _) => tape.series(*field).to_vec(),
+            Node::Read(feed, inner) => {
+                let missing = if graph.ty(id).is_boolean() { 0.0 } else { f64::NAN };
+                let Some(read) = below.reads.iter().find(|read| read.feed == *feed) else { return vec![missing; len] };
+                let values = &read.track.tape.columns[inner.index()];
+                (0..len).map(|t| read.visible(below.base, tape, t).map_or(missing, |at| values[at])).collect()
+            }
             Node::Arith(op, a, b) => arith_column(*op, of(*a), of(*b), len),
             Node::Compare(op, a, b) if graph.ty(*a).is_boolean() => {
                 let equal = *op == CompareOp::Eq;
@@ -607,6 +785,14 @@ impl Script {
                 let (test, then, otherwise) = (&tape.columns[test.index()][..len], &tape.columns[then.index()][..len], &tape.columns[otherwise.index()][..len]);
                 test.iter().zip(then).zip(otherwise).map(|((&test, &then), &otherwise)| if truth(test) { then } else { otherwise }).collect()
             }
+            Node::Call(Builtin::TrueRange, _) => k::true_range(&tape.high, &tape.low, &tape.close),
+            Node::Call(builtin @ (Builtin::CrossUp | Builtin::CrossDown), args) => k::cross(&tape.columns[args[0].index()], &tape.columns[args[1].index()], *builtin == Builtin::CrossUp, number),
+            Node::Call(Builtin::Abs, args) => each(of(args[0]), len, f64::abs),
+            Node::Call(Builtin::Log, args) => each(of(args[0]), len, k::log),
+            Node::Call(Builtin::Sqrt, args) => each(of(args[0]), len, k::sqrt),
+            Node::Call(Builtin::Min, args) => zipped(of(args[0]), of(args[1]), len, k::nan_min),
+            Node::Call(Builtin::Max, args) => zipped(of(args[0]), of(args[1]), len, k::nan_max),
+            Node::Call(Builtin::Round, args) => zipped(of(args[0]), of(args[1]), len, k::round),
             Node::Call(Builtin::Defined, args) => each(of(args[0]), len, |a: f64| number(!a.is_nan())),
             Node::Each(x, _) => tape.columns[x.index()][..len].to_vec(),
             Node::Slot(fold, at) => tape.columns[fold.index()].iter().skip(usize::from(*at)).step_by(self.width(*fold)).copied().collect(),
@@ -618,8 +804,9 @@ impl Script {
                     Folded::Flags(values) => values.into_iter().map(number).collect(),
                 }
             }
-            _ => return None,
-        })
+            Node::Call(..) => unreachable!("상태 있는 함수는 lines가 낸다"),
+            Node::Number(_) | Node::Bool(_) | Node::Param(_) | Node::Held(..) => unreachable!("봉마다 달라지는 마디만 남는다"),
+        }
     }
 
     #[inline(never)]
@@ -780,14 +967,7 @@ impl Script {
                 recursive.step(v)
             }
             State::Strength(strength) => strength.step(column(0)[t]),
-            State::Convergence(convergence) => {
-                let at = convergence.step(column(0)[t]);
-                match builtin {
-                    Builtin::Macd => at.line,
-                    Builtin::MacdSignal => at.signal,
-                    _ => at.hist,
-                }
-            }
+            State::Convergence(convergence) => convergence.step(column(0)[t]).line(builtin),
             State::Stochastic(stochastic) => {
                 let (slow_k, slow_d) = stochastic.step(&tape.high, &tape.low, &tape.close, fast, slow, t);
                 if builtin == Builtin::StochK { slow_k } else { slow_d }

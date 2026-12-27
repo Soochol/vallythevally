@@ -486,6 +486,16 @@ impl Builtin {
         matches!(self, Builtin::Cum | Builtin::CumDay | Builtin::Since | Builtin::Poc | Builtin::VaHigh | Builtin::VaLow | Builtin::Supertrend | Builtin::SupertrendUp | Builtin::Psar)
     }
 
+    pub(crate) fn computed_together(self) -> &'static [Builtin] {
+        const TOGETHER: [&[Builtin]; 4] = [
+            &[Builtin::Macd, Builtin::MacdSignal, Builtin::MacdHist],
+            &[Builtin::StochK, Builtin::StochD],
+            &[Builtin::Adx, Builtin::DiPlus, Builtin::DiMinus],
+            &[Builtin::Poc, Builtin::VaHigh, Builtin::VaLow],
+        ];
+        TOGETHER.into_iter().find(|group| group.contains(&self)).unwrap_or_default()
+    }
+
     pub(crate) fn operands(self, args: &[ExprId]) -> Operands {
         let mut operands = Operands::default();
         let mut factors = 0;

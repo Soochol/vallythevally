@@ -7,21 +7,11 @@ use script::exec::{self, ExecError};
 use script::program::Period;
 use script::graph::Ticker;
 use script::screening::{Comparison, Judge, JudgeError, Operand, Output, OutputKind, Rule, Test};
+pub use script::stream::BarColumns as Columns;
 use script::stream::{Bar, ChartFrame, IndicatorRun, IndicatorTrace, Materials};
 use serde_json::{Value, json};
 
 const FRAME_COLUMNS: usize = 7;
-
-pub struct Columns<'a> {
-    pub t: &'a [f64],
-    pub open: &'a [f64],
-    pub high: &'a [f64],
-    pub low: &'a [f64],
-    pub close: &'a [f64],
-    pub volume: &'a [f64],
-    pub value: &'a [f64],
-    pub materials: &'a [(SeriesField, &'a [f64])],
-}
 
 pub struct Run {
     run: IndicatorRun,
@@ -134,9 +124,9 @@ pub fn judge(source: &str, rule: &str, keys: &[String], values: &[f64]) -> Resul
 
 pub fn matches(source: &str, rule: &str, keys: &[String], values: &[f64], c: &Columns) -> Result<Vec<bool>, String> {
     let judge = judge(source, rule, keys, values)?.map_err(|e| e.to_string())?;
-    let checked: Vec<Bar> = bars(c)?.collect();
-    let value: Vec<f64> = checked.iter().map(|bar| if bar.value.is_nan() { bar.close * bar.volume } else { bar.value }).collect();
-    let days: Vec<u32> = checked.iter().map(|bar| day_number(bar.t)).collect();
+    let c = c.checked().map_err(|e| e.to_string())?;
+    let value: Vec<f64> = c.value.iter().zip(c.close).zip(c.volume).map(|((&value, &close), &volume)| if value.is_nan() { close * volume } else { value }).collect();
+    let days: Vec<u32> = c.t.iter().map(|&t| day_number(t)).collect();
     let columns = exec::Bars::new(c.open, c.high, c.low, c.close, c.volume, &value).and_then(|columns| columns.with_days(&days)).map_err(|e| e.to_string())?;
     Ok(judge.column(columns))
 }
@@ -146,7 +136,7 @@ pub struct Trace(IndicatorTrace);
 impl Trace {
     pub fn new(source: &str, keys: &[String], values: &[f64], columns: &Columns, base: ChartBase, frames: Vec<ChartFrame>) -> Result<Trace, String> {
         let (indicator, params) = compiled(source, keys, values)?;
-        IndicatorTrace::with_frames(indicator, &params, base, frames, bars(columns)?).map(Trace).map_err(|e| e.to_string())
+        IndicatorTrace::with_frames(indicator, &params, base, frames, *columns).map(Trace).map_err(|e| e.to_string())
     }
 
     pub fn steps(&self) -> Value {
@@ -158,21 +148,10 @@ impl Trace {
     }
 }
 
-fn bars<'a>(c: &'a Columns) -> Result<impl Iterator<Item = Bar> + 'a, String> {
-    let total = c.t.len();
-    let columns = [("open", c.open.len()), ("high", c.high.len()), ("low", c.low.len()), ("close", c.close.len()), ("volume", c.volume.len()), ("value", c.value.len())];
-    for (name, len) in columns.into_iter().chain(c.materials.iter().map(|(field, column)| (field.name(), column.len()))) {
-        if len != total {
-            return Err(ExecError::LengthMismatch { field: name, len, expected: total }.to_string());
-        }
-    }
-    Ok((0..total).map(move |i| Bar { t: c.t[i], open: c.open[i], high: c.high[i], low: c.low[i], close: c.close[i], volume: c.volume[i], value: c.value[i], materials: c.materials.iter().fold(Materials::default(), |held, (field, column)| held.with(*field, column[i])) }))
-}
-
 impl Run {
     pub fn new(source: &str, keys: &[String], values: &[f64], columns: &Columns, base: ChartBase, frames: Vec<ChartFrame>) -> Result<Run, String> {
         let (indicator, params) = compiled(source, keys, values)?;
-        let run = IndicatorRun::with_frames(indicator, &params, base, frames, bars(columns)?).map_err(|e| e.to_string())?;
+        let run = IndicatorRun::with_frames(indicator, &params, base, frames, *columns).map_err(|e| e.to_string())?;
         Ok(Run { run, fields: columns.materials.iter().map(|(field, _)| *field).collect() })
     }
 
