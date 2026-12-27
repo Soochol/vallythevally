@@ -22,6 +22,20 @@ import { computeHistoryQueryRange, todayKstIso } from "./journalEngine";
 import { JournalPage } from "./JournalPage";
 import { JOURNAL_TF_STORAGE_KEY, loadJournalTf, useJournalStore } from "./journalStore";
 
+const chartHighlight = vi.hoisted(() => ({ orderNo: null as string | null }));
+
+vi.mock("./JournalCandleChart", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./JournalCandleChart")>();
+  const { createElement } = await import("react");
+  return {
+    ...actual,
+    JournalCandleChart: (props: Parameters<typeof actual.JournalCandleChart>[0]) => {
+      chartHighlight.orderNo = props.highlightFill?.orderNo ?? null;
+      return createElement(actual.JournalCandleChart, props);
+    },
+  };
+});
+
 vi.mock("lightweight-charts", async (importOriginal) => {
   const actual = await importOriginal<typeof import("lightweight-charts")>();
   return {
@@ -622,6 +636,70 @@ describe("받은 만큼 보이는 매매 복기", () => {
       expect((await screen.findAllByRole("button", { name: /다시 시도/ })).length).toBeGreaterThan(0);
       expect(screen.queryByRole("status", { name: RECEIVING })).toBeNull();
       expect(screen.queryByText(NO_TRADES)).toBeNull();
+    });
+  });
+
+  describe("체결 행 강조", () => {
+    async function openSamsung(phone: boolean) {
+      const page = open(phone);
+      await page.answerAll({ [TODAY]: SAMSUNG });
+      const findTrade = (name: string, code: string) =>
+        phone
+          ? within(screen.getByTestId("phone-journal-trade-list")).findByText(name)
+          : screen.findByTestId(`journal-trade-row-${code}`);
+      fireEvent.click(await findTrade("삼성전자", "005930"));
+      const fillRows = () => Array.from(document.querySelectorAll(phone ? ".phone-jrn-fills-table tbody tr" : ".jrn-fills tbody tr"));
+      await waitFor(() => expect(fillRows()).toHaveLength(2));
+      const highlighted = () => fillRows().map((row) => row.getAttribute(phone ? "aria-selected" : "data-fill-highlighted") === "true");
+      const charted = () => chartHighlight.orderNo;
+      const point = (index: number) => (phone ? fireEvent.click(fillRows()[index]!) : fireEvent.mouseEnter(fillRows()[index]!));
+      const receiveAgain = async (executions: readonly TradingExecution[]) => {
+        act(() => void page.view.client.invalidateQueries({ queryKey: TRADING_EXECUTION_HISTORY_QUERY_KEY }));
+        await (await page.next(TODAY)).answer(executions);
+        await findTrade("NAVER", "035420");
+      };
+      return { ...page, fillRows, highlighted, charted, point, receiveAgain };
+    }
+
+    const MORE = [...SAMSUNG, fill("B2", "035420", "NAVER", "buy", 200_000, "10:00:00"), fill("S2", "035420", "NAVER", "sell", 210_000, "11:00:00")];
+
+    test.each([
+      ["데스크톱", false],
+      ["휴대폰", true],
+    ] as const)("자료가 새 객체로 다시 만들어져도 표와 차트의 강조가 남는다(%s)", async (_layout, phone) => {
+      const { highlighted, charted, point, receiveAgain } = await openSamsung(phone);
+      point(1);
+      expect(highlighted()).toEqual([false, true]);
+      expect(charted()).toBe("S1");
+
+      await receiveAgain(MORE);
+
+      expect(highlighted()).toEqual([false, true]);
+      expect(charted()).toBe("S1");
+    });
+
+    test("마우스가 표를 벗어나면 강조가 풀린다", async () => {
+      const { highlighted, charted, point } = await openSamsung(false);
+      point(0);
+      expect(highlighted()).toEqual([true, false]);
+
+      fireEvent.mouseLeave(document.querySelector(".jrn-fills")!);
+
+      expect(highlighted()).toEqual([false, false]);
+      expect(charted()).toBeNull();
+    });
+
+    test("다른 거래를 고르면 강조가 풀리고 돌아와도 남지 않는다", async () => {
+      const { highlighted, charted, point, receiveAgain } = await openSamsung(false);
+      await receiveAgain(MORE);
+      point(0);
+      expect(highlighted()).toEqual([true, false]);
+
+      fireEvent.click(await screen.findByTestId("journal-trade-row-035420"));
+      expect(charted()).toBeNull();
+      fireEvent.click(screen.getByTestId("journal-trade-row-005930"));
+
+      expect(highlighted()).toEqual([false, false]);
     });
   });
 
