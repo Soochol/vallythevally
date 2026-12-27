@@ -4,6 +4,7 @@ import type { IndicatorSpec, Validate } from "../../chart/indicators/kinds";
 import { loadValidator } from "../../chart/indicators/validate";
 import type { WindowId } from "../../layout/kinds";
 import { REOPEN_CODE_KEY, useCustomIndicatorPanel, type CustomCodeTarget } from "../../stores/customIndicatorPanel";
+import { keepLastCode } from "../../persist/lastCode";
 import { holdCodeSheet } from "../../stores/customIndicatorStage";
 import { ensureCustomIndicators, MAX_CUSTOM_INDICATORS, removeEntry, saveEntry, useCustomIndicators, type LibraryEntry } from "../../stores/customIndicators";
 import { chartWindows, useLayoutStore } from "../../stores/layout";
@@ -237,9 +238,19 @@ function SessionLoadMenu({ session, anchor, menu, onMenu }: SessionLoadMenuProps
   );
 }
 
+function rememberCode({ target, snapshot }: PanelSession): void {
+  const { stage, id } = snapshot().panel;
+  if (stage === "fresh") return;
+  if (stage !== "original") return keepLastCode({ kind: "mine", indicatorId: id });
+  if (target.kind !== "builtin") return;
+  const config = chartOf(target.cellId)?.chartSettings.indicators.find((held) => held.id === target.configId);
+  if (config) keepLastCode({ kind: "builtin", configId: config.id, indicator: config.spec.kind });
+}
+
 function SessionEditor({ session, language, menu, onMenu }: SessionEditorProps) {
   const { panel, save } = useSyncExternalStore(session.subscribe, session.snapshot);
   const { cellId } = session.target;
+  useEffect(() => rememberCode(session), [session, panel.stage, panel.id]);
   useLayoutStore((s) => chartWindows(s.layout).find((chart) => chart.id === cellId)?.chartSettings);
   const preview = useIndicatorPreview((s) => (s.current?.cellId === cellId ? s.current.preview : null));
   const entry = useCustomIndicators((s) => s.entries.find((held) => held.id === panel.id));

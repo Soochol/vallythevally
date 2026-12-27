@@ -71,7 +71,7 @@ async function dragBy(page: Page, handle: Locator, dx: number): Promise<void> {
   await page.mouse.up();
 }
 
-test("코드 판은 상단 바 아래에서 화면을 차트와 반씩 채우고 작업 영역의 배치는 바꾸지 않는다", async ({ page, scenario }) => {
+test("코드 판은 상단 바 아래에서 옆 막대를 뺀 화면을 차트와 반씩 채우고 작업 영역의 배치는 바꾸지 않는다", async ({ page, scenario }) => {
   library(scenario);
   await open(page);
   const workspace = page.getByRole("main", { name: "작업 영역" });
@@ -83,7 +83,7 @@ test("코드 판은 상단 바 아래에서 화면을 차트와 반씩 채우고
     await expect.poll(async () => {
       const [stage, sheet] = [await boxOf(page.locator("[data-code-stage]")), await boxOf(panel(page))];
       return { stage: stage.x, gap: sheet.x - (stage.x + stage.width), half: Math.abs(stage.width - sheet.width) <= 1, right: sheet.x + sheet.width, top: sheet.y === stage.y && sheet.y > 30 };
-    }).toEqual({ stage: 8, gap: 8, half: true, right: width - 8, top: true });
+    }).toEqual({ stage: 8, gap: 8, half: true, right: width - 56, top: true });
   }
   await page.setViewportSize({ width: 1600, height: 900 });
   await expect.poll(async () => await boxOf(workspace)).toEqual(before);

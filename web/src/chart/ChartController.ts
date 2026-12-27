@@ -921,6 +921,13 @@ export class ChartController {
     this.clearPointedBar();
   };
 
+  releasePointer(): void {
+    if (!this.hovered) return;
+    this.setHovered(false);
+    this.clearPointedBar();
+    this.chart.clearCrosshairPosition();
+  }
+
   private isChartControlTarget(event: PointerEvent): boolean {
     for (const target of event.composedPath()) {
       if (target instanceof Element && target.matches("[data-chart-control], button, a, input, select, textarea")) {

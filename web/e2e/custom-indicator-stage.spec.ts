@@ -2,6 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import type { CustomIndicator } from "../src/api/generated/CustomIndicator";
 import { cell, DEFAULT_LAYOUT_ID, expect, expectSaved, openChart, saveLayout, test, type Scenario } from "./harness";
 import { addDialog, legendCard, openAdd } from "./indicator-ui";
+import { layoutTrigger } from "./workspace-overview";
 
 const panel = (page: Page) => page.getByRole("complementary", { name: "지표 코드 판" });
 const code = (page: Page) => panel(page).getByRole("textbox", { name: "지표 코드" });
@@ -82,9 +83,9 @@ for (const mode of ["dock", "canvas"] as const) {
   });
 }
 
-for (const [name, dock] of [
-  ["보이지 않던 탭의", { root: { kind: "split", dir: "row", ratio: 0.5, first: { kind: "group", id: "g1", tabs: ["watchlist", "cell-0"], active: "watchlist" }, second: { kind: "group", id: "g2", tabs: ["screener"], active: "screener" } }, floats: [] }],
-  ["뜬 창의", { root: { kind: "split", dir: "row", ratio: 0.5, first: { kind: "group", id: "g1", tabs: ["watchlist"], active: "watchlist" }, second: { kind: "group", id: "g2", tabs: ["screener"], active: "screener" } }, floats: [{ window: "cell-0", rect: { x: 0.45, y: 0.12, w: 0.4, h: 0.5 } }] }],
+for (const [name, shown, dock] of [
+  ["보이지 않던 탭의", false, { root: { kind: "split", dir: "row", ratio: 0.5, first: { kind: "group", id: "g1", tabs: ["watchlist", "cell-0"], active: "watchlist" }, second: { kind: "group", id: "g2", tabs: ["screener"], active: "screener" } }, floats: [] }],
+  ["뜬 창의", true, { root: { kind: "split", dir: "row", ratio: 0.5, first: { kind: "group", id: "g1", tabs: ["watchlist"], active: "watchlist" }, second: { kind: "group", id: "g2", tabs: ["screener"], active: "screener" } }, floats: [{ window: "cell-0", rect: { x: 0.45, y: 0.12, w: 0.4, h: 0.5 } }] }],
 ] as const) {
   test(`${name} 차트도 무대에 서서 그려지고, 닫으면 처음 모습으로 돌아간다`, async ({ page, scenario }) => {
     const held = { id: "held", name: "종가", source: 'plot(close, "종가")', look: { place: null, plots: [] }, revision: 1, updatedAt: 1 };
@@ -96,7 +97,7 @@ for (const [name, dock] of [
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/chart");
     await expect(page.locator("[data-dock-group]").first()).toBeVisible();
-    const shown = await cell(page).isVisible();
+    await expect(cell(page)).toBeVisible({ visible: shown });
     const before = shown ? await boxOf(cell(page)) : null;
 
     await page.evaluate(() => sessionStorage.setItem("vally:code-panel-reopen", JSON.stringify({ kind: "mine", id: "held", onChart: false })));
@@ -160,4 +161,58 @@ test("담기만 한 줄도 값과 그래프가 보이고, 십자선을 옮기면
   await expect(valueOf(page, 1)).toHaveAttribute("data-stale", "");
   await expect(stored).toHaveText(last);
   await expect(valueOf(page, 2)).toHaveAttribute("data-empty", "");
+});
+
+const railCode = (page: Page) => page.getByRole("navigation", { name: "옆 막대" }).getByRole("button", { name: "지표 코드", exact: true });
+
+test("옆 막대의 지표 코드 단추는 처음에는 새 지표를, 그 뒤에는 보던 코드를 열고 다시 누르면 닫는다", async ({ page, scenario }) => {
+  library(scenario);
+  await open(page);
+  await expect(railCode(page)).toHaveAttribute("aria-pressed", "false");
+  await railCode(page).click();
+  await expect(code(page)).toBeVisible();
+  await expect(railCode(page)).toHaveAttribute("aria-pressed", "true");
+  expect(await onTop(railCode(page))).toBe(true);
+  await code(page).fill('plot(sma(close, 7), "일곱")');
+  await expect(valueOf(page, 1).locator("span")).toHaveText(/\d/);
+
+  await railCode(page).click();
+  await expect(panel(page)).toHaveCount(0);
+  await railCode(page).click();
+  await expect(code(page)).toContainText('plot(sma(close, 7), "일곱")');
+
+  await page.reload();
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await expect(panel(page)).toHaveCount(0);
+  await railCode(page).click();
+  await expect(code(page)).toContainText('plot(sma(close, 7), "일곱")');
+});
+
+test("코드 판을 연 채 다른 페이지로 가면 판이 닫히고, 그 페이지에는 지표 코드 단추가 없다", async ({ page, scenario }) => {
+  library(scenario);
+  await open(page);
+  await railCode(page).click();
+  await expect(code(page)).toBeVisible();
+  const rail = page.getByRole("navigation", { name: "옆 막대" });
+  await rail.getByRole("link", { name: "히트맵", exact: true }).click();
+  await expect(page).toHaveURL(/\/heatmap/);
+  await expect(panel(page)).toHaveCount(0);
+  await expect(railCode(page)).toHaveCount(0);
+  await rail.getByRole("link", { name: "차트", exact: true }).click();
+  await expect(railCode(page)).toHaveAttribute("aria-pressed", "false");
+  await expect(panel(page)).toHaveCount(0);
+});
+
+test("코드 판을 연 채 작업 화면을 펼치면 판이 닫혀 가리지 않고, 펼친 채 지표 코드를 누르면 판이 열린다", async ({ page, scenario }) => {
+  library(scenario);
+  await open(page);
+  await railCode(page).click();
+  await expect(code(page)).toBeVisible();
+  const overview = page.getByRole("dialog", { name: "작업 화면 펼쳐 보기" });
+  await layoutTrigger(page).click();
+  await expect(overview).toBeVisible();
+  await expect(panel(page)).toHaveCount(0);
+  await railCode(page).click();
+  await expect(code(page)).toBeVisible();
+  await expect(overview).toHaveCount(0);
 });

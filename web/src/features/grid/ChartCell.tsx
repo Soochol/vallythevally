@@ -12,6 +12,7 @@ import type { WindowId } from "../../layout/kinds";
 import { isIndexCode, PERIOD_LABEL } from "../../lib/symbol";
 import { shownVenue, venueLabel } from "../../lib/venue";
 import { matchesSnapTarget, useChartPointerStore } from "../../stores/chartPointer";
+import { useCodeStage } from "../../stores/customIndicatorStage";
 import { cellDrawing, useDrawingSession } from "../../stores/drawingSession";
 import { useGroupDateStore } from "../../stores/groupDate";
 import { useJumpBadge, useJumpBadgeStore } from "../../stores/jumpBadge";
@@ -203,6 +204,9 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
   useEffect(() => {
     ctl.current?.setActive(windowVisible);
   }, [windowVisible]);
+
+  const staged = useCodeStage((s) => s.windowId === cellId);
+  useEffect(() => ctl.current?.releasePointer(), [staged]);
 
   useEffect(() => {
     if (crosshairScope === null || !ctl.current) return;
