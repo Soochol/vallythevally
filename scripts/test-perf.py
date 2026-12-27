@@ -87,6 +87,19 @@ class ReadTests(unittest.TestCase):
         with patch.object(perf, "measure", side_effect=[{"journal": value} for value in (12, 5, 6, 5, 20)]):
             self.assertEqual(perf.measure_middle(probe, ["journal"], ROOT), {"journal": 6})
 
+    def test_the_sweep_is_measured_with_its_own_spec(self):
+        with patch.object(perf, "execute", return_value=(0, 'PERF_SCREEN {"id":"sweep-screen-window-book-open","arms":[[500]]}\n')) as execute:
+            self.assertEqual(perf.measure(perf.SWEEP, ["sweep-screen-window-book-open"], ROOT), {"sweep-screen-window-book-open": 500})
+        command = execute.call_args.args[0]
+        self.assertIn(perf.SWEEP_SPEC, command)
+        self.assertNotIn(perf.SCREEN_SPEC, command)
+
+    def test_every_swept_screen_has_its_own_open_target_and_scrolls_within_eight_milliseconds(self):
+        self.assertEqual({item.target for item in perf.SWEEP.items if item.id.endswith("-scroll")}, {8})
+        for screen, details in perf.SWEEP_SCREENS.items():
+            self.assertEqual(perf.ITEMS[f"sweep-screen-{screen}-open"].target, details["openTarget"])
+            self.assertNotEqual(f"sweep-screen-{screen}-scroll" in perf.ITEMS, bool(details.get("noScroll")), screen)
+
     def test_item_names_and_prefixes_select_items(self):
         self.assertEqual(perf.choose([]), list(perf.ITEMS))
         self.assertEqual(perf.choose(["chart-zoom-bars500"]), ["chart-zoom-bars500"])
@@ -168,6 +181,21 @@ class CommandTests(unittest.TestCase):
         self.assertEqual([entry["values"] for entry in perf.load_history(self.state)], [{"script-market": 700}])
         self.assertIn("script-market", self.call("report")[1])
 
+    def test_one_screen_that_does_not_open_keeps_the_other_swept_values(self):
+        items = ["sweep-screen-window-book-open", "sweep-screen-window-whale-open"]
+        output = 'PERF_SCREEN {"id":"sweep-screen-window-book-open","arms":[[500]]}\nwindow-whale가 열리지 않음'
+        with patch.object(perf, "prepare"), patch.object(perf, "execute", return_value=(1, output)):
+            values, failures = perf.record(items)
+        self.assertEqual(values, {items[0]: 500})
+        self.assertEqual(len(failures), 1)
+        self.assertIn(f"받지 못했습니다: {items[1]} ", failures[0])
+
+    def test_a_sweep_that_fails_after_every_value_is_not_recorded(self):
+        output = 'PERF_SCREEN {"id":"sweep-screen-window-book-open","arms":[[500]]}\n'
+        with patch.object(perf, "prepare"), patch.object(perf, "execute", return_value=(1, output)):
+            values, failures = perf.record(["sweep-screen-window-book-open"])
+        self.assertEqual((values, len(failures)), ({}, 1))
+
     def test_two_measurements_do_not_overlap(self):
         with perf.alone(self.state):
             with self.assertRaisesRegex(ValueError, "다른 성능 측정"):
@@ -204,6 +232,39 @@ class NightlyTests(unittest.TestCase):
     @staticmethod
     def nights(*values, item="journal"):
         return [{"commit": f"c{index}", "nightly": True, "values": {item: value}} for index, value in enumerate(values)]
+
+    def test_every_night_measures_the_daily_items_and_a_week_covers_the_sweep(self):
+        week = [perf.nightly_items(datetime(2026, 12, 28 + day, 4, 30) if day < 4 else datetime(2027, 1, day - 3, 4, 30)) for day in range(7)]
+        swept = {item.id for item in perf.SWEEP.items}
+        daily = set(perf.ITEMS) - swept
+        for items in week:
+            self.assertEqual(set(items) - swept, daily)
+            self.assertEqual(len(items), len(set(items)))
+        self.assertEqual(sorted(item for items in week for item in items if item in swept), sorted(swept))
+        sizes = [len(items) for items in week]
+        self.assertLessEqual(max(sizes) - min(sizes), 4)
+
+    def test_the_night_measures_the_items_of_its_weekday(self):
+        with patch.object(perf, "record", return_value=({}, [])) as record, patch.object(perf, "load_history", return_value=[]):
+            perf.nightly(self.TUESDAY)
+        record.assert_called_once_with(perf.nightly_items(self.TUESDAY), nightly=True)
+
+    def test_a_screen_not_measured_tonight_is_neither_slow_nor_unmeasured(self):
+        slow = self.nights(100, 100, 100, 100, 2000, item="sweep-screen-window-book-open")
+        self.assertTrue(perf.standings(slow)[0].suspected)
+        found, between = self.night([*slow, *self.nights(1)], self.TUESDAY)
+        between.assert_not_called()
+        self.assertIn("sweep-screen-window-book-open", found)
+        self.assertNotIn("느려짐", found)
+        self.assertNotIn("재지 못", found)
+
+    def test_a_failed_second_measurement_does_not_hide_the_other_reports(self):
+        with patch.object(perf, "record", return_value=({}, ["허브를 재지 못함"])), patch.object(perf, "load_history", return_value=self.nights(10, 9, 10, 10, 20)), \
+                patch.object(perf, "verdicts_between", side_effect=ValueError("옛 화면이 열리지 않음")):
+            found = perf.nightly(self.WEDNESDAY)
+        self.assertIn("허브를 재지 못함", found)
+        self.assertIn("느려짐을 다시 재지 못함", found)
+        self.assertIn("옛 화면이 열리지 않음", found)
 
     def test_the_first_three_nights_only_measure(self):
         self.assertEqual(self.night(self.nights(10, 10, 30), self.TUESDAY)[0], "")
