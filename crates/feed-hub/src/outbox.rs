@@ -42,7 +42,19 @@ impl io::Write for ByteCount {
 
 enum Waiting {
     Control(FeedServerMessage),
-    Ready(Outbound),
+    Text(String),
+    Binary(Bytes),
+    Close(FeedCloseReason),
+}
+
+impl From<Outbound> for Waiting {
+    fn from(item: Outbound) -> Waiting {
+        match item {
+            Outbound::Text(text) => Waiting::Text(text),
+            Outbound::Binary(bytes) => Waiting::Binary(bytes),
+            Outbound::Close(reason) => Waiting::Close(reason),
+        }
+    }
 }
 
 impl Waiting {
@@ -53,14 +65,18 @@ impl Waiting {
                 serde_json::to_writer(&mut count, message).expect(ENCODABLE);
                 count.0
             }
-            Waiting::Ready(item) => item.len(),
+            Waiting::Text(text) => text.len(),
+            Waiting::Binary(bytes) => bytes.len(),
+            Waiting::Close(_) => 0,
         }
     }
 
     fn encode(self) -> Outbound {
         match self {
             Waiting::Control(message) => Outbound::Text(serde_json::to_string(&message).expect(ENCODABLE)),
-            Waiting::Ready(item) => item,
+            Waiting::Text(text) => Outbound::Text(text),
+            Waiting::Binary(bytes) => Outbound::Binary(bytes),
+            Waiting::Close(reason) => Outbound::Close(reason),
         }
     }
 }
@@ -114,7 +130,7 @@ impl Outbox {
     }
 
     pub fn push(&self, item: Outbound) {
-        self.enqueue(Waiting::Ready(item));
+        self.enqueue(item.into());
     }
 
     pub(crate) fn push_control(&self, message: FeedServerMessage) {
@@ -127,7 +143,7 @@ impl Outbox {
             if queue.closed {
                 return;
             }
-            queue.closed = matches!(waiting, Waiting::Ready(Outbound::Close(_)));
+            queue.closed = matches!(waiting, Waiting::Close(_));
             queue.push(Slot { waiting, queued_at: Instant::now() });
         }
         self.0.1.notify_one();
