@@ -21,16 +21,19 @@ interface ServerClockState {
   observe(date: string | null, receivedAt: number): void;
 }
 
+const WALL_SKEW_TOLERANCE_MS = 250;
+
 export const useServerClock = create<ServerClockState>()((set) => ({
   serverTimeOrigin: null,
   wallSkewMs: 0,
   observe: (date, receivedAt) => {
     const sentAt = date === null ? Number.NaN : Date.parse(date);
     if (Number.isNaN(sentAt)) return;
-    const origin = sentAt - receivedAt;
-    set((s) =>
-      s.serverTimeOrigin !== null && s.serverTimeOrigin >= origin ? s : { serverTimeOrigin: origin, wallSkewMs: origin + performance.now() - Date.now() },
-    );
+    set((s) => {
+      const origin = Math.max(s.serverTimeOrigin ?? Number.NEGATIVE_INFINITY, sentAt - receivedAt);
+      const wallSkewMs = origin + performance.now() - Date.now();
+      return origin === s.serverTimeOrigin && Math.abs(wallSkewMs - s.wallSkewMs) < WALL_SKEW_TOLERANCE_MS ? s : { serverTimeOrigin: origin, wallSkewMs };
+    });
   },
 }));
 
