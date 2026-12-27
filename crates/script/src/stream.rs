@@ -671,7 +671,7 @@ impl Script {
             let together = self.indicator.graph.computed_with(cell.id);
             let together: Vec<(Builtin, usize)> = together.into_iter().filter_map(|(other, id)| Some((other, later.iter().position(|cell| cell.id == id)?))).collect();
             let wanted: Vec<Builtin> = std::iter::once(builtin).chain(together.iter().map(|&(other, _)| other)).collect();
-            let mut lines = self.lines(tape, args, cell, &wanted).into_iter().map(|(_, values)| values);
+            let mut lines = self.lines(tape, args, cell, &wanted).into_iter().map(|(_, values)| k::finite_column(values));
             tape.columns[cell.id.index()] = lines.next().expect("바라는 함수마다 선 하나를 낸다");
             for ((_, ahead), values) in together.into_iter().zip(lines) {
                 let id = later[ahead].id;
@@ -933,7 +933,7 @@ impl Script {
             _ => unreachable!("나머지 마디는 pointwise가 낸다"),
         };
         let column = |i: usize| tape.columns[args[i].index()].as_slice();
-        match state {
+        let value = match state {
             State::Carried => unreachable!("이어 계산하는 마디는 carry가 낸다"),
             State::Stateless => match builtin {
                 Builtin::TrueRange => k::true_range_at(&tape.high, &tape.low, &tape.close, t),
@@ -983,6 +983,7 @@ impl Script {
                 let feed = k::Feed { open: &tape.open, high: &tape.high, low: &tape.low, close: &tape.close, volume: &tape.volume, days: tape.days.as_deref(), a: input(*a), b: input(*b) };
                 study.step(builtin, &feed, t, fast, slow)
             }
-        }
+        };
+        k::arith_value(value)
     }
 }
