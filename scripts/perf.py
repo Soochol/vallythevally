@@ -139,7 +139,7 @@ PROBES = (
     SCREEN,
     Probe((Item("indicator-scrub", "지표 숫자 끌기에서 그려질 때까지", "ms", 50),), web_measure("@measure 일봉", "e2e/indicator-scrub-perf.spec.ts"), read_scrub),
     Probe((Item("feed-book", "호가가 호가 창에 그려질 때까지", "ms", 50), Item("feed-candle", "체결이 진행 중 봉에 그려질 때까지", "ms", 50)), web_measure("한 종목 한가함 @measure", "e2e/direct-measure.spec.ts"), read_feed),
-    Probe((Item("first-load", "앱을 처음 열 때 받는 JS (gzip)", "KB", None),), ("pnpm", "chunks"), None, directory="web", deterministic=True, needs_web=True),
+    Probe((Item("first-load", "앱을 처음 열 때 받는 JS (gzip)", "KB", 700),), ("pnpm", "chunks"), None, directory="web", deterministic=True, needs_web=True),
     Probe((Item("history-143d", "한 종목 143일 분봉 읽기", "ms", 1.2), Item("history-market-day", "4,330종목 하루 분봉 읽기", "ms", 27)), cargo_test("server", ("--lib",), "perf_500_symbols_245_days_and_4330_symbols_1_day"), read_numbers({"history-143d": r"1sym 143d: v2=([\d.]+)ms", "history-market-day": r"4330sym +1d: v2=([\d.]+)ms"}), optimized=True),
     Probe((Item("journal", "매매 복기 계산 (체결 200건)", "ms", 1),), cargo_test("journal-core", INTEGRATION, "bench", ignored=False), read_numbers({"journal": r"200 fills x 390 bars: ([\d.]+)ms"}), repeats=5, optimized=True),
     Probe((Item("script-market", "지표 코드 전 종목 계산", "ms", 190),), cargo_test("script", INTEGRATION, "ten_years_of_daily_bars_for_the_whole_market"), read_script, repeats=5, optimized=True),

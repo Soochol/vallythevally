@@ -7,7 +7,6 @@ import { IntegratedBadge } from "../market-window/parts";
 import { ScreenerPanel, ScreenerUpdatingMark } from "../screener/ScreenerPanel";
 import { WatchPanel } from "../watch/Watchlist";
 import { ChartHeadLeadTools, ChartHeadTools } from "./ChartHeadTools";
-import { ChartWindow } from "./ChartWindow";
 import { WindowHeadSlotHost } from "./windowHeadSlot";
 import { type KindIcon, WINDOW_KIND_ICONS } from "./windowKindIcons";
 
@@ -61,7 +60,7 @@ function ChartTools({ windowId, host }: HeadPartProps) {
 const IndexTools: HeadPart = ({ windowId, host }) => <IndexIntradayHeadTools windowId={windowId} variant={host} />;
 
 export const WINDOW_KIND_VIEWS: { readonly [K in WindowKind]: WindowKindView } = {
-  chart: { Icon: WINDOW_KIND_ICONS.chart, content: eagerWindow(ChartWindow), head: { leadTools: ChartLeadTools, tools: ChartTools } },
+  chart: { Icon: WINDOW_KIND_ICONS.chart, content: lazyWindow(() => import("./ChartWindow"), "ChartWindow"), head: { leadTools: ChartLeadTools, tools: ChartTools } },
   watchlist: { Icon: WINDOW_KIND_ICONS.watchlist, content: eagerWindow(WatchPanel) },
   screener: { Icon: WINDOW_KIND_ICONS.screener, content: eagerWindow(ScreenerPanel), head: { nameBadges: ScreenerUpdatingMark, tools: BodyTools } },
   trades: { Icon: WINDOW_KIND_ICONS.trades, content: lazyWindow(() => import("../trades/TradesWindow"), "TradesWindow"), head: { bodyBadges: BodyBadges, tools: BodyTools } },
