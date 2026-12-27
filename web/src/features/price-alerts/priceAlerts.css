@@ -19,6 +19,8 @@
 
 .pa-isle { --pa-c: var(--up); position: fixed; top: var(--s1); left: 50%; z-index: var(--z-notice); width: min(680px, calc(100vw - var(--s6))); height: 48px; overflow: hidden; transform: translateX(-50%); border-radius: var(--r-l); background: var(--overlay); box-shadow: var(--shadow); animation: pa-isle-open var(--dur-alert-open) cubic-bezier(0.2, 0.9, 0.25, 1); }
 .pa-isle[data-side="down"] { --pa-c: var(--down); }
+.pa-isle[data-side="indicator"] { --pa-c: var(--accent); }
+.pa-isle[data-side="indicator"] .pa-isle-line { grid-template-columns: auto minmax(0, 1fr) auto auto; }
 .pa-isle-line { display: grid; grid-template-columns: auto minmax(0, 1fr) 96px auto auto; align-items: center; gap: var(--s3); height: 100%; padding: 0 var(--s2) 0 var(--s3); }
 .pa-isle-text { display: flex; align-items: baseline; gap: var(--s3); min-width: 0; overflow: hidden; white-space: nowrap; }
 .pa-isle-text strong { overflow: hidden; font-size: var(--fs-l); font-weight: 600; text-overflow: ellipsis; }

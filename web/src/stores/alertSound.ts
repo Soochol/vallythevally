@@ -24,16 +24,17 @@ const REPEAT_TIMES = 3;
 
 let repeating: ReturnType<typeof setInterval> | undefined;
 
-function playAlertSound({ side, name, price }: AlertCall): void {
+function playAlertSound(call: AlertCall): void {
   const { sounds } = useUiStore.getState().prefs;
   if (!sounds.priceAlert) return;
+  const side = "side" in call ? call.side : "up";
   const event = ALERT_EVENT[side];
   const playTone = () => { playEventSound(alertPlayer, event, ALERT_TONES[side]); };
-  if (speaksEvent(event)) speak({ topic: "alert", sentence: reachedSentence(name, price), rate: sounds.speechRate, volume: soundGainOf(event, sounds), onSilent: playTone });
+  if (speaksEvent(event)) speak({ topic: "alert", sentence: "side" in call ? reachedSentence(call.name, call.price) : `${call.name} ${call.label} 알림입니다`, rate: sounds.speechRate, volume: soundGainOf(event, sounds), onSilent: playTone });
   else playTone();
 }
 
-export type AlertCall = Pick<PriceAlert, "side" | "name" | "price">;
+export type AlertCall = Pick<PriceAlert, "side" | "name" | "price"> | { readonly name: string; readonly label: string };
 
 export function soundAlert(call: AlertCall, stillUnseen: () => boolean): void {
   clearInterval(repeating);

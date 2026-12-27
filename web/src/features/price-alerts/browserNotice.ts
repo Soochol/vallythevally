@@ -25,10 +25,10 @@ export async function setBrowserNotice(on: boolean): Promise<NoticeAnswer> {
   return "changed";
 }
 
-export function showBrowserNotice(alert: RungAlert, onOpen: () => void): void {
+export function showNotice(title: string, options: { readonly body: string; readonly tag: string }, onOpen: () => void): void {
   if (!useBrowserNoticeStore.getState().on || !allowed()) return;
   try {
-    const notice = new Notification(rungHeadline(alert), { body: `현재가 ${formatPrice(alert.ring.price, false)}원, 누르면 차트가 열립니다`, tag: alert.id });
+    const notice = new Notification(title, options);
     notice.onclick = () => {
       window.focus();
       notice.close();
@@ -38,3 +38,6 @@ export function showBrowserNotice(alert: RungAlert, onOpen: () => void): void {
     useBrowserNoticeStore.setState({ on: false });
   }
 }
+
+export const showBrowserNotice = (alert: RungAlert, onOpen: () => void): void =>
+  showNotice(rungHeadline(alert), { body: `현재가 ${formatPrice(alert.ring.price, false)}원, 누르면 차트가 열립니다`, tag: alert.id }, onOpen);
