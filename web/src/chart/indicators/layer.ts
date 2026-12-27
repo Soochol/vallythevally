@@ -41,7 +41,7 @@ import { applyToPoints, changesOnlyTail, DrawQueue, pointAtTime } from "./drawQu
 import { FinancialIndicatorStore } from "./financialFamily";
 import { addBaselineOverlay, type BaselineOverlaySeries } from "./baselineOverlay";
 import { addIchimokuCloud, buildIchimokuCloudPoints, ichimokuLineOpacities, ichimokuLineWidth, ichimokuPalette, ichimokuSwatchColor, type IchimokuCloudSeries } from "./ichimokuCloud";
-import { isAnchoredVwap, isDashedIndicatorColor, isFinancial, isFinancialBar, isFlow, isForeignBrokerFlow, isInvestorFlow, isMicro, isMicroFeed, isProPriceOverlay, isProgramFlow, isFreshWall, isQuoteDepth, isQuoteRatio, isQuoteTotals, isNetQuoteTotals, isViewedFlow, isTapeVelocity, isTechnical, isTickCvd, isVolumeProfile, type PlotLineId as LineId, type QuoteRatioSpec, type QuoteTotalsSpec, type TapeVelocitySpec, isBarLine, partColor, placementsOf, specLines, specName, nameParts, type NameToken, usesQuoteTotalsFeed, opensAsCode } from "./kinds";
+import { type IndicatorSpec, isAnchoredVwap, isDashedIndicatorColor, isFinancial, isFinancialBar, isFlow, isForeignBrokerFlow, isInvestorFlow, isMicro, isProPriceOverlay, isProgramFlow, isFreshWall, isQuoteDepth, isQuoteRatio, isQuoteTotals, isNetQuoteTotals, isViewedFlow, isTapeVelocity, isTechnical, isTickCvd, isVolumeProfile, type PlotLineId as LineId, type QuoteRatioSpec, type QuoteTotalsSpec, isBarLine, partColor, placementsOf, specLines, specName, nameParts, type NameToken, usesQuoteTotalsFeed, opensAsCode } from "./kinds";
 import { activeVolumeProfileSummary, type LogicalIndexRange } from "./volumeProfile";
 import { drawsBesideLines, isCustom, type CustomView } from "./custom";
 import { type ChartMaterial, familyOf, type FinancialMaterial, type ForeignBrokerMaterial, type InvestorMaterial, type ProgramMaterial, type QuoteMaterial, type TapeMaterial, type TierMaterial, type MaterialColumns, type MaterialFamily, materialsOf, materialsUsedBy, type MaterialValues, isFeedMaterial, readCodes, readsFeeds } from "./materials";
@@ -123,6 +123,20 @@ interface Shown {
   lines: Line[];
   outputs?: OutputPoints[];
   cloud?: IchimokuCloudSeries;
+}
+
+type FedName = "quoteTotals" | "quoteDepth" | "tickCvd" | "program" | "investor" | "tape" | "foreignBroker";
+
+interface FedKind {
+  readonly owns: (spec: IndicatorSpec) => boolean;
+  readonly loading: (config: IndicatorConfig) => boolean;
+  readonly linePoints?: (config: IndicatorConfig) => (id: LineId) => Point[];
+  readonly follow?: (s: Shown, from: UnixSeconds | null) => void;
+}
+
+function fedStatus(config: IndicatorConfig, loading: FedKind["loading"]): Status {
+  if (!config.visible) return { kind: "hidden" };
+  return { kind: loading(config) ? "pending" : "ready" };
 }
 
 export interface LegendValue {
@@ -285,6 +299,8 @@ export class IndicatorLayer {
   private readonly micro: MicroIndicatorController;
   private readonly investors: InvestorFlowController;
   private readonly volumeProfile: VolumeProfileOverlay;
+  private readonly fed: Readonly<Record<FedName, FedKind>>;
+  private readonly fedKinds: readonly FedKind[];
   private volumeProfileDirty = false;
   private lastVisibleBounds: string | null = null;
   private mainSeries: ISeriesApi<SeriesType, Time> | null = null;
@@ -400,13 +416,13 @@ export class IndicatorLayer {
 
   setQuoteTotals(view: QuoteView<QuoteTotalPoint> | null, from: UnixSeconds | null = null): void {
     this.quotes.setTotalsOverride(view);
-    this.applyQuoteTotalsUpdate(from);
+    this.followFed(this.fed.quoteTotals, from);
     this.syncMaterials("quote");
   }
 
   setQuoteDepths(views: ReadonlyMap<IndicatorConfig["id"], QuoteView<QuoteDepthPoint>>): void {
     this.quotes.setDepthOverrides(views);
-    this.applyQuoteDepthUpdate();
+    this.followFed(this.fed.quoteDepth, null);
   }
 
   setFinancials(page: FinancialsPage | null, message?: string): void {
@@ -486,10 +502,10 @@ export class IndicatorLayer {
         configs: () => this.configs,
         period: () => this.host.period(),
         onTotalsChanged: (_view, from) => {
-          this.applyQuoteTotalsUpdate(from);
+          this.followFed(this.fed.quoteTotals, from);
           this.syncMaterials("quote");
         },
-        onDepthChanged: () => this.applyQuoteDepthUpdate(),
+        onDepthChanged: () => this.followFed(this.fed.quoteDepth, null),
       },
       quoteDeps,
     );
@@ -500,19 +516,19 @@ export class IndicatorLayer {
         configs: () => this.configs,
         regularHoursOnly: () => this.host.regularHoursOnly?.() ?? false,
         onTickCvdChanged: (from) => {
-          this.applyTickCvdUpdate(from);
+          this.followFed(this.fed.tickCvd, from);
           this.syncMaterials("tier");
         },
         onProgramChanged: () => {
-          this.applyProgramUpdate();
+          this.followFed(this.fed.program, null);
           this.syncMaterials("program");
         },
         onTapeVelocityChanged: (from) => {
-          this.applyTapeVelocityUpdate(from);
+          this.followFed(this.fed.tape, from);
           this.syncMaterials("tape");
         },
         onForeignBrokerChanged: () => {
-          this.applyForeignBrokerUpdate();
+          this.followFed(this.fed.foreignBroker, null);
           this.syncMaterials("foreignBroker");
         },
       },
@@ -524,12 +540,64 @@ export class IndicatorLayer {
         tokens: () => this.host.tokens(),
         configs: () => this.configs,
         onInvestorChanged: () => {
-          this.applyInvestorUpdate();
+          this.followFed(this.fed.investor, null);
           this.syncMaterials("investor");
         },
       },
       investorDeps,
     );
+    this.fed = {
+      quoteTotals: {
+        owns: usesQuoteTotalsFeed,
+        loading: () => (this.quotes.totalsView()?.state ?? "loading") === "loading",
+        linePoints: ({ spec }) => (id) => this.buildQuotePoints(this.quotes.totalsView(), spec, id),
+        follow: (s, from) => this.syncQuoteTotals(s, from),
+      },
+      quoteDepth: {
+        owns: (spec) => isQuoteDepth(spec) || isFreshWall(spec),
+        loading: (config) => (isFreshWall(config.spec) ? this.quotes.freshWallState(config) : (this.quotes.depthView(config.id)?.state ?? "loading")) === "loading",
+      },
+      tickCvd: {
+        owns: isTickCvd,
+        loading: () => this.micro.cvdState() === "loading",
+        linePoints: () => (id) => this.buildTickCvdPoints(id),
+        follow: (s, from) => this.syncTickCvd(s, from),
+      },
+      program: {
+        owns: isProgramFlow,
+        loading: () => this.micro.programState() === "loading",
+        linePoints: (config) => {
+          const data = this.micro.programSeriesFor(config);
+          return (id) => this.programLinePoints(id, data);
+        },
+        follow: (s) => this.syncProgramFlow(s),
+      },
+      investor: {
+        owns: isInvestorFlow,
+        loading: () => this.investors.feedState() === "loading",
+        linePoints: (config) => {
+          const data = this.investors.seriesFor(config);
+          return (id) => this.investorLinePoints(id, data);
+        },
+        follow: (s) => this.syncInvestorFlow(s, false),
+      },
+      tape: {
+        owns: isTapeVelocity,
+        loading: () => this.micro.tapeState() === "loading",
+        linePoints: ({ spec }) => (id) => this.buildTapeVelocityPoints(id, spec),
+        follow: (s, from) => this.syncTapeVelocity(s, from),
+      },
+      foreignBroker: {
+        owns: isForeignBrokerFlow,
+        loading: () => this.micro.foreignBrokerState() === "loading",
+        linePoints: (config) => {
+          const data = this.micro.foreignBrokerSeriesFor(config);
+          return (id) => this.foreignBrokerLinePoints(id, data);
+        },
+        follow: (s) => this.syncForeignBrokerFlow(s),
+      },
+    };
+    this.fedKinds = Object.values(this.fed);
     this.volumeProfile = new VolumeProfileOverlay({
       bars: () => this.display,
       tokens: () => this.host.tokens(),
@@ -537,22 +605,6 @@ export class IndicatorLayer {
       layers: () => this.volumeProfileLayers(),
     });
     this.host.chart.timeScale?.()?.subscribeVisibleLogicalRangeChange?.(this.onVisibleRangeChange);
-  }
-
-  private applyTickCvdUpdate(from: UnixSeconds | null): void {
-    for (const s of this.shown.values()) if (isTickCvd(s.config.spec)) {
-      this.updateTickCvdStatus(s);
-      if (s.config.visible) this.syncTickCvd(s, from);
-    }
-    this.host.requestFrame();
-  }
-
-  private applyProgramUpdate(): void {
-    for (const s of this.shown.values()) if (isProgramFlow(s.config.spec)) {
-      this.updateProgramStatus(s);
-      if (s.config.visible) this.syncProgramFlow(s, true);
-    }
-    this.host.requestFrame();
   }
 
   private materialColumns(names: readonly ChartMaterial[], bars: readonly Bar[]): MaterialColumns {
@@ -663,45 +715,6 @@ export class IndicatorLayer {
     if (onlyForming) this.port.post({ type: "bar", chart: this.port.chart, kind: "preview", bar: tuple(bar), materials: lastValues(this.materialsSent) });
     else this.create(configs);
     return true;
-  }
-
-  private applyTapeVelocityUpdate(from: UnixSeconds | null): void {
-    for (const s of this.shown.values()) if (isTapeVelocity(s.config.spec)) {
-      this.updateTapeVelocityStatus(s);
-      if (s.config.visible) this.syncTapeVelocity(s, from);
-    }
-    this.host.requestFrame();
-  }
-
-  private applyForeignBrokerUpdate(): void {
-    for (const s of this.shown.values()) if (isForeignBrokerFlow(s.config.spec)) {
-      this.updateForeignBrokerStatus(s);
-      if (s.config.visible) this.syncForeignBrokerFlow(s, true);
-    }
-    this.host.requestFrame();
-  }
-
-  private applyInvestorUpdate(): void {
-    for (const s of this.shown.values()) if (isInvestorFlow(s.config.spec)) {
-      this.updateInvestorStatus(s);
-      if (s.config.visible) this.syncInvestorFlow(s);
-    }
-    this.host.requestFrame();
-  }
-
-  private applyQuoteTotalsUpdate(from: UnixSeconds | null): void {
-    for (const s of this.shown.values()) if (usesQuoteTotalsFeed(s.config.spec)) {
-      this.updateQuoteStatus(s);
-      if (s.config.visible) this.syncQuoteTotals(s, from);
-    }
-    this.host.requestFrame();
-  }
-
-  private applyQuoteDepthUpdate(): void {
-    for (const s of this.shown.values()) if (isQuoteDepth(s.config.spec) || isFreshWall(s.config.spec)) {
-      this.updateQuoteDepthStatus(s);
-    }
-    this.host.requestFrame();
   }
 
   setPreview(id: string | null): void {
@@ -858,32 +871,7 @@ export class IndicatorLayer {
     this.quotes.syncFeeds();
     this.micro.syncFeeds();
     this.investors.syncFeeds();
-    for (const s of this.shown.values()) {
-      if (isFinancial(s.config.spec)) this.drawFinancial(s);
-      else if (usesQuoteTotalsFeed(s.config.spec)) {
-        this.updateQuoteStatus(s);
-        if (s.config.visible) this.syncQuoteTotals(s, null);
-      } else if (isQuoteDepth(s.config.spec) || isFreshWall(s.config.spec)) {
-        this.updateQuoteDepthStatus(s);
-      } else if (isTickCvd(s.config.spec)) {
-        this.updateTickCvdStatus(s);
-        if (s.config.visible) this.syncTickCvd(s, null);
-      } else if (isProgramFlow(s.config.spec)) {
-        this.updateProgramStatus(s);
-        if (s.config.visible) this.syncProgramFlow(s);
-      } else if (isInvestorFlow(s.config.spec)) {
-        this.updateInvestorStatus(s);
-        if (s.config.visible) this.syncInvestorFlow(s);
-      } else if (isTapeVelocity(s.config.spec)) {
-        this.updateTapeVelocityStatus(s);
-        if (s.config.visible) this.syncTapeVelocity(s, null);
-      } else if (isForeignBrokerFlow(s.config.spec)) {
-        this.updateForeignBrokerStatus(s);
-        if (s.config.visible) this.syncForeignBrokerFlow(s);
-      } else if (isProPriceOverlay(s.config.spec)) {
-        this.syncProIndicator(s);
-      }
-    }
+    for (const s of this.shown.values()) this.refill(s, this.fedKindOf(s.config), this.queueLine);
     this.lastVisibleBounds = null;
     this.volumeProfile.redraw();
     this.extras?.sync();
@@ -969,7 +957,7 @@ export class IndicatorLayer {
   private resetNow(h: History, keepQuotes = false, preserveMicro = false): void {
     this.ghost.forget();
     for (const s of this.shown.values()) {
-      if (keepQuotes && (usesQuoteTotalsFeed(s.config.spec) || isQuoteDepth(s.config.spec) || isFreshWall(s.config.spec) || isMicroFeed(s.config.spec) || isInvestorFlow(s.config.spec))) continue;
+      if (keepQuotes && this.fedKindOf(s.config) !== undefined) continue;
       this.clearLines(s, !this.replayFuture.isActive());
       if (s.config.visible) s.status = { kind: "pending" };
     }
@@ -994,31 +982,45 @@ export class IndicatorLayer {
     this.syncMaterialFeeds(true);
     this.create(this.configs.filter((c) => c.visible));
     for (const s of this.shown.values()) {
-      if (isFinancial(s.config.spec)) this.drawFinancial(s);
-      else if (usesQuoteTotalsFeed(s.config.spec) && !keepQuotes) {
-        this.updateQuoteStatus(s);
-        if (s.config.visible) this.syncQuoteTotals(s, null);
-      } else if ((isQuoteDepth(s.config.spec) || isFreshWall(s.config.spec)) && !keepQuotes) {
-        this.updateQuoteDepthStatus(s);
-      } else if (isTickCvd(s.config.spec) && !keepQuotes) {
-        this.updateTickCvdStatus(s);
-        if (s.config.visible) this.syncTickCvd(s, null);
-      } else if (isProgramFlow(s.config.spec) && !keepQuotes) {
-        this.updateProgramStatus(s);
-        if (s.config.visible) this.syncProgramFlow(s);
-      } else if (isInvestorFlow(s.config.spec) && !keepQuotes) {
-        this.updateInvestorStatus(s);
-        if (s.config.visible) this.syncInvestorFlow(s);
-      } else if (isTapeVelocity(s.config.spec) && !keepQuotes) {
-        this.updateTapeVelocityStatus(s);
-        if (s.config.visible) this.syncTapeVelocity(s, null);
-      } else if (isForeignBrokerFlow(s.config.spec) && !keepQuotes) {
-        this.updateForeignBrokerStatus(s);
-        if (s.config.visible) this.syncForeignBrokerFlow(s);
-      } else if (isProPriceOverlay(s.config.spec)) {
-        this.syncProIndicator(s);
-      }
+      const fed = this.fedKindOf(s.config);
+      if (fed === undefined || !keepQuotes) this.refill(s, fed, this.queueLine);
     }
+  }
+
+  private fedKindOf(config: IndicatorConfig): FedKind | undefined {
+    return this.fedKinds.find((kind) => kind.owns(config.spec));
+  }
+
+  private readonly queueLine = (line: Line): void => {
+    this.queue.push(line, { op: "set", points: line.points });
+  };
+
+  private readonly drawLine = (line: Line): void => {
+    if (line.points.length > 0) this.draw(line, line.points);
+  };
+
+  private refill(s: Shown, fed: FedKind | undefined, write: (line: Line) => void): void {
+    if (fed !== undefined) return this.refillFed(s, fed, write);
+    if (isFinancial(s.config.spec)) this.drawFinancial(s);
+    else if (isProPriceOverlay(s.config.spec)) this.syncProIndicator(s);
+  }
+
+  private refillFed(s: Shown, { loading, linePoints }: FedKind, write: (line: Line) => void): void {
+    s.status = fedStatus(s.config, loading);
+    if (!s.config.visible || linePoints === undefined) return;
+    const pointsOf = linePoints(s.config);
+    for (const line of s.lines) {
+      line.points = pointsOf(line.id);
+      write(line);
+    }
+  }
+
+  private followFed(kind: FedKind, from: UnixSeconds | null): void {
+    for (const s of this.shown.values()) if (kind.owns(s.config.spec)) {
+      s.status = fedStatus(s.config, kind.loading);
+      if (s.config.visible) kind.follow?.(s, from);
+    }
+    this.host.requestFrame();
   }
 
   private redrawTail(line: Line, config: IndicatorConfig, next: Point[]): boolean {
@@ -1805,66 +1807,13 @@ export class IndicatorLayer {
       }
     }
     for (const s of this.shown.values()) {
-      if (isFinancial(s.config.spec)) this.drawFinancial(s);
-      else if (usesQuoteTotalsFeed(s.config.spec)) {
-        this.updateQuoteStatus(s);
-        if (s.config.visible) {
-          for (const line of s.lines) {
-            line.points = this.buildQuotePoints(this.quotes.totalsView(), s.config.spec, line.id);
-            if (line.points.length) this.draw(line, line.points);
-          }
-        }
-      } else if (isQuoteDepth(s.config.spec) || isFreshWall(s.config.spec)) {
-        this.updateQuoteDepthStatus(s);
-      } else if (isTickCvd(s.config.spec)) {
-        this.updateTickCvdStatus(s);
-        if (s.config.visible) {
-          for (const line of s.lines) {
-            line.points = this.buildTickCvdPoints(line);
-            if (line.points.length) this.draw(line, line.points);
-          }
-        }
-      } else if (isProgramFlow(s.config.spec)) {
-        this.updateProgramStatus(s);
-        if (s.config.visible) {
-          const data = this.micro.programSeriesFor(s.config);
-          for (const line of s.lines) {
-            line.points = this.programLinePoints(line.id, data);
-            if (line.points.length) this.draw(line, line.points);
-          }
-        }
-      } else if (isInvestorFlow(s.config.spec)) {
-        this.updateInvestorStatus(s);
-        if (s.config.visible) {
-          const data = this.investors.seriesFor(s.config);
-          for (const line of s.lines) {
-            line.points = this.investorLinePoints(line.id, data);
-            if (line.points.length) this.draw(line, line.points);
-          }
-        }
-      } else if (isTapeVelocity(s.config.spec)) {
-        this.updateTapeVelocityStatus(s);
-        if (s.config.visible) {
-          for (const line of s.lines) {
-            line.points = this.buildTapeVelocityPoints(line, s.config.spec);
-            if (line.points.length) this.draw(line, line.points);
-          }
-        }
-      } else if (isForeignBrokerFlow(s.config.spec)) {
-        this.updateForeignBrokerStatus(s);
-        if (s.config.visible) {
-          const data = this.micro.foreignBrokerSeriesFor(s.config);
-          for (const line of s.lines) {
-            line.points = this.foreignBrokerLinePoints(line.id, data);
-            if (line.points.length) this.draw(line, line.points);
-          }
-        }
-      } else if (isProPriceOverlay(s.config.spec)) {
-        this.syncProIndicator(s);
-      } else {
-        for (const line of s.lines) if (line.points.length) this.draw(line, line.points);
-        if (s.cloud) this.drawCloud(s);
+      const fed = this.fedKindOf(s.config);
+      if (fed !== undefined || isFinancial(s.config.spec) || isProPriceOverlay(s.config.spec)) {
+        this.refill(s, fed, this.drawLine);
+        continue;
       }
+      for (const line of s.lines) this.drawLine(line);
+      if (s.cloud) this.drawCloud(s);
     }
     this.drawGhost();
   }
@@ -2349,7 +2298,7 @@ export class IndicatorLayer {
     const programPt = this.micro.programPointAt(bar.t);
     if (programPt) {
       for (const s of this.shown.values()) if (s.config.visible && isProgramFlow(s.config.spec)) {
-        this.syncProgramFlow(s, true);
+        this.syncProgramFlow(s);
       }
     }
     const tapePt = this.micro.tapePointAt(bar.t);
@@ -2361,52 +2310,12 @@ export class IndicatorLayer {
     const brokerPt = this.micro.foreignBrokerPointAt(bar.t);
     if (brokerPt) {
       for (const s of this.shown.values()) if (s.config.visible && isForeignBrokerFlow(s.config.spec)) {
-        this.syncForeignBrokerFlow(s, true);
+        this.syncForeignBrokerFlow(s);
       }
     }
   }
 
-  private updateTickCvdStatus(s: Shown): void {
-    if (!s.config.visible) {
-      s.status = { kind: "hidden" };
-      return;
-    }
-    s.status = this.micro.cvdState() === "loading" ? { kind: "pending" } : { kind: "ready" };
-  }
-
-  private updateProgramStatus(s: Shown): void {
-    if (!s.config.visible) {
-      s.status = { kind: "hidden" };
-      return;
-    }
-    s.status = this.micro.programState() === "loading" ? { kind: "pending" } : { kind: "ready" };
-  }
-
-  private updateTapeVelocityStatus(s: Shown): void {
-    if (!s.config.visible) {
-      s.status = { kind: "hidden" };
-      return;
-    }
-    s.status = this.micro.tapeState() === "loading" ? { kind: "pending" } : { kind: "ready" };
-  }
-
-  private updateForeignBrokerStatus(s: Shown): void {
-    if (!s.config.visible) {
-      s.status = { kind: "hidden" };
-      return;
-    }
-    s.status = this.micro.foreignBrokerState() === "loading" ? { kind: "pending" } : { kind: "ready" };
-  }
-
-  private updateInvestorStatus(s: Shown): void {
-    if (!s.config.visible) {
-      s.status = { kind: "hidden" };
-      return;
-    }
-    s.status = this.investors.feedState() === "loading" ? { kind: "pending" } : { kind: "ready" };
-  }
-
-  private buildTickCvdPoints(line: Line): Point[] {
+  private buildTickCvdPoints(id: LineId): Point[] {
     const out: Point[] = [];
     let prevHad = true;
     for (let i = 0; i < this.display.length; i++) {
@@ -2416,7 +2325,7 @@ export class IndicatorLayer {
         prevHad = false;
         continue;
       }
-      const v = tickCvdLineValue(line.id, pt);
+      const v = tickCvdLineValue(id, pt);
       out.push(prevHad ? { t, v } : { t, v, break: true });
       prevHad = true;
     }
@@ -2424,7 +2333,7 @@ export class IndicatorLayer {
     const lastBarT = this.display.at(-1)?.t ?? null;
     if (liveT !== null && (lastBarT === null || liveT > lastBarT)) {
       const livePt = this.micro.cvdPointAt(liveT);
-      if (livePt) out.push({ t: liveT, v: tickCvdLineValue(line.id, livePt) });
+      if (livePt) out.push({ t: liveT, v: tickCvdLineValue(id, livePt) });
     }
     return out;
   }
@@ -2456,7 +2365,7 @@ export class IndicatorLayer {
   private syncTickCvd(s: Shown, from: UnixSeconds | null): void {
     if (from === null) {
       for (const line of s.lines) {
-        line.points = this.buildTickCvdPoints(line);
+        line.points = this.buildTickCvdPoints(line.id);
         this.queue.push(line, { op: "set", points: line.points });
       }
       return;
@@ -2466,7 +2375,7 @@ export class IndicatorLayer {
     for (const line of s.lines) {
       const lastT = line.points.at(-1)?.t ?? -Infinity;
       if (from < lastT) {
-        line.points = this.buildTickCvdPoints(line);
+        line.points = this.buildTickCvdPoints(line.id);
         this.queue.push(line, { op: "set", points: line.points });
       } else {
         const point: Point = { t: from, v: tickCvdLineValue(line.id, pt) };
@@ -2476,12 +2385,13 @@ export class IndicatorLayer {
     }
   }
 
-  private syncProgramFlow(s: Shown, tail = false): void {
+  private syncProgramFlow(s: Shown): void {
     const data = this.micro.programSeriesFor(s.config);
-    for (const line of s.lines) this.writeFlowLine(s, line, this.programLinePoints(line.id, data), tail);
+    for (const line of s.lines) this.writeFlowLine(s, line, this.programLinePoints(line.id, data), true);
   }
 
-  private buildTapeVelocityPoints(line: Line, spec: TapeVelocitySpec): Point[] {
+  private buildTapeVelocityPoints(id: LineId, spec: IndicatorSpec): Point[] {
+    if (!isTapeVelocity(spec)) return [];
     const out: Point[] = [];
     let prevHad = true;
     for (let i = 0; i < this.display.length; i++) {
@@ -2491,7 +2401,7 @@ export class IndicatorLayer {
         prevHad = false;
         continue;
       }
-      if (line.id === "tapeStrength") {
+      if (id === "tapeStrength") {
         if (pt.strength === undefined) {
           prevHad = false;
           continue;
@@ -2509,7 +2419,7 @@ export class IndicatorLayer {
     if (liveT !== null && (lastBarT === null || liveT > lastBarT)) {
       const livePt = this.micro.tapePointAt(liveT);
       if (livePt) {
-        if (line.id === "tapeStrength") {
+        if (id === "tapeStrength") {
           if (livePt.strength !== undefined) out.push({ t: liveT, v: livePt.strength });
         } else {
           out.push({ t: liveT, v: tapeMetricValue(livePt, spec.metric), up: livePt.buyRatioPct >= 50 });
@@ -2524,7 +2434,7 @@ export class IndicatorLayer {
     const spec = s.config.spec;
     if (from === null) {
       for (const line of s.lines) {
-        line.points = this.buildTapeVelocityPoints(line, spec);
+        line.points = this.buildTapeVelocityPoints(line.id, spec);
         this.queue.push(line, { op: "set", points: line.points });
       }
       return;
@@ -2535,7 +2445,7 @@ export class IndicatorLayer {
       if (line.id === "tapeStrength" && pt.strength === undefined) continue;
       const lastT = line.points.at(-1)?.t ?? -Infinity;
       if (from < lastT) {
-        line.points = this.buildTapeVelocityPoints(line, spec);
+        line.points = this.buildTapeVelocityPoints(line.id, spec);
         this.queue.push(line, { op: "set", points: line.points });
       } else {
         const point: Point = line.id === "tapeStrength"
@@ -2556,36 +2466,14 @@ export class IndicatorLayer {
     return [];
   }
 
-  private syncForeignBrokerFlow(s: Shown, tail = false): void {
+  private syncForeignBrokerFlow(s: Shown): void {
     const data = this.micro.foreignBrokerSeriesFor(s.config);
-    for (const line of s.lines) this.writeFlowLine(s, line, this.foreignBrokerLinePoints(line.id, data), tail);
+    for (const line of s.lines) this.writeFlowLine(s, line, this.foreignBrokerLinePoints(line.id, data), true);
   }
 
-  private syncInvestorFlow(s: Shown, tail = false): void {
+  private syncInvestorFlow(s: Shown, tail: boolean): void {
     const data = this.investors.seriesFor(s.config);
     for (const line of s.lines) this.writeFlowLine(s, line, this.investorLinePoints(line.id, data), tail);
-  }
-
-  private updateQuoteStatus(s: Shown): void {
-    if (!s.config.visible) {
-      s.status = { kind: "hidden" };
-      return;
-    }
-    const state = this.quotes.totalsView()?.state ?? "loading";
-    s.status = state === "loading" ? { kind: "pending" } : { kind: "ready" };
-  }
-
-  private updateQuoteDepthStatus(s: Shown): void {
-    if (!s.config.visible) {
-      s.status = { kind: "hidden" };
-      return;
-    }
-    if (isFreshWall(s.config.spec)) {
-      s.status = this.quotes.freshWallState(s.config) === "loading" ? { kind: "pending" } : { kind: "ready" };
-      return;
-    }
-    const state = this.quotes.depthView(s.config.id)?.state ?? "loading";
-    s.status = state === "loading" ? { kind: "pending" } : { kind: "ready" };
   }
 
   private quoteValue(pt: QuoteTotalPoint, spec: QuoteTotalsSpec | QuoteRatioSpec, id: LineId): number | null {
@@ -2596,10 +2484,10 @@ export class IndicatorLayer {
 
   private buildQuotePoints(
     view: QuoteView<QuoteTotalPoint> | null,
-    spec: QuoteTotalsSpec | QuoteRatioSpec,
+    spec: IndicatorSpec,
     id: LineId,
   ): Point[] {
-    if (!view) return [];
+    if (!view || !usesQuoteTotalsFeed(spec)) return [];
     const out: Point[] = [];
     let prevHad = true;
     for (let i = 0; i < this.display.length; i++) {

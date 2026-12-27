@@ -6,11 +6,10 @@ use script::stream::{self, Materials};
 
 use super::super::custom::{CustomLine, StockSeries};
 use super::super::engine::Cells;
-use super::super::exact::Exact;
-use super::super::line::{Cell, Kind, Line, PivotWindow, extreme_field, natural_value, near, stored_exponent, surges, within};
+use super::super::line::{BarRule, Cell, JudgesBar, Kind, Line, PivotWindow, extreme_field, natural_value, near, surges};
 use super::super::memory::PeriodBars;
 use super::super::memory::fold::{ActiveBar, PreviewBuf, build_bar_input, max_positive_shift};
-use crate::api::{BarField, Extreme};
+use crate::api::{BarField, Extreme, ScreenPeriod};
 
 #[derive(Default)]
 pub(super) struct PeriodScratch {
@@ -188,6 +187,15 @@ impl<'a> PeriodCursor<'a> {
             self.record_closed_step(bar_idx, hit);
         }
     }
+
+    fn eval_rule(&mut self, period: ScreenPeriod, rule: impl JudgesBar, bars: &PeriodBars, base: usize) {
+        self.clear_before(rule.bars_before());
+        for w in self.hit_start.max(rule.bars_before())..=self.last_bar {
+            self.eval_bar(w, bars, base, |bar| {
+                rule.holds_at(period, w, |j, field| if j == w { bar.field(field) } else { bars.column(field).at(base + j) })
+            });
+        }
+    }
 }
 
 pub(super) fn fill_period_indices(
@@ -268,46 +276,10 @@ pub(super) fn apply_line(
     let cells = series.cells;
 
     match line.kind {
-        Kind::ValueRange { field, min, max } => {
-            let exp = stored_exponent(line.period, field);
-            for w in cursor.hit_start..=last_bar {
-                cursor.eval_bar(w, bars, range.start, |bar| within(Exact::new(false, bar.field(field), exp), min, max, 1));
-            }
-        }
-        Kind::Change { back, min_pct, max_pct } => {
-            let col = bars.column(BarField::Close);
-            let back = back as usize;
-            cursor.clear_before(back);
-            let first = cursor.hit_start.max(back);
-            for w in first..=last_bar {
-                let from = col.at(range.start + w - back);
-                cursor.eval_bar(w, bars, range.start, |bar| {
-                    let to = bar.field(BarField::Close);
-                    within(Exact::new(to < from, to.abs_diff(from) * 100, 0), min_pct, max_pct, from)
-                });
-            }
-        }
-        Kind::PriceCompare(rule) => {
-            let back = rule.back as usize;
-            cursor.clear_before(back);
-            let first = cursor.hit_start.max(back);
-            for w in first..=last_bar {
-                cursor.eval_bar(w, bars, range.start, |bar| {
-                    rule.holds_at(w, |j, field| if j == w { bar.field(field) } else { bars.column(field).at(range.start + j) })
-                });
-            }
-        }
-        Kind::VolumePercent { min_pct } => {
-            let col = bars.column(BarField::Volume);
-            cursor.clear_before(1);
-            let first = cursor.hit_start.max(1);
-            for w in first..=last_bar {
-                let prev = col.at(range.start + w - 1);
-                cursor.eval_bar(w, bars, range.start, |bar| {
-                    prev > 0 && Exact::new(false, bar.field(BarField::Volume), 2) >= min_pct.times(prev)
-                });
-            }
-        }
+        Kind::Bar(BarRule::ValueRange(rule)) => cursor.eval_rule(line.period, rule, bars, range.start),
+        Kind::Bar(BarRule::Change(rule)) => cursor.eval_rule(line.period, rule, bars, range.start),
+        Kind::Bar(BarRule::VolumePercent(rule)) => cursor.eval_rule(line.period, rule, bars, range.start),
+        Kind::Bar(BarRule::PriceCompare(rule)) => cursor.eval_rule(line.period, rule, bars, range.start),
         Kind::Surge { field, n, times } => {
             let col = bars.column(field);
             let n = n as usize;

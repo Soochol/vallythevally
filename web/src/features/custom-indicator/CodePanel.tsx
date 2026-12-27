@@ -14,7 +14,7 @@ import { openLoginPrompt } from "../../stores/visitorGate";
 import { CloseIcon } from "../../ui/icons";
 import { ownsChartKeyboard } from "../../ui/topLayer";
 import { customConfigsOf, drawsNothing, isDrawable } from "../indicator-dialog/customConfig";
-import { toggleCustomIndicator } from "../indicator-command/customActions";
+import { takeOffChart, toggleCustomIndicator } from "../indicator-command/customActions";
 import { addDefaultIndicator } from "../indicator-command/maActions";
 import { useIndicatorPreview } from "../indicator-command/preview";
 import { ErrorState, Skeleton } from "../overlay/State";
@@ -30,7 +30,7 @@ import type { LoadItem, MineItem } from "./loadItems";
 import { LoadMenu } from "./LoadMenu";
 import { plotLooks, shownPlace } from "./panelChart";
 import { clippedName, openPanelSession, takenNames, type Opened, type PanelSession } from "./panelSession";
-import { canUndo } from "./panelState";
+import { canUndo, isUnwritten } from "./panelState";
 import { justCopied, saveView } from "./saveStatus";
 import "./codePanel.css";
 
@@ -184,18 +184,25 @@ interface LoadState {
   readonly removed: LibraryEntry | null;
 }
 
+interface Removed {
+  readonly entry: LibraryEntry;
+  readonly target: CustomCodeTarget;
+}
+
 interface SessionEditorProps {
   readonly session: PanelSession;
   readonly language: IndicatorLanguage;
   readonly menu: LoadState | null;
   onMenu(menu: LoadState | null): void;
+  readonly removed: Removed | null;
+  onRemoved(removed: Removed): void;
 }
 
 function restoreEntry({ id, name, source, look, description, originSource }: LibraryEntry): void {
   saveEntry({ id, name, source, look, description, originSource }).catch(() => {});
 }
 
-interface SessionLoadMenuProps extends Omit<SessionEditorProps, "language" | "menu"> {
+interface SessionLoadMenuProps extends Pick<SessionEditorProps, "session" | "onMenu"> {
   readonly menu: LoadState;
   readonly anchor: RefObject<HTMLElement | null>;
 }
@@ -247,7 +254,7 @@ function rememberCode({ target, snapshot }: PanelSession): void {
   if (config) keepLastCode({ kind: "builtin", configId: config.id, indicator: config.spec.kind });
 }
 
-function SessionEditor({ session, language, menu, onMenu }: SessionEditorProps) {
+function SessionEditor({ session, language, menu, onMenu, removed, onRemoved }: SessionEditorProps) {
   const { panel, save } = useSyncExternalStore(session.subscribe, session.snapshot);
   const { cellId } = session.target;
   useEffect(() => rememberCode(session), [session, panel.stage, panel.id]);
@@ -263,6 +270,18 @@ function SessionEditor({ session, language, menu, onMenu }: SessionEditorProps) 
   const screenUse = useIndicatorScreenUse(original ? null : panel.id);
   const view = saveView({ panel, save, unsaved: entry?.unsaved, updatedAt: entry?.updatedAt, visitor });
   const untouched = view.kind === "unwritten" || view.kind === "original";
+  const drawn = session.drawn();
+  const addable = !original && entry !== undefined && isDrawable(entry) && !drawsNothing(entry);
+  const toggleOnChart = () => {
+    if (drawn.length > 0) takeOffChart(cellId, drawn, session.base?.label ?? panel.name);
+    else if (entry) toggleCustomIndicator(cellId, entry);
+  };
+  const removeOpened = (opened: LibraryEntry) => {
+    const target: CustomCodeTarget = { kind: "new", cellId };
+    openCode(target);
+    removeEntry(opened.id);
+    onRemoved({ entry: opened, target });
+  };
   const copy = original ? session.copy : panel.stage === "fresh" || panel.compiled.source === "" ? null : () => session.duplicate(openCode);
 
   return (
@@ -281,6 +300,9 @@ function SessionEditor({ session, language, menu, onMenu }: SessionEditorProps) 
       canUndo={canUndo(panel)}
       onUndo={session.undo}
       onCopy={copy}
+      chart={drawn.length > 0 || addable ? { on: drawn.length > 0, toggle: toggleOnChart } : null}
+      removal={entry && !original ? { conditions: screenUse.conditions, run: () => removeOpened(entry) } : null}
+      removed={removed?.target === session.target && isUnwritten(panel) ? { name: removed.entry.name, restore: () => restoreEntry(removed.entry) } : null}
       source={panel.source}
       onSource={session.write}
       analysis={analysis}
@@ -301,6 +323,14 @@ function SessionEditor({ session, language, menu, onMenu }: SessionEditorProps) 
       onClose={() => useCustomIndicatorPanel.getState().close()}
     />
   );
+}
+
+function useReopenRestored(removed: Removed | null, session: PanelSession | null): void {
+  const back = useCustomIndicators((s) => removed !== null && s.entries.some((entry) => entry.id === removed.entry.id));
+  useEffect(() => {
+    if (!back || !removed || session?.target !== removed.target || !isUnwritten(session.snapshot().panel)) return;
+    openCode({ kind: "mine", indicatorId: removed.entry.id, configId: null, cellId: removed.target.cellId });
+  }, [back, removed, session]);
 }
 
 const clearsSearch = (target: EventTarget | null): boolean =>
@@ -328,6 +358,7 @@ export function CodePanel() {
   const [language, setLanguage] = useState<IndicatorLanguage | null>(null);
   const [languageFailed, setLanguageFailed] = useState(false);
   const [menu, setMenu] = useState<LoadState | null>(null);
+  const [removed, setRemoved] = useState<Removed | null>(null);
   const [opened, setOpened] = useState<{ target: CustomCodeTarget; result: Opened; key: number } | null>(null);
 
   const load = () => {
@@ -358,11 +389,12 @@ export function CodePanel() {
   const live = opened && opened.target === target ? opened : null;
   const session = live && "session" in live.result ? live.result.session : null;
   useChartDrop(session, language);
+  useReopenRestored(removed, session);
   useEscapeToClose(target !== null);
 
   if (!target) return null;
   const body = () => {
-    if (session && language) return <SessionEditor key={live!.key} session={session} language={language} menu={menu} onMenu={setMenu} />;
+    if (session && language) return <SessionEditor key={live!.key} session={session} language={language} menu={menu} onMenu={setMenu} removed={removed} onRemoved={setRemoved} />;
     const message = live
       ? `내 지표는 ${MAX_CUSTOM_INDICATORS}개까지 저장할 수 있습니다`
       : languageFailed || status === "error" ? "지표 코드 판을 불러오지 못했습니다" : null;

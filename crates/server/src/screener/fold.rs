@@ -6,10 +6,10 @@ use std::sync::{Arc, Mutex};
 use indicators::{BarInput, Folded, Memory, PreviewScratch, StepValues, ValidSpec};
 
 use crate::api::{BarField, Direction, Extreme, QuoteTotalsMode, QuoteWallBasis, QuoteWallSide, QuoteWallTest};
-use crate::screener::exact::{Decimal, Exact};
+use crate::screener::exact::Decimal;
 use crate::screener::indicator::{INPUT_CLOSE, INPUT_HIGH, INPUT_LOW, INPUT_OPEN, INPUT_VOLUME, Indicator, IndicatorKey};
 use crate::screener::line::{
-    Cell, Kind, Line, PivotBreakoutOptions, PivotWindow, PriceTest, extreme_field, natural_value, near, stored_exponent, surges, within,
+    BarRule, Cell, ChangeRule, JudgesBar, Kind, Line, PivotBreakoutOptions, PivotWindow, PriceTest, ValueRangeRule, VolumePercentRule, extreme_field, natural_value, near, surges,
 };
 use crate::screener::quote::QuoteRatioRule;
 use crate::screener::memory::{Bar, Edition, PeriodBars};
@@ -203,11 +203,11 @@ impl KindKey {
     pub(crate) fn of(kind: &Kind) -> KindKey {
         match *kind {
             Kind::NewExtreme { extreme, field, n } => KindKey::NewExtreme(extreme_key(extreme), bar_field_key(field), n),
-            Kind::ValueRange { field, min, max } => KindKey::ValueRange(bar_field_key(field), min.map(decimal_key), max.map(decimal_key)),
-            Kind::Change { back, min_pct, max_pct } => KindKey::Change(back, min_pct.map(decimal_key), max_pct.map(decimal_key)),
+            Kind::Bar(BarRule::ValueRange(ValueRangeRule { field, min, max })) => KindKey::ValueRange(bar_field_key(field), min.map(decimal_key), max.map(decimal_key)),
+            Kind::Bar(BarRule::Change(ChangeRule { back, min_pct, max_pct })) => KindKey::Change(back, min_pct.map(decimal_key), max_pct.map(decimal_key)),
             Kind::NearExtreme { extreme, n, within_pct } => KindKey::NearExtreme(extreme_key(extreme), n, decimal_key(within_pct)),
             Kind::Surge { field, n, times } => KindKey::Surge(bar_field_key(field), n, decimal_key(times)),
-            Kind::VolumePercent { min_pct } => KindKey::VolumePercent(decimal_key(min_pct)),
+            Kind::Bar(BarRule::VolumePercent(VolumePercentRule { min_pct })) => KindKey::VolumePercent(decimal_key(min_pct)),
             Kind::VolumePivotBreakout(options) => KindKey::VolumePivotBreakout(
                 options.n,
                 options.streak,
@@ -216,7 +216,7 @@ impl KindKey {
                 options.close_max_pct.map(decimal_key),
             ),
             Kind::Indicator(ref indicator) => KindKey::Indicator(indicator.key()),
-            Kind::PriceCompare(rule) => {
+            Kind::Bar(BarRule::PriceCompare(rule)) => {
                 KindKey::PriceCompare(bar_field_key(rule.left), bar_field_key(rule.right), rule.back, price_test_key(rule.test))
             }
             Kind::QuoteWall { side, basis, test, min_wall_won } => {
@@ -613,66 +613,8 @@ impl LineFold {
             Kind::NearExtreme { extreme, n, within_pct } => build_near_extreme(edition, period, split_open_bucket, extreme, n, within_pct, recent_bars),
             Kind::Surge { field, n, times } => build_surge(edition, period, split_open_bucket, field, n, times, recent_bars),
             Kind::VolumePivotBreakout(options) => build_volume_pivot_breakout(edition, period, split_open_bucket, options, recent_bars),
-            Kind::ValueRange { field, min, max } => {
-                let col = bars.column(field);
-                let mut last_hits = vec![None; stocks];
-                for (s, hit_slot) in last_hits.iter_mut().enumerate() {
-                    if edition.stocks[s].delisted_on.is_some() {
-                        continue;
-                    }
-                    let range = closed_range_of(edition, period, split_open_bucket, s);
-                    let len = range.len();
-                    let recent = len.saturating_sub(recent_bars);
-                    *hit_slot = (recent..len)
-                        .rev()
-                        .find(|&i| within(Exact::new(false, col.at(range.start + i), stored_exponent(line.period, field)), min, max, 1))
-                        .map(|i| i as u32);
-                }
-                LineFold::Plain { last_hits }
-            }
-            Kind::Change { back, min_pct, max_pct } => {
-                let close = bars.column(BarField::Close);
-                let back = back as usize;
-                let mut last_hits = vec![None; stocks];
-                for (s, hit_slot) in last_hits.iter_mut().enumerate() {
-                    if edition.stocks[s].delisted_on.is_some() {
-                        continue;
-                    }
-                    let range = closed_range_of(edition, period, split_open_bucket, s);
-                    let len = range.len();
-                    let recent = len.saturating_sub(recent_bars);
-                    *hit_slot = (recent.max(back)..len)
-                        .rev()
-                        .find(|&i| {
-                            let (from, to) = (close.at(range.start + i - back), close.at(range.start + i));
-                            within(Exact::new(to < from, to.abs_diff(from) * 100, 0), min_pct, max_pct, from)
-                        })
-                        .map(|i| i as u32);
-                }
-                LineFold::Plain { last_hits }
-            }
-            Kind::VolumePercent { min_pct } => {
-                let volume = bars.column(BarField::Volume);
-                let mut last_hits = vec![None; stocks];
-                for (s, hit_slot) in last_hits.iter_mut().enumerate() {
-                    if edition.stocks[s].delisted_on.is_some() {
-                        continue;
-                    }
-                    let range = closed_range_of(edition, period, split_open_bucket, s);
-                    let len = range.len();
-                    let recent = len.saturating_sub(recent_bars);
-                    *hit_slot = (recent.max(1)..len)
-                        .rev()
-                        .find(|&i| {
-                            let prev = volume.at(range.start + i - 1);
-                            prev > 0 && Exact::new(false, volume.at(range.start + i), 2) >= min_pct.times(prev)
-                        })
-                        .map(|i| i as u32);
-                }
-                LineFold::Plain { last_hits }
-            }
             Kind::Indicator(ref indicator) => build_indicator(edition, period, split_open_bucket, indicator, recent_bars),
-            Kind::PriceCompare(rule) => {
+            Kind::Bar(rule) => {
                 let mut last_hits = vec![None; stocks];
                 for (s, hit_slot) in last_hits.iter_mut().enumerate() {
                     if edition.stocks[s].delisted_on.is_some() {
@@ -682,7 +624,7 @@ impl LineFold {
                     let len = range.len();
                     *hit_slot = (len.saturating_sub(recent_bars)..len)
                         .rev()
-                        .find(|&i| rule.holds_at(i, |j, field| bars.column(field).at(range.start + j)))
+                        .find(|&i| rule.holds_at(line.period, i, |j, field| bars.column(field).at(range.start + j)))
                         .map(|i| i as u32);
                 }
                 LineFold::Plain { last_hits }
@@ -770,19 +712,7 @@ impl LineFold {
                 };
                 near(*extreme, active_bar.field(BarField::Close), best, *within_pct)
             }
-            (Kind::ValueRange { field, min, max }, LineFold::Plain { .. }) => {
-                within(Exact::new(false, active_bar.field(*field), stored_exponent(line.period, *field)), *min, *max, 1)
-            }
-            (Kind::Change { back, min_pct, max_pct }, LineFold::Plain { .. }) => {
-                let back = *back as usize;
-                if closed_len < back {
-                    return false;
-                }
-                let to = active_bar.field(BarField::Close);
-                let from = if back == 0 { to } else { bars.column(BarField::Close).at(closed_range.end - back) };
-                within(Exact::new(to < from, to.abs_diff(from) * 100, 0), *min_pct, *max_pct, from)
-            }
-            (Kind::PriceCompare(rule), LineFold::Plain { .. }) => rule.holds_at(closed_len, |j, field| {
+            (Kind::Bar(rule), LineFold::Plain { .. }) => rule.holds_at(line.period, closed_len, |j, field| {
                 if j == closed_len { active_bar.field(field) } else { bars.column(field).at(closed_range.start + j) }
             }),
             (Kind::Surge { field, n, times }, LineFold::SurgeTail { tail_sum, .. }) => {
@@ -792,13 +722,6 @@ impl LineFold {
                 }
                 let Some(before) = tail_sum[stock] else { return false };
                 surges(active_bar.field(*field), n, before, *times)
-            }
-            (Kind::VolumePercent { min_pct }, LineFold::Plain { .. }) => {
-                if closed_len < 1 {
-                    return false;
-                }
-                let prev = bars.column(BarField::Volume).at(closed_range.end - 1);
-                prev > 0 && Exact::new(false, active_bar.field(BarField::Volume), 2) >= min_pct.times(prev)
             }
             (Kind::VolumePivotBreakout(options), LineFold::PivotTail { tail_pivots, .. }) => {
                 let high = bars.column(BarField::High);
@@ -1133,7 +1056,7 @@ mod tests {
         let line = Line {
             period: ScreenPeriod::Day,
             recent_bars: RecentBars::try_from(3).unwrap(),
-            kind: Kind::ValueRange { field: BarField::Close, min: None, max: None },
+            kind: Kind::Bar(BarRule::ValueRange(ValueRangeRule { field: BarField::Close, min: None, max: None })),
         };
         let cache = FoldCache::with_max_bytes(1);
         let first = cache.get_or_build(&edition, CalendarPeriod::Day, false, &line);

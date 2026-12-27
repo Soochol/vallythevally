@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useMemo } from "react";
 import type { Screen } from "../../api/generated/Screen";
 import { useScreens } from "../../api/screener";
-import { brokenUses, type BrokenUse, usedOutputs } from "../../lib/customFollow";
+import { brokenUses, type BrokenUse, conditionsUsing, usedOutputs } from "../../lib/customFollow";
 import { useCustomIndicators } from "../../stores/customIndicators";
 import { dismissFollowNote, useIndicatorFollow } from "../../stores/indicatorFollow";
 import { Select } from "../menu/Select";
@@ -13,7 +13,7 @@ const UNPICKED = "\n";
 
 const slotKey = ({ screen, index, slot }: BrokenUse) => `${screen.id}:${index}:${slot.kind}:${slot.kind === "param" ? slot.key : ""}`;
 
-export function useIndicatorScreenUse(indicatorId: string | null): { readonly used: ReadonlySet<string>; readonly notice: ReactNode } {
+export function useIndicatorScreenUse(indicatorId: string | null): { readonly used: ReadonlySet<string>; readonly conditions: number; readonly notice: ReactNode } {
   const client = useQueryClient();
   const screens = useScreens().data?.screens ?? NO_SCREENS;
   const entry = useCustomIndicators((state) => state.entries.find((held) => held.id === indicatorId));
@@ -23,6 +23,7 @@ export function useIndicatorScreenUse(indicatorId: string | null): { readonly us
     if (indicatorId !== null) dismissFollowNote(indicatorId);
   }, [indicatorId]);
   const used = useMemo(() => usedOutputs(screens, indicatorId ?? ""), [screens, indicatorId]);
+  const conditions = useMemo(() => conditionsUsing(screens, indicatorId ?? ""), [screens, indicatorId]);
   const broken = useMemo(() => (entry && !pending ? brokenUses(screens, entry) : []), [screens, entry, pending]);
   const notice = note === undefined && broken.length === 0 ? null : (
     <div className="ci-screens">
@@ -47,5 +48,5 @@ export function useIndicatorScreenUse(indicatorId: string | null): { readonly us
       })}
     </div>
   );
-  return { used, notice };
+  return { used, conditions, notice };
 }

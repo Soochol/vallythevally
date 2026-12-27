@@ -79,7 +79,7 @@ function activeProfileOf(cellId: WindowId): PeriodProfile | null {
   return cell ? periodProfileOf(cell.period) : null;
 }
 
-export function removeIndicatorWithUndo(cellId: WindowId, config: IndicatorConfig): void {
+export function removeIndicatorWithUndo(cellId: WindowId, config: IndicatorConfig, toastText = `${specName(config.spec)} 지표를 지웠습니다`): void {
   const state = useLayoutStore.getState();
   const profile = activeProfileOf(cellId);
   if (!profile) return;
@@ -94,7 +94,7 @@ export function removeIndicatorWithUndo(cellId: WindowId, config: IndicatorConfi
     const current = useLayoutStore.getState();
     return current.layout.id === layoutId && current.session === session && chartWindows(current.layout).some((cell) => cell.id === cellId);
   };
-  useSelectionStore.getState().showToast(`${specName(snapshot.spec)} 지표를 지웠습니다`, {
+  useSelectionStore.getState().showToast(toastText, {
     available,
     run: () => {
       if (!available()) return;

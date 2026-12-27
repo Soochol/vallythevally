@@ -11,7 +11,7 @@ use domain::KstDate;
 use self::eval::{EvalTarget, PeriodScratch, PeriodSeries};
 use super::custom::{CustomLine, Customs, StockSeries};
 use super::engine::{Cells, Lookback, change_rate, last_traded_day_before};
-use super::line::{Cell, Kind, Line};
+use super::line::{BarRule, Cell, Kind, Line};
 use super::memory::fold::PreviewBuf;
 use super::memory::{Edition, StoredStock};
 use super::period::CalendarPeriod;
@@ -212,9 +212,9 @@ fn period_rank(period: ScreenPeriod) -> u8 {
 
 fn line_cost(line: &Line) -> u8 {
     match &line.kind {
-        Kind::ValueRange { .. } => 0,
-        Kind::Change { .. } | Kind::PriceCompare(_) => 1,
-        Kind::VolumePercent { .. } => 2,
+        Kind::Bar(BarRule::ValueRange(_)) => 0,
+        Kind::Bar(BarRule::Change(_) | BarRule::PriceCompare(_)) => 1,
+        Kind::Bar(BarRule::VolumePercent(_)) => 2,
         Kind::Surge { .. } => 3,
         Kind::NewExtreme { .. } => 4,
         Kind::NearExtreme { .. } => 5,

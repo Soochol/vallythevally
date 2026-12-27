@@ -42,6 +42,7 @@ export interface PanelSession {
   snapshot(): PanelSnapshot;
   subscribe(listener: () => void): () => void;
   line(): IndicatorConfig | null;
+  drawn(): readonly IndicatorConfig[];
   edit(change: Change): void;
   write(source: string): void;
   previewParam(key: string, value: number): void;
@@ -139,6 +140,12 @@ export function openPanelSession(target: CustomCodeTarget, analyze: Analyze, onG
     if (!settings || state().stage === "original") return null;
     const lines = customConfigsOf(settings, state().id);
     return lines.find((config) => config.id === lineId) ?? lines[0] ?? null;
+  };
+
+  const drawn = (): readonly IndicatorConfig[] => {
+    const settings = cellOf(cellId)?.chartSettings;
+    if (!settings) return [];
+    return state().stage === "original" ? originalsOf(settings, originalIds) : customConfigsOf(settings, state().id);
   };
 
   const definitionOf = (source: string): CustomDefinition | null => {
@@ -373,6 +380,7 @@ export function openPanelSession(target: CustomCodeTarget, analyze: Analyze, onG
       return () => void listeners.delete(listener);
     },
     line,
+    drawn,
     edit,
     write,
     previewParam(key, value) {
