@@ -7,13 +7,20 @@ type Projection = { density: string; fields: Field[]; nodes: number; peakNodes: 
 
 declare global {
   interface Window {
-    legendSources: { counts: Counts; projections: Projection[]; holdWorkers: boolean; pendingWorkers: (() => void)[]; times: number[]; rawAlternatives: WeakMap<HTMLElement, string[]> };
+    legendSources: { readonly counts: Counts; instrumented: Partial<Counts>; projections: Projection[]; holdWorkers: boolean; pendingWorkers: (() => void)[]; times: number[]; rawAlternatives: WeakMap<HTMLElement, string[]> };
   }
 }
 
 export async function installLegendSourceProbe(page: Page, holdWorkers = false): Promise<void> {
   await page.addInitScript((hold) => {
-    const probe: Window["legendSources"] = window.legendSources = { counts: { base: 0, indicator: 0, compare: 0, fit: 0, paint: 0 }, projections: [], holdWorkers: hold, pendingWorkers: [], times: [], rawAlternatives: new WeakMap() };
+    const probe: Window["legendSources"] = window.legendSources = {
+      get counts() {
+        const { base, indicator, compare, fit, paint } = this.instrumented;
+        if (base === undefined || indicator === undefined || compare === undefined || fit === undefined || paint === undefined) throw new Error("범례 함수를 빌드에서 모두 찾지 못했습니다");
+        return { base, indicator, compare, fit, paint };
+      },
+      instrumented: {},
+      projections: [], holdWorkers: hold, pendingWorkers: [], times: [], rawAlternatives: new WeakMap() };
     const alternatives = new WeakMap<HTMLElement, Pick<Field, "alternatives" | "measuredAlternatives">>();
     const attachmentSafety = new WeakMap<HTMLElement, boolean>();
     const peakNodes = new WeakMap<HTMLElement, number>();
@@ -73,10 +80,6 @@ export async function installLegendSourceProbe(page: Page, holdWorkers = false):
   await page.route("**/assets/*.js", async (route) => {
     const response = await route.fetch();
     let body = await response.text();
-    if (!body.includes("priceLegendValues()")) return route.fulfill({ response, body });
-    const measurement = /function [\w$]+\(([\w$]+)\)\{(?=(?:let|const) [\w$]+=\1\.map\(\(\{element:[\w$]+\}\)=>getComputedStyle\([\w$]+\)\))/g;
-    expect([...body.matchAll(measurement)]).toHaveLength(1);
-    body = body.replace(measurement, (match, fields: string) => `${match}for(const field of ${fields})window.legendSources.rawAlternatives.set(field.element,Array.from(field.alternatives));`);
     const entries = [
       { expression: /setLayoutBars\(\w+\)\{/g, name: "base" },
       { expression: /priceLegendValues\(\)\{/g, name: "indicator" },
@@ -85,8 +88,16 @@ export async function installLegendSourceProbe(page: Page, holdWorkers = false):
       { expression: /paintLegend\(\)\{/g, name: "paint" },
     ];
     for (const { expression, name } of entries) {
-      expect([...body.matchAll(expression)]).toHaveLength(1);
-      body = body.replace(expression, (match) => `${match}window.legendSources.counts.${name}++;`);
+      const found = [...body.matchAll(expression)].length;
+      expect(found).toBeLessThanOrEqual(1);
+      if (found === 0) continue;
+      if (name === "fit") {
+        const measurement = /function [\w$]+\(([\w$]+)\)\{(?=(?:let|const) [\w$]+=\1\.map\(\(\{element:[\w$]+\}\)=>getComputedStyle\([\w$]+\)\))/g;
+        expect([...body.matchAll(measurement)]).toHaveLength(1);
+        body = body.replace(measurement, (match, fields: string) => `${match}for(const field of ${fields})window.legendSources.rawAlternatives.set(field.element,Array.from(field.alternatives));`);
+      }
+      body = body.replace(expression, (match) => `${match}window.legendSources.instrumented.${name}++;`);
+      body = `window.legendSources.instrumented.${name}??=0;${body}`;
     }
     await route.fulfill({ response, body });
   });
