@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::collections::hash_map::Entry;
 use std::sync::Arc;
 
@@ -106,7 +106,7 @@ pub enum Node {
     Held(u32, Option<Feed>),
     Each(ExprId, Option<Feed>),
     Prior { start: ExprId, x: ExprId },
-    Fold(Arc<Fold>, Vec<ExprId>),
+    Fold(Arc<Fold>, Box<[ExprId]>),
     Slot(ExprId, u16),
 }
 
@@ -148,10 +148,15 @@ pub struct Graph {
     sizes: Vec<u64>,
     consts: Vec<Option<[f64; 3]>>,
     frames: Vec<Frame>,
-    holds: Vec<bool>,
     index: HashMap<Node, ExprId>,
     series_count: usize,
-    held_names: Vec<String>,
+    carried: Option<Box<Carried>>,
+}
+
+#[derive(Debug, Clone, Default)]
+struct Carried {
+    names: Vec<String>,
+    holds: HashSet<ExprId>,
     origins: HashMap<ExprId, Origin>,
 }
 
@@ -209,31 +214,32 @@ impl Graph {
     }
 
     pub(crate) fn holds(&self, id: ExprId) -> bool {
-        self.holds[id.index()]
+        self.carried.as_ref().is_some_and(|carried| carried.holds.contains(&id))
     }
 
     pub(crate) fn held_name(&self, id: ExprId) -> Option<&str> {
         match self.node(id) {
-            Node::Held(slot, _) => Some(&self.held_names[*slot as usize]),
+            Node::Held(slot, _) => self.carried.as_ref().map(|carried| carried.names[*slot as usize].as_str()),
             _ => None,
         }
     }
 
     pub(crate) fn origin(&self, id: ExprId) -> Option<Origin> {
-        self.origins.get(&id).copied()
+        self.carried.as_ref()?.origins.get(&id).copied()
     }
 
     pub(crate) fn origins(&self) -> impl Iterator<Item = Origin> + '_ {
-        self.origins.values().copied()
+        self.carried.iter().flat_map(|carried| carried.origins.values().copied())
     }
 
     pub(crate) fn remember(&mut self, column: ExprId, init: ExprId, end: ExprId, held: ExprId) {
-        self.origins.entry(column).or_insert(Origin { init, end, held });
+        self.carried.get_or_insert_default().origins.entry(column).or_insert(Origin { init, end, held });
     }
 
     pub(crate) fn held(&mut self, name: &str, ty: Ty, feed: Option<Feed>) -> Result<ExprId, GraphFull> {
-        let slot = self.held_names.len() as u32;
-        self.held_names.push(name.to_string());
+        let names = &mut self.carried.get_or_insert_default().names;
+        let slot = names.len() as u32;
+        names.push(name.to_string());
         self.insert(Node::Held(slot, feed), ty, None, None, 1)
     }
 
@@ -358,7 +364,7 @@ impl Graph {
 
     fn insert(&mut self, node: Node, ty: Ty, consts: Option<[f64; 3]>, size: Option<u64>, weight: usize) -> Result<ExprId, GraphFull> {
         let frame = self.frame_of(&node, ty).unwrap_or(Frame::Base);
-        let holds = matches!(node, Node::Held(..)) || Self::each_child(&node).any(|child| self.holds[child.index()]);
+        let holds = self.carried.is_some() && (matches!(node, Node::Held(..)) || Self::each_child(&node).any(|child| self.holds(child)));
         let weight = if ty.is_series() && !holds { weight } else { 0 };
         let slot = match self.index.entry(node) {
             Entry::Occupied(held) => return Ok(*held.get()),
@@ -378,7 +384,9 @@ impl Graph {
         self.sizes.push(size);
         self.consts.push(consts);
         self.frames.push(frame);
-        self.holds.push(holds);
+        if holds {
+            self.carried.get_or_insert_default().holds.insert(id);
+        }
         self.series_count += weight;
         Ok(id)
     }
@@ -390,13 +398,21 @@ impl Graph {
             Node::Prior { start, x } => ([Some(*start), Some(*x), None], &[]),
             Node::Arith(_, a, b) | Node::Compare(_, a, b) | Node::And(a, b) | Node::Or(a, b) => ([Some(*a), Some(*b), None], &[]),
             Node::Select { test, then, otherwise } => ([Some(*test), Some(*then), Some(*otherwise)], &[]),
-            Node::Call(_, args) | Node::Fold(_, args) => ([None; 3], args.as_slice()),
+            Node::Call(_, args) => ([None; 3], args),
+            Node::Fold(_, args) => ([None; 3], args),
         };
         pair.into_iter().flatten().chain(rest.iter().copied())
     }
 
     pub fn children(&self, node: &Node) -> Vec<ExprId> {
-        Self::each_child(node).collect()
+        match node {
+            Node::Number(_) | Node::Bool(_) | Node::Series(_) | Node::Param(_) | Node::SeriesIn(..) | Node::Held(..) => Vec::new(),
+            Node::Neg(a) | Node::Not(a) | Node::Read(_, a) | Node::Each(a, _) | Node::Slot(a, _) => vec![*a],
+            Node::Arith(_, a, b) | Node::Compare(_, a, b) | Node::And(a, b) | Node::Or(a, b) | Node::Prior { start: a, x: b } => vec![*a, *b],
+            Node::Select { test, then, otherwise } => vec![*test, *then, *otherwise],
+            Node::Call(_, args) => args.clone(),
+            Node::Fold(_, args) => args.to_vec(),
+        }
     }
 
     pub(crate) fn with_children(mut node: Node, map: impl Fn(ExprId) -> ExprId) -> Node {
@@ -405,7 +421,8 @@ impl Graph {
             Node::Neg(a) | Node::Not(a) | Node::Read(_, a) | Node::Each(a, _) | Node::Slot(a, _) => *a = map(*a),
             Node::Arith(_, a, b) | Node::Compare(_, a, b) | Node::And(a, b) | Node::Or(a, b) | Node::Prior { start: a, x: b } => (*a, *b) = (map(*a), map(*b)),
             Node::Select { test, then, otherwise } => (*test, *then, *otherwise) = (map(*test), map(*then), map(*otherwise)),
-            Node::Call(_, args) | Node::Fold(_, args) => args.iter_mut().for_each(|a| *a = map(*a)),
+            Node::Call(_, args) => args.iter_mut().for_each(|a| *a = map(*a)),
+            Node::Fold(_, args) => args.iter_mut().for_each(|a| *a = map(*a)),
         }
         node
     }

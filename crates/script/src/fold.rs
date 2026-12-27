@@ -105,7 +105,7 @@ impl Fold {
         self.states.len()
     }
 
-    fn ops(&self) -> usize {
+    pub(crate) fn ops(&self) -> usize {
         match &self.shape {
             Shape::Machine(machine) => machine.ops.len(),
             Shape::Toggle | Shape::Latch(_) => 1,
@@ -138,7 +138,7 @@ impl Fold {
                 let width = self.width();
                 let lanes: Vec<Cow<[f64]>> = (0..machine.inputs).map(&numbers).collect();
                 let mut state: Vec<f64> = lanes[..width].iter().map(|lane| lane[0]).collect();
-                let mut registers = self.registers();
+                let mut registers = vec![0.0; machine.ops.len()];
                 let mut out = Vec::with_capacity(len * width);
                 (0..len).for_each(|t| {
                     machine.step(&|input| lanes[input][t], &mut state, &mut registers);
@@ -146,13 +146,6 @@ impl Fold {
                 });
                 if self.states == [true] { Folded::Flags(out.into_iter().map(|held| held != 0.0).collect()) } else { Folded::Numbers(out) }
             }
-        }
-    }
-
-    pub(crate) fn registers(&self) -> Vec<f64> {
-        match &self.shape {
-            Shape::Machine(machine) => vec![0.0; machine.ops.len()],
-            Shape::Toggle | Shape::Latch(_) => Vec::new(),
         }
     }
 
@@ -701,7 +694,7 @@ impl<'g> Lowering<'g> {
         }
         let weight = fold.ops();
         let inputs = self.pinned(builder.inputs)?;
-        let fold = self.graph.add_sized(Node::Fold(Arc::new(fold), inputs), Ty::Series, 1, weight)?;
+        let fold = self.graph.add_sized(Node::Fold(Arc::new(fold), inputs.into_boxed_slice()), Ty::Series, 1, weight)?;
         for (local, &state) in component.iter().enumerate() {
             let Carried { held, init, end } = self.states[state];
             let size = self.graph.tree_size(init).saturating_add(self.graph.tree_size(end));
@@ -744,7 +737,7 @@ impl<'g> Lowering<'g> {
         let size = self.graph.tree_size(init).saturating_add(self.graph.tree_size(end));
         let weight = fold.ops();
         let inputs = self.pinned(inputs)?;
-        let column = self.graph.add_sized(Node::Fold(Arc::new(fold), inputs), self.graph.ty(held), size, weight)?;
+        let column = self.graph.add_sized(Node::Fold(Arc::new(fold), inputs.into_boxed_slice()), self.graph.ty(held), size, weight)?;
         self.graph.remember(column, init, end, held);
         self.settle(state, column);
         Ok(())

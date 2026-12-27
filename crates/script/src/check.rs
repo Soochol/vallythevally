@@ -123,8 +123,6 @@ impl Range {
     }
 }
 
-type Expansion = (usize, Vec<Value>, u64, Option<Feed>, bool);
-
 struct Checker<'m> {
     source: &'m str,
     graph: Graph,
@@ -152,7 +150,7 @@ struct Checker<'m> {
     strategy_span: Option<Span>,
     period_span: Option<Span>,
     globals_version: u64,
-    expansions: HashMap<Expansion, Value>,
+    expansions: HashMap<(usize, Vec<Value>, u64, Option<Feed>), Value>,
     in_bars: bool,
     block_depth: usize,
     unrolled: usize,
@@ -965,10 +963,12 @@ impl<'m> Checker<'m> {
         self.env_set(env, var.name.clone(), Value::BarCounter);
         let before = self.diagnostics.len();
         self.in_bars = true;
+        self.globals_version += 1;
         for stmt in body {
             self.statement(stmt, env, true);
         }
         self.in_bars = false;
+        self.globals_version += 1;
         match counter {
             Some(value) => self.env_set(env, var.name.clone(), value),
             None => self.unbind(env, &var.name),
@@ -1388,7 +1388,7 @@ impl<'m> Checker<'m> {
         candidates.extend(builtins::bundle_only_names().map(str::to_string));
         candidates.extend(StrategyFunction::ALL.iter().map(|f| f.name().to_string()));
         candidates.extend(DrawFunction::ALL.iter().map(|f| f.name().to_string()));
-        candidates.extend([builtins::PARAM.to_string(), builtins::SIZE_EQUAL.to_string(), builtins::SYMBOL.to_string(), builtins::NA.to_string(), "True".to_string(), "False".to_string()]);
+        candidates.extend([builtins::PARAM.to_string(), builtins::SIZE_EQUAL.to_string(), builtins::SYMBOL.to_string(), "True".to_string(), "False".to_string()]);
         candidates.retain(|c| self.mode.unavailable(c).is_none());
         candidates.extend(self.globals.keys().cloned());
         if let Some(locals) = locals {
@@ -2296,7 +2296,7 @@ impl<'m> Checker<'m> {
         if failed {
             return Err(Fail);
         }
-        let key = (index, key_values, self.globals_version, self.frame, self.in_bars);
+        let key = (index, key_values, self.globals_version, self.frame);
         if let Some(done) = self.expansions.get(&key) {
             return match done {
                 Value::Poison => Err(Fail),
