@@ -1,0 +1,429 @@
+#!/usr/bin/env python3
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import contextlib
+from dataclasses import dataclass
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+from statistics import median
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import evidence
+import web
+
+ROOT = Path(__file__).resolve().parent.parent
+MIN_CHANGE = 0.10
+MIN_AGREEMENT = 0.8
+MIN_HISTORY = 3
+RECENT_RUNS = 10
+WOBBLE_FACTOR = 3
+BUSY_SHARE = 0.25
+BUSY_EXIT = 75
+ALTERNATING_ROUNDS = 3
+SCREEN_SPEC = "e2e/perf-screen.spec.ts"
+
+
+@dataclass(frozen=True)
+class Item:
+    id: str
+    label: str
+    unit: str
+    target: float | None
+
+
+@dataclass(frozen=True)
+class Probe:
+    items: tuple[Item, ...]
+    command: tuple[str, ...]
+    read: object
+    prepare: tuple[str, ...] = ()
+    directory: str = "."
+    deterministic: bool = False
+    needs_web: bool = False
+    repeats: int = 1
+
+
+SCENE_LABELS = {"bars500": "봉 500개", "bars5000": "봉 5,000개", "windows8": "창 8개"}
+ACT_LABELS = {"hover": "차트 마우스 이동", "drag": "차트 끌기", "zoom": "차트 확대"}
+SCREEN_ITEMS = (
+    *(Item(f"chart-{act}-{scene}", f"{act_label} ({scene_label})", "ms", 8) for scene, scene_label in SCENE_LABELS.items() for act, act_label in ACT_LABELS.items()),
+    Item("open-market", "시장 처음 열기", "ms", 1000),
+    Item("open-chart", "차트 처음 열기", "ms", 1000),
+)
+
+
+def json_lines(text, prefix=""):
+    return [json.loads(line[len(prefix):]) for line in text.splitlines() if line.startswith(f"{prefix}{{")]
+
+
+def read_screen_arms(text):
+    return {entry["id"]: entry["arms"] for entry in json_lines(text, "PERF_SCREEN ")}
+
+
+def read_scrub(text):
+    return {"indicator-scrub": entry["pointerMoveToPaintedFrameMs"]["median"] for entry in json_lines(text) if "pointerMoveToPaintedFrameMs" in entry}
+
+
+FEED_LABELS = {"한가함 호가 → 호가 창": "feed-book", "한가함 체결 → 진행 중 분봉": "feed-candle"}
+
+
+def read_feed(text):
+    return {FEED_LABELS[entry["label"]]: entry["t1ToT6"]["p50"] for entry in json_lines(text, "MEASURE_SEGMENTS ") if entry["label"] in FEED_LABELS}
+
+
+def read_numbers(patterns):
+    def read(text):
+        found = {item: re.search(pattern, text) for item, pattern in patterns.items()}
+        return {item: float(match[1]) for item, match in found.items() if match}
+    return read
+
+
+SECONDS_PER_UNIT = {"ns": 1e-9, "µs": 1e-6, "ms": 1e-3, "s": 1.0}
+
+
+def read_script(text):
+    match = re.search(r"전체 계산 ([\d.]+)(ns|µs|ms|s)\(", text)
+    return {"script-market": float(match[1]) * SECONDS_PER_UNIT[match[2]] * 1000} if match else {}
+
+
+def first_load_kb(chunks, entry):
+    by_file = {chunk["file"]: chunk for chunk in chunks}
+    pending = [chunk["file"] for chunk in chunks if chunk["entry"] and chunk["name"] == entry]
+    seen = set()
+    while pending:
+        file = pending.pop()
+        if file in seen or file not in by_file:
+            continue
+        seen.add(file)
+        pending.extend(by_file[file]["imports"])
+    if not seen:
+        raise ValueError(f"청크 보고에 진입 {entry}이 없습니다")
+    return round(sum(by_file[file]["gzipBytes"] for file in seen) / 1024, 1)
+
+
+def cargo_test(package, target, name, ignored=True):
+    return ("python3", "scripts/dev.py", "cargo", "test", "-p", package, *target, "--", *(("--ignored",) if ignored else ()), name, "--nocapture")
+
+
+def web_measure(grep, spec):
+    return ("python3", "scripts/web.py", "e2e", "--workers=1", f"--grep={grep}", spec)
+
+
+INTEGRATION = ("--test", "integration")
+SCREEN = Probe(SCREEN_ITEMS, web_measure("@measure", SCREEN_SPEC), lambda text: {item: median(arms[0]) for item, arms in read_screen_arms(text).items()})
+PROBES = (
+    SCREEN,
+    Probe((Item("indicator-scrub", "지표 숫자 끌기에서 그려질 때까지", "ms", 50),), web_measure("@measure 일봉", "e2e/indicator-scrub-perf.spec.ts"), read_scrub),
+    Probe((Item("feed-book", "호가가 호가 창에 그려질 때까지", "ms", 50), Item("feed-candle", "체결이 진행 중 봉에 그려질 때까지", "ms", 50)), web_measure("한 종목 한가함 @measure", "e2e/direct-measure.spec.ts"), read_feed),
+    Probe((Item("first-load", "앱을 처음 열 때 받는 JS (gzip)", "KB", None),), ("pnpm", "chunks"), None, directory="web", deterministic=True, needs_web=True),
+    Probe((Item("history-143d", "한 종목 143일 분봉 읽기", "ms", 5), Item("history-market-day", "4,330종목 하루 분봉 읽기", "ms", 70)), cargo_test("server", ("--lib",), "perf_500_symbols_245_days_and_4330_symbols_1_day"), read_numbers({"history-143d": r"1sym 143d: v2=([\d.]+)ms", "history-market-day": r"4330sym +1d: v2=([\d.]+)ms"})),
+    Probe((Item("journal", "매매 복기 계산 (체결 200건)", "ms", 3),), cargo_test("journal-core", INTEGRATION, "bench", ignored=False), read_numbers({"journal": r"200 fills x 390 bars: ([\d.]+)ms"}), repeats=5),
+    Probe((Item("script-market", "지표 코드 전 종목 계산", "ms", 750),), cargo_test("script", INTEGRATION, "ten_years_of_daily_bars_for_the_whole_market"), read_script, repeats=5),
+    Probe(
+        (Item("hub-connection", "허브 연결 하나의 메모리", "B", 6000), Item("hub-tick", "허브가 시세 하나를 받는 시간", "ns", 650), Item("hub-flush", "허브가 5,000연결에 한 묶음을 보내는 시간", "ms", 30)),
+        ("target/debug/examples/measure",),
+        read_numbers({"hub-connection": r"연결당 약 (\d+) B", "hub-tick": r"틱당 (\d+) ns", "hub-flush": r"묶음당 ([\d.]+) ms"}),
+        prepare=("python3", "scripts/dev.py", "cargo", "build", "-p", "feed-hub", "--example", "measure"),
+        repeats=5,
+    ),
+)
+ITEMS = {item.id: item for probe in PROBES for item in probe.items}
+
+
+def choose(names):
+    unknown = [name for name in names if not any(item.startswith(name) for item in ITEMS)]
+    if unknown:
+        raise ValueError(f"모르는 항목입니다: {', '.join(unknown)}. 항목: {', '.join(ITEMS)}")
+    exact = {name for name in names if name in ITEMS}
+    prefixes = tuple(name for name in names if name not in exact)
+    return [item for item in ITEMS if not names or item in exact or (prefixes and item.startswith(prefixes))]
+
+
+def screen_command(items):
+    return web_measure(f"(?:{'|'.join(items)}) .*@measure", SCREEN_SPEC)
+
+
+def chosen_probes(items):
+    return [(probe, [item.id for item in probe.items if item.id in items]) for probe in PROBES if any(item.id in items for item in probe.items)]
+
+
+def execute(command, directory, environment=None):
+    print(f"perf: {' '.join(command)}", flush=True)
+    result = subprocess.run(command, cwd=directory, env=environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+    return result.returncode, result.stdout
+
+
+def require_values(values, items, code, output):
+    missing = [item for item in items if item not in values]
+    if missing or code:
+        raise ValueError(f"측정값을 받지 못했습니다: {', '.join(missing or items)} (종료 코드 {code})\n{evidence.clean(output[-2000:])}")
+    return {item: values[item] for item in items}
+
+
+def prepare(probe, root):
+    if probe.needs_web:
+        web.prepare_web(root, web.environment_for(root, root / "target/web-tmp"))
+    if probe.prepare:
+        code, output = execute(probe.prepare, root)
+        if code:
+            raise ValueError(f"준비에 실패했습니다 (종료 코드 {code})\n{evidence.clean(output[-2000:])}")
+
+
+def measure(probe, items, root):
+    command = screen_command(items) if probe is SCREEN else probe.command
+    code, output = execute(command, root / probe.directory)
+    if probe.read is None:
+        values = {} if code else {"first-load": first_load_kb(json.loads((root / "target/chunk-report/chunks.json").read_text())["chunks"], "main")}
+    else:
+        values = probe.read(output)
+    return require_values(values, items, code, output)
+
+
+def measure_middle(probe, items, root):
+    samples = [measure(probe, items, root) for _ in range(probe.repeats)]
+    return {item: median(sample[item] for sample in samples) for item in items}
+
+
+def state_directory():
+    return Path(os.environ.get("VALLY_PERF_STATE_DIR") or Path.home() / ".local/state/vallythevally/perf")
+
+
+def load_history(directory):
+    path = directory / "history.jsonl"
+    return [json.loads(line) for line in path.read_text().splitlines() if line] if path.is_file() else []
+
+
+@contextlib.contextmanager
+def alone(directory):
+    directory.mkdir(parents=True, exist_ok=True)
+    with (directory / "lock").open("w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ValueError("다른 성능 측정이 돌고 있습니다") from None
+        yield
+
+
+def is_busy():
+    return os.getloadavg()[0] > (os.cpu_count() or 1) * BUSY_SHARE
+
+
+def git(*arguments):
+    return subprocess.run(("git", *arguments), cwd=ROOT, check=True, capture_output=True, text=True).stdout.strip()
+
+
+@dataclass(frozen=True)
+class Standing:
+    item: Item
+    latest: float
+    best: float
+    suspected: bool
+
+    @property
+    def over_target(self):
+        return self.latest / self.item.target if self.item.target else None
+
+
+def standing(item, series):
+    latest, earlier = series[-1], series[:-1][-RECENT_RUNS:]
+    best = min(series)
+    suspected = False
+    if len(earlier) >= MIN_HISTORY:
+        usual = median(earlier)
+        wobble = median(abs(value - usual) for value in earlier)
+        suspected = latest > min(earlier) * (1 + MIN_CHANGE) and latest > usual + WOBBLE_FACTOR * wobble
+    return Standing(item, latest, best, suspected)
+
+
+def standings(history):
+    rows = []
+    for item in ITEMS.values():
+        series = [record["values"][item.id] for record in history if item.id in record["values"]]
+        if series:
+            rows.append(standing(item, series))
+    return sorted(rows, key=lambda row: row.over_target if row.over_target is not None else 0, reverse=True)
+
+
+def shown(value):
+    return "-" if value is None else f"{value:,.0f}" if value >= 100 else f"{value:.1f}"
+
+
+def describe(rows):
+    lines = ["| 항목 | 지금 | 목표 | 목표 대비 | 가장 빨랐던 값 | |", "|---|---:|---:|---:|---:|---|"]
+    for row in rows:
+        ratio = f"{row.over_target:.1f}배" if row.over_target is not None else "-"
+        lines.append(f"| {row.item.label} `{row.item.id}` | {shown(row.latest)} {row.item.unit} | {shown(row.item.target)} | {ratio} | {shown(row.best)} | {'느려짐 의심' if row.suspected else ''} |")
+    return "\n".join(lines)
+
+
+@dataclass(frozen=True)
+class Verdict:
+    before: float
+    after: float
+    saved: float
+    noise: float
+    agreement: float
+    kind: str
+
+
+def judge(arms):
+    first_before, first_after, second_after, second_before = arms
+    rounds = min(map(len, arms))
+    if rounds == 0:
+        raise ValueError("비교할 측정값이 없습니다")
+    before = [(first_before[index] + second_before[index]) / 2 for index in range(rounds)]
+    after = [(first_after[index] + second_after[index]) / 2 for index in range(rounds)]
+    changes = [1 - new / old for old, new in zip(before, after)]
+    saved = median(changes)
+    noise = max(abs(median(one[index] / other[index] for index in range(rounds)) - 1) for one, other in ((first_before, second_before), (first_after, second_after)))
+    agreement = sum(change * saved > 0 for change in changes) / rounds
+    certain = abs(saved) >= MIN_CHANGE and abs(saved) > noise and agreement >= MIN_AGREEMENT
+    kind = ("빨라짐" if saved > 0 else "느려짐") if certain else "차이를 확인하지 못함"
+    return Verdict(median(before), median(after), saved, noise, agreement, kind)
+
+
+def describe_verdicts(verdicts):
+    lines = ["| 항목 | 전 | 후 | 줄어든 비율 | 같은 커밋끼리의 차이 | 방향이 같은 횟수 | 판정 |", "|---|---:|---:|---:|---:|---:|---|"]
+    for item_id, verdict in verdicts.items():
+        item = ITEMS[item_id]
+        lines.append(f"| {item.label} `{item_id}` | {shown(verdict.before)} {item.unit} | {shown(verdict.after)} {item.unit} | {verdict.saved:.1%} | {verdict.noise:.1%} | {verdict.agreement:.0%} | {verdict.kind} |")
+    return "\n".join(lines)
+
+
+@contextlib.contextmanager
+def checkout(commit):
+    directory = ROOT / "target/perf" / commit[:12]
+    if directory.exists():
+        discard(directory)
+    git("worktree", "add", "--detach", str(directory), commit)
+    try:
+        yield directory
+    finally:
+        discard(directory)
+
+
+def discard(directory):
+    subprocess.run(("git", "worktree", "remove", "--force", str(directory)), cwd=ROOT, capture_output=True)
+    shutil.rmtree(directory, ignore_errors=True)
+    git("worktree", "prune")
+
+
+def build_screen(root):
+    environment = web.environment_for(root, root / "target/web-tmp")
+    web.prepare_web(root, environment)
+    directory = root / "target/perf-dist"
+    web.run([str(root / "web/node_modules/.bin/vite"), "build", "--outDir", str(directory), "--emptyOutDir"], root / "web", environment)
+    if not (directory / "index.html").is_file():
+        raise ValueError("UI 빌드가 index.html을 만들지 않았습니다")
+    return directory
+
+
+def compare_screen(items, before, after):
+    with ThreadPoolExecutor(2) as builds:
+        old, new = builds.map(build_screen, (before, after))
+    environment = {**os.environ, "VALLY_PERF_BEFORE_DIR": str(old), "VALLY_PERF_AFTER_DIR": str(new)}
+    code, output = execute(screen_command(items), ROOT, environment)
+    return require_values(read_screen_arms(output), items, code, output)
+
+
+def compare_probe(probe, items, before, after):
+    for root in (before, after):
+        prepare(probe, root)
+    arms = {item: ([], [], [], []) for item in items}
+    for _ in range(1 if probe.deterministic else ALTERNATING_ROUNDS):
+        for index, root in enumerate((before, after, after, before)):
+            for item, value in measure(probe, items, root).items():
+                arms[item][index].append(value)
+    return arms
+
+
+def run(items):
+    values = {}
+    failures = []
+    for probe, chosen in chosen_probes(items):
+        try:
+            prepare(probe, ROOT)
+            values.update(measure_middle(probe, chosen, ROOT))
+        except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+            failures.append(str(error))
+    directory = state_directory()
+    if values:
+        record = {"commit": git("rev-parse", "HEAD"), "dirty": bool(git("status", "--porcelain")), "at": int(time.time()), "load": round(os.getloadavg()[0], 1), "values": values}
+        with (directory / "history.jsonl").open("a") as history:
+            history.write(f"{json.dumps(record, ensure_ascii=False)}\n")
+    print(describe([row for row in standings(load_history(directory)) if row.item.id in values]))
+    if failures:
+        raise ValueError("\n".join(failures))
+
+
+def compare(before, after, items):
+    commits = [git("rev-parse", "--verify", f"{name}^{{commit}}") for name in (before, after)]
+    if commits[0] == commits[1]:
+        raise ValueError("두 커밋이 같습니다")
+    with checkout(commits[0]) as old, checkout(commits[1]) as new:
+        verdicts = {}
+        for probe, chosen in chosen_probes(items):
+            arms = compare_screen(chosen, old, new) if probe is SCREEN else compare_probe(probe, chosen, old, new)
+            verdicts.update({item: judge(values) for item, values in arms.items()})
+    print(describe_verdicts(verdicts))
+
+
+def profile(item):
+    if item not in ITEMS or not item.startswith("chart-"):
+        raise ValueError(f"함수별 시간은 차트 동작만 잽니다: {', '.join(name for name in ITEMS if name.startswith('chart-'))}")
+    code, output = execute(screen_command([item]), ROOT, {**os.environ, "VALLY_PERF_PROFILE": "1"})
+    found = json_lines(output, "PERF_PROFILE ")
+    if code or not found:
+        raise ValueError(f"함수별 시간을 받지 못했습니다 (종료 코드 {code})\n{evidence.clean(output[-2000:])}")
+    print(f"{ITEMS[item].label}: 동작 한 번에 스크립트 {found[0]['scriptMsPerStep']:.2f}ms\n")
+    print("| 함수 | 위치 | 동작 한 번 |\n|---|---|---:|")
+    for cost in found[0]["functions"]:
+        print(f"| {cost['name']} | {cost['file']}:{cost['line']} | {cost['msPerStep']:.2f}ms |")
+
+
+def main(arguments=None):
+    parser = argparse.ArgumentParser(description="성능을 재고 기록하고 두 커밋을 비교한다")
+    actions = parser.add_subparsers(dest="action", required=True)
+    for name, summary in (("run", "항목을 재고 커밋과 함께 기록한다"), ("compare", "두 커밋을 번갈아 재서 판정한다"), ("profile", "차트 동작에서 느린 함수 10개를 본다")):
+        action = actions.add_parser(name, help=summary)
+        if name == "compare":
+            action.add_argument("before")
+            action.add_argument("after")
+        if name == "profile":
+            action.add_argument("item")
+        else:
+            action.add_argument("items", nargs="*", help="항목 이름이나 앞부분. 비우면 전부")
+        action.add_argument("--ignore-load", action="store_true", help="PC가 바빠도 잰다")
+    actions.add_parser("report", help="기록한 값을 목표에서 먼 순서로 보인다")
+    options = parser.parse_args(arguments)
+    if options.action == "report":
+        print(describe(standings(load_history(state_directory()))))
+        return 0
+    if options.action != "profile":
+        items = choose(options.items)
+    with alone(state_directory()):
+        if is_busy() and not options.ignore_load:
+            print(f"perf: PC가 바빠 재지 않습니다 (1분 부하 {os.getloadavg()[0]:.1f})", file=sys.stderr)
+            return BUSY_EXIT
+        if options.action == "run":
+            run(items)
+        elif options.action == "compare":
+            compare(options.before, options.after, items)
+        else:
+            profile(options.item)
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+        print(f"perf: 실패: {evidence.clean(str(error))}", file=sys.stderr)
+        sys.exit(1)
