@@ -5,9 +5,9 @@ use domain::{KstDate, StockCode};
 use indicators::{Folded, Memory};
 
 use crate::api::{BarField, Extreme, MinuteBarMode, QuoteTotalsMode, QuoteWallBasis, QuoteWallSide, QuoteWallTest};
-use crate::screener::exact::{Decimal, Exact};
+use crate::screener::exact::Decimal;
 use crate::screener::indicator::Indicator;
-use crate::screener::line::{Cell, Kind, Line, PivotBreakoutOptions, PivotWindow, extreme_field, near, stored_exponent, surges, within};
+use crate::screener::line::{Cell, JudgesBar, Kind, Line, PivotBreakoutOptions, PivotWindow, extreme_field, near, surges};
 use crate::screener::quote::{
     QuoteRatioSpec, QuoteRatioState, QuoteTotalsState, QuoteWallBar, QuoteWallPeak, kst_day_index, quote_ratio_bar, quote_wall_matches,
     totals_state,
@@ -368,43 +368,11 @@ impl StockMinuteFold {
             }
             Kind::Surge { field, n, times } => build_surge(&view, len, field, n as usize, times, recent_bars),
             Kind::VolumePivotBreakout(options) => build_volume_pivot_breakout(&view, len, &options, recent_bars),
-            Kind::ValueRange { field, min, max } => {
-                let recent = len.saturating_sub(recent_bars);
-                let exp = stored_exponent(line.period, field);
-                let hit = (recent..len)
-                    .rev()
-                    .find(|&i| within(Exact::new(false, view.field_at(i, field), exp), min, max, 1))
-                    .map(|i| (i as u32, view.cell_at(i)));
-                (hit, StockKindState::Plain)
-            }
-            Kind::Change { back, min_pct, max_pct } => {
-                let back = back as usize;
-                let recent = len.saturating_sub(recent_bars);
-                let hit = (recent.max(back)..len)
-                    .rev()
-                    .find(|&i| {
-                        let (from, to) = (view.field_at(i - back, BarField::Close), view.field_at(i, BarField::Close));
-                        within(Exact::new(to < from, to.abs_diff(from) * 100, 0), min_pct, max_pct, from)
-                    })
-                    .map(|i| (i as u32, view.cell_at(i)));
-                (hit, StockKindState::Plain)
-            }
-            Kind::VolumePercent { min_pct } => {
-                let recent = len.saturating_sub(recent_bars);
-                let hit = (recent.max(1)..len)
-                    .rev()
-                    .find(|&i| {
-                        let prev = view.field_at(i - 1, BarField::Volume);
-                        prev > 0 && Exact::new(false, view.field_at(i, BarField::Volume), 2) >= min_pct.times(prev)
-                    })
-                    .map(|i| (i as u32, view.cell_at(i)));
-                (hit, StockKindState::Plain)
-            }
             Kind::Indicator(ref ind) => build_indicator(&view, len, ind, recent_bars),
-            Kind::PriceCompare(rule) => {
+            Kind::Bar(rule) => {
                 let hit = (len.saturating_sub(recent_bars)..len)
                     .rev()
-                    .find(|&i| rule.holds_at(i, |j, field| view.field_at(j, field)))
+                    .find(|&i| rule.holds_at(line.period, i, |j, field| view.field_at(j, field)))
                     .map(|i| (i as u32, view.cell_at(i)));
                 (hit, StockKindState::Plain)
             }
@@ -489,34 +457,9 @@ impl StockMinuteFold {
                     window.slide_to(options, i + 1, |j| view.field_at(j, BarField::Volume));
                 }
             }
-            (Kind::ValueRange { field, min, max }, StockKindState::Plain) => {
-                let exp = stored_exponent(line.period, *field);
+            (Kind::Bar(rule), StockKindState::Plain) => {
                 for i in old_len..new_len {
-                    if within(Exact::new(false, view.field_at(i, *field), exp), *min, *max, 1) {
-                        self.last_hit = Some((i as u32, view.cell_at(i)));
-                    }
-                }
-            }
-            (Kind::Change { back, min_pct, max_pct }, StockKindState::Plain) => {
-                let back = *back as usize;
-                for i in old_len.max(back)..new_len {
-                    let (from, to) = (view.field_at(i - back, BarField::Close), view.field_at(i, BarField::Close));
-                    if within(Exact::new(to < from, to.abs_diff(from) * 100, 0), *min_pct, *max_pct, from) {
-                        self.last_hit = Some((i as u32, view.cell_at(i)));
-                    }
-                }
-            }
-            (Kind::PriceCompare(rule), StockKindState::Plain) => {
-                for i in old_len..new_len {
-                    if rule.holds_at(i, |j, field| view.field_at(j, field)) {
-                        self.last_hit = Some((i as u32, view.cell_at(i)));
-                    }
-                }
-            }
-            (Kind::VolumePercent { min_pct }, StockKindState::Plain) => {
-                for i in old_len.max(1)..new_len {
-                    let prev = view.field_at(i - 1, BarField::Volume);
-                    if prev > 0 && Exact::new(false, view.field_at(i, BarField::Volume), 2) >= min_pct.times(prev) {
+                    if rule.holds_at(line.period, i, |j, field| view.field_at(j, field)) {
                         self.last_hit = Some((i as u32, view.cell_at(i)));
                     }
                 }
@@ -704,36 +647,10 @@ impl StockMinuteFold {
                 }
                 hit
             }
-            (Kind::ValueRange { field, min, max }, StockKindState::Plain) => {
-                let exp = stored_exponent(line.period, *field);
-                (confirmed_len.max(recent)..confirmed_len + unconfirmed_len)
-                    .rev()
-                    .find(|&i| within(Exact::new(false, full.field_at(i, *field), exp), *min, *max, 1))
-                    .map(|i| full.cell_at(i))
-            }
-            (Kind::Change { back, min_pct, max_pct }, StockKindState::Plain) => {
-                let back = *back as usize;
-                (confirmed_len.max(recent).max(back)..confirmed_len + unconfirmed_len)
-                    .rev()
-                    .find(|&i| {
-                        let (from, to) = (full.field_at(i - back, BarField::Close), full.field_at(i, BarField::Close));
-                        within(Exact::new(to < from, to.abs_diff(from) * 100, 0), *min_pct, *max_pct, from)
-                    })
-                    .map(|i| full.cell_at(i))
-            }
-            (Kind::PriceCompare(rule), StockKindState::Plain) => (confirmed_len.max(recent)..confirmed_len + unconfirmed_len)
+            (Kind::Bar(rule), StockKindState::Plain) => (confirmed_len.max(recent)..confirmed_len + unconfirmed_len)
                 .rev()
-                .find(|&i| rule.holds_at(i, |j, field| full.field_at(j, field)))
+                .find(|&i| rule.holds_at(line.period, i, |j, field| full.field_at(j, field)))
                 .map(|i| full.cell_at(i)),
-            (Kind::VolumePercent { min_pct }, StockKindState::Plain) => {
-                (confirmed_len.max(recent).max(1)..confirmed_len + unconfirmed_len)
-                    .rev()
-                    .find(|&i| {
-                        let prev = full.field_at(i - 1, BarField::Volume);
-                        prev > 0 && Exact::new(false, full.field_at(i, BarField::Volume), 2) >= min_pct.times(prev)
-                    })
-                    .map(|i| full.cell_at(i))
-            }
             (Kind::Indicator(ind), StockKindState::Indicator(folded)) => {
                 let mask = ind.input_mask();
                 if unconfirmed_len == 1 {
@@ -1296,7 +1213,7 @@ mod tests {
     use super::*;
     use crate::api::{MinuteSession, PriceField, RecentBars, ScreenPeriod, ScreenerMinuteBasis, Side};
     use crate::screener::indicator::Indicator;
-    use crate::screener::line::{PriceCompareRule, PriceTest};
+    use crate::screener::line::{BarRule, PriceCompareRule, PriceTest};
     use crate::screener::minute::{ClosedStockBars, KrxMinuteSnapshot};
     use crate::shared_data::{MinuteBar, MinuteBook, MinuteInstrument, MinuteVenue};
 
@@ -1419,7 +1336,7 @@ mod tests {
         let line = |recent: u64| Line {
             period: ScreenPeriod::M5,
             recent_bars: RecentBars::try_from(recent).unwrap(),
-            kind: Kind::PriceCompare(PriceCompareRule { left: BarField::Close, right: BarField::High, back: 1, test: PriceTest::Above }),
+            kind: Kind::Bar(BarRule::PriceCompare(PriceCompareRule { left: BarField::Close, right: BarField::High, back: 1, test: PriceTest::Above })),
         };
         let (last_bar, two_bars) = (line(1), line(2));
         let mut buf = PreviewBuf::default();

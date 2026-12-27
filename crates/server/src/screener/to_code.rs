@@ -179,7 +179,11 @@ fn recent_of(condition: &Condition) -> u64 {
         | Condition::QuoteTotals { recent_bars, .. }
         | Condition::QuoteRatio { recent_bars, .. }
         | Condition::CustomIndicator { recent_bars, .. } => u64::from(*recent_bars),
-        _ => 1,
+        Condition::Rank { .. }
+        | Condition::MarketCap { .. }
+        | Condition::ProgramNetBuy { .. }
+        | Condition::WhaleNetBuy { .. }
+        | Condition::ViTriggered { .. } => 1,
     }
 }
 
