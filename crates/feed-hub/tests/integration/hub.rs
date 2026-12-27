@@ -1494,3 +1494,49 @@ fn a_snapshot_is_made_once_per_batch_and_not_kept_after_it() {
     hub.flush();
     assert_eq!(encodes(&hub), [2, 2, 2]);
 }
+
+fn texts(outbox: &Outbox) -> Vec<String> {
+    let mut texts = Vec::new();
+    loop {
+        let queued = outbox.bytes();
+        let Some(item) = outbox.pop() else { return texts };
+        let Outbound::Text(text) = item else { panic!("{item:?}") };
+        assert_eq!(queued - outbox.bytes(), text.len());
+        texts.push(text);
+    }
+}
+
+#[test]
+fn control_texts_keep_their_exact_words_and_order() {
+    let mut hub = Hub::new(HubConfig { max_subscriptions: 1, visitor_symbols: 1, ..config() });
+    let outbox = Outbox::default();
+    hub.connect(ConnId(1), feed_hub::Subscriber::Visitor(contract::ticket::VisitorAddress::from_bytes([1; 16])), outbox.clone());
+    hub.client_message(ConnId(1), subscribe(FeedChannel::Trades, "005930", None));
+    hub.client_message(ConnId(1), subscribe(FeedChannel::Trades, "000660", None));
+    hub.client_message(ConnId(1), subscribe(FeedChannel::Whales, "005930", None));
+    let key = DemandKey { symbol: code("005930"), channel: FeedChannel::Trades, venue: FeedVenue::Combined };
+    hub.ingest(IngestEvent::Source { key, state: SourceState::Interrupted });
+    hub.client_message(ConnId(1), subscribe(FeedChannel::Trades, "005930", None));
+    hub.set_visitor_symbols(2);
+    hub.set_collected(std::sync::Arc::new([code("000660")].into_iter().collect()));
+    hub.client_message(ConnId(1), subscribe(FeedChannel::Trades, "005930", None));
+    let subscribed = r#"{"type":"subscribed","channel":"trades","venue":"combined","symbol":"005930","symbolId":0,"epoch":1001}"#;
+    let interrupted = r#"{"type":"source","symbolId":0,"channel":"trades","venue":"combined","state":"interrupted"}"#;
+    let not_collected = r#"{"type":"rejected","channel":"trades","venue":"combined","symbol":"005930","reason":"not_collected"}"#;
+    assert_eq!(
+        texts(&outbox),
+        [
+            r#"{"type":"symbol_limit","symbols":1}"#,
+            subscribed,
+            r#"{"type":"rejected","channel":"trades","venue":"combined","symbol":"000660","reason":"subscription_limit"}"#,
+            r#"{"type":"rejected","channel":"whales","venue":"combined","symbol":"005930","reason":"unsupported_stream"}"#,
+            interrupted,
+            subscribed,
+            interrupted,
+            r#"{"type":"symbol_limit","symbols":2}"#,
+            not_collected,
+            not_collected,
+        ]
+    );
+    assert_eq!(outbox.bytes(), 0);
+}

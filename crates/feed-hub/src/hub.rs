@@ -164,10 +164,6 @@ impl Drop for Hub {
     }
 }
 
-fn text(message: &FeedServerMessage) -> Outbound {
-    Outbound::Text(serde_json::to_string(message).expect("제어 메시지는 늘 JSON이 된다"))
-}
-
 #[derive(Default)]
 struct Delivered {
     sent: u64,
@@ -175,8 +171,8 @@ struct Delivered {
     held_snapshots: Vec<StreamKey>,
 }
 
-fn symbol_limit(symbols: usize) -> Outbound {
-    text(&FeedServerMessage::SymbolLimit { symbols: u32::try_from(symbols).unwrap_or(u32::MAX) })
+fn symbol_limit(symbols: usize) -> FeedServerMessage {
+    FeedServerMessage::SymbolLimit { symbols: u32::try_from(symbols).unwrap_or(u32::MAX) }
 }
 
 fn deliver(outbox: &Outbox, key: StreamKey, cursor: &mut Option<Sequence>, stream: &mut Stream, registry: &Registry, resync_log: &mut RingResyncBatch, delivered: &mut Delivered) {
@@ -235,7 +231,7 @@ impl Hub {
     pub fn connect(&mut self, id: ConnId, subscriber: impl Into<Subscriber>, outbox: Outbox) {
         let quota_owner = QuotaOwner::of(subscriber.into(), id);
         if matches!(quota_owner, QuotaOwner::VisitorConnection(_)) {
-            outbox.push(symbol_limit(self.quota.visitor_limit()));
+            outbox.push_control(symbol_limit(self.quota.visitor_limit()));
         }
         self.conns.insert(id, Conn { quota_owner, outbox, cursors: HashMap::new(), stock_cursors: 0, non_stock_cursors: 0, lagging: 0 });
         self.stats.set_connections(self.conns.len());
@@ -247,7 +243,7 @@ impl Hub {
         }
         let message = symbol_limit(symbols);
         for conn in self.conns.values().filter(|conn| matches!(conn.quota_owner, QuotaOwner::VisitorConnection(_))) {
-            conn.outbox.push(message.clone());
+            conn.outbox.push_control(message.clone());
         }
     }
 
@@ -266,7 +262,7 @@ impl Hub {
                     stream.unwatch();
                 }
                 self.quota.release(conn.quota_owner, key.symbol);
-                conn.outbox.push(text(&FeedServerMessage::Rejected { channel: key.channel, venue: key.venue, symbol: registry.code(key.symbol).clone(), reason: FeedRejectReason::NotCollected }));
+                conn.outbox.push_control(FeedServerMessage::Rejected { channel: key.channel, venue: key.venue, symbol: registry.code(key.symbol).clone(), reason: FeedRejectReason::NotCollected });
                 self.demand_changed = true;
             }
         }
@@ -311,12 +307,12 @@ impl Hub {
                 let closed_to_visitor = matches!(owner, QuotaOwner::VisitorConnection(_)) && !opens_to_visitors(channel);
                 let whales_off = channel == FeedChannel::Whales && !self.config.whales_enabled;
                 if !is_supported_stream(channel, venue, &symbol) || closed_to_visitor || whales_off {
-                    conn.outbox.push(text(&FeedServerMessage::Rejected { channel, venue, symbol, reason: FeedRejectReason::UnsupportedStream }));
+                    conn.outbox.push_control(FeedServerMessage::Rejected { channel, venue, symbol, reason: FeedRejectReason::UnsupportedStream });
                     return;
                 }
                 let counted = counts_toward_quota(channel);
                 if counted && self.collected.as_ref().is_some_and(|collected| !collected.contains(&symbol)) {
-                    conn.outbox.push(text(&FeedServerMessage::Rejected { channel, venue, symbol, reason: FeedRejectReason::NotCollected }));
+                    conn.outbox.push_control(FeedServerMessage::Rejected { channel, venue, symbol, reason: FeedRejectReason::NotCollected });
                     return;
                 }
                 let known_symbol = self.registry.find(&symbol);
@@ -325,7 +321,7 @@ impl Hub {
                 let over_quota = counted && !already && self.quota.refuses(owner, known_symbol);
                 let over_conn_limit = !already && if counted { conn.stock_cursors >= self.config.max_subscriptions } else { conn.non_stock_cursors >= MAX_NON_STOCK_SUBSCRIPTIONS };
                 if over_quota || over_conn_limit {
-                    conn.outbox.push(text(&FeedServerMessage::Rejected { channel, venue, symbol, reason: FeedRejectReason::SubscriptionLimit }));
+                    conn.outbox.push_control(FeedServerMessage::Rejected { channel, venue, symbol, reason: FeedRejectReason::SubscriptionLimit });
                     return;
                 }
                 let key = self.key(channel, venue, &symbol);
@@ -343,9 +339,9 @@ impl Hub {
                     }
                     self.demand_changed = true;
                 }
-                conn.outbox.push(text(&FeedServerMessage::Subscribed { channel, venue, symbol, symbol_id: key.symbol, epoch }));
+                conn.outbox.push_control(FeedServerMessage::Subscribed { channel, venue, symbol, symbol_id: key.symbol, epoch });
                 if let Some(state) = self.sources.get(&key) {
-                    conn.outbox.push(text(&FeedServerMessage::Source { symbol_id: key.symbol, channel, venue, state: *state }));
+                    conn.outbox.push_control(FeedServerMessage::Source { symbol_id: key.symbol, channel, venue, state: *state });
                 }
             }
             FeedClientMessage::Unsubscribe { channel, venue, symbol } => {
@@ -383,9 +379,9 @@ impl Hub {
                     self.sources.remove(&key);
                 }
                 self.stats.set_interrupted_streams(self.sources.values().filter(|state| **state == SourceState::Interrupted).count());
-                let message = text(&FeedServerMessage::Source { symbol_id: key.symbol, channel: key.channel, venue: key.venue, state });
+                let message = FeedServerMessage::Source { symbol_id: key.symbol, channel: key.channel, venue: key.venue, state };
                 for conn in self.conns.values().filter(|conn| conn.cursors.contains_key(&key)) {
-                    conn.outbox.push(message.clone());
+                    conn.outbox.push_control(message.clone());
                 }
             }
         }
