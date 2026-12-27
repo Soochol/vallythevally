@@ -8,13 +8,12 @@ export class CrosshairMarker {
   private readonly root = document.createElement("div");
   private readonly line = document.createElement("div");
   private readonly label = document.createElement("div");
+  private readonly labelText = document.createTextNode("");
   private pointed: PointedBar = null;
   private visible = false;
   private lastX: number | null = null;
   private lastHeight: number | null = null;
-  private lastLabelText = "";
-  private lastLabelWidth = 0;
-  private lastLabelLeft: number | null = null;
+  private lastWidth: number | null = null;
 
   constructor(private readonly host: { element: HTMLElement; chart: IChartApi; bars(): readonly Bar[]; period(): Period; visible(): boolean; height(): number }) {
     this.root.dataset.syncedCrosshair = "";
@@ -22,6 +21,7 @@ export class CrosshairMarker {
     Object.assign(this.root.style, { position: "absolute", inset: "0", pointerEvents: "none", overflow: "hidden", zIndex: "var(--z-chart-extreme)" });
     Object.assign(this.line.style, { position: "absolute", top: "0", width: "0", borderLeft: "1px dashed var(--crosshair)" });
     Object.assign(this.label.style, { position: "absolute", padding: "var(--s0) var(--s1)", background: "var(--raised)", color: "var(--text-2)", font: "var(--fs-xs) var(--font-sans)", whiteSpace: "nowrap" });
+    this.label.append(this.labelText);
     this.root.append(this.line, this.label);
     this.root.hidden = true;
     host.element.append(this.root);
@@ -33,7 +33,6 @@ export class CrosshairMarker {
   }
 
   private hide(): void {
-    this.lastLabelWidth = 0;
     delete this.root.dataset.syncedTime;
     if (!this.visible) return;
     this.visible = false;
@@ -69,9 +68,12 @@ export class CrosshairMarker {
       this.root.hidden = false;
     }
     this.root.dataset.syncedTime = String(target);
-    if (this.lastX !== x) {
+    if (this.lastX !== x || this.lastWidth !== width) {
       this.lastX = x;
+      this.lastWidth = width;
       this.line.style.left = `${x}px`;
+      this.label.style.left = `${x}px`;
+      this.label.style.translate = `clamp(${-x}px, -50%, calc(${width - x}px - 100%))`;
     }
     if (this.lastHeight !== height) {
       this.lastHeight = height;
@@ -79,18 +81,7 @@ export class CrosshairMarker {
       this.label.style.top = `${height}px`;
     }
     const text = formatBarTime(target, period());
-    if (text !== this.lastLabelText || this.lastLabelWidth === 0) {
-      if (text !== this.lastLabelText) {
-        this.lastLabelText = text;
-        this.label.textContent = text;
-      }
-      this.lastLabelWidth = this.label.offsetWidth;
-    }
-    const labelLeft = Math.max(0, Math.min(x - this.lastLabelWidth / 2, width - this.lastLabelWidth));
-    if (this.lastLabelLeft !== labelLeft) {
-      this.lastLabelLeft = labelLeft;
-      this.label.style.left = `${labelLeft}px`;
-    }
+    if (text !== this.labelText.data) this.labelText.data = text;
   }
 
   dispose(): void {

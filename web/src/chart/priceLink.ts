@@ -172,7 +172,7 @@ class PriceLinkExtension implements ChartExtension, PriceLinkHandle {
   };
 
   private readonly onMouseMove = (event: MouseEvent): void => {
-    const axisY = event.buttons === 0 ? this.priceAxisYAt(event) : null;
+    const axisY = event.buttons === 0 && !this.pointerInside ? this.priceAxisYAt(event) : null;
     if (axisY === null && this.axisY === null) return;
     this.axisY = axisY;
     if (axisY !== null || !this.pointerInside) this.pointAt(axisY);

@@ -86,6 +86,15 @@ async function markerAt(page: Page, n: number, time: number) {
   expect(await shown.evaluate((el) => getComputedStyle(el).pointerEvents)).toBe("none");
 }
 
+async function labelPlace(page: Page, n: number) {
+  const width = await page.evaluate((n) => window.chartProbes.find((p) => p.chart.chartElement().closest("section")?.getAttribute("aria-label")?.startsWith(`칸 ${n}: `))!.chart.timeScale().width(), n);
+  const shown = marker(page, n);
+  const x = await shown.locator("div").first().evaluate((line) => Number.parseFloat(line.style.left));
+  const [box, host] = await Promise.all([shown.locator("div").last().boundingBox(), shown.boundingBox()]);
+  if (!box || !host) throw new Error("시간 꼬리표가 없습니다");
+  return { left: box.x - host.x, centered: x - box.width / 2, end: width - box.width };
+}
+
 async function bitmap(page: Page, n = 2) {
   return page.evaluate((n) => {
     const probe = window.chartProbes.find((p) => p.chart.chartElement().closest("section")?.getAttribute("aria-label")?.startsWith(`칸 ${n}: `));
@@ -105,6 +114,27 @@ test.beforeEach(async ({ page }) => {
     const query = new URL(route.request().url()).searchParams;
     return route.fulfill({ json: { symbol: query.get("symbol"), venue: query.get("venue"), period: query.get("period"), bars: query.get("period") === "5m" ? intraday : daily, current: null, nextBefore: null, seq: null } });
   });
+});
+
+test("맞춘 십자선의 시간 꼬리표는 선 가운데에 놓이고 양 끝에서는 그림 안에 멈춘다", async ({ page, scenario }) => {
+  seed(scenario, "D", "D");
+  await ready(page);
+  await page.evaluate(() => { for (const { chart } of window.chartProbes) chart.timeScale().setVisibleLogicalRange({ from: 40, to: 79 }); });
+  await frames(page);
+
+  await point(page, 1, LAST - 20 * DAY);
+  const middle = await labelPlace(page, 2);
+  expect(Math.abs(middle.left - middle.centered)).toBeLessThanOrEqual(1);
+
+  await point(page, 1, LAST - 38 * DAY);
+  const start = await labelPlace(page, 2);
+  expect(start.centered).toBeLessThan(0);
+  expect(Math.abs(start.left)).toBeLessThanOrEqual(1);
+
+  await point(page, 1, LAST - DAY);
+  const end = await labelPlace(page, 2);
+  expect(end.centered).toBeGreaterThan(end.end);
+  expect(Math.abs(end.left - end.end)).toBeLessThanOrEqual(1);
 });
 
 for (const [source, follower, symbol] of [
