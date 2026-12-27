@@ -5,7 +5,7 @@ import type { Page } from "@playwright/test";
 import { COMMUNITY_DISCLAIMER } from "../src/api/community";
 import { serveBacktest } from "./fixtures/backtest-data";
 import { CommunityFixture, makeSampleBroadcast, makeSamplePost } from "./fixtures/community";
-import { expectMarketWithoutOps, SAMPLE_OPS_STATUS, sampleOpsTraffic, SAMPLE_SERVICE_SETTINGS } from "./fixtures/operator/opsData";
+import { expectMarketWithoutOps, SAMPLE_COLLECTOR_COVERAGE, SAMPLE_COLLECTOR_DISK, SAMPLE_COLLECTOR_STATUS_PAGE, SAMPLE_OPS_STATUS, sampleOpsTraffic, SAMPLE_SERVICE_SETTINGS } from "./fixtures/operator/opsData";
 import { cell, expect, pollSaved, test } from "./harness";
 import { expectNoHorizontalScroll, expectTouchTargets, PHONE, openPhonePlace } from "./phone";
 import { layoutTrigger } from "./workspace-overview";
@@ -47,6 +47,9 @@ test("데스크톱 공통 옆 막대 3묶음·페이지 위 막대, 운영자/�
   scenario.reply("/v1/ops/status", { body: SAMPLE_OPS_STATUS });
   scenario.reply("/v1/ops/traffic", { body: sampleOpsTraffic("today") });
   scenario.reply("/v1/ops/service-settings", { body: SAMPLE_SERVICE_SETTINGS });
+  scenario.reply("/v1/ops/collector/status", { body: SAMPLE_COLLECTOR_STATUS_PAGE });
+  scenario.reply("/v1/ops/collector/coverage", { body: SAMPLE_COLLECTOR_COVERAGE });
+  scenario.reply("/v1/ops/collector/disk", { body: SAMPLE_COLLECTOR_DISK });
 
   await page.goto("/chart?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");

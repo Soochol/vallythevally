@@ -1,10 +1,14 @@
+import { Fragment } from "react";
+import { useNavigate } from "react-router";
 import { usePublicMode } from "../../api/serverMode";
 import { useIsOperator } from "../../session/session";
 import { useAccountStore } from "../../stores/account";
 import { CallMark } from "../community/CallMark";
 import { useUnseenCallIds } from "../community/chatCalls";
+import { pathOfPage } from "../page-rail/pages";
 import { type PhonePlace, type PhonePlaceId, placesOfTab } from "../phone-shell/places";
 import type { PhoneScreenProps } from "../phone-shell/registry";
+import { ERROR_REPORT_LABEL, ERROR_REPORT_STATE } from "../requests/composeState";
 import "./phone-me.css";
 
 const COMMUNITY_LABEL = "커뮤니티";
@@ -20,6 +24,7 @@ export function PhoneMeMenu({ scrollRef, onOpenPlace }: Pick<PhoneScreenProps, "
   const operator = useIsOperator();
   const signedIn = useAccountStore((s) => s.status?.state === "signed_in");
   const called = useUnseenCallIds().length > 0;
+  const navigate = useNavigate();
   const places = placesOfTab("me", publicMode, { operator, signedIn });
   const shownIn = (ids: readonly PhonePlaceId[]): readonly PhonePlace[] => places.filter((place) => ids.includes(place.id));
 
@@ -33,16 +38,26 @@ export function PhoneMeMenu({ scrollRef, onOpenPlace }: Pick<PhoneScreenProps, "
               <div key={shown[0]!.id} className="phone-me-menu-group" role="group" aria-label={title}>
                 {title && <h2 className="phone-me-menu-title">{title}</h2>}
                 {shown.map((place) => (
-                  <button
-                    key={place.id}
-                    type="button"
-                    className="phone-me-menu-row"
-                    data-me-place={place.id}
-                    onClick={() => onOpenPlace?.(place.id)}
-                  >
-                    {place.label}
-                    {place.id === "chat" && called && <CallMark />}
-                  </button>
+                  <Fragment key={place.id}>
+                    <button
+                      type="button"
+                      className="phone-me-menu-row"
+                      data-me-place={place.id}
+                      onClick={() => onOpenPlace?.(place.id)}
+                    >
+                      {place.label}
+                      {place.id === "chat" && called && <CallMark />}
+                    </button>
+                    {place.id === "requests" && (
+                      <button
+                        type="button"
+                        className="phone-me-menu-row"
+                        onClick={() => navigate(pathOfPage("requests"), { state: ERROR_REPORT_STATE })}
+                      >
+                        {ERROR_REPORT_LABEL}
+                      </button>
+                    )}
+                  </Fragment>
                 ))}
               </div>
             ))}

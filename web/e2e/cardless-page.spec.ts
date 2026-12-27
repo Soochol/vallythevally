@@ -34,7 +34,7 @@ const openPage = (url: string, ready: string, serve: (scenario: Scenario) => voi
 const openOps = (tab: string, ready: string): CardlessView["open"] => async (page, scenario) => {
   setupPublicOpsSession(scenario, { roles: ["operator", "catalog_editor"] });
   await page.goto("/ops");
-  await page.getByRole("tablist", { name: "운영 탭" }).getByRole("tab", { name: tab }).click();
+  await page.getByRole("tablist", { name: "운영 탭" }).getByRole("tab", { name: new RegExp(`^${tab}`) }).click();
   await expect(page.locator(ready).first()).toBeVisible();
 };
 
@@ -77,13 +77,19 @@ const WORK_VIEWS: readonly CardlessView[] = [
   })),
 ];
 
-const OPS_VIEWS: readonly CardlessView[] = [
-  { name: "운영 서비스 상태", open: openOps("서비스 상태", ".ops-columns"), boxes: ".sys-card", titles: ["page-frame-title", "page-part-title"], dividers: 0 },
-  { name: "운영 시세 수신 현황판", open: openOps("시세 수신 현황판", "[aria-labelledby=collector-keys]"), boxes: ".sys-card:not([aria-labelledby=collector-today]), .collector-change", titles: ["page-frame-title", "page-part-title"], dividers: 0 },
-  { name: "운영 공지·메시지", open: openOps("공지·메시지", ".ops-broadcast"), boxes: ".ops-comm-card", titles: ["page-frame-title", "page-part-title"], dividers: 0 },
-  { name: "운영 신고·제재", open: openOps("신고·제재", ".ops-moderation"), boxes: ".ops-comm-card", titles: ["page-frame-title", "page-part-title"], dividers: 0 },
-  { name: "운영 요청사항", open: openOps("요청사항", ".rq-pane"), boxes: ".rq-list-top, .rq-pane", titles: ["page-frame-title"], dividers: 1 },
-];
+const OPS_VIEWS: readonly CardlessView[] = ([
+  ["상태", ".ops-fresh", ["page-frame-title", "page-part-title"]],
+  ["시세 수신", "[aria-labelledby=collector-keys]", ["page-frame-title", "page-part-title"]],
+  ["공지·메시지", ".ops-form", ["page-frame-title", "page-part-title"]],
+  ["신고·제재", ".ops-detail .ops-none", ["page-frame-title"]],
+  ["요청사항", ".ops-detail .ops-none", ["page-frame-title"]],
+] as const).map(([tab, ready, titles]) => ({
+  name: `운영 ${tab}`,
+  open: openOps(tab, ready),
+  boxes: ".ops-list, .ops-detail",
+  titles,
+  dividers: 1,
+}));
 
 const CARDLESS_VIEWS: readonly CardlessView[] = [
   {

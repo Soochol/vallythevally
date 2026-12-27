@@ -1,7 +1,12 @@
 import { Component, type ErrorInfo, type ReactNode, useState } from "react";
+import { usePublicMode } from "../../api/serverMode";
 import { suspendSetup } from "../../persist/boot";
 import { requestDefaultOpen } from "../../persist/defaultOpen";
+import { useAccountStore } from "../../stores/account";
 import { BrandLogo } from "../brand";
+import { isPageShown } from "../page-rail/pages";
+import { errorText } from "../requests/errorRequest";
+import { ShellErrorSend } from "./ShellErrorSend";
 import "./shellStates.css";
 
 export const SHELL_ERROR_TITLE = "화면을 그리다 문제가 생겼습니다";
@@ -10,11 +15,13 @@ type CopyState = "idle" | "copied" | "failed";
 
 const COPY_LABEL: Record<CopyState, string> = { idle: "오류 내용 복사", copied: "복사했습니다", failed: "복사하지 못했습니다" };
 
-export const errorReport = (error: Error): string => [`${error.name}: ${error.message}`, error.stack].filter(Boolean).join("\n");
-
 export function ShellErrorScreen({ error, reload = () => location.reload() }: { error: Error; reload?: () => void }) {
   const [copy, setCopy] = useState<CopyState>("idle");
-  const report = errorReport(error);
+  const report = errorText(error);
+  const [sending, setSending] = useState<"unopened" | "folded" | "open" | "sent">("unopened");
+  const publicMode = usePublicMode();
+  const signedIn = useAccountStore((s) => s.status?.state === "signed_in");
+  const canSend = sending !== "unopened" || isPageShown("requests", publicMode, { signedIn });
   const copyReport = () => navigator.clipboard.writeText(report).then(() => setCopy("copied"), () => setCopy("failed"));
   const openDefault = () => {
     suspendSetup();
@@ -31,7 +38,13 @@ export function ShellErrorScreen({ error, reload = () => location.reload() }: { 
           <button type="button" className="btn-primary btn-lg" onClick={reload}>다시 불러오기</button>
           <button type="button" className="btn btn-lg" onClick={openDefault}>기본 화면으로 열기</button>
           <button type="button" className="btn-ghost btn-lg" onClick={() => void copyReport()}>{COPY_LABEL[copy]}</button>
+          {canSend && (
+            <button type="button" className="btn-ghost btn-lg" aria-expanded={sending === "sent" ? undefined : sending === "open"} disabled={sending === "sent"} onClick={() => setSending(sending === "open" ? "folded" : "open")}>
+              {sending === "sent" ? "보냈습니다" : "오류 보내기"}
+            </button>
+          )}
         </div>
+        {(sending === "open" || sending === "folded") && <ShellErrorSend error={error} hidden={sending === "folded"} onSent={() => setSending("sent")} />}
         <details className="shell-error-detail"><summary>자세히</summary><pre>{report}</pre></details>
       </div>
     </main>

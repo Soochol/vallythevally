@@ -85,7 +85,7 @@ export const SCENES: { readonly [Id in ScreenId]: SceneOf<Id> } = {
   "page-journal": { url: "/journal", prepare: () => undefined, clicks: ["[data-testid=journal-enable-demo]"], ready: ".jrn-row", scroll: ".jrn-rows" },
   "page-journal-analytics": { url: "/journal", prepare: () => undefined, clicks: ["[data-testid=journal-enable-demo]", "[data-testid=journal-go-analytics]"], ready: ".jrn-an-hero", scroll: ".page-stage" },
   "page-backtest": { url: "/backtest", prepare: (scenario) => { serveBacktest(scenario); }, ready: ".bt-results .page-section-title", scroll: ".bt-report" },
-  "page-ops": { url: "/ops", prepare: (scenario) => setupPublicOpsSession(scenario, { roles: ["operator"] }), ready: ".ops-columns .sys-card", scroll: ".page-stage" },
+  "page-ops": { url: "/ops", prepare: (scenario) => setupPublicOpsSession(scenario, { roles: ["operator"] }), ready: ".ops-row", scroll: ".page-stage" },
   "page-login": { url: "/login", prepare: (scenario) => { scenario.publicMode.enable(null); scenario.reply("/v1/login-link", { body: { id: "synthetic-offer", verified: "email", email: "synthetic@example.test", candidates: ["google"] } }); }, ready: "main", text: "synthetic@example.test" },
   "page-collector": { url: "/collector", prepare: serveCollector, ready: "[aria-labelledby=collector-keys]", scroll: "main" },
   "phone-home": { url: "/?screen=home", prepare: serveMarketRankings, ready: "[data-phone-pane=home] [data-testid=home-river-headline]", scroll: ".ph-home-scroll" },

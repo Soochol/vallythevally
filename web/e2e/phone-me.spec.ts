@@ -111,6 +111,7 @@ const ME_ITEMS = [
   { name: "채팅", address: /screen=chat/ },
   { name: "게시판", address: /\/board$/ },
   { name: "요청사항", address: /\/requests$/ },
+  { name: "오류 신고", address: /\/requests$/ },
   { name: "운영", address: /\/ops$/ },
   { name: "설정", address: /screen=me&section=settings/ },
 ];
@@ -126,7 +127,7 @@ for (const width of [360, 390]) {
       }, theme);
       const menu = page.getByRole("navigation", { name: "내 것" });
       await expect(menu.getByRole("button")).toHaveText(ME_ITEMS.map((item) => item.name));
-      await expect(menu.getByRole("group", { name: "커뮤니티" }).getByRole("button")).toHaveText(["채팅", "게시판", "요청사항"]);
+      await expect(menu.getByRole("group", { name: "커뮤니티" }).getByRole("button")).toHaveText(["채팅", "게시판", "요청사항", "오류 신고"]);
       for (const row of await menu.getByRole("button").all()) {
         expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(56);
       }

@@ -1045,6 +1045,10 @@ export class CommunityFixture {
     const id = decodeURIComponent(new URL(request.url()).pathname.split("/")[5] ?? "");
     const idx = this.posts.findIndex((p) => p.id === id);
     if (idx >= 0) this.posts[idx] = { ...this.posts[idx]!, folded: false };
+    for (let i = 0; i < this.reports.length; i++) {
+      const report = this.reports[i]!;
+      if (report.targetKind === "post" && report.targetId === id) this.reports[i] = { ...report, status: "reviewed", targetFolded: false };
+    }
     return { body: { folded: false } };
   }
 

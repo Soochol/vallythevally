@@ -42,6 +42,23 @@ describe("요청사항 화면 진단 정보", () => {
     expect(describeBrowser("")).toBe("알 수 없음");
   });
 
+  it("휴대폰 내 것 메뉴는 보던 화면으로 세지 않고 그 안의 설정은 센다", () => {
+    recordVisitedScreen("/", "?screen=watch");
+    recordVisitedScreen("/", "?screen=me");
+    expect(getPreviousScreenLabel()).toBe("관심종목");
+
+    recordVisitedScreen("/", "?screen=me&section=settings");
+    expect(getPreviousScreenLabel()).toBe("내 정보");
+  });
+
+  it.each([
+    ["?screen=find", "종목 찾기"],
+    ["?screen=find&section=screener", "스크리너"],
+  ])("휴대폰 찾기 화면 %s은 %s로 적는다", (search, label) => {
+    recordVisitedScreen("/", search);
+    expect(getPreviousScreenLabel()).toBe(label);
+  });
+
   it("요청사항으로 이동하기 직전에 보던 화면을 기억하고 요청사항 경로는 덮어쓰지 않는다", () => {
     expect(getPreviousScreenLabel()).toBe("차트");
 

@@ -5,6 +5,7 @@ import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { ArrowLeftIcon, PenIcon } from "../../ui/icons";
 import { PageFrame } from "../pages/PageFrame";
 import { usePhoneViews } from "../phone-shell/phoneViews";
+import { composeKindOf } from "./composeState";
 import { MyRequestList, MyRequestThread } from "./MyRequestPanes";
 import { RequestComposer } from "./RequestComposer";
 import { extractRequestId, REQUEST_BODY_MAX } from "./requestView";
@@ -28,6 +29,11 @@ export function RequestsPage() {
     setPhoneReply("");
     if (selectedId !== null) setPhoneTab("mine");
   }, [selectedId]);
+
+  const asksNew = selectedId === null && composeKindOf(location.state) !== null;
+  useEffect(() => {
+    if (asksNew) setPhoneTab("new");
+  }, [asksNew, location.key]);
 
   const requests = useMyRequests({
     selectedId,

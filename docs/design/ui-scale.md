@@ -66,7 +66,7 @@
 | --- | --- |
 | 바탕 | 페이지와 둘레가 모두 `--page-bg`다([`pageRail.css`](../../web/src/features/page-rail/pageRail.css)). 페이지 안의 `--bg`도 이 값이고, 차트 작업 화면도 같은 값을 쓴다. 전역 `--bg`·`--surface`·`--chart-bg`는 그대로다. |
 | 폭 | 본문은 1656px까지 넓어지고 가운데에 놓인다. `fullWidth` 페이지도 같다. 페이지 제목 시작선은 본문 왼쪽 선과 같다. |
-| 제목 | 페이지 `.page-frame-title` 28px · 구획 `.page-section-title` 24px · 구획 안 `.page-part-title` 18px, 모두 굵기 700이다. 페이지 제목과 본문 사이는 24px이다. 구획·작은 제목 클래스는 `.page-stage` 안에서만 커진다. 매매 복기는 페이지 제목 옆에 `복기`·`수익 분석` 탭을 둔다(`PageFrame`의 `titleAside`). 시장 첫 구획의 코스피·코스닥 지수(`.rv-market-level`)만 `river.css`의 더 큰 크기와 굵기 500을 쓰고, 고른 지수는 크기와 등락 색, 아래로 번지는 옅은 빛(`.rv-light`)으로 나타낸다. |
+| 제목 | 페이지 `.page-frame-title` 28px · 구획 `.page-section-title` 24px · 구획 안 `.page-part-title` 18px, 모두 굵기 700이다. 페이지 제목과 본문 사이는 24px이다. 구획·작은 제목 클래스는 `.page-stage` 안에서만 커진다. 매매 복기는 페이지 제목 옆에 `복기`·`수익 분석` 탭을 둔다(`PageFrame`의 `titleAside`). 운영은 제목과 같은 줄에 탭 다섯을 두고, 다섯 탭 모두 왼쪽 목록과 오른쪽 내용을 `.page-split`으로 나눈다([`SplitView.tsx`](../../web/src/features/ops/SplitView.tsx)). 휴대폰에서는 목록을 먼저 보이고 고르면 내용으로 바뀐다. 시장 첫 구획의 코스피·코스닥 지수(`.rv-market-level`)만 `river.css`의 더 큰 크기와 굵기 500을 쓰고, 고른 지수는 크기와 등락 색, 아래로 번지는 옅은 빛(`.rv-light`)으로 나타낸다. |
 | 구획 | `.page-sections` 안에 `.page-section`을 쌓는다. 구획 사이는 여백 32px, 1px `--line` 가로선, 여백 24px이다. 게시판 글, 매매 복기, 백테스트 결과는 자기 간격을 쓰고, 여백은 선 위 24px, 아래 16~24px이다. 나란히 놓인 구획은 줄 위에 선 하나만 두고, 좁아져 쌓이면 구획마다 선을 둔다. |
 | 목록과 내용 | 두 칸을 `.page-split`으로 묶으면 사이에 1px `--line` 세로선이 선다. 목록 폭은 `--page-split-list`, 두 칸 사이는 `--page-split-gap`이다. 한 칸으로 줄면 선이 없다. 백테스트는 코드 편집 칸을 열면 결과 왼쪽에 24px 간격으로만 나누어 놓는다([ADR 0132](../adr/0132-backtest-page-reads-as-one-report-without-tabs.md)). |
 | 상자 | 면, 안쪽 여백, 테두리를 두지 않는다. 구획 안 묶음은 32px 간격으로 나눈다. |
@@ -82,6 +82,10 @@
 ## 뜨는 틀과 고르기 단추
 
 단추 이름을 알려 주는 풍선은 `title`에 글자를 넣고 `overlay/Tooltip`의 `TooltipHost`가 그린다. 풍선에는 이름만 보인다. 이름 뒤 괄호의 단축키(`keyTitle`)는 화면 읽기용 설명에 남고 풍선에서는 `titleWithoutKeys`가 뺀다. 마우스를 올렸을 때는 표시해 둔 단추에만 뜬다. 창 머리처럼 아이콘 단추가 모인 곳은 묶음에 `data-icon-tooltips`를 붙이고, 그 안에서 글자가 없는 단추에만 0.4초 뒤 단추 아래 가운데에 뜨며 옆 단추로 옮기면 바로 바뀐다. 그리기 도구처럼 왼쪽에 세로로 선 묶음은 `data-icon-tooltips="right"`로 오른쪽에 띄운다. 옆 막대처럼 세로로 선 아이콘은 단추마다 `data-hover-tooltip="icon"`을 붙여 왼쪽에 띄운다. 글자가 있는 단추에는 붙이지 않는다.
+
+설정이 무엇을 바꾸는지는 이름 옆 정보 아이콘([`HelpTip`](../../web/src/features/ui/HelpTip.tsx))이 알린다. 마우스를 올리거나 키보드 초점이 오거나 누르면 뜨고, 누른 풍선은 다시 누르거나 바깥을 누르거나 Esc를 누를 때까지 남는다. 아이콘을 감싼 줄에 `data-help-row`를 붙이면 풍선이 그 줄의 오른쪽에 뜨고, 자리가 없으면 아이콘 아래에 뜬다. 풍선에는 첫 문장, 낱말 풀이, 덧붙임만 둔다.
+
+상한이 있는 값은 `쓰는 양 / 상한`과 가는 막대로 보이고, 80%부터 수와 막대가 `--warning`이다([`limits.ts`](../../web/src/features/ops/limits.ts)의 `HOT_RATIO`).
 
 뜨는 면 안은 `overlay/PopoverFrame`의 틀로 위에서 아래로 제목(`title`)·곁글(`aside`)·닫기 줄 → 본문 → 아래 줄(`footer`) 순서로 놓는다. 제목이 필요 없는 메뉴나 보조 판은 `head`를 생략한다. 검색이 머리인 틀(`head={{ search }}`)은 제목 자리에 `PopSearchField`를 둔다. 본문은 `PopGroup`(이름표가 붙은 묶음) 안에 `PopRow`(이름·설명 + 조작부) 또는 `PopSwitchRow`(스위치 한 줄), `PopToggles`(두 칸씩 놓인 켜고 끄는 단추)를 쌓고, 목록형은 `PopItem`을 쓴다. `Menu`·`RadioMenu`는 항상 `PopoverFrame`으로 그린다. `Popover` 예외 목록(풍선 도움말, 토스트, 대화 상자 바탕, 휴대폰, 소개 페이지)에 이름이 없는 파일은 `PopoverFrame`을 직접 쓰거나 `PopoverFrame`을 그리는 자식에 위임해야 한다.
 
