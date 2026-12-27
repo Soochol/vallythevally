@@ -378,3 +378,48 @@ fn a_bundle_of_two_zstd_frames_is_corrupt_whether_the_decoder_is_new_or_reused()
     }
     assert_eq!(reused.decode(day, &encoded).unwrap(), small);
 }
+
+#[test]
+fn every_integer_width_round_trips_in_every_column() {
+    let day = d(2026, 11, 6);
+    let edges: Vec<u64> = (0..64).flat_map(|bit| [(1u64 << bit) - 1, 1u64 << bit, (1u64 << bit) + 1]).chain([u64::MAX]).collect();
+    let pick = |idx: usize, step: usize| edges[(idx * step) % edges.len()];
+    let bars: Vec<MinuteBar> = (0..1440usize)
+        .map(|idx| {
+            let (open, close) = (pick(idx, 1).max(1), pick(idx, 7).max(1));
+            let high = open.max(close).saturating_add(pick(idx, 11));
+            let low = open.min(close).saturating_sub(pick(idx, 13)).max(1);
+            minute_bar(idx as u16, open, high, low, close, pick(idx, 17), pick(idx, 19))
+        })
+        .collect();
+
+    for bar in &bars {
+        let single = MinuteDay::new(day, vec![*bar]).unwrap();
+        assert_eq!(decode_minute_day(day, &encode_minute_day(&single).unwrap()).unwrap(), single);
+    }
+    let full = MinuteDay::new(day, bars).unwrap();
+    assert_eq!(decode_minute_day(day, &encode_minute_day(&full).unwrap()).unwrap(), full);
+}
+
+#[test]
+fn a_broken_integer_of_any_width_is_reported_with_its_cause_in_every_column() {
+    let day = d(2026, 11, 6);
+    let expect_cause = |raw: &[u8], cause: &str| match decode_minute_day(day, &compress_raw_for_test(raw)) {
+        Err(HistoryError::Corrupt(message)) => assert!(message.contains(cause), "{raw:?}: {message}"),
+        other => panic!("{raw:?}: expected a corrupt bundle, got {other:?}"),
+    };
+    let one_bar = [1u8, 1, 2, 0, 0, 0, 1, 0];
+    for column in 0..one_bar.len() {
+        for width in 2..=9 {
+            let mut truncated = one_bar[..column].to_vec();
+            truncated.extend(std::iter::repeat_n(0x81, width - 1));
+            expect_cause(&truncated, "truncated");
+
+            let mut padded_with_zero = truncated;
+            padded_with_zero.push(0);
+            expect_cause(&padded_with_zero, "non-canonical");
+            padded_with_zero.extend([1; 16]);
+            expect_cause(&padded_with_zero, "non-canonical");
+        }
+    }
+}

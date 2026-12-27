@@ -170,7 +170,13 @@ impl MinuteDecoder {
         self.minutes.reserve(count);
         let mut prev_min = 0u16;
         for idx in 0..count {
-            let delta = read_uleb_u64(raw, &mut cursor)?;
+            let delta = match raw.get(cursor) {
+                Some(&byte) if byte < 0x80 => {
+                    cursor += 1;
+                    u64::from(byte)
+                }
+                _ => read_uleb_u64(raw, &mut cursor)?,
+            };
             let raw_minute = if idx == 0 {
                 u16::try_from(delta).map_err(|_| HistoryError::Corrupt("minute overflow".to_owned()))?
             } else {
@@ -363,6 +369,10 @@ fn zigzag_decode(value: u128) -> i128 {
     ((value >> 1) as i128) ^ -((value & 1) as i128)
 }
 
+fn zigzag_decode_u64(value: u64) -> i128 {
+    i128::from(((value >> 1) as i64) ^ -((value & 1) as i64))
+}
+
 fn write_uleb_u64(out: &mut Vec<u8>, mut value: u64) {
     loop {
         let mut byte = (value & 0x7f) as u8;
@@ -377,8 +387,42 @@ fn write_uleb_u64(out: &mut Vec<u8>, mut value: u64) {
     }
 }
 
+const ULEB_CONTINUATION_BITS: u64 = 0x8080_8080_8080_8080;
+
+#[inline(always)]
+fn read_uleb_within_word(input: &[u8], cursor: &mut usize) -> Option<u64> {
+    let word = u64::from_le_bytes(*input.get(*cursor..)?.first_chunk()?);
+    let terminators = !word & ULEB_CONTINUATION_BITS;
+    if terminators == 0 {
+        return None;
+    }
+    let last_bit = terminators.trailing_zeros();
+    let septets = word & (terminators ^ (terminators - 1)) & !ULEB_CONTINUATION_BITS;
+    let pairs = (septets & 0x007f_007f_007f_007f) | ((septets & 0x7f00_7f00_7f00_7f00) >> 1);
+    let quads = (pairs & 0x0000_3fff_0000_3fff) | ((pairs & 0x3fff_0000_3fff_0000) >> 2);
+    let value = (quads & 0x0fff_ffff) | ((quads & 0x0fff_ffff_0000_0000) >> 4);
+    let extra_bytes = last_bit / 8;
+    let last_septet_or_single = (value | u64::from(extra_bytes == 0)) >> (extra_bytes * 7);
+    if last_septet_or_single == 0 {
+        return None;
+    }
+    *cursor += extra_bytes as usize + 1;
+    Some(value)
+}
+
 #[inline(always)]
 fn read_uleb_u64(input: &[u8], cursor: &mut usize) -> Result<u64, HistoryError> {
+    if let Some(value) = read_uleb_within_word(input, cursor) {
+        return Ok(value);
+    }
+    let mut position = *cursor;
+    let value = read_uleb_u64_bytewise(input, &mut position);
+    *cursor = position;
+    value
+}
+
+#[cold]
+fn read_uleb_u64_bytewise(input: &[u8], cursor: &mut usize) -> Result<u64, HistoryError> {
     let first = *input
         .get(*cursor)
         .ok_or_else(|| HistoryError::Corrupt("truncated minute bundle payload".to_owned()))?;
@@ -386,11 +430,6 @@ fn read_uleb_u64(input: &[u8], cursor: &mut usize) -> Result<u64, HistoryError> 
     if first < 0x80 {
         return Ok(u64::from(first));
     }
-    read_uleb_u64_slow(input, cursor, first)
-}
-
-#[cold]
-fn read_uleb_u64_slow(input: &[u8], cursor: &mut usize, first: u8) -> Result<u64, HistoryError> {
     let mut result = u64::from(first & 0x7f);
     let mut shift = 7u32;
     loop {
@@ -414,6 +453,17 @@ fn read_uleb_u64_slow(input: &[u8], cursor: &mut usize, first: u8) -> Result<u64
 
 #[inline(always)]
 fn read_uleb_zigzag65(input: &[u8], cursor: &mut usize) -> Result<i128, HistoryError> {
+    if let Some(value) = read_uleb_within_word(input, cursor) {
+        return Ok(zigzag_decode_u64(value));
+    }
+    let mut position = *cursor;
+    let value = read_uleb_zigzag65_bytewise(input, &mut position);
+    *cursor = position;
+    value
+}
+
+#[cold]
+fn read_uleb_zigzag65_bytewise(input: &[u8], cursor: &mut usize) -> Result<i128, HistoryError> {
     let first = *input
         .get(*cursor)
         .ok_or_else(|| HistoryError::Corrupt("truncated minute bundle payload".to_owned()))?;
@@ -421,11 +471,6 @@ fn read_uleb_zigzag65(input: &[u8], cursor: &mut usize) -> Result<i128, HistoryE
     if first < 0x80 {
         return Ok(zigzag_decode(u128::from(first)));
     }
-    read_uleb_zigzag65_slow(input, cursor, first)
-}
-
-#[cold]
-fn read_uleb_zigzag65_slow(input: &[u8], cursor: &mut usize, first: u8) -> Result<i128, HistoryError> {
     let mut result = u128::from(first & 0x7f);
     let mut shift = 7u32;
     loop {
@@ -463,6 +508,17 @@ fn write_uleb_u128(out: &mut Vec<u8>, mut value: u128) {
 
 #[inline(always)]
 fn read_uleb_u128(input: &[u8], cursor: &mut usize) -> Result<u128, HistoryError> {
+    if let Some(value) = read_uleb_within_word(input, cursor) {
+        return Ok(u128::from(value));
+    }
+    let mut position = *cursor;
+    let value = read_uleb_u128_bytewise(input, &mut position);
+    *cursor = position;
+    value
+}
+
+#[cold]
+fn read_uleb_u128_bytewise(input: &[u8], cursor: &mut usize) -> Result<u128, HistoryError> {
     let first = *input
         .get(*cursor)
         .ok_or_else(|| HistoryError::Corrupt("truncated minute bundle payload".to_owned()))?;
@@ -470,11 +526,6 @@ fn read_uleb_u128(input: &[u8], cursor: &mut usize) -> Result<u128, HistoryError
     if first < 0x80 {
         return Ok(u128::from(first));
     }
-    read_uleb_u128_slow(input, cursor, first)
-}
-
-#[cold]
-fn read_uleb_u128_slow(input: &[u8], cursor: &mut usize, first: u8) -> Result<u128, HistoryError> {
     let mut result = u128::from(first & 0x7f);
     let mut shift = 7u32;
     loop {
