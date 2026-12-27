@@ -22,10 +22,9 @@ const PHONE_SCREEN_LABELS: Readonly<Record<string, string>> = {
   chart: "차트",
 };
 
-export function getPreviousScreenLabel(): string {
-  const { pathname, search } = getPreviousScreenLocation();
+export function screenLabelOf(pathname: string, search: string): string {
   const page = pageOfPath(pathname);
-  if (page === null || page === "requests") return DEFAULT_SCREEN_LABEL;
+  if (page === null) return DEFAULT_SCREEN_LABEL;
   if ((page === "workspace" || page === "home") && search !== "") {
     const screen = new URLSearchParams(search).get("screen");
     if (screen !== null && screen in PHONE_SCREEN_LABELS) {
@@ -33,6 +32,11 @@ export function getPreviousScreenLabel(): string {
     }
   }
   return page === "workspace" ? DEFAULT_SCREEN_LABEL : labelOfPage(page);
+}
+
+export function getPreviousScreenLabel(): string {
+  const { pathname, search } = getPreviousScreenLocation();
+  return screenLabelOf(pathname, search);
 }
 
 function detectOs(userAgent: string): string {
