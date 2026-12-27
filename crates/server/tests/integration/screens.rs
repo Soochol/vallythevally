@@ -84,6 +84,7 @@ fn example(kind: &str) -> Value {
         "change" => json!({"kind": "change", "period": "D", "recentBars": 1, "back": 20, "minPct": 30.0, "maxPct": null}),
         "near_extreme" => json!({"kind": "near_extreme", "period": "D", "recentBars": 1, "extreme": "high", "n": 200, "withinPct": 5.0}),
         "surge" => json!({"kind": "surge", "period": "D", "recentBars": 1, "field": "volume", "n": 20, "times": 3.0}),
+        "price_compare" => json!({"kind": "price_compare", "period": "D", "recentBars": 1, "left": "close", "bar": {"kind": "same"}, "right": "open", "test": {"kind": "above"}}),
         "volume_percent" => json!({"kind": "volume_percent", "period": "D", "recentBars": 1, "minPct": 200.0}),
         "volume_pivot_breakout" => json!({"kind": "volume_pivot_breakout", "period": "D", "recentBars": 1, "n": 4}),
         "ma_position" => json!({"kind": "ma_position", "period": "D", "recentBars": 1, "field": "close", "method": "sma", "length": 20, "side": "above"}),
@@ -104,9 +105,9 @@ fn with(mut condition: Value, key: &str, value: Value) -> Value {
     condition
 }
 
-const KINDS: [&str; 17] = [
+const KINDS: [&str; 18] = [
     "new_high", "new_low", "value_range", "change", "near_extreme", "surge", "volume_percent", "volume_pivot_breakout", "ma_position", "ma_alignment", "ma_cross",
-    "rsi", "macd", "stochastic", "bollinger", "ichimoku", "market_cap",
+    "rsi", "macd", "stochastic", "bollinger", "ichimoku", "market_cap", "price_compare",
 ];
 
 fn every_condition() -> Vec<Value> {
@@ -119,6 +120,14 @@ fn every_condition() -> Vec<Value> {
         with(example("stochastic"), "test", json!({"kind": "cross", "direction": "down"})),
         with(example("bollinger"), "test", json!({"kind": "cross", "band": "lower", "direction": "up"})),
         with(example("ichimoku"), "test", json!({"kind": "cross", "direction": "up"})),
+        with(example("price_compare"), "bar", json!({"kind": "previous"})),
+        with(with(example("price_compare"), "bar", json!({"kind": "ago", "bars": 1})), "test", json!({"kind": "equal"})),
+        with(with(example("price_compare"), "right", json!("high")), "bar", json!({"kind": "ago", "bars": 3})),
+        with(example("price_compare"), "test", json!({"kind": "at_least"})),
+        with(example("price_compare"), "test", json!({"kind": "below"})),
+        with(example("price_compare"), "test", json!({"kind": "at_most"})),
+        with(example("price_compare"), "test", json!({"kind": "above_by", "pct": 3.3})),
+        with(example("price_compare"), "test", json!({"kind": "below_by", "pct": 5.0})),
         with(with(with(example("volume_pivot_breakout"), "period", json!("W")), "n", json!(1)), "recentBars", json!(6)),
     ]);
     all
@@ -269,6 +278,11 @@ async fn each_screen_rule_and_a_stale_revision_rejects_the_save() {
         ("유한하지 않은 수", changed("value_range", "max", json!(12_345.25)).replace("12345.25", "1e999"), 400, "bad_request"),
         ("모르는 극값", changed("near_extreme", "extreme", json!("close")), 400, "bad_request"),
         ("거래 급증의 가격 값", changed("surge", "field", json!("close")), 400, "bad_request"),
+        ("같은 봉의 같은 값 비교", changed("price_compare", "right", json!("close")), 400, "bad_request"),
+        ("0봉 전 비교", changed("price_compare", "bar", json!({"kind": "ago", "bars": 0})), 400, "bad_request"),
+        ("주가 비교의 0%", tested("price_compare", json!({"kind": "above_by", "pct": 0.0})), 400, "bad_request"),
+        ("주가 비교의 음수 %", tested("price_compare", json!({"kind": "below_by", "pct": -1.0})), 400, "bad_request"),
+        ("주가 비교의 거래량 값", changed("price_compare", "left", json!("volume")), 400, "bad_request"),
         ("거래량 %의 minPct가 0", changed("volume_percent", "minPct", json!(0.0)), 400, "bad_request"),
         ("거래량 %의 minPct가 음수", changed("volume_percent", "minPct", json!(-5.0)), 400, "bad_request"),
         ("기준봉 돌파의 n이 0", changed("volume_pivot_breakout", "n", json!(0)), 400, "bad_request"),

@@ -77,6 +77,46 @@ impl PivotWindow {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum PriceTest {
+    Above,
+    AtLeast,
+    Below,
+    AtMost,
+    Equal,
+    AboveBy(Decimal),
+    BelowBy(Decimal),
+}
+
+impl PriceTest {
+    fn holds(self, left: u128, right: u128) -> bool {
+        let reaches = |gap: u128, pct: Decimal| Exact::new(false, gap * 100, 0) >= pct.times(right);
+        match self {
+            PriceTest::Above => left > right,
+            PriceTest::AtLeast => left >= right,
+            PriceTest::Below => left < right,
+            PriceTest::AtMost => left <= right,
+            PriceTest::Equal => left == right,
+            PriceTest::AboveBy(pct) => left >= right && reaches(left - right, pct),
+            PriceTest::BelowBy(pct) => left <= right && reaches(right - left, pct),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct PriceCompareRule {
+    pub(super) left: BarField,
+    pub(super) right: BarField,
+    pub(super) back: u32,
+    pub(super) test: PriceTest,
+}
+
+impl PriceCompareRule {
+    pub(super) fn holds_at(&self, bar: usize, value: impl Fn(usize, BarField) -> u128) -> bool {
+        bar.checked_sub(self.back as usize).is_some_and(|against| self.test.holds(value(bar, self.left), value(against, self.right)))
+    }
+}
+
 #[derive(Debug, Clone)]
 pub(super) enum Kind {
     NewExtreme { extreme: Extreme, field: BarField, n: u32 },
@@ -87,6 +127,7 @@ pub(super) enum Kind {
     VolumePercent { min_pct: Decimal },
     VolumePivotBreakout(PivotBreakoutOptions),
     Indicator(Indicator),
+    PriceCompare(PriceCompareRule),
     QuoteWall {
         side: QuoteWallSide,
         basis: QuoteWallBasis,
@@ -107,6 +148,7 @@ impl Kind {
             Kind::NewExtreme { n, .. } | Kind::NearExtreme { n, .. } => i64::from(n),
             Kind::ValueRange { .. } => 1,
             Kind::Change { back, .. } => i64::from(back) + 1,
+            Kind::PriceCompare(rule) => i64::from(rule.back) + 1,
             Kind::Surge { n, .. } => i64::from(n) + 1,
             Kind::VolumePercent { .. } => 2,
             Kind::VolumePivotBreakout(options) => i64::from(options.n) + i64::from(options.streak.unwrap_or(1)),
@@ -128,6 +170,7 @@ impl Kind {
         match *self {
             Kind::NewExtreme { field, .. } | Kind::ValueRange { field, .. } | Kind::Surge { field, .. } => vec![field],
             Kind::Change { .. } => vec![BarField::Close],
+            Kind::PriceCompare(rule) => vec![rule.left, rule.right],
             Kind::NearExtreme { extreme, .. } => vec![extreme_field(extreme), BarField::Close],
             Kind::VolumePercent { .. } => vec![BarField::Volume],
             Kind::VolumePivotBreakout(_) => vec![BarField::Volume, BarField::High, BarField::Close],
@@ -199,6 +242,7 @@ impl Line {
                 })
             }
             Kind::Indicator(ref indicator) => indicator.last_candidate(series, recent, end),
+            Kind::PriceCompare(rule) => (recent..end).rev().find(|&i| rule.holds_at(i, |j, field| series.column(field)[j])),
             Kind::QuoteWall { side, basis, test, min_wall_won } => {
                 let open = &series.column(BarField::Open)[..end];
                 let high = &series.column(BarField::High)[..end];

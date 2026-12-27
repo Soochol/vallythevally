@@ -7,6 +7,7 @@ use serde_json::json;
 
 use super::*;
 use crate::api::{
+    PriceCompareBar, PriceCompareTest,
     BollingerTest, Bound, Broker, Direction, Extreme, IchimokuTest, MaOrder, MacdTest, Market, MinuteBarMode,
     PriceField, RecentBars, RsiTest, Side, StochasticTest, SurgeField,
 };
@@ -123,12 +124,18 @@ fn refused_for_history_refuses_only_unsupported_conditions_and_not_status_exclud
             {"kind": "quote_totals", "period": "5m", "recentBars": 1, "mode": "buy_dominant", "minRatio": null, "minTotalWon": null},
             {"kind": "quote_ratio", "period": "5m", "recentBars": 1, "test": {"kind": "range", "min": 1.5, "max": null}, "minTotalWon": null},
             {"kind": "market_cap", "min": 100_000_000_000.0, "max": null},
-            {"kind": "program_net_buy", "days": 3, "minMillionWon": 100.0, "maxMillionWon": null}
+            {"kind": "program_net_buy", "days": 3, "minMillionWon": 100.0, "maxMillionWon": null},
+            {"kind": "price_compare", "period": "D", "recentBars": 1, "left": "close", "bar": {"kind": "same"}, "right": "open", "test": {"kind": "above"}},
+            {"kind": "price_compare", "period": "W", "recentBars": 1, "left": "close", "bar": {"kind": "previous"}, "right": "high", "test": {"kind": "above"}},
+            {"kind": "price_compare", "period": "M", "recentBars": 1, "left": "low", "bar": {"kind": "ago", "bars": 2}, "right": "low", "test": {"kind": "below"}},
+            {"kind": "price_compare", "period": "5m", "recentBars": 1, "left": "close", "bar": {"kind": "same"}, "right": "open", "test": {"kind": "above"}}
         ]
     }))
     .unwrap();
     let refused = refused_for_history(&screen);
-    assert_eq!(refused.len(), 5);
+    assert_eq!(refused.len(), 6);
+    assert_eq!(refused[5].target, ScreenerHistoryRefusalTarget::Condition { index: 13 });
+    assert_eq!(refused[5].reason, refused[1].reason);
     assert_eq!(refused[0].target, ScreenerHistoryRefusalTarget::Condition { index: 1 });
     assert_eq!(refused[1].target, ScreenerHistoryRefusalTarget::Condition { index: 4 });
     assert_eq!(refused[2].target, ScreenerHistoryRefusalTarget::Condition { index: 5 });
@@ -461,7 +468,7 @@ fn random_period_condition(rng: &mut Lcg, period: ScreenPeriod) -> Condition {
         ScreenPeriod::Month => 150_000.0,
         _ => unreachable!(),
     };
-    match rng.next() % 18 {
+    match rng.next() % 19 {
         0 => Condition::NewHigh { period, recent_bars: recent, field: BarField::High, n: short_n },
         1 => Condition::NewLow { period, recent_bars: recent, field: BarField::Low, n: short_n },
         2 => {
@@ -584,6 +591,21 @@ fn random_period_condition(rng: &mut Lcg, period: ScreenPeriod) -> Condition {
             displacement: disp,
             test: IchimokuTest::Cloud { side: Side::Above },
         },
+        17 => {
+            let fields = [PriceField::Open, PriceField::High, PriceField::Low, PriceField::Close];
+            let left = fields[rng.range(0, 3) as usize];
+            let bar = match rng.range(0, 2) {
+                0 => PriceCompareBar::Same,
+                1 => PriceCompareBar::Previous,
+                _ => PriceCompareBar::Ago { bars: rng.range(1, 3) as u32 },
+            };
+            let mut right = fields[rng.range(0, 3) as usize];
+            if bar == PriceCompareBar::Same && right == left {
+                right = fields[(left as usize + 1) % 4];
+            }
+            let test = if rng.coin() { PriceCompareTest::AtLeast } else { PriceCompareTest::BelowBy { pct: 1.5 } };
+            Condition::PriceCompare { period, recent_bars: recent, left, bar, right, test }
+        }
         _ => {
             if rng.coin() {
                 Condition::MarketCap { min: Bound(Some(1_000_000_000.0)), max: Bound(None) }

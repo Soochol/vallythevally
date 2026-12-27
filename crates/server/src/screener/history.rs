@@ -120,6 +120,7 @@ fn condition_refusal(condition: &Condition) -> Option<&'static str> {
         | Condition::NewLow { period, .. }
         | Condition::ValueRange { period, .. }
         | Condition::Change { period, .. }
+        | Condition::PriceCompare { period, .. }
         | Condition::NearExtreme { period, .. }
         | Condition::Surge { period, .. }
         | Condition::VolumePercent { period, .. }
@@ -212,7 +213,7 @@ fn period_rank(period: ScreenPeriod) -> u8 {
 fn line_cost(line: &Line) -> u8 {
     match &line.kind {
         Kind::ValueRange { .. } => 0,
-        Kind::Change { .. } => 1,
+        Kind::Change { .. } | Kind::PriceCompare(_) => 1,
         Kind::VolumePercent { .. } => 2,
         Kind::Surge { .. } => 3,
         Kind::NewExtreme { .. } => 4,

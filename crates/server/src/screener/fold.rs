@@ -9,7 +9,7 @@ use crate::api::{BarField, Direction, Extreme, QuoteTotalsMode, QuoteWallBasis, 
 use crate::screener::exact::{Decimal, Exact};
 use crate::screener::indicator::{INPUT_CLOSE, INPUT_HIGH, INPUT_LOW, INPUT_OPEN, INPUT_VOLUME, Indicator, IndicatorKey};
 use crate::screener::line::{
-    Cell, Kind, Line, PivotBreakoutOptions, PivotWindow, extreme_field, natural_value, near, stored_exponent, surges, within,
+    Cell, Kind, Line, PivotBreakoutOptions, PivotWindow, PriceTest, extreme_field, natural_value, near, stored_exponent, surges, within,
 };
 use crate::screener::quote::QuoteRatioRule;
 use crate::screener::memory::{Bar, Edition, PeriodBars};
@@ -127,6 +127,18 @@ fn decimal_key(d: Decimal) -> String {
     format!("{d:?}")
 }
 
+fn price_test_key(test: PriceTest) -> (u8, Option<String>) {
+    match test {
+        PriceTest::Above => (0, None),
+        PriceTest::AtLeast => (1, None),
+        PriceTest::Below => (2, None),
+        PriceTest::AtMost => (3, None),
+        PriceTest::Equal => (4, None),
+        PriceTest::AboveBy(pct) => (5, Some(decimal_key(pct))),
+        PriceTest::BelowBy(pct) => (6, Some(decimal_key(pct))),
+    }
+}
+
 fn quote_wall_side_key(side: QuoteWallSide) -> u8 {
     match side {
         QuoteWallSide::Ask => 0,
@@ -181,6 +193,7 @@ pub(crate) enum KindKey {
     VolumePercent(String),
     VolumePivotBreakout(u32, Option<u32>, Option<u32>, Option<String>, Option<String>),
     Indicator(IndicatorKey),
+    PriceCompare(u8, u8, u32, (u8, Option<String>)),
     QuoteWall(u8, u8, u8, Option<u64>),
     QuoteTotals(u8, Option<String>, Option<u64>),
     QuoteRatio(QuoteRatioRuleKey, Option<u64>, Option<u32>),
@@ -203,6 +216,9 @@ impl KindKey {
                 options.close_max_pct.map(decimal_key),
             ),
             Kind::Indicator(ref indicator) => KindKey::Indicator(indicator.key()),
+            Kind::PriceCompare(rule) => {
+                KindKey::PriceCompare(bar_field_key(rule.left), bar_field_key(rule.right), rule.back, price_test_key(rule.test))
+            }
             Kind::QuoteWall { side, basis, test, min_wall_won } => {
                 KindKey::QuoteWall(quote_wall_side_key(side), quote_wall_basis_key(basis), quote_wall_test_key(test), min_wall_won)
             }
@@ -656,6 +672,21 @@ impl LineFold {
                 LineFold::Plain { last_hits }
             }
             Kind::Indicator(ref indicator) => build_indicator(edition, period, split_open_bucket, indicator, recent_bars),
+            Kind::PriceCompare(rule) => {
+                let mut last_hits = vec![None; stocks];
+                for (s, hit_slot) in last_hits.iter_mut().enumerate() {
+                    if edition.stocks[s].delisted_on.is_some() {
+                        continue;
+                    }
+                    let range = closed_range_of(edition, period, split_open_bucket, s);
+                    let len = range.len();
+                    *hit_slot = (len.saturating_sub(recent_bars)..len)
+                        .rev()
+                        .find(|&i| rule.holds_at(i, |j, field| bars.column(field).at(range.start + j)))
+                        .map(|i| i as u32);
+                }
+                LineFold::Plain { last_hits }
+            }
             Kind::QuoteWall { .. } | Kind::QuoteTotals { .. } | Kind::QuoteRatio(_) => unreachable!("호가 조건은 분봉 주기에서만 실행한다"),
         }
     }
@@ -751,6 +782,9 @@ impl LineFold {
                 let from = if back == 0 { to } else { bars.column(BarField::Close).at(closed_range.end - back) };
                 within(Exact::new(to < from, to.abs_diff(from) * 100, 0), *min_pct, *max_pct, from)
             }
+            (Kind::PriceCompare(rule), LineFold::Plain { .. }) => rule.holds_at(closed_len, |j, field| {
+                if j == closed_len { active_bar.field(field) } else { bars.column(field).at(closed_range.start + j) }
+            }),
             (Kind::Surge { field, n, times }, LineFold::SurgeTail { tail_sum, .. }) => {
                 let n = *n as usize;
                 if closed_len < n {

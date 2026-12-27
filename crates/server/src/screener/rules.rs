@@ -3,15 +3,15 @@ use std::num::NonZeroU32;
 
 use super::custom::{CustomDraft, CustomSpec, CustomTuning, Customs};
 use super::exact::Decimal;
-use super::indicator::Indicator;
-use super::line::{Kind, Line, PivotBreakoutOptions};
+use super::indicator::{Indicator, price_field};
+use super::line::{Kind, Line, PivotBreakoutOptions, PriceCompareRule, PriceTest};
 use super::market_cap::MarketCapRange;
 use super::micro::MicroRule;
 use super::minute::QuoteColumnNeeds;
 use super::quote::{QuoteRatioRule, QuoteRatioSpec};
 use super::rank::RankRule;
 use super::period::{MinutePeriod, is_minute, minute_retention, period_name};
-use crate::api::{BarField, Bound, Condition, ExcludeKind, Extreme, Market, MinuteBarMode, QuoteRatioTest, RsiTest, Screen, ScreenPeriod, StochasticTest, SurgeField};
+use crate::api::{BarField, Bound, Condition, ExcludeKind, Extreme, Market, MinuteBarMode, PriceCompareBar, PriceCompareTest, QuoteRatioTest, RsiTest, Screen, ScreenPeriod, StochasticTest, SurgeField};
 
 const MAX_MICRO_DAYS: u32 = 60;
 
@@ -187,6 +187,19 @@ fn bounds(min: Bound, max: Bound, allowed: Allowed) -> Result<(Option<Decimal>, 
     }
 }
 
+fn price_test(test: PriceCompareTest) -> Result<PriceTest, String> {
+    let pct = |value| Allowed::Positive.decimal("pct", value);
+    Ok(match test {
+        PriceCompareTest::Above => PriceTest::Above,
+        PriceCompareTest::AtLeast => PriceTest::AtLeast,
+        PriceCompareTest::Below => PriceTest::Below,
+        PriceCompareTest::AtMost => PriceTest::AtMost,
+        PriceCompareTest::Equal => PriceTest::Equal,
+        PriceCompareTest::AboveBy { pct: value } => PriceTest::AboveBy(pct(value)?),
+        PriceCompareTest::BelowBy { pct: value } => PriceTest::BelowBy(pct(value)?),
+    })
+}
+
 fn surged(field: SurgeField) -> BarField {
     match field {
         SurgeField::Volume => BarField::Volume,
@@ -233,6 +246,19 @@ fn rule_of(condition: &Condition) -> Result<Rule, String> {
             at_least_one("back", back)?;
             let (min_pct, max_pct) = bounds(min_pct, max_pct, Allowed::Any)?;
             line(period, recent_bars, Kind::Change { back, min_pct, max_pct })
+        }
+        Condition::PriceCompare { period, recent_bars, left, bar, right, test } => {
+            let back = match bar {
+                PriceCompareBar::Same if left == right => return Err("같은 봉의 같은 값끼리는 견줄 수 없습니다".to_owned()),
+                PriceCompareBar::Same => 0,
+                PriceCompareBar::Previous => 1,
+                PriceCompareBar::Ago { bars } => {
+                    at_least_one("bars", bars)?;
+                    bars
+                }
+            };
+            let rule = PriceCompareRule { left: price_field(left), right: price_field(right), back, test: price_test(test)? };
+            line(period, recent_bars, Kind::PriceCompare(rule))
         }
         Condition::NearExtreme { period, recent_bars, extreme, n, within_pct } => {
             at_least_one("n", n)?;

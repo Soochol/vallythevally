@@ -494,7 +494,7 @@ fn input_field(input: Input) -> BarField {
     }
 }
 
-fn price_field(field: PriceField) -> BarField {
+pub(super) fn price_field(field: PriceField) -> BarField {
     match field {
         PriceField::Open => BarField::Open,
         PriceField::High => BarField::High,

@@ -2104,6 +2104,99 @@ async fn intraday_values_indicators_caps_and_results_share_one_overlay_and_rever
     assert_eq!(store.summary().unwrap().last_day, Some(day(2026, 11, 6)));
 }
 
+fn price_compare(period: &str, m: u32, left: &str, bar: Value, right: &str, test: Value) -> Value {
+    json!({"kind": "price_compare", "period": period, "recentBars": m, "left": left, "bar": bar, "right": right, "test": test})
+}
+
+fn codes(result: &Value) -> Vec<&str> {
+    let mut codes: Vec<&str> = result["rows"].as_array().unwrap().iter().map(|r| r["symbol"].as_str().unwrap()).collect();
+    codes.sort_unstable();
+    codes
+}
+
+#[tokio::test]
+async fn price_compare_judges_every_test_at_its_boundary() {
+    let days = fortnight();
+    let closing = |code: &str, close: u64| {
+        let bars = days.iter().map(|&d| candle(d, [10_000, close.max(10_000), close.min(10_000), close], 1_000)).collect();
+        stock(code, bars)
+    };
+    let closes = [10_500, 10_490, 10_330, 10_329, 10_000, 9_671, 9_670, 9_510, 9_500];
+    let stocks = closes.iter().enumerate().map(|(i, &close)| closing(&format!("{:06}", 300_000 + i), close)).collect();
+    let session = loaded(KrxMarket { days: days.clone(), stocks }).await;
+    let cases: [(Value, &[u64]); 9] = [
+        (json!({"kind": "above"}), &[10_500, 10_490, 10_330, 10_329]),
+        (json!({"kind": "at_least"}), &[10_500, 10_490, 10_330, 10_329, 10_000]),
+        (json!({"kind": "below"}), &[9_671, 9_670, 9_510, 9_500]),
+        (json!({"kind": "at_most"}), &[10_000, 9_671, 9_670, 9_510, 9_500]),
+        (json!({"kind": "equal"}), &[10_000]),
+        (json!({"kind": "above_by", "pct": 5.0}), &[10_500]),
+        (json!({"kind": "below_by", "pct": 5.0}), &[9_500]),
+        (json!({"kind": "above_by", "pct": 3.3}), &[10_500, 10_490, 10_330]),
+        (json!({"kind": "below_by", "pct": 3.3}), &[9_670, 9_510, 9_500]),
+    ];
+    for (test, matched) in cases {
+        let result = session.api.result(&every(vec![price_compare("D", 1, "close", json!({"kind": "same"}), "open", test.clone())])).await;
+        let mut expected: Vec<String> = closes.iter().enumerate().filter(|(_, close)| matched.contains(close)).map(|(i, _)| format!("{:06}", 300_000 + i)).collect();
+        expected.sort_unstable();
+        assert_eq!(codes(&result), expected, "{test}");
+    }
+}
+
+#[tokio::test]
+async fn price_compare_counts_bars_back_and_leaves_out_stocks_without_an_earlier_bar() {
+    let days = fortnight();
+    let last = days.len() - 1;
+    let long = days.iter().enumerate().map(|(i, &d)| {
+        let high = match last - i { 3 => 130, 1 => 110, _ => 100 };
+        let close = if i == last { 120 } else { 100 };
+        candle(d, [100, high.max(close), 100, close], 1_000)
+    }).collect();
+    let short = vec![candle(days[last], [100, 140, 100, 140], 1_000)];
+    let session = loaded(KrxMarket { days: days.clone(), stocks: vec![stock("300000", long), stock("300001", short)] }).await;
+    let above_high = |m: u32, bar: Value| every(vec![price_compare("D", m, "close", bar, "high", json!({"kind": "above"}))]);
+    let today = days[last];
+    for (bar, expected) in [
+        (json!({"kind": "previous"}), vec![hit("300000", today)]),
+        (json!({"kind": "ago", "bars": 1}), vec![hit("300000", today)]),
+        (json!({"kind": "ago", "bars": 3}), vec![]),
+        (json!({"kind": "ago", "bars": u32::MAX}), vec![]),
+    ] {
+        assert_eq!(hits(&session.api.result(&above_high(1, bar.clone())).await), expected, "{bar}");
+    }
+    assert_eq!(hits(&session.api.result(&above_high(200, json!({"kind": "previous"}))).await), [hit("300000", today)]);
+    let green = every(vec![price_compare("D", 200, "close", json!({"kind": "same"}), "open", json!({"kind": "above"}))]);
+    assert_eq!(codes(&session.api.result(&green).await), ["300000", "300001"]);
+}
+
+#[tokio::test]
+async fn price_compare_reads_the_current_price_as_the_close_of_todays_day_week_and_month_bars() {
+    let today = day(2026, 11, 11);
+    let days = last_open_days(20, today.add_days(-1));
+    let bars = days.iter().map(|&d| match (d.month(), d.day()) {
+        (11, 9) => candle(d, [130, 130, 100, 100], 1_000),
+        _ => candle(d, [100, 100, 100, 100], 1_000),
+    }).collect();
+    let fake = ScriptedTransport::new();
+    let dir = tempfile::tempdir().unwrap();
+    common::support::template_db::seed_market_store(&dir.path().join("run/screener.duckdb"), &KrxMarket { days: days.clone(), stocks: vec![stock("300000", bars)] });
+    fake.set_krx_market(KrxMarket { days: [days, vec![today]].concat(), stocks: vec![] });
+    let server = boot(&fake, dir.path(), &at(today, "1200"));
+    let api = Api::of(&server).await;
+    server.wait_for_state(|state| *state == server::kiwoom::link::LinkState::Connected).await;
+    let coloured = |period: &str, test: &str| every(vec![price_compare(period, 1, "close", json!({"kind": "same"}), "open", json!({"kind": test}))]);
+    let (week, month) = (day(2026, 11, 9), day(2026, 11, 1));
+    for (price, day_up, week_up, month_up) in [(140, true, true, true), (120, true, false, true), (95, false, false, false)] {
+        fake.set_quote_rows(vec![summary_row("300000", today, price, 150, 3_000, 17)]);
+        for (period, up, matched) in [("D", day_up, today), ("W", week_up, week), ("M", month_up, month)] {
+            let (found, missed) = if up { ("above", "below") } else { ("below", "above") };
+            assert_eq!(hits(&api.result(&coloured(period, found)).await), [hit("300000", matched)], "{period} {price}");
+            assert!(hits(&api.result(&coloured(period, missed)).await).is_empty(), "{period} {price}");
+        }
+    }
+    server.stop().await;
+}
+
 #[tokio::test]
 async fn intraday_week_month_ohlcv_and_boundary_values_are_added_once_and_finalized_day_wins() {
     for today in [day(2026, 11, 9), day(2026, 12, 1)] {

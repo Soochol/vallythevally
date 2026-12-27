@@ -287,6 +287,16 @@ pub(super) fn apply_line(
                 });
             }
         }
+        Kind::PriceCompare(rule) => {
+            let back = rule.back as usize;
+            cursor.clear_before(back);
+            let first = cursor.hit_start.max(back);
+            for w in first..=last_bar {
+                cursor.eval_bar(w, bars, range.start, |bar| {
+                    rule.holds_at(w, |j, field| if j == w { bar.field(field) } else { bars.column(field).at(range.start + j) })
+                });
+            }
+        }
         Kind::VolumePercent { min_pct } => {
             let col = bars.column(BarField::Volume);
             cursor.clear_before(1);

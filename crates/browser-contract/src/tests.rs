@@ -262,6 +262,33 @@ fn rank_conditions_carry_a_whole_number_within_and_keep_their_json() {
 }
 
 #[test]
+fn price_compare_conditions_keep_their_json_and_previous_stays_apart_from_one_bar_ago() {
+    let sent = |bar: serde_json::Value, test: serde_json::Value| json!({"kind": "price_compare", "period": "D", "recentBars": 1, "left": "close", "bar": bar, "right": "high", "test": test});
+    let bars = [
+        (PriceCompareBar::Same, json!({"kind": "same"})),
+        (PriceCompareBar::Previous, json!({"kind": "previous"})),
+        (PriceCompareBar::Ago { bars: 1 }, json!({"kind": "ago", "bars": 1})),
+    ];
+    let tests = [
+        (PriceCompareTest::Above, json!({"kind": "above"})),
+        (PriceCompareTest::AtLeast, json!({"kind": "at_least"})),
+        (PriceCompareTest::Below, json!({"kind": "below"})),
+        (PriceCompareTest::AtMost, json!({"kind": "at_most"})),
+        (PriceCompareTest::Equal, json!({"kind": "equal"})),
+        (PriceCompareTest::AboveBy { pct: 3.3 }, json!({"kind": "above_by", "pct": 3.3})),
+        (PriceCompareTest::BelowBy { pct: 5.0 }, json!({"kind": "below_by", "pct": 5.0})),
+    ];
+    for (bar, sent_bar) in &bars {
+        for (test, sent_test) in &tests {
+            let wire = sent(sent_bar.clone(), sent_test.clone());
+            let condition: Condition = serde_json::from_value(wire.clone()).unwrap();
+            assert_eq!(condition, Condition::PriceCompare { period: ScreenPeriod::Day, recent_bars: RecentBars::try_from(1).unwrap(), left: PriceField::Close, bar: *bar, right: PriceField::High, test: *test });
+            assert_eq!(serde_json::to_value(&condition).unwrap(), wire);
+        }
+    }
+}
+
+#[test]
 fn custom_indicator_conditions_and_their_signals_json_shape() {
     let sent = json!({"kind": "custom_indicator", "period": "D", "recentBars": 3, "indicatorId": "I1",
                       "output": {"from": "variable", "name": "신호"}, "test": {"kind": "holds"}});
