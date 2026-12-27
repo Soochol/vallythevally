@@ -39,7 +39,7 @@ fn code_of(index: usize) -> String {
     HEAD_CODES.get(index).map_or_else(|| format!("{:06}", 100_000 + index * 10), |(code, _)| (*code).to_owned())
 }
 
-fn name_of(index: usize) -> String {
+pub fn name_of(index: usize) -> String {
     HEAD_CODES.get(index).map_or_else(|| format!("가상{index:04}"), |(_, name)| (*name).to_owned())
 }
 

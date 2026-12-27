@@ -9,7 +9,10 @@ mod logos;
 mod logs;
 mod market;
 mod measure;
+mod overview;
+mod reasons;
 mod scene;
+mod shared_boards;
 mod table;
 
 use std::panic::AssertUnwindSafe;

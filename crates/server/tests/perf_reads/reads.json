@@ -450,6 +450,120 @@
       "label": "저장 공간",
       "request": "/api/collector/disk",
       "data": "/disk/raw"
+    },
+    "overview-index": {
+      "route": "/api/market-overview/index",
+      "label": "시장 지수 칸",
+      "request": "/api/market-overview/index?market=kospi",
+      "data": "/index/value"
+    },
+    "overview-sectors": {
+      "route": "/api/market-overview/sectors",
+      "label": "시장 업종 칸",
+      "request": "/api/market-overview/sectors?market=kospi",
+      "data": "/sectors/value"
+    },
+    "overview-flow": {
+      "route": "/api/market-overview/flow",
+      "label": "시장 수급 5년",
+      "request": "/api/market-overview/flow?market=kospi&period=5y",
+      "data": "/investors/value"
+    },
+    "overview-flow-intraday": {
+      "route": "/api/market-overview/flow/intraday",
+      "label": "시장 장중 수급",
+      "request": "/api/market-overview/flow/intraday?market=kospi",
+      "data": "/points"
+    },
+    "overview-turnover": {
+      "route": "/api/market-overview/turnover",
+      "label": "시장 거래대금 5년",
+      "request": "/api/market-overview/turnover?market=kospi&period=5y",
+      "data": "/days/value"
+    },
+    "overview-credit": {
+      "route": "/api/market-overview/credit",
+      "label": "신용융자 잔고 5년",
+      "request": "/api/market-overview/credit?market=kospi&period=5y",
+      "data": "/days"
+    },
+    "overview-streaks": {
+      "route": "/api/market-overview/streaks",
+      "label": "연속 순매수 칸",
+      "request": "/api/market-overview/streaks?market=kospi",
+      "data": "/buying/value/foreign"
+    },
+    "overview-derived": {
+      "route": "/api/market-overview/derived",
+      "label": "시장 분포·이평선",
+      "request": "/api/market-overview/derived?scope=all",
+      "data": "/maThrust/value"
+    },
+    "overview-pro": {
+      "route": "/api/market-overview/pro",
+      "label": "시장 심화 칸",
+      "request": "/api/market-overview/pro?scope=all",
+      "data": "/rrg/value"
+    },
+    "overview-themes": {
+      "route": "/api/market-overview/themes",
+      "label": "장중 테마",
+      "request": "/api/market-overview/themes",
+      "data": "/themes/value"
+    },
+    "overview-net-leaders": {
+      "route": "/api/market-overview/net-leaders",
+      "label": "순매수 상위",
+      "request": "/api/market-overview/net-leaders?investor=foreign",
+      "data": "/kospi/netBuy"
+    },
+    "overview-featured": {
+      "route": "/api/market-overview/featured",
+      "label": "특징 종목",
+      "request": "/api/market-overview/featured",
+      "data": "/limitUp/value/stocks"
+    },
+    "overview-global-indices": {
+      "route": "/api/market-overview/global-indices",
+      "label": "해외 지수·환율",
+      "request": "/api/market-overview/global-indices",
+      "data": "/items"
+    },
+    "overview-us-index-futures": {
+      "route": "/api/market-overview/us-index-futures",
+      "label": "미국 지수 선물",
+      "request": "/api/market-overview/us-index-futures",
+      "data": "/items"
+    },
+    "overview-calendar": {
+      "route": "/api/market-overview/calendar",
+      "label": "다가오는 일정",
+      "request": "/api/market-overview/calendar",
+      "data": "/events"
+    },
+    "heatmap-board": {
+      "route": "/api/heatmap/board",
+      "label": "히트맵 시세판",
+      "request": "/api/heatmap/board?venue=combined",
+      "data": "/themes/0/members"
+    },
+    "heatmap-flow": {
+      "route": "/api/heatmap/flow",
+      "label": "히트맵 장중 흐름",
+      "request": "/api/heatmap/flow?venue=combined&symbols={codes:60}",
+      "data": "/points/0"
+    },
+    "move-reasons": {
+      "route": "/api/move-reasons",
+      "label": "등락 이유 목록",
+      "request": "/api/move-reasons?direction=up&limit=100",
+      "data": "/items"
+    },
+    "move-reason": {
+      "route": "/api/symbols/{code}/move-reason",
+      "label": "종목 등락 이유",
+      "request": "/api/symbols/005930/move-reason",
+      "data": "/items"
     }
   },
   "excluded": {
