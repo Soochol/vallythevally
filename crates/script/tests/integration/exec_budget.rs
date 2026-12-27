@@ -65,10 +65,11 @@ fn supertrend_written_in_code_against_the_builtin() {
     let [(server_builtin, browser_builtin), (server_code, browser_code)] = [builtin, code.as_str()].map(|source| {
         let indicator = drawn(source);
         let plan = Plan::rooted(&indicator.graph, indicator.outputs());
+        let mut kept_like_the_backtest = Vec::new();
         let server = median(|| {
             let mut evaluation = Evaluation::new(&indicator.graph, &indicator.params, &plan, bars.bars());
             evaluation.run().unwrap();
-            std::hint::black_box(&evaluation);
+            kept_like_the_backtest.push(evaluation.take_column(indicator.outputs()[0]));
         });
         let browser = median(|| {
             std::hint::black_box(IndicatorRun::new(indicator.clone(), &[], chart.iter().copied()).unwrap());
