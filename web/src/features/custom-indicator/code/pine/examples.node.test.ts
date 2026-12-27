@@ -62,7 +62,9 @@ function isConverted(line: string, source: string): boolean {
   const code = codeLines(source);
   if (line.startsWith("indicator(")) return source.includes("# 지표 이름:");
   if (line.startsWith("bgcolor(")) return code.some((out) => out.startsWith("background("));
-  const call = /^(?:\w+\s*=\s*)?(?:plot|hline|plotshape|fill)\(/.test(line);
+  if (line === "else") return code.some((out) => out.trim() === "else:");
+  if (line.startsWith("if ")) return code.some((out) => out.trim() === `${line}:`);
+  const call = /^(?:\w+\s*=\s*)?(?:plot|hline|plotshape|fill|alertcondition)\(/.test(line);
   if (call) {
     const label = /"([^"]*)"/.exec(line)?.[1];
     return label !== undefined && code.some((out) => out.includes(`"${label}"`));

@@ -1,4 +1,4 @@
-import { operand, PineRefusal, worst, type Blank, type Operand } from "./operand";
+import { operand, PineRefusal, worst, type Blank, type Operand, type Refusal } from "./operand";
 import type { Binding, Session, StatementEnv } from "./scope";
 import type { Parsed } from "./statement";
 import { convertStatement, type Conversion, type MovedLine } from "./statements";
@@ -20,7 +20,7 @@ export interface ConvertedLoop {
 export interface BrokenLoop {
   readonly kind: "refused";
   readonly at: number;
-  readonly reason: string;
+  readonly refusal: Refusal;
 }
 
 export interface LoopTools {
@@ -63,7 +63,7 @@ function runOnce(session: Session, members: readonly LoopMember[], names: Readon
         for (const [name, binding] of outcome.binds) session.bindings.set(name, binding);
         usedMissing ||= conversion.env.usedMissing;
       } catch (error) {
-        if (error instanceof PineRefusal) return { kind: "refused", at, reason: error.message };
+        if (error instanceof PineRefusal) return { kind: "refused", at, refusal: { reason: error.message, row: error.row } };
         throw error;
       }
     }

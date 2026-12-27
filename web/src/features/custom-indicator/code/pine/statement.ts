@@ -1,13 +1,15 @@
 import { parseExpression, PINE, type Expr, type ExprToken } from "../expression";
+import { parseBranch, type Branch } from "./block";
 import { BLOCK, COLOR, headReason, OWN_FUNCTION, TEXT, UNREADABLE, UNUSED } from "./reasons";
 import type { PineStatement } from "./source";
 
 export type CallNode = Expr & { kind: "call" };
 
 export type Parsed =
-  | { readonly kind: "refused"; readonly reason: string; readonly color: Expr | null }
+  | { readonly kind: "refused"; readonly reason: string; readonly row: number | null; readonly color: Expr | null }
   | { readonly kind: "declare"; readonly target: string; readonly op: string; readonly persists: boolean; readonly types: readonly string[]; readonly value: Expr }
   | { readonly kind: "unpack"; readonly targets: readonly string[]; readonly value: Expr }
+  | Branch
   | { readonly kind: "call"; readonly name: string; readonly call: CallNode };
 
 export interface Assigned {
@@ -47,9 +49,13 @@ function depths(tokens: readonly ExprToken[]): number[] {
   });
 }
 
-const refused = (reason: string, color: Expr | null = null): Parsed => ({ kind: "refused", reason, color });
+const refused = (reason: string, color: Expr | null = null): Parsed => ({ kind: "refused", reason, row: null, color });
 
-export function parseStatement({ tokens, block }: PineStatement): Parsed {
+export function parseStatement({ tokens, block, rows }: PineStatement): Parsed {
+  return tokens[0]!.text === "if" && !ASSIGN.has(tokens[1]?.text ?? "") ? parseBranch(rows, parseLine) : parseLine({ tokens, block });
+}
+
+function parseLine({ tokens, block }: Pick<PineStatement, "tokens" | "block">): Parsed {
   const head = tokens[0]!.text;
   const byHead = tokens[1] && ASSIGN.has(tokens[1].text) ? undefined : headReason(head);
   if (byHead) return refused(byHead);

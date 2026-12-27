@@ -138,7 +138,7 @@ describe("옮길 수 없는 재귀식", () => {
     ["교차", ["var x = 0.0", "x := ta.crossover(close, x) ? close : x"], 1, "여러 봉을 보는 함수"],
     ["짝 없는 함수", ["var x = 0.0", "x := x + ta.rma(close, 3)"], 1, "`ta.rma`"],
     ["처음 값이 고리에 걸림", ["var a = 0.0", "a := a + close", "var b = a", "a := a + b", "b := b + a"], 2, "처음 값이"],
-    ["조건 블록에서 바꿈", ["var x = 0.0", "if close > open", "    x := close"], 0, "아래에서 `x`를 바꾸는 줄"],
+    ["조건 블록에서 바꾸는 줄이 거절됨", ["var x = 0.0", "if close > open", "    x := ta.rma(close, 3)"], 0, "아래에서 `x`를 바꾸는 줄"],
     ["중간에 그림", ["x = close", 'plot(x, "중간")', "x := nz(x[1]) + x"], 1, "중간에 쓰는 줄"],
   ])("%s", (_, lines, at, reason) => {
     const out = convert(...lines, 'plot(x, "끝")', 'plot(close, "종가")');
@@ -195,6 +195,15 @@ describe("무작위 재귀식", () => {
     expect(reasonOf(out.source, "var c = close")).toContain("아래에서 `c`를 바꾸는 줄");
     expect(reasonOf(out.source, "c := ta.rma(close, 3)")).toContain("`ta.rma`");
     expect([...plotted(out.source).keys()]).toEqual(["종가"]);
+  });
+
+  it.each([
+    ["앞 봉 값을 읽는 대입", ["a = 0.0", "var b = 0.0", "a := close * 0.5 + b * 0.25", "b := math.min(a, open)", "a := ta.sma(nz(a[2]), 3)", 'plot(b, "b")'], 2, "함께 이어 계산하는 `a`"],
+    ["다시 담기 전에 그리는 줄", ["b = close", "var d = 0.0", "b := d + nz(b[1])", 'plot(d, "중간")', "d := high * 0.5", "b := ta.rma(close, 3) + d"], 3, "중간에 쓰는 줄"],
+  ])("서로 물린 줄 하나가 거절되면 var의 앞 봉 값에 달린 줄도 남긴다: %s", (_, lines, at, reason) => {
+    const { source } = convert(...lines, 'plot(close, "종가")');
+    expect(reasonOf(source, lines[at]!), source).toContain(reason);
+    expect([...plotted(source).keys()]).toEqual(["종가"]);
   });
 
   it("옮긴 선은 모두 봉마다 돌린 파인과 같다", () => {

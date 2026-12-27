@@ -9,7 +9,7 @@ export const windowed = (source: Operand): Blank => (source.blank === "some" ? "
 export function series(text: string, from: readonly Operand[], fields: Partial<Omit<Operand, "text">> = {}): Operand {
   const inner = merged(...from);
   if (inner.carried) refuse(CARRIED_WINDOW);
-  return operand(text, { ...inner, constInt: null, blank: "lead", varies: true, history: true, ...fields, notes: uniqueNotes([...inner.notes, ...(fields.notes ?? [])]) });
+  return operand(text, { ...inner, constInt: null, blank: "lead", varies: true, history: true, stateful: true, ...fields, notes: uniqueNotes([...inner.notes, ...(fields.notes ?? [])]) });
 }
 
 export const fn = (name: string, args: readonly Operand[], fields: Partial<Omit<Operand, "text">> = {}) => series(`${name}(${args.map((arg) => arg.text).join(", ")})`, args, fields);

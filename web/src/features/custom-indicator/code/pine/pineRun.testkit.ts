@@ -123,8 +123,10 @@ export function runPine(source: string, bars: PineBars): Map<string, number[]> {
       }
     };
 
-    for (const parsed of statements) {
-      if (parsed.kind === "declare") {
+    const execute = (parsed: Parsed): void => {
+      if (parsed.kind === "branch") {
+        parsed.arms.find(({ test }) => test === null || evaluate(test) === true)?.body.forEach((step) => execute(step.parsed));
+      } else if (parsed.kind === "declare") {
         const history = histories.get(parsed.target) ?? [];
         histories.set(parsed.target, history);
         const kept = parsed.persists && bar > 0;
@@ -137,7 +139,8 @@ export function runPine(source: string, bars: PineBars): Map<string, number[]> {
       } else {
         throw new Error(parsed.kind === "refused" ? parsed.reason : parsed.kind);
       }
-    }
+    };
+    statements.forEach(execute);
   }
   return plots;
 }

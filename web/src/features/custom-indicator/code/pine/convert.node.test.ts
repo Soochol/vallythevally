@@ -220,8 +220,14 @@ describe("문장 옮기기", () => {
   it("블록은 줄마다 이유를 적고 안에서 바꾸는 이름까지 남긴다", () => {
     const out = v5("a = 1.0", "b = 2.0", "if close > open", "    a := 2", "", "// 안쪽", "    c = 3", "else", "    b := 4", "for i = 0 to 3", "    d = i", "plot(a)", "plot(b)", "plot(c)", "plot(d)", "plot(open)");
     const lines = out.source.split("\n");
-    expect(lines.slice(3, 10).filter((line) => line !== "").every((line) => line.endsWith("← 조건에 따라 나뉘는 블록은 옮길 수 없습니다"))).toBe(true);
-    expect(lines).toContain("#     a := 2  ← 조건에 따라 나뉘는 블록은 옮길 수 없습니다");
+    expect(lines.slice(3, 10).filter((line) => line !== "").map((line) => line.split("  ← "))).toEqual([
+      ["# if close > open", "블록 안에 옮길 수 없는 줄이 있어 함께 남깁니다"],
+      ["#     a := 2", "블록 안에 옮길 수 없는 줄이 있어 함께 남깁니다"],
+      ["# // 안쪽", "블록 안에 옮길 수 없는 줄이 있어 함께 남깁니다"],
+      ["#     c = 3", "블록 안에서 새로 만든 변수는 옮길 수 없습니다"],
+      ["# else", "블록 안에 옮길 수 없는 줄이 있어 함께 남깁니다"],
+      ["#     b := 4", "블록 안에 옮길 수 없는 줄이 있어 함께 남깁니다"],
+    ]);
     expect(["a", "b", "c", "d"].map((name) => reasonOf(out.source, `plot(${name})`))).toEqual(["a", "b", "c", "d"].map((name) => `위에서 옮기지 못한 \`${name}\`를 씁니다`));
     expect(code(out.source)).toEqual(["a = 1.0", "b = 2.0", "plot(open)"]);
   });

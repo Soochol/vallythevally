@@ -6,6 +6,10 @@ const ALERT_ALONE = "`alertcondition`은 한 줄에 따로 쓴 것만 옮길 수
 const ELSEWHERE = "다른 종목이나 다른 시간대의 값은 옮길 수 없습니다";
 const TRADING = "매매 함수(strategy)는 옮길 수 없습니다";
 export const BLOCK = "조건에 따라 나뉘는 블록은 옮길 수 없습니다";
+export const NEIGHBOR = "블록 안에 옮길 수 없는 줄이 있어 함께 남깁니다";
+export const MADE_INSIDE = "블록 안에서 새로 만든 변수는 옮길 수 없습니다";
+export const DRAWN_INSIDE = "블록 안에서 그리거나 알리는 줄은 옮길 수 없습니다";
+export const NO_BODY = "블록 안의 줄이 없어 옮길 수 없습니다";
 export const LOOP = "반복문은 옮길 수 없습니다";
 export const OWN_FUNCTION = "직접 만든 함수는 옮길 수 없습니다";
 export const OWN_TYPE = "자료형 정의는 옮길 수 없습니다";
@@ -51,4 +55,5 @@ export const callReason = (name: string) => known(name) ?? `\`${name}\`와 같�
 export const nameReason = (name: string) => known(name) ?? `\`${name}\`라는 값을 알 수 없습니다`;
 export const taintReason = (name: string) => `위에서 옮기지 못한 \`${name}\`를 씁니다`;
 export const startReason = (name: string) => `아래에서 \`${name}\`를 바꾸는 줄을 옮기지 못했습니다`;
+export const partnerReason = (name: string) => `함께 이어 계산하는 \`${name}\`를 바꾸는 줄을 옮기지 못했습니다`;
 export const farReason = (name: string) => `이어 계산하는 값은 두 봉 앞(\`${name}[2]\`)까지만 옮길 수 있습니다`;
