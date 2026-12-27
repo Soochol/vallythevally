@@ -90,3 +90,20 @@ describe("코드 글자", () => {
     expect(setStart(oneLine, "2021-12-02").source.split("\n")[0]).toBe('strategy("x", start="2021-12-02", )');
   });
 });
+
+describe("봉 반복 색칠", () => {
+  const colored = (line: string, own?: ReadonlySet<string>) => highlightLine(line, own).filter((token) => token.kind !== "plain").map((token) => `${token.kind}:${token.text}`);
+
+  it("`for … in bars:`의 for·in·bars와 값 없음 na를 낱말로 칠한다", () => {
+    expect(colored("for bar in bars:")).toEqual(["keyword:for", "keyword:in", "keyword:bars"]);
+    expect(colored("    for b in bars :")).toEqual(["keyword:for", "keyword:in", "keyword:bars"]);
+    expect(colored("평균, 오름 = na, False")).toEqual(["keyword:na", "keyword:False"]);
+  });
+
+  it("반복 줄 밖의 bars와 사용자가 이름으로 쓴 na는 칠하지 않는다", () => {
+    expect(colored("plot(sma(close, bars))", new Set(["bars"])).map((token) => token.split(":")[1])).toEqual(["plot", "sma", "close"]);
+    expect(colored("s = bars + 1")).toEqual(["number:1"]);
+    expect(colored("plot(close + na)", new Set(["na"])).map((token) => token.split(":")[1])).toEqual(["plot", "close"]);
+    expect(colored("for bar in bars:", new Set(["bars"]))).toEqual(["keyword:for", "keyword:in", "keyword:bars"]);
+  });
+});
