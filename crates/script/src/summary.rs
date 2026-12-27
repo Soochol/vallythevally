@@ -90,11 +90,15 @@ impl Phrases<'_> {
 
     fn carried(&self, id: ExprId) -> String {
         let Some(origin) = self.graph.origin(id) else { return "봉마다 이어 계산한 값".into() };
-        let init = self.raw(origin.init);
+        let init = self.or_missing(origin.init);
         let outer = self.own.replace(Some(origin.held));
         let end = self.raw(origin.end);
         self.own.set(outer);
         format!("봉마다 이어 계산한 값(처음 {init}, 그다음 {end})")
+    }
+
+    fn or_missing(&self, id: ExprId) -> String {
+        if self.graph.constant(id).is_some_and(f64::is_nan) { "값 없음".into() } else { self.raw(id) }
     }
 
     fn earlier(&self, held: Option<ExprId>) -> String {
@@ -166,8 +170,7 @@ impl Phrases<'_> {
             Node::Select { test, then, otherwise } => format!("({}이면 {}, 아니면 {})", self.raw(test), self.raw(then), self.raw(otherwise)),
             Node::Call(builtin, args) => self.call(builtin, &args),
             Node::Held(..) => self.earlier(Some(id)),
-            Node::Each(x, _) if matches!(self.graph.node(x), Node::Number(bits) if f64::from_bits(*bits).is_nan()) => "값 없음".into(),
-            Node::Each(x, _) => self.raw(x),
+            Node::Each(x, _) => self.or_missing(x),
             Node::Prior { x, .. } => self.earlier(self.graph.origin(x).map(|origin| origin.held)),
             Node::Fold(..) | Node::Slot(..) => self.carried(id),
         }

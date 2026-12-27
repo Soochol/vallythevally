@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -36,6 +37,7 @@ enum Test<T> {
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct Machine {
+    inputs: usize,
     ops: Vec<Op>,
     next: Vec<u32>,
 }
@@ -62,6 +64,38 @@ enum Op {
     Round(u32, u32),
 }
 
+impl<T> Test<T> {
+    #[inline]
+    fn holds(&self, held: f64, operand: impl FnOnce() -> f64) -> bool {
+        match self {
+            Test::Defined => !held.is_nan(),
+            Test::Undefined => held.is_nan(),
+            Test::Against(op, _) => compare(*op, held, operand()),
+        }
+    }
+}
+
+pub(crate) trait Truth: Copy {
+    fn holds(self) -> bool;
+}
+
+impl Truth for bool {
+    fn holds(self) -> bool {
+        self
+    }
+}
+
+impl Truth for f64 {
+    fn holds(self) -> bool {
+        self != 0.0
+    }
+}
+
+pub(crate) enum Folded {
+    Numbers(Vec<f64>),
+    Flags(Vec<bool>),
+}
+
 fn flag(holds: bool) -> f64 {
     f64::from(u8::from(holds))
 }
@@ -78,19 +112,41 @@ impl Fold {
         }
     }
 
-    pub(crate) fn run(&self, len: usize, read: impl Fn(usize, usize) -> f64) -> Vec<f64> {
-        let width = self.width();
-        let mut out = Vec::with_capacity(len * width);
+    pub(crate) fn run<'c, F: Truth + 'c>(&self, len: usize, numbers: impl Fn(usize) -> Cow<'c, [f64]>, flags: impl Fn(usize) -> Cow<'c, [F]>) -> Folded {
         if len == 0 {
-            return out;
+            return if self.states == [true] { Folded::Flags(Vec::new()) } else { Folded::Numbers(Vec::new()) };
         }
-        let mut state: Vec<f64> = (0..width).map(|i| read(i, 0)).collect();
-        let mut registers = self.registers();
-        for t in 0..len {
-            self.step(&|input| read(input, t), &mut state, &mut registers);
-            out.extend_from_slice(&state);
+        match &self.shape {
+            Shape::Toggle => {
+                let (first, held_true, held_false) = (flags(0), flags(1), flags(2));
+                let mut held = first[0].holds();
+                let toggled = held_true[..len].iter().zip(&held_false[..len]).map(|(&if_held, &if_not)| {
+                    held = if held { if_held.holds() } else { if_not.holds() };
+                    held
+                });
+                Folded::Flags(toggled.collect())
+            }
+            Shape::Latch(latch) => {
+                let (first, value) = (numbers(0), numbers(1));
+                let open = Opened { gate: latch.gate.map(&flags), free: latch.free.map(&flags) };
+                Folded::Numbers(match latch.bounds() {
+                    Some(bounds) => bounds.run(first[0], &value[..len], open, numbers),
+                    None => latch.run(first[0], &value[..len], open, numbers),
+                })
+            }
+            Shape::Machine(machine) => {
+                let width = self.width();
+                let lanes: Vec<Cow<[f64]>> = (0..machine.inputs).map(&numbers).collect();
+                let mut state: Vec<f64> = lanes[..width].iter().map(|lane| lane[0]).collect();
+                let mut registers = self.registers();
+                let mut out = Vec::with_capacity(len * width);
+                (0..len).for_each(|t| {
+                    machine.step(&|input| lanes[input][t], &mut state, &mut registers);
+                    out.extend_from_slice(&state);
+                });
+                if self.states == [true] { Folded::Flags(out.into_iter().map(|held| held != 0.0).collect()) } else { Folded::Numbers(out) }
+            }
         }
-        out
     }
 
     pub(crate) fn registers(&self) -> Vec<f64> {
@@ -108,10 +164,11 @@ impl Fold {
                 let held = state[0];
                 if latch.gate.is_none_or(|at| read(at) != 0.0)
                     && (latch.free.is_some_and(|at| read(at) != 0.0)
-                        || latch.tests.iter().any(|test| match *test {
-                            Test::Defined => !held.is_nan(),
-                            Test::Undefined => held.is_nan(),
-                            Test::Against(op, at) => compare(op, held, read(at)),
+                        || latch.tests.iter().any(|test| {
+                            test.holds(held, || match *test {
+                                Test::Against(_, at) => read(at),
+                                Test::Defined | Test::Undefined => f64::NAN,
+                            })
                         }))
                 {
                     state[0] = read(1);
@@ -119,6 +176,76 @@ impl Fold {
             }
             Shape::Machine(machine) => machine.step(read, state, registers),
         }
+    }
+}
+
+struct Opened<'c, F: Truth> {
+    gate: Option<Cow<'c, [F]>>,
+    free: Option<Cow<'c, [F]>>,
+}
+
+impl<F: Truth> Opened<'_, F> {
+    #[inline]
+    fn gate(&self, t: usize) -> bool {
+        self.gate.as_ref().is_none_or(|gate| gate[t].holds())
+    }
+
+    #[inline]
+    fn free(&self, t: usize) -> bool {
+        self.free.as_ref().is_some_and(|free| free[t].holds())
+    }
+}
+
+struct Bounded {
+    undefined: bool,
+    below: Option<usize>,
+    above: Option<usize>,
+}
+
+impl Latch {
+    fn bounds(&self) -> Option<Bounded> {
+        let mut bounded = Bounded { undefined: false, below: None, above: None };
+        for &test in &self.tests {
+            match test {
+                Test::Undefined if !bounded.undefined => bounded.undefined = true,
+                Test::Against(CompareOp::Lt, at) if bounded.below.is_none() => bounded.below = Some(at),
+                Test::Against(CompareOp::Gt, at) if bounded.above.is_none() => bounded.above = Some(at),
+                _ => return None,
+            }
+        }
+        Some(bounded)
+    }
+
+    fn run<'c, F: Truth>(&self, first: f64, value: &[f64], open: Opened<F>, numbers: impl Fn(usize) -> Cow<'c, [f64]>) -> Vec<f64> {
+        let operands: Vec<Cow<[f64]>> = self
+            .tests
+            .iter()
+            .map(|&test| match test {
+                Test::Against(_, at) => numbers(at),
+                Test::Defined | Test::Undefined => Cow::Borrowed(&[] as &[f64]),
+            })
+            .collect();
+        let mut held = first;
+        let latched = value.iter().enumerate().map(|(t, &next)| {
+            let hit = self.tests.iter().zip(&operands).fold(open.free(t), |any, (test, operand)| any | test.holds(held, || operand[t]));
+            held = if open.gate(t) & hit { next } else { held };
+            held
+        });
+        latched.collect()
+    }
+}
+
+impl Bounded {
+    fn run<'c, F: Truth>(&self, first: f64, value: &[f64], open: Opened<F>, numbers: impl Fn(usize) -> Cow<'c, [f64]>) -> Vec<f64> {
+        let bound = |at: Option<usize>| at.map_or_else(|| Cow::Owned(vec![f64::NAN; value.len()]), &numbers);
+        let (below, above) = (bound(self.below), bound(self.above));
+        let mut held = first;
+        let latched = value.iter().zip(&below[..value.len()]).zip(&above[..value.len()]).enumerate().map(|(t, ((&next, &below), &above))| {
+            let hit = open.free(t) | (self.undefined & held.is_nan()) | (held < below) | (held > above);
+            held = if open.gate(t) & hit { next } else { held };
+            held
+        });
+        latched.collect()
     }
 }
 
@@ -170,6 +297,7 @@ pub(crate) struct Lowering<'g> {
     states: Vec<Carried>,
     columns: Vec<Option<ExprId>>,
     done: HashMap<ExprId, ExprId>,
+    gated: HashMap<ExprId, Vec<(ExprId, ExprId)>>,
 }
 
 struct Guard {
@@ -197,9 +325,14 @@ enum Assigns {
 const LATCH_DEPTH: usize = 64;
 
 impl<'g> Lowering<'g> {
-    pub(crate) fn new(graph: &'g mut Graph, feed: Option<Feed>, states: Vec<Carried>) -> Result<Self, GraphFull> {
+    pub(crate) fn new(graph: &'g mut Graph, feed: Option<Feed>, mut states: Vec<Carried>) -> Result<Self, GraphFull> {
+        for state in &mut states {
+            if let Node::Each(scalar, _) = *graph.node(state.init) {
+                state.init = scalar;
+            }
+        }
         let columns = vec![None; states.len()];
-        let mut lowering = Lowering { graph, feed, states, columns, done: HashMap::new() };
+        let mut lowering = Lowering { graph, feed, states, columns, done: HashMap::new(), gated: HashMap::new() };
         lowering.resolve()?;
         Ok(lowering)
     }
@@ -245,8 +378,10 @@ impl<'g> Lowering<'g> {
                 }
             }
             if component.len() == 1 && !reach[i].contains(&i) {
-                let end = self.value(self.states[i].end)?;
-                self.settle(i, end);
+                let mut local = self.done.clone();
+                let column = self.body(self.states[i].end, &mut local)?;
+                let column = self.broadcast(column)?;
+                self.settle(i, column);
             } else {
                 self.fold(&component)?;
             }
@@ -259,10 +394,33 @@ impl<'g> Lowering<'g> {
 
     fn settle(&mut self, state: usize, column: ExprId) {
         self.columns[state] = Some(column);
-        let end = self.states[state].end;
+        let Carried { held, end, .. } = self.states[state];
         if !matches!(self.graph.node(end), Node::Held(..)) && self.graph.holds(end) {
             self.done.insert(end, column);
         }
+        if let Node::Select { test, then, otherwise } = *self.graph.node(end)
+            && otherwise == held
+            && then != held
+            && self.graph.holds(then)
+        {
+            self.gated.entry(test).or_default().push((then, column));
+        }
+    }
+
+    fn body(&mut self, end: ExprId, memo: &mut HashMap<ExprId, ExprId>) -> Result<ExprId, GraphFull> {
+        let Node::Select { test, then, otherwise } = *self.graph.node(end) else { return self.rewrite(end, memo) };
+        let Some(known) = self.gated.get(&test) else { return self.rewrite(end, memo) };
+        let mut inside = memo.clone();
+        inside.extend(known.iter().copied());
+        let then = self.rewrite(then, &mut inside)?;
+        let (test, otherwise) = (self.rewrite(test, memo)?, self.rewrite(otherwise, memo)?);
+        let node = Node::Select { test, then, otherwise };
+        let lowered = match self.simplified(&node) {
+            Some(known) => known,
+            None => self.graph.add_sized(node, self.graph.ty(end), self.graph.tree_size(end), 1)?,
+        };
+        memo.insert(end, lowered);
+        Ok(lowered)
     }
 
     fn prior(&mut self, state: usize) -> Result<(), GraphFull> {
@@ -358,7 +516,7 @@ impl<'g> Lowering<'g> {
         let Carried { held, init, end } = self.states[state];
         let mut local = self.done.clone();
         local.insert(held, held);
-        let body = self.rewrite(end, &mut local)?;
+        let body = self.body(end, &mut local)?;
         if self.graph.ty(held).is_boolean() {
             let mut inputs = vec![init];
             for assumed in [true, false] {
@@ -537,7 +695,7 @@ impl<'g> Lowering<'g> {
         }
         let next = component.iter().map(|&i| self.operand(&mut builder, self.states[i].end)).collect();
         let states = component.iter().map(|&i| self.graph.ty(self.states[i].held).is_boolean()).collect();
-        let fold = Fold { states, shape: Shape::Machine(Machine { ops: builder.ops, next }) };
+        let fold = Fold { states, shape: Shape::Machine(Machine { inputs: builder.inputs.len(), ops: builder.ops, next }) };
         if let [state] = *component {
             return self.emit(state, fold, builder.inputs);
         }

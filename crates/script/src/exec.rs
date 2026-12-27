@@ -4,6 +4,7 @@ use std::fmt;
 use crate::ast::{BinaryOp, CompareOp};
 use crate::builtins::{Builtin, SeriesField};
 use crate::check::topic;
+use crate::fold::Folded;
 use crate::graph::{ExprId, Feed, Frame, Graph, Node, ParamId, Ty, arith};
 use josa::particle;
 use crate::kernels as k;
@@ -166,6 +167,15 @@ pub(crate) fn picked<T: Copy>(test: Lane<'_, bool>, then: Lane<'_, T>, otherwise
         (Lane::Many(test), Lane::Many(a), Lane::Scalar(b)) => test[..len].iter().zip(&a[..len]).map(|(&test, &a)| if test { a } else { b }).collect(),
         (test, a, b) => (0..len).map(|t| if test.at(t) { a.at(t) } else { b.at(t) }).collect(),
     }
+}
+
+fn earlier<T: Copy>(start: Lane<'_, T>, x: &[T], len: usize) -> Vec<T> {
+    let mut held = Vec::with_capacity(len);
+    if len > 0 {
+        held.push(start.at(0));
+        held.extend_from_slice(&x[..len - 1]);
+    }
+    held
 }
 
 pub(crate) fn arith_column(op: BinaryOp, a: Lane<'_, f64>, b: Lane<'_, f64>, len: usize) -> Vec<f64> {
@@ -453,18 +463,15 @@ impl<'p, 'b> Evaluation<'p, 'b> {
             },
             Node::Prior { start, x } => {
                 if ty.is_boolean() {
-                    let (start, x) = (self.truth(*start), self.truth(*x));
-                    Column::Condition((0..len).map(|t| if t == 0 { start.at(0) } else { x.at(t - 1) }).collect())
+                    Column::Condition(earlier(self.truth(*start), &self.conditions(*x, len), len))
                 } else {
-                    let (start, x) = (self.num(*start), self.num(*x));
-                    Column::Series((0..len).map(|t| if t == 0 { start.at(0) } else { x.at(t - 1) }).collect())
+                    Column::Series(earlier(self.num(*start), &self.series(*x, len), len))
                 }
             }
-            Node::Fold(fold, inputs) => {
-                let lanes: Vec<Cow<[f64]>> = inputs.iter().map(|&input| self.flattened(input, len)).collect();
-                let values = fold.run(len, |input, t| lanes[input][t]);
-                if ty.is_boolean() { Column::Condition(values.iter().map(|&v| v != 0.0).collect()) } else { Column::Series(values) }
-            }
+            Node::Fold(fold, inputs) => match fold.run(len, |input| self.flattened(inputs[input], len), |input| self.conditions(inputs[input], len)) {
+                Folded::Numbers(values) => Column::Series(values),
+                Folded::Flags(values) => Column::Condition(values),
+            },
             Node::Slot(fold, at) => {
                 let width = match graph.node(*fold) {
                     Node::Fold(fold, _) => fold.width(),

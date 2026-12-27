@@ -5,7 +5,10 @@ use std::time::Instant;
 use script::exec::Evaluation;
 use script::graph::ParamId;
 use script::plan::Plan;
-use support::bars::Synthetic;
+use script::stream::IndicatorRun;
+use support::bars::{Synthetic, chart_bar, drawn};
+
+use crate::bars_loop::SUPERTREND;
 
 #[test]
 #[ignore]
@@ -38,4 +41,41 @@ fn ten_years_of_daily_bars_for_the_whole_market() {
     }
     let partial = started.elapsed();
     println!("식 {}개, 종목 {stocks}개 × 봉 2,500개: 전체 계산 {full:?}(종목당 {:?}, 마디 {nodes}), `mult`만 바꾼 재계산 {partial:?}(마디 {recomputed})", plan.order().len(), full / stocks as u32);
+}
+
+fn median(mut run: impl FnMut()) -> std::time::Duration {
+    let mut taken: Vec<_> = (0..201)
+        .map(|_| {
+            let started = Instant::now();
+            run();
+            started.elapsed()
+        })
+        .collect();
+    taken.sort();
+    taken[taken.len() / 2]
+}
+
+#[test]
+#[ignore]
+fn supertrend_written_in_code_against_the_builtin() {
+    let bars = Synthetic::new(5_000, 42);
+    let chart: Vec<_> = (0..5_000).map(|i| chart_bar(&bars, i)).collect();
+    let builtin = "plot(supertrend(), \"a\")\n";
+    let code = format!("{SUPERTREND}plot(추세선, \"a\")\n");
+    let [(server_builtin, browser_builtin), (server_code, browser_code)] = [builtin, code.as_str()].map(|source| {
+        let indicator = drawn(source);
+        let plan = Plan::rooted(&indicator.graph, indicator.outputs());
+        let server = median(|| {
+            let mut evaluation = Evaluation::new(&indicator.graph, &indicator.params, &plan, bars.bars());
+            evaluation.run().unwrap();
+            std::hint::black_box(&evaluation);
+        });
+        let browser = median(|| {
+            std::hint::black_box(IndicatorRun::new(indicator.clone(), &[], chart.iter().copied()).unwrap());
+        });
+        (server, browser)
+    });
+    let times = |code: std::time::Duration, builtin: std::time::Duration| code.as_secs_f64() / builtin.as_secs_f64();
+    println!("봉 5,000개 서버: 내장 {server_builtin:?}, 코드 {server_code:?}, {:.2}배", times(server_code, server_builtin));
+    println!("봉 5,000개 브라우저: 내장 {browser_builtin:?}, 코드 {browser_code:?}, {:.2}배", times(browser_code, browser_builtin));
 }

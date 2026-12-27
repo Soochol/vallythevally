@@ -1,10 +1,12 @@
+use std::borrow::Cow;
 use std::fmt;
 use std::sync::Arc;
 
 use crate::ast::CompareOp;
 use crate::builtins::{Builtin, SeriesField};
 use crate::calendar::{self, ChartBase};
-use crate::exec::{ExecError, arith_checked, compare};
+use crate::exec::{ExecError, Lane, arith_checked, arith_column, compare, each, zipped};
+use crate::fold::Folded;
 use crate::graph::{ExprId, Feed, Frame, Node, Ticker};
 use crate::indicator::{Indicator, Step, symbols_read};
 use crate::kernels as k;
@@ -505,8 +507,7 @@ impl Script {
                 continue;
             }
             let len = tape.len();
-            if let Node::Fold(fold, inputs) = self.indicator.graph.node(cell.id) {
-                let values = fold.run(len, |input, t| tape.columns[inputs[input].index()][t]);
+            if let Some(values) = self.column(tape, cell.id) {
                 tape.columns[cell.id.index()] = values;
                 continue;
             }
@@ -529,6 +530,43 @@ impl Script {
             }
         }
         scalars
+    }
+
+    fn column(&self, tape: &Tape, id: ExprId) -> Option<Vec<f64>> {
+        let graph = &self.indicator.graph;
+        let len = tape.len();
+        let of = |child: ExprId| Lane::Many(tape.columns[child.index()].as_slice());
+        Some(match graph.node(id) {
+            Node::Arith(op, a, b) => arith_column(*op, of(*a), of(*b), len),
+            Node::Compare(op, a, b) if graph.ty(*a).is_boolean() => {
+                let equal = *op == CompareOp::Eq;
+                zipped(of(*a), of(*b), len, |a, b| number((truth(a) == truth(b)) == equal))
+            }
+            Node::Compare(op, a, b) => match op {
+                CompareOp::Lt => zipped(of(*a), of(*b), len, |a, b| number(a < b)),
+                CompareOp::Gt => zipped(of(*a), of(*b), len, |a, b| number(a > b)),
+                op => zipped(of(*a), of(*b), len, |a, b| number(compare(*op, a, b))),
+            },
+            Node::And(a, b) => zipped(of(*a), of(*b), len, |a, b| number(truth(a) & truth(b))),
+            Node::Or(a, b) => zipped(of(*a), of(*b), len, |a, b| number(truth(a) | truth(b))),
+            Node::Not(a) => each(of(*a), len, |a| number(!truth(a))),
+            Node::Neg(a) => each(of(*a), len, |a: f64| -a),
+            Node::Select { test, then, otherwise } => {
+                let (test, then, otherwise) = (&tape.columns[test.index()][..len], &tape.columns[then.index()][..len], &tape.columns[otherwise.index()][..len]);
+                test.iter().zip(then).zip(otherwise).map(|((&test, &then), &otherwise)| if truth(test) { then } else { otherwise }).collect()
+            }
+            Node::Call(Builtin::Defined, args) => each(of(args[0]), len, |a: f64| number(!a.is_nan())),
+            Node::Each(x, _) => tape.columns[x.index()][..len].to_vec(),
+            Node::Prior { start, x } => tape.columns[start.index()][..len.min(1)].iter().chain(&tape.columns[x.index()][..len.saturating_sub(1)]).copied().collect(),
+            Node::Fold(fold, inputs) => {
+                let input = |input: usize| Cow::Borrowed(tape.columns[inputs[input].index()].as_slice());
+                match fold.run(len, input, input) {
+                    Folded::Numbers(values) => values,
+                    Folded::Flags(values) => values.into_iter().map(number).collect(),
+                }
+            }
+            _ => return None,
+        })
     }
 
     fn carry(&self, tape: &mut Tape, id: ExprId, t: usize, state: &mut State) -> bool {
