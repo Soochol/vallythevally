@@ -52,7 +52,6 @@ import {
   type HoverBar,
   type JumpRequest,
   type QuotePreviousClose,
-  type ReadyStatus,
 } from "./chartTypes";
 import { compareEntries, LegendScheduler } from "./legendScheduler";
 import { CompareLayer, compareVenue } from "./compare";
@@ -93,6 +92,7 @@ import { tradingHoursForTime } from "../lib/marketSession";
 import { fromChartTime, isIntraday, isRegularHoursBar, toChartTime } from "../lib/time";
 import type { ChartExtension, ExtensionFactory } from "./extensions";
 import { ChartViewport } from "./chartViewport";
+import { ShownBars } from "./shownBars";
 import { minuteBarsFitting } from "./initialRange";
 import { effectiveRightOffset, showsWholeHistory } from "./rightOffset";
 import { attachChartPageZoomGuard } from "./wheelZoomGuard";
@@ -137,7 +137,6 @@ export class ChartController {
   private readonly axisLabels: AxisLabelCache;
   private axisFrame = 0;
   private main: MainSeries;
-  private financialHoverTime: number | null = null;
   private readonly indicators: IndicatorLayer;
   private readonly panelControls: PanelControls;
   private readonly panelDnd: PanelDnd;
@@ -172,13 +171,8 @@ export class ChartController {
   private readonly onStatus: (s: CellStatus) => void;
   private tokens: ThemeTokens;
   private view: CellView | null = null;
-  private rawHistory: History | null = null;
-  private history: History | null = null;
-  private bars: Bar[] = [];
-  private barsOwned = true;
-  private hoverIndex: number | null = null;
+  private readonly shown = new ShownBars();
   private readonly viewportListeners = new Set<() => void>();
-  private ready: ReadyStatus | null = null;
   private readonly viewport: ChartViewport;
   private disposed = false;
   private extensions = new Set<ChartExtension>();
@@ -225,14 +219,14 @@ export class ChartController {
       compare: () => this.compare,
       view: () => this.view,
       period: () => this.period(),
-      bars: () => this.bars,
-      history: () => this.history,
-      hoverIndex: () => this.hoverIndex,
+      bars: () => this.shown.bars,
+      history: () => this.shown.history,
+      hoverIndex: () => this.shown.hoverIndex,
       expectedQuote: () => this.shownExpectedQuote(),
       quotePreviousClose: () => this.shownPreviousClose(),
-      defaultLegendIndex: () => this.tickReplay.defaultLegendIndex(this.bars),
+      defaultLegendIndex: () => this.tickReplay.defaultLegendIndex(this.shown.bars),
       isFutureBar: (t) => this.tickReplay.isFutureBar(t),
-      financialHoverTime: () => this.financialHoverTime,
+      financialHoverTime: () => this.shown.hoverTime,
       realtimeSeen: () => this.realtimeSeen,
       disposed: () => this.disposed,
       notifyHoverBar: () => this.notifyHoverBar(),
@@ -262,20 +256,7 @@ export class ChartController {
       main: () => this.main,
       view: () => this.view,
       period: () => this.period(),
-      bars: () => this.bars,
-      setBarsRef: (bars, owned) => {
-        this.bars = bars;
-        this.barsOwned = owned;
-      },
-      rawHistory: () => this.rawHistory,
-      setRawHistory: (raw) => { this.rawHistory = raw; },
-      history: () => this.history,
-      setHistory: (h) => { this.history = h; },
-      ready: () => this.ready,
-      setReady: (ready) => { this.ready = ready; },
-      setHoverIndex: (index) => { this.hoverIndex = index; },
-      financialHoverTime: () => this.financialHoverTime,
-      setFinancialHoverTime: (t) => { this.financialHoverTime = t; },
+      shown: this.shown,
       setRealtimeSeen: (seen) => { this.realtimeSeen = seen; },
       regularFilterActive: () => this.regularIntradayFilterActive(),
       deriveHistory: (raw) => this.deriveHistory(raw),
@@ -311,19 +292,7 @@ export class ChartController {
       view: () => this.view,
       tokens: () => this.tokens,
       seriesKey: (view) => this.seriesKey(view),
-      bars: () => this.bars,
-      setBarsRef: (bars, owned) => {
-        this.bars = bars;
-        this.barsOwned = owned;
-      },
-      rawHistory: () => this.rawHistory,
-      history: () => this.history,
-      setHistory: (h) => { this.history = h; },
-      ready: () => this.ready,
-      setReady: (ready) => { this.ready = ready; },
-      setHoverIndex: (index) => { this.hoverIndex = index; },
-      financialHoverTime: () => this.financialHoverTime,
-      setFinancialHoverTime: (t) => { this.financialHoverTime = t; },
+      shown: this.shown,
       regularFilterActive: () => this.regularIntradayFilterActive(),
       clearPendingKeep: () => this.timeTravel.clearPendingKeep(),
       clearPendingDraw: () => {
@@ -355,7 +324,7 @@ export class ChartController {
     this.viewport = new ChartViewport({
       scale: () => this.chart.timeScale(),
       size: () => ({ width: el.clientWidth, height: el.clientHeight }),
-      bars: () => this.bars,
+      bars: () => this.shown.bars,
       period: () => this.period(),
       visibleBars: () => this.view?.settings.visibleBars ?? null,
       narrow: () => this.axisSizer.narrow,
@@ -392,9 +361,9 @@ export class ChartController {
         chart: () => this.chart,
         view: () => this.view,
         period: () => this.period(),
-        bars: () => this.bars,
-        history: () => this.history,
-        ready: () => this.ready,
+        bars: () => this.shown.bars,
+        history: () => this.shown.history,
+        ready: () => this.shown.ready,
         feed: () => this.feed,
         viewport: () => this.viewport,
         timeTravel: () => this.timeTravel,
@@ -407,7 +376,7 @@ export class ChartController {
       this.tokens,
     );
     this.matchedDayCoordinator.attach(this.main.api);
-    this.crosshairMarker = new CrosshairMarker({ element: el, chart: this.chart, bars: () => this.bars, period: () => this.period(), visible: () => this.canShowCrosshair(), height: () => this.elHeight });
+    this.crosshairMarker = new CrosshairMarker({ element: el, chart: this.chart, bars: () => this.shown.bars, period: () => this.period(), visible: () => this.canShowCrosshair(), height: () => this.elHeight });
     el.addEventListener("pointerenter", this.onPointerEnter);
     el.addEventListener("pointermove", this.onPointerMove, { passive: true });
     el.addEventListener("pointerleave", this.onPointerLeave);
@@ -430,7 +399,7 @@ export class ChartController {
     this.extremeTags = new ExtremeTags(el);
     this.daySeparators = new DaySeparators(this.chart, {
       shown: () => this.view !== null && this.view.settings.showDaySeparators && isIntraday(this.view.period),
-      bars: () => this.bars,
+      bars: () => this.shown.bars,
       color: () => this.tokens.daySep,
       archiveTag: () => this.tickReplay.archiveTag(),
     }, el);
@@ -548,7 +517,7 @@ export class ChartController {
     this.savedMode = new SavedMode({
       container: el,
       series: () => this.main.api,
-      bars: () => this.bars,
+      bars: () => this.shown.bars,
       coordinateOf: (t) => this.chart.timeScale().timeToCoordinate(toChartTime(t)),
       axisHeight: () => this.chart.timeScale().height(),
       lineColor: () => this.tokens.text2,
@@ -628,19 +597,11 @@ export class ChartController {
     });
 
     this.chart.subscribeCrosshairMove((p) => {
-      const n = this.bars.length;
-      const nextTime = typeof p.time === "number" ? fromChartTime(p.time) : null;
-      const nextIndex =
-        nextTime !== null && n > 0
-          ? (this.hoverIndex !== null && this.bars[this.hoverIndex]?.t === nextTime ? this.hoverIndex : barIndexAt(this.bars, nextTime))
-          : null;
-      const changed = nextTime !== this.financialHoverTime || nextIndex !== this.hoverIndex;
-      this.financialHoverTime = nextTime;
-      this.hoverIndex = nextIndex;
+      const changed = this.shown.pointAt(typeof p.time === "number" ? fromChartTime(p.time) : null);
       if (changed) this.legendScheduler.scheduleLegendPaint();
       if (p.sourceEvent) this.pointerOwnsCrosshair = true;
       if (this.pointedListeners.size === 0 || !this.pointerOwnsCrosshair) return;
-      const bar = this.hoverIndex === null ? undefined : this.bars[this.hoverIndex];
+      const bar = this.shown.hoverIndex === null ? undefined : this.shown.bars[this.shown.hoverIndex];
       const onChart = p.point !== undefined && this.canShowCrosshair();
       if (onChart && bar !== undefined) this.emitPointedBar(barInterval(bar.t, this.period()), bar.c);
       else this.emitPointedBar(null, null, onChart && p.point !== undefined && this.isAfterLastBar(p.point.x));
@@ -730,10 +691,10 @@ export class ChartController {
         }
         this.clearPointedBar();
         this.crosshairMarker.show(null);
-        this.rawHistory = null;
-        this.history = null;
+        this.shown.rawHistory = null;
+        this.shown.history = null;
         this.viewport.release();
-        this.ready = null;
+        this.shown.ready = null;
         this.lastSubError = null;
         this.legend.setNotice(null);
         this.savedMode.reset();
@@ -747,8 +708,7 @@ export class ChartController {
       } else {
         this.clearPointedBar();
         this.crosshairMarker.show(null);
-        this.hoverIndex = null;
-        this.financialHoverTime = null;
+        this.shown.clearHover();
       }
     }
     if (reopenSeries || prev?.regularClosed !== next.regularClosed || prevUnsupported !== nextUnsupported) this.syncNotice();
@@ -831,10 +791,10 @@ export class ChartController {
   }
 
   private hoveredBar(): HoverBar | null {
-    const index = this.hoverIndex;
-    const bar = index === null ? undefined : this.bars[index];
-    if (index === null || bar === undefined || bar.t !== this.financialHoverTime) return null;
-    return { bar, previousClose: this.bars[index - 1]?.c ?? null };
+    const index = this.shown.hoverIndex;
+    const bar = index === null ? undefined : this.shown.bars[index];
+    if (index === null || bar === undefined || bar.t !== this.shown.hoverTime) return null;
+    return { bar, previousClose: this.shown.bars[index - 1]?.c ?? null };
   }
 
   private notifyHoverBar(): void {
@@ -861,10 +821,10 @@ export class ChartController {
   }
 
   snapCrosshair(symbol: SymbolCode, bar: BarInterval): boolean {
-    if (!this.view || this.view.symbol !== symbol || this.ready === null) return false;
-    const target = matchingBarTime(bar, { bars: this.bars, period: this.period() });
+    if (!this.view || this.view.symbol !== symbol || this.shown.ready === null) return false;
+    const target = matchingBarTime(bar, { bars: this.shown.bars, period: this.period() });
     if (target !== null) {
-      const targetIndex = barIndexAt(this.bars, target);
+      const targetIndex = barIndexAt(this.shown.bars, target);
       const timeScale = this.chart.timeScale();
       const range = timeScale.getVisibleLogicalRange();
       if (targetIndex >= 0 && range !== null) {
@@ -874,7 +834,7 @@ export class ChartController {
         if (targetIndex < range.from || targetIndex > range.to || offscreen) {
           const span = Math.max(10, range.to - range.from);
           const half = span / 2;
-          const maxFrom = Math.max(0, this.bars.length - 1 + this.axisSizer.rightOffset() - span);
+          const maxFrom = Math.max(0, this.shown.bars.length - 1 + this.axisSizer.rightOffset() - span);
           const from = Math.max(0, Math.min(targetIndex - half, maxFrom));
           this.viewport.showRange({ from, to: from + span });
         }
@@ -890,7 +850,7 @@ export class ChartController {
   }
 
   private isAfterLastBar(x: number): boolean {
-    const last = this.bars.at(-1);
+    const last = this.shown.bars.at(-1);
     if (last === undefined) return false;
     const lastX = this.chart.timeScale().timeToCoordinate(toChartTime(last.t));
     return lastX !== null && x > lastX;
@@ -958,7 +918,7 @@ export class ChartController {
       event.altKey ||
       event.metaKey ||
       !this.view ||
-      this.ready === null ||
+      this.shown.ready === null ||
       this.isChartControlTarget(event)
     ) {
       return;
@@ -971,13 +931,13 @@ export class ChartController {
     const down = this.pendingBarClick;
     if (!down || event.pointerId !== down.pointerId) return;
     this.pendingBarClick = null;
-    if (event.defaultPrevented || !this.view || this.ready === null || this.isChartControlTarget(event)) return;
+    if (event.defaultPrevented || !this.view || this.shown.ready === null || this.isChartControlTarget(event)) return;
     if (Math.hypot(event.clientX - down.clientX, event.clientY - down.clientY) >= 5) return;
     const point = this.plotPointOf(event);
     if (point === null) return;
     const logical = this.chart.timeScale().coordinateToLogical(point.x);
     if (logical === null || !Number.isFinite(logical)) return;
-    const bar = this.bars[Math.round(logical)];
+    const bar = this.shown.bars[Math.round(logical)];
     if (!bar) return;
     const payload = { t: bar.t, period: this.period() };
     for (const listener of [...this.barClickListeners]) listener(payload);
@@ -1066,7 +1026,7 @@ export class ChartController {
     if (!this.view) return;
     if (this.tickReplay.reload(this.view.period)) return;
     this.timeTravel.onReloadReset(options?.preserveMicro === true && isIntraday(this.view.period));
-    this.ready = null;
+    this.shown.ready = null;
     this.onStatus({ kind: "loading" });
     this.feed.reload();
     this.compare.reload();
@@ -1082,8 +1042,8 @@ export class ChartController {
     const view = this.view;
     if (!view) return null;
     const shot = this.chart.takeScreenshot(true, false);
-    const n = this.bars.length;
-    const bar = this.bars[n - 1];
+    const n = this.shown.bars.length;
+    const bar = this.shown.bars[n - 1];
     const head = {
       name: view.info?.name ?? view.symbol,
       sub: symbolSub(view.symbol, view.info),
@@ -1091,7 +1051,7 @@ export class ChartController {
       period: PERIOD_LABEL[view.period],
       takenAt,
       legend: bar
-        ? legendParts({ bar, prev: this.bars[n - 2] ?? null, isCurrent: false, isIndex: isIndexCode(view.symbol), period: view.period }, this.shownPreviousClose())
+        ? legendParts({ bar, prev: this.shown.bars[n - 2] ?? null, isCurrent: false, isIndex: isIndexCode(view.symbol), period: view.period }, this.shownPreviousClose())
         : null,
       indicators: this.indicators
         .rows(bar?.t ?? null)
@@ -1108,7 +1068,7 @@ export class ChartController {
   setTheme(tokens: ThemeTokens): void {
     this.flushPendingDraw();
     this.reportCorner();
-    this.compare.flush(this.bars);
+    this.compare.flush(this.shown.bars);
     this.indicators.flush();
     this.tokens = tokens;
     invalidateAxisMeasureCache();
@@ -1117,7 +1077,7 @@ export class ChartController {
     this.chart.applyOptions(this.axisSizer.chartOptions(false));
     applyMainColors(this.main, tokens);
     if (this.tickReplay.isActive()) {
-      setMainData(this.main, this.bars, this.tokens, this.tickReplay.dimAfterT());
+      setMainData(this.main, this.shown.bars, this.tokens, this.tickReplay.dimAfterT());
       this.tickReplay.syncOverlay();
     }
     this.indicators.setTheme();
@@ -1202,7 +1162,7 @@ export class ChartController {
       el: this.el,
       chart: this.chart,
       series: () => this.main.api,
-      bars: () => this.bars,
+      bars: () => this.shown.bars,
       view: () => this.view,
       fineBars: this.fineBars,
       drawingTargets: () => this.drawingTargets(),
@@ -1241,8 +1201,8 @@ export class ChartController {
 
   private readBarsView(): ChartBarsView {
     return {
-      bars: this.bars,
-      hasOlderBars: this.history?.nextBefore !== null && this.history?.nextBefore !== undefined,
+      bars: this.shown.bars,
+      hasOlderBars: this.shown.history?.nextBefore !== null && this.shown.history?.nextBefore !== undefined,
       symbol: this.view?.symbol ?? null,
       period: this.view?.period ?? null,
     };
@@ -1256,7 +1216,7 @@ export class ChartController {
     return {
       ...this.readBarsView(),
       venue: this.view?.venue ?? null,
-      ready: this.ready !== null,
+      ready: this.shown.ready !== null,
       plotRect: {
         left: 0,
         top: pane.top,
@@ -1289,7 +1249,7 @@ export class ChartController {
       bounds: bounds ?? this.legendScheduler.paneBounds()[0] ?? { top: 0, height: this.el.clientHeight },
       state: "shown",
       format: (value: number) => formatPrice(value, isIndexCode(this.view?.symbol ?? "")),
-      magnet: ohlcSource(this.bars),
+      magnet: ohlcSource(this.shown.bars),
       label: "가격",
     };
   }
@@ -1371,7 +1331,7 @@ export class ChartController {
       this.priceAlertLines.reattach(this.main.api, this.tokens.accent, this.el);
       this.extensions.forEach((ext) => ext.reattach());
       this.notifyDrawingTargets();
-      this.setBars(this.bars, this.barsOwned);
+      this.shown.redraw((bars, owned) => this.setBars(bars, owned));
     });
   }
 
@@ -1382,11 +1342,11 @@ export class ChartController {
     if (this.main.style !== "candle" && this.main.style !== "bar") return;
     const changed = repainted(before, colors).filter((t) => !this.pendingDraw.has(t));
     if (changed.length === 0) return;
-    const last = this.bars.at(-1);
+    const last = this.shown.bars.at(-1);
     const dimAfterT = this.tickReplay.dimAfterT();
     this.viewport.silently(() => {
       if (last && changed.length === 1 && changed[0] === last.t) updateMainBar(this.main, last, this.tokens, dimAfterT);
-      else setMainData(this.main, this.bars, this.tokens, dimAfterT);
+      else setMainData(this.main, this.shown.bars, this.tokens, dimAfterT);
     });
   }
 
@@ -1403,8 +1363,7 @@ export class ChartController {
   }
 
   private drawBars(bars: Bar[], owned: boolean): void {
-    this.bars = bars;
-    this.barsOwned = owned;
+    this.shown.show(bars, owned);
     this.legendScheduler.requestLegendSources("base", "indicators", "compare");
     this.pendingDraw.clear();
     this.pendingViewportNotify = false;
@@ -1417,9 +1376,9 @@ export class ChartController {
 
   private exposeBarsToE2e(): void {
     const d = this.el.dataset;
-    const last = this.bars[this.bars.length - 1];
-    d.barCount = String(this.bars.length);
-    d.firstBarT = String(this.bars[0]?.t ?? "");
+    const last = this.shown.bars[this.shown.bars.length - 1];
+    d.barCount = String(this.shown.bars.length);
+    d.firstBarT = String(this.shown.bars[0]?.t ?? "");
     d.lastBarT = String(last?.t ?? "");
     d.lastClose = String(last?.c ?? "");
     d.lastHigh = String(last?.h ?? "");
@@ -1456,7 +1415,7 @@ export class ChartController {
     if (this.rawFinancials === null) return null;
     const cutoff = this.timeTravel.activeCutoff();
     if (cutoff === null) return this.rawFinancials.page;
-    const maxTime = this.bars.at(-1)?.t ?? cutoff.end - 1;
+    const maxTime = this.shown.bars.at(-1)?.t ?? cutoff.end - 1;
     return cutFinancialsPage(this.rawFinancials.page, maxTime);
   }
 
@@ -1482,12 +1441,12 @@ export class ChartController {
       this.tickReplay.applyCurrentFrame(false, true);
       return;
     }
-    if (this.rawHistory === null) return;
-    const h = this.deriveHistory(this.rawHistory);
-    if (this.history !== null && sameBarList(this.history.bars, h.bars) && this.history.current === h.current) return;
-    const prevLen = this.bars.length;
+    if (this.shown.rawHistory === null) return;
+    const h = this.deriveHistory(this.shown.rawHistory);
+    if (this.shown.history !== null && sameBarList(this.shown.history.bars, h.bars) && this.shown.history.current === h.current) return;
+    const prevLen = this.shown.bars.length;
     const display = copyDisplayBars(h);
-    this.history = h;
+    this.shown.history = h;
     const applyDisplay = () => {
       this.setBars(display, true);
       this.indicators.refilter(h);
@@ -1501,17 +1460,17 @@ export class ChartController {
         if (prevLen === 0 && display.length > 0 && !this.timeTravel.isAwaitingKeep()) this.viewport.showLatest();
       });
     }
-    if (this.financialHoverTime !== null) this.hoverIndex = barIndexAt(this.bars, this.financialHoverTime);
+    this.shown.refindHover();
     this.daySeparators.sync();
     if (!this.timeTravel.isAwaitingKeep()) {
       if (display.length > 0) {
         this.refreshReady();
       } else if (h.nextBefore !== null) {
-        this.ready = null;
+        this.shown.ready = null;
         this.onStatus({ kind: "loading" });
         this.feed.needOlder();
       } else {
-        this.ready = null;
+        this.shown.ready = null;
         this.onStatus({ kind: "error", error: new ApiRequestError("internal", "받은 봉이 없습니다") });
       }
     }
@@ -1524,7 +1483,7 @@ export class ChartController {
       useOutageStore.getState().noteRecovery();
       return;
     }
-    this.rawHistory = raw;
+    this.shown.rawHistory = raw;
     if (this.tickReplay.isActive()) {
       this.tickReplay.onRealtime(raw);
       return;
@@ -1539,22 +1498,18 @@ export class ChartController {
       return;
     }
     const h = this.deriveHistory(raw);
-    const prev = this.bars;
+    const prev = this.shown.bars;
     const prevLen = prev.length;
     const prevLastT = prev[prevLen - 1]?.t;
     const prevRealtimeSeen = this.realtimeSeen;
-    this.history = h;
+    this.shown.history = h;
     this.realtimeSeen = true;
     const tail = prevLen > 0 && isHistoryTailChange(prev, h, bar);
     const awaitingKeep = this.timeTravel.isAwaitingKeep();
     if (tail) {
       const nextLen = displayLength(h);
       const appendedBar = nextLen !== prevLen || prevLastT !== bar.t;
-      const target = this.barsOwned ? prev : prev.slice();
-      this.bars = target;
-      this.barsOwned = true;
-      if (nextLen > prevLen) target.push(bar);
-      else target[prevLen - 1] = bar;
+      this.shown.putLast(bar, nextLen > prevLen);
       this.pendingDraw.set(bar.t, bar);
       if (appendedBar) this.pendingViewportNotify = true;
     } else {
@@ -1566,12 +1521,12 @@ export class ChartController {
     this.indicators.advance(h, bar, kind);
     this.dayLevels.noteIntradayBar(bar);
     if (tail && prevRealtimeSeen === this.realtimeSeen) {
-      this.legendScheduler.requestTailLegendSources(this.bars.length - 1);
+      this.legendScheduler.requestTailLegendSources(this.shown.bars.length - 1);
     } else {
       this.legendScheduler.requestLegendSources("base", "indicators", "compare");
     }
     if (!awaitingKeep) this.refreshReady();
-    if (!tail && prevLen === 0 && this.bars.length > 0 && !awaitingKeep) this.notifyViewport();
+    if (!tail && prevLen === 0 && this.shown.bars.length > 0 && !awaitingKeep) this.notifyViewport();
   }
 
   private outsideRegularView(t: UnixSeconds): boolean {
@@ -1669,7 +1624,7 @@ export class ChartController {
 
   private drawFrame(time: number): void {
     this.flushPendingDraw();
-    this.compare.flush(this.bars);
+    this.compare.flush(this.shown.bars);
     this.indicators.flush();
     if (this.axisLabels.refresh(++this.axisFrame, time)) this.legendScheduler.scheduleFrame();
     this.legendScheduler.renderLegend();
@@ -1688,22 +1643,22 @@ export class ChartController {
   private renderExtremes(): void {
     const view = this.view;
     const range = this.chart.timeScale().getVisibleLogicalRange();
-    const info = view?.settings.showExtremes && this.bars.length && range ? this.main.api.barsInLogicalRange(range) : null;
+    const info = view?.settings.showExtremes && this.shown.bars.length && range ? this.main.api.barsInLogicalRange(range) : null;
     const paneWidth = this.chart.timeScale().width();
-    const xOf = (index: number) => this.chart.timeScale().timeToCoordinate(toChartTime(this.bars[index]!.t));
+    const xOf = (index: number) => this.chart.timeScale().timeToCoordinate(toChartTime(this.shown.bars[index]!.t));
     const onScreen = (index: number) => { const x = xOf(index); return x !== null && x >= 0 && x <= paneWidth; };
     let first = 0;
     let lastIndex = -1;
     if (info && typeof info.from === "number" && typeof info.to === "number") {
-      const fromIndex = barIndexAtOrAfter(this.bars, fromChartTime(info.from as UTCTimestamp));
-      const afterTo = barIndexAfter(this.bars, fromChartTime(info.to as UTCTimestamp));
-      first = fromIndex >= 0 ? fromIndex : this.bars.length;
-      lastIndex = afterTo === -1 ? this.bars.length - 1 : afterTo - 1;
+      const fromIndex = barIndexAtOrAfter(this.shown.bars, fromChartTime(info.from as UTCTimestamp));
+      const afterTo = barIndexAfter(this.shown.bars, fromChartTime(info.to as UTCTimestamp));
+      first = fromIndex >= 0 ? fromIndex : this.shown.bars.length;
+      lastIndex = afterTo === -1 ? this.shown.bars.length - 1 : afterTo - 1;
     }
     while (first <= lastIndex && !onScreen(first)) first++;
     while (lastIndex >= first && !onScreen(lastIndex)) lastIndex--;
-    const found = first <= lastIndex ? findExtremes(this.bars, first, lastIndex) : null;
-    const last = found ? this.bars[lastIndex] : undefined;
+    const found = first <= lastIndex ? findExtremes(this.shown.bars, first, lastIndex) : null;
+    const last = found ? this.shown.bars[lastIndex] : undefined;
     const paneHeight = this.chart.panes()[0]?.getHeight() ?? 0;
     const surface = { paneWidth, paneHeight, legend: this.legendValuesShown() ? this.legend.avoidBoxes : this.legend.quietAvoidBoxes };
     if (!view || !last || !found) return this.extremeTags.show(null, surface);
@@ -1721,7 +1676,7 @@ export class ChartController {
     if (this.pendingDraw.size === 0) return;
     const notifyViewport = this.pendingViewportNotify;
     this.pendingViewportNotify = false;
-    const lastDisplayedT = this.bars[this.bars.length - 1]?.t;
+    const lastDisplayedT = this.shown.bars[this.shown.bars.length - 1]?.t;
     const dimAfterT = this.tickReplay.dimAfterT();
     this.viewport.silently(() => {
       for (const b of this.pendingDraw.values()) {
@@ -1735,16 +1690,16 @@ export class ChartController {
   }
 
   private refreshReady(): void {
-    const latest = this.bars[this.bars.length - 1];
+    const latest = this.shown.bars[this.shown.bars.length - 1];
     if (!latest) return;
-    this.ready = {
+    this.shown.ready = {
       kind: "ready",
       latest,
-      prev: this.bars[this.bars.length - 2] ?? null,
-      isCurrent: this.history?.current?.t === latest.t,
-      olderError: this.ready?.olderError ?? null,
-      olderLoading: this.ready?.olderLoading ?? false,
-      historyEnd: this.ready?.historyEnd ?? null,
+      prev: this.shown.bars[this.shown.bars.length - 2] ?? null,
+      isCurrent: this.shown.history?.current?.t === latest.t,
+      olderError: this.shown.ready?.olderError ?? null,
+      olderLoading: this.shown.ready?.olderLoading ?? false,
+      historyEnd: this.shown.ready?.historyEnd ?? null,
     };
     if (this.statusTimer !== null) return;
     const wait = this.lastStatusAt + STATUS_INTERVAL_MS - Date.now();
@@ -1757,7 +1712,7 @@ export class ChartController {
 
   private emitReady(): void {
     this.lastStatusAt = Date.now();
-    if (this.ready) this.onStatus(this.ready);
+    if (this.shown.ready) this.onStatus(this.shown.ready);
   }
 
   private withFirstPageLimit<Q extends BarsQuery>(q: Q): Q {

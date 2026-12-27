@@ -17,13 +17,14 @@ import {
 import type { ReplayEngineFrame } from "../replay/replayEngine";
 import { displayBars, type History } from "./barFeed";
 import { lastBarBefore } from "./barJump";
-import { barIndexAt, type CellStatus, type CellView, type ChartTickReplayConfig, type ReadyStatus } from "./chartTypes";
+import { barIndexAt, type CellStatus, type CellView, type ChartTickReplayConfig } from "./chartTypes";
 import type { CompareLayer } from "./compare";
 import type { BarInterval } from "./crosshairSync";
 import type { ArchiveDaySeparatorTag, DaySeparators } from "./daySeparators";
 import type { FineBars } from "./fineBars";
 import type { IndicatorLayer } from "./indicators/layer";
 import type { LastPriceOverride } from "./lastPriceTag";
+import type { ShownBars } from "./shownBars";
 import type { ChartViewport } from "./chartViewport";
 import type { JumpableFeed } from "./jumpFeed";
 import type { LegendScheduler } from "./legendScheduler";
@@ -44,16 +45,7 @@ export interface ChartTickReplayHost {
   readonly view: () => CellView | null;
   readonly tokens: () => ThemeTokens;
   readonly seriesKey: (view: CellView) => SeriesKey;
-  readonly bars: () => Bar[];
-  readonly setBarsRef: (bars: Bar[], owned: boolean) => void;
-  readonly rawHistory: () => History | null;
-  readonly history: () => History | null;
-  readonly setHistory: (h: History | null) => void;
-  readonly ready: () => ReadyStatus | null;
-  readonly setReady: (ready: ReadyStatus | null) => void;
-  readonly setHoverIndex: (index: number | null) => void;
-  readonly financialHoverTime: () => number | null;
-  readonly setFinancialHoverTime: (t: number | null) => void;
+  readonly shown: ShownBars;
   readonly regularFilterActive: () => boolean;
   readonly clearPendingKeep: () => void;
   readonly clearPendingDraw: () => void;
@@ -254,11 +246,10 @@ export class ChartTickReplay {
       this.detach();
       const view = this.host.view();
       if (!view) return;
-      this.host.setHoverIndex(null);
-      this.host.setFinancialHoverTime(null);
+      this.host.shown.clearHover();
       this.host.clearPendingKeep();
       this.host.viewport().release();
-      this.host.setReady(null);
+      this.host.shown.ready = null;
       this.host.clearPendingDraw();
       this.host.onStatus({ kind: "loading" });
       const key = this.host.seriesKey(view);
@@ -291,18 +282,18 @@ export class ChartTickReplay {
     }
 
     const view = this.host.view();
-    const rawHistory = this.host.rawHistory();
+    const rawHistory = this.host.shown.rawHistory;
     const chartBars = this.current !== null
       ? this.current.chartBars
       : view !== null && isMinutePeriod(view.period)
-        ? (rawHistory ? displayBars(rawHistory) : [...this.host.bars()])
+        ? (rawHistory ? displayBars(rawHistory) : [...this.host.shown.bars])
         : [];
     const chartPeriod = this.current !== null
       ? this.current.chartPeriod
       : view !== null && isMinutePeriod(view.period)
         ? view.period
         : null;
-    const hadPrevBars = this.host.bars().length > 0;
+    const hadPrevBars = this.host.shown.bars.length > 0;
 
     if (this.current !== null) {
       this.current.unsub();
@@ -344,7 +335,7 @@ export class ChartTickReplay {
     });
     if (this.current === active) {
       this.current = { ...active, unsub };
-      if (config.isArchive && this.host.ready() === null && view !== null && isMinutePeriod(view.period)) {
+      if (config.isArchive && this.host.shown.ready === null && view !== null && isMinutePeriod(view.period)) {
         this.host.onStatus({ kind: "loading" });
       }
     } else {
@@ -384,7 +375,7 @@ export class ChartTickReplay {
   }
 
   nextBefore(): UnixSeconds | null {
-    return this.canLoadPrior() ? (this.host.rawHistory()?.nextBefore ?? null) : null;
+    return this.canLoadPrior() ? (this.host.shown.rawHistory?.nextBefore ?? null) : null;
   }
 
   applyCurrentFrame(refit: boolean, preserveRange = false): void {
@@ -407,7 +398,7 @@ export class ChartTickReplay {
     this.applyFrame(tr.engine.getFrame(), false, false);
     if (this.lastCursorBarT !== null) {
       this.jumpToReplayCursor();
-    } else if (this.host.bars().length > 0) {
+    } else if (this.host.shown.bars.length > 0) {
       this.runProgrammaticRange(() => {
         this.host.viewport().silently(() => {
           this.host.viewport().showLatest();
@@ -424,7 +415,7 @@ export class ChartTickReplay {
       this.host.feed().reload();
     }
     this.applyFrame(this.current.engine.getFrame(), false, true);
-    if (this.host.ready() === null && (reloadPrior || this.current.isArchive)) {
+    if (this.host.shown.ready === null && (reloadPrior || this.current.isArchive)) {
       this.host.onStatus({ kind: "loading" });
     }
     return true;
@@ -436,11 +427,11 @@ export class ChartTickReplay {
     this.current = { ...this.current, chartBars: [], chartPeriod: view.period };
     const key = this.host.seriesKey(view);
     const date = this.host.feed().activeDate;
-    this.host.setReady(null);
+    this.host.shown.ready = null;
     this.host.feed().open(key, date !== null ? { date } : undefined);
     this.host.fineBars().open(key);
     this.applyFrame(this.current.engine.getFrame(), true);
-    if (this.host.ready() === null) this.host.onStatus({ kind: "loading" });
+    if (this.host.shown.ready === null) this.host.onStatus({ kind: "loading" });
   }
 
   onReset(raw: History): boolean {
@@ -453,7 +444,7 @@ export class ChartTickReplay {
         chartPeriod: this.current.chartPeriod ?? view.period,
       };
       this.applyFrame(this.current.engine.getFrame(), false, true);
-    } else if (this.host.ready() === null) {
+    } else if (this.host.shown.ready === null) {
       this.applyFrame(this.current.engine.getFrame(), false, true);
     } else {
       this.host.updateHistoryEnd();
@@ -476,7 +467,7 @@ export class ChartTickReplay {
     this.host.viewport().cancelWaitingEnd();
     this.current = { ...this.current, chartBars: displayBars(raw) };
     this.applyFrame(this.current.engine.getFrame(), false);
-    const bars = this.host.bars();
+    const bars = this.host.shown.bars;
     const end = jumpInterval ? lastBarBefore(bars, jumpInterval) : null;
     if (end) {
       this.runProgrammaticRange(() => {
@@ -505,7 +496,7 @@ export class ChartTickReplay {
     if (this.current === null) return false;
     const view = this.host.view();
     if (
-      this.host.ready() === null
+      this.host.shown.ready === null
       && !this.current.isArchive
       && this.current.chartBars.length === 0
       && view !== null
@@ -518,7 +509,7 @@ export class ChartTickReplay {
 
   private cursorBarIndex(): number {
     if (this.lastCursorBarT === null) return -1;
-    return barIndexAt(this.host.bars(), this.lastCursorBarT);
+    return barIndexAt(this.host.shown.bars, this.lastCursorBarT);
   }
 
   private setGoCursorVisible(visible: boolean): void {
@@ -665,10 +656,10 @@ export class ChartTickReplay {
     this.lastKnownBar = projected.current ?? projected.bars.at(-1) ?? null;
     this.lastArchiveBasis = projected.archiveBasis;
 
-    const prevDisplay = this.host.bars();
+    const prevDisplay = this.host.shown.bars;
     const nextDisplay = projected.displayBars;
     const plan = planTickReplayTransition({
-      prevHistory: this.host.history(),
+      prevHistory: this.host.shown.history,
       prevBars: this.knownBars,
       nextBars: projected.bars,
       nextCurrent: projected.current,
@@ -676,7 +667,7 @@ export class ChartTickReplay {
       refit,
       preserveRange,
     });
-    this.host.setHistory(plan.history);
+    this.host.shown.history = plan.history;
 
     const displayChanged = prevDimAfterT !== nextDimAfterT || !sameDisplayBars(prevDisplay, nextDisplay);
 
@@ -693,7 +684,7 @@ export class ChartTickReplay {
       && canPatchDisplayWithDrawBars(prevDisplay, nextDisplay, plan.drawBars, prevDimAfterT, nextDimAfterT)
     ) {
       this.knownBars = plan.bars;
-      this.host.setBarsRef(nextDisplay, false);
+      this.host.shown.show(nextDisplay, false);
       for (const bar of plan.drawBars) {
         this.host.queuePendingDraw(bar.t, bar);
       }
@@ -712,13 +703,11 @@ export class ChartTickReplay {
           this.syncIndicatorFuture(projected, tr.futureBars);
         }, barsKeptAcross(prevDisplay, nextDisplay));
       });
-      const hoverTime = this.host.financialHoverTime();
-      if (hoverTime !== null) this.host.setHoverIndex(barIndexAt(this.host.bars(), hoverTime));
+      this.host.shown.refindHover();
       this.host.legendScheduler().renderLegend();
     } else {
       this.knownBars = plan.bars;
-      this.host.setHoverIndex(null);
-      this.host.setFinancialHoverTime(null);
+      this.host.shown.clearHover();
       this.runProgrammaticRange(() => {
         this.host.viewport().silently(() => {
           this.host.setBars(nextDisplay);
@@ -738,9 +727,9 @@ export class ChartTickReplay {
     const latestKnown = this.lastKnownBar ?? nextDisplay[nextDisplay.length - 1];
     if (latestKnown !== undefined) {
       const latestIdx = barIndexAt(nextDisplay, latestKnown.t);
-      const ready = this.host.ready();
+      const ready = this.host.shown.ready;
       const wasNull = ready === null;
-      this.host.setReady({
+      this.host.shown.ready = {
         kind: "ready",
         latest: latestKnown,
         prev: latestIdx > 0 ? (nextDisplay[latestIdx - 1] ?? null) : null,
@@ -748,7 +737,7 @@ export class ChartTickReplay {
         olderError: ready?.olderError ?? null,
         olderLoading: ready?.olderLoading ?? false,
         historyEnd: ready?.historyEnd ?? null,
-      });
+      };
       if (wasNull) this.host.emitReady();
       else this.host.refreshReady();
     }

@@ -6,6 +6,7 @@ import { kstMidnightUnix, type ReplayMinutePoint, type ReplaySession } from "../
 import type { ReplayEngineFrame } from "../replay/replayEngine";
 import type { History } from "./barFeed";
 import { ChartTickReplay, type ChartTickReplayHost } from "./chartTickReplay";
+import { ShownBars } from "./shownBars";
 import type { CellView } from "./chartTypes";
 import { SAVED_CHART_BASE_SETTINGS } from "./settings";
 
@@ -45,16 +46,7 @@ test("setTickReplay(null)은 host.seriesKey(view)로 feed와 fineBars를 다시 
       period: current.period,
       ...(current.settings.regularHoursOnly ? { regularHours: true } : {}),
     }),
-    bars: () => [],
-    setBarsRef: () => {},
-    rawHistory: () => null,
-    history: () => null,
-    setHistory: () => {},
-    ready: () => null,
-    setReady: () => {},
-    setHoverIndex: () => {},
-    financialHoverTime: () => null,
-    setFinancialHoverTime: () => {},
+    shown: new ShownBars(),
     regularFilterActive: () => true,
     clearPendingKeep: () => {},
     clearPendingDraw: () => {},
@@ -152,8 +144,7 @@ function createFollowHarness(initialPeriod: "1m" | "5m" = "1m") {
     settings: { ...SAVED_CHART_BASE_SETTINGS, regularHoursOnly: false },
     info: undefined,
   };
-  let bars: Bar[] = [];
-  let history: History | null = null;
+  const shown = new ShownBars();
   let visibleRange: { from: number; to: number } = { from: 0, to: 20 };
   const shownRanges: { from: number; to: number }[] = [];
   let showLatestCalls = 0;
@@ -235,22 +226,13 @@ function createFollowHarness(initialPeriod: "1m" | "5m" = "1m") {
     view: () => view,
     tokens: () => ({ candleUp: "#f00", candleDown: "#00f", text2: "#888" }) as never,
     seriesKey: (current) => ({ symbol: current.symbol, venue: current.venue, period: current.period }),
-    bars: () => bars,
-    setBarsRef: (next) => { bars = next; },
-    rawHistory: () => null,
-    history: () => history,
-    setHistory: (next) => { history = next; },
-    ready: () => null,
-    setReady: () => {},
-    setHoverIndex: () => {},
-    financialHoverTime: () => null,
-    setFinancialHoverTime: () => {},
+    shown,
     regularFilterActive: () => false,
     clearPendingKeep: () => {},
     clearPendingDraw: () => {},
     queuePendingDraw: () => {},
     exposeBarsToE2e: () => {},
-    setBars: (next) => { bars = next; },
+    setBars: (next) => shown.show(next, false),
     hideOlderLoading: () => {},
     emitReady: () => {},
     refreshReady: () => {},
