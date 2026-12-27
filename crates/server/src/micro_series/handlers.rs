@@ -23,6 +23,8 @@ use super::types::{
 };
 use super::{ANSWERED_BY_KIWOOM, MAX_RANGE_DAYS, MAX_UNIX_SECS, MicroSeriesCache, TRADING_DAY_MINUTES};
 
+const LAST_SECOND_OF_DAY: i64 = 86_399;
+
 pub(super) enum ProgramAnswer {
     FromKiwoom(ProgramSeriesPage),
     Local(ProgramSeriesPage),
@@ -580,6 +582,11 @@ pub(super) async fn foreign_broker_series<H: CollectedHost>(
     .await
 }
 
+fn covers_whole_day(date: KstDate, from: Option<i64>, to: Option<i64>) -> bool {
+    let day_start = KstTime::from_kst_civil(date, TimeOfDay::MIDNIGHT).unix();
+    from.is_none_or(|start| start <= day_start) && to.is_none_or(|end| end >= day_start + LAST_SECOND_OF_DAY)
+}
+
 pub(super) async fn volume_profile<H: CollectedHost>(
     State(st): State<Arc<H>>,
     AxumPath(code): AxumPath<String>,
@@ -631,9 +638,20 @@ pub(super) async fn volume_profile<H: CollectedHost>(
                 vec![latest]
             }
         };
+        let whole_days = dates.iter().copied().filter(|&date| covers_whole_day(date, from, to)).collect();
+        let closed_volumes = st.services()
+            .collected
+            .closed_price_volumes(&paths, stock, whole_days)
+            .await
+            .map_err(|e| internal_error("체결 자료를 읽지 못했습니다", e))?;
         let mut any_collected = false;
         let mut raw_ticks: Vec<(u64, u64, u64)> = Vec::new();
         for date in dates {
+            if let Some(volumes) = closed_volumes.get(&date) {
+                any_collected = true;
+                raw_ticks.extend(volumes.iter().map(|volume| (volume.price_won, volume.buy_qty, volume.sell_qty)));
+                continue;
+            }
             let date_str = format_yyyymmdd(date);
             let slice = st.services()
                 .collected

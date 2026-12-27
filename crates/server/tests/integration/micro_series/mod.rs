@@ -1,5 +1,6 @@
 mod program_daily;
 mod summary_reads;
+mod volume_profile;
 
 use crate::support;
 
