@@ -5,6 +5,7 @@ pub mod catalog;
 mod check;
 pub mod diagnostic;
 pub mod exec;
+mod fold;
 mod format;
 mod kernels;
 pub mod graph;

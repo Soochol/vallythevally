@@ -42,7 +42,7 @@ fn outside(keyword: &str) -> String {
         "global" | "nonlocal" => " 함수는 값을 `return`으로 돌려주세요.",
         "del" => " 이름에 새 값을 대입하세요.",
         "yield" | "async" | "await" => " 식은 전 구간에 한 번에 계산됩니다.",
-        "break" | "continue" => " 반복은 `for … in range(상수)`만 받고 끝까지 펼칩니다.",
+        "break" | "continue" => " 반복은 `for … in range(상수)`와 `for bar in bars:`만 받고, 중간에 멈추거나 건너뛰지 않습니다.",
         "pass" => " 빈 함수는 만들 수 없습니다.",
         "None" => " 값이 없는 칸은 결측으로 처리됩니다.",
         _ => "",
@@ -318,7 +318,7 @@ impl Parser<'_> {
             }
             Some("while") => {
                 self.sync_compound();
-                self.error(start, Category::Blocked(Blocked::While), "`while`은 쓸 수 없습니다. 끝나지 않을 수 있는 반복이라 막습니다. 상수 횟수 반복은 `for … in range(상수)`를 쓰세요.")
+                self.error(start, Category::Blocked(Blocked::While), "`while`은 쓸 수 없습니다. 끝나지 않을 수 있는 반복이라 막습니다. 상수 횟수 반복은 `for … in range(상수)`, 봉을 따라 이어 계산할 때는 `for bar in bars:`를 쓰세요.")
             }
             Some(kw @ ("class" | "try" | "with" | "async")) => {
                 let message = outside(kw);

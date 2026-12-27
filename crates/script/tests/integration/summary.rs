@@ -74,6 +74,11 @@ fn an_indicator_reads_back_its_named_lines_and_params_in_line_order() {
 }
 
 #[test]
+fn a_constant_that_cannot_be_computed_reads_as_it_did_before_the_bar_loop() {
+    assert_eq!(indicator_texts("x = 3 + sqrt(-1)\nplot(x)\n"), [(1, "x: NaN".to_string()), (2, "차트에 그리기: NaN".to_string())]);
+}
+
+#[test]
 fn a_named_line_too_large_to_spell_out_says_so_instead_of_hanging() {
     let source = format!("a = close\n{}plot(close, \"a\")\n", "a = a * a + a\n".repeat(40));
     let texts = indicator_texts(&source);

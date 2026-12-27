@@ -40,6 +40,7 @@ struct Phrases<'p> {
     graph: &'p Graph,
     params: &'p [Param],
     depth: std::cell::Cell<usize>,
+    own: std::cell::Cell<Option<ExprId>>,
 }
 
 impl Phrases<'_> {
@@ -85,6 +86,30 @@ impl Phrases<'_> {
         let text = self.raw_inner(id);
         self.depth.set(self.depth.get() - 1);
         text
+    }
+
+    fn carried(&self, id: ExprId) -> String {
+        let Some(origin) = self.graph.origin(id) else { return "봉마다 이어 계산한 값".into() };
+        let init = match self.graph.node(origin.init) {
+            Node::Bool(true) => "참".into(),
+            Node::Bool(false) => "거짓".into(),
+            _ => self.or_missing(origin.init),
+        };
+        let outer = self.own.replace(Some(origin.held));
+        let end = self.raw(origin.end);
+        self.own.set(outer);
+        format!("봉마다 이어 계산한 값(처음 {init}, 그다음 {end})")
+    }
+
+    fn or_missing(&self, id: ExprId) -> String {
+        if self.graph.constant(id).is_some_and(f64::is_nan) { "값 없음".into() } else { self.raw(id) }
+    }
+
+    fn earlier(&self, held: Option<ExprId>) -> String {
+        match held.filter(|&held| self.own.get() != Some(held)).and_then(|held| self.graph.held_name(held)) {
+            Some(name) => format!("앞 봉 {name}"),
+            None => "앞 봉 값".into(),
+        }
     }
 
     fn operand(&self, parent: BinaryOp, id: ExprId, right: bool) -> String {
@@ -148,6 +173,10 @@ impl Phrases<'_> {
             Node::Not(a) => format!("{} 아님", subject(&format!("({})", self.raw(a)))),
             Node::Select { test, then, otherwise } => format!("({}이면 {}, 아니면 {})", self.raw(test), self.raw(then), self.raw(otherwise)),
             Node::Call(builtin, args) => self.call(builtin, &args),
+            Node::Held(..) => self.earlier(Some(id)),
+            Node::Each(x, _) => self.or_missing(x),
+            Node::Prior { x, .. } => self.earlier(self.graph.origin(x).map(|origin| origin.held)),
+            Node::Fold(..) | Node::Slot(..) => self.carried(id),
         }
     }
 
@@ -191,6 +220,7 @@ impl Phrases<'_> {
             Builtin::Falling => format!("{} {} 연속 내림", subject(&x(0)), n(1)),
             Builtin::Count => format!("{} 안에서 ({}) 횟수", n(1), x(0)),
             Builtin::BarsSince => format!("({}) 뒤 지난 봉 수", x(0)),
+            Builtin::Defined if matches!(self.graph.node(args[0]), Node::Held(..) | Node::Prior { .. }) => format!("{} 값이 있음", x(0).trim_end_matches(" 값")),
             Builtin::Defined => format!("{} 값이 있음", x(0)),
             Builtin::Abs => format!("|{}|", x(0)),
             Builtin::Min => format!("{} {} 중 작은 값", with(&x(0)), x(1)),
@@ -315,7 +345,7 @@ fn won(amount: f64) -> String {
 }
 
 pub fn summarize_indicator(indicator: &Indicator) -> Vec<SummaryLine> {
-    let phrases = Phrases { graph: &indicator.graph, params: &indicator.params, depth: std::cell::Cell::new(0) };
+    let phrases = Phrases { graph: &indicator.graph, params: &indicator.params, depth: std::cell::Cell::new(0), own: std::cell::Cell::new(None) };
     let plots = indicator.plots.iter().map(|plot| {
         let moved = match plot.shift {
             0 => String::new(),
@@ -360,7 +390,7 @@ pub fn summarize_indicator(indicator: &Indicator) -> Vec<SummaryLine> {
 }
 
 pub fn summarize(program: &Program) -> Vec<SummaryLine> {
-    let phrases = Phrases { graph: &program.graph, params: &program.params, depth: std::cell::Cell::new(0) };
+    let phrases = Phrases { graph: &program.graph, params: &program.params, depth: std::cell::Cell::new(0), own: std::cell::Cell::new(None) };
     let value = |id: ExprId| phrases.number(id).unwrap_or_else(|| "?".into());
     let mut lines: Vec<SummaryLine> = Vec::new();
     let mut costs_written = false;

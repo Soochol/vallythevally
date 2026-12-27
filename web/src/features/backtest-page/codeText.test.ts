@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { highlightLine, locate, offsetAt, periodIn, setParamValue, setPeriod, setStart, startFor, startIn } from "./codeText";
+import { barsOfLoopAt, highlightLine, locate, offsetAt, periodIn, setParamValue, setPeriod, setStart, startFor, startIn } from "./codeText";
 
 const SOURCE = `strategy("가나", period="1D")
 n = param(20, 5, 60, step=5, label="길이")
@@ -88,5 +88,28 @@ describe("코드 글자", () => {
     expect(setStart(at(commented), "2021-12-02").source).toBe('strategy(\n    "x",\n    start="2021-12-02",\n    # start="2015-01-01",\n)\nbuy(when=close > open)\n');
     const oneLine = locate('strategy("x", )\nbuy(when=close > open)\n', { params: [], strategy: { line: 1, col: 1, endLine: 1, endCol: 16 }, period: null });
     expect(setStart(oneLine, "2021-12-02").source.split("\n")[0]).toBe('strategy("x", start="2021-12-02", )');
+  });
+});
+
+describe("봉 반복 색칠", () => {
+  const colored = (line: string, own?: ReadonlySet<string>) => highlightLine(line, own).filter((token) => token.kind !== "plain").map((token) => `${token.kind}:${token.text}`);
+
+  it("`for … in bars:`의 for·in·bars와 값 없음 na를 낱말로 칠한다", () => {
+    expect(colored("for bar in bars:")).toEqual(["keyword:for", "keyword:in", "keyword:bars"]);
+    expect(colored("    for b in bars :")).toEqual(["keyword:for", "keyword:in", "keyword:bars"]);
+    expect(colored("평균, 오름 = na, False")).toEqual(["keyword:na", "keyword:False"]);
+  });
+
+  it("반복 줄의 bars만 반복 문법으로 본다", () => {
+    expect(barsOfLoopAt("    for bar in bars:")).toBe(15);
+    expect(barsOfLoopAt("time_stop(bars=5)")).toBeUndefined();
+    expect(barsOfLoopAt("bars = 1")).toBeUndefined();
+  });
+
+  it("반복 줄 밖의 bars와 사용자가 이름으로 쓴 na는 칠하지 않는다", () => {
+    expect(colored("plot(sma(close, bars))", new Set(["bars"])).map((token) => token.split(":")[1])).toEqual(["plot", "sma", "close"]);
+    expect(colored("s = bars + 1")).toEqual(["number:1"]);
+    expect(colored("plot(close + na)", new Set(["na"])).map((token) => token.split(":")[1])).toEqual(["plot", "close"]);
+    expect(colored("for bar in bars:", new Set(["bars"]))).toEqual(["keyword:for", "keyword:in", "keyword:bars"]);
   });
 });

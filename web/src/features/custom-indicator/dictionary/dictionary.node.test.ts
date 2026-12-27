@@ -16,12 +16,12 @@ beforeAll(async () => {
 });
 
 const names = (entries: readonly { name: string }[]) => entries.map((one) => one.name).sort();
-const keywords = LANGUAGE_ENTRIES.flatMap((entry) => (entry.kind === "syntax" ? entry.covers : [])).filter((name) => ["and", "or", "not", "if", "def", "return"].includes(name));
+const keywords = LANGUAGE_ENTRIES.flatMap((entry) => (entry.kind === "syntax" ? entry.covers : [])).filter((name) => ["and", "or", "not", "if", "def", "return", "na", "for"].includes(name));
 
 describe("함수 사전과 지표 언어", () => {
   it("사전 이름이 지표에서 쓸 수 있는 이름과 정확히 같다", () => {
     expect([...dictionaryNames()].sort()).toEqual([...names(catalog.available), ...keywords].sort());
-    expect(keywords.sort()).toEqual(["and", "def", "if", "not", "or", "return"]);
+    expect(keywords.sort()).toEqual(["and", "def", "for", "if", "na", "not", "or", "return"]);
   });
 
   it("사전 이름은 편집기에서 모두 색을 입는다", () => {
@@ -71,5 +71,12 @@ describe("함수 사전 항목", () => {
       const series = runExample(source);
       expect([name, series.length > 0 && series.every((line) => Array.from(line.values).some(Number.isFinite))]).toEqual([name, true]);
     }
+  });
+
+  it("슈퍼트렌드 예시는 내장 supertrend와 같은 선을 그린다", () => {
+    const { runExample } = indicatorLanguage(script);
+    const written = runExample(ENTRIES.find((entry) => entry.name === "supertrend-code")!.example);
+    const builtin = runExample('plot(supertrend(), "a")');
+    expect(Array.from(written[0]!.values)).toEqual(Array.from(builtin[0]!.values));
   });
 });

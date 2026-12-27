@@ -171,8 +171,9 @@ fn complete_in(mode: Mode, source: &str, prefix: &str) -> Value {
             out.push(json!({"name": user.name, "kind": kind, "signature": user.signature, "doc": doc}));
         }
     }
-    let mut entries: Vec<&Entry> = callable(mode).filter(|e| e.name.starts_with(prefix) && e.name != prefix && !module.as_ref().is_some_and(|module| taken_over(module, e.name))).collect();
-    entries.sort_by_key(|e| (e.name.len(), e.name));
+    let syntax = catalog::COMPLETED_SYNTAX.iter().filter_map(|name| mode.entry(name));
+    let mut entries: Vec<&Entry> = callable(mode).chain(syntax).filter(|e| e.name.starts_with(prefix) && e.name != prefix && !module.as_ref().is_some_and(|module| taken_over(module, e.name))).collect();
+    entries.sort_by_key(|e| (e.name.split(' ').next().map_or(0, str::len), e.name));
     out.extend(entries.into_iter().map(entry_json));
     out.truncate(MAX_COMPLETIONS);
     Value::Array(out)

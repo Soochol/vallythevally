@@ -26,22 +26,30 @@ const BUILTINS = new Set([
 const TOKEN = new RegExp(String.raw`(#.*$)|("(?:[^"\\]|\\.)*"?|'(?:[^'\\]|\\.)*'?)|(\b\d[\d_]*(?:\.\d*)?(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?)|(` + NAME_PATTERN + ")", "g");
 const NAMED_ARG = new RegExp(String.raw`^(` + NAME_PATTERN + String.raw`)\s*=(?!=)\s*`);
 
+const BAR_LOOP_HEAD = new RegExp(String.raw`^(\s*for\s+(?:` + NAME_PATTERN + String.raw`)\s+in\s+)bars\s*:`);
+
 function kindOfName(name: string, own: ReadonlySet<string>): TokenKind {
   if (KEYWORDS.has(name)) return "keyword";
   if (own.has(name.normalize("NFC"))) return "plain";
+  if (name === "na") return "keyword";
   if (STRATEGY_FUNCTIONS.has(name)) return "strategy";
   if (BUILTINS.has(name)) return "builtin";
   return "plain";
 }
 
+export function barsOfLoopAt(line: string): number | undefined {
+  return BAR_LOOP_HEAD.exec(line)?.[1]!.length;
+}
+
 export function highlightLine(line: string, own: ReadonlySet<string> = new Set()): Token[] {
   const tokens: Token[] = [];
   let at = 0;
+  const barsAt = barsOfLoopAt(line);
   for (const match of line.matchAll(TOKEN)) {
     const start = match.index ?? 0;
     if (start > at) tokens.push({ kind: "plain", text: line.slice(at, start) });
     const [text, comment, quoted, number, name] = match;
-    const kind: TokenKind = comment ? "comment" : quoted ? "string" : number ? "number" : name ? kindOfName(name, own) : "plain";
+    const kind: TokenKind = comment ? "comment" : quoted ? "string" : number ? "number" : name ? (start === barsAt ? "keyword" : kindOfName(name, own)) : "plain";
     tokens.push({ kind, text });
     at = start + text.length;
   }

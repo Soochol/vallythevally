@@ -557,7 +557,7 @@ pub(crate) fn shift_signature() -> &'static Signature {
 }
 
 pub fn can_be_renamed(name: &str) -> bool {
-    name == SYMBOL || signature(name).is_some_and(|s| s.builtin.yields_to_user()) || DrawFunction::from_name(name).is_some() || SeriesField::from_name(name).is_some_and(SeriesField::is_chart_only) || bundle_only_names().any(|held| held == name) || price_average(name).is_some()
+    name == SYMBOL || name == NA || signature(name).is_some_and(|s| s.builtin.yields_to_user()) || DrawFunction::from_name(name).is_some() || SeriesField::from_name(name).is_some_and(SeriesField::is_chart_only) || bundle_only_names().any(|held| held == name) || price_average(name).is_some()
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -626,6 +626,8 @@ pub(crate) const BLOCKED_CALLS: [&str; 13] = ["open", "eval", "exec", "compile",
 
 pub(crate) const TF: &str = "tf";
 pub(crate) const SYMBOL: &str = "symbol";
+pub(crate) const NA: &str = "na";
+pub(crate) const BARS: &str = "bars";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum StrategyFunction {

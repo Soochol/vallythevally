@@ -417,3 +417,13 @@ fn a_streamed_judge_answers_as_the_column_does_on_confirmed_and_previewed_bars()
     }
     assert!(matched > 1_000 && unmatched > 1_000, "{matched} {unmatched}");
 }
+
+#[test]
+fn the_side_a_parameter_leaves_out_of_a_bar_loop_needs_no_bars() {
+    let above = compare("v", Comparison::Above, 0.0);
+    for body in ["x = x + sma(close, LEN)", "if close > x:\n            x = sma(close, LEN)", "if close > x and volume > open:\n            x = sma(close, LEN)", "x, y = y + sma(close, LEN), x"] {
+        let source = format!("p = param(0, 0, 1)\nx, y = close, close\nfor bar in bars:\n    if p > 0:\n        {}\n    else:\n        {}\nv = x\n", body.replace("LEN", "200"), body.replace("LEN", "5"));
+        assert_eq!(judge(&source, &above, &[]).needed_bars(), 5, "{body}");
+        assert_eq!(judge(&source, &above, &[("p", 1.0)]).needed_bars(), 200, "{body}");
+    }
+}

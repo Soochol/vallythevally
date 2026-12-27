@@ -184,7 +184,15 @@ pub const ENTRIES: &[Entry] = &[
     entry("or", K, "a or b", "봉마다 하나라도 참."),
     entry("not", K, "not a", "봉마다 참거짓을 뒤집는다."),
     entry("if", K, "a if 조건 else b", "봉마다 조건이 참이면 a, 아니면 b."),
+    entry("na", K, "na", "값이 없는 봉. 선을 끊을 때나 `for bar in bars:` 앞에서 처음 값을 비워 둘 때 쓴다. 값이 있는지는 `defined(x)`로 본다."),
+    entry("bars", K, BAR_LOOP, BAR_LOOP_DOC),
+    entry(BAR_LOOP, K, BAR_LOOP, BAR_LOOP_DOC),
 ];
+
+const BAR_LOOP: &str = "for bar in bars:";
+const BAR_LOOP_DOC: &str = "첫 봉부터 한 봉씩 돌며 앞 봉의 결과를 이어 계산한다. 묶음 앞에서 처음 값을 대입하고, 묶음 안에서 대입하기 전에 읽으면 앞 봉 값이다.";
+
+pub const COMPLETED_SYNTAX: [&str; 2] = [crate::builtins::NA, BAR_LOOP];
 
 pub fn find(name: &str) -> Option<&'static Entry> {
     ENTRIES.iter().find(|e| e.name == name)

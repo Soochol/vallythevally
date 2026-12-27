@@ -4,6 +4,7 @@ use std::fmt;
 use crate::ast::{BinaryOp, CompareOp};
 use crate::builtins::{Builtin, SeriesField};
 use crate::check::topic;
+use crate::fold::Folded;
 use crate::graph::{ExprId, Feed, Frame, Graph, Node, ParamId, Ty, arith};
 use josa::particle;
 use crate::kernels as k;
@@ -125,31 +126,76 @@ impl<'a> Bars<'a> {
     }
 }
 
-enum Num<'c> {
-    Scalar(f64),
-    Many(&'c [f64]),
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Lane<'c, T: Copy> {
+    Scalar(T),
+    Many(&'c [T]),
 }
 
-enum Truth<'c> {
-    Scalar(bool),
-    Many(&'c [bool]),
-}
+type Num<'c> = Lane<'c, f64>;
+type Truth<'c> = Lane<'c, bool>;
 
-impl Num<'_> {
-    fn at(&self, t: usize) -> f64 {
+impl<T: Copy> Lane<'_, T> {
+    fn at(&self, t: usize) -> T {
         match self {
-            Num::Scalar(v) => *v,
-            Num::Many(vs) => vs[t],
+            Lane::Scalar(v) => *v,
+            Lane::Many(vs) => vs[t],
         }
     }
 }
 
-impl Truth<'_> {
-    fn at(&self, t: usize) -> bool {
-        match self {
-            Truth::Scalar(v) => *v,
-            Truth::Many(vs) => vs[t],
-        }
+pub(crate) fn each<T: Copy, U: Clone>(a: Lane<'_, T>, len: usize, f: impl Fn(T) -> U) -> Vec<U> {
+    match a {
+        Lane::Scalar(a) => vec![f(a); len],
+        Lane::Many(a) => a[..len].iter().map(|&a| f(a)).collect(),
+    }
+}
+
+pub(crate) fn zipped<T: Copy, U: Clone>(a: Lane<'_, T>, b: Lane<'_, T>, len: usize, f: impl Fn(T, T) -> U) -> Vec<U> {
+    match (a, b) {
+        (Lane::Scalar(a), Lane::Scalar(b)) => vec![f(a, b); len],
+        (Lane::Scalar(a), Lane::Many(b)) => b[..len].iter().map(|&b| f(a, b)).collect(),
+        (Lane::Many(a), Lane::Scalar(b)) => a[..len].iter().map(|&a| f(a, b)).collect(),
+        (Lane::Many(a), Lane::Many(b)) => a[..len].iter().zip(&b[..len]).map(|(&a, &b)| f(a, b)).collect(),
+    }
+}
+
+pub(crate) fn picked<T: Copy>(test: Lane<'_, bool>, then: Lane<'_, T>, otherwise: Lane<'_, T>, len: usize) -> Vec<T> {
+    match (test, then, otherwise) {
+        (Lane::Many(test), Lane::Many(a), Lane::Many(b)) => test[..len].iter().zip(&a[..len]).zip(&b[..len]).map(|((&test, &a), &b)| if test { a } else { b }).collect(),
+        (Lane::Many(test), Lane::Scalar(a), Lane::Many(b)) => test[..len].iter().zip(&b[..len]).map(|(&test, &b)| if test { a } else { b }).collect(),
+        (Lane::Many(test), Lane::Many(a), Lane::Scalar(b)) => test[..len].iter().zip(&a[..len]).map(|(&test, &a)| if test { a } else { b }).collect(),
+        (test, a, b) => (0..len).map(|t| if test.at(t) { a.at(t) } else { b.at(t) }).collect(),
+    }
+}
+
+fn earlier<T: Copy>(start: Lane<'_, T>, x: &[T], len: usize) -> Vec<T> {
+    let mut held = Vec::with_capacity(len);
+    if len > 0 {
+        held.push(start.at(0));
+        held.extend_from_slice(&x[..len - 1]);
+    }
+    held
+}
+
+pub(crate) fn arith_column(op: BinaryOp, a: Lane<'_, f64>, b: Lane<'_, f64>, len: usize) -> Vec<f64> {
+    match op {
+        BinaryOp::Add => zipped(a, b, len, |a, b| arith_checked(BinaryOp::Add, a, b)),
+        BinaryOp::Sub => zipped(a, b, len, |a, b| arith_checked(BinaryOp::Sub, a, b)),
+        BinaryOp::Mul => zipped(a, b, len, |a, b| arith_checked(BinaryOp::Mul, a, b)),
+        BinaryOp::Div => zipped(a, b, len, |a, b| arith_checked(BinaryOp::Div, a, b)),
+        BinaryOp::FloorDiv | BinaryOp::Mod | BinaryOp::Pow => zipped(a, b, len, |a, b| arith_checked(op, a, b)),
+    }
+}
+
+pub(crate) fn compare_column(op: CompareOp, a: Lane<'_, f64>, b: Lane<'_, f64>, len: usize) -> Vec<bool> {
+    match op {
+        CompareOp::Lt => zipped(a, b, len, |a, b| a < b),
+        CompareOp::Le => zipped(a, b, len, |a, b| a <= b),
+        CompareOp::Gt => zipped(a, b, len, |a, b| a > b),
+        CompareOp::Ge => zipped(a, b, len, |a, b| a >= b),
+        CompareOp::Eq => zipped(a, b, len, |a, b| a == b),
+        CompareOp::Ne => zipped(a, b, len, |a, b| compare(CompareOp::Ne, a, b)),
     }
 }
 
@@ -334,8 +380,19 @@ impl<'p, 'b> Evaluation<'p, 'b> {
         if ty.is_series() { Column::Series((0..len).map(f).collect()) } else { Column::Number(scalar()) }
     }
 
-    fn boolean(ty: Ty, len: usize, f: impl Fn(usize) -> bool, scalar: impl FnOnce() -> bool) -> Column {
-        if ty.is_series() { Column::Condition((0..len).map(f).collect()) } else { Column::Bool(scalar()) }
+    fn numbers(ty: Ty, series: impl FnOnce() -> Vec<f64>, scalar: impl FnOnce() -> f64) -> Column {
+        if ty.is_series() { Column::Series(series()) } else { Column::Number(scalar()) }
+    }
+
+    fn booleans(ty: Ty, series: impl FnOnce() -> Vec<bool>, scalar: impl FnOnce() -> bool) -> Column {
+        if ty.is_series() { Column::Condition(series()) } else { Column::Bool(scalar()) }
+    }
+
+    fn flattened(&self, id: ExprId, len: usize) -> Cow<'_, [f64]> {
+        match self.get(id) {
+            Column::Condition(_) | Column::Bool(_) => Cow::Owned(self.conditions(id, len).iter().map(|&holds| f64::from(u8::from(holds))).collect()),
+            Column::Number(_) | Column::Series(_) => self.series(id, len),
+        }
     }
 
     fn compute(&self, id: ExprId) -> Result<Column, ExecError> {
@@ -359,49 +416,70 @@ impl<'p, 'b> Evaluation<'p, 'b> {
             Node::Param(param) => Column::Number(self.params[usize::from(param.0)]),
             Node::Neg(a) => {
                 let a = self.num(*a);
-                Self::numeric(ty, len, |t| -a.at(t), || -a.at(0))
+                Self::numbers(ty, || each(a, len, |a: f64| -a), || -a.at(0))
             }
             Node::Arith(op, a, b) => {
                 let (a, b) = (self.num(*a), self.num(*b));
                 let op = *op;
-                Self::numeric(ty, len, |t| arith_checked(op, a.at(t), b.at(t)), || arith_checked(op, a.at(0), b.at(0)))
+                Self::numbers(ty, || arith_column(op, a, b, len), || arith_checked(op, a.at(0), b.at(0)))
             }
             Node::Compare(op, a, b) => {
                 let op = *op;
                 if graph.ty(*a).is_boolean() {
                     let (a, b) = (self.truth(*a), self.truth(*b));
-                    let same = |t: usize| (a.at(t) == b.at(t)) == (op == CompareOp::Eq);
-                    Self::boolean(ty, len, same, || same(0))
+                    let same = move |a: bool, b: bool| (a == b) == (op == CompareOp::Eq);
+                    Self::booleans(ty, || zipped(a, b, len, same), || same(a.at(0), b.at(0)))
                 } else {
                     let (a, b) = (self.num(*a), self.num(*b));
-                    match op {
-                        CompareOp::Gt => Self::boolean(ty, len, |t| a.at(t) > b.at(t), || a.at(0) > b.at(0)),
-                        CompareOp::Lt => Self::boolean(ty, len, |t| a.at(t) < b.at(t), || a.at(0) < b.at(0)),
-                        _ => Self::boolean(ty, len, |t| compare(op, a.at(t), b.at(t)), || compare(op, a.at(0), b.at(0))),
-                    }
+                    Self::booleans(ty, || compare_column(op, a, b, len), || compare(op, a.at(0), b.at(0)))
                 }
             }
             Node::And(a, b) => {
                 let (a, b) = (self.truth(*a), self.truth(*b));
-                Self::boolean(ty, len, |t| a.at(t) && b.at(t), || a.at(0) && b.at(0))
+                Self::booleans(ty, || zipped(a, b, len, |a, b| a & b), || a.at(0) && b.at(0))
             }
             Node::Or(a, b) => {
                 let (a, b) = (self.truth(*a), self.truth(*b));
-                Self::boolean(ty, len, |t| a.at(t) || b.at(t), || a.at(0) || b.at(0))
+                Self::booleans(ty, || zipped(a, b, len, |a, b| a | b), || a.at(0) || b.at(0))
             }
             Node::Not(a) => {
                 let a = self.truth(*a);
-                Self::boolean(ty, len, |t| !a.at(t), || !a.at(0))
+                Self::booleans(ty, || each(a, len, |a: bool| !a), || !a.at(0))
             }
             Node::Select { test, then, otherwise } => {
                 let test = self.truth(*test);
                 if ty.is_boolean() {
                     let (a, b) = (self.truth(*then), self.truth(*otherwise));
-                    Self::boolean(ty, len, |t| if test.at(t) { a.at(t) } else { b.at(t) }, || if test.at(0) { a.at(0) } else { b.at(0) })
+                    Self::booleans(ty, || picked(test, a, b, len), || if test.at(0) { a.at(0) } else { b.at(0) })
                 } else {
                     let (a, b) = (self.num(*then), self.num(*otherwise));
-                    Self::numeric(ty, len, |t| if test.at(t) { a.at(t) } else { b.at(t) }, || if test.at(0) { a.at(0) } else { b.at(0) })
+                    Self::numbers(ty, || picked(test, a, b, len), || if test.at(0) { a.at(0) } else { b.at(0) })
                 }
+            }
+            Node::Held(..) => unreachable!("이어 계산하는 값의 앞 봉 자리는 뿌리에서 닿지 않는다"),
+            Node::Each(x, _) => match self.get(*x) {
+                Column::Number(_) | Column::Series(_) => Column::Series(self.series(*x, len).into_owned()),
+                Column::Bool(_) | Column::Condition(_) => Column::Condition(self.conditions(*x, len).into_owned()),
+            },
+            Node::Prior { start, x } => {
+                if ty.is_boolean() {
+                    Column::Condition(earlier(self.truth(*start), &self.conditions(*x, len), len))
+                } else {
+                    Column::Series(earlier(self.num(*start), &self.series(*x, len), len))
+                }
+            }
+            Node::Fold(fold, inputs) => match fold.run(len, |input| self.flattened(inputs[input], len), |input| self.conditions(inputs[input], len)) {
+                Folded::Numbers(values) => Column::Series(values),
+                Folded::Flags(values) => Column::Condition(values),
+            },
+            Node::Slot(fold, at) => {
+                let width = match graph.node(*fold) {
+                    Node::Fold(fold, _) => fold.width(),
+                    _ => unreachable!("자리 마디는 여러 상태 묶음만 읽는다"),
+                };
+                let values = self.series(*fold, len * width);
+                let held = values.iter().skip(usize::from(*at)).step_by(width);
+                if ty.is_boolean() { Column::Condition(held.map(|&v| v != 0.0).collect()) } else { Column::Series(held.copied().collect()) }
             }
             Node::Call(builtin, args) => self.call(*builtin, args, ty, bars)?,
         })
@@ -414,7 +492,7 @@ impl<'p, 'b> Evaluation<'p, 'b> {
         let window = |f: fn(&[f64], usize) -> Vec<f64>| -> Result<Column, ExecError> { Ok(Column::Series(f(&self.series(arg(0), len), self.length(arg(1), name, 1.0)?))) };
         let unary = |f: fn(f64) -> f64| {
             let x = self.num(arg(0));
-            Self::numeric(ty, len, |t| f(x.at(t)), || f(x.at(0)))
+            Self::numbers(ty, || each(x, len, f), || f(x.at(0)))
         };
         Ok(match builtin {
             Builtin::Sma => window(k::sma)?,
@@ -474,7 +552,7 @@ impl<'p, 'b> Evaluation<'p, 'b> {
             Builtin::Min | Builtin::Max => {
                 let (a, b) = (self.num(arg(0)), self.num(arg(1)));
                 let pick = if builtin == Builtin::Min { k::nan_min } else { k::nan_max };
-                Self::numeric(ty, len, |t| pick(a.at(t), b.at(t)), || pick(a.at(0), b.at(0)))
+                Self::numbers(ty, || zipped(a, b, len, pick), || pick(a.at(0), b.at(0)))
             }
             Builtin::RankTop | Builtin::RankPct => return Err(ExecError::CrossSection(name)),
             Builtin::Round => {

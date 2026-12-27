@@ -84,6 +84,21 @@ describe("조각 넣기", () => {
   });
 });
 
+describe("봉 반복 조각", () => {
+  const BASE = '평균 = close\nfor bar in bars:\n    평균 += 1\nplot(평균, "이어 계산한 평균")';
+
+  it("이미 반복이 있는 코드에 넣어도 bar는 두고 겹친 값 이름과 선 이름만 바꾼다", () => {
+    const plan = insert(BASE, "for bar in bars");
+    expect(plan.source).toBe(`${BASE}\n평균2 = close\nfor bar in bars:\n    평균2 += (close - 평균2) * 2 / 21\nplot(평균2, "이어 계산한 평균 2")`);
+    expect(accepts(plan.source)).toBe(true);
+  });
+
+  it("반복 묶음 안에 커서를 두고 그리기 조각을 넣으면 묶음 뒤에 들어간다", () => {
+    const plan = insert(BASE.split("\nplot")[0]!, "plot", at(BASE, "평균 += "));
+    expect(plan.source.split("\n").at(-1)).toBe('plot(close, "종가")');
+  });
+});
+
 describe("끌어다 놓기", () => {
   const source = 'plot(sma(close, 20), "평균")';
 

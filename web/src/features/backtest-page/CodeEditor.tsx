@@ -1,14 +1,14 @@
 import { type MutableRefObject, useEffect, useRef } from "react";
 import { acceptCompletion, autocompletion, closeCompletion, completionKeymap, type Completion, type CompletionContext, type CompletionResult } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
-import { bracketMatching, foldGutter, foldKeymap, foldService } from "@codemirror/language";
+import { bracketMatching, foldGutter, foldKeymap, foldService, indentService, indentUnit } from "@codemirror/language";
 import { lintGutter, setDiagnostics, type Diagnostic } from "@codemirror/lint";
 import { EditorState, Prec, RangeSetBuilder, StateEffect, StateField, type Extension } from "@codemirror/state";
 import { Decoration, EditorView, hoverTooltip, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, ViewPlugin, type DecorationSet, type Tooltip, type ViewUpdate } from "@codemirror/view";
 import type { BacktestDiagnostic } from "../../api/generated/BacktestDiagnostic";
 import type { ScriptEntry } from "../../wasm/script/script";
 import { userNames } from "../custom-indicator/code/lexer";
-import { highlightLine, offsetAt } from "./codeText";
+import { barsOfLoopAt, highlightLine, offsetAt } from "./codeText";
 import { accept, nameAt, prefixAt } from "./completion";
 import type { LanguageService } from "./languageService";
 import "./codeEditor.css";
@@ -109,6 +109,15 @@ const indentFold = foldService.of((state, lineStart) => {
     end = line.to;
   }
   return end > startLine.to ? { from: startLine.to, to: end } : null;
+});
+
+const INDENT = "    ";
+const OPENS_BLOCK = /:\s*$/;
+const COMMENT = /#.*$/;
+
+const blockIndent = indentService.of((context, pos) => {
+  const before = context.lineAt(pos, -1).text;
+  return OPENS_BLOCK.test(before.replace(COMMENT, "")) ? before.length - before.trimStart().length + INDENT.length : undefined;
 });
 
 function createTooltipDom(entry: ScriptEntry): HTMLElement {
@@ -364,10 +373,11 @@ export function CodeEditor({ source, onChange, diagnostics, service, formatTick 
       const doc = view.state.doc.toString();
       const name = nameAt(doc, pos);
       if (!name) return null;
+      const from = pos - prefixAt(doc, pos).length;
+      const line = view.state.doc.lineAt(from);
+      if (name === "bars" && barsOfLoopAt(line.text) !== from - line.from) return null;
       const entry = current.describe(doc, name.normalize("NFC"));
       if (!entry || hiddenByUser(entry, userNames(doc).at(pos))) return null;
-      const before = prefixAt(doc, pos);
-      const from = pos - before.length;
       return {
         pos: from,
         end: from + name.length,
@@ -385,6 +395,8 @@ export function CodeEditor({ source, onChange, diagnostics, service, formatTick 
       history(),
       bracketMatching(),
       indentFold,
+      indentUnit.of(INDENT),
+      blockIndent,
       foldGutter(),
       lintGutter(),
       errorLinesField,

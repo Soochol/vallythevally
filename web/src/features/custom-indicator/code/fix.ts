@@ -15,7 +15,7 @@ const QUOTED_NAME = "`(" + NAME_PATTERN + ")`";
 const GUESS = new RegExp(`^${QUOTED_NAME}(?:이)?라는 이름이 없습니다\\. ${QUOTED_NAME}[을를] 뜻했나요\\?$`);
 const OPEN_PAREN = /^괄호 `\(`가 닫히지 않았습니다\.$/;
 const DOTTED = new RegExp(`^속성 접근 \`\\.${NAME_PATTERN}\`[은는] 쓸 수 없습니다\\.`);
-const PINE_FUNCTION = /^`(?:nz|na)`(?:(?:이)?라는 이름이 없습니다\.|[은는] (?:계열이라|함수가 아니라) 부를 수 없습니다\.)/;
+const PINE_FUNCTION = /^`(?:nz|na)`(?:(?:이)?라는 이름이 없습니다\.|[은는] (?:계열이라|함수가 아니라|값이 없다는 뜻의 값이라) 부를 수 없습니다\.)/;
 const CALLED_VALUE = new RegExp(`^(?:${QUOTED_NAME}[은는] (?:계열이라|함수가 아니라) 부를 수 없습니다\\.|\`open\\(\\)\`은 쓸 수 없습니다\\.)`);
 const BITWISE = /^비트 연산 `([&|~])`[은는] /;
 

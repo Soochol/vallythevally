@@ -48,10 +48,18 @@ function relabelledBy(callsOf: (code: string) => PlotCall[], snippet: string, so
 
 const relabelled = (snippet: string, source: string) => relabelledBy(alertCalls, relabelledBy(drawCalls, snippet, source), source);
 
+function barLoopNames(source: string): ReadonlySet<string> {
+  return new Set(codeLines(source).flatMap((line) => {
+    const [head, name, within, over] = line.tokens.filter(isCode);
+    return head?.text === "for" && name && within?.text === "in" && over?.text === "bars" ? [name.text] : [];
+  }));
+}
+
 function renamedVariables(snippet: string, source: string): string {
   const tokens = tokenize(snippet).filter(isCode);
   const taken = definedNames(source);
-  const renames = new Map([...definedNames(snippet)].filter((name) => taken.has(name)).map((name) => [name, freshName(name, taken, "")]));
+  const loopNames = barLoopNames(snippet);
+  const renames = new Map([...definedNames(snippet)].filter((name) => taken.has(name) && !loopNames.has(name)).map((name) => [name, freshName(name, taken, "")]));
   const targets = targetStarts(snippet);
   const changes = tokens.flatMap((token, index) => {
     const name = token.kind === "name" ? renames.get(token.text) : undefined;

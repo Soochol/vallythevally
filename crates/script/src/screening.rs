@@ -12,6 +12,7 @@ use crate::builtins::Builtin;
 use crate::calendar::ChartBase;
 use crate::diagnostic::{Diagnostics, Pos, Span};
 use crate::exec::{Bars, Column, ExecError, Evaluation};
+use crate::fold;
 use crate::graph::{ExprId, Feed, Graph, Node, ParamId, Ty};
 use crate::lexer::{self, TokenKind};
 use crate::limits;
@@ -246,6 +247,11 @@ fn fingerprints(graph: &Graph, params: &[Param], roots: impl IntoIterator<Item =
             Node::Call(builtin, _) => format!("f{}", builtin.name()),
             Node::SeriesIn(field, feed) => format!("i{},{}", field.name(), feed.code()),
             Node::Read(feed, _) => format!("t{}", feed.code()),
+            Node::Held(slot, _) => format!("h{slot}"),
+            Node::Each(..) => "each".to_string(),
+            Node::Prior { .. } => "prior".to_string(),
+            Node::Fold(fold, _) => format!("fold{fold:?}"),
+            Node::Slot(_, at) => format!("slot{at}"),
         };
         prints[id.index()] = graph.children(node).iter().fold(hashed(FNV_OFFSET, head.as_bytes()), |hash, child| hashed(hash, &prints[child.index()].to_le_bytes()));
     }
@@ -286,19 +292,33 @@ fn lookback(graph: &Graph, order: &[ExprId], scalars: &Evaluation, root: ExprId)
         _ => None,
     };
     let windows = |builtin: Builtin, args: &[ExprId]| lengths_of(builtin).0.iter().map(|term| term.iter().map(|&i| number(args[i])).max().unwrap_or(0)).collect::<Vec<_>>();
+    let mut settled: Vec<Option<bool>> = vec![None; graph.len()];
+    for &id in order {
+        settled[id.index()] = match (graph.node(id), scalars.column(id)) {
+            (_, Some(Column::Bool(holds))) => Some(*holds),
+            (Node::And(a, b), _) => fold::both(settled[a.index()], settled[b.index()]),
+            (Node::Or(a, b), _) => fold::either(settled[a.index()], settled[b.index()]),
+            _ => None,
+        };
+    }
+    let read = |node: &Node| match node {
+        Node::Fold(fold, inputs) => fold.inputs_read(|at| settled[inputs[at].index()]).into_iter().map(|at| inputs[at]).collect(),
+        _ => graph.children(node),
+    };
     let mut need = vec![1u64; graph.len()];
     for &id in order {
         if !graph.ty(id).is_series() {
             continue;
         }
         let node = graph.node(id);
-        let inputs = |need: &[u64]| graph.children(node).iter().map(|child| need[child.index()]).max().unwrap_or(1);
+        let inputs = |need: &[u64]| read(node).iter().map(|child| need[child.index()]).max().unwrap_or(1);
         need[id.index()] = match (taken(node), node) {
             (Some(chosen), _) => need[chosen.index()],
             (None, Node::Call(builtin, args)) => {
                 let window = windows(*builtin, args).into_iter().fold(0u64, u64::saturating_add);
                 inputs(&need).saturating_add(window).saturating_add_signed(lengths_of(*builtin).1).max(1)
             }
+            (None, Node::Prior { start, x }) => need[start.index()].max(need[x.index()].saturating_add(1)),
             _ => inputs(&need),
         };
     }
@@ -317,8 +337,9 @@ fn lookback(graph: &Graph, order: &[ExprId], scalars: &Evaluation, root: ExprId)
         if let Node::Call(builtin, args) = node {
             critical.extend(windows(*builtin, args));
         }
-        let longest = graph.children(node).iter().map(|child| need[child.index()]).max();
-        path.extend(graph.children(node).iter().copied().filter(|child| Some(need[child.index()]) == longest));
+        let children = read(node);
+        let longest = children.iter().map(|child| need[child.index()]).max();
+        path.extend(children.into_iter().filter(|child| Some(need[child.index()]) == longest));
     }
     Reach { needed: need[root.index()], critical }
 }
