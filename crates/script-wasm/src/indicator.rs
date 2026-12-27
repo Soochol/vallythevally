@@ -5,6 +5,7 @@ use script::builtins::SeriesField;
 use script::calendar::{ChartBase, day_number};
 use script::exec::{self, ExecError};
 use script::program::Period;
+use script::graph::Ticker;
 use script::screening::{Comparison, Judge, JudgeError, Operand, Output, OutputKind, Rule, Test};
 use script::stream::{Bar, ChartFrame, IndicatorRun, IndicatorTrace, Materials};
 use serde_json::{Value, json};
@@ -31,23 +32,31 @@ pub fn chart_base(code: &str) -> Result<ChartBase, String> {
     ChartBase::from_code(code).ok_or_else(|| format!("모르는 봉 주기입니다: {code}"))
 }
 
-pub fn chart_frames(periods: &[String], lengths: &[u32], flat: &[f64]) -> Result<Vec<ChartFrame>, String> {
+pub fn chart_frames(codes: &[String], lengths: &[u32], flat: &[f64], forming: &[u8]) -> Result<Vec<ChartFrame>, String> {
     let expected = lengths.iter().map(|&len| len as usize * FRAME_COLUMNS).sum::<usize>();
-    if periods.len() != lengths.len() || flat.len() != expected {
+    if codes.len() != lengths.len() || flat.len() != expected {
         return Err(ExecError::LengthMismatch { field: "frames", len: flat.len(), expected }.to_string());
     }
+    if forming.len() != codes.len() {
+        return Err(ExecError::LengthMismatch { field: "frame_forming", len: forming.len(), expected: codes.len() }.to_string());
+    }
     let mut rest = flat;
-    periods
+    codes
         .iter()
         .zip(lengths)
-        .map(|(code, &len)| {
-            let period = Period::ALL.into_iter().find(|p| p.code() == code).ok_or_else(|| format!("모르는 봉 주기입니다: {code}"))?;
+        .zip(forming)
+        .map(|((code, &len), &forming)| {
             let len = len as usize;
             let (held, after) = rest.split_at(len * FRAME_COLUMNS);
             rest = after;
             let column = |k: usize, i: usize| held[k * len + i];
-            let bars = (0..len).map(|i| Bar { t: column(0, i), open: column(1, i), high: column(2, i), low: column(3, i), close: column(4, i), volume: column(5, i), value: column(6, i), materials: Materials::default() }).collect();
-            Ok(ChartFrame { period, bars })
+            let bars: Vec<Bar> = (0..len).map(|i| Bar { t: column(0, i), open: column(1, i), high: column(2, i), low: column(3, i), close: column(4, i), volume: column(5, i), value: column(6, i), materials: Materials::default() }).collect();
+            let forming = forming != 0;
+            match Period::ALL.into_iter().chain(Period::MINUTES).find(|period| period.code() == code) {
+                Some(_) if forming => Err(format!("진행 중인 봉은 다른 종목의 봉에만 둡니다: {code}")),
+                Some(period) => Ok(ChartFrame::Period { period, bars }),
+                None => Ok(ChartFrame::Symbol { ticker: Ticker::parse(code).ok_or_else(|| format!("모르는 봉 주기입니다: {code}"))?, bars, forming }),
+            }
         })
         .collect()
 }
@@ -184,5 +193,10 @@ impl Run {
 
     pub fn push_confirmed(&mut self, bar: Bar) -> Result<Vec<f64>, String> {
         self.run.push_confirmed(bar).map_err(|e| e.to_string())
+    }
+
+    pub fn advance_symbol(&mut self, code: &str, bar: Bar, confirmed: bool) -> Result<(), String> {
+        let ticker = Ticker::parse(code).ok_or_else(|| format!("모르는 종목 코드입니다: {code}"))?;
+        self.run.advance_symbol(ticker, bar, confirmed).map_err(|e| e.to_string())
     }
 }

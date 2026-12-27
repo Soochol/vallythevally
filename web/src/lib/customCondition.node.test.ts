@@ -47,6 +47,8 @@ describe("끊긴 조건", () => {
   it.each([
     ["x = close\nsignal = x > program_net", "`program_net`를 쓰는 지표로는 종목을 찾을 수 없습니다. 가격·거래량·거래대금만 쓰는 지표를 고르세요."],
     ['x = close\nsignal = x > tf("1W", close)', "`tf`를 쓰는 지표로는 종목을 찾을 수 없습니다. 봉 주기는 조건에서 고르세요."],
+    ['x = close\nsignal = x > tf("5m", close)', "`tf`를 쓰는 지표로는 종목을 찾을 수 없습니다. 봉 주기는 조건에서 고르세요."],
+    ['x = close\nsignal = x > symbol("000660", close)', "`symbol`을 쓰는 지표로는 종목을 찾을 수 없습니다. 찾는 종목의 가격·거래량·거래대금만 쓰는 지표를 고르세요."],
   ])("찾을 수 없는 지표는 서버가 거절하는 까닭 그대로를 알린다", (source, refusal) => {
     const read = script.indicatorVerdict(source, { output: { from: "variable", name: "signal" }, test: { kind: "holds" } }, [], new Float64Array(), 1, null);
     expect(read).toEqual({ kind: "refused", key: null, message: refusal });
@@ -203,7 +205,7 @@ it("엔진의 조건 판정은 차트가 그리는 값과 같다", () => {
   const read = script.analyzeIndicator(source);
   if (!read.ok) throw new Error(read.diagnostics[0]!.message);
   const columns = new Map(customOutputs(read.indicator).map((output) => [output.id, output.column]));
-  const run = new script.IndicatorRun(source, [], new Float64Array(), t, c, c, c, c, c, nothing, [], new Float64Array(), "D", [], new Uint32Array(), new Float64Array());
+  const run = new script.IndicatorRun(source, [], new Float64Array(), t, c, c, c, c, c, nothing, [], new Float64Array(), "D", [], new Uint32Array(), new Float64Array(), new Uint8Array());
   const marked = run.line(columns.get("mark:위")!);
   const average = run.line(columns.get("plot:평균")!);
   run.free();

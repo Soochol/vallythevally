@@ -55,3 +55,13 @@ test("끝 쉼표 strategy에 start를 넣은 뒤 주기를 넣어도 쉼표가 �
   expect(periodIn(after.located)).toBe("1W");
   expect(periodIn(weekly)).toBe("1W");
 });
+
+test.each([
+  ['buy(when=close > tf("5m", close))', "분봉 `tf`는 차트 지표에서만 씁니다."],
+  ['buy(when=close > symbol("000660", close))', "다른 종목의 값은 차트 지표에서만 읽습니다."],
+  [`background(close > open, "배경")\n${BODY}`, "차트에만 그리는 기능이라 백테스트에서는 쓸 수 없습니다."],
+  [`bar_color(close > open, "색")\n${BODY}`, "차트에만 그리는 기능이라 백테스트에서는 쓸 수 없습니다."],
+  [`number(close > open, close, "값")\n${BODY}`, "차트에만 그리는 기능이라 백테스트에서는 쓸 수 없습니다."],
+])("백테스트는 %s를 까닭과 함께 거절한다", (source, reason) => {
+  expect(() => analyzed(source)).toThrow(reason);
+});

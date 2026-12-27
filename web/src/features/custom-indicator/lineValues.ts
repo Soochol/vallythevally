@@ -1,5 +1,6 @@
+import { paintColor } from "../../chart/indicators/custom";
 import { indicatorCssColor, isIndicatorColor } from "../../chart/indicators/kinds";
-import { formatDecimal, formatPrice, formatVolume, MINUS } from "../../lib/format";
+import { formatPlain, formatPrice, formatSignedVolume, formatStoredNumber } from "../../lib/format";
 import type { ScriptIndicator } from "../../wasm/script/script";
 import type { PlotLook } from "./types";
 
@@ -29,20 +30,8 @@ export const SPARK_HEIGHT = 20;
 const PAD = 2;
 const FLAG_WIDTH = 2;
 const MANY = 1e4;
-const HUGE = 1e6;
-const GROUPED = 1000;
 
-const signed = (value: number, text: string) => `${value < 0 ? MINUS : ""}${text}`;
-
-const plain = (value: number) => (Number.isInteger(value) ? formatPrice(value, false) : formatDecimal(value));
-
-const plotNumber = (value: number) => (Math.abs(value) < MANY ? plain(value) : signed(value, formatVolume(Math.abs(value))));
-
-function storedNumber(value: number): string {
-  const size = Math.abs(value);
-  if (size >= HUGE) return signed(value, formatVolume(size));
-  return size >= GROUPED ? formatPrice(value, false) : plain(value);
-}
+const plotNumber = (value: number) => (Math.abs(value) < MANY ? formatPlain(value) : formatSignedVolume(value));
 
 const flagText = (value: number) => (value === 0 ? "꺼짐" : "켜짐");
 
@@ -56,7 +45,7 @@ function onlyFlags(values: Float64Array): boolean {
   return seen;
 }
 
-type Drawn = Pick<ScriptIndicator, "plots" | "marks" | "fills">;
+type Drawn = Pick<ScriptIndicator, "plots" | "marks" | "fills" | "paints" | "numbers">;
 
 function rowOf(line: number, traces: readonly Float64Array[], drawn: Drawn, looks: readonly PlotLook[], isIndex: boolean): Omit<ValueRow, "text"> {
   const chosen = (label: string) => {
@@ -78,8 +67,12 @@ function rowOf(line: number, traces: readonly Float64Array[], drawn: Drawn, look
   if (mark) return { shape: "flag", traces: traced(chosen(mark.label) ?? "var(--text-2)"), format: flagText };
   const fill = drawn.fills.find((one) => one.at.line === line);
   if (fill) return { shape: "line", traces: traced(chosen(fill.label) ?? "var(--text-3)"), format: fill.scale === "price" ? (value) => formatPrice(value, isIndex) : plotNumber };
+  const paint = drawn.paints.find((one) => one.at.line === line);
+  if (paint) return { shape: "flag", traces: traced(chosen(paint.label) ?? indicatorCssColor(paintColor(drawn.paints, paint))), format: flagText };
+  const number = drawn.numbers.find((one) => one.at.line === line);
+  if (number) return { shape: "line", traces: traced(chosen(number.label) ?? "var(--text-2)"), format: formatStoredNumber };
   const flags = traces.every(onlyFlags);
-  return { shape: flags ? "flag" : "line", traces: traced("var(--text-3)"), format: flags ? flagText : storedNumber };
+  return { shape: flags ? "flag" : "line", traces: traced("var(--text-3)"), format: flags ? flagText : formatStoredNumber };
 }
 
 export function valueRows(source: string, steps: readonly LineStep[], drawn: Drawn, looks: readonly PlotLook[], isIndex: boolean): ReadonlyMap<number, ValueRow> {

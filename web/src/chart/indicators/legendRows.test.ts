@@ -725,3 +725,18 @@ test("projection은 묶인 이동평균의 값마다 첫 후보를 적고 폭을
   expect(fields.map(({ element }) => element)).toEqual(groupValuesOf(group));
   legend.dispose();
 });
+
+test("거절된 지표와 없는 종목은 뱃지에 이유를 그대로 보이고, 이유가 사라지면 뱃지를 숨긴다", () => {
+  const overlay = new FakeElement("div");
+  const legend = new IndicatorLegend(overlay as unknown as HTMLElement, () => {});
+  const badgeOf = () => overlay.children[0]!.children.find((child) => child.className.includes("max-w-[48ch]"))!;
+  const shown = () => [badgeOf().hidden, badgeOf().textContent];
+  legend.render([{ ...VOLUME_PANE, state: "refused", reason: "15분봉은 30분 차트보다 길어야 합니다" }], []);
+  expect(shown()).toEqual([false, "15분봉은 30분 차트보다 길어야 합니다"]);
+  legend.render([{ ...VOLUME_PANE, reason: "없는 종목: 999999" }], []);
+  expect(shown()).toEqual([false, "없는 종목: 999999"]);
+  legend.render([VOLUME_PANE], []);
+  expect(shown()).toEqual([true, ""]);
+  legend.render([{ ...VOLUME_PANE, state: "calc" }], []);
+  expect(shown()).toEqual([false, "계산 오류"]);
+});

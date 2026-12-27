@@ -67,7 +67,7 @@ function plotLine(expression: string, ko: string, condition: boolean): string {
   return `plot(${condition ? `1 if ${expression} else 0` : expression}, ${quoted(ko)})`;
 }
 
-const DRAWS: ReadonlySet<string> = new Set(["plot", "mark", "fill", "alert"]);
+const DRAWS: ReadonlySet<string> = new Set(["plot", "mark", "fill", "background", "bar_color", "number", "alert"]);
 
 function lineSnippet(entry: DictionaryEntry): string {
   if (entry.kind === "recipe") return entry.insert;

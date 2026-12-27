@@ -1,6 +1,6 @@
 # 내 지표는 전략과 같은 문법의 코드이고, 셋업 문서로 저장해 브라우저에서 계산한다
 
-> 저장하는 칸과 기본 지표를 고치는 방법은 [ADR 0150](0150-indicators-are-added-in-one-window-set-on-the-legend-and-coded-beside-the-chart.md)에서 더했다. 스크리너에서 쓰는 방법은 [ADR 0153](0153-custom-indicator-variables-are-screener-conditions-judged-by-the-same-engine.md)에서 더했고, 그때는 서버가 저장한 코드로 계산한다.
+> 저장하는 칸과 기본 지표를 고치는 방법은 [ADR 0150](0150-indicators-are-added-in-one-window-set-on-the-legend-and-coded-beside-the-chart.md)에서 더했다. 스크리너에서 쓰는 방법은 [ADR 0153](0153-custom-indicator-variables-are-screener-conditions-judged-by-the-same-engine.md)에서 더했고, 그때는 서버가 저장한 코드로 계산한다. 긴 분봉과 다른 종목을 읽는 방법, 배경색·봉 색·숫자는 [ADR 0154](0154-indicator-code-reads-longer-minutes-and-other-stocks-as-their-own-bars.md)에서 더했다.
 
 사용자가 보조지표를 직접 만들 수 있게 한다. 문법은 [ADR 0062](0062-strategy-is-python-subset-code-stored-as-a-setup-document.md)의 서브셋을 그대로 쓰고, 매매 함수 대신 `plot`·`mark`·`fill`로 그릴 것을 정한다.
 
@@ -10,7 +10,7 @@
 
 - `crates/script`에 지표 모드를 둔다. 문법·검사·오류 문장은 전략과 하나이고, 모드가 쓸 수 있는 이름을 가른다. 지표 모드에서는 매매·실행 설정 함수와 서버 백테스트에서만 계산하는 `market_cap`·`rank_top`·`rank_pct`를 이유와 함께 거절한다.
 - 언어에 함수나 재료 이름을 더해도 사용자가 같은 이름으로 만든 변수와 함수가 이긴다. 저장해 둔 코드의 뜻이 바뀌지 않게 하기 위해서다.
-- 그리는 함수는 셋이다. `plot(값, "이름")`은 선, `mark(조건, "이름")`은 조건이 맞은 봉의 표시, `fill(값, 값, "이름")`은 두 값 사이의 칠이다. 이름이 색·보이기 설정을 찾는 열쇠라 셋을 합쳐 16개까지이고 서로 겹치지 않는다. `plot`의 `shift`는 선을 앞뒤 봉으로 옮겨 그리고, `own_scale`은 그 선만 눈금을 따로 쓰게 하고, `color`는 조건에 따라 색을 바꾼다. `mark`·`fill`·`color`·`shift`·`own_scale`은 지표 모드에만 있다.
+- `plot(값, "이름")`은 선, `mark(조건, "이름")`은 조건이 맞은 봉의 표시, `fill(값, 값, "이름")`은 두 값 사이의 칠이다. 이름이 색·보이기 설정을 찾는 열쇠라 그리는 함수를 모두 합쳐 16개까지이고 서로 겹치지 않는다. `plot`의 `shift`는 선을 앞뒤 봉으로 옮겨 그리고, `own_scale`은 그 선만 눈금을 따로 쓰게 하고, `color`는 조건에 따라 색을 바꾼다. `mark`·`fill`·`color`·`shift`·`own_scale`은 지표 모드에만 있다.
 - `alert(조건, "이름")`은 그리지 않고 알린다([ADR 0005](0005-indicator-alerts-are-judged-on-ended-bars-of-charts-on-screen.md)). 색·보이기 설정이 없어 그리는 함수와 이름이 겹쳐도 되고 따로 16개까지다. 백테스트는 이유와 함께 거절하고, 스크리너는 알림을 울리지 않고 나머지 코드만 쓴다.
 - 표시는 지표를 패널에 놓아도 가격 봉에 찍는다. 신호는 그 신호가 난 봉에서 읽기 때문이다. 칠은 그 지표의 선과 같은 패널·눈금에 그린다.
 - 재료는 가격·거래량·거래대금, 코스피·코스닥 지수와 차트가 받는 봉마다의 자료다: 프로그램·외국인·기관·외국계·고래 순매수, 체결 크기별 누적, 체결속도·체결강도, 호가 총잔량, VI 발동 횟수, 재무, 봉의 시각, 장 구분. 고래 순매수와 장 구분은 분봉에만 있다. 그 주기에 자료가 없는 봉은 결측이다. 백테스트도 읽는 것은 지수, 프로그램·고래 순매수, VI 발동 횟수이고 나머지는 이유와 함께 거절한다.

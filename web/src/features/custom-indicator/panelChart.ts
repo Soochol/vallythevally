@@ -96,7 +96,7 @@ export function plotLooks(indicator: ScriptIndicator, look: CustomIndicatorLook,
     const toned = plot.colored || coloredByValue(plot, view ?? plot.view);
     return { label: plot.label, color: held?.color ?? (toned ? null : defaultPlotColor(slot)), width: held?.width ?? null, view, ...(held?.dashed ? { dashed: true } : {}) };
   });
-  const shapes = [...indicator.marks, ...indicator.fills].map(({ label }) => {
+  const shapes = [...indicator.marks, ...indicator.fills, ...indicator.paints, ...indicator.numbers].map(({ label }) => {
     const held = heldBy(label);
     return { label, color: held?.color ?? null, width: null, view: held?.view ?? null };
   });

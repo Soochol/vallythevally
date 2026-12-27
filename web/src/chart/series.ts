@@ -15,11 +15,14 @@ import { isDimmedAt, mixOpaqueHex, SERIES_DIM_MIX, type ThemeTokens } from "./th
 import { type LastPriceHost, LastPriceTag } from "./lastPriceTag";
 import { toChartTime } from "../lib/time";
 
-export type MainSeries =
+export type BarColors = ReadonlyMap<UnixSeconds, string>;
+
+export type MainSeries = (
   | { style: "candle"; api: ISeriesApi<"Candlestick"> }
   | { style: "bar"; api: ISeriesApi<"Bar"> }
   | { style: "line"; api: ISeriesApi<"Line"> }
-  | { style: "area"; api: ISeriesApi<"Area"> };
+  | { style: "area"; api: ISeriesApi<"Area"> }
+) & { painted?: BarColors };
 
 export function priceFormat(isIndex: boolean, geometry?: AxisGeometry): PriceFormat {
   return axisPriceFormat(isIndex ? "index" : "price", isIndex ? 0.01 : 1, geometry);
@@ -60,21 +63,31 @@ export function applyMainColors(main: MainSeries, t: ThemeTokens): void {
   main.api.applyOptions(colors(main.style, t));
 }
 
-function candleDatum(b: Bar, tokens: ThemeTokens | undefined, dimAfterT: UnixSeconds | null | undefined) {
+export function repainted(before: BarColors | undefined, after: BarColors): UnixSeconds[] {
+  const times: UnixSeconds[] = [];
+  for (const [t, color] of after) if (before?.get(t) !== color) times.push(t);
+  for (const t of before?.keys() ?? []) if (!after.has(t)) times.push(t);
+  return times;
+}
+
+function ownColor(b: Bar, tokens: ThemeTokens | undefined, dimAfterT: UnixSeconds | null | undefined, painted: BarColors | undefined): string | undefined {
+  const color = painted?.get(b.t);
+  if (tokens === undefined || !isDimmedAt(b.t, dimAfterT)) return color;
+  if (color !== undefined) return mixOpaqueHex(color, tokens.chartBg, SERIES_DIM_MIX);
+  return b.c >= b.o ? tokens.candleUpDim : tokens.candleDownDim;
+}
+
+function candleDatum(b: Bar, tokens: ThemeTokens | undefined, dimAfterT: UnixSeconds | null | undefined, painted: BarColors | undefined) {
   const time = toChartTime(b.t);
-  if (tokens !== undefined && isDimmedAt(b.t, dimAfterT)) {
-    const color = b.c >= b.o ? tokens.candleUpDim : tokens.candleDownDim;
-    return { time, open: b.o, high: b.h, low: b.l, close: b.c, color, borderColor: color, wickColor: color };
-  }
+  const color = ownColor(b, tokens, dimAfterT, painted);
+  if (color !== undefined) return { time, open: b.o, high: b.h, low: b.l, close: b.c, color, borderColor: color, wickColor: color };
   return { time, open: b.o, high: b.h, low: b.l, close: b.c };
 }
 
-function barDatum(b: Bar, tokens: ThemeTokens | undefined, dimAfterT: UnixSeconds | null | undefined) {
+function barDatum(b: Bar, tokens: ThemeTokens | undefined, dimAfterT: UnixSeconds | null | undefined, painted: BarColors | undefined) {
   const time = toChartTime(b.t);
-  if (tokens !== undefined && isDimmedAt(b.t, dimAfterT)) {
-    const color = b.c >= b.o ? tokens.candleUpDim : tokens.candleDownDim;
-    return { time, open: b.o, high: b.h, low: b.l, close: b.c, color };
-  }
+  const color = ownColor(b, tokens, dimAfterT, painted);
+  if (color !== undefined) return { time, open: b.o, high: b.h, low: b.l, close: b.c, color };
   return { time, open: b.o, high: b.h, low: b.l, close: b.c };
 }
 
@@ -102,10 +115,10 @@ export function setMainData(
 ): void {
   switch (main.style) {
     case "candle":
-      main.api.setData(bars.map((b) => candleDatum(b, tokens, dimAfterT)));
+      main.api.setData(bars.map((b) => candleDatum(b, tokens, dimAfterT, main.painted)));
       return;
     case "bar":
-      main.api.setData(bars.map((b) => barDatum(b, tokens, dimAfterT)));
+      main.api.setData(bars.map((b) => barDatum(b, tokens, dimAfterT, main.painted)));
       return;
     case "line":
       main.api.setData(bars.map((b) => lineDatum(b, tokens, dimAfterT)));
@@ -125,10 +138,10 @@ export function updateMainBar(
 ): void {
   switch (main.style) {
     case "candle":
-      main.api.update(candleDatum(b, tokens, dimAfterT), historicalUpdate);
+      main.api.update(candleDatum(b, tokens, dimAfterT, main.painted), historicalUpdate);
       return;
     case "bar":
-      main.api.update(barDatum(b, tokens, dimAfterT), historicalUpdate);
+      main.api.update(barDatum(b, tokens, dimAfterT, main.painted), historicalUpdate);
       return;
     case "line":
       main.api.update(lineDatum(b, tokens, dimAfterT), historicalUpdate);

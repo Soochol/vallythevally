@@ -2,7 +2,7 @@ pub mod indicator;
 pub mod run;
 pub mod service;
 
-use script::stream::Bar;
+use script::stream::{Bar, Materials};
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen(typescript_custom_section)]
@@ -20,12 +20,14 @@ export type ScriptEntry = { name: string; kind: "series" | "function" | "strateg
 export type ScriptPlotSpec = { label: string; shift: number; ownScale: boolean; colored: boolean; scale: "price" | "volume" | "other"; tone: "candle" | "sign" | "none"; view: "line" | "bar"; at: ScriptSpan };
 export type ScriptMarkSpec = { label: string; side: "above" | "below"; at: ScriptSpan };
 export type ScriptFillSpec = { label: string; scale: "price" | "volume" | "other"; at: ScriptSpan };
+export type ScriptPaintSpec = { label: string; kind: "background" | "bar_color"; at: ScriptSpan };
+export type ScriptNumberSpec = { label: string; side: "above" | "below"; at: ScriptSpan };
 export type ScriptAlertSpec = { label: string; at: ScriptSpan };
 export type ScriptOutput = { from: "variable" | "mark" | "plot"; name: string };
 export type ScriptChoice = ScriptOutput & { boolean: boolean; line: number; calc: string };
 export type ScriptRule = { output: ScriptOutput; test: { kind: "holds" } | { kind: "compare"; op: "cross_up" | "cross_down" | "above" | "below"; against: { kind: "value"; value: number } | { kind: "output"; output: ScriptOutput } } };
 export type ScriptVerdict = { kind: "refused"; key: string | null; message: string } | { kind: "overlong"; at: { kind: "recent" } | { kind: "param"; key: string } | { kind: "code"; span: ScriptSpan }; max: number };
-export type ScriptIndicator = { params: ScriptParamSpec[]; plots: ScriptPlotSpec[]; marks: ScriptMarkSpec[]; fills: ScriptFillSpec[]; alerts: ScriptAlertSpec[]; series: string[]; frames: string[]; place: "price" | "own"; cloud: [number, number] | null; choices: ScriptChoice[]; unscreenable: string | null };
+export type ScriptIndicator = { params: ScriptParamSpec[]; plots: ScriptPlotSpec[]; marks: ScriptMarkSpec[]; fills: ScriptFillSpec[]; paints: ScriptPaintSpec[]; numbers: ScriptNumberSpec[]; alerts: ScriptAlertSpec[]; series: string[]; frames: string[]; symbols: string[]; place: "price" | "own"; cloud: [number, number] | null; choices: ScriptChoice[]; unscreenable: string | null };
 export type ScriptIndicatorAnalysis = { ok: true; diagnostics: []; summary: ScriptSummaryLine[]; indicator: ScriptIndicator } | { ok: false; diagnostics: ScriptDiagnostic[]; summary: null };
 export type ScriptIndicatorCatalog = { available: ScriptEntry[]; unavailable: { name: string; reason: string }[] };
 "#;
@@ -101,12 +103,12 @@ pub struct IndicatorRun(indicator::Run);
 #[wasm_bindgen]
 impl IndicatorRun {
     #[wasm_bindgen(constructor)]
-    pub fn new(source: &str, param_keys: Vec<String>, param_values: &[f64], t: &[f64], o: &[f64], h: &[f64], l: &[f64], c: &[f64], v: &[f64], value: &[f64], material_names: Vec<String>, materials: &[f64], base: &str, frame_periods: Vec<String>, frame_lengths: &[u32], frames: &[f64]) -> Result<IndicatorRun, JsError> {
+    pub fn new(source: &str, param_keys: Vec<String>, param_values: &[f64], t: &[f64], o: &[f64], h: &[f64], l: &[f64], c: &[f64], v: &[f64], value: &[f64], material_names: Vec<String>, materials: &[f64], base: &str, frame_periods: Vec<String>, frame_lengths: &[u32], frames: &[f64], frame_forming: &[u8]) -> Result<IndicatorRun, JsError> {
         let fields = indicator::material_fields(&material_names).map_err(thrown)?;
         let materials = indicator::material_columns(&fields, materials, t.len()).map_err(thrown)?;
         let columns = indicator::Columns { t, open: o, high: h, low: l, close: c, volume: v, value, materials: &materials };
         let base = indicator::chart_base(base).map_err(thrown)?;
-        let frames = indicator::chart_frames(&frame_periods, frame_lengths, frames).map_err(thrown)?;
+        let frames = indicator::chart_frames(&frame_periods, frame_lengths, frames, frame_forming).map_err(thrown)?;
         indicator::Run::new(source, &param_keys, param_values, &columns, base, frames).map(IndicatorRun).map_err(thrown)
     }
 
@@ -124,6 +126,11 @@ impl IndicatorRun {
         let materials = self.0.materials(materials).map_err(thrown)?;
         self.0.push_confirmed(Bar { t, open: o, high: h, low: l, close: c, volume: v, value, materials }).map_err(thrown)
     }
+
+    #[wasm_bindgen(js_name = advanceSymbol)]
+    pub fn advance_symbol(&mut self, code: &str, confirmed: bool, t: f64, o: f64, h: f64, l: f64, c: f64, v: f64, value: f64) -> Result<(), JsError> {
+        self.0.advance_symbol(code, Bar { t, open: o, high: h, low: l, close: c, volume: v, value, materials: Materials::default() }, confirmed).map_err(thrown)
+    }
 }
 
 #[wasm_bindgen]
@@ -133,12 +140,12 @@ pub struct IndicatorTrace(indicator::Trace);
 #[wasm_bindgen]
 impl IndicatorTrace {
     #[wasm_bindgen(constructor)]
-    pub fn new(source: &str, param_keys: Vec<String>, param_values: &[f64], t: &[f64], o: &[f64], h: &[f64], l: &[f64], c: &[f64], v: &[f64], value: &[f64], material_names: Vec<String>, materials: &[f64], base: &str, frame_periods: Vec<String>, frame_lengths: &[u32], frames: &[f64]) -> Result<IndicatorTrace, JsError> {
+    pub fn new(source: &str, param_keys: Vec<String>, param_values: &[f64], t: &[f64], o: &[f64], h: &[f64], l: &[f64], c: &[f64], v: &[f64], value: &[f64], material_names: Vec<String>, materials: &[f64], base: &str, frame_periods: Vec<String>, frame_lengths: &[u32], frames: &[f64], frame_forming: &[u8]) -> Result<IndicatorTrace, JsError> {
         let fields = indicator::material_fields(&material_names).map_err(thrown)?;
         let materials = indicator::material_columns(&fields, materials, t.len()).map_err(thrown)?;
         let columns = indicator::Columns { t, open: o, high: h, low: l, close: c, volume: v, value, materials: &materials };
         let base = indicator::chart_base(base).map_err(thrown)?;
-        let frames = indicator::chart_frames(&frame_periods, frame_lengths, frames).map_err(thrown)?;
+        let frames = indicator::chart_frames(&frame_periods, frame_lengths, frames, frame_forming).map_err(thrown)?;
         indicator::Trace::new(source, &param_keys, param_values, &columns, base, frames).map(IndicatorTrace).map_err(thrown)
     }
 

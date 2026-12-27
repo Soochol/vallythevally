@@ -66,7 +66,7 @@ pub(crate) fn next_start(period: Period, day: i64) -> i64 {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChartBase {
-    Minute,
+    Minute(u32),
     Day,
     Week,
     Month,
@@ -76,8 +76,8 @@ pub enum ChartBase {
 
 impl ChartBase {
     pub fn from_code(code: &str) -> Option<ChartBase> {
-        if code.strip_suffix('m').is_some_and(|minutes| minutes.parse::<u32>().is_ok_and(|n| n > 0)) {
-            return Some(ChartBase::Minute);
+        if let Some(minutes) = code.strip_suffix('m').and_then(|minutes| minutes.parse::<u32>().ok()).filter(|&n| n > 0) {
+            return Some(ChartBase::Minute(minutes));
         }
         Some(match code {
             "D" | "1D" => ChartBase::Day,
@@ -89,9 +89,20 @@ impl ChartBase {
         })
     }
 
+    pub(crate) fn korean(self) -> &'static str {
+        match self {
+            ChartBase::Minute(_) => "분봉",
+            ChartBase::Day => "일봉",
+            ChartBase::Week => "주봉",
+            ChartBase::Month => "월봉",
+            ChartBase::Quarter => "분기봉",
+            ChartBase::Year => "년봉",
+        }
+    }
+
     fn period(self) -> Option<Period> {
         match self {
-            ChartBase::Minute => None,
+            ChartBase::Minute(_) => None,
             ChartBase::Day => Some(Period::Day),
             ChartBase::Week => Some(Period::Week),
             ChartBase::Month => Some(Period::Month),

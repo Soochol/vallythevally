@@ -23,6 +23,7 @@ import type { QuoteDepthPoint } from "../../api/generated/QuoteDepthPoint";
 import type { QuoteTotalPoint } from "../../api/generated/QuoteTotalPoint";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
+import { plainReason } from "../../lib/customCondition";
 import { formatPrice, formatVolume } from "../../lib/format";
 import { copyDisplayBars, displayBarAt, displayLength, type History } from "../barFeed";
 import { TrackedValues } from "../legendShapes";
@@ -42,8 +43,8 @@ import { addBaselineOverlay, type BaselineOverlaySeries } from "./baselineOverla
 import { addIchimokuCloud, buildIchimokuCloudPoints, ichimokuLineOpacities, ichimokuLineWidth, ichimokuPalette, ichimokuSwatchColor, type IchimokuCloudSeries } from "./ichimokuCloud";
 import { isAnchoredVwap, isDashedIndicatorColor, isFinancial, isFinancialBar, isFlow, isForeignBrokerFlow, isInvestorFlow, isMicro, isMicroFeed, isProPriceOverlay, isProgramFlow, isFreshWall, isQuoteDepth, isQuoteRatio, isQuoteTotals, isNetQuoteTotals, isViewedFlow, isTapeVelocity, isTechnical, isTickCvd, isVolumeProfile, type PlotLineId as LineId, type QuoteRatioSpec, type QuoteTotalsSpec, type TapeVelocitySpec, isBarLine, partColor, placementsOf, specLines, specName, nameParts, type NameToken, usesQuoteTotalsFeed, opensAsCode } from "./kinds";
 import { activeVolumeProfileSummary, type LogicalIndexRange } from "./volumeProfile";
-import { isCustom, type CustomView } from "./custom";
-import { type ChartMaterial, familyOf, type FinancialMaterial, type ForeignBrokerMaterial, type InvestorMaterial, type ProgramMaterial, type QuoteMaterial, type TapeMaterial, type TierMaterial, type MaterialColumns, type MaterialFamily, materialsOf, materialsUsedBy, type MaterialValues, isFeedMaterial, readsFeeds } from "./materials";
+import { drawsBesideLines, isCustom, type CustomView } from "./custom";
+import { type ChartMaterial, familyOf, type FinancialMaterial, type ForeignBrokerMaterial, type InvestorMaterial, type ProgramMaterial, type QuoteMaterial, type TapeMaterial, type TierMaterial, type MaterialColumns, type MaterialFamily, materialsOf, materialsUsedBy, type MaterialValues, isFeedMaterial, readCodes, readsFeeds } from "./materials";
 import type { MaterialFeedDeps, MaterialFeeds } from "./materialFeeds";
 import type { CustomExtras } from "./customExtras";
 import type { SeriesKey } from "../../api/bars";
@@ -152,6 +153,7 @@ export interface IndicatorRow {
   color: string;
   values: LegendValue[];
   state: "ok" | "pending" | "hidden" | EngineErrorKind;
+  reason?: string;
   detail?: { status: string; summary: string; rows: readonly FinancialDetailRow[]; reports: readonly FinancialReport[] };
   panel: IndicatorPanelInfo | null;
   draggable?: boolean;
@@ -179,6 +181,7 @@ export interface LayerHost {
   axisCoordinates(pane: ReturnType<IChartApi["panes"]>[number]): number[];
   axisFailed(pane: ReturnType<IChartApi["panes"]>[number], error: unknown): void;
   seriesKey?(period: Period): SeriesKey | null;
+  paintBars?(colors: ReadonlyMap<UnixSeconds, string>): void;
   /** 시리즈에 그리는 동안 보이는 범위 변경으로 과거 페이지를 받지 않게 한다(주 시리즈의 setData와 같은 가드). */
   guard(draw: () => void): void;
   preserve?(draw: () => void): void;
@@ -243,13 +246,15 @@ function isQuoteHistoryTail(prev: readonly Bar[], next: History, bar: Bar): bool
   return true;
 }
 
-const ERROR_TEXT: Record<EngineErrorKind, string> = { spec: "설정 오류", calc: "계산 오류" };
-export const indicatorErrorText = (kind: EngineErrorKind) => ERROR_TEXT[kind];
+type UnexplainedError = Exclude<EngineErrorKind, "refused">;
+const ERROR_TEXT: Record<UnexplainedError, string> = { spec: "설정 오류", calc: "계산 오류" };
+export const indicatorErrorText = (kind: UnexplainedError) => ERROR_TEXT[kind];
 
 export class IndicatorLayer {
   private readonly port: IndicatorPort;
   private feeds: MaterialFeeds | null = null;
   private feedsLoading = false;
+  private replayCursor: number | null = null;
   private extras: CustomExtras | null = null;
   private extrasLoading = false;
   private disposed = false;
@@ -368,6 +373,8 @@ export class IndicatorLayer {
 
   setReplayCursor(cursorMs: number | null): void {
     this.quotes.setReplayCursor(cursorMs);
+    this.replayCursor = cursorMs === null ? null : cursorMs / 1000;
+    this.feeds?.flush();
   }
 
   setReplayFuture(state: ReplayFutureIndicatorState | null): void {
@@ -587,17 +594,21 @@ export class IndicatorLayer {
         period: () => this.host.period(),
         configs: () => this.configs,
         viTimes: () => this.viTimes,
-        changed: (frames) => this.applyMaterialFeeds(frames),
+        committedT: () => this.committedT,
+        replayCursor: () => this.replayCursor,
+        tick: (symbol, kind, bar) => this.port.post({ type: "symbol", chart: this.port.chart, symbol, kind, bar: tuple(bar) }),
+        changed: (codes) => this.applyMaterialFeeds(codes),
       },
       this.materialDeps,
     );
     this.feeds.sync(true);
-    this.applyMaterialFeeds(false);
+    this.applyMaterialFeeds(null);
+    this.feeds.flush();
   }
 
-  private applyMaterialFeeds(frames: boolean): void {
-    let changed = frames;
-    if (frames) this.create(this.configs.filter((c) => c.visible && isCustom(c.spec) && (c.spec.definition?.frames.length ?? 0) > 0));
+  private applyMaterialFeeds(codes: readonly string[] | null): void {
+    let changed = codes !== null && codes.length > 0;
+    if (codes) this.create(this.configs.filter((c) => c.visible && readCodes(c.spec).some((code) => codes.includes(code))));
     else for (const family of ["index", "vi", "session"] as const) changed = this.syncMaterials(family) || changed;
     if (changed && this.replayFuture.isActive()) this.replayFuture.recomputeAll();
     this.host.requestFrame();
@@ -609,7 +620,7 @@ export class IndicatorLayer {
 
   private syncExtras(): void {
     if (this.extras) return this.extras.sync();
-    if (this.extrasLoading || !this.configs.some((c) => c.visible && isCustom(c.spec) && c.spec.definition && c.spec.definition.marks.length + c.spec.definition.fills.length > 0)) return;
+    if (this.extrasLoading || !this.configs.some((c) => c.visible && isCustom(c.spec) && c.spec.definition && drawsBesideLines(c.spec.definition))) return;
     this.extrasLoading = true;
     void import("./customExtras").then(
       ({ CustomExtras }) => this.startExtras(CustomExtras),
@@ -1073,6 +1084,7 @@ export class IndicatorLayer {
     this.ghost.forget();
     this.history = null;
     this.display = [];
+    this.feeds?.sync(false);
     this.timesDirty = true;
     this.committedT = null;
     this.volumeProfileDirty = false;
@@ -1358,6 +1370,7 @@ export class IndicatorLayer {
               token: String(config.spec.period),
             }
           : undefined;
+      const reason = status.kind === "error" && status.error === "refused" ? status.message : isCustom(config.spec) && config.visible ? this.feeds?.reason(config.spec) : null;
       return {
         id: config.id,
         name: specName(config.spec),
@@ -1369,6 +1382,7 @@ export class IndicatorLayer {
             : primary < 0 ? tokens.text2 : resolvePartColor(config, lines[primary]!, tokens),
         values,
         state,
+        ...(reason ? { reason: plainReason(reason) } : {}),
         panel: panelInfo,
         ...common,
         ...(group === undefined ? {} : { group }),
@@ -1644,7 +1658,7 @@ export class IndicatorLayer {
     const sent = this.materialColumns(materialsUsedBy(configs), this.display);
     this.materialsSent = { ...this.materialsSent, ...sent };
     const materials = Object.fromEntries(Object.entries(sent).map(([name, column]) => [name, column.slice(0, h.bars.length)])) as MaterialColumns;
-    const frames = this.feeds?.frames(configs) ?? {};
+    const frames = this.feeds?.frames(configs, true) ?? {};
     this.port.post(
       {
         type: "create",
@@ -1686,6 +1700,7 @@ export class IndicatorLayer {
       this.timesDirty = true;
       this.clearLines(s);
       if (r.error === "spec") console.warn(`지표 설정 오류(${specName(s.config.spec)}): ${r.message}`);
+      else if (r.error === "refused") console.warn(`지표 실행 거절(${specName(s.config.spec)}): ${r.message}`);
       else console.error(`지표 계산 오류(${specName(s.config.spec)}): ${r.message}`);
       return;
     }

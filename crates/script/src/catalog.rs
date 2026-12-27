@@ -115,6 +115,7 @@ pub const ENTRIES: &[Entry] = &[
     entry("bars_since", F, "bars_since(c)", "마지막으로 c가 참이었던 뒤 지난 봉 수."),
     entry("defined", F, "defined(x)", "x 값이 있으면 참. 계산에 필요한 봉이 모자라 결측인 칸은 거짓."),
     entry("tf", F, "tf(period, x)", "상위 봉 주기(\"1W\"·\"1M\"·\"1Q\"·\"1Y\")로 계산한 x. 끝난 상위 봉의 값만 내려오고, 상위 봉이 끝난 뒤 첫 봉부터 보인다."),
+    entry("symbol", F, "symbol(code, x)", "다른 종목의 봉으로 계산한 x. code는 \"005930\" 같은 여섯 자리 종목 코드다. 같은 시각의 차트 봉에 놓고 그 시각에 그 종목의 봉이 없으면 비어 있다. 안에서는 시가·고가·저가·종가·거래량·거래대금만 읽고, 서로 다른 종목은 3개까지다."),
     entry("rank_top", F, "rank_top(x, n)", "그날 상장돼 있고 거래된 종목 가운데 x 상위 n종목이면 참. 같으면 종목코드 순."),
     entry("rank_pct", F, "rank_pct(x)", "그날 상장돼 있고 거래된 종목 가운데 x의 백분위(가장 크면 100, 가장 작으면 0)."),
     entry("cum_day", F, "cum_day(x)", "한국 날짜가 바뀌면 0부터 다시 더한 값. 값이 없는 봉은 더하지 않고 그 봉은 비어 있다. 일봉 이상에서는 봉마다 새 날이라 x와 같다."),
@@ -173,6 +174,9 @@ pub const ENTRIES: &[Entry] = &[
     entry("plot", T, "plot(x, label)", "타점 차트에 선을 그린다. x가 변수 하나면 label 없이 그 이름을 쓴다."),
     entry("mark", T, "mark(c, label, at=\"below\")", "c가 참인 봉 아래에 표시와 이름을 붙인다. at=\"above\"면 봉 위에 붙인다."),
     entry("fill", T, "fill(a, b, label)", "a와 b 사이를 칠한다."),
+    entry("background", T, "background(c, label)", "c가 참인 봉의 배경을 칠한다."),
+    entry("bar_color", T, "bar_color(c, label)", "c가 참인 봉의 색을 바꾼다."),
+    entry("number", T, "number(c, x, label, at=\"above\")", "c가 참인 봉 위에 x 값을 숫자로 적는다. at=\"below\"면 봉 아래에 적는다."),
     entry("alert", T, "alert(c, label)", "막 끝난 봉에서 c가 참이면 label 이름으로 한 번 알려 준다. 앱이 열려 있을 때, 화면에 띄운 차트에서만 울린다."),
     entry("def", K, "def 이름(인수):", "함수를 만든다. 호출 자리에 펼쳐진다. 재귀는 막는다."),
     entry("return", K, "return 식", "함수의 값을 돌려준다. 함수 끝에 하나만 쓴다."),
@@ -206,6 +210,7 @@ const CONDITION_HINT: &str = "매매 함수라 지표에서는 쓸 수 없습니
 const TRADING_HINT: &str = "매매 함수라 지표에서는 쓸 수 없습니다. 이 줄을 지우고 `plot(값, \"이름\")`으로 그릴 값만 남기세요. 사고파는 시험은 백테스트에서 합니다.";
 const CHART_ONLY_HINT: &str = "차트 지표에서만 쓰는 재료라 백테스트에서는 계산할 수 없습니다.";
 const DRAW_HINT: &str = "차트에만 그리는 기능이라 백테스트에서는 쓸 수 없습니다. 지표 코드에서 쓰세요.";
+const SYMBOL_HINT: &str = "다른 종목의 값은 차트 지표에서만 읽습니다. 백테스트에서는 쓸 수 없으니 지표 코드에서 쓰세요.";
 const ALERT_HINT: &str = "알림은 화면에 띄운 차트의 지표에서만 울립니다. 백테스트는 지난 봉으로 시험하므로 쓸 수 없습니다. 지표 코드에서 쓰세요.";
 const RANK_HINT: &str = "모든 종목을 함께 보는 순위라 지표에서는 계산할 수 없습니다. `highest(x, n)`처럼 이 종목의 지난 봉과 견주세요.";
 
@@ -242,7 +247,7 @@ const INDICATOR_ENTRIES: &[Entry] = &[
     entry("ichimoku_span_b", F, "ichimoku_span_b(n=52)", "일목 선행스팬 B. 그 봉에서 계산한 값이고, 앞으로 옮겨 그리려면 plot에 shift=25를 쓴다."),
     entry("param", T, "param(default, lo, hi, step=, label=)", "차트 설정에서 바꿀 수 있는 숫자. 바꾼 값은 그 차트에만 적용한다."),
     entry("plot", T, "plot(x, label, shift=0, own_scale=False, color=)", "차트에 x를 선이나 막대로 그린다. x가 변수 하나면 label 없이 그 이름을 쓴다. shift는 그리는 자리를 앞(양수)이나 뒤(음수)로 옮기고, own_scale=True면 이 선만 눈금을 따로 쓰고, color=조건이면 조건에 따라 색을 바꾼다."),
-    entry("tf", F, "tf(period, x)", "상위 봉 주기(\"1D\"·\"1W\"·\"1M\"·\"1Q\"·\"1Y\")로 계산한 x. 안에서는 시가·고가·저가·종가·거래량·거래대금만 읽고, 끝난 상위 봉의 값만 상위 봉이 끝난 뒤 첫 봉부터 보인다."),
+    entry("tf", F, "tf(period, x)", "더 긴 봉 주기(\"1D\"·\"1W\"·\"1M\"·\"1Q\"·\"1Y\"나 분봉 \"3m\"·\"5m\"·\"10m\"·\"15m\"·\"30m\"·\"60m\")로 계산한 x. 안에서는 시가·고가·저가·종가·거래량·거래대금만 읽고, 끝난 긴 봉의 값만 긴 봉이 끝난 뒤 첫 봉부터 보인다. 분봉은 차트보다 길고 차트 분으로 나누어떨어지는 것만 읽는다."),
 ];
 
 impl Mode {
@@ -250,10 +255,10 @@ impl Mode {
         match self {
             Mode::Strategy => SeriesField::from_name(name).filter(|field| field.is_chart_only()).map(|_| CHART_ONLY_HINT).or_else(|| {
                 DrawFunction::from_name(name).map(|function| match function {
-                    DrawFunction::Mark | DrawFunction::Fill => DRAW_HINT,
                     DrawFunction::Alert => ALERT_HINT,
+                    DrawFunction::Mark | DrawFunction::Fill | DrawFunction::Background | DrawFunction::BarColor | DrawFunction::Number => DRAW_HINT,
                 })
-            }),
+            }).or_else(|| (name == crate::builtins::SYMBOL).then_some(SYMBOL_HINT)),
             Mode::Indicator => INDICATOR_UNAVAILABLE.iter().find(|u| u.name == name).map(|u| u.reason),
         }
     }
@@ -282,14 +287,14 @@ impl Mode {
     pub(crate) fn call_in_param_branch(self) -> &'static str {
         match self {
             Mode::Strategy => "`param`에 따라 갈리는 `if` 안에서는 전략 함수를 부를 수 없습니다. 값만 갈래마다 정하고 전략 함수는 `if` 밖에서 부르세요.",
-            Mode::Indicator => "`param`에 따라 갈리는 `if` 안에서는 `plot`·`mark`·`fill`·`alert`를 부를 수 없습니다. 값만 갈래마다 정하고 그리는 함수와 `alert`는 `if` 밖에서 부르세요.",
+            Mode::Indicator => "`param`에 따라 갈리는 `if` 안에서는 `plot`·`mark`·`fill`·`background`·`bar_color`·`number`·`alert`를 부를 수 없습니다. 값만 갈래마다 정하고 그리는 함수와 `alert`는 `if` 밖에서 부르세요.",
         }
     }
 
     pub(crate) fn call_in_bar_branch(self) -> &'static str {
         match self {
             Mode::Strategy => "봉마다 갈리는 `if` 안에서는 전략 함수를 부를 수 없습니다. 조건을 이름에 담아 `buy(when=조건)`처럼 넘기고, 선은 `plot(값 if 조건 else 다른값, \"이름\")`으로 `if` 밖에서 그리세요.",
-            Mode::Indicator => "봉마다 갈리는 `if` 안에서는 `plot`·`mark`·`fill`·`alert`를 부를 수 없습니다. 조건을 이름에 담아 `mark(조건, \"이름\")`, `plot(값 if 조건 else 다른값, \"이름\")`처럼 `if` 밖에서 부르세요.",
+            Mode::Indicator => "봉마다 갈리는 `if` 안에서는 `plot`·`mark`·`fill`·`background`·`bar_color`·`number`·`alert`를 부를 수 없습니다. 조건을 이름에 담아 `mark(조건, \"이름\")`, `plot(값 if 조건 else 다른값, \"이름\")`처럼 `if` 밖에서 부르세요.",
         }
     }
 
@@ -309,5 +314,5 @@ impl Mode {
 }
 
 pub fn every_language_name() -> impl Iterator<Item = &'static str> {
-    SeriesField::ALL.iter().map(|f| f.name()).chain(Builtin::all().map(Builtin::name)).chain(StrategyFunction::ALL.iter().map(|f| f.name())).chain([crate::builtins::PARAM, crate::builtins::SIZE_EQUAL, crate::builtins::TF, crate::builtins::SIZE_RISK, crate::builtins::SIZE_VOLATILITY]).chain(DrawFunction::ALL.iter().map(|f| f.name())).chain(crate::builtins::PRICE_AVERAGES.iter().map(|a| a.name)).chain(crate::builtins::bundle_only_names())
+    SeriesField::ALL.iter().map(|f| f.name()).chain(Builtin::all().map(Builtin::name)).chain(StrategyFunction::ALL.iter().map(|f| f.name())).chain([crate::builtins::PARAM, crate::builtins::SIZE_EQUAL, crate::builtins::TF, crate::builtins::SYMBOL, crate::builtins::SIZE_RISK, crate::builtins::SIZE_VOLATILITY]).chain(DrawFunction::ALL.iter().map(|f| f.name())).chain(crate::builtins::PRICE_AVERAGES.iter().map(|a| a.name)).chain(crate::builtins::bundle_only_names())
 }

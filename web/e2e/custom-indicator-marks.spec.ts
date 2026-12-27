@@ -1,6 +1,6 @@
-import type { Locator, Page } from "@playwright/test";
 import type { CustomIndicator } from "../src/api/generated/CustomIndicator";
 import { installChartProbe } from "./chart-probe";
+import { choose, painted } from "./custom-indicator-colors";
 import { cell, DEFAULT_LAYOUT_ID, expect, test, type Scenario } from "./harness";
 import { openGearDetail } from "./indicator-ui";
 
@@ -28,36 +28,6 @@ function openWith(scenario: Scenario): void {
     placement: {},
     windows: [{ id: "cell-0", link: null, kind: "chart", symbol: "005930", venue: "combined", period: "D", chartSettings }],
   });
-}
-
-const painted = (page: Page, hex: string, opacity: number) => page.evaluate(([color, alpha]) => {
-  const shot = window.chartProbe.chart.takeScreenshot(true, false);
-  const { data } = shot.getContext("2d")!.getImageData(0, 0, shot.width, shot.height);
-  const seen = new Map<number, number>();
-  for (let i = 0; i < data.length; i += 4) {
-    const key = (data[i]! << 16) | (data[i + 1]! << 8) | data[i + 2]!;
-    seen.set(key, (seen.get(key) ?? 0) + 1);
-  }
-  const ground = [...seen].sort((a, b) => b[1] - a[1])[0]![0];
-  const target = [16, 8, 0].map((shift, channel) => {
-    const under = (ground >> shift) & 255;
-    const over = parseInt(color.slice(1 + channel * 2, 3 + channel * 2), 16);
-    return under + (over - under) * alpha;
-  });
-  let count = 0;
-  for (const [key, pixels] of seen) if ([16, 8, 0].every((shift, channel) => Math.abs(((key >> shift) & 255) - target[channel]!) <= 2)) count += pixels;
-  return count;
-}, [hex, opacity] as const);
-
-async function choose(detail: Locator, section: string, open: string | null, label: string, swatch: RegExp): Promise<string> {
-  const region = detail.getByRole("region", { name: section, exact: true });
-  if (open) await region.getByRole("button", { name: open }).click();
-  const table = region.getByRole("group", { name: label, exact: true });
-  await table.locator(".color-table-head").click();
-  const cellButton = table.getByRole("button", { name: swatch });
-  const hex = (await cellButton.getAttribute("aria-label"))!.split(" ").at(-1)!;
-  await cellButton.click();
-  return hex;
 }
 
 test("코드로 그린 표시·채움·조건 색은 설정에서 고른 색으로 다시 그려지고 숨기면 사라진다", async ({ page, scenario }) => {

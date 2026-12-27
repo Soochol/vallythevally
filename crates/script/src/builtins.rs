@@ -1,3 +1,6 @@
+use std::collections::HashMap;
+use std::sync::LazyLock;
+
 use crate::graph::ExprId;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -320,7 +323,7 @@ const fn sig(builtin: Builtin, params: &'static [ParamSpec], returns: Returns) -
     Signature { name: builtin.name(), builtin, params, returns }
 }
 
-const SIGNATURES: [Signature; 73] = [
+static SIGNATURES: [Signature; 73] = [
     sig(Builtin::Sma, X_N, Returns::Series),
     sig(Builtin::Ema, X_N, Returns::Series),
     sig(Builtin::Wma, X_N, Returns::Series),
@@ -545,7 +548,8 @@ pub(crate) fn price_average(name: &str) -> Option<&'static PriceAverage> {
 }
 
 pub(crate) fn signature(name: &str) -> Option<&'static Signature> {
-    SIGNATURES.iter().find(|s| s.name == name)
+    static BY_NAME: LazyLock<HashMap<&str, &Signature>> = LazyLock::new(|| SIGNATURES.iter().map(|s| (s.name, s)).collect());
+    BY_NAME.get(name).copied()
 }
 
 pub(crate) fn shift_signature() -> &'static Signature {
@@ -553,7 +557,7 @@ pub(crate) fn shift_signature() -> &'static Signature {
 }
 
 pub fn can_be_renamed(name: &str) -> bool {
-    signature(name).is_some_and(|s| s.builtin.yields_to_user()) || DrawFunction::from_name(name).is_some() || SeriesField::from_name(name).is_some_and(SeriesField::is_chart_only) || bundle_only_names().any(|held| held == name) || price_average(name).is_some()
+    name == SYMBOL || signature(name).is_some_and(|s| s.builtin.yields_to_user()) || DrawFunction::from_name(name).is_some() || SeriesField::from_name(name).is_some_and(SeriesField::is_chart_only) || bundle_only_names().any(|held| held == name) || price_average(name).is_some()
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -568,16 +572,22 @@ pub(crate) struct Operands {
 pub enum DrawFunction {
     Mark,
     Fill,
+    Background,
+    BarColor,
+    Number,
     Alert,
 }
 
 impl DrawFunction {
-    pub const ALL: [DrawFunction; 3] = [DrawFunction::Mark, DrawFunction::Fill, DrawFunction::Alert];
+    pub const ALL: [DrawFunction; 6] = [DrawFunction::Mark, DrawFunction::Fill, DrawFunction::Background, DrawFunction::BarColor, DrawFunction::Number, DrawFunction::Alert];
 
     pub fn name(self) -> &'static str {
         match self {
             DrawFunction::Mark => "mark",
             DrawFunction::Fill => "fill",
+            DrawFunction::Background => "background",
+            DrawFunction::BarColor => "bar_color",
+            DrawFunction::Number => "number",
             DrawFunction::Alert => "alert",
         }
     }
@@ -586,6 +596,9 @@ impl DrawFunction {
         match name {
             "mark" => Some(DrawFunction::Mark),
             "fill" => Some(DrawFunction::Fill),
+            "background" => Some(DrawFunction::Background),
+            "bar_color" => Some(DrawFunction::BarColor),
+            "number" => Some(DrawFunction::Number),
             "alert" => Some(DrawFunction::Alert),
             _ => None,
         }
@@ -595,14 +608,15 @@ impl DrawFunction {
         match self {
             DrawFunction::Mark => &["c", "label", "at"],
             DrawFunction::Fill => &["a", "b", "label"],
-            DrawFunction::Alert => &["c", "label"],
+            DrawFunction::Background | DrawFunction::BarColor | DrawFunction::Alert => &["c", "label"],
+            DrawFunction::Number => &["c", "x", "label", "at"],
         }
     }
 
     pub(crate) fn positional(self) -> usize {
         match self {
-            DrawFunction::Mark | DrawFunction::Alert => 2,
-            DrawFunction::Fill => 3,
+            DrawFunction::Mark | DrawFunction::Background | DrawFunction::BarColor | DrawFunction::Alert => 2,
+            DrawFunction::Fill | DrawFunction::Number => 3,
         }
     }
 }
@@ -611,6 +625,7 @@ pub(crate) const BLOCKED_CALLS: [&str; 13] = ["open", "eval", "exec", "compile",
 
 
 pub(crate) const TF: &str = "tf";
+pub(crate) const SYMBOL: &str = "symbol";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum StrategyFunction {

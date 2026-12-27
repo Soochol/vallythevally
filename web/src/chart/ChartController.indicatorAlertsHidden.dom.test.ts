@@ -31,6 +31,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", () => new Promise(() => {}));
   defineIndicator("golden", "alert(close > 100, \"골든\")\n");
   defineIndicator("market", "alert(kospi > 100, \"지수\")\n");
+  defineIndicator("peer", "alert(symbol(\"000660\", close) > 100, \"상대\")\n");
   defineIndicator("plain", "plot(close)\n");
 });
 
@@ -43,6 +44,7 @@ const LOW = 90;
 const HIGH = 110;
 const STOCK = "005930";
 const KOSPI = "IDX:001";
+const PEER = "000660";
 const bar = (index: number, close: number): Bar => barAt("1m", index, close);
 const bars = (count: number, close: number): Bar[] => Array.from({ length: count }, (_, i) => bar(i, close));
 
@@ -75,7 +77,7 @@ function screen(live?: LiveIndexSource) {
     asked,
     run,
     async open(symbol: string, configs: IndicatorConfig[]) {
-      for (const code of [STOCK, KOSPI]) {
+      for (const code of [STOCK, KOSPI, PEER]) {
         closed.set(code, bars(20, LOW));
         current.set(code, bar(20, LOW));
       }
@@ -110,6 +112,18 @@ describe("숨은 탭에서 조회로 받는 차트", () => {
     await shown.finish(STOCK, bar(20, HIGH));
     await shown.run(30_000);
     expect(shown.chart.hitTimes()).toEqual([bar(20, HIGH).t]);
+  });
+
+  test("알림이 읽는 다른 종목의 봉도 이어 받아 그 값으로 판단한다", async () => {
+    const shown = screen();
+    await shown.open(STOCK, [indicator("peer")]);
+    shown.hide();
+    shown.trade(PEER, bar(20, HIGH));
+    await shown.run(20_000);
+    await shown.finish(PEER, bar(20, HIGH));
+    await shown.finish(STOCK, bar(20, LOW));
+    await shown.run(30_000);
+    expect(shown.chart.hitTimes()).toEqual([bar(20, LOW).t]);
   });
 
   test.each([

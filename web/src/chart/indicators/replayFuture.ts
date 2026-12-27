@@ -15,8 +15,8 @@ import {
   isTechnical,
   type PlotLineId,
 } from "./kinds";
-import { type ChartMaterial, type MaterialColumns, materialsIn, materialsUsedBy } from "./materials";
-import type { Columns, EngineRequest, FromWorker, OutputId, Point } from "./protocol";
+import { type ChartMaterial, type MaterialColumns, materialsIn, materialsUsedBy, readCodes } from "./materials";
+import type { Columns, EngineRequest, Frames, FromWorker, OutputId, Point } from "./protocol";
 
 export interface ReplayFutureIndicatorState {
   readonly fullBars: readonly Bar[];
@@ -64,7 +64,7 @@ export interface ReplayFutureHost<
   readonly shownEntries: () => Iterable<TShown>;
   readonly shownById: (id: string) => TShown | undefined;
   readonly materialsOf: (names: readonly ChartMaterial[], bars: readonly Bar[]) => MaterialColumns;
-  readonly framesOf: (configs: readonly IndicatorConfig[]) => Record<string, Columns>;
+  readonly framesOf: (configs: readonly IndicatorConfig[]) => Frames;
   readonly guard: (draw: () => void) => void;
   readonly redrawLine: (line: TLine) => void;
   readonly redrawCloud: (shown: TShown) => void;
@@ -82,7 +82,7 @@ export function engineRequest({ id, spec }: IndicatorConfig): EngineRequest {
   if (!isCustom(spec) || !spec.definition) return { id, spec: JSON.stringify(spec) };
   const lines = customOutputs(spec.definition);
   const alerts = alertOutputs(spec.definition);
-  return { id, script: { source: spec.definition.source, params: Object.fromEntries(customParams(spec).map(({ key, value }) => [key, value])), materials: materialsIn(spec.definition.series), lines, alerts } };
+  return { id, script: { source: spec.definition.source, params: Object.fromEntries(customParams(spec).map(({ key, value }) => [key, value])), materials: materialsIn(spec.definition.series), reads: readCodes(spec), lines, alerts } };
 }
 
 export function columnsOf(bars: readonly Bar[]): Columns {
@@ -98,8 +98,8 @@ export function columnsOf(bars: readonly Bar[]): Columns {
   };
 }
 
-export const transferOf = (cols: Columns, materials: MaterialColumns = {}, frames: Record<string, Columns> = {}) =>
-  [cols, materials, ...Object.values(frames)].flatMap((group): Float64Array[] => Object.values(group)).map((column) => column.buffer);
+export const transferOf = (cols: Columns, materials: MaterialColumns = {}, frames: Frames = {}) =>
+  [cols, materials, ...Object.values(frames)].flatMap((group) => Object.values(group).filter((column) => column instanceof Float64Array)).map((column) => column.buffer);
 
 export function firstAtOrAfter(bars: readonly { readonly t: UnixSeconds }[], t: UnixSeconds): number {
   let lo = 0;
@@ -168,14 +168,12 @@ export function mergeReplayFuturePoints(
   return keptKnown.length === 0 ? tail : [...keptKnown, ...tail];
 }
 
-function sameBarListValues(a: readonly Bar[], b: readonly Bar[]): boolean {
+export const sameBar = (x: Bar, y: Bar): boolean => x.t === y.t && x.o === y.o && x.h === y.h && x.l === y.l && x.c === y.c && x.v === y.v && x.a === y.a;
+
+export function sameBarListValues(a: readonly Bar[], b: readonly Bar[]): boolean {
   if (a === b) return true;
   if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) {
-    const x = a[i]!;
-    const y = b[i]!;
-    if (x.t !== y.t || x.o !== y.o || x.h !== y.h || x.l !== y.l || x.c !== y.c || x.v !== y.v || x.a !== y.a) return false;
-  }
+  for (let i = 0; i < a.length; i++) if (!sameBar(a[i]!, b[i]!)) return false;
   return true;
 }
 

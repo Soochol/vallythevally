@@ -1,6 +1,7 @@
 import { Fragment, type ReactNode, useEffect, useId, useRef, useState } from "react";
-import { coloredByValue, customParams, isCustom, plotStyleOf, type CustomParam, type CustomPlotStyle, type CustomView } from "../../chart/indicators/custom";
+import { coloredByValue, customParams, isCustom, paintColor, plotStyleOf, type CustomParam, type CustomPlotStyle, type CustomView } from "../../chart/indicators/custom";
 import { defaultPlotColor } from "../../chart/indicators/customResolve";
+import type { IndicatorColor } from "../../chart/indicators/kinds";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { useIsVisitor } from "../../stores/persist";
 import { Switch } from "../ui/Switch";
@@ -141,7 +142,16 @@ function CustomLine({ cellId, config, plot, slot }: { cellId: WindowId; config: 
   );
 }
 
-function CustomShape({ cellId, config, kind, label, follow }: { cellId: WindowId; config: IndicatorConfig; kind: "표시" | "채움"; label: string; follow: string }) {
+interface CustomShapeProps {
+  readonly cellId: WindowId;
+  readonly config: IndicatorConfig;
+  readonly kind: "표시" | "채움" | "배경" | "봉 색" | "숫자";
+  readonly label: string;
+  readonly follow: string;
+  readonly ownColor?: IndicatorColor;
+}
+
+function CustomShape({ cellId, config, kind, label, follow, ownColor }: CustomShapeProps) {
   const ids = useId();
   const more = useColorMore();
   const chosen: CustomPlotStyle = plotStyleOf(config.style.plots, label) ?? {};
@@ -150,6 +160,7 @@ function CustomShape({ cellId, config, kind, label, follow }: { cellId: WindowId
     useLayoutStore.getState().updateIndicator(cellId, config.id, { style: { ...config.style, plots: { ...config.style.plots, [label]: next } } });
   const { color: _color, ...uncolored } = chosen;
   const { view: _view, ...visible } = chosen;
+  const color = chosen.color ?? ownColor;
 
   return (
     <section aria-labelledby={ids} className="ind-form-sec">
@@ -157,17 +168,17 @@ function CustomShape({ cellId, config, kind, label, follow }: { cellId: WindowId
       <Row label="보기">
         <Segmented label={`${label} 보기`} mode="pressed" variant="plain" size="xs" options={SHOWN} value={hidden ? "hidden" : "shown"} onChange={(next) => patch(next === "hidden" ? { ...chosen, view: "hidden" } : visible)} />
       </Row>
-      {!hidden && (
+      {!hidden && (ownColor === undefined || chosen.color !== undefined) && (
         <Row label="색">
           <button type="button" className="ia-more" onClick={() => patch(chosen.color === undefined ? { ...chosen, color: defaultPlotColor(0) } : uncolored)}>
             {chosen.color !== undefined ? follow : "한 가지 색 고르기"}
           </button>
         </Row>
       )}
-      {!hidden && chosen.color !== undefined && (
+      {!hidden && color !== undefined && (
         <ColorTable
           label={`${label} 색`}
-          value={chosen.color}
+          value={color}
           theme={DASHED_INDICATOR_SWATCHES}
           legacyTheme={LEGACY_INDICATOR_SWATCHES}
           more={more}
@@ -214,6 +225,8 @@ export function CustomSettings({ cellId, configId, field = null, renderParam }: 
       {definition.plots.map((plot, slot) => <CustomLine key={plot.label} cellId={cellId} config={config} plot={plot} slot={slot} />)}
       {definition.marks.map(({ label }) => <CustomShape key={label} cellId={cellId} config={config} kind="표시" label={label} follow="글자 색 따르기" />)}
       {definition.fills.map(({ label }) => <CustomShape key={label} cellId={cellId} config={config} kind="채움" label={label} follow="오름·내림 색 따르기" />)}
+      {definition.paints.map((paint) => <CustomShape key={paint.label} cellId={cellId} config={config} kind={paint.kind === "background" ? "배경" : "봉 색"} label={paint.label} follow="처음 색으로" ownColor={paintColor(definition.paints, paint)} />)}
+      {definition.numbers.map(({ label }) => <CustomShape key={label} cellId={cellId} config={config} kind="숫자" label={label} follow="글자 색 따르기" />)}
       {definition.plots.length + definition.fills.length > 0 && (
         <section aria-label="그리는 자리" className="ind-form-sec">
           <Row label="그리는 자리">

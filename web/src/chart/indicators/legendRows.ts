@@ -123,7 +123,7 @@ const isPhoneLegend = (): boolean =>
   typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia(PHONE_LEGEND_QUERY).matches;
 
 const isGroupable = (row: IndicatorRow): row is IndicatorRow & { readonly group: NonNullable<IndicatorRow["group"]> } =>
-  row.panel === null && row.group !== undefined && row.state !== "spec" && row.state !== "calc";
+  row.panel === null && row.group !== undefined && row.state !== "spec" && row.state !== "calc" && row.state !== "refused";
 
 export function partitionPriceRows(rows: readonly IndicatorRow[]): PriceLegendItem[] {
   const counts = new Map<string, number>();
@@ -289,6 +289,7 @@ export class IndicatorLegend {
     readonly id: string;
     readonly name: string;
     readonly state: IndicatorRow["state"];
+    readonly reason: string | undefined;
     readonly hasDetail: boolean;
     readonly groupKey: string;
     readonly groupLabel: string;
@@ -725,6 +726,7 @@ export class IndicatorLegend {
       id: row.id,
       name: row.name,
       state: row.state,
+      reason: row.reason,
       hasDetail: Boolean(row.detail),
       groupKey: grouped ? row.group?.key ?? "" : "",
       groupLabel: grouped ? row.group?.label ?? "" : "",
@@ -742,6 +744,7 @@ export class IndicatorLegend {
           before.id !== next.id
           || before.name !== next.name
           || before.state !== next.state
+          || before.reason !== next.reason
           || before.hasDetail !== next.hasDetail
           || before.groupKey !== next.groupKey
           || before.groupLabel !== next.groupLabel
@@ -858,7 +861,7 @@ export class IndicatorLegend {
     add.hidden = true;
     if (interactive) add.addEventListener("click", () => this.onCommand(id, "addLine", add));
     const values = valuesBox();
-    const badge = el("span", "flex-none rounded-s bg-raised px-1 text-xs text-text-3");
+    const badge = el("span", "max-w-[48ch] flex-none truncate rounded-s bg-raised px-1 text-xs text-text-3");
     const axis = el("button", "ui-chip indicator-axis-pill flex-none");
     axis.type = "button";
     axis.dataset.size = "xs";
@@ -1060,16 +1063,19 @@ export class IndicatorLegend {
     if (phone) showIcon(r.toggle, off ? "eyeOff" : "eye", () => iconMarkup(off ? "eyeOff" : "eye"));
     else showIcon(r.toggle, off ? "off" : "eye-glyph", () => glyphMarkup(off ? "off" : "eye", 14));
 
+    const badge = row.reason ?? (row.state === "spec" || row.state === "calc" ? indicatorErrorText(row.state) : "");
+    if (stateChanged || r.lastBadge !== badge) {
+      r.lastBadge = badge;
+      r.badge.textContent = badge;
+      r.badge.title = row.reason ?? "";
+      r.badge.hidden = badge === "";
+      r.labelsDirty = true;
+    }
+
     if (stateChanged) {
       r.lastState = row.state;
       const dim = row.state !== "ok" && row.state !== "pending";
       r.root.classList.toggle("opacity-60", dim);
-      const badge = row.state === "spec" || row.state === "calc" ? indicatorErrorText(row.state) : "";
-      if (r.lastBadge !== badge) {
-        r.lastBadge = badge;
-        r.badge.textContent = badge;
-      }
-      r.badge.hidden = badge === "";
       const hidden = row.state === "hidden";
       if (hidden) delete r.toggle.dataset.fade;
       else r.toggle.dataset.fade = "";

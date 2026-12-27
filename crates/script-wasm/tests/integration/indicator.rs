@@ -1,6 +1,6 @@
 use script::builtins::SeriesField;
 use script::calendar::ChartBase;
-use script::stream::{Bar, Materials};
+use script::stream::{Bar, ChartFrame, Materials};
 use script_wasm::indicator::{Columns, Run, Trace, chart_base, chart_frames, material_columns, material_fields};
 use script_wasm::service;
 use serde_json::{Value, json};
@@ -141,7 +141,7 @@ fn the_indicator_catalog_offers_materials_and_functions_and_says_why_the_rest_ar
 fn completion_and_description_stay_inside_what_an_indicator_may_use() {
     let source = "base = sma(close, 5)\ndef bend(x):\n    return x\n";
     let complete = |prefix: &str| names(&service::complete_indicator(source, prefix));
-    assert_eq!(complete("b"), ["base", "bend", "bb", "beta", "body", "bb_mid", "bb_lower", "bb_upper", "bid_total", "buy_ratio", "bars_since", "bid_total_won"]);
+    assert_eq!(complete("b"), ["base", "bend", "bb", "beta", "body", "bb_mid", "bb_lower", "bb_upper", "bar_color", "bid_total", "buy_ratio", "background", "bars_since", "bid_total_won"]);
     assert_eq!(complete("market"), Vec::<String>::new());
     assert_eq!(complete("pl"), ["plot"]);
     assert!(service::describe_indicator(source, "buy").is_null());
@@ -206,16 +206,50 @@ fn longer_bars_arrive_column_by_column_and_the_base_period_decides_what_is_finis
     let day = |d: f64| d * 86_400.0;
     let periods = vec!["1D".to_string()];
     let flat = [day(1.0), day(2.0), 1.0, 2.0, 1.0, 2.0, 1.0, 2.0, 7.0, 8.0, 1.0, 1.0, f64::NAN, f64::NAN];
-    let frames = chart_frames(&periods, &[2], &flat).unwrap();
-    assert_eq!(frames[0].bars.iter().map(|b| b.close).collect::<Vec<_>>(), [7.0, 8.0]);
+    let frames = chart_frames(&periods, &[2], &flat, &[0]).unwrap();
+    let ChartFrame::Period { bars: held, .. } = &frames[0] else { panic!("{frames:?}") };
+    assert_eq!(held.iter().map(|b| b.close).collect::<Vec<_>>(), [7.0, 8.0]);
     let t = [day(1.0), day(2.0), day(3.0)];
     let ones = [1.0; 3];
     let columns = Columns { t: &t, open: &ones, high: &ones, low: &ones, close: &ones, volume: &ones, value: &ones, materials: &[] };
     let run = Run::new("plot(tf(\"1D\", close), \"p\")\n", &[], &[], &columns, chart_base("1m").unwrap(), frames).unwrap();
     assert_eq!(json!(line(&run, 0)), json!([null, 7.0, 8.0]));
-    assert!(chart_frames(&periods, &[2], &flat[..13]).is_err());
-    assert!(chart_frames(&["2D".to_string()], &[0], &[]).is_err());
+    assert!(chart_frames(&periods, &[2], &flat[..13], &[0]).is_err());
+    assert!(chart_frames(&["2D".to_string()], &[0], &[], &[0]).is_err());
+    assert!(chart_frames(&periods, &[2], &flat, &[]).is_err());
+    assert!(chart_frames(&periods, &[2], &flat, &[1]).unwrap_err().contains("다른 종목"));
     assert!(chart_base("x").is_err());
+}
+
+#[test]
+fn minute_bars_and_other_stocks_arrive_by_their_codes_and_the_other_stock_advances() {
+    let codes = vec!["15m".to_string(), "005930".to_string()];
+    let flat = [0.0, 1.0, 1.0, 1.0, 5.0, 1.0, f64::NAN, 900.0, 960.0, 1.0, 2.0, 1.0, 2.0, 1.0, 2.0, 70.0, 71.0, 1.0, 1.0, f64::NAN, f64::NAN];
+    let frames = chart_frames(&codes, &[1, 2], &flat, &[0, 1]).unwrap();
+    assert!(matches!(&frames[..], [ChartFrame::Period { .. }, ChartFrame::Symbol { forming: true, .. }]), "{frames:?}");
+    let t = [900.0, 960.0, 1020.0];
+    let ones = [1.0; 3];
+    let columns = Columns { t: &t, open: &ones, high: &ones, low: &ones, close: &ones, volume: &ones, value: &ones, materials: &[] };
+    let mut run = Run::new("plot(tf(\"15m\", close), \"a\")\nplot(symbol(\"005930\", close), \"b\")\n", &[], &[], &columns, chart_base("1m").unwrap(), frames).unwrap();
+    assert_eq!((json!(line(&run, 0)), json!(line(&run, 1))), (json!([5.0, 5.0, 5.0]), json!([70.0, 71.0, null])));
+    let peer = |t: f64, close: f64| Bar { t, open: close, high: close, low: close, close, volume: 1.0, value: f64::NAN, materials: Materials::default() };
+    run.advance_symbol("005930", peer(1080.0, 73.0), false).unwrap();
+    let forming = Bar { t: 1080.0, ..peer(1080.0, 1.0) };
+    assert_eq!(run.preview(forming).unwrap(), [5.0, 73.0]);
+    assert!(run.advance_symbol("005930", peer(900.0, 1.0), true).unwrap_err().contains("오름차순"));
+    assert!(run.advance_symbol("삼성전자", peer(1140.0, 1.0), true).unwrap_err().contains("삼성전자"));
+    let refused = Run::new("plot(tf(\"5m\", close), \"a\")\n", &[], &[], &columns, chart_base("3m").unwrap(), Vec::new()).err().unwrap();
+    assert!(refused.contains("5분봉은 3분봉 차트"), "{refused}");
+}
+
+#[test]
+fn the_analysis_names_the_other_stocks_the_paints_and_the_numbers() {
+    let analysis = service::analyze_indicator("background(close > open, \"g\")\nbar_color(tf(\"15m\", close) > open, \"c\")\nnumber(symbol(\"005930\", close) > close, close, \"n\", at=\"below\")\n");
+    assert_eq!(analysis["ok"], json!(true), "{analysis}");
+    let indicator = &analysis["indicator"];
+    assert_eq!((indicator["symbols"].clone(), indicator["frames"].clone(), indicator["place"].clone()), (json!(["005930"]), json!(["15m"]), json!("price")));
+    assert_eq!(indicator["paints"], json!([{"label": "g", "kind": "background", "at": {"line": 1, "col": 1, "endLine": 1, "endCol": 30}}, {"label": "c", "kind": "bar_color", "at": {"line": 2, "col": 1, "endLine": 2, "endCol": 40}}]));
+    assert_eq!((indicator["numbers"][0]["label"].clone(), indicator["numbers"][0]["side"].clone()), (json!("n"), json!("below")));
 }
 
 #[test]

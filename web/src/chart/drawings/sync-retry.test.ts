@@ -4,6 +4,7 @@ import { retryDelay, shouldRetry } from "../../api/retry";
 import { useServerClock } from "../../api/serverClock";
 import type { LayoutReceipt } from "../../persist/layoutReceipt";
 import { usePersistStore } from "../../stores/persist";
+import { onlyDrawingRequests } from "../../test/drawingFetch";
 import { DrawingSync } from "./sync";
 import type { Drawing, DrawingBody } from "./types";
 
@@ -47,7 +48,7 @@ function setup(fetcher: typeof fetch) {
   vi.stubGlobal("navigator", { locks: { request: (_name: string, work: () => unknown) => Promise.resolve().then(work) } });
   vi.stubGlobal("window", new EventTarget());
   vi.stubGlobal("document", new EventTarget());
-  vi.stubGlobal("fetch", fetcher);
+  vi.stubGlobal("fetch", onlyDrawingRequests(fetcher));
   usePersistStore.getState().setPhase({ kind: "ready" });
   const client = new QueryClient({
     defaultOptions: {

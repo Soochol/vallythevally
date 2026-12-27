@@ -59,6 +59,8 @@ export const INDEX_SYMBOLS = [["kospi", "IDX:001"], ["kosdaq", "IDX:101"]] as co
 
 export const materialsOf = (spec: IndicatorSpec): ChartMaterial[] => (isCustom(spec) && spec.definition ? materialsIn(spec.definition.series) : []);
 
+export const readCodes = (spec: IndicatorSpec): string[] => (isCustom(spec) && spec.definition ? [...spec.definition.frames, ...spec.definition.symbols] : []);
+
 export const usesFamily = (spec: IndicatorSpec, family: MaterialFamily): boolean => materialsOf(spec).some((name) => FAMILY_OF.get(name) === family);
 
 export const usesProgramShare = (spec: IndicatorSpec): boolean => materialsOf(spec).includes("program_share");
@@ -69,7 +71,7 @@ export const materialsUsedBy = (configs: readonly { readonly visible: boolean; r
 export const isFeedMaterial = (name: ChartMaterial): name is FeedMaterial => ["index", "vi", "session"].includes(familyOf(name));
 
 export const readsFeeds = ({ visible, spec }: { readonly visible: boolean; readonly spec: IndicatorSpec }): boolean =>
-  visible && isCustom(spec) && spec.definition !== null && (spec.definition.frames.length > 0 || materialsOf(spec).some(isFeedMaterial));
+  visible && (readCodes(spec).length > 0 || materialsOf(spec).some(isFeedMaterial));
 
 export function netOfDayTotals(totals: ReadonlyMap<UnixSeconds, number>): Map<UnixSeconds, number> {
   let day = Number.NaN;

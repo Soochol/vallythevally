@@ -7,8 +7,9 @@ import { barClosesAt, barEndsAt } from "../../lib/barClose";
 import type { ShownVenue } from "../../lib/venue";
 import type { IndicatorConfig } from "../settings";
 import { isCustom } from "./custom";
-import { INDEX_SYMBOLS, materialsOf } from "./materials";
+import { INDEX_SYMBOLS, materialsOf, readCodes } from "./materials";
 import type { AlertedIndicator } from "./protocol";
+import { readKey } from "./readKey";
 
 export const ALERT_NOTICED_LATE_MS = 45_000;
 export const ALERT_VALUE_LATE_MS = 90_000;
@@ -52,7 +53,9 @@ export function seriesReadByAlerts(configs: readonly IndicatorConfig[], charted:
   const alerting = configs.filter(alertsOn);
   if (alerting.length === 0) return [];
   const read = new Set(alerting.flatMap(({ spec }) => materialsOf(spec)));
-  return [charted, ...INDEX_SYMBOLS.filter(([name]) => read.has(name)).map(([, symbol]) => ({ symbol, venue: null, period: charted.period }))];
+  const indexes = INDEX_SYMBOLS.filter(([name]) => read.has(name)).map(([, symbol]) => ({ symbol, venue: null, period: charted.period }));
+  const codes = new Set(alerting.flatMap(({ spec }) => readCodes(spec)));
+  return [charted, ...indexes, ...[...codes].flatMap((code) => readKey(code, charted, (period) => ({ ...charted, period })) ?? [])];
 }
 
 function computationsOf(configs: readonly IndicatorConfig[]): Computations {

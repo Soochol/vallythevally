@@ -85,7 +85,7 @@ import { isHistoryTailChange } from "./indicators/sync";
 import { Legend, legendParts } from "./legend";
 import { samePriceLine } from "./priceLine";
 import { expectedPriceOverride, lastDataOf, type LastPriceOverride } from "./lastPriceTag";
-import { addMainSeries, applyMainColors, type MainSeries, priceFormat, setMainData, updateMainBar } from "./series";
+import { addMainSeries, applyMainColors, type BarColors, type MainSeries, priceFormat, repainted, setMainData, updateMainBar } from "./series";
 import { type PriceScale, shownScale } from "./settings";
 import { composeSnapshot, snapshotFileName } from "./snapshot";
 import type { ThemeTokens } from "./theme";
@@ -453,6 +453,7 @@ export class ChartController {
         priceAxisGeometry: () => this.axisSizer.priceAxisGeometry(),
         requestFrame: () => this.legendScheduler.requestLegendSources("indicators"),
         guard: (draw) => this.viewport.silently(draw),
+        paintBars: (colors) => this.paintBars(colors),
         preserve: (draw) => this.viewport.keep(() => this.chart.batchData(draw)),
         axisFormatted: (pane) => this.axisLabels.record(pane),
         axisCoordinates: (pane) => this.axisLabels.lastCoordinates(pane),
@@ -736,6 +737,7 @@ export class ChartController {
         this.lastSubError = null;
         this.legend.setNotice(null);
         this.savedMode.reset();
+        this.main.painted = undefined;
         this.setBars([], true);
         this.indicators.clear();
         this.onStatus({ kind: "loading" });
@@ -1352,6 +1354,7 @@ export class ChartController {
       this.matchedDayCoordinator.detach(replaced.api);
       replaced.api.detachPrimitive(this.tickReplayOverlay);
       this.main = addMainSeries(this.chart, this.view?.settings.style ?? "candle", this.tokens, isIndex, this.axisSizer.lastPriceHost, this.axisSizer.priceAxisGeometry());
+      this.main.painted = replaced.painted;
       this.dayLevels.reattach(this.main.api);
       this.chart.removeSeries(replaced.api);
       this.indicators.attachMainSeries(this.main.api);
@@ -1362,6 +1365,21 @@ export class ChartController {
       this.extensions.forEach((ext) => ext.reattach());
       this.notifyDrawingTargets();
       this.setBars(this.bars, this.barsOwned);
+    });
+  }
+
+  private paintBars(colors: BarColors): void {
+    const before = this.main.painted;
+    if (colors === before) return;
+    this.main.painted = colors;
+    if (this.main.style !== "candle" && this.main.style !== "bar") return;
+    const changed = repainted(before, colors).filter((t) => !this.pendingDraw.has(t));
+    if (changed.length === 0) return;
+    const last = this.bars.at(-1);
+    const dimAfterT = this.tickReplay.dimAfterT();
+    this.viewport.silently(() => {
+      if (last && changed.length === 1 && changed[0] === last.t) updateMainBar(this.main, last, this.tokens, dimAfterT);
+      else setMainData(this.main, this.bars, this.tokens, dimAfterT);
     });
   }
 

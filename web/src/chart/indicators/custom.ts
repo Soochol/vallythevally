@@ -1,5 +1,5 @@
 import { customNameOf, customParamKey, type CustomDefinition } from "../../lib/customDefinition";
-import type { ScriptParamSpec, ScriptPlotSpec } from "../../wasm/script/script.js";
+import type { ScriptPaintSpec, ScriptParamSpec, ScriptPlotSpec } from "../../wasm/script/script.js";
 import type { IndicatorColor, IndicatorSpec } from "./kinds";
 import type { AlertColumn, OutputLine } from "./protocol";
 
@@ -66,7 +66,19 @@ export function customLineIds(spec: CustomSpec): CustomLineId[] {
   return spec.definition?.plots.map((plot) => customLineId(plot.label)) ?? [];
 }
 
-export function customOutputs({ plots, marks, fills }: Pick<CustomDefinition, "plots" | "marks" | "fills">): OutputLine[] {
+export const drawsBesideLines = ({ marks, fills, paints, numbers }: CustomDefinition): boolean => marks.length + fills.length + paints.length + numbers.length > 0;
+
+const PAINT_DEFAULTS: Record<ScriptPaintSpec["kind"], readonly IndicatorColor[]> = {
+  background: ["ind-6", "ind-7", "ind-3", "ind-1"],
+  bar_color: ["ind-2", "ind-4", "ind-8", "ind-5"],
+};
+
+export function paintColor(paints: readonly ScriptPaintSpec[], { label, kind }: ScriptPaintSpec): IndicatorColor {
+  const colors = PAINT_DEFAULTS[kind];
+  return colors[Math.max(0, paints.filter((paint) => paint.kind === kind).findIndex((paint) => paint.label === label)) % colors.length]!;
+}
+
+export function customOutputs({ plots, marks, fills, paints, numbers }: Pick<CustomDefinition, "plots" | "marks" | "fills" | "paints" | "numbers">): OutputLine[] {
   let column = plots.length;
   const lines: OutputLine[] = plots.map((plot, i) => ({ id: customLineId(plot.label), shift: plot.shift, candle: plot.tone === "candle", column: i, color: plot.colored ? column++ : null }));
   const unshifted = (id: OutputLine["id"]) => lines.push({ id, shift: 0, candle: false, column: column++, color: null });
@@ -75,10 +87,12 @@ export function customOutputs({ plots, marks, fills }: Pick<CustomDefinition, "p
     unshifted(`fill:${label}:a`);
     unshifted(`fill:${label}:b`);
   }
+  for (const { label, kind } of paints) unshifted(`${kind}:${label}`);
+  for (const { label } of numbers) lines.push({ id: `number:${label}`, shift: 0, candle: false, column: column++, color: column++ });
   return lines;
 }
 
-export function alertOutputs(definition: Pick<CustomDefinition, "plots" | "marks" | "fills" | "alerts">): AlertColumn[] {
+export function alertOutputs(definition: Pick<CustomDefinition, "plots" | "marks" | "fills" | "paints" | "numbers" | "alerts">): AlertColumn[] {
   const drawn = customOutputs(definition).reduce((columns, line) => columns + (line.color === null ? 1 : 2), 0);
   return definition.alerts.map(({ label }, i) => ({ label, column: drawn + i }));
 }

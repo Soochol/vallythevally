@@ -61,7 +61,7 @@ fn mistakes_in_drawing_calls_are_refused_with_the_reason() {
         ("mark(close > 0, \" \")\n", "이름이 비었습니다"),
         ("fill(close > 0, close, \"f\")\n", "`fill`의 `a`는 숫자"),
         ("plot(close, \"a\", color=close)\n", "`plot`의 `color`는 참거짓"),
-        ("plot(close, \"a\")\nmark(close > 0, \"a\")\n", "`plot`·`mark`·`fill`은 서로 다른 이름"),
+        ("plot(close, \"a\")\nmark(close > 0, \"a\")\n", "`plot`·`mark`·`fill`·`background`·`bar_color`·`number`는 서로 다른 이름"),
         ("mark(close > 0, \"a\")\nfill(high, low, \"a\")\n", "서로 다른 이름"),
         ("fill(high, low, \"a\")\nplot(close, \"a\")\n", "서로 다른 이름"),
         ("mark(close > 0, \"a\")\nmark(close > 1, \"a\")\n", "표시마다 다른 이름"),
@@ -136,7 +136,7 @@ fn an_alert_needs_a_condition_and_a_name_of_its_own_among_alerts() {
         ("x = alert(close > 0, \"a\")\nplot(close, \"c\")\n", "한 줄에 따로"),
         ("def f(x):\n    alert(x > 0, \"a\")\n    return x\nplot(close, \"c\")\n", "바깥에서 부르세요"),
         ("n = param(1, 0, 2)\nif n > 1:\n    alert(close > 0, \"a\")\nplot(close, \"c\")\n", "`alert`는 `if` 밖에서"),
-        ("if close > open:\n    alert(close > open, \"a\")\n", "`plot`·`mark`·`fill`·`alert`를 부를 수 없습니다"),
+        ("if close > open:\n    alert(close > open, \"a\")\n", "`number`·`alert`를 부를 수 없습니다"),
     ] {
         let message = refused(source);
         assert!(message.contains(needle), "{source}: {message}");

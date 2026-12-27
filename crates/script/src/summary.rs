@@ -1,7 +1,7 @@
 use crate::ast::{BinaryOp, CompareOp};
 use crate::builtins::{Builtin, SeriesField};
-use crate::graph::{ExprId, Graph, Node, number_text};
-use crate::indicator::{Indicator, MarkAt};
+use crate::graph::{ExprId, Feed, Graph, Node, number_text};
+use crate::indicator::{Indicator, MarkAt, PaintKind};
 use crate::limits;
 use josa::{particle, toward};
 use crate::program::{Action, FillAt, Holdout, Param, Period, Program, Sizing};
@@ -114,8 +114,10 @@ impl Phrases<'_> {
             Node::Bool(true) => "항상".into(),
             Node::Bool(false) => "결코 아님".into(),
             Node::Series(field) => series_name(field).into(),
-            Node::SeriesIn(field, period) => format!("{} {}", period_name(period), series_name(field)),
-            Node::Tf(period, inner) => format!("(지난 {} 기준 {})", period_name(period), self.raw(inner)),
+            Node::SeriesIn(field, Feed::Period(period)) => format!("{} {}", period_name(period), series_name(field)),
+            Node::SeriesIn(field, Feed::Symbol(_)) => series_name(field).into(),
+            Node::Read(Feed::Period(period), inner) => format!("(지난 {} 기준 {})", period_name(period), self.raw(inner)),
+            Node::Read(Feed::Symbol(ticker), inner) => format!("({}의 {})", ticker.as_str(), self.raw(inner)),
             Node::Param(_) => self.number(id).unwrap_or_default(),
             Node::Neg(a) => format!("-{}", self.raw(a)),
             Node::Arith(op, a, b) => {
@@ -332,8 +334,22 @@ pub fn summarize_indicator(indicator: &Indicator) -> Vec<SummaryLine> {
         SummaryLine { line: mark.span.start.line, text: format!("차트에 표시: {}일 때 봉 {side}에 「{}」", phrases.phrase(mark.when), mark.label) }
     });
     let fills = indicator.fills.iter().map(|fill| SummaryLine { line: fill.span.start.line, text: format!("차트에 칠하기: {} {} 사이", with(&phrases.phrase(fill.upper)), phrases.phrase(fill.lower)) });
+    let paints = indicator.paints.iter().map(|paint| {
+        let painted = match paint.kind {
+            PaintKind::Background => "배경색",
+            PaintKind::BarColor => "봉 색",
+        };
+        SummaryLine { line: paint.span.start.line, text: format!("차트에 칠하기: {}일 때 {painted} 「{}」", phrases.phrase(paint.when), paint.label) }
+    });
+    let numbers = indicator.numbers.iter().map(|number| {
+        let side = match number.at {
+            MarkAt::Above => "위",
+            MarkAt::Below => "아래",
+        };
+        SummaryLine { line: number.span.start.line, text: format!("차트에 숫자: {}일 때 봉 {side}에 {} 값 「{}」", phrases.phrase(number.when), phrases.phrase(number.value), number.label) }
+    });
     let alerts = indicator.alerts.iter().map(|alert| SummaryLine { line: alert.span.start.line, text: format!("알림: {}일 때 「{}」", phrases.phrase(alert.when), alert.label) });
-    let mut lines: Vec<SummaryLine> = plots.chain(marks).chain(fills).chain(alerts).collect();
+    let mut lines: Vec<SummaryLine> = plots.chain(marks).chain(fills).chain(paints).chain(numbers).chain(alerts).collect();
     let mut room = limits::EXPANDED_NODES;
     lines.extend(indicator.steps.iter().filter_map(|step| {
         let name = step.name.as_deref()?;

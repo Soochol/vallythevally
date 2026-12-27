@@ -73,13 +73,16 @@ export function placeFillMarks(bars: readonly Bar[], period: Period, set: FillMa
   return [...sums.entries()].sort((a, b) => a[0] - b[0]).map(([, mark]) => mark);
 }
 
+export const labelsCollide = (beforeX: number, beforeWidth: number, afterX: number, afterWidth: number): boolean =>
+  afterX - beforeX < (beforeWidth + afterWidth) / 2 + TEXT_MARGIN;
+
 export function legibleLabels(items: readonly { readonly x: number; readonly width: number }[]): boolean[] {
   const order = items.map((_, index) => index).sort((a, b) => items[a]!.x - items[b]!.x);
   const legible = items.map(() => true);
   for (let i = 1; i < order.length; i++) {
     const before = items[order[i - 1]!]!;
     const after = items[order[i]!]!;
-    if (after.x - before.x < (before.width + after.width) / 2 + TEXT_MARGIN) {
+    if (labelsCollide(before.x, before.width, after.x, after.width)) {
       legible[order[i - 1]!] = false;
       legible[order[i]!] = false;
     }
