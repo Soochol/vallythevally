@@ -394,7 +394,7 @@ describe("허브 분봉으로 차트 봉 만들기", () => {
     push("delta", BASE + 4 * 60_000 + 500, [minute(10, 70_400, 2)]);
     const bar5 = { t: at(5), o: 70_250, h: 70_300, l: 70_150, c: 70_150, v: 5 };
     expect(got.slice(-3)).toEqual([
-      { type: "subscribed", sub: "s9", seq: UNSEQUENCED_HUB_BAR, current: bar5 },
+      { type: "bar", sub: "s9", seq: UNSEQUENCED_HUB_BAR, bar: bar5 },
       { type: "confirmed", sub: "s9", seq: UNSEQUENCED_HUB_BAR, bar: bar5 },
       { type: "bar", sub: "s9", seq: UNSEQUENCED_HUB_BAR, bar: { t: at(10), o: 70_400, h: 70_400, l: 70_400, c: 70_400, v: 2 } },
     ]);
@@ -427,12 +427,12 @@ describe("허브 분봉으로 차트 봉 만들기", () => {
     ]);
   });
 
-  test("미완성 구간에서 넘어가면 차트가 REST로 다시 읽게 하고 새 구간부터 받는다", () => {
+  test("미완성 구간에서 넘어가면 구독을 다시 열지 않고 새 구간부터 받는다", () => {
     const { got, push } = barHarness("5m");
     push("snapshot", BASE + 2 * 60_000 + 500, [minute(2, 70_000, 3)]);
     expect(got).toEqual([{ type: "subscribed", sub: "s9", seq: UNSEQUENCED_HUB_BAR, current: null }]);
     push("delta", BASE + 2 * 60_000 + 500, [minute(5, 70_100, 1)]);
-    expect(got.slice(1)).toEqual([{ type: "resync" }, { type: "subscribed", sub: "s9", seq: UNSEQUENCED_HUB_BAR, current: { t: at(5), o: 70_100, h: 70_100, l: 70_100, c: 70_100, v: 1 } }]);
+    expect(got.slice(1)).toEqual([{ type: "bar", sub: "s9", seq: UNSEQUENCED_HUB_BAR, bar: { t: at(5), o: 70_100, h: 70_100, l: 70_100, c: 70_100, v: 1 } }]);
   });
 
   test("받기가 끊겨 범위가 새로 시작하면 다시 읽게 하고 그 구간은 보내지 않는다", () => {
@@ -442,8 +442,8 @@ describe("허브 분봉으로 차트 봉 만들기", () => {
     expect(got.map((event) => event.type)).toEqual(["subscribed", "resync", "subscribed"]);
     expect(got[2]).toMatchObject({ current: null });
     push("delta", BASE + 3 * 60_000 + 10, [minute(5, 70_600)]);
-    expect(got.slice(3).map((event) => event.type)).toEqual(["resync", "subscribed"]);
-    expect(got[4]).toMatchObject({ current: { t: at(5), c: 70_600 } });
+    expect(got.slice(3).map((event) => event.type)).toEqual(["bar"]);
+    expect(got[3]).toMatchObject({ bar: { t: at(5), c: 70_600 } });
   });
 
   test("이미 받은 뒤 스냅샷이 다시 오면 빈틈으로 알리고 처음부터 다시 만든다", () => {

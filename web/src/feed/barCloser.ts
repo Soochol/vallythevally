@@ -17,6 +17,7 @@ const BAR_CHECK_TIMEOUT_MS = 10_000;
 
 interface Check {
   shown: Bar | null;
+  readonly closedWithoutBar: boolean;
   timer: ReturnType<typeof setTimeout> | null;
   abort: AbortController | null;
 }
@@ -99,7 +100,7 @@ export class BarCloser {
       pending.shown = shown;
       return;
     }
-    const check: Check = { shown, timer: null, abort: null };
+    const check: Check = { shown, closedWithoutBar: shown === null, timer: null, abort: null };
     this.checks.set(t, check);
     const spreadMs = Math.floor(Math.random() * BAR_CHECK_SPREAD_MS);
     this.ask(t, check, Math.max(0, barSettledAtMs(t, this.key.period) - this.now()) + spreadMs, 0);
@@ -114,7 +115,7 @@ export class BarCloser {
         check.abort = null;
         clearTimeout(check.timer!);
         const official = page === null || originOf(page) === "saved" ? undefined : page.bars.find((bar) => bar.t === t);
-        if (official !== undefined) return this.settle(t, check.shown, official);
+        if (official !== undefined) return this.settle(t, check, official);
         const retryMs = BAR_CHECK_RETRY_MS[attempt];
         if (retryMs === undefined) this.checks.delete(t);
         else this.ask(t, check, retryMs, attempt + 1);
@@ -127,9 +128,10 @@ export class BarCloser {
     }, Math.min(delayMs, MAX_TIMER_MS));
   }
 
-  private settle(t: UnixSeconds, shown: Bar | null, official: Bar): void {
+  private settle(t: UnixSeconds, { shown, closedWithoutBar }: Check, official: Bar): void {
     this.checks.delete(t);
-    if (t === this.newest?.t || (shown !== null && samePrices(shown, official))) this.output.confirmed(official, true);
-    else this.output.replaced(t);
+    const stands = t === this.newest?.t || (shown !== null && samePrices(shown, official));
+    if (closedWithoutBar || !stands) this.output.replaced(t);
+    if (closedWithoutBar || stands) this.output.confirmed(official, true);
   }
 }

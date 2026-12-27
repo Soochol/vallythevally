@@ -644,10 +644,6 @@ export class HubBarEvents {
     const previous = this.bucketMs;
     if (previous !== null && previous < bucketMs) {
       if (!this.closer.delivered(seconds(previous))) {
-        if (!this.knows(store, previous)) {
-          this.restart();
-          return this.open(store, bucketMs);
-        }
         this.settleBucket(store, previous);
       }
       for (const passed of store.tradedBuckets(previous + this.periodMinutes * 60_000, bucketMs, this.periodMinutes)) {
