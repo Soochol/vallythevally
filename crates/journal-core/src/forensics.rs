@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 use domain::{KstDate, KstTime, MicroEvent, MicroEventKind, MicroSide, SymbolKind, TimeOfDay};
@@ -309,8 +310,42 @@ pub struct FillRef<'a> {
     pub quantity: u64,
 }
 
-pub struct SymbolSeriesRef<'a, T, P, M> {
-    pub ticks: &'a [T],
+pub struct TicksInTimeOrder<'a, T: Clone>(Cow<'a, [T]>);
+
+impl<'a, T: TickLike + Clone> TicksInTimeOrder<'a, T> {
+    pub fn new(ticks: impl Into<Cow<'a, [T]>>) -> Self {
+        let mut ticks = ticks.into();
+        let order = |tick: &T| (tick.secs(), tick.recv_ms());
+        if !ticks.is_sorted_by_key(order) {
+            ticks.to_mut().sort_by_key(order);
+        }
+        Self(ticks)
+    }
+
+    fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    fn between(&self, start_secs: u32, end_secs: u32) -> &[T] {
+        let from_start = &self.0[self.0.partition_point(|tick| tick.secs() < start_secs)..];
+        &from_start[..from_start.partition_point(|tick| tick.secs() <= end_secs)]
+    }
+
+    fn nearest_reference_price(&self, fill_secs: u32, end_secs: u32) -> Option<u64> {
+        let (until_fill, after_fill) = self.0.split_at(self.0.partition_point(|tick| tick.secs() <= fill_secs));
+        let last_before = until_fill.iter().rev().map(TickLike::price_won).find(|&price_won| price_won != 0);
+        last_before.or_else(|| {
+            after_fill
+                .iter()
+                .take_while(|tick| tick.secs() <= end_secs)
+                .map(TickLike::price_won)
+                .find(|&price_won| price_won != 0)
+        })
+    }
+}
+
+pub struct SymbolSeriesRef<'a, T: Clone, P, M> {
+    pub ticks: &'a TicksInTimeOrder<'a, T>,
     pub program: &'a [P],
     pub micro_events: &'a [M],
 }
@@ -378,12 +413,18 @@ pub fn bars_to_ticks(date: KstDate, bars: &[ForensicsBar]) -> Vec<ForensicsTick>
 
 pub fn compute_day_forensics(input: &ForensicsDayInput) -> Result<ExecutionForensics, String> {
     let date = parse_date(&input.date).ok_or_else(|| format!("날짜 형식이 올바르지 않습니다: {}", input.date))?;
-    let mut synthesized_ticks: HashMap<&str, Vec<ForensicsTick>> = HashMap::new();
-    for (code, series) in &input.symbols {
-        if series.ticks.is_empty() && !series.bars.is_empty() {
-            synthesized_ticks.insert(code.as_str(), bars_to_ticks(date, &series.bars));
-        }
-    }
+    let ordered_ticks: HashMap<&str, TicksInTimeOrder<'_, ForensicsTick>> = input
+        .symbols
+        .iter()
+        .map(|(code, series)| {
+            let ticks = if series.ticks.is_empty() {
+                TicksInTimeOrder::new(bars_to_ticks(date, &series.bars))
+            } else {
+                TicksInTimeOrder::new(series.ticks.as_slice())
+            };
+            (code.as_str(), ticks)
+        })
+        .collect();
 
     let items = input
         .fills
@@ -404,14 +445,9 @@ pub fn compute_day_forensics(input: &ForensicsDayInput) -> Result<ExecutionForen
                 .get(&intended_key)
                 .or_else(|| input.intended_prices.get(&fill.order_no))
                 .copied();
-            match input.symbols.get(&fill.code) {
-                Some(series) => {
+            match input.symbols.get(&fill.code).zip(ordered_ticks.get(fill.code.as_str())) {
+                Some((series, ticks)) => {
                     let kind = series.kind.map(SymbolKind::from).unwrap_or(SymbolKind::Common);
-                    let ticks: &[ForensicsTick] = if !series.ticks.is_empty() {
-                        &series.ticks
-                    } else {
-                        synthesized_ticks.get(fill.code.as_str()).map_or(&[], Vec::as_slice)
-                    };
                     let refs = SymbolSeriesRef {
                         ticks,
                         program: &series.program,
@@ -453,7 +489,7 @@ fn uncollected_forensic(fill: &FillRef<'_>, fill_at: i64) -> ExecutionForensic {
     }
 }
 
-pub fn analyze_execution<T: TickLike, P: ProgramRowLike, M: MicroEventLike>(
+pub fn analyze_execution<T: TickLike + Clone, P: ProgramRowLike, M: MicroEventLike>(
     fill: &FillRef<'_>,
     date: KstDate,
     kind: SymbolKind,
@@ -481,14 +517,14 @@ pub fn analyze_execution<T: TickLike, P: ProgramRowLike, M: MicroEventLike>(
     let pre_window_start_secs = fill_secs.saturating_sub(PRE_ENTRY_WINDOW_SECS);
     let whale_start_secs = fill_secs.saturating_sub(WHALE_LOOKBACK_SECS);
 
-    let (mfe_pct, mae_pct, end_return_pct) = compute_mfe_mae(collected.ticks, fill.side, fill.price, fill_secs, post_end_secs);
+    let (mfe_pct, mae_pct, end_return_pct) = compute_mfe_mae(collected.ticks.between(fill_secs, post_end_secs), fill.side, fill.price, fill_secs, post_end_secs);
     let (pre_entry_cancel_rate_pct, has_spoof, iceberg_supported) =
         analyze_micro_window(collected.micro_events, fill.side, pre_start_ms, pre_end_ms);
     let program_delta_million_won = program_window_delta(collected.program, pre_window_start_secs, post_end_secs);
     let post_program_delta_million_won = program_post_delta(collected.program, fill_secs, post_end_secs);
-    let whale_net_delta_million_won = compute_whale_net_delta(collected.ticks, whale_start_secs, fill_secs);
+    let whale_net_delta_million_won = compute_whale_net_delta(collected.ticks.between(whale_start_secs, fill_secs), whale_start_secs, fill_secs);
 
-    let ref_price = intended_price.or_else(|| nearest_reference_price(collected.ticks, fill_secs, post_end_secs));
+    let ref_price = intended_price.or_else(|| collected.ticks.nearest_reference_price(fill_secs, post_end_secs));
     let slippage_ticks = match ref_price {
         Some(reference) if reference > 0 && fill.price > 0 => Some(tick::slippage_ticks(fill.side, reference, fill.price, kind)),
         _ => None,
@@ -661,27 +697,6 @@ pub fn compute_whale_net_delta<T: TickLike>(ticks: &[T], start_secs: u32, end_se
         }
     }
     round2(net_won as f64 / 1_000_000.0)
-}
-
-fn nearest_reference_price<T: TickLike>(ticks: &[T], fill_secs: u32, end_secs: u32) -> Option<u64> {
-    let mut best_before: Option<((u32, i64), u64)> = None;
-    let mut best_after: Option<((u32, i64), u64)> = None;
-    for tick in ticks {
-        let price_won = tick.price_won();
-        if price_won == 0 {
-            continue;
-        }
-        let secs = tick.secs();
-        let order = (secs, tick.recv_ms());
-        if secs <= fill_secs {
-            if best_before.is_none_or(|(best, _)| order >= best) {
-                best_before = Some((order, price_won));
-            }
-        } else if secs <= end_secs && best_after.is_none_or(|(best, _)| order < best) {
-            best_after = Some((order, price_won));
-        }
-    }
-    best_before.or(best_after).map(|(_, price)| price)
 }
 
 struct DiagnosisSignals {
