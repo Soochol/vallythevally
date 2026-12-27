@@ -1,4 +1,5 @@
 import { LEVEL } from "../expression";
+import { CARRIED_WINDOW } from "./reasons";
 
 export type OperandType = "number" | "bool" | "string" | "unknown";
 export type Blank = "none" | "lead" | "some";
@@ -16,6 +17,7 @@ export interface Operand {
   readonly varies: boolean;
   readonly nonzero: boolean;
   readonly history: boolean;
+  readonly carried: boolean;
   readonly constInt: number | "unknown" | null;
   readonly atDefault: number | null;
   readonly missingLiteral: boolean;
@@ -50,13 +52,14 @@ const LONGEST_EXPRESSION = 4096;
 
 export function operand(text: string, fields: Partial<Omit<Operand, "text">> = {}): Operand {
   if (text.length > LONGEST_EXPRESSION) refuse("옮기면 식이 너무 길어집니다");
-  return { text, level: LEVEL.atom, type: "number", blank: "none", varies: false, nonzero: false, history: false, constInt: null, atDefault: null, missingLiteral: false, fromInput: false, notes: [], ...fields };
+  return { text, level: LEVEL.atom, type: "number", blank: "none", varies: false, nonzero: false, history: false, carried: false, constInt: null, atDefault: null, missingLiteral: false, fromInput: false, notes: [], ...fields };
 }
 
 export interface Merged {
   readonly blank: Blank;
   readonly varies: boolean;
   readonly history: boolean;
+  readonly carried: boolean;
   readonly fromInput: boolean;
   readonly notes: readonly Note[];
 }
@@ -66,6 +69,7 @@ export function merged(...parts: readonly Operand[]): Merged {
     blank: worst(...parts.map((part) => part.blank)),
     varies: parts.some((part) => part.varies),
     history: parts.some((part) => part.history),
+    carried: parts.some((part) => part.carried),
     fromInput: parts.some((part) => part.fromInput),
     notes: uniqueNotes(parts.flatMap((part) => part.notes)),
   };
@@ -89,6 +93,7 @@ export const price = (name: string): Operand => operand(name, { varies: true, no
 
 export function lagged(value: Operand, lag: Operand): Operand {
   const inner = merged(value, lag);
+  if (inner.carried) refuse(CARRIED_WINDOW);
   return operand(`${wrap(value, LEVEL.atom)}[${lag.text}]`, {
     ...inner,
     type: value.type,

@@ -10,14 +10,18 @@ export const LOOP = "반복문은 옮길 수 없습니다";
 export const OWN_FUNCTION = "직접 만든 함수는 옮길 수 없습니다";
 export const OWN_TYPE = "자료형 정의는 옮길 수 없습니다";
 export const LIBRARY = "다른 코드(라이브러리)를 불러오는 줄은 옮길 수 없습니다";
-export const CARRIED = "봉을 넘어 이어지는 값(var)은 옮길 수 없습니다";
+export const TICKING = "봉 안에서도 이어지는 값(varip)은 옮길 수 없습니다";
+export const CARRIED_WINDOW = "앞 봉에서 이어 계산하는 값은 여러 봉을 보는 함수에 넣을 수 없습니다";
+export const CARRIED_PART = "이어 계산하는 값의 지난 값은 이름에 바로 붙인 `x[1]`, `x[2]`만 옮길 수 있습니다";
+export const START_INSIDE = "처음 값이 이어 계산하는 값에 다시 달려 있어 옮길 수 없습니다";
+export const MIDWAY = "아래에서 다시 바뀌는 값을 중간에 쓰는 줄은 옮길 수 없습니다";
 export const COLOR = "색 값은 옮기지 않습니다";
 export const TEXT = "문자열 값은 옮길 수 없습니다";
 export const UNUSED = "결과를 쓰지 않는 식입니다";
 export const UNREADABLE = "읽지 못한 문법입니다";
 
 const BY_HEAD = new Map<string, string>([
-  ["var", CARRIED], ["varip", CARRIED], ["if", BLOCK], ["else", BLOCK], ["switch", BLOCK], ["for", LOOP], ["while", LOOP],
+  ["varip", TICKING], ["if", BLOCK], ["else", BLOCK], ["switch", BLOCK], ["for", LOOP], ["while", LOOP],
   ["method", OWN_FUNCTION], ["type", OWN_TYPE], ["enum", OWN_TYPE], ["import", LIBRARY], ["export", LIBRARY],
 ]);
 
@@ -46,3 +50,5 @@ function known(name: string): string | null {
 export const callReason = (name: string) => known(name) ?? `\`${name}\`와 같은 계산이 없습니다`;
 export const nameReason = (name: string) => known(name) ?? `\`${name}\`라는 값을 알 수 없습니다`;
 export const taintReason = (name: string) => `위에서 옮기지 못한 \`${name}\`를 씁니다`;
+export const startReason = (name: string) => `아래에서 \`${name}\`를 바꾸는 줄을 옮기지 못했습니다`;
+export const farReason = (name: string) => `이어 계산하는 값은 두 봉 앞(\`${name}[2]\`)까지만 옮길 수 있습니다`;
