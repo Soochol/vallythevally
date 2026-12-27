@@ -5,6 +5,7 @@ import { FillsNeeded, type FillRequest } from "./AllFillsRequest";
 import { FilteredResults } from "./FilteredResults";
 import { hitHostOf } from "./hitHost";
 import { FillsTable } from "./FillsTable";
+import { fillOfKey, keyedFills } from "./journalFills";
 import { JournalCandleChart } from "./JournalCandleChart";
 import { JournalEntryCard } from "./JournalEntryCard";
 import { JournalForensicsPanel } from "./JournalForensicsPanel";
@@ -31,7 +32,6 @@ import {
 import { useJournalStore } from "./journalStore";
 import {
   type JournalBar,
-  type JournalFill,
   type JournalNote,
   type JournalSummary,
   type JournalSymbolGroup,
@@ -141,7 +141,7 @@ export function JournalStudioView({
   const patternRequested = useJournalStore((s) => s.patternRequested);
   const requestPatterns = useJournalStore((s) => s.requestPatterns);
 
-  const [highlightFill, setHighlightFill] = useState<JournalFill | null>(null);
+  const [highlightKey, setHighlightKey] = useState<string | null>(null);
   const [resetTick, setResetTick] = useState(0);
   const [savedFlash, setSavedFlash] = useState(false);
   const [bars, setBars] = useState<readonly JournalBar[]>([]);
@@ -223,7 +223,7 @@ export function JournalStudioView({
 
   const selectionIdentity = resolved === null ? "" : resolved.kind === "group" ? `g:${resolved.group.key}` : `t:${resolved.trade.id}`;
   useEffect(() => {
-    setHighlightFill(null);
+    setHighlightKey(null);
   }, [selectionIdentity]);
 
   const activeTotals = useMemo(() => {
@@ -282,7 +282,7 @@ export function JournalStudioView({
   const upcoming = selectedTrade === null ? null : nextUnreviewed(ordered, selectedTrade.id, reviewed);
   const replay = useReplay(selectedTrade, bars, activeTf);
   const unsold = replay.known.sold ? null : replay.shownTrade;
-  const shownHighlight = highlightFill === null || unsold === null || [...unsold.buys, ...unsold.sells].includes(highlightFill) ? highlightFill : null;
+  const highlightFill = useMemo(() => fillOfKey(keyedFills(unsold === null ? activeTrades : [unsold]), highlightKey), [unsold, activeTrades, highlightKey]);
   const observed = useMemo(() => {
     if (selectedTrade === null || !replay.known.sold) return [];
     const seenBars = replay.cutTime === null ? bars : bars.filter((bar) => bar.t <= replay.cutTime!);
@@ -487,7 +487,7 @@ export function JournalStudioView({
                     tf={activeTf}
                     today={today}
                     afterCost={afterCost}
-                    highlightFill={shownHighlight}
+                    highlightFill={highlightFill}
                     resetTick={resetTick}
                     replayCutTime={replay.cutTime}
                     replayTrade={replay.shownTrade}
@@ -543,8 +543,8 @@ export function JournalStudioView({
                         grouped={resolved.kind === "group"}
                         day={activeGroup.day}
                         afterCost={afterCost && unsold === null}
-                        highlight={shownHighlight}
-                        onHighlight={setHighlightFill}
+                        highlightKey={highlightKey}
+                        onHighlight={setHighlightKey}
                       />
                     </div>
                   </div>

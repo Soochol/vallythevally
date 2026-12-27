@@ -1,31 +1,18 @@
 import { TableHead } from "../ui/ColHead";
 import { dayShortLabel, formatWon } from "./journalEngine";
-import type { JournalFill, JournalTrade } from "./journalTypes";
+import { keyedFills } from "./journalFills";
+import type { JournalTrade } from "./journalTypes";
 
 interface Props {
   readonly trades: readonly JournalTrade[];
   readonly grouped: boolean;
   readonly day: string;
   readonly afterCost: boolean;
-  readonly highlight: JournalFill | null;
-  readonly onHighlight: (fill: JournalFill | null) => void;
+  readonly highlightKey: string | null;
+  readonly onHighlight: (key: string | null) => void;
 }
 
-function orderedFills(trades: readonly JournalTrade[]) {
-  const out: { readonly fill: JournalFill; readonly seq: number; readonly multi: boolean; readonly rtIdx: number }[] = [];
-  trades.forEach((t, ti) => {
-    t.buys.forEach((f, i) => out.push({ fill: f, seq: i + 1, multi: t.buys.length > 1, rtIdx: ti + 1 }));
-    t.sells.forEach((f, i) => out.push({ fill: f, seq: i + 1, multi: t.sells.length > 1, rtIdx: ti + 1 }));
-  });
-  return out.sort(
-    (a, b) =>
-      a.fill.day.localeCompare(b.fill.day) ||
-      a.fill.minutes - b.fill.minutes ||
-      a.fill.orderNo.localeCompare(b.fill.orderNo, undefined, { numeric: true }),
-  );
-}
-
-export function FillsTable({ trades, grouped, day, afterCost, highlight, onHighlight }: Props) {
+export function FillsTable({ trades, grouped, day, afterCost, highlightKey, onHighlight }: Props) {
   const buys = trades.reduce((sum, t) => sum + t.buys.length, 0);
   const sells = trades.reduce((sum, t) => sum + t.sells.length, 0);
   const cost = trades.reduce((sum, t) => sum + t.cost, 0);
@@ -47,11 +34,11 @@ export function FillsTable({ trades, grouped, day, afterCost, highlight, onHighl
             </tr>
           </TableHead>
           <tbody>
-            {orderedFills(trades).map(({ fill, seq, multi, rtIdx }) => (
+            {keyedFills(trades).map(({ key, fill, seq, multi, rtIdx }) => (
               <tr
                 key={`${rtIdx}-${fill.side}-${fill.orderNo}-${seq}`}
-                data-fill-highlighted={highlight === fill ? "true" : undefined}
-                onMouseEnter={() => onHighlight(fill)}
+                data-fill-highlighted={highlightKey === key ? "true" : undefined}
+                onMouseEnter={() => onHighlight(key)}
               >
                 <td>
                   <span className={fill.side === "sell" ? "jrn-dn" : "jrn-up"}>

@@ -18,10 +18,10 @@ import {
   tradePnl,
   tradeRetPct,
 } from "./journalEngine";
+import { fillOfKey, keyedFills } from "./journalFills";
 import {
   DEFAULT_TAGS,
   JOURNAL_TFS,
-  type JournalFill,
   type JournalFilters,
   type JournalNote,
   type JournalPeriod,
@@ -326,10 +326,10 @@ export function PhoneJournalTradeSheet({
   onToggleTag,
   onFlushMemo,
 }: PhoneJournalTradeSheetProps) {
-  const [highlightFill, setHighlightFill] = useState<JournalFill | null>(null);
+  const [highlightKey, setHighlightKey] = useState<string | null>(null);
 
   useEffect(() => {
-    setHighlightFill(null);
+    setHighlightKey(null);
   }, [trade?.id]);
 
   const chartTrades = useMemo(() => (trade ? [trade] : []), [trade]);
@@ -340,18 +340,8 @@ export function PhoneJournalTradeSheet({
     onClose();
   };
 
-  const fills = useMemo(() => {
-    if (trade === null) return [];
-    const out: { readonly fill: JournalFill; readonly seq: number; readonly multi: boolean }[] = [];
-    trade.buys.forEach((fill, idx) => out.push({ fill, seq: idx + 1, multi: trade.buys.length > 1 }));
-    trade.sells.forEach((fill, idx) => out.push({ fill, seq: idx + 1, multi: trade.sells.length > 1 }));
-    return out.sort(
-      (a, b) =>
-        a.fill.day.localeCompare(b.fill.day) ||
-        a.fill.minutes - b.fill.minutes ||
-        a.fill.orderNo.localeCompare(b.fill.orderNo, undefined, { numeric: true }),
-    );
-  }, [trade]);
+  const fills = useMemo(() => keyedFills(chartTrades), [chartTrades]);
+  const highlightFill = fillOfKey(fills, highlightKey);
 
   const tradeForensics = useMemo(() => {
     if (trade === null || forensicsItems.length === 0) return [];
@@ -462,16 +452,16 @@ export function PhoneJournalTradeSheet({
                   </tr>
                 </TableHead>
                 <tbody>
-                  {fills.map(({ fill, seq, multi }) => (
+                  {fills.map(({ key, fill, seq, multi }) => (
                     <tr
                       key={`${fill.side}-${fill.orderNo}-${seq}`}
                       tabIndex={0}
-                      aria-selected={highlightFill === fill}
-                      onClick={() => setHighlightFill((prev) => (prev === fill ? null : fill))}
+                      aria-selected={highlightKey === key}
+                      onClick={() => setHighlightKey((prev) => (prev === key ? null : key))}
                       onKeyDown={(event) => {
                         if (event.key === "Enter" || event.key === " ") {
                           event.preventDefault();
-                          setHighlightFill((prev) => (prev === fill ? null : fill));
+                          setHighlightKey((prev) => (prev === key ? null : key));
                         }
                       }}
                     >
