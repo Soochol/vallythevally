@@ -4,7 +4,9 @@ use std::sync::Arc;
 
 use crate::ast::{BinaryOp, CompareOp};
 use crate::builtins::{Builtin, SeriesField};
+use crate::exec::{arith_checked, compare};
 use crate::fold::Fold;
+use crate::kernels as k;
 use crate::program::Period;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -330,16 +332,7 @@ impl Graph {
             Node::Compare(op, a, b) => {
                 let (a, b) = (get(a)?, get(b)?);
                 Some([0, 1, 2].map(|i| {
-                    let (x, y) = (a[i], b[i]);
-                    let holds = match op {
-                        CompareOp::Lt => x < y,
-                        CompareOp::Le => x <= y,
-                        CompareOp::Gt => x > y,
-                        CompareOp::Ge => x >= y,
-                        CompareOp::Eq => x == y,
-                        CompareOp::Ne => x != y,
-                    };
-                    f64::from(u8::from(holds))
+                    f64::from(u8::from(compare(*op, a[i], b[i])))
                 }))
             }
             Node::Select { test, then, otherwise } => {
@@ -348,7 +341,7 @@ impl Graph {
             }
             Node::Arith(op, a, b) => {
                 let (a, b) = (get(a)?, get(b)?);
-                Some([0, 1, 2].map(|i| arith(*op, a[i], b[i])))
+                Some([0, 1, 2].map(|i| arith_checked(*op, a[i], b[i])))
             }
             Node::Call(builtin, args) => {
                 let values = args.iter().map(get).collect::<Option<Vec<_>>>()?;
@@ -356,14 +349,11 @@ impl Graph {
                     let arg = |k: usize| values.get(k).map(|v| v[i]);
                     match builtin {
                         Builtin::Abs => arg(0).map(f64::abs),
-                        Builtin::Log => arg(0).map(f64::ln),
-                        Builtin::Sqrt => arg(0).map(f64::sqrt),
-                        Builtin::Min => Some(arg(0)?.min(arg(1)?)),
-                        Builtin::Max => Some(arg(0)?.max(arg(1)?)),
-                        Builtin::Round => {
-                            let scale = 10f64.powi(arg(1)? as i32);
-                            Some((arg(0)? * scale).round() / scale)
-                        }
+                        Builtin::Log => arg(0).map(k::log),
+                        Builtin::Sqrt => arg(0).map(k::sqrt),
+                        Builtin::Min => Some(k::nan_min(arg(0)?, arg(1)?)),
+                        Builtin::Max => Some(k::nan_max(arg(0)?, arg(1)?)),
+                        Builtin::Round => Some(k::round(arg(0)?, arg(1)?)),
                         _ => None,
                     }
                 };

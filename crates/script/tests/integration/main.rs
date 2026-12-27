@@ -6,6 +6,7 @@ mod bars_loop_random;
 mod blocked;
 mod check;
 mod compile_budget;
+mod constants;
 mod drawing;
 mod exec;
 mod exec_budget;
