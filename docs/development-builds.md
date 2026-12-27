@@ -107,6 +107,7 @@ python3 scripts/dev.py cargo test -p server --test integration -- --ignored sect
 ```sh
 python3 scripts/perf.py run
 python3 scripts/perf.py run chart-zoom journal
+python3 scripts/perf.py run sweep-screen-
 python3 scripts/perf.py report
 python3 scripts/perf.py compare origin/main HEAD chart-zoom
 python3 scripts/perf.py profile chart-zoom-bars5000
@@ -118,7 +119,8 @@ python3 scripts/perf.py profile chart-zoom-bars5000
 - 짧은 Rust 항목은 다섯 번, 화면 항목은 한 번의 실행 안에서 여러 번 재고 가운데 값을 쓴다.
 - `compare`는 두 커밋을 `target/perf/`에 꺼내 A-B-B-A 순서로 번갈아 잰다. 10% 이상 달라지고, 같은 커밋끼리의 차이보다 크고, 80% 이상이 같은 방향일 때만 "빨라짐"이나 "느려짐"으로 판정한다. 커밋하지 않은 변경은 들어가지 않는다.
 - `profile`은 차트 동작 한 번의 메인 스레드 시간을 스크립트·스타일·배치·그 밖(그리기 포함)으로 나누고, 느린 함수를 함께 보인다. 나눈 시간은 함수별 측정을 켜기 전에 잰다.
-- `nightly`는 모두 재고, 살필 것이 있을 때만 표준 출력에 쓴다. 처음 3일은 재기만 한다. 그 뒤에는 느려짐이 의심되는 항목을 `compare`로 다시 재서 확인된 것만 쓰고, 화요일과 금요일에는 목표에 못 미친 항목과 느린 함수를 쓴다. 재지 못한 항목은 언제나 쓴다.
+- `sweep-screen-` 항목은 모든 창·페이지·휴대폰 화면을 하나씩 열어 자료가 그려질 때까지의 시간(목표 1,000ms)과 스크롤 한 번의 메인 스레드 시간(목표 8ms)을 잰다. 화면을 더하면 [`web/e2e/perf-screens.json`](../web/e2e/perf-screens.json)에 넣고 여는 방법을 `web/e2e/perf-sweep-scenes.ts`에 적는다. 재지 않을 화면은 `excluded`에, 스크롤을 재지 않을 화면은 `noScroll`에 이유를 적는다. 빠뜨리면 `web/src/test/perfScreens.test.ts`가 실패한다. `ready`에는 자료가 있어야만 나타나는 요소를 적는다. 화면 하나가 열리지 않으면 그 항목만 값 없이 실패로 알린다.
+- `nightly`는 훑기 항목을 요일별로 나눠 일주일에 한 번씩, 나머지 항목은 매일 재고, 살필 것이 있을 때만 표준 출력에 쓴다. 처음 3일은 재기만 한다. 그 뒤에는 느려짐이 의심되는 항목을 `compare`로 다시 재서 확인된 것만 쓰고, 화요일과 금요일에는 목표에 못 미친 항목과 느린 함수를 쓴다. 재지 못한 항목은 언제나 쓴다.
 - Rust 항목은 `scripts/perf.py`의 `RELEASE_SETTINGS`로 release 프로필과 같은 최적화를 주고, 개발 빌드와 섞이지 않게 `target/perf-optimized`에 빌드해 잰다. `compare`는 A-B-B-A를 12번 되풀이한다. 허브 항목은 스트림마다 보관하는 프레임이 가득 찬 상태에서 잰다.
 
 ## 개발 프로필 디버그 정보

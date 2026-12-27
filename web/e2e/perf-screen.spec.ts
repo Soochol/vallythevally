@@ -1,15 +1,12 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import type { BrowserContext, CDPSession, Page } from "@playwright/test";
+import type { BrowserContext } from "@playwright/test";
 import { indexSourceMap, summarizeProfile, type CpuProfile, type SourceMapIndex } from "../dev/cpuProfile";
 import type { Bar } from "../src/api/generated/Bar";
 import { installChartProbe, nextChartFrame } from "./chart-probe";
 import { DEFAULT_LAYOUT_ID, expect, test, type Scenario } from "./harness";
+import { alternate, ARM_DIRS, type Cost, eachPart, mainThreadMs, report, serveBuild, STATIC_DIR } from "./perf-arms";
 
-const STATIC_DIR = path.resolve(process.env.VALLY_E2E_STATIC_DIR ?? "dist");
-const BEFORE_DIR = process.env.VALLY_PERF_BEFORE_DIR;
-const AFTER_DIR = process.env.VALLY_PERF_AFTER_DIR;
-const ARM_DIRS = BEFORE_DIR && AFTER_DIR ? [BEFORE_DIR, AFTER_DIR, AFTER_DIR, BEFORE_DIR] : [STATIC_DIR];
 const PROFILING = process.env.VALLY_PERF_PROFILE === "1";
 
 const WARMUP_ROUNDS = 2;
@@ -68,25 +65,6 @@ function seedCharts(scenario: Scenario, scene: Scene): void {
   scenario.documents.saveUiState({ ...scenario.documents.uiState(), placementMode: "canvas" });
 }
 
-async function serveBuild(page: Page, directory: string): Promise<void> {
-  await page.route((url) => !/^\/(?:api|v1)\//.test(url.pathname), (route) => {
-    const file = path.join(directory, new URL(route.request().url()).pathname);
-    return route.fulfill({ path: path.extname(file) !== "" && existsSync(file) ? file : path.join(directory, "index.html") });
-  });
-}
-
-const PARTS = { task: "TaskDuration", script: "ScriptDuration", style: "RecalcStyleDuration", layout: "LayoutDuration" } as const;
-type Cost = Record<keyof typeof PARTS, number>;
-
-function eachPart(value: (part: keyof typeof PARTS) => number): Cost {
-  return { task: value("task"), script: value("script"), style: value("style"), layout: value("layout") };
-}
-
-async function mainThreadMs(session: CDPSession): Promise<Cost> {
-  const { metrics } = await session.send("Performance.getMetrics");
-  return eachPart((part) => metrics.find((metric) => metric.name === PARTS[part])!.value * 1000);
-}
-
 async function openCharts(context: BrowserContext, directory: string, scene: Scene) {
   const page = await context.newPage();
   await serveBuild(page, directory);
@@ -119,21 +97,6 @@ async function openCharts(context: BrowserContext, directory: string, scene: Sce
   };
   return { page, session, costPerStep };
 }
-
-async function alternate(measure: readonly (() => Promise<number>)[], rounds: number, warmup: number): Promise<number[][]> {
-  const costs: number[][] = measure.map(() => []);
-  for (let round = 0; round < warmup + rounds; round++) {
-    const order = measure.map((_, index) => index);
-    if (round % 2 === 1) order.reverse();
-    for (const index of order) {
-      const cost = await measure[index]!();
-      if (round >= warmup) costs[index]!.push(Number(cost.toFixed(3)));
-    }
-  }
-  return costs;
-}
-
-const report = (id: string, arms: readonly (readonly number[])[]) => console.log(`PERF_SCREEN ${JSON.stringify({ id, arms })}`);
 
 for (const scene of SCENES) for (const kind of ACTS) {
   test(`chart-${kind}-${scene.id} 동작 한 번의 메인 스레드 시간 @measure`, async ({ page, context, scenario }) => {

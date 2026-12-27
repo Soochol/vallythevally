@@ -85,13 +85,13 @@ const SAMPLE_BARS: PatternBar[] = [
   { date: "2026-11-06", open: 61200, high: 61400, low: 60700, close: 60900, volume: 950000, ma5: 60500, ma20: 58600, ma60: 55800, atr20: 1100, vma20: 1090000 },
 ];
 const FRAME = { alignment: "full_bullish", slope20: "up", slope60: "up", position: "above5" } as const;
-const MATCHES: PatternMatchItem[] = [
+export const MATCHES: readonly PatternMatchItem[] = [
   { code: "000660", name: "SK하이닉스", start: "2024-07-22", end: "2024-07-26", score: 88.2, components: { body: 91, tail: 85, gap: 82, maPosition: null, volume: null }, dtwShift: 0, dirMismatches: 0, frame: FRAME, bars: SAMPLE_BARS, coreStartIndex: 0 },
   { code: "035420", name: "NAVER", start: "2026-08-18", end: "2026-08-24", score: 79.4, components: { body: 80, tail: 84, gap: 75, maPosition: null, volume: null }, dtwShift: 1, dirMismatches: 0, frame: FRAME, bars: SAMPLE_BARS, coreStartIndex: 0 },
   { code: "005380", name: "현대차", start: "2025-03-10", end: "2025-03-14", score: 71.0, components: { body: 70, tail: 72, gap: 70, maPosition: null, volume: null }, dtwShift: 0, dirMismatches: 1, frame: FRAME, bars: SAMPLE_BARS, coreStartIndex: 0 },
 ];
 
-export function serveSimilar(scenario: Scenario): void {
+export function serveSimilar(scenario: Scenario, matches: readonly PatternMatchItem[] = MATCHES): void {
   const response: PatternSimilarResponse = {
     generation: 12,
     lastDay: "2026-11-06",
@@ -106,8 +106,8 @@ export function serveSimilar(scenario: Scenario): void {
       bars: SAMPLE_BARS,
       coreStartIndex: 0,
     },
-    scanned: { total: 22224, passedFrame: 420, aboveMinScore: MATCHES.length },
-    matches: MATCHES,
+    scanned: { total: 22224, passedFrame: 420, aboveMinScore: matches.length },
+    matches: [...matches],
     elapsedMs: 4,
     cached: false,
   };
