@@ -468,6 +468,6 @@ impl Stream {
         if first.0 > cursor.0 + 1 {
             return None;
         }
-        Some(self.ring.iter().filter(|(seq, _)| *seq > cursor).map(|(_, bytes)| bytes.clone()).collect())
+        Some(self.ring.range((cursor.0 + 1 - first.0) as usize..).map(|(_, bytes)| bytes.clone()).collect())
     }
 }

@@ -252,6 +252,35 @@ fn resuming_past_the_ring_starts_again_from_a_snapshot() {
     assert_eq!(frames(drain(&outbox))[0].kind, FrameKind::Snapshot, "미래 순번으로 이어 받으면 스냅샷부터 준다");
 }
 
+#[test]
+fn resuming_replays_exactly_the_kept_frames_after_the_cursor() {
+    let kept = |sequences: std::ops::RangeInclusive<u32>| sequences.map(|n| (FrameKind::Delta, u64::from(n), vec![print(n)])).collect::<Vec<_>>();
+    let snapshot = vec![(FrameKind::Snapshot, 10, (1..=10).map(print).collect::<Vec<_>>())];
+    for (case, cursor, expected) in [
+        ("바로 앞까지 받음", 9, kept(10..=10)),
+        ("여러 개 밀림", 7, kept(8..=10)),
+        ("보관 범위의 맨 앞 경계", 6, kept(7..=10)),
+        ("보관 범위를 하나 벗어남", 5, snapshot.clone()),
+        ("처음부터 벗어남", 0, snapshot.clone()),
+        ("최신까지 받음", 10, vec![]),
+        ("최신보다 앞선 순번", 11, snapshot.clone()),
+    ] {
+        let mut hub = Hub::new(HubConfig { ring_frames: 4, ..config() });
+        let outbox = connected(&mut hub, 1);
+        hub.client_message(ConnId(1), subscribe(FeedChannel::Trades, "005930", None));
+        for n in 1..=10 {
+            hub.ingest(trades("005930", vec![print(n)]));
+            hub.flush();
+        }
+        drain(&outbox);
+        let resumed = connected(&mut hub, 2);
+        hub.client_message(ConnId(2), subscribe(FeedChannel::Trades, "005930", Some(cursor)));
+        hub.flush();
+        let got: Vec<_> = frames(drain(&resumed)).iter().map(|frame| (frame.kind, frame.sequence.0, prints_of(std::slice::from_ref(frame)))).collect();
+        assert_eq!(got, expected, "{case}");
+    }
+}
+
 fn quote_update(symbol: &str, price: u32) -> IngestEvent {
     let state = QuoteState { at_ms: 1, price, previous_close: 70_000, open: 0, high: 0, low: 0, volume: 1, traded_won: 1 };
     IngestEvent::Data { data: MarketData::Quote { symbol: code(symbol), venue: FeedVenue::Combined, state } }
