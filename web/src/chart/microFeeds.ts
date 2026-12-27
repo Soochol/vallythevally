@@ -4,6 +4,7 @@ import { isIndexCode } from "../lib/symbol";
 import { isIntraday } from "../lib/time";
 import type { ShownVenue } from "../lib/venue";
 import type { CellView } from "./chartTypes";
+import { alertsOn } from "./indicators/alertJudge";
 import { isForeignBrokerFlow, isProgramFlow, isTapeVelocity, isTickCvd } from "./indicators/kinds";
 import type { IndicatorLayer } from "./indicators/layer";
 import { usesFamily, usesProgramShare } from "./indicators/materials";
@@ -32,8 +33,8 @@ export class ChartMicroFeeds {
   sync(view: CellView | null, active: boolean, liveAllowed: boolean): void {
     const socket = this.socket;
     this.indicators.setMicroLive(liveAllowed);
-    const eligible = active && liveAllowed && view !== null && socket !== undefined && !isIndexCode(view.symbol) && isIntraday(view.period);
-    const specs = eligible ? chartIndicators(view.settings, view.period).filter((c) => c.visible).map((c) => c.spec) : [];
+    const eligible = liveAllowed && view !== null && socket !== undefined && !isIndexCode(view.symbol) && isIntraday(view.period);
+    const specs = eligible ? chartIndicators(view.settings, view.period).filter((c) => (active ? c.visible : alertsOn(c))).map((c) => c.spec) : [];
     const wantTrades = eligible && specs.some(
       (spec) => isTickCvd(spec) || isTapeVelocity(spec) || (isProgramFlow(spec) && spec.showShare) || usesFamily(spec, "tier") || usesFamily(spec, "tape") || usesProgramShare(spec),
     );

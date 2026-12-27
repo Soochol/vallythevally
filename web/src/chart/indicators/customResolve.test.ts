@@ -17,6 +17,7 @@ const definition = (labels: readonly string[]): CustomDefinition => ({
   paints: [],
   numbers: [],
   symbols: [],
+  alerts: [],
   series: ["close"],
   frames: [],
   place: "own",

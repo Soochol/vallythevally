@@ -6,7 +6,7 @@ use crate::catalog::Mode;
 use crate::diagnostic::{Blocked, Category, Diagnostics, Pos, Span};
 use crate::fold::{self, Carried, Lowering};
 use crate::graph::{Bounds, ExprId, Feed, Frame, Graph, GraphFull, Node, ParamId, Ticker, Ty, number_text};
-use crate::indicator::{Fill, Indicator, Mark, MarkAt, Number, Paint, PaintKind, Plot, Step, Variable};
+use crate::indicator::{Alert, Fill, Indicator, Mark, MarkAt, Number, Paint, PaintKind, Plot, Step, Variable};
 use josa::{particle, toward};
 use crate::limits;
 use crate::program::{Action, ActionAt, Benchmark, Every, FillAt, Holdout, Param, Period, Program, Sizing};
@@ -144,6 +144,7 @@ struct Checker<'m> {
     fills: Vec<Fill>,
     paints: Vec<Paint>,
     numbers: Vec<Number>,
+    alerts: Vec<Alert>,
     steps: BTreeMap<(u32, usize), Step>,
     assigned_lines: HashMap<String, u32>,
     assign_target: Option<(String, Span)>,
@@ -189,6 +190,7 @@ fn walk<'m>(mode: Mode, source: &'m str, module: &'m Module, diagnostics: Diagno
         fills: Vec::new(),
         paints: Vec::new(),
         numbers: Vec::new(),
+        alerts: Vec::new(),
         steps: BTreeMap::new(),
         assigned_lines: HashMap::new(),
         assign_target: None,
@@ -236,7 +238,7 @@ pub(crate) fn check_indicator(source: &str, module: &Module, mut diagnostics: Di
         return Err(checker.diagnostics);
     }
     let variables = checker.variables();
-    Ok(Indicator { graph: checker.graph, params: checker.params, plots: checker.plots, marks: checker.marks, fills: checker.fills, paints: checker.paints, numbers: checker.numbers, steps: checker.steps.into_values().collect(), variables, source: source.into() })
+    Ok(Indicator { graph: checker.graph, params: checker.params, plots: checker.plots, marks: checker.marks, fills: checker.fills, paints: checker.paints, numbers: checker.numbers, alerts: checker.alerts, steps: checker.steps.into_values().collect(), variables, source: source.into() })
 }
 
 fn is_strategy_call(expr: &Expr) -> bool {
@@ -1208,6 +1210,7 @@ impl<'m> Checker<'m> {
                 DrawFunction::Background => self.indicator_paint(PaintKind::Background, args, expr.span),
                 DrawFunction::BarColor => self.indicator_paint(PaintKind::BarColor, args, expr.span),
                 DrawFunction::Number => self.indicator_number(args, expr.span),
+                DrawFunction::Alert => self.indicator_alert(args, expr.span),
             };
             return;
         }
@@ -2389,9 +2392,7 @@ impl<'m> Checker<'m> {
     }
 
     fn output_room(&mut self, function: &str, thing: &str, label: &str, span: Span) -> Check<()> {
-        if label.trim().is_empty() {
-            return self.fail(span, Category::Invalid, format!("`{function}`의 이름이 비었습니다. {} 알아볼 이름을 적으세요.", object_word(thing)));
-        }
+        self.named(function, thing, label, span)?;
         let holder = self.outputs_taken().find(|(_, taken)| *taken == label).map(|(holder, _)| holder);
         if let Some(holder) = holder {
             let rule = if holder == function { format!("{thing}마다 다른 이름을 쓰세요.") } else { "`plot`·`mark`·`fill`·`background`·`bar_color`·`number`는 서로 다른 이름을 씁니다.".to_string() };
@@ -2400,6 +2401,24 @@ impl<'m> Checker<'m> {
         let taken = self.plots.len() + self.marks.len() + self.fills.len() + self.paints.len() + self.numbers.len();
         if taken >= limits::PLOTS {
             return self.fail(span, Category::Limit, format!("한도를 넘었습니다: `plot`·`mark`·`fill`·`background`·`bar_color`·`number` 수 {} / {}", taken + 1, limits::PLOTS));
+        }
+        Ok(())
+    }
+
+    fn named(&mut self, function: &str, thing: &str, label: &str, span: Span) -> Check<()> {
+        if label.trim().is_empty() {
+            return self.fail(span, Category::Invalid, format!("`{function}`의 이름이 비었습니다. {} 알아볼 이름을 적으세요.", object_word(thing)));
+        }
+        Ok(())
+    }
+
+    fn alert_room(&mut self, label: &str, span: Span) -> Check<()> {
+        self.named("alert", "알림", label, span)?;
+        if self.alerts.iter().any(|a| a.label == label) {
+            return self.fail(span, Category::Invalid, format!("`alert` 이름 \"{label}\"{} 이미 있습니다. 알림마다 다른 이름을 쓰세요.", particle(before_parentheses(label), "이", "가")));
+        }
+        if self.alerts.len() >= limits::ALERTS {
+            return self.fail(span, Category::Limit, format!("한도를 넘었습니다: `alert` 수 {} / {}", self.alerts.len() + 1, limits::ALERTS));
         }
         Ok(())
     }
@@ -2496,6 +2515,20 @@ impl<'m> Checker<'m> {
         self.expand(&[upper, lower], span)?;
         self.fills.push(Fill { upper, lower, label, span });
         self.steps_at(span, &[(None, upper), (None, lower)]);
+        Ok(())
+    }
+
+    fn indicator_alert(&mut self, args: &[Arg], span: Span) -> Check<()> {
+        let mut slots = self.draw_slots(DrawFunction::Alert, args, span)?.into_iter();
+        let mut next = move || slots.next().flatten();
+        let (when_slot, label_slot) = (next(), next());
+        let when = self.output_value("alert", "c", when_slot, true, span);
+        let label = self.label_arg("alert", "alert(cross_up(close, sma(close, 20)), \"돌파\")", label_slot, span);
+        let (when, label) = (when?, label?);
+        self.alert_room(&label, span)?;
+        self.expand(&[when], span)?;
+        self.alerts.push(Alert { when, label, span });
+        self.steps_at(span, &[(None, when)]);
         Ok(())
     }
 

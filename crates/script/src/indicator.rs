@@ -17,6 +17,7 @@ pub struct Indicator {
     pub fills: Vec<Fill>,
     pub paints: Vec<Paint>,
     pub numbers: Vec<Number>,
+    pub alerts: Vec<Alert>,
     pub steps: Vec<Step>,
     pub variables: Vec<Variable>,
     pub(crate) source: Arc<str>,
@@ -58,6 +59,13 @@ pub struct Mark {
 pub struct Fill {
     pub upper: ExprId,
     pub lower: ExprId,
+    pub label: String,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Alert {
+    pub when: ExprId,
     pub label: String,
     pub span: Span,
 }
@@ -200,7 +208,8 @@ impl Indicator {
         let fills = self.fills.iter().flat_map(|f| [f.upper, f.lower]);
         let paints = self.paints.iter().map(|p| p.when);
         let numbers = self.numbers.iter().flat_map(|n| [n.value, n.when]);
-        plots.chain(colors).chain(marks).chain(fills).chain(paints).chain(numbers).collect()
+        let alerts = self.alerts.iter().map(|a| a.when);
+        plots.chain(colors).chain(marks).chain(fills).chain(paints).chain(numbers).chain(alerts).collect()
     }
 
     fn drawn_or_named(&self) -> Vec<ExprId> {

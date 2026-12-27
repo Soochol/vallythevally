@@ -18,7 +18,7 @@ import { builtinSource } from "./builtin";
 import { BUILTIN_ABOUT, type BuiltinKind } from "./builtinAbout";
 import { builtinNow, originalsOf, tunedBuiltin, type BuiltinChange, type BuiltinRef, type SpecCheck } from "./builtinTune";
 import { freshName } from "./code/names";
-import { drawnLabels } from "./drawnLabels";
+import { usableLabels } from "./drawnLabels";
 import { followedCode, patchedParam, patchedPlot, replaceWithCopy, restoreOriginals, retuned, shownPlace } from "./panelChart";
 import { readDraft, writeDraft } from "./panelDrafts";
 import { canUndo, openFresh, openMine, openOriginal, savedOf, transition, type Change, type Compiled, type LookPatch, type PanelEffect, type PanelEvent, type PanelState, type Saved } from "./panelState";
@@ -99,7 +99,7 @@ function prepare(target: CustomCodeTarget, compiled: (source: string) => Compile
 export function openPanelSession(target: CustomCodeTarget, analyze: Analyze, onGone: () => void, allows: SpecCheck = () => true, onChangedElsewhere: (target: CustomCodeTarget) => void = () => {}): Opened {
   const labelsOf = (source: string): string[] | null => {
     const analysis = analyze(source);
-    return analysis.ok ? drawnLabels(analysis.indicator) : null;
+    return analysis.ok ? usableLabels(analysis.indicator) : null;
   };
   const compiledOf = (source: string): Compiled => ({ source, labels: labelsOf(source) ?? [] });
   const prepared = prepare(target, compiledOf);
@@ -160,7 +160,7 @@ export function openPanelSession(target: CustomCodeTarget, analyze: Analyze, onG
     const cell = cellOf(cellId);
     const { id, name, compiled, look } = state();
     const definition = definitionOf(compiled.source);
-    if (!cell || !definition || drawnLabels(definition).length === 0) return null;
+    if (!cell || !definition || usableLabels(definition).length === 0) return null;
     const { spec, style, placement } = newCustomIndicator({ id, name, source: compiled.source, look, revision: 0, definition }, cell.chartSettings.indicators);
     asOneSettingsStep(() => {
       lineId = useLayoutStore.getState().addIndicator(cellId, spec, style, placement);

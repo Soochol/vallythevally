@@ -211,6 +211,12 @@ export class JumpableFeed {
       confirmed: (history, bar) => {
         this.listener.confirmed(history, bar);
       },
+      closing: (bar) => {
+        this.listener.closing?.(bar);
+      },
+      closed: (history, bar) => {
+        this.listener.closed?.(history, bar);
+      },
       subError: (code) => {
         this.listener.subError(code);
       },

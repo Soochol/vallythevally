@@ -412,6 +412,15 @@ describe("파인스크립트 붙여 넣기", () => {
     expect(watch.onPlace).not.toHaveBeenCalled();
   });
 
+  it("이미 있는 알림과 제목이 겹치는 알림 조건은 이유를 적고 남긴다", async () => {
+    const before = 'alert(close > open, "오름")';
+    const { container, source } = await mount(before);
+    await paste(container, '\nalertcondition(close > open, "오름")\nalertcondition(close < open, "내림")');
+    fireEvent.click(button("바꾸기"));
+    expect(source()).toBe(`${before}\n# alertcondition(close > open, "오름")  ← 제목이 같은 알림이 이미 있어 옮길 수 없습니다\nalert(close < open, "내림")`);
+    expect((loaded.analyze(source()) as { ok: boolean }).ok).toBe(true);
+  });
+
   it("바꾼 것은 Ctrl+Z 한 번으로 붙여 넣은 글이 되고, 다음에 치는 글자와 섞이지 않는다", async () => {
     const { container, source } = await mount("");
     const view = await paste(container, PINE);

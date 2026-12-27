@@ -2616,6 +2616,7 @@ function customConfig(plots: readonly { label: string; tone?: "candle" | "sign" 
         fills: [],
         paints: [],
         numbers: [],
+        alerts: [],
         series: extra.series ?? ["close"],
         frames: extra.frames ?? [],
         symbols: [],

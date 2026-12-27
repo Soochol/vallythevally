@@ -13,6 +13,7 @@ const PINE = [
   'plot(slow, "느림")',
   'bgcolor(fast > slow ? color.new(color.green, 80) : na, title="위")',
   'barcolor(fast > slow ? color.green : na, title="봉")',
+  'alertcondition(ta.crossover(fast, slow), "골든", "{{ticker}} 골든")',
 ].join("\n");
 const QUESTION = "파인스크립트로 보입니다. 지표 코드로 바꿀까요?";
 
@@ -52,6 +53,7 @@ for (const theme of THEMES) {
     await expect(panel(page).getByText(/줄을 바꿨습니다\. 옮기지 못한 1줄은 이유와 함께 주석으로 남겼습니다\. 1줄은 파인과 계산이 다릅니다/)).toBeVisible();
     await expect.poll(written(page)).toContain("fast = sma(close, 5)");
     await expect.poll(written(page)).toContain('background(fast > slow, "위")\nbar_color(fast > slow, "봉")');
+    await expect.poll(written(page)).toContain('alert(cross_up(fast, slow), "골든")  # 알림 메시지는 옮기지 않았습니다');
     await expect(code(page)).toBeFocused();
     await expect(legend(page).filter({ hasText: "두 평균" })).toBeVisible();
     await expect(panel(page).locator(".ci-error")).toHaveCount(0);

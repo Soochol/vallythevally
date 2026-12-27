@@ -230,7 +230,7 @@ for bar in bars:
 
 ## 8. 전략 함수
 
-`mark`·`fill`·`background`·`bar_color`·`number`와 `plot`의 `color`, `symbol`, 분봉 `tf`(`"3m"`~`"60m"`)는 차트 지표에서만 쓰며 전략 코드에서는 컴파일 오류다.
+`mark`·`fill`·`background`·`bar_color`·`number`·`alert`와 `plot`의 `color`, `symbol`, 분봉 `tf`(`"3m"`~`"60m"`)는 차트 지표에서만 쓰며 전략 코드에서는 컴파일 오류다.
 
 맨 바깥에서만 부르고 `def` 안에서는 부를 수 없다. 돌려주는 값이 없다. 이름 있는 인수로만 받는다(`strategy`의 이름, `plot`의 식·라벨처럼 표에 위치로 적은 것은 예외).
 

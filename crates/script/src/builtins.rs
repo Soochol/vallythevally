@@ -575,10 +575,11 @@ pub enum DrawFunction {
     Background,
     BarColor,
     Number,
+    Alert,
 }
 
 impl DrawFunction {
-    pub const ALL: [DrawFunction; 5] = [DrawFunction::Mark, DrawFunction::Fill, DrawFunction::Background, DrawFunction::BarColor, DrawFunction::Number];
+    pub const ALL: [DrawFunction; 6] = [DrawFunction::Mark, DrawFunction::Fill, DrawFunction::Background, DrawFunction::BarColor, DrawFunction::Number, DrawFunction::Alert];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -587,25 +588,34 @@ impl DrawFunction {
             DrawFunction::Background => "background",
             DrawFunction::BarColor => "bar_color",
             DrawFunction::Number => "number",
+            DrawFunction::Alert => "alert",
         }
     }
 
     pub fn from_name(name: &str) -> Option<DrawFunction> {
-        DrawFunction::ALL.into_iter().find(|f| f.name() == name)
+        match name {
+            "mark" => Some(DrawFunction::Mark),
+            "fill" => Some(DrawFunction::Fill),
+            "background" => Some(DrawFunction::Background),
+            "bar_color" => Some(DrawFunction::BarColor),
+            "number" => Some(DrawFunction::Number),
+            "alert" => Some(DrawFunction::Alert),
+            _ => None,
+        }
     }
 
     pub(crate) fn params(self) -> &'static [&'static str] {
         match self {
             DrawFunction::Mark => &["c", "label", "at"],
             DrawFunction::Fill => &["a", "b", "label"],
-            DrawFunction::Background | DrawFunction::BarColor => &["c", "label"],
+            DrawFunction::Background | DrawFunction::BarColor | DrawFunction::Alert => &["c", "label"],
             DrawFunction::Number => &["c", "x", "label", "at"],
         }
     }
 
     pub(crate) fn positional(self) -> usize {
         match self {
-            DrawFunction::Mark | DrawFunction::Background | DrawFunction::BarColor => 2,
+            DrawFunction::Mark | DrawFunction::Background | DrawFunction::BarColor | DrawFunction::Alert => 2,
             DrawFunction::Fill | DrawFunction::Number => 3,
         }
     }

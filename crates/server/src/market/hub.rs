@@ -1199,6 +1199,8 @@ impl MarketHub {
                     ks.seq += 1;
                     let (seq, from) = (ks.seq, Some(UnixSeconds(bucket.start().unix())));
                     emit(&self.conns, &mut self.closing, &ks.subs, |sub| ServerMessage::Reload { sub, seq, reason: ReloadReason::Replaced, from });
+                } else {
+                    emit_confirmed(&self.conns, &mut self.closing, ks, &k);
                 }
             }
             result => {
@@ -1951,9 +1953,7 @@ fn on_confirmed(
     now: KstTime,
 ) {
     ks.note_published(confirmed.bucket, confirmed.ohlcv);
-    ks.seq += 1;
-    let (seq, bar) = (ks.seq, api::Bar::from(&confirmed));
-    emit(conns, closing, &ks.subs, |sub| ServerMessage::Confirmed { sub, seq, bar });
+    emit_confirmed(conns, closing, ks, &confirmed);
     if ks.recent_confirmed.len() == RECENT_CONFIRMED {
         ks.recent_confirmed.pop_front();
     }
@@ -1968,6 +1968,12 @@ fn on_confirmed(
     if confirmed.needs_verify {
         ks.register_verification(confirmed.bucket, Some(confirmed.ohlcv), now);
     }
+}
+
+fn emit_confirmed(conns: &HashMap<ConnId, Conn>, closing: &mut Vec<ConnId>, ks: &mut KeyState, confirmed: &ConfirmedBar) {
+    ks.seq += 1;
+    let (seq, bar, incomplete) = (ks.seq, api::Bar::from(confirmed), confirmed.needs_verify);
+    emit(conns, closing, &ks.subs, |sub| ServerMessage::Confirmed { sub, seq, bar, incomplete });
 }
 
 fn spawn_verify(bars: &Arc<BarService>, tx: &mpsc::UnboundedSender<HubInput>, key: SeriesKey, generation: u64, bucket: Bucket, attempt: u32) {
@@ -2366,7 +2372,11 @@ mod tests {
     }
 
     fn confirmed(s: &str, seq: u64, b: Bar) -> ServerMessage {
-        ServerMessage::Confirmed { sub: s.into(), seq, bar: b }
+        ServerMessage::Confirmed { sub: s.into(), seq, bar: b, incomplete: false }
+    }
+
+    fn unverified(s: &str, seq: u64, b: Bar) -> ServerMessage {
+        ServerMessage::Confirmed { sub: s.into(), seq, bar: b, incomplete: true }
     }
 
     fn reload(s: &str, seq: u64, reason: ReloadReason, from: Option<KstTime>) -> ServerMessage {
@@ -2547,7 +2557,7 @@ mod tests {
         h.events.send(trade(&h, (9, 1, 0), 120, 3, Some(Exchange::Krx))).await.unwrap();
         assert_eq!(
             take(&out).await,
-            vec![confirmed("a", 2, bar(at(9, 0, 0), [100, 110, 95, 105, 50])), bar_msg("a", 3, bar(at(9, 1, 0), [120, 120, 120, 120, 3]))]
+            vec![unverified("a", 2, bar(at(9, 0, 0), [100, 110, 95, 105, 50])), bar_msg("a", 3, bar(at(9, 1, 0), [120, 120, 120, 120, 3]))]
         );
         h.clock.sleep_until(at(9, 1, 5)).await;
         out.take(true);
@@ -2586,9 +2596,9 @@ mod tests {
         h.events.send(trade(&h, (9, 1, 0), 120, 3, Some(Exchange::Krx))).await.unwrap();
         take(&out).await;
         h.clock.sleep_until(at(9, 2, 1)).await;
-        assert_eq!(take(&out).await, vec![], "09:02:02 전에는 열려 있다");
+        assert_eq!(take(&out).await, vec![confirmed("a", 4, bar(at(9, 0, 0), [100, 110, 95, 105, 50]))], "09:00 봉의 대조만 오고 09:01 봉은 09:02:02 전에는 열려 있다");
         h.clock.sleep_until(at(9, 2, 3)).await;
-        assert_eq!(take(&out).await, vec![confirmed("a", 4, bar(at(9, 1, 0), [120, 120, 120, 120, 3]))]);
+        assert_eq!(take(&out).await, vec![confirmed("a", 5, bar(at(9, 1, 0), [120, 120, 120, 120, 3]))]);
     }
 
     #[tokio::test(start_paused = true)]
@@ -2682,8 +2692,8 @@ mod tests {
         assert_eq!(take(&b).await, vec![subscribed("b", 2, Some(now)), subscribed("b2", 2, Some(now))], "subscribed는 지금의 seq와 현재 봉");
         h.events.send(trade(&h, (9, 1, 0), 120, 1, Some(Exchange::Krx))).await.unwrap();
         let (ma, mb) = (take(&a).await, take(&b).await);
-        assert_eq!(ma[0], confirmed("a", 3, now));
-        assert_eq!(mb[..2], [confirmed("b", 3, now), confirmed("b2", 3, now)]);
+        assert_eq!(ma[0], unverified("a", 3, now));
+        assert_eq!(mb[..2], [unverified("b", 3, now), unverified("b2", 3, now)]);
     }
 
     #[tokio::test(start_paused = true)]
@@ -2695,7 +2705,7 @@ mod tests {
         tokio::time::sleep(Duration::from_secs(20)).await;
         assert_eq!(*h.desired.borrow(), trades_only(BTreeSet::from([symbol])), "30초 유예");
         h.hub.subscribe(conn, sub("a2"), samsung());
-        assert_eq!(take(&out).await, vec![subscribed("a2", 2, None)], "유예 중 다시 구독하면 키를 이어 쓴다(09:00 봉은 타이머로 확정됐다)");
+        assert_eq!(take(&out).await, vec![subscribed("a2", 3, None)], "유예 중 다시 구독하면 키를 이어 쓴다(09:00 봉은 타이머로 확정됐다)");
         h.hub.unsubscribe(conn, sub("a2"));
         tokio::time::sleep(Duration::from_secs(29)).await;
         assert_eq!(*h.desired.borrow(), trades_only(BTreeSet::from([symbol])));
@@ -2810,7 +2820,7 @@ mod tests {
         h.events.send(trade(&h, (9, 0, 55), 111, 1, Some(Exchange::Krx))).await.unwrap();
         h.events.send(trade(&h, (9, 1, 0), 120, 3, Some(Exchange::Krx))).await.unwrap();
         let sent = bar(at(9, 0, 0), [100, 111, 95, 111, 51]);
-        assert_eq!(take(&out).await[0], confirmed("a", 3, sent));
+        assert_eq!(take(&out).await[0], unverified("a", 3, sent));
         h.chart.lock().unwrap().set(at(9, 0, 0), [100, 111, 95, 111, 53]);
         tokio::time::sleep(Duration::from_secs(20)).await;
         assert_eq!(out.take(true).messages, vec![reload("a", 5, ReloadReason::Replaced, Some(at(9, 0, 0)))]);
@@ -2823,9 +2833,20 @@ mod tests {
         let h = std_harness();
         let (_, out) = subscribed_samsung(&h).await;
         h.events.send(trade(&h, (9, 1, 0), 120, 3, Some(Exchange::Krx))).await.unwrap();
-        take(&out).await;
+        let sent = bar(at(9, 0, 0), [100, 110, 95, 105, 50]);
+        assert_eq!(take(&out).await[0], unverified("a", 2, sent));
         tokio::time::sleep(Duration::from_secs(20)).await;
-        assert_eq!(out.take(true).messages, vec![]);
+        assert_eq!(out.take(true).messages, vec![confirmed("a", 4, sent)], "값이 같으면 완전한 봉으로 한 번 더 보낸다");
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        assert_eq!(out.take(true).messages, vec![confirmed("a", 5, bar(at(9, 1, 0), [120, 120, 120, 120, 3]))], "대조는 한 번뿐이다");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_timer_confirms_a_seeded_bar_without_any_trade_as_unverified() {
+        let h = std_harness();
+        let (_, out) = subscribed_samsung(&h).await;
+        h.clock.sleep_until(at(9, 1, 3)).await;
+        assert_eq!(take(&out).await, vec![unverified("a", 2, bar(at(9, 0, 0), [100, 110, 95, 105, 50]))]);
     }
 
     fn sub_error(s: &str, code: SubErrorCode) -> ServerMessage {
@@ -3340,9 +3361,10 @@ mod tests {
         let (_, out) = subscribed_samsung(&h).await;
         h.clock.sleep_until(at(9, 1, 25)).await;
         let messages = take(&out).await;
-        assert_eq!(messages, vec![confirmed("a", 2, bar(at(9, 0, 0), [100, 110, 95, 105, 50]))]);
+        let seeded = bar(at(9, 0, 0), [100, 110, 95, 105, 50]);
+        assert_eq!(messages, vec![unverified("a", 2, seeded), confirmed("a", 3, seeded)]);
         let snapshot = h.hub.snapshot(samsung()).await.unwrap();
-        assert_eq!((snapshot.seq, snapshot.current), (2, None));
+        assert_eq!((snapshot.seq, snapshot.current), (3, None));
         assert_eq!(h.fake.market_sent().len(), 2);
         h.clock.sleep_until(at(9, 2, 0)).await;
         assert!(take(&out).await.is_empty());

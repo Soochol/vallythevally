@@ -1,5 +1,5 @@
-import { speak, stopSpeech } from "../lib/sound/speech";
-import { createTonePlayer, type ToneStep } from "../lib/sound/tonePlayer";
+import { isSpeaking, speak, type SpeechTopic, stopSpeech } from "../lib/sound/speech";
+import { createTonePlayer, type TonePlayer, type ToneStep } from "../lib/sound/tonePlayer";
 import type { SoundEvent } from "../persist/soundPrefs";
 import { formatPrice } from "../lib/format";
 import { playEventSound, soundGainOf, speaksEvent } from "./eventSound";
@@ -15,43 +15,60 @@ const tones = (first: number, second: number): readonly ToneStep[] => [
 
 export const ALERT_TONES: Readonly<Record<AlertSide, readonly ToneStep[]>> = { up: tones(659.25, 987.77), down: tones(987.77, 659.25) };
 
-const alertPlayer = createTonePlayer();
+export type AlertKind = "price" | "indicator";
+
+const players: Record<AlertKind, TonePlayer> = { price: createTonePlayer(), indicator: createTonePlayer() };
+const SPEECH_TOPICS = { price: "alert", indicator: "indicator-alert" } as const satisfies Record<AlertKind, SpeechTopic>;
 
 export const reachedSentence = (name: string, price: number): string => `${name} ${formatPrice(price, false)}원에 도달했습니다`;
 
 const REPEAT_EVERY_MS = 4_000;
 const REPEAT_TIMES = 3;
 
-let repeating: ReturnType<typeof setInterval> | undefined;
+const repeating: Partial<Record<AlertKind, ReturnType<typeof setInterval>>> = {};
 
-function playAlertSound({ side, name, price }: AlertCall): void {
-  const { sounds } = useUiStore.getState().prefs;
-  if (!sounds.priceAlert) return;
-  const event = ALERT_EVENT[side];
-  const playTone = () => { playEventSound(alertPlayer, event, ALERT_TONES[side]); };
-  if (speaksEvent(event)) speak({ topic: "alert", sentence: reachedSentence(name, price), rate: sounds.speechRate, volume: soundGainOf(event, sounds), onSilent: playTone });
-  else playTone();
+export type AlertCall = Pick<PriceAlert, "side" | "name" | "price"> | { readonly name: string; readonly label: string };
+
+const kindOf = (call: AlertCall): AlertKind => ("side" in call ? "price" : "indicator");
+
+const alertSounding = (): boolean => Object.values(players).some((player) => player.isSounding()) || Object.values(SPEECH_TOPICS).some(isSpeaking);
+
+function cutOff(kind: AlertKind): void {
+  players[kind].stop();
+  stopSpeech(SPEECH_TOPICS[kind]);
 }
 
-export type AlertCall = Pick<PriceAlert, "side" | "name" | "price">;
+function playAlertSound(call: AlertCall): boolean {
+  const { sounds } = useUiStore.getState().prefs;
+  if (!sounds.priceAlert) return true;
+  const kind = kindOf(call);
+  if (kind === "price") cutOff("indicator");
+  else if (alertSounding()) return false;
+  const side = "side" in call ? call.side : "up";
+  const event = ALERT_EVENT[side];
+  const playTone = () => { if (kind === "price" || !alertSounding()) playEventSound(players[kind], event, ALERT_TONES[side]); };
+  if (speaksEvent(event)) speak({ topic: SPEECH_TOPICS[kind], sentence: "side" in call ? reachedSentence(call.name, call.price) : `${call.name} ${call.label} 알림입니다`, rate: sounds.speechRate, volume: soundGainOf(event, sounds), onSilent: playTone });
+  else playTone();
+  return true;
+}
 
 export function soundAlert(call: AlertCall, stillUnseen: () => boolean): void {
-  clearInterval(repeating);
-  playAlertSound(call);
+  const kind = kindOf(call);
+  clearInterval(repeating[kind]);
+  let played = playAlertSound(call) ? 1 : 0;
   if (useUiStore.getState().prefs.sounds.alertRepeat !== "until-seen") return;
-  let played = 1;
-  repeating = setInterval(() => {
+  repeating[kind] = setInterval(() => {
     if (played >= REPEAT_TIMES || !stillUnseen()) {
-      clearInterval(repeating);
+      clearInterval(repeating[kind]);
       return;
     }
-    played += 1;
-    playAlertSound(call);
+    if (playAlertSound(call)) played += 1;
   }, REPEAT_EVERY_MS);
 }
 
-export function silenceAlerts(): void {
-  clearInterval(repeating);
-  alertPlayer.stop();
-  stopSpeech("alert");
+export function silenceAlerts(only?: AlertKind): void {
+  for (const kind of only === undefined ? (["price", "indicator"] as const) : [only]) {
+    clearInterval(repeating[kind]);
+    cutOff(kind);
+  }
 }

@@ -1,5 +1,5 @@
 import { fetchBacktestVi } from "../../api/backtest";
-import { effectiveRegularHours, fetchBarsPage, type SeriesKey, seriesKeyId } from "../../api/bars";
+import { fetchBarsPage, type SeriesKey, seriesKeyId } from "../../api/bars";
 import type { BacktestVi } from "../../api/generated/BacktestVi";
 import type { Bar } from "../../api/generated/Bar";
 import type { Period } from "../../api/generated/Period";
@@ -10,18 +10,17 @@ import { useServerCalendarStore } from "../../api/serverMode";
 import type { MarketSocketLike } from "../../feed/marketSocket";
 import { kstDay, kstDayStartOf, kstDayStartOfIsoDate, kstIsoDate, kstIsoDateOf } from "../../lib/kst";
 import type { TradingHoursByDate } from "../../lib/marketSession";
-import { isIndexCode, isMinutePeriod, isStockCode, MINUTE_PERIOD_MINUTES, minutePeriodMinutes } from "../../lib/symbol";
-import type { ShownVenue } from "../../lib/venue";
+import { isIndexCode, isMinutePeriod, MINUTE_PERIOD_MINUTES } from "../../lib/symbol";
 import { BarFeed, displayBars, type FetchPage, hasDisplayCurrent, type History, historyFromLatest, prependOlder } from "../barFeed";
-import { compareVenue } from "../compare";
 import { OLDER_PAGE_MAX } from "../olderCover";
 import { type DateRange, mergeRanges, missingFromRanges } from "../quotes/coverage";
 import type { IndicatorConfig } from "../settings";
 import { type CustomSpec, isCustom } from "./custom";
-import { type FeedMaterial, materialsOf, readCodes } from "./materials";
+import { type FeedMaterial, INDEX_SYMBOLS, materialsOf, readCodes } from "./materials";
 import { alignedCloses, barWindow, completeFrameBars, frameBoundary, framePeriodOf, type FramePeriod, isLongerThan, periodSpan, sessionColumn, viCountColumn } from "./materialSeries";
 import type { Frames } from "./protocol";
 import { columnsOf, firstAtOrAfter, sameBar, sameBarListValues } from "./replayFuture";
+import { readKey } from "./readKey";
 import { type BarLease, type BarSource, leaseBars, MAX_OLDER_PAGES, OLDER_PAUSE_MS } from "./sharedBars";
 
 export interface MaterialFeedDeps {
@@ -44,7 +43,6 @@ export interface MaterialFeedHost {
   changed(codes: readonly string[] | null): void;
 }
 
-const INDEXES = [["kospi", "IDX:001"], ["kosdaq", "IDX:101"]] as const satisfies readonly (readonly [FeedMaterial, SymbolCode])[];
 const VI_RANGE_DAYS = 366;
 
 interface IndexFeed {
@@ -111,17 +109,6 @@ const beforePeriodOf = (code: FramePeriod, t: UnixSeconds): UnixSeconds => kstDa
 
 const missing = (bars: readonly Bar[]) => new Float64Array(bars.length).fill(Number.NaN);
 
-function readKey(code: string, chart: SeriesKey, series: (period: Period) => SeriesKey | null): SeriesKey | null {
-  if (isMinutePeriod(code)) {
-    const base = minutePeriodMinutes(chart.period);
-    const own = MINUTE_PERIOD_MINUTES[code];
-    return base !== null && own > base && own % base === 0 ? series(code) : null;
-  }
-  if (!isStockCode(code)) return null;
-  const venue = compareVenue(code, { symbol: chart.symbol, venue: chart.venue as ShownVenue | null });
-  return { symbol: code, venue, period: chart.period, ...(effectiveRegularHours(venue, Boolean(chart.regularHours)) ? { regularHours: true } : {}) };
-}
-
 const coverFrom = (code: string, chartFirst: UnixSeconds): UnixSeconds => (isMinutePeriod(code) ? chartFirst - MINUTE_PERIOD_MINUTES[code] * 60 : chartFirst);
 
 function symbolSteps(sent: Snapshot, next: Snapshot, committed: number): Step[] | null {
@@ -175,7 +162,7 @@ export class MaterialFeeds {
     this.syncReads(specs, retry);
     if (state === null || bars.length === 0) return;
     const used = new Set(specs.flatMap(materialsOf));
-    for (const [name, symbol] of INDEXES) this.syncIndex(state, name, symbol, used.has(name), retry);
+    for (const [name, symbol] of INDEX_SYMBOLS) this.syncIndex(state, name, symbol, used.has(name), retry);
     if (used.has("vi_count") && !isIndexCode(state.key.symbol)) {
       if (retry && state.vi === "failed") state.vi = "idle";
       this.coverVi(state);

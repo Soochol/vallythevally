@@ -3,7 +3,10 @@ import type { BarsPage } from "../api/generated/BarsPage";
 import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import type { SeriesKey } from "../api/bars";
 import { useServerCalendarStore } from "../api/serverMode";
+import { wallNow } from "../api/serverClock";
+import { barCheckSpreadMs, barClosesAt, barSettledAtMs, MAX_TIMER_MS, REST_BAR_CLOSE_MS, REST_BAR_LAG_MS, sameBar } from "../lib/barClose";
 import { type BarRoute, bucketOf, isDayPeriod, periodStartMs, UNSEQUENCED_HUB_BAR } from "../feed/hubRoutes";
+import { seriesKeptLive } from "../feed/keptLive";
 import type { SubEvent } from "../feed/marketSocket";
 import type { HubEvent, StreamRef } from "../feed/protocol";
 import type { DirectQuoteSubscribeOptions } from "../feed/router";
@@ -12,12 +15,10 @@ import { kstDay } from "../lib/kst";
 import { type TradingHoursByDate, tradingHoursForTime } from "../lib/marketSession";
 import { isIndexCode, minutePeriodMinutes } from "../lib/symbol";
 import { isRegularTradeTime } from "../lib/time";
-import { barPollMs, browserPollDeps, latestBarsPath, type PollDeps, PUBLIC_MINUTE_BAR_POLL_MS, type RestPoll, sameBar, startRestPoll } from "./restFeeds";
+import { barPollMs, browserPollDeps, latestBarsPath, type PollDeps, PUBLIC_MINUTE_BAR_POLL_MS, type RestPoll, startRestPoll } from "./restFeeds";
 
 export const INDEX_LIVE_QUIET_MS = 25_000;
 export const INDEX_CHECK_SPREAD_MS = 3_000;
-export const REST_BAR_LAG_MS = 10_000;
-export const REST_BAR_CLOSE_MS = 3_000;
 const TICKS_KEPT_MS = 60_000;
 
 export interface IndexTick {
@@ -58,13 +59,17 @@ export class IndexBarEvents {
   private last: IndexTick | null = null;
   private ticks: MeasuredTick[] = [];
   private readonly unverified = new Map<UnixSeconds, Unverified>();
+  private readonly openedAtMs: number;
 
   constructor(
     private readonly sub: string,
     private readonly key: SeriesKey,
     private readonly deliver: (event: SubEvent) => void,
     private readonly getTradingHours: () => TradingHoursByDate = () => useServerCalendarStore.getState().tradingHours,
-  ) {}
+    private readonly wall: () => number = wallNow,
+  ) {
+    this.openedAtMs = wall();
+  }
 
   get isOpened(): boolean {
     return this.opened;
@@ -72,6 +77,22 @@ export class IndexBarEvents {
 
   get checkAtMs(): number | null {
     return this.unverified.size === 0 ? null : Math.min(...[...this.unverified.values()].map((bar) => bar.checkAtMs));
+  }
+
+  get closeAtMs(): number | null {
+    const held = this.current;
+    if (held === null || held.t <= this.closedT) return null;
+    const closesAtMs = barClosesAt(held.t, this.key.period) * 1000;
+    return closesAtMs > this.openedAtMs ? closesAtMs : null;
+  }
+
+  closeDue(): void {
+    const held = this.current;
+    const { closeAtMs } = this;
+    if (held === null || closeAtMs === null || this.wall() < closeAtMs) return;
+    this.closedT = held.t;
+    this.unverified.set(held.t, { shown: held, checkAtMs: barSettledAtMs(held.t, this.key.period) });
+    this.confirm(held, false);
   }
 
   page(page: BarsPage, askedAtMs: number): void {
@@ -85,7 +106,7 @@ export class IndexBarEvents {
       const passed = closed.length > 0 || (official !== null && official.t > held.t);
       if (!passed && official?.t !== held.t) return this.replace(replacedFrom);
       if (passed) {
-        if (closed[0]?.t === held.t) for (const bar of closed) this.confirmOfficial(bar, askedAtMs);
+        if (closed[0]?.t === held.t) for (const bar of closed.filter((bar) => bar.t > this.closedT)) this.confirmOfficial(bar, askedAtMs);
         else this.refetch("gap_filled", held.t);
         this.current = null;
       }
@@ -153,9 +174,10 @@ export class IndexBarEvents {
       if (atMs < checkAtMs) this.unverified.set(this.closedT, { shown: null, checkAtMs });
       return this.refetch("gap_filled", held.t);
     }
+    if (held.t <= this.closedT) return;
     this.closedT = held.t;
     this.unverified.set(held.t, { shown: held, checkAtMs });
-    this.confirm(held);
+    this.confirm(held, false);
   }
 
   private verify(page: BarsPage, askedAtMs: number): UnixSeconds | null {
@@ -165,8 +187,7 @@ export class IndexBarEvents {
       const official = page.bars.find((bar) => bar.t === t);
       if (askedAtMs < checkAtMs || (official === undefined && newest <= t)) continue;
       this.unverified.delete(t);
-      if (official !== undefined && sameBar(official, shown)) continue;
-      if (official !== undefined && t === this.closedT) this.confirm(official);
+      if (official !== undefined && (t === this.closedT || sameBar(official, shown))) this.confirm(official, true);
       else replacedFrom = Math.min(replacedFrom ?? t, t);
     }
     return replacedFrom;
@@ -175,23 +196,23 @@ export class IndexBarEvents {
   private replace(from: UnixSeconds | null): void {
     if (from === null) return;
     this.refetch("replaced", from);
-    for (const { shown } of this.unverified.values()) if (shown !== null) this.confirm(shown);
-    if (this.current !== null) this.show(this.current);
+    for (const { shown } of this.unverified.values()) if (shown !== null) this.confirm(shown, false);
+    if (this.current !== null && this.current.t > this.closedT) this.show(this.current);
   }
 
   private confirmOfficial(bar: Bar, askedAtMs: number): void {
-    const minutes = minutePeriodMinutes(this.key.period);
-    const checkAtMs = (bar.t + (minutes ?? 0) * 60) * 1000 + REST_BAR_LAG_MS + REST_BAR_CLOSE_MS;
-    if (minutes !== null && askedAtMs < checkAtMs) this.unverified.set(bar.t, { shown: bar, checkAtMs });
-    this.confirm(bar);
+    const checkAtMs = barSettledAtMs(bar.t, this.key.period);
+    const complete = askedAtMs >= checkAtMs;
+    if (!complete) this.unverified.set(bar.t, { shown: bar, checkAtMs });
+    this.confirm(bar, complete);
   }
 
   private refetch(reason: "gap_filled" | "replaced", from: UnixSeconds): void {
     this.deliver({ type: "reload", sub: this.sub, seq: UNSEQUENCED_HUB_BAR, reason, from });
   }
 
-  private confirm(bar: Bar): void {
-    this.deliver({ type: "confirmed", sub: this.sub, seq: UNSEQUENCED_HUB_BAR, bar });
+  private confirm(bar: Bar, complete: boolean): void {
+    this.deliver({ type: "confirmed", sub: this.sub, seq: UNSEQUENCED_HUB_BAR, bar, ...(complete ? {} : { incomplete: true }) });
   }
 
   private show(bar: Bar): void {
@@ -208,16 +229,18 @@ export class IndexBarEvents {
 type AskPlan = { readonly kind: "open" | "poll" | "resume" | "settled" } | { readonly kind: "check"; readonly atMs: number };
 
 function followIndexBars(live: LiveIndexSource, deps: PollDeps, key: SeriesKey, sub: string, handler: (event: SubEvent) => void): () => void {
-  const events = new IndexBarEvents(sub, key, handler);
+  const wall = deps.wallMs ?? deps.nowMs;
+  const events = new IndexBarEvents(sub, key, handler, undefined, wall);
   const path = latestBarsPath(key);
   const restMs = barPollMs(key);
-  const spreadMs = Math.floor((deps.random ?? Math.random)() * INDEX_CHECK_SPREAD_MS);
+  const spreadMs = Math.floor((deps.random ?? Math.random)() * barCheckSpreadMs(key.period, INDEX_CHECK_SPREAD_MS));
   const followedAtMs = deps.nowMs();
   let heardAtMs = Number.NEGATIVE_INFINITY;
   let heardBefore = false;
   let liveSinceMs = followedAtMs;
   let seenByRestMs = followedAtMs;
   let quietTimer: unknown = null;
+  let closeTimer: { readonly atMs: number; readonly handle: unknown } | null = null;
   let planned: AskPlan = { kind: "open" };
   let poll: RestPoll | null = null;
 
@@ -249,6 +272,26 @@ function followIndexBars(live: LiveIndexSource, deps: PollDeps, key: SeriesKey, 
     if (next.kind === planned.kind && (next.kind !== "check" || planned.kind !== "check" || next.atMs === planned.atMs)) return;
     poll?.repace();
   };
+  const stopCloseTimer = (): void => {
+    if (closeTimer !== null) deps.clear(closeTimer.handle);
+    closeTimer = null;
+  };
+  const armClose = (): void => {
+    const atMs = events.closeAtMs;
+    if (atMs === null) return stopCloseTimer();
+    const leftMs = atMs - wall();
+    if (leftMs > 0 && closeTimer?.atMs === atMs) return;
+    stopCloseTimer();
+    if (leftMs <= 0) {
+      events.closeDue();
+      return replan();
+    }
+    const handle = deps.set(() => {
+      closeTimer = null;
+      armClose();
+    }, Math.min(leftMs, MAX_TIMER_MS));
+    closeTimer = { atMs, handle };
+  };
   const watchQuiet = (): void => {
     quietTimer = deps.set(() => {
       quietTimer = null;
@@ -274,22 +317,27 @@ function followIndexBars(live: LiveIndexSource, deps: PollDeps, key: SeriesKey, 
     const { atMs, levelCenti, cumulativeVolume } = event.frame.body.data;
     heard();
     events.tick({ atMs, level: levelCenti / 100, cumulativeVolume });
-    if (events.isOpened) replan();
+    if (!events.isOpened) return;
+    armClose();
+    replan();
   }, { priority: WANT_PRIORITY.bars });
   const close = (): void => {
     unfollow();
     if (quietTimer !== null) deps.clear(quietTimer);
     quietTimer = null;
+    stopCloseTimer();
   };
   poll = startRestPoll<BarsPage>(deps, {
     path: () => path,
     shareKey: path,
     intervalMs: restMs,
     nextAskMs,
+    keepsWhileHidden: () => seriesKeptLive(key),
     receive: (page, askedAtMs, replayed) => {
       if (replayed && deps.nowMs() - askedAtMs > restMs) return poll?.repace();
       seenByRestMs = askedAtMs;
       events.page(page, askedAtMs);
+      armClose();
       if (replayed) poll?.repace();
     },
     stop: (code) => {

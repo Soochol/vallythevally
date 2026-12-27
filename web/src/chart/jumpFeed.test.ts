@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import type { BarsQuery, JumpQuery, SeriesKey } from "../api/bars";
 import type { Bar } from "../api/generated/Bar";
 import type { BarsPage } from "../api/generated/BarsPage";
@@ -33,6 +33,8 @@ function harness() {
       olderLoading: () => events.push("olderLoading"),
       live: (h, b) => { history = h; events.push(`live ${b.t}`); },
       confirmed: (h, b) => { history = h; events.push(`confirmed ${b.t}`); },
+      closing: (b) => events.push(`closing ${b.t}`),
+      closed: (_h, b) => events.push(`closed ${b.t}`),
       subError: () => {},
     },
     { subscribe: (_k, handler) => { const id = nextSub++; subs.set(id, handler as (m: SubEvent) => void); return () => subs.delete(id); } },
@@ -427,5 +429,25 @@ describe("분봉 주기 전환 시 바로가기 모드 유지", () => {
     const p3 = h3.feed.endMode();
     h3.feed.open(key("000660", "1m"));
     expect(await p3).toBe("cancelled");
+  });
+});
+
+describe("끝난 봉 알림 전달", () => {
+  test("보통 모드에서만 closing과 closed를 넘긴다", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(100_000);
+    const h = harness();
+    h.feed.open(key("005930"));
+    h.normal[0]!.resolve(latest([bar(0)]));
+    await h.flush();
+    h.push({ type: "confirmed", sub: "s", seq: 1, bar: bar(60) });
+    expect(h.events.slice(-3)).toEqual(["confirmed 60", "closing 60", "closed 60"]);
+    const entry = h.feed.enterMode("2026-11-09");
+    h.jumps[0]!.resolve(jump([bar(10), bar(11)]));
+    await entry;
+    const before = h.events.length;
+    h.push({ type: "confirmed", sub: "s", seq: 2, bar: bar(120) });
+    expect(h.events).toHaveLength(before);
+    vi.useRealTimers();
   });
 });

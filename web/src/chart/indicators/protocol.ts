@@ -20,6 +20,17 @@ export interface ScriptRequest {
   materials: ChartMaterial[];
   reads: string[];
   lines: OutputLine[];
+  alerts: AlertColumn[];
+}
+
+export interface AlertColumn {
+  label: string;
+  column: number;
+}
+
+export interface AlertedIndicator {
+  id: string;
+  labels: string[];
 }
 
 export type OutputId = PlotLineId | `mark:${string}` | `fill:${string}:${"a" | "b"}` | `background:${string}` | `bar_color:${string}` | `number:${string}`;
@@ -92,7 +103,8 @@ export type ToWorker =
     }
   | { type: "bar"; chart: number; kind: "preview" | "confirm"; bar: BarTuple; materials?: MaterialValues }
   | { type: "symbol"; chart: number; symbol: string; kind: "preview" | "confirm"; bar: BarTuple }
-  | { type: "drop"; chart: number; ids: string[] | "all" };
+  | { type: "drop"; chart: number; ids: string[] | "all" }
+  | { type: "judge"; chart: number; ask: number; t: UnixSeconds; ids: string[] };
 
 export type EngineResult =
   | { id: string; gen: number; ok: true; draws: LineDraw[] }
@@ -104,4 +116,5 @@ export type Created = Extract<EngineResult, { ok: true }> & { lines: LineInfo[] 
 export type FromWorker =
   | { type: "created"; chart: number; results: (Created | Failed)[] }
   | { type: "tail"; chart: number; results: EngineResult[] }
+  | { type: "judged"; chart: number; ask: number; t: UnixSeconds; hits: AlertedIndicator[] }
   | { type: "fatal"; message: string };

@@ -1103,3 +1103,15 @@ test("그래프 값이 없는 옛 수급 지표는 보던 모양에 맞는 그�
   expect([viewOf({ kind: "quoteRatio" }), viewOf({ kind: "quoteRatio", view: "line" })]).toEqual(["area", "line"]);
   expect(viewOf({ kind: "quoteTotals", view: "netLine" })).toBe("netLine");
 });
+
+test("지표 알림을 끈 것은 저장하고 다시 읽어도 남고, 다시 켜면 칸이 없어진다", () => {
+  const base = SAVED_CHART_BASE_SETTINGS;
+  const id = base.indicators[0]!.id;
+  const off = updateIndicator(base, id, { alertsOff: true });
+  const reloaded = parseChartSettings(JSON.parse(JSON.stringify(off)));
+  expect(reloaded.indicators[0]!.alertsOff).toBe(true);
+  expect(updateIndicator(reloaded, id, { visible: false }).indicators[0]!.alertsOff).toBe(true);
+  const on = updateIndicator(reloaded, id, { alertsOff: undefined });
+  expect(on.indicators[0]).not.toHaveProperty("alertsOff");
+  expect(parseChartSettings(JSON.parse(JSON.stringify(on))).indicators[0]).not.toHaveProperty("alertsOff");
+});

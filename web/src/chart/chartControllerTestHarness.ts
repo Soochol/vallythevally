@@ -8,7 +8,7 @@ import type { Period } from "../api/generated/Period";
 import type { MarketSocketLike, SubEvent } from "../feed/marketSocket";
 import { shownVenue } from "../lib/venue";
 import { installDomShims, resetDomAfterEach } from "../test/domSetup";
-import type { CellStatus, CellView, ChartController } from "./ChartController";
+import type { CellStatus, CellView, ChartController, ControllerDeps } from "./ChartController";
 import type { ToWorker } from "./indicators/protocol";
 import type { JumpBadgeState } from "./jumpBadge";
 import { SAVED_CHART_BASE_SETTINGS, type ChartSettings } from "./settings";
@@ -221,7 +221,7 @@ export function flush() {
   return new Promise<void>((resolve) => setTimeout(resolve, 0));
 }
 
-export function createChartControllerHarness(ControllerClass: typeof ChartController) {
+export function createChartControllerHarness(ControllerClass: typeof ChartController, deps: Partial<ControllerDeps> = {}) {
   const el = document.createElement("div");
   Object.defineProperty(el, "clientWidth", { value: 800, configurable: true });
   Object.defineProperty(el, "clientHeight", { value: 400, configurable: true });
@@ -259,6 +259,7 @@ export function createChartControllerHarness(ControllerClass: typeof ChartContro
       post: (msg) => { workerMessages.push(msg); },
       close: () => {},
     }),
+    ...deps,
   });
 
   const view = (period: Period, overrides: Partial<CellView> = {}, settings: Partial<ChartSettings> = {}): CellView => ({

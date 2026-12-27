@@ -1,6 +1,6 @@
 import type { Period } from "../../api/generated/Period";
 import type { MaterialColumns } from "./materials";
-import type { BarTuple, Columns, Created, EngineBar, EngineErrorKind, EngineRequest, EngineResult, Failed, Frames, FromWorker, LineDraw, LineInfo, Point, ScriptRequest, ToWorker } from "./protocol";
+import type { AlertColumn, AlertedIndicator, BarTuple, Columns, Created, EngineBar, EngineErrorKind, EngineRequest, EngineResult, Failed, Frames, FromWorker, LineDraw, LineInfo, Point, ScriptRequest, ToWorker } from "./protocol";
 
 export interface Engine {
   lines(): string[];
@@ -28,6 +28,7 @@ export interface ScriptHost {
 }
 
 type Create = Extract<ToWorker, { type: "create" }>;
+type Judge = Extract<ToWorker, { type: "judge" }>;
 
 interface Waiting {
   msg: Create;
@@ -41,6 +42,7 @@ interface Chart {
   period: Period;
   held: Map<string, Held>;
   waiting: Map<string, Waiting>;
+  judges: Judge[];
 }
 
 interface Held {
@@ -51,6 +53,7 @@ interface Held {
   candle: boolean[];
   column: number[];
   color: (number | null)[];
+  alerts: AlertColumn[];
   times: number[];
   up: boolean[];
   future: number[];
@@ -89,11 +92,13 @@ export class Engines {
       case "drop":
         this.drop(msg.chart, msg.ids);
         return null;
+      case "judge":
+        return this.judge(msg);
     }
   }
 
   private create(msg: Create): (Created | Failed)[] {
-    const chart: Chart = this.charts.get(msg.chart) ?? { period: msg.period, held: new Map(), waiting: new Map() };
+    const chart: Chart = this.charts.get(msg.chart) ?? { period: msg.period, held: new Map(), waiting: new Map(), judges: [] };
     chart.period = msg.period;
     this.charts.set(msg.chart, chart);
     const results: (Created | Failed)[] = [];
@@ -140,11 +145,30 @@ export class Engines {
 
   private drain(settle: (chart: Chart, waiting: Waiting) => Created | Failed): void {
     for (const [chartId, chart] of this.charts) {
-      if (chart.waiting.size === 0) continue;
+      if (chart.waiting.size === 0 && chart.judges.length === 0) continue;
       const waiting = [...chart.waiting.values()];
       chart.waiting.clear();
       this.scriptHost?.emit({ type: "created", chart: chartId, results: waiting.map((one) => settle(chart, one)) });
+      for (const judge of chart.judges.splice(0)) this.scriptHost?.emit(this.judged(chart, judge));
     }
+  }
+
+  private judge(msg: Judge): FromWorker | null {
+    const chart = this.charts.get(msg.chart);
+    if (chart && msg.ids.some((id) => chart.waiting.has(id))) {
+      chart.judges.push(msg);
+      return null;
+    }
+    return this.judged(chart, msg);
+  }
+
+  private judged(chart: Chart | undefined, { chart: chartId, ask, t, ids }: Judge): FromWorker {
+    const hits = ids.flatMap((id): AlertedIndicator[] => {
+      const held = chart?.held.get(id);
+      const labels = held ? alertedAt(held, t) : [];
+      return labels.length > 0 ? [{ id, labels }] : [];
+    });
+    return { type: "judged", chart: chartId, ask, t, hits };
   }
 
   private build(msg: Create, request: EngineRequest): Held {
@@ -177,7 +201,8 @@ export class Engines {
       const candle = outputs ? outputs.map((l) => l.candle) : lines.map((l) => l.id === "volume");
       const column = lines.map((_, i) => outputs?.[i]!.column ?? i);
       const color = lines.map((_, i) => outputs?.[i]!.color ?? null);
-      return { gen: msg.gen, engine, lines, ahead, candle, column, color, times, up, future, current, reads };
+      const alerts = "script" in request ? request.script.alerts : [];
+      return { gen: msg.gen, engine, lines, ahead, candle, column, color, alerts, times, up, future, current, reads };
     } catch (e) {
       safeFree(engine);
       throw e;
@@ -282,6 +307,18 @@ export class Engines {
     if (!h) return;
     held.delete(id);
     safeFree(h.engine);
+  }
+}
+
+function alertedAt(held: Held, t: number): string[] {
+  const index = held.times.lastIndexOf(t);
+  if (index < 0) return [];
+  const forming = held.current?.bar[0] === t ? held.current.values : null;
+  try {
+    return held.alerts.filter(({ column }) => (forming ? forming[column] : held.engine.line(column)[index]) === 1).map(({ label }) => label);
+  } catch (e) {
+    console.error(`지표 알림 판단 오류: ${messageOf(e)}`);
+    return [];
   }
 }
 

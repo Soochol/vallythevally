@@ -92,6 +92,16 @@ fn variables_marks_and_lines_are_choices_and_numbers_are_not() {
 }
 
 #[test]
+fn an_alert_is_not_a_choice_and_does_not_stop_the_search() {
+    let alerted = format!("{DRAWN}alert(up, \"알림\")\n");
+    let indicator = drawn(&alerted);
+    assert_eq!(listed(&indicator.choices()), listed(&drawn(DRAWN).choices()));
+    assert_eq!(indicator.unscreenable(), None);
+    let bars = Synthetic::new(40, 3);
+    assert_eq!(judge(&alerted, &holds("up"), &[]).column(bars.bars()), judge(DRAWN, &holds("up"), &[]).column(bars.bars()));
+}
+
+#[test]
 fn a_condition_brings_its_own_numbers_and_leaves_the_indicator_alone() {
     let indicator = drawn(DRAWN);
     let bars = Synthetic::new(60, 11);

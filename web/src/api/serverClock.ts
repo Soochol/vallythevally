@@ -17,20 +17,29 @@ import {
 
 interface ServerClockState {
   serverTimeOrigin: number | null;
+  wallSkewMs: number;
   observe(date: string | null, receivedAt: number): void;
 }
 
+const WALL_SKEW_TOLERANCE_MS = 250;
+
 export const useServerClock = create<ServerClockState>()((set) => ({
   serverTimeOrigin: null,
+  wallSkewMs: 0,
   observe: (date, receivedAt) => {
     const sentAt = date === null ? Number.NaN : Date.parse(date);
     if (Number.isNaN(sentAt)) return;
-    const origin = sentAt - receivedAt;
-    set((s) => (s.serverTimeOrigin !== null && s.serverTimeOrigin >= origin ? s : { serverTimeOrigin: origin }));
+    set((s) => {
+      const origin = Math.max(s.serverTimeOrigin ?? Number.NEGATIVE_INFINITY, sentAt - receivedAt);
+      const wallSkewMs = origin + performance.now() - Date.now();
+      return origin === s.serverTimeOrigin && Math.abs(wallSkewMs - s.wallSkewMs) < WALL_SKEW_TOLERANCE_MS ? s : { serverTimeOrigin: origin, wallSkewMs };
+    });
   },
 }));
 
 export const serverNow = (serverTimeOrigin: number | null): number => (serverTimeOrigin === null ? Date.now() : serverTimeOrigin + performance.now());
+
+export const wallNow = (): number => Date.now() + useServerClock.getState().wallSkewMs;
 
 const KST_OFFSET_SECONDS = 9 * 3600;
 const DAY_SECONDS = 86_400;

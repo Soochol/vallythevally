@@ -75,12 +75,18 @@ pub enum ServerMessage {
         seq: u64,
         bar: Bar,
     },
-    /// 봉 확정. 연결이 살아 있는 동안 빠짐없이, 순서대로 온다.
+    /// 봉 확정. 연결이 살아 있는 동안 끝난 봉마다 순서대로 온다. 다음 체결이 없어도 봉이 끝나는 시각에 온다.
+    /// `incomplete`가 없으면 완전한 봉이다. `incomplete`로 보낸 봉은 나중에 조회한 값으로,
+    /// 같으면 `incomplete` 없는 `confirmed`를 다시 보내고 다르면 `reload{reason: "replaced"}`를 보낸다.
+    /// 조회가 끝까지 실패하면 아무것도 더 보내지 않는다.
     Confirmed {
         sub: String,
         #[ts(type = "number")]
         seq: u64,
         bar: Bar,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        #[ts(as = "Option<bool>", optional)]
+        incomplete: bool,
     },
     /// 확정 봉이 서버 쪽에서 바뀌었다. 브라우저는 칸을 통째로 다시 만든다. `from`은 `daily_reset`이면 null이다.
     Reload {

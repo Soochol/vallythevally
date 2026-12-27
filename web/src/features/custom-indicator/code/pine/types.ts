@@ -10,6 +10,7 @@ export interface PineContext {
   analyze(source: string): ScriptIndicatorAnalysis;
   readonly takenNames?: ReadonlySet<string>;
   readonly takenLabels?: ReadonlySet<string>;
+  readonly takenAlerts?: ReadonlySet<string>;
 }
 
 export interface PineConversion {

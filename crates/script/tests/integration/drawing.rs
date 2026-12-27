@@ -97,11 +97,74 @@ fn a_strategy_refuses_the_chart_only_drawing_calls_with_the_reason() {
 
 #[test]
 fn the_korean_reading_lists_drawings_in_the_order_they_are_written() {
-    let text: Vec<String> = summarize_indicator(&drawn("mark(close > open, \"양봉\", at=\"above\")\nfill(high, low, \"f\")\nplot(close, \"a\", color=close > open)\n")).into_iter().map(|l| l.text).collect();
-    assert_eq!(text, ["차트에 표시: 종가가 시가보다 큼일 때 봉 위에 「양봉」", "차트에 칠하기: 고가와 저가 사이", "차트에 그리기: 종가, 종가가 시가보다 큼일 때 색을 바꿔"]);
+    let text: Vec<String> = summarize_indicator(&drawn("mark(close > open, \"양봉\", at=\"above\")\nfill(high, low, \"f\")\nplot(close, \"a\", color=close > open)\nalert(close > open, \"양봉\")\n")).into_iter().map(|l| l.text).collect();
+    assert_eq!(text, ["차트에 표시: 종가가 시가보다 큼일 때 봉 위에 「양봉」", "차트에 칠하기: 고가와 저가 사이", "차트에 그리기: 종가, 종가가 시가보다 큼일 때 색을 바꿔", "알림: 종가가 시가보다 큼일 때 「양봉」"]);
 }
 
-const RENAMEABLE: [&str; 8] = ["since", "cum_day", "poc", "va_high", "va_low", "mark", "fill", "session"];
+const RENAMEABLE: [&str; 9] = ["since", "cum_day", "poc", "va_high", "va_low", "mark", "fill", "alert", "session"];
+
+#[test]
+fn alert_conditions_are_the_last_columns_and_leave_the_earlier_ones_as_they_were() {
+    let code = "fill(close + 1, close - 1, \"띠\")\nmark(close > 11, \"돌파\")\nplot(close, \"a\", color=close > 10)\n";
+    let alerted = format!("alert(close > 11, \"돌파\")\n{code}alert(close < 10, \"이탈\")\n");
+    let before = drawn_lines(code, closes(&[9.0, 12.0]));
+    let after = drawn_lines(&alerted, closes(&[9.0, 12.0]));
+    assert_eq!(after.len(), before.len() + 2);
+    for (line, want) in after.iter().zip(&before) {
+        assert_exact("earlier column", line, want);
+    }
+    assert_exact("first alert", &after[before.len()], &[0.0, 1.0]);
+    assert_exact("second alert", &after[before.len() + 1], &[1.0, 0.0]);
+    assert_eq!(drawn(&alerted).alerts.iter().map(|a| a.label.as_str()).collect::<Vec<_>>(), ["돌파", "이탈"]);
+}
+
+#[test]
+fn an_indicator_may_be_only_an_alert_and_it_takes_no_pane() {
+    let indicator = drawn("alert(rsi(close) > 70, \"과열\")\n");
+    assert_eq!(indicator.outputs().len(), 1);
+    assert_eq!(indicator.layout().place, Place::Price);
+    assert_eq!(drawn("alert(kospi > 0, \"지수\")\n").layout().series, [SeriesField::Kospi]);
+}
+
+#[test]
+fn an_alert_needs_a_condition_and_a_name_of_its_own_among_alerts() {
+    for (source, needle) in [
+        ("alert(close, \"a\")\n", "`alert`의 `c`는 참거짓"),
+        ("alert(close > 0)\n", "`alert`에 `label` 인수가 없습니다"),
+        ("alert(close > 0, \" \")\n", "이름이 비었습니다"),
+        ("alert(close > 0, \"a\")\nalert(close > 1, \"a\")\n", "알림마다 다른 이름"),
+        ("x = alert(close > 0, \"a\")\nplot(close, \"c\")\n", "한 줄에 따로"),
+        ("def f(x):\n    alert(x > 0, \"a\")\n    return x\nplot(close, \"c\")\n", "바깥에서 부르세요"),
+        ("n = param(1, 0, 2)\nif n > 1:\n    alert(close > 0, \"a\")\nplot(close, \"c\")\n", "`alert`는 `if` 밖에서"),
+        ("if close > open:\n    alert(close > open, \"a\")\n", "`number`·`alert`를 부를 수 없습니다"),
+    ] {
+        let message = refused(source);
+        assert!(message.contains(needle), "{source}: {message}");
+    }
+    assert_eq!(drawn("plot(close, \"a\")\nmark(close > 0, \"b\")\nalert(close > 0, \"a\")\nalert(close > 0, \"b\")\n").alerts.len(), 2);
+}
+
+#[test]
+fn alerts_have_a_limit_of_their_own() {
+    let alerts = |count: usize| (0..count).map(|i| format!("alert(close > 0, \"a{i}\")\n")).collect::<String>();
+    let drawings = (0..16).map(|i| format!("plot(close, \"p{i}\")\n")).collect::<String>();
+    assert_eq!(drawn(&format!("{drawings}{}", alerts(16))).outputs().len(), 32);
+    assert!(refused(&alerts(17)).contains("`alert` 수 17 / 16"));
+}
+
+#[test]
+fn a_streaming_alert_column_follows_the_preview_and_then_the_confirmed_bar() {
+    let mut run = IndicatorRun::new(drawn("alert(close > 10, \"a\")\n"), &[], closes(&[9.0])).unwrap();
+    assert_eq!(run.preview(flat_bar(60.0, 11.0, 1.0)).unwrap(), [1.0]);
+    assert_eq!(run.push_confirmed(flat_bar(60.0, 10.0, 1.0)).unwrap(), [0.0]);
+    assert_eq!(run.push_confirmed(flat_bar(120.0, 11.0, 1.0)).unwrap(), [1.0]);
+}
+
+#[test]
+fn a_strategy_refuses_an_alert_with_its_own_reason() {
+    let errors = script::compile("buy(when=close > 0)\nalert(close > 0, \"a\")\n").unwrap_err();
+    assert!(errors.len() == 1 && errors[0].message.contains("`alert`") && errors[0].message.contains("알림은 화면에 띄운 차트의 지표에서만"), "{}", render(&errors));
+}
 
 #[test]
 fn a_variable_or_function_of_the_users_own_keeps_its_meaning_under_a_new_name() {
@@ -161,4 +224,11 @@ fn new_functions_land_on_the_pane_their_unit_belongs_to() {
     }
     let signed: Vec<_> = drawn("plot(whale_net, \"a\")\nplot(cum_day(whale_net), \"b\")\nplot(since(close > open, whale_net), \"c\")\n").layout().looks.iter().map(|l| (l.tone, l.view)).collect();
     assert_eq!(signed, [(Tone::Sign, View::Bar), (Tone::Sign, View::Line), (Tone::Sign, View::Line)]);
+}
+
+#[test]
+fn every_drawing_function_is_found_by_its_own_name() {
+    for function in script::builtins::DrawFunction::ALL {
+        assert_eq!(script::builtins::DrawFunction::from_name(function.name()), Some(function));
+    }
 }

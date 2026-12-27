@@ -228,7 +228,7 @@ interface LayoutState {
   applyPeriodSettingsToAll(sourceCellId: WindowId, scope?: PeriodApplyScope): PeriodApplyAllResult | null;
   restorePeriodSettingsBatch(snapshot: PeriodApplyAllSnapshot): void;
   addIndicator(cellId: WindowId, spec: IndicatorSpec, style: IndicatorConfig["style"], placement?: IndicatorPlacement): string | null;
-  updateIndicator(cellId: WindowId, id: string, patch: Partial<Pick<IndicatorConfig, "spec" | "style" | "visible">>): void;
+  updateIndicator(cellId: WindowId, id: string, patch: edit.IndicatorPatch): void;
   setIndicatorPlacement(cellId: WindowId, id: string, placement: IndicatorPlacement, panel?: Panel, at?: number): void;
   removeIndicator(cellId: WindowId, id: string): void;
   movePanel(cellId: WindowId, panelId: string, step: -1 | 1): void;
