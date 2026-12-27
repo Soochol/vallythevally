@@ -377,3 +377,48 @@ test("포인터를 멈춘 채 휠로 확대해도 보내는 차트의 새 시각
   if (target === null) throw new Error("확대 뒤 십자선 시각이 없습니다");
   await markerAt(page, 2, fromChartTime(target));
 });
+
+async function topLayers(page: Page, n: number) {
+  return chartOf(cell(page, n)).locator("canvas").evaluateAll((canvases) => (canvases as HTMLCanvasElement[])
+    .filter((canvas) => canvas.style.zIndex === "2")
+    .map((canvas) => ({
+      shown: getComputedStyle(canvas).visibility === "visible",
+      drawn: canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height).data.some((value) => value !== 0),
+    })));
+}
+
+test("십자선을 그리는 위쪽 캔버스는 그린 것이 있을 때만 보이고, 숨은 동안에도 휠과 끌기를 받는다", async ({ page, scenario }) => {
+  seed(scenario, "D", "D", "000660");
+  await ready(page);
+  const expectShown = async (n: number, shown: boolean) => {
+    await frames(page);
+    const layers = await topLayers(page, n);
+    expect(layers.length).toBeGreaterThan(0);
+    for (const layer of layers) expect(layer.shown).toBe(layer.drawn);
+    expect(layers.some((layer) => layer.shown)).toBe(shown);
+  };
+  await page.mouse.move(2, 2);
+  await expectShown(1, false);
+  await expectShown(2, false);
+  await point(page, 1, TARGET);
+  await expectShown(1, true);
+  await expectShown(2, false);
+  await point(page, 2, TARGET);
+  await expectShown(1, false);
+  await expectShown(2, true);
+  await page.mouse.move(2, 2);
+  await expectShown(2, false);
+
+  const range = () => page.evaluate(() => window.chartProbes.find((p) => p.chart.chartElement().closest("section")?.getAttribute("aria-label")?.startsWith("칸 2: "))!.chart.timeScale().getVisibleLogicalRange()!);
+  const box = (await chartOf(cell(page, 2)).boundingBox())!;
+  const center = { x: box.x + box.width * 0.4, y: box.y + box.height * 0.5 };
+  const hidden = await range();
+  await chartOf(cell(page, 2)).locator("canvas").first().dispatchEvent("wheel", { deltaY: -250, bubbles: true, cancelable: true, clientX: center.x, clientY: center.y });
+  await expect.poll(async () => { const now = await range(); return now.to - now.from; }).toBeLessThan(hidden.to - hidden.from);
+  const zoomed = await range();
+  await page.mouse.move(center.x, center.y);
+  await page.mouse.down();
+  await page.mouse.move(center.x + 80, center.y, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(async () => (await range()).from).toBeLessThan(zoomed.from);
+});
