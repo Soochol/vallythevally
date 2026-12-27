@@ -30,15 +30,20 @@ fn tick(n: u32, flush: u32) -> [IngestEvent; 2] {
     ]
 }
 
-fn main() {
+fn hub_after(flushes: u32) -> Hub {
     let mut hub = Hub::new(HubConfig::default());
-    for n in 0..SYMBOLS {
-        for event in tick(n, 0) {
-            hub.ingest(event);
+    for flush in 0..flushes {
+        for n in 0..SYMBOLS {
+            for event in tick(n, flush) {
+                hub.ingest(event);
+            }
         }
+        hub.flush();
     }
-    hub.flush();
-    let before = rss_kib();
+    hub
+}
+
+fn connect_all(hub: &mut Hub) -> Vec<Outbox> {
     let mut outboxes = Vec::new();
     for id in 0..CONNECTIONS {
         let outbox = Outbox::default();
@@ -57,15 +62,29 @@ fn main() {
     for outbox in &outboxes {
         while outbox.pop().is_some() {}
     }
+    outboxes
+}
+
+fn report_connection_memory() {
+    let mut hub = hub_after(1);
+    let before = rss_kib();
+    let outboxes = connect_all(&mut hub);
     let after = rss_kib();
-    let per_connection = (after.saturating_sub(before) * 1024) / CONNECTIONS;
+    let per_connection = (after.saturating_sub(before) * 1024) / outboxes.len() as u64;
     println!("연결 {CONNECTIONS}개(연결당 구독 {}개): RSS {before} KiB → {after} KiB, 연결당 약 {per_connection} B", SYMBOLS_PER_CONNECTION * 2);
+}
+
+fn main() {
+    report_connection_memory();
+    let flushes_until_ring_is_full = u32::try_from(HubConfig::default().ring_frames).expect("ring_frames는 u32에 들어간다");
+    let mut hub = hub_after(flushes_until_ring_is_full);
+    let outboxes = connect_all(&mut hub);
 
     let mut ingest_ns = 0u128;
     let mut flush_ns = 0u128;
     let mut frames = 0usize;
     let mut ticks = 0usize;
-    for flush in 1..=FLUSHES {
+    for flush in flushes_until_ring_is_full..flushes_until_ring_is_full + FLUSHES {
         let start = Instant::now();
         for n in 0..SYMBOLS {
             for event in tick(n, flush) {

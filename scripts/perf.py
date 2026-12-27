@@ -29,11 +29,21 @@ WOBBLE_FACTOR = 3
 BUSY_SHARE = 0.25
 BUSY_EXIT = 75
 ALTERNATING_ROUNDS = 3
+OPTIMIZED_ALTERNATING_ROUNDS = 12
 QUIET_NIGHTS = 3
 IMPROVEMENT_WEEKDAYS = (1, 4)
 PROFILED_ITEMS = 2
 COMMITS_SHOWN = 40
 SCREEN_SPEC = "e2e/perf-screen.spec.ts"
+OPTIMIZED_TARGET = "target/perf-optimized"
+RELEASE_SETTINGS = {
+    "CARGO_PROFILE_DEV_OPT_LEVEL": "3",
+    "CARGO_PROFILE_DEV_DEBUG": "false",
+    "CARGO_PROFILE_DEV_DEBUG_ASSERTIONS": "false",
+    "CARGO_PROFILE_DEV_OVERFLOW_CHECKS": "false",
+    "CARGO_PROFILE_DEV_INCREMENTAL": "false",
+    "CARGO_PROFILE_DEV_CODEGEN_UNITS": "16",
+}
 
 
 @dataclass(frozen=True)
@@ -53,6 +63,7 @@ class Probe:
     directory: str = "."
     deterministic: bool = False
     needs_web: bool = False
+    optimized: bool = False
     repeats: int = 1
 
 
@@ -129,15 +140,16 @@ PROBES = (
     Probe((Item("indicator-scrub", "지표 숫자 끌기에서 그려질 때까지", "ms", 50),), web_measure("@measure 일봉", "e2e/indicator-scrub-perf.spec.ts"), read_scrub),
     Probe((Item("feed-book", "호가가 호가 창에 그려질 때까지", "ms", 50), Item("feed-candle", "체결이 진행 중 봉에 그려질 때까지", "ms", 50)), web_measure("한 종목 한가함 @measure", "e2e/direct-measure.spec.ts"), read_feed),
     Probe((Item("first-load", "앱을 처음 열 때 받는 JS (gzip)", "KB", None),), ("pnpm", "chunks"), None, directory="web", deterministic=True, needs_web=True),
-    Probe((Item("history-143d", "한 종목 143일 분봉 읽기", "ms", 5), Item("history-market-day", "4,330종목 하루 분봉 읽기", "ms", 70)), cargo_test("server", ("--lib",), "perf_500_symbols_245_days_and_4330_symbols_1_day"), read_numbers({"history-143d": r"1sym 143d: v2=([\d.]+)ms", "history-market-day": r"4330sym +1d: v2=([\d.]+)ms"})),
-    Probe((Item("journal", "매매 복기 계산 (체결 200건)", "ms", 3),), cargo_test("journal-core", INTEGRATION, "bench", ignored=False), read_numbers({"journal": r"200 fills x 390 bars: ([\d.]+)ms"}), repeats=5),
-    Probe((Item("script-market", "지표 코드 전 종목 계산", "ms", 750),), cargo_test("script", INTEGRATION, "ten_years_of_daily_bars_for_the_whole_market"), read_script, repeats=5),
+    Probe((Item("history-143d", "한 종목 143일 분봉 읽기", "ms", 1.2), Item("history-market-day", "4,330종목 하루 분봉 읽기", "ms", 27)), cargo_test("server", ("--lib",), "perf_500_symbols_245_days_and_4330_symbols_1_day"), read_numbers({"history-143d": r"1sym 143d: v2=([\d.]+)ms", "history-market-day": r"4330sym +1d: v2=([\d.]+)ms"}), optimized=True),
+    Probe((Item("journal", "매매 복기 계산 (체결 200건)", "ms", 1),), cargo_test("journal-core", INTEGRATION, "bench", ignored=False), read_numbers({"journal": r"200 fills x 390 bars: ([\d.]+)ms"}), repeats=5, optimized=True),
+    Probe((Item("script-market", "지표 코드 전 종목 계산", "ms", 190),), cargo_test("script", INTEGRATION, "ten_years_of_daily_bars_for_the_whole_market"), read_script, repeats=5, optimized=True),
     Probe(
-        (Item("hub-connection", "허브 연결 하나의 메모리", "B", 6000), Item("hub-tick", "허브가 시세 하나를 받는 시간", "ns", 650), Item("hub-flush", "허브가 5,000연결에 한 묶음을 보내는 시간", "ms", 30)),
-        ("target/debug/examples/measure",),
+        (Item("hub-connection", "허브 연결 하나의 메모리", "B", 6000), Item("hub-tick", "허브가 시세 하나를 받는 시간", "ns", 500), Item("hub-flush", "허브가 5,000연결에 한 묶음을 보내는 시간", "ms", 18)),
+        (f"{OPTIMIZED_TARGET}/debug/examples/measure",),
         read_numbers({"hub-connection": r"연결당 약 (\d+) B", "hub-tick": r"틱당 (\d+) ns", "hub-flush": r"묶음당 ([\d.]+) ms"}),
         prepare=("python3", "scripts/dev.py", "cargo", "build", "-p", "feed-hub", "--example", "measure"),
         repeats=5,
+        optimized=True,
     ),
 )
 ITEMS = {item.id: item for probe in PROBES for item in probe.items}
@@ -173,18 +185,22 @@ def require_values(values, items, code, output):
     return {item: values[item] for item in items}
 
 
+def environment_of(probe, root):
+    return {**os.environ, **RELEASE_SETTINGS, "VALLY_CARGO_TARGET_DIR": str(root / OPTIMIZED_TARGET)} if probe.optimized else None
+
+
 def prepare(probe, root):
     if probe.needs_web:
         web.prepare_web(root, web.environment_for(root, root / "target/web-tmp"))
     if probe.prepare:
-        code, output = execute(probe.prepare, root)
+        code, output = execute(probe.prepare, root, environment_of(probe, root))
         if code:
             raise ValueError(f"준비에 실패했습니다 (종료 코드 {code})\n{evidence.clean(output[-2000:])}")
 
 
 def measure(probe, items, root):
     command = screen_command(items) if probe is SCREEN else probe.command
-    code, output = execute(command, root / probe.directory)
+    code, output = execute(command, root / probe.directory, environment_of(probe, root))
     if probe.read is None:
         values = {} if code else {"first-load": first_load_kb(json.loads((root / "target/chunk-report/chunks.json").read_text())["chunks"], "main")}
     else:
@@ -343,7 +359,8 @@ def compare_probe(probe, items, before, after):
     for root in (before, after):
         prepare(probe, root)
     arms = {item: ([], [], [], []) for item in items}
-    for _ in range(1 if probe.deterministic else ALTERNATING_ROUNDS):
+    rounds = 1 if probe.deterministic else OPTIMIZED_ALTERNATING_ROUNDS if probe.optimized else ALTERNATING_ROUNDS
+    for _ in range(rounds):
         for index, root in enumerate((before, after, after, before)):
             for item, value in measure(probe, items, root).items():
                 arms[item][index].append(value)
