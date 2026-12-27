@@ -1,4 +1,4 @@
-import { type ComponentProps, lazy, Suspense } from "react";
+import { type ComponentProps, lazy, Suspense, useState } from "react";
 import type { WindowId } from "../../layout/kinds";
 import { useSelectionStore } from "../../stores/selection";
 import type { IndicatorWindow } from "./IndicatorWindow";
@@ -10,8 +10,8 @@ export const loadIndicatorWindow = () => import("./IndicatorWindow").then((modul
 const Deferred = lazy(() => loadIndicatorWindow().then((Window) => ({ default: Window })));
 
 function Loaded(props: ComponentProps<typeof IndicatorWindow>) {
-  const Window = loaded;
-  return Window ? <Window {...props} /> : <Suspense fallback={null}><Deferred {...props} /></Suspense>;
+  const [Window] = useState(() => loaded ?? Deferred);
+  return <Suspense fallback={null}><Window {...props} /></Suspense>;
 }
 
 export function IndicatorWindowSlot({ cellId }: { cellId: WindowId }) {
