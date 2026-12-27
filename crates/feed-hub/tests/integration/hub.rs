@@ -1425,3 +1425,72 @@ fn a_lagging_connection_waits_for_the_upkeep_flush_and_loses_no_trades() {
     received.extend(prints_of(&frames(drain(&outbox))));
     assert_eq!(received, sent, "정기 flush가 밀린 연결을 따라잡게 한다");
 }
+
+fn sorted_frame_bytes(outbox: &Outbox) -> Vec<Vec<u8>> {
+    let mut frames: Vec<Vec<u8>> = std::iter::from_fn(|| outbox.pop()).filter_map(|item| if let Outbound::Binary(bytes) = item { Some(bytes.to_vec()) } else { None }).collect();
+    frames.sort();
+    frames
+}
+
+const SNAPSHOT_CHANNELS: [FeedChannel; 3] = [FeedChannel::Trades, FeedChannel::Book, FeedChannel::Bars];
+
+fn join_snapshot_channels(hub: &mut Hub, id: u64) -> Outbox {
+    let outbox = connected(hub, id);
+    for channel in SNAPSHOT_CHANNELS {
+        hub.client_message(ConnId(id), subscribe(channel, "005930", None));
+    }
+    outbox
+}
+
+fn bodies(snapshot: &[Vec<u8>]) -> Vec<FeedBody> {
+    snapshot.iter().map(|bytes| FeedFrame::decode(bytes).unwrap().body).collect()
+}
+
+#[test]
+fn subscribers_of_one_batch_get_equal_snapshots_and_later_ones_see_the_current_state() {
+    let mut hub = Hub::new(config());
+    hub.ingest(trades("005930", vec![print(1)]));
+    hub.ingest(book("005930", 1));
+    hub.ingest(bars("005930", 0, vec![minute(1, 70_100, 1), minute(2, 70_200, 1)]));
+    hub.flush();
+
+    let together: Vec<Outbox> = (1..=3).map(|id| join_snapshot_channels(&mut hub, id)).collect();
+    hub.flush_ready();
+    let snapshots: Vec<Vec<Vec<u8>>> = together.iter().map(sorted_frame_bytes).collect();
+    assert_eq!(snapshots[0].len(), 3);
+    assert!(snapshots.iter().all(|snapshot| *snapshot == snapshots[0]));
+
+    hub.ingest(bars("005930", 2 * MINUTE_MS, vec![]));
+    hub.flush();
+    let trimmed = join_snapshot_channels(&mut hub, 4);
+    hub.flush();
+    let trimmed = bodies(&sorted_frame_bytes(&trimmed));
+    assert!(trimmed.iter().any(|body| matches!(body, FeedBody::Bars(bars) if bars.bars == vec![minute(2, 70_200, 1)])), "{trimmed:?}");
+
+    hub.ingest(trades("005930", vec![print(2)]));
+    hub.ingest(book("005930", 2));
+    hub.flush_ready();
+    let later = join_snapshot_channels(&mut hub, 5);
+    hub.flush_ready();
+    let later = bodies(&sorted_frame_bytes(&later));
+    assert!(later.contains(&FeedBody::Trades(vec![print(1), print(2)])), "{later:?}");
+    assert!(later.iter().any(|body| matches!(body, FeedBody::Book(state) if state.bids[0].price == 2)), "{later:?}");
+}
+
+#[test]
+fn a_snapshot_is_made_once_per_batch_and_not_kept_after_it() {
+    let mut hub = Hub::new(config());
+    hub.ingest(trades("005930", vec![print(1)]));
+    hub.ingest(book("005930", 1));
+    hub.ingest(bars("005930", 0, vec![minute(1, 70_100, 1)]));
+    hub.flush();
+    let encodes = |hub: &Hub| SNAPSHOT_CHANNELS.map(|channel| hub.snapshot_encodes(channel, FeedVenue::Combined, &code("005930")));
+
+    let _together: Vec<Outbox> = (1..=3).map(|id| join_snapshot_channels(&mut hub, id)).collect();
+    hub.flush_ready();
+    assert_eq!(encodes(&hub), [1, 1, 1]);
+
+    let _later = join_snapshot_channels(&mut hub, 4);
+    hub.flush();
+    assert_eq!(encodes(&hub), [2, 2, 2]);
+}

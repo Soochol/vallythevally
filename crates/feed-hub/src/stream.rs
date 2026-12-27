@@ -200,7 +200,7 @@ impl StreamState {
         }
     }
 
-    fn caches_snapshot(&self) -> bool {
+    fn keeps_snapshot_between_batches(&self) -> bool {
         matches!(self, StreamState::RowSet { .. } | StreamState::WhaleSet { .. })
     }
 
@@ -434,22 +434,26 @@ impl Stream {
         changed
     }
 
-    pub fn snapshot(&mut self, key: StreamKey) -> Vec<Bytes> {
+    pub fn snapshot(&mut self, key: StreamKey, held_for_batch: &mut Vec<StreamKey>) -> Vec<Bytes> {
         if !self.has_data() {
             return Vec::new();
         }
-        if self.state.caches_snapshot()
-            && let Some((cached_seq, frames)) = &self.snapshot_cache
+        if let Some((cached_seq, frames)) = &self.snapshot_cache
             && *cached_seq == self.seq
         {
             return frames.clone();
         }
         self.snapshot_encodes += 1;
         let frames: Vec<Bytes> = self.state.snapshot_bodies().into_iter().map(|body| encode(key, FrameKind::Snapshot, self.seq, body)).collect();
-        if self.state.caches_snapshot() {
-            self.snapshot_cache = Some((self.seq, frames.clone()));
+        self.snapshot_cache = Some((self.seq, frames.clone()));
+        if !self.state.keeps_snapshot_between_batches() {
+            held_for_batch.push(key);
         }
         frames
+    }
+
+    pub fn release_snapshot(&mut self) {
+        self.snapshot_cache = None;
     }
 
     pub fn snapshot_encodes(&self) -> u64 {

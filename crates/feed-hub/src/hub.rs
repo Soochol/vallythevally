@@ -172,6 +172,7 @@ fn text(message: &FeedServerMessage) -> Outbound {
 struct Delivered {
     sent: u64,
     dropped: u64,
+    held_snapshots: Vec<StreamKey>,
 }
 
 fn symbol_limit(symbols: usize) -> Outbound {
@@ -186,13 +187,13 @@ fn deliver(outbox: &Outbox, key: StreamKey, cursor: &mut Option<Sequence>, strea
             let missed = seq.0 - at.0;
             delivered.dropped += missed;
             resync_log.record(registry.code(key.symbol).clone(), key.channel, missed);
-            stream.snapshot(key)
+            stream.snapshot(key, &mut delivered.held_snapshots)
         }),
         (Some(at), Delivery::Latest) => {
             delivered.dropped += seq.0 - at.0 - 1;
             stream.latest().into_iter().collect()
         }
-        (None, _) => stream.snapshot(key),
+        (None, _) => stream.snapshot(key, &mut delivered.held_snapshots),
     };
     delivered.sent += frames.len() as u64;
     for frame in frames {
@@ -426,8 +427,7 @@ impl Hub {
             let (Some(cursor), Some(stream)) = (conn.cursors.get_mut(&key), self.streams.get_mut(&key).filter(|stream| stream.has_data())) else { continue };
             deliver(&conn.outbox, key, cursor, stream, registry, resync_log, &mut delivered);
         }
-        self.stats.count_batch(delivered.sent);
-        self.stats.count_dropped(delivered.dropped);
+        self.finish_batch(delivered);
     }
 
     pub fn flush(&mut self) -> Vec<ConnId> {
@@ -466,12 +466,21 @@ impl Hub {
         } else {
             self.resync_flushes = 0;
         }
-        self.stats.count_batch(delivered.sent);
-        self.stats.count_dropped(delivered.dropped);
+        self.finish_batch(delivered);
         for id in &slow {
             self.disconnect(*id);
         }
         slow
+    }
+
+    fn finish_batch(&mut self, delivered: Delivered) {
+        for key in delivered.held_snapshots {
+            if let Some(stream) = self.streams.get_mut(&key) {
+                stream.release_snapshot();
+            }
+        }
+        self.stats.count_batch(delivered.sent);
+        self.stats.count_dropped(delivered.dropped);
     }
 
     pub fn pending_demand(&mut self) -> Option<BTreeSet<DemandKey>> {
