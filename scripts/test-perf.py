@@ -20,8 +20,24 @@ SPEC.loader.exec_module(perf)
 import operator_parity
 
 
+def tokens_of(crate):
+    source = ROOT / "crates" / crate / "src"
+    for file in sorted(source.rglob("*.rs")):
+        if not operator_parity.is_excluded_source_path(file.relative_to(source)):
+            yield operator_parity.strip_cfg_test(operator_parity.tokenize_rust(file.read_text(encoding="utf-8")))
+
+
+def api_paths_quoted_in(tokens):
+    return {token.value for token in tokens if token.kind == "STRING" and token.value.startswith("/api/")}
+
+
+def routes_opened_by_name(tokens):
+    return [tokens[index + 3].value for index in range(len(tokens) - 3) if [token.value for token in tokens[index:index + 3]] == [".", "route", "("] and tokens[index + 3].kind != "STRING"]
+
+
 def server_routes():
-    return {route for crate in ("server", "shared-reads") for route in operator_parity.discover_routes(ROOT / "crates" / crate / "src")}
+    opened = {route for crate in ("server", "shared-reads") for route in operator_parity.discover_routes(ROOT / "crates" / crate / "src")}
+    return opened.union(*map(api_paths_quoted_in, tokens_of("shared-reads")))
 
 
 def coverage_problems(routes, reads, excluded):
@@ -39,6 +55,14 @@ class ReadCoverageTests(unittest.TestCase):
     def test_every_server_route_is_measured_or_excluded_with_a_reason(self):
         table = json.loads((ROOT / "crates/server/tests/perf_reads/reads.json").read_text())
         self.assertEqual(coverage_problems(server_routes(), table["reads"], table["excluded"]), [])
+
+    def test_a_shared_read_opened_through_a_constant_is_a_route_too(self):
+        tokens = operator_parity.tokenize_rust('const POOL: [&str; 1] = ["/api/only-in-the-pool"]; fn open() { Router::new().route(POOL[0], get(forward)) }')
+        self.assertEqual(api_paths_quoted_in(tokens), {"/api/only-in-the-pool"})
+        self.assertEqual(routes_opened_by_name(tokens), ["POOL"])
+
+    def test_the_server_opens_every_route_by_its_literal_path(self):
+        self.assertEqual([name for tokens in tokens_of("server") for name in routes_opened_by_name(tokens)], [])
 
     def test_each_way_the_table_can_drift_names_the_route(self):
         reads = {"a": {"route": "/api/a"}, "gone": {"route": "/api/gone"}, "both": {"route": "/api/both"}}
@@ -259,6 +283,21 @@ class CommandTests(unittest.TestCase):
             values, failures = perf.record(["sweep-screen-window-book-open"])
         self.assertEqual((values, len(failures)), ({}, 1))
 
+    def test_a_read_lost_in_one_round_does_not_discard_the_comparison_of_the_others(self):
+        kept, lost = "sweep-read-symbol-first", "sweep-read-symbols-first"
+        rounds = [{kept: 1, lost: 1}] * (4 * perf.OPTIMIZED_ALTERNATING_ROUNDS)
+        rounds[29] = perf.PartlyMeasured({kept: 1}, [lost], 101, "symbols가 비었음")
+        with patch.object(perf, "prepare"), patch.object(perf, "measure", side_effect=rounds):
+            arms = perf.compare_probe(perf.SERVER_READS, [kept, lost], "old", "new")
+        self.assertEqual({item: list(map(len, values)) for item, values in arms.items()}, {kept: [perf.OPTIMIZED_ALTERNATING_ROUNDS] * 4})
+
+    def test_a_comparison_shows_its_verdicts_and_then_names_what_it_could_not_compare(self):
+        verdict = perf.Verdict(10, 10, 0, 0.01, 0.5, "차이를 확인하지 못함")
+        with patch.object(perf, "is_busy", return_value=False), patch.object(perf, "verdicts_between", return_value={"journal": verdict}), \
+                contextlib.redirect_stdout(io.StringIO()) as shown, self.assertRaisesRegex(ValueError, "비교하지 못했습니다: script-market"):
+            perf.main(["compare", "a", "b", "journal", "script-market"])
+        self.assertIn("journal", shown.getvalue())
+
     def test_two_measurements_do_not_overlap(self):
         with perf.alone(self.state):
             with self.assertRaisesRegex(ValueError, "다른 성능 측정"):
@@ -342,6 +381,15 @@ class NightlyTests(unittest.TestCase):
         self.assertIn("느려짐 확인", found)
         self.assertIn("나쁜 변경", found)
         self.assertEqual(self.night(history, self.WEDNESDAY, verdict="차이를 확인하지 못함")[0], "")
+
+    def test_a_suspect_lost_while_measuring_again_is_reported_beside_the_confirmed_one(self):
+        history = [{**entry, "values": {**entry["values"], "script-market": entry["values"]["journal"]}} for entry in self.nights(10, 9, 10, 10, 20)]
+        judged = perf.Verdict(10, 20, -1.0, 0.01, 1.0, "느려짐")
+        with patch.object(perf, "record", return_value=({}, [])), patch.object(perf, "load_history", return_value=history), \
+                patch.object(perf, "verdicts_between", return_value={"journal": judged}), patch.object(perf, "git", return_value="- abc 변경"):
+            found = perf.nightly(self.WEDNESDAY)
+        self.assertIn("느려짐 확인", found)
+        self.assertRegex(found, r"느려짐을 다시 재지 못함: c1 → c4\n\nscript-market")
 
     def test_the_same_commit_measured_slow_is_not_a_slowdown(self):
         history = [{**entry, "commit": "same"} for entry in self.nights(10, 10, 10, 10, 20)]

@@ -6,12 +6,14 @@ use serde_json::Value;
 use crate::market;
 
 #[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Read {
     pub route: String,
     pub request: String,
     pub body: Option<Value>,
     pub data: String,
     pub after: Option<After>,
+    pub asks_broker: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

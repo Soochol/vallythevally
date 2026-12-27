@@ -51,12 +51,16 @@ pub async fn measure(seed: &Path, read: &Read, logs: &Logs) -> Result<Sample, St
     if let Some(unscripted) = launch.transport.seen.unscripted_message() {
         return Err(unscripted);
     }
+    if let Some(api_id) = read.asks_broker.as_ref().filter(|api_id| !launch.transport.api_ids().contains(api_id)) {
+        return Err(format!("{api_id} 요청 없이 저장 자료로 답했습니다"));
+    }
     server.stop().await;
     outcome.map(|(first, again)| Sample { spawned, first, again })
 }
 
 fn service_settings() -> Vec<(&'static str, OsString)> {
     vec![
+        ("KIWOOM_SEND_SPACING_MILLIS", "0".into()),
         ("SERVER_RUNTIME_THREADS", std::thread::available_parallelism().unwrap().to_string().into()),
         ("VALLY_DUCKDB_THREADS", server::config::DEFAULT_DUCKDB_THREADS.to_string().into()),
         ("VALLY_TEST_TIME_LIMIT_SECS", TEST_TIME_LIMIT_SECS.into()),

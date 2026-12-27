@@ -441,12 +441,19 @@ def compare_probe(probe, items, before, after):
     for root in (before, after):
         prepare(probe, root)
     arms = {item: ([], [], [], []) for item in items}
+    lost = set()
     rounds = 1 if probe.deterministic else OPTIMIZED_ALTERNATING_ROUNDS if probe.optimized else ALTERNATING_ROUNDS
     for _ in range(rounds):
         for index, root in enumerate((before, after, after, before)):
-            for item, value in measure(probe, items, root).items():
+            try:
+                values = measure(probe, items, root)
+            except PartlyMeasured as error:
+                print(error, flush=True)
+                values = error.values
+                lost.update(item for item in items if item not in values)
+            for item, value in values.items():
                 arms[item][index].append(value)
-    return arms
+    return {item: values for item, values in arms.items() if item not in lost}
 
 
 def record(items, nightly=False):
@@ -477,7 +484,10 @@ def run(items):
 
 
 def compare(before, after, items):
-    print(describe_verdicts(verdicts_between(before, after, items)))
+    verdicts = verdicts_between(before, after, items)
+    print(describe_verdicts(verdicts))
+    if lost := [item for item in items if item not in verdicts]:
+        raise ValueError(f"비교하지 못했습니다: {', '.join(lost)}")
 
 
 def verdicts_between(before, after, items):
@@ -511,6 +521,8 @@ def confirmed_slowdowns(history, rows):
         except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
             parts.append(f"## 느려짐을 다시 재지 못함: {commit[:9]} → {current[:9]}\n\n{', '.join(items)}\n\n{error}")
             continue
+        if lost := [item for item in items if item not in verdicts]:
+            parts.append(f"## 느려짐을 다시 재지 못함: {commit[:9]} → {current[:9]}\n\n{', '.join(lost)}")
         slower = {item: verdict for item, verdict in verdicts.items() if verdict.kind == "느려짐"}
         if slower:
             changes = git("log", "--first-parent", f"-{COMMITS_SHOWN}", "--format=- %h %s", f"{commit}..{current}")

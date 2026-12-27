@@ -1,7 +1,9 @@
 use std::path::Path;
+use std::time::Duration;
 
 use serde_json::{Value, json};
 
+use crate::common::support::ScriptedReply;
 use crate::market;
 use crate::scene::Launch;
 use crate::shared_boards::{THEME_MEMBERS, THEMES};
@@ -11,10 +13,15 @@ pub const NEWS_ROWS: usize = 100;
 pub const ARTICLE_BYTES: usize = 8_000;
 const THEME_ROUTES: &str = "/api/kiwoom-themes";
 const NEWS_ROUTES: &str = "/api/news";
+const USAGE_ROUTE: &str = "/api/system/kiwoom/usage";
 
 pub fn build(_: &Path) {}
 
 pub fn arm(_: &Path, read: &Read, launch: &mut Launch) {
+    if read.route == USAGE_ROUTE {
+        let refused = json!({"return_code": 5, "return_msg": "허용된 요청 개수를 초과하였습니다[1700:허용된 API 요청 개수를 초과하였습니다.]"});
+        launch.transport.script("ka10001", vec![ScriptedReply { status: 429, body: refused, delay: Duration::ZERO }]);
+    }
     if read.route.starts_with(THEME_ROUTES) {
         launch.transport.respond_with("ka90001", 200, theme_groups());
         launch.transport.respond_with("ka90002", 200, theme_members());
