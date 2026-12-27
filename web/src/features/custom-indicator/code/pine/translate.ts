@@ -232,6 +232,7 @@ function called(node: Expr & { kind: "call" }, env: Env): Operand {
     blank: worst("lead", ...args.map((arg) => arg.value.blank)),
     varies: true,
     history: true,
+    stateful: true,
   });
 }
 
@@ -241,7 +242,8 @@ function subscript(node: Expr & { kind: "subscript" }, env: Env): Operand {
     if (past) return past;
     env.lag(node.value, node.index);
   }
-  const value = translate(node.value, env);
+  const inner = translate(node.value, env);
+  const value = node.value.kind === "name" ? inner : { ...inner, stateful: true };
   const lag = translate(node.index, env);
   if (value.type !== "bool" || !env.strict) return lagged(value, lag);
   const past = lagged({ ...value, text: `1 if ${wrap(value, LEVEL.or)} else 0`, level: LEVEL.conditional, type: "number" }, lag);

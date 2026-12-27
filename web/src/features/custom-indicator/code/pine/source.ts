@@ -3,6 +3,7 @@ import type { ExprToken } from "../expression";
 export interface PineStatement {
   readonly kind: "statement";
   readonly lines: readonly string[];
+  readonly rows: readonly SourceLine[];
   readonly tokens: readonly ExprToken[];
   readonly comments: readonly string[];
   readonly block: boolean;
@@ -17,7 +18,7 @@ export interface PineGap {
 
 export type PineItem = PineStatement | PineGap;
 
-interface SourceLine {
+export interface SourceLine {
   readonly raw: string;
   readonly indent: number;
   readonly tokens: readonly ExprToken[];
@@ -31,8 +32,8 @@ const CLOSERS = new Set([")", "]", "}"]);
 const BLOCK_HEADS = new Set(["if", "for", "while", "switch", "type", "enum", "method", "else"]);
 const BLOCK_VALUES = new Set(["if", "switch", "for", "while"]);
 const BODY_HEADS = new Set(["if", "for", "while", "switch", "else", "type", "enum"]);
-const LEADING = new Set(["+", "-", "*", "/", "%", "?", ":", ".", ",", "==", "!=", "<", ">", "<=", ">=", "and", "or"]);
-const DANGLING = new Set(["+", "-", "*", "/", "%", "=", ":=", "+=", "-=", "*=", "/=", "%=", "?", ":", ",", "==", "!=", "<", ">", "<=", ">=", "and", "or", "not"]);
+export const LEADING = new Set(["+", "-", "*", "/", "%", "?", ":", ".", ",", "==", "!=", "<", ">", "<=", ">=", "and", "or"]);
+export const DANGLING = new Set(["+", "-", "*", "/", "%", "=", ":=", "+=", "-=", "*=", "/=", "%=", "?", ":", ",", "==", "!=", "<", ">", "<=", ">=", "and", "or", "not"]);
 
 export function pineTokens(line: string, offset = 0): { tokens: ExprToken[]; comment: string | null } {
   const tokens: ExprToken[] = [];
@@ -57,7 +58,7 @@ function sourceLines(text: string): SourceLine[] {
   });
 }
 
-function matchedBrackets(lines: readonly SourceLine[]): ReadonlyMap<ExprToken, 1 | -1> {
+export function matchedBrackets(lines: readonly SourceLine[]): ReadonlyMap<ExprToken, 1 | -1> {
   const steps = new Map<ExprToken, 1 | -1>();
   const open: ExprToken[] = [];
   for (const line of lines) {
@@ -74,7 +75,7 @@ function matchedBrackets(lines: readonly SourceLine[]): ReadonlyMap<ExprToken, 1
 }
 
 interface Building {
-  readonly lines: string[];
+  readonly rows: SourceLine[];
   readonly tokens: ExprToken[];
   readonly comments: string[];
   depth: number;
@@ -93,10 +94,10 @@ function opensBlock({ tokens }: Building, added: number): boolean {
   return false;
 }
 
-function needsBody({ tokens }: Building): boolean {
-  if (BODY_HEADS.has(tokens[0]!.text) || tokens.at(-1)!.text === "=>") return true;
-  return tokens.some((token, i) => (token.text === "=" || token.text === ":=") && BLOCK_VALUES.has(tokens[i + 1]?.text ?? ""));
-}
+export const holdsBlock = (tokens: readonly ExprToken[]): boolean =>
+  tokens.some((token, i) => (token.text === "=" || token.text === ":=") && BLOCK_VALUES.has(tokens[i + 1]?.text ?? ""));
+
+const needsBody = ({ tokens }: Building): boolean => BODY_HEADS.has(tokens[0]!.text) || tokens.at(-1)!.text === "=>" || holdsBlock(tokens);
 
 export function pineItems(text: string): PineItem[] {
   const lines = sourceLines(text);
@@ -107,13 +108,13 @@ export function pineItems(text: string): PineItem[] {
   let waiting: SourceLine[] = [];
 
   const flush = () => {
-    if (building) items.push({ kind: "statement", lines: building.lines, tokens: building.tokens, comments: building.comments, block: building.block, unindented: building.awaiting });
+    if (building) items.push({ kind: "statement", lines: building.rows.map(({ raw }) => raw), rows: building.rows, tokens: building.tokens, comments: building.comments, block: building.block, unindented: building.awaiting });
     building = null;
     items.push(...waiting.map((line): PineGap => ({ kind: "gap", line: line.raw, comment: line.comment })));
     waiting = [];
   };
   const add = (target: Building, line: SourceLine) => {
-    target.lines.push(line.raw);
+    target.rows.push(line);
     if (line.comment !== null) target.comments.push(line.comment);
     for (const token of line.tokens) {
       target.tokens.push(token);
@@ -141,7 +142,7 @@ export function pineItems(text: string): PineItem[] {
       else if (target.block && line.tokens[0]!.text === "else") target.awaiting = true;
     } else {
       flush();
-      target = { lines: [], tokens: [], comments: [], depth: 0, block: false, awaiting: false };
+      target = { rows: [], tokens: [], comments: [], depth: 0, block: false, awaiting: false };
       building = target;
     }
     add(target, line);

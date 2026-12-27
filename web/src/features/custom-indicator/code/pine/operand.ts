@@ -17,6 +17,7 @@ export interface Operand {
   readonly varies: boolean;
   readonly nonzero: boolean;
   readonly history: boolean;
+  readonly stateful: boolean;
   readonly carried: boolean;
   readonly constInt: number | "unknown" | null;
   readonly atDefault: number | null;
@@ -25,10 +26,19 @@ export interface Operand {
   readonly notes: readonly Note[];
 }
 
-export class PineRefusal extends Error {}
+export interface Refusal {
+  readonly reason: string;
+  readonly row: number | null;
+}
 
-export function refuse(reason: string): never {
-  throw new PineRefusal(reason);
+export class PineRefusal extends Error {
+  constructor(reason: string, readonly row: number | null = null) {
+    super(reason);
+  }
+}
+
+export function refuse(reason: string, row: number | null = null): never {
+  throw new PineRefusal(reason, row);
 }
 
 const BLANKS: readonly Blank[] = ["none", "lead", "some"];
@@ -52,13 +62,14 @@ const LONGEST_EXPRESSION = 4096;
 
 export function operand(text: string, fields: Partial<Omit<Operand, "text">> = {}): Operand {
   if (text.length > LONGEST_EXPRESSION) refuse("옮기면 식이 너무 길어집니다");
-  return { text, level: LEVEL.atom, type: "number", blank: "none", varies: false, nonzero: false, history: false, carried: false, constInt: null, atDefault: null, missingLiteral: false, fromInput: false, notes: [], ...fields };
+  return { text, level: LEVEL.atom, type: "number", blank: "none", varies: false, nonzero: false, history: false, stateful: false, carried: false, constInt: null, atDefault: null, missingLiteral: false, fromInput: false, notes: [], ...fields };
 }
 
 export interface Merged {
   readonly blank: Blank;
   readonly varies: boolean;
   readonly history: boolean;
+  readonly stateful: boolean;
   readonly carried: boolean;
   readonly fromInput: boolean;
   readonly notes: readonly Note[];
@@ -69,6 +80,7 @@ export function merged(...parts: readonly Operand[]): Merged {
     blank: worst(...parts.map((part) => part.blank)),
     varies: parts.some((part) => part.varies),
     history: parts.some((part) => part.history),
+    stateful: parts.some((part) => part.stateful),
     carried: parts.some((part) => part.carried),
     fromInput: parts.some((part) => part.fromInput),
     notes: uniqueNotes(parts.flatMap((part) => part.notes)),

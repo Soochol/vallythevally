@@ -1,5 +1,7 @@
 import { LEVEL, namesIn, type Expr } from "../expression";
 import { operand, refuse, wrap, type Note, type Operand } from "./operand";
+import type { BlockLine } from "./block";
+import { convertBranch, unpicked } from "./branch";
 import { ALERT_CONDITION, alerted } from "./alert";
 import { draw, isDraw, type DrawContext, type Handle } from "./draw";
 import { PINE_PAIRS } from "./pairs";
@@ -11,6 +13,7 @@ import { addNotes, bindCall, pairNotes, translate } from "./translate";
 export interface MovedLine {
   readonly code: string;
   readonly notes: readonly Note[];
+  readonly line?: BlockLine;
 }
 
 export interface Outcome {
@@ -26,6 +29,7 @@ export interface Conversion {
   readonly env: StatementEnv;
   readonly context: DrawContext;
   readonly alerts: ReadonlySet<string>;
+  readonly guarded: boolean;
 }
 
 const NOT_FRACTIONAL = new Set(["float", "simple", "series", "input"]);
@@ -86,12 +90,12 @@ function declared(conversion: Conversion, parsed: Parsed & { kind: "declare" }):
   if (current?.kind === "tainted") refuse(taintReason(target));
   if (current?.kind !== "value") refuse(`\`${target}\`를 위에서 만들지 않았습니다`);
   if (op === ":=") {
-    const made = translate(value, env);
+    const made = unpicked(conversion, translate(value, env));
     return { ...nothing, lines: [{ code: `${name} = ${made.text}`, notes: made.notes }], binds: [held(conversion, target, made, types)] };
   }
   const base = op.slice(0, -1);
   const at = { from: value.from, to: value.to, paren: false, depth: value.depth + 1 };
-  const made = translate({ kind: "binary", op: base, left: { ...at, kind: "name", name: target, depth: 1 }, right: value, opFrom: value.from, opTo: value.from, ...at }, env);
+  const made = unpicked(conversion, translate({ kind: "binary", op: base, left: { ...at, kind: "name", name: target, depth: 1 }, right: value, opFrom: value.from, opTo: value.from, ...at }, env));
   const head = `${name} ${base} `;
   const code = base !== "%" && made.text.startsWith(head) ? `${name} ${op} ${made.text.slice(head.length)}` : `${name} = ${made.text}`;
   return { ...nothing, lines: [{ code, notes: made.notes }], binds: [held(conversion, target, made, types)] };
@@ -128,7 +132,9 @@ function warned(conversion: Conversion, call: CallNode): Outcome {
 export function convertStatement(conversion: Conversion, parsed: Parsed): Outcome {
   switch (parsed.kind) {
     case "refused":
-      return refuse(parsed.reason);
+      return refuse(parsed.reason, parsed.row);
+    case "branch":
+      return convertBranch(conversion, parsed, convertStatement);
     case "declare":
       return declared(conversion, parsed);
     case "unpack":

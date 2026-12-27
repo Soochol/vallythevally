@@ -1,6 +1,7 @@
 import { childrenOf, type Expr } from "../expression";
+import type { Branch } from "./block";
 import { isDraw } from "./draw";
-import { MIDWAY, startReason } from "./reasons";
+import { MIDWAY, partnerReason, startReason } from "./reasons";
 import type { Assigned, Parsed } from "./statement";
 
 export interface FlowSource {
@@ -23,6 +24,7 @@ export type Step = { readonly kind: "one"; readonly at: number } | { readonly ki
 export interface Schedule {
   readonly steps: readonly Step[];
   readonly refused: ReadonlyMap<number, string>;
+  readonly stranded: ReadonlyMap<number, string>;
   readonly tangled: readonly number[];
 }
 
@@ -43,11 +45,39 @@ function collect(node: Expr, now: Set<string>, past: Set<string>, lagged: boolea
   } else childrenOf(node).forEach((child) => collect(child, now, past, lagged));
 }
 
+function collectBranch({ arms }: Branch, now: Set<string>, past: Set<string>, before: ReadonlySet<string>): Set<string> {
+  const read = (node: Expr, written: ReadonlySet<string>) => {
+    const names = new Set<string>();
+    collect(node, names, past, false);
+    names.forEach((name) => !written.has(name) && now.add(name));
+  };
+  const ends = arms.map(({ test, body }) => {
+    if (test) read(test, before);
+    let written = new Set(before);
+    for (const { parsed } of body) {
+      if (parsed.kind === "branch") written = collectBranch(parsed, now, past, written);
+      if (parsed.kind !== "declare") continue;
+      read(parsed.value, written);
+      if (parsed.op !== ":=" && !written.has(parsed.target)) now.add(parsed.target);
+      written.add(parsed.target);
+    }
+    return written;
+  });
+  if (arms.at(-1)!.test) ends.push(new Set(before));
+  const always = new Set([...ends[0]!].filter((name) => ends.every((end) => end.has(name))));
+  ends.forEach((end) => end.forEach((name) => !always.has(name) && now.add(name)));
+  return always;
+}
+
 export function flowOf({ parsed, assigned, refused }: FlowSource): Flow {
   const now = new Set<string>();
   const past = new Set<string>();
   const writes = [...new Set(assigned.map(({ name }) => name))];
   if (refused || parsed.kind === "refused") return { role: "refused", now, past, writes };
+  if (parsed.kind === "branch") {
+    collectBranch(parsed, now, past, new Set());
+    return { role: "assign", now, past, writes };
+  }
   collect(parsed.kind === "call" ? parsed.call : parsed.value, now, past, false);
   if (parsed.kind === "call") return { role: "draw", now, past, writes };
   if (parsed.kind === "unpack") return { role: "assign", now, past, writes };
@@ -178,11 +208,19 @@ export function scheduled(given: readonly (Flow | null)[]): Schedule {
   const edges = edgesOf(flows, writers);
   const loops = edges.some(({ kind }) => kind !== "order") ? loopsIn(flows, writers, edges) : [];
   const tangled = loops.flat().filter((at) => flows[at]!.role === "start");
-  if (tangled.length > 0) return { steps: [], refused, tangled };
+  if (tangled.length > 0) return { steps: [], refused, stranded: new Map(), tangled };
 
   const live = loops.filter((members) => members.every((at) => flows[at]!.role !== "refused"));
   const loopOf = new Map(live.flatMap((members) => members.map((at) => [at, members] as const)));
   const dead = new Set(loops.flat().filter((at) => !loopOf.has(at)));
+  const lostBeside = new Map(loops.flatMap((members) => {
+    const lost = members.find((at) => flows[at]!.role === "refused");
+    return lost === undefined ? [] : members.map((at) => [at, partnerReason(flows[lost]!.writes[0]!)] as const);
+  }));
+  const stranded = new Map(edges.flatMap(({ from, to, kind }) => {
+    const reason = flows[to]!.role === "draw" ? (dead.has(from) ? MIDWAY : undefined) : lostBeside.get(to);
+    return kind === "carried" && reason !== undefined ? [[to, reason] as const] : [];
+  }));
   const kept = edges.filter(({ from, to, kind }) => kind === "order" || loopOf.has(from) || (kind === "carried" && flows[to]!.role === "draw" && !dead.has(from)));
   const midway = new Set(cycles(flows.length, [...kept, ...live.flatMap(chained)]).flat().filter((at) => flows[at]!.role === "draw"));
   midway.forEach((at) => turnDown(at, MIDWAY));
@@ -202,5 +240,5 @@ export function scheduled(given: readonly (Flow | null)[]): Schedule {
     const members = loopOf.get(at);
     if (flow && (!members || at === members.at(-1))) place(at);
   });
-  return { steps, refused, tangled };
+  return { steps, refused, stranded, tangled };
 }
