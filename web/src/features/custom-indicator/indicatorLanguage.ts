@@ -1,4 +1,4 @@
-import { customOutputs, customParamKey, paramValue } from "../../chart/indicators/custom";
+import { alertOutputs, customOutputs, customParamKey, paramValue } from "../../chart/indicators/custom";
 import { materialsIn } from "../../chart/indicators/materials";
 import type { ChartScriptInputs } from "../../chart/indicators/protocol";
 import { columnsOf } from "../../chart/indicators/replayFuture";
@@ -67,6 +67,7 @@ export function indicatorLanguage(module: ScriptModule): IndicatorLanguage {
         }),
         ...indicator.marks.map((mark): ExampleSeries => ({ label: mark.label, view: mark.side, values: valuesOf(`mark:${mark.label}`) })),
         ...indicator.fills.map((fill): ExampleSeries => ({ label: fill.label, view: "fill", values: valuesOf(`fill:${fill.label}:a`), other: valuesOf(`fill:${fill.label}:b`) })),
+        ...alertOutputs(indicator).map(({ label, column }): ExampleSeries => ({ label, view: "below", values: run.line(column) })),
       ];
       run.free();
       return series;

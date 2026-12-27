@@ -1,3 +1,4 @@
+import { ALERT_SCOPE_TEXT } from "../../price-alerts/indicatorAlertText";
 import type { DictionaryArg, DictionaryEntry } from "./types";
 
 interface Spec {
@@ -35,7 +36,7 @@ export const SYNTAX: readonly DictionaryEntry[] = [
   define({ name: "+=", ko: "있던 값에 더하기", group: "기호", signature: "이름 += 값", insert: "score = 0\nscore += 1 if close > open else 0", example: 'score = 0\nscore += 1 if close > open else 0\nplot(score)',
     description: "이름에 담긴 값에 더해 다시 담기. -=, *=, /=도 같음", synonyms: "대입 누적 빼기 곱하기 나누기 점수", covers: [] }),
   define({ name: "if:", ko: "봉마다 갈라 담기", group: "기호", signature: "if 조건: … else: …", insert: "if close > open:\n    body_top = close\nelse:\n    body_top = open", example: 'if close > open:\n    body_top = close\nelse:\n    body_top = open\nplot(body_top, "몸통 위")', onPrice: true,
-    description: "봉마다 조건에 맞는 갈래(if·elif·else)의 값을 담음. 갈래 안에는 plot·mark·fill을 쓰지 않음", synonyms: "만약 아니면 조건 분기 elif else", covers: [] }),
+    description: "봉마다 조건에 맞는 갈래(if·elif·else)의 값을 담음. 갈래 안에는 plot·mark·fill·alert를 쓰지 않음", synonyms: "만약 아니면 조건 분기 elif else", covers: [] }),
   define({ name: "a, b =", ko: "여러 이름에 한 번에 담기", group: "만들기", signature: "이름, 이름 = 값, 값", insert: "fast, slow = sma(close, 5), sma(close, 20)", example: "fast, slow = sma(close, 5), sma(close, 20)\nplot(fast)\nplot(slow)", onPrice: true,
     description: "한 줄에 여러 값을 담음. bb·macd·stoch의 여러 값도 이렇게 받음", synonyms: "묶음 받기 한번에 대입 튜플", covers: [] }),
   define({ name: "param", ko: "조절값", group: "만들기", signature: 'param(처음 값, 최소, 최대, label="이름")', insert: 'n = param(20, 5, 60, label="기간")', example: 'n = param(20, 5, 60, label="기간")\nplot(sma(close, n), "평균")', onPrice: true,
@@ -47,6 +48,9 @@ export const SYNTAX: readonly DictionaryEntry[] = [
   define({ name: "mark", ko: "봉에 표시 찍기", group: "만들기", signature: 'mark(조건, "이름")', insert: 'mark(cross_up(sma(close, 5), sma(close, 20)), "골든")', example: 'mark(cross_up(sma(close, 5), sma(close, 20)), "골든")', condition: true, onPrice: true,
     args: [arg("c", "조건", "표시를 찍을 봉을 고르는 식", "cross_up(sma(close, 5), sma(close, 20))"), arg("label", "이름", "표시에 붙일 이름. 선·채움과도 겹치지 않게 씁니다", "골든"), arg("at", "자리", '"below"는 봉 아래 ▲, "above"는 봉 위 ▼입니다', '"below"', true)],
     description: "조건이 맞은 봉에 ▲나 ▼ 찍기", synonyms: "표시 신호 화살표 마커", covers: ["mark"] }),
+  define({ name: "alert", ko: "알림 울리기", group: "만들기", signature: 'alert(조건, "이름")', insert: 'alert(cross_up(sma(close, 5), sma(close, 20)), "골든")', example: 'alert(cross_up(sma(close, 5), sma(close, 20)), "골든")', condition: true, onPrice: true,
+    args: [arg("c", "조건", "막 끝난 봉에서 견줄 식", "cross_up(sma(close, 5), sma(close, 20))"), arg("label", "이름", "알림에 보일 이름. 알림끼리 겹치지 않게 씁니다", "골든")],
+    description: `막 끝난 봉에서 조건이 맞으면 알림. ${ALERT_SCOPE_TEXT}`, synonyms: "알림 알람 통지 소리", covers: ["alert"] }),
   define({ name: "fill", ko: "두 선 사이 칠하기", group: "만들기", signature: 'fill(값, 값, "이름")', insert: 'fill(sma(close, 5), sma(close, 20), "추세")', example: 'fill(sma(close, 5), sma(close, 20), "추세")', onPrice: true,
     args: [arg("a", "값 1", "위에 있으면 상승 색", "sma(close, 5)"), arg("b", "값 2", "앞의 값이 이 값보다 아래면 하락 색", "sma(close, 20)"), arg("label", "이름", "선·표시와도 겹치지 않게 씁니다", "추세")],
     description: "두 값 사이 칠하기", synonyms: "채움 구름 띠 색칠", covers: ["fill"] }),

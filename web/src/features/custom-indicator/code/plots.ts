@@ -46,9 +46,13 @@ function namedByValue(call: CodeCall, value: CodeArg | undefined): PlotCall[] {
   return [{ call, label, labelSlot: { from: value.to, to: value.to, prefix: value.keyword === null ? ", " : ", label=" } }];
 }
 
-export function drawCalls(source: string): PlotCall[] {
+export const alertCalls = (source: string): PlotCall[] => labelledCalls(source, { alert: 1 });
+
+export const drawCalls = (source: string): PlotCall[] => labelledCalls(source, LABEL_AT);
+
+function labelledCalls(source: string, labelAt: Readonly<Record<string, number>>): PlotCall[] {
   return codeCalls(source).flatMap((call): PlotCall[] => {
-    const at = Object.hasOwn(LABEL_AT, call.name) ? LABEL_AT[call.name]! : null;
+    const at = Object.hasOwn(labelAt, call.name) ? labelAt[call.name]! : null;
     if (at === null) return [];
     const positional = call.args.filter((arg) => arg.keyword === null);
     const labelArg = call.args.find((arg) => arg.keyword === "label") ?? positional[at];
@@ -135,7 +139,7 @@ export function removeDrawn(source: string, label: string, accepts: Accepts): st
   const { from, to } = statementOf(source, plot);
   const change: CodeChange = to < source.length ? { from, to: to + 1, insert: "" } : { from: Math.max(0, from - 1), to, insert: "" };
   const next = applyChanges(source, [change]);
-  const stillDraws = codeCalls(next).some((call) => Object.hasOwn(LABEL_AT, call.name));
+  const stillDraws = codeCalls(next).some((call) => call.name === "alert" || Object.hasOwn(LABEL_AT, call.name));
   return stillDraws && keptValid(source, next, accepts) ? next : source;
 }
 
