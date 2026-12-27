@@ -136,7 +136,8 @@ pub struct Trace(IndicatorTrace);
 impl Trace {
     pub fn new(source: &str, keys: &[String], values: &[f64], columns: &Columns, base: ChartBase, frames: Vec<ChartFrame>) -> Result<Trace, String> {
         let (indicator, params) = compiled(source, keys, values)?;
-        IndicatorTrace::with_frames(indicator, &params, base, frames, *columns).map(Trace).map_err(|e| e.to_string())
+        let columns = columns.checked().map_err(|e| e.to_string())?;
+        IndicatorTrace::with_frames(indicator, &params, base, frames, columns).map(Trace).map_err(|e| e.to_string())
     }
 
     pub fn steps(&self) -> Value {
@@ -151,7 +152,8 @@ impl Trace {
 impl Run {
     pub fn new(source: &str, keys: &[String], values: &[f64], columns: &Columns, base: ChartBase, frames: Vec<ChartFrame>) -> Result<Run, String> {
         let (indicator, params) = compiled(source, keys, values)?;
-        let run = IndicatorRun::with_frames(indicator, &params, base, frames, *columns).map_err(|e| e.to_string())?;
+        let columns = columns.checked().map_err(|e| e.to_string())?;
+        let run = IndicatorRun::with_frames(indicator, &params, base, frames, columns).map_err(|e| e.to_string())?;
         Ok(Run { run, fields: columns.materials.iter().map(|(field, _)| *field).collect() })
     }
 
