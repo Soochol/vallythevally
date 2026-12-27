@@ -8,7 +8,6 @@ import type { OpsSourcePhase } from "../../api/generated/contract/OpsSourcePhase
 import type { OpsStatus } from "../../api/generated/contract/OpsStatus";
 import { formatBarTime, formatKstClockSeconds } from "../../lib/time";
 import { ownEntry, receivedAtIso, receivedAtText, type Tone } from "../collector-board/labels";
-import { object } from "../../lib/josa";
 
 export const UNKNOWN_LABEL = "알 수 없음";
 
@@ -128,22 +127,6 @@ export function formatCount(value: number): string {
   return Number.isFinite(value) ? value.toLocaleString("ko-KR") : UNKNOWN_LABEL;
 }
 
-export function formatConnectionUse(cell: OpsCell<OpsConnectionUse>): string {
-  return formatCell(cell, (value) => `${formatCount(value.connections)} / ${formatCount(value.limit)} · 거절 ${formatCount(value.rejected)}`);
-}
-
-export function parseRealtimeLimits(connectionsText: string, visitorsText: string, ceiling: number): OpsRealtimeLimits | null {
-  if (!/^\d+$/.test(connectionsText) || !/^\d+$/.test(visitorsText)) return null;
-  const maxConnections = Number(connectionsText);
-  const maxVisitorConnections = Number(visitorsText);
-  const allowed = maxVisitorConnections >= 1 && maxVisitorConnections < maxConnections && maxConnections <= ceiling;
-  return allowed ? { maxConnections, maxVisitorConnections } : null;
-}
-
-export function realtimeLimitsRangeText(ceiling: number): string {
-  return `방문자 몫은 1 이상이고 전체 상한보다 작아야 하며, 전체 상한은 ${formatCount(ceiling)}까지입니다`;
-}
-
 export function realtimeLimitsNote(saved: OpsRealtimeLimits | null, use: Pick<OpsStatus, "connections" | "visitors">): string | null {
   if (saved === null) return null;
   const differs = (cell: OpsCell<OpsConnectionUse>, chosen: number) => cell.state === "known" && cell.value.limit !== chosen;
@@ -173,18 +156,9 @@ export function budgetInputText(micros: number): string {
   return fraction === "" ? whole : `${whole}.${fraction}`;
 }
 
-export function budgetRangeText(ceilingMicros: number): string {
-  return `0보다 크고 ${budgetInputText(ceilingMicros)} 이하인 금액을 소수점 여섯 자리까지 입력하세요`;
-}
-
 export function formatBudgetMicros(micros: number): string {
   if (!Number.isFinite(micros)) return UNKNOWN_LABEL;
   return `$${(micros / MICROS_PER_DOLLAR).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 6 })}`;
-}
-
-export function assistSpendText(assist: OpsStatus["assist"]): string {
-  const cost = formatCell(assist.today, (value) => formatUsdMicros(value.costMicros));
-  return `오늘 비용 ${cost} / 하루 예산 ${formatCell(assist.dailyBudgetMicros, formatBudgetMicros)}`;
 }
 
 export function formatFramesPerBatch(framesSent: number, batches: number): string {
@@ -201,59 +175,4 @@ export function boardAgeDisplay(board: OpsBoard, now: number): AgeDisplay {
   const age = ageDisplay(now, board.asOf, boardWarnThreshold(board.kind));
   const warn = isBoardLate(board, now);
   return { text: age.warn && !warn ? `${age.text} · ${NO_TRADING_LABEL}` : age.text, warn };
-}
-
-export function lateBoardsFirst(boards: readonly OpsBoard[], now: number): readonly OpsBoard[] {
-  return [...boards].sort((a, b) => Number(isBoardLate(b, now)) - Number(isBoardLate(a, now)));
-}
-
-export interface AttentionItem {
-  readonly id: string;
-  readonly title: string;
-  readonly detail: string;
-}
-
-function lateDetail(target: number, now: number, thresholdSecs: number, onlyWhileTrading = false): string {
-  return `마지막 자료 ${sameDayTimeText(target, now)} · ${formatAgeSeconds(ageSeconds(now, target))} · ${onlyWhileTrading ? "장중 " : ""}${object(durationText(thresholdSecs))} 넘으면 표시`;
-}
-
-export function attentionItems(status: OpsStatus): readonly AttentionItem[] {
-  const { generatedAt: now, upstream, sharedData, screenerCopy, hub } = status;
-  const items: AttentionItem[] = [];
-  if (upstream.state === "known") {
-    const { phase, observedAt } = upstream.value;
-    const meta = sourcePhaseMeta(phase);
-    if (meta.tone !== "ok") items.push({ id: "upstream-phase", title: "시세 원천이 정상이 아닙니다", detail: meta.label });
-    if (ageDisplay(now, observedAt, AGE_WARN_SECS.upstream).warn) {
-      items.push({ id: "upstream-age", title: "시세 원천 확인이 늦습니다", detail: lateDetail(observedAt, now, AGE_WARN_SECS.upstream) });
-    }
-  }
-  if (sharedData.state === "known") {
-    for (const board of sharedData.value) {
-      if (board.asOf === null || !isBoardLate(board, now)) continue;
-      items.push({ id: `board-${board.kind}`, title: `${boardKindLabel(board.kind)} 자료가 늦습니다`, detail: lateDetail(board.asOf, now, boardWarnThreshold(board.kind), board.tradingSecsSince != null) });
-    }
-  }
-  if (screenerCopy.state === "known") {
-    const { modifiedAt } = screenerCopy.value;
-    if (modifiedAt !== null && ageDisplay(now, modifiedAt, AGE_WARN_SECS.screenerCopy).warn) {
-      items.push({ id: "screener-copy", title: "스크리너 사본이 늦습니다", detail: lateDetail(modifiedAt, now, AGE_WARN_SECS.screenerCopy) });
-    }
-  }
-  if (hub.state === "known") {
-    const { framesDropped, tap } = hub.value;
-    if (tap.interruptedStreams > 0) items.push({ id: "hub-streams", title: "실시간 스트림이 끊겼습니다", detail: `${formatCount(tap.interruptedStreams)}개` });
-    if (framesDropped > 0) items.push({ id: "hub-dropped", title: "실시간 허브가 프레임을 건너뛰었습니다", detail: `${formatCount(framesDropped)}개` });
-    if (!tap.planLoaded) items.push({ id: "hub-plan", title: "수신 계획이 적재되지 않았습니다", detail: "미적재" });
-  }
-  return items;
-}
-
-export function unknownCount(status: OpsStatus): number {
-  const cells = [
-    status.accounts.count, status.reads.queryLanes, status.reads.backtest, status.sharedData, status.screenerCopy,
-    status.upstream, status.assist.dailyBudgetMicros, status.assist.today, status.assist.month, status.hub, status.connections, status.visitors,
-  ];
-  const boards = status.sharedData.state === "known" ? status.sharedData.value.filter((board) => board.asOf === null).length : 0;
-  return cells.filter((cell) => cell.state === "unknown").length + boards;
 }

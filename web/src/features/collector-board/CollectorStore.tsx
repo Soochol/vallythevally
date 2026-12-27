@@ -60,7 +60,7 @@ function Disk({ onDenied }: { readonly onDenied?: () => void }) {
   );
 }
 
-function sizesByDate(disk: CollectorDisk): readonly { date: number; raw: number | null; store: number | null }[] {
+export function sizesByDate(disk: CollectorDisk): readonly { date: number; raw: number | null; store: number | null }[] {
   const dates = new Set([...disk.disk.raw, ...disk.disk.store].map((d) => d.date));
   const at = (list: readonly CollectorDayBytes[], date: number) => list.find((d) => d.date === date)?.bytes ?? null;
   return [...dates].sort((a, b) => b - a).map((date) => ({ date, raw: at(disk.disk.raw, date), store: at(disk.disk.store, date) }));
