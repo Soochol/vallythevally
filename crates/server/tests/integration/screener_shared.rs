@@ -2,7 +2,6 @@ use crate::common;
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use common::support::krx::{DailyAnswer, KrxBar, KrxMarket, KrxStock};
 use common::{ScriptedTransport, Server};
@@ -64,15 +63,16 @@ fn close_between(min: f64, max: f64) -> Value {
 struct Api {
     client: reqwest::Client,
     base: String,
+    shared_polls: tokio::sync::watch::Receiver<u64>,
 }
 
 impl Api {
     async fn of(server: &Server) -> Api {
-        Api { client: reqwest::Client::new(), base: format!("http://{}/api/screener", server.addr().await) }
+        Api { client: reqwest::Client::new(), base: format!("http://{}/api/screener", server.addr().await), shared_polls: server.watch_shared_polls() }
     }
 
     fn copy(&self) -> Api {
-        Api { client: self.client.clone(), base: self.base.clone() }
+        Api { client: self.client.clone(), base: self.base.clone(), shared_polls: self.shared_polls.clone() }
     }
 
     async fn run(&self, screen: &Value) -> (u16, Value) {
@@ -93,14 +93,15 @@ impl Api {
     }
 
     async fn result_of_snapshot(&self, screen: &Value, as_of: i64) -> Value {
-        for _ in 0..500 {
+        self.run_until(&format!("스냅샷 {as_of}로 판정한 결과"), screen, |status, body| status == 200 && body["collectionStartedAt"] == json!(as_of)).await.1
+    }
+
+    async fn run_until(&self, what: &str, screen: &Value, wanted: impl Fn(u16, &Value) -> bool) -> (u16, Value) {
+        common::after_each_change(self.shared_polls.clone(), what, async || {
             let (status, body) = self.run(screen).await;
-            if status == 200 && body["collectionStartedAt"] == json!(as_of) {
-                return body;
-            }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-        panic!("스냅샷 {as_of}로 판정한 결과를 10초 동안 보지 못했습니다");
+            if wanted(status, &body) { Ok((status, body)) } else { Err((status, body)) }
+        })
+        .await
     }
 }
 
@@ -126,13 +127,7 @@ impl Session {
         let base = format!("http://{}/api/screener", first.addr().await);
         let client = reqwest::Client::new();
         client.post(format!("{base}/update")).header("content-type", "application/json").body(json!({"full": false}).to_string()).send().await.unwrap();
-        for _ in 0..2_400 {
-            let status: Value = serde_json::from_str(&client.get(format!("{base}/status")).send().await.unwrap().text().await.unwrap()).unwrap();
-            if status["update"].is_null() && status["lastDay"] == json!(stored.last().unwrap().to_string()) {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(25)).await;
-        }
+        first.screener_updated_to(*stored.last().unwrap()).await;
         first.stop().await;
         fake.set_krx_market(KrxMarket { days: calendar, stocks: vec![] });
         let shared = dir.path().join("shared");
@@ -303,14 +298,7 @@ async fn a_snapshot_base_price_far_from_the_stored_close_blocks_the_run_for_an_a
     publish(&session.shared, today, as_of, &[quote("300000", today, 100, 100, 1_000, 1), adjusted]);
     let server = session.boot(true);
     let api = Api::of(&server).await;
-    let mut last = (0, Value::Null);
-    for _ in 0..500 {
-        last = api.run(&every(vec![])).await;
-        if last.0 != 502 && last.0 != 503 || !last.1.to_string().contains("스냅샷") {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
+    let last = api.run_until("스냅샷을 읽은 뒤의 답", &every(vec![]), |status, body| status != 502 && status != 503 || !body.to_string().contains("스냅샷")).await;
     assert_eq!(last.0, 409, "{}", last.1);
     assert_eq!(last.1["error"]["reason"], "refetch_started", "{}", last.1);
     assert!(last.1["error"]["message"].as_str().unwrap_or("").contains("300001"), "{}", last.1);
@@ -332,7 +320,7 @@ async fn without_a_snapshot_or_with_yesterdays_the_run_fails_and_kiwoom_is_not_a
 
     let yesterday = *stored.last().unwrap();
     publish(&session.shared, yesterday, kst(yesterday, 20, 0, 30).unix(), &[quote("300000", yesterday, 100, 100, 1_000, 1)]);
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    server.wait_for_shared_reread().await;
     let (status, body) = api.run(&every(vec![])).await;
     assert_ne!(status, 200, "오늘 관측이 확인된 날 어제 스냅샷으로는 판정하지 않는다: {body}");
     assert_eq!(session.quote_calls(), quote_calls);
@@ -401,7 +389,7 @@ async fn while_today_is_not_yet_known_a_snapshot_older_than_the_previous_observa
     let server = session.boot(true);
     let api = Api::of(&server).await;
     api.warm_calendar().await;
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    server.wait_for_shared_reread().await;
     let (status, body) = api.run(&every(vec![])).await;
     assert_ne!(status, 200, "{body}");
     assert!(body.to_string().contains("스냅샷"), "{body}");
@@ -426,14 +414,7 @@ async fn an_intraday_snapshot_older_than_the_limit_fails_as_stale_and_a_fresh_on
     let server = intraday.boot(true);
     let api = Api::of(&server).await;
     api.warm_calendar().await;
-    let mut refused = (200, Value::Null);
-    for _ in 0..500 {
-        refused = api.run(&every(vec![])).await;
-        if refused.1["error"]["reason"] == json!("stale_data") {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
+    let refused = api.run_until("오래된 스냅샷 거절", &every(vec![]), |_, body| body["error"]["reason"] == json!("stale_data")).await;
     assert_eq!((refused.0, refused.1["error"]["code"].clone(), refused.1["error"]["reason"].clone()), (409, json!("screener_not_ready"), json!("stale_data")), "{}", refused.1);
 
     let fresh_as_of = kst(today, 11, 59, 30).unix();

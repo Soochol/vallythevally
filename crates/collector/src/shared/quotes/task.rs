@@ -11,6 +11,7 @@ use shared_data::{
     CurrentQuoteCells, CurrentQuotes, LiveQuoteCellWriter, LiveQuoteWriter, QUOTE_CELL_LIVE_RETAIN_DAYS, QuoteCell, QuoteCellFeedLine, QuoteMinute, SCREENER_QUOTE_MAX_MINUTE,
     live_quote_cell_root,
 };
+use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use tokio_tungstenite::tungstenite::Utf8Bytes;
 
@@ -35,7 +36,7 @@ pub struct QuoteStats {
     unreadable: AtomicU64,
     minutes: AtomicU64,
     gaps: AtomicU64,
-    flushes: AtomicU64,
+    flushes: watch::Sender<u64>,
 }
 
 impl QuoteStats {
@@ -55,8 +56,8 @@ impl QuoteStats {
         self.store_errors.load(Ordering::Relaxed)
     }
 
-    pub fn flushes(&self) -> u64 {
-        self.flushes.load(Ordering::Relaxed)
+    pub fn watch_flushes(&self) -> watch::Receiver<u64> {
+        self.flushes.subscribe()
     }
 
     fn add(counter: &AtomicU64, count: u64) {
@@ -379,7 +380,7 @@ async fn run(
                 aggregator.take_queued(&mut queue).await;
                 aggregator.advance_from_wall_clock();
                 aggregator.flush().await;
-                QuoteStats::add(&aggregator.stats.flushes, 1);
+                aggregator.stats.flushes.send_modify(|flushes| *flushes += 1);
             }
             _ = report.tick() => aggregator.report(),
         }

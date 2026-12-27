@@ -345,8 +345,9 @@ async fn schedule_and_polling_loop_follow_intraday_offhours_intervals_with_fake_
     }]));
     let task = service.start_market_disclosures_with_schedule(rx, schedule);
 
-    let wait_polled_at = |expected_ts: i64| {
-        let store = store.clone();
+    let wait_polled_at = |polled_at: KstTime| {
+        let (store, clock) = (store.clone(), clock.clone());
+        let expected_ts = polled_at.unix();
         async move {
             tokio::time::timeout(Duration::from_secs(5), async {
                 loop {
@@ -358,11 +359,12 @@ async fn schedule_and_polling_loop_follow_intraday_offhours_intervals_with_fake_
             })
             .await
             .unwrap();
-            tokio::time::sleep(Duration::from_millis(20)).await;
+            let next_poll = next_poll_at(polled_at, schedule);
+            tokio::time::timeout(Duration::from_secs(5), clock.until_someone_sleeps_until(next_poll)).await.expect("다음 확인 시각까지 자지 않았다");
         }
     };
 
-    wait_polled_at(at(today, 19, 58, 0).unix()).await;
+    wait_polled_at(at(today, 19, 58, 0)).await;
     assert_eq!(dart.requests().len(), 4);
     assert_eq!(store.market_disclosures().await.unwrap().len(), 1);
 
@@ -371,7 +373,7 @@ async fn schedule_and_polling_loop_follow_intraday_offhours_intervals_with_fake_
     assert_eq!(dart.requests().len(), 4);
 
     clock.jump(1);
-    wait_polled_at(at(today, 20, 3, 0).unix()).await;
+    wait_polled_at(at(today, 20, 3, 0)).await;
     assert_eq!(dart.requests().len(), 8);
 
     clock.jump(MARKET_DISCLOSURE_INTRADAY_INTERVAL_SECS);
@@ -379,7 +381,7 @@ async fn schedule_and_polling_loop_follow_intraday_offhours_intervals_with_fake_
     assert_eq!(dart.requests().len(), 8);
 
     clock.jump(MARKET_DISCLOSURE_OFFHOURS_INTERVAL_SECS - MARKET_DISCLOSURE_INTRADAY_INTERVAL_SECS);
-    wait_polled_at(at(today, 20, 33, 0).unix()).await;
+    wait_polled_at(at(today, 20, 33, 0)).await;
     assert_eq!(dart.requests().len(), 12);
 
     drop(tx);

@@ -377,6 +377,7 @@ impl Screener {
             return;
         }
         let outcome = self.refill_listing().await;
+        self.update_changed();
         self.warm_memory();
         match outcome {
             Ok(Listed::Present) => {}

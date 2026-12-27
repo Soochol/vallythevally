@@ -385,7 +385,7 @@ pub(super) async fn backfill_recent<H: SharesCollectHost, S: SharesSource>(host:
     let mut covered = 0usize;
     let mut last_finished: Option<tokio::time::Instant> = None;
 
-    host.shares().set_backfilling(true);
+    host.shares().begin_backfill();
 
     while covered < target_days && looked < MAX_EMPTY_LOOKBACK_DAYS {
         if *stop.borrow() {
@@ -430,7 +430,7 @@ pub(super) async fn backfill_recent<H: SharesCollectHost, S: SharesSource>(host:
         looked += 1;
     }
 
-    host.shares().set_backfilling(false);
+    host.shares().finish_backfill();
 }
 
 #[derive(PartialEq, Eq)]

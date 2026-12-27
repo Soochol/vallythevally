@@ -17,6 +17,8 @@ use tokio::time::{Duration, timeout};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 
+use crate::tap_signal;
+
 const NOW: i64 = 1_800_000_000;
 
 struct Fixed;
@@ -450,9 +452,16 @@ fn is_rejected(message: &FeedServerMessage, expected: FeedRejectReason) -> bool 
     matches!(message, FeedServerMessage::Rejected { reason, .. } if *reason == expected)
 }
 
+async fn until_demand(demand: &mut mpsc::Receiver<HubDemand>, symbol: &str, wanted: bool) {
+    let reached = async {
+        while demand.recv().await.unwrap().keys.iter().any(|key| key.symbol.as_str() == symbol) != wanted {}
+    };
+    timeout(Duration::from_secs(30), reached).await.unwrap_or_else(|_| panic!("{symbol} 구독 수요가 {wanted}에 이르지 않았다"));
+}
+
 #[tokio::test]
 async fn an_accounts_symbol_quota_spans_all_its_connections() {
-    let running = start_with(HubConfig { account_symbols: 2, ..HubConfig::default() }, ConnectionLimits::default()).await;
+    let mut running = start_with(HubConfig { account_symbols: 2, ..HubConfig::default() }, ConnectionLimits::default()).await;
     let ticket_a = ticket_for(AccountId::from_bytes([1; 16]), Audience::Rt, NOW);
     let ticket_b = ticket_for(AccountId::from_bytes([2; 16]), Audience::Rt, NOW);
     let mut first = connect(&running, &ticket_a).await.unwrap();
@@ -465,18 +474,11 @@ async fn an_accounts_symbol_quota_spans_all_its_connections() {
     assert!(is_rejected(&subscribe_to(&mut first, "035420").await, FeedRejectReason::SubscriptionLimit));
     assert!(matches!(subscribe_to(&mut other, "035420").await, FeedServerMessage::Subscribed { .. }));
 
+    until_demand(&mut running.demand, "000660", true).await;
     second.close(None).await.unwrap();
     drop(second);
-    let mut retry = None;
-    for _ in 0..50 {
-        let reply = subscribe_to(&mut first, "035420").await;
-        if matches!(reply, FeedServerMessage::Subscribed { .. }) {
-            retry = Some(reply);
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    assert!(retry.is_some());
+    until_demand(&mut running.demand, "000660", false).await;
+    assert!(matches!(subscribe_to(&mut first, "035420").await, FeedServerMessage::Subscribed { .. }));
 }
 
 #[tokio::test]
@@ -555,7 +557,7 @@ async fn a_frame_from_the_collector_socket_reaches_a_subscriber_and_link_state_r
     let plan = TapPlan { keys: vec![TapKeyPlan { name: KeyName("live-1".to_owned()), stocks: vec![SymbolCode::parse("005930").unwrap()], carries_index: true, carries_vi: true }] };
     let (_plan_tx, plan_rx) = watch::channel(Arc::new(plan));
     let start = KstTime::from_kst_civil(KstDate::new(2026, 12, 7).unwrap(), TimeOfDay::hms(9, 30, 0).unwrap());
-    let (commands, _tap) = spawn_tap(TapConfig::new(dir.path().to_path_buf()), Clock::fake(start), plan_rx, ingest_events);
+    let (commands, _tap, progress) = spawn_tap(TapConfig::new(dir.path().to_path_buf()), Clock::fake(start), plan_rx, ingest_events);
     tokio::spawn(async move {
         while let Some(demand) = demand_rx.recv().await {
             if commands.send(IngestCommand::Demand(demand)).await.is_err() {
@@ -570,10 +572,11 @@ async fn a_frame_from_the_collector_socket_reaches_a_subscriber_and_link_state_r
 
     let (mut collector, _) = timeout(Duration::from_secs(5), listener.accept()).await.unwrap().unwrap();
     collector.write_all(&tap_record((start.unix()) * 1000, 1, "")).await.unwrap();
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    tap_signal::link_up(&progress, "live-1").await;
     let mut first = connect_to(&base, &ticket(Audience::Rt, NOW)).await.unwrap();
     assert!(matches!(subscribe_to(&mut first, "005930").await, FeedServerMessage::Subscribed { .. }));
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    let trades = DemandKey { symbol: SymbolCode::parse("005930").unwrap(), channel: FeedChannel::Trades, venue: FeedVenue::Combined };
+    tap_signal::demand_applied(&progress, "live-1", &[trades]).await;
 
     let at = (start.unix() + 1) * 1000;
     let frame = serde_json::json!({"trnm": "REAL", "data": [{"type": "0B", "item": "005930_AL", "values": {"20": "093001", "10": "71200", "15": "+5", "13": "100", "9081": "KRX", "11": "0"}}]}).to_string();
@@ -830,18 +833,11 @@ async fn a_quote_only_subscription_through_collector_tap_delivers_snapshot_then_
     let plan = TapPlan { keys: vec![TapKeyPlan { name: KeyName("live-1".to_owned()), stocks: vec![SymbolCode::parse("005930").unwrap()], carries_index: true, carries_vi: true }] };
     let (_plan_tx, plan_rx) = watch::channel(Arc::new(plan));
     let start = KstTime::from_kst_civil(KstDate::new(2026, 12, 7).unwrap(), TimeOfDay::hms(9, 30, 0).unwrap());
-    let (commands, _tap) = spawn_tap(TapConfig::new(dir.path().to_path_buf()), Clock::fake(start), plan_rx, ingest_events);
-    let (quote_demanded, mut quote_demanded_rx) = watch::channel(false);
+    let (commands, _tap, progress) = spawn_tap(TapConfig::new(dir.path().to_path_buf()), Clock::fake(start), plan_rx, ingest_events);
     tokio::spawn(async move {
         while let Some(demand) = demand_rx.recv().await {
-            let has_all_venues = FeedVenue::ALL.into_iter().all(|venue| {
-                demand.keys.iter().any(|key| key.channel == FeedChannel::Quote && key.venue == venue && key.symbol.as_str() == "005930")
-            });
             if commands.send(IngestCommand::Demand(demand)).await.is_err() {
                 return;
-            }
-            if has_all_venues {
-                let _ = quote_demanded.send(true);
             }
         }
     });
@@ -852,7 +848,7 @@ async fn a_quote_only_subscription_through_collector_tap_delivers_snapshot_then_
 
     let (mut collector, _) = timeout(Duration::from_secs(5), listener.accept()).await.unwrap().unwrap();
     collector.write_all(&tap_record(start.unix() * 1000, 1, "")).await.unwrap();
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    tap_signal::link_up(&progress, "live-1").await;
 
     let mut socket = connect_to(&base, &ticket(Audience::Rt, NOW)).await.unwrap();
     let send_sub = |channel: FeedChannel, venue: FeedVenue, symbol: &str| {
@@ -885,8 +881,8 @@ async fn a_quote_only_subscription_through_collector_tap_delivers_snapshot_then_
     let FeedServerMessage::Subscribed { channel: FeedChannel::Quote, venue: FeedVenue::Nxt, symbol_id: nxt_symbol_id, .. } = next_control(&mut nxt_socket).await else {
         panic!("nxt quote Subscribed를 기대했다")
     };
-    timeout(Duration::from_secs(5), quote_demanded_rx.wait_for(|seen| *seen)).await.unwrap().unwrap();
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    let quotes = FeedVenue::ALL.map(|venue| DemandKey { symbol: SymbolCode::parse("005930").unwrap(), channel: FeedChannel::Quote, venue });
+    tap_signal::demand_applied(&progress, "live-1", &quotes).await;
 
     let first_at = (start.unix() + 1) * 1000;
     let first_frame = serde_json::json!({

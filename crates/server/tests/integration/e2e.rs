@@ -32,15 +32,9 @@ async fn serves_symbols_and_bars_from_injected_transport_and_never_logs_secrets(
     let base = format!("http://{}", server.addr().await);
     let client = common::http_client();
 
-    let mut found = Value::Null;
-    for _ in 0..100 {
-        let (status, body) = get(&client, &base, "/api/symbols?q=%EC%82%BC%EC%84%B1").await;
-        if status == 200 {
-            found = body;
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
+    server.wait_for_symbol_list().await;
+    let (status, found) = get(&client, &base, "/api/symbols?q=%EC%82%BC%EC%84%B1").await;
+    assert_eq!(status, 200, "{found}");
     let codes: Vec<&str> = found.as_array().expect("검색 결과").iter().map(|s| s["code"].as_str().unwrap()).collect();
     assert!(codes.contains(&"005930") && codes.contains(&"005935") && codes.len() >= 8, "{codes:?}");
     assert!(codes.contains(&"520100"), "ETN도 목록에 있다");
@@ -135,16 +129,9 @@ async fn user_data_survives_a_restart_and_quotes_come_from_kiwoom() {
             {"id": "watchlist", "link": "a", "kind": "watchlist"}]});
     let ui = serde_json::json!({"lastLayoutId": layout["id"], "theme": "light", "watchCollapsed": true, "revision": 1_794_152_040_003_i64});
     assert_eq!(put(&client, &base, "/api/watchlists", &watchlist).await, (200, watchlist.clone()));
-    let mut saved = Value::Null;
-    for _ in 0..100 {
-        let (status, body) = put(&client, &base, &format!("/api/layouts/{}", layout["id"].as_str().unwrap()), &layout).await;
-        if status != 503 {
-            assert_eq!(status, 200, "{body}");
-            saved = body;
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
+    server.wait_for_symbol_list().await;
+    let (status, saved) = put(&client, &base, &format!("/api/layouts/{}", layout["id"].as_str().unwrap()), &layout).await;
+    assert_eq!(status, 200, "{saved}");
     assert!(saved["updatedAt"].as_i64().unwrap() > 1_700_000_000, "{saved}");
     assert_eq!(put(&client, &base, "/api/ui-state", &ui).await, (200, ui.clone()));
 
@@ -255,14 +242,8 @@ async fn scrolling_back_through_086520_daily_follows_the_kiwoom_chain_to_its_ori
     let client = common::http_client();
 
     let mut path = "/api/bars?symbol=086520&period=D&limit=500".to_owned();
+    server.wait_for_symbol_list().await;
     let (mut status, mut page) = get(&client, &base, &path).await;
-    for _ in 0..100 {
-        if status != 503 {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-        (status, page) = get(&client, &base, &path).await;
-    }
     let mut sizes = Vec::new();
     let mut oldest_seen = i64::MAX;
     loop {
@@ -287,15 +268,9 @@ async fn scrolling_back_through_086520_daily_follows_the_kiwoom_chain_to_its_ori
     server.stop().await;
 }
 
-async fn get_after_symbol_list(client: &reqwest::Client, base: &str, path: &str) -> (u16, Value) {
-    for _ in 0..100 {
-        let (status, body) = get(client, base, path).await;
-        if body["error"]["reason"] != "symbol_list_loading" {
-            return (status, body);
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    panic!("종목 목록을 받지 못했습니다: {path}");
+async fn get_after_symbol_list(server: &Server, client: &reqwest::Client, base: &str, path: &str) -> (u16, Value) {
+    server.wait_for_symbol_list().await;
+    get(client, base, path).await
 }
 
 fn ten_minute_starts(page: &Value) -> Vec<i64> {
@@ -324,7 +299,7 @@ async fn ten_minute_bars_follow_each_venue_and_a_saved_layout_keeps_them() {
     ];
     for (query, venue, api_id, (code_field, code)) in cases {
         let sent_before = fake.calls().len();
-        let (status, page) = get_after_symbol_list(&client, &base, &format!("/api/bars?{query}&period=10m")).await;
+        let (status, page) = get_after_symbol_list(&server, &client, &base, &format!("/api/bars?{query}&period=10m")).await;
         assert_eq!((status, &page["period"], &page["venue"]), (200, &Value::from("10m"), &venue), "{query}: {page}");
         ten_minute_starts(&page);
         let sent: Vec<_> = fake.calls().into_iter().skip(sent_before).filter(|c| c.api_id == api_id).collect();
@@ -371,7 +346,7 @@ async fn a_ten_minute_failure_at_the_first_page_or_a_later_page_stops_only_that_
     let base = format!("http://{}", server.addr().await);
     let client = common::http_client();
 
-    let (status, first_page) = get_after_symbol_list(&client, &base, "/api/bars?symbol=IDX:001&period=10m").await;
+    let (status, first_page) = get_after_symbol_list(&server, &client, &base, "/api/bars?symbol=IDX:001&period=10m").await;
     assert_eq!((status, &first_page["error"]["reason"]), (500, &Value::from("invalid_request")), "{first_page}");
 
     let newest_path = "/api/bars?symbol=005930&period=10m&venue=krx&limit=3";
@@ -393,12 +368,12 @@ async fn the_mutual_fund_kind_filter_matches_only_the_camel_case_name() {
     let base = format!("http://{}", server.addr().await);
     let client = common::http_client();
 
-    let (status, found) = get_after_symbol_list(&client, &base, "/api/symbols?q=094800&kind=mutualFund").await;
+    let (status, found) = get_after_symbol_list(&server, &client, &base, "/api/symbols?q=094800&kind=mutualFund").await;
     assert_eq!((status, found[0]["code"].as_str(), found[0]["kind"].as_str()), (200, Some("094800"), Some("mutualFund")), "{found}");
-    let (status, none) = get_after_symbol_list(&client, &base, "/api/symbols?q=094800&kind=etn").await;
+    let (status, none) = get_after_symbol_list(&server, &client, &base, "/api/symbols?q=094800&kind=etn").await;
     assert_eq!((status, none.as_array().map(Vec::len)), (200, Some(0)), "{none}");
     for wrong in ["mutualfund", "MutualFund", "mutual_fund"] {
-        let (status, err) = get_after_symbol_list(&client, &base, &format!("/api/symbols?q=094800&kind={wrong}")).await;
+        let (status, err) = get_after_symbol_list(&server, &client, &base, &format!("/api/symbols?q=094800&kind={wrong}")).await;
         assert_eq!((status, err["error"]["code"].as_str()), (400, Some("bad_request")), "{wrong}: {err}");
     }
     server.stop().await;
@@ -412,7 +387,7 @@ async fn an_etn_opens_as_a_symbol_and_its_bars_are_requested_by_its_code() {
     let base = format!("http://{}", server.addr().await);
     let client = common::http_client();
 
-    let (status, info) = get_after_symbol_list(&client, &base, "/api/symbols/520100").await;
+    let (status, info) = get_after_symbol_list(&server, &client, &base, "/api/symbols/520100").await;
     assert_eq!((status, info["kind"].as_str(), info["market"].as_str()), (200, Some("etn"), Some("kospi")), "{info}");
     let (status, found) = get(&client, &base, "/api/symbols?q=088980&kind=infrastructure").await;
     assert_eq!((status, found[0]["code"].as_str()), (200, Some("088980")), "{found}");

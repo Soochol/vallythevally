@@ -96,7 +96,7 @@ python3 -I scripts/check-crate-layers.py
 python3 -I scripts/check-counted-waits.py
 ```
 
-`crates/`의 Rust 파일을 읽기만 하므로 컴파일하지 않는다. PR CI의 `rust-checks` 작업에서 돈다. 지금 있는 곳은 [`scripts/counted-wait-allowlist.txt`](../scripts/counted-wait-allowlist.txt)에 `<파일> <함수> <개수>` 한 줄씩, 중복 없이 정렬해 둔다. 목록은 줄어들기만 한다. 새로 생기거나, 없앴는데 줄이 남아 있으면 실패하고 어느 줄을 고칠지 알려 준다. 반복을 없앤 PR은 그 줄을 같은 PR에서 고친다.
+`crates/`의 Rust 파일을 읽기만 하므로 컴파일하지 않는다. PR CI의 `rust-checks` 작업에서 돈다. 기다림이 아닌 반복(가상 시간을 한 걸음씩 넘기기, 같은 자극 되풀이)만 [`scripts/counted-wait-allowlist.txt`](../scripts/counted-wait-allowlist.txt)에 `<파일> <함수> <개수>` 한 줄씩, 중복 없이 정렬해 둔다. 목록은 줄어들기만 한다. 새로 생기거나, 없앴는데 줄이 남아 있으면 실패하고 어느 줄을 고칠지 알려 준다. 반복을 없앤 PR은 그 줄을 같은 PR에서 고친다.
 
 ## 성능 시험
 

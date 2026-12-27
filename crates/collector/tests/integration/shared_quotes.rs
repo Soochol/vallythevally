@@ -1,5 +1,4 @@
 use std::path::Path;
-use std::time::Duration;
 
 use collector::protocol::KeyName;
 use collector::shared::quotes::{Applied, CLOSE_AFTER_SECS, FLUSH_EVERY, LiveQuotes, QuoteFeed, QuoteStats, QuoteWorker, read_books, spawn};
@@ -140,36 +139,14 @@ fn started(shared: &Path, now_ms: i64) -> (QuoteFeed, QuoteWorker) {
     spawn(shared.to_owned(), key(), now_ms)
 }
 
-const FLUSH_WAIT_STEPS: usize = 10_000;
-
 async fn flushed(stats: &QuoteStats) {
-    for _ in 0..3 {
-        settle().await;
-        let before = stats.flushes();
-        tokio::time::advance(FLUSH_EVERY).await;
-        flush_finished_after(stats, before).await;
-    }
-}
-
-async fn flush_finished_after(stats: &QuoteStats, before: u64) {
-    for _ in 0..FLUSH_WAIT_STEPS {
-        if stats.flushes() > before {
-            return;
+    let mut flushes = stats.watch_flushes();
+    let three_flushes = async {
+        for _ in 0..3 {
+            flushes.changed().await.unwrap();
         }
-        settle_step().await;
-    }
-    panic!("분 호가 작업자가 {FLUSH_WAIT_STEPS}번 기다리는 동안 저장 주기를 끝내지 못했다: flushes={}", stats.flushes());
-}
-
-async fn settle() {
-    for _ in 0..50 {
-        settle_step().await;
-    }
-}
-
-async fn settle_step() {
-    tokio::task::yield_now().await;
-    tokio::task::spawn_blocking(|| std::thread::sleep(Duration::from_millis(1))).await.unwrap();
+    };
+    tokio::time::timeout(FLUSH_EVERY * 10, three_flushes).await.expect("분 호가 작업자가 저장 주기를 끝내지 못했다");
 }
 
 fn day(shared: &Path) -> Option<QuoteDay> {

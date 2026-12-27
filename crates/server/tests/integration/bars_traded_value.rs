@@ -36,15 +36,9 @@ fn static_dir(root: &std::path::Path) -> std::path::PathBuf {
 }
 
 async fn bars_of(client: &reqwest::Client, base: &str, query: &str) -> Vec<Value> {
-    for _ in 0..100 {
-        let resp = client.get(format!("{base}/api/bars?{query}")).send().await.unwrap();
-        let body: Value = serde_json::from_str(&resp.text().await.unwrap()).unwrap();
-        if body["error"]["reason"] != "symbol_list_loading" {
-            return body["bars"].as_array().unwrap_or_else(|| panic!("{body}")).clone();
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    panic!("종목 목록을 받지 못했습니다: {query}");
+    let resp = client.get(format!("{base}/api/bars?{query}")).send().await.unwrap();
+    let body: Value = serde_json::from_str(&resp.text().await.unwrap()).unwrap();
+    body["bars"].as_array().unwrap_or_else(|| panic!("{body}")).clone()
 }
 
 fn newest_traded(bars: &[Value]) -> Option<u64> {

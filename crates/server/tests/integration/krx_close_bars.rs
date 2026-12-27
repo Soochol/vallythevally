@@ -1,6 +1,5 @@
 use crate::common;
 
-use std::time::Duration;
 
 use common::{ScriptedTransport, Server};
 use serde_json::{Value, json};
@@ -46,17 +45,11 @@ fn static_dir(root: &std::path::Path) -> std::path::PathBuf {
     dir
 }
 
-async fn get_after_symbol_list(client: &reqwest::Client, base: &str, path: &str) -> (u16, Value) {
-    for _ in 0..100 {
-        let resp = client.get(format!("{base}{path}")).send().await.unwrap();
-        let status = resp.status().as_u16();
-        let body: Value = serde_json::from_str(&resp.text().await.unwrap()).unwrap();
-        if body["error"]["reason"] != "symbol_list_loading" {
-            return (status, body);
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    panic!("종목 목록을 받지 못했습니다: {path}");
+async fn get_after_symbol_list(server: &common::Server, client: &reqwest::Client, base: &str, path: &str) -> (u16, Value) {
+    server.wait_for_symbol_list().await;
+    let resp = client.get(format!("{base}{path}")).send().await.unwrap();
+    let status = resp.status().as_u16();
+    (status, serde_json::from_str(&resp.text().await.unwrap()).unwrap())
 }
 
 #[tokio::test]
@@ -68,7 +61,7 @@ async fn the_krx_one_minute_close_bar_keeps_the_regular_close_while_after_market
     let base = format!("http://{}", server.addr().await);
     let client = common::http_client();
 
-    let (status, page) = get_after_symbol_list(&client, &base, "/api/bars?symbol=005930&period=1m&venue=krx&limit=1000").await;
+    let (status, page) = get_after_symbol_list(&server, &client, &base, "/api/bars?symbol=005930&period=1m&venue=krx&limit=1000").await;
     assert_eq!((status, &page["venue"], &page["period"]), (200, &Value::from("krx"), &Value::from("1m")), "{page}");
 
     let bars = page["bars"].as_array().expect("봉 목록");

@@ -1,5 +1,3 @@
-use std::time::Duration;
-
 use collector::protocol::KeyName;
 use collector::shared::quotes::{FLUSH_EVERY, QuoteStats, read_books, spawn};
 use serde_json::{Map, Value, json};
@@ -41,22 +39,13 @@ fn frame_for(item: &str, book: &BookRow) -> Utf8Bytes {
     json!({"trnm": "REAL", "data": [{"type": "0D", "item": item, "values": values}]}).to_string().into()
 }
 
-async fn until(what: &str, reached: impl Fn() -> bool) {
-    for _ in 0..10_000 {
-        if reached() {
-            return;
-        }
-        tokio::task::yield_now().await;
-        tokio::task::spawn_blocking(|| std::thread::sleep(Duration::from_millis(1))).await.unwrap();
-    }
-    panic!("{what} 상태에 이르지 못했습니다");
-}
-
 async fn flushed_after_books(stats: &QuoteStats, books: u64) {
-    until("프레임 집계", || stats.books() == books).await;
-    let flushes_before = stats.flushes();
-    tokio::time::advance(FLUSH_EVERY).await;
-    until("5초 flush", || stats.flushes() > flushes_before).await;
+    let mut flushes = stats.watch_flushes();
+    let counted_then_flushed = async {
+        flushes.wait_for(|_| stats.books() == books).await.unwrap();
+        flushes.changed().await.unwrap();
+    };
+    tokio::time::timeout(FLUSH_EVERY * 10, counted_then_flushed).await.unwrap_or_else(|_| panic!("프레임 {books}개를 세고 저장하지 못했다: {stats:?}"));
 }
 
 #[tokio::test(start_paused = true)]

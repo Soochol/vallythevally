@@ -285,8 +285,10 @@ async fn the_intraday_sampler_samples_with_kis_trs_when_no_kiwoom_key_is_connect
     extra.extend(KIS_ENV);
     let rig = Rig::start(MONDAY_MORNING, &extra).await;
     rig.until_key_state("env-kis", "connected").await;
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    rig.server.clock().jump(60);
+    let clock = rig.server.clock();
+    let next_minute = domain::KstTime::from_unix((clock.now().unix().div_euclid(60) + 1) * 60);
+    tokio::time::timeout(Duration::from_secs(30), clock.until_someone_sleeps_until(next_minute)).await.expect("장중 표본기가 다음 분까지 자지 않았다");
+    clock.jump(60);
     until("한투 장중 표본 TR 요청", || async { (rig.kis.sent_to(KisApiId::InvestorTimeByMarket) >= 1 && rig.kis.sent_to(KisApiId::ProgramToday) >= 1).then_some(()) }).await;
     let flow = until("장중 누적선의 표본", || async {
         let (_, flow) = rig.get("/api/market-overview/flow/intraday?market=kospi").await;

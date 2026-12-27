@@ -28,11 +28,12 @@ fn wire(day: KstDate) -> Value {
 struct Api {
     client: reqwest::Client,
     base: String,
+    update_changes: tokio::sync::watch::Receiver<u64>,
 }
 
 impl Api {
     async fn of(server: &Server) -> Api {
-        Api { client: common::http_client(), base: format!("http://{}/api/screener", server.addr().await) }
+        Api { client: common::http_client(), base: format!("http://{}/api/screener", server.addr().await), update_changes: server.watch_screener_update() }
     }
 
     async fn status(&self) -> Value {
@@ -66,25 +67,15 @@ impl Api {
     }
 
     async fn settled(&self) -> Value {
-        for _ in 0..6_000 {
-            let status = self.status().await;
-            if status["update"].is_null() || !status["update"]["error"].is_null() {
-                return status;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        panic!("업데이트가 60초 안에 끝나지 않았습니다: {}", self.status().await);
+        self.wait_for("업데이트 끝", |status| status["update"].is_null() || !status["update"]["error"].is_null()).await
     }
 
     async fn wait_for(&self, what: &str, done: impl Fn(&Value) -> bool) -> Value {
-        for _ in 0..6_000 {
+        common::after_each_change(self.update_changes.clone(), what, async || {
             let status = self.status().await;
-            if done(&status) {
-                return status;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        panic!("{what}을 60초 동안 보지 못했습니다: {}", self.status().await);
+            if done(&status) { Ok(status) } else { Err(status) }
+        })
+        .await
     }
 }
 
@@ -519,13 +510,7 @@ async fn a_schema_4_store_keeps_its_daily_bars_and_history_and_is_listed_with_sh
         }
         assert_eq!(result, expected, "수집 시간 외에는 새로 채운 저장소와 같은 결과다: {screen}");
     }
-    for _ in 0..400 {
-        if server.logs().contains("목표 관측일까지 차 있어") {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    assert!(server.logs().contains("목표 관측일까지 차 있어"), "켤 때 저장소가 뒤처졌는지 봤다");
+    server.wait_for_log("목표 관측일까지 차 있어").await;
     api.update(false).await;
     assert_eq!(api.settled().await["fullHistory"], json!({"done": 10, "total": 10}));
     let calls = &fake.calls()[seen..];
@@ -910,12 +895,7 @@ async fn the_server_starts_an_update_when_its_store_is_behind_the_target_day_and
     let seen = fake.calls().len();
     let server = boot_updating(at(today, "2040"))();
     let api = Api::of(&server).await;
-    for _ in 0..400 {
-        if count(&fake.calls()[seen..], "ka20006") > 0 {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+    server.wait_for_log("목표 관측일까지 차 있어").await;
     assert_eq!(count(&fake.calls()[seen..], "ka20006"), 1, "켤 때 코스피 일봉으로 목표 관측일을 본다");
     tokio::time::sleep(Duration::from_millis(50)).await;
     let calls = &fake.calls()[seen..];
@@ -936,25 +916,20 @@ async fn an_update_lists_the_stocks_the_server_got_at_start_or_at_07_45_without_
     let monday = day(2026, 11, 9);
     let seen = fake.calls().len();
     let (server, api) = boot(&fake, tmp.path(), &format!("{}074455", monday.yyyymmdd())).await;
-    for _ in 0..400 {
-        if list_calls(seen) == 2 {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+    server.wait_for_symbol_list().await;
     assert_eq!(list_calls(seen), 2, "서버를 켤 때 두 시장의 목록을 받는다");
     let relisted = "110100";
     let mut listed = market.clone();
     listed.stocks.push(listed_from(&market, relisted, day(2026, 10, 1)));
     fake.set_krx_market(listed);
     let refreshed = fake.calls().len();
+    let relisted_code = domain::StockCode::parse(relisted).unwrap();
     server.clock().jump(6);
-    for _ in 0..1_000 {
-        if list_calls(refreshed) == 2 {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+    common::after_each_change(server.watch_symbols(), "07:45에 받은 종목 목록", async || {
+        let listed = server.watch_symbols().borrow().as_ref().is_some_and(|directory| directory.get(domain::Symbol::Stock(relisted_code)).is_some());
+        if listed { Ok(()) } else { Err(fake.calls().len()) }
+    })
+    .await;
     assert_eq!(list_calls(refreshed), 2, "07:45에 목록을 다시 받는다");
 
     let seen = fake.calls().len();
@@ -1203,12 +1178,11 @@ async fn an_upgraded_store_whose_first_stock_list_comes_back_empty_refuses_runs_
         fake.reset();
         server.clock().jump(6);
         let search = format!("http://{}/api/symbols?q={}", server.addr().await, krx::COMMON);
-        for _ in 0..1_200 {
-            if reply(api.client.get(&search).send().await.unwrap()).await.as_array().is_some_and(|found| !found.is_empty()) {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(25)).await;
-        }
+        common::after_each_change(server.watch_symbols(), "07:45에 받은 종목 목록", async || {
+            let found = reply(api.client.get(&search).send().await.unwrap()).await;
+            if found.as_array().is_some_and(|found| !found.is_empty()) { Ok(()) } else { Err(found) }
+        })
+        .await;
         assert_eq!(reply(api.client.get(&search).send().await.unwrap()).await.as_array().map(Vec::len), Some(1), "07:45에 비지 않은 목록을 받았다");
         let today = day(2026, 11, 9);
         fake.set_quote_rows(KrxMarket::sample(today).stocks.into_iter().map(|stock| {

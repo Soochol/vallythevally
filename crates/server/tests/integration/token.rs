@@ -54,13 +54,10 @@ async fn run_until_symbols_load(fake: &ScriptedTransport, lock: &Path, dist: &Pa
 async fn run_until_symbols_load_with(fake: &ScriptedTransport, lock: &Path, dist: &Path, overrides: &[(&str, &std::ffi::OsStr)]) -> String {
     let server = spawn_copy(fake, lock, dist, overrides);
     let base = format!("http://{}", server.addr().await);
-    for _ in 0..100 {
-        if get(&base, "/api/symbols/005930").await.0 == 200 {
-            return server.stop().await;
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    panic!("종목 목록을 받지 못했습니다:\n{}", server.stop().await);
+    server.wait_for_symbol_list().await;
+    let (status, info) = get(&base, "/api/symbols/005930").await;
+    assert_eq!(status, 200, "{info}");
+    server.stop().await
 }
 
 fn write_token_file(lock: &Path, contents: Value) {
@@ -142,12 +139,7 @@ async fn an_invalid_saved_token_halts_the_key_and_is_not_reissued_on_its_own() {
     write_token_file(&lock, json!({"credential": credential_id(APP_KEY), "token": {"value": "FAKE-TOKEN-old-0001", "expires_dt": "20991231000000", "issued_at": at}, "last_request_at": at}));
     let server = spawn_copy(&fake, &lock, &static_dir(tmp.path()), &[]);
     server.addr().await;
-    for _ in 0..100 {
-        if matches!(server.link_state(), LinkState::Failed(_)) {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
+    server.wait_for_state(|state| matches!(state, LinkState::Failed(_))).await;
     assert!(matches!(server.link_state(), LinkState::Failed(_)), "{:?}", server.link_state());
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(fake.issued(), 0, "{:?}", fake.api_ids());
@@ -165,21 +157,12 @@ async fn reconnecting_after_an_invalid_token_issues_a_new_one_only_on_the_users_
     write_token_file(&lock, json!({"credential": credential_id(APP_KEY), "token": {"value": "FAKE-TOKEN-old-0001", "expires_dt": "20991231000000", "issued_at": at}, "last_request_at": at}));
     let server = spawn_copy(&fake, &lock, &static_dir(tmp.path()), &[]);
     let base = format!("http://{}", server.addr().await);
-    for _ in 0..100 {
-        if matches!(server.link_state(), LinkState::Failed(_)) {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
+    server.wait_for_state(|state| matches!(state, LinkState::Failed(_))).await;
     assert_eq!(fake.issued(), 0, "{:?}", fake.api_ids());
     let response = common::http_client().post(format!("{base}/api/system/kiwoom/connect")).header("content-type", "application/json").body(r#"{"acknowledged":true}"#).send().await.unwrap();
     assert_eq!(response.status().as_u16(), 200);
-    for _ in 0..100 {
-        if fake.issued() == 1 && get(&base, "/api/symbols/005930").await.0 == 200 {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
+    server.wait_for_symbol_list().await;
+    assert_eq!(get(&base, "/api/symbols/005930").await.0, 200);
     assert_eq!(fake.issued(), 1, "{:?}", fake.api_ids());
     let saved: Value = serde_json::from_str(&std::fs::read_to_string(token_path(&lock)).unwrap()).unwrap();
     assert_eq!(saved["token"]["value"], TOKEN);

@@ -145,11 +145,12 @@ fn excluded(listed_too_short: u32, history_short: u32) -> Value {
 struct Api {
     client: reqwest::Client,
     base: String,
+    update_changes: tokio::sync::watch::Receiver<u64>,
 }
 
 impl Api {
     async fn of(server: &Server) -> Api {
-        Api { client: common::http_client(), base: format!("http://{}/api/screener", server.addr().await) }
+        Api { client: common::http_client(), base: format!("http://{}/api/screener", server.addr().await), update_changes: server.watch_screener_update() }
     }
 
     async fn post(&self, path: &str, body: Value) -> (u16, Value) {
@@ -173,14 +174,11 @@ impl Api {
     }
 
     async fn wait_for(&self, what: &str, done: impl Fn(&Value) -> bool) -> Value {
-        for _ in 0..12_000 {
+        common::after_each_change(self.update_changes.clone(), what, async || {
             let status = self.status().await;
-            if done(&status) {
-                return status;
-            }
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-        panic!("{what}을 60초 동안 보지 못했습니다: {}", self.status().await);
+            if done(&status) { Ok(status) } else { Err(status) }
+        })
+        .await
     }
 
     async fn settled(&self) -> Value {

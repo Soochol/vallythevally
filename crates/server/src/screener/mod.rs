@@ -256,6 +256,7 @@ pub struct Screener {
     history_lanes: OwnerLanes,
     shutting_down: AtomicBool,
     custom_tuning: OnceLock<CustomTuning>,
+    update_changes: tokio::sync::watch::Sender<u64>,
 }
 
 fn default_judge_permits() -> usize {
@@ -292,6 +293,7 @@ impl Screener {
             history_lanes: OwnerLanes::new(MAX_IDLE_LANES),
             shutting_down: AtomicBool::new(false),
             custom_tuning: OnceLock::new(),
+            update_changes: tokio::sync::watch::Sender::default(),
         }
     }
 
@@ -316,6 +318,14 @@ impl Screener {
 
     pub fn is_configured(&self) -> bool {
         self.store.is_configured()
+    }
+
+    pub fn watch_update_changes(&self) -> tokio::sync::watch::Receiver<u64> {
+        self.update_changes.subscribe()
+    }
+
+    fn update_changed(&self) {
+        self.update_changes.send_modify(|changes| *changes += 1);
     }
 
     fn run(&self) -> MutexGuard<'_, Run> {
@@ -571,6 +581,7 @@ impl Screener {
         let phase = if kind == UpdateKind::RefetchOnly { UpdatePhase::Refetch } else { UpdatePhase::Symbols };
         let full = kind == UpdateKind::Full;
         *run = Run::Running { id, progress: Progress { phase, done: 0, total: initial_total, full, origin }, task: task.abort_handle() };
+        self.update_changed();
     }
 
     pub fn cancel(&self) {
@@ -581,6 +592,7 @@ impl Screener {
             let mut guard = self.auto_refetch();
             guard.record_cancel(self.clock.now());
             *run = Run::Idle;
+            self.update_changed();
         }
     }
 
@@ -592,6 +604,7 @@ impl Screener {
                 self.recents_started.fetch_add(1, Ordering::SeqCst);
             }
             *progress = Progress { phase, done: done as u32, total: total as u32, full: progress.full, origin: progress.origin };
+            self.update_changed();
         }
     }
 
@@ -658,6 +671,7 @@ impl Screener {
                 Run::Failed { progress, error: Lookup::ScreenerUpdate.failure(e, now).into_body() }
             }
         };
+        self.update_changed();
     }
 
     fn evaluate_auto_refetch(

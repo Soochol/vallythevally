@@ -80,6 +80,15 @@ fn snapshot_row(code: &str, on: KstDate, close: u64, at_unix: i64) -> SnapshotRo
     }
 }
 
+async fn first_run(server: &Server, screen: &Value, wanted: impl Fn(u16, &Value) -> bool) -> Value {
+    server.addr().await;
+    common::after_each_change(server.watch_shared_polls(), "기다리던 실행 결과", async || {
+        let (status, body) = post_run(server, screen).await;
+        if wanted(status, &body) { Ok(body) } else { Err((status, body)) }
+    })
+    .await
+}
+
 async fn prepare_store_and_server(
     stocks: Vec<KrxStock>,
     stored_days: Vec<KstDate>,
@@ -92,13 +101,7 @@ async fn prepare_store_and_server(
     let base = format!("http://{}/api/screener", first.addr().await);
     let client = reqwest::Client::new();
     client.post(format!("{base}/update")).header("content-type", "application/json").body(json!({"full": false}).to_string()).send().await.unwrap();
-    for _ in 0..2_400 {
-        let status: Value = serde_json::from_str(&client.get(format!("{base}/status")).send().await.unwrap().text().await.unwrap()).unwrap();
-        if status["update"].is_null() && status["lastDay"] == json!(stored_days.last().unwrap().to_string()) {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
+    first.screener_updated_to(*stored_days.last().unwrap()).await;
     first.stop().await;
     fake.set_krx_market(KrxMarket { days: calendar_days, stocks: vec![] });
     (dir, fake)
@@ -193,15 +196,7 @@ async fn minute_screen_requires_shared_data_and_checks_staleness_and_confirmed_v
         ],
     );
 
-    let mut confirmed_body = Value::Null;
-    for _ in 0..200 {
-        let (status, body) = post_run(&with_shared, &confirmed_screen).await;
-        if status == 200 {
-            confirmed_body = body;
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
+    let confirmed_body = first_run(&with_shared, &confirmed_screen, |status, _| status == 200).await;
     assert_eq!(confirmed_body["rows"].as_array().map(Vec::len), Some(0), "10:05:05에는 10:00 5분봉이 아직 미확정이라 09:55 봉(10만원)만 본다: {confirmed_body}");
     assert_eq!(confirmed_body["excluded"]["minuteUncovered"], json!(1));
     assert_eq!(confirmed_body["minuteBasis"]["session"], json!("open"));
@@ -233,15 +228,7 @@ async fn minute_screen_requires_shared_data_and_checks_staleness_and_confirmed_v
             ("VALLY_SHARED_DATA_POLL_MILLIS", OsStr::new("20")),
         ],
     );
-    let mut after_body = Value::Null;
-    for _ in 0..200 {
-        let (status, body) = post_run(&after_confirm, &confirmed_screen).await;
-        if status == 200 {
-            after_body = body;
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
+    let after_body = first_run(&after_confirm, &confirmed_screen, |status, _| status == 200).await;
     assert_eq!(after_body["rows"].as_array().map(Vec::len), Some(1), "10:05:12에는 10:00 5분봉이 확정돼 맞는다: {after_body}");
     assert_eq!(after_body["rows"][0]["matchedAt"], json!(kst(today, 10, 0, 0).unix()));
     assert_eq!(after_body["minuteBasis"]["periods"][0]["confirmed"], json!(true));
@@ -263,16 +250,7 @@ async fn minute_screen_requires_shared_data_and_checks_staleness_and_confirmed_v
             ("VALLY_SHARED_DATA_POLL_MILLIS", OsStr::new("20")),
         ],
     );
-    let mut saw_stale = false;
-    for _ in 0..200 {
-        let (status, body) = post_run(&stale_server, &confirmed_screen).await;
-        if status == 409 && body["error"]["reason"] == json!("stale_data") {
-            saw_stale = true;
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    assert!(saw_stale, "60초 넘게 새 체결이 없으면 stale_data로 거절해야 한다");
+    first_run(&stale_server, &confirmed_screen, |status, body| status == 409 && body["error"]["reason"] == json!("stale_data")).await;
     stale_server.stop().await;
 }
 
@@ -867,13 +845,7 @@ async fn catchup_first_page_adjustment_records_minute_cutoff_and_prevents_split_
     let base = format!("http://{}/api/screener", updater.addr().await);
     let client = reqwest::Client::new();
     client.post(format!("{base}/update")).header("content-type", "application/json").body(json!({"full": false}).to_string()).send().await.unwrap();
-    for _ in 0..2_400 {
-        let status: Value = serde_json::from_str(&client.get(format!("{base}/status")).send().await.unwrap().text().await.unwrap()).unwrap();
-        if status["update"].is_null() && status["lastDay"] == json!(d_target.to_string()) {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
+    updater.screener_updated_to(d_target).await;
     updater.stop().await;
 
     let store = Store::open(&dir.path().join("run/screener.duckdb")).unwrap();
@@ -1517,15 +1489,7 @@ async fn a_minute_condition_leaves_the_rank_places_of_stocks_it_drops_as_uncover
     let screen = |conditions: Vec<Value>| json!({"id": "M3", "name": "순위와 분봉", "markets": [], "exclude": [], "minuteBars": "current", "conditions": conditions});
     let places = |body: &Value| -> Value { Value::Object(body["rows"].as_array().unwrap().iter().map(|r| (r["symbol"].as_str().unwrap().to_owned(), r["ranks"]["traded_value"].clone())).collect()) };
 
-    let mut rank_only = Value::Null;
-    for _ in 0..200 {
-        let (status, body) = post_run(&server, &screen(vec![rank.clone()])).await;
-        if status == 200 {
-            rank_only = body;
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
+    let rank_only = first_run(&server, &screen(vec![rank.clone()]), |status, _| status == 200).await;
     assert_eq!(places(&rank_only), json!({"300001": 2, "300002": 1, "300003": 3}), "{rank_only}");
     let (status, with_minute) = post_run(&server, &screen(vec![rank, minute])).await;
     assert_eq!(status, 200, "{with_minute}");
