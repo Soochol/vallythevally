@@ -703,6 +703,18 @@
       "request": "/api/heatmap/flow?venue=combined&symbols={codes:60}",
       "data": "/points/0"
     },
+    "kiwoom-themes": {
+      "route": "/api/kiwoom-themes",
+      "label": "키움 테마 목록",
+      "request": "/api/kiwoom-themes",
+      "data": "/themes"
+    },
+    "kiwoom-theme": {
+      "route": "/api/kiwoom-themes/{code}",
+      "label": "키움 테마 하나",
+      "request": "/api/kiwoom-themes/100",
+      "data": "/members"
+    },
     "move-reasons": {
       "route": "/api/move-reasons",
       "label": "등락 이유 목록",
@@ -714,6 +726,18 @@
       "label": "종목 등락 이유",
       "request": "/api/symbols/005930/move-reason",
       "data": "/items"
+    },
+    "news": {
+      "route": "/api/news",
+      "label": "뉴스 목록",
+      "request": "/api/news?date=2026-11-06",
+      "data": "/items"
+    },
+    "news-article": {
+      "route": "/api/news/article",
+      "label": "뉴스 본문",
+      "request": "/api/news/article?date=2026-11-06&seq=1000&pressCode=1&categoryCode=01",
+      "data": "/bodyHtml"
     }
   },
   "excluded": {

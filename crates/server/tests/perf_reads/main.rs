@@ -1,6 +1,7 @@
 #[path = "../common/mod.rs"]
 mod common;
 
+mod broker_feeds;
 mod collected;
 mod collector;
 mod documents;
