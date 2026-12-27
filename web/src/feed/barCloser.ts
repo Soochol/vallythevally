@@ -3,13 +3,9 @@ import type { Bar } from "../api/generated/Bar";
 import type { BarsPage } from "../api/generated/BarsPage";
 import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import { originOf } from "../api/savedSource";
-import { barCheckSpreadMs, barClosesAt, barSettledAtMs, MAX_TIMER_MS, sameBar, samePrices } from "../lib/barClose";
+import { barCheckSpreadMs, barClosesAt, barSettledAtMs, MAX_TIMER_MS, sameBar } from "../lib/barClose";
 import type { PastBars } from "./direct/pastBars";
-
-export interface BarCloserOutput {
-  confirmed(bar: Bar, complete: boolean): void;
-  replaced(from: UnixSeconds): void;
-}
+import { type BarOutput, officialStands } from "./unsettledBars";
 
 export const BAR_CHECK_SPREAD_MS = 3_000;
 export const BAR_CHECK_RETRY_MS: readonly number[] = [5_000, 10_000, 20_000];
@@ -32,7 +28,7 @@ export class BarCloser {
     private readonly key: SeriesKey,
     private readonly past: PastBars,
     private readonly now: () => number,
-    private readonly output: BarCloserOutput,
+    private readonly output: Pick<BarOutput, "confirmed" | "replaced">,
   ) {
     this.openedAtMs = now();
   }
@@ -130,7 +126,7 @@ export class BarCloser {
 
   private settle(t: UnixSeconds, { shown, closedWithoutBar }: Check, official: Bar): void {
     this.checks.delete(t);
-    const stands = t === this.newest?.t || (shown !== null && samePrices(shown, official));
+    const stands = officialStands(official, shown, this.newestT);
     if (closedWithoutBar || !stands) this.output.replaced(t);
     if (closedWithoutBar || stands) this.output.confirmed(official, true);
   }

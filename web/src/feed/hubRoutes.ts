@@ -22,7 +22,8 @@ import { originOf } from "../api/savedSource";
 import { useServerCalendarStore } from "../api/serverMode";
 import { wallNow } from "../api/serverClock";
 import { barClosesAt, sameBar } from "../lib/barClose";
-import { BarCloser, type BarCloserOutput } from "./barCloser";
+import { BarCloser } from "./barCloser";
+import { barOutput, UNSEQUENCED_HUB_BAR } from "./unsettledBars";
 import { type PastBars, serverPastBars } from "./direct/pastBars";
 import type { FeedEvent, FeedRequest, SubEvent } from "./marketSocket";
 import type { HubFeed } from "./client";
@@ -374,7 +375,6 @@ export interface BarRoute {
   subscribe(key: SeriesKey, sub: string, handler: (event: SubEvent) => void): () => void;
 }
 
-export const UNSEQUENCED_HUB_BAR = Number.MAX_SAFE_INTEGER;
 
 const KST_OFFSET_MS = KST_OFFSET_SECONDS * 1000;
 const DAY_MS = 86_400_000;
@@ -486,11 +486,6 @@ class LinkGaps {
     return this.spans.some((span) => span.fromMs < untilMs && span.untilMs > fromMs);
   }
 }
-
-const barOutput = (sub: string, deliver: (event: SubEvent) => void): BarCloserOutput => ({
-  confirmed: (bar, complete) => deliver({ type: "confirmed", sub, seq: UNSEQUENCED_HUB_BAR, bar, ...(complete ? {} : { incomplete: true }) }),
-  replaced: (from) => deliver({ type: "reload", sub, seq: UNSEQUENCED_HUB_BAR, reason: "replaced", from }),
-});
 
 class BarSubDelivery {
   private opened = false;

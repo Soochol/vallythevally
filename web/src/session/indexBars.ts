@@ -4,8 +4,9 @@ import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import type { SeriesKey } from "../api/bars";
 import { useServerCalendarStore } from "../api/serverMode";
 import { wallNow } from "../api/serverClock";
-import { barCheckSpreadMs, barClosesAt, barSettledAtMs, MAX_TIMER_MS, REST_BAR_CLOSE_MS, REST_BAR_LAG_MS, sameBar } from "../lib/barClose";
-import { type BarRoute, bucketOf, isDayPeriod, periodStartMs, UNSEQUENCED_HUB_BAR } from "../feed/hubRoutes";
+import { barCheckSpreadMs, barClosesAt, MAX_TIMER_MS, REST_BAR_CLOSE_MS, REST_BAR_LAG_MS, sameBar } from "../lib/barClose";
+import { type BarRoute, bucketOf, isDayPeriod, periodStartMs } from "../feed/hubRoutes";
+import { barOutput, type BarOutput, type PollRule, UNSEQUENCED_HUB_BAR, UnsettledBars } from "../feed/unsettledBars";
 import { seriesKeptLive } from "../feed/keptLive";
 import type { SubEvent } from "../feed/marketSocket";
 import type { HubEvent, StreamRef } from "../feed/protocol";
@@ -35,10 +36,10 @@ interface MeasuredTick {
   readonly idle: boolean;
 }
 
-interface Unverified {
-  readonly shown: Bar | null;
-  readonly checkAtMs: number;
-}
+const INDEX_BAR_RULE: PollRule = {
+  same: sameBar,
+  leftBehind: (page, t) => (page.current?.t ?? page.bars.at(-1)?.t ?? Number.NEGATIVE_INFINITY) > t,
+};
 
 export interface LiveIndexSource {
   subscribe(ref: StreamRef, handler: (event: HubEvent) => void, options?: DirectQuoteSubscribeOptions): () => void;
@@ -58,7 +59,8 @@ export class IndexBarEvents {
   private seenByRestMs = Number.NEGATIVE_INFINITY;
   private last: IndexTick | null = null;
   private ticks: MeasuredTick[] = [];
-  private readonly unverified = new Map<UnixSeconds, Unverified>();
+  private readonly unsettled: UnsettledBars;
+  private readonly output: BarOutput;
   private readonly openedAtMs: number;
 
   constructor(
@@ -69,6 +71,8 @@ export class IndexBarEvents {
     private readonly wall: () => number = wallNow,
   ) {
     this.openedAtMs = wall();
+    this.unsettled = new UnsettledBars(key.period, INDEX_BAR_RULE);
+    this.output = barOutput(sub, deliver);
   }
 
   get isOpened(): boolean {
@@ -76,7 +80,7 @@ export class IndexBarEvents {
   }
 
   get checkAtMs(): number | null {
-    return this.unverified.size === 0 ? null : Math.min(...[...this.unverified.values()].map((bar) => bar.checkAtMs));
+    return this.unsettled.nextCheckAtMs;
   }
 
   get closeAtMs(): number | null {
@@ -91,8 +95,8 @@ export class IndexBarEvents {
     const { closeAtMs } = this;
     if (held === null || closeAtMs === null || this.wall() < closeAtMs) return;
     this.closedT = held.t;
-    this.unverified.set(held.t, { shown: held, checkAtMs: barSettledAtMs(held.t, this.key.period) });
-    this.confirm(held, false);
+    this.unsettled.hold(held.t, held);
+    this.output.confirmed(held, false);
   }
 
   page(page: BarsPage, askedAtMs: number): void {
@@ -106,8 +110,8 @@ export class IndexBarEvents {
       const passed = closed.length > 0 || (official !== null && official.t > held.t);
       if (!passed && official?.t !== held.t) return this.replace(replacedFrom);
       if (passed) {
-        if (closed[0]?.t === held.t) for (const bar of closed.filter((bar) => bar.t > this.closedT)) this.confirmOfficial(bar, askedAtMs);
-        else this.refetch("gap_filled", held.t);
+        if (closed[0]?.t === held.t) for (const bar of closed.filter((bar) => bar.t > this.closedT)) this.output.confirmed(bar, this.unsettled.holdUnlessSettled(bar, askedAtMs));
+        else this.output.gapFilled(held.t);
         this.current = null;
       }
     }
@@ -170,49 +174,30 @@ export class IndexBarEvents {
     const checkAtMs = nextStart * 1000 + REST_BAR_LAG_MS + REST_BAR_CLOSE_MS;
     if (minutes !== null && nextStart - held.t > minutes * 60) {
       this.closedT = nextStart - minutes * 60;
-      this.unverified.clear();
-      if (atMs < checkAtMs) this.unverified.set(this.closedT, { shown: null, checkAtMs });
-      return this.refetch("gap_filled", held.t);
+      this.unsettled.clear();
+      if (atMs < checkAtMs) this.unsettled.hold(this.closedT, null, checkAtMs);
+      return this.output.gapFilled(held.t);
     }
     if (held.t <= this.closedT) return;
     this.closedT = held.t;
-    this.unverified.set(held.t, { shown: held, checkAtMs });
-    this.confirm(held, false);
+    this.unsettled.hold(held.t, held, checkAtMs);
+    this.output.confirmed(held, false);
   }
 
   private verify(page: BarsPage, askedAtMs: number): UnixSeconds | null {
-    const newest = page.current?.t ?? page.bars.at(-1)?.t ?? Number.NEGATIVE_INFINITY;
     let replacedFrom: UnixSeconds | null = null;
-    for (const [t, { shown, checkAtMs }] of this.unverified) {
-      const official = page.bars.find((bar) => bar.t === t);
-      if (askedAtMs < checkAtMs || (official === undefined && newest <= t)) continue;
-      this.unverified.delete(t);
-      if (official !== undefined && (t === this.closedT || sameBar(official, shown))) this.confirm(official, true);
-      else replacedFrom = Math.min(replacedFrom ?? t, t);
+    for (const verdict of this.unsettled.judge(page, askedAtMs, this.closedT)) {
+      if (verdict.kind === "confirmed") this.output.confirmed(verdict.bar, true);
+      else replacedFrom = Math.min(replacedFrom ?? verdict.from, verdict.from);
     }
     return replacedFrom;
   }
 
   private replace(from: UnixSeconds | null): void {
     if (from === null) return;
-    this.refetch("replaced", from);
-    for (const { shown } of this.unverified.values()) if (shown !== null) this.confirm(shown, false);
+    this.output.replaced(from);
+    for (const shown of this.unsettled.shownBars) this.output.confirmed(shown, false);
     if (this.current !== null && this.current.t > this.closedT) this.show(this.current);
-  }
-
-  private confirmOfficial(bar: Bar, askedAtMs: number): void {
-    const checkAtMs = barSettledAtMs(bar.t, this.key.period);
-    const complete = askedAtMs >= checkAtMs;
-    if (!complete) this.unverified.set(bar.t, { shown: bar, checkAtMs });
-    this.confirm(bar, complete);
-  }
-
-  private refetch(reason: "gap_filled" | "replaced", from: UnixSeconds): void {
-    this.deliver({ type: "reload", sub: this.sub, seq: UNSEQUENCED_HUB_BAR, reason, from });
-  }
-
-  private confirm(bar: Bar, complete: boolean): void {
-    this.deliver({ type: "confirmed", sub: this.sub, seq: UNSEQUENCED_HUB_BAR, bar, ...(complete ? {} : { incomplete: true }) });
   }
 
   private show(bar: Bar): void {

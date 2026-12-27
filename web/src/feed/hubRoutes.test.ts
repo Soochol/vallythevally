@@ -8,7 +8,8 @@ import { EMPTY_BROKER_STATE, reduceBrokers, type BrokerState } from "../features
 import type { HubFeed } from "./client";
 import { EngineFeed } from "./direct/engineFeed";
 import { createConnectedFeedHarness } from "./feedTestHarness";
-import { bucketOf, combinedBarsOnly, hubBarRoute, hubFeedRoute, legacyAfterHours, legacyBook, legacyBrokers, legacyProgramRow, legacyTrade, periodStartMs, recoverAppendSnapshot, UNSEQUENCED_HUB_BAR } from "./hubRoutes";
+import { bucketOf, combinedBarsOnly, hubBarRoute, hubFeedRoute, legacyAfterHours, legacyBook, legacyBrokers, legacyProgramRow, legacyTrade, periodStartMs, recoverAppendSnapshot } from "./hubRoutes";
+import { UNSEQUENCED_HUB_BAR } from "./unsettledBars";
 import { RECONNECT_DELAYS_MS, type HubEvent, type StreamRef } from "./protocol";
 
 const TRADES: StreamRef = { channel: "trades", venue: "krx", symbol: "005930" };
