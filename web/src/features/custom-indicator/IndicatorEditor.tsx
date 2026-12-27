@@ -1,3 +1,4 @@
+import { isolateHistory } from "@codemirror/commands";
 import { EditorView } from "@codemirror/view";
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { WindowId } from "../../layout/kinds";
@@ -14,14 +15,17 @@ import { Menu, type MenuItem } from "../menu/Menu";
 import { Select } from "../menu/Select";
 import { TextButton } from "../ui/WindowRows";
 import { argHelpAt } from "./argHelp";
-import { changeBetween } from "./code/change";
+import { changeBetween, type CodeChange } from "./code/change";
 import { fixFor } from "./code/fix";
-import { addPlotLine, MAX_PLOTS, removeDrawn, type NumberEdit } from "./code/plots";
+import { definedNames } from "./code/lexer";
+import { convertPine, looksLikePine } from "./code/pine/convert";
+import type { PineConversion } from "./code/pine/types";
+import { addPlotLine, drawCalls, MAX_PLOTS, removeDrawn, type NumberEdit } from "./code/plots";
 import { drawnLabels } from "./drawnLabels";
 import { planInsert, type SnippetPlan } from "./code/snippet";
 import { FunctionDictionary } from "./dictionary/FunctionDictionary";
 import type { DictionaryEntry } from "./dictionary/types";
-import { indicatorExtensions, showDrop, type EditorHooks } from "./editorExtensions";
+import { indicatorExtensions, showDrop, type EditorHooks, type PastedRange } from "./editorExtensions";
 import { Knobs } from "./Knobs";
 import { useIndicatorLanguage } from "./language";
 import { drawnOn, LineLookPopover } from "./LineTools";
@@ -89,6 +93,20 @@ function useLastDrawn(analysis: ScriptIndicatorAnalysis | null, source: string):
   return { indicator: analysis.indicator, source, summary: analysis.summary };
 }
 
+type PineTalk = { readonly kind: "ask"; readonly pasted: PastedRange } | { readonly kind: "done"; readonly summary: string };
+
+const conversionSummary = ({ movedLines, refusedLines, differingLines }: PineConversion): string =>
+  [
+    movedLines > 0 && `${movedLines}줄을 바꿨습니다`,
+    refusedLines > 0 && `옮기지 못한 ${refusedLines}줄은 이유와 함께 주석으로 남겼습니다`,
+    differingLines > 0 && `${differingLines}줄은 파인과 계산이 다릅니다`,
+  ].filter(Boolean).join(". ");
+
+function rewrite(view: EditorView, change: CodeChange, userEvent: string) {
+  view.dispatch({ changes: change, userEvent, annotations: isolateHistory.of("full") });
+  view.focus();
+}
+
 export function IndicatorEditor(props: IndicatorEditorProps) {
   const { name, base, source, analysis, plots, view } = props;
   const language = useIndicatorLanguage();
@@ -101,6 +119,7 @@ export function IndicatorEditor(props: IndicatorEditorProps) {
   const [cursor, setCursor] = useState({ line: 1, offset: 0 });
   const [dropLabel, setDropLabel] = useState<string | null>(null);
   const [refusedAt, setRefusedAt] = useState<string | null>(null);
+  const [pine, setPine] = useState<PineTalk | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
   const moreButton = useRef<HTMLButtonElement>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -177,8 +196,39 @@ export function IndicatorEditor(props: IndicatorEditorProps) {
     if (entry.kind === "recipe" && before.trim() === "") props.onFill(entry.ko, entry.description);
   };
 
+  const applyFix = (fixed: string) => {
+    const view = editor.current;
+    if (view) rewrite(view, changeBetween(view.state.doc.toString(), fixed), "input.fix");
+  };
+
+  const convert = ({ from, to, text }: PastedRange) => {
+    const view = editor.current;
+    if (!view || !language) return;
+    const { doc } = view.state;
+    const outside = `${doc.sliceString(0, from)}\n${doc.sliceString(to)}`;
+    const converted = convertPine(text, { analyze: language.analyze, takenNames: definedNames(outside), takenLabels: new Set(drawCalls(outside).map((one) => one.label)) });
+    if (!converted.fits) {
+      setPine({ kind: "done", summary: "바꾼 코드가 너무 길어 바꾸지 않았습니다" });
+      view.focus();
+      return;
+    }
+    const lead = from > doc.lineAt(from).from && !converted.source.startsWith("\n") ? "\n" : "";
+    const tail = to < doc.lineAt(to).to && !converted.source.endsWith("\n") ? "\n" : "";
+    rewrite(view, { from, to, insert: `${lead}${converted.source}${tail}` }, "input.convert");
+    setPine({ kind: "done", summary: conversionSummary(converted) });
+    if (outside.trim() !== "") return;
+    if (converted.title !== null) props.onFill(converted.title, "");
+    if (converted.overlay !== null) props.onPlace(converted.overlay ? "price" : "own");
+  };
+
+  const keepPasted = () => {
+    setPine(null);
+    editor.current?.focus();
+  };
+
   const hooks = useRef<EditorHooks>(null!);
   hooks.current = {
+    onEdit: (pasted) => setPine(pasted && looksLikePine(pasted.text) ? { kind: "ask", pasted } : null),
     dragged: () => dragged.current,
     accepts: () => language?.accepts ?? null,
     onDropPreview: setDropLabel,
@@ -234,18 +284,37 @@ export function IndicatorEditor(props: IndicatorEditorProps) {
     editor.current?.dispatch({ effects: showDrop.of(null) });
   };
 
-  const say = () => {
-    if (dropLabel !== null) return <p>놓으면: {dropLabel}</p>;
+  const sayPine = () => {
+    if (pine?.kind === "done") return pine.summary === "" ? null : <div className="ci-pine"><p>{pine.summary}</p></div>;
+    if (!pine || !language) return null;
+    return (
+      <div className="ci-pine">
+        <p>파인스크립트로 보입니다. 지표 코드로 바꿀까요?</p>
+        <span className="ci-pine-actions">
+          <button type="button" className="btn btn-sm" onClick={() => convert(pine.pasted)}>바꾸기</button>
+          <button type="button" className="btn btn-sm" onClick={keepPasted}>그대로 두기</button>
+        </span>
+      </div>
+    );
+  };
+
+  const sayProblem = () => {
     if (diagnostic) {
       return (
         <div className="ci-error">
           <button type="button" className="ci-error-text" onClick={() => goTo(diagnostic)}>{diagnostic.line}줄: {plainMessage(diagnostic.message)}</button>
-          {fix && <button type="button" className="btn btn-sm" onClick={() => apply(fix.source)}>{fix.label}</button>}
+          {fix && <button type="button" className="btn btn-sm" onClick={() => applyFix(fix.source)}>{fix.label}</button>}
         </div>
       );
     }
     if (refusedAt === source) return <p>{drawnCount >= MAX_PLOTS ? `선·표시·채움은 합쳐 ${MAX_PLOTS}개까지 그릴 수 있습니다` : "이 자리에는 넣을 수 없습니다"}</p>;
     return null;
+  };
+
+  const say = () => {
+    if (dropLabel !== null) return <p>놓으면: {dropLabel}</p>;
+    const [talk, problem] = [sayPine(), sayProblem()];
+    return talk || problem ? <>{talk}{problem}</> : null;
   };
 
   const message = say();

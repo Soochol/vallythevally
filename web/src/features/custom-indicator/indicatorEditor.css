@@ -72,6 +72,10 @@ input.ci-title:hover, input.ci-about:hover { background: var(--hover); }
 .ci-say p { margin: 0; overflow-wrap: anywhere; }
 .ci-error { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); padding: var(--s1) var(--s2); border-radius: var(--r-s); background: var(--danger-soft); }
 .ci-error-text { flex: 1 1 200px; min-width: 0; padding: 0; border: 0; background: none; color: var(--danger); font: inherit; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.ci-pine { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); padding: var(--s1) var(--s2); border-radius: var(--r-s); background: var(--hover); }
+.ci-pine p { flex: 1 1 200px; min-width: 0; color: var(--text); word-break: keep-all; }
+.ci-pine-actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.ci-pine + .ci-error, .ci-pine + p { margin-top: var(--s2); }
 .ci-foot { display: flex; flex: none; align-items: center; min-height: var(--ctl-l); padding: var(--s1) var(--s4) var(--s1) var(--s2); color: var(--text-3); font-size: var(--fs-s); }
 .ci-place { display: flex; align-items: center; gap: var(--s2); margin-left: auto; }
 .ci-select { height: var(--ctl-s); color: var(--text); font-size: var(--fs-s); white-space: nowrap; }
