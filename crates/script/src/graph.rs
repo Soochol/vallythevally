@@ -516,6 +516,7 @@ pub(crate) fn arith(op: BinaryOp, a: f64, b: f64) -> f64 {
         BinaryOp::Div => a / b,
         BinaryOp::FloorDiv => (a / b).floor(),
         BinaryOp::Mod => a - b * (a / b).floor(),
+        BinaryOp::Pow if a.is_nan() || b.is_nan() => f64::NAN,
         BinaryOp::Pow => a.powf(b),
     }
 }

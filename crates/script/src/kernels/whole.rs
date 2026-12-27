@@ -1,7 +1,7 @@
 use std::array;
 use std::ops::Range;
 
-use super::{Blend, Convergence, Deviation, EXACT_WINDOW, Extreme, Feed, Flat, Midpoint, NAN, Portion, REFRESH, Recursive, Rolling, Side, Stochastic, Strength, Study, Weighted, balance, finite_or_nan, profile, true_range};
+use super::{Blend, Convergence, Deviation, EXACT_WINDOW, Extreme, Feed, Flat, Midpoint, NAN, Portion, REFRESH, Recursive, Rolling, Side, Stochastic, Strength, Study, Weighted, balance, finite_or_nan, profile, spread_of, true_range};
 use crate::builtins::Builtin;
 
 pub(crate) type Lines = Vec<(Builtin, Vec<f64>)>;
@@ -104,7 +104,7 @@ impl Sliding for Spread {
 
     #[inline]
     fn value(self, n: f64) -> f64 {
-        (self.m2.max(0.0) / n).sqrt()
+        spread_of(self.m2, n)
     }
 }
 
@@ -222,7 +222,7 @@ impl Deviation {
                     let means = window_folds(x, n, |_, v| v).map(|sum| sum / nf);
                     let squares = window_folds(x, n, |k, v| (v - means[k]) * (v - means[k]));
                     for (out, m2) in out.iter_mut().zip(squares) {
-                        *out = (m2.max(0.0) / nf).sqrt();
+                        *out = spread_of(m2, nf);
                     }
                     next = start + n - 1 + WINDOWS;
                     *state = Deviation { n, seen: next, mean: means[WINDOWS - 1], m2: squares[WINDOWS - 1] };

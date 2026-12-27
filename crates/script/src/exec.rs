@@ -331,7 +331,7 @@ impl<'p, 'b> Evaluation<'p, 'b> {
                     let builtins: Vec<Builtin> = together.iter().map(|&(builtin, _)| builtin).collect();
                     let lines = self.lines(args, self.bars_of(self.graph.frame(id))?, &builtins)?;
                     for ((_, values), &(_, at)) in lines.into_iter().zip(&together) {
-                        self.columns[at.index()] = Slot::Computed(Column::Series(values));
+                        self.columns[at.index()] = Slot::Computed(Column::Series(k::finite_column(values)));
                     }
                     computed += together.len() - 1;
                 }
@@ -524,7 +524,10 @@ impl<'p, 'b> Evaluation<'p, 'b> {
                 let held = values.iter().skip(usize::from(*at)).step_by(width);
                 if ty.is_boolean() { Column::Condition(held.map(|&v| v != 0.0).collect()) } else { Column::Series(held.copied().collect()) }
             }
-            Node::Call(builtin, args) => self.call(*builtin, args, ty, bars)?,
+            Node::Call(builtin, args) => match self.call(*builtin, args, ty, bars)? {
+                Column::Series(values) => Column::Series(k::finite_column(values)),
+                other => other,
+            },
         })
     }
 
