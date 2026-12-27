@@ -12,7 +12,7 @@ import { rovingTarget } from "../ui/roving";
 import { ATTRIBUTION_URL } from "../status/attribution";
 import { AccountAvatar } from "./AccountAvatar";
 import type { AccountMenuItemId, AccountMenuView, KeyStorage } from "./accountMenuView";
-import { AccountOpsLink, AccountVenueBlock } from "./AccountSiteControls";
+import { AccountOpsLink, AccountReportLink, AccountVenueBlock } from "./AccountSiteControls";
 import { LogoutConfirm } from "./LogoutConfirm";
 import "./account-menu.css";
 
@@ -127,6 +127,7 @@ export function AccountMenuBody({ view, onDone, panel, showReplay = true, sheet 
             <span className="acct-item-label"><span className="acct-item-glyph" aria-hidden="true"><KeyboardIcon size={16} /></span>단축키</span>
           </button>
         )}
+        {!sheet && <AccountReportLink onDone={onDone} />}
         {siteControls && <AccountOpsLink onDone={onDone} />}
       </div>
       {siteControls && <AccountVenueBlock />}

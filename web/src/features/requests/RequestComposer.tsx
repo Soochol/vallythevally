@@ -1,4 +1,5 @@
 import { type ChangeEvent, type FormEvent, type RefObject, useEffect, useRef, useState } from "react";
+import { useLocation } from "react-router";
 import { ApiRequestError } from "../../api/http";
 import {
   createRequest,
@@ -12,6 +13,7 @@ import { Notice } from "../ui/Notice";
 import { Segmented } from "../ui/Segmented";
 import { Switch } from "../ui/Switch";
 import { TextLimitCount } from "../ui/TextLimitCount";
+import { composeKindOf } from "./composeState";
 import {
   collectScreenDiagnostics,
   formatScreenDiagnostics,
@@ -34,7 +36,9 @@ export interface RequestComposerProps {
 }
 
 export function RequestComposer({ onCreated, textareaRef }: RequestComposerProps) {
-  const [kind, setKind] = useState<RequestKind>("feature");
+  const location = useLocation();
+  const askedKind = composeKindOf(location.state);
+  const [kind, setKind] = useState<RequestKind>(askedKind ?? "feature");
   const [body, setBody] = useState("");
   const [images, setImages] = useState<readonly RequestImageItem[]>([]);
   const [includeScreen, setIncludeScreen] = useState(true);
@@ -45,6 +49,10 @@ export function RequestComposer({ onCreated, textareaRef }: RequestComposerProps
   const [appVersion, setAppVersion] = useState<string>(() => readWebAppVersion());
   const [, setResizeTick] = useState(0);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (askedKind !== null) setKind(askedKind);
+  }, [askedKind, location.key]);
 
   useEffect(() => {
     let cancelled = false;

@@ -1,7 +1,7 @@
 import { expect, test } from "./harness";
 import { SAMPLE_OPS_STATUS, sampleOpsTraffic, SAMPLE_SERVICE_SETTINGS } from "./fixtures/operator/opsData";
 import { RequestsFixture, type SeedRequest } from "./fixtures/requests";
-import { expectInputsReadable, expectNoHorizontalScroll, expectTouchTargets, PHONE, openPhonePlace } from "./phone";
+import { expectInputsReadable, expectNoHorizontalScroll, expectTouchTargets, PHONE, openPhonePlace, phoneTab } from "./phone";
 
 const TINY_PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
@@ -203,6 +203,72 @@ test("오류 종류만 보던 화면 정보를 미리 보여 주고 끄거나 �
   await expect(page).toHaveURL(/\/requests\/req-3$/);
   expect(fixture.createdPayloads[2]?.screenContext?.screen).toBe("히트맵");
   await expect(main.locator(".rq-screen")).toContainText("히트맵");
+});
+
+async function reportFromAccountMenu(page: import("@playwright/test").Page) {
+  await page.getByTestId("account-menu-button").click();
+  await page.getByRole("menu", { name: "계정 메뉴" }).getByRole("menuitem", { name: "오류 신고", exact: true }).click();
+}
+
+test("계정 메뉴의 오류 신고는 종류를 오류로 고른 새 요청을 열고 누르기 전에 보던 화면을 적는다", async ({ page, scenario }) => {
+  const fixture = new RequestsFixture(scenario);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/heatmap");
+  await expect(page.getByRole("main", { name: "히트맵" })).toBeVisible();
+
+  await reportFromAccountMenu(page);
+
+  await expect(page).toHaveURL(/\/requests$/);
+  const main = page.getByRole("main", { name: "요청사항" });
+  await expect(main.getByRole("radio", { name: "오류", exact: true })).toBeChecked();
+  await expect(main.getByTestId("request-screen-context")).toContainText("히트맵");
+  await main.getByRole("textbox", { name: "내용" }).fill("히트맵이 비어 보입니다");
+  await main.getByRole("button", { name: "보내기", exact: true }).click();
+  await expect(page).toHaveURL(/\/requests\/req-1$/);
+  expect(fixture.createdPayloads[0]).toMatchObject({ kind: "bug", screenContext: { screen: "히트맵" } });
+
+  await reportFromAccountMenu(page);
+  await expect(page).toHaveURL(/\/requests$/);
+  await expect(main.getByRole("radio", { name: "오류", exact: true })).toBeChecked();
+
+  await main.getByRole("radio", { name: "기타", exact: true }).click();
+  await main.getByRole("textbox", { name: "내용" }).fill("쓰던 글");
+  await reportFromAccountMenu(page);
+  await expect(main.getByRole("radio", { name: "오류", exact: true })).toBeChecked();
+  await expect(main.getByRole("textbox", { name: "내용" })).toHaveValue("쓰던 글");
+});
+
+test.describe("휴대폰 오류 신고", () => {
+  test.use(PHONE);
+
+  test("내 것의 오류 신고는 종류를 오류로 고른 새 요청을 열고 메뉴 전에 보던 화면을 적는다", async ({ page, scenario }) => {
+    new RequestsFixture(scenario);
+    await page.goto("/?screen=watch");
+
+    await openPhonePlace(page, "요청사항");
+    const viewRow = page.getByTestId("phone-view-row");
+    await viewRow.getByRole("tab", { name: "내 요청" }).click();
+    await expect(viewRow.getByRole("tab", { name: "내 요청" })).toHaveAttribute("aria-selected", "true");
+
+    await phoneTab(page, "내 것").click();
+    await page.getByRole("navigation", { name: "내 것" }).getByRole("button", { name: "오류 신고", exact: true }).click();
+
+    await expect(page).toHaveURL(/\/requests$/);
+    const main = page.getByRole("main", { name: "요청사항" });
+    await expect(viewRow.getByRole("tab", { name: "새 요청" })).toHaveAttribute("aria-selected", "true");
+    await expect(main.getByRole("radio", { name: "오류", exact: true })).toBeChecked();
+    await expect(main.getByTestId("request-screen-context")).not.toContainText("내 정보");
+  });
+});
+
+test("요청사항을 쓸 수 없는 로컬 모드의 계정 메뉴에는 오류 신고가 없다", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/chart");
+  await page.getByTestId("account-menu-button").click();
+
+  const menu = page.getByRole("menu", { name: "계정 메뉴" });
+  await expect(menu.getByRole("menuitem", { name: "단축키" })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "오류 신고", exact: true })).toHaveCount(0);
 });
 
 test("운영자 답변이 오면 종 알림으로 해당 요청을 열고 추가 글을 쓰면 답변 대기로 돌아간다", async ({ page, scenario }) => {
