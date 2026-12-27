@@ -4,7 +4,6 @@ import type { FeedProgramRow } from "../../api/generated/FeedProgramRow";
 import type { FeedTrade } from "../../api/generated/FeedTrade";
 import type { ForeignBrokerSeriesPage } from "../../api/generated/ForeignBrokerSeriesPage";
 import type { ForeignBrokerSeriesPoint } from "../../api/generated/ForeignBrokerSeriesPoint";
-import type { MicroSeriesState } from "../../api/generated/MicroSeriesState";
 import type { Period } from "../../api/generated/Period";
 import type { ProgramSeriesPage } from "../../api/generated/ProgramSeriesPage";
 import type { ProgramSeriesPoint } from "../../api/generated/ProgramSeriesPoint";
@@ -21,15 +20,14 @@ import {
   fetchTickCvd,
   type MicroRange,
 } from "../../api/microSeries";
-import { withReadRetry } from "../../api/retry";
 import { useServerCalendarStore } from "../../api/serverMode";
 import { type TradingHoursByDate, tradingHoursForTime } from "../../lib/marketSession";
-import { DAY_SECONDS, KST_OFFSET_SECONDS, kstBucketStartSec, kstDay } from "../../lib/kst";
+import { DAY_SECONDS, KST_OFFSET_SECONDS, kstDay } from "../../lib/kst";
 import { isIndexCode, minutePeriodMinutes } from "../../lib/symbol";
 import { HISTORY_EDGE_TITLE } from "../../lib/historyEdge";
 import { kstDateOf } from "../barJump";
 import { microRangeDays } from "../../session/sharedLimits";
-import { type DateRange, mergeRanges, missingFromRanges, missingUnchunked, rangesContain } from "../quotes/coverage";
+import { type DateRange, dateInRange, missingFromRanges, missingUnchunked } from "../quotes/coverage";
 import type { IndicatorConfig } from "../settings";
 import { indicatorColorValue, type ThemeTokens } from "../theme";
 import { isIntraday, isRegularTradeTime } from "../../lib/time";
@@ -63,6 +61,7 @@ import {
 } from "./kinds";
 import { type ForeignBrokerMaterial, type ProgramMaterial, type TapeMaterial, type TierMaterial, netOfDayTotals, usesFamily, usesProgramShare } from "./materials";
 import type { IndicatorRow, LegendValue } from "./layer";
+import { bucketStartSec, type MicroFeedState, MicroSeries, type MicroTarget, sameTarget } from "./microSeries";
 import {
   applyLiveTradeToTape,
   formatTapeMetric,
@@ -113,29 +112,6 @@ export function classifyTickTier(valueWon: number): TickTier {
   return "retail";
 }
 
-const SESSION_CLOSE_SEC = 20 * 3600;
-const CLOSE_GRACE_SEC = 10;
-
-function kstDayStartSec(date: string): UnixSeconds {
-  return Date.parse(`${date}T00:00:00+09:00`) / 1000;
-}
-
-function kstDayEndSec(date: string): UnixSeconds {
-  return kstDayStartSec(date) + DAY_SECONDS - 1;
-}
-
-function dateInRange(day: string, range: DateRange): boolean {
-  return day >= range.from && day <= range.to;
-}
-
-function expandNeed(prev: DateRange | null, next: DateRange): DateRange {
-  if (!prev) return next;
-  return {
-    from: prev.from < next.from ? prev.from : next.from,
-    to: prev.to > next.to ? prev.to : next.to,
-  };
-}
-
 function tradedWonOfPoint(pt: ProgramSeriesPoint): number | null {
   if (pt.dayTradedMillionWon !== undefined && pt.dayTradedMillionWon !== null && Number.isFinite(pt.dayTradedMillionWon) && pt.dayTradedMillionWon > 0) {
     return pt.dayTradedMillionWon * 1_000_000;
@@ -145,16 +121,6 @@ function tradedWonOfPoint(pt: ProgramSeriesPoint): number | null {
     if (grossMillion > 0) return (grossMillion / (pt.programSharePct / 100)) * 1_000_000;
   }
   return null;
-}
-
-export function bucketStartSec(unixSec: UnixSeconds, period: Period): UnixSeconds | null {
-  const minutes = minutePeriodMinutes(period);
-  if (minutes === null) return null;
-  const kstTod = (((unixSec + KST_OFFSET_SECONDS) % DAY_SECONDS) + DAY_SECONDS) % DAY_SECONDS;
-  const effectiveSec = kstTod >= SESSION_CLOSE_SEC && kstTod < SESSION_CLOSE_SEC + CLOSE_GRACE_SEC
-    ? unixSec - (kstTod - SESSION_CLOSE_SEC) - 1
-    : unixSec;
-  return kstBucketStartSec(effectiveSec, minutes);
 }
 
 function addTierDelta(point: TickCvdPoint, tier: TickTier, deltaMillionWon: number): TickCvdPoint {
@@ -169,8 +135,6 @@ function addTierDelta(point: TickCvdPoint, tier: TickTier, deltaMillionWon: numb
       return { ...point, retailNetMillionWon: point.retailNetMillionWon + deltaMillionWon };
   }
 }
-
-const MAX_PENDING_LIVE = 4_000;
 
 export function applyLiveTradeToPoints(
   points: Map<UnixSeconds, TickCvdPoint>,
@@ -253,6 +217,18 @@ export function applyLiveTradeToPoints(
   return created;
 }
 
+function latestTradedWonByDay(points: readonly ProgramSeriesPoint[]): Map<string, { t: UnixSeconds; won: number }> {
+  const byDay = new Map<string, { t: UnixSeconds; won: number }>();
+  for (const point of points) {
+    const won = tradedWonOfPoint(point);
+    if (won === null) continue;
+    const day = kstDateOf(point.t);
+    const latest = byDay.get(day);
+    if (latest === undefined || point.t >= latest.t) byDay.set(day, { t: point.t, won });
+  }
+  return byDay;
+}
+
 export function applyLiveProgramToPoints(
   points: Map<UnixSeconds, ProgramSeriesPoint>,
   row: FeedProgramRow,
@@ -289,8 +265,6 @@ export function formatSharePct(pct: number | null): string {
   if (pct === null || !Number.isFinite(pct)) return "—";
   return `${dec1Fmt.format(pct)}%`;
 }
-
-export type MicroFeedState = "loading" | MicroSeriesState | "unsupported" | "failed";
 
 const MICRO_STATE_TEXT: Readonly<Partial<Record<MicroFeedState, string>>> = {
   disabled: "자료 폴더 미설정",
@@ -329,11 +303,6 @@ export function tickCvdLineValue(lineId: PlotLineId, point: TickCvdPoint): numbe
   }
 }
 
-export interface MicroTarget {
-  readonly symbol: SymbolCode;
-  readonly period: Period;
-}
-
 export interface MicroFamilyDeps {
   readonly fetchTickCvd?: (symbol: SymbolCode, period: Period, range: MicroRange, signal: AbortSignal) => Promise<TickCvdPage>;
   readonly fetchProgramSeries?: (symbol: SymbolCode, period: Period, range: MicroRange, signal: AbortSignal) => Promise<ProgramSeriesPage>;
@@ -351,81 +320,6 @@ export interface MicroFamilyHost {
   onProgramChanged(from: UnixSeconds | null): void;
   onTapeVelocityChanged(from: UnixSeconds | null): void;
   onForeignBrokerChanged(): void;
-}
-
-interface SeriesStore<P extends { t: UnixSeconds }, L> {
-  key: string | null;
-  gen: number;
-  state: MicroFeedState;
-  points: Map<UnixSeconds, P>;
-  maxTByDay: Map<number, UnixSeconds>;
-  have: DateRange[];
-  need: DateRange | null;
-  liveLatestT: UnixSeconds | null;
-  liveLatestRegularT: UnixSeconds | null;
-  pendingLive: L[];
-  fetching: boolean;
-  fetchFailed: boolean;
-  abort: AbortController | null;
-}
-
-function emptyStore<P extends { t: UnixSeconds }, L>(): SeriesStore<P, L> {
-  return {
-    key: null,
-    gen: 0,
-    state: "loading",
-    points: new Map(),
-    maxTByDay: new Map(),
-    have: [],
-    need: null,
-    liveLatestT: null,
-    liveLatestRegularT: null,
-    pendingLive: [],
-    fetching: false,
-    fetchFailed: false,
-    abort: null,
-  };
-}
-
-function resetStore<P extends { t: UnixSeconds }, L>(store: SeriesStore<P, L>, key: string | null, state: MicroFeedState): void {
-  store.gen++;
-  store.abort?.abort();
-  store.abort = null;
-  store.fetching = false;
-  store.fetchFailed = false;
-  store.key = key;
-  store.state = state;
-  store.points.clear();
-  store.maxTByDay.clear();
-  store.have = [];
-  store.need = null;
-  store.liveLatestT = null;
-  store.liveLatestRegularT = null;
-  store.pendingLive = [];
-}
-
-function recordLiveLatest<P extends { t: UnixSeconds }, L>(
-  store: SeriesStore<P, L>,
-  t: UnixSeconds,
-  isRegular: boolean,
-): void {
-  if (store.liveLatestT === null || t > store.liveLatestT) store.liveLatestT = t;
-  if (isRegular && (store.liveLatestRegularT === null || t > store.liveLatestRegularT)) {
-    store.liveLatestRegularT = t;
-  }
-}
-
-function rebuildMaxTByDay<P extends { t: UnixSeconds }, L>(store: SeriesStore<P, L>): void {
-  store.maxTByDay.clear();
-  for (const t of store.points.keys()) {
-    const dayIdx = kstDay(t);
-    const prev = store.maxTByDay.get(dayIdx);
-    if (prev === undefined || t > prev) store.maxTByDay.set(dayIdx, t);
-  }
-}
-
-function targetKey(target: MicroTarget): string {
-  return `${target.symbol}:${target.period}`;
 }
 
 interface ProgramSeriesCacheEntry {
@@ -474,51 +368,79 @@ function mergeInFlightIntoPreFetch(entry: UnseededDayTraded): void {
 }
 
 export class MicroIndicatorController {
-  private readonly fetchCvd: (symbol: SymbolCode, period: Period, range: MicroRange, signal: AbortSignal) => Promise<TickCvdPage>;
-  private readonly fetchProgram: (symbol: SymbolCode, period: Period, range: MicroRange, signal: AbortSignal) => Promise<ProgramSeriesPage>;
-  private readonly fetchTape: (symbol: SymbolCode, period: Period, range: MicroRange, signal: AbortSignal) => Promise<TapeVelocityPage>;
-  private readonly fetchForeignBroker: (symbol: SymbolCode, period: Period, range: MicroRange, signal: AbortSignal) => Promise<ForeignBrokerSeriesPage>;
   private readonly getTradingHours: () => TradingHoursByDate;
-  private readonly cvd = emptyStore<TickCvdPoint, FeedTrade>();
-  private readonly program = emptyStore<ProgramSeriesPoint, FeedProgramRow>();
-  private readonly tape = emptyStore<TapeVelocityPoint, FeedTrade>();
+  private readonly cvd: MicroSeries<TickCvdPoint, FeedTrade, TickCvdPage>;
+  private readonly program: MicroSeries<ProgramSeriesPoint, FeedProgramRow, ProgramSeriesPage>;
+  private readonly tape: MicroSeries<TapeVelocityPoint, FeedTrade, TapeVelocityPage>;
+  private readonly foreignBroker: MicroSeries<ForeignBrokerSeriesPoint, FeedBrokers, ForeignBrokerSeriesPage>;
+  private readonly cvdLatestByDay = new Map<number, UnixSeconds>();
   private readonly tapeBuckets = new Map<UnixSeconds, LiveTapeBucket>();
-  private readonly foreignBroker = emptyStore<ForeignBrokerSeriesPoint, FeedBrokers>();
   private readonly programSeriesCache = new Map<string, ProgramSeriesCacheEntry>();
   private readonly foreignBrokerSeriesCache = new Map<string, ForeignBrokerSeriesCacheEntry>();
-  private programRev = 0;
-  private foreignBrokerRev = 0;
   private readonly dayTraded = new Map<string, DayTradedTracker>();
   private programFetchChunk: DateRange | null = null;
   private target: MicroTarget | null = null;
-  private cvdActive = false;
-  private programActive = false;
   private programShareActive = false;
-  private tapeActive = false;
-  private foreignBrokerActive = false;
   private liveEnabled = true;
   private disposed = false;
 
   constructor(private readonly host: MicroFamilyHost, deps: MicroFamilyDeps = {}) {
-    this.fetchCvd = deps.fetchTickCvd ?? fetchTickCvd;
-    this.fetchProgram = deps.fetchProgramSeries ?? fetchProgramSeries;
-    this.fetchTape = deps.fetchTapeVelocity ?? fetchTapeVelocity;
-    this.fetchForeignBroker = deps.fetchForeignBrokerSeries ?? fetchForeignBrokerSeries;
     this.getTradingHours = deps.tradingHours ?? (() => useServerCalendarStore.getState().tradingHours);
+    const isRegular = (t: UnixSeconds) => this.isRegularAt(t);
+    this.cvd = new MicroSeries(
+      {
+        fetch: deps.fetchTickCvd ?? fetchTickCvd,
+        apply: (points, tick, period) => applyLiveTradeToPoints(points, tick, period, this.cvdLatestByDay),
+        changed: (from) => host.onTickCvdChanged(from),
+        onReset: () => this.cvdLatestByDay.clear(),
+        onPageMerged: (_page, _range, _period, points) => this.rebuildCvdLatestByDay(points),
+      },
+      isRegular,
+    );
+    this.program = new MicroSeries(
+      {
+        fetch: deps.fetchProgramSeries ?? fetchProgramSeries,
+        apply: (points, row, period) => {
+          const bucketT = bucketStartSec(row.t, period);
+          return applyLiveProgramToPoints(points, row, period, bucketT === null ? undefined : this.dayTradedWonFor(kstDateOf(bucketT)));
+        },
+        changed: (from) => host.onProgramChanged(from),
+        missing: (need, have, period) => (isIntraday(period) ? missingFromRanges(need, have, microRangeDays()) : missingUnchunked(need, have)),
+        onReset: () => this.clearProgramHttpTraded(),
+        onFetchStarted: (range) => this.beginProgramFetchTurnover(range),
+        onPageMerged: (page, range, period) => this.finishProgramFetchTurnover(range, period, latestTradedWonByDay(page.points)),
+        onFetchFailed: () => this.abortProgramFetchTurnover(),
+      },
+      isRegular,
+    );
+    this.tape = new MicroSeries(
+      {
+        fetch: deps.fetchTapeVelocity ?? fetchTapeVelocity,
+        apply: (points, tick, period) => applyLiveTradeToTape(this.tapeBuckets, points, tick, period),
+        changed: (from) => host.onTapeVelocityChanged(from),
+        onReset: () => this.tapeBuckets.clear(),
+        onPageMerged: (_page, range) => {
+          for (const t of [...this.tapeBuckets.keys()]) {
+            if (dateInRange(kstDateOf(t), range)) this.tapeBuckets.delete(t);
+          }
+        },
+      },
+      isRegular,
+    );
+    this.foreignBroker = new MicroSeries(
+      {
+        fetch: deps.fetchForeignBrokerSeries ?? fetchForeignBrokerSeries,
+        apply: applyLiveBrokersToPoints,
+        changed: () => host.onForeignBrokerChanged(),
+      },
+      isRegular,
+    );
   }
 
-  private resetTape(key: string | null, state: MicroFeedState): void {
-    resetStore(this.tape, key, state);
-    this.tapeBuckets.clear();
-  }
 
   setTarget(target: MicroTarget | null, sync = true): void {
-    const prevKey = this.target ? targetKey(this.target) : null;
-    const nextKey = target ? targetKey(target) : null;
+    if (!sameTarget(this.target, target)) this.clearDayTraded();
     this.target = target;
-    if (prevKey !== nextKey) {
-      this.clearDayTraded();
-    }
     if (sync) this.syncFeeds();
   }
 
@@ -526,37 +448,21 @@ export class MicroIndicatorController {
     if (this.liveEnabled === enabled) return;
     this.liveEnabled = enabled;
     if (!enabled) {
-      this.cvd.liveLatestT = null;
-      this.cvd.liveLatestRegularT = null;
-      this.cvd.pendingLive = [];
-      this.program.liveLatestT = null;
-      this.program.liveLatestRegularT = null;
-      this.program.pendingLive = [];
-      this.programRev++;
-      this.tape.liveLatestT = null;
-      this.tape.liveLatestRegularT = null;
-      this.tape.pendingLive = [];
+      this.cvd.forgetLive();
+      this.program.forgetLive();
+      this.tape.forgetLive();
       this.tapeBuckets.clear();
-      this.foreignBroker.liveLatestT = null;
-      this.foreignBroker.liveLatestRegularT = null;
-      this.foreignBroker.pendingLive = [];
-      this.foreignBrokerRev++;
+      this.foreignBroker.forgetLive();
       this.clearLiveDayTraded();
     }
   }
 
   invalidateCoverage(): void {
     this.clearDayTraded();
-    if (this.cvdActive && this.cvd.key !== null) resetStore(this.cvd, this.cvd.key, "loading");
-    if (this.programActive && this.program.key !== null) {
-      resetStore(this.program, this.program.key, "loading");
-      this.programRev++;
-    }
-    if (this.tapeActive && this.tape.key !== null) this.resetTape(this.tape.key, "loading");
-    if (this.foreignBrokerActive && this.foreignBroker.key !== null) {
-      resetStore(this.foreignBroker, this.foreignBroker.key, "loading");
-      this.foreignBrokerRev++;
-    }
+    this.cvd.restart();
+    this.program.restart();
+    this.tape.restart();
+    this.foreignBroker.restart();
   }
 
   syncFeeds(): void {
@@ -571,87 +477,16 @@ export class MicroIndicatorController {
     const hasForeignBroker = configs.some((c) => (isForeignBrokerFlow(c.spec) || usesFamily(c.spec, "foreignBroker")) && c.visible);
     const prevShareActive = this.programShareActive;
 
-    this.cvdActive = intradayEligible && hasCvd;
-    if (!hasCvd) {
-      if (this.cvd.key !== null || this.cvd.points.size > 0) resetStore(this.cvd, null, "loading");
-    } else if (!intradayEligible) {
-      if (this.cvd.state !== "unsupported" || this.cvd.key !== null) {
-        resetStore(this.cvd, null, "unsupported");
-        this.host.onTickCvdChanged(null);
-      }
-    } else {
-      const key = targetKey(target);
-      if (this.cvd.key !== key) {
-        resetStore(this.cvd, key, "loading");
-        this.host.onTickCvdChanged(null);
-      }
-    }
-
-    this.programActive = programEligible && hasProgram;
+    const intradayTarget = intradayEligible ? target : null;
     this.programShareActive = intradayEligible && hasProgramShare;
-    if (!hasProgram) {
-      if (this.program.key !== null || this.program.points.size > 0) {
-        resetStore(this.program, null, "loading");
-        this.programRev++;
-      }
-      this.clearProgramHttpTraded();
-    } else if (!programEligible) {
-      if (this.program.state !== "unsupported" || this.program.key !== null) {
-        resetStore(this.program, null, "unsupported");
-        this.programRev++;
-        this.clearProgramHttpTraded();
-        this.host.onProgramChanged(null);
-      }
-    } else {
-      const key = targetKey(target);
-      if (this.program.key !== key) {
-        resetStore(this.program, key, "loading");
-        this.programRev++;
-        this.clearProgramHttpTraded();
-        this.host.onProgramChanged(null);
-      } else if (!prevShareActive && this.programShareActive && !this.cvdActive && !this.tapeActive && this.program.have.length > 0) {
-        resetStore(this.program, key, "loading");
-        this.programRev++;
-        this.clearDayTraded();
-      }
+    this.cvd.sync(hasCvd, intradayTarget);
+    this.program.sync(hasProgram, programEligible ? target : null);
+    if (!prevShareActive && this.programShareActive && !this.cvd.active && !this.tape.active && this.program.hasCoverage) {
+      this.program.restart();
+      this.clearDayTraded();
     }
-
-    this.tapeActive = intradayEligible && hasTape;
-    if (!hasTape) {
-      if (this.tape.key !== null || this.tape.points.size > 0) this.resetTape(null, "loading");
-    } else if (!intradayEligible) {
-      if (this.tape.state !== "unsupported" || this.tape.key !== null) {
-        this.resetTape(null, "unsupported");
-        this.host.onTapeVelocityChanged(null);
-      }
-    } else {
-      const key = targetKey(target);
-      if (this.tape.key !== key) {
-        this.resetTape(key, "loading");
-        this.host.onTapeVelocityChanged(null);
-      }
-    }
-
-    this.foreignBrokerActive = intradayEligible && hasForeignBroker;
-    if (!hasForeignBroker) {
-      if (this.foreignBroker.key !== null || this.foreignBroker.points.size > 0) {
-        resetStore(this.foreignBroker, null, "loading");
-        this.foreignBrokerRev++;
-      }
-    } else if (!intradayEligible) {
-      if (this.foreignBroker.state !== "unsupported" || this.foreignBroker.key !== null) {
-        resetStore(this.foreignBroker, null, "unsupported");
-        this.foreignBrokerRev++;
-        this.host.onForeignBrokerChanged();
-      }
-    } else {
-      const key = targetKey(target);
-      if (this.foreignBroker.key !== key) {
-        resetStore(this.foreignBroker, key, "loading");
-        this.foreignBrokerRev++;
-        this.host.onForeignBrokerChanged();
-      }
-    }
+    this.tape.sync(hasTape, intradayTarget);
+    this.foreignBroker.sync(hasForeignBroker, intradayTarget);
 
     this.cover(this.host.bars());
   }
@@ -664,14 +499,14 @@ export class MicroIndicatorController {
     const fromDate = kstDateOf(first.t);
     const toDate = kstDateOf(last.t);
     const intradayNeed: DateRange = fromDate <= toDate ? { from: fromDate, to: toDate } : { from: toDate, to: fromDate };
-    if (this.cvdActive) this.coverCvd(this.target, intradayNeed);
-    if (this.programActive) {
+    this.cvd.cover(this.target, intradayNeed);
+    if (this.program.active) {
       const programTo = isIntraday(this.target.period) ? toDate : bucketInclusiveEndDate(last.t, this.target.period);
       const programNeed: DateRange = fromDate <= programTo ? { from: fromDate, to: programTo } : { from: programTo, to: fromDate };
-      this.coverProgram(this.target, programNeed);
+      this.program.cover(this.target, programNeed);
     }
-    if (this.tapeActive) this.coverTape(this.target, intradayNeed);
-    if (this.foreignBrokerActive) this.coverForeignBroker(this.target, intradayNeed);
+    this.tape.cover(this.target, intradayNeed);
+    this.foreignBroker.cover(this.target, intradayNeed);
   }
 
   applyLiveTrade(symbol: SymbolCode, tick: FeedTrade): boolean {
@@ -693,33 +528,25 @@ export class MicroIndicatorController {
       if (bucketT !== null && tick.qty !== 0 && tick.price > 0) {
         const day = kstDateOf(bucketT);
         this.recordLiveTradeTurnover(day, bucketT, Math.abs(tick.price * tick.qty));
-        if (this.cvdActive && !this.cvd.fetchFailed && !rangesContain(this.cvd.have, day)) {
-          if (this.cvd.pendingLive.length < MAX_PENDING_LIVE) this.cvd.pendingLive.push(tick);
-        }
-        if (this.tapeActive && !this.tape.fetchFailed && !rangesContain(this.tape.have, day)) {
-          if (this.tape.pendingLive.length < MAX_PENDING_LIVE) this.tape.pendingLive.push(tick);
-        }
+        if (this.cvd.active) this.cvd.keepUntilFetched(tick, day);
+        if (this.tape.active) this.tape.keepUntilFetched(tick, day);
       }
       const tickIsRegular =
-        this.cvdActive || this.tapeActive
+        this.cvd.active || this.tape.active
           ? isRegularTradeTime(tick.t, tradingHoursForTime(tick.t, tradingHours))
           : false;
-      if (this.cvdActive) {
-        const updatedCvd = applyLiveTradeToPoints(this.cvd.points, tick, period, this.cvd.maxTByDay);
+      if (this.cvd.active) {
+        const updatedCvd = this.cvd.applyLive(tick, period, tickIsRegular);
         if (updatedCvd) {
-          if (this.cvd.state !== "ready") this.cvd.state = "ready";
-          recordLiveLatest(this.cvd, updatedCvd.t, tickIsRegular);
           if (!this.regularFilterActive() || tickIsRegular) {
             if (earliestCvdT === null || updatedCvd.t < earliestCvdT) earliestCvdT = updatedCvd.t;
             if (latestCvdT === null || updatedCvd.t > latestCvdT) latestCvdT = updatedCvd.t;
           }
         }
       }
-      if (this.tapeActive) {
-        const updatedTape = applyLiveTradeToTape(this.tapeBuckets, this.tape.points, tick, period);
+      if (this.tape.active) {
+        const updatedTape = this.tape.applyLive(tick, period, tickIsRegular);
         if (updatedTape) {
-          if (this.tape.state !== "ready") this.tape.state = "ready";
-          recordLiveLatest(this.tape, updatedTape.t, tickIsRegular);
           if (!this.regularFilterActive() || tickIsRegular) {
             if (earliestTapeT === null || updatedTape.t < earliestTapeT) earliestTapeT = updatedTape.t;
             if (latestTapeT === null || updatedTape.t > latestTapeT) latestTapeT = updatedTape.t;
@@ -733,41 +560,27 @@ export class MicroIndicatorController {
   }
 
   applyLiveProgram(symbol: SymbolCode, row: FeedProgramRow): boolean {
-    if (this.disposed || !this.liveEnabled || !this.target || !this.programActive || this.target.symbol !== symbol) return false;
+    if (this.disposed || !this.liveEnabled || !this.target || !this.program.active || this.target.symbol !== symbol) return false;
     if (!isIntraday(this.target.period) || isIndexCode(symbol)) return false;
     const bucketT = bucketStartSec(row.t, this.target.period);
     if (bucketT === null) return false;
-    const day = kstDateOf(bucketT);
-    if (!this.program.fetchFailed && !rangesContain(this.program.have, day) && this.program.pendingLive.length < MAX_PENDING_LIVE) {
-      this.program.pendingLive.push(row);
-    }
-    const dayTraded = this.dayTradedWonFor(day);
-    const updated = applyLiveProgramToPoints(this.program.points, row, this.target.period, dayTraded);
+    this.program.keepUntilFetched(row, kstDateOf(bucketT));
+    const isRegular = this.isRegularAt(row.t);
+    const updated = this.program.applyLive(row, this.target.period, isRegular);
     if (!updated) return false;
-    const isRegular = isRegularTradeTime(row.t, tradingHoursForTime(row.t, this.getTradingHours()));
-    if (this.program.state !== "ready") this.program.state = "ready";
-    recordLiveLatest(this.program, updated.t, isRegular);
-    this.programRev++;
     if (this.regularFilterActive() && !isRegular) return false;
     this.host.onProgramChanged(updated.t);
     return true;
   }
 
   applyLiveBrokers(symbol: SymbolCode, snapshot: FeedBrokers): boolean {
-    if (this.disposed || !this.liveEnabled || !this.target || !this.foreignBrokerActive || this.target.symbol !== symbol) return false;
+    if (this.disposed || !this.liveEnabled || !this.target || !this.foreignBroker.active || this.target.symbol !== symbol) return false;
     if (!isIntraday(this.target.period) || isIndexCode(symbol)) return false;
     const bucketT = bucketStartSec(snapshot.t, this.target.period);
     if (bucketT === null) return false;
-    const day = kstDateOf(bucketT);
-    if (!this.foreignBroker.fetchFailed && !rangesContain(this.foreignBroker.have, day) && this.foreignBroker.pendingLive.length < MAX_PENDING_LIVE) {
-      this.foreignBroker.pendingLive.push(snapshot);
-    }
-    const updated = applyLiveBrokersToPoints(this.foreignBroker.points, snapshot, this.target.period);
-    if (!updated) return false;
-    const isRegular = isRegularTradeTime(snapshot.t, tradingHoursForTime(snapshot.t, this.getTradingHours()));
-    if (this.foreignBroker.state !== "ready") this.foreignBroker.state = "ready";
-    recordLiveLatest(this.foreignBroker, updated.t, isRegular);
-    this.foreignBrokerRev++;
+    this.foreignBroker.keepUntilFetched(snapshot, kstDateOf(bucketT));
+    const isRegular = this.isRegularAt(snapshot.t);
+    if (!this.foreignBroker.applyLive(snapshot, this.target.period, isRegular)) return false;
     if (this.regularFilterActive() && !isRegular) return false;
     this.host.onForeignBrokerChanged();
     return true;
@@ -777,8 +590,8 @@ export class MicroIndicatorController {
     return Boolean(this.host.regularHoursOnly?.()) && this.target !== null && isIntraday(this.target.period);
   }
 
-  private effectiveLiveLatestT<P extends { t: UnixSeconds }, L>(store: SeriesStore<P, L>): UnixSeconds | null {
-    return this.regularFilterActive() ? store.liveLatestRegularT : store.liveLatestT;
+  private isRegularAt(t: UnixSeconds): boolean {
+    return isRegularTradeTime(t, tradingHoursForTime(t, this.getTradingHours()));
   }
 
   cvdState(): MicroFeedState {
@@ -814,19 +627,19 @@ export class MicroIndicatorController {
   }
 
   cvdLiveLatestT(): UnixSeconds | null {
-    return this.effectiveLiveLatestT(this.cvd);
+    return this.cvd.liveLatestT(this.regularFilterActive());
   }
 
   programLiveLatestT(): UnixSeconds | null {
-    return this.effectiveLiveLatestT(this.program);
+    return this.program.liveLatestT(this.regularFilterActive());
   }
 
   tapeLiveLatestT(): UnixSeconds | null {
-    return this.effectiveLiveLatestT(this.tape);
+    return this.tape.liveLatestT(this.regularFilterActive());
   }
 
   foreignBrokerLiveLatestT(): UnixSeconds | null {
-    return this.effectiveLiveLatestT(this.foreignBroker);
+    return this.foreignBroker.liveLatestT(this.regularFilterActive());
   }
 
   tickCvdRow(
@@ -909,7 +722,7 @@ export class MicroIndicatorController {
     const cached = this.programSeriesCache.get(config.id);
     if (
       cached
-      && cached.rev === this.programRev
+      && cached.rev === this.program.revision
       && cached.bars === bars
       && cached.barsLen === bars.length
       && (isIntraday(period) ? cached.lastBar?.t === lastBar?.t : cached.lastBar === lastBar)
@@ -920,7 +733,7 @@ export class MicroIndicatorController {
       return cached.data;
     }
     const data = buildProgramFlowSeries(bars, period, this.program.points, this.programLiveLatestT(), config.spec);
-    this.programSeriesCache.set(config.id, { rev: this.programRev, bars, barsLen: bars.length, lastBar, period, regularHoursOnly, spec: config.spec, data });
+    this.programSeriesCache.set(config.id, { rev: this.program.revision, bars, barsLen: bars.length, lastBar, period, regularHoursOnly, spec: config.spec, data });
     return data;
   }
 
@@ -1009,7 +822,7 @@ export class MicroIndicatorController {
     const cached = this.foreignBrokerSeriesCache.get(config.id);
     if (
       cached
-      && cached.rev === this.foreignBrokerRev
+      && cached.rev === this.foreignBroker.revision
       && cached.bars === bars
       && cached.barsLen === bars.length
       && cached.lastBar?.t === lastBar?.t
@@ -1020,7 +833,7 @@ export class MicroIndicatorController {
       return cached.data;
     }
     const data = buildForeignBrokerFlowSeries(bars, this.foreignBroker.points, this.foreignBrokerLiveLatestT(), config.spec);
-    this.foreignBrokerSeriesCache.set(config.id, { rev: this.foreignBrokerRev, bars, barsLen: bars.length, lastBar, period, regularHoursOnly, spec: config.spec, data });
+    this.foreignBrokerSeriesCache.set(config.id, { rev: this.foreignBroker.revision, bars, barsLen: bars.length, lastBar, period, regularHoursOnly, spec: config.spec, data });
     return data;
   }
 
@@ -1061,10 +874,10 @@ export class MicroIndicatorController {
 
   dispose(): void {
     this.disposed = true;
-    resetStore(this.cvd, null, "loading");
-    resetStore(this.program, null, "loading");
-    this.resetTape(null, "loading");
-    resetStore(this.foreignBroker, null, "loading");
+    this.cvd.dispose();
+    this.program.dispose();
+    this.tape.dispose();
+    this.foreignBroker.dispose();
     this.programSeriesCache.clear();
     this.foreignBrokerSeriesCache.clear();
     this.clearDayTraded();
@@ -1157,7 +970,7 @@ export class MicroIndicatorController {
   }
 
   private dayTradedWonFor(day: string): number | undefined {
-    if (this.program.fetching && !rangesContain(this.program.have, day)) return undefined;
+    if (this.program.isFetchingDay(day)) return undefined;
     const entry = this.dayTraded.get(day);
     if (!entry) return undefined;
     if (entry.kind === "seeded") {
@@ -1172,286 +985,26 @@ export class MicroIndicatorController {
     return total > 0 ? total : undefined;
   }
 
-  private resolvePoint<P extends { t: UnixSeconds }, L>(store: SeriesStore<P, L>, time: UnixSeconds | null): P | undefined {
+  private resolvePoint<P>(
+    series: { readonly points: ReadonlyMap<UnixSeconds, P>; readonly liveLatestT: (regularOnly: boolean) => UnixSeconds | null },
+    time: UnixSeconds | null,
+  ): P | undefined {
     if (time === null) return undefined;
     const lastBarT = this.host.bars().at(-1)?.t ?? null;
-    const liveLatestT = this.effectiveLiveLatestT(store);
+    const liveLatestT = series.liveLatestT(this.regularFilterActive());
     if (lastBarT !== null && time === lastBarT && liveLatestT !== null && liveLatestT > time) {
-      const livePt = store.points.get(liveLatestT);
+      const livePt = series.points.get(liveLatestT);
       if (livePt) return livePt;
     }
-    return store.points.get(time);
+    return series.points.get(time);
   }
 
-  private coverCvd(target: MicroTarget, need: DateRange): void {
-    this.cvd.need = expandNeed(this.cvd.need, need);
-    this.pumpCvd(target);
-  }
-
-  private pumpCvd(target: MicroTarget): void {
-    const store = this.cvd;
-    if (this.disposed || !this.cvdActive || store.fetching || !store.need) return;
-    const chunks = missingFromRanges(store.need, store.have, microRangeDays());
-    if (chunks.length === 0) return;
-    const chunk = chunks[0]!;
-    const gen = store.gen;
-    const ac = new AbortController();
-    store.fetching = true;
-    store.abort = ac;
-    withReadRetry(
-      (s) => this.fetchCvd(target.symbol, target.period, { from: kstDayStartSec(chunk.from), to: kstDayEndSec(chunk.to) }, s ?? ac.signal),
-      ac.signal,
-    ).then(
-      (page) => {
-        if (this.disposed || gen !== store.gen) return;
-        store.fetching = false;
-        store.abort = null;
-        store.have = mergeRanges(store.have, chunk);
-        const toReplay: FeedTrade[] = [];
-        const remaining: FeedTrade[] = [];
-        for (const tick of store.pendingLive) {
-          const bucketT = bucketStartSec(tick.t, target.period);
-          if (bucketT !== null && dateInRange(kstDateOf(bucketT), chunk)) toReplay.push(tick);
-          else remaining.push(tick);
-        }
-        store.pendingLive = remaining;
-        for (const t of [...store.points.keys()]) {
-          if (dateInRange(kstDateOf(t), chunk)) store.points.delete(t);
-        }
-        for (const pt of page.points) store.points.set(pt.t, pt);
-        rebuildMaxTByDay(store);
-        const tradingHours = this.getTradingHours();
-        for (const tick of toReplay) {
-          const updated = applyLiveTradeToPoints(store.points, tick, target.period, store.maxTByDay);
-          if (updated) recordLiveLatest(store, updated.t, isRegularTradeTime(tick.t, tradingHoursForTime(tick.t, tradingHours)));
-        }
-        if (store.points.size > 0) store.state = "ready";
-        else store.state = page.state;
-        this.host.onTickCvdChanged(null);
-        if (store.points.size > 0 || (page.state !== "disabled" && page.state !== "not_collected")) {
-          this.pumpCvd(target);
-        }
-      },
-      () => {
-        if (this.disposed || gen !== store.gen) return;
-        store.fetching = false;
-        store.fetchFailed = true;
-        store.pendingLive = [];
-        store.abort = null;
-        if (store.points.size === 0 && store.state === "loading") {
-          store.state = "failed";
-          this.host.onTickCvdChanged(null);
-        }
-      },
-    );
-  }
-
-  private coverProgram(target: MicroTarget, need: DateRange): void {
-    this.program.need = expandNeed(this.program.need, need);
-    this.pumpProgram(target);
-  }
-
-  private pumpProgram(target: MicroTarget): void {
-    const store = this.program;
-    if (this.disposed || !this.programActive || store.fetching || !store.need) return;
-    const chunks = isIntraday(target.period)
-      ? missingFromRanges(store.need, store.have, microRangeDays())
-      : missingUnchunked(store.need, store.have);
-    if (chunks.length === 0) return;
-    const chunk = chunks[0]!;
-    const gen = store.gen;
-    const ac = new AbortController();
-    store.fetching = true;
-    store.abort = ac;
-    this.beginProgramFetchTurnover(chunk);
-    withReadRetry(
-      (s) => this.fetchProgram(target.symbol, target.period, { from: kstDayStartSec(chunk.from), to: kstDayEndSec(chunk.to) }, s ?? ac.signal),
-      ac.signal,
-    ).then(
-      (page) => {
-        if (this.disposed || gen !== store.gen) return;
-        store.fetching = false;
-        store.abort = null;
-        store.have = mergeRanges(store.have, chunk);
-        const toReplay: FeedProgramRow[] = [];
-        const remaining: FeedProgramRow[] = [];
-        for (const row of store.pendingLive) {
-          const bucketT = bucketStartSec(row.t, target.period);
-          if (bucketT !== null && dateInRange(kstDateOf(bucketT), chunk)) toReplay.push(row);
-          else remaining.push(row);
-        }
-        store.pendingLive = remaining;
-        for (const t of [...store.points.keys()]) {
-          if (dateInRange(kstDateOf(t), chunk)) store.points.delete(t);
-        }
-        const httpByDay = new Map<string, { t: UnixSeconds; won: number }>();
-        for (const pt of page.points) {
-          store.points.set(pt.t, pt);
-          const won = tradedWonOfPoint(pt);
-          if (won !== null) {
-            const day = kstDateOf(pt.t);
-            const prev = httpByDay.get(day);
-            if (!prev || pt.t >= prev.t) httpByDay.set(day, { t: pt.t, won });
-          }
-        }
-        this.finishProgramFetchTurnover(chunk, target.period, httpByDay);
-        const tradingHours = this.getTradingHours();
-        for (const row of toReplay) {
-          const bucketT = bucketStartSec(row.t, target.period);
-          const dayTraded = bucketT !== null ? this.dayTradedWonFor(kstDateOf(bucketT)) : undefined;
-          const updated = applyLiveProgramToPoints(store.points, row, target.period, dayTraded);
-          if (updated) recordLiveLatest(store, updated.t, isRegularTradeTime(row.t, tradingHoursForTime(row.t, tradingHours)));
-        }
-        if (store.points.size > 0) store.state = "ready";
-        else store.state = page.state;
-        this.programRev++;
-        this.host.onProgramChanged(null);
-        if (store.points.size > 0 || (page.state !== "disabled" && page.state !== "not_collected")) {
-          this.pumpProgram(target);
-        }
-      },
-      () => {
-        if (this.disposed || gen !== store.gen) return;
-        store.fetching = false;
-        store.fetchFailed = true;
-        store.pendingLive = [];
-        store.abort = null;
-        this.abortProgramFetchTurnover();
-        if (store.points.size === 0 && store.state === "loading") {
-          store.state = "failed";
-          this.programRev++;
-          this.host.onProgramChanged(null);
-        }
-      },
-    );
-  }
-
-  private coverTape(target: MicroTarget, need: DateRange): void {
-    this.tape.need = expandNeed(this.tape.need, need);
-    this.pumpTape(target);
-  }
-
-  private pumpTape(target: MicroTarget): void {
-    const store = this.tape;
-    if (this.disposed || !this.tapeActive || store.fetching || !store.need) return;
-    const chunks = missingFromRanges(store.need, store.have, microRangeDays());
-    if (chunks.length === 0) return;
-    const chunk = chunks[0]!;
-    const gen = store.gen;
-    const ac = new AbortController();
-    store.fetching = true;
-    store.abort = ac;
-    withReadRetry(
-      (s) => this.fetchTape(target.symbol, target.period, { from: kstDayStartSec(chunk.from), to: kstDayEndSec(chunk.to) }, s ?? ac.signal),
-      ac.signal,
-    ).then(
-      (page) => {
-        if (this.disposed || gen !== store.gen) return;
-        store.fetching = false;
-        store.abort = null;
-        store.have = mergeRanges(store.have, chunk);
-        const toReplay: FeedTrade[] = [];
-        const remaining: FeedTrade[] = [];
-        for (const tick of store.pendingLive) {
-          const bucketT = bucketStartSec(tick.t, target.period);
-          if (bucketT !== null && dateInRange(kstDateOf(bucketT), chunk)) toReplay.push(tick);
-          else remaining.push(tick);
-        }
-        store.pendingLive = remaining;
-        for (const t of [...store.points.keys()]) {
-          if (dateInRange(kstDateOf(t), chunk)) store.points.delete(t);
-        }
-        for (const t of [...this.tapeBuckets.keys()]) {
-          if (dateInRange(kstDateOf(t), chunk)) this.tapeBuckets.delete(t);
-        }
-        for (const pt of page.points) store.points.set(pt.t, pt);
-        const tradingHours = this.getTradingHours();
-        for (const tick of toReplay) {
-          const updated = applyLiveTradeToTape(this.tapeBuckets, store.points, tick, target.period);
-          if (updated) recordLiveLatest(store, updated.t, isRegularTradeTime(tick.t, tradingHoursForTime(tick.t, tradingHours)));
-        }
-        if (store.points.size > 0) store.state = "ready";
-        else store.state = page.state;
-        this.host.onTapeVelocityChanged(null);
-        if (store.points.size > 0 || (page.state !== "disabled" && page.state !== "not_collected")) {
-          this.pumpTape(target);
-        }
-      },
-      () => {
-        if (this.disposed || gen !== store.gen) return;
-        store.fetching = false;
-        store.fetchFailed = true;
-        store.pendingLive = [];
-        store.abort = null;
-        if (store.points.size === 0 && store.state === "loading") {
-          store.state = "failed";
-          this.host.onTapeVelocityChanged(null);
-        }
-      },
-    );
-  }
-
-  private coverForeignBroker(target: MicroTarget, need: DateRange): void {
-    this.foreignBroker.need = expandNeed(this.foreignBroker.need, need);
-    this.pumpForeignBroker(target);
-  }
-
-  private pumpForeignBroker(target: MicroTarget): void {
-    const store = this.foreignBroker;
-    if (this.disposed || !this.foreignBrokerActive || store.fetching || !store.need) return;
-    const chunks = missingFromRanges(store.need, store.have, microRangeDays());
-    if (chunks.length === 0) return;
-    const chunk = chunks[0]!;
-    const gen = store.gen;
-    const ac = new AbortController();
-    store.fetching = true;
-    store.abort = ac;
-    withReadRetry(
-      (s) => this.fetchForeignBroker(target.symbol, target.period, { from: kstDayStartSec(chunk.from), to: kstDayEndSec(chunk.to) }, s ?? ac.signal),
-      ac.signal,
-    ).then(
-      (page) => {
-        if (this.disposed || gen !== store.gen) return;
-        store.fetching = false;
-        store.abort = null;
-        store.have = mergeRanges(store.have, chunk);
-        const toReplay: FeedBrokers[] = [];
-        const remaining: FeedBrokers[] = [];
-        for (const snap of store.pendingLive) {
-          const bucketT = bucketStartSec(snap.t, target.period);
-          if (bucketT !== null && dateInRange(kstDateOf(bucketT), chunk)) toReplay.push(snap);
-          else remaining.push(snap);
-        }
-        store.pendingLive = remaining;
-        for (const t of [...store.points.keys()]) {
-          if (dateInRange(kstDateOf(t), chunk)) store.points.delete(t);
-        }
-        for (const pt of page.points) store.points.set(pt.t, pt);
-        const tradingHours = this.getTradingHours();
-        for (const snap of toReplay) {
-          const updated = applyLiveBrokersToPoints(store.points, snap, target.period);
-          if (updated) recordLiveLatest(store, updated.t, isRegularTradeTime(snap.t, tradingHoursForTime(snap.t, tradingHours)));
-        }
-        if (store.points.size > 0) store.state = "ready";
-        else store.state = page.state;
-        this.foreignBrokerRev++;
-        this.host.onForeignBrokerChanged();
-        if (store.points.size > 0 || (page.state !== "disabled" && page.state !== "not_collected")) {
-          this.pumpForeignBroker(target);
-        }
-      },
-      () => {
-        if (this.disposed || gen !== store.gen) return;
-        store.fetching = false;
-        store.fetchFailed = true;
-        store.pendingLive = [];
-        store.abort = null;
-        if (store.points.size === 0 && store.state === "loading") {
-          store.state = "failed";
-          this.foreignBrokerRev++;
-          this.host.onForeignBrokerChanged();
-        }
-      },
-    );
+  private rebuildCvdLatestByDay(points: ReadonlyMap<UnixSeconds, TickCvdPoint>): void {
+    this.cvdLatestByDay.clear();
+    for (const t of points.keys()) {
+      const day = kstDay(t);
+      const latest = this.cvdLatestByDay.get(day);
+      if (latest === undefined || t > latest) this.cvdLatestByDay.set(day, t);
+    }
   }
 }

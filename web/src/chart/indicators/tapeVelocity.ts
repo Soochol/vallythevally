@@ -4,7 +4,7 @@ import type { TapeVelocityPoint } from "../../api/generated/TapeVelocityPoint";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { minutePeriodMinutes } from "../../lib/symbol";
 import { formatMillionWonValue } from "./flowSeries";
-import { bucketStartSec } from "./microFamily";
+import { bucketStartSec } from "./microSeries";
 
 export type TapeVelocityMetric = "tps" | "turnover" | "buyRatio";
 
