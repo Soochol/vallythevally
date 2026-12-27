@@ -137,6 +137,41 @@ fn the_server_evaluation_gives_the_bits_that_pushing_each_bar_gives() {
 }
 
 #[test]
+fn running_functions_give_the_pushed_bits_at_every_length_around_a_refresh() {
+    const SWINGING: &str = "((close * 0 + 1e308) * (1 if close > open else -1))";
+    let synthetic = bars(2_560);
+    let bars = chart_bars(&synthetic);
+    let mut expressions = vec!["atr(14)".to_string()];
+    for x in ["close", HOLED, RARELY_HOLED, TIED, SWINGING, "(close * 0)"] {
+        expressions.extend([format!("cum({x})"), format!("macd({x})"), format!("macd_signal({x})"), format!("macd_hist({x}, 20, 60, 9)")]);
+        for n in [1, 20, 60, 100, 256, 300] {
+            expressions.extend(["sma", "sum", "wma", "stdev", "ema", "rsi"].map(|name| format!("{name}({x}, {n})")));
+        }
+    }
+    for source in plotted(&expressions) {
+        let indicator = drawn(&source);
+        let plan = Plan::rooted(&indicator.graph, indicator.outputs());
+        let mut pushed = IndicatorRun::new(indicator.clone(), &[], std::iter::empty()).unwrap();
+        for bar in &bars {
+            pushed.push_confirmed(*bar).unwrap();
+        }
+        let pushed = lines(&pushed);
+        for len in [1, 19, 20, 254, 255, 256, 257, 511, 512, 1_279, 1_280, 1_281, 2_303, 2_304, 2_500] {
+            let mut whole = IndicatorRun::new(indicator.clone(), &[], bars[..len].iter().copied()).unwrap();
+            whole.push_confirmed(bars[len]).unwrap();
+            let expected: Vec<Vec<f64>> = pushed.iter().map(|line| line[..=len].to_vec()).collect();
+            assert_same_lines(&format!("봉 {len}개\n{source}"), &lines(&whole), &expected);
+        }
+        let mut evaluation = Evaluation::new(&indicator.graph, &indicator.params, &plan, synthetic.bars());
+        evaluation.run().unwrap();
+        for (i, &id) in indicator.outputs().iter().enumerate() {
+            let Some(Column::Series(values)) = evaluation.column(id) else { panic!("숫자 계열이다") };
+            assert_exact(&format!("{i}번째 선\n{source}"), values, &pushed[i]);
+        }
+    }
+}
+
+#[test]
 fn functions_computed_together_follow_a_changed_param_together() {
     let bars = bars(600);
     let source = |fast: usize| format!("n = param({fast}, 2, 20)\nplot(macd(close, n, 26, 9), \"a\")\nplot(macd_signal(close, n, 26, 9), \"b\")\nplot(di_plus(n), \"c\")\nplot(adx(n), \"d\")\n");

@@ -458,7 +458,9 @@ async fn a_company_remote_failure_has_a_bounded_retry_budget_and_preserves_previ
     let fake = Fake::start().await;
     fake.state.lock().unwrap().directory = Some(format!("<result><list><corp_code>{CORP}</corp_code><stock_code>005930</stock_code></list><list><corp_code>00000002</corp_code><stock_code>000020</stock_code></list></result>"));
     let dir = tempdir();
-    let server = collector::Collector::open_spaced(&fake, dir.path(), "20151231120000", TWO, Duration::from_millis(30)).await;
+    let spacing = Duration::from_millis(30);
+    let transmissions = TransmissionLog::default();
+    let server = collector::Collector::open_spaced(&fake, dir.path(), "20151231120000", TWO, spacing, transmissions.clone()).await;
     server.start().await;
     assert_eq!(server.finished(&fake).await["historyComplete"], true);
     let before = server.get("/api/symbols/005930/financial-source").await;
@@ -474,7 +476,9 @@ async fn a_company_remote_failure_has_a_bounded_retry_budget_and_preserves_previ
     assert_eq!(job["failedCompanies"], 1);
     assert_eq!(job["completedCompanies"], 1);
     let calls = fake.state.lock().unwrap().calls[offset..].to_vec();
-    assert!(fake.state.lock().unwrap().request_times.windows(2).all(|times| times[1].duration_since(times[0]) >= Duration::from_millis(20)), "all companies and retries share the DART transmission interval");
+    let sent = transmissions.lock().unwrap().clone();
+    assert_eq!(sent.len(), fake.state.lock().unwrap().dart_requests, "every DART request is in the transmission log");
+    assert!(sent.windows(2).all(|times| times[1].duration_since(times[0]) >= spacing), "all companies and retries share the DART transmission interval");
     assert_eq!(calls.iter().filter(|(name, params)| name == "fnlttSinglAcntAll.json" && params["corp_code"] == CORP && params["reprt_code"] == "11014").count(), 3, "one initial attempt and two bounded retries");
     let after = server.get("/api/symbols/005930/financial-source").await;
     assert_eq!(after["collection"]["reports"]["2015/11014"]["statement"]["last_success_at"], before["collection"]["reports"]["2015/11014"]["statement"]["last_success_at"]);

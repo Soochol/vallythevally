@@ -13,10 +13,12 @@ import { retryDelay, shouldRetry } from "./api/retry";
 import { ChartRoute } from "./App";
 import { takeLoginFailure } from "./lib/loginFailure";
 import { holdLoginToken, LOGIN_PATH } from "./lib/loginLink";
-import { ALL_PAGES, BOARD_DETAIL_PATH, FORMER_HOME_PATH, JOURNAL_ANALYTICS_PATH, pathOfPage, REQUESTS_DETAIL_PATH } from "./features/page-rail/pages";
+import { ALL_PAGES, BOARD_DETAIL_PATH, FORMER_HOME_PATH, JOURNAL_ANALYTICS_PATH, pageOfPath, pathOfPage, REQUESTS_DETAIL_PATH } from "./features/page-rail/pages";
 import { installBrowserContextMenuGuard } from "./features/shell/browserContextMenu";
 import { ShellErrorBoundary } from "./features/shell/ShellErrorBoundary";
+import { WINDOW_KIND_VIEWS } from "./features/workspace/windowKindViews";
 import { initJournalHistoryCacheLifecycle } from "./journal/historyCache";
+import { DESKTOP_QUERY } from "./lib/media";
 import { boot } from "./persist/boot";
 import { scriptCompiles } from "./public-mode/sourceCheck";
 import { loadAccount } from "./session/accountApi";
@@ -29,6 +31,7 @@ const LoginScreen = lazy(() => import("./features/email-login/LoginScreen").then
 const CollectorPage = lazy(() => import("./features/collector-board/CollectorPage").then((module) => ({ default: module.CollectorPage })));
 
 installAppApiSession(scriptCompiles);
+if (pageOfPath(location.pathname) === "workspace" && matchMedia(DESKTOP_QUERY).matches) WINDOW_KIND_VIEWS.chart.content.preload();
 
 const queryClient = new QueryClient({
   defaultOptions: {

@@ -14,6 +14,19 @@ fn finite_or_nan(v: f64) -> f64 {
     if v.is_finite() { v } else { NAN }
 }
 
+fn sum_of_squares(m2: f64) -> f64 {
+    finite_or_nan(m2).clamp(0.0, f64::INFINITY)
+}
+
+fn spread_of(m2: f64, n: f64) -> f64 {
+    finite_or_nan((sum_of_squares(m2) / n).sqrt())
+}
+
+pub(crate) fn finite_column(mut values: Vec<f64>) -> Vec<f64> {
+    values.iter_mut().for_each(|v| *v = finite_or_nan(*v));
+    values
+}
+
 fn over(len: usize, step: impl FnMut(usize) -> f64) -> Vec<f64> {
     (0..len).map(step).collect()
 }
@@ -127,7 +140,7 @@ impl Deviation {
             self.m2 += (new - old) * (new - next_mean + old - self.mean);
             self.mean = next_mean;
         }
-        (self.m2.max(0.0) / nf).sqrt()
+        spread_of(self.m2, nf)
     }
 }
 
@@ -546,13 +559,12 @@ impl Running {
 }
 
 pub(crate) fn cum(x: &[f64]) -> Vec<f64> {
-    let mut state = Running::default();
-    over(x.len(), |t| state.step(x[t]))
+    Running::default().whole(x)
 }
 
 pub(crate) fn round(x: f64, digits: f64) -> f64 {
     let scale = 10f64.powi(digits as i32);
-    (x * scale).round() / scale
+    finite_or_nan((x * scale).round() / scale)
 }
 
 pub(crate) fn nan_min(a: f64, b: f64) -> f64 {
@@ -741,8 +753,8 @@ impl Comoment {
             self.cross += (new_a - self.mean_a) * (new_b - self.mean_b) - (old_a - self.mean_a) * (old_b - self.mean_b) - (new_a - old_a) * (new_b - old_b) / nf;
             (self.mean_a, self.mean_b) = (next_a, next_b);
         }
-        let square_a = if flat_a { 0.0 } else { self.square_a.max(0.0) };
-        let square_b = if flat_b { 0.0 } else { self.square_b.max(0.0) };
+        let square_a = if flat_a { 0.0 } else { sum_of_squares(self.square_a) };
+        let square_b = if flat_b { 0.0 } else { sum_of_squares(self.square_b) };
         Some(ComomentAt { square_a, square_b, cross: self.cross })
     }
 }
@@ -1070,7 +1082,7 @@ impl Study {
                     (feed.a[t] - mean) / spread
                 }
             }
-            Study::Correlation(comoment) => comoment.step(feed.a, feed.b, t).map_or(NAN, |at| finite_or_nan(at.cross / (at.square_a * at.square_b).sqrt()).clamp(-1.0, 1.0)),
+            Study::Correlation(comoment) => comoment.step(feed.a, feed.b, t).map_or(NAN, |at| finite_or_nan(at.cross / finite_or_nan(at.square_a * at.square_b).sqrt()).clamp(-1.0, 1.0)),
             Study::Beta(comoment) => {
                 fast.push(if t == 0 { NAN } else { pct_change_at(feed.a, 1, t) });
                 slow.push(if t == 0 { NAN } else { pct_change_at(feed.b, 1, t) });
