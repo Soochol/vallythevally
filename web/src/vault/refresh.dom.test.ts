@@ -4,6 +4,7 @@ import { installDomShims, resetDomAfterEach } from "../test/domSetup";
 import { parseVaultAccountId, type VaultAccountId, type VaultConfig } from "./config";
 import { Vault } from "./main";
 import { deleteKey } from "./vaultFake.testkit";
+import type { KeyChange } from "./keyChanges";
 import { ENGINE_VERSION } from "./protocol";
 import type { AccountVaultStore, StoredKey, VaultStore } from "./store";
 
@@ -20,6 +21,9 @@ const keyOf = (appKey: string, label = "주계좌"): StoredKey => ({
   appKey,
   appSecret: `secret-${appKey}`,
 });
+
+const changeFromScreen = (vault: Vault, account: VaultAccountId | null, change: KeyChange): Promise<boolean> =>
+  (vault as unknown as { changeFromScreen(account: VaultAccountId | null, change: KeyChange): Promise<boolean> }).changeFromScreen(account, change);
 
 const scopedStoreOf = (scoped: Pick<AccountVaultStore, "keys" | "saveKeys"> & Partial<Pick<AccountVaultStore, "clearKeys">>): VaultStore =>
   ({
@@ -233,7 +237,7 @@ describe("Vault.refresh 직렬화와 listSignature", () => {
     const vault = new Vault(configOf(), store, root, true, async () => ACCOUNT_A);
     await vault.start();
 
-    const adding = (vault as unknown as { add(key: StoredKey): Promise<void> }).add(keyOf("K1111111", "새계좌"));
+    const adding = changeFromScreen(vault, ACCOUNT_A, { kind: "add", key: keyOf("K1111111", "새계좌"), replacesOnlyKey: false });
     await refreshKeysStarted;
 
     const second = (vault as unknown as { refresh(): Promise<void> }).refresh();
@@ -266,11 +270,11 @@ describe("Vault.refresh 직렬화와 listSignature", () => {
       undefined,
     );
 
-    await (vault as unknown as { add(key: StoredKey): Promise<void> }).add(keyOf("K9999999", "실패키"));
+    await changeFromScreen(vault, null, { kind: "add", key: keyOf("K9999999", "실패키"), replacesOnlyKey: false });
     expect(forAccount).not.toHaveBeenCalled();
     expect(root.querySelector(".vault-note")?.textContent).toContain("로그인 상태");
 
-    await (vault as unknown as { remove(account: string, id: string): Promise<void> }).remove("acct-1", "K9999999");
+    await changeFromScreen(vault, ACCOUNT_A, { kind: "remove", id: "K9999999" });
     expect(forAccount).not.toHaveBeenCalled();
     expect(root.querySelector(".vault-note")?.textContent).toContain("로그인 상태");
 

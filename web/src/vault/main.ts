@@ -1,7 +1,7 @@
 import "./vault.css";
 import { parseConfig, sessionAccount, type VaultAccountId, type VaultConfig } from "./config";
 import { BROKER_NAMES } from "../lib/brokerNames";
-import { checkKeyPairShape, defaultVaultKeyLabel, KEY_TRIMMED_NOTICE, type KeyShapeIssue, trimKeyInput } from "../lib/keyShape";
+import { checkKeyPairShape, KEY_TRIMMED_NOTICE, type KeyShapeIssue, trimKeyInput } from "../lib/keyShape";
 import { BROKERS_IN_ORDER, isBroker, takesKeyField } from "./brokerKeys";
 import type { EngineClient } from "./engine/client";
 import { parseVaultBroadcast, VAULT_CHANGED_CHANNEL, type VaultBroadcastMessage } from "./engine/keys";
@@ -11,13 +11,11 @@ import { tossBridgeProbeUrl } from "./engine/tossBridge";
 import { checkPublicIp } from "./engine/publicIp";
 import { startPageEngine } from "./engine/page";
 import { ENGINE_VERSION, parseCommand, VAULT_MAX_HEIGHT_PX, type DirectVaultCommand, type VaultBroker, type VaultReply, type VaultStatus, type VaultTheme, type VaultViewMode } from "./protocol";
-import { type AccountVaultStore, type DisabledKeyUpdate, HTS_ID_MAX, keyFingerprint, type StoredKey, validAccountNo, validHtsId, VaultStore } from "./store";
+import { changeKeys, type KeyChange, type KeyChangeRefusal, keyIdOf, LABEL_MAX, MAX_KEYS } from "./keyChanges";
+import { type AccountVaultStore, HTS_ID_MAX, type StoredKey, VaultStore } from "./store";
 import { openKeys, sealKeys } from "./sync";
-import { toBase64url } from "./bytes";
 
 const PASTE_BLOCKED_NOTICE = "붙여넣기가 막혀 있습니다. 칸을 누르고 Ctrl+V(⌘V)로 붙여 넣으세요.";
-const LABEL_MAX = 20;
-const MAX_KEYS = 10;
 
 const KEY_NOT_FOUND = "키를 찾을 수 없습니다.";
 const KEY_SAVE_REQUIRES_SESSION = "로그인 상태를 확인할 수 없어 키를 저장할 수 없습니다.";
@@ -41,13 +39,30 @@ interface KeyRow {
   readonly accountNo: string;
 }
 
-const keyIdOf = async (key: Pick<StoredKey, "broker" | "appKey">): Promise<string> => toBase64url(await keyFingerprint(key));
+const KEY_LIST_FULL = `키는 ${MAX_KEYS}개까지 저장합니다.`;
+const ACCOUNT_SWITCHED = "로그인 계정이 바뀌어 키 목록을 새로 불러왔습니다.";
 
-function keyProblem(key: StoredKey): string | null {
-  if (key.label.length > LABEL_MAX || !key.appKey || !key.appSecret) return "키 이름(20자 이하), 앱키, 시크릿을 모두 넣어 주세요.";
-  if (!validHtsId(key.broker, key.htsId ?? "")) return "HTS ID는 입력 칸이 있는 증권사에만, 영문·숫자 16자 이하로 넣어 주세요.";
-  if (!validAccountNo(key.broker, key.accountNo ?? "")) return "계좌번호는 입력 칸이 있는 증권사에만, 숫자 8자리-2자리로 넣어 주세요.";
-  return null;
+type FormChange = Exclude<KeyChange, { kind: "restore" }>;
+
+const CHANGE_TEXT: Record<FormChange["kind"], { readonly signedOut: string; readonly failed: string; readonly done: string }> = {
+  add: { signedOut: KEY_SAVE_REQUIRES_SESSION, failed: KEY_SAVE_FAILED, done: "키를 저장했습니다." },
+  replace: { signedOut: KEY_SAVE_REQUIRES_SESSION, failed: KEY_SAVE_FAILED, done: "키를 바꿨습니다." },
+  remove: { signedOut: "로그인 상태를 확인할 수 없어 키를 삭제할 수 없습니다.", failed: KEY_REMOVE_FAILED, done: "키를 지웠습니다. 다시 연결하면 남은 키만 씁니다." },
+};
+
+function refusalText(refusal: KeyChangeRefusal, failed: string): string {
+  switch (refusal.kind) {
+    case "invalid":
+      return refusal.problem;
+    case "missing":
+      return KEY_NOT_FOUND;
+    case "duplicate":
+      return "이미 저장된 다른 키와 같은 앱키입니다. 저장하지 않았습니다.";
+    case "full":
+      return KEY_LIST_FULL;
+    case "storage_failed":
+      return failed;
+  }
 }
 
 type PasswordRules = typeof import("./syncPassword");
@@ -417,14 +432,11 @@ export class Vault {
                 : "이 암호문은 풀 수 없습니다.";
           return this.reply({ type: "failed", id: command.id, code: opened.code, status: this.status() });
         }
-        const restored = new Set(opened.keys.map((key) => `${key.broker}|${key.appKey}`));
-        try {
-          const scoped = await this.store.forAccount(account);
-          const stored = await scoped.keys();
-          await scoped.saveKeys([...stored.filter((key) => !restored.has(`${key.broker}|${key.appKey}`)), ...opened.keys].slice(-MAX_KEYS));
-        } catch {
-          this.note.textContent = KEY_SAVE_FAILED;
-          return this.reply({ type: "failed", id: command.id, code: "storage_failed", status: this.status() });
+        const restored = await changeKeys(this.store, account, { kind: "restore", keys: opened.keys });
+        if (restored.kind !== "saved") {
+          const full = restored.kind === "full";
+          this.note.textContent = full ? `${KEY_LIST_FULL} 쓰지 않는 키를 지운 뒤 다시 불러오세요.` : KEY_SAVE_FAILED;
+          return this.reply({ type: "failed", id: command.id, code: full ? "too_many_keys" : "storage_failed", status: this.status() });
         }
         await this.refresh().catch(() => {});
         this.postVaultBroadcast({ type: "changed", reason: "key_saved", account });
@@ -636,7 +648,7 @@ export class Vault {
     const question = element("p", { id: `vault-confirm-${row.id}` }, "이 키를 삭제할까요? 다시 쓰려면 키를 새로 등록해야 합니다.");
     const confirm = element("button", { type: "button", className: "vault-btn-danger", onclick: () => {
       restore();
-      void this.remove(account, row.id);
+      void this.changeFromScreen(account, { kind: "remove", id: row.id });
     } }, "키 삭제");
     const cancel = element("button", { type: "button", className: "vault-btn", onclick: restore }, "취소");
     const group = element("div", { className: "vault-confirm", role: "group" }, question, confirm, cancel);
@@ -661,49 +673,50 @@ export class Vault {
     return element("li", {}, element("span", { className: "vault-key-label" }, "앱키 ", element("span", { className: "vault-key-mask" }, row.mask)), actions);
   }
 
-  private async readKeys(scoped: AccountVaultStore): Promise<{ readonly keys: StoredKey[]; readonly ids: string[] }> {
-    const keys = await scoped.keys();
-    return { keys, ids: await Promise.all(keys.map(keyIdOf)) };
-  }
-
-  private async remove(expectedAccount: VaultAccountId | null, id: string): Promise<void> {
+  private async changeFromScreen(expectedAccount: VaultAccountId | null, change: FormChange): Promise<boolean> {
+    const text = CHANGE_TEXT[change.kind];
     const revision = this.formRevision;
     const uiRevision = this.uiRevision;
-    const targetKeyId = this.keyId;
-    const sameScreen = () => this.formRevision === revision && this.keyId === targetKeyId;
+    let keyId = this.keyId;
+    const sameScreen = () => this.formRevision === revision && this.keyId === keyId;
     const isTargetShown = () => sameScreen() && this.shownAccount === expectedAccount;
-    const account = await this.resolveAccountOrClear(sameScreen, "로그인 상태를 확인할 수 없어 키를 삭제할 수 없습니다.");
-    if (account === null) return;
-    if (account !== expectedAccount) {
+    const account = await this.resolveAccountOrClear(sameScreen, text.signedOut);
+    if (account === null) return false;
+    if (account !== expectedAccount && !(change.kind === "add" && expectedAccount === null)) {
+      if (change.kind === "replace" && sameScreen()) this.endFormIntent();
       await this.refresh().catch(() => {});
-      if (this.uiRevision === uiRevision && this.keyId === targetKeyId && this.shownAccount === account) {
-        this.note.textContent = "로그인 계정이 바뀌어 키 목록을 새로 불러왔습니다.";
-      }
-      return;
+      if (this.uiRevision === uiRevision && this.keyId === keyId && this.shownAccount === account) this.note.textContent = ACCOUNT_SWITCHED;
+      return false;
     }
-    try {
-      const scoped = await this.store.forAccount(account);
-      const { keys, ids } = await this.readKeys(scoped);
-      if (!ids.includes(id)) {
+    const result = await changeKeys(this.store, account, change);
+    if (result.kind !== "saved") {
+      if (result.kind === "missing") {
+        if (change.kind === "replace" && isTargetShown()) this.endFormIntent();
         await this.refresh().catch(() => {});
-        if (isTargetShown()) this.note.textContent = KEY_NOT_FOUND;
-        return;
       }
-      await scoped.saveKeys(
-        keys.filter((_, index) => ids[index] !== id),
-        { kind: "drop", id },
-      );
-    } catch {
-      if (isTargetShown()) this.note.textContent = KEY_REMOVE_FAILED;
-      return;
+      if (isTargetShown()) this.note.textContent = refusalText(result, text.failed);
+      return false;
     }
     const stillShown = isTargetShown();
-    await this.refresh().catch(() => {});
-    if (stillShown && isTargetShown()) {
-      this.note.textContent = "키를 지웠습니다. 다시 연결하면 남은 키만 씁니다.";
+    if (stillShown && change.kind !== "remove") {
+      keyId = result.replacedBy ?? keyId;
+      this.keyId = keyId;
+      this.formIntent = null;
+      this.syncBrokerFields();
     }
-    this.reply({ type: "changed", reason: "key_removed", status: this.status() });
-    this.postVaultBroadcast({ type: "changed", reason: "key_removed", account });
+    await this.refresh().catch(() => {});
+    const stillOnTarget = stillShown && sameScreen() && this.shownAccount === account;
+    if (stillOnTarget) this.note.textContent = text.done;
+    const reason = change.kind === "remove" ? "key_removed" : "key_saved";
+    this.reply({ type: "changed", reason, status: this.status() });
+    this.postVaultBroadcast({ type: "changed", reason, account });
+    return stillOnTarget;
+  }
+
+  private endFormIntent(): void {
+    this.formIntent = null;
+    this.syncBrokerFields();
+    this.updateFormFold();
   }
 
   private renderShapeHint(container: HTMLElement, issue: KeyShapeIssue | null, trimmed: boolean, pasteBlocked: boolean, applySuggested: (value: string) => void): void {
@@ -878,158 +891,17 @@ export class Vault {
       appSecretTrimmed = false;
       blockedPaste = null;
       updateHints();
-      void (this.viewMode === "key" ? this.replace(key) : this.add(key).then((saved) => { if (saved) form.reset(); }));
+      if (this.viewMode === "key") {
+        if (this.keyId !== null) void this.changeFromScreen(this.shownAccount, { kind: "replace", id: this.keyId, key });
+        return;
+      }
+      const replacesOnlyKey = this.viewMode === "keys" && this.formIntent === "replace";
+      void this.changeFromScreen(this.shownAccount, { kind: "add", key, replacesOnlyKey }).then((saved) => { if (saved) form.reset(); });
     });
     this.form = form;
     this.syncBrokerFields();
     this.formWrap.replaceChildren(this.savedActions, form);
     this.root.replaceChildren(this.heading, this.lead, this.list, this.formWrap, this.prompt, this.note);
-  }
-
-  private async add(key: StoredKey): Promise<boolean> {
-    const expectedAccount = this.shownAccount;
-    const targetView = this.viewMode;
-    const intent = this.formIntent;
-    const revision = this.formRevision;
-    const uiRevision = this.uiRevision;
-    const sameScreen = () => this.formRevision === revision;
-    const isTargetShown = () => sameScreen() && this.shownAccount === expectedAccount;
-    const account = await this.resolveAccountOrClear(sameScreen, KEY_SAVE_REQUIRES_SESSION);
-    if (account === null) return false;
-    if (expectedAccount !== null && account !== expectedAccount) {
-      await this.refresh().catch(() => {});
-      if (this.uiRevision === uiRevision && this.shownAccount === account) {
-        this.note.textContent = "로그인 계정이 바뀌어 키 목록을 새로 불러왔습니다.";
-      }
-      return false;
-    }
-    let scoped: AccountVaultStore;
-    let keys: StoredKey[];
-    try {
-      scoped = await this.store.forAccount(account);
-      keys = await scoped.keys();
-    } catch {
-      if (isTargetShown()) this.note.textContent = KEY_SAVE_FAILED;
-      return false;
-    }
-    const label = key.label || defaultVaultKeyLabel(keys.map((stored) => stored.label), key.broker);
-    const normalized: StoredKey = { ...key, label };
-    const problem = keyProblem(normalized);
-    if (problem !== null) {
-      if (isTargetShown()) this.note.textContent = problem;
-      return false;
-    }
-    if (keys.length >= MAX_KEYS) {
-      if (isTargetShown()) this.note.textContent = "키는 10개까지 저장합니다.";
-      return false;
-    }
-    const sameBroker = keys.filter((stored) => stored.broker === normalized.broker);
-    const replaced =
-      targetView === "keys" && intent === "replace" && sameBroker.length === 1
-        ? (sameBroker[0] ?? null)
-        : null;
-    const remaining =
-      replaced !== null
-        ? keys.filter((stored) => stored.broker !== normalized.broker)
-        : keys.filter((stored) => !(stored.broker === normalized.broker && stored.appKey === normalized.appKey));
-    try {
-      const disabled: DisabledKeyUpdate | undefined =
-        replaced !== null && replaced.appKey !== normalized.appKey
-          ? { kind: "transfer", from: await keyIdOf(replaced), to: await keyIdOf(normalized) }
-          : undefined;
-      await scoped.saveKeys([...remaining, normalized], disabled);
-    } catch {
-      if (isTargetShown()) this.note.textContent = KEY_SAVE_FAILED;
-      return false;
-    }
-    const stillShown = isTargetShown();
-    if (stillShown) {
-      this.formIntent = null;
-      this.syncBrokerFields();
-    }
-    await this.refresh().catch(() => {});
-    const stillOnTarget = stillShown && this.formRevision === revision && this.shownAccount === account;
-    if (stillOnTarget) this.note.textContent = "키를 저장했습니다.";
-    this.reply({ type: "changed", reason: "key_saved", status: this.status() });
-    this.postVaultBroadcast({ type: "changed", reason: "key_saved", account });
-    return stillOnTarget;
-  }
-
-  private async replace(draft: StoredKey): Promise<void> {
-    const expectedAccount = this.shownAccount;
-    const targetId = this.keyId;
-    const revision = this.formRevision;
-    const uiRevision = this.uiRevision;
-    const sameScreen = () => this.formRevision === revision && this.viewMode === "key" && this.keyId === targetId;
-    const isTargetShown = () => sameScreen() && this.shownAccount === expectedAccount;
-    const account = await this.resolveAccountOrClear(sameScreen, KEY_SAVE_REQUIRES_SESSION);
-    if (account === null) return;
-    if (account !== expectedAccount || targetId === null) {
-      if (this.formRevision === revision) {
-        this.formIntent = null;
-        this.syncBrokerFields();
-        this.updateFormFold();
-      }
-      await this.refresh().catch(() => {});
-      if (this.uiRevision === uiRevision && this.shownAccount === account) {
-        this.note.textContent = "로그인 계정이 바뀌어 키 목록을 새로 불러왔습니다.";
-      }
-      return;
-    }
-    let scoped: AccountVaultStore;
-    let keys: StoredKey[];
-    let ids: string[];
-    try {
-      scoped = await this.store.forAccount(account);
-      ({ keys, ids } = await this.readKeys(scoped));
-    } catch {
-      if (isTargetShown()) this.note.textContent = KEY_SAVE_FAILED;
-      return;
-    }
-    const index = ids.indexOf(targetId);
-    if (index < 0) {
-      if (isTargetShown()) {
-        this.formIntent = null;
-        this.syncBrokerFields();
-        this.updateFormFold();
-      }
-      await this.refresh().catch(() => {});
-      if (isTargetShown()) this.note.textContent = KEY_NOT_FOUND;
-      return;
-    }
-    const current = keys[index]!;
-    const replacement: StoredKey = { ...draft, broker: current.broker, label: draft.label || current.label };
-    const problem = keyProblem(replacement);
-    if (problem !== null) {
-      if (isTargetShown()) this.note.textContent = problem;
-      return;
-    }
-    const replacementId = await keyIdOf(replacement);
-    if (ids.some((id, other) => other !== index && id === replacementId)) {
-      if (isTargetShown()) this.note.textContent = "이미 저장된 다른 키와 같은 앱키입니다. 저장하지 않았습니다.";
-      return;
-    }
-    try {
-      await scoped.saveKeys(
-        keys.map((stored, position) => (position === index ? replacement : stored)),
-        targetId !== replacementId ? { kind: "transfer", from: targetId, to: replacementId } : undefined,
-      );
-    } catch {
-      if (isTargetShown()) this.note.textContent = KEY_SAVE_FAILED;
-      return;
-    }
-    const stillShown = isTargetShown();
-    if (stillShown) {
-      this.keyId = replacementId;
-      this.formIntent = null;
-      this.syncBrokerFields();
-    }
-    await this.refresh().catch(() => {});
-    if (stillShown && this.formRevision === revision && this.viewMode === "key" && this.keyId === replacementId && this.shownAccount === account) {
-      this.note.textContent = "키를 바꿨습니다.";
-    }
-    this.reply({ type: "changed", reason: "key_saved", status: this.status() });
-    this.postVaultBroadcast({ type: "changed", reason: "key_saved", account });
   }
 }
 
