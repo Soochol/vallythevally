@@ -1,6 +1,10 @@
 import { Fragment, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { coloredByValue, customParams, isCustom, plotStyleOf, type CustomParam, type CustomPlotStyle, type CustomView } from "../../chart/indicators/custom";
 import { defaultPlotColor } from "../../chart/indicators/customResolve";
+import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
+import { useIsVisitor } from "../../stores/persist";
+import { Switch } from "../ui/Switch";
+import { ALERT_SCOPE_TEXT } from "../price-alerts/indicatorAlertText";
 import { paramProblem } from "./paramProblem";
 import type { IndicatorConfig } from "../../chart/settings";
 import type { WindowId } from "../../layout/kinds";
@@ -176,6 +180,20 @@ function CustomShape({ cellId, config, kind, label, follow }: { cellId: WindowId
   );
 }
 
+function CustomAlerts({ cellId, config, labels }: { cellId: WindowId; config: IndicatorConfig; labels: readonly string[] }) {
+  const ids = useId();
+  const desktop = useMediaQuery(DESKTOP_QUERY);
+  const visitor = useIsVisitor();
+  if (!desktop || visitor) return null;
+  return (
+    <section aria-labelledby={ids} className="ind-form-sec">
+      <h4 id={ids} className="ind-form-heading">알림</h4>
+      <Switch label={labels.join(", ")} ariaLabel="이 지표의 알림" checked={!config.alertsOff} onChange={(on) => useLayoutStore.getState().updateIndicator(cellId, config.id, { alertsOff: on ? undefined : true })} />
+      <p className="ind-form-note">{ALERT_SCOPE_TEXT}</p>
+    </section>
+  );
+}
+
 export function CustomSettings({ cellId, configId, field = null, renderParam }: { cellId: WindowId; configId: string; field?: string | null; renderParam?: (param: CustomParam) => ReactNode }) {
   const config = useCell(cellId).chartSettings.indicators.find((item) => item.id === configId);
   const spec = config && isCustom(config.spec) ? config.spec : null;
@@ -203,6 +221,7 @@ export function CustomSettings({ cellId, configId, field = null, renderParam }: 
           </Row>
         </section>
       )}
+      {definition.alerts.length > 0 && <CustomAlerts cellId={cellId} config={config} labels={definition.alerts.map((alert) => alert.label)} />}
     </div>
   );
 }
