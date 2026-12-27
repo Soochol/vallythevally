@@ -2,6 +2,10 @@ use std::collections::VecDeque;
 
 use crate::builtins::Builtin;
 
+mod whole;
+
+pub(crate) use whole::{Lines, halfway};
+
 const NAN: f64 = f64::NAN;
 const REFRESH: usize = 256;
 const EXACT_WINDOW: usize = 64;
@@ -286,6 +290,16 @@ pub(crate) struct MacdAt {
     pub hist: f64,
 }
 
+impl MacdAt {
+    pub(crate) fn line(self, builtin: Builtin) -> f64 {
+        match builtin {
+            Builtin::Macd => self.line,
+            Builtin::MacdSignal => self.signal,
+            _ => self.hist,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub(crate) struct Stochastic {
     high: Extreme,
@@ -324,98 +338,74 @@ impl Midpoint {
 }
 
 pub(crate) fn sum(x: &[f64], n: usize) -> Vec<f64> {
-    let mut state = Rolling::new(n);
-    over(x.len(), |t| state.sum(x, t))
+    Rolling::new(n).sums(x)
 }
 
 pub(crate) fn sma(x: &[f64], n: usize) -> Vec<f64> {
-    let mut state = Rolling::new(n);
-    over(x.len(), |t| state.mean(x, t))
+    Rolling::new(n).means(x)
 }
 
 pub(crate) fn wma(x: &[f64], n: usize) -> Vec<f64> {
-    let mut state = Weighted::new(n);
-    over(x.len(), |t| state.step(x, t))
+    Weighted::new(n).whole(x)
 }
 
 pub(crate) fn stdev(x: &[f64], n: usize) -> Vec<f64> {
-    let mut state = Deviation::new(n);
-    over(x.len(), |t| state.step(x, t))
+    Deviation::new(n).whole(x)
 }
 
 pub(crate) fn highest(x: &[f64], n: usize) -> Vec<f64> {
-    let mut state = Extreme::new(n, Side::Highest);
-    over(x.len(), |t| state.step(x, t))
+    Extreme::new(n, Side::Highest).values(x)
 }
 
 pub(crate) fn lowest(x: &[f64], n: usize) -> Vec<f64> {
-    let mut state = Extreme::new(n, Side::Lowest);
-    over(x.len(), |t| state.step(x, t))
+    Extreme::new(n, Side::Lowest).values(x)
 }
 
 pub(crate) fn ema(x: &[f64], n: usize) -> Vec<f64> {
-    let mut state = Recursive::exponential(n);
-    over(x.len(), |t| state.step(x[t]))
+    Recursive::exponential(n).whole(x)
 }
 
 pub(crate) fn rma(x: &[f64], n: usize) -> Vec<f64> {
-    let mut state = Recursive::wilder(n);
-    over(x.len(), |t| state.step(x[t]))
+    Recursive::wilder(n).whole(x)
 }
 
 pub(crate) fn rsi(x: &[f64], n: usize) -> Vec<f64> {
-    let mut state = Strength::new(n);
-    over(x.len(), |t| state.step(x[t]))
+    Strength::new(n).whole(x)
 }
 
-pub(crate) struct Macd {
-    pub line: Vec<f64>,
-    pub signal: Vec<f64>,
-    pub hist: Vec<f64>,
-}
-
-pub(crate) fn macd(x: &[f64], fast: usize, slow: usize, signal: usize) -> Macd {
-    let mut state = Convergence::new(fast, slow, signal);
-    let mut out = Macd { line: Vec::with_capacity(x.len()), signal: Vec::with_capacity(x.len()), hist: Vec::with_capacity(x.len()) };
-    for &v in x {
-        let at = state.step(v);
-        out.line.push(at.line);
-        out.signal.push(at.signal);
-        out.hist.push(at.hist);
-    }
-    out
-}
-
-pub(crate) fn stoch(high: &[f64], low: &[f64], close: &[f64], k: usize, d: usize, smooth: usize) -> (Vec<f64>, Vec<f64>) {
-    let mut state = Stochastic::new(k, d, smooth);
-    let (mut fast, mut slow_k) = (Vec::with_capacity(close.len()), Vec::with_capacity(close.len()));
-    let slow_d = over(close.len(), |t| state.step(high, low, close, &mut fast, &mut slow_k, t).1);
-    (slow_k, slow_d)
+fn range_from(high: f64, low: f64, previous: f64) -> f64 {
+    let range = high - low;
+    if previous.is_nan() { range } else { range.max((high - previous).abs()).max((low - previous).abs()) }
 }
 
 pub(crate) fn true_range_at(high: &[f64], low: &[f64], close: &[f64], t: usize) -> f64 {
-    let range = high[t] - low[t];
-    match t.checked_sub(1).map(|p| close[p]) {
-        Some(prev) if !prev.is_nan() => range.max((high[t] - prev).abs()).max((low[t] - prev).abs()),
-        _ => range,
-    }
+    t.checked_sub(1).map_or(high[t] - low[t], |p| range_from(high[t], low[t], close[p]))
 }
 
 pub(crate) fn true_range(high: &[f64], low: &[f64], close: &[f64]) -> Vec<f64> {
-    over(high.len(), |t| true_range_at(high, low, close, t))
+    let first = high.first().map(|_| true_range_at(high, low, close, 0));
+    let rest = high.iter().zip(low).skip(1).zip(close).map(|((&high, &low), &previous)| range_from(high, low, previous));
+    first.into_iter().chain(rest).collect()
 }
 
 pub(crate) fn midpoint(high: &[f64], low: &[f64], n: usize) -> Vec<f64> {
-    let mut state = Midpoint::new(n);
-    over(high.len(), |t| state.step(high, low, t))
+    Midpoint::new(n).values(high, low)
 }
 
 pub(crate) fn shift_at(x: &[f64], n: usize, t: usize) -> f64 {
     if t >= n { x[t - n] } else { NAN }
 }
 
+fn against_earlier(x: &[f64], n: usize, f: impl Fn(f64, f64) -> f64) -> Vec<f64> {
+    let missing = n.min(x.len());
+    let mut out = Vec::with_capacity(x.len());
+    out.resize(missing, NAN);
+    out.extend(x[missing..].iter().zip(x).map(|(&now, &earlier)| f(now, earlier)));
+    out
+}
+
 pub(crate) fn shift(x: &[f64], n: usize) -> Vec<f64> {
-    over(x.len(), |t| shift_at(x, n, t))
+    against_earlier(x, n, |_, earlier| earlier)
 }
 
 pub(crate) fn change_at(x: &[f64], n: usize, t: usize) -> f64 {
@@ -423,27 +413,40 @@ pub(crate) fn change_at(x: &[f64], n: usize, t: usize) -> f64 {
 }
 
 pub(crate) fn change(x: &[f64], n: usize) -> Vec<f64> {
-    over(x.len(), |t| change_at(x, n, t))
+    against_earlier(x, n, |now, earlier| now - earlier)
+}
+
+fn pct(now: f64, earlier: f64) -> f64 {
+    finite_or_nan((now / earlier - 1.0) * 100.0)
 }
 
 pub(crate) fn pct_change_at(x: &[f64], n: usize, t: usize) -> f64 {
-    if t >= n { finite_or_nan((x[t] / x[t - n] - 1.0) * 100.0) } else { NAN }
+    if t >= n { pct(x[t], x[t - n]) } else { NAN }
 }
 
 pub(crate) fn pct_change(x: &[f64], n: usize) -> Vec<f64> {
-    over(x.len(), |t| pct_change_at(x, n, t))
+    against_earlier(x, n, pct)
+}
+
+fn crossed(up: bool, now: (f64, f64), was: (f64, f64)) -> bool {
+    if up { (now.0 > now.1) & (was.0 <= was.1) } else { (now.0 < now.1) & (was.0 >= was.1) }
 }
 
 pub(crate) fn cross_at(a: &[f64], b: &[f64], up: bool, t: usize) -> bool {
-    if t == 0 {
-        return false;
-    }
-    let (now_a, now_b, was_a, was_b) = (a[t], b[t], a[t - 1], b[t - 1]);
-    if up { now_a > now_b && was_a <= was_b } else { now_a < now_b && was_a >= was_b }
+    t > 0 && crossed(up, (a[t], b[t]), (a[t - 1], b[t - 1]))
 }
 
-pub(crate) fn cross(a: &[f64], b: &[f64], up: bool) -> Vec<bool> {
-    (0..a.len()).map(|t| cross_at(a, b, up, t)).collect()
+pub(crate) fn cross<T>(a: &[f64], b: &[f64], up: bool, held: impl Fn(bool) -> T) -> Vec<T> {
+    let mut out = Vec::with_capacity(a.len());
+    out.extend(a.first().map(|_| held(false)));
+    let pairs = a.iter().copied().zip(b.iter().copied());
+    let steps = pairs.clone().skip(1).zip(pairs);
+    if up {
+        out.extend(steps.map(|(now, was)| held(crossed(true, now, was))));
+    } else {
+        out.extend(steps.map(|(now, was)| held(crossed(false, now, was))));
+    }
+    out
 }
 
 #[derive(Debug, Clone)]
@@ -464,11 +467,14 @@ impl Streak {
         self.run = (self.run + 1) * usize::from(step);
         self.run >= self.n
     }
+
+    pub(crate) fn whole<T>(&mut self, x: &[f64], held: impl Fn(bool) -> T) -> Vec<T> {
+        (0..x.len()).map(|t| held(self.step(x, t))).collect()
+    }
 }
 
 pub(crate) fn direction(x: &[f64], n: usize, up: bool) -> Vec<bool> {
-    let mut state = Streak::new(n, up);
-    (0..x.len()).map(|t| state.step(x, t)).collect()
+    Streak::new(n, up).whole(x, |holds| holds)
 }
 
 #[derive(Debug, Clone)]
@@ -489,11 +495,20 @@ impl Tally {
         }
         if t + 1 >= self.n { self.total as f64 } else { NAN }
     }
+
+    pub(crate) fn whole<T: Copy>(&mut self, c: &[T], holds: impl Fn(T) -> bool) -> Vec<f64> {
+        let head = self.n.min(c.len());
+        let mut out: Vec<f64> = (0..head).map(|t| self.step(|i| holds(c[i]), t)).collect();
+        out.extend(c[head..].iter().zip(c).map(|(&now, &old)| {
+            self.total = self.total + usize::from(holds(now)) - usize::from(holds(old));
+            self.total as f64
+        }));
+        out
+    }
 }
 
 pub(crate) fn count(c: &[bool], n: usize) -> Vec<f64> {
-    let mut state = Tally::new(n);
-    over(c.len(), |t| state.step(|i| c[i], t))
+    Tally::new(n).whole(c, |holds| holds)
 }
 
 #[derive(Debug, Clone, Default)]
@@ -625,10 +640,21 @@ pub(crate) struct Directional {
     average: Recursive,
 }
 
+#[derive(Clone, Copy)]
 struct DirectionalAt {
     plus: f64,
     minus: f64,
     average: f64,
+}
+
+impl DirectionalAt {
+    fn line(self, builtin: Builtin) -> f64 {
+        match builtin {
+            Builtin::DiPlus => self.plus,
+            Builtin::DiMinus => self.minus,
+            _ => self.average,
+        }
+    }
 }
 
 impl Directional {
@@ -721,10 +747,21 @@ impl Comoment {
     }
 }
 
+#[derive(Debug, Clone, Copy)]
 struct Levels {
     busiest: f64,
     high: f64,
     low: f64,
+}
+
+impl Levels {
+    fn line(self, builtin: Builtin) -> f64 {
+        match builtin {
+            Builtin::VaHigh => self.high,
+            Builtin::VaLow => self.low,
+            _ => self.busiest,
+        }
+    }
 }
 
 fn profile(feed: &Feed, n: usize, t: usize) -> Option<Levels> {
@@ -740,7 +777,7 @@ fn profile(feed: &Feed, n: usize, t: usize) -> Option<Levels> {
     }
     let width = (top - bottom) / PROFILE_BINS as f64;
     let bin = |price: f64| (((price - bottom) * PROFILE_BINS as f64 / (top - bottom)) as usize).min(PROFILE_BINS - 1);
-    let edge = |i: usize| if i == PROFILE_BINS { top } else { bottom + i as f64 * width };
+    let edges: [f64; PROFILE_BINS + 1] = std::array::from_fn(|i| if i == PROFILE_BINS { top } else { bottom + i as f64 * width });
     let mut bins = [0.0; PROFILE_BINS];
     for ((&high, &low), &volume) in high.iter().zip(low).zip(volume) {
         if high == low {
@@ -748,8 +785,12 @@ fn profile(feed: &Feed, n: usize, t: usize) -> Option<Levels> {
             continue;
         }
         let (first, last) = (bin(low), bin(high));
-        for (i, held) in bins.iter_mut().enumerate().take(last + 1).skip(first) {
-            *held += volume * (high.min(edge(i + 1)) - low.max(edge(i))).max(0.0) / (high - low);
+        let range = high - low;
+        for (held, edge) in bins.iter_mut().zip(edges.windows(2)).take(last + 1).skip(first) {
+            let from = if edge[0] > low { edge[0] } else { low };
+            let to = if edge[1] < high { edge[1] } else { high };
+            let shared = if to - from > 0.0 { to - from } else { 0.0 };
+            *held += volume * shared / range;
         }
     }
     let more = |a: f64, b: f64| a > b * (1.0 + PROFILE_TIE);
@@ -775,7 +816,7 @@ fn profile(feed: &Feed, n: usize, t: usize) -> Option<Levels> {
             (None, None) => break,
         }
     }
-    Some(Levels { busiest: bottom + (busiest as f64 + 0.5) * width, high: edge(last + 1), low: edge(first) })
+    Some(Levels { busiest: bottom + (busiest as f64 + 0.5) * width, high: edges[last + 1], low: edges[first] })
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -994,14 +1035,7 @@ impl Study {
                 let (top, bottom) = (highest.step(high, t), lowest.step(low, t));
                 balance(close[t] - bottom, top - bottom) - 100.0
             }
-            Study::Directional(directional) => {
-                let at = directional.step(feed, t);
-                match builtin {
-                    Builtin::DiPlus => at.plus,
-                    Builtin::DiMinus => at.minus,
-                    _ => at.average,
-                }
-            }
+            Study::Directional(directional) => directional.step(feed, t).line(builtin),
             Study::Keltner(middle, range, factor) => {
                 let (middle, range) = (middle.step(close[t]), range.step(true_range_at(high, low, close, t)));
                 match builtin {
@@ -1042,11 +1076,7 @@ impl Study {
                 slow.push(if t == 0 { NAN } else { pct_change_at(feed.b, 1, t) });
                 comoment.step(fast, slow, t).map_or(NAN, |at| finite_or_nan(at.cross / at.square_b))
             }
-            Study::Profile(n) => profile(feed, *n, t).map_or(NAN, |levels| match builtin {
-                Builtin::VaHigh => levels.high,
-                Builtin::VaLow => levels.low,
-                _ => levels.busiest,
-            }),
+            Study::Profile(n) => profile(feed, *n, t).map_or(NAN, |levels| levels.line(builtin)),
             Study::Supertrend(trend) => {
                 let at = trend.step(high[t], low[t], close[t]);
                 match builtin {

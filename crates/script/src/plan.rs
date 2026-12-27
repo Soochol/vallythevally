@@ -104,6 +104,10 @@ impl Plan {
         &self.order
     }
 
+    pub(crate) fn includes(&self, id: ExprId) -> bool {
+        self.order.binary_search(&id).is_ok()
+    }
+
     pub fn depends_on(&self, id: ExprId) -> ParamSet {
         self.depends[id.index()]
     }
