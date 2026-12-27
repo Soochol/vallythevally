@@ -38,9 +38,14 @@ impl WhaleSink {
 
 pub struct WhaleSourceHandle {
     task: JoinHandle<()>,
+    rounds: watch::Receiver<u64>,
 }
 
 impl WhaleSourceHandle {
+    pub fn watch_rounds(&self) -> watch::Receiver<u64> {
+        self.rounds.clone()
+    }
+
     pub fn into_task(self) -> JoinHandle<()> {
         self.task
     }
@@ -85,6 +90,7 @@ pub async fn start_with_options(
 ) -> WhaleSourceHandle {
     let (local_tx, local_rx) = mpsc::unbounded_channel();
     let (reset_tx, reset_rx) = mpsc::unbounded_channel();
+    let (finished_rounds, rounds) = watch::channel(0);
     hub.install_whale_sink(WhaleSink { local_tx, reset_tx });
 
     let now = clock.now();
@@ -105,7 +111,7 @@ pub async fn start_with_options(
             Ok(pair) => pair,
             Err(error) => {
                 tracing::error!(%error, "고래 로그 초기 복원 작업이 멈췄습니다");
-                return WhaleSourceHandle { task: tokio::spawn(async {}) };
+                return WhaleSourceHandle { task: tokio::spawn(async {}), rounds };
             }
         }
     };
@@ -133,8 +139,9 @@ pub async fn start_with_options(
         shutdown,
         poll_interval,
         collector_configured,
+        finished_rounds,
     }));
-    WhaleSourceHandle { task }
+    WhaleSourceHandle { task, rounds }
 }
 
 struct WhaleLoopParts {
@@ -147,6 +154,7 @@ struct WhaleLoopParts {
     shutdown: watch::Receiver<bool>,
     poll_interval: Duration,
     collector_configured: bool,
+    finished_rounds: watch::Sender<u64>,
 }
 
 async fn run_loop(parts: WhaleLoopParts) {
@@ -160,6 +168,7 @@ async fn run_loop(parts: WhaleLoopParts) {
         mut shutdown,
         poll_interval,
         mut collector_configured,
+        finished_rounds,
     } = parts;
     let mut active_day = source_state.active_day();
     let mut collector_active = source_state.is_collector_active();
@@ -223,6 +232,7 @@ async fn run_loop(parts: WhaleLoopParts) {
                         collector_configured = configured_now;
                         hub.set_collector_whales_state(active_day, false, false);
                     }
+                    finished_rounds.send_modify(|rounds| *rounds += 1);
                     continue;
                 }
                 let to_write = std::mem::take(&mut pending_local);
@@ -271,6 +281,7 @@ async fn run_loop(parts: WhaleLoopParts) {
                         break;
                     }
                 }
+                finished_rounds.send_modify(|rounds| *rounds += 1);
             },
             changed = shutdown.changed() => {
                 if changed.is_err() || *shutdown.borrow() {

@@ -88,6 +88,16 @@ python3 -I scripts/check-crate-layers.py
 
 `cargo metadata --no-deps`만 읽으므로 컴파일하지 않는다. PR CI의 `rust-checks` 작업에서 돈다. 지금 있는 위반은 [`scripts/crate-layer-allowlist.txt`](../scripts/crate-layer-allowlist.txt)에 `<쓰는 크레이트> -> <실행 파일 크레이트>` 한 줄씩, 중복 없이 정렬해 둔다. 목록은 줄어들기만 한다. 새 위반이 생기거나, 위반을 없앴는데 줄이 남아 있으면 실패하고 어느 줄을 고칠지 알려 준다. 의존을 끊은 PR은 그 줄을 같은 PR에서 지운다.
 
+## 횟수로 기다리는 시험 검사
+
+시험은 백그라운드 일이 끝나기를 `for _ in 0..N` 안의 `sleep`으로 기다리지 않는다. 일이 그보다 늦으면 확인이 먼저 돌아 시험이 깨진다. 대신 끝났다는 신호(`watch` 카운터, 채널, 세마포어)를 기다리고, `timeout`은 멈춘 것을 알리는 데만 쓴다.
+
+```sh
+python3 -I scripts/check-counted-waits.py
+```
+
+`crates/`의 Rust 파일을 읽기만 하므로 컴파일하지 않는다. PR CI의 `rust-checks` 작업에서 돈다. 지금 있는 곳은 [`scripts/counted-wait-allowlist.txt`](../scripts/counted-wait-allowlist.txt)에 `<파일> <함수> <개수>` 한 줄씩, 중복 없이 정렬해 둔다. 목록은 줄어들기만 한다. 새로 생기거나, 없앴는데 줄이 남아 있으면 실패하고 어느 줄을 고칠지 알려 준다. 반복을 없앤 PR은 그 줄을 같은 PR에서 고친다.
+
 ## 성능 시험
 
 시간 예산을 재는 시험은 기계 성능과 동시에 도는 시험에 따라 결과가 달라지므로 `#[ignore]`로 두어 `cargo test -p server`와 PR CI에 넣지 않는다. 같은 흐름의 결과 확인은 기본 실행에서 돈다. 부하가 없는 기계에서 사람이 직접 돌린다.

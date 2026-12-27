@@ -54,18 +54,9 @@ fn started(shared: &Path, now_ms: i64) -> (QuoteFeed, QuoteWorker) {
     spawn(shared.to_owned(), key(), now_ms)
 }
 
-async fn wait_until(what: &str, mut condition: impl FnMut() -> bool) {
-    for _ in 0..200 {
-        if condition() {
-            return;
-        }
-        tokio::time::advance(FLUSH_EVERY).await;
-        for _ in 0..10 {
-            tokio::task::yield_now().await;
-            tokio::task::spawn_blocking(|| std::thread::sleep(Duration::from_millis(2))).await.unwrap();
-        }
-    }
-    panic!("기다린 상태가 되지 않았다: {what}");
+async fn flushed(what: &str, condition: impl FnOnce() -> bool) {
+    tokio::time::sleep(FLUSH_EVERY + Duration::from_millis(1)).await;
+    assert!(condition(), "flush가 끝났는데 기다린 상태가 아니다: {what}");
 }
 
 fn wide_frame(code: &str, time: &str, asks: [Level; 4], bids: [Level; 4]) -> Utf8Bytes {
@@ -130,7 +121,7 @@ async fn live_quote_worker_emits_quote_cell_feed_current_zero_invalid_minutes_an
     let date_text = DAY.to_string();
     let feed_path = live_quote_cell_feed_path(&shared, &date_text, "collect-01");
     let current_path = live_quote_cell_current_path(&shared, &date_text, "collect-01");
-    wait_until("초기 피드와 진행 파일", || {
+    flushed("초기 피드와 진행 파일", || {
         read_live_quote_cell_feed(&feed_path).is_ok_and(|lines| lines.len() == 3)
             && read_live_quote_cell_current(&current_path)
                 .ok()
@@ -185,7 +176,7 @@ async fn live_quote_worker_emits_quote_cell_feed_current_zero_invalid_minutes_an
             [(50_000, 250, 0), (49_900, 50, 0), (49_800, 25, 0), (49_700, 10, 0)],
         ),
     );
-    wait_until("16시 이후 분 스킵 및 543 마감", || {
+    flushed("16시 이후 분 스킵 및 543 마감", || {
         read_live_quote_cell_feed(&feed_path).is_ok_and(|lines| lines.len() == 4)
             && read_live_quote_cell_current(&current_path)
                 .ok()
@@ -250,7 +241,7 @@ async fn live_quote_worker_rolls_over_day_and_recovers_after_broken_folder() {
         ),
     );
     let day1_current_path = live_quote_cell_current_path(&shared, &DAY.to_string(), "collect-01");
-    wait_until("첫날 진행 파일", || {
+    flushed("첫날 진행 파일", || {
         read_live_quote_cell_current(&day1_current_path)
             .ok()
             .flatten()
@@ -268,7 +259,7 @@ async fn live_quote_worker_rolls_over_day_and_recovers_after_broken_folder() {
         ),
     );
     let day2_current_path = live_quote_cell_current_path(&shared, &NEXT_DAY.to_string(), "collect-01");
-    wait_until("둘째날 진행 파일", || {
+    flushed("둘째날 진행 파일", || {
         read_live_quote_cell_current(&day2_current_path)
             .ok()
             .flatten()
@@ -337,12 +328,12 @@ async fn live_quote_worker_rolls_over_day_and_recovers_after_broken_folder() {
             [(10_000, 60, 0), (9_900, 20, 0), (9_800, 5, 0), (9_700, 5, 0)],
         ),
     );
-    wait_until("깨진 폴더 오류 기록", || worker.stats().store_errors() >= 1).await;
+    flushed("깨진 폴더 오류 기록", || worker.stats().store_errors() >= 1).await;
 
     fs::remove_file(&broken_shared).unwrap();
     let recovered_feed_path = live_quote_cell_feed_path(&broken_shared, &DAY.to_string(), "collect-01");
     let recovered_current_path = live_quote_cell_current_path(&broken_shared, &DAY.to_string(), "collect-01");
-    wait_until("복구 뒤 호가 셀 쓰기", || {
+    flushed("복구 뒤 호가 셀 쓰기", || {
         read_live_quote_cell_feed(&recovered_feed_path).is_ok_and(|lines| lines.len() == 1)
             && read_live_quote_cell_current(&recovered_current_path)
                 .ok()
@@ -397,7 +388,7 @@ async fn prune_old_quote_cell_live_dirs_keeps_seven_recent_dates_and_preserves_c
         &frame(CODE, "090005", &[(10_100, 10, 0), (10_200, 5, 0)], &[(10_000, 10, 0), (9_900, 5, 0)]),
     );
     let worker_day_dir = root.join(DAY.to_string());
-    wait_until("워커 새 날짜 폴더 생성", || worker_day_dir.is_dir()).await;
+    flushed("워커 새 날짜 폴더 생성", || worker_day_dir.is_dir()).await;
     drop(feed);
     worker.finish().await;
 
@@ -480,7 +471,7 @@ async fn sealed_minute_waits_for_all_stocks_and_advances_for_silent_key_via_wall
     let cur1_path = live_quote_cell_current_path(&shared, &date_text, "collect-01");
     let cur2_path = live_quote_cell_current_path(&shared, &date_text, "collect-02");
 
-    wait_until("10:01:02 부분 플러시 시 600 미봉인", || {
+    flushed("10:01:02 부분 플러시 시 600 미봉인", || {
         read_live_quote_cell_feed(&feed1_path).is_ok_and(|lines| lines.len() == 1)
             && read_live_quote_cell_current(&cur1_path).ok().flatten().is_some_and(|c| c.sealed_minute == Some(599))
             && read_live_quote_cell_current(&cur2_path).ok().flatten().is_some_and(|c| c.sealed_minute == Some(599))
@@ -492,7 +483,7 @@ async fn sealed_minute_waits_for_all_stocks_and_advances_for_silent_key_via_wall
     assert!(before_seal.cells.contains_key(OTHER));
 
     clock.set(ms(DAY_START_MS, 10, 1, 5));
-    wait_until("10:01:05 모든 종목 마감 뒤 600 봉인 및 무음 키 600 봉인", || {
+    flushed("10:01:05 모든 종목 마감 뒤 600 봉인 및 무음 키 600 봉인", || {
         read_live_quote_cell_feed(&feed1_path).is_ok_and(|lines| lines.len() == 2)
             && read_live_quote_cell_current(&cur1_path).ok().flatten().is_some_and(|c| c.sealed_minute == Some(600))
             && read_live_quote_cell_current(&cur2_path).ok().flatten().is_some_and(|c| c.sealed_minute == Some(600))

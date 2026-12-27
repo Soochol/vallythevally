@@ -23,6 +23,7 @@ mod log_interest;
 mod parse;
 mod plan;
 mod probe_tr;
+mod query_events;
 mod query_screener;
 mod raw_file;
 mod restart_script;

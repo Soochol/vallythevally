@@ -204,14 +204,8 @@ fn read_day_samples(shared: &Path, date: KstDate) -> Vec<Sample> {
     text.lines().filter(|line| !line.trim().is_empty()).map(|line| serde_json::from_str::<Sample>(line).unwrap()).collect()
 }
 
-async fn wait_for_file_lines(shared: &Path, date: KstDate, expected_min: usize) -> Vec<Sample> {
-    for _ in 0..200 {
-        let samples = read_day_samples(shared, date);
-        if samples.len() >= expected_min {
-            return samples;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+async fn samples_after_write(shared: &Path, date: KstDate) -> Vec<Sample> {
+    tokio::time::sleep(Duration::from_millis(10)).await;
     read_day_samples(shared, date)
 }
 
@@ -309,7 +303,7 @@ async fn ac1_night_session_records_first_tick_updates_minute_leaves_disconnect_g
     assert_eq!(reg1["body"]["input"], json!({ "tr_id": NIGHT_FUTURES_TR_ID, "tr_key": "A01612" }));
 
     peer1.say(&night_frame("A01612", "180005", "0.60", "2", "563.40", "1000", "310000"));
-    let immediate = wait_for_file_lines(&shared, start_day, 1).await;
+    let immediate = samples_after_write(&shared, start_day).await;
     assert_eq!(immediate.len(), 1);
     assert_eq!(immediate[0].at, kst(start_day, 18, 0, 0).unix());
     match &immediate[0].value {
@@ -323,7 +317,7 @@ async fn ac1_night_session_records_first_tick_updates_minute_leaves_disconnect_g
 
     clock.jump(30);
     peer1.say(&night_frame("A01612", "180110", "1.30", "2", "564.10", "1500", "310200"));
-    let after_rollover = wait_for_file_lines(&shared, start_day, 2).await;
+    let after_rollover = samples_after_write(&shared, start_day).await;
     assert_eq!(after_rollover.len(), 2);
     assert_eq!(after_rollover[1].at, kst(start_day, 18, 0, 0).unix());
     match &after_rollover[1].value {
@@ -337,7 +331,7 @@ async fn ac1_night_session_records_first_tick_updates_minute_leaves_disconnect_g
 
     clock.jump(20);
     drop(peer1);
-    let after_disconnect = wait_for_file_lines(&shared, start_day, 3).await;
+    let after_disconnect = samples_after_write(&shared, start_day).await;
     assert_eq!(after_disconnect.len(), 3);
     assert_eq!(after_disconnect[2].at, kst(start_day, 18, 1, 0).unix());
 
@@ -360,14 +354,14 @@ async fn ac1_night_session_records_first_tick_updates_minute_leaves_disconnect_g
     let to_midnight_0005 = kst(next_day, 0, 5, 10).unix() - clock.now().unix();
     clock.jump(to_midnight_0005);
     peer2.say(&night_frame("A01612", "000510", "2.40", "2", "565.20", "5200", "311000"));
-    let after_midnight = wait_for_file_lines(&shared, start_day, 4).await;
+    let after_midnight = samples_after_write(&shared, start_day).await;
     assert_eq!(after_midnight.len(), 4);
     assert_eq!(after_midnight[3].at, kst(start_day, 18, 5, 0).unix());
 
     let to_0600 = kst(next_day, 6, 0, 0).unix() - clock.now().unix();
     clock.jump(to_0600);
     peer2.say(&night_frame("A01612", "060000", "3.00", "2", "565.80", "8900", "311500"));
-    let after_0600 = wait_for_file_lines(&shared, start_day, 5).await;
+    let after_0600 = samples_after_write(&shared, start_day).await;
     assert_eq!(after_0600.len(), 5);
     assert_eq!(after_0600[4].at, kst(next_day, 0, 5, 0).unix());
 
@@ -394,7 +388,7 @@ async fn ac1_night_session_records_first_tick_updates_minute_leaves_disconnect_g
     assert_eq!(by_minute.get(&kst(next_day, 6, 0, 0).unix()), Some(&565.80));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn ac6_night_base_price_uses_settlement_price_instead_of_daytime_close() {
     let dir = tempfile::tempdir().unwrap();
     let shared = dir.path().join("shared");
@@ -447,7 +441,7 @@ async fn ac6_night_base_price_uses_settlement_price_instead_of_daytime_close() {
 
     let _ = peer.heard().await;
     peer.say(&night_frame("A01612", "180500", "1.20", "2", "564.00", "3200", "310500"));
-    let written = wait_for_file_lines(&shared, start_day, 2).await;
+    let written = samples_after_write(&shared, start_day).await;
     let _ = stop.send(true);
     session_task.await.unwrap();
 
@@ -483,7 +477,7 @@ async fn ac6_night_base_price_uses_settlement_price_instead_of_daytime_close() {
     assert!((night.quote.change_rate - (1.20 / 562.80 * 100.0)).abs() < 1e-9);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn ac8_expiry_day_rolls_over_from_near_month_at_1759_to_next_quarterly_at_1800() {
     let dir = tempfile::tempdir().unwrap();
     let shared = dir.path().join("shared");
@@ -528,7 +522,7 @@ async fn ac8_expiry_day_rolls_over_from_near_month_at_1759_to_next_quarterly_at_
 
     peer.say(&night_frame("A01612", "180005", "0.50", "2", "560.00", "100", "200"));
     peer.say(&night_frame("A01703", "180010", "1.50", "2", "566.50", "900", "150000"));
-    let written = wait_for_file_lines(&shared, expiry_day, 1).await;
+    let written = samples_after_write(&shared, expiry_day).await;
 
     let _ = stop.send(true);
     tokio::time::timeout(WAIT, task).await.expect("시세 수신 프로그램이 종료되어야 한다").unwrap();

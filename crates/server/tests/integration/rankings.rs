@@ -738,18 +738,15 @@ async fn a_failed_walk_gives_every_waiting_request_the_same_error_and_the_next_r
 async fn a_request_dropped_with_nobody_waiting_leaves_no_partial_result_behind() {
     let h = Harness::start(true).await;
     chain(&h.fake, "ka10032", &two_pages());
-    let held = h.fake.hold("첫 페이지", |c| c.api_id == "ka10032");
+    let held = h.fake.hold("첫 페이지", |c| c.api_id == "ka10032" && c.next_key.is_none());
+    let second_page = h.fake.hold("둘째 페이지", |c| c.api_id == "ka10032" && c.next_key.is_some());
     let walker = tokio::spawn(post_to(h.app.clone(), trade_amount(KEEP_ALL), 2, "user"));
     held.arrived().await;
     walker.abort();
     assert!(walker.await.unwrap_err().is_cancelled());
     held.release();
-    for _ in 0..100 {
-        if h.calls("ka10032").len() >= 2 {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+    second_page.arrived().await;
+    second_page.release();
     let page = h.show(trade_amount(KEEP_ALL), 2).await;
     assert_eq!(codes_of(&page), ["000001", "000002"]);
     assert_eq!(ranks_of(&page), [1, 2]);

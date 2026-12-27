@@ -58,6 +58,10 @@ impl Assist {
         Assist { config, service, breaker, permits }
     }
 
+    pub fn slots(&self) -> Arc<Semaphore> {
+        self.permits.clone()
+    }
+
     pub(crate) fn key_configured(&self) -> bool {
         self.service.enabled()
     }

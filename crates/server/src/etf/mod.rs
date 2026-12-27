@@ -707,14 +707,9 @@ mod tests {
 
         start_from_config(state.clone(), &config);
 
-        for _ in 0..50 {
-            if state.etf.catalog().fund(StockCode::parse("091160").unwrap()).is_some_and(|f| f.status.source == EtfDataSource::Collected)
-                && state.etf.shares().status().collected_days == 1
-            {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
+        let mut folder_reads = state.etf.watch_folder_reads();
+        let read_once = folder_reads.wait_for(|reads| *reads >= 1);
+        tokio::time::timeout(Duration::from_secs(30), read_once).await.expect("ETF 폴더 읽기가 끝나지 않았다").unwrap();
         tokio::time::sleep(Duration::from_millis(200)).await;
 
         let fund = state.etf.catalog().fund(StockCode::parse("091160").unwrap()).unwrap().clone();

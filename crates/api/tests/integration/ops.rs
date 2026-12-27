@@ -3,6 +3,7 @@ use crate::common;
 use api::clock::ManualClock;
 use api::ops::{OPS_CONCURRENCY, OpsSlots, within_slots};
 use api::settings::Settings;
+use api::store::Store;
 use axum::Router;
 use axum::middleware::from_fn_with_state;
 use axum::routing::get;
@@ -136,14 +137,10 @@ async fn ops_views(browser: &mut Browser) -> Vec<(i64, OpsSurface)> {
         .collect()
 }
 
-async fn settled_views(browser: &mut Browser, at_least: usize) -> Vec<(i64, OpsSurface)> {
-    for _ in 0..200 {
-        if ops_views(browser).await.len() >= at_least {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    tokio::time::sleep(Duration::from_millis(50)).await;
+async fn settled_views(store: &Store, browser: &mut Browser) -> Vec<(i64, OpsSurface)> {
+    let mut pending = store.watch_pending_view_audits();
+    let settled = pending.wait_for(|pending| *pending == 0);
+    tokio::time::timeout(Duration::from_secs(30), settled).await.expect("운영 조회 감사가 끝나지 않았다").unwrap();
     ops_views(browser).await
 }
 
@@ -155,19 +152,19 @@ async fn a_view_is_audited_once_an_hour_for_each_session() {
     let mut other_session = other_session.on(staff.base.clone());
     let first_at = staff.harness.now_ms();
     assert_eq!(answer(&mut staff.operator, Method::GET, WHOAMI).await.0, 200);
-    assert_eq!(settled_views(&mut staff.operator, 1).await, vec![(first_at, OpsSurface::Status)]);
+    assert_eq!(settled_views(&staff.harness.store, &mut staff.operator).await, vec![(first_at, OpsSurface::Status)]);
 
     staff.harness.clock.advance_ms(59 * MINUTE_MS);
     assert_eq!(answer(&mut staff.operator, Method::GET, WHOAMI).await.0, 200);
-    assert_eq!(settled_views(&mut staff.operator, 1).await, vec![(first_at, OpsSurface::Status)]);
+    assert_eq!(settled_views(&staff.harness.store, &mut staff.operator).await, vec![(first_at, OpsSurface::Status)]);
 
     staff.harness.clock.advance_ms(2 * MINUTE_MS);
     assert_eq!(answer(&mut staff.operator, Method::GET, WHOAMI).await.0, 200);
     let later = first_at + 61 * MINUTE_MS;
-    assert_eq!(settled_views(&mut staff.operator, 2).await, vec![(first_at, OpsSurface::Status), (later, OpsSurface::Status)]);
+    assert_eq!(settled_views(&staff.harness.store, &mut staff.operator).await, vec![(first_at, OpsSurface::Status), (later, OpsSurface::Status)]);
 
     assert_eq!(answer(&mut other_session, Method::GET, WHOAMI).await.0, 200);
-    assert_eq!(settled_views(&mut staff.operator, 3).await.len(), 3);
+    assert_eq!(settled_views(&staff.harness.store, &mut staff.operator).await.len(), 3);
 }
 
 #[tokio::test]
@@ -688,7 +685,7 @@ async fn the_collector_routes_answer_with_the_board_types_of_the_operator_listen
         assert_eq!(answer(&mut front.operator, Method::POST, path).await.0, 405, "{path}");
     }
     assert_eq!(daemon.asked(), ["status", "coverage", "disk"]);
-    let views = settled_views(&mut front.operator, 1).await;
+    let views = settled_views(&front.harness.store, &mut front.operator).await;
     assert_eq!(views.iter().map(|(_, surface)| *surface).collect::<Vec<_>>(), [OpsSurface::Collector]);
 }
 

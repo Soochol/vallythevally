@@ -521,6 +521,8 @@ mod tests {
         child.await.unwrap().unwrap();
     }
 
+    const NO_EVENT_LIMIT: Duration = Duration::from_secs(30);
+
     struct Charts(std::sync::Mutex<Vec<String>>);
 
     impl Transport for Charts {
@@ -565,7 +567,8 @@ mod tests {
         write_symbols(&shared_dir);
         let socket = root.path().join("run").join("query.sock");
         let transport = Arc::new(Charts(std::sync::Mutex::default()));
-        let (event_sink, _events) = std::sync::mpsc::channel();
+        let (event_sink, event_source) = std::sync::mpsc::channel();
+        let events = Arc::new(std::sync::Mutex::new(event_source));
         let (command_sink, commands) = mpsc::unbounded_channel();
         let (stop, shutdown) = watch::channel(false);
         let clock = Clock::fake(market_time::kst(domain::KstDate::new(2026, 11, 9).unwrap(), 10, 0, 0));
@@ -573,7 +576,7 @@ mod tests {
         let parts = QueryParts { transport: transport.clone(), clock, settings: PoolSettings::default(), shared_dir, answer: Some(answer), commands, events: Events::to(event_sink), shutdown };
         let child = tokio::spawn(run_query(parts));
         command_sink.send(Ok(Command::Lanes { lanes: vec![only] })).unwrap();
-        tokio::time::sleep(Duration::from_millis(500)).await;
+        next_answering(&events).await;
         let asks: Vec<_> = (0..100).map(|_| {
             let socket = socket.clone();
             tokio::spawn(async move { get(&socket, "/api/bars?symbol=005930&period=D&limit=20").await })
@@ -590,7 +593,8 @@ mod tests {
     }
 
     struct Started {
-        transport: Arc<Charts>,
+        released: tokio::sync::oneshot::Receiver<()>,
+        events: Arc<std::sync::Mutex<std::sync::mpsc::Receiver<Event>>>,
         socket: PathBuf,
         commands: mpsc::UnboundedSender<crate::collect::link::Incoming>,
         stop: watch::Sender<bool>,
@@ -600,24 +604,41 @@ mod tests {
     fn start_answering(root: &Path, socket: PathBuf) -> Started {
         let shared_dir = root.join("shared");
         write_symbols(&shared_dir);
-        let (event_sink, _events) = std::sync::mpsc::channel();
+        let (event_sink, event_source) = std::sync::mpsc::channel();
         let (commands, incoming) = mpsc::unbounded_channel();
         let (stop, shutdown) = watch::channel(false);
         let clock = Clock::fake(market_time::kst(domain::KstDate::new(2026, 11, 9).unwrap(), 10, 0, 0));
         let answer = Answer { socket: socket.clone(), hoga_dir: None };
-        let transport = Arc::new(Charts(std::sync::Mutex::default()));
-        let parts = QueryParts { transport: transport.clone(), clock, settings: PoolSettings::default(), shared_dir, answer: Some(answer), commands: incoming, events: Events::to(event_sink), shutdown };
-        Started { transport, socket, commands, stop, child: tokio::spawn(run_query(parts)) }
+        let (_released, released) = tokio::sync::oneshot::channel();
+        let transport = Arc::new(Watched { inner: Arc::new(Charts(std::sync::Mutex::default())), _released });
+        let parts = QueryParts { transport, clock, settings: PoolSettings::default(), shared_dir, answer: Some(answer), commands: incoming, events: Events::to(event_sink), shutdown };
+        Started { released, events: Arc::new(std::sync::Mutex::new(event_source)), socket, commands, stop, child: tokio::spawn(run_query(parts)) }
     }
 
-    async fn until_bound(socket: &Path) {
-        for _ in 0..400 {
-            if socket.exists() {
-                return;
+    async fn next_answering(events: &Arc<std::sync::Mutex<std::sync::mpsc::Receiver<Event>>>) {
+        let events = events.clone();
+        let opened = tokio::task::spawn_blocking(move || {
+            let events = events.lock().unwrap();
+            loop {
+                match events.recv_timeout(NO_EVENT_LIMIT) {
+                    Ok(Event::Lanes { lanes }) if !lanes.is_empty() => return Ok(()),
+                    Ok(_) => {}
+                    Err(error) => return Err(error),
+                }
             }
-            tokio::time::sleep(Duration::from_millis(5)).await;
+        });
+        opened.await.unwrap().unwrap_or_else(|error| panic!("조회 소켓이 열렸다는 소식이 오지 않았다: {error}"));
+    }
+
+    struct Watched {
+        inner: Arc<Charts>,
+        _released: tokio::sync::oneshot::Sender<()>,
+    }
+
+    impl Transport for Watched {
+        fn send(&self, request: HttpRequest) -> BoxFuture<'static, Result<HttpResponse, TransportError>> {
+            self.inner.send(request)
         }
-        panic!("조회 소켓이 열리지 않았다: {}", socket.display());
     }
 
     #[tokio::test]
@@ -629,11 +650,11 @@ mod tests {
         write_token(&second);
         let started = start_answering(root.path(), root.path().join("run").join("query.sock"));
         started.commands.send(Ok(Command::Lanes { lanes: vec![first.clone()] })).unwrap();
-        until_bound(&started.socket).await;
+        next_answering(&started.events).await;
         assert_eq!(get(&started.socket, "/api/symbols/005930").await, 200, "소켓이 열리면 종목 사전은 이미 읽혀 있다");
         let opened = std::fs::metadata(&started.socket).unwrap().ino();
         started.commands.send(Ok(Command::Lanes { lanes: vec![first, second] })).unwrap();
-        tokio::time::sleep(Duration::from_millis(200)).await;
+        next_answering(&started.events).await;
         assert_eq!(get(&started.socket, "/api/symbols/005930").await, 200);
         assert_eq!(std::fs::metadata(&started.socket).unwrap().ino(), opened, "차선이 바뀌어도 소켓을 다시 열지 않는다");
         started.stop.send(true).unwrap();
@@ -651,13 +672,8 @@ mod tests {
         started.commands.send(Ok(Command::Lanes { lanes: vec![only] })).unwrap();
         let ended = tokio::time::timeout(Duration::from_secs(10), started.child).await.expect("소켓을 못 열면 자식이 끝난다").unwrap();
         assert!(ended.is_err_and(|reason| reason.contains("조회 소켓")));
-        for _ in 0..100 {
-            if Arc::strong_count(&started.transport) == 1 {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-        assert_eq!(Arc::strong_count(&started.transport), 1, "읽기 작업도 차선의 대기열 작업도 남지 않는다");
+        let released = tokio::time::timeout(Duration::from_secs(30), started.released).await.expect("읽기 작업도 차선의 대기열 작업도 남지 않는다");
+        assert!(released.is_err(), "전송을 쥔 마지막 작업이 놓으면 보내는 쪽이 사라진다");
     }
 
     #[tokio::test(start_paused = true)]
@@ -805,7 +821,8 @@ mod tests {
         write_symbols(&shared_dir);
         let socket = root.path().join("run").join("query.sock");
         let transport = Arc::new(NewsTransport::new());
-        let (event_sink, _events) = std::sync::mpsc::channel();
+        let (event_sink, event_source) = std::sync::mpsc::channel();
+        let events = Arc::new(std::sync::Mutex::new(event_source));
         let (command_sink, commands) = mpsc::unbounded_channel();
         let (stop, shutdown) = watch::channel(false);
         let clock = Clock::fake(market_time::kst(domain::KstDate::new(2026, 11, 9).unwrap(), 10, 0, 0));
@@ -813,7 +830,7 @@ mod tests {
         let parts = QueryParts { transport: transport.clone(), clock, settings: PoolSettings::default(), shared_dir, answer: Some(answer), commands, events: Events::to(event_sink), shutdown };
         let child = tokio::spawn(run_query(parts));
         command_sink.send(Ok(Command::Lanes { lanes: vec![only] })).unwrap();
-        until_bound(&socket).await;
+        next_answering(&events).await;
 
         let all_tasks: Vec<_> = (0..50)
             .map(|_| {

@@ -62,6 +62,7 @@ pub struct Harness {
     pub store: Store,
     pub database: TestDatabase,
     pub server: tokio::task::JoinHandle<()>,
+    pub assist_slots: Arc<tokio::sync::Semaphore>,
 }
 
 pub const VAULT_ORIGIN: &str = "https://vault.tikk.test";
@@ -137,6 +138,7 @@ impl Harness {
         let TestStore { store, database } = fresh_store().await;
         let mut stop = options.shutdown.clone().unwrap_or_else(|| tokio::sync::watch::channel(false).1);
         let assist = options.assist.map_or_else(api::script_assist::Assist::disabled, |setup| api::script_assist::Assist::with_provider(setup.config, setup.provider, clock.clone()));
+        let assist_slots = assist.slots();
         let extras = api::Extras { reads: options.reads, shutdown: options.shutdown.unwrap_or_else(|| tokio::sync::watch::channel(false).1), assist, connector: options.connector, mail: options.mail };
         let app = match options.guard {
             Some(guard) => api::router_with_guard(config.clone(), store.clone(), signer, clock.clone(), extras, guard),
@@ -152,7 +154,7 @@ impl Harness {
                 .await
                 .unwrap()
         });
-        Harness { clock, idp, base, ticket_key, config, store, database, server }
+        Harness { clock, idp, base, ticket_key, config, store, database, server, assist_slots }
     }
 
     pub async fn second_instance_base(&self) -> String {

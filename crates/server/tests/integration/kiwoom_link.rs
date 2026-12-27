@@ -395,12 +395,7 @@ async fn disconnecting_during_a_stream_backoff_opens_no_websocket() {
     let server = spawn(&fake, &env, &[OFF, ("VALLY_KIWOOM_WS_URL", socket.url.as_str())]);
     server.addr().await;
     assert_eq!(server.connect(false).await, LinkState::Connected);
-    for _ in 0..250 {
-        if socket.accepts.load(Ordering::SeqCst) >= 1 {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+    server.wait_until("첫 웹소켓 접속", || socket.accepts.load(Ordering::SeqCst) >= 1).await;
     server.link().disconnect();
     let at_disconnect = socket.accepts.load(Ordering::SeqCst);
     tokio::time::sleep(Duration::from_millis(50)).await;
@@ -536,12 +531,7 @@ async fn a_handshake_in_flight_at_disconnect_sends_no_login() {
     let server = spawn(&fake, &env, &[OFF, ("VALLY_KIWOOM_WS_URL", url.as_str())]);
     server.addr().await;
     assert_eq!(server.connect(false).await, LinkState::Connected);
-    for _ in 0..100 {
-        if tcp.load(Ordering::SeqCst) > 0 {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+    server.wait_until("핸드셰이크 중인 접속", || tcp.load(Ordering::SeqCst) > 0).await;
     assert_eq!(tcp.load(Ordering::SeqCst), 1);
     server.link().disconnect();
     tokio::time::sleep(Duration::from_millis(150)).await;

@@ -42,6 +42,15 @@ pub struct SqliteStore {
     pub(super) attendance: AttendanceCache,
     pub(super) visitor_access: VisitorAccessCell,
     purge_rounds: watch::Sender<i64>,
+    pending_view_audits: watch::Sender<usize>,
+}
+
+pub(crate) struct PendingViewAudit(watch::Sender<usize>);
+
+impl Drop for PendingViewAudit {
+    fn drop(&mut self) {
+        self.0.send_modify(|pending| *pending -= 1);
+    }
 }
 
 pub(crate) fn corrupt(column: &'static str) -> sqlx::Error {
@@ -123,7 +132,7 @@ impl SqliteStore {
         let sessions = SessionCache::default();
         let writer = Writer::start(writer, writing, group_commit, AfterCommit { changes: changes.clone(), change_deliveries: change_deliveries.clone(), sessions: sessions.clone(), visitor_access: visitor_access.clone() });
         tokio::spawn(checkpoint_while(checkpointer, writer.log_keeper()));
-        let store = SqliteStore { readers, writer, changes, change_deliveries, document_body_reads: Arc::default(), sessions, attendance: AttendanceCache::default(), visitor_access, purge_rounds: watch::Sender::new(i64::MIN) };
+        let store = SqliteStore { readers, writer, changes, change_deliveries, document_body_reads: Arc::default(), sessions, attendance: AttendanceCache::default(), visitor_access, purge_rounds: watch::Sender::new(i64::MIN), pending_view_audits: watch::Sender::default() };
         store.finish_closures().await?;
         store.carry_over_display_names().await?;
         Ok(store)
@@ -191,6 +200,15 @@ impl SqliteStore {
 
     pub(crate) fn finish_purge_round(&self, as_of_ms: i64) {
         self.purge_rounds.send_replace(as_of_ms);
+    }
+
+    pub fn watch_pending_view_audits(&self) -> watch::Receiver<usize> {
+        self.pending_view_audits.subscribe()
+    }
+
+    pub(crate) fn begin_view_audit(&self) -> PendingViewAudit {
+        self.pending_view_audits.send_modify(|pending| *pending += 1);
+        PendingViewAudit(self.pending_view_audits.clone())
     }
 
     pub async fn purge_expired(&self, now: i64) -> Result<(), sqlx::Error> {

@@ -23,6 +23,8 @@ use crate::shared_data::{
 };
 use crate::symbols::{Directory, SymbolDirectory};
 
+const HANG_LIMIT: Duration = Duration::from_secs(60);
+
 fn kst(year: i32, month: u8, day: u8, h: u32, m: u32, s: u32) -> KstTime {
     KstTime::from_kst_civil(KstDate::new(year, month, day).unwrap(), TimeOfDay::hms(h, m, s).unwrap())
 }
@@ -91,6 +93,26 @@ fn next_whale_snapshot(outbox: &Outbox) -> Option<(Vec<crate::api::WhaleEvent>, 
     last
 }
 
+async fn next_full_round(source: &WhaleSourceHandle, hub: &HubHandle) {
+    let mut rounds = source.watch_rounds();
+    let after_the_running_one = *rounds.borrow() + 2;
+    let finished = rounds.wait_for(|finished| *finished >= after_the_running_one);
+    tokio::time::timeout(HANG_LIMIT, finished).await.expect("고래 로그 폴링이 끝나지 않았다").expect("고래 로그 폴링이 멈췄다");
+    hub.ping().await;
+}
+
+async fn pushed_whale_snapshot(outbox: &Outbox) -> (Vec<crate::api::WhaleEvent>, Vec<crate::api::WhaleStockSummary>, u32) {
+    let pushed = async {
+        loop {
+            outbox.notified().await;
+            if let Some(snapshot) = next_whale_snapshot(outbox) {
+                return snapshot;
+            }
+        }
+    };
+    tokio::time::timeout(HANG_LIMIT, pushed).await.expect("고래 스냅숏이 오지 않았다")
+}
+
 #[test]
 fn observation_day_keeps_previous_day_before_0745_and_switches_at_0745() {
     assert_eq!(whale_observation_day(kst(2026, 12, 3, 0, 0, 0)), KstDate::new(2026, 12, 2).unwrap());
@@ -133,17 +155,11 @@ async fn restores_multi_key_collector_logs_on_start_and_tails_incrementally_with
     w1.append_one(&log_record(2, kst(2026, 12, 3, 9, 5, 1).unix() * 1_000, 32_701, "035420", WhaleLogSide::Buy, 250_000, 100)).unwrap();
     w2.append_one(&log_record(2, kst(2026, 12, 3, 9, 5, 2).unix() * 1_000, 32_701, "035420", WhaleLogSide::Buy, 250_000, 100)).unwrap();
 
+    next_full_round(&handle, &hub).await;
     let mut received_ticks = Vec::new();
-    for _ in 0..50 {
-        tokio::time::sleep(Duration::from_millis(15)).await;
-        hub.ping().await;
-        for msg in outbox.take(false).messages {
-            if let ServerMessage::WhaleTick { event, .. } = msg {
-                received_ticks.push(event);
-            }
-        }
-        if !received_ticks.is_empty() {
-            break;
+    for msg in outbox.take(false).messages {
+        if let ServerMessage::WhaleTick { event, .. } = msg {
+            received_ticks.push(event);
         }
     }
     assert_eq!(received_ticks.len(), 1);
@@ -204,15 +220,8 @@ async fn local_fallback_persists_signed_trades_restores_after_restart_and_promot
         ])
         .unwrap();
 
-    let mut promoted_snapshot = None;
-    for _ in 0..50 {
-        tokio::time::sleep(Duration::from_millis(15)).await;
-        hub2.ping().await;
-        if let Some(snap) = next_whale_snapshot(&outbox) {
-            promoted_snapshot = Some(snap);
-            break;
-        }
-    }
+    next_full_round(&handle2, &hub2).await;
+    let promoted_snapshot = next_whale_snapshot(&outbox);
     let (promoted_events, promoted_summaries, _) = promoted_snapshot.expect("promoted collector snapshot");
     assert_eq!(promoted_events.len(), 2);
     let samsung = promoted_summaries.iter().find(|s| s.symbol.0 == "005930").unwrap();
@@ -299,23 +308,14 @@ async fn quiet_period_with_alive_heartbeats_does_not_demote_collector_while_link
         clock.jump(30);
         let at = clock.now();
         append_link_line(&shared_dir, day, "k1", at, FlowLinkEvent::Alive);
-        tokio::time::sleep(Duration::from_millis(25)).await;
-        hub.ping().await;
+        next_full_round(&handle, &hub).await;
         assert!(next_whale_snapshot(&outbox).is_none(), "quiet closing auction step {step} must not demote");
     }
 
     let down_at = clock.now();
     append_link_line(&shared_dir, day, "k1", down_at, FlowLinkEvent::Down);
-    let mut demoted = false;
-    for _ in 0..50 {
-        tokio::time::sleep(Duration::from_millis(15)).await;
-        hub.ping().await;
-        if next_whale_snapshot(&outbox).is_some() {
-            demoted = true;
-            break;
-        }
-    }
-    assert!(demoted);
+    next_full_round(&handle, &hub).await;
+    assert!(next_whale_snapshot(&outbox).is_some());
 
     event_tx
         .send(StreamEvent::Tick { tick: stock_tick("000660", 15, 25, 0, 200_000, 200, Some(TradeSide::Sell)), received_at: down_at })
@@ -328,41 +328,19 @@ async fn quiet_period_with_alive_heartbeats_does_not_demote_collector_while_link
     let live_at = down_at.plus_secs(2);
     clock.jump(2);
     w1.append_one(&log_record(2, live_at.unix() * 1_000, 55_502, "035420", WhaleLogSide::Buy, 250_000, 100)).unwrap();
-    let mut tailed_while_down = false;
-    for _ in 0..50 {
-        tokio::time::sleep(Duration::from_millis(15)).await;
-        hub.ping().await;
-        if outbox.take(false).messages.iter().any(|m| matches!(m, ServerMessage::WhaleTick { event, .. } if event.symbol.0 == "035420")) {
-            tailed_while_down = true;
-            break;
-        }
-    }
+    next_full_round(&handle, &hub).await;
+    let tailed_while_down = outbox.take(false).messages.iter().any(|m| matches!(m, ServerMessage::WhaleTick { event, .. } if event.symbol.0 == "035420"));
     assert!(tailed_while_down);
     append_link_line(&shared_dir, day, "k1", live_at, FlowLinkEvent::Live);
-    let mut repromoted = None;
-    for _ in 0..50 {
-        tokio::time::sleep(Duration::from_millis(15)).await;
-        hub.ping().await;
-        if let Some(snap) = next_whale_snapshot(&outbox) {
-            repromoted = Some(snap);
-            break;
-        }
-    }
+    next_full_round(&handle, &hub).await;
+    let repromoted = next_whale_snapshot(&outbox);
     let (events, summaries, _) = repromoted.expect("repromoted snapshot");
     assert_eq!(events.len(), 3);
     assert_eq!(summaries.len(), 3);
 
     clock.jump(95);
-    let mut stale_demoted = false;
-    for _ in 0..50 {
-        tokio::time::sleep(Duration::from_millis(15)).await;
-        hub.ping().await;
-        if next_whale_snapshot(&outbox).is_some() {
-            stale_demoted = true;
-            break;
-        }
-    }
-    assert!(stale_demoted);
+    next_full_round(&handle, &hub).await;
+    assert!(next_whale_snapshot(&outbox).is_some());
 
     let _ = stop_tx.send(true);
     handle.finish().await;
@@ -411,14 +389,8 @@ async fn rollover_tick_persists_d2_local_trade_without_losing_it() {
         .unwrap();
     hub.ping().await;
 
-    let mut persisted = Vec::new();
-    for _ in 0..50 {
-        tokio::time::sleep(Duration::from_millis(20)).await;
-        persisted = read_whale_log_file(&local_whale_log_path(&local_dir, "20261203")).unwrap();
-        if !persisted.is_empty() {
-            break;
-        }
-    }
+    next_full_round(&handle, &hub).await;
+    let persisted = read_whale_log_file(&local_whale_log_path(&local_dir, "20261203")).unwrap();
     assert_eq!(persisted.len(), 1);
     assert_eq!(persisted[0].symbol, "000660");
 
@@ -450,17 +422,8 @@ async fn double_rollover_and_stale_day_batch_do_not_duplicate_or_pollute_new_day
     let _ = outbox.take(false);
 
     clock.jump(1);
-    let mut rolled_day2 = None;
-    for _ in 0..50 {
-        tokio::time::sleep(Duration::from_millis(15)).await;
-        hub.ping().await;
-        if let Some(snap) = next_whale_snapshot(&outbox)
-            && !snap.0.is_empty()
-        {
-            rolled_day2 = Some(snap);
-            break;
-        }
-    }
+    next_full_round(&handle, &hub).await;
+    let rolled_day2 = next_whale_snapshot(&outbox);
     assert_eq!(rolled_day2.expect("tick rollover loaded day2").0.len(), 1);
 
     hub.daily_reset();
@@ -474,8 +437,7 @@ async fn double_rollover_and_stale_day_batch_do_not_duplicate_or_pollute_new_day
         true,
         true,
     );
-    tokio::time::sleep(Duration::from_millis(50)).await;
-    hub.ping().await;
+    next_full_round(&handle, &hub).await;
 
     let check_outbox = Outbox::new();
     let check_conn = hub.connect(check_outbox.clone());
@@ -516,16 +478,8 @@ async fn watched_count_excludes_indices_reports_premarket_collector_and_updates_
         SymbolInfo { symbol: Symbol::Stock(StockCode::parse("000660").unwrap()), name: "SK하이닉스".into(), kind: SymbolKind::Common, market: Market::Kospi, nxt_enabled: true },
     ]));
 
-    let mut after_count = None;
-    for _ in 0..40 {
-        tokio::time::sleep(Duration::from_millis(50)).await;
-        hub.ping().await;
-        if let Some((_, _, count)) = next_whale_snapshot(&outbox) {
-            after_count = Some(count);
-            break;
-        }
-    }
-    assert_eq!(after_count, Some(2));
+    let (_, _, after_count) = pushed_whale_snapshot(&outbox).await;
+    assert_eq!(after_count, 2);
 
     let _ = stop_tx.send(true);
     handle.finish().await;
@@ -554,16 +508,8 @@ async fn local_mode_watched_count_excludes_market_indices_and_pushes_snapshot_on
         SymbolInfo { symbol: s2, name: "SK하이닉스".into(), kind: SymbolKind::Common, market: Market::Kospi, nxt_enabled: true },
     ]));
 
-    let mut updated_count = None;
-    for _ in 0..40 {
-        tokio::time::sleep(Duration::from_millis(50)).await;
-        hub.ping().await;
-        if let Some((_, _, count)) = next_whale_snapshot(&outbox) {
-            updated_count = Some(count);
-            break;
-        }
-    }
-    assert_eq!(updated_count, Some(2));
+    let (_, _, updated_count) = pushed_whale_snapshot(&outbox).await;
+    assert_eq!(updated_count, 2);
 }
 
 #[tokio::test]
@@ -621,15 +567,8 @@ async fn rolls_over_at_0745_clears_board_broadcasts_empty_snapshot_and_prunes_ol
     assert_eq!(summaries.len(), 1);
 
     clock.jump(1);
-    let mut cleared_snapshot = None;
-    for _ in 0..50 {
-        tokio::time::sleep(Duration::from_millis(15)).await;
-        hub.ping().await;
-        if let Some(snap) = next_whale_snapshot(&outbox) {
-            cleared_snapshot = Some(snap);
-            break;
-        }
-    }
+    next_full_round(&handle, &hub).await;
+    let cleared_snapshot = next_whale_snapshot(&outbox);
     let (after_events, after_summaries, _) = cleared_snapshot.expect("empty snapshot after 07:45 rollover");
     assert!(after_events.is_empty());
     assert!(after_summaries.is_empty());
@@ -693,17 +632,8 @@ async fn daily_reset_switches_collector_tailer_to_new_observation_day() {
         .append_one(&log_record(1, kst(2026, 12, 3, 9, 0, 5).unix() * 1_000, 32_405, "000660", WhaleLogSide::Sell, 200_000, 200))
         .unwrap();
 
-    let mut day2_snapshot = None;
-    for _ in 0..50 {
-        tokio::time::sleep(Duration::from_millis(15)).await;
-        hub.ping().await;
-        if let Some(snap) = next_whale_snapshot(&outbox)
-            && !snap.0.is_empty()
-        {
-            day2_snapshot = Some(snap);
-            break;
-        }
-    }
+    next_full_round(&handle, &hub).await;
+    let day2_snapshot = next_whale_snapshot(&outbox);
     let (day2_events, _, _) = day2_snapshot.expect("day 2 collector snapshot");
     assert_eq!(day2_events.len(), 1);
     assert_eq!(day2_events[0].symbol.0, "000660");
