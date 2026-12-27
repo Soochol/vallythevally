@@ -1,6 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, expect, test, vi } from "vitest";
 import { usePersistStore } from "../../stores/persist";
+import { onlyDrawingRequests } from "../../test/drawingFetch";
 import { useSelectionStore } from "../../stores/selection";
 import { windowId } from "../../layout/kinds";
 import { hline } from "./tools/hline";
@@ -37,7 +38,7 @@ function setup(fetcher: typeof fetch, values: Record<string, string> = {}, reada
   vi.stubGlobal("navigator", { locks: { request: (_name: string, work: () => unknown) => Promise.resolve().then(work) } });
   vi.stubGlobal("window", new EventTarget());
   vi.stubGlobal("document", new EventTarget());
-  vi.stubGlobal("fetch", fetcher);
+  vi.stubGlobal("fetch", onlyDrawingRequests(fetcher));
   usePersistStore.getState().setPhase({ kind: "ready" });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
   return { client, sync: new DrawingSync(client, layout.receipt), layout };
