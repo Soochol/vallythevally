@@ -20,6 +20,7 @@ const MINUTE_TF_IN_STRATEGY: &str = "분봉 `tf`는 차트 지표에서만 씁�
 struct Fail;
 
 type Check<T> = Result<T, Fail>;
+type ExpansionKey = (usize, bool, Vec<Value>, u64, Option<Feed>);
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 enum Value {
@@ -150,7 +151,7 @@ struct Checker<'m> {
     strategy_span: Option<Span>,
     period_span: Option<Span>,
     globals_version: u64,
-    expansions: HashMap<(usize, bool, Vec<Value>, u64, Option<Feed>), Value>,
+    expansions: HashMap<ExpansionKey, Value>,
     in_bars: bool,
     block_depth: usize,
     unrolled: usize,
