@@ -21,6 +21,18 @@ function splitNewest(fromDayNum: number, toDayNum: number, maxDays: number): Dat
   return out;
 }
 
+export function dateInRange(day: string, range: DateRange): boolean {
+  return day >= range.from && day <= range.to;
+}
+
+export function expandRange(prev: DateRange | null, next: DateRange): DateRange {
+  if (!prev) return next;
+  return {
+    from: prev.from < next.from ? prev.from : next.from,
+    to: prev.to > next.to ? prev.to : next.to,
+  };
+}
+
 export function missingRanges(need: DateRange, have: DateRange | null): DateRange[] {
   return missingFromRanges(need, have ? [have] : []);
 }

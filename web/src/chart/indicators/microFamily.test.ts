@@ -18,12 +18,12 @@ import type { ThemeTokens } from "../theme";
 import {
   applyLiveProgramToPoints,
   applyLiveTradeToPoints,
-  bucketStartSec,
   classifyTickTier,
   formatMillionWon,
   formatSharePct,
   MicroIndicatorController,
 } from "./microFamily";
+import { bucketStartSec } from "./microSeries";
 import { validateNonTechnicalSpec } from "./validate";
 
 const TOKENS = {

@@ -5,7 +5,7 @@ import type { Period } from "../../api/generated/Period";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { kstDay } from "../../lib/kst";
 import type { ForeignBrokerFlowSpec } from "./kinds";
-import { bucketStartSec } from "./microFamily";
+import { bucketStartSec } from "./microSeries";
 import type { Point } from "./protocol";
 
 export type ForeignBrokerSource = "auto" | "fid261" | "top5";

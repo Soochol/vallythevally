@@ -10,7 +10,7 @@ import { withReadRetry } from "../../api/retry";
 import { isIndexCode } from "../../lib/symbol";
 import { kstDateOf } from "../barJump";
 import { earliestHistoryDay } from "../../session/sharedLimits";
-import { type DateRange, mergeRanges, missingUnchunked } from "../quotes/coverage";
+import { type DateRange, expandRange, mergeRanges, missingUnchunked } from "../quotes/coverage";
 import type { IndicatorConfig } from "../settings";
 import { type ThemeTokens } from "../theme";
 import { isIntraday } from "../../lib/time";
@@ -62,14 +62,6 @@ export interface InvestorFamilyHost {
   tokens(): ThemeTokens;
   configs(): readonly IndicatorConfig[];
   onInvestorChanged(): void;
-}
-
-function expandNeed(prev: DateRange | null, next: DateRange): DateRange {
-  if (!prev) return next;
-  return {
-    from: prev.from < next.from ? prev.from : next.from,
-    to: prev.to > next.to ? prev.to : next.to,
-  };
 }
 
 interface SeriesCacheEntry {
@@ -159,7 +151,7 @@ export class InvestorFlowController {
     const fromDate = kstDateOf(first.t);
     const toDate = bucketInclusiveEndDate(last.t, this.target.period);
     const range: DateRange = fromDate <= toDate ? { from: fromDate, to: toDate } : { from: toDate, to: fromDate };
-    this.need = expandNeed(this.need, range);
+    this.need = expandRange(this.need, range);
     this.pump(this.target.symbol);
   }
 
