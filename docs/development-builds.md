@@ -100,6 +100,25 @@ python3 scripts/dev.py cargo test -p server --test integration -- --ignored a_sc
 python3 scripts/dev.py cargo test -p server --test integration -- --ignored sector_rrg_44_series_computes_under_one_millisecond --nocapture
 ```
 
+### 재고 비교하기
+
+[`scripts/perf.py`](../scripts/perf.py)가 화면과 서버의 성능을 재고 기록한다. 항목과 목표는 같은 파일의 `PROBES`에 있다.
+
+```sh
+python3 scripts/perf.py run
+python3 scripts/perf.py run chart-zoom journal
+python3 scripts/perf.py report
+python3 scripts/perf.py compare origin/main HEAD chart-zoom
+python3 scripts/perf.py profile chart-zoom-bars5000
+```
+
+- 항목은 이름이나 앞부분으로 고른다. 비우면 전부 잰다.
+- 1분 부하가 코어 수의 4분의 1을 넘으면 재지 않고 종료 코드 75로 끝난다. `--ignore-load`를 주면 잰다. 측정은 한 번에 하나만 돈다.
+- `run`의 기록은 `~/.local/state/vallythevally/perf/history.jsonl`(`VALLY_PERF_STATE_DIR`로 바꾼다)에 쌓인다. 서로 다른 때에 잰 값은 PC 상태에 따라 달라지므로 `report`의 "느려짐 의심"은 `compare`로 확인한다.
+- 짧은 Rust 항목은 다섯 번, 화면 항목은 한 번의 실행 안에서 여러 번 재고 가운데 값을 쓴다.
+- `compare`는 두 커밋을 `target/perf/`에 꺼내 A-B-B-A 순서로 번갈아 잰다. 10% 이상 달라지고, 같은 커밋끼리의 차이보다 크고, 80% 이상이 같은 방향일 때만 "빨라짐"이나 "느려짐"으로 판정한다. 커밋하지 않은 변경은 들어가지 않는다.
+- Rust 항목은 dev 프로필로 재므로 운영보다 느리다. 전후 비교에만 쓴다.
+
 ## 개발 프로필 디버그 정보
 
 개발·시험 빌드는 워크스페이스 크레이트에 줄 번호 정보만 남기고(`[profile.dev]`의 `debug = "line-tables-only"`), 외부 의존성에는 디버그 정보를 넣지 않는다(`[profile.dev.package."*"]`의 `debug = false`). worktree마다 쌓이는 `target`의 크기와 시험 실행 파일 링크 시간을 줄이려는 설정이다. 패닉 메시지와 backtrace는 워크스페이스 코드의 파일·줄 번호를 그대로 보여 준다. 디버거로 지역 변수를 볼 수 없고, 의존성 크레이트에서 컴파일된 코드에는 줄 정보가 없다. 배포용 release 프로필에는 적용되지 않는다.

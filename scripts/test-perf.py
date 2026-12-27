@@ -1,0 +1,177 @@
+import contextlib
+import importlib.util
+import io
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+
+ROOT = Path(__file__).resolve().parent.parent
+SPEC = importlib.util.spec_from_file_location("perf", ROOT / "scripts/perf.py")
+perf = importlib.util.module_from_spec(SPEC)
+sys.modules["perf"] = perf
+SPEC.loader.exec_module(perf)
+
+
+def record(**values):
+    return {"commit": "c", "values": {name.replace("_", "-"): value for name, value in values.items()}}
+
+
+def series(*values):
+    return perf.standings([record(journal=value) for value in values])[0]
+
+
+class ReadTests(unittest.TestCase):
+    def test_each_probe_reads_its_own_output(self):
+        self.assertEqual(perf.SCREEN.read('noise\nPERF_SCREEN {"id":"open-chart","arms":[[3,1,2]]}\n'), {"open-chart": 2})
+        self.assertEqual(perf.read_scrub('{"status":"passed"}\n{"bars":500,"pointerMoveToPaintedFrameMs":{"median":21.5}}'), {"indicator-scrub": 21.5})
+        self.assertEqual(perf.read_feed('MEASURE_SEGMENTS {"label":"한가함 호가 → 호가 창","t1ToT6":{"p50":9.6}}\nMEASURE_SEGMENTS {"label":"다른 구간","t1ToT6":{"p50":1}}'), {"feed-book": 9.6})
+        self.assertEqual(perf.read_script("식 32개, 종목 2500개 × 봉 2,500개: 전체 계산 1.5s(종목당 738.318µs, 마디 80000)"), {"script-market": 1500})
+        self.assertEqual(perf.read_script("전체 계산 845.5ms(종목당"), {"script-market": 845.5})
+
+    def test_rust_outputs_are_read(self):
+        outputs = {
+            "history-143d": "   1sym 143d: v2=10.64ms (min=10.31ms max=11.63ms)\n4330sym   1d: v2=154.14ms (min=1ms max=2ms)",
+            "journal": "journal-core 200 fills x 390 bars: 7.58ms",
+            "hub-tick": "연결 5000개(연결당 구독 20개): RSS 1 KiB → 2 KiB, 연결당 약 12031 B\n틱 200000개 수신: 틱당 1605 ns\n묶음 50번, 전달 프레임 5000000개: 묶음당 80.13 ms, 전달 프레임당 801 ns",
+        }
+        expected = {
+            "history-143d": {"history-143d": 10.64, "history-market-day": 154.14},
+            "journal": {"journal": 7.58},
+            "hub-tick": {"hub-connection": 12031, "hub-tick": 1605, "hub-flush": 80.13},
+        }
+        for item, output in outputs.items():
+            probe = next(probe for probe in perf.PROBES if any(entry.id == item for entry in probe.items))
+            self.assertEqual(probe.read(output), expected[item])
+
+    def test_first_load_counts_each_static_import_once(self):
+        chunks = [
+            {"file": "main.js", "name": "main", "entry": True, "gzipBytes": 1024, "imports": ["app.js", "vendor.js"]},
+            {"file": "app.js", "name": "app", "entry": False, "gzipBytes": 2048, "imports": ["vendor.js"]},
+            {"file": "vendor.js", "name": "vendor", "entry": False, "gzipBytes": 1024, "imports": []},
+            {"file": "lazy.js", "name": "lazy", "entry": False, "gzipBytes": 9999, "imports": []},
+        ]
+        self.assertEqual(perf.first_load_kb(chunks, "main"), 4)
+        with self.assertRaisesRegex(ValueError, "진입"):
+            perf.first_load_kb(chunks, "vault")
+
+    def test_a_run_that_measured_nothing_fails_even_with_exit_code_zero(self):
+        probe = next(probe for probe in perf.PROBES if probe.items[0].id == "journal")
+        with patch.object(perf, "execute", return_value=(0, "test result: ok. 0 passed")):
+            with self.assertRaisesRegex(ValueError, "journal"):
+                perf.measure(probe, ["journal"], ROOT)
+
+    def test_a_short_probe_records_the_middle_of_its_repeats(self):
+        probe = next(probe for probe in perf.PROBES if probe.items[0].id == "journal")
+        with patch.object(perf, "measure", side_effect=[{"journal": value} for value in (12, 5, 6, 5, 20)]):
+            self.assertEqual(perf.measure_middle(probe, ["journal"], ROOT), {"journal": 6})
+
+    def test_item_names_and_prefixes_select_items(self):
+        self.assertEqual(perf.choose([]), list(perf.ITEMS))
+        self.assertEqual(perf.choose(["chart-zoom-bars500"]), ["chart-zoom-bars500"])
+        self.assertEqual(perf.choose(["chart-zoom", "journal"]), ["chart-zoom-bars500", "chart-zoom-bars5000", "chart-zoom-windows8", "journal"])
+        with self.assertRaisesRegex(ValueError, "없는것"):
+            perf.choose(["없는것"])
+
+
+class StandingTests(unittest.TestCase):
+    def test_a_clear_slowdown_is_suspected(self):
+        self.assertTrue(series(10, 10.1, 9.9, 12).suspected)
+
+    def test_usual_wobble_or_a_short_history_is_not_suspected(self):
+        self.assertFalse(series(8, 12, 9, 11, 12.5).suspected)
+        self.assertFalse(series(10, 10.1, 9.9, 10.8).suspected)
+        self.assertFalse(series(10, 10, 20).suspected)
+
+    def test_farthest_from_target_comes_first_and_missing_items_are_left_out(self):
+        rows = perf.standings([record(first_load=800, journal=2 * perf.ITEMS["journal"].target, chart_drag_bars500=3 * perf.ITEMS["chart-drag-bars500"].target, open_chart=0.5 * perf.ITEMS["open-chart"].target)])
+        self.assertEqual([row.item.id for row in rows], ["chart-drag-bars500", "journal", "open-chart", "first-load"])
+
+    def test_best_is_the_fastest_ever(self):
+        row = series(5, *[10] * 20)
+        self.assertEqual((row.latest, row.best), (10, 5))
+
+
+class JudgeTests(unittest.TestCase):
+    def test_a_consistent_change_over_ten_percent_is_a_verdict(self):
+        self.assertEqual(perf.judge([[10] * 5, [8] * 5, [8] * 5, [10] * 5]).kind, "빨라짐")
+        self.assertEqual(perf.judge([[8] * 5, [10] * 5, [10] * 5, [8] * 5]).kind, "느려짐")
+
+    def test_a_small_change_is_not_a_verdict(self):
+        self.assertEqual(perf.judge([[10] * 5, [9.2] * 5, [9.2] * 5, [10] * 5]).kind, "차이를 확인하지 못함")
+
+    def test_a_change_within_the_gap_between_equal_builds_is_not_a_verdict(self):
+        verdict = perf.judge([[12] * 5, [9] * 5, [9] * 5, [9] * 5])
+        self.assertGreater(verdict.noise, verdict.saved)
+        self.assertEqual(verdict.kind, "차이를 확인하지 못함")
+
+    def test_rounds_that_disagree_are_not_a_verdict(self):
+        after = [8, 8, 8, 12, 12]
+        self.assertEqual(perf.judge([[10] * 5, after, after, [10] * 5]).kind, "차이를 확인하지 못함")
+
+    def test_no_rounds_is_an_error(self):
+        with self.assertRaisesRegex(ValueError, "측정값"):
+            perf.judge([[], [], [], []])
+
+
+class CommandTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.state = Path(temporary.name)
+        environment = patch.dict(os.environ, {"VALLY_PERF_STATE_DIR": str(self.state)})
+        environment.start()
+        self.addCleanup(environment.stop)
+
+    def call(self, *arguments):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+            code = perf.main(arguments)
+        return code, output.getvalue()
+
+    def test_a_busy_computer_is_not_measured_unless_asked(self):
+        with patch.object(perf, "is_busy", return_value=True), patch.object(perf, "run") as run:
+            self.assertEqual(self.call("run")[0], perf.BUSY_EXIT)
+            run.assert_not_called()
+            self.assertEqual(self.call("run", "--ignore-load")[0], 0)
+            run.assert_called_once()
+
+    def test_one_failed_probe_keeps_the_values_of_the_others(self):
+        def measured(probe, items, root):
+            if "journal" in items:
+                raise ValueError("journal을 재지 못했습니다")
+            return {item: 700 for item in items}
+        with patch.object(perf, "is_busy", return_value=False), patch.object(perf, "prepare"), patch.object(perf, "measure", side_effect=measured):
+            with self.assertRaisesRegex(ValueError, "journal"):
+                self.call("run", "journal", "script-market")
+        self.assertEqual([entry["values"] for entry in perf.load_history(self.state)], [{"script-market": 700}])
+        self.assertIn("script-market", self.call("report")[1])
+
+    def test_two_measurements_do_not_overlap(self):
+        with perf.alone(self.state):
+            with self.assertRaisesRegex(ValueError, "다른 성능 측정"):
+                self.call("run")
+
+    def test_comparison_alternates_the_two_commits(self):
+        seen = []
+        values = {"old": 10, "new": 8}
+        probe = next(probe for probe in perf.PROBES if probe.items[0].id == "journal")
+        def measured(probe, items, root):
+            seen.append(root)
+            return {"journal": values[root]}
+        with patch.object(perf, "prepare"), patch.object(perf, "measure", side_effect=measured):
+            arms = perf.compare_probe(probe, ["journal"], "old", "new")
+        self.assertEqual(seen, ["old", "new", "new", "old"] * perf.ALTERNATING_ROUNDS)
+        self.assertEqual(perf.judge(arms["journal"]).kind, "빨라짐")
+
+    def test_only_chart_actions_have_a_profile(self):
+        with patch.object(perf, "is_busy", return_value=False), self.assertRaisesRegex(ValueError, "차트 동작"):
+            self.call("profile", "journal")
+
+
+if __name__ == "__main__":
+    unittest.main()
