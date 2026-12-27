@@ -6,7 +6,7 @@ import time
 import dev
 
 
-RUNNING_SLOTS = 2
+RUNNING_SLOTS = 1
 POLL_SECONDS = 1
 
 
