@@ -78,16 +78,6 @@ why = "App.tsx가 이 부품을 바로 불러와, 호가 복기를 시작해야 
 try = "재생 엔진 코드를 복기를 시작할 때 따로 받는다."
 
 [[zone.app-first-load.candidate]]
-where = "web/src/features/workspace/windowKindViews.tsx#WINDOW_KIND_VIEWS"
-why = "스크리너 창만 바로 불러오는 방식이라, 시장 화면만 여는 사람도 스크리너의 결과 표와 조건 편집 코드를 첫 묶음으로 받는다."
-try = "스크리너도 다른 창처럼 창을 열 때 코드를 받게 한다."
-
-[[zone.app-first-load.candidate]]
-where = "web/src/features/drawings/DrawingToolbar.tsx#DrawingToolbar"
-why = "App.tsx가 바로 불러와, 차트가 없는 첫 화면에서도 그리기 면과 도구 코드를 함께 받는다."
-try = "작업 화면을 열 때 도구 줄 코드를 받는다."
-
-[[zone.app-first-load.candidate]]
 where = "web/src/features/coach/CoachTour.tsx#CoachTourHost"
 why = "안내를 띄우지 않는 사람도 안내 코드를 앱을 열 때마다 첫 묶음으로 받는다."
 try = "안내를 띄울 때 코드를 받는다."

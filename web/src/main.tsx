@@ -17,7 +17,7 @@ import { FORMER_HOME_PATH, pageOfPath, pathOfPage } from "./features/page-rail/p
 import { COLLECTOR_PATH, SOLO_PATHS, type SoloPath, STAGE_PATHS, UNKNOWN_PATH } from "./features/page-rail/routePaths";
 import { installBrowserContextMenuGuard } from "./features/shell/browserContextMenu";
 import { ShellErrorBoundary } from "./features/shell/ShellErrorBoundary";
-import { WINDOW_KIND_VIEWS } from "./features/workspace/windowKindViews";
+import { preloadChartDesk } from "./features/workspace/deferredDesk";
 import { initJournalHistoryCacheLifecycle } from "./journal/historyCache";
 import { DESKTOP_QUERY } from "./lib/media";
 import { boot } from "./persist/boot";
@@ -32,7 +32,7 @@ const LoginScreen = lazy(() => import("./features/email-login/LoginScreen").then
 const CollectorPage = lazy(() => import("./features/collector-board/CollectorPage").then((module) => ({ default: module.CollectorPage })));
 
 installAppApiSession(scriptCompiles);
-if (pageOfPath(location.pathname) === "workspace" && matchMedia(DESKTOP_QUERY).matches) WINDOW_KIND_VIEWS.chart.content.preload();
+if (pageOfPath(location.pathname) === "workspace" && matchMedia(DESKTOP_QUERY).matches) preloadChartDesk();
 
 const queryClient = new QueryClient({
   defaultOptions: {
