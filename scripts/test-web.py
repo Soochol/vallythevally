@@ -747,42 +747,36 @@ class E2eQueueTest(unittest.TestCase):
         process.join(20)
         self.assertEqual(process.exitcode, 0)
 
-    def test_two_runs_start_at_once_and_the_rest_wait_in_arrival_order(self):
-        first, second = self.start("하나"), None
+    def test_one_run_at_a_time_and_the_rest_wait_in_arrival_order(self):
+        first = self.start("하나")
         self.assertEqual(self.event(), ("하나", "시작"))
         second = self.start("둘")
-        self.assertEqual(self.event(), ("둘", "시작"))
+        name, message = self.event()
+        self.assertEqual(name, "둘")
+        self.assertIn("먼저 기다리는 실행 0개", message)
         third = self.start("셋")
         name, message = self.event()
         self.assertEqual(name, "셋")
-        self.assertIn("먼저 기다리는 실행 0개", message)
-        fourth = self.start("넷")
-        name, message = self.event()
-        self.assertEqual(name, "넷")
         self.assertIn("먼저 기다리는 실행 1개", message)
-        self.finish(*second)
-        started = [self.event() for _ in range(3)]
-        self.assertIn(("셋", "시작"), started)
-        self.assertNotIn(("넷", "시작"), started)
         self.finish(*first)
-        while self.event() != ("넷", "시작"):
+        started = [self.event() for _ in range(3)]
+        self.assertIn(("둘", "시작"), started)
+        self.assertNotIn(("셋", "시작"), started)
+        self.finish(*second)
+        while self.event() != ("셋", "시작"):
             pass
         self.finish(*third)
-        self.finish(*fourth)
         self.assertEqual(list((self.root / ".git/e2e-queue").glob("*.ticket")), [])
 
     def test_killed_run_gives_its_place_to_the_next(self):
         first = self.start("하나")
         self.assertEqual(self.event(), ("하나", "시작"))
         second = self.start("둘")
-        self.assertEqual(self.event(), ("둘", "시작"))
-        third = self.start("셋")
-        self.assertEqual(self.event()[0], "셋")
+        self.assertEqual(self.event()[0], "둘")
         first[0].kill()
-        while self.event() != ("셋", "시작"):
+        while self.event() != ("둘", "시작"):
             pass
         self.finish(*second)
-        self.finish(*third)
         self.assertEqual(list((self.root / ".git/e2e-queue").glob("*.ticket")), [])
 
 
