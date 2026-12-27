@@ -1,8 +1,10 @@
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
+use std::sync::Arc;
 
 use crate::ast::{BinaryOp, CompareOp};
 use crate::builtins::{Builtin, SeriesField};
+use crate::fold::Fold;
 use crate::program::Period;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -101,6 +103,18 @@ pub enum Node {
     Call(Builtin, Vec<ExprId>),
     SeriesIn(SeriesField, Feed),
     Read(Feed, ExprId),
+    Held(u32, Option<Feed>),
+    Each(ExprId, Option<Feed>),
+    Prior { start: ExprId, x: ExprId },
+    Fold(Arc<Fold>, Vec<ExprId>),
+    Slot(ExprId, u16),
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Origin {
+    pub init: ExprId,
+    pub end: ExprId,
+    pub held: ExprId,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -134,8 +148,11 @@ pub struct Graph {
     sizes: Vec<u64>,
     consts: Vec<Option<[f64; 3]>>,
     frames: Vec<Frame>,
+    holds: Vec<bool>,
     index: HashMap<Node, ExprId>,
     series_count: usize,
+    held_names: Vec<String>,
+    origins: HashMap<ExprId, Origin>,
 }
 
 #[derive(Debug)]
@@ -183,11 +200,41 @@ impl Graph {
             Node::Number(_) | Node::Bool(_) | Node::Param(_) => Some(Frame::Free),
             Node::Series(_) | Node::Read(..) => Some(Frame::Base),
             Node::SeriesIn(_, feed) => Some(Frame::Read(*feed)),
+            Node::Held(_, feed) | Node::Each(_, feed) => Some(feed.map_or(Frame::Base, Frame::Read)),
             other => match Self::each_child(other).try_fold(Frame::Free, |acc, child| acc.join(self.frames[child.index()]))? {
                 Frame::Free if ty.is_series() => Some(Frame::Base),
                 joined => Some(joined),
             },
         }
+    }
+
+    pub(crate) fn holds(&self, id: ExprId) -> bool {
+        self.holds[id.index()]
+    }
+
+    pub(crate) fn held_name(&self, id: ExprId) -> Option<&str> {
+        match self.node(id) {
+            Node::Held(slot, _) => Some(&self.held_names[*slot as usize]),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn origin(&self, id: ExprId) -> Option<Origin> {
+        self.origins.get(&id).copied()
+    }
+
+    pub(crate) fn origins(&self) -> impl Iterator<Item = Origin> + '_ {
+        self.origins.values().copied()
+    }
+
+    pub(crate) fn remember(&mut self, column: ExprId, init: ExprId, end: ExprId, held: ExprId) {
+        self.origins.entry(column).or_insert(Origin { init, end, held });
+    }
+
+    pub(crate) fn held(&mut self, name: &str, ty: Ty, feed: Option<Feed>) -> Result<ExprId, GraphFull> {
+        let slot = self.held_names.len() as u32;
+        self.held_names.push(name.to_string());
+        self.insert(Node::Held(slot, feed), ty, None, None, 1)
     }
 
     pub fn periods(&self) -> Vec<Period> {
@@ -231,16 +278,21 @@ impl Graph {
 
     pub(crate) fn number(&mut self, value: f64) -> Result<ExprId, GraphFull> {
         let value = if value == 0.0 { 0.0 } else { value };
-        self.insert(Node::Number(value.to_bits()), Ty::Number, Some([value; 3]))
+        self.insert(Node::Number(value.to_bits()), Ty::Number, Some([value; 3]), None, 1)
     }
 
     pub(crate) fn param(&mut self, id: ParamId, bounds: Bounds) -> Result<ExprId, GraphFull> {
-        self.insert(Node::Param(id), Ty::Number, Some([bounds.default, bounds.low, bounds.high]))
+        self.insert(Node::Param(id), Ty::Number, Some([bounds.default, bounds.low, bounds.high]), None, 1)
     }
 
     pub(crate) fn add(&mut self, node: Node, ty: Ty) -> Result<ExprId, GraphFull> {
         let consts = self.fold(&node);
-        self.insert(node, ty, consts)
+        self.insert(node, ty, consts, None, 1)
+    }
+
+    pub(crate) fn add_sized(&mut self, node: Node, ty: Ty, size: u64, weight: usize) -> Result<ExprId, GraphFull> {
+        let consts = self.fold(&node);
+        self.insert(node, ty, consts, Some(size), weight)
     }
 
     fn fold(&self, node: &Node) -> Option<[f64; 3]> {
@@ -304,8 +356,10 @@ impl Graph {
         }
     }
 
-    fn insert(&mut self, node: Node, ty: Ty, consts: Option<[f64; 3]>) -> Result<ExprId, GraphFull> {
+    fn insert(&mut self, node: Node, ty: Ty, consts: Option<[f64; 3]>, size: Option<u64>, weight: usize) -> Result<ExprId, GraphFull> {
         let frame = self.frame_of(&node, ty).unwrap_or(Frame::Base);
+        let holds = matches!(node, Node::Held(..)) || Self::each_child(&node).any(|child| self.holds[child.index()]);
+        let weight = if ty.is_series() && !holds { weight } else { 0 };
         let slot = match self.index.entry(node) {
             Entry::Occupied(held) => return Ok(*held.get()),
             Entry::Vacant(slot) => slot,
@@ -313,10 +367,10 @@ impl Graph {
         if self.nodes.len() >= crate::limits::GRAPH_NODES {
             return Err(GraphFull::Nodes);
         }
-        if ty.is_series() && self.series_count >= crate::limits::SERIES_EXPRS {
+        if weight > 0 && self.series_count + weight > crate::limits::SERIES_EXPRS {
             return Err(GraphFull::Series);
         }
-        let size = Self::each_child(slot.key()).map(|c| self.sizes[c.index()]).fold(1u64, u64::saturating_add);
+        let size = size.unwrap_or_else(|| Self::each_child(slot.key()).map(|c| self.sizes[c.index()]).fold(1u64, u64::saturating_add));
         let id = ExprId(self.nodes.len() as u32);
         self.nodes.push(slot.key().clone());
         slot.insert(id);
@@ -324,31 +378,36 @@ impl Graph {
         self.sizes.push(size);
         self.consts.push(consts);
         self.frames.push(frame);
-        if ty.is_series() {
-            self.series_count += 1;
-        }
+        self.holds.push(holds);
+        self.series_count += weight;
         Ok(id)
     }
 
     pub(crate) fn each_child<'n>(node: &'n Node) -> impl Iterator<Item = ExprId> + 'n {
         let (pair, rest): ([Option<ExprId>; 3], &'n [ExprId]) = match node {
-            Node::Number(_) | Node::Bool(_) | Node::Series(_) | Node::Param(_) | Node::SeriesIn(..) => ([None; 3], &[]),
-            Node::Neg(a) | Node::Not(a) | Node::Read(_, a) => ([Some(*a), None, None], &[]),
+            Node::Number(_) | Node::Bool(_) | Node::Series(_) | Node::Param(_) | Node::SeriesIn(..) | Node::Held(..) => ([None; 3], &[]),
+            Node::Neg(a) | Node::Not(a) | Node::Read(_, a) | Node::Each(a, _) | Node::Slot(a, _) => ([Some(*a), None, None], &[]),
+            Node::Prior { start, x } => ([Some(*start), Some(*x), None], &[]),
             Node::Arith(_, a, b) | Node::Compare(_, a, b) | Node::And(a, b) | Node::Or(a, b) => ([Some(*a), Some(*b), None], &[]),
             Node::Select { test, then, otherwise } => ([Some(*test), Some(*then), Some(*otherwise)], &[]),
-            Node::Call(_, args) => ([None; 3], args.as_slice()),
+            Node::Call(_, args) | Node::Fold(_, args) => ([None; 3], args.as_slice()),
         };
         pair.into_iter().flatten().chain(rest.iter().copied())
     }
 
     pub fn children(&self, node: &Node) -> Vec<ExprId> {
-        match node {
-            Node::Number(_) | Node::Bool(_) | Node::Series(_) | Node::Param(_) | Node::SeriesIn(..) => Vec::new(),
-            Node::Neg(a) | Node::Not(a) | Node::Read(_, a) => vec![*a],
-            Node::Arith(_, a, b) | Node::Compare(_, a, b) | Node::And(a, b) | Node::Or(a, b) => vec![*a, *b],
-            Node::Select { test, then, otherwise } => vec![*test, *then, *otherwise],
-            Node::Call(_, args) => args.clone(),
+        Self::each_child(node).collect()
+    }
+
+    pub(crate) fn with_children(mut node: Node, map: impl Fn(ExprId) -> ExprId) -> Node {
+        match &mut node {
+            Node::Number(_) | Node::Bool(_) | Node::Series(_) | Node::Param(_) | Node::SeriesIn(..) | Node::Held(..) => {}
+            Node::Neg(a) | Node::Not(a) | Node::Read(_, a) | Node::Each(a, _) | Node::Slot(a, _) => *a = map(*a),
+            Node::Arith(_, a, b) | Node::Compare(_, a, b) | Node::And(a, b) | Node::Or(a, b) | Node::Prior { start: a, x: b } => (*a, *b) = (map(*a), map(*b)),
+            Node::Select { test, then, otherwise } => (*test, *then, *otherwise) = (map(*test), map(*then), map(*otherwise)),
+            Node::Call(_, args) | Node::Fold(_, args) => args.iter_mut().for_each(|a| *a = map(*a)),
         }
+        node
     }
 
     pub fn describe(&self, id: ExprId) -> String {
@@ -373,6 +432,14 @@ impl Graph {
                 out.push(')');
             }
             Node::Param(p) => out.push_str(&format!("param#{}", p.0)),
+            Node::Held(slot, _) => out.push_str(&format!("held#{slot}")),
+            Node::Each(a, _) => self.write(*a, out),
+            Node::Prior { start, x } => self.write_call("prior", &[*start, *x], out),
+            Node::Fold(_, args) => self.write_call("fold", args, out),
+            Node::Slot(fold, at) => {
+                self.write(*fold, out);
+                out.push_str(&format!("#{at}"));
+            }
             Node::Neg(a) => {
                 out.push_str("(-");
                 self.write(*a, out);
@@ -396,18 +463,20 @@ impl Graph {
                 self.write(*otherwise, out);
                 out.push(')');
             }
-            Node::Call(builtin, args) => {
-                out.push_str(builtin.name());
-                out.push('(');
-                for (i, arg) in args.iter().enumerate() {
-                    if i > 0 {
-                        out.push_str(", ");
-                    }
-                    self.write(*arg, out);
-                }
-                out.push(')');
-            }
+            Node::Call(builtin, args) => self.write_call(builtin.name(), args, out),
         }
+    }
+
+    fn write_call(&self, name: &str, args: &[ExprId], out: &mut String) {
+        out.push_str(name);
+        out.push('(');
+        for (i, arg) in args.iter().enumerate() {
+            if i > 0 {
+                out.push_str(", ");
+            }
+            self.write(*arg, out);
+        }
+        out.push(')');
     }
 
     fn write_binary(&self, symbol: &str, a: ExprId, b: ExprId, out: &mut String) {

@@ -94,6 +94,7 @@ enum State {
     Tally(k::Tally),
     Since(k::Since),
     Running(k::Running),
+    Fold { held: Vec<f64>, registers: Vec<f64> },
     Study(k::Study, [Option<ExprId>; 2]),
 }
 
@@ -122,6 +123,7 @@ struct Tape {
     days: Option<Vec<u32>>,
     extras: Vec<(Extra, Vec<f64>)>,
     columns: Vec<Vec<f64>>,
+    wide: Vec<(usize, usize)>,
     last_t: Option<f64>,
 }
 
@@ -255,6 +257,9 @@ impl Track {
         let t = self.tape.len();
         self.tape.push_next(bar)?;
         for cell in &mut self.cells {
+            if script.carry(&mut self.tape, cell.id, t, &mut cell.state) {
+                continue;
+            }
             let v = script.step(&self.tape, below, cell.id, t, &mut cell.state, &mut cell.fast, &mut cell.slow);
             self.tape.columns[cell.id.index()].push(v);
         }
@@ -267,6 +272,9 @@ impl Track {
         self.tape.push_next(bar)?;
         for cell in &mut self.cells {
             let mut state = cell.state.clone();
+            if script.carry(&mut self.tape, cell.id, t, &mut state) {
+                continue;
+            }
             let v = script.step(&self.tape, below, cell.id, t, &mut state, &mut cell.fast, &mut cell.slow);
             self.tape.columns[cell.id.index()].push(v);
         }
@@ -407,8 +415,9 @@ impl Tape {
         for (_, column) in &mut self.extras {
             column.truncate(len);
         }
-        for column in &mut self.columns {
-            column.truncate(len);
+        for (at, column) in self.columns.iter_mut().enumerate() {
+            let width = self.wide.iter().find(|(wide, _)| *wide == at).map_or(1, |&(_, width)| width);
+            column.truncate(len * width);
         }
     }
 
@@ -477,7 +486,11 @@ impl Script {
             _ => None,
         });
         let extras = clocked.then_some(Extra::Start).into_iter().chain(materials).map(|held| (held, Vec::new())).collect();
-        Tape { days, extras, columns: vec![Vec::new(); self.indicator.graph.len()], ..Tape::default() }
+        let wide = order.iter().filter_map(|&id| match self.indicator.graph.node(id) {
+            Node::Fold(fold, _) if fold.width() > 1 => Some((id.index(), fold.width())),
+            _ => None,
+        });
+        Tape { days, extras, wide: wide.collect(), columns: vec![Vec::new(); self.indicator.graph.len()], ..Tape::default() }
     }
 
     fn cells(&self, order: &[ExprId]) -> Result<Vec<Cell>, ExecError> {
@@ -492,6 +505,11 @@ impl Script {
                 continue;
             }
             let len = tape.len();
+            if let Node::Fold(fold, inputs) = self.indicator.graph.node(cell.id) {
+                let values = fold.run(len, |input, t| tape.columns[inputs[input].index()][t]);
+                tape.columns[cell.id.index()] = values;
+                continue;
+            }
             tape.columns[cell.id.index()].reserve(len);
             for t in 0..len {
                 let v = self.step(tape, below, cell.id, t, &mut cell.state, &mut cell.fast, &mut cell.slow);
@@ -513,7 +531,21 @@ impl Script {
         scalars
     }
 
+    fn carry(&self, tape: &mut Tape, id: ExprId, t: usize, state: &mut State) -> bool {
+        let (Node::Fold(fold, inputs), State::Fold { held, registers }) = (self.indicator.graph.node(id), state) else { return false };
+        let width = held.len();
+        for (i, held) in held.iter_mut().enumerate() {
+            *held = if t == 0 { tape.columns[inputs[i].index()][0] } else { tape.columns[id.index()][(t - 1) * width + i] };
+        }
+        fold.step(&|input| tape.columns[inputs[input].index()][t], held, registers);
+        tape.columns[id.index()].extend_from_slice(held);
+        true
+    }
+
     fn state(&self, id: ExprId, scalars: &[f64]) -> Result<State, ExecError> {
+        if let Node::Fold(fold, _) = self.indicator.graph.node(id) {
+            return Ok(State::Fold { held: vec![0.0; fold.width()], registers: fold.registers() });
+        }
         let Node::Call(builtin, args) = self.indicator.graph.node(id) else { return Ok(State::Stateless) };
         let builtin = *builtin;
         let length_of = |value: f64, min: f64| -> Result<usize, ExecError> {
@@ -585,7 +617,8 @@ impl Script {
             Node::Call(Builtin::Min, args) => k::nan_min(get(args[0]), get(args[1])),
             Node::Call(Builtin::Max, args) => k::nan_max(get(args[0]), get(args[1])),
             Node::Call(Builtin::Round, args) => k::round(get(args[0]), get(args[1])),
-            Node::Series(_) | Node::Call(..) | Node::SeriesIn(..) | Node::Read(..) => return None,
+            Node::Each(x, _) => get(*x),
+            Node::Series(_) | Node::Call(..) | Node::SeriesIn(..) | Node::Read(..) | Node::Held(..) | Node::Prior { .. } | Node::Fold(..) | Node::Slot(..) => return None,
         })
     }
 
@@ -601,10 +634,19 @@ impl Script {
                 return found.unwrap_or(if self.indicator.graph.ty(id).is_boolean() { 0.0 } else { f64::NAN });
             }
             Node::Call(builtin, args) => (*builtin, args),
+            Node::Prior { start, x } => {
+                return if t == 0 { tape.columns[start.index()][0] } else { tape.columns[x.index()][t - 1] };
+            }
+            Node::Slot(fold, at) => {
+                let column = &tape.columns[fold.index()];
+                let width = column.len() / tape.len();
+                return column[t * width + usize::from(*at)];
+            }
             _ => unreachable!("나머지 마디는 pointwise가 낸다"),
         };
         let column = |i: usize| tape.columns[args[i].index()].as_slice();
         match state {
+            State::Fold { .. } => unreachable!("이어 계산 묶음은 carry가 낸다"),
             State::Stateless => match builtin {
                 Builtin::TrueRange => k::true_range_at(&tape.high, &tape.low, &tape.close, t),
                 _ => number(k::cross_at(column(0), column(1), builtin == Builtin::CrossUp, t)),

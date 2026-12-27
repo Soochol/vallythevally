@@ -1,10 +1,10 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use crate::ast::BinaryOp;
 use crate::builtins::{Builtin, SeriesField};
 use crate::diagnostic::Span;
-use crate::graph::{ExprId, Feed, Graph, Node, Ticker, Ty};
+use crate::graph::{Origin, ExprId, Feed, Graph, Node, Ticker, Ty};
 use crate::plan::reachable;
 use crate::program::{Param, Period};
 
@@ -385,7 +385,63 @@ impl Unit {
     }
 }
 
+impl Unit {
+    fn level(self) -> Option<f64> {
+        match self {
+            Unit::Measured { level, .. } => Some(level),
+            Unit::Constant | Unit::Unitless => None,
+        }
+    }
+
+    fn leveled(self, level: f64) -> Unit {
+        match self {
+            Unit::Measured { price, volume, .. } => Unit::Measured { price, volume, level },
+            other => other,
+        }
+    }
+
+    fn same_dimension(self, other: Unit) -> bool {
+        matches!((self, other), (Unit::Measured { price, volume, .. }, Unit::Measured { price: p, volume: v, .. }) if price == p && volume == v)
+    }
+}
+
 fn units(graph: &Graph) -> Vec<Unit> {
+    let origins: Vec<Origin> = graph.origins().collect();
+    if origins.is_empty() {
+        return units_holding(graph, &HashMap::new());
+    }
+    let ends = |held: &HashMap<ExprId, Unit>| {
+        let units = units_holding(graph, held);
+        origins.iter().map(|origin| (units[origin.init.index()], units[origin.end.index()])).collect::<Vec<_>>()
+    };
+    let shapes: Vec<Unit> = ends(&HashMap::new()).into_iter().map(|(init, end)| init.either(end)).collect();
+    let at = |level: f64| origins.iter().zip(&shapes).map(|(origin, shape)| (origin.held, shape.leveled(level))).collect::<HashMap<_, _>>();
+    let (low, high) = (ends(&at(0.0)), ends(&at(1.0)));
+    let held: HashMap<ExprId, Unit> = origins
+        .iter()
+        .zip(&shapes)
+        .zip(low.into_iter().zip(high))
+        .map(|((origin, &shape), ((_, low), (_, high)))| {
+            let settled = match (low.level(), high.level()) {
+                (Some(base), Some(top)) if shape.same_dimension(low) && shape.same_dimension(high) => {
+                    let kept = top - base;
+                    if kept < 1.0 - LEVEL_EPSILON {
+                        shape.leveled(base / (1.0 - kept))
+                    } else if base.abs() <= LEVEL_EPSILON {
+                        shape.leveled(1.0)
+                    } else {
+                        Unit::Unitless
+                    }
+                }
+                _ => Unit::Unitless,
+            };
+            (origin.held, settled)
+        })
+        .collect();
+    units_holding(graph, &held)
+}
+
+fn units_holding(graph: &Graph, held: &HashMap<ExprId, Unit>) -> Vec<Unit> {
     let mut units: Vec<Unit> = Vec::with_capacity(graph.len());
     for index in 0..graph.len() {
         let id = graph.id_at(index);
@@ -395,7 +451,14 @@ fn units(graph: &Graph) -> Vec<Unit> {
         }
         let of = |child: ExprId| units[child.index()];
         let constant = |child: ExprId| graph.constant(child).unwrap_or(1.0);
+        if let Some(state) = graph.origin(id).and_then(|origin| held.get(&origin.held)) {
+            units.push(*state);
+            continue;
+        }
         let unit = match graph.node(id) {
+            Node::Held(..) => held.get(&id).copied().unwrap_or(Unit::Constant),
+            Node::Each(a, _) => of(*a),
+            Node::Prior { start, x } => of(*start).either(of(*x)),
             Node::Series(SeriesField::Open | SeriesField::High | SeriesField::Low | SeriesField::Close) | Node::SeriesIn(SeriesField::Open | SeriesField::High | SeriesField::Low | SeriesField::Close, Feed::Period(_)) => PRICE,
             Node::Series(SeriesField::Volume | SeriesField::AskTotal | SeriesField::BidTotal) | Node::SeriesIn(SeriesField::Volume, Feed::Period(_)) => VOLUME,
             Node::Series(SeriesField::Value | SeriesField::TradeAmount | SeriesField::AskTotalWon | SeriesField::BidTotalWon) | Node::SeriesIn(SeriesField::Value, Feed::Period(_)) => AMOUNT,

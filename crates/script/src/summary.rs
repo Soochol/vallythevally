@@ -40,6 +40,7 @@ struct Phrases<'p> {
     graph: &'p Graph,
     params: &'p [Param],
     depth: std::cell::Cell<usize>,
+    own: std::cell::Cell<Option<ExprId>>,
 }
 
 impl Phrases<'_> {
@@ -85,6 +86,22 @@ impl Phrases<'_> {
         let text = self.raw_inner(id);
         self.depth.set(self.depth.get() - 1);
         text
+    }
+
+    fn carried(&self, id: ExprId) -> String {
+        let Some(origin) = self.graph.origin(id) else { return "봉마다 이어 계산한 값".into() };
+        let init = self.raw(origin.init);
+        let outer = self.own.replace(Some(origin.held));
+        let end = self.raw(origin.end);
+        self.own.set(outer);
+        format!("봉마다 이어 계산한 값(처음 {init}, 그다음 {end})")
+    }
+
+    fn earlier(&self, held: Option<ExprId>) -> String {
+        match held.filter(|&held| self.own.get() != Some(held)).and_then(|held| self.graph.held_name(held)) {
+            Some(name) => format!("앞 봉 {name}"),
+            None => "앞 봉 값".into(),
+        }
     }
 
     fn operand(&self, parent: BinaryOp, id: ExprId, right: bool) -> String {
@@ -148,6 +165,11 @@ impl Phrases<'_> {
             Node::Not(a) => format!("{} 아님", subject(&format!("({})", self.raw(a)))),
             Node::Select { test, then, otherwise } => format!("({}이면 {}, 아니면 {})", self.raw(test), self.raw(then), self.raw(otherwise)),
             Node::Call(builtin, args) => self.call(builtin, &args),
+            Node::Held(..) => self.earlier(Some(id)),
+            Node::Each(x, _) if matches!(self.graph.node(x), Node::Number(bits) if f64::from_bits(*bits).is_nan()) => "값 없음".into(),
+            Node::Each(x, _) => self.raw(x),
+            Node::Prior { x, .. } => self.earlier(self.graph.origin(x).map(|origin| origin.held)),
+            Node::Fold(..) | Node::Slot(..) => self.carried(id),
         }
     }
 
@@ -315,7 +337,7 @@ fn won(amount: f64) -> String {
 }
 
 pub fn summarize_indicator(indicator: &Indicator) -> Vec<SummaryLine> {
-    let phrases = Phrases { graph: &indicator.graph, params: &indicator.params, depth: std::cell::Cell::new(0) };
+    let phrases = Phrases { graph: &indicator.graph, params: &indicator.params, depth: std::cell::Cell::new(0), own: std::cell::Cell::new(None) };
     let plots = indicator.plots.iter().map(|plot| {
         let moved = match plot.shift {
             0 => String::new(),
@@ -359,7 +381,7 @@ pub fn summarize_indicator(indicator: &Indicator) -> Vec<SummaryLine> {
 }
 
 pub fn summarize(program: &Program) -> Vec<SummaryLine> {
-    let phrases = Phrases { graph: &program.graph, params: &program.params, depth: std::cell::Cell::new(0) };
+    let phrases = Phrases { graph: &program.graph, params: &program.params, depth: std::cell::Cell::new(0), own: std::cell::Cell::new(None) };
     let value = |id: ExprId| phrases.number(id).unwrap_or_else(|| "?".into());
     let mut lines: Vec<SummaryLine> = Vec::new();
     let mut costs_written = false;

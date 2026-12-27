@@ -1,6 +1,8 @@
 #[path = "../support/mod.rs"]
 mod support;
 
+mod bars_loop;
+mod bars_loop_random;
 mod blocked;
 mod check;
 mod compile_budget;

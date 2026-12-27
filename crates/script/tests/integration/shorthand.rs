@@ -18,7 +18,7 @@ pub fn daily() -> Synthetic {
     bars
 }
 
-fn weekly(bars: &Synthetic) -> Synthetic {
+pub fn weekly(bars: &Synthetic) -> Synthetic {
     let mut out = Synthetic { t: Vec::new(), open: Vec::new(), high: Vec::new(), low: Vec::new(), close: Vec::new(), volume: Vec::new(), value: Vec::new() };
     for start in (0..bars.close.len()).step_by(WEEK) {
         let end = (start + WEEK).min(bars.close.len());
