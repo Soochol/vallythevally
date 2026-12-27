@@ -54,7 +54,7 @@ function freshTopic(status: OpsStatus | null): StatusTopic {
 function connectionTopic(status: OpsStatus | null, settings: OpsServiceSettings | null): StatusTopic {
   const conn = useOfLimit("conn", settings, status);
   const vis = useOfLimit("vis", settings, status);
-  const rejected = status?.connections.state === "known" && status.visitors.state === "known" ? status.connections.value.rejected + status.visitors.value.rejected : null;
+  const rejected = status?.connections.state === "known" ? status.connections.value.rejected : null;
   return {
     id: "conn",
     title: "접속과 거절",

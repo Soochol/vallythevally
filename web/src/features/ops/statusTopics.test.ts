@@ -34,6 +34,15 @@ test("상한의 80%부터 그 항목에 쓰는 양을 적는다", () => {
   expect(attentions(status)).toEqual({ conn: "실시간 240 / 300, 방문자 170 / 200", acc: "계정 42 / 50", ai: "AI 비용 $8.0000 / $10.00" });
 });
 
+test("방문자 거절이 이미 든 실시간 연결 거절에 방문자 거절을 다시 더하지 않는다", () => {
+  const status: OpsStatus = {
+    ...HEALTHY_STATUS,
+    connections: { state: "known", value: { connections: 41, limit: 300, rejected: 5 } },
+    visitors: { state: "known", value: { connections: 12, limit: 200, rejected: 2 } },
+  };
+  expect(statusTopics(status, OPS_SETTINGS).find((topic) => topic.id === "conn")?.aside).toBe("거절 5건");
+});
+
 test("쉬는 실시간 가격과 누적 거절은 확인할 것이 아니다", () => {
   const status: OpsStatus = {
     ...HEALTHY_STATUS,
