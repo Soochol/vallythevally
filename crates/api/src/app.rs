@@ -575,6 +575,7 @@ fn spawn_purger(state: &Arc<AppState>) {
 }
 
 pub(crate) async fn purge_once(state: &AppState) {
+    let as_of_ms = state.clock.now_ms();
     if let Err(error) = state.store.purge_expired(state.clock.now_secs()).await {
         tracing::warn!(%error, "만료 세션과 로그인 대기를 치우지 못했습니다");
     }
@@ -587,6 +588,7 @@ pub(crate) async fn purge_once(state: &AppState) {
     if let Err(error) = crate::requests::store::purge_expired_requests(&state.store, state.clock.now_ms()).await {
         tracing::warn!(%error, "만료 요청사항 기록을 치우지 못했습니다");
     }
+    state.store.finish_purge_round(as_of_ms);
 }
 
 async fn start_login(State(state): Shared, Path(provider): Path<String>, RawQuery(raw): RawQuery, headers: HeaderMap) -> Result<Response, ApiError> {

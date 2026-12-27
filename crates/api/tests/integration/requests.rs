@@ -3,7 +3,7 @@ use crate::common;
 use api::clock::{Clock, ManualClock};
 use api::config::{ApiConfig, PublicUrl};
 use api::store::{IdentityEntry, NewPendingLogin, PENDING_LOGIN_SECONDS, Store, TermsVersion};
-use common::{Browser, Harness, START_SECS, TICKET_SEED, without_auto_advance};
+use common::{Browser, Harness, START_SECS, TICKET_SEED, wait_for_purge, without_auto_advance};
 use contract::session::{LoginProvider, SessionView};
 use contract::ticket::{AccountId, TicketSigner};
 use reqwest::Method;
@@ -680,17 +680,6 @@ async fn sql_count(pool: &SqlitePool, query: &'static str) -> i64 {
     without_auto_advance(sqlx::query_scalar::<_, i64>(query).fetch_one(pool)).await.unwrap()
 }
 
-async fn wait_for_sql_count(pool: &SqlitePool, query: &'static str, expected: i64) {
-    for _ in 0..100 {
-        if sql_count(pool, query).await == expected {
-            return;
-        }
-        tokio::task::yield_now().await;
-        tokio::task::spawn_blocking(|| std::thread::sleep(Duration::from_millis(5))).await.unwrap();
-    }
-    assert_eq!(sql_count(pool, query).await, expected);
-}
-
 fn paused_browser(base: &str) -> Browser {
     Browser {
         http: reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).pool_max_idle_per_host(0).build().unwrap(),
@@ -778,7 +767,8 @@ async fn purger_expires_done_requests_after_one_year_and_uses_retention_index() 
     });
     tokio::task::yield_now().await;
     tokio::time::advance(Duration::from_millis(1)).await;
-    wait_for_sql_count(&pool, "SELECT COUNT(*) FROM pending_logins", 0).await;
+    wait_for_purge(&store, clock.now_ms()).await;
+    assert_eq!(sql_count(&pool, "SELECT COUNT(*) FROM pending_logins").await, 0);
 
     let plan_rows = without_auto_advance(
         sqlx::query("EXPLAIN QUERY PLAN SELECT EXISTS(SELECT 1 FROM user_requests WHERE status = 'done' AND closed_at_ms IS NOT NULL AND closed_at_ms <= $1)")
@@ -865,21 +855,22 @@ async fn purger_expires_done_requests_after_one_year_and_uses_retention_index() 
     .await;
 
     tokio::time::advance(Duration::from_secs(60)).await;
-    wait_for_sql_count(&pool, "SELECT COUNT(*) FROM user_request_images", 1).await;
-    wait_for_sql_count(&pool, "SELECT COUNT(*) FROM user_request_submissions", 0).await;
+    wait_for_purge(&store, clock.now_ms()).await;
+    assert_eq!(sql_count(&pool, "SELECT COUNT(*) FROM user_request_images").await, 1);
+    assert_eq!(sql_count(&pool, "SELECT COUNT(*) FROM user_request_submissions").await, 0);
     assert_eq!(sql_count(&pool, "SELECT COUNT(*) FROM user_requests").await, 4);
 
     clock.advance_ms((t1 + YEAR_MS - 60_000) - clock.now_ms());
     tokio::time::advance(Duration::from_secs(60)).await;
-    tokio::task::yield_now().await;
-    tokio::task::spawn_blocking(|| std::thread::sleep(Duration::from_millis(20))).await.unwrap();
+    wait_for_purge(&store, clock.now_ms()).await;
     assert_eq!(sql_count(&pool, "SELECT COUNT(*) FROM user_requests").await, 4);
     assert_eq!(sql_count(&pool, "SELECT COUNT(*) FROM user_request_images").await, 1);
     assert_eq!(sql_count(&pool, "SELECT COUNT(*) FROM community_inbox_items WHERE kind = 'request_reply'").await, 2);
 
     clock.advance_ms((t1 + YEAR_MS + 60_000) - clock.now_ms());
     tokio::time::advance(Duration::from_secs(60)).await;
-    wait_for_sql_count(&pool, "SELECT COUNT(*) FROM user_requests", 3).await;
+    wait_for_purge(&store, clock.now_ms()).await;
+    assert_eq!(sql_count(&pool, "SELECT COUNT(*) FROM user_requests").await, 3);
     assert_eq!(sql_count(&pool, "SELECT COUNT(*) FROM user_request_images").await, 0);
     assert_eq!(sql_count(&pool, "SELECT COUNT(*) FROM community_inbox_items WHERE kind = 'request_reply'").await, 1);
 

@@ -4,7 +4,7 @@ use api::clock::{Clock, ManualClock};
 use api::community::policy::REPORT_RETENTION_MS;
 use api::config::{ApiConfig, PublicUrl};
 use api::store::{IdentityEntry, NewPendingLogin, PENDING_LOGIN_SECONDS, Store, TermsVersion};
-use common::{Browser, START_SECS, TICKET_SEED, without_auto_advance};
+use common::{Browser, START_SECS, TICKET_SEED, wait_for_purge, without_auto_advance};
 use contract::session::LoginProvider;
 use contract::ticket::{AccountId, TicketSigner};
 use reqwest::Method;
@@ -25,17 +25,6 @@ struct ReportReceipt {
 
 async fn sql_count(pool: &SqlitePool, query: &'static str) -> i64 {
     without_auto_advance(sqlx::query_scalar::<_, i64>(query).fetch_one(pool)).await.unwrap()
-}
-
-async fn wait_for_sql_count(pool: &SqlitePool, query: &'static str, expected: i64) {
-    for _ in 0..100 {
-        if sql_count(pool, query).await == expected {
-            return;
-        }
-        tokio::task::yield_now().await;
-        tokio::task::spawn_blocking(|| std::thread::sleep(Duration::from_millis(5))).await.unwrap();
-    }
-    assert_eq!(sql_count(pool, query).await, expected);
 }
 
 async fn post_db_state(pool: &SqlitePool, post_id: &str) -> (i64, i64) {
@@ -237,7 +226,8 @@ async fn purger_expires_community_reports_by_reviewed_or_created_retention_and_p
     });
     tokio::task::yield_now().await;
     tokio::time::advance(Duration::from_millis(1)).await;
-    wait_for_sql_count(&pool, "SELECT COUNT(*) FROM pending_logins", 0).await;
+    wait_for_purge(&store, clock.now_ms()).await;
+    assert_eq!(sql_count(&pool, "SELECT COUNT(*) FROM pending_logins").await, 0);
 
     let mut serial = 0u64;
     let mut operator = paused_browser(&base);
@@ -307,7 +297,8 @@ async fn purger_expires_community_reports_by_reviewed_or_created_retention_and_p
     clock.advance_ms((t0 + REPORT_RETENTION_MS) - clock.now_ms());
     assert_eq!(clock.now_ms(), t0 + REPORT_RETENTION_MS);
     tokio::time::advance(Duration::from_secs(60)).await;
-    wait_for_sql_count(&pool, "SELECT COUNT(*) FROM community_reports", 5).await;
+    wait_for_purge(&store, clock.now_ms()).await;
+    assert_eq!(sql_count(&pool, "SELECT COUNT(*) FROM community_reports").await, 5);
 
     refresh_session(&store, &mut operator, operator_account, clock.now_secs(), &mut serial).await;
     refresh_session(&store, &mut bob, bob_account, clock.now_secs(), &mut serial).await;
@@ -326,7 +317,8 @@ async fn purger_expires_community_reports_by_reviewed_or_created_retention_and_p
     clock.advance_ms(1);
     assert_eq!(clock.now_ms(), t0 + 1 + REPORT_RETENTION_MS);
     tokio::time::advance(Duration::from_secs(60)).await;
-    wait_for_sql_count(&pool, "SELECT COUNT(*) FROM community_reports", 4).await;
+    wait_for_purge(&store, clock.now_ms()).await;
+    assert_eq!(sql_count(&pool, "SELECT COUNT(*) FROM community_reports").await, 4);
 
     assert_eq!(
         ops_report_ids(&mut operator).await,
@@ -341,7 +333,8 @@ async fn purger_expires_community_reports_by_reviewed_or_created_retention_and_p
     clock.advance_ms((t1 + REPORT_RETENTION_MS) - clock.now_ms());
     assert_eq!(clock.now_ms(), t1 + REPORT_RETENTION_MS);
     tokio::time::advance(Duration::from_secs(60)).await;
-    wait_for_sql_count(&pool, "SELECT COUNT(*) FROM community_reports", 1).await;
+    wait_for_purge(&store, clock.now_ms()).await;
+    assert_eq!(sql_count(&pool, "SELECT COUNT(*) FROM community_reports").await, 1);
 
     assert_eq!(ops_report_ids(&mut operator).await, BTreeSet::from([post2_rpt]));
 
@@ -353,7 +346,8 @@ async fn purger_expires_community_reports_by_reviewed_or_created_retention_and_p
     clock.advance_ms(1);
     assert_eq!(clock.now_ms(), t1 + 1 + REPORT_RETENTION_MS);
     tokio::time::advance(Duration::from_secs(60)).await;
-    wait_for_sql_count(&pool, "SELECT COUNT(*) FROM community_reports", 0).await;
+    wait_for_purge(&store, clock.now_ms()).await;
+    assert_eq!(sql_count(&pool, "SELECT COUNT(*) FROM community_reports").await, 0);
 
     assert!(ops_report_ids(&mut operator).await.is_empty());
 
@@ -361,9 +355,9 @@ async fn purger_expires_community_reports_by_reviewed_or_created_retention_and_p
     assert_eq!((fresh_report.report_count, fresh_report.folded), (3, true));
     assert_eq!(ops_report_ids(&mut operator).await, BTreeSet::from([fresh_report.id.clone()]));
 
+    clock.advance_ms(60_000);
     tokio::time::advance(Duration::from_secs(60)).await;
-    tokio::task::yield_now().await;
-    tokio::task::spawn_blocking(|| std::thread::sleep(Duration::from_millis(10))).await.unwrap();
+    wait_for_purge(&store, clock.now_ms()).await;
     assert_eq!(sql_count(&pool, "SELECT COUNT(*) FROM community_reports").await, 1);
     assert_eq!(ops_report_ids(&mut operator).await, BTreeSet::from([fresh_report.id]));
 

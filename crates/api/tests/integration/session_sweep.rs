@@ -3,7 +3,7 @@ use crate::common;
 use api::clock::{Clock, ManualClock};
 use api::config::{ApiConfig, PublicUrl};
 use api::store::{NewPendingLogin, PENDING_LOGIN_SECONDS, SESSION_ABSOLUTE_SECONDS, Store};
-use common::{Harness, START_SECS, TICKET_SEED};
+use common::{Harness, START_SECS, TICKET_SEED, wait_for_purge};
 use contract::session::LoginProvider;
 use contract::ticket::{AccountId, TicketSigner};
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePool};
@@ -23,21 +23,10 @@ async fn expired_counts(pool: &SqlitePool, now: i64) -> (i64, i64) {
     .await
 }
 
-async fn wait_for_purged(pool: &SqlitePool, now: i64) {
-    for _ in 0..100 {
-        if expired_counts(pool, now).await == (0, 0) {
-            return;
-        }
-        tokio::task::yield_now().await;
-        tokio::task::spawn_blocking(|| std::thread::sleep(Duration::from_millis(5))).await.unwrap();
-    }
-    assert_eq!(expired_counts(pool, now).await, (0, 0));
-}
-
 #[tokio::test]
 async fn start_login_only_submits_one_write_job_without_purging() {
     let harness = Harness::start().await;
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    wait_for_purge(&harness.store, START_SECS * 1_000).await;
 
     let expired_at = START_SECS - PENDING_LOGIN_SECONDS - 1;
     let pending = NewPendingLogin {
@@ -110,7 +99,8 @@ async fn purger_sweeps_on_start_every_sixty_seconds_and_stops_on_shutdown() {
     tokio::task::yield_now().await;
     tokio::time::advance(Duration::from_millis(1)).await;
 
-    wait_for_purged(&pool, START_SECS).await;
+    wait_for_purge(&store, clock.now_ms()).await;
+    assert_eq!(expired_counts(&pool, START_SECS).await, (0, 0));
 
     let now_before_tick = clock.now_secs();
     common::without_auto_advance(async {
@@ -139,7 +129,8 @@ async fn purger_sweeps_on_start_every_sixty_seconds_and_stops_on_shutdown() {
     assert_eq!(expired_counts(&pool, now_after_advance).await, (1, 1));
 
     tokio::time::advance(Duration::from_secs(1)).await;
-    wait_for_purged(&pool, now_after_advance).await;
+    wait_for_purge(&store, clock.now_ms()).await;
+    assert_eq!(expired_counts(&pool, now_after_advance).await, (0, 0));
 
     stop.send(true).unwrap();
     tokio::task::yield_now().await;
@@ -207,13 +198,16 @@ async fn purger_keeps_running_after_a_failed_purge() {
         visitor_access: Default::default(),
     };
     let (_stop, shutdown) = tokio::sync::watch::channel(false);
-    let _app = api::router_with_shutdown(config, store, TicketSigner::from_seed(&TICKET_SEED).unwrap(), clock, None, shutdown);
+    let _app = api::router_with_shutdown(config, store.clone(), TicketSigner::from_seed(&TICKET_SEED).unwrap(), clock.clone(), None, shutdown);
 
     tokio::task::yield_now().await;
-    tokio::task::spawn_blocking(|| std::thread::sleep(Duration::from_millis(20))).await.unwrap();
+    tokio::time::advance(Duration::from_millis(1)).await;
+    wait_for_purge(&store, clock.now_ms()).await;
     assert_eq!(expired_counts(&pool, START_SECS).await.0, 1);
 
     common::without_auto_advance(sqlx::query("DROP TRIGGER fail_purge").execute(&pool)).await.unwrap();
+    clock.advance_ms(60_000);
     tokio::time::advance(Duration::from_secs(60)).await;
-    wait_for_purged(&pool, START_SECS).await;
+    wait_for_purge(&store, clock.now_ms()).await;
+    assert_eq!(expired_counts(&pool, START_SECS).await, (0, 0));
 }

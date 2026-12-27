@@ -22,6 +22,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
+use tokio::sync::watch;
 
 const READERS: u32 = 8;
 pub(super) const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
@@ -40,6 +41,7 @@ pub struct SqliteStore {
     sessions: SessionCache,
     pub(super) attendance: AttendanceCache,
     pub(super) visitor_access: VisitorAccessCell,
+    purge_rounds: watch::Sender<i64>,
 }
 
 pub(crate) fn corrupt(column: &'static str) -> sqlx::Error {
@@ -121,7 +123,7 @@ impl SqliteStore {
         let sessions = SessionCache::default();
         let writer = Writer::start(writer, writing, group_commit, AfterCommit { changes: changes.clone(), change_deliveries: change_deliveries.clone(), sessions: sessions.clone(), visitor_access: visitor_access.clone() });
         tokio::spawn(checkpoint_while(checkpointer, writer.log_keeper()));
-        let store = SqliteStore { readers, writer, changes, change_deliveries, document_body_reads: Arc::default(), sessions, attendance: AttendanceCache::default(), visitor_access };
+        let store = SqliteStore { readers, writer, changes, change_deliveries, document_body_reads: Arc::default(), sessions, attendance: AttendanceCache::default(), visitor_access, purge_rounds: watch::Sender::new(i64::MIN) };
         store.finish_closures().await?;
         store.carry_over_display_names().await?;
         Ok(store)
@@ -181,6 +183,14 @@ impl SqliteStore {
 
     pub fn session_cache_len(&self) -> usize {
         self.sessions.len()
+    }
+
+    pub fn watch_purge_rounds(&self) -> watch::Receiver<i64> {
+        self.purge_rounds.subscribe()
+    }
+
+    pub(crate) fn finish_purge_round(&self, as_of_ms: i64) {
+        self.purge_rounds.send_replace(as_of_ms);
     }
 
     pub async fn purge_expired(&self, now: i64) -> Result<(), sqlx::Error> {

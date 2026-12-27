@@ -384,3 +384,23 @@ pub async fn without_auto_advance<T>(fut: impl std::future::Future<Output = T>) 
     holder.await.unwrap();
     out
 }
+
+const PURGE_HANG_LIMIT: std::time::Duration = std::time::Duration::from_secs(60);
+
+pub async fn wait_for_purge(store: &Store, as_of_ms: i64) {
+    let mut rounds = store.watch_purge_rounds();
+    let (expire, expired) = tokio::sync::oneshot::channel::<()>();
+    std::thread::spawn(move || {
+        std::thread::sleep(PURGE_HANG_LIMIT);
+        let _ = expire.send(());
+    });
+    without_auto_advance(async {
+        tokio::select! {
+            finished = rounds.wait_for(|finished_as_of_ms| *finished_as_of_ms >= as_of_ms) => {
+                finished.unwrap();
+            }
+            _ = expired => panic!("{as_of_ms} 시각의 만료 정리가 끝나지 않았다"),
+        }
+    })
+    .await;
+}
