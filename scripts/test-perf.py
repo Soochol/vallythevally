@@ -1,4 +1,5 @@
 import contextlib
+from datetime import datetime
 import importlib.util
 import io
 import json
@@ -171,6 +172,51 @@ class CommandTests(unittest.TestCase):
     def test_only_chart_actions_have_a_profile(self):
         with patch.object(perf, "is_busy", return_value=False), self.assertRaisesRegex(ValueError, "차트 동작"):
             self.call("profile", "journal")
+
+
+class NightlyTests(unittest.TestCase):
+    TUESDAY = datetime(2026, 12, 29, 4, 30)
+    WEDNESDAY = datetime(2026, 12, 30, 4, 30)
+
+    def night(self, history, today, failures=(), verdict="느려짐"):
+        judged = perf.Verdict(10, 20, -1.0, 0.01, 1.0, verdict)
+        with patch.object(perf, "record", return_value=({}, list(failures))), patch.object(perf, "load_history", return_value=history), \
+                patch.object(perf, "verdicts_between", side_effect=lambda before, after, items: {item: judged for item in items}) as between, \
+                patch.object(perf, "profiled", side_effect=lambda item: f"함수 {item}"), patch.object(perf, "git", return_value="- abc 나쁜 변경"):
+            return perf.nightly(today), between
+
+    @staticmethod
+    def nights(*values, item="journal"):
+        return [{"commit": f"c{index}", "nightly": True, "values": {item: value}} for index, value in enumerate(values)]
+
+    def test_the_first_three_nights_only_measure(self):
+        self.assertEqual(self.night(self.nights(10, 10, 30), self.TUESDAY)[0], "")
+
+    def test_an_ordinary_night_says_nothing(self):
+        self.assertEqual(self.night(self.nights(10, 10, 10, 10), self.WEDNESDAY)[0], "")
+
+    def test_a_slowdown_is_reported_only_after_it_is_measured_again(self):
+        history = self.nights(10, 9, 10, 10, 20)
+        found, between = self.night(history, self.WEDNESDAY)
+        between.assert_called_once_with("c1", "c4", ["journal"])
+        self.assertIn("느려짐 확인", found)
+        self.assertIn("나쁜 변경", found)
+        self.assertEqual(self.night(history, self.WEDNESDAY, verdict="차이를 확인하지 못함")[0], "")
+
+    def test_the_same_commit_measured_slow_is_not_a_slowdown(self):
+        history = [{**entry, "commit": "same"} for entry in self.nights(10, 10, 10, 10, 20)]
+        found, between = self.night(history, self.WEDNESDAY)
+        self.assertEqual(found, "")
+        between.assert_not_called()
+
+    def test_improvement_days_show_what_is_behind_the_target(self):
+        found, _ = self.night(self.nights(*[30] * 4, item="chart-zoom-windows8"), self.TUESDAY)
+        self.assertIn("개선할 차례", found)
+        self.assertIn("함수 chart-zoom-windows8", found)
+        self.assertIn("목표를 이뤘다", self.night(self.nights(*[1] * 4, item="chart-zoom-windows8"), self.TUESDAY)[0])
+
+    def test_a_probe_that_cannot_measure_is_reported_even_in_the_first_nights(self):
+        self.assertIn("허브를 재지 못함", self.night(self.nights(10), self.WEDNESDAY, failures=["허브를 재지 못함"])[0])
 
 
 if __name__ == "__main__":
