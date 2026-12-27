@@ -739,6 +739,324 @@
       "request": "/api/news/article?date=2026-11-06&seq=1000&pressCode=1&categoryCode=01",
       "data": "/bodyHtml"
     },
+    "book-replay-access": {
+      "route": "/api/book-replay/access",
+      "label": "호가 복기 사용 여부",
+      "request": "/api/book-replay/access",
+      "data": "/available"
+    },
+    "book-replay-catalog": {
+      "route": "/api/book-replay/catalog",
+      "label": "호가 복기 종목 목록",
+      "request": "/api/book-replay/catalog",
+      "data": "/items/0"
+    },
+    "book-replay-days": {
+      "route": "/api/symbols/{code}/book-replay/days",
+      "label": "호가 복기 날짜 목록",
+      "request": "/api/symbols/005930/book-replay/days",
+      "data": "/days/0"
+    },
+    "book-replay-day-past": {
+      "route": "/api/symbols/{code}/book-replay",
+      "label": "호가 복기 지난 날 분 자료",
+      "request": "/api/symbols/005930/book-replay?date=20261105",
+      "data": "/books/0"
+    },
+    "book-replay-meta-past": {
+      "route": "/api/symbols/{code}/book-replay/meta",
+      "label": "호가 복기 지난 날 요약",
+      "request": "/api/symbols/005930/book-replay/meta?date=20261105",
+      "data": "/minutes/0"
+    },
+    "book-replay-span-past": {
+      "route": "/api/symbols/{code}/book-replay/span",
+      "label": "호가 복기 지난 날 5분 구간",
+      "request": "/api/symbols/005930/book-replay/span?date=20261105&startMinute=600",
+      "data": "/Book"
+    },
+    "book-replay-trades-day-past": {
+      "route": "/api/symbols/{code}/book-replay/trades-day",
+      "label": "호가 복기 지난 날 하루 체결",
+      "request": "/api/symbols/005930/book-replay/trades-day?date=20261105",
+      "data": "/trades/0"
+    },
+    "book-replay-program-past": {
+      "route": "/api/symbols/{code}/book-replay/program",
+      "label": "호가 복기 지난 날 프로그램",
+      "request": "/api/symbols/005930/book-replay/program?date=20261105",
+      "data": "/rows/0"
+    },
+    "book-replay-trades-past": {
+      "route": "/api/symbols/{code}/book-replay/trades",
+      "label": "호가 복기 지난 날 시각까지 체결",
+      "request": "/api/symbols/005930/book-replay/trades?date=20261105&untilSec=50000&venue=combined&limit=500",
+      "data": "/trades/0"
+    },
+    "book-replay-day-today": {
+      "route": "/api/symbols/{code}/book-replay",
+      "label": "호가 복기 당일 분 자료",
+      "request": "/api/symbols/005930/book-replay?date=20261106",
+      "data": "/books/0"
+    },
+    "book-replay-meta-today": {
+      "route": "/api/symbols/{code}/book-replay/meta",
+      "label": "호가 복기 당일 요약",
+      "request": "/api/symbols/005930/book-replay/meta?date=20261106",
+      "data": "/minutes/0"
+    },
+    "book-replay-span-today": {
+      "route": "/api/symbols/{code}/book-replay/span",
+      "label": "호가 복기 당일 5분 구간",
+      "request": "/api/symbols/005930/book-replay/span?date=20261106&startMinute=600",
+      "data": "/Book"
+    },
+    "book-replay-trades-day-today": {
+      "route": "/api/symbols/{code}/book-replay/trades-day",
+      "label": "호가 복기 당일 하루 체결",
+      "request": "/api/symbols/005930/book-replay/trades-day?date=20261106",
+      "data": "/trades/0"
+    },
+    "book-replay-program-today": {
+      "route": "/api/symbols/{code}/book-replay/program",
+      "label": "호가 복기 당일 프로그램",
+      "request": "/api/symbols/005930/book-replay/program?date=20261106",
+      "data": "/rows/0"
+    },
+    "book-replay-trades-today": {
+      "route": "/api/symbols/{code}/book-replay/trades",
+      "label": "호가 복기 당일 시각까지 체결",
+      "request": "/api/symbols/005930/book-replay/trades?date=20261106&untilSec=50000&venue=combined&limit=500",
+      "data": "/trades/0"
+    },
+    "premarket-days": {
+      "route": "/api/symbols/{code}/premarket/days",
+      "label": "장전 날짜 목록",
+      "request": "/api/symbols/005930/premarket/days",
+      "data": "/days/0"
+    },
+    "premarket-compare-past": {
+      "route": "/api/symbols/{code}/premarket/compare",
+      "label": "장전 지난 10일 비교",
+      "request": "/api/symbols/005930/premarket/compare?days=20261023,20261026,20261027,20261028,20261029,20261030,20261102,20261103,20261104,20261105",
+      "data": "/series/0/points/0"
+    },
+    "premarket-compare-today": {
+      "route": "/api/symbols/{code}/premarket/compare",
+      "label": "장전 당일 흐름",
+      "request": "/api/symbols/005930/premarket/compare?days=20261106",
+      "data": "/series/0/points/0"
+    },
+    "premarket-snapshot-past": {
+      "route": "/api/premarket/snapshot",
+      "label": "장전 전 종목 지난 날",
+      "request": "/api/premarket/snapshot?date=20261105",
+      "data": "/rows/1000"
+    },
+    "premarket-snapshot-today": {
+      "route": "/api/premarket/snapshot",
+      "label": "장전 전 종목 당일",
+      "request": "/api/premarket/snapshot?date=20261106",
+      "data": "/rows/1000"
+    },
+    "after-hours-past": {
+      "route": "/api/symbols/{code}/after-hours",
+      "label": "시간외 잔량 지난 날",
+      "request": "/api/symbols/005930/after-hours?date=20261105&session=post",
+      "data": "/totals"
+    },
+    "brokers-past": {
+      "route": "/api/symbols/{code}/brokers",
+      "label": "거래원 지난 날",
+      "request": "/api/symbols/005930/brokers?date=20261105",
+      "data": "/snapshots/0"
+    },
+    "expected-history-past": {
+      "route": "/api/symbols/{code}/expected-history",
+      "label": "예상 체결 이력 지난 날",
+      "request": "/api/symbols/005930/expected-history?venue=combined&day=20261105",
+      "data": "/sessions/0/points/0"
+    },
+    "fresh-walls-past": {
+      "route": "/api/symbols/{code}/fresh-walls",
+      "label": "새로 생긴 호가 벽 지난 날",
+      "request": "/api/symbols/005930/fresh-walls?date=20261105&window=5",
+      "data": "/walls/0"
+    },
+    "micro-events-past": {
+      "route": "/api/symbols/{code}/micro-events",
+      "label": "호가 이상 신호 지난 날",
+      "request": "/api/symbols/005930/micro-events?date=20261105",
+      "data": "/events/0"
+    },
+    "after-hours-today": {
+      "route": "/api/symbols/{code}/after-hours",
+      "label": "시간외 잔량 당일",
+      "request": "/api/symbols/005930/after-hours?date=20261106&session=post",
+      "data": "/totals"
+    },
+    "brokers-today": {
+      "route": "/api/symbols/{code}/brokers",
+      "label": "거래원 당일",
+      "request": "/api/symbols/005930/brokers?date=20261106",
+      "data": "/snapshots/0"
+    },
+    "expected-history-today": {
+      "route": "/api/symbols/{code}/expected-history",
+      "label": "예상 체결 이력 당일",
+      "request": "/api/symbols/005930/expected-history?venue=combined&day=today",
+      "data": "/sessions/0/points/0"
+    },
+    "fresh-walls-today": {
+      "route": "/api/symbols/{code}/fresh-walls",
+      "label": "새로 생긴 호가 벽 당일",
+      "request": "/api/symbols/005930/fresh-walls?date=20261106&window=5",
+      "data": "/walls/0"
+    },
+    "micro-events-today": {
+      "route": "/api/symbols/{code}/micro-events",
+      "label": "호가 이상 신호 당일",
+      "request": "/api/symbols/005930/micro-events?date=20261106",
+      "data": "/events/0"
+    },
+    "brokers-days": {
+      "route": "/api/symbols/{code}/brokers/days",
+      "label": "거래원 날짜 목록",
+      "request": "/api/symbols/005930/brokers/days",
+      "data": "/days/0"
+    },
+    "quote-totals-past": {
+      "route": "/api/symbols/{code}/quote-totals",
+      "label": "총잔량 지난 날",
+      "request": "/api/symbols/005930/quote-totals?period=1m&venue=combined&from=2026-10-12&to=2026-11-05",
+      "data": "/points/0"
+    },
+    "quote-totals-today": {
+      "route": "/api/symbols/{code}/quote-totals",
+      "label": "총잔량 당일",
+      "request": "/api/symbols/005930/quote-totals?period=1m&venue=combined&from=2026-11-06&to=2026-11-06",
+      "data": "/points/0"
+    },
+    "quote-depth-past": {
+      "route": "/api/symbols/{code}/quote-depth",
+      "label": "호가 잔량 분포 지난 날",
+      "request": "/api/symbols/005930/quote-depth?period=1m&venue=combined&from=2026-10-12&to=2026-11-05",
+      "data": "/points/0"
+    },
+    "quote-depth-today": {
+      "route": "/api/symbols/{code}/quote-depth",
+      "label": "호가 잔량 분포 당일",
+      "request": "/api/symbols/005930/quote-depth?period=1m&venue=combined&from=2026-11-06&to=2026-11-06",
+      "data": "/points/0"
+    },
+    "tick-cvd-today": {
+      "route": "/api/symbols/{code}/tick-cvd",
+      "label": "체결 누적 순매수 당일",
+      "request": "/api/symbols/005930/tick-cvd?period=1m",
+      "data": "/points/0"
+    },
+    "tick-cvd-days": {
+      "route": "/api/symbols/{code}/tick-cvd",
+      "label": "체결 누적 순매수 여러 날",
+      "request": "/api/symbols/005930/tick-cvd?period=1m&from=1791730800&to=1793962800",
+      "data": "/points/0"
+    },
+    "volume-profile-today": {
+      "route": "/api/symbols/{code}/volume-profile",
+      "label": "매물대 당일",
+      "request": "/api/symbols/005930/volume-profile?",
+      "data": "/bins/0"
+    },
+    "volume-profile-days": {
+      "route": "/api/symbols/{code}/volume-profile",
+      "label": "매물대 여러 날",
+      "request": "/api/symbols/005930/volume-profile?&from=1791730800&to=1793962800",
+      "data": "/bins/0"
+    },
+    "tape-velocity-today": {
+      "route": "/api/symbols/{code}/tape-velocity",
+      "label": "체결 속도 당일",
+      "request": "/api/symbols/005930/tape-velocity?period=1m",
+      "data": "/points/0"
+    },
+    "tape-velocity-days": {
+      "route": "/api/symbols/{code}/tape-velocity",
+      "label": "체결 속도 여러 날",
+      "request": "/api/symbols/005930/tape-velocity?period=1m&from=1791730800&to=1793962800",
+      "data": "/points/0"
+    },
+    "foreign-broker-series-today": {
+      "route": "/api/symbols/{code}/foreign-broker-series",
+      "label": "외국계 거래원 추이 당일",
+      "request": "/api/symbols/005930/foreign-broker-series?period=1m",
+      "data": "/points/0"
+    },
+    "foreign-broker-series-days": {
+      "route": "/api/symbols/{code}/foreign-broker-series",
+      "label": "외국계 거래원 추이 여러 날",
+      "request": "/api/symbols/005930/foreign-broker-series?period=1m&from=1791730800&to=1793962800",
+      "data": "/points/0"
+    },
+    "program-series-today": {
+      "route": "/api/symbols/{code}/program-series",
+      "label": "프로그램 추이 당일",
+      "request": "/api/symbols/005930/program-series?period=1m",
+      "data": "/points/0"
+    },
+    "program-series-days": {
+      "route": "/api/symbols/{code}/program-series",
+      "label": "프로그램 추이 여러 날",
+      "request": "/api/symbols/005930/program-series?period=1m&from=1791730800&to=1793962800",
+      "data": "/points/0"
+    },
+    "program-series-daily": {
+      "route": "/api/symbols/{code}/program-series",
+      "label": "프로그램 일별 추이",
+      "request": "/api/symbols/005930/program-series?period=D",
+      "data": "/points/0"
+    },
+    "watch-micro": {
+      "route": "/api/watch/micro",
+      "label": "관심종목 수급 200종목",
+      "request": "/api/watch/micro?symbols={codes:200}",
+      "data": "/rows/199"
+    },
+    "trades": {
+      "route": "/api/symbols/{code}/trades",
+      "label": "당일 체결",
+      "request": "/api/symbols/005930/trades?venue=combined&limit=500&pages=1",
+      "data": "/trades/0"
+    },
+    "trades-older": {
+      "route": "/api/symbols/{code}/trades/older",
+      "label": "이전 체결",
+      "request": "/api/symbols/005930/trades/older?venue=combined&untilSec=50000&minWon=0&limit=120",
+      "data": "/trades/0"
+    },
+    "trades-older-large": {
+      "route": "/api/symbols/{code}/trades/older",
+      "label": "이전 큰 체결",
+      "request": "/api/symbols/005930/trades/older?venue=combined&untilSec=86399&minWon=100000000&limit=120&collectedOnly=1",
+      "data": "/trades/0"
+    },
+    "order-book": {
+      "route": "/api/symbols/{code}/order-book",
+      "label": "호가",
+      "request": "/api/symbols/005930/order-book?venue=combined",
+      "data": "/asks/0"
+    },
+    "program-trades": {
+      "route": "/api/symbols/{code}/program-trades",
+      "label": "당일 프로그램 매매",
+      "request": "/api/symbols/005930/program-trades",
+      "data": "/points/0"
+    },
+    "program-trades-broker": {
+      "route": "/api/symbols/{code}/program-trades",
+      "label": "당일 프로그램 매매 (키움 조회)",
+      "request": "/api/symbols/000660/program-trades",
+      "data": "/points/0"
+    },
     "foreign-holdings": {
       "route": "/api/symbols/{code}/foreign-holdings",
       "label": "외국인 보유",

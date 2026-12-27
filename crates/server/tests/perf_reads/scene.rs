@@ -5,7 +5,7 @@ use std::sync::atomic::AtomicBool;
 
 use crate::common::ScriptedTransport;
 use crate::table::Read;
-use crate::{broker_feeds, collected, collector, documents, etf, financials, intraday, investors, logos, market, overview, reasons, shared_boards};
+use crate::{broker_feeds, broker_tape, collected, collector, documents, etf, financials, intraday, investors, live_day, logos, market, micro_summaries, overview, reasons, replay_day, shared_boards, stored_days};
 
 pub struct Launch {
     pub transport: ScriptedTransport,
@@ -31,9 +31,16 @@ pub const SCENES: &[Scene] = &[
     Scene { build: reasons::build, arm: reasons::arm },
     Scene { build: etf::build, arm: etf::arm },
     Scene { build: broker_feeds::build, arm: broker_feeds::arm },
+    Scene { build: replay_day::build, arm: replay_day::arm },
+    Scene { build: stored_days::build, arm: no_arm },
+    Scene { build: live_day::build, arm: no_arm },
+    Scene { build: micro_summaries::build, arm: no_arm },
+    Scene { build: broker_tape::build, arm: broker_tape::arm },
     Scene { build: investors::build, arm: investors::arm },
     Scene { build: financials::build, arm: financials::arm },
 ];
+
+fn no_arm(_: &Path, _: &Read, _: &mut Launch) {}
 
 pub fn seeded() -> PathBuf {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/perf-reads");

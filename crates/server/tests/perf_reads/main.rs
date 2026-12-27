@@ -2,6 +2,7 @@
 mod common;
 
 mod broker_feeds;
+mod broker_tape;
 mod collected;
 mod collector;
 mod documents;
@@ -9,14 +10,18 @@ mod etf;
 mod financials;
 mod intraday;
 mod investors;
+mod live_day;
 mod logos;
 mod logs;
 mod market;
 mod measure;
+mod micro_summaries;
 mod overview;
 mod reasons;
+mod replay_day;
 mod scene;
 mod shared_boards;
+mod stored_days;
 mod table;
 
 use std::panic::AssertUnwindSafe;
