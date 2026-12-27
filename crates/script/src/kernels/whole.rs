@@ -1,7 +1,7 @@
 use std::array;
 use std::ops::Range;
 
-use super::{Blend, Convergence, Deviation, EXACT_WINDOW, Extreme, Feed, Flat, Midpoint, NAN, Portion, REFRESH, Recursive, Rolling, Side, Stochastic, Strength, Study, Weighted, balance, finite_or_nan, profile, spread_of, true_range};
+use super::{Blend, Convergence, Deviation, EXACT_WINDOW, Extreme, Feed, Flat, Midpoint, NAN, Portion, REFRESH, Recursive, Rolling, Running, Side, Stochastic, Strength, Study, Weighted, balance, finite_or_nan, profile, spread_of, true_range};
 use crate::builtins::Builtin;
 
 pub(crate) type Lines = Vec<(Builtin, Vec<f64>)>;
@@ -326,6 +326,14 @@ fn blended(x: &[f64], mut held: f64, out: &mut [f64], next: impl Fn(f64, f64) ->
         }
     }
     held
+}
+
+impl Running {
+    pub(crate) fn whole(&mut self, x: &[f64]) -> Vec<f64> {
+        let mut out = vec![NAN; x.len()];
+        self.total = blended(x, self.total, &mut out, |total, v| total + v);
+        out
+    }
 }
 
 impl Recursive {

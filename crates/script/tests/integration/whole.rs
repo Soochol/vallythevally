@@ -143,6 +143,7 @@ fn running_functions_give_the_pushed_bits_at_every_length_around_a_refresh() {
     let bars = chart_bars(&synthetic);
     let mut expressions = vec!["atr(14)".to_string()];
     for x in ["close", HOLED, RARELY_HOLED, TIED, SWINGING, "(close * 0)"] {
+        expressions.extend([format!("cum({x})"), format!("macd({x})"), format!("macd_signal({x})"), format!("macd_hist({x}, 20, 60, 9)")]);
         for n in [1, 20, 60, 100, 256, 300] {
             expressions.extend(["sma", "sum", "wma", "stdev", "ema", "rsi"].map(|name| format!("{name}({x}, {n})")));
         }

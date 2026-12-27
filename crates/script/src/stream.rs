@@ -726,7 +726,7 @@ impl Script {
             State::Streak(streak) => streak.whole(x, number),
             State::Tally(tally) => tally.whole(x, truth),
             State::Since(since) => x.iter().enumerate().map(|(t, &holds)| since.step(truth(holds), t)).collect(),
-            State::Running(running) => x.iter().map(|&v| running.step(v)).collect(),
+            State::Running(running) => running.whole(x),
             State::Study(study, [a, b]) => {
                 let input = |id: Option<ExprId>| id.map_or(&[] as &[f64], |id| tape.columns[id.index()].as_slice());
                 let feed = k::Feed { open: &tape.open, high, low, close, volume: &tape.volume, days: tape.days.as_deref(), a: input(*a), b: input(*b) };
