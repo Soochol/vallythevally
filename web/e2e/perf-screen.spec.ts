@@ -75,9 +75,16 @@ async function serveBuild(page: Page, directory: string): Promise<void> {
   });
 }
 
-async function mainThreadMs(session: CDPSession): Promise<number> {
+const PARTS = { task: "TaskDuration", script: "ScriptDuration", style: "RecalcStyleDuration", layout: "LayoutDuration" } as const;
+type Cost = Record<keyof typeof PARTS, number>;
+
+function eachPart(value: (part: keyof typeof PARTS) => number): Cost {
+  return { task: value("task"), script: value("script"), style: value("style"), layout: value("layout") };
+}
+
+async function mainThreadMs(session: CDPSession): Promise<Cost> {
   const { metrics } = await session.send("Performance.getMetrics");
-  return metrics.find((metric) => metric.name === "TaskDuration")!.value * 1000;
+  return eachPart((part) => metrics.find((metric) => metric.name === PARTS[part])!.value * 1000);
 }
 
 async function openCharts(context: BrowserContext, directory: string, scene: Scene) {
@@ -99,7 +106,7 @@ async function openCharts(context: BrowserContext, directory: string, scene: Sce
       await nextChartFrame(page);
     }
   };
-  const costPerStep = async (kind: Act): Promise<number> => {
+  const costPerStep = async (kind: Act): Promise<Cost> => {
     await page.bringToFront();
     await page.mouse.move(center.x, center.y);
     if (kind === "drag") await page.mouse.down();
@@ -108,7 +115,7 @@ async function openCharts(context: BrowserContext, directory: string, scene: Sce
     await act(kind);
     const after = await mainThreadMs(session);
     if (kind === "drag") await page.mouse.up();
-    return (after - before) / STEPS;
+    return eachPart((part) => (after[part] - before[part]) / STEPS);
   };
   return { page, session, costPerStep };
 }
@@ -134,13 +141,11 @@ for (const scene of SCENES) for (const kind of ACTS) {
     seedCharts(scenario, scene);
     const arms: Awaited<ReturnType<typeof openCharts>>[] = [];
     for (const directory of ARM_DIRS) arms.push(await openCharts(context, directory, scene));
-    if (PROFILING) await arms[0]!.session.send("Profiler.enable").then(() => arms[0]!.session.send("Profiler.start"));
-    const costs = await alternate(arms.map((arm) => () => arm.costPerStep(kind)), ROUNDS, WARMUP_ROUNDS);
     if (PROFILING) {
-      const { profile } = await arms[0]!.session.send("Profiler.stop");
-      reportFunctions(profile as CpuProfile, (WARMUP_ROUNDS + ROUNDS) * STEPS);
+      await reportProfile(arms[0]!, kind);
       return;
     }
+    const costs = await alternate(arms.map((arm) => async () => (await arm.costPerStep(kind)).task), ROUNDS, WARMUP_ROUNDS);
     report(`chart-${kind}-${scene.id}`, costs);
   });
 }
@@ -170,7 +175,18 @@ async function openOnce(context: BrowserContext, directory: string, url: string,
   return elapsed;
 }
 
-function reportFunctions(profile: CpuProfile, steps: number): void {
+async function reportProfile({ session, costPerStep }: Awaited<ReturnType<typeof openCharts>>, kind: Act): Promise<void> {
+  const costs: Cost[] = [];
+  for (let round = 0; round < WARMUP_ROUNDS + ROUNDS; round++) costs.push(await costPerStep(kind));
+  const middle = eachPart((part) => costs.slice(WARMUP_ROUNDS).map((cost) => cost[part]).sort((a, b) => a - b)[ROUNDS / 2]!);
+  await session.send("Profiler.enable");
+  await session.send("Profiler.start");
+  for (let round = 0; round < ROUNDS; round++) await costPerStep(kind);
+  const { profile } = await session.send("Profiler.stop");
+  reportFunctions(profile as CpuProfile, ROUNDS * STEPS, middle);
+}
+
+function reportFunctions(profile: CpuProfile, steps: number, parts: Cost): void {
   const maps = new Map<string, SourceMapIndex | null>();
   const loadSourceMap = (url: string): SourceMapIndex | null => {
     if (!url.startsWith("http")) return null;
@@ -181,5 +197,5 @@ function reportFunctions(profile: CpuProfile, steps: number): void {
     return maps.get(url)!;
   };
   const { scriptMs, topFunctions } = summarizeProfile(profile, { isPatternCode: () => false, isHarnessFrame: ({ url, functionName }) => url === "" && functionName === "evaluate", loadSourceMap });
-  console.log(`PERF_PROFILE ${JSON.stringify({ scriptMsPerStep: scriptMs / steps, functions: topFunctions.slice(0, 10).map(({ name, file, line, ownMs }) => ({ name, file, line, msPerStep: ownMs / steps })) })}`);
+  console.log(`PERF_PROFILE ${JSON.stringify({ scriptMsPerStep: scriptMs / steps, parts, functions: topFunctions.slice(0, 10).map(({ name, file, line, ownMs }) => ({ name, file, line, msPerStep: ownMs / steps })) })}`);
 }

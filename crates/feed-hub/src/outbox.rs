@@ -28,11 +28,33 @@ pub(crate) struct Queued {
     pub(crate) queued_at: Instant,
 }
 
+const MIN_ADDED_SLOTS: usize = 8;
+
 #[derive(Default)]
 struct Queue {
     items: VecDeque<Queued>,
     bytes: usize,
     closed: bool,
+}
+
+impl Queue {
+    fn push(&mut self, queued: Queued) {
+        self.bytes += queued.item.len();
+        let filled = self.items.len();
+        if filled == self.items.capacity() {
+            self.items.reserve_exact((filled / 4).max(MIN_ADDED_SLOTS));
+        }
+        self.items.push_back(queued);
+    }
+
+    fn pop(&mut self) -> Option<Queued> {
+        let queued = self.items.pop_front()?;
+        self.bytes -= queued.item.len();
+        if self.items.is_empty() {
+            self.items = VecDeque::new();
+        }
+        Some(queued)
+    }
 }
 
 #[derive(Clone, Default)]
@@ -50,8 +72,7 @@ impl Outbox {
                 return;
             }
             queue.closed = matches!(item, Outbound::Close(_));
-            queue.bytes += item.len();
-            queue.items.push_back(Queued { item, queued_at: Instant::now() });
+            queue.push(Queued { item, queued_at: Instant::now() });
         }
         self.0.1.notify_one();
     }
@@ -61,10 +82,7 @@ impl Outbox {
     }
 
     pub(crate) fn pop_queued(&self) -> Option<Queued> {
-        let mut queue = self.queue();
-        let queued = queue.items.pop_front()?;
-        queue.bytes -= queued.item.len();
-        Some(queued)
+        self.queue().pop()
     }
 
     pub fn bytes(&self) -> usize {
@@ -81,5 +99,21 @@ impl Outbox {
 
     pub async fn ready(&self) {
         self.0.1.notified().await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_emptied_outbox_keeps_no_slots() {
+        let outbox = Outbox::default();
+        for _ in 0..40 {
+            outbox.push(Outbound::Text(String::new()));
+        }
+        assert!(outbox.queue().items.capacity() < 64);
+        while outbox.pop().is_some() {}
+        assert_eq!(outbox.queue().items.capacity(), 0);
     }
 }
