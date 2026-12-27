@@ -1,0 +1,1464 @@
+source = ["web/src/**/*.ts", "web/src/**/*.tsx", "crates/*/src/**/*.rs", "desktop/src-tauri/src/**/*.rs"]
+ignore = ["**/*.test.ts", "**/*.test.tsx", "**/tests.rs", "**/*_tests.rs", "**/tests/**", "web/src/test/**", "**/generated/**", "**/bench.rs", "web/src/**/*TestHarness.ts", "web/src/**/*TestRig.ts"]
+
+[[inventory]]
+name = "페이지"
+files = ["web/src/features/page-rail/pages.ts"]
+pattern = '\bpath: "(/[^"]*)"'
+
+[[inventory]]
+name = "창"
+files = ["web/src/layout/kinds.ts"]
+pattern = '^  (\w+): \{ name: "'
+
+[[inventory]]
+name = "휴대폰 화면"
+in = "path"
+files = ["web/src/features/phone-*/screen.tsx"]
+pattern = 'features/(phone-[^/]+)/screen\.tsx'
+
+[[inventory]]
+name = "서버 경로"
+files = ["crates/server/src/**/*.rs", "crates/shared-reads/src/**/*.rs", "!crates/server/src/http_log.rs"]
+pattern = '\.route\(\s*"([^"]+)"'
+skip = { "/api/script/assist" = "응답 시간 대부분이 바깥 AI를 기다리는 시간이다", "/api" = "없는 주소에 답하는 길", "/api/{*rest}" = "없는 주소에 답하는 길", "/api/domestic/detail/{code}/ETFComponent" = "시험 속 가짜 서버의 경로", "/svc/apis/etp/etf_bydd_trd" = "시험 속 가짜 서버의 경로" }
+
+[[inventory]]
+name = "계정 서버 경로"
+files = ["crates/api/src/**/*.rs"]
+pattern = '\.route\(\s*"([^"]+)"'
+
+[[inventory]]
+name = "전달 서버 경로"
+files = ["crates/feed-hub/src/server.rs"]
+pattern = '\.route\(\s*"([^"]+)"'
+skip = { "/internal/v1/*" = "상태 확인과 한도 바꾸기라 사용자가 기다리지 않는다" }
+
+[[inventory]]
+name = "작업"
+files = ["crates/collector/src/main.rs"]
+pattern = '^\s+"([a-z-]+)" => '
+skip = { "probe-tr" = "사람이 손으로 돌리는 확인 도구", "status" = "상태를 보여 주는 명령", "restart-window" = "다시 시작할 때를 알려 주는 명령", "shared-check" = "설정 확인 명령", "move-reasons-report" = "사람이 손으로 돌리는 보고", "sync-recommended-themes" = "가끔 도는 짧은 맞추기", "verify" = "저장된 자료를 손으로 확인하는 명령", "alert" = "알림 한 건을 보내는 명령" }
+
+[zone.app-first-load]
+name = "앱 처음 받기"
+area = "startup"
+feel = "high"
+paths = [
+  "web/src/main.tsx",
+  "web/src/App.tsx",
+  "web/vite.config.ts",
+  "web/src/features/shell/**",
+  "web/src/shell/**",
+  "web/src/features/pages/**",
+  "web/src/features/page-rail/**",
+  "web/src/features/topbar/**",
+  "web/src/features/status/**",
+  "web/src/features/system-settings/**",
+  "web/src/features/account-menu/**",
+  "web/src/features/menu/**",
+  "web/src/styles/**",
+  "web/src/ui/**",
+  "web/src/features/ui/**",
+  "desktop/src-tauri/src/**",
+]
+
+[[zone.app-first-load.measure]]
+what = "처음 받는 JS 크기 (KB, gzip)"
+command = "python3 scripts/perf.py run first-load"
+compare = "python3 scripts/perf.py compare {before} {after} first-load"
+
+[[zone.app-first-load.measure]]
+what = "느린 회선에서 첫 화면이 그려질 때까지 (ms)"
+missing = "회선 속도를 낮춘 브라우저로 첫 화면까지 재는 시험"
+
+[[zone.app-first-load.candidate]]
+where = "web/src/features/tick-replay/TickReplayHost.tsx#TickReplayHost"
+why = "App.tsx가 이 부품을 바로 불러와, 호가 복기를 시작해야 쓰는 재생 코드(replayEngine.ts와 호가 해독 코드)까지 앱을 열 때마다 첫 묶음에 들어온다."
+try = "재생 엔진 코드를 복기를 시작할 때 따로 받는다."
+
+[[zone.app-first-load.candidate]]
+where = "web/src/features/workspace/windowKindViews.tsx#WINDOW_KIND_VIEWS"
+why = "스크리너 창만 바로 불러오는 방식이라, 시장 화면만 여는 사람도 스크리너의 결과 표와 조건 편집 코드를 첫 묶음으로 받는다."
+try = "스크리너도 다른 창처럼 창을 열 때 코드를 받게 한다."
+
+[[zone.app-first-load.candidate]]
+where = "web/src/features/drawings/DrawingToolbar.tsx#DrawingToolbar"
+why = "App.tsx가 바로 불러와, 차트가 없는 첫 화면에서도 그리기 면과 도구 코드를 함께 받는다."
+try = "작업 화면을 열 때 도구 줄 코드를 받는다."
+
+[[zone.app-first-load.candidate]]
+where = "web/src/features/coach/CoachTour.tsx#CoachTourHost"
+why = "안내를 띄우지 않는 사람도 안내 코드를 앱을 열 때마다 첫 묶음으로 받는다."
+try = "안내를 띄울 때 코드를 받는다."
+
+[zone.market-open]
+name = "시장 열기"
+area = "screen"
+feel = "high"
+covers = ["페이지:/", "페이지:/market"]
+paths = [
+  "web/src/features/market-page/**",
+  "web/src/features/home/**",
+  "web/src/features/landing/**",
+  "web/src/features/move-reason/**",
+]
+
+[[zone.market-open.measure]]
+what = "처음 열어 강이 그려질 때까지 (ms)"
+command = "python3 scripts/perf.py run open-market"
+compare = "python3 scripts/perf.py compare {before} {after} open-market"
+
+[[zone.market-open.measure]]
+what = "스크롤 한 번의 메인 스레드 시간 (ms)"
+missing = "시장 페이지를 끝까지 스크롤하며 메인 스레드 시간을 재는 시험"
+
+[[zone.market-open.candidate]]
+where = "web/src/features/home/swarmPainter.ts#createSwarmPainter"
+why = "한 번 그릴 때마다 화면 전체의 번진 빛과 가장자리, 이름표 너비를 다시 만든다. 여는 움직임과 자리 잡는 움직임의 매 프레임, 그리고 포인터가 다른 종목으로 갈 때마다 돈다."
+try = "점의 자리가 그대로면 번진 빛을 따로 그려 둔 그림에서 가져다 쓴다."
+
+[[zone.market-open.candidate]]
+where = "web/src/features/home/HomeSwarm.tsx#HomeSwarm"
+why = "10초마다 순위를 새로 받으면 점 배치를 다시 셈하고 움직임을 프레임마다 그린다. 아래로 스크롤해 그림이 보이지 않아도 똑같이 돈다."
+try = "그림이 화면에 보일 때만 움직이고, 다시 보일 때 마지막 모습으로 한 번 그린다."
+
+[[zone.market-open.candidate]]
+where = "web/src/features/market-page/RotationMap.tsx#RotationMap"
+why = "포인터가 다른 점으로 옮겨 갈 때마다 모든 표시를 다시 그리고, 모든 꼬리 선의 길도 다시 셈한다."
+try = "꼬리 선의 길은 배치가 바뀔 때 한 번만 셈해 둔다."
+
+[[zone.market-open.candidate]]
+where = "web/src/features/market-page/cumulativeLines.ts#valueAt"
+why = "포인터가 가리키는 시각이 바뀔 때마다 하루치 값을 한 줄로 펼친 뒤 앞에서부터 찾는다. 카드와 선마다 되풀이하고, 장이 갈수록 값이 는다."
+try = "시각으로 바로 찾는 표를 자료가 바뀔 때 한 번 만들어 둔다."
+
+[zone.chart-open]
+name = "차트 열기와 종목 바꾸기"
+area = "screen"
+feel = "high"
+covers = ["페이지:/chart"]
+paths = [
+  "web/src/chart/ChartController.ts",
+  "web/src/chart/barFeed.ts",
+  "web/src/chart/initialRange.ts",
+  "web/src/chart/older*.ts",
+  "web/src/chart/savedMode.ts",
+  "web/src/features/grid/**",
+]
+
+[[zone.chart-open.measure]]
+what = "처음 열어 봉이 그려질 때까지 (ms)"
+command = "python3 scripts/perf.py run open-chart"
+compare = "python3 scripts/perf.py compare {before} {after} open-chart"
+
+[[zone.chart-open.measure]]
+what = "종목을 바꾼 뒤 새 봉이 그려질 때까지 (ms)"
+missing = "열린 차트에서 종목을 바꾸고 새 봉이 그려질 때까지 재는 시험"
+
+[[zone.chart-open.candidate]]
+where = "web/src/chart/legend.ts#setLayoutBars"
+why = "차트를 열거나 종목을 바꿔 봉을 새로 넣을 때마다, 범례 자리 폭을 정하려고 모든 봉의 가격·등락·시각을 글자로 만들고 글자 모양을 정규식으로 가린다."
+try = "이미 본 글자 모양을 기억해 두고, 폭에 영향을 주지 않는 봉은 글자를 만들지 않는다."
+
+[[zone.chart-open.candidate]]
+where = "web/src/chart/ChartController.ts#apply"
+why = "설정·종목 정보·비교 종목 이름 등이 바뀌어 불릴 때마다 범례의 base도 다시 요청한다. 그래서 봉이 그대로여도 모든 봉의 글자를 다시 만든다."
+try = "봉·주기·지수 여부·등락 표시 설정이 바뀐 때에만 base를 요청한다."
+
+[zone.chart-move]
+name = "차트 이동·끌기·확대"
+area = "screen"
+feel = "high"
+covers = ["창:chart"]
+paths = [
+  "web/src/chart/*.ts",
+  "web/src/stores/chartPointer.ts",
+  "web/src/stores/pointedPrice.ts",
+]
+
+[[zone.chart-move.measure]]
+what = "동작 한 번의 메인 스레드 시간, 봉 500·5,000개와 창 8개 (ms)"
+command = "python3 scripts/perf.py run chart-"
+compare = "python3 scripts/perf.py compare {before} {after} chart-"
+
+[[zone.chart-move.candidate]]
+where = "web/src/chart/compare.ts#legendValues"
+why = "비교 종목이 있으면 차트를 밀거나 확대해 왼쪽 끝 봉이 바뀔 때마다, 선마다 왼쪽 끝부터 마지막까지 모든 점의 비율을 계산하고 글자로 만든다. 이 값은 범례 폭을 정하는 데 쓴다."
+try = "모든 점을 글자로 만들지 않고 비율의 최솟값·최댓값으로 폭을 정한다."
+
+[[zone.chart-move.candidate]]
+where = "web/src/chart/daySeparators.ts#xs"
+why = "분봉에서 화면을 그릴 때마다 칸마다, 보이지 않는 날까지 들고 있는 모든 날짜 경계의 좌표를 구한다. 경계 하나에 좌표를 두 번 묻는다."
+try = "이진 탐색으로 보이는 범위의 날짜 경계만 골라 좌표를 구한다."
+
+[[zone.chart-move.candidate]]
+where = "web/src/chart/extremes.ts#findExtremes"
+why = "화면을 갱신하는 프레임마다 보이는 봉을 처음부터 끝까지 훑어 최고·최저를 찾는다. 보이는 범위와 봉이 그대로여도 다시 훑는다."
+try = "보이는 범위와 봉이 그대로면 앞서 찾은 결과를 다시 쓴다."
+
+[[zone.chart-move.candidate]]
+where = "web/src/chart/ChartController.ts#renderLegend"
+why = "비교 종목이 있으면 보이는 범위가 바뀔 때마다 범례를 바로 그리고, 같은 프레임의 drawFrame에서 한 번 더 그린다."
+try = "범위가 바뀔 때 바로 그리는 호출을 빼고 drawFrame에서만 그린다."
+
+[zone.chart-indicators]
+name = "차트 지표 계산과 그리기"
+area = "compute"
+feel = "high"
+paths = [
+  "web/src/chart/indicators/**",
+  "crates/indicators/src/**",
+  "crates/indicators-wasm/src/**",
+  "web/src/features/indicator-dialog/**",
+  "web/src/features/indicator-command/**",
+  "web/src/features/indicator-inspector/**",
+  "web/src/features/chart-settings/**",
+]
+
+[[zone.chart-indicators.measure]]
+what = "지표 숫자를 끌 때 그려질 때까지 (ms)"
+command = "python3 scripts/perf.py run indicator-scrub"
+compare = "python3 scripts/perf.py compare {before} {after} indicator-scrub"
+
+[[zone.chart-indicators.measure]]
+what = "지표 10개를 켠 차트의 이동·확대 (ms)"
+missing = "기본 지표 10개를 켠 장면을 web/e2e/perf-screen.spec.ts의 SCENES에 더하기"
+
+[[zone.chart-indicators.candidate]]
+where = "web/src/chart/indicators/layer.ts#advance"
+why = "체결이 와서 마지막 봉이 바뀔 때마다 지표가 쓰는 자료 열을 모든 봉 길이로 다시 만든다. 계산기에 보내는 것은 마지막 값뿐이다."
+try = "들고 있는 열에서 마지막 봉의 값만 계산해 고친다."
+
+[[zone.chart-indicators.candidate]]
+where = "web/src/chart/indicators/customExtras.ts#syncFills"
+why = "채움이 있는 내 지표는 맞출 때마다 모든 봉의 채움 점을 다시 만들어 비교하고, 마지막 점만 바뀌어도 전체를 다시 넣는다. 옆의 표시·배경·봉 색은 끝값 비교로 이를 막지만 채움은 막지 않는다."
+try = "채움에도 같은 끝값 비교를 넣어 마지막 점만 바뀌면 그 점만 고친다."
+
+[[zone.chart-indicators.candidate]]
+where = "web/src/chart/indicators/layer.ts#drawCloud"
+why = "일목균형표를 켜면 계산 답이 올 때마다 구름의 모든 점을 새로 만들어 전체를 다시 넣는다."
+try = "마지막 봉만 바뀐 답이면 바뀐 끝 점만 고친다."
+
+[[zone.chart-indicators.candidate]]
+where = "web/src/chart/indicators/layer.ts#volumeProfileSummaryTexts"
+why = "매물대를 켜면 범례 줄을 그릴 때마다 모든 봉을 거래일별로 다시 묶고 가격 칸을 다시 계산한다. 차트에 그리는 쪽은 같은 결과를 이미 기억하고 있다."
+try = "그리는 쪽이 기억한 결과를 범례에서도 쓴다."
+
+[zone.custom-indicators]
+name = "내 지표 코드"
+area = "compute"
+feel = "medium"
+covers = ["서버 경로:/api/setup/*"]
+paths = [
+  "web/src/features/custom-indicator/**",
+  "crates/script/src/**",
+  "crates/script-wasm/src/**",
+  "web/src/stores/customIndicator*.ts",
+  "web/src/lib/custom*.ts",
+  "web/src/features/setup-bundle/**",
+  "crates/server/src/custom_indicators.rs",
+  "crates/server/src/setup_*.rs",
+]
+
+[[zone.custom-indicators.measure]]
+what = "전 종목 계산 (ms)"
+command = "python3 scripts/perf.py run script-market"
+compare = "python3 scripts/perf.py compare {before} {after} script-market"
+
+[[zone.custom-indicators.measure]]
+what = "코드를 고친 뒤 차트에 그려질 때까지 (ms)"
+missing = "web/e2e/custom-indicator-paints-perf.spec.ts를 perf.py 항목으로 잇기"
+
+[[zone.custom-indicators.candidate]]
+where = "web/src/features/custom-indicator/chartProbe.ts#probeChart"
+why = "코드 판이 열려 있으면 0.5초마다, 그리고 화면 범위 알림마다 모든 봉의 자료 열을 새로 만들고 앞의 열과 값 하나씩 비교한다. 바뀐 것이 없어도 그렇게 한다."
+try = "봉과 자료가 바뀌었는지 먼저 확인하고, 그대로면 열을 만들지 않는다."
+
+[[zone.custom-indicators.candidate]]
+where = "web/src/features/custom-indicator/indicatorLanguage.ts#trace"
+why = "코드 판이 열린 채 봉이 바뀌면 화면 스레드에서 같은 코드를 분석하고 또 컴파일한 뒤, 모든 봉에 대해 줄마다 값을 처음부터 계산한다. 마지막 봉만 바뀌어도 같다."
+try = "코드가 그대로면 컴파일한 실행을 들고 있다가 바뀐 마지막 봉만 다시 계산한다."
+
+[[zone.custom-indicators.candidate]]
+where = "web/src/features/custom-indicator/indicatorLanguage.ts#analyze"
+why = "글자를 칠 때마다 편집 화면, 저장 상태, 선 추가 확인, 줄 값 계산이 각각 분석을 불러 같은 코드를 화면 스레드에서 여러 번 컴파일한다."
+try = "최근 코드 몇 개의 분석 결과를 기억해 같은 코드면 다시 쓴다."
+
+[[zone.custom-indicators.candidate]]
+where = "web/src/features/custom-indicator/lineValues.ts#sparkPaths"
+why = "코드 판을 연 채 차트를 밀어 보이는 봉 범위가 바뀔 때마다, 화면에 보이는 코드 줄마다 그 범위의 값을 모두 훑어 작은 그래프를 새로 만든다. 프레임 단위로 묶지 않는다."
+try = "범위 알림을 모아 한 프레임에 한 번만 그린다."
+
+[zone.drawings]
+name = "차트 그리기 도구"
+area = "screen"
+feel = "medium"
+covers = ["서버 경로:/api/drawings*"]
+paths = [
+  "web/src/chart/drawings/**",
+  "web/src/features/drawings/**",
+  "web/src/stores/drawingSession.ts",
+  "crates/server/src/drawing_api.rs",
+  "crates/server/src/drawings.rs",
+]
+
+[[zone.drawings.measure]]
+what = "그림 50개가 있는 차트를 끌 때 한 번 (ms)"
+missing = "그림 50개를 넣은 장면을 web/e2e/perf-screen.spec.ts의 SCENES에 더하기"
+
+[[zone.drawings.candidate]]
+where = "web/src/chart/drawings/DrawingSurface.ts#flushMirror"
+why = "차트를 밀거나 체결이 와서 다시 그릴 때, 칸 하나를 만들 때마다 모든 칸의 그림 좌표·손잡이·글자를 JSON으로 바꿔 숨은 속성에 쓴다. 이 값은 e2e 시험만 읽는다."
+try = "칸을 모두 만든 뒤 프레임마다 한 번만 쓴다."
+
+[[zone.drawings.candidate]]
+where = "web/src/chart/drawings/tools/avwap.ts#anchoredVwap"
+why = "고정 VWAP 그림마다 다시 그릴 때 시작 봉부터 마지막 봉까지 새로 계산한다. 선과 축 이름표가 따로 부르고, 고른 그림은 손잡이도 또 부른다."
+try = "봉과 시작점이 그대로면 앞서 계산한 결과를 다시 쓴다."
+
+[[zone.drawings.candidate]]
+where = "web/src/chart/drawings/tools/regression.ts#channelOf"
+why = "회귀 채널 그림마다 다시 그릴 때 범위 안의 모든 봉으로 회귀선을 새로 구한다. 고른 그림은 손잡이를 만들며 한 번 더 구한다."
+try = "봉·범위·기준값이 그대로면 앞서 구한 회귀선을 다시 쓴다."
+
+[[zone.drawings.candidate]]
+where = "web/src/chart/drawings/textLayout.ts#prepareText"
+why = "도형이 그릴 때마다 새 객체로 만들어져 객체를 열쇠로 쓴 기억이 맞지 않는다. 그래서 글자가 그대로여도 그릴 때마다 모든 글자의 폭을 다시 잰다."
+try = "글자 내용과 모양을 열쇠로 잰 결과를 기억한다."
+
+[zone.feed-to-screen]
+name = "시세가 화면에 닿을 때까지"
+area = "realtime"
+feel = "high"
+covers = ["서버 경로:/api/ws*"]
+paths = [
+  "web/src/feed/**",
+  "web/src/chart/quotes/**",
+  "web/src/stores/quote*.ts",
+  "web/src/stores/realtime*.ts",
+  "web/src/stores/symbolSetPlan.ts",
+  "crates/server/src/ws.rs",
+  "crates/browser-contract/src/**",
+]
+
+[[zone.feed-to-screen.measure]]
+what = "호가가 호가 창에 그려질 때까지 (ms)"
+command = "python3 scripts/perf.py run feed-book"
+compare = "python3 scripts/perf.py compare {before} {after} feed-book"
+
+[[zone.feed-to-screen.measure]]
+what = "체결이 진행 중 봉에 그려질 때까지 (ms)"
+command = "python3 scripts/perf.py run feed-candle"
+compare = "python3 scripts/perf.py compare {before} {after} feed-candle"
+
+[[zone.feed-to-screen.measure]]
+what = "시세가 몰릴 때(초당 1,000건) 그려질 때까지 (ms)"
+missing = "web/e2e/direct-measure.spec.ts의 몰리는 장면을 perf.py 항목으로 잇기"
+
+[[zone.feed-to-screen.candidate]]
+where = "web/src/feed/tradeTape.ts#pushHead"
+why = "앞 묶음이 500줄로 찬 뒤에는 체결이 하나 올 때마다 앞 묶음을 복사하고, 넘친 줄을 다음 묶음(5,000줄까지)에 합치며 그것도 복사한다. 묶음이 바뀌어 거르는 결과의 기억도 매번 버려진다."
+try = "앞 묶음이 조금 넘치게 두었다가 여러 줄을 한꺼번에 옮긴다."
+
+[[zone.feed-to-screen.candidate]]
+where = "web/src/feed/whale.ts#mergeWhaleFrame"
+why = "큰 체결 묶음이 올 때마다 들고 있는 체결(많으면 2,000개)을 Map에 다시 넣고 전체를 정렬한다. 탭들이 함께 쓰는 연결과 화면 쪽에서 각각 돈다."
+try = "이미 정렬된 목록에 새 체결만 제자리에 끼워 넣는다."
+
+[[zone.feed-to-screen.candidate]]
+where = "web/src/feed/hubRoutes.ts#MinuteStore"
+why = "분봉 차트마다 봉 자료가 올 때, 지금 봉에 드는 몇 분을 찾으려고 들고 있는 1분봉(480분까지)을 모두 훑는다."
+try = "지금 봉에 드는 분의 시각으로 바로 찾는다."
+
+[[zone.feed-to-screen.candidate]]
+where = "web/src/chart/quotes/freshWalls.ts#FreshWallOverlay"
+why = "이 표시를 켜면 차트를 그릴 때마다 들고 있는 모든 날짜(32일까지)의 띠를 돌며 시각 위치를 찾은 뒤에야 화면 밖인지 가린다."
+try = "보이는 시간에 걸치는 띠만 먼저 골라 돈다."
+
+[zone.watchlist]
+name = "관심종목 창"
+area = "screen"
+feel = "high"
+covers = ["창:watchlist", "서버 경로:/api/watchlists", "서버 경로:/api/watch/micro"]
+paths = [
+  "web/src/features/watch/**",
+  "web/src/features/list/**",
+  "web/src/stores/watch*.ts",
+  "web/src/lib/watch*.ts",
+]
+
+[[zone.watchlist.measure]]
+what = "200종목 스크롤 한 번 (ms)"
+missing = "200종목 목록을 스크롤하며 메인 스레드 시간을 재는 시험"
+
+[[zone.watchlist.measure]]
+what = "200종목에 시세가 이어질 때 1초의 메인 스레드 시간 (ms)"
+missing = "합성 프레임을 1초 동안 넣고 메인 스레드 시간을 재는 시험"
+
+[[zone.watchlist.candidate]]
+where = "web/src/stores/watchQuote.ts#useWatchQuotes"
+why = "목록의 종목 하나가 시세를 받을 때마다 모든 종목의 값을 비교하고 새 Map을 만든다. 한 번에 여러 종목이 바뀌면 바뀐 종목 수만큼 되풀이한다."
+try = "알림을 모아 한 프레임에 한 번만 목록을 다시 만든다."
+
+[[zone.watchlist.candidate]]
+where = "web/src/features/watch/WatchCell.tsx#measureViewport"
+why = "관심종목을 스크롤할 때마다 줄 높이를 알려고 getComputedStyle을 부른다. 줄 높이는 스크롤로 바뀌지 않는다."
+try = "줄 높이는 크기나 간격 설정이 바뀔 때만 읽고, 스크롤 때는 기억한 값을 쓴다."
+
+[zone.book-order]
+name = "호가·호가주문·일반주문 창"
+area = "screen"
+feel = "high"
+covers = ["창:book", "창:order", "창:normal_order", "서버 경로:/api/symbols/{code}/order-book", "서버 경로:/api/symbols/{code}/quote-totals", "서버 경로:/api/symbols/{code}/quote-depth"]
+paths = [
+  "web/src/features/book/**",
+  "web/src/features/order/**",
+  "web/src/features/price-order/**",
+  "web/src/orders/**",
+  "web/src/stores/pricePick.ts",
+  "web/src/stores/order*.ts",
+]
+
+[[zone.book-order.measure]]
+what = "호가가 그려질 때까지 (ms)"
+command = "python3 scripts/perf.py run feed-book"
+compare = "python3 scripts/perf.py compare {before} {after} feed-book"
+
+[[zone.book-order.measure]]
+what = "호가가 초당 20번 바뀔 때 1초의 메인 스레드 시간 (ms)"
+missing = "합성 호가를 1초 동안 넣고 메인 스레드 시간을 재는 시험"
+
+[[zone.book-order.candidate]]
+where = "web/src/features/order/NormalOrderWindow.tsx#NormalOrderBody"
+why = "호가나 체결이 와서 화면을 갱신할 때마다 주문 칸과 미체결 목록을 통째로 다시 그린다. 시세 가운데 쓰는 것은 매도·매수 1호가와 현재가다."
+try = "미체결 목록을 memo 부품으로 나눠 주문이 바뀔 때만 다시 그린다."
+
+[[zone.book-order.candidate]]
+where = "web/src/features/order/HoldingsPanel.tsx#HoldingsPanel"
+why = "보유종목을 펼친 동안 한 종목의 시세만 바뀌어도 모든 보유종목의 줄 자료를 새 객체로 만든다. 그래서 memo로 막은 줄도 모두 다시 그린다."
+try = "시세와 보유 내용이 그대로인 종목은 앞의 줄 객체를 다시 쓴다."
+
+[[zone.book-order.candidate]]
+where = "web/src/features/order/OrderLadder.tsx#fillViewOf"
+why = "일부 체결된 주문이 있으면 호가 화면을 갱신할 때마다 새 객체를 돌려준다. 그래서 내용이 같아도 그 주문이 있는 칸의 memo가 듣지 않는다."
+try = "주문 묶음이 그대로면 앞서 만든 객체를 다시 쓴다."
+
+[[zone.book-order.candidate]]
+where = "web/src/features/book/closingDepthCache.ts#persistEntry"
+why = "정규장 마감 1분 전부터는 호가가 바뀔 때마다 브라우저 저장소의 모든 종목 호가를 읽어 풀고 다시 통째로 쓴다. 저장소 읽기와 쓰기는 화면 스레드를 멈춘다."
+try = "마감 무렵의 저장을 짧은 간격으로 모으고, 창을 닫거나 장이 끝날 때 마지막 값을 꼭 쓴다."
+
+[zone.tape]
+name = "체결·고래·미니 그리드·프로그램 창"
+area = "screen"
+feel = "high"
+covers = ["창:trades", "창:whale", "창:tape_matrix", "창:program", "서버 경로:/api/symbols/{code}/trades*", "서버 경로:/api/symbols/{code}/program-*"]
+paths = [
+  "web/src/features/trades/**",
+  "web/src/features/whale/**",
+  "web/src/features/tape-matrix/**",
+  "web/src/features/program/**",
+  "web/src/stores/whaleBook.ts",
+]
+
+[[zone.tape.measure]]
+what = "체결이 초당 100건일 때 1초의 메인 스레드 시간 (ms)"
+missing = "합성 체결을 1초 동안 넣고 메인 스레드 시간을 재는 시험"
+
+[[zone.tape.candidate]]
+where = "web/src/features/program/ProgramWindow.tsx#useWidestColumns"
+why = "프로그램 체결이 한 줄 늘 때마다 지난 줄까지 모든 줄의 가격과 변동을 글자로 만들어 가장 넓은 폭을 찾는다. 지금까지의 최대 폭은 이미 기억하고 있다."
+try = "새로 늘어난 줄만 글자로 만들어 기억한 최대 폭과 비교한다."
+
+[[zone.tape.candidate]]
+where = "web/src/features/program/useProgramTape.ts#joinHistoryAndLive"
+why = "프로그램 체결이 한 줄 올 때마다 바뀌지 않은 지난 줄까지 모두 다시 거르고 바꿔 새 배열로 잇는다."
+try = "지난 줄을 바꾼 결과는 들고 있고 새 줄만 앞뒤에 잇는다."
+
+[[zone.tape.candidate]]
+where = "web/src/features/tape-matrix/TapeTrades.tsx#TapeTrades"
+why = "체결 미니 그리드의 칸마다 다시 그릴 때 들고 있는 체결(5,000줄까지)을 모두 거른 뒤 화면에 보일 앞의 몇 줄만 쓴다."
+try = "앞에서부터 거르다가 필요한 줄 수가 차면 멈춘다."
+
+[zone.screener-screen]
+name = "스크리너 창"
+area = "screen"
+feel = "medium"
+covers = ["창:screener"]
+paths = [
+  "web/src/features/screener/**",
+  "web/src/features/screen-dialog/**",
+  "web/src/stores/screener*.ts",
+  "web/src/lib/screener.ts",
+]
+
+[[zone.screener-screen.measure]]
+what = "결과 500줄 스크롤 한 번 (ms)"
+missing = "결과 500줄을 채워 스크롤하며 메인 스레드 시간을 재는 시험"
+
+[[zone.screener-screen.candidate]]
+where = "web/src/features/screener/ResultTable.tsx#ResultTable"
+why = "스크롤 이벤트마다 줄 높이를 알려고 브라우저가 계산한 모양을 다시 읽는다. 줄 높이는 스크롤해도 바뀌지 않는다."
+try = "줄 높이는 창 크기나 줄 간격 설정이 바뀔 때만 읽는다."
+
+[[zone.screener-screen.candidate]]
+where = "web/src/features/screener/resultDiff.ts#applyResultSnapshot"
+why = "실시간 결과를 받을 때마다 모든 줄을 새 객체로 만들어, 값이 그대로인 보이는 줄까지 모두 다시 그려진다."
+try = "값이 같은 줄은 앞서 쓰던 객체를 그대로 쓴다."
+
+[zone.side-windows]
+name = "순위·테마·뉴스·투자자·거래원·장전·지수 창"
+area = "screen"
+feel = "medium"
+covers = ["창:ranking", "창:themes", "창:news", "창:investors", "창:brokers", "창:premarket", "창:index_intraday"]
+paths = [
+  "web/src/features/ranking/**",
+  "web/src/features/themes/**",
+  "web/src/features/news/**",
+  "web/src/features/investors/**",
+  "web/src/features/brokers/**",
+  "web/src/features/premarket/**",
+  "web/src/features/index-intraday/**",
+  "web/src/features/market-window/**",
+  "web/src/features/expected-history/**",
+]
+
+[[zone.side-windows.measure]]
+what = "창을 더한 뒤 자료가 그려질 때까지 (ms)"
+missing = "합성 자료로 이 화면을 열어 재는 시험. 여는 시간은 web/e2e/perf-screen.spec.ts의 OPENINGS처럼 잰다"
+
+[[zone.side-windows.candidate]]
+where = "web/src/features/themes/ThemesWindow.tsx#ThemesWindow"
+why = "창 맨 위에서 1초마다 바뀌는 시각을 읽어, 모든 테마 줄과 펼친 종목 줄이 1초마다 다시 그려진다."
+try = "시각은 자료가 얼마나 지났는지 보이는 작은 부품에서만 읽는다."
+
+[[zone.side-windows.candidate]]
+where = "web/src/features/index-intraday/IntradayPlot.tsx#IntradayPlot"
+why = "포인터가 움직여 가리키는 시각이 바뀔 때마다 모든 선의 점을 다시 솎고 길을 다시 만든다. 장이 갈수록 점이 는다."
+try = "선의 길은 자료나 크기가 바뀔 때만 만들어 둔다."
+
+[[zone.side-windows.candidate]]
+where = "web/src/features/brokers/board.ts#brokerTracks"
+why = "거래원 자료를 새로 받을 때마다 모든 거래원의 하루치 기록을 새로 만들어, 바뀌지 않은 거래원 카드도 다시 그려진다."
+try = "새 기록이 없는 거래원은 앞서 만든 객체를 그대로 쓴다."
+
+[[zone.side-windows.candidate]]
+where = "web/src/features/news/NewsWindow.tsx#NewsWindow"
+why = "글자를 치거나 기사를 펼치거나 본문이 올 때마다 불러온 기사 줄을 모두 다시 그린다. 더 불러올수록 줄이 는다."
+try = "기사 한 줄을 바뀐 때만 다시 그리는 부품으로 나눈다."
+
+[zone.similar-patterns]
+name = "유사 패턴 찾기"
+area = "compute"
+feel = "medium"
+covers = ["창:similar", "서버 경로:/api/patterns/similar"]
+paths = [
+  "web/src/features/similar/**",
+  "web/src/stores/similar*.ts",
+  "crates/pattern/src/**",
+  "crates/server/src/pattern_run/**",
+  "crates/server/src/similar_patterns.rs",
+]
+
+[[zone.similar-patterns.measure]]
+what = "전 종목에서 찾는 시간 (ms)"
+missing = "서비스와 비슷한 양의 합성 자료로 이 경로를 여러 번 불러 응답 시간을 재는 시험"
+
+[[zone.similar-patterns.measure]]
+what = "사례를 띄운 차트를 끌 때 한 번 (ms)"
+missing = "web/e2e/similar-drag-perf.spec.ts를 perf.py 항목으로 잇기"
+
+[[zone.similar-patterns.candidate]]
+where = "crates/pattern/src/score.rs#run_dtw_dp"
+why = "늘여 맞추기를 켜면 틀을 통과한 후보 구간마다 계산 표 두 개를 가장 큰 크기로 통째로 초기화하는데, 실제로 쓰는 것은 찾는 봉 수와 띠 안의 칸뿐이다. 전 종목 최대 5년 구간을 훑으며 되풀이한다."
+try = "실제로 쓰는 칸만 초기화한다."
+
+[[zone.similar-patterns.candidate]]
+where = "web/src/features/similar/SimilarMatchList.tsx#SimilarMatchList"
+why = "목록을 스크롤할 때마다 스크롤 위치를 스토어에 써서 창 전체와 최대 30개 줄의 작은 캔들 그림을 다시 그린다. 줄 부품에 memo가 없다."
+try = "스크롤 위치는 ref에 두고 멈춘 뒤 한 번만 스토어에 쓴다."
+
+[[zone.similar-patterns.candidate]]
+where = "web/src/stores/similarMirror.ts#writeMirrorNow"
+why = "스크롤·선택처럼 작은 변화에도 200ms 뒤에 모든 유사 패턴 창의 세션과 지난 검색(최대 5개)의 사례 봉까지 통째로 JSON으로 만들어 sessionStorage에 쓴다. 쓰는 동안 화면이 멈춘다."
+try = "스크롤 위치와 선택은 작은 키에 따로 쓰고, 사례 봉은 검색 결과가 바뀔 때만 쓴다."
+
+[[zone.similar-patterns.candidate]]
+where = "crates/server/src/pattern_run/compute.rs#compute"
+why = "검색마다 결과에 나온 종목(기본 30건까지)의 저장된 일봉 전체로 이동평균·ATR·거래량 평균을 다시 계산하고, 그중 사례 둘레의 봉만 잘라 쓴다."
+try = "잘라 쓸 구간과 그 앞의 계산에 필요한 봉만으로 지표를 계산한다."
+
+[zone.workspace]
+name = "창 배치·레이아웃·펼쳐 보기"
+area = "screen"
+feel = "medium"
+covers = ["서버 경로:/api/layouts*", "서버 경로:/api/ui-state"]
+paths = [
+  "web/src/features/workspace/**",
+  "web/src/features/layouts/**",
+  "web/src/features/overview/**",
+  "web/src/layout/**",
+  "web/src/stores/layout*.ts",
+  "web/src/stores/window*.ts",
+  "web/src/persist/**",
+  "crates/server/src/window_state.rs",
+  "crates/server/src/userdata.rs",
+  "crates/server/src/user_routes.rs",
+]
+
+[[zone.workspace.measure]]
+what = "창 8개에서 경계를 끌 때 한 번 (ms)"
+missing = "창 8개를 놓고 경계를 끌며 메인 스레드 시간을 재는 시험"
+
+[[zone.workspace.measure]]
+what = "레이아웃을 바꾼 뒤 모두 그려질 때까지 (ms)"
+missing = "창 8개 레이아웃 둘을 오가며 재는 시험"
+
+[[zone.workspace.candidate]]
+where = "web/src/features/workspace/Divider.tsx#Divider"
+why = "경계를 끄는 동안 포인터 이벤트마다 배치를 다시 셈하고 작업 화면의 모든 칸과 경계를 다시 그린다. 이벤트를 프레임에 맞춰 모으지 않는다."
+try = "포인터 이벤트를 모아 한 프레임에 마지막 자리로 한 번만 셈하고, 놓을 때 남은 것을 바로 반영한다."
+
+[[zone.workspace.candidate]]
+where = "web/src/features/workspace/windowGesture.ts#createPointerGesture"
+why = "창을 끌거나 크기를 바꾸는 동안 포인터 이벤트마다 놓일 자리를 셈하고 화면을 다시 그린다. 이벤트를 프레임에 맞춰 모으지 않는다."
+try = "포인터 이벤트를 모아 한 프레임에 마지막 자리로 한 번만 셈하고, 놓을 때 남은 것을 바로 반영한다."
+
+[[zone.workspace.candidate]]
+where = "web/src/features/workspace/CanvasWorkspace.tsx#CanvasWorkspace"
+why = "창 하나를 끄는 동안 움직이지 않는 창의 틀과 머리도 매번 다시 그린다. 연 창이 많을수록 는다."
+try = "자리와 상태가 그대로인 창의 틀은 다시 그리지 않게 한다."
+
+[zone.search]
+name = "종목 찾기"
+area = "screen"
+feel = "high"
+covers = ["서버 경로:/api/symbols", "서버 경로:/api/symbols/{code}", "서버 경로:/api/symbol-logos"]
+paths = [
+  "web/src/features/search/**",
+  "web/src/features/commands/**",
+  "crates/server/src/symbols.rs",
+  "crates/server/src/symbol_logos/**",
+  "web/src/stores/symbolLogos.ts",
+]
+
+[[zone.search.measure]]
+what = "글자 하나를 친 뒤 결과가 그려질 때까지 (ms)"
+missing = "종목 4,000개로 글자를 치고 결과가 그려질 때까지 재는 시험"
+
+[[zone.search.candidate]]
+where = "web/src/features/search/SearchDialog.tsx#SearchDialogBody"
+why = "방향키를 누르거나 포인터가 다른 줄로 갈 때마다 대화상자 전체와 모든 결과 줄을 다시 그린다."
+try = "결과 한 줄을 따로 나눠, 고른 표시가 바뀐 두 줄만 다시 그린다."
+
+[[zone.search.candidate]]
+where = "crates/server/src/symbol_logos/store.rs#read_shown"
+why = "로고를 물을 때마다 숨김 목록 파일을 다시 읽고, 종목마다 로고 파일을 연다. 한 요청에 종목이 100개까지 들어오고 서버가 기억해 두는 것이 없다."
+try = "읽은 로고를 파일 수정 시각과 함께 기억해 두고 다시 쓴다."
+
+[[zone.search.candidate]]
+where = "web/src/stores/symbolLogos.ts#SymbolLogoBook"
+why = "로고 묶음이 올 때마다 화면의 모든 로고 자리에 알린다. 이번에 오지 않은 종목도 모두 확인한다."
+try = "종목별로 듣게 해, 이번에 받은 종목에만 알린다."
+
+[zone.heatmap]
+name = "히트맵"
+area = "screen"
+feel = "medium"
+covers = ["페이지:/heatmap", "서버 경로:/api/heatmap/*", "서버 경로:/api/kiwoom-themes*"]
+paths = [
+  "web/src/features/heatmap-page/**",
+  "web/src/lib/heat*/**",
+  "web/src/lib/heatmap*.ts",
+  "crates/server/src/heatmap_*/**",
+  "crates/server/src/kiwoom_themes/**",
+]
+
+[[zone.heatmap.measure]]
+what = "열어서 칸이 그려질 때까지 (ms)"
+missing = "합성 자료로 이 화면을 열어 재는 시험. 여는 시간은 web/e2e/perf-screen.spec.ts의 OPENINGS처럼 잰다"
+
+[[zone.heatmap.measure]]
+what = "5초마다 값이 바뀔 때 한 번 (ms)"
+missing = "새 가격표를 넣고 메인 스레드 시간을 재는 시험"
+
+[[zone.heatmap.candidate]]
+where = "web/src/features/heatmap-page/useLiveQuote.ts#useQuoteAheadOfBoard"
+why = "공개 가격표를 5초마다 받을 때 함께 내려 주는 시각이 바뀌어, 값이 그대로인 칸까지 모두 다시 그려진다."
+try = "가격표 시각을 화면 상태 밖에 두고, 보일 값이 바뀐 칸에만 알린다."
+
+[[zone.heatmap.candidate]]
+where = "web/src/features/heatmap-page/arrange.ts#boardRows"
+why = "새 가격표를 받을 때마다 모든 종목 줄을 새 객체로 만들어, 값이 같은 칸과 목록 줄도 다시 그려진다."
+try = "값이 같은 종목은 앞서 만든 객체를 그대로 쓴다."
+
+[[zone.heatmap.candidate]]
+where = "web/src/features/heatmap-page/HeatmapPage.tsx#useFreshestTime"
+why = "1초마다 모든 테마 종목의 시세를 훑어 가장 새 시각을 찾고, 시각이 바뀌면 히트맵 화면 전체를 다시 그린다."
+try = "이 계산을 시각을 보이는 작은 부품 안으로 옮긴다."
+
+[[zone.heatmap.candidate]]
+where = "crates/server/src/heatmap_board/mod.rs#board_of"
+why = "화면마다 5초 간격으로 오는 요청마다 시세 표를 글자 열쇠로 다시 만들고, 모든 테마의 종목 코드를 다시 해석해 이름을 찾는다."
+try = "이미 해석한 종목 값을 열쇠로 그대로 쓴다."
+
+[zone.etf]
+name = "ETF"
+area = "screen"
+feel = "medium"
+covers = ["페이지:/etf", "서버 경로:/api/etf/*"]
+paths = [
+  "web/src/features/etf-page/**",
+  "web/src/stores/etfAlerts.ts",
+  "crates/server/src/etf/**",
+]
+
+[[zone.etf.measure]]
+what = "열어서 첫 자료가 그려질 때까지 (ms)"
+missing = "합성 자료로 이 화면을 열어 재는 시험. 여는 시간은 web/e2e/perf-screen.spec.ts의 OPENINGS처럼 잰다"
+
+[[zone.etf.measure]]
+what = "목록과 상세 조회의 응답 (ms)"
+missing = "서비스와 비슷한 양의 합성 자료로 이 경로를 여러 번 불러 응답 시간을 재는 시험"
+
+[[zone.etf.candidate]]
+where = "crates/server/src/etf/shares.rs#flows"
+why = "요청마다 모든 ETF의 쌓인 날 전체를 앞뒤로 견줘 자금 흐름을 다시 셈한다. 결과를 기억하지 않고, 날이 쌓일수록 는다."
+try = "날짜 자료가 바뀔 때 한 번 셈한 결과를 기억해 두고 요청에서는 꺼내 쓴다."
+
+[[zone.etf.candidate]]
+where = "crates/server/src/etf/history.rs#read_collection"
+why = "구성 변화를 물으면 두 날만 필요한데도 쌓인 날마다 그 ETF의 파일을 열어 해석한다. 날이 쌓일수록 는다."
+try = "변화를 물을 때는 견줄 두 날의 파일만 읽는다."
+
+[[zone.etf.candidate]]
+where = "crates/server/src/etf/activity.rs#scan_activity_stamp"
+why = "기억해 둔 답을 쓰기 전에 요청마다 모든 날짜 폴더를 열어 파일 이름을 다 훑는다. 날이 쌓일수록 는다."
+try = "폴더 수정 시각만 먼저 보고, 그대로면 파일 이름은 훑지 않는다."
+
+[[zone.etf.candidate]]
+where = "web/src/features/etf-page/desktop/BlockWall.tsx#BlockWall"
+why = "포인터가 다른 블록으로 갈 때마다 모든 열과 블록을 다시 그린다."
+try = "강조가 바뀐 블록이 든 열만 다시 그리게 한다."
+
+[zone.journal]
+name = "매매 복기"
+area = "screen"
+feel = "medium"
+covers = ["페이지:/journal"]
+paths = [
+  "web/src/features/journal-page/**",
+  "web/src/features/coach/**",
+  "web/src/journal/**",
+  "crates/journal-core/src/**",
+  "crates/journal-wasm/src/**",
+]
+
+[[zone.journal.measure]]
+what = "체결 200건 계산 (ms)"
+command = "python3 scripts/perf.py run journal"
+compare = "python3 scripts/perf.py compare {before} {after} journal"
+
+[[zone.journal.measure]]
+what = "한 달을 열어 그려질 때까지 (ms)"
+missing = "합성 자료로 이 화면을 열어 재는 시험. 여는 시간은 web/e2e/perf-screen.spec.ts의 OPENINGS처럼 잰다"
+
+[[zone.journal.candidate]]
+where = "web/src/features/journal-page/JournalCandleChart.tsx#buildLegendState"
+why = "차트 위에서 포인터가 움직일 때마다 모든 봉과 체결을 묶은 뒤 봉 하나만 골라 쓴다. 기간이 길고 체결이 많을수록 는다."
+try = "봉별 체결 묶음을 봉이나 체결이 바뀔 때 한 번 만들어 둔다."
+
+[[zone.journal.candidate]]
+where = "web/src/journal/historyCache.ts#createIndexedDbHistoryStore"
+why = "확정된 날을 저장할 때마다 몇 날이 있는지 세고 줄이려고 그 계정의 쌓인 날을 체결까지 모두 읽는다. 쌓인 날이 많을수록 는다."
+try = "날을 세고 고를 때는 본문 없이 열쇠만 읽는다."
+
+[[zone.journal.candidate]]
+where = "web/src/features/journal-page/journalEngine.ts#buildRoundTrips"
+why = "남은 날의 체결을 받을 때마다 전체 기간의 체결을 처음부터 다시 정렬하고 매매로 묶는다. 정렬에서 글자를 견줄 때마다 비교 규칙도 새로 넘긴다."
+try = "비교 규칙을 한 번 만들어 모든 비교에 함께 쓴다."
+
+[[zone.journal.candidate]]
+where = "web/src/features/journal-page/TradeList.tsx#TradeList"
+why = "한 해나 전체 기간의 매매 줄을 모두 그려 두고, 줄을 고르거나 메모를 고칠 때마다 모두 다시 그린다."
+try = "화면에 보이는 줄만 그린다."
+
+[zone.book-replay]
+name = "호가 복기와 틱 재생"
+area = "screen"
+feel = "medium"
+covers = ["서버 경로:/api/book-replay/*", "서버 경로:/api/symbols/{code}/book-replay*"]
+paths = [
+  "web/src/features/book-replay/**",
+  "web/src/features/tick-replay/**",
+  "web/src/features/replay-*/**",
+  "web/src/replay/**",
+  "web/src/stores/replay.ts",
+  "crates/server/src/book_replay/**",
+  "crates/server/src/hoga_archive/**",
+  "crates/hoga-format/src/**",
+]
+
+[[zone.book-replay.measure]]
+what = "20배속 재생 1초의 메인 스레드 시간 (ms)"
+missing = "합성 하루치를 20배속으로 재생하며 재는 시험"
+
+[[zone.book-replay.measure]]
+what = "하루치 호가를 여는 응답 (ms)"
+missing = "서비스와 비슷한 양의 합성 자료로 이 경로를 여러 번 불러 응답 시간을 재는 시험"
+
+[[zone.book-replay.candidate]]
+where = "web/src/replay/chartBars.ts#projectTickReplayBars"
+why = "복기를 재생하는 동안 차트가 프레임마다 부른다. 부를 때마다 앞날의 모든 봉과 그날의 모든 분을 다시 묶는데, 재생 중에 바뀌는 것은 대개 마지막 봉뿐이다."
+try = "앞날 봉을 묶은 결과를 기억해 두고, 봉 자료나 봉 주기가 바뀔 때만 다시 묶는다."
+
+[[zone.book-replay.candidate]]
+where = "web/src/replay/replayEngine.ts#buildSnapshot"
+why = "분 단위 자료로 재생할 때, 가리키는 기록이 그대로여도 프레임마다 그 시각까지의 체결을 처음까지 훑고 프로그램 매매 목록도 새로 만든다. 재생이 뒤로 갈수록 훑을 양이 는다."
+try = "가리키는 기록과 거르는 조건이 그대로면 앞 프레임의 결과를 그대로 쓴다."
+
+[[zone.book-replay.candidate]]
+where = "web/src/replay/replayEngine.ts#flushPendingTrades"
+why = "체결이 있는 프레임마다 보관한 체결 목록 전체를 새 배열로 옮긴다. 목록은 500건에서 시작해 이전 체결을 더 불러오면 5,000건까지 는다."
+try = "새 체결을 끝에 붙이는 목록으로 바꾸고, 화면에는 보일 구간만 넘긴다."
+
+[[zone.book-replay.candidate]]
+where = "crates/server/src/book_replay/mod.rs#days"
+why = "복기 날짜를 쓰는 화면이 종목마다 1분 간격으로 묻는다. 요청마다 날짜 폴더를 60일까지 확인하고 장중 자료 폴더도 훑으며, 같은 종목을 여럿이 물어도 함께 쓰지 않는다."
+try = "같은 종목의 날짜 목록을 잠깐 기억해 여러 요청이 함께 쓴다."
+
+[zone.backtest]
+name = "백테스트"
+area = "compute"
+feel = "medium"
+covers = ["페이지:/backtest", "서버 경로:/api/backtest/*", "서버 경로:/api/strategies*"]
+paths = [
+  "web/src/features/backtest-page/**",
+  "crates/server/src/backtest_*.rs",
+  "crates/server/src/strategies.rs",
+  "crates/backtest/src/**",
+]
+
+[[zone.backtest.measure]]
+what = "10년 전 종목 한 번 돌리는 시간 (ms)"
+missing = "서비스와 비슷한 양의 합성 자료로 이 경로를 여러 번 불러 응답 시간을 재는 시험"
+
+[[zone.backtest.measure]]
+what = "결과가 그려질 때까지 (ms)"
+missing = "합성 자료로 이 화면을 열어 재는 시험. 여는 시간은 web/e2e/perf-screen.spec.ts의 OPENINGS처럼 잰다"
+
+[[zone.backtest.candidate]]
+where = "crates/server/src/backtest_input.rs#MarketData"
+why = "코스피·시가총액·프로그램 값을 쓰는 전략은 종목마다, 봉마다 지수 종가를 문자열 키를 새로 만들어 찾는다. 모든 종목이 같은 날짜의 같은 값을 쓰는데 종목 수만큼 되풀이하고, 코드를 고칠 때마다 자동 실행으로 다시 돈다."
+try = "날짜별 지수 종가 열을 실행 준비 때 한 번만 만들어 모든 종목이 나눠 쓴다."
+
+[[zone.backtest.candidate]]
+where = "crates/server/src/backtest_sweep.rs#run_batch"
+why = "값 훑기는 최대 225칸을 4칸씩 나눠 도는데, 묶음마다 전 종목의 봉 열과 시장 값을 다시 만들고 바꾸는 값과 상관없는 지표도 다시 계산한다."
+try = "종목별 입력 열을 훑기 한 번에 한 번만 만들어 묶음끼리 나눠 쓴다."
+
+[[zone.backtest.candidate]]
+where = "crates/server/src/backtest_input.rs#cross_columns"
+why = "순위 조건이 있는 전략은 순위를 매기려고 모든 종목의 자료와 지표를 만든 뒤 버리고, 이어지는 신호 계산에서 같은 것을 처음부터 다시 만든다."
+try = "순위 단계에서 만든 종목 자료를 신호 계산에 넘겨 다시 쓴다."
+
+[[zone.backtest.candidate]]
+where = "web/src/features/backtest-page/BacktestPage.tsx#BacktestPage"
+why = "코드 편집기에서 글자를 칠 때마다 페이지 맨 위 상태가 바뀌어, 바뀌지 않은 결과의 곡선·매매 벽(최대 600건)·월별 표까지 모두 다시 그린다. 결과 부품에 memo가 없다."
+try = "결과 구역 부품을 memo로 감싸 결과가 그대로면 다시 그리지 않는다."
+
+[zone.community]
+name = "게시판·채팅·요청사항"
+area = "screen"
+feel = "low"
+covers = ["페이지:/board", "페이지:/requests", "휴대폰 화면:phone-chat", "계정 서버 경로:/v1/community/*", "계정 서버 경로:/v1/requests*", "계정 서버 경로:/v1/profile/*", "계정 서버 경로:/v1/live*"]
+paths = [
+  "web/src/features/community/**",
+  "web/src/features/board/**",
+  "web/src/features/requests/**",
+  "web/src/features/phone-chat/**",
+  "crates/api/src/community/**",
+  "crates/api/src/requests/**",
+]
+
+[[zone.community.measure]]
+what = "글 1만 건에서 목록 한 쪽 (ms)"
+missing = "서비스와 비슷한 양의 합성 자료로 이 경로를 여러 번 불러 응답 시간을 재는 시험"
+
+[[zone.community.candidate]]
+where = "web/src/features/community/ChatMessageGroup.tsx#ChatMessageGroup"
+why = "대화에 나온 종목의 시세가 바뀌거나 새 말이 올 때마다 불러온 대화 묶음을 모두 다시 그린다. 창을 열어 둘수록 묶음이 쌓인다."
+try = "말과 그 안의 종목 시세가 그대로인 묶음은 다시 그리지 않게 한다."
+
+[[zone.community.candidate]]
+where = "crates/api/src/community/store/chat.rs#get_chat_message_for_viewer"
+why = "채팅 한 건마다 접속한 사람 수만큼 불려, 같은 말의 본문과 글쓴이 등급을 사람마다 데이터베이스에서 다시 읽는다. 등급은 글쓴이가 쓴 글과 댓글 전체를 더해 셈한다."
+try = "본문과 글쓴이 등급은 채팅 한 건에 한 번만 읽어 모든 접속자가 함께 쓴다."
+
+[[zone.community.candidate]]
+where = "crates/api/src/community/store/posts.rs#list_popular_post_rows"
+why = "게시판의 처음 정렬인 인기 목록을 물을 때마다 조건에 맞는 글을 모두 읽어 점수를 매기고 정렬한 뒤 한 쪽만 쓴다. 글이 쌓일수록 는다."
+try = "인기 점수를 글에 저장해 두고 데이터베이스가 색인 순서로 한 쪽만 읽게 한다."
+
+[zone.ops]
+name = "운영 화면"
+area = "screen"
+feel = "low"
+covers = ["페이지:/ops", "계정 서버 경로:/v1/ops/*", "계정 서버 경로:/v1/audit", "서버 경로:/api/collector/*"]
+paths = [
+  "web/src/features/ops/**",
+  "web/src/features/collector-board/**",
+  "crates/api/src/ops/**",
+  "crates/server/src/collector/**",
+]
+
+[[zone.ops.measure]]
+what = "열어서 표가 그려질 때까지 (ms)"
+missing = "합성 자료로 이 화면을 열어 재는 시험. 여는 시간은 web/e2e/perf-screen.spec.ts의 OPENINGS처럼 잰다"
+
+[[zone.ops.candidate]]
+where = "web/src/features/ops/TrafficChart.tsx#Panel"
+why = "포인터가 다른 시각으로 갈 때마다 두 그래프의 눈금, 빠진 구간, 모든 선의 길을 다시 만든다. 오늘 그래프는 1분마다 점이 하나씩 는다."
+try = "눈금과 선의 길은 자료나 너비가 바뀔 때만 만들고, 포인터가 움직일 때는 표시선과 점만 옮긴다."
+
+[[zone.ops.candidate]]
+where = "crates/api/src/ops/traffic.rs#traffic"
+why = "화면이 1분마다 다시 묻고, 그때마다 고른 기간의 1분 기록을 모두 읽어 묶는다. 30일을 고르면 이미 끝난 날까지 매번 다시 묶는다."
+try = "끝난 날의 묶은 결과는 기억해 두고 오늘 것만 다시 읽는다."
+
+[zone.phone]
+name = "휴대폰 화면"
+area = "screen"
+feel = "high"
+covers = ["휴대폰 화면:phone-find", "휴대폰 화면:phone-flow", "휴대폰 화면:phone-home", "휴대폰 화면:phone-me", "휴대폰 화면:phone-rank", "휴대폰 화면:phone-stock", "휴대폰 화면:phone-watch"]
+paths = [
+  "web/src/features/phone-*/**",
+  "web/src/features/phone/**",
+]
+
+[[zone.phone.measure]]
+what = "화면마다 열어서 자료가 그려질 때까지 (ms)"
+missing = "합성 자료로 이 화면을 열어 재는 시험. 여는 시간은 web/e2e/perf-screen.spec.ts의 OPENINGS처럼 잰다"
+
+[[zone.phone.measure]]
+what = "차트를 손가락으로 끌 때 한 번, 느린 CPU (ms)"
+missing = "CPU를 4배 느리게 한 휴대폰 화면에서 차트를 끄는 장면"
+
+[[zone.phone.candidate]]
+where = "web/src/features/phone-watch/screen.tsx#PhoneWatchScreen"
+why = "등락률 같은 값으로 정렬해 두면 시세가 온 프레임마다 목록의 모든 종목 값을 모아 다시 정렬하고 화면 전체를 다시 그린다. 순서가 그대로여도 새 배열을 넘겨 보이는 줄이 모두 다시 그려진다."
+try = "정렬한 순서가 앞과 같으면 앞서 쓰던 배열을 그대로 쓴다."
+
+[[zone.phone.candidate]]
+where = "web/src/features/phone-rank/screen.tsx#PhoneRankScreen"
+why = "자료가 얼마나 지났는지 보이려고 화면 맨 위에서 1초마다 시각을 읽어, 값이 그대로인 순위 줄까지 1초마다 모두 다시 그린다."
+try = "시각은 위쪽의 지난 시간 글자 부품에서만 읽는다."
+
+[[zone.phone.candidate]]
+where = "web/src/features/phone-ui/VirtualList.tsx#VirtualList"
+why = "스크롤 이벤트마다 스크롤 자리를 상태에 넣어, 보일 줄의 범위가 그대로여도 그려 둔 줄을 모두 다시 그린다. 고래 체결 목록과 스크리너 결과가 쓴다."
+try = "보일 줄의 범위가 바뀔 때만 상태를 바꾼다."
+
+[[zone.phone.candidate]]
+where = "web/src/features/phone-stock/StockTradesSection.tsx#StockTradesList"
+why = "실시간 체결이 올 때마다 새 줄만이 아니라 보이는 체결 60줄을 모두 다시 그린다."
+try = "체결 한 줄을 따로 나눠 새로 온 줄만 그린다."
+
+[zone.bars-read]
+name = "봉 조회"
+area = "read"
+feel = "high"
+covers = ["서버 경로:/api/bars*"]
+paths = [
+  "crates/server/src/bars.rs",
+  "crates/server/src/jump_bars.rs",
+  "crates/server/src/saved_bars.rs",
+  "crates/server/src/history/**",
+  "crates/server/src/market_source/**",
+]
+
+[[zone.bars-read.measure]]
+what = "한 종목 143일 분봉 읽기 (ms)"
+command = "python3 scripts/perf.py run history-143d"
+compare = "python3 scripts/perf.py compare {before} {after} history-143d"
+
+[[zone.bars-read.measure]]
+what = "4,330종목 하루 분봉 읽기 (ms)"
+command = "python3 scripts/perf.py run history-market-day"
+compare = "python3 scripts/perf.py compare {before} {after} history-market-day"
+
+[[zone.bars-read.measure]]
+what = "봉 조회 응답 (ms)"
+missing = "서비스와 비슷한 양의 합성 자료로 이 경로를 여러 번 불러 응답 시간을 재는 시험"
+
+[[zone.bars-read.candidate]]
+where = "crates/server/src/saved_bars.rs#minute_page"
+why = "증권사가 답하지 못할 때의 분봉 요청마다 날짜별로 전 종목이 든 파일을 통째로 읽고 해석한 뒤 한 종목만 꺼낸다. 읽은 결과를 기억하지 않아 같은 날짜도 요청마다 다시 읽는다."
+try = "파일 안의 종목 위치를 이용해 그 종목 구간만 읽는다."
+
+[[zone.bars-read.candidate]]
+where = "crates/server/src/bars.rs#merge"
+why = "최신 쪽이나 과거 쪽을 받을 때마다 가진 봉 전체를 새 배열로 옮겨 정렬하고 겹친 봉을 지운다. 과거로 갈수록(최대 512쪽) 옮기는 봉이 늘어난다."
+try = "겹치는 끝부분만 갈아 끼우고 나머지 봉은 그대로 둔다."
+
+[[zone.bars-read.candidate]]
+where = "crates/shared-data/src/minute.rs#bars_unless_busy"
+why = "1초마다 도는 poll이 파일을 읽고 다시 계산하는 동안 잠금을 쥐면 이 함수가 빈 답을 내고, 분봉 요청은 이미 있는 자료 대신 증권사에서 받는 길로 빠진다."
+try = "읽는 쪽은 잠금을 기다리지 않고 마지막으로 완성된 사본을 보게 한다."
+
+[zone.screener-run]
+name = "스크리너 계산"
+area = "compute"
+feel = "high"
+covers = ["서버 경로:/api/screener/*", "서버 경로:/api/screens"]
+paths = [
+  "crates/server/src/screener/**",
+  "crates/server/src/compute_gate.rs",
+]
+
+[[zone.screener-run.measure]]
+what = "조건 다섯 개로 전 종목 찾기, 분봉 포함 (ms)"
+missing = "서비스와 비슷한 양의 합성 자료로 이 경로를 여러 번 불러 응답 시간을 재는 시험"
+
+[[zone.screener-run.candidate]]
+where = "crates/server/src/screener/custom.rs#last_matches"
+why = "내 지표 조건은 새 시세 자료(30초 간격)나 새 분봉으로 다시 판정할 때마다, 남은 종목 전부의 저장된 봉을 열로 복사하고 지표를 첫 봉부터 다시 계산한다. 기본 조건에 있는 접기 캐시가 이 길에는 없다."
+try = "바뀌지 않는 닫힌 봉의 열을 종목·주기별로 기억하고 오늘 봉만 붙인다."
+
+[[zone.screener-run.candidate]]
+where = "crates/server/src/screener/mod.rs#overlay_micro_if_needed"
+why = "판정 결과가 캐시에 있어도 실행·실시간 요청마다 프로그램·고래·VI 합계를 전 종목에 대해 DuckDB로 다시 묻는다. 방금 새로 판정한 요청은 판정 안에서 이미 구한 합계를 한 번 더 구한다."
+try = "합계 결과를 기준일과 자료 판 번호로 기억해 자료가 바뀔 때만 다시 묻는다."
+
+[[zone.screener-run.candidate]]
+where = "crates/server/src/screener/history.rs#run_history"
+why = "지난 사례 찾기는 결과를 기억하지 않는다. 5,000건이 넘어 잘린 결과는 정렬만 바꿔도 전 종목 전 기간을 처음부터 다시 판정한다."
+try = "정렬하기 전의 맞은 목록을 조건·기간·자료 판 번호로 기억하고 정렬만 다시 한다."
+
+[zone.market-reads]
+name = "시장 종합 조회"
+area = "read"
+feel = "high"
+covers = ["서버 경로:/api/market-overview/*", "서버 경로:/api/quotes", "서버 경로:/api/rankings", "서버 경로:/api/move-reasons"]
+paths = [
+  "crates/server/src/market_overview/**",
+  "crates/server/src/rankings/**",
+  "crates/server/src/quotes.rs",
+  "crates/server/src/calendar.rs",
+  "crates/server/src/move_reasons.rs",
+]
+
+[[zone.market-reads.measure]]
+what = "시장을 열 때 부르는 조회들의 응답 (ms)"
+missing = "서비스와 비슷한 양의 합성 자료로 이 경로를 여러 번 불러 응답 시간을 재는 시험"
+
+[[zone.market-reads.candidate]]
+where = "crates/server/src/market_overview/rrg.rs#build_theme_series"
+why = "시장 화면의 pro 조회는 보는 사람마다 60초에 한 번 돌고, 그때마다 전 종목의 최근 20일 수익률과 모든 테마의 평균·궤적을 다시 계산한다. 답을 기억하는 곳이 없어 같은 자료를 본 사람 수만큼 되풀이한다."
+try = "완성된 테마 궤적을 범위(scope)와 바탕 자료의 판·시각으로 기억해 자료가 바뀔 때만 다시 계산한다."
+
+[[zone.market-reads.candidate]]
+where = "crates/server/src/market_overview/derived.rs#derive_market_snapshot"
+why = "derived 조회도 보는 사람마다 60초에 한 번 돌며, 전 종목 시세로 등락 분포와 거래소 비중을, 전 종목 종가로 5·20·60·200일 이동평균선 위 비율과 20일 이력을 다시 계산한다. 종가 자료는 캐시에 있지만 계산 결과는 기억하지 않는다."
+try = "계산 결과를 범위·장 단계·시세 판·종가 판으로 기억해 같은 자료면 그대로 쓴다."
+
+[[zone.market-reads.candidate]]
+where = "crates/server/src/move_reasons.rs#load"
+why = "등락 이유 기록 파일은 장중에 1분마다 줄이 붙고, 파일이 바뀐 뒤 첫 조회가 그날 파일 전체를 다시 읽고 해석해 처음부터 재생한다. 하루가 갈수록 길어지고, 그동안 잠금을 쥐어 다른 조회도 기다린다."
+try = "읽은 위치와 상태를 남겨 두고 새로 붙은 줄만 읽어 이어서 반영한다."
+
+[[zone.market-reads.candidate]]
+where = "crates/server/src/market_overview/stock_quotes.rs#read_with_days"
+why = "특징 종목과 순매수 상위 조회마다(보는 사람마다 60초에 한 번) 전 종목의 종목코드를 해석하고 등락률을 계산해 새 표를 만든다. 실제로 찾는 것은 화면에 나갈 종목 몇십 개 이하뿐이다."
+try = "화면에 나갈 종목코드를 먼저 모아 그 종목의 시세만 계산한다."
+
+[zone.symbol-reads]
+name = "종목 상세 조회"
+area = "read"
+feel = "medium"
+covers = ["서버 경로:/api/news*", "서버 경로:/api/premarket/*", "서버 경로:/api/symbols/{code}/after-hours", "서버 경로:/api/symbols/{code}/day-summary", "서버 경로:/api/symbols/{code}/expected-history", "서버 경로:/api/symbols/{code}/financial*", "서버 경로:/api/symbols/{code}/foreign-*", "서버 경로:/api/symbols/{code}/brokers*", "서버 경로:/api/symbols/{code}/fundamentals", "서버 경로:/api/symbols/{code}/investor-*", "서버 경로:/api/symbols/{code}/krx-close", "서버 경로:/api/symbols/{code}/move-reason", "서버 경로:/api/symbols/{code}/premarket/*"]
+paths = [
+  "crates/server/src/news.rs",
+  "crates/server/src/premarket/**",
+  "crates/server/src/after_hours.rs",
+  "crates/server/src/financials/**",
+  "crates/server/src/fundamentals.rs",
+  "crates/server/src/investor*.rs",
+  "crates/server/src/brokers.rs",
+  "crates/server/src/expected_history/**",
+]
+
+[[zone.symbol-reads.measure]]
+what = "조회마다 응답 (ms)"
+missing = "서비스와 비슷한 양의 합성 자료로 이 경로를 여러 번 불러 응답 시간을 재는 시험"
+
+[[zone.symbol-reads.candidate]]
+where = "crates/server/src/premarket/mod.rs#load_day_series"
+why = "장전 비교 창은 오늘 자료를 5초마다 다시 묻는다. 그때마다 그 종목의 오늘 예상체결을 모두 복사해 초별로 다시 묶고 분류하므로 장전 시간이 갈수록 일이 늘어난다."
+try = "오늘의 초별 묶음과 커서를 기억하고 새로 들어온 예상체결만 더한다."
+
+[[zone.symbol-reads.candidate]]
+where = "crates/server/src/expected_history/mod.rs#expected_history"
+why = "VI나 동시호가가 시작되어 화면이 이력을 물을 때, 끝난 구간의 첫 체결을 찾으려고 그 종목의 하루 체결 전체를 복사하고 구간마다 처음부터 훑는다. 체결이 많은 종목일수록, 장 뒤로 갈수록 길어진다."
+try = "체결 전체를 복사하지 않고, 이미 메모리에 있는 체결을 빌려 읽어 구간마다 필요한 첫 체결만 꺼낸다."
+
+[[zone.symbol-reads.candidate]]
+where = "crates/server/src/financials/mod.rs#read"
+why = "재무 지표를 켠 차트는 창을 열거나 종목을 바꿀 때마다 다시 묻고(웹의 staleTime이 0), 그때마다 그 회사의 2015년부터의 보고서가 한 덩어리로 든 JSON을 통째로 읽고 해석해 여섯 지표를 다시 계산한다. 해석한 결과를 기억하는 곳이 없다."
+try = "해석한 회사 자료를 회사 코드와 저장된 판으로 기억해 바뀌지 않았으면 다시 해석하지 않는다."
+
+[zone.micro-reads]
+name = "체결·호가 지표 조회"
+area = "read"
+feel = "high"
+covers = ["서버 경로:/api/symbols/{code}/fresh-walls", "서버 경로:/api/symbols/{code}/micro-events", "서버 경로:/api/symbols/{code}/tape-velocity", "서버 경로:/api/symbols/{code}/tick-cvd", "서버 경로:/api/symbols/{code}/volume-profile"]
+paths = [
+  "crates/server/src/micro_series/**",
+  "crates/server/src/micro_events/**",
+  "crates/server/src/fresh_walls.rs",
+  "crates/server/src/quote_minutes/**",
+  "crates/server/src/intraday_feed/**",
+]
+
+[[zone.micro-reads.measure]]
+what = "지난 날짜를 처음 읽을 때와 다시 읽을 때 (ms)"
+missing = "서비스와 비슷한 양의 합성 자료로 이 경로를 여러 번 불러 응답 시간을 재는 시험"
+
+[[zone.micro-reads.candidate]]
+where = "crates/server/src/micro_series/summary_store.rs#load_closed_summaries"
+why = "지난 날의 요약은 바뀌지 않는데 기억하지 않아, 체결 누적·체결 속도·프로그램·외국계 조회마다 날짜 폴더를 확인하고 DuckDB로 다시 묻는다."
+try = "지난 날 결과를 종목·날짜·파일 표지로 기억한다."
+
+[[zone.micro-reads.candidate]]
+where = "crates/server/src/fresh_walls.rs#store_day_spans"
+why = "새 호가 벽 조회는 창 길이 값이 다르면 같은 날의 호가와 체결 전체를 파일에서 다시 읽는다. 원격 보관 자료를 읽는 길에는 읽은 하루치를 담는 캐시가 있지만 이 길에는 없다."
+try = "읽은 하루치 호가·체결을 같은 캐시에 담아 창 길이만 다른 계산이 나눠 쓴다."
+
+[zone.shared-reads]
+name = "공용 자료 읽기와 서버 공통 길"
+area = "read"
+feel = "high"
+paths = [
+  "crates/shared-reads/src/**",
+  "crates/shared-data/src/**",
+  "crates/server/src/shared_reads.rs",
+  "crates/server/src/collected*/**",
+  "crates/server/src/collected_host.rs",
+  "crates/server/src/http.rs",
+  "crates/server/src/app.rs",
+  "crates/server/src/http_log.rs",
+]
+
+[[zone.shared-reads.measure]]
+what = "같은 조회가 초당 200번 올 때의 응답과 메모리"
+missing = "합성 자료로 서버를 띄우고 정해진 횟수만 불러 응답 분포와 메모리를 재는 도구"
+
+[[zone.shared-reads.candidate]]
+where = "crates/shared-data/src/minute.rs#poll"
+why = "1초마다 분봉 파일을 확인하고, 바뀐 종목마다 그날 분봉 전체를 복사해 합친 뒤 5분 칸과 일곱 주기를 처음부터 다시 만든다. 하루가 갈수록 종목마다 다시 만드는 봉이 늘어난다."
+try = "바뀐 분과 그 분이 든 칸만 고친다."
+
+[[zone.shared-reads.candidate]]
+where = "crates/shared-data/src/live_prices.rs#price_table"
+why = "실시간 가격 파일(키마다 2초 간격)이 바뀔 때마다 세 거래소의 전 종목 행을 문자열까지 복사해 가격표를 새로 만든다."
+try = "바뀐 종목의 행만 새로 만들고 나머지 행은 앞 표와 나눠 쓴다."
+
+[[zone.shared-reads.candidate]]
+where = "crates/shared-data/src/overview.rs#load_file"
+why = "장중 표본 파일은 60초 간격으로 줄이 붙는데, 파일이 늘 때마다 그날 파일 전체를 다시 읽고 해석한다. 하루가 갈수록 길어진다."
+try = "읽은 위치를 기억하고 새로 붙은 줄만 읽는다."
+
+[[zone.shared-reads.candidate]]
+where = "crates/server/src/collected_store/day_index.rs#collected_days"
+why = "종목별 날짜 목록을 물을 때마다 최근 60일 폴더를 돌며, 날마다 같은 보관 목록 파일(warm.json)을 다시 읽고 해석한다."
+try = "요청 한 번에 보관 목록을 한 번만 읽어 모든 날짜에 나눠 쓴다."
+
+[zone.realtime-in]
+name = "시세 받아 나누기"
+area = "realtime"
+feel = "high"
+paths = [
+  "crates/server/src/market/**",
+  "crates/server/src/alert/**",
+  "crates/server/src/kis/**",
+  "crates/kiwoom-core/src/**",
+  "crates/kis-core/src/**",
+  "crates/toss-core/src/**",
+  "crates/feed-ingest/src/**",
+  "crates/direct-engine/src/**",
+  "crates/engine-wasm/src/**",
+  "web/src/features/direct-feed/**",
+  "crates/contract/src/**",
+  "crates/domain/src/**",
+]
+
+[[zone.realtime-in.measure]]
+what = "프레임 하나를 풀어 나눌 때까지 (ns)"
+missing = "합성 키움 프레임 10만 개를 풀어 나누는 시간을 재는 예제"
+
+[[zone.realtime-in.candidate]]
+where = "crates/feed-ingest/src/tap.rs#BorrowedValues"
+why = "받은 실시간 항목마다 값 전체를 목록에 담고, FID 하나를 찾을 때마다 목록을 뒤에서부터 훑는다. 호가 한 건은 가격과 잔량을 읽느라 이 훑기를 수십 번 한다."
+try = "목록 대신 FID 숫자로 바로 찾는 표에 담는다."
+
+[[zone.realtime-in.candidate]]
+where = "crates/server/src/market/hub.rs#feed_targets"
+why = "체결·호가·예상체결·프로그램·거래원이 올 때마다 모든 연결의 모든 구독을 훑고 맞는 구독 이름을 복제한다. 호가는 한 건에 두 번 훑는다."
+try = "(종목, 종류)로 구독을 바로 찾는 표를 두고 구독하거나 해지할 때만 고친다."
+
+[[zone.realtime-in.candidate]]
+where = "crates/kiwoom-core/src/ws.rs#parse_ws_frame"
+why = "브라우저가 키움에서 직접 받는 프레임마다 전체를 JSON 값으로 모두 푼 다음에 필요한 항목을 가린다."
+try = "항목의 종류와 종목을 먼저 보고 필요한 항목의 값만 푼다."
+
+[[zone.realtime-in.candidate]]
+where = "crates/kiwoom-core/src/realtime/parse.rs#fid_or"
+why = "FID 값을 하나 찾을 때마다 FID 숫자를 글자로 새로 만든다. 프레임 하나에서 읽는 FID 수만큼 되풀이된다."
+try = "미리 만들어 둔 FID 글자로 찾는다."
+
+[[zone.realtime-in.candidate]]
+where = "crates/server/src/kis/market_stream.rs#sync_registrations"
+why = "한투 실시간 프레임을 하나 받을 때마다 바라는 구독 전체를 글자까지 새로 만들어 등록된 것과 견준다. 구독이 그대로여도 한다."
+try = "구독이나 종목 목록처럼 등록에 영향을 주는 것이 바뀐 뒤에만 부른다."
+
+[zone.feed-hub]
+name = "허브 전달"
+area = "realtime"
+feel = "high"
+covers = ["전달 서버 경로:/v1/feed"]
+paths = [
+  "crates/feed-hub/src/**",
+  "crates/hub-tap/src/**",
+]
+
+[[zone.feed-hub.measure]]
+what = "연결 하나의 메모리, 시세 하나, 5,000연결 묶음"
+command = "python3 scripts/perf.py run hub-"
+compare = "python3 scripts/perf.py compare {before} {after} hub-"
+
+[[zone.feed-hub.candidate]]
+where = "crates/feed-hub/src/hub.rs#flush_ready"
+why = "받은 묶음에 바뀐 스트림이 있을 때마다 모든 연결에서 바뀐 스트림을 하나씩 찾아본다. 그 스트림을 보지 않는 연결도 훑는다."
+try = "스트림마다 보는 연결 목록을 두고 그 연결만 훑는다."
+
+[[zone.feed-hub.candidate]]
+where = "crates/feed-hub/src/hub.rs#flush"
+why = "100ms마다 모든 연결이 보는 모든 스트림을 훑어 보내기 함수를 부른다. 보낼 것이 없는 스트림도 부른 뒤 바로 돌아온다."
+try = "아직 못 보낸 것이 남은 연결과 스트림만 따로 적어 두고 그것만 훑는다."
+
+[[zone.feed-hub.candidate]]
+where = "crates/feed-hub/src/stream.rs#push_frame"
+why = "마지막 값만 보내는 채널도 정해진 개수까지 프레임을 쌓아 둔다. 보낼 때는 맨 끝 하나만 쓴다."
+try = "마지막 값만 보내는 채널은 프레임을 하나만 둔다."
+
+[[zone.feed-hub.candidate]]
+where = "crates/feed-hub/src/hub.rs#pending_demand"
+why = "구독이 바뀌면 모든 연결이 보는 모든 스트림을 모아 종목 코드를 복제한 집합을 새로 만들고 앞의 것과 견준다."
+try = "스트림마다 보는 연결 수를 세어 두고, 0에서 1이나 1에서 0이 될 때만 집합을 고친다."
+
+[zone.account-api]
+name = "로그인·계정·문서 저장"
+area = "read"
+feel = "medium"
+covers = ["계정 서버 경로:/api/*", "계정 서버 경로:/internal/*", "계정 서버 경로:/v1/account", "계정 서버 경로:/v1/app-login/*", "계정 서버 경로:/v1/auth/*", "계정 서버 경로:/v1/device-key", "계정 서버 경로:/v1/document*", "계정 서버 경로:/v1/email-login*", "계정 서버 경로:/v1/heatmap/*", "계정 서버 경로:/v1/key-owners*", "계정 서버 경로:/v1/login-*", "계정 서버 경로:/v1/me", "계정 서버 경로:/v1/session*", "계정 서버 경로:/v1/ticket*", "계정 서버 경로:/v1/visitor-tickets", "계정 서버 경로:/v1/vault-blob"]
+paths = [
+  "crates/api/src/*.rs",
+  "crates/api/src/store/**",
+  "crates/api/src/documents/**",
+  "crates/api/src/admission/**",
+  "crates/api/src/idp/**",
+  "web/src/api/**",
+  "web/src/session/**",
+]
+
+[[zone.account-api.measure]]
+what = "문서 바뀐 것 읽기와 저장 (ms)"
+missing = "서비스와 비슷한 양의 합성 자료로 이 경로를 여러 번 불러 응답 시간을 재는 시험"
+
+[[zone.account-api.candidate]]
+where = "crates/api/src/store/documents_sqlite.rs#documents"
+why = "문서 목록을 부를 때마다 그 종류의 모든 문서 본문을 JSON 값으로 풀고, 통째로 복제한 뒤, 답을 만들며 다시 글자로 바꾼다."
+try = "저장된 본문 글자를 풀지 않고 그대로 답에 싣는다."
+
+[[zone.account-api.candidate]]
+where = "web/src/session/documents.ts#layoutDocuments"
+why = "레이아웃 목록을 열 때와 지울 때 모든 레이아웃의 본문을 통째로 받는다. 목록에 쓰는 것은 이름·id·시각뿐이다."
+try = "본문을 뺀 목록을 받는다."
+
+[[zone.account-api.candidate]]
+where = "web/src/session/documents.ts#writeDocument"
+why = "문서를 저장할 때마다 서버가 방금 보낸 본문을 통째로 되돌려 보낸다. 그림 문서 말고는 화면이 버전과 시각만 쓴다."
+try = "그림이 아닌 문서는 저장 답에서 본문을 빼고 버전과 시각만 보낸다."
+
+[[zone.account-api.candidate]]
+where = "crates/api/src/store/documents_sqlite.rs#mutate_in"
+why = "문서를 저장할 때마다 크기를 재느라 한 번, 저장하느라 또 한 번 본문을 글자로 만든다. 하나뿐인 쓰기 차례 안에서 해서 다른 쓰기가 기다린다."
+try = "크기를 잴 때 만든 글자를 저장에 그대로 쓴다."
+
+[zone.orders-send]
+name = "주문 보내기"
+area = "realtime"
+feel = "high"
+covers = ["계정 서버 경로:/v1/orders/*"]
+paths = [
+  "crates/broker-io/src/**",
+  "crates/broker-core/src/**",
+  "crates/rest-pool/src/**",
+  "web/src/vault/**",
+  "web/src/vault-client/**",
+]
+
+[[zone.orders-send.measure]]
+what = "주문 단추를 누른 뒤 요청이 나갈 때까지 (ms)"
+missing = "합성 transport로 누른 때부터 요청이 나갈 때까지 재는 시험"
+
+[[zone.orders-send.candidate]]
+where = "web/src/vault/engine/host.ts#schedule"
+why = "엔진이 일을 하나 마칠 때마다, 곧 시세 프레임을 받을 때마다 타이머를 지우고 다음에 깨어날 시각을 다시 계산해 건다. 계산할 때 키와 기다리는 주문을 모두 훑는다."
+try = "깨어날 시각이 앞과 같으면 걸어 둔 타이머를 그대로 둔다."
+
+[[zone.orders-send.candidate]]
+where = "crates/broker-io/src/kiwoom/rest/dispatch.rs#scan"
+why = "보낼 요청을 하나 고를 때마다 모든 대기열의 모든 요청을 끝까지 훑는다. 기다리는 요청이 많을수록 길어진다."
+try = "요청을 TR과 우선순위로 묶어 두고 묶음마다 맨 앞 요청만 본다."
+
+[[zone.orders-send.candidate]]
+where = "crates/broker-io/src/kiwoom/rest/queue.rs#drop_abandoned"
+why = "보낼 요청을 고를 때마다 다섯 대기열의 모든 요청을 돌며 답을 기다리는 쪽이 떠났는지 확인한다."
+try = "보낼 것으로 고른 요청만 떠났는지 확인하고, 떠났으면 버리고 다음을 고른다."
+
+[[zone.orders-send.candidate]]
+where = "crates/broker-io/src/kis/stream.rs#parse_frame"
+why = "한투 실시간 프레임을 받을 때마다 모든 칸을 저마다 새 글자로 복제한다. 받는 쪽은 그중 일부 칸만 읽는다."
+try = "원문 하나와 칸의 시작·끝 위치만 들고 있다가 읽을 칸만 꺼낸다."
+
+[zone.collect-daily]
+name = "장 마감 뒤 자료 만들기"
+area = "job"
+feel = "low"
+covers = ["작업:collect", "작업:build", "작업:finalize", "작업:financials", "작업:etf", "작업:us-futures", "작업:market-calendar", "작업:logo", "작업:history", "작업:warm", "작업:quotes"]
+paths = [
+  "crates/collector/src/collect/**",
+  "crates/collector/src/build/**",
+  "crates/collector/src/finalize/**",
+  "crates/collector/src/history/**",
+  "crates/collector/src/warm/**",
+  "crates/collector/src/quotes.rs",
+  "crates/collector/src/financials/**",
+  "crates/collector/src/etf/**",
+  "crates/collector/src/us_futures/**",
+  "crates/collector/src/market_calendar/**",
+  "crates/collector/src/logo/**",
+  "crates/collector/src/raw_*.rs",
+  "crates/collector/src/calendar/**",
+  "crates/collector/src/plan/**",
+  "crates/collector/src/turnover/**",
+  "crates/collector/src/universe/**",
+]
+
+[[zone.collect-daily.measure]]
+what = "하루치 만들기에 걸리는 시간과 최대 메모리"
+missing = "합성 하루치로 build와 finalize를 돌려 시간과 메모리를 재는 시험"
+
+[[zone.collect-daily.candidate]]
+where = "crates/collector/src/finalize/scan.rs#take_batch"
+why = "하루치 원문의 모든 줄을 1024줄씩 꺼내면서 압축 풀기와 JSON 읽기까지 잠금 하나를 쥔 채 한다. 그동안 다른 처리 스레드는 다음 줄을 꺼내지 못하고 기다린다."
+try = "잠금 안에서는 줄만 꺼내고 JSON 읽기는 잠금 밖의 각 스레드에서 한다."
+
+[[zone.collect-daily.candidate]]
+where = "crates/collector/src/finalize/daily_micro.rs#scan_trades"
+why = "하루 자료를 마무리할 때 그날 체결 Parquet 파일을 모두 읽는다. 바로 뒤 분 단위 요약(micro_minutes)이 같은 파일을 처음부터 다시 읽는다."
+try = "파일을 한 번 읽는 동안 하루 요약과 분 단위 요약을 함께 만든다."
+
+[[zone.collect-daily.candidate]]
+where = "crates/collector/src/build.rs#build_day"
+why = "build --follow를 켜면 5분마다 그날 원문을 처음부터 다시 읽고, 이미 만든 구간 파일도 압축을 풀어 같은지 견준다. 하루가 갈수록 읽는 양이 늘어난다."
+try = "마지막으로 읽은 자리를 기억해 새로 쌓인 원문만 이어 읽는다."
+
+[[zone.collect-daily.candidate]]
+where = "crates/collector/src/finalize/daily_micro.rs#scan_book_bucket"
+why = "하루치 호가의 행마다 종목 코드를 복제하고 표에서 그 종목을 다시 찾는다. 파일은 종목순이라 같은 종목이 잇달아 나온다."
+try = "종목이 바뀔 때만 표에서 찾고 같은 종목이 이어지는 동안 그대로 쓴다."
+
+[zone.collect-live]
+name = "장중 공용 자료 만들기"
+area = "job"
+feel = "medium"
+covers = ["작업:supervise", "작업:shared", "작업:screener", "작업:serve", "작업:query"]
+paths = [
+  "crates/collector/src/shared/**",
+  "crates/collector/src/supervise/**",
+  "crates/collector/src/screener/**",
+  "crates/collector/src/serve/**",
+  "crates/collector/src/query/**",
+  "crates/collector/src/query.rs",
+  "crates/collector/src/serve.rs",
+]
+
+[[zone.collect-live.measure]]
+what = "전 종목 시세 1분치를 공용 자료로 쓰는 시간 (ms)"
+missing = "합성 1분치를 넣어 파일이 쓰일 때까지 재는 시험"
+
+[[zone.collect-live.candidate]]
+where = "crates/collector/src/shared/live_tap.rs#offer_frame"
+why = "체결 프레임 하나를 체결·분봉, 종목 흐름, 미시 세 갈래가 저마다 JSON으로 다시 읽는다. 호가 프레임은 두 번 읽는다."
+try = "프레임을 한 번만 읽고 읽은 결과를 갈래들에 나눠 준다."
+
+[[zone.collect-live.candidate]]
+where = "crates/collector/src/shared/flow/store.rs#append_rows"
+why = "1초마다 새 값이 온 종류와 종목마다 파일 경로를 새로 만들고 파일을 열어 쓴 뒤 닫는다."
+try = "한 번 연 파일을 그날 동안 열어 둔다."
+
+[[zone.collect-live.candidate]]
+where = "crates/collector/src/shared/live_price/state.rs#unsaved"
+why = "2초마다 한 종목만 바뀌어도 그날 본 모든 종목을 복제하고 정렬해 파일 전체를 다시 쓴다."
+try = "종목순으로 정렬된 표에 담아 두고 복제와 정렬 없이 그대로 쓴다."
+
+[[zone.collect-live.candidate]]
+where = "crates/collector/src/shared/flow/read.rs#read_rows"
+why = "받은 항목마다 모든 값을 표에 담은 뒤 그중 고른 FID의 값만 글자로 새로 만들어 쓴다."
+try = "JSON을 읽으면서 필요한 FID만 꺼내고 나머지는 건너뛴다."
+
+[zone.server-start]
+name = "서버 시작"
+area = "startup"
+feel = "low"
+covers = ["서버 경로:/api/system/*", "서버 경로:/api/server-mode"]
+paths = [
+  "crates/server/src/main.rs",
+  "crates/server/src/config.rs",
+  "crates/server/src/db.rs",
+  "crates/server/src/kiwoom/**",
+  "crates/server/src/kis/**",
+  "crates/server/src/system_routes.rs",
+  "crates/server/src/watchdog/**",
+]
+
+[[zone.server-start.measure]]
+what = "시작한 뒤 첫 응답까지 (ms)"
+missing = "합성 자료 폴더로 서버를 띄워 첫 응답까지 재는 도구"
+
+[[zone.server-start.candidate]]
+where = "crates/server/src/db.rs#connect_in"
+why = "DB가 이미 있으면 서버를 켤 때마다 사용자 자료 표를 모두 센다. 그 결과는 투자구분이 아직 적혀 있지 않을 때만 쓰인다."
+try = "투자구분이 이미 적혀 있으면 세지 않는다."
+
+[zone.long-running]
+name = "오래 켜 둘 때"
+area = "memory"
+feel = "medium"
+paths = [
+  "web/src/stores/**",
+  "web/src/feed/**",
+  "crates/server/src/market/**",
+]
+
+[[zone.long-running.measure]]
+what = "시세를 넣으며 1시간 뒤 늘어난 메모리 (MB)"
+missing = "시계를 빨리 돌려 한 시간치 시세를 넣고 앞뒤 메모리를 재는 시험"
+
+[[zone.long-running.candidate]]
+where = "web/src/stores/quoteBook.ts#QuoteBook"
+why = "목록에서 빠진 종목도 받은 시세를 지우지 않고 남긴다. 거래소 보기를 바꾸거나 모두 비울 때만 지워서, 켜 둔 동안 본 종목이 늘수록 메모리에 쌓인다."
+try = "아무 화면도 쓰지 않는 종목은 한도를 두고 오래된 것부터 지운다."
