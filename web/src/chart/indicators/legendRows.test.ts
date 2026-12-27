@@ -66,6 +66,7 @@ class FakeElement {
 beforeEach(() => {
   vi.stubGlobal("document", { createElement: (tag: string) => new FakeElement(tag), activeElement: null });
   vi.stubGlobal("Element", FakeElement);
+  vi.stubGlobal("Text", class {});
   vi.stubGlobal("HTMLElement", FakeElement);
   vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
   vi.stubGlobal("getComputedStyle", () => ({ marginTop: "0px" }));

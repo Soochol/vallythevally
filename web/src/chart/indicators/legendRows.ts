@@ -1,4 +1,5 @@
 import { AXIS_WIDTH } from "../axisFormat";
+import { setText } from "../textNode";
 import { domSelect } from "../../ui/domSelect";
 import { mountLayer, ownsChartKeyboard } from "../../ui/topLayer";
 import { glyphMarkup, iconMarkup, type GlyphName, type MarkupIcon } from "../../ui/icons";
@@ -544,7 +545,7 @@ export class IndicatorLegend {
         span.dataset.indicatorGroupValue = row.id;
         group.valueSpans.set(row.id, span);
       }
-      if (span.textContent !== value.text) span.textContent = value.text;
+      if (span.textContent !== value.text) setText(span, value.text);
       if (span.style.color !== value.color) span.style.color = value.color;
       valueNodes.push(span);
     }
@@ -1159,7 +1160,7 @@ export class IndicatorLegend {
       } else {
         if (entry.text !== v.text) {
           entry.text = v.text;
-          entry.span.textContent = v.text;
+          setText(entry.span, v.text);
         }
         if (entry.color !== v.color) {
           entry.color = v.color;
