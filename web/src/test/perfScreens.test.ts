@@ -19,6 +19,11 @@ describe("성능 훑기 목록(web/e2e/perf-screens.json)은 모든 화면을 �
     expect(listed(surface)).toEqual([...registered].sort());
   });
 
+  it("재는 화면마다 여는 시간 목표가 있다", () => {
+    const missing = Object.entries(perfScreens.screens).filter(([, screen]) => !(screen.openTarget > 0)).map(([id]) => id);
+    expect(missing).toEqual([]);
+  });
+
   it("재지 않는 화면과 스크롤을 재지 않는 화면에는 이유가 있다", () => {
     const reasons = [...perfScreens.excluded.map(({ reason }) => reason), ...Object.values(perfScreens.screens).flatMap((screen) => ("noScroll" in screen ? [screen.noScroll] : []))];
     expect(reasons.filter((reason) => reason.trim() === "")).toEqual([]);

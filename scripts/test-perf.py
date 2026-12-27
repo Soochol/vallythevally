@@ -94,11 +94,10 @@ class ReadTests(unittest.TestCase):
         self.assertIn(perf.SWEEP_SPEC, command)
         self.assertNotIn(perf.SCREEN_SPEC, command)
 
-    def test_every_swept_screen_opens_within_a_second_and_scrolls_within_eight_milliseconds(self):
-        self.assertEqual({item.target for item in perf.SWEEP.items if item.id.endswith("-open")}, {1000})
+    def test_every_swept_screen_has_its_own_open_target_and_scrolls_within_eight_milliseconds(self):
         self.assertEqual({item.target for item in perf.SWEEP.items if item.id.endswith("-scroll")}, {8})
         for screen, details in perf.SWEEP_SCREENS.items():
-            self.assertIn(f"sweep-screen-{screen}-open", perf.ITEMS)
+            self.assertEqual(perf.ITEMS[f"sweep-screen-{screen}-open"].target, details["openTarget"])
             self.assertNotEqual(f"sweep-screen-{screen}-scroll" in perf.ITEMS, bool(details.get("noScroll")), screen)
 
     def test_item_names_and_prefixes_select_items(self):

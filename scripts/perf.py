@@ -37,7 +37,6 @@ COMMITS_SHOWN = 40
 SCREEN_SPEC = "e2e/perf-screen.spec.ts"
 SWEEP_SPEC = "e2e/perf-sweep.spec.ts"
 SWEEP_SCREENS = json.loads((ROOT / "web/e2e/perf-screens.json").read_text())["screens"]
-SWEEP_OPEN_TARGET = 1000
 SWEEP_SCROLL_TARGET = 8
 DAYS_IN_WEEK = 7
 OPTIMIZED_TARGET = "target/perf-optimized"
@@ -78,13 +77,13 @@ SCENE_LABELS = {"bars500": "봉 500개", "bars5000": "봉 5,000개", "windows8":
 ACT_LABELS = {"hover": "차트 마우스 이동", "drag": "차트 끌기", "zoom": "차트 확대"}
 SCREEN_ITEMS = (
     *(Item(f"chart-{act}-{scene}", f"{act_label} ({scene_label})", "ms", 8) for scene, scene_label in SCENE_LABELS.items() for act, act_label in ACT_LABELS.items()),
-    Item("open-market", "시장 처음 열기", "ms", 1000),
-    Item("open-chart", "차트 처음 열기", "ms", 1000),
+    Item("open-market", "시장 처음 열기", "ms", 458),
+    Item("open-chart", "차트 처음 열기", "ms", 263),
 )
 
 
 def sweep_items(screen, details):
-    opened = Item(f"sweep-screen-{screen}-open", f"{details['label']} 열기", "ms", SWEEP_OPEN_TARGET)
+    opened = Item(f"sweep-screen-{screen}-open", f"{details['label']} 열기", "ms", details["openTarget"])
     scrolled = Item(f"sweep-screen-{screen}-scroll", f"{details['label']} 스크롤 한 번", "ms", SWEEP_SCROLL_TARGET)
     return (opened,) if "noScroll" in details else (opened, scrolled)
 
