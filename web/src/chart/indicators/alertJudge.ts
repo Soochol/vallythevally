@@ -3,7 +3,7 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { SeriesKey } from "../../api/bars";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { wallNow } from "../../api/serverClock";
-import { barClosesAt } from "../../lib/barClose";
+import { barClosesAt, barEndsAt } from "../../lib/barClose";
 import type { ShownVenue } from "../../lib/venue";
 import type { IndicatorConfig } from "../settings";
 import { isCustom } from "./custom";
@@ -32,6 +32,11 @@ export interface AlertAsk {
 }
 
 type Computations = Map<IndicatorConfig["id"], string>;
+
+interface Running {
+  readonly computation: string;
+  readonly sinceMs: number;
+}
 
 interface Asked {
   readonly series: JudgedSeries;
@@ -66,12 +71,14 @@ function keepUnchanged(held: Computations, current: Computations): void {
 export class AlertJudge {
   private readonly ended = new Map<UnixSeconds, Computations>();
   private readonly asked = new Map<number, Asked>();
+  private readonly running = new Map<IndicatorConfig["id"], Running>();
   private asks = 0;
 
-  noteEnded(t: UnixSeconds, period: Period, configs: readonly IndicatorConfig[]): void {
+  noteEnded(t: UnixSeconds, period: Period): void {
     for (const held of this.ended.keys()) if (lateMs(held, period) > ALERT_VALUE_LATE_MS) this.ended.delete(held);
     if (lateMs(t, period) > ALERT_NOTICED_LATE_MS) return;
-    this.ended.set(t, computationsOf(configs));
+    const endedAtMs = barEndsAt(t, period) * 1000;
+    this.ended.set(t, new Map([...this.running].flatMap(([id, { computation, sinceMs }]) => (sinceMs < endedAtMs ? [[id, computation] as const] : []))));
   }
 
   ask(series: JudgedSeries, t: UnixSeconds): AlertAsk | null {
@@ -95,6 +102,8 @@ export class AlertJudge {
 
   keep(configs: readonly IndicatorConfig[]): void {
     const current = computationsOf(configs);
+    for (const id of this.running.keys()) if (!current.has(id)) this.running.delete(id);
+    for (const [id, computation] of current) if (this.running.get(id)?.computation !== computation) this.running.set(id, { computation, sinceMs: wallNow() });
     for (const held of this.ended.values()) keepUnchanged(held, current);
     for (const { computations } of this.asked.values()) keepUnchanged(computations, current);
   }

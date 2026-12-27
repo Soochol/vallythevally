@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import type { Bar } from "../api/generated/Bar";
-import { barClosesAt } from "../lib/barClose";
+import { barClosesAt, barEndsAt } from "../lib/barClose";
 import { alertRig, barAt, defineIndicator, indicator, loadAlertWasm, type RigOptions, scriptRuntime } from "./indicatorAlertTestRig";
 import { createMockLightweightCharts, setupChartControllerDomTest } from "./chartControllerTestHarness";
 import { ChartController } from "./ChartController";
@@ -74,6 +74,43 @@ test("진행 중에 참이었어도 끝날 때 거짓이면 울리지 않는다"
 });
 
 describe("지난 봉의 조건으로는 울리지 않는다", () => {
+  test("봉이 끝나고 닫히기 전에 연 차트", async () => {
+    const chart = rig();
+    chart.server.bars = bars(20, HIGH);
+    vi.setSystemTime(barEndsAt(bar(19, HIGH).t, "1m") * 1000 + 500);
+    await chart.apply(golden());
+    await chart.end(bar(19, HIGH));
+    expect(chart.hits).toEqual([]);
+    await ringsForTheNext(chart, bar(20, HIGH));
+  });
+
+  test.each([
+    ["넣은", [], golden()],
+    ["알림을 켠", [indicator("golden", { alertsOff: true })], golden()],
+    ["다시 보이게 한", [indicator("golden", { visible: false })], golden()],
+  ] as const)("봉이 끝난 것을 알기 전에 %s 지표는 그 봉으로 울리지 않는다", async (_name, before, after) => {
+    const chart = await opened([...before]);
+    await chart.live(bar(20, HIGH));
+    vi.setSystemTime(barEndsAt(bar(20, HIGH).t, "1m") * 1000 + 5_000);
+    await chart.apply([...after]);
+    chart.server.bars = [...chart.server.bars, bar(20, HIGH)];
+    await chart.confirm(bar(20, HIGH));
+    expect(chart.hits).toEqual([]);
+    await ringsForTheNext(chart, bar(21, HIGH));
+  });
+
+  test("봉이 끝난 것을 알기 전에 고친 지표는 그 봉으로 울리지 않는다", async () => {
+    const chart = await opened();
+    await chart.live(bar(20, HIGH));
+    vi.setSystemTime(barEndsAt(bar(20, HIGH).t, "1m") * 1000 + 5_000);
+    defineIndicator("golden", "alert(close > 101, \"골든\")\n");
+    await chart.settle();
+    chart.server.bars = [...chart.server.bars, bar(20, HIGH)];
+    await chart.confirm(bar(20, HIGH));
+    expect(chart.hits).toEqual([]);
+    await ringsForTheNext(chart, bar(21, HIGH));
+  });
+
   test("차트를 열 때", async () => {
     const chart = rig();
     await chart.start(bars(20, HIGH), golden());

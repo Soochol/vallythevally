@@ -1088,7 +1088,7 @@ export class IndicatorLayer {
   }
 
   noteBarEnded(t: UnixSeconds): void {
-    this.alerts.noteEnded(t, this.host.period(), this.configs);
+    this.alerts.noteEnded(t, this.host.period());
   }
 
   judgeClosedBar(series: JudgedSeries, t: UnixSeconds): void {
