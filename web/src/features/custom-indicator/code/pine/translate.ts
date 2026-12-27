@@ -116,10 +116,14 @@ function named(name: string, env: Env): Operand {
   return env.name(name);
 }
 
+export function negated(x: Operand): Operand {
+  return operand(`not ${x.level === LEVEL.compare ? `(${x.text})` : wrap(x, LEVEL.not)}`, { ...merged(x), level: LEVEL.not, type: "bool" });
+}
+
 function unary(op: string, x: Operand, env: Env): Operand {
   const inner = merged(x);
   if (op === "not") {
-    const value = operand(`not ${x.level === LEVEL.compare ? `(${x.text})` : wrap(x, LEVEL.not)}`, { ...inner, level: LEVEL.not, type: "bool" });
+    const value = negated(x);
     return env.strict && env.version !== 6 && x.blank !== "none" ? addNotes(value, MISSING_COMPARE) : value;
   }
   const minus = op === "-";

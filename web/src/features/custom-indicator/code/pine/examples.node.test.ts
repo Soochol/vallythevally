@@ -24,11 +24,12 @@ function drawn(source: string): Drawn[] {
   const { t, open, high, low, close, volume } = EXAMPLE_BARS;
   const run = new script.IndicatorRun(source, [], new Float64Array(), t, open, high, low, close, volume, new Float64Array(t.length).fill(Number.NaN), [], new Float64Array(), "D", [], new Uint32Array(), new Float64Array(), new Uint8Array());
   const columns = new Map(customOutputs(indicator).map((output) => [output.id, output.column]));
-  const read = (id: `plot:${string}` | `mark:${string}` | `fill:${string}`) => Array.from(run.line(columns.get(id as `plot:${string}`)!));
+  const read = (id: `plot:${string}` | `mark:${string}` | `fill:${string}` | `background:${string}` | `bar_color:${string}`) => Array.from(run.line(columns.get(id as `plot:${string}`)!));
   const out: Drawn[] = [
     ...indicator.plots.map((plot) => ({ kind: `plot shift=${plot.shift}`, label: plot.label, columns: [read(`plot:${plot.label}`)] })),
     ...indicator.marks.map((mark) => ({ kind: `mark ${mark.side}`, label: mark.label, columns: [read(`mark:${mark.label}`)] })),
     ...indicator.fills.map((fill) => ({ kind: "fill", label: fill.label, columns: [read(`fill:${fill.label}:a`), read(`fill:${fill.label}:b`)] })),
+    ...indicator.paints.map((paint) => ({ kind: paint.kind, label: paint.label, columns: [read(`${paint.kind}:${paint.label}`)] })),
   ];
   run.free();
   return out;
@@ -59,6 +60,7 @@ const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 function isConverted(line: string, source: string): boolean {
   const code = codeLines(source);
   if (line.startsWith("indicator(")) return source.includes("# 지표 이름:");
+  if (line.startsWith("bgcolor(")) return code.some((out) => out.startsWith("background("));
   const call = /^(?:\w+\s*=\s*)?(?:plot|hline|plotshape|fill)\(/.test(line);
   if (call) {
     const label = /"([^"]*)"/.exec(line)?.[1];
@@ -101,5 +103,27 @@ describe("다 옮길 수 없는 파인 예제", () => {
     const hand = new Map(drawn(one.hand).map((line) => [line.label, line]));
     expect.soft(ours.flatMap((line) => (hand.has(line.label) ? gapsOf(line, hand.get(line.label)!) : [])), source).toEqual([]);
     expect.soft(one.movedLabels.filter((label) => !ours.some((line) => line.label === label)), `옮길 수 있는데 그리지 않음\n${source}`).toEqual([]);
+  });
+});
+
+describe("배경색과 봉 색", () => {
+  const { open, close } = EXAMPLE_BARS;
+  const barsWhere = (holds: (bar: number) => boolean) => Array.from(close, (_, bar) => Number(holds(bar)));
+  const rising = barsWhere((bar) => close[bar]! > open[bar]!);
+  const notRising = rising.map((value) => 1 - value);
+
+  it.each([
+    ["bgcolor(close > open ? color.new(color.green, 80) : na)", "background", rising],
+    ["barcolor(close > open ? color.green : na)", "bar_color", rising],
+    ["bgcolor(close > open ? na : #ff0000)", "background", notRising],
+    ["barcolor(close > open ? color.new(color.white, 100) : color.red)", "bar_color", notRising],
+    ["bgcolor(close > close[3] ? color.green : na)", "background", barsWhere((bar) => bar >= 3 && close[bar]! > close[bar - 3]!)],
+    ["bgcolor(close > close[3] ? na : color.red)", "background", barsWhere((bar) => bar < 3 || close[bar]! <= close[bar - 3]!)],
+  ])("%s 은 조건이 맞는 봉만 칠한다", (pine, kind, expected) => {
+    expect(new Set(expected)).toEqual(new Set([0, 1]));
+    const [paint, ...others] = drawn(convert(`//@version=5\n${pine}`));
+    expect(others).toEqual([]);
+    expect(paint!.kind).toBe(kind);
+    expect(paint!.columns).toEqual([expected]);
   });
 });

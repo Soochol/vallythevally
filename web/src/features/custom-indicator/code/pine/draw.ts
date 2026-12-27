@@ -1,10 +1,11 @@
 import { LEVEL, namesIn, type Expr } from "../expression";
 import { MAX_PLOTS, quoted } from "../plots";
 import { freshName } from "../names";
-import { bindCall, type PineEnv } from "./translate";
+import { bindCall, negated, translate, type PineEnv } from "./translate";
 import type { BoundCall, PinePair } from "./call";
 import { stringValue } from "./input";
 import { differs, informs, refuse, shared, wrap, type Note, type Operand } from "./operand";
+import { paintedWhen, type Shade } from "./shade";
 import type { CallNode } from "./statement";
 
 export interface Handle {
@@ -29,6 +30,7 @@ export interface DrawContext {
   readonly used: ReadonlySet<string>;
   changingColor(node: Expr): boolean;
   handle(name: string): Handle;
+  shade(name: string): Shade | null;
 }
 
 const shape = (params: readonly string[]): PinePair => ({ ours: "plot", differs: null, params });
@@ -38,7 +40,10 @@ const SHAPES: Readonly<Record<string, PinePair>> = {
   hline: shape(["price", "title", "color", "linestyle", "linewidth", "editable", "display"]),
   plotshape: shape(["series", "title", "style", "location", "color", "offset", "text", "textcolor", "editable", "size", "show_last", "display", "format", "precision", "force_overlay"]),
   fill: shape(["plot1", "plot2", "color", "title", "editable", "show_last", "fillgaps", "display"]),
+  bgcolor: shape(["color", "offset", "editable", "show_last", "title", "display", "force_overlay"]),
+  barcolor: shape(["color", "offset", "editable", "show_last", "title", "display"]),
 };
+const PAINTS = { bgcolor: { ours: "background", stem: "배경색" }, barcolor: { ours: "bar_color", stem: "봉 색" } } as const;
 const GRADIENT = ["top_value", "bottom_value", "top_color", "bottom_color"];
 const HLINE_NAMES: Readonly<Record<string, string>> = { hline1: "plot1", hline2: "plot2" };
 const BARE_NAME = /^[\p{L}_][\p{L}\p{M}\p{N}_]*$/u;
@@ -71,13 +76,15 @@ function transparent(node: Expr | null): boolean {
 
 const unseen = (call: BoundCall) => hidden(call.expr("display")) || transparent(call.expr("color"));
 
+const lastBarsNotes = (call: BoundCall): Note[] => (call.has("show_last") ? [EVERY_BAR] : []);
+
 const styleNotes = (call: BoundCall, context: DrawContext): Note[] => {
   const color = call.expr("color");
-  return [...(color && context.changingColor(color) ? [FIXED_COLOR] : []), ...(call.has("show_last") ? [EVERY_BAR] : [])];
+  return [...(color && context.changingColor(color) ? [FIXED_COLOR] : []), ...lastBarsNotes(call)];
 };
 
 function room(used: ReadonlySet<string>): void {
-  if (used.size >= MAX_PLOTS) refuse(`선·표시·면은 ${MAX_PLOTS}개까지 그립니다`);
+  if (used.size >= MAX_PLOTS) refuse(`선·표시·면·배경색·봉 색은 합쳐서 ${MAX_PLOTS}개까지 그립니다`);
 }
 
 function claimed(used: ReadonlySet<string>, title: string | null, stem: string): string {
@@ -116,13 +123,17 @@ function plotted(call: BoundCall, param: "series" | "price", context: DrawContex
   return { ...line(value, titleOf(call.expr("title")), shift, context), notes, handle, hidden: false };
 }
 
+function isShifted(call: BoundCall): boolean {
+  const offset = call.optional("offset");
+  return offset !== null && (offset.varies || offset.fromInput || offset.atDefault !== 0);
+}
+
 function marked(call: BoundCall, context: DrawContext): Drawn {
   if (unseen(call)) refuse("화면에 그리지 않는 표시입니다");
   const location = call.expr("location");
   const where = location ? (location.kind === "name" ? location.name : "") : "location.abovebar";
   const at = where === "location.abovebar" ? "above" : where === "location.belowbar" ? "below" : refuse("봉 위·아래가 아닌 자리의 표시는 옮길 수 없습니다");
-  const offset = call.optional("offset");
-  if (offset && (offset.varies || offset.fromInput || offset.atDefault !== 0)) refuse("`offset`이 있는 표시는 옮길 수 없습니다");
+  if (isShifted(call)) refuse("`offset`이 있는 표시는 옮길 수 없습니다");
   const value = call.value("series");
   if (value.type !== "bool") refuse("조건이 아닌 값의 `plotshape`는 옮길 수 없습니다");
   const label = claimed(context.used, titleOf(call.expr("title")) ?? titleOf(call.expr("text")), "표시");
@@ -148,6 +159,19 @@ function filled(node: CallNode, call: BoundCall, context: DrawContext): Drawn {
   return { code: `fill(${sides.map((side) => side.text).join(", ")}, ${quoted(label)})`, notes, label, handle: null, hidden: false };
 }
 
+function painted(name: keyof typeof PAINTS, call: BoundCall, context: DrawContext): Drawn {
+  const { ours, stem } = PAINTS[name];
+  if (hidden(call.expr("display"))) refuse("화면에 그리지 않는 색입니다");
+  if (isShifted(call)) refuse("`offset`이 있는 배경색·봉 색은 옮길 수 없습니다");
+  const color = call.expr("color") ?? refuse(`\`${name}\`에 \`color\` 인수가 없습니다`);
+  const { test, when } = paintedWhen(color, context.env, context.shade);
+  const condition = translate(test, context.env);
+  if (condition.type !== "bool") refuse("조건이 아닌 값으로 고르는 배경색·봉 색은 옮길 수 없습니다");
+  const value = when ? condition : negated(condition);
+  const label = claimed(context.used, titleOf(call.expr("title")), stem);
+  return { code: `${ours}(${value.text}, ${quoted(label)})`, notes: [...value.notes, ...lastBarsNotes(call)], label, handle: null, hidden: false };
+}
+
 export function draw(name: string, node: CallNode, context: DrawContext): Drawn {
   const pair = SHAPES[name]!;
   const args = name === "fill" ? node.args.map((arg) => (arg.name !== null && Object.hasOwn(HLINE_NAMES, arg.name) ? { ...arg, name: HLINE_NAMES[arg.name]! } : arg)) : node.args;
@@ -160,6 +184,9 @@ export function draw(name: string, node: CallNode, context: DrawContext): Drawn 
       return plotted(call, "price", context);
     case "plotshape":
       return marked(call, context);
+    case "bgcolor":
+    case "barcolor":
+      return painted(name, call, context);
     default:
       return filled(node, call, context);
   }

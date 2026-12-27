@@ -9,8 +9,8 @@ export function declaredVersion(text: string): number | null {
   return found ? Number(found[1]) : null;
 }
 
-const DRAW_LIKE = new Set(["plot", "plotshape", "hline", "fill"]);
-const PINE_CALL = /^(?:ta|input|math)\.|^(?:plotshape|hline)$/;
+const DRAW_LIKE = new Set(["plot", "plotshape", "hline", "fill", "bgcolor", "barcolor"]);
+const PINE_CALL = /^(?:ta|input|math)\.|^(?:plotshape|hline|bgcolor|barcolor)$/;
 const PYTHON_MARKS = [/(?:^|[^\w.])def\s/m, /(?:^|[^\w.])lambda\b/m, /(?:^|[^\w.])elif\b/m, /^\s*(?:from\s+\S+\s+)?import\s+(?!\S*\/)/m, /#(?!(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6})(?![0-9a-zA-Z_]))/, /^\s*(?:if|else|for|while|class|try|except|finally|with)\b.*:[^\S\n]*$/m, /[\p{L}\p{N}_\])]\[[^\S\n]*""/u, /(?:^|[^\w.])print\s*\(/];
 
 const NAMESPACES = new Set(["ta", "input", "math", "color", "plot", "shape", "location", "size", "display", "line", "label", "box", "table", "polyline", "linefill", "array", "matrix", "map", "str", "request", "ticker", "syminfo", "timeframe", "barstate", "session", "strategy", "chart", "hline", "position", "extend", "text", "font", "format", "currency", "order", "adjustment", "alert", "barmerge", "dayofweek", "earnings", "dividends", "splits", "scale", "xloc", "yloc", "log", "runtime"]);
