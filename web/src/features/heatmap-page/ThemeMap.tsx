@@ -98,6 +98,7 @@ const Tile = memo(function Tile({
     <button
       type="button"
       className="hm-tile"
+      data-opens-chart="press"
       tabIndex={tabIndex}
       data-code={row.code}
       data-theme={themeId}

@@ -96,7 +96,7 @@ export function StockPanel({
           {touchedWon !== 0 && <> ETF에 들고 난 돈을 비중대로 나누면 5일 동안 이 종목{touchedWon > 0 ? "에" : "에서"} <span data-tone={toneOf(touchedWon)}>약 {aboutWon(touchedWon)}이 {touchedWon > 0 ? "들어온" : "나간"}</span> 셈입니다.</>}
         </p>
         <div className="eb-actions">
-          <button type="button" className="btn" onClick={() => send({ code, name })}>차트 열기</button>
+          <button type="button" className="btn" data-opens-chart="" onClick={() => send({ code, name })}>차트 열기</button>
           <StockAlertButton key={code} code={code} name={name} />
         </div>
       </div>

@@ -18,7 +18,7 @@ export function HomeStockRow({
   readonly onPick: () => void;
 }) {
   return (
-    <button type="button" className="home-row" data-home-symbol={code} onClick={onPick}>
+    <button type="button" className="home-row" data-home-symbol={code} data-opens-chart="" onClick={onPick}>
       <SymbolMark code={code} name={name} size="list" />
       <span className="home-row-identity">
         <span className="home-row-name">{name}</span>

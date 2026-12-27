@@ -466,7 +466,7 @@ function SearchDialogBody({ variant, inline }: { variant: SearchDialogState; inl
   </>;
 
   return <CommandFrame solid labelledBy={`${ids}-title`} onClose={dismiss} width="h-[min(640px,80dvh)] w-[min(840px,calc(100vw-32px))]">
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="flex min-h-0 flex-1 flex-col" data-opens-chart="press">
       <h2 id={`${ids}-title`} className="sr-only">{variant.purpose === "watch" ? "관심종목에 넣을 종목 검색" : tapeTarget !== null ? "미니 그리드에 넣을 종목 검색" : "종목 검색"}</h2>
       {variant.purpose === "open" && mode.kind === "symbols" && activeWinLocked && activeWin && (
         <div role="status" className="flex flex-none items-center justify-between gap-2 bg-[var(--warning-soft)] px-4 py-1 text-xs text-warning" data-testid="search-lock-warning">

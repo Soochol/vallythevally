@@ -3,9 +3,11 @@ import { createPortal } from "react-dom";
 import { useCodeStage } from "../../stores/customIndicatorStage";
 import type { WindowState } from "../../stores/layout";
 import { isRealtimeWindow, useVisitorRealtimeClosed } from "../../stores/visitorGate";
+import { useAnyIndicatorAlertOn } from "../price-alerts/indicatorAlertsOn";
 import { ScreenPartBoundary, ScreenPartFailure } from "../shell/screenPart";
 import { WINDOW_KIND_VIEWS } from "./windowKindViews";
 import { useWindowVisible, WindowVisibleProvider } from "./windowVisibility";
+import { useWorkspaceAwake } from "./workspaceAwake";
 
 const VisitorRealtimeNotice = lazy(() => import("../visitor/VisitorRealtimeNotice").then((module) => ({ default: module.VisitorRealtimeNotice })));
 
@@ -21,7 +23,10 @@ export const WindowHost = memo(
     });
     const workspaceVisible = useWindowVisible();
     const stage = useCodeStage((s) => (s.windowId === window.id ? s.element : null));
-    const active = panel !== null || stage !== null;
+    const awake = useWorkspaceAwake();
+    const alerting = useAnyIndicatorAlertOn();
+    const needed = workspaceVisible || awake || (alerting && window.kind === "chart");
+    const active = needed && (panel !== null || stage !== null);
     const visible = workspaceVisible && active;
     const [everPlaced, setEverPlaced] = useState(active);
     if (active && !everPlaced) setEverPlaced(true);
@@ -30,7 +35,9 @@ export const WindowHost = memo(
       if (destination && host.parentElement !== destination) destination.appendChild(host);
     });
     useLayoutEffect(() => () => host.remove(), [host]);
-    useEffect(() => WINDOW_KIND_VIEWS[window.kind].content.preload(), [window.kind]);
+    useEffect(() => {
+      if (needed) WINDOW_KIND_VIEWS[window.kind].content.preload();
+    }, [needed, window.kind]);
     const { Content } = WINDOW_KIND_VIEWS[window.kind].content;
     const loginOnly = useVisitorRealtimeClosed() && isRealtimeWindow(window.kind);
     const staysWhenHidden = tucked || window.kind === "chart";

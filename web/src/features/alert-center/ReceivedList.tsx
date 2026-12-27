@@ -127,7 +127,7 @@ function ReceivedRow({ entry }: { readonly entry: ReceivedAlert }) {
 
   return (
     <li className="al-row" data-alert-key={entry.key} data-unseen={entry.unseen ? "" : undefined} data-actions={entry.kind === "price" ? "" : undefined} data-expanded={expanded ? "" : undefined}>
-      <button type="button" className="al-row-main" aria-expanded={entry.kind === "broadcast" ? expanded : undefined} onClick={open}>
+      <button type="button" className="al-row-main" data-opens-chart={entry.kind === "broadcast" ? undefined : ""} aria-expanded={entry.kind === "broadcast" ? expanded : undefined} onClick={open}>
         <span className="al-row-icon">
           <Icon size={16} />
         </span>

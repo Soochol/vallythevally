@@ -198,7 +198,7 @@ export function TracePanel({ source, params, trade, trades, solo = false }: { so
         <h2 className={solo ? "sr-only" : "bt-section-title"}>
           <span className="page-section-title">{trade.name || trade.code}</span> <span className="bt-muted bt-num">{trade.code}</span>
         </h2>
-        <button type="button" className="bt-tool" onClick={() => send({ code: trade.code, name: trade.name || undefined })}>
+        <button type="button" className="bt-tool" data-opens-chart="" onClick={() => send({ code: trade.code, name: trade.name || undefined })}>
           차트에서 열기
         </button>
       </header>

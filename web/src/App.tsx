@@ -43,13 +43,14 @@ import { followEtfAlertsInOtherTabs, useEtfAlertsStore } from "./stores/etfAlert
 import { followIndicatorAlertsInOtherTabs, useIndicatorAlertsStore } from "./stores/indicatorAlerts";
 import { followPriceAlertsInOtherTabs, usePriceAlertsStore } from "./stores/priceAlerts";
 import { useCustomIndicators } from "./stores/customIndicators";
-import { anyIndicatorAlertOn, useAnyIndicatorAlertOn } from "./features/price-alerts/indicatorAlertsOn";
+import { anyIndicatorAlertOn, useAlertDefinitions, useAnyIndicatorAlertOn } from "./features/price-alerts/indicatorAlertsOn";
 import { useRingingStore } from "./features/price-alerts/ringing";
 import { useSelectionStore } from "./stores/selection";
 import { keepChosenClipsReady } from "./stores/eventSound";
 import { useUiStore } from "./stores/ui";
 import { DrawingToolbar } from "./features/drawings/DrawingToolbar";
 import { WindowVisibleProvider } from "./features/workspace/windowVisibility";
+import { useWakeWorkspace } from "./features/workspace/workspaceAwake";
 import { WorkspaceSeatKeeper } from "./features/workspace/workspaceSeats";
 import { installKeyboardInset } from "./lib/keyboardInset";
 import { DESKTOP_QUERY, useMediaQuery } from "./lib/media";
@@ -94,7 +95,10 @@ export function ChartRoute() {
   useEffect(() => installKeyboardInset(), []);
   useEffect(() => installSoundPrimer(isAnySoundEnabled), []);
   useEffect(() => keepChosenClipsReady(), []);
-  useEffect(() => preloadWhenIdle([SearchDialog.preload, ScreenDialog.preload, () => void preloadSentenceFields().catch(() => {}), preloadShellDialogs, preloadChartPops]), []);
+  useEffect(() => preloadWhenIdle([SearchDialog.preload, ScreenDialog.preload, () => void preloadSentenceFields().catch(() => {}), preloadShellDialogs]), []);
+  useEffect(() => {
+    if (!desktop) preloadWhenIdle([preloadChartPops]);
+  }, [desktop]);
   if (chartAddress !== null) return <Navigate to={chartAddress} replace />;
   return (
     <RouteShell overlaysEnabled={!restoring} accountDialogs>
@@ -118,6 +122,7 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
   useEffect(() => followEtfAlertsInOtherTabs(), []);
   useEffect(() => followIndicatorAlertsInOtherTabs(), []);
   const hasPriceAlerts = usePriceAlertsStore((s) => s.alerts.length > 0) && !visitor;
+  useAlertDefinitions();
   const indicatorAlertOn = useAnyIndicatorAlertOn();
   const unannounced = useIndicatorAlertsStore((s) => s.unannounced.length > 0);
   const hasIndicatorAlerts = (indicatorAlertOn || unannounced) && !visitor;
@@ -125,7 +130,10 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
   const hasEtfAlerts = useEtfAlertsStore((s) => s.rules.length > 0) && !visitor;
   const shellBodyRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => preloadWhenIdle([() => { preloadWorkspaceOverview().catch(() => {}); }]), []);
+  const awake = useWakeWorkspace(onWorkspace);
+  useEffect(() => {
+    if (awake) preloadWhenIdle([() => { preloadWorkspaceOverview().catch(() => {}); }, preloadChartPops]);
+  }, [awake]);
   useWorkspaceTabGuard(onWorkspace);
   useOpenFromAddress(onWorkspace);
   useEffect(() => {
