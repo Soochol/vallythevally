@@ -33,7 +33,7 @@ use axum::{Extension, Router};
 use domain::{KstDate, KstTime, Period, StockCode};
 
 use crate::api::BrokerDaySource;
-use crate::collected::DaySlice;
+use crate::collected::{Collected, DaySlice};
 use crate::collected_host::CollectedHost;
 use crate::http::{ApiFailure, AppState};
 use crate::shared_data::CollectorPaths;
@@ -132,6 +132,8 @@ impl Default for MicroSeriesCache {
 }
 
 struct DayLookup<'a> {
+    collected: &'a Collected,
+    paths: &'a CollectorPaths,
     stock: StockCode,
     date: KstDate,
     date_str: &'a str,
@@ -249,6 +251,11 @@ impl MicroSeriesCache {
     {
         let key = (lookup.stock.as_str().to_owned(), lookup.date_str.to_owned());
         let cached = cache.lock().expect(label).get(&key);
+        if let Some((cursor, buckets)) = &cached
+            && lookup.collected.is_same_closed_day(lookup.paths, lookup.date_str, cursor).await?
+        {
+            return Ok((true, Arc::clone(buckets)));
+        }
         let after = cached.as_ref().map(|(cursor, _)| cursor.clone());
         let slice = fetch(after).await?;
         if slice.source == BrokerDaySource::None {
@@ -278,12 +285,13 @@ impl MicroSeriesCache {
         date_str: &str,
         now: KstTime,
     ) -> Result<(bool, Arc<Vec<TickMinuteBucket>>), String> {
+        let paths = &paths;
         Self::load_cached_day_minutes(
             &self.ticks,
             "micro ticks cache",
-            DayLookup { stock, date, date_str },
+            DayLookup { collected: st.services().collected, paths, stock, date, date_str },
             |after| async move {
-                st.services().collected.ticks_day(paths, stock, date, date_str, after.as_deref(), now).await
+                st.services().collected.ticks_day(paths.clone(), stock, date, date_str, after.as_deref(), now).await
             },
             merge_tick_minutes,
             bucket_ticks_by_minute,
@@ -300,12 +308,13 @@ impl MicroSeriesCache {
         date_str: &str,
         now: KstTime,
     ) -> Result<(bool, Arc<Vec<ProgramMinuteBucket>>), String> {
+        let paths = &paths;
         Self::load_cached_day_minutes(
             &self.program,
             "micro program cache",
-            DayLookup { stock, date, date_str },
+            DayLookup { collected: st.services().collected, paths, stock, date, date_str },
             |after| async move {
-                st.services().collected.program_day(paths, stock, date, date_str, after.as_deref(), now).await
+                st.services().collected.program_day(paths.clone(), stock, date, date_str, after.as_deref(), now).await
             },
             merge_program_minutes,
             bucket_program_by_minute,
@@ -322,12 +331,13 @@ impl MicroSeriesCache {
         date_str: &str,
         now: KstTime,
     ) -> Result<(bool, Arc<Vec<BrokerMinuteBucket>>), String> {
+        let paths = &paths;
         Self::load_cached_day_minutes(
             &self.brokers,
             "micro brokers cache",
-            DayLookup { stock, date, date_str },
+            DayLookup { collected: st.services().collected, paths, stock, date, date_str },
             |after| async move {
-                st.services().collected.broker_day(paths, stock, date, date_str, after.as_deref(), now).await
+                st.services().collected.broker_day(paths.clone(), stock, date, date_str, after.as_deref(), now).await
             },
             merge_broker_minutes,
             bucket_brokers_by_minute,

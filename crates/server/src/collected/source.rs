@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
@@ -16,6 +16,7 @@ use super::kind::{
     AfterHoursBook, Brokers, CollectedAfterHours, CollectedExpectedTrade, CollectedKind, CollectedProgramRow, CollectedTradeTick, CollectedViEvent, ExpectedTrades, FreshWallChanges, MicroEvents, ProgramFlow,
     TradeTicks, ViEvents,
 };
+use super::price_volumes::{DayPriceVolumes, PriceVolumeSource};
 use super::store::{PreparedDay, StoreDay, prepare_day, query_prepared_day};
 
 const MAX_FALLBACK_DAYS: usize = 5;
@@ -181,6 +182,7 @@ pub struct Collected {
     vi: KindSource<ViEvents>,
     expected: KindSource<ExpectedTrades>,
     ticks: KindSource<TradeTicks>,
+    price_volumes: Arc<PriceVolumeSource>,
     micro: KindSource<MicroEvents>,
     after_hours: KindSource<AfterHoursBook>,
     fresh_walls: KindSource<FreshWallChanges>,
@@ -197,6 +199,7 @@ impl Collected {
             vi: KindSource::new(),
             expected: KindSource::new(),
             ticks: KindSource::new(),
+            price_volumes: Arc::new(PriceVolumeSource::new()),
             micro: KindSource::new(),
             after_hours: KindSource::new(),
             fresh_walls: KindSource::new(),
@@ -347,6 +350,25 @@ impl Collected {
 
     pub async fn ticks_days(self: &Arc<Self>, paths: CollectorPaths, stock: StockCode, now: KstTime) -> Result<Vec<String>, String> {
         self.days_for::<TradeTicks>(paths, stock, now).await
+    }
+
+    pub(crate) async fn is_same_closed_day(&self, paths: &CollectorPaths, date_str: &str, cursor: &str) -> Result<bool, String> {
+        let Some(("s", token, _)) = parse_cursor(Some(cursor)) else { return Ok(false) };
+        let Some(dir) = paths.hoga_dir().map(Path::to_path_buf) else { return Ok(false) };
+        let date_owned = date_str.to_owned();
+        let stamp = tokio::task::spawn_blocking(move || read_stamp(&dir, &date_owned))
+            .await
+            .map_err(|e| format!("시세 저장소 확인 작업이 멈췄습니다: {e}"))??;
+        Ok(stamp.is_some_and(|stamp| stamp.token() == token))
+    }
+
+    pub async fn closed_price_volumes(
+        &self,
+        paths: &CollectorPaths,
+        stock: StockCode,
+        dates: Vec<KstDate>,
+    ) -> Result<BTreeMap<KstDate, DayPriceVolumes>, String> {
+        self.price_volumes.closed_days(&self.store, paths, stock, dates).await
     }
 
     pub async fn ticks_window_at(self: &Arc<Self>, paths: CollectorPaths, query: TradeWindowQuery) -> Result<TradeWindowSlice, String> {

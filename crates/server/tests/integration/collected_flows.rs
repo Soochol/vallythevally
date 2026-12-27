@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use domain::{KstDate, StockCode, TimeOfDay};
@@ -5,7 +6,7 @@ use duckdb::Connection;
 use serde_json::{Value, json};
 use server::api::BrokerDaySource;
 use market_time::kst;
-use server::collected::Collected;
+use server::collected::{Collected, PriceVolume};
 use server::collected::kind::{
     CollectedExpectedTrade, CollectedKind, CollectedProgramRow, CollectedTradeTick, CollectedViEvent, ExpectedTrades, ProgramFlow, TradeTicks, ViAction,
     ViEvents, ViKind,
@@ -61,7 +62,7 @@ fn write_parquet(data: &Path, date: &str, type_code: &str, symbol_bucket: &str, 
     std::fs::create_dir_all(parquet.parent().unwrap()).unwrap();
     let connection = Connection::open_in_memory().unwrap();
     connection
-        .execute_batch(&format!("SET threads = 1; COPY ({}) TO '{}' (FORMAT parquet)", rows.join(" UNION ALL "), parquet.display()))
+        .execute_batch(&format!("SET threads = 1; COPY ({}) TO '{}' (FORMAT parquet)", rows.join(" UNION ALL "), parquet.to_str().unwrap().replace('\'', "''")))
         .unwrap();
 }
 
@@ -837,4 +838,87 @@ async fn corrupt_complete_json_for_today_falls_back_to_intraday_flow() {
     assert_eq!(slice.source, BrokerDaySource::Flow);
     assert_eq!(slice.snapshots.len(), 1);
     assert_eq!(slice.snapshots[0].signed_qty, 4);
+}
+
+fn volumes_from_ticks(ticks: &[CollectedTradeTick]) -> Vec<PriceVolume> {
+    let mut by_price: BTreeMap<u64, PriceVolume> = BTreeMap::new();
+    for tick in ticks {
+        let qty = tick.qty();
+        let (buy_qty, sell_qty) = match tick.side() {
+            Some(TradeSide::Buy) => (qty, 0),
+            Some(TradeSide::Sell) => (0, qty),
+            None => (qty / 2, qty - qty / 2),
+        };
+        let volume = by_price.entry(tick.price_won).or_insert(PriceVolume { price_won: tick.price_won, buy_qty: 0, sell_qty: 0 });
+        volume.buy_qty += buy_qty;
+        volume.sell_qty += sell_qty;
+    }
+    by_price.into_values().collect()
+}
+
+#[tokio::test]
+async fn closed_price_volumes_equal_the_sums_of_the_raw_ticks() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data = tmp.path().join("ho'ga");
+    let day = |day: u8| date_of(day).yyyymmdd();
+    for closed in [18, 19, 20, 23] {
+        write_complete(&data, &day(closed), json!([]));
+    }
+    let row = |recv_ms: i64, hhmmss: &str, price: &str, qty: &str, plus: &str| {
+        format!("SELECT '005930_AL' AS symbol, {recv_ms}::BIGINT AS recv_ms, {hhmmss} AS f20, {price}::BIGINT AS f10, {qty}::BIGINT AS f15, {plus}::BOOLEAN AS f15_plus, 0::BIGINT AS f1313, 'KRX' AS f9081")
+    };
+    let at = at_ms(23, 9, 0, 0, 0);
+    let mut rows = vec![
+        row(at, "'090000'", "71000", "4", "true"),
+        row(at + 1, "'090000'", "-71000", "-12", "false"),
+        row(at + 2, "' 090001 '", "71000", "7", "false"),
+        row(at + 3, "'090001'", "71000", "7", "false"),
+        row(at + 4, "'090002'", "71100", "5", "NULL"),
+        row(at + 5, "'090003'", "71200", "0", "true"),
+        row(at + 6, "'090004'", "90000", "-3", "true"),
+        row(at + 7, "'090005'", "0", "3", "true"),
+        row(at + 8, "'090006'", "NULL", "3", "true"),
+        row(at + 9, "'090007'", "91000", "NULL", "true"),
+        row(at + 10, "'240000'", "92000", "3", "true"),
+        row(at + 11, "'096000'", "93000", "3", "true"),
+        row(at + 12, "'9000'", "94000", "3", "true"),
+        row(at + 13, "NULL", "95000", "3", "true"),
+        row(at_ms(23, 0, 0, 0, 0) - 1, "'235959'", "96000", "3", "true"),
+        row(at_ms(23, 0, 0, 0, 0), "'000000'", "70900", "2", "true"),
+        row(at_ms(23, 23, 59, 59, 999), "'235959'", "70800", "-9", "false"),
+        row(at_ms(24, 0, 0, 0, 0), "'000000'", "97000", "3", "true"),
+    ];
+    rows.push(tick_sql("000660_AL", at, "090000", 98000, 3, true, "0::BIGINT", "KRX"));
+    write_parquet(&data, &day(23), "0B", "005930_AL", &rows);
+    write_parquet(
+        &data,
+        &day(20),
+        "0B",
+        "005930_AL",
+        &[format!("SELECT '005930_AL' AS symbol, {}::BIGINT AS recv_ms, '100000' AS f20, 70500::BIGINT AS f10, 9::BIGINT AS f15", at_ms(20, 10, 0, 0, 0))],
+    );
+    write_parquet(&data, &day(19), "0B", "005930_AL", &[format!("SELECT '005930_AL' AS symbol, {}::BIGINT AS recv_ms, '100000' AS f20", at_ms(19, 10, 0, 0, 0))]);
+
+    let collected = Collected::new(CollectedStore::new());
+    let paths = CollectorPaths::hoga_only(data.clone());
+    let now = kst(date_of(24), 10, 0, 0);
+    let asked = vec![date_of(17), date_of(18), date_of(19), date_of(20), date_of(23), date_of(24)];
+    let volumes = collected.closed_price_volumes(&paths, stock(), asked.clone()).await.unwrap();
+    assert_eq!(volumes.keys().copied().collect::<Vec<_>>(), vec![date_of(18), date_of(19), date_of(20), date_of(23)]);
+    for (date, kept) in &volumes {
+        let raw = collected.ticks_day(paths.clone(), stock(), *date, &date.yyyymmdd(), None, now).await.unwrap();
+        assert_eq!(**kept, volumes_from_ticks(&raw.snapshots), "{date:?}");
+    }
+    assert_eq!(
+        *volumes[&date_of(23)],
+        vec![
+            PriceVolume { price_won: 70_800, buy_qty: 0, sell_qty: 9 },
+            PriceVolume { price_won: 70_900, buy_qty: 2, sell_qty: 0 },
+            PriceVolume { price_won: 71_000, buy_qty: 10, sell_qty: 20 },
+            PriceVolume { price_won: 71_100, buy_qty: 2, sell_qty: 3 },
+        ]
+    );
+    assert!(volumes[&date_of(18)].is_empty() && volumes[&date_of(19)].is_empty());
+
+    assert_eq!(collected.closed_price_volumes(&paths, StockCode::parse("000660").unwrap(), asked).await.unwrap().len(), 0);
 }
