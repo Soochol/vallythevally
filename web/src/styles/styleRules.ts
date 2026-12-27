@@ -739,6 +739,7 @@ export function findPageTitleViolations(files: readonly SourceFile[], tokensPath
 
 export const POPOVER_FRAME_EXCEPTIONS: Readonly<Record<string, string>> = {
   "/src/features/overlay/Tooltip.tsx": "풍선 도움말",
+  "/src/features/ui/HelpTip.tsx": "풍선 도움말",
   "/src/ui/DialogParts.tsx": "대화 상자 바탕",
   "/src/features/drawings/DrawingTextEditor.tsx": "차트 위 글자 자리에서 바로 고치는 칸",
   "/src/features/landing/LoginPopover.tsx": "소개 페이지",
