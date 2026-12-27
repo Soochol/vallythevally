@@ -112,6 +112,21 @@ impl Fold {
         }
     }
 
+    pub(crate) fn inputs_read(&self, known: impl Fn(usize) -> Option<bool>) -> Vec<usize> {
+        match &self.shape {
+            Shape::Toggle => vec![0, 1, 2],
+            Shape::Latch(latch) if latch.gate.and_then(&known) == Some(false) => vec![0],
+            Shape::Latch(latch) => {
+                let tested = latch.tests.iter().filter_map(|test| match test {
+                    Test::Against(_, at) => Some(*at),
+                    Test::Defined | Test::Undefined => None,
+                });
+                [0, 1].into_iter().chain(latch.gate).chain(latch.free).chain(tested).collect()
+            }
+            Shape::Machine(machine) => (0..self.width()).chain(machine.inputs_read(known)).collect(),
+        }
+    }
+
     pub(crate) fn run<'c, F: Truth + 'c>(&self, len: usize, numbers: impl Fn(usize) -> Cow<'c, [f64]>, flags: impl Fn(usize) -> Cow<'c, [F]>) -> Folded {
         if len == 0 {
             return if self.states == [true] { Folded::Flags(Vec::new()) } else { Folded::Numbers(Vec::new()) };
@@ -243,6 +258,41 @@ impl Bounded {
 }
 
 impl Machine {
+    fn inputs_read(&self, known: impl Fn(usize) -> Option<bool>) -> Vec<usize> {
+        let mut settled: Vec<Option<bool>> = Vec::with_capacity(self.ops.len());
+        for op in &self.ops {
+            let of = |at: u32| settled[at as usize];
+            settled.push(match *op {
+                Op::Input(at) => known(at as usize),
+                Op::Number(bits) => Some(f64::from_bits(bits) != 0.0),
+                Op::Not(a) => of(a).map(|holds| !holds),
+                Op::And(a, b) => both(of(a), of(b)),
+                Op::Or(a, b) => either(of(a), of(b)),
+                _ => None,
+            });
+        }
+        let mut read = Vec::new();
+        let mut live = vec![false; self.ops.len()];
+        self.next.iter().for_each(|&at| live[at as usize] = true);
+        for (at, op) in self.ops.iter().enumerate().rev() {
+            if !live[at] {
+                continue;
+            }
+            let mut reach = |at: u32| live[at as usize] = true;
+            match *op {
+                Op::State(_) | Op::Number(_) => {}
+                Op::Input(at) => read.push(at as usize),
+                Op::Select(test, then, otherwise) => match settled[test as usize] {
+                    Some(holds) => reach(if holds { then } else { otherwise }),
+                    None => [test, then, otherwise].into_iter().for_each(reach),
+                },
+                Op::Neg(a) | Op::Not(a) | Op::Defined(a) | Op::Abs(a) | Op::Log(a) | Op::Sqrt(a) => reach(a),
+                Op::Arith(_, a, b) | Op::Compare(_, a, b) | Op::Same(_, a, b) | Op::And(a, b) | Op::Or(a, b) | Op::Min(a, b) | Op::Max(a, b) | Op::Round(a, b) => [a, b].into_iter().for_each(reach),
+            }
+        }
+        read
+    }
+
     fn step(&self, read: &impl Fn(usize) -> f64, state: &mut [f64], registers: &mut [f64]) {
         for (at, op) in self.ops.iter().enumerate() {
             let get = |r: u32| registers[r as usize];
@@ -291,6 +341,7 @@ pub(crate) struct Lowering<'g> {
     columns: Vec<Option<ExprId>>,
     done: HashMap<ExprId, ExprId>,
     gated: HashMap<ExprId, Vec<(ExprId, ExprId)>>,
+    visits: usize,
 }
 
 struct Guard {
@@ -315,7 +366,7 @@ enum Assigns {
     When(Guard),
 }
 
-const LATCH_DEPTH: usize = 64;
+const LATCH_VISITS: usize = 256;
 
 impl<'g> Lowering<'g> {
     pub(crate) fn new(graph: &'g mut Graph, feed: Option<Feed>, mut states: Vec<Carried>) -> Result<Self, GraphFull> {
@@ -325,7 +376,7 @@ impl<'g> Lowering<'g> {
             }
         }
         let columns = vec![None; states.len()];
-        let mut lowering = Lowering { graph, feed, states, columns, done: HashMap::new(), gated: HashMap::new() };
+        let mut lowering = Lowering { graph, feed, states, columns, done: HashMap::new(), gated: HashMap::new(), visits: 0 };
         lowering.resolve()?;
         Ok(lowering)
     }
@@ -410,7 +461,7 @@ impl<'g> Lowering<'g> {
         let node = Node::Select { test, then, otherwise };
         let lowered = match self.simplified(&node) {
             Some(known) => known,
-            None => self.graph.add_sized(node, self.graph.ty(end), self.graph.tree_size(end), 1)?,
+            None => self.graph.add(node, self.graph.ty(end))?,
         };
         memo.insert(end, lowered);
         Ok(lowered)
@@ -449,7 +500,7 @@ impl<'g> Lowering<'g> {
                 let node = Graph::with_children(node, |child| memo.get(&child).copied().unwrap_or(child));
                 match self.simplified(&node) {
                     Some(known) => known,
-                    None => self.graph.add_sized(node, self.graph.ty(id), self.graph.tree_size(id), 1)?,
+                    None => self.graph.add(node, self.graph.ty(id))?,
                 }
             };
             memo.insert(id, lowered);
@@ -468,7 +519,7 @@ impl<'g> Lowering<'g> {
     }
 
     fn simplified(&self, node: &Node) -> Option<ExprId> {
-        match *node {
+        let chosen = match *node {
             Node::And(a, b) => match (self.known(a), self.known(b)) {
                 (Some(true), _) | (_, Some(false)) => Some(b),
                 (Some(false), _) | (_, Some(true)) => Some(a),
@@ -479,12 +530,10 @@ impl<'g> Lowering<'g> {
                 (Some(false), _) | (_, Some(true)) => Some(b),
                 _ => None,
             },
-            Node::Select { test, then, otherwise } => {
-                let chosen = if self.known(test)? { then } else { otherwise };
-                self.graph.ty(chosen).is_series().then_some(chosen)
-            }
+            Node::Select { test, then, otherwise } => Some(if self.known(test)? { then } else { otherwise }),
             _ => None,
-        }
+        };
+        chosen.filter(|&id| self.graph.ty(id).is_series())
     }
 
     fn broadcast(&mut self, id: ExprId) -> Result<ExprId, GraphFull> {
@@ -524,7 +573,8 @@ impl<'g> Lowering<'g> {
             return Ok(true);
         }
         let mut value = None;
-        let Some(Assigns::When(guard)) = self.assigns(body, held, &mut value, 0)? else { return Ok(false) };
+        self.visits = LATCH_VISITS;
+        let Some(Assigns::When(guard)) = self.assigns(body, held, &mut value)? else { return Ok(false) };
         let Some(value) = value else { return Ok(false) };
         let mut inputs = vec![init, value];
         let gate = self.joined(&guard.gate, true)?.map(|id| {
@@ -562,7 +612,7 @@ impl<'g> Lowering<'g> {
         Ok(Some(joined))
     }
 
-    fn assigns(&mut self, id: ExprId, held: ExprId, value: &mut Option<ExprId>, depth: usize) -> Result<Option<Assigns>, GraphFull> {
+    fn assigns(&mut self, id: ExprId, held: ExprId, value: &mut Option<ExprId>) -> Result<Option<Assigns>, GraphFull> {
         if id == held {
             return Ok(Some(Assigns::Never));
         }
@@ -570,10 +620,10 @@ impl<'g> Lowering<'g> {
             return Ok((*value.get_or_insert(id) == id).then_some(Assigns::Always));
         }
         let Node::Select { test, then, otherwise } = *self.graph.node(id) else { return Ok(None) };
-        if depth >= LATCH_DEPTH {
+        if !self.visit() {
             return Ok(None);
         }
-        let (Some(yes), Some(no)) = (self.assigns(then, held, value, depth + 1)?, self.assigns(otherwise, held, value, depth + 1)?) else { return Ok(None) };
+        let (Some(yes), Some(no)) = (self.assigns(then, held, value)?, self.assigns(otherwise, held, value)?) else { return Ok(None) };
         if !self.graph.holds(test) {
             return Ok(match (yes, no) {
                 (Assigns::Never, Assigns::Never) => Some(Assigns::Never),
@@ -600,7 +650,7 @@ impl<'g> Lowering<'g> {
                 _ => None,
             });
         }
-        let Some(mut guard) = self.condition(test, held, depth + 1) else { return Ok(None) };
+        let Some(mut guard) = self.condition(test, held) else { return Ok(None) };
         Ok(match (yes, no) {
             (Assigns::Never, Assigns::Never) => Some(Assigns::Never),
             (Assigns::Always, Assigns::Never) => Some(Assigns::When(guard)),
@@ -613,17 +663,23 @@ impl<'g> Lowering<'g> {
         })
     }
 
-    fn condition(&self, id: ExprId, held: ExprId, depth: usize) -> Option<Guard> {
+    fn visit(&mut self) -> bool {
+        let open = self.visits > 0;
+        self.visits = self.visits.saturating_sub(1);
+        open
+    }
+
+    fn condition(&mut self, id: ExprId, held: ExprId) -> Option<Guard> {
         if !self.graph.holds(id) {
             return Some(Guard::free(id));
         }
-        if depth >= LATCH_DEPTH {
+        if !self.visit() {
             return None;
         }
         let defined = |id: ExprId| matches!(self.graph.node(id), Node::Call(Builtin::Defined, args) if args[0] == held);
         match *self.graph.node(id) {
             Node::Or(a, b) => {
-                let (mut a, b) = (self.condition(a, held, depth + 1)?, self.condition(b, held, depth + 1)?);
+                let (mut a, b) = (self.condition(a, held)?, self.condition(b, held)?);
                 if !a.gate.is_empty() || !b.gate.is_empty() {
                     return None;
                 }
@@ -636,7 +692,7 @@ impl<'g> Lowering<'g> {
                 if self.graph.holds(free) {
                     return None;
                 }
-                let mut guard = self.condition(dependent, held, depth + 1)?;
+                let mut guard = self.condition(dependent, held)?;
                 guard.gate.push(free);
                 Some(guard)
             }
@@ -755,6 +811,18 @@ impl Builder {
         self.ops.push(op);
         (self.ops.len() - 1) as u32
     }
+}
+
+pub(crate) fn both(a: Option<bool>, b: Option<bool>) -> Option<bool> {
+    match (a, b) {
+        (Some(false), _) | (_, Some(false)) => Some(false),
+        (Some(true), Some(true)) => Some(true),
+        _ => None,
+    }
+}
+
+pub(crate) fn either(a: Option<bool>, b: Option<bool>) -> Option<bool> {
+    both(a.map(|a| !a), b.map(|b| !b)).map(|neither| !neither)
 }
 
 fn mirrored(op: CompareOp) -> CompareOp {

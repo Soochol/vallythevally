@@ -220,6 +220,7 @@ impl Phrases<'_> {
             Builtin::Falling => format!("{} {} 연속 내림", subject(&x(0)), n(1)),
             Builtin::Count => format!("{} 안에서 ({}) 횟수", n(1), x(0)),
             Builtin::BarsSince => format!("({}) 뒤 지난 봉 수", x(0)),
+            Builtin::Defined if matches!(self.graph.node(args[0]), Node::Held(..) | Node::Prior { .. }) => format!("{} 값이 있음", x(0).trim_end_matches(" 값")),
             Builtin::Defined => format!("{} 값이 있음", x(0)),
             Builtin::Abs => format!("|{}|", x(0)),
             Builtin::Min => format!("{} {} 중 작은 값", with(&x(0)), x(1)),

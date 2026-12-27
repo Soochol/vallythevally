@@ -285,6 +285,8 @@ fn the_summary_says_what_is_carried_in_korean() {
     assert!(text.iter().any(|line| line.contains("종가 + 값 없음")), "{text:?}");
     let empty = script::summary::summarize_indicator(&drawn("s = na\nfor bar in bars:\n    s = close if close > open else s\nplot(s, \"a\")\n"));
     assert!(empty.iter().any(|line| line.text.contains("(처음 값 없음, 그다음 ")), "{empty:?}");
+    let kept = script::summary::summarize_indicator(&drawn("s = na\nfor bar in bars:\n    s = s + close if defined(s) else close\nplot(s, \"a\")\n"));
+    assert!(kept.iter().any(|line| line.text.contains("앞 봉 값이 있음이면")), "{kept:?}");
     let off = script::summary::summarize_indicator(&drawn("on = False\nfor bar in bars:\n    on = not on\nplot(1 if on else 0, \"a\")\n"));
     assert!(off.iter().any(|line| line.text.contains("(처음 거짓, 그다음 ")), "{off:?}");
 }
@@ -332,7 +334,7 @@ fn what_the_loop_does_not_take_is_refused_where_it_is_written() {
     refused(&inside("return s"), 3, 5, "함수 밖에서 `return`");
     refused(&inside("s = s + bar"), 3, 13, "`close`처럼 계열을 바로 쓰세요");
     refused(&inside("bar = 1"), 3, 5, "값을 줄 수 없습니다");
-    refused(&inside("s = x + 1\n    x = s"), 3, 9, "`x`는 처음 값이 없습니다. 묶음 앞에서 `x = na`처럼");
+    refused(&inside("s = x + 1\n    x = s"), 3, 9, "`x`는 처음 값이 없습니다. 묶음 앞에서 `x = na`나 `x = False`처럼");
     refused("for bar in bars:\n    total += close\n", 2, 5, "처음 값이 없습니다");
     refused("s = 0\nfor bar in bars:\n    if close > open:\n        t = 1\n        s += t\nplot(t, \"t\")\n", 6, 6, "일부 갈래에서만 대입돼");
     refused(&inside("s = close > open"), 3, 5, "`s`는 묶음 앞에서는 숫자인데 묶음 안에서 참거짓으로 바뀝니다");
@@ -375,4 +377,58 @@ fn the_limits_still_hold_with_a_loop() {
     has(&with_buy(unrolled), Category::Limit, "`for` 펼친 횟수 합");
     let long = format!("s = 0\nfor bar in bars:\n{}", "    s = s + 1\n".repeat(4_000));
     assert!(script::compile_indicator(&long).unwrap_err()[0].category == Category::Limit);
+}
+
+fn settles_quickly(source: &str) {
+    let started = std::time::Instant::now();
+    let compiled = script::compile_indicator(source);
+    if let Ok(indicator) = &compiled {
+        script::summary::summarize_indicator(indicator);
+    }
+    let taken = started.elapsed();
+    assert!(taken < std::time::Duration::from_secs(5), "{taken:?}, 통과 {}", compiled.is_ok());
+}
+
+#[test]
+fn functions_that_carry_values_are_expanded_once_for_each_argument() {
+    let mut source = "def f0(x):\n    for bar in bars:\n        y = x\n    return x\n".to_string();
+    for level in 1..8 {
+        source += &format!("def f{level}(x):\n");
+        source.extend((0..8).map(|n| format!("    a{n} = f{}(x)\n", level - 1)));
+        source += "    return x\n";
+    }
+    settles_quickly(&format!("{source}plot(f7(close), \"a\")\n"));
+}
+
+#[test]
+fn a_long_chain_of_branches_is_checked_in_time() {
+    settles_quickly("stop, hits = na, 0\nfor bar in bars:\n    for i in range(200):\n        if close > open + i:\n            hits += 1\n        elif close < open - i:\n            stop = low\nplot(stop, \"a\")\n");
+    let doubled = "        c = c or c\n".repeat(30);
+    settles_quickly(&format!("s = na\nfor bar in bars:\n    c = close > s\n    if close > open:\n{doubled}    if c:\n        s = low\nplot(s, \"a\")\n"));
+    let same = "    c = c or c\n".repeat(30);
+    settles_quickly(&format!("s = na\nfor bar in bars:\n    c = close > s\n{same}    if c:\n        s = low\nplot(s, \"a\")\n"));
+}
+
+#[test]
+fn loops_that_multiply_the_expression_meet_the_expansion_limit() {
+    let blocks: String = (0..12).map(|n| format!("s{n} = y\nfor bar in bars:\n    s{n} = s{n} + open\n    y = min(min(s{n}, s{n}), min(s{n}, s{n}))\n")).collect();
+    let source = format!("y = close\n{blocks}plot(y, \"a\")\n");
+    settles_quickly(&source);
+    let errors = script::compile_indicator(&source).unwrap_err();
+    assert!(errors.iter().any(|error| error.message.contains("펼친 뒤")), "{}", render(&errors));
+}
+
+#[test]
+fn a_state_beside_a_constant_condition_works_inside_tf() {
+    for fixed in ["5 > 3", "p > 3"] {
+        let body = |call: &str| format!("p = param(5, 1, 9)\ndef f():\n    on = False\n    for bar in bars:\n        on = not (on and {fixed})\n    return 1 if on else 0\nplot({call}, \"a\")\n");
+        drawn(&body("f()"));
+        drawn(&body("tf(\"1W\", f())"));
+    }
+}
+
+#[test]
+fn reading_the_bar_name_after_the_loop_says_it_has_no_value() {
+    refused("s = 0\nfor bar in bars:\n    s += 1\nplot(bar, \"a\")\n", 4, 6, "`bar`는 봉을 하나씩 도는 이름이라 값이 없습니다");
+    drawn("s = 0\nfor bar in bars:\n    s += 1\nbar = s\nplot(bar, \"a\")\n");
 }

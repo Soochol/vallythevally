@@ -150,7 +150,7 @@ struct Checker<'m> {
     strategy_span: Option<Span>,
     period_span: Option<Span>,
     globals_version: u64,
-    expansions: HashMap<(usize, Vec<Value>, u64, Option<Feed>), Value>,
+    expansions: HashMap<(usize, bool, Vec<Value>, u64, Option<Feed>), Value>,
     in_bars: bool,
     block_depth: usize,
     unrolled: usize,
@@ -932,18 +932,6 @@ impl<'m> Checker<'m> {
         }
     }
 
-    fn unbind(&mut self, env: &mut Env, name: &str) {
-        match env {
-            Env::Global => {
-                self.globals.remove(name);
-                self.globals_version += 1;
-            }
-            Env::Local(frame) => {
-                frame.values.remove(name);
-            }
-        }
-    }
-
     fn bar_loop(&mut self, var: &Ident, iter: Span, body: &'m [Stmt], env: &mut Env) {
         let head = var.span.to(iter);
         if self.in_bars {
@@ -963,15 +951,12 @@ impl<'m> Checker<'m> {
         self.env_set(env, var.name.clone(), Value::BarCounter);
         let before = self.diagnostics.len();
         self.in_bars = true;
-        self.globals_version += 1;
         for stmt in body {
             self.statement(stmt, env, true);
         }
         self.in_bars = false;
-        self.globals_version += 1;
-        match counter {
-            Some(value) => self.env_set(env, var.name.clone(), value),
-            None => self.unbind(env, &var.name),
+        if let Some(value) = counter {
+            self.env_set(env, var.name.clone(), value);
         }
         let lowered = if self.diagnostics.len() > before { Err(Fail) } else { self.lower(&targets, &states, head, env) };
         if lowered.is_err() {
@@ -1374,7 +1359,7 @@ impl<'m> Checker<'m> {
         }
         match found.or_else(|| self.globals.get(name)).cloned() {
             Some(Value::BarCounter) => self.fail(span, Category::Invalid, format!("{} 봉을 하나씩 도는 이름이라 값이 없습니다. `close`처럼 계열을 바로 쓰세요.", topic(name))),
-            Some(Value::NoStart) => self.fail(span, Category::Invalid, format!("{} 처음 값이 없습니다. 묶음 앞에서 `{name} = na`처럼 먼저 대입하세요.", topic(name))),
+            Some(Value::NoStart) => self.fail(span, Category::Invalid, format!("{} 처음 값이 없습니다. 묶음 앞에서 `{name} = na`나 `{name} = False`처럼 먼저 대입하세요.", topic(name))),
             Some(Value::Partial) => self.fail(span, Category::Invalid, format!("{} `for … in bars:` 묶음의 일부 갈래에서만 대입돼 값이 없는 봉이 있습니다. 묶음 앞에서 `{name} = 0`이나 `{name} = False`처럼 먼저 대입하세요.", topic(name))),
             Some(Value::Unassigned) => self.fail(span, Category::Invalid, format!("{} `if`의 일부 갈래에서만 도는 `for`의 변수라 값이 없을 수 있습니다. `if` 앞에서 `{name} = 0`처럼 먼저 대입하세요.", topic(name))),
             value => Ok(value),
@@ -2296,7 +2281,7 @@ impl<'m> Checker<'m> {
         if failed {
             return Err(Fail);
         }
-        let key = (index, key_values, self.globals_version, self.frame);
+        let key = (index, self.in_bars, key_values, self.globals_version, self.frame);
         if let Some(done) = self.expansions.get(&key) {
             return match done {
                 Value::Poison => Err(Fail),
