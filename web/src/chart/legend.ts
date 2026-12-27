@@ -102,10 +102,21 @@ function fittedPill(text: string): HTMLSpanElement {
   return pill;
 }
 
+function setText(element: Element, text: string): void {
+  const node = element.firstChild;
+  if (node instanceof Text) node.data = text;
+  else element.textContent = text;
+}
+
 function fillChange(element: HTMLElement, change: string): void {
   const split = change.lastIndexOf("  ");
-  if (split < 0) element.textContent = change;
-  else element.replaceChildren(el("span", "", change.slice(0, split + 2)), el("span", "", change.slice(split + 2)));
+  if (split < 0) {
+    element.textContent = change;
+    return;
+  }
+  const parts = [change.slice(0, split + 2), change.slice(split + 2)];
+  if (element.childElementCount !== parts.length) element.replaceChildren(...parts.map((part) => el("span", "", part)));
+  else parts.forEach((part, index) => setText(element.children[index]!, part));
 }
 
 function priceFields(includeFuture = true) {

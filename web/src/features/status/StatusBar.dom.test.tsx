@@ -256,3 +256,14 @@ test("상태 줄은 데스크톱 레일 여백을 위해 항상 data-rail 속성
   renderWithProviders(<StatusBar />);
   expect(screen.getByRole("contentinfo").getAttribute("data-rail")).toBe("");
 });
+
+test("상태 줄은 작업 화면에서 넣어 둔 창이 있을 때만 좁아지는 순서를 바꾼다", () => {
+  const footer = () => screen.getByRole("contentinfo");
+  const { unmount } = renderWithProviders(<StatusBar workspaceShown />);
+  expect(footer().dataset.tucked).toBeUndefined();
+  act(() => useLayoutStore.setState(({ layout }) => ({ layout: { ...layout, placement: { ...layout.placement, tucked: [{ window: layout.windows[0]!.id, filled: [] }] } } })));
+  expect(footer().dataset.tucked).toBe("");
+  unmount();
+  renderWithProviders(<StatusBar />);
+  expect(footer().dataset.tucked).toBeUndefined();
+});
