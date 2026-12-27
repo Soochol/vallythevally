@@ -7,6 +7,7 @@ import { SAVED_CHART_BASE_SETTINGS } from "../../chart/settings";
 import { windowId } from "../../layout/kinds";
 import { DEFAULT_UI_PREFS } from "../../persist/uiState";
 import { chartWindow, DEFAULT_LAYOUT, isWindowLocked, useLayoutStore } from "../../stores/layout";
+import { usePersistStore } from "../../stores/persist";
 import { useSelectionStore } from "../../stores/selection";
 import { SYMBOL_DRAG_MIME, useSymbolDragStore } from "../../stores/symbolDrag";
 import { hasBlockingLayer } from "../../ui/topLayer";
@@ -132,6 +133,23 @@ describe("InlineSymbolInput", () => {
     expect(chartWindow(useLayoutStore.getState().layout, windowId("cell-1")).symbol).toBe("000660");
     expect(useLayoutStore.getState().groupSymbols.a).toBe("000660");
     expect(useUiStore.getState().prefs.recentSymbols[0]).toBe("000660");
+  });
+
+  it("관심종목을 읽지 못해 보일 종목이 없으면 그렇게 알린다", () => {
+    useUiStore.getState().load({ ...DEFAULT_UI_PREFS, recentSymbols: [] }, {});
+    useWatchlistStore.getState().load([{ id: "w1", name: "관심종목", symbols: [], groups: [] }]);
+    usePersistStore.setState({ phase: { kind: "offline", message: "" } });
+    render(
+      <QueryClientProvider client={createClient()}>
+        <InlineSymbolInput windowId={windowId("cell-0")} code="005930" name="삼성전자" testId="chart-sym" />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByTestId("chart-sym"));
+    fireEvent.change(screen.getByTestId("chart-sym-input"), { target: { value: "" } });
+    expect(screen.getByRole("listbox").textContent).toBe("관심종목을 불러오지 못했습니다");
+
+    act(() => usePersistStore.getState().setPhase({ kind: "ready" }));
+    expect(screen.getByRole("listbox").textContent).toBe("관심종목이나 최근 본 종목이 없습니다");
   });
 
   it("6자리 코드 및 6자 영숫자 종목명(KODEX 2) 빠른 Enter는 코드 404 시 검색 API로 폴백해 확정한다", async () => {

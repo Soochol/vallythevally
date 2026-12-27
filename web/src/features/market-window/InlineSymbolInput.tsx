@@ -19,6 +19,7 @@ import { CompanyMark } from "../list/SymbolMark";
 import { PopItem, PopoverFrame, PopSearchField } from "../overlay/PopoverFrame";
 import { highlight, normalizeQuery } from "../search/highlight";
 import { GROUP_LABEL, searchList, type SearchRow } from "../search/searchList";
+import { useWatchlistUnread, WATCHLIST_UNREAD_TITLE } from "../watch/WatchlistUnread";
 
 export interface InlineSymbolInputProps {
   readonly windowId: WindowId;
@@ -68,6 +69,7 @@ export function InlineSymbolInput({
   const [resolving, setResolving] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
+  const watchlistUnread = useWatchlistUnread();
 
   const triggerRef = useRef<HTMLButtonElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -400,7 +402,7 @@ export function InlineSymbolInput({
             <div className="inline-sym-empty">종목 찾는 중…</div>
           ) : list.rows.length === 0 ? (
             <div className="inline-sym-empty">
-              {query === "" ? "관심종목이나 최근 본 종목이 없습니다" : "일치하는 종목이 없습니다"}
+              {query !== "" ? "일치하는 종목이 없습니다" : watchlistUnread ? WATCHLIST_UNREAD_TITLE : "관심종목이나 최근 본 종목이 없습니다"}
             </div>
           ) : (
             list.rows.map((row, index) => {

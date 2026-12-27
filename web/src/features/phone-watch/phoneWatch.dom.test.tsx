@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import { FIRST_WATCH_GROUP_ID, FIRST_WATCHLIST_ID } from "../../lib/watchlist";
 import { DEFAULT_UI_PREFS } from "../../persist/uiState";
+import { usePersistStore } from "../../stores/persist";
 import { quoteBook } from "../../stores/realtime";
 import { stubQuoteBook } from "../../test/stubQuoteBook";
 import { useSelectionStore } from "../../stores/selection";
@@ -431,6 +432,18 @@ describe("PhoneWatchScreen DOM", () => {
     expect(row).not.toBeNull();
     expect(props.scrollRef.current).not.toBeNull();
     expect(props.scrollRef.current?.contains(row!)).toBe(true);
+  });
+
+  it("빈 목록은 읽었으면 없다고, 읽지 못했으면 불러오지 못했다고 알린다", () => {
+    usePersistStore.setState({ phase: { kind: "ready" } });
+    renderWatch([]);
+    expect(screen.getByText("관심종목이 없습니다")).toBeTruthy();
+    expect(screen.queryByText("관심종목을 불러오지 못했습니다")).toBeNull();
+
+    act(() => usePersistStore.getState().setPhase({ kind: "offline", message: "" }));
+    expect(screen.getByText("관심종목을 불러오지 못했습니다")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "다시 시도" })).toBeTruthy();
+    expect(screen.queryByText("관심종목이 없습니다")).toBeNull();
   });
 
   it("순서 끌기 도중 언마운트되면 window 포인터 리스너를 정리해 스토어 순서를 변조하지 않는다", () => {

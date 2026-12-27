@@ -674,3 +674,16 @@ test("옮기기 옆 목록에서 새 목록 이름을 입력해 바로 만들고
   expect(symbolsOf("L1", "chip")).toEqual(["000660"]);
   expect(useWatchlistStore.getState().lists.at(-1)).toMatchObject({ name: "방산", symbols: ["005930"] });
 });
+
+test("빈 목록은 읽었으면 없다고, 읽지 못했으면 불러오지 못했다고 알린다", () => {
+  usePersistStore.setState({ phase: { kind: "ready" } });
+  seed(null, [{ id: "L", name: "기본", symbols: [], groups: [{ id: "g", name: "", symbols: [] }] }]);
+  renderWithProviders(<WatchPanel id={WINDOW} />);
+  expect(screen.getByText("관심종목이 없습니다")).toBeTruthy();
+  expect(screen.queryByText("관심종목을 불러오지 못했습니다")).toBeNull();
+
+  act(() => usePersistStore.getState().setPhase({ kind: "offline", message: "" }));
+  expect(screen.getByText("관심종목을 불러오지 못했습니다")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "다시 시도" })).toBeTruthy();
+  expect(screen.queryByText("관심종목이 없습니다")).toBeNull();
+});

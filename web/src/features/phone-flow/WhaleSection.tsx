@@ -27,6 +27,7 @@ import {
 } from "./flowModel";
 import { usePhoneWhaleStream } from "./usePhoneWhaleStream";
 import { useWatchlistFlowData } from "./useWatchlistFlowData";
+import { useWatchlistUnread, WATCHLIST_UNREAD_TITLE } from "../watch/WatchlistUnread";
 import { WhaleProgramGroups } from "./WhaleProgramGroups";
 
 export interface WhaleSectionProps {
@@ -44,6 +45,7 @@ export function WhaleSection({ live, onOpenStock }: WhaleSectionProps) {
   const rowHeight = PHONE_DENSITY_HEIGHT[density];
   const stream = usePhoneWhaleStream(live);
   const watchFlow = useWatchlistFlowData({ live, leaseQuotes: false });
+  const unread = useWatchlistUnread();
   const [userScope, setUserScope] = useState<WhaleScope | null>(null);
   const [minAmountWon, setMinAmountWon] = useState<WhaleAmountPreset>(0);
   const [visibleRange, setVisibleRange] = useState<{ readonly start: number; readonly end: number }>({
@@ -147,7 +149,7 @@ export function WhaleSection({ live, onOpenStock }: WhaleSectionProps) {
     ) : !stream.snapshot.initialized && live ? (
       <Skeleton shape="row" rows={5} label="고래 체결을 불러오는 중입니다" />
     ) : hasAllMatchingAmount ? (
-      <EmptyState kind="none" title="내 종목의 고래 체결이 없습니다">
+      <EmptyState kind={unread ? "failed" : "none"} title={unread ? WATCHLIST_UNREAD_TITLE : "내 종목의 고래 체결이 없습니다"}>
         <button
           type="button"
           className="btn phone-flow-all-btn"
