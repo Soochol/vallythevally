@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { contentMinSize, type WindowKind } from "../layout/kinds";
 import { WINDOW_CONTAINER, WINDOW_HEIGHT_STEPS, WINDOW_WIDTH_STEPS } from "../layout/windowSteps";
 import { DENSITY_SCALE } from "../persist/density";
-import { COLUMN_HEAD_EXCEPTION_CLASSES, findAccentTextViolations, findColumnHeadViolations, findControlDensityViolations, findDensityScaleViolations, findLadderScaleViolations, findListRowTsxFontViolations, findMenuHeadingColorViolations, findMotionLiteralViolations, findOverlaySurfaceViolations, findPageTitleViolations, findPopoverFrameViolations, findStickyStripBgViolations, findTextTierViolations, findUi2Violations, findUndefinedTokens, findUnhintedTextSizes, findUnreachableContainerQueries, findWindowDensityViolations, findWindowRowFontSizeViolations, findWindowStepViolations, folderOf, LIST_ROW_TSX_PATHS, PAGE_TITLE_SHEET, PAGE_TITLE_SIZES, parseControlDensityTable, POPOVER_FRAME_EXCEPTIONS, TITLE_HEAD_CLASSES, type SourceFile } from "./styleRules";
+import { COLUMN_HEAD_EXCEPTION_CLASSES, findAccentTextViolations, findColumnHeadViolations, findControlDensityViolations, findDensityScaleViolations, findLadderScaleViolations, findListRowTsxFontViolations, findMenuHeadingColorViolations, findMotionLiteralViolations, findOverlaySurfaceViolations, findPageTitleViolations, findPopoverFrameViolations, findStickyStripBgViolations, findTextTierViolations, findUi2Violations, findUndefinedTokens, findUnhintedTextSizes, findUnnamedHasTargetViolations, findUnreachableContainerQueries, findWindowDensityViolations, findWindowRowFontSizeViolations, findWindowStepViolations, folderOf, LIST_ROW_TSX_PATHS, PAGE_TITLE_SHEET, PAGE_TITLE_SIZES, parseControlDensityTable, POPOVER_FRAME_EXCEPTIONS, TITLE_HEAD_CLASSES, type SourceFile } from "./styleRules";
 
 import { isScaledSource } from "./scaleRules";
 import DESIGN_SYSTEM from "../../design-system.md?raw";
@@ -828,5 +828,15 @@ describe("뜨는 화면 틀·면·묶음 이름표 규칙", () => {
       ".x [data-menu-group-label]: color: var(--text) (기대: var(--text-3))",
     ]);
     expect(findMenuHeadingColorViolations(sources)).toEqual([]);
+  });
+
+  it(":has()를 쓰는 규칙이 이름 없는 요소를 대상으로 하면 잡는다", () => {
+    const css = ".a:has(> .b) > * { top: 0; } .a:has(> .b) > :not(.b, .c) { top: 0; } .a:is(:hover, :has(.b :focus)) .c > :last-child { top: 0; } .a:has(> .b) > .c:not(.d) { top: 0; } .a:has(.b) :is(.c, .d) { top: 0; } .a > section:has(.b) + section { top: 0; } .a > * { top: 0; }";
+    expect(findUnnamedHasTargetViolations([{ path: "/src/a.css", text: css }]).map((v) => v.detail)).toEqual([
+      ".a:has(> .b) > *",
+      ".a:has(> .b) > :not(.b, .c)",
+      ".a:is(:hover, :has(.b :focus)) .c > :last-child",
+    ]);
+    expect(findUnnamedHasTargetViolations(sources)).toEqual([]);
   });
 });
