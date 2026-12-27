@@ -468,7 +468,7 @@ export type MinuteChange = "data" | "restart";
 
 const MINUTES_KEPT = 480;
 
-export class LinkGaps {
+class LinkGaps {
   private readonly spans: { readonly fromMs: number; untilMs: number }[] = [];
 
   lost(atMs: number): void {
@@ -643,9 +643,7 @@ export class HubBarEvents {
     if (!this.delivery.isOpened) return this.open(store, bucketMs);
     const previous = this.bucketMs;
     if (previous !== null && previous < bucketMs) {
-      if (!this.closer.delivered(seconds(previous))) {
-        this.settleBucket(store, previous);
-      }
+      if (!this.closer.delivered(seconds(previous))) this.settleBucket(store, previous);
       for (const passed of store.tradedBuckets(previous + this.periodMinutes * 60_000, bucketMs, this.periodMinutes)) {
         const bar = store.bar(passed, this.periodMinutes);
         if (bar) this.closer.close(bar.t, bar, this.whole(store, passed));
