@@ -7,6 +7,7 @@ import { computeMemoRowPaint, memoColorLabel } from "../../lib/memoStyle";
 import { MemoIcon, memoIconLabel, useMemoIconCatalog } from "./memoIcons";
 import type { HeadDrop } from "./useWatchDrag";
 import type { MemoHead } from "./watchVirtual";
+import "./watch.css";
 
 export type MemoDragProps = Pick<React.HTMLAttributes<HTMLDivElement>, "draggable" | "onDragStart" | "onDragEnd">;
 

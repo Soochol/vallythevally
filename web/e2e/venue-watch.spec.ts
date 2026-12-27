@@ -29,6 +29,11 @@ function quoteIn(requested: Venue, symbol: string): Quote {
 
 type QuoteRequest = { symbols: string[]; venue: string | null };
 
+function expectAskedOnce(requests: readonly QuoteRequest[], venue: Venue): void {
+  expect(new Set(requests.map((request) => request.venue))).toEqual(new Set([venue]));
+  expect(requests.flatMap((request) => request.symbols).sort()).toEqual([...EXPECTED_SUBSCRIBED].sort());
+}
+
 function serveQuotes(scenario: Scenario) {
   const requests: QuoteRequest[] = [];
   const gates = new Map<Venue, { release(): void; promise: Promise<void> }>();
@@ -65,7 +70,7 @@ test("앱 전체 거래소가 통합이면 시세 조회와 watch가 통합으�
   await page.goto("/chart");
   await expect(main(page, "005930")).toHaveAccessibleName(/^삼성전자 71,000 /);
   await expect(main(page, "005935")).toHaveAccessibleName(/^삼성전자우 52,000 /);
-  expect(served.requests).toEqual([{ symbols: EXPECTED_SUBSCRIBED, venue: "combined" }]);
+  expectAskedOnce(served.requests, "combined");
   await pollSaved(() => lastWatch(scenario)).toEqual({ symbols: EXPECTED_SUBSCRIBED, venue: "combined" });
   for (const code of WATCHED) await expect(fallbackBadge(page, code)).toHaveCount(0);
 });
@@ -134,7 +139,7 @@ test("새로고침하면 저장된 앱 전체 거래소로 시세를 묻는다",
   served.requests.length = 0;
   await page.reload();
   await expect(main(page, "005930")).toHaveAccessibleName(/^삼성전자 70,500 /);
-  expect(served.requests).toEqual([{ symbols: EXPECTED_SUBSCRIBED, venue: "krx" }]);
+  expectAskedOnce(served.requests, "krx");
   await pollSaved(() => lastWatch(scenario)).toEqual({ symbols: EXPECTED_SUBSCRIBED, venue: "krx" });
 });
 

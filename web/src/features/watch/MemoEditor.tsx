@@ -21,6 +21,7 @@ import { MemoColorControls } from "./MemoColorControls";
 import { MemoIconPicker, useMemoIconPickerState } from "./MemoIconPicker";
 import { rememberMemoIcon } from "./memoIcons";
 import { editMemo } from "./watchlistEdits";
+import "./watch.css";
 
 interface MemoEditorProps {
   readonly listId: string;

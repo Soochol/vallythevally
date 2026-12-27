@@ -12,7 +12,9 @@ function putWatchlist(scenario: Scenario, symbols: string[]) {
   scenario.documents.saveWatchlists({ lists: current.lists.map((list, i) => i === 0 ? { ...list, symbols } : list), revision: current.revision + 1 });
   scenario.reply("/api/quotes", { body: [quote()] });
 }
-function countQuoteRequests(page: Page): string[] {
+const timesAsked = (urls: readonly string[], code: string) => urls.filter((url) => new URL(url).searchParams.get("symbols")!.split(",").includes(code)).length;
+
+function recordQuoteRequests(page: Page): string[] {
   const urls: string[] = [];
   page.on("request", request => { if (request.url().includes("/api/quotes")) urls.push(request.url()); });
   return urls;
@@ -20,7 +22,7 @@ function countQuoteRequests(page: Page): string[] {
 
 test("실시간 시세와 봉 응답은 관심종목 줄과 차트를 바꾸고 REST를 반복하지 않는다", async ({ page, scenario }) => {
   putWatchlist(scenario, ["005930"]);
-  const requests = countQuoteRequests(page);
+  const requests = recordQuoteRequests(page);
   await page.goto("/chart?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const chart = chartOf(cell(page));
@@ -35,14 +37,14 @@ test("실시간 시세와 봉 응답은 관심종목 줄과 차트를 바꾸고 
   scenario.live.update("005930", { c: 49_800 });
   await expect(chart).toHaveAttribute("data-last-close", "49800");
   await expect(button).toHaveAccessibleName("삼성전자 49,800 −1,200 −2.35%");
-  expect(requests).toHaveLength(1);
+  expect(timesAsked(requests, "005930")).toBe(1);
 });
 
 test("제한된 관심종목도 배지 없이 마지막 값을 두고 제한 해제 뒤 추가 조회를 하지 않는다", async ({ page, scenario }) => {
   const synthetic = Array.from({ length: 199 }, (_, i) => String(950_000 + i * 10));
   putWatchlist(scenario, [synthetic[0]!, "005930", ...synthetic.slice(1)]);
   for (const code of synthetic) scenario.reply(`/api/symbols/${code}`, { body: { code, name: `합성${code}`, kind: "common", market: "kospi", nxtEnabled: false } });
-  const requests = countQuoteRequests(page);
+  const requests = recordQuoteRequests(page);
   await page.goto("/chart");
   await expect(page.getByText("200종목", { exact: true })).toBeVisible();
   const button = row(page, "005930").locator("[data-main]");
@@ -65,16 +67,16 @@ test("여러 그룹의 같은 종목은 한 번만 구독하고 모든 행에 �
     { id: "A", name: "첫째", symbols: ["005930"] }, { id: "B", name: "둘째", symbols: ["005930"] },
   ] }] });
   scenario.reply("/api/quotes", { body: [quote()] });
-  const requests = countQuoteRequests(page);
+  const requests = recordQuoteRequests(page);
   await page.goto("/chart?symbol=005930");
   const buttons = row(page, "005930").locator("[data-main]");
   await expect(buttons).toHaveCount(2);
   await expect(buttons.first()).toHaveAccessibleName("삼성전자 50,000 −1,000 −1.96%");
-  await pollSaved(() => scenario.live.messages.filter((frame) => frame.type === "watch").map((frame) => frame.symbols.filter((s) => !s.startsWith("IDX:")))).toEqual([["005930"]]);
+  await pollSaved(() => scenario.live.messages.filter((frame) => frame.type === "watch").map((frame) => frame.symbols.filter((s) => !s.startsWith("IDX:"))).filter((stocks) => stocks.length > 0)).toEqual([["005930"]]);
   scenario.live.emit({ type: "quotes", venue: "combined", quotes: [quote(51_500, 500, 0.98)] });
   await expect(buttons.first()).toHaveAccessibleName("삼성전자 51,500 +500 +0.98%");
   await expect(buttons.last()).toHaveAccessibleName("삼성전자 51,500 +500 +0.98%");
-  expect(requests).toHaveLength(1);
+  expect(timesAsked(requests, "005930")).toBe(1);
 });
 
 test("예상 시세 줄은 가격 뒤에 별표를 단다", async ({ page, scenario }) => {

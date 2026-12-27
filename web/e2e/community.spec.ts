@@ -68,7 +68,8 @@ test("데스크톱 공통 옆 막대 3묶음·페이지 위 막대, 운영자/�
   for (const label of ["시장", "히트맵", "ETF", "매매 복기", "백테스트", "게시판", "요청사항", "운영"]) {
     await expect(pagesGroup.getByRole("link", { name: label, exact: true })).toBeVisible();
   }
-  await expect(commonGroup.getByRole("button")).toHaveCount(1);
+  await expect(commonGroup.getByRole("button")).toHaveCount(2);
+  await expect(commonGroup.getByRole("button", { name: "지표 코드", exact: true })).toBeVisible();
   await expect(commonGroup.getByRole("button", { name: "채팅", exact: true })).toBeVisible();
   const venueBox = (await settingsGroup.getByRole("combobox", { name: "거래소", exact: true }).boundingBox())!;
   const themeBox = (await settingsGroup.getByRole("button", { name: /모드로 바꾸기$/ }).boundingBox())!;

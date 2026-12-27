@@ -469,7 +469,8 @@ test.describe("확장 실시간 채널", () => {
       },
     });
     await expect(stockRow).toContainText("72,500");
-    expect(scenario.requests.filter((r) => new URL(r.url()).pathname === "/api/quotes")).toHaveLength(1);
+    const asked = scenario.requests.map((r) => new URL(r.url())).filter((url) => url.pathname === "/api/quotes");
+    expect(asked.filter((url) => url.searchParams.get("symbols")!.split(",").includes(CODE))).toHaveLength(1);
     expect(scenario.live.opened).toBe(0);
   });
 

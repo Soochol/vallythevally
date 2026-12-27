@@ -225,6 +225,7 @@ test("떠 있는 창의 닫기를 Shift로 눌러도 같은 연동 그룹의 한
 });
 
 test("도킹 탭의 닫기를 Shift로 눌러도 한 벌이 닫히고 같은 묶음의 목록 창은 남는다", async ({ page, scenario }) => {
+  scenario.reply((url) => url.pathname === "/api/kiwoom-themes", { body: { periodDays: 1, fetchedAt: 1_764_200_000, themes: [], pages: 1, complete: true, skipped: 0 } });
   const tabbed = { kind: "group", id: "g2", tabs: ["trades", "themes"], active: "trades" };
   const first = { ...DOCK_ROOT.first, first: { ...DOCK_ROOT.first.first, second: tabbed } };
   seed(scenario, "dock", [...WINDOWS, { id: "themes", link: "a", kind: "themes" }], { v: 1, dock: { root: { ...DOCK_ROOT, first }, floats: [] }, canvas: null });
