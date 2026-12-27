@@ -1,10 +1,8 @@
 import { afterEach, expect, test, vi } from "vitest";
-import type { Bar } from "../api/generated/Bar";
 import type { SeriesKey } from "../api/bars";
 import { shownVenue } from "../lib/venue";
 import { kstMidnightUnix, type ReplayMinutePoint, type ReplaySession } from "../replay/replayModel";
 import type { ReplayEngineFrame } from "../replay/replayEngine";
-import type { History } from "./barFeed";
 import { ChartTickReplay, type ChartTickReplayHost } from "./chartTickReplay";
 import { ShownBars } from "./shownBars";
 import type { CellView } from "./chartTypes";
