@@ -70,6 +70,7 @@ export function PageRail({ page }: { page: PageId }) {
               className="page-rail-item"
               title={label}
               data-hover-tooltip="icon"
+              data-opens-chart={id === "workspace" ? "hover" : undefined}
               aria-current={page === id ? "page" : undefined}
               onClick={(event) => {
                 if (!passVisitorGate({ page: id })) event.preventDefault();

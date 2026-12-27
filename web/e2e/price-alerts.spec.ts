@@ -78,6 +78,19 @@ test("+ 메뉴로 건 알림은 선으로 남고, 새로 넘을 때 한 번 울�
   await expect(banner(page)).toHaveCount(0);
 });
 
+test("시장 화면에서 새로 열어도 걸어 둔 가격 알림이 울린다", async ({ page, scenario }) => {
+  await openChart(page);
+  await addAlert(page, BASE + 500);
+  await expect(line(page)).toHaveAttribute("data-state", "waiting");
+  scenario.live.messages.length = 0;
+  await page.goto("/");
+  await expect(page.getByTestId("logged-in-home")).toBeVisible();
+  await trade(scenario, 1, BASE + 400);
+  await trade(scenario, 2, BASE + 600);
+  await expect(banner(page).getByRole("alert")).toContainText("70,500원 넘음");
+  await expect(page).toHaveURL((url) => url.pathname === "/");
+});
+
 test("선을 끌면 가격이 바뀌고, 새로 고쳐도 남고, 선에서 지운다", async ({ page }) => {
   await openChart(page);
   await addAlert(page, BASE + 500);

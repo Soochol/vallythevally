@@ -33,7 +33,7 @@ function DisclosureRow({ entry }: { entry: DisclosureEntry }) {
   const reportUrl = dartReportUrl(item.receiptNo);
   return (
     <li className="mk-disc-item" data-code={item.code} data-category={item.category}>
-      <button type="button" className="mk-disc-row" onClick={() => send({ code: item.code, name: item.name })}>
+      <button type="button" className="mk-disc-row" data-opens-chart="" onClick={() => send({ code: item.code, name: item.name })}>
         <span className="mk-disc-kind">{disclosureCategoryLabel(item.category)}</span>
         <strong data-symbol-name="">{item.name}</strong>
         <span className="mk-disc-report" title={item.reportName}>{title}{count > 1 && <small className="mk-num">{formatCount(count)}건</small>}</span>

@@ -257,7 +257,7 @@ export function PostDetailView({ postId, onBack, showBack = true, onClose }: Pos
       return {
         id: code,
         content: (
-          <button type="button" className="board-fact-symbol" onClick={() => sendSymbol({ code, name: quote?.name ?? code })}>
+          <button type="button" className="board-fact-symbol" data-opens-chart="" onClick={() => sendSymbol({ code, name: quote?.name ?? code })}>
             {quote?.name ?? code}
             {rate !== null && (
               <span className="board-fact-rate" data-tone={quoteRateTone(rate)}>

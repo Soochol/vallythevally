@@ -20,6 +20,20 @@ test("첫 주소는 시장을 열고 차트는 /chart에서 열린다", async ({
   await expect(market(page)).toBeVisible();
 });
 
+test("시장만 보는 동안에는 차트 창 코드를 받지 않고, 차트 메뉴에 포인터를 올리면 받는다", async ({ page }) => {
+  const scripts: string[] = [];
+  page.on("request", (request) => { if (request.resourceType() === "script") scripts.push(new URL(request.url()).pathname); });
+  const chartScripts = () => scripts.filter((path) => path.includes("/ChartWindow-"));
+  await page.goto("/");
+  await expect(market(page)).toBeVisible();
+  await expect.poll(() => scripts.some((path) => path.includes("/SystemSettingsDialog-"))).toBe(true);
+  await page.waitForLoadState("networkidle");
+  expect(chartScripts()).toEqual([]);
+  await menuLink(page, "상단 메뉴", "차트").hover();
+  await expect.poll(chartScripts).toHaveLength(1);
+  await expect(page).toHaveURL((url) => url.pathname === "/");
+});
+
 test("종목이 붙은 예전 차트 주소는 /chart에서 그 종목을 연다", async ({ page }) => {
   await page.goto("/?symbol=000660&period=5m");
   await expect(page).toHaveURL(/\/chart$/);

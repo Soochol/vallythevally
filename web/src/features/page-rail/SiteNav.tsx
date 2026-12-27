@@ -14,6 +14,7 @@ export function SiteNav({ page }: { readonly page: PageId }) {
           key={id}
           to={path}
           className="site-nav-item"
+          data-opens-chart={id === "workspace" ? "hover" : undefined}
           aria-current={page === id ? "page" : undefined}
           onClick={(event) => {
             if (!passVisitorGate({ page: id })) event.preventDefault();

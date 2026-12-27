@@ -56,6 +56,12 @@ function serve(scenario: Scenario, indicators: readonly CustomIndicator[]): void
   });
 }
 
+async function openMarket(page: Page, scenario: Scenario): Promise<void> {
+  await page.clock.install({ time: scenario.now });
+  await page.goto("/");
+  await expect(page.getByTestId("logged-in-home")).toBeVisible();
+}
+
 async function open(page: Page, scenario: Scenario): Promise<void> {
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.clock.install({ time: scenario.now });
@@ -110,6 +116,15 @@ test("받은 알림에 남고, 누르면 그 종목 차트로 간다", async ({ 
   await expect(popover(page)).toHaveCount(0);
   await expect(cell(page, 2)).toHaveAttribute("aria-label", /삼성전자/);
   await expect(bell(page)).toHaveAccessibleName("알림");
+});
+
+test("시장 화면에서 새로 열어도 켜진 지표 알림이 울린다", async ({ page, scenario }) => {
+  serve(scenario, [SIGNALS]);
+  await openMarket(page, scenario);
+  await endBar(page, scenario);
+  await expect(banner(page).getByRole("alert")).toContainText("삼성전자 골든");
+  await expect(page).toHaveURL((url) => url.pathname === "/");
+  await expect(bell(page)).toHaveAccessibleName("알림, 안 본 알림 1개");
 });
 
 test("지표 설정에서 끈 알림은 새로 고쳐도 꺼져 있고, 켜면 다시 울린다", async ({ page, scenario }) => {

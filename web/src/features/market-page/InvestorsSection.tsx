@@ -137,7 +137,7 @@ function LeaderCell({ row, side, reach }: { row: LeaderRow | undefined; side: "s
   const send = useSendSymbol();
   if (row === undefined) return <span className="iv-leader" data-side={side} aria-hidden="true" />;
   return (
-    <button type="button" className="iv-leader" data-side={side} data-code={row.code} onClick={() => send({ code: row.code, name: row.name })}>
+    <button type="button" className="iv-leader" data-side={side} data-code={row.code} data-opens-chart="" onClick={() => send({ code: row.code, name: row.name })}>
       <i style={{ width: `${Math.max(2, (Math.abs(row.netEok) / Math.max(reach, 1)) * 100)}%` }} aria-hidden="true" />
       <SymbolMark code={row.code} name={row.name} />
       <span className="iv-leader-name">

@@ -2,12 +2,17 @@
 import { createRef } from "react";
 import { act, render } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
+import { SAVED_CHART_BASE_SETTINGS } from "../../chart/settings";
 import type { WindowId } from "../../layout/kinds";
 import { holdCodeStage } from "../../stores/customIndicatorStage";
 import type { WindowState } from "../../stores/layout";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 
 let renderCount = 0;
+const preloads = { chart: vi.fn(), book: vi.fn() };
+let alertOn = false;
+
+vi.mock("../price-alerts/indicatorAlertsOn", () => ({ useAnyIndicatorAlertOn: () => alertOn }));
 
 vi.mock("./windowKindViews", () => ({
   WINDOW_KIND_VIEWS: {
@@ -21,14 +26,21 @@ vi.mock("./windowKindViews", () => ({
         preload: () => {},
       },
     },
+    chart: { content: { Content: () => <div data-testid="hidden-chart" />, overflow: "hidden", preload: () => preloads.chart() } },
+    book: { content: { Content: () => <div data-testid="hidden-book" />, overflow: "hidden", preload: () => preloads.book() } },
   },
 }));
 
 import { WindowHost } from "./WindowHost";
+import { WindowVisibleProvider } from "./windowVisibility";
+import { wakeWorkspace } from "./workspaceAwake";
 
 beforeEach(() => {
   installDomShims();
   renderCount = 0;
+  alertOn = false;
+  preloads.chart.mockClear();
+  preloads.book.mockClear();
 });
 
 resetDomAfterEach();
@@ -80,4 +92,41 @@ test("무대를 잡으면 가려져 있던 창의 내용이 무대에 서고, �
 
   stage.remove();
   parking.remove();
+});
+
+function renderBehindMarket() {
+  const panel = document.createElement("div");
+  panel.id = "panel-hidden";
+  document.body.append(panel);
+  const chart: WindowState = { id: "chart" as WindowId, kind: "chart", link: null, symbol: "005930", period: "D", chartSettings: SAVED_CHART_BASE_SETTINGS };
+  const book: WindowState = { id: "book" as WindowId, kind: "book", link: null };
+  const parking = createRef<HTMLDivElement>();
+  render(
+    <WindowVisibleProvider value={false}>
+      <WindowHost window={chart} panel="panel-hidden" parking={parking} />
+      <WindowHost window={book} panel="panel-hidden" parking={parking} />
+    </WindowVisibleProvider>,
+  );
+  return { drawn: () => [...panel.querySelectorAll<HTMLElement>("[data-testid]")].map((element) => element.dataset.testid), remove: () => panel.remove() };
+}
+
+test("작업 영역이 숨은 채 지표 알림이 켜져 있으면 차트만 만든다", () => {
+  alertOn = true;
+  const market = renderBehindMarket();
+  expect(market.drawn()).toEqual(["hidden-chart"]);
+  expect(preloads.chart).toHaveBeenCalled();
+  expect(preloads.book).not.toHaveBeenCalled();
+  market.remove();
+});
+
+test("작업 영역을 쓰기 전에는 창 코드를 받지도 그리지도 않고, 깨우면 숨은 채로 만든다", () => {
+  const market = renderBehindMarket();
+  expect(market.drawn()).toEqual([]);
+  expect(preloads.chart).not.toHaveBeenCalled();
+  expect(preloads.book).not.toHaveBeenCalled();
+  act(wakeWorkspace);
+  expect(market.drawn()).toEqual(["hidden-chart", "hidden-book"]);
+  expect(preloads.chart).toHaveBeenCalled();
+  expect(preloads.book).toHaveBeenCalled();
+  market.remove();
 });

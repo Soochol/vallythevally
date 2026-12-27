@@ -56,6 +56,7 @@ function MoveReasonColumn({
                 type="button"
                 className="home-move-reason-row"
                 data-home-symbol={row.symbol}
+                data-opens-chart=""
                 onClick={() => onPickSymbol({ code: row.symbol, name: row.name })}
               >
                 <SymbolMark code={row.symbol} name={row.name} size="list" />
