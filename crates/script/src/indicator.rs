@@ -4,7 +4,7 @@ use std::sync::Arc;
 use crate::ast::BinaryOp;
 use crate::builtins::{Builtin, SeriesField};
 use crate::diagnostic::Span;
-use crate::graph::{ExprId, Graph, Node, Ty};
+use crate::graph::{ExprId, Feed, Graph, Node, Ticker, Ty};
 use crate::plan::reachable;
 use crate::program::{Param, Period};
 
@@ -15,6 +15,8 @@ pub struct Indicator {
     pub plots: Vec<Plot>,
     pub marks: Vec<Mark>,
     pub fills: Vec<Fill>,
+    pub paints: Vec<Paint>,
+    pub numbers: Vec<Number>,
     pub steps: Vec<Step>,
     pub variables: Vec<Variable>,
     pub(crate) source: Arc<str>,
@@ -75,6 +77,38 @@ impl MarkAt {
             MarkAt::Below => "below",
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PaintKind {
+    Background,
+    BarColor,
+}
+
+impl PaintKind {
+    pub fn wire(self) -> &'static str {
+        match self {
+            PaintKind::Background => "background",
+            PaintKind::BarColor => "bar_color",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Paint {
+    pub when: ExprId,
+    pub label: String,
+    pub kind: PaintKind,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Number {
+    pub when: ExprId,
+    pub value: ExprId,
+    pub label: String,
+    pub at: MarkAt,
+    pub span: Span,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -164,7 +198,17 @@ impl Indicator {
         let colors = self.plots.iter().filter_map(|p| p.color);
         let marks = self.marks.iter().map(|m| m.when);
         let fills = self.fills.iter().flat_map(|f| [f.upper, f.lower]);
-        plots.chain(colors).chain(marks).chain(fills).collect()
+        let paints = self.paints.iter().map(|p| p.when);
+        let numbers = self.numbers.iter().flat_map(|n| [n.value, n.when]);
+        plots.chain(colors).chain(marks).chain(fills).chain(paints).chain(numbers).collect()
+    }
+
+    fn drawn_or_named(&self) -> Vec<ExprId> {
+        reachable(&self.graph, self.outputs().into_iter().chain(self.steps.iter().map(|s| s.value)))
+    }
+
+    pub fn symbols(&self) -> Vec<Ticker> {
+        symbols_read(&self.graph, &self.drawn_or_named())
     }
 
     fn is_signed(&self, id: ExprId) -> bool {
@@ -209,8 +253,8 @@ impl Indicator {
         let place = if looks.iter().map(|l| l.scale).chain(fills.iter().copied()).all(|s| s == Scale::Price) { Place::Price } else { Place::Own };
         let first = |wanted: Builtin| self.plots.iter().position(|p| matches!(self.graph.node(p.value), Node::Call(builtin, _) if *builtin == wanted));
         let cloud = first(Builtin::IchimokuSpanA).zip(first(Builtin::IchimokuSpanB)).map(|(a, b)| [a, b]);
-        let used = reachable(&self.graph, self.outputs().into_iter().chain(self.steps.iter().map(|s| s.value)));
-        let frames = Period::ALL.into_iter().filter(|wanted| used.iter().any(|&id| matches!(self.graph.node(id), Node::SeriesIn(_, period) if period == wanted))).collect();
+        let used = self.drawn_or_named();
+        let frames = Period::ALL.into_iter().chain(Period::MINUTES).filter(|&wanted| used.iter().any(|&id| matches!(self.graph.node(id), Node::SeriesIn(_, Feed::Period(period)) if *period == wanted))).collect();
         let series: BTreeSet<SeriesField> = used
             .into_iter()
             .filter_map(|id| match self.graph.node(id) {
@@ -220,6 +264,18 @@ impl Indicator {
             .collect();
         Layout { looks, series: series.into_iter().collect(), place, cloud, frames, fills }
     }
+}
+
+pub(crate) fn symbols_read(graph: &Graph, used: &[ExprId]) -> Vec<Ticker> {
+    let mut symbols = Vec::new();
+    for &id in used {
+        if let Node::SeriesIn(_, Feed::Symbol(ticker)) = graph.node(id)
+            && !symbols.contains(ticker)
+        {
+            symbols.push(*ticker);
+        }
+    }
+    symbols
 }
 
 fn common(mut scales: impl Iterator<Item = Scale>) -> Option<Scale> {
@@ -340,10 +396,10 @@ fn units(graph: &Graph) -> Vec<Unit> {
         let of = |child: ExprId| units[child.index()];
         let constant = |child: ExprId| graph.constant(child).unwrap_or(1.0);
         let unit = match graph.node(id) {
-            Node::Series(SeriesField::Open | SeriesField::High | SeriesField::Low | SeriesField::Close) | Node::SeriesIn(SeriesField::Open | SeriesField::High | SeriesField::Low | SeriesField::Close, _) => PRICE,
-            Node::Series(SeriesField::Volume | SeriesField::AskTotal | SeriesField::BidTotal) | Node::SeriesIn(SeriesField::Volume, _) => VOLUME,
-            Node::Series(SeriesField::Value | SeriesField::TradeAmount | SeriesField::AskTotalWon | SeriesField::BidTotalWon) | Node::SeriesIn(SeriesField::Value, _) => AMOUNT,
-            Node::Tf(_, a) => of(*a),
+            Node::Series(SeriesField::Open | SeriesField::High | SeriesField::Low | SeriesField::Close) | Node::SeriesIn(SeriesField::Open | SeriesField::High | SeriesField::Low | SeriesField::Close, Feed::Period(_)) => PRICE,
+            Node::Series(SeriesField::Volume | SeriesField::AskTotal | SeriesField::BidTotal) | Node::SeriesIn(SeriesField::Volume, Feed::Period(_)) => VOLUME,
+            Node::Series(SeriesField::Value | SeriesField::TradeAmount | SeriesField::AskTotalWon | SeriesField::BidTotalWon) | Node::SeriesIn(SeriesField::Value, Feed::Period(_)) => AMOUNT,
+            Node::Read(Feed::Period(_), a) => of(*a),
             Node::Neg(a) => Unit::Constant.plus(of(*a), -1.0),
             Node::Arith(op, a, b) => match op {
                 BinaryOp::Add => of(*a).plus(of(*b), 1.0),

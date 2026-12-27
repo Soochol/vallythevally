@@ -333,7 +333,7 @@ fn every_name_the_table_blocks_is_refused_and_every_other_name_of_the_language_i
     for name in every_language_name() {
         assert_ne!(Mode::Indicator.entry(name).is_some(), Mode::Indicator.unavailable(name).is_some(), "{name}");
         assert_ne!(Mode::Strategy.entry(name).is_some(), Mode::Strategy.unavailable(name).is_some(), "{name}");
-        assert_eq!(Mode::Strategy.unavailable(name).is_some(), SeriesField::from_name(name).is_some_and(SeriesField::is_chart_only) || DrawFunction::from_name(name).is_some(), "{name}");
+        assert_eq!(Mode::Strategy.unavailable(name).is_some(), SeriesField::from_name(name).is_some_and(SeriesField::is_chart_only) || DrawFunction::from_name(name).is_some() || name == "symbol", "{name}");
     }
     for blocked in INDICATOR_UNAVAILABLE {
         assert!(every_language_name().any(|n| n == blocked.name), "{}", blocked.name);

@@ -61,7 +61,7 @@ fn mistakes_in_drawing_calls_are_refused_with_the_reason() {
         ("mark(close > 0, \" \")\n", "이름이 비었습니다"),
         ("fill(close > 0, close, \"f\")\n", "`fill`의 `a`는 숫자"),
         ("plot(close, \"a\", color=close)\n", "`plot`의 `color`는 참거짓"),
-        ("plot(close, \"a\")\nmark(close > 0, \"a\")\n", "`plot`·`mark`·`fill`은 서로 다른 이름"),
+        ("plot(close, \"a\")\nmark(close > 0, \"a\")\n", "`plot`·`mark`·`fill`·`background`·`bar_color`·`number`는 서로 다른 이름"),
         ("mark(close > 0, \"a\")\nfill(high, low, \"a\")\n", "서로 다른 이름"),
         ("fill(high, low, \"a\")\nplot(close, \"a\")\n", "서로 다른 이름"),
         ("mark(close > 0, \"a\")\nmark(close > 1, \"a\")\n", "표시마다 다른 이름"),

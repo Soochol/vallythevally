@@ -44,7 +44,7 @@ function scriptLines(source: string, fed: Readonly<Record<string, Float64Array>>
   const { t, open, high, low, close, volume } = columns;
   const materials = { ...Object.fromEntries(Object.entries(MATERIAL_VALUES).map(([name, factor]) => [name, Float64Array.from(closeTimes(factor))])), ...fed };
   const names = analysis.indicator.series.filter((name) => Object.hasOwn(materials, name));
-  const run = new script.IndicatorRun(source, [], new Float64Array(), t, open, high, low, close, volume, new Float64Array(BARS).fill(Number.NaN), names, Float64Array.from(names.flatMap((name) => Array.from(materials[name]!))), "D", [], new Uint32Array(), new Float64Array());
+  const run = new script.IndicatorRun(source, [], new Float64Array(), t, open, high, low, close, volume, new Float64Array(BARS).fill(Number.NaN), names, Float64Array.from(names.flatMap((name) => Array.from(materials[name]!))), "D", [], new Uint32Array(), new Float64Array(), new Uint8Array());
   const lines = analysis.indicator.plots.map((plot, index) => ({ label: plot.label, shift: plot.shift, values: Array.from(run.line(index)) }));
   run.free();
   return { indicator: analysis.indicator, lines };

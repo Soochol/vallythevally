@@ -3,10 +3,10 @@ import { beforeAll, expect, test } from "vitest";
 import type { IndicatorSpec } from "../../api/generated/IndicatorSpec";
 import type { Period } from "../../api/generated/Period";
 import init, * as wasm from "../../wasm/indicators/indicators.js";
-import { type Engine, Engines, type Wasm } from "./engines";
-import type { BarTuple, Columns, Created, EngineResult, FromWorker, LineDraw, Point } from "./protocol";
+import { type Engine, Engines, type ScriptRuntime, type Wasm } from "./engines";
+import type { BarTuple, Columns, Created, EngineRequest, EngineResult, Frames, FromWorker, LineDraw, Point } from "./protocol";
 import { isTechnical, KIND_ORDER, KINDS, specLines } from "./kinds";
-import { wasmAdapter } from "./wasm";
+import { scriptAdapter, wasmAdapter } from "./wasm";
 
 let real: Wasm;
 
@@ -192,3 +192,91 @@ for (const period of ["Q", "Y"] as const) {
     }
   });
 }
+
+function peerRuntime() {
+  const made: { id: string; frames: string[]; advanced: [string, boolean, number][] }[] = [];
+  const runtime: ScriptRuntime = {
+    newEngine: (request, cols, _materials, _base, frames) => {
+      const code = request.reads[0];
+      const peer = new Map(code && frames[code] ? Array.from(frames[code].t, (t, i) => [t, frames[code]!.c[i]!]) : []);
+      const log = { id: request.source, frames: Object.keys(frames), advanced: [] as [string, boolean, number][] };
+      made.push(log);
+      const at = (t: number) => Float64Array.of(peer.get(t) ?? Number.NaN);
+      return {
+        lines: () => ["plot:x"],
+        shift: () => 0,
+        line: () => Float64Array.from(cols.t, (t) => peer.get(t) ?? Number.NaN),
+        preview: (t) => at(t),
+        pushConfirmed: (t) => at(t),
+        advanceSymbol: (symbol, confirmed, bar) => {
+          log.advanced.push([symbol, confirmed, bar[4]]);
+          peer.set(bar[0], bar[4]);
+        },
+        free: () => {},
+      };
+    },
+  };
+  return { runtime, made };
+}
+
+const peerBar = (i: number, close: number): BarTuple => [bars[i]![0], close, close, close, close, 1, Number.NaN];
+const scripted = (id: string, reads: string[]): EngineRequest => ({ id, script: { source: id, params: {}, materials: [], reads, lines: [{ id: "plot:x", shift: 0, candle: false, column: 0, color: null }] } });
+const peerFrames = (closes: number[]): Frames => ({ "000660": columns(closes.map((c, i) => peerBar(i, c))), "1W": columns([bars[0]!]) });
+
+test("상대 종목 틱은 읽는 엔진의 진행 중 봉만 다시 그리고, 안 읽는 엔진에는 그 자료가 가지 않는다", async () => {
+  const { runtime, made } = peerRuntime();
+  const engines = new Engines(real, { load: () => Promise.resolve(runtime), emit: () => {} });
+  const request = { type: "create", chart: 1, gen: 1, period: "D", cols: columns(bars.slice(0, 2)), current: bars[2]!, frames: peerFrames([10, 11, 12]) } as const;
+  engines.handle({ ...request, engines: [scripted("warm", [])] });
+  await Promise.resolve();
+  engines.handle({ ...request, engines: [scripted("reader", ["000660"]), scripted("weekly", ["1W"])] });
+  expect(made.slice(1).map((one) => one.frames)).toEqual([["000660"], ["1W"]]);
+
+  const out = engines.handle({ type: "symbol", chart: 1, symbol: "000660", kind: "preview", bar: peerBar(2, 99) });
+  expect(out).toEqual({ type: "tail", chart: 1, results: [{ id: "reader", gen: 1, ok: true, draws: [{ op: "update", point: { t: bars[2]![0], v: 99 } }] }] });
+  expect(made.map((one) => one.advanced.length)).toEqual([0, 1, 0]);
+});
+
+test("진행 중 차트 봉이 없으면 상대 확정 봉은 상태만 옮기고 답하지 않는다", async () => {
+  const { runtime, made } = peerRuntime();
+  const engines = new Engines(real, { load: () => Promise.resolve(runtime), emit: () => {} });
+  const request = { type: "create", chart: 1, gen: 1, period: "D", cols: columns(bars.slice(0, 2)), current: null, frames: peerFrames([10, 11]) } as const;
+  engines.handle({ ...request, engines: [scripted("warm", [])] });
+  await Promise.resolve();
+  engines.handle({ ...request, engines: [scripted("reader", ["000660"])] });
+  expect(engines.handle({ type: "symbol", chart: 1, symbol: "000660", kind: "confirm", bar: peerBar(2, 12) })).toBeNull();
+  expect(made[1]!.advanced).toEqual([["000660", true, 12]]);
+});
+
+test("계산기를 불러오는 동안 온 상대 종목 틱도 잃지 않는다", async () => {
+  const { runtime, made } = peerRuntime();
+  const emitted: FromWorker[] = [];
+  const engines = new Engines(real, { load: () => Promise.resolve(runtime), emit: (m) => emitted.push(m) });
+  engines.handle({ type: "create", chart: 1, gen: 1, period: "D", cols: columns(bars.slice(0, 2)), current: null, frames: peerFrames([10, 11]), engines: [scripted("reader", ["000660"])] });
+  engines.handle({ type: "bar", chart: 1, kind: "preview", bar: bars[2]! });
+  engines.handle({ type: "symbol", chart: 1, symbol: "000660", kind: "preview", bar: peerBar(2, 20) });
+  engines.handle({ type: "bar", chart: 1, kind: "preview", bar: bars[2]! });
+  engines.handle({ type: "symbol", chart: 1, symbol: "000660", kind: "preview", bar: peerBar(2, 21) });
+  await Promise.resolve();
+  expect(made[0]!.advanced).toEqual([["000660", false, 21]]);
+  const created = emitted[0] as Extract<FromWorker, { type: "created" }>;
+  expect(okDraws(created.results[0]!)).toMatchObject([{ op: "set", points: [{ v: 10 }, { v: 11 }, { t: bars[2]![0], v: 21 }] }]);
+});
+
+test("스크립트가 거절한 실행은 이유를, wasm 충돌은 계산 오류를 내고 다른 지표는 그린다", async () => {
+  class Run {
+    constructor(source: string) {
+      if (source === "refused") throw new Error("15분봉은 30분 차트보다 길어야 합니다");
+      if (source === "crash") throw panic();
+    }
+    line = () => Float64Array.of(1, 1);
+    free = () => {};
+  }
+  const runtime = scriptAdapter({ IndicatorRun: Run as unknown as Parameters<typeof scriptAdapter>[0]["IndicatorRun"] });
+  const emitted: FromWorker[] = [];
+  const engines = new Engines(real, { load: () => Promise.resolve(runtime), emit: (m) => emitted.push(m) });
+  engines.handle({ type: "create", chart: 1, gen: 1, period: "D", cols: columns(bars.slice(0, 2)), current: null, engines: [scripted("refused", []), scripted("crash", []), scripted("fine", [])] });
+  await Promise.resolve();
+  const results = (emitted[0] as Extract<FromWorker, { type: "created" }>).results;
+  expect(results.map((r) => (r.ok ? "ok" : [r.error, r.message]))).toEqual([["refused", "15분봉은 30분 차트보다 길어야 합니다"], ["calc", "unreachable"], "ok"]);
+});

@@ -12,7 +12,7 @@ use crate::builtins::Builtin;
 use crate::calendar::ChartBase;
 use crate::diagnostic::{Diagnostics, Pos, Span};
 use crate::exec::{Bars, Column, ExecError, Evaluation};
-use crate::graph::{ExprId, Graph, Node, ParamId, Ty};
+use crate::graph::{ExprId, Feed, Graph, Node, ParamId, Ty};
 use crate::lexer::{self, TokenKind};
 use crate::limits;
 use crate::plan::{Plan, reachable};
@@ -195,18 +195,23 @@ impl Indicator {
     pub fn unscreenable(&self) -> Option<String> {
         let mut materials = BTreeSet::new();
         let mut other_period = false;
+        let mut other_symbol = false;
         for index in 0..self.graph.len() {
             match self.graph.node(self.graph.id_at(index)) {
                 Node::Series(field) if field.is_market() => {
                     materials.insert(field.name());
                 }
-                Node::SeriesIn(..) | Node::Tf(..) => other_period = true,
+                Node::SeriesIn(_, Feed::Symbol(_)) | Node::Read(Feed::Symbol(_), _) => other_symbol = true,
+                Node::SeriesIn(_, Feed::Period(_)) | Node::Read(Feed::Period(_), _) => other_period = true,
                 _ => {}
             }
         }
         if let Some(last) = materials.last() {
             let names = materials.iter().map(|name| format!("`{name}`")).collect::<Vec<_>>().join("·");
             return Some(format!("{names}{} 쓰는 지표로는 종목을 찾을 수 없습니다. 가격·거래량·거래대금만 쓰는 지표를 고르세요.", particle(last, "을", "를")));
+        }
+        if other_symbol {
+            return Some("`symbol`을 쓰는 지표로는 종목을 찾을 수 없습니다. 찾는 종목의 가격·거래량·거래대금만 쓰는 지표를 고르세요.".to_string());
         }
         other_period.then(|| "`tf`를 쓰는 지표로는 종목을 찾을 수 없습니다. 봉 주기는 조건에서 고르세요.".to_string())
     }
@@ -239,8 +244,8 @@ fn fingerprints(graph: &Graph, params: &[Param], roots: impl IntoIterator<Item =
             Node::Not(_) => "not".to_string(),
             Node::Select { .. } => "if".to_string(),
             Node::Call(builtin, _) => format!("f{}", builtin.name()),
-            Node::SeriesIn(field, period) => format!("i{},{}", field.name(), period.code()),
-            Node::Tf(period, _) => format!("t{}", period.code()),
+            Node::SeriesIn(field, feed) => format!("i{},{}", field.name(), feed.code()),
+            Node::Read(feed, _) => format!("t{}", feed.code()),
         };
         prints[id.index()] = graph.children(node).iter().fold(hashed(FNV_OFFSET, head.as_bytes()), |hash, child| hashed(hash, &prints[child.index()].to_le_bytes()));
     }

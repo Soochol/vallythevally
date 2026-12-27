@@ -1,6 +1,6 @@
 import type { Period } from "../../api/generated/Period";
 import type { MaterialColumns } from "./materials";
-import type { Columns, Created, EngineBar, EngineErrorKind, EngineRequest, EngineResult, Failed, FromWorker, LineDraw, LineInfo, Point, ScriptRequest, ToWorker } from "./protocol";
+import type { BarTuple, Columns, Created, EngineBar, EngineErrorKind, EngineRequest, EngineResult, Failed, Frames, FromWorker, LineDraw, LineInfo, Point, ScriptRequest, ToWorker } from "./protocol";
 
 export interface Engine {
   lines(): string[];
@@ -8,6 +8,7 @@ export interface Engine {
   line(index: number): Float64Array;
   preview(...bar: EngineBar): Float64Array;
   pushConfirmed(...bar: EngineBar): Float64Array;
+  advanceSymbol?(code: string, confirmed: boolean, bar: BarTuple): void;
   free(): void;
 }
 
@@ -18,7 +19,7 @@ export interface Wasm {
 }
 
 export interface ScriptRuntime {
-  newEngine(request: ScriptRequest, cols: Columns, materials: MaterialColumns, base: Period, frames: Record<string, Columns>): Engine;
+  newEngine(request: ScriptRequest, cols: Columns, materials: MaterialColumns, base: Period, frames: Frames): Engine;
 }
 
 export interface ScriptHost {
@@ -31,8 +32,10 @@ type Create = Extract<ToWorker, { type: "create" }>;
 interface Waiting {
   msg: Create;
   request: Extract<EngineRequest, { script: ScriptRequest }>;
-  bars: { kind: "preview" | "confirm"; bar: EngineBar }[];
+  missed: Tick[];
 }
+
+type Tick = { kind: "preview" | "confirm" } & ({ symbol: null; bar: EngineBar } | { symbol: string; bar: BarTuple });
 
 interface Chart {
   period: Period;
@@ -51,10 +54,11 @@ interface Held {
   times: number[];
   up: boolean[];
   future: number[];
-  current: { t: number; values: number[] } | null;
+  current: { bar: EngineBar; values: number[] } | null;
+  reads: ReadonlySet<string>;
 }
 
-class EngineFailure extends Error {
+export class EngineFailure extends Error {
   constructor(
     readonly kind: EngineErrorKind,
     message: string,
@@ -77,7 +81,11 @@ export class Engines {
       case "create":
         return { type: "created", chart: msg.chart, results: this.create(msg) };
       case "bar":
-        return { type: "tail", chart: msg.chart, results: this.bar(msg.chart, msg.kind, [...msg.bar, msg.materials ?? {}]) };
+        return { type: "tail", chart: msg.chart, results: this.tick(msg.chart, { symbol: null, kind: msg.kind, bar: [...msg.bar, msg.materials ?? {}] }) };
+      case "symbol": {
+        const results = this.tick(msg.chart, { symbol: msg.symbol, kind: msg.kind, bar: msg.bar });
+        return results.length > 0 ? { type: "tail", chart: msg.chart, results } : null;
+      }
       case "drop":
         this.drop(msg.chart, msg.ids);
         return null;
@@ -92,19 +100,19 @@ export class Engines {
     for (const request of msg.engines) {
       this.free(chart.held, request.id);
       chart.waiting.delete(request.id);
-      if ("script" in request && !this.script) chart.waiting.set(request.id, { msg, request, bars: [] });
+      if ("script" in request && !this.script) chart.waiting.set(request.id, { msg, request, missed: [] });
       else results.push(this.created(chart, msg, request, []));
     }
     if (chart.waiting.size > 0) this.loadScript();
     return results;
   }
 
-  private created(chart: Chart, msg: Create, request: EngineRequest, missed: Waiting["bars"]): Created | Failed {
+  private created(chart: Chart, msg: Create, request: EngineRequest, missed: readonly Tick[]): Created | Failed {
     const { id } = request;
     try {
       const held = this.build(msg, request);
       chart.held.set(id, held);
-      for (const { kind, bar } of missed) this.step(chart.period, held, kind, bar);
+      for (const tick of missed) this.apply(chart.period, held, tick);
       return { id, gen: msg.gen, ok: true, lines: held.lines, draws: held.lines.map((_, li): LineDraw => ({ op: "set", points: this.allPoints(held, li) })) };
     } catch (e) {
       this.free(chart.held, id);
@@ -121,7 +129,7 @@ export class Engines {
       (script) => {
         this.script = script;
         this.loading = false;
-        this.drain((chart, { msg, request, bars }) => this.created(chart, msg, request, bars));
+        this.drain((chart, { msg, request, missed }) => this.created(chart, msg, request, missed));
       },
       (e: unknown) => {
         this.loading = false;
@@ -141,8 +149,12 @@ export class Engines {
 
   private build(msg: Create, request: EngineRequest): Held {
     let engine: Engine;
-    if ("script" in request) engine = this.script!.newEngine(request.script, msg.cols, msg.materials?.cols ?? {}, msg.period, msg.frames ?? {});
-    else {
+    let reads: ReadonlySet<string> = new Set();
+    if ("script" in request) {
+      const frames = Object.fromEntries(request.script.reads.flatMap((code) => (msg.frames?.[code] ? [[code, msg.frames[code]]] : [])));
+      reads = new Set(Object.keys(frames));
+      engine = this.script!.newEngine(request.script, msg.cols, msg.materials?.cols ?? {}, msg.period, frames);
+    } else {
       const errors = this.wasm.specErrors(request.spec);
       if (errors) throw new EngineFailure("spec", errors.join(" "));
       engine = this.wasm.newEngine(request.spec, msg.cols);
@@ -154,7 +166,8 @@ export class Engines {
       const up = Array.from(msg.cols.c, (c, i) => c >= msg.cols.o[i]!);
       let current: Held["current"] = null;
       if (msg.current) {
-        current = { t: msg.current[0], values: Array.from(engine.preview(...msg.current, msg.materials?.current ?? {})) };
+        const bar: EngineBar = [...msg.current, msg.materials?.current ?? {}];
+        current = { bar, values: Array.from(engine.preview(...bar)) };
         times.push(msg.current[0]);
         up.push(msg.current[4] >= msg.current[1]);
       }
@@ -164,40 +177,48 @@ export class Engines {
       const candle = outputs ? outputs.map((l) => l.candle) : lines.map((l) => l.id === "volume");
       const column = lines.map((_, i) => outputs?.[i]!.column ?? i);
       const color = lines.map((_, i) => outputs?.[i]!.color ?? null);
-      return { gen: msg.gen, engine, lines, ahead, candle, column, color, times, up, future, current };
+      return { gen: msg.gen, engine, lines, ahead, candle, column, color, times, up, future, current, reads };
     } catch (e) {
       safeFree(engine);
       throw e;
     }
   }
 
-  private bar(chartId: number, kind: "preview" | "confirm", bar: EngineBar): EngineResult[] {
+  private tick(chartId: number, tick: Tick): EngineResult[] {
     const chart = this.charts.get(chartId);
     if (!chart) return [];
-    for (const { bars } of chart.waiting.values()) {
-      const last = bars.at(-1);
-      if (last?.kind === "preview" && last.bar[0] === bar[0]) bars.pop();
-      bars.push({ kind, bar });
-    }
-    return [...chart.held].map(([id, held]): EngineResult => {
+    for (const { missed } of chart.waiting.values()) remember(missed, tick);
+    return [...chart.held].flatMap(([id, held]): EngineResult[] => {
       try {
-        return { id, gen: held.gen, ok: true, draws: this.step(chart.period, held, kind, bar) };
+        const draws = this.apply(chart.period, held, tick);
+        return draws ? [{ id, gen: held.gen, ok: true, draws }] : [];
       } catch (e) {
         this.free(chart.held, id);
-        return { id, gen: held.gen, ok: false, error: "calc", message: messageOf(e) };
+        return [{ id, gen: held.gen, ok: false, error: e instanceof EngineFailure ? e.kind : "calc", message: messageOf(e) }];
       }
     });
+  }
+
+  private apply(period: Period, held: Held, tick: Tick): LineDraw[] | null {
+    if (tick.symbol === null) return this.step(period, held, tick.kind, tick.bar);
+    if (!held.reads.has(tick.symbol)) return null;
+    held.engine.advanceSymbol?.(tick.symbol, tick.kind === "confirm", tick.bar);
+    if (!held.current) return null;
+    const before = held.current.values;
+    held.current.values = Array.from(held.engine.preview(...held.current.bar));
+    return this.tailDraws(held, held.current.values, before);
   }
 
   private step(period: Period, held: Held, kind: "preview" | "confirm", bar: EngineBar): LineDraw[] {
     const t = bar[0];
     const last = held.times[held.times.length - 1];
-    const sameBar = held.current?.t === t;
+    const sameBar = held.current?.bar[0] === t;
     if (!sameBar && (held.current !== null || (last !== undefined && t <= last))) {
       throw new Error(`이어지지 않는 봉입니다: ${t}`);
     }
     const values = Array.from(kind === "preview" ? held.engine.preview(...bar) : held.engine.pushConfirmed(...bar));
-    held.current = kind === "preview" ? { t, values } : null;
+    const before = held.current?.values ?? null;
+    held.current = kind === "preview" ? { bar, values } : null;
     let regrid = false;
     if (!sameBar) {
       held.times.push(t);
@@ -206,13 +227,19 @@ export class Engines {
         held.future = Array.from(this.wasm.futureBarStarts(period, t, held.ahead));
       }
     }
+    held.up[held.times.length - 1] = bar[4] >= bar[1];
+    return this.tailDraws(held, values, before, regrid);
+  }
+
+  private tailDraws(held: Held, values: number[], before: number[] | null, regrid = false): LineDraw[] {
     const index = held.times.length - 1;
-    held.up[index] = bar[4] >= bar[1];
     return held.lines.map((line, li): LineDraw => {
       if (regrid && line.shift > 0) return { op: "set", points: this.allPoints(held, li) };
       const color = held.color[li]!;
-      const point = this.pointAt(held, li, index, values[held.column[li]!]!, color === null ? undefined : values[color]!);
-      return point ? { op: "update", point } : { op: "none" };
+      const column = held.column[li]!;
+      const point = this.pointAt(held, li, index, values[column]!, color === null ? undefined : values[color]!);
+      if (point) return { op: "update", point };
+      return before && this.pointAt(held, li, index, before[column]!) ? { op: "set", points: this.allPoints(held, li) } : { op: "none" };
     });
   }
 
@@ -256,6 +283,15 @@ export class Engines {
     held.delete(id);
     safeFree(h.engine);
   }
+}
+
+function remember(missed: Tick[], tick: Tick): void {
+  for (let i = missed.length - 1; i >= 0 && missed[i]!.kind === "preview"; i--) {
+    if (missed[i]!.symbol !== tick.symbol) continue;
+    if (missed[i]!.bar[0] === tick.bar[0]) missed.splice(i, 1);
+    break;
+  }
+  missed.push(tick);
 }
 
 /** panic 뒤의 엔진은 free도 던질 수 있다. 그 엔진은 이미 버렸으므로 무시한다. */

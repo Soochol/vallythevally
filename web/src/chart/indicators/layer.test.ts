@@ -1,7 +1,11 @@
 import type { IChartApi, ISeriesApi, ISeriesPrimitive, SeriesType, Time } from "lightweight-charts";
 import type { MaterialFeedDeps } from "./materialFeeds";
 import type { LineInfo, OutputId } from "./protocol";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import type { BarsQuery } from "../../api/bars";
+import { ApiRequestError } from "../../api/http";
+import type { SubEvent } from "../../feed/marketSocket";
+import { Engines, type ScriptRuntime } from "./engines";
 import type { FinancialsPage } from "../../api/generated/FinancialsPage";
 import type { FinancialPoint } from "../../api/generated/FinancialPoint";
 import type { Bar } from "../../api/generated/Bar";
@@ -2610,8 +2614,11 @@ function customConfig(plots: readonly { label: string; tone?: "candle" | "sign" 
         plots: plots.map(({ label, tone = "none", view = "line", ownScale = false }) => ({ label, shift: 0, ownScale, scale: "other" as const, tone, view, colored: false, at: { line: 1, col: 1, endLine: 1, endCol: 1 } })),
         marks: [],
         fills: [],
+        paints: [],
+        numbers: [],
         series: extra.series ?? ["close"],
         frames: extra.frames ?? [],
+        symbols: [],
         place: "own",
         cloud: null,
       },
@@ -2822,7 +2829,7 @@ class FakeMain extends FakeSeries {
     if (!primitive) return;
     this.primitives.push(primitive);
     primitive.attached?.({
-      chart: { timeScale: () => ({ timeToCoordinate: (time: number) => (time - toChartTime(at(0))) / 6 }), panes: () => [{ getHeight: () => 400 }] },
+      chart: { timeScale: () => ({ timeToCoordinate: (time: number) => (time - toChartTime(at(0))) / 6, options: () => ({ barSpacing: 10 }) }), panes: () => [{ getHeight: () => 400 }] },
       series: { priceToCoordinate: (price: number) => 200 - price },
       requestUpdate: () => {},
     } as never);
@@ -3041,4 +3048,80 @@ test("이전 선 겹침을 잡은 지표가 사라지면 겹침도 지운다", (
 
   expect(f.layer.ghostLineCount()).toBe(0);
   expect(f.active).toEqual([]);
+});
+
+describe("다른 종목을 읽는 내 지표", () => {
+  const peerRuntime: ScriptRuntime = {
+    newEngine: (request, cols, _materials, _base, frames) => {
+      const code = request.reads[0]!;
+      const peer = new Map(frames[code] ? Array.from(frames[code].t, (t, i) => [t, frames[code]!.c[i]!]) : []);
+      return {
+        lines: () => request.lines.map((line) => line.id),
+        shift: () => 0,
+        line: () => Float64Array.from(cols.t, (t) => peer.get(t) ?? Number.NaN),
+        preview: (t) => Float64Array.of(peer.get(t) ?? Number.NaN),
+        pushConfirmed: (t) => Float64Array.of(peer.get(t) ?? Number.NaN),
+        advanceSymbol: (_code, _confirmed, bar) => void peer.set(bar[0], bar[4]),
+        free: () => {},
+      };
+    },
+  };
+
+  async function mounted(symbols: string[], reply: (q: BarsQuery) => ReturnType<NonNullable<MaterialFeedDeps["fetchPage"]>>) {
+    let receive: (m: SubEvent) => void = () => {};
+    const config = customConfig([{ label: "상대" }]);
+    const spec = config.spec as Extract<IndicatorConfig["spec"], { kind: "custom" }>;
+    const reading = { ...config, spec: { ...spec, definition: { ...spec.definition!, symbols } } };
+    const series: FakeSeries[] = [];
+    const add = () => {
+      series.push(new FakeSeries());
+      return series.at(-1)!;
+    };
+    const chart = { addSeries: add, addCustomSeries: add, removeSeries: () => {}, panes: () => [] };
+    let listener: PortListener | undefined;
+    const engines = new Engines({ specErrors: () => null, newEngine: () => { throw new Error("기본 지표 없음"); }, futureBarStarts: () => new Float64Array() }, { load: () => Promise.resolve(peerRuntime), emit: (m) => listener?.message(m as Exclude<FromWorker, { type: "fatal" }>) });
+    const layer = new IndicatorLayer(
+      { chart: chart as unknown as IChartApi, tokens: () => TOKENS, isIndex: () => false, period: () => "1m", requestFrame: () => {}, axisFormatted: () => {}, axisCoordinates: () => [], axisFailed: () => {}, guard: (draw) => draw(), seriesKey: (p) => ({ symbol: "005930", venue: "krx", period: p }) },
+      (opened) => {
+        listener ??= opened;
+        return {
+          chart: 1,
+          post: (message) => {
+            const out = engines.handle(message);
+            if (out) opened.message(out as Exclude<FromWorker, { type: "fatal" }>);
+          },
+          close: () => {},
+        };
+      },
+      undefined,
+      {},
+      undefined,
+      { fetchPage: reply, socket: { subscribe: (_key, handler) => ((receive = handler), () => {}) } },
+    );
+    layer.setConfigs([reading], CUSTOM_PANELS);
+    layer.reset({ bars: CONFIRMED.slice(0, 19), current: CONFIRMED[19]!, nextBefore: null });
+    await vi.dynamicImportSettled();
+    for (let i = 0; i < 3; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+    const values = () => [...layer.rows(at(19))[0]!.values.map((value) => value.text), layer.rows(at(19))[0]!.reason];
+    return { layer, values, emit: (m: SubEvent) => receive(m) };
+  }
+
+  const page = (q: BarsQuery, bars: Bar[], current: Bar) => ({ symbol: q.symbol, venue: q.venue, period: q.period, bars, current, nextBefore: null, seq: 0 });
+
+  test("합성 시세를 받은 뒤 1초 안에 선 값이 바뀐다", async () => {
+    const f = await mounted(["000660"], (q) => Promise.resolve(page(q, range(0, 18).map((m) => bar(m, 500)), bar(19, 600))));
+    expect(f.values()).toEqual(["상대 600", undefined]);
+    vi.useFakeTimers();
+    f.emit({ type: "bar", seq: 1, bar: bar(19, 700) } as SubEvent);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(f.values()).toEqual(["상대 700", undefined]);
+    vi.useRealTimers();
+    f.layer.dispose();
+  });
+
+  test("없는 종목은 범례에 이유를 보인다", async () => {
+    const f = await mounted(["999999"], () => Promise.reject(new ApiRequestError("unknown_symbol", "없는 종목입니다")));
+    expect(f.values()).toEqual(["상대 —", "없는 종목: 999999"]);
+    f.layer.dispose();
+  });
 });

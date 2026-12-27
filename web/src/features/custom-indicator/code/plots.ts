@@ -6,7 +6,7 @@ import { blockEnd, codeCalls, codeLines, lineAt, targetsOf, userNames, type Code
 import { freshName } from "./names";
 
 export const MAX_PLOTS = 16;
-const LABEL_AT: Readonly<Record<string, number>> = { plot: 1, mark: 1, fill: 2 };
+const LABEL_AT: Readonly<Record<string, number>> = { plot: 1, mark: 1, fill: 2, background: 1, bar_color: 1, number: 2 };
 const NEXT_PERIODS = [10, 20, 60, 120, 200, 240, 300];
 const SERIES_ARGS = new Set(["x", "a", "b", "c"]);
 const PERIOD_STEP = 10;
@@ -47,8 +47,9 @@ function namedByValue(call: CodeCall, value: CodeArg | undefined): PlotCall[] {
 }
 
 export function drawCalls(source: string): PlotCall[] {
+  const own = userNames(source);
   return codeCalls(source).flatMap((call): PlotCall[] => {
-    const at = Object.hasOwn(LABEL_AT, call.name) ? LABEL_AT[call.name]! : null;
+    const at = Object.hasOwn(LABEL_AT, call.name) && !own.at(call.from).has(call.name) ? LABEL_AT[call.name]! : null;
     if (at === null) return [];
     const positional = call.args.filter((arg) => arg.keyword === null);
     const labelArg = call.args.find((arg) => arg.keyword === "label") ?? positional[at];

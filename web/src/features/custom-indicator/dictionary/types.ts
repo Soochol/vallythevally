@@ -44,7 +44,7 @@ export interface UnavailableEntry {
 
 export interface ExampleSeries {
   readonly label: string;
-  readonly view: "line" | "bar" | "above" | "below" | "fill";
+  readonly view: "line" | "bar" | "above" | "below" | "fill" | "background" | "bar_color" | "number";
   readonly values: ArrayLike<number>;
   readonly other?: ArrayLike<number>;
   readonly tones?: ArrayLike<number>;

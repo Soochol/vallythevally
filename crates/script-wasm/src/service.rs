@@ -57,10 +57,13 @@ fn indicator_of(indicator: &script::Indicator) -> Value {
         .collect();
     let marks: Vec<Value> = indicator.marks.iter().map(|m| json!({"label": m.label, "side": m.at.wire(), "at": span_of(m.span)})).collect();
     let fills: Vec<Value> = indicator.fills.iter().zip(&layout.fills).map(|(f, scale)| json!({"label": f.label, "scale": scale.wire(), "at": span_of(f.span)})).collect();
+    let paints: Vec<Value> = indicator.paints.iter().map(|p| json!({"label": p.label, "kind": p.kind.wire(), "at": span_of(p.span)})).collect();
+    let numbers: Vec<Value> = indicator.numbers.iter().map(|n| json!({"label": n.label, "side": n.at.wire(), "at": span_of(n.span)})).collect();
     let frames: Vec<&str> = layout.frames.iter().map(|period| period.code()).collect();
+    let symbols: Vec<String> = indicator.symbols().iter().map(|ticker| ticker.as_str().to_string()).collect();
     let series: Vec<&str> = layout.series.iter().map(|field| field.name()).collect();
     let choices: Vec<Value> = indicator.choices().iter().map(|c| json!({"from": c.from.wire(), "name": c.name, "boolean": c.boolean, "line": c.line, "calc": c.calc})).collect();
-    json!({"params": params_of(&indicator.params), "plots": plots, "marks": marks, "fills": fills, "series": series, "frames": frames, "place": layout.place.wire(), "cloud": layout.cloud, "choices": choices, "unscreenable": indicator.unscreenable()})
+    json!({"params": params_of(&indicator.params), "plots": plots, "marks": marks, "fills": fills, "paints": paints, "numbers": numbers, "series": series, "frames": frames, "symbols": symbols, "place": layout.place.wire(), "cloud": layout.cloud, "choices": choices, "unscreenable": indicator.unscreenable()})
 }
 
 pub fn indicator_verdict(source: &str, rule: &str, keys: &[String], values: &[f64], recent: u32, retained: Option<u32>) -> Result<Value, String> {

@@ -57,7 +57,7 @@ fn server_visible(days: &[i64], week_last_days: &[i64]) -> Vec<Option<u32>> {
 }
 
 fn frame(period: Period, bars: &Synthetic) -> ChartFrame {
-    ChartFrame { period, bars: (0..bars.close.len()).map(|i| chart_bar(bars, i)).collect() }
+    ChartFrame::Period { period, bars: (0..bars.close.len()).map(|i| chart_bar(bars, i)).collect() }
 }
 
 fn line(source: &str, base: ChartBase, frames: Vec<ChartFrame>, bars: impl IntoIterator<Item = Bar>) -> Vec<f64> {
@@ -128,7 +128,7 @@ fn bars_arriving_one_at_a_time_read_the_same_finished_higher_bars() {
 fn minute_bars_see_the_daily_average_of_the_days_already_over() {
     let (days, bars) = daily(30);
     let minutes: Vec<Bar> = days[18..].iter().flat_map(|&day| [9 * 3600, 9 * 3600 + 60, 15 * 3600].map(|second| flat_bar(midnight(day) + f64::from(second), 100.0, 1.0))).collect();
-    let got = line("plot(tf(\"1D\", sma(close, 20)), \"p\")\n", ChartBase::Minute, vec![frame(Period::Day, &bars)], minutes.iter().copied());
+    let got = line("plot(tf(\"1D\", sma(close, 20)), \"p\")\n", ChartBase::Minute(1), vec![frame(Period::Day, &bars)], minutes.iter().copied());
     let expected: Vec<f64> = (18..30).flat_map(|d| [if d < 20 { f64::NAN } else { bars.close[d - 20..d].iter().sum::<f64>() / 20.0 }; 3]).collect();
     for (a, b) in got.iter().zip(&expected) {
         assert!((a.is_nan() && b.is_nan()) || (a - b).abs() < 1e-9, "{a} != {b}");
@@ -140,7 +140,7 @@ fn minute_bars_see_the_daily_average_of_the_days_already_over() {
 fn weekly_and_monthly_bases_see_a_month_once_its_days_are_over() {
     let month = |day: i64| flat_bar(midnight(day), 100.0 + day as f64, 1.0);
     let (december_first, january_first, february_first) = (20_423, 20_454, 20_485);
-    let frames = || vec![ChartFrame { period: Period::Month, bars: vec![month(december_first), month(january_first)] }];
+    let frames = || vec![ChartFrame::Period { period: Period::Month, bars: vec![month(december_first), month(january_first)] }];
     let source = "plot(tf(\"1M\", close), \"p\")\n";
     let weeks = [FIRST_MONDAY - 7, FIRST_MONDAY, FIRST_MONDAY + 21, FIRST_MONDAY + 28].map(month);
     let expected = |values: &[i64]| values.iter().map(|&d| if d == 0 { f64::NAN } else { 100.0 + d as f64 }).collect::<Vec<_>>();

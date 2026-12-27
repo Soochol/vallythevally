@@ -5,8 +5,8 @@ use crate::ast::CompareOp;
 use crate::builtins::{Builtin, SeriesField};
 use crate::calendar::{self, ChartBase};
 use crate::exec::{ExecError, arith_checked, compare};
-use crate::graph::{ExprId, Frame, Node};
-use crate::indicator::{Indicator, Step};
+use crate::graph::{ExprId, Feed, Frame, Node, Ticker};
+use crate::indicator::{Indicator, Step, symbols_read};
 use crate::kernels as k;
 use crate::limits;
 use crate::plan::reachable;
@@ -25,9 +25,9 @@ pub struct Bar {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct ChartFrame {
-    pub period: Period,
-    pub bars: Vec<Bar>,
+pub enum ChartFrame {
+    Period { period: Period, bars: Vec<Bar> },
+    Symbol { ticker: Ticker, bars: Vec<Bar>, forming: bool },
 }
 
 const FIELDS: usize = SeriesField::ALL.len();
@@ -57,6 +57,7 @@ pub enum RunError {
     Exec(ExecError),
     NotAscending { index: usize },
     NotFinite { index: usize, field: &'static str },
+    UnreadableMinutes { minutes: u32, base: ChartBase },
 }
 
 impl fmt::Display for RunError {
@@ -65,6 +66,9 @@ impl fmt::Display for RunError {
             RunError::Exec(error) => error.fmt(f),
             RunError::NotAscending { index } => write!(f, "봉 시각이 오름차순이 아닙니다: {index}번째"),
             RunError::NotFinite { index, field } => write!(f, "봉 {field} 값이 유한한 수가 아닙니다: {index}번째"),
+            RunError::UnreadableMinutes { minutes, base: ChartBase::Minute(chart) } if minutes <= chart => write!(f, "`tf`의 {minutes}분봉은 {chart}분봉 차트보다 길지 않아 읽을 수 없습니다. 차트보다 긴 분봉을 쓰세요."),
+            RunError::UnreadableMinutes { minutes, base: ChartBase::Minute(chart) } => write!(f, "`tf`의 {minutes}분봉은 {chart}분봉 차트로 나누어떨어지지 않아 읽을 수 없습니다. {chart}분의 배수인 분봉을 쓰세요."),
+            RunError::UnreadableMinutes { minutes, base } => write!(f, "`tf`의 {minutes}분봉은 {} 차트에서 읽을 수 없습니다. 분봉 차트에서 쓰거나 일봉 이상의 `tf`를 쓰세요.", base.korean()),
         }
     }
 }
@@ -101,6 +105,12 @@ struct Cell {
     slow: Vec<f64>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Extra {
+    Start,
+    Field(SeriesField),
+}
+
 #[derive(Debug, Default)]
 struct Tape {
     open: Vec<f64>,
@@ -110,16 +120,31 @@ struct Tape {
     volume: Vec<f64>,
     value: Vec<f64>,
     days: Option<Vec<u32>>,
-    materials: Vec<(SeriesField, Vec<f64>)>,
+    extras: Vec<(Extra, Vec<f64>)>,
     columns: Vec<Vec<f64>>,
     last_t: Option<f64>,
 }
 
 #[derive(Debug)]
-struct Higher {
-    period: Period,
-    ends: Vec<i64>,
+struct Track {
     tape: Tape,
+    cells: Vec<Cell>,
+    forming: Option<Bar>,
+}
+
+#[derive(Debug)]
+enum Align {
+    Finished(Vec<i64>),
+    Closed(f64),
+    Same,
+    Never,
+}
+
+#[derive(Debug)]
+struct Read {
+    feed: Feed,
+    align: Align,
+    track: Track,
 }
 
 #[derive(Debug)]
@@ -131,17 +156,16 @@ struct Script {
 #[derive(Debug, Clone, Copy)]
 struct Below<'a> {
     base: ChartBase,
-    higher: &'a [Higher],
+    reads: &'a [Read],
 }
 
 #[derive(Debug)]
 pub struct IndicatorRun {
     script: Script,
     base: ChartBase,
-    higher: Vec<Higher>,
+    reads: Vec<Read>,
     outputs: Vec<ExprId>,
-    tape: Tape,
-    cells: Vec<Cell>,
+    track: Track,
 }
 
 impl IndicatorRun {
@@ -159,38 +183,31 @@ impl IndicatorRun {
         let script = Script { indicator, params };
         let graph = &script.indicator.graph;
 
-        let mut higher: Vec<Higher> = Vec::new();
-        for period in Period::ALL {
+        let mut reads: Vec<Read> = Vec::new();
+        let feeds = Period::ALL.into_iter().chain(Period::MINUTES).map(Feed::Period).chain(symbols_read(graph, &used).into_iter().map(Feed::Symbol));
+        for feed in feeds {
             let roots: Vec<ExprId> = used
                 .iter()
                 .filter_map(|&id| match graph.node(id) {
-                    Node::Tf(wanted, inner) if *wanted == period => Some(*inner),
+                    Node::Read(wanted, inner) if *wanted == feed => Some(*inner),
                     _ => None,
                 })
                 .collect();
             if roots.is_empty() {
                 continue;
             }
-            let order = reachable(graph, roots);
-            let mut tape = script.tape(&order, None);
-            let mut ends = Vec::new();
-            for bar in frames.iter().filter(|frame| frame.period == period).flat_map(|frame| &frame.bars) {
-                tape.push_next(bar)?;
-                ends.push(calendar::next_start(period, calendar::kst_day(bar.t)));
-            }
-            let mut cells = script.cells(&order).map_err(RunError::Exec)?;
-            script.settle(&mut cells, &mut tape, Below { base, higher: &[] });
-            higher.push(Higher { period, ends, tape });
+            reads.push(script.read(feed, &reachable(graph, roots), base, &frames)?);
         }
 
-        let order: Vec<ExprId> = used.into_iter().filter(|&id| !matches!(graph.frame(id), Frame::Higher(_))).collect();
-        let mut tape = script.tape(&order, Some(Vec::new()));
+        let order: Vec<ExprId> = used.into_iter().filter(|&id| !matches!(graph.frame(id), Frame::Read(_))).collect();
+        let clocked = reads.iter().any(|read| matches!(read.align, Align::Closed(_) | Align::Same));
+        let mut tape = script.tape(&order, Some(Vec::new()), clocked);
         for bar in bars {
             tape.push_next(&bar)?;
         }
         let mut cells = script.cells(&order).map_err(RunError::Exec)?;
-        script.settle(&mut cells, &mut tape, Below { base, higher: &higher });
-        Ok(IndicatorRun { script, base, higher, outputs, tape, cells })
+        script.settle(&mut cells, &mut tape, Below { base, reads: &reads });
+        Ok(IndicatorRun { script, base, reads, outputs, track: Track { tape, cells, forming: None } })
     }
 
     pub fn indicator(&self) -> &Indicator {
@@ -198,50 +215,104 @@ impl IndicatorRun {
     }
 
     pub fn len(&self) -> usize {
-        self.tape.len()
+        self.track.tape.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.tape.len() == 0
+        self.track.tape.len() == 0
     }
 
     pub fn line(&self, index: usize) -> Option<&[f64]> {
-        self.outputs.get(index).map(|id| self.tape.columns[id.index()].as_slice())
+        self.outputs.get(index).map(|id| self.track.tape.columns[id.index()].as_slice())
     }
 
     pub fn push_confirmed(&mut self, bar: Bar) -> Result<Vec<f64>, RunError> {
         let t = self.len();
-        self.tape.push_next(&bar)?;
-        let below = Below { base: self.base, higher: &self.higher };
-        for cell in &mut self.cells {
-            let v = self.script.step(&self.tape, below, cell.id, t, &mut cell.state, &mut cell.fast, &mut cell.slow);
-            self.tape.columns[cell.id.index()].push(v);
-        }
+        self.track.push(&self.script, &bar, Below { base: self.base, reads: &self.reads })?;
         Ok(self.row(t))
     }
 
     pub fn preview(&mut self, bar: Bar) -> Result<Vec<f64>, RunError> {
         let t = self.len();
-        let last_t = self.tape.last_t;
-        self.tape.push_next(&bar)?;
-        let below = Below { base: self.base, higher: &self.higher };
+        self.track.form(&self.script, &bar, Below { base: self.base, reads: &self.reads })?;
+        let row = self.row(t);
+        self.track.tape.truncate(t);
+        Ok(row)
+    }
+
+    pub fn advance_symbol(&mut self, ticker: Ticker, bar: Bar, confirmed: bool) -> Result<(), RunError> {
+        let Some(read) = self.reads.iter_mut().find(|read| read.feed == Feed::Symbol(ticker)) else { return Ok(()) };
+        read.track.advance(&self.script, bar, confirmed, Below { base: self.base, reads: &[] })
+    }
+
+    fn row(&self, t: usize) -> Vec<f64> {
+        self.outputs.iter().map(|id| self.track.tape.columns[id.index()][t]).collect()
+    }
+}
+
+impl Track {
+    fn push(&mut self, script: &Script, bar: &Bar, below: Below) -> Result<(), RunError> {
+        let t = self.tape.len();
+        self.tape.push_next(bar)?;
         for cell in &mut self.cells {
-            let mut state = cell.state.clone();
-            let v = self.script.step(&self.tape, below, cell.id, t, &mut state, &mut cell.fast, &mut cell.slow);
+            let v = script.step(&self.tape, below, cell.id, t, &mut cell.state, &mut cell.fast, &mut cell.slow);
             self.tape.columns[cell.id.index()].push(v);
         }
-        let row = self.row(t);
-        self.tape.truncate(t);
+        Ok(())
+    }
+
+    fn form(&mut self, script: &Script, bar: &Bar, below: Below) -> Result<(), RunError> {
+        let t = self.tape.len();
+        let last_t = self.tape.last_t;
+        self.tape.push_next(bar)?;
+        for cell in &mut self.cells {
+            let mut state = cell.state.clone();
+            let v = script.step(&self.tape, below, cell.id, t, &mut state, &mut cell.fast, &mut cell.slow);
+            self.tape.columns[cell.id.index()].push(v);
+        }
         self.tape.last_t = last_t;
         for cell in &mut self.cells {
             cell.fast.truncate(t);
             cell.slow.truncate(t);
         }
-        Ok(row)
+        Ok(())
     }
 
-    fn row(&self, t: usize) -> Vec<f64> {
-        self.outputs.iter().map(|id| self.tape.columns[id.index()][t]).collect()
+    fn advance(&mut self, script: &Script, bar: Bar, confirmed: bool, below: Below) -> Result<(), RunError> {
+        let settled = self.tape.len() - usize::from(self.forming.is_some());
+        self.tape.accepts(&bar, settled)?;
+        if let Some(held) = self.forming.take() {
+            self.tape.truncate(settled);
+            if bar.t > held.t {
+                self.push(script, &held, below)?;
+            }
+        }
+        if confirmed {
+            return self.push(script, &bar, below);
+        }
+        self.form(script, &bar, below)?;
+        self.forming = Some(bar);
+        Ok(())
+    }
+}
+
+impl Read {
+    fn visible(&self, base: ChartBase, chart: &Tape, t: usize) -> Option<usize> {
+        match &self.align {
+            Align::Finished(ends) => {
+                let limit = base.last_day(calendar::numbered_day(chart.days.as_ref()?[t]));
+                ends.partition_point(|&end| end <= limit).checked_sub(1)
+            }
+            Align::Closed(span) => {
+                let start = chart.starts()[t];
+                self.track.tape.starts().partition_point(|&held| held + span <= start).checked_sub(1)
+            }
+            Align::Same => {
+                let start = chart.starts()[t];
+                self.track.tape.starts().binary_search_by(|held| held.total_cmp(&start)).ok()
+            }
+            Align::Never => None,
+        }
     }
 }
 
@@ -269,6 +340,13 @@ impl IndicatorTrace {
     }
 }
 
+fn closed_span(base: ChartBase, minutes: u32) -> Result<f64, RunError> {
+    match base {
+        ChartBase::Minute(chart) if minutes > chart && minutes.is_multiple_of(chart) => Ok(f64::from(minutes * 60)),
+        _ => Err(RunError::UnreadableMinutes { minutes, base }),
+    }
+}
+
 fn truth(v: f64) -> bool {
     v != 0.0
 }
@@ -282,8 +360,7 @@ impl Tape {
         self.close.len()
     }
 
-    fn push_next(&mut self, bar: &Bar) -> Result<(), RunError> {
-        let index = self.len();
+    fn accepts(&self, bar: &Bar, index: usize) -> Result<(), RunError> {
         if self.last_t.is_some_and(|last| bar.t <= last) {
             return Err(RunError::NotAscending { index });
         }
@@ -295,6 +372,11 @@ impl Tape {
         if bar.value.is_infinite() {
             return Err(RunError::NotFinite { index, field: "value" });
         }
+        Ok(())
+    }
+
+    fn push_next(&mut self, bar: &Bar) -> Result<(), RunError> {
+        self.accepts(bar, self.len())?;
         self.last_t = Some(bar.t);
         self.open.push(bar.open);
         self.high.push(bar.high);
@@ -305,8 +387,12 @@ impl Tape {
         if let Some(days) = &mut self.days {
             days.push(calendar::day_number(bar.t));
         }
-        for (field, column) in &mut self.materials {
-            column.push(if *field == SeriesField::Time { calendar::kst_clock(bar.t) } else { bar.materials.get(*field) });
+        for (held, column) in &mut self.extras {
+            column.push(match *held {
+                Extra::Field(SeriesField::Time) => calendar::kst_clock(bar.t),
+                Extra::Field(field) => bar.materials.get(field),
+                Extra::Start => bar.t,
+            });
         }
         Ok(())
     }
@@ -318,7 +404,7 @@ impl Tape {
         if let Some(days) = &mut self.days {
             days.truncate(len);
         }
-        for (_, column) in &mut self.materials {
+        for (_, column) in &mut self.extras {
             column.truncate(len);
         }
         for column in &mut self.columns {
@@ -334,31 +420,64 @@ impl Tape {
             SeriesField::Close => &self.close,
             SeriesField::Volume => &self.volume,
             SeriesField::Value => &self.value,
-            field => self.materials.iter().find(|(held, _)| *held == field).map(|(_, column)| column.as_slice()).expect("지표 검사가 막지 않은 재료는 모두 담는다"),
+            field => self.extra(Extra::Field(field)),
         }
     }
-}
 
-impl Higher {
-    fn latest_finished(&self, base: ChartBase, day: i64) -> Option<usize> {
-        if !base.shorter_than(self.period) {
-            return None;
-        }
-        let limit = base.last_day(day);
-        self.ends.partition_point(|&end| end <= limit).checked_sub(1)
+    fn starts(&self) -> &[f64] {
+        self.extra(Extra::Start)
+    }
+
+    fn extra(&self, wanted: Extra) -> &[f64] {
+        self.extras.iter().find(|(held, _)| *held == wanted).map(|(_, column)| column.as_slice()).expect("지표 검사가 막지 않은 재료는 모두 담는다")
     }
 }
 
 impl Script {
-    fn tape(&self, order: &[ExprId], days: Option<Vec<u32>>) -> Tape {
-        let materials = order
-            .iter()
-            .filter_map(|&id| match self.indicator.graph.node(id) {
-                Node::Series(field) if field.is_chart_material() || *field == SeriesField::Time => Some((*field, Vec::new())),
-                _ => None,
-            })
-            .collect();
-        Tape { days, materials, columns: vec![Vec::new(); self.indicator.graph.len()], ..Tape::default() }
+    fn read(&self, feed: Feed, order: &[ExprId], base: ChartBase, frames: &[ChartFrame]) -> Result<Read, RunError> {
+        let mut bars: Vec<&Bar> = Vec::new();
+        let mut forming = false;
+        for frame in frames {
+            match frame {
+                ChartFrame::Period { period, bars: held } if feed == Feed::Period(*period) => bars.extend(held),
+                ChartFrame::Symbol { ticker, bars: held, forming: open } if feed == Feed::Symbol(*ticker) && !held.is_empty() => {
+                    bars.extend(held);
+                    forming = *open;
+                }
+                _ => {}
+            }
+        }
+        let span = match feed {
+            Feed::Period(period) => period.minutes().map(|minutes| closed_span(base, minutes)).transpose()?,
+            Feed::Symbol(_) => None,
+        };
+        let clocked = !matches!(feed, Feed::Period(period) if !period.is_minute());
+        let settled = bars.len() - usize::from(forming);
+        let mut tape = self.tape(order, clocked.then(Vec::new), clocked);
+        for bar in &bars[..settled] {
+            tape.push_next(bar)?;
+        }
+        let align = match (feed, span) {
+            (_, Some(span)) => Align::Closed(span),
+            (Feed::Symbol(_), None) => Align::Same,
+            (Feed::Period(period), None) if base.shorter_than(period) => Align::Finished(bars.iter().map(|bar| calendar::next_start(period, calendar::kst_day(bar.t))).collect()),
+            (Feed::Period(_), None) => Align::Never,
+        };
+        let mut track = Track { tape, cells: self.cells(order).map_err(RunError::Exec)?, forming: None };
+        self.settle(&mut track.cells, &mut track.tape, Below { base, reads: &[] });
+        for &bar in &bars[settled..] {
+            track.advance(self, *bar, false, Below { base, reads: &[] })?;
+        }
+        Ok(Read { feed, align, track })
+    }
+
+    fn tape(&self, order: &[ExprId], days: Option<Vec<u32>>, clocked: bool) -> Tape {
+        let materials = order.iter().filter_map(|&id| match self.indicator.graph.node(id) {
+            Node::Series(field) if field.is_chart_material() || *field == SeriesField::Time => Some(Extra::Field(*field)),
+            _ => None,
+        });
+        let extras = clocked.then_some(Extra::Start).into_iter().chain(materials).map(|held| (held, Vec::new())).collect();
+        Tape { days, extras, columns: vec![Vec::new(); self.indicator.graph.len()], ..Tape::default() }
     }
 
     fn cells(&self, order: &[ExprId]) -> Result<Vec<Cell>, ExecError> {
@@ -368,7 +487,13 @@ impl Script {
 
     fn settle(&self, cells: &mut [Cell], tape: &mut Tape, below: Below) {
         for cell in cells {
-            for t in 0..tape.len() {
+            if let Node::Series(field) | Node::SeriesIn(field, _) = self.indicator.graph.node(cell.id) {
+                tape.columns[cell.id.index()] = tape.series(*field).to_vec();
+                continue;
+            }
+            let len = tape.len();
+            tape.columns[cell.id.index()].reserve(len);
+            for t in 0..len {
                 let v = self.step(tape, below, cell.id, t, &mut cell.state, &mut cell.fast, &mut cell.slow);
                 tape.columns[cell.id.index()].push(v);
             }
@@ -460,7 +585,7 @@ impl Script {
             Node::Call(Builtin::Min, args) => k::nan_min(get(args[0]), get(args[1])),
             Node::Call(Builtin::Max, args) => k::nan_max(get(args[0]), get(args[1])),
             Node::Call(Builtin::Round, args) => k::round(get(args[0]), get(args[1])),
-            Node::Series(_) | Node::Call(..) | Node::SeriesIn(..) | Node::Tf(..) => return None,
+            Node::Series(_) | Node::Call(..) | Node::SeriesIn(..) | Node::Read(..) => return None,
         })
     }
 
@@ -471,9 +596,8 @@ impl Script {
         }
         let (builtin, args) = match self.indicator.graph.node(id) {
             Node::Series(field) | Node::SeriesIn(field, _) => return tape.series(*field)[t],
-            Node::Tf(period, inner) => {
-                let day = tape.days.as_ref().map(|days| calendar::numbered_day(days[t]));
-                let found = below.higher.iter().find(|h| h.period == *period).zip(day).and_then(|(h, day)| h.latest_finished(below.base, day).map(|at| h.tape.columns[inner.index()][at]));
+            Node::Read(feed, inner) => {
+                let found = below.reads.iter().find(|read| read.feed == *feed).and_then(|read| read.visible(below.base, tape, t).map(|at| read.track.tape.columns[inner.index()][at]));
                 return found.unwrap_or(if self.indicator.graph.ty(id).is_boolean() { 0.0 } else { f64::NAN });
             }
             Node::Call(builtin, args) => (*builtin, args),

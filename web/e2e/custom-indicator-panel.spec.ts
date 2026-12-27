@@ -1,3 +1,5 @@
+import { mkdir } from "node:fs/promises";
+import path from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import type { CustomIndicator } from "../src/api/generated/CustomIndicator";
 import { cell, DEFAULT_LAYOUT_ID, expect, reloadChart, test, type Scenario } from "./harness";
@@ -29,6 +31,7 @@ function library(scenario: Scenario, ...initial: CustomIndicator[]): Map<string,
   return held;
 }
 
+const EVIDENCE_DIR = path.resolve("../target/e2e-evidence");
 const panel = (page: Page) => page.getByRole("complementary", { name: "지표 코드 판" });
 const code = (page: Page) => panel(page).getByRole("textbox", { name: "지표 코드" });
 const legend = (page: Page, n = 1) => cell(page, n).locator("[data-indicator-row]");
@@ -689,4 +692,28 @@ test("새 이름은 자동 완성과 함수 사전으로 넣고, 같은 이름�
   await expect(builtins).toHaveText(["hl2"]);
   await code(page).fill("hl2 = close\nplot(hl2)");
   await expect(builtins).toHaveText(["close"]);
+});
+
+test("다른 종목·긴 분봉·칠하기 함수를 자동 완성과 함수 사전이 안다", async ({ page, scenario }) => {
+  library(scenario);
+  await page.clock.install();
+  await open(page);
+  await startNew(page);
+
+  const list = page.getByRole("listbox", { name: "자동 완성" });
+  for (const [typed, name] of [["symb", "symbol"], ["backg", "background"], ["bar_c", "bar_color"], ["numb", "number"]] as const) {
+    await code(page).fill("");
+    await code(page).pressSequentially(typed);
+    await expect(list.getByRole("option", { name: new RegExp(`^${name}`) }), name).toBeVisible();
+  }
+  await mkdir(EVIDENCE_DIR, { recursive: true });
+  await page.screenshot({ path: path.join(EVIDENCE_DIR, "custom-indicator-autocomplete.png") });
+  await code(page).fill("");
+  const search = dictionary(page).getByRole("searchbox");
+  for (const name of ["symbol", "background", "bar_color", "number"]) {
+    await search.fill(name);
+    await expect(dictionary(page).getByRole("group").filter({ hasText: `${name}(` }).first(), name).toBeVisible();
+  }
+  await search.fill("symbol");
+  await page.screenshot({ path: path.join(EVIDENCE_DIR, "custom-indicator-dictionary.png") });
 });

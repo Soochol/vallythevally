@@ -1,7 +1,10 @@
 import type { ChartMaterial } from "../../../chart/indicators/materials";
+import type { FrameColumns } from "../../../chart/indicators/protocol";
+import { isMinutePeriod, MINUTE_PERIOD_MINUTES } from "../../../lib/symbol";
 
 const COUNT = 230;
 const DAY_SECONDS = 86_400;
+const MINUTE_SECONDS = 60;
 const FIRST_DAY = 1_735_689_600;
 
 const WON = 1e8;
@@ -83,25 +86,40 @@ function makeBars() {
     price = next;
   }
   const materials = materialsOf(t, close, volume, program);
-  return { t, open, high, low, close, volume, materialNames: Object.keys(materials), materials: Float64Array.from(Object.values(materials).flatMap((values) => Array.from(values))) };
+  return { t, open, high, low, close, volume, materials };
 }
 
 export const EXAMPLE_BARS = makeBars();
 
-function weeksOf({ t, open, high, low, close, volume }: ReturnType<typeof makeBars>) {
-  const weeks: number[][] = [];
+export const EXAMPLE_MINUTES = { ...EXAMPLE_BARS, t: EXAMPLE_BARS.t.map((_, i) => FIRST_DAY + i * MINUTE_SECONDS) };
+
+function gathered({ t, open, high, low, close, volume }: typeof EXAMPLE_BARS, startOf: (time: number) => number): FrameColumns {
+  const rows: number[][] = [];
   t.forEach((time, i) => {
-    const start = time - (((time / DAY_SECONDS + 3) % 7) * DAY_SECONDS);
-    const week = weeks.at(-1);
-    if (week?.[0] !== start) weeks.push([start, open[i]!, high[i]!, low[i]!, close[i]!, volume[i]!, Number.NaN]);
+    const start = startOf(time);
+    const row = rows.at(-1);
+    if (row?.[0] !== start) rows.push([start, open[i]!, high[i]!, low[i]!, close[i]!, volume[i]!]);
     else {
-      week[2] = Math.max(week[2]!, high[i]!);
-      week[3] = Math.min(week[3]!, low[i]!);
-      week[4] = close[i]!;
-      week[5]! += volume[i]!;
+      row[2] = Math.max(row[2]!, high[i]!);
+      row[3] = Math.min(row[3]!, low[i]!);
+      row[4] = close[i]!;
+      row[5]! += volume[i]!;
     }
   });
-  return { length: weeks.length, flat: Float64Array.from([0, 1, 2, 3, 4, 5, 6].flatMap((column) => weeks.map((week) => week[column]!))) };
+  const column = (at: number) => Float64Array.from(rows, (row) => row[at]!);
+  return { t: column(0), o: column(1), h: column(2), l: column(3), c: column(4), v: column(5), value: new Float64Array(rows.length).fill(Number.NaN) };
 }
 
-export const EXAMPLE_WEEKS = weeksOf(EXAMPLE_BARS);
+export function exampleFrame(code: string): FrameColumns | null {
+  if (code === "1W") return gathered(EXAMPLE_BARS, (time) => time - ((time / DAY_SECONDS + 3) % 7) * DAY_SECONDS);
+  if (!isMinutePeriod(code)) return null;
+  const span = MINUTE_PERIOD_MINUTES[code] * MINUTE_SECONDS;
+  return gathered(EXAMPLE_MINUTES, (time) => time - (time % span));
+}
+
+export function exampleSymbol(times: Float64Array): FrameColumns {
+  const scaled = (column: Float64Array) => column.map((value, i) => Math.round((value * (1.4 + 0.12 * Math.sin(i / 11))) / 100) * 100);
+  const { open, high, low, close, volume } = EXAMPLE_BARS;
+  const c = scaled(close);
+  return { t: times, o: scaled(open), h: scaled(high), l: scaled(low), c, v: volume, value: c.map((price, i) => price * volume[i]!) };
+}

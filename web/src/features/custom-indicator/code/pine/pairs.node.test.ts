@@ -60,7 +60,7 @@ function run(source: string, bars: Bars): number[][] {
   if (!analysis.ok) throw new Error(`${analysis.diagnostics.map((one) => one.message).join(", ")}\n${source}`);
   const { indicator } = analysis;
   const { t, open, high, low, close, volume } = bars;
-  const machine = new script.IndicatorRun(source, [], new Float64Array(), t, open, high, low, close, volume, new Float64Array(t.length).fill(Number.NaN), [], new Float64Array(), "D", [], new Uint32Array(), new Float64Array());
+  const machine = new script.IndicatorRun(source, [], new Float64Array(), t, open, high, low, close, volume, new Float64Array(t.length).fill(Number.NaN), [], new Float64Array(), "D", [], new Uint32Array(), new Float64Array(), new Uint8Array());
   const columns = new Map(customOutputs(indicator).map((output) => [output.id, output.column]));
   const out = indicator.plots.map((plot) => Array.from(machine.line(columns.get(`plot:${plot.label}`)!)));
   machine.free();

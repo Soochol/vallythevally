@@ -41,7 +41,7 @@ pub(crate) fn reachable(graph: &Graph, roots: impl IntoIterator<Item = ExprId>) 
         if std::mem::replace(&mut needed[id.index()], true) {
             continue;
         }
-        stack.extend(graph.children(graph.node(id)));
+        stack.extend(Graph::each_child(graph.node(id)));
     }
     (0..graph.len()).map(|index| graph.id_at(index)).filter(|id| needed[id.index()]).collect()
 }
@@ -75,8 +75,8 @@ impl Plan {
                 Node::Param(param) => ParamSet::default().with(*param),
                 _ => ParamSet::default(),
             };
-            depends[index] = graph.children(node).iter().fold(own, |acc, child| acc.union(depends[child.index()]));
-            after_cross[index] = matches!(node, Node::Call(builtin, _) if builtin.is_cross_sectional()) || graph.children(node).iter().any(|child| after_cross[child.index()]);
+            depends[index] = Graph::each_child(node).fold(own, |acc, child| acc.union(depends[child.index()]));
+            after_cross[index] = matches!(node, Node::Call(builtin, _) if builtin.is_cross_sectional()) || Graph::each_child(node).any(|child| after_cross[child.index()]);
         }
         Plan { order, depends, after_cross }
     }

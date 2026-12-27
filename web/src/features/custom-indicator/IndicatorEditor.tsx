@@ -139,7 +139,8 @@ export function IndicatorEditor(props: IndicatorEditorProps) {
     const [first, ...others] = drawnOn(drawn.indicator, index + 1).filter(({ at }) => at === index + 1);
     if (!first) return [];
     const look = plots.find((one) => one.label === first.label);
-    return [[index + 1, { name: [first, ...others].map((item) => item.label).join(", "), color: isIndicatorColor(look?.color) ? indicatorCssColor(look.color) : "var(--text-3)", hidden: look?.view === "hidden" }]];
+    const color = isIndicatorColor(look?.color) ? look.color : first.ownColor;
+    return [[index + 1, { name: [first, ...others].map((item) => item.label).join(", "), color: color === undefined ? "var(--text-3)" : indicatorCssColor(color), hidden: look?.view === "hidden" }]];
   }) : []), [aligned, drawn, source, plots]);
   const params = aligned ? drawn.indicator.params.filter(({ at }) => at.line <= cursor.line && cursor.line <= at.endLine) : [];
   const drawnCount = drawn ? drawnLabels(drawn.indicator).length : 0;

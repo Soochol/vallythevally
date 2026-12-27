@@ -41,6 +41,8 @@ const OPERATORS: [&str; 47] = [
     "**=", "//=", ">>=", "<<=", "...", "**", "//", "==", "!=", "<=", ">=", "<<", ">>", "->", ":=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "@=", "+", "-", "*", "/", "%", "<", ">", "=", "(", ")", "[", "]", "{", "}", ",", ":", ".", ";", "@", "&", "|", "^", "~",
 ];
 
+const BYTES_PER_TOKEN: usize = 3;
+
 const STRING_PREFIXES: [&str; 12] = ["f", "r", "b", "u", "rb", "br", "fr", "rf", "t", "tr", "rt", "bR"];
 
 const LEADING_JAMO: (char, char) = ('\u{1100}', '\u{1112}');
@@ -108,7 +110,7 @@ pub(crate) fn lex(source: &str, diagnostics: &mut Diagnostics) -> Option<Lexed> 
         return None;
     }
     let source = source.strip_prefix('\u{feff}').unwrap_or(source);
-    let mut lexer = Lexer { chars: source.chars().collect(), index: 0, line: 1, col: 1, tokens: Vec::new(), trivia: Vec::new(), indents: vec![0], brackets: Vec::new(), diagnostics };
+    let mut lexer = Lexer { chars: source.chars().collect(), index: 0, line: 1, col: 1, tokens: Vec::with_capacity(source.len() / BYTES_PER_TOKEN + 4), trivia: Vec::new(), indents: vec![0], brackets: Vec::new(), diagnostics };
     lexer.run();
     if lexer.diagnostics.is_empty() { Some(Lexed { tokens: lexer.tokens, trivia: lexer.trivia }) } else { None }
 }
@@ -208,7 +210,7 @@ impl Lexer<'_> {
                 self.read_number(start);
             } else if c == '"' || c == '\'' {
                 self.read_string(start);
-            } else if let Some(op) = OPERATORS.iter().find(|op| op.chars().enumerate().all(|(i, oc)| self.peek(i) == Some(oc))) {
+            } else if let Some(op) = OPERATORS.iter().find(|op| char::from(op.as_bytes()[0]) == c && op.chars().enumerate().all(|(i, oc)| self.peek(i) == Some(oc))) {
                 for _ in 0..op.chars().count() {
                     self.bump();
                 }
