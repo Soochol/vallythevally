@@ -92,6 +92,11 @@ where = "web/src/features/coach/CoachTour.tsx#CoachTourHost"
 why = "안내를 띄우지 않는 사람도 안내 코드를 앱을 열 때마다 첫 묶음으로 받는다."
 try = "안내를 띄울 때 코드를 받는다."
 
+[[zone.app-first-load.candidate]]
+where = "web/src/features/drawings/DrawingToolbar.tsx#usePinnedRoom"
+why = "차트 화면을 처음 열 때 도구가 몇 개 들어가는지 재느라, 화면을 짜는 도중에 전체 배치를 먼저 셈하게 한다. 처음 여는 동안 앱 코드의 한 함수로는 가장 오래 걸린다."
+try = "바로 재는 호출을 빼고, 크기 관찰이 처음 알려 줄 때 잰다."
+
 [zone.market-open]
 name = "시장 열기"
 area = "screen"
@@ -145,6 +150,10 @@ paths = [
   "web/src/chart/older*.ts",
   "web/src/chart/savedMode.ts",
   "web/src/features/grid/**",
+  "web/src/chart/legend.ts",
+  "web/src/chart/legendProjection.ts",
+  "web/src/chart/legendScheduler.ts",
+  "web/src/lib/format.ts",
 ]
 
 [[zone.chart-open.measure]]
@@ -154,17 +163,8 @@ compare = "python3 scripts/perf.py compare {before} {after} open-chart"
 
 [[zone.chart-open.measure]]
 what = "종목을 바꾼 뒤 새 봉이 그려질 때까지 (ms)"
-missing = "열린 차트에서 종목을 바꾸고 새 봉이 그려질 때까지 재는 시험"
-
-[[zone.chart-open.candidate]]
-where = "web/src/chart/legend.ts#setLayoutBars"
-why = "차트를 열거나 종목을 바꿔 봉을 새로 넣을 때마다, 범례 자리 폭을 정하려고 모든 봉의 가격·등락·시각을 글자로 만들고 글자 모양을 정규식으로 가린다."
-try = "이미 본 글자 모양을 기억해 두고, 폭에 영향을 주지 않는 봉은 글자를 만들지 않는다."
-
-[[zone.chart-open.candidate]]
-where = "web/src/chart/ChartController.ts#apply"
-why = "설정·종목 정보·비교 종목 이름 등이 바뀌어 불릴 때마다 범례의 base도 다시 요청한다. 그래서 봉이 그대로여도 모든 봉의 글자를 다시 만든다."
-try = "봉·주기·지수 여부·등락 표시 설정이 바뀐 때에만 base를 요청한다."
+command = "python3 scripts/perf.py run switch-chart"
+compare = "python3 scripts/perf.py compare {before} {after} switch-chart"
 
 [zone.chart-move]
 name = "차트 이동·끌기·확대"
