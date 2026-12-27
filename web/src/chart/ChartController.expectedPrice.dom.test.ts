@@ -166,6 +166,20 @@ describe("ChartController 동시호가 예상체결가", () => {
     h.controller.dispose();
   });
 
+  test("제목의 등락이 바뀌어도 등락 글자 요소는 그대로 두고 글자만 바꾼다", async () => {
+    const h = await openedChart({ ...pageOf("D", DAILY), current: DAILY.at(-1)! });
+    await flush();
+    const change = part(h, "[data-legend-change]");
+    const elements = [...change.children];
+    expect(elements.map((element) => element.textContent)).toEqual(["+1,000  ", "+1.45%"]);
+
+    h.controller.setExpectedQuote(quote(68_300, -700));
+    await flush();
+    expect([...change.children].map((element) => element.textContent)).toEqual(["−700  ", "−1.00%"]);
+    expect([...change.children].every((element, index) => element === elements[index])).toBe(true);
+    h.controller.dispose();
+  });
+
   test("봉을 가리키는 동안 차트 제목은 그 봉을 보이고 벗어나면 예상체결가로 돌아온다", async () => {
     const h = await openedChart();
     h.controller.setExpectedQuote(quote(71_000, 1000));

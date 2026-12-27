@@ -178,5 +178,5 @@
 .tucked-tag:focus-visible { background:var(--hover); outline:none; }
 .tucked-tag .link-dot[data-link] { min-width:var(--s4); height:var(--s4); font-size:var(--fs-xs); }
 .tucked-value:empty { display:none; }
-.status-bar:has(> .tucked-tags) > .status-ticker { min-width:40%; }
-.status-bar:has(> .tucked-tags) > :not(.tucked-tags, .status-ticker) { flex-shrink:0; }
+.status-bar[data-tucked] > .status-ticker { min-width:40%; }
+.status-bar[data-tucked] > :not(.tucked-tags, .status-ticker) { flex-shrink:0; }

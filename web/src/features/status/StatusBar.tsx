@@ -19,14 +19,15 @@ export interface StatusBarProps {
 
 export function StatusBar({ railShown = true, workspaceShown = false }: StatusBarProps) {
   const anyTucked = useLayoutStore((s) => (s.layout.placement.tucked?.length ?? 0) > 0);
+  const tagsShown = workspaceShown && anyTucked;
   const stopped = useKiwoomStore((s) => s.stopped);
   const connection = useConnectionView();
   const publicMode = usePublicMode();
   const visitor = useIsVisitor();
   const save = useSaveView().indicator.kind;
   return (
-    <footer data-save-state={save} data-rail={railShown ? "" : undefined} className="status-bar flex min-w-0 flex-none items-center gap-x-3 overflow-hidden whitespace-nowrap pl-3 text-s text-text-2 phone:hidden">
-      {workspaceShown && anyTucked && (
+    <footer data-save-state={save} data-rail={railShown ? "" : undefined} data-tucked={tagsShown ? "" : undefined} className="status-bar flex min-w-0 flex-none items-center gap-x-3 overflow-hidden whitespace-nowrap pl-3 text-s text-text-2 phone:hidden">
+      {tagsShown && (
         <Suspense fallback={null}>
           <TuckedTags />
         </Suspense>

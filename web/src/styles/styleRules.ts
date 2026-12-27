@@ -845,6 +845,34 @@ export function findOverlaySurfaceViolations(files: readonly SourceFile[]): Rule
   return violations;
 }
 
+function replacePseudoCall(selector: string, pseudo: string, replacement: string): string {
+  const start = selector.indexOf(`${pseudo}(`);
+  if (start < 0) return selector;
+  let depth = 0;
+  let end = start + pseudo.length;
+  do {
+    if (selector[end] === "(") depth++;
+    if (selector[end] === ")") depth--;
+    end++;
+  } while (depth > 0 && end < selector.length);
+  return replacePseudoCall(`${selector.slice(0, start)}${replacement}${selector.slice(end)}`, pseudo, replacement);
+}
+
+const NAMED_TARGET = /^[a-z&]|[.#[]/;
+
+export function findUnnamedHasTargetViolations(files: readonly SourceFile[]): RuleViolation[] {
+  return files.filter((file) => isStyleSheet(file.path)).flatMap((file) =>
+    [...file.text.replace(BLOCK_COMMENT, "").matchAll(CSS_RULE_BLOCK)]
+      .flatMap((match) => splitTopLevel(match[1]!, ","))
+      .map((selector) => selector.trim().replace(/\s+/g, " "))
+      .filter((selector) => selector.includes(":has("))
+      .filter((selector) => {
+        const flat = [[":not", ""], [":has", ""], [":is", ".any"], [":where", ".any"]].reduce((text, [pseudo, replacement]) => replacePseudoCall(text, pseudo!, replacement!), selector);
+        return !NAMED_TARGET.test(flat.trim().split(/\s*[>+~]\s*|\s+/).at(-1)!);
+      })
+      .map((selector) => ({ path: file.path, rule: ":has() 규칙의 대상 이름", detail: selector })));
+}
+
 export function findMenuHeadingColorViolations(files: readonly SourceFile[]): RuleViolation[] {
   const violations: RuleViolation[] = [];
   for (const file of files) {
