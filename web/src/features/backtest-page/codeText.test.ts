@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { highlightLine, locate, offsetAt, periodIn, setParamValue, setPeriod, setStart, startFor, startIn } from "./codeText";
+import { barsOfLoopAt, highlightLine, locate, offsetAt, periodIn, setParamValue, setPeriod, setStart, startFor, startIn } from "./codeText";
 
 const SOURCE = `strategy("가나", period="1D")
 n = param(20, 5, 60, step=5, label="길이")
@@ -98,6 +98,12 @@ describe("봉 반복 색칠", () => {
     expect(colored("for bar in bars:")).toEqual(["keyword:for", "keyword:in", "keyword:bars"]);
     expect(colored("    for b in bars :")).toEqual(["keyword:for", "keyword:in", "keyword:bars"]);
     expect(colored("평균, 오름 = na, False")).toEqual(["keyword:na", "keyword:False"]);
+  });
+
+  it("반복 줄의 bars만 반복 문법으로 본다", () => {
+    expect(barsOfLoopAt("    for bar in bars:")).toBe(15);
+    expect(barsOfLoopAt("time_stop(bars=5)")).toBeUndefined();
+    expect(barsOfLoopAt("bars = 1")).toBeUndefined();
   });
 
   it("반복 줄 밖의 bars와 사용자가 이름으로 쓴 na는 칠하지 않는다", () => {

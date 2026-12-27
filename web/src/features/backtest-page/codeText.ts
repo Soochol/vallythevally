@@ -37,10 +37,14 @@ function kindOfName(name: string, own: ReadonlySet<string>): TokenKind {
   return "plain";
 }
 
+export function barsOfLoopAt(line: string): number | undefined {
+  return BAR_LOOP_HEAD.exec(line)?.[1]!.length;
+}
+
 export function highlightLine(line: string, own: ReadonlySet<string> = new Set()): Token[] {
   const tokens: Token[] = [];
   let at = 0;
-  const barsAt = BAR_LOOP_HEAD.exec(line)?.[1]!.length;
+  const barsAt = barsOfLoopAt(line);
   for (const match of line.matchAll(TOKEN)) {
     const start = match.index ?? 0;
     if (start > at) tokens.push({ kind: "plain", text: line.slice(at, start) });

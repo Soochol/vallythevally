@@ -8,7 +8,7 @@ import { Decoration, EditorView, hoverTooltip, keymap, lineNumbers, highlightAct
 import type { BacktestDiagnostic } from "../../api/generated/BacktestDiagnostic";
 import type { ScriptEntry } from "../../wasm/script/script";
 import { userNames } from "../custom-indicator/code/lexer";
-import { highlightLine, offsetAt } from "./codeText";
+import { barsOfLoopAt, highlightLine, offsetAt } from "./codeText";
 import { accept, nameAt, prefixAt } from "./completion";
 import type { LanguageService } from "./languageService";
 import "./codeEditor.css";
@@ -373,10 +373,11 @@ export function CodeEditor({ source, onChange, diagnostics, service, formatTick 
       const doc = view.state.doc.toString();
       const name = nameAt(doc, pos);
       if (!name) return null;
+      const from = pos - prefixAt(doc, pos).length;
+      const line = view.state.doc.lineAt(from);
+      if (name === "bars" && barsOfLoopAt(line.text) !== from - line.from) return null;
       const entry = current.describe(doc, name.normalize("NFC"));
       if (!entry || hiddenByUser(entry, userNames(doc).at(pos))) return null;
-      const before = prefixAt(doc, pos);
-      const from = pos - before.length;
       return {
         pos: from,
         end: from + name.length,
