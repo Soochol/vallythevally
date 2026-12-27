@@ -514,6 +514,8 @@ fn kis_rate_window_shares_fifteen_sends_per_key_reserves_slots_for_orders_and_re
     }
     let final_limited = retry_rig.reply(call_id, HttpResult::Answered { status: 500, body: KIS_RATE_LIMITED.to_owned(), next_key: None, continues_without_key: false });
     assert_eq!(results(&final_limited, &idem("rl")), vec![refused(GatewayErrorCode::RateLimited)]);
+    let next = retry_rig.command(Command::PlaceOrder { key: idem("after"), command: kis_place(account_dashed(), 1), confirm_high_value: false });
+    assert!(calls(&next).is_empty(), "the last refusal also holds the window");
 }
 
 #[test]
