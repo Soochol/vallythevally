@@ -13,6 +13,7 @@ const FALLBACK_APP_VERSION = "0.1.0";
 const PHONE_SCREEN_LABELS: Readonly<Record<string, string>> = {
   home: "시장",
   watch: "관심종목",
+  find: "종목 찾기",
   rank: "순위",
   screener: "스크리너",
   flow: "수급",
@@ -26,7 +27,9 @@ export function screenLabelOf(pathname: string, search: string): string {
   const page = pageOfPath(pathname);
   if (page === null) return DEFAULT_SCREEN_LABEL;
   if ((page === "workspace" || page === "home") && search !== "") {
-    const screen = new URLSearchParams(search).get("screen");
+    const params = new URLSearchParams(search);
+    const screen = params.get("screen");
+    if (screen === "find" && params.get("section") === "screener") return PHONE_SCREEN_LABELS.screener!;
     if (screen !== null && screen in PHONE_SCREEN_LABELS) {
       return PHONE_SCREEN_LABELS[screen]!;
     }

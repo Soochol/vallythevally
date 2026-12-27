@@ -51,6 +51,14 @@ describe("요청사항 화면 진단 정보", () => {
     expect(getPreviousScreenLabel()).toBe("내 정보");
   });
 
+  it.each([
+    ["?screen=find", "종목 찾기"],
+    ["?screen=find&section=screener", "스크리너"],
+  ])("휴대폰 찾기 화면 %s은 %s로 적는다", (search, label) => {
+    recordVisitedScreen("/", search);
+    expect(getPreviousScreenLabel()).toBe(label);
+  });
+
   it("요청사항으로 이동하기 직전에 보던 화면을 기억하고 요청사항 경로는 덮어쓰지 않는다", () => {
     expect(getPreviousScreenLabel()).toBe("차트");
 
