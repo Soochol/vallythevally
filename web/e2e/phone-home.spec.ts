@@ -157,6 +157,35 @@ test("처음 여는 홈은 빈 관심종목을 다 읽으면 비어 있다고 �
   await expect(page).toHaveURL(/screen=watch/);
 });
 
+test("관심종목 읽기가 실패하면 홈과 관심종목 화면이 읽지 못했다고 알리고 다시 시도로 읽어 온다", async ({ page, scenario }) => {
+  seedWatchlist(scenario, ["005930"]);
+  const snapshot = () => page.evaluate((key) => window.localStorage.getItem(key), HOME_SNAPSHOT_KEY);
+  await page.goto("/?screen=home");
+  const home = page.locator("[data-phone-pane='home']");
+  const watch = home.locator("[data-home-card='watch']");
+  await expect(watch.locator("[data-watch-symbol]")).toHaveCount(1);
+  await expect.poll(snapshot).not.toBeNull();
+
+  scenario.on("/api/watchlists", () => ({ status: 400, body: { error: { code: "bad_request", message: "읽기 실패" } } }));
+  await page.reload();
+  await expect(watch.getByText("관심종목을 불러오지 못했습니다")).toBeVisible();
+  await expect(watch.getByRole("button", { name: "다시 시도", exact: true })).toBeVisible();
+  await expect(watch.getByText("관심종목을 불러오는 중입니다")).toHaveCount(0);
+  await expect(watch.getByText("관심종목이 비어 있습니다")).toHaveCount(0);
+  expect(await snapshot()).not.toBeNull();
+  await expectTouchTargets(page);
+
+  await page.goto("/?screen=watch");
+  const screenPane = page.locator("[data-phone-screen='watch']");
+  await expect(screenPane.getByText("관심종목을 불러오지 못했습니다")).toBeVisible();
+  await expect(screenPane.getByText("관심종목이 없습니다")).toHaveCount(0);
+
+  scenario.on("/api/watchlists", () => ({ body: scenario.documents.watchlists() }));
+  await screenPane.getByRole("button", { name: "다시 시도", exact: true }).click();
+  await expect(screenPane.locator("[data-row]")).toHaveCount(1);
+  await expect(screenPane.getByText("관심종목을 불러오지 못했습니다")).toHaveCount(0);
+});
+
 test("저장된 직전 스냅샷이 있으면 늦은 응답 전에도 첫 화면을 바로 그린다", async ({ page, scenario }) => {
   await page.goto("/?screen=home");
   const home = page.locator("[data-phone-pane='home']");

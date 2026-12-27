@@ -346,6 +346,16 @@ describe("PhoneHomeScreen DOM behavior", () => {
     expect(within(watchSection).queryByText("관심종목을 불러오는 중입니다")).toBeNull();
   });
 
+  it("관심종목을 읽지 못했으면 저장본이 있어도 없어도 그렇게 알린다", () => {
+    usePersistStore.setState({ phase: { kind: "offline", message: "" } });
+    const { container } = renderHome(makeProps({ liveActive: false }));
+    const watchSection = container.querySelector<HTMLElement>("[data-home-card='watch']")!;
+    expect(within(watchSection).getByText("관심종목을 불러오지 못했습니다")).toBeTruthy();
+    expect(within(watchSection).getByRole("button", { name: "다시 시도" })).toBeTruthy();
+    expect(within(watchSection).queryByText("관심종목을 불러오는 중입니다")).toBeNull();
+    expect(within(watchSection).queryByText("관심종목이 비어 있습니다")).toBeNull();
+  });
+
   it("stops market-overview polling when liveActive becomes false even while active stays true", () => {
     const fetchMock = vi.fn((_input: unknown) => new Promise<Response>(() => {}));
     vi.stubGlobal("fetch", fetchMock);
