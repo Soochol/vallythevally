@@ -4,7 +4,7 @@ use std::num::NonZeroU32;
 use super::custom::{CustomDraft, CustomSpec, CustomTuning, Customs};
 use super::exact::Decimal;
 use super::indicator::{Indicator, price_field};
-use super::line::{Kind, Line, PivotBreakoutOptions, PriceCompareRule, PriceTest};
+use super::line::{BarRule, ChangeRule, Kind, Line, PivotBreakoutOptions, PriceCompareRule, PriceTest, ValueRangeRule, VolumePercentRule};
 use super::market_cap::MarketCapRange;
 use super::micro::MicroRule;
 use super::minute::QuoteColumnNeeds;
@@ -240,12 +240,12 @@ fn rule_of(condition: &Condition) -> Result<Rule, String> {
         }
         Condition::ValueRange { period, recent_bars, field, min, max } => {
             let (min, max) = bounds(min, max, Allowed::NonNegative)?;
-            line(period, recent_bars, Kind::ValueRange { field, min, max })
+            line(period, recent_bars, Kind::Bar(BarRule::ValueRange(ValueRangeRule { field, min, max })))
         }
         Condition::Change { period, recent_bars, back, min_pct, max_pct } => {
             at_least_one("back", back)?;
             let (min_pct, max_pct) = bounds(min_pct, max_pct, Allowed::Any)?;
-            line(period, recent_bars, Kind::Change { back, min_pct, max_pct })
+            line(period, recent_bars, Kind::Bar(BarRule::Change(ChangeRule { back, min_pct, max_pct })))
         }
         Condition::PriceCompare { period, recent_bars, left, bar, right, test } => {
             let back = match bar {
@@ -258,7 +258,7 @@ fn rule_of(condition: &Condition) -> Result<Rule, String> {
                 }
             };
             let rule = PriceCompareRule { left: price_field(left), right: price_field(right), back, test: price_test(test)? };
-            line(period, recent_bars, Kind::PriceCompare(rule))
+            line(period, recent_bars, Kind::Bar(BarRule::PriceCompare(rule)))
         }
         Condition::NearExtreme { period, recent_bars, extreme, n, within_pct } => {
             at_least_one("n", n)?;
@@ -272,7 +272,7 @@ fn rule_of(condition: &Condition) -> Result<Rule, String> {
         }
         Condition::VolumePercent { period, recent_bars, min_pct } => {
             let min_pct = Allowed::Positive.decimal("minPct", min_pct)?;
-            line(period, recent_bars, Kind::VolumePercent { min_pct })
+            line(period, recent_bars, Kind::Bar(BarRule::VolumePercent(VolumePercentRule { min_pct })))
         }
         Condition::VolumePivotBreakout {
             period,

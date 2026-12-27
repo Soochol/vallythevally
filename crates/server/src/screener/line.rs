@@ -111,23 +111,115 @@ pub(super) struct PriceCompareRule {
     pub(super) test: PriceTest,
 }
 
-impl PriceCompareRule {
-    pub(super) fn holds_at(&self, bar: usize, value: impl Fn(usize, BarField) -> u128) -> bool {
-        bar.checked_sub(self.back as usize).is_some_and(|against| self.test.holds(value(bar, self.left), value(against, self.right)))
+pub(super) trait JudgesBar: Copy {
+    fn bars_before(self) -> usize;
+    fn holds_at(self, period: ScreenPeriod, bar: usize, value: impl Fn(usize, BarField) -> u128) -> bool;
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(super) struct ValueRangeRule {
+    pub(super) field: BarField,
+    pub(super) min: Option<Decimal>,
+    pub(super) max: Option<Decimal>,
+}
+
+impl JudgesBar for ValueRangeRule {
+    fn bars_before(self) -> usize {
+        0
+    }
+
+    #[inline]
+    fn holds_at(self, period: ScreenPeriod, bar: usize, value: impl Fn(usize, BarField) -> u128) -> bool {
+        within(Exact::new(false, value(bar, self.field), stored_exponent(period, self.field)), self.min, self.max, 1)
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(super) struct ChangeRule {
+    pub(super) back: u32,
+    pub(super) min_pct: Option<Decimal>,
+    pub(super) max_pct: Option<Decimal>,
+}
+
+impl JudgesBar for ChangeRule {
+    fn bars_before(self) -> usize {
+        self.back as usize
+    }
+
+    #[inline]
+    fn holds_at(self, _: ScreenPeriod, bar: usize, value: impl Fn(usize, BarField) -> u128) -> bool {
+        let Some(against) = bar.checked_sub(self.bars_before()) else { return false };
+        let (from, to) = (value(against, BarField::Close), value(bar, BarField::Close));
+        within(Exact::new(to < from, to.abs_diff(from) * 100, 0), self.min_pct, self.max_pct, from)
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(super) struct VolumePercentRule {
+    pub(super) min_pct: Decimal,
+}
+
+impl JudgesBar for VolumePercentRule {
+    fn bars_before(self) -> usize {
+        1
+    }
+
+    #[inline]
+    fn holds_at(self, _: ScreenPeriod, bar: usize, value: impl Fn(usize, BarField) -> u128) -> bool {
+        let Some(against) = bar.checked_sub(1) else { return false };
+        let prev = value(against, BarField::Volume);
+        prev > 0 && Exact::new(false, value(bar, BarField::Volume), 2) >= self.min_pct.times(prev)
+    }
+}
+
+impl JudgesBar for PriceCompareRule {
+    fn bars_before(self) -> usize {
+        self.back as usize
+    }
+
+    #[inline]
+    fn holds_at(self, _: ScreenPeriod, bar: usize, value: impl Fn(usize, BarField) -> u128) -> bool {
+        bar.checked_sub(self.bars_before()).is_some_and(|against| self.test.holds(value(bar, self.left), value(against, self.right)))
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(super) enum BarRule {
+    ValueRange(ValueRangeRule),
+    Change(ChangeRule),
+    VolumePercent(VolumePercentRule),
+    PriceCompare(PriceCompareRule),
+}
+
+impl JudgesBar for BarRule {
+    fn bars_before(self) -> usize {
+        match self {
+            BarRule::ValueRange(rule) => rule.bars_before(),
+            BarRule::Change(rule) => rule.bars_before(),
+            BarRule::VolumePercent(rule) => rule.bars_before(),
+            BarRule::PriceCompare(rule) => rule.bars_before(),
+        }
+    }
+
+    #[inline]
+    fn holds_at(self, period: ScreenPeriod, bar: usize, value: impl Fn(usize, BarField) -> u128) -> bool {
+        match self {
+            BarRule::ValueRange(rule) => rule.holds_at(period, bar, value),
+            BarRule::Change(rule) => rule.holds_at(period, bar, value),
+            BarRule::VolumePercent(rule) => rule.holds_at(period, bar, value),
+            BarRule::PriceCompare(rule) => rule.holds_at(period, bar, value),
+        }
     }
 }
 
 #[derive(Debug, Clone)]
 pub(super) enum Kind {
     NewExtreme { extreme: Extreme, field: BarField, n: u32 },
-    ValueRange { field: BarField, min: Option<Decimal>, max: Option<Decimal> },
-    Change { back: u32, min_pct: Option<Decimal>, max_pct: Option<Decimal> },
     NearExtreme { extreme: Extreme, n: u32, within_pct: Decimal },
     Surge { field: BarField, n: u32, times: Decimal },
-    VolumePercent { min_pct: Decimal },
     VolumePivotBreakout(PivotBreakoutOptions),
     Indicator(Indicator),
-    PriceCompare(PriceCompareRule),
+    Bar(BarRule),
     QuoteWall {
         side: QuoteWallSide,
         basis: QuoteWallBasis,
@@ -146,11 +238,8 @@ impl Kind {
     fn needed_bars(&self) -> i64 {
         match *self {
             Kind::NewExtreme { n, .. } | Kind::NearExtreme { n, .. } => i64::from(n),
-            Kind::ValueRange { .. } => 1,
-            Kind::Change { back, .. } => i64::from(back) + 1,
-            Kind::PriceCompare(rule) => i64::from(rule.back) + 1,
+            Kind::Bar(rule) => rule.bars_before() as i64 + 1,
             Kind::Surge { n, .. } => i64::from(n) + 1,
-            Kind::VolumePercent { .. } => 2,
             Kind::VolumePivotBreakout(options) => i64::from(options.n) + i64::from(options.streak.unwrap_or(1)),
             Kind::Indicator(ref indicator) => indicator.needed_bars(),
             Kind::QuoteWall { basis, .. } => match basis {
@@ -168,11 +257,11 @@ impl Kind {
     #[cfg(test)]
     pub(super) fn columns(&self) -> Vec<BarField> {
         match *self {
-            Kind::NewExtreme { field, .. } | Kind::ValueRange { field, .. } | Kind::Surge { field, .. } => vec![field],
-            Kind::Change { .. } => vec![BarField::Close],
-            Kind::PriceCompare(rule) => vec![rule.left, rule.right],
+            Kind::NewExtreme { field, .. } | Kind::Bar(BarRule::ValueRange(ValueRangeRule { field, .. })) | Kind::Surge { field, .. } => vec![field],
+            Kind::Bar(BarRule::Change(_)) => vec![BarField::Close],
+            Kind::Bar(BarRule::PriceCompare(rule)) => vec![rule.left, rule.right],
             Kind::NearExtreme { extreme, .. } => vec![extreme_field(extreme), BarField::Close],
-            Kind::VolumePercent { .. } => vec![BarField::Volume],
+            Kind::Bar(BarRule::VolumePercent(_)) => vec![BarField::Volume],
             Kind::VolumePivotBreakout(_) => vec![BarField::Volume, BarField::High, BarField::Close],
             Kind::Indicator(ref indicator) => indicator.columns(),
             Kind::QuoteWall { .. } => vec![BarField::Open, BarField::High, BarField::Low],
@@ -205,11 +294,11 @@ impl Line {
                 let best = window_extremes(values, n as usize, recent, extreme);
                 (recent..cells.len()).zip(best).filter(|&(i, best)| values[i] == best && full_window(i, n)).map(|(i, _)| i).next_back()
             }
-            Kind::ValueRange { field, min, max } => {
+            Kind::Bar(BarRule::ValueRange(ValueRangeRule { field, min, max })) => {
                 let values = &series.column(field)[..end];
                 (recent..cells.len()).rev().find(|&i| within(Exact::new(false, values[i], stored_exponent(self.period, field)), min, max, 1))
             }
-            Kind::Change { back, min_pct, max_pct } => {
+            Kind::Bar(BarRule::Change(ChangeRule { back, min_pct, max_pct })) => {
                 let close = &series.column(BarField::Close)[..end];
                 let back = back as usize;
                 (recent.max(back)..cells.len()).rev().find(|&i| {
@@ -223,7 +312,7 @@ impl Line {
                 (recent..cells.len()).zip(best).filter(|&(i, best)| near(extreme, close[i], best, within_pct) && full_window(i, n)).map(|(i, _)| i).next_back()
             }
             Kind::Surge { field, n, times } => last_surge(&series.column(field)[..end], n as usize, recent, times),
-            Kind::VolumePercent { min_pct } => {
+            Kind::Bar(BarRule::VolumePercent(VolumePercentRule { min_pct })) => {
                 let volume = &series.column(BarField::Volume)[..end];
                 (recent.max(1)..cells.len()).rev().find(|&i| {
                     let prev = volume[i - 1];
@@ -242,7 +331,7 @@ impl Line {
                 })
             }
             Kind::Indicator(ref indicator) => indicator.last_candidate(series, recent, end),
-            Kind::PriceCompare(rule) => (recent..end).rev().find(|&i| rule.holds_at(i, |j, field| series.column(field)[j])),
+            Kind::Bar(BarRule::PriceCompare(rule)) => (recent..end).rev().find(|&i| rule.holds_at(self.period, i, |j, field| series.column(field)[j])),
             Kind::QuoteWall { side, basis, test, min_wall_won } => {
                 let open = &series.column(BarField::Open)[..end];
                 let high = &series.column(BarField::High)[..end];
@@ -470,7 +559,7 @@ mod tests {
 
     #[test]
     fn zero_and_one_follow_new_bars_but_same_bar_updates_keep_positions() {
-        let line = Line { period: ScreenPeriod::Day, recent_bars: RecentBars::try_from(2).unwrap(), kind: Kind::ValueRange { field: BarField::Close, min: Decimal::of(9.0), max: Decimal::of(9.0) } };
+        let line = Line { period: ScreenPeriod::Day, recent_bars: RecentBars::try_from(2).unwrap(), kind: Kind::Bar(BarRule::ValueRange(ValueRangeRule { field: BarField::Close, min: Decimal::of(9.0), max: Decimal::of(9.0) })) };
         let mut prices: Vec<u128> = (1..=10).collect();
         assert_eq!(line.last_candidate(&series(&prices)), Some(80));
         prices[9] = 99;
@@ -489,7 +578,7 @@ mod tests {
     }
 
     fn volume_percent_line(recent_bars: u64, min_pct: f64) -> Line {
-        Line { period: ScreenPeriod::Day, recent_bars: RecentBars::try_from(recent_bars).unwrap(), kind: Kind::VolumePercent { min_pct: Decimal::of(min_pct).unwrap() } }
+        Line { period: ScreenPeriod::Day, recent_bars: RecentBars::try_from(recent_bars).unwrap(), kind: Kind::Bar(BarRule::VolumePercent(VolumePercentRule { min_pct: Decimal::of(min_pct).unwrap() })) }
     }
 
     #[test]
@@ -766,7 +855,7 @@ mod tests {
         let minute_line = Line {
             period: ScreenPeriod::M1,
             recent_bars: RecentBars::try_from(1).unwrap(),
-            kind: Kind::ValueRange { field: BarField::TradedValue, min: Decimal::of(1_000_000.0), max: None },
+            kind: Kind::Bar(BarRule::ValueRange(ValueRangeRule { field: BarField::TradedValue, min: Decimal::of(1_000_000.0), max: None })),
         };
         assert_eq!(minute_line.last_candidate(&minute_series), Some(200));
 
@@ -776,7 +865,7 @@ mod tests {
         let daily_line = Line {
             period: ScreenPeriod::Day,
             recent_bars: RecentBars::try_from(1).unwrap(),
-            kind: Kind::ValueRange { field: BarField::TradedValue, min: Decimal::of(1_500_000.0), max: None },
+            kind: Kind::Bar(BarRule::ValueRange(ValueRangeRule { field: BarField::TradedValue, min: Decimal::of(1_500_000.0), max: None })),
         };
         assert_eq!(daily_line.last_candidate(&daily_series), Some(2));
     }

@@ -1227,7 +1227,7 @@ mod tests {
     use crate::kiwoom::wire::{MillionWon, ScreenerListing};
     use crate::screener::exact::Decimal;
     use crate::screener::indicator::Indicator;
-    use crate::screener::line::{Kind, PivotBreakoutOptions, PriceCompareRule, PriceTest};
+    use crate::screener::line::{BarRule, ChangeRule, Kind, PivotBreakoutOptions, PriceCompareRule, PriceTest, ValueRangeRule, VolumePercentRule};
     use crate::screener::minute::{ClosedPeriodEdition, ClosedStockBars, MemoryClosedProvider, QuoteColumnNeeds};
     use crate::screener::quote::{QuoteRatioRule, QuoteRatioSpec};
     use crate::screener::store::{DayBar, Write};
@@ -1345,17 +1345,17 @@ mod tests {
             line(Kind::NearExtreme { extreme: Extreme::High, n: 1, within_pct: dec(5.0) }),
             line(Kind::NearExtreme { extreme: Extreme::High, n: 12, within_pct: dec(15.0) }),
             line(Kind::NearExtreme { extreme: Extreme::Low, n: 8, within_pct: dec(10.0) }),
-            line(Kind::ValueRange { field: BarField::Close, min: Some(dec(1_000.0)), max: Some(dec(5_000.0)) }),
-            line(Kind::ValueRange { field: BarField::TradedValue, min: Some(dec(1_000_000.0)), max: None }),
-            line(Kind::Change { back: 1, min_pct: Some(dec(-2.0)), max_pct: Some(dec(5.0)) }),
-            line(Kind::Change { back: 5, min_pct: Some(dec(1.0)), max_pct: None }),
+            line(Kind::Bar(BarRule::ValueRange(ValueRangeRule { field: BarField::Close, min: Some(dec(1_000.0)), max: Some(dec(5_000.0)) }))),
+            line(Kind::Bar(BarRule::ValueRange(ValueRangeRule { field: BarField::TradedValue, min: Some(dec(1_000_000.0)), max: None }))),
+            line(Kind::Bar(BarRule::Change(ChangeRule { back: 1, min_pct: Some(dec(-2.0)), max_pct: Some(dec(5.0)) }))),
+            line(Kind::Bar(BarRule::Change(ChangeRule { back: 5, min_pct: Some(dec(1.0)), max_pct: None }))),
             line(Kind::Surge { field: BarField::Volume, n: 5, times: dec(1.5) }),
             line(Kind::Surge { field: BarField::TradedValue, n: 3, times: dec(1.2) }),
-            line(Kind::VolumePercent { min_pct: dec(120.0) }),
-            line(Kind::PriceCompare(PriceCompareRule { left: BarField::Close, right: BarField::Open, back: 0, test: PriceTest::Above })),
-            line(Kind::PriceCompare(PriceCompareRule { left: BarField::Open, right: BarField::Close, back: 1, test: PriceTest::AboveBy(dec(0.5)) })),
-            line(Kind::PriceCompare(PriceCompareRule { left: BarField::Close, right: BarField::High, back: 3, test: PriceTest::Above })),
-            line(Kind::PriceCompare(PriceCompareRule { left: BarField::Low, right: BarField::Low, back: 12, test: PriceTest::BelowBy(dec(1.0)) })),
+            line(Kind::Bar(BarRule::VolumePercent(VolumePercentRule { min_pct: dec(120.0) }))),
+            line(Kind::Bar(BarRule::PriceCompare(PriceCompareRule { left: BarField::Close, right: BarField::Open, back: 0, test: PriceTest::Above }))),
+            line(Kind::Bar(BarRule::PriceCompare(PriceCompareRule { left: BarField::Open, right: BarField::Close, back: 1, test: PriceTest::AboveBy(dec(0.5)) }))),
+            line(Kind::Bar(BarRule::PriceCompare(PriceCompareRule { left: BarField::Close, right: BarField::High, back: 3, test: PriceTest::Above }))),
+            line(Kind::Bar(BarRule::PriceCompare(PriceCompareRule { left: BarField::Low, right: BarField::Low, back: 12, test: PriceTest::BelowBy(dec(1.0)) }))),
             line(Kind::VolumePivotBreakout(PivotBreakoutOptions {
                 n: 1,
                 streak: None,
