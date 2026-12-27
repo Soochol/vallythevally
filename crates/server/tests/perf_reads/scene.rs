@@ -1,0 +1,57 @@
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+
+use crate::common::ScriptedTransport;
+use crate::table::Read;
+use crate::{collected, collector, documents, intraday, logos, market};
+
+pub struct Launch {
+    pub transport: ScriptedTransport,
+    pub run_dir: PathBuf,
+    pub overrides: Vec<(&'static str, OsString)>,
+    pub ready: Vec<Arc<AtomicBool>>,
+}
+
+pub struct Scene {
+    pub build: fn(&Path),
+    pub arm: fn(&Path, &Read, &mut Launch),
+}
+
+pub const SCENES: &[Scene] = &[
+    Scene { build: market::build, arm: market::arm },
+    Scene { build: documents::build, arm: documents::arm },
+    Scene { build: intraday::build, arm: intraday::arm },
+    Scene { build: logos::build, arm: logos::arm },
+    Scene { build: collected::build, arm: collected::arm },
+    Scene { build: collector::build, arm: collector::arm },
+];
+
+pub fn seeded() -> PathBuf {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/perf-reads");
+    let fingerprint = fingerprint_of_this_executable();
+    let dir = root.join(&fingerprint);
+    if !dir.is_dir() {
+        let building = root.join(format!("{fingerprint}.building"));
+        let _ = std::fs::remove_dir_all(&building);
+        std::fs::create_dir_all(&building).unwrap();
+        for scene in SCENES {
+            (scene.build)(&building);
+        }
+        std::fs::rename(&building, &dir).unwrap();
+    }
+    for entry in std::fs::read_dir(&root).unwrap() {
+        let entry = entry.unwrap();
+        if entry.file_name() != fingerprint.as_str() {
+            std::fs::remove_dir_all(entry.path()).unwrap();
+        }
+    }
+    dir.canonicalize().unwrap()
+}
+
+fn fingerprint_of_this_executable() -> String {
+    let metadata = std::fs::metadata(std::env::current_exe().unwrap()).unwrap();
+    let modified = metadata.modified().unwrap().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    format!("{:x}-{modified:x}", metadata.len())
+}

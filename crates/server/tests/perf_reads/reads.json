@@ -1,0 +1,480 @@
+{
+  "reads": {
+    "symbols": {
+      "route": "/api/symbols",
+      "label": "종목 검색",
+      "request": "/api/symbols?q=%EA%B0%80%EC%83%81",
+      "data": "/0"
+    },
+    "symbol": {
+      "route": "/api/symbols/{code}",
+      "label": "종목 하나",
+      "request": "/api/symbols/005930",
+      "data": "/name"
+    },
+    "bars-minute": {
+      "route": "/api/bars",
+      "label": "분봉",
+      "request": "/api/bars?symbol=005930&venue=combined&period=1m&limit=500",
+      "data": "/bars"
+    },
+    "bars-daily": {
+      "route": "/api/bars",
+      "label": "일봉",
+      "request": "/api/bars?symbol=005930&venue=combined&period=D&limit=500",
+      "data": "/bars"
+    },
+    "bars-jump": {
+      "route": "/api/bars/jump",
+      "label": "지난 날짜 분봉",
+      "request": "/api/bars/jump?symbol=005930&venue=combined&period=1m&date=2026-11-04&limit=500",
+      "data": "/bars"
+    },
+    "quotes": {
+      "route": "/api/quotes",
+      "label": "시세 100종목",
+      "request": "/api/quotes?venue=combined&symbols={codes:100}",
+      "data": "/99"
+    },
+    "fundamentals": {
+      "route": "/api/symbols/{code}/fundamentals",
+      "label": "종목 기본 정보",
+      "request": "/api/symbols/005930/fundamentals",
+      "data": "/symbol"
+    },
+    "day-summary": {
+      "route": "/api/symbols/{code}/day-summary",
+      "label": "당일 요약",
+      "request": "/api/symbols/005930/day-summary?venue=combined",
+      "data": "/symbol"
+    },
+    "krx-close": {
+      "route": "/api/symbols/{code}/krx-close",
+      "label": "KRX 종가",
+      "request": "/api/symbols/005930/krx-close",
+      "data": "/price"
+    },
+    "symbol-logos": {
+      "route": "/api/symbol-logos",
+      "label": "종목 로고 100개",
+      "request": "/api/symbol-logos?symbols={codes:100}",
+      "data": "/99"
+    },
+    "server-mode": {
+      "route": "/api/server-mode",
+      "label": "서버 상태",
+      "request": "/api/server-mode",
+      "data": "/mode"
+    },
+    "screener-status": {
+      "route": "/api/screener/status",
+      "label": "스크리너 저장 상태",
+      "request": "/api/screener/status",
+      "data": "/lastDay"
+    },
+    "screener-run": {
+      "route": "/api/screener/run",
+      "label": "조건 검색",
+      "request": "/api/screener/run",
+      "body": {
+        "id": "S1",
+        "name": "신고가 거래대금",
+        "markets": [],
+        "exclude": [],
+        "conditions": [
+          {
+            "kind": "new_high",
+            "period": "D",
+            "field": "high",
+            "n": 20,
+            "recentBars": 1
+          },
+          {
+            "kind": "value_range",
+            "period": "D",
+            "recentBars": 1,
+            "field": "traded_value",
+            "min": 1000000000,
+            "max": null
+          }
+        ]
+      },
+      "data": "/rows",
+      "scansMarket": true
+    },
+    "screener-live": {
+      "route": "/api/screener/live",
+      "label": "조건 검색 자동 갱신",
+      "request": "/api/screener/live",
+      "body": {
+        "screen": {
+          "id": "S1",
+          "name": "신고가 거래대금",
+          "markets": [],
+          "exclude": [],
+          "conditions": [
+            {
+              "kind": "new_high",
+              "period": "D",
+              "field": "high",
+              "n": 20,
+              "recentBars": 1
+            },
+            {
+              "kind": "value_range",
+              "period": "D",
+              "recentBars": 1,
+              "field": "traded_value",
+              "min": 1000000000,
+              "max": null
+            }
+          ]
+        },
+        "known": null
+      },
+      "data": "/result/rows",
+      "scansMarket": true
+    },
+    "screener-history": {
+      "route": "/api/screener/history",
+      "label": "지난 날짜 조건 검색",
+      "request": "/api/screener/history",
+      "body": {
+        "screen": {
+          "id": "S1",
+          "name": "신고가 거래대금",
+          "markets": [],
+          "exclude": [],
+          "conditions": [
+            {
+              "kind": "new_high",
+              "period": "D",
+              "field": "high",
+              "n": 20,
+              "recentBars": 1
+            },
+            {
+              "kind": "value_range",
+              "period": "D",
+              "recentBars": 1,
+              "field": "traded_value",
+              "min": 1000000000,
+              "max": null
+            }
+          ]
+        },
+        "from": "2025-11-06",
+        "to": "2026-11-06"
+      },
+      "data": "/rows",
+      "scansMarket": true
+    },
+    "backtest-run": {
+      "route": "/api/backtest/run",
+      "label": "백테스트 실행",
+      "request": "/api/backtest/run",
+      "body": {
+        "source": "strategy(\"이동평균 교차\", capital=100000000)\nfast = param(5, 3, 20, step=1, label=\"짧은 기간\")\nslow = param(20, 10, 60, step=10, label=\"긴 기간\")\nbuy(when=cross_up(sma(close, fast), sma(close, slow)), rank=roc(close, 20), max_positions=5)\nsell(when=cross_down(sma(close, fast), sma(close, slow)))\nstop_loss(8)\n"
+      },
+      "data": "/result/trades",
+      "scansMarket": true
+    },
+    "backtest-verdict": {
+      "route": "/api/backtest/verdict",
+      "label": "백테스트 판정",
+      "request": "/api/backtest/verdict",
+      "body": {
+        "source": "strategy(\"이동평균 교차\", capital=100000000)\nfast = param(5, 3, 20, step=1, label=\"짧은 기간\")\nslow = param(20, 10, 60, step=10, label=\"긴 기간\")\nbuy(when=cross_up(sma(close, fast), sma(close, slow)), rank=roc(close, 20), max_positions=5)\nsell(when=cross_down(sma(close, fast), sma(close, slow)))\nstop_loss(8)\n"
+      },
+      "data": "/neighbors",
+      "scansMarket": true
+    },
+    "backtest-candidates": {
+      "route": "/api/backtest/candidates",
+      "label": "백테스트 오늘 후보",
+      "request": "/api/backtest/candidates",
+      "body": {
+        "source": "strategy(\"이동평균 교차\", capital=100000000)\nfast = param(5, 3, 20, step=1, label=\"짧은 기간\")\nslow = param(20, 10, 60, step=10, label=\"긴 기간\")\nbuy(when=cross_up(sma(close, fast), sma(close, slow)), rank=roc(close, 20), max_positions=5)\nsell(when=cross_down(sma(close, fast), sma(close, slow)))\nstop_loss(8)\n"
+      },
+      "data": "/candidates",
+      "scansMarket": true
+    },
+    "backtest-timing": {
+      "route": "/api/backtest/timing",
+      "label": "백테스트 사는 때·파는 때",
+      "request": "/api/backtest/timing",
+      "body": {
+        "source": "strategy(\"이동평균 교차\", capital=100000000)\nfast = param(5, 3, 20, step=1, label=\"짧은 기간\")\nslow = param(20, 10, 60, step=10, label=\"긴 기간\")\nbuy(when=cross_up(sma(close, fast), sma(close, slow)), rank=roc(close, 20), max_positions=5)\nsell(when=cross_down(sma(close, fast), sma(close, slow)))\nstop_loss(8)\ntime_stop(4)\n"
+      },
+      "data": "/cells",
+      "scansMarket": true
+    },
+    "backtest-trace": {
+      "route": "/api/backtest/trace",
+      "label": "백테스트 종목 하나 따라가기",
+      "request": "/api/backtest/trace",
+      "body": {
+        "source": "strategy(\"이동평균 교차\", capital=100000000)\nfast = param(5, 3, 20, step=1, label=\"짧은 기간\")\nslow = param(20, 10, 60, step=10, label=\"긴 기간\")\nbuy(when=cross_up(sma(close, fast), sma(close, slow)), rank=roc(close, 20), max_positions=5)\nsell(when=cross_down(sma(close, fast), sma(close, slow)))\nstop_loss(8)\n",
+        "code": "005930"
+      },
+      "data": "/bars"
+    },
+    "backtest-from-screen": {
+      "route": "/api/backtest/from-screen",
+      "label": "조건식을 전략 코드로",
+      "request": "/api/backtest/from-screen",
+      "body": {
+        "id": "S1",
+        "name": "신고가 거래대금",
+        "markets": [],
+        "exclude": [],
+        "conditions": [
+          {
+            "kind": "new_high",
+            "period": "D",
+            "field": "high",
+            "n": 20,
+            "recentBars": 1
+          },
+          {
+            "kind": "value_range",
+            "period": "D",
+            "recentBars": 1,
+            "field": "traded_value",
+            "min": 1000000000,
+            "max": null
+          }
+        ]
+      },
+      "data": "/source"
+    },
+    "backtest-sweep": {
+      "route": "/api/backtest/sweep",
+      "label": "백테스트 값 훑기",
+      "request": "/api/backtest/sweep",
+      "body": {
+        "source": "strategy(\"이동평균 교차\", capital=100000000)\nfast = param(5, 3, 20, step=1, label=\"짧은 기간\")\nslow = param(20, 10, 60, step=10, label=\"긴 기간\")\nbuy(when=cross_up(sma(close, fast), sma(close, slow)), rank=roc(close, 20), max_positions=5)\nsell(when=cross_down(sma(close, fast), sma(close, slow)))\nstop_loss(8)\n",
+        "x": 0
+      },
+      "data": "/1/metrics",
+      "scansMarket": true
+    },
+    "backtest-vi": {
+      "route": "/api/backtest/vi",
+      "label": "백테스트 VI 기록 1년",
+      "request": "/api/backtest/vi?code=005930&from=2025-11-07&to=2026-11-07",
+      "data": "/days"
+    },
+    "patterns-similar": {
+      "route": "/api/patterns/similar",
+      "label": "유사 패턴 찾기",
+      "request": "/api/patterns/similar",
+      "body": {
+        "ref": {
+          "kind": "bars",
+          "code": "005930",
+          "start": "2026-10-26",
+          "end": "2026-11-06"
+        },
+        "minScore": 0
+      },
+      "data": "/matches",
+      "scansMarket": true
+    },
+    "rankings": {
+      "route": "/api/rankings",
+      "label": "거래대금 순위",
+      "request": "/api/rankings",
+      "body": {
+        "ranking": {
+          "kind": "tradeAmount",
+          "market": "all",
+          "venue": "combined",
+          "excludes": {
+            "etfEtn": false,
+            "preferred": false
+          },
+          "excludeManaged": false
+        },
+        "pages": 1,
+        "trigger": "user"
+      },
+      "data": "/rows"
+    },
+    "drawings": {
+      "route": "/api/drawings",
+      "label": "드로잉 목록",
+      "request": "/api/drawings?symbol=005930",
+      "data": "/0"
+    },
+    "watchlists": {
+      "route": "/api/watchlists",
+      "label": "관심종목",
+      "request": "/api/watchlists",
+      "data": "/lists"
+    },
+    "screens": {
+      "route": "/api/screens",
+      "label": "저장한 조건식",
+      "request": "/api/screens",
+      "data": "/screens"
+    },
+    "heatmap-themes": {
+      "route": "/api/heatmap/themes",
+      "label": "내 히트맵 테마",
+      "request": "/api/heatmap/themes",
+      "data": "/themes"
+    },
+    "layouts": {
+      "route": "/api/layouts",
+      "label": "레이아웃 목록",
+      "request": "/api/layouts",
+      "data": "/0"
+    },
+    "layout": {
+      "route": "/api/layouts/{id}",
+      "label": "레이아웃 하나",
+      "request": "/api/layouts/L1",
+      "data": "/windows"
+    },
+    "ui-state": {
+      "route": "/api/ui-state",
+      "label": "화면 상태",
+      "request": "/api/ui-state",
+      "data": "/lastLayoutId"
+    },
+    "strategies": {
+      "route": "/api/strategies",
+      "label": "전략 목록",
+      "request": "/api/strategies",
+      "data": "/0"
+    },
+    "strategy": {
+      "route": "/api/strategies/{id}",
+      "label": "전략 하나",
+      "request": "/api/strategies/ST1",
+      "data": "/source"
+    },
+    "custom-indicators": {
+      "route": "/api/setup/custom-indicators",
+      "label": "내 지표 목록",
+      "request": "/api/setup/custom-indicators",
+      "data": "/0"
+    },
+    "custom-indicator": {
+      "route": "/api/setup/custom-indicators/{id}",
+      "label": "내 지표 하나",
+      "request": "/api/setup/custom-indicators/CI1",
+      "data": "/source"
+    },
+    "similar-patterns": {
+      "route": "/api/setup/similar-patterns",
+      "label": "저장한 패턴 목록",
+      "request": "/api/setup/similar-patterns",
+      "data": "/0"
+    },
+    "similar-pattern": {
+      "route": "/api/setup/similar-patterns/{id}",
+      "label": "저장한 패턴 하나",
+      "request": "/api/setup/similar-patterns/SP1",
+      "data": "/ref"
+    },
+    "setup-export": {
+      "route": "/api/setup/export",
+      "label": "설정 내보내기",
+      "request": "/api/setup/export",
+      "data": "/documents"
+    },
+    "system-kiwoom": {
+      "route": "/api/system/kiwoom",
+      "label": "키움 연결 상태",
+      "request": "/api/system/kiwoom",
+      "data": "/state"
+    },
+    "market-source": {
+      "route": "/api/system/market-source",
+      "label": "시세 공급원",
+      "request": "/api/system/market-source",
+      "data": "/broker"
+    },
+    "kiwoom-usage": {
+      "route": "/api/system/kiwoom/usage",
+      "label": "키움 요청 사용량",
+      "request": "/api/system/kiwoom/usage",
+      "data": ""
+    },
+    "kiwoom-keys": {
+      "route": "/api/system/kiwoom/keys",
+      "label": "등록한 키 목록",
+      "request": "/api/system/kiwoom/keys",
+      "data": "/keys"
+    },
+    "kiwoom-health": {
+      "route": "/api/system/kiwoom/health",
+      "label": "키움 요청 상태",
+      "request": "/api/system/kiwoom/health",
+      "data": ""
+    },
+    "system-settings": {
+      "route": "/api/system/settings",
+      "label": "시스템 설정",
+      "request": "/api/system/settings",
+      "data": ""
+    },
+    "script-assist": {
+      "route": "/api/script/assist",
+      "label": "코드 도움 상태",
+      "request": "/api/script/assist",
+      "data": "/availability"
+    },
+    "collector-access": {
+      "route": "/api/collector/access",
+      "label": "감독 화면 접근",
+      "request": "/api/collector/access",
+      "data": "/access"
+    },
+    "collector-status": {
+      "route": "/api/collector/status",
+      "label": "감독 상태",
+      "request": "/api/collector/status",
+      "data": "/status"
+    },
+    "collector-coverage": {
+      "route": "/api/collector/coverage",
+      "label": "시세 받은 범위",
+      "request": "/api/collector/coverage",
+      "data": ""
+    },
+    "collector-disk": {
+      "route": "/api/collector/disk",
+      "label": "저장 공간",
+      "request": "/api/collector/disk",
+      "data": ""
+    }
+  },
+  "excluded": {
+    "/api": "어떤 조회에도 맞지 않는 주소를 '없는 경로'로 답하는 자리",
+    "/api/{*rest}": "어떤 조회에도 맞지 않는 주소를 '없는 경로'로 답하는 자리",
+    "/api/ws": "연결을 유지하며 실시간 값을 보내는 경로라 응답 하나가 없다",
+    "/api/screener/update": "일봉 업데이트를 시작하는 명령(POST)",
+    "/api/screener/update/cancel": "일봉 업데이트를 멈추는 명령(POST)",
+    "/api/drawings/{id}": "드로잉 저장·삭제만 한다(PUT, DELETE)",
+    "/api/setup/import": "설정 묶음을 저장한다(PUT)",
+    "/api/system/kiwoom/connect": "키움에 연결하는 명령(POST)",
+    "/api/system/kiwoom/disconnect": "키움 연결을 끊는 명령(POST)",
+    "/api/system/kiwoom/ip-check": "바깥 주소 확인을 실행하는 명령(POST)",
+    "/api/system/kiwoom/key": "키 저장·삭제만 한다(PUT, DELETE)",
+    "/api/system/kiwoom/keys/{id}": "키 삭제만 한다(DELETE)",
+    "/api/system/kiwoom/keys/{id}/account": "한투 계좌 정보를 저장한다(PUT)",
+    "/api/system/kiwoom/keys/{id}/alias": "키 별명을 저장한다(PUT)",
+    "/api/system/kiwoom/keys/{id}/connect": "키 하나를 연결하는 명령(POST)",
+    "/api/system/kiwoom/keys/{id}/disabled": "키 사용 여부를 저장한다(PUT)",
+    "/api/system/kiwoom/keys/{id}/disconnect": "키 하나를 끊는 명령(POST)",
+    "/api/system/kiwoom/keys/{id}/key": "키 값을 바꿔 저장한다(PUT)",
+    "/api/system/kiwoom/paths/reset": "막힌 요청 경로를 푸는 명령(POST)",
+    "/api/system/kiwoom/recheck-token-file": "토큰 파일을 다시 읽는 명령(POST)",
+    "/api/system/kiwoom/registered-ip": "등록 주소를 저장한다(PUT)",
+    "/api/system/kiwoom/saved-only": "저장 자료만 쓰기를 켜고 끄는 명령(POST, DELETE)",
+    "/api/system/realtime/restart": "실시간 수신을 다시 시작하는 명령(POST)"
+  }
+}
