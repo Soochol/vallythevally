@@ -291,6 +291,30 @@ class CommandTests(unittest.TestCase):
             arms = perf.compare_probe(perf.SERVER_READS, [kept, lost], "old", "new")
         self.assertEqual({item: list(map(len, values)) for item, values in arms.items()}, {kept: [perf.OPTIMIZED_ALTERNATING_ROUNDS] * 4})
 
+    def judged_reads(self, *comparisons):
+        with patch.object(perf, "compare_probe", side_effect=comparisons) as compared:
+            return perf.judged(perf.SERVER_READS, ["sweep-read-symbol-first", "sweep-read-symbols-first"], "old", "new"), compared
+
+    def test_a_read_verdict_that_does_not_come_back_is_not_a_verdict(self):
+        chance, steady = "sweep-read-symbol-first", "sweep-read-symbols-first"
+        same, faster, slower = [[10] * 12] * 4, [[10] * 12, [8] * 12, [8] * 12, [10] * 12], [[8] * 12, [10] * 12, [10] * 12, [8] * 12]
+        for second in ({chance: same}, {chance: slower}, {}):
+            verdicts, compared = self.judged_reads({chance: faster, steady: same}, second)
+            self.assertEqual([verdicts[item].kind for item in (chance, steady)], ["차이를 확인하지 못함"] * 2)
+            self.assertEqual(compared.call_args.args[1], [chance])
+
+    def test_a_read_verdict_that_comes_back_stays_and_an_undecided_one_is_not_measured_again(self):
+        changed, steady = "sweep-read-symbol-first", "sweep-read-symbols-first"
+        same, slower = [[10] * 12] * 4, [[8] * 12, [10] * 12, [10] * 12, [8] * 12]
+        self.assertEqual(self.judged_reads({changed: slower, steady: same}, {changed: slower})[0][changed].kind, "느려짐")
+        self.assertEqual(self.judged_reads({changed: same, steady: same})[1].call_count, 1)
+
+    def test_the_other_items_are_compared_once_as_before(self):
+        journal = next(probe for probe in perf.PROBES if probe.items[0].id == "journal")
+        with patch.object(perf, "compare_probe", return_value={"journal": [[10] * 12, [8] * 12, [8] * 12, [10] * 12]}) as compared:
+            self.assertEqual(perf.judged(journal, ["journal"], "old", "new")["journal"].kind, "빨라짐")
+        compared.assert_called_once()
+
     def test_a_comparison_shows_its_verdicts_and_then_names_what_it_could_not_compare(self):
         verdict = perf.Verdict(10, 10, 0, 0.01, 0.5, "차이를 확인하지 못함")
         with patch.object(perf, "is_busy", return_value=False), patch.object(perf, "verdicts_between", return_value={"journal": verdict}), \

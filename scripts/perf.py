@@ -24,6 +24,7 @@ ROOT = Path(__file__).resolve().parent.parent
 MIN_CHANGE = 0.10
 MIN_AGREEMENT = 0.8
 MIN_HISTORY = 3
+UNDECIDED = "차이를 확인하지 못함"
 RECENT_RUNS = 10
 WOBBLE_FACTOR = 3
 BUSY_SHARE = 0.25
@@ -77,6 +78,7 @@ class Probe:
     spec: str | None = None
     keeps_partial: bool = False
     selection: str | None = None
+    confirms_verdicts: bool = False
 
 
 SCENE_LABELS = {"bars500": "봉 500개", "bars5000": "봉 5,000개", "windows8": "창 8개"}
@@ -180,7 +182,7 @@ def screen_probe(items, spec, keeps_partial=False):
 
 SCREEN = screen_probe(SCREEN_ITEMS, SCREEN_SPEC)
 SWEEP = screen_probe(tuple(item for items in SWEEP_ITEMS.values() for item in items), SWEEP_SPEC, keeps_partial=True)
-SERVER_READS = Probe(tuple(item for items in READ_ITEMS.values() for item in items), cargo_test("server", ("--test", "perf_reads"), "perf_reads"), read_server_reads, optimized=True, repeats=5, keeps_partial=True, selection="VALLY_PERF_READS")
+SERVER_READS = Probe(tuple(item for items in READ_ITEMS.values() for item in items), cargo_test("server", ("--test", "perf_reads"), "perf_reads"), read_server_reads, optimized=True, repeats=5, keeps_partial=True, selection="VALLY_PERF_READS", confirms_verdicts=True)
 PROBES = (
     SCREEN,
     SWEEP,
@@ -389,7 +391,7 @@ def judge(arms):
     noise = max(abs(median(one[index] / other[index] for index in range(rounds)) - 1) for one, other in ((first_before, second_before), (first_after, second_after)))
     agreement = sum(change * saved > 0 for change in changes) / rounds
     certain = abs(saved) >= MIN_CHANGE and abs(saved) > noise and agreement >= MIN_AGREEMENT
-    kind = ("빨라짐" if saved > 0 else "느려짐") if certain else "차이를 확인하지 못함"
+    kind = ("빨라짐" if saved > 0 else "느려짐") if certain else UNDECIDED
     return Verdict(median(before), median(after), saved, noise, agreement, kind)
 
 
@@ -490,6 +492,19 @@ def compare(before, after, items):
         raise ValueError(f"비교하지 못했습니다: {', '.join(lost)}")
 
 
+def judged(probe, items, before, after):
+    def compared(chosen):
+        arms = compare_screen(chosen, before, after, probe.spec) if probe.spec else compare_probe(probe, chosen, before, after)
+        return {item: judge(values) for item, values in arms.items()}
+
+    verdicts = compared(items)
+    decided = [item for item, verdict in verdicts.items() if verdict.kind != UNDECIDED]
+    if probe.confirms_verdicts and decided:
+        repeated = compared(decided)
+        verdicts.update({item: replace(verdicts[item], kind=UNDECIDED) for item in decided if item not in repeated or repeated[item].kind != verdicts[item].kind})
+    return verdicts
+
+
 def verdicts_between(before, after, items):
     commits = [git("rev-parse", "--verify", f"{name}^{{commit}}") for name in (before, after)]
     if commits[0] == commits[1]:
@@ -497,8 +512,7 @@ def verdicts_between(before, after, items):
     with checkout(commits[0]) as old, checkout(commits[1]) as new:
         verdicts = {}
         for probe, chosen in chosen_probes(items):
-            arms = compare_screen(chosen, old, new, probe.spec) if probe.spec else compare_probe(probe, chosen, old, new)
-            verdicts.update({item: judge(values) for item, values in arms.items()})
+            verdicts.update(judged(probe, chosen, old, new))
     return verdicts
 
 
