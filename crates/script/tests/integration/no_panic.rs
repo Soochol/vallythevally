@@ -13,11 +13,12 @@ impl Rng {
     }
 }
 
-const PIECES: [&str; 95] = [
+const PIECES: [&str; 104] = [
     "def", "return", "if", "else", "elif", "for", "in", "range", "while", "import", "and", "or", "not", "True", "False", "None", "lambda", "class", "param", "buy", "sell", "strategy", "plot", "stop_loss", "shift",
     "sma", "rsi", "highest", "close", "open", "high", "x", "f", "n", "__x", ".shift", ".mean", "(", ")", "[", "]", "{", "}", ",", ":", "=", "==", "+", "-", "*", "**", "/", "//", "%", "<", ">", "&", "|", "~", "@",
     "\n", "\n    ", "\n\t", " ", "#", "\"", "'", "\\", "1", "-1", "1e9", "가",
     "+=", "-=", "*=", "/=", "%=", ":=", "++", "--", ", ", "a, b", "macd", "bb", "stoch", "hl2", "ohlc4", "min", "max", "supertrend", "supertrend_up", "psar", "if close > open:\n    ", "else if", "x[1]",
+    "for bar in bars:\n    ", "bars", "bar", "na", "s = na\n", "s = 0\n", "s = s + 1", "defined", "tf",
 ];
 
 fn random_source(rng: &mut Rng) -> String {
@@ -56,7 +57,12 @@ fn random_text_never_panics() {
 
 #[test]
 fn mutated_valid_code_never_panics() {
-    let base = "n = param(60, 10, 180)\ndef breakout(length):\n    top = highest(high, length)\n    return close > shift(top, 1)\n\nbuy(when=breakout(n) and volume > 0, max_positions=10)\nsell(when=cross_down(close, sma(close, 5)))\nstop_loss(8)\n";
+    mutate("n = param(60, 10, 180)\ndef breakout(length):\n    top = highest(high, length)\n    return close > shift(top, 1)\n\nbuy(when=breakout(n) and volume > 0, max_positions=10)\nsell(when=cross_down(close, sma(close, 5)))\nstop_loss(8)\n");
+    mutate("n = param(3, 1, 9)\ndef held(x):\n    s = na\n    for bar in bars:\n        s = x if not defined(s) else s + (x - s) / n\n    return s\nup, floor_, turns = False, na, 0\nfor bar in bars:\n    if up or close > close[1]:\n        floor_ = min(floor_, close) if defined(floor_) else close\n        up, turns = not up, turns + 1\n    for i in range(2):\n        turns += i\nplot(held(close) + tf(\"1W\", held(close)), \"a\")\nplot(turns + floor_, \"b\")\n");
+}
+
+fn mutate(base: &str) {
+    assert!(script::compile_indicator(base).is_ok() || script::compile(base).is_ok(), "{base}");
     let chars: Vec<char> = base.chars().collect();
     let mut rng = Rng(0x2545_f491_4f6c_dd1d);
     for _ in 0..6_000 {
@@ -101,6 +107,10 @@ fn pathological_nesting_and_length_never_panic() {
         "    ".repeat(5_000) + "x",
         "\"".repeat(9_999),
         "\n".repeat(1_999),
+        "s = 0\nfor bar in bars:\n".to_string() + &"    s = s + 1\n".repeat(1_500),
+        (0..600).map(|i| format!("s{i} = 0\n")).collect::<String>() + "for bar in bars:\n" + &(0..600).map(|i| format!("    s{i} = s{} + s{i}\n", (i + 1) % 600)).collect::<String>() + "plot(s0, \"a\")\n",
+        "s = 0\nfor bar in bars:\n".to_string() + &(1..200).map(|depth| "    ".repeat(depth) + "if close > open:\n").collect::<String>() + &"    ".repeat(200) + "s += 1\n",
+        "for bar in bars:\n".repeat(2_000),
     ];
     for case in &cases {
         exercise(case);

@@ -272,11 +272,19 @@ fn the_values_of_lines_inside_the_loop_are_the_values_at_each_bar() {
 }
 
 #[test]
+fn formatting_keeps_the_loop() {
+    let written = "s=na\nfor  bar in bars :\n  s=close  if not defined( s ) else s\nplot(s,\"a\")\n";
+    assert_eq!(script::format(written).unwrap_or_else(|e| panic!("{}", render(&e))), "s = na\nfor bar in bars:\n    s = close if not defined(s) else s\nplot(s, \"a\")\n");
+}
+
+#[test]
 fn the_summary_says_what_is_carried_in_korean() {
     let indicator = drawn(&format!("{EXPONENTIAL}plot(평균, \"a\")\nplot(close + na, \"b\")\n"));
     let text: Vec<String> = script::summary::summarize_indicator(&indicator).into_iter().map(|line| line.text).collect();
     assert!(text.iter().any(|line| line.contains("봉마다 이어 계산한 값(처음 종가, 그다음 앞 봉 값 + ")), "{text:?}");
     assert!(text.iter().any(|line| line.contains("종가 + 값 없음")), "{text:?}");
+    let empty = script::summary::summarize_indicator(&drawn("s = na\nfor bar in bars:\n    s = close if close > open else s\nplot(s, \"a\")\n"));
+    assert!(empty.iter().any(|line| line.text.contains("(처음 값 없음, 그다음 ")), "{empty:?}");
 }
 
 #[test]

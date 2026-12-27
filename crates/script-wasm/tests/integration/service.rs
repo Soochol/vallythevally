@@ -117,6 +117,20 @@ fn completion_knows_the_names_every_kind_of_assignment_makes() {
 }
 
 #[test]
+fn completion_and_hover_offer_the_bar_loop_and_the_missing_value() {
+    let loop_line = ("for bar in bars:".to_string(), "keyword".to_string());
+    for prefix in ["f", "fo", "for"] {
+        assert!(completed("x = close\n", prefix).contains(&loop_line), "{prefix}");
+    }
+    assert!(completed("x = close\n", "n").contains(&("na".to_string(), "keyword".to_string())));
+    assert!(completed("na = 1\n", "n").iter().all(|(name, kind)| name != "na" || kind == "user_variable"));
+    for name in ["na", "bars"] {
+        assert_eq!(service::describe_indicator("x = close\n", name)["kind"], json!("keyword"), "{name}");
+        assert_eq!(service::describe("x = close\n", name)["name"], json!(name));
+    }
+}
+
+#[test]
 fn a_new_name_the_code_takes_over_is_not_explained_as_the_built_in() {
     for name in ["hl2", "hlc3", "ohlc4", "bb", "stoch"] {
         let taken = [format!("{name} = close\n"), format!("{name}, other = close, open\n"), format!("for {name} in range(2):\n    x = 1\n")];
