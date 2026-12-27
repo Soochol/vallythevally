@@ -189,19 +189,6 @@ describe("주식 현재가 변환", () => {
       high: 71_800,
       low: 70_100,
     });
-    expect(stockQuote("005930", sampleQuoteState({ price: 72_500, previousClose: 0, volume: 0, tradedWon: 0 }), "combined", 70_000)).toEqual({
-      symbol: "005930",
-      price: 72_500,
-      change: 2_500,
-      changeRate: (2_500 / 70_000) * 100,
-      volume: 0,
-      t: 1_795_000_005,
-      source: "realtime",
-      venue: "combined",
-      open: 70_200,
-      high: 71_800,
-      low: 70_100,
-    });
     const quote = stockQuote("005930", sampleQuoteState({ tradedWon: 0 }));
     expect(quote).not.toBeNull();
     expect("tradedMillionWon" in quote!).toBe(false);

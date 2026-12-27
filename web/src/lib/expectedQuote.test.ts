@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { Quote } from "../api/generated/Quote";
-import { type ExpectedQuoteContext, quoteAtExpected, shownPriceOf } from "./expectedQuote";
+import { type ExpectedQuoteContext, expectedPriceOf, keptPreviousClose, newerExpected, quoteAtExpected, shownPriceOf } from "./expectedQuote";
 
 const TODAY = "2026-11-27";
 const YESTERDAY = "2026-11-26";
@@ -150,5 +150,26 @@ describe("종목 줄에 보일 값", () => {
   test("시세가 없으면 저장된 값을 예상 표시 없이 쓰고 그것도 없으면 비운다", () => {
     expect(shownPriceOf(undefined, { price: 99_000, changeRate: -1 })).toEqual({ price: 99_000, changeRate: -1, expected: false });
     expect(shownPriceOf(null)).toEqual({ price: null, changeRate: null, expected: false });
+  });
+});
+
+describe("실시간 값 이어 받기", () => {
+  const closedAt = (clock: string, previousClose: number, date = TODAY) => ({ atMs: at(clock, date) * 1000, previousClose });
+
+  test("전일 종가가 빠진 값은 같은 날 받은 전일 종가를 이어 쓴다", () => {
+    expect(keptPreviousClose(closedAt("09:01:00", 0), closedAt("09:00:00", 35_000))).toBe(35_000);
+    expect(keptPreviousClose(closedAt("09:01:00", 34_000), closedAt("09:00:00", 35_000))).toBe(34_000);
+  });
+
+  test("날이 바뀌면 전날의 전일 종가를 이어 쓰지 않는다", () => {
+    expect(keptPreviousClose(closedAt("09:01:00", 0), closedAt("15:00:00", 35_000, YESTERDAY))).toBe(0);
+    expect(keptPreviousClose(closedAt("09:01:00", 0), null)).toBe(0);
+  });
+
+  test("가격이 없는 예상체결가는 버리고 더 이른 값은 받아 둔 값을 바꾸지 않는다", () => {
+    expect(expectedPriceOf({ atMs: 1_000, price: 0, previousClose: 100 })).toBeNull();
+    const known = expectedAt(200);
+    expect(newerExpected(expectedAt(199), known)).toBe(known);
+    expect(newerExpected(expectedAt(200, 1), known)).toEqual(expectedAt(200, 1));
   });
 });

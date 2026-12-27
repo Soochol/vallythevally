@@ -9,7 +9,7 @@ import type { Connection } from "../api/connection";
 import { QUOTE_TIER_PRIORITY } from "../feed/hub";
 import type { MarketSocketLike, QuoteEvent } from "../feed/marketSocket";
 import type { QuoteTier } from "../feed/protocol";
-import { type ExpectedPrice, isExpectedQuote, quoteAtExpected } from "../lib/expectedQuote";
+import { type ExpectedPrice, isExpectedQuote, newerExpected, quoteAtExpected } from "../lib/expectedQuote";
 import { kstDay } from "../lib/kst";
 import type { TradingHoursByDate } from "../lib/marketSession";
 import { isIndexCode } from "../lib/symbol";
@@ -527,8 +527,9 @@ export class QuoteBook {
       case "expected_price": {
         if (e.venue !== this.venue || !this.entries.has(e.symbol)) return;
         const known = this.expectedPrices.get(e.symbol);
-        if (known !== undefined && known.t > e.t) return;
-        this.expectedPrices.set(e.symbol, { price: e.price, previousClose: e.previousClose, t: e.t, stale: false });
+        const newer = newerExpected({ price: e.price, previousClose: e.previousClose, t: e.t }, known);
+        if (newer === known) return;
+        this.expectedPrices.set(e.symbol, { ...newer, stale: false });
         this.unsubscribeBoundary ??= subscribeMarketBoundary(() => {
           for (const code of this.expectedPrices.keys()) this.reshow(code);
         });
