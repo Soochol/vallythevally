@@ -961,18 +961,8 @@ async fn review2_failed_list_storage_preserves_verified_data_and_a_new_update_re
     assert_eq!(snapshot["collection"]["reports"],serde_json::to_value(&original.reports).unwrap());
     sqlx::query("DROP TRIGGER fail_list_storage").execute(&mut connection).await.unwrap();
     collector.start().await;
-    let mut repaired = false;
-    for _ in 0..300 {
-        let snapshot = collector.snapshot().await;
-        let collection: server::financials::model::Collection = serde_json::from_value(snapshot["collection"].clone()).unwrap();
-        if collection.reports["2015/11011"].statement.data.as_ref().unwrap().accounts[0].fields["thstrm_amount"] == "120" {
-            assert_corrected_report(&collection);
-            repaired = true;
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    assert!(repaired);
+    let repaired = collector.settled(&fake).await;
+    assert_corrected_report(&serde_json::from_value(repaired["collection"].clone()).unwrap());
 }
 
 #[tokio::test]
@@ -1025,13 +1015,17 @@ async fn calculated_http_reads_saved_values_and_applies_a_correction_another_pro
     fake.state.lock().unwrap().correction = true;
     let collector = collector::Collector::open(&fake,dir.path(),"20171231120000",&[("005930",false)]).await;
     collector.start().await;
-    let mut corrected=None;
-    for _ in 0..500 {
-        let response = read().await;
-        if response["series"][0]["points"][0]["value"]==120.0 {corrected=Some(response);break;}
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    let corrected=corrected.expect("latest verified correction must be returned before entire history completes");
+    let requests_changed = fake.state.lock().unwrap().requests_changed.clone();
+    let corrected = tokio::time::timeout(Duration::from_secs(60), async {
+        loop {
+            let next_request = requests_changed.notified();
+            tokio::pin!(next_request);
+            next_request.as_mut().enable();
+            let response = read().await;
+            if response["series"][0]["points"][0]["value"] == 120.0 { return response; }
+            next_request.await;
+        }
+    }).await.expect("latest verified correction must be returned before entire history completes");
     let p=&corrected["series"][0]["points"][0];
     assert_eq!(p["inputs"][0]["receipt"],"20160401000002");assert_eq!(p["inputs"][0]["disclosedAt"],"2016-04-01");
     assert_eq!(p["period"]["start"],"2015-01-01");assert_eq!(p["basis"],"CFS");assert!(p["priceBucket"].is_number());

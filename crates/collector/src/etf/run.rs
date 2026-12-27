@@ -48,47 +48,70 @@ pub fn run(raw_arguments: &[String]) -> ExitCode {
     code
 }
 
-pub async fn execute_with_shutdown(config: RunConfig, clock: Clock, symbol_poll: Duration, mut stopped: watch::Receiver<bool>) -> ExitCode {
-    let RunConfig { pdf_dir, shares_dir, shared_dir, krx_api_key, backfill_days, naver_base_url, krx_base_url, spacing } = config;
-    let naver = match NaverClient::new(naver_base_url) {
-        Ok(client) => client,
-        Err(error) => return failure(format_args!("ETF 구성내역 HTTP 클라이언트를 만들 수 없습니다: {error}")),
-    };
-    let krx = match krx_api_key {
-        Some(key) => match KrxClient::new(krx_base_url, key) {
-            Ok(client) => Some(client),
-            Err(error) => return failure(format_args!("ETF 좌수 HTTP 클라이언트를 만들 수 없습니다: {error}")),
-        },
-        None => None,
-    };
-
-    let (symbols_rx, symbols_task) = watch_symbols(shared_dir.clone(), symbol_poll, stopped.clone());
-    let pdf_host = Arc::new(StandalonePdfHost::new(clock.clone(), symbols_rx));
-    let pdf_schedule = PdfSchedule { collect_at: AFTER_CLOSE_COLLECT_AT, spacing };
-    let pdf_task = tokio::spawn(run_pdf_loop(pdf_host, pdf_dir.clone(), naver, pdf_schedule, stopped.clone()));
-
-    let shares_task = krx.map(|client| {
-        let shares_host = Arc::new(StandaloneSharesHost::new(clock.clone()));
-        let shares_schedule = SharesSchedule { spacing, skip_market_hours: true };
-        tokio::spawn(run_shares_loop(shares_host, shares_dir.clone(), client, backfill_days, shares_schedule, stopped.clone()))
-    });
-
-    tracing::info!(
-        pdf_dir = %pdf_dir.display(),
-        shares_dir = %shares_dir.display(),
-        shared_dir = %shared_dir.display(),
-        shares_enabled = shares_task.is_some(),
-        "ETF 원자료 프로세스를 시작했습니다"
-    );
-
-    let _ = stopped.wait_for(|stop| *stop).await;
-    drain_task(pdf_task).await;
-    if let Some(task) = shares_task {
-        drain_task(task).await;
+pub async fn execute_with_shutdown(config: RunConfig, clock: Clock, symbol_poll: Duration, stopped: watch::Receiver<bool>) -> ExitCode {
+    match Collection::start(config, clock, symbol_poll, stopped) {
+        Ok(collection) => collection.run_until_stopped().await,
+        Err(code) => code,
     }
-    drain_task(symbols_task).await;
-    tracing::info!("ETF 원자료 프로세스를 끝냅니다");
-    ExitCode::SUCCESS
+}
+
+pub struct Collection {
+    pub pdf_host: Arc<StandalonePdfHost>,
+    pub shares_host: Arc<StandaloneSharesHost>,
+    pdf_task: tokio::task::JoinHandle<()>,
+    shares_task: Option<tokio::task::JoinHandle<()>>,
+    symbols_task: tokio::task::JoinHandle<()>,
+    stopped: watch::Receiver<bool>,
+}
+
+impl Collection {
+    pub fn start(config: RunConfig, clock: Clock, symbol_poll: Duration, stopped: watch::Receiver<bool>) -> Result<Collection, ExitCode> {
+        let RunConfig { pdf_dir, shares_dir, shared_dir, krx_api_key, backfill_days, naver_base_url, krx_base_url, spacing } = config;
+        let naver = match NaverClient::new(naver_base_url) {
+            Ok(client) => client,
+            Err(error) => return Err(failure(format_args!("ETF 구성내역 HTTP 클라이언트를 만들 수 없습니다: {error}"))),
+        };
+        let krx = match krx_api_key {
+            Some(key) => match KrxClient::new(krx_base_url, key) {
+                Ok(client) => Some(client),
+                Err(error) => return Err(failure(format_args!("ETF 좌수 HTTP 클라이언트를 만들 수 없습니다: {error}"))),
+            },
+            None => None,
+        };
+
+        let (symbols_rx, symbols_task) = watch_symbols(shared_dir.clone(), symbol_poll, stopped.clone());
+        let pdf_host = Arc::new(StandalonePdfHost::new(clock.clone(), symbols_rx));
+        let pdf_schedule = PdfSchedule { collect_at: AFTER_CLOSE_COLLECT_AT, spacing };
+        let pdf_task = tokio::spawn(run_pdf_loop(pdf_host.clone(), pdf_dir.clone(), naver, pdf_schedule, stopped.clone()));
+
+        let shares_host = Arc::new(StandaloneSharesHost::new(clock));
+        let shares_task = krx.map(|client| {
+            let shares_schedule = SharesSchedule { spacing, skip_market_hours: true };
+            tokio::spawn(run_shares_loop(shares_host.clone(), shares_dir.clone(), client, backfill_days, shares_schedule, stopped.clone()))
+        });
+
+        tracing::info!(
+            pdf_dir = %pdf_dir.display(),
+            shares_dir = %shares_dir.display(),
+            shared_dir = %shared_dir.display(),
+            shares_enabled = shares_task.is_some(),
+            "ETF 원자료 프로세스를 시작했습니다"
+        );
+
+        Ok(Collection { pdf_host, shares_host, pdf_task, shares_task, symbols_task, stopped })
+    }
+
+    pub async fn run_until_stopped(self) -> ExitCode {
+        let Collection { pdf_task, shares_task, symbols_task, mut stopped, .. } = self;
+        let _ = stopped.wait_for(|stop| *stop).await;
+        drain_task(pdf_task).await;
+        if let Some(task) = shares_task {
+            drain_task(task).await;
+        }
+        drain_task(symbols_task).await;
+        tracing::info!("ETF 원자료 프로세스를 끝냅니다");
+        ExitCode::SUCCESS
+    }
 }
 
 async fn drain_task(mut task: tokio::task::JoinHandle<()>) {
@@ -115,7 +138,7 @@ mod tests {
     use serde_json::{Value, json};
     use market_time::{Clock, kst};
     use server::etf::{
-        EtfBook, EtfDataSource, KrxClient, NaverClient, PdfCollectHost, SharesSchedule, StandalonePdfHost, StandaloneSharesHost, collect_pdf_day, run_shares_loop,
+        EtfBook, EtfDataSource, KrxClient, NaverClient, PdfCollectHost, SharesCollectHost, SharesSchedule, StandalonePdfHost, StandaloneSharesHost, collect_pdf_day, run_shares_loop,
     };
     use shared_data::{DataKind, Header, ListedRow, SymbolsBody, write_snapshot};
     use tokio::sync::watch;
@@ -193,6 +216,36 @@ mod tests {
             Some(Err(status)) => StatusCode::from_u16(status).unwrap().into_response(),
             None => ([("content-type", "application/json; charset=utf-8")], r#"{"OutBlock_1":[]}"#).into_response(),
         }
+    }
+
+    struct Progress {
+        pdf_saves: watch::Receiver<u64>,
+        finished_backfills: watch::Receiver<u64>,
+    }
+
+    impl Progress {
+        async fn reached(counter: &mut watch::Receiver<u64>, what: &str, count: u64) {
+            let waited = tokio::time::timeout(Duration::from_secs(30), counter.wait_for(|reached| *reached >= count)).await.map(|reached| reached.map(drop));
+            waited.unwrap_or_else(|_| panic!("{what}이 {count}번에 이르지 않았다")).unwrap();
+        }
+
+        async fn folder_restored(&mut self) {
+            Self::reached(&mut self.pdf_saves, "구성내역 폴더 읽기", 1).await;
+        }
+
+        async fn funds_saved(&mut self, funds: u64) {
+            Self::reached(&mut self.pdf_saves, "폴더 읽기와 구성내역 저장", 1 + funds).await;
+        }
+
+        async fn shares_backfilled(&mut self) {
+            Self::reached(&mut self.finished_backfills, "좌수 채우기", 1).await;
+        }
+    }
+
+    fn start(config: RunConfig, clock: Clock, stopped: watch::Receiver<bool>) -> (tokio::task::JoinHandle<ExitCode>, Progress) {
+        let Ok(collection) = Collection::start(config, clock, Duration::from_millis(10), stopped) else { panic!("ETF 원자료 받기를 시작하지 못했다") };
+        let progress = Progress { pdf_saves: collection.pdf_host.watch_saves(), finished_backfills: collection.shares_host.shares().watch_finished_backfills() };
+        (tokio::spawn(collection.run_until_stopped()), progress)
     }
 
     async fn spawn_fake_http() -> (Arc<FakeHttp>, String, tokio::task::JoinHandle<()>) {
@@ -299,23 +352,12 @@ mod tests {
         let cfg = RunConfig::load(&args).unwrap();
         let (stop_tx, stop_rx) = watch::channel(false);
         let clock = Clock::frozen(now);
-        let task = tokio::spawn(execute_with_shutdown(cfg, clock, Duration::from_millis(10), stop_rx));
+        let (task, mut progress) = start(cfg, clock, stop_rx);
 
         let has_no_tmp = |root: &Path| !collect_tree_bytes(root).keys().any(|p| p.to_string_lossy().contains(".tmp-"));
-        for _ in 0..200 {
-            let attempts_ready = std::fs::read_to_string(collector_pdf.join("attempts.json"))
-                .is_ok_and(|text| text.contains("091170"));
-            if attempts_ready
-                && collector_pdf.join("pdf/20261120/091170.json").exists()
-                && collector_shares.join("days/20261119.json").exists()
-                && collector_shares.join("state.json").exists()
-                && has_no_tmp(&collector_pdf)
-                && has_no_tmp(&collector_shares)
-            {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(15)).await;
-        }
+        progress.funds_saved(2).await;
+        progress.shares_backfilled().await;
+        assert!(has_no_tmp(&collector_pdf) && has_no_tmp(&collector_shares));
         let _ = stop_tx.send(true);
         assert_eq!(task.await.unwrap(), ExitCode::SUCCESS);
 
@@ -331,6 +373,7 @@ mod tests {
         assert_eq!(pdf_host.book().revision(), 0, "독립 수신 프로세스는 아무도 읽지 않는 목록 겹침을 만들지 않는다");
 
         let shares_host = Arc::new(StandaloneSharesHost::new(server_clock));
+        let mut finished_backfills = shares_host.shares().watch_finished_backfills();
         let krx = KrxClient::new(base, server::config::Secret::new(SECRET_KEY.into())).unwrap();
         let (srv_stop_tx, srv_stop_rx) = watch::channel(false);
         let shares_task = tokio::spawn(run_shares_loop(
@@ -341,15 +384,8 @@ mod tests {
             SharesSchedule { spacing: Duration::from_millis(1), skip_market_hours: false },
             srv_stop_rx,
         ));
-        for _ in 0..200 {
-            if server_shares.join("days/20261119.json").exists()
-                && server_shares.join("state.json").exists()
-                && has_no_tmp(&server_shares)
-            {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(15)).await;
-        }
+        Progress::reached(&mut finished_backfills, "서버 경로의 좌수 채우기", 1).await;
+        assert!(has_no_tmp(&server_shares));
         let _ = srv_stop_tx.send(true);
         shares_task.await.unwrap();
 
@@ -406,14 +442,9 @@ mod tests {
         let now = kst(KstDate::new(2026, 11, 20).unwrap(), 19, 30, 0);
 
         let (stop_tx, stop_rx) = watch::channel(false);
-        let run1 = tokio::spawn(execute_with_shutdown(make_config(), Clock::frozen(now), Duration::from_millis(10), stop_rx));
-        for _ in 0..200 {
-            if fake.naver_count() >= 2 && fake.krx_count() >= 2 {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(15)).await;
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        let (run1, mut progress) = start(make_config(), Clock::frozen(now), stop_rx);
+        progress.funds_saved(2).await;
+        progress.shares_backfilled().await;
         let _ = stop_tx.send(true);
         assert_eq!(run1.await.unwrap(), ExitCode::SUCCESS);
         assert_eq!(fake.naver_count(), 2);
@@ -423,13 +454,9 @@ mod tests {
 
         fake.set_krx_day("20261119", 10_000_000);
         let (stop_tx, stop_rx) = watch::channel(false);
-        let run2 = tokio::spawn(execute_with_shutdown(make_config(), Clock::frozen(now), Duration::from_millis(10), stop_rx));
-        for _ in 0..200 {
-            if shares_dir.join("days/20261119.json").exists() {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(15)).await;
-        }
+        let (run2, mut progress) = start(make_config(), Clock::frozen(now), stop_rx);
+        progress.folder_restored().await;
+        progress.shares_backfilled().await;
         tokio::time::sleep(Duration::from_millis(50)).await;
         let _ = stop_tx.send(true);
         assert_eq!(run2.await.unwrap(), ExitCode::SUCCESS);
@@ -437,7 +464,9 @@ mod tests {
         assert_eq!(fake.krx_count(), 3);
 
         let (stop_tx, stop_rx) = watch::channel(false);
-        let run3 = tokio::spawn(execute_with_shutdown(make_config(), Clock::frozen(now), Duration::from_millis(10), stop_rx));
+        let (run3, mut progress) = start(make_config(), Clock::frozen(now), stop_rx);
+        progress.folder_restored().await;
+        progress.shares_backfilled().await;
         tokio::time::sleep(Duration::from_millis(100)).await;
         let _ = stop_tx.send(true);
         assert_eq!(run3.await.unwrap(), ExitCode::SUCCESS);
@@ -481,29 +510,22 @@ mod tests {
         let cfg = RunConfig::load(&Arguments::parse(&raw, &RUN_SPEC).unwrap()).unwrap();
         let clock = Clock::fake(kst(KstDate::new(2026, 11, 20).unwrap(), 13, 0, 0));
         let (stop_tx, stop_rx) = watch::channel(false);
-        let task = tokio::spawn(execute_with_shutdown(cfg, clock.clone(), Duration::from_millis(10), stop_rx));
+        let (task, mut progress) = start(cfg, clock.clone(), stop_rx);
 
+        progress.folder_restored().await;
         tokio::time::sleep(Duration::from_millis(150)).await;
         assert_eq!(fake.naver_count(), 0);
         assert_eq!(fake.krx_count(), 0);
 
         clock.jump(3 * 60 * 60 + 60);
-        for _ in 0..200 {
-            if pdf_dir.join("pdf/20261120/091160.json").exists() {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(15)).await;
-        }
+        progress.funds_saved(1).await;
+        assert!(pdf_dir.join("pdf/20261120/091160.json").exists());
         assert_eq!(fake.naver_count(), 1);
         assert_eq!(fake.krx_count(), 0);
 
         clock.jump(3 * 60 * 60 + 15 * 60);
-        for _ in 0..200 {
-            if shares_dir.join("days/20261120.json").exists() {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(15)).await;
-        }
+        progress.shares_backfilled().await;
+        assert!(shares_dir.join("days/20261120.json").exists());
         assert_eq!(fake.krx_count(), 1);
 
         let _ = stop_tx.send(true);

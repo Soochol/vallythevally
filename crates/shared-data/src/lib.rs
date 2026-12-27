@@ -224,6 +224,7 @@ pub struct SharedData {
     pub flow_days: FlowDaysBoard,
     pub credit_days: CreditDaysBoard,
     pub daily_micro_stamp: DailyMicroStamp,
+    finished_polls: tokio::sync::watch::Sender<u64>,
 }
 
 impl SharedData {
@@ -261,6 +262,7 @@ impl SharedData {
             daily_micro_stamp: DailyMicroStamp::new(),
             dir: OnceLock::new(),
             snapshot_stale_limit: OnceLock::new(),
+            finished_polls: tokio::sync::watch::Sender::default(),
         })
     }
 
@@ -390,6 +392,11 @@ impl SharedData {
         {
             tracing::error!(error = %e, "공용 자료 읽기 작업이 멈췄습니다");
         }
+        self.finished_polls.send_modify(|polls| *polls += 1);
+    }
+
+    pub fn watch_finished_polls(&self) -> tokio::sync::watch::Receiver<u64> {
+        self.finished_polls.subscribe()
     }
 
     fn poll_kind(&self, kind: DataKind, dir: &Path) {

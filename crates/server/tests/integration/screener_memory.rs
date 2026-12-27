@@ -2,7 +2,6 @@ use crate::common;
 
 use std::ffi::OsStr;
 use std::path::Path;
-use std::time::Duration;
 
 use common::support::krx::{DailyAnswer, KrxBar, KrxMarket, KrxStock};
 use common::{ScriptedTransport, Server};
@@ -104,17 +103,12 @@ impl Session {
     }
 
     async fn settled(&self) {
-        for _ in 0..2_400 {
+        common::after_each_change(self.server.watch_screener_update(), "업데이트 끝", async || {
             let status = self.status().await;
-            if !status["update"]["error"].is_null() {
-                panic!("업데이트가 실패했다: {status}");
-            }
-            if status["update"].is_null() {
-                return;
-            }
-            tokio::time::sleep(Duration::from_millis(25)).await;
-        }
-        panic!("업데이트가 끝나지 않았다");
+            assert!(status["update"]["error"].is_null(), "업데이트가 실패했다: {status}");
+            if status["update"].is_null() { Ok(()) } else { Err(status) }
+        })
+        .await;
     }
 
     async fn run(&self, screen: &Value) -> (u16, Value) {
@@ -297,12 +291,11 @@ async fn a_run_after_the_backfill_judges_the_new_edition_and_a_run_held_across_i
     let backfill_meanwhile = async {
         collecting.arrived().await;
         backfill.release();
-        for _ in 0..2_400 {
-            if session.status().await["fullHistory"]["done"] == 1 {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(25)).await;
-        }
+        common::after_each_change(session.server.watch_screener_update(), "과거 이어 받기 커밋", async || {
+            let status = session.status().await;
+            if status["fullHistory"]["done"] == 1 { Ok(()) } else { Err(status) }
+        })
+        .await;
         collecting.release();
     };
     let ((status, body), ()) = tokio::join!(started_before_backfill, backfill_meanwhile);

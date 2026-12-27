@@ -483,15 +483,8 @@ async fn the_route_answers_no_bars_before_the_history_and_rejects_only_unlisted_
     let base = format!("http://{}", server.addr().await);
     let client = reqwest::Client::new();
 
-    let mut answer = (0, Value::Null);
-    for _ in 0..100 {
-        answer = get(&client, &base, "/api/bars/jump?symbol=196170&venue=krx&period=1m&date=2025-01-02&limit=1000").await;
-        if answer.0 != 503 {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-    }
-    let (status, page) = answer;
+    server.wait_for_symbol_list().await;
+    let (status, page) = get(&client, &base, "/api/bars/jump?symbol=196170&venue=krx&period=1m&date=2025-01-02&limit=1000").await;
     assert_eq!((status, &page["bars"], &page["nextBefore"]), (200, &json!([]), &Value::Null), "{page}");
 
     let (status, body) = get(&client, &base, "/api/bars/jump?symbol=005930&venue=krx&period=1m&date=2025-01-02").await;
@@ -518,15 +511,8 @@ async fn the_route_answers_with_the_page_shape_and_the_error_codes() {
     let base = format!("http://{}", server.addr().await);
     let client = reqwest::Client::new();
 
-    let mut answer = (0, Value::Null);
-    for _ in 0..100 {
-        answer = get(&client, &base, "/api/bars/jump?symbol=196170&venue=combined&period=60m&date=2026-07-16&limit=100").await;
-        if answer.0 != 503 {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-    }
-    let (status, page) = answer;
+    server.wait_for_symbol_list().await;
+    let (status, page) = get(&client, &base, "/api/bars/jump?symbol=196170&venue=combined&period=60m&date=2026-07-16&limit=100").await;
     assert_eq!(status, 200, "{page}");
     assert_eq!((page["symbol"].as_str(), page["venue"].as_str(), page["period"].as_str(), page["date"].as_str()), (Some("196170"), Some("combined"), Some("60m"), Some("2026-07-16")));
     assert_eq!(page["unadjustedDays"], json!([]));

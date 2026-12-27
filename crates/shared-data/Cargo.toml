@@ -15,7 +15,7 @@ market-time = { path = "../market-time" }
 flate2 = "1.1.11"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
-tokio = { version = "1", features = ["rt", "time"] }
+tokio = { version = "1", features = ["rt", "sync", "time"] }
 tracing = "0.1"
 zstd = "0.13"
 

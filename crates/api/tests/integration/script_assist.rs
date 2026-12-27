@@ -351,7 +351,9 @@ async fn questions_closer_than_the_minimum_interval_get_429_too_soon() {
 #[tokio::test]
 async fn a_cancelled_stream_still_settles_the_running_attempt_and_asks_no_further() {
     let fake = Fake::gated(vec![code(BAD), code(GOOD)]);
-    let harness = harness(config(), Some(fake.clone())).await;
+    let config = config();
+    let max_concurrent = u32::try_from(config.max_concurrent).unwrap();
+    let harness = harness(config, Some(fake.clone())).await;
     let mut alice = harness.login("google", "alice").await;
     let mut reader = alice.on(alice.base.clone());
     let mut response = alice.post("/api/script/assist", &ask_body("손절 10%로")).await;
@@ -360,16 +362,9 @@ async fn a_cancelled_stream_still_settles_the_running_attempt_and_asks_no_furthe
         seen.push_str(&String::from_utf8_lossy(&response.chunk().await.unwrap().expect("진행 이벤트")));
     }
     drop(response);
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    fake.release();
-    let mut spent = 0;
-    for _ in 0..100 {
-        spent = status(&mut reader).await["usage"]["spent"]["dayCalls"].as_u64().unwrap();
-        if spent == 1 {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
+    let every_slot = harness.assist_slots.acquire_many(max_concurrent);
+    drop(tokio::time::timeout(Duration::from_secs(30), every_slot).await.expect("끊긴 요청이 정산하고 자리를 푼다").unwrap());
+    let spent = status(&mut reader).await["usage"]["spent"]["dayCalls"].as_u64().unwrap();
     assert_eq!(spent, 1);
     assert_eq!(fake.calls(), 1);
 }

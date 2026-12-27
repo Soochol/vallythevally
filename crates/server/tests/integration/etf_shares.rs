@@ -144,13 +144,8 @@ impl SharesRig {
     }
 
     async fn until<F: Future<Output = bool>>(&self, what: &str, mut condition: impl FnMut() -> F) {
-        for _ in 0..3000 {
-            if condition().await {
-                return;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        panic!("{what}: 시간 안에 이뤄지지 않았습니다. 서버 로그: {}", self.server.as_ref().map(Server::logs).unwrap_or_default());
+        let server = self.server.as_ref().unwrap();
+        common::after_each_change(server.watch_etf_backfills(), what, async || if condition().await { Ok(()) } else { Err(server.logs()) }).await;
     }
 }
 

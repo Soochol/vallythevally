@@ -380,11 +380,12 @@ impl Default for SharesStore {
 
 pub struct EtfSharesBook {
     inner: RwLock<SharesStore>,
+    finished_backfills: tokio::sync::watch::Sender<u64>,
 }
 
 impl Default for EtfSharesBook {
     fn default() -> Self {
-        EtfSharesBook { inner: RwLock::new(SharesStore::default()) }
+        EtfSharesBook { inner: RwLock::new(SharesStore::default()), finished_backfills: tokio::sync::watch::Sender::default() }
     }
 }
 
@@ -600,8 +601,17 @@ impl EtfSharesBook {
         rebuild_hints(&mut store);
     }
 
-    fn set_backfilling(&self, active: bool) {
-        self.inner.write().expect("ETF 좌수 잠금").backfilling = active;
+    fn begin_backfill(&self) {
+        self.inner.write().expect("ETF 좌수 잠금").backfilling = true;
+    }
+
+    fn finish_backfill(&self) {
+        self.inner.write().expect("ETF 좌수 잠금").backfilling = false;
+        self.finished_backfills.send_modify(|backfills| *backfills += 1);
+    }
+
+    pub fn watch_finished_backfills(&self) -> tokio::sync::watch::Receiver<u64> {
+        self.finished_backfills.subscribe()
     }
 
     fn has_day(&self, day: KstDate) -> bool {

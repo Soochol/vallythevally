@@ -21,11 +21,12 @@ pub fn http_client() -> reqwest::Client {
 }
 
 #[derive(Clone, Default)]
-struct Captured(Arc<Mutex<Vec<u8>>>);
+struct Captured(Arc<Mutex<Vec<u8>>>, watch::Sender<usize>);
 
 impl Write for Captured {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
         self.0.lock().unwrap().extend_from_slice(buf);
+        self.1.send_modify(|written| *written += buf.len());
         Ok(buf.len())
     }
     fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
@@ -38,6 +39,27 @@ struct Control {
     clock: market_time::Clock,
     keys: Arc<server::kiwoom::keys::KeyRing>,
     screener: Arc<server::screener::Screener>,
+    state: Arc<server::http::AppState>,
+}
+
+const HANG_LIMIT: Duration = Duration::from_secs(60);
+
+pub async fn after_each_change<S, T, Seen: std::fmt::Debug>(mut changes: watch::Receiver<S>, what: &str, mut read: impl AsyncFnMut() -> Result<T, Seen>) -> T {
+    let mut last_seen = None;
+    let reached = async {
+        loop {
+            changes.mark_unchanged();
+            match read().await {
+                Ok(found) => return found,
+                Err(seen) => last_seen = Some(seen),
+            }
+            changes.changed().await.unwrap_or_else(|_| panic!("{what}: 기다리는 동안 서버가 멈췄습니다"));
+        }
+    };
+    match tokio::time::timeout(HANG_LIMIT, reached).await {
+        Ok(found) => found,
+        Err(_) => panic!("{what}: {}초 동안 이뤄지지 않았습니다. 마지막으로 본 것: {last_seen:?}", HANG_LIMIT.as_secs()),
+    }
 }
 
 const TEST_TIME_LIMIT_SECS: u64 = 300;
@@ -218,7 +240,7 @@ impl Server {
             state.rest.set_retry_delay_override(Duration::from_millis(1));
             let _ = publish_state.set(state.clone());
             let mut background = tokio::task::JoinSet::new();
-            publish.set(Control { link: state.link.clone(), rest: state.rest.clone(), runtime: tokio::runtime::Handle::current(), clock: state.clock.clone(), keys: state.keys.clone(), screener: state.screener.clone() }).ok();
+            publish.set(Control { link: state.link.clone(), rest: state.rest.clone(), runtime: tokio::runtime::Handle::current(), clock: state.clock.clone(), keys: state.keys.clone(), screener: state.screener.clone(), state: state.clone() }).ok();
             if value("VALLY_KIWOOM_CONNECT") == Some("start") {
                 state.keys.connect_at_start();
             } else if value("VALLY_KIWOOM_CONNECT") != Some("off") {
@@ -307,6 +329,51 @@ impl Server {
     pub fn clock(&self) -> market_time::Clock { self.control.get().expect("서버가 아직 준비되지 않았습니다").clock.clone() }
 
     pub fn screener(&self) -> Arc<server::screener::Screener> { self.control.get().expect("서버가 아직 준비되지 않았습니다").screener.clone() }
+
+    fn state(&self) -> &server::http::AppState { &self.control.get().expect("서버가 아직 준비되지 않았습니다").state }
+
+    pub fn watch_screener_update(&self) -> watch::Receiver<u64> { self.state().screener.watch_update_changes() }
+
+    pub fn watch_shared_polls(&self) -> watch::Receiver<u64> { self.state().shared_data.watch_finished_polls() }
+
+    pub fn watch_symbols(&self) -> watch::Receiver<Option<Arc<server::symbols::Directory>>> { self.state().symbols.updates() }
+
+    pub fn watch_realtime(&self) -> watch::Receiver<server::api::RealtimeState> { self.state().hub.watch_realtime() }
+
+    pub fn watch_etf_catalog(&self) -> watch::Receiver<u64> { self.state().etf.watch_revision() }
+
+    pub fn watch_etf_backfills(&self) -> watch::Receiver<u64> { self.state().etf.shares().watch_finished_backfills() }
+
+    pub async fn wait_for_symbol_list(&self) {
+        self.addr().await;
+        self.guarded("종목 목록", async {
+            self.watch_symbols().wait_for(Option::is_some).await.map(drop).expect("종목 목록을 기다리는 동안 서버가 멈췄습니다");
+        })
+        .await;
+    }
+
+    pub async fn wait_for_shared_reread(&self) {
+        self.addr().await;
+        let mut polls = self.watch_shared_polls();
+        let first_poll_started_after_now = *polls.borrow() + 2;
+        self.guarded("공용 자료 다시 읽기", async {
+            polls.wait_for(|polls| *polls >= first_poll_started_after_now).await.map(drop).expect("공용 자료를 기다리는 동안 서버가 멈췄습니다");
+        })
+        .await;
+    }
+
+    pub async fn wait_for_log(&self, text: &str) {
+        after_each_change(self.output.1.subscribe(), text, async || if self.logs().contains(text) { Ok(()) } else { Err("아직 없는 로그") }).await;
+    }
+
+    pub async fn screener_updated_to(&self, last_day: domain::KstDate) {
+        let url = format!("http://{}/api/screener/status", self.addr().await);
+        after_each_change(self.watch_screener_update(), "스크리너 업데이트", async || {
+            let status: serde_json::Value = serde_json::from_str(&http_client().get(&url).send().await.unwrap().text().await.unwrap()).unwrap();
+            if status["update"].is_null() && status["lastDay"] == last_day.to_string() { Ok(()) } else { Err(status) }
+        })
+        .await;
+    }
 
     pub fn link(&self) -> server::kiwoom::link::Link { self.control.get().expect("서버가 아직 준비되지 않았습니다").link.clone() }
 

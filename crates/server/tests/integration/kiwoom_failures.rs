@@ -38,7 +38,7 @@ async fn quote_failure_is_logged_as_a_quote_request() {
 
     let (status, body) = get(&client, &base, "/api/quotes?symbols=005930").await;
     assert_eq!((status, body["error"]["code"].as_str()), (503, Some("kiwoom_unavailable")), "{body}");
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    server.wait_for_log("요청에 답하지 못했습니다").await;
     let logs = server.stop().await;
     let lines: Vec<&str> = logs.lines().filter(|l| l.contains("요청에 답하지 못했습니다")).collect();
     assert_eq!(lines.len(), 1, "{logs}");

@@ -198,13 +198,8 @@ impl Rig {
     }
 
     async fn until<F: Future<Output = bool>>(&self, what: &str, mut condition: impl FnMut() -> F) {
-        for _ in 0..4000 {
-            if condition().await {
-                return;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        panic!("{what}: 40초 안에 이뤄지지 않았습니다. 서버 로그: {}", self.server.as_ref().map(Server::logs).unwrap_or_default());
+        let server = self.server.as_ref().unwrap();
+        common::after_each_change(server.watch_etf_catalog(), what, async || if condition().await { Ok(()) } else { Err(server.logs()) }).await;
     }
 
     async fn until_collected_as_of(&self, codes: &[&str], as_of: &str) {

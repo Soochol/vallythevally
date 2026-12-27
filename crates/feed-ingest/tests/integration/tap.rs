@@ -7,7 +7,7 @@ use contract::feed::{ExpectedFill, FeedChannel, FeedVenue, QuoteState, SourceSta
 use contract::ingest::{DemandKey, HubDemand, HubId, IngestEvent, MarketData};
 use domain::{KstDate, KstTime, TimeOfDay};
 use feed_ingest::tap::{MAX_KEY_NAME_LEN, TapDecoder, TapKind};
-use feed_ingest::{IngestCommand, KeyName, TapConfig, TapKeyPlan, TapPlan, spawn_tap};
+use feed_ingest::{IngestCommand, KeyName, TapConfig, TapKeyPlan, TapPlan, TapProgress, spawn_tap};
 use market_time::Clock;
 use tokio::io::AsyncWriteExt;
 use tokio::net::{UnixListener, UnixStream};
@@ -108,6 +108,29 @@ struct Tap {
     commands: mpsc::Sender<IngestCommand>,
     events: mpsc::Receiver<IngestEvent>,
     plan: watch::Sender<Arc<TapPlan>>,
+    progress: Progress,
+}
+
+#[derive(Clone)]
+struct Progress(watch::Receiver<TapProgress>);
+
+impl Progress {
+    async fn until(&self, what: &str, reached: impl FnMut(&TapProgress) -> bool) {
+        let mut progress = self.0.clone();
+        if timeout(Duration::from_secs(30), progress.wait_for(reached)).await.is_err() {
+            panic!("탭이 {what}에 이르지 않았다: {:?}", self.0.borrow());
+        }
+    }
+
+    async fn link(&self, key: &str, live: bool) {
+        let name = KeyName(key.to_owned());
+        self.until("연결 상태 처리", |progress| progress.keys.get(&name).is_some_and(|key| key.live() == Some(live))).await;
+    }
+
+    async fn demand(&self, key: &str, wanted: &[DemandKey]) {
+        let name = KeyName(key.to_owned());
+        self.until("구독 적용", |progress| progress.keys.get(&name).and_then(|key| key.applied_demand()).is_some_and(|applied| wanted.iter().all(|key| applied.contains(key)))).await;
+    }
 }
 
 fn start(name: &str, plan: TapPlan) -> Tap {
@@ -117,13 +140,30 @@ fn start(name: &str, plan: TapPlan) -> Tap {
     let mut config = TapConfig::new(dir.path().to_path_buf());
     config.reconnect = Duration::from_millis(20);
     config.ingest.linger = Duration::from_millis(100);
-    let (commands, _task) = spawn_tap(config, Clock::fake(start_time()), plan_rx, outlet);
-    Tap { dir, commands, events, plan: plan_tx }
+    let (commands, _task, progress) = spawn_tap(config, Clock::fake(start_time()), plan_rx, outlet);
+    Tap { dir, commands, events, plan: plan_tx, progress: Progress(progress) }
 }
 
 impl Tap {
     async fn demand(&self, keys: &[DemandKey]) {
         self.commands.send(IngestCommand::Demand(HubDemand { hub: HubId(1), keys: keys.to_vec() })).await.unwrap();
+        self.progress
+            .until("구독 적용", |progress| {
+                progress.keys.values().filter(|key| key.live().is_some()).all(|key| key.applied_demand().is_some_and(|applied| keys.iter().all(|key| applied.contains(key))))
+            })
+            .await;
+    }
+
+    async fn demand_only(&self, key: &DemandKey) {
+        self.demand(std::slice::from_ref(key)).await;
+        let only = BTreeSet::from([key.clone(), DemandKey::vi()]);
+        self.progress.until("앞선 구독 만료", |progress| progress.keys.values().all(|key| key.applied_demand() == Some(&only))).await;
+    }
+
+    async fn replan(&self, plan: TapPlan) {
+        let plan = Arc::new(plan);
+        self.plan.send_replace(plan.clone());
+        self.progress.until("계획 적용", |progress| Arc::ptr_eq(&progress.plan, &plan)).await;
     }
 
     fn listen(&self, key: &str) -> UnixListener {
@@ -134,7 +174,7 @@ impl Tap {
         let listener = self.listen(key);
         let mut stream = accept(&listener).await;
         send(&mut stream, recv_ms(0), 1, "").await;
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        self.progress.link(key, true).await;
         (listener, stream)
     }
 
@@ -295,7 +335,7 @@ async fn a_demand_that_arrives_while_a_key_is_down_is_announced_at_once() {
     let mut tap = start("late", plan(&[("live-1", &["005930"])]));
     let (_listener, mut stream) = tap.up("live-1").await;
     send(&mut stream, recv_ms(1), 2, "").await;
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    tap.progress.link("live-1", false).await;
     tap.demand(&[trades("005930")]).await;
     assert_eq!(tap.next_source().await, (trades("005930"), SourceState::Interrupted));
 }
@@ -466,18 +506,19 @@ async fn the_tap_path_turns_raw_frames_into_the_recorded_events_byte_for_byte() 
         demand("000660", FeedChannel::Trades, FeedVenue::Combined),
     ])
     .await;
-    tokio::time::sleep(Duration::from_millis(100)).await;
     for (offset, text) in golden_frames() {
         send(&mut stream, recv_ms(offset), 0, &text).await;
     }
     let mut lines = Vec::new();
-    while let Ok(Some(event)) = timeout(Duration::from_millis(500), tap.events.recv()).await {
-        if let IngestEvent::Data { data } = event
-            && !matches!(data, MarketData::Vi { .. })
-        {
-            lines.push(serde_json::to_string(&data).unwrap());
+    let last = recv_ms(golden_frames().last().unwrap().0);
+    loop {
+        match next_any(&mut tap.events).await {
+            IngestEvent::FrameEnd { received_at_ms } if received_at_ms == last => break,
+            IngestEvent::Data { data } if !matches!(data, MarketData::Vi { .. }) => lines.push(serde_json::to_string(&data).unwrap()),
+            _ => {}
         }
     }
+    tap.quiet().await;
     let actual = lines.join("\n") + "\n";
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/tap_events.jsonl");
     if std::env::var_os("TIKK_WRITE_GOLDEN").is_some() {
@@ -541,8 +582,7 @@ async fn index_and_vi_transfer_to_another_key_when_the_home_key_is_down_and_drop
     let (_first, mut one) = tap.up("live-1").await;
     let (_second, mut two) = tap.up("live-2").await;
     tap.demand(&[index_demand("IDX:001"), DemandKey::vi()]).await;
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    while tap.events.try_recv().is_ok() {}
+    while !matches!(next_raw(&mut tap.events).await, IngestEvent::Data { data: MarketData::Vi { reset: true, .. } }) {}
 
     send(&mut two, recv_ms(1), 0, &index_frame("001", "093001", "+2600.10")).await;
     send(&mut two, recv_ms(1), 0, &vi_frame("005930", "093001", 75_000)).await;
@@ -587,13 +627,12 @@ async fn index_and_vi_transfer_to_another_key_when_the_home_key_is_down_and_drop
     assert!(saw_index && saw_vi);
 
     send(&mut one, recv_ms(5), 1, "").await;
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    tap.progress.link("live-1", true).await;
     send(&mut one, recv_ms(6), 0, &index_frame("001", "093006", "+2700.00")).await;
     send(&mut one, recv_ms(6), 0, &vi_frame("005930", "093006", 77_000)).await;
     assert_raw_quiet(&mut tap.events).await;
 
-    tap.plan.send_replace(Arc::new(plan(&[("live-1", &["005930"]), ("live-2", &[])])));
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    tap.replan(plan(&[("live-1", &["005930"]), ("live-2", &[])])).await;
     send(&mut two, recv_ms(7), 0, &index_frame("001", "093007", "+2710.00")).await;
     assert_raw_quiet(&mut tap.events).await;
     send(&mut one, recv_ms(8), 0, &index_frame("001", "093008", "+2720.00")).await;
@@ -613,14 +652,16 @@ async fn expected_trade_0h_synthesizes_onto_a_demanded_book_during_call_auction(
     let mut config = TapConfig::new(dir.path().to_path_buf());
     config.reconnect = Duration::from_millis(20);
     config.ingest.always.clear();
-    let (commands, _task) = spawn_tap(config, Clock::fake(auction_time), plan_rx, outlet);
+    let (commands, _task, progress) = spawn_tap(config, Clock::fake(auction_time), plan_rx, outlet);
 
     let listener = UnixListener::bind(dir.path().join("hub-tap-v1").join("live-1.sock")).unwrap();
     let mut stream = accept(&listener).await;
     send(&mut stream, auction_ms(0), 1, "").await;
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    commands.send(IngestCommand::Demand(HubDemand { hub: HubId(1), keys: vec![book("005930")] })).await.unwrap();
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    let progress = Progress(progress);
+    progress.link("live-1", true).await;
+    let keys = vec![book("005930")];
+    commands.send(IngestCommand::Demand(HubDemand { hub: HubId(1), keys: keys.clone() })).await.unwrap();
+    progress.demand("live-1", &keys).await;
 
     send(&mut stream, auction_ms(1), 0, &book_frame_without_expected("005930", "085001")).await;
     let first = next_raw(&mut events).await;
@@ -680,13 +721,15 @@ async fn a_sixty_four_byte_key_name_connects_and_streams_over_the_shared_codec()
     let mut config = TapConfig::new(dir.clone());
     config.reconnect = Duration::from_millis(20);
     config.ingest.always.clear();
-    let (commands, task) = spawn_tap(config, Clock::fake(start_time()), plan_rx, outlet);
+    let (commands, task, progress) = spawn_tap(config, Clock::fake(start_time()), plan_rx, outlet);
 
     let mut stream = accept(&listener).await;
     send(&mut stream, recv_ms(0), 1, "").await;
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    commands.send(IngestCommand::Demand(HubDemand { hub: HubId(1), keys: vec![trades("005930")] })).await.unwrap();
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    let progress = Progress(progress);
+    progress.link(&long_key, true).await;
+    let keys = vec![trades("005930")];
+    commands.send(IngestCommand::Demand(HubDemand { hub: HubId(1), keys: keys.clone() })).await.unwrap();
+    progress.demand(&long_key, &keys).await;
     send(&mut stream, recv_ms(1), 0, &trade_frame("005930", "093001", 71_800, "KRX")).await;
     let event = next_raw(&mut events).await;
     let IngestEvent::Data { data: MarketData::Trades { symbol, prints, .. } } = event else { panic!("체결이 아니다: {event:?}") };
@@ -700,7 +743,6 @@ async fn a_quote_only_subscription_streams_quote_from_0b_without_trades() {
     let mut tap = start("quote", plan(&[("live-1", &["005930"])]));
     let (_listener, mut stream) = tap.up("live-1").await;
     tap.demand(&[quote("005930")]).await;
-    tokio::time::sleep(Duration::from_millis(50)).await;
     let frame = raw_frame(
         "0B",
         "005930_AL",
@@ -746,13 +788,15 @@ async fn an_emptied_combined_book_does_not_make_a_krx_only_stock_look_listed_on_
     let mut config = TapConfig::new(dir.path().to_path_buf());
     config.reconnect = Duration::from_millis(20);
     config.ingest.always.clear();
-    let (commands, _task) = spawn_tap(config, Clock::fake(auction_time), plan_rx, outlet);
+    let (commands, _task, progress) = spawn_tap(config, Clock::fake(auction_time), plan_rx, outlet);
     let listener = UnixListener::bind(dir.path().join("hub-tap-v1").join("live-1.sock")).unwrap();
     let mut stream = accept(&listener).await;
     send(&mut stream, auction_ms(0), 1, "").await;
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    commands.send(IngestCommand::Demand(HubDemand { hub: HubId(1), keys: vec![book("005930")] })).await.unwrap();
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    let progress = Progress(progress);
+    progress.link("live-1", true).await;
+    let keys = vec![book("005930")];
+    commands.send(IngestCommand::Demand(HubDemand { hub: HubId(1), keys: keys.clone() })).await.unwrap();
+    progress.demand("live-1", &keys).await;
 
     let krx_only = |hhmmss: &str, qty: &str| {
         raw_frame("0D", "005930_AL", serde_json::json!({"21": hhmmss, "41": "+71100", "61": qty, "6044": qty, "6066": "0", "51": "-71000", "71": qty, "6054": qty, "6076": "0", "121": qty, "125": qty, "6064": qty, "6065": qty, "6086": "0", "6087": "0"}))
@@ -827,8 +871,7 @@ async fn venue_quote_demand_emits_only_matching_exchange_without_combined_volume
         }),
     );
 
-    tap.demand(std::slice::from_ref(&krx_quote)).await;
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    tap.demand_only(&krx_quote).await;
     send(&mut stream, recv_ms(1), 0, &nxt_frame).await;
     send(&mut stream, recv_ms(2), 0, &krx_frame).await;
     let MarketData::Quote { symbol, venue, state } = tap.next_data().await else { panic!("시세가 아니다") };
@@ -848,8 +891,7 @@ async fn venue_quote_demand_emits_only_matching_exchange_without_combined_volume
     );
     tap.quiet().await;
 
-    tap.demand(std::slice::from_ref(&nxt_quote)).await;
-    tokio::time::sleep(Duration::from_millis(150)).await;
+    tap.demand_only(&nxt_quote).await;
     send(&mut stream, recv_ms(3), 0, &krx_frame).await;
     send(&mut stream, recv_ms(4), 0, &nxt_frame).await;
     let MarketData::Quote { symbol, venue, state } = tap.next_data().await else { panic!("시세가 아니다") };

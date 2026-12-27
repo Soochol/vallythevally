@@ -157,12 +157,8 @@ async fn polling_task_picks_up_a_new_version_every_interval() {
     let data = SharedData::new();
     let task = data.start(Some(&SharedDataSettings { dir: tmp.path().to_owned(), poll: Duration::from_millis(1000) })).unwrap();
     write_snapshot(tmp.path(), header(noon()), body("v1")).unwrap();
-    for _ in 0..200 {
-        tokio::time::sleep(Duration::from_millis(100)).await;
-        if data.probe.current().is_some() {
-            break;
-        }
-    }
+    let read = async { data.watch_finished_polls().wait_for(|_| data.probe.current().is_some()).await.map(drop).unwrap() };
+    tokio::time::timeout(Duration::from_secs(20), read).await.expect("새 판을 읽지 않았다");
     assert_eq!(data.probe.current().unwrap().body, body("v1"));
     task.abort();
 }

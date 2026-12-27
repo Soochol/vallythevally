@@ -167,6 +167,7 @@ impl Wanted {
     }
 }
 
+#[derive(Debug)]
 struct Shared {
     wanted: Wanted,
     desired: BTreeSet<DemandKey>,
@@ -470,6 +471,28 @@ enum LinkPhase {
     Down,
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct TapKeyProgress {
+    live: Option<bool>,
+    applied: Option<Arc<Shared>>,
+}
+
+impl TapKeyProgress {
+    pub fn live(&self) -> Option<bool> {
+        self.live
+    }
+
+    pub fn applied_demand(&self) -> Option<&BTreeSet<DemandKey>> {
+        self.applied.as_deref().map(|shared| &shared.desired)
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct TapProgress {
+    pub plan: Arc<TapPlan>,
+    pub keys: BTreeMap<KeyName, TapKeyProgress>,
+}
+
 #[derive(Debug)]
 enum KeyMsg {
     Socket(bool),
@@ -490,10 +513,15 @@ struct KeyTask {
     reconnect: Duration,
     clock: Clock,
     shared: watch::Receiver<Arc<Shared>>,
+    progress: watch::Sender<TapProgress>,
     events: mpsc::Sender<(KeyName, KeyMsg)>,
 }
 
 impl KeyTask {
+    fn report_applied(&self, applied: Option<Arc<Shared>>) {
+        self.progress.send_if_modified(|progress| progress.keys.get_mut(&self.name).map(|key| key.applied = applied).is_some());
+    }
+
     async fn send(&self, message: KeyMsg) -> bool {
         self.events.send((self.name.clone(), message)).await.is_ok()
     }
@@ -531,6 +559,7 @@ impl KeyTask {
             let ServeOutcome::Reconnect(reason) = self.serve(stream, &mut interpreter).await else {
                 return;
             };
+            self.report_applied(None);
             reconnect = Some((reason, 0));
             if !self.send(KeyMsg::Socket(false)).await {
                 return;
@@ -544,6 +573,7 @@ impl KeyTask {
         let mut buffer = vec![0u8; READ_BYTES];
         let mut seen = self.shared.borrow_and_update().clone();
         interpreter.bars.replace(&seen.desired);
+        self.report_applied(Some(seen.clone()));
         let mut next_tick = self.clock.now().plus_secs(VI_SETTLE_TICK_SECS);
         let mut phase = LinkPhase::WaitingLink;
         let mut down_at_ms = i64::MIN;
@@ -555,6 +585,7 @@ impl KeyTask {
                     }
                     seen = self.shared.borrow_and_update().clone();
                     interpreter.bars.replace(&seen.desired);
+                    self.report_applied(Some(seen.clone()));
                 }
                 () = self.clock.sleep_until(next_tick) => {
                     let now = self.clock.now();
@@ -658,16 +689,18 @@ struct Coordinator {
     announced: BTreeSet<DemandKey>,
     source_log: Option<SourceLogBatch>,
     shared: watch::Sender<Arc<Shared>>,
+    progress: watch::Sender<TapProgress>,
     events: mpsc::Sender<(KeyName, KeyMsg)>,
     outlet: mpsc::Sender<IngestEvent>,
 }
 
-pub fn spawn_tap(config: TapConfig, clock: Clock, plan: watch::Receiver<Arc<TapPlan>>, outlet: mpsc::Sender<IngestEvent>) -> (mpsc::Sender<IngestCommand>, JoinHandle<()>) {
+pub fn spawn_tap(config: TapConfig, clock: Clock, plan: watch::Receiver<Arc<TapPlan>>, outlet: mpsc::Sender<IngestEvent>) -> (mpsc::Sender<IngestCommand>, JoinHandle<()>, watch::Receiver<TapProgress>) {
     let (commands, command_rx) = mpsc::channel(COMMAND_BUFFER);
     let (events, event_rx) = mpsc::channel(SESSION_EVENT_BUFFER);
     let book = DemandBook::new(config.ingest.always.clone(), config.ingest.linger);
     let initial = Arc::new(Shared { wanted: Wanted::from_demand(&book.desired()), desired: book.desired() });
     let (shared, _) = watch::channel(initial);
+    let (progress, progress_rx) = watch::channel(TapProgress::default());
     let coordinator = Coordinator {
         config,
         clock,
@@ -683,10 +716,11 @@ pub fn spawn_tap(config: TapConfig, clock: Clock, plan: watch::Receiver<Arc<TapP
         announced: BTreeSet::new(),
         source_log: None,
         shared,
+        progress,
         events,
         outlet,
     };
-    (commands, tokio::spawn(coordinator.run(command_rx, event_rx, plan)))
+    (commands, tokio::spawn(coordinator.run(command_rx, event_rx, plan)), progress_rx)
 }
 
 impl Coordinator {
@@ -694,6 +728,7 @@ impl Coordinator {
         let initial = plan.borrow_and_update().clone();
         self.apply_plan(&initial);
         self.reconcile().await;
+        self.report_plan(initial);
         let mut plan_open = true;
         loop {
             let expiry = self.book.next_expiry();
@@ -718,6 +753,7 @@ impl Coordinator {
                         let next = plan.borrow_and_update().clone();
                         self.apply_plan(&next);
                         self.reconcile().await;
+                        self.report_plan(next);
                     }
                     Err(_) => plan_open = false,
                 },
@@ -755,14 +791,27 @@ impl Coordinator {
         }
         self.tasks.retain(|name, _| names.contains(name));
         self.states.retain(|name, _| names.contains(name));
+        self.progress.send_modify(|progress| progress.keys.retain(|name, _| names.contains(name)));
         for name in names {
             if self.tasks.contains_key(&name) {
                 continue;
             }
-            let task = KeyTask { name: name.clone(), path: socket_path(&self.config.dir, &name), reconnect: self.config.reconnect, clock: self.clock.clone(), shared: self.shared.subscribe(), events: self.events.clone() };
+            let task = KeyTask { name: name.clone(), path: socket_path(&self.config.dir, &name), reconnect: self.config.reconnect, clock: self.clock.clone(), shared: self.shared.subscribe(), progress: self.progress.clone(), events: self.events.clone() };
             self.states.insert(name.clone(), KeyState::default());
+            self.progress.send_modify(|progress| {
+                progress.keys.insert(name.clone(), TapKeyProgress::default());
+            });
             self.tasks.insert(name, AbortOnDrop(tokio::spawn(task.run())));
         }
+    }
+
+    fn report_plan(&self, plan: Arc<TapPlan>) {
+        self.progress.send_modify(|progress| progress.plan = plan);
+    }
+
+    fn report_live(&self, name: &KeyName) {
+        let live = self.states.get(name).and_then(|state| state.live);
+        self.progress.send_if_modified(|progress| progress.keys.get_mut(name).map(|key| key.live = live).is_some());
     }
 
     fn serving_key(&self, demand: &DemandKey) -> Option<&KeyName> {
@@ -834,12 +883,14 @@ impl Coordinator {
                     *state = KeyState { socket: connected, live: None };
                 }
                 self.reconcile().await;
+                self.report_live(&name);
             }
             KeyMsg::Link(live) => {
                 if let Some(state) = self.states.get_mut(&name) {
                     state.live = Some(live);
                 }
                 self.reconcile().await;
+                self.report_live(&name);
             }
             KeyMsg::ViSnapshot(data) => self.on_vi_snapshot(name, data).await,
             KeyMsg::Data(data) => self.on_data(name, data).await,

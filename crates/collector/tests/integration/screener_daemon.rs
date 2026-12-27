@@ -21,7 +21,7 @@ use market_time::Clock;
 use broker_io::instance::InstanceLock;
 use broker_io::kiwoom::token_file::{Saved, SavedToken, TokenFile, credential_id};
 use broker_io::kiwoom::transport::{HttpRequest, HttpResponse, Transport, TransportError};
-use server::screener::status_file::{DaemonRunState, read_status_file};
+use server::screener::status_file::{CopyStatusFile, DaemonRunState, read_status_file};
 use shared_data::{DataKind, Header, ListedRow, SnapshotBody, SnapshotRow, SymbolsBody, write_snapshot};
 use shared_reads::{Reads, ReadsConfig};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -192,6 +192,14 @@ async fn ask_screener(socket: &Path, command: ScreenerCommand) -> Reply {
     serde_json::from_str(&line).unwrap()
 }
 
+async fn published_status(published: &mut watch::Receiver<Option<CopyStatusFile>>, what: &str, reached: impl Fn(&CopyStatusFile) -> bool) {
+    let waited = tokio::time::timeout(Duration::from_secs(60), published.wait_for(|status| status.as_ref().is_some_and(&reached))).await.map(|status| status.map(drop));
+    match waited {
+        Ok(status) => status.expect("데몬이 상태를 알리지 않고 끝났습니다"),
+        Err(_) => panic!("데몬이 {what}에 이르지 못했습니다: {:?}", *published.borrow()),
+    }
+}
+
 fn socket_dir() -> tempfile::TempDir {
     tempfile::Builder::new().prefix("sd").tempdir_in("/tmp").unwrap()
 }
@@ -223,39 +231,30 @@ async fn daemon_updates_exports_copy_serves_shared_reads_and_blocks_second_write
         duckdb_threads: 2,
     };
     let (stop_tx, stop_rx) = watch::channel(false);
+    let (status, mut published) = watch::channel(None);
     let daemon_task = tokio::spawn(run_daemon(
         DaemonRuntime {
             config,
             clock: clock.clone(),
             poll_interval: Duration::from_millis(50),
             heartbeat_interval: Duration::from_millis(100),
+            status,
         },
         stop_rx,
     ));
 
     let screener_socket = state_dir.join(SOCKET_FILE_NAME);
-    for _ in 0..400 {
-        if screener_socket.exists() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+    published_status(&mut published, "첫 상태", |_| true).await;
     assert!(screener_socket.exists(), "screener.sock did not bind");
     let mode = std::fs::metadata(&screener_socket).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode, 0o600, "screener.sock 권한은 600이어야 한다");
 
-    let mut settled = None;
-    let mut last_seen = None;
-    for _ in 0..400 {
-        let reply = ask_screener(&screener_socket, ScreenerCommand::Status).await;
-        if matches!(reply.status.state, DaemonRunState::Idle) && reply.status.last_export.is_some() && reply.status.last_day.map(|d| d.0) == Some(obs) {
-            settled = Some(reply);
-            break;
-        }
-        last_seen = Some(reply);
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    let settled = settled.unwrap_or_else(|| panic!("데몬이 목표일 갱신과 사본 내보내기를 마치지 못했습니다: {last_seen:?}"));
+    published_status(&mut published, "목표일 갱신과 사본 내보내기", |status| {
+        matches!(status.state, DaemonRunState::Idle) && status.last_export.is_some() && status.last_day.map(|d| d.0) == Some(obs)
+    })
+    .await;
+    let settled = ask_screener(&screener_socket, ScreenerCommand::Status).await;
+    assert_eq!(settled.status.state, DaemonRunState::Idle);
     assert_eq!(settled.status.last_day.map(|d| d.0), Some(obs));
     assert!(settled.status.last_export.unwrap().bytes > 0);
     assert!(copy_path.is_file());
@@ -278,6 +277,7 @@ async fn daemon_updates_exports_copy_serves_shared_reads_and_blocks_second_write
             clock: clock.clone(),
             poll_interval: Duration::from_millis(50),
             heartbeat_interval: Duration::from_millis(100),
+            status: watch::Sender::default(),
         },
         watch::channel(false).1,
     )
@@ -329,6 +329,7 @@ async fn daemon_starts_in_feed_unavailable_when_query_socket_is_absent() {
     let clock = Clock::frozen(now);
 
     let (stop_tx, stop_rx) = watch::channel(false);
+    let (status, mut published) = watch::channel(None);
     let daemon_task = tokio::spawn(run_daemon(
         DaemonRuntime {
             config: RunConfig {
@@ -343,17 +344,13 @@ async fn daemon_starts_in_feed_unavailable_when_query_socket_is_absent() {
             clock,
             poll_interval: Duration::from_millis(50),
             heartbeat_interval: Duration::from_millis(100),
+            status,
         },
         stop_rx,
     ));
 
     let screener_socket = state_dir.join(SOCKET_FILE_NAME);
-    for _ in 0..400 {
-        if screener_socket.exists() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+    published_status(&mut published, "첫 상태", |_| true).await;
     let reply = ask_screener(&screener_socket, ScreenerCommand::Status).await;
     assert!(matches!(reply.status.state, DaemonRunState::FeedUnavailable { .. }), "{reply:?}");
     let status_file = read_status_file(&copy_path).expect("feed_unavailable 상태 파일이 기록되어야 한다");
@@ -401,6 +398,7 @@ async fn daemon_stops_with_failure_and_preserves_store_when_schema_version_is_ne
             clock: Clock::frozen(KstTime::from_kst_civil(day(2026, 11, 6), TimeOfDay::hms(12, 0, 0).unwrap())),
             poll_interval: Duration::from_millis(50),
             heartbeat_interval: Duration::from_millis(100),
+            status: watch::Sender::default(),
         },
         watch::channel(false).1,
     )

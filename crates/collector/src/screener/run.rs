@@ -38,6 +38,7 @@ pub struct DaemonRuntime {
     pub clock: Clock,
     pub poll_interval: Duration,
     pub heartbeat_interval: Duration,
+    pub status: watch::Sender<Option<CopyStatusFile>>,
 }
 
 struct ActiveJob {
@@ -77,6 +78,7 @@ struct Daemon {
     next_job_id: u64,
     progress_tx: mpsc::Sender<ProgressUpdate>,
     done_tx: mpsc::Sender<JobDone>,
+    status: watch::Sender<Option<CopyStatusFile>>,
 }
 
 impl Daemon {
@@ -108,6 +110,7 @@ impl Daemon {
         if let Err(error) = write_atomically(&path, &bytes) {
             tracing::warn!(path = %path.display(), %error, "스크리너 상태 파일을 쓰지 못했습니다");
         }
+        self.status.send_replace(Some(status));
     }
 
     async fn refresh_store_meta(&mut self) {
@@ -448,6 +451,7 @@ pub fn run(raw_arguments: &[String]) -> ExitCode {
                 clock: Clock::system(),
                 poll_interval: DEFAULT_POLL_INTERVAL,
                 heartbeat_interval: HEARTBEAT_INTERVAL,
+                status: watch::Sender::default(),
             },
             stop_rx,
         )
@@ -458,7 +462,7 @@ pub fn run(raw_arguments: &[String]) -> ExitCode {
 }
 
 pub async fn run_daemon(runtime: DaemonRuntime, mut stop: watch::Receiver<bool>) -> ExitCode {
-    let DaemonRuntime { config, clock, poll_interval, heartbeat_interval } = runtime;
+    let DaemonRuntime { config, clock, poll_interval, heartbeat_interval, status } = runtime;
     let _writer = match acquire_writer_lock(&config.database) {
         Ok(lock) => lock,
         Err(error) => return usage_error(error),
@@ -496,6 +500,7 @@ pub async fn run_daemon(runtime: DaemonRuntime, mut stop: watch::Receiver<bool>)
         next_job_id: 0,
         progress_tx,
         done_tx,
+        status,
     };
 
     tracing::info!(

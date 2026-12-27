@@ -86,7 +86,8 @@ async fn a_minute_keeps_the_last_ten_trades_of_each_stock() {
 async fn a_minute_closes_by_the_clock_without_another_frame() {
     let shared = tempfile::tempdir().unwrap();
     let clock = wall(at(9, 0, 10));
-    let (feed, worker) = start(file_store(shared.path()), clock.clone());
+    let (appended, mut appends) = tokio::sync::mpsc::unbounded_channel();
+    let (feed, worker) = start(Box::new(ReportsAppends { inner: file_store(shared.path()), appended }), clock.clone());
     feed.offer_frame(at(9, 0, 10), &trade("005930_AL", "090010", "71000", "1"));
     clock.0.store(at(9, 0, 59), Ordering::SeqCst);
     for _ in 0..5 {
@@ -95,17 +96,28 @@ async fn a_minute_closes_by_the_clock_without_another_frame() {
     }
     assert!(lines_of(shared.path(), "005930").is_empty());
     clock.0.store(at(9, 1, 2), Ordering::SeqCst);
-    for _ in 0..3_000 {
-        if !lines_of(shared.path(), "005930").is_empty() {
-            break;
-        }
-        tokio::time::advance(Duration::from_secs(1)).await;
-        tokio::task::yield_now().await;
-        std::thread::sleep(Duration::from_millis(1));
-    }
+    let first_append = tokio::time::timeout(Duration::from_secs(60), appends.recv()).await.expect("시계가 다음 분으로 넘어갔는데 분을 닫지 않았다");
+    assert_eq!(first_append, Some(1));
     assert_eq!(minutes_of(shared.path(), "005930"), [540]);
     drop(feed);
     worker.finish().await;
+}
+
+struct ReportsAppends {
+    inner: Box<dyn TradeMinuteStore>,
+    appended: tokio::sync::mpsc::UnboundedSender<usize>,
+}
+
+impl TradeMinuteStore for ReportsAppends {
+    fn append(&mut self, date: u32, lines: &[(String, TradeMinuteLine)]) -> io::Result<()> {
+        self.inner.append(date, lines)?;
+        let _ = self.appended.send(lines.len());
+        Ok(())
+    }
+
+    fn finish(&mut self) -> io::Result<()> {
+        self.inner.finish()
+    }
 }
 
 struct FailsOnce {

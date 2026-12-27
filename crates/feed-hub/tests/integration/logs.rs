@@ -23,6 +23,8 @@ use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 
+use crate::tap_signal;
+
 const NOW: i64 = 1_800_000_000;
 
 struct Fixed;
@@ -321,10 +323,10 @@ fn tap_socket_reconnect_logs_once_per_reconnect() {
         let mut config = TapConfig::new(dir.path().to_path_buf());
         config.reconnect = Duration::from_millis(20);
         config.ingest.always.clear();
-        let (_commands, _tap) = spawn_tap(config, Clock::fake(start_time()), plan_rx, outlet);
+        let (_commands, _tap, progress) = spawn_tap(config, Clock::fake(start_time()), plan_rx, outlet);
 
         let (first, _) = timeout(Duration::from_secs(5), listener.accept()).await.unwrap().unwrap();
-        tokio::time::sleep(Duration::from_millis(40)).await;
+        tap_signal::serving(&progress, "live-1").await;
         assert!(matching_lines(&captured.text(), "시세 탭 소켓에 재연결했다").is_empty(), "{}", captured.text());
 
         drop(first);
@@ -349,21 +351,16 @@ fn source_state_transitions_log_interrupted_and_restored() {
         let mut config = TapConfig::new(dir.path().to_path_buf());
         config.reconnect = Duration::from_millis(20);
         config.ingest.always.clear();
-        let (commands, _tap) = spawn_tap(config, Clock::fake(start_time()), plan_rx, outlet);
+        let (commands, _tap, progress) = spawn_tap(config, Clock::fake(start_time()), plan_rx, outlet);
 
         let (mut stream, _) = timeout(Duration::from_secs(5), listener.accept()).await.unwrap().unwrap();
         let base_ms = start_time().unix() * 1_000;
         stream.write_all(&tap_record(base_ms, TAP_LINK_UP, "")).await.unwrap();
-        tokio::time::sleep(Duration::from_millis(40)).await;
+        tap_signal::link_up(&progress, "live-1").await;
 
-        commands
-            .send(IngestCommand::Demand(HubDemand {
-                hub: HubId(1),
-                keys: vec![DemandKey { symbol: code("005930"), channel: FeedChannel::Trades, venue: FeedVenue::Combined }],
-            }))
-            .await
-            .unwrap();
-        tokio::time::sleep(Duration::from_millis(40)).await;
+        let keys = vec![DemandKey { symbol: code("005930"), channel: FeedChannel::Trades, venue: FeedVenue::Combined }];
+        commands.send(IngestCommand::Demand(HubDemand { hub: HubId(1), keys: keys.clone() })).await.unwrap();
+        tap_signal::demand_applied(&progress, "live-1", &keys).await;
         stream.write_all(&tap_record(base_ms + 1_000, TAP_FRAME, &trade_frame("005930", "093001", 71_000))).await.unwrap();
         let data = timeout(Duration::from_secs(5), events.recv()).await.unwrap().unwrap();
         assert!(matches!(data, IngestEvent::Data { .. }), "{data:?}");
@@ -429,12 +426,12 @@ fn source_state_transitions_coalesce_within_one_second() {
         let mut config = TapConfig::new(dir.path().to_path_buf());
         config.reconnect = Duration::from_millis(20);
         config.ingest.always.clear();
-        let (commands, _tap) = spawn_tap(config, Clock::fake(start_time()), plan_rx, outlet);
+        let (commands, _tap, progress) = spawn_tap(config, Clock::fake(start_time()), plan_rx, outlet);
 
         let (mut stream, _) = timeout(Duration::from_secs(5), listener.accept()).await.unwrap().unwrap();
         let base_ms = start_time().unix() * 1_000;
         stream.write_all(&tap_record(base_ms, TAP_LINK_UP, "")).await.unwrap();
-        tokio::time::sleep(Duration::from_millis(40)).await;
+        tap_signal::link_up(&progress, "live-1").await;
 
         let keys: Vec<DemandKey> = symbols
             .iter()
@@ -445,8 +442,8 @@ fn source_state_transitions_coalesce_within_one_second() {
                 ]
             })
             .collect();
-        commands.send(IngestCommand::Demand(HubDemand { hub: HubId(1), keys })).await.unwrap();
-        tokio::time::sleep(Duration::from_millis(40)).await;
+        commands.send(IngestCommand::Demand(HubDemand { hub: HubId(1), keys: keys.clone() })).await.unwrap();
+        tap_signal::demand_applied(&progress, "live-1", &keys).await;
 
         stream.write_all(&tap_record(base_ms + 1_000, TAP_FRAME, &trade_frame("000001", "093001", 71_000))).await.unwrap();
         let data = timeout(Duration::from_secs(5), events.recv()).await.unwrap().unwrap();

@@ -63,11 +63,12 @@ fn every_screen() -> Value {
 struct Api {
     client: reqwest::Client,
     base: String,
+    update_changes: tokio::sync::watch::Receiver<u64>,
 }
 
 impl Api {
     async fn of(server: &Server) -> Api {
-        Api { client: reqwest::Client::new(), base: format!("http://{}/api/screener", server.addr().await) }
+        Api { client: reqwest::Client::new(), base: format!("http://{}/api/screener", server.addr().await), update_changes: server.watch_screener_update() }
     }
 
     async fn status(&self) -> Value {
@@ -95,14 +96,11 @@ impl Api {
     }
 
     async fn wait_for(&self, what: &str, mut ready: impl FnMut(&Value) -> bool) -> Value {
-        for _ in 0..800 {
+        common::after_each_change(self.update_changes.clone(), what, async || {
             let status = self.status().await;
-            if ready(&status) {
-                return status;
-            }
-            tokio::time::sleep(Duration::from_millis(25)).await;
-        }
-        panic!("{what}를 기다리다 시간이 지났습니다: {}", self.status().await);
+            if ready(&status) { Ok(status) } else { Err(status) }
+        })
+        .await
     }
 
     async fn settled(&self) -> Value {

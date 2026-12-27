@@ -2,7 +2,6 @@ use std::collections::{BTreeSet, HashMap};
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::Duration;
 
@@ -39,7 +38,7 @@ pub struct EtfBook {
     current: RwLock<Arc<Catalog>>,
     state: Mutex<Collected>,
     pdf_dir: OnceLock<PathBuf>,
-    revision: AtomicU64,
+    revision: watch::Sender<u64>,
     shares: super::shares::EtfSharesBook,
     folder_reads: watch::Sender<u64>,
 }
@@ -53,7 +52,7 @@ struct Collected {
 impl Default for EtfBook {
     fn default() -> Self {
         let base = Catalog::embedded();
-        EtfBook { current: RwLock::new(base.clone()), base, state: Mutex::default(), pdf_dir: OnceLock::new(), revision: AtomicU64::new(0), shares: super::shares::EtfSharesBook::default(), folder_reads: watch::Sender::default() }
+        EtfBook { current: RwLock::new(base.clone()), base, state: Mutex::default(), pdf_dir: OnceLock::new(), revision: watch::Sender::default(), shares: super::shares::EtfSharesBook::default(), folder_reads: watch::Sender::default() }
     }
 }
 
@@ -67,7 +66,11 @@ impl EtfBook {
     }
 
     pub fn revision(&self) -> u64 {
-        self.revision.load(Ordering::Acquire)
+        *self.revision.borrow()
+    }
+
+    pub fn watch_revision(&self) -> watch::Receiver<u64> {
+        self.revision.subscribe()
     }
 
     pub fn pdf_dir(&self) -> Option<&Path> {
@@ -80,7 +83,7 @@ impl EtfBook {
             Arc::new(self.base.overlaid(&state.funds, &state.attempts))
         };
         *self.current.write().expect("ETF 목록 잠금") = merged;
-        self.revision.fetch_add(1, Ordering::Release);
+        self.revision.send_modify(|revision| *revision += 1);
     }
 
     fn latest_as_of(&self, code: StockCode) -> Option<KstDate> {
@@ -281,11 +284,16 @@ pub struct StandalonePdfHost {
     book: EtfBook,
     clock: Clock,
     symbols: watch::Receiver<Option<Arc<Directory>>>,
+    saves: watch::Sender<u64>,
 }
 
 impl StandalonePdfHost {
     pub fn new(clock: Clock, symbols: watch::Receiver<Option<Arc<Directory>>>) -> Self {
-        Self { book: EtfBook::default(), clock, symbols }
+        Self { book: EtfBook::default(), clock, symbols, saves: watch::Sender::default() }
+    }
+
+    pub fn watch_saves(&self) -> watch::Receiver<u64> {
+        self.saves.subscribe()
     }
 }
 
@@ -302,7 +310,9 @@ impl PdfCollectHost for StandalonePdfHost {
         self.symbols.clone()
     }
 
-    fn publish_catalog(&self) {}
+    fn publish_catalog(&self) {
+        self.saves.send_modify(|saves| *saves += 1);
+    }
 }
 
 #[derive(Debug, Clone, Copy)]

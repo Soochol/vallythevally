@@ -6,3 +6,4 @@ mod outbox;
 mod quota;
 mod server;
 mod subscriber_words;
+mod tap_signal;

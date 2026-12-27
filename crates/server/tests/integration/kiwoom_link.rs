@@ -10,6 +10,7 @@ use std::time::Duration;
 use common::support::ScriptedReply;
 use common::{APP_KEY, ScriptedTransport, Server, TOKEN, token_path};
 use serde_json::{Value, json};
+use server::api::RealtimeState;
 use server::config::Secret;
 use server::kiwoom::link::testing::LinkTestSeams;
 use server::kiwoom::link::{ConnectStep, LinkFailure, LinkState, Problem};
@@ -72,6 +73,10 @@ fn is_failed(state: &LinkState) -> bool {
     matches!(state, LinkState::Failed(_))
 }
 
+fn is_blocked_by_8050(state: &LinkState) -> bool {
+    matches!(state, LinkState::Failed(failure) if failure.problem == Problem::AuthBlocked8050)
+}
+
 fn failure(state: LinkState) -> LinkFailure {
     match state {
         LinkState::Failed(failure) => failure,
@@ -104,17 +109,27 @@ fn spawn(fake: &ScriptedTransport, env: &Env, pairs: &[(&str, &str)]) -> Server 
 
 struct CountedSocket {
     url: String,
-    accepts: Arc<AtomicUsize>,
+    accepts: tokio::sync::watch::Receiver<usize>,
+}
+
+impl CountedSocket {
+    fn accepted(&self) -> usize {
+        *self.accepts.borrow()
+    }
+
+    async fn accepted_more_than(&self, before: usize) {
+        let accepted = self.accepts.clone().wait_for(|accepts| *accepts > before).await.map(drop);
+        accepted.expect("가짜 WebSocket 서버가 멈췄다");
+    }
 }
 
 async fn counted_socket() -> CountedSocket {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("ws://{}/api/dostk/websocket", listener.local_addr().unwrap());
-    let accepts = Arc::new(AtomicUsize::new(0));
-    let counter = accepts.clone();
+    let (counter, accepts) = tokio::sync::watch::channel(0);
     tokio::spawn(async move {
         while let Ok((stream, _)) = listener.accept().await {
-            counter.fetch_add(1, Ordering::SeqCst);
+            counter.send_modify(|accepts| *accepts += 1);
             drop(stream);
         }
     });
@@ -161,7 +176,7 @@ async fn a_server_without_keys_starts_and_sends_nothing_across_the_daily_times()
         tokio::time::sleep(Duration::from_millis(100)).await;
         assert_eq!(server.link_state(), LinkState::NoKey, "{start}");
         assert_eq!(fake.requests(), 0, "{start}: {:?}", fake.api_ids());
-        assert_eq!(socket.accepts.load(Ordering::SeqCst), 0, "{start}: WebSocket에 접속하지 않는다");
+        assert_eq!(socket.accepted(), 0, "{start}: WebSocket에 접속하지 않는다");
         server.stop().await;
     }
 }
@@ -177,7 +192,7 @@ async fn starting_with_a_key_sends_nothing_until_asked_and_then_opens_the_realti
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert_eq!(server.link_state(), LinkState::Disconnected);
     assert_eq!(fake.requests(), 0, "켜기만 하면 요청 0건이다: {:?}", fake.api_ids());
-    assert_eq!(socket.accepts.load(Ordering::SeqCst), 0, "켜기만 하면 WebSocket 접속 0회다");
+    assert_eq!(socket.accepted(), 0, "켜기만 하면 WebSocket 접속 0회다");
 
     let (mut ws, _) = tokio_tungstenite::connect_async(format!("ws://{}/api/ws", base.trim_start_matches("http://"))).await.unwrap();
     let saw_not_connected = tokio::time::timeout(Duration::from_secs(5), async {
@@ -194,15 +209,7 @@ async fn starting_with_a_key_sends_nothing_until_asked_and_then_opens_the_realti
 
     assert_eq!(server.connect(false).await, LinkState::Connected);
     assert_eq!(fake.issued(), 1);
-    let mut accepted = 0;
-    for _ in 0..500 {
-        accepted = socket.accepts.load(Ordering::SeqCst);
-        if accepted > 0 {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    assert!(accepted > 0, "연결한 뒤에는 WebSocket에 접속한다");
+    tokio::time::timeout(Duration::from_secs(30), socket.accepted_more_than(0)).await.expect("연결한 뒤에는 WebSocket에 접속한다");
     server.stop().await;
 }
 
@@ -395,11 +402,11 @@ async fn disconnecting_during_a_stream_backoff_opens_no_websocket() {
     let server = spawn(&fake, &env, &[OFF, ("VALLY_KIWOOM_WS_URL", socket.url.as_str())]);
     server.addr().await;
     assert_eq!(server.connect(false).await, LinkState::Connected);
-    server.wait_until("첫 웹소켓 접속", || socket.accepts.load(Ordering::SeqCst) >= 1).await;
+    server.wait_until("첫 웹소켓 접속", || socket.accepted() >= 1).await;
     server.link().disconnect();
-    let at_disconnect = socket.accepts.load(Ordering::SeqCst);
+    let at_disconnect = socket.accepted();
     tokio::time::sleep(Duration::from_millis(50)).await;
-    assert_eq!(socket.accepts.load(Ordering::SeqCst), at_disconnect, "끊은 뒤에는 다시 접속하지 않는다");
+    assert_eq!(socket.accepted(), at_disconnect, "끊은 뒤에는 다시 접속하지 않는다");
     server.stop().await;
 }
 
@@ -424,7 +431,7 @@ async fn a_connect_after_a_disconnect_is_not_swallowed_by_the_abandoned_attempt(
     held.release();
     abandoned.await.unwrap();
     assert_eq!(fake.issued(), 1, "{:?}", fake.api_ids());
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    server.wait_until("늦게 받은 토큰 저장", || std::fs::read_to_string(token_path(&env.lock)).is_ok_and(|saved| saved.contains(TOKEN))).await;
     server.clock().jump(601);
     assert_eq!(server.connect(false).await, LinkState::Connected);
     assert_eq!(fake.issued(), 1, "먼저 받던 토큰이 파일에 남아 있다: {:?}", fake.api_ids());
@@ -469,6 +476,8 @@ async fn a_disconnect_right_after_connect_starts_wins() {
     server.stop().await;
 }
 
+const SHORTER_THAN_THE_SECOND_BACKOFF: Duration = Duration::from_millis(1500);
+
 #[tokio::test]
 async fn a_disconnect_during_a_stream_backoff_reports_not_connected_at_once() {
     let socket = counted_socket().await;
@@ -477,10 +486,10 @@ async fn a_disconnect_during_a_stream_backoff_reports_not_connected_at_once() {
     let server = spawn(&fake, &env, &[OFF, ("VALLY_KIWOOM_WS_URL", socket.url.as_str())]);
     let addr = server.addr().await;
     assert_eq!(server.connect(false).await, LinkState::Connected);
-    server.wait_until("웹소켓 재시도 백오프 진입", || socket.accepts.load(Ordering::SeqCst) >= 2).await;
-    tokio::time::sleep(Duration::from_millis(30)).await;
+    server.wait_until("웹소켓 재시도 백오프 진입", || socket.accepted() >= 2).await;
+    let mut realtime_changes = server.watch_realtime();
     server.link().disconnect();
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    tokio::time::timeout(SHORTER_THAN_THE_SECOND_BACKOFF, realtime_changes.wait_for(|realtime| *realtime == RealtimeState::NotConnected)).await.expect("백오프가 끝나기 전에 연결 안 함으로 바뀐다").unwrap();
     let (mut ws, _) = tokio_tungstenite::connect_async(format!("ws://{addr}/api/ws")).await.unwrap();
     let realtime = tokio::time::timeout(Duration::from_secs(2), async {
         use futures::StreamExt;
@@ -756,7 +765,7 @@ async fn the_state_after_an_abandoned_acknowledged_connect_still_shows_8050() {
     let fake = ScriptedTransport::new();
     let env = env();
     let server = abandoned_acknowledged_connect(&fake, &env).await;
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    server.wait_for_state(is_blocked_by_8050).await;
     assert_eq!(failure(server.link_state()).problem, Problem::AuthBlocked8050);
     assert!(server.link().needs_acknowledgement());
     server.stop().await;
@@ -797,7 +806,7 @@ async fn an_8050_answer_arriving_after_a_disconnect_still_shows_in_the_link_stat
     assert_eq!(server.link_state(), LinkState::Disconnected);
     held.release();
     connecting.await.unwrap();
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    server.wait_for_state(is_blocked_by_8050).await;
     assert!(server.link().needs_acknowledgement());
     assert_eq!(failure(server.link_state()).problem, Problem::AuthBlocked8050);
     server.stop().await;
@@ -921,21 +930,13 @@ async fn a_restart_after_a_connect_connects_by_itself_and_issues_nothing_with_th
     first.wait_for_state(is_connected).await;
     assert_eq!(fake.issued(), 1);
     first.stop().await;
-    let accepts_before = socket.accepts.load(Ordering::SeqCst);
+    let accepts_before = socket.accepted();
 
     let second = spawn(&fake, &env, &[START, ws]);
     second.addr().await;
     second.wait_for_state(is_connected).await;
     assert_eq!(fake.issued(), 1, "저장한 토큰을 쓰므로 발급은 늘지 않는다: {:?}", fake.api_ids());
-    let mut accepts = accepts_before;
-    for _ in 0..500 {
-        accepts = socket.accepts.load(Ordering::SeqCst);
-        if accepts > accepts_before {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    assert!(accepts > accepts_before, "재시작 뒤에도 WebSocket에 접속한다");
+    tokio::time::timeout(Duration::from_secs(30), socket.accepted_more_than(accepts_before)).await.expect("재시작 뒤에도 WebSocket에 접속한다");
     second.stop().await;
 }
 
