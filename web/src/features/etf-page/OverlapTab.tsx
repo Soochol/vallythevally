@@ -140,6 +140,7 @@ function ButterflyCard({
                 type="button"
                 className="etf-row-name"
                 data-symbol-name=""
+                data-opens-chart=""
                 aria-label={`${holding.name} 연동 차트로 보내기`}
                 onClick={() => send({ code: holding.code, name: holding.name })}
               >

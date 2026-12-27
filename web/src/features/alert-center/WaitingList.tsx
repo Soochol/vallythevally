@@ -26,7 +26,7 @@ function WaitingRow({ alert }: { readonly alert: PriceAlert }) {
   return (
     <li className="al-wait" data-side={alert.side} style={remaining === null ? undefined : ({ "--al-near": nearness(remaining) } as CSSProperties)}>
       <div className="al-wait-head">
-        <button type="button" className="al-wait-name" onClick={open}>{alert.name}</button>
+        <button type="button" className="al-wait-name" data-opens-chart="" onClick={open}>{alert.name}</button>
         <button type="button" className="icon-btn al-remove" aria-label={`${alert.name} ${formatPrice(alert.price, false)}원 알림 지우기`} onClick={() => removePriceAlert(alert.id)}>
           <CloseIcon size={12} />
         </button>

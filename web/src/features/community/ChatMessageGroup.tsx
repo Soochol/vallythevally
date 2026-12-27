@@ -72,6 +72,7 @@ function ChatRichText({
             key={index}
             type="button"
             className="ch-sym"
+            data-opens-chart=""
             data-symbol={resolved.info.code}
             onClick={(event) => {
               event.stopPropagation();

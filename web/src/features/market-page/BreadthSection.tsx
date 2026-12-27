@@ -63,6 +63,7 @@ function FeaturedRow({ stock, onLight }: { stock: MarketFeaturedStock; onLight: 
         type="button"
         className="wl-stock"
         data-code={stock.code}
+        data-opens-chart=""
         onClick={() => send({ code: stock.code, name: stock.name })}
         onPointerEnter={() => onLight(stock.code)}
         onPointerLeave={() => onLight(null)}

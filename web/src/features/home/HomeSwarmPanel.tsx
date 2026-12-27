@@ -33,7 +33,7 @@ export function HomeSwarmPanel({ stocks, litCode }: { readonly stocks: HomeStock
 
   return (
     <div className="home-swarm-panel" data-testid="home-swarm">
-      <div ref={ref} className="home-swarm-stage">
+      <div ref={ref} className="home-swarm-stage" data-opens-chart="press">
         {swarm.kind !== "ready" ? (
           <SwarmNotice state={swarm} />
         ) : (

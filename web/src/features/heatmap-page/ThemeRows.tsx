@@ -222,6 +222,7 @@ export const ListRow = memo(function ListRow({
         tabIndex={0}
         draggable
         className="hm-list-row"
+        data-opens-chart="press"
         data-variant={variant}
         data-code={row.code}
         data-side={side}

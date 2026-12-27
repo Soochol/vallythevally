@@ -108,7 +108,7 @@ export function AlertBanner() {
         <CompanyMark code={code} name={name} size="result" />
         <Text ringing={latest} more={more} />
         {latest.kind === "price" && <Spark {...latest} />}
-        <button type="button" className="btn-primary" onClick={confirm}>{onChart ? "확인" : "차트 보기"}</button>
+        <button type="button" className="btn-primary" data-opens-chart="" onClick={confirm}>{onChart ? "확인" : "차트 보기"}</button>
         <button type="button" className="icon-btn" aria-label="알림 닫기" onClick={() => { silenceAlerts(); clearRinging(); }}><CloseIcon /></button>
       </div>
     </div>

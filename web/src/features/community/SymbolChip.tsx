@@ -86,6 +86,7 @@ export function SymbolChip({ code, query, label, onSelect, className = "" }: Sym
     <button
       type="button"
       className={className ? `comm-symbol-chip ${className}` : "comm-symbol-chip"}
+      data-opens-chart=""
       disabled={resolving}
       onClick={() => void handleClick()}
     >
