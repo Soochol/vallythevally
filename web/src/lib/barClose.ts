@@ -11,6 +11,9 @@ const MINUTE_GRACE_SECONDS = 2;
 export const REST_BAR_LAG_MS = 10_000;
 export const REST_BAR_CLOSE_MS = 3_000;
 export const MAX_TIMER_MS = 2_147_483_647;
+export const DAY_BAR_CHECK_SPREAD_MS = 30_000;
+
+export const barCheckSpreadMs = (period: Period, minuteSpreadMs: number): number => (minutePeriodMinutes(period) === null ? DAY_BAR_CHECK_SPREAD_MS : minuteSpreadMs);
 
 function lastWeekdayBefore(day: number): number {
   let last = day - 1;

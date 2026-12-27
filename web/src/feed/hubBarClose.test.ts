@@ -232,11 +232,40 @@ describe("허브 봉의 끝 알림", () => {
     h.answers.push(page([bar(day, 101, 51)]));
     await h.to("20:00:09.999");
     expect(h.confirmed()).toEqual([]);
-    await h.to("20:00:30");
+    await h.to("20:00:45");
     expect(h.confirmed()).toEqual([[day, 101, "incomplete"], [day, 101, "complete"]]);
     const before = h.got.length;
     h.push("delta", "19:58:00", [minute("19:59:00", 102, 2)]);
     expect(h.got.slice(before)).toMatchObject([{ type: "confirmed", bar: { t: day, c: 102 }, incomplete: true }]);
+  });
+
+  test.each([
+    [0, "20:00:13"],
+    [0.5, "20:00:28"],
+    [0.999, "20:00:42.970"],
+  ])("일봉의 확인 조회는 30초에 퍼져 난수 %s 이면 %s 에 묻는다", async (random, askedAt) => {
+    vi.spyOn(Math, "random").mockReturnValue(random);
+    const day = sec("00:00:00");
+    const h = harness({ period: "D", openAt: "19:59:00", seed: bar(day, 100, 50) });
+    h.push("snapshot", "19:58:00", [minute("19:59:00", 101)]);
+    await vi.advanceTimersByTimeAsync(0);
+    h.answers.push(page([bar(day, 101, 51)]));
+    await h.to("20:01:00");
+    expect(h.asked).toEqual([kst(askedAt)]);
+    vi.restoreAllMocks();
+  });
+
+  test("일봉의 확인이 가장 늦게 퍼지고 세 번 다시 물어도 값은 닫은 지 90초 안에 온다", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0.999);
+    const day = sec("00:00:00");
+    const h = harness({ period: "D", openAt: "19:59:00", seed: bar(day, 100, 50) });
+    h.push("snapshot", "19:58:00", [minute("19:59:00", 101)]);
+    await vi.advanceTimersByTimeAsync(0);
+    h.answers.push(page([]), page([]), page([]), page([bar(day, 101, 51)]));
+    await h.to("20:01:40");
+    expect(h.confirmed()).toEqual([[day, 101, "incomplete"], [day, 101, "complete"]]);
+    expect(h.asked).toHaveLength(4);
+    vi.restoreAllMocks();
   });
 
   test("연봉처럼 타이머 한도보다 먼 끝도 일찍 울리지 않는다", async () => {

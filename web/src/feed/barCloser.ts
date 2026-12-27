@@ -3,7 +3,7 @@ import type { Bar } from "../api/generated/Bar";
 import type { BarsPage } from "../api/generated/BarsPage";
 import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import { originOf } from "../api/savedSource";
-import { barClosesAt, barSettledAtMs, MAX_TIMER_MS, sameBar, samePrices } from "../lib/barClose";
+import { barCheckSpreadMs, barClosesAt, barSettledAtMs, MAX_TIMER_MS, sameBar, samePrices } from "../lib/barClose";
 import type { PastBars } from "./direct/pastBars";
 
 export interface BarCloserOutput {
@@ -102,7 +102,7 @@ export class BarCloser {
     }
     const check: Check = { shown, closedWithoutBar: shown === null, timer: null, abort: null };
     this.checks.set(t, check);
-    const spreadMs = Math.floor(Math.random() * BAR_CHECK_SPREAD_MS);
+    const spreadMs = Math.floor(Math.random() * barCheckSpreadMs(this.key.period, BAR_CHECK_SPREAD_MS));
     this.ask(t, check, Math.max(0, barSettledAtMs(t, this.key.period) - this.now()) + spreadMs, 0);
   }
 

@@ -377,6 +377,17 @@ describe("조회와 실시간 맞추기", () => {
   });
 });
 
+test("지수 일봉의 확인 조회는 30초에 퍼진다", async () => {
+  const day = sec("00:00:00");
+  const h = harness("D", kst("19:59:00"), () => page([], bar(day, [2_500, 2_500, 2_500, 2_500], 100)));
+  await settle();
+  h.push(2_500);
+  await h.tickEverySecond(kst("20:00:27"), () => 2_500);
+  expect(h.asked).toEqual([kst("19:59:00")]);
+  await h.tickEverySecond(kst("20:00:29"), () => 2_500);
+  expect(h.asked).toEqual([kst("19:59:00"), kst("20:00:28")]);
+});
+
 describe("지수 봉 거래량", () => {
   const t = sec("10:00:00");
   const opened = (period: Period, current: Bar, askedAt: string) => {

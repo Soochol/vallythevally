@@ -4,7 +4,7 @@ import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import type { SeriesKey } from "../api/bars";
 import { useServerCalendarStore } from "../api/serverMode";
 import { wallNow } from "../api/serverClock";
-import { barClosesAt, barSettledAtMs, MAX_TIMER_MS, REST_BAR_CLOSE_MS, REST_BAR_LAG_MS, sameBar } from "../lib/barClose";
+import { barCheckSpreadMs, barClosesAt, barSettledAtMs, MAX_TIMER_MS, REST_BAR_CLOSE_MS, REST_BAR_LAG_MS, sameBar } from "../lib/barClose";
 import { type BarRoute, bucketOf, isDayPeriod, periodStartMs, UNSEQUENCED_HUB_BAR } from "../feed/hubRoutes";
 import { seriesKeptLive } from "../feed/keptLive";
 import type { SubEvent } from "../feed/marketSocket";
@@ -233,7 +233,7 @@ function followIndexBars(live: LiveIndexSource, deps: PollDeps, key: SeriesKey, 
   const events = new IndexBarEvents(sub, key, handler, undefined, wall);
   const path = latestBarsPath(key);
   const restMs = barPollMs(key);
-  const spreadMs = Math.floor((deps.random ?? Math.random)() * INDEX_CHECK_SPREAD_MS);
+  const spreadMs = Math.floor((deps.random ?? Math.random)() * barCheckSpreadMs(key.period, INDEX_CHECK_SPREAD_MS));
   const followedAtMs = deps.nowMs();
   let heardAtMs = Number.NEGATIVE_INFINITY;
   let heardBefore = false;
