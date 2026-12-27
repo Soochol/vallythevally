@@ -38,6 +38,7 @@ impl Rig {
         std::fs::create_dir_all(&dir).unwrap();
         let rows: Vec<Value> = holdings.iter().map(|(code, quantity, weight_bps)| json!({"code": code, "name": format!("종목{code}"), "cuQuantity": quantity, "weightBps": weight_bps})).collect();
         std::fs::write(dir.join(format!("{fund}.json")), json!({"schemaVersion": 1, "code": fund, "asOf": day, "holdings": rows}).to_string()).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(150));
     }
 
     async fn get(&self, path: &str) -> (u16, Value) {
@@ -252,6 +253,32 @@ async fn recent_activity_populates_after_two_days_and_invalidates_on_new_pdf() {
     rig.store(ACTIVE_A, "2026-11-19", &[("005930", 100.0, 2500), ("000660", 130.0, 3000), ("035420", 70.0, 2000), ("051910", 50.0, 2500)]);
     let three_days = rig.ok("/api/etf/funds").await;
     assert_eq!(find_fund(&three_days, ACTIVE_A)["recentActivity"], json!({"added": 0, "removed": 0, "increased": 0, "decreased": 0}));
+    rig.stop().await;
+}
+
+#[tokio::test]
+async fn cached_activity_and_stock_news_follow_files_added_to_or_rewritten_in_a_stored_day() {
+    let rig = Rig::start().await;
+    let find_fund = |body: &Value, code: &str| body["funds"].as_array().unwrap().iter().find(|f| f["code"] == code).unwrap().clone();
+    let news = "/api/etf/stock-news?codes=000660&since=2026-11-01";
+    let same: &[(&str, f64, u32)] = &[("005930", 100.0, 5000)];
+    let added: &[(&str, f64, u32)] = &[("005930", 100.0, 5000), ("000660", 100.0, 5000)];
+
+    rig.store(ACTIVE_A, "2026-11-17", same);
+    rig.store(ACTIVE_A, "2026-11-18", same);
+    for _ in 0..2 {
+        assert!(find_fund(&rig.ok("/api/etf/funds").await, ACTIVE_B)["recentActivity"].is_null());
+        assert_eq!(rig.ok(news).await["items"], json!([]));
+    }
+
+    rig.store(ACTIVE_B, "2026-11-17", same);
+    rig.store(ACTIVE_B, "2026-11-18", added);
+    assert_eq!(find_fund(&rig.ok("/api/etf/funds").await, ACTIVE_B)["recentActivity"], json!({"added": 1, "removed": 0, "increased": 0, "decreased": 0}));
+    assert_eq!(rig.ok(news).await["items"][0]["buyingEtfCount"], 1);
+
+    rig.store(ACTIVE_B, "2026-11-18", same);
+    assert_eq!(find_fund(&rig.ok("/api/etf/funds").await, ACTIVE_B)["recentActivity"], json!({"added": 0, "removed": 0, "increased": 0, "decreased": 0}));
+    assert_eq!(rig.ok(news).await["items"], json!([]));
     rig.stop().await;
 }
 
