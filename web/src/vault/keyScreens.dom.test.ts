@@ -1615,6 +1615,19 @@ describe("금고 동기화 복원", () => {
     expect(unhandled).toHaveLength(0);
   }, 30_000);
 
+  it("sync_open으로 합친 키가 한도를 넘으면 이 기기의 키를 남기고 too_many_keys로 답한다", async () => {
+    const stored = Array.from({ length: 10 }, (_, index) => keyOf(`APP-${index}`, `키 ${index}`));
+    const records = recordsOf([...stored]);
+    const blob = await sealKeys([SECOND], SYNC_PASSWORD, ACCOUNT_A, 1);
+    const { root, replies } = await openVault(records);
+    const id = nextCommandId();
+    sendToVault({ type: "sync_open", id, blob });
+    await submitSyncPassword(root, SYNC_PASSWORD);
+    await vi.waitFor(() => expect(replies.ofType("failed")).toContainEqual(expect.objectContaining({ id, code: "too_many_keys" })), { timeout: 10_000 });
+    expect(records.get(ACCOUNT_A)?.keys).toEqual(stored);
+    expect(root.querySelector(".vault-note")?.textContent).toContain("쓰지 않는 키를 지운 뒤");
+  }, 30_000);
+
   it("sync_open에서 저장소 열기가 실패하면 storage_failed로 답하고 기존 상태와 미처리 예외 없음을 지킨다", async () => {
     const firstId = await idOf(FIRST);
     const records = recordsOf([FIRST], [firstId]);

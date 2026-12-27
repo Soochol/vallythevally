@@ -112,6 +112,7 @@ export type VaultFailure =
   | "rejected"
   | "ip_check_failed"
   | "storage_failed"
+  | "too_many_keys"
   | "seal_failed"
   | "open_failed"
   | "unsupported"
