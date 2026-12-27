@@ -6,7 +6,7 @@ import { chartWindows, useLayoutStore } from "../../stores/layout";
 import { customConfigsOf, drawsNothing, isDrawable, nothingToDraw, type DrawableEntry } from "../indicator-dialog/customConfig";
 import { useSelectionStore } from "../../stores/selection";
 import { newCustomIndicator } from "../indicator-dialog/newCustomIndicator";
-import { removeIndicatorsWithUndo, restoreIndicators } from "../indicator-inspector/removalUndo";
+import { removeIndicatorsWithUndo, removeIndicatorWithUndo, restoreIndicators } from "../indicator-inspector/removalUndo";
 import { addIndicatorCommand } from "./execute";
 import { forgetRemembered, rememberedOf } from "./memory";
 
@@ -26,6 +26,12 @@ export function toggleCustomIndicator(cellId: WindowId, entry: LibraryEntry): vo
   if (drawsNothing(entry)) return useSelectionStore.getState().showToast(nothingToDraw(entry.name));
   const { spec, style, placement } = newCustomIndicator(entry, cell.chartSettings.indicators);
   addIndicatorCommand(cellId, spec, style, placement);
+}
+
+export function takeOffChart(cellId: WindowId, configs: readonly IndicatorConfig[], name: string): void {
+  const text = `‘${name}’ 지표를 차트에서 뺐습니다`;
+  if (configs.length === 1) removeIndicatorWithUndo(cellId, configs[0]!, text);
+  else removeIndicatorsWithUndo(cellId, configs, text);
 }
 
 export function resetCustomIndicator(cellId: WindowId, config: IndicatorConfig, entry: DrawableEntry): void {
