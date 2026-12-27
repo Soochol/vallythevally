@@ -4,8 +4,35 @@ function recipe(name: string, ko: string, group: RecipeGroup, description: strin
   return { kind: "recipe", name, ko, group, signature: "", description, args: [], insert: code, example, synonyms: synonyms.split(" "), covers: [], condition: false, onPrice };
 }
 
+const SUPERTREND = `가운데 = (high + low) / 2
+폭 = 3 * atr(10)
+아래, 위, 오름 = na, na, False
+
+for bar in bars:
+    if defined(폭):
+        처음 = not defined(아래)
+        if 처음 or 가운데 - 폭 > 아래 or close[1] < 아래:
+            아래 = 가운데 - 폭
+        if 처음 or 가운데 + 폭 < 위 or close[1] > 위:
+            위 = 가운데 + 폭
+        오름 = not 처음 and (close >= 아래 if 오름 else close > 위)
+
+추세선 = 아래 if 오름 else 위
+plot(추세선, "슈퍼트렌드")`;
+
+const SKIPPING_AVERAGE = `양봉값 = close if close > open else na
+평균 = na
+
+for bar in bars:
+    if defined(양봉값):
+        평균 = 평균 + (양봉값 - 평균) * 0.2 if defined(평균) else 양봉값
+
+plot(평균, "양봉 종가 평균")`;
+
 export const RECIPES: readonly DictionaryEntry[] = [
   recipe("ma20", "20일 평균선 그리기", "평균과 추세", "종가의 20봉 평균", 'plot(sma(close, 20), "20일 평균")', "이평 이동평균 추세", true),
+  recipe("supertrend-code", "슈퍼트렌드를 코드로", "평균과 추세", "앞 봉의 위아래 선을 이어 계산", SUPERTREND, "추세선 반복 for bars 이어 계산", true),
+  recipe("skipping-average", "값이 빈 봉은 건너뛰는 평균", "평균과 추세", "양봉의 종가만 이어서 평균. defined로 빈 봉을 거름", SKIPPING_AVERAGE, "결측 defined na 반복 for bars", true),
   recipe("value-ratio", "거래대금이 평소의 몇 배인지", "거래와 수급", "1이면 평소만큼, 3이면 평소의 세 배", 'plot(value / sma(value, 20), "평소 대비")', "거래량 급증 평균 배수"),
   recipe("program-sum", "프로그램이 5일 동안 산 금액", "거래와 수급", "0보다 크면 산 금액이 더 많음", 'plot(sum(program_net, 5), "프로그램 5일")', "순매수 수급 누적"),
   recipe("golden-cross", "골든크로스가 난 날", "평균과 추세", "5일 평균이 20일 평균을 위로 넘어선 날에 막대", 'plot(1 if cross_up(sma(close, 5), sma(close, 20)) else 0, "골든크로스")', "돌파 매수신호 이평", true,
