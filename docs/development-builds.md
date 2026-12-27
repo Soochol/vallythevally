@@ -118,19 +118,21 @@ python3 scripts/dev.py cargo test -p server --test integration -- --ignored sect
 python3 scripts/perf.py run
 python3 scripts/perf.py run chart-zoom journal
 python3 scripts/perf.py run sweep-screen-
+python3 scripts/perf.py run sweep-read-
 python3 scripts/perf.py report
 python3 scripts/perf.py compare origin/main HEAD chart-zoom
 python3 scripts/perf.py profile chart-zoom-bars5000
 ```
 
 - 항목은 이름이나 앞부분으로 고른다. 비우면 전부 잰다.
-- 1분 부하가 코어 수의 4분의 1을 넘으면 재지 않고 종료 코드 75로 끝난다. `--ignore-load`를 주면 잰다. 측정은 한 번에 하나만 돈다.
+- 1분 부하가 코어 수의 4분의 1을 넘으면 재지 않고 종료 코드 75로 끝난다. `--ignore-load`를 주면 잰다. 측정은 한 번에 하나만 돌고, 다른 측정이 돌고 있을 때도 75로 끝난다.
 - `run`의 기록은 `~/.local/state/vallythevally/perf/history.jsonl`(`VALLY_PERF_STATE_DIR`로 바꾼다)에 쌓인다. 서로 다른 때에 잰 값은 PC 상태에 따라 달라지므로 `report`의 "느려짐 의심"은 `compare`로 확인한다.
 - 짧은 Rust 항목은 다섯 번, 화면 항목은 한 번의 실행 안에서 여러 번 재고 가운데 값을 쓴다.
-- `compare`는 두 커밋을 `target/perf/`에 꺼내 A-B-B-A 순서로 번갈아 잰다. 10% 이상 달라지고, 같은 커밋끼리의 차이보다 크고, 80% 이상이 같은 방향일 때만 "빨라짐"이나 "느려짐"으로 판정한다. 커밋하지 않은 변경은 들어가지 않는다.
+- `compare`는 두 커밋을 `target/perf/`에 꺼내 A-B-B-A 순서로 번갈아 잰다. 10% 이상 달라지고, 같은 커밋끼리의 차이보다 크고, 80% 이상이 같은 방향일 때만 "빨라짐"이나 "느려짐"으로 판정한다. 항목이 많은 `sweep-read-`는 그렇게 나온 항목만 한 번 더 비교해 두 번 모두 같을 때만 판정한다. 커밋하지 않은 변경은 들어가지 않는다. 도중에 값을 받지 못한 조회는 판정에서 빼고, 나머지 판정을 보인 뒤 이름을 알리며 실패한다.
 - `profile`은 화면 항목의 동작 한 번에 드는 메인 스레드 시간을 스크립트·스타일·배치·그 밖(그리기 포함)으로 나누고, 느린 함수를 함께 보인다. 나눈 시간은 함수별 측정을 켜기 전에 잰다.
 - `sweep-screen-` 항목은 모든 창·페이지·휴대폰 화면을 하나씩 열어 자료가 그려질 때까지의 시간과 스크롤 한 번의 메인 스레드 시간(목표 8ms)을 잰다. 화면을 더하면 [`web/e2e/perf-screens.json`](../web/e2e/perf-screens.json)에 여는 시간 목표(`openTarget`, 처음 잰 값의 70%)와 함께 넣고 여는 방법을 `web/e2e/perf-sweep-scenes.ts`에 적는다. 재지 않을 화면은 `excluded`에, 스크롤을 재지 않을 화면은 `noScroll`에 이유를 적는다. 빠뜨리면 `web/src/test/perfScreens.test.ts`가 실패한다. `ready`에는 자료가 있어야만 나타나는 요소를 적는다. 화면 하나가 열리지 않으면 그 항목만 값 없이 실패로 알린다.
-- `nightly`는 훑기 항목을 요일별로 나눠 일주일에 한 번씩, 나머지 항목은 매일 재고, 살필 것이 있을 때만 표준 출력에 쓴다. 처음 3일은 재기만 한다. 그 뒤에는 느려짐이 의심되는 항목을 `compare`로 다시 재서 확인된 것만 쓰고, 화요일과 금요일에는 목표에 못 미친 항목과 느린 함수를 쓴다. 재지 못한 항목은 언제나 쓴다.
+- `sweep-read-` 항목은 화면이 부르는 서버 조회를 합성 자료로 잰다. 조회마다 서버를 새로 띄워 처음 부른 시간(`-first`)과 이어서 되풀이해 부른 시간의 가운데 값(`-again`)을 재며, 목표는 200ms이고 전 종목을 요청 때 계산하는 조회(`scansMarket`)는 1,000ms다. 조회를 더하면 [`reads.json`](../crates/server/tests/perf_reads/reads.json)의 `reads`에 경로·이름·요청과 자료가 있어야 하는 자리(`data`)를 적고, 자료는 [`crates/server/tests/perf_reads`](../crates/server/tests/perf_reads/scene.rs)의 장면에서 만든다. 먼저 불러 자료가 준비되기를 기다릴 조회는 `after`에, 저장 자료가 아니라 키움에 물어야 하는 조회는 그 요청 이름을 `asksBroker`에 적는다. 재지 않을 경로는 `excluded`에 이유를 적는다. 빠뜨리면 `scripts/test-perf.py`가 실패한다. 응답이 200이 아니거나 `data` 자리가 없거나 비었거나 거짓이면 그 조회만 값 없이 실패로 알린다.
+- `nightly`는 훑기 항목(`sweep-screen-`, `sweep-read-`)을 요일별로 나눠 일주일에 한 번씩, 나머지 항목은 매일 재고, 살필 것이 있을 때만 표준 출력에 쓴다. 처음 3일은 재기만 한다. 그 뒤에는 느려짐이 의심되는 항목을 `compare`로 다시 재서 확인된 것만 쓰고, 화요일과 금요일에는 목표에 못 미친 항목과 느린 함수를 쓴다. 재지 못한 항목은 언제나 쓴다.
 - Rust 항목은 `scripts/perf.py`의 `RELEASE_SETTINGS`로 release 프로필과 같은 최적화를 주고, 개발 빌드와 섞이지 않게 `target/perf-optimized`에 빌드해 잰다. `compare`는 A-B-B-A를 12번 되풀이한다. 허브 항목은 스트림마다 보관하는 프레임이 가득 찬 상태에서 잰다.
 
 ## 개발 프로필 디버그 정보
