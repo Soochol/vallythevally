@@ -302,6 +302,28 @@ pub enum IndicatorTest {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[ts(export)]
+pub enum PriceCompareBar {
+    Same,
+    Previous,
+    Ago { bars: u32 },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[ts(export)]
+pub enum PriceCompareTest {
+    Above,
+    AtLeast,
+    Below,
+    AtMost,
+    Equal,
+    AboveBy { pct: f64 },
+    BelowBy { pct: f64 },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(try_from = "u64", into = "u64")]
 #[ts(export, type = "number")]
 pub struct RecentBars(u64);
@@ -341,6 +363,7 @@ pub enum Condition {
     NewLow { period: ScreenPeriod, recent_bars: RecentBars, field: BarField, n: u32 },
     ValueRange { period: ScreenPeriod, recent_bars: RecentBars, field: BarField, min: Bound, max: Bound },
     Change { period: ScreenPeriod, recent_bars: RecentBars, back: u32, min_pct: Bound, max_pct: Bound },
+    PriceCompare { period: ScreenPeriod, recent_bars: RecentBars, left: PriceField, bar: PriceCompareBar, right: PriceField, test: PriceCompareTest },
     NearExtreme { period: ScreenPeriod, recent_bars: RecentBars, extreme: Extreme, n: u32, within_pct: f64 },
     Surge { period: ScreenPeriod, recent_bars: RecentBars, field: SurgeField, n: u32, times: f64 },
     VolumePercent { period: ScreenPeriod, recent_bars: RecentBars, min_pct: f64 },

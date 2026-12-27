@@ -401,6 +401,13 @@ impl StockMinuteFold {
                 (hit, StockKindState::Plain)
             }
             Kind::Indicator(ref ind) => build_indicator(&view, len, ind, recent_bars),
+            Kind::PriceCompare(rule) => {
+                let hit = (len.saturating_sub(recent_bars)..len)
+                    .rev()
+                    .find(|&i| rule.holds_at(i, |j, field| view.field_at(j, field)))
+                    .map(|i| (i as u32, view.cell_at(i)));
+                (hit, StockKindState::Plain)
+            }
             Kind::QuoteWall { side, basis, test, min_wall_won } => {
                 let recent = len.saturating_sub(recent_bars);
                 let start = match basis {
@@ -495,6 +502,13 @@ impl StockMinuteFold {
                 for i in old_len.max(back)..new_len {
                     let (from, to) = (view.field_at(i - back, BarField::Close), view.field_at(i, BarField::Close));
                     if within(Exact::new(to < from, to.abs_diff(from) * 100, 0), *min_pct, *max_pct, from) {
+                        self.last_hit = Some((i as u32, view.cell_at(i)));
+                    }
+                }
+            }
+            (Kind::PriceCompare(rule), StockKindState::Plain) => {
+                for i in old_len..new_len {
+                    if rule.holds_at(i, |j, field| view.field_at(j, field)) {
                         self.last_hit = Some((i as u32, view.cell_at(i)));
                     }
                 }
@@ -707,6 +721,10 @@ impl StockMinuteFold {
                     })
                     .map(|i| full.cell_at(i))
             }
+            (Kind::PriceCompare(rule), StockKindState::Plain) => (confirmed_len.max(recent)..confirmed_len + unconfirmed_len)
+                .rev()
+                .find(|&i| rule.holds_at(i, |j, field| full.field_at(j, field)))
+                .map(|i| full.cell_at(i)),
             (Kind::VolumePercent { min_pct }, StockKindState::Plain) => {
                 (confirmed_len.max(recent).max(1)..confirmed_len + unconfirmed_len)
                     .rev()
@@ -1278,6 +1296,7 @@ mod tests {
     use super::*;
     use crate::api::{MinuteSession, PriceField, RecentBars, ScreenPeriod, ScreenerMinuteBasis, Side};
     use crate::screener::indicator::Indicator;
+    use crate::screener::line::{PriceCompareRule, PriceTest};
     use crate::screener::minute::{ClosedStockBars, KrxMinuteSnapshot};
     use crate::shared_data::{MinuteBar, MinuteBook, MinuteInstrument, MinuteVenue};
 
@@ -1389,6 +1408,39 @@ mod tests {
         assert_eq!(slices_next.today_confirmed.len(), 2);
         let res_next = entry.evaluate_batch(&line, &[(0, slices_next)], &mut buf);
         assert_eq!(res_next, vec![Some(today_midnight_unix(today) + 545 * 60)]);
+    }
+
+    #[test]
+    fn minute_price_compare_reaches_back_across_the_day_boundary_through_advance_and_preview() {
+        let prev = day(2026, 12, 2);
+        let today = day(2026, 12, 3);
+        let code = StockCode::parse("005930").unwrap();
+        let closed = Arc::new(closed_edition(code, prev, &[10_000; 5]));
+        let line = |recent: u64| Line {
+            period: ScreenPeriod::M5,
+            recent_bars: RecentBars::try_from(recent).unwrap(),
+            kind: Kind::PriceCompare(PriceCompareRule { left: BarField::Close, right: BarField::High, back: 1, test: PriceTest::Above }),
+        };
+        let (last_bar, two_bars) = (line(1), line(2));
+        let mut buf = PreviewBuf::default();
+        let (_, one) = closed.fold_cache().get_or_create(1, today, 0, &last_bar, 1);
+        let (_, two) = closed.fold_cache().get_or_create(1, today, 0, &two_bars, 1);
+        let at = |minute: i64| Some(today_midnight_unix(today) + minute * 60);
+        type Step<'a> = (&'a [(u16, f64, i64)], u32, u32, MinuteBarMode, Option<i64>, Option<i64>);
+        let steps: [Step<'_>; 6] = [
+            (&[(540, 10_000.0, 1)], 9, 5, MinuteBarMode::Confirmed, None, None),
+            (&[(540, 10_000.0, 1), (545, 10_020.0, 1)], 9, 6, MinuteBarMode::Confirmed, None, None),
+            (&[(540, 10_000.0, 1), (545, 10_020.0, 1)], 9, 6, MinuteBarMode::Current, at(545), at(545)),
+            (&[(540, 10_000.0, 1), (545, 10_005.0, 1)], 9, 7, MinuteBarMode::Current, None, None),
+            (&[(540, 10_000.0, 1), (545, 10_020.0, 1), (550, 10_025.0, 1)], 9, 10, MinuteBarMode::Confirmed, at(545), at(545)),
+            (&[(540, 10_000.0, 1), (545, 10_020.0, 1), (550, 10_025.0, 1)], 9, 11, MinuteBarMode::Current, None, at(545)),
+        ];
+        for (bars, hour, minute, mode, only_last, last_two) in steps {
+            let ctx = make_ctx(today, time(today, hour, minute, 15), mode, live_snapshot(today, code, bars), closed.clone());
+            let slices = StockMinuteSlices::of(Some(&closed), &ctx, MinutePeriod::M5, &code, None);
+            assert_eq!(one.evaluate_batch(&last_bar, &[(0, slices)], &mut buf), vec![only_last], "{hour}:{minute} {mode:?}");
+            assert_eq!(two.evaluate_batch(&two_bars, &[(0, slices)], &mut buf), vec![last_two], "{hour}:{minute} {mode:?}");
+        }
     }
 
     #[test]

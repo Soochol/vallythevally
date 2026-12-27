@@ -9,6 +9,8 @@ import type { Extreme } from "../../api/generated/Extreme";
 import type { MaMethod } from "../../api/generated/MaMethod";
 import type { MaOrder } from "../../api/generated/MaOrder";
 import type { MacdTest } from "../../api/generated/MacdTest";
+import type { PriceCompareBar } from "../../api/generated/PriceCompareBar";
+import type { PriceCompareTest } from "../../api/generated/PriceCompareTest";
 import type { PriceField } from "../../api/generated/PriceField";
 import type { QuoteTotalsMode } from "../../api/generated/QuoteTotalsMode";
 import type { QuoteWallBasis } from "../../api/generated/QuoteWallBasis";
@@ -17,7 +19,7 @@ import type { QuoteWallTest } from "../../api/generated/QuoteWallTest";
 import type { ScreenPeriod } from "../../api/generated/ScreenPeriod";
 import type { Side } from "../../api/generated/Side";
 import type { SurgeField } from "../../api/generated/SurgeField";
-import { BAND_LABEL, DIRECTION_LABEL, EXTREME_LABEL, FIELD_LABEL, isMinuteOnlyKind, isMinutePeriod, KIND_LABEL, MA_METHOD_LABEL, MA_ORDER_LABEL, MINUTE_REGULAR_BARS_PER_DAY, NEW_HIGH_NAME, PREV_BAR_COMPARE, RANK_LABEL, QUOTE_TOTALS_MODE_LABEL, QUOTE_WALL_BASIS_LABEL, QUOTE_WALL_SIDE_LABEL, QUOTE_WALL_TEST_LABEL, SIDE_LABEL, UNIT, VALUE_RANGE_NAME, VALUE_UNIT } from "../../lib/screener";
+import { BAND_LABEL, comparedParticle, DIRECTION_LABEL, EXTREME_LABEL, FIELD_LABEL, isMinuteOnlyKind, isMinutePeriod, isPercentTest, KIND_LABEL, MA_METHOD_LABEL, MA_ORDER_LABEL, MINUTE_REGULAR_BARS_PER_DAY, NEW_HIGH_NAME, PREV_BAR_COMPARE, PRICE_COMPARE_BAR_LABEL, PRICE_COMPARE_TEST_LABEL, RANK_LABEL, QUOTE_TOTALS_MODE_LABEL, QUOTE_WALL_BASIS_LABEL, QUOTE_WALL_SIDE_LABEL, QUOTE_WALL_TEST_LABEL, SIDE_LABEL, UNIT, VALUE_RANGE_NAME, VALUE_UNIT } from "../../lib/screener";
 import { addMaLine, chooseOutput, hasPivotBreakoutOption, numberText, removeMaLine, setQuoteTotalsMode, togglePivotBreakoutOption, MAX_MA_LINES, MIN_MA_LINES, type CloseOrMa, type ConditionDraft, type CustomDraft, type ConditionErrors, type FieldKey, type KindChoice } from "./screenForm";
 import "../screener/screenerPast.css";
 import { customParamKey } from "../../chart/indicators/custom";
@@ -45,6 +47,8 @@ const DIRECTIONS = optionsOf<Direction>(DIRECTION_LABEL, ["up", "down"]);
 const EXTREMES = optionsOf<Extreme>(EXTREME_LABEL, ["high", "low"]);
 const ORDERS = optionsOf<MaOrder>(MA_ORDER_LABEL, ["bullish", "bearish"]);
 const BANDS = optionsOf<BollingerBand>(BAND_LABEL, ["upper", "lower"]);
+const PRICE_COMPARE_BARS: readonly { value: PriceCompareBar["kind"]; label: string; menuLabel?: string }[] = (["same", "previous", "ago"] as const).map((value) => ({ value, label: PRICE_COMPARE_BAR_LABEL[value], ...(value === "ago" ? { menuLabel: `N${PRICE_COMPARE_BAR_LABEL.ago}` } : {}) }));
+const PRICE_COMPARE_TESTS: readonly { value: PriceCompareTest["kind"]; label: string; menuLabel?: string }[] = (["above", "at_least", "below", "at_most", "equal", "above_by", "below_by"] as const).map((value) => ({ value, label: PRICE_COMPARE_TEST_LABEL[value], ...(isPercentTest(value) ? { menuLabel: `N% ${PRICE_COMPARE_TEST_LABEL[value]}` } : {}) }));
 const FAST_LINES: Options<CloseOrMa> = [
   ["ma", "짧은 이평"],
   ["close", "종가"],
@@ -90,6 +94,7 @@ export const CHOICE_HINT: Record<KindChoice, string> = {
   new_low: "기간 안에서 가장 낮음",
   value_range: "가격의 범위",
   change: "며칠 전보다 오르내린 폭",
+  price_compare: "시가·고가·저가·종가끼리 견줌",
   near_extreme: "최고가·최저가에 가까움",
   volume_range: "최근 며칠 안에 기준을 넘긴 적 있음",
   traded_value_range: "최근 며칠 안에 기준을 넘긴 적 있음",
@@ -126,6 +131,9 @@ const FIELD_NAME: Record<Exclude<FieldKey, `lengths.${number}` | `param.${string
   minPct: "최소 등락률",
   maxPct: "최대 등락률",
   withinPct: "거리",
+  ago: "몇 봉 전",
+  pct: "차이",
+  compare: "견주는 값",
   times: "배수",
   length: "기간",
   fast: "빠른 기간",
@@ -191,6 +199,10 @@ export function fieldName(kind: KindChoice, key: FieldKey, specs: readonly Scrip
   return KIND_FIELD_NAME[kind]?.[key] ?? FIELD_NAME[key];
 }
 
+export function errorText(kind: KindChoice, key: FieldKey, message: string, specs: readonly ScriptParamSpec[] = []): string {
+  return key === "compare" ? message : `${fieldName(kind, key, specs)}: ${message}`;
+}
+
 const MINUTE_BAR_COUNTS = ["5", "10", "20", "60", "120"] as const;
 const MINUTE_RECENT_BARS = ["1", "2", "3", "6", "12"] as const;
 const BAR_COUNTS: Record<ScreenPeriod, readonly string[]> = { "1m": MINUTE_BAR_COUNTS, "3m": MINUTE_BAR_COUNTS, "5m": MINUTE_BAR_COUNTS, "10m": MINUTE_BAR_COUNTS, "15m": MINUTE_BAR_COUNTS, "30m": MINUTE_BAR_COUNTS, "60m": MINUTE_BAR_COUNTS, D: ["5", "20", "60", "120", "250"], W: ["4", "13", "26", "52"], M: ["3", "6", "12", "24"] };
@@ -209,6 +221,7 @@ const INDICATOR_PRESETS: { [K in KindChoice]?: Partial<Record<FieldKey, readonly
   surge: { times: ["2", "3", "5", "10"] },
   volume_percent: { minPct: ["150", "200", "300", "500", "1000"] },
   near_extreme: { withinPct: ["1", "3", "5", "10"] },
+  price_compare: { ago: ["2", "3", "5", "10"], pct: ["1", "3", "5", "10"] },
   change: { minPct: ["-5", "0", "3", "5", "10"], maxPct: ["-5", "0", "3", "5", "10"] },
   program_net_buy: { days: ["1", "3", "5", "10", "20"], minMillionWon: ["100", "500", "1000", "5000"], maxMillionWon: ["-1000", "-100", "0", "1000"] },
   whale_net_buy: { days: ["1", "3", "5", "10", "20"], minMillionWon: ["100", "500", "1000", "5000"], maxMillionWon: ["-1000", "-100", "0", "1000"] },
@@ -262,6 +275,8 @@ export function NumberBox({ ui, field, value, unit: givenUnit, name: givenName, 
     onChange={(next, nextPeriod) => { if (periodic && nextPeriod) ui.numberPeriod.apply(field, next, nextPeriod); else onChange(next); }} />;
 }
 
+const CHOICE_FIELD = "ui-field px-1.5";
+
 interface ChoiceProps<T extends string> {
   label: string;
   value: T;
@@ -270,7 +285,7 @@ interface ChoiceProps<T extends string> {
 }
 
 export function Choice<T extends string>({ label, value, options, onChange }: ChoiceProps<T>) {
-  return <Select label={label} value={value} options={options.map(([value, label]) => ({ value, label }))} onChange={onChange} className="ui-field px-1.5" />;
+  return <Select label={label} value={value} options={options.map(([value, label]) => ({ value, label }))} onChange={onChange} className={CHOICE_FIELD} />;
 }
 
 interface RangeProps {
@@ -287,7 +302,7 @@ const RANGE_MODES: Options<"min" | "max" | "range"> = [["min", "이상"], ["max"
 
 function RangeTokens({ ui, keys: [minKey, maxKey], unit, min, max, end, onChange }: RangeProps) {
   const mode = min !== "" && max !== "" ? "range" : max !== "" ? "max" : "min";
-  const modeChoice = <Select label={`${ui.label} 비교`} value={mode} options={RANGE_MODES.map(([value, label]) => ({ value, label, hint: value === "range" ? "범위" : undefined }))} onChange={(next) => onChange(next === "max" ? "" : min || max, next === "min" ? "" : max || min)} className="ui-field px-1.5" />;
+  const modeChoice = <Select label={`${ui.label} 비교`} value={mode} options={RANGE_MODES.map(([value, label]) => ({ value, label, hint: value === "range" ? "범위" : undefined }))} onChange={(next) => onChange(next === "max" ? "" : min || max, next === "min" ? "" : max || min)} className={CHOICE_FIELD} />;
   return <>
     {mode !== "max" && <Word><NumberBox ui={ui} field={minKey} value={min} unit={unit} onChange={(v) => onChange(v, max)} />{unit}</Word>}
     {mode === "max" ? <Word><NumberBox ui={ui} field={maxKey} value={max} unit={unit} onChange={(v) => onChange(min, v)} />{unit}</Word> : <Word>{modeChoice}{mode === "min" && end}</Word>}
@@ -436,6 +451,21 @@ export function KindFields({ ui, line, onChange }: KindProps) {
           <span>이내인</span>
         </>
       );
+    case "price_compare": {
+      const sameValue = ui.errors.compare !== undefined;
+      return (
+        <>
+          <Word><Choice label={choice("견주는 값")} value={line.left} options={PRICE_FIELDS} onChange={(left) => onChange({ ...line, left })} />{particle(FIELD_LABEL[line.left], "이", "가")}</Word>
+          <Word>
+            {line.bar === "ago" && <NumberBox ui={ui} field="ago" value={line.ago} unit="봉" onChange={(ago) => onChange({ ...line, ago })} />}
+            <Select label={choice("견줄 봉")} value={line.bar} options={PRICE_COMPARE_BARS} onChange={(bar) => onChange({ ...line, bar })} className={CHOICE_FIELD} />
+          </Word>
+          <Word><Select label={choice("견줄 값")} value={line.right} options={PRICE_FIELDS.map(([value, label]) => ({ value, label }))} invalid={sameValue} describedBy={sameValue ? `${ui.base}-compare-error` : undefined} onChange={(right) => onChange({ ...line, right })} className={CHOICE_FIELD} />{comparedParticle(line.right, line.test)}</Word>
+          {isPercentTest(line.test) && <Word><NumberBox ui={ui} field="pct" value={line.pct} unit="%" onChange={(pct) => onChange({ ...line, pct })} />%</Word>}
+          <Select label={choice("견주는 방법")} value={line.test} options={PRICE_COMPARE_TESTS} onChange={(test) => onChange({ ...line, test })} className={CHOICE_FIELD} />
+        </>
+      );
+    }
     case "surge":
       return (
         <>

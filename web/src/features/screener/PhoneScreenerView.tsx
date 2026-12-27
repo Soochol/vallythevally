@@ -30,15 +30,14 @@ import {
   usePhoneShellStore,
 } from "../phone-shell";
 import {
-  addCondition,
-  changeKind,
   checkCondition,
   draftMinuteBars,
   draftOf,
-  type KindChoice,
   MAX_CONDITIONS,
   setMinuteBars,
 } from "../screen-dialog/screenForm";
+import { type ConditionChoice, pickCondition } from "../screen-dialog/conditionPick";
+import { useFullRefusal } from "./useFullRefusal";
 import { PhoneViewChoice } from "../phone-shell/PhoneViewChoice";
 import { Segmented } from "../ui/Segmented";
 import { ChangedBadge } from "./ChangedBadge";
@@ -238,26 +237,18 @@ export function PhoneScreenerView({
     setScreenerTab("results");
   }, [chosen, screenEditing, closeSheet, setScreenerTab]);
 
-  const handleAddConditionKind = useCallback(
-    (kind: KindChoice) => {
-      if (!chosen) return;
-      const nextPeriod = chosen.draft.conditions.at(-1)?.period ?? "D";
-      let createdKey: number | null = null;
-      screenEditing.edit((draft) => {
-        const added = addCondition(draft, nextPeriod);
-        const created = added.conditions.at(-1);
-        if (!created) return added;
-        createdKey = created.key;
-        return changeKind(added, created.key, kind);
-      });
-      if (createdKey !== null) {
-        setSheet({ kind: "condition", key: createdKey });
-      } else {
-        setSheet(null);
-      }
-    },
-    [chosen, screenEditing],
-  );
+  const refusal = useFullRefusal(chosen?.draft ?? null);
+  const handleAddCondition = (pick: ConditionChoice) => {
+    if (!chosen) return;
+    const target = { add: chosen.draft.conditions.at(-1)?.period ?? "D" };
+    const picked = pickCondition(chosen.draft, target, pick);
+    if (!picked.ok) return refusal.refuse();
+    screenEditing.edit((draft) => {
+      const next = pickCondition(draft, target, pick);
+      return next.ok ? next.draft : draft;
+    });
+    setSheet({ kind: "condition", key: picked.key });
+  };
 
   const hasMinuteInDraft = useMemo(
     () =>
@@ -434,7 +425,7 @@ export function PhoneScreenerView({
                   >
                     <span className="phone-scr-li-label">{formatConditionLabel(line)}</span>
                     <span className="phone-scr-li-val">
-                      <span className="phone-scr-li-val-text phone-scr-li-val-strong">
+                      <span className="phone-scr-li-val-text phone-scr-li-val-strong phone-scr-li-val-full">
                         {formatConditionValue(line)}
                       </span>
                       <ChevronRightIcon size={16} />
@@ -447,7 +438,7 @@ export function PhoneScreenerView({
                 className="phone-scr-li phone-scr-li-add"
                 data-testid="phone-screener-add-cond"
                 disabled={chosen.draft.conditions.length >= MAX_CONDITIONS || chosen.saving}
-                onClick={() => setSheet({ kind: "addCondition" })}
+                onClick={() => { refusal.dismiss(); setSheet({ kind: "addCondition" }); }}
               >
                 <span className="phone-scr-li-label">
                   <PlusIcon size={16} />
@@ -630,7 +621,8 @@ export function PhoneScreenerView({
         bothBuyKnown={bothBuyKnown}
         onToggleBothBuy={onToggleBothBuy}
         sheetDoneLabel={sheetDoneLabel}
-        onAddConditionKind={handleAddConditionKind}
+        addRefused={refusal.refused}
+        onAddCondition={handleAddCondition}
         onClose={closeSheet}
       />
     </aside>

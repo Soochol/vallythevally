@@ -28,6 +28,7 @@ import {
   NEW_HIGH_NAME,
   NEW_LOW_NAME,
   PERIOD_NAME,
+  priceCompareClaim,
   QUOTE_TOTALS_MODE_LABEL,
   QUOTE_WALL_SIDE_LABEL,
   QUOTE_WALL_TEST_LABEL,
@@ -55,7 +56,7 @@ function cleanNumber(raw: string): string {
   const normalized = trimmed.replaceAll(",", "");
   const parsed = Number(normalized);
   if (!Number.isFinite(parsed)) return trimmed;
-  return parsed.toLocaleString("ko-KR", { maximumFractionDigits: 4 });
+  return parsed.toLocaleString("ko-KR", { maximumFractionDigits: 20 });
 }
 
 function formatRangeValue(min: string, max: string, unit: string): string {
@@ -149,6 +150,8 @@ export function formatConditionValue(line: ConditionDraft): string {
       const pct = cleanNumber(line.withinPct);
       return `${n || "?"}${unit} ${EXTREME_LABEL[line.extreme]} ${pct || "?"}% 안`;
     }
+    case "price_compare":
+      return priceCompareClaim({ ...line, ago: cleanNumber(line.ago) || "?", pct: cleanNumber(line.pct) || "?" });
     case "surge": {
       const n = cleanNumber(line.n);
       const times = cleanNumber(line.times);

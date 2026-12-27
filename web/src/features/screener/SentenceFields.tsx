@@ -2,8 +2,9 @@ import { type RefObject, useId, useRef, useState } from "react";
 import type { ScreenPeriod } from "../../api/generated/ScreenPeriod";
 import { CUSTOM_MINUTE_NOTE, conditionHold, type CustomContext, pickerChoices, type ShelfEntry } from "../../lib/customCondition";
 import { EXCLUDE_LABEL, isBarKind, isMinuteOnlyKind, isMinutePeriod, MARKET_LABEL, MINUTE_UNCOVERED_EXCLUDES, NO_CONDITIONS_SENTENCE, RANK_TOOLTIP } from "../../lib/screener";
-import { CHOICE_HINT, CHOICE_LABEL, CustomParams, fieldName, KindFields, NumberBox, Word, type LineUi } from "../screen-dialog/ConditionFields";
-import { addCondition, changeKind, checkCondition, chooseIndicator, draftMinuteBars, editCondition, editNumber, excludesIn, hasPivotBreakoutOption, KIND_GROUPS, MARKETS, MAX_CONDITIONS, moveCondition, placeCondition, removeCondition, setMinuteBars, toggleExclude, toggleMarket, togglePivotBreakoutOption, kindChoiceOf, type ConditionDraft, type FieldKey, type KindChoice, type ScreenDraft } from "../screen-dialog/screenForm";
+import { CHOICE_LABEL, CustomParams, errorText, KindFields, NumberBox, Word, type LineUi } from "../screen-dialog/ConditionFields";
+import { FULL_CONDITIONS, groupChoices, pickCondition, searchConditionChoices, type ConditionChoice, type PickTarget } from "../screen-dialog/conditionPick";
+import { checkCondition, draftMinuteBars, editCondition, editNumber, excludesIn, hasPivotBreakoutOption, KIND_GROUPS, MARKETS, MAX_CONDITIONS, moveCondition, placeCondition, removeCondition, setMinuteBars, toggleExclude, toggleMarket, togglePivotBreakoutOption, kindChoiceOf, type ConditionDraft, type FieldKey, type KindChoice, type ScreenDraft } from "../screen-dialog/screenForm";
 import { ChevronIcon, CloseIcon, CopyIcon, GripIcon, MoreIcon, PlusIcon } from "../../ui/icons";
 import type { MenuItem } from "../menu/Menu";
 import { Select } from "../menu/Select";
@@ -14,6 +15,7 @@ import { useCustomContext } from "./customContext";
 import { openIndicatorCode } from "./indicatorCodeLink";
 import { checkPastDraft, PAST_MARKET_CAP_NOTE, PAST_STATUS_EXCLUDE_NOTE, type PastEligibility } from "./pastEligibility";
 import { ScreenerMenu } from "./ScreenerMenu";
+import { useFullRefusal } from "./useFullRefusal";
 
 interface Props {
   draft: ScreenDraft;
@@ -27,6 +29,7 @@ interface Props {
 const TARGET_ROW = "sentence-part";
 const TARGET_CHIPS = "flex min-h-7 flex-wrap items-center gap-1 text-s text-text-2";
 const ROW_ADD = "h-[var(--ctl-s)] w-[var(--ctl-s)] justify-center px-0";
+export const PREVIOUS_DAY_NOTE = "09:00 봉은 전 거래일 마지막 봉과 견줍니다";
 export const CONDITIONS_NOTE = "1봉은 최신 봉입니다. 3봉은 최신 봉부터 거꾸로 3개입니다.";
 const EXCLUDE_GROUPS = [{ group: "kind", label: "종류" }, { group: "status", label: "상태" }] as const;
 
@@ -90,6 +93,14 @@ export function SentenceConditions({ draft, locked, ids: given, pastMode = false
   const minuteMode = draftMinuteBars(draft);
   const hasUncoveredKind = hasMinute && MINUTE_UNCOVERED_EXCLUDES.some((kind) => !draft.exclude.includes(kind));
   const pastEligibility = givenEligibility !== undefined ? givenEligibility : pastMode ? checkPastDraft(draft) : null;
+  const refusal = useFullRefusal(draft);
+  const pick = (target: PickTarget, chosen: KindPick) => {
+    if (!pickCondition(draft, target, chosen).ok) return refusal.refuse();
+    onChange((d) => {
+      const picked = pickCondition(d, target, chosen);
+      return picked.ok ? picked.draft : d;
+    });
+  };
   return <div className="min-w-0 space-y-2">
     {hasMinute && (
       <div role="group" aria-label="분봉 기준" className="flex flex-wrap items-center gap-1">
@@ -118,8 +129,7 @@ export function SentenceConditions({ draft, locked, ids: given, pastMode = false
               pastBlockReason={pastEligibility?.conditionReasons.get(index)}
               pastMarketCapNote={pastEligibility?.marketCapConditionIndices.has(index) ?? false}
               onChange={(next) => onChange((d) => editCondition(d, next))}
-              onKind={(kind) => onChange((d) => changeKind(d, line.key, kind))}
-              onIndicator={(entry) => onChange((d) => chooseIndicator(d, line.key, entry))}
+              onPick={(chosen) => pick({ replace: line.key }, chosen)}
             />
             <ScreenerMenu label={`조건 ${index + 1} 메뉴`} className="h-6 w-6 justify-center px-0" items={[
               ...pivotItems,
@@ -133,9 +143,9 @@ export function SentenceConditions({ draft, locked, ids: given, pastMode = false
         );
       })}
     </ol>}
-    <AddCondition disabled={full} custom={custom} onAdd={(pick) => onChange((d) => { const added = addCondition(d, nextPeriod); const line = added.conditions.at(-1); if (!line || added === d) return d; return "kind" in pick ? changeKind(added, line.key, pick.kind) : chooseIndicator(added, line.key, pick.entry); })} />
+    <AddCondition disabled={full} custom={custom} onAdd={(chosen) => pick({ add: nextPeriod }, chosen)} />
     {hasUncoveredKind && <p className="text-xs text-text-3">분봉이 없는 종목(ETF·ETN 등)은 분봉 조건 실행 시 판정에서 빠집니다.</p>}
-    {full && <p className="text-xs text-text-2">조건은 {MAX_CONDITIONS}개까지 넣을 수 있습니다.</p>}
+    {(refusal.refused || full) && <p role={refusal.refused ? "alert" : undefined} className="text-xs text-text-2">{FULL_CONDITIONS}</p>}
     <p className="text-xs text-text-2">{CONDITIONS_NOTE}</p>
   </div>;
 }
@@ -148,11 +158,10 @@ interface LineProps {
   pastBlockReason?: string;
   pastMarketCapNote?: boolean;
   onChange(line: ConditionDraft): void;
-  onKind(kind: KindChoice): void;
-  onIndicator?(entry: ShelfEntry): void;
+  onPick(pick: KindPick): void;
 }
 
-export function SentenceCondition({ ids, line, index, custom, pastBlockReason, pastMarketCapNote = false, onChange, onKind, onIndicator }: LineProps) {
+export function SentenceCondition({ ids, line, index, custom, pastBlockReason, pastMarketCapNote = false, onChange, onPick }: LineProps) {
   const checked = checkCondition(line, custom);
   const kindButton = useRef<HTMLButtonElement>(null);
   const [kindQuery, setKindQuery] = useState<string | null>(null);
@@ -163,12 +172,12 @@ export function SentenceCondition({ ids, line, index, custom, pastBlockReason, p
   const jump = !checked.ok ? checked.jump : undefined;
   const isBar = isBarKind(line.kind);
   const minutePeriod = isBar && isMinutePeriod(line.period) ? line.period : null;
-  const showVolumePercentNote = minutePeriod !== null && line.kind === "volume_percent";
+  const showPreviousDayNote = minutePeriod !== null && (line.kind === "volume_percent" || (line.kind === "price_compare" && line.bar !== "same"));
   const longMinuteHighN = minutePeriod !== null && checked.ok && (checked.condition.kind === "new_high" || checked.condition.kind === "new_low") && checked.condition.n >= 200 ? checked.condition.n : null;
   return <div className="min-w-0 flex-1">
     <div className="sentence-condition flex flex-wrap items-center gap-x-1 gap-y-1 leading-relaxed">
       <button ref={kindButton} type="button" aria-label={`${ui.label} 종류`} aria-haspopup="dialog" aria-expanded={kindQuery !== null} className="sentence-kind" title={line.kind === "rank" ? RANK_TOOLTIP : undefined} onClick={() => setKindQuery("")}>{entry?.name ?? CHOICE_LABEL[ui.kind]}<ChevronIcon /></button>
-      {kindQuery !== null && <KindSearch label={`${ui.label} 종류 바꾸기`} anchor={kindButton} query={kindQuery} current={ui.kind} currentIndicator={entry?.id} custom={onIndicator ? custom : undefined} onQuery={setKindQuery} onPick={(pick) => { setKindQuery(null); if ("kind" in pick) onKind(pick.kind); else onIndicator?.(pick.entry); }} onClose={() => setKindQuery(null)} />}
+      {kindQuery !== null && <KindSearch label={`${ui.label} 종류 바꾸기`} anchor={kindButton} query={kindQuery} current={ui.kind} currentIndicator={entry?.id} custom={custom} onQuery={setKindQuery} onPick={(pick) => { setKindQuery(null); onPick(pick); }} onClose={() => setKindQuery(null)} />}
       {isBar && <>
         <Select label={`${ui.label} 봉 주기`} value={line.period} options={isMinuteOnlyKind(line.kind) ? MINUTE_PERIOD_SELECT_OPTIONS : PERIOD_SELECT_OPTIONS} onChange={(period) => onChange({ ...line, period })} className="ui-field px-2" />
         <span>최근</span>
@@ -193,7 +202,7 @@ export function SentenceCondition({ ids, line, index, custom, pastBlockReason, p
     {line.kind === "custom_indicator" && minutePeriod !== null && <p className="mt-1 text-xs text-text-3">{CUSTOM_MINUTE_NOTE}</p>}
     {pastBlockReason && <p role="alert" className="mt-1 text-xs text-danger">{pastBlockReason}</p>}
     {pastMarketCapNote && <p data-past-approx className="mt-1 text-xs text-text-3">{PAST_MARKET_CAP_NOTE}</p>}
-    {showVolumePercentNote && <p className="mt-1 text-xs text-text-3">09:00 봉은 전 거래일 마지막 봉과 견줍니다</p>}
+    {showPreviousDayNote && <p className="mt-1 text-xs text-text-3">{PREVIOUS_DAY_NOTE}</p>}
     {longMinuteHighN !== null && <p className="mt-1 text-xs text-text-3">분봉 {longMinuteHighN.toLocaleString("ko-KR")}봉은 여러 거래일에 걸친 기간입니다</p>}
     {line.kind === "quote_wall" && (
       <p className="mt-1 text-xs text-text-3">KRX 호가 · 가격대마다 최댓값(priceMax) 기준 · 피크 없는 과거 봉은 거짓으로 봅니다</p>
@@ -203,14 +212,12 @@ export function SentenceCondition({ ids, line, index, custom, pastBlockReason, p
         KRX 호가 총잔량(주식 수) 기준 · {line.kind === "quote_totals" ? "전환은" : "돌파·연속 유지는"} 당일 안에서만 판정 · 15:30 마감 동시호가 봉은 총잔량이 없어 거짓입니다
       </p>
     )}
-    {(Object.entries(ui.errors) as [FieldKey, string][]).map(([key, message]) => <p key={key} id={`${ui.base}-${key}-error`} role="alert" className="mt-1 text-xs text-danger">{fieldName(ui.kind, key, specs)}: {message}</p>)}
+    {(Object.entries(ui.errors) as [FieldKey, string][]).map(([key, message]) => <p key={key} id={`${ui.base}-${key}-error`} role="alert" className="mt-1 text-xs text-danger">{errorText(ui.kind, key, message, specs)}</p>)}
     {jump && entry && <button type="button" className="btn btn-sm mt-1 phone:hidden" onClick={() => openIndicatorCode(entry.id, jump)}>코드에서 보기</button>}
   </div>;
 }
 
-export const conditionChoices = (query: string) => KIND_GROUPS.flatMap((group) => group.kinds.map((kind) => ({ kind, group: group.label, label: CHOICE_LABEL[kind] }))).filter((choice) => `${choice.group} ${choice.label} ${choice.kind}`.toLowerCase().includes(query.trim().toLowerCase()));
-
-type KindPick = { readonly kind: KindChoice } | { readonly entry: ShelfEntry };
+type KindPick = ConditionChoice | { readonly entry: ShelfEntry };
 
 function AddCondition({ disabled, custom, onAdd }: { disabled: boolean; custom: CustomContext; onAdd(pick: KindPick): void }) {
   const anchor = useRef<HTMLButtonElement>(null);
@@ -264,11 +271,11 @@ const CHOICE_ROW = "tb-btn -mx-2 flex h-auto min-h-[var(--ctl-m)] w-[calc(100%+2
 
 function KindSearch({ label, anchor, query, current, currentIndicator, custom, onQuery, onPick, onClose }: SearchProps) {
   const options = useRef<HTMLDivElement>(null);
-  const choices = conditionChoices(query);
-  const groups = KIND_GROUPS.map((group) => ({ label: group.label, choices: choices.filter((choice) => choice.group === group.label) })).filter((group) => group.choices.length > 0);
+  const choices = searchConditionChoices(query);
+  const groups = groupChoices(choices);
   const leading = groups[0]?.label === KIND_GROUPS[0]!.label ? 1 : 0;
   const popGroup = (group: (typeof groups)[number]) => <PopGroup key={group.label} label={group.label}>
-    {group.choices.map((choice) => <button key={choice.kind} type="button" title={CHOICE_HINT[choice.kind]} aria-current={choice.kind === current || undefined} className={CHOICE_ROW} onClick={() => onPick({ kind: choice.kind })}><span className="flex-none">{choice.label}</span><span aria-hidden="true" className="min-w-0 flex-1 truncate text-right text-xs text-text-3">{CHOICE_HINT[choice.kind]}</span></button>)}
+    {group.rows.map((choice) => <button key={choice.kind} type="button" title={choice.hint} aria-current={choice.kind === current || undefined} className={CHOICE_ROW} onClick={() => onPick(choice.pick)}><span className="flex-none">{choice.label}</span><span aria-hidden="true" className="min-w-0 flex-1 truncate text-right text-xs text-text-3">{choice.hint}</span></button>)}
   </PopGroup>;
   return <Popover anchor={anchor} role="dialog" aria-label={label} onClose={onClose} className="flex max-h-[50vh] w-[360px] flex-col">
     <PopoverFrame
@@ -286,7 +293,7 @@ function KindSearch({ label, anchor, query, current, currentIndicator, custom, o
                 const entry = custom?.shelf.entries.find((held) => refusalOf(held) === null && searched(`${INDICATOR_GROUP} ${held.name}`, query));
                 if (!choices[0] && !entry) return;
                 e.preventDefault();
-                onPick(choices[0] ? { kind: choices[0].kind } : { entry: entry! });
+                onPick(choices[0] ? choices[0].pick : { entry: entry! });
               }
               if (e.key === "ArrowDown") { e.preventDefault(); options.current?.querySelector("button")?.focus(); }
             }}

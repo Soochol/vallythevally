@@ -21,7 +21,7 @@ function lineOf(kind: KindChoice): ConditionDraft {
 }
 
 const sentenceOf = (kind: KindChoice): string =>
-  renderToStaticMarkup(createElement(SentenceCondition, { ids: "t", line: lineOf(kind), index: 0, onChange: () => {}, onKind: () => {} })).replace(/<[^>]+>/g, " ");
+  renderToStaticMarkup(createElement(SentenceCondition, { ids: "t", line: lineOf(kind), index: 0, onChange: () => {}, onPick: () => {} })).replace(/<[^>]+>/g, " ");
 
 const count = (text: string, word: string): number => text.split(word).length - 1;
 

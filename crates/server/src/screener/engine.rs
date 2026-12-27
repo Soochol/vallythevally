@@ -1227,7 +1227,7 @@ mod tests {
     use crate::kiwoom::wire::{MillionWon, ScreenerListing};
     use crate::screener::exact::Decimal;
     use crate::screener::indicator::Indicator;
-    use crate::screener::line::{Kind, PivotBreakoutOptions};
+    use crate::screener::line::{Kind, PivotBreakoutOptions, PriceCompareRule, PriceTest};
     use crate::screener::minute::{ClosedPeriodEdition, ClosedStockBars, MemoryClosedProvider, QuoteColumnNeeds};
     use crate::screener::quote::{QuoteRatioRule, QuoteRatioSpec};
     use crate::screener::store::{DayBar, Write};
@@ -1352,6 +1352,10 @@ mod tests {
             line(Kind::Surge { field: BarField::Volume, n: 5, times: dec(1.5) }),
             line(Kind::Surge { field: BarField::TradedValue, n: 3, times: dec(1.2) }),
             line(Kind::VolumePercent { min_pct: dec(120.0) }),
+            line(Kind::PriceCompare(PriceCompareRule { left: BarField::Close, right: BarField::Open, back: 0, test: PriceTest::Above })),
+            line(Kind::PriceCompare(PriceCompareRule { left: BarField::Open, right: BarField::Close, back: 1, test: PriceTest::AboveBy(dec(0.5)) })),
+            line(Kind::PriceCompare(PriceCompareRule { left: BarField::Close, right: BarField::High, back: 3, test: PriceTest::Above })),
+            line(Kind::PriceCompare(PriceCompareRule { left: BarField::Low, right: BarField::Low, back: 12, test: PriceTest::BelowBy(dec(1.0)) })),
             line(Kind::VolumePivotBreakout(PivotBreakoutOptions {
                 n: 1,
                 streak: None,

@@ -13,6 +13,9 @@ import type { Market } from "../api/generated/Market";
 import type { MinuteBarMode } from "../api/generated/MinuteBarMode";
 import type { MinutePeriodBasis } from "../api/generated/MinutePeriodBasis";
 import type { MinuteSession } from "../api/generated/MinuteSession";
+import type { PriceCompareBar } from "../api/generated/PriceCompareBar";
+import type { PriceCompareTest } from "../api/generated/PriceCompareTest";
+import type { PriceField } from "../api/generated/PriceField";
 import type { QuoteTotalsMode } from "../api/generated/QuoteTotalsMode";
 import type { QuoteWallBasis } from "../api/generated/QuoteWallBasis";
 import type { QuoteWallSide } from "../api/generated/QuoteWallSide";
@@ -117,6 +120,7 @@ export const KIND_LABEL: Record<ConditionKind, string> = {
   new_low: "신저가",
   value_range: "값 범위",
   change: "등락률",
+  price_compare: "주가 비교",
   near_extreme: "고점·저점 거리",
   surge: "거래 급증",
   volume_percent: "거래량 %",
@@ -157,6 +161,35 @@ export const SIDE_LABEL: Record<Side, string> = { above: "위", below: "아래" 
 export const DIRECTION_LABEL: Record<Direction, string> = { up: "위로", down: "아래로" };
 export const EXTREME_LABEL: Record<Extreme, string> = { high: "최고가", low: "최저가" };
 export const BAND_LABEL: Record<BollingerBand, string> = { upper: "상단", lower: "하단" };
+export const PRICE_COMPARE_BAR_LABEL: Record<PriceCompareBar["kind"], string> = { same: "같은 봉", previous: "직전 봉", ago: "봉 전" };
+export const PRICE_COMPARE_TEST_LABEL: Record<PriceCompareTest["kind"], string> = {
+  above: "높은",
+  at_least: "높거나 같은",
+  below: "낮은",
+  at_most: "낮거나 같은",
+  equal: "같은",
+  above_by: "이상 높은",
+  below_by: "이상 낮은",
+};
+export type PercentTestKind = Extract<PriceCompareTest, { pct: number }>["kind"];
+export const isPercentTest = (test: PriceCompareTest["kind"]): test is PercentTestKind => test === "above_by" || test === "below_by";
+export const comparedParticle = (right: PriceField, test: PriceCompareTest["kind"]): string => (test === "equal" ? particle(FIELD_LABEL[right], "과", "와") : "보다");
+
+export interface PriceComparePhrase {
+  readonly left: PriceField;
+  readonly right: PriceField;
+  readonly bar: PriceCompareBar["kind"];
+  readonly ago: string;
+  readonly test: PriceCompareTest["kind"];
+  readonly pct: string;
+}
+
+export function priceCompareClaim({ left, right, bar, ago, test, pct }: PriceComparePhrase): string {
+  const against = bar === "ago" ? `${ago}${PRICE_COMPARE_BAR_LABEL.ago}` : PRICE_COMPARE_BAR_LABEL[bar];
+  const difference = isPercentTest(test) ? `${pct}% ` : "";
+  return `${subject(FIELD_LABEL[left])} ${against} ${FIELD_LABEL[right]}${comparedParticle(right, test)} ${difference}${PRICE_COMPARE_TEST_LABEL[test]}`;
+}
+
 export const EOK = 100_000_000;
 
 type NonBarKind = "market_cap" | "program_net_buy" | "whale_net_buy" | "vi_triggered" | "rank";
@@ -207,6 +240,8 @@ export function conditionNeededBars(condition: BarCondition): number {
         return condition.n + 1;
       case "volume_percent":
         return 2;
+      case "price_compare":
+        return condition.bar.kind === "ago" ? condition.bar.bars + 1 : condition.bar.kind === "previous" ? 2 : 1;
       case "volume_pivot_breakout":
         return condition.n + (condition.streak ?? 1);
       case "ma_position":
@@ -331,12 +366,16 @@ function range(min: Bound, max: Bound, text: (n: number) => string): string {
 }
 
 type Claim = { state: string } | { event: string };
+type PriceCompareCondition = Extract<Condition, { kind: "price_compare" }>;
+
+const storedPriceClaim = ({ left, right, bar, test }: PriceCompareCondition): string =>
+  priceCompareClaim({ left, right, bar: bar.kind, ago: bar.kind === "ago" ? count(bar.bars) : "", test: test.kind, pct: "pct" in test ? decimal(test.pct) : "" });
 
 const maName = (method: MaMethod) => (method === "sma" ? "이동평균" : "지수 이동평균");
 const settings = (...values: number[]) => `(${values.map(decimal).join("·")})`;
 const ICHIMOKU_DEFAULT = KINDS.ichimoku.defaults;
 
-function claimOf(condition: Exclude<BarCondition, CustomCondition>): Claim {
+function claimOf(condition: Exclude<BarCondition, CustomCondition | PriceCompareCondition>): Claim {
   const bars = (n: number) => `${count(n)}${UNIT[condition.period]}`;
   switch (condition.kind) {
     case "new_high":
@@ -464,6 +503,7 @@ export function conditionSentence(condition: Condition): string {
   if (condition.kind === "rank") return `${RANK_LABEL[condition.by]} ${count(condition.within)}위 안이다`;
   if (condition.kind === "vi_triggered") return `최근 ${count(condition.days)}일 VI 발동이 ${count(condition.minCount)}회 이상이다`;
   if (condition.kind === "custom_indicator") return `${PERIOD_NAME[condition.period]} 최근 ${count(condition.recentBars)}봉 이내에 ${customClaim(condition)} 봉이 있다`;
+  if (condition.kind === "price_compare") return `${PERIOD_NAME[condition.period]} 최근 ${count(condition.recentBars)}봉 이내에 ${storedPriceClaim(condition)} 봉이 있다`;
   const claim = claimOf(condition);
   const { period, recentBars } = condition;
   return `${PERIOD_NAME[period]} 최근 ${count(recentBars)}${UNIT[period]} 이내 ${"state" in claim ? `${claim.state}인` : `${claim.event}한`} 봉이 있다`;

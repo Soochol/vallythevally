@@ -13,6 +13,8 @@ import type { MaOrder } from "../../api/generated/MaOrder";
 import type { MacdTest } from "../../api/generated/MacdTest";
 import type { Market } from "../../api/generated/Market";
 import type { MinuteBarMode } from "../../api/generated/MinuteBarMode";
+import type { PriceCompareBar } from "../../api/generated/PriceCompareBar";
+import type { PriceCompareTest } from "../../api/generated/PriceCompareTest";
 import type { PriceField } from "../../api/generated/PriceField";
 import type { QuoteRatioTest } from "../../api/generated/QuoteRatioTest";
 import type { QuoteTotalsMode } from "../../api/generated/QuoteTotalsMode";
@@ -28,7 +30,7 @@ import { customParamKey } from "../../chart/indicators/custom";
 import { KINDS } from "../../chart/indicators/kinds";
 import { conditionHold, type CustomCondition, type CustomContext, defaultChoice, plainReason } from "../../lib/customCondition";
 import type { ScriptChoice, ScriptSpan, ScriptVerdict } from "../../wasm/script/script.js";
-import { type BarCondition, type ConditionKind, conditionNeededBars, excludedInOrder, hasMinuteConditions, isBarCondition, isBarKind, isMinuteOnlyKind, isMinutePeriod, MINUTE_REGULAR_BARS_PER_DAY, MINUTE_RETENTION, PERIOD_NAME, UNIT } from "../../lib/screener";
+import { type BarCondition, type ConditionKind, conditionNeededBars, excludedInOrder, hasMinuteConditions, isBarCondition, isBarKind, isMinuteOnlyKind, isMinutePeriod, isPercentTest, MINUTE_REGULAR_BARS_PER_DAY, MINUTE_RETENTION, PERIOD_NAME, UNIT } from "../../lib/screener";
 
 const MAX_SCREENS = 50;
 const MAX_SCREEN_NAME = 40;
@@ -48,6 +50,7 @@ export type KindFields =
   | { kind: "value_range"; field: BarField; min: string; max: string }
   | { kind: "change"; back: string; minPct: string; maxPct: string }
   | { kind: "near_extreme"; extreme: Extreme; n: string; withinPct: string }
+  | { kind: "price_compare"; left: PriceField; bar: PriceCompareBar["kind"]; ago: string; right: PriceField; test: PriceCompareTest["kind"]; pct: string }
   | { kind: "surge"; field: SurgeField; n: string; times: string }
   | { kind: "volume_percent"; minPct: string }
   | { kind: "volume_pivot_breakout"; n: string; streak?: string; within?: string; closeMinPct?: string; closeMaxPct?: string }
@@ -88,7 +91,7 @@ function draftHasMinuteConditions(conditions: readonly ConditionDraft[]): boolea
   return conditions.some((line) => isBarKind(line.kind) && isMinutePeriod(line.period));
 }
 
-function normalizeMinuteBars(draft: ScreenDraft): ScreenDraft {
+export function normalizeMinuteBars(draft: ScreenDraft): ScreenDraft {
   if (draft.minuteBars === undefined || draftHasMinuteConditions(draft.conditions)) return draft;
   const { minuteBars: _dropped, ...rest } = draft;
   return rest;
@@ -113,6 +116,9 @@ export type FieldKey =
   | "minPct"
   | "maxPct"
   | "withinPct"
+  | "ago"
+  | "pct"
+  | "compare"
   | "times"
   | "length"
   | `lengths.${number}`
@@ -188,10 +194,12 @@ type RankChoice = keyof typeof RANK_CHOICES;
 export type KindChoice = ConditionKind | TradeHigh | TradeRange | RankChoice;
 const TRADE_HIGH_START = { period: "D", n: "200" } as const;
 const TRADE_RANGE_START = { period: "D", recentBars: "5" } as const;
+export const PRICE_COMPARE_START = { period: "D", recentBars: "1" } as const;
+export const SAME_VALUE_ERROR = "같은 값끼리는 견줄 수 없습니다. 다른 값이나 앞의 봉을 고르세요.";
 
 export const KIND_GROUPS: readonly { label: string; kinds: readonly KindChoice[] }[] = [
   { label: "순위", kinds: ["traded_value_rank", "volume_rank", "gain_rank", "loss_rank"] },
-  { label: "가격", kinds: ["new_high", "new_low", "value_range", "change", "near_extreme"] },
+  { label: "가격", kinds: ["new_high", "new_low", "value_range", "change", "near_extreme", "price_compare"] },
   { label: "거래", kinds: ["volume_range", "traded_value_range", "volume_high", "volume_pivot_breakout", "traded_value_high", "surge", "volume_percent"] },
   { label: "이동평균", kinds: ["ma_position", "ma_alignment", "ma_cross"] },
   { label: "보조지표", kinds: ["rsi", "macd", "stochastic", "bollinger", "ichimoku"] },
@@ -214,6 +222,7 @@ const DEFAULTS: { [K in ConditionKind]: FieldsOf<K> } = {
   value_range: { kind: "value_range", field: "close", min: "1000", max: "" },
   change: { kind: "change", back: "1", minPct: "5", maxPct: "" },
   near_extreme: { kind: "near_extreme", extreme: "high", n: "200", withinPct: "5" },
+  price_compare: { kind: "price_compare", left: "close", bar: "same", ago: "2", right: "open", test: "above", pct: "3" },
   surge: { kind: "surge", field: "volume", n: "20", times: "3" },
   volume_percent: { kind: "volume_percent", minPct: "200" },
   volume_pivot_breakout: { kind: "volume_pivot_breakout", n: "4" },
@@ -244,6 +253,9 @@ const DEFAULTS: { [K in ConditionKind]: FieldsOf<K> } = {
   quote_ratio: { kind: "quote_ratio", test: "range", min: "1.5", max: "", value: "1", direction: "down", streakEnabled: false, streak: "3", minTotalEnabled: false, minTotalEok: "10" },
   custom_indicator: { kind: "custom_indicator", indicatorId: "", output: { from: "variable", name: "" }, op: "holds", against: { kind: "value", value: "0" }, params: {} },
 };
+
+export type PriceCompareFields = FieldsOf<"price_compare">;
+export const priceCompareFields = (chosen: Partial<Omit<PriceCompareFields, "kind">>): PriceCompareFields => ({ ...DEFAULTS.price_compare, ...chosen });
 
 type Decimal = { sign: string; digits: string; point: number };
 
@@ -292,6 +304,10 @@ function fieldsOf(condition: Condition): KindFields {
       return { kind: "change", back: text(condition.back), minPct: boundText(condition.minPct), maxPct: boundText(condition.maxPct) };
     case "near_extreme":
       return { kind: "near_extreme", extreme: condition.extreme, n: text(condition.n), withinPct: numberText(condition.withinPct) };
+    case "price_compare": {
+      const { left, right, bar, test } = condition;
+      return priceCompareFields({ left, right, bar: bar.kind, test: test.kind, ...(bar.kind === "ago" ? { ago: text(bar.bars) } : {}), ...("pct" in test ? { pct: numberText(test.pct) } : {}) });
+    }
     case "surge":
       return { kind: "surge", field: condition.field, n: text(condition.n), times: numberText(condition.times) };
     case "volume_percent":
@@ -510,6 +526,7 @@ function chosenLine(line: ConditionDraft, choice: KindChoice): ConditionDraft {
     if (isMinutePeriod(period)) return { key, period, recentBars, kind: "new_high", field: TRADE_HIGHS[choice], n: "60" };
     return { key, recentBars, ...TRADE_HIGH_START, kind: "new_high", field: TRADE_HIGHS[choice] };
   }
+  if (choice === "price_compare") return { key, ...PRICE_COMPARE_START, ...priceCompareFields({}) };
   const nextPeriod = isMinuteOnlyKind(choice) && !isMinutePeriod(period) ? "5m" : period;
   return { key, period: nextPeriod, recentBars, ...defaultFieldsForPeriod(choice, nextPeriod) };
 }
@@ -675,6 +692,8 @@ function lookbackFields(condition: BarCondition): readonly (readonly [FieldKey, 
       return [["n", condition.n], ["streak", condition.streak ?? 1]];
     case "change":
       return [["back", condition.back]];
+    case "price_compare":
+      return condition.bar.kind === "ago" ? [["ago", condition.bar.bars]] : [];
     case "ma_position":
     case "rsi":
     case "bollinger":
@@ -743,6 +762,12 @@ function parseCondition(line: ConditionDraft, custom?: CustomContext): { reader:
       const n = r.count("n", line.n);
       const withinPct = r.number("withinPct", line.withinPct, "percent");
       return { reader: r, condition: { kind: "near_extreme", period, recentBars: recentBars(), extreme: line.extreme, n, withinPct } };
+    }
+    case "price_compare": {
+      const bar: PriceCompareBar = line.bar === "ago" ? { kind: "ago", bars: r.count("ago", line.ago) } : { kind: line.bar };
+      const test: PriceCompareTest = isPercentTest(line.test) ? { kind: line.test, pct: r.number("pct", line.pct, "positive") } : { kind: line.test };
+      if (line.bar === "same" && line.left === line.right) r.fail("compare", SAME_VALUE_ERROR);
+      return { reader: r, condition: { kind: "price_compare", period, recentBars: recentBars(), left: line.left, bar, right: line.right, test } };
     }
     case "surge": {
       const n = r.count("n", line.n);

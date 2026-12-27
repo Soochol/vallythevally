@@ -62,6 +62,7 @@ test("모든 조건 종류의 문장 숫자 편집을 저장하고 마지막 줄
     ["기간 내 거래대금", "최소", "300", { kind: "value_range", period: "D", recentBars: 5, field: "traded_value", min: 30000000000, max: null }],
     ["등락률", "비교 봉 수", "2", { kind: "change", back: 2 }],
     ["고점·저점 거리", "기간", "53", { kind: "near_extreme", n: 53 }],
+    ["주가 비교", "최근 기간", "3", { kind: "price_compare", period: "D", recentBars: 3, left: "close", bar: { kind: "same" }, right: "open", test: { kind: "above" } }],
     ["신고거래량", "신고거래량 기간", "3", { kind: "new_high", field: "volume", n: 3 }],
     ["신고거래대금", "신고거래대금 기간", "3", { kind: "new_high", field: "traded_value", n: 3 }],
     ["거래 급증", "배수", "2", { kind: "surge", times: 2 }],

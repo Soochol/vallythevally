@@ -1,7 +1,7 @@
 use serde_json::{Value, json};
 
 use super::*;
-use crate::api::{RecentBars, Side};
+use crate::api::{PriceCompareTest, RecentBars, Side};
 
 fn example(kind: &str) -> Value {
     match kind {
@@ -11,6 +11,7 @@ fn example(kind: &str) -> Value {
         "change" => json!({"kind": "change", "period": "D", "recentBars": 1, "back": 20, "minPct": 30.0, "maxPct": null}),
         "near_extreme" => json!({"kind": "near_extreme", "period": "D", "recentBars": 1, "extreme": "high", "n": 200, "withinPct": 5.0}),
         "surge" => json!({"kind": "surge", "period": "D", "recentBars": 1, "field": "volume", "n": 20, "times": 3.0}),
+        "price_compare" => json!({"kind": "price_compare", "period": "D", "recentBars": 1, "left": "close", "bar": {"kind": "same"}, "right": "open", "test": {"kind": "above"}}),
         "volume_percent" => json!({"kind": "volume_percent", "period": "D", "recentBars": 1, "minPct": 200.0}),
         "volume_pivot_breakout" => json!({"kind": "volume_pivot_breakout", "period": "D", "recentBars": 1, "n": 4}),
         "ma_position" => json!({"kind": "ma_position", "period": "D", "recentBars": 1, "field": "close", "method": "sma", "length": 20, "side": "above"}),
@@ -94,6 +95,39 @@ fn bar_conditions_need_a_positive_count() {
     for (condition, expected) in cases {
         assert_eq!(judged(condition.clone()), expected, "{condition}");
     }
+}
+
+#[test]
+fn price_compare_refuses_a_value_against_itself_a_zero_distance_and_a_non_positive_percent() {
+    let same_value = refused("같은 봉의 같은 값끼리는 견줄 수 없습니다");
+    let by = |kind: &str, pct: f64| with("price_compare", "test", json!({"kind": kind, "pct": pct}));
+    let cases = [
+        (example("price_compare"), Ok(())),
+        (with("price_compare", "right", json!("close")), same_value),
+        (with("price_compare", "bar", json!({"kind": "previous"})), Ok(())),
+        (with("price_compare", "bar", json!({"kind": "ago", "bars": 1})), Ok(())),
+        (with("price_compare", "bar", json!({"kind": "ago", "bars": 0})), refused("bars는 1 이상이어야 합니다")),
+        (with("price_compare", "bar", json!({"kind": "ago", "bars": u32::MAX})), Ok(())),
+        (by("above_by", 0.1), Ok(())),
+        (by("above_by", 0.0), refused("pct는 0보다 큰 유한한 수여야 합니다: 0")),
+        (by("below_by", -3.0), refused("pct는 0보다 큰 유한한 수여야 합니다: -3")),
+    ];
+    for (condition, expected) in cases {
+        assert_eq!(judged(condition.clone()), expected, "{condition}");
+    }
+    let against_previous_close = with("price_compare", "bar", json!({"kind": "previous"}));
+    let mut itself = against_previous_close.clone();
+    itself["right"] = json!("close");
+    assert_eq!(judged(itself), Ok(()), "앞의 봉이면 같은 값끼리 견줄 수 있다");
+    for pct in [f64::NAN, f64::INFINITY] {
+        let mut screen = screen_of(vec![example("price_compare")]);
+        let Condition::PriceCompare { test, .. } = &mut screen.conditions[0] else { panic!("주가 비교 조건이 아니다") };
+        *test = PriceCompareTest::AboveBy { pct };
+        assert!(parse_screen(&screen).is_err(), "{pct}");
+    }
+    let mut minute = with("price_compare", "period", json!("1m"));
+    minute["bar"] = json!({"kind": "ago", "bars": u32::MAX});
+    assert!(judged(minute).unwrap_err().contains("1분봉 조건은"));
 }
 
 #[test]

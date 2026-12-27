@@ -1,5 +1,5 @@
 use super::period::{is_minute, period_name};
-use crate::api::{BarField, Bound, BollingerBand, BollingerTest, Condition, Direction, Extreme, IchimokuTest, MacdTest, MaOrder, PriceField, RsiTest, Screen, ScreenPeriod, ScreenRankBy, Side, StochasticTest, SurgeField};
+use crate::api::{BarField, Bound, BollingerBand, BollingerTest, Condition, Direction, Extreme, IchimokuTest, MacdTest, MaOrder, PriceCompareBar, PriceCompareTest, PriceField, RsiTest, Screen, ScreenPeriod, ScreenRankBy, Side, StochasticTest, SurgeField};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Converted {
@@ -30,6 +30,35 @@ fn price_field(field: PriceField) -> &'static str {
         PriceField::Low => "low",
         PriceField::Close => "close",
     }
+}
+
+const EXACT_PERCENT_DIGITS: usize = 8;
+
+fn price_compare(left: PriceField, bar: PriceCompareBar, right: PriceField, test: PriceCompareTest) -> Result<String, String> {
+    let left = price_field(left);
+    let right = match bar {
+        PriceCompareBar::Same => price_field(right).to_string(),
+        PriceCompareBar::Previous => format!("shift({}, 1)", price_field(right)),
+        PriceCompareBar::Ago { bars } => format!("shift({}, {bars})", price_field(right)),
+    };
+    let by = |gap: String, pct: f64| {
+        let text = pct.to_string();
+        let (whole, fraction) = text.split_once('.').unwrap_or((&text, ""));
+        let digits = format!("{whole}{fraction}");
+        if digits.len() > EXACT_PERCENT_DIGITS {
+            return Err(format!("주가 비교 조건은 %의 숫자가 {EXACT_PERCENT_DIGITS}자리를 넘어 전략 코드로 옮길 수 없습니다"));
+        }
+        Ok(format!("({gap}) * 100{} >= {} * {right}", "0".repeat(fraction.len()), digits.trim_start_matches('0')))
+    };
+    Ok(match test {
+        PriceCompareTest::Above => format!("{left} > {right}"),
+        PriceCompareTest::AtLeast => format!("{left} >= {right}"),
+        PriceCompareTest::Below => format!("{left} < {right}"),
+        PriceCompareTest::AtMost => format!("{left} <= {right}"),
+        PriceCompareTest::Equal => format!("{left} == {right}"),
+        PriceCompareTest::AboveBy { pct } => by(format!("{left} - {right}"), pct)?,
+        PriceCompareTest::BelowBy { pct } => by(format!("{right} - {left}"), pct)?,
+    })
 }
 
 fn ma(method: indicators::MaMethod, x: &str, n: u16) -> String {
@@ -69,6 +98,7 @@ fn kind_name(condition: &Condition) -> &'static str {
         Condition::NewHigh { .. } => "신고가",
         Condition::NewLow { .. } => "신저가",
         Condition::ValueRange { .. } => "값 범위",
+        Condition::PriceCompare { .. } => "주가 비교",
         Condition::Change { .. } => "등락률",
         Condition::NearExtreme { .. } => "고가·저가 근접",
         Condition::Surge { .. } => "급증",
@@ -105,6 +135,7 @@ fn period_of(condition: &Condition) -> Option<ScreenPeriod> {
         | Condition::NewLow { period, .. }
         | Condition::ValueRange { period, .. }
         | Condition::Change { period, .. }
+        | Condition::PriceCompare { period, .. }
         | Condition::NearExtreme { period, .. }
         | Condition::Surge { period, .. }
         | Condition::VolumePercent { period, .. }
@@ -131,6 +162,7 @@ fn recent_of(condition: &Condition) -> u64 {
         | Condition::NewLow { recent_bars, .. }
         | Condition::ValueRange { recent_bars, .. }
         | Condition::Change { recent_bars, .. }
+        | Condition::PriceCompare { recent_bars, .. }
         | Condition::NearExtreme { recent_bars, .. }
         | Condition::Surge { recent_bars, .. }
         | Condition::VolumePercent { recent_bars, .. }
@@ -179,6 +211,7 @@ pub fn condition_expr(condition: &Condition) -> Result<String, String> {
         Condition::NewLow { field, n, .. } => format!("{f} == lowest({f}, {n})", f = bar_field(*field)),
         Condition::ValueRange { field, min, max, .. } => within(bar_field(*field), *min, *max),
         Condition::Change { back, min_pct, max_pct, .. } => within(&format!("pct_change(close, {back})"), *min_pct, *max_pct),
+        Condition::PriceCompare { left, bar, right, test, .. } => price_compare(*left, *bar, *right, *test)?,
         Condition::NearExtreme { extreme, n, within_pct, .. } => match extreme {
             Extreme::High => format!("(highest(high, {n}) - close) * 100 <= {} * highest(high, {n})", number(*within_pct)),
             Extreme::Low => format!("(close - lowest(low, {n})) * 100 <= {} * lowest(low, {n})", number(*within_pct)),
@@ -268,6 +301,19 @@ fn quoted(text: &str) -> String {
     format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
+const RULE_HEAD: &str = "strategy(\"조건\", period=\"1D\")";
+const TIME_STOP: &str = "time_stop(20)";
+
+fn condition_rule(condition: &Condition) -> Result<String, String> {
+    let expr = condition_expr(condition)?;
+    let recent = recent_of(condition);
+    let rule = if recent > 1 { format!("count({expr}, {recent}) > 0") } else { expr };
+    match script::compile(&format!("{RULE_HEAD}\nbuy(when={rule})\n{TIME_STOP}\n")) {
+        Ok(_) => Ok(rule),
+        Err(_) => Err(format!("{} 조건은 값이 전략 코드에 쓸 수 있는 범위를 넘어 옮길 수 없습니다", kind_name(condition))),
+    }
+}
+
 pub fn convert(screen: &Screen) -> Converted {
     let mut unsupported = Vec::new();
     let mut lines = vec![format!("strategy({}, period=\"1D\")", quoted(if screen.name.is_empty() { "조건식에서 연 전략" } else { &screen.name })), String::new()];
@@ -283,12 +329,10 @@ pub fn convert(screen: &Screen) -> Converted {
     }
     let mut names = Vec::new();
     for condition in &screen.conditions {
-        match condition_expr(condition) {
-            Ok(expr) => {
+        match condition_rule(condition) {
+            Ok(rule) => {
                 let name = format!("c{}", names.len() + 1);
-                let recent = recent_of(condition);
-                let line = if recent > 1 { format!("{name} = count({expr}, {recent}) > 0") } else { format!("{name} = {expr}") };
-                lines.push(line);
+                lines.push(format!("{name} = {rule}"));
                 names.push(name);
             }
             Err(reason) => unsupported.push(reason),
@@ -299,7 +343,7 @@ pub fn convert(screen: &Screen) -> Converted {
     }
     let when = if names.is_empty() { "True".to_string() } else { names.join(" and ") };
     lines.push(format!("buy(when={when})"));
-    lines.push("time_stop(20)".to_string());
+    lines.push(TIME_STOP.to_string());
     Converted { source: lines.join("\n") + "\n", unsupported, conditions: names.len() }
 }
 
@@ -387,6 +431,13 @@ mod tests {
             ("거래량 급증", vec![d("surge", 2, json!({"field": "volume", "n": 3, "times": 1.2}))]),
             ("거래대금 급증", vec![d("surge", 1, json!({"field": "traded_value", "n": 5, "times": 1.5}))]),
             ("거래량 %", vec![d("volume_percent", 2, json!({"minPct": 150.0}))]),
+            ("양봉", vec![d("price_compare", 1, json!({"left": "close", "bar": {"kind": "same"}, "right": "open", "test": {"kind": "above"}}))]),
+            ("같은 봉 0.5% 음봉", vec![d("price_compare", 1, json!({"left": "close", "bar": {"kind": "same"}, "right": "open", "test": {"kind": "below_by", "pct": 0.5}}))]),
+            ("직전 봉 갭상승", vec![d("price_compare", 1, json!({"left": "open", "bar": {"kind": "previous"}, "right": "close", "test": {"kind": "above_by", "pct": 0.3}}))]),
+            ("3봉 전 고가 돌파", vec![d("price_compare", 1, json!({"left": "close", "bar": {"kind": "ago", "bars": 3}, "right": "high", "test": {"kind": "above"}}))]),
+            ("최근 3봉 저가 이탈", vec![d("price_compare", 3, json!({"left": "close", "bar": {"kind": "previous"}, "right": "low", "test": {"kind": "below"}}))]),
+            ("윗꼬리 없는 봉", vec![d("price_compare", 3, json!({"left": "high", "bar": {"kind": "same"}, "right": "close", "test": {"kind": "equal"}}))]),
+            ("시가 이상 전일 이하", vec![d("price_compare", 1, json!({"left": "close", "bar": {"kind": "same"}, "right": "open", "test": {"kind": "at_least"}})), d("price_compare", 1, json!({"left": "low", "bar": {"kind": "previous"}, "right": "high", "test": {"kind": "at_most"}}))]),
             ("이평 위", vec![d("ma_position", 3, json!({"field": "close", "method": "sma", "length": 20, "side": "above"}))]),
             ("이평 아래", vec![d("ma_position", 1, json!({"field": "low", "method": "ema", "length": 10, "side": "below"}))]),
             ("정배열", vec![d("ma_alignment", 1, json!({"method": "ema", "lengths": [5, 20], "order": "bullish"}))]),
@@ -452,8 +503,67 @@ mod tests {
             }
         }
         assert!(differing.is_empty(), "{}", differing.join("\n\n"));
-        assert_eq!(kinds.len(), 15, "일봉으로 옮길 수 있는 조건 종류 15개를 모두 대조한다: {kinds:?}");
+        assert_eq!(kinds.len(), 16, "일봉으로 옮길 수 있는 조건 종류 16개를 모두 대조한다: {kinds:?}");
         assert!(nonempty >= cases().len() * 2 / 3, "고정 입력이 대부분의 조건에서 종목을 골라야 대조가 의미 있다: {nonempty}");
+    }
+
+    #[test]
+    fn price_compare_reads_as_code_with_whole_number_percent_factors() {
+        let expr = |bar: Value, right: &str, test: Value| {
+            let screen = screen(vec![json!({"kind": "price_compare", "period": "D", "recentBars": 1, "left": "close", "bar": bar, "right": right, "test": test})]);
+            condition_expr(&screen.conditions[0]).unwrap()
+        };
+        let same = || json!({"kind": "same"});
+        assert_eq!(expr(same(), "open", json!({"kind": "above"})), "close > open");
+        assert_eq!(expr(json!({"kind": "previous"}), "high", json!({"kind": "at_least"})), "close >= shift(high, 1)");
+        assert_eq!(expr(json!({"kind": "ago", "bars": 3}), "close", json!({"kind": "equal"})), "close == shift(close, 3)");
+        assert_eq!(expr(same(), "open", json!({"kind": "above_by", "pct": 5.0})), "(close - open) * 100 >= 5 * open");
+        assert_eq!(expr(same(), "open", json!({"kind": "above_by", "pct": 3.3})), "(close - open) * 1000 >= 33 * open");
+        assert_eq!(expr(same(), "open", json!({"kind": "below_by", "pct": 0.05})), "(open - close) * 10000 >= 5 * open");
+    }
+
+    #[test]
+    fn a_condition_whose_code_would_not_run_is_named_and_left_out() {
+        let compare = |bar: Value, test: Value| json!({"kind": "price_compare", "period": "D", "recentBars": 1, "left": "close", "bar": bar, "right": "open", "test": test});
+        let ago = |bars: u32| compare(json!({"kind": "ago", "bars": bars}), json!({"kind": "above"}));
+        let above_by = |pct: f64| compare(json!({"kind": "same"}), json!({"kind": "above_by", "pct": pct}));
+        let change = |back: u32| json!({"kind": "change", "period": "D", "recentBars": 1, "back": back, "minPct": 5.0, "maxPct": null});
+        let new_high = |n: u32| json!({"kind": "new_high", "period": "D", "recentBars": 1, "field": "high", "n": n});
+        for (condition, left_out) in [
+            (ago(5000), None),
+            (ago(5001), Some("주가 비교 조건은")),
+            (ago(u32::MAX), Some("주가 비교 조건은")),
+            (above_by(12.345678), None),
+            (above_by(3.3333333333333335), Some("주가 비교 조건은")),
+            (above_by(1e-306), Some("주가 비교 조건은")),
+            (above_by(1e-307), Some("주가 비교 조건은")),
+            (change(5001), Some("등락률 조건은")),
+            (new_high(5001), Some("신고가 조건은")),
+        ] {
+            let converted = convert(&screen(vec![condition.clone(), json!({"kind": "change", "period": "D", "recentBars": 1, "back": 1, "minPct": 5.0, "maxPct": null})]));
+            assert!(script::compile(&converted.source).is_ok(), "{condition}: {}", converted.source);
+            match left_out {
+                None => assert_eq!((converted.unsupported.len(), converted.conditions), (0, 2), "{condition}: {:?}", converted.unsupported),
+                Some(name) => {
+                    assert_eq!((converted.unsupported.len(), converted.conditions), (1, 1), "{condition}: {:?}", converted.unsupported);
+                    assert!(converted.unsupported[0].starts_with(name), "{}", converted.unsupported[0]);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn candle_colour_matches_the_one_bar_average_of_the_close() {
+        let days = open_days(KstDate::new(2025, 1, 2).unwrap(), 300);
+        let (_dir, store) = crate::backtest_run::tests::market(24, &days);
+        let edition = Edition::load(&store).unwrap();
+        for (test, side) in [("above", "below"), ("below", "above")] {
+            let candle = screen(vec![json!({"kind": "price_compare", "period": "D", "recentBars": 1, "left": "close", "bar": {"kind": "same"}, "right": "open", "test": {"kind": test}})]);
+            let average = screen(vec![json!({"kind": "ma_position", "period": "D", "recentBars": 1, "field": "open", "method": "sma", "length": 1, "side": side})]);
+            let picked = screener_picks(&edition, &store, &candle);
+            assert!(!picked.is_empty());
+            assert_eq!(picked, screener_picks(&edition, &store, &average), "{test}");
+        }
     }
 
     #[test]

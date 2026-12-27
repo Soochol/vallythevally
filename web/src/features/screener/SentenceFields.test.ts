@@ -5,7 +5,8 @@ import type { Screen } from "../../api/generated/Screen";
 import { isBarKind } from "../../lib/screener";
 import { addCondition, changeKind, checkCondition, draftOf, editCondition, editNumber, KIND_GROUPS, type ScreenDraft } from "../screen-dialog/screenForm";
 import { NumberToken } from "./NumberToken";
-import { conditionChoices, SentenceCondition, SentenceFields } from "./SentenceFields";
+import { searchConditionChoices } from "../screen-dialog/conditionPick";
+import { SentenceCondition, SentenceFields } from "./SentenceFields";
 
 const markupOf = (draft: ScreenDraft, locked = false) => renderToStaticMarkup(createElement(SentenceFields, { draft, locked, onChange: () => {} }));
 
@@ -48,7 +49,7 @@ test("주·월봉, 최근 기간, 억 원과 비교 메뉴를 문장에 유지�
 test("잘못된 숫자는 값 버튼과 연결된 오류를 보이고 행의 다른 값도 계속 편집한다", () => {
   const draft = addCondition(draftOf(null));
   const line = { ...draft.conditions[0]!, n: "0", recentBars: "0" };
-  const markup = renderToStaticMarkup(createElement(SentenceCondition, { ids: "t", line, index: 0, onChange: () => {}, onKind: () => {} }));
+  const markup = renderToStaticMarkup(createElement(SentenceCondition, { ids: "t", line, index: 0, onChange: () => {}, onPick: () => {} }));
   expect(markup).toContain('aria-invalid="true"');
   expect(markup).toContain('aria-describedby="t-condition-0-n-error"');
   expect(markup).toContain('id="t-condition-0-n-error"');
@@ -58,25 +59,25 @@ test("잘못된 숫자는 값 버튼과 연결된 오류를 보이고 행의 다
 });
 
 test("종류 검색은 그룹·이름·약어로 찾고 검색 결과가 없을 수 있다", () => {
-  expect(conditionChoices("")).toHaveLength(31);
-  expect(conditionChoices(" rSi ").map((choice) => choice.kind)).toEqual(["rsi"]);
-  expect(conditionChoices("이동평균").map((choice) => choice.kind)).toEqual(["ma_position", "ma_alignment", "ma_cross"]);
-  expect(conditionChoices("거래").map((choice) => choice.kind)).toEqual(["traded_value_rank", "volume_rank", "volume_range", "traded_value_range", "volume_high", "volume_pivot_breakout", "traded_value_high", "surge", "volume_percent"]);
-  expect(conditionChoices("기준봉").map((choice) => choice.kind)).toEqual(["volume_pivot_breakout"]);
-  expect(conditionChoices("거래량 %").map((choice) => choice.kind)).toEqual(["volume_percent"]);
-  expect(conditionChoices("%").map((choice) => choice.kind)).toEqual(["volume_percent"]);
-  expect(conditionChoices("수급").map((choice) => choice.kind)).toEqual(["program_net_buy", "whale_net_buy", "vi_triggered"]);
-  expect(conditionChoices("프로그램").map((choice) => choice.kind)).toEqual(["program_net_buy"]);
-  expect(conditionChoices("고래").map((choice) => choice.kind)).toEqual(["whale_net_buy"]);
-  expect(conditionChoices("VI").map((choice) => choice.kind)).toEqual(["vi_triggered"]);
-  expect(conditionChoices("호가").map((choice) => choice.kind)).toEqual(["quote_wall", "quote_totals", "quote_ratio"]);
-  expect(conditionChoices("호가벽").map((choice) => choice.kind)).toEqual(["quote_wall"]);
-  expect(conditionChoices("총잔량").map((choice) => choice.kind)).toEqual(["quote_totals"]);
-  expect(conditionChoices("호가비").map((choice) => choice.kind)).toEqual(["quote_ratio"]);
-  expect(conditionChoices("거래대금").map((choice) => choice.kind)).toEqual(["traded_value_rank", "traded_value_range", "traded_value_high"]);
-  expect(conditionChoices("순위").map((choice) => [choice.group, choice.label])).toEqual([["순위", "거래대금 순위"], ["순위", "거래량 순위"], ["순위", "상승률 순위"], ["순위", "하락률 순위"]]);
-  expect(conditionChoices("").slice(0, 4).map((choice) => choice.kind)).toEqual(["traded_value_rank", "volume_rank", "gain_rank", "loss_rank"]);
-  expect(conditionChoices("없는 조건")).toEqual([]);
+  expect(searchConditionChoices("")).toHaveLength(34);
+  expect(searchConditionChoices(" rSi ").map((choice) => choice.kind)).toEqual(["rsi"]);
+  expect(searchConditionChoices("이동평균").map((choice) => choice.kind)).toEqual(["ma_position", "ma_alignment", "ma_cross"]);
+  expect(searchConditionChoices("거래").map((choice) => choice.kind)).toEqual(["traded_value_rank", "volume_rank", "volume_range", "traded_value_range", "volume_high", "volume_pivot_breakout", "traded_value_high", "surge", "volume_percent"]);
+  expect(searchConditionChoices("기준봉").map((choice) => choice.kind)).toEqual(["volume_pivot_breakout"]);
+  expect(searchConditionChoices("거래량 %").map((choice) => choice.kind)).toEqual(["volume_percent"]);
+  expect(searchConditionChoices("%").map((choice) => choice.kind)).toEqual(["volume_percent"]);
+  expect(searchConditionChoices("수급").map((choice) => choice.kind)).toEqual(["program_net_buy", "whale_net_buy", "vi_triggered"]);
+  expect(searchConditionChoices("프로그램").map((choice) => choice.kind)).toEqual(["program_net_buy"]);
+  expect(searchConditionChoices("고래").map((choice) => choice.kind)).toEqual(["whale_net_buy"]);
+  expect(searchConditionChoices("VI").map((choice) => choice.kind)).toEqual(["vi_triggered"]);
+  expect(searchConditionChoices("호가").map((choice) => choice.kind)).toEqual(["quote_wall", "quote_totals", "quote_ratio"]);
+  expect(searchConditionChoices("호가벽").map((choice) => choice.kind)).toEqual(["quote_wall"]);
+  expect(searchConditionChoices("총잔량").map((choice) => choice.kind)).toEqual(["quote_totals"]);
+  expect(searchConditionChoices("호가비").map((choice) => choice.kind)).toEqual(["quote_ratio"]);
+  expect(searchConditionChoices("거래대금").map((choice) => choice.kind)).toEqual(["traded_value_rank", "traded_value_range", "traded_value_high"]);
+  expect(searchConditionChoices("순위").map((choice) => [choice.group, choice.label])).toEqual([["순위", "거래대금 순위"], ["순위", "거래량 순위"], ["순위", "상승률 순위"], ["순위", "하락률 순위"]]);
+  expect(searchConditionChoices("").slice(0, 4).map((choice) => choice.kind)).toEqual(["traded_value_rank", "volume_rank", "gain_rank", "loss_rank"]);
+  expect(searchConditionChoices("없는 조건")).toEqual([]);
 });
 
 test("숫자와 봉 단위를 함께 적용해도 최근 기간과 다른 세부 값은 유지한다", () => {
@@ -147,7 +148,7 @@ test("순위 줄은 '<종류> 50위 안이다' 문장이고 봉 주기·최근 �
 
 test("순위 줄의 잘못된 숫자는 순위 이름을 붙인 오류를 줄 아래에 보인다", () => {
   const line = { ...changeKind(addCondition(draftOf(null)), 0, "volume_rank").conditions[0]!, within: "0" };
-  const markup = renderToStaticMarkup(createElement(SentenceCondition, { ids: "t", line, index: 0, onChange: () => {}, onKind: () => {} }));
+  const markup = renderToStaticMarkup(createElement(SentenceCondition, { ids: "t", line, index: 0, onChange: () => {}, onPick: () => {} }));
   expect(markup).toContain('aria-describedby="t-condition-0-within-error"');
   expect(markup).toContain("순위: 1 이상의 정수를 넣으세요");
 });
@@ -189,7 +190,7 @@ test("호가비 줄은 범위·기준값 판정, 연속 유지·최소 총잔량
       line: { ...line, period: "5m", streakEnabled: true, streak: "78" },
       index: 0,
       onChange: () => {},
-      onKind: () => {},
+      onPick: () => {},
     }),
   );
   expect(overMaxMarkup).toContain('role="alert"');
@@ -201,7 +202,7 @@ test("호가비 줄은 범위·기준값 판정, 연속 유지·최소 총잔량
       line: { ...line, period: "5m", streakEnabled: true, streak: "0" },
       index: 0,
       onChange: () => {},
-      onKind: () => {},
+      onPick: () => {},
     }),
   );
   expect(zeroMarkup).toContain('role="alert"');
