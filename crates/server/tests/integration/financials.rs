@@ -6,7 +6,7 @@ use std::time::Duration;
 use axum::{Router, extract::{Path, Query, State}, http::StatusCode, response::{IntoResponse, Response}, routing::get};
 use serde_json::{Value, json};
 use market_time::{Clock, kst};
-use server::{api::{FinancialUpdatePage, FinancialUpdateStatus}, config::Secret, financials::{Financials, client::Client, company_records::{ReadSnapshot, ReadState, UnsupportedReason}, model::{Interrupt, Basis, Failure, FactPeriod, Verification, REPORT_CODES}, store::Store, xbrl}};
+use server::{api::{FinancialUpdatePage, FinancialUpdateStatus}, config::Secret, financials::{Financials, client::{Client, TransmissionLog}, company_records::{ReadSnapshot, ReadState, UnsupportedReason}, model::{Interrupt, Basis, Failure, FactPeriod, Verification, REPORT_CODES}, store::Store, xbrl}};
 use domain::KstDate;
 
 const KEY: &str = "synthetic-dart-secret-for-test-159";
@@ -19,7 +19,7 @@ struct FakeState {
     requests_changed: Arc<tokio::sync::Notify>,
     failures: HashMap<String, String>,
     http_failure: Option<StatusCode>,
-    request_times: Vec<std::time::Instant>,
+    dart_requests: usize,
     correction: bool,
     later_correction: bool,
     delayed: bool,
@@ -173,7 +173,7 @@ async fn respond_data(State(state): State<Arc<Mutex<FakeState>>>, Path(endpoint)
     assert_eq!(params["crtfc_key"], KEY);
     {
         let mut state = state.lock().unwrap();
-        state.request_times.push(std::time::Instant::now());
+        state.dart_requests += 1;
         if let Some(status) = state.http_failure { state.record(endpoint, params); return (status, "synthetic transport failure").into_response(); }
     }
     let (failure, correction, delayed, no_cfs, xbrl_failure, stale_statement, mismatched_xbrl, paused, nonstandard_account) = {

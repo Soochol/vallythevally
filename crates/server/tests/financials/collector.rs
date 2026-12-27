@@ -29,8 +29,8 @@ impl Collector {
         Self::open_with(Some(fake.client()), dir, start, stocks).await
     }
 
-    pub(super) async fn open_spaced(fake: &Fake, dir: &std::path::Path, start: &str, stocks: &[(&str, bool)], spacing: Duration) -> Self {
-        let client = Client::with_spacing(Secret::new(KEY.into()), fake.url.clone(), fake.url.clone(), spacing).unwrap();
+    pub(super) async fn open_spaced(fake: &Fake, dir: &std::path::Path, start: &str, stocks: &[(&str, bool)], spacing: Duration, log: TransmissionLog) -> Self {
+        let client = Client::with_spacing(Secret::new(KEY.into()), fake.url.clone(), fake.url.clone(), spacing).unwrap().logging_transmissions(log);
         Self::open_with(Some(client), dir, start, stocks).await
     }
 
