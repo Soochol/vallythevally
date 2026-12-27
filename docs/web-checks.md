@@ -77,6 +77,9 @@ python3 scripts/web.py e2e --workers=6 --shard=2/2
 | 개발 중·PR 전 | `python3 scripts/web.py e2e --changed` | 고치거나 새로 만든 spec + 바뀐 코드와 관련된 spec(합쳐서 파일 10개·시험 약 150개까지) |
 | 여러 화면이 함께 쓰는 부품을 고친 PR 전 한 번 | `python3 scripts/web.py e2e --quick` | 위 범위 + 핵심 묶음 8개 |
 | 배포 전 한 번 | `python3 scripts/web.py e2e` | 전체 |
+| 매일 새벽 | `python3 scripts/e2e_nightly.py` | 전체 + 실패한 시험만 한 번 더 |
+
+`e2e_nightly.py`는 실패가 있을 때만 표준 출력에 쓴다. 다시 돌려도 실패한 시험과 다시 돌리면 통과한 시험을 나눠 적는다. 모두 통과한 커밋은 기억해 두고 다시 돌리지 않는다. 시험 결과 없이 끝나면 1로 끝난다.
 
 `--changed`는 [`scripts/e2e_select.py`](../scripts/e2e_select.py)의 `select_e2e_specs`로 `origin/main`과의 변경분·작업 트리에서 고른다. 직접 바뀐 spec은 모두 돌고, 남는 자리를 관련 spec으로 채운다. 합쳐서 파일 10개, 시험 약 150개까지다(`MAX_SELECTED_SPECS`·`MAX_SELECTED_TESTS`, 시험 수는 파일의 `test(` 줄로 센 어림). 바뀐 파일 여러 개와 관련된 spec이 먼저이고, 20개가 넘는 spec이 함께 가져오는 파일의 사용처는 그 뒤에 핵심 묶음부터 넣는다. 상한을 넘어 뺀 spec은 개수를 `dev-web:` 줄로 알리고 배포 전 전체 E2E가 확인한다. 관련 spec이 없으면 빌드 없이 성공으로 끝난다. 비교 기준은 `--base`로 바꾼다.
 
