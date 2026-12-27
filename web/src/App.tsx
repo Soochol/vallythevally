@@ -21,6 +21,7 @@ import { watchChartSettings } from "./chart/settingsHistory";
 import { useAccountStore } from "./stores/account";
 import { useCommPanelStore } from "./stores/commPanel";
 import { useCustomIndicatorPanel } from "./stores/customIndicatorPanel";
+import { useLayoutMenuPresentation } from "./features/layouts/presentation";
 import { setIndicatorCodeOpener } from "./features/screener/indicatorCodeLink";
 import { lazyDialog } from "./features/shell/lazyDialog";
 import { loadScreenPart, ScreenPartBoundary, ScreenPartFailure } from "./features/shell/screenPart";
@@ -105,6 +106,18 @@ export function ChartRoute() {
   );
 }
 
+function useCloseCodeOnLeave(onWorkspace: boolean): void {
+  const overviewOpen = useLayoutMenuPresentation((s) => s.surface.kind === "menu");
+  const onCharts = onWorkspace && !overviewOpen;
+  const wasOnCharts = useRef(onCharts);
+  useEffect(() => {
+    const left = wasOnCharts.current && !onCharts;
+    wasOnCharts.current = onCharts;
+    const { target, close } = useCustomIndicatorPanel.getState();
+    if (left && target !== null) close();
+  }, [onCharts]);
+}
+
 function DesktopWorkspaceShell({ page }: { page: PageId }) {
   const onWorkspace = page === "workspace";
   const railShown = showsPageRail(page);
@@ -136,6 +149,7 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
   }, [awake]);
   useWorkspaceTabGuard(onWorkspace);
   useOpenFromAddress(onWorkspace);
+  useCloseCodeOnLeave(onWorkspace);
   useEffect(() => {
     if (info) pushRecent(info.code);
   }, [info, pushRecent]);
@@ -174,7 +188,7 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
         {codeOpen && (
           <ScreenPartBoundary>
             <Suspense fallback={null}>
-              <LazyCodeSplit staged={onWorkspace} />
+              <LazyCodeSplit staged={onWorkspace} railShown={railShown} />
             </Suspense>
           </ScreenPartBoundary>
         )}

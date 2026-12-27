@@ -11,6 +11,7 @@ import { VenuePicker } from "../venue/VenuePicker";
 import { formatBadgeCount } from "../community/badgeCount";
 import { CallMark } from "../community/CallMark";
 import { useUnseenCallIds } from "../community/chatCalls";
+import { CodeRailButton } from "./CodeRailButton";
 import type { PageId } from "./pages";
 import {
   railNavPagesFor,
@@ -89,6 +90,7 @@ export function PageRail({ page }: { page: PageId }) {
       </div>
 
       <div className="page-rail-group page-rail-common" data-group="common">
+        {page === "workspace" && <CodeRailButton />}
         <button
           type="button"
           className="page-rail-item"

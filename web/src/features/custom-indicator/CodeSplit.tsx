@@ -11,7 +11,7 @@ const MIN_PANEL_WIDTH = 440;
 
 type SplitStyle = CSSProperties & { readonly "--code-chart-share": number };
 
-export function CodeSplit({ staged }: { staged: boolean }) {
+export function CodeSplit({ staged, railShown }: { staged: boolean; railShown: boolean }) {
   const root = useRef<HTMLDivElement>(null);
   const chartShare = useCodePanelLayout((s) => s.chartShare);
   const opened = useCustomIndicatorPanel((s) => s.target !== null);
@@ -27,7 +27,7 @@ export function CodeSplit({ staged }: { staged: boolean }) {
   };
 
   return (
-    <div ref={root} className="code-split phone:hidden" data-staged={stage || undefined} style={{ "--code-chart-share": chartShare } as SplitStyle}>
+    <div ref={root} className="code-split phone:hidden" data-staged={stage || undefined} data-rail={railShown || undefined} style={{ "--code-chart-share": chartShare } as SplitStyle}>
       {stage && <CodeStage />}
       {stage && (
         <SplitHandle
