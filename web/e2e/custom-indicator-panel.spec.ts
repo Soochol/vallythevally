@@ -89,6 +89,61 @@ test("코드 판은 상단 바 아래에서 옆 막대를 뺀 화면을 차트�
   await expect.poll(async () => await boxOf(workspace)).toEqual(before);
 });
 
+for (const width of [768, 800, 1024]) {
+  test(`${width}px에서 코드 판을 열어도 고치는 차트의 왼쪽 끝이 화면 안에 있고 판과 겹치지 않는다`, async ({ page, scenario }) => {
+    library(scenario);
+    await open(page, width);
+    await startNew(page);
+    await expect.poll(async () => {
+      const [stage, sheet] = [await boxOf(page.locator("[data-code-stage]")), await boxOf(panel(page))];
+      return { left: stage.x, apart: sheet.x - (stage.x + stage.width), right: sheet.x + sheet.width };
+    }).toEqual({ left: 8, apart: 8, right: width - 56 });
+  });
+}
+
+test("1440px에서는 차트와 코드 판이 반씩 서고 함수 사전이 코드 오른쪽에 처음 폭으로 열린다", async ({ page, scenario }) => {
+  library(scenario);
+  await open(page, 1440);
+  await startNew(page);
+  await expect(separator(page, "코드와 함수 사전 경계")).toBeVisible();
+  const [stage, sheet] = [await boxOf(page.locator("[data-code-stage]")), await boxOf(panel(page))];
+  expect(Math.abs(stage.width - sheet.width)).toBeLessThanOrEqual(1);
+  const [field, list] = [await boxOf(code(page)), await boxOf(dictionary(page))];
+  expect(Math.round(list.width)).toBe(264);
+  expect(list.x).toBeGreaterThanOrEqual(field.x + field.width);
+});
+
+test("좁은 창에서는 함수 사전을 접은 채 열고, 켜면 코드 아래에 놓여 코드 한 줄을 읽고 쓸 수 있다", async ({ page, scenario }) => {
+  library(scenario);
+  await open(page, 768);
+  await startNew(page);
+  await expect(code(page)).toBeVisible();
+  await expect(dictionary(page)).toHaveCount(0);
+
+  await openDictionary(page);
+  await expect(dictionary(page)).toBeVisible();
+  await expect(separator(page, "코드와 함수 사전 경계")).toHaveCount(0);
+  const line = 'plot(sma(close, 20), "평균")';
+  await code(page).fill(line);
+  await expect(code(page)).toHaveText(line);
+  const written = panel(page).locator(".cm-line").first();
+  await expect.poll(async () => (await boxOf(written)).height).toBeLessThanOrEqual(48);
+  const [field, list, sheet] = [await boxOf(code(page)), await boxOf(dictionary(page)), await boxOf(panel(page))];
+  expect(field.width).toBeGreaterThanOrEqual(200);
+  expect(list.y).toBeGreaterThanOrEqual(field.y + field.height);
+  console.log(`768px 판 ${sheet.width}px, 코드 칸 ${field.width}px`);
+  await mkdir(EVIDENCE_DIR, { recursive: true });
+  await page.screenshot({ path: path.join(EVIDENCE_DIR, "code-panel-768-dictionary.png") });
+
+  await openDictionary(page);
+  await expect(dictionary(page)).toHaveCount(0);
+  await page.screenshot({ path: path.join(EVIDENCE_DIR, "code-panel-768.png") });
+
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await expect(dictionary(page)).toBeVisible();
+  await expect(separator(page, "코드와 함수 사전 경계")).toBeVisible();
+});
+
 test("차트와 코드, 코드와 사전 사이의 경계를 끌면 폭이 바뀌고 다시 열어도 남으며, 두 번 누르면 처음 폭이다", async ({ page, scenario }) => {
   library(scenario);
   await open(page);

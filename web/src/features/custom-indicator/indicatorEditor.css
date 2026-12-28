@@ -75,3 +75,6 @@
 .ci-place { display: flex; align-items: center; gap: var(--s2); margin-left: auto; }
 .ci-select { height: var(--ctl-s); color: var(--text); font-size: var(--fs-s); white-space: nowrap; }
 .ci-dictionary { flex: 0 1 auto; min-width: 200px; max-width: calc(100% - 300px); min-height: 0; }
+.ci-body[data-stacked] { flex-direction: column; }
+.ci-body[data-stacked] > .ci-code { min-height: 0; }
+.ci-body[data-stacked] > .ci-dictionary { flex: 1 1 0; min-width: 0; max-width: none; border-top: 1px solid var(--line-subtle); }

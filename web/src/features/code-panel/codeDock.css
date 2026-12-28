@@ -2,9 +2,11 @@
 .code-split > * { pointer-events: auto; }
 .code-split[data-staged] { background: var(--page-bg); pointer-events: auto; }
 .code-split > :is(.code-stage, .code-page-gap) { flex: var(--code-chart-share) 1 0; min-width: var(--code-main-min); }
+.code-split[data-staged] > .code-stage { min-width: min(var(--code-main-min), (100% - var(--island-gap)) * 0.45); }
 .code-split > .code-page-gap { pointer-events: none; }
 .code-split > .code-sheet { flex: calc(1 - var(--code-chart-share)) 1 0; min-width: var(--code-panel-min); }
 .code-split > .code-page-gap ~ .code-sheet { min-width: min(var(--code-panel-min), calc(100% - var(--island-gap) - var(--code-main-min))); }
+.code-split[data-staged] > .code-sheet { min-width: min(var(--code-panel-min), (100% - var(--island-gap)) * 0.55); }
 .code-split:not([data-staged]) > .code-sheet:only-child { flex: 0 0 50%; box-shadow: var(--shadow); }
 .code-divider.dock-divider { position: relative; flex: none; width: var(--island-gap); }
 .code-divider::before { content: ""; position: absolute; top: 50%; left: 50%; width: var(--s0); height: var(--s6); border-radius: var(--r-pill); background: var(--line-strong); transform: translate(-50%, -50%); }
