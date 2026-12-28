@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { actualKeys, DEFAULT_KEYS, HOTKEY_ACTIONS } from "../../lib/hotkeys";
 import { placeTip } from "./placeTip";
 import { spokenTip, TIP_ACTIONS, tipOf, TIPS } from "./tips";
-import { isAlternating, onlyNumbersChanged, swappedPair } from "./watchMoments";
+import { onlyNumbersChanged, swappedPair } from "./watchMoments";
 
 const said = (id: Parameters<typeof tipOf>[0], keys = DEFAULT_KEYS) => spokenTip(tipOf(id), keys)?.map((word) => word.text).join(" ") ?? null;
 
@@ -28,12 +28,10 @@ test("아래에 자리가 없으면 위에, 가리면 안 되는 칸이 막으�
   expect(placeTip(anchor, size, view, [{ left: 0, top: 0, right: 1000, bottom: 600 }])).toBeNull();
 });
 
-test("숫자만 바뀐 것, 번갈아 본 것, 자리를 맞바꾼 것을 가린다", () => {
+test("숫자만 바뀐 것, 자리를 맞바꾼 것을 가린다", () => {
   expect(onlyNumbersChanged([{ id: "a", length: 5 }], [{ id: "a", length: 20 }])).toBe(true);
   expect(onlyNumbersChanged([{ id: "a", length: 5 }], [{ id: "b", length: 5 }])).toBe(false);
   expect(onlyNumbersChanged([1], [1])).toBe(false);
-  expect(isAlternating(["A", "B", "A", "B"])).toBe(true);
-  expect(isAlternating(["A", "B", "C", "B"])).toBe(false);
   expect(swappedPair({ a: { x: 0 }, b: { x: 1 } }, { a: { x: 1 }, b: { x: 0 } })).toBe(true);
   expect(swappedPair({ a: { x: 0 }, b: { x: 1 } }, { a: { x: 2 }, b: { x: 1 } })).toBe(false);
 });

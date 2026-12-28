@@ -55,14 +55,6 @@ test("잠근 차트를 닫고 되돌리면 잠금이 남고 다시 하기와 되
   expect(locked(CHART_B)).toBe(true);
 });
 
-test("잠근 차트가 든 한 벌을 닫고 되돌리면 잠금이 남는다", () => {
-  state().toggleWindowLock(CHART_B, CHART_A);
-  expect(state().closeSymbolSet(CHART_B, CHART_A).kind).toBe("closed");
-  state().undoArrangement();
-  expect(locked(CHART_B)).toBe(true);
-  expect(locked(ORDER_B)).toBe(false);
-});
-
 test("닫은 뒤에 바꾼 다른 창의 잠금은 되돌리기가 건드리지 않는다", () => {
   state().toggleWindowLock(CHART_A, CHART_A);
   state().closeWindow(CHART_B);
@@ -89,21 +81,25 @@ test("차트를 닫고 연동 그룹의 종목을 바꾼 뒤 되돌리면 그 �
   expect(symbolOf(ORDER_B)).toBe("000660");
 });
 
-test("한 벌을 닫고 그 색을 다른 창에 쓴 뒤 되돌리면 그 색의 창이 모두 같은 종목이다", () => {
+test("같은 연동 그룹의 창을 모두 닫고 그 색을 다른 창에 쓴 뒤 되돌리면 그 색의 창이 모두 같은 종목이다", () => {
   const trades = windowId("trades");
   open({ id: trades, link: "a", kind: "trades" });
-  expect(state().closeSymbolSet(CHART_B, CHART_A).kind).toBe("closed");
+  state().closeWindow(CHART_B);
+  state().closeWindow(ORDER_B);
   state().setLink(trades, "b", CHART_A);
   expect(symbolOf(trades)).toBe("005930");
+  state().undoArrangement();
   state().undoArrangement();
   expect([CHART_B, ORDER_B, trades].map(symbolOf)).toEqual(["000660", "000660", "000660"]);
 });
 
-test("한 벌을 닫고 그 색을 다른 차트에 쓴 뒤 되돌려도 차트와 호가주문의 종목이 같다", () => {
+test("같은 연동 그룹의 창을 모두 닫고 그 색을 다른 차트에 쓴 뒤 되돌려도 차트와 호가주문의 종목이 같다", () => {
   const other = windowId("cell-2");
   open(chart(other, null, "035420"));
-  expect(state().closeSymbolSet(CHART_B, CHART_A).kind).toBe("closed");
+  state().closeWindow(CHART_B);
+  state().closeWindow(ORDER_B);
   state().setLink(other, "b", CHART_A);
+  state().undoArrangement();
   state().undoArrangement();
   expect(new Set([CHART_B, ORDER_B, other].map(symbolOf)).size).toBe(1);
 });

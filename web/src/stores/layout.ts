@@ -64,7 +64,6 @@ import {
   isFollowsWindow,
   isPinnableWindow,
   isWindowLocked,
-  LAST_CHART_REASON,
   linkedWindowSymbol,
   LOCKED_WINDOW_NOTICE,
   pruneGroupSymbols,
@@ -109,7 +108,6 @@ import {
   returnToArrangementStep,
 } from "./layoutMutations";
 import { usePersistStore } from "./persist";
-import { planSetClosure, planSymbolSet, setSurfaceOf, type SymbolSetPlan, type SymbolSetRefusal, type SymbolSetRequest } from "./symbolSetPlan";
 import { useUiStore } from "./ui";
 import { reclaimWindow, swapReclaimedWindow, type ReclaimedWindow } from "./windowReclaim";
 import { windowRefs } from "./windowRefs";
@@ -119,7 +117,6 @@ export * from "./layoutLinks";
 export * from "./layoutModel";
 export type { GroupSymbols } from "../persist/groupSymbols";
 export type { ReclaimedWindow } from "./windowReclaim";
-export type { SymbolSetPlan, SymbolSetRefusal, SymbolSetRequest } from "./symbolSetPlan";
 export { currentWatchMinWidth, windowRefs, type WindowRefOptions } from "./windowRefs";
 
 export const useWindowName = (window: WindowIdentity): string => useLayoutStore((s) => windowName(s.layout.windows, window));
@@ -127,9 +124,6 @@ export const useWindowName = (window: WindowIdentity): string => useLayoutStore(
 export const fittedDock = (layout: EditableLayout): DockPlacement => fitDock(layout.placement.dock, windowRefs(layout.windows));
 
 let lastStepId = 0;
-
-export type SymbolSetAddition = { kind: "added"; added: readonly WindowId[] } | { kind: "refused"; reason: SymbolSetRefusal };
-export type SymbolSetClosing = { kind: "closed"; replacement: WindowId | null } | { kind: "refused"; reason: string } | { kind: "not-a-set" };
 
 interface LoadLayoutOptions {
   readonly savedLayout?: EditableLayout;
@@ -178,9 +172,6 @@ interface LayoutState {
   duplicateWindow(window: WindowId): WindowId | null;
   addChart(from: WindowId, room: DockRoom | null, targetGroup?: string, options?: NewWindowOptions): WindowId | null;
   closeWindow(id: WindowId, replacement?: WindowId): boolean;
-  planSymbolSet(request: SymbolSetRequest): SymbolSetPlan;
-  addSymbolSet(request: SymbolSetRequest): SymbolSetAddition;
-  closeSymbolSet(window: WindowId, activeCell: WindowId): SymbolSetClosing;
   setSymbol(cellId: WindowId, target: SymbolTarget): SymbolChange;
   setWindowSymbol(windowId: WindowId, target: SymbolTarget, options?: { unlock?: boolean }): SymbolChange;
   sendSymbol(sender: WindowId | null, cellId: WindowId, target: SymbolTarget): SymbolChange;
@@ -298,7 +289,6 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
   };
   const settle = (dock: DockPlacement) =>
     set((s) => (dock === s.layout.placement.dock ? s : { dockOrigins: reconcileOrigins(s.layout.placement.dock, dock, s.dockOrigins), layout: { ...s.layout, placement: { ...s.layout.placement, dock } }, hasDraft: true, revision: s.revision + 1 }));
-  const setSurface = () => setSurfaceOf(canvasActive(), get().canvasArea, get().workspaceArea);
   const arrange = ({ windows, placement: requested }: Arrangement, mode: "dirty" | "quiet" = "dirty", linked?: GroupSymbols) =>
     set((s) => {
       if (windows === s.layout.windows && requested === s.layout.placement) return s;
@@ -615,34 +605,6 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       }
       set((s) => (s.lockedWindows.includes(id) ? { lockedWindows: s.lockedWindows.filter((w) => w !== id) } : s));
       return true;
-    },
-    planSymbolSet: (request) => {
-      const surface = setSurface();
-      if (!surface) return { kind: "refused", reason: { kind: "nothing-shown" } };
-      return planSymbolSet(get().layout, get().lastUsedLink, surface, request);
-    },
-    addSymbolSet: (request) => {
-      const plan = get().planSymbolSet(request);
-      if (plan.kind === "refused") return plan;
-      arrange(plan, "dirty", { [plan.link]: request.target.code });
-      reclaimWindowIds(get().layout.id, plan.windows.filter((w) => !isChartWindow(w) && plan.added.includes(w.id)).map((w) => w.id));
-      return { kind: "added", added: plan.added };
-    },
-    closeSymbolSet: (window, activeCell) => {
-      const surface = setSurface();
-      if (!surface) return { kind: "not-a-set" };
-      const plan = planSetClosure(get().layout, surface, window);
-      if (plan.kind === "not-a-set") return plan;
-      if (plan.kind === "last-chart") return { kind: "refused", reason: LAST_CHART_REASON };
-      const { windows, closed } = plan;
-      const charts = windows.filter(isChartWindow);
-      const replacement = closed.has(activeCell) ? (visibleWindows(charts, plan.placement)[0] ?? charts[0]!).id : null;
-      let { placement } = plan;
-      if (replacement && surface.mode === "canvas" && placement.canvas) placement = { ...placement, canvas: bringToFront(placement.canvas, replacement) };
-      if (replacement && surface.mode === "dock" && placement.dock) placement = { ...placement, dock: selectTab(placement.dock, replacement) };
-      arrange({ windows, placement });
-      set((s) => (s.lockedWindows.some((id) => closed.has(id)) ? { lockedWindows: s.lockedWindows.filter((id) => !closed.has(id)) } : s));
-      return { kind: "closed", replacement };
     },
     setSymbol: (cellId, target) => {
       const { layout, lockedWindows } = get();
