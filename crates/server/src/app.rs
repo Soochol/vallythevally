@@ -353,22 +353,22 @@ pub async fn start_with(config: &Config, lock: &InstanceLock, adapters: Adapters
     let screener_store = match config.screener_mode {
         ScreenerMode::Writer => {
             if let Some(error) = crate::screener::writer_held_elsewhere(&config.screener_db_path) {
-                tracing::warn!(path = %config.screener_db_path.display(), %error, "다른 프로세스가 스크리너 저장소 쓰기 잠금을 쥐고 있어 저장소를 열지 않고 시작합니다");
+                tracing::warn!(path = %config.screener_db_path.display(), %error, "다른 프로세스가 조건검색 저장소 쓰기 잠금을 쥐고 있어 저장소를 열지 않고 시작합니다");
                 Store::pending_writer(config.screener_db_path.clone(), duckdb_threads)
             } else {
                 let screener_path = config.screener_db_path.clone();
                 let store = match tokio::task::spawn_blocking(move || tracing::dispatcher::with_default(&dispatcher, || Store::open_with_threads(&screener_path, duckdb_threads))).await {
                     Ok(Ok(store)) => store,
                     Ok(Err(e)) => {
-                        tracing::error!(path = %config.screener_db_path.display(), error = %e, "스크리너 저장소를 열 수 없습니다");
+                        tracing::error!(path = %config.screener_db_path.display(), error = %e, "조건검색 저장소를 열 수 없습니다");
                         return Err(StartFailure);
                     }
                     Err(e) => {
-                        tracing::error!(path = %config.screener_db_path.display(), error = %e, "스크리너 저장소를 여는 작업이 끝나지 못했습니다");
+                        tracing::error!(path = %config.screener_db_path.display(), error = %e, "조건검색 저장소를 여는 작업이 끝나지 못했습니다");
                         return Err(StartFailure);
                     }
                 };
-                tracing::info!(path = %config.screener_db_path.display(), "스크리너 저장소를 열었습니다");
+                tracing::info!(path = %config.screener_db_path.display(), "조건검색 저장소를 열었습니다");
                 store
             }
         }
@@ -377,21 +377,21 @@ pub async fn start_with(config: &Config, lock: &InstanceLock, adapters: Adapters
                 let open_path = copy_path.clone();
                 match tokio::task::spawn_blocking(move || tracing::dispatcher::with_default(&dispatcher, || Store::open_read_only_with_threads(&open_path, duckdb_threads))).await {
                     Ok(Ok(store)) => {
-                        tracing::info!(path = %copy_path.display(), "스크리너 저장소 사본을 읽기 전용으로 열었습니다");
+                        tracing::info!(path = %copy_path.display(), "조건검색 저장소 사본을 읽기 전용으로 열었습니다");
                         store
                     }
                     Ok(Err(e)) => {
-                        tracing::warn!(path = %copy_path.display(), error = %e, "스크리너 저장소 사본을 열지 못해 사본이 준비될 때까지 스크리너를 끕니다");
+                        tracing::warn!(path = %copy_path.display(), error = %e, "조건검색 저장소 사본을 열지 못해 사본이 준비될 때까지 조건검색을 끕니다");
                         Store::pending_read_only(copy_path.clone(), duckdb_threads)
                     }
                     Err(e) => {
-                        tracing::warn!(path = %copy_path.display(), error = %e, "스크리너 저장소 사본을 여는 작업이 끝나지 못해 스크리너를 끕니다");
+                        tracing::warn!(path = %copy_path.display(), error = %e, "조건검색 저장소 사본을 여는 작업이 끝나지 못해 조건검색을 끕니다");
                         Store::pending_read_only(copy_path.clone(), duckdb_threads)
                     }
                 }
             }
             None => {
-                tracing::warn!("VALLY_SCREENER_MODE=copy인데 VALLY_SCREENER_COPY_PATH가 없어 스크리너를 끕니다");
+                tracing::warn!("VALLY_SCREENER_MODE=copy인데 VALLY_SCREENER_COPY_PATH가 없어 조건검색을 끕니다");
                 Store::pending_read_only(std::path::PathBuf::new(), duckdb_threads)
             }
         },

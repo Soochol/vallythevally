@@ -18,7 +18,7 @@ use crate::table::{After, Read};
 const AGAIN_CALLS: usize = 7;
 const READY_LIMIT: Duration = Duration::from_secs(60);
 const READY_POLL: Duration = Duration::from_millis(5);
-const SCREENER_WARMED: &str = "스크리너 메모리 판을 올렸습니다";
+const SCREENER_WARMED: &str = "조건검색 메모리 판을 올렸습니다";
 const WATCH_SETTLE: Duration = Duration::from_millis(100);
 const TEST_TIME_LIMIT_SECS: &str = "3600";
 const SHOWN_BODY_CHARS: usize = 600;

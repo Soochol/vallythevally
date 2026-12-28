@@ -280,7 +280,7 @@ fn process_overrides_file_and_defaults_apply() {
     assert_eq!(c.static_dir, PathBuf::from("web/dist"));
     assert_eq!(c.db_path, PathBuf::from("data/vally.db"));
     assert_eq!(c.screener_db_path, PathBuf::from("data/screener.duckdb"));
-    assert!(c.screener_update_on_start, "서버를 켤 때 뒤처진 스크리너 저장소를 채우는 것이 기본이다");
+    assert!(c.screener_update_on_start, "서버를 켤 때 뒤처진 조건검색 저장소를 채우는 것이 기본이다");
     assert_eq!(c.log_filter, "info");
     assert_eq!(c.lock_path, PathBuf::from("/nonexistent/test.lock"));
     assert_eq!(c.token_path, PathBuf::from("/nonexistent/token.json"));

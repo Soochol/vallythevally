@@ -68,7 +68,7 @@
     },
     "screener-status": {
       "route": "/api/screener/status",
-      "label": "스크리너 저장 상태",
+      "label": "조건검색 저장 상태",
       "request": "/api/screener/status",
       "data": "/lastDay"
     },

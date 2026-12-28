@@ -18,10 +18,10 @@ pub enum ScreenerAlert {
 impl ScreenerAlert {
     pub fn message(&self) -> String {
         match self {
-            ScreenerAlert::UpdateFailed(error) => format!("[스크리너] 갱신이 실패했습니다: {error}"),
-            ScreenerAlert::TargetMissed(day) => format!("[스크리너] 관측일 {day} 21:00까지 목표일 갱신이 끝나지 않았습니다"),
-            ScreenerAlert::ExportFailed(error) => format!("[스크리너] 읽기 전용 사본 내보내기에 실패했습니다: {error}"),
-            ScreenerAlert::FeedUnavailable(error) => format!("[스크리너] 조회 풀 소켓에 10분 넘게 닿지 않습니다: {error}"),
+            ScreenerAlert::UpdateFailed(error) => format!("[조건검색] 갱신이 실패했습니다: {error}"),
+            ScreenerAlert::TargetMissed(day) => format!("[조건검색] 관측일 {day} 21:00까지 목표일 갱신이 끝나지 않았습니다"),
+            ScreenerAlert::ExportFailed(error) => format!("[조건검색] 읽기 전용 사본 내보내기에 실패했습니다: {error}"),
+            ScreenerAlert::FeedUnavailable(error) => format!("[조건검색] 조회 풀 소켓에 10분 넘게 닿지 않습니다: {error}"),
         }
     }
 }
@@ -45,7 +45,7 @@ impl AlertState {
     fn record_missed_day(&self, day: KstDate) {
         let Some(path) = &self.missed_day_record else { return };
         if let Err(error) = std::fs::write(path, day.yyyymmdd()) {
-            tracing::warn!(path = %path.display(), %error, "스크리너 목표일 경보 발송 기록을 쓰지 못했습니다");
+            tracing::warn!(path = %path.display(), %error, "조건검색 목표일 경보 발송 기록을 쓰지 못했습니다");
         }
     }
 

@@ -681,21 +681,21 @@ impl Memory {
         }
         let previous = self.current();
         if *failed_generation == Some(generation) {
-            return previous.ok_or_else(|| StoreError("스크리너 메모리 판을 올리지 못했습니다".into()));
+            return previous.ok_or_else(|| StoreError("조건검색 메모리 판을 올리지 못했습니다".into()));
         }
         let from = store.clone();
         let started = std::time::Instant::now();
         let loaded = tokio::task::spawn_blocking(move || Edition::load(&from)).await.map_err(|e| StoreError(format!("메모리 판을 올리는 작업이 끝나지 못했습니다: {e}")))?;
         match loaded {
             Ok(edition) => {
-                tracing::info!(generation = edition.generation, stocks = edition.stocks.len(), bars = edition.bar_count(), bytes = edition.bytes(), took_ms = started.elapsed().as_millis() as u64, "스크리너 메모리 판을 올렸습니다");
+                tracing::info!(generation = edition.generation, stocks = edition.stocks.len(), bars = edition.bar_count(), bytes = edition.bytes(), took_ms = started.elapsed().as_millis() as u64, "조건검색 메모리 판을 올렸습니다");
                 let edition = Arc::new(edition);
                 *self.current.write().expect("메모리 판 잠금") = Some(edition.clone());
                 *failed_generation = None;
                 Ok(edition)
             }
             Err(error) => {
-                tracing::warn!(%error, generation, kept = previous.as_ref().map(|e| e.generation), "스크리너 메모리 판을 올리지 못했습니다. 이전 판을 쓰고 저장소가 다시 바뀔 때 다시 올립니다");
+                tracing::warn!(%error, generation, kept = previous.as_ref().map(|e| e.generation), "조건검색 메모리 판을 올리지 못했습니다. 이전 판을 쓰고 저장소가 다시 바뀔 때 다시 올립니다");
                 *failed_generation = Some(generation);
                 previous.ok_or(error)
             }

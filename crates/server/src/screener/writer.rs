@@ -18,10 +18,10 @@ pub enum WriterError {
 impl std::fmt::Display for WriterError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::ReadOnly => formatter.write_str("사본 모드에서는 스크리너 저장소에 쓸 수 없습니다"),
-            Self::Held { pid: Some(pid), path } => write!(formatter, "다른 프로세스가 스크리너 저장소에 쓰고 있습니다(pid {pid}, {})", path.display()),
-            Self::Held { pid: None, path } => write!(formatter, "다른 프로세스가 스크리너 저장소에 쓰고 있습니다({})", path.display()),
-            Self::Unavailable { path, error } => write!(formatter, "스크리너 저장소 쓰기 잠금 파일을 만들 수 없습니다({}): {error}", path.display()),
+            Self::ReadOnly => formatter.write_str("사본 모드에서는 조건검색 저장소에 쓸 수 없습니다"),
+            Self::Held { pid: Some(pid), path } => write!(formatter, "다른 프로세스가 조건검색 저장소에 쓰고 있습니다(pid {pid}, {})", path.display()),
+            Self::Held { pid: None, path } => write!(formatter, "다른 프로세스가 조건검색 저장소에 쓰고 있습니다({})", path.display()),
+            Self::Unavailable { path, error } => write!(formatter, "조건검색 저장소 쓰기 잠금 파일을 만들 수 없습니다({}): {error}", path.display()),
         }
     }
 }
@@ -103,7 +103,7 @@ impl Screener {
         match self.claim_writer() {
             Ok(()) => true,
             Err(error) => {
-                tracing::warn!(%error, "스크리너 저장소의 쓰는 쪽을 쥘 수 없어 업데이트를 띄우지 않습니다");
+                tracing::warn!(%error, "조건검색 저장소의 쓰는 쪽을 쥘 수 없어 업데이트를 띄우지 않습니다");
                 false
             }
         }

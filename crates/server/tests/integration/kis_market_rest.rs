@@ -645,7 +645,7 @@ async fn the_kis_feature_set_has_no_rankings_overview_investors_or_screener_upda
     assert_eq!(features.len(), MarketFeature::ALL.len() - 1);
     assert!(!features.contains(&MarketFeature::RegularCalendarBars));
     let labels: Vec<_> = features.iter().map(|f| f.label()).collect();
-    for absent in ["순위", "시장 개요", "투자자", "스크리너"] {
+    for absent in ["순위", "시장 개요", "투자자", "조건검색"] {
         assert!(!labels.iter().any(|label| label.contains(absent)), "{absent}: {labels:?}");
     }
 }

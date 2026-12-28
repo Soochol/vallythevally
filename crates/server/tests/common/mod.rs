@@ -368,7 +368,7 @@ impl Server {
 
     pub async fn screener_updated_to(&self, last_day: domain::KstDate) {
         let url = format!("http://{}/api/screener/status", self.addr().await);
-        after_each_change(self.watch_screener_update(), "스크리너 업데이트", async || {
+        after_each_change(self.watch_screener_update(), "조건검색 업데이트", async || {
             let status: serde_json::Value = serde_json::from_str(&http_client().get(&url).send().await.unwrap().text().await.unwrap()).unwrap();
             if status["update"].is_null() && status["lastDay"] == last_day.to_string() { Ok(()) } else { Err(status) }
         })

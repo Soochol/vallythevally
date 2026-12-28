@@ -761,7 +761,7 @@ pub async fn run_daemon(runtime: HistoryRuntime, mut shutdown: watch::Receiver<b
                                 }
                                 Ok(ScreenerImportOutcome::NotPresent) => {}
                                 Err(err) => {
-                                    tracing::warn!(%err, "스크리너 사본 가져오기에 실패했습니다");
+                                    tracing::warn!(%err, "조건검색 사본 가져오기에 실패했습니다");
                                     tracker.last_error = Some(err);
                                 }
                             }

@@ -35,16 +35,16 @@ pub async fn check_and_reopen(screener: &Arc<Screener>, path: &Path, seen: &mut 
     match tokio::task::spawn_blocking(move || reopened.reopen_copy(&target)).await {
         Ok(Ok(())) => {
             *seen = now;
-            tracing::info!("스크리너 저장소 사본이 바뀌어 다시 열었다");
+            tracing::info!("조건검색 저장소 사본이 바뀌어 다시 열었다");
             screener.warm_memory();
             true
         }
         Ok(Err(error)) => {
-            tracing::warn!(%error, "바뀐 스크리너 저장소 사본을 다시 열지 못했다");
+            tracing::warn!(%error, "바뀐 조건검색 저장소 사본을 다시 열지 못했다");
             false
         }
         Err(error) => {
-            tracing::warn!(%error, "스크리너 저장소 사본을 다시 여는 작업이 멈췄다");
+            tracing::warn!(%error, "조건검색 저장소 사본을 다시 여는 작업이 멈췄다");
             false
         }
     }

@@ -206,7 +206,7 @@ pub(super) fn compute(
     let Some(daily) = edition.period_bars(Period::Day) else {
         return Err(ComputeError::Api(ApiFailure::new(
             api::ApiErrorCode::ScreenerNotReady,
-            "스크리너 일봉 판이 준비되지 않았습니다",
+            "조건검색 일봉 판이 준비되지 않았습니다",
         )));
     };
 

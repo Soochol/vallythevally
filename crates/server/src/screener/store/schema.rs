@@ -38,7 +38,7 @@ CREATE TABLE calendar (day DATE PRIMARY KEY);
 
 pub(super) fn connect_read_only(path: &Path, duckdb_threads: usize) -> Result<Connection, StoreError> {
     if !path.is_file() {
-        return Err(StoreError(format!("{}에 스크리너 저장소 사본이 없습니다", path.display())));
+        return Err(StoreError(format!("{}에 조건검색 저장소 사본이 없습니다", path.display())));
     }
     let threads = crate::config::normalize_duckdb_threads(duckdb_threads);
     let config = Config::default().access_mode(AccessMode::ReadOnly)?.enable_autoload_extension(false)?.threads(threads as i64)?;
@@ -64,18 +64,18 @@ impl Store {
             Some(SCHEMA_VERSION) => conn,
             Some(BEFORE_MINUTE_ADJUSTMENTS) => add_minute_adjustments(conn)?,
             Some(BEFORE_INDEX_DAILY) => {
-                tracing::info!(path = %path.display(), from = BEFORE_INDEX_DAILY, to = SCHEMA_VERSION, "스크리너 저장소를 올립니다. 지수 일봉 표를 더하고 다음 업데이트에서 채웁니다");
+                tracing::info!(path = %path.display(), from = BEFORE_INDEX_DAILY, to = SCHEMA_VERSION, "조건검색 저장소를 올립니다. 지수 일봉 표를 더하고 다음 업데이트에서 채웁니다");
                 add_index_daily(conn)?
             }
             Some(BEFORE_LISTING_HISTORY) => {
-                tracing::info!(path = %path.display(), from = BEFORE_LISTING_HISTORY, to = SCHEMA_VERSION, "스크리너 저장소를 올립니다. 상장 이력 표를 만들어 지금 종목 목록으로 채웁니다. 상장폐지 종목은 지금부터 보존합니다");
+                tracing::info!(path = %path.display(), from = BEFORE_LISTING_HISTORY, to = SCHEMA_VERSION, "조건검색 저장소를 올립니다. 상장 이력 표를 만들어 지금 종목 목록으로 채웁니다. 상장폐지 종목은 지금부터 보존합니다");
                 add_listing_history(conn)?
             }
             Some(BEFORE_REFETCH_METADATA) => add_refetch_metadata(conn)?,
             Some(BEFORE_DAILY_MICRO) => add_daily_micro(conn)?,
             Some(BEFORE_REFETCH_CHECKS) => add_refetch_checks(conn)?,
             Some(BEFORE_LISTED_MARKET_AND_SHARES) => {
-                tracing::info!(path = %path.display(), from = BEFORE_LISTED_MARKET_AND_SHARES, to = SCHEMA_VERSION, "스크리너 저장소를 올립니다. 종목 목록 표만 다시 만들고 일봉·이력 상태·관측일 달력·저장소 상태는 그대로 둡니다");
+                tracing::info!(path = %path.display(), from = BEFORE_LISTED_MARKET_AND_SHARES, to = SCHEMA_VERSION, "조건검색 저장소를 올립니다. 종목 목록 표만 다시 만들고 일봉·이력 상태·관측일 달력·저장소 상태는 그대로 둡니다");
                 rebuild_listed(conn)?
             }
             Some(other) if other > SCHEMA_VERSION => {
@@ -87,7 +87,7 @@ impl Store {
             Some(other) if other >= 0 => {
                 drop(conn);
                 let backup = rename_old_store(path, other)?;
-                tracing::warn!(path = %path.display(), backup = %backup.display(), stored = other, expected = SCHEMA_VERSION, "스크리너 저장소의 옛 스키마 판을 이름 바꿔 남기고 빈 저장소로 시작합니다");
+                tracing::warn!(path = %path.display(), backup = %backup.display(), stored = other, expected = SCHEMA_VERSION, "조건검색 저장소의 옛 스키마 판을 이름 바꿔 남기고 빈 저장소로 시작합니다");
                 create(connect(path, duckdb_threads)?)?
             }
             Some(other) => {
@@ -97,7 +97,7 @@ impl Store {
                 )));
             }
             None if table_count(&conn)? == 0 => create(conn)?,
-            None => return Err(StoreError(format!("{}는 스크리너 저장소가 아닌 DuckDB 파일입니다. VALLY_SCREENER_DB_PATH를 다른 경로로 주세요", path.display()))),
+            None => return Err(StoreError(format!("{}는 조건검색 저장소가 아닌 DuckDB 파일입니다. VALLY_SCREENER_DB_PATH를 다른 경로로 주세요", path.display()))),
         };
         Ok(Store { path: path.to_path_buf(), conn: Mutex::new(Some(conn)), configured: AtomicBool::new(true), generation: AtomicU64::new(0), read_only: false, duckdb_threads })
     }
