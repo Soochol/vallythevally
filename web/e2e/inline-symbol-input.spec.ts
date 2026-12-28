@@ -370,6 +370,7 @@ test("최소폭 좌측축 차트·기본폭 체결·최소폭 시세 창에서�
   expect((await chartTrigger.boundingBox())!.width).toBeGreaterThanOrEqual(40);
   await chartTrigger.click();
   const chartInput = page.getByTestId("inline-symbol-input");
+  await expectMenuOpened(page.getByTestId("inline-symbol-popover"));
   const chartPopBox = (await page.getByTestId("inline-symbol-popover").boundingBox())!;
   const chartInputBox = (await chartInput.boundingBox())!;
   expect(chartInputBox.width).toBeGreaterThanOrEqual(115);
