@@ -61,6 +61,10 @@ export async function saveEntry(input: CustomIndicatorDraft): Promise<void> {
   return (await withLibrary()).saveDocument(input);
 }
 
+export async function discardEntry(id: string): Promise<void> {
+  return (await withLibrary()).discardDocument(id);
+}
+
 export function removeEntry(id: string): void {
   library?.removeDocument(id);
 }
