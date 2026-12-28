@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 
 use browser_contract::NewsItem;
+use shared_data::move_reasons::is_theme_overview_name;
 
 use super::model::{MoveDirection, NewsReason, NewsSourceKind};
 use super::text::{
@@ -319,12 +320,14 @@ struct ThemeRowEntry {
 fn extract_infostock_theme(item: &NewsItem, body_html: Option<&str>, stock_index: &StockNameIndex) -> Vec<ExtractedNews> {
     let Some(html) = body_html else { return Vec::new() };
     let mut entries: Vec<ThemeRowEntry> = Vec::new();
+    let mut in_overview_row = false;
 
     for row in extract_html_rows(html) {
         let cells = extract_html_cells(&row);
         if cells.len() >= 2 {
             let theme_name = html_to_plain_text(&cells[0]);
-            if is_theme_table_header(&theme_name) || theme_name.is_empty() {
+            in_overview_row = is_theme_overview_name(&theme_name);
+            if in_overview_row || is_theme_table_header(&theme_name) || theme_name.is_empty() {
                 continue;
             }
             let summary = extract_first_bold_text(&cells[1]).unwrap_or_default();
@@ -336,6 +339,7 @@ fn extract_infostock_theme(item: &NewsItem, body_html: Option<&str>, stock_index
             };
             entries.push(ThemeRowEntry { theme_name, summary, body_text });
         } else if cells.len() == 1
+            && !in_overview_row
             && let Some(last) = entries.last_mut()
         {
             if last.summary.is_empty()
@@ -905,6 +909,32 @@ mod tests {
 
         assert!(extract_news_from_item(&news_item("d3", "파생상품공시", "삼성전자 유상증자", &["005930"]), None, &index).is_empty());
         assert!(extract_news_from_item(&news_item("d4", "코스피공시", "삼성전자(주) 기업설명회(IR) 개최", &["005930"]), None, &index).is_empty());
+    }
+
+    #[test]
+    fn the_theme_overview_row_of_an_infostock_theme_table_is_not_a_reason() {
+        let index = sample_index();
+        let item = news_item("i3", "인포스탁", "증시요약(3) - 특징 테마", &[]);
+        let html = r#"<table>
+            <tr><td>특징 테마</td><td>이 슈 요 약</td></tr>
+            <tr><td rowspan="2">원전</td><td><b>체코 원전 본계약 기대감 등에 상승</b></td></tr>
+            <tr><td>▷이 같은 소식 속 두산에너빌리티 등이 상승.</td></tr>
+            <tr><td rowspan="2">테마 시황</td><td>▷원전 본계약 기대감 등에 원자력발전 테마 상승. 두산에너빌리티, SK하이닉스 등이 상승.</td></tr>
+            <tr><td>▷반면, 삼성전자 등 반도체 관련 테마 하락.</td></tr>
+            <tr><td rowspan="2">로봇</td><td><b>로봇 산업 육성 정책 발표에 강세</b></td></tr>
+            <tr><td>▷이 같은 소식 속 두산로보틱스 등이 강세.</td></tr>
+        </table>"#;
+
+        let hits = extract_news_from_item(&item, Some(html), &index);
+
+        let found: Vec<(&str, Option<&str>, &str)> = hits
+            .iter()
+            .map(|hit| (hit.code.as_str(), hit.reason.theme_name.as_deref(), hit.reason.reason.as_str()))
+            .collect();
+        assert_eq!(
+            found,
+            vec![("034020", Some("원전"), "체코 원전 본계약 기대감"), ("454910", Some("로봇"), "로봇 산업 육성 정책 발표")]
+        );
     }
 
     #[test]

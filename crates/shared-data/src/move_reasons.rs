@@ -174,7 +174,16 @@ pub enum ReasonDetail {
     Theme(ThemeReason),
 }
 
+pub fn is_theme_overview_name(theme_name: &str) -> bool {
+    theme_name.chars().filter(|c| !c.is_whitespace()).eq("테마시황".chars())
+}
+
 impl ReasonDetail {
+    pub fn is_theme_overview(&self) -> bool {
+        matches!(self, Self::News(news) if news.source_kind == NewsSourceKind::InfostockTheme
+            && news.theme_name.as_deref().is_some_and(is_theme_overview_name))
+    }
+
     pub fn kind(&self) -> ReasonKind {
         match self {
             Self::News(_) => ReasonKind::News,
@@ -249,6 +258,7 @@ pub fn read_events(path: &Path) -> io::Result<Vec<MoveReasonEvent>> {
         }
         let is_unterminated_last = !ends_with_newline && idx + 1 == lines.len();
         match serde_json::from_str::<MoveReasonEvent>(trimmed) {
+            Ok(MoveReasonEvent::ReasonOpened { detail, .. }) if detail.is_theme_overview() => {}
             Ok(event) => events.push(event),
             Err(_) if is_unterminated_last => break,
             Err(error) => return Err(io::Error::new(io::ErrorKind::InvalidData, format!("{}번째 줄을 읽지 못했습니다: {error}", idx + 1))),
