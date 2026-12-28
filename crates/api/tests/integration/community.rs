@@ -440,6 +440,121 @@ async fn comments_votes_reports_auto_fold_at_three_and_operator_resolution() {
     assert_eq!(a.operator.get(&format!("{}{img_url}", a.base)).await.status(), 404);
 }
 
+async fn report_target(browser: &mut Browser, target_kind: &str, target_id: &str) {
+    let payload = json!({ "targetKind": target_kind, "targetId": target_id, "reason": "부적절" }).to_string();
+    assert_eq!(browser.post("/v1/community/reports", &payload).await.status(), 201);
+}
+
+async fn review_states(operator: &mut Browser, target_id: &str) -> Vec<(String, Option<String>, Option<i64>)> {
+    let url = format!("{}/v1/ops/community/reports", operator.base);
+    let listed: Value = operator.get(&url).await.json().await.unwrap();
+    listed["reports"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|report| report["targetId"] == target_id)
+        .map(|report| {
+            (
+                report["status"].as_str().unwrap().to_owned(),
+                report["reviewedBy"].as_str().map(str::to_owned),
+                report["reviewedAtMs"].as_i64(),
+            )
+        })
+        .collect()
+}
+
+async fn write_post(browser: &mut Browser, title: &str) -> String {
+    let created: Value = browser
+        .post("/v1/community/posts", &json!({ "title": title, "body": "본문입니다" }).to_string())
+        .await
+        .json()
+        .await
+        .unwrap();
+    created["post"]["id"].as_str().unwrap().to_owned()
+}
+
+async fn write_comment(browser: &mut Browser, post_id: &str, body: &str) -> String {
+    let created: Value = browser
+        .post(&format!("/v1/community/posts/{post_id}/comments"), &json!({ "body": body }).to_string())
+        .await
+        .json()
+        .await
+        .unwrap();
+    created["comment"]["id"].as_str().unwrap().to_owned()
+}
+
+#[tokio::test]
+async fn operator_reviews_every_open_comment_and_chat_report_even_after_the_target_is_deleted() {
+    let mut a = arena().await;
+    assert_eq!(set_nickname(&mut a.alice, "신고대상").await.status(), 200);
+    let post_id = write_post(&mut a.alice, "댓글 달릴 글").await;
+    let comment_id = write_comment(&mut a.alice, &post_id, "신고될 댓글").await;
+    let untouched_id = write_comment(&mut a.alice, &post_id, "남을 댓글").await;
+    let deleted_id = write_comment(&mut a.alice, &post_id, "지울 댓글").await;
+    let chat: Value = a.alice.post("/v1/community/chat", &json!({ "body": "신고될 채팅" }).to_string()).await.json().await.unwrap();
+    let chat_id = chat["message"]["id"].as_i64().unwrap().to_string();
+    for (kind, id) in [("comment", &comment_id), ("chat", &chat_id)] {
+        report_target(&mut a.bob, kind, id).await;
+        report_target(&mut a.carol, kind, id).await;
+    }
+    report_target(&mut a.bob, "comment", &untouched_id).await;
+    report_target(&mut a.bob, "comment", &deleted_id).await;
+    assert_eq!(a.alice.send(Method::DELETE, &format!("/v1/community/comments/{deleted_id}"), "{}").await.status(), 204);
+
+    let operator_key = a.operator_account.to_base64url();
+    for (collection, id, reports) in [("comments", &comment_id, 2), ("chat", &chat_id, 2), ("comments", &deleted_id, 1)] {
+        let path = format!("/v1/ops/community/{collection}/{id}/resolve-reports");
+        assert_eq!(a.bob.post(&path, "{}").await.status(), 403);
+        assert_eq!(review_states(&mut a.operator, id).await, vec![("open".to_owned(), None, None); reports]);
+
+        let reviewed_at_ms = a.harness.clock.now_ms();
+        assert_eq!(a.operator.post(&path, "{}").await.status(), 204);
+        let reviewed = vec![("reviewed".to_owned(), Some(operator_key.clone()), Some(reviewed_at_ms)); reports];
+        assert_eq!(review_states(&mut a.operator, id).await, reviewed);
+
+        a.harness.clock.advance_ms(1_000);
+        assert_eq!(a.operator.post(&path, "{}").await.status(), 204);
+        assert_eq!(review_states(&mut a.operator, id).await, reviewed);
+    }
+    assert_eq!(review_states(&mut a.operator, &untouched_id).await, vec![("open".to_owned(), None, None)]);
+
+    let mut anon = a.harness.browser().on(a.base.clone());
+    assert_eq!(anon.post(&format!("/v1/ops/community/comments/{untouched_id}/resolve-reports"), "{}").await.status(), 401);
+    for path in ["comments/cmt_missing", "chat/999999", "chat/not-a-number"] {
+        let missing = a.operator.post(&format!("/v1/ops/community/{path}/resolve-reports"), "{}").await;
+        assert_eq!(missing.status(), 404);
+        assert_eq!(missing.json::<Value>().await.unwrap()["code"], "not_found");
+    }
+}
+
+#[tokio::test]
+async fn hiding_a_reported_post_or_comment_reviews_its_reports_and_unhiding_keeps_them_reviewed() {
+    let mut a = arena().await;
+    assert_eq!(set_nickname(&mut a.alice, "신고대상").await.status(), 200);
+    let post_id = write_post(&mut a.alice, "숨길 글").await;
+    let comment_id = write_comment(&mut a.alice, &post_id, "숨길 댓글").await;
+    let operator_key = a.operator_account.to_base64url();
+
+    for (kind, collection, id) in [("comment", "comments", &comment_id), ("post", "posts", &post_id)] {
+        report_target(&mut a.bob, kind, id).await;
+        report_target(&mut a.carol, kind, id).await;
+        let path = format!("/v1/ops/community/{collection}/{id}/hide");
+
+        assert_eq!(a.bob.post(&path, &json!({ "hidden": true }).to_string()).await.status(), 403);
+        assert_eq!(a.operator.post(&path, &json!({ "hidden": false }).to_string()).await.status(), 200);
+        assert_eq!(review_states(&mut a.operator, id).await, vec![("open".to_owned(), None, None); 2]);
+
+        let reviewed_at_ms = a.harness.clock.now_ms();
+        assert_eq!(a.operator.post(&path, &json!({ "hidden": true, "reason": "규정 위반" }).to_string()).await.status(), 200);
+        let reviewed = vec![("reviewed".to_owned(), Some(operator_key.clone()), Some(reviewed_at_ms)); 2];
+        assert_eq!(review_states(&mut a.operator, id).await, reviewed);
+
+        a.harness.clock.advance_ms(1_000);
+        assert_eq!(a.operator.post(&path, &json!({ "hidden": false }).to_string()).await.status(), 200);
+        assert_eq!(review_states(&mut a.operator, id).await, reviewed);
+    }
+}
+
 #[tokio::test]
 async fn broadcasts_auth_audit_dismissal_retraction_and_pinned_notice_cap() {
     let mut a = arena().await;

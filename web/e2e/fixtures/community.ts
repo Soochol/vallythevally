@@ -406,7 +406,7 @@ export class CommunityFixture {
       (request) => this.requireSession(() => this.handleOpsHide(request)),
     );
     this.scenario.on(
-      (url) => /^\/v1\/ops\/community\/posts\/[^/]+\/resolve-reports$/.test(url.pathname),
+      (url) => /^\/v1\/ops\/community\/(posts|comments|chat)\/[^/]+\/resolve-reports$/.test(url.pathname),
       (request) => this.requireSession(() => this.handleOpsResolveReports(request)),
     );
     this.scenario.on("/v1/ops/community/sanctions", (request) => this.requireSession(() => this.handleOpsSanctions(request)));
@@ -1036,20 +1036,27 @@ export class CommunityFixture {
     const hidden = payload.hidden === true;
     const hiddenReason = hidden ? (payload.reason ?? null) : null;
     this.posts[idx] = { ...this.posts[idx]!, hidden, hiddenReason };
+    for (const [i, report] of this.reports.entries()) {
+      if (report.targetKind === "post" && report.targetId === id) {
+        this.reports[i] = { ...report, targetHidden: hidden, status: hidden ? "reviewed" : report.status };
+      }
+    }
     return { body: { hidden, hiddenReason } };
   }
 
   private handleOpsResolveReports(request: Request): FixtureReply {
     if (!this.isOperator) return failure(403, "forbidden", "운영 권한이 필요합니다");
     if (request.method() !== "POST") return failure(405, "method_not_allowed", "허용하지 않는 메서드입니다");
-    const id = decodeURIComponent(new URL(request.url()).pathname.split("/")[5] ?? "");
-    const idx = this.posts.findIndex((p) => p.id === id);
+    const [collection, encodedId] = new URL(request.url()).pathname.split("/").slice(4);
+    const targetKind = collection === "comments" ? "comment" : collection === "chat" ? "chat" : "post";
+    const id = decodeURIComponent(encodedId ?? "");
+    const idx = targetKind === "post" ? this.posts.findIndex((p) => p.id === id) : -1;
     if (idx >= 0) this.posts[idx] = { ...this.posts[idx]!, folded: false };
     for (let i = 0; i < this.reports.length; i++) {
       const report = this.reports[i]!;
-      if (report.targetKind === "post" && report.targetId === id) this.reports[i] = { ...report, status: "reviewed", targetFolded: false };
+      if (report.targetKind === targetKind && report.targetId === id) this.reports[i] = { ...report, status: "reviewed", targetFolded: false };
     }
-    return { body: { folded: false } };
+    return targetKind === "post" ? { body: { folded: false } } : { status: 204 };
   }
 
   private handleOpsSanctions(request: Request): FixtureReply {

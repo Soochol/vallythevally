@@ -501,10 +501,16 @@ export function setPostHidden(
   );
 }
 
-export function resolvePostReports(id: string): Promise<{ folded: boolean }> {
-  return sendJson<{ folded: boolean }>(
+const REPORT_TARGET_PATHS: Record<OpsReportItem["targetKind"], string> = {
+  post: "posts",
+  comment: "comments",
+  chat: "chat",
+};
+
+export function resolveReports(targetKind: OpsReportItem["targetKind"], targetId: string): Promise<void> {
+  return sendNoContent(
     "POST",
-    `/v1/ops/community/posts/${encodeURIComponent(id)}/resolve-reports`,
+    `/v1/ops/community/${REPORT_TARGET_PATHS[targetKind]}/${encodeURIComponent(targetId)}/resolve-reports`,
     "{}",
   );
 }

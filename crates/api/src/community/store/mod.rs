@@ -9,7 +9,7 @@ pub(crate) use inbox::{dismiss_broadcast, get_inbox, live_events_after, mark_inb
 pub(crate) use level::{load_community_profile, load_my_level};
 pub(crate) use moderation::{
     add_mute, create_broadcast, create_report, create_sanction, hide_comment, hide_post, lift_sanction, list_mutes, list_ops_broadcasts, list_ops_reports, list_sanctions, remove_mute,
-    resolve_post_reports, retract_broadcast, set_editor_pick,
+    resolve_chat_reports, resolve_comment_reports, resolve_post_reports, retract_broadcast, set_editor_pick,
 };
 pub(crate) use posts::{create_comment, create_post, delete_comment, delete_post, get_post_detail, list_posts, load_image, store_image, toggle_vote};
 
