@@ -1,10 +1,7 @@
 import { useSelectionStore } from "../../stores/selection";
 import { AccountMenuButton } from "../account-menu/AccountMenuButton";
-import { ShellAlertButton } from "../status/ShellAlertButton";
-import { AlertBell } from "../alert-center/AlertBell";
-import { FindButton } from "../topbar/FindButton";
 import { MockBadge } from "../topbar/MockBadge";
-import { TopbarClock } from "../topbar/TopbarClock";
+import { TopbarTools } from "../topbar/TopbarTools";
 import { BrandLink } from "./BrandLink";
 import { labelOfPage, type NonWorkspacePageId } from "./pages";
 import { SiteNav } from "./SiteNav";
@@ -28,14 +25,7 @@ export function PageTopbar({ page }: { page: NonWorkspacePageId }) {
         </div>
         {navOnTop ? <SiteNav /> : <span className="page-topbar-title">{labelOfPage(page)}</span>}
       </div>
-      <div className="page-topbar-end">
-        {navOnTop && <TopbarSlot />}
-        <FindButton label="종목 찾기" onClick={() => openSearch("page")} />
-        <TopbarClock />
-        <ShellAlertButton variant="desktop" />
-        <AlertBell />
-        <AccountMenuButton />
-      </div>
+      <TopbarTools lead={navOnTop && <TopbarSlot />} onFind={() => openSearch("page")} account={<AccountMenuButton />} />
     </header>
   );
 }
