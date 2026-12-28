@@ -273,13 +273,17 @@ test("창 조작은 활성 창이어도 머리에 포인터·키보드 초점이
   await expect(chartTools).toHaveCSS("opacity", "0");
 });
 
-test("창 가장자리의 빛은 평소에 꺼져 있고 모서리에 다가가거나 크기를 바꾸는 동안 켜진다", async ({ page }) => {
+test("창 가장자리의 빛은 잡을 수 있는 자리에 올리거나 크기를 바꾸는 동안에만 켜진다", async ({ page }) => {
   await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const light = edgeLight(page, "cell-0");
   await expect(light).toHaveCSS("opacity", "0");
   const box = (await canvasWindow(page, "cell-0").boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(light).toHaveCSS("opacity", "0");
+  await page.mouse.move(box.x + 1, box.y + box.height / 2);
+  await expect(light).toHaveCSS("opacity", "0.8");
+  await page.mouse.move(box.x + 8, box.y + box.height / 2);
   await expect(light).toHaveCSS("opacity", "0");
   await page.mouse.move(box.x + 2, box.y + box.height - 2);
   await expect(light).toHaveCSS("opacity", "1");

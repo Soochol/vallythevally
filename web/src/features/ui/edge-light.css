@@ -14,6 +14,22 @@
   opacity: 1;
 }
 
+.edge-light[data-moving] {
+  opacity: 1;
+}
+
+.edge-light[data-nearby] {
+  --edge-spread: circle 200px;
+  opacity: var(--edge-nearness);
+}
+
+.edge-light[data-around] {
+  --edge-spread: circle 900px;
+  --edge-pin-x: 50%;
+  --edge-pin-y: 50%;
+  opacity: 1;
+}
+
 .edge-light-halo {
   position: absolute;
   inset: 0;
@@ -37,6 +53,28 @@
   padding: var(--s1);
 }
 
+@property --edge-turn {
+  syntax: "<angle>";
+  inherits: true;
+  initial-value: 0deg;
+}
+
+.window-frame[data-pulse] > .edge-light {
+  opacity: 1;
+  animation: edge-light-round 600ms var(--ease) forwards;
+}
+
+.window-frame[data-pulse] > .edge-light::after,
+.window-frame[data-pulse] > .edge-light > .edge-light-halo::before {
+  background: conic-gradient(from var(--edge-turn), transparent 0 55%, var(--accent) 96%, transparent);
+}
+
+@keyframes edge-light-round {
+  0% { --edge-turn: -60deg; opacity: 1; }
+  75% { opacity: 1; }
+  100% { --edge-turn: 300deg; opacity: 0; }
+}
+
 @media (hover: none), (pointer: coarse) {
   .edge-light:not([data-resizing]) {
     --edge-spread: circle 48px;
@@ -47,5 +85,14 @@
 @media (prefers-reduced-motion: reduce) {
   .edge-light {
     transition: none;
+  }
+
+  .window-frame[data-pulse] > .edge-light {
+    animation: none;
+  }
+
+  .window-frame[data-pulse] > .edge-light::after,
+  .window-frame[data-pulse] > .edge-light > .edge-light-halo::before {
+    background: var(--accent);
   }
 }

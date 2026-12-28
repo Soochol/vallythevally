@@ -188,7 +188,7 @@ describe("같은 종류 창이 둘일 때 이름", () => {
     const { container } = render(
       <QueryClientProvider client={createTestQueryClient()}>
         <DockGroup group={group} rect={{ x: 0, y: 0, w: 600, h: 400 }} number={1} interaction={TAB_INTERACTION} maximized={false} onToggleMaximize={() => {}} />
-        <DockTabGhost grab={{ window: SECOND_CHART, point: { x: 0, y: 0 }, hint: null }} />
+        <DockTabGhost grab={{ window: SECOND_CHART, point: { x: 0, y: 0 } }} />
       </QueryClientProvider>,
     );
     const view = within(container);

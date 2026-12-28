@@ -232,6 +232,7 @@ test("끄는 중 저장 실패에도 배치를 지키고 다시 저장으로 마
   await expect(layoutTrigger(page)).toHaveAttribute("data-layout-save-failed", "true");
   expect(await boxOf(draft)).toEqual(dragging);
   await page.mouse.up();
+  await draft.evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished)));
   const moved = await boxOf(frame(page, "watchlist"));
   expect(moved).not.toEqual(original);
   await expect(layoutTrigger(page)).toHaveAttribute("data-layout-save-failed", "true");
@@ -418,7 +419,7 @@ for (const media of [
   { motion: "no-preference", transparency: "reduce" },
   { motion: "reduce", transparency: "reduce" },
 ]) {
-  test(`움직임 ${media.motion}·투명도 ${media.transparency}에서도 머리·안내선·연동 그룹을 읽는다`, async ({ page, scenario, context }, testInfo) => {
+  test(`움직임 ${media.motion}·투명도 ${media.transparency}에서도 머리와 연동 그룹을 읽는다`, async ({ page, scenario, context }, testInfo) => {
     seed(scenario, 2);
     const session = await context.newCDPSession(page);
     await session.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: media.motion }, { name: "prefers-reduced-transparency", value: media.transparency }] });
@@ -430,10 +431,7 @@ for (const media of [
     await expect(head(page, "cell-0").getByRole("button", { name: "연동 그룹: 1" })).toHaveText("1");
     const first = await boxOf(frame(page, "cell-0")), second = await boxOf(frame(page, "cell-1"));
     await drag(page, head(page, "cell-1"), { x: first.x + 22, y: second.y + 47 }, false);
-    const guide = page.locator('[data-canvas-guide="x"]');
-    await expect(guide).toBeVisible();
-    await expect(guide).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-    await shot(page, testInfo, "reduced-canvas-guide");
+    await shot(page, testInfo, "reduced-canvas-drag");
     await page.mouse.up();
     await session.detach();
   });

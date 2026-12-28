@@ -55,6 +55,7 @@ const floatFrame = (page: Page, activeWindowId: string) => page.locator(`[data-d
 const floatFrameById = (page: Page, floatId: string) => page.locator(`[data-dock-float-id="${floatId}"]`);
 const floatHead = (page: Page, activeWindowId: string) => page.locator(`[data-window-header="${activeWindowId}"]`);
 const preview = (page: Page) => page.locator("[data-dock-preview]");
+const landingStatus = (page: Page) => page.locator(".workspace > [role=status]");
 const ghost = (page: Page) => page.locator("[data-dock-ghost]");
 const menu = (page: Page) => page.getByRole("menu", { name: "창 배치" });
 const tabOrder = (page: Page, id: string) => dockGroup(page, id).locator("[role=tab]").evaluateAll((tabs) => tabs.map((tab) => (tab as HTMLElement).dataset.windowId));
@@ -270,7 +271,7 @@ test.describe("떠 있는 창 머리", () => {
     expect(savedGroups(scenario)).toEqual({ g1: ["cell-0", "cell-1", "cell-2"], g2: ["watchlist", "screener"] });
   });
 
-  test("작업 영역 가장자리 8px 안으로 끌면 가장자리에 달라붙고 안내선을 보인다", async ({ page, scenario }) => {
+  test("작업 영역 가장자리 8px 안으로 끌면 가장자리에 달라붙는다", async ({ page, scenario }) => {
     floating(scenario);
     await open(page);
     const area = await boxOf(page.getByRole("main", { name: "작업 영역" }));
@@ -280,7 +281,7 @@ test.describe("떠 있는 창 머리", () => {
     await page.mouse.move(from.x, from.y);
     await page.mouse.down();
     await dragTo(page, { x: from.x + (area.x + 5 - start.x), y: from.y });
-    await expect(page.locator('[data-dock-guide="x"]')).toBeVisible();
+    await expect.poll(async () => (await boxOf(frame)).x).toBeCloseTo(area.x, 0);
     await page.mouse.up();
     await saveLayout(page);
     await pollSaved(() => savedDock(scenario)!.floats[0]!.rect.x).toBe(0);
@@ -456,7 +457,7 @@ test.describe("떠 있는 창 머리", () => {
     expect(savedFloatTabs(scenario)).toEqual([["cell-1", "screener", "cell-2", "cell-3"]]);
 
     await dragFloatTabTo(page, "cell-3", { x: area.x + area.width * 0.25, y: area.y + area.height * 0.65 }, async () => {
-      await expect(ghost(page)).toContainText("따로 띄우기");
+      await expect(ghost(page)).toBeVisible();
     });
     await saveLayout(page);
     await pollSaved(() => savedFloatTabs(scenario)).toEqual([["cell-1", "screener", "cell-2"], ["cell-3"]]);
@@ -794,19 +795,19 @@ test.describe("탭 줄", () => {
     expect(savedGroups(scenario)).toEqual(before);
   });
 
-  test("띄울 수 있는 탭을 줄 밖으로 끌면 이름표에 Shift 띄우기가 보이고 Shift를 누르고 놓으면 창이 뜬다", async ({ page, scenario }, info) => {
+  test("띄울 수 있는 탭을 줄 밖으로 끌면 Shift를 누르고 놓을 때 창이 뜬다", async ({ page, scenario }, info) => {
     seed(scenario, [...CHARTS, ...SIDE], TWO_GROUPS);
     await open(page);
     await pickUp(page, "cell-0");
     const body = centerOf(await boxOf(dockGroup(page, "g1")));
     await dragTo(page, body);
-    await expect(ghost(page)).toContainText("Shift 띄우기");
+    await expect(ghost(page)).toBeVisible();
     await expect(preview(page)).toHaveCount(0);
     await shot(page, info, "detach-hint.png");
     await page.keyboard.down("Shift");
-    await expect(ghost(page)).not.toContainText("Shift 띄우기");
     await expect(preview(page)).toHaveAttribute("data-dock-preview", "change");
-    await expect(preview(page).locator("[data-dock-preview-label]")).toHaveText("띄우기");
+    await expect(preview(page)).toHaveText("");
+    await expect(landingStatus(page)).toHaveText("띄우기");
     await page.mouse.up();
     await page.keyboard.up("Shift");
     await saveLayout(page);
@@ -820,7 +821,7 @@ test.describe("탭 줄", () => {
     const box = await boxOf(dockGroup(page, "g2"));
     await pickUp(page, "cell-0");
     await dragTo(page, { x: box.x + 24, y: box.y + box.height / 2 });
-    await expect(preview(page).locator("[data-dock-preview-label]")).toContainText("왼쪽에 나눠 놓기");
+    await expect(landingStatus(page)).toContainText("왼쪽에 나눠 놓기");
     await page.mouse.up();
     await saveLayout(page);
     await pollSaved(() => Object.keys(savedGroups(scenario)).length).toBe(3);
@@ -833,7 +834,7 @@ test.describe("탭 줄", () => {
     await open(page);
     await pickUp(page, "cell-0");
     await dragTo(page, centerOf(await boxOf(dockGroup(page, "g2"))));
-    await expect(preview(page).locator("[data-dock-preview-label]")).toHaveText("이 묶음에 탭으로 넣기");
+    await expect(landingStatus(page)).toHaveText("이 묶음에 탭으로 넣기");
     await page.mouse.up();
     await saveLayout(page);
     await pollSaved(() => savedGroups(scenario)).toEqual({ g1: ["cell-1", "cell-2"], g2: ["watchlist", "screener", "cell-0"] });
@@ -846,7 +847,7 @@ test.describe("탭 줄", () => {
     const strip = await boxOf(stripOf(page, "g2"));
     await pickUp(page, "cell-0");
     await dragTo(page, { x: box.x + box.width / 2, y: strip.y + strip.height + 2 });
-    await expect(preview(page).locator("[data-dock-preview-label]")).toHaveText("화면 전체 위에 나눠 놓기");
+    await expect(landingStatus(page)).toHaveText("화면 전체 위에 나눠 놓기");
     await page.mouse.up();
     const rootDirection = () => { const root = savedDock(scenario)?.root; return root?.kind === "split" ? root.dir : null; };
     await saveLayout(page);

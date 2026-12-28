@@ -4,13 +4,9 @@ import { edgeLightStrength, pinnedEdgePosition } from "./edgeLightGeometry";
 const size = { width: 400, height: 300 };
 
 describe("edgeLightStrength", () => {
-  it("창 가운데에서는 꺼지고 변에 다가갈수록 밝아진다", () => {
-    expect(edgeLightStrength({ x: 200, y: 150 }, size, "edges")).toBe(0);
-    const far = edgeLightStrength({ x: 350, y: 150 }, size, "edges");
-    const near = edgeLightStrength({ x: 390, y: 150 }, size, "edges");
-    expect(far).toBeGreaterThan(0);
-    expect(near).toBeGreaterThan(far);
-    expect(near).toBeLessThan(1);
+  it("변을 잡을 수 있는 자리에서만 켜지고 그 안쪽에서는 꺼진다", () => {
+    for (const x of [200, 350, 390, 396]) expect(edgeLightStrength({ x, y: 150 }, size, "edges")).toBe(0);
+    for (const x of [397, 400, 403]) expect(edgeLightStrength({ x, y: 150 }, size, "edges")).toBeGreaterThan(0);
   });
 
   it("네 모서리에서 가장 밝다", () => {

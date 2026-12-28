@@ -32,10 +32,9 @@ const basicSpace = (width: number): DockSpace => ({ area: { w: width, h: 800 }, 
 test("1440×800 기본 도킹의 좌우 경계 후보에 1/2, 2/3, 기본 몫이 있다", () => {
   const dock = defaultDock(basicWindows);
   const stops = dividerStops(dock, [], basicSpace(1440));
-  expect(stops).toContainEqual({ kind: "ratio", lead: leadLength(1 / 2, 1440, 6), guide: leadLength(1 / 2, 1440, 6) });
+  expect(stops).toContainEqual({ kind: "ratio", lead: leadLength(1 / 2, 1440, 6) });
   expect(stops.find((stop) => stop.lead === leadLength(2 / 3, 1440, 6))?.kind).toBe("ratio");
   expect(stops.find((stop) => stop.lead === leadLength(WIDE_SHARE, 1440, 6))?.kind).toBe("default");
-  expect(stops.every((stop) => stop.guide === stop.lead)).toBe(true);
 });
 
 test("보조 묶음 최소 폭을 어기는 후보는 빠진다", () => {
@@ -50,11 +49,11 @@ test("차트 둘을 좌우로 나눈 묶음 아래의 다른 좌우 나눔과 �
   const lower = layoutDock(dock.root, space.area, space.gap).gutters.find((gutter) => gutter.path.join() === "second");
   const stops = dividerStops(dock, ["first"], space);
   const aligned = stops.find((stop) => stop.kind === "align");
-  expect(aligned).toEqual({ kind: "align", lead: lower?.rect.x, guide: lower?.rect.x });
+  expect(aligned).toEqual({ kind: "align", lead: lower?.rect.x });
 });
 
 test("붙이기는 8px 안의 가장 가까운 후보에 붙고 9px 떨어지면 붙지 않는다", () => {
-  const stops: Stop[] = [{ kind: "ratio", lead: 400, guide: 400 }, { kind: "default", lead: 700, guide: 700 }];
+  const stops: Stop[] = [{ kind: "ratio", lead: 400 }, { kind: "default", lead: 700 }];
   expect(snapLead(408, stops)).toEqual({ lead: 400, stop: stops[0] });
   expect(snapLead(392, stops)).toEqual({ lead: 400, stop: stops[0] });
   expect(snapLead(409, stops)).toEqual({ lead: 409, stop: null });
@@ -62,14 +61,14 @@ test("붙이기는 8px 안의 가장 가까운 후보에 붙고 9px 떨어지면
 });
 
 test("두 후보가 같은 거리면 입력 순서와 무관하게 앞쪽 후보에 붙는다", () => {
-  const low: Stop = { kind: "ratio", lead: 100, guide: 100 };
-  const high: Stop = { kind: "ratio", lead: 116, guide: 116 };
+  const low: Stop = { kind: "ratio", lead: 100 };
+  const high: Stop = { kind: "ratio", lead: 116 };
   expect(snapLead(108, [low, high]).lead).toBe(100);
   expect(snapLead(108, [high, low]).lead).toBe(100);
 });
 
 test("다음 달라붙는 자리는 한 방향의 가장 가까운 후보다", () => {
-  const stops: Stop[] = [300, 500, 800].map((lead) => ({ kind: "ratio", lead, guide: lead }));
+  const stops: Stop[] = [300, 500, 800].map((lead) => ({ kind: "ratio", lead }));
   expect(nextStop(500, stops, 1)?.lead).toBe(800);
   expect(nextStop(500, stops, -1)?.lead).toBe(300);
   expect(nextStop(450, stops, 1)?.lead).toBe(500);

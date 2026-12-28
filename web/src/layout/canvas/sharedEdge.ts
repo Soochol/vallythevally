@@ -76,6 +76,21 @@ export function sharedEdge(rects: ReadonlyMap<WindowId, Rect>, grabbed: WindowId
   return { x: along("x"), y: along("y") };
 }
 
+export type SharedLine = { axis: Axis; center: number; start: number; length: number };
+
+export function sharedLines(rects: ReadonlyMap<WindowId, Rect>, edges: SharedEdges): SharedLine[] {
+  return (["x", "y"] as const).flatMap((axis) => {
+    const sides = edges[axis];
+    if (!sides) return [];
+    const spansOf = (ids: readonly WindowId[], along: Axis) => ids.map((id) => spanOf(rects.get(id)!, along));
+    const leading = Math.max(...spansOf(sides.before, axis).map(({ start, size }) => start + size));
+    const trailing = Math.min(...spansOf(sides.after, axis).map(({ start }) => start));
+    const across = spansOf([...sides.before, ...sides.after], acrossOf(axis));
+    const start = Math.min(...across.map((span) => span.start));
+    return [{ axis, center: (leading + trailing) / 2, start, length: Math.max(...across.map((span) => span.start + span.size)) - start }];
+  });
+}
+
 export function resizeShared({ rects, grabbed, handle, offset, minSizeOf, area }: SharedResizeInput): SharedResize {
   const next = new Map(rects);
   const changed = new Set<WindowId>();
