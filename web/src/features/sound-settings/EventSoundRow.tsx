@@ -7,7 +7,7 @@ import type { MySound } from "../../stores/mySounds";
 import { isAlertEvent } from "../../stores/soundClips";
 import { useUiStore } from "../../stores/ui";
 import { ChevronIcon, PlayIcon } from "../../ui/icons";
-import { Segmented } from "../ui/Segmented";
+import { SettingsChoice } from "../system-settings/SettingsChoice";
 import { CutEditor } from "./CutEditor";
 import { LevelSlider } from "./LevelSlider";
 import { previewChoice, previewEvent, sampleSentence, stopPreview } from "./preview";
@@ -124,9 +124,8 @@ function OpenedRow({ row, mine, choice, volume, setEvent, onPickFile }: OpenedPr
       {choice === "speech" && (
         <div className="snd-open-line">
           <span>빠르기</span>
-          <Segmented
+          <SettingsChoice
             label="말 빠르기"
-            size="sm"
             options={SPEECH_RATE_OPTIONS}
             value={`${speechRate}`}
             onChange={(value) => {

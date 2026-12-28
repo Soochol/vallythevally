@@ -5,6 +5,7 @@ import { PUBLIC_APP_BASE_POLICY } from "../src/vault/headers";
 import type { PublicSession } from "./fixtures/public-mode-data";
 import { expect, test } from "./harness";
 import { openPhoneSettings } from "./phone";
+import { openAccountSettings } from "./system-menu";
 
 const SCREENS = path.resolve("../target/ux-screens");
 const NAVER_SESSION: PublicSession = {
@@ -219,8 +220,7 @@ test("공개 계정 메뉴에 약관·방침 링크와 네이버 연동 해제 �
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/chart");
-  await page.getByTestId("account-menu-button").click();
-  await page.getByRole("menu", { name: "계정 메뉴" }).getByRole("menuitem", { name: "계정 설정" }).click();
+  await openAccountSettings(page);
 
   const settings = page.getByRole("dialog", { name: "시스템 설정", exact: true });
   await expect(settings).toBeVisible();

@@ -31,26 +31,16 @@ describe("accountMenuView", () => {
     expect(view(signedIn, link("connected"))!.trigger.label).not.toContain("시세 연결");
   });
 
-  it("local_only는 로그아웃과 계정 항목이 없다", () => {
+  it("local_only는 로그아웃이 없다", () => {
     const local = view({ state: "local_only" }, link("connected"))!;
     expect(local.canLogout).toBe(false);
-    expect(local.items.map((item) => item.id)).toEqual(["kiwoom", "general"]);
     expect(local.trigger.mark).toEqual({ kind: "local" });
   });
 
   it("signed_out이면 메뉴가 없고 상태를 모르면 설정 전용 메뉴다", () => {
     expect(view({ state: "signed_out" }, null)).toBeNull();
     const unknown = view(null, null)!;
-    expect(unknown.items.map((item) => item.id)).toEqual(["kiwoom", "general"]);
-    expect([unknown.canLogout, unknown.trigger.label]).toEqual([false, "설정"]);
-  });
-
-  it("설정 단축키 힌트는 단축키가 여는 첫 설정 항목에만 붙는다", () => {
-    const local = accountMenuView({ status: { state: "local_only" }, link: null, publicMode: false, chosenNickname: null, settingsKey: "Alt+," })!;
-    expect(local.items.map((item) => [item.id, item.hint])).toEqual([["kiwoom", "Alt+,"], ["general", null]]);
-    const withKey = accountMenuView({ status: signedIn, link: null, publicMode: true, chosenNickname: null, settingsKey: "Alt+," })!;
-    expect(withKey.items.map((item) => [item.id, item.hint])).toEqual([["account", null], ["kiwoom", null], ["general", "Alt+,"]]);
-    expect(view(signedIn, null)!.items.every((item) => item.hint === null)).toBe(true);
+    expect([unknown.canLogout, unknown.trigger.label]).toEqual([false, "알림과 설정"]);
   });
 
   it("키가 없으면 register, 빨강이면 fix다", () => {
@@ -78,7 +68,7 @@ describe("accountMenuView", () => {
   it("정한 닉네임이 없으면 로그인 때 받은 이름을 본인 메뉴에만 쓰고 정한 닉네임이 있으면 그쪽이 먼저다", () => {
     const withNickname = accountMenuView({ status: signedIn, link: null, publicMode: true, chosenNickname: null, nickname: "별빛" })!;
     expect(withNickname.head.title).toBe("별빛");
-    expect(withNickname.trigger.label).toContain("별빛 계정 메뉴");
+    expect(withNickname.trigger.label).toContain("별빛 알림과 계정");
     expect(withNickname.trigger.mark).toMatchObject({ kind: "initials", text: "별" });
     expect(accountMenuView({ status: signedIn, link: null, publicMode: true, chosenNickname: "수진", nickname: "별빛" })!.head.title).toBe("수진");
     expect(accountMenuView({ status: { state: "local_only" }, link: null, publicMode: true, chosenNickname: null, nickname: "별빛" })!.head.title).toBe("이 PC 전용");

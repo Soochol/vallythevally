@@ -2,7 +2,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render as renderElement, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
-import { MemoryRouter, useLocation } from "react-router";
+import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { AccountStatus } from "../../api/accountTypes";
 import type { MyLevelSummary } from "../../api/community";
@@ -14,10 +14,9 @@ import { useUiStore } from "../../stores/ui";
 import { DEFAULT_UI_PREFS } from "../../persist/uiState";
 import { stubFetch } from "../../test/domHarness";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
-import { useCoachStore } from "../coach/coachStore";
-import { AccountMenuBody } from "./AccountMenu";
+import { useAlertCenterStore } from "../../stores/alertCenter";
+import { useSelectionStore } from "../../stores/selection";
 import { AccountMenuButton } from "./AccountMenuButton";
-import { accountMenuView } from "./accountMenuView";
 import { LogoutConfirm } from "./LogoutConfirm";
 
 const SIGNED_IN: AccountStatus = {
@@ -28,15 +27,13 @@ const SIGNED_IN: AccountStatus = {
   sync: { state: "running", lastSuccessAt: null, pendingDocuments: 0, refusedDocuments: 0, lastError: null },
 };
 
-const Where = () => <output data-testid="where">{useLocation().pathname}</output>;
-const render = (ui: ReactElement, path = "/") => {
+const render = (ui: ReactElement) => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return renderElement(ui, {
     wrapper: ({ children }) => (
       <QueryClientProvider client={client}>
-        <MemoryRouter initialEntries={[path]}>
+        <MemoryRouter>
           {children}
-          <Where />
         </MemoryRouter>
       </QueryClientProvider>
     ),
@@ -45,7 +42,8 @@ const render = (ui: ReactElement, path = "/") => {
 
 beforeEach(() => {
   installDomShims();
-  useCoachStore.getState().reset();
+  useAlertCenterStore.getState().close();
+  useSelectionStore.setState({ dialog: null });
   useServerModeStore.setState({ kind: "public" });
   useSessionCapabilitiesStore.setState({ catalogEditor: false, roles: [], accountId: null });
   useSessionProfileStore.setState({ nickname: null, chosenNickname: null, email: null });
@@ -61,146 +59,100 @@ afterEach(() => {
 
 resetDomAfterEach();
 
-const openMenu = () => {
+const popover = () => screen.queryByRole("dialog", { name: "알림과 계정" });
+const trigger = () => screen.getByTestId("account-menu-button");
+
+const openPopover = async () => {
   render(<AccountMenuButton />);
-  fireEvent.click(screen.getByTestId("account-menu-button"));
+  fireEvent.click(trigger());
+  await screen.findByRole("dialog", { name: "알림과 계정" });
 };
 
-test("단추는 aria-expanded로 열림을 알리고 role=menu를 연다", () => {
-  render(<AccountMenuButton />);
-  const button = screen.getByTestId("account-menu-button");
-  expect(button.getAttribute("aria-expanded")).toBe("false");
-  fireEvent.click(button);
-  expect(button.getAttribute("aria-expanded")).toBe("true");
-  expect(screen.getByRole("menu", { name: "계정 메뉴" })).toBeTruthy();
-});
-
-test("↑↓로 항목 사이를 옮기고 Esc는 단추로 초점을 돌린다", () => {
-  openMenu();
-  const items = screen.getAllByRole("menuitem");
-  items[0]!.focus();
-  fireEvent.keyDown(items[0]!, { key: "ArrowDown" });
-  expect(document.activeElement).toBe(items[1]);
-  fireEvent.keyDown(items[1]!, { key: "ArrowUp" });
-  expect(document.activeElement).toBe(items[0]);
+test("단추는 aria-expanded로 열림을 알리고 Esc는 단추로 초점을 돌린다", async () => {
+  await openPopover();
+  expect(trigger().getAttribute("aria-expanded")).toBe("true");
   fireEvent.keyDown(document, { key: "Escape" });
-  expect(screen.queryByRole("menu")).toBeNull();
-  expect(document.activeElement).toBe(screen.getByTestId("account-menu-button"));
+  expect(popover()).toBeNull();
+  expect(trigger().getAttribute("aria-expanded")).toBe("false");
+  expect(document.activeElement).toBe(trigger());
 });
 
-test("로그아웃은 한 단계 확인을 거치고 취소하면 메뉴로 돌아온다", () => {
-  openMenu();
-  fireEvent.click(screen.getByRole("menuitem", { name: "로그아웃" }));
+test("로그아웃은 한 단계 확인을 거치고 취소하면 로그아웃 단추로 초점이 돌아온다", async () => {
+  await openPopover();
+  fireEvent.click(screen.getByRole("button", { name: "로그아웃" }));
   const confirm = screen.getByRole("alertdialog", { name: "이 기기에서 로그아웃할까요?" });
   expect(confirm.textContent).toContain("이 기기의 로그인이 끝납니다. 키는 브라우저 금고에 남습니다.");
   expect(confirm.textContent).not.toMatch(/게이트웨이|키움|한투|점검/);
   fireEvent.click(screen.getByRole("button", { name: "취소" }));
   expect(screen.queryByRole("alertdialog")).toBeNull();
-  expect(screen.getByRole("menuitem", { name: "로그아웃" })).toBeTruthy();
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "로그아웃" }));
 });
 
-test("정한 닉네임이 바뀌면 아바타 이니셜과 메뉴 제목이 갱신된다", () => {
-  openMenu();
-  expect(screen.getByTestId("account-menu-button").querySelector(".acct-avatar-text")).toBeNull();
-  expect(screen.getByTestId("account-menu-button").getAttribute("aria-label")).toBe("네이버 계정 계정 메뉴");
+test("로그아웃 확인에서 Esc는 확인만 취소하고 팝오버는 남긴다", async () => {
+  await openPopover();
+  fireEvent.click(screen.getByRole("button", { name: "로그아웃" }));
+  fireEvent.keyDown(window, { key: "Escape" });
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(popover()).toBeTruthy();
+  fireEvent.keyDown(window, { key: "Escape" });
+  expect(popover()).toBeNull();
+});
+
+test("정한 닉네임이 바뀌면 아바타 이니셜과 이름이 갱신된다", async () => {
+  await openPopover();
+  expect(trigger().getAttribute("aria-label")).toBe("네이버 계정 알림과 계정");
   act(() => {
     useSessionProfileStore.setState({ chosenNickname: "수진" });
   });
-  expect(screen.getByTestId("account-menu-button").querySelector(".acct-avatar-text")?.textContent).toBe("수");
-  expect(screen.getByTestId("account-menu-button").getAttribute("aria-label")).toBe("수진 계정 메뉴");
-  expect(screen.getByRole("menu", { name: "계정 메뉴" }).textContent).toContain("수진");
+  expect(trigger().querySelector(".acct-avatar-text")?.textContent).toBe("수");
+  expect(trigger().getAttribute("aria-label")).toBe("수진 알림과 계정");
+  expect(popover()?.textContent).toContain("수진");
 });
 
-test("local_only는 톱니 단추이고 로그아웃이 없다", () => {
-  useAccountStore.setState({ status: { state: "local_only" } });
-  openMenu();
-  expect(screen.getByTestId("account-menu-button").getAttribute("aria-label")).toBe("설정");
-  expect(screen.queryByRole("menuitem", { name: "로그아웃" })).toBeNull();
+test.each([{ state: "local_only" } as const, null])("계정이 없거나 상태를 모르면 로그아웃과 프로필 단추가 없다", async (status) => {
+  useAccountStore.setState({ status });
+  await openPopover();
+  expect(trigger().getAttribute("aria-label")).toBe("알림과 설정");
+  expect(screen.queryByRole("button", { name: "로그아웃" })).toBeNull();
+  expect(screen.queryByTitle("계정 설정 열기")).toBeNull();
+  expect(screen.getByRole("button", { name: "시스템 설정" })).toBeTruthy();
 });
 
-test("화면 안내 다시 보기는 전체 페이지에서 작업 영역으로 옮기고 안내를 요청한다", () => {
-  render(<AccountMenuButton />, "/heatmap");
-  fireEvent.click(screen.getByTestId("account-menu-button"));
-  fireEvent.click(screen.getByRole("menuitem", { name: "화면 안내 다시 보기" }));
-  expect(useCoachStore.getState().state.kind).toBe("pending-replay");
-  expect(screen.getByTestId("where").textContent).toBe("/chart");
+test("설정 단추는 팝오버를 닫고 시스템 설정을 열며 단축키는 실제 바인딩에서 나온다", async () => {
+  await openPopover();
+  const settings = screen.getByRole("button", { name: "시스템 설정" });
+  expect(settings.title).toBe("시스템 설정 (Alt+,)");
+  fireEvent.click(settings);
+  expect(popover()).toBeNull();
+  expect(useSelectionStore.getState().dialog).toMatchObject({ kind: "system-settings" });
 });
 
-test("로그아웃 확인을 취소하면 로그아웃 항목으로 초점이 돌아온다", () => {
-  openMenu();
-  fireEvent.click(screen.getByRole("menuitem", { name: "로그아웃" }));
-  fireEvent.click(screen.getByRole("button", { name: "취소" }));
-  expect(document.activeElement).toBe(screen.getByRole("menuitem", { name: "로그아웃" }));
+test("프로필을 누르면 계정 탭이 열린다", async () => {
+  await openPopover();
+  fireEvent.click(screen.getByTitle("계정 설정 열기"));
+  expect(useSelectionStore.getState().dialog).toEqual({ kind: "system-settings", place: { at: "menu", menu: "account" } });
 });
 
-test("로그아웃 확인에서 Esc는 확인만 취소하고 메뉴는 남긴다", () => {
-  openMenu();
-  fireEvent.click(screen.getByRole("menuitem", { name: "로그아웃" }));
-  fireEvent.keyDown(window, { key: "Escape" });
-  expect(screen.queryByRole("alertdialog")).toBeNull();
-  expect(screen.getByRole("menu", { name: "계정 메뉴" })).toBeTruthy();
-  expect(document.activeElement).toBe(screen.getByRole("menuitem", { name: "로그아웃" }));
-  fireEvent.keyDown(window, { key: "Escape" });
-  expect(screen.queryByRole("menu")).toBeNull();
-});
-
-test("Tab으로 메뉴 밖으로 나가면 메뉴가 닫힌다", () => {
-  openMenu();
-  const items = screen.getAllByRole("menuitem");
-  fireEvent.keyDown(items[0]!, { key: "Tab" });
-  expect(screen.queryByRole("menu")).toBeNull();
-});
-
-test("시트에서는 선택한 테마가 data-selected로 표시된다", () => {
-  const view = accountMenuView({ status: SIGNED_IN, link: null, publicMode: true, chosenNickname: null })!;
-  render(<AccountMenuBody view={view} onDone={() => {}} sheet showReplay={false} />);
-  const pressed = screen.getAllByRole("button").filter((button) => button.getAttribute("aria-pressed") === "true");
-  expect(pressed).toHaveLength(1);
-  expect(pressed[0]!.hasAttribute("data-selected")).toBe(true);
-});
-
-test("계정 상태를 모르면 설정 전용 메뉴가 나온다", () => {
-  useAccountStore.setState({ status: null });
-  openMenu();
-  expect(screen.getByTestId("account-menu-button").getAttribute("aria-label")).toBe("설정");
-  expect(screen.getByRole("menuitem", { name: /증권사 · 계좌/ })).toBeTruthy();
-  expect(screen.queryByRole("menuitem", { name: "로그아웃" })).toBeNull();
-});
-
-test("설정 단축키 힌트는 실제 바인딩에서 나온다", () => {
-  openMenu();
-  expect(screen.getByRole("menuitem", { name: /화면 설정/ }).querySelector("kbd")?.textContent).toBe("Alt+,");
-  expect(screen.getByRole("menuitem", { name: /증권사 · 계좌/ }).querySelector("kbd")).toBeNull();
-});
-
-test("F21: 메뉴가 열린 상태에서 disabled가 true였다가 다시 false가 돼도 메뉴가 저절로 다시 열리지 않는다", () => {
+test("F21: 열린 상태에서 disabled가 true였다가 다시 false가 돼도 저절로 다시 열리지 않는다", async () => {
   const view = render(<AccountMenuButton disabled={false} />);
-  fireEvent.click(screen.getByTestId("account-menu-button"));
-  expect(screen.getByRole("menu", { name: "계정 메뉴" })).toBeTruthy();
-
+  fireEvent.click(trigger());
+  await screen.findByRole("dialog", { name: "알림과 계정" });
   view.rerender(<AccountMenuButton disabled={true} />);
-  expect(screen.queryByRole("menu")).toBeNull();
-
+  expect(popover()).toBeNull();
   view.rerender(<AccountMenuButton disabled={false} />);
-  expect(screen.queryByRole("menu")).toBeNull();
-  expect(screen.getByTestId("account-menu-button").getAttribute("aria-expanded")).toBe("false");
+  expect(popover()).toBeNull();
 });
 
-test("F7: 메뉴가 열린 상태에서 로그아웃(view=null)을 거쳐 재로그인해도 메뉴가 저절로 다시 열리지 않는다", () => {
-  render(<AccountMenuButton />);
-  fireEvent.click(screen.getByTestId("account-menu-button"));
-  expect(screen.getByRole("menu", { name: "계정 메뉴" })).toBeTruthy();
-
+test("F7: 열린 상태에서 로그아웃을 거쳐 재로그인해도 저절로 다시 열리지 않는다", async () => {
+  await openPopover();
   act(() => {
     useAccountStore.setState({ status: { state: "signed_out" } });
   });
   expect(screen.queryByTestId("account-menu-button")).toBeNull();
-
   act(() => {
     useAccountStore.setState({ status: SIGNED_IN });
   });
-  expect(screen.queryByRole("menu")).toBeNull();
-  expect(screen.getByTestId("account-menu-button").getAttribute("aria-expanded")).toBe("false");
+  expect(popover()).toBeNull();
 });
 
 const KEY_ID = "A".repeat(43);
@@ -408,75 +360,26 @@ const SAMPLE_MY_LEVEL: MyLevelSummary = {
   editorPickCount: 1,
 };
 
-test("PC 계정 메뉴는 공개 로그인 일반 사용자에게 레벨 카드·오늘 점수·점수 기준을 보이고 트리거 아바타는 유지한다", async () => {
-  stubFetch(({ pathname }) => {
-    if (pathname === "/v1/community/me/level") return { body: SAMPLE_MY_LEVEL };
-    return { body: {} };
-  });
+const serveLevel = (summary: MyLevelSummary) => stubFetch(({ pathname }) => ({ body: pathname === "/v1/community/me/level" ? summary : { notifications: [], broadcasts: [], unreadCount: 0 } }));
 
-  render(<AccountMenuButton />);
-  const trigger = screen.getByTestId("account-menu-button");
-  expect(trigger.querySelector(".ch-av")).toBeNull();
-  expect(trigger.querySelector(".acct-avatar")).toBeTruthy();
-
-  fireEvent.click(trigger);
-  const levelCard = await screen.findByTestId("account-menu-level");
-  expect(levelCard.textContent).toContain("16");
-  expect(levelCard.textContent).toContain("다음 레벨까지 8점");
-  expect(levelCard.textContent).toContain("오늘 받은 점수");
-  expect(levelCard.textContent).toContain("출석 1/1 · 글과 댓글 2/3");
-  expect(levelCard.textContent).toContain("점수 기준");
-  expect(levelCard.textContent).toContain("하루 한 번 접속 1점");
-  expect(levelCard.textContent).toContain("글 2점, 댓글 1점 (하루 3점까지)");
-  expect(levelCard.textContent).toContain("채팅은 점수가 없습니다");
-  expect(levelCard.textContent).toContain("지운 글과 가려진 글의 점수는 뺍니다");
-  expect(levelCard.querySelectorAll(".ch-av-bar")).toHaveLength(40);
-
-  const summary = levelCard.querySelector("summary")!;
-  const items = screen.getAllByRole("menuitem");
-  items[0]!.focus();
-  fireEvent.keyDown(items[0]!, { key: "ArrowUp" });
-  expect(document.activeElement).toBe(summary);
-  fireEvent.keyDown(summary, { key: "ArrowDown" });
-  expect(document.activeElement).toBe(items[0]);
+test("일반 사용자는 레벨과 남은 점수를 한 줄로 보이고 단추 아바타는 그대로다", async () => {
+  serveLevel(SAMPLE_MY_LEVEL);
+  await openPopover();
+  expect(await screen.findByText("레벨 16, 다음까지 8점")).toBeTruthy();
+  expect(popover()!.querySelectorAll(".ch-av-bar")).toHaveLength(40);
+  expect(trigger().querySelector(".ch-av")).toBeNull();
 });
 
-test("Lv.50 계정은 남은 점수 대신 최고 레벨입니다를 보이고 운영자는 레벨 대신 운영자 아이콘을, 시트 메뉴는 기본 머리를 보인다", async () => {
-  stubFetch(({ pathname }) => {
-    if (pathname === "/v1/community/me/level") {
-      return {
-        body: {
-          ...SAMPLE_MY_LEVEL,
-          level: 50,
-          score: 700,
-          currentLevelScore: 637,
-          nextLevelScore: null,
-          pointsToNextLevel: null,
-        } satisfies MyLevelSummary,
-      };
-    }
-    return { body: {} };
-  });
+test("최고 레벨은 남은 점수를 보이지 않는다", async () => {
+  serveLevel({ ...SAMPLE_MY_LEVEL, level: 50, score: 700, currentLevelScore: 637, nextLevelScore: null, pointsToNextLevel: null });
+  await openPopover();
+  expect(await screen.findByText("레벨 50, 최고 레벨")).toBeTruthy();
+});
 
-  const maxView = render(<AccountMenuButton />);
-  fireEvent.click(screen.getByTestId("account-menu-button"));
-  const levelCard = await screen.findByTestId("account-menu-level");
-  expect(levelCard.textContent).toContain("최고 레벨입니다");
-  expect(levelCard.textContent).not.toContain("다음 레벨까지");
-  maxView.unmount();
-
+test("운영자는 레벨 대신 운영자로 보인다", async () => {
+  stubFetch(() => ({ body: {} }));
   useSessionCapabilitiesStore.setState({ catalogEditor: true, roles: ["operator"], accountId: SIGNED_IN.accountId });
-  const opView = render(<AccountMenuButton />);
-  fireEvent.click(screen.getByTestId("account-menu-button"));
-  const operatorHead = await screen.findByTestId("account-menu-operator");
-  expect(operatorHead.querySelector('.ch-av[data-avatar-kind="operator"]')).toBeTruthy();
-  expect(operatorHead.textContent).toContain("운영자");
-  expect(screen.queryByTestId("account-menu-level")).toBeNull();
-  opView.unmount();
-
-  useSessionCapabilitiesStore.setState({ catalogEditor: false, roles: [], accountId: SIGNED_IN.accountId });
-  const view = accountMenuView({ status: SIGNED_IN, link: null, publicMode: true, chosenNickname: null })!;
-  render(<AccountMenuBody view={view} onDone={() => {}} sheet showReplay={false} />);
-  expect(screen.queryByTestId("account-menu-level")).toBeNull();
-  expect(screen.queryByTestId("account-menu-operator")).toBeNull();
+  await openPopover();
+  expect(popover()?.querySelector('.ch-av[data-avatar-kind="operator"]')).toBeTruthy();
+  expect(popover()?.textContent).toContain("운영자");
 });

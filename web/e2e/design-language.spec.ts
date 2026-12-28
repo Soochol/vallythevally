@@ -36,17 +36,19 @@ async function surfaceColor(page: Page): Promise<string> {
   return page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--surface").trim());
 }
 
-async function expectFaceSelected(page: Page, selected: Locator, other: Locator, label: string, { face = true, bold = true }: { readonly face?: boolean; readonly bold?: boolean } = {}): Promise<void> {
+async function expectFaceSelected(page: Page, selected: Locator, other: Locator, label: string, { face = true, bold = true, plate }: { readonly face?: boolean; readonly bold?: boolean; readonly plate?: Locator } = {}): Promise<void> {
   await expect(selected, label).toBeVisible();
   const edge = await selectedEdge(selected);
   expect(edge.width, `${label} 가장자리 두께`).toBe(0);
   if (bold) await expect(selected, `${label} 굵기`).toHaveCSS("font-weight", "600");
-  const [on] = await inkAndFill(selected);
+  const [chosen] = await inkAndFill(selected);
+  const [slid] = plate ? await inkAndFill(plate) : [chosen];
+  const on = { ...chosen!, fill: slid!.fill };
   const [off] = await inkAndFill(other);
-  if (face) expect(on!.fill, `${label} 고른 면`).not.toBe(off!.fill);
-  else expect(on!.fill, `${label} 고른 면`).toBe(off!.fill);
-  expect(on!.ink, `${label} 고른 글자색`).not.toBe(off!.ink);
-  const [ratio] = await contrastOf(page, [on!], await surfaceColor(page));
+  if (face) expect(on.fill, `${label} 고른 면`).not.toBe(off!.fill);
+  else expect(on.fill, `${label} 고른 면`).toBe(off!.fill);
+  expect(on.ink, `${label} 고른 글자색`).not.toBe(off!.ink);
+  const [ratio] = await contrastOf(page, [on], await surfaceColor(page));
   expect(ratio, `${label} 글자 대비`).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
 }
 
@@ -67,7 +69,7 @@ for (const themeKey of THEME_KEYS) {
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await openSystemSettings(page);
     const dialog = page.getByRole("dialog", { name: "시스템 설정", exact: true });
-    await expectFaceSelected(page, dialog.getByRole("tab", { selected: true }), dialog.getByRole("tab", { selected: false }).first(), `${themeKey} 시스템 설정 메뉴`);
+    await expectFaceSelected(page, dialog.getByRole("tab", { selected: true }), dialog.getByRole("tab", { selected: false }).first(), `${themeKey} 시스템 설정 메뉴`, { plate: dialog.getByRole("tablist").locator(".sys-nav-plate") });
   });
 
   test(`${themeKey}: 옆 막대의 지금 페이지는 가장자리 없이 면과 아이콘 색으로 가리고 칸과 화면을 넘치지 않는다`, async ({ page, scenario }) => {

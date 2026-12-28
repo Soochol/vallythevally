@@ -158,6 +158,24 @@ export function applyDensity(density: Density, root: DensityRoot | null = browse
   densityListeners.forEach((listener) => listener());
 }
 
+let peekedOver: Density | null = null;
+
+export const chosenDensity = (): Density => peekedOver ?? appliedDensity();
+
+export function peekDensity(density: Density): void {
+  if (density === chosenDensity()) return endDensityPeek();
+  if (density === appliedDensity()) return;
+  peekedOver = chosenDensity();
+  applyDensity(density);
+}
+
+export function endDensityPeek(): void {
+  if (peekedOver === null) return;
+  const chosen = peekedOver;
+  peekedOver = null;
+  applyDensity(chosen);
+}
+
 const densityFromStorageEvent = (event: DensityStorageEvent): Density | null =>
   event.key === null ? DEFAULT_DENSITY : event.key === DENSITY_STORAGE_KEY ? parseDensity(event.newValue) : null;
 
@@ -169,7 +187,9 @@ function followDensityOfOtherTabs(): void {
   followingOtherTabs = true;
   win.addEventListener("storage", (event) => {
     const density = densityFromStorageEvent(event);
-    if (density !== null) applyDensity(density);
+    if (density === null) return;
+    peekedOver = null;
+    applyDensity(density);
   });
 }
 

@@ -5,6 +5,7 @@ import type { LoginLinkOffer } from "../src/api/generated/contract/LoginLinkOffe
 import type { LoginProgress } from "../src/api/generated/contract/LoginProgress";
 import { expect, test, type Scenario } from "./harness";
 import { PHONE } from "./phone";
+import { accountPopover } from "./system-menu";
 
 const SCREENS = path.resolve("../target/ux-screens");
 const EMAIL = "me@example.test";
@@ -180,7 +181,7 @@ for (const { device, use } of DEVICES) {
       await expect(page.getByText(EMAIL)).toBeVisible();
       expect(await page.evaluate(() => Object.keys(JSON.parse(sessionStorage.getItem("vv.email-login")!)))).toEqual(["email", "expiresAtMs", "resendAtMs", "offerId"]);
 
-      await page.getByRole("button", { name: "바꾸기" }).click();
+      await page.getByRole("button", { name: "바꾸기", exact: true }).click();
       await expect(emailInput(page)).toHaveValue(EMAIL);
       expect(await page.evaluate(() => sessionStorage.getItem("vv.email-login"))).toBeNull();
     });
@@ -295,30 +296,30 @@ test("이 기기에서 로그인했는데 고를 것이 있으면 연결 선택 
   expect(bodiesOf(scenario, "/v1/email-login/this-device")).toEqual([{ token: TOKEN }]);
 });
 
-test("이메일로 로그인한 계정은 계정 메뉴와 내 정보에 이메일 로그인으로 보인다", async ({ page, scenario }) => {
+test("이메일로 로그인한 계정은 내 정보에 이메일로 로그인으로 보인다", async ({ page, scenario }) => {
   scenario.publicMode.enable({ provider: "email", createdAt: scenario.now / 1000, email: EMAIL });
   await page.goto("/chart");
   await page.getByTestId("account-menu-button").click();
-  const menu = page.getByRole("menu", { name: "계정 메뉴" });
-  await expect(menu.getByText("이메일 로그인")).toBeVisible();
-  await menu.getByRole("menuitem", { name: "계정 설정" }).click();
+  const menu = accountPopover(page);
+  await menu.getByTitle("계정 설정 열기").click();
   const myInfo = page.getByRole("region", { name: "내 정보" });
   await expect(myInfo.getByText("이메일로 로그인")).toBeVisible();
   await expect(myInfo.getByText(EMAIL, { exact: true })).toBeVisible();
 });
 
 for (const { provider, shown, hidden } of [
-  { provider: "email", shown: "이메일 로그인", hidden: "네이버 로그인" },
-  { provider: "naver", shown: "네이버 로그인", hidden: "이메일 로그인" },
+  { provider: "email", shown: "이메일로 로그인", hidden: "네이버로 로그인" },
+  { provider: "naver", shown: "네이버로 로그인", hidden: "이메일로 로그인" },
 ] as const) {
-  test(`이메일과 네이버를 연결한 계정이 ${provider}로 로그인하면 계정 메뉴에 ${shown}만 보이고 탈퇴에 네이버 연동 해제 안내가 보인다`, async ({ page, scenario }) => {
+  test(`이메일과 네이버를 연결한 계정이 ${provider}로 로그인하면 내 정보에 ${shown}만 보이고 탈퇴에 네이버 연동 해제 안내가 보인다`, async ({ page, scenario }) => {
     scenario.publicMode.enable({ provider, linkedProviders: ["email", "naver"], createdAt: scenario.now / 1000, email: EMAIL });
     await page.goto("/chart");
     await page.getByTestId("account-menu-button").click();
-    const menu = page.getByRole("menu", { name: "계정 메뉴" });
-    await expect(menu.getByText(shown)).toBeVisible();
-    await expect(menu.getByText(hidden)).toHaveCount(0);
-    await menu.getByRole("menuitem", { name: "계정 설정" }).click();
+    const menu = accountPopover(page);
+    await menu.getByTitle("계정 설정 열기").click();
+    const myInfo = page.getByRole("region", { name: "내 정보" });
+    await expect(myInfo.getByText(shown)).toBeVisible();
+    await expect(myInfo.getByText(hidden)).toHaveCount(0);
     await page.getByRole("button", { name: "계정 삭제…" }).click();
     await expect(page.getByRole("alertdialog", { name: "계정을 삭제할까요?" })).toContainText("네이버 계정 설정에서 직접 해제할 수 있습니다");
   });

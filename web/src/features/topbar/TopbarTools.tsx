@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import { AlertBell } from "../alert-center/AlertBell";
 import { ShellAlertButton } from "../status/ShellAlertButton";
 import { FindButton } from "./FindButton";
 import { TopbarClock } from "./TopbarClock";
@@ -18,7 +17,6 @@ export function TopbarTools({ findName, onFind, lead, account }: TopbarToolsProp
       <FindButton label="종목 찾기" name={findName} onClick={onFind} />
       <TopbarClock />
       <ShellAlertButton variant="desktop" />
-      <AlertBell />
       {account}
     </div>
   );

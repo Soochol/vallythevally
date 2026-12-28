@@ -3,6 +3,7 @@ import type { Bar } from "../src/api/generated/Bar";
 import { installChartProbe } from "./chart-probe";
 import { cell, expect, pollSaved, type Scenario, test } from "./harness";
 import { pinQuote } from "./order-window";
+import { accountMenuButton, accountPopover } from "./system-menu";
 
 const CODE = "005930";
 const BASE = 70_000;
@@ -22,8 +23,9 @@ test.beforeEach(async ({ page, scenario }) => {
 
 const line = (page: Page) => cell(page).getByTestId("price-alert-line");
 const banner = (page: Page) => page.getByTestId("price-alert-banner");
-const bell = (page: Page) => page.getByRole("button", { name: /^알림(, 안 본 알림 \d+개)?$/ });
-const popover = (page: Page) => page.getByRole("dialog", { name: "알림", exact: true });
+const bell = (page: Page) => accountMenuButton(page);
+const popover = (page: Page) => accountPopover(page);
+const waiting = (page: Page) => popover(page).getByRole("region", { name: "걸어 둔 가격", exact: true });
 
 async function openChart(page: Page) {
   await page.goto(`/chart?symbol=${CODE}`);
@@ -66,12 +68,12 @@ test("+ 메뉴로 건 알림은 선으로 남고, 새로 넘을 때 한 번 울�
   await expect(banner(page).getByRole("alert")).toContainText("70,500원 넘음");
   await expect(banner(page)).toContainText("현재가 70,600원");
   await expect(line(page)).toHaveAttribute("data-state", "lit");
-  await expect(bell(page)).toHaveAccessibleName("알림, 안 본 알림 1개");
+  await expect(bell(page)).toHaveAccessibleName(/, 안 본 알림 1개$/);
 
   await banner(page).getByRole("button", { name: "확인", exact: true }).click();
   await expect(banner(page)).toHaveCount(0);
   await expect(line(page)).toHaveCount(0);
-  await expect(bell(page)).toHaveAccessibleName("알림");
+  await expect(bell(page)).not.toHaveAccessibleName(/안 본 알림/);
 
   await trade(scenario, 3, BASE + 300);
   await trade(scenario, 4, BASE + 700);
@@ -113,25 +115,22 @@ test("선을 끌면 가격이 바뀌고, 새로 고쳐도 남고, 선에서 지�
   await expect(line(page)).toHaveCount(0);
 });
 
-test("종 팝오버에서 기다리는 알림과 울린 알림을 본다", async ({ page, scenario }) => {
+test("알림과 계정 팝오버에서 기다리는 알림과 울린 알림을 본다", async ({ page, scenario }) => {
   await openChart(page);
   await addAlert(page, BASE + 500);
   await addAlert(page, BASE - 500);
   await bell(page).click();
-  await popover(page).getByRole("tab", { name: "걸어 둔 가격 2", exact: true }).click();
-  await expect(popover(page).getByRole("listitem")).toHaveCount(2);
+  await expect(waiting(page).getByRole("listitem")).toHaveCount(2);
   await trade(scenario, 1, BASE + 500);
-  await expect(popover(page).getByRole("tab", { name: "걸어 둔 가격 1", exact: true })).toBeVisible();
+  await expect(waiting(page).getByRole("listitem")).toHaveCount(1);
   await page.keyboard.press("Escape");
   await expect(popover(page)).toHaveCount(0);
 
   await bell(page).click();
-  await popover(page).getByRole("tab", { name: "받은 알림", exact: true }).click();
-  await expect(popover(page).getByRole("listitem")).toContainText("70,500원을 넘었습니다");
-  await popover(page).getByRole("tab", { name: "걸어 둔 가격 1", exact: true }).click();
-  await popover(page).getByRole("listitem").filter({ hasText: "69,500" }).hover();
+  await expect(popover(page).getByRole("region", { name: "받은 알림" }).getByRole("listitem")).toContainText("70,500원을 넘었습니다");
+  await waiting(page).getByRole("listitem").filter({ hasText: "69,500" }).hover();
   await popover(page).getByRole("button", { name: /69,500원 알림 지우기/ }).click();
-  await expect(popover(page).getByRole("listitem")).toHaveCount(0);
+  await expect(waiting(page)).toHaveCount(0);
 });
 
 test("지수 차트의 + 메뉴에는 알림이 없다", async ({ page }) => {

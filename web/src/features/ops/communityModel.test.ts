@@ -41,8 +41,8 @@ describe("보낸 메시지의 상태", () => {
 });
 
 test.each([
-  ["broadcast", "normal", "종 알림 목록에만 보입니다"],
-  ["notice", "normal", "종 알림 목록과 게시판 공지 글에 보입니다"],
+  ["broadcast", "normal", "알림 목록에만 보입니다"],
+  ["notice", "normal", "알림 목록과 게시판 공지 글에 보입니다"],
   ["broadcast", "important", "접속한 사용자의 화면 위에 띠로 한 번 뜹니다"],
   ["both", "important", "접속한 사용자의 화면 위에 띠로 한 번 뜨고 게시판 공지 글로도 올라갑니다"],
 ] as const)("%s %s 메시지가 닿는 곳", (kind, severity, text) => {

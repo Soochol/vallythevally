@@ -9,6 +9,7 @@ import { toasts } from "./fixtures/toasts";
 import { cell, expect, pollSaved, type Scenario, test } from "./harness";
 import { pinQuote } from "./order-window";
 import { useLook } from "./ui-audit-data";
+import { accountMenuButton, accountPopover, openSettingsTab } from "./system-menu";
 
 const EVIDENCE_DIR = path.resolve("../target/e2e-evidence");
 const CODE = "005930";
@@ -105,8 +106,8 @@ async function seedAlerts(page: Page, scenario: Scenario) {
   await seedStorage(page, ETF_KEY, etfRings(now));
 }
 
-const bell = (page: Page) => page.getByRole("button", { name: /^알림(, 안 본 알림 \d+개)?$/ });
-const pop = (page: Page) => page.getByRole("dialog", { name: "알림", exact: true });
+const bell = (page: Page) => accountMenuButton(page);
+const pop = (page: Page) => accountPopover(page);
 const rows = (page: Page) => pop(page).locator("li.al-row");
 const row = (page: Page, key: string) => pop(page).locator(`li.al-row[data-alert-key="${key}"]`);
 const banner = (page: Page) => page.getByTestId("price-alert-banner");
@@ -116,9 +117,19 @@ async function openChart(page: Page) {
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 }
 
+const received = (page: Page) => pop(page).getByRole("region", { name: "받은 알림", exact: true });
+const waiting = (page: Page) => pop(page).getByRole("region", { name: "걸어 둔 가격", exact: true });
+const showAll = (section: ReturnType<typeof received>, count: number) => section.getByRole("button", { name: `${count}개 모두 보기`, exact: true }).click();
+
 async function openBell(page: Page) {
   await bell(page).click();
   await expect(pop(page)).toBeVisible();
+}
+
+async function openAllReceived(page: Page, count: number) {
+  await openBell(page);
+  await showAll(received(page), count);
+  await expect(rows(page)).toHaveCount(count);
 }
 
 const ALL_KEYS = ["price:rung-1", "replies:post-1:unseen", "etf:etf-1", "notification:pick-n", "notification:answer-n", "broadcast:bc-1"];
@@ -135,7 +146,7 @@ test("종을 확인하는 화면 묶음은 PC의 모든 화면을 네 개 이하
 });
 
 for (const slice of BELL_SLICES) {
-  test(`종은 PC의 모든 화면에서 계정 단추 바로 왼쪽에 안 본 수와 함께 있다 (${slice.name})`, async ({ page, scenario }) => {
+  test(`PC의 모든 화면에서 계정 단추 하나에 안 본 알림 수가 붙는다 (${slice.name})`, async ({ page, scenario }) => {
     serveChart(scenario);
     community(scenario);
     serveBacktest(scenario);
@@ -144,17 +155,9 @@ for (const slice of BELL_SLICES) {
     for (const route of slice.routes) {
       await page.goto(route);
       await expect(bell(page)).toHaveCount(1);
-      await expect(bell(page)).toHaveAccessibleName("알림, 안 본 알림 6개");
-      await expect(bell(page).locator(".al-bell-count")).toHaveText("6");
-      const account = page.getByTestId("account-menu-button");
-      await expect.poll(async () => {
-        const bellBox = await bell(page).boundingBox();
-        const accountBox = await account.boundingBox();
-        if (!bellBox || !accountBox) return false;
-        const gap = accountBox.x - (bellBox.x + bellBox.width);
-        return gap >= 0 && gap <= 12 && Math.abs(bellBox.y + bellBox.height / 2 - (accountBox.y + accountBox.height / 2)) <= 2;
-      }).toBe(true);
-      await expect(page.locator(".topbar-alert-bell")).toHaveCount(0);
+      await expect(bell(page)).toHaveAccessibleName(/, 안 본 알림 6개$/);
+      await expect(bell(page).locator(".acct-count")).toHaveText("6");
+      await expect(page.getByRole("button", { name: /^알림(, 안 본 알림 \d+개)?$/ })).toHaveCount(0);
     }
   });
 }
@@ -183,10 +186,10 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 1440, height: 900
     await expect(page.locator(".window-frame, .dock-group").nth(1)).toBeVisible();
     const before = await places();
 
-    await openBell(page);
-    await expect(rows(page)).toHaveCount(ALL_KEYS.length);
+    await openAllReceived(page, ALL_KEYS.length);
     expect(await places()).toEqual(before);
-    await pop(page).getByRole("tab", { name: /^걸어 둔 가격/ }).click();
+    await received(page).getByRole("button", { name: "줄이기", exact: true }).click();
+    await showAll(waiting(page), 3);
     expect(await places()).toEqual(before);
 
     await page.keyboard.press("Escape");
@@ -205,6 +208,9 @@ for (const theme of ["light", "dark"] as const) {
     await openChart(page);
     await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
     await openBell(page);
+    await expect(rows(page)).toHaveCount(4);
+    await saveEvidence(page, `alerts-popover-${theme}.png`);
+    await showAll(received(page), ALL_KEYS.length);
 
     await expect(rows(page)).toHaveCount(ALL_KEYS.length);
     expect(await rows(page).evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-alert-key")))).toEqual(ALL_KEYS);
@@ -218,14 +224,13 @@ for (const theme of ["light", "dark"] as const) {
     await saveEvidence(page, `alerts-received-${theme}.png`);
   });
 
-  test(`걸어 둔 가격 탭은 남은 거리를 선 위의 점으로 보인다 (${theme})`, async ({ page, scenario }) => {
+  test(`걸어 둔 가격은 남은 거리를 선 위의 점으로 보인다 (${theme})`, async ({ page, scenario }) => {
     serveChart(scenario);
     await seedAlerts(page, scenario);
     await useLook(page, `editorial-${theme}`);
     await openChart(page);
     await openBell(page);
-    await pop(page).getByRole("tab", { name: "걸어 둔 가격 3", exact: true }).click();
-    await expect(pop(page).getByTestId("alert-near-dot")).toHaveCount(2);
+    await expect(waiting(page).getByTestId("alert-near-dot")).toHaveCount(2);
     await saveEvidence(page, `alerts-waiting-${theme}.png`);
   });
 }
@@ -241,7 +246,7 @@ test("같은 글의 안 본 댓글 셋은 한 줄이고 종은 하나로 세며 
     ],
   });
   await openChart(page);
-  await expect(bell(page)).toHaveAccessibleName("알림, 안 본 알림 1개");
+  await expect(bell(page)).toHaveAccessibleName(/, 안 본 알림 1개$/);
   await openBell(page);
   await expect(rows(page)).toHaveCount(1);
   await expect(rows(page)).toContainText("댓글 3개");
@@ -250,7 +255,7 @@ test("같은 글의 안 본 댓글 셋은 한 줄이고 종은 하나로 세며 
   await rows(page).getByRole("button").click();
   await expect(page).toHaveURL(/\/board\/post-1$/);
   await expect(pop(page)).toHaveCount(0);
-  await expect(bell(page)).toHaveAccessibleName("알림");
+  await expect(bell(page)).not.toHaveAccessibleName(/안 본 알림/);
   await pollSaved(() => [...fixture.readNotificationIds].sort()).toEqual(["reply-1", "reply-2", "reply-3"]);
 });
 
@@ -261,7 +266,7 @@ test("알림을 누르면 그곳으로 가고 팝오버가 닫히며 공지는 �
   await seedAlerts(page, scenario);
   await page.goto("/heatmap");
 
-  await openBell(page);
+  await openAllReceived(page, ALL_KEYS.length);
   const notice = row(page, "broadcast:bc-1");
   const main = notice.locator(".al-row-main");
   const folded = (await notice.boundingBox())!.height;
@@ -273,12 +278,12 @@ test("알림을 누르면 그곳으로 가고 팝오버가 닫히며 공지는 �
   await expect(page).toHaveURL(/\/board\/notice-1$/);
   await expect(pop(page)).toHaveCount(0);
 
-  await openBell(page);
+  await openAllReceived(page, ALL_KEYS.length);
   await row(page, "notification:pick-n").getByRole("button").click();
   await expect(page).toHaveURL(/\/board\/pick-1$/);
   await expect(pop(page)).toHaveCount(0);
 
-  await openBell(page);
+  await openAllReceived(page, ALL_KEYS.length);
   await row(page, "notification:answer-n").getByRole("button").click();
   await expect(page).toHaveURL(/\/requests\/r-1$/);
   await expect(pop(page)).toHaveCount(0);
@@ -296,28 +301,26 @@ test("열기만 해서는 읽음이 아니고 누른 줄만 읽음이며 모두 
   await seedAlerts(page, scenario);
   await openChart(page);
 
-  await openBell(page);
-  await expect(rows(page)).toHaveCount(ALL_KEYS.length);
+  await openAllReceived(page, ALL_KEYS.length);
   await page.keyboard.press("Escape");
-  await expect(bell(page)).toHaveAccessibleName("알림, 안 본 알림 6개");
+  await expect(bell(page)).toHaveAccessibleName(/, 안 본 알림 6개$/);
 
-  await openBell(page);
+  await openAllReceived(page, ALL_KEYS.length);
   await row(page, "broadcast:bc-1").locator(".al-row-main").click();
   await expect(row(page, "broadcast:bc-1")).not.toHaveAttribute("data-unseen", "");
   await expect(pop(page).locator("li.al-row[data-unseen]")).toHaveCount(5);
-  await expect(bell(page)).toHaveAccessibleName("알림, 안 본 알림 5개");
+  await expect(bell(page)).toHaveAccessibleName(/, 안 본 알림 5개$/);
 
   await pop(page).getByRole("button", { name: "모두 읽음", exact: true }).click();
   await expect(pop(page).locator("li.al-row[data-unseen]")).toHaveCount(0);
-  await expect(pop(page).getByRole("button", { name: "모두 읽음", exact: true })).toBeDisabled();
-  await expect(bell(page)).toHaveAccessibleName("알림");
+  await expect(pop(page).getByRole("button", { name: "모두 읽음", exact: true })).toHaveCount(0);
+  await expect(bell(page)).not.toHaveAccessibleName(/안 본 알림/);
 
   await page.reload();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await openBell(page);
-  await expect(rows(page)).toHaveCount(ALL_KEYS.length);
+  await openAllReceived(page, ALL_KEYS.length);
   await expect(pop(page).locator("li.al-row[data-unseen]")).toHaveCount(0);
-  await expect(bell(page)).toHaveAccessibleName("알림");
+  await expect(bell(page)).not.toHaveAccessibleName(/안 본 알림/);
 });
 
 test("걸어 둔 가격은 정한 가격과 지금 가격과 남은 비율을 보이고 시세가 없으면 점을 숨긴다", async ({ page, scenario }) => {
@@ -325,28 +328,32 @@ test("걸어 둔 가격은 정한 가격과 지금 가격과 남은 비율을 �
   await seedAlerts(page, scenario);
   await openChart(page);
   await openBell(page);
-  await pop(page).getByRole("tab", { name: "걸어 둔 가격 3", exact: true }).click();
 
   const waits = pop(page).locator("li.al-wait");
+  await expect(waits.getByText(/^\d+,\d+$/)).toHaveText(["69,000", "72,000"]);
   const up = waits.filter({ hasText: "72,000" });
   await expect(up).toContainText("삼성전자");
   await expect(up).toContainText("지금 70,000");
-  await expect(up).toContainText("2.86% 더 오르면 울림");
+  await expect(up).toContainText("2.86% 오르면");
   await expect(up.getByTestId("alert-near-dot")).toBeVisible();
-  await expect(waits.filter({ hasText: "69,000" })).toContainText("1.43% 더 내리면 울림");
+  await expect(waits.filter({ hasText: "69,000" })).toContainText("1.43% 내리면");
 
-  const none = waits.filter({ hasText: "시세 없는 종목" });
-  await expect(none.getByTestId("alert-near-dot")).toHaveCount(0);
-  await expect(none).not.toContainText("지금");
+  await showAll(waiting(page), 3);
+  await expect(received(page)).toHaveCount(0);
+  await expect(pop(page).getByRole("button", { name: /^받은 알림 2/ })).toBeVisible();
+  const none = waits.last();
+  await expect(none).toContainText("시세 없는 종목");
+  await expect(none).not.toContainText("%");
 
   await up.hover();
   await up.getByRole("button", { name: "삼성전자 72,000원 알림 지우기" }).click();
-  await expect(pop(page).getByRole("tab", { name: "걸어 둔 가격 2", exact: true })).toBeVisible();
-  for (const name of ["삼성전자 69,000원 알림 지우기", "시세 없는 종목 1,000원 알림 지우기"]) {
-    await waits.filter({ has: page.getByRole("button", { name }) }).hover();
+  await expect(waits).toHaveCount(2);
+  await expect(received(page)).toBeVisible();
+  for (const [name, price] of [["삼성전자 69,000원 알림 지우기", "69,000"], ["시세 없는 종목 1,000원 알림 지우기", "1,000"]] as const) {
+    await waits.filter({ hasText: price }).hover();
     await pop(page).getByRole("button", { name }).click();
   }
-  await expect(pop(page)).toContainText("차트 가격축 옆 +를 눌러 알림을 겁니다");
+  await expect(waiting(page)).toHaveCount(0);
 });
 
 test("현재가가 정한 가격을 이미 지났으면 더 움직여야 한다고 말하지 않고 점을 끝에 둔다", async ({ page, scenario }) => {
@@ -357,20 +364,19 @@ test("현재가가 정한 가격을 이미 지났으면 더 움직여야 한다�
   ]);
   await openChart(page);
   await openBell(page);
-  await pop(page).getByRole("tab", { name: "걸어 둔 가격 2", exact: true }).click();
 
   const waits = pop(page).locator("li.al-wait");
   for (const [price, passed] of [["68,000", "2.86% 지남"], ["72,000", "2.86% 지남"]] as const) {
     const wait = waits.filter({ hasText: price });
     await expect(wait).toContainText(passed);
-    await expect(wait).not.toContainText("더");
+    await expect(wait).not.toContainText(/오르면|내리면/);
     const line = (await wait.locator(".al-near").boundingBox())!;
     const dot = (await wait.getByTestId("alert-near-dot").boundingBox())!;
     expect(Math.abs(dot.x + dot.width / 2 - (line.x + line.width))).toBeLessThanOrEqual(1);
   }
 });
 
-test("옛 판의 지우기·다시 걸기·소리·브라우저 알림·소리 바꾸기를 팝오버에서 쓴다", async ({ page, scenario }) => {
+test("지우기와 다시 걸기는 팝오버에서, 소리와 브라우저 알림은 시스템 설정의 소리에서 쓴다", async ({ page, scenario }) => {
   serveChart(scenario);
   await seedAlerts(page, scenario);
   await openChart(page);
@@ -378,21 +384,28 @@ test("옛 판의 지우기·다시 걸기·소리·브라우저 알림·소리 �
 
   await row(page, "price:rung-1").getByRole("button", { name: "다시 걸기" }).click();
   await expect(row(page, "price:rung-1")).toHaveCount(0);
-  await expect(pop(page).getByRole("tab", { name: "걸어 둔 가격 4", exact: true })).toBeVisible();
+  await expect(waiting(page).getByRole("button", { name: "4개 모두 보기", exact: true })).toBeVisible();
 
   await row(page, "etf:etf-1").hover();
   await row(page, "etf:etf-1").getByRole("button", { name: /^SK하이닉스 .* 알림 지우기$/ }).click();
   await expect(rows(page)).toHaveCount(0);
-  await expect(pop(page)).toContainText("받은 알림이 없습니다");
+  await expect(received(page)).toHaveCount(0);
+  await expect(pop(page).getByRole("switch")).toHaveCount(0);
 
-  await pop(page).getByRole("tab", { name: /^걸어 둔 가격/ }).click();
-  const sound = pop(page).getByRole("switch", { name: "소리", exact: true });
-  const soundWas = await sound.getAttribute("aria-checked");
-  await sound.click();
-  await expect(sound).not.toHaveAttribute("aria-checked", soundWas ?? "");
-  await expect(pop(page).getByRole("switch", { name: "다른 탭을 볼 때 브라우저 알림", exact: true })).toBeVisible();
-  await pop(page).getByRole("button", { name: "소리 바꾸기", exact: true }).click();
-  await expect(page.getByRole("dialog", { name: "시스템 설정", exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await openSettingsTab(page, "소리");
+  const settings = page.getByRole("dialog", { name: "시스템 설정", exact: true });
+  await expect(settings.getByRole("switch", { name: "가격 알림 소리", exact: true })).toBeVisible();
+  await expect(settings.getByRole("switch", { name: "다른 탭을 볼 때 브라우저 알림", exact: true })).toBeVisible();
+});
+
+test("알림이 하나도 없으면 프로필 줄과 안내만 남는다", async ({ page, scenario }) => {
+  serveChart(scenario);
+  await openChart(page);
+  await openBell(page);
+  await expect(pop(page)).toContainText("받은 알림이 없습니다");
+  await expect(pop(page)).toContainText("차트 가격축 옆 +를 눌러 가격 알림을 겁니다");
+  await expect(pop(page).getByRole("region")).toHaveCount(0);
 });
 
 async function countSounds(page: Page) {
@@ -425,7 +438,7 @@ test("실시간으로 온 댓글·요청 답변·일반 공지는 종의 수만 
   await countSounds(page);
   await openChart(page);
   await cell(page).click();
-  await expect(bell(page)).toHaveAccessibleName("알림");
+  await expect(bell(page)).not.toHaveAccessibleName(/안 본 알림/);
   await pollSaved(() => fixture.liveWaitingCount).toBeGreaterThanOrEqual(1);
 
   const arrivals = [
@@ -435,10 +448,10 @@ test("실시간으로 온 댓글·요청 답변·일반 공지는 종의 수만 
   for (const [index, notification] of arrivals.entries()) {
     fixture.notifications.push({ ...notification });
     fixture.pushLiveEvent("inbox", { notification });
-    await expect(bell(page)).toHaveAccessibleName(`알림, 안 본 알림 ${index + 1}개`);
+    await expect(bell(page)).toHaveAccessibleName(new RegExp(`, 안 본 알림 ${index + 1}개$`));
   }
   fixture.pushBroadcast(makeSampleBroadcast({ id: "live-bc", title: "일반 공지", createdAtMs: now }));
-  await expect(bell(page)).toHaveAccessibleName("알림, 안 본 알림 3개");
+  await expect(bell(page)).toHaveAccessibleName(/, 안 본 알림 3개$/);
 
   await expect(banner(page)).toHaveCount(0);
   await expect(page.getByTestId("important-notice-banner")).toHaveCount(0);
@@ -459,10 +472,10 @@ test("가격에 닿으면 전처럼 배너와 소리가 나고 종의 수가 늘
 
   await expect(banner(page).getByRole("alert")).toContainText("70,500원 넘음");
   await expect(page.locator("html")).toHaveAttribute("data-sounds", /./);
-  await expect(bell(page)).toHaveAccessibleName("알림, 안 본 알림 1개");
+  await expect(bell(page)).toHaveAccessibleName(/, 안 본 알림 1개$/);
   await openBell(page);
   await expect(banner(page)).toHaveCount(0);
-  await expect(bell(page)).toHaveAccessibleName("알림, 안 본 알림 1개");
+  await expect(bell(page)).toHaveAccessibleName(/, 안 본 알림 1개$/);
 });
 
 test("중요 공지 띠의 알림에서 보기는 팝오버에서 그 공지를 펼친다", async ({ page, scenario }) => {

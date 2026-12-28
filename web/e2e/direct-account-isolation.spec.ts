@@ -4,7 +4,7 @@ import { ScreenAccountGuard } from "./fixtures/screen-account";
 import { VAULT_ORIGIN } from "./fixtures/vault";
 import { ENGINE_VERSION, KEY_ONE, mountVault, post, typed } from "./fixtures/vault-engine";
 import { cell, expect, expectSaved, fixedWait, openShellAlert, shellAlert } from "./harness";
-import { accountMenuButton, newAccountButton, openSystemSettings } from "./system-menu";
+import { accountMenuButton, accountPopover, newAccountButton, openSystemSettings } from "./system-menu";
 
 const ACCOUNT_A = "AAAAAAAAAAAAAAAAAAAAAA";
 const ACCOUNT_B = "BBBBBBBBBBBBBBBBBBBBBB";
@@ -36,7 +36,7 @@ async function routeSessionAccount(
 
 async function logoutViaMenu(page: Page): Promise<void> {
   await accountMenuButton(page).click();
-  await page.getByRole("menu", { name: "계정 메뉴" }).getByRole("menuitem", { name: "로그아웃" }).click();
+  await accountPopover(page).getByRole("button", { name: "로그아웃" }).click();
   const confirm = page.getByRole("alertdialog", { name: "이 기기에서 로그아웃할까요?" });
   await expect(confirm).toBeVisible();
   await confirm.getByRole("button", { name: "로그아웃" }).click();

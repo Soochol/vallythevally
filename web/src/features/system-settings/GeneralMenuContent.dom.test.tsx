@@ -1,8 +1,7 @@
 // @vitest-environment happy-dom
 import { fireEvent, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test } from "vitest";
-import { DEFAULT_ORDER_SETTINGS } from "../../layout/windows/orderSettings";
-import { applyDensity, DENSITY_SCALE, pairRowHeightPx } from "../../persist/density";
+import { appliedDensity, applyDensity, DENSITY_STORAGE_KEY } from "../../persist/density";
 import { THEME_STORAGE_KEY } from "../../persist/theme";
 import { DEFAULT_UI_PREFS } from "../../persist/uiState";
 import { useUiStore } from "../../stores/ui";
@@ -10,7 +9,6 @@ import { resetDomAfterEach } from "../../test/domSetup";
 import { renderWithProviders, stubFetch } from "../../test/domHarness";
 import { GeneralMenuContent } from "./GeneralMenuContent";
 import { ScreenTab } from "./ScreenTab";
-import { SPECIMEN_FRAME_PX } from "./specimenLines";
 
 resetDomAfterEach();
 
@@ -20,9 +18,6 @@ beforeEach(() => {
   useUiStore.getState().load(DEFAULT_UI_PREFS, {});
   stubFetch(() => ({ body: { menus: [] } }));
 });
-
-const listCount = () => screen.getByTestId("specimen-list-count").textContent;
-const ladderCount = () => screen.getByTestId("specimen-ladder-count").textContent;
 
 test("화면 탭에 6단계 목록 밀도 슬라이더와 양 끝 이름, 조작부 없는 화면 배율 구역이 보인다", () => {
   renderWithProviders(<GeneralMenuContent />, { withToast: false });
@@ -69,93 +64,63 @@ test("화면 탭에 6단계 목록 밀도 슬라이더와 양 끝 이름, 조작
   expect(screen.getByText("밀도와 색상 모드는 이 브라우저에, 호가 간격은 계정에 저장합니다")).toBeTruthy();
 });
 
-test("밀도 6단계마다 견본의 이 높이에 N줄이 실제 두 줄 행 높이로 나눈 몫이고 견본 줄 수가 따라간다", () => {
-  renderWithProviders(<ScreenTab />, { withToast: false });
+test("밀도 막대를 가리키면 저장하지 않고 먼저 바뀌고 벗어나거나 닫으면 돌아온다", () => {
+  const { unmount } = renderWithProviders(<ScreenTab />, { withToast: false });
   const slider = screen.getByRole<HTMLInputElement>("slider", { name: "목록 밀도" });
-  const frame = screen.getByTestId("specimen-list-frame");
+  slider.getBoundingClientRect = () => new DOMRect(0, 0, 600, 40);
 
-  for (const spec of DENSITY_SCALE) {
-    fireEvent.change(slider, { target: { value: String(spec.step) } });
-    const lines = Math.floor(SPECIMEN_FRAME_PX / pairRowHeightPx(spec.value));
-    expect(listCount(), spec.value).toBe(`이 높이에 ${lines}줄`);
-    expect(frame.querySelectorAll('[data-specimen-row="list"]').length, spec.value).toBe(Math.ceil(SPECIMEN_FRAME_PX / pairRowHeightPx(spec.value)));
-  }
-  expect(frame.getAttribute("aria-hidden")).toBe("true");
+  fireEvent.pointerMove(slider, { clientX: 50, pointerType: "mouse" });
+  expect(appliedDensity()).toBe("nano");
+  expect(slider.value).toBe("4");
+  expect(globalThis.localStorage.getItem(DENSITY_STORAGE_KEY)).not.toBe("nano");
+  fireEvent.pointerMove(slider, { clientX: 590, pointerType: "mouse" });
+  expect(appliedDensity()).toBe("spacious");
+  fireEvent.pointerLeave(slider);
+  expect(appliedDensity()).toBe("compact");
+
+  fireEvent.pointerMove(slider, { clientX: 50, pointerType: "mouse" });
+  fireEvent.change(slider, { target: { value: "1" } });
+  fireEvent.pointerLeave(slider);
+  expect(appliedDensity()).toBe("nano");
+  expect(globalThis.localStorage.getItem(DENSITY_STORAGE_KEY)).toBe("nano");
+
+  fireEvent.pointerMove(slider, { clientX: 590, pointerType: "mouse" });
+  unmount();
+  expect(appliedDensity()).toBe("nano");
 });
 
-test("호가 간격은 따로 정하기와 밀도 따르기로 바뀌고 견본 호가 줄과 줄 수가 바로 바뀐다", () => {
+test("호가 간격은 밀도 따름과 따로 정하기 가운데 고르고 따로 정할 때만 단계를 고른다", () => {
   renderWithProviders(<ScreenTab />, { withToast: false });
-  const ladderFrame = screen.getByTestId("specimen-ladder-frame");
   const ladder = screen.getByTestId("density-ladder");
-
+  const basis = (name: string) => within(ladder).getByRole("radio", { name });
+  expect(basis("밀도 따름").getAttribute("aria-checked")).toBe("true");
   expect(within(ladder).queryByRole("slider")).toBeNull();
-  expect(ladder.textContent).toContain("밀도 따름");
-  expect(ladder.textContent).toContain("목록 밀도를 바꾸면 함께 바뀝니다");
-  expect(ladderFrame.dataset.ladderDensity).toBe("compact");
-  expect(ladderCount()).toBe("이 높이에 7줄");
 
   fireEvent.change(screen.getByRole("slider", { name: "목록 밀도" }), { target: { value: "1" } });
-  expect(ladderFrame.dataset.ladderDensity).toBe("nano");
-  expect(ladderCount()).toBe("10줄 모두 보임");
-
-  fireEvent.click(within(ladder).getByRole("button", { name: "따로 정하기" }));
+  fireEvent.click(basis("따로 정하기"));
   expect(useUiStore.getState().prefs.orderSettings.ladderDensity).toBe("nano");
-  const ladderSlider = within(ladder).getByRole<HTMLInputElement>("slider", { name: "호가 간격 단계" });
-  fireEvent.change(ladderSlider, { target: { value: "6" } });
-  expect(useUiStore.getState().prefs.orderSettings.ladderDensity).toBe("spacious");
-  expect(ladderFrame.dataset.ladderDensity).toBe("spacious");
-  expect(ladderCount()).toBe("이 높이에 5줄");
+  const steps = within(ladder).getByRole<HTMLInputElement>("slider", { name: "호가 간격 단계" });
+  fireEvent.change(steps, { target: { value: "5" } });
+  expect(useUiStore.getState().prefs.orderSettings.ladderDensity).toBe("normal");
+  expect(steps.getAttribute("aria-valuetext")).toBe("보통 · 24px 줄 · 글자 14px");
 
-  fireEvent.change(screen.getByRole("slider", { name: "목록 밀도" }), { target: { value: "4" } });
-  expect(ladderFrame.dataset.ladderDensity).toBe("spacious");
-
-  fireEvent.click(within(ladder).getByRole("button", { name: "밀도 따르기" }));
+  fireEvent.click(basis("밀도 따름"));
   expect(useUiStore.getState().prefs.orderSettings.ladderDensity).toBe("auto");
-  expect(ladderFrame.dataset.ladderDensity).toBe("compact");
   expect(within(ladder).queryByRole("slider")).toBeNull();
 });
 
-test("따로 고정된 호가 간격은 목록 밀도를 바꿔도 견본 호가 줄이 고정 값을 그린다", () => {
-  useUiStore.getState().load({ ...DEFAULT_UI_PREFS, orderSettings: { ...DEFAULT_ORDER_SETTINGS, ladderDensity: "normal" } }, {});
-  renderWithProviders(<ScreenTab />, { withToast: false });
-  const ladderFrame = screen.getByTestId("specimen-ladder-frame");
-  const ladder = screen.getByTestId("density-ladder");
-
-  expect(ladder.textContent).toContain("보통");
-  expect(within(ladder).getByRole("button", { name: "밀도 따르기" })).toBeTruthy();
-  expect(within(ladder).getByRole("slider", { name: "호가 간격 단계" }).getAttribute("aria-valuetext")).toBe("보통 · 24px 줄 · 글자 14px");
-  fireEvent.change(screen.getByRole("slider", { name: "목록 밀도" }), { target: { value: "1" } });
-  expect(ladderFrame.dataset.ladderDensity).toBe("normal");
-  expect(ladderCount()).toBe("이 높이에 6줄");
-});
-
-test("색상 모드는 다크·화이트 두 그림 중 하나를 눌러 고르고 방향키로도 고르며 고른 것만 탭 순서에 든다", () => {
+test("색상 모드는 다크·화이트 중 하나를 눌러 고르고 방향키로도 고르며 고른 것만 탭 순서에 든다", () => {
   renderWithProviders(<ScreenTab />, { withToast: false });
   const group = screen.getByRole("radiogroup", { name: "색상 모드" });
   const dark = within(group).getByRole<HTMLButtonElement>("radio", { name: "다크" });
   const light = within(group).getByRole<HTMLButtonElement>("radio", { name: "화이트" });
-
-  expect(dark.getAttribute("aria-checked")).toBe("true");
-  expect(light.getAttribute("aria-checked")).toBe("false");
-  expect(dark.tabIndex).toBe(0);
-  expect(light.tabIndex).toBe(-1);
-  expect(dark.querySelector('[data-theme="dark"] svg')).toBeTruthy();
-  expect(light.querySelector('[data-theme="light"] svg')).toBeTruthy();
+  expect([dark.tabIndex, light.tabIndex]).toEqual([0, -1]);
 
   dark.focus();
   fireEvent.keyDown(dark, { key: "ArrowRight" });
   expect(document.documentElement.dataset.theme).toBe("light");
-  expect(light.getAttribute("aria-checked")).toBe("true");
   expect(document.activeElement).toBe(light);
-  expect(light.tabIndex).toBe(0);
-  expect(dark.tabIndex).toBe(-1);
-
-  fireEvent.keyDown(light, { key: "ArrowRight" });
-  expect(document.documentElement.dataset.theme).toBe("dark");
-  expect(document.activeElement).toBe(dark);
-
-  fireEvent.keyDown(dark, { key: "ArrowUp" });
-  expect(document.documentElement.dataset.theme).toBe("light");
+  expect([dark.tabIndex, light.tabIndex]).toEqual([-1, 0]);
 
   fireEvent.click(dark);
   expect(document.documentElement.dataset.theme).toBe("dark");

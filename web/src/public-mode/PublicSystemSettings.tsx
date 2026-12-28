@@ -25,11 +25,11 @@ import { PublicAccountMenu } from "./PublicAccountMenu";
 type PublicMenuId = Extract<SystemMenuId, "general" | "hotkeys" | "sounds" | "data" | "collector" | "account" | "kiwoom">;
 
 const MENUS: readonly (ShellMenu & { readonly id: PublicMenuId })[] = [
-  { id: "account", label: "계정", icon: <UserIcon />, ready: true, group: "내 계정" },
-  { id: "kiwoom", label: "증권사 · 계좌", icon: <WalletIcon />, ready: true, group: "내 계정" },
   { id: "general", label: "화면", icon: <MonitorIcon />, ready: true, group: "쓰기 편하게" },
-  { id: "hotkeys", label: "단축키", icon: <KeyboardIcon />, ready: true, group: "쓰기 편하게" },
   { id: "sounds", label: "소리", icon: <SoundIcon />, ready: true, group: "쓰기 편하게" },
+  { id: "hotkeys", label: "단축키", icon: <KeyboardIcon />, ready: true, group: "쓰기 편하게" },
+  { id: "kiwoom", label: "증권사 · 계좌", icon: <WalletIcon />, ready: true, group: "내 계정" },
+  { id: "account", label: "계정", icon: <UserIcon />, ready: true, group: "내 계정" },
   { id: "data", label: "데이터", icon: <DatabaseIcon />, ready: true, group: "자료" },
   { id: "collector", label: "시세 수신 현황판", icon: <ChartIcon size={16} />, ready: true, group: "자료" },
 ];

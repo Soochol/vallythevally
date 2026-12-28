@@ -1,13 +1,13 @@
-export const MENU_GROUPS = ["내 계정", "쓰기 편하게", "자료"] as const;
+export const MENU_GROUPS = ["쓰기 편하게", "내 계정", "자료"] as const;
 
 export type MenuGroup = (typeof MENU_GROUPS)[number];
 
 export const SYSTEM_MENUS = [
-  { id: "kiwoom", label: "증권사 · 계좌", ready: true, group: "내 계정" },
   { id: "general", label: "화면", ready: true, group: "쓰기 편하게" },
-  { id: "hotkeys", label: "단축키", ready: true, group: "쓰기 편하게" },
   { id: "sounds", label: "소리", ready: true, group: "쓰기 편하게" },
+  { id: "hotkeys", label: "단축키", ready: true, group: "쓰기 편하게" },
   { id: "telegram", label: "알림 · 텔레그램", ready: false, group: "쓰기 편하게" },
+  { id: "kiwoom", label: "증권사 · 계좌", ready: true, group: "내 계정" },
   { id: "data", label: "데이터 · 저장소", ready: true, group: "자료" },
   { id: "collector", label: "시세 수신 현황판", ready: true, group: "자료" },
   { id: "about", label: "정보", ready: true, group: "자료" },

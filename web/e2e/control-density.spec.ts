@@ -6,7 +6,7 @@ import { chartPoint, mirror } from "./drawing-probe";
 import { highResult, readyStatus, screenerScenario } from "./fixtures/screener";
 import { activateWindow, cell, DEFAULT_LAYOUT_ID, expect, expectMenuOpened, type Scenario, test, withFirstChart } from "./harness";
 import { FUNDAMENTAL_FIGURES, openOrderWindow, pinQuote, win as orderWin } from "./order-window";
-import { accountMenuButton, openSystemSettings } from "./system-menu";
+import { accountMenuButton, accountPopover, openSystemSettings } from "./system-menu";
 import { legendCard, openSettingsFromLegend } from "./indicator-ui";
 import { styleBarOf, lineButton, lineDialog, unfold } from "./drawing-style";
 
@@ -16,7 +16,7 @@ const ALL_TIERS: readonly Density[] = ["nano", "micro", "ultra", "compact", "nor
 const CODES = ["005930", "000660", "035420"];
 
 const settingsDialog = (page: Page) => page.getByRole("dialog", { name: "시스템 설정", exact: true });
-const accountMenu = (page: Page) => page.getByRole("menu", { name: "계정 메뉴" });
+const accountMenu = (page: Page) => accountPopover(page);
 const rightPanel = (page: Page) => page.getByRole("dialog", { name: "지표와 차트 설정", exact: true });
 const bookSettingsPop = (page: Page) => page.getByTestId("book-settings");
 const colorPop = (page: Page) => page.locator(".color-popover");
@@ -207,22 +207,23 @@ async function sampleRaf(locator: Locator, frames = 6): Promise<{ top: string; m
   );
 }
 
-test("계정 메뉴가 4묶음 조작 밀도·상한 일치·compact 8px 여백 기준선을 따른다", async ({ scenario, page }) => {
+test("알림과 계정 팝오버가 4묶음 조작 밀도·상한 일치·compact 8px 여백 기준선을 따른다", async ({ scenario, page }) => {
   seedWorkspace(scenario);
   await openDesktop(page);
 
   await accountMenuButton(page).click();
   const menu = accountMenu(page);
   await expect(menu).toBeVisible();
+  await menu.evaluate((node) => Promise.all(node.getAnimations().map((animation) => animation.finished)));
   const byDensity: Record<string, { height: number; fontSize: number; pad: number }> = {};
   for (const density of ALL_TIERS) {
     await applyDensityAttr(page, density);
-    const item = await boxMetrics(menu.locator(".acct-item").first());
+    const item = await boxMetrics(menu.locator(".me-act").first());
     const pop = await boxMetrics(menu);
     byDensity[density] = { height: item.height, fontSize: item.fontSize, pad: pop.paddingTop };
   }
   for (const density of ALL_TIERS) {
-    expect(byDensity[density], density).toEqual({ height: 28, fontSize: 13, pad: 0 });
+    expect(byDensity[density], density).toEqual({ height: 36, fontSize: 13, pad: 0 });
   }
 });
 
@@ -242,7 +243,7 @@ test("시스템 설정 일반·데이터·단축키 탭이 4묶음 밀도·제�
     tabByDensity[density] = { height: m.height, fontSize: m.fontSize };
   }
   for (const density of ALL_TIERS) {
-    expect(tabByDensity[density], density).toEqual({ height: 32, fontSize: 14 });
+    expect(tabByDensity[density], density).toEqual({ height: 40, fontSize: 14 });
   }
 
   await dialog.getByRole("tab", { name: /^데이터/ }).click();
@@ -253,7 +254,7 @@ test("시스템 설정 일반·데이터·단축키 탭이 4묶음 밀도·제�
       return { heads: left(".sys-group-head"), bodies: left(".sys-group-body") };
     });
     expect(columns.heads, density).toHaveLength(1);
-    expect(columns.bodies, density).toEqual([columns.heads[0]! + 160]);
+    expect(columns.bodies, density).toEqual([columns.heads[0]! + 136]);
   }
 
   await dialog.getByRole("tab", { name: /^단축키/ }).click();

@@ -5,6 +5,7 @@ import { openChartSettings } from "./chart-settings-menu";
 import type { PublicSession } from "./fixtures/public-mode-data";
 import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, openChart, type Scenario, test, withFirstChart } from "./harness";
 import { PHONE } from "./phone";
+import { themeToggleButton } from "./system-menu";
 
 test.use({ clockStart: "20261109100000" });
 
@@ -139,10 +140,8 @@ test("테마를 바꿔도 지표 패널 여백이 그대로다", async ({ page, 
   scenario.publicMode.enable(SESSION);
   const before = marginsOf(await open(page, scenario, SPLIT));
   expect(before[0]![0]!.top).toBeGreaterThan(0.15);
-  await page.getByTestId("account-menu-button").click();
-  const menu = page.getByRole("menu", { name: "계정 메뉴" });
-  for (const [label, theme] of [["화이트", "light"], ["다크", "dark"]] as const) {
-    await menu.getByRole("menuitemradio", { name: label }).click();
+  for (const theme of ["light", "dark"] as const) {
+    await themeToggleButton(page).click();
     await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
     expect(marginsOf(await stable(page))).toEqual(before);
   }

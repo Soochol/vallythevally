@@ -7,6 +7,7 @@ import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved, reloadChart, type Scenario,
 import { addDialog, openAdd, openGearDetail } from "./indicator-ui";
 import { pinQuote } from "./order-window";
 import { useLook } from "./ui-audit-data";
+import { accountMenuButton, accountPopover } from "./system-menu";
 
 test.use({ clockStart: "20261224100055" });
 
@@ -22,8 +23,8 @@ const SIGNALS = stored("signals", "신호", `alert(close > ${BASE}, "골든")\np
 const tenAlerts = (word: string) => Array.from({ length: 10 }, (_, i) => `alert(close > ${BASE}, "${word} ${i + 1}")`).join("\n");
 
 const banner = (page: Page) => page.getByTestId("indicator-alert-banner");
-const bell = (page: Page) => page.getByRole("button", { name: /^알림(, 안 본 알림 \d+개)?$/ });
-const popover = (page: Page) => page.getByRole("dialog", { name: "알림", exact: true });
+const bell = (page: Page) => accountMenuButton(page);
+const popover = (page: Page) => accountPopover(page);
 const rows = (page: Page) => popover(page).getByRole("listitem");
 const legend = (page: Page) => cell(page, 1).locator("[data-indicator-row]");
 
@@ -94,11 +95,11 @@ test("끝난 봉에서 맞으면 배너가 뜨고, 차트 보기를 누르면 �
 
   await expect(banner(page).getByRole("alert")).toContainText("삼성전자 골든");
   await expect(banner(page)).toContainText(/1분봉, 10:0\d/);
-  await expect(bell(page)).toHaveAccessibleName("알림, 안 본 알림 1개");
+  await expect(bell(page)).toHaveAccessibleName(/, 안 본 알림 1개$/);
   await banner(page).getByRole("button", { name: "차트 보기" }).click();
   await expect(banner(page)).toHaveCount(0);
   await expect(cell(page, 2)).toHaveAttribute("aria-label", /삼성전자/);
-  await expect(bell(page)).toHaveAccessibleName("알림");
+  await expect(bell(page)).not.toHaveAccessibleName(/안 본 알림/);
 });
 
 test("받은 알림에 남고, 누르면 그 종목 차트로 간다", async ({ page, scenario }) => {
@@ -116,7 +117,7 @@ test("받은 알림에 남고, 누르면 그 종목 차트로 간다", async ({ 
   await rows(page).getByRole("button", { name: /골든, 1분봉/ }).click();
   await expect(popover(page)).toHaveCount(0);
   await expect(cell(page, 2)).toHaveAttribute("aria-label", /삼성전자/);
-  await expect(bell(page)).toHaveAccessibleName("알림");
+  await expect(bell(page)).not.toHaveAccessibleName(/안 본 알림/);
 });
 
 test("시장 화면에서 새로 열어도 켜진 지표 알림이 울린다", async ({ page, scenario }) => {
@@ -125,7 +126,7 @@ test("시장 화면에서 새로 열어도 켜진 지표 알림이 울린다", a
   await endBar(page, scenario, 1);
   await expect(banner(page).getByRole("alert")).toContainText("삼성전자 골든");
   await expect(page).toHaveURL((url) => url.pathname === "/");
-  await expect(bell(page)).toHaveAccessibleName("알림, 안 본 알림 1개");
+  await expect(bell(page)).toHaveAccessibleName(/, 안 본 알림 1개$/);
 });
 
 test("지표 설정에서 끈 알림은 새로 고쳐도 꺼져 있고, 켜면 다시 울린다", async ({ page, scenario }) => {
@@ -151,7 +152,7 @@ test("지표 설정에서 끈 알림은 새로 고쳐도 꺼져 있고, 켜면 �
   await page.keyboard.press("Escape");
   await endBar(page, scenario, 1, 1);
   await expect(banner(page).getByRole("alert")).toContainText("삼성전자 골든");
-  await expect(bell(page)).toHaveAccessibleName("알림, 안 본 알림 1개");
+  await expect(bell(page)).toHaveAccessibleName(/, 안 본 알림 1개$/);
 });
 
 test("코드 판에서 만든 alert만 든 지표가 차트에 들어가 울린다", async ({ page, scenario }) => {
@@ -205,9 +206,11 @@ for (const theme of ["light", "dark"] as const) {
     await endBar(page, scenario, 2);
     await expect(banner(page)).toHaveCount(1);
     await expect(banner(page)).toContainText("이어서 19건 더 울림");
-    await expect(bell(page)).toHaveAccessibleName("알림, 안 본 알림 20개");
+    await expect(bell(page)).toHaveAccessibleName(/, 안 본 알림 20개$/);
     await shoot(page, `twenty-banner-${theme}`);
     await bell(page).click();
+    await expect(rows(page)).toHaveCount(4);
+    await popover(page).getByRole("button", { name: "20개 모두 보기", exact: true }).click();
     await expect(rows(page)).toHaveCount(20);
     await shoot(page, `twenty-received-${theme}`);
   });

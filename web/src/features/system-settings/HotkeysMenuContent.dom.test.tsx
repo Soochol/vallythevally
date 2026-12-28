@@ -76,10 +76,10 @@ beforeEach(() => {
 
 resetDomAfterEach();
 
-test("단축키 탭은 화면 다음에 있고 기본 키와 바꿀 수 없는 키 묶음을 보인다", () => {
+test("단축키 탭은 소리 다음에 있고 기본 키와 바꿀 수 없는 키 묶음을 보인다", () => {
   const { client } = mountHotkeys();
   const tabs = within(dialog()).getAllByRole("tab").map((t) => t.querySelector(".truncate")?.textContent ?? "");
-  expect(tabs.indexOf("단축키")).toBe(tabs.indexOf("화면") + 1);
+  expect(tabs.indexOf("단축키")).toBe(tabs.indexOf("소리") + 1);
   const p = panelWithContainer();
   expect(p.row("period:D").el.textContent).toContain("D");
   expect(p.row("search").el.textContent).toContain("/");

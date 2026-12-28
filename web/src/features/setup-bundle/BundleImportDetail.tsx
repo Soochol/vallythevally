@@ -3,7 +3,8 @@ import { menuOfDetail } from "../../lib/settingsPlace";
 import { openSystemSettings } from "../system-settings/open";
 import { Notice } from "../ui/Notice";
 import { TableHead } from "../ui/ColHead";
-import { Segmented, type SegmentedOption } from "../ui/Segmented";
+import { SettingsChoice } from "../system-settings/SettingsChoice";
+import type { SegmentedOption } from "../ui/Segmented";
 import { readBundleFile } from "./codec";
 import { dateStamp, downloadJson } from "./download";
 import { clearImportRun, currentImportRun, startImportRun, useImportRunStore } from "./importRun";
@@ -134,7 +135,7 @@ export function BundleImportDetail({ file }: { file: File }) {
                       <td className="data-import-num" data-zero={item.overlapCount === 0 ? "" : undefined}>{item.overlapCount}</td>
                       <td className="data-import-end">
                         {item.overlapCount > 0 ? (
-                          <Segmented
+                          <SettingsChoice
                             label={`${item.label} 겹치는 항목 처리`}
                             options={POLICY_OPTIONS}
                             value={shownPolicies[item.documentKind]}

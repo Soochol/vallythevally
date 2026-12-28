@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { activateWindowById, cell, chartPeriods, desktopVenueCombo, expect, test, type Scenario } from "./harness";
-import { accountMenuButton, openSystemSettings } from "./system-menu";
+import { accountMenuButton, accountPopover, openSystemSettings } from "./system-menu";
 import { CLOCK, chartReady, openTradingWorkspace, seedWatchlist, serveMarketData, useLook } from "./ui-audit-data";
 import { openOverview, closeOverview } from "./workspace-overview";
 
@@ -204,7 +204,7 @@ async function measureOverlay(page: Page, target: Locator, name: string, kind: "
 test("overlay-measure d01 상단 메뉴·우클릭 @measure", async ({ page, scenario }) => {
   await openDefault(page, scenario);
   await accountMenuButton(page).click();
-  await measureOverlay(page, page.getByRole("menu", { name: "계정 메뉴" }), "account-menu", "menu");
+  await measureOverlay(page, accountPopover(page), "account-menu", "menu");
   await page.keyboard.press("Escape");
 
   const box = (await cell(page).boundingBox())!;

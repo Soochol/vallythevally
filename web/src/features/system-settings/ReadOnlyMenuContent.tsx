@@ -1,6 +1,7 @@
 import type { SystemSettings } from "../../api/generated/SystemSettings";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { useSystemSettings } from "../../session/system";
+import { Attribution } from "../status/attribution";
 import { ErrorState, Skeleton } from "../overlay/State";
 import { SettingsGroup, SettingsGroupTail } from "./SettingsGroup";
 import { targetName } from "./targetText";
@@ -63,6 +64,7 @@ function ReadOnlyMenuBody({ menu }: { menu: Extract<SystemMenuId, "general" | "d
       ))}
       <SettingsGroupTail>
         <p className="sys-group-note">바꾸려면 서버의 .env 설정을 고치고 서버를 다시 켭니다</p>
+        {menu === "about" && <p className="sys-group-note"><Attribution text="Charts by TradingView" className="underline" /></p>}
       </SettingsGroupTail>
     </section>
   );

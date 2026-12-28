@@ -8,7 +8,7 @@ import { removeEtfRing } from "../../stores/etfAlerts";
 import { removeIndicatorRing } from "../../stores/indicatorAlerts";
 import { movePriceAlert, removePriceAlert, type AlertSide, type RungAlert } from "../../stores/priceAlerts";
 import { BellIcon, ChatIcon, CloseIcon, MailIcon, MegaphoneIcon, StarIcon } from "../../ui/icons";
-import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
+import { ErrorState, Skeleton } from "../overlay/State";
 import { useSendSymbol } from "../pages/sendSymbol";
 import { fundsText, RING_SUMMARY, ringDay } from "../price-alerts/etfAlertText";
 import { useCurrentPrice } from "../price-alerts/currentPrice";
@@ -175,7 +175,6 @@ export function ReceivedList({ items, inboxPending, inboxFailed, retryInbox }: R
       {inboxFailed && <ErrorState message="받은 알림을 불러오지 못했습니다" retry={retryInbox} />}
       {items.length > 0 && <ul className="al-list">{items.map((entry) => <ReceivedRow key={entry.key} entry={entry} />)}</ul>}
       {inboxPending && <Skeleton label="받은 알림을 불러오는 중" shape="row" rows={3} />}
-      {!inboxPending && !inboxFailed && items.length === 0 && <EmptyState title="받은 알림이 없습니다" />}
     </div>
   );
 }

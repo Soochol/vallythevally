@@ -2,6 +2,7 @@ import type { Browser, Locator, Page } from "@playwright/test";
 import { type ChatMessageSeed, CommunityFixture, mentionIn, type SeatOptions } from "./fixtures/community";
 import { expect, pollSaved, test, type Scenario } from "./harness";
 import { PHONE } from "./phone";
+import { openAccountSettings } from "./system-menu";
 
 const START = Date.parse("2026-11-09T06:00:00+09:00");
 const DESKTOP = { viewport: { width: 1440, height: 900 } } as const;
@@ -53,8 +54,7 @@ async function screenshot(page: Page, name: string) {
 test("로그인 이름이 홍길동인 계정이 schu로 정하면 다른 계정은 채팅·글·댓글에서 schu를 본다", async ({ page, browser, scenario }) => {
   const community = new CommunityFixture(scenario, { providerName: "홍길동", nickname: null });
   await page.goto("/chart");
-  await page.getByTestId("account-menu-button").click();
-  await page.getByRole("menu", { name: "계정 메뉴" }).getByRole("menuitem", { name: "계정 설정" }).click();
+  await openAccountSettings(page);
   await myInfo(page).getByRole("button", { name: "닉네임 정하기" }).click();
   await myInfo(page).getByRole("textbox", { name: "닉네임" }).fill("schu");
   await myInfo(page).getByRole("button", { name: "저장" }).click();

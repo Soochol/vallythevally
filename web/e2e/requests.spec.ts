@@ -2,6 +2,7 @@ import { expect, test } from "./harness";
 import { SAMPLE_COLLECTOR_COVERAGE, SAMPLE_COLLECTOR_DISK, SAMPLE_COLLECTOR_STATUS_PAGE, SAMPLE_OPS_STATUS, sampleOpsTraffic, SAMPLE_SERVICE_SETTINGS } from "./fixtures/operator/opsData";
 import { RequestsFixture, type SeedRequest } from "./fixtures/requests";
 import { expectInputsReadable, expectNoHorizontalScroll, expectTouchTargets, PHONE, openPhonePlace, phoneTab } from "./phone";
+import { accountMenuButton, accountPopover } from "./system-menu";
 
 const TINY_PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
@@ -205,37 +206,21 @@ test("오류 종류만 보던 화면 정보를 미리 보여 주고 끄거나 �
   await expect(main.locator(".rq-screen")).toContainText("히트맵");
 });
 
-async function reportFromAccountMenu(page: import("@playwright/test").Page) {
-  await page.getByTestId("account-menu-button").click();
-  await page.getByRole("menu", { name: "계정 메뉴" }).getByRole("menuitem", { name: "오류 신고", exact: true }).click();
-}
-
-test("계정 메뉴의 오류 신고는 종류를 오류로 고른 새 요청을 열고 누르기 전에 보던 화면을 적는다", async ({ page, scenario }) => {
+test("옆 막대로 요청사항을 열어 오류를 고르면 누르기 전에 보던 화면을 적는다", async ({ page, scenario }) => {
   const fixture = new RequestsFixture(scenario);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/heatmap");
   await expect(page.getByRole("main", { name: "히트맵" })).toBeVisible();
-
-  await reportFromAccountMenu(page);
+  await page.getByRole("navigation", { name: "옆 막대" }).getByRole("link", { name: "요청사항", exact: true }).click();
 
   await expect(page).toHaveURL(/\/requests$/);
   const main = page.getByRole("main", { name: "요청사항" });
-  await expect(main.getByRole("radio", { name: "오류", exact: true })).toBeChecked();
+  await main.getByRole("radio", { name: "오류", exact: true }).click();
   await expect(main.getByTestId("request-screen-context")).toContainText("히트맵");
   await main.getByRole("textbox", { name: "내용" }).fill("히트맵이 비어 보입니다");
   await main.getByRole("button", { name: "보내기", exact: true }).click();
   await expect(page).toHaveURL(/\/requests\/req-1$/);
   expect(fixture.createdPayloads[0]).toMatchObject({ kind: "bug", screenContext: { screen: "히트맵" } });
-
-  await reportFromAccountMenu(page);
-  await expect(page).toHaveURL(/\/requests$/);
-  await expect(main.getByRole("radio", { name: "오류", exact: true })).toBeChecked();
-
-  await main.getByRole("radio", { name: "기타", exact: true }).click();
-  await main.getByRole("textbox", { name: "내용" }).fill("쓰던 글");
-  await reportFromAccountMenu(page);
-  await expect(main.getByRole("radio", { name: "오류", exact: true })).toBeChecked();
-  await expect(main.getByRole("textbox", { name: "내용" })).toHaveValue("쓰던 글");
 });
 
 test.describe("휴대폰 오류 신고", () => {
@@ -259,16 +244,6 @@ test.describe("휴대폰 오류 신고", () => {
     await expect(main.getByRole("radio", { name: "오류", exact: true })).toBeChecked();
     await expect(main.getByTestId("request-screen-context")).not.toContainText("내 정보");
   });
-});
-
-test("요청사항을 쓸 수 없는 로컬 모드의 계정 메뉴에는 오류 신고가 없다", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/chart");
-  await page.getByTestId("account-menu-button").click();
-
-  const menu = page.getByRole("menu", { name: "계정 메뉴" });
-  await expect(menu.getByRole("menuitem", { name: "단축키" })).toBeVisible();
-  await expect(menu.getByRole("menuitem", { name: "오류 신고", exact: true })).toHaveCount(0);
 });
 
 test("운영자 답변이 오면 종 알림으로 해당 요청을 열고 추가 글을 쓰면 답변 대기로 돌아간다", async ({ page, scenario }) => {
@@ -298,11 +273,11 @@ test("운영자 답변이 오면 종 알림으로 해당 요청을 열고 추가
 
   fixture.replyAsOperator("r-user-1", "종목 상장일 이후 전체 일봉을 쓸 수 있습니다.");
 
-  const bell = page.getByRole("button", { name: /^알림(, 안 본 알림 \d+개)?$/ });
-  await expect(bell).toHaveAccessibleName("알림, 안 본 알림 1개");
+  const bell = accountMenuButton(page);
+  await expect(bell).toHaveAccessibleName(/, 안 본 알림 1개$/);
   await bell.click();
 
-  await page.getByRole("dialog", { name: "알림", exact: true }).getByRole("button", { name: /요청에 답변이 왔습니다/ }).click();
+  await accountPopover(page).getByRole("button", { name: /요청에 답변이 왔습니다/ }).click();
 
   await expect(page).toHaveURL(/\/requests\/r-user-1$/);
   const main = page.getByRole("main", { name: "요청사항" });
@@ -324,8 +299,8 @@ test("요청사항 페이지에서 종의 답변 알림을 누르면 페이지 �
   await page.goto("/requests");
   const main = page.getByRole("main", { name: "요청사항" });
 
-  await page.getByRole("button", { name: /^알림, 안 본 알림/ }).click();
-  const popover = page.getByRole("dialog", { name: "알림", exact: true });
+  await accountMenuButton(page).click();
+  const popover = accountPopover(page);
   await popover.getByRole("button", { name: /요청에 답변이 왔습니다/ }).click();
 
   await expect(page).toHaveURL(/\/requests\/r-answered$/);

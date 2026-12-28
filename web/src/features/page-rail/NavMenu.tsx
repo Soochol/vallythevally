@@ -1,10 +1,21 @@
 import { type KeyboardEvent, type PointerEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { ChevronIcon } from "../../ui/icons";
 import { Popover } from "../../ui/Popover";
-import { moveMenuFocus } from "../account-menu/AccountMenu";
 import { PopoverFrame } from "../overlay/PopoverFrame";
+import { rovingTarget } from "../ui/roving";
 
 const HOVER_CLOSE_MS = 160;
+const ITEM_SELECTOR = '[role="menuitem"]:not(:disabled)';
+
+function moveMenuFocus(root: HTMLElement | null, key: string): boolean {
+  if (root === null) return false;
+  const items = [...root.querySelectorAll<HTMLElement>(ITEM_SELECTOR)];
+  const current = items.findIndex((item) => item === document.activeElement);
+  const next = rovingTarget(items.map(() => false), current, key);
+  if (next === null) return false;
+  items[next]?.focus({ preventScroll: true });
+  return true;
+}
 
 type OpenedBy = "hover" | "press";
 
