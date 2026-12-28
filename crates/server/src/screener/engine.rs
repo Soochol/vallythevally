@@ -693,10 +693,11 @@ pub(super) fn judge(
             matched_conditions: screen.clauses.matched_conditions(entry.matched_in_groups.into_iter()),
         });
     }
+    let matched_day = |row: &ScreenerRow| row.matched_at.map_or(row.matched_date.0, |at| KstTime::from_unix(at.0).kst_date());
     rows.sort_by(|a, b| {
-        b.matched_at
-            .map(|t| t.0)
-            .cmp(&a.matched_at.map(|t| t.0))
+        matched_day(b)
+            .cmp(&matched_day(a))
+            .then_with(|| b.matched_at.map(|t| t.0).cmp(&a.matched_at.map(|t| t.0)))
             .then_with(|| b.matched_date.cmp(&a.matched_date))
             .then_with(|| a.symbol.0.cmp(&b.symbol.0))
     });

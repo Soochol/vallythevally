@@ -754,18 +754,14 @@ export const nextSort = (sort: ResultSort, key: ResultSortKey): ResultSort =>
 
 const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
+const matchedDay = ({ matchedAt, matchedDate }: ScreenerRow): KstDate => (matchedAt === undefined ? matchedDate : kstDateFromUnix(matchedAt));
+
 const COMPARE: Record<ResultSortKey, (a: ScreenerRow, b: ScreenerRow) => number> = {
   name: (a, b) => a.name.localeCompare(b.name, "ko"),
   close: (a, b) => a.close - b.close,
   changeRate: (a, b) => (a.changeRate ?? 0) - (b.changeRate ?? 0),
   tradedMillionWon: (a, b) => (a.tradedMillionWon ?? 0) - (b.tradedMillionWon ?? 0),
-  matchedDate: (a, b) => {
-    if (a.matchedAt !== undefined || b.matchedAt !== undefined) {
-      const diff = (a.matchedAt ?? 0) - (b.matchedAt ?? 0);
-      if (diff !== 0) return diff;
-    }
-    return byText(a.matchedDate, b.matchedDate);
-  },
+  matchedDate: (a, b) => byText(matchedDay(a), matchedDay(b)) || (a.matchedAt ?? 0) - (b.matchedAt ?? 0) || byText(a.matchedDate, b.matchedDate),
   programNetMillionWon: (a, b) => (a.programNetMillionWon ?? 0) - (b.programNetMillionWon ?? 0),
   whaleNetMillionWon: (a, b) => (a.whaleNetMillionWon ?? 0) - (b.whaleNetMillionWon ?? 0),
   viCount: (a, b) => (a.viCount ?? 0) - (b.viCount ?? 0),

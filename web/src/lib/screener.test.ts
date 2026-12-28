@@ -229,6 +229,21 @@ test("결과는 기본으로 맞은 날짜 최신순이고, 같으면 종목코�
   expect(order(sortRows(rows, DEFAULT_SORT))).toEqual(["000100", "000300", "000050", "000200"]);
 });
 
+const kst = (time: string) => Date.parse(`${time}+09:00`) / 1000;
+
+test("분봉과 일봉이 섞이면 맞은 날이 늦은 행이 먼저이고, 같은 날이면 분봉 시각이 늦은 행이 먼저, 시각이 없는 행이 뒤다", () => {
+  const mixed: ScreenerRow[] = [
+    { ...row("000100", "가", 5000, 1, "2026-11-09"), matchedAt: kst("2026-11-09T15:00:00") },
+    row("000200", "나", 5000, 1, "2026-11-10"),
+    { ...row("000300", "다", 5000, 1, "2026-11-10"), matchedAt: kst("2026-11-10T08:00:00") },
+    { ...row("000400", "라", 5000, 1, "2026-11-10"), matchedAt: kst("2026-11-10T10:00:00") },
+    row("000500", "마", 5000, 1, "2026-11-09"),
+  ];
+
+  expect(order(sortRows(mixed, DEFAULT_SORT))).toEqual(["000400", "000300", "000200", "000100", "000500"]);
+  expect(order(sortRows(mixed, { key: "matchedDate", descending: false }))).toEqual(["000500", "000100", "000200", "000300", "000400"]);
+});
+
 test("열을 바꿔 정렬해도 같은 값은 종목코드 순이고, 등락률이 없는 행은 늘 끝이다", () => {
   expect(order(sortRows(rows, { key: "close", descending: true }))).toEqual(["000050", "000200", "000100", "000300"]);
   expect(order(sortRows(rows, { key: "changeRate", descending: true }))).toEqual(["000050", "000100", "000300", "000200"]);

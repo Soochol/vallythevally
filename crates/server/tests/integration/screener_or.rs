@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use domain::{KstDate, Ohlcv, Price, StockCode, Volume, Weekday};
+use domain::{KstDate, KstTime, Ohlcv, Price, StockCode, Volume, Weekday};
 use duckdb::{Config, Connection};
 use market_time::{Clock, kst};
 use serde_json::{Value, json};
@@ -451,6 +451,25 @@ async fn the_matched_date_and_bar_come_from_the_topmost_condition_that_actually_
         }
     }
     assert_eq!(seen, BTreeSet::from(["both", "upper", "lower"]));
+}
+
+#[tokio::test]
+async fn rows_mixing_minute_and_daily_matches_are_ordered_by_matched_day_then_bar_time() {
+    let rig = rig().await;
+    let recent_minute = json!({"kind": "value_range", "period": "5m", "recentBars": 5, "field": "close", "min": 11_500, "max": null});
+    let result = run(&rig, &[recent_minute, value_close("D", 9_800, None)], &[1]).await;
+    let order: Vec<(KstDate, Option<i64>)> = result
+        .rows
+        .iter()
+        .map(|row| {
+            let at = row.matched_at.map(|at| at.0);
+            (at.map_or(row.matched_date.0, |at| KstTime::from_unix(at).kst_date()), at)
+        })
+        .collect();
+    let today = rig.days[TODAY];
+    assert!(order.contains(&(today, None)), "오늘 일봉만 맞은 행이 있어야 한다: {order:?}");
+    assert!(order.iter().any(|&(day, at)| day < today && at.is_some()), "지난 분봉에 맞은 행이 있어야 한다: {order:?}");
+    assert!(order.is_sorted_by(|a, b| a >= b), "{order:?}");
 }
 
 #[tokio::test]
