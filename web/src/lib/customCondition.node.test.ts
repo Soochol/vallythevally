@@ -45,10 +45,10 @@ describe("끊긴 조건", () => {
   const messageOf = (condition: CustomCondition, shelf: Shelf) => conditionHold(condition, shelf);
 
   it.each([
-    ["x = close\nsignal = x > program_net", "`program_net`를 쓰는 지표로는 종목을 찾을 수 없습니다. 가격·거래량·거래대금만 쓰는 지표를 고르세요."],
+    ["x = close\nsignal = x > foreign_net", "`foreign_net`를 쓰는 지표로는 종목을 찾을 수 없습니다. 가격·거래량·거래대금·프로그램·고래·VI만 쓰는 지표를 고르세요."],
     ['x = close\nsignal = x > tf("1W", close)', "`tf`를 쓰는 지표로는 종목을 찾을 수 없습니다. 봉 주기는 조건에서 고르세요."],
     ['x = close\nsignal = x > tf("5m", close)', "`tf`를 쓰는 지표로는 종목을 찾을 수 없습니다. 봉 주기는 조건에서 고르세요."],
-    ['x = close\nsignal = x > symbol("000660", close)', "`symbol`을 쓰는 지표로는 종목을 찾을 수 없습니다. 찾는 종목의 가격·거래량·거래대금만 쓰는 지표를 고르세요."],
+    ['x = close\nsignal = x > symbol("000660", close)', "`symbol`을 쓰는 지표로는 종목을 찾을 수 없습니다. 찾는 종목의 가격·거래량·거래대금·프로그램·고래·VI만 쓰는 지표를 고르세요."],
   ])("찾을 수 없는 지표는 서버가 거절하는 까닭 그대로를 알린다", (source, refusal) => {
     const read = script.indicatorVerdict(source, { output: { from: "variable", name: "signal" }, test: { kind: "holds" } }, [], new Float64Array(), 1, null);
     expect(read).toEqual({ kind: "refused", key: null, message: refusal });
@@ -80,10 +80,9 @@ describe("끊긴 조건", () => {
   });
 
   it("일봉에서만 되는 지표를 다른 주기에 두면 그 이유를 보인다", () => {
-    const read = shelfOf(SOURCE).entries[0]!.definition!;
-    const shelf = shelfOf(SOURCE, { definition: { ...read, dayOnly: "`program_net`은 일봉에서만 씁니다." } });
+    const shelf = shelfOf("signal = program_net > 0");
     expect(messageOf(holds("signal"), shelf)).toBeNull();
-    expect(messageOf({ ...holds("signal"), period: "1m" }, shelf)).toEqual({ kind: "broken", message: "program_net은 일봉에서만 씁니다." });
+    expect(messageOf({ ...holds("signal"), period: "1m" }, shelf)).toEqual({ kind: "broken", message: "program_net를 쓰는 지표로는 일봉에서만 종목을 찾을 수 있습니다. 봉 주기를 일봉으로 고르세요." });
   });
 
   it("조건검색이 못 쓰는 지표는 그 이유를 보인다", () => {

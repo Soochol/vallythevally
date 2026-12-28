@@ -14,7 +14,7 @@ export interface ShelfEntry {
   readonly name: string;
   readonly source: string;
   readonly unsaved?: "saving" | "failed";
-  readonly definition: { readonly choices: readonly ScriptChoice[]; readonly params: readonly ScriptParamSpec[]; readonly unscreenable: string | null; readonly dayOnly?: string | null } | null;
+  readonly definition: { readonly choices: readonly ScriptChoice[]; readonly params: readonly ScriptParamSpec[]; readonly unscreenable: string | null; readonly dayOnly: string | null } | null;
 }
 
 export interface Shelf {
