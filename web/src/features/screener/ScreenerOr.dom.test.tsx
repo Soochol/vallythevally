@@ -13,7 +13,7 @@ import { DEFAULT_SORT, EMPTY_REFETCH_STATUS } from "../../lib/screener";
 import { chartWindows, DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { useScreenerStore } from "../../stores/screener";
 import { useSelectionStore } from "../../stores/selection";
-import { renderWithProviders, stubFetch } from "../../test/domHarness";
+import { errorResponse, renderWithProviders, stubFetch } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { WindowHeadSlotHost } from "../workspace/windowHeadSlot";
 import { preloadSentenceFields } from "./DeferredSentenceFields";
@@ -64,6 +64,8 @@ function setupServer(initial: Screen, found: Partial<ScreenerRow> = {}) {
   let doc: Screens = { revision: 1, screens: [initial] };
   const runBodies: Screen[] = [];
   let historyRuns = 0;
+  let answering: Promise<boolean> = Promise.resolve(true);
+  const answered = async (body: unknown) => ((await answering) ? { body } : errorResponse("합성 실패", { code: "internal", status: 500 }));
   stubFetch(({ method, pathname, json }) => {
     if (pathname === "/api/quotes") return { body: [] };
     if (pathname === "/api/screener/status") return { body: STATUS };
@@ -85,11 +87,11 @@ function setupServer(initial: Screen, found: Partial<ScreenerRow> = {}) {
         excluded: { listedTooShort: 0, historyShort: 0, unconfirmed: 0 },
         rows: [{ ...ROW, matchedDate: "2026-12-18", latestBarDate: "2026-12-18", provisional: false, ...matched, ...found }],
       };
-      return { body: pathname === "/api/screener/live" ? { token: "0000000000000001.0000000000000001", cadence: "closed", nextCheckAt: null, result } : result };
+      return answered(pathname === "/api/screener/live" ? { token: "0000000000000001.0000000000000001", cadence: "closed", nextCheckAt: null, result } : result);
     }
     if (pathname === "/api/screener/history") {
       historyRuns += 1;
-      return { body: historyResult(initial.orWithPrevious?.length ? [0, 2] : undefined) };
+      return answered(historyResult(initial.orWithPrevious?.length ? [0, 2] : undefined));
     }
     if (pathname.startsWith("/api/symbols/")) {
       const code = pathname.slice("/api/symbols/".length);
@@ -97,7 +99,13 @@ function setupServer(initial: Screen, found: Partial<ScreenerRow> = {}) {
     }
     return { body: {} };
   });
-  return { runBodies, historyRuns: () => historyRuns };
+  const hold = () => {
+    let release: (ok: boolean) => void = () => {};
+    answering = new Promise((resolve) => { release = resolve; });
+    return (ok: boolean) => release(ok);
+  };
+  const answer = (ok: boolean) => { answering = Promise.resolve(ok); };
+  return { runBodies, historyRuns: () => historyRuns, hold, answer };
 }
 
 beforeEach(() => {
@@ -156,6 +164,76 @@ test("과거 탭 결과에도 맞은 조건 열이 있고 열 머리가 보인�
 
   expect(screen.getByRole("columnheader", { name: "맞은 조건" }).closest("tr")?.classList.contains("sr-only")).toBe(false);
   expect(marksOf(document.querySelector('tr[data-row-key="005930@2026-11-18"]')!)).toEqual([["1", "true"], ["2", "false"], ["3", "true"]]);
+});
+
+const PAST_ROW = 'tr[data-row-key="005930@2026-11-18"]';
+const matchedColumn = () => screen.queryByRole("columnheader", { name: "맞은 조건" });
+const pressSearch = () => fireEvent.click(screen.getByRole("button", { name: "검색" }));
+
+async function searchPast() {
+  await resultRow();
+  fireEvent.click(screen.getByRole("radio", { name: "과거" }));
+  fireEvent.click(await screen.findByRole("button", { name: "검색" }));
+  await waitFor(() => expect(document.querySelector(PAST_ROW)).toBeTruthy());
+}
+
+async function moveFirstConditionDown() {
+  fireEvent.click(screen.getByRole("button", { name: "조건 3개 편집" }));
+  const dialog = await screen.findByRole("dialog", { name: "조건 편집 창" });
+  fireEvent.click(within(dialog).getByRole("button", { name: "조건 1 메뉴" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "아래로 옮기기" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "닫기" }));
+}
+
+test("과거 탭은 조건 순서를 바꾸면 다시 찾는 동안과 실패한 뒤에 옛 결과의 맞은 조건 번호를 보이지 않는다", async () => {
+  const server = setupServer(EITHER);
+  renderPanel();
+  await searchPast();
+  expect(matchedColumn()).toBeTruthy();
+  await moveFirstConditionDown();
+
+  const release = server.hold();
+  pressSearch();
+  await waitFor(() => expect(server.historyRuns()).toBe(2));
+  expect(document.querySelector(PAST_ROW)).toBeTruthy();
+  expect(matchedColumn()).toBeNull();
+  expect(document.querySelector("[data-matched-conditions]")).toBeNull();
+
+  await act(async () => { release(false); });
+  await screen.findByText(/검색하지 못했습니다/);
+  expect(document.querySelector(PAST_ROW)).toBeTruthy();
+  expect(matchedColumn()).toBeNull();
+  expect(document.querySelector("[data-matched-conditions]")).toBeNull();
+
+  server.answer(true);
+  pressSearch();
+  await waitFor(() => expect(matchedColumn()).toBeTruthy());
+});
+
+test("과거 탭은 조건식이 그대로면 다시 찾지 못해도 맞은 조건 번호를 남긴다", async () => {
+  const server = setupServer(EITHER);
+  renderPanel();
+  await searchPast();
+
+  server.answer(false);
+  pressSearch();
+
+  await screen.findByText(/검색하지 못했습니다/);
+  expect(marksOf(document.querySelector(PAST_ROW)!)).toEqual([["1", "true"], ["2", "false"], ["3", "true"]]);
+});
+
+test("오늘 탭은 조건 순서를 바꾼 뒤 다시 찾지 못해도 옛 결과의 맞은 조건 번호를 보이지 않는다", async () => {
+  const server = setupServer(EITHER);
+  renderPanel();
+  await resultRow();
+  const before = server.runBodies.length;
+
+  server.answer(false);
+  await moveFirstConditionDown();
+
+  await waitFor(() => expect(server.runBodies.length).toBeGreaterThan(before));
+  await screen.findAllByText(/합성 실패/);
+  expect(document.querySelector("[data-matched-conditions]")).toBeNull();
 });
 
 test("묶음만 바꿔도 저장하지 않은 변경이 되고 편집 창을 닫으면 다시 찾는다", async () => {

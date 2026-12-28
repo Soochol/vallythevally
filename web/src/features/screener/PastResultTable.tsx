@@ -8,7 +8,7 @@ import { direction, formatMillionWonCompact, formatPercent, formatPrice } from "
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { EXCLUDE_LABEL, excludedInOrder } from "../../lib/screener";
 import { densitySpec, listRowHeightPx, PAIR_ROW_EXTRA_PX } from "../../persist/density";
-import { type PastRun, pastShownResult } from "../../stores/screener";
+import { type PastRun, pastShownOf, screenKey } from "../../stores/screener";
 import { symbolDragProps } from "../../stores/symbolDrag";
 import { useDensity } from "../../stores/ui";
 import { PenIcon, SpinnerIcon } from "../../ui/icons";
@@ -164,6 +164,7 @@ interface PastResultTableProps {
   readonly screen: Screen;
   readonly result: ScreenerHistoryResult;
   readonly rows: readonly ScreenerHistoryRow[];
+  readonly matchedTotal: number;
   readonly selectedKey: string | null;
   readonly keyboardFocus: PastKeyboardFocusRequest | null;
   readonly onSelect: (row: ScreenerHistoryRow) => void;
@@ -174,6 +175,7 @@ export const PastResultTable = memo(function PastResultTable({
   screen,
   result,
   rows,
+  matchedTotal,
   selectedKey,
   keyboardFocus,
   onSelect,
@@ -185,7 +187,6 @@ export const PastResultTable = memo(function PastResultTable({
   const desktopRowHeight = listRowHeightPx(density) + PAIR_ROW_EXTRA_PX;
   const edgePx = densitySpec(density).winPadXPx;
   const referenceYear = result.to.slice(0, 4);
-  const matchedTotal = matchedConditionTotal(screen);
   const columnCount = matchedTotal > 0 ? COL_COUNT + 1 : COL_COUNT;
   const hasOtherYear = useMemo(
     () => rows.some((row) => row.day.slice(0, 4) !== referenceYear),
@@ -328,6 +329,7 @@ function renderPastBody(
   result: ScreenerHistoryResult | null,
   searching: boolean,
   failed: Extract<PastRun, { kind: "failed" }> | null,
+  matchedTotal: number,
   scroller: RefObject<HTMLDivElement | null>,
 ) {
   if (result) {
@@ -351,6 +353,7 @@ function renderPastBody(
             screen={props.screen}
             result={result}
             rows={props.rows}
+            matchedTotal={matchedTotal}
             selectedKey={props.selectedKey}
             keyboardFocus={props.keyboardFocus}
             onSelect={props.onSelect}
@@ -415,7 +418,9 @@ function renderPastBody(
 
 export function PastResults(props: PastResultsProps) {
   const scroller = useRef<HTMLDivElement>(null);
-  const result = pastShownResult(props.run);
+  const shown = pastShownOf(props.run);
+  const result = shown?.result ?? null;
+  const matchedTotal = shown?.screenKey === screenKey(props.screen) ? matchedConditionTotal(props.screen) : 0;
   const searching = props.run.kind === "running";
   const failed = props.run.kind === "failed" ? props.run : null;
   const skippedExcludes = result?.skippedExcludes ?? [];
@@ -457,7 +462,7 @@ export function PastResults(props: PastResultsProps) {
           <span>{PAST_STATUS_EXCLUDE_NOTE}</span>
         </p>
       )}
-      {renderPastBody(props, result, searching, failed, scroller)}
+      {renderPastBody(props, result, searching, failed, matchedTotal, scroller)}
     </section>
   );
 }
