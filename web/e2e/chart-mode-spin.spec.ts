@@ -100,6 +100,18 @@ async function enterPastView(page: Page, date: string, n = 1): Promise<void> {
   await expect(frame.locator("[data-jump-chip]")).toBeVisible();
 }
 
+async function plateOf(chip: Locator): Promise<{ side: "past" | "live" | "between"; flow: string }> {
+  return chip.evaluate((el) => {
+    const plate = el.querySelector(".chart-jump-plate")!;
+    const box = plate.getBoundingClientRect();
+    const covers = (selector: string) => {
+      const target = el.querySelector(selector)!.getBoundingClientRect();
+      return Math.abs(target.left - box.left) < 1 && Math.abs(target.right - box.right) < 1;
+    };
+    return { side: covers(".chart-jump-past") ? "past" : covers("[data-jump-live]") ? "live" : "between", flow: getComputedStyle(plate, "::after").animationName };
+  });
+}
+
 function seedSingleChart(scenario: Scenario, mode: "dock" | "window", period: "5m" | "D", width = 800): void {
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const chart: LayoutWindow = { id: "cell-0", link: null, kind: "chart", symbol: CODE, venue: "combined", period, chartSettings: SETTINGS };
@@ -189,7 +201,7 @@ test("호가 복기 토글과 주문창 잠금 단추는 탐색 6초·재생 2�
   await expectClockSpin(toggle1, null);
 });
 
-test("과거 보기 칩은 분봉·일봉에서 반시계 6초로 돌고 분봉 복귀 중에만 시계 방향 1.2초로 돈다", async ({ page, scenario }) => {
+test("과거 보기 칩의 고른 면은 과거 쪽에 멈춰 있다가 분봉 복귀 중에만 실시간 쪽에서 빛이 흐른다", async ({ page, scenario }) => {
   seedSingleChart(scenario, "dock", "5m", 1000);
   await openChart(page);
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
@@ -199,10 +211,7 @@ test("과거 보기 칩은 분봉·일봉에서 반시계 6초로 돌고 분봉 
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   const chip = chartFrame(page).locator("[data-jump-chip]");
-  const rewind = chip.locator(".chart-jump-rewind-icon");
-  const sync = chip.locator(".chart-jump-sync-icon");
-  await expect.poll(() => animOf(rewind)).toEqual({ name: "mode-spin-reverse", duration: "6s" });
-  await expect(sync).toHaveCount(0);
+  await expect.poll(() => plateOf(chip)).toEqual({ side: "past", flow: "none" });
 
   const livePage = scenario.market.page({ symbol: CODE, period: "5m" });
   const held = scenario.hold((url) => url.pathname === "/api/bars" && url.searchParams.get("period") === "5m" && !url.searchParams.has("before"));
@@ -211,8 +220,7 @@ test("과거 보기 칩은 분봉·일봉에서 반시계 6초로 돌고 분봉 
 
   await expect(chip).toBeVisible();
   await expect(chip).toHaveAttribute("data-returning", "");
-  await expect.poll(() => animOf(sync)).toEqual({ name: "mode-spin", duration: "1.2s" });
-  await expect.poll(() => animOf(rewind).then((a) => a.name)).toBe("none");
+  await expect.poll(() => plateOf(chip)).toEqual({ side: "live", flow: "chart-jump-progress" });
 
   held.reply({ body: livePage });
   await expect(chip).toHaveCount(0);
@@ -222,10 +230,11 @@ test("과거 보기 칩은 분봉·일봉에서 반시계 6초로 돌고 분봉 
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   await enterPastView(page, targetDate);
-  await expect.poll(() => animOf(rewind)).toEqual({ name: "mode-spin-reverse", duration: "6s" });
+  await expect.poll(() => plateOf(chip)).toEqual({ side: "past", flow: "none" });
 
   await chip.locator("[data-jump-live]").click();
   await expect(chip).toHaveCount(0);
+  await expect(chartFrame(page).locator(".chart-jump-chip")).toHaveCount(0);
 });
 
 test("prefers-reduced-motion: reduce에서는 모든 회전이 멈추고 활성 복기 단추는 눌린 상태와 진한 글자색을 유지한다", async ({ page, scenario }) => {
@@ -251,13 +260,13 @@ test("prefers-reduced-motion: reduce에서는 모든 회전이 멈추고 활성 
   await enterPastView(page, pastDate, 1);
   await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
   const chip = chartFrame(page, 1).locator("[data-jump-chip]");
-  await expect.poll(() => animOf(chip.locator(".chart-jump-rewind-icon")).then((a) => a.name)).toBe("none");
+  await expect.poll(() => plateOf(chip)).toEqual({ side: "past", flow: "none" });
 
   const held = scenario.hold((url) => url.pathname === "/api/bars" && url.searchParams.get("symbol") === CODE && url.searchParams.get("period") === "1m" && !url.searchParams.has("before"));
   await chip.locator("[data-jump-live]").click();
   await held.received;
   await expect(chip).toHaveAttribute("data-returning", "");
-  await expect.poll(() => animOf(chip.locator(".chart-jump-sync-icon")).then((a) => a.name)).toBe("none");
+  await expect.poll(() => plateOf(chip)).toEqual({ side: "live", flow: "none" });
   held.reply({ body: { symbol: CODE, venue: "combined", period: "1m", bars: [], current: null, nextBefore: null, seq: null } });
 });
 
