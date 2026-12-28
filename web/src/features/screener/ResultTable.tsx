@@ -24,6 +24,7 @@ import type { WindowId } from "../../layout/kinds";
 import { addRowToCompare } from "../list/symbolRowMenu";
 import { TableHead } from "../ui/ColHead";
 import { visibleRowRange } from "../order/priceRange";
+import { MATCHED_LABEL, matchedColumnPx, matchedConditionTotal, MatchedConditions } from "./MatchedConditions";
 import { ResultRowMenu, type ResultMenuState } from "./ResultRowMenu";
 import { activeScreenerColumns, isPairRowColumn, matchedColumnSpan, screenerColumnWidth } from "./ScreenerColumnPicker";
 import {
@@ -70,6 +71,7 @@ interface ResultRowProps {
   readonly screen: Screen;
   readonly asOf: ScreenerResult["asOf"];
   readonly activeExtra: readonly ScreenerExtraColumn[];
+  readonly matchedTotal: number;
   readonly showBars: boolean;
   readonly maxes: ColumnMaxes;
   readonly diffKind: RowDiffStatus["kind"];
@@ -91,6 +93,7 @@ const ResultRow = memo(function ResultRow({
   screen,
   asOf,
   activeExtra,
+  matchedTotal,
   showBars,
   maxes,
   diffKind,
@@ -177,7 +180,7 @@ const ResultRow = memo(function ResultRow({
           </td>
         );
       })}
-      <td className={`${CELL_AFTER_FIRST} pr-[var(--win-pad-x)]`}>
+      <td className={`${CELL_AFTER_FIRST} ${matchedTotal === 0 ? "pr-[var(--win-pad-x)]" : ""}`}>
         <PairCell
           align="end"
           top={(
@@ -192,6 +195,11 @@ const ResultRow = memo(function ResultRow({
           )}
         />
       </td>
+      {matchedTotal > 0 && (
+        <td data-cell="matchedConditions" className={`${CELL_AFTER_FIRST} pr-[var(--win-pad-x)] text-right`}>
+          <MatchedConditions total={matchedTotal} matched={row.matchedConditions} />
+        </td>
+      )}
     </tr>
   );
 });
@@ -417,6 +425,7 @@ export const ResultTable = memo(function ResultTable({
   const activeExtra = useMemo(() => (fittedExtra ?? computedExtra).filter((column) => !isPairRowColumn(column)), [fittedExtra, computedExtra]);
   const matched = useMemo(() => matchedColumnSpan(rows, asOf, hasMinuteConditions(screen)), [rows, asOf, screen]);
   const isMinuteResult = matched !== "day";
+  const matchedTotal = matchedConditionTotal(screen);
   const columns = useMemo<readonly { key: ResultSortKey; label: string }[]>(
     () => [
       { key: "name", label: "종목" },
@@ -425,7 +434,7 @@ export const ResultTable = memo(function ResultTable({
     ],
     [activeExtra, isMinuteResult],
   );
-  const cellCount = columns.length + 1;
+  const cellCount = columns.length + (matchedTotal > 0 ? 2 : 1);
   const maxes = useMemo<ColumnMaxes>(() => computeColumnMaxes(rows), [rows]);
 
   const showExitedBar = Boolean(diff && diff.exitedCount > 0 && onPurgeExited);
@@ -466,10 +475,11 @@ export const ResultTable = memo(function ResultTable({
       {activeExtra.map((col) => (
         <col key={col} style={{ width: screenerColumnWidth(col, matched, rowFontPx) + LIST_COLUMN_GAP }} />
       ))}
-      <col style={{ width: LIST_COLUMN_GAP + LIST_PRICE_WIDTH + edgePx }} />
+      <col style={{ width: LIST_COLUMN_GAP + LIST_PRICE_WIDTH + (matchedTotal === 0 ? edgePx : 0) }} />
+      {matchedTotal > 0 && <col style={{ width: LIST_COLUMN_GAP + matchedColumnPx(matchedTotal) + edgePx }} />}
     </colgroup>
     <TableHead className="sticky top-0 z-[var(--z-sticky)]">
-      <tr className={activeExtra.length === 0 ? "sr-only" : undefined}>
+      <tr className={activeExtra.length === 0 && matchedTotal === 0 ? "sr-only" : undefined}>
         <td aria-hidden="true" />
         {columns.map(({ key, label }, index) => (
           <th
@@ -477,11 +487,12 @@ export const ResultTable = memo(function ResultTable({
             scope="col"
             data-align={index === 0 ? "start" : "end"}
             aria-sort={sort.key !== key ? undefined : sort.descending ? "descending" : "ascending"}
-            className={`${CELL_AFTER_FIRST} ${index === columns.length - 1 ? "pr-[var(--win-pad-x)]" : ""}`}
+            className={`${CELL_AFTER_FIRST} ${index === columns.length - 1 && matchedTotal === 0 ? "pr-[var(--win-pad-x)]" : ""}`}
           >
             {label}
           </th>
         ))}
+        {matchedTotal > 0 && <th scope="col" data-align="end" className={`${CELL_AFTER_FIRST} pr-[var(--win-pad-x)]`}>{MATCHED_LABEL}</th>}
       </tr>
       {showExitedBar && diff && onPurgeExited && (
         <tr data-exited-bar className="scr-diff-bar">
@@ -539,6 +550,7 @@ export const ResultTable = memo(function ResultTable({
             screen={screen}
             asOf={asOf}
             activeExtra={activeExtra}
+            matchedTotal={matchedTotal}
             showBars={showBars}
             maxes={maxes}
             diffKind={diffKind}

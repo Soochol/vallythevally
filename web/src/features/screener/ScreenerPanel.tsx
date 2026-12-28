@@ -69,6 +69,7 @@ import { useResultColumns } from "./useResultColumns";
 import { Results, type ScreenerTableSlotProps } from "./ScreenerResults";
 import { NoScreen, StatusErrorBand, UpdateBand, writerNotice, WriterStatus } from "./ScreenerStatusBands";
 import { EditConditionsButton, SentenceEditor } from "./SentenceEditor";
+import { matchedColumnPx, matchedConditionTotal } from "./MatchedConditions";
 import { useCustomContext, useScreenHold } from "./customContext";
 import { useScreenEditing } from "./useScreenEditing";
 import { useNewDataRerun } from "./useNewDataRerun";
@@ -197,7 +198,7 @@ export function ScreenerPanel({
   const result = shownResult(run);
   const [liveSession, setLiveSession] = useState(0);
   const diffScopeKey = useMemo(
-    () => (screen ? `${liveSession}:${screen.id}:${screen.minuteBars ?? "confirmed"}:${JSON.stringify(screen.conditions)}:${screen.markets.join(",")}:${screen.exclude.join(",")}` : null),
+    () => (screen ? `${liveSession}:${screen.id}:${screen.minuteBars ?? "confirmed"}:${JSON.stringify(screen.conditions)}:${screen.markets.join(",")}:${screen.exclude.join(",")}:${screen.orWithPrevious?.join(",") ?? ""}` : null),
     [liveSession, screen],
   );
   const diffInputRows = result && !(result.rows.length === 0 && result.missingSummary > 0) ? result.rows : null;
@@ -378,7 +379,7 @@ export function ScreenerPanel({
   const panelItems: MenuItem[] = viewItems.length > 0 ? [{ kind: "separator" }, ...viewItems] : [];
   const pairRows = surface?.renderTable === undefined;
   const matched = useMemo(() => (result ? matchedColumnSpan(rows, result.asOf, minute) : "day"), [result, rows, minute]);
-  const columns = useResultColumns(panel, screen?.conditions ?? NO_CONDITIONS, { fitToWidth: surface ? surface.fitColumns : true, pairRows, matched });
+  const columns = useResultColumns(panel, screen?.conditions ?? NO_CONDITIONS, { fitToWidth: surface ? surface.fitColumns : true, pairRows, matched, conditionColumnPx: screen ? matchedColumnPx(matchedConditionTotal(screen)) : 0 });
   const setSort = useScreenerStore((s) => s.setSort);
   const minuteResult = result?.minuteBasis !== undefined || minute;
   const summary = isPast

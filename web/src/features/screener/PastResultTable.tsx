@@ -26,6 +26,7 @@ import {
 import { SymbolMark } from "../list/SymbolMark";
 import { visibleRowRange } from "../order/priceRange";
 import { TableHead } from "../ui/ColHead";
+import { MATCHED_LABEL, matchedColumnPx, matchedConditionTotal, MatchedConditions } from "./MatchedConditions";
 import { OverlayScrollbar } from "../ui/OverlayScrollbar";
 import { HoldPanel, holdReplacesResult, RetryButton, StatePanel } from "./ScreenerStatusBands";
 import {
@@ -79,6 +80,7 @@ interface PastResultRowProps {
   readonly active: boolean;
   readonly desktop: boolean;
   readonly referenceYear: string;
+  readonly matchedTotal: number;
   readonly onSelect: (row: ScreenerHistoryRow) => void;
 }
 
@@ -88,6 +90,7 @@ const PastResultRow = memo(function PastResultRow({
   active,
   desktop,
   referenceYear,
+  matchedTotal,
   onSelect,
 }: PastResultRowProps) {
   const rowKey = pastRowKey(row);
@@ -130,7 +133,7 @@ const PastResultRow = memo(function PastResultRow({
       <td data-cell="day" title={row.day} className={`${CELL_AFTER_FIRST} truncate text-right text-row text-text-3`}>
         {shortDay}
       </td>
-      <td className={`${CELL_AFTER_FIRST} pr-[var(--win-pad-x)]`}>
+      <td className={`${CELL_AFTER_FIRST} ${matchedTotal === 0 ? "pr-[var(--win-pad-x)]" : ""}`}>
         <PairCell
           align="end"
           top={(
@@ -147,6 +150,11 @@ const PastResultRow = memo(function PastResultRow({
           )}
         />
       </td>
+      {matchedTotal > 0 && (
+        <td data-cell="matchedConditions" className={`${CELL_AFTER_FIRST} pr-[var(--win-pad-x)] text-right`}>
+          <MatchedConditions total={matchedTotal} matched={row.matchedConditions} />
+        </td>
+      )}
     </tr>
   );
 });
@@ -177,6 +185,8 @@ export const PastResultTable = memo(function PastResultTable({
   const desktopRowHeight = listRowHeightPx(density) + PAIR_ROW_EXTRA_PX;
   const edgePx = densitySpec(density).winPadXPx;
   const referenceYear = result.to.slice(0, 4);
+  const matchedTotal = matchedConditionTotal(screen);
+  const columnCount = matchedTotal > 0 ? COL_COUNT + 1 : COL_COUNT;
   const hasOtherYear = useMemo(
     () => rows.some((row) => row.day.slice(0, 4) !== referenceYear),
     [rows, referenceYear],
@@ -264,18 +274,20 @@ export const PastResultTable = memo(function PastResultTable({
         <col style={{ width: edgePx + LIST_MARK_WIDTH }} />
         <col />
         <col style={{ width: dayColumnWidth + LIST_COLUMN_GAP }} />
-        <col style={{ width: LIST_COLUMN_GAP + LIST_PRICE_WIDTH + edgePx }} />
+        <col style={{ width: LIST_COLUMN_GAP + LIST_PRICE_WIDTH + (matchedTotal === 0 ? edgePx : 0) }} />
+        {matchedTotal > 0 && <col style={{ width: LIST_COLUMN_GAP + matchedColumnPx(matchedTotal) + edgePx }} />}
       </colgroup>
       <TableHead className="sticky top-0 z-[var(--z-sticky)]">
-        <tr className="sr-only">
+        <tr className={matchedTotal === 0 ? "sr-only" : undefined}>
           <td aria-hidden="true" />
           <th scope="col" data-align="start" className={CELL_AFTER_FIRST}>종목</th>
           <th scope="col" data-align="end" className={CELL_AFTER_FIRST}>매칭일</th>
-          <th scope="col" data-align="end" className={`${CELL_AFTER_FIRST} pr-[var(--win-pad-x)]`}>종가</th>
+          <th scope="col" data-align="end" className={`${CELL_AFTER_FIRST} ${matchedTotal === 0 ? "pr-[var(--win-pad-x)]" : ""}`}>종가</th>
+          {matchedTotal > 0 && <th scope="col" data-align="end" className={`${CELL_AFTER_FIRST} pr-[var(--win-pad-x)]`}>{MATCHED_LABEL}</th>}
         </tr>
       </TableHead>
       <tbody>
-        {slice.topSpacerHeight > 0 && <tr aria-hidden="true" style={{ height: slice.topSpacerHeight }}><td colSpan={COL_COUNT} className="p-0" /></tr>}
+        {slice.topSpacerHeight > 0 && <tr aria-hidden="true" style={{ height: slice.topSpacerHeight }}><td colSpan={columnCount} className="p-0" /></tr>}
         {visibleRows.map((row) => {
           const key = pastRowKey(row);
           return (
@@ -286,11 +298,12 @@ export const PastResultTable = memo(function PastResultTable({
               active={selectedKey !== null && key === selectedKey}
               desktop={desktop}
               referenceYear={referenceYear}
+              matchedTotal={matchedTotal}
               onSelect={onSelect}
             />
           );
         })}
-        {slice.bottomSpacerHeight > 0 && <tr aria-hidden="true" style={{ height: slice.bottomSpacerHeight }}><td colSpan={COL_COUNT} className="p-0" /></tr>}
+        {slice.bottomSpacerHeight > 0 && <tr aria-hidden="true" style={{ height: slice.bottomSpacerHeight }}><td colSpan={columnCount} className="p-0" /></tr>}
       </tbody>
     </table>
   );
@@ -325,7 +338,7 @@ function renderPastBody(
             title="결과 없음"
             action={<button type="button" className="btn btn-sm phone:h-11" onClick={props.onEdit}><PenIcon size={14} />조건식 고치기</button>}
           >
-            {result.from} ~ {result.to} 기간에 조건을 모두 만족한 종목이 없습니다.
+            {result.from} ~ {result.to} 기간에 {matchedConditionTotal(props.screen) > 0 ? "조건에 맞는" : "조건을 모두 만족한"} 종목이 없습니다.
           </StatePanel>
         </div>
       );

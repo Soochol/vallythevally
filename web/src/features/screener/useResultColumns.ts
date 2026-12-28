@@ -11,9 +11,10 @@ export interface ResultColumnLayout {
   readonly fitToWidth: boolean;
   readonly pairRows: boolean;
   readonly matched: MatchedColumnSpan;
+  readonly conditionColumnPx: number;
 }
 
-export function useResultColumns(panel: RefObject<HTMLElement | null>, conditions: readonly Condition[], { fitToWidth, pairRows, matched }: ResultColumnLayout): Fitted<ScreenerExtraColumn> {
+export function useResultColumns(panel: RefObject<HTMLElement | null>, conditions: readonly Condition[], { fitToWidth, pairRows, matched, conditionColumnPx }: ResultColumnLayout): Fitted<ScreenerExtraColumn> {
   const extraColumns = useScreenerStore((s) => s.extraColumns);
   const hiddenAutoColumns = useScreenerStore((s) => s.hiddenAutoColumns);
   const chosen = useMemo(
@@ -22,8 +23,8 @@ export function useResultColumns(panel: RefObject<HTMLElement | null>, condition
   );
   const { winPadXPx: edgePx, rowFontPx } = densitySpec(useDensity());
   const fit = useCallback(
-    (columns: readonly ScreenerExtraColumn[], width: number) => (fitToWidth ? fitScreenerColumns(columns, width, { edgePx, rowFontPx, matched }) : columns),
-    [edgePx, rowFontPx, matched, fitToWidth],
+    (columns: readonly ScreenerExtraColumn[], width: number) => (fitToWidth ? fitScreenerColumns(columns, width, { edgePx, rowFontPx, matched, conditionColumnPx }) : columns),
+    [edgePx, rowFontPx, matched, conditionColumnPx, fitToWidth],
   );
   return useFitted(panel, chosen, fit);
 }
