@@ -168,8 +168,8 @@ export function ExitPicture({ exits, sells, kept, holdAt, absent, columns, stale
       <div ref={frame} className="bt-exit-frame">
         <div className="bt-exit-picture" style={{ width, height: HEIGHT }}>
           <svg width={width} height={HEIGHT} aria-hidden="true">
-            {drawn("take_profit") && <rect className="bt-exit-gain" x={scale.left} y={takeY} width={zoneEnd - scale.left} height={scale.mid - takeY} />}
-            {drawn("stop_loss") && <rect className="bt-exit-loss" x={scale.left} y={scale.mid} width={zoneEnd - scale.left} height={stopY - scale.mid} />}
+            {exits.take_profit && <rect className="bt-exit-gain" x={scale.left} y={takeY} width={zoneEnd - scale.left} height={scale.mid - takeY} />}
+            {exits.stop_loss && <rect className="bt-exit-loss" x={scale.left} y={scale.mid} width={zoneEnd - scale.left} height={stopY - scale.mid} />}
             <path className="bt-exit-zero" d={`M${scale.left} ${scale.mid}H${lineEnd}`} />
             <g data-stale={stale ? "" : undefined}>
               <path className="bt-exit-dots" data-dir="up" d={dotPath(gains, scale)} />
