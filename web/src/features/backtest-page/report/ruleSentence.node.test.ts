@@ -269,7 +269,7 @@ test("블록 안의 매수는 블록 조건을 빠뜨리지 않게 요약 줄을
 });
 
 test("읽을 수 없는 청산이 있으면 넣자고 하지 않고 요약을 남긴다", () => {
-  const board = read('strategy("a")\nbuy(when=close > sma(close, 20))\nstop_loss(+8)\n');
+  const board = read('strategy("a")\nbuy(when=close > sma(close, 20))\nstop_loss(4 + 4)\n');
   expect(board.absent).not.toContain("stop_loss");
   expect(board.exits.stop_loss).toBeUndefined();
   expect(board.kept.map((line) => line.head)).toEqual(["손절"]);

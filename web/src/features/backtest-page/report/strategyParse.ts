@@ -20,6 +20,12 @@ export type Expr = Span & { outer?: Span } & (
 
 export const outerOf = (expr: Expr): Span => expr.outer ?? expr;
 
+export function childrenOf(expr: Expr): Expr[] {
+  if (expr.kind === "call") return [...expr.args, ...Object.values(expr.named)];
+  if (expr.kind === "not") return [expr.operand];
+  return expr.kind === "binary" || expr.kind === "compare" || expr.kind === "logic" ? [expr.left, expr.right] : [];
+}
+
 export type Statement = { line: number; endLine: number } & (
   | { kind: "assign"; name: string; value: Expr }
   | { kind: "unpack"; names: string[]; values: Expr[] }
@@ -34,20 +40,18 @@ interface Token extends Span {
   text: string;
 }
 
-const TOKEN = new RegExp(String.raw`[ \t\r\n]+|#[^\n]*|((?:\d[\d_]*(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)|(` + NAME_PATTERN + String.raw`)|("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')|(\*\*|\/\/|<=|>=|==|!=|\+=|-=|\*=|\/=|[+\-*/%<>=(),:\[\]])`, "y");
+const TOKEN = new RegExp(String.raw`[ \t\r\n]+|#[^\n]*|((?:\d[\d_]*(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)|(` + NAME_PATTERN + String.raw`)|("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')|(\*\*|\/\/|<=|>=|==|!=|\+=|-=|\*=|\/=|[+\-*/%<>=(),:\[\]]|[^])`, "y");
 const BLOCK_HEAD = /^(if|for|while|elif|else)\b/;
 const BRANCH_HEAD = /^(elif|else)\b/;
 const DEF_NAME = new RegExp(String.raw`^def\s+(` + NAME_PATTERN + `)`);
-const DEF_LINE = new RegExp(String.raw`^def\s+(` + NAME_PATTERN + String.raw`)\s*\(([^()=]*)\)\s*:\s*(?:#.*)?$`);
+const DEF_LINE = new RegExp(String.raw`^def\s+(` + NAME_PATTERN + String.raw`)\s*\(([^()=]*)\)\s*:\s*(?:#[^\n]*)?$`);
 
-function lex(source: string, from: number, to: number): Token[] | null {
+function lex(source: string, from: number, to: number): Token[] {
   const tokens: Token[] = [];
   TOKEN.lastIndex = from;
   while (TOKEN.lastIndex < to) {
     const start = TOKEN.lastIndex;
-    const match = TOKEN.exec(source);
-    if (!match) return null;
-    const [text, number, name, string, operator] = match;
+    const [text, number, name, string, operator] = TOKEN.exec(source)!;
     const kind = number ? "number" : name ? "name" : string ? "string" : operator ? "operator" : null;
     if (kind) tokens.push({ kind, text: kind === "name" ? text.normalize("NFC") : text, start, end: start + text.length });
   }
@@ -57,6 +61,8 @@ function lex(source: string, from: number, to: number): Token[] | null {
 class Unreadable extends Error {}
 
 const COMPARISON = /^(<|>|<=|>=|==|!=)$/;
+const STOPS = new Set(["and", "or", "if", "else", ",", ")", "]"]);
+const DEPTH: Record<string, number> = { "(": 1, "[": 1, "{": 1, ")": -1, "]": -1, "}": -1 };
 
 function reader(tokens: Token[]) {
   let at = 0;
@@ -78,6 +84,20 @@ function reader(tokens: Token[]) {
   };
   const join = (left: Expr, right: Expr) => ({ start: outerOf(left).start, end: outerOf(right).end });
 
+  const recovered = (read: () => Expr): Expr => {
+    const from = at;
+    try {
+      const value = read();
+      if (at === tokens.length || STOPS.has(peek()!)) return value;
+    } catch (error) {
+      if (!(error instanceof Unreadable)) throw error;
+    }
+    at = from;
+    for (let depth = 0; at < tokens.length && (depth > 0 || !STOPS.has(peek()!)); at += 1) depth += DEPTH[peek()!] ?? 0;
+    if (at === from) throw new Unreadable();
+    return { kind: "opaque", start: tokens[from]!.start, end: tokens[at - 1]!.end };
+  };
+
   const expression = (): Expr => {
     const value = or();
     if (!eat("if")) return value;
@@ -96,9 +116,9 @@ function reader(tokens: Token[]) {
     return left;
   };
   const and = (): Expr => {
-    let left = not();
+    let left = recovered(not);
     while (eat("and")) {
-      const right = not();
+      const right = recovered(not);
       left = { kind: "logic", op: "and", left, right, ...join(left, right) };
     }
     return left;
@@ -134,6 +154,11 @@ function reader(tokens: Token[]) {
   };
   const unary = (): Expr => {
     const start = tokens[at]?.start ?? 0;
+    if (eat("+")) {
+      const operand = unary();
+      const end = outerOf(operand).end;
+      return operand.kind === "number" ? { kind: "number", value: operand.value, start, end } : { ...operand, outer: { start, end } };
+    }
     if (!eat("-")) return primary();
     const operand = unary();
     const end = outerOf(operand).end;
@@ -142,14 +167,35 @@ function reader(tokens: Token[]) {
   };
   const product = binary(unary, ["*", "/", "%", "//", "**"]);
   const sum = binary(product, ["+", "-"]);
+  const argumentList = () => {
+    const args: Expr[] = [];
+    const named: Record<string, Expr> = {};
+    while (peek() !== ")") {
+      if (tokens[at]?.kind === "name" && peek(1) === "=") {
+        const key = take().text;
+        at += 1;
+        named[key] = recovered(expression);
+      } else args.push(recovered(expression));
+      if (!eat(",")) break;
+    }
+    return { args, named, close: need(")") };
+  };
   const primary = (): Expr => {
     let value = atom();
-    while (eat("[")) {
-      const index = expression();
-      const close = need("]");
-      value = { kind: "call", name: "shift", args: [value, index], named: {}, start: outerOf(value).start, end: close.end };
+    for (;;) {
+      const start = outerOf(value).start;
+      if (eat("[")) {
+        const index = expression();
+        const close = need("]");
+        value = { kind: "call", name: "shift", args: [value, index], named: {}, start, end: close.end };
+      } else if (peek() === "." && peek(1) === "shift" && peek(2) === "(") {
+        at += 3;
+        const { args, named, close } = argumentList();
+        const count = args[0] ?? named.n;
+        if (!count) throw new Unreadable();
+        value = { kind: "call", name: "shift", args: [value, count], named: {}, start, end: close.end };
+      } else return value;
     }
-    return value;
   };
   const atom = (): Expr => {
     const token = take();
@@ -163,17 +209,7 @@ function reader(tokens: Token[]) {
     }
     if (token.kind !== "name") throw new Unreadable();
     if (!eat("(")) return { kind: "name", name: token.text, ...span };
-    const args: Expr[] = [];
-    const named: Record<string, Expr> = {};
-    while (peek() !== ")") {
-      if (tokens[at]?.kind === "name" && peek(1) === "=") {
-        const key = take().text;
-        at += 1;
-        named[key] = expression();
-      } else args.push(expression());
-      if (!eat(",")) break;
-    }
-    const close = need(")");
+    const { args, named, close } = argumentList();
     return { kind: "call", name: token.text, args, named, start: token.start, end: close.end };
   };
   return { expression, eat, need, take, peek, done: () => at === tokens.length };
@@ -192,7 +228,7 @@ function chunksOf(source: string): Chunk[] | null {
   let line = 0;
   for (const text of source.split("\n")) {
     line += 1;
-    const code = text.replace(/("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')|#.*$/g, (_, quoted: string | undefined) => (quoted ? "_" : ""));
+    const code = text.replace(/("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')|#[^\n]*/g, (_, quoted: string | undefined) => (quoted ? "_" : ""));
     if (code.trim() !== "") {
       if (depth > 0) {
         chunks.at(-1)!.end = offset + text.length;
@@ -244,7 +280,6 @@ function unreadableOf(source: string, first: Chunk, last: Chunk): Statement {
 function statementOf(source: string, chunk: Chunk): Statement {
   const tokens = lex(source, chunk.start, chunk.end);
   const unreadable = unreadableOf(source, chunk, chunk);
-  if (!tokens) return unreadable;
   const read = reader(tokens);
   const at = { line: chunk.line, endLine: chunk.endLine };
   try {

@@ -59,3 +59,23 @@ test("읽지 못하는 def는 그 이름만 몸이 없는 정의가 된다", () 
 test("괄호 짝이 맞지 않으면 읽지 않는다", () => {
   expect(parseStrategy("buy(when=close > open\n")).toBeNull();
 });
+
+test.each(["x = a ~ b", "x = a b", "x = lambda y: y"])("모르는 꼴은 그 식만 불투명해진다: %s", (source) => {
+  expect(only(source).kind).toBe("opaque");
+});
+
+test("모르는 꼴은 and의 한쪽이나 호출 인수 하나만 가리고 나머지는 읽는다", () => {
+  const [statement] = parseStrategy("buy(when=close > open and (a ~ b) and volume @ 2, rank=roc(close, 60), max_positions=3, size=x ? y, at=\"close\")\n")!;
+  if (statement?.kind !== "call") throw new Error(statement?.kind);
+  const { named } = statement.call;
+  const when = named.when!;
+  expect(when.kind === "logic" && [when.left.kind === "logic" && [when.left.left.kind, when.left.right.kind], when.right.kind]).toEqual([["compare", "opaque"], "opaque"]);
+  expect([named.rank!.kind, named.max_positions!.kind, named.size!.kind, named.at!.kind]).toEqual(["call", "number", "opaque", "string"]);
+});
+
+test(".shift와 단항 +를 읽는다", () => {
+  expect(only("x = highest(high, 60).shift(1)")).toMatchObject({ kind: "call", name: "shift", args: [{ kind: "call", name: "highest" }, { kind: "number", value: 1 }] });
+  expect(only("x = close.shift(n=2)")).toMatchObject({ kind: "call", name: "shift", args: [{ kind: "name" }, { kind: "number", value: 2 }] });
+  expect(only("x = +3")).toMatchObject({ kind: "number", value: 3 });
+  expect(only("x = +close")).toMatchObject({ kind: "name", name: "close" });
+});
