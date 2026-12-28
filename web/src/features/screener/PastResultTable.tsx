@@ -28,6 +28,7 @@ import { visibleRowRange } from "../order/priceRange";
 import { TableHead } from "../ui/ColHead";
 import { MATCHED_LABEL, matchedColumnPx, matchedConditionTotal, MatchedConditions } from "./MatchedConditions";
 import { OverlayScrollbar } from "../ui/OverlayScrollbar";
+import { screenerBaseWidth } from "./ScreenerColumnPicker";
 import { HoldPanel, holdReplacesResult, RetryButton, StatePanel } from "./ScreenerStatusBands";
 import {
   PAST_STATUS_EXCLUDE_NOTE,
@@ -81,6 +82,7 @@ interface PastResultRowProps {
   readonly desktop: boolean;
   readonly referenceYear: string;
   readonly matchedTotal: number;
+  readonly dayInName: boolean;
   readonly onSelect: (row: ScreenerHistoryRow) => void;
 }
 
@@ -91,6 +93,7 @@ const PastResultRow = memo(function PastResultRow({
   desktop,
   referenceYear,
   matchedTotal,
+  dayInName,
   onSelect,
 }: PastResultRowProps) {
   const rowKey = pastRowKey(row);
@@ -123,16 +126,23 @@ const PastResultRow = memo(function PastResultRow({
               </span>
             </button>
           )}
-          bottom={(
+          bottom={dayInName ? (
+            <span data-cell="day" title={row.day} className="flex-none">
+              <span className="sr-only">매칭일 </span>
+              {shortDay === row.day ? row.day.slice(2) : shortDay}
+            </span>
+          ) : (
             <span data-cell="tradedMillionWon">
               {row.tradedMillionWon === undefined ? "—" : formatMillionWonCompact(row.tradedMillionWon)}
             </span>
           )}
         />
       </td>
-      <td data-cell="day" title={row.day} className={`${CELL_AFTER_FIRST} truncate text-right text-row text-text-3`}>
-        {shortDay}
-      </td>
+      {!dayInName && (
+        <td data-cell="day" title={row.day} className={`${CELL_AFTER_FIRST} truncate text-right text-row text-text-3`}>
+          {shortDay}
+        </td>
+      )}
       <td className={`${CELL_AFTER_FIRST} ${matchedTotal === 0 ? "pr-[var(--win-pad-x)]" : ""}`}>
         <PairCell
           align="end"
@@ -187,7 +197,6 @@ export const PastResultTable = memo(function PastResultTable({
   const desktopRowHeight = listRowHeightPx(density) + PAIR_ROW_EXTRA_PX;
   const edgePx = densitySpec(density).winPadXPx;
   const referenceYear = result.to.slice(0, 4);
-  const columnCount = matchedTotal > 0 ? COL_COUNT + 1 : COL_COUNT;
   const hasOtherYear = useMemo(
     () => rows.some((row) => row.day.slice(0, 4) !== referenceYear),
     [rows, referenceYear],
@@ -198,7 +207,10 @@ export const PastResultTable = memo(function PastResultTable({
     top: 0,
     height: FIRST_PAINT_HEIGHT,
     rowHeight: desktop ? desktopRowHeight : PHONE_ROW_HEIGHT,
+    width: 0,
   }));
+  const dayInName = matchedTotal > 0 && viewport.width > 0 && viewport.width < screenerBaseWidth(edgePx, matchedColumnPx(matchedTotal)) + dayColumnWidth + LIST_COLUMN_GAP;
+  const columnCount = COL_COUNT + (matchedTotal > 0 ? 1 : 0) - (dayInName ? 1 : 0);
 
   const resolveScroller = useCallback((): HTMLElement | null => {
     return table.current?.closest<HTMLElement>("[data-screener-scroll]") ?? null;
@@ -214,7 +226,8 @@ export const PastResultTable = memo(function PastResultTable({
     }
     const top = Math.floor(Math.max(0, scroller.scrollTop) / rowHeight) * rowHeight;
     const height = scroller.clientHeight > 0 ? scroller.clientHeight : FIRST_PAINT_HEIGHT;
-    setViewport((prev) => (prev.top === top && prev.height === height && prev.rowHeight === rowHeight ? prev : { top, height, rowHeight }));
+    const width = scroller.clientWidth;
+    setViewport((prev) => (prev.top === top && prev.height === height && prev.rowHeight === rowHeight && prev.width === width ? prev : { top, height, rowHeight, width }));
   }, [desktop, desktopRowHeight, resolveScroller]);
 
   useLayoutEffect(() => {
@@ -274,7 +287,7 @@ export const PastResultTable = memo(function PastResultTable({
       <colgroup>
         <col style={{ width: edgePx + LIST_MARK_WIDTH }} />
         <col />
-        <col style={{ width: dayColumnWidth + LIST_COLUMN_GAP }} />
+        {!dayInName && <col style={{ width: dayColumnWidth + LIST_COLUMN_GAP }} />}
         <col style={{ width: LIST_COLUMN_GAP + LIST_PRICE_WIDTH + (matchedTotal === 0 ? edgePx : 0) }} />
         {matchedTotal > 0 && <col style={{ width: LIST_COLUMN_GAP + matchedColumnPx(matchedTotal) + edgePx }} />}
       </colgroup>
@@ -282,7 +295,7 @@ export const PastResultTable = memo(function PastResultTable({
         <tr className={matchedTotal === 0 ? "sr-only" : undefined}>
           <td aria-hidden="true" />
           <th scope="col" data-align="start" className={CELL_AFTER_FIRST}>종목</th>
-          <th scope="col" data-align="end" className={CELL_AFTER_FIRST}>매칭일</th>
+          {!dayInName && <th scope="col" data-align="end" className={CELL_AFTER_FIRST}>매칭일</th>}
           <th scope="col" data-align="end" className={`${CELL_AFTER_FIRST} ${matchedTotal === 0 ? "pr-[var(--win-pad-x)]" : ""}`}>종가</th>
           {matchedTotal > 0 && <th scope="col" data-align="end" className={`${CELL_AFTER_FIRST} pr-[var(--win-pad-x)]`}>{MATCHED_LABEL}</th>}
         </tr>
@@ -300,6 +313,7 @@ export const PastResultTable = memo(function PastResultTable({
               desktop={desktop}
               referenceYear={referenceYear}
               matchedTotal={matchedTotal}
+              dayInName={dayInName}
               onSelect={onSelect}
             />
           );

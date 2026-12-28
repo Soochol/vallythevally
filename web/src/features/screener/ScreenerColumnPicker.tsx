@@ -57,9 +57,12 @@ export interface ScreenerFitMetrics {
   readonly conditionColumnPx?: number;
 }
 
+export const screenerBaseWidth = (edgePx: number, conditionColumnPx: number): number =>
+  edgePx * 2 + LIST_MARK_WIDTH + LIST_COLUMN_GAP + SCREENER_NAME_MIN + LIST_COLUMN_GAP + LIST_PRICE_WIDTH + (conditionColumnPx > 0 ? conditionColumnPx + LIST_COLUMN_GAP : 0);
+
 export function fitScreenerColumns(chosen: readonly ScreenerExtraColumn[], width: number, { edgePx, rowFontPx, matched, conditionColumnPx = 0 }: ScreenerFitMetrics): readonly ScreenerExtraColumn[] {
   if (width <= 0) return chosen;
-  const baseWidth = edgePx * 2 + LIST_MARK_WIDTH + LIST_COLUMN_GAP + SCREENER_NAME_MIN + LIST_COLUMN_GAP + LIST_PRICE_WIDTH + (conditionColumnPx > 0 ? conditionColumnPx + LIST_COLUMN_GAP : 0);
+  const baseWidth = screenerBaseWidth(edgePx, conditionColumnPx);
   const extraWidth = (kept: readonly ScreenerExtraColumn[]) => kept.reduce((sum, column) => sum + screenerColumnWidth(column, matched, rowFontPx) + LIST_COLUMN_GAP, 0);
   return fitByPriority(chosen, { keepOrder: SCREENER_EXTRA_COLUMNS, fits: (kept) => baseWidth + extraWidth(kept) <= width });
 }

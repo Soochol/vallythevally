@@ -161,6 +161,71 @@ test("과거 탭 결과에도 맞은 조건 열이 보인다", async ({ scenario
   await shot(page, testInfo, "past-results");
 });
 
+const PAST_ROWS = [
+  { symbol: "110030", name: "가상신고가", day: "2026-10-02", close: 71_000, changeRate: 3.5, tradedMillionWon: 85_000, matchedConditions: [0, 1] },
+  { symbol: "110050", name: "가상돌파", day: "2025-12-02", close: 1_245_000, changeRate: -12.34, tradedMillionWon: 21_000, matchedConditions: [1] },
+];
+const TEN = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
+
+async function searchPastAt(page: Page, screener: ScreenerScenario, width: number) {
+  screener.showStatus(readyStatus());
+  screener.showHistory(defaultHistoryResult(PAST_ROWS));
+  await page.goto("/chart");
+  await openScreener(page);
+  await page.getByRole("radiogroup", { name: "스크리너 기준" }).getByRole("radio", { name: "과거" }).click();
+  await panel(page).locator("xpath=ancestor::*[@data-canvas-window]").evaluate((frame, px) => {
+    frame.style.left = "0px";
+    frame.style.width = `${px}px`;
+  }, width);
+  await panel(page).getByRole("button", { name: "검색", exact: true }).click();
+  await expect(results(page).locator("tbody tr[data-row-key]")).toHaveCount(PAST_ROWS.length);
+}
+
+const pastLayout = (page: Page) =>
+  results(page).locator("table").evaluate((table) => {
+    const scroller = table.parentElement!;
+    const cells = [...table.querySelectorAll("tbody tr[data-row-key] > td")];
+    const names = [...table.querySelectorAll("tbody tr[data-row-key] b")];
+    return {
+      panel: scroller.clientWidth,
+      table: Math.round(table.getBoundingClientRect().width),
+      narrowestName: Math.min(...names.map((name) => Math.round(name.getBoundingClientRect().width))),
+      cellsOutside: cells.filter((cell) => cell.getBoundingClientRect().right > scroller.getBoundingClientRect().right + 0.5).length,
+    };
+  });
+
+for (const count of [2, 10]) {
+  for (const width of [280, 320]) {
+    test(`과거 탭 ${width}px에서 조건 ${count}개짜리 또는 조건식도 이름이 보이고 표가 창을 넘지 않는다`, async ({ scenario, screener, page }, testInfo) => {
+      const ns = TEN.slice(0, count);
+      seed(scenario, screenOf(ns, ns.slice(1).map((_, i) => i + 1)));
+      await searchPastAt(page, screener, width);
+
+      const layout = await pastLayout(page);
+      await panel(page).screenshot({ path: testInfo.outputPath(`past-${count}-${width}.png`) });
+      expect(layout.narrowestName, JSON.stringify(layout)).toBeGreaterThanOrEqual(32);
+      expect(layout.table, JSON.stringify(layout)).toBeLessThanOrEqual(layout.panel);
+      expect(layout.cellsOutside, JSON.stringify(layout)).toBe(0);
+      const dated = results(page).locator('tbody tr[data-row-key] [data-cell="day"]');
+      await expect(dated).toHaveText([/10-02$/, /12-02$/]);
+      const fit = await dated.evaluateAll((cells) => cells.map((cell) => ({
+        cut: cell.scrollWidth - cell.clientWidth,
+        clear: cell.closest("tr")!.querySelector("[data-direction]")!.getBoundingClientRect().left - cell.getBoundingClientRect().right,
+      })));
+      expect(fit.map((day) => day.cut), JSON.stringify(fit)).toEqual([0, 0]);
+      expect(Math.min(...fit.map((day) => day.clear)), JSON.stringify(fit)).toBeGreaterThanOrEqual(4);
+    });
+  }
+}
+
+test("과거 탭의 넓은 창과 또는 없는 조건식은 매칭일 열과 거래대금을 그대로 둔다", async ({ scenario, screener, page }) => {
+  seed(scenario, screenOf([20, 60]));
+  await searchPastAt(page, screener, 280);
+
+  await expect(results(page).getByRole("columnheader", { name: "매칭일" })).toHaveCount(1);
+  await expect(results(page).locator('tbody tr[data-row-key] [data-cell="tradedMillionWon"]')).toHaveCount(PAST_ROWS.length);
+});
+
 test.describe("휴대폰", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
