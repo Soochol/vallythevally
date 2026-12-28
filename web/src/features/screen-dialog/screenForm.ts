@@ -71,7 +71,7 @@ export type KindFields =
   | { kind: "quote_wall"; side: QuoteWallSide; basis: QuoteWallBasis; test: QuoteWallTest; minWallEnabled: boolean; minWallEok: string }
   | { kind: "quote_totals"; mode: QuoteTotalsMode; minRatioEnabled: boolean; minRatio: string; minTotalEnabled: boolean; minTotalEok: string }
   | { kind: "quote_ratio"; test: "range" | "breakout"; min: string; max: string; value: string; direction: Direction; streakEnabled: boolean; streak: string; minTotalEnabled: boolean; minTotalEok: string }
-  | { kind: "custom_indicator"; indicatorId: string; output: IndicatorOutput; op: "holds" | IndicatorCompare; against: DraftOperand; params: Readonly<Record<string, string>> };
+  | { kind: "custom_indicator"; indicatorId: string; output: IndicatorOutput; op: "holds" | IndicatorCompare; against: DraftOperand; params: Readonly<Record<string, string>>; copiedFrom?: Condition };
 
 export type DraftOperand = { kind: "value"; value: string } | { kind: "output"; output: IndicatorOutput };
 
@@ -293,7 +293,7 @@ function typedNumber(input: string, places: number): number | null {
 const boundText = (bound: Bound, places = 0) => (bound === null ? "" : numberText(bound, places));
 const wonPlaces = (field: BarField) => (field === "traded_value" ? EOK_PLACES : 0);
 
-function fieldsOf(condition: Condition): KindFields {
+export function fieldsOf(condition: Condition): KindFields {
   switch (condition.kind) {
     case "new_high":
     case "new_low":
@@ -409,9 +409,10 @@ function fieldsOf(condition: Condition): KindFields {
       };
     }
     case "custom_indicator": {
-      const { test, indicatorId, output, params = {} } = condition;
+      const { test, indicatorId, output, params = {}, copiedFrom } = condition;
       return {
         ...DEFAULTS.custom_indicator,
+        ...(copiedFrom ? { copiedFrom } : {}),
         indicatorId,
         output,
         ...(test.kind === "compare" ? { op: test.op, against: test.against.kind === "value" ? { kind: "value", value: numberText(test.against.value) } : test.against } : {}),
@@ -429,13 +430,22 @@ const newCondition = (key: number, period: ScreenPeriod): ConditionDraft => ({
   ...(isMinutePeriod(period) ? { n: "60" } : {}),
 });
 
+function lineOf(condition: Condition, key: number, periodWithoutOne: ScreenPeriod): ConditionDraft {
+  const bars = isBarCondition(condition) ? { period: condition.period, recentBars: text(condition.recentBars) } : { period: periodWithoutOne, recentBars: "1" };
+  return { key, ...bars, ...fieldsOf(condition) };
+}
+
+export function copiedLine(line: ConditionDraft, copiedFrom: Condition, indicatorId: string, output: IndicatorOutput): ConditionDraft {
+  const bars = isBarCondition(copiedFrom) ? { period: line.period, recentBars: line.recentBars } : { period: "D" as const, recentBars: "1" };
+  return { ...DEFAULTS.custom_indicator, key: line.key, ...bars, indicatorId, output, copiedFrom };
+}
+
+export const restoredLine = (line: ConditionDraft, copiedFrom: Condition): ConditionDraft => lineOf(copiedFrom, line.key, line.period);
+
 export function draftOf(screen: Screen | null): ScreenDraft {
   if (!screen) return { name: "", conditions: [], markets: [], exclude: [] };
   const conditions: ConditionDraft[] = [];
-  for (const condition of screen.conditions) {
-    const line = isBarCondition(condition) ? { period: condition.period, recentBars: text(condition.recentBars) } : { period: conditions.at(-1)?.period ?? "D", recentBars: "1" };
-    conditions.push({ key: conditions.length, ...line, ...fieldsOf(condition) });
-  }
+  for (const condition of screen.conditions) conditions.push(lineOf(condition, conditions.length, conditions.at(-1)?.period ?? "D"));
   const draft: ScreenDraft = {
     name: screen.name,
     conditions,
@@ -962,7 +972,7 @@ function parseCondition(line: ConditionDraft, custom?: CustomContext): { reader:
       }
       return {
         reader: r,
-        condition: { kind: "custom_indicator", period, recentBars: recentBars(), indicatorId: line.indicatorId, output: line.output, test, ...(Object.keys(params).length > 0 ? { params } : {}) },
+        condition: { kind: "custom_indicator", period, recentBars: recentBars(), indicatorId: line.indicatorId, output: line.output, test, ...(Object.keys(params).length > 0 ? { params } : {}), ...(line.copiedFrom ? { copiedFrom: line.copiedFrom } : {}) },
       };
     }
   }

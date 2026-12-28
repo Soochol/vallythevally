@@ -1,4 +1,5 @@
 import { type DragEvent, type RefObject, useId, useRef, useState } from "react";
+import type { Condition } from "../../api/generated/Condition";
 import type { ScreenPeriod } from "../../api/generated/ScreenPeriod";
 import { partner } from "../../lib/josa";
 import { CUSTOM_MINUTE_NOTE, conditionHold, type CustomContext, pickerChoices, type ShelfEntry } from "../../lib/customCondition";
@@ -6,7 +7,7 @@ import { EXCLUDE_LABEL, isBarKind, isMinuteOnlyKind, isMinutePeriod, MARKET_LABE
 import { blockPlaces, clausesOf, droppedLine, type DropSpot, JOIN_LABEL, type Join } from "../screen-dialog/clauses";
 import { CHOICE_LABEL, CustomParams, errorText, KindFields, NumberBox, Word, type LineUi } from "../screen-dialog/ConditionFields";
 import { FULL_CONDITIONS, groupChoices, pickCondition, searchConditionChoices, type ConditionChoice, type PickTarget } from "../screen-dialog/conditionPick";
-import { checkCondition, draftMinuteBars, duplicateCondition, editCondition, editNumber, excludesIn, hasPivotBreakoutOption, KIND_GROUPS, MARKETS, MAX_CONDITIONS, moveCondition, placeCondition, removeCondition, setJoin, setMinuteBars, toggleExclude, toggleMarket, togglePivotBreakoutOption, kindChoiceOf, type ConditionDraft, type FieldKey, type KindChoice, type ScreenDraft } from "../screen-dialog/screenForm";
+import { checkCondition, draftMinuteBars, duplicateCondition, editCondition, editNumber, excludesIn, hasPivotBreakoutOption, KIND_GROUPS, MARKETS, MAX_CONDITIONS, moveCondition, placeCondition, removeCondition, setJoin, setMinuteBars, toggleExclude, toggleMarket, togglePivotBreakoutOption, fieldsOf, kindChoiceOf, restoredLine, type ConditionDraft, type FieldKey, type KindChoice, type ScreenDraft } from "../screen-dialog/screenForm";
 import { ChevronIcon, CloseIcon, CopyIcon, GripIcon, MoreIcon, PlusIcon } from "../../ui/icons";
 import type { MenuItem } from "../menu/Menu";
 import { Select } from "../menu/Select";
@@ -254,6 +255,7 @@ export function SentenceCondition({ ids, line, index, custom, code, pastBlockRea
         {entry && <button type="button" className="btn btn-sm btn-ghost text-text-3 phone:hidden" aria-label={`${ui.label} 지표 코드 보기`} onClick={() => openCode(entry.id)}>코드 보기</button>}
       </div>
     )}
+    {line.kind === "custom_indicator" && line.copiedFrom && <CopiedFrom label={ui.label} original={line.copiedFrom} onRestore={(original) => onChange(restoredLine(line, original))} />}
     {hold && <p role={hold.kind === "broken" ? "alert" : "status"} className={`mt-1 text-xs ${hold.kind === "broken" ? "text-danger" : "text-text-3"}`}>{hold.message}</p>}
     {line.kind === "custom_indicator" && minutePeriod !== null && <p className="mt-1 text-xs text-text-3">{CUSTOM_MINUTE_NOTE}</p>}
     {pastBlockReason && <p role="alert" className="mt-1 text-xs text-danger">{pastBlockReason}</p>}
@@ -271,6 +273,15 @@ export function SentenceCondition({ ids, line, index, custom, code, pastBlockRea
     {(Object.entries(ui.errors) as [FieldKey, string][]).map(([key, message]) => <p key={key} id={`${ui.base}-${key}-error`} role="alert" className="mt-1 text-xs text-danger">{errorText(ui.kind, key, message, specs)}</p>)}
     {jump && entry && <button type="button" className="btn btn-sm mt-1 phone:hidden" onClick={() => openCode(entry.id, jump)}>코드에서 보기</button>}
   </div>;
+}
+
+function CopiedFrom({ label, original, onRestore }: { label: string; original: Condition; onRestore(original: Condition): void }) {
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-text-3">
+      <span>{CHOICE_LABEL[kindChoiceOf(fieldsOf(original))]}에서 복사함</span>
+      <button type="button" className="btn btn-sm btn-ghost" aria-label={`${label} 기본 조건으로`} onClick={() => onRestore(original)}>기본 조건으로</button>
+    </div>
+  );
 }
 
 type KindPick = ConditionChoice | { readonly entry: ShelfEntry };

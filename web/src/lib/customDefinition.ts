@@ -17,6 +17,7 @@ export interface CustomDefinition {
   cloud: [number, number] | null;
   choices: ScriptChoice[];
   unscreenable: string | null;
+  dayOnly?: string | null;
 }
 
 export type DefineCustomIndicator = (name: string, source: string) => CustomDefinition | null;

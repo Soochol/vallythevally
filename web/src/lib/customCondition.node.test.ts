@@ -79,6 +79,13 @@ describe("끊긴 조건", () => {
     expect(messageOf(condition, shelfOf(source))?.kind).toBe("broken");
   });
 
+  it("일봉에서만 되는 지표를 다른 주기에 두면 그 이유를 보인다", () => {
+    const read = shelfOf(SOURCE).entries[0]!.definition!;
+    const shelf = shelfOf(SOURCE, { definition: { ...read, dayOnly: "`program_net`은 일봉에서만 씁니다." } });
+    expect(messageOf(holds("signal"), shelf)).toBeNull();
+    expect(messageOf({ ...holds("signal"), period: "1m" }, shelf)).toEqual({ kind: "broken", message: "program_net은 일봉에서만 씁니다." });
+  });
+
   it("조건검색이 못 쓰는 지표는 그 이유를 보인다", () => {
     const entry = entryOf(SOURCE);
     const shelf: Shelf = { status: "ready", entries: [{ ...entry, definition: { ...entry.definition!, unscreenable: "`vwap`은 조건식에서 쓸 수 없습니다." } }] };

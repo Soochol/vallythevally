@@ -14,7 +14,7 @@ export interface ShelfEntry {
   readonly name: string;
   readonly source: string;
   readonly unsaved?: "saving" | "failed";
-  readonly definition: { readonly choices: readonly ScriptChoice[]; readonly params: readonly ScriptParamSpec[]; readonly unscreenable: string | null } | null;
+  readonly definition: { readonly choices: readonly ScriptChoice[]; readonly params: readonly ScriptParamSpec[]; readonly unscreenable: string | null; readonly dayOnly?: string | null } | null;
 }
 
 export interface Shelf {
@@ -90,6 +90,7 @@ export function conditionHold(condition: CustomCondition, shelf: Shelf): Hold | 
   const { definition } = entry;
   if (!definition) return broken("지표 코드에 오류가 있어 찾지 않습니다.");
   if (definition.unscreenable !== null) return broken(plainReason(definition.unscreenable));
+  if (condition.period !== "D" && definition.dayOnly) return broken(plainReason(definition.dayOnly));
   const output = findChoice(definition.choices, condition.output);
   if (!output) return broken(missingOutput(condition.output));
   if (condition.test.kind === "holds") {
