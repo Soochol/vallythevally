@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::ast::{Arg, Branch, Expr, ExprKind, Ident, Module, Stmt, StmtKind};
+use crate::ast::{Arg, Branch, Def, DefParam, Expr, ExprKind, Ident, Module, Stmt, StmtKind};
 use crate::diagnostic::Diagnostic;
 use crate::screening::{Comparison, Judge, Operand, Output, OutputKind, Rule, Test};
 use crate::{Indicator, Span};
@@ -12,10 +12,188 @@ pub struct Inlined {
     pub bars_to_require: Option<u64>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Wrapped {
+    pub statements: String,
+    pub call: String,
+}
+
+struct Extracted {
+    body: Vec<Stmt>,
+    condition: String,
+    prefix: String,
+    bars_to_require: Option<u64>,
+}
+
+const CONSTANT_CALLS: [&str; 7] = ["param", "abs", "min", "max", "round", "log", "sqrt"];
+const UNMOVABLE_SETTING: &str = "봉마다 달라지거나 반복에 기대는 숫자 설정은 주봉·월봉 조건으로 옮길 수 없습니다.";
+const UNMOVABLE_DEFAULT: &str = "함수의 기본값이 봉마다 달라지는 값을 읽으면 주봉·월봉 조건으로 옮길 수 없습니다.";
 const UNMOVABLE_DRAWING: &str = "함수나 반복 안에서 그린 선·표시는 전략 코드로 옮길 수 없습니다. 값을 변수에 담아 조건에서 고르세요.";
 const DIFFERING_PARAMS: &str = "반복해서 만든 숫자 설정에 서로 다른 값을 정해 전략 코드로 옮길 수 없습니다.";
 
 pub fn inline(source: &str, rule: &Rule, params: &BTreeMap<String, f64>, prefix: &str) -> Result<Inlined, String> {
+    let Extracted { body, condition, bars_to_require, .. } = extracted(source, rule, params, prefix)?;
+    Ok(Inlined { statements: formatted(body), condition, bars_to_require })
+}
+
+pub fn inline_function(source: &str, rule: &Rule, params: &BTreeMap<String, f64>, prefix: &str, returned: impl FnOnce(&str, Option<u64>) -> String) -> Result<Wrapped, String> {
+    let Extracted { body, condition, prefix, bars_to_require } = extracted(source, rule, params, prefix)?;
+    let (mut defs, statements): (Vec<Stmt>, Vec<Stmt>) = body.into_iter().partition(|stmt| matches!(stmt.kind, StmtKind::Def(_)));
+    let mut taken = BTreeSet::new();
+    assigned(&statements, &mut taken);
+    for def in definitions(&defs) {
+        taken.insert(def.name.name.clone());
+        taken.extend(def.params.iter().map(|param| param.name.name.clone()));
+        assigned(&def.body, &mut taken);
+    }
+    let (mut top, mut inner) = settings_apart(statements, &prefix, &mut taken)?;
+    pass_wrapped_variables(&mut defs, &mut inner)?;
+    let function = untaken(format!("{prefix}tf"), &mut taken);
+    top.append(&mut defs);
+    let mut statements = formatted(top);
+    statements.push_str(&format!("def {function}():\n"));
+    for line in formatted(inner).lines().filter(|line| !line.is_empty()) {
+        statements.push_str(&format!("    {line}\n"));
+    }
+    statements.push_str(&format!("    return {}\n", returned(&condition, bars_to_require)));
+    Ok(Wrapped { statements, call: format!("{function}()") })
+}
+
+fn formatted(body: Vec<Stmt>) -> String {
+    crate::format_module(&Module { body, trailing: Vec::new() })
+}
+
+fn untaken(mut name: String, taken: &mut BTreeSet<String>) -> String {
+    while !taken.insert(name.clone()) {
+        name.push('_');
+    }
+    name
+}
+
+fn definitions(body: &[Stmt]) -> impl Iterator<Item = &Def> {
+    body.iter().filter_map(|stmt| match &stmt.kind {
+        StmtKind::Def(def) => Some(def),
+        _ => None,
+    })
+}
+
+fn targets_of(body: &[Stmt], out: &mut Vec<String>) {
+    for stmt in body {
+        out.extend(stmt.targets().iter().map(|target| target.name.clone()));
+        match &stmt.kind {
+            StmtKind::For { body, .. } => targets_of(body, out),
+            StmtKind::If { branches, otherwise } => {
+                branches.iter().for_each(|branch| targets_of(&branch.body, out));
+                otherwise.iter().for_each(|body| targets_of(body, out));
+            }
+            _ => {}
+        }
+    }
+}
+
+fn is_constant(expr: &Expr, constants: &BTreeSet<String>) -> bool {
+    match &expr.kind {
+        ExprKind::Name(name) => constants.contains(name),
+        ExprKind::Call { callee, args } => {
+            matches!(&callee.kind, ExprKind::Name(name) if CONSTANT_CALLS.contains(&name.as_str())) && args.iter().all(|arg| is_constant(&arg.value, constants))
+        }
+        ExprKind::Attribute { .. } | ExprKind::Subscript { .. } => false,
+        _ => children(expr).into_iter().all(|child| is_constant(child, constants)),
+    }
+}
+
+fn settings_apart(statements: Vec<Stmt>, prefix: &str, taken: &mut BTreeSet<String>) -> Result<(Vec<Stmt>, Vec<Stmt>), String> {
+    let mut targets = Vec::new();
+    targets_of(&statements, &mut targets);
+    let (mut top, mut inner) = (Vec::new(), Vec::new());
+    let mut constants = BTreeSet::new();
+    let mut numbered = 0;
+    let mut movable = true;
+    for mut stmt in statements {
+        if let StmtKind::Assign { target, value } = &stmt.kind
+            && targets.iter().filter(|name| **name == target.name).count() == 1
+            && is_constant(value, &constants)
+        {
+            constants.insert(target.name.clone());
+            top.push(stmt);
+            continue;
+        }
+        rewrite(std::slice::from_mut(&mut stmt), &mut |expr| {
+            let ExprKind::Call { callee, .. } = &expr.kind else { return };
+            if !matches!(&callee.kind, ExprKind::Name(name) if name == crate::builtins::PARAM) {
+                return;
+            }
+            if !is_constant(expr, &constants) {
+                movable = false;
+                return;
+            }
+            numbered += 1;
+            let name = untaken(format!("{prefix}p{numbered}"), taken);
+            let span = expr.span;
+            let value = std::mem::replace(expr, Expr::new(ExprKind::Name(name.clone()), span));
+            top.push(Stmt { kind: StmtKind::Assign { target: Ident { name, span }, value }, span, leading: Vec::new(), comment: None });
+        });
+        inner.push(stmt);
+    }
+    movable.then_some((top, inner)).ok_or_else(|| UNMOVABLE_SETTING.to_string())
+}
+
+fn pass_wrapped_variables(defs: &mut [Stmt], inner: &mut [Stmt]) -> Result<(), String> {
+    let mut wrapped = BTreeSet::new();
+    assigned(inner, &mut wrapped);
+    let mut read: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for def in definitions(defs) {
+        let mut used = BTreeSet::new();
+        block_names(&def.body, &mut used);
+        let mut locals: BTreeSet<String> = def.params.iter().map(|param| param.name.name.clone()).collect();
+        assigned(&def.body, &mut locals);
+        read.insert(def.name.name.clone(), used.difference(&locals).cloned().collect());
+    }
+    let mut needs: BTreeMap<String, BTreeSet<String>> = read.iter().map(|(name, used)| (name.clone(), used.intersection(&wrapped).cloned().collect())).collect();
+    loop {
+        let mut grown = false;
+        for (name, used) in &read {
+            let through: Vec<String> = used.iter().filter_map(|called| needs.get(called)).flatten().cloned().collect();
+            let held = needs.entry(name.clone()).or_default();
+            for variable in through {
+                grown |= held.insert(variable);
+            }
+        }
+        if !grown {
+            break;
+        }
+    }
+    needs.retain(|_, variables| !variables.is_empty());
+    for def in definitions(defs) {
+        let mut used = BTreeSet::new();
+        def.params.iter().filter_map(|param| param.default.as_ref()).for_each(|default| names(default, &mut used));
+        if used.iter().any(|name| wrapped.contains(name) || needs.contains_key(name)) {
+            return Err(UNMOVABLE_DEFAULT.to_string());
+        }
+    }
+    let pass = &mut |expr: &mut Expr| {
+        let span = expr.span;
+        if let ExprKind::Call { callee, args } = &mut expr.kind
+            && let ExprKind::Name(name) = &callee.kind
+            && let Some(variables) = needs.get(name)
+        {
+            args.splice(0..0, variables.iter().map(|variable| Arg { name: None, value: Expr::new(ExprKind::Name(variable.clone()), span) }));
+        }
+    };
+    rewrite(defs, pass);
+    rewrite(inner, pass);
+    for stmt in defs {
+        if let StmtKind::Def(def) = &mut stmt.kind
+            && let Some(variables) = needs.get(&def.name.name)
+        {
+            let span = def.name.span;
+            def.params.splice(0..0, variables.iter().map(|variable| DefParam { name: Ident { name: variable.clone(), span }, default: None }));
+        }
+    }
+    Ok(())
+}
+
+fn extracted(source: &str, rule: &Rule, params: &BTreeMap<String, f64>, prefix: &str) -> Result<Extracted, String> {
     let broken = |errors: Vec<Diagnostic>| format!("지표 코드에 오류가 있습니다. {}", errors.first().map(ToString::to_string).unwrap_or_default());
     let indicator = crate::compile_indicator(source).map_err(broken)?;
     let bars_to_require = Judge::new(&indicator, rule, params).map_err(|error| error.to_string())?.bars_to_require();
@@ -41,7 +219,7 @@ pub fn inline(source: &str, rule: &Rule, params: &BTreeMap<String, f64>, prefix:
     let mut needed = BTreeSet::from([left.clone()]);
     needed.extend(right.iter().map(|(_, right)| right.clone()));
     grow(&body, &mut needed);
-    let module = Module { body: kept(body, &needed), trailing: Vec::new() };
+    let body = kept(body, &needed);
     let condition = match right {
         None => left,
         Some((Comparison::CrossUp, right)) => format!("cross_up({left}, {right})"),
@@ -49,7 +227,7 @@ pub fn inline(source: &str, rule: &Rule, params: &BTreeMap<String, f64>, prefix:
         Some((Comparison::Above, right)) => format!("{left} > {right}"),
         Some((Comparison::Below, right)) => format!("{left} < {right}"),
     };
-    Ok(Inlined { statements: crate::format_module(&module), condition, bars_to_require })
+    Ok(Extracted { body, condition, prefix, bars_to_require })
 }
 
 fn set_params(body: &mut [Stmt], indicator: &Indicator, params: &BTreeMap<String, f64>) -> Result<(), String> {

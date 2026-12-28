@@ -275,10 +275,18 @@ fn writable(condition: &Condition) -> Result<(), String> {
         return Err(reason);
     }
     match period_of(condition) {
-        None | Some(ScreenPeriod::Day) => Ok(()),
-        Some(period) if is_minute(period) => Err(format!("{} {name} 조건은 옮기지 않습니다. 전략 코드 변환은 일봉 조건만 지원합니다", period_name(period))),
-        Some(period) => Err(format!("{} {name} 조건은 옮기지 않습니다. 조건검색은 진행 중인 {}으로 판정하고 전략 코드의 tf()는 끝난 봉만 보므로 같은 종목을 고르지 않습니다", period_name(period), period_name(period))),
+        Some(period) if is_minute(period) => Err(format!("{} {name} 조건은 옮기지 않습니다. 전략 코드 변환은 분봉 조건을 지원하지 않습니다", period_name(period))),
+        _ => Ok(()),
     }
+}
+
+fn up_to_that_day(period: Option<ScreenPeriod>, expr: String) -> String {
+    let code = match period {
+        Some(ScreenPeriod::Week) => "1W",
+        Some(ScreenPeriod::Month) => "1M",
+        _ => return expr,
+    };
+    format!("tf(\"{code}\", {expr}, current=True)")
 }
 
 fn unwritable(condition: &Condition) -> Option<String> {
@@ -484,22 +492,37 @@ fn custom_failure(why: impl std::fmt::Display) -> String {
 }
 
 fn written_lines(condition: &Condition, name: &str, sources: &IndicatorSources) -> Result<Vec<String>, String> {
-    if let Condition::CustomIndicator { period: ScreenPeriod::Day, recent_bars, indicator_id, output, test, params, .. } = condition {
+    if let Condition::CustomIndicator { period, recent_bars, indicator_id, output, test, params, .. } = condition
+        && !is_minute(*period)
+    {
         let recent = u64::from(*recent_bars);
-        let spec = custom::spec(ScreenPeriod::Day, recent, indicator_id, output, test, params)?;
-        let inlined = script::inline::inline(source_of(sources, indicator_id)?, &spec.rule, &spec.params, &format!("{name}_")).map_err(custom_failure)?;
-        let mut lines: Vec<String> = inlined.statements.lines().map(str::to_owned).collect();
-        let judged = recently(inlined.condition, recent);
-        lines.push(match inlined.bars_to_require {
-            Some(bars) => format!("{name} = defined(shift(close, {})) and {judged}", bars - 1),
-            None => format!("{name} = {judged}"),
-        });
+        let spec = custom::spec(*period, recent, indicator_id, output, test, params)?;
+        let source = source_of(sources, indicator_id)?;
+        let prefix = format!("{name}_");
+        let judged = |condition: &str, bars_to_require: Option<u64>| {
+            let judged = recently(condition.to_owned(), recent);
+            match bars_to_require {
+                Some(bars) => format!("defined(shift(close, {})) and {judged}", bars - 1),
+                None => judged,
+            }
+        };
+        let (statements, expr) = if *period == ScreenPeriod::Day {
+            let inlined = script::inline::inline(source, &spec.rule, &spec.params, &prefix).map_err(custom_failure)?;
+            let expr = judged(&inlined.condition, inlined.bars_to_require);
+            (inlined.statements, expr)
+        } else {
+            let wrapped = script::inline::inline_function(source, &spec.rule, &spec.params, &prefix, judged).map_err(custom_failure)?;
+            (wrapped.statements, up_to_that_day(Some(*period), wrapped.call))
+        };
+        let mut lines: Vec<String> = statements.lines().map(str::to_owned).collect();
+        lines.push(format!("{name} = {expr}"));
         return Ok(lines);
     }
     writable(condition)?;
     let mut writing = Writing::strategy(name);
     let expr = written(condition, &mut writing)?;
-    Ok(writing.finish(name, &recently(expr, recent_of(condition))).lines().map(str::to_owned).collect())
+    let expr = up_to_that_day(period_of(condition), recently(expr, recent_of(condition)));
+    Ok(writing.finish(name, &expr).lines().map(str::to_owned).collect())
 }
 
 struct Term {
@@ -647,12 +670,39 @@ pub(in crate::screener) mod tests {
     }
 
     fn code_picks(edition: &Edition, source: &str) -> BTreeSet<String> {
+        judged_days(edition, source).into_iter().filter(|(_, days)| days.last().is_some_and(|(_, holds)| *holds)).map(|(code, _)| code).collect()
+    }
+
+    type JudgedDays = BTreeMap<String, Vec<(KstDate, bool)>>;
+
+    fn days_it_starts_holding(judged: &JudgedDays) -> BTreeSet<(KstDate, String)> {
+        judged
+            .iter()
+            .flat_map(|(code, days)| days.iter().enumerate().filter(|&(i, &(_, holds))| holds && (i == 0 || !days[i - 1].1)).map(move |(_, &(day, _))| (day, code.clone())))
+            .collect()
+    }
+
+    fn held_on(judged: &JudgedDays, day: KstDate) -> BTreeSet<String> {
+        judged.iter().filter(|(_, days)| days.binary_search_by_key(&day, |&(day, _)| day).is_ok_and(|at| days[at].1)).map(|(code, _)| code.clone()).collect()
+    }
+
+    fn past_search(edition: &Edition, screen: &Screen, sources: &IndicatorSources) -> BTreeSet<(KstDate, String)> {
+        let runnable = parse_screen(screen).unwrap().bind(sources).unwrap_or_else(|e| panic!("내 지표를 붙이지 못했다: {}", e.into_body().message));
+        let (first, last) = (edition.calendar()[0], edition.last_day().unwrap());
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let found = crate::screener::history::run_history(edition, &runnable, first, last, crate::api::ScreenerHistorySort::DayAsc, crate::screener::history::MAX_HISTORY_LIMIT, &cancel, None).unwrap_or_else(|_| panic!("과거 찾기 실패"));
+        assert!(!found.truncated, "모든 날짜를 대조해야 한다");
+        found.rows.iter().map(|row| (row.day.0, row.symbol.0.clone())).collect()
+    }
+
+    fn judged_days(edition: &Edition, source: &str) -> JudgedDays {
         let program = script::compile(source).unwrap_or_else(|e| panic!("{source}\n{}", e.iter().map(|d| d.to_string()).collect::<Vec<_>>().join("\n")));
         let strategy = backtest::Strategy::new(program.clone()).unwrap();
         let Some(script::program::Action::Buy { when, .. }) = program.buy().cloned() else { panic!("buy가 없다") };
         let plan = script::plan::Plan::new(&program);
         let prepared = crate::backtest_input::prepare(edition, &strategy).unwrap();
-        let mut picked = BTreeSet::new();
+        let calendar = edition.cell_last_days(domain::Period::Day);
+        let mut judged = BTreeMap::new();
         for &s in &prepared.stocks {
             let data = prepared.data(s);
             let stock = prepared.stock(s, &data);
@@ -661,17 +711,23 @@ pub(in crate::screener) mod tests {
                 input = input.with_market(market).unwrap();
             }
             let mut evaluation = script::exec::Evaluation::new(&program.graph, &program.params, &plan, input);
+            let frames = data.frames();
+            for frame in &frames {
+                let mut higher = script::exec::Bars::new(frame.open, frame.high, frame.low, frame.close, frame.volume, frame.value).unwrap();
+                if let Some(market) = frame.market {
+                    higher = higher.with_market(market).unwrap();
+                }
+                evaluation.add_frame(frame.period, higher, frame.visible).unwrap();
+            }
             evaluation.run().unwrap();
-            let last = match evaluation.column(when) {
-                Some(script::exec::Column::Condition(v)) => v.last().copied().unwrap_or(false),
-                Some(script::exec::Column::Bool(b)) => *b,
+            let holds: Vec<bool> = match evaluation.column(when) {
+                Some(script::exec::Column::Condition(v)) => v.clone(),
+                Some(script::exec::Column::Bool(b)) => vec![*b; stock.days.len()],
                 other => panic!("조건이 아니다: {other:?}"),
             };
-            if last {
-                picked.insert(stock.code.to_string());
-            }
+            judged.insert(stock.code.to_string(), stock.days.iter().map(|&cell| calendar[cell as usize]).zip(holds).collect());
         }
-        picked
+        judged
     }
 
     pub(in crate::screener) fn cases() -> Vec<(&'static str, Vec<Value>)> {
@@ -1221,6 +1277,222 @@ pub(in crate::screener) mod tests {
         assert!(differing.is_empty(), "{}", differing.join("\n"));
     }
 
+    fn trading_days_with_holidays(count: usize) -> Vec<KstDate> {
+        open_days(KstDate::new(2021, 1, 4).unwrap(), count * 2).into_iter().enumerate().filter(|&(i, _)| i % 23 != 7 && !(200..204).contains(&i)).map(|(_, day)| day).take(count).collect()
+    }
+
+    fn in_period(conditions: &[Value], period: &str) -> Vec<Value> {
+        conditions.iter().cloned().map(|mut condition| {
+            if condition.get("period").is_some() {
+                condition["period"] = json!(period);
+            }
+            condition
+        }).collect()
+    }
+
+    struct Listed {
+        days: Vec<KstDate>,
+        history_bars: Vec<usize>,
+    }
+
+    impl Listed {
+        fn new(days: usize, long: usize, short: &[usize]) -> Listed {
+            assert!(short.windows(2).all(|pair| pair[0] > pair[1]), "뒤에 상장한 종목을 끝에 둬야 앞 날짜로 잘라도 종목코드가 그대로다");
+            let days = trading_days_with_holidays(days);
+            let history_bars = std::iter::repeat_n(days.len(), long).chain(short.iter().copied()).collect();
+            Listed { days, history_bars }
+        }
+
+        fn through(&self, at: usize) -> (tempfile::TempDir, crate::screener::store::Store) {
+            let cut = self.days.len() - at - 1;
+            let history_bars: Vec<usize> = self.history_bars.iter().filter_map(|bars| bars.checked_sub(cut).filter(|&bars| bars > 0)).collect();
+            crate::backtest_run::tests::market_of(&history_bars, &self.days[..=at])
+        }
+
+        fn sampled(&self) -> Vec<usize> {
+            let last = self.days.len() - 1;
+            let month_ends = (40..last).filter(|&i| self.days[i].month() != self.days[i + 1].month()).step_by(3);
+            let after_holidays = (40..last).filter(|&i| self.days[i - 1].add_days(1) != self.days[i] && self.days[i - 1].weekday() != Weekday::Fri).step_by(3);
+            (40..last).step_by(17).chain(month_ends).chain(after_holidays).chain([last]).collect::<BTreeSet<_>>().into_iter().collect()
+        }
+
+        fn assert_sampled_dates_cross_boundaries(&self) {
+            let monday_of = |day: KstDate| day.add_days(-(day.weekday() as i64));
+            let sampled = self.sampled();
+            let has = |wanted: &dyn Fn(usize) -> bool| sampled.iter().any(|&i| i + 1 < self.days.len() && wanted(i));
+            assert!(has(&|i| monday_of(self.days[i]) == monday_of(self.days[i + 1])), "주 중간 날");
+            assert!(has(&|i| monday_of(self.days[i]) != monday_of(self.days[i + 1])), "주의 마지막 거래일");
+            assert!(has(&|i| self.days[i].month() != self.days[i + 1].month()), "달의 마지막 거래일");
+            assert!(has(&|i| self.days[i - 1].add_days(1) != self.days[i] && monday_of(self.days[i - 1]) == monday_of(self.days[i])), "주 안의 휴일 다음 날");
+        }
+    }
+
+    fn differences_on_every_day(listed: &Listed, sources: &IndicatorSources, screens: &[(String, Screen)]) {
+        listed.assert_sampled_dates_cross_boundaries();
+        let (_dir, store) = listed.through(listed.days.len() - 1);
+        let edition = Edition::load(&store).unwrap();
+        let mut differing = Vec::new();
+        let mut picking = 0;
+        let judged: Vec<(&String, &Screen, String, JudgedDays)> = screens
+            .iter()
+            .map(|(label, screen)| {
+                let converted = convert(screen, sources);
+                assert!(converted.left_out.is_empty(), "{label}: {:?}", converted.left_out);
+                let source = code_of(&converted).to_owned();
+                let days = judged_days(&edition, &source);
+                let (past, code) = (past_search(&edition, screen, sources), days_it_starts_holding(&days));
+                picking += usize::from(!past.is_empty());
+                if past != code {
+                    let only_past: Vec<_> = past.difference(&code).take(5).collect();
+                    let only_code: Vec<_> = code.difference(&past).take(5).collect();
+                    differing.push(format!("{label}: 과거 찾기 {} / 코드 {}, 과거 찾기만 {only_past:?}, 코드만 {only_code:?}\n{source}", past.len(), code.len()));
+                }
+                (label, screen, source, days)
+            })
+            .collect();
+        for at in listed.sampled() {
+            let (_dir, store) = listed.through(at);
+            let edition = Edition::load(&store).unwrap();
+            let day = listed.days[at];
+            for (label, screen, source, days) in &judged {
+                let (screener, code) = (screener_picks_with(&edition, &store, screen, sources), held_on(days, day));
+                if screener != code {
+                    differing.push(format!("{label} {day:?}: 조건검색 {screener:?} / 코드 {code:?}\n{source}"));
+                }
+            }
+        }
+        assert!(differing.is_empty(), "{}건\n{}", differing.len(), differing.into_iter().take(8).collect::<Vec<_>>().join("\n\n"));
+        assert!(picking * 10 >= screens.len() * 9, "대부분의 조건이 어느 날이든 골라야 대조가 의미 있다: {picking}/{}", screens.len());
+    }
+
+    #[test]
+    fn weekly_and_monthly_conditions_pick_the_screeners_stocks_on_every_day() {
+        let listed = Listed::new(1_400, 12, &[400, 130, 40, 9, 3]);
+        for period in ["W", "M"] {
+            let mut kinds = BTreeSet::new();
+            let screens: Vec<(String, Screen)> = cases()
+                .into_iter()
+                .map(|(label, conditions)| {
+                    kinds.extend(conditions.iter().map(|c| c["kind"].as_str().unwrap().to_string()));
+                    (format!("{period} {label}"), screen(in_period(&conditions, period)))
+                })
+                .collect();
+            assert_eq!(kinds.len(), 16);
+            differences_on_every_day(&listed, &no_indicators(), &screens);
+        }
+    }
+
+    #[test]
+    fn a_recent_window_counts_weeks_and_months_also_where_history_is_short() {
+        let listed = Listed::new(1_400, 4, &[203, 161, 119, 84, 56, 35, 21, 14, 7, 3]);
+        for (period, recent) in [("W", 12), ("M", 6)] {
+            let screens: Vec<(String, Screen)> = cases()
+                .into_iter()
+                .map(|(label, mut conditions)| {
+                    for condition in &mut conditions {
+                        condition["recentBars"] = json!(recent);
+                    }
+                    (format!("{period} 최근 {recent}봉 {label}"), screen(in_period(&conditions, period)))
+                })
+                .collect();
+            differences_on_every_day(&listed, &no_indicators(), &screens);
+        }
+    }
+
+    #[test]
+    fn day_week_and_month_conditions_mix_in_one_screen_with_or_groups() {
+        let at = |period: &str, label: &str| {
+            let conditions = cases().into_iter().find(|(name, _)| *name == label).unwrap().1;
+            in_period(&conditions, period).remove(0)
+        };
+        let screens = [
+            ("일 그리고 주 그리고 월", screen(vec![at("D", "이평 위"), at("W", "RSI 범위"), at("M", "신저가 저가 4 최근 2")])),
+            ("주 또는 월", joined(vec![at("W", "신고가 종가 20"), at("M", "MACD 신호선 위")], &[1])),
+            ("일 또는 주 그리고 월", joined(vec![at("D", "거래량 급증"), at("W", "거래량 급증"), at("M", "이평 위")], &[1])),
+            ("주 그리고 (일 또는 월) 그리고 주", joined(vec![at("W", "이평 아래"), at("D", "양봉"), at("M", "양봉"), at("W", "값 범위 종가")], &[2])),
+        ]
+        .map(|(label, screen)| (label.to_owned(), screen));
+        differences_on_every_day(&Listed::new(600, 16, &[]), &no_indicators(), &screens);
+    }
+
+    const MOVED_INDICATORS: &[(&str, &str)] = &[
+        ("deep", "k = sma(close, 5)\ndef gap(x):\n    return x - k\n\ndef twice(x):\n    return gap(x) * 2\n\nup = twice(close) > 0\n"),
+        ("loop_in_def", "base = sma(close, param(4, 2, 60))\ndef above():\n    total = 0\n    for bar in bars:\n        if close > base:\n            total += 1\n        else:\n            total = 0\n    return total\n\nrun = above()\nup = run > 1\n"),
+        ("loop_calls_def", "def rises(x):\n    return x > x[1]\n\nrun = 0\nfor bar in bars:\n    if rises(close):\n        run += 1\n    else:\n        run = 0\nup = run > 1\n"),
+        ("inline_params", "up = sma(close, param(3, 2, 60)) > sma(close, param(8, 2, 60))\n"),
+        ("range_param", "n = param(3, 2, 10)\ntotal = 0\nfor i in range(3):\n    total += sma(close, n + i)\nup = close > total / 3\n"),
+        ("param_in_range", "total = 0\nfor i in range(3):\n    total += sma(close, param(4, 2, 10)) + i\nup = close > total / 3\n"),
+        ("unpack", "a, b = sma(close, 3), sma(close, 8)\nx = a - b\nx = x * 2\nx += 1\nup = x > 1\n"),
+        ("constants", "base = 4\nwide = base * 3\nlength = param(wide, base, wide * 2)\nup = close > sma(close, length)\n"),
+        ("default_param", "def avg(n=param(5, 2, 60)):\n    return sma(close, n)\n\nup = close > avg()\n"),
+        ("numbered_names", "p1 = close\ntf_line = sma(p1, param(5, 2, 60))\nup = p1 > tf_line\n"),
+        ("reassigned_between_calls", "k = close\ndef off():\n    return close - k\n\na = off()\nk = open\nb = off()\nup = b > a\n"),
+        ("loop_reads_outside", "k = sma(close, 5)\ndef over():\n    return close > k\n\nrun = 0\nfor bar in bars:\n    if over():\n        run += 1\n    else:\n        run = 0\nup = run > 1\n"),
+        ("loop_reads_carried", "run = 0\ndef stepped():\n    return run + 1\n\nfor bar in bars:\n    if close > open:\n        run = stepped()\n    else:\n        run = 0\nup = run > 1\n"),
+    ];
+
+    fn every_indicator() -> IndicatorSources {
+        IndicatorSources::Account(INDICATORS.iter().chain(MOVED_INDICATORS).map(|&(id, source)| (id.to_owned(), source.to_owned())).collect())
+    }
+
+    #[test]
+    fn weekly_and_monthly_indicator_conditions_pick_the_screeners_stocks_on_every_day() {
+        let listed = Listed::new(900, 10, &[200, 30, 3]);
+        let sources = every_indicator();
+        let conditions = [
+            holds("trend", 1, "variable", "up"),
+            holds("trend", 3, "variable", "up"),
+            mine("trend", 1, "variable", "gap", against("above", 1.5), json!({})),
+            mine("trend", 10, "variable", "gap", against("cross_up", 0.0), json!({})),
+            mine("trend", 10, "variable", "fast", between("cross_down", "variable", "slow"), json!({})),
+            holds("trend", 5, "mark", "돌파"),
+            mine("trend", 1, "plot", "세기", against("below", 45.0), json!({})),
+            mine("trend", 1, "plot", "평균", between("above", "plot", "buy_line"), json!({})),
+            mine("trend", 1, "variable", "up", json!({"kind": "holds"}), json!({"n": 12.0})),
+            mine("unnamed", 1, "variable", "up", json!({"kind": "holds"}), json!({"#0": 8.0})),
+            mine("korean", 2, "variable", "위", json!({"kind": "holds"}), json!({"기간": 6.0})),
+            holds("function", 1, "variable", "broad"),
+            holds("branch", 1, "variable", "up"),
+            mine("branch", 1, "variable", "score", against("above", 1.0), json!({})),
+            mine("empty_branch", 1, "variable", "up", against("above", 0.0), json!({})),
+            holds("loop", 1, "variable", "up"),
+            mine("bars", 3, "variable", "run", against("above", 1.0), json!({})),
+            holds("shadow", 1, "variable", "rise"),
+            holds("deep", 1, "variable", "up"),
+            holds("deep", 4, "variable", "up"),
+            holds("loop_in_def", 1, "variable", "up"),
+            holds("loop_calls_def", 2, "variable", "up"),
+            holds("inline_params", 1, "variable", "up"),
+            holds("range_param", 1, "variable", "up"),
+            holds("param_in_range", 1, "variable", "up"),
+            holds("unpack", 1, "variable", "up"),
+            holds("constants", 1, "variable", "up"),
+            holds("default_param", 1, "variable", "up"),
+            holds("numbered_names", 1, "variable", "up"),
+            holds("reassigned_between_calls", 2, "variable", "up"),
+            holds("loop_reads_outside", 1, "variable", "up"),
+            holds("loop_reads_carried", 1, "variable", "up"),
+        ];
+        for period in ["W", "M"] {
+            let mut screens: Vec<(String, Screen)> = conditions.iter().map(|condition| (format!("{period} {}", condition["indicatorId"]), screen(in_period(std::slice::from_ref(condition), period)))).collect();
+            screens.push((format!("{period} 같은 지표 두 번"), screen(in_period(&[mine("trend", 1, "variable", "up", json!({"kind": "holds"}), json!({"n": 3.0})), mine("deep", 1, "variable", "up", json!({"kind": "holds"}), json!({}))], period))));
+            differences_on_every_day(&listed, &sources, &screens);
+        }
+        let weekly = in_period(&[holds("deep", 1, "variable", "up")], "W").remove(0);
+        let monthly = in_period(&[holds("loop", 1, "variable", "up")], "M").remove(0);
+        let mixed = ("일·주·월 지표 또는 묶음".to_owned(), joined(vec![holds("unpack", 1, "variable", "up"), weekly, monthly], &[2]));
+        differences_on_every_day(&listed, &sources, &[mixed]);
+    }
+
+    #[test]
+    fn a_weekly_indicator_keeps_settings_and_functions_outside_and_the_rest_inside() {
+        let weekly = in_period(&[holds("deep", 1, "variable", "up"), mine("trend", 3, "variable", "up", json!({"kind": "holds"}), json!({"n": 30.0}))], "W");
+        let converted = convert(&screen(weekly), &every_indicator());
+        assert_eq!(code_of(&converted), "strategy(\"대조\", period=\"1D\")\n\ndef c1_gap(c1_k, x):\n    return x - c1_k\ndef c1_twice(c1_k, x):\n    return c1_gap(c1_k, x) * 2\ndef c1_tf():\n    c1_k = sma(close, 5)\n    c1_up = c1_twice(c1_k, close) > 0\n    return c1_up\nc1 = tf(\"1W\", c1_tf(), current=True)\nc2_n = param(30, 2, 60, label=\"n\")\ndef c2_tf():\n    c2_avg = sma(close, c2_n)\n    c2_up = close > c2_avg\n    return bars_since(c2_up) < 3\nc2 = tf(\"1W\", c2_tf(), current=True)\n\nbuy(when=c1 and c2)\ntime_stop(20)\n");
+        let basic = convert(&screen(in_period(&[json!({"kind": "rsi", "period": "D", "recentBars": 5, "length": 14, "test": {"kind": "range", "min": null, "max": 45.0}})], "M")), &no_indicators());
+        assert_eq!(code_of(&basic), "strategy(\"대조\", period=\"1D\")\n\nc1 = tf(\"1M\", bars_since(rsi(close, 14) <= 45) < 5, current=True)\n\nbuy(when=c1)\ntime_stop(20)\n");
+    }
+
     #[test]
     fn only_the_lines_and_settings_the_judgement_reads_stay_in_the_code() {
         let screen = screen(vec![mine("trend", 1, "variable", "up", json!({"kind": "holds"}), json!({"n": 30.0})), mine("branch", 2, "variable", "score", against("above", 1.0), json!({}))]);
@@ -1247,9 +1519,12 @@ pub(in crate::screener) mod tests {
         assert!(reason(Some("other = close > open\n"), up()).contains("`up` 변수가 없습니다"));
         assert!(reason(Some("for i in range(1):\n    mark(close > shift(close, i + 1), \"up\")\n"), holds("x", 1, "mark", "up")).contains("함수나 반복 안에서 그린 선·표시는"));
         assert!(reason(Some("up = close > open\nfor i in range(2):\n    up = up and close > sma(close, param(5, 2, 60))\n"), mine("x", 1, "variable", "up", json!({"kind": "holds"}), json!({"#0": 10.0}))).contains("서로 다른 값"));
-        let mut weekly = up();
-        weekly["period"] = json!("W");
-        assert!(reason(Some("up = close > open\n"), weekly).starts_with("주봉 내 지표 조건은 옮기지 않습니다"));
+        let weekly = in_period(&[up()], "W").remove(0);
+        assert!(reason(Some("up = tf(\"1M\", close) > open\n"), weekly.clone()).contains("`tf`"));
+        assert!(reason(Some("up = close > open\nfor i in range(2):\n    up = up and close > sma(close, param(5, 2 + i, 60))\n"), weekly.clone()).ends_with("숫자 설정은 주봉·월봉 조건으로 옮길 수 없습니다."));
+        assert!(reason(Some("line = close\ndef lift(x=line):\n    return x + 1\n\nup = lift() > open\n"), weekly).ends_with("함수의 기본값이 봉마다 달라지는 값을 읽으면 주봉·월봉 조건으로 옮길 수 없습니다."));
+        let minutes = in_period(&[up()], "5m").remove(0);
+        assert!(reason(Some("up = close > open\n"), minutes).starts_with("5분봉 내 지표 조건은 옮기지 않습니다"));
     }
 
     #[test]
@@ -1357,18 +1632,17 @@ pub(in crate::screener) mod tests {
             {"kind": "rsi", "period": "D", "recentBars": 1, "length": 14, "test": {"kind": "range", "min": null, "max": 30.0}}
         ]})).unwrap();
         let converted = convert(&screen, &no_indicators());
-        assert_eq!(converted.conditions, 1);
+        assert_eq!(converted.conditions, 2);
         let numbers: Vec<_> = converted.left_out.iter().map(|left| left.condition).collect();
-        assert_eq!(numbers, (1..=7).map(Some).collect::<Vec<_>>(), "{:?}", converted.left_out);
+        assert_eq!(numbers, (2..=7).map(Some).collect::<Vec<_>>(), "{:?}", converted.left_out);
         let reason = |at: usize| converted.left_out[at].reason.as_str();
-        assert!(reason(0).contains("주봉 신고가 조건은 옮기지 않습니다"), "{}", reason(0));
-        assert!(reason(1).contains("5분봉 급증 조건은 옮기지 않습니다"), "{}", reason(1));
-        assert!(reason(2).contains("거래대금 순위"), "{}", reason(2));
-        assert!(reason(3).contains("거래량 기준봉 고가 돌파"), "{}", reason(3));
-        assert!(reason(4).contains("호가벽 도달"), "{}", reason(4));
-        assert!(reason(5).contains("호가 총잔량 우위"), "{}", reason(5));
-        assert_eq!(reason(6), "호가비 조건은 분봉 전용 호가 조건이라 전략 코드로 옮길 수 없습니다");
-        assert_eq!(code_of(&converted), "strategy(\"가\\\"나\", period=\"1D\")\n\nuniverse(markets=\"kosdaq\", exclude=\"\")\n\nc1 = rsi(close, 14) <= 30\n\nbuy(when=c1)\ntime_stop(20)\n");
+        assert!(reason(0).contains("5분봉 급증 조건은 옮기지 않습니다"), "{}", reason(0));
+        assert!(reason(1).contains("거래대금 순위"), "{}", reason(1));
+        assert!(reason(2).contains("거래량 기준봉 고가 돌파"), "{}", reason(2));
+        assert!(reason(3).contains("호가벽 도달"), "{}", reason(3));
+        assert!(reason(4).contains("호가 총잔량 우위"), "{}", reason(4));
+        assert_eq!(reason(5), "호가비 조건은 분봉 전용 호가 조건이라 전략 코드로 옮길 수 없습니다");
+        assert_eq!(code_of(&converted), "strategy(\"가\\\"나\", period=\"1D\")\n\nuniverse(markets=\"kosdaq\", exclude=\"\")\n\nc1 = tf(\"1W\", close == highest(close, 5), current=True)\nc2 = rsi(close, 14) <= 30\n\nbuy(when=c1 and c2)\ntime_stop(20)\n");
         script::compile(code_of(&converted)).unwrap();
         let empty = convert(&screen_of_nothing(), &no_indicators());
         assert_eq!((empty.source, empty.left_out), (None, vec![]), "옮길 조건이 없으면 코드를 주지 않는다");
@@ -1622,6 +1896,24 @@ pub(in crate::screener) mod tests {
         screens
     }
 
+    fn in_long_bars(screen: &Screen, period: &str) -> Option<Screen> {
+        let mut written = serde_json::to_value(screen).unwrap();
+        let daily = written["conditions"].as_array().unwrap().clone();
+        let moved = in_period(&daily, period);
+        (moved != daily).then(|| {
+            written["conditions"] = json!(moved);
+            serde_json::from_value(written).unwrap()
+        })
+    }
+
+    fn mixed_bar_screens() -> Vec<(String, Screen)> {
+        let change = json!({"kind": "change", "period": "W", "recentBars": 1, "back": 1, "minPct": 5.0, "maxPct": null});
+        let range = json!({"kind": "value_range", "period": "D", "recentBars": 1, "field": "close", "min": 6000.0, "max": 30000.0});
+        let high = json!({"kind": "new_high", "period": "M", "recentBars": 1, "field": "high", "n": 60});
+        let mixed = vec![range, change, high];
+        vec![("일봉 주봉 월봉 섞음".to_string(), screen(mixed.clone())), ("일봉 주봉 월봉 또는 묶음".to_string(), joined(mixed, &[2]))]
+    }
+
     #[test]
     fn the_web_reads_exactly_what_the_converter_writes() {
         let owned = owned_indicators();
@@ -1629,10 +1921,10 @@ pub(in crate::screener) mod tests {
             let (copy, source) = copy_of(&original, "copy", json!({}));
             (label.to_string(), screen(vec![copy]), IndicatorSources::Account(BTreeMap::from([("copy".to_owned(), source)])))
         });
-        let cases: Vec<Value> = web_fixture_screens()
-            .into_iter()
-            .map(|(name, screen)| (name, screen, owned.clone()))
-            .chain(copies)
+        let daily: Vec<(String, Screen, IndicatorSources)> = web_fixture_screens().into_iter().map(|(name, screen)| (name, screen, owned.clone())).chain(copies).collect();
+        let long = [("W", "주봉"), ("M", "월봉")].into_iter().flat_map(|(period, suffix)| daily.iter().filter_map(move |(name, screen, sources)| Some((format!("{name} {suffix}"), in_long_bars(screen, period)?, sources.clone()))));
+        let mixed = mixed_bar_screens().into_iter().map(|(name, screen)| (name, screen, owned.clone()));
+        let cases: Vec<Value> = daily.iter().cloned().chain(long).chain(mixed)
             .map(|(name, screen, sources)| {
                 let converted = convert(&screen, &sources);
                 assert!(converted.left_out.is_empty(), "{name}: {:?}", converted.left_out);
