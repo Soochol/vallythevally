@@ -92,6 +92,7 @@ async function boxMetrics(locator: Locator) {
 }
 
 async function checkFitsViewport(locator: Locator, width: number, height: number) {
+  await expectMenuOpened(locator);
   const result = await locator.evaluate(
     (el, bounds) => {
       const rect = el.getBoundingClientRect();
