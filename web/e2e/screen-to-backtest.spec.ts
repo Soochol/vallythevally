@@ -122,6 +122,18 @@ test("조건식 메뉴의 백테스트로 열기는 조건식 이름의 새 전�
   expect(scenario.documents.screens()).toEqual({ screens: [HIGH], revision: 1 });
 });
 
+test("계산하지 못해도 가져온 살 때와 옮기지 못한 조건, 출처가 보이고 숫자를 바꿀 수 있다", async ({ page, scenario }) => {
+  serve(scenario, [HIGH], partly);
+  scenario.on("/api/backtest/run", () => ({ status: 503, body: { error: { code: "kiwoom_unavailable", message: "조건검색 일봉이 없습니다", reason: null, retryAt: null, manualActionRequired: false } } }));
+  await openFromScreener(page);
+  await expect(buy(page).getByText("2번 조건: 프로그램 순매수는 지난 자료가 없어 뺐습니다")).toBeVisible();
+  await expect(sellNote(page)).toBeVisible();
+  await buy(page).getByRole("button", { name: "기간 60 바꾸기" }).click();
+  await page.getByRole("dialog").getByRole("spinbutton").fill("20");
+  await page.keyboard.press("Enter");
+  await expect(origin(page)).toContainText("바꿈");
+});
+
 test("자동 실행을 꺼 두었어도 가져온 전략은 한 번 바로 계산한다", async ({ page, scenario }) => {
   const { runs } = serve(scenario);
   await page.goto("/backtest");

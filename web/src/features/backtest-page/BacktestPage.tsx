@@ -501,7 +501,7 @@ export function BacktestPage() {
             <div className="bt-hero">
               <RuleSentenceView
                 analysis={analysis}
-                located={run.located ? (spelled ?? run.located) : null}
+                located={origin || run.located ? (spelled ?? run.located) : null}
                 startedFrom={basis.located}
                 current={spelled !== null}
                 waiting={arriving && !current}
