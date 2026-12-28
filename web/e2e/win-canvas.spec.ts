@@ -270,7 +270,7 @@ test("뒤 차트를 Enter로 크게 보면 활성 칸이 따라가고 도구 막
   await expect(frame(page, "watchlist-2")).toHaveCSS("z-index", String(total));
 });
 
-test("겹친 자리에 놓은 창은 반짝이는 동안에도 그림자를 보인다", async ({ page, scenario }) => {
+test("겹친 자리에 놓은 창은 빛이 테두리를 도는 동안에도 그림자를 보인다", async ({ page, scenario }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
   seedCanvas(scenario);
   await page.goto("/chart");
@@ -281,13 +281,12 @@ test("겹친 자리에 놓은 창은 반짝이는 동안에도 그림자를 보�
     new MutationObserver((_, observer) => {
       if (!element.hasAttribute("data-pulse")) return;
       observer.disconnect();
-      const { animationName, boxShadow } = getComputedStyle(element);
-      resolve({ animation: animationName, shadow: boxShadow });
+      resolve({ animation: getComputedStyle(element.querySelector(".edge-light")!).animationName, shadow: getComputedStyle(element).boxShadow });
     }).observe(element, { attributes: true, attributeFilter: ["data-pulse"] });
   }) }));
   await page.mouse.up();
   const { animation, shadow } = await watcher.evaluate(({ pulseStart }) => pulseStart);
-  expect(animation).toBe("window-pulse");
+  expect(animation).toBe("edge-light-round");
   expect(shadow).not.toBe("none");
   await expect(frame(page, "cell-1")).not.toHaveAttribute("data-pulse");
   await expect(frame(page, "cell-1")).not.toHaveCSS("box-shadow", "none");
@@ -316,7 +315,7 @@ test("끄는 창은 더 깊은 그림자를 띄우고 먼저 겹쳐 있던 창�
   await expect(frame(page, "cell-1")).toHaveCSS("box-shadow", raised);
 });
 
-test("실제 머리 끌기는 안내선으로 가장자리에 붙고 크기 조작은 최소 크기에서 멈춰 한 번 저장한다", async ({ page, scenario }) => {
+test("실제 머리 끌기는 가장자리에 붙고 크기 조작은 최소 크기에서 멈춰 한 번 저장한다", async ({ page, scenario }) => {
   seedCanvas(scenario);
   await page.goto("/chart");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
@@ -324,9 +323,9 @@ test("실제 머리 끌기는 안내선으로 가장자리에 붙고 크기 조�
   const second = await boxOf(frame(page, "cell-1"));
   const before = saved(scenario).canvas;
   await drag(page, header(page, "cell-1"), first.x - second.x + 5, 30, false);
-  await expect(page.locator('[data-canvas-guide="x"]')).toBeVisible();
+  await expect.poll(async () => Math.abs((await boxOf(frame(page, "cell-1"))).x - first.x)).toBeLessThanOrEqual(1);
   expect(saved(scenario).canvas).toEqual(before);
-  await screenshot(page, "guides");
+  await screenshot(page, "snapped");
   await page.mouse.up();
   await expect(frame(page, "cell-1")).toHaveAttribute("data-pulse", "");
   expect(Math.abs((await boxOf(frame(page, "cell-1"))).x - first.x)).toBeLessThanOrEqual(1);
@@ -622,13 +621,11 @@ test("다른 창 근처로 끌면 8px 간격으로 달라붙고 0px로는 달라
   const gapDx = (left.x + left.width + 8) - right.x + 3;
   await page.keyboard.down("Alt");
   await drag(page, header(page, "cell-1"), gapDx, 0, false);
-  await expect(page.locator('[data-canvas-guide="x"]')).toBeVisible();
   await page.mouse.up();
   const snapped = await boxOf(frame(page, "cell-1"));
   expect(Math.abs(snapped.x - (left.x + left.width + 8))).toBeLessThanOrEqual(1);
   const zeroTouchPastDx = (left.x + left.width - 3) - snapped.x;
   await drag(page, header(page, "cell-1"), zeroTouchPastDx, 0, false);
-  await expect(page.locator('[data-canvas-guide="x"]')).toHaveCount(0);
   await page.mouse.up();
   await page.keyboard.up("Alt");
   const dropped = await boxOf(frame(page, "cell-1"));
@@ -683,7 +680,6 @@ test("네 대각선 모서리 모두 가로·세로를 동시에 조절하고 �
   await page.mouse.move(nwHandle.x + nwHandle.width / 2, nwHandle.y + nwHandle.height / 2);
   await page.mouse.down();
   await page.mouse.move(nwHandle.x + nwHandle.width / 2 + snapDx, nwHandle.y + nwHandle.height / 2, { steps: 6 });
-  await expect(page.locator('[data-canvas-guide="x"]')).toBeVisible();
   await page.mouse.up();
   const snapped = await boxOf(frame(page, "cell-0"));
   expect(Math.abs(snapped.x - (neighbor.x + neighbor.width + 8))).toBeLessThanOrEqual(1);
@@ -720,9 +716,13 @@ test("8px 간격으로 붙은 인접 창과 NE 주변 테두리는 다른 창 �
   await drag(page, header(page, "cell-1"), (leftInitial.x + leftInitial.width + 8) - rightInitial.x + 3, 0);
   await clickHead(page, header(page, "cell-0"));
 
+  const gap = async () => {
+    const left = await boxOf(frame(page, "cell-0"));
+    return Math.round((await boxOf(frame(page, "cell-1"))).x - (left.x + left.width));
+  };
+  await expect.poll(gap).toBe(8);
   const leftBox = await boxOf(frame(page, "cell-0"));
   const rightBox = await boxOf(frame(page, "cell-1"));
-  expect(Math.round(rightBox.x - (leftBox.x + leftBox.width))).toBe(8);
 
   const rightNw = await boxOf(frame(page, "cell-1").locator('[data-resize-handle="nw"]'));
   const grabX = rightBox.x - 2;

@@ -1,26 +1,24 @@
 import { type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from "react";
 import { leadRange, type LeadRange } from "../../layout/dock/axis";
 import { equalizeRun } from "../../layout/dock/balance";
-import { dockMinSize, layoutDock, ratioForLead, wholePixels, type DockLayout, type DockSpace, type GutterBox } from "../../layout/dock/geometry";
+import { dockMinSize, layoutDock, ratioForLead, wholePixels, type DockSpace, type GutterBox } from "../../layout/dock/geometry";
 import { pushDivider } from "../../layout/dock/push";
 import { dividerStops, nextStop, snapLead, type Stop } from "../../layout/dock/stops";
 import { listGroups, type Branch, type SplitPath } from "../../layout/dock/tree";
-import type { DockNode, DockPlacement, Rect } from "../../layout/placement";
+import type { DockNode, DockPlacement } from "../../layout/placement";
 import { useSelectionStore } from "../../stores/selection";
 import { DIVIDER_REACH, reachesDivider, yieldsToContent } from "./dividerReach";
 import { watchPointerCapture } from "./pointerCapture";
 import { DividerMenu } from "./DividerMenu";
-import { DockSizeBalloon, sharePercent, sideName, speakSize, type Point, type SideSize } from "./DockSizeBalloon";
+import { sharePercent, sideName, speakSize, type Point, type SideSize } from "./dockSideSize";
+import { FlowingLight, type LightLine } from "./FlowingLight";
 
 export const DIVIDER_KEY_STEP = 16;
 const FINE_KEY_STEP = 1;
-const KEYBOARD_BALLOON_MS = 1000;
-const GUIDE_THICKNESS = 2;
 
 const KEY_STEP: Record<"row" | "column", Partial<Record<string, -1 | 1>>> = { row: { ArrowLeft: -1, ArrowRight: 1 }, column: { ArrowUp: -1, ArrowDown: 1 } };
 
-type Drag = { pointer: number; from: number; lead: number; raw: number | null; at: Point; alt: boolean; clamped: boolean; sides: string; stops: Stop[]; layout: DockLayout };
-type Hud = { point: Point | null; guide: Rect | null };
+type Drag = { pointer: number; from: number; lead: number; raw: number | null; at: Point; alt: boolean; clamped: boolean; sides: string; stops: Stop[] };
 type Live = { dock: DockPlacement; box: GutterBox; space: DockSpace; onDraft(dock: DockPlacement | null): void; onCommit: CommitRatios };
 export type CommitRatios = (next: DockPlacement, from: DockPlacement) => void;
 
@@ -68,21 +66,6 @@ function notify(live: Live, raw: number) {
   useSelectionStore.getState().showToast(stopNotice(box, space, shrinking));
 }
 
-function guideLine(stop: Stop, box: GutterBox, layout: DockLayout, gap: number): Rect {
-  const row = box.node.dir === "row";
-  const origin = row ? box.bounds.x : box.bounds.y;
-  let start = row ? box.bounds.y : box.bounds.x;
-  let end = start + (row ? box.bounds.h : box.bounds.w);
-  for (const other of layout.gutters) {
-    if (other.node.dir !== box.node.dir || other.path.join() === box.path.join()) continue;
-    if ((row ? other.rect.x : other.rect.y) - origin !== stop.lead) continue;
-    start = Math.min(start, row ? other.rect.y : other.rect.x);
-    end = Math.max(end, row ? other.rect.y + other.rect.h : other.rect.x + other.rect.w);
-  }
-  const at = stop.guide + gap / 2 - GUIDE_THICKNESS / 2;
-  return row ? { x: at, y: start, w: GUIDE_THICKNESS, h: end - start } : { x: start, y: at, w: end - start, h: GUIDE_THICKNESS };
-}
-
 const sizes = (box: GutterBox, space: DockSpace): { lead: SideSize; second: SideSize } => {
   const m = measure(box, space);
   return { lead: { name: sideName(box.node.first, space.windows), px: m.lead }, second: { name: sideName(box.node.second, space.windows), px: m.second } };
@@ -91,11 +74,11 @@ const sizes = (box: GutterBox, space: DockSpace): { lead: SideSize; second: Side
 export function Divider({ box, dock, space, onDraft, onCommit }: { box: GutterBox; dock: DockPlacement; space: DockSpace; onDraft(dock: DockPlacement | null): void; onCommit: CommitRatios }) {
   const element = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
-  const balloonTimer = useRef<number | undefined>(undefined);
   const live = useRef<Live>({ dock, box, space, onDraft, onCommit });
   live.current = { dock, box, space, onDraft, onCommit };
   const [dragging, setDragging] = useState(false);
-  const [hud, setHud] = useState<Hud | null>(null);
+  const [lightAt, setLightAt] = useState<number | null>(null);
+  const [snapped, setSnapped] = useState(false);
   const [menuAt, setMenuAt] = useState<Point | null>(null);
   const m = measure(box, space);
   const row = m.row;
@@ -103,9 +86,9 @@ export function Divider({ box, dock, space, onDraft, onCommit }: { box: GutterBo
   const shown = sizes(box, space);
   const percent = sharePercent(shown.lead.px, shown.second.px);
 
-  const hostPoint = (clientX: number, clientY: number): Point => {
+  const lightUp = ({ x, y }: Point) => {
     const host = element.current?.parentElement?.getBoundingClientRect();
-    return { x: clientX - (host?.left ?? 0), y: clientY - (host?.top ?? 0) };
+    setLightAt(live.current.box.node.dir === "row" ? y - (host?.top ?? 0) : x - (host?.left ?? 0));
   };
   const step = (current: Drag) => {
     const now = live.current;
@@ -117,14 +100,13 @@ export function Divider({ box, dock, space, onDraft, onCommit }: { box: GutterBo
     current.clamped = result.clamped;
     current.raw = raw;
     now.onDraft(result.dock);
-    setHud({ point: hostPoint(current.at.x, current.at.y), guide: result.stop ? guideLine(result.stop, now.box, current.layout, result.m.px.gap) : null });
+    lightUp(current.at);
+    setSnapped(result.stop !== null);
   };
   const begin = (target: HTMLElement, pointer: number, clientX: number, clientY: number) => {
     const now = live.current;
-    const px = wholePixels(now.space);
     const start = measure(now.box, now.space);
     target.setPointerCapture(pointer);
-    window.clearTimeout(balloonTimer.current);
     drag.current = {
       pointer,
       from: start.row ? clientX : clientY,
@@ -135,18 +117,19 @@ export function Divider({ box, dock, space, onDraft, onCommit }: { box: GutterBo
       clamped: false,
       sides: sidesAt(now.dock.root, now.box.path),
       stops: dividerStops(now.dock, now.box.path, now.space),
-      layout: layoutDock(now.dock.root, px.area, px.gap),
     };
     const current = drag.current;
     document.documentElement.classList.add(start.row ? "dock-resizing-col" : "dock-resizing-row");
     setDragging(true);
+    lightUp(current.at);
     watchPointerCapture(target, pointer, () => drag.current === current, () => finish(true));
   };
   const end = () => {
     drag.current = null;
     document.documentElement.classList.remove("dock-resizing-col", "dock-resizing-row");
     setDragging(false);
-    setHud(null);
+    setLightAt(null);
+    setSnapped(false);
   };
   const finish = (commit: boolean, alt?: boolean) => {
     const current = drag.current;
@@ -205,7 +188,6 @@ export function Divider({ box, dock, space, onDraft, onCommit }: { box: GutterBo
   }, []);
 
   useEffect(() => () => {
-    window.clearTimeout(balloonTimer.current);
     document.documentElement.classList.remove("dock-resizing-col", "dock-resizing-row");
     if (!drag.current) return;
     drag.current = null;
@@ -219,15 +201,11 @@ export function Divider({ box, dock, space, onDraft, onCommit }: { box: GutterBo
   };
   const move = (event: ReactPointerEvent<HTMLDivElement>) => {
     const current = drag.current;
+    if (!current && event.pointerType !== "touch" && event.buttons === 0) lightUp({ x: event.clientX, y: event.clientY });
     if (current?.pointer !== event.pointerId) return;
     current.alt = event.altKey;
     current.at = { x: event.clientX, y: event.clientY };
     step(current);
-  };
-  const flashBalloon = () => {
-    window.clearTimeout(balloonTimer.current);
-    setHud({ point: null, guide: null });
-    balloonTimer.current = window.setTimeout(() => setHud(null), KEYBOARD_BALLOON_MS);
   };
   const openMenu = (x: number, y: number) => {
     element.current?.focus({ preventScroll: true });
@@ -260,7 +238,6 @@ export function Divider({ box, dock, space, onDraft, onCommit }: { box: GutterBo
     const result = settle(now, target, true, []);
     if (result.clamped) notify(now, target);
     now.onCommit(result.dock, now.dock);
-    flashBalloon();
   };
   const doubleClick = () => {
     const now = live.current;
@@ -270,7 +247,9 @@ export function Divider({ box, dock, space, onDraft, onCommit }: { box: GutterBo
     if (rects(next) !== rects(now.dock)) now.onCommit(next, now.dock);
   };
 
-  const balloonPoint = hud && (hud.point ?? { x: box.rect.x + box.rect.w / 2, y: box.rect.y + box.rect.h / 2 });
+  const lines: LightLine[] = lightAt === null ? [] : [row
+    ? { axis: "x", center: box.rect.x + box.rect.w / 2, start: box.rect.y, length: box.rect.h, at: lightAt, full: snapped }
+    : { axis: "y", center: box.rect.y + box.rect.h / 2, start: box.rect.x, length: box.rect.w, at: lightAt, full: snapped }];
   return (
     <>
       <div ref={element} data-chart-control role="separator" tabIndex={0} className="dock-divider"
@@ -278,7 +257,7 @@ export function Divider({ box, dock, space, onDraft, onCommit }: { box: GutterBo
         aria-valuenow={m.lead} aria-valuemin={range.min} aria-valuemax={range.max} aria-valuetext={speakSize(shown.lead, percent)}
         data-dragging={dragging ? "" : undefined}
         style={{ left: box.rect.x, top: box.rect.y, width: box.rect.w, height: box.rect.h }}
-        onPointerDown={start} onPointerMove={move} onPointerUp={(event) => finish(true, event.altKey)} onPointerCancel={() => finish(false)} onLostPointerCapture={() => finish(true)}
+        onPointerDown={start} onPointerMove={move} onPointerLeave={() => { if (!drag.current) setLightAt(null); }} onPointerUp={(event) => finish(true, event.altKey)} onPointerCancel={() => finish(false)} onLostPointerCapture={() => finish(true)}
         onKeyDown={press} onDoubleClick={doubleClick}
         onContextMenu={(event) => {
           event.preventDefault();
@@ -289,8 +268,7 @@ export function Divider({ box, dock, space, onDraft, onCommit }: { box: GutterBo
         setMenuAt(null);
         element.current?.focus({ preventScroll: true });
       }} />}
-      {hud?.guide && <div data-dock-snap-guide className="dock-snap-guide" style={{ left: hud.guide.x, top: hud.guide.y, width: hud.guide.w, height: hud.guide.h }} />}
-      {hud && balloonPoint && <DockSizeBalloon lead={shown.lead} second={shown.second} area={m.px.area} point={balloonPoint} />}
+      <FlowingLight lines={lines} dragging={dragging} />
     </>
   );
 }

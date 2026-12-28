@@ -110,7 +110,5 @@ export function DockFloats({ dock, windows, refs, area, interaction, enlarged, m
         />
       );
     })}
-    {interaction.guides.x !== null && <div data-dock-guide="x" className="canvas-guide canvas-guide-x" style={{ left: interaction.guides.x }} />}
-    {interaction.guides.y !== null && <div data-dock-guide="y" className="canvas-guide canvas-guide-y" style={{ top: interaction.guides.y }} />}
   </div>;
 }

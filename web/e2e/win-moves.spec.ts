@@ -29,6 +29,7 @@ const OPEN_RIGHT = { "cell-0": rect(0, 0, 0.3, 0.5 - GY / 2), watchlist: rect(0,
 const NO_FLUSH = { "cell-0": rect(0, 0, 0.45, 0.6), "cell-1": rect(0.45 + GX, 0, 0.55 - GX, 1), watchlist: rect(0, 0.6 + GY, 0.25, 0.4 - GY) };
 
 const stage = (page: Page) => page.locator("[data-canvas-stage]");
+const settled = (page: Page) => page.evaluate(() => Promise.all(document.getAnimations().filter((animation) => !(animation instanceof CSSAnimation)).map((animation) => animation.finished)).then(() => undefined));
 const landing = (page: Page) => page.locator("[data-canvas-landing]");
 const handle = (page: Page, id: string, side: string) => canvasWindow(page, id).locator(`[data-resize-handle="${side}"]`);
 const saved = (scenario: Scenario) => parsePlacement(scenario.documents.layout(DEFAULT_LAYOUT_ID).placement);
@@ -161,10 +162,11 @@ test("창 머리를 다른 창 머리에 놓으면 안내를 보이고 자리와
   const before = await boxes(page);
   await holdHead(page, "watchlist", await grabPoint(windowHeaderById(page, "cell-0")));
   await expect(landing(page)).toContainText("자리 바꾸기");
+  await expect(landing(page).locator(".sr-only")).toHaveCSS("width", "1px");
   await screenshot(page, "swap");
   await page.mouse.up();
   await expect.poll(() => boxOf(canvasWindow(page, "watchlist"))).toEqual(before["cell-0"]);
-  expect(await boxOf(canvasWindow(page, "cell-0"))).toEqual(before.watchlist);
+  await expect.poll(() => boxOf(canvasWindow(page, "cell-0"))).toEqual(before.watchlist);
   await expect(landing(page)).toHaveCount(0);
   await page.keyboard.press("Control+z");
   await expect.poll(() => boxes(page)).toEqual(before);
@@ -190,8 +192,9 @@ test("창을 빈 곳에 놓으면 그 빈 곳에 맞고 떠난 자리를 옆 창
   await expect(landing(page)).toContainText("Alt를 누르면 자유롭게 놓습니다");
   await screenshot(page, "fill");
   await page.mouse.up();
+  await expect.poll(async () => { const { x, width } = await boxOf(canvasWindow(page, "watchlist")); return Math.round(x + width); }).toBe(Math.round(area.x + area.width));
+  await settled(page);
   const after = await boxes(page);
-  expect(after.watchlist.x + after.watchlist.width).toBeCloseTo(area.x + area.width, 0);
   expect(after.watchlist.height).toBeCloseTo(area.height, 0);
   expect(after.watchlist.x - after["cell-1"].x - after["cell-1"].width).toBeCloseTo(8, 0);
   expect(after["cell-0"].height).toBeCloseTo(area.height, 0);

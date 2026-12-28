@@ -6,7 +6,7 @@ import { SPLIT_SHARE } from "./split";
 import type { SplitPath } from "./tree";
 
 export type StopKind = "ratio" | "default" | "align";
-export type Stop = { kind: StopKind; lead: number; guide: number };
+export type Stop = { kind: StopKind; lead: number };
 
 export const SNAP_DISTANCE = 8;
 
@@ -23,20 +23,20 @@ export function dividerStops(dock: DockPlacement, path: SplitPath, space: DockSp
   const along = alongOf(dir, box.bounds);
   const origin = dir === "row" ? box.bounds.x : box.bounds.y;
   const shared = (share: number) => leadLength(share, along, px.gap);
-  const found: Omit<Stop, "guide">[] = [
+  const found: Stop[] = [
     ...RATIO_SHARES.map((share) => ({ kind: "ratio" as const, lead: shared(share) })),
     ...(dir === "row" ? [{ kind: "default" as const, lead: shared(WIDE_SHARE) }] : []),
     ...layout.gutters
       .filter((other) => other.node.dir === dir && other.path.join() !== path.join())
       .map((other) => ({ kind: "align" as const, lead: (dir === "row" ? other.rect.x : other.rect.y) - origin })),
   ];
-  const byLead = new Map<number, Omit<Stop, "guide">>();
+  const byLead = new Map<number, Stop>();
   for (const stop of found) {
     if (stop.lead < range.min || stop.lead > range.max) continue;
     const kept = byLead.get(stop.lead);
     if (!kept || KIND_RANK[stop.kind] < KIND_RANK[kept.kind]) byLead.set(stop.lead, stop);
   }
-  return [...byLead.values()].map((stop) => ({ ...stop, guide: origin + stop.lead })).sort((a, b) => a.lead - b.lead);
+  return [...byLead.values()].sort((a, b) => a.lead - b.lead);
 }
 
 export type Snapped = { lead: number; stop: Stop | null };

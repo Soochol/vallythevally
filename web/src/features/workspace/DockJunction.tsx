@@ -1,40 +1,24 @@
 import { type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from "react";
-import { wholePixels, type DockLayout, type DockSpace, type GutterBox } from "../../layout/dock/geometry";
+import type { DockLayout, DockSpace, GutterBox } from "../../layout/dock/geometry";
 import type { Junction } from "../../layout/dock/junction";
 import type { DockPlacement, Rect } from "../../layout/placement";
 import { useSelectionStore } from "../../stores/selection";
 import type { CommitRatios } from "./Divider";
-import { DockSizeBalloon, sideName, type Point, type SideSize } from "./DockSizeBalloon";
+import type { Point } from "./dockSideSize";
+import { FlowingLight, type LightLine } from "./FlowingLight";
 import { junctionStart, junctionStopNotice, moveJunction, type JunctionAxis, type JunctionMove, type JunctionStart } from "./junctionDrag";
 import { watchPointerCapture } from "./pointerCapture";
 
-const GUIDE_THICKNESS = 2;
-const LINE_INSET = 16;
-const BALLOON_STACK_OFFSET = 28;
 const AXES: readonly JunctionAxis[] = ["row", "column"];
 
 type Drag = { pointer: number; from: Point; at: Point; alt: boolean; start: JunctionStart; dock: DockPlacement; notified: Record<JunctionAxis, boolean>; result: JunctionMove | null };
-type Hud = { point: Point; result: JunctionMove };
 
-const lineOf = (box: GutterBox): Rect =>
+const lineOf = (box: GutterBox, center: Point, full: boolean): LightLine =>
   box.node.dir === "row"
-    ? { x: box.rect.x + box.rect.w / 2 - GUIDE_THICKNESS / 2, y: box.bounds.y + LINE_INSET, w: GUIDE_THICKNESS, h: box.bounds.h - 2 * LINE_INSET }
-    : { x: box.bounds.x + LINE_INSET, y: box.rect.y + box.rect.h / 2 - GUIDE_THICKNESS / 2, w: box.bounds.w - 2 * LINE_INSET, h: GUIDE_THICKNESS };
-
-const guideOf = (box: GutterBox, guide: number, gap: number): Rect =>
-  box.node.dir === "row"
-    ? { x: box.bounds.x + guide + gap / 2 - GUIDE_THICKNESS / 2, y: box.bounds.y, w: GUIDE_THICKNESS, h: box.bounds.h }
-    : { x: box.bounds.x, y: box.bounds.y + guide + gap / 2 - GUIDE_THICKNESS / 2, w: box.bounds.w, h: GUIDE_THICKNESS };
+    ? { axis: "x", center: box.rect.x + box.rect.w / 2, start: box.bounds.y, length: box.bounds.h, at: center.y, full }
+    : { axis: "y", center: box.rect.y + box.rect.h / 2, start: box.bounds.x, length: box.bounds.w, at: center.x, full };
 
 const place = (rect: Rect) => ({ left: rect.x, top: rect.y, width: rect.w, height: rect.h });
-
-function sidesOf(box: GutterBox, space: DockSpace): { lead: SideSize; second: SideSize } {
-  const row = box.node.dir === "row";
-  const along = row ? box.bounds.w : box.bounds.h;
-  const lead = row ? box.rect.x - box.bounds.x : box.rect.y - box.bounds.y;
-  const gutter = row ? box.rect.w : box.rect.h;
-  return { lead: { name: sideName(box.node.first, space.windows), px: lead }, second: { name: sideName(box.node.second, space.windows), px: along - lead - gutter } };
-}
 
 export function DockJunction({ junction, layout, dock, space, onDraft, onCommit }: { junction: Junction; layout: DockLayout; dock: DockPlacement; space: DockSpace; onDraft(dock: DockPlacement | null): void; onCommit: CommitRatios }) {
   const element = useRef<HTMLDivElement>(null);
@@ -43,7 +27,7 @@ export function DockJunction({ junction, layout, dock, space, onDraft, onCommit 
   live.current = { dock, junction, space, onDraft, onCommit };
   const [hovered, setHovered] = useState(false);
   const [dragging, setDragging] = useState(false);
-  const [hud, setHud] = useState<Hud | null>(null);
+  const [shown, setShown] = useState<JunctionMove | null>(null);
   const lines = layout.gutters.filter((box) => box.path.join() === junction.rowPath.join() || box.path.join() === junction.columnPath.join());
 
   const step = (current: Drag) => {
@@ -58,14 +42,13 @@ export function DockJunction({ junction, layout, dock, space, onDraft, onCommit 
     }
     current.result = result;
     now.onDraft(result.dock);
-    const host = element.current?.parentElement?.getBoundingClientRect();
-    setHud({ point: { x: current.at.x - (host?.left ?? 0), y: current.at.y - (host?.top ?? 0) }, result });
+    setShown(result);
   };
   const end = () => {
     drag.current = null;
     document.documentElement.classList.remove("dock-resizing-junction");
     setDragging(false);
-    setHud(null);
+    setShown(null);
   };
   const finish = (commit: boolean) => {
     const current = drag.current;
@@ -135,23 +118,14 @@ export function DockJunction({ junction, layout, dock, space, onDraft, onCommit 
     step(current);
   };
 
-  const px = wholePixels(space);
-  const shown = hud?.result;
+  const center = { x: junction.rect.x + junction.rect.w / 2, y: junction.rect.y + junction.rect.h / 2 };
   return (
     <>
-      {(hovered || dragging) && lines.map((box) => <div key={box.path.join("-") || "root"} className="dock-junction-line" style={place(lineOf(box))} />)}
+      <FlowingLight lines={hovered || dragging ? lines.map((box) => lineOf(box, center, Boolean(shown?.stops[box.node.dir]))) : []} dragging={dragging} />
       <div ref={element} data-chart-control data-dock-junction className="dock-junction" aria-hidden="true" data-dragging={dragging ? "" : undefined}
         style={place(junction.rect)}
         onPointerEnter={() => setHovered(true)} onPointerLeave={() => setHovered(false)}
         onPointerDown={start} onPointerMove={move} onPointerUp={() => finish(true)} onPointerCancel={() => finish(false)} onLostPointerCapture={() => finish(true)} />
-      {shown && AXES.map((axis) => {
-        const stop = shown.stops[axis];
-        return stop ? <div key={`guide-${axis}`} data-dock-snap-guide className="dock-snap-guide" style={place(guideOf(shown.boxes[axis], stop.guide, px.gap))} /> : null;
-      })}
-      {hud && shown && AXES.map((axis, index) => {
-        const sides = sidesOf(shown.boxes[axis], space);
-        return <DockSizeBalloon key={`balloon-${axis}`} lead={sides.lead} second={sides.second} area={px.area} point={{ x: hud.point.x, y: hud.point.y + index * BALLOON_STACK_OFFSET }} />;
-      })}
     </>
   );
 }

@@ -90,15 +90,15 @@ export function landedCanvas({ canvas, landing, dragged, from, moved, others, ar
   }
 }
 
-export type LandingPreview = { kind: Exclude<MoveLanding["kind"], "free">; rect: Rect; label: string; sub: string | null; carried: Rect };
+export type LandingPreview = { kind: Exclude<MoveLanding["kind"], "free">; rect: Rect; label: string; sub: string | null; refused: boolean; carried: Rect & { inset: number } };
 
-export function landingPreview(landing: MoveLanding, { pointer, backToFront, area }: MoveDrag, dragged: { size: Size; headHeight: number }): LandingPreview | null {
+export function landingPreview(landing: MoveLanding, { pointer, backToFront, area }: MoveDrag, dragged: { size: Size; headHeight: number; grabX: number }): LandingPreview | null {
   if (landing.kind === "free") return null;
   const w = Math.min(CARRIED_WIDTH, dragged.size.w);
   const h = dragged.headHeight;
-  const carried = { x: clamp(pointer.x - w / 2, 0, area.w - w), y: clamp(pointer.y - h / 2, 0, area.h - h), w, h };
-  if (landing.kind === "tuck") return { kind: "tuck", rect: tuckBand(area), label: landing.refused ? TUCK_LAST_VISIBLE : TUCK_LABEL, sub: null, carried };
+  const carried = { x: clamp(pointer.x - w / 2, 0, area.w - w), y: clamp(pointer.y - h / 2, 0, area.h - h), w, h, inset: clamp(dragged.grabX - w / 2, 0, dragged.size.w - w) };
+  if (landing.kind === "tuck") return { kind: "tuck", rect: tuckBand(area), label: landing.refused ? TUCK_LAST_VISIBLE : TUCK_LABEL, sub: null, refused: landing.refused, carried };
   return landing.kind === "swap"
-    ? { kind: "swap", rect: backToFront.find((window) => window.id === landing.target)!.rect, label: "자리 바꾸기", sub: "크기까지 서로 바뀝니다", carried }
-    : { kind: "fill", rect: landing.rect, label: "빈자리에 맞추기", sub: "Alt를 누르면 자유롭게 놓습니다", carried };
+    ? { kind: "swap", rect: backToFront.find((window) => window.id === landing.target)!.rect, label: "자리 바꾸기", sub: "크기까지 서로 바뀝니다", refused: false, carried }
+    : { kind: "fill", rect: landing.rect, label: "빈자리에 맞추기", sub: "Alt를 누르면 자유롭게 놓습니다", refused: false, carried };
 }

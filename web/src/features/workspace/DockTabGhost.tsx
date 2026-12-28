@@ -9,7 +9,6 @@ export function DockTabGhost({ grab }: { grab: TabGrab }) {
   return (
     <div data-dock-ghost className="dock-tab-ghost" aria-hidden="true" style={{ transform: `translate(${grab.point.x + POINTER_GAP}px, ${grab.point.y + POINTER_GAP}px)` }}>
       <span className="dock-tab-ghost-name">{kind && WINDOW_KINDS[kind].name}</span>
-      {grab.hint && <span data-dock-ghost-hint className="dock-tab-ghost-hint">{grab.hint}</span>}
     </div>
   );
 }
