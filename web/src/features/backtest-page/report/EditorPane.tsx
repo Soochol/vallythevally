@@ -57,7 +57,7 @@ export function EditorPane({ source, diagnostics, analysis, service, formatTick,
       <CodeHead
         name={<span className="ci-title">전략 코드</span>}
         status={
-          <span className="bt-code-status bt-num" data-error={firstError ? "" : undefined}>
+          <span className="bt-code-status" data-error={firstError ? "" : undefined}>
             {firstError ? `오류 ${diagnostics.length}건 · ${firstError.line}줄 ${firstError.col}칸 ${plainMessage(firstError.message)}` : `오류 없음 · ${lines}줄`}
           </span>
         }
@@ -96,7 +96,7 @@ export function EditorPane({ source, diagnostics, analysis, service, formatTick,
                     <ol>
                       {analysis.summary.map((line, index) => (
                         <li key={index} data-line={line.line}>
-                          {line.line > 0 && <span className="bt-readback-at bt-num">{line.line}줄</span>}
+                          {line.line > 0 && <span className="bt-readback-at">{line.line}줄</span>}
                           <span>{line.text}</span>
                         </li>
                       ))}
