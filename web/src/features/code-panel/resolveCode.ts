@@ -1,7 +1,8 @@
 import { opensAsCode } from "../../chart/indicators/kinds";
 import type { WindowId } from "../../layout/kinds";
+import type { StrategyCaret } from "../../lib/strategyCodeHost";
 import type { LastCode } from "../../persist/lastCode";
-import type { CodeTarget, IndicatorCodeTarget, StrategyCaret, StrategyCodeTarget } from "../../stores/codePanel";
+import type { CodeTarget, IndicatorCodeTarget, StrategyCodeTarget } from "../../stores/codePanel";
 import type { LibraryEntry } from "../../stores/customIndicators";
 import type { chartWindows } from "../../stores/layout";
 import type { ScriptSpan } from "../../wasm/script/script.js";

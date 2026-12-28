@@ -1,7 +1,7 @@
 import { EditorView } from "@codemirror/view";
 import { useEffect, useRef, useState } from "react";
 import type { BacktestDiagnostic } from "../../../api/generated/BacktestDiagnostic";
-import { useCodePanel } from "../../../stores/codePanel";
+import type { StrategyCodeHost } from "../../../lib/strategyCodeHost";
 import { UndoIcon } from "../../../ui/icons";
 import type { ScriptAnalysis } from "../../../wasm/script/script";
 import { CodeEditor, type EditorMemory } from "../../code-editor/CodeEditor";
@@ -30,25 +30,26 @@ interface Props {
   service: LanguageService | null;
   formatTick: number;
   memory: EditorMemory;
+  request: StrategyCodeHost["request"];
+  onClose: () => void;
   canUndo: boolean;
   onUndo: () => void;
   onChange: (source: string) => void;
   onFormat: () => void;
 }
 
-export function EditorPane({ source, diagnostics, analysis, service, formatTick, memory, canUndo, onUndo, onChange, onFormat }: Props) {
+export function EditorPane({ source, diagnostics, analysis, service, formatTick, memory, request, onClose, canUndo, onUndo, onChange, onFormat }: Props) {
   const [readbackOpen, setReadbackOpen] = useState(false);
   const editor = useRef<EditorView | null>(null);
-  const target = useCodePanel((s) => s.target);
   useEffect(() => {
     const view = editor.current;
-    if (!view || target?.kind !== "strategy" || target.caret === undefined) return;
-    if (target.caret !== "keep") {
-      const at = offsetAt(view.state.doc.toString(), target.caret.line, target.caret.col);
+    if (!view || request?.caret === undefined) return;
+    if (request.caret !== "keep") {
+      const at = offsetAt(view.state.doc.toString(), request.caret.line, request.caret.col);
       view.dispatch({ selection: { anchor: Math.min(view.state.doc.length, at) }, scrollIntoView: true });
     }
     view.focus();
-  }, [target]);
+  }, [request]);
   const firstError = diagnostics[0];
   const lines = source.split("\n").length;
   return (
@@ -68,7 +69,7 @@ export function EditorPane({ source, diagnostics, analysis, service, formatTick,
             <TextButton disabled={!service} onClick={onFormat}>서식 맞추기</TextButton>
           </>
         }
-        onClose={() => useCodePanel.getState().close()}
+        onClose={onClose}
       />
       <div className="ci-body">
         <div className="ci-code">

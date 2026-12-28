@@ -33,9 +33,7 @@ import { MetricsDrawer } from "./Workbench";
 import { readAutoRun, windowReturns, writeAutoRun } from "./workbench";
 import { isTypingTarget } from "../../lib/typingTarget";
 import { useSelectionStore } from "../../stores/selection";
-import { useCodePanel, type StrategyCaret } from "../../stores/codePanel";
-import { useCodeSheet } from "../../stores/customIndicatorStage";
-import { requestCode } from "../code-panel/requestCode";
+import { useStrategyCode } from "../../lib/strategyCodeHost";
 import { keyAction, keysBlocked } from "./keys";
 import { PhoneBacktestScreen } from "./PhoneBacktestView";
 import { CandidatesColumn } from "./report/CandidatesColumn";
@@ -220,11 +218,10 @@ export function BacktestPage() {
     };
   }, [runStore, activeName]);
   useEffect(() => () => compareAbort.current?.abort(), []);
-  const codeOpen = useCodePanel((s) => s.target?.kind === "strategy");
-  const codeSheet = useCodeSheet((s) => s.element);
+  const strategyCode = useStrategyCode();
+  const codeOpen = strategyCode.shown;
   const editorMemory = useRef<unknown>(null);
-  const openCode = (caret?: StrategyCaret) => void requestCode({ from: "backtest", caret });
-  const toggleCode = () => (codeOpen ? useCodePanel.getState().close() : openCode());
+  const toggleCode = () => (codeOpen ? strategyCode.close() : strategyCode.open());
   const shell = useRef<HTMLDivElement>(null);
   const [dialog, setDialog] = useState<"new" | "mine" | "metrics" | "keys" | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -445,7 +442,7 @@ export function BacktestPage() {
                   {stale ? " 아래는 고치기 전 결과입니다." : ""}
                 </span>
                 {!codeOpen && (
-                  <button type="button" className="btn btn-sm" onClick={() => openCode({ line: firstProblem.line, col: firstProblem.col })}>
+                  <button type="button" className="btn btn-sm" onClick={() => strategyCode.open({ line: firstProblem.line, col: firstProblem.col })}>
                     고치러 가기
                   </button>
                 )}
@@ -465,7 +462,7 @@ export function BacktestPage() {
                 <EmptyState title={minute ? "분봉을 받으면 결과가 나옵니다" : "아직 결과가 없습니다"}>{minute ? "아래에서 종목을 정하고 분봉을 받으세요." : "코드를 고치면 바로 다시 계산합니다."}</EmptyState>
               )}
               <RuleSentenceView analysis={analysis} located={run.located ? (spelled ?? run.located) : null} startedFrom={tunedFrom?.located ?? null} current={spelled !== null} waiting={arriving && !current} analyze={service ? (text) => service.analyze(text) : null} onTune={tune} />
-              <SpeechPanel variant="report" source={source} request={speech} onApply={pick} onFocusCode={() => openCode("keep")} />
+              <SpeechPanel variant="report" source={source} request={speech} onApply={pick} onFocusCode={() => strategyCode.open("keep")} />
               {plan && (
                 <MinutePanel
                   plan={plan}
@@ -563,7 +560,7 @@ export function BacktestPage() {
           </div>
         </div>
       </div>
-      {codeOpen && codeSheet && createPortal(
+      {codeOpen && strategyCode.sheet && createPortal(
         <EditorPane
           source={source}
           diagnostics={diagnostics}
@@ -571,6 +568,8 @@ export function BacktestPage() {
           service={service}
           formatTick={formatTick}
           memory={editorMemory}
+          request={strategyCode.request}
+          onClose={strategyCode.close}
           canUndo={history.length > 0}
           onUndo={undo}
           onChange={(text) => {
@@ -579,7 +578,7 @@ export function BacktestPage() {
           }}
           onFormat={format}
         />,
-        codeSheet,
+        strategyCode.sheet,
       )}
       {dialog === "new" && (
         <NewStrategyDialog
@@ -595,7 +594,7 @@ export function BacktestPage() {
           onWriteCode={(picked) => {
             startNew(picked);
             setDialog(null);
-            openCode();
+            strategyCode.open();
           }}
           onClose={() => setDialog(null)}
         />

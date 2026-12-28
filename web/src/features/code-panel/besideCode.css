@@ -1,0 +1,1 @@
+.page-stage[data-beside-code] { right: auto; width: clamp(var(--code-main-min), calc(var(--code-chart-share) * (100% - 3 * var(--island-gap))), calc(100% - 3 * var(--island-gap) - var(--code-panel-min))); }
