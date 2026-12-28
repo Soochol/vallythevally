@@ -95,13 +95,13 @@ test("조건의 숫자 설정을 바꿔도 저장한 지표 코드와 차트의 
   await expect(legend).toHaveText(drawn, { useInnerText: true });
 });
 
-test("내 지표가 없어도 조건 추가의 새로 만들기로 코드 판을 연다", async ({ scenario, screener, page }) => {
+test("내 지표가 없어도 조건 추가의 코드로 새로 만들기로 코드 판을 연다", async ({ scenario, screener, page }) => {
   indicatorLibrary(scenario);
   screener.showStatus(readyStatus());
   await openChart(page);
   await panel(page).getByRole("button", { name: "새 조건식" }).click();
   await editor(page, "새 조건식").getByRole("button", { name: "조건 추가", exact: true }).click();
-  await page.getByRole("dialog", { name: "조건 추가", exact: true }).getByRole("button", { name: "새로 만들기" }).click();
+  await page.getByRole("dialog", { name: "조건 추가", exact: true }).getByRole("button", { name: "코드로 새로 만들기", exact: true }).click();
   await expect(code(page).getByRole("textbox", { name: "지표 이름" })).toHaveValue("새 지표");
 });
 
