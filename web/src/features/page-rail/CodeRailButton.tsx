@@ -1,4 +1,4 @@
-import { useCustomIndicatorPanel } from "../../stores/customIndicatorPanel";
+import { useCodePanel } from "../../stores/codePanel";
 import { layoutMenu, useLayoutMenuPresentation } from "../layouts/presentation";
 import { loadScreenPart } from "../shell/screenPart";
 import { CodeGlyph } from "./railGlyphs";
@@ -9,7 +9,7 @@ const openLast = () => {
 };
 
 export function CodeRailButton() {
-  const open = useCustomIndicatorPanel((s) => s.target !== null);
+  const open = useCodePanel((s) => s.target !== null);
   return (
     <button
       type="button"
@@ -17,7 +17,7 @@ export function CodeRailButton() {
       title="지표 코드"
       data-hover-tooltip="icon"
       aria-pressed={open}
-      onClick={() => (open ? useCustomIndicatorPanel.getState().close() : openLast())}
+      onClick={() => (open ? useCodePanel.getState().close() : openLast())}
     >
       <CodeGlyph />
       <span className="sr-only">지표 코드</span>

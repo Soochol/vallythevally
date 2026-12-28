@@ -1,14 +1,14 @@
 import { beforeEach, expect, it } from "vitest";
-import { useCustomIndicatorPanel } from "./customIndicatorPanel";
+import { useCodePanel } from "./codePanel";
 import { chartWindows, DEFAULT_LAYOUT, useLayoutStore } from "./layout";
 
 const layout = () => structuredClone(DEFAULT_LAYOUT);
 const CELL = chartWindows(DEFAULT_LAYOUT)[0]!.id;
-const open = () => useCustomIndicatorPanel.getState().openCode({ kind: "new", cellId: CELL });
-const isOpen = () => useCustomIndicatorPanel.getState().target !== null;
+const open = () => useCodePanel.getState().openCode({ kind: "new", chart: CELL, beside: CELL });
+const isOpen = () => useCodePanel.getState().target !== null;
 
 beforeEach(() => {
-  useCustomIndicatorPanel.getState().close();
+  useCodePanel.getState().close();
   useLayoutStore.getState().load(layout());
   open();
 });

@@ -31,7 +31,7 @@ import { openIndicatorBubble, openLegendPop } from "../indicator-command/open";
 import { reportIndicatorHits } from "../price-alerts/reportIndicatorHits";
 import { codeTargetOf } from "../indicator-command/codeTarget";
 import { addMaLine, removeMaGroup, toggleMaGroup } from "../indicator-command/maActions";
-import { useCustomIndicatorPanel } from "../../stores/customIndicatorPanel";
+import { useCodePanel } from "../../stores/codePanel";
 import { indicatorScrub } from "../indicator-command/scrub";
 import { useShownSettings } from "../indicator-command/preview";
 import { useIndicatorGhost } from "../indicator-command/ghost";
@@ -76,7 +76,7 @@ function runIndicatorCommand(cellId: WindowId, id: string, command: Exclude<Indi
       return store.togglePanel(cellId, config.panel);
     case "code": {
       const target = codeTargetOf(cellId, config);
-      return target ? useCustomIndicatorPanel.getState().openCode(target) : undefined;
+      return target ? useCodePanel.getState().openCode(target) : undefined;
     }
     case "toggleGroup":
       return config.spec.kind === "ma" ? toggleMaGroup(cellId, config.spec.method) : undefined;

@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import { chartWindows, DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
-import { useCustomIndicatorPanel } from "../../stores/customIndicatorPanel";
+import { useCodePanel } from "../../stores/codePanel";
 import { useCustomIndicators } from "../../stores/customIndicators";
 import { useSelectionStore } from "../../stores/selection";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
@@ -353,9 +353,9 @@ test("새로 만들기는 코드 판에 새 지표를 넘기고 창은 닫힌다
   renderHarness();
   open();
   fireEvent.click(screen.getByRole("button", { name: "새로 만들기" }));
-  expect(useCustomIndicatorPanel.getState().target).toEqual({ kind: "new", cellId });
+  expect(useCodePanel.getState().target).toEqual({ kind: "new", chart: cellId, beside: cellId });
   expect(windowDialog()).toBeNull();
-  useCustomIndicatorPanel.getState().close();
+  useCodePanel.getState().close();
 });
 
 test("카드가 열리면 창이 닫힌다", () => {

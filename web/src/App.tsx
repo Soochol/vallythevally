@@ -20,7 +20,7 @@ import { ChartPopHost, preloadChartPops } from "./features/indicator-command/Cha
 import { watchChartSettings } from "./chart/settingsHistory";
 import { useAccountStore } from "./stores/account";
 import { useCommPanelStore } from "./stores/commPanel";
-import { useCustomIndicatorPanel } from "./stores/customIndicatorPanel";
+import { useCodePanel } from "./stores/codePanel";
 import { useLayoutMenuPresentation } from "./features/layouts/presentation";
 import { setIndicatorCodeOpener } from "./features/screener/indicatorCodeLink";
 import { lazyDialog } from "./features/shell/lazyDialog";
@@ -113,7 +113,7 @@ function useCloseCodeOnLeave(onWorkspace: boolean): void {
   useEffect(() => {
     const left = wasOnCharts.current && !onCharts;
     wasOnCharts.current = onCharts;
-    const { target, close } = useCustomIndicatorPanel.getState();
+    const { target, close } = useCodePanel.getState();
     if (left && target !== null) close();
   }, [onCharts]);
 }
@@ -127,7 +127,7 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
   const visitor = useIsVisitor();
   const chatOpen = useCommPanelStore((s) => s.chatOpen) && !visitor;
   const importantBanner = useCommPanelStore((s) => s.importantBanner);
-  const codeOpen = useCustomIndicatorPanel((s) => s.target !== null || (s.resume && !visitor));
+  const codeOpen = useCodePanel((s) => s.target !== null || (s.resume && !visitor));
   useEffect(() => followPriceAlertsInOtherTabs(), []);
   useEffect(() => followEtfAlertsInOtherTabs(), []);
   useEffect(() => followIndicatorAlertsInOtherTabs(), []);

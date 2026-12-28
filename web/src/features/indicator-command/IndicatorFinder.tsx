@@ -4,7 +4,7 @@ import { MAX_COMPARE, PERIOD_PROFILE_LABEL, periodProfileOf, type IndicatorConfi
 import type { WindowId } from "../../layout/kinds";
 import { symbolSub } from "../../lib/symbol";
 import { ensureCustomIndicators, useCustomIndicators, type LibraryEntry } from "../../stores/customIndicators";
-import { useCustomIndicatorPanel } from "../../stores/customIndicatorPanel";
+import { useCodePanel } from "../../stores/codePanel";
 import { useCell, useLayoutStore } from "../../stores/layout";
 import { type AddSection, runToastUndo, useSelectionStore, visibleToasts } from "../../stores/selection";
 import { useVisitorRealtimeClosed } from "../../stores/visitorGate";
@@ -139,7 +139,7 @@ export function IndicatorFinder({ cellId, section, inputRef }: {
         useSelectionStore.getState().showToast(nothingToDraw(row.entry.name));
         return;
       }
-      if (row.kind === "custom") useCustomIndicatorPanel.getState().openCode({ kind: "mine", indicatorId: row.entry.id, configId: null, cellId });
+      if (row.kind === "custom") useCodePanel.getState().openCode({ kind: "mine", indicatorId: row.entry.id, configId: null, chart: cellId, beside: cellId });
       return;
     }
     setMuted(row.key);
@@ -256,7 +256,7 @@ export function IndicatorFinder({ cellId, section, inputRef }: {
       </li>);
     }
     out.push(<li key="new" role="presentation" className="ind-find-mine">
-      <button type="button" className="ia-more" onClick={() => useCustomIndicatorPanel.getState().openCode({ kind: "new", cellId })}>새로 만들기</button>
+      <button type="button" className="ia-more" onClick={() => useCodePanel.getState().openCode({ kind: "new", chart: cellId, beside: cellId })}>새로 만들기</button>
     </li>);
     return out;
   };

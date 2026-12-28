@@ -1,7 +1,7 @@
 import { useCallback } from "react";
 import type { WindowId } from "../../layout/kinds";
 import { touchWindow } from "../../stores/activeWindow";
-import { useCustomIndicatorPanel } from "../../stores/customIndicatorPanel";
+import { useCodePanel } from "../../stores/codePanel";
 import { holdCodeStage } from "../../stores/customIndicatorStage";
 import { ChartHeadLeadTools, ChartHeadTools } from "./ChartHeadTools";
 import { WindowHeadSlotHost } from "./windowHeadSlot";
@@ -26,6 +26,6 @@ function Stage({ cellId }: { cellId: WindowId }) {
 }
 
 export function CodeStage() {
-  const cellId = useCustomIndicatorPanel((s) => s.target?.cellId ?? null);
+  const cellId = useCodePanel((s) => s.target?.beside ?? null);
   return cellId === null ? null : <Stage key={cellId} cellId={cellId} />;
 }

@@ -4,10 +4,12 @@ import type { ScriptSpan } from "../wasm/script/script.js";
 import { useLayoutStore } from "./layout";
 import { useSelectionStore } from "./selection";
 
-export type CustomCodeTarget =
-  | { kind: "new"; cellId: WindowId }
-  | { kind: "mine"; indicatorId: string; configId: string | null; cellId: WindowId; reveal?: ScriptSpan }
-  | { kind: "builtin"; configId: string; cellId: WindowId; draft?: string };
+export type CodeTarget =
+  | { kind: "builtin"; configId: string; chart: WindowId; beside: WindowId; draft?: string }
+  | { kind: "mine"; indicatorId: string; configId: string | null; chart: WindowId; beside: WindowId; reveal?: ScriptSpan }
+  | { kind: "new"; chart: WindowId; beside: WindowId };
+
+export const placeOf = <Target extends CodeTarget>({ chart, beside }: Target): Pick<Target, "chart" | "beside"> => ({ chart, beside });
 
 export const REOPEN_CODE_KEY = "vally:code-panel-reopen";
 
@@ -19,10 +21,10 @@ function hasReopenMarker(): boolean {
   }
 }
 
-export const useCustomIndicatorPanel = create<{
-  target: CustomCodeTarget | null;
+export const useCodePanel = create<{
+  target: CodeTarget | null;
   resume: boolean;
-  openCode(target: CustomCodeTarget): void;
+  openCode(target: CodeTarget): void;
   close(): void;
 }>()((set) => ({
   target: null,
@@ -43,7 +45,10 @@ export const useCustomIndicatorPanel = create<{
 }));
 
 useLayoutStore.subscribe((state, previous) => {
-  const { target, close } = useCustomIndicatorPanel.getState();
+  const { target, close } = useCodePanel.getState();
   if (target === null || state.layout === previous.layout) return;
-  if (state.layout.id !== previous.layout.id || !state.layout.windows.some((window) => window.id === target.cellId && window.kind === "chart")) close();
+  const { windows, id } = state.layout;
+  const besideGone = !windows.some((window) => window.id === target.beside);
+  const chartGone = !windows.some((window) => window.id === target.chart && window.kind === "chart");
+  if (id !== previous.layout.id || besideGone || chartGone) close();
 });
