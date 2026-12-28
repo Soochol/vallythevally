@@ -43,7 +43,7 @@ const MIN_DICTIONARY_WIDTH = 200;
 const PLACES = [{ value: "auto", label: "저절로" }, { value: "price", label: "봉 위" }, { value: "own", label: "아래 패널" }] as const;
 
 export interface IndicatorEditorProps {
-  cellId: WindowId;
+  cellId: WindowId | null;
   name: string;
   onRename(name: string): void;
   base: { readonly label: string; readonly about: string } | null;

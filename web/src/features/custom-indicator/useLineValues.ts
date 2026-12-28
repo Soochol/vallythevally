@@ -11,7 +11,7 @@ import type { PlotLook } from "./types";
 import type { ValueColumn } from "./valueColumn";
 
 export interface LineValuesInput {
-  readonly cellId: WindowId;
+  readonly cellId: WindowId | null;
   readonly language: IndicatorLanguage | null;
   readonly drawn: { readonly indicator: ScriptIndicator; readonly source: string } | null;
   readonly source: string;
@@ -53,6 +53,7 @@ export function useLineValues(column: ValueColumn, input: LineValuesInput): void
   };
 
   useEffect(() => {
+    if (input.cellId === null) return;
     let queued = 0;
     const opened = probeChart(
       input.cellId,

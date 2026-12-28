@@ -58,7 +58,7 @@ export interface PanelSession {
 
 export type Opened = { readonly session: PanelSession } | { readonly refused: "gone" | "full" };
 
-const cellOf = (cellId: WindowId) => chartWindows(useLayoutStore.getState().layout).find((cell) => cell.id === cellId);
+const cellOf = (cellId: WindowId | null) => chartWindows(useLayoutStore.getState().layout).find((cell) => cell.id === cellId);
 
 export const takenNames = () => new Set(useCustomIndicators.getState().entries.map((entry) => entry.name));
 
@@ -160,7 +160,7 @@ export function openPanelSession(target: CodeTarget, analyze: Analyze, onGone: (
 
   const updateLine = (patch: (config: IndicatorConfig, spec: CustomSpec) => Partial<Pick<IndicatorConfig, "spec" | "style">>) => {
     const config = line();
-    if (config && isCustom(config.spec)) useLayoutStore.getState().updateIndicator(cellId, config.id, patch(config, config.spec));
+    if (cellId !== null && config && isCustom(config.spec)) useLayoutStore.getState().updateIndicator(cellId, config.id, patch(config, config.spec));
   };
 
   const addLine = (): PeriodProfile | null => {
@@ -170,7 +170,7 @@ export function openPanelSession(target: CodeTarget, analyze: Analyze, onGone: (
     if (!cell || !definition || usableLabels(definition).length === 0) return null;
     const { spec, style, placement } = newCustomIndicator({ id, name, source: compiled.source, look, revision: 0, definition }, cell.chartSettings.indicators);
     asOneSettingsStep(() => {
-      lineId = useLayoutStore.getState().addIndicator(cellId, spec, style, placement);
+      lineId = useLayoutStore.getState().addIndicator(cell.id, spec, style, placement);
     });
     return periodProfileOf(cell.period);
   };
@@ -207,7 +207,7 @@ export function openPanelSession(target: CodeTarget, analyze: Analyze, onGone: (
     const next = replaceWithCopy(settings, replaced, { id, spec, style: { ...customStyle(definition, state().look, usedColors(others)), ...copyStyle } });
     copyProfile = periodProfileOf(cell.period);
     lineId = id;
-    asOneSettingsStep(() => useLayoutStore.getState().setChartSettings(cellId, next));
+    asOneSettingsStep(() => useLayoutStore.getState().setChartSettings(cell.id, next));
   };
 
   const announceCopy = () => {
@@ -231,7 +231,7 @@ export function openPanelSession(target: CodeTarget, analyze: Analyze, onGone: (
       announceCopy();
     },
     uncopy() {
-      if (!beforeCopy || !copyProfile || lineId === null) return;
+      if (cellId === null || !beforeCopy || !copyProfile || lineId === null) return;
       const [before, profile, copyId] = [beforeCopy, copyProfile, lineId];
       beforeCopy = null;
       lineId = null;
@@ -239,17 +239,19 @@ export function openPanelSession(target: CodeTarget, analyze: Analyze, onGone: (
     },
     dropLine() {
       const id = lineId;
-      if (id === null || newProfile === null || !cellOf(cellId)) return;
+      const cell = cellOf(cellId);
+      if (id === null || newProfile === null || !cell) return;
       const profile = newProfile;
-      withoutSettingsHistory(() => useLayoutStore.getState().patchPeriodSettings(cellId, profile, (current) => removeIndicator(current, id)));
+      withoutSettingsHistory(() => useLayoutStore.getState().patchPeriodSettings(cell.id, profile, (current) => removeIndicator(current, id)));
     },
     retune({ arranged }) {
+      if (cellId === null) return;
       asOneSettingsStep(() => useLayoutStore.getState().patchPeriodSettings(cellId, arranged.profile, (current) => retuned(current, arranged)));
     },
     follow({ from, to }) {
       const config = line();
       const [previous, next] = [indicatorOf(from), indicatorOf(to)];
-      if (!config || !isCustom(config.spec) || !previous || !next) return;
+      if (cellId === null || !config || !isCustom(config.spec) || !previous || !next) return;
       const followed = followedCode(config, config.spec, previous, next, state().look.place === null);
       if (followed.spec !== config.spec) useLayoutStore.getState().updateIndicator(cellId, config.id, { spec: followed.spec });
       if (followed.placement) useLayoutStore.getState().setIndicatorPlacement(cellId, config.id, followed.placement);
@@ -265,7 +267,7 @@ export function openPanelSession(target: CodeTarget, analyze: Analyze, onGone: (
       } else {
         const config = line();
         const definition = definitionOf(state().compiled.source);
-        if (config && definition) useLayoutStore.getState().setIndicatorPlacement(cellId, config.id, customPlacement(definition, state().look));
+        if (cellId !== null && config && definition) useLayoutStore.getState().setIndicatorPlacement(cellId, config.id, customPlacement(definition, state().look));
       }
     },
   };
@@ -277,7 +279,7 @@ export function openPanelSession(target: CodeTarget, analyze: Analyze, onGone: (
   };
 
   const endPreview = () => {
-    if (preview && useIndicatorPreview.getState().current?.preview === preview) useIndicatorPreview.getState().set(cellId, null);
+    if (cellId !== null && preview && useIndicatorPreview.getState().current?.preview === preview) useIndicatorPreview.getState().set(cellId, null);
     preview = null;
   };
 
@@ -309,7 +311,7 @@ export function openPanelSession(target: CodeTarget, analyze: Analyze, onGone: (
     if (!next) return false;
     if (next === cell.chartSettings) return true;
     const before = { profile: periodProfileOf(cell.period), indicators: originalsOf(cell.chartSettings, originalIds), panels: cell.chartSettings.panels };
-    asOneSettingsStep(() => useLayoutStore.getState().setChartSettings(cellId, next));
+    asOneSettingsStep(() => useLayoutStore.getState().setChartSettings(cell.id, next));
     send({ type: "tuned", slot, before, at: performance.now() });
     return true;
   };
@@ -385,7 +387,7 @@ export function openPanelSession(target: CodeTarget, analyze: Analyze, onGone: (
     write,
     previewParam(key, value) {
       const config = line();
-      if (!config || !isCustom(config.spec)) return;
+      if (cellId === null || !config || !isCustom(config.spec)) return;
       preview = { kind: "edit", id: config.id, panelId: config.panel, spec: patchedParam(config.spec, key, value), style: config.style, placement: placementOfConfig(config) };
       useIndicatorPreview.getState().set(cellId, preview);
     },
@@ -407,7 +409,7 @@ export function openPanelSession(target: CodeTarget, analyze: Analyze, onGone: (
         if (!library.entries.some((entry) => entry.id === id)) return;
         stop();
         if (ended) return;
-        if (shown && isCustom(shown.spec)) {
+        if (cellId !== null && shown && isCustom(shown.spec)) {
           const spec: CustomSpec = { ...shown.spec, indicatorId: id, definition: null };
           asOneSettingsStep(() => useLayoutStore.getState().updateIndicator(cellId, shown.id, { spec }));
         }

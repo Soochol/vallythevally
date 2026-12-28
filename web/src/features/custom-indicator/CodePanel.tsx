@@ -74,7 +74,7 @@ function rememberForLogin(session: PanelSession): void {
 
 function useChartDrop(session: PanelSession | null, language: IndicatorLanguage | null): void {
   useEffect(() => {
-    if (!session || !language) return;
+    if (!session || !language || session.target.chart === null) return;
     const chart = `[data-cell="${CSS.escape(session.target.chart)}"]`;
     const aimed = (event: DragEvent) => event.dataTransfer?.types.includes(SNIPPET_MIME) === true && event.target instanceof Element && event.target.closest(chart) !== null;
     const over = (event: DragEvent) => {
@@ -101,7 +101,7 @@ function useChartDrop(session: PanelSession | null, language: IndicatorLanguage 
   }, [session, language]);
 }
 
-const chartOf = (cellId: WindowId) => chartWindows(useLayoutStore.getState().layout).find((chart) => chart.id === cellId);
+const chartOf = (cellId: WindowId | null) => chartWindows(useLayoutStore.getState().layout).find((chart) => chart.id === cellId);
 
 const openCode = (target: CodeTarget): void => useCodePanel.getState().openCode(target);
 
@@ -118,20 +118,20 @@ function openNew(place: CodePlace): void {
 }
 
 function openItem(place: CodePlace, item: LoadItem): void {
-  const cellId = place.chart;
+  const { chart, beside } = place;
   if (item.type === "builtin") {
-    if (item.refused !== null) return;
-    if (item.configId !== null) return openCode({ kind: "builtin", configId: item.configId, ...place });
-    const added = addDefaultIndicator(cellId, item.kind);
+    if (chart === null || item.refused !== null) return;
+    if (item.configId !== null) return openCode({ kind: "builtin", configId: item.configId, chart, beside });
+    const added = addDefaultIndicator(chart, item.kind);
     if (added === null) return;
-    openCode({ kind: "builtin", configId: added, ...place });
+    openCode({ kind: "builtin", configId: added, chart, beside });
     useSelectionStore.getState().showToast(`${item.name} 지표를 차트에 넣고 열었습니다`);
     return;
   }
   const entry = useCustomIndicators.getState().entries.find((held) => held.id === item.id);
   if (!entry) return;
-  if (item.configId === null && isDrawable(entry) && !drawsNothing(entry)) toggleCustomIndicator(cellId, entry);
-  const line = customConfigsOf(chartOf(cellId)?.chartSettings ?? { indicators: [] }, item.id)[0];
+  if (chart !== null && item.configId === null && isDrawable(entry) && !drawsNothing(entry)) toggleCustomIndicator(chart, entry);
+  const line = customConfigsOf(chartOf(chart)?.chartSettings ?? { indicators: [] }, item.id)[0];
   openCode({ kind: "mine", indicatorId: item.id, configId: line?.id ?? null, ...place });
 }
 
@@ -174,8 +174,8 @@ function SessionLoadMenu({ session, anchor, menu, onMenu }: SessionLoadMenuProps
   const cellId = session.target.chart;
   const entries = useCustomIndicators((s) => s.entries);
   const cell = useLayoutStore((s) => chartWindows(s.layout).find((chart) => chart.id === cellId));
-  if (!cell) return null;
-  const chart = { period: cell.period, indicators: cell.chartSettings.indicators };
+  if (cellId !== null && !cell) return null;
+  const chart = cell ? { period: cell.period, indicators: cell.chartSettings.indicators } : null;
   const close = () => onMenu(null);
   const opensNow = (id: string) => session.snapshot().panel.stage !== "original" && session.snapshot().panel.id === id;
   return (
@@ -235,9 +235,12 @@ function SessionEditor({ session, language, menu, onMenu, removed, onRemoved }: 
   const untouched = view.kind === "unwritten" || view.kind === "original";
   const drawn = session.drawn();
   const addable = !original && entry !== undefined && isDrawable(entry) && !drawsNothing(entry);
-  const toggleOnChart = () => {
-    if (drawn.length > 0) takeOffChart(cellId, drawn, session.base?.label ?? panel.name);
-    else if (entry) toggleCustomIndicator(cellId, entry);
+  const onChart = cellId === null || (drawn.length === 0 && !addable) ? null : {
+    on: drawn.length > 0,
+    toggle: () => {
+      if (drawn.length > 0) takeOffChart(cellId, drawn, session.base?.label ?? panel.name);
+      else if (entry) toggleCustomIndicator(cellId, entry);
+    },
   };
   const removeOpened = (opened: LibraryEntry) => {
     const target: CodeTarget = { kind: "new", ...placeOf(session.target) };
@@ -263,7 +266,7 @@ function SessionEditor({ session, language, menu, onMenu, removed, onRemoved }: 
       canUndo={canUndo(panel)}
       onUndo={session.undo}
       onCopy={copy}
-      chart={drawn.length > 0 || addable ? { on: drawn.length > 0, toggle: toggleOnChart } : null}
+      chart={onChart}
       removal={entry && !original ? { conditions: screenUse.conditions, run: () => removeOpened(entry) } : null}
       removed={removed?.target === session.target && isUnwritten(panel) ? { name: removed.entry.name, restore: () => restoreEntry(removed.entry) } : null}
       source={panel.source}

@@ -6,8 +6,8 @@ import { useSelectionStore } from "./selection";
 
 export type CodeTarget =
   | { kind: "builtin"; configId: string; chart: WindowId; beside: WindowId; draft?: string }
-  | { kind: "mine"; indicatorId: string; configId: string | null; chart: WindowId; beside: WindowId; reveal?: ScriptSpan }
-  | { kind: "new"; chart: WindowId; beside: WindowId };
+  | { kind: "mine"; indicatorId: string; configId: string | null; chart: WindowId | null; beside: WindowId; reveal?: ScriptSpan }
+  | { kind: "new"; chart: WindowId | null; beside: WindowId };
 
 export const placeOf = <Target extends CodeTarget>({ chart, beside }: Target): Pick<Target, "chart" | "beside"> => ({ chart, beside });
 
@@ -49,6 +49,6 @@ useLayoutStore.subscribe((state, previous) => {
   if (target === null || state.layout === previous.layout) return;
   const { windows, id } = state.layout;
   const besideGone = !windows.some((window) => window.id === target.beside);
-  const chartGone = !windows.some((window) => window.id === target.chart && window.kind === "chart");
+  const chartGone = target.chart !== null && !windows.some((window) => window.id === target.chart && window.kind === "chart");
   if (id !== previous.layout.id || besideGone || chartGone) close();
 });

@@ -373,3 +373,39 @@ describe("다른 탭에서 고친 지표", () => {
     expect(reopen).not.toHaveBeenCalled();
   });
 });
+
+describe("그릴 차트 없이 고치기", () => {
+  const beside = CELL;
+  const untouched = () => [useLayoutStore.getState().layout, lines()] as const;
+
+  it("새 지표를 저장하고 고치고 되돌려도 차트는 그대로다", async () => {
+    const before = untouched();
+    const session = opened({ kind: "new", chart: null, beside });
+    write(session, 'plot(close, "값")');
+    await vi.waitFor(() => expect(readLocalCustomIndicators().map((doc) => doc.source)).toEqual(['plot(close, "값")']));
+    write(session, 'plot(open, "값")');
+    session.edit({ type: "name", name: "시가" });
+    session.previewParam("길이", 3);
+    session.undo();
+    session.undo();
+    await vi.waitFor(() => expect(readLocalCustomIndicators().map((doc) => [doc.name, doc.source])).toEqual([["새 지표", 'plot(close, "값")']]));
+    expect([session.line(), session.drawn()]).toEqual([null, []]);
+    session.end();
+    expect(untouched()).toEqual(before);
+  });
+
+  it("내 지표를 열어 저장하고 되돌려도 차트는 그대로다", async () => {
+    await saveEntry({ id: "mine", name: "내 선", source: 'length = param(5, 1, 9)\nplot(sma(close, length), "값")', look: { place: null, plots: [] } });
+    const before = untouched();
+    const session = opened({ kind: "mine", indicatorId: "mine", configId: null, chart: null, beside });
+    expect([session.line(), session.drawn()]).toEqual([null, []]);
+    session.edit({ type: "param", key: "length", value: 7 });
+    session.edit({ type: "place", place: "own" });
+    write(session, 'plot(close, "값")');
+    await vi.waitFor(() => expect(readLocalCustomIndicators().map((doc) => doc.source)).toEqual(['plot(close, "값")']));
+    session.undo();
+    await vi.waitFor(() => expect(readLocalCustomIndicators()[0]?.source).toContain("param(5, 1, 9)"));
+    session.end();
+    expect(untouched()).toEqual(before);
+  });
+});

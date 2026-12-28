@@ -1,5 +1,6 @@
-import { beforeEach, expect, it } from "vitest";
-import { useCodePanel } from "./codePanel";
+import { beforeEach, expect, expectTypeOf, it } from "vitest";
+import type { WindowId } from "../layout/kinds";
+import { useCodePanel, type CodeTarget } from "./codePanel";
 import { chartWindows, DEFAULT_LAYOUT, useLayoutStore } from "./layout";
 
 const layout = () => structuredClone(DEFAULT_LAYOUT);
@@ -28,4 +29,23 @@ it("고치던 차트 창이 없어지면 판을 닫는다", () => {
   const next = layout();
   useLayoutStore.getState().load({ ...next, windows: next.windows.filter((window) => window.id !== CELL) });
   expect(isOpen()).toBe(false);
+});
+
+it("옆 창이 없어지면 판을 닫는다", () => {
+  useCodePanel.getState().openCode({ kind: "new", chart: null, beside: CELL });
+  const next = layout();
+  useLayoutStore.getState().load({ ...next, windows: next.windows.filter((window) => window.id !== CELL) });
+  expect(isOpen()).toBe(false);
+});
+
+it("그릴 차트 없이 연 판은 옆 창이 남아 있으면 열린 채다", () => {
+  const beside = layout().windows.find((window) => window.kind !== "chart")!.id;
+  useCodePanel.getState().openCode({ kind: "new", chart: null, beside });
+  const next = layout();
+  useLayoutStore.getState().load({ ...next, windows: next.windows.filter((window) => window.kind !== "chart") });
+  expect(isOpen()).toBe(true);
+});
+
+it("기본 지표는 그릴 차트 없이 열 수 없다", () => {
+  expectTypeOf<Extract<CodeTarget, { kind: "builtin" }>["chart"]>().toEqualTypeOf<WindowId>();
 });

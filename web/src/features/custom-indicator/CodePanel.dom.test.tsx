@@ -216,3 +216,20 @@ it("서버가 지우기를 거절하면 불러오기 목록에 지웠다고 남�
   await screen.findByRole("button", { name: "내 것 지우기" });
   expect(screen.queryByText("‘내 것’ 지움")).toBeNull();
 });
+
+it("그릴 차트 없이 연 내 지표는 차트에 넣는 단추가 없고, 불러오기에는 내 지표만 보인다", async () => {
+  await saveEntry({ id: "mine", name: "내 것", source: SOURCE, look: { place: null, plots: [] } });
+  await saveEntry({ id: "other", name: "다른 것", source: SOURCE, look: { place: null, plots: [] } });
+  const before = useLayoutStore.getState().layout;
+  await open({ kind: "mine", indicatorId: "mine", configId: null, chart: null, beside: CELL });
+  await press("더 보기");
+  expect(screen.queryByRole("menuitem", { name: /이 차트에/ })).toBeNull();
+  await press("더 보기");
+
+  await press("불러오기");
+  const menu = within(screen.getByRole("dialog", { name: "지표 불러오기" }));
+  expect(menu.getAllByRole("region").map((section) => section.getAttribute("aria-label"))).toEqual(["내 지표"]);
+  await act(async () => void fireEvent.click(menu.getByText("다른 것")));
+  expect(target()).toEqual({ kind: "mine", indicatorId: "other", configId: null, chart: null, beside: CELL });
+  expect(useLayoutStore.getState().layout).toBe(before);
+});
