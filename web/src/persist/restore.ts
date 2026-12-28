@@ -19,10 +19,9 @@ import {
   type WatchlistNormalizationNotice,
 } from "../lib/watchlist";
 import { type LegacyWatchWindow, migrateWatchlistToCellLists } from "./watchMigration";
-import { isPublicMode } from "../api/serverMode";
 import type { SaveTarget } from "../stores/persist";
 import type { Unsaved } from "./saver";
-import { DEFAULT_CROSSHAIR_SYNC, parseUiState, withCoachState, type UiExtra, type UiPrefs } from "./uiState";
+import { DEFAULT_CROSSHAIR_SYNC, parseUiState, type UiExtra, type UiPrefs } from "./uiState";
 import { type LayoutDraft, layoutDraftValue, readLegacyLayoutUnsaved, unsavedValue } from "./unsaved";
 import { acceptsDraftState, restoreWindowState } from "./windowStates";
 
@@ -35,7 +34,6 @@ export interface RestoreSources {
   layoutDraft?(layoutId: string): LayoutDraft | null;
   firstLayout?(): EditableLayout | null;
   workspaceSize?: Size;
-  publicMode?: boolean;
 }
 
 export interface Restored {
@@ -130,11 +128,11 @@ async function openUiAndLayout(src: RestoreSources) {
   const rawUiSource = localUi?.value ?? rawUi;
   const ui = parseUiState(rawUiSource);
   const stored = await openLayout(src, ui.prefs.lastLayoutId);
-  return { rawUi, serverUi, localUi, rawUiSource, ui, stored };
+  return { serverUi, localUi, rawUiSource, ui, stored };
 }
 
 export async function restore(src: RestoreSources): Promise<Restored> {
-  const [{ rawUi, serverUi, localUi, rawUiSource, ui, stored }, serverWatch] = await Promise.all([openUiAndLayout(src), src.watchlists()]);
+  const [{ serverUi, localUi, rawUiSource, ui, stored }, serverWatch] = await Promise.all([openUiAndLayout(src), src.watchlists()]);
   const localWatch = newer(src.unsaved("watchlist"), WATCHLISTS_PATH, serverWatch.revision);
   const localLists = localWatch ? parseWatchlists(localWatch.value.lists) : null;
   const normalizedWatch = normalizeWatchlists(localLists ?? serverWatch.lists);
@@ -173,10 +171,6 @@ export async function restore(src: RestoreSources): Promise<Restored> {
       revision: 0,
     };
   const { layout } = restored;
-  const uiDocumentPresent = isFields(rawUi) && (serverUi > 0 || "lastLayoutId" in rawUi || "coach" in rawUi);
-  const fresh = stored === null && !uiDocumentPresent && localUi === null;
-  const coachPending = fresh && (src.publicMode ?? isPublicMode());
-  const nextExtra = coachPending ? withCoachState(ui.extra, "pending") : ui.extra;
   const hasStoredCrosshair = isFields(rawUiSource) && rawUiSource.crosshairSync !== undefined;
   const layoutCrosshair = {
     enabled: layout.sync.crosshair,
@@ -190,7 +184,7 @@ export async function restore(src: RestoreSources): Promise<Restored> {
     ...(migratedCrosshair ? { crosshairSync: layoutCrosshair } : {}),
   };
   const serverRevisions = { layout: stored?.revision ?? 0, ui: serverUi, watchlist: serverWatch.revision };
-  const uiChanged = lastLayoutFixed || migratedCrosshair || nextExtra !== ui.extra;
+  const uiChanged = lastLayoutFixed || migratedCrosshair;
   return {
     layout,
     savedLayout: restored.savedLayout,
@@ -201,7 +195,7 @@ export async function restore(src: RestoreSources): Promise<Restored> {
     serverCharts: restored.serverCharts,
     baseRevision: restored.baseRevision,
     savedAt: restored.savedAt,
-    ui: uiChanged ? { prefs: nextPrefs, extra: nextExtra } : ui,
+    ui: uiChanged ? { prefs: nextPrefs, extra: ui.extra } : ui,
     uiDirty: uiChanged || localUi !== null,
     watchlists,
     watchlistDirty,

@@ -2,7 +2,7 @@ import { ownsChartKeyboard } from "../../ui/topLayer";
 import type { IPaneApi, Logical, Time } from "lightweight-charts";
 import { isTypingTarget } from "../../lib/typingTarget";
 import { DESKTOP_QUERY } from "../../lib/media";
-import { cellDrawing, useDrawingSession } from "../../stores/drawingSession";
+import { cellDrawing, toggleDrawingMode, useDrawingSession } from "../../stores/drawingSession";
 import { useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { currentActionKeys, useUiStore } from "../../stores/ui";
@@ -1270,6 +1270,8 @@ export class DrawingSurface implements ChartExtension {
     else if (hotkey.kind === "magnet") ui.setDrawingPrefs({ magnet: !prefs.magnet });
     else if (hotkey.kind === "magnetStrength") ui.setDrawingPrefs({ magnetStrength: prefs.magnetStrength === "weak" ? "strong" : "weak" });
     else if (hotkey.kind === "keepDrawing") ui.setDrawingPrefs({ keepDrawing: !prefs.keepDrawing });
+    else if (hotkey.kind === "lockAll") ui.setDrawingPrefs({ lockAll: !prefs.lockAll });
+    else if (hotkey.kind === "mode") toggleDrawingMode(hotkey.mode);
     else ui.setDrawingPrefs({ hideAll: !prefs.hideAll });
   }
 

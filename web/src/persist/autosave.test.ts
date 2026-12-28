@@ -351,7 +351,7 @@ test("UI 설정을 바꾸면 모르는 키와 함께 UiState를 보낸다", asyn
         whaleMinWon: 50_000_000,
         keepDateOnPeriodChange: false,
         crosshairSync: DEFAULT_UI_PREFS.crosshairSync,
-        journalRules: [],
+        helpTips: true, journalRules: [],
         sounds: DEFAULT_UI_PREFS.sounds,
         revision: expect.any(Number),
       },

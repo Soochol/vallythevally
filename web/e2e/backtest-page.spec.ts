@@ -984,16 +984,16 @@ test("매매 캔들은 한 건을 고르면 상세와 타점 차트를 보이고
   await expect(wall).toHaveAttribute("data-candles", /^[1-9]\d*$/);
 });
 
-test("?를 누르면 단축키 판이 백테스트 묶음에서 열린다", async ({ page, scenario }) => {
+test("?를 누르면 단축키 판이 조건검색과 백테스트 묶음에서 열린다", async ({ page, scenario }) => {
   serveBacktest(scenario);
   await page.goto("/backtest");
   await expect(page.getByRole("img", { name: "수익곡선" })).toBeVisible();
   await page.locator("body").press("?");
   const sheet = page.getByRole("dialog", { name: "단축키", exact: true });
-  const keys = sheet.getByRole("region", { name: "백테스트", exact: true });
+  const keys = sheet.getByRole("region", { name: "조건검색과 백테스트", exact: true });
   await expect(keys).toContainText("지금 바로 계산");
   await expect(keys.getByText("전략 코드 열고 닫기")).toBeInViewport();
-  await expect(sheet.getByRole("navigation", { name: "단축키 묶음" }).getByRole("button", { name: "백테스트" })).toHaveAttribute("aria-current", "true");
+  await expect(sheet.getByRole("navigation", { name: "단축키 묶음" }).getByRole("button", { name: "조건검색과 백테스트" })).toHaveAttribute("aria-current", "true");
   await sheet.getByRole("button", { name: "단축키 판 닫기" }).click();
   await expect(sheet).toHaveCount(0);
 });

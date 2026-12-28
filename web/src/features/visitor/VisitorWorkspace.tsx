@@ -3,7 +3,8 @@ import { useServerModeStore } from "../../api/serverMode";
 import { bootVisitor } from "../../persist/visitorBoot";
 import { isVisitor, usePersistStore } from "../../stores/persist";
 import { startVisitorRealtime } from "../../stores/realtime";
-import { HotkeySheet } from "../hotkey-sheet/HotkeySheet";
+import { LazyHotkeySheet } from "../hotkey-sheet/lazyHotkeySheet";
+import { MomentHelpHost } from "../moment-help/MomentHelpHost";
 import { ConfirmHost } from "../overlay/Confirm";
 import { TooltipHost } from "../overlay/Tooltip";
 import { Toast } from "../toast/Toast";
@@ -22,7 +23,8 @@ export function VisitorWorkspace({ children, overlaysEnabled }: { readonly child
       {children}
       {overlaysEnabled && (
         <>
-          <HotkeySheet />
+          <LazyHotkeySheet />
+          <MomentHelpHost />
           <Toast />
           <ConfirmHost />
           <TooltipHost />

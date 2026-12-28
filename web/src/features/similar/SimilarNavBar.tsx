@@ -110,8 +110,8 @@ export function SimilarNavBar({ cellId }: { cellId: WindowId }) {
             type="button"
             data-testid="similar-nav-prev"
             disabled={!bar.canPrev}
-            aria-label="이전 사례 ([)"
-            title="이전 사례 ([)"
+            aria-label="이전 사례 (K)"
+            title="이전 사례 (K)"
             onClick={() => navigateStepCase(winId, -1, cellId)}
           >
             ‹
@@ -123,8 +123,8 @@ export function SimilarNavBar({ cellId }: { cellId: WindowId }) {
             type="button"
             data-testid="similar-nav-next"
             disabled={!bar.canNext}
-            aria-label="다음 사례 (])"
-            title="다음 사례 (])"
+            aria-label="다음 사례 (J)"
+            title="다음 사례 (J)"
             onClick={() => navigateStepCase(winId, 1, cellId)}
           >
             ›

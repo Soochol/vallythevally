@@ -88,31 +88,31 @@ test("단축키 탭은 소리 다음에 있고 기본 키와 바꿀 수 없는 �
   client.clear();
 });
 
-test("일에 Q를 더하고 D를 빼면 Q가 일이 되고 저장된다", () => {
+test("일에 B를 더하고 D를 빼면 B가 일이 되고 저장된다", () => {
   const { client } = mountHotkeys();
   const p = panelWithContainer();
-  record("period:D", "일", { key: "q", code: "KeyQ" });
-  expect(p.row("period:D").getByRole("button", { name: "일에서 Q 빼기" })).toBeTruthy();
+  record("period:D", "일", { key: "b", code: "KeyB" });
+  expect(p.row("period:D").getByRole("button", { name: "일에서 B 빼기" })).toBeTruthy();
   expect(p.row("period:D").el.textContent).toContain("바꿈");
   fireEvent.click(p.row("period:D").getByRole("button", { name: "일에서 D 빼기" }));
   expect(p.row("period:D").queryByRole("button", { name: "일에서 D 빼기" })).toBeNull();
-  expect(useUiStore.getState().prefs.hotkeys).toEqual({ "period:D": ["KeyQ"] });
+  expect(useUiStore.getState().prefs.hotkeys).toEqual({ "period:D": ["KeyB"] });
   client.clear();
 });
 
 test("다른 동작이 쓰는 키는 옮길지 묻고, 옮기면 원래 동작에서 빠지고 취소하면 그대로다", () => {
   const { client } = mountHotkeys();
   const p = panelWithContainer();
-  record("period:D", "일", { key: "q", code: "KeyQ" });
-  record("period:W", "주", { key: "q", code: "KeyQ" });
-  expect(p.row("period:W").el.textContent).toContain('Q는 "일"에 쓰고 있습니다');
+  record("period:D", "일", { key: "b", code: "KeyB" });
+  record("period:W", "주", { key: "b", code: "KeyB" });
+  expect(p.row("period:W").el.textContent).toContain('B는 "일"에 쓰고 있습니다');
   fireEvent.click(p.row("period:W").getByRole("button", { name: "그대로 두기" }));
-  expect(p.row("period:W").queryByRole("button", { name: "주에서 Q 빼기" })).toBeNull();
-  expect(p.row("period:D").getByRole("button", { name: "일에서 Q 빼기" })).toBeTruthy();
-  record("period:W", "주", { key: "q", code: "KeyQ" });
+  expect(p.row("period:W").queryByRole("button", { name: "주에서 B 빼기" })).toBeNull();
+  expect(p.row("period:D").getByRole("button", { name: "일에서 B 빼기" })).toBeTruthy();
+  record("period:W", "주", { key: "b", code: "KeyB" });
   fireEvent.click(p.row("period:W").getByRole("button", { name: "여기로 옮기기" }));
-  expect(p.row("period:W").getByRole("button", { name: "주에서 Q 빼기" })).toBeTruthy();
-  expect(p.row("period:D").queryByRole("button", { name: "일에서 Q 빼기" })).toBeNull();
+  expect(p.row("period:W").getByRole("button", { name: "주에서 B 빼기" })).toBeTruthy();
+  expect(p.row("period:D").queryByRole("button", { name: "일에서 B 빼기" })).toBeNull();
   client.clear();
 });
 
@@ -142,9 +142,9 @@ test("키를 기다리는 중의 Esc는 기록만 취소하고 창은 열어 둔
   client.clear();
 });
 
-test("단축키 설정을 열면 봉 주기 묶음에 10분과 키 4가 보인다", () => {
+test("단축키 설정을 열면 차트 묶음에 10분과 키 4가 보인다", () => {
   const { client } = mountHotkeys();
-  const periodGroup = within(group("봉 주기"));
+  const periodGroup = within(group("차트"));
   const row = periodGroup.getByRole("button", { name: "10분에서 4 빼기" }).closest("li[data-action]");
   expect(row?.getAttribute("data-action")).toBe("period:10m");
   expect(row?.textContent).toContain("10분");
@@ -155,7 +155,7 @@ test("단축키 설정을 열면 봉 주기 묶음에 10분과 키 4가 보인�
 test("숫자패드 + 키도 글자로 보인다", () => {
   const client = createTestQueryClient();
   render(<HotkeysMenuContent />);
-  showGroup("봉 주기");
+  showGroup("차트");
   const addButton = screen.getByRole("button", { name: "10분에 키 추가" });
   fireEvent.click(addButton);
   fireEvent.keyDown(window, { key: "+", code: "NumpadAdd" });
@@ -177,16 +177,16 @@ test("모두 처음 값으로는 바꾼 키 목록과 함께 확인창으로 묻
   const { client } = mountHotkeys();
   const p = panelWithContainer();
   expect(p.getByRole("button", { name: "모두 처음 값으로" }).hasAttribute("disabled")).toBe(true);
-  record("period:D", "일", { key: "q", code: "KeyQ" });
-  expect(useUiStore.getState().prefs.hotkeys).toEqual({ "period:D": ["KeyD", "KeyQ"] });
+  record("period:D", "일", { key: "b", code: "KeyB" });
+  expect(useUiStore.getState().prefs.hotkeys).toEqual({ "period:D": ["KeyD", "KeyB"] });
   fireEvent.click(p.getByRole("button", { name: "모두 처음 값으로" }));
   const confirm = screen.getByRole("alertdialog", { name: "단축키를 모두 처음 값으로 되돌릴까요?" });
   expect(confirm.textContent).toContain("일");
-  expect(confirm.textContent).toContain("D, Q → D");
+  expect(confirm.textContent).toContain("D, B → D");
   expect(within(confirm).getByRole("button", { name: "취소" })).toBe(document.activeElement);
   fireEvent.click(within(confirm).getByRole("button", { name: "취소" }));
   expect(screen.queryByRole("alertdialog")).toBeNull();
-  expect(p.row("period:D").getByRole("button", { name: "일에서 Q 빼기" })).toBeTruthy();
+  expect(p.row("period:D").getByRole("button", { name: "일에서 B 빼기" })).toBeTruthy();
   fireEvent.click(p.getByRole("button", { name: "모두 처음 값으로" }));
   fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "되돌리기" }));
   expect(screen.queryByRole("alertdialog")).toBeNull();
@@ -198,20 +198,20 @@ test("모두 처음 값으로는 바꾼 키 목록과 함께 확인창으로 묻
 test("키가 없는 동작도 같은 목록에 보이고 바로 키를 더할 수 있다", () => {
   const { client } = mountHotkeys();
   const p = panelWithContainer();
-  expectKeylessRow(p.row("period:Q"), "분기");
-  expect(p.row("period:Q").el.parentElement).toBe(p.row("period:D").el.parentElement);
-  expect(within(group("봉 주기")).queryByRole("button", { name: /키가 없는 동작/ })).toBeNull();
-  record("period:Q", "분기", { key: "q", code: "KeyQ" });
-  expect(p.row("period:Q").getByRole("button", { name: "분기에서 Q 빼기" })).toBeTruthy();
+  expectKeylessRow(p.row("tool:extline"), "연장선");
+  expect(p.row("tool:extline").el.parentElement).toBe(p.row("tool:trendline").el.parentElement);
+  expect(within(group("그리기")).queryByRole("button", { name: /키가 없는 동작/ })).toBeNull();
+  record("tool:extline", "연장선", { key: "b", code: "KeyB" });
+  expect(p.row("tool:extline").getByRole("button", { name: "연장선에서 B 빼기" })).toBeTruthy();
   client.clear();
 });
 
 test("찾기에는 키가 없는 동작도 나온다", () => {
   const { client } = mountHotkeys();
   const p = panelWithContainer();
-  expect(p.queryByText("분기")).toBeNull();
-  fireEvent.change(p.getByRole("searchbox", { name: "단축키 찾기" }), { target: { value: "분기" } });
-  expectKeylessRow(p.row("period:Q"), "분기");
+  expect(p.queryByText("연장선")).toBeNull();
+  fireEvent.change(p.getByRole("searchbox", { name: "단축키 찾기" }), { target: { value: "연장선" } });
+  expectKeylessRow(p.row("tool:extline"), "연장선");
   expect(p.actionCount()).toBe(1);
   fireEvent.change(p.getByRole("searchbox", { name: "단축키 찾기" }), { target: { value: "zzzz" } });
   expect(p.getByText("‘zzzz’에 맞는 단축키가 없습니다")).toBeTruthy();
@@ -227,8 +227,8 @@ test("키를 방금 뺀 줄은 그대로 있고 이어서 키를 기다릴 수 �
   expectKeylessRow(p.row("search"), "종목 검색");
   fireEvent.click(p.row("search").getByRole("button", { name: "종목 검색에 키 추가" }));
   expect(p.row("search").el.textContent).toContain("키를 누르세요");
-  fireEvent.click(p.row("period:Q").getByRole("button", { name: "분기에 키 추가" }));
-  expect(p.row("period:Q").el.textContent).toContain("키를 누르세요");
+  fireEvent.click(p.row("tool:extline").getByRole("button", { name: "연장선에 키 추가" }));
+  expect(p.row("tool:extline").el.textContent).toContain("키를 누르세요");
   expectKeylessRow(p.row("search"), "종목 검색");
   client.clear();
 });
@@ -248,16 +248,16 @@ test("키보드 그림은 처음에 한 번에 누르는 키 수를 보이고 �
   expect(info.textContent).toContain("한 번에 누르는 키");
   expect(info.textContent).toContain("Shift, Alt, Ctrl을 누르면 조합이 보입니다");
   expect(keyboard().getByRole("button", { name: "D 일" }).getAttribute("data-kind")).toBe("bound");
-  expect(keyboard().getByRole("button", { name: "Q 빈 키" }).getAttribute("data-kind")).toBe("empty");
+  expect(keyboard().getByRole("button", { name: "B 빈 키" }).getAttribute("data-kind")).toBe("empty");
   client.clear();
 });
 
 test("키를 바꾸면 키보드 그림의 걸린 키가 바뀐다", () => {
   const { client } = mountHotkeys();
-  expect(keyboard().queryByRole("button", { name: "Q 일" })).toBeNull();
-  record("period:D", "일", { key: "q", code: "KeyQ" });
+  expect(keyboard().queryByRole("button", { name: "B 일" })).toBeNull();
+  record("period:D", "일", { key: "b", code: "KeyB" });
   fireEvent.click(panelWithContainer().row("period:D").getByRole("button", { name: "일에서 D 빼기" }));
-  expect(keyboard().getByRole("button", { name: "Q 일" }).getAttribute("data-kind")).toBe("bound");
+  expect(keyboard().getByRole("button", { name: "B 일" }).getAttribute("data-kind")).toBe("bound");
   expect(keyboard().getByRole("button", { name: "D 빈 키" }).getAttribute("data-kind")).toBe("empty");
   client.clear();
 });
@@ -307,9 +307,9 @@ test("걸린 키를 누르면 오른쪽에 동작 이름이 나오고 빈 키는
   const info = screen.getByRole("status");
   expect(info.textContent).toContain("일");
   expect(info.textContent).toContain("아래 목록에서 키를 바꿀 수 있습니다");
-  fireEvent.click(keyboard().getByRole("button", { name: "Q 빈 키" }));
+  fireEvent.click(keyboard().getByRole("button", { name: "B 빈 키" }));
   expect(info.textContent).toContain("빈 키");
-  fireEvent.click(keyboard().getByRole("button", { name: "Q 빈 키" }));
+  fireEvent.click(keyboard().getByRole("button", { name: "B 빈 키" }));
   expect(info.textContent).toContain("한 번에 누르는 키");
   client.clear();
 });

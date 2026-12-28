@@ -18,7 +18,6 @@ import { SimilarMatchList } from "./SimilarMatchList";
 import { SimilarRateLimitBar } from "./SimilarRateLimitBar";
 import { SimilarSaveDrop } from "./SimilarSaveDrop";
 import { ShapeChoices, SimilarShapeDrop } from "./SimilarShapePicker";
-import { SimilarShortcutHelp } from "./SimilarShortcutHelp";
 import { SimilarStage } from "./SimilarStage";
 import { ChevronIcon } from "../../ui/icons";
 import { TextButton } from "../ui/WindowRows";
@@ -40,7 +39,6 @@ export function SimilarWindow({ id }: { id: WindowId }) {
   const accountState = useAccountStore((s) => s.status?.state);
   const refreshLibrary = useSimilarLibraryStore((s) => s.refresh);
   const loadFullPattern = useSimilarLibraryStore((s) => s.loadFull);
-  const [helpOpen, setHelpOpen] = useState(false);
   const [saveOpen, setSaveOpen] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const libraryTriggerRef = useRef<HTMLButtonElement>(null);
@@ -177,7 +175,7 @@ export function SimilarWindow({ id }: { id: WindowId }) {
   };
 
   const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.nativeEvent.isComposing || saveOpen || libraryOpen || helpOpen) return;
+    if (e.nativeEvent.isComposing || saveOpen || libraryOpen) return;
     const target = e.target as HTMLElement | null;
     if (target?.closest("[popover]:popover-open, [role='dialog']")) return;
     if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
@@ -213,7 +211,7 @@ export function SimilarWindow({ id }: { id: WindowId }) {
     } else if (key === "?") {
       e.preventDefault();
       e.stopPropagation();
-      setHelpOpen(true);
+      useSelectionStore.getState().openHotkeySheet("similar");
     }
   };
 
@@ -383,7 +381,6 @@ export function SimilarWindow({ id }: { id: WindowId }) {
         </div>
       )}
 
-      <SimilarShortcutHelp open={helpOpen} anchorRef={session ? libraryTriggerRef : windowRef} onClose={() => setHelpOpen(false)} />
     </div>
   );
 }

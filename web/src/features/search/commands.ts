@@ -1,13 +1,16 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { FIX_INVALID, type RunOutcome, type ScreenEditing } from "../screener/screenEditing";
 import { firstScreenerWindow, screenEditingFor } from "../screener/useScreenEditing";
-import { HOTKEY_ACTIONS, shortcutOf, type ActionKeys } from "../../lib/hotkeys";
+import { HOTKEY_ACTIONS, shortcutOf, toolActionId, type ActionKeys } from "../../lib/hotkeys";
 import { DESKTOP_QUERY } from "../../lib/media";
-import { CREATABLE_WINDOW_KINDS, kindSpec, WINDOW_KINDS } from "../../layout/kinds";
+import { CREATABLE_WINDOW_KINDS, kindSpec, WINDOW_KINDS, type WindowId } from "../../layout/kinds";
 import { layoutCommands, useLayoutsStore } from "../layouts/controller";
 import { useSelectionStore } from "../../stores/selection";
-import type { SearchCommand } from "../commands/registry";
-import { BacktestIcon, CameraIcon, CopyIcon, DockIcon, DocumentIcon, EtfIcon, FunnelIcon, CogIcon, HeatmapIcon, IndicatorIcon, KeyboardIcon, ListIcon, LogScaleIcon, MailIcon, MarketIcon, RedoIcon, SlidersIcon, TidyIcon, TradesIcon, UndoIcon, WorkspaceIcon } from "../../ui/icons";
+import { createElement } from "react";
+import { MODES } from "../../chart/drawings/modes";
+import { TOOLS } from "../../chart/drawings/tools";
+import type { CommandIcon, SearchCommand } from "../commands/registry";
+import { BacktestIcon, CameraIcon, ChatIcon, CopyIcon, DockIcon, DocumentIcon, EtfIcon, FunnelIcon, CogIcon, HeatmapIcon, Icon, IndicatorIcon, KeyboardIcon, ListIcon, LogScaleIcon, MailIcon, MarketIcon, MonitorIcon, PenIcon, RedoIcon, SlidersIcon, TidyIcon, TradesIcon, UndoIcon, WorkspaceIcon } from "../../ui/icons";
 import { isPublicMode } from "../../api/serverMode";
 import { isOperator } from "../../session/session";
 import { useAccountStore } from "../../stores/account";
@@ -20,6 +23,9 @@ import { openSystemSettings } from "../system-settings/open";
 import { getWorkspaceSurface } from "../surface/workspaceSurface";
 import { setPlacementMode } from "../workspace/canvasCommands";
 import { useUiStore } from "../../stores/ui";
+import { useCommPanelStore } from "../../stores/commPanel";
+import { toggleDrawingMode, useDrawingSession } from "../../stores/drawingSession";
+import { appliedThemeMode, chooseThemeMode } from "../../persist/theme";
 import { passVisitorGate } from "../../stores/visitorGate";
 
 const onDesktop = () => typeof matchMedia === "function" && matchMedia(DESKTOP_QUERY).matches;
@@ -79,6 +85,24 @@ const tidyLayoutCommand = (docked: boolean) => layoutCommand({ id: "layout-tidy"
 const placementModeCommand = (docked: boolean) => layoutCommand({ id: "layout-placement-mode", label: docked ? "캔버스 배치로 바꾸기" : "도킹 배치로 바꾸기", keywords: "창 배치 방식 도킹 캔버스 떠 있는 dock canvas floating", icon: DockIcon }, () => {
   if (useLayoutsStore.getState().phase !== "ready") return;
   setPlacementMode(docked ? "canvas" : "dock");
+});
+
+const DRAWING_COMMAND_ICONS: ReadonlyMap<string, CommandIcon> = new Map(
+  [...TOOLS.map(({ tool, icon }) => [toolActionId(tool), icon] as const), ...MODES.map(({ id, icon }) => [`mode:${id}`, icon] as const)]
+    .map(([id, path]) => [id, ({ size }) => createElement(Icon, { size, path })]),
+);
+
+const drawingCommand = (id: string, label: string, shortcut: string | undefined, start: (cellId: WindowId) => void): SearchCommand => ({
+  id,
+  label,
+  keywords: "그리기 드로잉 도구 drawing",
+  shortcut,
+  group: "drawing",
+  icon: DRAWING_COMMAND_ICONS.get(id) ?? PenIcon,
+  run: ({ cellId }) => {
+    const chart = getWorkspaceSurface().activeChart(cellId);
+    if (chart) start(chart.cellId);
+  },
 });
 
 const pageCommands = (): readonly SearchCommand[] =>
@@ -142,6 +166,13 @@ export const defaultSearchCommands = (
           const chart = getWorkspaceSurface().activeChart(cellId);
           if (chart) return saveSnapshot(chart.cellId, action.mode);
         } }];
+        case "tool": return phone ? [] : [drawingCommand(actionId, label, shortcut, (cellId) => useDrawingSession.getState().setTool(cellId, action.tool))];
+        case "mode": return phone ? [] : [drawingCommand(actionId, label, shortcut, () => toggleDrawingMode(action.mode))];
+        case "command": switch (action.command) {
+          case "chat": return phone ? [] : [{ id: "chat", label, keywords: "대화 chat", shortcut, group: "system", icon: ChatIcon, run: () => useCommPanelStore.getState().toggleChat() }];
+          case "theme": return phone ? [] : [{ id: "theme", label, keywords: "화면 색 테마 어둡게 밝게 theme dark light", shortcut, group: "system", icon: MonitorIcon, run: () => chooseThemeMode(appliedThemeMode() === "dark" ? "light" : "dark") }];
+          default: return [];
+        }
         default: return [];
       }
     }),

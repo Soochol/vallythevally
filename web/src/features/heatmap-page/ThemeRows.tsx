@@ -1,4 +1,5 @@
 import { shownPriceOf } from "../../lib/expectedQuote";
+import { copyKeyHeld } from "../../lib/copyKey";
 import { type DragEvent, memo, type RefObject, useCallback, useMemo, useRef, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { formatKrwCompact, formatPercent, formatPrice } from "../../lib/format";
@@ -153,7 +154,7 @@ export const ListRow = memo(function ListRow({
     if (sameGroup && (!dndEnabled || drag.code === row.code)) return;
     event.preventDefault();
     event.stopPropagation();
-    const copy = !sameGroup && event.shiftKey;
+    const copy = !sameGroup && copyKeyHeld(event);
     if (!sameGroup) onStockGroupDrop?.(copy ? "copy" : "move");
     if (sameGroup || customSort) {
       onRowMark(row.code, lowerHalf(event) ? "after" : "before");
@@ -170,7 +171,7 @@ export const ListRow = memo(function ListRow({
     event.preventDefault();
     event.stopPropagation();
     const after = lowerHalf(event);
-    const copy = event.shiftKey;
+    const copy = copyKeyHeld(event);
     onClearMarks();
     onStockDragChange?.(false);
     dragRef.current = null;

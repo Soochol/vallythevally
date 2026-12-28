@@ -42,6 +42,7 @@ interface UiStore {
   restoreOrderWindow(layoutId: string, window: string, entries: OrderEntries): void;
   setHotkeys(hotkeys: HotkeyOverrides): void;
   setBookReplay(enabled: boolean): void;
+  setHelpTips(enabled: boolean): void;
   setReplayFutureBars(mode: ReplayFutureBarsMode): void;
   setBrokerPrefs(patch: Partial<BrokerPrefs>): void;
   setChartPeriodTemplate(profile: PeriodProfile, settings: PeriodChartSettings | undefined): void;
@@ -109,6 +110,7 @@ export const useUiStore = create<UiStore>()((set, get) => {
         return { ...p, orderEntries: Object.entries(entries).reduce(withEntryAt, Object.fromEntries(others)) };
       }),
     setHotkeys: (hotkeys) => edit((p) => (p.hotkeys === hotkeys ? p : { ...p, hotkeys })),
+    setHelpTips: (helpTips) => edit((p) => (p.helpTips === helpTips ? p : { ...p, helpTips })),
     setBookReplay: (bookReplay) => edit((p) => (p.bookReplay === bookReplay ? p : { ...p, bookReplay })),
     setReplayFutureBars: (replayFutureBars) => edit((p) => (p.replayFutureBars === replayFutureBars ? p : { ...p, replayFutureBars })),
     setBrokerPrefs: (patch) =>

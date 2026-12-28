@@ -1090,7 +1090,7 @@ test("단축키는 매매를 오가고 메모로 옮기며, 단축키 창을 닫
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("journal-replay").getByRole("button", { name: "닫기" })).toHaveCount(0);
 
-  const dialog = page.getByTestId("journal-shortcuts-dialog");
+  const dialog = page.getByRole("dialog", { name: "단축키", exact: true });
   const opener = page.getByTestId("journal-shortcuts");
   await opener.click();
   await expect(dialog).toBeVisible();
@@ -1099,7 +1099,7 @@ test("단축키는 매매를 오가고 메모로 옮기며, 단축키 창을 닫
   await expect(opener).toBeFocused();
   await page.keyboard.press("?");
   await expect(dialog).toBeVisible();
-  await dialog.getByRole("button", { name: "닫기" }).click();
+  await dialog.getByRole("button", { name: "단축키 판 닫기" }).click();
   await expect(dialog).toHaveCount(0);
 
   await page.keyboard.press("m");

@@ -236,8 +236,8 @@ test("창 안에서 ?를 누르면 단축키가 열리고 Esc로 닫힌다", asy
   await openWithResults(page);
   await page.getByTestId("similar-window").focus();
   await page.keyboard.press("Shift+Slash");
-  const help = page.getByTestId("similar-shortcut-help");
-  await expect(help).toContainText("S / L / R");
+  const help = page.getByRole("dialog", { name: "단축키", exact: true });
+  await expect(help).toContainText("최근 5봉");
   await page.keyboard.press("Escape");
   await expect(help).toHaveCount(0);
 });

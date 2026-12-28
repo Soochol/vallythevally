@@ -7,7 +7,6 @@ import { useLayoutStore } from "../../stores/layout";
 import { usePersistStore } from "../../stores/persist";
 import { useSelectionStore } from "../../stores/selection";
 import { passVisitorGate } from "../../stores/visitorGate";
-import { useCoachStore } from "../coach/coachStore";
 import { confirmAction, confirmChoice } from "../overlay/Confirm";
 import { releaseMaximization } from "../workspace/canvasRelease";
 import { layoutCommands, layoutNameProblem, showLayoutError, useLayoutsStore } from "./controller";
@@ -190,7 +189,6 @@ export const layoutMenu = {
     try {
       await layoutCommands.createFromPreset(presetId);
       close();
-      useCoachStore.getState().dispatch({ type: "preset_created" });
     } catch (error) { showLayoutError(error); }
   },
   startNaming(operation: LayoutNaming["operation"], { id, name }: LayoutTarget) {

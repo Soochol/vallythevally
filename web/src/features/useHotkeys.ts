@@ -1,5 +1,7 @@
 import { ownsChartKeyboard } from "../ui/topLayer";
-import { useEffect } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
+import { useNavigate } from "react-router";
 import { matchHotkey } from "../lib/hotkeys";
 import { isTypingTarget } from "../lib/typingTarget";
 import { DESKTOP_QUERY } from "../lib/media";
@@ -11,6 +13,10 @@ import { jumpToBar } from "./jump/jumpToBar";
 import { saveSnapshot } from "./snapshot/saveSnapshot";
 import { layoutMenu } from "./layouts/presentation";
 import { openSystemSettings } from "./system-settings/open";
+import { activeWindowId } from "../stores/activeWindow";
+import { toggleCodePanel } from "./code-panel/toggleCodePanel";
+import { runSearchCommand } from "./commands/runSearchCommand";
+import { enlargeWindow, pressReplayToggle } from "./workspace/windowKeyTargets";
 import { getWorkspaceSurface } from "./surface/workspaceSurface";
 import { currentActionKeys } from "../stores/ui";
 import { activeTapeMatrixWindow, tapeCellSearchTarget } from "./tape-matrix/tapeCellSearch";
@@ -23,7 +29,13 @@ function opensHotkeySheet(e: KeyboardEvent): boolean {
   return !(inChart && cellDrawing(useDrawingSession.getState(), useSelectionStore.getState().activeCell).editor);
 }
 
+const inCodePanel = (target: EventTarget | null): boolean => target instanceof Element && target.closest(".code-split") !== null;
+
 export function useHotkeys(enabled: boolean) {
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const go = useRef(navigate);
+  go.current = navigate;
   useEffect(() => {
     if (!enabled) return;
     const onKey = (e: KeyboardEvent) => {
@@ -33,13 +45,26 @@ export function useHotkeys(enabled: boolean) {
         if (e.key === "Escape") sel.closeDialog();
         return;
       }
-      if (isTypingTarget(e.target)) return;
-      if (opensHotkeySheet(e)) {
+      const typing = isTypingTarget(e.target);
+      if (typing && !inCodePanel(e.target)) return;
+      if (!typing && opensHotkeySheet(e)) {
         e.preventDefault();
         return sel.openHotkeySheet();
       }
       const action = matchHotkey(e, matchMedia(DESKTOP_QUERY).matches ? "desktop" : "phone", currentActionKeys());
-      if (!action) return;
+      if (!action || (typing && action.kind !== "codePanel")) return;
+      if (action.kind === "codePanel") {
+        e.preventDefault();
+        return toggleCodePanel("workspace");
+      }
+      if (action.kind === "command") {
+        e.preventDefault();
+        return void runSearchCommand(action.command, { cellId: sel.activeCell, queryClient, navigate: (path) => void go.current(path) });
+      }
+      if (action.kind === "enlargeWindow") {
+        e.preventDefault();
+        return enlargeWindow(activeWindowId() ?? sel.activeCell);
+      }
       if (action.kind === "systemSettings") {
         e.preventDefault();
         return openSystemSettings();
@@ -79,6 +104,8 @@ export function useHotkeys(enabled: boolean) {
           return useJumpBadgeStore.getState().toggleCalendar(target.cellId);
         case "jumpLive":
           return exitCellJumpMode(target.cellId);
+        case "bookReplay":
+          return pressReplayToggle(target.cellId);
         case "toggleLog":
           return target.toggleLog();
         default: {
@@ -89,5 +116,5 @@ export function useHotkeys(enabled: boolean) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [enabled]);
+  }, [enabled, queryClient]);
 }

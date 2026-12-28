@@ -11,10 +11,13 @@ import { useCell, useLayoutStore } from "../../stores/layout";
 import { passVisitorGate, useVisitorRealtimeClosed } from "../../stores/visitorGate";
 import { isReplayPlaying, useReplayStore } from "../../stores/replay";
 import { useSelectionStore } from "../../stores/selection";
+import { keyTitle } from "../../lib/hotkeys";
+import { useActionKeys } from "../../stores/ui";
 import { ClockIcon, CloseIcon, MoreIcon } from "../../ui/icons";
 import { clearCellMatchedDay } from "../jump/matchedDayAction";
 import { Popover } from "../../ui/Popover";
 import { PopoverFrame } from "../overlay/PopoverFrame";
+import { registerReplayToggle } from "./windowKeyTargets";
 import { closeReplay } from "../book-replay/useWindowReplayActions";
 import { replayBlockedGroupSymbol, replayBlockedReason, scopeKeyOfChart } from "../tick-replay/scope";
 import { useSimilarWindowForCell } from "../similar/linkedSimilar";
@@ -105,7 +108,7 @@ function replayToggleTitle(state: Exclude<ReplayToggleState, { readonly kind: "h
   }
 }
 
-function ChartReplayToggle({ cellId, variant, slotAvailable }: { cellId: WindowId; variant: "dock" | "window"; slotAvailable: boolean }) {
+function useReplayToggle(cellId: WindowId, slotAvailable: boolean): { readonly state: ReplayToggleState; press(): void } {
   const cell = useCell(cellId);
   const key = useLayoutStore((s) => scopeKeyOfChart(s.layout, cellId));
   const barCellId = useReplayStore((s) => s.replays.get(key)?.barCellId ?? null);
@@ -128,8 +131,6 @@ function ChartReplayToggle({ cellId, variant, slotAvailable }: { cellId: WindowI
     playing,
   });
 
-  if (state.kind === "hidden") return null;
-
   const toggle = (barHere: boolean) => {
     if (!passVisitorGate("replay")) return;
     const store = useReplayStore.getState();
@@ -143,6 +144,27 @@ function ChartReplayToggle({ cellId, variant, slotAvailable }: { cellId: WindowI
     useSelectionStore.getState().setActiveCell(cellId);
   };
 
+  const press = () => {
+    if (state.kind === "blocked" || state.kind === "unavailable") useSelectionStore.getState().showToast(state.reason);
+    else if (state.kind === "ready") toggle(state.barHere);
+  };
+
+  return { state, press };
+}
+
+function ReplayToggleKey({ cellId, slotAvailable }: { cellId: WindowId; slotAvailable: boolean }) {
+  const { press } = useReplayToggle(cellId, slotAvailable);
+  const latest = useRef(press);
+  latest.current = press;
+  useEffect(() => registerReplayToggle(cellId, () => latest.current()), [cellId]);
+  return null;
+}
+
+function ChartReplayToggle({ cellId, variant, slotAvailable }: { cellId: WindowId; variant: "dock" | "window"; slotAvailable: boolean }) {
+  const { state, press } = useReplayToggle(cellId, slotAvailable);
+  const keys = useActionKeys();
+  if (state.kind === "hidden") return null;
+
   return (
     <button
       type="button"
@@ -152,16 +174,12 @@ function ChartReplayToggle({ cellId, variant, slotAvailable }: { cellId: WindowI
       aria-label="호가 복기"
       aria-pressed={state.kind === "ready" ? state.barHere : undefined}
       aria-disabled={state.kind === "ready" ? undefined : "true"}
-      title={replayToggleTitle(state)}
+      title={state.kind === "ready" ? keyTitle(replayToggleTitle(state), keys, "bookReplay") : replayToggleTitle(state)}
       onPointerDown={(event) => event.stopPropagation()}
       onClick={(event) => {
         if (state.kind === "unavailable") return;
-        if (state.kind === "blocked") {
-          useSelectionStore.getState().showToast(state.reason);
-          return;
-        }
-        toggle(state.barHere);
-        if (event.detail > 0) event.currentTarget.blur();
+        press();
+        if (state.kind === "ready" && event.detail > 0) event.currentTarget.blur();
       }}
     >
       <ClockIcon size={14} />
@@ -227,6 +245,7 @@ export function ChartHeadTools({ cellId, variant }: { cellId: WindowId; variant:
   return (
     <span ref={root} className="head-tools">
       <ChartPeriodPicker cellId={cellId} display={layout.period} />
+      <ReplayToggleKey cellId={cellId} slotAvailable={replaySlot} />
       {!folded ? (
         <>
           {layout.period === "expanded" && <span aria-hidden="true" className="head-tools-sep phone:hidden" />}

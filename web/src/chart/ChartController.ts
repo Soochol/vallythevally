@@ -1574,6 +1574,10 @@ export class ChartController {
     return this.timeTravel.jumpBadgeState();
   }
 
+  rightEdgeT(): UnixSeconds | null {
+    return this.timeTravel.rightEdgeT();
+  }
+
   jumpAnchor(): JumpAnchor | null {
     return this.timeTravel.jumpAnchor();
   }

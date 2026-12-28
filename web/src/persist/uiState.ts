@@ -58,18 +58,10 @@ export interface UiPrefs {
   crosshairSync: CrosshairSyncPref;
   sounds: SoundPrefs;
   journalRules: StoredJournalRules;
+  helpTips: boolean;
 }
 
 export type UiExtra = Record<string, unknown>;
-export type CoachState = "pending" | "done";
-
-export function readCoachState(extra: UiExtra): CoachState {
-  return extra.coach === "pending" ? "pending" : "done";
-}
-
-export function withCoachState(extra: UiExtra, state: CoachState): UiExtra {
-  return extra.coach === state ? extra : { ...extra, coach: state };
-}
 
 export const DEFAULT_UI_PREFS: UiPrefs = {
   lastLayoutId: null,
@@ -94,6 +86,7 @@ export const DEFAULT_UI_PREFS: UiPrefs = {
   crosshairSync: DEFAULT_CROSSHAIR_SYNC,
   sounds: DEFAULT_SOUND_PREFS,
   journalRules: NO_JOURNAL_RULES,
+  helpTips: true,
 };
 
 const isCrosshairScope = (x: unknown): x is CrosshairScope => x === "all" || x === "symbol" || x === "link";
@@ -115,7 +108,7 @@ export function parseUiState(raw: unknown): { prefs: UiPrefs; extra: UiExtra } {
     console.warn("UiState가 객체가 아니어서 기본값으로 엽니다", raw);
     return { prefs: DEFAULT_UI_PREFS, extra: {} };
   }
-  const { rightPanel: _rightPanel, panelWidth: _panelWidth, rightPanelWidth: _rightPanelWidth, lastLayoutId, theme, watchCollapsed: _watchCollapsed, recentSymbols, activeWatchlistId: _activeWatchlistId, mergedWatchLists: _mergedWatchLists, watchColumns, drawing, lastMinute, pinnedMinutes: _pinnedMinutes, collapsedWatchGroups: _collapsedWatchGroups, indicatorWindow: _indicatorWindow, layoutMode: _layoutMode, placementMode, venue, orderSettings, orderEntries, hotkeys, pageLink: _pageLink, bookReplay, replayFutureBars, brokers, chartPeriodTemplates, tradeHighlight, tradesMinAmount, tradesMinWon, whaleMinWon, keepDateOnPeriodChange, crosshairSync, sounds, journalRules, revision: _revision, ...extra } = raw as Record<string, unknown>;
+  const { rightPanel: _rightPanel, panelWidth: _panelWidth, rightPanelWidth: _rightPanelWidth, lastLayoutId, theme, watchCollapsed: _watchCollapsed, recentSymbols, activeWatchlistId: _activeWatchlistId, mergedWatchLists: _mergedWatchLists, watchColumns, drawing, lastMinute, pinnedMinutes: _pinnedMinutes, collapsedWatchGroups: _collapsedWatchGroups, indicatorWindow: _indicatorWindow, layoutMode: _layoutMode, placementMode, venue, orderSettings, orderEntries, hotkeys, pageLink: _pageLink, bookReplay, replayFutureBars, brokers, chartPeriodTemplates, tradeHighlight, tradesMinAmount, tradesMinWon, whaleMinWon, keepDateOnPeriodChange, crosshairSync, sounds, journalRules, helpTips, coach: _coach, revision: _revision, ...extra } = raw as Record<string, unknown>;
   const bad: string[] = [];
   const pick = <T>(key: string, value: unknown, ok: (x: unknown) => x is T, fallback: T, missingOk = false): T => {
     if (ok(value)) return value;
@@ -165,6 +158,7 @@ export function parseUiState(raw: unknown): { prefs: UiPrefs; extra: UiExtra } {
     keepDateOnPeriodChange: pick("keepDateOnPeriodChange", keepDateOnPeriodChange, (x): x is boolean => typeof x === "boolean", DEFAULT_UI_PREFS.keepDateOnPeriodChange, true),
     crosshairSync: pick("crosshairSync", crosshairSync, isCrosshairSyncPref, DEFAULT_CROSSHAIR_SYNC, true),
     sounds: parseSoundPrefs(sounds),
+    helpTips: pick("helpTips", helpTips, (x): x is boolean => typeof x === "boolean", DEFAULT_UI_PREFS.helpTips, true),
     lastMinute: pick("lastMinute", lastMinute, (x): x is MinutePeriod => typeof x === "string" && isMinutePeriod(x), DEFAULT_UI_PREFS.lastMinute, true),
   };
   if (bad.length) console.warn(`UiState의 ${bad.join(", ")} 값이 틀려 기본값으로 엽니다`, raw);

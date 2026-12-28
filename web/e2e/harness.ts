@@ -3,6 +3,8 @@ import type { Fundamentals } from "../src/api/generated/Fundamentals";
 import type { OrderBook } from "../src/api/generated/OrderBook";
 import { DEFAULT_LAYOUT_ID, Scenario } from "./fixtures/scenario";
 import { selectMinute } from "./select-option";
+import { HELP_PROGRESS_KEY, NO_PROGRESS } from "../src/features/moment-help/progress";
+import { TIP_IDS } from "../src/features/moment-help/tips";
 export { DEFAULT_LAYOUT_ID, firstChart, withFirstChart, type Scenario } from "./fixtures/scenario";
 
 function envNumberAtLeast(name: string, minimum: number): number | null {
@@ -13,9 +15,13 @@ function envNumberAtLeast(name: string, minimum: number): number | null {
   return value;
 }
 
-export const test = base.extend<{ scenario: Scenario; clockStart: string | null }>({
+export const test = base.extend<{ scenario: Scenario; clockStart: string | null; tipsLearned: boolean }>({
   clockStart: [null, { option: true }],
-  scenario: [async ({ context, clockStart }, use) => {
+  tipsLearned: [true, { option: true }],
+  scenario: [async ({ context, clockStart, tipsLearned }, use) => {
+    if (tipsLearned) await context.addInitScript(([key, progress]) => {
+      if (window.origin !== "null" && localStorage.getItem(key!) === null) localStorage.setItem(key!, progress!);
+    }, [HELP_PROGRESS_KEY, JSON.stringify({ ...NO_PROGRESS, learned: TIP_IDS })]);
     const now = clockStart ? Date.parse(`${clockStart.slice(0,4)}-${clockStart.slice(4,6)}-${clockStart.slice(6,8)}T${clockStart.slice(8,10)}:${clockStart.slice(10,12)}:${clockStart.slice(12,14)}+09:00`) : undefined;
     const scenario = new Scenario(now);
     scenario.on("/api/book-replay/access", () => ({ body: { available: false } }));

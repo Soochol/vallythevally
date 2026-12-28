@@ -58,6 +58,11 @@ export const useDrawingSession = create<DrawingSession>()((set) => {
   };
 });
 
+export function toggleDrawingMode(mode: ModeId) {
+  if (!passVisitorGate("drawing")) return;
+  useDrawingSession.setState((s) => ({ tool: null, mode: s.mode === mode ? null : mode }));
+}
+
 useSelectionStore.subscribe((state, previous) => {
   if (state.activeCell === previous.activeCell) return;
   const session = useDrawingSession.getState();

@@ -1,4 +1,5 @@
 import { type DragEvent, type KeyboardEvent, type RefObject, useEffect, useRef, useState } from "react";
+import { COPY_KEY_NAME, copyKeyHeld } from "../../lib/copyKey";
 import { formatKrwCompact, formatPercent } from "../../lib/format";
 import { rateSide } from "../../lib/heat/colors";
 import { TOUCH_QUERY, useMediaQuery } from "../../lib/media";
@@ -91,7 +92,7 @@ function ThemeItem({ section, selected, rateScale, dndEnabled, dragRef, edit, on
           setThemeDrop(dropSide(event));
         } else if (drag?.kind === "stock" && drag.fromThemeId !== section.key) {
           event.preventDefault();
-          setStockDrop(event.shiftKey ? "copy" : "move");
+          setStockDrop(copyKeyHeld(event) ? "copy" : "move");
         }
       }}
       onDragLeave={(event) => {
@@ -104,7 +105,7 @@ function ThemeItem({ section, selected, rateScale, dndEnabled, dragRef, edit, on
         if (drag.kind === "group" && dndEnabled && drag.themeId !== section.key) {
           edit.reorderTheme(drag.themeId, section.key, dropSide(event) === "after");
         } else if (drag.kind === "stock" && drag.fromThemeId !== section.key) {
-          edit.transferStock(drag.fromThemeId, section.key, drag.code, { copy: event.shiftKey });
+          edit.transferStock(drag.fromThemeId, section.key, drag.code, { copy: copyKeyHeld(event) });
         }
         clearMarks();
         onStockDragChange(false);
@@ -354,7 +355,7 @@ export function ThemeBrowser({ orderSettled, sections, settings, names, themes, 
         onDelete={deleteShown}
         onStockDragChange={setDraggingStock}
       />
-      {draggingStock && <p className="hm-drag-hint" role="status">왼쪽 테마에 놓으면 옮기고, Shift를 누르면 복제</p>}
+      {draggingStock && <p className="hm-drag-hint" role="status">왼쪽 테마에 놓으면 옮기고, {COPY_KEY_NAME}를 누르면 복제</p>}
     </div>
   );
 }

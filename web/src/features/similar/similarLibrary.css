@@ -1,20 +1,3 @@
-.sim-shortcut-row {
-  display: grid;
-  grid-template-columns: calc(3 * var(--s6)) minmax(0, 1fr);
-  align-items: center;
-  gap: var(--s2);
-  min-height: var(--ctl-m);
-}
-
-.sim-shortcut-keys {
-  font-weight: 600;
-}
-
-.sim-help-pop {
-  width: min(420px, calc(100vw - var(--s4)));
-  max-height: min(600px, 80dvh);
-}
-
 .sim-conditions .drop-row-label {
   width: 104px;
 }

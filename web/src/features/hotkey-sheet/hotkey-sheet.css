@@ -4,6 +4,10 @@
   .hk-sheet-keys { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--s1); color: var(--text-3); }
   .hk-sheet-inputs { display: flex; flex-direction: column; align-items: flex-end; color: var(--text-2); }
   .hk-sheet-inputs > span { display: flex; align-items: center; gap: var(--s1); white-space: nowrap; }
+  .hk-sheet-kinds { flex: none; margin: 0 var(--s2) var(--s1); }
+  .hk-sheet-note { color: var(--text-3); font-size: var(--fs-s); }
+  .hk-sheet-edit { color: var(--text-3); }
+  .hk-sheet-line:hover .hk-sheet-edit { color: var(--text); }
   @media (width < 48rem) {
     .hk-sheet-line { min-height: var(--touch-min); }
   }

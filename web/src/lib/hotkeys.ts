@@ -16,17 +16,26 @@ export type HotkeyAction =
   | { kind: "jump" }
   | { kind: "jumpDayStep"; dir: -1 | 1 }
   | { kind: "jumpCalendar" }
-  | { kind: "jumpLive" };
+  | { kind: "jumpLive" }
+  | { kind: "codePanel" }
+  | { kind: "bookReplay" }
+  | { kind: "enlargeWindow" }
+  | { kind: "command"; command: string };
+
+export type HotkeyPage = "market" | "workspace" | "heatmap" | "etf" | "journal" | "backtest" | "board" | "requests";
+
+export type PageHotkey = { kind: "page"; page: HotkeyPage };
 
 export type WatchRowAct = "moveUp" | "moveDown" | "moveTop" | "blankAbove" | "remove" | "compare";
 
 export type WatchRowHotkey = { kind: "watchRow"; act: WatchRowAct };
 
-export type DrawingHotkey = { kind: "select" } | { kind: "magnet" } | { kind: "magnetStrength" } | { kind: "keepDrawing" } | { kind: "hideAll" } | { kind: "tool"; tool: DrawingTool };
+export type DrawingHotkey = { kind: "select" } | { kind: "magnet" } | { kind: "magnetStrength" } | { kind: "keepDrawing" } | { kind: "hideAll" } | { kind: "lockAll" } | { kind: "mode"; mode: "eraser" | "measure" } | { kind: "tool"; tool: DrawingTool };
 
-const DRAWING_HOTKEY_KINDS: ReadonlySet<string> = new Set<DrawingHotkey["kind"]>(["select", "magnet", "magnetStrength", "keepDrawing", "hideAll", "tool"]);
+const DRAWING_HOTKEY_KINDS: ReadonlySet<string> = new Set<DrawingHotkey["kind"]>(["select", "magnet", "magnetStrength", "keepDrawing", "hideAll", "lockAll", "mode", "tool"]);
 const isDrawingHotkey = (effect: HotkeyActionDef["effect"]): effect is DrawingHotkey => DRAWING_HOTKEY_KINDS.has(effect.kind);
 const isWatchRowHotkey = (effect: HotkeyActionDef["effect"]): effect is WatchRowHotkey => effect.kind === "watchRow";
+const isPageHotkey = (effect: HotkeyActionDef["effect"]): effect is PageHotkey => effect.kind === "page";
 
 export interface KeyLike {
   code: string;
@@ -47,9 +56,9 @@ export interface KeyCombo {
   shift: boolean;
 }
 
-export type HotkeyGroup = "general" | "period" | "chart" | "watch" | "drawing" | "tool";
+export type HotkeyGroup = "general" | "chart" | "drawing" | "window" | "watch";
 
-export const HOTKEY_GROUP_LABEL: Readonly<Record<HotkeyGroup, string>> = { general: "일반", period: "봉 주기", chart: "차트", watch: "관심종목", drawing: "드로잉", tool: "드로잉 도구" };
+export const HOTKEY_GROUP_LABEL: Readonly<Record<HotkeyGroup, string>> = { general: "어디서나", chart: "차트", drawing: "그리기", window: "창과 레이아웃", watch: "목록" };
 
 export interface HotkeyActionDef {
   readonly id: string;
@@ -57,7 +66,7 @@ export interface HotkeyActionDef {
   readonly group: HotkeyGroup;
   readonly defaults: readonly KeyString[];
   readonly desktopOnly: boolean;
-  readonly effect: HotkeyAction | DrawingHotkey | WatchRowHotkey;
+  readonly effect: HotkeyAction | PageHotkey | DrawingHotkey | WatchRowHotkey;
 }
 
 export type HotkeyOverrides = Readonly<Record<string, readonly KeyString[]>>;
@@ -80,6 +89,8 @@ const PERIOD_DEFAULT_KEYS: Partial<Record<Period, readonly KeyString[]>> = {
   D: ["KeyD"],
   W: ["KeyW"],
   M: ["KeyM"],
+  Q: ["KeyQ"],
+  Y: ["KeyY"],
 };
 
 const TOOL_DEFAULT_KEYS: Partial<Record<DrawingTool, readonly KeyString[]>> = {
@@ -95,16 +106,61 @@ const TOOL_DEFAULT_KEYS: Partial<Record<DrawingTool, readonly KeyString[]>> = {
 const action = (id: string, name: string, group: HotkeyGroup, defaults: readonly KeyString[], effect: HotkeyActionDef["effect"], desktopOnly = false): HotkeyActionDef =>
   ({ id, name, group, defaults, desktopOnly, effect });
 
+const PAGE_NAMES: readonly (readonly [HotkeyPage, string])[] = [
+  ["market", "시장"],
+  ["workspace", "차트"],
+  ["heatmap", "히트맵"],
+  ["etf", "ETF"],
+  ["journal", "매매 복기"],
+  ["backtest", "백테스트"],
+  ["board", "게시판"],
+  ["requests", "요청사항"],
+];
+
+const command = (id: string, name: string, group: HotkeyGroup): HotkeyActionDef => action(id, name, group, [], { kind: "command", command: id }, true);
+
+const ADDABLE_WINDOWS: readonly (readonly [kind: string, name: string])[] = [
+  ["chart", "차트"],
+  ["watchlist", "관심종목"],
+  ["screener", "조건검색"],
+  ["trades", "체결"],
+  ["book", "10호가"],
+  ["program", "프로그램 체결"],
+  ["brokers", "거래원 입체분석"],
+  ["order", "호가주문"],
+  ["normal_order", "일반주문"],
+  ["ranking", "순위"],
+  ["premarket", "장전 동시호가"],
+  ["themes", "테마 리더보드"],
+  ["tape_matrix", "호가 미니 그리드"],
+  ["whale", "고래 체결"],
+  ["similar", "유사 패턴"],
+  ["index_intraday", "지수 당일"],
+  ["investors", "일별 투자자"],
+  ["news", "뉴스"],
+];
+
+export const addWindowActionId = (kind: string) => `add-window-${kind}`;
+
 export const HOTKEY_ACTIONS: readonly HotkeyActionDef[] = [
   action("search", "종목 검색", "general", ["Slash"], { kind: "search" }),
-  ...PERIODS.map((period) => action(periodActionId(period), PERIOD_LABEL[period], "period", PERIOD_DEFAULT_KEYS[period] ?? [], { kind: "period", period })),
-  action("periodPrev", "이전 봉 주기", "period", ["BracketLeft"], { kind: "periodStep", step: -1 }),
-  action("periodNext", "다음 봉 주기", "period", ["BracketRight"], { kind: "periodStep", step: 1 }),
+  ...PERIODS.map((period) => action(periodActionId(period), PERIOD_LABEL[period], "chart", PERIOD_DEFAULT_KEYS[period] ?? [], { kind: "period", period })),
+  action("periodPrev", "이전 봉 주기", "chart", ["BracketLeft"], { kind: "periodStep", step: -1 }),
+  action("periodNext", "다음 봉 주기", "chart", ["BracketRight"], { kind: "periodStep", step: 1 }),
   action("toggleLog", "로그 축 켜기/끄기", "chart", ["KeyL"], { kind: "toggleLog" }),
   action("indicators", "지표 추가", "chart", ["KeyI"], { kind: "indicators" }),
-  action("showWatchlist", "관심종목 창 보이기", "general", ["Alt+KeyW"], { kind: "showWatchlist" }, true),
+  action("showWatchlist", "관심종목 창 보이기", "window", ["Alt+KeyW"], { kind: "showWatchlist" }, true),
   action("systemSettings", "시스템 설정", "general", ["Alt+Comma"], { kind: "systemSettings" }),
   action("overview", "작업 화면 펼쳐 보기", "general", ["Backquote"], { kind: "overview" }, true),
+  ...PAGE_NAMES.map(([page, name], index) => action(`page:${page}`, `${name} 열기`, "general", [`Alt+Digit${index + 1}`], { kind: "page", page }, true)),
+  action("codePanel", "지표 코드 판 여닫기", "general", ["Ctrl+Backslash"], { kind: "codePanel" }, true),
+  command("chat", "채팅 여닫기", "general"),
+  command("theme", "다크·화이트 바꾸기", "general"),
+  action("bookReplay", "호가 복기 켜기/끄기", "chart", ["Alt+KeyR"], { kind: "bookReplay" }, true),
+  action("enlargeWindow", "누른 창 크게 보기", "window", ["Alt+KeyZ"], { kind: "enlargeWindow" }, true),
+  command("layout-tidy", "가지런히 놓기", "window"),
+  command("layout-placement-mode", "도킹·캔버스 바꾸기", "window"),
+  ...ADDABLE_WINDOWS.map(([kind, name]) => command(addWindowActionId(kind), `${name} 창 더하기`, "window")),
   action("jump", "바로가기", "chart", ["Alt+KeyG"], { kind: "jump" }),
   action("jumpPrevDay", "전 거래일", "chart", ["Alt+ArrowLeft"], { kind: "jumpDayStep", dir: -1 }),
   action("jumpNextDay", "다음 거래일", "chart", ["Alt+ArrowRight"], { kind: "jumpDayStep", dir: 1 }),
@@ -123,7 +179,10 @@ export const HOTKEY_ACTIONS: readonly HotkeyActionDef[] = [
   action("magnetStrength", "자석 세기 바꾸기", "drawing", ["Shift+KeyG"], { kind: "magnetStrength" }, true),
   action("keepDrawing", "연속 그리기", "drawing", ["Alt+KeyC"], { kind: "keepDrawing" }, true),
   action("hideAll", "모든 드로잉 숨기기", "drawing", ["Ctrl+Alt+KeyH"], { kind: "hideAll" }, true),
-  ...TOOLS.map((tool) => action(toolActionId(tool.tool), tool.label, "tool", TOOL_DEFAULT_KEYS[tool.tool] ?? [], { kind: "tool", tool: tool.tool }, true)),
+  action("lockAll", "모든 드로잉 잠그기", "drawing", ["Ctrl+Alt+KeyL"], { kind: "lockAll" }, true),
+  action("mode:eraser", "지우개", "drawing", ["KeyE"], { kind: "mode", mode: "eraser" }, true),
+  action("mode:measure", "빠른 측정", "drawing", ["KeyA"], { kind: "mode", mode: "measure" }, true),
+  ...TOOLS.map((tool) => action(toolActionId(tool.tool), tool.label, "drawing", TOOL_DEFAULT_KEYS[tool.tool] ?? [], { kind: "tool", tool: tool.tool }, true)),
 ];
 
 const ACTION_BY_ID: ReadonlyMap<string, HotkeyActionDef> = new Map(HOTKEY_ACTIONS.map((a) => [a.id, a]));
@@ -163,7 +222,7 @@ export function parseKey(key: unknown): KeyCombo | null {
 
 const LOCKED_CODES: ReadonlySet<string> = new Set(["Escape", "Tab", "Enter", "NumpadEnter", "Delete", "Backspace", "F5", ...MODIFIER_CODES]);
 const ARROW_CODES: ReadonlySet<string> = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
-const CHART_CTRL_CODES: ReadonlySet<string> = new Set(["KeyC", "KeyV", "KeyZ", "KeyY"]);
+const CHART_CTRL_CODES: ReadonlySet<string> = new Set(["KeyC", "KeyV", "KeyZ", "KeyY", "KeyS"]);
 const BROWSER_CTRL_CODES: ReadonlySet<string> = new Set(["KeyW", "KeyT", "KeyN", "KeyR", "KeyL"]);
 
 const WATCH_ROW_FREED_CODES: ReadonlySet<string> = new Set(["Delete", "Backspace"]);
@@ -242,8 +301,15 @@ export function findAction(e: KeyLike, keys: ActionKeys, layout: Layout): Hotkey
 
 export function matchHotkey(e: KeyLike, layout: Layout, keys: ActionKeys): HotkeyAction | null {
   const effect = findAction(e, keys, layout)?.effect;
-  return effect && !isDrawingHotkey(effect) && !isWatchRowHotkey(effect) ? effect : null;
+  return effect && !isDrawingHotkey(effect) && !isWatchRowHotkey(effect) && !isPageHotkey(effect) ? effect : null;
 }
+
+export function matchPageHotkey(e: KeyLike, keys: ActionKeys): HotkeyPage | null {
+  const effect = findAction(e, keys, "desktop")?.effect;
+  return effect && isPageHotkey(effect) ? effect.page : null;
+}
+
+export const isEffectHotkey = (e: KeyLike, keys: ActionKeys, kind: HotkeyActionDef["effect"]["kind"]): boolean => findAction(e, keys, "desktop")?.effect.kind === kind;
 
 export function matchWatchRowHotkey(e: KeyLike, keys: ActionKeys): WatchRowAct | null {
   const effect = ownerOf(keys, keyOf(e))?.effect;

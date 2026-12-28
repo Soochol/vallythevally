@@ -25,7 +25,7 @@ describe("조합에 걸린 키", () => {
     expect(view.boundCount).toBe(expected);
     expect(view.actionByCode.get("Digit4")?.id).toBe("period:10m");
     expect(view.actionByCode.get("KeyD")?.id).toBe("period:D");
-    expect(view.actionByCode.has("KeyQ")).toBe(false);
+    expect(view.actionByCode.has("KeyB")).toBe(false);
   });
 
   test("Shift나 Alt를 더하면 그 조합에 걸린 키로 바뀐다", () => {
@@ -36,9 +36,9 @@ describe("조합에 걸린 키", () => {
   });
 
   test("키를 바꾸면 그림에 걸린 키도 바뀐다", () => {
-    const keys = actualKeys({ "period:D": ["KeyQ"] });
+    const keys = actualKeys({ "period:D": ["KeyB"] });
     const view = keymapOf(keys, NO_MODIFIERS);
-    expect(view.actionByCode.get("KeyQ")?.id).toBe("period:D");
+    expect(view.actionByCode.get("KeyB")?.id).toBe("period:D");
     expect(view.actionByCode.has("KeyD")).toBe(false);
   });
 
@@ -54,7 +54,7 @@ describe("키 이름과 상태", () => {
   test("걸린 키는 동작 이름을, 빈 키는 빈 키를, 브라우저 키는 바꿀 수 없다고 말한다", () => {
     const view = keymapOf(DEFAULT_KEYS, NO_MODIFIERS);
     expect(capName(view, "KeyD", NO_MODIFIERS)).toBe("D 일");
-    expect(capName(view, "KeyQ", NO_MODIFIERS)).toBe("Q 빈 키");
+    expect(capName(view, "KeyB", NO_MODIFIERS)).toBe("B 빈 키");
     const ctrl = modifiersOf(["Ctrl"]);
     expect(capStateOf(keymapOf(DEFAULT_KEYS, ctrl), "KeyW", ctrl).kind).toBe("locked");
     expect(capName(keymapOf(DEFAULT_KEYS, alt), "KeyW", alt)).toBe("Alt+W 관심종목 창 보이기");

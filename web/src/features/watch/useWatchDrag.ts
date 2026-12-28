@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { copyKeyHeld } from "../../lib/copyKey";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { Watchlist } from "../../api/generated/Watchlist";
 import type { WindowId } from "../../layout/kinds";
@@ -8,9 +9,6 @@ import { hasDraggedSymbol, readDraggedSymbol, type SymbolDragPayload, useSymbolD
 import type { EdgeScroll } from "./useEdgeScroll";
 import { dropWatchRow, putWatchSymbol, reorderWatchRow } from "./watchlistEdits";
 import type { RowDrag } from "./WatchRow";
-
-const COPY_KEY_IS_OPTION = /Mac|iPhone|iPad/.test(navigator.platform);
-const copyKeyHeld = (e: React.DragEvent) => (COPY_KEY_IS_OPTION ? e.altKey : e.ctrlKey);
 
 const REFUSAL_NOTE: Partial<Record<DropRefusal, string>> = { "already-in-group": "이미 있음" };
 

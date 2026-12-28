@@ -378,7 +378,7 @@ export function BacktestPage() {
         case "trade":
           return tradeStepper.current?.(action.by);
         case "keys":
-          return openHotkeySheet("backtest");
+          return openHotkeySheet("strategy");
       }
     };
   });
@@ -477,7 +477,7 @@ export function BacktestPage() {
             }}
             onRun={server.runNow}
             onCancel={server.cancel}
-            onKeys={() => openHotkeySheet("backtest")}
+            onKeys={() => openHotkeySheet("strategy")}
           />
           <div className="bt-results" role="region" aria-label="백테스트 결과" data-stale={stale ? "" : undefined}>
             {firstProblem && (
