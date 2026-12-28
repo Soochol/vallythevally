@@ -119,6 +119,7 @@ export function EquityChart({ curves: given, focus, onFocus, report }: EquityCha
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === "Escape") {
+      if (hover !== null || focus.kind !== "all") event.preventDefault();
       if (hover === null && focus.kind !== "all") onFocus(ALL);
       setHover(null);
       return;

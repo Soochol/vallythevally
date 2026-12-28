@@ -3,7 +3,7 @@ import { isCustom } from "../../chart/indicators/custom";
 import type { IndicatorSpec, Validate } from "../../chart/indicators/kinds";
 import { loadValidator } from "../../chart/indicators/validate";
 import type { WindowId } from "../../layout/kinds";
-import { placeOf, useCodePanel, type CodeTarget } from "../../stores/codePanel";
+import { placeOf, useCodePanel, type IndicatorCodeTarget } from "../../stores/codePanel";
 import { keepLastCode } from "../../persist/lastCode";
 import { ensureCustomIndicators, MAX_CUSTOM_INDICATORS, removeEntry, saveEntry, useCustomIndicators, type LibraryEntry } from "../../stores/customIndicators";
 import { chartWindows, useLayoutStore } from "../../stores/layout";
@@ -39,7 +39,7 @@ let validate: Validate | null = null;
 
 const allowsSpec = (spec: IndicatorSpec) => validate?.(spec).ok !== false;
 
-let current: { readonly target: CodeTarget; readonly opened: Opened } | null = null;
+let current: { readonly target: IndicatorCodeTarget; readonly opened: Opened } | null = null;
 
 function endCurrent(): void {
   const held = current;
@@ -51,7 +51,7 @@ useCodePanel.subscribe((state) => {
   if (current && state.target !== current.target) endCurrent();
 });
 
-function openFor(target: CodeTarget, language: IndicatorLanguage): Opened {
+function openFor(target: IndicatorCodeTarget, language: IndicatorLanguage): Opened {
   if (current?.target === target) return current.opened;
   endCurrent();
   const opened = openPanelSession(target, language.analyze, () => useCodePanel.getState().close(), allowsSpec, (reopened) => useCodePanel.setState({ target: reopened }));
@@ -103,7 +103,7 @@ function useChartDrop(session: PanelSession | null, language: IndicatorLanguage 
 
 const chartOf = (cellId: WindowId | null) => chartWindows(useLayoutStore.getState().layout).find((chart) => chart.id === cellId);
 
-const openCode = (target: CodeTarget): void => useCodePanel.getState().openCode(target);
+const openCode = (target: IndicatorCodeTarget): void => useCodePanel.getState().openCode(target);
 
 function hasRoom(): boolean {
   if (useCustomIndicators.getState().entries.length < MAX_CUSTOM_INDICATORS) return true;
@@ -111,7 +111,7 @@ function hasRoom(): boolean {
   return false;
 }
 
-type CodePlace = Pick<CodeTarget, "chart" | "beside">;
+type CodePlace = Pick<IndicatorCodeTarget, "chart" | "beside">;
 
 function openNew(place: CodePlace): void {
   if (hasRoom()) openCode({ kind: "new", ...place });
@@ -130,7 +130,7 @@ function openItem(place: CodePlace, item: LoadItem): void {
   }
   const entry = useCustomIndicators.getState().entries.find((held) => held.id === item.id);
   if (!entry) return;
-  if (chart !== null && item.configId === null && isDrawable(entry) && !drawsNothing(entry)) toggleCustomIndicator(chart, entry);
+  if (chart !== null && chart === beside && item.configId === null && isDrawable(entry) && !drawsNothing(entry)) toggleCustomIndicator(chart, entry);
   const line = customConfigsOf(chartOf(chart)?.chartSettings ?? { indicators: [] }, item.id)[0];
   openCode({ kind: "mine", indicatorId: item.id, configId: line?.id ?? null, ...place });
 }
@@ -149,7 +149,7 @@ interface LoadState {
 
 interface Removed {
   readonly entry: LibraryEntry;
-  readonly target: CodeTarget;
+  readonly target: IndicatorCodeTarget;
 }
 
 interface SessionEditorProps {
@@ -171,7 +171,7 @@ interface SessionLoadMenuProps extends Pick<SessionEditorProps, "session" | "onM
 }
 
 function SessionLoadMenu({ session, anchor, menu, onMenu }: SessionLoadMenuProps) {
-  const cellId = session.target.chart;
+  const cellId = session.target.chart === session.target.beside ? session.target.chart : null;
   const entries = useCustomIndicators((s) => s.entries);
   const cell = useLayoutStore((s) => chartWindows(s.layout).find((chart) => chart.id === cellId));
   if (cellId !== null && !cell) return null;
@@ -230,7 +230,7 @@ function SessionEditor({ session, language, menu, onMenu, removed, onRemoved }: 
   const line = session.line();
   const shown = line && preview?.id === line.id ? preview.spec : line?.spec;
   const original = panel.stage === "original";
-  const screenUse = useIndicatorScreenUse(original ? null : panel.id);
+  const screenUse = useIndicatorScreenUse(original ? null : panel.id, panel.source !== panel.compiled.source);
   const view = saveView({ panel, save, unsaved: entry?.unsaved, updatedAt: entry?.updatedAt, visitor });
   const untouched = view.kind === "unwritten" || view.kind === "original";
   const drawn = session.drawn();
@@ -243,7 +243,7 @@ function SessionEditor({ session, language, menu, onMenu, removed, onRemoved }: 
     },
   };
   const removeOpened = (opened: LibraryEntry) => {
-    const target: CodeTarget = { kind: "new", ...placeOf(session.target) };
+    const target: IndicatorCodeTarget = { kind: "new", ...placeOf(session.target) };
     openCode(target);
     removeEntry(opened.id);
     onRemoved({ entry: opened, target });
@@ -300,7 +300,7 @@ function useReopenRestored(removed: Removed | null, session: PanelSession | null
 }
 
 export function CodePanel() {
-  const target = useCodePanel((s) => s.target);
+  const target = useCodePanel((s) => (s.target?.kind === "strategy" ? null : s.target));
   const resume = useCodePanel((s) => s.resume);
   const status = useCustomIndicators((s) => s.status);
   const visitor = useIsVisitor();
@@ -308,7 +308,7 @@ export function CodePanel() {
   const [languageFailed, setLanguageFailed] = useState(false);
   const [menu, setMenu] = useState<LoadState | null>(null);
   const [removed, setRemoved] = useState<Removed | null>(null);
-  const [opened, setOpened] = useState<{ target: CodeTarget; result: Opened; key: number } | null>(null);
+  const [opened, setOpened] = useState<{ target: IndicatorCodeTarget; result: Opened; key: number } | null>(null);
 
   const load = () => {
     setLanguageFailed(false);

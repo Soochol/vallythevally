@@ -19,7 +19,7 @@ function workspace(first: IndicatorConfig[], second: IndicatorConfig[], activeCe
 
 const none: CodeWorkspace = { charts: [], activeCell: FIRST, entries: [entry] };
 const at = (chart: WindowId) => ({ chart, beside: chart });
-const rail = (last: Extract<CodeRequest, { from: "rail" }>["last"]): CodeRequest => ({ from: "rail", last });
+const rail = (last: Extract<CodeRequest, { from: "rail" }>["last"]): CodeRequest => ({ from: "rail", page: "workspace", last });
 const lastMine = rail({ kind: "mine", indicatorId: "mine-1" });
 const lastMa = rail({ kind: "builtin", configId: "m5", indicator: "ma" });
 
@@ -46,6 +46,18 @@ describe("옆 막대에서 열기", () => {
   });
 });
 
+describe("백테스트에서 열기", () => {
+  it("옆 막대는 보던 지표가 있어도, 차트가 없어도 전략 코드를 연다", () => {
+    expect(resolveCode({ from: "rail", page: "backtest", last: { kind: "mine", indicatorId: "mine-1" } }, none)).toEqual({ kind: "strategy" });
+  });
+
+  it("페이지에서 연 전략 코드는 커서를 둘 곳을 함께 넘긴다", () => {
+    expect(resolveCode({ from: "backtest" }, none)).toEqual({ kind: "strategy" });
+    expect(resolveCode({ from: "backtest", caret: "keep" }, none)).toEqual({ kind: "strategy", caret: "keep" });
+    expect(resolveCode({ from: "backtest", caret: { line: 3, col: 5 } }, none)).toEqual({ kind: "strategy", caret: { line: 3, col: 5 } });
+  });
+});
+
 describe("차트에서 열기", () => {
   const from = (code: Extract<CodeRequest, { from: "chart" }>["code"], chart = FIRST): CodeRequest => ({ from: "chart", chart, code });
   const drawn = workspace([ma("m5"), custom("c1"), custom("c2"), { ...ma("v"), spec: { kind: "volume" } } as IndicatorConfig], []);
@@ -68,7 +80,7 @@ describe("차트에서 열기", () => {
 
 describe("스크리너에서 열기", () => {
   const span = { line: 1, col: 1, endLine: 1, endCol: 2 };
-  const screen = (indicatorId: string | null, reveal?: typeof span): CodeRequest => ({ from: "screener", indicatorId, reveal });
+  const screen = (indicatorId: string | null, reveal?: typeof span): CodeRequest => ({ from: "screener", indicatorId, window: null, reveal });
   const opened = (chart: WindowId, configId: string | null) => ({ kind: "mine", indicatorId: "mine-1", configId, ...at(chart) });
 
   it("그 지표를 그리는 차트를 고르고, 여럿이면 만진 차트를 고른다", () => {
@@ -83,6 +95,24 @@ describe("스크리너에서 열기", () => {
 
   it("차트가 없으면 열지 않는다", () => {
     expect(resolveCode(screen(null), none)).toEqual({ refused: "no-chart" });
+  });
+});
+
+describe("조건검색 창에서 열기", () => {
+  const SCREENER = "screener" as WindowId;
+  const beside = (indicatorId: string | null, link?: Extract<CodeRequest, { from: "screener" }>["link"]): CodeRequest => ({ from: "screener", indicatorId, window: SCREENER, link });
+
+  it("조건검색 창을 왼쪽에 세우고 그 지표를 그리는 차트의 줄을 잇는다", () => {
+    expect(resolveCode(beside("mine-1"), workspace([custom("c1")], []))).toEqual({ kind: "mine", indicatorId: "mine-1", configId: "c1", chart: FIRST, beside: SCREENER });
+  });
+
+  it("차트 창이 없어도 연다", () => {
+    expect(resolveCode(beside("mine-1"), none)).toEqual({ kind: "mine", indicatorId: "mine-1", configId: null, chart: null, beside: SCREENER });
+    expect(resolveCode(beside(null), none)).toEqual({ kind: "new", chart: null, beside: SCREENER });
+  });
+
+  it("새 지표는 차트에 잇지 않고, 새 조건 줄이 정한 id로 만든다", () => {
+    expect(resolveCode(beside(null, { window: SCREENER, screen: "a", indicatorId: "next", line: null, created: true }), workspace([], []))).toEqual({ kind: "new", chart: null, beside: SCREENER, indicatorId: "next" });
   });
 });
 

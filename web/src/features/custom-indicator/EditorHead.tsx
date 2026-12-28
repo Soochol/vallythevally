@@ -1,5 +1,4 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { keepCodePanelLayout } from "../../persist/codePanelLayout";
 import { CheckIcon, ChevronIcon, GlyphIcon, MoreIcon, UndoIcon } from "../../ui/icons";
 import { CodeHead } from "../code-panel/CodeHead";
 import { Menu, type MenuItem } from "../menu/Menu";
@@ -15,6 +14,7 @@ export interface EditorHeadProps extends Pick<IndicatorEditorProps,
   "name" | "onRename" | "base" | "description" | "onDescribe" | "view" | "copied" | "onRetry" | "onLogin" | "restore" | "canUndo" | "onUndo"
   | "onCopy" | "chart" | "removal" | "removed" | "source" | "loading" | "onLoading" | "load" | "onClose"> {
   readonly dictionaryOpen: boolean;
+  onToggleDictionary(): void;
 }
 
 function useCopiedCode(source: string): { readonly said: string | null; copy(): void } {
@@ -120,7 +120,7 @@ export function EditorHead(props: EditorHeadProps) {
           <>
             <button type="button" className="icon-btn" aria-label="되돌리기" title="되돌리기" disabled={!props.canUndo} onClick={props.onUndo}><UndoIcon /></button>
             <TextButton ref={loadButton} expanded={props.loading} aria-haspopup="dialog" onClick={() => props.onLoading(!props.loading)}>불러오기<ChevronIcon /></TextButton>
-            <TextButton pressed={dictionaryOpen} onClick={() => keepCodePanelLayout({ dictionaryOpen: !dictionaryOpen })}>함수 사전</TextButton>
+            <TextButton pressed={dictionaryOpen} onClick={props.onToggleDictionary}>함수 사전</TextButton>
             <button ref={moreButton} type="button" className="icon-btn" aria-label="더 보기" title="더 보기" aria-haspopup="menu" aria-expanded={moreOpen} onClick={() => setMoreOpen(!moreOpen)}><MoreIcon /></button>
           </>
         )}

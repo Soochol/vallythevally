@@ -418,7 +418,7 @@ test("공개 모드의 백테스트는 로그인 계정으로 실행하고 전�
   await expect(page.locator(".bt-headline-title")).toBeVisible();
   expect(runs.length).toBeGreaterThan(0);
 
-  await page.getByRole("button", { name: "코드 고치기" }).click();
+  await page.getByRole("group", { name: "전략", exact: true }).getByRole("button", { name: "전략 코드" }).click();
   await page.getByRole("textbox", { name: "전략 코드" }).click();
   await page.keyboard.press("Control+s");
   await expect(page.getByRole("status").filter({ hasText: /[을를] 저장했습니다/ })).toBeVisible();

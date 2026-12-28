@@ -41,41 +41,6 @@
   color: var(--down);
 }
 
-.bt-versus {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s0) var(--s3);
-  margin: 0;
-  font-size: var(--fs-s);
-}
-
-.bt-versus div {
-  display: flex;
-  gap: var(--s1);
-}
-
-.bt-versus dt {
-  color: var(--text-3);
-}
-
-.bt-versus dd {
-  margin: 0;
-  color: var(--text);
-  font-weight: 500;
-}
-
-.bt-versus dd[data-dir="up"] {
-  color: var(--up);
-}
-
-.bt-versus dd[data-dir="down"] {
-  color: var(--down);
-}
-
-.bt-versus[data-stale] {
-  opacity: 0.6;
-}
-
 .bt-run-record-row {
   display: flex;
   align-items: center;

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { OVERLAY_GAP } from "./position";
-import { hasOpenLayerFrom, mountLayer } from "./topLayer";
+import { hasOpenLayerFrom, mountLayer, ownsChartKeyboard } from "./topLayer";
 
 interface LayerTestEnv {
   readonly rafQueue: FrameRequestCallback[];
@@ -601,5 +601,24 @@ describe("떠 있는 부품을 연 곳", () => {
     expect(hasOpenLayerFrom(source)).toBe(false);
     other();
     document.body.replaceChildren();
+  });
+});
+
+describe("조건 편집 칸의 키", () => {
+  it.each([
+    ["ArrowDown", true],
+    ["Delete", true],
+    ["Backspace", true],
+    ["Escape", false],
+  ])("%s를 조건 편집 칸이 가지는지는 %s", (key, owned) => {
+    const editor = document.createElement("section");
+    editor.setAttribute("data-screen-editor", "");
+    const button = editor.appendChild(document.createElement("button"));
+    document.body.append(editor);
+    try {
+      expect(ownsChartKeyboard({ key, target: button })).toBe(owned);
+    } finally {
+      editor.remove();
+    }
   });
 });

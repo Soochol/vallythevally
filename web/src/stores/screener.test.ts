@@ -164,6 +164,11 @@ test("필드 순서만 다른 같은 조건식은 같은 실행 결과에 속하
   expect(runOf(useScreenerStore.getState().runs, { ...screen, markets: ["kospi"] })).toBeNull();
 });
 
+test("조건식 이름만 바꾸면 같은 실행 결과에 속한다", async () => {
+  await useScreenerStore.getState().run(screen);
+  expect(runOf(useScreenerStore.getState().runs, { ...screen, name: "바꾼 이름" })?.kind).toBe("done");
+});
+
 test("refetch_started 실패 후 업데이트가 정상 완료되면 1회 자동 재실행한다", async () => {
   const refetchStarted = new Response(
     JSON.stringify({ error: { code: "screener_not_ready", reason: "refetch_started", message: "수정 이력 자동 시작", retryAt: null, manualActionRequired: false } }),

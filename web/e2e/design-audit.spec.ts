@@ -181,7 +181,7 @@ const PAGE_AUDIT_GROUPS: readonly PageAuditGroup[] = [
       {
         name: "backtest-code",
         open: async (page) => {
-          await page.getByRole("button", { name: "코드 고치기" }).click();
+          await page.getByRole("group", { name: "전략", exact: true }).getByRole("button", { name: "전략 코드" }).click();
           await expect(page.getByRole("textbox", { name: "전략 코드" })).toBeVisible();
           await waitPageReady(page);
         },

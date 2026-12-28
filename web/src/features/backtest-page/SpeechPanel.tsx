@@ -73,7 +73,6 @@ export function SpeechPanel({ source, canUndo = false, onApply, onUndo, variant 
   const [outcome, setOutcome] = useState<SpeechOutcome | null>(null);
   const [availability, setAvailability] = useState<Availability>({ kind: "loading" });
   const [turn, setTurn] = useState<Turn>({ kind: "idle" });
-  const panel = useRef<HTMLElement>(null);
   const controller = useRef<AbortController | null>(null);
   const statusAbortRef = useRef<AbortController | null>(null);
   const mountedRef = useRef(true);
@@ -186,12 +185,11 @@ export function SpeechPanel({ source, canUndo = false, onApply, onUndo, variant 
     setText(request.sentence);
     speak(request.sentence, request.mode);
   });
-  const focusCode = () => (onFocusCode ? onFocusCode() : panel.current?.closest(".bt-code-pane")?.querySelector<HTMLElement>('[role="textbox"]')?.focus());
   const copy = copyFor(availability);
   const elapsed = turn.kind === "asking" ? Math.max(0, Math.floor((now - turn.startedAt) / 1000)) : 0;
   const changed = outcome?.diff.filter((line) => line.kind !== "same") ?? [];
   return (
-    <section className="bt-speech" aria-label="말하기" ref={panel}>
+    <section className="bt-speech" aria-label="말하기">
       <form
         className="bt-speech-row"
         onSubmit={(event) => {
@@ -223,7 +221,7 @@ export function SpeechPanel({ source, canUndo = false, onApply, onUndo, variant 
           <p>{copy.note}</p>
           {availability.kind === "quota" && (
             <div className="bt-ai-actions">
-              <button type="button" className="bt-tool" onClick={focusCode}>
+              <button type="button" className="bt-tool" onClick={onFocusCode}>
                 코드 직접 고치기
               </button>
             </div>

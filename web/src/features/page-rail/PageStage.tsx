@@ -41,19 +41,27 @@ const PAGES: Record<StagePageId, LazyPage> = {
 
 export const preloadPage = (page: StagePageId): Promise<void> => PAGES[page].preload();
 
-export function PageStage({ page, fallback = null }: { page: StagePageId; fallback?: ReactNode }) {
+export type StageFrame = ComponentType<{ label: string; children: ReactNode }>;
+
+const PlainStage: StageFrame = ({ label, children }) => (
+  <main aria-label={label} className="page-stage">
+    {children}
+  </main>
+);
+
+export function PageStage({ page, fallback = null, frame: Frame = PlainStage }: { page: StagePageId; fallback?: ReactNode; frame?: StageFrame }) {
   const publicMode = usePublicMode();
   const operator = useIsOperator();
   const signedIn = useAccountStore((s) => s.status?.state === "signed_in");
   if (!isPageShown(page, publicMode, { operator, signedIn })) return <Navigate to="/" replace />;
   const { Body } = PAGES[page];
   return (
-    <main aria-label={labelOfPage(page)} className="page-stage">
+    <Frame label={labelOfPage(page)}>
       <ScreenPartBoundary key={page} fallback={<ScreenPartFailure />}>
         <Suspense fallback={fallback}>
           <Body />
         </Suspense>
       </ScreenPartBoundary>
-    </main>
+    </Frame>
   );
 }

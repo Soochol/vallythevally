@@ -65,7 +65,6 @@ const mobileRules = mediaGroups.get(MOBILE_MEDIA) ?? [];
 
 const CONTROLS: readonly { readonly name: string; readonly chain: readonly ElementState[]; readonly desktop: string; readonly mobile: string }[] = [
   { name: ".bt-tool", chain: [element("button", ["bt-tool"])], desktop: "var(--ctl-m)", mobile: "var(--touch-min)" },
-  { name: ".bt-status-actions .bt-tool", chain: [element("div", ["bt-status-actions"]), element("button", ["bt-tool"])], desktop: "var(--ctl-s)", mobile: "var(--ctl-s)" },
   { name: ".bt-pager button", chain: [element("nav", ["bt-pager"]), element("button", [])], desktop: "var(--ctl-m)", mobile: "var(--touch-min)" },
   { name: ".bt-speech-input", chain: [element("input", ["bt-speech-input"])], desktop: "var(--ctl-m)", mobile: "var(--touch-min)" },
   { name: ".bt-segment button", chain: [element("div", ["bt-segment"]), element("button", [])], desktop: "var(--ctl-m)", mobile: "var(--touch-min)" },
