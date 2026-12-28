@@ -1,9 +1,10 @@
 import type { BacktestExitReason } from "../../../api/generated/BacktestExitReason";
 import type { ScriptSummaryLine } from "../../../wasm/script/script";
-import { callArgRange, callSpans, type Located, type PeriodCode, type Range } from "../codeText";
+import { callArgRange, callSpans, setLiterals, type Located, type PeriodCode, type Range } from "../codeText";
+import { compositeOf } from "./composites";
 import { alone, alternativesOf, codeOf, conditionsOf, flatten, isOwned, lineAtOffset, linesBehind, ownedSpans, programOf, without, type CallStatement, type Condition, type Frame, type Program } from "./conditions";
 import { canFillAtClose, fillTimesOf, fillWords, minBars, type FillAt } from "./fillTimes";
-import { expand, figure, NoPhrase, phraser, text, type BarUnit, type Part, type Speaker } from "./phrase";
+import { expand, figure, NoPhrase, phraser, text, type BarUnit, type Part, type Slot, type Speaker } from "./phrase";
 import { childrenOf, outerOf, parseStrategy, type Expr, type Span } from "./strategyParse";
 
 export type { Part, Slot } from "./phrase";
@@ -68,6 +69,8 @@ export interface RuleBoard {
   approximate: boolean;
 }
 
+export const setSlot = (located: Located, slot: Extract<Slot, { kind: "literal" }>, value: number): Located => setLiterals(located, [slot.range, ...(slot.also ?? [])], value * slot.scale);
+
 export const barUnitOf = (period: PeriodCode | null, minute: boolean): BarUnit => (minute ? "봉" : period === "1D" ? "일" : period === "1W" ? "주" : period === "1M" ? "달" : "봉");
 
 export const rowsOf = (items: ConditionItem[]): ConditionRow[] => items.flatMap((item) => (item.kind === "one" ? [item.row] : item.rows));
@@ -119,7 +122,11 @@ const MARKS: ReadonlyArray<readonly [Mark, (expr: Expr) => boolean]> = [
   ["average", (expr) => calledAs(expr, ["sma", "ema", "bb_upper", "bb_lower", "bb_mid", "ichimoku_base", "ichimoku_span_a", "ichimoku_span_b"])],
 ];
 
-const markOf = (expr: Expr): Mark => MARKS.find(([, holds]) => holds(expr))?.[0] ?? "candle";
+const markOf = (expr: Expr): Mark => {
+  const composite = compositeOf(expr)?.composite;
+  if (composite?.kind === "flow") return composite.series === "vi_count" ? "candle" : "flow";
+  return MARKS.find(([, holds]) => holds(expr))?.[0] ?? "candle";
+};
 
 const columnOf = (source: string, offset: number) => offset - source.lastIndexOf("\n", offset - 1);
 
@@ -241,7 +248,7 @@ export function ruleBoard(source: string, summary: ReadonlyArray<ScriptSummaryLi
     }
     const { statement, frame } = found;
     const owned = ownedSpans(source, when, frame);
-    const groups = conditionsOf(when, frame);
+    const groups = conditionsOf(when, frame, program.definitions);
     const all = flatten(groups);
     const row = (condition: Condition) => rowOf(reading, "buy", line.line, when, frame, condition, owned, without(source, owned, all, all.indexOf(condition)));
     board.buy.items = groups.map((group) => (group.kind === "one" ? { kind: "one", row: row(group.condition) } : { kind: "any", rows: group.conditions.map(row) }));
@@ -279,7 +286,7 @@ export function ruleBoard(source: string, summary: ReadonlyArray<ScriptSummaryLi
       return row !== null;
     }
     const owned = ownedSpans(source, when, found.frame);
-    board.sells.push(...alternativesOf(when, found.frame).map((condition) => rowOf(reading, "sell", line.line, when, found.frame, condition, owned, null)));
+    board.sells.push(...alternativesOf(when, found.frame, program.definitions).map((condition) => rowOf(reading, "sell", line.line, when, found.frame, condition, owned, null)));
     return true;
   };
 

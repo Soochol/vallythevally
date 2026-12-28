@@ -1,5 +1,6 @@
 import { tokenize } from "../../custom-indicator/code/lexer";
 import { callSpans, nameUses, type Range } from "../codeText";
+import { compositeOf } from "./composites";
 import { expand, NoPhrase, type Definition, type Scope } from "./phrase";
 import { outerOf, parseStrategy, type Expr, type Span, type Statement } from "./strategyParse";
 
@@ -76,25 +77,38 @@ const followable = (value: Expr) => FOLLOWED.has(value.kind) && !(value.kind ===
 
 const effective = (logic: Logic, negated: boolean) => (negated ? (logic.op === "and" ? "or" : "and") : logic.op);
 
-function split(node: Condition, op: "and" | "or"): Condition[] {
+function isOneCondition(value: Expr, { scope }: Frame, definitions: Program["definitions"]): boolean {
+  if (value.kind !== "logic") return false;
+  try {
+    return compositeOf(expand(value, scope, definitions)) !== null;
+  } catch (error) {
+    if (!(error instanceof NoPhrase)) throw error;
+    return false;
+  }
+}
+
+function split(node: Condition, op: "and" | "or", definitions: Program["definitions"]): Condition[] {
   const { expr } = node;
-  if (expr.kind === "not") return split({ ...node, expr: expr.operand, negated: !node.negated }, op);
+  if (expr.kind === "not") return split({ ...node, expr: expr.operand, negated: !node.negated }, op, definitions);
   if (expr.kind === "name") {
     const binding = node.frame.env.get(expr.name);
-    if (binding?.value && followable(binding.value)) return split({ ...node, expr: binding.value, frame: binding.frame, usedAt: [...node.usedAt, expr.start] }, op);
+    if (binding?.value && followable(binding.value)) {
+      const followed = { ...node, expr: binding.value, frame: binding.frame, usedAt: [...node.usedAt, expr.start] };
+      return !node.negated && isOneCondition(binding.value, binding.frame, definitions) ? [followed] : split(followed, op, definitions);
+    }
   }
   if (expr.kind === "logic" && effective(expr, node.negated) === op)
-    return (["left", "right"] as const).flatMap((side) => split({ ...node, expr: expr[side], parent: { logic: expr, side } }, op));
+    return (["left", "right"] as const).flatMap((side) => split({ ...node, expr: expr[side], parent: { logic: expr, side } }, op, definitions));
   return [node];
 }
 
 const rootOf = (expr: Expr, frame: Frame): Condition => ({ expr, frame, negated: false, usedAt: [], parent: null });
 
-export const alternativesOf = (when: Expr, frame: Frame): Condition[] => split(rootOf(when, frame), "or");
+export const alternativesOf = (when: Expr, frame: Frame, definitions: Program["definitions"]): Condition[] => split(rootOf(when, frame), "or", definitions);
 
-export function conditionsOf(when: Expr, frame: Frame): ConditionGroup[] {
-  return split(rootOf(when, frame), "and").map((condition) => {
-    const alternatives = split(condition, "or");
+export function conditionsOf(when: Expr, frame: Frame, definitions: Program["definitions"]): ConditionGroup[] {
+  return split(rootOf(when, frame), "and", definitions).map((condition) => {
+    const alternatives = split(condition, "or", definitions);
     return alternatives.length > 1 ? { kind: "any", conditions: alternatives } : { kind: "one", condition: alternatives[0]! };
   });
 }
@@ -192,9 +206,10 @@ const cutOf = ({ logic, side }: NonNullable<Condition["parent"]>): Range => {
 function buyCodes(source: string): string[] | null {
   const statements = parseStrategy(source);
   const span = callSpans(source, "buy")[0];
-  const found = statements && span && programOf(statements).calls.get(lineAtOffset(source, span.start));
+  const program = statements && programOf(statements);
+  const found = program && span && program.calls.get(lineAtOffset(source, span.start));
   const when = found && (found.statement.call.named.when ?? found.statement.call.args[0]);
-  return found && when ? flatten(conditionsOf(when, found.frame)).map((condition) => codeOf(source, condition)) : null;
+  return program && found && when ? flatten(conditionsOf(when, found.frame, program.definitions)).map((condition) => codeOf(source, condition)) : null;
 }
 
 export function without(source: string, owned: Span[], all: Condition[], at: number): string | null {

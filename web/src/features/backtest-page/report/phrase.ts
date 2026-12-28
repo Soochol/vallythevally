@@ -1,11 +1,12 @@
+import { compositeOf, same, twinCalls, type Recognized } from "./composites";
 import type { Expr, Span, Statement } from "./strategyParse";
 import { particle } from "../../../lib/josa";
 
 export type BarUnit = "일" | "주" | "달" | "봉";
 
-export type Slot = { kind: "param"; id: number } | { kind: "literal"; key: string; label: string; range: Span; low: number; high: number; step: number; whole: boolean; scale: number; initial: number };
+export type Slot = { kind: "param"; id: number } | { kind: "literal"; key: string; label: string; range: Span; also?: Span[]; low: number; high: number; step: number; whole: boolean; scale: number; initial: number };
 
-export type SlotKind = "bars" | "multiple" | "rsi" | "percent" | "rank" | "amount" | "value";
+export type SlotKind = "bars" | "multiple" | "rsi" | "percent" | "ratio" | "count" | "rank" | "amount" | "value";
 
 export type Part = { kind: "text"; text: string } | { kind: "number"; text: string; value: number; slot: Slot } | { kind: "choice"; text: string; side: "buy" | "sell"; value: "open" | "close" };
 
@@ -18,17 +19,22 @@ export interface Clause {
 const HANGUL_FIRST = 0xac00;
 const HANGUL_LAST = 0xd7a3;
 const FINALS = 28;
+const NIEUN = 4;
 const RIEUL = 8;
 const RIEUL_MIEUM = 10;
 const MIEUM = 16;
 
-export function nominal(stem: string): string {
+function closedWith(stem: string, open: number, afterRieul: number, otherwise: string): string | null {
   const code = stem.charCodeAt(stem.length - 1);
-  if (code < HANGUL_FIRST || code > HANGUL_LAST) return `${stem}임`;
+  if (code < HANGUL_FIRST || code > HANGUL_LAST) return null;
   const final = (code - HANGUL_FIRST) % FINALS;
-  const closed = final === 0 ? MIEUM : final === RIEUL ? RIEUL_MIEUM - RIEUL : null;
-  return closed === null ? `${stem}음` : `${stem.slice(0, -1)}${String.fromCharCode(code + closed)}`;
+  const added = final === 0 ? open : final === RIEUL ? afterRieul - RIEUL : null;
+  return added === null ? `${stem}${otherwise}` : `${stem.slice(0, -1)}${String.fromCharCode(code + added)}`;
 }
+
+export const nominal = (stem: string): string => closedWith(stem, MIEUM, RIEUL_MIEUM, "음") ?? `${stem}임`;
+
+export const adnominal = (stem: string): string => closedWith(stem, NIEUN, NIEUN, "은") ?? `${stem}인`;
 
 const decimalsOf = (value: number) => String(value).split(".")[1]?.length ?? 0;
 
@@ -46,6 +52,8 @@ const BOUNDS: Record<SlotKind, (value: number) => Bounds> = {
   multiple: () => ({ label: "배수", low: 0.1, high: 10, step: 0.1, whole: false }),
   rsi: () => ({ label: "기준값", low: 0, high: 100, step: 1, whole: false }),
   percent: () => ({ label: "기준값", low: -50, high: 50, step: 0.5, whole: false }),
+  ratio: () => ({ label: "기준값", low: 10, high: 1000, step: 10, whole: false }),
+  count: () => ({ label: "횟수", low: 1, high: 20, step: 1, whole: true }),
   rank: () => ({ label: "순위", low: 1, high: 100, step: 1, whole: true }),
   amount: (value) => {
     if (value <= 0) return { ...free(value), label: "금액" };
@@ -104,7 +112,7 @@ export function expand(expr: Expr, scope: Scope, definitions: ReadonlyMap<string
     case "not":
       return { ...expr, operand: go(expr.operand) };
     case "opaque":
-      return expr;
+      return expr.choice ? { ...expr, choice: { then: go(expr.choice.then), test: go(expr.choice.test), otherwise: go(expr.choice.otherwise) } } : expr;
   }
 }
 
@@ -160,8 +168,27 @@ export interface Speaker {
 
 const isSum = (expr: Expr) => expr.kind === "binary" && (expr.op === "+" || expr.op === "-");
 
+const DAY_WORD: Record<BarUnit, string> = { 일: "날", 주: "주", 달: "달", 봉: "봉" };
+
+const SINCE_PREVIOUS: Record<BarUnit, string> = { 일: "전일대비", 주: "전주대비", 달: "전월대비", 봉: "직전 봉 대비" };
+
+const REACHED_NAME = {
+  highest: { high: "신고가", close: "종가 신고가", open: "시가 신고가", low: "저가 신고가", volume: "신고거래량", value: "신고거래대금" },
+  lowest: { low: "신저가", close: "종가 신저가", open: "시가 신저가", high: "고가 신저가", volume: "신저거래량", value: "신저거래대금" },
+} as const;
+
+const ICHIMOKU_USUAL = [9, 26, 52, 26];
+
+const ichimokuName = (settings: number[]) => (settings.every((value, at) => value === ICHIMOKU_USUAL[at]) ? "일목" : `일목(${settings.map(figure).join("·")})`);
+
 export function phraser({ bar, paramAt, literalAt }: Speaker) {
   const plain = figure;
+
+  const linked = new Map<number, Expr[]>();
+
+  const link = (groups: Expr[][]) => {
+    for (const group of groups) for (const member of group) linked.set(member.start, group);
+  };
 
   const initialOf = (expr: Expr & { kind: "number" }) => literalAt(expr)?.initial ?? expr.value;
 
@@ -177,7 +204,10 @@ export function phraser({ bar, paramAt, literalAt }: Speaker) {
     if (!literal) return text(shown);
     const initial = rounded(literal.initial / scale);
     if (initial === 0 && UNBOUNDED_AT_ZERO.has(kind)) return text(shown);
-    return { kind: "number", text: shown, value, slot: { kind: "literal", key: literal.key, range: { start: expr.start, end: expr.end }, scale, initial, ...boundsOf(kind, initial, value) } };
+    const twins = [...new Map((linked.get(expr.start) ?? []).filter((twin) => twin.start !== expr.start).map((twin) => [twin.start, twin])).values()];
+    if (twins.some((twin) => !literalAt(twin))) return text(shown);
+    const also = twins.length > 0 ? { also: twins.map(({ start, end }) => ({ start, end })) } : {};
+    return { kind: "number", text: shown, value, slot: { kind: "literal", key: literal.key, range: { start: expr.start, end: expr.end }, ...also, scale, initial, ...boundsOf(kind, initial, value) } };
   };
 
   const quantity = (expr: Expr, unit: string, kind: SlotKind): Part[] => {
@@ -266,6 +296,14 @@ export function phraser({ bar, paramAt, literalAt }: Speaker) {
         const lengths = shape.flatMap((length, at) => [...(at > 0 ? [text("·")] : []), length ? number(length, "", "bars") : text(String(defaults[at]))]);
         return [...lengths, text(expr.name === "macd" ? " MACD" : " MACD 신호선")];
       }
+      case "stoch_k":
+      case "stoch_d": {
+        if (!first || !second || !third) return no();
+        const settings = [first, second, third].flatMap((arg, at) => [...(at > 0 ? [text("·")] : []), number(arg, "", "bars")]);
+        return [...settings, text(expr.name === "stoch_k" ? " 스토캐스틱 %K" : " 스토캐스틱 %D")];
+      }
+      case "ichimoku_conversion":
+        return first && !keptAt(first, 9) ? [periods(first), text(" 일목 전환선")] : [text("일목 전환선")];
       case "ichimoku_base":
         return first && !keptAt(first, 26) ? [periods(first), text(" 일목 기준선")] : [text("일목 기준선")];
       case "max": {
@@ -318,10 +356,22 @@ export function phraser({ bar, paramAt, literalAt }: Speaker) {
     return quantity(right, unit, boundKind(left, unit));
   };
 
+  const against = (left: Expr, right: Expr): Part[] => {
+    const paired = left.kind === "call" && left.name === "stoch_k" && right.kind === "call" && right.name === "stoch_d" && twinCalls(left, right).length === left.args.length;
+    return paired ? [text("%D")] : noun(right);
+  };
+
   const comparison = (op: string, left: Expr, right: Expr): Clause => {
     if (left.kind === "number" && right.kind !== "number") return comparison(FLIPPED[op]!, right, left);
+    link(twinCalls(left, right));
     if (left.kind === "call" && left.name === "bars_since") {
-      const since = atom(left.args[0] ?? no(), false).after ?? no();
+      const inner = atom(left.args[0] ?? no(), false);
+      if (!inner.after) {
+        if (op !== "<") return no();
+        const last = inner.stem.at(-1)!;
+        return clause([text("최근 "), periods(right), text(" 안에 "), ...inner.stem.slice(0, -1), text(`${adnominal(last.text)} ${DAY_WORD[bar]} 있`)]);
+      }
+      const since = inner.after;
       const stem = [...since, text(" 지 "), periods(right)];
       if (op === ">=") return clause([...stem, text(" 이상이")]);
       if (op === "<=") return clause([...stem, text(" 이하이")]);
@@ -366,7 +416,7 @@ export function phraser({ bar, paramAt, literalAt }: Speaker) {
       const line = noun(right);
       return clause([...subject, text(" "), ...line, text(`보다 ${op === ">" ? "높" : "낮"}`)], [...line, text(op === ">" ? " 위" : " 아래")]);
     }
-    const bound = boundOf(left, right);
+    const bound = constant ? boundOf(left, right) : against(left, right);
     const amount = isAmount(left);
     const short = (ending: string) => (constant ? [...named, text(" "), ...bound, text(ending)] : null);
     if (constant && amount && op === ">") return clause([...subject, text(" "), ...after(bound, "을", "를"), text(" 넘")], short(" 넘음"));
@@ -401,9 +451,69 @@ export function phraser({ bar, paramAt, literalAt }: Speaker) {
     return no();
   };
 
+  const subjected = (expr: Expr) => after(noun(expr), "이", "가");
+
+  const stated = (short: Part[]): Clause => clause([...short, text("이")], short);
+
+  const bounded = (subject: Expr, min: Expr | null, max: Expr | null): Clause =>
+    stated([...subjected(subject), ...(min ? [text(" "), ...boundOf(subject, min), text(" 이상")] : []), ...(max ? [text(" "), ...boundOf(subject, max), text(" 이하")] : [])]);
+
+  const composed = ({ composite, twins }: Recognized): Clause => {
+    link(twins);
+    switch (composite.kind) {
+      case "newExtreme": {
+        const word = (REACHED_NAME[composite.pick] as Record<string, string>)[composite.series];
+        return word ? stated([periods(composite.count), text(` ${word}`)]) : no();
+      }
+      case "nearExtreme":
+        return stated([text("종가가 "), periods(composite.count), text(composite.pick === "highest" ? " 최고가에서 " : " 최저가에서 "), number(composite.pct, "%", "percent"), text(" 안")]);
+      case "pricePercent":
+        return clause([...subjected(composite.left), text(" "), ...noun(composite.right), text("보다 "), number(composite.factor, "%", "percent", composite.scale), text(composite.higher ? " 이상 높" : " 이상 낮")]);
+      case "between":
+        return bounded(composite.subject, composite.min, composite.max);
+      case "stochasticRange":
+        return bounded(composite.line, composite.min, composite.max);
+      case "surge": {
+        const series = SERIES[composite.series];
+        return series ? stated([...after([text(series)], "이", "가"), text(" 직전 "), periods(composite.count), text(" 평균의 "), number(composite.times, "배", "multiple"), text(" 이상")]) : no();
+      }
+      case "volumeRatio":
+        return stated([text(`거래량이 ${SINCE_PREVIOUS[bar]} `), number(composite.pct, "%", "ratio"), text(" 이상")]);
+      case "aligned": {
+        const { lengths, method } = composite;
+        const listed = lengths.flatMap((length, at) => (at < lengths.length - 1 ? [number(length, "", "bars"), text("·")] : [number(length, bar, "bars")]));
+        return stated([...listed, text(`${method === "sma" ? "선" : " 지수이동평균"} ${composite.bullish ? "정배열" : "역배열"}`)]);
+      }
+      case "cloud":
+        return stated([text(`종가가 ${ichimokuName(composite.settings)} 구름 ${composite.above ? "위" : "아래"}`)]);
+      case "ichimokuCross": {
+        const head = text(`${ichimokuName(composite.settings)} 전환선이 기준선${composite.up ? "을 뚫고 " : " 아래로 "}`);
+        return composite.up ? moved([head], "올라가", "올라간") : moved([head], "내려가", "내려간");
+      }
+      case "macdZero": {
+        const head = [...subjected(composite.line), text(composite.up ? " 0선을 뚫고 " : " 0선 아래로 ")];
+        return composite.up ? moved(head, "올라가", "올라간") : moved(head, "내려가", "내려간");
+      }
+      case "flow": {
+        const { series, days, min, max } = composite;
+        const recent = [text("최근 "), periods(days)];
+        if (series === "vi_count") {
+          if (!min || max) return no();
+          const counted = [...recent, text(" 안에 VI "), number(min, "회", "count"), text(" 이상 ")];
+          return clause([...counted, text("발동하")], [...counted, text("발동")]);
+        }
+        const limit = (bound: Expr, word: string) => [text(" "), ...quantity(bound, "원", "amount"), text(word)];
+        return stated([...recent, text(` ${SERIES[series]} 합`), ...(min ? limit(min, " 이상") : []), ...(max ? limit(max, " 이하") : [])]);
+      }
+    }
+  };
+
   const atom = (expr: Expr, negated: boolean): Clause => {
     if (expr.kind === "not") return atom(expr.operand, !negated);
+    const recognized = negated ? null : compositeOf(expr);
+    if (recognized) return composed(recognized);
     if (expr.kind === "compare") {
+      if (expr.op === "==" && !negated && !isConstant(expr.left) && !isConstant(expr.right) && !same(expr.left, expr.right)) return clause([...subjected(expr.left), text(" "), ...after(noun(expr.right), "과", "와"), text(" 같")]);
       if (!FLIPPED[expr.op]) return no();
       return (negated ? denied : comparison)(expr.op, expr.left, expr.right);
     }
@@ -415,15 +525,22 @@ export function phraser({ bar, paramAt, literalAt }: Speaker) {
       return negated ? clause([...rank, text(" 안에 들지 않")]) : clause([...rank, text(" 안에 들")]);
     }
     if (negated) return no();
+    link(twinCalls(first, second));
     const subject = after(noun(first), "이", "가");
-    if (expr.name === "cross_up") return moved([...subject, text(" "), ...after(noun(second), "을", "를"), text(" 뚫고 ")], "올라가", "올라간");
-    if (expr.name === "cross_down") return moved([...subject, text(" "), ...noun(second), text(" 아래로 ")], "내려가", "내려간");
+    const target = (): Part[] => {
+      if (!isConstant(second)) return against(first, second);
+      if (second.kind === "number" && second.value === 0) return [text("0선")];
+      return boundOf(first, second);
+    };
+    if (expr.name === "cross_up") return moved([...subject, text(" "), ...after(target(), "을", "를"), text(" 뚫고 ")], "올라가", "올라간");
+    if (expr.name === "cross_down") return moved([...subject, text(" "), ...target(), text(" 아래로 ")], "내려가", "내려간");
     if (expr.name === "rising" || expr.name === "falling") return clause([...subject, text(" "), periods(second), text(expr.name === "rising" ? " 연속 오르" : " 연속 내리")]);
     return no();
   };
 
   const split = (expr: Expr, negated: boolean, op: "and" | "or"): { expr: Expr; negated: boolean }[] => {
     if (expr.kind === "not") return split(expr.operand, !negated, op);
+    if (!negated && expr.kind === "logic" && compositeOf(expr)) return [{ expr, negated }];
     const effective = expr.kind === "logic" ? (negated ? (expr.op === "and" ? "or" : "and") : expr.op) : null;
     if (expr.kind === "logic" && effective === op) return [...split(expr.left, negated, op), ...split(expr.right, negated, op)];
     return [{ expr, negated }];

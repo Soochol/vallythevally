@@ -2,7 +2,7 @@ import { type ReactNode, useMemo, useState } from "react";
 import type { BacktestTradeColumns } from "../../../api/generated/BacktestTradeColumns";
 import type { LeftOutCondition } from "../../../api/generated/LeftOutCondition";
 import type { ScriptAnalysis } from "../../../wasm/script/script";
-import { appendStatement, locate, periodIn, setLiteral, setParamValue, type Located, type LocatedParam } from "../codeText";
+import { appendStatement, locate, periodIn, setParamValue, type Located, type LocatedParam } from "../codeText";
 import { BuyConditions } from "./BuyConditions";
 import { CloseBuyNotice } from "./CloseBuyNotice";
 import type { CodeReader } from "./CodeCondition";
@@ -11,7 +11,7 @@ import { AT_LABEL, fillTimesOf, fillWords, minBars, retimed } from "./fillTimes"
 import { ChoiceChip, NumberChip, type FillOption } from "./NumberChip";
 import { figure } from "./phrase";
 import { lineAtOffset } from "./conditions";
-import { barUnitOf, EXITS, literalsOf, plainText, rowsOf, ruleBoard, type ConditionRow, type ExitCall, type Part, type RuleBoard, type Slot } from "./ruleSentence";
+import { barUnitOf, EXITS, literalsOf, plainText, rowsOf, ruleBoard, setSlot, type ConditionRow, type ExitCall, type Part, type RuleBoard, type Slot } from "./ruleSentence";
 
 interface Props {
   analysis: ScriptAnalysis | null;
@@ -97,7 +97,7 @@ export function RuleSentenceView({ analysis, located, startedFrom, current, wait
   };
   const literalChip = (slot: Extract<Slot, { kind: "literal" }>, value: number, label: string, key: string) => {
     const dial = { name: slot.label, value, low: slot.low, high: slot.high, step: slot.step, line: lineAtOffset(source, slot.range.start), whole: slot.whole };
-    return <NumberChip key={key} dial={dial} text={label} initial={slot.initial} current={live} onSet={(next, merge) => commit(setLiteral(located, slot.range, next * slot.scale), merge)} />;
+    return <NumberChip key={key} dial={dial} text={label} initial={slot.initial} current={live} onSet={(next, merge) => commit(setSlot(located, slot, next), merge)} />;
   };
   const optionsFor = (side: "buy" | "sell") => (): FillOption[] => {
     if (!analysis?.ok || !analyze) return [];
@@ -133,7 +133,7 @@ export function RuleSentenceView({ analysis, located, startedFrom, current, wait
   const setExit = (call: ExitCall, value: number, merge: boolean) => {
     const part = board.exits[call]?.part;
     if (part?.kind !== "number") return false;
-    return commit(part.slot.kind === "param" ? setParamValue(located, part.slot.id, value) : setLiteral(located, part.slot.range, value), merge);
+    return commit(part.slot.kind === "param" ? setParamValue(located, part.slot.id, value) : setSlot(located, part.slot, value), merge);
   };
 
   const unplaced = board.unplaced.length > 0 && (
