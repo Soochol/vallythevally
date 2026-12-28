@@ -13,7 +13,7 @@
   font-weight: 600;
 }
 
-.bt-dialog-head .bt-tool:last-child {
+.bt-dialog-head .icon-btn:last-child {
   margin-left: auto;
 }
 
@@ -33,63 +33,6 @@
   gap: var(--s2);
 }
 
-.bt-template-group h3 {
-  margin: 0 0 var(--s1);
-  color: var(--text-3);
-  font-size: var(--fs-xs);
-  font-weight: 500;
-}
-
-.bt-template-card {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s1);
-  width: 100%;
-  height: 100%;
-  padding: var(--s2) var(--s3);
-  border: 0;
-  border-radius: var(--r-m);
-  background: var(--raised);
-  color: var(--text-2);
-  font: inherit;
-  font-size: var(--fs-s);
-  text-align: left;
-  cursor: pointer;
-}
-
-.bt-template-card:hover,
-.bt-template-card:focus-visible {
-  background: var(--accent-soft);
-}
-
-.bt-template-card b {
-  color: var(--text);
-}
-
-.bt-keys {
-  display: flex;
-  flex-direction: column;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-size: var(--fs-s);
-}
-
-.bt-keys li {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--s3);
-  min-height: 32px;
-  border-bottom: 1px solid var(--line-subtle);
-}
-
-.bt-keys-combo {
-  display: flex;
-  align-items: center;
-  gap: var(--s0);
-}
-
 .bt-check-lean,
 .bt-check-remedy {
   flex-basis: 100%;
@@ -98,14 +41,4 @@
 
 .bt-check-lean b {
   color: var(--text);
-}
-
-.bt-template-card:disabled {
-  background: transparent;
-  color: var(--text-off);
-  cursor: not-allowed;
-}
-
-.bt-template-card:disabled b {
-  color: var(--text-off);
 }

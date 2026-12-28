@@ -1,10 +1,10 @@
-import { type KeyboardEvent, type RefObject, useLayoutEffect, useRef, useState } from "react";
+import { type KeyboardEvent, type RefObject, useLayoutEffect, useRef } from "react";
 import { type CustomContext, pickerChoices, type ShelfEntry } from "../../lib/customCondition";
-import { scrollBehavior } from "../../lib/motion";
 import { Popover } from "../../ui/Popover";
 import { PlusIcon } from "../../ui/icons";
 import { PopGroup, PopoverFrame, PopSearchField } from "../overlay/PopoverFrame";
-import { useSlidingPlate } from "../overlay/slidingPlate";
+import { CategoryNav } from "../overlay/CategoryNav";
+import { useCategoryScroll } from "../overlay/categoryScroll";
 import { type ChoiceRow, type ConditionChoice, groupChoices, NAMED_GROUP, NAMED_GROUP_CATEGORY, searchConditionChoices } from "../screen-dialog/conditionPick";
 import { KIND_GROUPS, type KindChoice } from "../screen-dialog/screenForm";
 import "./kind-search.css";
@@ -31,11 +31,9 @@ interface SearchProps {
 
 const INDICATOR_GROUP = "내 지표";
 const [RANK_GROUP, ...OTHER_GROUPS] = KIND_GROUPS.map((group) => group.label);
-const HEAD_REACH_PX = 40;
 
 const categoryName = (group: string) => group.replace(/ \(.+\)$/, "");
 const categoryOfGroup = (group: string) => (group === NAMED_GROUP ? NAMED_GROUP_CATEGORY : group);
-const chosenCategory = (box: HTMLElement) => box.querySelector<HTMLElement>("[aria-current=true]");
 const searched = (text: string, query: string) => text.toLowerCase().includes(query.trim().toLowerCase());
 const namesIndicator = (name: string, query: string) => searched(`${INDICATOR_GROUP} ${name}`, query);
 
@@ -84,11 +82,9 @@ function IndicatorGroup({ entries, status, current, aimed, create, onPick }: { e
 }
 
 export function KindSearch({ label, anchor, query, current, currentIndicator, custom, create, onQuery, onPick, onClose }: SearchProps) {
-  const list = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
-  const jumping = useRef(false);
-  const [category, setCategory] = useState(() => startingCategory(current, currentIndicator));
-  const { box: categories, plate } = useSlidingPlate<HTMLElement>("y", chosenCategory);
+  const scroll = useCategoryScroll(() => startingCategory(current, currentIndicator));
+  const { list, category, setCategory, scrollToCategory, releaseJump } = scroll;
 
   const choices = searchConditionChoices(query);
   const groups = groupChoices(choices);
@@ -100,23 +96,13 @@ export function KindSearch({ label, anchor, query, current, currentIndicator, cu
   const found = new Set([...groups.map((group) => categoryOfGroup(group.label)), ...(indicatorsShown ? [INDICATOR_GROUP] : [])]);
   const names = [RANK_GROUP!, ...(custom ? [INDICATOR_GROUP] : []), ...OTHER_GROUPS];
 
-  const headOf = (name: string) => list.current?.querySelector<HTMLElement>(`[data-category="${CSS.escape(name)}"]`) ?? null;
-  const scrollToCategory = (name: string, behavior: ScrollBehavior) => {
-    const box = list.current;
-    const head = headOf(name);
-    if (!box || !head) return;
-    const top = Math.max(0, Math.min(head.offsetTop, box.scrollHeight - box.clientHeight));
-    jumping.current = Math.abs(top - box.scrollTop) >= 1;
-    box.scrollTo({ top, behavior });
-  };
-
   useLayoutEffect(() => {
     if (current !== undefined) scrollToCategory(category, "instant");
   }, []);
 
   const type = (next: string) => {
     const nextGroups = groupChoices(searchConditionChoices(next));
-    jumping.current = false;
+    releaseJump();
     onQuery(next);
     if (list.current) list.current.scrollTop = 0;
     const named = custom !== undefined && [create.label, ...custom.shelf.entries.map((entry) => entry.name)].some((name) => namesIndicator(name, next));
@@ -124,16 +110,6 @@ export function KindSearch({ label, anchor, query, current, currentIndicator, cu
     if (first === RANK_GROUP || !named) setCategory(first === undefined ? RANK_GROUP! : categoryOfGroup(first));
     else setCategory(INDICATOR_GROUP);
   };
-
-  const followScroll = () => {
-    const box = list.current;
-    if (!box || jumping.current) return;
-    const heads = [...box.querySelectorAll<HTMLElement>("[data-category]")];
-    const atEnd = box.scrollTop > 0 && box.scrollTop + box.clientHeight >= box.scrollHeight - 2;
-    const seen = atEnd ? heads.at(-1) : heads.filter((head) => head.offsetTop - box.scrollTop < HEAD_REACH_PX).at(-1);
-    if (seen?.dataset.category) setCategory(seen.dataset.category);
-  };
-  const releaseJump = () => { jumping.current = false; };
 
   const moveFocus = (event: KeyboardEvent) => {
     const buttons = [...(list.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? [])];
@@ -176,26 +152,8 @@ export function KindSearch({ label, anchor, query, current, currentIndicator, cu
           ),
         }}
       >
-        <nav ref={categories} className="ind-find-cats" aria-label="조건 묶음">
-          <span ref={plate} className="ind-find-plate" aria-hidden="true" />
-          {names.map((name) => (
-            <button
-              key={name}
-              type="button"
-              className="ind-find-cat"
-              disabled={!found.has(name)}
-              aria-current={found.has(name) && name === category ? "true" : undefined}
-              onClick={() => {
-                setCategory(name);
-                scrollToCategory(name, scrollBehavior());
-                search.current?.focus({ preventScroll: true });
-              }}
-            >
-              {categoryName(name)}
-            </button>
-          ))}
-        </nav>
-        <div ref={list} aria-label="조건 종류" className="kind-list" onKeyDown={moveFocus} onScroll={followScroll} onScrollEnd={releaseJump} onWheel={releaseJump} onPointerDown={releaseJump}>
+        <CategoryNav label="조건 묶음" names={names} found={found} scroll={scroll} nameOf={categoryName} onJump={() => search.current?.focus({ preventScroll: true })} />
+        <div ref={list} aria-label="조건 종류" className="kind-list" onKeyDown={moveFocus} {...scroll.follow}>
           {groups.filter((group) => group.label === RANK_GROUP).map(kindGroup)}
           {custom && indicatorsShown && <IndicatorGroup entries={entries} status={custom.shelf.status} current={currentIndicator} aimed={aimedEntry} create={creatable ? { label: create.label, run: () => { onClose(); create.run(); } } : null} onPick={onPick} />}
           {groups.filter((group) => group.label !== RANK_GROUP).map(kindGroup)}

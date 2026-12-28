@@ -167,7 +167,7 @@ test("휴대폰에서 조건식을 지우면 다음 조건식을 고르고 저�
   const metaSheet = await openMetaSheet(page);
   await metaSheet.getByRole("button", { name: "조건식 삭제", exact: true }).click();
   const saved = savedTo(page, "/api/screens");
-  await page.getByRole("alertdialog", { name: '"지울 초안" 조건식을 삭제할까요? 되돌릴 수 없습니다.' }).getByRole("button", { name: "조건식 지우기", exact: true }).click();
+  await page.getByRole("alertdialog", { name: "조건식을 지울까요?" }).getByRole("button", { name: "조건식 지우기", exact: true }).click();
   await saved;
   await expect(metaSheet).toBeHidden();
   await expect(headerTitle(page)).toHaveText("둘째");
@@ -179,7 +179,7 @@ test("휴대폰에서 조건식을 지우면 다음 조건식을 고르고 저�
   await editName(page, "임시");
   const draftMeta = await openMetaSheet(page);
   await draftMeta.getByRole("button", { name: "조건식 삭제", exact: true }).click();
-  await page.getByRole("alertdialog", { name: '"임시" 조건식을 삭제할까요? 되돌릴 수 없습니다.' }).getByRole("button", { name: "조건식 지우기", exact: true }).click();
+  await page.getByRole("alertdialog", { name: "조건식을 지울까요?" }).getByRole("button", { name: "조건식 지우기", exact: true }).click();
   await expect(draftMeta).toBeHidden();
   await expect(headerTitle(page)).toHaveText("둘째");
   expect(puts).toEqual([]);
@@ -224,7 +224,7 @@ test("휴대폰에서 삭제가 서버 오류로 실패하면 시트에 문구�
   await startPhone(scenario, page, [screenOf("a", "첫째"), screenOf("b", "둘째")]);
   const sheet = await openMetaSheet(page);
   await failNextPut(page);
-  const confirm = page.getByRole("alertdialog", { name: '"첫째" 조건식을 삭제할까요? 되돌릴 수 없습니다.' }).getByRole("button", { name: "조건식 지우기", exact: true });
+  const confirm = page.getByRole("alertdialog", { name: "조건식을 지울까요?" }).getByRole("button", { name: "조건식 지우기", exact: true });
   await sheet.getByRole("button", { name: "조건식 삭제", exact: true }).click();
   await confirm.click();
   await expect(sheet.getByRole("alert")).toContainText("삭제하지 못했습니다");

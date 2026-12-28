@@ -135,7 +135,7 @@ export const screenHubFor = (client: QueryClient): ScreenEditingHub => hubFor(cl
 export const firstScreenerWindow = (): WindowId | null => useLayoutStore.getState().layout.windows.find((w) => w.kind === "screener")?.id ?? null;
 
 export async function removeChosen(editing: ScreenEditing, chosen: ChosenScreen): Promise<boolean> {
-  if (!await confirmAction(`"${chosen.draft.name}" 조건식을 삭제할까요? 되돌릴 수 없습니다.`, { action: "조건식 지우기", danger: true })) return false;
+  if (!await confirmAction("조건식을 지울까요?", { action: "조건식 지우기", danger: true, detail: [`"${chosen.draft.name}" 조건식을 지웁니다. 되돌릴 수 없습니다.`] })) return false;
   if (!await editing.remove()) return false;
   dropPendingOpen();
   return true;

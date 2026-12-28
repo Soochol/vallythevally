@@ -190,13 +190,13 @@ test("편집기 상태 줄은 오류를 바로 알리고 읽은 대로 펼치기
   await expect(page.getByRole("region", { name: "읽은 대로" })).toHaveCount(0);
 });
 
-test("첫 화면은 승률·거래 수를 포지션 기준으로 말하고, 전체 지표 서랍은 수익·위험·포지션·체결·운용으로 묶은 지표 전체를 연다", async ({ page, scenario }) => {
+test("첫 화면은 승률·거래 수를 포지션 기준으로 말하고, 전체 지표 창은 수익·위험·포지션·체결·운용으로 묶은 지표 전체를 연다", async ({ page, scenario }) => {
   serveBacktest(scenario);
   await page.goto("/backtest");
   await expect(page.getByLabel("핵심 지표").locator("div")).toHaveText([/^한 해/, /^최대 낙폭/, "승률44%", "매매300번"]);
   await page.getByRole("button", { name: "전체 지표" }).click();
-  const drawerDialog = page.getByRole("dialog", { name: "전체 지표" });
-  const sheet = drawerDialog.getByRole("region", { name: "지표 전체" });
+  const metricsDialog = page.getByRole("dialog", { name: "전체 지표" });
+  const sheet = metricsDialog.getByRole("region", { name: "지표 전체" });
   await expect(sheet.locator("[data-group] h3")).toHaveText(["수익", "위험 · 무위험 수익률 0%", "거래 · 포지션 기준", "체결 기준", "운용", "벤치마크 · 코스피"]);
   const risk = sheet.getByRole("region", { name: "위험 · 무위험 수익률 0%" });
   await expect(risk.locator('[data-metric="sharpe"]')).toHaveText("샤프1.10");
@@ -206,11 +206,11 @@ test("첫 화면은 승률·거래 수를 포지션 기준으로 말하고, 전�
   await expect(fills.locator('[data-metric="fills"]')).toHaveText("체결 수321");
   await expect(fills.locator('[data-metric="fillWin"]')).toHaveText("체결 승률48.0%");
   await expect(sheet.getByRole("region", { name: "운용" }).locator('[data-metric="turnover"]')).toHaveText("회전율(연)5.5회");
-  await drawerDialog.getByRole("button", { name: "닫기" }).click();
-  await expect(drawerDialog).toHaveCount(0);
+  await metricsDialog.getByRole("button", { name: "닫기" }).click();
+  await expect(metricsDialog).toHaveCount(0);
 });
 
-test("결과에 실린 벤치마크를 수익곡선에 겹치고 총수익률 아래에 지수 대비를, 전체 지표 서랍에 벤치마크 묶음을 보인다", async ({ page, scenario }) => {
+test("결과에 실린 벤치마크를 수익곡선에 겹치고 총수익률 아래에 지수 대비를, 전체 지표 창에 벤치마크 묶음을 보인다", async ({ page, scenario }) => {
   serveBacktest(scenario);
   await page.goto("/backtest");
   await expect(page.locator(".bt-headline-lead")).toHaveText(/코스피보다 [+−]\d+\.\d%p$/);
@@ -984,15 +984,17 @@ test("매매 캔들은 한 건을 고르면 상세와 타점 차트를 보이고
   await expect(wall).toHaveAttribute("data-candles", /^[1-9]\d*$/);
 });
 
-test("?를 누르면 백테스트 단축키 판을 연다", async ({ page, scenario }) => {
+test("?를 누르면 단축키 판이 백테스트 묶음에서 열린다", async ({ page, scenario }) => {
   serveBacktest(scenario);
   await page.goto("/backtest");
   await expect(page.getByRole("img", { name: "수익곡선" })).toBeVisible();
   await page.locator("body").press("?");
-  const sheet = page.getByRole("dialog", { name: "백테스트 단축키" });
-  await expect(sheet.getByRole("list", { name: "백테스트 단축키" })).toContainText("지금 바로 계산");
-  await expect(sheet.getByRole("list", { name: "백테스트 단축키" })).toContainText("전략 코드 열고 닫기");
-  await sheet.getByRole("button", { name: "닫기" }).click();
+  const sheet = page.getByRole("dialog", { name: "단축키", exact: true });
+  const keys = sheet.getByRole("region", { name: "백테스트", exact: true });
+  await expect(keys).toContainText("지금 바로 계산");
+  await expect(keys.getByText("전략 코드 열고 닫기")).toBeInViewport();
+  await expect(sheet.getByRole("navigation", { name: "단축키 묶음" }).getByRole("button", { name: "백테스트" })).toHaveAttribute("aria-current", "true");
+  await sheet.getByRole("button", { name: "단축키 판 닫기" }).click();
   await expect(sheet).toHaveCount(0);
 });
 

@@ -6,6 +6,7 @@
   .owner-choice[aria-checked="true"] { background: var(--accent-soft); }
   .owner-choice[aria-checked="true"]::before { box-shadow: inset 0 0 0 var(--s1) var(--accent); }
   .owner-choice b { font-weight: 500; }
+  [data-dialog-drop] .owner-choice { padding: var(--s2) var(--menu-drop-row-x); border-radius: var(--r-m); }
   .owner-choice small { grid-column: 2; color: var(--text-2); font-size: var(--fs-s); }
   .owner-alias { color: var(--text-3); font-size: var(--fs-s); }
   @media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {

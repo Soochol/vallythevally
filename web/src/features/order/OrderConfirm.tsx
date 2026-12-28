@@ -61,7 +61,7 @@ export function OrderConfirm({ request, onClose }: { request: OrderConfirmReques
       </div>
       <div className="od-confirm-actions">
         <button type="button" className="btn" onClick={onClose}>{request.verb === "취소" ? "닫기" : "취소"}</button>
-        <button type="button" className="btn-primary" disabled={request.highValue && !checked} onClick={() => { request.run(); onClose(); }}>{sendLabel(request)}</button>
+        <button type="button" className="btn-primary" data-send-side={request.verb === "취소" ? undefined : request.side ?? undefined} disabled={request.highValue && !checked} onClick={() => { request.run(); onClose(); }}>{sendLabel(request)}</button>
       </div>
     </DialogFrame>
   );

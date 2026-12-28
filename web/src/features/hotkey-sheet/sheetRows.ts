@@ -1,11 +1,14 @@
 import { EVERY_MODE, gestureHelpGroups, type HelpRow } from "../../chart/drawings/gestures";
 import { type ActionKeys, type HotkeyGroup, HOTKEY_ACTIONS, keyLabel } from "../../lib/hotkeys";
+import { BACKTEST_KEYS } from "../backtest-page/keys";
 
-export type SheetGroupId = "find" | "chart" | "watch" | "layout" | "drawing";
+export type SheetGroupId = "find" | "chart" | "watch" | "layout" | "drawing" | "backtest";
 
-export const SHEET_GROUP_LABEL: Readonly<Record<SheetGroupId, string>> = { find: "찾기·이동", chart: "차트", watch: "관심종목", layout: "창 배치", drawing: "드로잉" };
+export const SHEET_GROUP_LABEL: Readonly<Record<SheetGroupId, string>> = { find: "찾기·이동", chart: "차트", watch: "관심종목", layout: "창 배치", drawing: "드로잉", backtest: "백테스트" };
 
-const SHEET_GROUPS: readonly SheetGroupId[] = ["find", "chart", "watch", "layout", "drawing"];
+export const GESTURE_GROUP_LABEL = "드로잉 조작";
+
+export const SHEET_GROUPS: readonly SheetGroupId[] = ["find", "chart", "watch", "layout", "drawing", "backtest"];
 
 export interface SheetRow {
   readonly id: string;
@@ -34,6 +37,7 @@ const FIXED_ROWS: readonly { group: SheetGroupId; row: SheetRow }[] = [
   { group: "find", row: { id: "hotkey-sheet", name: "단축키 판 열기", labels: ["?"], changeable: false } },
   { group: "layout", row: { id: "layout-undo", name: "배치 되돌리기", labels: ["Ctrl+Z"], changeable: false } },
   { group: "layout", row: { id: "layout-redo", name: "다시 하기", labels: ["Ctrl+Shift+Z", "Ctrl+Y"], changeable: false } },
+  ...BACKTEST_KEYS.map(({ name, keys }) => ({ group: "backtest" as const, row: { id: `backtest-${name}`, name, labels: keys, changeable: false } })),
 ];
 
 const squeeze = (text: string) => text.toLowerCase().replaceAll(/\s+/g, "");

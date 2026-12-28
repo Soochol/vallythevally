@@ -398,12 +398,8 @@
 .hm-cat-head-title h2 { margin: 0; }
 .hm-cat-meta { color: var(--text-3); font-size: var(--ctrl-fs-s); font-variant-numeric: tabular-nums; }
 .hm-cat-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ctrl-gap); padding: var(--ctrl-pad-x) var(--ctrl-dlg-pad); border-bottom: 1px solid var(--line-subtle); }
-.hm-cat-search { position: relative; display: inline-flex; flex: 1; align-items: center; min-width: 168px; height: var(--ctl-s); padding: 0 var(--s2) 0 var(--s5); border: 1px solid var(--line); border-radius: var(--r-s); background: var(--bg); color: var(--text-3); }
-.hm-cat-search:focus-within { border-color: var(--accent); color: var(--text-2); }
-.hm-cat-search > svg { position: absolute; left: 8px; pointer-events: none; }
-.hm-cat-search input { width: 100%; min-width: 0; border: 0; background: transparent; color: var(--text); font-size: var(--ctrl-fs-s); outline: none; }
-.hm-cat-search input::placeholder { color: var(--text-3); }
 .hm-cat-count { color: var(--text-3); font-size: var(--ctrl-fs-s); font-variant-numeric: tabular-nums; white-space: nowrap; }
+p.hm-cat-count { flex: none; margin: 0; padding: var(--s1) calc(var(--menu-drop-pad) + var(--menu-drop-row-x)); }
 .hm-cat-list { flex: 1; min-height: 168px; overflow-y: auto; }
 .hm-cat-empty { margin: 0; padding: var(--ctrl-dlg-pad); color: var(--text-2); font-size: var(--ctrl-fs-s); text-align: center; }
 .hm-cat-item { border-bottom: 1px solid var(--line-subtle); }
@@ -416,10 +412,11 @@
 .hm-cat-exp:hover { background: var(--hover); color: var(--text); }
 .hm-cat-chips { display: flex; flex-wrap: wrap; gap: var(--s1); padding: 0 var(--ctrl-dlg-pad) var(--ctrl-pad-x) var(--s6); }
 .hm-cat-chip { padding: var(--s0) var(--s2); border: 1px solid var(--line); border-radius: var(--r-s); color: var(--text-2); font-size: var(--ctrl-fs-sub); white-space: nowrap; }
-.hm-cat-modes { display: grid; gap: var(--ctrl-gap); padding: var(--ctrl-pad) var(--ctrl-dlg-pad); border-top: 1px solid var(--line); }
-.hm-cat-mode { display: flex; align-items: flex-start; gap: var(--ctrl-gap); cursor: pointer; font-size: var(--ctrl-fs-s); color: var(--text); }
-.hm-cat-mode strong { display: block; font-weight: 500; }
-.hm-cat-mode small { display: block; color: var(--text-3); font-size: var(--ctrl-fs-sub); }
+.hm-cat-modes { flex: none; padding: var(--s2) var(--s3) 0; }
+.hm-cat-modes > p { margin: 0; padding: var(--s2) var(--s2) 0; color: var(--text-2); font-size: var(--ctrl-fs-s); word-break: keep-all; }
+.hm-cat-modes .ui-seg { display: flex; width: 100%; padding: 0; border-radius: 17px; background: var(--accent-soft); }
+.hm-cat-modes .ui-seg-item { flex: 1; min-height: 34px; border-radius: 17px; }
+.hm-cat-modes .ui-seg-item[aria-checked="true"] { background: var(--accent); box-shadow: none; color: var(--accent-ink); }
 .hm-cat-warn { padding: var(--ctrl-pad-x) var(--ctrl-dlg-pad); }
 .hm-cat-diffbox { flex: 1; min-height: 168px; overflow-y: auto; padding: var(--ctrl-pad) var(--ctrl-dlg-pad); }
 .hm-cat-diff-summary { margin: 0 0 var(--ctrl-pad-x); font-size: var(--ctrl-fs-s); font-variant-numeric: tabular-nums; color: var(--text-2); }
@@ -437,6 +434,15 @@
 .hm-cat-memo-label { flex: none; color: var(--text-3); font-size: var(--ctrl-fs-s); white-space: nowrap; }
 .hm-cat-memo-input { flex: 1; min-width: 0; min-height: 0; height: var(--ctl-s); padding: 0 var(--ctrl-pad-x); font-size: var(--ctrl-fs-s); }
 .hm-cat-foot { flex-wrap: wrap; }
+[data-dialog-drop] .hm-cat-tools { padding: 0 calc(var(--menu-drop-pad) + var(--menu-drop-row-x)) var(--s2); border-bottom: 0; }
+[data-dialog-drop] :is(.hm-cat-item, .hm-cat-diffrow) { border-bottom: 0; }
+[data-dialog-drop] .hm-cat-list { padding: 0 var(--menu-drop-pad); }
+[data-dialog-drop] .hm-cat-item-row { min-height: 34px; padding: 0 var(--s1) 0 var(--menu-drop-row-x); border-radius: 16px; }
+[data-dialog-drop] .hm-cat-item-row:hover { background: var(--accent-soft); }
+[data-dialog-drop] .hm-cat-item-label { align-self: stretch; }
+[data-dialog-drop] .hm-cat-exp { border-radius: 50%; }
+[data-dialog-drop] .hm-cat-chip { border: 0; background: var(--accent-soft); }
+[data-dialog-drop] .hm-cat-memo-row { border-top: 0; }
 .hm-cat-summary { margin-right: auto; color: var(--text-2); font-size: var(--ctrl-fs-s); font-variant-numeric: tabular-nums; }
 
 .hm-sheet-title-wrap { display: flex; flex: 1; flex-direction: column; gap: var(--s0); min-width: 0; }

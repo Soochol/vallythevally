@@ -190,14 +190,14 @@ export function CoachTour() {
     <div data-testid="coach-tour" data-coach-step={step.id} className="pointer-events-none fixed inset-0 z-[70]">
       {hole !== null ? (
         <>
-          <div data-coach-shade="top" className="pointer-events-auto fixed left-0 top-0 w-full bg-black/60" style={{ height: hole.y }} />
-          <div data-coach-shade="bottom" className="pointer-events-auto fixed bottom-0 left-0 w-full bg-black/60" style={{ top: hole.y + hole.h }} />
-          <div data-coach-shade="left" className="pointer-events-auto fixed left-0 bg-black/60" style={{ top: hole.y, width: hole.x, height: hole.h }} />
-          <div data-coach-shade="right" className="pointer-events-auto fixed right-0 bg-black/60" style={{ top: hole.y, left: hole.x + hole.w, height: hole.h }} />
+          <div data-coach-shade="top" className="pointer-events-auto fixed left-0 top-0 w-full" style={{ height: hole.y }} />
+          <div data-coach-shade="bottom" className="pointer-events-auto fixed bottom-0 left-0 w-full" style={{ top: hole.y + hole.h }} />
+          <div data-coach-shade="left" className="pointer-events-auto fixed left-0" style={{ top: hole.y, width: hole.x, height: hole.h }} />
+          <div data-coach-shade="right" className="pointer-events-auto fixed right-0" style={{ top: hole.y, left: hole.x + hole.w, height: hole.h }} />
           <div
             data-coach-ring=""
             aria-hidden="true"
-            className="pointer-events-none fixed z-[71] rounded-m border-2 border-accent shadow-[0_0_0_2px_color-mix(in_srgb,var(--accent)_28%,transparent)]"
+            className="pointer-events-none coach-ring fixed z-[71]"
             style={{ left: hole.x, top: hole.y, width: hole.w, height: hole.h }}
           />
           {needsShield && (
@@ -212,7 +212,7 @@ export function CoachTour() {
           )}
         </>
       ) : (
-        <div data-coach-shade="full" className="pointer-events-auto fixed inset-0 bg-black/60" />
+        <div data-coach-shade="full" className="pointer-events-auto fixed inset-0 coach-shade-full" />
       )}
       <div
         ref={cardRef}
@@ -222,12 +222,12 @@ export function CoachTour() {
         aria-describedby={`${ids}-body`}
         data-coach-card=""
         data-coach-placement={placement.side}
-        className="pointer-events-auto fixed z-[72] flex w-[min(340px,calc(100vw-24px))] flex-col gap-3 rounded-l border border-line bg-surface p-4 shadow-dialog"
+        className="pointer-events-auto fixed z-[72] flex w-[min(340px,calc(100vw-24px))] flex-col gap-3 coach-card"
         style={{ left: placement.left, top: placement.top }}
         onKeyDown={(event) => event.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-2">
-          <span data-coach-progress="" className="text-xs font-semibold tabular-nums text-text">
+          <span data-coach-progress="" className="text-xs tabular-nums text-text-3">
             {activeIndex + 1} / {COACH_STEPS.length}
           </span>
           <button

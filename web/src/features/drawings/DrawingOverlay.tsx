@@ -275,7 +275,7 @@ function FloatingBar({ cellId }: { cellId: WindowId }) {
   const hideAll = useUiStore((s) => s.prefs.drawing.hideAll);
   const [position, setPosition] = useState<{ x: number; y: number } | null>(null);
   const drag = useRef<{ x: number; y: number; baseX: number; baseY: number } | null>(null);
-  const size = useRef({ w: 200, h: 36 });
+  const size = useRef({ w: 220, h: 42 });
   const framesWithoutBounds = useRef(0);
   const lastSpot = useRef<{ x: number; y: number } | null>(null);
   const styleSnapshot = useRef<(() => void) | null>(null);

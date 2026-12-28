@@ -13,6 +13,7 @@ import { DialogFrame } from "../../ui/DialogParts";
 import { ChevronIcon, ChevronRightIcon, CloseIcon, SearchIcon } from "../../ui/icons";
 import { Badge } from "../ui/Badge";
 import { Notice } from "../ui/Notice";
+import { Segmented, type SegmentedOption } from "../ui/Segmented";
 
 interface CatalogImportDialogProps {
   catalog: HeatmapCatalog;
@@ -27,6 +28,18 @@ const SAME_LABEL: Record<CatalogImportMode, string> = {
   "update-same": "갱신",
   replace: "바뀜",
 };
+
+const MODE_OPTIONS: readonly SegmentedOption<CatalogImportMode>[] = [
+  { value: "add-new", label: "새 테마만 추가" },
+  { value: "update-same", label: "같은 이름은 갱신" },
+  { value: "replace", label: "전체 바꾸기" },
+];
+
+function modeEffect(mode: CatalogImportMode, mineCount: number): string {
+  if (mode === "add-new") return "내 테마에 없는 이름만 맨 뒤에 붙입니다. 내가 고친 테마는 그대로입니다.";
+  if (mode === "update-same") return "새 테마를 붙이고, 이름이 같은 내 테마의 종목을 서버 추천으로 바꿉니다. 자리는 그대로입니다.";
+  return `내 테마 ${mineCount}개를 모두 지우고 고른 추천 테마로 바꿉니다. 바로 되돌릴 수 있습니다.`;
+}
 
 export function CatalogImportDialog({ catalog, mine, names, onImport, onClose }: CatalogImportDialogProps) {
   const titleId = useId();
@@ -94,6 +107,8 @@ export function CatalogImportDialog({ catalog, mine, names, onImport, onClose }:
     [mine, catalog.themes, picked, effectiveMode],
   );
 
+  const allShownPicked = shown.length > 0 && shown.every((theme) => picked.has(theme.id));
+
   const togglePicked = (id: string) => {
     setPicked((current) => {
       const next = new Set(current);
@@ -158,27 +173,15 @@ export function CatalogImportDialog({ catalog, mine, names, onImport, onClose }:
   return (
     <DialogFrame
       labelledBy={titleId}
-      width="w-[640px] max-w-[calc(100vw-24px)]"
+      width="w-[600px] max-w-[calc(100vw-24px)]"
       panelClassName="hm-cat-dialog"
       solid
       onClose={onClose}
     >
-      <div className="ui-dialog-head">
-        <div className="hm-cat-head-title">
-          <h2 id={titleId}>서버 추천 테마 가져오기</h2>
-          <span className="hm-cat-meta">
-            v{catalog.version}
-            {updatedDate ? ` · ${updatedDate} 갱신` : ""}
-          </span>
-        </div>
-        <button type="button" className="icon-btn hm-sheet-close" aria-label="닫기" onClick={onClose}>
-          <CloseIcon size={16} />
-        </button>
-      </div>
-
-      <div className="hm-cat-tools">
-        <div className="hm-cat-search">
-          <SearchIcon size={13} />
+      <h2 id={titleId} className="sr-only">서버 추천 테마 가져오기</h2>
+      <div className="drop-search-head">
+        <label className="drop-search">
+          <SearchIcon size={16} />
           <input
             ref={searchRef}
             type="search"
@@ -187,13 +190,18 @@ export function CatalogImportDialog({ catalog, mine, names, onImport, onClose }:
             value={query}
             onChange={(event) => setQuery(event.target.value)}
           />
-        </div>
-        <button type="button" className="btn btn-sm" onClick={selectAllShown}>모두 선택</button>
-        <button type="button" className="btn btn-sm" onClick={clearAllShown}>모두 해제</button>
-        <span className="hm-cat-count">
-          {catalog.themes.length}개 중 {pickedThemes.length}개 · 종목 {catalogSymbolCount(pickedThemes)}
-        </span>
+        </label>
+        <button type="button" className="btn" disabled={shown.length === 0} onClick={allShownPicked ? clearAllShown : selectAllShown}>
+          {allShownPicked ? "모두 해제" : "모두 선택"}
+        </button>
+        <button type="button" className="icon-btn hm-sheet-close" aria-label="닫기" onClick={onClose}>
+          <CloseIcon size={16} />
+        </button>
       </div>
+      <p className="hm-cat-count">
+        {catalog.themes.length}개 중 {pickedThemes.length}개 · 종목 {catalogSymbolCount(pickedThemes)} · v{catalog.version}
+        {updatedDate ? ` · ${updatedDate} 갱신` : ""}
+      </p>
 
       <div className="hm-cat-list">
         {shown.length === 0 ? (
@@ -242,55 +250,17 @@ export function CatalogImportDialog({ catalog, mine, names, onImport, onClose }:
       </div>
 
       {hasMine && (
-        <div className="hm-cat-modes" role="radiogroup" aria-label="가져오는 방식">
-          <label className="hm-cat-mode">
-            <input
-              type="radio"
-              name="catalog-import-mode"
-              value="add-new"
-              checked={mode === "add-new"}
-              onChange={() => {
-                setMode("add-new");
-                setConfirmReplace(false);
-              }}
-            />
-            <span>
-              <strong>새 테마만 추가 (기본)</strong>
-              <small>내 테마에 없는 이름만 맨 뒤에 붙입니다. 내가 고친 테마는 그대로입니다.</small>
-            </span>
-          </label>
-          <label className="hm-cat-mode">
-            <input
-              type="radio"
-              name="catalog-import-mode"
-              value="update-same"
-              checked={mode === "update-same"}
-              onChange={() => {
-                setMode("update-same");
-                setConfirmReplace(false);
-              }}
-            />
-            <span>
-              <strong>같은 이름은 서버 것으로 갱신</strong>
-              <small>새 테마를 붙이고, 이름이 같은 내 테마의 종목을 서버 추천으로 바꿉니다. 자리는 그대로입니다.</small>
-            </span>
-          </label>
-          <label className="hm-cat-mode">
-            <input
-              type="radio"
-              name="catalog-import-mode"
-              value="replace"
-              checked={mode === "replace"}
-              onChange={() => {
-                setMode("replace");
-                setConfirmReplace(false);
-              }}
-            />
-            <span>
-              <strong>전체 바꾸기 (초기화)</strong>
-              <small>내 테마 {mine.length}개를 모두 지우고 고른 추천 테마로 바꿉니다. 바로 되돌릴 수 있습니다.</small>
-            </span>
-          </label>
+        <div className="hm-cat-modes">
+          <Segmented
+            label="가져오는 방식"
+            options={MODE_OPTIONS}
+            value={mode}
+            onChange={(next) => {
+              setMode(next);
+              setConfirmReplace(false);
+            }}
+          />
+          <p>{modeEffect(mode, mine.length)}</p>
         </div>
       )}
 

@@ -366,7 +366,7 @@ test("주문 계좌와 한쪽 주문 전체 줄은 왼쪽 이름과 오른쪽 �
   expect(qtyBox.right).toBeLessThanOrEqual(cancelBox.left);
 });
 
-test("고액 주문 확인은 바탕 상자 없이 줄이 나뉘고 방향은 글자색이며 수량은 주로 끝난다", async ({ page, scenario }) => {
+test("고액 주문 확인은 바탕 상자 없이 줄이 나뉘고 방향은 옅은 알약이며 확인 표시 뒤에만 보내기에 매수 색이 든다", async ({ page, scenario }) => {
   confirmOrdersOn(scenario);
   await openScene(page, scenario);
   await page.getByLabel("수량", { exact: true }).fill("1429");
@@ -379,10 +379,13 @@ test("고액 주문 확인은 바탕 상자 없이 줄이 나뉘고 방향은 �
   await expect(facts).toContainText("주계좌 ****-**01");
   const side = dialog.locator(".od-confirm-side");
   await expect(side).toHaveText("매수");
-  await expect(side).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(side).toHaveCSS("background-color", await tokenColor(page, "--up-soft"));
   await expect(side).toHaveCSS("color", await tokenColor(page, "--up"));
-  await expect(dialog.getByRole("checkbox")).toHaveCount(1);
-  await expect(dialog.getByRole("button", { name: "매수 주문 보내기" })).toBeDisabled();
+  const send = dialog.getByRole("button", { name: "매수 주문 보내기" });
+  await expect(send).toBeDisabled();
+  await expect(send).not.toHaveCSS("background-color", await tokenColor(page, "--order-buy-bg"));
+  await dialog.getByRole("checkbox").check();
+  await expect(send).toHaveCSS("background-color", await tokenColor(page, "--order-buy-bg"));
 });
 
 const widthOf = (box: { readonly left: number; readonly right: number }): number => box.right - box.left;

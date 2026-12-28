@@ -1,0 +1,16 @@
+.coach-shade-full { background:var(--coach-shade); }
+.coach-ring { border-radius:16px; box-shadow:0 0 0 1px var(--menu-drop-edge), 0 0 0 200vmax var(--coach-shade); }
+.coach-card { padding:var(--s4) var(--menu-drop-row-x) var(--menu-drop-row-x) calc(var(--menu-drop-pad) + var(--menu-drop-row-x)); }
+.coach-card :is(.btn, .btn-primary) { min-height:34px; padding:0 var(--s4); border:0; border-radius:17px; }
+.coach-card .btn:not(.btn-primary) { background:var(--accent-soft); }
+
+@media not ((width < 48rem) or ((height < 30rem) and (pointer: coarse))) {
+  :is(.ui-popover.login-pop, .ui-popover.drawing-floating, .coach-card) { border:0; border-radius:21px; background:var(--menu-drop-bg); backdrop-filter:blur(18px) saturate(1.3); box-shadow:var(--shadow-context); }
+  .ui-popover.login-pop { --r-m:22px; padding:var(--s4) var(--menu-drop-row-x) var(--menu-drop-row-x); transform-origin:right top; animation:context-drop var(--dur-drop-open) var(--ease-drop-open); }
+  .login-pop > :is(h2, p) { padding-inline:var(--menu-drop-pad); }
+  .drawing-floating { height:42px; padding:0 var(--size-6); }
+  .drawing-floating .icon-btn { width:32px; height:32px; border-radius:var(--r-round); }
+  .drawing-floating .draw-line-btn { height:32px; border-radius:16px; }
+  .draw-text-editor textarea { outline:0; border-radius:var(--r-m); background:var(--accent-soft); box-shadow:0 0 0 6px var(--accent-soft); }
+}
+@media (prefers-reduced-motion: reduce) { .ui-popover.login-pop { animation:none; } }

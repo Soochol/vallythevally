@@ -3,6 +3,7 @@ import type { StrategySummary } from "../../../api/generated/StrategySummary";
 import { runBacktest } from "../../../api/backtest";
 import type { BacktestResult } from "../../../api/generated/BacktestResult";
 import { DialogFrame } from "../../../ui/DialogParts";
+import { CloseIcon } from "../../../ui/icons";
 import { EmptyState, Skeleton } from "../../overlay/State";
 import { formatPercent } from "../compare";
 import { newId } from "../drawer";
@@ -73,8 +74,8 @@ export function MineDialog({ strategies, curveOf, onPin, onRunning, onClose }: P
       <div className="bt-dialog-head">
         <h2 id={titleId}>내 전략</h2>
         <span className="bt-muted">누르면 열립니다.</span>
-        <button type="button" className="btn" onClick={onClose}>
-          닫기
+        <button type="button" className="icon-btn" aria-label="닫기" onClick={onClose}>
+          <CloseIcon />
         </button>
       </div>
       <div className="bt-dialog-body">
