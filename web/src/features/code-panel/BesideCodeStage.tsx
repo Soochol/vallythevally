@@ -3,11 +3,13 @@ import { type StrategyCaret, StrategyCodeContext, type StrategyCodeHost } from "
 import { useCodePanelLayout } from "../../persist/codePanelLayout";
 import { useCodePanel } from "../../stores/codePanel";
 import { useCodeSheet } from "../../stores/customIndicatorStage";
+import { loadScreenPart } from "../shell/screenPart";
 import { codeSplitStyle } from "./codeSplit";
-import { requestCode } from "./requestCode";
 import "./besideCode.css";
 
-const openStrategyCode = (caret?: StrategyCaret) => void requestCode({ from: "backtest", caret });
+const openStrategyCode = (caret?: StrategyCaret) => {
+  loadScreenPart(() => import("./requestCode")).then((module) => module.requestCode({ from: "backtest", caret }), () => undefined);
+};
 const closeStrategyCode = () => useCodePanel.getState().close();
 
 export function BesideCodeStage({ label, children }: { label: string; children: ReactNode }) {
