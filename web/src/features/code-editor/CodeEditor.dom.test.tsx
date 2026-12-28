@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
 import { acceptCompletion, startCompletion } from "@codemirror/autocomplete";
+import { undo } from "@codemirror/commands";
 import { EditorView } from "@codemirror/view";
-import { render } from "@testing-library/react";
+import { fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
-import { CodeEditor, type EditorLanguage } from "./CodeEditor";
+import { CodeEditor, type EditorLanguage, type EditorMemory } from "./CodeEditor";
 import type { LanguageService } from "./languageService";
 
 installDomShims();
@@ -45,6 +46,36 @@ describe("CodeEditor 자동완성 interactionDelay 보호", () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(acceptCompletion(view)).toBe(true);
     expect(view.state.doc.toString()).toBe("fast = cross_up(");
+  });
+});
+
+describe("편집기 기억", () => {
+  const viewIn = (container: HTMLElement) => EditorView.findFromDOM(container.querySelector(".cm-editor") as HTMLElement)!;
+  const typed = (memory: EditorMemory) => {
+    const first = render(<CodeEditor source="plot(close)" onChange={vi.fn()} diagnostics={[]} service={null} memory={memory} />);
+    viewIn(first.container).dispatch({ changes: { from: 11, insert: "\nplot(open)" }, userEvent: "input.type" });
+    first.unmount();
+  };
+
+  it("다시 열면 그 전에 친 것을 Ctrl+Z로 되돌린다", () => {
+    const memory: EditorMemory = { current: null };
+    typed(memory);
+    const onChange = vi.fn();
+    const { container } = render(<CodeEditor source={"plot(close)\nplot(open)"} onChange={onChange} diagnostics={[]} service={null} memory={memory} />);
+    fireEvent.keyDown(viewIn(container).contentDOM, { key: "z", code: "KeyZ", ctrlKey: true });
+    expect(viewIn(container).state.doc.toString()).toBe("plot(close)");
+    expect(onChange).toHaveBeenLastCalledWith("plot(close)");
+  });
+
+  it("닫힌 동안 바뀐 코드는 한 번의 고침으로 얹고, 되돌리면 닫기 전 코드가 된다", () => {
+    const memory: EditorMemory = { current: null };
+    typed(memory);
+    const onChange = vi.fn();
+    const { container } = render(<CodeEditor source="plot(high)" onChange={onChange} diagnostics={[]} service={null} memory={memory} />);
+    expect(viewIn(container).state.doc.toString()).toBe("plot(high)");
+    expect(onChange).not.toHaveBeenCalled();
+    undo(viewIn(container));
+    expect(viewIn(container).state.doc.toString()).toBe("plot(close)\nplot(open)");
   });
 });
 

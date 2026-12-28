@@ -1,6 +1,6 @@
 import { type MutableRefObject, useEffect, useRef } from "react";
 import { acceptCompletion, autocompletion, closeCompletion, completionKeymap, type Completion, type CompletionContext, type CompletionResult } from "@codemirror/autocomplete";
-import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
+import { defaultKeymap, history, historyField, historyKeymap } from "@codemirror/commands";
 import { bracketMatching, foldGutter, foldKeymap, foldService, indentService, indentUnit } from "@codemirror/language";
 import { lintGutter, setDiagnostics, type Diagnostic } from "@codemirror/lint";
 import { EditorState, Prec, RangeSetBuilder, StateEffect, StateField, type Extension } from "@codemirror/state";
@@ -311,6 +311,10 @@ const PHRASES = EditorState.phrases.of({
   close: "닫기",
 });
 
+export type EditorMemory = MutableRefObject<unknown>;
+
+const REMEMBERED = { history: historyField };
+
 export interface CodeEditorProps {
   source: string;
   onChange: (next: string) => void;
@@ -320,9 +324,10 @@ export interface CodeEditorProps {
   ariaLabel?: string;
   extensions?: readonly Extension[];
   editorRef?: MutableRefObject<EditorView | null>;
+  memory?: EditorMemory;
 }
 
-export function CodeEditor({ source, onChange, diagnostics, service, formatTick = 0, ariaLabel = "전략 코드", extensions: added = [], editorRef }: CodeEditorProps) {
+export function CodeEditor({ source, onChange, diagnostics, service, formatTick = 0, ariaLabel = "전략 코드", extensions: added = [], editorRef, memory }: CodeEditorProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const serviceRef = useRef<EditorLanguage | null>(service);
@@ -437,7 +442,9 @@ export function CodeEditor({ source, onChange, diagnostics, service, formatTick 
       ...added,
     ];
 
-    const state = EditorState.create({ doc: sourceRef.current, extensions });
+    const state = memory?.current
+      ? EditorState.fromJSON(memory.current, { extensions }, REMEMBERED)
+      : EditorState.create({ doc: sourceRef.current, extensions });
     const view = new EditorView({ state, parent: host });
     viewRef.current = view;
     if (editorRef) editorRef.current = view;
@@ -452,6 +459,7 @@ export function CodeEditor({ source, onChange, diagnostics, service, formatTick 
     }
 
     return () => {
+      if (memory) memory.current = view.state.toJSON(REMEMBERED);
       view.destroy();
       viewRef.current = null;
       if (editorRef) editorRef.current = null;
