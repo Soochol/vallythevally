@@ -15,7 +15,7 @@ const SCREEN_NAME = "고가 60일 신고가";
 const EDITED_NAME = "고가 60일 신고가 정지 제외";
 
 const SEEDED_SCREEN: Screen = { id: "seeded", name: SCREEN_NAME, markets: [], exclude: ["etf"], conditions: [{ kind: "new_high", period: "D", recentBars: 20, field: "high", n: 60 }] };
-const openPhoneScreener = (page: Page) => openPhonePlace(page, "스크리너");
+const openPhoneScreener = (page: Page) => openPhonePlace(page, "조건검색");
 
 async function runSeededScreen(scenario: Scenario, page: Page, openPanel: (page: Page) => Promise<void>) {
   const layout = scenario.documents.layout();
@@ -516,7 +516,7 @@ for (const width of [320, 360]) {
     test("편집 대화상자는 모든 종류와 판정에서 모든 칸이 가로 스크롤 없이 화면 안에 보인다", async ({ page }) => {
       await page.goto("/?screen=home");
       await openPhoneScreener(page);
-      await phoneChoice(page, "스크리너 보기").getByRole("radio", { name: "내 조건식", exact: true }).click();
+      await phoneChoice(page, "조건검색 보기").getByRole("radio", { name: "내 조건식", exact: true }).click();
       await page.getByRole("button", { name: "새 조건식", exact: true }).click();
       const variants: readonly (readonly [kind: string, choices?: readonly (readonly [name: string, value: string])[], more?: number])[] = [
         ["new_high"],
@@ -582,7 +582,7 @@ for (const width of [320, 360]) {
   });
 }
 
-test("연동 그룹이 꺼진 스크리너 창에서 줄 클릭과 방향키는 차트를 바꾸지 않고 창 안 선택을 옮긴다", async ({ scenario, screener, page }) => {
+test("연동 그룹이 꺼진 조건검색 창에서 줄 클릭과 방향키는 차트를 바꾸지 않고 창 안 선택을 옮긴다", async ({ scenario, screener, page }) => {
   const layout = scenario.documents.layout();
   scenario.documents.saveLayout({
     ...layout,
@@ -826,7 +826,7 @@ test("순위 조건을 메뉴에서 더하고 숫자를 바꿔 실행하면 순�
     await saved;
     await savedEditor(dialog);
     expect(scenario.documents.screens().screens[0]!.conditions).toEqual([{ kind: "rank", by: "traded_value", within: 20 }]);
-    await maximizeWindow(page, "스크리너");
+    await maximizeWindow(page, "조건검색");
     await expect(rows(page)).toHaveCount(4);
     expect(sentConditions.at(-1)).toEqual([{ kind: "rank", by: "traded_value", within: 20 }]);
     await expect(results(page).getByRole("columnheader")).toHaveText(["종목", "거래대금 순위", "현재가"]);

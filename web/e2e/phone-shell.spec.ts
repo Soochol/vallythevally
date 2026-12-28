@@ -83,11 +83,11 @@ test("관심종목 화면이 safe-area 안에 놓인다", async ({ page, scenari
   await expectNoHorizontalScroll(page);
 });
 
-test("스크리너 화면이 safe-area 안에 놓인다", async ({ page }) => {
+test("조건검색 화면이 safe-area 안에 놓인다", async ({ page }) => {
   await page.goto("/");
   await emulateSafeArea(page);
-  await openPhonePlace(page, "스크리너");
-  const screener = page.locator("aside[aria-label='스크리너']");
+  await openPhonePlace(page, "조건검색");
+  const screener = page.locator("aside[aria-label='조건검색']");
   await expectSafeAreaRespected(page, screener);
   await expectNoHorizontalScroll(page);
 });

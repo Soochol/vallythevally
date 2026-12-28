@@ -73,15 +73,15 @@ pub async fn import_screener_copy(
     let path_owned = copy_path.to_path_buf();
     let store = tokio::task::spawn_blocking(move || Store::open_read_only(&path_owned))
         .await
-        .map_err(|err| format!("스크리너 사본 열기 작업이 중단됐습니다: {err}"))?
-        .map_err(|err| format!("스크리너 사본을 열지 못했습니다: {err}"))?;
+        .map_err(|err| format!("조건검색 사본 열기 작업이 중단됐습니다: {err}"))?
+        .map_err(|err| format!("조건검색 사본을 열지 못했습니다: {err}"))?;
     let store = Arc::new(store);
     let clean_codes = {
         let store_ref = Arc::clone(&store);
         tokio::task::spawn_blocking(move || store_ref.complete_clean_codes())
             .await
-            .map_err(|err| format!("스크리너 종목 상태 조회가 중단됐습니다: {err}"))?
-            .map_err(|err| format!("스크리너 종목 상태를 읽지 못했습니다: {err}"))?
+            .map_err(|err| format!("조건검색 종목 상태 조회가 중단됐습니다: {err}"))?
+            .map_err(|err| format!("조건검색 종목 상태를 읽지 못했습니다: {err}"))?
     };
 
     let origin = KstDate::new(1900, 1, 1).expect("1900-01-01은 유효한 날짜다");
@@ -100,8 +100,8 @@ pub async fn import_screener_copy(
         let code = stock.code;
         let bars = tokio::task::spawn_blocking(move || store_ref.bars_from(code, origin))
             .await
-            .map_err(|err| format!("스크리너 일봉 읽기 작업이 중단됐습니다: {err}"))?
-            .map_err(|err| format!("스크리너 일봉을 읽지 못했습니다: {err}"))?;
+            .map_err(|err| format!("조건검색 일봉 읽기 작업이 중단됐습니다: {err}"))?
+            .map_err(|err| format!("조건검색 일봉을 읽지 못했습니다: {err}"))?;
         if bars.is_empty() {
             continue;
         }

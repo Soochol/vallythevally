@@ -61,7 +61,7 @@ export const PHONE_PLACES: readonly PhonePlace[] = [
   { id: "etf", tab: "market", label: "ETF", href: "/etf", page: "etf" },
   { id: "watch", tab: "watch", label: "관심종목", href: "/?screen=watch" },
   { id: "search", tab: "find", label: "종목 찾기", href: "/?screen=find" },
-  { id: "screener", tab: "find", label: "스크리너", href: "/?screen=find&section=screener" },
+  { id: "screener", tab: "find", label: "조건검색", href: "/?screen=find&section=screener" },
   { id: "tradeAmount", tab: "rank", label: "거래대금", href: "/?screen=rank&section=tradeAmount" },
   { id: "gainers", tab: "rank", label: "상승", href: "/?screen=rank&section=gainers" },
   { id: "losers", tab: "rank", label: "하락", href: "/?screen=rank&section=losers" },

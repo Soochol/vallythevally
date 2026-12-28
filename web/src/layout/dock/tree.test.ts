@@ -142,7 +142,7 @@ const holding = (dock: DockPlacement, window: string): string => {
 test("연산을 이어 적용해도 창은 한 번씩, 빈 묶음 없음, 비율 범위, 묶음 id 고유가 지켜진다", () => {
   const all: WindowList = [c1, c2, w, s, o, i];
   const steps: [string, readonly WindowRef[], (dock: DockPlacement) => DockPlacement][] = [
-    ["스크리너를 차트 오른쪽에", all, (dock) => applied(splitGroup(dock, id("s"), "g1", "right", space))],
+    ["조건검색을 차트 오른쪽에", all, (dock) => applied(splitGroup(dock, id("s"), "g1", "right", space))],
     ["지표를 둘째 차트 묶음에", all, (dock) => putTab(dock, id("i"), holding(dock, "c2"))],
     ["관심종목을 전체 왼쪽에", all, (dock) => applied(splitArea(dock, id("w"), "left", space))],
     ["뿌리 경계를 끝까지", all, (dock) => moveDivider(dock, [], 0.99, space).dock],

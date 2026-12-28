@@ -2,7 +2,6 @@ import { type KeyboardEvent, type ReactNode, type RefObject, useEffect, useRef }
 import { isCustom } from "../../chart/indicators/custom";
 import { KINDS, specName } from "../../chart/indicators/kinds";
 import { CodeButton } from "../indicator-command/CodeButton";
-import { codeTargetOf } from "../indicator-command/codeTarget";
 import { CustomSettings } from "../indicator-command/CustomSettings";
 import type { IndicatorConfig } from "../../chart/settings";
 import type { WindowId } from "../../layout/kinds";
@@ -144,7 +143,7 @@ function CustomSheetContent({ cellId, initial, field, onSelect, onClose }: Sheet
         footer={(
           <>
             <span>바로 반영 · Ctrl+Z로 되돌리기</span>
-            <CodeButton target={codeTargetOf(cellId, live)} />
+            <CodeButton chart={cellId} config={live} />
           </>
         )}
       >
@@ -184,7 +183,7 @@ function IndicatorSheetContent({ cellId, initial, field, onSelect, onClose }: Sh
             <button type="button" className="ip-reset" disabled={!editor.modified} onClick={editor.backToStart}>
               처음 값으로
             </button>
-            <CodeButton target={codeTargetOf(cellId, editor.live)} />
+            <CodeButton chart={cellId} config={editor.live} />
           </>
         )}
       >

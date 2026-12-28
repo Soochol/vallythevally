@@ -143,7 +143,7 @@ impl DerivedMaCache {
         let generation = match screener.store_generation().await {
             Ok(generation) => generation,
             Err(error) => {
-                tracing::warn!(%error, "파생 지표용 스크리너 세대를 읽지 못했습니다");
+                tracing::warn!(%error, "파생 지표용 조건검색 세대를 읽지 못했습니다");
                 return Arc::default();
             }
         };

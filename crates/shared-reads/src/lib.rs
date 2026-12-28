@@ -174,7 +174,7 @@ impl Reads {
         let catalog = CatalogStore::default();
         catalog.read_shared(shared.clone());
         if config.etf.is_some() && config.screener_db.is_none() {
-            return Err(ReadsError("ETF 읽기는 스크리너 저장소 사본이 있어야 합니다".into()));
+            return Err(ReadsError("ETF 읽기는 조건검색 저장소 사본이 있어야 합니다".into()));
         }
         let screener = match &config.screener_db {
             None => None,
@@ -186,7 +186,7 @@ impl Reads {
                     Some(screener)
                 }
                 Err(error) => {
-                    tracing::error!(%error, "스크리너 저장소 사본을 열지 못해 스크리너와 ETF 읽기를 끈다. 사본을 만든 뒤 다시 시작한다");
+                    tracing::error!(%error, "조건검색 저장소 사본을 열지 못해 조건검색과 ETF 읽기를 끈다. 사본을 만든 뒤 다시 시작한다");
                     None
                 }
             },

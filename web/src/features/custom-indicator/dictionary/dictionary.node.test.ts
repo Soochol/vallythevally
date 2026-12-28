@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { beforeAll, describe, expect, it } from "vitest";
-import { highlightLine } from "../../backtest-page/codeText";
+import { highlightLine } from "../../code-editor/codeTokens";
 import init, * as script from "../../../wasm/script/script.js";
 import { definedNames } from "../code/lexer";
 import { codeNumbers } from "../code/plots";

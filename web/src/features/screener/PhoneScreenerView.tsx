@@ -261,7 +261,7 @@ export function PhoneScreenerView({
   const minuteResult = result?.minuteBasis !== undefined || minuteInScreen;
   const notice = status?.writer ? writerNotice(status, status.writer) : null;
 
-  const headerTitle = activeTab === "saved" ? "내 조건식" : (chosen?.title ?? "스크리너");
+  const headerTitle = activeTab === "saved" ? "내 조건식" : (chosen?.title ?? "조건검색");
   const applyLabel = previewButtonLabel({
     loading: preview.loading,
     saving: chosen?.saving ?? false,
@@ -277,7 +277,7 @@ export function PhoneScreenerView({
   return (
     <aside
       ref={panelRef}
-      aria-label="스크리너"
+      aria-label="조건검색"
       data-chart-control
       data-mode="today"
       data-phone-screener-tab={activeTab}
@@ -307,7 +307,7 @@ export function PhoneScreenerView({
         }
       />
 
-      <PhoneViewChoice label="스크리너 보기" options={SCREENER_VIEWS} value={activeTab} onChange={handleTabSelect} />
+      <PhoneViewChoice label="조건검색 보기" options={SCREENER_VIEWS} value={activeTab} onChange={handleTabSelect} />
 
       {offline && status?.lastDay && (
         <p className="phone-scr-offline">

@@ -1,0 +1,22 @@
+.ci-head { container: code-head / inline-size; flex: none; padding: var(--s3) var(--s3) var(--s2) var(--s4); }
+.ci-head-line { display: flex; align-items: center; gap: var(--s1); min-width: 0; }
+.ci-name { display: flex; flex: 0 1 auto; align-items: center; gap: var(--s2); min-width: 0; max-width: 45%; }
+.ci-title { box-sizing: border-box; flex: 0 1 auto; min-width: 48px; height: var(--ctl-m); margin-left: calc(-1 * var(--s1)); padding: 0 var(--s1); border: 0; border-radius: var(--r-s); background: transparent; color: var(--text); font-size: var(--fs-l); font-weight: 600; line-height: var(--ctl-m); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; field-sizing: content; }
+input.ci-title:hover, input.ci-about:hover { background: var(--hover); }
+.ci-status { display: flex; flex: 1 1 auto; align-items: center; justify-content: flex-end; gap: var(--s1); min-width: 0; padding: 0 var(--s2); color: var(--text-3); }
+.ci-status > :is(svg, .btn) { flex: none; }
+.ci-saved { min-width: 0; font-size: var(--fs-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ci-saved[data-state="failed"] { color: var(--danger); }
+.ci-head-actions { display: flex; flex: none; align-items: center; gap: var(--s1); }
+.ci-about { box-sizing: border-box; flex: 0 4 auto; min-width: 0; max-width: 40%; height: var(--ctl-s); margin: 0; padding: 0 var(--s1); border: 0; border-radius: var(--r-s); background: transparent; color: var(--text-2); font: inherit; font-size: var(--fs-s); line-height: var(--ctl-s); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; field-sizing: content; }
+@container code-head (width < 720px) {
+  .ci-head-line { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; column-gap: var(--s1); }
+  .ci-name { max-width: none; }
+  .ci-head-actions { grid-column: 3; grid-row: 1; }
+  .ci-about { grid-column: 1 / -1; grid-row: 2; width: calc(100% + var(--s1)); max-width: none; margin-left: calc(-1 * var(--s1)); }
+  .ci-status { grid-column: 1 / -1; grid-row: 3; justify-content: flex-start; min-height: var(--ctl-s); padding: 0; }
+  .ci-status[data-inline] { grid-column: 2; grid-row: 1; padding: 0 var(--s1); }
+}
+@container code-head (width < 520px) {
+  .ci-status[data-inline] .ci-saved:not([data-state="broken"]) { position: absolute; clip-path: inset(50%); }
+}

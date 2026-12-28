@@ -95,7 +95,7 @@ impl<'a> UpdateRunner<'a> {
 
     pub async fn run(&self, kind: UpdateKind) -> Result<(), BarError> {
         let full = kind == UpdateKind::Full;
-        tracing::info!(?kind, "스크리너 업데이트를 시작합니다");
+        tracing::info!(?kind, "조건검색 업데이트를 시작합니다");
         if kind == UpdateKind::RefetchOnly {
             let summary = self.with_store(Store::summary).await?;
             let days = self.feed.calendar(CalendarUse::Status).await?;
@@ -108,10 +108,10 @@ impl<'a> UpdateRunner<'a> {
         self.report(UpdatePhase::Symbols, 0, 1);
         let listing = self.feed.listing().await?;
         if listing.is_empty() {
-            tracing::warn!("서버가 받아 둔 종목 목록이 비어 있어, 스크리너 종목 목록을 바꾸지 않고 업데이트를 멈춥니다");
+            tracing::warn!("서버가 받아 둔 종목 목록이 비어 있어, 조건검색 종목 목록을 바꾸지 않고 업데이트를 멈춥니다");
             return Err(BarError::ListNotReady);
         }
-        tracing::info!(count = listing.len(), "서버가 받아 둔 종목 목록으로 스크리너 종목 목록을 바꿉니다");
+        tracing::info!(count = listing.len(), "서버가 받아 둔 종목 목록으로 조건검색 종목 목록을 바꿉니다");
         self.with_store(move |s| s.replace_listing(&listing)).await?;
         self.report(UpdatePhase::Symbols, 1, 1);
         if full {
@@ -381,9 +381,9 @@ impl Screener {
         self.warm_memory();
         match outcome {
             Ok(Listed::Present) => {}
-            Ok(Listed::Filled) => tracing::info!("스크리너 저장소에 일봉은 있는데 종목 목록이 비어 있어, 서버가 받은 종목 목록으로 채웠습니다"),
-            Ok(Listed::Lost) => tracing::warn!("서버가 받은 종목 목록이 비어 스크리너 종목 목록을 채우지 못했습니다. 비지 않은 목록을 받을 때까지 실행을 막습니다"),
-            Err(e) => tracing::warn!(error = %e, "스크리너 종목 목록을 채우지 못했습니다. 실행이나 업데이트 때 다시 채웁니다"),
+            Ok(Listed::Filled) => tracing::info!("조건검색 저장소에 일봉은 있는데 종목 목록이 비어 있어, 서버가 받은 종목 목록으로 채웠습니다"),
+            Ok(Listed::Lost) => tracing::warn!("서버가 받은 종목 목록이 비어 조건검색 종목 목록을 채우지 못했습니다. 비지 않은 목록을 받을 때까지 실행을 막습니다"),
+            Err(e) => tracing::warn!(error = %e, "조건검색 종목 목록을 채우지 못했습니다. 실행이나 업데이트 때 다시 채웁니다"),
         }
     }
 

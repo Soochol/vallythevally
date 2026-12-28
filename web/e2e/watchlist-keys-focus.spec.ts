@@ -91,7 +91,7 @@ test("다른 창을 닫아도 관심종목 방향키가 이어지고 다시 관�
   await expect(row(page, "005935")).toContainText("삼성전자우");
 
   await pressHead(page, 4);
-  await clickWindowAction(page.locator('[data-canvas-window="screener"]').getByRole("button", { name: "스크리너 닫기", exact: true }));
+  await clickWindowAction(page.locator('[data-canvas-window="screener"]').getByRole("button", { name: "조건검색 닫기", exact: true }));
   await expect(page.locator('[data-canvas-window="screener"]')).toHaveCount(0);
 
   await pressHead(page, 4);
@@ -106,7 +106,7 @@ test("다른 창을 닫아도 관심종목 방향키가 이어지고 다시 관�
   await showsSymbol(page, "삼성전자우");
 });
 
-test("관심종목 창이 둘이면 마지막으로 누른 창의 그룹만 움직이고 스크리너를 누르면 스크리너가 움직인다", async ({ scenario, screener, page }) => {
+test("관심종목 창이 둘이면 마지막으로 누른 창의 그룹만 움직이고 조건검색을 누르면 조건검색이 움직인다", async ({ scenario, screener, page }) => {
   const result = allResult();
   scenario.documents.saveWatchlists({
     revision: 100,

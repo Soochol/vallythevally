@@ -150,7 +150,7 @@ test("새 조건식은 조건 없이 열리고 마지막 줄을 빼며, 빈 조�
   });
 
   fireEvent.click(within(dialog).getByRole("button", { name: "닫기" }));
-  const panel = screen.getByRole("complementary", { name: "스크리너" });
+  const panel = screen.getByRole("complementary", { name: "조건검색" });
   expect(within(panel).getByRole("button", { name: "조건식 고르기" }).textContent).toContain(SCREEN_NAME);
 
   await waitFor(() => {
@@ -176,7 +176,7 @@ test("새 조건식은 조건 없이 열리고 마지막 줄을 빼며, 빈 조�
 
   firstMount.unmount();
   mountScreener();
-  const reloadedPanel = screen.getByRole("complementary", { name: "스크리너" });
+  const reloadedPanel = screen.getByRole("complementary", { name: "조건검색" });
   await waitFor(() => {
     expect(within(reloadedPanel).getByRole("button", { name: "조건식 고르기" }).textContent).toContain(SCREEN_NAME);
   });

@@ -96,14 +96,14 @@ function Hub({ hub }: { readonly hub: OpsStatus["hub"] | null }) {
 }
 
 function ScreenerFacts({ copy, generatedAt }: { readonly copy: OpsStatus["screenerCopy"]; readonly generatedAt: number }) {
-  if (copy.state === "unknown") return <Fact label="스크리너 사본">{UNKNOWN_LABEL}</Fact>;
+  if (copy.state === "unknown") return <Fact label="조건검색 사본">{UNKNOWN_LABEL}</Fact>;
   const { enabled, generation, modifiedAt } = copy.value;
   const age = ageDisplay(generatedAt, modifiedAt, AGE_WARN_SECS.screenerCopy);
   return (
     <>
-      <Fact label="스크리너 사본 사용">{enabled ? "켜짐" : "꺼짐"}</Fact>
-      <Fact label="스크리너 사본 세대">{generation === null ? UNKNOWN_LABEL : formatCount(generation)}</Fact>
-      <Fact label="스크리너 사본 수정" warn={age.warn}>
+      <Fact label="조건검색 사본 사용">{enabled ? "켜짐" : "꺼짐"}</Fact>
+      <Fact label="조건검색 사본 세대">{generation === null ? UNKNOWN_LABEL : formatCount(generation)}</Fact>
+      <Fact label="조건검색 사본 수정" warn={age.warn}>
         {modifiedAt === null ? UNKNOWN_LABEL : `${sameDayTimeText(modifiedAt, generatedAt)} · ${age.text}`}
       </Fact>
     </>

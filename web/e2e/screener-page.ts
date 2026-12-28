@@ -2,7 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import { activateWindow, cell, chartOf, expect, pickChartPeriod, pickDesktopVenue, type VenueName } from "./harness";
 import { openSystemSettings } from "./system-menu";
 
-export const panel = (page: Page) => page.getByRole("complementary", { name: "스크리너" });
+export const panel = (page: Page) => page.getByRole("complementary", { name: "조건검색" });
 export const updateBand = (page: Page) => panel(page).getByLabel("업데이트", { exact: true });
 export const systemSettingsDialog = (page: Page) => page.getByRole("dialog", { name: "시스템 설정", exact: true });
 export const storageSection = (page: Page) => systemSettingsDialog(page).getByRole("region", { name: "KRX 일봉 저장소", exact: true });
@@ -19,7 +19,7 @@ export async function sortResults(page: Page, label: string) {
 }
 
 export async function openScreener(page: Page) {
-  await activateWindow(page, "스크리너");
+  await activateWindow(page, "조건검색");
   await expect(panel(page)).toBeVisible();
 }
 

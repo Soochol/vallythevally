@@ -640,7 +640,7 @@ test("데스크톱 최대 밀집에서 좁은 체결창 톱니·조건식 토큰
   expect(Math.round(gearBox!.width)).toBeGreaterThanOrEqual(24);
   expect(Math.round(gearBox!.height)).toBeGreaterThanOrEqual(24);
 
-  const screener = page.locator("aside[aria-label='스크리너']");
+  const screener = page.locator("aside[aria-label='조건검색']");
   await screener.getByRole("button", { name: /^조건 \d+개 편집$/ }).click();
   const token = screener.locator(".sentence-token").first();
   await expect(token).toBeVisible();

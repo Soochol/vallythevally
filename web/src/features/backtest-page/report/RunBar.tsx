@@ -7,7 +7,7 @@ import { PopoverFrame } from "../../overlay/PopoverFrame";
 import { Popover } from "../../../ui/Popover";
 import { BADGE_LABEL, RUN_LIMIT_MS } from "../workbench";
 import { koreanDate } from "./wording";
-import { plainMessage } from "./plainMessage";
+import { plainMessage } from "../../code-editor/plainMessage";
 
 export interface RunView {
   phase: RunPhase;

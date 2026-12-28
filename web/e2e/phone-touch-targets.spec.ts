@@ -15,7 +15,7 @@ const SLICES: readonly { readonly name: string; readonly screens: readonly Scree
   { name: "종목차트·종목호가·홈·순위", screens: ["stock", "stock-book", "home", "rank"] },
   { name: "수급·설정·내 것·찾기", screens: ["flow", "me", "me-menu", "find"] },
   { name: "지표·관심종목·관심편집", screens: ["indicator-add", "watchlist", "watchlist-edit"] },
-  { name: "스크리너·검색·설정", screens: ["screener", "search", "system-settings"] },
+  { name: "조건검색·검색·설정", screens: ["screener", "search", "system-settings"] },
 ];
 
 async function seedWatchlist(scenario: Scenario) {
@@ -82,8 +82,8 @@ async function openScreen(page: Page, screen: ScreenId) {
     case "screener":
       await page.goto("/?screen=home");
       await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
-      await openPhonePlace(page, "스크리너");
-      await expect(page.locator("aside[aria-label='스크리너']")).toBeVisible();
+      await openPhonePlace(page, "조건검색");
+      await expect(page.locator("aside[aria-label='조건검색']")).toBeVisible();
       return;
     case "search":
       await page.goto("/?screen=home");
@@ -156,7 +156,7 @@ test("검색 대화상자에서 별 단추가 보이고 44px 이상이며 키보
   expect(starMetrics.opacity).toBe(1);
 });
 
-test("스크리너를 열면 저절로 찾은 결과가 보이고 키보드 안내는 보이지 않는다", async ({ page, scenario }) => {
+test("조건검색을 열면 저절로 찾은 결과가 보이고 키보드 안내는 보이지 않는다", async ({ page, scenario }) => {
   screenerScenario(scenario, { status: readyStatus() });
   const existing = scenario.documents.screens();
   scenario.documents.saveScreens({
@@ -172,8 +172,8 @@ test("스크리너를 열면 저절로 찾은 결과가 보이고 키보드 안�
     ],
   });
   await page.goto("/");
-  await openPhonePlace(page, "스크리너");
-  const screener = page.locator("aside[aria-label='스크리너']");
+  await openPhonePlace(page, "조건검색");
+  const screener = page.locator("aside[aria-label='조건검색']");
   await expect(screener.locator("[data-result-summary]")).toHaveText("4종목");
   await expect(screener).not.toContainText("↑↓");
 });

@@ -79,7 +79,7 @@ describe("끊긴 조건", () => {
     expect(messageOf(condition, shelfOf(source))?.kind).toBe("broken");
   });
 
-  it("스크리너가 못 쓰는 지표는 그 이유를 보인다", () => {
+  it("조건검색이 못 쓰는 지표는 그 이유를 보인다", () => {
     const entry = entryOf(SOURCE);
     const shelf: Shelf = { status: "ready", entries: [{ ...entry, definition: { ...entry.definition!, unscreenable: "`vwap`은 조건식에서 쓸 수 없습니다." } }] };
     expect(messageOf(holds("signal"), shelf)).toEqual({ kind: "broken", message: "vwap은 조건식에서 쓸 수 없습니다." });

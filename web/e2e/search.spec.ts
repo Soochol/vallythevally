@@ -234,9 +234,9 @@ test("명령 모드의 명령 아이콘은 서로 다르고 미리보기 칸은 
   await expect(dialog.locator("kbd", { hasText: "↵" })).toHaveCount(1);
 });
 
-test.describe("검색에서 스크리너 실행", () => {
+test.describe("검색에서 조건검색 실행", () => {
   test.use({ clockStart: "20261106203000" });
-  test("관심종목 탭을 보는 중에 명령으로 스크리너 탭을 골라 저장된 조건식을 실행하고 차트를 유지한다", async ({ page, scenario }) => {
+  test("관심종목 탭을 보는 중에 명령으로 조건검색 탭을 골라 저장된 조건식을 실행하고 차트를 유지한다", async ({ page, scenario }) => {
     screenerScenario(scenario);
     scenario.documents.saveScreens({ revision: 1, screens: [{ id: "search-run", name: "검색에서 실행", markets: [], exclude: ["etf"], conditions: [{ kind: "new_high", period: "D", recentBars: 20, field: "high", n: 60 }] }] });
 
@@ -246,7 +246,7 @@ test.describe("검색에서 스크리너 실행", () => {
     await activateWindow(page, "관심종목");
     await page.keyboard.press("/");
     const dialog = page.getByRole("dialog", { name: "종목 검색" });
-    await dialog.getByRole("combobox").fill("> 스크리너");
+    await dialog.getByRole("combobox").fill("> 조건검색");
     await dialog.getByRole("combobox").press("Enter");
     await expect(panel(page)).toBeVisible();
     await expect(canvasWindow(page, "screener")).toHaveAttribute("data-front", "");
@@ -256,7 +256,7 @@ test.describe("검색에서 스크리너 실행", () => {
     await waitForUpdateToFinish(page);
     await activateWindow(page, "관심종목");
     await page.keyboard.press("/");
-    await dialog.getByRole("combobox").fill("> 스크리너");
+    await dialog.getByRole("combobox").fill("> 조건검색");
     const run = page.waitForResponse((r) => r.url().endsWith("/api/screener/run") && r.ok());
     await dialog.getByRole("combobox").press("Enter");
     const commandResult: ScreenerResult = await (await run).json();

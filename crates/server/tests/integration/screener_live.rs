@@ -152,7 +152,7 @@ impl LiveSite {
             if !status["lastDay"].is_null() && status["update"].is_null() {
                 return;
             }
-            assert!(std::time::Instant::now() < deadline, "스크리너 저장소가 채워지지 않았다: {status}");
+            assert!(std::time::Instant::now() < deadline, "조건검색 저장소가 채워지지 않았다: {status}");
             tokio::time::sleep(Duration::from_millis(25)).await;
         }
     }
@@ -544,7 +544,7 @@ async fn local_live_reuses_summary_batch_within_60s_and_all_day_when_closed() {
         if !status["lastDay"].is_null() && status["update"].is_null() {
             break;
         }
-        assert!(std::time::Instant::now() < deadline, "스크리너 저장소 준비 실패: {status}");
+        assert!(std::time::Instant::now() < deadline, "조건검색 저장소 준비 실패: {status}");
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
 

@@ -128,7 +128,7 @@ test("코드 판은 쓰는 줄을 알리고 이름을 바꾸면 조건식이 따
   await expect(rows(page)).toHaveCount(1);
   await expandEditor(page);
   await page.getByRole("button", { name: "조건 1 지표 코드 보기" }).click();
-  await expect(source(page).locator(".cm-line").filter({ hasText: "매수신호 = " })).toContainText("스크리너에서 사용 중");
+  await expect(source(page).locator(".cm-line").filter({ hasText: "매수신호 = " })).toContainText("조건검색에서 사용 중");
 
   await source(page).fill(BREAKOUT_SOURCE.replace("매수신호", "진입"));
   await expect.poll(() => scenario.documents.screens().screens[0]!.conditions[0]).toMatchObject({ output: { name: "진입" } });
@@ -199,7 +199,7 @@ const PAST_SIGNALS: ScreenerHistoryResult = defaultHistoryResult(
   { from: "2025-11-07", to: "2026-11-06", total: 2, symbols: 2 },
 );
 
-const pastTab = (page: Page) => page.getByRole("radiogroup", { name: "스크리너 기준" }).getByRole("radio", { name: "과거" });
+const pastTab = (page: Page) => page.getByRole("radiogroup", { name: "조건검색 기준" }).getByRole("radio", { name: "과거" });
 const pastResults = (page: Page) => panel(page).getByRole("region", { name: "과거 결과" });
 const pastSearch = (page: Page) => panel(page).locator('[data-slot="period"]').getByRole("button", { name: "검색", exact: true });
 

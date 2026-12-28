@@ -472,7 +472,7 @@ why = "체결 미니 그리드의 칸마다 다시 그릴 때 들고 있는 체�
 try = "앞에서부터 거르다가 필요한 줄 수가 차면 멈춘다."
 
 [zone.screener-screen]
-name = "스크리너 창"
+name = "조건검색 창"
 area = "screen"
 feel = "medium"
 covers = ["창:screener"]
@@ -947,7 +947,7 @@ try = "시각은 위쪽의 지난 시간 글자 부품에서만 읽는다."
 
 [[zone.phone.candidate]]
 where = "web/src/features/phone-ui/VirtualList.tsx#VirtualList"
-why = "스크롤 이벤트마다 스크롤 자리를 상태에 넣어, 보일 줄의 범위가 그대로여도 그려 둔 줄을 모두 다시 그린다. 고래 체결 목록과 스크리너 결과가 쓴다."
+why = "스크롤 이벤트마다 스크롤 자리를 상태에 넣어, 보일 줄의 범위가 그대로여도 그려 둔 줄을 모두 다시 그린다. 고래 체결 목록과 조건검색 결과가 쓴다."
 try = "보일 줄의 범위가 바뀔 때만 상태를 바꾼다."
 
 [[zone.phone.candidate]]
@@ -998,7 +998,7 @@ why = "1초마다 도는 poll이 파일을 읽고 다시 계산하는 동안 잠
 try = "읽는 쪽은 잠금을 기다리지 않고 마지막으로 완성된 사본을 보게 한다."
 
 [zone.screener-run]
-name = "스크리너 계산"
+name = "조건검색 계산"
 area = "compute"
 feel = "high"
 covers = ["서버 경로:/api/screener/*", "서버 경로:/api/screens"]

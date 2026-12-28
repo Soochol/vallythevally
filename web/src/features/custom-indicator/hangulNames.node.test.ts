@@ -1,8 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { beforeAll, describe, expect, it } from "vitest";
 import init, * as script from "../../wasm/script/script.js";
-import { highlightLine } from "../backtest-page/codeText";
-import { accept, nameAt, prefixAt } from "../backtest-page/completion";
+import { highlightLine } from "../code-editor/codeTokens";
+import { accept, nameAt, prefixAt } from "../code-editor/completion";
 import { fixFor } from "./code/fix";
 import { tokenize } from "./code/lexer";
 import { indicatorLanguage } from "./indicatorLanguage";

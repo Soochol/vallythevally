@@ -82,7 +82,7 @@ test("로그인 뒤 작업 공간과 시스템 설정은 정책 위반 없이 �
   await csp.expectNoViolations();
 });
 
-test("스크리너 페이지는 정책 위반 없이 돈다", async ({ page, scenario }) => {
+test("조건검색 페이지는 정책 위반 없이 돈다", async ({ page, scenario }) => {
   const csp = await enforcePolicy(page);
   scenario.publicMode.enable(SESSION);
   await page.goto("/chart");

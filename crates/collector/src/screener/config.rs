@@ -31,7 +31,7 @@ pub struct RunConfig {
 
 impl RunConfig {
     pub fn load(arguments: &Arguments, process: &Variables) -> Result<RunConfig, String> {
-        let database = arguments.value("db").map(PathBuf::from).ok_or("--db <스크리너 DB 파일>이 필요합니다")?;
+        let database = arguments.value("db").map(PathBuf::from).ok_or("--db <조건검색 DB 파일>이 필요합니다")?;
         let copy_path = arguments.value("copy").map(PathBuf::from).ok_or("--copy <사본 DB 파일>이 필요합니다")?;
         if database == copy_path {
             return Err("--db와 --copy는 서로 다른 파일이어야 합니다".to_owned());

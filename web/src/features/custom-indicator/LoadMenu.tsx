@@ -11,7 +11,7 @@ import "./loadMenu.css";
 export interface LoadMenuProps {
   readonly anchor: RefObject<HTMLElement | null>;
   readonly entries: readonly LibraryEntry[];
-  readonly chart: LoadChart;
+  readonly chart: LoadChart | null;
   readonly removed: string | null;
   onRestore(): void;
   onOpen(item: LoadItem): void;

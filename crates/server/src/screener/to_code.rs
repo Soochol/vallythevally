@@ -208,7 +208,7 @@ pub fn condition_expr(condition: &Condition) -> Result<String, String> {
         None => return Err(format!("{name} 조건은 그 계열을 저장소에 더하기 전(PR 16)에는 전략 코드로 옮길 수 없습니다")),
         Some(ScreenPeriod::Day) => {}
         Some(period) if is_minute(period) => return Err(format!("{} {name} 조건은 옮기지 않습니다. 전략 코드 변환은 일봉 조건만 지원합니다", period_name(period))),
-        Some(period) => return Err(format!("{} {name} 조건은 옮기지 않습니다. 스크리너는 진행 중인 {}으로 판정하고 전략 코드의 tf()는 끝난 봉만 보므로 같은 종목을 고르지 않습니다", period_name(period), period_name(period))),
+        Some(period) => return Err(format!("{} {name} 조건은 옮기지 않습니다. 조건검색은 진행 중인 {}으로 판정하고 전략 코드의 tf()는 끝난 봉만 보므로 같은 종목을 고르지 않습니다", period_name(period), period_name(period))),
     }
     Ok(match condition {
         Condition::NewHigh { field, n, .. } => format!("{f} == highest({f}, {n})", f = bar_field(*field)),
@@ -380,7 +380,7 @@ mod tests {
         let stocks: BTreeMap<_, _> = edition.stock_codes().map(|code| (*code, StockSummary { received_at: at, result: Err(MissingSummary::OtherDate(stored_day)) })).collect();
         let batch = SummaryBatch { id: CollectionId::next(), basis: CollectionBasis { generation: edition.generation(), update_epoch: 1 }, target: stored_day.add_days(1), broker: Broker::Kiwoom, venue: Venue::Krx, started_at: at, completed_at: at, stocks };
         let runnable = parse_screen(screen).unwrap();
-        let result = engine::screen(edition, &runnable, &batch, Observation::PreviousOnly(stored_day), store, None, engine::MicroContext::default()).unwrap_or_else(|e| panic!("스크리너 판정 실패: {}", e.into_body().message));
+        let result = engine::screen(edition, &runnable, &batch, Observation::PreviousOnly(stored_day), store, None, engine::MicroContext::default()).unwrap_or_else(|e| panic!("조건검색 판정 실패: {}", e.into_body().message));
         result.rows.iter().map(|row| row.symbol.0.clone()).collect()
     }
 
@@ -479,7 +479,7 @@ mod tests {
         let after = Edition::load(&store).unwrap();
         assert_eq!(after.stock_codes().count(), 24);
         for (label, conditions) in cases() {
-            assert!(!screener_picks(&after, &store, &screen(conditions)).contains(&gone), "{label}: 상장폐지된 {gone}이 스크리너에 나왔다");
+            assert!(!screener_picks(&after, &store, &screen(conditions)).contains(&gone), "{label}: 상장폐지된 {gone}이 조건검색에 나왔다");
         }
     }
 
@@ -503,7 +503,7 @@ mod tests {
                 nonempty += 1;
             }
             if screener != code {
-                differing.push(format!("{label}: 스크리너 {screener:?} / 코드 {code:?}\n{}", converted.source));
+                differing.push(format!("{label}: 조건검색 {screener:?} / 코드 {code:?}\n{}", converted.source));
             }
         }
         assert!(differing.is_empty(), "{}", differing.join("\n\n"));
@@ -537,7 +537,7 @@ mod tests {
             if screener != code {
                 let only_screener: Vec<_> = screener.difference(&code).collect();
                 let only_code: Vec<_> = code.difference(&screener).collect();
-                differing.push(format!("{label}: 스크리너만 {only_screener:?} / 코드만 {only_code:?}"));
+                differing.push(format!("{label}: 조건검색만 {only_screener:?} / 코드만 {only_code:?}"));
             }
         }
         assert!(differing.is_empty(), "{}", differing.join("\n"));

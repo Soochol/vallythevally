@@ -40,7 +40,7 @@ pub fn bind(path: &Path) -> io::Result<BoundSocket> {
     }
     let lock = match InstanceLock::acquire(&lock_path_of(path)) {
         Ok(lock) => lock,
-        Err(LockError::Held { .. }) => return Err(io::Error::new(io::ErrorKind::AddrInUse, format!("{}를 쓰는 다른 스크리너 프로세스가 이미 떠 있습니다", path.display()))),
+        Err(LockError::Held { .. }) => return Err(io::Error::new(io::ErrorKind::AddrInUse, format!("{}를 쓰는 다른 조건검색 프로세스가 이미 떠 있습니다", path.display()))),
         Err(LockError::Io { error, .. }) => return Err(error),
     };
     match std::fs::symlink_metadata(path) {
@@ -91,7 +91,7 @@ pub async fn serve(socket: BoundSocket, sender: mpsc::Sender<ControlRequest>) {
                 });
             }
             Err(error) => {
-                tracing::warn!(%error, "스크리너 자료 소켓 연결을 받지 못했습니다");
+                tracing::warn!(%error, "조건검색 자료 소켓 연결을 받지 못했습니다");
                 tokio::time::sleep(Duration::from_secs(1)).await;
             }
         }

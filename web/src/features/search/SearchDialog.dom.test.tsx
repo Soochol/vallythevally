@@ -528,8 +528,27 @@ describe("SearchDialog", () => {
     expect(screen.queryByText(/단축키 판/)).toBeNull();
     expect(screen.queryByText(/차트 이미지/)).toBeNull();
     expect(screen.queryByText(/로그 축/)).toBeNull();
-    expect(screen.queryByText(/스크리너 실행/)).toBeNull();
+    expect(screen.queryByText(/조건검색 실행/)).toBeNull();
     expect(screen.getByRole("option", { name: /시장 열기/ })).toBeTruthy();
+    client.clear();
+  });
+
+  it.each(["조건검색", "스크리너"])("%s(으)로 치면 조건검색 창 더하기가 보인다", (query) => {
+    useSelectionStore.getState().openSearch("open");
+    const { client } = renderWithProviders(<SearchDialog />);
+    fireEvent.change(screen.getByRole("combobox", { name: "종목 검색" }), { target: { value: query } });
+
+    const windows = within(screen.getByRole("group", { name: "창 더하기" }));
+    expect(windows.getByRole("option", { name: /조건검색/ })).toBeTruthy();
+    client.clear();
+  });
+
+  it.each(["조건검색", "스크리너"])("명령에서 %s(으)로 치면 조건검색 실행이 보인다", (query) => {
+    useSelectionStore.getState().openSearch("open");
+    const { client } = renderWithProviders(<SearchDialog />);
+    fireEvent.change(screen.getByRole("combobox", { name: "종목 검색" }), { target: { value: `> ${query}` } });
+
+    expect(screen.getByRole("option", { name: /조건검색 실행/ })).toBeTruthy();
     client.clear();
   });
 

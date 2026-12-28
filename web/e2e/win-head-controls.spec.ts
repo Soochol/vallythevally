@@ -12,7 +12,7 @@ async function boxOf(locator: Locator) {
   return box;
 }
 
-test("첫 화면은 차트 왼쪽, 관심종목·스크리너 오른쪽 위·아래로 겹치지 않고 경고 점·저장 점·채운 주 버튼이 없다", async ({ page }) => {
+test("첫 화면은 차트 왼쪽, 관심종목·조건검색 오른쪽 위·아래로 겹치지 않고 경고 점·저장 점·채운 주 버튼이 없다", async ({ page }) => {
   await openChart(page);
   const [chart, watchlist, screener] = await Promise.all([boxOf(canvasWindow(page, "cell-0")), boxOf(canvasWindow(page, "watchlist")), boxOf(canvasWindow(page, "screener"))]);
   expect(watchlist.x).toBeGreaterThan(chart.x + chart.width);

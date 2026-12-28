@@ -813,7 +813,7 @@ async fn resolve_bench_db_path() -> PathBuf {
 async fn run_two_year_history_bench(screen: Screen) {
     let db_path = resolve_bench_db_path().await;
     let (stocks, bar_count) = read_bench_dataset_stats(&db_path);
-    let store = Store::open_read_only(&db_path).expect("벤치 스크리너 DB 열기");
+    let store = Store::open_read_only(&db_path).expect("벤치 조건검색 DB 열기");
     let last_day = store.summary().expect("요약").last_day.expect("last_day");
     let from = KstDate::new(last_day.year() - 2, last_day.month(), last_day.day())
         .unwrap_or_else(|| KstDate::new(last_day.year() - 2, 3, 1).unwrap());

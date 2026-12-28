@@ -104,7 +104,7 @@ curl -sS -X POST http://127.0.0.1:8082/api/system/kiwoom/paths/reset
 
 경로 멈춤, 경로 관문, 긴 경로 관문 횟수가 모두 풀린다. 공유 관문과 인증 멈춤은 그대로다.
 
-상류 장애 중 차트 봉은 저장 자료(스크리너 사본 일봉, 닫힌 날 분봉 판)로 자동으로 채워진다. 응답의 `source`가 `saved`다. 장애 판정을 기다리지 않고 미리 저장 자료로만 답하게 하려면(최대 24시간):
+상류 장애 중 차트 봉은 저장 자료(조건검색 사본 일봉, 닫힌 날 분봉 판)로 자동으로 채워진다. 응답의 `source`가 `saved`다. 장애 판정을 기다리지 않고 미리 저장 자료로만 답하게 하려면(최대 24시간):
 
 ```sh
 curl -sS -X POST http://127.0.0.1:8082/api/system/kiwoom/saved-only -H 'content-type: application/json' -d "{\"until\": $(( $(date +%s) + 3600 ))}"

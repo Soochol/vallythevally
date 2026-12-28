@@ -5,7 +5,7 @@ import { matchingCommands, matchesMarket, searchMode } from "./searchMode";
 
 const commands: SearchCommand[] = [
   { id: "indicator", label: "지표 추가", run: () => {} },
-  { id: "screener", label: "스크리너 실행", keywords: "조건식 screener", run: () => {} },
+  { id: "screener", label: "조건검색 실행", keywords: "조건식 screener", run: () => {} },
 ];
 
 test(">로 시작할 때만 명령 모드이며 공백·영문을 정규화한다", () => {

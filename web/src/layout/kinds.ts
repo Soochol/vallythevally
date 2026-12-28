@@ -63,7 +63,7 @@ export interface WindowKindSpec {
 export const WINDOW_KINDS = Object.freeze({
   chart: { name: "차트", minSize: { w: 280, h: 160 }, defaultSize: { w: 640, h: 420 }, maxCount: 8, link: "follows", home: "wide", seat: "bars" },
   watchlist: { name: "관심종목", minSize: { w: 220, h: 180 }, defaultSize: { w: 320, h: 400 }, maxCount: MAX_WINDOWS, link: "sends", home: "side" },
-  screener: { name: "스크리너", minSize: { w: 280, h: 240 }, defaultSize: { w: 320, h: 400 }, maxCount: MAX_WINDOWS, link: "sends", home: "side" },
+  screener: { name: "조건검색", keywords: "스크리너", minSize: { w: 280, h: 240 }, defaultSize: { w: 320, h: 400 }, maxCount: MAX_WINDOWS, link: "sends", home: "side" },
   trades: { name: "체결", minSize: { w: 220, h: 200 }, defaultSize: { w: 300, h: 400 }, maxCount: MAX_WINDOWS, link: "follows", home: "side", pinsSymbol: true, collapsesSymbolRow: true, seat: "trades" },
   book: { name: "10호가", minSize: BOOK_MIN_SIZE_BY_DENSITY[DEFAULT_DENSITY], minSizeByDensity: BOOK_MIN_SIZE_BY_DENSITY, defaultSize: { w: 320, h: 580 }, maxCount: MAX_WINDOWS, link: "follows", home: "side", pinsSymbol: true, collapsesSymbolRow: true, seat: "book" },
   program: { name: "프로그램 체결", minSize: { w: 200, h: 240 }, defaultSize: { w: 300, h: 400 }, maxCount: MAX_WINDOWS, link: "follows", home: "side", pinsSymbol: true, collapsesSymbolRow: true, seat: "other" },

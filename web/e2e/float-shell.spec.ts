@@ -50,7 +50,7 @@ test("위 막대 섬은 창 폭을 쓰고 작업 영역은 그 아래에서 8px 
   await expect(page.locator("footer")).toHaveCount(1);
   expect(await overflow(page)).toEqual([0, 0]);
   if (process.env.VALLY_E2E_SCREENSHOTS === "1") await page.screenshot({ path: info.outputPath("1440-shell.png") });
-  for (const name of ["스크리너", "관심종목"]) {
+  for (const name of ["조건검색", "관심종목"]) {
     await activateWindow(page, name);
     expect(await boxOf(cell(page))).toEqual(chart);
   }
@@ -89,7 +89,7 @@ test("가격축 방식은 가격축과 시간축이 만나는 모서리의 콤�
 
 test("1024px 창에서도 위 막대가 창 폭을 쓰고 작업 영역이 그 아래에 있으며 넘치지 않는다", async ({ page }, info) => {
   await open(page);
-  await activateWindow(page, "스크리너");
+  await activateWindow(page, "조건검색");
   await page.setViewportSize({ width: 1024, height: 768 });
   const bar = await boxOf(toolbar(page));
   expect(bar).toMatchObject({ x: GAP, width: 1024 - GAP * 2 });

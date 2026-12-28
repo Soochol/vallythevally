@@ -12,10 +12,10 @@ test("휴대폰에서도 내 지표 조건식의 결과와 문장을 보인다",
   screener.showStatus(readyStatus());
   screener.showResult(signalledResult());
   await page.goto("/chart?screen=home");
-  await openPhonePlace(page, "스크리너");
+  await openPhonePlace(page, "조건검색");
 
   await expect(rows(page)).toHaveCount(1);
-  await phoneChoice(page, "스크리너 보기").getByRole("radio", { name: "조건", exact: true }).click();
+  await phoneChoice(page, "조건검색 보기").getByRole("radio", { name: "조건", exact: true }).click();
   const condition = panel(page).getByTestId("phone-screener-cond-item");
   await expect(condition).toContainText(BREAKOUT.name);
   await expect(condition).toContainText("3봉 이내에 매수신호 맞은");

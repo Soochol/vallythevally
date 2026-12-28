@@ -2,7 +2,7 @@
   "screens": {
     "window-chart": { "label": "차트 창", "openTarget": 211, "window": "chart", "noScroll": "목록이 없다. 확대와 끌기는 chart- 항목이 잰다" },
     "window-watchlist": { "label": "관심종목 창", "openTarget": 245, "window": "watchlist" },
-    "window-screener": { "label": "스크리너 창", "openTarget": 263, "window": "screener" },
+    "window-screener": { "label": "조건검색 창", "openTarget": 263, "window": "screener" },
     "window-trades": { "label": "체결 창", "openTarget": 267, "window": "trades" },
     "window-book": { "label": "10호가 창", "openTarget": 264, "window": "book" },
     "window-program": { "label": "프로그램 체결 창", "openTarget": 284, "window": "program" },

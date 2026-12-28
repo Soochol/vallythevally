@@ -5,7 +5,7 @@ import { asOneSettingsStep, withoutSettingsHistory } from "../../chart/settingsH
 import { periodProfileOf, placementOfConfig, removeIndicator, type ChartSettings, type IndicatorConfig, type PeriodProfile } from "../../chart/settings";
 import type { WindowId } from "../../layout/kinds";
 import { discardDocument, flushDocuments } from "../../stores/customIndicatorLibrary";
-import type { CustomCodeTarget } from "../../stores/customIndicatorPanel";
+import { placeOf, type CodeTarget } from "../../stores/codePanel";
 import { MAX_CUSTOM_INDICATORS, saveEntry, useCustomIndicators, type LibraryEntry } from "../../stores/customIndicators";
 import { chartWindows, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
@@ -37,7 +37,7 @@ export interface PanelSnapshot {
 }
 
 export interface PanelSession {
-  readonly target: CustomCodeTarget;
+  readonly target: CodeTarget;
   readonly base: { readonly label: string; readonly about: string } | null;
   snapshot(): PanelSnapshot;
   subscribe(listener: () => void): () => void;
@@ -49,7 +49,7 @@ export interface PanelSession {
   tuneNumber(index: number, value: number): boolean;
   fill(name: string, description: string): void;
   copy(): void;
-  duplicate(open: (target: CustomCodeTarget) => void): void;
+  duplicate(open: (target: CodeTarget) => void): void;
   restoreOrigin(): void;
   retry(): void;
   undo(): void;
@@ -58,7 +58,7 @@ export interface PanelSession {
 
 export type Opened = { readonly session: PanelSession } | { readonly refused: "gone" | "full" };
 
-const cellOf = (cellId: WindowId) => chartWindows(useLayoutStore.getState().layout).find((cell) => cell.id === cellId);
+const cellOf = (cellId: WindowId | null) => chartWindows(useLayoutStore.getState().layout).find((cell) => cell.id === cellId);
 
 export const takenNames = () => new Set(useCustomIndicators.getState().entries.map((entry) => entry.name));
 
@@ -71,7 +71,7 @@ interface Prepared {
   readonly base: PanelSession["base"];
 }
 
-function prepare(target: CustomCodeTarget, compiled: (source: string) => Compiled): Prepared | { readonly refused: "gone" | "full" } {
+function prepare(target: CodeTarget, compiled: (source: string) => Compiled): Prepared | { readonly refused: "gone" | "full" } {
   const { entries } = useCustomIndicators.getState();
   const none = { originalIds: [], copyStyle: {}, base: null };
   if (target.kind === "mine") {
@@ -84,7 +84,7 @@ function prepare(target: CustomCodeTarget, compiled: (source: string) => Compile
   if (target.kind === "new") {
     return { state: openFresh({ id: crypto.randomUUID(), name: freshName(NEW_INDICATOR_NAME, takenNames()), look: { place: null, plots: [] } }), ...none };
   }
-  const cell = cellOf(target.cellId);
+  const cell = cellOf(target.chart);
   if (!cell) return { refused: "gone" };
   const { indicators } = cell.chartSettings;
   const clicked = indicators.find((config) => config.id === target.configId);
@@ -97,7 +97,7 @@ function prepare(target: CustomCodeTarget, compiled: (source: string) => Compile
   return { state: openOriginal(copy, target.draft ?? null), originalIds: builtin.ids, copyStyle: builtin.style, base: { label: KINDS[clicked.spec.kind].label, about } };
 }
 
-export function openPanelSession(target: CustomCodeTarget, analyze: Analyze, onGone: () => void, allows: SpecCheck = () => true, onChangedElsewhere: (target: CustomCodeTarget) => void = () => {}): Opened {
+export function openPanelSession(target: CodeTarget, analyze: Analyze, onGone: () => void, allows: SpecCheck = () => true, onChangedElsewhere: (target: CodeTarget) => void = () => {}): Opened {
   const labelsOf = (source: string): string[] | null => {
     const analysis = analyze(source);
     return analysis.ok ? usableLabels(analysis.indicator) : null;
@@ -105,7 +105,7 @@ export function openPanelSession(target: CustomCodeTarget, analyze: Analyze, onG
   const compiledOf = (source: string): Compiled => ({ source, labels: labelsOf(source) ?? [] });
   const prepared = prepare(target, compiledOf);
   if ("refused" in prepared) return prepared;
-  const { cellId } = target;
+  const cellId = target.chart;
   const { originalIds } = prepared;
   const listeners = new Set<() => void>();
   let snapshot: PanelSnapshot = { panel: prepared.state, save: "saved" };
@@ -160,7 +160,7 @@ export function openPanelSession(target: CustomCodeTarget, analyze: Analyze, onG
 
   const updateLine = (patch: (config: IndicatorConfig, spec: CustomSpec) => Partial<Pick<IndicatorConfig, "spec" | "style">>) => {
     const config = line();
-    if (config && isCustom(config.spec)) useLayoutStore.getState().updateIndicator(cellId, config.id, patch(config, config.spec));
+    if (cellId !== null && config && isCustom(config.spec)) useLayoutStore.getState().updateIndicator(cellId, config.id, patch(config, config.spec));
   };
 
   const addLine = (): PeriodProfile | null => {
@@ -170,7 +170,7 @@ export function openPanelSession(target: CustomCodeTarget, analyze: Analyze, onG
     if (!cell || !definition || usableLabels(definition).length === 0) return null;
     const { spec, style, placement } = newCustomIndicator({ id, name, source: compiled.source, look, revision: 0, definition }, cell.chartSettings.indicators);
     asOneSettingsStep(() => {
-      lineId = useLayoutStore.getState().addIndicator(cellId, spec, style, placement);
+      lineId = useLayoutStore.getState().addIndicator(cell.id, spec, style, placement);
     });
     return periodProfileOf(cell.period);
   };
@@ -207,7 +207,7 @@ export function openPanelSession(target: CustomCodeTarget, analyze: Analyze, onG
     const next = replaceWithCopy(settings, replaced, { id, spec, style: { ...customStyle(definition, state().look, usedColors(others)), ...copyStyle } });
     copyProfile = periodProfileOf(cell.period);
     lineId = id;
-    asOneSettingsStep(() => useLayoutStore.getState().setChartSettings(cellId, next));
+    asOneSettingsStep(() => useLayoutStore.getState().setChartSettings(cell.id, next));
   };
 
   const announceCopy = () => {
@@ -231,7 +231,7 @@ export function openPanelSession(target: CustomCodeTarget, analyze: Analyze, onG
       announceCopy();
     },
     uncopy() {
-      if (!beforeCopy || !copyProfile || lineId === null) return;
+      if (cellId === null || !beforeCopy || !copyProfile || lineId === null) return;
       const [before, profile, copyId] = [beforeCopy, copyProfile, lineId];
       beforeCopy = null;
       lineId = null;
@@ -239,17 +239,19 @@ export function openPanelSession(target: CustomCodeTarget, analyze: Analyze, onG
     },
     dropLine() {
       const id = lineId;
-      if (id === null || newProfile === null || !cellOf(cellId)) return;
+      const cell = cellOf(cellId);
+      if (id === null || newProfile === null || !cell) return;
       const profile = newProfile;
-      withoutSettingsHistory(() => useLayoutStore.getState().patchPeriodSettings(cellId, profile, (current) => removeIndicator(current, id)));
+      withoutSettingsHistory(() => useLayoutStore.getState().patchPeriodSettings(cell.id, profile, (current) => removeIndicator(current, id)));
     },
     retune({ arranged }) {
+      if (cellId === null) return;
       asOneSettingsStep(() => useLayoutStore.getState().patchPeriodSettings(cellId, arranged.profile, (current) => retuned(current, arranged)));
     },
     follow({ from, to }) {
       const config = line();
       const [previous, next] = [indicatorOf(from), indicatorOf(to)];
-      if (!config || !isCustom(config.spec) || !previous || !next) return;
+      if (cellId === null || !config || !isCustom(config.spec) || !previous || !next) return;
       const followed = followedCode(config, config.spec, previous, next, state().look.place === null);
       if (followed.spec !== config.spec) useLayoutStore.getState().updateIndicator(cellId, config.id, { spec: followed.spec });
       if (followed.placement) useLayoutStore.getState().setIndicatorPlacement(cellId, config.id, followed.placement);
@@ -265,7 +267,7 @@ export function openPanelSession(target: CustomCodeTarget, analyze: Analyze, onG
       } else {
         const config = line();
         const definition = definitionOf(state().compiled.source);
-        if (config && definition) useLayoutStore.getState().setIndicatorPlacement(cellId, config.id, customPlacement(definition, state().look));
+        if (cellId !== null && config && definition) useLayoutStore.getState().setIndicatorPlacement(cellId, config.id, customPlacement(definition, state().look));
       }
     },
   };
@@ -277,7 +279,7 @@ export function openPanelSession(target: CustomCodeTarget, analyze: Analyze, onG
   };
 
   const endPreview = () => {
-    if (preview && useIndicatorPreview.getState().current?.preview === preview) useIndicatorPreview.getState().set(cellId, null);
+    if (cellId !== null && preview && useIndicatorPreview.getState().current?.preview === preview) useIndicatorPreview.getState().set(cellId, null);
     preview = null;
   };
 
@@ -309,7 +311,7 @@ export function openPanelSession(target: CustomCodeTarget, analyze: Analyze, onG
     if (!next) return false;
     if (next === cell.chartSettings) return true;
     const before = { profile: periodProfileOf(cell.period), indicators: originalsOf(cell.chartSettings, originalIds), panels: cell.chartSettings.panels };
-    asOneSettingsStep(() => useLayoutStore.getState().setChartSettings(cellId, next));
+    asOneSettingsStep(() => useLayoutStore.getState().setChartSettings(cell.id, next));
     send({ type: "tuned", slot, before, at: performance.now() });
     return true;
   };
@@ -366,7 +368,7 @@ export function openPanelSession(target: CustomCodeTarget, analyze: Analyze, onG
     if (entry) {
       listed = true;
       const mine = previous === null || entry.unsaved !== undefined || snapshot.save !== "saved" || state().source !== state().compiled.source;
-      if (!mine && known !== previous) onChangedElsewhere({ kind: "mine", indicatorId: entry.id, configId: lineId, cellId });
+      if (!mine && known !== previous) onChangedElsewhere({ kind: "mine", indicatorId: entry.id, configId: lineId, ...placeOf(target) });
     } else if (listed && library.status === "ready") onGone();
   });
   const unwatchLayout = useLayoutStore.subscribe(mirror);
@@ -385,7 +387,7 @@ export function openPanelSession(target: CustomCodeTarget, analyze: Analyze, onG
     write,
     previewParam(key, value) {
       const config = line();
-      if (!config || !isCustom(config.spec)) return;
+      if (cellId === null || !config || !isCustom(config.spec)) return;
       preview = { kind: "edit", id: config.id, panelId: config.panel, spec: patchedParam(config.spec, key, value), style: config.style, placement: placementOfConfig(config) };
       useIndicatorPreview.getState().set(cellId, preview);
     },
@@ -407,11 +409,11 @@ export function openPanelSession(target: CustomCodeTarget, analyze: Analyze, onG
         if (!library.entries.some((entry) => entry.id === id)) return;
         stop();
         if (ended) return;
-        if (shown && isCustom(shown.spec)) {
+        if (cellId !== null && shown && isCustom(shown.spec)) {
           const spec: CustomSpec = { ...shown.spec, indicatorId: id, definition: null };
           asOneSettingsStep(() => useLayoutStore.getState().updateIndicator(cellId, shown.id, { spec }));
         }
-        open({ kind: "mine", indicatorId: id, configId: shown?.id ?? null, cellId });
+        open({ kind: "mine", indicatorId: id, configId: shown?.id ?? null, ...placeOf(target) });
         useSelectionStore.getState().showToast(`‘${name}’ 복사본을 만들었습니다`);
       });
       saveEntry({ ...savedOf(panel), id, name, originSource: panel.compiled.source }).catch(stop);

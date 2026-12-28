@@ -172,7 +172,7 @@ test("과거 탭 라벨 정리: 기간 줄·직접 고르기·수동 검색·매
   renderWindowedPanel();
 
   await screen.findByText("일봉 돌파");
-  const modeGroup = screen.getByRole("radiogroup", { name: "스크리너 기준" });
+  const modeGroup = screen.getByRole("radiogroup", { name: "조건검색 기준" });
   expect(within(modeGroup).getByRole("radio", { name: "오늘" }).getAttribute("aria-checked")).toBe("true");
   expect(document.querySelector('[data-slot="period"]')).toBeNull();
 

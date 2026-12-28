@@ -15,7 +15,7 @@ const screen: Screen = {
 
 async function openPanel(page: Page, width: number) {
   if (width < 768) {
-    await openPhonePlace(page, "스크리너");
+    await openPhonePlace(page, "조건검색");
   } else {
     await openScreener(page);
   }
@@ -49,7 +49,7 @@ async function rowGeometry(row: Locator, scroll = true) {
         right = Math.min(right, clip.left + ancestor.clientLeft + ancestor.clientWidth);
       }
     }
-    const footer = element.closest('aside[aria-label="스크리너"]')?.querySelector("footer");
+    const footer = element.closest('aside[aria-label="조건검색"]')?.querySelector("footer");
     if (footer) bottom = Math.min(bottom, footer.getBoundingClientRect().top);
     const pointerChecks = [0.25, 0.5, 0.75].map((ratio) => {
       const target = document.elementFromPoint(box.left + box.width * ratio, box.top + box.height * ratio);
@@ -153,7 +153,7 @@ for (const { width, height } of surfaces) {
       await panel(page).getByRole("list", { name: "조건", exact: true }).scrollIntoViewIfNeeded();
       await expect(panel(page).getByRole("list", { name: "조건", exact: true }).getByRole("listitem")).toHaveCount(3);
       await closeEditorWindow(page);
-      for (const button of [editButton(page), panel(page).getByRole("button", { name: "스크리너 열 설정", exact: true })]) {
+      for (const button of [editButton(page), panel(page).getByRole("button", { name: "조건검색 열 설정", exact: true })]) {
         await button.scrollIntoViewIfNeeded();
         await expect(button).toBeInViewport();
       }
@@ -161,7 +161,7 @@ for (const { width, height } of surfaces) {
       await sortResults(page, "현재가");
       await expect(results(page).getByRole("columnheader", { name: "현재가", exact: true })).toHaveAttribute("aria-sort", "descending");
     } else {
-      const bottomTabs = phoneChoice(page, "스크리너 보기");
+      const bottomTabs = phoneChoice(page, "조건검색 보기");
       await bottomTabs.getByRole("radio", { name: "조건", exact: true }).click();
       await expect(page.getByTestId("phone-screener-cond-item")).toHaveCount(3);
       await bottomTabs.getByRole("radio", { name: "결과", exact: true }).click();
@@ -277,12 +277,12 @@ const wholeRowsShown = (page: Page) => rows(page).evaluateAll((list) => list.fil
   return box.height > 0 && box.top >= top - 0.5 && box.bottom <= bottom + 0.5;
 }).length);
 
-test("스크리너 창이 754px이면 결과가 14종목 이상 보이고, 패널이 274px이면 두 종목 이상 보인다", async ({ scenario, screener, page }) => {
+test("조건검색 창이 754px이면 결과가 14종목 이상 보이고, 패널이 274px이면 두 종목 이상 보인다", async ({ scenario, screener, page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await runReady(page, scenario, screener);
   const frame = page.locator('[data-canvas-window="screener"]');
   const chromeHeight = await frame.evaluate((el) => {
-    const body = el.querySelector<HTMLElement>('aside[aria-label="스크리너"]')!;
+    const body = el.querySelector<HTMLElement>('aside[aria-label="조건검색"]')!;
     return Math.round(el.getBoundingClientRect().height - body.getBoundingClientRect().height);
   });
   await frame.evaluate((el, h) => { el.style.top = "0px"; el.style.height = `${h}px`; }, 754 + chromeHeight);

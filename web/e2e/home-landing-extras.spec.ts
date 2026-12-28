@@ -22,7 +22,7 @@ test("로그아웃 홈 끝에는 차트 작업 화면 미리보기가 있고, �
   const workspace = homeSection(home, "workspace");
   await workspace.scrollIntoViewIfNeeded();
   await expect(workspace.getByRole("img", { name: "코스피 3분 캔들 차트" })).toBeVisible();
-  await expect(workspace).toContainText("차트, 호가, 관심종목, 스크리너");
+  await expect(workspace).toContainText("차트, 호가, 관심종목, 조건검색");
   await expect(workspace.locator("[data-home-symbol='005930']")).toContainText("삼성전자");
   await expect(home.getByRole("button", { name: /로그인/ })).toHaveText(["로그인하고 시작하기"]);
   await mkdir(EVIDENCE_DIR, { recursive: true });

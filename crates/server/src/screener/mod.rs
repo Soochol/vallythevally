@@ -348,14 +348,14 @@ impl Screener {
         let generation = self.with_store(|store| Ok(store.generation())).await?;
         let edition = self.memory.edition_for(&self.store, generation).await?;
         if edition.last_day().is_none() {
-            return Err(ApiFailure::new(api::ApiErrorCode::ScreenerNotReady, "스크리너 저장소가 아직 비어 있습니다. 스크리너 업데이트를 먼저 돌리세요"));
+            return Err(ApiFailure::new(api::ApiErrorCode::ScreenerNotReady, "조건검색 저장소가 아직 비어 있습니다. 조건검색 업데이트를 먼저 돌리세요"));
         }
         Ok(edition)
     }
 
     pub fn read_shared_snapshots(&self, data: Arc<crate::shared_data::SharedData>, stale_limit: Duration) {
         if self.shared.set(SharedQuotes::new(data.clone(), stale_limit)).is_err() {
-            tracing::warn!("스크리너가 이미 공용 스냅샷을 읽고 있어 다시 켜지 않습니다");
+            tracing::warn!("조건검색이 이미 공용 스냅샷을 읽고 있어 다시 켜지 않습니다");
         } else {
             self.minute_cache.set_provider(Arc::new(minute::DiskClosedMinuteProvider::new(data)));
         }
@@ -477,7 +477,7 @@ impl Screener {
             let generation = match me.with_store(|store| Ok(store.generation())).await {
                 Ok(generation) => generation,
                 Err(e) => {
-                    tracing::warn!(error = %e, "저장소 세대를 읽지 못해 스크리너 메모리 판을 미리 올리지 못했습니다");
+                    tracing::warn!(error = %e, "저장소 세대를 읽지 못해 조건검색 메모리 판을 미리 올리지 못했습니다");
                     return;
                 }
             };
@@ -485,7 +485,7 @@ impl Screener {
                 return;
             }
             if let Err(e) = me.memory.edition_for(&me.store, generation).await {
-                tracing::warn!(error = %e, "스크리너 메모리 판을 미리 올리지 못했습니다. 실행할 때 다시 올립니다");
+                tracing::warn!(error = %e, "조건검색 메모리 판을 미리 올리지 못했습니다. 실행할 때 다시 올립니다");
             }
         });
     }
@@ -588,7 +588,7 @@ impl Screener {
         let mut run = self.run();
         if let Run::Running { task, .. } = &*run {
             task.abort();
-            tracing::info!("스크리너 업데이트를 취소했습니다");
+            tracing::info!("조건검색 업데이트를 취소했습니다");
             let mut guard = self.auto_refetch();
             guard.record_cancel(self.clock.now());
             *run = Run::Idle;
@@ -615,18 +615,18 @@ impl Screener {
         let calendar = match self.calendar(CalendarUse::Update).await {
             Ok(c) => c,
             Err(e) => {
-                tracing::warn!(error = %e, "코스피 일봉을 받지 못해 서버를 켤 때의 스크리너 업데이트를 건너뜁니다");
+                tracing::warn!(error = %e, "코스피 일봉을 받지 못해 서버를 켤 때의 조건검색 업데이트를 건너뜁니다");
                 return;
             }
         };
         let Some(target) = calendar.target(self.clock.now()) else {
-            tracing::warn!("코스피 일봉에 관측일이 없어 서버를 켤 때의 스크리너 업데이트를 건너뜁니다");
+            tracing::warn!("코스피 일봉에 관측일이 없어 서버를 켤 때의 조건검색 업데이트를 건너뜁니다");
             return;
         };
         let (summary, refetch) = match self.with_store(|s| Ok((s.summary()?, s.refetch_summary()?))).await {
             Ok(pair) => pair,
             Err(e) => {
-                tracing::error!(error = %e, "스크리너 저장소를 읽지 못해 서버를 켤 때의 업데이트를 건너뜁니다");
+                tracing::error!(error = %e, "조건검색 저장소를 읽지 못해 서버를 켤 때의 업데이트를 건너뜁니다");
                 return;
             }
         };
@@ -640,10 +640,10 @@ impl Screener {
                 let _ = self.start_kind(UpdateKind::RefetchOnly, UpdateOrigin::Startup, refetch.pending_codes.len() as u32);
                 return;
             }
-            tracing::info!(%target, full_refetch = refetch.full_refetch, pending = refetch.pending_codes.len(), "스크리너 저장소가 목표 관측일까지 차 있어 업데이트를 시작하지 않습니다");
+            tracing::info!(%target, full_refetch = refetch.full_refetch, pending = refetch.pending_codes.len(), "조건검색 저장소가 목표 관측일까지 차 있어 업데이트를 시작하지 않습니다");
             return;
         }
-        tracing::info!(last_day = ?summary.last_day, %target, "스크리너 저장소가 목표 관측일보다 뒤처져 업데이트를 시작합니다");
+        tracing::info!(last_day = ?summary.last_day, %target, "조건검색 저장소가 목표 관측일보다 뒤처져 업데이트를 시작합니다");
         let _ = self.start_kind(UpdateKind::Normal, UpdateOrigin::Startup, 0);
     }
 
@@ -660,7 +660,7 @@ impl Screener {
         *run = match outcome {
             Ok(()) => {
                 guard.record_success();
-                tracing::info!(full = progress.full, origin = ?progress.origin, "스크리너 업데이트를 마쳤습니다");
+                tracing::info!(full = progress.full, origin = ?progress.origin, "조건검색 업데이트를 마쳤습니다");
                 Run::Idle
             }
             Err(e) => {
@@ -1393,7 +1393,7 @@ impl Screener {
         })
         .await
         .map_err(|e| StoreError(format!("실행 작업이 끝나지 못했습니다: {e}")))??;
-        tracing::info!(micro_filter_us = started.elapsed().as_micros() as u64, rows = filtered.rows.len(), "스크리너 미시 필터 단계를 마쳤습니다");
+        tracing::info!(micro_filter_us = started.elapsed().as_micros() as u64, rows = filtered.rows.len(), "조건검색 미시 필터 단계를 마쳤습니다");
         Ok(filtered)
     }
 
@@ -1458,7 +1458,7 @@ impl Screener {
         if cleared_mismatches {
             self.warm_memory();
         }
-        tracing::info!(judging_us = started.elapsed().as_micros() as u64, edition = edition_generation, ok = judged.is_ok(), "스크리너 판정을 마쳤습니다");
+        tracing::info!(judging_us = started.elapsed().as_micros() as u64, edition = edition_generation, ok = judged.is_ok(), "조건검색 판정을 마쳤습니다");
         judged
     }
 
@@ -1478,7 +1478,7 @@ impl Screener {
         if edition.last_day.is_none_or(|last| need_day.is_some_and(|need| last < need)) {
             let message = match need_day {
                 Some(need) => format!("저장소에 필요 관측일 {need}의 자료가 없습니다. 업데이트하세요"),
-                None => "스크리너 저장소가 비어 있습니다. 업데이트하세요".to_owned(),
+                None => "조건검색 저장소가 비어 있습니다. 업데이트하세요".to_owned(),
             };
             return Err(ApiFailure::screener_not_ready(ApiErrorReason::MissingDay, message));
         }
@@ -1487,9 +1487,9 @@ impl Screener {
 
     fn not_configured(&self) -> ApiFailure {
         let message = if self.is_copy_mode() {
-            "스크리너 저장소 사본이 아직 준비되지 않았습니다"
+            "조건검색 저장소 사본이 아직 준비되지 않았습니다"
         } else {
-            "다른 프로세스가 스크리너 저장소에 쓰고 있어 저장소를 열지 않았습니다"
+            "다른 프로세스가 조건검색 저장소에 쓰고 있어 저장소를 열지 않았습니다"
         };
         ApiFailure::screener_not_ready(ApiErrorReason::NotConfigured, message)
     }
@@ -1612,14 +1612,14 @@ fn mismatch_view(record: RefetchMismatchRecord) -> RefetchMismatch {
 
 impl From<StoreError> for ApiFailure {
     fn from(e: StoreError) -> Self {
-        tracing::error!(error = %e, "스크리너 저장소 오류");
-        ApiFailure::new(api::ApiErrorCode::Internal, "스크리너 저장소를 읽거나 쓰지 못했습니다")
+        tracing::error!(error = %e, "조건검색 저장소 오류");
+        ApiFailure::new(api::ApiErrorCode::Internal, "조건검색 저장소를 읽거나 쓰지 못했습니다")
     }
 }
 
 impl From<StoreError> for BarError {
     fn from(e: StoreError) -> Self {
-        BarError::Internal(format!("스크리너 저장소 오류: {e}"))
+        BarError::Internal(format!("조건검색 저장소 오류: {e}"))
     }
 }
 
@@ -1636,7 +1636,7 @@ pub fn routes() -> Router<Arc<AppState>> {
 async fn start_update(State(st): State<Arc<AppState>>, body: Body) -> Result<Json<ScreenerStatus>, ApiFailure> {
     let request: ScreenerUpdateRequest = read_json(body, JSON_LIMIT, "업데이트 본문").await?;
     if st.screener.is_copy_mode() {
-        return Err(writer_elsewhere("사본 모드에서는 스크리너 업데이트를 실행할 수 없습니다. 자료는 자동으로 업데이트됩니다"));
+        return Err(writer_elsewhere("사본 모드에서는 조건검색 업데이트를 실행할 수 없습니다. 자료는 자동으로 업데이트됩니다"));
     }
     refuse_without_kiwoom_key(&st)?;
     if !st.screener.is_configured() {
@@ -1654,13 +1654,13 @@ fn refuse_without_kiwoom_key(st: &AppState) -> Result<(), ApiFailure> {
     if !st.route.kis_listed_without_connected_kiwoom() && !st.route.kiwoom_key_missing() {
         return Ok(());
     }
-    let refusal = SourceFailure::new(api::ApiErrorCode::BadRequest, ApiErrorReason::UnsupportedBySource, "스크리너 갱신은 연결된 키움 키가 있어야 합니다. 지금은 연결된 키움 키가 없습니다");
+    let refusal = SourceFailure::new(api::ApiErrorCode::BadRequest, ApiErrorReason::UnsupportedBySource, "조건검색 갱신은 연결된 키움 키가 있어야 합니다. 지금은 연결된 키움 키가 없습니다");
     Err(Lookup::ScreenerUpdate.failure(BarError::Source(refusal), st.clock.now()))
 }
 
 async fn cancel_update(State(st): State<Arc<AppState>>) -> Result<Json<ScreenerStatus>, ApiFailure> {
     if st.screener.is_copy_mode() {
-        return Err(writer_elsewhere("사본 모드에서는 스크리너 업데이트를 취소할 수 없습니다"));
+        return Err(writer_elsewhere("사본 모드에서는 조건검색 업데이트를 취소할 수 없습니다"));
     }
     if !st.screener.is_configured() {
         return Err(st.screener.not_configured());
@@ -1800,8 +1800,8 @@ impl Screener {
         let Some(target) = self.copy_path.get().cloned() else { return };
         let _guard = self.export_lock.lock().await;
         match self.with_store(move |store| store.export_copy(&target)).await {
-            Ok(()) => tracing::info!("스크리너 저장소의 읽기 전용 사본을 만들었습니다"),
-            Err(e) => tracing::warn!(error = %e, "스크리너 저장소의 읽기 전용 사본을 만들지 못했습니다"),
+            Ok(()) => tracing::info!("조건검색 저장소의 읽기 전용 사본을 만들었습니다"),
+            Err(e) => tracing::warn!(error = %e, "조건검색 저장소의 읽기 전용 사본을 만들지 못했습니다"),
         }
     }
 

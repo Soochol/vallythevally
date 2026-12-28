@@ -338,7 +338,7 @@ const SCREEN_A = { id: "scr-a", name: "조건식 가", markets: [], exclude: [],
 const SCREEN_B = { id: "scr-b", name: "조건식 나", markets: [], exclude: [], conditions: [] };
 const SCREENER_WINDOWS: LayoutWindow[] = [{ id: "screener", link: null, kind: "screener" }, { id: "screener-2", link: null, kind: "screener" }];
 
-const screenerPanels = (page: Page) => page.getByRole("complementary", { name: "스크리너" });
+const screenerPanels = (page: Page) => page.getByRole("complementary", { name: "조건검색" });
 const screenerRows = (panel: Locator) => panel.locator("tr[data-code]");
 const screenChooser = (panel: Locator) => panel.locator("xpath=ancestor::*[@data-canvas-window or contains(@class, 'dock-group')][1]").getByRole("button", { name: "조건식 고르기", exact: true });
 const savedScreens = (scenario: Scenario) => savedWindows(scenario, "screener").map((w) => [w.id, "screen" in w ? w.screen : undefined]);
@@ -370,7 +370,7 @@ function seedScreenerWindows(scenario: Scenario, windows: LayoutWindow[] = SCREE
   return ran;
 }
 
-test("스크리너 창 둘에서 각자 다른 조건식을 고르면 저절로 찾아 결과가 각자 다르고 창마다 고른 조건식이 저장되며 새로 고쳐도 그대로다", async ({ page, scenario }) => {
+test("조건검색 창 둘에서 각자 다른 조건식을 고르면 저절로 찾아 결과가 각자 다르고 창마다 고른 조건식이 저장되며 새로 고쳐도 그대로다", async ({ page, scenario }) => {
   seedScreenerWindows(scenario);
   await open(page);
   const panels = screenerPanels(page);
@@ -397,7 +397,7 @@ test("스크리너 창 둘에서 각자 다른 조건식을 고르면 저절로 
   await expect(screenChooser(screenerPanels(page).nth(1))).toHaveText(SCREEN_B.name);
 });
 
-test("둘째 스크리너 창에서 편집 창을 열면 둘째 창의 조건식이 열린다", async ({ page, scenario }) => {
+test("둘째 조건검색 창에서 편집 창을 열면 둘째 창의 조건식이 열린다", async ({ page, scenario }) => {
   seedScreenerWindows(scenario, [{ id: "screener", link: null, kind: "screener", screen: SCREEN_A.id }, { id: "screener-2", link: null, kind: "screener", screen: SCREEN_B.id }]);
   await open(page);
   const panels = screenerPanels(page);
@@ -406,7 +406,7 @@ test("둘째 스크리너 창에서 편집 창을 열면 둘째 창의 조건식
   await expect(screenChooser(panels.nth(0))).toHaveText(SCREEN_A.name);
 });
 
-test("screen이 없는 옛 레이아웃의 스크리너 창은 첫 조건식을 보이고, 가리키던 조건식이 없어져도 첫 조건식을 보인다", async ({ page, scenario }) => {
+test("screen이 없는 옛 레이아웃의 조건검색 창은 첫 조건식을 보이고, 가리키던 조건식이 없어져도 첫 조건식을 보인다", async ({ page, scenario }) => {
   seedScreenerWindows(scenario, [{ id: "screener", link: null, kind: "screener" }, { id: "screener-2", link: null, kind: "screener", screen: "지워진 조건식" }]);
   await open(page);
   const panels = screenerPanels(page);
@@ -414,7 +414,7 @@ test("screen이 없는 옛 레이아웃의 스크리너 창은 첫 조건식을 
   await expect(screenChooser(panels.nth(1))).toHaveText(SCREEN_A.name);
 });
 
-test("Ctrl+Enter는 마지막으로 만진 스크리너 창의 조건식을 실행한다", async ({ page, scenario }) => {
+test("Ctrl+Enter는 마지막으로 만진 조건검색 창의 조건식을 실행한다", async ({ page, scenario }) => {
   const ran = seedScreenerWindows(scenario);
   await open(page);
   const panels = screenerPanels(page);

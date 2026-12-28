@@ -43,14 +43,14 @@ test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
 });
 
-test("기본 레이아웃은 캔버스에 차트·관심종목·스크리너 창을 작업 영역 안에 놓는다", async ({ page }) => {
+test("기본 레이아웃은 캔버스에 차트·관심종목·조건검색 창을 작업 영역 안에 놓는다", async ({ page }) => {
   await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(frames(page)).toHaveCount(3);
   await expect(canvasWindow(page, "cell-0").getByRole("region", { name: /^칸 1: / })).toBeVisible();
   await expect(canvasWindow(page, "cell-0")).toHaveAttribute("data-active-cell", "");
   await expect(canvasWindow(page, "watchlist").getByRole("complementary", { name: "관심종목" })).toBeVisible();
-  await expect(canvasWindow(page, "screener").getByRole("complementary", { name: "스크리너" })).toBeVisible();
+  await expect(canvasWindow(page, "screener").getByRole("complementary", { name: "조건검색" })).toBeVisible();
 
   const area = await boxOf(workspace(page));
   const chartBox = await boxOf(canvasWindow(page, "cell-0"));
@@ -194,7 +194,7 @@ test("범례에서 연 지표 설정 팝오버는 범례 줄을 가리지 않고
 test("Alt+W는 관심종목 창을 앞으로 올린다", async ({ page }) => {
   await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await activateWindow(page, "스크리너");
+  await activateWindow(page, "조건검색");
   await cell(page).focus();
   await page.keyboard.press("Alt+KeyW");
   await expect(page.getByRole("complementary", { name: "관심종목" })).toBeVisible();

@@ -664,7 +664,7 @@ const SHORT_NOTATION = [
 ].join("\n");
 
 const lookButton = (page: Page, name: string) => panel(page).getByRole("button", { name: `${name} 색과 모양`, exact: true });
-const codeText = (page: Page) => () => code(page).evaluate((element) => Array.from(element.querySelectorAll(".cm-line"), (line) => line.textContent ?? "").join("\n").replaceAll("스크리너에서 사용 중", ""));
+const codeText = (page: Page) => () => code(page).evaluate((element) => Array.from(element.querySelectorAll(".cm-line"), (line) => line.textContent ?? "").join("\n").replaceAll("조건검색에서 사용 중", ""));
 
 test("짧은 표기로 적은 지표가 선을 그리고, 이름을 뺀 선은 변수 이름으로 다루며, 한 줄의 값 셋을 옆에 적는다", async ({ page, scenario }) => {
   const held = library(scenario);

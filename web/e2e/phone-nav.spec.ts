@@ -83,7 +83,7 @@ test("하단 다섯 칸과 이름 줄로 홈·관심·순위·수급·내 것·�
   await expect(page.locator("[data-phone-pane='rank']")).toBeVisible();
 });
 
-test("관심종목·스크리너가 열린 채 다른 화면으로 가면 숨겨지고 종목 화면으로 돌아오면 차트가 보인다", async ({ page }) => {
+test("관심종목·조건검색이 열린 채 다른 화면으로 가면 숨겨지고 종목 화면으로 돌아오면 차트가 보인다", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
 
@@ -93,10 +93,10 @@ test("관심종목·스크리너가 열린 채 다른 화면으로 가면 숨겨
   await openPhonePlace(page, "오늘");
   await expect(page.locator("section[aria-label='관심종목']")).toBeHidden();
 
-  await openPhonePlace(page, "스크리너");
-  await expect(page.locator("aside[aria-label='스크리너']")).toBeVisible();
+  await openPhonePlace(page, "조건검색");
+  await expect(page.locator("aside[aria-label='조건검색']")).toBeVisible();
   await openPhoneSettings(page);
-  await expect(page.locator("aside[aria-label='스크리너']")).toHaveCount(0);
+  await expect(page.locator("aside[aria-label='조건검색']")).toHaveCount(0);
 
   await page.goto("/?screen=stock");
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);

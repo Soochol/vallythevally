@@ -363,11 +363,11 @@ const AC1_SCREENS: readonly Ac1Screen[] = [
   },
   {
     id: "screener",
-    expectedTitle: "스크리너",
+    expectedTitle: "조건검색",
     open: async (page) => {
       await page.goto("/?screen=home");
-      await openPhonePlace(page, "스크리너");
-      await expect(page.locator("aside[aria-label='스크리너']")).toBeVisible();
+      await openPhonePlace(page, "조건검색");
+      await expect(page.locator("aside[aria-label='조건검색']")).toBeVisible();
     },
   },
   {
