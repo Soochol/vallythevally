@@ -18,6 +18,7 @@ function mountComposer(): HTMLInputElement {
   useSessionProfileStore.setState({ chosenNickname: "나", nickname: null, email: null });
   renderWithProviders(
     <ChatComposer
+      surface="desktop"
       signedIn
       replyTarget={null}
       speakers={SPEAKERS}

@@ -100,6 +100,7 @@
 .ops-pane-head > div { min-width: 0; }
 .ops-message { display: flex; flex-direction: column; gap: var(--s4); overflow-wrap: anywhere; }
 .ops-body { max-width: 68ch; margin: 0; font-size: var(--fs-m); line-height: 1.65; white-space: pre-wrap; }
+.ops-image { display: block; max-width: min(100%, 480px); max-height: 360px; margin-top: var(--s2); border-radius: var(--r-m); }
 .ops-flags { display: flex; flex-wrap: wrap; gap: var(--s1); margin-top: var(--s2); }
 .ops-divided { padding-top: var(--s5); border-top: 1px solid var(--line); }
 .ops-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }

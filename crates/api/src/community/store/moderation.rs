@@ -367,7 +367,7 @@ pub(crate) async fn retract_broadcast(
 
 pub(crate) async fn list_ops_reports(store: &Store, now_ms: i64) -> Result<(Vec<ReportItemView>, Vec<SymbolSpikeView>), sqlx::Error> {
     let rows = sqlx::query(
-        "SELECT r.id, r.target_kind, r.target_id, r.reporter_account, r.reason, r.status, r.created_at_ms, r.reviewed_by, r.reviewed_at_ms, r.target_author_account, r.target_author_name, (SELECT COUNT(*) FROM community_reports r2 WHERE r2.target_kind = r.target_kind AND r2.target_id = r.target_id) AS target_report_count, p.title AS post_title, p.body AS post_body, p.hidden AS post_hidden, p.auto_folded AS post_folded, p.editor_pick AS post_editor_pick, p.report_count AS post_report_count, c.body AS comment_body, c.hidden AS comment_hidden, m.body AS chat_body, m.hidden AS chat_hidden FROM community_reports r LEFT JOIN community_posts p ON r.target_kind = 'post' AND p.id = r.target_id LEFT JOIN community_comments c ON r.target_kind = 'comment' AND c.id = r.target_id LEFT JOIN community_chat_messages m ON r.target_kind = 'chat' AND m.id = CAST(r.target_id AS INTEGER) AND CAST(m.id AS TEXT) = r.target_id ORDER BY CASE WHEN r.status = 'open' THEN 0 ELSE 1 END, r.created_at_ms DESC LIMIT 200",
+        "SELECT r.id, r.target_kind, r.target_id, r.reporter_account, r.reason, r.status, r.created_at_ms, r.reviewed_by, r.reviewed_at_ms, r.target_author_account, r.target_author_name, (SELECT COUNT(*) FROM community_reports r2 WHERE r2.target_kind = r.target_kind AND r2.target_id = r.target_id) AS target_report_count, p.title AS post_title, p.body AS post_body, p.hidden AS post_hidden, p.auto_folded AS post_folded, p.editor_pick AS post_editor_pick, p.report_count AS post_report_count, c.body AS comment_body, c.hidden AS comment_hidden, m.body AS chat_body, m.hidden AS chat_hidden, m.image_id AS chat_image_id FROM community_reports r LEFT JOIN community_posts p ON r.target_kind = 'post' AND p.id = r.target_id LEFT JOIN community_comments c ON r.target_kind = 'comment' AND c.id = r.target_id LEFT JOIN community_chat_messages m ON r.target_kind = 'chat' AND m.id = CAST(r.target_id AS INTEGER) AND CAST(m.id AS TEXT) = r.target_id ORDER BY CASE WHEN r.status = 'open' THEN 0 ELSE 1 END, r.created_at_ms DESC LIMIT 200",
     )
     .fetch_all(&store.readers)
     .await?;
@@ -438,6 +438,7 @@ pub(crate) async fn list_ops_reports(store: &Store, now_ms: i64) -> Result<(Vec<
             reviewed_by: row.try_get("reviewed_by")?,
             reviewed_at_ms: row.try_get("reviewed_at_ms")?,
             target_preview: preview,
+            target_image_url: row.try_get::<Option<String>, _>("chat_image_id")?.map(|image_id| format!("/v1/community/images/{image_id}")),
             target_author_account: row.try_get("target_author_account")?,
             target_author_name: row.try_get("target_author_name")?,
             target_hidden: hidden,

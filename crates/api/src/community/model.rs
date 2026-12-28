@@ -411,6 +411,7 @@ pub struct ChatMessageView {
     pub author_attendance_days: Option<u64>,
     pub is_mine: bool,
     pub body: String,
+    pub image: Option<PostImageView>,
     pub mentions: Vec<ChatMentionView>,
     pub calls_me: bool,
     pub hidden: bool,
@@ -435,6 +436,8 @@ pub struct SendChatRequest {
     pub body: String,
     #[serde(default)]
     pub reply_to_id: Option<i64>,
+    #[serde(default)]
+    pub image_id: Option<String>,
     #[serde(default)]
     pub mentions: Vec<ChatMentionView>,
 }
@@ -560,6 +563,7 @@ pub struct ReportItemView {
     pub reviewed_by: Option<String>,
     pub reviewed_at_ms: Option<i64>,
     pub target_preview: Option<String>,
+    pub target_image_url: Option<String>,
     pub target_author_account: Option<String>,
     pub target_author_name: Option<String>,
     pub target_hidden: bool,

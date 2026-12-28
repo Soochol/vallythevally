@@ -12,6 +12,7 @@ import {
   type CreateOpsBroadcastInput,
   type CreatePostInput,
   type CreatePostResponse,
+  type ImageItem,
   type InboxNotificationItem,
   type MutedAccountItem,
   type MyLevelSummary,
@@ -107,6 +108,11 @@ const validMentions = (body: string, mentions: readonly ChatMentionInput[]): boo
 
 const nicknameRequired = () => failure(400, "nickname_required", "닉네임을 먼저 설정해 주세요");
 
+function webpSize(bytes: Buffer): { readonly width: number; readonly height: number } {
+  if (bytes.toString("ascii", 12, 16) === "VP8X") return { width: bytes.readUIntLE(24, 3) + 1, height: bytes.readUIntLE(27, 3) + 1 };
+  return { width: bytes.readUInt16LE(26) & 0x3fff, height: bytes.readUInt16LE(28) & 0x3fff };
+}
+
 export class CommunityFixture {
   readonly accountId: string;
   readonly roles: readonly Role[];
@@ -147,6 +153,7 @@ export class CommunityFixture {
   private closed = false;
   private nextEventId = 1;
   private nextConnId = 1;
+  readonly uploadedImages = new Map<string, ImageItem>();
   private nextChatId: number;
   private nextPostSeq = 1;
   private nextCommentSeq = 1;
@@ -373,6 +380,7 @@ export class CommunityFixture {
       (url) => /^\/v1\/community\/profiles\/[^/]+$/.test(url.pathname),
       (request) => this.requireSession(() => this.handleProfile(request)),
     );
+    this.scenario.on("/v1/community/images", (request) => this.requireSession(() => this.handleUploadImage(request)));
     this.scenario.on("/v1/community/chat", (request) => this.requireSession(() => this.handleChatCollection(request)));
     this.scenario.on("/v1/community/chat/calls", (request) => this.requireSession(() => ({ body: { unseenIds: this.unseenCallIds(this.viewerOf(request)) } })));
     this.scenario.on("/v1/community/chat/calls/seen", (request) => this.requireSession(() => this.handleCallsSeen(request)));
@@ -812,6 +820,21 @@ export class CommunityFixture {
     });
   }
 
+  private handleUploadImage(request: Request): FixtureReply {
+    if (request.method() !== "POST") return failure(405, "method_not_allowed", "허용하지 않는 메서드입니다");
+    const mime = request.headers()["content-type"] ?? "";
+    const bytes = request.postDataBuffer();
+    if (bytes === null) return failure(400, "bad_request", "그림이 비어 있습니다");
+    const image: ImageItem = {
+      id: `img-${this.uploadedImages.size + 1}`,
+      mime,
+      ...webpSize(bytes),
+      url: `data:${mime};base64,${bytes.toString("base64")}`,
+    };
+    this.uploadedImages.set(image.id, image);
+    return { status: 201, body: image };
+  }
+
   private handleChatCollection(request: Request): FixtureReply {
     const viewer = this.viewerOf(request);
     if (request.method() === "GET") {
@@ -847,9 +870,11 @@ export class CommunityFixture {
       if (activeSanction) {
         return failure(403, "sanctioned", `활동이 제한되었습니다: ${activeSanction.reason}`);
       }
-      const payload = request.postDataJSON() as { body?: string; replyToId?: number | null; mentions?: readonly ChatMentionInput[] };
+      const payload = request.postDataJSON() as { body?: string; replyToId?: number | null; mentions?: readonly ChatMentionInput[]; imageId?: string };
       const trimmed = (payload.body ?? "").trim();
-      if (!trimmed) return failure(400, "bad_request", "메시지를 입력하세요");
+      const image = payload.imageId === undefined ? null : this.uploadedImages.get(payload.imageId);
+      if (image === undefined) return failure(404, "not_found", "그림을 찾을 수 없습니다");
+      if (!trimmed && image === null) return failure(400, "bad_request", "메시지를 입력하세요");
       if ([...trimmed].length > CHAT_MAX_CHARS) {
         return failure(400, "bad_request", `채팅은 ${CHAT_MAX_CHARS}자 이내로 입력해 주세요`);
       }
@@ -872,6 +897,7 @@ export class CommunityFixture {
         authorIsOperator: viewer.roles.includes("operator"),
         isMine: true,
         body: trimmed,
+        image,
         hidden: false,
         createdAtMs: now,
         voteCount: 0,

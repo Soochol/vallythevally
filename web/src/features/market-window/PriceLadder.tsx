@@ -174,7 +174,7 @@ function Price({ row, previousClose, rateShown, markTitle, dayTag, limit, onPric
         <i key={tagKind} className="mw-px-tag" data-kind={tagKind} data-renew={dayTag.endsWith(RENEW_MARK) ? "" : undefined} data-testid={`ladder-day-tag-${tagKind}`}>{DAY_TAG_TEXT[tagKind]}</i>
       )}
       <span className="mw-px-num">
-        {markTitle !== null && <i className="mw-px-mark" data-testid="ladder-mark" title={markTitle} />}
+        {markTitle !== null && <i className="mw-px-mark" data-private="omit" data-testid="ladder-mark" title={markTitle} />}
         {formatPrice(row.price, false)}
       </span>
       {rateShown && row.rate !== null && <small>{formatUnsignedPercent(row.rate)}</small>}

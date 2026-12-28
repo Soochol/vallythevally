@@ -108,6 +108,7 @@ export interface ChatMessageItem {
   readonly authorAttendanceDays?: number | null;
   readonly isMine: boolean;
   readonly body: string;
+  readonly image?: ImageItem | null;
   readonly hidden: boolean;
   readonly createdAtMs: number;
   readonly voteCount: number;
@@ -195,6 +196,7 @@ export interface OpsReportItem {
   readonly reviewedBy: string | null;
   readonly reviewedAtMs: number | null;
   readonly targetPreview: string | null;
+  readonly targetImageUrl?: string | null;
   readonly targetAuthorAccount: string | null;
   readonly targetAuthorName: string | null;
   readonly targetHidden: boolean;
@@ -415,6 +417,7 @@ export function sendChatMessage(
   body: string,
   replyToId?: number | null,
   mentions: readonly ChatMentionInput[] = [],
+  imageId: string | null = null,
 ): Promise<{ message: ChatMessageItem; eventId: number }> {
   return sendJson<{ message: ChatMessageItem; eventId: number }>(
     "POST",
@@ -423,6 +426,7 @@ export function sendChatMessage(
       body,
       ...(replyToId != null ? { replyToId } : {}),
       ...(mentions.length > 0 ? { mentions } : {}),
+      ...(imageId !== null ? { imageId } : {}),
     }),
   );
 }

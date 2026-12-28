@@ -44,7 +44,7 @@ export function OrderTotalCell({ side, groups, stops, writable, actions, drag }:
   const footer = sideGroups.length === 0 ? undefined : { label: `${SIDE_LABEL[side]} 모두 취소`, disabled: !writable, onSelect: () => actions.cancelGroups(sideGroups) };
   return (
     <>
-      <button ref={button} type="button" className="od-total" data-testid={`order-total-${side}`} data-side={side} data-empty={total.count === 0 ? "" : undefined} data-drag-disabled={writable ? undefined : ""}
+      <button ref={button} type="button" className="od-total" data-private="" data-testid={`order-total-${side}`} data-side={side} data-empty={total.count === 0 ? "" : undefined} data-drag-disabled={writable ? undefined : ""}
         title={`${SIDE_LABEL[side]} 접수 ${formatShares(total.quantity)} ${total.count}건`} aria-label={`${SIDE_LABEL[side]} 접수 ${formatShares(total.quantity)} ${total.count}건`} aria-haspopup="menu" aria-expanded={open}
         data-dragging={dragging ? "" : undefined}
         onPointerDown={(e) => {
@@ -93,7 +93,7 @@ export function AfterHoursTotalCell({ side, session, groups, writable, lockedTit
   const title = lockedTitle !== null ? `${lockedTitle}${listHint}` : writable ? orderTitle : AFTER_HOURS_LOCKED_TEXT;
   return (
     <>
-      <button ref={button} type="button" className="od-total" data-testid={`order-total-${side}`} data-side={side} data-drag-disabled={orders.some(isAmendableOrder) ? undefined : ""} aria-haspopup="menu" aria-expanded={open}
+      <button ref={button} type="button" className="od-total" data-private="" data-testid={`order-total-${side}`} data-side={side} data-drag-disabled={orders.some(isAmendableOrder) ? undefined : ""} aria-haspopup="menu" aria-expanded={open}
         data-ah-order={locked ? undefined : ""} data-ah-closed={locked ? "" : undefined} aria-disabled={locked ? true : undefined}
         title={title} aria-label={title}
         onClick={() => { if (!locked) onPlace(side); }}

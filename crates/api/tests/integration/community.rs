@@ -1679,3 +1679,73 @@ async fn chat_thirty_day_retention_and_withdrawal_clean_up_votes_and_replies() {
     let m3_votes_after: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM community_chat_votes WHERE chat_id = $1").bind(m3_id).fetch_one(&pool).await.unwrap();
     assert_eq!(m3_votes_after, 0);
 }
+
+async fn uploaded_image_id(browser: &mut Browser) -> String {
+    let uploaded = upload_raw_image(browser, "image/png", sample_png_with_exif()).await;
+    assert_eq!(uploaded.status(), 201);
+    uploaded.json::<Value>().await.unwrap()["id"].as_str().unwrap().to_owned()
+}
+
+#[tokio::test]
+async fn chat_image_is_owned_by_the_sender_used_once_and_removed_with_the_message() {
+    let mut a = arena().await;
+    assert_eq!(set_nickname(&mut a.alice, "그림앨리스").await.status(), 200);
+    assert_eq!(set_nickname(&mut a.bob, "그림밥").await.status(), 200);
+
+    let image_id = uploaded_image_id(&mut a.alice).await;
+    let image_path = format!("{}/v1/community/images/{image_id}", a.base);
+    let only_image = json!({ "body": "", "imageId": image_id }).to_string();
+
+    assert_eq!(a.bob.post("/v1/community/chat", &only_image).await.status(), 403);
+    assert_eq!(a.alice.post("/v1/community/chat", &json!({ "body": "  " }).to_string()).await.status(), 400);
+    assert_eq!(a.alice.post("/v1/community/chat", &json!({ "body": "", "imageId": "img_없음" }).to_string()).await.status(), 400);
+
+    let sent = a.alice.post("/v1/community/chat", &only_image).await;
+    assert_eq!(sent.status(), 201);
+    let message = sent.json::<Value>().await.unwrap()["message"].clone();
+    let chat_id = message["id"].as_i64().unwrap();
+    assert_eq!(message["body"], "");
+    assert_eq!(message["image"]["id"], image_id.as_str());
+    assert_eq!((message["image"]["width"].as_i64(), message["image"]["height"].as_i64()), (Some(32), Some(16)));
+    assert_eq!(a.bob.get(&image_path).await.status(), 200);
+
+    a.harness.clock.advance_ms(3_000);
+    assert_eq!(a.alice.post("/v1/community/chat", &only_image).await.status(), 400);
+
+    let reply = a.bob.post("/v1/community/chat", &json!({ "body": "잘 봤습니다", "replyToId": chat_id }).to_string()).await;
+    assert_eq!(reply.status(), 201);
+    assert_eq!(reply.json::<Value>().await.unwrap()["message"]["replyTo"]["excerpt"], "그림");
+
+    assert_eq!(a.alice.send(Method::DELETE, &format!("/v1/community/chat/{chat_id}"), "{}").await.status(), 204);
+    assert_eq!(a.bob.get(&image_path).await.status(), 404);
+}
+
+#[tokio::test]
+async fn chat_image_daily_limit_counts_deleted_messages_and_expired_images_are_purged() {
+    let mut a = arena().await;
+    assert_eq!(set_nickname(&mut a.alice, "많이올림").await.status(), 200);
+    let mut first_image = String::new();
+    for index in 0..30 {
+        let image_id = uploaded_image_id(&mut a.alice).await;
+        let sent = a.alice.post("/v1/community/chat", &json!({ "body": "", "imageId": image_id }).to_string()).await;
+        assert_eq!(sent.status(), 201);
+        if index == 0 {
+            first_image = image_id;
+        } else if index == 1 {
+            let chat_id = sent.json::<Value>().await.unwrap()["message"]["id"].as_i64().unwrap();
+            assert_eq!(a.alice.send(Method::DELETE, &format!("/v1/community/chat/{chat_id}"), "{}").await.status(), 204);
+        }
+        a.harness.clock.advance_ms(3_000);
+    }
+    let one_more = uploaded_image_id(&mut a.alice).await;
+    let over_limit = json!({ "body": "", "imageId": one_more }).to_string();
+    assert_eq!(a.alice.post("/v1/community/chat", &over_limit).await.status(), 400);
+    a.harness.clock.advance_ms(DAY_MS);
+    assert_eq!(a.alice.post("/v1/community/chat", &over_limit).await.status(), 201);
+
+    a.harness.clock.advance_ms(15 * DAY_MS);
+    assert_eq!(a.alice.get(&format!("{}/v1/session", a.base)).await.status(), 200);
+    a.harness.clock.advance_ms(15 * DAY_MS);
+    assert_eq!(a.alice.post("/v1/community/chat", &json!({ "body": "정리" }).to_string()).await.status(), 201);
+    assert_eq!(a.alice.get(&format!("{}/v1/community/images/{first_image}", a.base)).await.status(), 404);
+}

@@ -341,7 +341,7 @@ describe("liveClient", () => {
     followerTab.stop();
   });
 
-  it("부르기 자리와 callsMe, 본 부르기 이벤트를 읽고 틀린 자리는 그 메시지를 버린다", () => {
+  it("부르기 자리와 callsMe, 그림, 본 부르기 이벤트를 읽고 틀린 자리나 그림은 그 메시지를 버린다", () => {
     const sources: FakeEventSource[] = [];
     const client = createLiveClient({
       tabId: "solo",
@@ -361,10 +361,14 @@ describe("liveClient", () => {
 
     source.emit("chat", { message: { ...SAMPLE_CHAT, id: 7, body: "@schu 안녕", mentions: [{ start: 0, length: 5, accountId: "acc-me" }], callsMe: true } });
     source.emit("chat", { message: { ...SAMPLE_CHAT, id: 8, mentions: [{ start: "0", length: 5, accountId: "acc-me" }] } });
+    const image = { id: "img-1", mime: "image/webp", width: 640, height: 400, url: "/v1/community/images/img-1" };
+    source.emit("chat", { message: { ...SAMPLE_CHAT, id: 9, body: "", image } });
+    source.emit("chat", { message: { ...SAMPLE_CHAT, id: 10, image: { id: "img-1" } } });
     source.emit("chat_calls_seen", { ids: [7, 9] });
 
     expect(events.filter((event) => event.type === "chat")).toEqual([
       expect.objectContaining({ message: expect.objectContaining({ id: 7, callsMe: true, mentions: [{ start: 0, length: 5, accountId: "acc-me" }] }) }),
+      expect.objectContaining({ message: expect.objectContaining({ id: 9, image }) }),
     ]);
     expect(events).toContainEqual({ type: "chat_calls_seen", ids: [7, 9] });
     client.stop();

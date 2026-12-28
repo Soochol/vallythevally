@@ -30,13 +30,14 @@ interface StatusLineProps {
   readonly text: string | null;
   readonly testId?: string;
   readonly kind?: string;
+  readonly isPrivate?: boolean;
   readonly venueScope?: string;
   readonly children?: ReactNode;
 }
 
-export function MarketStatusLine({ tone, text, testId, kind, venueScope, children }: StatusLineProps) {
+export function MarketStatusLine({ tone, text, testId, kind, venueScope, isPrivate = false, children }: StatusLineProps) {
   return (
-    <div className="mw-status" role="status" data-testid={testId} data-tone={tone} data-kind={kind} data-venue-scope={venueScope}>
+    <div className="mw-status" role="status" data-testid={testId} data-tone={tone} data-kind={kind} data-venue-scope={venueScope} data-private={isPrivate ? "omit" : undefined}>
       <span className="mw-status-icon" aria-hidden="true"><StatusToneIcon tone={tone} /></span>
       {text !== null && <span className="mw-status-text">{text}</span>}
       {children}

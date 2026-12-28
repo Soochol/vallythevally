@@ -99,7 +99,7 @@ test("11~20행 가운데 매도 잔량이 있는 행은 상자가 가리지 않�
 test("표시 가격 하나에만 가격 숫자 앞에 점이 붙는다", () => {
   const html = render({ mark: { price: 71700, label: "평단가" } });
   expect(html.match(/ladder-mark/g)).toHaveLength(1);
-  expect(html).toContain('<span class="mw-px-num"><i class="mw-px-mark" data-testid="ladder-mark" title="평단가"></i>71,700</span>');
+  expect(html).toContain('<span class="mw-px-num"><i class="mw-px-mark" data-private="omit" data-testid="ladder-mark" title="평단가"></i>71,700</span>');
   expect(render({ mark: { price: 12345, label: "평단가" } })).not.toContain("ladder-mark");
 });
 

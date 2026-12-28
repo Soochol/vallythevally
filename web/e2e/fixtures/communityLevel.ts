@@ -151,6 +151,7 @@ export function materializeChatSeed(
       : {}),
     isMine: seed.isMine,
     body: seed.body,
+    image: seed.image ?? null,
     hidden: seed.hidden,
     createdAtMs: seed.createdAtMs,
     voteCount: seed.voteCount ?? 0,

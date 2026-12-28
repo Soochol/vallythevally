@@ -1,0 +1,60 @@
+.ui-popover.cap-layer { inset:0; width:100vw; max-width:none; height:100dvh; max-height:none; overflow:hidden; border-radius:0; background:transparent; box-shadow:none; cursor:pointer; touch-action:none; user-select:none; --cap-dim:rgba(8, 10, 14, 0.58); }
+.cap-layer[data-mode=area] { cursor:crosshair; --cap-dim:rgba(8, 10, 14, 0.38); }
+.cap-layer[data-taking] { cursor:progress; }
+.cap-hole { position:absolute; border-radius:var(--r-m); box-shadow:0 0 0 200vmax var(--cap-dim), 0 0 0 2px var(--accent); pointer-events:none; transition:left var(--dur) var(--ease), top var(--dur) var(--ease), width var(--dur) var(--ease), height var(--dur) var(--ease); animation:cap-dim var(--dur) var(--ease); }
+.cap-hole[data-drawn] { border-radius:0; transition:none; }
+.cap-hole[data-empty] { inset:0; border-radius:0; background:var(--cap-dim); box-shadow:none; transition:none; }
+@keyframes cap-dim { from { opacity:0; } }
+.cap-name { position:absolute; bottom:var(--s3); left:50%; display:flex; align-items:center; gap:var(--s2); height:34px; padding:0 var(--s4); border-radius:17px; background:var(--menu-drop-bg); box-shadow:var(--shadow-context); color:var(--text); font-size:var(--fs-b); font-weight:600; white-space:nowrap; transform:translateX(-50%); }
+.cap-name small { color:var(--text-2); font-size:var(--fs-s); font-weight:400; }
+.cap-line { position:absolute; background:var(--accent); opacity:0.7; pointer-events:none; }
+.cap-line[data-axis=x] { top:0; bottom:0; width:1px; }
+.cap-line[data-axis=y] { right:0; left:0; height:1px; }
+.cap-hint { position:absolute; padding:var(--s1) var(--s3); border-radius:14px; background:var(--menu-drop-bg); color:var(--text); font-size:var(--fs-s); white-space:nowrap; pointer-events:none; }
+.cap-bar { position:absolute; bottom:var(--s6); left:50%; display:flex; align-items:center; gap:var(--s1); padding:5px; border-radius:23px; background:var(--menu-drop-bg); backdrop-filter:blur(18px) saturate(1.3); box-shadow:var(--shadow-context); cursor:default; transform:translateX(-50%); }
+.cap-layer[data-taking] .cap-bar { visibility:hidden; }
+.cap-bar button { display:inline-flex; align-items:center; justify-content:center; gap:var(--s1); min-width:36px; height:36px; padding:0 var(--s3); border-radius:18px; color:var(--text); font-size:var(--fs-b); white-space:nowrap; }
+.cap-bar button:hover:not(:disabled) { background:var(--accent-soft); }
+.cap-bar button:disabled { color:var(--text-off); }
+.cap-modes { display:flex; border-radius:18px; background:var(--accent-soft); }
+.cap-bar button[aria-pressed=true], .cap-bar button[aria-pressed=true]:hover { background:var(--accent); color:var(--accent-ink); }
+.cap-flying { position:fixed; z-index:var(--z-dialog); border-radius:var(--r-m); box-shadow:var(--shadow-context); transform-origin:0 0; pointer-events:none; }
+
+.cap-card { display:flex; gap:var(--s3); margin-bottom:var(--s2); padding:var(--s2); border-radius:18px; }
+.cap-thumb { display:grid; flex:none; place-items:center; overflow:hidden; border-radius:12px; cursor:pointer; }
+.cap-picture { display:block; }
+.cap-info { display:flex; flex:1; flex-direction:column; justify-content:space-between; gap:var(--s1); min-width:0; }
+.cap-info-head { display:flex; align-items:center; }
+.cap-info-head b { flex:1; min-width:0; overflow:hidden; font-size:var(--fs-b); font-weight:500; text-overflow:ellipsis; white-space:nowrap; }
+.cap-chips { display:flex; flex-wrap:wrap; gap:var(--s1); }
+.cap-chip { height:26px; padding:0 var(--s2); border-radius:13px; color:var(--text-3); font-size:var(--fs-s); white-space:nowrap; }
+.cap-chip:hover:not(:disabled) { color:var(--text); }
+.cap-chip[aria-pressed=true] { background:var(--accent-soft); color:var(--text); }
+.cap-note { color:var(--text-3); font-size:var(--fs-s); line-height:1.5; word-break:keep-all; }
+.cap-drop { position:absolute; z-index:var(--z-pop); inset:var(--s2); display:grid; place-items:center; border-radius:16px; background:color-mix(in srgb, var(--accent) 12%, var(--overlay)); color:var(--text); font-size:var(--fs-l); font-weight:600; pointer-events:none; }
+
+.cap-editor { max-width:none; }
+.cap-editor-body { display:flex; flex-direction:column; gap:var(--s2); min-width:min(520px, 100vw); padding:var(--s2); }
+.cap-tools { display:flex; flex-wrap:wrap; align-items:center; gap:var(--s2); }
+.cap-tool-set, .cap-colors, .cap-ends { display:flex; align-items:center; gap:var(--s1); }
+.cap-ends { margin-left:auto; }
+.cap-tool { display:inline-flex; align-items:center; justify-content:center; gap:var(--s1); min-width:34px; height:34px; padding:0 var(--s3); border-radius:17px; color:var(--text); font-size:var(--fs-b); white-space:nowrap; }
+.cap-tool:hover:not(:disabled) { background:var(--accent-soft); }
+.cap-tool:disabled { color:var(--text-off); }
+.cap-tool[aria-pressed=true], .cap-tool[aria-pressed=true]:hover { background:var(--accent); color:var(--accent-ink); }
+.cap-colors button { display:grid; place-items:center; width:28px; height:28px; border-radius:50%; }
+.cap-colors i { width:16px; height:16px; border-radius:50%; }
+.cap-colors button[aria-pressed=true] { background:var(--accent-soft); }
+.cap-colors button[aria-pressed=true] i { width:20px; height:20px; }
+.cap-canvas { display:grid; place-items:center; padding:var(--s2); border-radius:16px; background:var(--accent-soft); }
+.cap-stage { position:relative; overflow:hidden; border-radius:var(--r-m); cursor:crosshair; touch-action:none; user-select:none; }
+.cap-crop { position:absolute; box-shadow:0 0 0 200vmax rgba(8, 10, 14, 0.5), 0 0 0 2px var(--accent); pointer-events:none; }
+.cap-tool-hint { margin:0; padding:0 var(--s2) var(--s1); color:var(--text-2); font-size:var(--fs-s); }
+
+@media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {
+  .cap-tool { min-width:var(--touch-min); height:var(--touch-min); }
+  .cap-tool-set .cap-tool span { display:none; }
+  .cap-colors button { width:var(--touch-min); height:var(--touch-min); }
+  .cap-chip { height:var(--touch-min); padding:0 var(--s3); border-radius:22px; }
+}
+@media (prefers-reduced-motion: reduce) { .cap-hole { transition:none; animation:none; } }

@@ -139,6 +139,10 @@ pub(super) async fn purge_expired_chat_in(connection: &mut SqliteConnection, cut
     .bind(cutoff_ms)
     .execute(&mut *connection)
     .await?;
+    sqlx::query("DELETE FROM community_images WHERE id IN (SELECT image_id FROM community_chat_messages WHERE created_at_ms <= $1 AND image_id IS NOT NULL)")
+        .bind(cutoff_ms)
+        .execute(&mut *connection)
+        .await?;
     sqlx::query("DELETE FROM community_chat_messages WHERE created_at_ms <= $1")
         .bind(cutoff_ms)
         .execute(&mut *connection)

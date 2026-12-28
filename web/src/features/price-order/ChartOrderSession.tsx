@@ -151,7 +151,7 @@ export function ChartOrderSession({ cellId, code, name, ctl, axisWidth, request,
         </PricePopover>
       )}
       {hasStatus && (
-        <div className="cpo-status phone:hidden" data-chart-control>
+        <div className="cpo-status phone:hidden" data-private="omit" data-chart-control>
           <OrderStatusBar {...statusBar} />
         </div>
       )}

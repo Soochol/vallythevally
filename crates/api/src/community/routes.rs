@@ -347,11 +347,11 @@ async fn send_chat(State(state): Shared, headers: HeaderMap, body: Bytes) -> Res
     let (_, session) = state.session(&headers).await?;
     let nickname = require_nickname(&session)?;
     let request: SendChatRequest = parse_body(&body)?;
-    let clean_body = validate_chat_body(&request.body).map_err(ApiError::invalid_request)?;
+    let clean_body = validate_chat_body(&request.body, request.image_id.is_some()).map_err(ApiError::invalid_request)?;
     let mentions = validate_mentions(&clean_body, &request.mentions).map_err(ApiError::invalid_request)?;
     let is_operator = state.roles().is_operator(session.account);
     let now_ms = state.clock.now_ms();
-    let outgoing = OutgoingChat { body: clean_body, mentions, reply_to_id: request.reply_to_id };
+    let outgoing = OutgoingChat { body: clean_body, mentions, reply_to_id: request.reply_to_id, image_id: request.image_id };
     let created = store::send_chat(&state.store, session.account, nickname, is_operator, outgoing, now_ms)
         .await
         .map_err(map_write_error)?;

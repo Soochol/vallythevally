@@ -43,19 +43,19 @@ export const HoldingSummary = memo(function HoldingSummary({ holding, sellOrdere
         </span>
       ) : (
         <>
-          <FigureButton label="수량" data-testid="summary-quantity" className="od-held" disabled={view.kind === "then" || fill === null} title={cells.purchaseTitle ?? cells.statusTitle} data-hover-tooltip={cells.purchaseTitle !== undefined ? "" : undefined} onClick={() => view.kind !== "then" && fill && onFill(fill)}>
+          <FigureButton label="수량" data-private="" data-testid="summary-quantity" className="od-held" disabled={view.kind === "then" || fill === null} title={cells.purchaseTitle ?? cells.statusTitle} data-hover-tooltip={cells.purchaseTitle !== undefined ? "" : undefined} onClick={() => view.kind !== "then" && fill && onFill(fill)}>
             {cells.quantity}
           </FigureButton>
-          <Figure label="평단" className="od-average" data-testid="summary-average" title={cells.statusTitle}>
+          <Figure label="평단" className="od-average" data-private="" data-testid="summary-average" title={cells.statusTitle}>
             {cells.average}
           </Figure>
-          <FigureButton className="od-profit" data-testid="summary-profit" tone={cells.tone} title={cells.statusTitle} onClick={onUnit}>
+          <FigureButton className="od-profit" data-private="" data-testid="summary-profit" tone={cells.tone} title={cells.statusTitle} onClick={onUnit}>
             <span className="od-profit-value" data-alt={cells.profit.alternate} title={cells.profit.current}><span>{cells.profit.current}</span></span>
           </FigureButton>
         </>
       )}
       {view.kind === "then" && view.fills !== null && (
-        <span className="win-figure od-then-fills" data-testid="summary-then-fills" title={fillSummaryTitle(view.fills)}>
+        <span className="win-figure od-then-fills" data-private="" data-testid="summary-then-fills" title={fillSummaryTitle(view.fills)}>
           <span className="win-figure-label">체결</span>
           {view.fills.buy.count > 0 && (
             <b className="win-figure-value" data-tone="up" data-testid="summary-then-fills-buy">
@@ -110,6 +110,7 @@ export const BuyableChip = memo(function BuyableChip({ account, accountText, bal
       <TextButton
         ref={opener}
         className="od-buyable-chip"
+        data-private=""
         data-testid="summary-buyable"
         data-funding={shownFunding ?? undefined}
         data-unpaid={orderable !== null && orderable.unpaid > 0 ? orderable.unpaid : undefined}

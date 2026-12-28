@@ -1,8 +1,11 @@
 import {
+  type ClipboardEvent,
   type FormEvent,
   type KeyboardEvent,
   type Ref,
   type RefObject,
+  lazy,
+  Suspense,
   useId,
   useImperativeHandle,
   useLayoutEffect,
@@ -10,10 +13,16 @@ import {
   useRef,
   useState,
 } from "react";
-import { type ChatMessageItem, sendChatMessage } from "../../api/community";
+import { type ChatMessageItem, sendChatMessage, uploadCommunityImage } from "../../api/community";
 import { ApiRequestError } from "../../api/http";
-import { CloseIcon } from "../../ui/icons";
+import { CloseIcon, Icon } from "../../ui/icons";
 import { useLayerEscape } from "../../ui/Popover";
+import type { Box } from "../capture/box";
+import { CaptureButton } from "../capture/CaptureButton";
+import { type ChatPicture, encodePicture, fileOf, pictureOfFile } from "../capture/chatPicture";
+import { tuckChat } from "../capture/landPicture";
+import { PictureCard } from "../capture/PictureCard";
+import { useFileDrop } from "../capture/useFileDrop";
 import {
   activeCallQuery,
   calledPeople,
@@ -29,9 +38,26 @@ import type { ChatSpeaker } from "./chatModel";
 import { NicknameDialog, useResolvedNickname } from "./NicknameDialog";
 import { stripDollarPrefix } from "./SymbolChip";
 
+const PictureEditor = lazy(() => import("../capture/PictureEditor").then((module) => ({ default: module.PictureEditor })));
+
 const CHAT_MAX_LENGTH = 300;
 const CHAT_COOLDOWN_MS = 3000;
 const NEWEST_SPEAKER = { query: "", index: 0 };
+
+interface AttachedPicture {
+  readonly picture: ChatPicture;
+  readonly from: Box | null;
+}
+
+interface EditedPicture {
+  readonly picture: ChatPicture;
+  readonly grabbed: boolean;
+}
+
+const withSymbol = (body: string, picture: ChatPicture | null): string =>
+  picture === null || !picture.tagsSymbol || picture.symbolToken === null || body.split(/\s/).includes(picture.symbolToken)
+    ? body
+    : `${body} ${picture.symbolToken}`.trim();
 
 export interface ChatComposerHandle {
   call(accountId: string, name: string): void;
@@ -39,6 +65,7 @@ export interface ChatComposerHandle {
 
 export interface ChatComposerProps {
   readonly ref?: Ref<ChatComposerHandle>;
+  readonly surface: "desktop" | "phone";
   readonly signedIn: boolean;
   readonly replyTarget: ChatMessageItem | null;
   readonly speakers: readonly ChatSpeaker[];
@@ -49,6 +76,7 @@ export interface ChatComposerProps {
 
 export function ChatComposer({
   ref,
+  surface,
   signedIn,
   replyTarget,
   speakers,
@@ -66,6 +94,10 @@ export function ChatComposer({
   const [error, setError] = useState<string | null>(null);
   const [lastSentAt, setLastSentAt] = useState(0);
   const [nickDialogOpen, setNickDialogOpen] = useState(false);
+  const [attached, setAttached] = useState<AttachedPicture | null>(null);
+  const [edited, setEdited] = useState<EditedPicture | null>(null);
+  const sendRef = useRef<HTMLDivElement>(null);
+  const uploaded = useRef<{ readonly picture: ChatPicture; readonly id: string } | null>(null);
   const pendingSend = useRef(false);
   const pendingCaret = useRef<number | null>(null);
   const listId = useId();
@@ -111,9 +143,41 @@ export function ChatComposer({
     if (callQuery !== null) call(speaker.accountId, speaker.name, callQuery.from, callQuery.to);
   };
 
+  const attach = (picture: ChatPicture, from: Box | null) => {
+    setAttached({ picture, from });
+    setError(null);
+    inputRef.current?.focus({ preventScroll: true });
+  };
+
+  const attachFile = async (file: File) => {
+    if (sending) return;
+    try {
+      attach(await pictureOfFile(file), null);
+    } catch {
+      setError("그림을 읽지 못했습니다. PNG, JPEG, WEBP 그림을 넣어 주세요");
+    }
+  };
+
+  const dropping = useFileDrop(sendRef, signedIn && edited === null, (file) => void attachFile(file));
+
+  const closeEditor = () => {
+    if (edited?.grabbed) tuckChat(sendRef.current, false);
+    setEdited(null);
+  };
+
+  const uploadPicture = async (picture: ChatPicture): Promise<string> => {
+    if (uploaded.current?.picture === picture) return uploaded.current.id;
+    const { id } = await uploadCommunityImage(await encodePicture(picture));
+    uploaded.current = { picture, id };
+    return id;
+  };
+
   const performSend = async () => {
-    const { body, mentions } = draftToWire(draft);
-    if (!body || sending) return;
+    const wire = draftToWire(draft);
+    const picture = attached?.picture ?? null;
+    const body = withSymbol(wire.body, picture);
+    const { mentions } = wire;
+    if ((!body && picture === null) || sending) return;
     if ([...body].length > CHAT_MAX_LENGTH) {
       setError(`채팅은 ${CHAT_MAX_LENGTH}자 이내로 입력해 주세요`);
       return;
@@ -132,7 +196,10 @@ export function ChatComposer({
     setError(null);
     const targetReplyId = replyTarget?.id ?? null;
     try {
-      const res = await sendChatMessage(body, targetReplyId, mentions);
+      const imageId = picture === null ? null : await uploadPicture(picture);
+      const res = await sendChatMessage(body, targetReplyId, mentions, imageId);
+      uploaded.current = null;
+      setAttached(null);
       setLastSentAt(Date.now());
       dispatch({ type: "clear" });
       setDismissedAt(null);
@@ -158,7 +225,7 @@ export function ChatComposer({
       setError("로그인이 필요합니다");
       return;
     }
-    if (!draft.text.trim()) return;
+    if (nothingToSend) return;
     if (nickname === null) {
       pendingSend.current = true;
       setNickDialogOpen(true);
@@ -183,9 +250,19 @@ export function ChatComposer({
     }
   };
 
+  const handlePaste = (event: ClipboardEvent<HTMLInputElement>) => {
+    const file = fileOf(event.clipboardData);
+    if (file === null) return;
+    event.preventDefault();
+    void attachFile(file);
+  };
+
+  const nothingToSend = draft.text.trim() === "" && attached === null;
+
   return (
     <>
-      <div className="ch-send">
+      {dropping && <div className="cap-drop">여기에 놓으세요</div>}
+      <div ref={sendRef} className="ch-send">
         {listOpen && (
           <ChatMentionList
             id={listId}
@@ -198,7 +275,7 @@ export function ChatComposer({
         {replyTarget !== null && (
           <div className="ch-re" data-testid="chat-reply-preview">
             <span className="ch-re-text">
-              {replyTarget.authorName} 님에게 답장 · {stripDollarPrefix(replyTarget.body)}
+              {replyTarget.authorName} 님에게 답장 · {stripDollarPrefix(replyTarget.body) || "그림"}
             </span>
             <button
               type="button"
@@ -210,7 +287,25 @@ export function ChatComposer({
             </button>
           </div>
         )}
+        {attached !== null && (
+          <PictureCard
+            picture={attached.picture}
+            from={attached.from}
+            busy={sending}
+            onChange={(picture) => setAttached({ ...attached, picture })}
+            onEdit={() => setEdited({ picture: attached.picture, grabbed: false })}
+            onRemove={() => setAttached(null)}
+          />
+        )}
         <form className="ch-send-form" onSubmit={handleSubmit}>
+          <CaptureButton
+            surface={surface}
+            disabled={!signedIn || sending}
+            onTake={attach}
+            onGrab={(picture) => setEdited({ picture, grabbed: true })}
+            onFile={(file) => void attachFile(file)}
+            onFail={setError}
+          />
           <input
             ref={inputRef}
             type="text"
@@ -229,6 +324,7 @@ export function ChatComposer({
             onBlur={() => setFocused(false)}
             onSelect={(event) => setCaret(event.currentTarget.selectionStart ?? 0)}
             onKeyDown={handleKeyDown}
+            onPaste={handlePaste}
             onChange={(event) => {
               const text = event.target.value;
               const at = event.target.selectionStart ?? text.length;
@@ -242,9 +338,10 @@ export function ChatComposer({
           <button
             type="submit"
             className="ch-send-btn"
-            disabled={!signedIn || sending || draft.text.trim() === ""}
+            aria-label="전송"
+            disabled={!signedIn || sending || nothingToSend}
           >
-            전송
+            {surface === "phone" ? "전송" : <Icon size={16} strokeWidth={2} path="M12 19V5M6 11l6-6 6 6" />}
           </button>
         </form>
         {error !== null && (
@@ -253,6 +350,20 @@ export function ChatComposer({
           </p>
         )}
       </div>
+
+      {edited !== null && (
+        <Suspense fallback={null}>
+          <PictureEditor
+            picture={edited.picture}
+            startWithCrop={edited.grabbed}
+            onClose={closeEditor}
+            onDone={(picture) => {
+              attach(picture, null);
+              setEdited(null);
+            }}
+          />
+        </Suspense>
+      )}
 
       <NicknameDialog
         open={nickDialogOpen}
