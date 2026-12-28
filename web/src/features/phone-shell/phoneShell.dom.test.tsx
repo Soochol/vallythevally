@@ -644,7 +644,7 @@ describe("PhoneShell 사이트 헤더 · 아래 다섯 칸 · 구독 수 상한"
     expect(within(header).getByTestId("phone-header-title").textContent).toBe("내 것");
   });
 
-  it("관심종목 편집 탭은 다른 화면으로 떠나거나 스크리너를 열면 목록 탭으로 돌아간다", async () => {
+  it("관심종목 편집 탭은 다른 화면으로 떠나거나 조건검색을 열면 목록 탭으로 돌아간다", async () => {
     const WatchScreen = () => <div>관심 본문</div>;
     const RankScreen = () => <div>순위 본문</div>;
 

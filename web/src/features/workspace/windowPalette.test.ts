@@ -38,6 +38,10 @@ describe("windowPalette", () => {
     ]);
   });
 
+  test.each(["조건검색", "스크리너"])("조건검색 창을 %s(으)로 찾는다", (query) => {
+    expect(filterWindowKindGroups(query).flatMap((group) => group.kinds)).toEqual(["screener"]);
+  });
+
   test("별칭 검색으로 일별 투자자 창을 찾는다", () => {
     expect(filterWindowKindGroups("수급")).toEqual([
       { family: "flow", label: "수급", kinds: ["investors"] },

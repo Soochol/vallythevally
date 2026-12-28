@@ -264,7 +264,7 @@ test.describe("떠 있는 창 머리", () => {
     await menu(page).getByRole("menuitem", { name: /^띄우기/ }).click();
     await saveLayout(page);
     await pollSaved(() => savedFloats(scenario)).toEqual(["screener"]);
-    await page.getByRole("button", { name: "스크리너 붙이기" }).click();
+    await page.getByRole("button", { name: "조건검색 붙이기" }).click();
     await saveLayout(page);
     await pollSaved(() => savedFloats(scenario)).toEqual([]);
     expect(savedGroups(scenario)).toEqual({ g1: ["cell-0", "cell-1", "cell-2"], g2: ["watchlist", "screener"] });
@@ -466,7 +466,7 @@ test.describe("떠 있는 창 머리", () => {
     await saveLayout(page);
     await pollSaved(() => savedFloatTabs(scenario)).toEqual([["cell-1", "screener"], ["cell-3"]]);
 
-    await page.getByRole("button", { name: "스크리너 붙이기" }).click();
+    await page.getByRole("button", { name: "조건검색 붙이기" }).click();
     await saveLayout(page);
     await pollSaved(() => savedFloatTabs(scenario)).toEqual([["cell-3"]]);
     expect(savedGroups(scenario)).toEqual({ g1: ["cell-0", "cell-1"], g2: ["watchlist", "screener"] });

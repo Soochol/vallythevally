@@ -15,7 +15,7 @@ const PHONE_SCREEN_LABELS: Readonly<Record<string, string>> = {
   watch: "관심종목",
   find: "종목 찾기",
   rank: "순위",
-  screener: "스크리너",
+  screener: "조건검색",
   flow: "수급",
   me: "내 정보",
   stock: "종목",

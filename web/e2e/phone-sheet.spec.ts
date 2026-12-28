@@ -126,8 +126,8 @@ test.describe("휴대폰 세로 시트와 키보드", () => {
     });
     await page.goto("/");
     await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
-    await openPhonePlace(page, "스크리너");
-    await phoneChoice(page, "스크리너 보기").getByRole("radio", { name: "조건", exact: true }).click();
+    await openPhonePlace(page, "조건검색");
+    await phoneChoice(page, "조건검색 보기").getByRole("radio", { name: "조건", exact: true }).click();
     await page.getByTestId("phone-screener-name-btn").click();
 
     const metaSheet = page.getByTestId("phone-screener-meta-sheet");
@@ -170,8 +170,8 @@ test.describe("휴대폰 세로 시트와 키보드", () => {
     await page.keyboard.press("Escape");
 
     await page.goto("/?screen=rank");
-    await openPhonePlace(page, "스크리너");
-    await phoneChoice(page, "스크리너 보기").getByRole("radio", { name: "조건", exact: true }).click();
+    await openPhonePlace(page, "조건검색");
+    await phoneChoice(page, "조건검색 보기").getByRole("radio", { name: "조건", exact: true }).click();
     await page.getByTestId("phone-screener-cond-item").first().click();
     const condSheet = page.getByTestId("phone-screener-cond-sheet");
     await expect(condSheet).toBeVisible();

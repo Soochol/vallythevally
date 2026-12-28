@@ -46,7 +46,7 @@ test("키 없음: 차트 칸 카드의 단추가 키움 연결 내용을 열고 
   await expect(dialog(page).getByRole("tabpanel")).toContainText("키움 키가 없습니다");
 });
 
-test("연결 안 함: 관심종목은 보이고 가격은 —, 검색은 연결 안내, 스크리너 업데이트는 꺼진다", async ({ page, scenario, screener }) => {
+test("연결 안 함: 관심종목은 보이고 가격은 —, 검색은 연결 안내, 조건검색 업데이트는 꺼진다", async ({ page, scenario, screener }) => {
   beforeConnect(scenario, disconnected);
   refuseNamesBeforeConnect(scenario);
   const lists = scenario.documents.watchlists();

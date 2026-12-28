@@ -112,7 +112,7 @@ export function ScreenerColumnPicker({ conditions, hidden = NO_HIDDEN, minute = 
         data-chart-control
         className={`icon-btn flex-none phone:h-11 phone:w-11 ${open || customized ? "text-text" : ""}`}
         title="보일 열 고르기"
-        aria-label="스크리너 열 설정"
+        aria-label="조건검색 열 설정"
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen((was) => !was)}
@@ -124,7 +124,7 @@ export function ScreenerColumnPicker({ conditions, hidden = NO_HIDDEN, minute = 
           anchor={trigger}
           placement="bottom"
           role="dialog"
-          aria-label="스크리너 열 설정"
+          aria-label="조건검색 열 설정"
           solid
           settings
           onClose={() => setOpen(false)}
@@ -144,7 +144,7 @@ export function ScreenerColumnPicker({ conditions, hidden = NO_HIDDEN, minute = 
             }}
           >
             <PopGroup label="열">
-              <ul className="pop-toggles" aria-label="스크리너 추가 열">
+              <ul className="pop-toggles" aria-label="조건검색 추가 열">
                 {choices.map((column) => {
                   const isAuto = auto.has(column);
                   const checked = active.includes(column);

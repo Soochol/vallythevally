@@ -180,10 +180,10 @@ test.describe("자료가 있는 저장소", () => {
     if (process.env.VALLY_E2E_SCREENSHOTS === "1") await page.screenshot({ path: info.outputPath("editor-closed-with-results.png") });
     await editButton(page).click();
     await expect(editorWindow(page)).toBeVisible();
-    const columns = panel(page).getByRole("button", { name: "스크리너 열 설정" });
+    const columns = panel(page).getByRole("button", { name: "조건검색 열 설정" });
     await columns.click();
     await expect(editorWindow(page)).toHaveCount(0);
-    await expect(page.getByRole("dialog", { name: "스크리너 열 설정" })).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "조건검색 열 설정" })).toBeVisible();
   });
 });
 

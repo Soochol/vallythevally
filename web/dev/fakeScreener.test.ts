@@ -28,7 +28,7 @@ test.each([
   expect(kept).toHaveLength(everyone.length - 1);
 });
 
-test("가짜 스크리너가 미시 조건 3종과 결합 조건을 200으로 실행한다", () => {
+test("가짜 조건검색이 미시 조건 3종과 결합 조건을 200으로 실행한다", () => {
   const screener = createScreener("ready", () => now);
   const cases = [
     [{ kind: "program_net_buy", days: 5, minMillionWon: 1000, maxMillionWon: null }],

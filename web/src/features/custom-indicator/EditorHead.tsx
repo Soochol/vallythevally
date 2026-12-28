@@ -35,7 +35,7 @@ function useCopiedCode(source: string): { readonly said: string | null; copy(): 
 }
 
 function removalHint(conditions: number): string {
-  return conditions === 0 ? "내 지표에서 없앱니다" : `스크리너 조건 ${conditions}개가 이 지표를 씁니다`;
+  return conditions === 0 ? "내 지표에서 없앱니다" : `조건검색 조건 ${conditions}개가 이 지표를 씁니다`;
 }
 
 export function EditorHead(props: EditorHeadProps) {

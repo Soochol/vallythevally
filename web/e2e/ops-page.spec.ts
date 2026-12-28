@@ -88,7 +88,7 @@ test("운영자는 레일에서 운영 페이지를 열어 다섯 탭을 왼쪽 
   await expect(main).toContainText("25.5");
   await topic(page, "읽기").click();
   await expect(main).toContainText("시세 원천 조회 거절");
-  await expect(main).toContainText("스크리너 사본 세대");
+  await expect(main).toContainText("조건검색 사본 세대");
   await topic(page, "AI 보조").click();
   await expect(main.getByRole("table", { name: "AI 보조" })).toContainText("$0.1250");
   await assertNoForbiddenCopy(page, main);

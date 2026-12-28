@@ -17,7 +17,7 @@ test.use({ viewport: PHONE });
 const screenOf = (id: string, name: string): Screen => ({ id, name, markets: [], exclude: [], conditions: [] });
 const stored = async (scenario: Scenario): Promise<Screens> => scenario.documents.screens();
 const headerTitle = (page: Page) => page.getByTestId("phone-header-title");
-const bottomTabs = (page: Page) => phoneChoice(page, "스크리너 보기");
+const bottomTabs = (page: Page) => phoneChoice(page, "조건검색 보기");
 const phoneRows = (page: Page) => results(page).locator("button.phone-stock-row[data-row]");
 const unavailable = JSON.stringify({ error: { code: "unavailable", message: "시험용 저장 실패" } });
 
@@ -27,7 +27,7 @@ async function store(scenario: Scenario, screens: Screen[]) {
 }
 
 async function openPhone(page: Page) {
-  await openPhonePlace(page, "스크리너");
+  await openPhonePlace(page, "조건검색");
   await expect(panel(page)).toBeVisible();
   await expect(bottomTabs(page)).toBeVisible();
 }
@@ -74,7 +74,7 @@ function countPuts(page: Page) {
   return puts;
 }
 
-test("휴대폰 스크리너 결과 위에 조건 한 줄이 보이고 내 조건식·조건 보기로 전환한다", async ({ scenario, page }) => {
+test("휴대폰 조건검색 결과 위에 조건 한 줄이 보이고 내 조건식·조건 보기로 전환한다", async ({ scenario, page }) => {
   const mixed: Screen = {
     id: "m",
     name: "요약 식",
@@ -259,7 +259,7 @@ test("휴대폰 결과 줄은 공용 종목 줄(52px 이상)이고 누르면 종
   await expect(panel(page)).toBeHidden();
 });
 
-test("긴 스크리너 결과는 폰에서 30줄 안쪽으로만 그리고 PC 스크리너 표는 바뀌지 않는다", async ({ scenario, screener, page }) => {
+test("긴 조건검색 결과는 폰에서 30줄 안쪽으로만 그리고 PC 조건검색 표는 바뀌지 않는다", async ({ scenario, screener, page }) => {
   const base = allResult();
   const manyRows = Array.from({ length: 60 }, (_, index) => ({
     symbol: String(200_000 + index),
@@ -371,7 +371,7 @@ test("휴대폰에서 조건 하나만 골라 고치는 동안 맞는 종목 수
   await expect(phoneRows(page).first()).toContainText("2위");
 });
 
-test("종목 한 장이 덮는 동안 스크리너 주기 조회가 없고 닫으면 다시 잇는다", async ({ scenario, screener, page }) => {
+test("종목 한 장이 덮는 동안 조건검색 주기 조회가 없고 닫으면 다시 잇는다", async ({ scenario, screener, page }) => {
   const start = Date.parse("2026-11-09T10:00:00+09:00");
   await page.clock.install({ time: start });
   screener.showStatus(readyStatus());

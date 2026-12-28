@@ -365,7 +365,7 @@ const addWindow = (name: string) => async (page: Page) => {
 
 const MEMBER_ACTIONS: readonly (readonly [string, (page: Page) => Promise<void>])[] = [
   ["관심종목 창", addWindow("관심종목")],
-  ["스크리너 창", addWindow("스크리너")],
+  ["조건검색 창", addWindow("조건검색")],
   ["호가주문 창", addWindow("호가주문")],
   ["일반주문 창", addWindow("일반주문")],
   ["레이아웃 펼쳐 보기", (page) => page.getByRole("button", { name: /^레이아웃:/ }).click()],

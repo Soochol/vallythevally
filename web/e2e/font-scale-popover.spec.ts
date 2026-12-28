@@ -131,7 +131,7 @@ test("1440×900 촘촘 작업 영역의 보이는 모든 DOM 글자가 12px 이�
   await page.goto("/chart?symbol=005930");
   await chartReady(page);
   await expect(page.getByRole("complementary", { name: "관심종목" }).locator("li[data-code]").first()).toBeVisible();
-  await expect(page.locator("aside[aria-label='스크리너'] tbody tr[data-code]").first()).toBeVisible();
+  await expect(page.locator("aside[aria-label='조건검색'] tbody tr[data-code]").first()).toBeVisible();
   await expect(page.getByTestId("book-window")).toContainText("70,000");
   await expect(page.getByTestId("trades-window")).toContainText("10:00:59");
 

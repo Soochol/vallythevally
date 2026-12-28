@@ -23,16 +23,16 @@ async function toastAfter(outcome: RunOutcome) {
 
 beforeEach(() => useSelectionStore.setState({ toast: null }));
 
-test("스크리너 실행 명령은 실행 결과마다 알맞은 안내를 띄우고, 실행했거나 실행 중이면 띄우지 않는다", async () => {
+test("조건검색 실행 명령은 실행 결과마다 알맞은 안내를 띄우고, 실행했거나 실행 중이면 띄우지 않는다", async () => {
   expect(await toastAfter({ kind: "invalid" })).toBe("조건식의 잘못된 값을 고쳐 주세요");
   expect(await toastAfter({ kind: "none" })).toBe("조건식을 먼저 만들어 주세요");
-  expect(await toastAfter({ kind: "blocked" })).toBe("자료 상태를 확인한 뒤 스크리너를 실행해 주세요");
+  expect(await toastAfter({ kind: "blocked" })).toBe("자료 상태를 확인한 뒤 조건검색을 실행해 주세요");
   expect(await toastAfter({ kind: "failed", message: "목록 읽기 실패" })).toBe("목록 읽기 실패");
   expect(await toastAfter({ kind: "busy" })).toBeNull();
   expect(await toastAfter({ kind: "ran" })).toBeNull();
 });
 
-test("스크리너 실행 명령은 폰 표면에서 PC 레이아웃을 바꾸지 않고 폰 스크리너를 연다", async () => {
+test("조건검색 실행 명령은 폰 표면에서 PC 레이아웃을 바꾸지 않고 폰 조건검색을 연다", async () => {
   useLayoutStore.getState().load(structuredClone(DEFAULT_LAYOUT));
   const beforeWindows = structuredClone(useLayoutStore.getState().layout.windows);
   const openScreener = vi.fn();

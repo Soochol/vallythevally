@@ -107,7 +107,7 @@ test("보통 폭(약 520px) 과거 탭: 라벨 정리·직접 고르기·매칭�
   await expect(todayMenu.getByRole("menuitem", { name: "기간 직접 고르기…", exact: true })).toHaveCount(0);
   await page.keyboard.press("Escape");
 
-  const modeGroup = page.getByRole("radiogroup", { name: "스크리너 기준" });
+  const modeGroup = page.getByRole("radiogroup", { name: "조건검색 기준" });
   await expect(modeGroup.getByRole("radio", { name: "오늘" })).toHaveAttribute("aria-checked", "true");
   await expect(panel(page).locator('[data-slot="period"]')).toHaveCount(0);
 
@@ -208,7 +208,7 @@ test("보통 폭(약 520px) 과거 탭: 라벨 정리·직접 고르기·매칭�
   });
 });
 
-test("좁은 스크리너 창(약 360px)에서도 6개월·1년·2년과 검색이 바로 보이고 최근 관측일 기준으로 고른다", async ({ scenario, screener, page }) => {
+test("좁은 조건검색 창(약 360px)에서도 6개월·1년·2년과 검색이 바로 보이고 최근 관측일 기준으로 고른다", async ({ scenario, screener, page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   seedLayout(scenario, 0.74);
   scenario.documents.saveScreens({ screens: [DAILY_SCREEN], revision: 1 });
@@ -219,7 +219,7 @@ test("좁은 스크리너 창(약 360px)에서도 6개월·1년·2년과 검색�
   await openScreener(page);
   await expect(screenChooser(page)).toContainText("일봉 돌파");
 
-  await page.getByRole("radiogroup", { name: "스크리너 기준" }).getByRole("radio", { name: "과거" }).click();
+  await page.getByRole("radiogroup", { name: "조건검색 기준" }).getByRole("radio", { name: "과거" }).click();
   const periodBar = panel(page).locator('[data-slot="period"]');
   await expect(periodBar).toBeVisible();
   const width = await periodBar.evaluate((el) => Math.round(el.getBoundingClientRect().width));
@@ -281,7 +281,7 @@ test("잘린 결과는 목록 맨 끝에 건수 안내를 보이고 잘리지 �
   await openScreener(page);
   await expect(screenChooser(page)).toContainText("일봉 돌파");
 
-  await page.getByRole("radiogroup", { name: "스크리너 기준" }).getByRole("radio", { name: "과거" }).click();
+  await page.getByRole("radiogroup", { name: "조건검색 기준" }).getByRole("radio", { name: "과거" }).click();
   const searchBtn = panel(page).locator('[data-slot="period"]').getByRole("button", { name: "검색", exact: true });
   await searchBtn.click();
   await pollSaved(() => screener.historyRequests().length).toBe(1);
@@ -314,7 +314,7 @@ test("과거 결과 행 클릭 시 일봉 차트는 실시간을 유지하며 �
   await openScreener(page);
   await expect(screenChooser(page)).toContainText("일봉 돌파");
 
-  await page.getByRole("radiogroup", { name: "스크리너 기준" }).getByRole("radio", { name: "과거" }).click();
+  await page.getByRole("radiogroup", { name: "조건검색 기준" }).getByRole("radio", { name: "과거" }).click();
   await panel(page).locator('[data-slot="period"]').getByRole("button", { name: "검색", exact: true }).click();
   const pastResults = panel(page).getByRole("region", { name: "과거 결과" });
   const firstRow = pastResults.locator('tr[data-row-key="110010@2026-10-14"]');
@@ -360,7 +360,7 @@ test("과거 불가 조건·시가총액 근사 안내와 거래량 기준봉 �
   await openScreener(page);
   await expect(screenChooser(page)).toContainText("과거 차단 조건");
 
-  await page.getByRole("radiogroup", { name: "스크리너 기준" }).getByRole("radio", { name: "과거" }).click();
+  await page.getByRole("radiogroup", { name: "조건검색 기준" }).getByRole("radio", { name: "과거" }).click();
   const alertBand = panel(page).getByRole("alert", { name: "과거 실행 불가" });
   await expect(alertBand).toBeVisible();
   await expect(alertBand).not.toContainText("오늘 지정 상태라");
@@ -442,7 +442,7 @@ test("상태 제외가 있는 일봉 조건식은 과거 실행이 열려 있고
   await openScreener(page);
   await expect(screenChooser(page)).toContainText("상태 제외 일봉");
 
-  await page.getByRole("radiogroup", { name: "스크리너 기준" }).getByRole("radio", { name: "과거" }).click();
+  await page.getByRole("radiogroup", { name: "조건검색 기준" }).getByRole("radio", { name: "과거" }).click();
   await expect(panel(page).getByRole("alert", { name: "과거 실행 불가" })).toHaveCount(0);
 
   const searchBtn = panel(page).locator('[data-slot="period"]').getByRole("button", { name: "검색", exact: true });
@@ -468,7 +468,7 @@ test("과거 모드에서 주봉·월봉 조건식은 편집기 불가 배지 �
   await openScreener(page);
   await expect(screenChooser(page)).toContainText("주봉·월봉 신고가");
 
-  await page.getByRole("radiogroup", { name: "스크리너 기준" }).getByRole("radio", { name: "과거" }).click();
+  await page.getByRole("radiogroup", { name: "조건검색 기준" }).getByRole("radio", { name: "과거" }).click();
   await expect(panel(page).getByRole("alert", { name: "과거 실행 불가" })).toHaveCount(0);
 
   await editButton(page).click();

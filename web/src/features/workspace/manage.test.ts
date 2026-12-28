@@ -51,9 +51,9 @@ test("활성 칸의 차트 창을 닫으면 남은 차트 창 가운데 창 목�
 });
 
 test("닫기 알림의 되돌리기는 창을 돌리고, 알림 뒤 다른 배치 변경이 있으면 쓸 수 없다", () => {
-  expect(closeWindow(windowId("screener"), "스크리너")).toBe(true);
+  expect(closeWindow(windowId("screener"), "조건검색")).toBe(true);
   const toast = useSelectionStore.getState().toast!;
-  expect(toast.text).toBe("스크리너 창을 닫았습니다");
+  expect(toast.text).toBe("조건검색 창을 닫았습니다");
   expect(toast.undo!.available()).toBe(true);
   toast.undo!.run();
   expect(layout().windows.some((w) => w.id === "screener")).toBe(true);

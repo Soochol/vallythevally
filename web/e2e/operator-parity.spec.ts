@@ -159,7 +159,7 @@ test("고래 창: 허브 스냅샷 수신 시 행과 감시 종목 수를 표시
   }
 });
 
-test("스크리너: 저장 조건식 실행 시 결과 행이 표시되고 금지어가 없다", async ({ page, scenario }) => {
+test("조건검색: 저장 조건식 실행 시 결과 행이 표시되고 금지어가 없다", async ({ page, scenario }) => {
   setupPublicOpsSession(scenario, { roles: ["operator", "catalog_editor"] });
   scenario.documents.saveScreens({ revision: 1, screens: [OPERATOR_SAMPLE_SCREEN] });
   const expectedResult = highResult();

@@ -99,7 +99,7 @@ beforeEach(() => {
 
 resetDomAfterEach();
 
-test("한투 연결이 실패해도 키움이 feedBroker이면 시장 종합·순위 창·스크리너 갱신이 막히지 않는다", async () => {
+test("한투 연결이 실패해도 키움이 feedBroker이면 시장 종합·순위 창·조건검색 갱신이 막히지 않는다", async () => {
   useKiwoomLinkStore.getState().receiveSourceSnapshot(KIS_FAILED_KIWOOM_RECEIVES, 0);
   useLayoutStore.setState((s) => ({
     ...s,
@@ -142,7 +142,7 @@ test("한투 연결이 실패해도 키움이 feedBroker이면 시장 종합·�
   marketView.client.clear();
 });
 
-test("한투 연결이 실패했고 feedBroker도 없으면 시장 종합·순위 창·스크리너가 연결 전 안내로 막힌다", async () => {
+test("한투 연결이 실패했고 feedBroker도 없으면 시장 종합·순위 창·조건검색이 연결 전 안내로 막힌다", async () => {
   useKiwoomLinkStore.getState().receiveSourceSnapshot(KIS_FAILED_NOBODY_RECEIVES, 0);
   useLayoutStore.setState((s) => ({
     ...s,

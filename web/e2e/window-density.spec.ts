@@ -467,7 +467,7 @@ test("거래원·지수 당일 창에서 포인터 이동 프레임 동안 대�
   expect(await readCount()).toBe(0);
 });
 
-test("SecretField 여백(F1)·스크리너/관심종목 열 정렬(F3·F6)을 유지한다", async ({ page, scenario }) => {
+test("SecretField 여백(F1)·조건검색/관심종목 열 정렬(F3·F6)을 유지한다", async ({ page, scenario }) => {
   scenario.live.kiwoomLink = NO_KEY;
   registerTrades(scenario);
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/order-book`, { body: snapshot(BASE) });
@@ -514,7 +514,7 @@ test("SecretField 여백(F1)·스크리너/관심종목 열 정렬(F3·F6)을 �
   await expect(dlg).toHaveCount(0);
 
   await activateWindowById(page, "screener");
-  const scrAside = page.locator("aside[aria-label='스크리너']");
+  const scrAside = page.locator("aside[aria-label='조건검색']");
   await expect(scrAside).toBeVisible();
   await expect(scrAside.locator("tbody tr[data-code]").first()).toBeVisible();
   await scrAside.evaluate((el) => { el.style.flex = "none"; el.style.width = "480px"; });

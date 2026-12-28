@@ -218,8 +218,8 @@ async function openMatrixScreen(page: Page, scenario: Scenario, screen: MatrixSc
     case "screener":
       seedScreenerSample(scenario);
       await page.goto("/");
-      await openPhonePlace(page, "스크리너");
-      await expect(page.locator("aside[aria-label='스크리너']")).toBeVisible();
+      await openPhonePlace(page, "조건검색");
+      await expect(page.locator("aside[aria-label='조건검색']")).toBeVisible();
       await expect(page.locator("button.phone-stock-row[data-row]").first()).toBeVisible();
       return;
   }
@@ -279,8 +279,8 @@ test("AC1: 여섯 화면의 이름 줄과 보기 고르기를 확인하고 중�
   await expect(page.getByRole("tablist")).toHaveCount(1);
 
   await page.goto("/");
-  await openPhonePlace(page, "스크리너");
-  await expect(phoneChoice(page, "스크리너 보기").getByRole("radio")).toHaveText([
+  await openPhonePlace(page, "조건검색");
+  await expect(phoneChoice(page, "조건검색 보기").getByRole("radio")).toHaveText([
     "결과",
     "조건",
     "내 조건식",
@@ -449,7 +449,7 @@ test("AC7: ETF 상품에서 종목 줄을 누르면 담은 다른 ETF가 나오�
   expect(await page.getByTestId("phone-etf-screen").innerText()).not.toContain("행 클릭");
 });
 
-test("AC8: 스크리너 결과 위 한 줄 조건과 단일 조건 시트 편집 중 실시간 맞는 종목 수를 확인한다", async ({ page, scenario }) => {
+test("AC8: 조건검색 결과 위 한 줄 조건과 단일 조건 시트 편집 중 실시간 맞는 종목 수를 확인한다", async ({ page, scenario }) => {
   seedScreenerSample(scenario);
   scenario.on(
     (url, req) => req.method() === "POST" && url.pathname === "/api/screener/run",
@@ -465,7 +465,7 @@ test("AC8: 스크리너 결과 위 한 줄 조건과 단일 조건 시트 편집
   );
 
   await page.goto("/");
-  await openPhonePlace(page, "스크리너");
+  await openPhonePlace(page, "조건검색");
   const summary = page.getByTestId("phone-screener-condition-summary");
   await expect(summary).toBeVisible();
   await expect(summary).toContainText("60일");
@@ -473,7 +473,7 @@ test("AC8: 스크리너 결과 위 한 줄 조건과 단일 조건 시트 편집
   await expect(page.locator("button.phone-stock-row[data-row]").first()).toBeVisible();
   await maybeShot(page, "screener-results.png");
 
-  await phoneChoice(page, "스크리너 보기").getByRole("radio", { name: "조건", exact: true }).click();
+  await phoneChoice(page, "조건검색 보기").getByRole("radio", { name: "조건", exact: true }).click();
   await expect(page.getByTestId("phone-screener-conditions-pane")).toBeVisible();
   await maybeShot(page, "screener-conditions.png");
 

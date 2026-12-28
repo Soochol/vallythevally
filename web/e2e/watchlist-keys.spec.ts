@@ -215,7 +215,7 @@ test("호가주문 창이나 연동 그룹이 다른 차트를 누르면 방향�
   await showsSymbol(page, "에코프로");
 });
 
-test("스크리너 결과가 있어도 관심종목을 누른 뒤 방향키는 관심종목을 따른다", async ({ scenario, screener, page }) => {
+test("조건검색 결과가 있어도 관심종목을 누른 뒤 방향키는 관심종목을 따른다", async ({ scenario, screener, page }) => {
   const result = allResult();
   seed(scenario, THREE);
   scenario.documents.saveScreens({ revision: 1, screens: [{ id: "all", name: "모든 종목", markets: [], exclude: [], conditions: [] }] });
@@ -355,7 +355,7 @@ function dockWithScreener(scenario: Scenario, extra: readonly LayoutWindow[] = [
   });
 }
 
-test("관심종목과 스크리너가 함께 열려 있을 때 관심종목에서 넘기다 차트를 만지고 ↓를 누르면 관심종목의 다음 종목으로 넘어간다", async ({ scenario, screener, page }) => {
+test("관심종목과 조건검색이 함께 열려 있을 때 관심종목에서 넘기다 차트를 만지고 ↓를 누르면 관심종목의 다음 종목으로 넘어간다", async ({ scenario, screener, page }) => {
   const result = allResult();
   seed(scenario, FOUR);
   scenario.documents.saveScreens({ revision: 1, screens: [{ id: "all", name: "모든 종목", markets: [], exclude: [], conditions: [] }] });
@@ -377,7 +377,7 @@ test("관심종목과 스크리너가 함께 열려 있을 때 관심종목에�
   await showsSymbol(page, "삼성전자우");
 });
 
-test("스크리너가 열려 있어도 호가주문 창을 누른 뒤 방향키는 종목을 바꾸지 않고 스크리너에서 같은 색 차트를 만진 뒤에는 이어서 넘긴다", async ({ scenario, screener, page }) => {
+test("조건검색이 열려 있어도 호가주문 창을 누른 뒤 방향키는 종목을 바꾸지 않고 조건검색에서 같은 색 차트를 만진 뒤에는 이어서 넘긴다", async ({ scenario, screener, page }) => {
   serveEmptyTrades(scenario);
   const result = allResult();
   seed(scenario, THREE);

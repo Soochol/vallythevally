@@ -62,7 +62,7 @@ const PHONE_PLACE_PATHS = {
   ETF: ["시장", "ETF"],
   관심종목: ["관심"],
   "종목 찾기": ["찾기", "종목 찾기"],
-  스크리너: ["찾기", "스크리너"],
+  조건검색: ["찾기", "조건검색"],
   순위: ["순위"],
   거래대금: ["순위", "거래대금"],
   상승: ["순위", "상승"],
@@ -89,7 +89,7 @@ export function phoneView(page: Page, label: string): Locator {
   return page.getByTestId("phone-view-row").getByRole("tab", { name: label, exact: true });
 }
 
-export function phoneChoice(page: Page, group: "히트맵 보기" | "수급 보기" | "ETF 보기" | "ETF 상품 보기" | "스크리너 보기"): Locator {
+export function phoneChoice(page: Page, group: "히트맵 보기" | "수급 보기" | "ETF 보기" | "ETF 상품 보기" | "조건검색 보기"): Locator {
   return page.getByRole("radiogroup", { name: group, exact: true });
 }
 

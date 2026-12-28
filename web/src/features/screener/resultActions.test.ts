@@ -67,7 +67,7 @@ test.each(["chart", "unmount"])("정보 대기 중 다른 선택은 늦은 응�
   expect(cell().symbol).toBe(change === "chart" ? "035420" : "005930");
 });
 
-test("연동 그룹이 켜진 스크리너 창은 그 색의 차트로 결과를 열고, 그 색의 차트가 없으면 아무것도 바꾸지 않고 알리지 않는다", async () => {
+test("연동 그룹이 켜진 조건검색 창은 그 색의 차트로 결과를 열고, 그 색의 차트가 없으면 아무것도 바꾸지 않고 알리지 않는다", async () => {
   const query = client();
   query.setQueryData(["symbol", "000660"], symbol("000660"));
   const screener = useLayoutStore.getState().layout.windows.find((w) => w.kind === "screener")!.id;
@@ -233,7 +233,7 @@ test("과거 결과 열기는 일봉 차트에 focusCellMatchedDay, 분봉 차�
   }
 });
 
-test("연동이 꺼진 스크리너에서 과거 결과를 열면 활성 칸 차트로 보내고, 누르면 매칭일로 이동이 꺼져 있으면 종목만 보내고 기존 매칭일 표시를 지운다", async () => {
+test("연동이 꺼진 조건검색에서 과거 결과를 열면 활성 칸 차트로 보내고, 누르면 매칭일로 이동이 꺼져 있으면 종목만 보내고 기존 매칭일 표시를 지운다", async () => {
   const focusSpy = vi.spyOn(matchedDayAction, "focusCellMatchedDay").mockImplementation(() => {});
   const jumpToDate = vi.fn().mockResolvedValue("moved");
   const clearMatchedDay = vi.fn();

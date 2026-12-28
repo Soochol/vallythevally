@@ -109,7 +109,7 @@ describe("휴대폰 자리 표", () => {
     expect(PHONE_TABS.map((tab) => tab.label)).toEqual(["시장", "관심", "찾기", "순위", "내 것"]);
     expect(placesOfTab("market", false).map((place) => place.label)).toEqual(["오늘", "히트맵", "수급", "업종", "등락", "ETF"]);
     expect(placesOfTab("rank", false).map((place) => place.label)).toEqual(["거래대금", "상승", "하락", "고래", "프로그램"]);
-    expect(placesOfTab("find", false).map((place) => place.label)).toEqual(["종목 찾기", "스크리너"]);
+    expect(placesOfTab("find", false).map((place) => place.label)).toEqual(["종목 찾기", "조건검색"]);
   });
 
   it.each([

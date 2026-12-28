@@ -182,7 +182,7 @@ test("과거 탭은 분봉 주가 비교를 분봉 이유로 거절한다", asyn
   seed(scenario, screenOf([{ ...BULL, period: "5m" }]));
   await page.goto("/chart");
   await openScreener(page);
-  await page.getByRole("radiogroup", { name: "스크리너 기준" }).getByRole("radio", { name: "과거" }).click();
+  await page.getByRole("radiogroup", { name: "조건검색 기준" }).getByRole("radio", { name: "과거" }).click();
   await editButton(page).click();
   await expect(sentenceEditor(page).getByRole("alert").filter({ hasText: "분봉 조건은 지난 날짜에는 실행할 수 없습니다" })).toBeVisible();
 });
@@ -192,8 +192,8 @@ test.describe("휴대폰", () => {
 
   async function openConditions(page: Page) {
     await page.goto("/chart?screen=home");
-    await openPhonePlace(page, "스크리너");
-    await phoneChoice(page, "스크리너 보기").getByRole("radio", { name: "조건", exact: true }).click();
+    await openPhonePlace(page, "조건검색");
+    await phoneChoice(page, "조건검색 보기").getByRole("radio", { name: "조건", exact: true }).click();
   }
 
   test("양봉을 넣고 칸을 고쳐 저장한다", async ({ scenario, page }) => {
