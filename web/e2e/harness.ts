@@ -2,6 +2,7 @@ import { test as base, expect, type Locator, type Page, type Request } from "@pl
 import type { Fundamentals } from "../src/api/generated/Fundamentals";
 import type { OrderBook } from "../src/api/generated/OrderBook";
 import { DEFAULT_LAYOUT_ID, Scenario } from "./fixtures/scenario";
+import { measureAfterOpen } from "./measure-after-open";
 import { selectMinute } from "./select-option";
 import { HELP_PROGRESS_KEY, NO_PROGRESS } from "../src/features/moment-help/progress";
 import { TIP_IDS } from "../src/features/moment-help/tips";
@@ -16,6 +17,10 @@ function envNumberAtLeast(name: string, minimum: number): number | null {
 }
 
 export const test = base.extend<{ scenario: Scenario; clockStart: string | null; tipsLearned: boolean }>({
+  page: async ({ page }, use) => {
+    measureAfterOpen(page);
+    await use(page);
+  },
   clockStart: [null, { option: true }],
   tipsLearned: [true, { option: true }],
   scenario: [async ({ context, clockStart, tipsLearned }, use) => {

@@ -44,6 +44,8 @@ grep '^e2e-durations: ' e2e.1.log | cut -d' ' -f2 | base64 -d | gunzip
 - `scenario.hold`로 응답을 붙잡고 `reply`로 풀어 늦은 응답을 시험한다
 - 앱이 내놓는 `data-*` 속성(`data-value` 등)
 
+`harness.ts`의 `test`를 쓰면 크기와 위치를 재는 호출은 팝오버가 다 열린 뒤에 잰다. 기다리는 움직임과 호출은 [`web/e2e/measure-after-open.ts`](../web/e2e/measure-after-open.ts)에 있다. 그 밖의 움직임이 끝나기를 기다릴 때는 `expectMenuOpened`를 쓴다.
+
 차트 화면을 열거나 새로고침할 때는 `harness.ts`의 `openChart(page, url)`와 `reloadChart(page)`를 쓴다. 새 문서의 `/api/bars` 응답까지는 시험 제한 안에서 기다리고, 그 뒤의 상태만 `expect`로 확인한다. `page.goto` 바로 뒤의 15초 단언은 부팅 전체를 기다리게 되어 부하에서 먼저 실패한다. 다른 화면은 `navigateUntilResponse(page, 경로, 이동)`로 첫 화면이 기대는 응답을 기다린다.
 
 `expect`의 제한 시간은 기본 15초이고 더 짧게 두지 않는다. 바깥 `toPass`가 다시 시도하는 안쪽 단언 하나의 짧은 제한만 예외다. 부하에서 짧은 제한이 먼저 실패하면 흔들리는 시험이 된다.
