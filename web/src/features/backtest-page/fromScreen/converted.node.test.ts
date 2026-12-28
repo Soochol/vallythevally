@@ -232,6 +232,15 @@ test("MACD 기간 칩 하나를 바꾸면 MACD선과 신호선이 같은 기간�
   expect(said(read(edited))).toEqual(["<13>·<26> MACD가 <13>·<26>·<9> MACD 신호선을 뚫고 올라감"]);
 });
 
+test.each([
+  ["스토캐스틱 %D의 설정이 %K와 다름", "c1 = stoch_k(5, 3, 3) >= 20 and stoch_k(5, 3, 3) <= 80 and defined(stoch_d(14, 3, 3))", ["20", "80", "14"]],
+  ["스토캐스틱 아래 경계가 둘", "c1 = stoch_k(5, 3, 3) >= 20 and stoch_k(5, 3, 3) >= 30 and defined(stoch_d(5, 3, 3))", ["20", "30"]],
+  ["순매수 아래 경계가 둘", "c1_day = program_net if defined(program_net) else 0\nc1_sum = sum(c1_day, 5) if defined(sum(c1_day, 5)) else cum(c1_day)\nc1 = bars_since(defined(program_net) or defined(whale_net) or defined(vi_count)) < 5 and c1_sum >= round(100 * 1000000) and c1_sum >= round(300 * 1000000)", ["100|1억", "300|3억"]],
+])("비슷하지만 다른 코드(%s)는 숫자를 빠뜨리지 않고 보인다", (_, condition, numbers) => {
+  const shown = said(read(`${condition}\nbuy(when=c1)\ntime_stop(20)\n`)).flat().join("\n");
+  for (const number of numbers) expect(shown).toMatch(new RegExp(number));
+});
+
 const NUMBER = /(?<![\w.])\d+(?:\.\d+)?(?![\w.])/g;
 
 test.each([

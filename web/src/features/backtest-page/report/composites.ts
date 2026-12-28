@@ -107,6 +107,11 @@ function nearExtreme(expr: Expr): Recognized | null {
   return found({ kind: "nearExtreme", pick, count, pct }, alike([peak, base]));
 }
 
+function onePerSide<T>(ops: string[], limits: T[]): { min: T | null; max: T | null } | null {
+  if (new Set(ops).size !== ops.length) return null;
+  return { min: limits[ops.indexOf(">=")] ?? null, max: limits[ops.indexOf("<=")] ?? null };
+}
+
 function closeBefore(expr: Expr): Expr | null {
   const shifted = callOf(expr, "shift");
   const [inner, count] = shifted?.args ?? [];
@@ -118,10 +123,8 @@ function change(parts: Expr[]): Recognized | null {
   const [first] = measures;
   const count = first && closeBefore(first.gap.right);
   if (!count || !measures.every((measure) => measure && nameOf(measure.gap.left) === "close" && same(measure.gap.right, first.gap.right) && same(measure.base, first.gap.right))) return null;
-  const min = measures.find((measure) => measure!.op === ">=")?.pct ?? null;
-  const max = measures.find((measure) => measure!.op === "<=")?.pct ?? null;
-  if (measures.length !== Number(min !== null) + Number(max !== null)) return null;
-  return found({ kind: "change", count, min, max }, alike(measures.flatMap((measure) => [measure!.gap.right, measure!.base])));
+  const bounds = onePerSide(measures.map((measure) => measure!.op), measures.map((measure) => measure!.pct));
+  return bounds && found({ kind: "change", count, ...bounds }, alike(measures.flatMap((measure) => [measure!.gap.right, measure!.base])));
 }
 
 function pricePercent(expr: Expr): Recognized | null {
@@ -204,11 +207,10 @@ function stochasticRange(parts: Expr[]): Recognized | null {
   const ranges = parts.slice(0, -1).map((part) => compareOf(part, ">=", "<="));
   const slow = callOf(definedOf(parts.at(-1)) ?? undefined, "stoch_d");
   const line = callOf(ranges[0]?.left, "stoch_k");
-  if (!slow || !line || !ranges.every((range) => range && range.right.kind === "number" && same(range.left, line))) return null;
-  const min = ranges.find((range) => range!.op === ">=")?.right ?? null;
-  const max = ranges.find((range) => range!.op === "<=")?.right ?? null;
+  if (!slow || !line || slow.args.length !== line.args.length || !slow.args.every((arg, at) => same(arg, line.args[at]!)) || !ranges.every((range) => range && range.right.kind === "number" && same(range.left, line))) return null;
+  const bounds = onePerSide(ranges.map((range) => range!.op), ranges.map((range) => range!.right));
   const settings = line.args.map((arg, at) => [arg, ...ranges.slice(1).map((range) => callOf(range!.left, "stoch_k")!.args[at]!), slow.args[at]!]);
-  return found({ kind: "stochasticRange", line, min, max }, settings);
+  return bounds && found({ kind: "stochasticRange", line, ...bounds }, settings);
 }
 
 interface Spans {
@@ -307,9 +309,8 @@ function flow(parts: Expr[]): Recognized | null {
   const series = totals[0]?.series;
   const limits = compared.map((bound) => millionsOf(bound?.right));
   if (!series || !limits.every((limit) => limit !== null) || !totals.every((total) => total?.series === series && total.counts.every((count) => same(count, days)))) return null;
-  const min = limits[compared.findIndex((bound) => bound!.op === ">=")] ?? null;
-  const max = limits[compared.findIndex((bound) => bound!.op === "<=")] ?? null;
-  return found({ kind: "flow", series, days, min, max }, [[days, ...totals.flatMap((total) => total!.counts)]]);
+  const limit = onePerSide(compared.map((bound) => bound!.op), limits);
+  return limit && found({ kind: "flow", series, days, ...limit }, [[days, ...totals.flatMap((total) => total!.counts)]]);
 }
 
 const JOINED = [flow, change, between, surge, volumeRatio, aligned, stochasticRange, cloud, ichimokuCross, macdZero];
