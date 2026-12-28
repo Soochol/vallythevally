@@ -53,6 +53,7 @@ import { useEtfSuggestions } from "./etfSuggestions";
 import { WindowOption } from "./WindowOption";
 import { familyWindowRows, isWindowArrowKey, looksForSymbol, matchingWindowRows, nextWindowOption, QUICK_WINDOW_KINDS, WINDOW_ROW_LABEL, type WindowRow } from "./windowRows";
 import { useSearchQuotes } from "./useSearchQuotes";
+import "./search-drop.css";
 import { TapeCellSearchFooter } from "../tape-matrix/TapeCellSearchFooter";
 import { TapeHeldCells } from "../tape-matrix/TapeHeldCells";
 import { focusTapeCell, putFromTapeCellSearch } from "../tape-matrix/tapeCellSearch";
@@ -397,7 +398,7 @@ function SearchDialogBody({ variant, inline }: { variant: SearchDialogState; inl
     {rows.map((row, i) => row.kind === "window" ? null : <Fragment key={rowKeyOf(row)}>
       {firstWatchIndex === i && phoneShortcutsNode}
       {row.group !== rows[i - 1]?.group && <li role="presentation" className="px-3 pb-1 pt-3 text-xs font-medium text-text-3 phone-land:pt-1">{rowGroupLabel(row)}</li>}
-      <li id={optionId(i)} role="option" aria-selected={i === activeIndex} aria-disabled={!selectable}
+      <li id={optionId(i)} data-find-row="" role="option" aria-selected={i === activeIndex} aria-disabled={!selectable}
         data-symbol={row.kind === "symbol" && selectable ? row.info.code : undefined}
         onPointerMove={() => selectable && i !== activeIndex && setActive(i)} onClick={(e) => choose(row, e)}
         className={`group/row ${desktop ? ROW_GRID : PHONE_ROW_GRID} ${row.kind === "symbol" ? (desktop ? SYMBOL_COLUMNS : PHONE_SYMBOL_COLUMNS) : COMMAND_COLUMNS} aria-selected:bg-[color-mix(in_srgb,var(--accent)_9%,transparent)] aria-disabled:cursor-default aria-disabled:text-[var(--text-off)] aria-disabled:[&_*]:text-[var(--text-off)]`}>
@@ -431,7 +432,7 @@ function SearchDialogBody({ variant, inline }: { variant: SearchDialogState; inl
         </>}
       </li>
     </Fragment>)}
-    {familyRows.length > 0 && <li role="presentation" className={`mx-3 py-3 ${browsingWindows ? "" : "border-t border-line"}`}>
+    {familyRows.length > 0 && <li role="presentation" data-find-windows="" className={`mx-3 py-3 ${browsingWindows ? "" : "border-t border-line"}`}>
       <ul role="presentation" className="space-y-4">
         {WINDOW_FAMILIES.map(({ id, label }) => {
           const members = familyRows.filter(({ row }) => row.group === `family-${id}`);
@@ -465,7 +466,7 @@ function SearchDialogBody({ variant, inline }: { variant: SearchDialogState; inl
     </div>
   </>;
 
-  return <CommandFrame solid labelledBy={`${ids}-title`} onClose={dismiss} width="h-[min(640px,80dvh)] w-[min(840px,calc(100vw-32px))]">
+  return <CommandFrame solid panelClassName={desktop ? "find-drop" : undefined} labelledBy={`${ids}-title`} onClose={dismiss} width="h-[min(640px,80dvh)] w-[min(840px,calc(100vw-32px))]">
     <div className="flex min-h-0 flex-1 flex-col" data-opens-chart="press">
       <h2 id={`${ids}-title`} className="sr-only">{variant.purpose === "watch" ? "관심종목에 넣을 종목 검색" : tapeTarget !== null ? "미니 그리드에 넣을 종목 검색" : "종목 검색"}</h2>
       {variant.purpose === "open" && mode.kind === "symbols" && activeWinLocked && activeWin && (
@@ -488,12 +489,14 @@ function SearchDialogBody({ variant, inline }: { variant: SearchDialogState; inl
           {allSymbols.size > watchCap ? watchlistOverCapNotice(watchCap) : watchlistAtCapNotice(watchCap)}
         </div>
       )}
-      <div className="flex flex-none flex-wrap items-center gap-2 border-b border-line px-4 py-3 focus-within:border-line-strong phone:px-3 phone-land:py-1">
+      <div className="find-head flex flex-none flex-wrap items-center gap-2 border-b border-line px-4 py-3 focus-within:border-line-strong phone:px-3 phone-land:py-1">
+        <div className={desktop ? "find-field" : "contents"}>
         <label className="flex min-w-0 flex-1 items-center gap-2 text-l text-text-3">
           <SearchIcon size={20} />
           {inputNode}
         </label>
         {desktop && input !== "" && <button type="button" aria-label="검색어 지우기" title="지우기" className="icon-btn" onMouseDown={(e) => e.preventDefault()} onClick={resetInput}><CloseIcon size={12} /></button>}
+        </div>
         {desktop ? (
           <button type="button" aria-label="검색 닫기" className="icon-btn order-last" onClick={dismiss}><CloseIcon /></button>
         ) : (
@@ -516,11 +519,11 @@ function SearchDialogBody({ variant, inline }: { variant: SearchDialogState; inl
           : <aside className="w-[280px] flex-none space-y-3 border-l border-line p-4 text-text-2 phone:hidden"><h3 className="font-medium text-text">{tapeTarget !== null ? "종목 찾기" : offersWindows ? "종목·창·명령 찾기" : "종목·명령 찾기"}</h3><p className="text-s">종목을 고르면 현재가와 60일 추세를 볼 수 있습니다</p>{tapeTarget === null && <p className="text-xs text-text-3">&gt;로 시작하면 명령만 찾습니다</p>}</aside>)}
       </div>}
       {tapeTarget !== null ? <TapeCellSearchFooter target={tapeTarget} hints={(filled) => <><Hint keys={["↑", "↓"]}>고르기</Hint><Hint keys={["↵"]}>{filled ? "바꾸기" : "넣고 다음 빈 칸"}</Hint><Hint keys={["Esc"]}>닫기</Hint></>} onRetarget={(index) => { useSelectionStore.getState().setTapeCellSearchTarget(index); inputRef.current?.focus(); }} />
-      : variant.purpose === "watch" && !commandMode ? <div className="flex flex-none items-center gap-3 border-t border-line px-4 py-2 text-xs text-text-3 phone:px-3">
+      : variant.purpose === "watch" && !commandMode ? <div className="find-foot flex flex-none items-center gap-3 border-t border-line px-4 py-2 text-xs text-text-3 phone:px-3">
         <PutTargetPill list={targetList} above={putAbove?.above} pillRef={pillRef} onBack={() => inputRef.current?.focus()} onType={(char) => { setInput((value) => value + char); inputRef.current?.focus(); }} />
         <span className="flex-1" />
         <div role="group" aria-label="키 안내" className="flex items-center gap-3 phone:hidden">{hints}</div>
-      </div> : <div role="group" aria-label="키 안내" className="flex flex-none items-center gap-3 border-t border-line px-4 py-2 text-xs text-text-3 phone:hidden">{hints}</div>}
+      </div> : <div role="group" aria-label="키 안내" className="find-foot flex flex-none items-center gap-3 border-t border-line px-4 py-2 text-xs text-text-3 phone:hidden">{hints}</div>}
     </div>
   </CommandFrame>;
 }

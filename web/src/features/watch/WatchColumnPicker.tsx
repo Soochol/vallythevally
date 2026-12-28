@@ -37,7 +37,7 @@ export function WatchColumnPicker({ hidden }: { hidden: readonly WatchExtraColum
         <span>열</span>
       </button>
       {open && (
-        <SettingsDrop anchor={trigger} label="관심종목 열 설정" size="narrow" onClose={() => setOpen(false)}>
+        <SettingsDrop anchor={trigger} label="관심종목 열 설정" size="narrow" nearOpener onClose={() => setOpen(false)}>
           <DropRow
             label="열"
             name="표시할 열 목록"

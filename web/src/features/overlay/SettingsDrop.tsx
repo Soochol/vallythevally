@@ -14,8 +14,8 @@ export function hasRoomBeside(rect: Pick<Rect, "left" | "right">, width = DROP_W
   return innerWidth - rect.right >= needed || rect.left >= needed;
 }
 
-function besideWindow(opener: HTMLElement | null): { readonly placement: Placement; readonly anchorRect: () => Rect | undefined } {
-  const host = opener?.closest(WINDOW_SELECTOR) ?? null;
+function placeDrop(opener: HTMLElement | null, nearOpener: boolean): { readonly placement: Placement; readonly anchorRect: () => Rect | undefined } {
+  const host = nearOpener ? null : opener?.closest(WINDOW_SELECTOR) ?? null;
   const openerRect = () => opener?.getBoundingClientRect();
   if (host === null || !hasRoomBeside(host.getBoundingClientRect())) return { placement: "bottom-end", anchorRect: openerRect };
   return {
@@ -50,6 +50,7 @@ interface SettingsDropProps {
   readonly label: string;
   readonly testId?: string;
   readonly size?: "narrow" | "small" | "wide";
+  readonly nearOpener?: boolean;
   readonly focus?: boolean;
   readonly footer?: ReactNode;
   readonly releasesClick?: (target: Node) => boolean;
@@ -57,8 +58,8 @@ interface SettingsDropProps {
   readonly children: ReactNode;
 }
 
-export function SettingsDrop({ anchor, label, testId, size, focus, footer, releasesClick, onClose, children }: SettingsDropProps) {
-  const [{ placement, anchorRect }] = useState(() => besideWindow(anchor.current));
+export function SettingsDrop({ anchor, label, testId, size, nearOpener = false, focus, footer, releasesClick, onClose, children }: SettingsDropProps) {
+  const [{ placement, anchorRect }] = useState(() => placeDrop(anchor.current, nearOpener));
   return (
     <Popover
       solid

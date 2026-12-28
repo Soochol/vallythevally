@@ -10,7 +10,7 @@
   .od-key > .od-key-text { display:none; }
   .od-key > .od-key-text-short { display:block; }
 }
-.od[data-keyless] .od-cell[data-order-cell] { background-image:linear-gradient(var(--hover) 0 0); cursor:default; }
+.od[data-keyless] .od-cell[data-order-cell] { cursor:default; }
 .od-link { color:var(--text); font-size:var(--ctrl-fs-sub); font-weight:500; }
 .od-link:hover { text-decoration:underline; }
 .od-link:disabled { color:var(--text-3); text-decoration:none; }
@@ -399,7 +399,7 @@
 .od-cell .od-preview[data-margin] { background:var(--raised); color:var(--warning); }
 .ui-popover.od-funds { width:var(--size-360); max-height:none; }
 .od-funds-cards { display:flex; flex-direction:column; }
-.pop-item.od-funds-card { align-items:baseline; min-height:calc(var(--ctl-m) + var(--s2)); padding-block:var(--s1); }
+.pop-item.od-funds-card { align-items:center; min-height:calc(var(--ctl-m) + var(--s2)); padding-block:var(--s1); }
 .od-funds-card-name { flex:none; }
 .od-funds-card-tag { flex:1 1 auto; min-width:0; overflow:hidden; color:var(--text-3); font-size:var(--fs-xs); font-weight:400; text-overflow:ellipsis; white-space:nowrap; }
 .od-funds-amount { flex:none; font-size:var(--fs-b); font-weight:600; font-variant-numeric:tabular-nums; white-space:nowrap; }

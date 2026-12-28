@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { layoutMenu, useLayoutMenuPresentation } from "../layouts/presentation";
+import { useHeadPlate } from "../workspace/headPlate";
 import { Workspace } from "../workspace/Workspace";
 import { playArrival } from "./arrival";
 import { preloadWorkspaceOverview } from "./preload";
@@ -27,6 +28,7 @@ export function WorkspaceStage({ shown }: { readonly shown: boolean }) {
   const open = useLayoutMenuPresentation((s) => s.surface.kind === "menu") && shown;
   const moving = useStageMoving(open);
   const [mounted, setMounted] = useState(false);
+  useHeadPlate();
 
   useEffect(() => { if (!shown) layoutMenu.dismissMenu(); }, [shown]);
   useLayoutEffect(() => {

@@ -184,8 +184,6 @@ export const useTheme = (): Theme => useUiStore((s) => s.prefs.theme);
 
 export const useOrderSettings = (): OrderSettings => useUiStore((s) => s.prefs.orderSettings);
 
-export const useLadderLook = (): OrderSettings => usePeeked("ladder", useOrderSettings());
-
 export const useDensity = (): Density =>
   useSyncExternalStore(subscribeDensity, () => appliedDensity(), () => DEFAULT_DENSITY);
 
@@ -194,12 +192,6 @@ export const useChosenDensity = (): Density =>
 
 export const useLadderDensity = (): Density => {
   const spacing = useOrderSettings().ladderDensity;
-  const density = useDensity();
-  return resolveLadderDensity(spacing, density);
-};
-
-export const useShownLadderDensity = (): Density => {
-  const spacing = useLadderLook().ladderDensity;
   const density = useDensity();
   return resolveLadderDensity(spacing, density);
 };

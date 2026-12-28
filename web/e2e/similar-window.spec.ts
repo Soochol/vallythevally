@@ -329,7 +329,7 @@ test("최소 폭에서 모든 목록 밀도마다 도구 줄·기준 카드·사
   }
 });
 
-test("패턴 저장과 단축키 popover는 공용 틀·--overlay 바탕·안쪽 여백 0으로 단추 아래에 열리고 Tab이 안에서만 돌며 Esc로 닫으면 단추로 돌아간다", async ({ page, scenario }) => {
+test("패턴 저장과 단축키 popover는 공용 틀·물방울 바탕·안쪽 여백 0으로 단추 아래에 열리고 Tab이 안에서만 돌며 Esc로 닫으면 단추로 돌아간다", async ({ page, scenario }) => {
   setSamsungChart(scenario);
   scenario.on("/api/patterns/similar", () => ({ body: makeSimilarResponse(MATCHES, 7) }));
   await page.goto("/chart");
@@ -347,9 +347,9 @@ test("패턴 저장과 단축키 popover는 공용 틀·--overlay 바탕·안쪽
     await expect(pop).toBeVisible();
     const look = await pop.evaluate((root, triggerId) => {
       const probe = document.createElement("div");
-      probe.style.background = "var(--overlay)";
+      probe.style.background = "var(--menu-drop-bg)";
       document.body.append(probe);
-      const overlay = getComputedStyle(probe).backgroundColor;
+      const drop = getComputedStyle(probe).backgroundColor;
       probe.remove();
       const style = getComputedStyle(root);
       const frame = [...root.children].find((child) => child.classList.contains("pop-frame"));
@@ -361,7 +361,7 @@ test("패턴 저장과 단축키 popover는 공용 틀·--overlay 바탕·안쪽
       return {
         framed: frame !== undefined,
         rootPadding: [style.paddingTop, style.paddingRight, style.paddingBottom, style.paddingLeft],
-        background: style.backgroundColor === overlay,
+        background: style.backgroundColor === drop,
         head: side(head),
         body: side(body),
         nearTrigger: Math.abs(box.top - trigger.bottom) < 24 || Math.abs(box.bottom - trigger.top) < 24,
@@ -371,8 +371,8 @@ test("패턴 저장과 단축키 popover는 공용 틀·--overlay 바탕·안쪽
     expect(look.framed, note).toBe(true);
     expect(look.rootPadding, note).toEqual(["0px", "0px", "0px", "0px"]);
     expect(look.background, note).toBe(true);
-    expect(look.head, note).toEqual(["12px", "12px"]);
-    expect(look.body, note).toEqual(["12px", "12px"]);
+    expect(look.head, note).toEqual(["18px", "18px"]);
+    expect(look.body, note).toEqual(["18px", "18px"]);
     expect(look.nearTrigger, note).toBe(true);
     for (let step = 0; step < 14; step += 1) {
       await page.keyboard.press("Tab");

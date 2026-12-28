@@ -333,7 +333,7 @@ test("범례 카드의 자세히에는 패널 합치기와 나누기가 있고 �
   await pollSaved(() => settings(scenario).indicators.find((item) => item.id === "rsi")?.axis).toBe("left");
 });
 
-test("지표·설정 창은 우클릭 메뉴와 같은 면을, 범례 카드·단축키·시스템 설정 창은 --overlay 면을 쓴다", async ({ page, scenario }) => {
+test("지표·설정 창, 범례 카드, 시스템 설정은 우클릭 메뉴와 같은 면을, 단축키 창은 --overlay 면을 쓴다", async ({ page, scenario }) => {
   seed(scenario, [MA20]);
   await open(page);
   const bg = (locator: ReturnType<Page["locator"]>) => locator.evaluate((el) => getComputedStyle(el).backgroundColor);
@@ -358,7 +358,7 @@ test("지표·설정 창은 우클릭 메뉴와 같은 면을, 범례 카드·�
   await expect(win).toBeHidden();
 
   await openGearDetail(page, "이동평균");
-  expect(await bg(legendCard(page))).toBe(overlay);
+  expect(await bg(legendCard(page))).toBe(await resolvedVar("--menu-drop-bg"));
   await closeGear(page);
 
   await layoutTrigger(page).focus();
@@ -372,7 +372,7 @@ test("지표·설정 창은 우클릭 메뉴와 같은 면을, 범례 카드·�
   await openSystemSettings(page);
   const system = page.getByRole("dialog", { name: "시스템 설정", exact: true });
   await expect(system).toBeVisible();
-  expect(await bg(system)).toBe(overlay);
+  for (const drop of [".sys-nav", ".sys-pane"]) expect(await bg(system.locator(drop))).toBe(await resolvedVar("--menu-drop-bg"));
 });
 
 const openRightPanel = async (page: Page) => {

@@ -27,7 +27,6 @@ export interface TapeMatrixToolbarProps {
   readonly metrics: TapeGridMetrics;
   readonly onResize: (cols: number, rows: number) => void;
   readonly onRevealHidden: () => void;
-  readonly onPeekShow: (key: keyof TapeMatrixShow, checked: boolean | null) => void;
   readonly onToggleShow: (key: keyof TapeMatrixShow, checked: boolean) => void;
   readonly onClearAll: () => void;
 }
@@ -43,7 +42,6 @@ export function TapeMatrixToolbar({
   metrics,
   onResize,
   onRevealHidden,
-  onPeekShow,
   onToggleShow,
   onClearAll,
 }: TapeMatrixToolbarProps) {
@@ -117,7 +115,7 @@ export function TapeMatrixToolbar({
           <DropRow label="호가" name="호가">
             <DropPills>
               {SHOW_FLAGS.map(({ key, label, ariaLabel }) => (
-                <PopToggle key={key} label={label} ariaLabel={ariaLabel} checked={show[key]} onPeek={(next) => onPeekShow(key, next)} onChange={(next) => onToggleShow(key, next)} />
+                <PopToggle key={key} label={label} ariaLabel={ariaLabel} checked={show[key]} onChange={(next) => onToggleShow(key, next)} />
               ))}
             </DropPills>
           </DropRow>

@@ -94,17 +94,17 @@ export interface ChoiceRow {
   readonly pick: ConditionChoice;
 }
 
-const LISTED_GROUP = "가격";
-const NAMED_GROUP = "주가 비교 바로가기";
+export const NAMED_GROUP_CATEGORY = "가격";
+export const NAMED_GROUP = "주가 비교 바로가기";
 const squeezed = (text: string) => text.replace(/\s+/g, "").toLowerCase();
 
 export function searchConditionChoices(query: string, { hints = false }: { hints?: boolean } = {}): ChoiceRow[] {
   const wanted = squeezed(query);
   const found = (row: ChoiceRow) => squeezed(`${row.group} ${row.label} ${hints ? row.hint : ""} ${row.kind}`).includes(wanted);
-  const shortcutRows = (listed: boolean) => CONDITION_SHORTCUTS.filter((shortcut) => shortcut.listed === listed).map(({ id, label, hint }): ChoiceRow => ({ kind: id, group: listed ? LISTED_GROUP : NAMED_GROUP, label, hint, pick: { shortcut: id } }));
+  const shortcutRows = (listed: boolean) => CONDITION_SHORTCUTS.filter((shortcut) => shortcut.listed === listed).map(({ id, label, hint }): ChoiceRow => ({ kind: id, group: listed ? NAMED_GROUP_CATEGORY : NAMED_GROUP, label, hint, pick: { shortcut: id } }));
   const listed = KIND_GROUPS.flatMap(({ label: group, kinds }) => [
     ...kinds.map((kind): ChoiceRow => ({ kind, group, label: CHOICE_LABEL[kind], hint: CHOICE_HINT[kind], pick: { kind } })),
-    ...(group === LISTED_GROUP ? shortcutRows(true) : []),
+    ...(group === NAMED_GROUP_CATEGORY ? shortcutRows(true) : []),
   ]);
   const named = wanted === "" ? [] : shortcutRows(false).filter((row) => squeezed(row.label).includes(wanted));
   return [...listed.filter(found), ...named];

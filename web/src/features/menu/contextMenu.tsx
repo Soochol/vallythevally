@@ -3,9 +3,8 @@ import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 
 const ROW = ".pop-frame-body :is([data-menu-item], .pop-item, .od-list-row, .od-pill-row, .draw-tool-choice)";
 
-export function useDropMenu(isContextMenu: boolean): boolean {
-  const desktop = useMediaQuery(DESKTOP_QUERY);
-  return isContextMenu && desktop;
+export function useDropMenu(): boolean {
+  return useMediaQuery(DESKTOP_QUERY);
 }
 
 export function offsetWithin(node: HTMLElement, frame: Element): { readonly left: number; readonly top: number } {

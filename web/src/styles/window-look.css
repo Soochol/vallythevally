@@ -27,7 +27,7 @@
   @container (width < 280px) {
     [data-kind=watchlist] .window-head-slot[data-head-slot=title] > :not(:first-child, [popover]) { display:none; }
     [data-kind=watchlist] .window-head-slot[data-head-slot=inline] { gap:0; }
-    [data-kind=watchlist] .window-head-slot[data-head-slot=inline] button { min-width:0; padding-inline:var(--s1); }
+    [data-kind=watchlist] .window-head-slot[data-head-slot=inline] button:where(:not([popover] *)) { min-width:0; padding-inline:var(--s1); }
   }
   .window-symbol-tags { display:inline-flex; flex:0 1000000000 auto; flex-wrap:wrap; column-gap:var(--s1); min-width:0; height:var(--win-tag-h); overflow:hidden; }
   .window-symbol-tags::before { content:""; width:0; height:var(--win-tag-h); margin-right:calc(var(--s1) * -1); }
@@ -61,8 +61,8 @@
   .window-head-slot[data-head-slot=title] [data-legend-change] > :last-child { order:-1; }
   .window-head-slot[data-head-slot=title] [data-price-row] > [data-legend-pill]:not([hidden]) { display:flex; flex:1 1 0; flex-wrap:wrap; min-width:0; max-width:max-content; height:1lh; margin-left:calc(var(--s1) * -1); column-gap:var(--s1); overflow:hidden; }
   .window-head-slot[data-head-slot=title] [data-price-row] > [data-legend-pill]::before { content:""; width:0; height:1lh; }
-  .window-head-slot[data-head-slot=title] :is(button, .truncate):where(:not([data-move-reason-badge])) { font-size:var(--fs-m); font-weight:600; }
-  .window-head-slot[data-head-slot=title] :is(button, fieldset button):where(:not([data-move-reason-badge])) { border:0; background:none; box-shadow:none; padding-inline:0; }
+  .window-head-slot[data-head-slot=title] :is(button, .truncate):where(:not([data-move-reason-badge], [popover] *)) { font-size:var(--fs-m); font-weight:600; }
+  .window-head-slot[data-head-slot=title] :is(button, fieldset button):where(:not([data-move-reason-badge], [popover] *)) { border:0; background:none; box-shadow:none; padding-inline:0; }
   .window-head-slot:is([data-head-slot=inline], [data-head-slot=info]) { gap:var(--s2); min-width:0; font-size:var(--fs-s); }
   .window-head-slot[data-head-slot=info] { flex:0 1 auto; }
   .window-head-state { flex:none; color:var(--text-2); font-size:var(--fs-s); white-space:nowrap; }

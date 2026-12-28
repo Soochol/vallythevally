@@ -63,7 +63,7 @@ export function TradesSettingsPopover({ open: controlledOpen, onOpenChange, focu
           ) : undefined}
         >
           <MinAmountField focusOnOpen={focusOnOpen} />
-          <TradeHighlightField />
+          <TradeHighlightField peeks />
           <TradeSoundRow />
         </SettingsDrop>
       )}
