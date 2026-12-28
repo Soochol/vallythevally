@@ -930,7 +930,7 @@ pub(in crate::screener) mod tests {
                 if silent_lately || next(3) == 0 {
                     continue;
                 }
-                let mut present = |next: &mut dyn FnMut(u64) -> u64| next(8) != 0 || values == Values::Complete;
+                let present = |next: &mut dyn FnMut(u64) -> u64| next(8) != 0 || values == Values::Complete;
                 let mut won = || present(&mut next).then(|| (next(15) as i64 - 6) * 50_000_000);
                 let (whale, program) = (won(), won());
                 let count = present(&mut next).then(|| next(6).saturating_sub(3) as i32);
