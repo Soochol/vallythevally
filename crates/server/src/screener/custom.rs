@@ -48,8 +48,8 @@ pub(super) struct CustomSpec {
     period: ScreenPeriod,
     recent_bars: u64,
     indicator_id: String,
-    rule: Rule,
-    params: BTreeMap<String, f64>,
+    pub(super) rule: Rule,
+    pub(super) params: BTreeMap<String, f64>,
 }
 
 pub(super) struct CustomDraft {

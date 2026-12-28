@@ -1,6 +1,7 @@
 import { useId, useMemo, useState } from "react";
 import type { ScriptAnalysis } from "../../../wasm/script/script";
 import { DialogFrame } from "../../../ui/DialogParts";
+import { ScreenPicker } from "../fromScreen/ScreenPicker";
 import { EXAMPLES, interpret } from "../offline";
 import { GROUP_LABEL, PHASE2_TEMPLATES, TEMPLATES, type TemplateGroup } from "../templates";
 import { BLANK_SOURCE } from "./blankStrategy";
@@ -38,6 +39,7 @@ export function NewStrategyDialog({ analyze, onPick, onSay, onWriteCode, onClose
         </button>
       </div>
       <div className="bt-dialog-body bt-new">
+        <ScreenPicker onOpened={onClose} />
         <section aria-label="말로 쓰기" className="bt-new-say">
           <h3 className="page-part-title">말로 쓰기</h3>
           <form

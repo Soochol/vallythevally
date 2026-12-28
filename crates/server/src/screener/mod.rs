@@ -1701,7 +1701,7 @@ async fn bound_for_operator(st: &AppState, runnable: RunnableScreen) -> Result<R
     bound(runnable, sources).await
 }
 
-async fn operator_indicators(st: &AppState, ids: BTreeSet<String>) -> Result<IndicatorSources, ApiFailure> {
+pub(crate) async fn operator_indicators(st: &AppState, ids: BTreeSet<String>) -> Result<IndicatorSources, ApiFailure> {
     let mut owned = BTreeMap::new();
     for id in ids {
         if let Some(found) = get_custom_indicator(&st.db, &id).await? {

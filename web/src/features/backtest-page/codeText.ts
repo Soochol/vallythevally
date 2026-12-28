@@ -76,6 +76,10 @@ export function setLiteral(located: Located, range: Range, value: number): Locat
   return applyEdit(located, range, old.includes(".") && !text.includes(".") ? `${text}.0` : text);
 }
 
+export function setLiterals(located: Located, ranges: readonly Range[], value: number): Located {
+  return [...ranges].sort((a, b) => b.start - a.start).reduce((next, range) => setLiteral(next, range, value), located);
+}
+
 export function appendStatement(located: Located, statement: string): Located {
   const end = located.source.trimEnd().length;
   return applyEdit(located, { start: end, end: located.source.length }, `${end === 0 ? "" : "\n"}${statement}\n`);

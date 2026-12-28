@@ -45,6 +45,7 @@ interface Props {
   canAdd: (call: ExitCall) => boolean;
   onAdd: (call: ExitCall) => void;
   onSet: (call: ExitCall, value: number, merge: boolean) => boolean;
+  note: ReactNode;
 }
 
 const valueAt = (call: Dragged, scale: ExitScale, x: number, y: number) => (call === "time_stop" ? scale.barsAt(x) : call === "take_profit" ? scale.pctAt(y) : -scale.pctAt(y));
@@ -114,7 +115,7 @@ function ExitGrip({ call, setting, box, scale, live, onSet, onHold }: { call: Dr
   );
 }
 
-export function ExitPicture({ exits, sells, kept, holdAt, absent, columns, stale, live, render, reader, canAdd, onAdd, onSet }: Props) {
+export function ExitPicture({ exits, sells, kept, holdAt, absent, columns, stale, live, render, reader, canAdd, onAdd, onSet, note }: Props) {
   const frame = useRef<HTMLDivElement>(null);
   const width = Math.min(WIDEST, usePlotWidth(frame, NARROWEST));
   const [frozen, setFrozen] = useState<ExitDomain | null>(null);
@@ -181,6 +182,7 @@ export function ExitPicture({ exits, sells, kept, holdAt, absent, columns, stale
         <h3>팔 때</h3>
         {ways > 1 && <small>하나라도 맞으면</small>}
       </header>
+      {note}
       <div ref={frame} className="bt-exit-frame">
         <div className="bt-exit-picture" style={{ width, height: HEIGHT }}>
           <svg width={width} height={HEIGHT} aria-hidden="true">

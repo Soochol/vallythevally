@@ -17,7 +17,7 @@ pub(super) struct Setting<'a> {
 }
 
 pub(super) enum Writing {
-    Strategy,
+    Strategy { name: String, statements: Vec<String> },
     Indicator { params: Vec<String>, terms: Vec<String> },
 }
 
@@ -47,13 +47,28 @@ impl Writing {
         Writing::Indicator { params: Vec::new(), terms: Vec::new() }
     }
 
+    pub(super) fn strategy(name: &str) -> Writing {
+        Writing::Strategy { name: name.to_owned(), statements: Vec::new() }
+    }
+
     pub(super) fn is_strategy(&self) -> bool {
-        matches!(self, Writing::Strategy)
+        matches!(self, Writing::Strategy { .. })
+    }
+
+    pub(super) fn statement(&mut self, suffix: &str, expr: String) -> String {
+        match self {
+            Writing::Strategy { name, statements } => {
+                let line = format!("{name}_{suffix}");
+                statements.push(format!("{line} = {expr}"));
+                line
+            }
+            Writing::Indicator { .. } => self.term(suffix, expr),
+        }
     }
 
     pub(super) fn number(&mut self, name: &str, value: f64, span: Span) -> String {
         match self {
-            Writing::Strategy => number(value),
+            Writing::Strategy { .. } => number(value),
             Writing::Indicator { params, .. } => {
                 let Span(low, high) = span.holding(value);
                 params.push(format!("{name} = param({}, {}, {})", number(value), number(low), number(high)));
@@ -64,14 +79,14 @@ impl Writing {
 
     pub(super) fn one_less(&mut self, name: &str, value: u16, span: Span) -> String {
         match self {
-            Writing::Strategy => value.saturating_sub(1).to_string(),
+            Writing::Strategy { .. } => value.saturating_sub(1).to_string(),
             Writing::Indicator { .. } => format!("{} - 1", self.number(name, f64::from(value), span)),
         }
     }
 
     pub(super) fn term(&mut self, name: &str, expr: String) -> String {
         match self {
-            Writing::Strategy => expr,
+            Writing::Strategy { .. } => expr,
             Writing::Indicator { terms, .. } => {
                 terms.push(format!("{name} = {expr}"));
                 name.to_owned()
@@ -81,7 +96,7 @@ impl Writing {
 
     pub(super) fn grouped(&mut self, name: &str, expr: String) -> String {
         match self {
-            Writing::Strategy => format!("({expr})"),
+            Writing::Strategy { .. } => format!("({expr})"),
             Writing::Indicator { .. } => self.term(name, expr),
         }
     }
@@ -90,7 +105,7 @@ impl Writing {
         let Setting { name, value, span } = setting;
         let digits = Digits::of(value)?;
         Some(match self {
-            Writing::Strategy => {
+            Writing::Strategy { .. } => {
                 let factor = format!("{unit}{}", "0".repeat(digits.places));
                 let scaled = if factor == "1" { left.to_owned() } else { format!("{left} * {factor}") };
                 format!("{scaled} {op} {} * {right}", digits.whole)
@@ -105,7 +120,7 @@ impl Writing {
 
     pub(super) fn finish(self, output: &str, expr: &str) -> String {
         let mut lines = match self {
-            Writing::Strategy => Vec::new(),
+            Writing::Strategy { statements, .. } => statements,
             Writing::Indicator { mut params, terms } => {
                 params.extend(terms);
                 params

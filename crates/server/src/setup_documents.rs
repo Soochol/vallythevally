@@ -164,7 +164,7 @@ pub fn check_heatmap_themes(all: &HeatmapThemes) -> Result<(), Refusal> {
 }
 
 const MAX_SCREENS: usize = 50;
-const MAX_SCREEN_NAME_CHARS: usize = 40;
+pub(crate) const MAX_SCREEN_NAME_CHARS: usize = 40;
 const MAX_SCREEN_CONDITIONS: usize = 10;
 pub(crate) const MAX_SCREEN_ID_BYTES: usize = 64;
 

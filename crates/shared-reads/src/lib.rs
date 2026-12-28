@@ -362,9 +362,13 @@ impl Reads {
                     .route("/api/backtest/timing", post(backtest_timing))
                     .route("/api/backtest/trace", post(backtest_trace))
                     .route("/api/backtest/sweep", post(backtest_sweep))
-                    .route("/api/backtest/from-screen", post(reads::backtest_from_screen))
                     .layer(DefaultBodyLimit::disable())
                     .with_state(state),
+            );
+            router = router.merge(
+                Router::new()
+                    .route("/api/backtest/from-screen", post(backtest_from_screen).layer(DefaultBodyLimit::disable()))
+                    .with_state(ScreenState { screener: screener.clone(), documents: documents.clone() }),
             );
         }
         if let Some(market) = self.market.as_ref().filter(|_| self.query.is_none()) {
@@ -479,6 +483,18 @@ async fn backtest_trace(State(s): State<BacktestState>, body: Body) -> Response 
 
 async fn backtest_sweep(State(s): State<BacktestState>, Extension(account): Extension<ReadAccount>, body: Body) -> Response {
     reads::backtest_sweep(&s.screener, &s.service, body, account_owner(account)).await.into_response()
+}
+
+async fn backtest_from_screen(State(state): State<ScreenState>, account: Option<Extension<ReadAccount>>, body: Body) -> Response {
+    let screen = match reads::backtest_screen_body(body).await {
+        Ok(screen) => screen,
+        Err(failure) => return failure.into_response(),
+    };
+    let indicators = match state.indicators(account, &screen).await {
+        Ok(indicators) => indicators,
+        Err(failure) => return failure.into_response(),
+    };
+    reads::backtest_from_screen(screen, indicators).await.into_response()
 }
 
 async fn backtest_vi(State(collected): State<Arc<CollectedReads>>, Query(q): Query<HashMap<String, String>>) -> Response {

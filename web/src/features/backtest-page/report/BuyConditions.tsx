@@ -1,5 +1,7 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import type { LeftOutCondition } from "../../../api/generated/LeftOutCondition";
 import { CloseIcon } from "../../../ui/icons";
+import { leftOutText } from "../fromScreen/origin";
 import { CodeCondition, type CodeReader } from "./CodeCondition";
 import { MarkPicture } from "./MarkPicture";
 import { plainText, rowsOf, type ConditionItem, type ConditionRow, type Part, type RuleBoard } from "./ruleSentence";
@@ -24,9 +26,11 @@ interface Props {
   removable: (next: string) => boolean;
   onRemove: (next: string) => void;
   extra: ReactNode;
+  leftOut: readonly LeftOutCondition[];
+  source: ReactNode;
 }
 
-export function BuyConditions({ buy, render, reader, removable, onRemove, extra }: Props) {
+export function BuyConditions({ buy, render, reader, removable, onRemove, extra, leftOut, source }: Props) {
   const [open, setOpen] = useState(false);
   const list = useRef<HTMLUListElement>(null);
   const removed = useRef<number | null>(null);
@@ -95,6 +99,11 @@ export function BuyConditions({ buy, render, reader, removable, onRemove, extra 
             {plainText(line.parts)}
           </li>
         ))}
+        {leftOut.map((item, at) => (
+          <li key={`left-${at}`} className="bt-left-out">
+            {leftOutText(item)}
+          </li>
+        ))}
       </ul>
       {foldable && (
         <button type="button" className="btn btn-ghost btn-sm bt-more" aria-expanded={open} onClick={() => setOpen((now) => !now)}>
@@ -103,6 +112,7 @@ export function BuyConditions({ buy, render, reader, removable, onRemove, extra 
       )}
       {buy.holding.length > 0 && <p className="bt-holding">{buy.holding.map((part, index) => render(part, `${index}`))}</p>}
       {extra}
+      {source}
     </section>
   );
 }

@@ -149,7 +149,7 @@ async fn fill(machine: &Machine) {
     machine.saved("/api/drawings/D3", &drawing("D3", "005930", json!({"kind": "cell", "layoutId": LAYOUT_TWO, "windowId": "cell-1"}), 1_794_152_040_008_i64)).await;
     let run = json!({"cagr": 12.5, "maxDrawdown": -18.25, "sharpe": 1.1, "trades": 42, "generation": 7, "ranAt": 1_794_152_000});
     machine.saved("/api/strategies/ST1", &json!({"id": "ST1", "name": "60일 신고가", "source": "strategy(\"60일 신고가\")\nbuy(when=close > shift(highest(high, 60), 1))\nstop_loss(8)\n", "lastRun": run, "revision": 1_794_152_040_010_i64})).await;
-    machine.saved("/api/strategies/ST2", &json!({"id": "ST2", "name": "작성 중", "source": "buy(when=smaa(close, 5) > close)\n", "lastRun": null, "revision": 1_794_152_040_011_i64})).await;
+    machine.saved("/api/strategies/ST2", &json!({"id": "ST2", "name": "작성 중", "source": "buy(when=smaa(close, 5) > close)\n", "lastRun": null, "revision": 1_794_152_040_011_i64, "origin": screen_origin()})).await;
     machine.saved("/api/setup/custom-indicators/CI1", &json!({"id": "CI1", "name": "내 이평", "source": "plot(sma(close, 20), \"이평\")\n", "look": {"place": "price", "plots": [{"label": "이평", "color": "#fa0", "width": 2.0, "view": "line"}]}, "revision": 1_794_152_040_013_i64, "description": "20일 평균선", "originSource": "plot(sma(close, 5), \"이평\")\n"})).await;
     let feat = json!({"body": 0.6, "upperTail": 0.2, "lowerTail": 0.1, "gap": 0.05, "volRatio": 0.3, "ma5Dist": 0.4, "ma20Dist": 0.8, "dir": "up"});
     let frame = json!({"alignment": "full_bullish", "slope20": "up", "slope60": "up", "position": "above5"});
@@ -179,6 +179,10 @@ async fn fill(machine: &Machine) {
     })).await;
 }
 
+fn screen_origin() -> Value {
+    json!({"screenId": "SC1", "name": "신고가", "fingerprint": "0f".repeat(32), "source": "buy(when=close > open)\n", "leftOut": [{"condition": 2, "reason": "순위 조건은 옮기지 않습니다"}, {"condition": null, "reason": "상태 제외는 옮기지 않습니다"}]})
+}
+
 fn documents_of(bundle: &Value, kind: &str) -> Vec<Value> {
     bundle["documents"].as_array().unwrap().iter().filter(|d| d["kind"] == kind).cloned().collect()
 }
@@ -203,7 +207,8 @@ async fn an_exported_setup_imports_into_an_empty_database_with_every_response_eq
     let counts: Vec<_> = DocumentKind::ALL.iter().map(|kind| documents_of(&bundle, kind.wire_name()).len()).collect();
     assert_eq!(counts, [1, 1, 1, 3, 3, 1, 2, 1, 1], "관심종목·조건식·화면 상태 하나씩, 기본 레이아웃과 둘, 드로잉 셋(모든 종목), 테마 하나, 전략 둘, 유사 패턴 하나, 내 지표 하나");
     let strategy = &documents_of(&bundle, "strategy")[0];
-    assert_eq!(strategy["body"].as_object().unwrap().keys().collect::<Vec<_>>(), ["id", "lastRun", "name", "source", "updatedAt"], "전략 본문은 이름·코드·마지막 실행 요약뿐이다");
+    assert_eq!(strategy["body"].as_object().unwrap().keys().collect::<Vec<_>>(), ["id", "lastRun", "name", "source", "updatedAt"], "출처가 없는 전략 본문은 이름·코드·마지막 실행 요약뿐이다");
+    assert_eq!(documents_of(&bundle, "strategy")[1]["body"]["origin"], screen_origin(), "가져온 조건식은 셋업 묶음에 실린다");
     assert_eq!(want["strategies"][0].as_array().unwrap().iter().map(|s| (s["id"].clone(), s["compiles"].clone())).collect::<Vec<_>>(), [(json!("ST1"), json!(true)), (json!("ST2"), json!(false))], "오류가 있는 코드도 저장하고 목록이 표시한다");
     let ui_state = &documents_of(&bundle, "ui_state")[0];
     assert!(ui_state["body"].get("revision").is_none() && ui_state["revision"] == 1_794_152_040_005_i64, "{ui_state}");
@@ -212,6 +217,7 @@ async fn an_exported_setup_imports_into_an_empty_database_with_every_response_eq
     assert_eq!((status, &answer["documents"]), (200, &json!(14)), "{answer}");
     let got = into.snapshot().await;
     assert_eq!(got, want);
+    assert_eq!(got["strategies"][2]["origin"], screen_origin());
     assert_eq!(got["drawings"][0][0]["panel"], json!({"indicator": "rsi", "scale": "bound_0_100", "indicatorId": "rsi-1"}));
     assert!(got["drawings"][0][1].get("panel").is_none());
     assert_eq!(got["layoutList"].as_array().unwrap().len(), 3);

@@ -1,14 +1,14 @@
 import type { BacktestResult } from "../../api/generated/BacktestResult";
 import type { StrategyRun } from "../../api/generated/StrategyRun";
+import { parseOrigin, type StrategyDoc } from "./fromScreen/origin";
 
 export const MAX_NAME_CHARS = 40;
 export const DEFAULT_NAME = "내 전략";
 const OPENED_KEY = "vally.backtest.opened";
 
-export interface Opened {
+export interface Opened extends StrategyDoc {
   id: string;
   revision: number;
-  source: string;
 }
 
 const NAME = /^\s*strategy\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)')/m;
@@ -57,7 +57,9 @@ export function readOpened(): Opened | null {
     const raw = localStorage.getItem(OPENED_KEY);
     if (raw === null) return null;
     const value = JSON.parse(raw) as Partial<Opened>;
-    return typeof value.id === "string" && typeof value.revision === "number" && typeof value.source === "string" ? { id: value.id, revision: value.revision, source: value.source } : null;
+    if (typeof value.id !== "string" || typeof value.revision !== "number" || typeof value.source !== "string") return null;
+    const origin = parseOrigin(value.origin);
+    return { id: value.id, revision: value.revision, source: value.source, ...(origin && { origin }) };
   } catch {
     return null;
   }

@@ -1,7 +1,8 @@
 import { type ReactNode, useMemo, useState } from "react";
 import type { BacktestTradeColumns } from "../../../api/generated/BacktestTradeColumns";
+import type { LeftOutCondition } from "../../../api/generated/LeftOutCondition";
 import type { ScriptAnalysis } from "../../../wasm/script/script";
-import { appendStatement, locate, periodIn, setLiteral, setParamValue, type Located, type LocatedParam } from "../codeText";
+import { appendStatement, locate, periodIn, setParamValue, type Located, type LocatedParam } from "../codeText";
 import { BuyConditions } from "./BuyConditions";
 import { CloseBuyNotice } from "./CloseBuyNotice";
 import type { CodeReader } from "./CodeCondition";
@@ -10,7 +11,7 @@ import { AT_LABEL, fillTimesOf, fillWords, minBars, retimed } from "./fillTimes"
 import { ChoiceChip, NumberChip, type FillOption } from "./NumberChip";
 import { figure } from "./phrase";
 import { lineAtOffset } from "./conditions";
-import { barUnitOf, EXITS, literalsOf, plainText, rowsOf, ruleBoard, type ConditionRow, type ExitCall, type Part, type RuleBoard, type Slot } from "./ruleSentence";
+import { barUnitOf, EXITS, literalsOf, plainText, rowsOf, ruleBoard, setSlot, type ConditionRow, type ExitCall, type Part, type RuleBoard, type Slot } from "./ruleSentence";
 
 interface Props {
   analysis: ScriptAnalysis | null;
@@ -25,7 +26,16 @@ interface Props {
   columns: BacktestTradeColumns | null;
   stale: boolean;
   onOpenCode: CodeReader["onOpenCode"];
+  imported?: ImportedNotes;
 }
+
+export interface ImportedNotes {
+  leftOut: readonly LeftOutCondition[];
+  source: ReactNode;
+  sell: ReactNode;
+}
+
+const NOTHING_LEFT_OUT: readonly LeftOutCondition[] = [];
 
 const nameOfParam = (param: LocatedParam) => param.label ?? param.name ?? `param ${param.id + 1}`;
 
@@ -43,7 +53,7 @@ function boardOf(located: Located, analysis: Extract<ScriptAnalysis, { ok: true 
   return ruleBoard(located.source, analysis.summary, located, barUnitOf(periodIn(located) ?? "1D", minute), minute, initials);
 }
 
-export function RuleSentenceView({ analysis, located, startedFrom, current, waiting, analyze, onTune, onRestructure, outcome, columns, stale, onOpenCode }: Props) {
+export function RuleSentenceView({ analysis, located, startedFrom, current, waiting, analyze, onTune, onRestructure, outcome, columns, stale, onOpenCode, imported }: Props) {
   const fresh = located !== null && current;
   const initialLiterals = useMemo(() => {
     const started = startedFrom && analyze?.(startedFrom.source);
@@ -87,7 +97,7 @@ export function RuleSentenceView({ analysis, located, startedFrom, current, wait
   };
   const literalChip = (slot: Extract<Slot, { kind: "literal" }>, value: number, label: string, key: string) => {
     const dial = { name: slot.label, value, low: slot.low, high: slot.high, step: slot.step, line: lineAtOffset(source, slot.range.start), whole: slot.whole };
-    return <NumberChip key={key} dial={dial} text={label} initial={slot.initial} current={live} onSet={(next, merge) => commit(setLiteral(located, slot.range, next * slot.scale), merge)} />;
+    return <NumberChip key={key} dial={dial} text={label} initial={slot.initial} current={live} onSet={(next, merge) => commit(setSlot(located, slot, next), merge)} />;
   };
   const optionsFor = (side: "buy" | "sell") => (): FillOption[] => {
     if (!analysis?.ok || !analyze) return [];
@@ -123,7 +133,7 @@ export function RuleSentenceView({ analysis, located, startedFrom, current, wait
   const setExit = (call: ExitCall, value: number, merge: boolean) => {
     const part = board.exits[call]?.part;
     if (part?.kind !== "number") return false;
-    return commit(part.slot.kind === "param" ? setParamValue(located, part.slot.id, value) : setLiteral(located, part.slot.range, value), merge);
+    return commit(part.slot.kind === "param" ? setParamValue(located, part.slot.id, value) : setSlot(located, part.slot, value), merge);
   };
 
   const unplaced = board.unplaced.length > 0 && (
@@ -160,9 +170,10 @@ export function RuleSentenceView({ analysis, located, startedFrom, current, wait
     <>
       <div className="bt-buy-side">
         {!current && <p className="bt-stale-tag">고치기 전 전략</p>}
-        <BuyConditions buy={board.buy} render={render} reader={reader} removable={(next) => live && removable.has(next)} onRemove={remove} extra={extra} />
+        <BuyConditions buy={board.buy} render={render} reader={reader} removable={(next) => live && removable.has(next)} onRemove={remove} extra={extra} leftOut={imported?.leftOut ?? NOTHING_LEFT_OUT} source={imported?.source} />
       </div>
       <ExitPicture
+        note={imported?.sell}
         exits={board.exits}
         sells={board.sells}
         kept={board.kept}

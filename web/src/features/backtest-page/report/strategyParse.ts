@@ -15,8 +15,14 @@ export type Expr = Span & { outer?: Span } & (
     | { kind: "compare"; op: string; left: Expr; right: Expr }
     | { kind: "logic"; op: "and" | "or"; left: Expr; right: Expr }
     | { kind: "not"; operand: Expr }
-    | { kind: "opaque" }
+    | { kind: "opaque"; choice?: Choice }
   );
+
+export interface Choice {
+  then: Expr;
+  test: Expr;
+  otherwise: Expr;
+}
 
 export const outerOf = (expr: Expr): Span => expr.outer ?? expr;
 
@@ -101,10 +107,10 @@ function reader(tokens: Token[]) {
   const expression = (): Expr => {
     const value = or();
     if (!eat("if")) return value;
-    or();
+    const test = or();
     need("else");
-    const other = expression();
-    return { kind: "opaque", ...join(value, other) };
+    const otherwise = expression();
+    return { kind: "opaque", choice: { then: value, test, otherwise }, ...join(value, otherwise) };
   };
 
   const or = (): Expr => {

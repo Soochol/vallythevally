@@ -2,6 +2,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
+import { MemoryRouter } from "react-router";
 import type { FeedBrokerStatus } from "../../api/generated/FeedBrokerStatus";
 import type { MarketSourceStatus } from "../../api/generated/MarketSourceStatus";
 import type { ScreenerResult } from "../../api/generated/ScreenerResult";
@@ -50,7 +51,9 @@ function mountScreener() {
   activeClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={activeClient}>
-      <ScreenerPanel id={null} />
+      <MemoryRouter>
+        <ScreenerPanel id={null} />
+      </MemoryRouter>
       <Toast />
     </QueryClientProvider>,
   );

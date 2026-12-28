@@ -66,6 +66,7 @@ test("텍스트 입력과 조합 중 입력·검색 창은 자신의 키를 유�
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { MemoryRouter } from "react-router";
 
 async function editorMarkup(editing: boolean, invalid = false) {
   await preloadSentenceFields();
@@ -83,7 +84,7 @@ async function editorMarkup(editing: boolean, invalid = false) {
   if (!chosen) throw new Error("문장 편집기에 보일 조건식이 있어야 합니다");
   const client = new QueryClient();
   const editor = createElement(SentenceEditor, { screenEditing, chosen, entries, blocked: false, blockedHint: true, panelItems: [], summary: null, tools: null, editing, onEditingChange: () => {}, onRun: () => {} });
-  const markup = renderToStaticMarkup(createElement(QueryClientProvider, { client }, editor));
+  const markup = renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(MemoryRouter, null, editor)));
   client.clear();
   return markup;
 }
