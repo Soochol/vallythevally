@@ -489,7 +489,7 @@ async fn a_schema_4_store_keeps_its_daily_bars_and_history_and_is_listed_with_sh
     held.arrived().await;
     let logs = server.stop().await;
     held.release();
-    assert!(logs.contains("스크리너 저장소를 올립니다"), "종목 목록을 받기 전에 꺼진 시작도 저장소를 스키마 7로 올렸다");
+    assert!(logs.contains("조건검색 저장소를 올립니다"), "종목 목록을 받기 전에 꺼진 시작도 저장소를 스키마 7로 올렸다");
     fake.reset();
 
     let server = boot_updating();

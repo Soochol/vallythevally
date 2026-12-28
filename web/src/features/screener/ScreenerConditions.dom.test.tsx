@@ -149,8 +149,8 @@ test("프로그램 순매수와 신고가 조건식을 만들고 실행해 프�
   expect(await screen.findByText("가상교차급증")).toBeTruthy();
   expect(screen.getByText("+17.0억")).toBeTruthy();
 
-  fireEvent.click(screen.getByRole("button", { name: "스크리너 열 설정" }));
-  const colDialog = await screen.findByRole("dialog", { name: "스크리너 열 설정" });
+  fireEvent.click(screen.getByRole("button", { name: "조건검색 열 설정" }));
+  const colDialog = await screen.findByRole("dialog", { name: "조건검색 열 설정" });
   expect(within(colDialog).queryByRole("switch", { name: "거래대금" })).toBeNull();
   fireEvent.click(within(colDialog).getByRole("switch", { name: "고래" }));
   expect(screen.getByRole("columnheader", { name: "고래" })).toBeTruthy();

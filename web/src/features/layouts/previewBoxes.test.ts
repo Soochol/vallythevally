@@ -11,7 +11,7 @@ test("캔버스·도킹 묶음(+N)·떠 있는 창의 이름표와 자리를 만
     mode: "canvas",
     canvasArea: workArea(1280, 720),
   });
-  expect(canvasBoxes.map((box) => box.label)).toEqual(["차트", "스크리너", "관심종목"]);
+  expect(canvasBoxes.map((box) => box.label)).toEqual(["차트", "조건검색", "관심종목"]);
   const [, screenerBox, watchlistBox] = canvasBoxes;
   expect(screenerBox!.x).toBe(watchlistBox!.x);
   expect(watchlistBox!.y + watchlistBox!.h).toBeLessThan(screenerBox!.y);
@@ -39,7 +39,7 @@ test("캔버스·도킹 묶음(+N)·떠 있는 창의 이름표와 자리를 만
     },
     mode: "dock",
   });
-  expect(dockBoxes.map((box) => box.label)).toEqual(["차트", "스크리너 +1", "체결"]);
+  expect(dockBoxes.map((box) => box.label)).toEqual(["차트", "조건검색 +1", "체결"]);
 });
 
 test("캔버스 배치가 없으면 도킹 배치의 자리로 만든다", () => {

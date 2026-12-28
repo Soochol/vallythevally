@@ -143,7 +143,7 @@ test("개별 누락으로 판정할 수 없는 빈 결과는 조건 불일치와
 for (const width of [1440, 1024, 390, 360, 320]) {
   test(`결과 요약과 오래된 최신 봉 날짜가 ${width}px 화면에서 유지된다`, async ({ scenario, page }, info) => {
     await page.setViewportSize({ width, height: width < 600 ? 844 : 900 });
-    const open = width < 600 ? (p: Page) => openPhonePlace(p, "스크리너") : openScreener;
+    const open = width < 600 ? (p: Page) => openPhonePlace(p, "조건검색") : openScreener;
     await prepare(scenario, page, open);
     await execute(page);
     const halted = currentResult().rows.find((r) => r.symbol === "110040")!;
@@ -253,8 +253,8 @@ test("폭 280px에서 추가 열이 있어도 가로 스크롤이 생기지 않�
   });
 
   await expect.poll(async () => results(page).locator("[data-screener-scroll]").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-  await panel(page).getByRole("button", { name: "스크리너 열 설정" }).click();
-  const pop = page.getByRole("dialog", { name: "스크리너 열 설정" });
+  await panel(page).getByRole("button", { name: "조건검색 열 설정" }).click();
+  const pop = page.getByRole("dialog", { name: "조건검색 열 설정" });
   await expect(pop).toContainText("창이 좁아 숨김");
 });
 
@@ -312,13 +312,13 @@ test("일반 조건식은 프로그램 열을 자동 표시하지 않고 열 설
 
   await page.goto("/chart");
   await openScreener(page);
-  await maximizeWindow(page, "스크리너");
+  await maximizeWindow(page, "조건검색");
   await expect(rows(page)).toHaveCount(baseline.rows.length);
   await expect(rowOf(page, "110010").getByRole("cell")).toHaveCount(3);
   await expect(results(page).getByRole("columnheader", { name: /프로그램/ })).toHaveCount(0);
 
-  await panel(page).getByRole("button", { name: "스크리너 열 설정" }).click();
-  const pop = page.getByRole("dialog", { name: "스크리너 열 설정" });
+  await panel(page).getByRole("button", { name: "조건검색 열 설정" }).click();
+  const pop = page.getByRole("dialog", { name: "조건검색 열 설정" });
   const programCheck = pop.getByRole("switch", { name: "프로그램" });
   await expect(programCheck).toHaveAttribute("aria-checked", "false");
   await expect(programCheck).not.toContainText("조건");
@@ -327,9 +327,9 @@ test("일반 조건식은 프로그램 열을 자동 표시하지 않고 열 설
   await expect(rowOf(page, "110010")).toContainText("+12.0억");
 });
 
-test("스크리너 열 설정 팝오버는 폭이 320px이고 안쪽이 넘치지 않으며 휴대폰 폭에서 단추 높이가 44px 이상이다", async ({ scenario, page }, testInfo) => {
+test("조건검색 열 설정 팝오버는 폭이 320px이고 안쪽이 넘치지 않으며 휴대폰 폭에서 단추 높이가 44px 이상이다", async ({ scenario, page }, testInfo) => {
   await prepare(scenario, page);
   await execute(page);
-  await panel(page).getByRole("button", { name: "스크리너 열 설정" }).click();
-  await expectSettingsPopoverFits(page, page.getByRole("dialog", { name: "스크리너 열 설정" }), testInfo);
+  await panel(page).getByRole("button", { name: "조건검색 열 설정" }).click();
+  await expectSettingsPopoverFits(page, page.getByRole("dialog", { name: "조건검색 열 설정" }), testInfo);
 });

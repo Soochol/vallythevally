@@ -119,7 +119,7 @@ test("찾기에는 머리의 돋보기가 없고 다른 화면의 돋보기는 �
   await expect(input(page)).toBeVisible();
   await expect(page.getByTestId("phone-site-header").getByRole("button", { name: "종목 검색" })).toHaveCount(0);
 
-  await phoneView(page, "스크리너").click();
+  await phoneView(page, "조건검색").click();
   await openPhoneSearch(page);
   await expect(page.getByRole("dialog", { name: "종목 검색" }).getByRole("combobox", { name: "종목 검색" })).toBeFocused();
   await page.keyboard.press("Escape");

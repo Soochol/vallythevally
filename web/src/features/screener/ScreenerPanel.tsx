@@ -516,14 +516,14 @@ export function ScreenerPanel({
     });
   }
   return (
-    <aside ref={panel} aria-label="스크리너" data-chart-control data-mode={effectiveMode} className="flex min-h-0 min-w-0 flex-1 flex-col" onPointerDownCapture={onPointerDownCapture} onFocusCapture={onFocusCapture}>
+    <aside ref={panel} aria-label="조건검색" data-chart-control data-mode={effectiveMode} className="flex min-h-0 min-w-0 flex-1 flex-col" onPointerDownCapture={onPointerDownCapture} onFocusCapture={onFocusCapture}>
       {id !== null && (
         <WindowHeadSlot windowId={id} slot="tools">
           <Segmented
             mode="radio"
             size="sm"
             variant="plain"
-            label="스크리너 기준"
+            label="조건검색 기준"
             value={effectiveMode}
             onChange={(next) => setWindowMode(windowKey, next)}
             options={[
@@ -537,17 +537,17 @@ export function ScreenerPanel({
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <div className="max-h-[50%] flex-none overflow-y-auto">
           {statusQuery.isError && <StatusErrorBand message={statusQuery.error.message} onRetry={() => void statusQuery.refetch()} />}
-          {!(chosen && desktop) && id !== null && <WindowHeadSlot windowId={id} slot="title"><span className="window-title">스크리너</span></WindowHeadSlot>}
+          {!(chosen && desktop) && id !== null && <WindowHeadSlot windowId={id} slot="title"><span className="window-title">조건검색</span></WindowHeadSlot>}
           {!isPast && band && <UpdateBand status={status} />}
           {chosen && desktop ? (
             <SentenceEditor windowId={id} screenEditing={screenEditing} chosen={chosen} entries={view.entries} blocked={runBlocked} blockedHint={notice === null} pastMode={isPast} belowHead={periodBar} panelItems={panelItems} summary={summary} tools={tools} editing={editing} onEditingChange={setEditing} onRun={runNow} />
           ) : chosen ? (
             <ScreenHeader windowId={id} screenEditing={screenEditing} chosen={chosen} entries={view.entries} block={isPast ? null : block} belowHead={periodBar} panelItems={panelItems} summary={summary} tools={tools} />
           ) : desktop && id !== null ? (
-            <h2 className="sr-only">스크리너</h2>
+            <h2 className="sr-only">조건검색</h2>
           ) : (
             <header className="flex h-[var(--win-head-h)] flex-none items-center gap-1 bg-[var(--strip-bg,var(--surface))] pl-3 pr-2 phone:hidden">
-              <h2 className="text-b font-[500]">스크리너</h2>
+              <h2 className="text-b font-[500]">조건검색</h2>
             </header>
           )}
         </div>

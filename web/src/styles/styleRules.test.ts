@@ -442,7 +442,7 @@ describe("목록 행 TSX 글자 유틸리티", () => {
     expect(findListRowTsxFontViolations([ok])).toEqual([]);
   });
 
-  it("관심종목·스크리너 행 TSX 네 파일이 모두 존재하고 text-row*만 쓴다", () => {
+  it("관심종목·조건검색 행 TSX 네 파일이 모두 존재하고 text-row*만 쓴다", () => {
     for (const path of LIST_ROW_TSX_PATHS) expect(rawSources[path], path).toBeDefined();
     expect(findListRowTsxFontViolations(sources)).toEqual([]);
   });

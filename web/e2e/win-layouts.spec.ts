@@ -220,8 +220,8 @@ test("닫은 창과 가지런히 놓기는 명령 찾기의 배치 되돌리기�
   await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const before = await canvasWindow(page, "cell-0").boundingBox();
-  await activateWindow(page, "스크리너");
-  await clickWindowAction(page.getByRole("button", { name: "스크리너 닫기", exact: true }));
+  await activateWindow(page, "조건검색");
+  await clickWindowAction(page.getByRole("button", { name: "조건검색 닫기", exact: true }));
   await runCommand(page, "배치 되돌리기");
   await expect(canvasWindow(page, "screener")).toBeVisible();
   await runCommand(page, "가지런히 놓기");

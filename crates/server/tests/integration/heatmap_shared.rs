@@ -631,7 +631,7 @@ async fn the_board_shows_each_venues_live_price_while_quotes_and_the_screener_ke
 
     for (venue, price) in [("combined", 51_000.0), ("krx", 51_000.0), ("nxt", 51_500.0)] {
         let quotes = h.ok(&format!("/api/quotes?symbols=005930&venue={venue}")).await;
-        assert_eq!(prices(&quotes), priced(&[("005930", price, venue)]), "스크리너가 읽는 시세는 전 종목 시세 그대로");
+        assert_eq!(prices(&quotes), priced(&[("005930", price, venue)]), "조건검색이 읽는 시세는 전 종목 시세 그대로");
     }
     assert_eq!(h.kiwoom.total(), 0);
 }

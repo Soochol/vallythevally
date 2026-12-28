@@ -703,7 +703,7 @@ test("고정된 창에 연동 그룹을 고르면 고정이 풀리고 그 색을
   expect(linkedWindowSymbol(state().layout, windowId("trades"), windowId("off"), state().groupSymbols)).toBe("035420");
 });
 
-test("관심종목·스크리너의 보이는 종목은 창 종목이 아니라 보내는 규칙으로만 정해진다", () => {
+test("관심종목·조건검색의 보이는 종목은 창 종목이 아니라 보내는 규칙으로만 정해진다", () => {
   linked();
   state().openWindow("trades", undefined, { link: null });
   state().pinSymbol(windowId("trades"), "005930");

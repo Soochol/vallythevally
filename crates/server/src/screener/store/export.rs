@@ -7,7 +7,7 @@ use super::{Store, StoreError};
 impl Store {
     pub fn reopen_read_only(&self, path: &Path) -> Result<(), StoreError> {
         let fresh = connect_read_only(path, self.duckdb_threads)?;
-        let mut conn = self.conn.lock().expect("스크리너 저장소 잠금");
+        let mut conn = self.conn.lock().expect("조건검색 저장소 잠금");
         *conn = Some(fresh);
         self.configured.store(true, Ordering::SeqCst);
         self.generation.fetch_add(1, Ordering::SeqCst);

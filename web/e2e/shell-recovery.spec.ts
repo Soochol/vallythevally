@@ -32,7 +32,7 @@ test("긴 ETF 이름은 범례에서 잘리고 탭을 누를 수 있다", async 
   await page.goto("/chart?symbol=0000D0");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(cell(page)).toHaveAttribute("aria-label", /TIGER 엔비디아미국채커버드콜밸런스\(합성\) 장기 보유/);
-  await activateWindow(page, "스크리너");
+  await activateWindow(page, "조건검색");
   await activateWindow(page, "관심종목");
   await expect(canvasWindow(page, "watchlist")).toHaveAttribute("data-front", "");
   const chartBox = await cell(page).boundingBox();

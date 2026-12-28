@@ -24,7 +24,7 @@ import "./data-tab.css";
 
 const count = (n: number) => n.toLocaleString("ko-KR");
 const FULL_RELOAD_CONFIRM =
-  "모든 종목의 전체 이력을 처음부터 다시 받습니다. 2시간 가까이 걸릴 수 있고, 최근 관측일을 채우는 동안에는 스크리너가 찾지 않습니다. 받는 동안에도 차트는 그대로 쓸 수 있습니다.";
+  "모든 종목의 전체 이력을 처음부터 다시 받습니다. 2시간 가까이 걸릴 수 있고, 최근 관측일을 채우는 동안에는 조건검색이 찾지 않습니다. 받는 동안에도 차트는 그대로 쓸 수 있습니다.";
 
 export function ScreenerStorageSection() {
   const statusQuery = useStoreStatus(STATUS_POLL_MS);

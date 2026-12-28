@@ -1,7 +1,7 @@
 import { type Extension, StateEffect, StateField } from "@codemirror/state";
 import { Decoration, EditorView, WidgetType } from "@codemirror/view";
 
-export const USED_LABEL = "스크리너에서 사용 중";
+export const USED_LABEL = "조건검색에서 사용 중";
 
 export const showUsedLines = StateEffect.define<readonly number[]>();
 

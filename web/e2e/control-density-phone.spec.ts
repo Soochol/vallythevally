@@ -89,8 +89,8 @@ async function openAccountSettings(page: Page) {
 
 async function openPhoneScreener(page: Page) {
   await openPhoneWithNano(page, "/?tab=watch");
-  await openPhonePlace(page, "스크리너");
-  const screener = page.locator("aside[aria-label='스크리너']");
+  await openPhonePlace(page, "조건검색");
+  const screener = page.locator("aside[aria-label='조건검색']");
   await expect(screener).toBeVisible();
   return screener;
 }
@@ -225,7 +225,7 @@ test.describe("390×844 폰 셸", () => {
     await expectNoHorizontalScroll(page);
   });
 
-  test("nano 밀도가 저장되어 있어도 폰 스크리너 열 설정 팝오버 터치 대상이 44px 이상이다", async ({ scenario, page }) => {
+  test("nano 밀도가 저장되어 있어도 폰 조건검색 열 설정 팝오버 터치 대상이 44px 이상이다", async ({ scenario, page }) => {
     seedWorkspace(scenario);
     seedScreener(scenario);
     await openPhoneScreener(page);
@@ -240,12 +240,12 @@ test.describe("390×844 폰 셸", () => {
     await expectNoHorizontalScroll(page);
   });
 
-  test("nano 밀도가 저장되어 있어도 폰 스크리너 조건식 편집 다이얼로그 터치 대상이 44px 이상이다", async ({ scenario, page }) => {
+  test("nano 밀도가 저장되어 있어도 폰 조건검색 조건식 편집 다이얼로그 터치 대상이 44px 이상이다", async ({ scenario, page }) => {
     seedWorkspace(scenario);
     seedScreener(scenario);
     await openPhoneScreener(page);
 
-    await phoneChoice(page, "스크리너 보기").getByRole("radio", { name: "조건", exact: true }).click();
+    await phoneChoice(page, "조건검색 보기").getByRole("radio", { name: "조건", exact: true }).click();
     await page.getByTestId("phone-screener-cond-item").first().click();
     const condSheet = page.getByTestId("phone-screener-cond-sheet");
     await expect(condSheet).toBeVisible();
@@ -258,7 +258,7 @@ test.describe("390×844 폰 셸", () => {
     seedScreener(scenario);
     await openPhoneScreener(page);
 
-    await phoneChoice(page, "스크리너 보기").getByRole("radio", { name: "조건", exact: true }).click();
+    await phoneChoice(page, "조건검색 보기").getByRole("radio", { name: "조건", exact: true }).click();
     await page.getByTestId("phone-screener-name-btn").click();
     const metaSheet = page.getByTestId("phone-screener-meta-sheet");
     await expect(metaSheet).toBeVisible();

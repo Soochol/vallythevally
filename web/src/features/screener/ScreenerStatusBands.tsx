@@ -312,7 +312,7 @@ export function UpdateBand({ status }: { status: ScreenerStatus }) {
           </button>
         </div>
         <p className="mt-2 text-xs leading-[1.45] text-text-3">
-          스크리너는 서버에 모아 둔 KRX 일봉으로 찾습니다. 처음에는 종목마다 최근 600관측일을 먼저 받아 짧은 조건부터 쓸 수 있고, 전체 과거는 그 뒤에 이어 받습니다.
+          조건검색은 서버에 모아 둔 KRX 일봉으로 찾습니다. 처음에는 종목마다 최근 600관측일을 먼저 받아 짧은 조건부터 쓸 수 있고, 전체 과거는 그 뒤에 이어 받습니다.
         </p>
       </section>
     );

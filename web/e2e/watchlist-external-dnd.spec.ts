@@ -157,7 +157,7 @@ test("순위 창에서 이미 있는 종목을 다른 메모 아래에 드롭하
   expect(savedGroups(scenario)).toEqual([["반도체", ["005930"]], ["2차전지", ["005930", "086520"]]]);
 });
 
-test("스크리너 결과 행의 종목명에서 관심종목 메모와 차트로 드래그 앤 드롭할 수 있다", async ({ scenario, screener, page }) => {
+test("조건검색 결과 행의 종목명에서 관심종목 메모와 차트로 드래그 앤 드롭할 수 있다", async ({ scenario, screener, page }) => {
   const result = allResult();
   const [first, second, third] = result.rows;
   seedScreenerWatchLayout(scenario, [first!.symbol], [

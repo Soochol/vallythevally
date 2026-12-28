@@ -36,7 +36,7 @@ export function freshnessRows(status: OpsStatus): readonly FreshnessRow[] {
   const rows = [
     agedRow("upstream", "시세 원천 확인", upstream.state === "known" ? upstream.value.observedAt : null, generatedAt, AGE_WARN_SECS.upstream),
     ...boardRows(status),
-    agedRow("screenerCopy", "스크리너 사본", screenerCopy.state === "known" ? screenerCopy.value.modifiedAt : null, generatedAt, AGE_WARN_SECS.screenerCopy),
+    agedRow("screenerCopy", "조건검색 사본", screenerCopy.state === "known" ? screenerCopy.value.modifiedAt : null, generatedAt, AGE_WARN_SECS.screenerCopy),
   ];
   return rows.toSorted((a, b) => Number(b.late) - Number(a.late));
 }

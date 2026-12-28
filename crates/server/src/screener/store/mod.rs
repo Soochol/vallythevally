@@ -238,9 +238,9 @@ impl Store {
     }
 
     fn open_conn(&self) -> Result<ConnGuard<'_>, StoreError> {
-        let guard = self.conn.lock().expect("스크리너 저장소 잠금");
+        let guard = self.conn.lock().expect("조건검색 저장소 잠금");
         if guard.is_none() {
-            return Err(StoreError("스크리너 저장소가 아직 열리지 않았습니다".into()));
+            return Err(StoreError("조건검색 저장소가 아직 열리지 않았습니다".into()));
         }
         Ok(ConnGuard(guard))
     }
@@ -248,9 +248,9 @@ impl Store {
     fn read_conn(&self) -> Result<ReadConn<'_>, StoreError> {
         if self.read_only {
             let cloned = {
-                let guard = self.conn.lock().expect("스크리너 저장소 잠금");
+                let guard = self.conn.lock().expect("조건검색 저장소 잠금");
                 let Some(inner) = guard.as_ref() else {
-                    return Err(StoreError("스크리너 저장소가 아직 열리지 않았습니다".into()));
+                    return Err(StoreError("조건검색 저장소가 아직 열리지 않았습니다".into()));
                 };
                 inner.try_clone()?
             };
@@ -261,14 +261,14 @@ impl Store {
 
     #[cfg(test)]
     fn conn(&self) -> ConnGuard<'_> {
-        self.open_conn().expect("스크리너 저장소 연결")
+        self.open_conn().expect("조건검색 저장소 연결")
     }
 
     pub fn generation(&self) -> u64 {
         if self.read_only {
             return self.generation.load(Ordering::SeqCst);
         }
-        let _conn = self.conn.lock().expect("스크리너 저장소 잠금");
+        let _conn = self.conn.lock().expect("조건검색 저장소 잠금");
         self.generation.load(Ordering::SeqCst)
     }
 

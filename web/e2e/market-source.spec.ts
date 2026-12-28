@@ -187,8 +187,8 @@ test("공급원 기능에 분봉이 없으면 분봉 주기 메뉴가 흐리고 
   await expect(minute).not.toHaveAttribute("aria-disabled", "true");
 });
 
-screenerTest.describe("스크리너 갱신", () => {
-  screenerTest("키움 키가 없으면 스크리너 갱신 단추가 꺼져 있고 툴팁이 있으며, 검색은 된다", async ({ page, scenario, screener }) => {
+screenerTest.describe("조건검색 갱신", () => {
+  screenerTest("키움 키가 없으면 조건검색 갱신 단추가 꺼져 있고 툴팁이 있으며, 검색은 된다", async ({ page, scenario, screener }) => {
     scenario.live.marketSource = KIS_MARKET_SOURCE;
     screener.showStatus(readyStatus());
     scenario.documents.saveScreens({ screens: [{ id: "high", name: "고점", markets: [], exclude: [], conditions: [{ kind: "new_high", period: "D", field: "close", n: 60, recentBars: 1 }] }], revision: 1 });

@@ -177,7 +177,7 @@ describe("폰 주소 파싱과 직렬화", () => {
     expect(normalizeRankTab("unknown")).toBe("tradeAmount");
   });
 
-  it("시장·히트맵·수급·ETF·ETF상세·스크리너 탭 식별자를 검증하고 알 수 없는 값은 기본값으로 정규화한다", () => {
+  it("시장·히트맵·수급·ETF·ETF상세·조건검색 탭 식별자를 검증하고 알 수 없는 값은 기본값으로 정규화한다", () => {
     expect(PHONE_MARKET_TABS).toEqual(["flow", "rotation", "breadth"]);
     expect(DEFAULT_MARKET_TAB).toBe("flow");
     expect(isPhoneMarketTabId("rotation")).toBe(true);

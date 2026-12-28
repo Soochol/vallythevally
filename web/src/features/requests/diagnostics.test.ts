@@ -53,7 +53,7 @@ describe("요청사항 화면 진단 정보", () => {
 
   it.each([
     ["?screen=find", "종목 찾기"],
-    ["?screen=find&section=screener", "스크리너"],
+    ["?screen=find&section=screener", "조건검색"],
   ])("휴대폰 찾기 화면 %s은 %s로 적는다", (search, label) => {
     recordVisitedScreen("/", search);
     expect(getPreviousScreenLabel()).toBe(label);

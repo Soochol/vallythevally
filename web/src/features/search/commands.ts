@@ -27,13 +27,13 @@ const onDesktop = () => typeof matchMedia === "function" && matchMedia(DESKTOP_Q
 const RUN_TOAST: Partial<Record<RunOutcome["kind"], string>> = {
   invalid: FIX_INVALID,
   none: "조건식을 먼저 만들어 주세요",
-  blocked: "자료 상태를 확인한 뒤 스크리너를 실행해 주세요",
+  blocked: "자료 상태를 확인한 뒤 조건검색을 실행해 주세요",
 };
 
 export const screenerRunCommand = (editingOf: (client: QueryClient) => Pick<ScreenEditing, "run">): SearchCommand => ({
   id: "screener-run",
-  label: "스크리너 실행",
-  keywords: "조건식 검색 screener",
+  label: "조건검색 실행",
+  keywords: "조건식 검색 screener 스크리너",
   shortcut: "Ctrl+Enter",
   group: "window",
   icon: FunnelIcon,

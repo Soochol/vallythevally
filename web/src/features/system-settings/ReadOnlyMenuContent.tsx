@@ -17,13 +17,13 @@ const ENTRY_GROUPS: Record<"general" | "data" | "about", (s: SystemSettings) => 
       ["서버 주소", s.bind, true],
       ["로그 수준", s.logFilter, true],
       ["접속 대상", targetName(s.kiwoomTarget, false)],
-      ["켤 때 스크리너 갱신", onOff(s.screenerUpdateOnStart)],
+      ["켤 때 조건검색 갱신", onOff(s.screenerUpdateOnStart)],
     ]],
   ],
   data: (s) => [
     ["데이터베이스", [
       ["차트", s.dbPath, true],
-      ["스크리너", s.screenerDbPath, true],
+      ["조건검색", s.screenerDbPath, true],
       ["재무", s.financialDbPath, true],
     ]],
     ["폴더와 파일", [

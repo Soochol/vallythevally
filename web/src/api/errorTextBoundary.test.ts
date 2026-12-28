@@ -22,7 +22,7 @@ test("클라이언트가 만든 오류도 같은 경계를 지난다", () => {
   expect(new ApiRequestError("internal", RAW).message).toBe(SHOWN);
 });
 
-test("스크리너 갱신 오류 본문은 조회와 명령 응답 모두에서 거른다", async () => {
+test("조건검색 갱신 오류 본문은 조회와 명령 응답 모두에서 거른다", async () => {
   answer({ update: { error: failure }, writer: null });
   const client = new QueryClient();
   const queried = await client.fetchQuery(screenerStatusQuery(1000));

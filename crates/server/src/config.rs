@@ -701,7 +701,7 @@ impl Config {
             ("VALLY_FINANCIAL_DB_PATH", &config.financial_db_path),
         ];
         if let Some((key, _)) = other_files.iter().find(|(_, path)| Some(*path) == config.screener_copy_path.as_ref()) {
-            return Err(ConfigError(format!("{key}가 스크리너 사본 파일(VALLY_SCREENER_COPY_PATH)과 같은 파일입니다")));
+            return Err(ConfigError(format!("{key}가 조건검색 사본 파일(VALLY_SCREENER_COPY_PATH)과 같은 파일입니다")));
         }
         if let Some((key, _)) = other_files.iter().find(|(_, path)| Some(*path) == config.kis_token_path.as_ref()) {
             return Err(ConfigError(format!("{key}가 한투 토큰 파일(VALLY_KIS_TOKEN_PATH)과 같은 파일입니다")));

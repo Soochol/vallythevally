@@ -231,7 +231,7 @@ test("도킹에서 10호가·호가주문을 뺀 창은 경계를 끌면 탭 줄
   await expect.poll(async () => Math.round((await boxOf(page.locator('[data-dock-group="g1"]'))).height)).toBe(120);
 });
 
-test("1440×900 한 열에서 10호가 아래 스크리너와 10호가+창 둘 세로 쌓기가 된다", async ({ page, scenario }) => {
+test("1440×900 한 열에서 10호가 아래 조건검색과 10호가+창 둘 세로 쌓기가 된다", async ({ page, scenario }) => {
   seedMarketApis(scenario);
   const windows: LayoutWindow[] = [
     windowSpecFor("chart", "cell-0"),

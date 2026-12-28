@@ -202,7 +202,7 @@ fn badges_of(edition: &Edition, used: &std::collections::BTreeSet<script::builti
             _ => None,
         };
         if let Some(code) = index_code.filter(|code| !edition.has_index(code)) {
-            badges.push(BacktestBadge { kind: BacktestBadgeKind::Missing, series, message: format!("`{}` 지수 일봉({code})이 아직 저장소에 없어 비어 있습니다. 스크리너 업데이트가 받아 옵니다.", field.name()) });
+            badges.push(BacktestBadge { kind: BacktestBadgeKind::Missing, series, message: format!("`{}` 지수 일봉({code})이 아직 저장소에 없어 비어 있습니다. 조건검색 업데이트가 받아 옵니다.", field.name()) });
         } else if field.is_approximate() {
             badges.push(BacktestBadge { kind: BacktestBadgeKind::Approximate, series, message: "`market_cap`은 오늘 상장주식수에 그날 종가를 곱한 근사값입니다. 과거 증자·감자·분할은 반영하지 않습니다.".into() });
         } else if field.is_collected() {

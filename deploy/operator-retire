@@ -489,7 +489,7 @@ def check_stage_b(arguments, out=sys.stdout):
     rows = [
         ("단계", "B (운영자 서버 정지)"),
         ("tailscale serve 443 -> 8080 없음", "충족" if serve_443_gone else "남아 있음"),
-        ("스크리너 자료 유닛 활성", "활성" if screener_active else "비활성"),
+        ("조건검색 자료 유닛 활성", "활성" if screener_active else "비활성"),
         ("ETF 자료 받기 유닛 활성", "활성" if etf_active else "비활성"),
         ("운영자 서버 사본 모드·ETF 자료 받기 끔", "충족" if (server_copy_mode and server_etf_off) else "미설정"),
         ("정문 읽기 경로 시세 수신 갱신 확인", f"충족({checked_paths}개 경로)" if path_checks_ok else "미충족"),

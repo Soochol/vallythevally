@@ -371,7 +371,7 @@ test("차트 없는 연동 그룹에 보낸 종목은 새로고침 뒤에도 프
   await expect(page.getByText("연동된 종목이 없습니다")).toHaveCount(0);
 });
 
-test("창 머리는 40px이고 시세 창끼리 종목명 글자 크기가 같으며 열 머리는 22px이고 빈 스크리너 창은 안쪽 머리를 그리지 않는다", async ({ page, scenario }) => {
+test("창 머리는 40px이고 시세 창끼리 종목명 글자 크기가 같으며 열 머리는 22px이고 빈 조건검색 창은 안쪽 머리를 그리지 않는다", async ({ page, scenario }) => {
   layoutWith(scenario, [
     { id: "book", link: null, kind: "book" },
     { id: "trades", link: null, kind: "trades" },
@@ -393,8 +393,8 @@ test("창 머리는 40px이고 시세 창끼리 종목명 글자 크기가 같�
   expect(await heightOf(windowHeaderById(page, "watchlist"))).toBe(40);
   expect(await heightOf(page.locator('aside[aria-label="관심종목"] [data-list-head]'))).toBe(22);
 
-  await activateWindow(page, "스크리너");
-  const screener = page.locator('aside[aria-label="스크리너"]');
+  await activateWindow(page, "조건검색");
+  const screener = page.locator('aside[aria-label="조건검색"]');
   await expect(screener.getByText("저장한 조건식이 없습니다")).toBeVisible();
   await expect(screener.locator("header")).toHaveCount(0);
   await expect(screener.getByRole("region", { name: "조건식 편집" })).toHaveCount(0);

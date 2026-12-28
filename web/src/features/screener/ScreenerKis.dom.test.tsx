@@ -15,7 +15,7 @@ import { Toast } from "../toast/Toast";
 import { ScreenerStorageSection } from "../system-settings/ScreenerStorageSection";
 import { ScreenerPanel } from "./ScreenerPanel";
 
-const REFUSAL = "스크리너 갱신은 연결된 키움 키가 있어야 합니다. 지금은 연결된 키움 키가 없습니다";
+const REFUSAL = "조건검색 갱신은 연결된 키움 키가 있어야 합니다. 지금은 연결된 키움 키가 없습니다";
 const NEW_HIGH = { kind: "new_high", period: "D", field: "close", n: 60, recentBars: 1 } as const;
 
 const FEED_KIWOOM: FeedBrokerStatus = { broker: "kiwoom", rankingKinds: [], rankingChoices: [], overviewFeatures: [] };

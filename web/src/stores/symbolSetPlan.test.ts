@@ -142,7 +142,7 @@ test("목록 창과 연동을 끈 창의 Shift+닫기는 한 벌로 다루지 �
   expect(state().closeSymbolSet(windowId("cell-b"), windowId("cell-a"))).toEqual({ kind: "not-a-set" });
 });
 
-test("한 벌은 관심종목·순위·스크리너 창에서 끈 주식 종목으로만 놓는다", () => {
+test("한 벌은 관심종목·순위·조건검색 창에서 끈 주식 종목으로만 놓는다", () => {
   const windows = [
     { id: windowId("watchlist"), kind: "watchlist" as const },
     { id: windowId("ranking"), kind: "ranking" as const },

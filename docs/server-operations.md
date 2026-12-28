@@ -142,9 +142,9 @@ systemctl --user is-active vally-financials.service
 - 데몬이 재시작되면 `PartOf=` 때문에 이 유닛도 함께 다시 뜬다. 혼자 다시 띄울 때는 `systemctl --user restart vally-financials.service`다. 수집은 일지로 이어진다.
 - 종료 코드 2(인수 오류, 키 파일 권한·내용, 쓰기 잠금을 못 쥠)는 다시 띄우지 않는다. `journalctl --user -u vally-financials.service`로 이유를 본다.
 
-### 스크리너 유닛 첫 설치
+### 조건검색 유닛 첫 설치
 
-스크리너 저장소(`screener.duckdb`)는 수집기의 별도 프로세스 `collector screener run`이 갱신하고 사본(`screener-copy.duckdb`)을 내보낸다([수집기 문서](hoga-collector.md#스크리너-프로세스), [ADR 0075](adr/0075-screener-store-is-updated-by-the-collector-and-servers-only-read-the-copy.md)). `collector-install`은 조회 풀 전제가 필요한 `vally-screener.service`는 이미 설치된 경우만 바꾸므로 처음 설치는 손으로 한다. 새 `collector`가 `~/.local/bin/collector`에 들어간 뒤여야 하며(수집 시간 안에 배포했으면 마감 뒤 데몬 재시작이 `.next`를 옮긴 다음), 감독 데몬에 `--query-pool`이 켜져 있고 `screener.duckdb`를 쓰는 다른 프로세스가 없어야 한다.
+조건검색 저장소(`screener.duckdb`)는 수집기의 별도 프로세스 `collector screener run`이 갱신하고 사본(`screener-copy.duckdb`)을 내보낸다([수집기 문서](hoga-collector.md#조건검색-프로세스), [ADR 0075](adr/0075-screener-store-is-updated-by-the-collector-and-servers-only-read-the-copy.md)). `collector-install`은 조회 풀 전제가 필요한 `vally-screener.service`는 이미 설치된 경우만 바꾸므로 처음 설치는 손으로 한다. 새 `collector`가 `~/.local/bin/collector`에 들어간 뒤여야 하며(수집 시간 안에 배포했으면 마감 뒤 데몬 재시작이 `.next`를 옮긴 다음), 감독 데몬에 `--query-pool`이 켜져 있고 `screener.duckdb`를 쓰는 다른 프로세스가 없어야 한다.
 
 ```sh
 cp ~/apps/vallythevally/deploy/systemd/vally-screener.service ~/.config/systemd/user/
@@ -200,7 +200,7 @@ systemctl --user enable --now vally-recommended-themes.timer
 | `~/vally-data/tikk-web/` | 공개 웹 파일 | `deploy/multiuser-install` |
 | `~/vally-data/tikk-caddy/` | 입구 인증서와 설정 | Caddy |
 | `~/vally-data/hoga/` | 수집 원본, 공용 자료(`shared/`), 배정(`plan/`) | `vally-collector`, `vally-history`, `vally-logo`(`shared/symbol-logos/`), `vally-us-futures`(`shared/us-index-futures/`, `shared/us-spot-indices/`), `vally-market-calendar`(`shared/market-calendar/`), `vally-recommended-themes`(`shared/recommended-themes.json`) |
-| `~/vally-data/server/screener.duckdb`, `screener-copy.duckdb` | 스크리너 저장소와 읽기 전용 사본 | `vally-screener` |
+| `~/vally-data/server/screener.duckdb`, `screener-copy.duckdb` | 조건검색 저장소와 읽기 전용 사본 | `vally-screener` |
 | `~/vally-data/server/financials.db` | 재무 DB. 수십 GB | `vally-financials` |
 | `~/vally-data/server/etf-pdf/`, `etf-shares/` | ETF 원자료 | `vally-etf` |
 | `~/vally-data/server/vally.db` | 운영에서 내린 `vally-server`의 사용자 DB. 배포의 `backup` 단계가 원본으로 읽으므로 지우면 배포가 멈춘다. 새 서버 PC에는 이 파일이 없어 첫 배포가 `backup` 단계에서 멈춘다 | 없음 |

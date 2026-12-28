@@ -321,7 +321,7 @@ describe("지표 코드 판", () => {
     expect(screen.queryByLabelText("지표 설명")).toBeNull();
   });
 
-  it.each([[0, "내 지표에서 없앱니다"], [2, "스크리너 조건 2개가 이 지표를 씁니다"]])("지우기는 이 지표를 쓰는 스크리너 조건 %i개에 맞춰 알린다", async (conditions, hint) => {
+  it.each([[0, "내 지표에서 없앱니다"], [2, "조건검색 조건 2개가 이 지표를 씁니다"]])("지우기는 이 지표를 쓰는 조건검색 조건 %i개에 맞춰 알린다", async (conditions, hint) => {
     const run = vi.fn();
     await mount(AVERAGES, { removal: { conditions, run } });
     fireEvent.click(button("더 보기"));

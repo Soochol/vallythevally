@@ -39,7 +39,7 @@ const MARKET_SCREENS: readonly Screen[] = [
 const LOOKUP_SCREENS: readonly Screen[] = [
   { address: "/?screen=watch", tab: "관심", pane: "watch" },
   { address: "/?screen=find", tab: "찾기", view: "종목 찾기", pane: "find" },
-  { address: "/?screen=find&section=screener", tab: "찾기", view: "스크리너", pane: "find" },
+  { address: "/?screen=find&section=screener", tab: "찾기", view: "조건검색", pane: "find" },
   { address: "/?screen=rank", tab: "순위", view: "거래대금", pane: "rank" },
   { address: "/?screen=me", tab: "내 것", pane: "me" },
   { address: "/?screen=me&section=settings", tab: "내 것", pane: "me" },

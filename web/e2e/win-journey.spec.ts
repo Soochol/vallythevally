@@ -265,7 +265,7 @@ test("다른 탭의 더 새 저장 순서는 오래된 창 편집을 덮어쓰�
   await second.keyboard.press("Control+s");
   await pollSaved(() => charts(scenario).length).toBe(2);
 
-  await clickWindowAction(frame(page, "screener").getByRole("button", { name: "스크리너 닫기", exact: true }));
+  await clickWindowAction(frame(page, "screener").getByRole("button", { name: "조건검색 닫기", exact: true }));
   await expect(frame(page, "screener")).toHaveCount(0);
   await page.keyboard.press("Control+s");
   const conflict = page.getByRole("alertdialog");
@@ -522,7 +522,7 @@ for (const closing of ["screener", "cell-1"] as const) {
     await expect(frame(page, "cell-0")).toHaveAttribute("data-active-cell", "");
     await expect(page.locator(":focus")).toBeInViewport({ ratio: 1 });
     await exposed(page.locator(":focus"));
-    await expect(toasts(page).filter({ hasText: `${closing === "cell-1" ? "차트 2" : "스크리너"} 창을 닫았습니다` })).toHaveCount(1);
+    await expect(toasts(page).filter({ hasText: `${closing === "cell-1" ? "차트 2" : "조건검색"} 창을 닫았습니다` })).toHaveCount(1);
     await undoLatestToast(page);
     await expect(head(page, closing)).toBeVisible();
     await page.keyboard.press("Control+s");

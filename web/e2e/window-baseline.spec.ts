@@ -61,7 +61,7 @@ const EXTRA_SCENES: readonly WindowScene[] = [
     },
   },
   {
-    name: "스크리너",
+    name: "조건검색",
     kind: "screener",
     size: { w: 360, h: 520 },
     window: { id: "screener", link: "a", kind: "screener" },
@@ -71,7 +71,7 @@ const EXTRA_SCENES: readonly WindowScene[] = [
       screenerScenario(scenario, { status: readyStatus(), result: allResult() });
     },
     ready: async (page) => {
-      await expect(page.locator("aside[aria-label='스크리너'] tbody tr[data-code]").first()).toBeVisible();
+      await expect(page.locator("aside[aria-label='조건검색'] tbody tr[data-code]").first()).toBeVisible();
     },
   },
   {
@@ -400,7 +400,7 @@ for (const scene of ALL_SCENES) {
 test.describe("1440x900 기본 배치", () => {
   test.use({ viewport: { width: 1440, height: 900 }, clockStart: CLOCK });
 
-  test("1440×900 기본 배치에서 스크리너 새 조건식 단추와 10호가 합계 줄이 창 안에 있다", async ({ page, scenario }) => {
+  test("1440×900 기본 배치에서 조건검색 새 조건식 단추와 10호가 합계 줄이 창 안에 있다", async ({ page, scenario }) => {
     await openTradingWorkspace(page, scenario, "editorial-light");
 
     const screenerFrame = canvasWindow(page, "screener");

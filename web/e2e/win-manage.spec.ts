@@ -77,25 +77,25 @@ test("창 더하기에서 차트를 고르면 종목·주기만 물려받고 기
   await expect(frames(page).filter({ has: page.getByRole("region", { name: /^칸 \d: / }) })).toHaveCount(2);
 });
 
-test("스크리너 창을 닫으면 사라지고 알림의 되돌리기를 누르면 돌아온다", async ({ page, scenario }) => {
+test("조건검색 창을 닫으면 사라지고 알림의 되돌리기를 누르면 돌아온다", async ({ page, scenario }) => {
   await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await activateWindow(page, "스크리너");
-  await expect(windowHeader(page, "스크리너")).toBeVisible();
-  await clickWindowAction(closeButton(page, "스크리너"));
-  await expect(windowHeader(page, "스크리너")).toHaveCount(0);
+  await activateWindow(page, "조건검색");
+  await expect(windowHeader(page, "조건검색")).toBeVisible();
+  await clickWindowAction(closeButton(page, "조건검색"));
+  await expect(windowHeader(page, "조건검색")).toHaveCount(0);
 
   await undoLatestToast(page);
-  await expect(windowHeader(page, "스크리너")).toBeVisible();
+  await expect(windowHeader(page, "조건검색")).toBeVisible();
   await page.keyboard.press("Control+s");
   await pollSaved(() => saved(scenario).windows.some((w) => w.kind === "screener")).toBe(true);
   expectServerRules(saved(scenario));
 });
 
-test("관심종목·스크리너 창을 닫으면 차트만 남고, 하나뿐인 차트는 닫을 수 없다", async ({ page, scenario }) => {
+test("관심종목·조건검색 창을 닫으면 차트만 남고, 하나뿐인 차트는 닫을 수 없다", async ({ page, scenario }) => {
   await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  for (const name of ["관심종목", "스크리너"]) await clickWindowAction(closeButton(page, name));
+  for (const name of ["관심종목", "조건검색"]) await clickWindowAction(closeButton(page, name));
   await expect(frames(page)).toHaveCount(1);
 
   const chartClose = frames(page).first().getByRole("button", { name: "차트 닫기", exact: true });
@@ -274,8 +274,8 @@ test("앞 레이아웃 저장이 끝나기 전에 차트 창을 더하고 그 �
   scenario.on((url, request) => isPut("/api/layouts/")(url, request) && layoutPuts++ === 0, async (request) => { await gate; return { body: scenario.documents.saveLayout(request.postDataJSON()) }; });
   await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await activateWindow(page, "스크리너");
-  await clickWindowAction(closeButton(page, "스크리너"));
+  await activateWindow(page, "조건검색");
+  await clickWindowAction(closeButton(page, "조건검색"));
   await page.keyboard.press("Control+s");
   await pollSaved(() => layoutPuts).toBe(1);
   await addWindow(page, "차트");
@@ -397,8 +397,8 @@ test("저장하지 못한 레이아웃 사본으로 다시 열어도 서버가 �
   scenario.on((url, request) => isPut("/api/layouts/")(url, request), () => unavailable);
   await page.goto("/chart");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
-  await activateWindow(page, "스크리너");
-  await clickWindowAction(closeButton(page, "스크리너"));
+  await activateWindow(page, "조건검색");
+  await clickWindowAction(closeButton(page, "조건검색"));
   await page.keyboard.press("Control+s");
   await pollSaved(() => scenario.requests.filter((r) => isPut("/api/layouts/")(new URL(r.url()), r)).length).toBeGreaterThan(0);
   let drawingPuts = 0;
@@ -409,7 +409,7 @@ test("저장하지 못한 레이아웃 사본으로 다시 열어도 서버가 �
   await page.clock.install({ time: scenario.now });
   await page.reload();
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
-  await expect(windowHeader(page, "스크리너")).toHaveCount(0);
+  await expect(windowHeader(page, "조건검색")).toHaveCount(0);
   await drawLine(page, 2);
   await expect(drawingFailed(page)).toHaveCount(1);
   await page.clock.runFor(6_000);

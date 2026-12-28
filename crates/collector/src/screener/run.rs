@@ -102,13 +102,13 @@ impl Daemon {
         let bytes = match serde_json::to_vec(&status) {
             Ok(bytes) => bytes,
             Err(error) => {
-                tracing::warn!(%error, "스크리너 상태 파일 직렬화에 실패했습니다");
+                tracing::warn!(%error, "조건검색 상태 파일 직렬화에 실패했습니다");
                 return;
             }
         };
         let path = status_file_path(&self.config.copy_path);
         if let Err(error) = write_atomically(&path, &bytes) {
-            tracing::warn!(path = %path.display(), %error, "스크리너 상태 파일을 쓰지 못했습니다");
+            tracing::warn!(path = %path.display(), %error, "조건검색 상태 파일을 쓰지 못했습니다");
         }
         self.status.send_replace(Some(status));
     }
@@ -120,8 +120,8 @@ impl Daemon {
                 self.last_day = summary.last_day;
                 self.refetch = RefetchSummaryStatus { pending: refetch.pending_codes.len() as u32, full: refetch.full_refetch };
             }
-            Ok(Err(error)) => tracing::warn!(%error, "스크리너 저장소 요약을 읽지 못했습니다"),
-            Err(error) => tracing::warn!(%error, "스크리너 저장소 요약 작업이 끝나지 못했습니다"),
+            Ok(Err(error)) => tracing::warn!(%error, "조건검색 저장소 요약을 읽지 못했습니다"),
+            Err(error) => tracing::warn!(%error, "조건검색 저장소 요약 작업이 끝나지 못했습니다"),
         }
     }
 
@@ -144,17 +144,17 @@ impl Daemon {
                 let at = UnixSeconds(self.clock.now().unix());
                 self.last_export = Some(ExportRecord { at, bytes, millis });
                 self.last_export_error = None;
-                tracing::info!(path = %self.config.copy_path.display(), bytes, millis, "스크리너 저장소 사본을 내보냈습니다");
+                tracing::info!(path = %self.config.copy_path.display(), bytes, millis, "조건검색 저장소 사본을 내보냈습니다");
             }
             Ok(Err(error)) => {
                 let message = error.to_string();
                 self.last_export_error = Some(message.clone());
-                tracing::warn!(path = %self.config.copy_path.display(), error = %message, "스크리너 저장소 사본을 내보내지 못했습니다");
+                tracing::warn!(path = %self.config.copy_path.display(), error = %message, "조건검색 저장소 사본을 내보내지 못했습니다");
             }
             Err(error) => {
                 let message = error.to_string();
                 self.last_export_error = Some(message.clone());
-                tracing::warn!(error = %message, "스크리너 저장소 사본 내보내기 작업이 멈췄습니다");
+                tracing::warn!(error = %message, "조건검색 저장소 사본 내보내기 작업이 멈췄습니다");
             }
         }
     }
@@ -205,7 +205,7 @@ impl Daemon {
     fn cancel_active(&mut self) {
         if let Some(job) = self.active.take() {
             job.handle.abort();
-            tracing::info!(id = job.id, kind = ?job.kind, "진행 중인 스크리너 갱신을 취소했습니다");
+            tracing::info!(id = job.id, kind = ?job.kind, "진행 중인 조건검색 갱신을 취소했습니다");
         }
     }
 
@@ -243,7 +243,7 @@ impl Daemon {
             self.write_status_file();
             return;
         }
-        tracing::info!(last_day = ?self.last_day, %target, "스크리너 저장소가 목표 관측일보다 뒤처져 갱신을 시작합니다");
+        tracing::info!(last_day = ?self.last_day, %target, "조건검색 저장소가 목표 관측일보다 뒤처져 갱신을 시작합니다");
         self.spawn_job(UpdateKind::Normal, origin, 0);
     }
 
@@ -268,7 +268,7 @@ impl Daemon {
             Command::Status => {}
             Command::Start { full } => {
                 if self.active.is_some() {
-                    refused = Some("이미 스크리너 갱신이 진행 중입니다".to_owned());
+                    refused = Some("이미 조건검색 갱신이 진행 중입니다".to_owned());
                 } else {
                     self.schedule.paused = false;
                     self.watch.record_manual_start();
@@ -322,7 +322,7 @@ impl Daemon {
                 }
                 self.export_copy_now().await;
                 self.state = if self.schedule.paused { DaemonRunState::Paused } else { DaemonRunState::Idle };
-                tracing::info!(last_day = ?self.last_day, "스크리너 갱신과 사본 내보내기를 마쳤습니다");
+                tracing::info!(last_day = ?self.last_day, "조건검색 갱신과 사본 내보내기를 마쳤습니다");
             }
             Err(error) => {
                 if done.origin == UpdateOrigin::AutoRefetch {
@@ -335,7 +335,7 @@ impl Daemon {
                 } else {
                     self.state = DaemonRunState::Failed { error: error.to_string() };
                 }
-                tracing::error!(%error, "스크리너 갱신이 실패했습니다");
+                tracing::error!(%error, "조건검색 갱신이 실패했습니다");
             }
         }
         self.write_status_file();
@@ -412,7 +412,7 @@ impl Daemon {
         };
         for alert in alerts {
             if let Err(error) = telegram.send(&alert.message()).await {
-                tracing::warn!(%error, "스크리너 텔레그램 경보 전송에 실패했습니다");
+                tracing::warn!(%error, "조건검색 텔레그램 경보 전송에 실패했습니다");
             }
         }
     }
@@ -469,7 +469,7 @@ pub async fn run_daemon(runtime: DaemonRuntime, mut stop: watch::Receiver<bool>)
     };
     let store = match open_store(&config.database, config.duckdb_threads).await {
         Ok(store) => Arc::new(store),
-        Err(error) => return failure(format_args!("스크리너 저장소 {}를 열 수 없습니다: {error}", config.database.display())),
+        Err(error) => return failure(format_args!("조건검색 저장소 {}를 열 수 없습니다: {error}", config.database.display())),
     };
     let bound = match socket::bind(&config.state_folder.join(SOCKET_FILE_NAME)) {
         Ok(socket) => socket,
@@ -508,7 +508,7 @@ pub async fn run_daemon(runtime: DaemonRuntime, mut stop: watch::Receiver<bool>)
         copy = %daemon.config.copy_path.display(),
         shared = %daemon.config.shared_dir.display(),
         query_socket = %daemon.config.query_socket.display(),
-        "스크리너 자료 프로세스를 시작했습니다"
+        "조건검색 자료 프로세스를 시작했습니다"
     );
     daemon.startup().await;
 
@@ -564,7 +564,7 @@ pub async fn run_daemon(runtime: DaemonRuntime, mut stop: watch::Receiver<bool>)
 
     daemon.cancel_active();
     socket_task.abort();
-    tracing::info!("스크리너 자료 프로세스를 끝냅니다");
+    tracing::info!("조건검색 자료 프로세스를 끝냅니다");
     ExitCode::SUCCESS
 }
 

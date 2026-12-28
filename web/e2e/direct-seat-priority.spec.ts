@@ -123,7 +123,7 @@ function seedSingleColumnWatchLayout(scenario: Scenario, watchCodes: readonly st
   });
 }
 
-test("키 없는 사용자는 허브 100종목 몫 안에서 창·관심종목을 지키고 확대한 히트맵 테마부터 잘린다, 전체 히트맵과 스크리너 결과는 허브에 없다", async ({ page, context, scenario, hub }) => {
+test("키 없는 사용자는 허브 100종목 몫 안에서 창·관심종목을 지키고 확대한 히트맵 테마부터 잘린다, 전체 히트맵과 조건검색 결과는 허브에 없다", async ({ page, context, scenario, hub }) => {
   const watchCodes = makeCodes(200_001, 80);
   const screenerCodes = makeCodes(300_001, 30);
   const heatmapCodes = makeCodes(400_001, 60);
@@ -395,7 +395,7 @@ async function scrollScreenerResultsToEnd(page: Page): Promise<void> {
   });
 }
 
-test("키 없는 사용자의 스크리너 결과 60개는 끝까지 스크롤해도 허브 구독에 하나도 없고 배지도 없다", async ({ page, scenario, hub }) => {
+test("키 없는 사용자의 조건검색 결과 60개는 끝까지 스크롤해도 허브 구독에 하나도 없고 배지도 없다", async ({ page, scenario, hub }) => {
   const screenerCodes = makeCodes(600_001, SCREENER_RESULT_COUNT);
   const lastCode = screenerCodes[screenerCodes.length - 1]!;
   seedChartAndScreenerLayout(scenario, screenerCodes);
@@ -417,7 +417,7 @@ test("키 없는 사용자의 스크리너 결과 60개는 끝까지 스크롤�
   await expect(screenerResults(page)).not.toContainText("실시간 아님");
 });
 
-test("키 사용자의 스크리너 결과 60개는 끝까지 스크롤해도 직결 등록과 허브 구독에 하나도 없고 배지도 없다", async ({ page, context, scenario, kiwoom, hub }) => {
+test("키 사용자의 조건검색 결과 60개는 끝까지 스크롤해도 직결 등록과 허브 구독에 하나도 없고 배지도 없다", async ({ page, context, scenario, kiwoom, hub }) => {
   await showDirectMeta(context);
   const screenerCodes = makeCodes(610_001, SCREENER_RESULT_COUNT);
   const lastCode = screenerCodes[screenerCodes.length - 1]!;
