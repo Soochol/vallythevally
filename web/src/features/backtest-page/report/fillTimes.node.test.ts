@@ -97,3 +97,9 @@ test("손절에도 쓰는 param은 두고 익절의 숫자만 바꾼다", () => 
   const before = "p = param(8, 1, 30)\nbuy(when=close > open)\nstop_loss(p)\ntake_profit(p)\n";
   expect(withTakeProfit(locatedOf(before), 3, script.analyze)?.source).toBe("p = param(8, 1, 30)\nbuy(when=close > open)\nstop_loss(p)\ntake_profit(3)\n");
 });
+
+test("NFD로 쓴 param 이름도 같은 이름으로 보고 기본값을 고친다", () => {
+  const name = "보유".normalize("NFD");
+  const source = (start: number) => `${name} = param(${start}, 1, 9)\n${base("", name)}`;
+  expect(retime(source(3), times("open", 5, "open"))).toBe(source(5));
+});
