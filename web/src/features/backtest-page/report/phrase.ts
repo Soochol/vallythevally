@@ -471,8 +471,10 @@ export function phraser({ bar, paramAt, literalAt }: Speaker) {
         return clause([...subjected(composite.left), text(" "), ...noun(composite.right), text("보다 "), number(composite.factor, "%", "percent", composite.scale), text(composite.higher ? " 이상 높" : " 이상 낮")]);
       case "between":
         return bounded(composite.subject, composite.min, composite.max);
-      case "stochasticRange":
-        return bounded(composite.line, composite.min, composite.max);
+      case "stochasticRange": {
+        const { line, min, max } = composite;
+        return min && max ? bounded(line, min, max) : comparison(min ? ">=" : "<=", line, (min ?? max)!);
+      }
       case "surge": {
         const series = SERIES[composite.series];
         return series ? stated([...after([text(series)], "이", "가"), text(" 직전 "), periods(composite.count), text(" 평균의 "), number(composite.times, "배", "multiple"), text(" 이상")]) : no();
