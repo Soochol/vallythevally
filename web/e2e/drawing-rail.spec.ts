@@ -125,8 +125,6 @@ test("고른 도구를 한 번 더 누르면 묶음 메뉴가 열리고, 메뉴�
   await ray.click();
   await expect(ray).toHaveAttribute("aria-pressed", "true");
   await expect(menu).toBeHidden();
-  await page.mouse.move(800, 5);
-  await page.waitForTimeout(600);
   await ray.click();
   await expect(menu).toBeVisible();
   await expect(menu.locator(".draw-tool-choice[data-row-on]")).toHaveText("반직선");
