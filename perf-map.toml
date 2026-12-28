@@ -38,7 +38,7 @@ skip = { "/internal/v1/*" = "상태 확인과 한도 바꾸기라 사용자가 �
 name = "작업"
 files = ["crates/collector/src/main.rs"]
 pattern = '^\s+"([a-z-]+)" => '
-skip = { "probe-tr" = "사람이 손으로 돌리는 확인 도구", "status" = "상태를 보여 주는 명령", "restart-window" = "다시 시작할 때를 알려 주는 명령", "shared-check" = "설정 확인 명령", "move-reasons-report" = "사람이 손으로 돌리는 보고", "sync-recommended-themes" = "가끔 도는 짧은 맞추기", "verify" = "저장된 자료를 손으로 확인하는 명령", "alert" = "알림 한 건을 보내는 명령" }
+skip = { "probe-tr" = "사람이 손으로 돌리는 확인 도구", "status" = "상태를 보여 주는 명령", "restart-window" = "다시 시작할 때를 알려 주는 명령", "shared-check" = "설정 확인 명령", "move-reasons-report" = "사람이 손으로 돌리는 보고", "move-reasons-summarize" = "사람이 손으로 돌리는 다시 요약", "sync-recommended-themes" = "가끔 도는 짧은 맞추기", "verify" = "저장된 자료를 손으로 확인하는 명령", "alert" = "알림 한 건을 보내는 명령" }
 
 [zone.app-first-load]
 name = "앱 처음 받기"

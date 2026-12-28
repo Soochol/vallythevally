@@ -2,14 +2,18 @@ use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 
 use domain::{KstDate, KstTime, StockCode};
+use market_time::Clock;
 use shared_data::move_reasons::history::{HistoryDay, HistoryMove, HistoryReason, history_dir, history_path, replace_day};
 
+use crate::args::{ArgSpec, Arguments};
 use crate::fs_util::{ArchiveLock, remove_path_if_exists, write_atomically};
 
 use super::RECORDING_END;
 use super::model::{MoveDirection, MoveReasonEvent, ReasonDetail, ReasonKind, ThemeSource};
+use super::report::parse_cli_date;
 use super::store::{MOVE_REASONS_FOLDER, events_path, read_events};
 
 const SUMMARIZED_DAYS_FILE: &str = "summarized-days.json";
@@ -202,10 +206,14 @@ impl HistoryWriter {
     fn write_day(&self, date: KstDate) -> io::Result<BTreeMap<String, HistoryDay>> {
         let events = read_events(&events_path(&self.shared_dir, date))?;
         let summary = summarize_day(date, &events);
-        for (code, day) in &summary {
-            self.set_line(&history_path(&self.shared_dir, code), date, Some(day))?;
-        }
-        Ok(summary)
+        let failures: Vec<String> = summary
+            .iter()
+            .filter_map(|(code, day)| {
+                let path = history_path(&self.shared_dir, code);
+                self.set_line(&path, date, Some(day)).err().map(|error| format!("{}: {error}", path.display()))
+            })
+            .collect();
+        if failures.is_empty() { Ok(summary) } else { Err(io::Error::other(failures.join(", "))) }
     }
 
     fn set_line(&self, path: &Path, date: KstDate, day: Option<&HistoryDay>) -> io::Result<()> {
@@ -269,4 +277,62 @@ pub fn summarize_pending(shared_dir: &Path, now: KstTime) -> io::Result<()> {
         }
     }
     if failures.is_empty() { Ok(()) } else { Err(io::Error::other(failures.join(", "))) }
+}
+
+const SUMMARIZE_ARG_SPEC: ArgSpec = ArgSpec { value_options: &["date", "shared"], flag_options: &[] };
+
+const SUMMARIZE_USAGE: &str = "사용법: collector move-reasons-summarize [--date YYYY-MM-DD] [--data <폴더>] [--shared <폴더>]";
+
+pub fn run_summarize_cli(raw_args: &[String]) -> ExitCode {
+    let args = match Arguments::parse(raw_args, &SUMMARIZE_ARG_SPEC) {
+        Ok(args) => args,
+        Err(error) => {
+            eprintln!("{error}\n{SUMMARIZE_USAGE}");
+            return ExitCode::from(2);
+        }
+    };
+    let shared_dir = args.value("shared").map_or_else(|| args.data_dir().join("shared"), PathBuf::from);
+    let now = Clock::system().now();
+    let dates = match args.value("date") {
+        Some(raw) => {
+            let Some(date) = parse_cli_date(raw) else {
+                eprintln!("날짜 형식이 틀렸습니다(YYYY-MM-DD 또는 YYYYMMDD): {raw}");
+                return ExitCode::from(2);
+            };
+            if !recording_is_over(date, now) {
+                eprintln!("아직 기록 중인 날은 요약하지 않습니다: {date}");
+                return ExitCode::from(2);
+            }
+            vec![date]
+        }
+        None => match recorded_days(&shared_dir) {
+            Ok(days) => days.into_iter().filter(|date| recording_is_over(*date, now)).collect(),
+            Err(error) => {
+                eprintln!("기록 폴더를 읽지 못했습니다({}): {error}", shared_dir.display());
+                return ExitCode::from(1);
+            }
+        },
+    };
+    if dates.is_empty() {
+        println!("요약할 기록이 없습니다");
+        return ExitCode::SUCCESS;
+    }
+    let writer = match HistoryWriter::lock(&shared_dir) {
+        Ok(writer) => writer,
+        Err(error) => {
+            eprintln!("이력 폴더를 잠그지 못했습니다({}): {error}", history_dir(&shared_dir).display());
+            return ExitCode::from(1);
+        }
+    };
+    let mut outcome = ExitCode::SUCCESS;
+    for date in dates {
+        match writer.rewrite_day(date) {
+            Ok(counts) => println!("{date} 종목 {}개, 이유 {}개", counts.stocks, counts.reasons),
+            Err(error) => {
+                eprintln!("{date} 요약에 실패했습니다({}): {error}", events_path(&shared_dir, date).display());
+                outcome = ExitCode::from(1);
+            }
+        }
+    }
+    outcome
 }

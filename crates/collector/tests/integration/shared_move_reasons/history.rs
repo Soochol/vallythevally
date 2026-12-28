@@ -422,3 +422,112 @@ async fn the_day_is_summarized_after_the_last_recording_at_2000() {
     assert_eq!(kept.len(), 1);
     assert_eq!(kept[0].moves[0].reasons[0].held_secs, 60);
 }
+
+fn summarize_cli(shared: &Path, date: Option<&str>) -> (Option<i32>, String) {
+    let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_collector"));
+    command.arg("move-reasons-summarize").arg("--shared").arg(shared);
+    if let Some(date) = date {
+        command.args(["--date", date]);
+    }
+    let output = command.output().unwrap();
+    (output.status.code(), String::from_utf8(output.stdout).unwrap())
+}
+
+#[test]
+fn the_summarize_command_rewrites_every_finished_day_and_leaves_the_raw_files_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let shared = dir.path();
+    let dates = [23, 24, 25].map(|date| KstDate::new(2026, 11, date).unwrap());
+    for date in dates {
+        record_simple_day(shared, date);
+    }
+    let raws = files_under(&shared.join("move-reasons"));
+
+    let (code, printed) = summarize_cli(shared, None);
+    assert_eq!(code, Some(0));
+    assert_eq!(printed, "2026-11-23 종목 1개, 이유 1개\n2026-11-24 종목 1개, 이유 1개\n2026-11-25 종목 1개, 이유 1개\n");
+    assert_eq!(files_under(&shared.join("move-reasons")), raws);
+    assert_eq!(stored(shared, SAMSUNG).len(), 3);
+
+    let only_skipped = [
+        MoveReasonEvent::ReasonOpened { at: on(dates[1], 9, 0), code: "000660".into(), name: "SK하이닉스".into(), direction: MoveDirection::Up, kind: ReasonKind::News, detail: news("b1"), change_pct: 4.0, traded_million_won: 2_000 },
+        last_tick(on(dates[1], 9, 1)),
+    ];
+    std::fs::remove_file(events_path(shared, dates[1])).unwrap();
+    append_events(shared, dates[1], &only_skipped).unwrap();
+
+    assert_eq!(summarize_cli(shared, Some("2026-11-24")), (Some(0), "2026-11-24 종목 1개, 이유 1개\n".to_owned()));
+    assert_eq!(stored(shared, SAMSUNG).iter().map(|entry| entry.date).collect::<Vec<_>>(), [dates[2], dates[0]]);
+    assert_eq!(stored(shared, "000660")[0].date, dates[1]);
+
+    std::fs::write(events_path(shared, dates[1]), "").unwrap();
+    assert_eq!(summarize_cli(shared, Some("20261124")).0, Some(0));
+    assert!(!history_path(shared, "000660").exists());
+
+    assert_eq!(summarize_cli(shared, Some("2999-01-02")).0, Some(2));
+}
+
+fn ship_theme(shared: &Path, ships: &[String]) {
+    write_kiwoom_themes(shared, day(), vec![ThemeEntry { code: "319".into(), name: "조선".into(), members: ships.to_vec() }]);
+}
+
+async fn held_after(last_trades: &[(u32, u32, i64)]) -> u32 {
+    let dir = tempfile::tempdir().unwrap();
+    let shared = dir.path();
+    let ships = codes(100_000);
+    listed(shared, &ships);
+    ship_theme(shared, &ships);
+    let transport = Arc::new(ScriptedNewsTransport::default());
+    let job = JobName::MoveReasons.job();
+    for &(hour, minute, last_trade) in last_trades {
+        tick(job.as_ref(), &transport, shared, hour, minute, ships.iter().map(|code| traded(code, 4.0, last_trade)).collect()).await;
+    }
+    summarize_day(day(), &events(shared))[&ships[0]].moves[0].reasons[0].held_secs
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stock_that_falls_silent_after_the_close_stops_at_its_last_trade() {
+    let one_after_hours_trade = [(15, 0, at(15, 0)), (15, 31, at(15, 30) + 5), (15, 42, at(15, 41)), (15, 43, at(15, 41)), (19, 0, at(15, 41)), (20, 0, at(15, 41))];
+    assert_eq!(held_after(&one_after_hours_trade).await, 30 * 60);
+
+    let late_closing_auction = [(15, 0, at(15, 0)), (15, 31, at(15, 19)), (15, 33, at(15, 32) + 10), (20, 0, at(15, 32) + 10)];
+    assert_eq!(held_after(&late_closing_auction).await, 30 * 60);
+
+    let trades_again = [(15, 0, at(15, 0)), (15, 42, at(15, 41)), (17, 0, at(15, 41)), (18, 0, at(18, 0)), (18, 10, at(18, 9))];
+    assert_eq!(held_after(&trades_again).await, (41 + 10) * 60);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_silent_stock_opens_no_reason_in_the_evening() {
+    let dir = tempfile::tempdir().unwrap();
+    let shared = dir.path();
+    let ships = codes(100_000);
+    listed(shared, &ships);
+    ship_theme(shared, &ships);
+    let transport = Arc::new(ScriptedNewsTransport::default());
+    let job = JobName::MoveReasons.job();
+    let quotes = |change_pct: f64, last_trade: i64| -> Vec<SnapshotRow> { ships.iter().map(|code| traded(code, change_pct, last_trade)).collect() };
+    tick(job.as_ref(), &transport, shared, 15, 42, quotes(0.0, at(15, 41))).await;
+    tick(job.as_ref(), &transport, shared, 19, 0, quotes(5.0, at(15, 41))).await;
+    assert_eq!(opened_codes(&events(shared), 0), Vec::<String>::new());
+    tick(job.as_ref(), &transport, shared, 19, 1, quotes(5.0, at(19, 1))).await;
+    assert_eq!(opened_codes(&events(shared), 0), ships);
+}
+
+#[test]
+fn a_broken_history_file_does_not_keep_the_day_from_other_stocks() {
+    let dir = tempfile::tempdir().unwrap();
+    let shared = dir.path();
+    let opened = |code: &str| MoveReasonEvent::ReasonOpened { at: at(9, 0), code: code.into(), name: code.into(), direction: MoveDirection::Up, kind: ReasonKind::News, detail: news("a1"), change_pct: 4.0, traded_million_won: 2_000 };
+    append_events(shared, day(), &[opened("000270"), opened(SAMSUNG), last_tick(at(9, 1))]).unwrap();
+    std::fs::create_dir_all(history_dir(shared)).unwrap();
+    std::fs::write(history_path(shared, "000270"), "{깨진 줄}\n").unwrap();
+
+    let error = summarize_pending(shared, after_close(day())).unwrap_err();
+    assert!(error.to_string().contains("000270.jsonl"), "{error}");
+    assert_eq!(stored(shared, SAMSUNG).len(), 1);
+
+    std::fs::remove_file(history_path(shared, "000270")).unwrap();
+    summarize_pending(shared, after_close(day())).unwrap();
+    assert_eq!((stored(shared, "000270").len(), stored(shared, SAMSUNG).len()), (1, 1));
+}

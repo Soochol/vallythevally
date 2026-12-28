@@ -509,7 +509,7 @@ fn tsv_field(raw: &str) -> String {
     raw.replace(['\t', '\r', '\n'], " ")
 }
 
-fn parse_cli_date(raw: &str) -> Option<KstDate> {
+pub(super) fn parse_cli_date(raw: &str) -> Option<KstDate> {
     let trimmed = raw.trim();
     if trimmed.len() == 10 && trimmed.as_bytes()[4] == b'-' && trimmed.as_bytes()[7] == b'-' {
         let compact = format!("{}{}{}", &trimmed[0..4], &trimmed[5..7], &trimmed[8..10]);

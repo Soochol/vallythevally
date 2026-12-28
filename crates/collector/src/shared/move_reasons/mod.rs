@@ -22,7 +22,7 @@ use tokio::sync::Mutex;
 use super::job::{JobCall, JobError, JobFuture, JobWindow, SharedJob};
 
 pub use config::MoveReasonConfig;
-pub use history::{summarize_day, summarize_pending};
+pub use history::{run_summarize_cli, summarize_day, summarize_pending};
 pub use model::{
     CommonStockQuote, EndCause, MoveDirection, MoveReasonEvent, NewsReason, NewsSourceKind, NewsTickStats,
     PeerMove, ReasonDetail, ReasonKind, SessionQuotes, ThemeGroup, ThemeReason, ThemeSource,
