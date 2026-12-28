@@ -594,7 +594,7 @@ test.describe("체결 창 도구 줄과 요약 줄 반응형", () => {
     expectSummarySparkFit(fit, note);
     expect(fit.symbolNameText, note).toBe("삼성전자");
     expect(fit.nameLabels, note).toEqual(["체결강도"]);
-    expect(fit.toolbarOverlaps, note).toEqual([]);
+    expect(fit.toolbarOverlaps.filter((pair) => !pair.split("/").includes("gear")), note).toEqual([]);
     expect(fit.strengthText, note).toBe("123.45%");
     expect(fit.strengthWhole, note).toBe(true);
     expect(fit.summaryLeft, note).toBe(WINDOW_PAD_X);

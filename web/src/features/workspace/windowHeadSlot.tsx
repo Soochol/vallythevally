@@ -2,7 +2,7 @@ import { type ReactNode, useCallback, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import type { WindowId } from "../../layout/kinds";
 
-export type WindowHeadSlotKind = "badges" | "tools" | "title" | "inline";
+export type WindowHeadSlotKind = "badges" | "tools" | "title" | "inline" | "info";
 
 const slots = new Map<string, HTMLElement>();
 const stageSlots = new Map<string, HTMLElement>();
@@ -59,7 +59,7 @@ export function WindowHeadSlotHost({
       ref={register}
       className="window-head-slot"
       data-head-slot={slot}
-      onPointerDown={slot === "tools" || slot === "inline" ? (event) => event.stopPropagation() : undefined}
+      onPointerDown={slot === "tools" || slot === "inline" || slot === "info" ? (event) => event.stopPropagation() : undefined}
     />
   );
 }
@@ -84,6 +84,11 @@ export function WindowHeadSlot({
 }) {
   const target = useWindowHeadSlot(windowId, slot);
   return target === null ? null : createPortal(children, target);
+}
+
+export function WindowHeadState({ windowId, text }: { readonly windowId: WindowId | null; readonly text: string }) {
+  const target = useWindowHeadSlot(windowId, "info");
+  return target === null ? null : createPortal(<span className="window-head-state" data-state={text} aria-hidden="true" />, target);
 }
 
 export function WindowHeadOr({

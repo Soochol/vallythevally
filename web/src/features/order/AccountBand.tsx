@@ -238,7 +238,7 @@ export const AccountBand = memo(function AccountBand({
   return (
     <div className="od-account" data-testid="order-account" data-mock={mock ? "" : undefined} data-anchor-ready={anchorReady}>
       {titledByHead ? (
-        <WindowHeadOr windowId={windowId} slot="inline">
+        <WindowHeadOr windowId={windowId} slot="info">
           {mock && <span className="win-tag od-env" data-tone="accent" data-testid="account-mock">모의</span>}
           {funds}
           <AccountLabel choice={choice} maskAccount={maskAccount} onPick={onPick} />

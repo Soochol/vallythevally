@@ -44,7 +44,7 @@ import { ownsChartKeyboard } from "../../ui/topLayer";
 import { draftMinuteBars, draftOf, setMinuteBars } from "../screen-dialog/screenForm";
 import { useFeedBeforeConnect } from "../status/beforeConnect";
 import { Segmented } from "../ui/Segmented";
-import { useWindowHeadSlot, WindowHeadSlot } from "../workspace/windowHeadSlot";
+import { useWindowHeadSlot, WindowHeadSlot, WindowHeadState } from "../workspace/windowHeadSlot";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { CHANGED, ChangedBadge } from "./ChangedBadge";
 import {
@@ -545,20 +545,23 @@ export function ScreenerPanel({
   return (
     <aside ref={panel} aria-label="조건검색" data-chart-control data-mode={effectiveMode} className="flex min-h-0 min-w-0 flex-1 flex-col" onPointerDownCapture={onPointerDownCapture} onFocusCapture={onFocusCapture}>
       {id !== null && (
-        <WindowHeadSlot windowId={id} slot="tools">
-          <Segmented
-            mode="radio"
-            size="sm"
-            variant="plain"
-            label="조건검색 기준"
-            value={effectiveMode}
-            onChange={(next) => setWindowMode(windowKey, next)}
-            options={[
-              { value: "today", label: "오늘" },
-              { value: "past", label: "과거" },
-            ]}
-          />
-        </WindowHeadSlot>
+        <>
+          <WindowHeadState windowId={id} text={isPast ? "과거" : "오늘"} />
+          <WindowHeadSlot windowId={id} slot="tools">
+            <Segmented
+              mode="radio"
+              size="sm"
+              variant="plain"
+              label="조건검색 기준"
+              value={effectiveMode}
+              onChange={(next) => setWindowMode(windowKey, next)}
+              options={[
+                { value: "today", label: "오늘" },
+                { value: "past", label: "과거" },
+              ]}
+            />
+          </WindowHeadSlot>
+        </>
       )}
       {offline && status?.lastDay && <p className="flex-none border-b border-line-subtle px-3 py-1 text-xs text-text-3">저장된 일봉 {status.lastDay.slice(5).replace("-", "/")}까지 · 오늘 시세는 연결 뒤에 합칩니다</p>}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">

@@ -384,7 +384,7 @@ function BrokersBody({ id, code }: { id: WindowId; code: SymbolCode }) {
       <WindowToolbar
         className="br-bar"
         trailing={
-          <WindowHeadOr windowId={id} slot="inline"><span className="win-toolbar-reading br-now">
+          <WindowHeadOr windowId={id} slot="info"><span className="win-toolbar-reading br-now">
             {viewState.showArchiveBadge && (
               <span className="mw-replay-archive" data-testid="brokers-archive-badge" title={REPLAY_ARCHIVE_TITLE}>
                 KRX 단독

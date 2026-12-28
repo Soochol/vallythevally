@@ -1,4 +1,4 @@
-import { WindowHeadOr } from "../workspace/windowHeadSlot";
+import { WindowHeadOr, WindowHeadState } from "../workspace/windowHeadSlot";
 import { type CSSProperties, memo, useCallback, useMemo } from "react";
 import type { InvestorDay } from "../../api/generated/InvestorDay";
 import type { InvestorPeriod } from "../../api/generated/InvestorPeriod";
@@ -374,6 +374,7 @@ function InvestorsStockBody({
         value={view.preset}
         onChange={(preset) => onUpdateView({ preset })}
       />
+      <WindowHeadState windowId={id} text={PERIODS.find((option) => option.value === view.period)!.label} />
       <WindowHeadOr windowId={id} slot="inline">
         <Segmented<InvestorPeriod>
           label="누적 기간"

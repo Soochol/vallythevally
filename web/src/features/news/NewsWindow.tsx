@@ -1,4 +1,4 @@
-import { WindowHeadOr } from "../workspace/windowHeadSlot";
+import { WindowHeadOr, WindowHeadState } from "../workspace/windowHeadSlot";
 import { Fragment, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { fetchBarsPage } from "../../api/bars";
 import { fetchNewsArticle, fetchNewsList } from "../../api/directNews";
@@ -650,6 +650,7 @@ export function NewsWindow({ id }: { readonly id: WindowId }) {
                 onChange={(event) => setSearchQuery(event.target.value)}
               />
             </label>
+            <WindowHeadState windowId={id} text={SCOPE_OPTIONS.find((option) => option.value === scope)!.label as string} />
             <WindowHeadOr windowId={id} slot="inline">
               <Segmented
                 className="news-scope"

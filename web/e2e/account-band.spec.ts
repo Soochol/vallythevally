@@ -99,10 +99,10 @@ async function expectTwoRows(page: Page): Promise<void> {
   expect(Math.abs(centerY(symbol) - centerY(account))).toBeLessThan(4);
 }
 
-test("480px 창은 머리에 종목명·자금 이름표, 아래 줄에 평단·미체결·보유·체결을 모두 보인다", async ({ page, scenario }) => {
+test("480px 창은 머리에 종목명·계좌를 보이고 현금 이름표는 숨기며, 아래 줄에 평단·미체결·보유·체결을 모두 보인다", async ({ page, scenario }) => {
   await openBand(page, scenario, 480);
   await expect(headSymbol(page, "order")).toHaveText("삼성전자");
-  await expect(page.getByTestId("order-funding")).toBeVisible();
+  await expect(page.getByTestId("order-funding")).toBeHidden();
   await expect(page.getByTestId("summary-average")).toBeVisible();
   await shows(tab(page, "open"), "미체결 0");
   await shows(tab(page, "holdings"), "보유 2");
@@ -111,12 +111,12 @@ test("480px 창은 머리에 종목명·자금 이름표, 아래 줄에 평단·
   await expectTwoRows(page);
 });
 
-test("400px 창은 탭 이름과 자금 이름표를 줄이고 평단과 계좌를 보인다", async ({ page, scenario }) => {
+test("400px 창은 탭 이름을 줄이고 신용 이름표·평단·계좌를 보인다", async ({ page, scenario }) => {
   await openBand(page, scenario, 400, { others: true, longAlias: true, credit: true });
   await shows(tab(page, "open"), "미 0");
   await shows(tab(page, "holdings"), "보 2");
   await shows(tab(page, "fills"), "체 0");
-  await expect(page.getByTestId("order-funding")).toBeHidden();
+  await expect(page.getByTestId("order-funding")).toBeVisible();
   await expect(page.getByTestId("summary-average")).toBeVisible();
   const amount = page.getByTestId("summary-buyable").locator("b");
   expect(await amount.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
@@ -168,8 +168,8 @@ test("계좌 단추는 호버하면 배경이 바뀌고 열리면 면 없이 굵
   await expect(holdings).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
 });
 
-for (const { width, funding } of [{ width: 480, funding: "보임" }, { width: 400, funding: "숨김" }, { width: 280, funding: "숨김" }]) {
-  test(`${width}px 창에서 현금·현금+미수·신용을 바꿔 매수 가능 단추 폭이 달라져도 계좌번호는 제자리다(구분 이름 ${funding})`, async ({ page, scenario }) => {
+for (const width of [480, 400, 280]) {
+  test(`${width}px 창에서 현금·현금+미수·신용을 바꿔 매수 가능 단추 폭이 달라져도 계좌번호는 같은 간격으로 바로 뒤에 붙는다`, async ({ page, scenario }) => {
     await openBand(page, scenario, width, { rateOff: true });
     const api = tradingApi(scenario);
     api.orderable = { cashAmount: 596_000, cashQuantity: 8, marginAmount: 21_495_000, marginQuantity: 298, deposit: 12_340_000, unpaid: 0, stockRate: 40, accountRate: 40, appliedRate: 40 };
@@ -180,17 +180,19 @@ for (const { width, funding } of [{ width: 480, funding: "보임" }, { width: 40
     await expect(buyable).toContainText("596,000원");
     await buyable.click();
     const panel = page.getByTestId("funds-panel");
-    const accounts: Box[] = [];
+    const gaps: number[] = [];
     const buyableWidths: number[] = [];
     for (const { key, amount } of [{ key: "cash", amount: "596,000원" }, { key: "cash_margin", amount: "21,495,000원" }, { key: "credit", amount: "142,500,000원" }]) {
       await panel.getByTestId(`funds-${key}`).click();
       await expect(buyable).toHaveAttribute("data-funding", key);
       await expect(buyable).toContainText(amount);
-      accounts.push(await boxOf(label(page)));
-      buyableWidths.push((await boxOf(buyable)).width);
+      const amountBox = await boxOf(buyable);
+      gaps.push((await boxOf(label(page))).x - amountBox.x - amountBox.width);
+      buyableWidths.push(amountBox.width);
     }
     expect(buyableWidths[1]).toBeGreaterThan(buyableWidths[0]! + 5);
-    expect(accounts[1]).toEqual(accounts[0]);
-    expect(accounts[2]).toEqual(accounts[0]);
+    expect(gaps[0]).toBeGreaterThanOrEqual(0);
+    expect(gaps[1]).toBeCloseTo(gaps[0]!, 0);
+    expect(gaps[2]).toBeCloseTo(gaps[0]!, 0);
   });
 }

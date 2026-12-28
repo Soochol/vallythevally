@@ -184,7 +184,7 @@ test(`${PROPOSAL_WIDTH}px 창에서 '조회 값' 표시가 잘리지 않는다`,
   expect(textClipped).toBeLessThanOrEqual(0);
 });
 
-const FITTED_NAME_WIDTH = 475;
+const FITTED_NAME_WIDTH = 340;
 
 test("좁은 창에서는 '조회 값' 표시를 통째로 숨기고 종목명을 자르지 않는다", async ({ page, scenario }) => {
   await openSeeded(page, scenario, FITTED_NAME_WIDTH);

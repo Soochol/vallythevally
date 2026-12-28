@@ -223,11 +223,15 @@ function NormalOrderBody({
         </div>
       )}
       {titledByHead ? (
-        <WindowHeadOr windowId={id} slot="inline">
-          {route.mock && <span className="win-tag od-env" data-tone="accent">모의투자</span>}
-          <AccountLabel choice={choice} maskAccount={settings.maskAccount} onPick={session.pickAccount} />
-          <OrderSettingsPopover settings={settings} venue={route.venue} routes={supportedRoutes(route.capabilities)} mock={route.mock} nxtNotTraded={nxtNotTraded} onChange={setSettings} />
-        </WindowHeadOr>
+        <>
+          <WindowHeadOr windowId={id} slot="info">
+            {route.mock && <span className="win-tag od-env" data-tone="accent">모의투자</span>}
+            <AccountLabel choice={choice} maskAccount={settings.maskAccount} onPick={session.pickAccount} />
+          </WindowHeadOr>
+          <WindowHeadOr windowId={id} slot="inline">
+            <OrderSettingsPopover settings={settings} venue={route.venue} routes={supportedRoutes(route.capabilities)} mock={route.mock} nxtNotTraded={nxtNotTraded} onChange={setSettings} account={{ choice, onPick: session.pickAccount }} />
+          </WindowHeadOr>
+        </>
       ) : (
         <div className="no-account-bar">
           <span className="no-head-inline">

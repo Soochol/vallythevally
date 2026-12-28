@@ -26,6 +26,24 @@ interface Props {
   readonly onPick: (accountRef: string) => void;
 }
 
+export function AccountOptions({ choice, onPicked }: { readonly choice: OrderAccountChoice; readonly onPicked: (accountRef: string | null) => void }) {
+  return (
+    <div role="radiogroup" aria-label="주문 계좌">
+      {choice.accounts.map((account) => {
+        const note = optionNote(account);
+        const number = optionNumber(account, choice.accounts);
+        const checked = account.keyId === choice.current?.keyId;
+        const pickable = account.state === "on" && account.accountRef !== null;
+        return (
+          <PopItem key={account.keyId} role="radio" selected={checked} aria-disabled={!pickable} data-testid="account-option" data-key-id={account.keyId} data-off={pickable ? undefined : ""} meta={note === null ? number : `${number} · ${note}`} onClick={() => { if (pickable) onPicked(account.accountRef !== choice.current?.ref ? account.accountRef : null); }}>
+            {account.alias}
+          </PopItem>
+        );
+      })}
+    </div>
+  );
+}
+
 export function AccountLabel({ choice, maskAccount, onPick }: Props) {
   const [open, setOpen] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
@@ -52,19 +70,7 @@ export function AccountLabel({ choice, maskAccount, onPick }: Props) {
               </>
             )}
           >
-            <div role="radiogroup" aria-label="주문 계좌">
-              {choice.accounts.map((account) => {
-                const note = optionNote(account);
-                const number = optionNumber(account, choice.accounts);
-                const checked = account.keyId === choice.current?.keyId;
-                const pickable = account.state === "on" && account.accountRef !== null;
-                return (
-                  <PopItem key={account.keyId} role="radio" selected={checked} aria-disabled={!pickable} data-testid="account-option" data-key-id={account.keyId} data-off={pickable ? undefined : ""} meta={note === null ? number : `${number} · ${note}`} onClick={() => { if (!pickable) return; if (account.accountRef !== choice.current?.ref) onPick(account.accountRef!); setOpen(false); }}>
-                    {account.alias}
-                  </PopItem>
-                );
-              })}
-            </div>
+            <AccountOptions choice={choice} onPicked={(accountRef) => { if (accountRef !== null) onPick(accountRef); setOpen(false); }} />
           </PopoverFrame>
         </Popover>
       )}
