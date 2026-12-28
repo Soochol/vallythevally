@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { installDomShims } from "../../test/domSetup";
 import type { ScriptIndicator } from "../../wasm/script/script";
-import { highlightLine } from "../backtest-page/codeText";
+import { highlightLine } from "../code-editor/codeTokens";
 import { drawCalls, removeDrawn } from "./code/plots";
 import { planInsert } from "./code/snippet";
 import { findEntry } from "./dictionary/dictionary";

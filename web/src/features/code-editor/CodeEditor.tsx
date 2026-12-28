@@ -8,7 +8,7 @@ import { Decoration, EditorView, hoverTooltip, keymap, lineNumbers, highlightAct
 import type { BacktestDiagnostic } from "../../api/generated/BacktestDiagnostic";
 import type { ScriptEntry } from "../../wasm/script/script";
 import { userNames } from "../custom-indicator/code/lexer";
-import { barsOfLoopAt, highlightLine, offsetAt } from "./codeText";
+import { barsOfLoopAt, highlightLine, offsetAt } from "./codeTokens";
 import { accept, nameAt, prefixAt } from "./completion";
 import type { LanguageService } from "./languageService";
 import "./codeEditor.css";

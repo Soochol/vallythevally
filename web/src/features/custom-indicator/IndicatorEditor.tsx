@@ -6,10 +6,10 @@ import { adjustCodePanelLayout, DEFAULT_CODE_PANEL_LAYOUT, useCodePanelLayout } 
 import { indicatorCssColor, isIndicatorColor } from "../../chart/indicators/kinds";
 import type { ScriptDiagnostic, ScriptIndicator, ScriptIndicatorAnalysis, ScriptSpan, ScriptSummaryLine } from "../../wasm/script/script";
 import { outputKey } from "../../lib/customCondition";
-import { CodeEditor } from "../backtest-page/CodeEditor";
-import { offsetAt } from "../backtest-page/codeText";
-import { plainMessage } from "../backtest-page/report/plainMessage";
-import { useLasting } from "../backtest-page/useLasting";
+import { CodeEditor } from "../code-editor/CodeEditor";
+import { offsetAt } from "../code-editor/codeTokens";
+import { plainMessage } from "../code-editor/plainMessage";
+import { useLasting } from "../code-editor/useLasting";
 import { Select } from "../menu/Select";
 import { argHelpAt } from "./argHelp";
 import { changeBetween, type CodeChange } from "./code/change";

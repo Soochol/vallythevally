@@ -1,10 +1,10 @@
 import { useState } from "react";
 import type { BacktestDiagnostic } from "../../../api/generated/BacktestDiagnostic";
 import type { ScriptAnalysis } from "../../../wasm/script/script";
-import { CodeEditor } from "../CodeEditor";
-import type { LanguageService } from "../languageService";
+import { CodeEditor } from "../../code-editor/CodeEditor";
+import type { LanguageService } from "../../code-editor/languageService";
 
-import { plainMessage } from "./plainMessage";
+import { plainMessage } from "../../code-editor/plainMessage";
 
 export type Problem = Pick<BacktestDiagnostic, "line" | "col" | "category" | "message">;
 

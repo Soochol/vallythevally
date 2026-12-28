@@ -1,4 +1,4 @@
-import { highlightLine } from "../../../backtest-page/codeText";
+import { highlightLine } from "../../../code-editor/codeTokens";
 import { ENTRIES } from "../../dictionary/dictionary";
 import { UNAVAILABLE } from "../../dictionary/unavailable";
 

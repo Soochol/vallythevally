@@ -6,7 +6,7 @@ import type { DictionaryEntry } from "../dictionary/types";
 import { dropOnChart } from "../drop";
 import { applyChanges, changeBetween } from "./change";
 import { fixFor } from "./fix";
-import { highlightLine } from "../../backtest-page/codeText";
+import { highlightLine } from "../../code-editor/codeTokens";
 import { argHelpAt } from "../argHelp";
 import { definedNames, tokenize, userNames } from "./lexer";
 import { addPlotLine, codeNumbers, isOwnNumber, plotCalls, relabelForNumber, removeDrawn, renamePlot } from "./plots";
