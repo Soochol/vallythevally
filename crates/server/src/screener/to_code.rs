@@ -4,6 +4,7 @@ use sha2::{Digest, Sha256};
 
 use super::custom::{self, IndicatorSources};
 use super::period::{is_minute, period_name};
+use super::shared::judged;
 use super::writing::{Setting, Span, Writing};
 use crate::strategies::{LeftOutCondition, MAX_LEFT_OUT_REASON_CHARS};
 use crate::api::{BarField, Bound, BollingerBand, BollingerTest, Condition, Direction, ExcludeKind, Extreme, IchimokuTest, MacdTest, MaOrder, PriceCompareBar, PriceCompareTest, PriceField, RsiTest, Screen, ScreenPeriod, ScreenRankBy, Side, StochasticTest, SurgeField};
@@ -30,7 +31,8 @@ pub fn fingerprint(screen: &Screen, sources: &IndicatorSources) -> String {
         IndicatorSources::Account(owned) => owned,
         IndicatorSources::SignedOut => &none,
     };
-    let read = (&screen.markets, &screen.exclude, &screen.conditions, &screen.or_with_previous, indicators);
+    let conditions: Vec<_> = screen.conditions.iter().map(judged).collect();
+    let read = (&screen.markets, &screen.exclude, &conditions, &screen.or_with_previous, indicators);
     let bytes = serde_json::to_vec(&read).expect("조건식은 언제나 직렬화된다");
     Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
 }
@@ -969,6 +971,7 @@ pub(in crate::screener) mod tests {
         assert!(differing.is_empty(), "{}", differing.join("\n\n"));
     }
 
+
     const INDICATORS: &[(&str, &str)] = &[
         ("trend", "n = param(5, 2, 60)\nextra = param(9, 2, 60)\navg = sma(close, n)\nup = close > avg\ngap = (close / avg - 1) * 100\nfast = sma(close, 3)\nslow = sma(close, extra)\nplot(avg, \"평균\")\nplot(rsi(close, 14), \"세기\")\nmark(cross_up(close, sma(close, 10)), \"돌파\")\nbuy_line = sma(close, 8)\nplot(buy_line)\n"),
         ("unnamed", "up = close > sma(close, param(5, 2, 60))\n"),
@@ -1087,6 +1090,9 @@ pub(in crate::screener) mod tests {
         let print = fingerprint(&base, &sources);
         assert_eq!(print.len(), 64);
         assert_eq!(fingerprint(&Screen { id: "other".into(), name: "다른 이름".into(), ..base.clone() }, &sources), print);
+        let mut as_copy = base.clone();
+        as_copy.conditions = screen(vec![json!({"kind": "custom_indicator", "period": "D", "recentBars": 1, "indicatorId": "unnamed", "output": {"from": "variable", "name": "up"}, "test": {"kind": "holds"}, "params": {}, "copiedFrom": {"kind": "vi_triggered", "days": 5, "minCount": 1}})]).conditions;
+        assert_eq!(fingerprint(&as_copy, &sources), print);
         let edited = IndicatorSources::Account(BTreeMap::from([("unnamed".to_owned(), "up = close < open\n".to_owned())]));
         for changed in [
             fingerprint(&base, &edited),

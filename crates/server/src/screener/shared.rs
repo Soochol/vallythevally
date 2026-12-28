@@ -209,7 +209,7 @@ impl ScreenKeys {
     }
 }
 
-fn judged(condition: &Condition) -> Cow<'_, Condition> {
+pub(super) fn judged(condition: &Condition) -> Cow<'_, Condition> {
     match condition {
         Condition::CustomIndicator { copied_from: Some(_), .. } => {
             let mut without_original = condition.clone();
