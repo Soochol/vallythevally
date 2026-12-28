@@ -11,7 +11,7 @@
   --s0: 2px; --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
   --scrollbar-w: var(--s1); --scrollbar-thumb: color-mix(in srgb, var(--text) 28%, transparent);
   --r-s: 4px; --r-m: 6px; --r-l: 8px; --r-pill: var(--r-s); --r-round: 9999px;
-  --island-gap: var(--s2); --page-rail-w: 40px; --island-h: var(--ctl-m); --vault-frame-min-h: 160px; --sentence-editor-max-h: 785px;
+  --island-gap: var(--s2); --page-rail-w: 40px; --page-rail-pick-r: 13px; --island-h: var(--ctl-m); --vault-frame-min-h: 160px; --sentence-editor-max-h: 785px;
   --ctl-s: 24px; --ctl-m: 28px; --ctl-l: 36px; --row-h: 26px; --row-h-sm: 21px; --tape-row-h: 21px; --row-ctl-h: min(var(--ctl-s), calc(var(--row-h) - var(--size-2))); --row-pair-h: calc(var(--row-h) + var(--size-20)); --list-mark: 30px; --mark-name: 16px; --mark-option: 18px; --mark-result: 24px; --win-head-h: var(--ctl-m); --win-toolbar-h: 32px; --win-summary-h: 28px; --win-tag-h: 16px; --win-legend-row-h: calc(var(--s3) + var(--s2)); --win-colhead-h: 22px; --win-pad-x: var(--s3); --win-pad-xs: var(--s2); --win-gap: var(--s1); --win-chip-h: var(--size-16); --colhead-h-page: 32px;
   --ctrl-row: 32px; --menu-row: var(--ctl-m);
   --ctrl-fs-sub: var(--fs-xs); --ctrl-fs-s: var(--fs-s); --ctrl-fs-b: var(--fs-b); --ctrl-fs-m: var(--fs-m);
@@ -21,7 +21,7 @@
   --z-chrome: 20; --z-banner: 30; --z-notice: 50; --z-modal: 60; --z-drag-ghost: 120;
   --z-sticky: 5; --z-rail: var(--z-chrome); --z-float: 30; --z-pop: 40; --z-dialog: var(--z-modal);
   --ring-line: inset 0 0 0 var(--size-1) var(--line); --ring-strong: inset 0 0 0 var(--size-1) var(--line-strong); --ring-focus: inset 0 0 0 var(--size-2) var(--accent);
-    --dur-fast: 80ms; --dur: 120ms; --dur-slow: var(--dur); --dur-overview: 300ms; --menu-drop-pad: 5px; --menu-drop-row-x: 13px; --dur-drop-open: 300ms; --dur-drop-lead: 120ms; --dur-drop-trail: 340ms; --ease-drop-open: cubic-bezier(0.2, 1.35, 0.35, 1); --ease-drop-lead: cubic-bezier(0.3, 0.8, 0.4, 1); --ease-drop-trail: cubic-bezier(0.3, 1.25, 0.4, 1); --ease: cubic-bezier(0.2, 0, 0, 1);
+    --dur-fast: 80ms; --dur: 120ms; --dur-slow: var(--dur); --dur-overview: 300ms; --menu-drop-pad: 5px; --menu-drop-row-x: 13px; --dur-drop-open: 300ms; --dur-drop-lead: 120ms; --dur-drop-trail: 340ms; --dur-glyph: 600ms; --ease-drop-open: cubic-bezier(0.2, 1.35, 0.35, 1); --ease-drop-lead: cubic-bezier(0.3, 0.8, 0.4, 1); --ease-drop-trail: cubic-bezier(0.3, 1.25, 0.4, 1); --ease: cubic-bezier(0.2, 0, 0, 1);
   --page-bg: #0F1215; --page-well: color-mix(in srgb, var(--text) 5%, var(--page-bg));
   --bg: #0A0B0D; --chart-bg: #15181C; --chart-day-band: rgba(255, 255, 255, 0.07); --surface: #15181C; --strip-cover: var(--surface); --raised: #262B32; --overlay: #2A2F36; --line: rgba(255, 255, 255, 0.1); --line-subtle: rgba(255, 255, 255, 0.04); --line-strong: rgba(255, 255, 255, 0.18); --pane-line: rgba(255, 255, 255, 0.16); --grid: rgba(246, 248, 251, 0.03); --grid-h: rgba(246, 248, 251, 0.04); --day-sep: rgba(246, 248, 251, 0.1);
   --text: #ECEEF1; --text-2: #B0B6BF; --text-3: #929AA5; --text-off: color-mix(in srgb, var(--text-3) 55%, var(--surface));

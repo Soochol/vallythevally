@@ -1,3 +1,37 @@
-.rail-glyph { stroke-width: 2.4; }
-.rail-glyph-back { opacity: .42; }
+.rail-glyph { stroke-width: 1.8; }
 .rail-glyph-fill { fill: currentColor; stroke: none; }
+
+@media (prefers-reduced-motion: no-preference) {
+  :is(.page-rail-item, .site-nav-pop-item):is(:hover, :focus-visible) .rail-glyph [data-move] { animation: var(--glyph-move) var(--dur-glyph) var(--ease-drop-lead) var(--glyph-wait, 0ms); }
+}
+.rail-glyph [data-turn="1"] { --glyph-wait: var(--dur-fast); }
+.rail-glyph [data-turn="2"] { --glyph-wait: calc(var(--dur-fast) * 2); }
+.rail-glyph [data-move="flow"] { --glyph-move: glyph-flow; }
+.rail-glyph [data-move="rise"] { --glyph-move: glyph-rise; }
+.rail-glyph [data-move="sink"] { --glyph-move: glyph-sink; }
+.rail-glyph [data-move="narrow"] { --glyph-move: glyph-narrow; }
+.rail-glyph [data-move="widen"] { --glyph-move: glyph-widen; }
+.rail-glyph [data-move="lift"] { --glyph-move: glyph-lift; }
+.rail-glyph [data-move="rewind"] { --glyph-move: glyph-rewind; }
+.rail-glyph [data-move="draw"] { --glyph-move: glyph-draw; }
+.rail-glyph [data-move="sweep"] { --glyph-move: glyph-sweep; }
+.rail-glyph [data-move="left"] { --glyph-move: glyph-left; }
+.rail-glyph [data-move="right"] { --glyph-move: glyph-right; }
+.rail-glyph [data-move="fly"] { --glyph-move: glyph-fly; }
+.rail-glyph [data-move="hop"] { --glyph-move: glyph-hop; }
+.rail-glyph [data-move="turn"] { --glyph-move: glyph-turn; }
+
+@keyframes glyph-flow { from { stroke-dasharray: 5 3; stroke-dashoffset: 16; } to { stroke-dasharray: 5 3; stroke-dashoffset: 0; } }
+@keyframes glyph-rise { 45% { transform: translateY(-3px); } }
+@keyframes glyph-sink { 45% { transform: translateY(3px); } }
+@keyframes glyph-narrow { 45% { transform: scaleX(0.55); } }
+@keyframes glyph-widen { 45% { transform: scaleX(1.75); } }
+@keyframes glyph-lift { 45% { transform: translate(2px, -2px); } }
+@keyframes glyph-rewind { to { transform: rotate(-360deg); } }
+@keyframes glyph-draw { from { stroke-dasharray: 30; stroke-dashoffset: 30; } to { stroke-dasharray: 30; stroke-dashoffset: 0; } }
+@keyframes glyph-sweep { from { transform: rotate(-95deg); } }
+@keyframes glyph-left { 45% { transform: translateX(-2px); } }
+@keyframes glyph-right { 45% { transform: translateX(2px); } }
+@keyframes glyph-fly { 45% { transform: translate(9px, -9px); opacity: 0; } 46% { transform: translate(-8px, 8px); opacity: 0; } }
+@keyframes glyph-hop { 45% { transform: translateY(-2.5px); } }
+@keyframes glyph-turn { to { transform: rotate(360deg); } }

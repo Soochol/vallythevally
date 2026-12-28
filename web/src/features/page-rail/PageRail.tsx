@@ -4,6 +4,7 @@ import { usePublicMode } from "../../api/serverMode";
 import { useCommPanelStore } from "../../stores/commPanel";
 import { passVisitorGate } from "../../stores/visitorGate";
 import { WorkspaceRailButton } from "../overview/WorkspaceRailButton";
+import { useSlidingPlate } from "../overlay/slidingPlate";
 import { VenuePicker } from "../venue/VenuePicker";
 import { formatBadgeCount } from "../community/badgeCount";
 import { CallMark } from "../community/CallMark";
@@ -66,14 +67,18 @@ function ChatRailButton() {
   );
 }
 
+const currentItem = (rail: HTMLElement) => rail.querySelector<HTMLElement>(".page-rail-item[aria-current=page]");
+
 export function PageRail({ page }: { page: PageId }) {
+  const { box, plate } = useSlidingPlate<HTMLElement>("y", currentItem);
   const visibility = useNavVisibility();
   const { work, community } = railNavFor(usePublicMode(), visibility);
   const pageLink = (entry: RailNavPage) =>
     entry.id === "workspace" && page === "workspace" ? <WorkspaceRailButton key={entry.id} /> : <RailPageLink key={entry.id} page={entry} current={page === entry.id} />;
 
   return (
-    <nav aria-label="옆 막대" className="page-rail ui-island phone:hidden">
+    <nav ref={box} aria-label="옆 막대" className="page-rail ui-island phone:hidden">
+      <span ref={plate} className="page-rail-plate" aria-hidden="true" />
       <div className="page-rail-pages" data-group="pages">
         {work.map((group) => <div key={group[0]!.id} className="page-rail-group">{group.map(pageLink)}</div>)}
         {(page === "workspace" || page === "backtest") && <div className="page-rail-group"><CodeRailButton page={page} /></div>}
