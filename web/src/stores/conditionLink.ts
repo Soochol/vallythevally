@@ -1,5 +1,8 @@
 import { create } from "zustand";
+import type { Condition } from "../api/generated/Condition";
 import type { WindowId } from "../layout/kinds";
+
+export type BaseCopy = { readonly condition: Condition; readonly number: number } & { readonly phase: "untouched" };
 
 export interface ConditionLink {
   readonly window: WindowId;
@@ -7,6 +10,7 @@ export interface ConditionLink {
   readonly indicatorId: string;
   readonly line: number | null;
   readonly created: boolean;
+  readonly base?: BaseCopy;
 }
 
 export const useConditionLink = create<{

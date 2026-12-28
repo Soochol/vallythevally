@@ -1,3 +1,4 @@
+import type { ConditionCode } from "../../api/generated/ConditionCode";
 import { isCustom, plotStyleOf, type CustomDefinition, type CustomSpec } from "../../chart/indicators/custom";
 import { customPlacement, customStyle } from "../../chart/indicators/customStyle";
 import { KINDS } from "../../chart/indicators/kinds";
@@ -17,7 +18,7 @@ import { useIndicatorPreview, type Preview } from "../indicator-command/preview"
 import { builtinSource } from "./builtin";
 import { BUILTIN_ABOUT, type BuiltinKind } from "./builtinAbout";
 import { builtinNow, originalsOf, tunedBuiltin, type BuiltinChange, type BuiltinRef, type SpecCheck } from "./builtinTune";
-import { freshName } from "./code/names";
+import { freshName, numberedName } from "./code/names";
 import { usableLabels } from "./drawnLabels";
 import { followedCode, patchedParam, patchedPlot, replaceWithCopy, restoreOriginals, retuned, shownPlace } from "./panelChart";
 import { readDraft, writeDraft } from "./panelDrafts";
@@ -36,15 +37,22 @@ export interface PanelSnapshot {
   readonly save: SaveStatus;
 }
 
+export interface BaseCode {
+  readonly label: string;
+  readonly about: string;
+  readonly tag: "기본 지표" | "기본 조건";
+}
+
 export interface PanelSession {
   readonly target: IndicatorCodeTarget;
-  readonly base: { readonly label: string; readonly about: string } | null;
+  readonly base: BaseCode | null;
   snapshot(): PanelSnapshot;
   subscribe(listener: () => void): () => void;
   line(): IndicatorConfig | null;
   drawn(): readonly IndicatorConfig[];
   edit(change: Change): void;
   write(source: string): void;
+  followCode(code: ConditionCode): void;
   previewParam(key: string, value: number): void;
   tuneNumber(index: number, value: number): boolean;
   fill(name: string, description: string): void;
@@ -71,9 +79,16 @@ interface Prepared {
   readonly base: PanelSession["base"];
 }
 
-function prepare(target: IndicatorCodeTarget, compiled: (source: string) => Compiled): Prepared | { readonly refused: "gone" | "full" } {
+const BASE_CONDITION_ABOUT = "조건검색의 기본 조건입니다";
+
+function prepare(target: IndicatorCodeTarget, compiled: (source: string) => Compiled, code: ConditionCode | null): Prepared | { readonly refused: "gone" | "full" } {
   const { entries } = useCustomIndicators.getState();
   const none = { originalIds: [], copyStyle: {}, base: null };
+  if (target.kind === "condition") {
+    if (!code) return { refused: "gone" };
+    const copy = { id: target.indicatorId, name: numberedName(target.name, takenNames()), compiled: compiled(code.source), look: { place: null, plots: [] }, description: "" };
+    return { ...none, state: openOriginal(copy, null), base: { label: target.name, about: BASE_CONDITION_ABOUT, tag: "기본 조건" } };
+  }
   if (target.kind === "mine") {
     const entry: LibraryEntry | undefined = entries.find((held) => held.id === target.indicatorId);
     if (!entry) return { refused: "gone" };
@@ -94,16 +109,16 @@ function prepare(target: IndicatorCodeTarget, compiled: (source: string) => Comp
   if (!builtin) return { refused: "gone" };
   const about = BUILTIN_ABOUT[clicked.spec.kind as BuiltinKind];
   const copy = { id: crypto.randomUUID(), name: freshName(builtin.base, takenNames().add(builtin.base)), compiled: compiled(builtin.source), look: builtin.look, description: about };
-  return { state: openOriginal(copy, target.draft ?? null), originalIds: builtin.ids, copyStyle: builtin.style, base: { label: KINDS[clicked.spec.kind].label, about } };
+  return { state: openOriginal(copy, target.draft ?? null), originalIds: builtin.ids, copyStyle: builtin.style, base: { label: KINDS[clicked.spec.kind].label, about, tag: "기본 지표" } };
 }
 
-export function openPanelSession(target: IndicatorCodeTarget, analyze: Analyze, onGone: () => void, allows: SpecCheck = () => true, onChangedElsewhere: (target: IndicatorCodeTarget) => void = () => {}): Opened {
+export function openPanelSession(target: IndicatorCodeTarget, analyze: Analyze, onGone: () => void, allows: SpecCheck = () => true, onChangedElsewhere: (target: IndicatorCodeTarget) => void = () => {}, code: ConditionCode | null = null): Opened {
   const labelsOf = (source: string): string[] | null => {
     const analysis = analyze(source);
     return analysis.ok ? usableLabels(analysis.indicator) : null;
   };
   const compiledOf = (source: string): Compiled => ({ source, labels: labelsOf(source) ?? [] });
-  const prepared = prepare(target, compiledOf);
+  const prepared = prepare(target, compiledOf, code);
   if ("refused" in prepared) return prepared;
   const cellId = target.chart;
   const { originalIds } = prepared;
@@ -386,6 +401,9 @@ export function openPanelSession(target: IndicatorCodeTarget, analyze: Analyze, 
     drawn,
     edit,
     write,
+    followCode(next) {
+      if (state().stage === "original" && next.source !== state().compiled.source) send({ type: "mirror", compiled: compiledOf(next.source), look: state().look });
+    },
     previewParam(key, value) {
       const config = line();
       if (cellId === null || !config || !isCustom(config.spec)) return;

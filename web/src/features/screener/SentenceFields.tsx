@@ -19,7 +19,8 @@ import { openIndicatorCode } from "./indicatorCodeLink";
 import type { ScriptSpan } from "../../wasm/script/script.js";
 import { checkPastDraft, PAST_MARKET_CAP_NOTE, PAST_STATUS_EXCLUDE_NOTE, type PastEligibility } from "./pastEligibility";
 import { ScreenerMenu } from "./ScreenerMenu";
-import type { ConditionCode } from "./useConditionCode";
+import { SHOWS_CODE } from "./conditionCodeKinds";
+import type { LineCode } from "./useConditionCode";
 import { useFullRefusal } from "./useFullRefusal";
 
 interface Props {
@@ -28,7 +29,7 @@ interface Props {
   ids?: string;
   pastMode?: boolean;
   pastEligibility?: PastEligibility | null;
-  code?: ConditionCode;
+  code?: LineCode;
   onChange(change: (draft: ScreenDraft) => ScreenDraft): void;
 }
 
@@ -209,7 +210,7 @@ interface LineProps {
   line: ConditionDraft;
   index: number;
   custom?: CustomContext;
-  code?: ConditionCode;
+  code?: LineCode;
   pastBlockReason?: string;
   pastMarketCapNote?: boolean;
   onChange(line: ConditionDraft): void;
@@ -253,6 +254,11 @@ export function SentenceCondition({ ids, line, index, custom, code, pastBlockRea
       <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
         <CustomParams ui={ui} line={line} onChange={onChange} />
         {entry && <button type="button" className="btn btn-sm btn-ghost text-text-3 phone:hidden" aria-label={`${ui.label} 지표 코드 보기`} onClick={() => openCode(entry.id)}>코드 보기</button>}
+      </div>
+    )}
+    {code && SHOWS_CODE[line.kind] && (
+      <div className="mt-1 flex text-xs phone:hidden">
+        <button type="button" className="btn btn-sm btn-ghost -ml-2 text-text-3 aria-pressed:text-text" aria-label={`${ui.label} 코드 보기`} aria-pressed={code.openedLine === line.key} disabled={!checked.ok} onClick={() => checked.ok && code.openBase(line.key, index + 1, checked.condition, CHOICE_LABEL[ui.kind])}>코드 보기</button>
       </div>
     )}
     {line.kind === "custom_indicator" && line.copiedFrom && <CopiedFrom label={ui.label} original={line.copiedFrom} onRestore={(original) => onChange(restoredLine(line, original))} />}

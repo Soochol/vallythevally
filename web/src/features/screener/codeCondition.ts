@@ -1,11 +1,12 @@
 import type { ShelfEntry } from "../../lib/customCondition";
-import { useConditionLink, type ConditionLink } from "../../stores/conditionLink";
+import { useConditionLink, type BaseCopy, type ConditionLink } from "../../stores/conditionLink";
 import { useCustomIndicators } from "../../stores/customIndicators";
 import { useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { readDraft } from "../custom-indicator/panelDrafts";
 import { FULL_CONDITIONS, pickCondition } from "../screen-dialog/conditionPick";
-import { removeCondition, type ScreenDraft } from "../screen-dialog/screenForm";
+import { checkCondition, removeCondition, type ScreenDraft } from "../screen-dialog/screenForm";
+import { stableJson } from "../../stores/screener";
 import type { ScreenEditing } from "./screenEditing";
 
 type EditingFor = (window: ConditionLink["window"] | null) => ScreenEditing;
@@ -67,12 +68,25 @@ export function followCodeConditions(editingFor: EditingFor): () => void {
     useConditionLink.setState({ link: relinked ? { ...link, line: moved.key } : null });
   };
 
+  const trackBase = (draft: ScreenDraft, link: ConditionLink, base: BaseCopy) => {
+    const at = draft.conditions.findIndex((held) => held.key === link.line);
+    const line = draft.conditions[at];
+    if (!line || line.kind !== base.condition.kind) return useConditionLink.setState({ link: null });
+    const checked = checkCondition(line);
+    const next = { ...base, number: at + 1, condition: checked.ok ? checked.condition : base.condition };
+    if (stableJson(next) !== stableJson(base)) useConditionLink.setState({ link: { ...link, base: next } });
+  };
+
   const attempt = () => {
     const { link } = useConditionLink.getState();
     if (joining || !link) return;
     const editing = editingFor(link.window);
     const chosen = editing.view().chosen;
     if (!chosen) return;
+    if (link.base) {
+      if (chosen.source.id === link.screen) trackBase(chosen.draft, link, link.base);
+      return;
+    }
     if (chosen.source.id !== link.screen) return useConditionLink.setState({ link: null });
     if (link.line !== null) return trackLine(chosen.draft, link);
     const entry = entryOf(link.indicatorId);

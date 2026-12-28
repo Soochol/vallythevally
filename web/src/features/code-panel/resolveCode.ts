@@ -73,7 +73,8 @@ function fromChart({ chart, code }: Extract<CodeRequest, { from: "chart" }>, { c
   return opensAsCode(config.spec) ? { kind: "builtin", configId: config.id, ...on(cell) } : GONE;
 }
 
-function besideScreener(window: WindowId, { indicatorId, link, reveal }: Extract<CodeRequest, { from: "screener" }>, cell: ChartCell | undefined): IndicatorCodeTarget {
+function besideScreener(window: WindowId, { indicatorId, link, reveal, base }: Extract<CodeRequest, { from: "screener" }>, cell: ChartCell | undefined): IndicatorCodeTarget {
+  if (base && link) return { kind: "condition", indicatorId: link.indicatorId, ...base, chart: null, beside: window };
   if (indicatorId === null) return { kind: "new", chart: null, beside: window, ...(link ? { indicatorId: link.indicatorId } : {}) };
   return cell ? { ...mine(indicatorId, cell, reveal), beside: window } : { kind: "mine", indicatorId, configId: null, chart: null, beside: window, ...(reveal ? { reveal } : {}) };
 }

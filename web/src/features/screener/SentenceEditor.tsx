@@ -17,7 +17,7 @@ import { dropPendingOpen } from "./resultActions";
 import { type ChosenScreen, FIX_INVALID, type ScreenEditing, type ScreenEntry } from "./screenEditing";
 import { removeChosen } from "./useScreenEditing";
 import { draftOf, type ScreenDraft } from "../screen-dialog/screenForm";
-import { type ConditionCode, useConditionCode } from "./useConditionCode";
+import { type LineCode, useConditionCode } from "./useConditionCode";
 
 export function EditConditionsButton({ count, expanded, onClick, ref }: { count: number; expanded?: boolean; onClick(): void; ref?: Ref<HTMLButtonElement> }) {
   return <button ref={ref} type="button" aria-haspopup="dialog" aria-expanded={expanded} aria-label={`조건 ${count}개 편집`} title="조건 고치기" className="btn btn-sm flex flex-none first:ml-[calc(var(--s0)*-3)] items-center gap-1 aria-expanded:text-text phone:h-11 phone:min-w-11" onClick={onClick}><PenIcon size={12} />조건 {count}개</button>;
@@ -117,7 +117,7 @@ interface WindowProps {
   busy: boolean;
   alerts: readonly string[];
   pastMode: boolean;
-  code?: ConditionCode;
+  code?: LineCode;
   dock?: HTMLElement | null;
   onChange(update: (draft: ScreenDraft) => ScreenDraft): void;
   onClose(): void;
