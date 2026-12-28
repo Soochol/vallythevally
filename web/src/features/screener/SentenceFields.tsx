@@ -1,21 +1,20 @@
-import { type DragEvent, type RefObject, useId, useRef, useState } from "react";
+import { type DragEvent, useId, useRef, useState } from "react";
 import type { Condition } from "../../api/generated/Condition";
 import type { ScreenPeriod } from "../../api/generated/ScreenPeriod";
 import { partner } from "../../lib/josa";
-import { CUSTOM_MINUTE_NOTE, conditionHold, type CustomContext, pickerChoices, type ShelfEntry } from "../../lib/customCondition";
+import { CUSTOM_MINUTE_NOTE, conditionHold, type CustomContext } from "../../lib/customCondition";
 import { EXCLUDE_LABEL, isBarKind, isMinuteOnlyKind, isMinutePeriod, MARKET_LABEL, MINUTE_UNCOVERED_EXCLUDES, NO_CONDITIONS_SENTENCE, RANK_TOOLTIP } from "../../lib/screener";
 import { blockPlaces, clausesOf, droppedLine, type DropSpot, JOIN_LABEL, type Join } from "../screen-dialog/clauses";
 import { CHOICE_LABEL, CustomParams, errorText, KindFields, NumberBox, Word, type LineUi } from "../screen-dialog/ConditionFields";
-import { FULL_CONDITIONS, groupChoices, pickCondition, searchConditionChoices, type ConditionChoice, type PickTarget } from "../screen-dialog/conditionPick";
-import { checkCondition, draftMinuteBars, duplicateCondition, editCondition, editNumber, excludesIn, hasPivotBreakoutOption, KIND_GROUPS, MARKETS, MAX_CONDITIONS, moveCondition, placeCondition, removeCondition, setJoin, setMinuteBars, toggleExclude, toggleMarket, togglePivotBreakoutOption, fieldsOf, kindChoiceOf, restoredLine, type ConditionDraft, type FieldKey, type KindChoice, type ScreenDraft } from "../screen-dialog/screenForm";
+import { FULL_CONDITIONS, pickCondition, type PickTarget } from "../screen-dialog/conditionPick";
+import { checkCondition, draftMinuteBars, duplicateCondition, editCondition, editNumber, excludesIn, hasPivotBreakoutOption, MARKETS, MAX_CONDITIONS, moveCondition, placeCondition, removeCondition, setJoin, setMinuteBars, toggleExclude, toggleMarket, togglePivotBreakoutOption, fieldsOf, kindChoiceOf, restoredLine, type ConditionDraft, type FieldKey, type ScreenDraft } from "../screen-dialog/screenForm";
 import { ChevronIcon, CloseIcon, CopyIcon, GripIcon, MoreIcon, PlusIcon } from "../../ui/icons";
 import type { MenuItem } from "../menu/Menu";
 import { Select } from "../menu/Select";
-import { PopGroup, PopoverFrame, PopSearchField } from "../overlay/PopoverFrame";
-import { Popover } from "../../ui/Popover";
 import { MINUTE_PERIOD_SELECT_OPTIONS, PERIOD_SELECT_OPTIONS } from "./NumberToken";
 import { useCustomContext } from "./customContext";
 import { openIndicatorCode } from "./indicatorCodeLink";
+import { type CreateFromSearch, type KindPick, KindSearch } from "./KindSearch";
 import type { ScriptSpan } from "../../wasm/script/script.js";
 import { checkPastDraft, PAST_MARKET_CAP_NOTE, PAST_STATUS_EXCLUDE_NOTE, type PastEligibility } from "./pastEligibility";
 import { ScreenerMenu } from "./ScreenerMenu";
@@ -38,6 +37,9 @@ const TARGET_CHIPS = "flex min-h-7 flex-wrap items-center gap-1 text-s text-text
 const ROW_ADD = "h-[var(--ctl-s)] w-[var(--ctl-s)] justify-center px-0";
 export const PREVIOUS_DAY_NOTE = "09:00 봉은 전 거래일 마지막 봉과 견줍니다";
 export const CONDITIONS_NOTE = "1봉은 최신 봉입니다. 3봉은 최신 봉부터 거꾸로 3개입니다.";
+const NEW_INDICATOR = "새로 만들기";
+const CREATE_FROM_CODE = "코드로 새로 만들기";
+const SHELVED_CODE = "쓰던 코드를 내 지표에 남겼습니다";
 const EXCLUDE_GROUPS = [{ group: "kind", label: "종류" }, { group: "status", label: "상태" }] as const;
 
 export function SentenceFields({ draft, locked, pastMode = false, code, onChange }: Props) {
@@ -293,13 +295,6 @@ function CopiedFrom({ label, original, onRestore }: { label: string; original: C
   );
 }
 
-type KindPick = ConditionChoice | { readonly entry: ShelfEntry };
-
-interface CreateFromSearch {
-  readonly label: string;
-  run(): void;
-}
-
 function AddCondition({ disabled, custom, create, onAdd }: { disabled: boolean; custom: CustomContext; create?: CreateFromSearch; onAdd(pick: KindPick): void }) {
   const blank = create ?? { label: NEW_INDICATOR, run: () => openIndicatorCode({ indicatorId: null, window: null }) };
   const anchor = useRef<HTMLButtonElement>(null);
@@ -308,95 +303,4 @@ function AddCondition({ disabled, custom, create, onAdd }: { disabled: boolean; 
     <button ref={anchor} type="button" data-add-condition disabled={disabled} aria-keyshortcuts="N" aria-expanded={query !== null} aria-haspopup="dialog" className="btn btn-sm w-full text-text-2" onClick={() => setQuery("")}><PlusIcon size={14} />조건 추가</button>
     {query !== null && <KindSearch label="조건 추가" anchor={anchor} query={query} custom={custom} create={blank} onQuery={setQuery} onPick={(pick) => { setQuery(null); onAdd(pick); }} onClose={() => setQuery(null)} />}
   </>;
-}
-
-interface SearchProps {
-  label: string;
-  anchor: RefObject<HTMLButtonElement | null>;
-  query: string;
-  current?: KindChoice;
-  currentIndicator?: string;
-  custom?: CustomContext;
-  create: CreateFromSearch;
-  onQuery(query: string): void;
-  onPick(pick: KindPick): void;
-  onClose(): void;
-}
-
-const INDICATOR_GROUP = "내 지표";
-const NEW_INDICATOR = "새로 만들기";
-const CREATE_FROM_CODE = "코드로 새로 만들기";
-const SHELVED_CODE = "쓰던 코드를 내 지표에 남겼습니다";
-
-function refusalOf({ definition }: ShelfEntry): string | null {
-  if (!definition) return "지표 코드에 오류가 있습니다";
-  if (definition.unscreenable !== null) return definition.unscreenable.replaceAll("`", "");
-  return definition.choices.length === 0 ? "고를 값이 없습니다. 코드에 변수를 만드세요." : null;
-}
-
-const searched = (text: string, query: string) => text.toLowerCase().includes(query.trim().toLowerCase());
-
-function IndicatorChoices({ entries, status, query, current, create, onPick }: { entries: readonly ShelfEntry[]; status: CustomContext["shelf"]["status"]; query: string; current?: string; create: CreateFromSearch; onPick(entry: ShelfEntry): void }) {
-  const shown = entries.filter((entry) => searched(`${INDICATOR_GROUP} ${entry.name}`, query));
-  const creatable = searched(`${INDICATOR_GROUP} ${create.label}`, query);
-  if (shown.length === 0 && !creatable) return null;
-  return <PopGroup label={INDICATOR_GROUP}>
-    {shown.map((entry) => {
-      const refusal = refusalOf(entry);
-      const hint = refusal ?? pickerChoices(entry.definition!.choices).map((choice) => choice.name).join(", ");
-      return <button key={entry.id} type="button" disabled={refusal !== null} aria-current={entry.id === current || undefined} className={`${CHOICE_ROW} disabled:text-[var(--text-off)]`} onClick={() => onPick(entry)}><span className="flex-none">{entry.name}</span><span className={`min-w-0 flex-1 text-right text-xs text-text-3 ${refusal === null ? "truncate" : "whitespace-normal"}`}>{hint}</span></button>;
-    })}
-    {status === "loading" && <p className="py-1 text-xs text-text-3">내 지표 불러오는 중</p>}
-    {status === "error" && <p className="py-1 text-xs text-danger">내 지표를 불러오지 못했습니다</p>}
-    {creatable && <button type="button" className={`${CHOICE_ROW} text-text-2`} onClick={create.run}><PlusIcon size={12} />{create.label}</button>}
-  </PopGroup>;
-}
-
-const CHOICE_ROW = "tb-btn -mx-2 flex h-auto min-h-[var(--ctl-m)] w-[calc(100%+2*var(--s2))] justify-start gap-3 px-2 text-s focus-visible:bg-[var(--hover)] aria-[current=true]:text-text";
-
-function KindSearch({ label, anchor, query, current, currentIndicator, custom, create, onQuery, onPick, onClose }: SearchProps) {
-  const options = useRef<HTMLDivElement>(null);
-  const choices = searchConditionChoices(query);
-  const groups = groupChoices(choices);
-  const leading = groups[0]?.label === KIND_GROUPS[0]!.label ? 1 : 0;
-  const popGroup = (group: (typeof groups)[number]) => <PopGroup key={group.label} label={group.label}>
-    {group.rows.map((choice) => <button key={choice.kind} type="button" title={choice.hint} aria-current={choice.kind === current || undefined} className={CHOICE_ROW} onClick={() => onPick(choice.pick)}><span className="flex-none">{choice.label}</span><span aria-hidden="true" className="min-w-0 flex-1 truncate text-right text-xs text-text-3">{choice.hint}</span></button>)}
-  </PopGroup>;
-  return <Popover anchor={anchor} role="dialog" aria-label={label} onClose={onClose} className="flex max-h-[50vh] w-[360px] flex-col">
-    <PopoverFrame
-      head={{
-        search: (
-          <PopSearchField
-            autoFocus
-            aria-label="조건 종류 검색"
-            placeholder="신고가, 이동평균, RSI…"
-            value={query}
-            onChange={(e) => onQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.nativeEvent.isComposing) return;
-              if (e.key === "Enter") {
-                const entry = custom?.shelf.entries.find((held) => refusalOf(held) === null && searched(`${INDICATOR_GROUP} ${held.name}`, query));
-                if (!choices[0] && !entry) return;
-                e.preventDefault();
-                onPick(choices[0] ? choices[0].pick : { entry: entry! });
-              }
-              if (e.key === "ArrowDown") { e.preventDefault(); options.current?.querySelector("button")?.focus(); }
-            }}
-          />
-        ),
-      }}
-    >
-      <div ref={options} aria-label="조건 종류" onKeyDown={(e) => {
-        const buttons = [...(options.current?.querySelectorAll("button") ?? [])];
-        const index = buttons.findIndex((button) => button === document.activeElement);
-        const next = e.key === "ArrowDown" ? index + 1 : e.key === "ArrowUp" ? index - 1 : e.key === "Home" ? 0 : e.key === "End" ? buttons.length - 1 : null;
-        if (next !== null) { e.preventDefault(); e.stopPropagation(); buttons[(next + buttons.length) % buttons.length]?.focus(); }
-      }}>
-        {groups.slice(0, leading).map(popGroup)}
-        {custom && <IndicatorChoices entries={custom.shelf.entries} status={custom.shelf.status} query={query} current={currentIndicator} create={{ label: create.label, run: () => { onClose(); create.run(); } }} onPick={(entry) => onPick({ entry })} />}
-        {groups.slice(leading).map(popGroup)}
-        {choices.length === 0 && !(custom && custom.shelf.entries.some((entry) => searched(`${INDICATOR_GROUP} ${entry.name}`, query))) && <p className="p-2 text-s text-text-2">맞는 조건이 없습니다</p>}
-      </div>
-    </PopoverFrame>
-  </Popover>;
 }

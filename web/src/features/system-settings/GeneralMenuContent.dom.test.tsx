@@ -4,7 +4,7 @@ import { beforeEach, expect, test } from "vitest";
 import { appliedDensity, applyDensity, DENSITY_STORAGE_KEY } from "../../persist/density";
 import { THEME_STORAGE_KEY } from "../../persist/theme";
 import { DEFAULT_UI_PREFS } from "../../persist/uiState";
-import { useShownLadderDensity, useUiStore } from "../../stores/ui";
+import { useLadderDensity, useUiStore } from "../../stores/ui";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { renderWithProviders, stubFetch } from "../../test/domHarness";
 import { GeneralMenuContent } from "./GeneralMenuContent";
@@ -69,7 +69,7 @@ test("밀도와 호가 간격 막대는 가리키기만 하면 바뀌지 않고 
   renderWithProviders(<ScreenTab />, { withToast: false });
   const list = screen.getByRole<HTMLInputElement>("slider", { name: "목록 밀도" });
   const ladder = screen.getByRole<HTMLInputElement>("slider", { name: "호가 간격 단계" });
-  const shownLadder = renderHook(() => useShownLadderDensity()).result;
+  const shownLadder = renderHook(() => useLadderDensity()).result;
 
   for (const slider of [list, ladder]) {
     slider.getBoundingClientRect = () => new DOMRect(0, 0, 600, 40);

@@ -22,7 +22,9 @@
 @import "./popover-frame.css";
 @import "./context-menu.css";
 @import "./settings-drop.css";
+@import "./popover-drop.css";
 @import "./window-look.css";
+@import "./calm-windows.css";
 
 @custom-variant phone {
   @media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {

@@ -4,7 +4,7 @@ import type { BacktestRequest } from "../src/api/generated/BacktestRequest";
 import type { BacktestResponse } from "../src/api/generated/BacktestResponse";
 import type { BacktestResult } from "../src/api/generated/BacktestResult";
 import type { BacktestTraceRequest } from "../src/api/generated/BacktestTraceRequest";
-import { cell, expect, fixedWait, test, withFirstChart, type Scenario, navigateUntilResponse } from "./harness";
+import { cell, expect, fixedWait, test, withFirstChart, type Scenario, navigateUntilResponse, expectMenuOpened } from "./harness";
 import { eventStream, serveAssist, statusOf, usageOf } from "./fixtures/assist";
 import { untraded, tradesOf, columnsOf, traceOf, answer, verdictAnswer, SETTINGS, sweepMetrics, serveVerdict, serveBacktest } from "./fixtures/backtest-data";
 
@@ -1858,7 +1858,9 @@ test("첫 화면에서 고친 값은 하나씩 되돌리고, 정수만 받는 �
   await page.keyboard.press("Escape");
   await expectCode(page).toContain("time_stop(3)");
   const held = await readCode(page);
-  const slider = (await paramControl(page, "짧은 선")).getByRole("slider");
+  const shortLine = await paramControl(page, "짧은 선");
+  await expectMenuOpened(shortLine);
+  const slider = shortLine.getByRole("slider");
   const box = (await slider.boundingBox())!;
   await page.mouse.move(box.x + box.width * 0.2, box.y + box.height / 2);
   await page.mouse.down();

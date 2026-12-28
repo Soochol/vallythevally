@@ -5,7 +5,7 @@ import type { TradingHolding } from "../src/api/generated/TradingHolding";
 import { sendTo } from "./fixtures/direct-app";
 import { tradeFrame } from "./fixtures/kiwoom-direct/synthetic";
 import { KEY_ONE } from "./fixtures/vault-engine";
-import { type Scenario, expect, pollSaved } from "./harness";
+import { type Scenario, expect, pollSaved, expectMenuOpened } from "./harness";
 import { expectLadderCurrentStyle, ladderCurrentTokens } from "./ladder-current-probes";
 import { BASE, CODE, cellAt, chipAt, confirmOrdersOn, openOrder, openOrderWindow, ordersOn, otherAccount, snapshot, test, tradingApi, win } from "./order-window";
 import { tokenColor, rectsOf } from "./window-probes";
@@ -228,6 +228,7 @@ test("popover 틀 안의 열 머리는 바탕 없이 본문 좌우 끝과 같은
   await page.getByTestId("account-tab-holdings").click();
   const head = panel.locator(".ui-colhead").first();
   await expect(head).toBeVisible();
+  await expectMenuOpened(panel);
   await expect(head).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   await expect(head).toHaveCSS("padding-left", "0px");
   await expect(head).toHaveCSS("padding-right", "0px");
@@ -264,6 +265,7 @@ test("계좌 자금은 매수 가능 세 줄, 예수금 세 칸, 계좌 순서�
   await page.getByTestId("summary-buyable").click();
   const funds = page.getByTestId("funds-panel");
   await expect(funds.getByTestId("funds-evaluation")).toBeVisible();
+  await expectMenuOpened(funds);
   const labels = await labelsOf(funds);
   expect(labels[0]).toMatch(/^매수 가능 · /);
   expect(labels.slice(1, 3)).toEqual(["예수금", "계좌"]);
@@ -272,9 +274,12 @@ test("계좌 자금은 매수 가능 세 줄, 예수금 세 칸, 계좌 순서�
     const parts = await Promise.all([".od-funds-card-name", ".od-funds-card-tag", ".od-funds-amount"].map((selector) => rectsOf(row.locator(selector))));
     const lines = parts.map(centerY);
     expect(Math.max(...lines) - Math.min(...lines), key).toBeLessThanOrEqual(3);
+    expect(Math.abs(centerY(await rectsOf(row)) - lines[0]!), key).toBeLessThanOrEqual(1);
     expect(parts[0]!.left, key).toBeLessThan(parts[1]!.left);
     expect(parts[1]!.right, key).toBeLessThanOrEqual(parts[2]!.left);
   }
+  const chosen = funds.locator(".od-funds-card[data-selected]");
+  expect(await chosen.locator(".od-funds-card-tag").evaluate((tag) => getComputedStyle(tag).color)).toBe(await chosen.evaluate((row) => getComputedStyle(row).color));
   const days = await Promise.all(["today", "next", "settled"].map((key) => rectsOf(funds.getByTestId(`funds-deposit-${key}`))));
   expect(new Set(days.map((day) => Math.round(day.top))).size).toBe(1);
   expect(days[0]!.left).toBeLessThan(days[1]!.left);

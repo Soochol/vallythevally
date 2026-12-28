@@ -4,6 +4,7 @@ import { type Scenario, expect, test, pollSaved } from "./screener-harness";
 import { cell, chartOf, pickDesktopVenue } from "./screener-harness";
 import { openScreener, panel, screenChooser, updateBand, waitForUpdateToFinish } from "./screener-page";
 import { addCondition, chooseKind, editorWindow, expectKind, expectSentence, numberToken } from "./sentence-editor";
+import { expectMenuOpened } from "./harness";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -37,6 +38,7 @@ test("패널은 조건 요약 줄 없이 머리만 보이고 편집 창은 패�
   await expect(nameField(page)).toHaveValue(SEEDED.name);
   await expect(editorWindow(page).getByRole("list", { name: "조건" })).toContainText(/신고가\s*일봉\s*최근\s*20봉\s*이내에\s*고가가\s*60일\s*최고인\s*봉이 있다/);
   await expect(editorWindow(page).getByRole("group", { name: "대상 시장" }).getByRole("button", { name: "코스피", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expectMenuOpened(editorWindow(page));
   const panelBox = (await panel(page).boundingBox())!;
   const windowBox = (await editorWindow(page).boundingBox())!;
   expect(windowBox.x + windowBox.width).toBeLessThanOrEqual(panelBox.x);
@@ -187,15 +189,16 @@ test.describe("자료가 있는 저장소", () => {
   });
 });
 
-test("편집 창은 흐림 없는 불투명 면이고 1024×768에서도 위 막대를 덮지 않는다", async ({ scenario, page }) => {
+test("편집 창은 다른 팝오버와 같은 물방울 면이고 1024×768에서도 위 막대를 덮지 않는다", async ({ scenario, page }) => {
   await seed(scenario, page);
   await editButton(page).click();
-  await expect(editorWindow(page)).toHaveCSS("backdrop-filter", "none");
+  await expect(editorWindow(page)).toHaveCSS("border-radius", "21px");
   await page.setViewportSize({ width: 1024, height: 768 });
   await page.reload();
   await openScreener(page);
   await editButton(page).click();
   await expect(editorWindow(page)).toBeVisible();
+  await expectMenuOpened(editorWindow(page));
   const islandBottom = await page.evaluate(() => {
     const style = getComputedStyle(document.documentElement);
     return parseFloat(style.getPropertyValue("--island-gap")) + parseFloat(style.getPropertyValue("--island-h"));
@@ -220,6 +223,7 @@ test("숫자 토큰은 그 자리에서 고쳐 Enter로 적용하고 Esc로 원�
   await editButton(page).click();
   const token = numberToken(editorWindow(page), "조건 1 신고가 기간");
   await expect(token).toHaveText("60");
+  await expectMenuOpened(editorWindow(page));
   const tokenBox = (await token.boundingBox())!;
   await token.click();
   const input = editorWindow(page).getByRole("textbox", { name: "조건 1 신고가 기간", exact: true });
@@ -258,4 +262,50 @@ test("문장 맨 앞 종류 낱말을 눌러 조건 종류를 바꾸고 줄 메�
   await expectKind(editorWindow(page), 2, "rsi");
   await addCondition(editorWindow(page), "신저가");
   await expectKind(editorWindow(page), 3, "new_low");
+});
+
+test("조건 추가 판은 왼쪽에서 묶음을 고르면 오른쪽 목록이 그리로 가고, 목록을 넘기면 왼쪽 표시가 따라온다", async ({ scenario, page }) => {
+  await seed(scenario, page);
+  await editButton(page).click();
+  await editorWindow(page).getByRole("button", { name: "조건 추가", exact: true }).click();
+  const popup = page.getByRole("dialog", { name: "조건 추가", exact: true });
+  await expectMenuOpened(popup);
+  const categories = popup.getByRole("navigation", { name: "조건 묶음" });
+  const chosen = categories.locator("[aria-current=true]");
+  const list = popup.getByLabel("조건 종류", { exact: true });
+  await expect(categories.getByRole("button")).toHaveText(["순위", "내 지표", "가격", "거래", "이동평균", "보조지표", "수급·미시", "호가", "종목"]);
+  await expect(chosen).toHaveText("순위");
+  const size = await popup.boundingBox();
+
+  await categories.getByRole("button", { name: "보조지표" }).click();
+  await expect(chosen).toHaveText("보조지표");
+  const offsetOf = (name: string) => list.evaluate((box, group) => box.querySelector(`[data-category="${group}"]`)!.getBoundingClientRect().top - box.getBoundingClientRect().top, name);
+  await expect.poll(async () => Math.abs(await offsetOf("보조지표"))).toBeLessThanOrEqual(1);
+  await expect(chosen).toHaveText("보조지표");
+  await expect(popup.getByRole("textbox", { name: "조건 종류 검색" })).toBeFocused();
+
+  await list.hover();
+  await page.mouse.wheel(0, -4000);
+  await expect(chosen).toHaveText("순위");
+
+  await popup.getByRole("textbox", { name: "조건 종류 검색" }).fill("신고거래");
+  await expect(chosen).toHaveText("거래");
+  await expect(categories.locator(":disabled")).toHaveCount(8);
+  expect(await popup.boundingBox()).toEqual(size);
+  expect(await list.evaluate((box) => box.scrollWidth <= box.clientWidth)).toBe(true);
+  await popup.getByRole("textbox", { name: "조건 종류 검색" }).press("Enter");
+  await expect(popup).toBeHidden();
+  await expect(editorWindow(page).getByRole("button", { name: "조건 2 종류" })).toContainText("신고거래량");
+});
+
+test("조건 종류를 바꿀 때는 지금 조건의 묶음에서 열린다", async ({ scenario, page }) => {
+  scenario.documents.saveScreens({ screens: [{ ...SEEDED, conditions: [{ kind: "bollinger", period: "D", recentBars: 1, length: 20, k: 2, test: { kind: "outside", side: "above" } }] }], revision: 1 });
+  await page.goto("/chart?symbol=005930");
+  await openScreener(page);
+  await editButton(page).click();
+  await editorWindow(page).getByRole("button", { name: "조건 1 종류" }).click();
+  const popup = page.getByRole("dialog", { name: "조건 1 종류 바꾸기", exact: true });
+  await expect(popup.getByRole("navigation", { name: "조건 묶음" }).locator("[aria-current=true]")).toHaveText("보조지표");
+  await expect(popup.getByRole("button", { name: "볼린저 밴드", exact: true })).toBeInViewport();
+  await expect(popup.getByRole("button", { name: "볼린저 밴드", exact: true })).toHaveAttribute("aria-current", "true");
 });

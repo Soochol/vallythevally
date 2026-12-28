@@ -8,7 +8,7 @@ import { maximizeWindow } from "./window-grab";
 import { openPhonePlace } from "./phone";
 import { type Scenario, expect, test } from "./screener-harness";
 import { selectOption } from "./select-option";
-import { expectSettingsPopoverFits } from "./settings-popover";
+import { expectOpensUnderButton, expectSettingsPopoverFits } from "./settings-popover";
 import { editor, openScreener, panel, resultSummary, results, rowOf, rows, savedTo, updateBand, waitForUpdateToFinish, rerun } from "./screener-page";
 
 
@@ -332,4 +332,10 @@ test("조건검색 열 설정 팝오버는 정한 폭이고 안쪽이 넘치지 
   await execute(page);
   await panel(page).getByRole("button", { name: "조건검색 열 설정" }).click();
   await expectSettingsPopoverFits(page, page.getByRole("dialog", { name: "조건검색 열 설정" }), testInfo);
+});
+
+test("조건검색 열 설정은 누른 단추 바로 아래에 열린다", async ({ scenario, page }) => {
+  await prepare(scenario, page);
+  await execute(page);
+  await expectOpensUnderButton(page, "조건검색 열 설정");
 });

@@ -4,7 +4,7 @@ import type { Quote } from "../src/api/generated/Quote";
 import type { WatchGroup } from "../src/api/generated/WatchGroup";
 import type { WatchGrid } from "../src/api/generated/WatchGrid";
 import type { Watchlist } from "../src/api/generated/Watchlist";
-import { cell, DEFAULT_LAYOUT_ID, expect, firstChart, pollSaved, type Scenario, test } from "./harness";
+import { cell, DEFAULT_LAYOUT_ID, expect, firstChart, pollSaved, type Scenario, test, expectMenuOpened } from "./harness";
 import { chartHead } from "./chart-head";
 import { PHONE, openPhonePlace } from "./phone";
 
@@ -375,6 +375,7 @@ test.describe("관심종목 배열", () => {
     const kakao = page.getByTestId("inline-symbol-popover").locator('.inline-sym-row[data-code="035720"]');
     await expect(kakao).toBeVisible();
     await expect(kakao).not.toHaveAttribute("data-stale");
+    await expectMenuOpened(page.getByTestId("inline-symbol-popover"));
 
     const tail = watchCell(page, 1).locator("[data-watch-cell-tail]");
     await hoverDrag(page, kakao, tail);

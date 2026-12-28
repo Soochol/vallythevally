@@ -137,6 +137,7 @@ export function ScreenerColumnPicker({ conditions, hidden = NO_HIDDEN, minute = 
         <SettingsDrop
           anchor={trigger}
           label="조건검색 열 설정"
+          nearOpener
           onClose={() => setOpen(false)}
           footer={customized ? <TextButton onClick={() => store.resetColumns()}>기본으로</TextButton> : undefined}
         >
