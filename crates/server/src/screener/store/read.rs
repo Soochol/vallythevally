@@ -13,7 +13,7 @@ use crate::shared_data::MicroLiveRow;
 
 use super::write::{list_daily_micro_parquet_files, load_daily_micro_files};
 use super::{
-    DailyMicroProgramRow, DayBar, LISTING_LOST, ListedMeta, MicroSums, RecentCloses, RecentDatedCloses, RefetchSummary, RefetchTarget, Store,
+    DailyMicroProgramRow, DayBar, LISTING_LOST, ListedMeta, MicroFiles, MicroSums, RecentCloses, RecentDatedCloses, RefetchSummary, RefetchTarget, Store,
     StoreError, Summary, Tail, UNCONFIRMED_ON, date_from_yyyymmdd, date_of, date_value, exclusion_mask, load_mismatches, market_of, price_of,
     stock_code, yyyymmdd,
 };
@@ -319,7 +319,7 @@ impl Store {
              FROM daily_micro
              WHERE date >= ? AND date <= ?{}
              GROUP BY symbol",
-            overlay.skipped_dates
+            not_on(&overlay.skipped)
         );
         let mut stmt = conn.prepare(&query_sql)?;
         for (days, start_date) in window_starts {
@@ -350,38 +350,46 @@ impl Store {
         Ok(by_days)
     }
 
-    pub(in crate::screener) fn micro_rows(
+    pub(in crate::screener) fn micro_refresh(
         &self,
-        from: KstDate,
+        held: &MicroFiles,
         as_of: KstDate,
         live_today: Option<&HashMap<StockCode, MicroLiveRow>>,
         shared_dir: Option<&Path>,
-    ) -> Result<Vec<(KstDate, StockCode, MicroSums)>, StoreError> {
-        let (from_date, as_of_date) = (yyyymmdd(from), yyyymmdd(as_of));
+    ) -> Result<MicroRefresh, StoreError> {
+        let as_of_date = yyyymmdd(as_of);
         let conn = self.read_conn()?;
-        let overlay = self.micro_overlay(&conn, from_date, as_of_date, live_today, shared_dir)?;
-        let query_sql = format!(
+        let overlay = self.micro_overlay(&conn, 0, as_of_date, live_today, shared_dir)?;
+        let stored_files = load_daily_micro_files(&conn)?;
+        let changed: Vec<i32> = stored_files.iter().filter(|&(date, file)| *date <= as_of_date && !overlay.skipped.contains(date) && held.get(date) != Some(file)).map(|(&date, _)| date).collect();
+        let gone = held.keys().copied().filter(|date| !stored_files.contains_key(date));
+        let outdated = gone.chain(overlay.skipped.iter().copied()).chain(changed.iter().copied()).map(date_from_yyyymmdd).collect::<Result<HashSet<_>, _>>()?;
+        let mut rows = if changed.is_empty() { Vec::new() } else { Self::micro_rows_on(&conn, &changed)? };
+        for (date, added) in overlay.added {
+            let day = date_from_yyyymmdd(date)?;
+            rows.extend(added.into_iter().map(|(code, sums)| (day, code, sums)));
+        }
+        Ok(MicroRefresh { outdated, rows })
+    }
+
+    fn micro_rows_on(conn: &Connection, dates: &[i32]) -> Result<Vec<(KstDate, StockCode, MicroSums)>, StoreError> {
+        let mut stmt = conn.prepare(&format!(
             "SELECT date, symbol, COALESCE(CAST(program_net_won AS BIGINT), 0), COALESCE(CAST(whale_net_won AS BIGINT), 0), COALESCE(CAST(vi_count AS BIGINT), 0)
              FROM daily_micro
-             WHERE date >= ? AND date <= ?{}",
-            overlay.skipped_dates
-        );
-        let mut stmt = conn.prepare(&query_sql)?;
-        let stored = stmt.query_map(params![from_date, as_of_date], |row| {
+             WHERE date IN ({})",
+            date_list(dates.iter())
+        ))?;
+        let stored = stmt.query_map([], |row| {
             Ok((row.get::<_, i32>(0)?, row.get::<_, String>(1)?, row.get::<_, i64>(2)?, row.get::<_, i64>(3)?, row.get::<_, i64>(4)?))
         })?;
-        let mut out = Vec::new();
+        let mut rows = Vec::new();
         for row in stored {
             let (date, symbol, program_net_won, whale_net_won, vi_count) = row?;
             if let Ok(code) = StockCode::parse(&symbol) {
-                out.push((date_from_yyyymmdd(date)?, code, micro_sums(program_net_won, whale_net_won, vi_count)));
+                rows.push((date_from_yyyymmdd(date)?, code, micro_sums(program_net_won, whale_net_won, vi_count)));
             }
         }
-        for (date, added) in overlay.added {
-            let day = date_from_yyyymmdd(date)?;
-            out.extend(added.into_iter().map(|(code, sums)| (day, code, sums)));
-        }
-        Ok(out)
+        Ok(rows)
     }
 
     fn micro_overlay(
@@ -398,14 +406,6 @@ impl Store {
             diff_read_only_daily_micro(conn, dir)?
         } else {
             (HashSet::new(), HashMap::new())
-        };
-        let skipped_dates = if ignored_db_dates.is_empty() {
-            String::new()
-        } else {
-            let mut sorted: Vec<i32> = ignored_db_dates.iter().copied().collect();
-            sorted.sort_unstable();
-            let list: Vec<String> = sorted.into_iter().map(|date| date.to_string()).collect();
-            format!(" AND date NOT IN ({})", list.join(","))
         };
         let mut added = Vec::new();
         let mut overlay_has_as_of = false;
@@ -441,7 +441,7 @@ impl Store {
                 added.push((as_of_date, live.collect()));
             }
         }
-        Ok(MicroOverlay { skipped_dates, added })
+        Ok(MicroOverlay { skipped: ignored_db_dates, added })
     }
 
     pub fn daily_micro_program_series(
@@ -567,8 +567,23 @@ fn query_recent_dated_window(
 }
 
 struct MicroOverlay {
-    skipped_dates: String,
+    skipped: HashSet<i32>,
     added: Vec<(i32, HashMap<StockCode, MicroSums>)>,
+}
+
+pub(in crate::screener) struct MicroRefresh {
+    pub(in crate::screener) outdated: HashSet<KstDate>,
+    pub(in crate::screener) rows: Vec<(KstDate, StockCode, MicroSums)>,
+}
+
+fn date_list<'a>(dates: impl Iterator<Item = &'a i32>) -> String {
+    let mut sorted: Vec<i32> = dates.copied().collect();
+    sorted.sort_unstable();
+    sorted.into_iter().map(|date| date.to_string()).collect::<Vec<_>>().join(",")
+}
+
+fn not_on(dates: &HashSet<i32>) -> String {
+    if dates.is_empty() { String::new() } else { format!(" AND date NOT IN ({})", date_list(dates.iter())) }
 }
 
 fn micro_sums(program_net_won: i64, whale_net_won: i64, vi_count: i64) -> MicroSums {

@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -11,11 +11,11 @@ use script::screening::{Comparison, Judge, Operand, Output, OutputKind, Overlong
 
 use super::memory::fold::ActiveBar;
 use super::line::{Cell, natural_value};
-use super::memory::PeriodBars;
+use super::memory::{Edition, PeriodBars};
 use super::minute::fold::MinuteBarsView;
 use super::period::{minute_retention, period_name};
 use super::rules::RunnableScreen;
-use super::store::MicroSums;
+use super::store::{MicroRefresh, MicroSums};
 use crate::api::{ApiErrorCode, BarField, ConditionCode, IndicatorCompare, IndicatorOperand, IndicatorOutput, IndicatorOutputKind, IndicatorTest, ScreenPeriod};
 use crate::backtest_input::parallel;
 use crate::backtest_run::{Columns, columns};
@@ -276,22 +276,32 @@ impl CollectedDay {
 }
 
 #[derive(Default)]
-pub(super) struct CollectedByStock(HashMap<StockCode, Vec<CollectedDay>>);
+pub(super) struct CollectedByStock<'a> {
+    held: Option<(&'a Edition, KstDate)>,
+    outdated: HashSet<KstDate>,
+    fresh: HashMap<StockCode, Vec<CollectedDay>>,
+}
 
-impl CollectedByStock {
-    pub(super) fn of_rows(rows: Vec<(KstDate, StockCode, MicroSums)>) -> CollectedByStock {
-        let mut by_stock: HashMap<StockCode, Vec<CollectedDay>> = HashMap::new();
+impl<'a> CollectedByStock<'a> {
+    pub(super) fn over(edition: &'a Edition, as_of: KstDate, MicroRefresh { outdated, rows }: MicroRefresh) -> CollectedByStock<'a> {
+        let mut fresh: HashMap<StockCode, Vec<CollectedDay>> = HashMap::new();
         for (day, code, sums) in rows {
-            by_stock.entry(code).or_default().push(CollectedDay::summed(day, sums));
+            fresh.entry(code).or_default().push(CollectedDay::summed(day, sums));
         }
-        for days in by_stock.values_mut() {
-            days.sort_by_key(|row| row.day);
-        }
-        CollectedByStock(by_stock)
+        CollectedByStock { held: Some((edition, as_of)), outdated, fresh }
     }
 
-    pub(super) fn of(&self, code: &StockCode) -> &[CollectedDay] {
-        self.0.get(code).map_or(&[], Vec::as_slice)
+    pub(super) fn of(&self, stored: usize, code: &StockCode) -> Vec<CollectedDay> {
+        let held = self.held.map_or(&[][..], |(edition, as_of)| {
+            let days = edition.micro(stored);
+            &days[..days.partition_point(|&(day, _)| day <= as_of)]
+        });
+        let mut days: Vec<CollectedDay> = held.iter().filter(|(day, _)| !self.outdated.contains(day)).map(|&(day, values)| CollectedDay::stored(day, values)).collect();
+        if let Some(fresh) = self.fresh.get(code) {
+            days.extend_from_slice(fresh);
+            days.sort_by_key(|row| row.day);
+        }
+        days
     }
 }
 
@@ -324,7 +334,7 @@ pub(super) struct MarketGrid {
 impl MarketGrid {
     pub(super) fn new(days: Vec<KstDate>, day_numbers: Vec<u32>, custom: &CustomLine) -> MarketGrid {
         let needed = custom.judge.needed_bars().saturating_add(custom.recent_bars.saturating_sub(1));
-        let padding = usize::try_from(needed).unwrap_or(usize::MAX).saturating_sub(days.len());
+        let padding = usize::try_from(needed.saturating_sub(1)).unwrap_or(usize::MAX);
         MarketGrid { days, day_numbers, padding }
     }
 

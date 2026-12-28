@@ -554,6 +554,14 @@ fn program_whale_and_vi_conditions_and_their_code_pick_the_same_stocks_from_stor
     fx.edition = Edition::load(&fx.store).unwrap();
     assert_same_latest("오늘 확정", &fx, || engine::MicroContext { live: Some(live), shared_dir: None }, &fx.store, &mut compared, &mut non_empty, &mut differing);
 
+    let mut late = micro_day_rows(&mut state, changed_day);
+    late.extend(micro_day_rows(&mut state, fx.days[fx.days.len() - 41]));
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    ingest_micro(&fx.store, shared, &late, true);
+    assert_same_latest("메모리에 올리기 전", &fx, || engine::MicroContext { live: Some(live), shared_dir: None }, &fx.store, &mut compared, &mut non_empty, &mut differing);
+    let refreshed = fx.store.micro_refresh(fx.edition.micro_files(), fx.today, None, None).unwrap();
+    assert!(refreshed.rows.iter().all(|(day, ..)| *day == fx.today || late.iter().any(|row| row.0 == *day)));
+
     println!("micro latest compared={compared} non_empty={non_empty} differing={}", differing.len());
     assert!(differing.is_empty(), "{} / {compared}\n{}", differing.len(), differing.iter().take(12).cloned().collect::<Vec<_>>().join("\n"));
     assert!(non_empty * 5 >= compared * 4, "{non_empty}/{compared}");
@@ -619,4 +627,55 @@ fn the_code_ends_on_its_output_line_so_typing_at_the_end_continues_it() {
             assert!(last.starts_with(&format!("{} = ", code.output.name)), "{label}: {last:?}");
         }
     }
+}
+
+#[test]
+fn a_code_judged_on_flow_finds_the_first_days_of_the_calendar_like_the_condition() {
+    let mut fx = fixture();
+    let shared = fx._dir.path().join("shared");
+    let rows: Vec<MicroRow> = fx.days.iter().take(60).map(|&day| (day, code_of(0), Some(1_000_000), Some(1_000_000), Some(1))).collect();
+    ingest_micro(&fx.store, &shared, &rows, true);
+    fx.edition = Edition::load(&fx.store).unwrap();
+    for condition in [
+        json!({"kind": "program_net_buy", "days": 20, "minMillionWon": 0.0, "maxMillionWon": null}),
+        json!({"kind": "whale_net_buy", "days": 20, "minMillionWon": 0.0, "maxMillionWon": null}),
+        json!({"kind": "vi_triggered", "days": 20, "minCount": 1}),
+    ] {
+        let conditions = [condition];
+        let want = fx.history(&basic(&conditions), fx.days[0]);
+        assert!(want.0.iter().any(|(_, day)| *day == fx.days[0].to_string()), "{conditions:?}");
+        assert_eq!(want, fx.history(&copied(&conditions), fx.days[0]), "{conditions:?}");
+    }
+}
+
+#[test]
+fn a_flow_code_beside_a_minute_condition_counts_the_same_stocks_without_history() {
+    let mut fx = fixture();
+    let shared = fx._dir.path().join("shared");
+    ingest_micro(&fx.store, &shared, &micro_rows_of(&fx), true);
+    fx.edition = Edition::load(&fx.store).unwrap();
+    let (book, closed) = minute_data(fx.today);
+    let conditions = [
+        json!({"kind": "vi_triggered", "days": 3, "minCount": 1}),
+        json!({"kind": "ma_position", "period": "60m", "recentBars": 2, "field": "close", "method": "sma", "length": 100, "side": "above"}),
+    ];
+    let context = MinuteContext {
+        session: MinuteSession::Open,
+        mode: MinuteBarMode::Confirmed,
+        now: KstTime::from_kst_civil(fx.today, TimeOfDay::hms(10, 4, 30).unwrap()),
+        today: fx.today,
+        live: book.krx_snapshot(),
+        closed,
+        requires_quotes: false,
+        quote_live: None,
+        closed_quotes: Vec::new(),
+        basis: ScreenerMinuteBasis { session: MinuteSession::Open, periods: vec![], quote_watermark: None },
+    };
+    let run = |screen: &RunnableScreen| {
+        let (batch, observation) = fx.batch(true);
+        engine::screen(&fx.edition, screen, &batch, observation, &fx.store, Some(&context), engine::MicroContext::default()).unwrap_or_else(|error| panic!("{}", error.into_body().message))
+    };
+    let (want, got) = (run(&basic(&conditions)), run(&copied(&conditions)));
+    assert!(counted(&want).1 > 0);
+    assert_eq!((picked(&want), counted(&want)), (picked(&got), counted(&got)));
 }

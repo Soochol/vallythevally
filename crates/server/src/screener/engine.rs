@@ -423,7 +423,7 @@ struct GroupJudging<'a, 'e> {
     with_today_bars: bool,
     minute: Option<&'a MinuteContext>,
     clock: Rc<OnceCell<CustomClock>>,
-    collected: Rc<CollectedByStock>,
+    collected: Rc<CollectedByStock<'a>>,
 }
 
 impl GroupJudging<'_, '_> {
@@ -596,8 +596,7 @@ pub(super) fn judge(
         .filter(|live| as_of == batch.target && live.version.date == kst_date_yyyymmdd(as_of))
         .map(|live| &live.rows);
     let collected = Rc::new(if customs.iter().any(|custom| custom.judge.reads_collected()) {
-        let from = edition.calendar_days.first().copied().unwrap_or(as_of);
-        CollectedByStock::of_rows(store.micro_rows(from, as_of, live_today, micro.shared_dir)?)
+        CollectedByStock::over(edition, as_of, store.micro_refresh(edition.micro_files(), as_of, live_today, micro.shared_dir)?)
     } else {
         CollectedByStock::default()
     });
@@ -779,7 +778,7 @@ struct BarRules<'a> {
     customs: Vec<&'a CustomLine>,
     tuning: CustomTuning,
     clock: Rc<OnceCell<CustomClock>>,
-    collected: Rc<CollectedByStock>,
+    collected: Rc<CollectedByStock<'a>>,
 }
 
 #[cfg(test)]
@@ -862,7 +861,7 @@ fn matched(
     minute: Option<&MinuteContext>,
 ) -> Result<Matches, ApiFailure> {
     let BarRules { lines, customs, tuning, clock, collected } = rules;
-    let collected: &CollectedByStock = collected;
+    let collected: &CollectedByStock<'_> = collected;
     if lines.is_empty() && customs.is_empty() {
         let standings: Vec<Standing> = judged
             .iter()
@@ -978,11 +977,7 @@ fn matched(
         }
     }
 
-    for (custom, found) in customs.iter().zip(&mut found) {
-        let Some(period) = CalendarPeriod::of(custom.period) else { continue };
-        if survivors.is_empty() {
-            break;
-        }
+    let judge_calendar_custom = |custom: &CustomLine, period: CalendarPeriod, survivors: &mut Vec<Survivor>, found: &mut [Option<Cell>]| -> Result<(), ApiFailure> {
         let cells = calendars.of(period);
         let cell_days = cell_days(cells);
         let market_days = custom.judge.judged_on_market_days().then(|| {
@@ -992,18 +987,28 @@ fn matched(
         let series_of = |idx: usize| {
             let stock: &Stock = judged[idx];
             if let Some(grid) = &market_days {
-                return StockSeries::market_days(grid, collected.of(&stock.code));
+                return StockSeries::market_days(grid, &collected.of(stock.stored, &stock.code));
             }
             let series = calendar_series(edition, period, cells, &cell_days, with_today_bars, stock);
             if custom.judge.reads_collected() {
-                series.with_collected(|cell| cells.first_observation_day(cell), collected.of(&stock.code))
+                series.with_collected(|cell| cells.first_observation_day(cell), &collected.of(stock.stored, &stock.code))
             } else {
                 series
             }
         };
         let positions: Vec<usize> = survivors.iter().map(|survivor| survivor.idx).collect();
         let matches = clock.get_or_init(|| CustomClock::start(tuning)).last_matches(custom, &positions, series_of)?;
-        retain_custom(&mut survivors, &matches, found);
+        retain_custom(survivors, &matches, found);
+        Ok(())
+    };
+    let calendar_customs = |on_market_days: bool| {
+        customs.iter().enumerate().filter_map(move |(k, custom)| CalendarPeriod::of(custom.period).filter(|_| custom.judge.judged_on_market_days() == on_market_days).map(|period| (k, *custom, period)))
+    };
+    for (k, custom, period) in calendar_customs(false) {
+        if survivors.is_empty() {
+            break;
+        }
+        judge_calendar_custom(custom, period, &mut survivors, &mut found[k])?;
     }
 
     if !minute_lines.is_empty() || customs.iter().any(|c| MinutePeriod::of(c.period).is_some()) {
@@ -1096,6 +1101,13 @@ fn matched(
                 survivors.clear();
             }
         }
+    }
+
+    for (k, custom, period) in calendar_customs(true) {
+        if survivors.is_empty() {
+            break;
+        }
+        judge_calendar_custom(custom, period, &mut survivors, &mut found[k])?;
     }
 
     let custom_first = customs.iter().position(|custom| custom.dates_matches()).filter(|&k| lines.first().is_none_or(|&(at, _)| customs[k].at < at));

@@ -12,7 +12,7 @@ use crate::kiwoom::wire::ScreenerListing;
 use crate::shared_data::daily_micro_dir;
 
 use super::{
-    DayBar, LISTING_LOST, Listed, RefetchRequest, RefetchResolution, Store, StoreError, Write, base_moved_centi, date_value, exclusion_mask,
+    DayBar, LISTING_LOST, Listed, MicroFiles, RefetchRequest, RefetchResolution, Store, StoreError, Write, base_moved_centi, date_value, exclusion_mask,
     market_name,
 };
 
@@ -358,7 +358,7 @@ pub(super) fn list_daily_micro_parquet_files(shared_dir: &Path) -> Result<Vec<(i
     Ok(files)
 }
 
-pub(super) fn load_daily_micro_files(conn: &Connection) -> Result<HashMap<i32, (u64, i64)>, StoreError> {
+pub(in crate::screener) fn load_daily_micro_files(conn: &Connection) -> Result<MicroFiles, StoreError> {
     let mut stmt = conn.prepare("SELECT date, size, mtime_ns FROM daily_micro_files")?;
     let rows = stmt.query_map([], |row| Ok((row.get::<_, i32>(0)?, (row.get::<_, u64>(1)?, row.get::<_, i64>(2)?))))?;
     Ok(rows.collect::<Result<HashMap<_, _>, _>>()?)

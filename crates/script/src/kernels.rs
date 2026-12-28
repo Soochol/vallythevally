@@ -68,16 +68,13 @@ impl Rolling {
 
     fn mean_of_window(&mut self, x: &[f64], t: usize) -> f64 {
         let rolled = self.mean(x, t);
-        if rolled.is_nan() || self.n > EXACT_WINDOW {
+        if rolled.is_nan() {
             return rolled;
         }
         x[t + 1 - self.n..=t].iter().sum::<f64>() / self.n as f64
     }
 
     pub(crate) fn means_of_windows(&mut self, x: &[f64]) -> Vec<f64> {
-        if self.n > EXACT_WINDOW {
-            return self.means(x);
-        }
         (0..x.len()).map(|t| self.mean_of_window(x, t)).collect()
     }
 }
