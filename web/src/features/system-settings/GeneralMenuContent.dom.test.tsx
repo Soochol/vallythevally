@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
-import { fireEvent, screen, within } from "@testing-library/react";
+import { fireEvent, renderHook, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test } from "vitest";
 import { appliedDensity, applyDensity, DENSITY_STORAGE_KEY } from "../../persist/density";
 import { THEME_STORAGE_KEY } from "../../persist/theme";
 import { DEFAULT_UI_PREFS } from "../../persist/uiState";
-import { useUiStore } from "../../stores/ui";
+import { useShownLadderDensity, useUiStore } from "../../stores/ui";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { renderWithProviders, stubFetch } from "../../test/domHarness";
 import { GeneralMenuContent } from "./GeneralMenuContent";
@@ -64,29 +64,26 @@ test("화면 탭에 6단계 목록 밀도 슬라이더와 양 끝 이름, 조작
   expect(screen.getByText("밀도와 색상 모드는 이 브라우저에, 호가 간격은 계정에 저장합니다")).toBeTruthy();
 });
 
-test("밀도 막대를 가리키면 저장하지 않고 먼저 바뀌고 벗어나거나 닫으면 돌아온다", () => {
-  const { unmount } = renderWithProviders(<ScreenTab />, { withToast: false });
-  const slider = screen.getByRole<HTMLInputElement>("slider", { name: "목록 밀도" });
-  slider.getBoundingClientRect = () => new DOMRect(0, 0, 600, 40);
+test("밀도와 호가 간격 막대는 가리키기만 하면 바뀌지 않고 눌러야 바뀐다", () => {
+  useUiStore.getState().load({ ...DEFAULT_UI_PREFS, orderSettings: { ...DEFAULT_UI_PREFS.orderSettings, ladderDensity: "micro" } }, {});
+  renderWithProviders(<ScreenTab />, { withToast: false });
+  const list = screen.getByRole<HTMLInputElement>("slider", { name: "목록 밀도" });
+  const ladder = screen.getByRole<HTMLInputElement>("slider", { name: "호가 간격 단계" });
+  const shownLadder = renderHook(() => useShownLadderDensity()).result;
 
-  fireEvent.pointerMove(slider, { clientX: 50, pointerType: "mouse" });
-  expect(appliedDensity()).toBe("nano");
-  expect(slider.value).toBe("4");
-  expect(globalThis.localStorage.getItem(DENSITY_STORAGE_KEY)).not.toBe("nano");
-  fireEvent.pointerMove(slider, { clientX: 590, pointerType: "mouse" });
-  expect(appliedDensity()).toBe("spacious");
-  fireEvent.pointerLeave(slider);
+  for (const slider of [list, ladder]) {
+    slider.getBoundingClientRect = () => new DOMRect(0, 0, 600, 40);
+    fireEvent.pointerMove(slider, { clientX: 590, pointerType: "mouse" });
+  }
   expect(appliedDensity()).toBe("compact");
+  expect(shownLadder.current).toBe("micro");
+  expect(screen.getByTestId("density-readout").textContent).toBe("촘촘");
 
-  fireEvent.pointerMove(slider, { clientX: 50, pointerType: "mouse" });
-  fireEvent.change(slider, { target: { value: "1" } });
-  fireEvent.pointerLeave(slider);
-  expect(appliedDensity()).toBe("nano");
-  expect(globalThis.localStorage.getItem(DENSITY_STORAGE_KEY)).toBe("nano");
-
-  fireEvent.pointerMove(slider, { clientX: 590, pointerType: "mouse" });
-  unmount();
-  expect(appliedDensity()).toBe("nano");
+  fireEvent.change(list, { target: { value: "6" } });
+  fireEvent.change(ladder, { target: { value: "1" } });
+  expect(appliedDensity()).toBe("spacious");
+  expect(globalThis.localStorage.getItem(DENSITY_STORAGE_KEY)).toBe("spacious");
+  expect(shownLadder.current).toBe("nano");
 });
 
 test("호가 간격은 밀도 따름과 따로 정하기 가운데 고르고 따로 정할 때만 단계를 고른다", () => {
