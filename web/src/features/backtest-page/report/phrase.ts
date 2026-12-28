@@ -1,4 +1,4 @@
-import { compositeOf, same, twinCalls, type Recognized } from "./composites";
+import { compositeOf, same, twinCalls, type Recognized, type Scaled } from "./composites";
 import type { Expr, Span, Statement } from "./strategyParse";
 import { particle } from "../../../lib/josa";
 
@@ -458,6 +458,16 @@ export function phraser({ bar, paramAt, literalAt }: Speaker) {
   const bounded = (subject: Expr, min: Expr | null, max: Expr | null): Clause =>
     stated([...subjected(subject), ...(min ? [text(" "), ...boundOf(subject, min), text(" 이상")] : []), ...(max ? [text(" "), ...boundOf(subject, max), text(" 이하")] : [])]);
 
+  const share = ({ value, scale }: Scaled, kind: SlotKind = "percent"): Part => number(value, "%", kind, scale);
+
+  const won = (millions: Expr): Part => {
+    if (millions.kind !== "number") return no();
+    if (paramAt(millions.start) !== null) return number(millions, "백만원", "amount");
+    const size = Math.abs(initialOf(millions)) * 1e6;
+    if (size >= 1e8) return number(millions, "억원", "amount", 100);
+    return size >= 1e4 ? number(millions, "만원", "amount", 0.01) : number(millions, "원", "amount", 0.000001);
+  };
+
   const composed = ({ composite, twins }: Recognized): Clause => {
     link(twins);
     switch (composite.kind) {
@@ -466,9 +476,14 @@ export function phraser({ bar, paramAt, literalAt }: Speaker) {
         return word ? stated([periods(composite.count), text(` ${word}`)]) : no();
       }
       case "nearExtreme":
-        return stated([text("종가가 "), periods(composite.count), text(composite.pick === "highest" ? " 최고가에서 " : " 최저가에서 "), number(composite.pct, "%", "percent"), text(" 안")]);
+        return stated([text("종가가 "), periods(composite.count), text(composite.pick === "highest" ? " 최고가에서 " : " 최저가에서 "), share(composite.pct), text(" 안")]);
       case "pricePercent":
-        return clause([...subjected(composite.left), text(" "), ...noun(composite.right), text("보다 "), number(composite.factor, "%", "percent", composite.scale), text(composite.higher ? " 이상 높" : " 이상 낮")]);
+        return clause([...subjected(composite.left), text(" "), ...noun(composite.right), text("보다 "), share(composite.pct), text(composite.higher ? " 이상 높" : " 이상 낮")]);
+      case "change": {
+        const { count, min, max } = composite;
+        const rose = [periods(count), text(" 상승률이"), ...(min ? [text(" "), share(min), text(" 이상")] : []), ...(max ? [text(" "), share(max), text(" 이하")] : [])];
+        return min && max ? stated(rose) : clause([...rose, text("이")]);
+      }
       case "between":
         return bounded(composite.subject, composite.min, composite.max);
       case "stochasticRange": {
@@ -477,10 +492,10 @@ export function phraser({ bar, paramAt, literalAt }: Speaker) {
       }
       case "surge": {
         const series = SERIES[composite.series];
-        return series ? stated([...after([text(series)], "이", "가"), text(" 직전 "), periods(composite.count), text(" 평균의 "), number(composite.times, "배", "multiple"), text(" 이상")]) : no();
+        return series ? stated([...after([text(series)], "이", "가"), text(" 직전 "), periods(composite.count), text(" 평균의 "), number(composite.times.value, "배", "multiple", composite.times.scale), text(" 이상")]) : no();
       }
       case "volumeRatio":
-        return stated([text(`거래량이 ${SINCE_PREVIOUS[bar]} `), number(composite.pct, "%", "ratio"), text(" 이상")]);
+        return stated([text(`거래량이 ${SINCE_PREVIOUS[bar]} `), share(composite.pct, "ratio"), text(" 이상")]);
       case "aligned": {
         const { lengths, method } = composite;
         const listed = lengths.flatMap((length, at) => (at < lengths.length - 1 ? [number(length, "", "bars"), text("·")] : [number(length, bar, "bars")]));
@@ -504,7 +519,7 @@ export function phraser({ bar, paramAt, literalAt }: Speaker) {
           const counted = [...recent, text(" 안에 VI "), number(min, "회", "count"), text(" 이상 ")];
           return clause([...counted, text("발동하")], [...counted, text("발동")]);
         }
-        const limit = (bound: Expr, word: string) => [text(" "), ...quantity(bound, "원", "amount"), text(word)];
+        const limit = (bound: Expr, word: string) => [text(" "), won(bound), text(word)];
         return stated([...recent, text(` ${SERIES[series]} 합`), ...(min ? limit(min, " 이상") : []), ...(max ? limit(max, " 이하") : [])]);
       }
     }

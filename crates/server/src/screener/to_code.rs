@@ -1493,6 +1493,9 @@ pub(in crate::screener) mod tests {
             ("주가 비교 몇 봉 전", "price_compare", compare("close", json!({"kind": "ago", "bars": 3}), "high", json!({"kind": "above_by", "pct": 3.0}))),
             ("고가 근접", "near_extreme", json!({"extreme": "high", "n": 60, "withinPct": 3.0})),
             ("저가 근접", "near_extreme", json!({"extreme": "low", "n": 10, "withinPct": 5.0})),
+            ("고가 근접 소수", "near_extreme", json!({"extreme": "high", "n": 20, "withinPct": 1.4})),
+            ("등락률 소수", "change", json!({"back": 1, "minPct": 1.5, "maxPct": 5.25})),
+            ("거래량 % 소수", "volume_percent", json!({"minPct": 152.5})),
             ("거래량 급증", "surge", json!({"field": "volume", "n": 20, "times": 3.0})),
             ("거래대금 급증", "surge", json!({"field": "traded_value", "n": 5, "times": 1.5})),
             ("거래량 %", "volume_percent", json!({"minPct": 150.0})),
@@ -1584,10 +1587,16 @@ pub(in crate::screener) mod tests {
 
     #[test]
     fn the_web_reads_exactly_what_the_converter_writes() {
-        let sources = owned_indicators();
+        let owned = owned_indicators();
+        let copies = [("복사본 프로그램", flow("program_net_buy", 5, Some(100.0), None)), ("복사본 급증", json!({"kind": "surge", "period": "D", "recentBars": 3, "field": "volume", "n": 20, "times": 1.5}))].map(|(label, original)| {
+            let (copy, source) = copy_of(&original, "copy", json!({}));
+            (label.to_string(), screen(vec![copy]), IndicatorSources::Account(BTreeMap::from([("copy".to_owned(), source)])))
+        });
         let cases: Vec<Value> = web_fixture_screens()
             .into_iter()
-            .map(|(name, screen)| {
+            .map(|(name, screen)| (name, screen, owned.clone()))
+            .chain(copies)
+            .map(|(name, screen, sources)| {
                 let converted = convert(&screen, &sources);
                 assert!(converted.left_out.is_empty(), "{name}: {:?}", converted.left_out);
                 json!({"name": name, "source": code_of(&converted)})

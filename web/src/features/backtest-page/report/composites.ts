@@ -2,13 +2,19 @@ import type { Expr } from "./strategyParse";
 
 export type Extreme = "highest" | "lowest";
 
+export interface Scaled {
+  value: Expr;
+  scale: number;
+}
+
 export type Composite =
   | { kind: "newExtreme"; pick: Extreme; series: string; count: Expr }
-  | { kind: "nearExtreme"; pick: Extreme; count: Expr; pct: Expr }
-  | { kind: "pricePercent"; left: Expr; right: Expr; factor: Expr; scale: number; higher: boolean }
+  | { kind: "nearExtreme"; pick: Extreme; count: Expr; pct: Scaled }
+  | { kind: "pricePercent"; left: Expr; right: Expr; pct: Scaled; higher: boolean }
+  | { kind: "change"; count: Expr; min: Scaled | null; max: Scaled | null }
   | { kind: "between"; subject: Expr; min: Expr; max: Expr }
-  | { kind: "surge"; series: string; count: Expr; times: Expr }
-  | { kind: "volumeRatio"; pct: Expr }
+  | { kind: "surge"; series: string; count: Expr; times: Scaled }
+  | { kind: "volumeRatio"; pct: Scaled }
   | { kind: "aligned"; method: "sma" | "ema"; lengths: Expr[]; bullish: boolean }
   | { kind: "stochasticRange"; line: Expr; min: Expr | null; max: Expr | null }
   | { kind: "cloud"; above: boolean; settings: number[] }
@@ -75,36 +81,62 @@ function newExtreme({ left, right }: Compare): Recognized | null {
   return series && call && count && nameOf(inner) === series ? found({ kind: "newExtreme", pick: call.name as Extreme, series, count }) : null;
 }
 
-function nearExtreme({ left, right }: Compare): Recognized | null {
-  const scaled = binaryOf(left, "*");
+const PERCENT_MARK = /^100+$/;
+
+const TIMES_MARK = /^10+$/;
+
+function percentGap(expr: Expr | undefined) {
+  const compared = compareOf(expr, ">=", "<=");
+  const scaled = binaryOf(compared?.left, "*");
   const gap = binaryOf(scaled?.left, "-");
-  const bound = binaryOf(right, "*");
-  if (!scaled || !gap || !bound || numberOf(scaled.right) !== 100 || bound.left.kind !== "number") return null;
+  const bound = binaryOf(compared?.right, "*");
+  const mark = numberOf(scaled?.right);
+  if (!compared || !gap || !bound || mark === null || !PERCENT_MARK.test(String(mark)) || bound.left.kind !== "number") return null;
+  return { op: compared.op, gap, base: bound.right, pct: { value: bound.left, scale: mark / 100 } };
+}
+
+function nearExtreme(expr: Expr): Recognized | null {
+  const measure = percentGap(expr);
+  if (measure?.op !== "<=") return null;
+  const { gap, base, pct } = measure;
   const pick: Extreme = nameOf(gap.right) === "close" ? "highest" : "lowest";
   const [peak, price] = pick === "highest" ? [gap.left, gap.right] : [gap.right, gap.left];
   const call = callOf(peak, pick);
   const [inner, count] = call?.args ?? [];
-  if (nameOf(price) !== "close" || nameOf(inner) !== (pick === "highest" ? "high" : "low") || !count || !same(peak, bound.right)) return null;
-  return found({ kind: "nearExtreme", pick, count, pct: bound.left }, alike([peak, bound.right]));
+  if (nameOf(price) !== "close" || nameOf(inner) !== (pick === "highest" ? "high" : "low") || !count || !same(peak, base)) return null;
+  return found({ kind: "nearExtreme", pick, count, pct }, alike([peak, base]));
 }
 
-const PERCENT_MARK = /^100*$/;
+function closeBefore(expr: Expr): Expr | null {
+  const shifted = callOf(expr, "shift");
+  const [inner, count] = shifted?.args ?? [];
+  return nameOf(inner) === "close" && count ? count : null;
+}
 
-function pricePercent({ left, right }: Compare): Recognized | null {
-  const scaled = binaryOf(left, "*");
-  const gap = binaryOf(scaled?.left, "-");
-  const bound = binaryOf(right, "*");
-  const mark = numberOf(scaled?.right);
-  if (!gap || !bound || mark === null || !PERCENT_MARK.test(String(mark)) || bound.left.kind !== "number") return null;
+function change(parts: Expr[]): Recognized | null {
+  const measures = parts.map(percentGap);
+  const [first] = measures;
+  const count = first && closeBefore(first.gap.right);
+  if (!count || !measures.every((measure) => measure && nameOf(measure.gap.left) === "close" && same(measure.gap.right, first.gap.right) && same(measure.base, first.gap.right))) return null;
+  const min = measures.find((measure) => measure!.op === ">=")?.pct ?? null;
+  const max = measures.find((measure) => measure!.op === "<=")?.pct ?? null;
+  if (measures.length !== Number(min !== null) + Number(max !== null)) return null;
+  return found({ kind: "change", count, min, max }, alike(measures.flatMap((measure) => [measure!.gap.right, measure!.base])));
+}
+
+function pricePercent(expr: Expr): Recognized | null {
+  const measure = percentGap(expr);
+  if (measure?.op !== ">=") return null;
+  const { gap, base, pct } = measure;
   const priced = (side: Expr) => nameOf(side) !== null || nameOf(callOf(side, "shift")?.args[0]) !== null;
   if (!priced(gap.left) || !priced(gap.right)) return null;
-  const higher = same(gap.right, bound.right);
-  if (!higher && !same(gap.left, bound.right)) return null;
+  const higher = same(gap.right, base);
+  if (!higher && !same(gap.left, base)) return null;
   const [subject, against] = higher ? [gap.left, gap.right] : [gap.right, gap.left];
-  return found({ kind: "pricePercent", left: subject, right: against, factor: bound.left, scale: mark / 100, higher }, alike([against, bound.right]));
+  return found({ kind: "pricePercent", left: subject, right: against, pct, higher }, alike([against, base]));
 }
 
-const measured = (subject: Expr) => subject.kind === "name" || callOf(subject, "pct_change") !== null || callOf(subject, "rsi") !== null;
+const measured = (subject: Expr) => subject.kind === "name" || callOf(subject, "rsi") !== null;
 
 function between(parts: Expr[]): Recognized | null {
   const min = compareOf(parts[0], ">=");
@@ -125,12 +157,16 @@ function surge(parts: Expr[]): Recognized | null {
   const positive = compareOf(parts[0], ">");
   const reached = compareOf(parts[1], ">=");
   const before = previousSum(positive?.left);
-  const now = binaryOf(reached?.left, "*");
+  const scaled = binaryOf(reached?.left, "*");
+  const unscaled = binaryOf(scaled?.left, "*");
+  const now = unscaled ?? scaled;
+  const mark = unscaled ? numberOf(scaled!.right) : null;
   const bound = binaryOf(reached?.right, "*");
   if (parts.length !== 2 || !positive || !before || !now || !bound || numberOf(positive.right) !== 0) return null;
+  if (unscaled && (mark === null || !TIMES_MARK.test(String(mark)))) return null;
   if (nameOf(now.left) !== before.series || !same(now.right, before.count) || bound.left.kind !== "number" || !same(bound.right, positive.left)) return null;
   const windows = [before.count, now.right, previousSum(bound.right)!.count];
-  return found({ kind: "surge", series: before.series, count: before.count, times: bound.left }, [windows]);
+  return found({ kind: "surge", series: before.series, count: before.count, times: { value: bound.left, scale: mark ?? 1 } }, [windows]);
 }
 
 function volumeRatio(parts: Expr[]): Recognized | null {
@@ -140,8 +176,9 @@ function volumeRatio(parts: Expr[]): Recognized | null {
   const now = binaryOf(reached?.left, "*");
   const bound = binaryOf(reached?.right, "*");
   if (parts.length !== 2 || !positive || !before || !now || !bound || numberOf(positive.right) !== 0) return null;
-  if (nameOf(before.args[0]) !== "volume" || numberOf(before.args[1]) !== 1 || nameOf(now.left) !== "volume" || numberOf(now.right) !== 100 || bound.left.kind !== "number" || !same(bound.right, before)) return null;
-  return found({ kind: "volumeRatio", pct: bound.left });
+  const mark = numberOf(now.right);
+  if (nameOf(before.args[0]) !== "volume" || numberOf(before.args[1]) !== 1 || nameOf(now.left) !== "volume" || mark === null || !PERCENT_MARK.test(String(mark)) || bound.left.kind !== "number" || !same(bound.right, before)) return null;
+  return found({ kind: "volumeRatio", pct: { value: bound.left, scale: mark / 100 } });
 }
 
 function averageOf(expr: Expr): { method: "sma" | "ema"; length: Expr } | null {
@@ -247,6 +284,18 @@ function windowTotal(expr: Expr): { series: string; counts: Expr[] } | null {
   return sum?.args[1] && guard?.args[1] && series && series === all && filledSeries(guard.args[0]) === series ? { series, counts: [sum.args[1], guard.args[1]] } : null;
 }
 
+function millionsOf(expr: Expr | undefined): Expr | null {
+  const product = binaryOf(callOf(expr, "round")?.args[0], "*");
+  return product && product.left.kind === "number" && numberOf(product.right) === 1_000_000 ? product.left : null;
+}
+
+function viCount(expr: Compare): Recognized | null {
+  const total = windowTotal(expr.left);
+  const days = total?.counts[0];
+  if (!total || !days || total.series !== "vi_count" || expr.right.kind !== "number" || !total.counts.every((count) => same(count, days))) return null;
+  return found({ kind: "flow", series: total.series, days, min: expr.right, max: null }, [total.counts]);
+}
+
 function flow(parts: Expr[]): Recognized | null {
   const [recent, ...bounds] = parts;
   const since = compareOf(recent, "<");
@@ -256,13 +305,14 @@ function flow(parts: Expr[]): Recognized | null {
   const compared = bounds.map((part) => compareOf(part, ">=", "<="));
   const totals = compared.map((bound) => bound && windowTotal(bound.left));
   const series = totals[0]?.series;
-  if (!series || !compared.every((bound) => bound?.right.kind === "number") || !totals.every((total) => total?.series === series && total.counts.every((count) => same(count, days)))) return null;
-  const min = compared.find((bound) => bound!.op === ">=")?.right ?? null;
-  const max = compared.find((bound) => bound!.op === "<=")?.right ?? null;
+  const limits = compared.map((bound) => millionsOf(bound?.right));
+  if (!series || !limits.every((limit) => limit !== null) || !totals.every((total) => total?.series === series && total.counts.every((count) => same(count, days)))) return null;
+  const min = limits[compared.findIndex((bound) => bound!.op === ">=")] ?? null;
+  const max = limits[compared.findIndex((bound) => bound!.op === "<=")] ?? null;
   return found({ kind: "flow", series, days, min, max }, [[days, ...totals.flatMap((total) => total!.counts)]]);
 }
 
-const JOINED = [flow, between, surge, volumeRatio, aligned, stochasticRange, cloud, ichimokuCross, macdZero];
+const JOINED = [flow, change, between, surge, volumeRatio, aligned, stochasticRange, cloud, ichimokuCross, macdZero];
 
 const conjuncts = (expr: Expr): Expr[] => (expr.kind === "logic" && expr.op === "and" ? [...conjuncts(expr.left), ...conjuncts(expr.right)] : [expr]);
 
@@ -277,6 +327,6 @@ export function compositeOf(expr: Expr): Recognized | null {
   }
   if (expr.kind !== "compare") return null;
   if (expr.op === "==") return newExtreme(expr);
-  if (expr.op === ">=") return pricePercent(expr);
-  return expr.op === "<=" ? nearExtreme(expr) : null;
+  if (expr.op === ">=") return viCount(expr) ?? change([expr]) ?? pricePercent(expr);
+  return expr.op === "<=" ? (change([expr]) ?? nearExtreme(expr)) : null;
 }

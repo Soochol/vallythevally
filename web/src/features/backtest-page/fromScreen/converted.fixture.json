@@ -216,6 +216,30 @@
     "source": "strategy(\"대조\", period=\"1D\")\n\nc1 = bars_since((close - lowest(low, 10)) * 100 <= 5 * lowest(low, 10)) < 3\n\nbuy(when=c1)\ntime_stop(20)\n"
   },
   {
+    "name": "고가 근접 소수",
+    "source": "strategy(\"대조\", period=\"1D\")\n\nc1 = (highest(high, 20) - close) * 1000 <= 14 * highest(high, 20)\n\nbuy(when=c1)\ntime_stop(20)\n"
+  },
+  {
+    "name": "고가 근접 소수 최근 3",
+    "source": "strategy(\"대조\", period=\"1D\")\n\nc1 = bars_since((highest(high, 20) - close) * 1000 <= 14 * highest(high, 20)) < 3\n\nbuy(when=c1)\ntime_stop(20)\n"
+  },
+  {
+    "name": "등락률 소수",
+    "source": "strategy(\"대조\", period=\"1D\")\n\nc1 = (close - shift(close, 1)) * 1000 >= 15 * shift(close, 1) and (close - shift(close, 1)) * 10000 <= 525 * shift(close, 1)\n\nbuy(when=c1)\ntime_stop(20)\n"
+  },
+  {
+    "name": "등락률 소수 최근 3",
+    "source": "strategy(\"대조\", period=\"1D\")\n\nc1 = bars_since((close - shift(close, 1)) * 1000 >= 15 * shift(close, 1) and (close - shift(close, 1)) * 10000 <= 525 * shift(close, 1)) < 3\n\nbuy(when=c1)\ntime_stop(20)\n"
+  },
+  {
+    "name": "거래량 % 소수",
+    "source": "strategy(\"대조\", period=\"1D\")\n\nc1 = shift(volume, 1) > 0 and volume * 1000 >= 1525 * shift(volume, 1)\n\nbuy(when=c1)\ntime_stop(20)\n"
+  },
+  {
+    "name": "거래량 % 소수 최근 3",
+    "source": "strategy(\"대조\", period=\"1D\")\n\nc1 = bars_since(shift(volume, 1) > 0 and volume * 1000 >= 1525 * shift(volume, 1)) < 3\n\nbuy(when=c1)\ntime_stop(20)\n"
+  },
+  {
     "name": "거래량 급증",
     "source": "strategy(\"대조\", period=\"1D\")\n\nc1 = shift(sum(volume, 20), 1) > 0 and volume * 20 >= 3 * shift(sum(volume, 20), 1)\n\nbuy(when=c1)\ntime_stop(20)\n"
   },
@@ -594,5 +618,13 @@
   {
     "name": "내 지표 두 번",
     "source": "strategy(\"대조\", period=\"1D\")\n\nc1_n = param(3, 2, 60, label=\"n\")\nc1_avg = sma(close, c1_n)\nc1_up = close > c1_avg\nc1 = c1_up\nc2_n = param(50, 2, 60, label=\"n\")\nc2_avg = sma(close, c2_n)\nc2_up = close > c2_avg\nc2 = c2_up\n\nbuy(when=c1 and c2)\ntime_stop(20)\n"
+  },
+  {
+    "name": "복사본 프로그램",
+    "source": "strategy(\"대조\", period=\"1D\")\n\nc1_기간 = param(5, 1, 60, label=\"기간\")\nc1_최소 = param(100, -10000000, 10000000, label=\"최소\")\nc1_자료_있음 = count(defined(program_net), c1_기간) > 0\nc1_순매수 = sum(program_net if defined(program_net) else 0, c1_기간)\nc1_프로그램_순매수 = c1_자료_있음 and c1_순매수 >= round(c1_최소 * 1000000)\nc1 = c1_프로그램_순매수\n\nbuy(when=c1)\ntime_stop(20)\n"
+  },
+  {
+    "name": "복사본 급증",
+    "source": "strategy(\"대조\", period=\"1D\")\n\nc1_기간 = param(20, 1, 5000, label=\"기간\")\nc1_배수 = param(1.5, 0, 100, label=\"배수\")\nc1_직전_합 = shift(sum(volume, c1_기간), 1)\nc1_급증 = c1_직전_합 > 0 and volume * c1_기간 * 10000 >= round(c1_배수 * 10000) * c1_직전_합\nc1 = bars_since(c1_급증) < 3\n\nbuy(when=c1)\ntime_stop(20)\n"
   }
 ]
