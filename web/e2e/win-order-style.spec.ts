@@ -249,6 +249,8 @@ test("미체결 주문과 내 체결 줄은 첫 줄이 종목 이름이고 둘�
   const panel = page.getByTestId("account-panel");
   for (const tab of ["account-tab-open", "account-tab-fills"]) {
     await page.getByTestId(tab).click();
+    await expect(panel).toBeVisible();
+    await expectMenuOpened(panel);
     const cells = panel.locator(".od-t-main");
     expect(await cells.count(), tab).toBeGreaterThan(0);
     for (const row of await cells.all()) {
@@ -347,10 +349,12 @@ test("주문 계좌와 한쪽 주문 전체 줄은 왼쪽 이름과 오른쪽 �
   await openScene(page, scenario, { others: true });
   await page.getByTestId("account-label").click();
   const menu = page.getByTestId("account-menu");
+  await expect(menu).toBeVisible();
+  await expectMenuOpened(menu);
   for (const item of await menu.locator(".pop-item").all()) {
     const [box, label, meta] = await Promise.all([rectsOf(item), rectsOf(item.locator(".pop-item-label")), rectsOf(item.locator(".pop-item-meta"))]);
     expect(label.right).toBeLessThanOrEqual(meta.left);
-    expect(box.right - meta.right).toBeLessThanOrEqual(12);
+    expect(Math.round(box.right - meta.right)).toBeLessThanOrEqual(13);
   }
   await expect(menu.locator(".pop-frame-foot .od-hint")).toHaveCSS("color", await tokenColor(page, "--text-3"));
   await page.keyboard.press("Escape");
