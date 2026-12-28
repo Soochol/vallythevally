@@ -27,6 +27,15 @@ test("위쪽 단추와 옆 막대 단추는 누가 열고 닫아도 눌린 상�
     await expect(panel(page)).toHaveCount(pressed ? 1 : 0);
   };
   await bothPressed(false);
+  const faceOf = (toggle: ReturnType<typeof topToggle>) => toggle.evaluate((el) => getComputedStyle(el).backgroundColor);
+  await page.mouse.move(0, 0);
+  const off = await faceOf(topToggle(page));
+  await railToggle(page).click();
+  await bothPressed(true);
+  await expect.poll(() => faceOf(topToggle(page))).not.toBe(off);
+  await railToggle(page).click();
+  await bothPressed(false);
+  await expect.poll(() => faceOf(topToggle(page))).toBe(off);
   await topToggle(page).click();
   await bothPressed(true);
   await railToggle(page).click();

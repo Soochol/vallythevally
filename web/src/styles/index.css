@@ -170,6 +170,7 @@
   .btn-line { background: transparent; box-shadow: var(--ring-strong); }
   .btn-line:hover:not(:disabled):not([aria-disabled="true"]) { background: var(--hover); color: var(--text); }
   .btn-line:active:not(:disabled):not([aria-disabled="true"]) { background: color-mix(in srgb, var(--text) 12%, transparent); transform: scale(0.98); }
+  .btn-line[aria-pressed="true"] { background: var(--accent-soft); }
   .btn-danger { background: transparent; border-color: var(--danger); color: var(--danger); font-weight: 600; }
   .btn-danger:hover:not(:disabled):not([aria-disabled="true"]) { background: var(--danger-soft); }
   .btn-danger:active:not(:disabled):not([aria-disabled="true"]) { transform: scale(0.98); }
