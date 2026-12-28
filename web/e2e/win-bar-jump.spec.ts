@@ -503,7 +503,7 @@ test("과거 보기 칩은 차트 창 머리에 인라인으로 붙어 캔버스
     const cs = getComputedStyle(el);
     return { bg: cs.backgroundColor, borderWidth: cs.borderTopWidth };
   });
-  expect(chipStyle.bg).toBe("rgba(0, 0, 0, 0)");
+  expect(chipStyle.bg).toBe(await page.evaluate(() => { const probe = document.createElement("i"); probe.style.background = "var(--accent-soft)"; document.body.append(probe); const bg = getComputedStyle(probe).backgroundColor; probe.remove(); return bg; }));
   expect(chipStyle.borderWidth).toBe("0px");
 
   const chartBox = (await chartOf(cell(page, 2)).boundingBox())!;

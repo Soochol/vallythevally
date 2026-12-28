@@ -196,10 +196,9 @@
   align-self: center;
   height: var(--ctl-s);
   padding: 0;
-  gap: var(--s0);
   border: none;
-  border-radius: var(--r-m);
-  background: transparent;
+  border-radius: var(--r-round);
+  background: var(--accent-soft);
   color: var(--text-2);
   font-size: var(--fs-xs);
   font-weight: 500;
@@ -207,7 +206,60 @@
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
-.chart-jump-chip[data-receiving]::after {
+.chart-jump-past {
+  display: flex;
+  min-width: 0;
+}
+.chart-jump-plate {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  overflow: hidden;
+  border-radius: var(--r-round);
+  background: color-mix(in srgb, var(--warning) 24%, transparent);
+  pointer-events: none;
+  transition: left var(--dur-drop-trail) var(--ease-drop-trail), right var(--dur-drop-lead) var(--ease-drop-lead), background-color var(--dur) var(--ease);
+}
+.chart-jump-plate[data-toward=left] {
+  transition: left var(--dur-drop-lead) var(--ease-drop-lead), right var(--dur-drop-trail) var(--ease-drop-trail), background-color var(--dur) var(--ease);
+}
+.chart-jump-chip:is([data-returning], [data-leaving]) .chart-jump-plate {
+  background: var(--accent);
+}
+.chart-jump-chip:is([data-receiving], [data-returning]) .chart-jump-plate::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--warning) 45%, transparent), transparent);
+  background-size: 40% 100%;
+  background-repeat: no-repeat;
+  animation: chart-jump-progress 1.2s linear infinite;
+}
+.head-lead-tools:has(> [data-leaving]) {
+  position: relative;
+}
+.chart-jump-chip[data-leaving] {
+  position: absolute;
+  right: 0;
+  background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--surface);
+  pointer-events: none;
+  animation: chart-jump-leave var(--dur-drop-trail) var(--ease) forwards;
+}
+.chart-jump-date-text {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+}
+.chart-jump-date-text[data-turn] {
+  animation: chart-jump-date-turn var(--dur-drop-open) var(--ease-drop-open);
+}
+.chart-jump-date-text[data-turn=earlier] {
+  --turn-from: calc(-1 * var(--s2));
+}
+.chart-jump-date-text[data-turn=later] {
+  --turn-from: var(--s2);
+}
+.chart-jump-chip-phone[data-receiving]::after {
   content: "";
   position: absolute;
   inset: auto 0 0 0;
@@ -225,8 +277,12 @@
   animation: mode-spin var(--spin-return) var(--ease-linear) infinite;
 }
 .chart-jump-date-short,
-.chart-jump-date-xs {
+.chart-jump-date-xs,
+.chart-jump-live-icon {
   display: none;
+}
+.chart-jump-chip-phone .chart-jump-live-icon {
+  display: inline;
 }
 .chart-jump-date-dow {
   color: var(--text-3);
@@ -240,8 +296,14 @@
   display: flex;
   width: 100%;
   height: var(--touch-min);
+  gap: var(--s0);
   margin-top: var(--s1);
+  background: transparent;
   font-size: var(--fs-b);
+}
+.chart-jump-chip-phone .chart-jump-past {
+  flex: 1;
+  gap: var(--s0);
 }
 .chart-jump-chip-phone .chart-jump-pill-btn {
   min-height: var(--touch-min);
@@ -266,7 +328,7 @@
   :is(.window-head, .dock-tabs) .chart-jump-live-label {
     display: none;
   }
-  :is(.window-head, .dock-tabs) .chart-jump-date-short {
+  :is(.window-head, .dock-tabs) :is(.chart-jump-date-short, .chart-jump-live-icon) {
     display: inline;
   }
   :is(.window-head, .dock-tabs) .chart-jump-pill-step {
@@ -301,8 +363,7 @@
   }
 }
 @container (width < 300px) {
-  :is(.window-head, .dock-tabs) .chart-jump-date-short,
-  :is(.window-head, .dock-tabs) .chart-jump-rewind-icon {
+  :is(.window-head, .dock-tabs) .chart-jump-date-short {
     display: none;
   }
   :is(.window-head, .dock-tabs) .chart-jump-date-xs {
@@ -320,12 +381,13 @@
   }
 }
 .chart-jump-pill-btn {
+  position: relative;
   display: inline-flex;
   flex: none;
   align-items: center;
   justify-content: center;
   height: 100%;
-  border-radius: var(--r-m);
+  border-radius: var(--r-round);
   background: transparent;
   color: var(--text-3);
   white-space: nowrap;
@@ -368,6 +430,16 @@
 .chart-jump-pill-live:hover,
 .chart-jump-pill-live:focus-visible {
   color: var(--text);
+}
+.chart-jump-chip:not(.chart-jump-chip-phone) .chart-jump-pill-live[data-shown] {
+  background: transparent;
+  color: var(--accent-ink);
+}
+.chart-jump-chip:not(.chart-jump-chip-phone) .chart-jump-past[data-shown] .chart-jump-pill-step {
+  color: var(--warning);
+}
+.chart-jump-chip:not(.chart-jump-chip-phone) .chart-jump-past:not([data-shown]) .chart-jump-pill-btn {
+  color: var(--text-3);
 }
 [data-jump-cal-trigger][aria-expanded="true"] {
   background: var(--accent-soft);
@@ -482,12 +554,29 @@
   border-top: 1px solid var(--line-subtle);
   color: var(--text-3);
 }
+@keyframes chart-jump-leave {
+  60% { opacity: 1; }
+  to { opacity: 0; }
+}
+@keyframes chart-jump-date-turn {
+  from { opacity: 0; transform: translateX(var(--turn-from)); }
+}
 @keyframes chart-jump-progress {
   from { background-position: -40% 0; }
   to { background-position: 140% 0; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .chart-jump-chip[data-receiving]::after {
+  .chart-jump-plate, .chart-jump-plate[data-toward] {
+    transition: none;
+  }
+  .chart-jump-date-text[data-turn] {
+    animation: none;
+  }
+  .chart-jump-chip:is([data-receiving], [data-returning]) .chart-jump-plate::after {
+    animation: none;
+    background: color-mix(in srgb, var(--warning) 20%, transparent);
+  }
+  .chart-jump-chip-phone[data-receiving]::after {
     animation: none;
     background: var(--warning);
     opacity: 0.6;

@@ -584,6 +584,7 @@ test("도킹 차트에서도 주기 전환·과거 보기 진입 시 모든 버�
   expectSameXs(await readXs(), baseline, "과거 보기 진입");
 
   await periods.getByRole("button", { name: "주", exact: true }).click();
+  await expect(frame.locator(".chart-jump-chip")).toHaveCount(0);
   await resizeDockChart(page, 340);
   await expect(periods).toHaveAttribute("data-compact", "");
   const compactButton = periods.getByRole("button");
