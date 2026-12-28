@@ -127,13 +127,13 @@ test.describe("창과 차트의 장 시작 동시호가", () => {
     const app = await openOpening({ page, scenario, kiwoom, hub }, NXT_STOCK);
     sendBook(app, "08:55:01", 35_700, 35_700);
     await expectChartTitle(page, "35,700*", "+700 +2.00%");
-    await expectTitleWords(app, ["35,700", "*", "+2.00%"], "window-title-narrow-expected");
+    await expectTitleWords(app, ["35,700", "*", "+700", "+2.00%"], "window-title-narrow-expected");
     sendBook(app, "08:55:02", 1_200_000, 1_200_000);
     await expectChartTitle(page, "1,200,000*", "+1,165,000 +3,328.57%");
     await expectTitleWords(app, ["1,200,000", "*", "+3,328.57%"], "window-title-narrow-expected-long");
     sendTrade(app, "09:00:20", 35_650, 50_000, PREVIOUS_CLOSE);
     await expectChartTitle(page, "35,650", "+650 +1.86%");
-    await expectTitleWords(app, ["35,650", "+1.86%"], "window-title-narrow-trade");
+    await expectTitleWords(app, ["35,650", "+650", "+1.86%"], "window-title-narrow-trade");
     await page.setViewportSize({ width: 2150, height: 1000 });
     await expectTitleWords(app, ["35,650", "+650", "+1.86%"], "window-title-wide-trade");
   });
