@@ -225,6 +225,38 @@ async fn an_indicator_condition_is_saved_as_sent_without_its_code_and_a_malforme
 }
 
 #[tokio::test]
+async fn or_positions_are_saved_as_sent_and_a_broken_list_is_refused_by_save_and_run() {
+    let fake = ScriptedTransport::new();
+    let tmp = tempfile::tempdir().unwrap();
+    let lock = tmp.path().join("run/server.lock");
+    let server = spawn_screens(&fake, &lock, tmp.path());
+    let api = ScreensApi::of(&server).await;
+    let three = || screen_of("O1", "묶음", vec![new_high("D", "high", 200, 1), example("rsi"), example("market_cap")]);
+    let saved = screens(vec![with(three(), "orWithPrevious", json!([1, 2])), screen("S1", "기본")], 1);
+    assert_eq!(api.put(saved.to_string()).await, (200, saved.clone()));
+    assert_eq!(api.get().await, (200, saved.clone()));
+
+    for broken in [json!([0]), json!([3]), json!([2, 1]), json!([1, 1])] {
+        let screen = with(three(), "orWithPrevious", broken.clone());
+        let message = format!("조건식 묶음의 또는 자리는 둘째 조건부터 마지막 조건까지를 겹치지 않고 커지는 순서로 담아야 합니다: {}", broken.to_string().replace(',', ", "));
+        let (saving, running) = (api.put(screens(vec![screen.clone()], 2).to_string()).await, api.run(&screen).await);
+        assert_eq!((saving.0, saving.1["error"]["message"].as_str()), (400, Some(message.as_str())), "저장: {broken}");
+        assert_eq!((running.0, running.1["error"]["message"].as_str()), (400, Some(message.as_str())), "실행: {broken}");
+    }
+    for unreadable in [json!([-1]), json!([1.5]), json!("1")] {
+        let (status, body) = api.put(screens(vec![with(three(), "orWithPrevious", unreadable.clone())], 2).to_string()).await;
+        assert_eq!((status, body["error"]["code"].as_str()), (400, Some("bad_request")), "{unreadable}");
+    }
+    assert_eq!(api.get().await, (200, saved.clone()), "거절한 PUT은 저장하지 않는다");
+
+    server.stop().await;
+    let server = spawn_screens(&fake, &lock, tmp.path());
+    let api = ScreensApi::of(&server).await;
+    assert_eq!(api.get().await, (200, saved), "서버를 다시 켜도 남는다");
+    server.stop().await;
+}
+
+#[tokio::test]
 async fn each_screen_rule_and_a_stale_revision_rejects_the_save() {
     let fake = ScriptedTransport::new();
     let tmp = tempfile::tempdir().unwrap();
