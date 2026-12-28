@@ -28,7 +28,7 @@ export interface ExitScale {
 }
 
 const PLOT = { left: 10, labels: 184, top: 14, bottom: 14 };
-const BEND = { gain: 10, loss: 8, bars: 12 };
+const BEND = { gain: 1, loss: 2, bars: 5 };
 
 const bent = (value: number, bend: number, max: number) => Math.log1p(value / bend) / Math.log1p(max / bend);
 
