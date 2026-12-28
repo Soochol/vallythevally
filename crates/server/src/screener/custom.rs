@@ -52,12 +52,12 @@ pub(super) struct CustomSpec {
 
 pub(super) struct CustomDraft {
     pub(super) label: String,
-    pub(super) lines_before: usize,
+    pub(super) at: usize,
     pub(super) spec: CustomSpec,
 }
 
 pub(super) struct CustomLine {
-    pub(super) lines_before: usize,
+    pub(super) at: usize,
     pub(super) period: ScreenPeriod,
     pub(super) recent_bars: u64,
     pub(super) indicator_id: String,
@@ -81,6 +81,15 @@ impl Customs {
             Customs::Bound { lines, .. } => (&[], lines),
         };
         drafts.iter().map(|draft| draft.spec.period).chain(lines.iter().map(|line| line.period))
+    }
+
+    pub(super) fn periods_where<'a>(&'a self, keep: impl Fn(usize) -> bool + 'a) -> impl Iterator<Item = ScreenPeriod> + 'a {
+        let (drafts, lines): (&[CustomDraft], &[CustomLine]) = match self {
+            Customs::Drafts(drafts) => (drafts, &[]),
+            Customs::Bound { lines, .. } => (&[], lines),
+        };
+        let placed = drafts.iter().map(|draft| (draft.at, draft.spec.period)).chain(lines.iter().map(|line| (line.at, line.period)));
+        placed.filter(move |&(at, _)| keep(at)).map(|(_, period)| period)
     }
 
     pub(super) fn indicator_ids(&self) -> BTreeSet<String> {
@@ -167,7 +176,7 @@ fn bound_line(draft: &CustomDraft, indicator: &Indicator) -> Result<CustomLine, 
         return Err(refuse(why));
     }
     Ok(CustomLine {
-        lines_before: draft.lines_before,
+        at: draft.at,
         period: spec.period,
         recent_bars: spec.recent_bars,
         indicator_id: spec.indicator_id.clone(),

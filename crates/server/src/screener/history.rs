@@ -3,17 +3,21 @@ mod eval;
 
 use std::cmp::Ordering;
 use std::collections::VecDeque;
+use std::ops::Range;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering as AtomicOrdering};
 use std::time::{Duration, Instant};
 
 use domain::KstDate;
 
 use self::eval::{EvalTarget, PeriodScratch, PeriodSeries};
+use super::clause::{Placed, Shortfall, Verdict};
 use super::custom::{CustomLine, Customs, StockSeries};
 use super::engine::{Cells, Lookback, change_rate, last_traded_day_before};
 use super::line::{BarRule, Cell, Kind, Line};
+use super::market_cap::MarketCapRange;
 use super::memory::fold::PreviewBuf;
-use super::memory::{Edition, StoredStock};
+use super::memory::{Edition, PeriodBars, StoredStock};
+use super::micro::MicroRule;
 use super::period::CalendarPeriod;
 use super::rules::{Invalid, RunnableScreen};
 use super::store::{MicroSums, StoreError, exclusion_mask, price_of};
@@ -160,6 +164,16 @@ enum Standing {
     Judged,
 }
 
+impl Standing {
+    fn shortfall(self) -> Option<Shortfall> {
+        match self {
+            Standing::ListedTooShort => Some(Shortfall::ListedTooShort),
+            Standing::HistoryShort => Some(Shortfall::HistoryShort),
+            Standing::Judged => None,
+        }
+    }
+}
+
 fn merge_standing(current: Standing, next: Standing) -> Standing {
     match (current, next) {
         (Standing::ListedTooShort, _) | (_, Standing::ListedTooShort) => Standing::ListedTooShort,
@@ -275,6 +289,22 @@ struct WorkerScratch {
     higher: [PeriodScratch; 2],
     preview_buf: PreviewBuf,
     matched: Vec<Vec<u32>>,
+    groups: GroupScratch,
+}
+
+#[derive(Default)]
+struct GroupScratch {
+    overall: Vec<Verdict>,
+    group: Vec<Verdict>,
+    member: Vec<bool>,
+    member_hits: Vec<Vec<bool>>,
+}
+
+enum Member<'a> {
+    Line(&'a Line),
+    Custom(usize),
+    MarketCap(&'a MarketCapRange),
+    Micro(&'a MicroRule),
 }
 
 #[derive(Default)]
@@ -290,12 +320,275 @@ struct HistoryPlan<'a> {
     edition: &'a Edition,
     screen: &'a RunnableScreen,
     lines: Vec<&'a Line>,
+    market_caps: Vec<&'a MarketCapRange>,
+    micros: Vec<&'a MicroRule>,
     customs: &'a [CustomLine],
+    custom_members: Vec<Option<usize>>,
+    members: Vec<Placed<Member<'a>>>,
+    groups: Vec<Range<usize>>,
+    needs_higher: [bool; 2],
     lookbacks: Vec<(ScreenPeriod, Lookback)>,
     day_numbers: Vec<u32>,
     bar_times: [Vec<f64>; 2],
     from: KstDate,
     to: KstDate,
+}
+
+struct StockDays<'a> {
+    stock_idx: usize,
+    stock: &'a StoredStock,
+    bars: &'a PeriodBars,
+    range: Range<usize>,
+    cells: &'a [u32],
+    check_start: usize,
+    lo_idx: usize,
+    hi_idx: usize,
+    day_cal: &'a Cells,
+    day_start: Option<Cell>,
+    higher_slots: [Option<HigherSlot<'a>>; 2],
+}
+
+impl StockDays<'_> {
+    fn standing(&self, period: ScreenPeriod, lookback: Lookback, higher: &[PeriodScratch; 2], i: usize) -> Standing {
+        if period == ScreenPeriod::Day {
+            standing_at_bar(lookback, self.stock, self.day_cal, self.day_start, self.cells, i)
+        } else if let Some(hp) = HigherPeriod::of(period) {
+            let idx = hp.index();
+            let slot = self.higher_slots[idx].as_ref().unwrap();
+            standing_at_bar(lookback, self.stock, slot.cal, slot.start, slot.series.cells, higher[idx].indices[i - self.check_start] as usize)
+        } else {
+            Standing::HistoryShort
+        }
+    }
+
+    fn apply_line(&self, line: &Line, scratch: &mut WorkerScratch, eligible: &mut [bool]) -> bool {
+        if line.period == ScreenPeriod::Day {
+            let day_series = PeriodSeries { bars: self.bars, range: self.range.clone(), cells: self.cells };
+            eval::apply_line(line, &day_series, EvalTarget::Daily { check_start: self.check_start }, eligible, &mut scratch.window, &mut scratch.preview_buf)
+        } else if let Some(hp) = HigherPeriod::of(line.period) {
+            let idx = hp.index();
+            let slot = self.higher_slots[idx].as_ref().unwrap();
+            let period_scratch = &mut scratch.higher[idx];
+            self.ready_active_bars(slot, period_scratch);
+            eval::apply_line(
+                line,
+                &slot.series,
+                EvalTarget::Higher { indices: &period_scratch.indices, active: &period_scratch.active },
+                eligible,
+                &mut scratch.window,
+                &mut scratch.preview_buf,
+            )
+        } else {
+            eligible.fill(false);
+            false
+        }
+    }
+
+    fn ready_active_bars(&self, slot: &HigherSlot<'_>, period_scratch: &mut PeriodScratch) {
+        if !period_scratch.active_ready {
+            eval::build_active_bars(self.bars, self.range.clone(), self.cells, slot.cal, self.check_start, self.hi_idx, period_scratch);
+            period_scratch.active_ready = true;
+        }
+    }
+
+    fn needed_days(&self, eligible: &[bool]) -> usize {
+        self.check_start + eligible.iter().rposition(|&b| b).map_or(0, |last| last + 1)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn apply_custom(
+        &self,
+        plan: &HistoryPlan<'_>,
+        custom: &CustomLine,
+        day_judged: &mut Option<StockSeries>,
+        needed: usize,
+        higher: &mut [PeriodScratch; 2],
+        eligible: &mut [bool],
+        matched: &mut Vec<u32>,
+    ) -> bool {
+        if let Some(pace) = &plan.screen.tuning.pace {
+            pace(&custom.indicator_id);
+        }
+        matched.clear();
+        matched.resize(eligible.len(), 0);
+        if custom.period == ScreenPeriod::Day {
+            let series = day_judged.get_or_insert_with(|| {
+                StockSeries::calendar(self.bars, self.range.start..self.range.start + needed, &plan.day_numbers, None)
+            });
+            eval::apply_custom_daily(custom, series, self.check_start, eligible, matched)
+        } else if let Some(hp) = HigherPeriod::of(custom.period) {
+            let idx = hp.index();
+            let slot = self.higher_slots[idx].as_ref().unwrap();
+            let period_scratch = &mut higher[idx];
+            self.ready_active_bars(slot, period_scratch);
+            eval::apply_custom_higher(custom, &slot.series, &plan.bar_times[idx], period_scratch, eligible, matched)
+        } else {
+            eligible.fill(false);
+            false
+        }
+    }
+
+    fn apply_market_caps(&self, market_caps: &[&MarketCapRange], eligible: &mut [bool]) -> Result<bool, StoreError> {
+        let close_col = self.bars.column(BarField::Close);
+        let mut still_any = false;
+        for i in self.check_start..self.hi_idx {
+            let slot = &mut eligible[i - self.check_start];
+            if !*slot {
+                continue;
+            }
+            let close = price_of(close_col.at(self.range.start + i) as u64)?;
+            if market_caps.iter().all(|mc| mc.admits(close, self.stock.listed_shares)) {
+                still_any = true;
+            } else {
+                *slot = false;
+            }
+        }
+        Ok(still_any)
+    }
+
+    fn apply_micro(&self, edition: &Edition, rule: &MicroRule, eligible: &mut [bool]) -> bool {
+        let cal = &edition.calendar_days;
+        let micro_rows = edition.micro(self.stock_idx);
+        let days = rule.days() as usize;
+        let mut left = 0usize;
+        let mut right = 0usize;
+        let mut prog_sum = 0i128;
+        let mut whale_sum = 0i128;
+        let mut vi_sum = 0u64;
+        let mut still_any = false;
+        for (offset, &cell) in self.cells[self.check_start..self.hi_idx].iter().enumerate() {
+            let cal_idx = cell as usize;
+            let day = cal[cal_idx];
+            let window_start = cal[cal_idx.saturating_sub(days - 1)];
+            while right < micro_rows.len() && micro_rows[right].0 <= day {
+                let vals = micro_rows[right].1;
+                prog_sum += micro_i128(vals[0]);
+                whale_sum += micro_i128(vals[1]);
+                vi_sum = vi_sum.saturating_add(micro_u64(vals[2]));
+                right += 1;
+            }
+            while left < right && micro_rows[left].0 < window_start {
+                let vals = micro_rows[left].1;
+                prog_sum -= micro_i128(vals[0]);
+                whale_sum -= micro_i128(vals[1]);
+                vi_sum = vi_sum.saturating_sub(micro_u64(vals[2]));
+                left += 1;
+            }
+            let slot = &mut eligible[offset];
+            if !*slot {
+                continue;
+            }
+            if left == right {
+                *slot = false;
+                continue;
+            }
+            let sums = MicroSums {
+                program_net_won: prog_sum,
+                whale_net_won: whale_sum,
+                vi_count: vi_sum.min(u64::from(u32::MAX)) as u32,
+            };
+            if rule.admits(Some(&sums)) {
+                still_any = true;
+            } else {
+                *slot = false;
+            }
+        }
+        still_any
+    }
+}
+
+fn judge_groups(
+    plan: &HistoryPlan<'_>,
+    days: &StockDays<'_>,
+    day_judged: &mut Option<StockSeries>,
+    scratch: &mut WorkerScratch,
+    out: &mut WorkerOutput,
+) -> Result<(), StoreError> {
+    let edition = plan.edition;
+    let cal = &edition.calendar_days;
+    let check_start = days.check_start;
+    let mut groups = std::mem::take(&mut scratch.groups);
+    let GroupScratch { overall, group, member, member_hits } = &mut groups;
+    let len = scratch.eligible.len();
+    overall.clear();
+    overall.resize(len, Verdict::Matched);
+    member_hits.resize_with(plan.members.len(), Vec::new);
+    for members in &plan.groups {
+        group.clear();
+        group.resize(len, Verdict::Failed);
+        for index in members.clone() {
+            member.clear();
+            member.extend(scratch.eligible.iter().zip(overall.iter()).map(|(&eligible, &verdict)| eligible && verdict != Verdict::Failed));
+            let rule = &plan.members[index].rule;
+            let lookback = match *rule {
+                Member::Line(line) => Some((line.period, Lookback::of_line(line))),
+                Member::Custom(custom) => Some((plan.customs[custom].period, Lookback::of_custom(&plan.customs[custom]))),
+                Member::MarketCap(_) | Member::Micro(_) => None,
+            };
+            let micro_since = matches!(rule, Member::Micro(_)).then(|| edition.micro_since());
+            for (off, slot) in member.iter_mut().enumerate() {
+                if !*slot {
+                    continue;
+                }
+                let i = check_start + off;
+                let why = match (lookback, micro_since) {
+                    (Some((period, lookback)), _) => days.standing(period, lookback, &scratch.higher, i).shortfall(),
+                    (None, Some(since)) => since.is_none_or(|since| cal[days.cells[i] as usize] < since).then_some(Shortfall::NoData),
+                    (None, None) => None,
+                };
+                if let Some(why) = why {
+                    group[off] = group[off].or(Verdict::Unjudged(why));
+                    *slot = false;
+                }
+            }
+            match *rule {
+                Member::Line(line) => {
+                    days.apply_line(line, scratch, member);
+                }
+                Member::Custom(custom) => {
+                    let needed = days.needed_days(&scratch.eligible);
+                    days.apply_custom(plan, &plan.customs[custom], day_judged, needed, &mut scratch.higher, member, &mut scratch.matched[custom]);
+                }
+                Member::MarketCap(range) => {
+                    days.apply_market_caps(&[range], member)?;
+                }
+                Member::Micro(rule) => {
+                    days.apply_micro(edition, rule, member);
+                }
+            }
+            for (verdict, &holds) in group.iter_mut().zip(member.iter()) {
+                *verdict = verdict.or(Verdict::of(holds));
+            }
+            member_hits[index].clone_from(member);
+        }
+        for (verdict, &any) in overall.iter_mut().zip(group.iter()) {
+            *verdict = verdict.and(any);
+        }
+    }
+    for (off, (slot, &verdict)) in scratch.eligible.iter_mut().zip(overall.iter()).enumerate() {
+        if !*slot {
+            continue;
+        }
+        *slot = verdict == Verdict::Matched;
+        if let Verdict::Unjudged(why) = verdict
+            && check_start + off >= days.lo_idx
+        {
+            out.count(why);
+        }
+    }
+    scratch.groups = groups;
+    Ok(())
+}
+
+impl WorkerOutput {
+    fn count(&mut self, why: Shortfall) {
+        let count = match why {
+            Shortfall::NoData => &mut self.no_data,
+            Shortfall::ListedTooShort => &mut self.listed_too_short,
+            Shortfall::HistoryShort | Shortfall::MinuteUncovered => &mut self.history_short,
+        };
+        *count = count.saturating_add(1);
+    }
 }
 
 fn eval_stock(
@@ -322,15 +615,9 @@ fn eval_stock(
     scratch.eligible.clear();
     scratch.eligible.resize(check_len, false);
 
-    let mut need_higher = [false; 2];
-    for &(period, _) in &plan.lookbacks {
-        if let Some(hp) = HigherPeriod::of(period) {
-            need_higher[hp.index()] = true;
-        }
-    }
     let day_cal = edition.base_cells(CalendarPeriod::Day);
     let higher_slots: [Option<HigherSlot<'_>>; 2] = std::array::from_fn(|idx| {
-        if !need_higher[idx] {
+        if !plan.needs_higher[idx] {
             return None;
         }
         let cal_period = HigherPeriod::ALL[idx].calendar();
@@ -353,8 +640,9 @@ fn eval_stock(
             start: period_cal.start_of_stored(stock),
         })
     });
-
     let day_start = day_cal.start_of_stored(stock);
+    let days = StockDays { stock_idx, stock, bars, range: range.clone(), cells, check_start, lo_idx, hi_idx, day_cal, day_start, higher_slots };
+
     let mut any_eligible = false;
     for i in check_start..hi_idx {
         let day = cal[cells[i] as usize];
@@ -370,33 +658,19 @@ fn eval_stock(
         let off = i - check_start;
         let mut st = Standing::Judged;
         for &(period, lookback) in &plan.lookbacks {
-            let line_st = if period == ScreenPeriod::Day {
-                standing_at_bar(lookback, stock, day_cal, day_start, cells, i)
-            } else if let Some(hp) = HigherPeriod::of(period) {
-                let idx = hp.index();
-                let slot = higher_slots[idx].as_ref().unwrap();
-                standing_at_bar(lookback, stock, slot.cal, slot.start, slot.series.cells, scratch.higher[idx].indices[off] as usize)
-            } else {
-                Standing::HistoryShort
-            };
-            st = merge_standing(st, line_st);
+            st = merge_standing(st, days.standing(period, lookback, &scratch.higher, i));
             if st == Standing::ListedTooShort {
                 break;
             }
         }
-        match st {
-            Standing::Judged => {
+        match st.shortfall() {
+            None => {
                 scratch.eligible[off] = true;
                 any_eligible = true;
             }
-            Standing::ListedTooShort => {
+            Some(why) => {
                 if i >= lo_idx {
-                    out.listed_too_short = out.listed_too_short.saturating_add(1);
-                }
-            }
-            Standing::HistoryShort => {
-                if i >= lo_idx {
-                    out.history_short = out.history_short.saturating_add(1);
+                    out.count(why);
                 }
             }
         }
@@ -406,7 +680,7 @@ fn eval_stock(
         return Ok(());
     }
 
-    if !screen.micros.is_empty() {
+    if !plan.micros.is_empty() {
         let micro_since = edition.micro_since();
         let mut still_any = false;
         for i in check_start..hi_idx {
@@ -429,152 +703,45 @@ fn eval_stock(
         }
     }
 
-    let close_col = bars.column(BarField::Close);
-    if !screen.market_caps.is_empty() {
-        let mut still_any = false;
-        for i in check_start..hi_idx {
-            let slot = &mut scratch.eligible[i - check_start];
-            if !*slot {
-                continue;
-            }
-            let close = price_of(close_col.at(range.start + i) as u64)?;
-            if screen.market_caps.iter().all(|mc| mc.admits(close, stock.listed_shares)) {
-                still_any = true;
-            } else {
-                *slot = false;
-            }
-        }
-        if !still_any {
+    if !plan.market_caps.is_empty() && !days.apply_market_caps(&plan.market_caps, &mut scratch.eligible)? {
+        return Ok(());
+    }
+
+    for &rule in &plan.micros {
+        if !days.apply_micro(edition, rule, &mut scratch.eligible) {
             return Ok(());
         }
     }
 
-    if !screen.micros.is_empty() {
-        let micro_rows = edition.micro(stock_idx);
-        for rule in &screen.micros {
-            let days = rule.days() as usize;
-            let mut left = 0usize;
-            let mut right = 0usize;
-            let mut prog_sum = 0i128;
-            let mut whale_sum = 0i128;
-            let mut vi_sum = 0u64;
-            let mut still_any = false;
-            for (offset, &cell) in cells[check_start..hi_idx].iter().enumerate() {
-                let cal_idx = cell as usize;
-                let day = cal[cal_idx];
-                let window_start = cal[cal_idx.saturating_sub(days - 1)];
-                while right < micro_rows.len() && micro_rows[right].0 <= day {
-                    let vals = micro_rows[right].1;
-                    prog_sum += micro_i128(vals[0]);
-                    whale_sum += micro_i128(vals[1]);
-                    vi_sum = vi_sum.saturating_add(micro_u64(vals[2]));
-                    right += 1;
-                }
-                while left < right && micro_rows[left].0 < window_start {
-                    let vals = micro_rows[left].1;
-                    prog_sum -= micro_i128(vals[0]);
-                    whale_sum -= micro_i128(vals[1]);
-                    vi_sum = vi_sum.saturating_sub(micro_u64(vals[2]));
-                    left += 1;
-                }
-                let slot = &mut scratch.eligible[offset];
-                if !*slot {
-                    continue;
-                }
-                if left == right {
-                    *slot = false;
-                    continue;
-                }
-                let sums = MicroSums {
-                    program_net_won: prog_sum,
-                    whale_net_won: whale_sum,
-                    vi_count: vi_sum.min(u64::from(u32::MAX)) as u32,
-                };
-                if rule.admits(Some(&sums)) {
-                    still_any = true;
-                } else {
-                    *slot = false;
-                }
-            }
-            if !still_any {
-                return Ok(());
-            }
-        }
-    }
-
-    let day_series = PeriodSeries { bars, range: range.clone(), cells };
-    for &line in &plan.lines {
-        let alive = if line.period == ScreenPeriod::Day {
-            eval::apply_line(
-                line,
-                &day_series,
-                EvalTarget::Daily { check_start },
-                &mut scratch.eligible,
-                &mut scratch.window,
-                &mut scratch.preview_buf,
-            )
-        } else if let Some(hp) = HigherPeriod::of(line.period) {
-            let idx = hp.index();
-            let slot = higher_slots[idx].as_ref().unwrap();
-            let period_scratch = &mut scratch.higher[idx];
-            if !period_scratch.active_ready {
-                eval::build_active_bars(bars, range.clone(), cells, slot.cal, check_start, hi_idx, period_scratch);
-                period_scratch.active_ready = true;
-            }
-            eval::apply_line(
-                line,
-                &slot.series,
-                EvalTarget::Higher { indices: &period_scratch.indices, active: &period_scratch.active },
-                &mut scratch.eligible,
-                &mut scratch.window,
-                &mut scratch.preview_buf,
-            )
-        } else {
-            scratch.eligible.fill(false);
-            false
-        };
-        if !alive {
-            return Ok(());
-        }
-    }
-
+    let mut eligible = std::mem::take(&mut scratch.eligible);
+    let mut alive = plan.lines.iter().all(|&line| days.apply_line(line, scratch, &mut eligible));
     let mut day_judged: Option<StockSeries> = None;
     scratch.matched.resize_with(plan.customs.len(), Vec::new);
-    for (custom, matched) in plan.customs.iter().zip(&mut scratch.matched) {
-        if let Some(pace) = &screen.tuning.pace {
-            pace(&custom.indicator_id);
-        }
-        matched.clear();
-        matched.resize(check_len, 0);
-        let alive = if custom.period == ScreenPeriod::Day {
-            let needed = check_start + scratch.eligible.iter().rposition(|&b| b).map_or(0, |last| last + 1);
-            let series = day_judged.get_or_insert_with(|| {
-                StockSeries::calendar(bars, range.start..range.start + needed, &plan.day_numbers, None)
-            });
-            eval::apply_custom_daily(custom, series, check_start, &mut scratch.eligible, matched)
-        } else if let Some(hp) = HigherPeriod::of(custom.period) {
-            let idx = hp.index();
-            let slot = higher_slots[idx].as_ref().unwrap();
-            let period_scratch = &mut scratch.higher[idx];
-            if !period_scratch.active_ready {
-                eval::build_active_bars(bars, range.clone(), cells, slot.cal, check_start, hi_idx, period_scratch);
-                period_scratch.active_ready = true;
-            }
-            eval::apply_custom_higher(custom, &slot.series, &plan.bar_times[idx], period_scratch, &mut scratch.eligible, matched)
-        } else {
-            scratch.eligible.fill(false);
-            false
-        };
+    for (k, custom) in plan.customs.iter().enumerate() {
         if !alive {
-            return Ok(());
+            break;
+        }
+        if plan.custom_members[k].is_none() {
+            let needed = days.needed_days(&eligible);
+            alive = days.apply_custom(plan, custom, &mut day_judged, needed, &mut scratch.higher, &mut eligible, &mut scratch.matched[k]);
         }
     }
+    scratch.eligible = eligible;
+    if !alive {
+        return Ok(());
+    }
 
+    if !plan.groups.is_empty() {
+        judge_groups(plan, &days, &mut day_judged, scratch, out)?;
+    }
+
+    let close_col = bars.column(BarField::Close);
     let traded_col = bars.column(BarField::TradedValue);
     let mut emitted_for_stock = false;
     for i in lo_idx..hi_idx {
-        let cur = scratch.eligible[i - check_start];
-        let prev = if i == 0 { false } else { scratch.eligible[i - 1 - check_start] };
+        let off = i - check_start;
+        let cur = scratch.eligible[off];
+        let prev = if i == 0 { false } else { scratch.eligible[off - 1] };
         if cur && !prev {
             let close_price = price_of(close_col.at(range.start + i) as u64)?;
             let rate = if i > 0 {
@@ -584,15 +751,18 @@ fn eval_stock(
                 None
             };
             let traded_million_won = Some(traded_col.at(range.start + i) as u64);
+            let held = |member: usize| scratch.groups.member_hits[member][off];
             let signals = plan
                 .customs
                 .iter()
                 .zip(&scratch.matched)
-                .map(|(custom, matched)| {
-                    let at = matched[i - check_start] as usize;
+                .zip(&plan.custom_members)
+                .filter(|&(_, &member)| member.is_none_or(held))
+                .map(|((custom, matched), _)| {
+                    let at = matched[off] as usize;
                     let (calendar, cell) = match HigherPeriod::of(custom.period) {
                         Some(hp) => {
-                            let slot = higher_slots[hp.index()].as_ref().unwrap();
+                            let slot = days.higher_slots[hp.index()].as_ref().unwrap();
                             (slot.cal, slot.series.cells[at])
                         }
                         None => (day_cal, cells[at]),
@@ -601,6 +771,7 @@ fn eval_stock(
                     ScreenerSignal { name: custom.name.clone(), period: custom.period, date: api::KstDate(date), at: None }
                 })
                 .collect();
+            let held_positions = plan.members.iter().enumerate().filter(|&(member, _)| held(member)).map(|(_, placed)| placed.at);
             out.rows.push(ScreenerHistoryRow {
                 symbol: SymbolCode(stock.code.as_str().to_owned()),
                 name: stock.name.clone(),
@@ -609,7 +780,7 @@ fn eval_stock(
                 change_rate: rate,
                 traded_million_won,
                 signals,
-                matched_conditions: Vec::new(),
+                matched_conditions: screen.clauses.matched_conditions(held_positions),
             });
             emitted_for_stock = true;
         }
@@ -693,13 +864,34 @@ pub(crate) fn run_history(
     let Customs::Bound { lines: customs, .. } = &screen.customs else {
         return Err(HistoryRunError::Unbound);
     };
-    let mut ordered_lines: Vec<&Line> = screen.lines.iter().collect();
+    let alone = |at: usize| screen.clauses.stands_alone(at);
+    let mut ordered_lines: Vec<&Line> = screen.lines.iter().filter(|line| alone(line.at)).map(|line| &line.rule).collect();
     ordered_lines.sort_by_key(|line| (line_cost(line), period_rank(line.period)));
     let lookbacks = ordered_lines
         .iter()
         .map(|&line| (line.period, Lookback::of_line(line)))
-        .chain(customs.iter().map(|custom| (custom.period, Lookback::of_custom(custom))))
+        .chain(customs.iter().filter(|custom| alone(custom.at)).map(|custom| (custom.period, Lookback::of_custom(custom))))
         .collect();
+    let mut members = Vec::new();
+    let mut groups = Vec::new();
+    let mut custom_members = vec![None; customs.len()];
+    for group in screen.clauses.groups() {
+        let first = members.len();
+        let grouped = |at: usize| group.contains(&at);
+        members.extend(screen.lines.iter().filter(|line| grouped(line.at)).map(|line| Placed { at: line.at, rule: Member::Line(&line.rule) }));
+        for (k, custom) in customs.iter().enumerate().filter(|(_, custom)| grouped(custom.at)) {
+            custom_members[k] = Some(members.len());
+            members.push(Placed { at: custom.at, rule: Member::Custom(k) });
+        }
+        members.extend(screen.market_caps.iter().filter(|cap| grouped(cap.at)).map(|cap| Placed { at: cap.at, rule: Member::MarketCap(&cap.rule) }));
+        members.extend(screen.micros.iter().filter(|micro| grouped(micro.at)).map(|micro| Placed { at: micro.at, rule: Member::Micro(&micro.rule) }));
+        groups.push(first..members.len());
+    }
+    let mut needs_higher = [false; 2];
+    let periods = screen.lines.iter().map(|line| line.rule.period).chain(customs.iter().map(|custom| custom.period));
+    for higher in periods.filter_map(HigherPeriod::of) {
+        needs_higher[higher.index()] = true;
+    }
     let judges = |period: ScreenPeriod| customs.iter().any(|custom| custom.period == period);
     let times_of = |period: ScreenPeriod, calendar: CalendarPeriod| {
         if judges(period) { edition.base_cells(calendar).bar_times() } else { Vec::new() }
@@ -708,7 +900,13 @@ pub(crate) fn run_history(
         edition,
         screen,
         lines: ordered_lines,
+        market_caps: screen.market_caps.iter().filter(|cap| alone(cap.at)).map(|cap| &cap.rule).collect(),
+        micros: screen.micros.iter().filter(|micro| alone(micro.at)).map(|micro| &micro.rule).collect(),
         customs,
+        custom_members,
+        members,
+        groups,
+        needs_higher,
         lookbacks,
         day_numbers: if judges(ScreenPeriod::Day) { edition.base_cells(CalendarPeriod::Day).day_numbers() } else { Vec::new() },
         bar_times: [times_of(ScreenPeriod::Week, CalendarPeriod::Week), times_of(ScreenPeriod::Month, CalendarPeriod::Month)],

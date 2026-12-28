@@ -45,8 +45,8 @@ impl<'a> RankTable<'a> {
         RankTable { rules, places }
     }
 
-    pub(super) fn admits(&self, code: &StockCode) -> bool {
-        self.rules.iter().all(|rule| self.place(rule.by, code).is_some_and(|place| place <= rule.within))
+    pub(super) fn holds(&self, rule: &RankRule, code: &StockCode) -> bool {
+        self.place(rule.by, code).is_some_and(|place| place <= rule.within)
     }
 
     pub(super) fn places_of(&self, code: &StockCode) -> BTreeMap<ScreenRankBy, u32> {
@@ -96,7 +96,7 @@ mod tests {
 
     fn admitted(pool: &[(StockCode, DayFigures)], rules: &[RankRule]) -> Vec<bool> {
         let table = RankTable::of_pool(pool, rules);
-        pool.iter().map(|(code, _)| table.admits(code)).collect()
+        pool.iter().map(|(code, _)| rules.iter().all(|rule| table.holds(rule, code))).collect()
     }
 
     #[test]

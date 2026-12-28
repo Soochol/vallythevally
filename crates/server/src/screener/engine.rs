@@ -1,9 +1,12 @@
+use std::cell::OnceCell;
 use std::collections::HashMap;
 use std::num::NonZeroU64;
 use std::path::Path;
+use std::rc::Rc;
 
 use domain::{Bucket, KstDate, KstTime, Period, Price, StockCode, TimeOfDay};
 use script::calendar::day_number;
+use super::clause::{Shortfall, Verdict};
 use super::custom::{CustomClock, CustomLine, CustomTuning, Customs, StockSeries};
 use super::memory::fold::{ActiveBar, LineFold, PreviewBuf, closed_range_of};
 use super::memory::{Bar, Edition, PeriodBars, StoredStock};
@@ -20,7 +23,7 @@ use super::minute::{ClosedEditionVersion, MinuteContext};
 #[cfg(test)]
 use super::minute::{is_today_bar_confirmed_with_quotes, today_midnight_unix};
 use super::period::{CalendarPeriod, MinutePeriod};
-use super::rank::{DayFigures, RankTable};
+use super::rank::{DayFigures, RankRule, RankTable};
 use super::rules::RunnableScreen;
 use super::store::{MicroSums, RefetchRequest, Store, StoreError, base_moved_centi, exclusion_mask, price_of};
 use crate::api::{self, BarField, ExcludeKind, ScreenerExcluded, ScreenerResult, ScreenerRow, ScreenerSignal, SymbolCode};
@@ -225,6 +228,16 @@ enum Standing {
     Judged,
 }
 
+impl Standing {
+    fn shortfall(self) -> Option<Shortfall> {
+        match self {
+            Standing::ListedTooShort => Some(Shortfall::ListedTooShort),
+            Standing::HistoryShort => Some(Shortfall::HistoryShort),
+            Standing::Judged => None,
+        }
+    }
+}
+
 #[cfg(test)]
 fn standing(line: &Line, stock: &Stock<'_>, cells: &CalendarView<'_>, series: &Series) -> Standing {
     let start = cells.start_of(stock);
@@ -327,6 +340,13 @@ pub(super) struct MicroContext<'a> {
     pub(super) live: Option<&'a DailyMicroLive>,
     pub(super) shared_dir: Option<&'a Path>,
 }
+#[derive(Debug)]
+pub(super) struct Judged {
+    pub(super) result: ScreenerResult,
+    pub(super) group_unjudged: Vec<(StockCode, Shortfall)>,
+}
+
+#[cfg(test)]
 pub(super) fn screen(
     edition: &Edition,
     screen: &RunnableScreen,
@@ -336,6 +356,144 @@ pub(super) fn screen(
     minute: Option<&MinuteContext>,
     micro: MicroContext<'_>,
 ) -> Result<ScreenerResult, ApiFailure> {
+    judge(edition, screen, batch, observation, store, minute, micro).map(|judged| judged.result)
+}
+
+fn minute_uncovered(ctx: &MinuteContext, stock: &Stock<'_>) -> bool {
+    stock.excludable_as & exclusion_mask(&NON_COLLECTED_MINUTE_EXCLUDES) != 0 && !ctx.has_any_bars_for(&stock.code)
+}
+
+pub(super) fn count_exclusion(excluded: &mut ScreenerExcluded, why: Shortfall, change: fn(u32) -> u32) {
+    let count = match why {
+        Shortfall::ListedTooShort => &mut excluded.listed_too_short,
+        Shortfall::HistoryShort | Shortfall::NoData => &mut excluded.history_short,
+        Shortfall::MinuteUncovered => &mut excluded.minute_uncovered,
+    };
+    *count = change(*count);
+}
+
+struct Passing {
+    idx: usize,
+    daily: DailyClose,
+    matched_on: KstDate,
+    dated_by: usize,
+    matched_at: Option<api::UnixSeconds>,
+    timed_by: usize,
+    signals: Vec<(usize, ScreenerSignal)>,
+    matched_in_groups: Vec<usize>,
+    verdict: Verdict,
+}
+
+impl Passing {
+    fn date_from(&mut self, at: usize, date: KstDate, time: Option<api::UnixSeconds>) {
+        if at < self.dated_by {
+            self.matched_on = date;
+            self.dated_by = at;
+        }
+        if let Some(time) = time
+            && at < self.timed_by
+        {
+            self.matched_at = Some(time);
+            self.timed_by = at;
+        }
+    }
+}
+
+enum BarMember<'a> {
+    Line(&'a Line),
+    Custom(&'a CustomLine),
+}
+
+impl BarMember<'_> {
+    fn period(&self) -> api::ScreenPeriod {
+        match self {
+            BarMember::Line(line) => line.period,
+            BarMember::Custom(custom) => custom.period,
+        }
+    }
+}
+
+struct GroupJudging<'a, 'e> {
+    edition: &'a Edition,
+    calendars: &'a Calendars<'a>,
+    screen: &'a RunnableScreen,
+    customs: &'a [CustomLine],
+    judged: &'a [&'a Stock<'e>],
+    as_of: KstDate,
+    with_today_bars: bool,
+    minute: Option<&'a MinuteContext>,
+    clock: Rc<OnceCell<CustomClock>>,
+}
+
+impl GroupJudging<'_, '_> {
+    fn judge(&self, passing: &mut [Passing], rank_table: &RankTable<'_>, micro_windows: &HashMap<u32, HashMap<StockCode, MicroSums>>) -> Result<(), ApiFailure> {
+        for group in self.screen.clauses.groups() {
+            let candidates: Vec<usize> = (0..passing.len()).filter(|&i| passing[i].verdict != Verdict::Failed).collect();
+            let mut verdicts = vec![Verdict::Failed; candidates.len()];
+            let lines = self.screen.lines.iter().filter(|line| group.contains(&line.at)).map(|line| (line.at, BarMember::Line(&line.rule)));
+            let customs = self.customs.iter().filter(|custom| group.contains(&custom.at)).map(|custom| (custom.at, BarMember::Custom(custom)));
+            for (at, member) in lines.chain(customs) {
+                self.judge_bars(at, member, &candidates, passing, &mut verdicts)?;
+            }
+            for (&i, verdict) in candidates.iter().zip(&mut verdicts) {
+                let entry = &mut passing[i];
+                let stock = self.judged[entry.idx];
+                let close = entry.daily.close;
+                let market_caps = self.screen.market_caps.iter().filter(|cap| group.contains(&cap.at)).map(|cap| (cap.at, cap.rule.admits(close, stock.listed_shares)));
+                let ranks = self.screen.ranks.iter().filter(|rank| group.contains(&rank.at)).map(|rank| (rank.at, rank_table.holds(&rank.rule, &stock.code)));
+                let micros = self.screen.micros.iter().filter(|micro| group.contains(&micro.at)).map(|micro| (micro.at, micro_admits(&micro.rule, micro_windows, &stock.code)));
+                for (at, holds) in market_caps.chain(ranks).chain(micros) {
+                    *verdict = verdict.or(Verdict::of(holds));
+                    if holds {
+                        entry.matched_in_groups.push(at);
+                    }
+                }
+                entry.verdict = entry.verdict.and(*verdict);
+            }
+        }
+        Ok(())
+    }
+
+    fn judge_bars(&self, at: usize, member: BarMember<'_>, candidates: &[usize], passing: &mut [Passing], verdicts: &mut [Verdict]) -> Result<(), ApiFailure> {
+        let stocks: Vec<&Stock> = candidates.iter().map(|&i| self.judged[passing[i].idx]).collect();
+        let minute_member = MinutePeriod::of(member.period()).is_some();
+        let (lines, customs) = match member {
+            BarMember::Line(line) => (vec![(at, line)], Vec::new()),
+            BarMember::Custom(custom) => (Vec::new(), vec![custom]),
+        };
+        let rules = BarRules { lines, customs, tuning: self.screen.tuning.clone(), clock: self.clock.clone() };
+        let Matches { hits, standings, mut signals } = matched(self.edition, self.calendars, &rules, &stocks, self.as_of, self.with_today_bars, self.minute)?;
+        for ((verdict, standing), stock) in verdicts.iter_mut().zip(standings).zip(&stocks) {
+            let uncovered = minute_member && self.minute.is_some_and(|ctx| minute_uncovered(ctx, stock));
+            let why = if uncovered { Some(Shortfall::MinuteUncovered) } else { standing.shortfall() };
+            if let Some(why) = why {
+                *verdict = verdict.or(Verdict::Unjudged(why));
+            }
+        }
+        for (position, matched_on, matched_at) in hits {
+            let entry = &mut passing[candidates[position]];
+            verdicts[position] = Verdict::Matched;
+            entry.date_from(at, matched_on, matched_at);
+            entry.matched_in_groups.push(at);
+            entry.signals.extend(signals.remove(&position).into_iter().flatten().map(|signal| (at, signal)));
+        }
+        Ok(())
+    }
+}
+
+fn micro_admits(rule: &MicroRule, micro_windows: &HashMap<u32, HashMap<StockCode, MicroSums>>, code: &StockCode) -> bool {
+    rule.admits(micro_windows.get(&rule.days()).and_then(|map| map.get(code)))
+}
+
+pub(super) fn judge(
+    edition: &Edition,
+    screen: &RunnableScreen,
+    batch: &SummaryBatch,
+    observation: Observation,
+    store: &Store,
+    minute: Option<&MinuteContext>,
+    micro: MicroContext<'_>,
+) -> Result<Judged, ApiFailure> {
     let stored_day = edition.last_day.expect("확인한 저장소");
     let provisional = stored_day < batch.target;
     let today_traded = batch.stocks.values().any(|s| s.result.as_ref().is_ok_and(|q| matches!(q.values, KrxSummaryValues::Traded { .. })));
@@ -356,7 +514,7 @@ pub(super) fn screen(
     let mut universe: Vec<Stock> = Vec::with_capacity(edition.stocks.len());
     let mut excluded = ScreenerExcluded { listed_too_short: 0, history_short: 0, unconfirmed: 0, minute_uncovered: 0 };
     let mut missing_summary = 0;
-    let non_collected_mask = exclusion_mask(&NON_COLLECTED_MINUTE_EXCLUDES);
+    let minute_only_in_groups = screen.has_minute_lines_only_in_groups();
     let mut rank_pool: Vec<(StockCode, DayFigures)> = Vec::new();
     let mut judged_indices: Vec<usize> = Vec::with_capacity(edition.stocks.len());
     for (stored, s) in edition.stocks.iter().enumerate() {
@@ -415,8 +573,8 @@ pub(super) fn screen(
             continue;
         }
         if let Some(ctx) = minute
-            && stock.excludable_as & non_collected_mask != 0
-            && !ctx.has_any_bars_for(&stock.code)
+            && !minute_only_in_groups
+            && minute_uncovered(ctx, stock)
         {
             excluded.minute_uncovered += 1;
             continue;
@@ -424,24 +582,31 @@ pub(super) fn screen(
         judged_indices.push(u_idx);
     }
     let judged: Vec<&Stock> = judged_indices.iter().map(|&idx| &universe[idx]).collect();
-    let rules = BarRules { lines: &screen.lines, customs, tuning: screen.tuning.clone() };
+    let alone = |at: usize| screen.clauses.stands_alone(at);
+    let clock: Rc<OnceCell<CustomClock>> = Rc::default();
+    let rules = BarRules {
+        lines: screen.lines.iter().filter(|line| alone(line.at)).map(|line| (line.at, &line.rule)).collect(),
+        customs: customs.iter().filter(|custom| alone(custom.at)).collect(),
+        tuning: screen.tuning.clone(),
+        clock: clock.clone(),
+    };
+    let dated_by = rules.lines.iter().map(|&(at, _)| at).chain(rules.customs.iter().map(|custom| custom.at)).min().unwrap_or(usize::MAX);
+    let minute_lines = rules.lines.iter().filter(|(_, line)| MinutePeriod::of(line.period).is_some()).map(|&(at, _)| at);
+    let minute_customs = rules.customs.iter().filter(|custom| MinutePeriod::of(custom.period).is_some()).map(|custom| custom.at);
+    let timed_by = minute_lines.chain(minute_customs).min().unwrap_or(usize::MAX);
     let Matches { hits, standings, mut signals } = matched(edition, &calendars, &rules, &judged, as_of, with_today_bars, minute)?;
-    for standing in standings {
-        match standing {
-            Standing::ListedTooShort => excluded.listed_too_short += 1,
-            Standing::HistoryShort => excluded.history_short += 1,
-            Standing::Judged => (),
-        }
+    for why in standings.into_iter().filter_map(Standing::shortfall) {
+        count_exclusion(&mut excluded, why, |count| count + 1);
     }
-    let program_days = screen.micros.iter().find_map(|rule| match *rule {
+    let program_days = screen.micros.iter().map(|micro| micro.rule).find_map(|rule| match rule {
         MicroRule::ProgramNetBuy { days, .. } => Some(days),
         _ => None,
     }).unwrap_or(1);
-    let whale_days = screen.micros.iter().find_map(|rule| match *rule {
+    let whale_days = screen.micros.iter().map(|micro| micro.rule).find_map(|rule| match rule {
         MicroRule::WhaleNetBuy { days, .. } => Some(days),
         _ => None,
     }).unwrap_or(1);
-    let vi_days = screen.micros.iter().find_map(|rule| match *rule {
+    let vi_days = screen.micros.iter().map(|micro| micro.rule).find_map(|rule| match rule {
         MicroRule::ViTriggered { days, .. } => Some(days),
         _ => None,
     }).unwrap_or(1);
@@ -454,28 +619,49 @@ pub(super) fn screen(
     {
         HashMap::new()
     } else {
-        let mut days_list: Vec<u32> = screen.micros.iter().map(MicroRule::days).chain([program_days, whale_days, vi_days]).collect();
+        let mut days_list: Vec<u32> = screen.micros.iter().map(|micro| micro.rule.days()).chain([program_days, whale_days, vi_days]).collect();
         days_list.sort_unstable();
         days_list.dedup();
         store.micro_windows(as_of, &days_list, live_today, micro.shared_dir)?
     };
-    let rank_table = RankTable::of_pool(&rank_pool, &screen.ranks);
-    let mut rows: Vec<ScreenerRow> = Vec::new();
+    let rank_rules: Vec<RankRule> = screen.ranks.iter().map(|rank| rank.rule).collect();
+    let rank_table = RankTable::of_pool(&rank_pool, &rank_rules);
+    let mut passing: Vec<Passing> = Vec::with_capacity(hits.len());
     for (idx, matched_on, matched_at) in hits {
         let stock = judged[idx];
         let Some(daily) = daily_close(edition, stock, as_of)? else {
             tracing::warn!(code = stock.code.as_str(), "맞은 종목의 일봉 종가가 없어 결과에서 뺍니다");
             continue;
         };
-        if !screen.market_caps.iter().all(|range| range.admits(daily.close, stock.listed_shares)) {
+        if !screen.market_caps.iter().filter(|cap| alone(cap.at)).all(|cap| cap.rule.admits(daily.close, stock.listed_shares)) {
             continue;
         }
-        if !rank_table.admits(&stock.code) {
+        if !screen.ranks.iter().filter(|rank| alone(rank.at)).all(|rank| rank_table.holds(&rank.rule, &stock.code)) {
             continue;
         }
-        if !screen.micros.iter().all(|rule| rule.admits(micro_windows.get(&rule.days()).and_then(|map| map.get(&stock.code)))) {
+        if !screen.micros.iter().filter(|micro| alone(micro.at)).all(|micro| micro_admits(&micro.rule, &micro_windows, &stock.code)) {
             continue;
         }
+        let standalone_signals = signals.remove(&idx).unwrap_or_default();
+        let signals = rules.customs.iter().map(|custom| custom.at).zip(standalone_signals).collect();
+        passing.push(Passing { idx, daily, matched_on, dated_by, matched_at, timed_by, signals, matched_in_groups: Vec::new(), verdict: Verdict::Matched });
+    }
+    let grouped = GroupJudging { edition, calendars: &calendars, screen, customs, judged: &judged, as_of, with_today_bars, minute, clock };
+    grouped.judge(&mut passing, &rank_table, &micro_windows)?;
+    let mut group_unjudged: Vec<(StockCode, Shortfall)> = Vec::new();
+    let mut rows: Vec<ScreenerRow> = Vec::with_capacity(passing.len());
+    for mut entry in passing {
+        let stock = judged[entry.idx];
+        match entry.verdict {
+            Verdict::Matched => (),
+            Verdict::Failed => continue,
+            Verdict::Unjudged(why) => {
+                count_exclusion(&mut excluded, why, |count| count + 1);
+                group_unjudged.push((stock.code, why));
+                continue;
+            }
+        }
+        let daily = entry.daily;
         let program_net_million_won = micro_windows
             .get(&program_days)
             .and_then(|map| map.get(&stock.code))
@@ -488,13 +674,14 @@ pub(super) fn screen(
             .get(&vi_days)
             .and_then(|map| map.get(&stock.code))
             .map(|sums| sums.vi_count);
+        entry.signals.sort_by_key(|&(at, _)| at);
         rows.push(ScreenerRow {
             symbol: SymbolCode(stock.code.as_str().to_owned()),
             name: stock.name.to_owned(),
             close: daily.close.to_f64(),
             change_rate: daily.previous.map(|previous| change_rate(daily.close, previous)),
-            matched_date: api::KstDate(matched_on),
-            matched_at,
+            matched_date: api::KstDate(entry.matched_on),
+            matched_at: entry.matched_at,
             latest_bar_date: api::KstDate(daily.day),
             provisional: daily.provisional,
             traded_million_won: Some(daily.traded_million_won),
@@ -502,8 +689,8 @@ pub(super) fn screen(
             whale_net_million_won,
             vi_count,
             ranks: rank_table.places_of(&stock.code),
-            signals: signals.remove(&idx).unwrap_or_default(),
-            matched_conditions: Vec::new(),
+            signals: entry.signals.into_iter().map(|(_, signal)| signal).collect(),
+            matched_conditions: screen.clauses.matched_conditions(entry.matched_in_groups.into_iter()),
         });
     }
     rows.sort_by(|a, b| {
@@ -514,7 +701,8 @@ pub(super) fn screen(
             .then_with(|| a.symbol.0.cmp(&b.symbol.0))
     });
     let minute_basis = minute.map(|ctx| ctx.basis.clone());
-    Ok(ScreenerResult { as_of: api::KstDate(as_of), collection_started_at: api::UnixSeconds(batch.started_at.unix()), collection_completed_at: api::UnixSeconds(batch.completed_at.unix()), missing_summary, universe: universe.len() as u32, excluded, minute_basis, rows })
+    let result = ScreenerResult { as_of: api::KstDate(as_of), collection_started_at: api::UnixSeconds(batch.started_at.unix()), collection_completed_at: api::UnixSeconds(batch.completed_at.unix()), missing_summary, universe: universe.len() as u32, excluded, minute_basis, rows };
+    Ok(Judged { result, group_unjudged })
 }
 
 pub(super) fn adjustments(edition: &Edition, batch: &SummaryBatch) -> Vec<RefetchRequest> {
@@ -572,15 +760,16 @@ struct Matches {
 }
 
 struct BarRules<'a> {
-    lines: &'a [Line],
-    customs: &'a [CustomLine],
+    lines: Vec<(usize, &'a Line)>,
+    customs: Vec<&'a CustomLine>,
     tuning: CustomTuning,
+    clock: Rc<OnceCell<CustomClock>>,
 }
 
 #[cfg(test)]
 impl<'a> BarRules<'a> {
     fn of_lines(lines: &'a [Line]) -> BarRules<'a> {
-        BarRules { lines, customs: &[], tuning: CustomTuning::default() }
+        BarRules { lines: lines.iter().enumerate().collect(), customs: Vec::new(), tuning: CustomTuning::default(), clock: Rc::default() }
     }
 }
 
@@ -656,7 +845,7 @@ fn matched(
     with_today_bars: bool,
     minute: Option<&MinuteContext>,
 ) -> Result<Matches, ApiFailure> {
-    let &BarRules { lines, customs, ref tuning } = rules;
+    let BarRules { lines, customs, tuning, clock } = rules;
     if lines.is_empty() && customs.is_empty() {
         let standings: Vec<Standing> = judged
             .iter()
@@ -677,16 +866,15 @@ fn matched(
     let calendar_lines: Vec<(usize, CalendarPeriod, &Line)> = lines
         .iter()
         .enumerate()
-        .filter_map(|(k, line)| CalendarPeriod::of(line.period).map(|p| (k, p, line)))
+        .filter_map(|(k, &(_, line))| CalendarPeriod::of(line.period).map(|p| (k, p, line)))
         .collect();
     let minute_lines: Vec<(usize, MinutePeriod, &Line)> = lines
         .iter()
         .enumerate()
-        .filter_map(|(k, line)| MinutePeriod::of(line.period).map(|p| (k, p, line)))
+        .filter_map(|(k, &(_, line))| MinutePeriod::of(line.period).map(|p| (k, p, line)))
         .collect();
     let first_minute_line = minute_lines.first().map(|&(k, _, _)| k);
     let mut found: Vec<Vec<Option<Cell>>> = vec![vec![None; judged.len()]; customs.len()];
-    let mut clock: Option<CustomClock> = None;
 
     let mut calendar_folds: Vec<(usize, CalendarPeriod, bool, std::sync::Arc<LineFold>)> = Vec::with_capacity(calendar_lines.len());
     for &(k, period, line) in &calendar_lines {
@@ -703,7 +891,7 @@ fn matched(
             .iter()
             .filter(|&&(_, _, l)| l.period == screen_period)
             .map(|&(_, _, l)| Lookback::of_line(l))
-            .chain(customs.iter().filter(|c| c.period == screen_period).map(Lookback::of_custom))
+            .chain(customs.iter().copied().filter(|c| c.period == screen_period).map(Lookback::of_custom))
             .collect();
         if of_period.is_empty() {
             continue;
@@ -745,11 +933,11 @@ fn matched(
         .map(|(idx, _)| Survivor { idx, first_cell: None, first_minute_cell: None })
         .collect();
     let mut cal_order: Vec<usize> = (0..calendar_folds.len()).collect();
-    cal_order.sort_by_key(|&i| line_eval_cost(&lines[calendar_folds[i].0]));
+    cal_order.sort_by_key(|&i| line_eval_cost(lines[calendar_folds[i].0].1));
     let mut preview_buf = PreviewBuf::default();
     for pos in cal_order {
         let (k, period, split_open_bucket, ref fold) = calendar_folds[pos];
-        let line = &lines[k];
+        let line = lines[k].1;
         let cells = calendars.of(period);
         let bars = edition.bars(period);
         let today_cell = with_today_bars.then(|| cells.as_of());
@@ -782,7 +970,7 @@ fn matched(
         let cell_days = cell_days(cells);
         let positions: Vec<usize> = survivors.iter().map(|survivor| survivor.idx).collect();
         let matches = clock
-            .get_or_insert_with(|| CustomClock::start(tuning))
+            .get_or_init(|| CustomClock::start(tuning))
             .last_matches(custom, &positions, |idx| calendar_series(edition, period, cells, &cell_days, with_today_bars, judged[idx]))?;
         retain_custom(&mut survivors, &matches, found);
     }
@@ -795,7 +983,7 @@ fn matched(
                         .iter()
                         .filter(|&&(_, p, _)| p == period)
                         .map(|&(_, _, l)| Lookback::of_line(l))
-                        .chain(customs.iter().filter(|c| MinutePeriod::of(c.period) == Some(period)).map(Lookback::of_custom))
+                        .chain(customs.iter().copied().filter(|c| MinutePeriod::of(c.period) == Some(period)).map(Lookback::of_custom))
                         .collect();
                     if of_period.is_empty() {
                         continue;
@@ -865,7 +1053,7 @@ fn matched(
                     }
                     let positions: Vec<usize> = survivors.iter().map(|survivor| survivor.idx).collect();
                     let matches = clock
-                        .get_or_insert_with(|| CustomClock::start(tuning))
+                        .get_or_init(|| CustomClock::start(tuning))
                         .last_matches(custom, &positions, |idx| minute_series(edition, ctx, period, judged[idx]))?;
                     retain_custom(&mut survivors, &matches, found);
                 }
@@ -879,11 +1067,11 @@ fn matched(
         }
     }
 
-    let custom_first = customs.first().filter(|custom| custom.lines_before == 0);
-    let first_calendar = CalendarPeriod::of(custom_first.map_or_else(|| lines[0].period, |custom| custom.period));
+    let custom_first = customs.first().filter(|custom| lines.first().is_none_or(|&(at, _)| custom.at < at));
+    let first_calendar = CalendarPeriod::of(custom_first.map_or_else(|| lines[0].1.period, |custom| custom.period));
     let custom_first_minute = customs
         .iter()
-        .position(|custom| MinutePeriod::of(custom.period).is_some() && first_minute_line.is_none_or(|k| custom.lines_before <= k));
+        .position(|custom| MinutePeriod::of(custom.period).is_some() && first_minute_line.is_none_or(|k| custom.at < lines[k].0));
     let mut signals = HashMap::new();
     let hits = survivors
         .into_iter()
@@ -896,7 +1084,7 @@ fn matched(
             };
             let matched_at = custom_first_minute.map_or(first_minute_cell, |c| found[c][idx]);
             if !customs.is_empty() {
-                signals.insert(idx, customs.iter().zip(&found).filter_map(|(custom, found)| found[idx].map(|cell| custom_signal(custom, edition, calendars, judged[idx], with_today_bars.then_some(as_of), cell))).collect());
+                signals.insert(idx, customs.iter().zip(&found).filter_map(|(&custom, found)| found[idx].map(|cell| custom_signal(custom, edition, calendars, judged[idx], with_today_bars.then_some(as_of), cell))).collect());
             }
             (idx, matched_on, matched_at.map(api::UnixSeconds))
         })

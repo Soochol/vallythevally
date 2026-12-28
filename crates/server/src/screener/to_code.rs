@@ -331,24 +331,34 @@ pub fn convert(screen: &Screen) -> Converted {
         lines.push(format!("universe(markets={}, exclude={})", quoted(&markets.join("+")), quoted(&static_kinds.join(","))));
         lines.push(String::new());
     }
-    let mut names = Vec::new();
-    for condition in &screen.conditions {
-        match condition_rule(condition) {
-            Ok(rule) => {
-                let name = format!("c{}", names.len() + 1);
-                lines.push(format!("{name} = {rule}"));
-                names.push(name);
+    let mut translated = 0;
+    let mut terms = Vec::new();
+    for clause in screen.clauses() {
+        let mut names = Vec::new();
+        for condition in &screen.conditions[clause] {
+            match condition_rule(condition) {
+                Ok(rule) => {
+                    translated += 1;
+                    let name = format!("c{translated}");
+                    lines.push(format!("{name} = {rule}"));
+                    names.push(name);
+                }
+                Err(reason) => unsupported.push(reason),
             }
-            Err(reason) => unsupported.push(reason),
+        }
+        match names.len() {
+            0 => (),
+            1 => terms.append(&mut names),
+            _ => terms.push(format!("({})", names.join(" or "))),
         }
     }
-    if !names.is_empty() {
+    if translated > 0 {
         lines.push(String::new());
     }
-    let when = if names.is_empty() { "True".to_string() } else { names.join(" and ") };
+    let when = if terms.is_empty() { "True".to_string() } else { terms.join(" and ") };
     lines.push(format!("buy(when={when})"));
     lines.push(TIME_STOP.to_string());
-    Converted { source: lines.join("\n") + "\n", unsupported, conditions: names.len() }
+    Converted { source: lines.join("\n") + "\n", unsupported, conditions: translated }
 }
 
 #[cfg(test)]

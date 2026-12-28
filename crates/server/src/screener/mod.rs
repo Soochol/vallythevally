@@ -1,3 +1,4 @@
+mod clause;
 mod custom;
 mod engine;
 mod exact;
@@ -51,6 +52,7 @@ use crate::symbols::SymbolDirectory;
 use crate::setup_documents::parse_stored_screen;
 use crate::user_routes::read_json;
 use setup::JSON_LIMIT;
+use clause::Shortfall;
 use memory::{Edition, Memory};
 use live::{DataVersion, LOCAL_COLLECT_INTERVAL_SECS, LiveFailure};
 use micro::MicroRule;
@@ -178,6 +180,7 @@ struct SnapshotRun {
 
 struct MicroFiltering {
     base: Arc<ScreenerResult>,
+    group_unjudged: Arc<[(StockCode, Shortfall)]>,
     micros: Vec<MicroRule>,
     now: KstTime,
     basis: CollectionBasis,
@@ -940,7 +943,7 @@ impl Screener {
             CollectionError::Kis(error) => Lookup::ScreenerRun.failure(error.into(), self.clock.now()),
             error => data_changed(error.to_string()),
         })?;
-        self.judge(Judging { screen, edition, batch, calendar, need_day, now, basis, from_shared_data_only, minute: None, micro_live }).await
+        self.judge(Judging { screen, edition, batch, calendar, need_day, now, basis, from_shared_data_only, minute: None, micro_live }).await.map(|judged| judged.result)
     }
 
     async fn build_minute_basis(
@@ -1001,7 +1004,7 @@ impl Screener {
         bar_screen_key: String,
         version: &DataVersion,
         mut judging: SharedJudging,
-    ) -> Result<ScreenerResult, ApiFailure> {
+    ) -> Result<engine::Judged, ApiFailure> {
         let make_batch = |edition: &Edition, basis: CollectionBasis, now: KstTime| {
             shared.batch(
                 snapshot,
@@ -1010,7 +1013,7 @@ impl Screener {
                 now.kst_date(),
             )
         };
-        if judging.screen.micros.is_empty() {
+        if !judging.screen.splits_micro_stage() {
             let batch = make_batch(&judging.edition, judging.basis, judging.now);
             return self
                 .judge(Judging {
@@ -1027,7 +1030,7 @@ impl Screener {
                 })
                 .await;
         }
-        let micros = std::mem::take(&mut judging.screen.micros);
+        let micros = std::mem::take(&mut judging.screen.micros).into_iter().map(|micro| micro.rule).collect();
         let micro_live = judging.micro_live.take();
         let now = judging.now;
         let basis = judging.basis;
@@ -1058,14 +1061,17 @@ impl Screener {
             })
             .await?;
         shared.count_bar_stage(bar_judged_here);
-        self.filter_micro_stage(MicroFiltering {
-            base: bar_result.result.clone(),
-            micros,
-            now,
-            basis,
-            micro_live,
-        })
-        .await
+        let result = self
+            .filter_micro_stage(MicroFiltering {
+                base: bar_result.result.clone(),
+                group_unjudged: bar_result.group_unjudged.clone(),
+                micros,
+                now,
+                basis,
+                micro_live,
+            })
+            .await?;
+        Ok(engine::Judged { result, group_unjudged: Vec::new() })
     }
 
     async fn run_from_snapshot(self: &Arc<Self>, shared: &SharedQuotes, run: SnapshotRun, daily_micro_stamp: u64) -> Result<ScreenerResult, ApiFailure> {
@@ -1294,7 +1300,7 @@ impl Screener {
         let version = DataVersion::for_local(basis, now.kst_date(), observation, Some(batch.id), micro_live_version);
         let (cadence, next_check_at) = live::schedule_local(observation, now, batch.completed_at);
         let data_fp = live::data_token(version.fingerprint(), screen.custom_code());
-        let judged = self.judge(Judging { screen, edition, batch, calendar, need_day, now, basis, from_shared_data_only, minute: None, micro_live }).await?;
+        let judged = self.judge(Judging { screen, edition, batch, calendar, need_day, now, basis, from_shared_data_only, minute: None, micro_live }).await?.result;
         let rows_hash = live::rows_fingerprint(&judged);
         let token = live::format_token(data_fp, rows_hash);
         let result = parsed_known.is_none_or(|parsed| parsed.rows != rows_hash).then_some(judged);
@@ -1315,11 +1321,11 @@ impl Screener {
         if base.rows.is_empty() || (!edition.has_daily_micro() && self.daily_micro_dir.get().is_none() && !has_live) {
             return Ok(ScreenerResult::clone(&base));
         }
-        self.filter_micro_stage(MicroFiltering { base, micros: Vec::new(), now, basis, micro_live }).await
+        self.filter_micro_stage(MicroFiltering { base, group_unjudged: Arc::default(), micros: Vec::new(), now, basis, micro_live }).await
     }
 
     async fn filter_micro_stage(self: &Arc<Self>, filtering: MicroFiltering) -> Result<ScreenerResult, ApiFailure> {
-        let MicroFiltering { base, micros, now, basis, micro_live } = filtering;
+        let MicroFiltering { base, group_unjudged, micros, now, basis, micro_live } = filtering;
         let _permit = self.judge_permits.acquire().await.expect("판정 세마포어가 열려 있다");
         let me = self.clone();
         let started = std::time::Instant::now();
@@ -1330,7 +1336,7 @@ impl Screener {
             if me.store.generation() != basis.generation || me.next_run.load(Ordering::SeqCst) != basis.update_epoch {
                 return Err(data_changed("조회 중 확정 이력이 바뀌었습니다. 업데이트가 끝난 뒤 다시 실행하세요"));
             }
-            if base.rows.is_empty() {
+            if base.rows.is_empty() && group_unjudged.is_empty() {
                 return Ok(ScreenerResult::clone(&base));
             }
             let program_days = micros.iter().find_map(|rule| match *rule {
@@ -1354,12 +1360,17 @@ impl Screener {
                 .filter(|live| as_of == now.kst_date() && live.version.date == kst_date_yyyymmdd(as_of))
                 .map(|live| &live.rows);
             let micro_windows = me.store.micro_windows(as_of, &days_list, live_today, me.daily_micro_dir.get().map(PathBuf::as_path))?;
+            let admitted = |code: &StockCode| micros.iter().all(|rule| rule.admits(micro_windows.get(&rule.days()).and_then(|map| map.get(code))));
+            let mut excluded = base.excluded;
+            for &(_, why) in group_unjudged.iter().filter(|(code, _)| !admitted(code)) {
+                engine::count_exclusion(&mut excluded, why, |count| count - 1);
+            }
             let mut rows = Vec::with_capacity(base.rows.len());
             for row in &base.rows {
                 let Ok(code) = StockCode::parse(&row.symbol.0) else {
                     continue;
                 };
-                if !micros.iter().all(|rule| rule.admits(micro_windows.get(&rule.days()).and_then(|map| map.get(&code)))) {
+                if !admitted(&code) {
                     continue;
                 }
                 let mut next = row.clone();
@@ -1386,7 +1397,7 @@ impl Screener {
                 collection_completed_at: base.collection_completed_at,
                 missing_summary: base.missing_summary,
                 universe: base.universe,
-                excluded: base.excluded,
+                excluded,
                 minute_basis: base.minute_basis.clone(),
                 rows,
             })
@@ -1413,14 +1424,14 @@ impl Screener {
         data_changed("조회 중 확정 이력이 바뀌었습니다. 업데이트가 끝난 뒤 다시 실행하세요")
     }
 
-    async fn judge(self: &Arc<Self>, judging: Judging) -> Result<ScreenerResult, ApiFailure> {
+    async fn judge(self: &Arc<Self>, judging: Judging) -> Result<engine::Judged, ApiFailure> {
         let Judging { screen, edition, batch, calendar, need_day, now, basis, from_shared_data_only, minute, micro_live } = judging;
         let (generation, update_epoch) = (basis.generation, basis.update_epoch);
         let edition_generation = edition.generation();
         let _permit = self.judge_permits.acquire().await.expect("판정 세마포어가 열려 있다");
         let me = self.clone();
         let started = std::time::Instant::now();
-        let (judged, cleared_mismatches) = tokio::task::spawn_blocking(move || -> Result<(ScreenerResult, bool), ApiFailure> {
+        let (judged, cleared_mismatches) = tokio::task::spawn_blocking(move || -> Result<(engine::Judged, bool), ApiFailure> {
             if me.clock.now().kst_date() != batch.target || batch.target != now.kst_date() {
                 return Err(data_changed("실행 중 날짜가 바뀌었습니다. 다시 실행하세요"));
             }
@@ -1449,7 +1460,7 @@ impl Screener {
                 live: micro_live.as_deref(),
                 shared_dir: me.daily_micro_dir.get().map(PathBuf::as_path),
             };
-            let result = engine::screen(&active_edition, &screen, &batch, calendar.observation(me.clock.now()), &me.store, minute.as_ref(), micro_ctx)?;
+            let result = engine::judge(&active_edition, &screen, &batch, calendar.observation(me.clock.now()), &me.store, minute.as_ref(), micro_ctx)?;
             if me.store.generation() != expected_gen || me.next_run.load(Ordering::SeqCst) != update_epoch || me.clock.now().kst_date() != batch.target {
                 return Err(data_changed("판정 중 날짜나 확정 이력이 바뀌었습니다. 다시 실행하세요"));
             }

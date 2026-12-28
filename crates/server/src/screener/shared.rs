@@ -7,6 +7,7 @@ use domain::{KstDate, KstTime, Ohlcv, Price, StockCode, Venue, Volume};
 use tokio::sync::OnceCell;
 
 use super::Observation;
+use super::clause::Shortfall;
 use super::engine;
 use super::live::{DataVersion, rows_fingerprint};
 use super::memory::Edition;
@@ -76,15 +77,17 @@ impl ResultKey {
 
 pub(super) struct SharedResult {
     pub result: Arc<ScreenerResult>,
+    pub group_unjudged: Arc<[(StockCode, Shortfall)]>,
     pub rows_hash: u64,
     pub bytes: usize,
 }
 
 impl SharedResult {
-    pub(super) fn new(result: ScreenerResult) -> Arc<Self> {
+    pub(super) fn new(judged: engine::Judged) -> Arc<Self> {
+        let engine::Judged { result, group_unjudged } = judged;
         let rows_hash = rows_fingerprint(&result);
-        let bytes = estimate_result_bytes(&result);
-        Arc::new(SharedResult { result: Arc::new(result), rows_hash, bytes })
+        let bytes = estimate_result_bytes(&result) + std::mem::size_of_val(group_unjudged.as_slice());
+        Arc::new(SharedResult { result: Arc::new(result), group_unjudged: group_unjudged.into(), rows_hash, bytes })
     }
 }
 
@@ -96,7 +99,7 @@ pub(super) fn estimate_result_bytes(result: &ScreenerResult) -> usize {
         .iter()
         .map(|row| {
             let signals: usize = row.signals.iter().map(|signal| std::mem::size_of_val(signal) + signal.name.len()).sum();
-            row.symbol.0.len() + row.name.len() + row.ranks.len() * std::mem::size_of::<(ScreenRankBy, u32)>() + signals
+            row.symbol.0.len() + row.name.len() + row.ranks.len() * std::mem::size_of::<(ScreenRankBy, u32)>() + signals + std::mem::size_of_val(row.matched_conditions.as_slice())
         })
         .sum();
     fixed.saturating_add(strings)
@@ -225,8 +228,14 @@ fn is_micro_condition(condition: &Condition) -> bool {
 pub(super) fn screen_keys(screen: &Screen) -> ScreenKeys {
     let all: Vec<&Condition> = screen.conditions.iter().collect();
     let bar_only: Vec<&Condition> = screen.conditions.iter().filter(|c| !is_micro_condition(c)).collect();
-    let full = format_screen_key(&all, screen);
-    let bar = if bar_only.len() == all.len() { full.clone() } else { format_screen_key(&bar_only, screen) };
+    let mut full = format_screen_key(&all, screen);
+    let mut bar = if bar_only.len() == all.len() { full.clone() } else { format_screen_key(&bar_only, screen) };
+    if !screen.or_with_previous.is_empty() {
+        let joined = format!("|or{:?}", screen.or_with_previous);
+        let micro_at: Vec<usize> = all.iter().enumerate().filter(|(_, condition)| is_micro_condition(condition)).map(|(at, _)| at).collect();
+        full.push_str(&joined);
+        bar.push_str(&format!("{joined}|micro{micro_at:?}"));
+    }
     ScreenKeys { full, bar }
 }
 
