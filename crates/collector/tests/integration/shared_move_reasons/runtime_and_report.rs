@@ -89,7 +89,7 @@ async fn ac1_runs_every_minute_in_regular_hours_for_common_stocks_only_and_skips
         (KstDate::new(2026, 11, 23).unwrap(), 10, 0),
         (KstDate::new(2026, 11, 24).unwrap(), 10, 0),
         (trading_day, 8, 59),
-        (trading_day, 15, 31),
+        (trading_day, 20, 1),
     ] {
         let clock = Clock::fake(kst(day, h, m, 0));
         let rest = make_rest(transport.clone(), &clock);

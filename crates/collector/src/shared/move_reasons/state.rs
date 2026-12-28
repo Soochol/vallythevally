@@ -1,9 +1,9 @@
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use super::config::MoveReasonConfig;
 use super::model::{
     CommonStockQuote, EPS, EndCause, MoveDirection, MoveReasonEvent, NewsReason, NewsSourceKind,
-    NewsTickStats, ReasonDetail, ReasonKind, ThemeReason, ThemeSource,
+    NewsTickStats, ReasonDetail, ReasonKind, SessionQuotes, ThemeReason, ThemeSource,
 };
 use super::rules::ExtractedNews;
 
@@ -37,6 +37,8 @@ pub struct MoveReasonTracker {
     news_candidates: HashMap<(String, MoveDirection), Vec<NewsReason>>,
     infostock_themes: HashMap<String, InfostockThemeSlot>,
     newly_ambiguous: BTreeSet<String>,
+    paused: BTreeSet<String>,
+    span_peaks: HashMap<(String, MoveDirection), f64>,
 }
 
 impl MoveReasonTracker {
@@ -49,6 +51,10 @@ impl MoveReasonTracker {
         for event in events {
             match event {
                 MoveReasonEvent::MoveObserved { code, direction, change_pct, traded_million_won, .. } => {
+                    if MoveDirection::from_change_pct(*change_pct, config.report_min_change_pct).is_none() {
+                        tracker.raise_span_peak(code, *direction, *change_pct);
+                        continue;
+                    }
                     let entry = tracker.observed.entry((code.clone(), *direction)).or_insert(ObservedMove {
                         peak_abs_change_pct: 0.0,
                         max_traded_million_won: 0,
@@ -60,7 +66,8 @@ impl MoveReasonTracker {
                         entry.met_traded_threshold = true;
                     }
                 }
-                MoveReasonEvent::ReasonOpened { at, code, direction, kind, detail, .. } => {
+                MoveReasonEvent::ReasonOpened { at, code, direction, kind, detail, change_pct, .. } => {
+                    tracker.raise_span_peak(code, *direction, *change_pct);
                     tracker.active.insert(
                         (code.clone(), *kind),
                         ActiveSpan { started_at: *at, direction: *direction, detail: detail.clone() },
@@ -83,10 +90,81 @@ impl MoveReasonTracker {
                 MoveReasonEvent::InfostockThemeAmbiguous { code, .. } => {
                     tracker.infostock_themes.insert(code.clone(), InfostockThemeSlot::Ambiguous);
                 }
+                MoveReasonEvent::TradingPaused { code, .. } => {
+                    tracker.paused.insert(code.clone());
+                }
+                MoveReasonEvent::TradingResumed { code, .. } => {
+                    tracker.paused.remove(code);
+                }
                 MoveReasonEvent::MinuteTick { .. } => {}
             }
         }
         tracker
+    }
+
+    fn raise_span_peak(&mut self, code: &str, direction: MoveDirection, change_pct: f64) {
+        let peak = self.span_peaks.entry((code.to_owned(), direction)).or_insert(0.0);
+        *peak = peak.max(change_pct.abs());
+    }
+
+    fn mark_trading(&mut self, at: i64, session: &SessionQuotes) -> Vec<MoveReasonEvent> {
+        let mut events = Vec::new();
+        let resumed: Vec<String> = self.paused.iter().filter(|code| session.live.contains_key(*code)).cloned().collect();
+        for code in resumed {
+            self.paused.remove(&code);
+            events.push(MoveReasonEvent::TradingResumed { at, code });
+        }
+        let newly_stopped: BTreeMap<String, i64> = self
+            .active
+            .keys()
+            .filter(|(code, _)| !self.paused.contains(code))
+            .filter_map(|(code, _)| session.stopped_at.get(code).map(|stopped_at| (code.clone(), *stopped_at)))
+            .collect();
+        for (code, stopped_at) in newly_stopped {
+            self.paused.insert(code.clone());
+            events.push(MoveReasonEvent::TradingPaused { at: stopped_at, code });
+        }
+        events
+    }
+
+    fn observe_span_peaks(
+        &mut self,
+        at: i64,
+        quotes: &HashMap<String, CommonStockQuote>,
+        config: &MoveReasonConfig,
+    ) -> Vec<MoveReasonEvent> {
+        let mut spans: Vec<(&(String, ReasonKind), MoveDirection)> =
+            self.active.iter().map(|(key, span)| (key, span.direction)).collect();
+        spans.sort();
+        let mut events = Vec::new();
+        for ((code, _), direction) in spans {
+            let Some(quote) = quotes.get(code) else {
+                continue;
+            };
+            let key = (code.clone(), direction);
+            if !direction.matches(quote.change_pct)
+                || MoveDirection::from_change_pct(quote.change_pct, config.report_min_change_pct).is_some()
+                || self.observed.contains_key(&key)
+            {
+                continue;
+            }
+            let Some(peak) = self.span_peaks.get_mut(&key) else {
+                continue;
+            };
+            if quote.change_pct.abs() < *peak + PEAK_CHANGE_DELTA_PCT {
+                continue;
+            }
+            *peak = quote.change_pct.abs();
+            events.push(MoveReasonEvent::MoveObserved {
+                at,
+                code: quote.code.clone(),
+                name: quote.name.clone(),
+                direction,
+                change_pct: quote.change_pct,
+                traded_million_won: quote.traded_million_won,
+            });
+        }
+        events
     }
 
     pub fn active_span(&self, code: &str, kind: ReasonKind) -> Option<&ActiveSpan> {
@@ -214,7 +292,7 @@ impl MoveReasonTracker {
     pub fn apply_minute(
         &mut self,
         at: i64,
-        quotes: &HashMap<String, CommonStockQuote>,
+        session: &SessionQuotes,
         theme_reasons: &HashMap<(String, ThemeSource), ThemeReason>,
         config: &MoveReasonConfig,
         news_stats: NewsTickStats,
@@ -223,6 +301,8 @@ impl MoveReasonTracker {
         for code in std::mem::take(&mut self.newly_ambiguous) {
             events.push(MoveReasonEvent::InfostockThemeAmbiguous { at, code });
         }
+        events.extend(self.mark_trading(at, session));
+        let quotes = &session.live;
 
         let mut codes: Vec<&String> = quotes.keys().collect();
         codes.sort();
@@ -262,9 +342,14 @@ impl MoveReasonTracker {
             }
         }
 
+        events.extend(self.observe_span_peaks(at, quotes, config));
+
         let mut active_keys: Vec<(String, ReasonKind)> = self.active.keys().cloned().collect();
         active_keys.sort();
         for (code, kind) in active_keys {
+            if session.stopped_at.contains_key(&code) {
+                continue;
+            }
             let Some(span) = self.active.get(&(code.clone(), kind)).cloned() else {
                 continue;
             };
@@ -291,6 +376,7 @@ impl MoveReasonTracker {
                     (quote.code.clone(), ReasonKind::News),
                     ActiveSpan { started_at: at, direction: dir, detail: detail.clone() },
                 );
+                self.raise_span_peak(&quote.code, dir, quote.change_pct);
                 events.push(MoveReasonEvent::ReasonOpened {
                     at,
                     code: quote.code.clone(),
@@ -315,6 +401,7 @@ impl MoveReasonTracker {
                             (quote.code.clone(), kind),
                             ActiveSpan { started_at: at, direction: dir, detail: detail.clone() },
                         );
+                        self.raise_span_peak(&quote.code, dir, quote.change_pct);
                         events.push(MoveReasonEvent::ReasonOpened {
                             at,
                             code: quote.code.clone(),
@@ -353,7 +440,12 @@ mod tests {
             name: format!("종목{code}"),
             change_pct,
             traded_million_won,
+            traded_at: None,
         }
+    }
+
+    fn session(quotes: &HashMap<String, CommonStockQuote>) -> SessionQuotes {
+        SessionQuotes { live: quotes.clone(), ..SessionQuotes::default() }
     }
 
     fn news_hit(code: &str, dir: MoveDirection, id: &str, kind: NewsSourceKind, theme_name: Option<&str>) -> ExtractedNews {
@@ -380,15 +472,15 @@ mod tests {
         tracker.record_news_hit(news_hit("005930", MoveDirection::Down, "a2", NewsSourceKind::FeaturedArticle, None));
 
         let q1 = HashMap::from([("005930".into(), quote("005930", 4.0, 1_500))]);
-        let ev1 = tracker.apply_minute(1_000, &q1, &HashMap::new(), &config, NewsTickStats::default());
+        let ev1 = tracker.apply_minute(1_000, &session(&q1), &HashMap::new(), &config, NewsTickStats::default());
         assert!(ev1.iter().any(|e| matches!(e, MoveReasonEvent::ReasonOpened { at: 1_000, direction: MoveDirection::Up, kind: ReasonKind::News, .. })));
 
-        let ev2 = tracker.apply_minute(1_060, &q1, &HashMap::new(), &config, NewsTickStats::default());
+        let ev2 = tracker.apply_minute(1_060, &session(&q1), &HashMap::new(), &config, NewsTickStats::default());
         assert!(!ev2.iter().any(|e| matches!(e, MoveReasonEvent::ReasonOpened { .. } | MoveReasonEvent::ReasonClosed { .. })));
         assert_eq!(tracker.active_span("005930", ReasonKind::News).unwrap().started_at, 1_000);
 
         let q3 = HashMap::from([("005930".into(), quote("005930", -4.0, 2_000))]);
-        let ev3 = tracker.apply_minute(1_120, &q3, &HashMap::new(), &config, NewsTickStats::default());
+        let ev3 = tracker.apply_minute(1_120, &session(&q3), &HashMap::new(), &config, NewsTickStats::default());
         assert!(ev3.iter().any(|e| matches!(e, MoveReasonEvent::ReasonClosed { at: 1_120, direction: MoveDirection::Up, kind: ReasonKind::News, cause: EndCause::DirectionChanged, .. })));
         assert!(ev3.iter().any(|e| matches!(e, MoveReasonEvent::ReasonOpened { at: 1_120, direction: MoveDirection::Down, kind: ReasonKind::News, .. })));
 
@@ -397,8 +489,30 @@ mod tests {
         all_events.extend(ev2);
         all_events.extend(ev3);
         let mut replayed = MoveReasonTracker::replay(&all_events, &config);
-        let ev4 = replayed.apply_minute(1_180, &q3, &HashMap::new(), &config, NewsTickStats::default());
+        let ev4 = replayed.apply_minute(1_180, &session(&q3), &HashMap::new(), &config, NewsTickStats::default());
         assert!(!ev4.iter().any(|e| matches!(e, MoveReasonEvent::ReasonOpened { .. } | MoveReasonEvent::ReasonClosed { .. })));
+    }
+
+    #[test]
+    fn a_reason_opened_below_the_report_threshold_keeps_recording_its_peak_across_a_restart() {
+        let config = MoveReasonConfig::default();
+        let mut tracker = MoveReasonTracker::new();
+        tracker.record_news_hit(news_hit("005930", MoveDirection::Up, "a1", NewsSourceKind::FeaturedArticle, None));
+        let mut recorded = Vec::new();
+        let mut observed = Vec::new();
+        for (at, change_pct) in [(1_000, 1.5), (1_060, 1.55), (1_120, 2.4), (1_180, 2.0)] {
+            let quotes = HashMap::from([("005930".into(), quote("005930", change_pct, 1_500))]);
+            recorded.extend(tracker.apply_minute(at, &session(&quotes), &HashMap::new(), &config, NewsTickStats::default()));
+            tracker = MoveReasonTracker::replay(&recorded, &config);
+        }
+        let quotes = HashMap::from([("005930".into(), quote("005930", 3.0, 1_500))]);
+        recorded.extend(tracker.apply_minute(1_240, &session(&quotes), &HashMap::new(), &config, NewsTickStats::default()));
+        for event in &recorded {
+            if let MoveReasonEvent::MoveObserved { at, change_pct, .. } = event {
+                observed.push((*at, *change_pct));
+            }
+        }
+        assert_eq!(observed, [(1_120, 2.4), (1_240, 3.0)]);
     }
 
     #[test]
@@ -408,11 +522,11 @@ mod tests {
         tracker.record_news_hit(news_hit("000150", MoveDirection::Up, "t1", NewsSourceKind::InfostockTheme, Some("원전")));
 
         let q = HashMap::from([("000150".into(), quote("000150", 4.5, 1_200))]);
-        let ev1 = tracker.apply_minute(1_000, &q, &HashMap::new(), &config, NewsTickStats::default());
+        let ev1 = tracker.apply_minute(1_000, &session(&q), &HashMap::new(), &config, NewsTickStats::default());
         assert!(ev1.iter().any(|e| matches!(e, MoveReasonEvent::ReasonOpened { kind: ReasonKind::News, .. })));
 
         tracker.record_news_hit(news_hit("000150", MoveDirection::Up, "t2", NewsSourceKind::InfostockTheme, Some("로봇")));
-        let ev2 = tracker.apply_minute(1_060, &q, &HashMap::new(), &config, NewsTickStats::default());
+        let ev2 = tracker.apply_minute(1_060, &session(&q), &HashMap::new(), &config, NewsTickStats::default());
         assert!(ev2.iter().any(|e| matches!(e, MoveReasonEvent::InfostockThemeAmbiguous { code, .. } if code == "000150")));
         assert!(ev2.iter().any(|e| matches!(e, MoveReasonEvent::ReasonClosed { kind: ReasonKind::News, cause: EndCause::ConditionLost, .. })));
         assert!(tracker.active_span("000150", ReasonKind::News).is_none());
@@ -420,7 +534,7 @@ mod tests {
         let mut all_events = ev1;
         all_events.extend(ev2);
         let mut replayed = MoveReasonTracker::replay(&all_events, &config);
-        let ev3 = replayed.apply_minute(1_120, &q, &HashMap::new(), &config, NewsTickStats::default());
+        let ev3 = replayed.apply_minute(1_120, &session(&q), &HashMap::new(), &config, NewsTickStats::default());
         assert!(!ev3.iter().any(|e| matches!(e, MoveReasonEvent::ReasonOpened { code, kind: ReasonKind::News, .. } if code == "000150")));
     }
 }

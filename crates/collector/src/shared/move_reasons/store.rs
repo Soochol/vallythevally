@@ -161,6 +161,7 @@ fn extract_quotes(
                 name: name.clone(),
                 change_pct,
                 traded_million_won: row.traded_million_won,
+                traded_at: row.traded_at,
             },
         );
     }

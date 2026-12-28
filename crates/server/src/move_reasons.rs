@@ -173,7 +173,10 @@ impl DayReasons {
                         active.quote = RecordedQuote { change_pct: *change_pct, at: *at };
                     }
                 }
-                MoveReasonEvent::MinuteTick { .. } | MoveReasonEvent::InfostockThemeAmbiguous { .. } => {}
+                MoveReasonEvent::MinuteTick { .. }
+                | MoveReasonEvent::InfostockThemeAmbiguous { .. }
+                | MoveReasonEvent::TradingPaused { .. }
+                | MoveReasonEvent::TradingResumed { .. } => {}
             }
         }
         DayReasons { stocks }

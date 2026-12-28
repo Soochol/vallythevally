@@ -221,6 +221,14 @@ pub enum MoveReasonEvent {
         at: i64,
         code: String,
     },
+    TradingPaused {
+        at: i64,
+        code: String,
+    },
+    TradingResumed {
+        at: i64,
+        code: String,
+    },
 }
 
 pub fn events_path(shared_dir: &Path, date: KstDate) -> PathBuf {

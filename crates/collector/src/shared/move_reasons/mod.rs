@@ -23,7 +23,7 @@ use super::job::{JobCall, JobError, JobFuture, JobWindow, SharedJob};
 pub use config::MoveReasonConfig;
 pub use model::{
     CommonStockQuote, EndCause, MoveDirection, MoveReasonEvent, NewsReason, NewsSourceKind, NewsTickStats,
-    PeerMove, ReasonDetail, ReasonKind, ThemeGroup, ThemeReason, ThemeSource,
+    PeerMove, ReasonDetail, ReasonKind, SessionQuotes, ThemeGroup, ThemeReason, ThemeSource,
 };
 pub use news_fetch::{NewsBudget, NewsFetchOutput, NewsFetcher};
 pub use report::{
@@ -46,22 +46,24 @@ const REGULAR_OPEN: TimeOfDay = match TimeOfDay::hms(9, 0, 0) {
     Some(time) => time,
     None => unreachable!(),
 };
-const REGULAR_CLOSE_END: TimeOfDay = match TimeOfDay::hms(15, 30, 59) {
-    Some(time) => time,
-    None => unreachable!(),
-};
-const WINDOW_END: TimeOfDay = match TimeOfDay::hms(15, 31, 0) {
+const RECORDING_END: TimeOfDay = match TimeOfDay::hms(20, 1, 0) {
     Some(time) => time,
     None => unreachable!(),
 };
 const DEFAULT_PERIOD_SECS: u64 = 60;
+
+#[derive(Clone, Copy)]
+struct DayTimes {
+    fresh_since: KstTime,
+    regular_close: i64,
+}
 
 #[derive(Default)]
 struct JobRuntime {
     day: Option<KstDate>,
     tracker: MoveReasonTracker,
     fetcher: NewsFetcher,
-    fresh_since: Option<KstTime>,
+    times: Option<DayTimes>,
 }
 
 #[derive(Default)]
@@ -77,8 +79,12 @@ fn previous_market_close(paths: &CollectorPaths, today: KstDate) -> KstTime {
         .map(|back| today.add_days(-back))
         .find(|&date| server::calendar::is_trading_day(paths, date))
         .unwrap_or_else(|| today.add_days(-1));
-    let close_minute = server::calendar::trading_hours_for(paths, previous).close_minute();
-    KstTime::from_kst_civil(previous, TimeOfDay::MIDNIGHT).plus_secs(i64::from(close_minute) * 60)
+    close_of(paths, previous)
+}
+
+fn close_of(paths: &CollectorPaths, date: KstDate) -> KstTime {
+    let close_minute = server::calendar::trading_hours_for(paths, date).close_minute();
+    KstTime::from_kst_civil(date, TimeOfDay::MIDNIGHT).plus_secs(i64::from(close_minute) * 60)
 }
 
 fn load_tracker_for_day(shared_dir: &Path, date: KstDate, config: &MoveReasonConfig) -> MoveReasonTracker {
@@ -95,7 +101,7 @@ fn load_tracker_for_day(shared_dir: &Path, date: KstDate, config: &MoveReasonCon
 
 impl SharedJob for MoveReasonsJob {
     fn window(&self) -> JobWindow {
-        JobWindow { start: REGULAR_OPEN, end: WINDOW_END }
+        JobWindow { start: REGULAR_OPEN, end: RECORDING_END }
     }
 
     fn brokers(&self) -> &'static [Broker] {
@@ -126,7 +132,7 @@ impl SharedJob for MoveReasonsJob {
                 return Ok(());
             }
             let tod = now.kst_time_of_day();
-            if tod < REGULAR_OPEN || tod > REGULAR_CLOSE_END {
+            if tod < REGULAR_OPEN || tod >= RECORDING_END {
                 return Ok(());
             }
 
@@ -151,29 +157,33 @@ impl SharedJob for MoveReasonsJob {
                 .map_err(|error| JobError(format!("기존 기록을 복구하지 못했습니다: {error}")))?;
                 runtime.fetcher.reset_for_day(today);
                 runtime.day = Some(today);
-                runtime.fresh_since = None;
+                runtime.times = None;
             }
-            let fresh_since = match runtime.fresh_since {
-                Some(at) => at,
+            let times = match runtime.times {
+                Some(times) => times,
                 None => {
                     let paths = CollectorPaths::shared_only(call.shared_dir.to_path_buf());
-                    let at = tokio::task::spawn_blocking(move || previous_market_close(&paths, today))
-                        .await
-                        .map_err(|error| JobError(format!("직전 거래일을 찾지 못했습니다: {error}")))?;
-                    runtime.fresh_since = Some(at);
-                    at
+                    let times = tokio::task::spawn_blocking(move || DayTimes {
+                        fresh_since: previous_market_close(&paths, today),
+                        regular_close: close_of(&paths, today).unix(),
+                    })
+                    .await
+                    .map_err(|error| JobError(format!("거래 시각을 찾지 못했습니다: {error}")))?;
+                    runtime.times = Some(times);
+                    times
                 }
             };
+            let session = SessionQuotes::split(loaded.quotes, now.unix(), times.regular_close);
 
-            let fetch_output = if loaded.quotes.is_empty() {
+            let fetch_output = if session.is_empty() {
                 NewsFetchOutput::default()
             } else {
                 let explained_news_codes = runtime.tracker.active_news_codes();
                 let poll_ctx = news_fetch::NewsPollContext {
                     date: today,
                     now,
-                    fresh_since,
-                    quotes: &loaded.quotes,
+                    fresh_since: times.fresh_since,
+                    quotes: &session.live,
                     explained_news_codes: &explained_news_codes,
                     stock_index: loaded.stock_index.as_ref(),
                     config: &config,
@@ -182,10 +192,10 @@ impl SharedJob for MoveReasonsJob {
             };
             runtime.tracker.record_news_hits(fetch_output.hits);
 
-            let theme_reasons = evaluate_themes(&loaded.quotes, &loaded.themes, &config);
+            let theme_reasons = evaluate_themes(&session.live, &loaded.themes, &config);
             let events = runtime.tracker.apply_minute(
                 now.unix(),
-                &loaded.quotes,
+                &session,
                 &theme_reasons,
                 &config,
                 fetch_output.stats,

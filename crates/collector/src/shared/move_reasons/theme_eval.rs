@@ -90,7 +90,7 @@ mod tests {
     fn evaluate_themes_checks_exact_threshold_boundaries() {
         let config = MoveReasonConfig::default();
         let make_quote = |code: &str, pct: f64| {
-            (code.to_owned(), CommonStockQuote { code: code.to_owned(), name: format!("종목{code}"), change_pct: pct, traded_million_won: 2_000 })
+            (code.to_owned(), CommonStockQuote { code: code.to_owned(), name: format!("종목{code}"), change_pct: pct, traded_million_won: 2_000, traded_at: None })
         };
 
         let mut quotes = HashMap::from([
@@ -110,7 +110,7 @@ mod tests {
         assert_eq!(out[&("000001".into(), ThemeSource::Kiwoom)].theme_name, "키움A");
         assert!(!out.contains_key(&("000002".into(), ThemeSource::Recommended)));
 
-        quotes.insert("000005".into(), CommonStockQuote { code: "000005".into(), name: "종목000005".into(), change_pct: 0.7, traded_million_won: 2_000 });
+        quotes.insert("000005".into(), CommonStockQuote { code: "000005".into(), name: "종목000005".into(), change_pct: 0.7, traded_million_won: 2_000, traded_at: None });
         let avg_09 = ThemeGroup { source: ThemeSource::Kiwoom, name: "평균09".into(), members: vec!["000001".into(), "000003".into(), "000004".into(), "000005".into()] };
         assert!(!evaluate_themes(&quotes, &[avg_09], &config).contains_key(&("000001".into(), ThemeSource::Kiwoom)));
     }
