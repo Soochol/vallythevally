@@ -3,7 +3,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { DEFAULT_ICHIMOKU_STYLE, ichimokuStyleOf, type IndicatorConfig } from "../../chart/settings";
 import { toWireWindow } from "../../persist/windowStates";
 import { readLocalCustomIndicators, refreshLibrary, resetCustomIndicators } from "../../stores/customIndicatorLibrary";
-import type { CodeTarget } from "../../stores/codePanel";
+import type { IndicatorCodeTarget } from "../../stores/codePanel";
 import { ensureCustomIndicators, LOCAL_CUSTOM_INDICATORS_KEY, saveEntry, useCustomIndicators } from "../../stores/customIndicators";
 import { chartWindows, DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { usePersistStore } from "../../stores/persist";
@@ -372,7 +372,7 @@ describe("다른 탭에서 고친 지표", () => {
     localStorage.setItem(LOCAL_CUSTOM_INDICATORS_KEY, JSON.stringify([{ ...held, source, revision: held!.revision + 1 }]));
     return refreshLibrary();
   };
-  const openedMine = async (reopen: (target: CodeTarget) => void) => {
+  const openedMine = async (reopen: (target: IndicatorCodeTarget) => void) => {
     await saveEntry({ id: "a", name: "내것", source: OLD, look: { place: null, plots: [] } });
     const result = openPanelSession({ kind: "mine", indicatorId: "a", configId: null, chart: CELL, beside: CELL }, analyze, () => {}, undefined, reopen);
     if (!("session" in result)) throw new Error(result.refused);

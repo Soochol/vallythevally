@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { BacktestMetrics } from "../../api/generated/BacktestMetrics";
 import { PageFrame } from "../pages/PageFrame";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
@@ -32,6 +33,7 @@ import { MetricsDrawer } from "./Workbench";
 import { readAutoRun, windowReturns, writeAutoRun } from "./workbench";
 import { isTypingTarget } from "../../lib/typingTarget";
 import { useSelectionStore } from "../../stores/selection";
+import { useStrategyCode } from "../../lib/strategyCodeHost";
 import { keyAction, keysBlocked } from "./keys";
 import { PhoneBacktestScreen } from "./PhoneBacktestView";
 import { CandidatesColumn } from "./report/CandidatesColumn";
@@ -216,7 +218,10 @@ export function BacktestPage() {
     };
   }, [runStore, activeName]);
   useEffect(() => () => compareAbort.current?.abort(), []);
-  const [codeOpen, setCodeOpen] = useState(false);
+  const strategyCode = useStrategyCode();
+  const codeOpen = strategyCode.shown;
+  const editorMemory = useRef<unknown>(null);
+  const toggleCode = () => (codeOpen ? strategyCode.close() : strategyCode.open());
   const shell = useRef<HTMLDivElement>(null);
   const [dialog, setDialog] = useState<"new" | "mine" | "metrics" | "keys" | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -317,7 +322,7 @@ export function BacktestPage() {
         case "run":
           return minute ? undefined : server.runNow();
         case "code":
-          return setCodeOpen((open) => !open);
+          return toggleCode();
         case "speak":
           return requestAnimationFrame(() => shell.current?.querySelector<HTMLElement>(".bt-speech-input")?.focus());
         case "format":
@@ -382,10 +387,6 @@ export function BacktestPage() {
       />
     );
   }
-  const startEditing = () => {
-    setCodeOpen(true);
-    requestAnimationFrame(() => shell.current?.querySelector<HTMLElement>('.bt-code-pane [role="textbox"]')?.focus());
-  };
   const firstProblem = diagnostics[0];
   const pinned = compareTarget !== null;
   const hasTrades = result !== null && result.tradeCount > 0;
@@ -410,7 +411,7 @@ export function BacktestPage() {
             onMine={() => setDialog("mine")}
             onSave={() => void strategies.save()}
             onUndo={undo}
-            onToggleCode={() => setCodeOpen((open) => !open)}
+            onToggleCode={toggleCode}
           />
           {strategies.note && (
             <p className={strategies.note.tone === "ok" ? "bt-muted bt-note" : "bt-banner bt-banner-danger"} role={strategies.note.tone === "ok" ? "status" : "alert"}>
@@ -433,148 +434,152 @@ export function BacktestPage() {
             onCancel={server.cancel}
             onKeys={() => setDialog("keys")}
           />
-          <div className="bt-body" data-code={codeOpen ? "" : undefined}>
-            {codeOpen && (
-              <EditorPane
-                source={source}
-                diagnostics={diagnostics}
-                analysis={analysis}
-                service={service}
-                formatTick={formatTick}
-                onChange={(text) => {
-                  forgetTuning();
-                  setSource(text);
-                }}
-                onFormat={format}
-              />
-            )}
-            <div className="bt-results" role="region" aria-label="백테스트 결과" data-stale={stale ? "" : undefined}>
-              {firstProblem && (
-                <div className="bt-banner bt-banner-warning bt-problem" role="note">
-                  <span>
-                    코드에 고칠 곳이 있습니다. {firstProblem.line}번째 줄: {plainMessage(firstProblem.message)}
-                    {stale ? " 아래는 고치기 전 결과입니다." : ""}
-                  </span>
-                  {!codeOpen && (
-                    <button type="button" className="btn btn-sm" onClick={startEditing}>
-                      고치러 가기
-                    </button>
-                  )}
-                </div>
-              )}
-              {generationNotice && (
-                <p className="bt-banner bt-banner-info" role="status">
-                  {generationNotice}
-                </p>
-              )}
-              <div className="bt-hero">
-                {result ? (
-                  <Hero result={result} base={kpiBase} stale={stale} onAllMetrics={() => setDialog("metrics")} />
-                ) : run.phase === "running" ? (
-                  <Skeleton label="백테스트를 계산하는 중" shape="chart" />
-                ) : (
-                  <EmptyState title={minute ? "분봉을 받으면 결과가 나옵니다" : "아직 결과가 없습니다"}>{minute ? "아래에서 종목을 정하고 분봉을 받으세요." : "코드를 고치면 바로 다시 계산합니다."}</EmptyState>
-                )}
-                <RuleSentenceView analysis={analysis} located={run.located ? (spelled ?? run.located) : null} startedFrom={tunedFrom?.located ?? null} current={spelled !== null} waiting={arriving && !current} analyze={service ? (text) => service.analyze(text) : null} onTune={tune} />
-                <SpeechPanel variant="report" source={source} request={speech} onApply={pick} onFocusCode={startEditing} />
-                {plan && (
-                  <MinutePanel
-                    plan={plan}
-                    codesText={codesText}
-                    onCodes={setCodesText}
-                    loading={minuteRun.loading}
-                    progress={minuteRun.progress}
-                    fresh={minuteRun.fresh}
-                    onLoad={minuteRun.load}
-                    onCancel={minuteRun.cancel}
-                  />
+          <div className="bt-results" role="region" aria-label="백테스트 결과" data-stale={stale ? "" : undefined}>
+            {firstProblem && (
+              <div className="bt-banner bt-banner-warning bt-problem" role="note">
+                <span>
+                  코드에 고칠 곳이 있습니다. {firstProblem.line}번째 줄: {plainMessage(firstProblem.message)}
+                  {stale ? " 아래는 고치기 전 결과입니다." : ""}
+                </span>
+                {!codeOpen && (
+                  <button type="button" className="btn btn-sm" onClick={() => strategyCode.open({ line: firstProblem.line, col: firstProblem.col })}>
+                    고치러 가기
+                  </button>
                 )}
               </div>
-              {result && curves && (
-                <div className="bt-curve-split" data-map={sweepShown || timingShown ? "" : undefined} data-stale={stale ? "" : undefined}>
-                  <div className="bt-curve">
-                    <EquityChart curves={curves} focus={focus} onFocus={setFocus} report={{ holdout: verdictReport?.segment?.splitDate ?? null, traded: hasTrades }} />
-                    <div className="bt-curve-tools">
-                      <button type="button" className="btn btn-sm" disabled={!pinned && !pinnable} onClick={() => (pinned ? setCompareTarget(null) : pin())}>
-                        {pinned ? "겹친 곡선 풀기" : "지금 곡선 남겨 두기"}
-                      </button>
-                      <button type="button" className="btn btn-ghost btn-sm" aria-expanded={historyOpen} onClick={() => setHistoryOpen((open) => !open)}>
-                        실험 기록 {runs.length}개
-                      </button>
-                    </div>
-                    {compareTarget && <RunDiffPanel target={compareTarget} result={result} currentSource={source} currentParams={currentParams} onClose={() => setCompareTarget(null)} />}
-                    {historyOpen && (
-                      <RunHistoryRail
-                        runs={runs}
-                        currentFingerprint={currentFingerprint}
-                        canRecord={pinnable}
-                        comparing={compareTarget !== null}
-                        comparedRunId={compareTarget?.runId ?? null}
-                        compareBusy={compareBusy}
-                        onRecord={recordCurrent}
-                        onToggleCompare={toggleCompare}
-                        onSelectCompare={(item) => void selectCompareRun(item)}
-                        onOpen={openRun}
-                        onMemo={updateRunMemo}
-                        onRemove={removeRun}
+            )}
+            {generationNotice && (
+              <p className="bt-banner bt-banner-info" role="status">
+                {generationNotice}
+              </p>
+            )}
+            <div className="bt-hero">
+              {result ? (
+                <Hero result={result} base={kpiBase} stale={stale} onAllMetrics={() => setDialog("metrics")} />
+              ) : run.phase === "running" ? (
+                <Skeleton label="백테스트를 계산하는 중" shape="chart" />
+              ) : (
+                <EmptyState title={minute ? "분봉을 받으면 결과가 나옵니다" : "아직 결과가 없습니다"}>{minute ? "아래에서 종목을 정하고 분봉을 받으세요." : "코드를 고치면 바로 다시 계산합니다."}</EmptyState>
+              )}
+              <RuleSentenceView analysis={analysis} located={run.located ? (spelled ?? run.located) : null} startedFrom={tunedFrom?.located ?? null} current={spelled !== null} waiting={arriving && !current} analyze={service ? (text) => service.analyze(text) : null} onTune={tune} />
+              <SpeechPanel variant="report" source={source} request={speech} onApply={pick} onFocusCode={() => strategyCode.open("keep")} />
+              {plan && (
+                <MinutePanel
+                  plan={plan}
+                  codesText={codesText}
+                  onCodes={setCodesText}
+                  loading={minuteRun.loading}
+                  progress={minuteRun.progress}
+                  fresh={minuteRun.fresh}
+                  onLoad={minuteRun.load}
+                  onCancel={minuteRun.cancel}
+                />
+              )}
+            </div>
+            {result && curves && (
+              <div className="bt-curve-split" data-map={sweepShown || timingShown ? "" : undefined} data-stale={stale ? "" : undefined}>
+                <div className="bt-curve">
+                  <EquityChart curves={curves} focus={focus} onFocus={setFocus} report={{ holdout: verdictReport?.segment?.splitDate ?? null, traded: hasTrades }} />
+                  <div className="bt-curve-tools">
+                    <button type="button" className="btn btn-sm" disabled={!pinned && !pinnable} onClick={() => (pinned ? setCompareTarget(null) : pin())}>
+                      {pinned ? "겹친 곡선 풀기" : "지금 곡선 남겨 두기"}
+                    </button>
+                    <button type="button" className="btn btn-ghost btn-sm" aria-expanded={historyOpen} onClick={() => setHistoryOpen((open) => !open)}>
+                      실험 기록 {runs.length}개
+                    </button>
+                  </div>
+                  {compareTarget && <RunDiffPanel target={compareTarget} result={result} currentSource={source} currentParams={currentParams} onClose={() => setCompareTarget(null)} />}
+                  {historyOpen && (
+                    <RunHistoryRail
+                      runs={runs}
+                      currentFingerprint={currentFingerprint}
+                      canRecord={pinnable}
+                      comparing={compareTarget !== null}
+                      comparedRunId={compareTarget?.runId ?? null}
+                      compareBusy={compareBusy}
+                      onRecord={recordCurrent}
+                      onToggleCompare={toggleCompare}
+                      onSelectCompare={(item) => void selectCompareRun(item)}
+                      onOpen={openRun}
+                      onMemo={updateRunMemo}
+                      onRemove={removeRun}
+                    />
+                  )}
+                </div>
+                {(sweepShown || timingShown) && (
+                  <div className="bt-curve-side">
+                    {timingShown && times && timing && (
+                      <TimingPanel
+                        times={times}
+                        bar={barUnit}
+                        timing={timing}
+                        disabled={!current || outdated || !spelled || !service}
+                        onPick={(cell) => spelled && service && applyCode(retimed(spelled, { buyAt: cell.buyAt, hold: { bars: cell.bars, at: cell.sellAt } }, (text) => service.analyze(text)))}
+                      />
+                    )}
+                    {sweepShown && run.located && (
+                      <SweepPanel
+                        source={source}
+                        written={spelled}
+                        params={(spelled ?? run.located).params}
+                        neighbors={hasTrades ? (verdictReport?.neighbors ?? null) : null}
+                        neighborParams={(run.resultLocated ?? run.located).params}
+                        outdated={outdated}
+                        checking={!serverVerdict || serverVerdict.status === "loading"}
+                        onTerrain={(summary) => setSweepTerrain(summary ? { source, summary } : null)}
+                        onApply={(x, y) => {
+                          if (!spelled) return;
+                          const moved = setParamValue(spelled, x.id, x.value);
+                          edit(y ? setParamValue(moved, y.id, y.value) : moved);
+                        }}
                       />
                     )}
                   </div>
-                  {(sweepShown || timingShown) && (
-                    <div className="bt-curve-side">
-                      {timingShown && times && timing && (
-                        <TimingPanel
-                          times={times}
-                          bar={barUnit}
-                          timing={timing}
-                          disabled={!current || outdated || !spelled || !service}
-                          onPick={(cell) => spelled && service && applyCode(retimed(spelled, { buyAt: cell.buyAt, hold: { bars: cell.bars, at: cell.sellAt } }, (text) => service.analyze(text)))}
-                        />
-                      )}
-                      {sweepShown && run.located && (
-                        <SweepPanel
-                          source={source}
-                          written={spelled}
-                          params={(spelled ?? run.located).params}
-                          neighbors={hasTrades ? (verdictReport?.neighbors ?? null) : null}
-                          neighborParams={(run.resultLocated ?? run.located).params}
-                          outdated={outdated}
-                          checking={!serverVerdict || serverVerdict.status === "loading"}
-                          onTerrain={(summary) => setSweepTerrain(summary ? { source, summary } : null)}
-                          onApply={(x, y) => {
-                            if (!spelled) return;
-                            const moved = setParamValue(spelled, x.id, x.value);
-                            edit(y ? setParamValue(moved, y.id, y.value) : moved);
-                          }}
-                        />
-                      )}
-                    </div>
-                  )}
-                </div>
-              )}
-              {result && !minute && times && timing && (
-                <ReachSection
-                  buyAt={times.buyAt}
-                  bar={barUnit}
-                  timing={timing}
-                  reportsFailure={!timingShown}
-                  takeProfit={takeProfitsOf(source, analysis?.ok ? analysis.summary : [])}
-                  disabled={!current || !spelled || !service}
-                  onPick={(pct) => spelled && service && applyCode(withTakeProfit(spelled, pct, (text) => service.analyze(text)))}
-                />
-              )}
-              {result && verdictReport && hasTrades && <TrustSection result={result} report={verdictReport} server={serverVerdict} windows={windows} />}
-              {result && <TradeSection result={result} minute={minute} source={run.resultSource} month={monthOf(focus)} onClearMonth={() => setFocus(ALL)} stepper={tradeStepper} />}
-              {result && curves && (
-                <div className="bt-tail page-section">
-                  {hasTrades && <MonthlyHeatmap months={result.monthly} dates={curves.dates} focus={focus} onFocus={setFocus} />}
-                  <CandidatesColumn minute={minute} current={current} candidates={candidatesState} onLoad={loadCandidates} onClose={closeCandidates} />
-                </div>
-              )}
-            </div>
+                )}
+              </div>
+            )}
+            {result && !minute && times && timing && (
+              <ReachSection
+                buyAt={times.buyAt}
+                bar={barUnit}
+                timing={timing}
+                reportsFailure={!timingShown}
+                takeProfit={takeProfitsOf(source, analysis?.ok ? analysis.summary : [])}
+                disabled={!current || !spelled || !service}
+                onPick={(pct) => spelled && service && applyCode(withTakeProfit(spelled, pct, (text) => service.analyze(text)))}
+              />
+            )}
+            {result && verdictReport && hasTrades && <TrustSection result={result} report={verdictReport} server={serverVerdict} windows={windows} />}
+            {result && <TradeSection result={result} minute={minute} source={run.resultSource} month={monthOf(focus)} onClearMonth={() => setFocus(ALL)} stepper={tradeStepper} />}
+            {result && curves && (
+              <div className="bt-tail page-section">
+                {hasTrades && <MonthlyHeatmap months={result.monthly} dates={curves.dates} focus={focus} onFocus={setFocus} />}
+                <CandidatesColumn minute={minute} current={current} candidates={candidatesState} onLoad={loadCandidates} onClose={closeCandidates} />
+              </div>
+            )}
           </div>
         </div>
       </div>
+      {codeOpen && strategyCode.sheet && createPortal(
+        <EditorPane
+          source={source}
+          diagnostics={diagnostics}
+          analysis={analysis}
+          service={service}
+          formatTick={formatTick}
+          memory={editorMemory}
+          request={strategyCode.request}
+          onClose={strategyCode.close}
+          canUndo={history.length > 0}
+          onUndo={undo}
+          onChange={(text) => {
+            forgetTuning();
+            setSource(text);
+          }}
+          onFormat={format}
+        />,
+        strategyCode.sheet,
+      )}
       {dialog === "new" && (
         <NewStrategyDialog
           analyze={analyze}
@@ -589,7 +594,7 @@ export function BacktestPage() {
           onWriteCode={(picked) => {
             startNew(picked);
             setDialog(null);
-            setCodeOpen(true);
+            strategyCode.open();
           }}
           onClose={() => setDialog(null)}
         />

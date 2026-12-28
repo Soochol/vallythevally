@@ -1,12 +1,14 @@
-import { beforeEach, expect, expectTypeOf, it } from "vitest";
+import { afterEach, beforeEach, expect, expectTypeOf, it, vi } from "vitest";
 import type { WindowId } from "../layout/kinds";
-import { useCodePanel, type CodeTarget } from "./codePanel";
+import { REOPEN_CODE_KEY, useCodePanel, type CodeTarget } from "./codePanel";
 import { chartWindows, DEFAULT_LAYOUT, useLayoutStore } from "./layout";
 
 const layout = () => structuredClone(DEFAULT_LAYOUT);
 const CELL = chartWindows(DEFAULT_LAYOUT)[0]!.id;
 const open = () => useCodePanel.getState().openCode({ kind: "new", chart: CELL, beside: CELL });
 const isOpen = () => useCodePanel.getState().target !== null;
+
+afterEach(() => vi.unstubAllGlobals());
 
 beforeEach(() => {
   useCodePanel.getState().close();
@@ -44,6 +46,26 @@ it("그릴 차트 없이 연 판은 옆 창이 남아 있으면 열린 채다", 
   const next = layout();
   useLayoutStore.getState().load({ ...next, windows: next.windows.filter((window) => window.kind !== "chart") });
   expect(isOpen()).toBe(true);
+});
+
+it("전략 코드 판은 차트 배치가 바뀌어도 닫지 않는다", () => {
+  useCodePanel.getState().openCode({ kind: "strategy" });
+  useLayoutStore.getState().load({ ...layout(), id: "other", windows: [] });
+  expect(isOpen()).toBe(true);
+});
+
+it("전략 코드 판을 여닫아도 로그인 뒤에 다시 열 지표 코드는 남는다", () => {
+  const session = new Map([[REOPEN_CODE_KEY, "kept"]]);
+  vi.stubGlobal("sessionStorage", { getItem: (key: string) => session.get(key) ?? null, removeItem: (key: string) => void session.delete(key) });
+  useCodePanel.setState({ target: null, resume: true });
+  useCodePanel.getState().openCode({ kind: "strategy" });
+  useCodePanel.getState().close();
+  expect(useCodePanel.getState().resume).toBe(true);
+  expect(session.get(REOPEN_CODE_KEY)).toBe("kept");
+  open();
+  useCodePanel.getState().close();
+  expect(useCodePanel.getState().resume).toBe(false);
+  expect(session.has(REOPEN_CODE_KEY)).toBe(false);
 });
 
 it("기본 지표는 그릴 차트 없이 열 수 없다", () => {

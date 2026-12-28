@@ -5,7 +5,7 @@ import { asOneSettingsStep, withoutSettingsHistory } from "../../chart/settingsH
 import { periodProfileOf, placementOfConfig, removeIndicator, type ChartSettings, type IndicatorConfig, type PeriodProfile } from "../../chart/settings";
 import type { WindowId } from "../../layout/kinds";
 import { flushDocuments } from "../../stores/customIndicatorLibrary";
-import { placeOf, type CodeTarget } from "../../stores/codePanel";
+import { placeOf, type IndicatorCodeTarget } from "../../stores/codePanel";
 import { discardEntry, MAX_CUSTOM_INDICATORS, saveEntry, useCustomIndicators, type LibraryEntry } from "../../stores/customIndicators";
 import { chartWindows, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
@@ -37,7 +37,7 @@ export interface PanelSnapshot {
 }
 
 export interface PanelSession {
-  readonly target: CodeTarget;
+  readonly target: IndicatorCodeTarget;
   readonly base: { readonly label: string; readonly about: string } | null;
   snapshot(): PanelSnapshot;
   subscribe(listener: () => void): () => void;
@@ -49,7 +49,7 @@ export interface PanelSession {
   tuneNumber(index: number, value: number): boolean;
   fill(name: string, description: string): void;
   copy(): void;
-  duplicate(open: (target: CodeTarget) => void): void;
+  duplicate(open: (target: IndicatorCodeTarget) => void): void;
   restoreOrigin(): void;
   retry(): void;
   undo(): void;
@@ -71,7 +71,7 @@ interface Prepared {
   readonly base: PanelSession["base"];
 }
 
-function prepare(target: CodeTarget, compiled: (source: string) => Compiled): Prepared | { readonly refused: "gone" | "full" } {
+function prepare(target: IndicatorCodeTarget, compiled: (source: string) => Compiled): Prepared | { readonly refused: "gone" | "full" } {
   const { entries } = useCustomIndicators.getState();
   const none = { originalIds: [], copyStyle: {}, base: null };
   if (target.kind === "mine") {
@@ -97,7 +97,7 @@ function prepare(target: CodeTarget, compiled: (source: string) => Compiled): Pr
   return { state: openOriginal(copy, target.draft ?? null), originalIds: builtin.ids, copyStyle: builtin.style, base: { label: KINDS[clicked.spec.kind].label, about } };
 }
 
-export function openPanelSession(target: CodeTarget, analyze: Analyze, onGone: () => void, allows: SpecCheck = () => true, onChangedElsewhere: (target: CodeTarget) => void = () => {}): Opened {
+export function openPanelSession(target: IndicatorCodeTarget, analyze: Analyze, onGone: () => void, allows: SpecCheck = () => true, onChangedElsewhere: (target: IndicatorCodeTarget) => void = () => {}): Opened {
   const labelsOf = (source: string): string[] | null => {
     const analysis = analyze(source);
     return analysis.ok ? usableLabels(analysis.indicator) : null;

@@ -117,7 +117,9 @@ export function RunHistoryRail({
                       placeholder="메모 입력"
                       onChange={(event) => setMemoDraft(event.target.value)}
                       onKeyDown={(event) => {
-                        if (event.key === "Escape") setEditingId(null);
+                        if (event.key !== "Escape") return;
+                        event.preventDefault();
+                        setEditingId(null);
                       }}
                     />
                     <button type="submit" className="bt-rail-mini">

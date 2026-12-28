@@ -9,8 +9,10 @@ import { eventStream, serveAssist, statusOf, usageOf } from "./fixtures/assist";
 import { untraded, tradesOf, columnsOf, traceOf, answer, verdictAnswer, SETTINGS, sweepMetrics, serveVerdict, serveBacktest } from "./fixtures/backtest-data";
 
 const code = (page: Page) => page.getByRole("textbox", { name: "전략 코드" });
+const strategyBar = (page: Page) => page.getByRole("group", { name: "전략", exact: true });
+const codeToggle = (page: Page) => strategyBar(page).getByRole("button", { name: "전략 코드" });
 async function openCode(page: Page) {
-  const toggle = page.getByRole("button", { name: /^코드 (고치기|접기)$/ });
+  const toggle = codeToggle(page);
   await expect(toggle).toBeVisible();
   if ((await toggle.getAttribute("aria-pressed")) !== "true") await toggle.click();
   await expect(code(page)).toBeVisible();
@@ -93,7 +95,7 @@ test("코드에 오류가 있으면 오류 줄이 표시되고 마지막으로 �
   await expect(page.getByRole("note")).toContainText("아래는 고치기 전 결과입니다.");
   await expect(page.getByText("고치기 전 결과", { exact: true })).toBeVisible();
   await expect(headline(page)).toHaveText(passed);
-  await page.getByRole("button", { name: "코드 접기" }).click();
+  await codeToggle(page).click();
   await page.getByRole("button", { name: "고치러 가기" }).click();
   await expect(code(page)).toBeVisible();
 
@@ -136,7 +138,7 @@ for (const width of [2560, 1920, 1440, 1100, 1024, 390]) {
   });
 }
 
-test("결과는 번 돈, 믿어도 되나, 무엇이 벌었나 순서로 한 번에 읽고, 코드는 단추나 Ctrl+\\로 결과 옆에 연다", async ({ page, scenario }) => {
+test("결과는 번 돈, 믿어도 되나, 무엇이 벌었나 순서로 한 번에 읽고, 코드는 단추나 Ctrl+\\로 결과 오른쪽의 코드 판에 연다", async ({ page, scenario }) => {
   serveBacktest(scenario);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/backtest");
@@ -154,9 +156,12 @@ test("결과는 번 돈, 믿어도 되나, 무엇이 벌었나 순서로 한 번
   await page.locator("body").press("Control+Backslash");
   const editor = page.getByRole("region", { name: "전략 코드 편집" });
   await expect(editor).toBeVisible();
-  const codeBox = (await editor.boundingBox())!;
+  const panel = (await page.getByRole("complementary", { name: "전략 코드 판" }).boundingBox())!;
   const results = (await page.getByRole("region", { name: "백테스트 결과" }).boundingBox())!;
-  expect(results.x).toBeGreaterThan(codeBox.x + codeBox.width - 1);
+  const rail = (await page.getByRole("navigation", { name: "옆 막대" }).boundingBox())!;
+  expect(results.x + results.width).toBeLessThanOrEqual(panel.x);
+  expect(rail.x - (panel.x + panel.width)).toBeLessThanOrEqual(8);
+  expect(rail.x - (panel.x + panel.width)).toBeGreaterThanOrEqual(0);
   await code(page).focus();
   await page.keyboard.press("Control+Backslash");
   await expect(editor).toHaveCount(0);
@@ -166,7 +171,7 @@ test("편집기 상태 줄은 오류를 바로 알리고 읽은 대로 펼치기
   serveBacktest(scenario);
   await page.goto("/backtest");
   await openCode(page);
-  const statusLine = page.locator(".bt-status-line");
+  const statusLine = page.locator(".bt-code-status");
   await expect(statusLine).toContainText("오류 없음");
   const readBackToggle = page.getByRole("button", { name: "읽은 대로" });
   await readBackToggle.click();
@@ -270,7 +275,7 @@ test("이름을 치면 자동 완성이 뜨고 Enter로 넣으며 설명 말풍�
   await expectCode(page).toMatch(/fast = cross_down\($/);
   await page.keyboard.type("close, sma(close, 5))");
   await expectCode(page).toMatch(/fast = cross_down\(close, sma\(close, 5\)\)$/);
-  await page.keyboard.press("Escape");
+  await expect(list).toHaveCount(0);
   await page.keyboard.type("\nb = bre");
   await expect(list.getByRole("option")).toHaveText([/^breakoutbreakout\(length\)$/]);
   await page.keyboard.press("Escape");
@@ -354,9 +359,9 @@ test("예시 문장을 누르면 새 전략 코드를 만들고 바뀐 줄과 �
   await expect(page.getByRole("list", { name: "바뀐 줄" }).locator('li[data-kind="add"]').first()).toBeVisible();
   await expect(page.getByRole("list", { name: "코드 오류" })).toHaveCount(0);
   await expect.poll(() => seen.at(-1)).toContain("stop_loss(10)");
-  await page.getByRole("button", { name: "되돌리기" }).click();
+  await strategyBar(page).getByRole("button", { name: "되돌리기" }).click();
   await expectCode(page).toBe(before);
-  await expect(page.getByRole("button", { name: "되돌리기" })).toBeDisabled();
+  await expect(strategyBar(page).getByRole("button", { name: "되돌리기" })).toBeDisabled();
 });
 
 test("고치기 문장은 그 줄만 바꾸고, 못 읽은 말은 알리기만 하고 코드를 그대로 둔다", async ({ page, scenario }) => {
@@ -373,7 +378,7 @@ test("고치기 문장은 그 줄만 바꾸고, 못 읽은 말은 알리기만 �
   await say.press("Enter");
   await expect(page.getByRole("alert").filter({ hasText: "못 읽은 부분이 있어 코드를 바꾸지 않았습니다" })).toContainText("보름달이, 뜨면");
   await expectCode(page).toBe(edited);
-  await page.getByRole("button", { name: "되돌리기" }).click();
+  await strategyBar(page).getByRole("button", { name: "되돌리기" }).click();
   await expectCode(page).toBe(before);
 });
 
@@ -403,7 +408,7 @@ test("못 읽은 말은 AI에게 물어 컴파일을 통과한 코드를 미리�
   await expectCode(page).toBe(before.replace("stop_loss(8)", "stop_loss(12)"));
   await expect(page.getByLabel("AI 사용량")).toHaveText("AI 보조 · 오늘 28/30회 남음");
   await expect(page.getByRole("alert").filter({ hasText: "못 읽은 부분" })).toHaveCount(0);
-  await page.getByRole("button", { name: "되돌리기" }).click();
+  await strategyBar(page).getByRole("button", { name: "되돌리기" }).click();
   await expectCode(page).toBe(before);
 });
 
@@ -470,7 +475,6 @@ function serveStrategies(scenario: Scenario) {
   return { store, puts };
 }
 
-const strategyBar = (page: Page) => page.getByRole("group", { name: "전략" });
 const saveState = (page: Page) => strategyBar(page).getByLabel("저장 상태");
 const savedList = (page: Page) => page.getByRole("list", { name: "저장한 전략" });
 async function openMine(page: Page) {
@@ -543,7 +547,7 @@ test("내 전략은 오류 표시와 실행 요약을 보이고, 열기·복제�
   await expectCode(page).toBe(store.get("A")!.source);
   await expect(saveState(page)).toHaveText("저장됨");
   await expect(mine).toHaveCount(0);
-  await page.getByRole("button", { name: "되돌리기" }).click();
+  await strategyBar(page).getByRole("button", { name: "되돌리기" }).click();
   await expectCode(page).toBe(before);
   await openMine(page);
   await savedList(page).getByRole("button", { name: "작성 중 지우기" }).click();
@@ -983,7 +987,7 @@ test("?를 누르면 백테스트 단축키 판을 연다", async ({ page, scena
   await page.locator("body").press("?");
   const sheet = page.getByRole("dialog", { name: "백테스트 단축키" });
   await expect(sheet.getByRole("list", { name: "백테스트 단축키" })).toContainText("지금 바로 계산");
-  await expect(sheet.getByRole("list", { name: "백테스트 단축키" })).toContainText("코드 고치기 열고 접기");
+  await expect(sheet.getByRole("list", { name: "백테스트 단축키" })).toContainText("전략 코드 열고 닫기");
   await sheet.getByRole("button", { name: "닫기" }).click();
   await expect(sheet).toHaveCount(0);
 });
@@ -1004,7 +1008,7 @@ test("새 전략은 예시 24종과 Phase 2 예고를 계산 없이 보이고, �
   await dialog.getByRole("button", { name: "이동평균 골든크로스 템플릿 쓰기" }).click();
   await expect(dialog).toHaveCount(0);
   await expectCode(page).toMatch(/^strategy\("이동평균 골든크로스"/);
-  await page.getByRole("button", { name: "되돌리기" }).click();
+  await strategyBar(page).getByRole("button", { name: "되돌리기" }).click();
   await expectCode(page).toBe(before);
 });
 
@@ -1395,7 +1399,7 @@ test("되돌리기는 바뀐 양 표시를 지운다", async ({ page, scenario }
   await field.press("Enter");
   await expect(changes(page)).toHaveCount(1);
   await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "되돌리기" }).click();
+  await strategyBar(page).getByRole("button", { name: "되돌리기" }).click();
   await expect(changes(page)).toHaveCount(0);
 });
 
@@ -1822,7 +1826,7 @@ test("문장에서 고친 값은 하나씩 되돌리고, 정수만 받는 칸은
   serveBacktest(scenario);
   await page.goto("/backtest");
   await expect(headline(page)).toBeVisible();
-  const undo = page.getByRole("button", { name: "되돌리기" });
+  const undo = strategyBar(page).getByRole("button", { name: "되돌리기" });
   await (await newStrategy(page)).locator('li[data-template="golden-cross"] button').click();
   await expect(rules(page)).toContainText("7% 잃");
   const picked = await readCode(page);

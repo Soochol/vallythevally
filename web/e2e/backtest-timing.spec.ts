@@ -10,10 +10,11 @@ const source = (buy = "", stop = "40", tail = "") => `strategy("종가 시험", 
 const AT = ', at="close"';
 
 const editor = (page: Page) => page.getByRole("textbox", { name: "전략 코드" });
+const strategyBar = (page: Page) => page.getByRole("group", { name: "전략", exact: true });
 const readCode = (page: Page) => editor(page).evaluate((el) => Array.from(el.querySelectorAll(".cm-line"), (line) => line.textContent ?? "").join("\n"));
 const expectCode = (page: Page) => expect.poll(() => readCode(page));
 async function writeCode(page: Page, text: string) {
-  const toggle = page.getByRole("button", { name: /^코드 (고치기|접기)$/ });
+  const toggle = strategyBar(page).getByRole("button", { name: "전략 코드" });
   await expect(toggle).toBeVisible();
   if ((await toggle.getAttribute("aria-pressed")) !== "true") await toggle.click();
   await editor(page).focus();
@@ -58,7 +59,7 @@ test("문장 칸에서 고르면 코드의 at과 숫자가 바뀌고 다시 계�
   await expect(rules(page)).toContainText("신호일 종가에 삽니다.");
   await expect(rules(page)).toContainText("산 날부터 1일 뒤 종가에 팝니다.");
 
-  await page.getByRole("button", { name: "되돌리기" }).click();
+  await strategyBar(page).getByRole("button", { name: "되돌리기" }).click();
   await expectCode(page).toBe(start);
 
   await choose(page, /^파는 때 종가/, "시가");

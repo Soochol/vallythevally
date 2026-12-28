@@ -33,7 +33,7 @@ FEATURE_SPEC_PREFIXES = {
     "brokers": ("win-brokers",),
     "chart-settings": ("chart-settings", "chart-period-settings", "chart-display", "chart-day-cutoff", "chart-day-levels", "chart-right-margin", "sync-settings"),
     "code-editor": ("backtest-", "custom-indicator"),
-    "code-panel": ("custom-indicator", "screener-custom-indicator", "indicator-card"),
+    "code-panel": ("backtest-", "custom-indicator", "screener-custom-indicator", "indicator-card"),
     "collector-board": ("collector-board",),
     "color": ("color-popover", "theme", "chart-settings"),
     "commands": ("completion-controls", "hotkey-bindings"),

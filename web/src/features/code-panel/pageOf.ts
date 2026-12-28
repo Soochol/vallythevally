@@ -5,6 +5,7 @@ const PAGE_OF: Record<CodeTarget["kind"], PageId> = {
   builtin: "workspace",
   mine: "workspace",
   new: "workspace",
+  strategy: "backtest",
 };
 
 export const pageOf = (target: CodeTarget): PageId => PAGE_OF[target.kind];

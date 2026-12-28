@@ -4,6 +4,7 @@ import { Navigate, useLocation } from "react-router";
 import { useCommunityLiveSync } from "./features/community/useCommunityLiveSync";
 import { preloadWorkspaceOverview } from "./features/overview/preload";
 import { PageRail } from "./features/page-rail/PageRail";
+import { BesideCodeStage } from "./features/code-panel/BesideCodeStage";
 import { PageStage, type StagePageId } from "./features/page-rail/PageStage";
 import { preloadShellDialogs, RouteShell } from "./features/shell/RouteShell";
 import { preloadSentenceFields } from "./features/screener/DeferredSentenceFields";
@@ -169,7 +170,7 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
                   </ScreenPartBoundary>
                 )}
               </div>
-              {shownPage && <PageStage page={shownPage} />}
+              {shownPage && <PageStage page={shownPage} frame={BesideCodeStage} />}
             </div>
           </div>
         </div>

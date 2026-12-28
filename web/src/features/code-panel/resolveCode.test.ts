@@ -19,7 +19,7 @@ function workspace(first: IndicatorConfig[], second: IndicatorConfig[], activeCe
 
 const none: CodeWorkspace = { charts: [], activeCell: FIRST, entries: [entry] };
 const at = (chart: WindowId) => ({ chart, beside: chart });
-const rail = (last: Extract<CodeRequest, { from: "rail" }>["last"]): CodeRequest => ({ from: "rail", last });
+const rail = (last: Extract<CodeRequest, { from: "rail" }>["last"]): CodeRequest => ({ from: "rail", page: "workspace", last });
 const lastMine = rail({ kind: "mine", indicatorId: "mine-1" });
 const lastMa = rail({ kind: "builtin", configId: "m5", indicator: "ma" });
 
@@ -43,6 +43,18 @@ describe("옆 막대에서 열기", () => {
 
   it("차트가 없으면 열지 않는다", () => {
     expect(resolveCode(rail(null), none)).toEqual({ refused: "no-chart" });
+  });
+});
+
+describe("백테스트에서 열기", () => {
+  it("옆 막대는 보던 지표가 있어도, 차트가 없어도 전략 코드를 연다", () => {
+    expect(resolveCode({ from: "rail", page: "backtest", last: { kind: "mine", indicatorId: "mine-1" } }, none)).toEqual({ kind: "strategy" });
+  });
+
+  it("페이지에서 연 전략 코드는 커서를 둘 곳을 함께 넘긴다", () => {
+    expect(resolveCode({ from: "backtest" }, none)).toEqual({ kind: "strategy" });
+    expect(resolveCode({ from: "backtest", caret: "keep" }, none)).toEqual({ kind: "strategy", caret: "keep" });
+    expect(resolveCode({ from: "backtest", caret: { line: 3, col: 5 } }, none)).toEqual({ kind: "strategy", caret: { line: 3, col: 5 } });
   });
 });
 

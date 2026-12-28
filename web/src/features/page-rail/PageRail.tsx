@@ -76,7 +76,7 @@ export function PageRail({ page }: { page: PageId }) {
     <nav aria-label="옆 막대" className="page-rail ui-island phone:hidden">
       <div className="page-rail-pages" data-group="pages">
         {work.map((group) => <div key={group[0]!.id} className="page-rail-group">{group.map(pageLink)}</div>)}
-        {page === "workspace" && <div className="page-rail-group"><CodeRailButton /></div>}
+        {(page === "workspace" || page === "backtest") && <div className="page-rail-group"><CodeRailButton page={page} /></div>}
       </div>
 
       <div className="page-rail-group page-rail-common" data-group="common">

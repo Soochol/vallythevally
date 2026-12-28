@@ -4,24 +4,28 @@ import { layoutMenu, useLayoutMenuPresentation } from "../layouts/presentation";
 import { loadScreenPart } from "../shell/screenPart";
 import { CodeGlyph } from "./railGlyphs";
 
-const openLast = () => {
+export type CodeRailPage = "workspace" | "backtest";
+
+const NAME: Record<CodeRailPage, string> = { workspace: "지표 코드", backtest: "전략 코드" };
+
+const openLast = (page: CodeRailPage) => {
   if (useLayoutMenuPresentation.getState().surface.kind === "menu") layoutMenu.dismissMenu();
-  loadScreenPart(() => import("../code-panel/requestCode")).then((module) => module.requestCode({ from: "rail", last: readLastCode() }), () => undefined);
+  loadScreenPart(() => import("../code-panel/requestCode")).then((module) => module.requestCode({ from: "rail", page, last: readLastCode() }), () => undefined);
 };
 
-export function CodeRailButton() {
+export function CodeRailButton({ page }: { page: CodeRailPage }) {
   const open = useCodePanel((s) => s.target !== null);
   return (
     <button
       type="button"
       className="page-rail-item"
-      title="지표 코드"
+      title={NAME[page]}
       data-hover-tooltip="icon"
       aria-pressed={open}
-      onClick={() => (open ? useCodePanel.getState().close() : openLast())}
+      onClick={() => (open ? useCodePanel.getState().close() : openLast(page))}
     >
       <CodeGlyph />
-      <span className="sr-only">지표 코드</span>
+      <span className="sr-only">{NAME[page]}</span>
     </button>
   );
 }

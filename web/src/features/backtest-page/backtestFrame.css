@@ -69,16 +69,6 @@
   color: var(--text);
 }
 
-.bt-code-pane {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s2);
-  min-width: 0;
-  padding: var(--s2);
-  border-radius: var(--r-l);
-  background: var(--page-well);
-}
-
 .bt-chips {
   display: flex;
   flex-wrap: wrap;
@@ -163,10 +153,6 @@
 
 .bt-shell .bt-tool {
   background: var(--page-well);
-}
-
-.bt-shell .bt-code-pane .bt-tool {
-  background: var(--page-bg);
 }
 
 .bt-shell .bt-tool:hover:not(:disabled) {

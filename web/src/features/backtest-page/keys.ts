@@ -14,7 +14,7 @@ export interface KeyPress {
 export const BACKTEST_KEYS: ReadonlyArray<{ keys: string[]; name: string }> = [
   { keys: ["Ctrl+Enter"], name: "지금 바로 계산" },
   { keys: ["Ctrl+K"], name: "말로 쓰기 칸으로" },
-  { keys: ["Ctrl+\\"], name: "코드 고치기 열고 접기" },
+  { keys: ["Ctrl+\\"], name: "전략 코드 열고 닫기" },
   { keys: ["Ctrl+Shift+F"], name: "서식 맞추기" },
   { keys: ["Ctrl+Shift+A"], name: "지금 곡선 남겨 두기" },
   { keys: ["J", "K"], name: "다음·이전 매매" },
