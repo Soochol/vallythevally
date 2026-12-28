@@ -612,6 +612,7 @@ test.describe("차트 창 popover는 공용 틀의 머리와 줄 모양을 따�
     await canvasWindow(page, "cell-0").getByTestId("chart-head-more").click();
     const list = page.getByTestId("chart-head-tools");
     await expect(list).toBeVisible();
+    await expectMenuOpened(list);
     await expectFrameHead(list, "차트 도구");
     const row = list.locator(".head-tools-row");
     const tools = await Promise.all((await row.locator("> *").all()).map(boxOf));

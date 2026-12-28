@@ -5,7 +5,7 @@ import type { Period } from "../src/api/generated/Period";
 import type { ProgramTradePoint } from "../src/api/generated/ProgramTradePoint";
 import type { TradePrint } from "../src/api/generated/TradePrint";
 import { DENSITY_STORAGE_KEY } from "../src/persist/density";
-import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test } from "./harness";
+import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, expectMenuOpened, pollSaved, test } from "./harness";
 import { DEFAULT_ORDER_SETTINGS, type OrderSettings } from "../src/layout/windows/orderSettings";
 import { FUNDAMENTAL_FIGURES, pinQuote } from "./order-window";
 
@@ -354,21 +354,22 @@ test("분봉 차트 창 머리는 W2보다 좁으면 날짜 선택과 설정을 
   await expect(more).toHaveAttribute("aria-expanded", "true");
   await expect(tools).toBeVisible();
   await expect(tools.getByRole("button", { name: "과거 날짜 선택" })).toBeVisible();
+  await expectMenuOpened(tools);
   const moreBox = (await more.boundingBox())!;
   const toolsBox = (await tools.boundingBox())!;
   expect(toolsBox.y).toBeGreaterThanOrEqual(moreBox.y + moreBox.height - 1);
   const before = (await frame(page, "cell-0").boundingBox())!;
-  await page.mouse.move(toolsBox.x + 2, toolsBox.y + 2);
+  await page.mouse.move(toolsBox.x + 24, toolsBox.y + 4);
   await page.mouse.down();
-  await page.mouse.move(toolsBox.x + 82, toolsBox.y + 82, { steps: 5 });
+  await page.mouse.move(toolsBox.x + 104, toolsBox.y + 84, { steps: 5 });
   await page.mouse.up();
   expect(await frame(page, "cell-0").boundingBox()).toEqual(before);
-  await page.mouse.dblclick(toolsBox.x + 2, toolsBox.y + 2);
+  await page.mouse.dblclick(toolsBox.x + 24, toolsBox.y + 4);
   expect(await frame(page, "cell-0").boundingBox()).toEqual(before);
   await expect(tools).toBeVisible();
   await page.mouse.move(5, 890);
-  const background = (locator: Locator) => locator.evaluate((el) => getComputedStyle(el).backgroundColor);
-  expect(await background(more)).not.toBe(await background(head.getByRole("button", { name: /닫기$/ })));
+  const inkOf = (locator: Locator) => locator.evaluate((el) => getComputedStyle(el).color);
+  expect(await inkOf(more)).not.toBe(await inkOf(head.getByRole("button", { name: /닫기$/ })));
 
   await tools.getByRole("button", { name: "과거 날짜 선택" }).focus();
   await page.keyboard.press("Tab");
@@ -433,6 +434,7 @@ test("접힌 분봉 차트 머리에서도 과거 날짜 단축키가 ⋯ 아래
   await page.keyboard.press("Alt+Shift+KeyG");
   const calendar = page.getByRole("dialog", { name: "과거 날짜 선택", exact: true });
   await expect(calendar).toBeVisible();
+  await expectMenuOpened(calendar);
   const moreBox = (await more.boundingBox())!;
   const calendarBox = (await calendar.boundingBox())!;
   expect(calendarBox.y).toBeGreaterThanOrEqual(moreBox.y + moreBox.height - 1);
@@ -440,7 +442,7 @@ test("접힌 분봉 차트 머리에서도 과거 날짜 단축키가 ⋯ 아래
   expect(calendarBox.x + calendarBox.width).toBeGreaterThanOrEqual(moreBox.x);
   await expect(more).toHaveAttribute("aria-expanded", "true");
   const frameBox = await frame(page, "cell-0").boundingBox();
-  await page.mouse.dblclick(calendarBox.x + 2, calendarBox.y + 2);
+  await page.mouse.dblclick(calendarBox.x + 24, calendarBox.y + 4);
   expect(await frame(page, "cell-0").boundingBox()).toEqual(frameBox);
   await expect(calendar).toBeVisible();
   await page.keyboard.press("Escape");

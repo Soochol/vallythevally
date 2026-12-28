@@ -449,6 +449,7 @@ test("겹친 자리: 내 체결 패널 종목 이름을 주문 칸 위에서 더
   await page.getByTestId("account-tab-fills").click();
   const panel = page.getByTestId("account-panel");
   await expect(panel).toBeVisible();
+  await expectMenuOpened(panel);
   const target = panel.locator(".od-symbol", { hasText: "삼성전자" });
   await stretchSellCellsToJustBefore(page, target);
   const box = await target.boundingBox();

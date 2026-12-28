@@ -10,7 +10,7 @@ import { MORNING } from "./fixtures/book-time";
 import { sendTo } from "./fixtures/direct-app";
 import { tradeFrame } from "./fixtures/kiwoom-direct/synthetic";
 import { KEY_ONE } from "./fixtures/vault-engine";
-import { type Scenario, activateWindow, cell, DEFAULT_LAYOUT_ID, expect, pollSaved } from "./harness";
+import { type Scenario, activateWindow, cell, DEFAULT_LAYOUT_ID, expect, expectMenuOpened, pollSaved } from "./harness";
 import { type Api, accountData, askAtLastSnapshot, orderConnected, SETTINGS, BASE, CODE, cellAt, center, chipAt, commandOf, DIRECT_SECOND_ACCOUNT_REF, dragChip, emitAccountUpdate, holdOrderWrite, INFO_PAGE_1, INFO_PAGE_2, infoCard, infoDots, infoFlip, infoLabels, infoRowTops, infoValues, nxtTraded, openOrder, openOrderWindow, ordersOn, otherAccount, pickLadderSpacing, pinQuote, FUNDAMENTAL_FIGURES, SECOND_ACCOUNT, status, test, tradingApi, win, writesTo } from "./order-window";
 import { openSystemSettings } from "./system-menu";
 import { useLook } from "./ui-audit-data";
@@ -1932,6 +1932,7 @@ test("280px 호가주문 창 보유종목 팝오버는 56px 세 줄 행으로 �
   await page.getByTestId("account-tab-holdings").click();
   const panel = page.getByTestId("account-panel");
   await expect(panel).toBeVisible();
+  await expectMenuOpened(panel);
   await pollSaved(() => kiwoom.liveSockets().some((socket) => {
     const registered = kiwoom.registered(socket);
     return registered.includes("0B:000660_AL") && registered.includes("0B:034020_AL");
@@ -2028,6 +2029,7 @@ test("440px 호가주문 창 보유종목 팝오버는 44px 4열로 매입·평�
 
   const panel = page.getByTestId("account-panel");
   await expect(panel).toBeVisible();
+  await expectMenuOpened(panel);
   await pollSaved(() => kiwoom.liveSockets().some((socket) => {
     const registered = kiwoom.registered(socket);
     return registered.includes("0B:000660_AL") && registered.includes("0B:034020_AL");
@@ -2137,6 +2139,7 @@ test("줄이 많을 때 보유종목·미체결·내 체결 팝오버는 폭과 
 
   await page.getByTestId("account-tab-holdings").click();
   await expect(panel).toBeVisible();
+  await expectMenuOpened(panel);
   await expect(page.getByTestId("account-holding")).toHaveCount(12);
   const holdingsBox = (await panel.boundingBox())!;
   expect(holdingsBox.width).toBeLessThanOrEqual(400);

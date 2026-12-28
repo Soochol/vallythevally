@@ -5,7 +5,7 @@ import type { OrderBook } from "../src/api/generated/OrderBook";
 import type { PreMarketDaySeries } from "../src/api/generated/PreMarketDaySeries";
 import type { ProgramTradePoint } from "../src/api/generated/ProgramTradePoint";
 import type { TradePrint } from "../src/api/generated/TradePrint";
-import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved, type Scenario } from "./harness";
+import { cell, DEFAULT_LAYOUT_ID, expect, expectMenuOpened, pollSaved, type Scenario } from "./harness";
 import { chartHead } from "./chart-head";
 import { headSymbol } from "./window-grab";
 import { FUNDAMENTAL_FIGURES, ordersOn, pinQuote, test, tradingApi } from "./order-window";
@@ -387,6 +387,7 @@ test("최소폭 좌측축 차트·기본폭 체결·최소폭 시세 창에서�
     await trigger.click();
     const input = page.getByTestId("window-head-symbol-input");
     await expect(input).toBeVisible();
+    await expectMenuOpened(page.getByTestId("inline-symbol-popover"));
     const viewport = page.viewportSize()!;
     const winBox = (await win.boundingBox())!;
     const headBox = (await win.locator("[data-window-header]").boundingBox())!;
@@ -468,8 +469,9 @@ test("인라인 종목 검색 결과 행을 드래그 앤 드롭해 관심종목
   await expect(kakaoOption).toHaveAttribute("draggable", "true");
   await expect(kakaoOption).toHaveCSS("cursor", "grab");
 
-  await hoverDrag(page, kakaoOption, watchGroupHead);
   const popover = page.getByTestId("inline-symbol-popover");
+  await expectMenuOpened(popover);
+  await hoverDrag(page, kakaoOption, watchGroupHead);
   await expect(popover).toHaveAttribute("data-dragging", "");
   await expect(popover).toHaveCSS("opacity", "0");
   await expect(popover).toHaveCSS("pointer-events", "none");

@@ -385,7 +385,7 @@ test("큰 변화 줄은 창 가장자리에서 4px 들어간 둥근 면이고 �
   expect(look.textRight, note).toBe(12);
   expect(look.sparkRight, note).toBeGreaterThanOrEqual(12);
   expect(Math.abs(look.priceRight / look.width - 206 / 315), note).toBeLessThan(0.02);
-  expect(look.radius).toBe("4px");
+  expect(look.radius).toBe("12px");
   expect(look.hasToolbar).toBe(false);
 });
 

@@ -355,6 +355,8 @@
 }
 @container od-list (width < 300px) {
   .od-rows-head[data-kind=holdings], .od-rows[data-kind=holdings] li { column-gap:var(--s1); }
+  .od-list-pop .od-rows-head[data-kind=holdings] { margin-inline:calc(-1 * var(--menu-drop-pad)); }
+  .od-list-pop .od-rows[data-kind=holdings] { margin-inline:calc(-1 * var(--menu-drop-row-x)); }
 }
 .od-row-cancel { justify-self:end; }
 :is(.od-rows, .od-trades) .od-symbol { margin:0; padding:0; overflow:hidden; text-align:left; text-overflow:ellipsis; white-space:nowrap; color:inherit; font:inherit; }

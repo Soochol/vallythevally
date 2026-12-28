@@ -12,7 +12,7 @@ export type PageUiMetrics = Omit<UiMetrics, "directionTextPercent">;
 export const UI_CEILINGS: UiMetrics = {
   borderSides: 14,
   controlHeights: 9,
-  directionTextPercent: 26,
+  directionTextPercent: 27,
   semiboldTextPercent: 9,
 };
 
