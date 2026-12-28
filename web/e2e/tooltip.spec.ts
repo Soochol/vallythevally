@@ -1,6 +1,6 @@
 import type { CDPSession, Page } from "@playwright/test";
 import { SAVED_CHART_BASE_SETTINGS } from "../src/chart/settings";
-import { cell, chartPeriods, DEFAULT_LAYOUT_ID, expect, openChart, pauseClock, test, withFirstChart } from "./harness";
+import { cell, DEFAULT_LAYOUT_ID, expect, openChart, pauseClock, test, withFirstChart } from "./harness";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -59,25 +59,33 @@ test("글자와 같은 title은 호버에서도 초점에서도 툴팁과 접근
   await page.clock.install();
   await open(page);
   const description = descriptionReader(await page.context().newCDPSession(page));
-  const quarter = chartPeriods(page).getByRole("button", { name: "분기", exact: true });
+  await page.evaluate(() => {
+    const probe = document.createElement("button");
+    probe.type = "button";
+    probe.title = "이름 그대로";
+    probe.textContent = "이름 그대로";
+    probe.style.cssText = "position:fixed;left:40px;top:40px;width:80px;height:40px;z-index:2147483647";
+    document.body.append(probe);
+  });
+  const sameName = page.getByRole("button", { name: "이름 그대로", exact: true });
   const tip = page.getByRole("tooltip");
-  await expect(quarter).toHaveAttribute("title", "분기");
-  expect(await description("button", "분기")).toBe("");
+  await expect(sameName).toHaveAttribute("title", "이름 그대로");
+  expect(await description("button", "이름 그대로")).toBe("");
 
   await pauseClock(page);
-  await quarter.hover();
-  await expect(quarter).not.toHaveAttribute("title");
-  expect(await description("button", "분기")).toBe("");
+  await sameName.hover();
+  await expect(sameName).not.toHaveAttribute("title");
+  expect(await description("button", "이름 그대로")).toBe("");
   await page.clock.runFor(1000);
   await expect(tip).toHaveCount(0);
-  expect(await description("button", "분기")).toBe("");
+  expect(await description("button", "이름 그대로")).toBe("");
 
   await page.mouse.move(AWAY.x, AWAY.y);
-  await expect(quarter).toHaveAttribute("title", "분기");
-  await quarter.focus();
+  await expect(sameName).toHaveAttribute("title", "이름 그대로");
+  await sameName.focus();
   await page.clock.runFor(1000);
   await expect(tip).toHaveCount(0);
-  expect(await description("button", "분기")).toBe("");
+  expect(await description("button", "이름 그대로")).toBe("");
 });
 
 test("요소가 가진 설명과 글자와 공백만 다른 title은 마우스를 올린 동안에도 올리기 전 설명 그대로다", async ({ page }) => {

@@ -487,7 +487,11 @@
   .rq-phone-view .btn-primary,
   .rq-phone-view .btn-ghost,
   .rq-phone-view .btn-danger,
-  .rq-phone-view .icon-btn,
+  .rq-phone-view .icon-btn {
+    min-height: var(--touch-min);
+    min-width: var(--touch-min);
+  }
+
   .rq-phone-view .rq-text {
     font-size: var(--fs-l);
   }
