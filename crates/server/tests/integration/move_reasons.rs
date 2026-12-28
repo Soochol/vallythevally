@@ -542,3 +542,61 @@ async fn history_answers_the_article_title_when_the_stored_phrase_is_a_fragment(
     let reasons: Vec<&str> = body["days"][0]["moves"][0]["reasons"].as_array().unwrap().iter().map(|item| item["detail"]["reason"].as_str().unwrap()).collect();
     assert_eq!(reasons, ["[특징주] 희토류株 강세", "LS에코에너지 상한가", "HBM 공급 계약", "등 관련주"]);
 }
+
+fn theme_overview_news() -> Value {
+    let long = "▷원전 본계약 기대감 등에 원자력발전 테마 상승. ".repeat(40);
+    let mut detail = stored_news("20261105:1:04:01", &long, "증시요약(3) - 특징 테마", "infostock_theme");
+    detail["theme_name"] = json!("테마시황");
+    detail
+}
+
+fn theme_overview_opened(at: i64, stock: (&str, &str)) -> Value {
+    let mut line = news_opened(at, stock, "up", 5.0, "", "인포스탁", "17:07:20");
+    line["detail"] = theme_overview_news();
+    line
+}
+
+#[tokio::test]
+async fn a_stored_theme_overview_phrase_is_left_out_of_todays_answers() {
+    let harness = Harness::start(true, &[]).await;
+    harness.write_events(&[
+        theme_overview_opened(at_sec(9, 30, 0), ("005930", "삼성전자")),
+        theme_overview_opened(at_sec(9, 30, 0), ("000660", "SK하이닉스")),
+        theme_opened(at_sec(9, 31, 0), ("000660", "SK하이닉스"), "up", "kiwoom", "원전", 4, 5.0),
+    ]);
+
+    let (status, only_overview) = harness.get("/api/symbols/005930/move-reason").await;
+    assert_eq!(status, 200);
+    assert_eq!(only_overview["items"], json!([]));
+
+    let (_, with_theme) = harness.get("/api/symbols/000660/move-reason").await;
+    assert_eq!(with_theme["items"].as_array().unwrap().len(), 1);
+    assert_eq!(with_theme["items"][0]["detail"]["themeName"], "원전");
+
+    let (_, list) = harness.get("/api/move-reasons?direction=up").await;
+    let symbols: Vec<&str> = list["items"].as_array().unwrap().iter().map(|item| item["symbol"].as_str().unwrap()).collect();
+    assert_eq!(symbols, vec!["000660"]);
+    assert_eq!(list["items"][0]["primary"]["themeName"], "원전");
+}
+
+#[tokio::test]
+async fn a_stored_theme_overview_phrase_is_left_out_of_the_history_answer() {
+    let harness = Harness::start(true, &[]).await;
+    let ordinary = stored_news("20261103:1:1:1", "HBM 공급 계약", "[특징주] 삼성전자, HBM 공급 계약", "featured_article");
+    harness.write_history(
+        "005930",
+        &[
+            stored_day("20261103", vec![ordinary.clone()]),
+            stored_day("20261104", vec![theme_overview_news(), ordinary]),
+            stored_day("20261105", vec![theme_overview_news()]),
+        ],
+    );
+
+    let (status, body) = harness.get("/api/symbols/005930/move-reasons/history?limit=2").await;
+
+    assert_eq!(status, 200);
+    assert_eq!(dates(&body), vec!["2026-11-04", "2026-11-03"]);
+    let reasons = body["days"][0]["moves"][0]["reasons"].as_array().unwrap();
+    assert_eq!(reasons.len(), 1);
+    assert_eq!(reasons[0]["detail"]["reason"], "HBM 공급 계약");
+}

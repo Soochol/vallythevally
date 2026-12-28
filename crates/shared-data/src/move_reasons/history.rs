@@ -68,8 +68,16 @@ pub fn read_history(path: &Path, before: KstDate, limit: usize) -> io::Result<Ve
         if days.len() >= limit {
             break;
         }
-        if parse_line::<Dated>(line)?.date < before {
-            days.push(parse_line::<HistoryDay>(line)?);
+        if parse_line::<Dated>(line)?.date >= before {
+            continue;
+        }
+        let mut day = parse_line::<HistoryDay>(line)?;
+        day.moves.retain_mut(|moved| {
+            moved.reasons.retain(|reason| !reason.detail.is_theme_overview());
+            !moved.reasons.is_empty()
+        });
+        if !day.moves.is_empty() {
+            days.push(day);
         }
     }
     Ok(days)
