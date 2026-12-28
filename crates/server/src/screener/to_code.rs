@@ -525,6 +525,8 @@ fn written_lines(condition: &Condition, name: &str, sources: &IndicatorSources) 
     Ok(writing.finish(name, &expr).lines().map(str::to_owned).collect())
 }
 
+const UNRUNNABLE_INDICATOR: &str = "이 지표의 코드는 전략 코드에서 그대로 계산할 수 없습니다.";
+
 struct Term {
     name: String,
     lines: Vec<String>,
@@ -553,7 +555,7 @@ fn term(condition: &Condition, name: String, sources: &IndicatorSources) -> Resu
     match script::compile(&assembled(&[RULE_HEAD.to_string()], &alone)) {
         Ok(_) => Ok(Term { name, lines }),
         Err(diagnostics) => Err(match condition {
-            Condition::CustomIndicator { .. } => custom_failure(diagnostics.first().map(|diagnostic| diagnostic.message.as_str()).unwrap_or_default()),
+            Condition::CustomIndicator { .. } => custom_failure(diagnostics.first().map(|diagnostic| diagnostic.message.as_str()).filter(|message| !message.contains(&format!("{name}_"))).unwrap_or(UNRUNNABLE_INDICATOR)),
             _ => format!("{} 조건은 값이 전략 코드에 쓸 수 있는 범위를 넘어 옮길 수 없습니다", kind_name(condition)),
         }),
     }
@@ -1429,6 +1431,20 @@ pub(in crate::screener) mod tests {
         ("reassigned_between_calls", "k = close\ndef off():\n    return close - k\n\na = off()\nk = open\nb = off()\nup = b > a\n"),
         ("loop_reads_outside", "k = sma(close, 5)\ndef over():\n    return close > k\n\nrun = 0\nfor bar in bars:\n    if over():\n        run += 1\n    else:\n        run = 0\nup = run > 1\n"),
         ("loop_reads_carried", "run = 0\ndef stepped():\n    return run + 1\n\nfor bar in bars:\n    if close > open:\n        run = stepped()\n    else:\n        run = 0\nup = run > 1\n"),
+        ("read_before_assigned", "def f(n):\n    r = close - open\n    if n > 1:\n        r = close - k\n    return r\n\na = f(1)\nk = sma(close, 5)\nb = f(2)\nup = a > b\n"),
+        ("read_before_assigned_in_bars", "def f(n):\n    r = close - open\n    if n > 0:\n        r = close - k\n    return r\n\nrun = 0\nfor bar in bars:\n    a = f(0)\n    k = open[1]\n    b = f(1)\n    if a > b:\n        run += 1\n    else:\n        run = 0\nup = run > 1\n"),
+        ("read_before_branches", "def f(n):\n    r = close - open\n    if n > 0:\n        r = close - k\n    return r\n\na = f(0)\nif close > open:\n    k = sma(close, 3)\nelse:\n    k = sma(close, 8)\nb = f(1)\nup = a > b\n"),
+        ("unpacked_bounds", "lo, hi = 2, 60\nn = param(5, lo, hi)\nup = close > sma(close, n)\n"),
+        ("unpacked_mixed", "floor, line = 4, sma(close, 3)\nn = param(6, floor, 60)\nup = line > sma(close, n + floor)\n"),
+        ("reassigned_bound", "lo = 2\nn = param(5, lo, 60)\nlo = 3\nup = close > sma(close, n + lo)\n"),
+        ("updated_bound", "lo = 2\nlo += 2\nlo *= 1 + 1\nn = param(9, lo, 60)\nlo -= 5\nup = close > sma(close, n + lo)\n"),
+        ("reassigned_default", "n = 4\nn = n + 1\ndef f(m=n):\n    return sma(close, m)\n\nn = 30\nup = close > f() and close < sma(close, n) * 1.2\n"),
+        ("read_between_settings", "k = 3\ndef f():\n    return sma(close, k)\n\na = f()\nwide = param(5, k, 60)\nk = k + 9\nb = f()\nup = a > b and close > sma(close, wide)\n"),
+        ("constant_in_branches", "n = 2\nif n > 1:\n    n = 5\nfor i in range(2):\n    n += 3\nbase = 4\nup = close > sma(close, n + param(5, base, 60))\n"),
+        ("swapped_bounds", "lo, hi = 60, 2\nlo, hi = hi, lo\nn = param(5, lo, hi)\nup = close > sma(close, n)\n"),
+        ("read_between_in_range", "k = 3\ndef avg():\n    return sma(close, k)\n\ntotal = 0\nfor i in range(3):\n    before = avg()\n    k = k + 4\n    total += before - avg()\nup = total > 0\n"),
+        ("builtin_names_made_first", "hlc3 = (high + low + close) / 3\ndef over():\n    return close > hlc3\n\ndef cum(x):\n    return sma(x, 3)\n\nup = over() and cum(close) > close[3]\n"),
+        ("builtin_read_before_made", "a = hlc3\nb = cum(close)\nhlc3 = open\ndef cum(x):\n    return x\n\nup = a > hlc3 and b > cum(close)\n"),
     ];
 
     fn every_indicator() -> IndicatorSources {
@@ -1472,6 +1488,20 @@ pub(in crate::screener) mod tests {
             holds("reassigned_between_calls", 2, "variable", "up"),
             holds("loop_reads_outside", 1, "variable", "up"),
             holds("loop_reads_carried", 1, "variable", "up"),
+            holds("read_before_assigned", 1, "variable", "up"),
+            holds("read_before_assigned_in_bars", 1, "variable", "up"),
+            holds("read_before_branches", 1, "variable", "up"),
+            holds("unpacked_bounds", 1, "variable", "up"),
+            holds("unpacked_mixed", 1, "variable", "up"),
+            holds("reassigned_bound", 1, "variable", "up"),
+            holds("updated_bound", 1, "variable", "up"),
+            holds("reassigned_default", 1, "variable", "up"),
+            holds("read_between_settings", 2, "variable", "up"),
+            holds("constant_in_branches", 1, "variable", "up"),
+            holds("swapped_bounds", 1, "variable", "up"),
+            holds("read_between_in_range", 1, "variable", "up"),
+            holds("builtin_names_made_first", 1, "variable", "up"),
+            holds("builtin_read_before_made", 1, "variable", "up"),
         ];
         for period in ["W", "M"] {
             let mut screens: Vec<(String, Screen)> = conditions.iter().map(|condition| (format!("{period} {}", condition["indicatorId"]), screen(in_period(std::slice::from_ref(condition), period)))).collect();
@@ -1521,8 +1551,19 @@ pub(in crate::screener) mod tests {
         assert!(reason(Some("up = close > open\nfor i in range(2):\n    up = up and close > sma(close, param(5, 2, 60))\n"), mine("x", 1, "variable", "up", json!({"kind": "holds"}), json!({"#0": 10.0}))).contains("서로 다른 값"));
         let weekly = in_period(&[up()], "W").remove(0);
         assert!(reason(Some("up = tf(\"1M\", close) > open\n"), weekly.clone()).contains("`tf`"));
-        assert!(reason(Some("up = close > open\nfor i in range(2):\n    up = up and close > sma(close, param(5, 2 + i, 60))\n"), weekly.clone()).ends_with("숫자 설정은 주봉·월봉 조건으로 옮길 수 없습니다."));
-        assert!(reason(Some("line = close\ndef lift(x=line):\n    return x + 1\n\nup = lift() > open\n"), weekly).ends_with("함수의 기본값이 봉마다 달라지는 값을 읽으면 주봉·월봉 조건으로 옮길 수 없습니다."));
+        assert!(reason(Some("up = close > open\nfor i in range(2):\n    up = up and close > sma(close, param(5, 2 + i, 60))\n"), weekly.clone()).ends_with("주봉·월봉 조건으로 옮길 수 없습니다. 숫자를 직접 적으세요."));
+        assert!(reason(Some("line = close\ndef lift(x=line):\n    return x + 1\n\nup = lift() > open\n"), weekly.clone()).ends_with("주봉·월봉 조건으로 옮길 수 없습니다. 기본값에는 숫자를 직접 적으세요."));
+        for (code, said) in [
+            ("def f(i):\n    r = close - open\n    if i > 0:\n        r = close - k\n    return r\n\nup = close > open\nfor i in range(2):\n    up = up and f(i) > 0\n    k = sma(close, 5)\n", "전략 코드에서 그대로 계산할 수 없습니다"),
+            ("def f():\n    return close\n\na = f()\ndef f():\n    return open\n\nup = a > f()\n", "같은 이름의 함수를 두 번"),
+            ("def first():\n    return cum(close)\n\na = first()\ndef cum(x):\n    return x\n\nup = a > cum(close)\n", "(`cum`)을 새로 정하기 전에"),
+            ("def f(n):\n    r = close\n    if n > 1:\n        r = hlc3\n    return r\n\na = f(2)\nhlc3 = 5\nup = a > f(2)\n", "(`hlc3`)을 새로 정하기 전에"),
+            ("def f(n):\n    r = close\n    if n > 1:\n        r = hlc3\n    return r\n\na = f(2)\nhlc3 = open\nup = a > f(2)\n", "(`hlc3`)을 새로 정하기 전에"),
+        ] {
+            let why = reason(Some(code), weekly.clone());
+            assert!(why.starts_with("내 지표 조건을 옮길 수 없습니다. ") && why.contains(said), "{code}: {why}");
+            assert!(!why.contains("c1_"), "{code}: {why}");
+        }
         let minutes = in_period(&[up()], "5m").remove(0);
         assert!(reason(Some("up = close > open\n"), minutes).starts_with("5분봉 내 지표 조건은 옮기지 않습니다"));
     }

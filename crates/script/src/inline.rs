@@ -26,8 +26,9 @@ struct Extracted {
 }
 
 const CONSTANT_CALLS: [&str; 7] = ["param", "abs", "min", "max", "round", "log", "sqrt"];
-const UNMOVABLE_SETTING: &str = "봉마다 달라지거나 반복에 기대는 숫자 설정은 주봉·월봉 조건으로 옮길 수 없습니다.";
-const UNMOVABLE_DEFAULT: &str = "함수의 기본값이 봉마다 달라지는 값을 읽으면 주봉·월봉 조건으로 옮길 수 없습니다.";
+const UNMOVABLE_SETTING: &str = "`param()`에 `if`·`for` 안에서 정했거나 함수로 셈한 값을 쓰면 주봉·월봉 조건으로 옮길 수 없습니다. 숫자를 직접 적으세요.";
+const UNMOVABLE_DEFAULT: &str = "함수의 기본값이 봉마다 달라지는 값이나 `if`·`for`·함수로 정한 값을 읽으면 주봉·월봉 조건으로 옮길 수 없습니다. 기본값에는 숫자를 직접 적으세요.";
+const REDEFINED_FUNCTION: &str = "같은 이름의 함수를 두 번 만든 지표는 주봉·월봉 조건으로 옮길 수 없습니다. 함수 이름을 다르게 지으세요.";
 const UNMOVABLE_DRAWING: &str = "함수나 반복 안에서 그린 선·표시는 전략 코드로 옮길 수 없습니다. 값을 변수에 담아 조건에서 고르세요.";
 const DIFFERING_PARAMS: &str = "반복해서 만든 숫자 설정에 서로 다른 값을 정해 전략 코드로 옮길 수 없습니다.";
 
@@ -37,17 +38,17 @@ pub fn inline(source: &str, rule: &Rule, params: &BTreeMap<String, f64>, prefix:
 }
 
 pub fn inline_function(source: &str, rule: &Rule, params: &BTreeMap<String, f64>, prefix: &str, returned: impl FnOnce(&str, Option<u64>) -> String) -> Result<Wrapped, String> {
-    let Extracted { body, condition, prefix, bars_to_require } = extracted(source, rule, params, prefix)?;
-    let (mut defs, statements): (Vec<Stmt>, Vec<Stmt>) = body.into_iter().partition(|stmt| matches!(stmt.kind, StmtKind::Def(_)));
+    let Extracted { mut body, condition, prefix, bars_to_require } = extracted(source, rule, params, prefix)?;
+    one_meaning_each(&mut body, &prefix)?;
     let mut taken = BTreeSet::new();
-    assigned(&statements, &mut taken);
-    for def in definitions(&defs) {
+    assigned(&body, &mut taken);
+    for def in definitions(&body) {
         taken.insert(def.name.name.clone());
-        taken.extend(def.params.iter().map(|param| param.name.name.clone()));
-        assigned(&def.body, &mut taken);
+        taken.extend(locals_of(def));
     }
-    let (mut top, mut inner) = settings_apart(statements, &prefix, &mut taken)?;
-    pass_wrapped_variables(&mut defs, &mut inner)?;
+    let (mut top, mut rest) = settings_apart(body, &prefix, &mut taken)?;
+    pass_wrapped_variables(&mut rest)?;
+    let (mut defs, inner): (Vec<Stmt>, Vec<Stmt>) = rest.into_iter().partition(|stmt| matches!(stmt.kind, StmtKind::Def(_)));
     let function = untaken(format!("{prefix}tf"), &mut taken);
     top.append(&mut defs);
     let mut statements = formatted(top);
@@ -91,103 +92,290 @@ fn targets_of(body: &[Stmt], out: &mut Vec<String>) {
     }
 }
 
-fn is_constant(expr: &Expr, constants: &BTreeSet<String>) -> bool {
-    match &expr.kind {
-        ExprKind::Name(name) => constants.contains(name),
-        ExprKind::Call { callee, args } => {
-            matches!(&callee.kind, ExprKind::Name(name) if CONSTANT_CALLS.contains(&name.as_str())) && args.iter().all(|arg| is_constant(&arg.value, constants))
+fn locals_of(def: &Def) -> BTreeSet<String> {
+    let mut locals: BTreeSet<String> = def.params.iter().map(|param| param.name.name.clone()).collect();
+    assigned(&def.body, &mut locals);
+    locals
+}
+
+fn reads_through(body: &[Stmt]) -> BTreeMap<String, BTreeSet<String>> {
+    let mut reads = BTreeMap::new();
+    for def in definitions(body) {
+        let mut used = BTreeSet::new();
+        block_names(&def.body, &mut used);
+        reads.insert(def.name.name.clone(), used.difference(&locals_of(def)).cloned().collect::<BTreeSet<String>>());
+    }
+    loop {
+        let known = reads.clone();
+        let mut grown = false;
+        for used in reads.values_mut() {
+            let through: Vec<String> = used.iter().filter_map(|called| known.get(called)).flatten().cloned().collect();
+            for name in through {
+                grown |= used.insert(name);
+            }
         }
-        ExprKind::Attribute { .. } | ExprKind::Subscript { .. } => false,
-        _ => children(expr).into_iter().all(|child| is_constant(child, constants)),
+        if !grown {
+            return reads;
+        }
     }
 }
 
-fn settings_apart(statements: Vec<Stmt>, prefix: &str, taken: &mut BTreeSet<String>) -> Result<(Vec<Stmt>, Vec<Stmt>), String> {
+fn in_run_order(body: &mut [Stmt], held: &mut BTreeSet<String>, visit: &mut impl FnMut(&mut Expr, &BTreeSet<String>)) {
+    for stmt in body {
+        match &mut stmt.kind {
+            StmtKind::Assign { value, .. } | StmtKind::Update { value, .. } | StmtKind::Expr(value) | StmtKind::Return(value) => each_expr(value, &mut |expr| visit(expr, held)),
+            StmtKind::Unpack { values, .. } => values.iter_mut().for_each(|value| each_expr(value, &mut |expr| visit(expr, held))),
+            StmtKind::Def(def) => {
+                def.params.iter_mut().filter_map(|param| param.default.as_mut()).for_each(|default| each_expr(default, &mut |expr| visit(expr, held)));
+                held.insert(def.name.name.clone());
+            }
+            StmtKind::For { var, iter, body } => {
+                each_expr(iter, &mut |expr| visit(expr, held));
+                if !crate::check::over_bars(iter) {
+                    assigned(body, held);
+                }
+                held.insert(var.name.clone());
+                in_run_order(body, held, visit);
+            }
+            StmtKind::If { branches, otherwise } => {
+                branches.iter_mut().for_each(|branch| each_expr(&mut branch.test, &mut |expr| visit(expr, held)));
+                let before = held.clone();
+                for body in branches.iter_mut().map(|branch| &mut branch.body).chain(otherwise.as_mut()) {
+                    let mut within = before.clone();
+                    in_run_order(body, &mut within, visit);
+                    held.extend(within);
+                }
+            }
+        }
+        held.extend(stmt.targets().iter().map(|target| target.name.clone()));
+    }
+}
+
+fn one_meaning_each(body: &mut [Stmt], prefix: &str) -> Result<(), String> {
+    let mut shadowing = BTreeSet::new();
+    if !definitions(body).all(|def| shadowing.insert(def.name.name.clone())) {
+        return Err(REDEFINED_FUNCTION.to_string());
+    }
+    assigned(body, &mut shadowing);
+    shadowing.retain(|name| name.strip_prefix(prefix).is_some_and(crate::builtins::can_be_renamed));
+    let reads = reads_through(body);
+    let mut early = None;
+    in_run_order(body, &mut BTreeSet::new(), &mut |expr, held| {
+        let ExprKind::Name(name) = &expr.kind else { return };
+        let through = reads.get(name).into_iter().flatten();
+        if let Some(found) = std::iter::once(name).chain(through).find(|found| shadowing.contains(*found) && !held.contains(*found)) {
+            early = Some(found[prefix.len()..].to_string());
+        }
+    });
+    match early {
+        Some(name) => Err(format!("원래 있는 이름(`{name}`)을 새로 정하기 전에 읽으면 주봉·월봉 조건으로 옮길 수 없습니다. 새로 만드는 이름을 다르게 지으세요.")),
+        None => Ok(()),
+    }
+}
+
+fn is_constant(expr: &Expr, known: &impl Fn(&str) -> bool) -> bool {
+    match &expr.kind {
+        ExprKind::Name(name) => known(name),
+        ExprKind::Call { callee, args } => {
+            matches!(&callee.kind, ExprKind::Name(name) if CONSTANT_CALLS.contains(&name.as_str())) && args.iter().all(|arg| is_constant(&arg.value, known))
+        }
+        ExprKind::Attribute { .. } | ExprKind::Subscript { .. } => false,
+        _ => children(expr).into_iter().all(|child| is_constant(child, known)),
+    }
+}
+
+fn assignment(name: String, value: Expr) -> Stmt {
+    let span = value.span;
+    Stmt { kind: StmtKind::Assign { target: Ident { name, span }, value }, span, leading: Vec::new(), comment: None }
+}
+
+fn assigned_values(kind: &StmtKind) -> Vec<(String, Option<Expr>)> {
+    match kind {
+        StmtKind::Assign { target, value } => vec![(target.name.clone(), Some(value.clone()))],
+        StmtKind::Update { target, op, value } => {
+            let left = Expr::new(ExprKind::Name(target.name.clone()), target.span);
+            let right = match &value.kind {
+                ExprKind::Number { .. } | ExprKind::Name(_) => value.clone(),
+                _ => Expr::new(ExprKind::Paren(Box::new(value.clone())), value.span),
+            };
+            vec![(target.name.clone(), Some(Expr::new(ExprKind::Binary { op: *op, left: Box::new(left), right: Box::new(right) }, value.span)))]
+        }
+        StmtKind::Unpack { targets, values } => targets.iter().enumerate().map(|(at, target)| (target.name.clone(), values.get(at).filter(|_| targets.len() == values.len()).cloned())).collect(),
+        StmtKind::Expr(_) | StmtKind::Def(_) | StmtKind::Return(_) | StmtKind::For { .. } | StmtKind::If { .. } => Vec::new(),
+    }
+}
+
+#[derive(Clone)]
+enum Constant {
+    Top(String),
+    Inside { statement: usize, slot: usize, value: Expr, reads: BTreeMap<String, usize> },
+}
+
+struct Constants<'a> {
+    top: Vec<Stmt>,
+    rest: Vec<Stmt>,
+    versions: Vec<Constant>,
+    current: BTreeMap<String, usize>,
+    taken: &'a mut BTreeSet<String>,
+}
+
+impl Constants<'_> {
+    fn holds(&self, name: &str) -> bool {
+        self.current.contains_key(name)
+    }
+
+    fn keep(&mut self, name: String, constant: Constant) {
+        self.current.insert(name, self.versions.len());
+        self.versions.push(constant);
+    }
+
+    fn read_from_top(&mut self, expr: &mut Expr, reads: &BTreeMap<String, usize>) {
+        each_expr(expr, &mut |expr| {
+            if let ExprKind::Name(name) = &mut expr.kind
+                && let Some(&version) = reads.get(name.as_str())
+            {
+                *name = self.lifted(version, name);
+            }
+        });
+    }
+
+    fn lifted(&mut self, version: usize, name: &str) -> String {
+        let (statement, slot, mut value, reads) = match self.versions[version].clone() {
+            Constant::Top(top) => return top,
+            Constant::Inside { statement, slot, value, reads } => (statement, slot, value, reads),
+        };
+        self.read_from_top(&mut value, &reads);
+        let top = match &value.kind {
+            ExprKind::Name(alias) => alias.clone(),
+            _ => {
+                let top = untaken(name.to_string(), self.taken);
+                let span = value.span;
+                self.top.push(assignment(top.clone(), value));
+                let read = Expr::new(ExprKind::Name(top.clone()), span);
+                match &mut self.rest[statement].kind {
+                    StmtKind::Unpack { values, .. } => values[slot] = read,
+                    kind => *kind = StmtKind::Assign { target: Ident { name: name.to_string(), span }, value: read },
+                }
+                top
+            }
+        };
+        self.versions[version] = Constant::Top(top.clone());
+        top
+    }
+
+    fn follow(&mut self, stmt: Stmt) {
+        let statement = self.rest.len();
+        let next: Vec<(String, Option<Constant>)> = assigned_values(&stmt.kind)
+            .into_iter()
+            .enumerate()
+            .map(|(slot, (name, value))| {
+                let constant = value.filter(|value| is_constant(value, &|name| self.holds(name))).map(|value| {
+                    let mut used = BTreeSet::new();
+                    names(&value, &mut used);
+                    let reads = used.into_iter().filter_map(|name| self.current.get(&name).map(|&version| (name, version))).collect();
+                    Constant::Inside { statement, slot, value, reads }
+                });
+                (name, constant)
+            })
+            .collect();
+        for (name, constant) in next {
+            match constant {
+                Some(constant) => self.keep(name, constant),
+                None => {
+                    self.current.remove(&name);
+                }
+            }
+        }
+        self.rest.push(stmt);
+    }
+}
+
+fn settings_apart(body: Vec<Stmt>, prefix: &str, taken: &mut BTreeSet<String>) -> Result<(Vec<Stmt>, Vec<Stmt>), String> {
     let mut targets = Vec::new();
-    targets_of(&statements, &mut targets);
-    let (mut top, mut inner) = (Vec::new(), Vec::new());
-    let mut constants = BTreeSet::new();
+    targets_of(&body, &mut targets);
+    let mut constants = Constants { top: Vec::new(), rest: Vec::new(), versions: Vec::new(), current: BTreeMap::new(), taken };
+    let mut whole = BTreeSet::new();
     let mut numbered = 0;
     let mut movable = true;
-    for mut stmt in statements {
+    for mut stmt in body {
         if let StmtKind::Assign { target, value } = &stmt.kind
             && targets.iter().filter(|name| **name == target.name).count() == 1
-            && is_constant(value, &constants)
+            && is_constant(value, &|name| whole.contains(name))
         {
-            constants.insert(target.name.clone());
-            top.push(stmt);
+            whole.insert(target.name.clone());
+            constants.keep(target.name.clone(), Constant::Top(target.name.clone()));
+            constants.top.push(stmt);
             continue;
+        }
+        if let StmtKind::Def(def) = &mut stmt.kind {
+            let current = constants.current.clone();
+            def.params.iter_mut().filter_map(|param| param.default.as_mut()).for_each(|default| constants.read_from_top(default, &current));
+            constants.rest.push(stmt);
+            continue;
+        }
+        if matches!(stmt.kind, StmtKind::For { .. } | StmtKind::If { .. }) {
+            let mut changed = BTreeSet::new();
+            assigned(std::slice::from_ref(&stmt), &mut changed);
+            constants.current.retain(|name, _| !changed.contains(name));
         }
         rewrite(std::slice::from_mut(&mut stmt), &mut |expr| {
             let ExprKind::Call { callee, .. } = &expr.kind else { return };
             if !matches!(&callee.kind, ExprKind::Name(name) if name == crate::builtins::PARAM) {
                 return;
             }
-            if !is_constant(expr, &constants) {
+            if !is_constant(expr, &|name| constants.holds(name)) {
                 movable = false;
                 return;
             }
+            let current = constants.current.clone();
+            constants.read_from_top(expr, &current);
             numbered += 1;
-            let name = untaken(format!("{prefix}p{numbered}"), taken);
+            let name = untaken(format!("{prefix}p{numbered}"), constants.taken);
             let span = expr.span;
             let value = std::mem::replace(expr, Expr::new(ExprKind::Name(name.clone()), span));
-            top.push(Stmt { kind: StmtKind::Assign { target: Ident { name, span }, value }, span, leading: Vec::new(), comment: None });
+            constants.keep(name.clone(), Constant::Top(name.clone()));
+            constants.top.push(assignment(name, value));
         });
-        inner.push(stmt);
+        constants.follow(stmt);
     }
-    movable.then_some((top, inner)).ok_or_else(|| UNMOVABLE_SETTING.to_string())
+    movable.then_some((constants.top, constants.rest)).ok_or_else(|| UNMOVABLE_SETTING.to_string())
 }
 
-fn pass_wrapped_variables(defs: &mut [Stmt], inner: &mut [Stmt]) -> Result<(), String> {
+fn pass_to(expr: &mut Expr, needs: &BTreeMap<String, BTreeSet<String>>, has_value: impl Fn(&str) -> bool) {
+    let span = expr.span;
+    if let ExprKind::Call { callee, args } = &mut expr.kind
+        && let ExprKind::Name(name) = &callee.kind
+        && let Some(variables) = needs.get(name)
+    {
+        let passed = variables.iter().map(|variable| {
+            let kind = if has_value(variable) { ExprKind::Name(variable.clone()) } else { ExprKind::Number { value: 0.0, text: "0".to_string() } };
+            Arg { name: None, value: Expr::new(kind, span) }
+        });
+        args.splice(0..0, passed);
+    }
+}
+
+fn pass_wrapped_variables(body: &mut [Stmt]) -> Result<(), String> {
     let mut wrapped = BTreeSet::new();
-    assigned(inner, &mut wrapped);
-    let mut read: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    for def in definitions(defs) {
-        let mut used = BTreeSet::new();
-        block_names(&def.body, &mut used);
-        let mut locals: BTreeSet<String> = def.params.iter().map(|param| param.name.name.clone()).collect();
-        assigned(&def.body, &mut locals);
-        read.insert(def.name.name.clone(), used.difference(&locals).cloned().collect());
-    }
-    let mut needs: BTreeMap<String, BTreeSet<String>> = read.iter().map(|(name, used)| (name.clone(), used.intersection(&wrapped).cloned().collect())).collect();
-    loop {
-        let mut grown = false;
-        for (name, used) in &read {
-            let through: Vec<String> = used.iter().filter_map(|called| needs.get(called)).flatten().cloned().collect();
-            let held = needs.entry(name.clone()).or_default();
-            for variable in through {
-                grown |= held.insert(variable);
-            }
-        }
-        if !grown {
-            break;
-        }
-    }
+    assigned(body, &mut wrapped);
+    let mut needs = reads_through(body);
+    needs.values_mut().for_each(|variables| variables.retain(|variable| wrapped.contains(variable)));
     needs.retain(|_, variables| !variables.is_empty());
-    for def in definitions(defs) {
+    for def in definitions(body) {
         let mut used = BTreeSet::new();
         def.params.iter().filter_map(|param| param.default.as_ref()).for_each(|default| names(default, &mut used));
         if used.iter().any(|name| wrapped.contains(name) || needs.contains_key(name)) {
             return Err(UNMOVABLE_DEFAULT.to_string());
         }
     }
-    let pass = &mut |expr: &mut Expr| {
-        let span = expr.span;
-        if let ExprKind::Call { callee, args } = &mut expr.kind
-            && let ExprKind::Name(name) = &callee.kind
-            && let Some(variables) = needs.get(name)
-        {
-            args.splice(0..0, variables.iter().map(|variable| Arg { name: None, value: Expr::new(ExprKind::Name(variable.clone()), span) }));
-        }
-    };
-    rewrite(defs, pass);
-    rewrite(inner, pass);
-    for stmt in defs {
-        if let StmtKind::Def(def) = &mut stmt.kind
-            && let Some(variables) = needs.get(&def.name.name)
-        {
-            let span = def.name.span;
-            def.params.splice(0..0, variables.iter().map(|variable| DefParam { name: Ident { name: variable.clone(), span }, default: None }));
+    in_run_order(body, &mut BTreeSet::new(), &mut |expr, held| pass_to(expr, &needs, |variable| held.contains(variable)));
+    for stmt in body {
+        if let StmtKind::Def(def) = &mut stmt.kind {
+            rewrite(&mut def.body, &mut |expr| pass_to(expr, &needs, |_| true));
+            if let Some(variables) = needs.get(&def.name.name) {
+                let span = def.name.span;
+                def.params.splice(0..0, variables.iter().map(|variable| DefParam { name: Ident { name: variable.clone(), span }, default: None }));
+            }
         }
     }
     Ok(())
@@ -306,25 +494,26 @@ fn children_mut(expr: &mut Expr) -> Vec<&mut Expr> {
     }
 }
 
-fn rewrite(body: &mut [Stmt], change: &mut impl FnMut(&mut Expr)) {
-    fn each(expr: &mut Expr, change: &mut impl FnMut(&mut Expr)) {
-        change(expr);
-        for child in children_mut(expr) {
-            each(child, change);
-        }
+fn each_expr(expr: &mut Expr, change: &mut impl FnMut(&mut Expr)) {
+    change(expr);
+    for child in children_mut(expr) {
+        each_expr(child, change);
     }
+}
+
+fn rewrite(body: &mut [Stmt], change: &mut impl FnMut(&mut Expr)) {
     for stmt in body {
         match &mut stmt.kind {
-            StmtKind::Assign { value, .. } | StmtKind::Update { value, .. } | StmtKind::Expr(value) | StmtKind::Return(value) => each(value, change),
-            StmtKind::Unpack { values, .. } => values.iter_mut().for_each(|value| each(value, change)),
+            StmtKind::Assign { value, .. } | StmtKind::Update { value, .. } | StmtKind::Expr(value) | StmtKind::Return(value) => each_expr(value, change),
+            StmtKind::Unpack { values, .. } => values.iter_mut().for_each(|value| each_expr(value, change)),
             StmtKind::Def(def) => rewrite(&mut def.body, change),
             StmtKind::For { iter, body, .. } => {
-                each(iter, change);
+                each_expr(iter, change);
                 rewrite(body, change);
             }
             StmtKind::If { branches, otherwise } => {
                 for branch in branches {
-                    each(&mut branch.test, change);
+                    each_expr(&mut branch.test, change);
                     rewrite(&mut branch.body, change);
                 }
                 if let Some(body) = otherwise {
@@ -408,8 +597,7 @@ impl<'a> Renamer<'a> {
                 StmtKind::Expr(value) | StmtKind::Return(value) => self.expr(value, visible),
                 StmtKind::Def(def) => {
                     def.params.iter_mut().filter_map(|param| param.default.as_mut()).for_each(|default| self.expr(default, visible));
-                    let mut locals: BTreeSet<String> = def.params.iter().map(|param| param.name.name.clone()).collect();
-                    assigned(&def.body, &mut locals);
+                    let locals = locals_of(def);
                     self.target(&mut def.name, visible, global);
                     self.block(&mut def.body, &mut self.globals.difference(&locals).cloned().collect(), false);
                 }
@@ -480,9 +668,7 @@ fn grow(body: &[Stmt], needed: &mut BTreeSet<String>) {
                 StmtKind::Def(def) if needed.contains(&def.name.name) => {
                     let mut used = BTreeSet::new();
                     block_names(&def.body, &mut used);
-                    let mut locals: BTreeSet<String> = def.params.iter().map(|param| param.name.name.clone()).collect();
-                    assigned(&def.body, &mut locals);
-                    needed.extend(used.difference(&locals).cloned());
+                    needed.extend(used.difference(&locals_of(def)).cloned());
                     def.params.iter().filter_map(|param| param.default.as_ref()).for_each(|default| names(default, needed));
                 }
                 StmtKind::For { var, iter, body } if needed.contains(&var.name) || assigns_any(body, needed) => {

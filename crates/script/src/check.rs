@@ -380,7 +380,7 @@ fn carried_into(feed: Feed) -> String {
     format!("`{function}`에는 `for … in bars:` 안에서 이어 계산하는 값을 넣을 수 없습니다. `{function}` 안에서 함수를 부르거나 묶음 뒤에서 쓰세요.")
 }
 
-fn over_bars(iter: &Expr) -> bool {
+pub(crate) fn over_bars(iter: &Expr) -> bool {
     matches!(&unwrapped(iter).kind, ExprKind::Name(name) if name == builtins::BARS)
 }
 
