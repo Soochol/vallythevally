@@ -259,8 +259,7 @@ for (const theme of THEMES) {
     const well = await tokenColor(page, "--page-well");
     await expectSurfaces(page, ["button.jrn-cal-c:not(.jrn-cal-up, .jrn-cal-dn, .jrn-cal-empty, .jrn-cal-out)"], well);
     await openBacktest("결과")(page, scenario);
-    await page.getByRole("button", { name: "코드 고치기" }).click();
-    await expectSurfaces(page, [".bt-code-pane .cm-editor"], well);
+    await expectSurfaces(page, [".bt-speech-input"], well);
   });
 }
 

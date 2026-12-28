@@ -6,8 +6,9 @@ import { disabledAssistRefusal, eventStream, isAssistPost, refusalReply, serveAs
 test.use({ clockStart: "20261201100000" });
 
 const code = (page: Page) => page.getByRole("textbox", { name: "전략 코드" });
+const strategyBar = (page: Page) => page.getByRole("group", { name: "전략", exact: true });
 async function openCode(page: Page) {
-  const toggle = page.getByRole("button", { name: /^코드 (고치기|접기)$/ });
+  const toggle = strategyBar(page).getByRole("button", { name: "전략 코드" });
   await expect(toggle.or(page.getByRole("textbox", { name: "전략 코드" }))).not.toHaveCount(0);
   if ((await toggle.count()) > 0 && (await toggle.getAttribute("aria-pressed")) !== "true") await toggle.click();
 }
@@ -54,7 +55,7 @@ test("남은 횟수 칩을 보이고 AI 답은 미리보기에서 적용을 눌�
   await expect.poll(() => readCode(page)).toBe(before.replace("stop_loss(8)", "stop_loss(12)"));
   await expect(page.getByRole("status", { name: "AI" })).toHaveText("AI가 고쳤습니다(2번째 답이 컴파일 검사를 통과)");
   await expect(chip(page)).toHaveText("AI 보조 · 오늘 28/30회 남음");
-  await page.getByRole("button", { name: "되돌리기" }).click();
+  await strategyBar(page).getByRole("button", { name: "되돌리기" }).click();
   await expect.poll(() => readCode(page)).toBe(before);
 });
 
