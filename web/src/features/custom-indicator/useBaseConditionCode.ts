@@ -1,13 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { Condition } from "../../api/generated/Condition";
-import type { ConditionCode } from "../../api/generated/ConditionCode";
 import { fetchConditionCode } from "../../api/screener";
 import type { IndicatorCodeTarget } from "../../stores/codePanel";
 import { useConditionLink } from "../../stores/conditionLink";
+import type { ReadCode } from "./panelSession";
 
 export interface BaseConditionCode {
-  readonly code: ConditionCode | null;
+  readonly read: ReadCode | null;
   readonly loading: boolean;
   readonly failure: string | null;
   retry(): void;
@@ -26,8 +26,10 @@ export function useBaseConditionCode(target: IndicatorCodeTarget | null): BaseCo
     staleTime: Infinity,
     retry: false,
   });
+  const code = query.data;
+  const read = useMemo(() => (condition && code ? { code, from: condition } : null), [condition, code]);
   return {
-    code: condition === undefined ? null : query.data ?? null,
+    read,
     loading: condition !== undefined && query.isFetching,
     failure: condition !== undefined && query.isError ? query.error.message : null,
     retry: () => void query.refetch(),

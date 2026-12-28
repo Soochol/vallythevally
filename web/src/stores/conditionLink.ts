@@ -5,7 +5,7 @@ import type { WindowId } from "../layout/kinds";
 
 export type BaseCopy = { readonly condition: Condition; readonly number: number } & (
   | { readonly phase: "untouched" | "made" | "restoring" }
-  | { readonly phase: "wanted"; readonly output: IndicatorOutput }
+  | { readonly phase: "wanted"; readonly output: IndicatorOutput; readonly from: Condition }
 );
 
 export interface ConditionLink {
@@ -24,14 +24,14 @@ export const useConditionLink = create<{
   flash: ConditionLink | null;
 }>()(() => ({ link: null, shelved: null, owedSearch: null, flash: null }));
 
-const baseLinkOf = (indicatorId: string) => {
+export const baseLinkOf = (indicatorId: string) => {
   const { link } = useConditionLink.getState();
   return link?.indicatorId === indicatorId && link.base ? { link, base: link.base } : null;
 };
 
-export function wantCopy(indicatorId: string, output: IndicatorOutput): void {
+export function wantCopy(indicatorId: string, output: IndicatorOutput, from: Condition): void {
   const held = baseLinkOf(indicatorId);
-  if (held) useConditionLink.setState({ link: { ...held.link, base: { condition: held.base.condition, number: held.base.number, phase: "wanted", output } } });
+  if (held) useConditionLink.setState({ link: { ...held.link, base: { condition: held.base.condition, number: held.base.number, phase: "wanted", output, from } } });
 }
 
 export function restoreBaseCondition(indicatorId: string): void {

@@ -1,3 +1,4 @@
+import type { Condition } from "../../api/generated/Condition";
 import type { ConditionCode } from "../../api/generated/ConditionCode";
 import { isCustom, plotStyleOf, type CustomDefinition, type CustomSpec } from "../../chart/indicators/custom";
 import { customPlacement, customStyle } from "../../chart/indicators/customStyle";
@@ -38,8 +39,16 @@ export interface PanelSnapshot {
   readonly save: SaveStatus;
 }
 
-export interface BaseConditionSeed {
+export interface ReadCode {
   readonly code: ConditionCode;
+  readonly from: Condition;
+}
+
+export interface BaseConditionSeed {
+  readonly read: ReadCode;
+  outgrown(from: Condition): boolean;
+  usedElsewhere(indicatorId: string): boolean;
+  reopen(): void;
   refusal(definition: CustomDefinition): string | null;
 }
 
@@ -58,7 +67,9 @@ export interface PanelSession {
   drawn(): readonly IndicatorConfig[];
   edit(change: Change): void;
   write(source: string): void;
-  followCode(code: ConditionCode): void;
+  followCode(read: ReadCode): void;
+  outgrown(): boolean;
+  openLatest(): void;
   previewParam(key: string, value: number): void;
   tuneNumber(index: number, value: number): boolean;
   fill(name: string, description: string): void;
@@ -74,6 +85,8 @@ export interface PanelSession {
 export type Opened = { readonly session: PanelSession } | { readonly refused: "gone" | "full" };
 
 const cellOf = (cellId: WindowId | null) => chartWindows(useLayoutStore.getState().layout).find((cell) => cell.id === cellId);
+
+const drawnAnywhere = (indicatorId: string): boolean => chartWindows(useLayoutStore.getState().layout).some((cell) => [cell.chartSettings, ...Object.values(cell.settingsByPeriod ?? {})].some((settings) => customConfigsOf(settings, indicatorId).length > 0));
 
 export const takenNames = () => new Set(useCustomIndicators.getState().entries.map((entry) => entry.name));
 
@@ -125,11 +138,12 @@ export function openPanelSession(target: IndicatorCodeTarget, analyze: Analyze, 
     return analysis.ok ? usableLabels(analysis.indicator) : null;
   };
   const compiledOf = (source: string): Compiled => ({ source, labels: labelsOf(source) ?? [] });
-  const prepared = prepare(target, compiledOf, seed?.code ?? null);
+  const prepared = prepare(target, compiledOf, seed?.read.code ?? null);
   if ("refused" in prepared) return prepared;
   const cellId = target.chart;
   const { originalIds } = prepared;
-  let output = seed?.code.output;
+  let written = seed?.read;
+  let latest = written;
   const listeners = new Set<() => void>();
   let snapshot: PanelSnapshot = { panel: prepared.state, save: "saved" };
   let lineId: string | null = target.kind === "mine" ? target.configId : null;
@@ -251,7 +265,7 @@ export function openPanelSession(target: IndicatorCodeTarget, analyze: Analyze, 
       void discardEntry(id);
     },
     copy() {
-      if (target.kind === "condition") return wantCopy(state().id, output!);
+      if (target.kind === "condition") return wantCopy(state().id, written!.code.output, written!.from);
       copyOntoChart();
       announceCopy();
     },
@@ -381,13 +395,26 @@ export function openPanelSession(target: IndicatorCodeTarget, analyze: Analyze, 
     send({ type: "edit", change, before: before(change), at: performance.now() });
   };
 
+  const outgrown = (): boolean => state().stage === "original" && state().source !== state().compiled.source && seed?.outgrown(written!.from) === true;
+
+  const giveBack = (event: PanelEvent) => {
+    const { id, stage } = state();
+    if (!seed || stage !== "copy" || !(seed.usedElsewhere(id) || drawnAnywhere(id))) return send(event);
+    restoreBaseCondition(id);
+    seed.reopen();
+  };
+
   const refusedAsCondition = (source: string): boolean => {
     if (!seed || state().stage !== "original") return false;
+    if (seed.outgrown(written!.from)) return true;
     const definition = definitionOf(source);
     return definition === null || seed.refusal(definition) !== null;
   };
 
-  const write = (source: string) => edit({ type: "source", source, labels: refusedAsCondition(source) ? null : labelsOf(source) });
+  const write = (source: string) => {
+    if (state().stage === "original" && source === state().compiled.source) written = latest;
+    edit({ type: "source", source, labels: refusedAsCondition(source) ? null : labelsOf(source) });
+  };
 
   const documentOf = (entry: LibraryEntry | undefined) => (entry ? JSON.stringify([entry.name, entry.source, entry.look, entry.description, entry.originSource]) : null);
   let known = documentOf(useCustomIndicators.getState().entries.find((entry) => entry.id === state().id));
@@ -418,8 +445,17 @@ export function openPanelSession(target: IndicatorCodeTarget, analyze: Analyze, 
     edit,
     write,
     followCode(next) {
-      output = next.output;
-      if (state().stage === "original" && next.source !== state().compiled.source) send({ type: "mirror", compiled: compiledOf(next.source), look: state().look });
+      const { stage, source, compiled } = state();
+      latest = next;
+      if (stage !== "original") return;
+      if (source === compiled.source) written = next;
+      if (next.code.source !== compiled.source) send({ type: "mirror", compiled: compiledOf(next.code.source), look: state().look });
+    },
+    outgrown,
+    openLatest() {
+      if (!outgrown()) return;
+      written = latest;
+      edit({ type: "source", source: state().compiled.source, labels: null });
     },
     previewParam(key, value) {
       const config = line();
@@ -460,9 +496,14 @@ export function openPanelSession(target: IndicatorCodeTarget, analyze: Analyze, 
     },
     retry: () => keep(savedOf(state())),
     undo: () => {
-      if (canUndo(state())) send({ type: "undo", keepCopy: state().history.at(-1)?.kind === "copy" && !(target.kind === "condition" ? holdsCopy(state().id) : copyOnChart()) });
+      if (!canUndo(state())) return;
+      const copying = state().history.at(-1)?.kind === "copy";
+      const keepCopy = copying && !(target.kind === "condition" ? holdsCopy(state().id) : copyOnChart());
+      const event = { type: "undo", keepCopy } as const;
+      if (copying && !keepCopy) giveBack(event);
+      else send(event);
     },
-    revert: () => send({ type: "revert" }),
+    revert: () => giveBack({ type: "revert" }),
     end() {
       if (ended) return;
       endPreview();

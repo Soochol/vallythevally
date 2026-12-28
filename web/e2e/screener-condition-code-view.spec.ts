@@ -8,7 +8,7 @@ import { readyStatus, runError } from "./fixtures/screener";
 import { indicatorLibrary, signalledResult } from "./fixtures/screener-custom-indicator";
 import { expect, type Scenario, test } from "./screener-harness";
 import { openScreener, rows, savedTo } from "./screener-page";
-import { editorWindow, expandEditor, setNumber } from "./sentence-editor";
+import { conditionAction, editorWindow, expandEditor, screenName, setNumber } from "./sentence-editor";
 
 type Surge = Extract<Condition, { kind: "surge" }>;
 
@@ -28,6 +28,7 @@ const editing = (page: Page) => conditionEditor(page).or(editorWindow(page));
 const lines = (page: Page) => editing(page).getByRole("list", { name: "조건", exact: true }).getByRole("listitem");
 const viewButton = (page: Page, line: number) => page.getByRole("button", { name: `조건 ${line} 코드 보기` });
 const replaced = (page: Page) => code(page).getByText("1번 조건을 복사본 ‘거래 급증 1’로 바꿨습니다. 내 지표에 저장됨");
+const outgrown = (page: Page) => code(page).getByText("문장의 값이 바뀌어, 고치던 코드로는 조건을 바꾸지 않습니다");
 const notSaved = (page: Page) => editing(page).getByText("바뀐 조건식을 아직 저장하지 않았습니다");
 
 interface Seen {
@@ -138,7 +139,15 @@ test("코드를 고치던 중에 문장의 숫자를 고치면 고치던 글자�
   await setNumber(conditionEditor(page).locator(".sentence-line").first(), "조건 1 배수", "4");
   await asked;
   await expect(source(page)).toHaveText("급증 = volume >");
-  await expect(code(page).getByText("아직 끝나지 않은 코드입니다. 조건은 그대로 두고 찾습니다")).toBeVisible();
+  await expect(outgrown(page)).toBeVisible();
+  await source(page).fill(EDITED);
+  await expect(outgrown(page)).toBeVisible();
+  await expect(editing(page).getByText("거래 급증에서 복사함")).toHaveCount(0);
+
+  await code(page).getByRole("button", { name: "바뀐 값의 코드 열기" }).click();
+  await expect(source(page)).toContainText("k = param(4");
+  await source(page).fill(`${sourceFor(4)} and close > open`);
+  await expect(replaced(page)).toBeVisible();
 });
 
 test("끝나지 않은 코드인 동안에는 조건을 그대로 두고 알린다", async ({ scenario, screener, page }) => {
@@ -280,4 +289,101 @@ test("저장이 끝나기 전에 코드 판을 닫아도 저장이 끝나면 그
   await waiting[0]!.fallback();
   await expect(lines(page).nth(0)).toContainText("거래 급증에서 복사함");
   expect(held.size).toBe(1);
+});
+
+async function save(page: Page) {
+  const saved = savedTo(page, "/api/screens");
+  await editing(page).getByRole("button", { name: "저장", exact: true }).click();
+  await saved;
+}
+
+async function openThree(scenario: Scenario, screener: Parameters<typeof open>[1], page: Page) {
+  const held = await open(scenario, screener, page);
+  scenario.documents.saveScreens({ screens: [{ ...screen, conditions: [surge(3), surge(7), surge(9)] }, other], revision: 2 });
+  await page.reload();
+  await openScreener(page);
+  await expandEditor(page);
+  await viewButton(page, 2).click();
+  await expect(source(page)).toContainText("k = param(7");
+  return held;
+}
+
+test("위 줄을 지우고 저장한 뒤 코드를 고쳐도 연 줄이 복사본이 된다", async ({ scenario, screener, page }) => {
+  await openThree(scenario, screener, page);
+  await conditionAction(editing(page), 1, "조건 지우기");
+  await expect(lines(page)).toHaveCount(2);
+  await save(page);
+  await expect(notSaved(page)).toHaveCount(0);
+
+  await source(page).fill(`${sourceFor(7)} and close > open`);
+  await expect(replaced(page)).toBeVisible();
+  await expect(lines(page).nth(0)).toContainText("거래 급증에서 복사함");
+  await expect(lines(page).nth(1)).not.toContainText("복사함");
+});
+
+test("저장된 조건식이 쓰는 복사본은 되돌려도 내 지표에 남고, 다시 고치면 새 복사본이 된다", async ({ scenario, screener, page }) => {
+  const held = await open(scenario, screener, page);
+  await replaceFirstLine(page);
+  await save(page);
+  const [first] = held.keys();
+
+  await code(page).getByRole("button", { name: "복사본 되돌리기" }).click();
+  await expect(editing(page).getByText("거래 급증에서 복사함")).toHaveCount(0);
+  await expect(code(page).getByText("기본 조건", { exact: true })).toBeVisible();
+  await expect(source(page)).not.toContainText("close > open");
+  await source(page).fill(`${sourceFor(3)} and close > 0`);
+  await expect(code(page).getByText("1번 조건을 복사본 ‘거래 급증 2’로 바꿨습니다. 내 지표에 저장됨")).toBeVisible();
+  expect(held.get(first!)?.source).toBe(EDITED);
+  expect(held.size).toBe(2);
+});
+
+test("다른 조건식을 보는 동안 되돌려도 저장된 조건식의 지표를 지우지 않고, 돌아오면 기본 조건이 된다", async ({ scenario, screener, page }) => {
+  const held = await open(scenario, screener, page);
+  await replaceFirstLine(page);
+  await save(page);
+  await screenName(editing(page)).click();
+  await page.getByRole("menuitemradio", { name: /다른 조건식/ }).click();
+  await expect(lines(page)).toHaveCount(1);
+
+  await code(page).getByRole("button", { name: "복사본 되돌리기" }).click();
+  await expect(code(page).getByText("기본 조건", { exact: true })).toBeVisible();
+  expect(held.size).toBe(1);
+
+  await screenName(editing(page)).click();
+  await page.getByRole("menuitemradio", { name: /급증 검색/ }).click();
+  await expect(lines(page)).toHaveCount(3);
+  await expect(editing(page).getByText("거래 급증에서 복사함")).toHaveCount(0);
+  await expect(code(page).getByText("고치면 복사본이 생기고, 이 조건식의 1번 조건만 복사본으로 바뀝니다")).toBeVisible();
+});
+
+test("바뀐 값의 코드를 받지 못한 채 고치면 문장의 값을 지킨다", async ({ scenario, screener, page }) => {
+  const held = await open(scenario, screener, page);
+  await view(page);
+  await page.route("**/api/screener/condition-code", (route) => route.fulfill({ status: 503, json: runError("잠시 실패") }));
+  await setNumber(conditionEditor(page).locator(".sentence-line").first(), "조건 1 배수", "4");
+  await expect(code(page).getByText("조건 코드를 받지 못했습니다", { exact: false })).toBeVisible();
+
+  await source(page).fill(EDITED);
+  await expect(source(page)).toContainText("close > open");
+  await expect(code(page).getByText("조건 코드를 받지 못했습니다", { exact: false })).toBeVisible();
+  await expect(lines(page).nth(0)).not.toContainText("복사함");
+  await expect(conditionEditor(page).getByRole("button", { name: "조건 1 배수", exact: true })).toHaveText("4");
+  expect(held.size).toBe(0);
+});
+
+test("복사본을 저장하는 동안 문장의 값을 고치면 그 값을 지키고 복사본은 내 지표에 남긴다", async ({ scenario, screener, page }) => {
+  const held = await open(scenario, screener, page);
+  const waiting: Route[] = [];
+  await page.route("**/api/setup/custom-indicators/*", (route) => void waiting.push(route));
+  await view(page);
+  await source(page).fill(EDITED);
+  await expect.poll(() => waiting.length).toBe(1);
+  await setNumber(conditionEditor(page).locator(".sentence-line").first(), "조건 1 배수", "4");
+  await expect(page.getByText("1번 조건의 값이 바뀌어 조건은 그대로 두고, 복사본은 내 지표에 저장합니다")).toBeVisible();
+  await waiting[0]!.fallback();
+
+  await expect.poll(() => held.size).toBe(1);
+  await expect(code(page).getByText("저장됨", { exact: false })).toBeVisible();
+  await expect(lines(page).nth(0)).not.toContainText("복사함");
+  await expect(conditionEditor(page).getByRole("button", { name: "조건 1 배수", exact: true })).toHaveText("4");
 });

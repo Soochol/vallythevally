@@ -1,12 +1,12 @@
+import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { type RefObject, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { type CustomDefinition, isCustom } from "../../chart/indicators/custom";
 import type { Condition } from "../../api/generated/Condition";
-import type { ConditionCode } from "../../api/generated/ConditionCode";
 import type { IndicatorSpec, Validate } from "../../chart/indicators/kinds";
 import { loadValidator } from "../../chart/indicators/validate";
 import type { WindowId } from "../../layout/kinds";
 import { placeOf, useCodePanel, type IndicatorCodeTarget } from "../../stores/codePanel";
-import { useConditionLink } from "../../stores/conditionLink";
+import { baseLinkOf, useConditionLink } from "../../stores/conditionLink";
 import { keepLastCode } from "../../persist/lastCode";
 import { ensureCustomIndicators, MAX_CUSTOM_INDICATORS, removeEntry, saveEntry, useCustomIndicators, type LibraryEntry } from "../../stores/customIndicators";
 import { chartWindows, useLayoutStore } from "../../stores/layout";
@@ -26,8 +26,9 @@ import { freshName } from "./code/names";
 import { entryOfSnippet } from "./code/snippet";
 import { SNIPPET_MIME } from "./dictionary/types";
 import { dropOnChart } from "./drop";
-import { conditionRefusal } from "../screener/codeCondition";
+import { conditionRefusal, lineOutgrew, usedBeyondLine } from "../screener/codeCondition";
 import { useIndicatorScreenUse } from "../screener/IndicatorScreenUse";
+import { screenHubFor } from "../screener/useScreenEditing";
 import { isBarCondition } from "../../lib/screener";
 import { IndicatorEditor } from "./IndicatorEditor";
 import type { IndicatorLanguage } from "./indicatorLanguage";
@@ -35,7 +36,7 @@ import { loadIndicatorLanguage } from "./language";
 import type { LoadItem, MineItem } from "./loadItems";
 import { LoadMenu } from "./LoadMenu";
 import { plotLooks, shownPlace } from "./panelChart";
-import { clippedName, openPanelSession, takenNames, type Opened, type PanelSession } from "./panelSession";
+import { clippedName, openPanelSession, takenNames, type BaseConditionSeed, type Opened, type PanelSession, type ReadCode } from "./panelSession";
 import { canUndo, isUnwritten } from "./panelState";
 import { conditionStatus } from "./conditionHead";
 import { type BaseConditionCode, useBaseConditionCode } from "./useBaseConditionCode";
@@ -66,10 +67,30 @@ function refusalFor(indicatorId: string, opened: Condition) {
   };
 }
 
-function openFor(target: IndicatorCodeTarget, language: IndicatorLanguage, code: ConditionCode | null): Opened {
+type ConditionTarget = Extract<IndicatorCodeTarget, { kind: "condition" }>;
+
+function reopenBase(target: ConditionTarget): void {
+  const held = baseLinkOf(target.indicatorId);
+  if (!held) return;
+  const { condition, number } = held.base;
+  const indicatorId = crypto.randomUUID();
+  useCodePanel.getState().openCode({ ...target, indicatorId, condition }, { ...held.link, indicatorId, base: { condition, number, phase: "untouched" } });
+}
+
+function seedFor(target: ConditionTarget, read: ReadCode, client: QueryClient): BaseConditionSeed {
+  return {
+    read,
+    refusal: refusalFor(target.indicatorId, target.condition),
+    outgrown: (from) => lineOutgrew(target.indicatorId, from),
+    usedElsewhere: (indicatorId) => usedBeyondLine(screenHubFor(client), indicatorId),
+    reopen: () => reopenBase(target),
+  };
+}
+
+function openFor(target: IndicatorCodeTarget, language: IndicatorLanguage, read: ReadCode | null, client: QueryClient): Opened {
   if (current?.target === target) return current.opened;
   endCurrent();
-  const opened = openPanelSession(target, language.analyze, () => useCodePanel.getState().close(), allowsSpec, (reopened) => useCodePanel.setState({ target: reopened }), target.kind === "condition" && code ? { code, refusal: refusalFor(target.indicatorId, target.condition) } : null);
+  const opened = openPanelSession(target, language.analyze, () => useCodePanel.getState().close(), allowsSpec, (reopened) => useCodePanel.setState({ target: reopened }), target.kind === "condition" && read ? seedFor(target, read, client) : null);
   current = { target, opened };
   return opened;
 }
@@ -282,7 +303,7 @@ function SessionEditor({ session, language, menu, onMenu, removed, onRemoved, co
       description={panel.description}
       onDescribe={(description) => session.edit({ type: "description", description })}
       view={view}
-      status={condition ? conditionStatus({ panel, base: linked, view, full, code, visitor, revert: session.revert }) : null}
+      status={condition ? conditionStatus({ panel, base: linked, view, full, code, visitor, outgrown: session.outgrown(), openLatest: session.openLatest, revert: session.revert }) : null}
       copied={justCopied(panel)}
       onRetry={session.retry}
       onLogin={visitor && !untouched ? () => rememberForLogin(session) : null}
@@ -355,11 +376,12 @@ export function CodePanel() {
   }, [resume, visitor, status]);
 
   const ready = status === "ready";
+  const client = useQueryClient();
   const base = useBaseConditionCode(target);
-  const awaitingCode = target?.kind === "condition" && base.code === null;
+  const awaitingCode = target?.kind === "condition" && base.read === null;
   useEffect(() => {
     if (!target || !language || !ready || awaitingCode) return;
-    const result = openFor(target, language, base.code);
+    const result = openFor(target, language, base.read, client);
     if ("refused" in result && result.refused === "gone") useCodePanel.getState().close();
     else setOpened((held) => (held?.target === target ? held : { target, result, key: (held?.key ?? 0) + 1 }));
   }, [target, language, ready, awaitingCode]);
@@ -367,8 +389,8 @@ export function CodePanel() {
   const live = opened && opened.target === target ? opened : null;
   const session = live && "session" in live.result ? live.result.session : null;
   useEffect(() => {
-    if (session && base.code) session.followCode(base.code);
-  }, [session, base.code]);
+    if (session && base.read) session.followCode(base.read);
+  }, [session, base.read]);
   useChartDrop(session, language);
   useReopenRestored(removed, session);
 
