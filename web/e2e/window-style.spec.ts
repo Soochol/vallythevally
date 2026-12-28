@@ -18,7 +18,7 @@ const DEFAULT_DENSITY_FOR_STYLE: Density = "compact";
 const PAD_X = 12;
 const WIDE_PAD_X = 16;
 const CONTEXT_HEAD_PAD_X = 18;
-const CONTEXT_BODY_PAD_X = 8;
+const CONTEXT_BODY_PAD_X = 5;
 const WIDE_ACCOUNT_POPOVERS: ReadonlySet<string> = new Set(["미체결 주문", "보유종목", "내 체결"]);
 const POSITION_TOLERANCE = 0.5;
 const CLOCK = "20261109100000";
@@ -111,9 +111,7 @@ const STYLE: Record<string, WindowStyle> = {
       { name: "미체결 주문", open: "[data-testid=account-tab-open]" },
       { name: "보유종목", open: "[data-testid=account-tab-holdings]" },
       { name: "내 체결", open: "[data-testid=account-tab-fills]" },
-      { name: "이 가격의 주문", open: "[data-testid=order-chip]", action: "contextmenu" },
       { name: "한쪽 주문 전체", open: "[data-testid=order-total-sell]" },
-      { name: "모두 취소", open: "[data-testid=order-ladder] [data-order-cell]", action: "contextmenu" },
     ],
   },
   "체결": {
@@ -505,20 +503,22 @@ for (const scene of SCENES) {
         run(`${theme.name}: 여는 popover ${style.popovers.length}개가 공용 틀과 같은 안쪽 여백·바탕 면을 쓴다`, async ({ page, scenario }) => {
           const frame = await openScene(page, scenario, scene, theme.key, scene.size);
           const overlay = await overlayColor(page);
-          const contextBackground = await tokenColor(page, "--menu-magnify-bg");
+          const contextBackground = await tokenColor(page, "--menu-drop-bg");
           for (const entry of style.popovers) {
             await test.step(entry.name, async () => {
               const layer = await openPopover(page, frame, entry);
               const sample = await samplePopover(layer);
               const contextMenu = entry.action === "contextmenu";
-              const padX = contextMenu ? CONTEXT_HEAD_PAD_X : entry.name.endsWith("설정") || WIDE_ACCOUNT_POPOVERS.has(entry.name) ? WIDE_PAD_X : PAD_X;
+              const settingsDrop = entry.name.endsWith("설정");
+              const drop = contextMenu || settingsDrop;
+              const padX = contextMenu ? CONTEXT_HEAD_PAD_X : WIDE_ACCOUNT_POPOVERS.has(entry.name) ? WIDE_PAD_X : PAD_X;
               expect.soft(sample.framed, `${entry.name}: .pop-frame 틀`).toBe(true);
-              expect.soft(sample.parts, `${entry.name}: 머리·본문·아래 줄 순서`).toMatch(/^(pop-frame-head|pop-frame-search) > pop-frame-body( > pop-frame-foot)?$/);
+              expect.soft(sample.parts, `${entry.name}: 머리·본문·아래 줄 순서`).toMatch(settingsDrop ? /^pop-frame-body( > pop-frame-foot)?$/ : /^(pop-frame-head|pop-frame-search) > pop-frame-body( > pop-frame-foot)?$/);
               expect.soft(sample.rootPadding, `${entry.name}: popover 안쪽 여백`).toEqual([0, 0, 0, 0]);
-              expect.soft(sample.headPadding.slice(1).filter((_, index) => index % 2 === 0), `${entry.name}: 머리 좌우 여백`).toEqual([padX, padX]);
-              expect.soft([sample.bodyPadding[1], sample.bodyPadding[3]], `${entry.name}: 본문 좌우 여백`).toEqual(contextMenu ? [CONTEXT_BODY_PAD_X, CONTEXT_BODY_PAD_X] : [padX, padX]);
-              if (sample.footPadding !== null) expect.soft([sample.footPadding[1], sample.footPadding[3]], `${entry.name}: 아래 줄 좌우 여백`).toEqual([padX, padX]);
-              expect.soft(sample.background, `${entry.name}: 바탕 면`).toBe(contextMenu ? contextBackground : overlay);
+              if (!settingsDrop) expect.soft(sample.headPadding.slice(1).filter((_, index) => index % 2 === 0), `${entry.name}: 머리 좌우 여백`).toEqual([padX, padX]);
+              expect.soft([sample.bodyPadding[1], sample.bodyPadding[3]], `${entry.name}: 본문 좌우 여백`).toEqual(drop ? [CONTEXT_BODY_PAD_X, CONTEXT_BODY_PAD_X] : [padX, padX]);
+              if (!settingsDrop && sample.footPadding !== null) expect.soft([sample.footPadding[1], sample.footPadding[3]], `${entry.name}: 아래 줄 좌우 여백`).toEqual([padX, padX]);
+              expect.soft(sample.background, `${entry.name}: 바탕 면`).toBe(drop ? contextBackground : overlay);
               await page.keyboard.press("Escape");
               await page.keyboard.press("Escape");
               await expect(page.locator("[popover]:popover-open")).toHaveCount(0);
@@ -529,18 +529,22 @@ for (const scene of SCENES) {
     }
 
     for (const theme of style.panels ? THEMES : []) {
-      run(`${theme.name}: 차트 설정 패널 ${style.panels!.length}가지가 다른 popover와 같은 바탕 면과 왼쪽 여백을 쓰고 화면 안에 있다`, async ({ page, scenario }) => {
+      run(`${theme.name}: 차트 설정 패널 ${style.panels!.length}가지가 맡은 틀의 바탕 면과 왼쪽 여백을 쓰고 화면 안에 있다`, async ({ page, scenario }) => {
         const frame = await openScene(page, scenario, scene, theme.key, scene.size);
         const overlay = await overlayColor(page);
+        const dropBackground = await tokenColor(page, "--menu-drop-bg");
         for (const entry of style.panels!) {
           await test.step(entry.name, async () => {
             await openPopover(page, frame, { ...entry, capture: CHART_SETTINGS_PANEL });
-            const sample = await samplePanel(page.locator(CHART_SETTINGS_PANEL).first());
-            expect.soft(sample.background, `${entry.name}: 바탕 면`).toBe(overlay);
+            const panel = page.locator(CHART_SETTINGS_PANEL).first();
+            const drop = (await panel.getAttribute("data-drop")) !== null;
+            expect.soft(drop, `${entry.name}: 물방울 판`).toBe(entry.name !== "이동평균 설정");
+            const sample = await samplePanel(panel);
+            expect.soft(sample.background, `${entry.name}: 바탕 면`).toBe(drop ? dropBackground : overlay);
             expect.soft(sample.inTopLayer, `${entry.name}: popover다`).toBe(true);
             expect.soft(sample.insideViewport, `${entry.name}: 화면 안에 있다`).toBe(true);
             expect.soft(sample.leftPads.length, `${entry.name}: 글자가 있다`).toBeGreaterThan(0);
-            expect.soft(Math.min(...sample.leftPads), `${entry.name}: 왼쪽 여백 ${sample.leftPads.join(", ")}`).toBeCloseTo(WIDE_PAD_X, 0);
+            expect.soft(Math.min(...sample.leftPads), `${entry.name}: 왼쪽 여백 ${sample.leftPads.join(", ")}`).toBeCloseTo(drop ? CONTEXT_HEAD_PAD_X : WIDE_PAD_X, 0);
             await page.keyboard.press("Escape");
             await page.keyboard.press("Escape");
             await expect(page.locator(CHART_SETTINGS_PANEL)).toHaveCount(0);

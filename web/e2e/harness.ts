@@ -233,6 +233,8 @@ export async function saveLayout(page: Page): Promise<void> {
   await page.keyboard.press("Control+s");
 }
 
+export const expectMenuOpened = (menu: Locator) => expect.poll(() => menu.evaluate((node) => [node, ...node.children].flatMap((part) => part.getAnimations()).length)).toBe(0);
+
 export const expectSaved = (page: Page) => expect(page.locator("footer.status-bar")).toHaveAttribute("data-save-state", "saved");
 
 export const SEARCH_BUTTON_TITLE = "종목 검색 (/)";

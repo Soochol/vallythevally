@@ -6,6 +6,7 @@ import type { WindowId } from "../../layout/kinds";
 import { visibleCellSlots } from "../../layout/windows/watchGrid";
 import { densitySpec } from "../../persist/density";
 import { useWatchlistSymbolCap } from "../../stores/keyPresence";
+import { usePeeked } from "../../stores/settingsPeek";
 import { useDensity, useUiStore } from "../../stores/ui";
 import { listById, useWatchlists } from "../../stores/watchlist";
 import { watchlistOverCapNotice } from "../../vault-client/directFeedCopy";
@@ -27,7 +28,7 @@ export function WatchPanel({ id }: { id: WindowId }) {
   const probe = useRef<HTMLDivElement>(null);
   const lists = useWatchlists();
   const grid = useWatchGrid(id);
-  const preferred = useUiStore((s) => s.prefs.watchColumns);
+  const preferred = usePeeked("watchColumns", useUiStore((s) => s.prefs.watchColumns));
   const chosen = useMemo(() => watchExtraColumns(preferred), [preferred]);
   const spec = densitySpec(useDensity());
   const cap = useWatchlistSymbolCap();

@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import type { Bar } from "../src/api/generated/Bar";
 import { installChartProbe } from "./chart-probe";
-import { cell, expect, fixedWait, pollSaved, type Scenario } from "./harness";
+import { cell, expect, expectMenuOpened, fixedWait, pollSaved, type Scenario } from "./harness";
 import { BASE, CODE, confirmOrdersOn, openOrder, openOrderWindow, ordersOn, pinQuote, test, tradingApi, writesTo } from "./order-window";
 
 const DAY = 86_400;
@@ -44,6 +44,7 @@ async function openPopover(page: Page, price: number) {
   await expect(cell(page).getByTestId("chart-price-plus")).toHaveAttribute("data-price", String(price));
   await cell(page).getByTestId("chart-price-plus").click();
   await expect(dialog(page)).toBeVisible();
+  await expectMenuOpened(dialog(page));
 }
 
 const dialog = (page: Page) => page.getByRole("dialog", { name: "이 가격 주문", exact: true });

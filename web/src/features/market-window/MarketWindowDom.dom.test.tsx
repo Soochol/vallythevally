@@ -590,13 +590,12 @@ test("체결·10호가·호가주문 설정 팝오버의 체결 하이라이트 
 
   fireEvent.click(screen.getByTestId("trades-settings-button"));
   const tradesPop = await screen.findByTestId("trades-settings");
-  expect(tradesPop.hasAttribute("data-settings")).toBe(true);
-  expect(tradesPop.textContent).toContain("최소 금액");
+  expect(tradesPop.hasAttribute("data-drop")).toBe(true);
+  expect(within(tradesPop).getByRole("group", { name: "최소 체결 금액" })).toBeTruthy();
   expect(tradesPop.textContent).not.toContain("모든 체결창");
   expect(tradesPop.textContent).not.toContain("바꾸면 바로 적용");
-  expect(tradesPop.textContent).toContain("큰 체결 강조");
+  expect(within(tradesPop).getByRole("group", { name: "큰 체결 강조" })).toBeTruthy();
   expect(tradesPop.textContent).not.toContain("10호가·호가주문·체결창");
-  expect(tradesPop.querySelector(".ts-cap")).toBeNull();
   expect(within(tradesPop).queryByRole("button", { name: "단계 줄이기" })).toBeNull();
   expect(within(tradesPop).queryByRole("button", { name: "단계 추가" })).toBeNull();
 
@@ -607,50 +606,41 @@ test("체결·10호가·호가주문 설정 팝오버의 체결 하이라이트 
   expect(hlOf(bookWin, "ladder-trade")).toEqual(["", "", ""]);
   expect(hlOf(orderWin, "ladder-trade")).toEqual(["", "", ""]);
 
-  const customBtn = within(hlField).getByRole("button", { name: "직접" });
   expect(within(hlField).queryByLabelText("기준 금액")).toBeNull();
-
-  fireEvent.click(customBtn);
+  fireEvent.click(within(hlField).getByRole("button", { name: "직접" }));
   const thresholdInput = within(hlField).getByLabelText("기준 금액") as HTMLInputElement;
-  expect(customBtn.getAttribute("aria-pressed")).toBe("true");
   expect(document.activeElement).toBe(thresholdInput);
   expect(thresholdInput.value).toBe("1천만");
 
-  for (const invalid of ["abc", "500만"]) {
+  for (const invalid of ["abc", "500만", "99999999999억"]) {
     fireEvent.change(thresholdInput, { target: { value: invalid } });
+    fireEvent.keyDown(thresholdInput, { key: "Enter" });
     expect(thresholdInput.getAttribute("aria-invalid")).toBe("true");
     expect(useUiStore.getState().prefs.tradeHighlight.thresholdWon).toBe(10_000_000);
   }
 
-  fireEvent.change(thresholdInput, { target: { value: "99999999999억" } });
-  expect(thresholdInput.getAttribute("aria-invalid")).toBe("true");
-  expect(useUiStore.getState().prefs.tradeHighlight.thresholdWon).toBe(10_000_000);
-
   fireEvent.change(thresholdInput, { target: { value: "5천만" } });
   expect(thresholdInput.getAttribute("aria-invalid")).toBeNull();
-  expect(tradesPop.textContent).toContain("= 50,000,000원");
-  expect(useUiStore.getState().prefs.tradeHighlight.thresholdWon).toBe(50_000_000);
-  expect(customBtn.getAttribute("aria-pressed")).toBe("true");
-  expect(hlOf(tradesWin, "trade-row")).toEqual(["", null, null]);
-
   fireEvent.keyDown(thresholdInput, { key: "ArrowUp" });
-  expect(useUiStore.getState().prefs.tradeHighlight.thresholdWon).toBe(100_000_000);
+  expect(thresholdInput.value).toBe("1억");
   fireEvent.keyDown(thresholdInput, { key: "ArrowDown" });
+  expect(thresholdInput.value).toBe("5천만");
+  fireEvent.keyDown(thresholdInput, { key: "Enter" });
   expect(useUiStore.getState().prefs.tradeHighlight.thresholdWon).toBe(50_000_000);
+  expect(within(hlField).getByRole("button", { name: "직접 5천만" }).getAttribute("aria-pressed")).toBe("true");
+  expect(hlOf(tradesWin, "trade-row")).toEqual(["", null, null]);
 
   fireEvent.click(within(hlField).getByRole("button", { name: "1억" }));
   expect(useUiStore.getState().prefs.tradeHighlight.thresholdWon).toBe(100_000_000);
   expect(within(hlField).getByRole("button", { name: "1억" }).getAttribute("aria-pressed")).toBe("true");
-  expect(within(hlField).queryByLabelText("기준 금액")).toBeNull();
 
-  fireEvent.click(customBtn);
+  fireEvent.click(within(hlField).getByRole("button", { name: "직접" }));
   const reopenedInput = within(hlField).getByLabelText("기준 금액") as HTMLInputElement;
-  expect(customBtn.getAttribute("aria-pressed")).toBe("true");
-  expect(useUiStore.getState().prefs.tradeHighlight.thresholdWon).toBe(50_000_000);
   expect(reopenedInput.value).toBe("5천만");
-  expect(document.activeElement).toBe(reopenedInput);
+  fireEvent.keyDown(reopenedInput, { key: "Enter" });
+  expect(useUiStore.getState().prefs.tradeHighlight.thresholdWon).toBe(50_000_000);
 
-  fireEvent.click(within(hlField).getByRole("switch", { name: "큰 체결 강조" }));
+  fireEvent.click(within(hlField).getByRole("button", { name: "끔" }));
   expect(hlOf(tradesWin, "trade-row")).toEqual([null, null, null]);
   expect(hlOf(bookWin, "ladder-trade")).toEqual([null, null, null]);
   expect(hlOf(orderWin, "ladder-trade")).toEqual([null, null, null]);
@@ -658,12 +648,13 @@ test("체결·10호가·호가주문 설정 팝오버의 체결 하이라이트 
 
   fireEvent.click(screen.getByTestId("book-settings-button"));
   const bookPop = await screen.findByTestId("book-settings");
-  expect(bookPop.hasAttribute("data-settings")).toBe(true);
+  expect(bookPop.hasAttribute("data-drop")).toBe(true);
   expect(bookPop.textContent).not.toContain("호가주문창에도 적용");
   expect(bookPop.textContent).not.toContain("매도·매수 10단씩 채웁니다");
-  const bookToggle = within(bookPop).getByRole("switch", { name: "큰 체결 강조" });
-  expect(bookToggle.getAttribute("aria-checked")).toBe("false");
-  fireEvent.click(bookToggle);
+  const bookField = within(within(bookPop).getByTestId("trade-highlight-field"));
+  expect(bookField.getByRole("button", { name: "끔" }).getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(bookField.getByRole("button", { name: "직접" }));
+  fireEvent.keyDown(bookField.getByLabelText("기준 금액"), { key: "Enter" });
   expect(hlOf(tradesWin, "trade-row")).toEqual(["", null, null]);
   expect(hlOf(bookWin, "ladder-trade")).toEqual(["", null, null]);
   expect(hlOf(orderWin, "ladder-trade")).toEqual(["", null, null]);
@@ -671,12 +662,12 @@ test("체결·10호가·호가주문 설정 팝오버의 체결 하이라이트 
 
   fireEvent.click(screen.getByTestId("order-settings-button"));
   const orderPop = await screen.findByTestId("order-settings");
-  expect(orderPop.hasAttribute("data-settings")).toBe(true);
+  expect(orderPop.hasAttribute("data-drop")).toBe(true);
   expect(orderPop.textContent).not.toContain("모든 호가주문창");
   expect(orderPop.textContent).not.toContain("10호가창에도 적용");
   expect(orderPop.textContent).not.toContain("보유 종목일 때 보입니다");
-  expect(orderPop.textContent).toContain("금액 프리셋 (만원)");
-  expect(within(orderPop).getByRole("switch", { name: "큰 체결 강조" }).getAttribute("aria-checked")).toBe("true");
+  expect(orderPop.textContent).toContain("금액(만)");
+  expect(within(within(orderPop).getByTestId("trade-highlight-field")).getByRole("button", { name: "직접 5천만" }).getAttribute("aria-pressed")).toBe("true");
   fireEvent.click(screen.getByTestId("order-settings-button"));
 
   fireEvent.click(screen.getByTestId("trades-settings-button"));
@@ -686,7 +677,6 @@ test("체결·10호가·호가주문 설정 팝오버의 체결 하이라이트 
   const minField = within(resetPop).getByTestId("trade-min-field");
   fireEvent.click(within(minField).getByRole("button", { name: "직접" }));
   const minAfterReset = within(minField).getByLabelText("최소 금액 직접 입력") as HTMLInputElement;
-  expect(within(minField).getByRole("button", { name: "직접" }).getAttribute("aria-pressed")).toBe("true");
   expect(minAfterReset.value).toBe("3천만");
 
   client.clear();

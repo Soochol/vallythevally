@@ -43,6 +43,17 @@ test("칩: 반대 방향 칸, 같은 칸, 사다리 안 빈 곳, Esc는 중단",
   expect(judge(chip(), cell("buy", 71_100), true)).toEqual({ kind: "abort" });
 });
 
+test("발동 대기 칩: 매수는 현재가 위, 매도는 현재가 아래로만 정정하고 밖이면 취소한다", () => {
+  const waiting = (side: "buy" | "sell"): DragSource => ({ kind: "chip", group: { ...chipGroup(side, 71_000, [5]), stop: true } });
+  const at = (side: "buy" | "sell", price: number, lastPrice: number | null) => judgeDrag({ source: waiting(side), target: cell(side, price), escaped: false, canModify: true, lastPrice });
+  expect(at("buy", 70_800, 70_500)).toEqual({ kind: "modify", price: 70_800 });
+  expect(at("buy", 70_400, 70_500)).toEqual({ kind: "abort" });
+  expect(at("sell", 71_200, 71_500)).toEqual({ kind: "modify", price: 71_200 });
+  expect(at("sell", 71_600, 71_500)).toEqual({ kind: "abort" });
+  expect(at("buy", 70_400, null)).toEqual({ kind: "modify", price: 70_400 });
+  expect(judge(waiting("buy"), { kind: "outside" })).toEqual({ kind: "cancel" });
+});
+
 test("목록 항목: 사다리 밖이면 그 주문 취소, 같은 방향 다른 가격 칸이면 그 주문 정정, 목록 상자 위는 중단", () => {
   expect(judge(listed, { kind: "outside" })).toEqual({ kind: "cancel" });
   expect(judge(listed, cell("buy", 70_900))).toEqual({ kind: "modify", price: 70_900 });

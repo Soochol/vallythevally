@@ -254,7 +254,7 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
   }, [cellId, cell.link]);
 
   useEffect(() => {
-    ctl.current?.apply({ symbol: cell.symbol, venue, period: cell.period, settings: chartSettings, info, previewIndicator: preview?.id ?? null, focusedIndicator: preview?.kind === "edit" ? preview.id : null, ghost, compareNames, keepDateOnPeriodChange, regularClosed, regularCalendarSupported });
+    ctl.current?.apply({ symbol: cell.symbol, venue, period: cell.period, settings: chartSettings, info, previewIndicator: preview?.id ?? null, focusedIndicator: preview?.id ?? null, ghost, compareNames, keepDateOnPeriodChange, regularClosed, regularCalendarSupported });
   }, [cell, chartSettings, venue, info, preview, ghost, compareNames, keepDateOnPeriodChange, regularClosed, regularCalendarSupported]);
 
   useEffect(() => {

@@ -3,6 +3,7 @@ import type { OrderFunding } from "../../api/generated/contract/OrderFunding";
 import { formatPrice, formatShares } from "../../lib/format";
 import { FUNDING_LABEL } from "../../orders/order/funds";
 import { SymbolMark } from "../list/SymbolMark";
+import type { SymbolRowMenuOf } from "../watch/SymbolRowMenu";
 import { formatQuantity } from "../market-window/format";
 import { Badge } from "../ui/Badge";
 import { holdingRowTitle, oppositeFunding, type ResolvedHolding } from "./holdingsList";
@@ -15,9 +16,10 @@ interface Props {
   readonly current: boolean;
   readonly compact: boolean;
   readonly goTo: GoToSymbol;
+  readonly rowMenuOf: SymbolRowMenuOf;
 }
 
-export const HoldingRow = memo(function HoldingRow({ row, funding, current, compact, goTo }: Props) {
+export const HoldingRow = memo(function HoldingRow({ row, funding, current, compact, goTo, rowMenuOf }: Props) {
   const { holding } = row;
   return (
     <li
@@ -25,6 +27,7 @@ export const HoldingRow = memo(function HoldingRow({ row, funding, current, comp
       data-code={holding.code}
       data-current={current ? "" : undefined}
       title={holdingRowTitle(row, funding)}
+      {...rowMenuOf({ code: holding.code, name: holding.name })}
     >
       {!compact && <SymbolMark code={holding.code} name={holding.name} size="result" />}
       <div className="od-h-main">

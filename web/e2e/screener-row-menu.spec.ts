@@ -48,7 +48,7 @@ test("우클릭은 머리와 두 항목의 메뉴를 열고 칸의 종목을 바
   await expect(menu(page)).toBeVisible();
   await expect(menu(page).locator(".pop-frame-title")).toContainText(second!.name);
   await expect(menu(page).locator(".pop-frame-aside")).toHaveText(second!.symbol);
-  await expect(menu(page).getByRole("menuitem")).toHaveText([/^관심종목에 넣기/, /^종목코드 복사/]);
+  await expect(menu(page).getByRole("menuitem")).toHaveText([/^관심종목에 넣기/, /^코드 복사/]);
   expect(await cell(page).getAttribute("aria-label")).toBe(label);
   await expect(rowOf(page, second!.symbol).getByRole("button")).not.toHaveAttribute("aria-current", "true");
   await page.keyboard.press("Escape");

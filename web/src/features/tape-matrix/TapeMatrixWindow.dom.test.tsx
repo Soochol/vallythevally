@@ -284,7 +284,8 @@ describe("배열과 빈 칸", () => {
     fireEvent.click(screen.getByTestId("tape-settings-btn"));
     const pop = await screen.findByTestId("tape-settings-popover");
     expect(within(pop).queryAllByRole("checkbox")).toHaveLength(0);
-    expect(within(pop).getAllByRole("switch")).toHaveLength(7);
+    expect(within(pop).getAllByRole("switch")).toHaveLength(6);
+    expect(within(pop).getByRole("group", { name: "큰 체결 강조" })).toBeTruthy();
     expect(within(pop).getAllByRole("switch").map((toggle) => toggle.getAttribute("aria-label") ?? toggle.textContent)).toEqual([
       "호가별 등락률",
       "구분선",
@@ -292,7 +293,6 @@ describe("배열과 빈 칸", () => {
       "총잔량",
       "VI·예상체결 표시",
       "빈 호가 건너뛰기",
-      "큰 체결 강조",
     ]);
     expect(within(pop).queryByText(/단수|열 수|비우기/)).toBeNull();
     const barsSwitch = within(pop).getByRole("switch", { name: "잔량 막대" });

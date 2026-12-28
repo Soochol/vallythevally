@@ -10,7 +10,7 @@ import { toChartTime } from "../src/lib/time";
 import { KIS_MARKET_SOURCE } from "./fixtures/market-source";
 import { installChartProbe, nextChartFrame } from "./chart-probe";
 import { chartHead, chartPriceRow } from "./chart-head";
-import { openChartSettings, settingsPanel } from "./chart-settings-menu";
+import { openChartSettings, settingsPanel, expectChartSettingsChanged } from "./chart-settings-menu";
 import { type Scenario, cell, chartOf, chartPeriods, DEFAULT_LAYOUT_ID, expect, firstChart, openChart, pollSaved, reloadChart, test, withFirstChart } from "./harness";
 import { selectMinute } from "./select-option";
 
@@ -116,7 +116,7 @@ test("분봉에서 정규장만 보기를 켜고 끄면 regular=1을 붙여 재�
   await regularSwitch(page).click();
 
   await expect(regularSwitch(page)).toHaveAttribute("aria-checked", "true");
-  await expect(popover(page).getByRole("tab", { name: "차트 설정", exact: true })).toHaveAttribute("data-modified", "true");
+  await expectChartSettingsChanged(page, true);
   await expect(chart).toHaveAttribute("data-bar-count", String(REGULAR_BARS.length));
   await expect(chart).toHaveAttribute("data-first-bar-t", String(REGULAR_BARS[0]!.t));
   await expect(chart).toHaveAttribute("data-last-bar-t", String(REGULAR_BARS.at(-1)!.t));

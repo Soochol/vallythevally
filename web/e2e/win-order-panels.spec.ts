@@ -185,7 +185,7 @@ test("호가주문 설정에서 호가 간격을 바꾸면 행 높이·카드가
 
   await openSettings(page);
   const pop = page.getByTestId("order-settings");
-  await expect(pop.getByRole("group", { name: "호가 간격" }).getByRole("button", { name: "목록 밀도 따름", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(pop.getByRole("group", { name: "호가 간격" }).getByRole("button", { name: "자동", exact: true })).toHaveAttribute("aria-pressed", "true");
 
   await pickLadderSpacing(pop, "compact");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "compact");
@@ -1436,6 +1436,22 @@ test("보유종목 이름을 누르면 같은 연동 그룹의 차트와 따르�
   await activateWindow(page, "10호가");
   await expect(page.getByTestId("book-window")).toHaveAttribute("data-symbol", OTHER);
   await expect(page.getByRole("status").filter({ hasText: "SK하이닉스" })).toHaveCount(0);
+});
+
+test("보유종목을 우클릭하면 종목 이름이 있는 메뉴가 열리고, Esc는 메뉴만 닫는다", async ({ page, scenario }) => {
+  ordersOn(scenario);
+  tradingApi(scenario).holdings = [HOLDING, OTHER_HOLDING];
+  await openOrderWindow(page, scenario);
+  await page.getByTestId("account-tab-holdings").click();
+  await page.getByTestId("account-holding").filter({ hasText: "SK하이닉스" }).click({ button: "right" });
+  const menu = page.getByRole("menu", { name: "SK하이닉스 행 동작" });
+  await expect(menu.locator(".pop-frame-title")).toContainText("SK하이닉스");
+  await expect(menu.getByRole("menuitem")).toHaveText([/^관심종목에 넣기/, /^코드 복사/]);
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(page.getByTestId("account-panel")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("account-panel")).toHaveCount(0);
 });
 
 test("내 체결과 미체결의 종목명도 같은 방식으로 이동한다", async ({ page, scenario }) => {

@@ -1,10 +1,7 @@
 import type { Page } from "@playwright/test";
-import { cell, expect, openChart, reloadChart, test } from "./harness";
+import { cell, expect, expectMenuOpened, openChart, test } from "./harness";
 
 test.use({ viewport: { width: 1440, height: 900 } });
-
-const LOOK_LABEL = { current: "현재", invert: "반전", magnify: "돋보기" } as const;
-type Look = keyof typeof LOOK_LABEL;
 
 const chartMenu = (page: Page) => page.getByRole("menu", { name: "드로잉 메뉴", exact: true });
 const pickedRow = (page: Page) => chartMenu(page).locator("[data-row-on]");
@@ -13,24 +10,13 @@ async function openChartMenu(page: Page) {
   const box = (await cell(page).boundingBox())!;
   await page.mouse.click(box.x + box.width * 0.4, box.y + box.height * 0.45, { button: "right" });
   await expect(chartMenu(page)).toBeVisible();
+  await expectMenuOpened(chartMenu(page));
 }
 
-async function chooseLook(page: Page, look: Look) {
-  await page.keyboard.press("Alt+Comma");
-  const settings = page.getByRole("dialog", { name: "시스템 설정", exact: true });
-  await settings.getByRole("tab", { name: /^화면/ }).click();
-  const choice = settings.getByRole("radiogroup", { name: "우클릭 메뉴" }).getByRole("radio", { name: LOOK_LABEL[look] });
-  await choice.click();
-  await expect(choice).toHaveAttribute("aria-checked", "true");
-  await page.keyboard.press("Escape");
-  await expect(settings).toHaveCount(0);
-}
-
-test("반전은 밝은 면이 가리킨 줄과 방향키로 고른 줄에 놓인다", async ({ page }) => {
+test("물방울 면이 가리킨 줄과 방향키로 고른 줄에 놓인다", async ({ page }) => {
   await openChart(page, "/chart?symbol=005930");
-  await chooseLook(page, "invert");
   await openChartMenu(page);
-  await expect(chartMenu(page)).toHaveAttribute("data-context-look", "invert");
+  await expect(chartMenu(page)).toHaveAttribute("data-context-menu", "");
   const rows = chartMenu(page).getByRole("menuitem");
   await rows.nth(1).hover();
   await expect(pickedRow(page)).toContainText("관심종목에 넣기");
@@ -43,22 +29,13 @@ test("반전은 밝은 면이 가리킨 줄과 방향키로 고른 줄에 놓인
   await expect.poll(topGap).toBeLessThan(1);
 });
 
-test("처음에는 돋보기이고 시스템 설정에서 고른 모양은 바로 바뀌고 새로고침 뒤에도 남는다", async ({ page }) => {
+test("시스템 설정에는 우클릭 메뉴 모양을 고르는 줄이 없다", async ({ page }) => {
   await openChart(page, "/chart?symbol=005930");
-  await openChartMenu(page);
-  await expect(chartMenu(page)).toHaveAttribute("data-context-look", "magnify");
-  const row = chartMenu(page).getByRole("menuitem").nth(1);
-  const before = (await row.boundingBox())!;
-  await row.hover();
-  await expect.poll(() => row.locator("[data-menu-body]").evaluate((node) => new DOMMatrix(getComputedStyle(node).transform).a)).toBeCloseTo(1.25, 2);
-  expect(await row.boundingBox()).toEqual(before);
-  await page.keyboard.press("Escape");
-
-  await chooseLook(page, "current");
-  await reloadChart(page);
-  await openChartMenu(page);
-  await expect(chartMenu(page)).not.toHaveAttribute("data-context-look");
-  await expect(chartMenu(page).locator("[data-menu-icon]")).toHaveCount(0);
+  await page.keyboard.press("Alt+Comma");
+  const settings = page.getByRole("dialog", { name: "시스템 설정", exact: true });
+  await settings.getByRole("tab", { name: /^화면/ }).click();
+  await expect(settings.getByRole("radiogroup", { name: "색상 모드" })).toBeVisible();
+  await expect(settings.getByText("우클릭 메뉴")).toHaveCount(0);
 });
 
 const putRow = (page: Page) => chartMenu(page).getByRole("menuitem", { name: /관심종목에 넣기/ });
@@ -69,6 +46,7 @@ test("관심종목에 넣기를 가리키면 옆에 목록이 나오고, 다른 
   await openChartMenu(page);
   await putRow(page).hover();
   await expect(sideList(page)).toBeVisible();
+  await expectMenuOpened(sideList(page));
   const menuBox = (await chartMenu(page).boundingBox())!;
   const listBox = (await sideList(page).boundingBox())!;
   expect(listBox.x).toBeGreaterThan(menuBox.x + menuBox.width);

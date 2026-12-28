@@ -4,7 +4,7 @@ import type { OrderBook } from "../src/api/generated/OrderBook";
 import { densityStep, type Density } from "../src/persist/density";
 import { chartPoint, mirror } from "./drawing-probe";
 import { highResult, readyStatus, screenerScenario } from "./fixtures/screener";
-import { activateWindow, cell, DEFAULT_LAYOUT_ID, expect, type Scenario, test, withFirstChart } from "./harness";
+import { activateWindow, cell, DEFAULT_LAYOUT_ID, expect, expectMenuOpened, type Scenario, test, withFirstChart } from "./harness";
 import { FUNDAMENTAL_FIGURES, openOrderWindow, pinQuote, win as orderWin } from "./order-window";
 import { accountMenuButton, openSystemSettings } from "./system-menu";
 import { legendCard, openSettingsFromLegend } from "./indicator-ui";
@@ -92,6 +92,7 @@ async function boxMetrics(locator: Locator) {
 }
 
 async function checkFitsViewport(locator: Locator, width: number, height: number) {
+  await expectMenuOpened(locator);
   const result = await locator.evaluate(
     (el, bounds) => {
       const rect = el.getBoundingClientRect();
@@ -116,6 +117,7 @@ async function checkFitsViewport(locator: Locator, width: number, height: number
 }
 
 async function checkDenseFloors(container: Locator) {
+  await expectMenuOpened(container);
   const violations = await container.evaluate((root) => {
     const issues: string[] = [];
     const selector = [
@@ -275,6 +277,7 @@ test("우클릭 메뉴의 줄 높이와 글자는 모든 밀도에서 같다", a
   await page.getByRole("complementary", { name: "관심종목" }).locator("li[data-code]").first().click({ button: "right" });
   const ctxMenu = page.locator('[role="menu"].ui-menu').first();
   await expect(ctxMenu).toBeVisible();
+  await expectMenuOpened(ctxMenu);
   const menuByDensity: Record<string, { height: number; fontSize: number }> = {};
   for (const density of ALL_TIERS) {
     await applyDensityAttr(page, density);
@@ -282,11 +285,11 @@ test("우클릭 메뉴의 줄 높이와 글자는 모든 밀도에서 같다", a
     menuByDensity[density] = { height: m.height, fontSize: m.fontSize };
   }
   for (const density of ALL_TIERS) {
-    expect(menuByDensity[density], density).toEqual({ height: 32, fontSize: 14 });
+    expect(menuByDensity[density], density).toEqual({ height: 34, fontSize: 14 });
   }
 });
 
-test("호가 설정 팝오버의 공용 틀 폭과 틀 글자와 조작부 높이는 모든 밀도에서 같고 조각 글자와 안쪽 간격만 밀도를 따른다", async ({ scenario, page }) => {
+test("창 설정 물방울의 폭과 글자와 조작부 높이는 모든 밀도에서 같다", async ({ scenario, page }) => {
   seedWorkspace(scenario);
   await openDesktop(page);
 
@@ -294,60 +297,31 @@ test("호가 설정 팝오버의 공용 틀 폭과 틀 글자와 조작부 높�
   await page.getByTestId("book-settings-button").click();
   const pop = bookSettingsPop(page);
   await expect(pop).toBeVisible();
-  const popWidth: Record<string, number> = {};
-  const frameFont: Record<string, number> = {};
-  const segHeight: Record<string, number> = {};
-  const switchHeight: Record<string, number> = {};
-  const segFont: Record<string, number> = {};
-  const segPad: Record<string, number> = {};
+  await expectMenuOpened(pop);
   for (const density of ALL_TIERS) {
     await applyDensityAttr(page, density);
-    const segBox = await boxMetrics(pop.locator(".od-spacing-seg .ui-seg-item").first());
-    popWidth[density] = (await boxMetrics(pop)).width;
-    frameFont[density] = (await boxMetrics(pop.locator(".pop-frame"))).fontSize;
-    switchHeight[density] = (await boxMetrics(pop.getByRole("switch", { name: "큰 체결 소리" }))).height;
-    segHeight[density] = segBox.height;
-    segFont[density] = segBox.fontSize;
-    segPad[density] = segBox.paddingLeft;
+    const choice = await boxMetrics(pop.getByRole("group", { name: "호가 간격" }).getByRole("button").first());
+    expect((await boxMetrics(pop)).width, density).toBe(412);
+    expect([choice.height, choice.fontSize], density).toEqual([34, 13]);
+    expect((await boxMetrics(pop.getByRole("switch", { name: "큰 체결 소리" }))).height, density).toBe(30);
   }
-  for (const density of ALL_TIERS) {
-    expect(popWidth[density], density).toBe(320);
-    expect(frameFont[density], density).toBe(13);
-    expect(segHeight[density], density).toBe(24);
-    expect(switchHeight[density], density).toBe(24);
-  }
-  expect([segFont.micro, segFont.ultra, segFont.compact, segFont.normal]).toEqual([12, 12, 13, 14]);
-  expect([segPad.micro, segPad.ultra, segPad.compact, segPad.normal]).toEqual([2, 3, 4, 6]);
-  expect(segFont.spacious).toBe(segFont.normal);
-  expect(segFont.nano).toBe(segFont.micro);
 });
 
-test("지표 창의 차트 설정 줄과 세그먼트가 4묶음 밀도를 따른다", async ({ scenario, page }) => {
+test("지표 창의 차트 설정 줄과 고르기 칸은 모든 밀도에서 같다", async ({ scenario, page }) => {
   seedWorkspace(scenario);
   await openDesktop(page);
 
   await page.locator("[data-canvas-window]").first().getByRole("button", { name: "지표·설정", exact: true }).click();
-  await expect(rightPanel(page)).toBeVisible();
-
   await rightPanel(page).getByRole("tab", { name: "차트 설정", exact: true }).click();
-  const csRow = rightPanel(page).locator(".cs-form .pop-row").first();
-  await expect(csRow).toBeVisible();
-  const csByDensity: Record<string, number> = {};
+  await expectMenuOpened(rightPanel(page));
+  const row = rightPanel(page).locator(".drop-row").first();
+  const choice = row.getByRole("button").first();
   for (const density of ALL_TIERS) {
     await applyDensityAttr(page, density);
-    csByDensity[density] = (await boxMetrics(csRow)).height;
+    expect((await boxMetrics(row)).height, density).toBe(34);
+    const { height, fontSize } = await boxMetrics(choice);
+    expect([height, fontSize], density).toEqual([34, 13]);
   }
-  expect([csByDensity.micro, csByDensity.ultra, csByDensity.compact, csByDensity.normal]).toEqual([24, 28, 32, 38]);
-  expect(csByDensity.spacious).toBe(csByDensity.normal);
-  expect(csByDensity.nano).toBe(csByDensity.micro);
-
-  const segItem = rightPanel(page).locator(".ui-seg .ui-seg-item").first();
-  await applyDensityAttr(page, "nano");
-  const segNano = await boxMetrics(segItem);
-  await applyDensityAttr(page, "normal");
-  const segNormal = await boxMetrics(segItem);
-  expect(segNormal.fontSize).toBeGreaterThan(segNano.fontSize);
-  expect(segNormal.paddingLeft).toBeGreaterThan(segNano.paddingLeft);
 });
 
 test("데스크톱 크롬 높이는 모든 밀도에서 불변이다", async ({ scenario, page }) => {

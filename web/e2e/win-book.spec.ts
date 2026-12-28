@@ -1502,7 +1502,7 @@ test.describe("10호가 창 높이 축소", () => {
     const pop = page.getByTestId("book-settings");
     await expect(pop).toBeVisible();
     const density = pop.getByRole("group", { name: "호가 간격" });
-    await expect(density.getByRole("button", { name: "목록 밀도 따름", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(density.getByRole("button", { name: "자동", exact: true })).toHaveAttribute("aria-pressed", "true");
 
     await pickLadderSpacing(pop, "spacious");
     await expect(book(page)).toHaveAttribute("data-ladder-density", "spacious");

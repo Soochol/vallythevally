@@ -1,6 +1,7 @@
 import { type PointerEvent as ReactPointerEvent, type RefObject, useEffect, useRef, useState } from "react";
 import { useLayerEscape } from "../../ui/Popover";
 import type { Rect } from "../../ui/position";
+import { offsetWithin } from "./contextMenu";
 
 const OPEN_DELAY_MS = 90;
 const CLOSE_DELAY_MS = 260;
@@ -32,6 +33,7 @@ export function useSubmenu(parentRef: RefObject<HTMLDivElement | null>, onClose:
       if (enter) firstItem(panelRef.current)?.focus();
       return;
     }
+    parentRef.current?.getAnimations?.().forEach((opening) => opening.finish());
     row.current = button;
     alignOffset.current = null;
     entersOnOpen.current = enter;
@@ -71,8 +73,8 @@ export function useSubmenu(parentRef: RefObject<HTMLDivElement | null>, onClose:
     const panel = panelRef.current;
     if (!beside || !parent || !panel) return undefined;
     if (alignOffset.current === null) {
-      const first = panel.querySelector("[data-menu-item]")?.getBoundingClientRect();
-      alignOffset.current = first ? first.top + first.height / 2 - panel.getBoundingClientRect().top : 0;
+      const first = panel.querySelector<HTMLElement>("[data-menu-item]");
+      alignOffset.current = first ? offsetWithin(first, panel).top + first.offsetHeight / 2 : 0;
     }
     return { left: parent.left + PANEL_INSET_PX, right: parent.right - PANEL_INSET_PX, top: beside.top + beside.height / 2 - alignOffset.current, bottom: beside.bottom };
   };

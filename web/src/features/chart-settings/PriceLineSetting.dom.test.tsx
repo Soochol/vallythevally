@@ -24,7 +24,7 @@ test.each(["1m", "D"] as const)("%s 차트에서 현재가 선의 색·굵기·�
       <ChartSettingsSections cellId={CELL} />
     </QueryClientProvider>,
   );
-  const reset = screen.getByRole<HTMLButtonElement>("button", { name: "기본값 복원" });
+  const reset = screen.getByRole<HTMLButtonElement>("button", { name: "처음 값으로" });
   expect(reset.disabled).toBe(true);
 
   fireEvent.click(screen.getByRole("button", { name: "현재가 선 색·굵기·모양" }));

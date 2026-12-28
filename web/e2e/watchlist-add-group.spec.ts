@@ -67,12 +67,12 @@ test("메모 줄의 위에 종목 추가로 열면 그 메모 위에 넣고 창�
   await expect(dialog(page)).toBeHidden();
 });
 
-test("종목 줄의 위에 종목 추가는 고른 줄 바로 위에 차례로 넣는다", async ({ scenario, page }) => {
+test("종목 줄의 종목 추가는 고른 줄 바로 위에 차례로 넣는다", async ({ scenario, page }) => {
   seedSingle(scenario, ["005930", "086520"], [{ id: "g1", name: "", symbols: ["005930", "086520"] }]);
   await page.goto("/chart?symbol=005930");
   await expect(panel(page).locator('li[data-code="086520"]')).toContainText("에코프로");
   await panel(page).locator('li[data-code="086520"] [data-main]').click({ button: "right" });
-  await page.getByRole("menuitem", { name: "위에 종목 추가…" }).click();
+  await page.getByRole("menuitem", { name: "종목 추가" }).click();
   await expect(pill(page, "기본 · 에코프로 위")).toBeVisible();
   await put(page, "000660");
   await expect(toast(page)).toContainText("SK하이닉스");

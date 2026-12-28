@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { Condition } from "../../api/generated/Condition";
 import type { ScreenerResult } from "../../api/generated/ScreenerResult";
 import type { ScreenerRow } from "../../api/generated/ScreenerRow";
@@ -11,13 +11,15 @@ import {
   SCREENER_EXTRA_COLUMNS,
   type ScreenerExtraColumn,
 } from "../../lib/screener";
-import { useScreenerStore } from "../../stores/screener";
+import { toggledColumn, useScreenerStore } from "../../stores/screener";
+import { endSettingPeek, peekSetting, type ScreenerColumnPrefs, usePeeked } from "../../stores/settingsPeek";
 import { SlidersIcon } from "../../ui/icons";
 import { fitByPriority } from "../list/fitByPriority";
 import { NarrowHiddenTag } from "../list/NarrowHidden";
 import { LIST_COLUMN_GAP, LIST_MARK_WIDTH, LIST_PRICE_WIDTH } from "../list/listRow";
-import { PopGroup, PopoverFrame, PopSwitchRow, PopToggle } from "../overlay/PopoverFrame";
-import { Popover } from "../../ui/Popover";
+import { PopToggle } from "../overlay/PopoverFrame";
+import { DropPills, DropRow, SettingsDrop } from "../overlay/SettingsDrop";
+import { TextButton } from "../ui/WindowRows";
 
 export const SCREENER_EXTRA_WIDTH: Record<ScreenerExtraColumn, number> = {
   rankTradedValue: 76,
@@ -90,6 +92,14 @@ export function activeScreenerColumns(
   );
 }
 
+export function useShownColumnPrefs(): ScreenerColumnPrefs {
+  const extraColumns = useScreenerStore((s) => s.extraColumns);
+  const hiddenAutoColumns = useScreenerStore((s) => s.hiddenAutoColumns);
+  const showBars = useScreenerStore((s) => s.showBars);
+  const saved = useMemo(() => ({ extraColumns, hiddenAutoColumns, showBars }), [extraColumns, hiddenAutoColumns, showBars]);
+  return usePeeked("screenerColumns", saved);
+}
+
 export const isPairRowColumn = (column: ScreenerExtraColumn): boolean => column === "tradedMillionWon";
 
 const NO_HIDDEN: readonly ScreenerExtraColumn[] = [];
@@ -124,56 +134,41 @@ export function ScreenerColumnPicker({ conditions, hidden = NO_HIDDEN, minute = 
         <SlidersIcon size={14} />
       </button>
       {open && (
-        <Popover
+        <SettingsDrop
           anchor={trigger}
-          placement="bottom"
-          role="dialog"
-          aria-label="조건검색 열 설정"
-          solid
-          settings
+          label="조건검색 열 설정"
           onClose={() => setOpen(false)}
+          footer={customized ? <TextButton onClick={() => store.resetColumns()}>기본으로</TextButton> : undefined}
         >
-          <PopoverFrame
-            head={{
-              title: "결과 열 설정",
-              aside: customized ? (
-                <button
-                  type="button"
-                  className="ui-pop-sub inline-flex min-h-[var(--ctl-s)] items-center rounded-s px-2 text-text-2 hover:bg-[var(--hover)] hover:text-text phone:min-h-[var(--touch-min)] phone:min-w-[var(--touch-min)] phone:justify-center phone:px-3"
-                  onClick={() => store.resetColumns()}
-                >
-                  기본으로
-                </button>
-              ) : undefined,
-            }}
-          >
-            <PopGroup label="열">
-              <ul className="pop-toggles" aria-label="조건검색 추가 열">
-                {choices.map((column) => {
-                  const isAuto = auto.has(column);
-                  const checked = active.includes(column);
-                  return (
-                    <li key={column} className={hidden.includes(column) ? "col-span-2" : undefined}>
-                      <PopToggle
-                        label={column === "matchedDate" && hasMinuteMatch ? "기준 봉" : SCREENER_COLUMN_LABEL[column]}
-                        checked={checked}
-                        meta={hidden.includes(column) ? <NarrowHiddenTag /> : isAuto ? "조건" : undefined}
-                        onChange={() => store.toggleColumn(column, isAuto)}
-                      />
-                    </li>
-                  );
-                })}
-              </ul>
-            </PopGroup>
-            <div className="mt-2">
-              <PopSwitchRow
-                label="비중 강조 바 표시"
+          <DropRow label="열" name="조건검색 추가 열">
+            <DropPills>
+              {choices.map((column) => {
+                const isAuto = auto.has(column);
+                return (
+                  <PopToggle
+                    key={column}
+                    label={column === "matchedDate" && hasMinuteMatch ? "기준 봉" : SCREENER_COLUMN_LABEL[column]}
+                    checked={active.includes(column)}
+                    meta={hidden.includes(column) ? <NarrowHiddenTag /> : isAuto ? "조건" : undefined}
+                    onPeek={(checked) => (checked === null ? endSettingPeek() : peekSetting("screenerColumns", (saved) => ({ ...saved, ...toggledColumn(saved, column, isAuto) })))}
+                    onChange={() => store.toggleColumn(column, isAuto)}
+                  />
+                );
+              })}
+            </DropPills>
+          </DropRow>
+          <DropRow label="막대" name="막대">
+            <DropPills>
+              <PopToggle
+                label="비중 강조 바"
+                ariaLabel="비중 강조 바 표시"
                 checked={showBars}
+                onPeek={(checked) => (checked === null ? endSettingPeek() : peekSetting("screenerColumns", (saved) => ({ ...saved, showBars: checked })))}
                 onChange={(next) => store.setShowBars(next)}
               />
-            </div>
-          </PopoverFrame>
-        </Popover>
+            </DropPills>
+          </DropRow>
+        </SettingsDrop>
       )}
     </>
   );

@@ -139,3 +139,20 @@ test("테마 창은 최소 너비와 모든 밀도에서 도구 줄·열 이름�
     }
   }
 });
+
+test("구성 종목을 우클릭하거나 Shift+F10을 누르면 종목 이름이 있는 메뉴가 열린다", async ({ page, scenario }) => {
+  const win = await openThemes(page, scenario);
+  await win.getByTestId("theme-row-319").click();
+  const member = win.getByTestId("theme-member-010140");
+  await member.click({ button: "right" });
+  const menu = page.getByRole("menu", { name: "삼성중공업 행 동작" });
+  await expect(menu.locator(".pop-frame-title")).toContainText("삼성중공업");
+  await expect(menu.getByRole("menuitem")).toHaveText([/^관심종목에 넣기/, /^코드 복사/]);
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await member.focus();
+  await page.keyboard.press("Shift+F10");
+  await expect(menu).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(member).toBeFocused();
+});

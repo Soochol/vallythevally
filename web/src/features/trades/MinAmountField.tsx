@@ -1,118 +1,59 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
-import { Segmented, type SegmentOption } from "../market-window/parts";
-import { PopGroup } from "../overlay/PopoverFrame";
+import { useEffect, useRef } from "react";
+import { DropChoice, DropRow } from "../overlay/SettingsDrop";
+import type { SegmentedOption } from "../ui/Segmented";
 import { HIGHLIGHT_PRESETS, presetOf, type HighlightPresetKey } from "../../layout/windows/tradeHighlight";
+import { endSettingPeek, peekSetting } from "../../stores/settingsPeek";
 import { useLastCustomMinWon, useTradesMinWon, useUiStore } from "../../stores/ui";
-import { WonThresholdInput } from "./WonThresholdInput";
+import { wonCustomValue } from "./wonCustomValue";
 
-type MinChoice = "all" | HighlightPresetKey | "custom";
+type MinChoice = "all" | HighlightPresetKey;
 
 const DEFAULT_CUSTOM_MIN_WON = 30_000_000;
 
-const MIN_OPTIONS: readonly SegmentOption<MinChoice>[] = [
+const MIN_OPTIONS: readonly SegmentedOption<MinChoice>[] = [
   { value: "all", label: "전체" },
   ...HIGHLIGHT_PRESETS.map((preset) => ({
-    value: preset.key as MinChoice,
+    value: preset.key,
     label: preset.shortLabel,
     title: `${preset.label} (${preset.shortLabel} 원)`,
   })),
-  { value: "custom", label: "직접" },
 ];
 
-function choiceOf(won: number, customMode: boolean): MinChoice {
-  if (customMode) return "custom";
-  if (won === 0) return "all";
-  return presetOf(won);
-}
+const wonOf = (choice: MinChoice): number => HIGHLIGHT_PRESETS.find((item) => item.key === choice)?.thresholdWon ?? 0;
 
 export interface MinAmountFocusRequest {
   readonly target: "input" | "preset";
   readonly seq: number;
 }
 
-interface Props {
-  readonly inputRef?: RefObject<HTMLInputElement | null>;
-  readonly focusOnOpen?: MinAmountFocusRequest | null;
-  readonly resetEpoch?: number;
-}
-
-export function MinAmountField({ inputRef, focusOnOpen = null, resetEpoch = 0 }: Props) {
+export function MinAmountField({ focusOnOpen = null }: { readonly focusOnOpen?: MinAmountFocusRequest | null }) {
   const minWon = useTradesMinWon();
   const lastCustomMinWon = useLastCustomMinWon();
   const setMinWon = useUiStore((s) => s.setTradesMinWon);
-  const [customMode, setCustomMode] = useState(() => minWon > 0 && presetOf(minWon) === "custom");
-  const localInputRef = useRef<HTMLInputElement>(null);
-  const resolvedInputRef = inputRef ?? localInputRef;
-  const fieldRef = useRef<HTMLDivElement>(null);
-  const pendingInputFocus = useRef(false);
-  const handledFocusSeq = useRef(0);
+  const field = useRef<HTMLDivElement>(null);
+  const choice = minWon === 0 ? "all" : presetOf(minWon);
 
   useEffect(() => {
-    if (resetEpoch > 0) setCustomMode(false);
-  }, [resetEpoch]);
-
-  useEffect(() => {
-    if (minWon === 0) setCustomMode(false);
-  }, [minWon]);
-
-  useEffect(() => {
-    if (focusOnOpen !== null && handledFocusSeq.current !== focusOnOpen.seq) {
-      handledFocusSeq.current = focusOnOpen.seq;
-      pendingInputFocus.current = false;
-      if (focusOnOpen.target === "input") {
-        resolvedInputRef.current?.focus();
-        resolvedInputRef.current?.select();
-      } else {
-        fieldRef.current?.querySelector<HTMLButtonElement>('.ui-seg button[aria-pressed="true"]')?.focus();
-      }
-      return;
-    }
-    if (pendingInputFocus.current) {
-      pendingInputFocus.current = false;
-      resolvedInputRef.current?.focus();
-      resolvedInputRef.current?.select();
-    }
-  });
-
-  const currentChoice = choiceOf(minWon, customMode);
-  const showInput = currentChoice === "custom";
-
-  const onSelect = (choice: MinChoice) => {
-    if (choice === "custom") {
-      setCustomMode(true);
-      const next = lastCustomMinWon ?? (minWon > 0 ? minWon : DEFAULT_CUSTOM_MIN_WON);
-      if (next !== minWon) setMinWon(next);
-      pendingInputFocus.current = true;
-      return;
-    }
-    setCustomMode(false);
-    if (choice === "all") {
-      setMinWon(0);
-      return;
-    }
-    const preset = HIGHLIGHT_PRESETS.find((item) => item.key === choice);
-    if (preset) setMinWon(preset.thresholdWon);
-  };
+    if (focusOnOpen?.target === "preset") field.current?.querySelector<HTMLButtonElement>("[aria-pressed=true]")?.focus();
+  }, [focusOnOpen]);
 
   return (
-    <PopGroup ref={fieldRef} label="최소 금액" data-testid="trade-min-field">
-      <Segmented<MinChoice>
+    <DropRow ref={field} label="보기" data-testid="trade-min-field">
+      <DropChoice<MinChoice>
+        key={focusOnOpen?.seq}
         label="최소 체결 금액"
-        className="pop-seg-full"
         options={MIN_OPTIONS}
-        value={currentChoice}
-        onChange={onSelect}
+        value={choice === "custom" ? null : choice}
+        custom={wonCustomValue({
+          label: "최소 금액 직접 입력",
+          chosenWon: choice === "custom" ? minWon : null,
+          initialWon: lastCustomMinWon ?? (minWon > 0 ? minWon : DEFAULT_CUSTOM_MIN_WON),
+          editing: focusOnOpen?.target === "input",
+          onCommit: setMinWon,
+        })}
+        onPeek={(next) => (next === null ? endSettingPeek() : peekSetting("tradesMinWon", () => wonOf(next)))}
+        onChange={(next) => setMinWon(wonOf(next))}
       />
-      {showInput && (
-        <div className="pop-row-extra">
-          <WonThresholdInput
-            value={minWon > 0 ? minWon : DEFAULT_CUSTOM_MIN_WON}
-            label="최소 금액 직접 입력"
-            inputRef={resolvedInputRef}
-            onCommit={setMinWon}
-          />
-        </div>
-      )}
-    </PopGroup>
+    </DropRow>
   );
 }

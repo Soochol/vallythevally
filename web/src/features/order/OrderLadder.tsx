@@ -1,8 +1,8 @@
-import { type ComponentProps, type CSSProperties, memo, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, memo, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { OrderSide } from "../../api/generated/OrderSide";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { formatPrice } from "../../lib/format";
-import { useStoreValue, type ValueStore } from "../../lib/valueStore";
+import { createValueStore, useStoreValue, type ValueStore } from "../../lib/valueStore";
 import type { CallAuctionViewState } from "../../stores/callAuctionSession";
 import type { ViViewState } from "../../stores/viSession";
 import { ColHead } from "../ui/ColHead";
@@ -16,14 +16,15 @@ import { type ExpectedEndedControl, type ExpectedHeaderPanelControl, useExpected
 import type { EndedSessionSnapshot } from "../expected-history/useExpectedSessionLatch";
 import { ExpectedEndedChip, ExpectedEndedHeaderBar, ExpectedHeaderBar } from "./ExpectedHeaderBar";
 import { type CheckPricedOrder, type PreviewTone, previewTone as previewToneOf } from "./orderCheck";
-import { type BuyingPower, type BuyRatioPercent, groupKey, orderQuantityForPrice, type PriceGroup, type PriceKey, previewText } from "./orderRules";
+import { type BuyingPower, type BuyRatioPercent, groupKey, orderQuantityForPrice, type PriceGroup, type PriceKey, stopGroupOf } from "./orderRules";
 import { SIDE_LABEL } from "../../lib/orderSide";
 import { PENDING_CHIP_TEXT, PENDING_TEXT, REPLAY_LOCKED_TEXT, REPLAY_ORDER_TITLE } from "./statusText";
 import { LADDER_ROW_HEIGHT_PX } from "./priceRange";
-import { OrderList, type OrderListItem } from "./OrderList";
+import { ChipMenu } from "./ChipMenu";
+import type { Rect } from "../../ui/position";
 import { stopWord } from "./priceReach";
 import { useFilledGhosts } from "./useFilledGhosts";
-import { departureOf, dragVerdict, dropQuantityAt, dropText } from "./dragView";
+import { departureOf, dropQuantityAt, dropText, isBlockedForStop, isStopDeparting } from "./dragView";
 import { resolveOrderCellAt } from "./nearestCell";
 import type { OrderDrag } from "./useOrderDrag";
 import { FillMark } from "../replay-fills/FillMark";
@@ -54,7 +55,6 @@ interface Props {
   readonly replayGhosts?: ReadonlyMap<string, PriceGroup> | null;
   readonly writable: boolean;
   readonly replayLocked?: boolean;
-  readonly amendable?: boolean;
   readonly onReplayBlocked?: () => void;
   readonly replaying?: boolean;
   readonly previewQuantity: number;
@@ -79,9 +79,12 @@ interface Props {
   readonly viState: ViViewState;
   readonly auctionState: CallAuctionViewState;
   readonly onPriceClick?: (price: number) => void;
+  readonly onStopNear?: (near: boolean) => void;
 }
 
-type MenuState = { readonly x: number; readonly y: number; readonly group: PriceKey | null };
+type MenuState = { readonly anchor: Rect; readonly group: PriceKey };
+
+type MarkedOrders = ReadonlySet<string> | null;
 
 const SIDE_OF_SLOT: Readonly<Record<"left" | "right", OrderSide>> = { left: "sell", right: "buy" };
 
@@ -92,6 +95,10 @@ interface CellApi {
   readonly actions: LadderActions;
   readonly openMenu: (menu: MenuState) => void;
   readonly onReplayBlocked?: () => void;
+  readonly onStopNear?: (near: boolean) => void;
+  readonly marked: ValueStore<MarkedOrders>;
+  readonly lastPreview: RefObject<PreviewSpot | null>;
+  readonly rowOfPrice: RefObject<ReadonlyMap<number, number>>;
 }
 
 interface CellProps {
@@ -113,6 +120,14 @@ interface CellProps {
 }
 
 const SETTLE_MS = 600;
+
+interface PreviewSpot {
+  readonly side: OrderSide;
+  readonly row: number;
+  readonly leftAt: number;
+}
+
+const SLIDE_WITHIN_MS = 120;
 
 type FillView = { readonly kind: "partial" | "full"; readonly ratio: number };
 
@@ -216,11 +231,33 @@ function OrderLadderHead({
 const EMPTY_GROUPS: ReadonlyMap<string, PriceGroup> = new Map();
 
 const CHIP_TITLE = "끌어서 정정 · 밖에 놓으면 취소 · 우클릭 목록";
-const STOP_CHIP_TITLE = "발동 대기 · 눌러서 취소 목록";
+const STOP_CHIP_TITLE = "발동 대기 · 끌어서 정정 · 밖에 놓으면 취소 · 눌러서 취소 메뉴";
 
-function openChipMenuAt(element: HTMLButtonElement, group: PriceGroup, openMenu: (state: MenuState) => void): void {
-  const rect = element.getBoundingClientRect();
-  openMenu({ x: rect.left + rect.width / 2, y: rect.bottom, group });
+const openChipMenu = (chip: HTMLElement, group: PriceGroup, openMenu: (state: MenuState) => void): void => openMenu({ anchor: chip.getBoundingClientRect(), group });
+
+const markedQuantityOf = (group: PriceGroup | undefined, marked: MarkedOrders): number =>
+  group === undefined || marked === null ? 0 : group.orders.reduce((sum, order) => (marked.has(order.orderNo) ? sum + order.openQuantity : sum), 0);
+
+const cancelPreviewOf = (group: PriceGroup | undefined, leaving: number): "part" | "whole" | undefined =>
+  group === undefined || leaving === 0 ? undefined : leaving < group.quantity ? "part" : "whole";
+
+function OrderPreview({ side, price, quantity, tone, api }: { readonly side: OrderSide; readonly price: number; readonly quantity: number; readonly tone: PreviewTone | null; readonly api: CellApi }) {
+  const node = useRef<HTMLSpanElement>(null);
+  const { lastPreview, rowOfPrice } = api;
+  useLayoutEffect(() => {
+    const shown = node.current;
+    const row = rowOfPrice.current.get(price);
+    if (shown === null || row === undefined) return;
+    const from = lastPreview.current;
+    if (from !== null && from.side === side && performance.now() - from.leftAt < SLIDE_WITHIN_MS) shown.style.setProperty("--slide-rows", String(from.row - row));
+    return () => { lastPreview.current = { side, row, leftAt: performance.now() }; };
+  }, [side, price, lastPreview, rowOfPrice]);
+  const shares = quantity.toLocaleString("ko-KR");
+  return (
+    <span ref={node} className="od-preview" data-testid="order-preview" data-long={shares.length > 4 ? "" : undefined} data-over={tone === "over" ? "" : undefined} data-margin={tone === "margin" ? "" : undefined}>
+      <i>{SIDE_LABEL[side]}</i> <b>{shares}</b>
+    </span>
+  );
 }
 
 function cellPreviewTone(checkPriced: CheckPricedOrder | null, side: OrderSide, price: number, quantity: number): PreviewTone | null {
@@ -229,22 +266,30 @@ function cellPreviewTone(checkPriced: CheckPricedOrder | null, side: OrderSide, 
   return side === "buy" || check.block?.kind === "nxt_not_traded" ? previewToneOf(check) : null;
 }
 
-function StopChip({ side, price, stop, api }: { readonly side: OrderSide; readonly price: number; readonly stop: PriceGroup; readonly api: CellApi }) {
-  const departing = useStoreValue(api.drag.views, (view) => view !== null && view.source.kind === "total" && view.source.side === side && dragVerdict(view) === "cancel");
+function StopChip({ side, price, stop, canEdit, api }: { readonly side: OrderSide; readonly price: number; readonly stop: PriceGroup; readonly canEdit: boolean; readonly api: CellApi }) {
+  const departing = useStoreValue(api.drag.views, (view) => isStopDeparting(view, side, price));
+  const leaving = useStoreValue(api.marked, (marked) => markedQuantityOf(stop, marked));
+  const canceling = cancelPreviewOf(stop, leaving);
+  const { onStopNear } = api;
+  useEffect(() => () => onStopNear?.(false), [onStopNear]);
   return (
-    <button type="button" className="od-chip" data-testid="order-stop-chip" data-stop="" data-side={side} data-price={price} data-departing={departing ? "" : undefined} data-failed={stop.failed ? "" : undefined} data-pending={stop.pending}
+    <button type="button" className="od-chip" data-testid="order-stop-chip" data-stop="" data-cancel={canceling} data-side={side} data-price={price} data-departing={departing ? "" : undefined} data-failed={stop.failed ? "" : undefined} data-pending={stop.pending}
       title={STOP_CHIP_TITLE}
       aria-label={`${SIDE_LABEL[side]} ${stopWord(side)} ${formatPrice(price, false)}원 ${formatShares(stop.quantity)} 주문${stop.pending ? ` ${PENDING_TEXT[stop.pending]}` : ""}`}
       aria-haspopup="menu"
       onClick={(e) => {
         e.stopPropagation();
         if (stop.pending) return;
-        if (e.detail === 0) openChipMenuAt(e.currentTarget, stop, api.openMenu);
-        else api.openMenu({ x: e.clientX, y: e.clientY, group: stop });
+        openChipMenu(e.currentTarget, stop, api.openMenu);
+      }}
+      onPointerEnter={() => onStopNear?.(true)}
+      onPointerLeave={() => onStopNear?.(false)}
+      onPointerDown={(e) => {
+        if (!stop.pending && canEdit) api.drag.begin({ source: { kind: "chip", group: stop }, origin: null }, e);
       }}
       onDoubleClick={(e) => e.stopPropagation()}
-      onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); if (!stop.pending) api.openMenu({ x: e.clientX, y: e.clientY, group: stop }); }}>
-      {stop.quantity.toLocaleString("ko-KR")}{stop.pending && <span className="od-chip-state"> {PENDING_CHIP_TEXT[stop.pending]}</span>}
+      onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); if (!stop.pending) openChipMenu(e.currentTarget, stop, api.openMenu); }}>
+      {(canceling === "part" ? stop.quantity - leaving : stop.quantity).toLocaleString("ko-KR")}{stop.pending && <span className="od-chip-state"> {PENDING_CHIP_TEXT[stop.pending]}</span>}
     </button>
   );
 }
@@ -254,7 +299,10 @@ const OrderCell = memo(function OrderCell({ rowKey, side, price, group, stop, wr
   const canEdit = writable && !replayLocked;
   const hovered = useStoreValue(api.hover, (cell) => cell !== null && cell.side === side && cell.rowKey === rowKey);
   const dropping = useStoreValue(api.drag.views, (view) => dropQuantityAt(view, side, price, rowKey));
-  const dropLabel = dropping === null ? null : dropText(api.drag.views.get()!.source, group?.quantity ?? null, dropping);
+  const dropLabel = dropping === null ? null : dropText(api.drag.views.get()!.source, (stopGroupOf(api.drag.views.get()!.source) === null ? group : stop)?.quantity ?? null, dropping);
+  const stopBlocked = useStoreValue(api.drag.views, (view) => isBlockedForStop(view, side, price));
+  const leaving = useStoreValue(api.marked, (marked) => markedQuantityOf(group, marked));
+  const canceling = cancelPreviewOf(group, leaving);
   const departure = useStoreValue(api.drag.views, (view) => (group === undefined ? null : departureOf(view?.source, side, price, group.quantity)));
   const cellQuantity = orderQuantityForPrice(side, price, previewQuantity, buying, buyRatio);
   const buyRatioZero = side === "buy" && buyRatio !== null && buying !== null && cellQuantity === 0;
@@ -269,6 +317,7 @@ const OrderCell = memo(function OrderCell({ rowKey, side, price, group, stop, wr
       data-row-key={rowKey}
       data-disabled={canEdit ? undefined : ""}
       data-target={dropping === null ? undefined : ""}
+      data-stop-blocked={stopBlocked ? "" : undefined}
       title={replayLocked ? REPLAY_LOCKED_TEXT : undefined}
       onPointerEnter={() => {
         api.hover.set({ side, price, rowKey });
@@ -285,7 +334,7 @@ const OrderCell = memo(function OrderCell({ rowKey, side, price, group, stop, wr
       }}
     >
       {group
-        ? <button type="button" className="od-chip" data-testid="order-chip" data-side={side} data-price={price} data-compact={group.quantity >= 100_000 ? "" : undefined} data-disabled={canEdit ? undefined : ""} data-departing={departure === null ? undefined : ""} data-failed={group.failed ? "" : undefined} data-pending={group.pending} data-settled={settled ? "" : undefined} data-fill={fill?.kind} style={fill ? { "--fill-ratio": fill.ratio } as CSSProperties : undefined}
+        ? <button type="button" className="od-chip" data-testid="order-chip" data-side={side} data-price={price} data-compact={group.quantity >= 100_000 ? "" : undefined} data-disabled={canEdit ? undefined : ""} data-departing={departure === null ? undefined : ""} data-cancel={canceling} data-failed={group.failed ? "" : undefined} data-pending={group.pending} data-settled={settled ? "" : undefined} data-fill={fill?.kind} style={fill ? { "--fill-ratio": fill.ratio } as CSSProperties : undefined}
             title={replayLocked ? REPLAY_ORDER_TITLE : CHIP_TITLE}
             aria-label={`${SIDE_LABEL[side]} ${formatPrice(price, false)}원 ${formatShares(group.quantity)} 주문${group.pending ? ` ${PENDING_TEXT[group.pending]}` : ""}`}
             onPointerDown={(e) => {
@@ -299,32 +348,37 @@ const OrderCell = memo(function OrderCell({ rowKey, side, price, group, stop, wr
             onClick={(e) => {
               if (e.detail !== 0 || group.pending || replayLocked) return;
               e.stopPropagation();
-              openChipMenuAt(e.currentTarget, group, api.openMenu);
+              openChipMenu(e.currentTarget, group, api.openMenu);
             }}
             onKeyDown={(e) => {
               if (group.pending || replayLocked) return;
               if (e.key !== "ContextMenu" && !(e.shiftKey && e.key === "F10")) return;
               e.preventDefault();
               e.stopPropagation();
-              openChipMenuAt(e.currentTarget, group, api.openMenu);
+              openChipMenu(e.currentTarget, group, api.openMenu);
             }}
-            onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); if (!group.pending && !replayLocked) api.openMenu({ x: e.clientX, y: e.clientY, group }); }}>
-            {group.quantity.toLocaleString("ko-KR")}{typeof departure === "number" && ` → ${departure.toLocaleString("ko-KR")}`}{group.pending && <span className="od-chip-state"> {PENDING_CHIP_TEXT[group.pending]}</span>}{settled && <span className="od-chip-check" aria-hidden="true">✓</span>}
+            onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); if (!group.pending && !replayLocked) openChipMenu(e.currentTarget, group, api.openMenu); }}>
+            {(canceling === "part" ? group.quantity - leaving : group.quantity).toLocaleString("ko-KR")}{typeof departure === "number" && ` → ${departure.toLocaleString("ko-KR")}`}{group.pending && <span className="od-chip-state"> {PENDING_CHIP_TEXT[group.pending]}</span>}{settled && <span className="od-chip-check" aria-hidden="true">✓</span>}
           </button>
         : showsPreview
-          ? <span className="od-preview" data-testid="order-preview" data-over={previewTone === "over" ? "" : undefined} data-margin={previewTone === "margin" ? "" : undefined}>{previewText(side, cellQuantity)}</span>
+          ? <OrderPreview side={side} price={price} quantity={cellQuantity} tone={previewTone} api={api} />
           : stop === undefined && fillCell !== null && <FillMark side={side} price={price} quantity={fillCell.quantity} opacity={fillCell.opacity} note={fillNote} />}
-      {stop !== undefined && <StopChip side={side} price={price} stop={stop} api={api} />}
+      {stop !== undefined && <StopChip side={side} price={price} stop={stop} canEdit={canEdit} api={api} />}
       {dropLabel !== null && <span className="od-drop" data-testid="order-drop" aria-hidden="true">{dropLabel}</span>}
     </div>
   );
 });
 
-export function OrderLadder({ windowId = "order", sessionScope = "order", lastPrice = null, lastPriceAt = null, rows, previousClose, groups, stops = EMPTY_GROUPS, replayGroups = null, replayGhosts = null, writable, replayLocked = false, amendable = true, onReplayBlocked, replaying = false, previewQuantity, buyRatio = null, buying, checkPriced, hover, hoveredPrice, actions, averagePrice, averageLabel = "평단가", fills = null, dayPrices = null, limits = null, divider, rateShown, rowHeightPx = LADDER_ROW_HEIGHT_PX, ladder, drag, rowSlots, expectedPrice, viState, auctionState, onPriceClick }: Props) {
+export function OrderLadder({ windowId = "order", sessionScope = "order", lastPrice = null, lastPriceAt = null, rows, previousClose, groups, stops = EMPTY_GROUPS, replayGroups = null, replayGhosts = null, writable, replayLocked = false, onReplayBlocked, replaying = false, previewQuantity, buyRatio = null, buying, checkPriced, hover, hoveredPrice, actions, averagePrice, averageLabel = "평단가", fills = null, dayPrices = null, limits = null, divider, rateShown, rowHeightPx = LADDER_ROW_HEIGHT_PX, ladder, drag, rowSlots, expectedPrice, viState, auctionState, onPriceClick, onStopNear }: Props) {
   const [menu, setMenu] = useState<MenuState | null>(null);
   const dragging = useStoreValue(drag.views, (view) => view !== null);
   const canEdit = writable && !replayLocked;
-  const api = useMemo<CellApi>(() => ({ hover, hoveredPrice, drag, actions, openMenu: setMenu, onReplayBlocked }), [hover, hoveredPrice, drag, actions, onReplayBlocked]);
+  const [marked] = useState(() => createValueStore<MarkedOrders>(null));
+  const lastPreview = useRef<PreviewSpot | null>(null);
+  const rowOfPrice = useRef<ReadonlyMap<number, number>>(new Map());
+  rowOfPrice.current = useMemo(() => new Map(rows.flatMap(({ price }, index) => (price === null ? [] : [[price, index] as const]))), [rows]);
+  const closeMenu = useCallback(() => setMenu(null), []);
+  const api = useMemo<CellApi>(() => ({ hover, hoveredPrice, drag, actions, openMenu: setMenu, onReplayBlocked, onStopNear, marked, lastPreview, rowOfPrice }), [hover, hoveredPrice, drag, actions, onReplayBlocked, onStopNear, marked]);
   const handleRowEnter = useCallback((price: number) => {
     hoveredPrice?.set(price);
   }, [hoveredPrice]);
@@ -356,33 +410,13 @@ export function OrderLadder({ windowId = "order", sessionScope = "order", lastPr
   };
   const slots = { left: cell("left"), right: cell("right") };
 
-  const all = [...shownGroups.values(), ...shownStops.values()].filter((group) => !group.pending || group.pending === "sending");
-  const disabledTitle = replayLocked ? REPLAY_LOCKED_TEXT : undefined;
-  const blockedDrag = writable && replayLocked ? onReplayBlocked : undefined;
-  const orderMenu = (state: MenuState): Pick<ComponentProps<typeof OrderList>, "head" | "items" | "footer"> => {
-    const { group } = state;
-    if (group) {
-      const key = groupKey(group.side, group.price);
-      const resting = shownGroups.get(key);
-      const waiting = shownStops.get(key);
-      const keys = [resting, waiting].filter((found) => found !== undefined);
-      const orders = keys.flatMap((found) => found.orders);
-      const quantity = orders.reduce((sum, order) => sum + order.openQuantity, 0);
-      return {
-        head: {
-          title: <><span className="od-list-side" data-side={group.side}>{SIDE_LABEL[group.side]}</span> {resting === undefined && waiting !== undefined ? `${stopWord(group.side)} ` : ""}{formatPrice(group.price, false)}원</>,
-          aside: `${orders.length}건 · ${quantity.toLocaleString("ko-KR")}주`,
-        },
-        items: [
-          ...(resting?.orders ?? []).map((order): OrderListItem => ({ kind: "order", label: `${order.credit ? "신용 " : ""}${order.openQuantity.toLocaleString("ko-KR")}`, order, disabled: !canEdit, title: disabledTitle, onBlockedDrag: blockedDrag, onSelect: () => actions.cancelOne(order.orderNo) })),
-          ...(waiting?.orders ?? []).map((order): OrderListItem => ({ kind: "cancelRow", order, disabled: !canEdit, title: disabledTitle, onSelect: () => actions.cancelOne(order.orderNo) })),
-        ],
-        footer: { hint: amendable && canEdit && resting !== undefined ? "끌면 가격 정정" : undefined, label: "이 가격 모두 취소", disabled: !canEdit || orders.length === 0, title: disabledTitle, onSelect: () => actions.cancelGroups(keys) },
-      };
-    }
-    const side = (s: OrderSide) => all.filter((g) => g.side === s);
-    const entry = (prefix: string, targets: readonly PriceGroup[], tone?: OrderSide): OrderListItem => ({ kind: "action", label: tone === undefined ? `${prefix} 모두 취소` : <><span className="od-list-side" data-side={tone}>{prefix}</span> 모두 취소</>, meta: `${targets.reduce((sum, target) => sum + target.orders.length, 0)}건`, disabled: !canEdit || targets.length === 0, title: disabledTitle, onSelect: () => actions.cancelGroups(targets) });
-    return { head: { title: "미체결 모두 취소" }, items: [entry("매수", side("buy"), "buy"), entry("매도", side("sell"), "sell"), entry("전체", all)] };
+  const chipMenu = ({ anchor, group }: MenuState): ReactNode => {
+    const key = groupKey(group.side, group.price);
+    const found = [shownGroups.get(key), shownStops.get(key)].filter((held) => held !== undefined);
+    return (
+      <ChipMenu side={group.side} orders={found.flatMap((held) => held.orders)} anchor={anchor} disabled={!canEdit} disabledTitle={replayLocked ? REPLAY_LOCKED_TEXT : undefined} drag={drag} root={ladder}
+        onBlockedDrag={writable && replayLocked ? onReplayBlocked : undefined} onMark={marked.set} onCancelOne={actions.cancelOne} onCancelAll={() => actions.cancelGroups(found)} onClose={closeMenu} />
+    );
   };
 
   const expectedPanel = useExpectedPanel({
@@ -429,7 +463,7 @@ export function OrderLadder({ windowId = "order", sessionScope = "order", lastPr
         }
         actions.place(resolved.side, resolved.price);
       }}
-      onContextMenu={(e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, group: null }); }}>
+      onContextMenu={(e) => e.preventDefault()}>
       <OrderLadderHead slot={headSlot} previousClose={previousClose} panelControl={expectedPanel.headerControl} endedControl={expectedPanel.endedControl} />
       <ExpectedMiniPanelAnchor
         view={expectedPanel.view}
@@ -444,7 +478,7 @@ export function OrderLadder({ windowId = "order", sessionScope = "order", lastPr
           previousClose={previousClose}
         />
       </div>
-      {menu && <OrderList label={menu.group ? "주문 목록" : "주문 취소"} root={ladder} point={{ x: menu.x, y: menu.y }} drag={drag} {...orderMenu(menu)} onClose={() => setMenu(null)} />}
+      {menu && chipMenu(menu)}
     </div>
   );
 }

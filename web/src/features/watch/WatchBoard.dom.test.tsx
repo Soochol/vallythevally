@@ -464,11 +464,11 @@ test("원래 있던 빈칸에서 종목 찾기를 열었다가 닫아도 빈칸�
   expect(useWatchlistStore.getState().lists[0]!.groups.map((g) => g.id)).toEqual(["chip", "cell", "net", "gap"]);
 });
 
-test("종목 메뉴의 위에 빈칸/메모 추가는 그 줄 위에 빈칸을 넣고 글자 칸을 열며, 쓴 글자는 곧바로 메모가 된다", async () => {
+test("종목 메뉴의 메모 추가는 그 줄 위에 빈칸을 넣고 글자 칸을 열며, 쓴 글자는 곧바로 메모가 된다", async () => {
   seed(null);
   renderWithProviders(<WatchPanel id={WINDOW} />);
   fireEvent.contextMenu(cellAt(0).querySelector<HTMLElement>('li[data-code="000660"] [data-main]')!);
-  fireEvent.click(screen.getByRole("menuitem", { name: "위에 빈칸/메모 추가" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "메모 추가" }));
   expect(memosByCell()[0]!.slice(0, 4)).toEqual(["메모 반도체", "005930", "빈칸", "000660"]);
 
   const input = screen.getByRole("textbox", { name: "메모 글자" });
@@ -512,7 +512,7 @@ test("관심종목 줄 키는 단축키 설정에서 바꾼 키를 따른다", (
   expect(memosByCell()[0]!.slice(0, 4)).toEqual(["메모 반도체", "005930", "빈칸", "000660"]);
 
   fireEvent.contextMenu(row());
-  expect(screen.getByRole("menuitem", { name: /^관심종목에서 빼기/ }).textContent).toContain("X");
+  expect(screen.getByRole("menuitem", { name: /^빼기/ }).textContent).toContain("X");
   fireEvent.keyDown(document.activeElement!, { key: "Escape", code: "Escape" });
 
   fireEvent.keyDown(row(), { key: "x", code: "KeyX" });
@@ -533,7 +533,7 @@ test("위에 종목 추가는 고른 줄 앞을 넣을 곳으로 종목 찾기�
   seed({ cols: 2, rows: 1, slots: ["L1", "L2"] }, MULTI_LISTS);
   renderWithProviders(<WatchPanel id={WINDOW} />);
   fireEvent.contextMenu(cellAt(0).querySelector<HTMLElement>('li[data-code="000660"] [data-main]')!);
-  fireEvent.click(screen.getByRole("menuitem", { name: "위에 종목 추가…" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "종목 추가" }));
   expect(useSelectionStore.getState().putTarget).toMatchObject({ listId: "L1", groupId: "chip", before: "000660" });
   act(() => { useSelectionStore.setState({ dialog: null }); });
 
@@ -581,15 +581,15 @@ test("종목 메뉴에서 다른 목록으로 옮기기와 복사가 옆 목록�
   const rowMenu = screen.getByRole("menu", { name: /행 동작$/ });
   const rowItems = within(rowMenu).getAllByRole("menuitem").map((el) => el.textContent);
   expect(rowItems.slice(0, 6)).toEqual([
-    "위에 종목 추가…",
-    "위에 빈칸/메모 추가",
+    "종목 추가",
+    "메모 추가",
     expect.stringContaining("맨 위로"),
-    "다른 목록으로 옮기기▸",
-    "다른 목록에 복사▸",
-    "종목코드 복사",
+    "목록으로 옮기기▸",
+    "목록에 복사▸",
+    "코드 복사005930",
   ]);
 
-  fireEvent.click(within(rowMenu).getByRole("menuitem", { name: /^다른 목록으로 옮기기/ }));
+  fireEvent.click(within(rowMenu).getByRole("menuitem", { name: /^목록으로 옮기기/ }));
   const moveMenu = screen.getByRole("menu", { name: /다른 목록으로 옮기기$/ });
   expect(rowMenu.isConnected).toBe(true);
 
@@ -608,7 +608,7 @@ test("종목 메뉴에서 다른 목록으로 옮기기와 복사가 옆 목록�
   expect(screen.queryByRole("menu", { name: /다른 목록으로 옮기기$/ })).toBeNull();
   expect(screen.getByRole("menu", { name: /행 동작$/ })).toBeTruthy();
 
-  fireEvent.click(screen.getByRole("menuitem", { name: /^다른 목록으로 옮기기/ }));
+  fireEvent.click(screen.getByRole("menuitem", { name: /^목록으로 옮기기/ }));
   fireEvent.click(screen.getByRole("menuitem", { name: /^내일 볼 것/ }));
   expect(screen.queryByRole("menu")).toBeNull();
   expect(symbolsOf("L1", "chip")).toEqual(["000660"]);
@@ -621,7 +621,7 @@ test("종목 메뉴에서 다른 목록으로 옮기기와 복사가 옆 목록�
   });
 
   fireEvent.contextMenu(cellAt(1).querySelector<HTMLElement>('li[data-code="005930"] [data-main]')!);
-  fireEvent.click(screen.getByRole("menuitem", { name: /^다른 목록으로 옮기기/ }));
+  fireEvent.click(screen.getByRole("menuitem", { name: /^목록으로 옮기기/ }));
   fireEvent.click(screen.getByRole("menuitem", { name: /^2차전지/ }));
   expect(symbolsOf("L1", "chip")).toEqual(["000660"]);
   expect(symbolsOf("L2", "cell")).toEqual(["086520"]);
@@ -632,7 +632,7 @@ test("종목 메뉴에서 다른 목록으로 옮기기와 복사가 옆 목록�
   });
 
   fireEvent.contextMenu(cellAt(1).querySelector<HTMLElement>('li[data-code="005930"] [data-main]')!);
-  fireEvent.click(screen.getByRole("menuitem", { name: /^다른 목록에 복사/ }));
+  fireEvent.click(screen.getByRole("menuitem", { name: /^목록에 복사/ }));
   const copyMenu = screen.getByRole("menu", { name: /다른 목록에 복사$/ });
   const copyItems = within(copyMenu).getAllByRole("menuitem");
   expect(copyItems.map((el) => el.textContent)).toEqual([
@@ -664,7 +664,7 @@ test("옮기기 옆 목록에서 새 목록 이름을 입력해 바로 만들고
   renderWithProviders(<WatchPanel id={WINDOW} />);
 
   fireEvent.contextMenu(cellAt(0).querySelector<HTMLElement>('li[data-code="005930"] [data-main]')!);
-  fireEvent.click(screen.getByRole("menuitem", { name: /^다른 목록으로 옮기기/ }));
+  fireEvent.click(screen.getByRole("menuitem", { name: /^목록으로 옮기기/ }));
   fireEvent.click(screen.getByRole("menuitem", { name: "새 목록으로 옮기기" }));
   const naming = screen.getByRole("textbox", { name: "새 목록 이름" });
   fireEvent.change(naming, { target: { value: "방산" } });
@@ -686,4 +686,23 @@ test("빈 목록은 읽었으면 없다고, 읽지 못했으면 불러오지 못
   expect(screen.getByText("관심종목을 불러오지 못했습니다")).toBeTruthy();
   expect(screen.getByRole("button", { name: "다시 시도" })).toBeTruthy();
   expect(screen.queryByText("관심종목이 없습니다")).toBeNull();
+});
+
+test("종목 메뉴에서 줄을 가리키면 넣을 자리나 빠질 줄을 목록에 먼저 보인다", () => {
+  seed({ cols: 1, rows: 1, slots: ["L1"] }, MULTI_LISTS);
+  renderWithProviders(<WatchPanel id={WINDOW} />);
+  const row = (code: string) => cellAt(0).querySelector<HTMLElement>(`li[data-code="${code}"]`)!;
+  fireEvent.contextMenu(row("000660").querySelector<HTMLElement>("[data-main]")!);
+  const menu = screen.getByRole("menu", { name: /행 동작$/ });
+  const point = (name: RegExp) => fireEvent.pointerOver(within(menu).getByRole("menuitem", { name }));
+
+  point(/^종목 추가/);
+  expect(within(row("000660")).getByTestId("watch-gap").textContent).toBe("여기에 종목");
+  point(/^메모 추가/);
+  expect(within(row("000660")).getByTestId("watch-gap").textContent).toBe("여기에 메모");
+  point(/^빼기/);
+  expect(row("000660").hasAttribute("data-leaving")).toBe(true);
+  expect(screen.queryByTestId("watch-gap")).toBeNull();
+  fireEvent.pointerLeave(menu);
+  expect(row("000660").hasAttribute("data-leaving")).toBe(false);
 });

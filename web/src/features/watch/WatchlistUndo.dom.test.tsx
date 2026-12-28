@@ -65,7 +65,7 @@ test("종목 빼기 후 Ctrl+Z 되돌리기에서 3회 충돌 시 토스트 안�
 
   const row = await screen.findByText("086520");
   fireEvent.contextMenu(row.closest("[data-main]")!);
-  fireEvent.click(await screen.findByRole("menuitem", { name: /^관심종목에서 빼기/ }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: /^빼기/ }));
   await waitFor(() => expect(server.lists[0]!.symbols).toEqual(["005930", "005935"]));
 
   putMode = "conflict";
@@ -86,7 +86,7 @@ test("저장 실패 경고가 뜬 뒤 되돌리기는 실패 본문을 재전송
   putMode = "fail";
   const row = await screen.findByText("086520");
   fireEvent.contextMenu(row.closest("[data-main]")!);
-  fireEvent.click(await screen.findByRole("menuitem", { name: /^관심종목에서 빼기/ }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: /^빼기/ }));
   expect((await screen.findByTestId("shell-alert")).textContent).toBe("저장 실패");
 
   putMode = "ok";

@@ -172,6 +172,8 @@ function collectScrollPositions(root: HTMLElement): SavedScrollPosition[] {
   }
   return saved;
 }
+const boxOf = (panel: HTMLElement): { readonly width: number; readonly height: number } =>
+  panel.matches("[data-context-menu], [data-drop]") ? { width: panel.offsetWidth, height: panel.offsetHeight } : panel.getBoundingClientRect();
 export function mountLayer(panel: HTMLElement, options: LayerOptions) {
   const focusTarget = options.focusTarget ?? options.trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
   panel.setAttribute("popover", "manual");
@@ -204,7 +206,7 @@ export function mountLayer(panel: HTMLElement, options: LayerOptions) {
     let next: ReturnType<typeof resolve>;
     if (panel.style.maxHeight) {
       const prevMaxHeight = parseFloat(panel.style.maxHeight);
-      const currentRect = panel.getBoundingClientRect();
+      const currentRect = boxOf(panel);
       const borderY = panel.clientHeight > 0 ? Math.max(0, currentRect.height - panel.clientHeight) : 0;
       const baseProbe = panel.scrollHeight > 0
         ? Math.max(currentRect.height, panel.scrollHeight + borderY)
@@ -221,7 +223,7 @@ export function mountLayer(panel: HTMLElement, options: LayerOptions) {
       } else {
         const savedScrolls = collectScrollPositions(panel);
         panel.style.maxHeight = "";
-        const freshRect = panel.getBoundingClientRect();
+        const freshRect = boxOf(panel);
         next = resolve(freshRect);
         clampedNaturalHeight = next.maxHeight ? freshRect.height : null;
         if (next.maxHeight) {
@@ -233,7 +235,7 @@ export function mountLayer(panel: HTMLElement, options: LayerOptions) {
         }
       }
     } else {
-      const freshRect = panel.getBoundingClientRect();
+      const freshRect = boxOf(panel);
       next = resolve(freshRect);
       clampedNaturalHeight = next.maxHeight ? freshRect.height : null;
     }

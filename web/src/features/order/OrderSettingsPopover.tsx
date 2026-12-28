@@ -3,10 +3,9 @@ import { flushSync } from "react-dom";
 import type { Venue } from "../../api/generated/Venue";
 import { hapticsSupported, isHapticsEnabled, setHapticsEnabled, subscribeHaptics } from "../../lib/haptics";
 import { CogIcon } from "../../ui/icons";
-import { Popover } from "../../ui/Popover";
-import { PopGroup, PopSwitchRow, PopToggle, PopToggles, PopoverFrame } from "../overlay/PopoverFrame";
+import { PopToggle } from "../overlay/PopoverFrame";
+import { DropChoice, DropDivider, DropPills, DropRow, SettingsDrop } from "../overlay/SettingsDrop";
 import { TradeHighlightField, TradeSoundNotice, TradeSoundPreviewButton, TradeSoundToggle } from "../trades/TradeHighlightField";
-import { Segmented } from "../market-window/parts";
 import { AccountOptions } from "./AccountPicker";
 import { canPick, type OrderAccountChoice } from "./orderAccount";
 import { LadderSettingsGroup } from "./LadderSettingsGroup";
@@ -72,51 +71,62 @@ export function OrderSettingsPopover({ settings, venue, routes, mock, nxtNotTrad
         <CogIcon size={14} />
       </button>
       {open && (
-        <Popover solid settings anchor={opener} releasesClick={(target) => opener.current?.contains(target) === true} onClose={() => setOpen(false)} role="dialog" aria-label="호가주문 설정" data-testid="order-settings">
-          <PopoverFrame head={{ title: "호가주문 설정" }}>
-            {account !== undefined && canPick(account.choice.accounts) && (
-              <PopGroup label="주문 계좌">
+        <SettingsDrop anchor={opener} label="호가주문 설정" testId="order-settings" onClose={() => setOpen(false)}>
+          {account !== undefined && canPick(account.choice.accounts) && (
+            <>
+              <DropRow label="계좌" name="주문 계좌">
                 <AccountOptions choice={account.choice} onPicked={(accountRef) => { if (accountRef !== null) account.onPick(accountRef); }} />
-              </PopGroup>
-            )}
-            <PopGroup label="주문 경로">
-              <Segmented label="주문 경로" className="pop-seg-full" options={ORDER_ROUTES.filter((route) => routes.includes(route.value))} value={venue} disabled={mock ? MOCK_DISABLED_ROUTES : undefined} onChange={(next) => onChange({ ...settings, venue: next })} />
-              {mock && <p className="od-route-note" data-testid="order-route-note">{MOCK_KRX_ONLY_TEXT}</p>}
-            </PopGroup>
-            <PopGroup label="금액 프리셋 (만원)">
-              <div className="od-settings-presets">
-                {Array.from({ length: AMOUNT_PRESET_COUNT }, (_, index) => (
-                  <PresetInput key={index} settings={settings} index={index} label={`금액 프리셋 ${index + 1}`} onChange={onChange} />
-                ))}
-              </div>
-            </PopGroup>
-            <LadderSettingsGroup settings={settings} withAverageDot onChange={onChange} />
-            <TradeHighlightField sound={false} />
-            <PopGroup label="주문창">
-              <PopToggles>
-                <PopToggle label={KEEP_LAST_ENTRY_LABEL} checked={settings.keepLastEntry} onChange={(keepLastEntry) => onChange({ ...settings, keepLastEntry })} />
-                <PopToggle label="계좌번호 가리기" checked={settings.maskAccount} onChange={(maskAccount) => onChange({ ...settings, maskAccount })} />
-              </PopToggles>
-            </PopGroup>
-            <PopGroup label="소리" aside={<TradeSoundPreviewButton />}>
-              <PopToggles>
-                <PopToggle
-                  label={ORDER_SOUND_LABEL}
-                  checked={settings.sound}
-                  onChange={(sound) => {
-                    onChange({ ...settings, sound });
-                    if (sound) primeOrderSound();
-                  }}
-                />
-                <TradeSoundToggle />
-              </PopToggles>
-              <TradeSoundNotice />
-              {hapticsSupported() && (
-                <PopSwitchRow label={HAPTICS_LABEL} description="이 기기에만 적용" checked={haptics} onChange={setHapticsEnabled} />
-              )}
-            </PopGroup>
-          </PopoverFrame>
-        </Popover>
+              </DropRow>
+              <DropDivider />
+            </>
+          )}
+          <DropRow label="경로" note={mock && <p className="drop-note od-route-note" data-testid="order-route-note">{MOCK_KRX_ONLY_TEXT}</p>}>
+            <DropChoice
+              label="주문 경로"
+              options={ORDER_ROUTES.filter((route) => routes.includes(route.value)).map((route) => ({ ...route, disabled: mock && MOCK_DISABLED_ROUTES.includes(route.value) }))}
+              value={venue}
+              onChange={(next) => onChange({ ...settings, venue: next })}
+            />
+          </DropRow>
+          <DropRow label="금액(만)" name="금액 프리셋 (만원)">
+            <div className="od-settings-presets">
+              {Array.from({ length: AMOUNT_PRESET_COUNT }, (_, index) => (
+                <PresetInput key={index} settings={settings} index={index} label={`금액 프리셋 ${index + 1}`} onChange={onChange} />
+              ))}
+            </div>
+          </DropRow>
+          <DropDivider />
+          <LadderSettingsGroup settings={settings} withAverageDot onChange={onChange} />
+          <TradeHighlightField />
+          <DropDivider />
+          <DropRow label="주문" name="주문창">
+            <DropPills>
+              <PopToggle label={KEEP_LAST_ENTRY_LABEL} checked={settings.keepLastEntry} onChange={(keepLastEntry) => onChange({ ...settings, keepLastEntry })} />
+              <PopToggle label="계좌번호 가리기" checked={settings.maskAccount} onChange={(maskAccount) => onChange({ ...settings, maskAccount })} />
+            </DropPills>
+          </DropRow>
+          <DropRow label="소리" name="소리" note={<TradeSoundNotice />}>
+            <DropPills>
+              <PopToggle
+                label={ORDER_SOUND_LABEL}
+                checked={settings.sound}
+                onChange={(sound) => {
+                  onChange({ ...settings, sound });
+                  if (sound) primeOrderSound();
+                }}
+              />
+              <TradeSoundToggle />
+              <TradeSoundPreviewButton />
+            </DropPills>
+          </DropRow>
+          {hapticsSupported() && (
+            <DropRow label="진동" name={HAPTICS_LABEL}>
+              <DropPills>
+                <PopToggle label={HAPTICS_LABEL} meta="이 기기에만 적용" checked={haptics} onChange={setHapticsEnabled} />
+              </DropPills>
+            </DropRow>
+          )}
+        </SettingsDrop>
       )}
     </div>
   );

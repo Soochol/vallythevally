@@ -43,6 +43,9 @@ export type WatchExtraColumn = (typeof WATCH_EXTRA_COLUMNS)[number];
 export const isMicroWatchColumn = (column: WatchColumn): boolean => (WATCH_EXTRA_COLUMNS as readonly WatchColumn[]).includes(column);
 export const watchExtraColumns = (columns: readonly WatchColumn[]): readonly WatchExtraColumn[] => WATCH_EXTRA_COLUMNS.filter((column) => columns.includes(column));
 
+export const toggledWatchColumns = (columns: readonly WatchColumn[], column: WatchColumn): readonly WatchColumn[] =>
+  columns.includes(column) ? columns.filter((c) => c !== column) : [...columns, column];
+
 export function addSymbol(list: readonly SymbolCode[], code: SymbolCode): readonly SymbolCode[] {
   return list.includes(code) ? list : [...list, code];
 }

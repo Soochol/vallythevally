@@ -21,6 +21,7 @@ interface Props<T extends string> {
   options: readonly SegmentedOption<T>[];
   value: T | null;
   onChange(value: T): void;
+  onPeek?(value: T | null): void;
   mode?: "radio" | "pressed";
   size?: "xs" | "sm" | "md";
   variant?: "default" | "boxed" | "plain" | "bare";
@@ -29,6 +30,7 @@ interface Props<T extends string> {
   arrowKeys?: boolean | "horizontal";
   className?: string;
   describedBy?: string;
+  trailing?: ReactNode;
 }
 
 export function Segmented<T extends string>({
@@ -36,6 +38,7 @@ export function Segmented<T extends string>({
   options,
   value,
   onChange,
+  onPeek,
   mode = "radio",
   size = "md",
   variant = "default",
@@ -44,6 +47,7 @@ export function Segmented<T extends string>({
   arrowKeys = true,
   className = "",
   describedBy,
+  trailing,
 }: Props<T>) {
   const group = useRef<HTMLDivElement>(null);
   const radio = mode === "radio";
@@ -73,6 +77,7 @@ export function Segmented<T extends string>({
       data-layout={layout === "grid" ? "grid" : undefined}
       className={className ? `ui-seg ${className}` : "ui-seg"}
       onKeyDown={onKeyDown}
+      onPointerLeave={onPeek && (() => onPeek(null))}
     >
       {options.map((option, index) => {
         const chosen = option.value === value;
@@ -91,7 +96,11 @@ export function Segmented<T extends string>({
             data-tone={option.tone}
             data-testid={option.testId}
             className="ui-seg-item"
-            onClick={() => onChange(option.value)}
+            onPointerEnter={onPeek && ((event) => { if (event.pointerType !== "touch") onPeek(chosen || itemDisabled ? null : option.value); })}
+            onClick={() => {
+              onPeek?.(null);
+              onChange(option.value);
+            }}
           >
             {option.detail !== undefined ? (
               <>
@@ -104,6 +113,7 @@ export function Segmented<T extends string>({
           </button>
         );
       })}
+      {trailing}
     </div>
   );
 }

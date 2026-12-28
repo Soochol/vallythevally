@@ -1,6 +1,6 @@
 import { WindowHeadOr, WindowHeadState } from "../workspace/windowHeadSlot";
 import { useQueryClient } from "@tanstack/react-query";
-import { type KeyboardEvent, memo, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type KeyboardEvent, memo, type MouseEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import type { WhaleSide } from "../../api/generated/WhaleSide";
@@ -31,10 +31,11 @@ import { SortHead, TableHead } from "../ui/ColHead";
 import { Segmented, type SegmentedOption } from "../ui/Segmented";
 import { TextButton, WindowToolbar } from "../ui/WindowRows";
 import { RadioMenu } from "../menu/RadioMenu";
-import { ChevronIcon } from "../../ui/icons";
+import { ChevronIcon, CloseIcon } from "../../ui/icons";
 import { useLiveGate, useWindowVisible } from "../workspace/windowVisibility";
 import { nextWhaleRow, useOrderHold, type WhaleRowRef, whaleRowIndex } from "./whaleKeys";
 import { formatWhaleTime, rankWhales, type WhaleRankRow, whaleRankRow, whaleRowsInOrder, type WhaleRankSort } from "./whaleModel";
+import { WhaleRowMenu, type WhaleMenuState } from "./WhaleRowMenu";
 import { useWhaleQuoteLease } from "./whaleQuoteLease";
 import "./whale.css";
 
@@ -44,7 +45,7 @@ const RANK_BAR_MIN_WIDTH_PX = 440;
 const TRADE_NET_MIN_WIDTH_PX = 420;
 const NO_RANKS: readonly WhaleRankRow[] = [];
 const NO_SYMBOLS: readonly SymbolCode[] = [];
-const KEY_SHORTCUTS = "ArrowUp ArrowDown Home End";
+const KEY_SHORTCUTS = "ArrowUp ArrowDown Home End Shift+F10";
 
 const THRESHOLD_OPTIONS = WHALE_THRESHOLDS.map((threshold) => ({ value: String(threshold.minWon), label: `${threshold.label} 이상` }));
 
@@ -82,11 +83,13 @@ type RowMark = "selected" | "related" | null;
 interface RowProps extends WhaleRowRef {
   readonly name: string | undefined;
   readonly mark: RowMark;
+  readonly menuOpen: boolean;
+  readonly dimmed: boolean;
   readonly windowId: WindowId;
   readonly onSelect: (row: WhaleRowRef) => void;
 }
 
-function SymbolRow({ symbol, eventId, name, mark, windowId, onSelect, children }: RowProps & { children: ReactNode }) {
+function SymbolRow({ symbol, eventId, name, mark, menuOpen, dimmed, windowId, onSelect, children }: RowProps & { children: ReactNode }) {
   const onKeyDown = (event: KeyboardEvent<HTMLTableRowElement>) => {
     if (event.key !== "Enter" && event.key !== " ") return;
     event.preventDefault();
@@ -96,6 +99,9 @@ function SymbolRow({ symbol, eventId, name, mark, windowId, onSelect, children }
     <tr
       tabIndex={-1}
       data-symbol={symbol}
+      data-event={eventId ?? undefined}
+      data-menu-open={menuOpen ? "" : undefined}
+      data-dimmed={dimmed ? "" : undefined}
       data-selected={mark === "selected" ? "" : undefined}
       data-related={mark === "related" ? "" : undefined}
       aria-current={mark === "selected" ? "true" : undefined}
@@ -216,18 +222,23 @@ export function WhaleWindow({ id }: { id: WindowId }) {
   const [picked, setPicked] = useState<WhaleRowRef | null>(null);
   const [preview, setPreview] = useState<WhaleRowRef | null>(null);
   const awaitingRowFocus = useRef(false);
+  const [onlySymbol, setOnlySymbol] = useState<SymbolCode | null>(null);
+  const [menu, setMenu] = useState<WhaleMenuState | null>(null);
+  const [previewsOnly, setPreviewsOnly] = useState(false);
+  const menuFocusTarget = useRef<HTMLElement | null>(null);
+  const awaitingListFocus = useRef(false);
   const [thresholdOpen, setThresholdOpen] = useState(false);
   const thresholdRoot = useRef<HTMLSpanElement>(null);
   const loadedNames = useRef<Map<SymbolCode, string>>(new Map());
 
   const { events, summaries, epoch, availability } = snapshot;
-  const view = `${tab}:${sort}:${minWon}:${epoch}`;
-  const { symbols: heldSymbols, holdForPointer, releasePointer, holdForKeys } = useOrderHold(view);
+  const view = `${tab}:${sort}:${minWon}:${epoch}:${onlySymbol ?? ""}`;
+  const { symbols: heldSymbols, holdForPointer, releasePointer, holdForKeys, holdForMenu, releaseMenu } = useOrderHold(view);
   const ranks = useMemo(() => {
     if (tab === "trades") return NO_RANKS;
     return heldSymbols === null ? rankWhales(summaries, minWon, tab, sort) : whaleRowsInOrder(summaries, minWon, heldSymbols);
   }, [summaries, minWon, tab, sort, heldSymbols]);
-  const trades = useMemo(() => (tab === "trades" ? events.filter((ev) => ev.amountWon >= minWon) : []), [events, minWon, tab]);
+  const trades = useMemo(() => (tab === "trades" ? events.filter((ev) => ev.amountWon >= minWon && (onlySymbol === null || ev.symbol === onlySymbol)) : []), [events, minWon, tab, onlySymbol]);
   const maxNetWon = useMemo(() => ranks.reduce((max, row) => Math.max(max, Math.abs(row.netWon)), 1), [ranks]);
 
   const rows = useMemo<readonly WhaleRowRef[]>(
@@ -256,7 +267,7 @@ export function WhaleWindow({ id }: { id: WindowId }) {
   useLayoutEffect(() => {
     if (scroller.current) scroller.current.scrollTop = 0;
     onScroll();
-  }, [tab, sort, minWon, empty, scroller, onScroll]);
+  }, [tab, sort, minWon, onlySymbol, empty, scroller, onScroll]);
 
   const symbolInfos = useSymbolInfos([...new Set([...visibleRanks, ...visibleTrades].map((row) => row.symbol))]);
   const nameByCode = useMemo(() => {
@@ -305,7 +316,7 @@ export function WhaleWindow({ id }: { id: WindowId }) {
     parseEvent: listRowAction,
     resolve: (action) => ({
       hasRows: rowCount > 0,
-      next: nextWhaleRow(rows, action, selectedIndex),
+      next: nextWhaleRow(rows, action, selectedIndex, onlySymbol !== null),
       repeatable: action === "up" || action === "down",
     }),
     onPreview: (row) => {
@@ -322,6 +333,49 @@ export function WhaleWindow({ id }: { id: WindowId }) {
     onCancelPreview: () => setPreview(null),
   });
 
+  useLayoutEffect(() => {
+    if (!awaitingListFocus.current) return;
+    awaitingListFocus.current = false;
+    scroller.current?.focus({ preventScroll: true });
+  });
+
+  const openMenuAt = (row: HTMLElement, x: number, y: number) => {
+    const symbol = row.dataset.symbol!;
+    row.focus({ preventScroll: true });
+    menuFocusTarget.current = row;
+    holdForMenu(ranks.map((rank) => rank.symbol));
+    setMenu({ symbol, eventId: row.dataset.event === undefined ? null : Number(row.dataset.event), name: nameByCode.get(symbol) ?? symbol, x, y });
+  };
+
+  const closeMenu = () => {
+    setMenu(null);
+    setPreviewsOnly(false);
+    releaseMenu();
+  };
+
+  const onRowContextMenu = (event: MouseEvent<HTMLElement>) => {
+    const row = event.target instanceof Element ? event.target.closest<HTMLElement>("tr[data-symbol]") : null;
+    if (row === null) return;
+    event.preventDefault();
+    openMenuAt(row, event.clientX, event.clientY);
+  };
+
+  const onRowMenuKey = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
+    const target = event.target instanceof Element ? event.target.closest<HTMLElement>("tr[data-symbol]") : null;
+    const row = target ?? event.currentTarget.querySelector<HTMLElement>("tbody tr[data-selected]");
+    if (row === null) return;
+    event.preventDefault();
+    const box = row.getBoundingClientRect();
+    openMenuAt(row, box.x, box.bottom);
+  };
+
+  const showSymbol = (symbol: SymbolCode | null) => {
+    awaitingListFocus.current = true;
+    setTab("trades");
+    setOnlySymbol(symbol);
+  };
+
   const rowProps = (index: number): RowProps => {
     const { symbol, eventId } = rows[index]!;
     return {
@@ -329,6 +383,8 @@ export function WhaleWindow({ id }: { id: WindowId }) {
       eventId,
       name: nameByCode.get(symbol),
       mark: index === selectedIndex ? "selected" : symbol === selectedSymbol ? "related" : null,
+      menuOpen: menu !== null && menu.symbol === symbol && menu.eventId === eventId,
+      dimmed: previewsOnly && menu !== null && menu.symbol !== symbol,
       windowId: id,
       onSelect: selectRow,
     };
@@ -392,8 +448,15 @@ export function WhaleWindow({ id }: { id: WindowId }) {
           onChange={(next) => {
             setTab(next);
             setSort("net");
+            setOnlySymbol(null);
           }}
         />
+        {onlySymbol !== null && (
+          <TextButton pressed className="wh-only" aria-label={`${nameByCode.get(onlySymbol) ?? onlySymbol}만 보기`} onClick={() => showSymbol(null)}>
+            <span>{nameByCode.get(onlySymbol) ?? onlySymbol}</span>
+            <CloseIcon size={12} />
+          </TextButton>
+        )}
         {availability === "interrupted" && (
           <span className="wh-status" data-testid="whale-status-badge" role="status">
             <Badge tone="danger" size="xs" dot>자료 끊김</Badge>
@@ -405,6 +468,8 @@ export function WhaleWindow({ id }: { id: WindowId }) {
         ref={windowed.scroller}
         className="wh-body"
         onScroll={windowed.onScroll}
+        onContextMenu={onRowContextMenu}
+        onKeyDown={onRowMenuKey}
         {...(empty ? {} : { tabIndex: 0, role: "region", "aria-label": "고래 체결 목록", "aria-keyshortcuts": KEY_SHORTCUTS, "data-chart-control": "" })}
       >
         {empty ? <WhaleEmptyState snapshot={snapshot} rowsTitle={emptyRowsTitle(tab, minWon)} /> : (
@@ -494,6 +559,18 @@ export function WhaleWindow({ id }: { id: WindowId }) {
           </div>
         )}
       </div>
+      {menu !== null && (
+        <WhaleRowMenu
+          menu={menu}
+          filtered={onlySymbol !== null}
+          root={scroller}
+          focusTarget={menuFocusTarget}
+          onShowOnly={() => showSymbol(menu.symbol)}
+          onShowAll={() => showSymbol(null)}
+          onPreview={setPreviewsOnly}
+          onClose={closeMenu}
+        />
+      )}
     </div>
   );
 }

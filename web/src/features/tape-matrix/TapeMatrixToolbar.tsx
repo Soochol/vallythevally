@@ -1,13 +1,12 @@
 import { useRef, useState } from "react";
 import { hiddenSymbolCount, MAX_TAPE_COLS, MAX_TAPE_ROWS, type TapeGrid, type TapeMatrixShow } from "../../layout/windows/tapeMatrixConfig";
 import { ChevronIcon, CogIcon } from "../../ui/icons";
-import { Popover } from "../../ui/Popover";
-import { PopGroup, PopoverFrame, PopToggle, PopToggles } from "../overlay/PopoverFrame";
+import { PopToggle } from "../overlay/PopoverFrame";
+import { DropPills, DropRow, SettingsDrop } from "../overlay/SettingsDrop";
 import { TradeHighlightField } from "../trades/TradeHighlightField";
 import { TextButton, WindowToolbar } from "../ui/WindowRows";
 import { ArrayPicker } from "../array-picker/ArrayPicker";
 import { arrayNote, type ArrayShape } from "../array-picker/arrayShape";
-import { TapePreview } from "./TapePreview";
 import { type TapeBodySize, type TapeGridMetrics, tapeScrollAxes } from "./tapeGridLayout";
 
 const SHOW_FLAGS: readonly { readonly key: keyof TapeMatrixShow; readonly label: string; readonly ariaLabel?: string }[] = [
@@ -28,6 +27,7 @@ export interface TapeMatrixToolbarProps {
   readonly metrics: TapeGridMetrics;
   readonly onResize: (cols: number, rows: number) => void;
   readonly onRevealHidden: () => void;
+  readonly onPeekShow: (key: keyof TapeMatrixShow, checked: boolean | null) => void;
   readonly onToggleShow: (key: keyof TapeMatrixShow, checked: boolean) => void;
   readonly onClearAll: () => void;
 }
@@ -43,6 +43,7 @@ export function TapeMatrixToolbar({
   metrics,
   onResize,
   onRevealHidden,
+  onPeekShow,
   onToggleShow,
   onClearAll,
 }: TapeMatrixToolbarProps) {
@@ -112,28 +113,16 @@ export function TapeMatrixToolbar({
         </TextButton>
       )}
       {open === "settings" && (
-        <Popover
-          solid
-          settings
-          anchor={gearRef}
-          releasesClick={(target) => gearRef.current?.contains(target) === true}
-          onClose={() => setOpen(null)}
-          role="dialog"
-          aria-label="표시 설정"
-          data-testid="tape-settings-popover"
-        >
-          <PopoverFrame head={{ title: "표시 설정" }}>
-            <TapePreview show={show} />
-            <PopGroup label="호가">
-              <PopToggles>
-                {SHOW_FLAGS.map(({ key, label, ariaLabel }) => (
-                  <PopToggle key={key} label={label} ariaLabel={ariaLabel} checked={show[key]} onChange={(next) => onToggleShow(key, next)} />
-                ))}
-              </PopToggles>
-            </PopGroup>
-            <TradeHighlightField sound={false} />
-          </PopoverFrame>
-        </Popover>
+        <SettingsDrop anchor={gearRef} label="표시 설정" testId="tape-settings-popover" onClose={() => setOpen(null)}>
+          <DropRow label="호가" name="호가">
+            <DropPills>
+              {SHOW_FLAGS.map(({ key, label, ariaLabel }) => (
+                <PopToggle key={key} label={label} ariaLabel={ariaLabel} checked={show[key]} onPeek={(next) => onPeekShow(key, next)} onChange={(next) => onToggleShow(key, next)} />
+              ))}
+            </DropPills>
+          </DropRow>
+          <TradeHighlightField />
+        </SettingsDrop>
       )}
     </WindowToolbar>
   );

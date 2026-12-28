@@ -11,6 +11,7 @@ import { passVisitorGate } from "../../stores/visitorGate";
 import { MenuGlyph } from "../menu/MenuGlyph";
 import { Popover } from "../../ui/Popover";
 import { PopoverFrame } from "../overlay/PopoverFrame";
+import { DropDivider } from "../overlay/SettingsDrop";
 import { NO_PRICE_TEXT, REFUSAL_TEXT } from "../price-alerts/alertText";
 import type { PriceDraft, PriceRequest } from "./chartOrder";
 import { PriceStepper } from "./PriceStepper";
@@ -48,6 +49,9 @@ export function PricePopover({ cellId, code, name, request, draft, quote, linesR
   };
   return (
     <Popover
+      solid
+      data-drop=""
+      data-size="small"
       role="dialog"
       aria-label="이 가격 주문"
       className="cpo-pop"
@@ -67,6 +71,7 @@ export function PricePopover({ cellId, code, name, request, draft, quote, linesR
         }}
       >
         {children}
+        <DropDivider />
         <div className="cpo-acts">
           <button type="button" className="cpo-act" disabled={alertBlock !== undefined} title={alertBlock} onClick={addAlert}><MenuGlyph name="bell" />알림만 걸기</button>
           <button type="button" className="cpo-act" onClick={addLine}><MenuGlyph name="priceLine" />이 가격에 수평선</button>

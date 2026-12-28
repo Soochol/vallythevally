@@ -137,12 +137,27 @@ interface PopToggleProps {
   readonly checked: boolean;
   readonly disabled?: boolean;
   readonly title?: string;
+  readonly onPeek?: (checked: boolean | null) => void;
   readonly onChange: (checked: boolean) => void;
 }
 
-export function PopToggle({ label, ariaLabel, meta, checked, disabled = false, title, onChange }: PopToggleProps) {
+export function PopToggle({ label, ariaLabel, meta, checked, disabled = false, title, onPeek, onChange }: PopToggleProps) {
   return (
-    <button type="button" role="switch" aria-checked={checked} aria-label={ariaLabel} disabled={disabled} title={title} className="pop-toggle" onClick={() => onChange(!checked)}>
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={ariaLabel}
+      disabled={disabled}
+      title={title}
+      className="pop-toggle"
+      onPointerEnter={onPeek && ((event) => { if (event.pointerType !== "touch") onPeek(!checked); })}
+      onPointerLeave={onPeek && (() => onPeek(null))}
+      onClick={() => {
+        onPeek?.(null);
+        onChange(!checked);
+      }}
+    >
       <CheckIcon size={12} />
       <span className="pop-toggle-label">{label}</span>
       {meta !== undefined && <span className="pop-toggle-meta">{meta}</span>}

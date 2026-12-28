@@ -29,6 +29,7 @@ function Host() {
 }
 
 const line = (name: string) => screen.getByRole("button", { name: `${name} 색·굵기` });
+const barColor = (name: string) => line(name).querySelector<HTMLElement>(".idx-width-bar")!.style.color;
 const barHeight = (name: string) => line(name).querySelector<HTMLElement>(".idx-width-bar")!.style.height;
 
 test("지수 줄은 지금 고른 선 굵기를 그대로 그리고 굵기를 바꾸면 따라 바뀐다", () => {
@@ -36,7 +37,7 @@ test("지수 줄은 지금 고른 선 굵기를 그대로 그리고 굵기를 �
   expect(barHeight("코스피")).toBe("4px");
   expect(barHeight("코스닥")).toBe("2px");
   fireEvent.click(line("코스닥"));
-  fireEvent.click(within(screen.getByRole("radiogroup", { name: "코스닥 선 굵기" })).getByRole("radio", { name: "3px" }));
+  fireEvent.click(within(screen.getByRole("dialog", { name: "코스닥 색·굵기" })).getByRole("button", { name: "3px" }));
   expect(barHeight("코스닥")).toBe("3px");
 });
 
@@ -45,11 +46,11 @@ test("지수 줄은 저장된 선 색으로 그리고 누르면 색·굵기 고�
   const saved = document.createElement("i");
   saved.style.color = indicatorCssColor(resolveSeriesStyle("kospi", { styles: { kospi: { color: "#123456" } } }).color, readChartBackgroundHex());
   expect(saved.style.color).not.toBe("");
-  expect(line("코스피").style.color).toBe(saved.style.color);
-  expect(line("코스닥").style.color).not.toBe(saved.style.color);
+  expect(barColor("코스피")).toBe(saved.style.color);
+  expect(barColor("코스닥")).not.toBe(saved.style.color);
   fireEvent.click(line("코스피"));
   expect(line("코스피").getAttribute("aria-expanded")).toBe("true");
-  expect(document.querySelector('[data-series-style-panel="kospi"]')).not.toBeNull();
+  expect(screen.getByRole("dialog", { name: "코스피 색·굵기" })).toBeTruthy();
   fireEvent.click(line("코스피"));
-  expect(document.querySelector('[data-series-style-panel="kospi"]')).toBeNull();
+  expect(screen.queryByRole("dialog", { name: "코스피 색·굵기" })).toBeNull();
 });

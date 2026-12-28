@@ -152,13 +152,13 @@ test("분봉 당일·전일 가격선 설정·병합 라벨·테마 전환·유�
 
   await expect(panel.getByText("당일", { exact: true })).toBeVisible();
   await expect(panel.getByText("전일", { exact: true })).toBeVisible();
-  await expect(panel.getByRole("button", { name: "기준가 선" })).toHaveAttribute("title", "전 거래일 KRX 정규장 종가(15:30)");
+  await expect(panel.getByRole("switch", { name: "기준가 선" })).toHaveAttribute("title", "전 거래일 KRX 정규장 종가(15:30)");
   await expect(panel.getByRole("button", { name: "당일 시 색·굵기·모양" })).toHaveCount(0);
   await expect(page.locator("[data-cell] [data-day-levels]")).toHaveCount(0);
 
-  await panel.getByRole("button", { name: "당일 시 선" }).click();
-  await panel.getByRole("button", { name: "당일 고 선" }).click();
-  await panel.getByRole("button", { name: "기준가 선" }).click();
+  await panel.getByRole("switch", { name: "당일 시 선" }).click();
+  await panel.getByRole("switch", { name: "당일 고 선" }).click();
+  await panel.getByRole("switch", { name: "기준가 선" }).click();
 
   await panel.getByRole("button", { name: "당일 고 색·굵기·모양" }).click();
   const colorDialog = page.getByRole("dialog", { name: "당일 고 색·굵기·모양" });
@@ -229,8 +229,8 @@ test("분봉 당일·전일 가격선 설정·병합 라벨·테마 전환·유�
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(page.locator("[data-cell] [data-day-levels]")).toHaveCount(0);
   const dailyPanel = await openChartSettings(page);
-  await expect(dailyPanel.getByRole("button", { name: "기준가 선" })).toHaveCount(0);
-  await expect(dailyPanel.getByRole("button", { name: "당일 시 선" })).toHaveCount(0);
+  await expect(dailyPanel.getByRole("switch", { name: "기준가 선" })).toHaveCount(0);
+  await expect(dailyPanel.getByRole("switch", { name: "당일 시 선" })).toHaveCount(0);
 });
 
 test("화면 밖 선도 보이게 스위치가 화면 밖 가격선의 Y축 자동 범위 확장을 제어한다", async ({ page, scenario }) => {
@@ -246,7 +246,7 @@ test("화면 밖 선도 보이게 스위치가 화면 밖 가격선의 Y축 자�
 
   await openSeededChart(page);
   const panel = await openChartSettings(page);
-  await panel.getByRole("button", { name: "전일 고 선" }).click();
+  await panel.getByRole("switch", { name: "전일 고 선" }).click();
 
   await expect.poll(async () => {
     const raw = await dayLevelsData(page);
@@ -279,8 +279,8 @@ test("당일 체결이 없으면 전일 선만 그리고 정규장만 보기를 
 
   await openSeededChart(page);
   const panel = await openChartSettings(page);
-  await panel.getByRole("button", { name: "당일 고 선" }).click();
-  await panel.getByRole("button", { name: "전일 고 선" }).click();
+  await panel.getByRole("switch", { name: "당일 고 선" }).click();
+  await panel.getByRole("switch", { name: "전일 고 선" }).click();
 
   await expect.poll(async () => {
     const raw = await dayLevelsData(page);

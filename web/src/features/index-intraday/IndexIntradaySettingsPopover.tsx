@@ -1,4 +1,4 @@
-import { type RefObject, useCallback, useMemo, useState, useSyncExternalStore } from "react";
+import { type RefObject, useCallback, useMemo, useSyncExternalStore } from "react";
 import type { IndexIntradayView } from "../../api/generated/IndexIntradayView";
 import type { IndexSeries } from "../../api/generated/IndexSeries";
 import { indicatorCssColor } from "../../chart/indicators/kinds";
@@ -15,22 +15,29 @@ import {
 } from "../../layout/windows/indexSeries";
 import { appliedThemeKey, DEFAULT_THEME_KEY, subscribeTheme } from "../../persist/theme";
 import { useLayoutStore } from "../../stores/layout";
+import { endSettingPeek, type IndexLook, peekSetting } from "../../stores/settingsPeek";
 import { useIndexSettingsPanel } from "../../stores/indexSettingsPanel";
-import { Popover } from "../../ui/Popover";
-import { belowTopbar } from "../../ui/position";
 import { useColorMore } from "../color/colorMore";
 import { ColorTable } from "../color/ColorTable";
 import { DASHED_INDICATOR_SWATCHES, LEGACY_INDICATOR_SWATCHES } from "../color/indicatorSwatches";
-import { PopoverFrame, PopRow, PopSwitchRow } from "../overlay/PopoverFrame";
-import { Segmented } from "../ui/Segmented";
+import { PopToggle } from "../overlay/PopoverFrame";
+import { DropBud, DropChoice, DropPills, DropRow, SettingsDrop } from "../overlay/SettingsDrop";
 import { TextButton } from "../ui/WindowRows";
 import "./indexIntraday.css";
 
-const WIDTH_OPTIONS = INDEX_LINE_WIDTHS.map((width) => ({
-  value: String(width),
-  label: <i className="idx-width-bar" style={{ height: width }} />,
-  ariaLabel: `${width}px`,
-}));
+type WidthChoice = `${IndexLineWidth}`;
+
+const WIDTH_OPTIONS = INDEX_LINE_WIDTHS.map((width) => ({ value: `${width}` as WidthChoice, label: String(width), ariaLabel: `${width}px` }));
+
+const withSeries = (look: IndexLook, seriesId: IndexSeries, on: boolean): IndexLook => {
+  const others = activeIndexSeries(look.series).filter((item) => item !== seriesId);
+  return { ...look, series: on ? [...others, seriesId] : others };
+};
+
+const withStyle = (view: IndexIntradayView | undefined, seriesId: IndexSeries, patch: { color?: IndexSeriesColor; width?: IndexLineWidth }): IndexIntradayView => {
+  const styles = view?.styles ?? {};
+  return { ...view, styles: { ...styles, [seriesId]: { ...styles[seriesId], ...patch } } };
+};
 
 export function IndexIntradaySettingsPopover({ windowId, anchor }: { windowId: WindowId; anchor: RefObject<HTMLButtonElement | null> }) {
   const windowState = useLayoutStore((s) => {
@@ -41,7 +48,6 @@ export function IndexIntradaySettingsPopover({ windowId, anchor }: { windowId: W
   const themeKey = useSyncExternalStore(subscribeTheme, () => appliedThemeKey(), () => DEFAULT_THEME_KEY);
   const chartBg = useMemo(() => (themeKey ? readChartBackgroundHex() : ""), [themeKey]);
   const colorMore = useColorMore();
-  const [styleOpenId, setStyleOpenId] = useState<IndexSeries | null>(null);
   const selectedSeries = useMemo(
     () => activeIndexSeries(windowState?.series).filter((seriesId) => INDEX_SERIES_META[seriesId].available),
     [windowState?.series],
@@ -50,13 +56,8 @@ export function IndexIntradaySettingsPopover({ windowId, anchor }: { windowId: W
 
   const toggleSeries = useCallback(
     (seriesId: IndexSeries, nextOn: boolean) => {
-      const current = activeIndexSeries(windowState?.series);
-      const next = nextOn
-        ? current.includes(seriesId)
-          ? [...current]
-          : [...current, seriesId]
-        : current.filter((item) => item !== seriesId);
-      setWindowIndexIntraday(windowId, { series: next });
+      const { series } = withSeries({ series: windowState?.series, view: undefined }, seriesId, nextOn);
+      setWindowIndexIntraday(windowId, { series });
     },
     [windowId, setWindowIndexIntraday, windowState?.series],
   );
@@ -71,85 +72,71 @@ export function IndexIntradaySettingsPopover({ windowId, anchor }: { windowId: W
 
   const updateSeriesStyle = useCallback(
     (seriesId: IndexSeries, patch: { color?: IndexSeriesColor; width?: IndexLineWidth }) => {
-      const currentStyles = windowState?.view?.styles ?? {};
-      const currentEntry = currentStyles[seriesId] ?? {};
-      patchView({ styles: { ...currentStyles, [seriesId]: { ...currentEntry, ...patch } } });
+      patchView(withStyle(windowState?.view, seriesId, patch));
     },
-    [patchView, windowState?.view?.styles],
+    [patchView, windowState?.view],
   );
 
   const hasCustomizedStyles = Boolean(view?.styles && Object.keys(view.styles).length > 0);
   const close = () => useIndexSettingsPanel.getState().close(windowId);
 
+  const peekStyle = (seriesId: IndexSeries, patch: { color?: IndexSeriesColor; width?: IndexLineWidth } | null) => {
+    if (patch === null) endSettingPeek();
+    else peekSetting("index", (saved) => ({ ...saved, view: withStyle(saved.view, seriesId, patch) }), windowId);
+  };
+
   return (
-    <Popover
+    <SettingsDrop
       anchor={anchor}
-      solid
-      settings
-      placement="bottom"
-      minTop={belowTopbar}
-      releasesClick={(target) => anchor.current?.contains(target) === true}
-      role="dialog"
-      aria-label="지수 당일 설정"
+      label="지수 당일 설정"
+      size="wide"
       onClose={close}
+      footer={hasCustomizedStyles ? <TextButton onClick={() => patchView({ styles: undefined })}>선 기본값으로</TextButton> : undefined}
     >
-      <PopoverFrame
-        head={{ title: "지수 당일 설정" }}
-        footer={hasCustomizedStyles ? <TextButton onClick={() => patchView({ styles: undefined })}>선 기본값으로</TextButton> : undefined}
-      >
-        {SHOWN_INDEX_SERIES.map((seriesId) => {
-          const { name } = INDEX_SERIES_META[seriesId];
-          const enabled = selectedSeries.includes(seriesId);
-          const style = resolveSeriesStyle(seriesId, view);
-          const cssColor = indicatorCssColor(style.color, chartBg);
-          const styleOpen = styleOpenId === seriesId;
-          return (
-            <div key={seriesId} className="idx-series" data-series-setting={seriesId} data-hidden={!enabled ? "true" : undefined}>
-              <div className="idx-series-top">
-                <button
-                  type="button"
-                  className="idx-series-line"
-                  aria-label={`${name} 색·굵기`}
-                  aria-expanded={styleOpen}
-                  title={`${name} 색·굵기`}
-                  style={enabled ? { color: cssColor } : undefined}
-                  onClick={() => setStyleOpenId((previous) => (previous === seriesId ? null : seriesId))}
-                >
-                  <i className="idx-width-bar" style={{ height: style.width }} />
-                </button>
-                <PopSwitchRow label={name} checked={enabled} onChange={(next) => toggleSeries(seriesId, next)} />
-              </div>
-              {styleOpen && (
-                <div className="idx-series-style win-card" data-series-style-panel={seriesId}>
-                  <PopRow label="굵기">
-                    <Segmented
-                      label={`${name} 선 굵기`}
-                      variant="plain"
-                      size="xs"
-                      options={WIDTH_OPTIONS}
-                      value={String(style.width)}
-                      onChange={(next) => {
-                        const width = INDEX_LINE_WIDTHS.find((candidate) => String(candidate) === next);
-                        if (width !== undefined) updateSeriesStyle(seriesId, { width });
-                      }}
+      <DropRow label="지수" name="지수">
+        <DropPills>
+          {SHOWN_INDEX_SERIES.map((seriesId) => {
+            const { name } = INDEX_SERIES_META[seriesId];
+            const enabled = selectedSeries.includes(seriesId);
+            const style = resolveSeriesStyle(seriesId, view);
+            const lineColor = indicatorCssColor(style.color, chartBg);
+            return (
+              <span key={seriesId} className="drop-pill" data-series-setting={seriesId} data-on={enabled ? "" : undefined}>
+                <PopToggle
+                  label={name}
+                  checked={enabled}
+                  onPeek={(next) => (next === null ? endSettingPeek() : peekSetting("index", (saved) => withSeries(saved, seriesId, next), windowId))}
+                  onChange={(next) => toggleSeries(seriesId, next)}
+                />
+                {enabled && (
+                  <DropBud name={`${name} 색·굵기`} trigger={<i className="idx-width-bar" style={{ height: style.width, color: lineColor }} />}>
+                    <ColorTable
+                      label="선 색"
+                      value={style.color}
+                      theme={DASHED_INDICATOR_SWATCHES}
+                      legacyTheme={LEGACY_INDICATOR_SWATCHES}
+                      width={style.width}
+                      more={colorMore}
+                      adaptContrast
+                      onPeek={(color) => peekStyle(seriesId, color && { color })}
+                      onChange={(color) => updateSeriesStyle(seriesId, { color })}
                     />
-                  </PopRow>
-                  <ColorTable
-                    label="선 색"
-                    value={style.color}
-                    theme={DASHED_INDICATOR_SWATCHES}
-                    legacyTheme={LEGACY_INDICATOR_SWATCHES}
-                    width={style.width}
-                    more={colorMore}
-                    adaptContrast
-                    onChange={(color) => updateSeriesStyle(seriesId, { color })}
-                  />
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </PopoverFrame>
-    </Popover>
+                    <DropRow label="굵기">
+                      <DropChoice<WidthChoice>
+                        label={`${name} 선 굵기`}
+                        options={WIDTH_OPTIONS}
+                        value={`${style.width}`}
+                        onPeek={(next) => peekStyle(seriesId, next && { width: Number(next) as IndexLineWidth })}
+                        onChange={(next) => updateSeriesStyle(seriesId, { width: Number(next) as IndexLineWidth })}
+                      />
+                    </DropRow>
+                  </DropBud>
+                )}
+              </span>
+            );
+          })}
+        </DropPills>
+      </DropRow>
+    </SettingsDrop>
   );
 }

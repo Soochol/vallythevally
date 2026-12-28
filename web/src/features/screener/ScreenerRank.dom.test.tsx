@@ -71,8 +71,8 @@ test("순위에 빈 값, 0, 음수, 소수를 넣으면 줄 아래에 순위 오
 test("열 설정은 순위 조건이 있을 때만 그 순위 열을 조건 열로 올리고 끄고 켤 수 있다", () => {
   const { unmount } = renderWithProviders(<ScreenerColumnPicker conditions={SCREEN.conditions} />);
   fireEvent.click(screen.getByRole("button", { name: "조건검색 열 설정" }));
-  const list = screen.getByRole("list", { name: "조건검색 추가 열" });
-  expect(within(list).getAllByRole("listitem").map((item) => [item.textContent, within(item).getByRole("switch").getAttribute("aria-checked")])).toEqual([
+  const list = screen.getByRole("group", { name: "조건검색 추가 열" });
+  expect(within(list).getAllByRole("switch").map((item) => [item.textContent, item.getAttribute("aria-checked")])).toEqual([
     ["거래대금 순위조건", "true"],
     ["상승률 순위조건", "true"],
     ["거래대금", "false"],
@@ -90,8 +90,8 @@ test("열 설정은 순위 조건이 있을 때만 그 순위 열을 조건 열�
 
   renderWithProviders(<ScreenerColumnPicker conditions={[]} />);
   fireEvent.click(screen.getByRole("button", { name: "조건검색 열 설정" }));
-  const plain = screen.getByRole("list", { name: "조건검색 추가 열" });
-  expect(within(plain).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["거래대금", "프로그램", "고래", "VI", "매칭일"]);
+  const plain = screen.getByRole("group", { name: "조건검색 추가 열" });
+  expect(within(plain).getAllByRole("switch").map((item) => item.textContent)).toEqual(["거래대금", "프로그램", "고래", "VI", "매칭일"]);
 });
 
 test("휴대폰 결과 목록도 PhoneStockRow 부제에 순위를 '2위' 꼴로 보이고 누르면 종목을 선택한다", () => {
