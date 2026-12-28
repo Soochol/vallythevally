@@ -1,4 +1,5 @@
 mod clause;
+pub mod condition_code;
 mod custom;
 mod engine;
 mod exact;
@@ -24,6 +25,7 @@ pub mod summary;
 pub mod to_code;
 pub mod update;
 pub mod writer;
+mod writing;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -1642,6 +1644,7 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/api/screener/run", post(run_screen))
         .route("/api/screener/live", post(live_screen))
         .route("/api/screener/history", post(history_screen))
+        .route("/api/screener/condition-code", post(condition_code::condition_code_from))
 }
 
 async fn start_update(State(st): State<Arc<AppState>>, body: Body) -> Result<Json<ScreenerStatus>, ApiFailure> {

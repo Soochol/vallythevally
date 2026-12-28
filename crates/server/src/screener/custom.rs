@@ -16,7 +16,7 @@ use super::minute::fold::MinuteBarsView;
 use super::period::{minute_retention, period_name};
 use super::rules::RunnableScreen;
 use super::store::MicroSums;
-use crate::api::{ApiErrorCode, BarField, IndicatorCompare, IndicatorOperand, IndicatorOutput, IndicatorOutputKind, IndicatorTest, ScreenPeriod};
+use crate::api::{ApiErrorCode, BarField, ConditionCode, IndicatorCompare, IndicatorOperand, IndicatorOutput, IndicatorOutputKind, IndicatorTest, ScreenPeriod};
 use crate::backtest_input::parallel;
 use crate::backtest_run::{Columns, columns};
 use crate::compute_gate::Stop;
@@ -194,6 +194,12 @@ fn runnable_judge(indicator: &Indicator, spec: &CustomSpec) -> Result<Judge, Str
         Some(why) => Err(why),
         None => Ok(judge),
     }
+}
+
+pub(super) fn check_code(period: ScreenPeriod, recent_bars: u64, code: &ConditionCode) -> Result<(), String> {
+    let indicator = script::compile_indicator(&code.source).map_err(|diagnostics| diagnostics.first().map(ToString::to_string).unwrap_or_default())?;
+    let checked = spec(period, recent_bars, "code", &code.output, &IndicatorTest::Holds, &BTreeMap::new())?;
+    runnable_judge(&indicator, &checked).map(|_| ())
 }
 
 fn bound_line(draft: &CustomDraft, indicator: &Indicator) -> Result<CustomLine, ApiFailure> {
