@@ -21,7 +21,7 @@ function useEscapeToClose(): void {
   }, []);
 }
 
-export function CodeSheet({ label, children }: { label: string; children: ReactNode }) {
+export function CodeSheet({ label, children }: { label: string; children?: ReactNode }) {
   useEscapeToClose();
   return (
     <aside ref={holdCodeSheet} className="code-sheet" aria-label={label}>

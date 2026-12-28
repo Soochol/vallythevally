@@ -2,7 +2,11 @@ import { lazy, Suspense, type ComponentType, type ReactNode } from "react";
 import { Navigate } from "react-router";
 import { usePublicMode } from "../../api/serverMode";
 import { useIsOperator } from "../../session/session";
+import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
+import { useCodePanelLayout } from "../../persist/codePanelLayout";
 import { useAccountStore } from "../../stores/account";
+import { useCodePanel } from "../../stores/codePanel";
+import { codeSplitStyle } from "../code-panel/codeSplit";
 import { loadScreenPart, ScreenPartBoundary, ScreenPartFailure } from "../shell/screenPart";
 import { isPageShown, labelOfPage, type ContentPageId } from "./pages";
 import "./pageRail.css";
@@ -41,6 +45,17 @@ const PAGES: Record<StagePageId, LazyPage> = {
 
 export const preloadPage = (page: StagePageId): Promise<void> => PAGES[page].preload();
 
+function StageFrame({ label, children }: { label: string; children: ReactNode }) {
+  const desktop = useMediaQuery(DESKTOP_QUERY);
+  const besideCode = useCodePanel((s) => s.target?.kind === "strategy") && desktop;
+  const share = useCodePanelLayout((s) => s.chartShare);
+  return (
+    <main aria-label={label} className="page-stage" data-beside-code={besideCode || undefined} style={besideCode ? codeSplitStyle(share) : undefined}>
+      {children}
+    </main>
+  );
+}
+
 export function PageStage({ page, fallback = null }: { page: StagePageId; fallback?: ReactNode }) {
   const publicMode = usePublicMode();
   const operator = useIsOperator();
@@ -48,12 +63,12 @@ export function PageStage({ page, fallback = null }: { page: StagePageId; fallba
   if (!isPageShown(page, publicMode, { operator, signedIn })) return <Navigate to="/" replace />;
   const { Body } = PAGES[page];
   return (
-    <main aria-label={labelOfPage(page)} className="page-stage">
+    <StageFrame label={labelOfPage(page)}>
       <ScreenPartBoundary key={page} fallback={<ScreenPartFailure />}>
         <Suspense fallback={fallback}>
           <Body />
         </Suspense>
       </ScreenPartBoundary>
-    </main>
+    </StageFrame>
   );
 }
