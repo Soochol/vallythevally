@@ -211,11 +211,14 @@ export const hasQuoteTotalsConditions = (screen: Pick<Screen, "conditions">): bo
 export const hasQuoteRatioConditions = (screen: Pick<Screen, "conditions">): boolean =>
   screen.conditions.some((condition) => condition.kind === "quote_ratio");
 
-export const screenPeriod = (screen: Screen): ScreenPeriod => screen.conditions.find(isBarCondition)?.period ?? "D";
+const holds = (matched: readonly number[] | undefined, index: number): boolean => matched === undefined || matched.includes(index);
 
-export const firstMinutePeriod = (screen: Pick<Screen, "conditions">): MinuteScreenPeriod | null => {
-  for (const condition of screen.conditions) {
-    if (isBarCondition(condition) && isMinutePeriod(condition.period)) return condition.period;
+export const screenPeriod = (screen: Screen, matched?: readonly number[]): ScreenPeriod =>
+  screen.conditions.find((condition, index): condition is BarCondition => isBarCondition(condition) && holds(matched, index))?.period ?? "D";
+
+export const firstMinutePeriod = (screen: Pick<Screen, "conditions">, matched?: readonly number[]): MinuteScreenPeriod | null => {
+  for (const [index, condition] of screen.conditions.entries()) {
+    if (isBarCondition(condition) && isMinutePeriod(condition.period) && holds(matched, index)) return condition.period;
   }
   return null;
 };
@@ -613,12 +616,14 @@ export interface MatchedDateText {
   current: boolean;
 }
 
-export function matchedDateText(screen: Screen, matchedDate: KstDate, asOf: KstDate, matchedAt?: UnixSeconds | null): MatchedDateText {
+export type MatchedBar = Pick<ScreenerRow, "matchedDate" | "matchedAt" | "matchedConditions">;
+
+export function matchedDateText(screen: Screen, { matchedDate, matchedAt, matchedConditions }: MatchedBar, asOf: KstDate): MatchedDateText {
   if (matchedAt !== undefined && matchedAt !== null) {
     const { text, sameDay } = formatMinuteStamp(matchedAt, asOf);
     return { text, current: sameDay };
   }
-  const period = screenPeriod(screen);
+  const period = screenPeriod(screen, matchedConditions);
   if (bucketStart(period, matchedDate) === bucketStart(period, asOf)) return { text: CURRENT_BAR[period], current: true };
   const shown = sameYear(matchedDate, asOf) ? matchedDate.slice(5) : matchedDate;
   if (period === "W") return { text: `${shown} 주`, current: false };
@@ -749,18 +754,14 @@ export const nextSort = (sort: ResultSort, key: ResultSortKey): ResultSort =>
 
 const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
+const matchedDay = ({ matchedAt, matchedDate }: ScreenerRow): KstDate => (matchedAt === undefined ? matchedDate : kstDateFromUnix(matchedAt));
+
 const COMPARE: Record<ResultSortKey, (a: ScreenerRow, b: ScreenerRow) => number> = {
   name: (a, b) => a.name.localeCompare(b.name, "ko"),
   close: (a, b) => a.close - b.close,
   changeRate: (a, b) => (a.changeRate ?? 0) - (b.changeRate ?? 0),
   tradedMillionWon: (a, b) => (a.tradedMillionWon ?? 0) - (b.tradedMillionWon ?? 0),
-  matchedDate: (a, b) => {
-    if (a.matchedAt !== undefined || b.matchedAt !== undefined) {
-      const diff = (a.matchedAt ?? 0) - (b.matchedAt ?? 0);
-      if (diff !== 0) return diff;
-    }
-    return byText(a.matchedDate, b.matchedDate);
-  },
+  matchedDate: (a, b) => byText(matchedDay(a), matchedDay(b)) || (a.matchedAt ?? 0) - (b.matchedAt ?? 0) || byText(a.matchedDate, b.matchedDate),
   programNetMillionWon: (a, b) => (a.programNetMillionWon ?? 0) - (b.programNetMillionWon ?? 0),
   whaleNetMillionWon: (a, b) => (a.whaleNetMillionWon ?? 0) - (b.whaleNetMillionWon ?? 0),
   viCount: (a, b) => (a.viCount ?? 0) - (b.viCount ?? 0),

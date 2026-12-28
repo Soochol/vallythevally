@@ -2,7 +2,7 @@ import type { Revision } from "../../api/generated/Revision";
 import type { Screen } from "../../api/generated/Screen";
 import type { Screens } from "../../api/generated/Screens";
 import type { CustomContext } from "../../lib/customCondition";
-import { runOf, type ScreenRun } from "../../stores/screener";
+import { runOf, type ScreenRun, stableJson } from "../../stores/screener";
 import { checkDraft, type ConditionDraft, draftOf, type DraftCheck, type ScreenDraft, withScreen } from "../screen-dialog/screenForm";
 
 export type LoadOutcome = { kind: "ok"; list: Screens } | { kind: "error"; message: string };
@@ -115,7 +115,7 @@ const failed = (message: string): Saving => ({ kind: "failed", message });
 const reason = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 const fresh = (list: Screens, source: Screen): EditState => ({ source, base: list, initial: draftOf(source), form: draftOf(source), saving: { kind: "idle" }, tried: false });
-const isDirty = (edit: EditState) => JSON.stringify(edit.form) !== JSON.stringify(edit.initial);
+const isDirty = (edit: EditState) => stableJson(edit.form) !== stableJson(edit.initial);
 const latest = (list: Screens, edit: EditState) => (edit.base.revision > list.revision ? edit.base : list);
 
 function current(list: Screens, source: Screen, edits: Edits): EditState {

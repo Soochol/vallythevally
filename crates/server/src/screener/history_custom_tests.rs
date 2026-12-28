@@ -75,7 +75,7 @@ fn custom_screens(rng: &mut Lcg) -> Vec<Screen> {
                 let ordinary = random_period_condition(rng, period);
                 conditions.insert(rng.range(0, 1) as usize, ordinary);
             }
-            Screen { id: "C1".into(), name: "내지표속성".into(), markets: vec![], exclude: vec![], conditions, minute_bars: MinuteBarMode::Confirmed }
+            Screen { id: "C1".into(), name: "내지표속성".into(), markets: vec![], exclude: vec![], conditions, minute_bars: MinuteBarMode::Confirmed, or_with_previous: vec![] }
         })
         .collect()
 }
@@ -221,7 +221,7 @@ fn an_indicator_signal_lasting_several_days_yields_only_its_first_day() {
     let (_dir, _store, edition) = build_store_up_to(&stocks, &days, days[11]);
     let screen_with = |recent: u32| {
         let condition = json!({"kind": "custom_indicator", "period": "D", "recentBars": recent, "indicatorId": "high", "output": {"from": "variable", "name": "up"}, "test": {"kind": "holds"}});
-        Screen { id: "C2".into(), name: "첫날".into(), markets: vec![], exclude: vec![], conditions: vec![serde_json::from_value(condition).unwrap()], minute_bars: MinuteBarMode::Confirmed }
+        Screen { id: "C2".into(), name: "첫날".into(), markets: vec![], exclude: vec![], conditions: vec![serde_json::from_value(condition).unwrap()], minute_bars: MinuteBarMode::Confirmed, or_with_previous: vec![] }
     };
     let sources = IndicatorSources::Account([("high".to_owned(), "up = close > 100\n".to_owned())].into_iter().collect());
     let firsts = |recent: u32| {
@@ -250,7 +250,7 @@ fn an_indicator_lookback_counts_short_histories_as_the_latest_run_does() {
     };
     let stocks = [rising("300000", 0, true), rising("300001", 2, false)];
     let condition = json!({"kind": "custom_indicator", "period": "D", "recentBars": 3, "indicatorId": "avg", "output": {"from": "variable", "name": "up"}, "test": {"kind": "holds"}});
-    let screen = Screen { id: "C3".into(), name: "이력".into(), markets: vec![], exclude: vec![], conditions: vec![serde_json::from_value(condition).unwrap()], minute_bars: MinuteBarMode::Confirmed };
+    let screen = Screen { id: "C3".into(), name: "이력".into(), markets: vec![], exclude: vec![], conditions: vec![serde_json::from_value(condition).unwrap()], minute_bars: MinuteBarMode::Confirmed, or_with_previous: vec![] };
     let sources = IndicatorSources::Account([("avg".to_owned(), "up = close > sma(close, 4)\n".to_owned())].into_iter().collect());
     let runnable = parse_screen(&screen).unwrap().bind(&sources).unwrap_or_else(|_| panic!("내 지표 묶기 실패"));
     let (_dir, _store, edition) = build_store_up_to(&stocks, &days, days[11]);
@@ -287,7 +287,7 @@ fn a_week_or_month_signal_carries_the_last_traded_day_of_its_bar_when_the_bar_op
         ("M", 2, "low_close", days[5], days[1]),
     ] {
         let condition = json!({"kind": "custom_indicator", "period": period, "recentBars": recent, "indicatorId": "high", "output": {"from": "variable", "name": name}, "test": {"kind": "holds"}});
-        let screen = Screen { id: "C3".into(), name: "휴일".into(), markets: vec![], exclude: vec![], conditions: vec![serde_json::from_value(condition).unwrap()], minute_bars: MinuteBarMode::Confirmed };
+        let screen = Screen { id: "C3".into(), name: "휴일".into(), markets: vec![], exclude: vec![], conditions: vec![serde_json::from_value(condition).unwrap()], minute_bars: MinuteBarMode::Confirmed, or_with_previous: vec![] };
         let runnable = parse_screen(&screen).unwrap().bind(&sources).unwrap_or_else(|_| panic!("내 지표 묶기 실패"));
         let (_dir, store, edition) = build_store_up_to(&stocks, &days[..=days.iter().position(|&d| d == cut).unwrap()], cut);
         let latest: Vec<KstDate> = latest_picks(&edition, &store, &runnable).into_values().map(|signals| signals[0].date.0).collect();

@@ -908,6 +908,7 @@ async fn bench_history_two_years_pivot_breakout_with_options() {
             },
         ],
         minute_bars: MinuteBarMode::Confirmed,
+        or_with_previous: vec![],
     };
     run_two_year_history_bench(screen).await;
 }
@@ -947,6 +948,7 @@ async fn bench_history_two_years_pivot_breakout_with_weekly_condition() {
             },
         ],
         minute_bars: MinuteBarMode::Confirmed,
+        or_with_previous: vec![],
     };
     run_two_year_history_bench(screen).await;
 }

@@ -28,6 +28,7 @@ import { useFeedBeforeConnect } from "../status/beforeConnect";
 import { SCREENER_REFRESH_TOOLTIP, useScreenerRefreshNeedsKiwoom } from "../status/marketFeed";
 import { OverlayScrollbar } from "../ui/OverlayScrollbar";
 import type { ResultTableDiff } from "./resultDiff";
+import { matchedConditionTotal } from "./MatchedConditions";
 import { type KeyboardFocusRequest, ResultTable } from "./ResultTable";
 import { HoldPanel, holdReplacesResult, RetryButton, StatePanel } from "./ScreenerStatusBands";
 import type { LivePhase } from "./useScreenerLive";
@@ -361,6 +362,7 @@ function ResultList({
   const minuteUncovered = result.excluded.minuteUncovered ?? 0;
   const minuteBasis = result.minuteBasis;
   const hasCalendar = hasCalendarConditions(screen);
+  const meeting = matchedConditionTotal(screen) > 0 ? "조건에 맞는" : "조건을 모두 만족하는";
   const refetch = status?.refetch;
   const hasPersistentMismatch = refetch !== undefined && refetch.persistentMismatchCount > 0;
   const cannotRecheck = offline || needsKiwoom || publicMode || isUpdating(status);
@@ -441,8 +443,8 @@ function ResultList({
             action={<button type="button" className="btn btn-sm phone:h-11" onClick={onEdit}><PenIcon size={14} />조건식 고치기</button>}
           >
             {result.missingSummary > 0
-              ? `확인한 자료에서는 조건을 모두 만족하는 종목이 없습니다. 자료 누락 ${count(result.missingSummary)}종목은 판정할 수 없습니다.`
-              : `대상 ${count(result.universe)}종목 가운데 조건을 모두 만족하는 종목이 없습니다.`}
+              ? `확인한 자료에서는 ${meeting} 종목이 없습니다. 자료 누락 ${count(result.missingSummary)}종목은 판정할 수 없습니다.`
+              : `대상 ${count(result.universe)}종목 가운데 ${meeting} 종목이 없습니다.`}
             {left > 0 && ` 상장 기간이나 이력이 짧아 ${count(left)}종목이 빠졌습니다.`}
             {minuteUncovered > 0 && ` 분봉이 없는 ${count(minuteUncovered)}종목은 판정에서 빠졌습니다.`}
           </StatePanel>

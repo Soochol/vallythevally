@@ -293,7 +293,7 @@ test("과거 실행 상태는 창별로 관리되고, 수동 runHistory만 API�
   expect(refusedRun?.kind).toBe("refused");
   if (refusedRun?.kind === "refused") {
     expect(refusedRun.refused).toHaveLength(1);
-    expect(refusedRun.shown).toEqual(historyResult);
+    expect(refusedRun.shown?.result).toEqual(historyResult);
   }
 });
 
@@ -326,7 +326,7 @@ test("과거 결과는 찾을 때의 지표 코드를 지니고, 코드가 바�
 
   fetchMock.mockReturnValue(new Promise(() => {}));
   void searchPast();
-  expect(pastRun()).toMatchObject({ kind: "running", shown: emptyHistory });
+  expect(pastRun()).toMatchObject({ kind: "running", shown: { result: emptyHistory } });
 
   holdIndicator("매수신호 = close < open");
   void searchPast();

@@ -15,7 +15,7 @@ import {
 
 describe("phoneScreenerModel", () => {
   test("summarizeConditionsLine formats empty and multi-condition drafts concisely", () => {
-    expect(summarizeConditionsLine([])).toBe("조건 없음 · 조건을 더해 보세요");
+    expect(summarizeConditionsLine(draftOf(null))).toBe("조건 없음 · 조건을 더해 보세요");
 
     const screen: Screen = {
       id: "s1",
@@ -39,7 +39,7 @@ describe("phoneScreenerModel", () => {
     expect(formatConditionValue(draft.conditions[0]!)).toBe("돌파");
     expect(formatConditionLabel(draft.conditions[1]!)).toBe("거래대금");
     expect(formatConditionValue(draft.conditions[1]!)).toBe("500억 이상");
-    expect(summarizeConditionsLine(draft.conditions)).toBe(
+    expect(summarizeConditionsLine(draft)).toBe(
       "60일 고가 돌파, 거래대금 500억 이상",
     );
   });

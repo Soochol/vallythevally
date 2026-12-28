@@ -32,6 +32,8 @@ function opened(target: Parameters<typeof openPanelSession>[0]): PanelSession {
   return result.session;
 }
 
+const settled = () => new Promise((done) => setTimeout(done, 50));
+
 function arrange(indicators: IndicatorConfig[]) {
   const layout = structuredClone(DEFAULT_LAYOUT);
   chartWindows(layout)[0]!.chartSettings.indicators = indicators;
@@ -163,6 +165,36 @@ describe("새 지표", () => {
     session.end();
     await new Promise((done) => setTimeout(done, 0));
     expect([names(), kinds(), readLocalCustomIndicators()]).toEqual([[], ["ma", "ma"], []]);
+  });
+
+  it.each([
+    ["틀린 코드를 거친 뒤", ['plot(close, "종가")', "plot(clos"]],
+    ["코드를 두 번 고친 뒤", ['plot(close, "종가")', 'plot(open, "시가")']],
+    ["코드를 한 번 적고", ['plot(close, "종가")']],
+  ])("%s 저장이 끝나기 전에 끝까지 되돌리고 닫으면 남지 않는다", async (_, sources) => {
+    let now = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => (now += 5000));
+    const session = opened({ kind: "new", chart: CELL, beside: CELL });
+    for (const source of sources) write(session, source);
+    while (session.snapshot().panel.history.length > 0) session.undo();
+    session.end();
+    await settled();
+    expect(names()).toEqual([]);
+    expect(readLocalCustomIndicators()).toEqual([]);
+    expect(kinds()).toEqual(["ma", "ma"]);
+  });
+
+  it.each([
+    ["이름", { type: "name", name: "내 선" }],
+    ["설명", { type: "description", description: "종가를 긋는다" }],
+  ] as const)("%s만 남기고 코드를 끝까지 되돌린 지표는 닫아도 지우지 않는다", async (_, change) => {
+    const session = opened({ kind: "new", chart: CELL, beside: CELL });
+    write(session, 'plot(close, "종가")');
+    while (session.snapshot().panel.history.length > 0) session.undo();
+    session.edit(change);
+    session.end();
+    await settled();
+    expect(readLocalCustomIndicators()).toEqual([expect.objectContaining({ source: "", [change.type]: Object.values(change)[1] })]);
   });
 
   it("처음 그릴 수 있게 되면 지표를 저장하고 차트에 선을 넣는다", async () => {

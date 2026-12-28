@@ -322,6 +322,12 @@ pub(super) fn rows_fingerprint(result: &ScreenerResult) -> u64 {
             h.u8(*by as u8);
             h.u32(*rank);
         }
+        if !row.matched_conditions.is_empty() {
+            h.u64(row.matched_conditions.len() as u64);
+            for &condition in &row.matched_conditions {
+                h.u32(condition);
+            }
+        }
         if !row.signals.is_empty() {
             h.u64(row.signals.len() as u64);
             for signal in &row.signals {
@@ -578,6 +584,7 @@ mod tests {
                 vi_count: None,
                 ranks: Default::default(),
                 signals: Vec::new(),
+                matched_conditions: Vec::new(),
             }],
         }
     }

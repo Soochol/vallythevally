@@ -76,6 +76,7 @@ fn weekly_and_monthly_history_uses_in_progress_bar_without_future_leak() {
             n: 2,
         }],
         minute_bars: MinuteBarMode::Confirmed,
+        or_with_previous: vec![],
     })
     .unwrap();
     let res_high = run_history(
@@ -105,6 +106,7 @@ fn weekly_and_monthly_history_uses_in_progress_bar_without_future_leak() {
             max: Bound(None),
         }],
         minute_bars: MinuteBarMode::Confirmed,
+        or_with_previous: vec![],
     })
     .unwrap();
     let res_vol_full = run_history(
@@ -158,6 +160,7 @@ fn weekly_and_monthly_history_uses_in_progress_bar_without_future_leak() {
             n: 2,
         }],
         minute_bars: MinuteBarMode::Confirmed,
+        or_with_previous: vec![],
     })
     .unwrap();
     let res_month = run_history(
@@ -246,6 +249,7 @@ fn empty_holiday_week_preserves_recent_bars_and_standings_matching_today_run() {
             max: Bound(None),
         }],
         minute_bars: MinuteBarMode::Confirmed,
+        or_with_previous: vec![],
     })
     .unwrap();
 
@@ -283,6 +287,7 @@ fn empty_holiday_week_preserves_recent_bars_and_standings_matching_today_run() {
             n: 2,
         }],
         minute_bars: MinuteBarMode::Confirmed,
+        or_with_previous: vec![],
     })
     .unwrap();
     let today_standing = today_screen_result(&cut_edition, &cut_store, &standing_screen);

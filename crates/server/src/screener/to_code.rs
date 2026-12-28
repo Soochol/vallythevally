@@ -331,24 +331,34 @@ pub fn convert(screen: &Screen) -> Converted {
         lines.push(format!("universe(markets={}, exclude={})", quoted(&markets.join("+")), quoted(&static_kinds.join(","))));
         lines.push(String::new());
     }
-    let mut names = Vec::new();
-    for condition in &screen.conditions {
-        match condition_rule(condition) {
-            Ok(rule) => {
-                let name = format!("c{}", names.len() + 1);
-                lines.push(format!("{name} = {rule}"));
-                names.push(name);
+    let mut translated = 0;
+    let mut terms = Vec::new();
+    for clause in screen.clauses() {
+        let mut names = Vec::new();
+        for condition in &screen.conditions[clause] {
+            match condition_rule(condition) {
+                Ok(rule) => {
+                    translated += 1;
+                    let name = format!("c{translated}");
+                    lines.push(format!("{name} = {rule}"));
+                    names.push(name);
+                }
+                Err(reason) => unsupported.push(reason),
             }
-            Err(reason) => unsupported.push(reason),
+        }
+        match names.len() {
+            0 => (),
+            1 => terms.append(&mut names),
+            _ => terms.push(format!("({})", names.join(" or "))),
         }
     }
-    if !names.is_empty() {
+    if translated > 0 {
         lines.push(String::new());
     }
-    let when = if names.is_empty() { "True".to_string() } else { names.join(" and ") };
+    let when = if terms.is_empty() { "True".to_string() } else { terms.join(" and ") };
     lines.push(format!("buy(when={when})"));
     lines.push(TIME_STOP.to_string());
-    Converted { source: lines.join("\n") + "\n", unsupported, conditions: names.len() }
+    Converted { source: lines.join("\n") + "\n", unsupported, conditions: translated }
 }
 
 #[cfg(test)]
@@ -667,6 +677,63 @@ mod tests {
         script::compile(&converted.source).unwrap();
         let only_status: Screen = serde_json::from_value(json!({"id": "S4", "name": "상태만", "markets": [], "exclude": ["managed"], "conditions": []})).unwrap();
         assert!(!convert(&only_status).source.contains("universe"));
+    }
+
+    fn joined(conditions: Vec<Value>, or_with_previous: &[u32]) -> Screen {
+        let mut screen = screen(conditions);
+        screen.or_with_previous = or_with_previous.to_vec();
+        screen
+    }
+
+    #[test]
+    fn or_groups_convert_to_code_that_picks_the_screeners_stocks_even_where_values_are_missing() {
+        const RECENT: usize = 100;
+        let days = open_days(KstDate::new(2025, 1, 2).unwrap(), 300);
+        let history_bars: Vec<usize> = (1..RECENT).chain([days.len(); 24]).collect();
+        let (_dir, store) = crate::backtest_run::tests::market_of(&history_bars, &days);
+        let edition = Edition::load(&store).unwrap();
+        let pool: Vec<Value> = cases().into_iter().filter(|(_, conditions)| conditions.len() == 1).map(|(_, mut conditions)| conditions.remove(0)).collect();
+        let mut differing = Vec::new();
+        let (mut widened, mut short_picked) = (0, 0);
+        for first in 0..pool.len() {
+            for step in [1, 7, 19] {
+                let conditions: Vec<Value> = [0, step, step + 5].iter().map(|offset| pool[(first + offset) % pool.len()].clone()).collect();
+                for or_with_previous in [vec![1], vec![2], vec![1, 2]] {
+                    let screen = joined(conditions.clone(), &or_with_previous);
+                    let converted = convert(&screen);
+                    assert_eq!((converted.unsupported.len(), converted.conditions), (0, 3), "{:?}", converted.unsupported);
+                    let (screener, code) = (screener_picks(&edition, &store, &screen), code_picks(&edition, &converted.source));
+                    if screener != code {
+                        let only_screener: Vec<_> = screener.difference(&code).collect();
+                        let only_code: Vec<_> = code.difference(&screener).collect();
+                        differing.push(format!("{}: 조건검색만 {only_screener:?} / 코드만 {only_code:?}", converted.source));
+                    }
+                    widened += usize::from(screener.len() > screener_picks(&edition, &store, &joined(conditions.clone(), &[])).len());
+                    short_picked += usize::from(screener.iter().any(|code| code.as_str() < "300099"));
+                }
+            }
+        }
+        assert!(differing.is_empty(), "{}", differing.join("\n"));
+        assert!(widened > 100 && short_picked > 50, "{widened} {short_picked}");
+    }
+
+    #[test]
+    fn a_group_keeps_its_parentheses_only_while_two_of_its_conditions_translate() {
+        let change = |back: u32| json!({"kind": "change", "period": "D", "recentBars": 1, "back": back, "minPct": 5.0, "maxPct": null});
+        let rank = || json!({"kind": "rank", "by": "gain", "within": 20});
+        let when = |conditions: Vec<Value>, or_with_previous: &[u32]| {
+            let converted = convert(&joined(conditions, or_with_previous));
+            assert!(script::compile(&converted.source).is_ok(), "{}", converted.source);
+            let line = converted.source.lines().find_map(|line| line.strip_prefix("buy(when=")?.strip_suffix(')')).unwrap().to_owned();
+            (line, converted.conditions, converted.unsupported.len())
+        };
+        assert_eq!(when(vec![change(1), change(2), change(3)], &[1]), ("(c1 or c2) and c3".to_owned(), 3, 0));
+        assert_eq!(when(vec![change(1), change(2), change(3)], &[2]), ("c1 and (c2 or c3)".to_owned(), 3, 0));
+        assert_eq!(when(vec![change(1), change(2), change(3)], &[1, 2]), ("(c1 or c2 or c3)".to_owned(), 3, 0));
+        assert_eq!(when(vec![change(1), rank(), change(3)], &[1, 2]), ("(c1 or c2)".to_owned(), 2, 1));
+        assert_eq!(when(vec![change(1), rank(), change(3)], &[1]), ("c1 and c2".to_owned(), 2, 1));
+        assert_eq!(when(vec![rank(), rank(), change(3)], &[1]), ("c1".to_owned(), 1, 2));
+        assert_eq!(when(vec![rank(), rank()], &[1]), ("True".to_owned(), 0, 2));
     }
 
     fn screen_of_nothing() -> Screen {

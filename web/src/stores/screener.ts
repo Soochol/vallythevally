@@ -32,12 +32,17 @@ interface PastSearch {
   readonly sort: ScreenerHistorySort;
 }
 
+export interface PastShown {
+  readonly result: ScreenerHistoryResult;
+  readonly screenKey: string;
+}
+
 export type PastRun =
   | { kind: "idle" }
-  | (PastSearch & { kind: "running"; shown: ScreenerHistoryResult | null })
+  | (PastSearch & { kind: "running"; shown: PastShown | null })
   | (PastSearch & { kind: "done"; result: ScreenerHistoryResult })
-  | (PastSearch & { kind: "refused"; shown: ScreenerHistoryResult | null; message: string; refused: readonly ScreenerHistoryRefusal[] })
-  | (PastSearch & { kind: "failed"; shown: ScreenerHistoryResult | null; error: ApiRequestError });
+  | (PastSearch & { kind: "refused"; shown: PastShown | null; message: string; refused: readonly ScreenerHistoryRefusal[] })
+  | (PastSearch & { kind: "failed"; shown: PastShown | null; error: ApiRequestError });
 
 export interface PastWindowState {
   readonly mode: ScreenerMode;
@@ -60,11 +65,13 @@ export const pastWindowKey = (id: WindowId | null): string => id ?? "__default__
 export const pastWindowOf = (windows: Readonly<Record<string, PastWindowState>>, key: string): PastWindowState =>
   windows[key] ?? DEFAULT_PAST_WINDOW;
 
-export function pastShownResult(run: PastRun): ScreenerHistoryResult | null {
-  if (run.kind === "done") return run.result;
+export function pastShownOf(run: PastRun): PastShown | null {
+  if (run.kind === "done") return { result: run.result, screenKey: screenKey(run.screen) };
   if (run.kind === "idle") return null;
   return run.shown;
 }
+
+export const pastShownResult = (run: PastRun): ScreenerHistoryResult | null => pastShownOf(run)?.result ?? null;
 
 interface CompletedRun {
   result: ScreenerResult;
@@ -131,7 +138,9 @@ const normalizeScreen = (screen: Screen): Screen => {
   return rest;
 };
 
-export const screenKey = (screen: Screen) => JSON.stringify(canonical(normalizeScreen(screen)));
+export const stableJson = (value: unknown) => JSON.stringify(canonical(value));
+
+export const screenKey = (screen: Screen) => stableJson(normalizeScreen(screen));
 
 const matching = (run: ScreenRun | undefined, key: string) => (run?.key === key ? run : null);
 
@@ -224,7 +233,7 @@ export const useScreenerStore = create<ScreenerState>()((set, get) => {
       const sort = req.sort ?? pastWindowOf(get().pastWindows, windowKey).sort;
       const searched: PastSearch = { screen: snapshot, stamp: codeStamp(snapshot, shelf), from: req.from, to: req.to, sort };
       const previous = pastWindowOf(get().pastWindows, windowKey).run;
-      const shown = previous.kind !== "idle" && previous.stamp === searched.stamp ? pastShownResult(previous) : null;
+      const shown = previous.kind !== "idle" && previous.stamp === searched.stamp ? pastShownOf(previous) : null;
       const pending: PastRun = { ...searched, kind: "running", shown };
       updatePastWindow(windowKey, (current) => ({ ...current, run: pending }));
       try {
