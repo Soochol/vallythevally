@@ -275,7 +275,7 @@ test("이름을 치면 자동 완성이 뜨고 Enter로 넣으며 설명 말풍�
   await expectCode(page).toMatch(/fast = cross_down\($/);
   await page.keyboard.type("close, sma(close, 5))");
   await expectCode(page).toMatch(/fast = cross_down\(close, sma\(close, 5\)\)$/);
-  await page.keyboard.press("Escape");
+  await expect(list).toHaveCount(0);
   await page.keyboard.type("\nb = bre");
   await expect(list.getByRole("option")).toHaveText([/^breakoutbreakout\(length\)$/]);
   await page.keyboard.press("Escape");
