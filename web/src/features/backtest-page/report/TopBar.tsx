@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { PageFloat } from "../../pages/PageDrop";
 import { MAX_NAME_CHARS } from "../drawer";
 import type { SaveState } from "./useStrategies";
 
@@ -26,7 +27,7 @@ export function TopBar({ name, state, busy, count, canUndo, codeOpen, onRename, 
     setDraft(null);
   };
   return (
-    <div className="bt-topbar" role="group" aria-label="전략">
+    <div className="bt-topbar">
       <input
         className="bt-name"
         size={Math.max(6, Array.from(draft ?? name).length + 1)}
@@ -49,23 +50,25 @@ export function TopBar({ name, state, busy, count, canUndo, codeOpen, onRename, 
       <span className="bt-save-state" aria-label="저장 상태" data-saved={state === "saved" ? "" : undefined}>
         {STATE_TEXT[state]}
       </span>
-      <div className="bt-topbar-actions">
-        <button type="button" className="btn btn-primary" onClick={onNew}>
-          새 전략
-        </button>
-        <button type="button" className="btn" onClick={onMine}>
-          내 전략{count === null ? "" : ` ${count}개`}
-        </button>
-        <button type="button" className="btn" disabled={busy || state === "saved"} onClick={onSave} title="저장 (Ctrl+S)">
-          저장
-        </button>
-        <button type="button" className="btn btn-ghost" disabled={!canUndo} onClick={onUndo}>
-          되돌리기
-        </button>
-        <button type="button" className="btn btn-line" aria-pressed={codeOpen} onClick={onToggleCode}>
-          전략 코드
-        </button>
-      </div>
+      <PageFloat>
+        <div className="bt-topbar-actions" role="group" aria-label="전략">
+          <button type="button" className="btn" onClick={onNew}>
+            새 전략
+          </button>
+          <button type="button" className="btn" onClick={onMine}>
+            내 전략{count === null ? "" : ` ${count}개`}
+          </button>
+          <button type="button" className="btn" disabled={busy || state === "saved"} onClick={onSave} title="저장 (Ctrl+S)">
+            저장
+          </button>
+          <button type="button" className="btn btn-ghost" disabled={!canUndo} onClick={onUndo}>
+            되돌리기
+          </button>
+          <button type="button" className="btn btn-line" aria-pressed={codeOpen} onClick={onToggleCode}>
+            전략 코드
+          </button>
+        </div>
+      </PageFloat>
     </div>
   );
 }

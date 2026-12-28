@@ -3,7 +3,10 @@ import type { BacktestResult } from "../../../api/generated/BacktestResult";
 import { periodIn, setPeriod, setStart, SPANS, startFor, startIn, TOOLBAR_PERIODS, type Located, type PeriodCode } from "../codeText";
 import { kstToday } from "../minute/limits";
 import type { RunPhase } from "../useBacktestRun";
+import { Select } from "../../menu/Select";
 import { PopoverFrame } from "../../overlay/PopoverFrame";
+import { SlidingPlate } from "../../overlay/PagePlate";
+import { PageFloat } from "../../pages/PageDrop";
 import { Popover } from "../../../ui/Popover";
 import { BADGE_LABEL, RUN_LIMIT_MS } from "../workbench";
 import { koreanDate } from "./wording";
@@ -67,23 +70,18 @@ function SpanPicker({ located, current, today, onSet }: { located: Located | nul
   const custom = (located !== null && pickingFor === located.source) || preset === undefined;
   return (
     <div className="bt-span" role="group" aria-label="기간">
-      <select
-        aria-label="기간 고르기"
+      <Select<string>
+        label="기간 고르기"
+        className="page-select"
         value={custom ? "custom" : preset.label}
+        options={[...SPANS.map(({ label }) => ({ value: label, label })), { value: "custom", label: "직접" }]}
         disabled={!current}
-        onChange={(event) => {
-          const chosen = SPANS.find(({ label }) => label === event.target.value);
+        onChange={(value) => {
+          const chosen = SPANS.find(({ label }) => label === value);
           setPickingFor(chosen === undefined ? (located?.source ?? null) : null);
           if (chosen) onSet(startFor(chosen.years, today));
         }}
-      >
-        {SPANS.map(({ label }) => (
-          <option key={label} value={label}>
-            {label}
-          </option>
-        ))}
-        <option value="custom">직접</option>
-      </select>
+      />
       {custom && <input type="date" className="bt-span-date" aria-label="시작일 직접" value={start ?? ""} max={today} disabled={!current} onChange={(event) => onSet(event.target.value || null)} />}
     </div>
   );
@@ -93,6 +91,7 @@ function PeriodButtons({ located, current, onSet }: { located: Located | null; c
   const active = periodIn(located);
   return (
     <div className="bt-segment" role="group" aria-label="봉 주기">
+      <SlidingPlate />
       {TOOLBAR_PERIODS.map(({ code, label }) => (
         <button key={code} type="button" aria-pressed={active === code} disabled={!current} onClick={() => onSet(code)}>
           {label}
@@ -119,6 +118,7 @@ function Conditions({ phase, result, cached, auto, minute, onAuto }: { phase: st
     <div className="bt-calc-body">
       {!minute && (
         <div className="bt-segment" role="group" aria-label="실행 방식" title="수동이면 Ctrl+Enter나 계산 단추로만 계산합니다">
+          <SlidingPlate />
           <button type="button" aria-pressed={auto} onClick={() => onAuto(true)}>
             자동
           </button>
@@ -188,8 +188,10 @@ export function RunBar({ run, failure, auto, minute, located, current, onEdit, o
           </p>
         ))}
       </div>
-      <PeriodButtons located={located} current={current} onSet={(code) => located && onEdit(setPeriod(located, code))} />
-      <SpanPicker located={located} current={current} today={kstToday(Date.now())} onSet={(start) => located && onEdit(setStart(located, start))} />
+      <PageFloat>
+        <PeriodButtons located={located} current={current} onSet={(code) => located && onEdit(setPeriod(located, code))} />
+        <SpanPicker located={located} current={current} today={kstToday(Date.now())} onSet={(start) => located && onEdit(setStart(located, start))} />
+      </PageFloat>
       <RunPill run={run} auto={auto} minute={minute} onRun={onRun} onCancel={onCancel} />
       <button ref={anchor} type="button" className="btn btn-ghost btn-sm" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((now) => !now)}>
         계산 조건

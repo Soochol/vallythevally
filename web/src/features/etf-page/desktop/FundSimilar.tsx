@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { SlidingPlate } from "../../overlay/PagePlate";
 import { useEtfFund, useEtfSimilar } from "../../../api/etf";
 import type { EtfFundSummary } from "../../../api/generated/EtfFundSummary";
 import type { EtfHolding } from "../../../api/generated/EtfHolding";
@@ -75,6 +76,7 @@ export function FundSimilar({
       {similar.isPending && <Skeleton label="겹치는 ETF를 불러오는 중" shape="row" />}
       <div className="eb-similar">
         <div role="group" aria-label="겹치는 ETF 목록">
+          <SlidingPlate soft />
           {items.map((item) => (
             <button key={item.fund.code} type="button" className="eb-similar-row" data-code={item.fund.code} aria-pressed={item.fund.code === other?.code} onClick={() => onCompare(item.fund.code)}>
               <span className="eb-row-name">{item.fund.name}</span>

@@ -165,6 +165,7 @@ export function EtfDesktop() {
   return (
     <PageFrame
       title="ETF"
+      drop
       freshness={{
         clock: { failed: shownStatus?.refreshFailed === true },
         content: shownStatus === null ? null : <DataDates status={shownStatus} flowDate={figures.flowDate} />,

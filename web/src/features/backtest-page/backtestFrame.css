@@ -277,17 +277,6 @@
   height: var(--ctl-m);
 }
 
-.bt-span select {
-  height: 100%;
-  padding: 0 var(--s1);
-  border: 0;
-  border-radius: var(--r-s);
-  background: var(--surface);
-  color: var(--text);
-  font: inherit;
-  font-size: var(--fs-s);
-}
-
 .bt-span-date:focus-visible {
   box-shadow: var(--ring-focus);
   outline: none;

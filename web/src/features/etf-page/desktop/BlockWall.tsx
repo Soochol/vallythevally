@@ -1,4 +1,5 @@
 import { type CSSProperties, type PointerEvent, type ReactNode, useMemo } from "react";
+import { SlidingPlate } from "../../overlay/PagePlate";
 import { SymbolMark } from "../../list/SymbolMark";
 import { aboutWon, weightText } from "./etfText";
 import { type MarketCaps, moveWon, sideWon } from "./moveAmounts";
@@ -165,6 +166,7 @@ export function BlockWall({
       <WallLegend floating={legendFloats} />
       {layout !== null && (
         <div className="eb-wall" role="group" aria-label="종목마다 담은 ETF와 덜어낸 ETF" style={{ height: layout.height }} onPointerMove={follow} onPointerLeave={leave}>
+          <SlidingPlate soft />
           {layout.columns.map((column) => (
             <Column key={column.stock.code} column={column} words={columnWords(column.stock, column.nameSide, measure, caps)} faded={keptStocks !== null && !keptStocks.has(column.stock.code)} layout={layout} selected={column.stock.code === selectedStock} litFund={litFund} onSelect={onSelectStock} />
           ))}

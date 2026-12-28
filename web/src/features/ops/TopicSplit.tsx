@@ -1,5 +1,6 @@
 import { Fragment, type ReactNode, useState } from "react";
 import { Skeleton } from "../overlay/State";
+import { SlidingPlate } from "../overlay/PagePlate";
 import { Segmented } from "../ui/Segmented";
 import { SplitRow, SplitView } from "./SplitView";
 import { attentionCount, orderTopics, type Topic, type TopicFilter } from "./topics";
@@ -48,6 +49,7 @@ export function TopicSplit<Id extends string>({ topics, ready, notice, children 
               <p className="ops-none">확인할 것이 없습니다</p>
             ) : (
               <ul className="ops-rows">
+                <SlidingPlate as="li" soft />
                 {listed.map((topic) => (
                   <SplitRow
                     key={topic.id}

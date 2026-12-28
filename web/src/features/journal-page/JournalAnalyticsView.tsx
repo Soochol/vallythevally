@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { ownsChartKeyboard } from "../../ui/topLayer";
 import { Badge } from "../ui/Badge";
+import { PageFloat } from "../pages/PageDrop";
 import { Segmented } from "../ui/Segmented";
 import { Switch } from "../ui/Switch";
 import {
@@ -342,93 +343,95 @@ export function JournalAnalyticsView({
   return (
     <div className="jrn-shell" data-testid="journal-analytics-view">
       <header className="jrn-top">
-        <div className="jrn-top-inner">
-          <Segmented
-            label="기간 단위"
-            mode="pressed"
-            size="sm"
-            value={period.type}
-            options={[
-              { value: "day", label: "일" },
-              { value: "week", label: "주" },
-              { value: "month", label: "월" },
-              { value: "year", label: "년" },
-              { value: "all", label: "전체" },
-            ]}
-            onChange={(p) => setPeriodType(p)}
-          />
-          <div className="jrn-step">
-            <button
-              type="button"
-              className="jrn-icon-btn"
-              aria-label="이전 기간"
-              disabled={period.type === "all"}
-              onClick={() => stepPeriod(-1, today)}
-            >
-              ‹
-            </button>
-            <span className="jrn-step-label" data-testid="analytics-period-label">
-              {formatPeriodLabel(period, range)}
-            </span>
-            <button
-              type="button"
-              className="jrn-icon-btn"
-              aria-label="다음 기간"
-              disabled={period.type === "all" || isAtToday}
-              onClick={() => stepPeriod(1, today)}
-            >
-              ›
-            </button>
-            {!isAtToday && (
-              <button type="button" className="jrn-txt-btn" onClick={() => jumpToday(today)}>
-                오늘
+        <PageFloat>
+          <div className="jrn-top-inner" data-private="">
+            <Segmented
+              label="기간 단위"
+              mode="pressed"
+              size="sm"
+              value={period.type}
+              options={[
+                { value: "day", label: "일" },
+                { value: "week", label: "주" },
+                { value: "month", label: "월" },
+                { value: "year", label: "년" },
+                { value: "all", label: "전체" },
+              ]}
+              onChange={(p) => setPeriodType(p)}
+            />
+            <div className="jrn-step">
+              <button
+                type="button"
+                className="jrn-icon-btn"
+                aria-label="이전 기간"
+                disabled={period.type === "all"}
+                onClick={() => stepPeriod(-1, today)}
+              >
+                ‹
+              </button>
+              <span className="jrn-step-label" data-testid="analytics-period-label">
+                {formatPeriodLabel(period, range)}
+              </span>
+              <button
+                type="button"
+                className="jrn-icon-btn"
+                aria-label="다음 기간"
+                disabled={period.type === "all" || isAtToday}
+                onClick={() => stepPeriod(1, today)}
+              >
+                ›
+              </button>
+              {!isAtToday && (
+                <button type="button" className="jrn-txt-btn" onClick={() => jumpToday(today)}>
+                  오늘
+                </button>
+              )}
+            </div>
+            <div className="jrn-tokens" aria-label="적용된 조건">
+              {tokens.map((tk) => (
+                <button key={tk.key} type="button" className="jrn-tok" onClick={() => clearFilter(tk.key)}>
+                  <span>{tk.label}</span>
+                  <span aria-hidden="true">×</span>
+                </button>
+              ))}
+              {tokens.length > 1 && (
+                <button type="button" className="jrn-txt-btn" onClick={() => clearFilter("*")}>
+                  모두 지우기
+                </button>
+              )}
+            </div>
+            <span className="jrn-grow" />
+            {isSyncingHistory && (
+              <span className="jrn-mute jrn-fs-xs" data-testid="analytics-sync-status">
+                {pendingDays > 0 ? `과거 체결 불러오는 중 (${pendingDays}일 남음)` : "체결 불러오는 중…"}
+              </span>
+            )}
+            {fillRequest !== null && <AllFillsButton request={fillRequest} />}
+            {historyError !== null && (
+              <button type="button" className="jrn-txt-btn" data-testid="analytics-retry-history" onClick={onRetryHistory}>
+                {`${historyError} · 다시 시도`}
+              </button>
+            )}
+            {demoMode && (
+              <button type="button" className="jrn-txt-btn" onClick={() => setDemoMode(false)}>
+                예시 데이터 닫기
+              </button>
+            )}
+            <Switch
+              size="sm"
+              checked={afterCost}
+              testId="analytics-cost-switch"
+              className="jrn-cost-switch"
+              label={<span className="text-s text-text-2">{afterCost ? "세후" : "세전"}</span>}
+              onChange={toggleAfterCost}
+            />
+            {tokens.length > 0 && (
+              <button type="button" className="jrn-route-btn jrn-route-primary" onClick={() => void navigate("/journal")}>
+                {counting ? "조건 거래 복기 ↗" : `조건 거래 ${summary.count}건 복기 ↗`}
               </button>
             )}
           </div>
-          <div className="jrn-tokens" aria-label="적용된 조건">
-            {tokens.map((tk) => (
-              <button key={tk.key} type="button" className="jrn-tok" onClick={() => clearFilter(tk.key)}>
-                <span>{tk.label}</span>
-                <span aria-hidden="true">×</span>
-              </button>
-            ))}
-            {tokens.length > 1 && (
-              <button type="button" className="jrn-txt-btn" onClick={() => clearFilter("*")}>
-                모두 지우기
-              </button>
-            )}
-          </div>
-          <span className="jrn-grow" />
-          {isSyncingHistory && (
-            <span className="jrn-mute jrn-fs-xs" data-testid="analytics-sync-status">
-              {pendingDays > 0 ? `과거 체결 불러오는 중 (${pendingDays}일 남음)` : "체결 불러오는 중…"}
-            </span>
-          )}
-          {fillRequest !== null && <AllFillsButton request={fillRequest} />}
-          {historyError !== null && (
-            <button type="button" className="jrn-txt-btn" data-testid="analytics-retry-history" onClick={onRetryHistory}>
-              {`${historyError} · 다시 시도`}
-            </button>
-          )}
-          {demoMode && (
-            <button type="button" className="jrn-txt-btn" onClick={() => setDemoMode(false)}>
-              예시 데이터 닫기
-            </button>
-          )}
-          <Switch
-            size="sm"
-            checked={afterCost}
-            testId="analytics-cost-switch"
-            className="jrn-cost-switch"
-            label={<span className="text-s text-text-2">{afterCost ? "세후" : "세전"}</span>}
-            onChange={toggleAfterCost}
-          />
-          {tokens.length > 0 && (
-            <button type="button" className="jrn-route-btn jrn-route-primary" onClick={() => void navigate("/journal")}>
-              {counting ? "조건 거래 복기 ↗" : `조건 거래 ${summary.count}건 복기 ↗`}
-            </button>
-          )}
-        </div>
+        </PageFloat>
       </header>
 
       {historyGap !== null ? (

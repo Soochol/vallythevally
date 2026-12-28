@@ -98,7 +98,7 @@ export function JournalPage() {
       return <PhoneJournalNoKey />;
     }
     return (
-      <PageFrame title={pageTitle} fullWidth>
+      <PageFrame title={pageTitle} fullWidth drop>
         <div className="jrn-root" data-testid="journal-page">
           <PublicNoKeyNotice />
         </div>
@@ -440,7 +440,7 @@ function JournalContent({ isAnalytics, publicMode, desktop }: ContentProps) {
   }
 
   return (
-    <PageFrame title="매매 복기" titleAside={<JournalTabs analytics={isAnalytics} />} fullWidth>
+    <PageFrame title="매매 복기" titleAside={<JournalTabs analytics={isAnalytics} />} fullWidth drop>
       <div className="jrn-root" data-private="" data-testid="journal-page">
         {pastCut !== null && <PastUnavailableNotice before={pastCut.before} />}
         {todayOnly ? (

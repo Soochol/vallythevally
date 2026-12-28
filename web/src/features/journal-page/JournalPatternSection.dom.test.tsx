@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { EntryContext } from "../../api/generated/EntryContext";
-import { resetDomAfterEach } from "../../test/domSetup";
+import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { buildRoundTrips } from "./journalEngine";
 import { buildPatternReadings, classifyEntry, patternIndexOf } from "./journalPatternModel";
 import { JournalEntryCard } from "./JournalEntryCard";
@@ -21,6 +21,11 @@ const TRADES = buildRoundTrips([
     ],
   },
 ]);
+
+function pickCondition(axis: string, condition: string) {
+  fireEvent.click(screen.getByRole("combobox", { name: axis }));
+  fireEvent.click(screen.getByRole("menuitemradio", { name: condition }));
+}
 
 function contextOf(orderNo: string, code: string, price: number, market: "kospi" | "kosdaq"): EntryContext {
   return {
@@ -46,6 +51,7 @@ function data(status: JournalPatternData["status"]): JournalPatternData {
 }
 
 beforeEach(() => {
+    installDomShims();
   useJournalStore.setState({ filters: EMPTY_FILTERS, afterCost: true, notes: {} });
 });
 
@@ -73,8 +79,8 @@ describe("JournalPatternSection", () => {
 
   it("두 조건 겹쳐 보기의 칸을 누르면 두 구간을 함께 걸고, 고른 조건이 겹치면 서로 바꾼다", () => {
     render(<JournalPatternSection periodTrades={TRADES} pattern={data("ready")} filteredListCount={2} onScrollTop={vi.fn()} />);
-    fireEvent.change(screen.getByTestId("journal-pattern-cross-rows"), { target: { value: "board" } });
-    fireEvent.change(screen.getByTestId("journal-pattern-cross-cols"), { target: { value: "cap" } });
+    pickCondition("세로 조건", "시장 구분");
+    pickCondition("가로 조건", "시가총액");
     expect(screen.getByTestId("journal-pattern-cross-measured").textContent).toContain("함께 측정된 2매매");
     expect(screen.getByTestId("journal-pattern-cross-0-0").tagName).toBe("TD");
     fireEvent.click(screen.getByTestId("journal-pattern-cross-1-1"));
@@ -82,8 +88,8 @@ describe("JournalPatternSection", () => {
     expect(screen.getByTestId("journal-pattern-hint").textContent).toContain("시장 구분 코스닥 × 시가총액 중대형 1~10조 · 1매매");
     expect(screen.getByTestId("journal-pattern-cross-1-1").getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByTestId("journal-pattern-cross-0-1").textContent).toContain("1건");
-    fireEvent.change(screen.getByTestId("journal-pattern-cross-rows"), { target: { value: "cap" } });
-    expect((screen.getByTestId("journal-pattern-cross-cols") as HTMLSelectElement).value).toBe("board");
+    pickCondition("세로 조건", "시가총액");
+    expect(screen.getByRole("combobox", { name: "가로 조건" }).getAttribute("data-value")).toBe("board");
     const pressed = screen.getByTestId("journal-pattern-cross-1-1");
     expect(pressed.getAttribute("aria-pressed")).toBe("true");
     fireEvent.click(pressed);

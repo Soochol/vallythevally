@@ -11,29 +11,27 @@ import {
 import { PATTERN_MIN_TRADES, buildCrossConclusion, type PatternCross } from "./journalPatternModel";
 import { formatWhereWon, formatWinRate } from "./journalWhereModel";
 import { ConclusionText } from "./ConclusionText";
+import { Select } from "../menu/Select";
 import { TableHead } from "../ui/ColHead";
 
 function ConditionPicker({ label, value, numbered, onPick }: { readonly numbered: boolean; readonly label: string; readonly value: PatternConditionId; readonly onPick: (id: PatternConditionId) => void }) {
   return (
-    <label>
+    <span className="jrn-pt-mx-axis" data-testid={`journal-pattern-cross-${label === "세로" ? "rows" : "cols"}`}>
       {label}
-      <select
+      <Select
+        label={`${label} 조건`}
+        className="page-select"
         value={value}
-        aria-label={`${label} 조건`}
-        data-testid={`journal-pattern-cross-${label === "세로" ? "rows" : "cols"}`}
-        onChange={(e) => onPick(e.target.value as PatternConditionId)}
-      >
-        {PATTERN_AXES.map((axis) => (
-          <optgroup key={axis.id} label={numbered ? `${PATTERN_AXIS_NUMBERS[axis.id]} ${axis.name}` : axis.name}>
-            {PATTERN_CONDITIONS.filter((condition) => condition.axis === axis.id).map((condition) => (
-              <option key={condition.id} value={condition.id}>
-                {condition.name}
-              </option>
-            ))}
-          </optgroup>
-        ))}
-      </select>
-    </label>
+        options={PATTERN_AXES.flatMap((axis) =>
+          PATTERN_CONDITIONS.filter((condition) => condition.axis === axis.id).map((condition) => ({
+            value: condition.id,
+            label: condition.name,
+            group: numbered ? `${PATTERN_AXIS_NUMBERS[axis.id]} ${axis.name}` : axis.name,
+          })),
+        )}
+        onChange={onPick}
+      />
+    </span>
   );
 }
 

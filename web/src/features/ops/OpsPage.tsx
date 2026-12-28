@@ -15,6 +15,7 @@ import { collectorTopics } from "./collectorTopics";
 import { StatusTab } from "./StatusTab";
 import { statusTopics } from "./statusTopics";
 import { attentionCount } from "./topics";
+import { PageDrop, PageFloat } from "../pages/PageDrop";
 import "../pages/pageFrame.css";
 import "./opsPage.css";
 
@@ -62,50 +63,54 @@ export function OpsPage() {
   const updatedIso = generatedAt === null ? null : receivedAtIso(generatedAt);
 
   return (
-    <div className="page-frame ops-page">
-      <header className="page-frame-bar ops-head">
-        {desktop && <h1 className="page-frame-title">운영</h1>}
-        <Tabs
-          label="운영 탭"
-          idPrefix={idPrefix}
-          items={items}
-          value={tab}
-          onChange={(next) => {
-            if (isOpsTabId(next)) setTab(next);
-          }}
-          className="ops-tabs"
-        />
-        {generatedAt !== null && (
-          <span className="ops-updated">
-            {updatedIso === null ? (
-              <span className="num">{receivedAtText(generatedAt)}</span>
-            ) : (
-              <time className="num" dateTime={updatedIso}>{formatKstClockSeconds(generatedAt)}</time>
-            )}{" "}
-            갱신
-          </span>
-        )}
-      </header>
+    <div className="page-frame ops-page" data-page-drop="">
+      <PageDrop>
+        <header className="page-frame-bar ops-head">
+          {desktop && <h1 className="page-frame-title">운영</h1>}
+          <PageFloat>
+            <Tabs
+              label="운영 탭"
+              idPrefix={idPrefix}
+              items={items}
+              value={tab}
+              onChange={(next) => {
+                if (isOpsTabId(next)) setTab(next);
+              }}
+              className="ops-tabs"
+            />
+          </PageFloat>
+          {generatedAt !== null && (
+            <span className="ops-updated">
+              {updatedIso === null ? (
+                <span className="num">{receivedAtText(generatedAt)}</span>
+              ) : (
+                <time className="num" dateTime={updatedIso}>{formatKstClockSeconds(generatedAt)}</time>
+              )}{" "}
+              갱신
+            </span>
+          )}
+        </header>
 
-      <div role="tabpanel" id={panelDomId(idPrefix, tab)} aria-labelledby={tabDomId(idPrefix, tab)} className="page-frame-body ops-panel">
-        {tab === "status" ? (
-          <StatusTab statusQuery={statusQuery} settingsQuery={settingsQuery} />
-        ) : tab === "collector" ? (
-          <CollectorTab status={collectorStatus} coverage={coverage} disk={disk} />
-        ) : tab === "broadcast" ? (
-          <Suspense fallback={<Skeleton label="공지·메시지를 불러오는 중" shape="card" rows={3} />}>
-            <LazyBroadcastTab />
-          </Suspense>
-        ) : tab === "moderation" ? (
-          <Suspense fallback={<Skeleton label="신고·제재를 불러오는 중" shape="card" rows={3} />}>
-            <LazyModerationTab />
-          </Suspense>
-        ) : (
-          <Suspense fallback={<Skeleton label="요청사항을 불러오는 중" shape="card" rows={3} />}>
-            <LazyRequestsTab />
-          </Suspense>
-        )}
-      </div>
+        <div role="tabpanel" id={panelDomId(idPrefix, tab)} aria-labelledby={tabDomId(idPrefix, tab)} className="page-frame-body ops-panel">
+          {tab === "status" ? (
+            <StatusTab statusQuery={statusQuery} settingsQuery={settingsQuery} />
+          ) : tab === "collector" ? (
+            <CollectorTab status={collectorStatus} coverage={coverage} disk={disk} />
+          ) : tab === "broadcast" ? (
+            <Suspense fallback={<Skeleton label="공지·메시지를 불러오는 중" shape="card" rows={3} />}>
+              <LazyBroadcastTab />
+            </Suspense>
+          ) : tab === "moderation" ? (
+            <Suspense fallback={<Skeleton label="신고·제재를 불러오는 중" shape="card" rows={3} />}>
+              <LazyModerationTab />
+            </Suspense>
+          ) : (
+            <Suspense fallback={<Skeleton label="요청사항을 불러오는 중" shape="card" rows={3} />}>
+              <LazyRequestsTab />
+            </Suspense>
+          )}
+        </div>
+      </PageDrop>
     </div>
   );
 }

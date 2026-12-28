@@ -63,11 +63,11 @@ test("운영자는 레일에서 운영 페이지를 열어 다섯 탭을 왼쪽 
   await expect(main.locator(".ops-updated")).toHaveText("09:30:12 갱신");
   await expect(main.getByRole("tablist", { name: "운영 탭" }).getByRole("tab")).toHaveText(["상태1", "시세 수신1", "공지·메시지", "신고·제재", "요청사항"]);
 
-  const titleBox = (await title.boundingBox())!;
+  const mainBox = (await main.boundingBox())!;
   for (const name of ["상태", "요청사항"]) {
     const box = (await tab(page, name).boundingBox())!;
-    expect(box.y).toBeLessThan(titleBox.y + titleBox.height);
-    expect(box.y + box.height).toBeGreaterThan(titleBox.y);
+    expect(box.y).toBeGreaterThan(mainBox.y + mainBox.height - 80);
+    expect(box.y + box.height).toBeLessThan(mainBox.y + mainBox.height);
   }
 
   await expect(topicTitles(page)).toHaveText(["자료 시각", "접속과 거절", "공개와 가입", "실시간 허브", "읽기", "AI 보조", "로그인 메일"]);
