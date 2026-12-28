@@ -484,6 +484,30 @@ pub(super) fn apply_custom_daily(
     eligible.iter().any(|&b| b)
 }
 
+pub(super) fn apply_custom_market_days(
+    custom: &CustomLine,
+    series: &StockSeries,
+    padding: usize,
+    stock_cells: &[u32],
+    eligible: &mut [bool],
+    matched: &mut [u32],
+) -> bool {
+    let recent_bars = usize::try_from(custom.recent_bars).unwrap_or(usize::MAX);
+    let column = custom.judge.column(series.bars());
+    for ((slot, matched), &cell) in eligible.iter_mut().zip(matched).zip(stock_cells) {
+        if !*slot {
+            continue;
+        }
+        let at = padding + cell as usize;
+        let first = at.saturating_sub(recent_bars.saturating_sub(1)).max(padding);
+        match (first..=at).rev().find(|&position| column[position]) {
+            Some(position) => *matched = (position - padding) as u32,
+            None => *slot = false,
+        }
+    }
+    eligible.iter().any(|&b| b)
+}
+
 pub(super) fn apply_custom_higher(
     custom: &CustomLine,
     series: &PeriodSeries<'_>,

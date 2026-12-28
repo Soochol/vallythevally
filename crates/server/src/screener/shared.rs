@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -208,6 +209,19 @@ impl ScreenKeys {
     }
 }
 
+fn judged(condition: &Condition) -> Cow<'_, Condition> {
+    match condition {
+        Condition::CustomIndicator { copied_from: Some(_), .. } => {
+            let mut without_original = condition.clone();
+            if let Condition::CustomIndicator { copied_from, .. } = &mut without_original {
+                *copied_from = None;
+            }
+            Cow::Owned(without_original)
+        }
+        _ => Cow::Borrowed(condition),
+    }
+}
+
 fn format_screen_key(conditions: &[&Condition], screen: &Screen) -> String {
     fn json<T: serde::Serialize>(value: &T) -> String {
         serde_json::to_string(value).expect("조건식 값은 JSON이 된다")
@@ -218,6 +232,7 @@ fn format_screen_key(conditions: &[&Condition], screen: &Screen) -> String {
         texts.dedup();
         texts.join(",")
     }
+    let conditions: Vec<Cow<'_, Condition>> = conditions.iter().map(|&condition| judged(condition)).collect();
     format!("{}|{}|{}|{}", json(&conditions), unordered(&screen.markets), unordered(&screen.exclude), json(&screen.minute_bars))
 }
 
@@ -440,7 +455,7 @@ mod tests {
     use domain::KstDate;
 
     use super::*;
-    use crate::api::{BarField, Bound, MinuteBarMode, RecentBars, ScreenPeriod};
+    use crate::api::{BarField, Bound, IndicatorOutput, IndicatorOutputKind, IndicatorTest, MinuteBarMode, RecentBars, ScreenPeriod};
     use crate::shared_data::MicroLiveVersion;
 
     fn sample_version(snap_as_of: i64, micro_ms: Option<i64>) -> DataVersion {
@@ -481,6 +496,31 @@ mod tests {
         assert!(lru.entries.iter().any(|e| e.key == k_a2));
         assert!(lru.entries.iter().any(|e| e.key == k_c));
         assert!(!lru.entries.iter().any(|e| e.key == k_b));
+    }
+
+    #[test]
+    fn a_copy_shares_the_result_of_the_same_screen_without_its_original() {
+        let original = Condition::NewHigh { period: ScreenPeriod::Day, recent_bars: RecentBars::try_from(1).unwrap(), field: BarField::Close, n: 20 };
+        let custom = |copied_from: Option<Box<Condition>>| Screen {
+            id: "a".into(),
+            name: "a".into(),
+            markets: vec![],
+            exclude: vec![],
+            minute_bars: MinuteBarMode::Confirmed,
+            or_with_previous: vec![],
+            conditions: vec![Condition::CustomIndicator {
+                period: ScreenPeriod::Day,
+                recent_bars: RecentBars::try_from(1).unwrap(),
+                indicator_id: "copy".into(),
+                output: IndicatorOutput { from: IndicatorOutputKind::Variable, name: "신고가".into() },
+                test: IndicatorTest::Holds,
+                params: Default::default(),
+                copied_from,
+            }],
+        };
+        let (with_original, without) = (screen_keys(&custom(Some(Box::new(original)))), screen_keys(&custom(None)));
+        assert_eq!(with_original.full, without.full);
+        assert_eq!(with_original.bar, without.bar);
     }
 
     #[test]

@@ -13,7 +13,7 @@ use crate::shared_data::MicroLiveRow;
 
 use super::write::{list_daily_micro_parquet_files, load_daily_micro_files};
 use super::{
-    DailyMicroProgramRow, DayBar, LISTING_LOST, ListedMeta, MicroSums, RecentCloses, RecentDatedCloses, RefetchSummary, RefetchTarget, Store,
+    DailyMicroProgramRow, DayBar, LISTING_LOST, ListedMeta, MicroFiles, MicroSums, RecentCloses, RecentDatedCloses, RefetchSummary, RefetchTarget, Store,
     StoreError, Summary, Tail, UNCONFIRMED_ON, date_from_yyyymmdd, date_of, date_value, exclusion_mask, load_mismatches, market_of, price_of,
     stock_code, yyyymmdd,
 };
@@ -283,13 +283,6 @@ impl Store {
         }
         let as_of_date = yyyymmdd(as_of);
         let conn = self.read_conn()?;
-        let (ignored_db_dates, changed_parquets) = if self.read_only
-            && let Some(dir) = shared_dir
-        {
-            diff_read_only_daily_micro(&conn, dir)?
-        } else {
-            (HashSet::new(), HashMap::new())
-        };
         let mut trading_days = {
             let mut cal_stmt = conn.prepare(
                 "SELECT day FROM (
@@ -307,35 +300,29 @@ impl Store {
             trading_days.insert(0, as_of);
             trading_days.truncate(max_days);
         }
-        let exclude_clause = if ignored_db_dates.is_empty() {
-            String::new()
-        } else {
-            let mut sorted: Vec<i32> = ignored_db_dates.iter().copied().collect();
-            sorted.sort_unstable();
-            let list: Vec<String> = sorted.into_iter().map(|date| date.to_string()).collect();
-            format!(" AND date NOT IN ({})", list.join(","))
+        let mut by_days = HashMap::with_capacity(days_list.len());
+        let mut window_starts: Vec<(u32, i32)> = Vec::with_capacity(days_list.len());
+        for &days in days_list {
+            if by_days.insert(days, HashMap::new()).is_some() {
+                continue;
+            }
+            if let Some(&start_day) = (days as usize).checked_sub(1).and_then(|idx| trading_days.get(idx).or_else(|| trading_days.last())) {
+                window_starts.push((days, yyyymmdd(start_day)));
+            }
+        }
+        let Some(min_start) = window_starts.iter().map(|&(_, start)| start).min() else {
+            return Ok(by_days);
         };
+        let overlay = self.micro_overlay(&conn, min_start, as_of_date, live_today, shared_dir)?;
         let query_sql = format!(
             "SELECT symbol, COALESCE(CAST(sum(program_net_won) AS BIGINT), 0), COALESCE(CAST(sum(whale_net_won) AS BIGINT), 0), COALESCE(CAST(sum(vi_count) AS BIGINT), 0)
              FROM daily_micro
-             WHERE date >= ? AND date <= ?{exclude_clause}
-             GROUP BY symbol"
+             WHERE date >= ? AND date <= ?{}
+             GROUP BY symbol",
+            not_on(&overlay.skipped)
         );
         let mut stmt = conn.prepare(&query_sql)?;
-        let mut by_days = HashMap::with_capacity(days_list.len());
-        let mut window_starts: Vec<(u32, i32)> = Vec::with_capacity(days_list.len());
-        let mut min_start_date: Option<i32> = None;
-        for &days in days_list {
-            if by_days.contains_key(&days) {
-                continue;
-            }
-            let Some(&start_day) = (days as usize).checked_sub(1).and_then(|idx| trading_days.get(idx).or_else(|| trading_days.last())) else {
-                by_days.insert(days, HashMap::new());
-                continue;
-            };
-            let start_date = yyyymmdd(start_day);
-            window_starts.push((days, start_date));
-            min_start_date = Some(min_start_date.map_or(start_date, |current| current.min(start_date)));
+        for (days, start_date) in window_starts {
             let rows = stmt.query_map(params![start_date, as_of_date], |row| {
                 Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?, row.get::<_, i64>(2)?, row.get::<_, i64>(3)?))
             })?;
@@ -343,54 +330,100 @@ impl Store {
             for row in rows {
                 let (symbol, program_net_won, whale_net_won, vi_count) = row?;
                 if let Ok(code) = StockCode::parse(&symbol) {
-                    sums.insert(
-                        code,
-                        MicroSums {
-                            program_net_won: i128::from(program_net_won),
-                            whale_net_won: i128::from(whale_net_won),
-                            vi_count: vi_count.clamp(0, i64::from(u32::MAX)) as u32,
-                        },
-                    );
+                    sums.insert(code, micro_sums(program_net_won, whale_net_won, vi_count));
+                }
+            }
+            for (_, added) in overlay.added.iter().filter(|&&(date, _)| date >= start_date) {
+                for (code, row) in added {
+                    let entry = sums.entry(*code).or_insert(MicroSums {
+                        program_net_won: 0,
+                        whale_net_won: 0,
+                        vi_count: 0,
+                    });
+                    entry.program_net_won += row.program_net_won;
+                    entry.whale_net_won += row.whale_net_won;
+                    entry.vi_count = entry.vi_count.saturating_add(row.vi_count);
                 }
             }
             by_days.insert(days, sums);
         }
-        let mut overlay_has_as_of = false;
-        if let Some(min_start) = min_start_date
-            && !changed_parquets.is_empty()
+        Ok(by_days)
+    }
+
+    pub(in crate::screener) fn micro_refresh(
+        &self,
+        held: &MicroFiles,
+        as_of: KstDate,
+        live_today: Option<&HashMap<StockCode, MicroLiveRow>>,
+        shared_dir: Option<&Path>,
+    ) -> Result<MicroRefresh, StoreError> {
+        let as_of_date = yyyymmdd(as_of);
+        let conn = self.read_conn()?;
+        let overlay = self.micro_overlay(&conn, 0, as_of_date, live_today, shared_dir)?;
+        let stored_files = load_daily_micro_files(&conn)?;
+        let changed: Vec<i32> = stored_files.iter().filter(|&(date, file)| *date <= as_of_date && !overlay.skipped.contains(date) && held.get(date) != Some(file)).map(|(&date, _)| date).collect();
+        let gone = held.keys().copied().filter(|date| !stored_files.contains_key(date));
+        let outdated = gone.chain(overlay.skipped.iter().copied()).chain(changed.iter().copied()).map(date_from_yyyymmdd).collect::<Result<HashSet<_>, _>>()?;
+        let mut rows = if changed.is_empty() { Vec::new() } else { Self::micro_rows_on(&conn, &changed)? };
+        for (date, added) in overlay.added {
+            let day = date_from_yyyymmdd(date)?;
+            rows.extend(added.into_iter().map(|(code, sums)| (day, code, sums)));
+        }
+        Ok(MicroRefresh { outdated, rows })
+    }
+
+    fn micro_rows_on(conn: &Connection, dates: &[i32]) -> Result<Vec<(KstDate, StockCode, MicroSums)>, StoreError> {
+        let mut stmt = conn.prepare(&format!(
+            "SELECT date, symbol, COALESCE(CAST(program_net_won AS BIGINT), 0), COALESCE(CAST(whale_net_won AS BIGINT), 0), COALESCE(CAST(vi_count AS BIGINT), 0)
+             FROM daily_micro
+             WHERE date IN ({})",
+            date_list(dates.iter())
+        ))?;
+        let stored = stmt.query_map([], |row| {
+            Ok((row.get::<_, i32>(0)?, row.get::<_, String>(1)?, row.get::<_, i64>(2)?, row.get::<_, i64>(3)?, row.get::<_, i64>(4)?))
+        })?;
+        let mut rows = Vec::new();
+        for row in stored {
+            let (date, symbol, program_net_won, whale_net_won, vi_count) = row?;
+            if let Ok(code) = StockCode::parse(&symbol) {
+                rows.push((date_from_yyyymmdd(date)?, code, micro_sums(program_net_won, whale_net_won, vi_count)));
+            }
+        }
+        Ok(rows)
+    }
+
+    fn micro_overlay(
+        &self,
+        conn: &Connection,
+        from_date: i32,
+        as_of_date: i32,
+        live_today: Option<&HashMap<StockCode, MicroLiveRow>>,
+        shared_dir: Option<&Path>,
+    ) -> Result<MicroOverlay, StoreError> {
+        let (ignored_db_dates, changed_parquets) = if self.read_only
+            && let Some(dir) = shared_dir
         {
-            let mut parquet_dates: Vec<(i32, &PathBuf)> = changed_parquets
-                .iter()
-                .filter_map(|(date, path)| (*date >= min_start && *date <= as_of_date).then_some((*date, path)))
-                .collect();
-            parquet_dates.sort_unstable_by_key(|(date, _)| *date);
-            for (date, path) in parquet_dates {
-                match read_parquet_micro_sums(&conn, path) {
-                    Ok(rows) => {
-                        if date == as_of_date && !rows.is_empty() {
-                            overlay_has_as_of = true;
-                        }
-                        for &(days, start_date) in &window_starts {
-                            if date < start_date || date > as_of_date {
-                                continue;
-                            }
-                            if let Some(sums) = by_days.get_mut(&days) {
-                                for (code, row) in &rows {
-                                    let entry = sums.entry(*code).or_insert(MicroSums {
-                                        program_net_won: 0,
-                                        whale_net_won: 0,
-                                        vi_count: 0,
-                                    });
-                                    entry.program_net_won += row.program_net_won;
-                                    entry.whale_net_won += row.whale_net_won;
-                                    entry.vi_count = entry.vi_count.saturating_add(row.vi_count);
-                                }
-                            }
-                        }
+            diff_read_only_daily_micro(conn, dir)?
+        } else {
+            (HashSet::new(), HashMap::new())
+        };
+        let mut added = Vec::new();
+        let mut overlay_has_as_of = false;
+        let mut parquet_dates: Vec<(i32, &PathBuf)> = changed_parquets
+            .iter()
+            .filter_map(|(date, path)| (*date >= from_date && *date <= as_of_date).then_some((*date, path)))
+            .collect();
+        parquet_dates.sort_unstable_by_key(|(date, _)| *date);
+        for (date, path) in parquet_dates {
+            match read_parquet_micro_sums(conn, path) {
+                Ok(rows) => {
+                    if date == as_of_date && !rows.is_empty() {
+                        overlay_has_as_of = true;
                     }
-                    Err(error) => {
-                        tracing::warn!(date, path = %path.display(), %error, "손상된 일별 미시 parquet 파일을 건너뜁니다");
-                    }
+                    added.push((date, rows));
+                }
+                Err(error) => {
+                    tracing::warn!(date, path = %path.display(), %error, "손상된 일별 미시 parquet 파일을 건너뜁니다");
                 }
             }
         }
@@ -399,26 +432,16 @@ impl Store {
         {
             let db_has_as_of = !ignored_db_dates.contains(&as_of_date)
                 && conn.query_row("SELECT EXISTS(SELECT 1 FROM daily_micro WHERE date = ?)", params![as_of_date], |row| row.get::<_, bool>(0))?;
-            let has_finalized = db_has_as_of || overlay_has_as_of;
-            if !has_finalized {
-                for (&days, sums) in &mut by_days {
-                    if days == 0 {
-                        continue;
-                    }
-                    for (&code, live) in live_rows {
-                        let entry = sums.entry(code).or_insert(MicroSums {
-                            program_net_won: 0,
-                            whale_net_won: 0,
-                            vi_count: 0,
-                        });
-                        entry.program_net_won += i128::from(live.program_net_won);
-                        entry.whale_net_won += i128::from(live.whale_net_won);
-                        entry.vi_count = entry.vi_count.saturating_add(live.vi_count);
-                    }
-                }
+            if !db_has_as_of && !overlay_has_as_of {
+                let live = live_rows.iter().map(|(&code, live)| (code, MicroSums {
+                    program_net_won: i128::from(live.program_net_won),
+                    whale_net_won: i128::from(live.whale_net_won),
+                    vi_count: live.vi_count,
+                }));
+                added.push((as_of_date, live.collect()));
             }
         }
-        Ok(by_days)
+        Ok(MicroOverlay { skipped: ignored_db_dates, added })
     }
 
     pub fn daily_micro_program_series(
@@ -543,6 +566,34 @@ fn query_recent_dated_window(
     }
 }
 
+struct MicroOverlay {
+    skipped: HashSet<i32>,
+    added: Vec<(i32, HashMap<StockCode, MicroSums>)>,
+}
+
+pub(in crate::screener) struct MicroRefresh {
+    pub(in crate::screener) outdated: HashSet<KstDate>,
+    pub(in crate::screener) rows: Vec<(KstDate, StockCode, MicroSums)>,
+}
+
+fn date_list<'a>(dates: impl Iterator<Item = &'a i32>) -> String {
+    let mut sorted: Vec<i32> = dates.copied().collect();
+    sorted.sort_unstable();
+    sorted.into_iter().map(|date| date.to_string()).collect::<Vec<_>>().join(",")
+}
+
+fn not_on(dates: &HashSet<i32>) -> String {
+    if dates.is_empty() { String::new() } else { format!(" AND date NOT IN ({})", date_list(dates.iter())) }
+}
+
+fn micro_sums(program_net_won: i64, whale_net_won: i64, vi_count: i64) -> MicroSums {
+    MicroSums {
+        program_net_won: i128::from(program_net_won),
+        whale_net_won: i128::from(whale_net_won),
+        vi_count: vi_count.clamp(0, i64::from(u32::MAX)) as u32,
+    }
+}
+
 fn diff_read_only_daily_micro(conn: &Connection, shared_dir: &Path) -> Result<(HashSet<i32>, HashMap<i32, PathBuf>), StoreError> {
     let files = list_daily_micro_parquet_files(shared_dir)?;
     let existing = load_daily_micro_files(conn)?;
@@ -571,14 +622,7 @@ fn read_parquet_micro_sums(conn: &Connection, path: &Path) -> Result<HashMap<Sto
     for row in rows {
         let (symbol, program_net_won, whale_net_won, vi_count) = row?;
         if let Ok(code) = StockCode::parse(&symbol) {
-            sums.insert(
-                code,
-                MicroSums {
-                    program_net_won: i128::from(program_net_won),
-                    whale_net_won: i128::from(whale_net_won),
-                    vi_count: vi_count.clamp(0, i64::from(u32::MAX)) as u32,
-                },
-            );
+            sums.insert(code, micro_sums(program_net_won, whale_net_won, vi_count));
         }
     }
     Ok(sums)

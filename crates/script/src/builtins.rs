@@ -478,6 +478,10 @@ impl Builtin {
         }
     }
 
+    pub fn reads_bars(self) -> bool {
+        !SIGNATURES.iter().filter(|signature| signature.builtin == self).any(|signature| signature.params.iter().any(|param| matches!(param.kind, ArgKind::Series | ArgKind::Condition)))
+    }
+
     pub fn is_cross_sectional(self) -> bool {
         matches!(self, Builtin::RankTop | Builtin::RankPct)
     }

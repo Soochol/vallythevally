@@ -1,3 +1,4 @@
+import type { Condition } from "../../api/generated/Condition";
 import type { WindowId } from "../../layout/kinds";
 import { useConditionLink } from "../../stores/conditionLink";
 import { useCustomIndicators } from "../../stores/customIndicators";
@@ -9,28 +10,39 @@ import { openIndicatorCode } from "./indicatorCodeLink";
 
 export const LOGIN_FOR_CODE = "로그인하면 코드로 조건을 만들 수 있습니다";
 
-export interface ConditionCode {
+export interface LineCode {
   readonly openedLine: number | null;
   readonly pending: boolean;
   open(indicatorId: string, line: number, reveal?: ScriptSpan): void;
   openBlank(): void;
+  openBase(line: number, number: number, condition: Condition, name: string): void;
+  readonly copiedLine: number | null;
+  settled(): void;
   create(): void;
   readonly resume: (() => void) | null;
 }
 
-export function useConditionCode(window: WindowId | null, screen: string): ConditionCode | undefined {
+export function useConditionCode(window: WindowId | null, screen: string): LineCode | undefined {
   const link = useConditionLink((s) => (s.link?.window === window && s.link.screen === screen ? s.link : null));
   const shelved = useConditionLink((s) => (s.shelved?.window === window && s.shelved.screen === screen ? s.shelved : null));
   const kept = useCustomIndicators((s) => s.entries.some((entry) => entry.id === shelved?.indicatorId));
   const visitor = useIsVisitor();
+  const flashed = useConditionLink((s) => (s.flash?.window === window && s.flash.screen === screen ? s.flash.line : null));
   if (window === null) return undefined;
   const openLinked = (indicatorId: string | null, linked: string, line: number | null, reveal?: ScriptSpan) =>
     openIndicatorCode({ indicatorId, window, reveal, link: { window, screen, indicatorId: linked, line, created: line === null } });
   return {
     openedLine: link?.line ?? null,
     pending: link !== null && link.line === null,
+    copiedLine: flashed,
+    settled: () => useConditionLink.setState({ flash: null }),
     open: (indicatorId, line, reveal) => openLinked(indicatorId, indicatorId, line, reveal),
     openBlank: () => openIndicatorCode({ indicatorId: null, window }),
+    openBase: (line, number, condition, name) => {
+      if (link?.base && link.base.phase !== "made" && link.line === line) return;
+      const indicatorId = crypto.randomUUID();
+      openIndicatorCode({ indicatorId: null, window, base: { condition, name }, link: { window, screen, indicatorId, line, created: false, base: { condition, number, phase: "untouched" } } });
+    },
     create: () => {
       if (visitor) {
         openLoginPrompt();

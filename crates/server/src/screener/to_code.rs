@@ -1,4 +1,5 @@
 use super::period::{is_minute, period_name};
+use super::writing::{Setting, Span, Writing};
 use crate::api::{BarField, Bound, BollingerBand, BollingerTest, Condition, Direction, Extreme, IchimokuTest, MacdTest, MaOrder, PriceCompareBar, PriceCompareTest, PriceField, RsiTest, Screen, ScreenPeriod, ScreenRankBy, Side, StochasticTest, SurgeField};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -8,11 +9,7 @@ pub struct Converted {
     pub conditions: usize,
 }
 
-fn number(value: f64) -> String {
-    if value.fract() == 0.0 && value.abs() < 1e15 { format!("{}", value as i64) } else { format!("{value}") }
-}
-
-fn bar_field(field: BarField) -> &'static str {
+pub(super) fn bar_field(field: BarField) -> &'static str {
     match field {
         BarField::Open => "open",
         BarField::High => "high",
@@ -32,23 +29,44 @@ fn price_field(field: PriceField) -> &'static str {
     }
 }
 
-const EXACT_PERCENT_DIGITS: usize = 8;
+const BARS: Span = Span(1.0, 5000.0);
+const LEVEL: Span = Span(0.0, 100.0);
+const CHANGE_PERCENT: Span = Span(-100.0, 1000.0);
+const GAP_PERCENT: Span = Span(0.0, 100.0);
+const VOLUME_PERCENT: Span = Span(0.0, 10_000.0);
+const TIMES: Span = Span(0.0, 100.0);
+const BAND_WIDTH: Span = Span(0.0, 10.0);
+const COLLECTED_DAYS: Span = Span(1.0, 60.0);
+const MILLIONS: Span = Span(-10_000_000.0, 10_000_000.0);
+const VI_TIMES: Span = Span(1.0, 1000.0);
+const MILLION_DECIMALS: usize = 6;
 
-fn price_compare(left: PriceField, bar: PriceCompareBar, right: PriceField, test: PriceCompareTest) -> Result<String, String> {
+fn value_span(field: BarField) -> Span {
+    match field {
+        BarField::Open | BarField::High | BarField::Low | BarField::Close => Span(0.0, 10_000_000.0),
+        BarField::Volume => Span(0.0, 10_000_000_000.0),
+        BarField::TradedValue => Span(0.0, 100_000_000_000_000.0),
+    }
+}
+
+fn ratio(w: &mut Writing, condition: &Condition, left: &str, unit: u32, op: &str, setting: Setting<'_>, right: &str) -> Result<String, String> {
+    w.ratio(left, unit, op, setting, right)
+        .ok_or_else(|| format!("{} 조건은 값의 숫자가 8자리를 넘어 코드로 옮길 수 없습니다", kind_name(condition)))
+}
+
+fn price_compare(w: &mut Writing, condition: &Condition, left: PriceField, bar: PriceCompareBar, right: PriceField, test: PriceCompareTest) -> Result<String, String> {
     let left = price_field(left);
     let right = match bar {
         PriceCompareBar::Same => price_field(right).to_string(),
-        PriceCompareBar::Previous => format!("shift({}, 1)", price_field(right)),
-        PriceCompareBar::Ago { bars } => format!("shift({}, {bars})", price_field(right)),
-    };
-    let by = |gap: String, pct: f64| {
-        let text = pct.to_string();
-        let (whole, fraction) = text.split_once('.').unwrap_or((&text, ""));
-        let digits = format!("{whole}{fraction}");
-        if digits.len() > EXACT_PERCENT_DIGITS {
-            return Err(format!("주가 비교 조건은 %의 숫자가 {EXACT_PERCENT_DIGITS}자리를 넘어 전략 코드로 옮길 수 없습니다"));
+        PriceCompareBar::Previous => w.term("기준", format!("shift({}, 1)", price_field(right))),
+        PriceCompareBar::Ago { bars } => {
+            let bars = w.number("봉_전", f64::from(bars), BARS);
+            w.term("기준", format!("shift({}, {bars})", price_field(right)))
         }
-        Ok(format!("({gap}) * 100{} >= {} * {right}", "0".repeat(fraction.len()), digits.trim_start_matches('0')))
+    };
+    let by = |w: &mut Writing, gap: String, pct: f64| {
+        let gap = w.grouped("차이", gap);
+        ratio(w, condition, &gap, 100, ">=", Setting { name: "비율", value: pct, span: GAP_PERCENT }, &right)
     };
     Ok(match test {
         PriceCompareTest::Above => format!("{left} > {right}"),
@@ -56,12 +74,12 @@ fn price_compare(left: PriceField, bar: PriceCompareBar, right: PriceField, test
         PriceCompareTest::Below => format!("{left} < {right}"),
         PriceCompareTest::AtMost => format!("{left} <= {right}"),
         PriceCompareTest::Equal => format!("{left} == {right}"),
-        PriceCompareTest::AboveBy { pct } => by(format!("{left} - {right}"), pct)?,
-        PriceCompareTest::BelowBy { pct } => by(format!("{right} - {left}"), pct)?,
+        PriceCompareTest::AboveBy { pct } => by(w, format!("{left} - {right}"), pct)?,
+        PriceCompareTest::BelowBy { pct } => by(w, format!("{right} - {left}"), pct)?,
     })
 }
 
-fn ma(method: indicators::MaMethod, x: &str, n: u16) -> String {
+fn ma(method: indicators::MaMethod, x: &str, n: &str) -> String {
     match method {
         indicators::MaMethod::Sma => format!("sma({x}, {n})"),
         indicators::MaMethod::Ema => format!("ema({x}, {n})"),
@@ -82,18 +100,40 @@ fn cross(direction: Direction, a: &str, b: &str) -> String {
     }
 }
 
-fn within(value: &str, min: Bound, max: Bound) -> String {
-    let mut parts = vec![format!("defined({value})")];
+fn within(w: &mut Writing, value: &str, min: Bound, max: Bound, span: Span) -> String {
+    let mut parts = Vec::new();
+    if w.is_strategy() || (min.0.is_none() && max.0.is_none()) {
+        parts.push(format!("defined({value})"));
+    }
     if let Some(lo) = min.0 {
-        parts.push(format!("{value} >= {}", number(lo)));
+        parts.push(format!("{value} >= {}", w.number("최소", lo, span)));
     }
     if let Some(hi) = max.0 {
-        parts.push(format!("{value} <= {}", number(hi)));
+        parts.push(format!("{value} <= {}", w.number("최대", hi, span)));
     }
     parts.join(" and ")
 }
 
-fn kind_name(condition: &Condition) -> &'static str {
+fn collected_sum(w: &mut Writing, series: &str, name: &str, days: &str) -> String {
+    w.term(name, format!("sum({series} if defined({series}) else 0, {days})"))
+}
+
+fn net_buy(w: &mut Writing, condition: &Condition, series: &str, days: u32, min: Bound, max: Bound) -> Result<String, String> {
+    let days = w.number("기간", f64::from(days), COLLECTED_DAYS);
+    let present = w.term("자료_있음", format!("count(defined({series}), {days}) > 0"));
+    let total = collected_sum(w, series, "순매수", &days);
+    let mut parts = vec![present];
+    for (op, name, bound) in [(">=", "최소", min), ("<=", "최대", max)] {
+        let Some(million) = bound.0 else { continue };
+        if million.to_string().split_once('.').is_some_and(|(_, fraction)| fraction.len() > MILLION_DECIMALS) {
+            return Err(format!("{} 조건은 금액이 원 단위보다 잘게 나뉘어 코드로 옮길 수 없습니다", kind_name(condition)));
+        }
+        parts.push(format!("{total} {op} round({} * 1000000)", w.number(name, million, MILLIONS)));
+    }
+    Ok(parts.join(" and "))
+}
+
+pub(super) fn kind_name(condition: &Condition) -> &'static str {
     match condition {
         Condition::NewHigh { .. } => "신고가",
         Condition::NewLow { .. } => "신저가",
@@ -129,7 +169,7 @@ fn kind_name(condition: &Condition) -> &'static str {
     }
 }
 
-fn period_of(condition: &Condition) -> Option<ScreenPeriod> {
+pub(super) fn period_of(condition: &Condition) -> Option<ScreenPeriod> {
     match condition {
         Condition::NewHigh { period, .. }
         | Condition::NewLow { period, .. }
@@ -156,7 +196,7 @@ fn period_of(condition: &Condition) -> Option<ScreenPeriod> {
     }
 }
 
-fn recent_of(condition: &Condition) -> u64 {
+pub(super) fn recent_of(condition: &Condition) -> u64 {
     match condition {
         Condition::NewHigh { recent_bars, .. }
         | Condition::NewLow { recent_bars, .. }
@@ -189,20 +229,8 @@ fn recent_of(condition: &Condition) -> u64 {
 
 pub fn condition_expr(condition: &Condition) -> Result<String, String> {
     let name = kind_name(condition);
-    match condition {
-        Condition::QuoteWall { .. } | Condition::QuoteTotals { .. } | Condition::QuoteRatio { .. } => {
-            return Err(format!("{name} 조건은 분봉 전용 호가 조건이라 전략 코드로 옮길 수 없습니다"));
-        }
-        Condition::CustomIndicator { .. } => {
-            return Err(format!("{name} 조건은 전략 코드로 옮길 수 없습니다"));
-        }
-        Condition::Rank { .. } => {
-            return Err(format!("{name} 조건은 오늘 전 종목 시세로 매기는 순위라 전략 코드로 옮길 수 없습니다"));
-        }
-        Condition::VolumePivotBreakout { .. } => {
-            return Err(format!("{name} 조건은 앞 봉들 중 거래량이 가장 많은 봉의 고가를 가리키는 값이 전략 언어에 없어 전략 코드로 옮길 수 없습니다"));
-        }
-        _ => {}
+    if let Some(reason) = unwritable(condition) {
+        return Err(reason);
     }
     match period_of(condition) {
         None => return Err(format!("{name} 조건은 그 계열을 저장소에 더하기 전(PR 16)에는 전략 코드로 옮길 수 없습니다")),
@@ -210,47 +238,124 @@ pub fn condition_expr(condition: &Condition) -> Result<String, String> {
         Some(period) if is_minute(period) => return Err(format!("{} {name} 조건은 옮기지 않습니다. 전략 코드 변환은 일봉 조건만 지원합니다", period_name(period))),
         Some(period) => return Err(format!("{} {name} 조건은 옮기지 않습니다. 조건검색은 진행 중인 {}으로 판정하고 전략 코드의 tf()는 끝난 봉만 보므로 같은 종목을 고르지 않습니다", period_name(period), period_name(period))),
     }
+    written(condition, &mut Writing::Strategy)
+}
+
+fn unwritable(condition: &Condition) -> Option<String> {
+    let name = kind_name(condition);
+    match condition {
+        Condition::QuoteWall { .. } | Condition::QuoteTotals { .. } | Condition::QuoteRatio { .. } => Some(format!("{name} 조건은 분봉 전용 호가 조건이라 전략 코드로 옮길 수 없습니다")),
+        Condition::CustomIndicator { .. } => Some(format!("{name} 조건은 전략 코드로 옮길 수 없습니다")),
+        Condition::Rank { .. } => Some(format!("{name} 조건은 오늘 전 종목 시세로 매기는 순위라 전략 코드로 옮길 수 없습니다")),
+        Condition::VolumePivotBreakout { .. } => Some(format!("{name} 조건은 앞 봉들 중 거래량이 가장 많은 봉의 고가를 가리키는 값이 전략 언어에 없어 전략 코드로 옮길 수 없습니다")),
+        _ => None,
+    }
+}
+
+pub(super) fn written(condition: &Condition, w: &mut Writing) -> Result<String, String> {
     Ok(match condition {
-        Condition::NewHigh { field, n, .. } => format!("{f} == highest({f}, {n})", f = bar_field(*field)),
-        Condition::NewLow { field, n, .. } => format!("{f} == lowest({f}, {n})", f = bar_field(*field)),
-        Condition::ValueRange { field, min, max, .. } => within(bar_field(*field), *min, *max),
-        Condition::Change { back, min_pct, max_pct, .. } => within(&format!("pct_change(close, {back})"), *min_pct, *max_pct),
-        Condition::PriceCompare { left, bar, right, test, .. } => price_compare(*left, *bar, *right, *test)?,
-        Condition::NearExtreme { extreme, n, within_pct, .. } => match extreme {
-            Extreme::High => format!("(highest(high, {n}) - close) * 100 <= {} * highest(high, {n})", number(*within_pct)),
-            Extreme::Low => format!("(close - lowest(low, {n})) * 100 <= {} * lowest(low, {n})", number(*within_pct)),
-        },
+        Condition::NewHigh { field, n, .. } => {
+            let n = w.number("기간", f64::from(*n), BARS);
+            format!("{f} == highest({f}, {n})", f = bar_field(*field))
+        }
+        Condition::NewLow { field, n, .. } => {
+            let n = w.number("기간", f64::from(*n), BARS);
+            format!("{f} == lowest({f}, {n})", f = bar_field(*field))
+        }
+        Condition::ValueRange { field, min, max, .. } => within(w, bar_field(*field), *min, *max, value_span(*field)),
+        Condition::Change { back, min_pct, max_pct, .. } => {
+            let back = w.number("봉_전", f64::from(*back), BARS);
+            let from = w.term("앞_종가", format!("shift(close, {back})"));
+            if min_pct.0.is_none() && max_pct.0.is_none() {
+                return Ok(format!("defined({from})"));
+            }
+            let change = w.grouped("변화", format!("close - {from}"));
+            let mut parts = Vec::new();
+            for (op, name, bound) in [(">=", "최소_등락률", min_pct), ("<=", "최대_등락률", max_pct)] {
+                if let Some(pct) = bound.0 {
+                    parts.push(ratio(w, condition, &change, 100, op, Setting { name, value: pct, span: CHANGE_PERCENT }, &from)?);
+                }
+            }
+            parts.join(" and ")
+        }
+        Condition::PriceCompare { left, bar, right, test, .. } => price_compare(w, condition, *left, *bar, *right, *test)?,
+        Condition::NearExtreme { extreme, n, within_pct, .. } => {
+            let n = w.number("기간", f64::from(*n), BARS);
+            let (bound, gap) = match extreme {
+                Extreme::High => {
+                    let top = w.term("최고가", format!("highest(high, {n})"));
+                    let gap = format!("({top} - close)");
+                    (top, gap)
+                }
+                Extreme::Low => {
+                    let bottom = w.term("최저가", format!("lowest(low, {n})"));
+                    let gap = format!("(close - {bottom})");
+                    (bottom, gap)
+                }
+            };
+            ratio(w, condition, &gap, 100, "<=", Setting { name: "거리", value: *within_pct, span: GAP_PERCENT }, &bound)?
+        }
         Condition::Surge { field, n, times, .. } => {
             let f = match field {
                 SurgeField::Volume => "volume",
                 SurgeField::TradedValue => "value",
             };
-            format!("shift(sum({f}, {n}), 1) > 0 and {f} * {n} >= {} * shift(sum({f}, {n}), 1)", number(*times))
+            let n = w.number("기간", f64::from(*n), BARS);
+            let before = w.term("직전_합", format!("shift(sum({f}, {n}), 1)"));
+            let surged = ratio(w, condition, &format!("{f} * {n}"), 1, ">=", Setting { name: "배수", value: *times, span: TIMES }, &before)?;
+            format!("{before} > 0 and {surged}")
         }
-        Condition::VolumePercent { min_pct, .. } => format!("shift(volume, 1) > 0 and volume * 100 >= {} * shift(volume, 1)", number(*min_pct)),
-        Condition::MaPosition { field, method, length, side, .. } => compare(price_field(*field), *side, &ma(*method, "close", *length)),
+        Condition::VolumePercent { min_pct, .. } => {
+            let before = w.term("직전_거래량", "shift(volume, 1)".to_owned());
+            let grown = ratio(w, condition, "volume", 100, ">=", Setting { name: "비율", value: *min_pct, span: VOLUME_PERCENT }, &before)?;
+            format!("{before} > 0 and {grown}")
+        }
+        Condition::MaPosition { field, method, length, side, .. } => {
+            let length = w.number("길이", f64::from(*length), BARS);
+            let average = w.term("이평", ma(*method, "close", &length));
+            compare(price_field(*field), *side, &average)
+        }
         Condition::MaAlignment { method, lengths, order, .. } => {
             let side = match order {
                 MaOrder::Bullish => Side::Above,
                 MaOrder::Bearish => Side::Below,
             };
-            let parts: Vec<String> = lengths.windows(2).map(|w| compare(&ma(*method, "close", w[0]), side, &ma(*method, "close", w[1]))).collect();
-            if parts.is_empty() { format!("defined({})", ma(*method, "close", lengths.first().copied().unwrap_or(1))) } else { parts.join(" and ") }
+            let numbers: Vec<String> = lengths.iter().enumerate().map(|(at, &length)| w.number(&format!("길이{}", at + 1), f64::from(length), BARS)).collect();
+            let averages: Vec<String> = numbers.iter().enumerate().map(|(at, length)| w.term(&format!("이평{}", at + 1), ma(*method, "close", length))).collect();
+            let parts: Vec<String> = averages.windows(2).map(|pair| compare(&pair[0], side, &pair[1])).collect();
+            if parts.is_empty() { format!("defined({})", averages.first().cloned().unwrap_or_else(|| ma(*method, "close", "1"))) } else { parts.join(" and ") }
         }
         Condition::MaCross { method, fast, slow, direction, .. } => match fast {
-            Some(fast) => cross(*direction, &ma(*method, "close", *fast), &ma(*method, "close", *slow)),
-            None => cross(*direction, "close", &ma(*method, "close", *slow)),
+            Some(fast) => {
+                let fast = w.number("단기", f64::from(*fast), BARS);
+                let slow = w.number("장기", f64::from(*slow), BARS);
+                let fast = w.term("단기선", ma(*method, "close", &fast));
+                let slow = w.term("장기선", ma(*method, "close", &slow));
+                cross(*direction, &fast, &slow)
+            }
+            None => {
+                let slow = w.number("길이", f64::from(*slow), BARS);
+                let slow = w.term("이평", ma(*method, "close", &slow));
+                cross(*direction, "close", &slow)
+            }
         },
         Condition::Rsi { length, test, .. } => {
-            let rsi = format!("rsi(close, {length})");
+            let length = w.number("길이", f64::from(*length), BARS);
+            let rsi = w.term("RSI값", format!("rsi(close, {length})"));
             match test {
-                RsiTest::Range { min, max } => within(&rsi, *min, *max),
-                RsiTest::Breakout { value, direction } => cross(*direction, &rsi, &number(*value)),
+                RsiTest::Range { min, max } => within(w, &rsi, *min, *max, LEVEL),
+                RsiTest::Breakout { value, direction } => {
+                    let level = w.number("기준값", *value, LEVEL);
+                    cross(*direction, &rsi, &level)
+                }
             }
         }
         Condition::Macd { fast, slow, signal, test, .. } => {
-            let line = format!("macd(close, {fast}, {slow}, {signal})");
-            let sig = format!("macd_signal(close, {fast}, {slow}, {signal})");
+            let fast = w.number("단기", f64::from(*fast), BARS);
+            let slow = w.number("장기", f64::from(*slow), BARS);
+            let signal = w.number("신호", f64::from(*signal), BARS);
+            let line = w.term("MACD선", format!("macd(close, {fast}, {slow}, {signal})"));
+            let sig = w.term("신호선", format!("macd_signal(close, {fast}, {slow}, {signal})"));
             match test {
                 MacdTest::SignalCross { direction } => cross(*direction, &line, &sig),
                 MacdTest::ZeroBreakout { direction } => format!("{} and defined(shift({sig}, 1))", cross(*direction, &line, "0")),
@@ -258,17 +363,25 @@ pub fn condition_expr(condition: &Condition) -> Result<String, String> {
             }
         }
         Condition::Stochastic { k, d, smooth, test, .. } => {
-            let k_line = format!("stoch_k({k}, {d}, {smooth})");
-            let d_line = format!("stoch_d({k}, {d}, {smooth})");
+            let k = w.number("K기간", f64::from(*k), BARS);
+            let d = w.number("D기간", f64::from(*d), BARS);
+            let smooth = w.number("평활", f64::from(*smooth), BARS);
+            let k_line = w.term("K선", format!("stoch_k({k}, {d}, {smooth})"));
+            let d_line = w.term("D선", format!("stoch_d({k}, {d}, {smooth})"));
             match test {
                 StochasticTest::Cross { direction } => cross(*direction, &k_line, &d_line),
-                StochasticTest::Range { min, max } => format!("{} and defined({d_line})", within(&k_line, *min, *max)),
+                StochasticTest::Range { min, max } => {
+                    let inside = within(w, &k_line, *min, *max, LEVEL);
+                    format!("{inside} and defined({d_line})")
+                }
             }
         }
         Condition::Bollinger { length, k, test, .. } => {
-            let band = |band: BollingerBand| match band {
-                BollingerBand::Upper => format!("bb_upper(close, {length}, {})", number(*k)),
-                BollingerBand::Lower => format!("bb_lower(close, {length}, {})", number(*k)),
+            let length = w.number("길이", f64::from(*length), BARS);
+            let width = w.number("배수", *k, BAND_WIDTH);
+            let mut band = |band: BollingerBand| match band {
+                BollingerBand::Upper => w.term("상단", format!("bb_upper(close, {length}, {width})")),
+                BollingerBand::Lower => w.term("하단", format!("bb_lower(close, {length}, {width})")),
             };
             match test {
                 BollingerTest::Outside { side: Side::Above } => format!("close > {}", band(BollingerBand::Upper)),
@@ -277,22 +390,30 @@ pub fn condition_expr(condition: &Condition) -> Result<String, String> {
             }
         }
         Condition::Ichimoku { conversion, base, span_b, displacement, test, .. } => {
-            let ahead = displacement.saturating_sub(1);
-            let span_a = format!("shift(ichimoku_span_a({conversion}, {base}), {ahead})");
-            let span_b_line = format!("shift(ichimoku_span_b({span_b}), {ahead})");
+            let conversion = w.number("전환", f64::from(*conversion), BARS);
+            let base = w.number("기준", f64::from(*base), BARS);
+            let span_b = w.number("선행B", f64::from(*span_b), BARS);
+            let ahead = w.one_less("변위", *displacement, BARS);
+            let span_a = w.term("선행스팬A", format!("shift(ichimoku_span_a({conversion}, {base}), {ahead})"));
+            let span_b = w.term("선행스팬B", format!("shift(ichimoku_span_b({span_b}), {ahead})"));
             match test {
-                IchimokuTest::Cloud { side } => format!("{} and {}", compare("close", *side, &span_a), compare("close", *side, &span_b_line)),
-                IchimokuTest::Cross { direction } => format!(
-                    "{} and defined(shift({span_a}, 1)) and defined(shift({span_b_line}, 1))",
-                    cross(*direction, &format!("ichimoku_conversion({conversion})"), &format!("ichimoku_base({base})"))
-                ),
+                IchimokuTest::Cloud { side } => format!("{} and {}", compare("close", *side, &span_a), compare("close", *side, &span_b)),
+                IchimokuTest::Cross { direction } => {
+                    let turn = w.term("전환선", format!("ichimoku_conversion({conversion})"));
+                    let pivot = w.term("기준선", format!("ichimoku_base({base})"));
+                    format!("{} and defined(shift({span_a}, 1)) and defined(shift({span_b}, 1))", cross(*direction, &turn, &pivot))
+                }
             }
+        }
+        Condition::ProgramNetBuy { days, min_million_won, max_million_won } => net_buy(w, condition, "program_net", *days, *min_million_won, *max_million_won)?,
+        Condition::WhaleNetBuy { days, min_million_won, max_million_won } => net_buy(w, condition, "whale_net", *days, *min_million_won, *max_million_won)?,
+        Condition::ViTriggered { days, min_count } => {
+            let days = w.number("기간", f64::from(*days), COLLECTED_DAYS);
+            let total = collected_sum(w, "vi_count", "발동_횟수", &days);
+            format!("{total} >= {}", w.number("횟수", f64::from(*min_count), VI_TIMES))
         }
         Condition::Rank { .. }
         | Condition::MarketCap { .. }
-        | Condition::ProgramNetBuy { .. }
-        | Condition::WhaleNetBuy { .. }
-        | Condition::ViTriggered { .. }
         | Condition::VolumePivotBreakout { .. }
         | Condition::QuoteWall { .. }
         | Condition::QuoteTotals { .. }
@@ -362,7 +483,7 @@ pub fn convert(screen: &Screen) -> Converted {
 }
 
 #[cfg(test)]
-mod tests {
+pub(in crate::screener) mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
     use domain::{KstDate, KstTime, Period, TimeOfDay, Venue, Weekday};
@@ -422,7 +543,7 @@ mod tests {
         picked
     }
 
-    fn cases() -> Vec<(&'static str, Vec<Value>)> {
+    pub(in crate::screener) fn cases() -> Vec<(&'static str, Vec<Value>)> {
         let d = |kind: &str, recent: u32, rest: Value| {
             let mut object = rest.as_object().unwrap().clone();
             object.insert("kind".into(), json!(kind));
@@ -553,6 +674,81 @@ mod tests {
         assert!(differing.is_empty(), "{}", differing.join("\n"));
         assert_eq!(kinds_picking_short, kinds, "모든 조건 종류에서 이력이 짧은 종목이 골라져야 대조가 의미 있다");
         assert_eq!(kinds.len(), 16);
+    }
+
+    type DayValues = (u64, u64, u64, u64, u64);
+    type Boundary = (&'static str, Vec<DayValues>, Value);
+
+    fn market_of_bars(histories: &[&[DayValues]]) -> (tempfile::TempDir, crate::screener::store::Store, Vec<KstDate>) {
+        use crate::screener::store::{DayBar, Store, Write};
+        let longest = histories.iter().map(|history| history.len()).max().unwrap();
+        let days = open_days(KstDate::new(2025, 1, 2).unwrap(), longest);
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open_with_threads(&dir.path().join("screener.duckdb"), 1).unwrap();
+        let codes: Vec<domain::StockCode> = (0..histories.len()).map(|i| domain::StockCode::parse(&format!("{:06}", 300_000 + i)).unwrap()).collect();
+        let listing: Vec<crate::kiwoom::wire::ScreenerListing> = codes
+            .iter()
+            .zip(histories)
+            .map(|(&code, history)| crate::kiwoom::wire::ScreenerListing { code, name: format!("가상{}", code.as_str()), listed_on: Some(days[days.len() - history.len()]), excludable_as: vec![], market: crate::api::Market::Kospi, listed_shares: std::num::NonZeroU64::new(1_000_000) })
+            .collect();
+        store.replace_listing(&listing).unwrap();
+        let writes: Vec<Write> = codes
+            .iter()
+            .zip(histories)
+            .map(|(&code, history)| {
+                let price = |won: u64| domain::Price::from_centi(won * 100).unwrap();
+                let bars = history
+                    .iter()
+                    .zip(&days[days.len() - history.len()..])
+                    .map(|(&(open, high, low, close, volume), &day)| DayBar { day, ohlcv: domain::Ohlcv::try_new(price(open), price(high), price(low), price(close), domain::Volume(volume)).unwrap(), traded: crate::kiwoom::wire::MillionWon(volume) })
+                    .collect();
+                Write::Extend { code, bars, reached_origin: true }
+            })
+            .collect();
+        store.write(&writes).unwrap();
+        store.extend_calendar(&days).unwrap();
+        store.set_last_day(*days.last().unwrap()).unwrap();
+        (dir, store, days)
+    }
+
+    fn flat(price: u64, volume: u64) -> DayValues {
+        (price, price, price, price, volume)
+    }
+
+    fn exact_boundaries() -> Vec<Boundary> {
+        let condition = |kind: &str, rest: Value| {
+            let mut object = rest.as_object().unwrap().clone();
+            object.insert("kind".into(), json!(kind));
+            object.insert("period".into(), json!("D"));
+            object.insert("recentBars".into(), json!(1));
+            Value::Object(object)
+        };
+        vec![
+            ("등락률 최대 5%", vec![flat(10_000, 1_000), flat(10_500, 1_000)], condition("change", json!({"back": 1, "minPct": null, "maxPct": 5.0}))),
+            ("등락률 최소 15%", vec![flat(10_000, 1_000), flat(11_500, 1_000)], condition("change", json!({"back": 1, "minPct": 15.0, "maxPct": null}))),
+            ("급증 1.1배", vec![flat(10_000, 100), flat(10_000, 110)], condition("surge", json!({"field": "volume", "n": 1, "times": 1.1}))),
+            ("거래량 2.2%", vec![flat(10_000, 1_500), flat(10_000, 33)], condition("volume_percent", json!({"minPct": 2.2}))),
+            ("고점 근접 1.4%", vec![flat(5_500, 1_000), (5_423, 5_423, 5_423, 5_423, 1_000)], condition("near_extreme", json!({"extreme": "high", "n": 2, "withinPct": 1.4}))),
+            ("저점 근접 1.4%", vec![flat(5_500, 1_000), (5_577, 5_577, 5_577, 5_577, 1_000)], condition("near_extreme", json!({"extreme": "low", "n": 2, "withinPct": 1.4}))),
+        ]
+    }
+
+    #[test]
+    fn a_value_exactly_on_the_boundary_is_picked_by_the_code_as_the_screener_picks_it() {
+        let mut differing = Vec::new();
+        for (label, history, condition) in exact_boundaries() {
+            let (_dir, store, _days) = market_of_bars(&[&history]);
+            let edition = Edition::load(&store).unwrap();
+            let screen = screen(vec![condition]);
+            let screener = screener_picks(&edition, &store, &screen);
+            assert_eq!(screener.len(), 1, "{label}: 조건검색은 경계 값을 고른다");
+            let converted = convert(&screen);
+            let code = code_picks(&edition, &converted.source);
+            if screener != code {
+                differing.push(format!("{label}: 조건검색 {screener:?} / 코드 {code:?}\n{}", converted.source));
+            }
+        }
+        assert!(differing.is_empty(), "{}", differing.join("\n"));
     }
 
     #[test]

@@ -7,6 +7,7 @@ input.ci-title:hover, input.ci-about:hover { background: var(--hover); }
 .ci-status > :is(svg, .btn) { flex: none; }
 .ci-saved { min-width: 0; font-size: var(--fs-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ci-saved[data-state="failed"] { color: var(--danger); }
+.ci-saved[data-state="condition"] { white-space: normal; }
 .ci-head-actions { display: flex; flex: none; align-items: center; gap: var(--s1); }
 .ci-about { box-sizing: border-box; flex: 0 4 auto; min-width: 0; max-width: 40%; height: var(--ctl-s); margin: 0; padding: 0 var(--s1); border: 0; border-radius: var(--r-s); background: transparent; color: var(--text-2); font: inherit; font-size: var(--fs-s); line-height: var(--ctl-s); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; field-sizing: content; }
 @container code-head (width < 720px) {

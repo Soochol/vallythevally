@@ -294,8 +294,21 @@ fn custom_indicator_conditions_and_their_signals_json_shape() {
                       "output": {"from": "variable", "name": "신호"}, "test": {"kind": "holds"}});
     let condition: Condition = serde_json::from_value(sent.clone()).unwrap();
     let output = |from, name: &str| IndicatorOutput { from, name: name.to_string() };
-    assert_eq!(condition, Condition::CustomIndicator { period: ScreenPeriod::Day, recent_bars: RecentBars::try_from(3).unwrap(), indicator_id: "I1".into(), output: output(IndicatorOutputKind::Variable, "신호"), test: IndicatorTest::Holds, params: BTreeMap::new() });
+    assert_eq!(condition, Condition::CustomIndicator { period: ScreenPeriod::Day, recent_bars: RecentBars::try_from(3).unwrap(), indicator_id: "I1".into(), output: output(IndicatorOutputKind::Variable, "신호"), test: IndicatorTest::Holds, params: BTreeMap::new(), copied_from: None });
     assert_eq!(serde_json::to_value(&condition).unwrap(), sent);
+
+    let original = json!({"kind": "new_high", "period": "D", "recentBars": 3, "field": "close", "n": 20});
+    let mut copied = sent.clone();
+    copied["copiedFrom"] = original.clone();
+    let condition: Condition = serde_json::from_value(copied.clone()).unwrap();
+    let Condition::CustomIndicator { copied_from, .. } = &condition else { panic!("내 지표 조건이 아니다") };
+    assert_eq!(copied_from.as_deref(), Some(&serde_json::from_value::<Condition>(original).unwrap()));
+    assert_eq!(serde_json::to_value(&condition).unwrap(), copied);
+
+    let code = ConditionCode { source: "신호 = close > open\n".into(), output: output(IndicatorOutputKind::Variable, "신호") };
+    let wire = json!({"source": "신호 = close > open\n", "output": {"from": "variable", "name": "신호"}});
+    assert_eq!(serde_json::to_value(&code).unwrap(), wire);
+    assert_eq!(serde_json::from_value::<ConditionCode>(wire).unwrap(), code);
 
     for (op, wire) in [(IndicatorCompare::CrossUp, "cross_up"), (IndicatorCompare::CrossDown, "cross_down"), (IndicatorCompare::Above, "above"), (IndicatorCompare::Below, "below")] {
         for (against, sent_against) in [
@@ -304,7 +317,7 @@ fn custom_indicator_conditions_and_their_signals_json_shape() {
         ] {
             let sent = json!({"kind": "custom_indicator", "period": "5m", "recentBars": 1, "indicatorId": "I1", "output": {"from": "mark", "name": "위"},
                               "test": {"kind": "compare", "op": wire, "against": sent_against}, "params": {"n": 9.0, "#1": 2.5}});
-            let condition = Condition::CustomIndicator { period: ScreenPeriod::M5, recent_bars: RecentBars::try_from(1).unwrap(), indicator_id: "I1".into(), output: output(IndicatorOutputKind::Mark, "위"), test: IndicatorTest::Compare { op, against }, params: BTreeMap::from([("n".to_string(), 9.0), ("#1".to_string(), 2.5)]) };
+            let condition = Condition::CustomIndicator { period: ScreenPeriod::M5, recent_bars: RecentBars::try_from(1).unwrap(), indicator_id: "I1".into(), output: output(IndicatorOutputKind::Mark, "위"), test: IndicatorTest::Compare { op, against }, params: BTreeMap::from([("n".to_string(), 9.0), ("#1".to_string(), 2.5)]), copied_from: None };
             assert_eq!(serde_json::from_value::<Condition>(sent.clone()).unwrap(), condition);
             assert_eq!(serde_json::to_value(&condition).unwrap(), sent);
         }

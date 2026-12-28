@@ -1,3 +1,5 @@
+import type { Condition } from "../../api/generated/Condition";
+import type { ConditionCode } from "../../api/generated/ConditionCode";
 import { isCustom, plotStyleOf, type CustomDefinition, type CustomSpec } from "../../chart/indicators/custom";
 import { customPlacement, customStyle } from "../../chart/indicators/customStyle";
 import { KINDS } from "../../chart/indicators/kinds";
@@ -6,6 +8,7 @@ import { periodProfileOf, placementOfConfig, removeIndicator, type ChartSettings
 import type { WindowId } from "../../layout/kinds";
 import { flushDocuments } from "../../stores/customIndicatorLibrary";
 import { placeOf, type IndicatorCodeTarget } from "../../stores/codePanel";
+import { holdsCopy, restoreBaseCondition, wantCopy } from "../../stores/conditionLink";
 import { discardEntry, MAX_CUSTOM_INDICATORS, saveEntry, useCustomIndicators, type LibraryEntry } from "../../stores/customIndicators";
 import { chartWindows, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
@@ -17,7 +20,7 @@ import { useIndicatorPreview, type Preview } from "../indicator-command/preview"
 import { builtinSource } from "./builtin";
 import { BUILTIN_ABOUT, type BuiltinKind } from "./builtinAbout";
 import { builtinNow, originalsOf, tunedBuiltin, type BuiltinChange, type BuiltinRef, type SpecCheck } from "./builtinTune";
-import { freshName } from "./code/names";
+import { freshName, numberedName } from "./code/names";
 import { usableLabels } from "./drawnLabels";
 import { followedCode, patchedParam, patchedPlot, replaceWithCopy, restoreOriginals, retuned, shownPlace } from "./panelChart";
 import { readDraft, writeDraft } from "./panelDrafts";
@@ -36,15 +39,37 @@ export interface PanelSnapshot {
   readonly save: SaveStatus;
 }
 
+export interface ReadCode {
+  readonly code: ConditionCode;
+  readonly from: Condition;
+}
+
+export interface BaseConditionSeed {
+  readonly read: ReadCode;
+  outgrown(from: Condition): boolean;
+  usedElsewhere(indicatorId: string): boolean;
+  reopen(): void;
+  refusal(definition: CustomDefinition): string | null;
+}
+
+export interface BaseCode {
+  readonly label: string;
+  readonly about: string;
+  readonly tag: "기본 지표" | "기본 조건";
+}
+
 export interface PanelSession {
   readonly target: IndicatorCodeTarget;
-  readonly base: { readonly label: string; readonly about: string } | null;
+  readonly base: BaseCode | null;
   snapshot(): PanelSnapshot;
   subscribe(listener: () => void): () => void;
   line(): IndicatorConfig | null;
   drawn(): readonly IndicatorConfig[];
   edit(change: Change): void;
   write(source: string): void;
+  followCode(read: ReadCode): void;
+  outgrown(): boolean;
+  openLatest(): void;
   previewParam(key: string, value: number): void;
   tuneNumber(index: number, value: number): boolean;
   fill(name: string, description: string): void;
@@ -53,12 +78,15 @@ export interface PanelSession {
   restoreOrigin(): void;
   retry(): void;
   undo(): void;
+  revert(): void;
   end(): void;
 }
 
 export type Opened = { readonly session: PanelSession } | { readonly refused: "gone" | "full" };
 
 const cellOf = (cellId: WindowId | null) => chartWindows(useLayoutStore.getState().layout).find((cell) => cell.id === cellId);
+
+const drawnAnywhere = (indicatorId: string): boolean => chartWindows(useLayoutStore.getState().layout).some((cell) => [cell.chartSettings, ...Object.values(cell.settingsByPeriod ?? {})].some((settings) => customConfigsOf(settings, indicatorId).length > 0));
 
 export const takenNames = () => new Set(useCustomIndicators.getState().entries.map((entry) => entry.name));
 
@@ -71,9 +99,16 @@ interface Prepared {
   readonly base: PanelSession["base"];
 }
 
-function prepare(target: IndicatorCodeTarget, compiled: (source: string) => Compiled): Prepared | { readonly refused: "gone" | "full" } {
+const BASE_CONDITION_ABOUT = "조건검색의 기본 조건입니다";
+
+function prepare(target: IndicatorCodeTarget, compiled: (source: string) => Compiled, code: ConditionCode | null): Prepared | { readonly refused: "gone" | "full" } {
   const { entries } = useCustomIndicators.getState();
   const none = { originalIds: [], copyStyle: {}, base: null };
+  if (target.kind === "condition") {
+    if (!code) return { refused: "gone" };
+    const copy = { id: target.indicatorId, name: numberedName(target.name, takenNames()), compiled: compiled(code.source), look: { place: null, plots: [] }, description: "" };
+    return { ...none, state: openOriginal(copy, null), base: { label: target.name, about: BASE_CONDITION_ABOUT, tag: "기본 조건" } };
+  }
   if (target.kind === "mine") {
     const entry: LibraryEntry | undefined = entries.find((held) => held.id === target.indicatorId);
     if (!entry) return { refused: "gone" };
@@ -94,19 +129,21 @@ function prepare(target: IndicatorCodeTarget, compiled: (source: string) => Comp
   if (!builtin) return { refused: "gone" };
   const about = BUILTIN_ABOUT[clicked.spec.kind as BuiltinKind];
   const copy = { id: crypto.randomUUID(), name: freshName(builtin.base, takenNames().add(builtin.base)), compiled: compiled(builtin.source), look: builtin.look, description: about };
-  return { state: openOriginal(copy, target.draft ?? null), originalIds: builtin.ids, copyStyle: builtin.style, base: { label: KINDS[clicked.spec.kind].label, about } };
+  return { state: openOriginal(copy, target.draft ?? null), originalIds: builtin.ids, copyStyle: builtin.style, base: { label: KINDS[clicked.spec.kind].label, about, tag: "기본 지표" } };
 }
 
-export function openPanelSession(target: IndicatorCodeTarget, analyze: Analyze, onGone: () => void, allows: SpecCheck = () => true, onChangedElsewhere: (target: IndicatorCodeTarget) => void = () => {}): Opened {
+export function openPanelSession(target: IndicatorCodeTarget, analyze: Analyze, onGone: () => void, allows: SpecCheck = () => true, onChangedElsewhere: (target: IndicatorCodeTarget) => void = () => {}, seed: BaseConditionSeed | null = null): Opened {
   const labelsOf = (source: string): string[] | null => {
     const analysis = analyze(source);
     return analysis.ok ? usableLabels(analysis.indicator) : null;
   };
   const compiledOf = (source: string): Compiled => ({ source, labels: labelsOf(source) ?? [] });
-  const prepared = prepare(target, compiledOf);
+  const prepared = prepare(target, compiledOf, seed?.read.code ?? null);
   if ("refused" in prepared) return prepared;
   const cellId = target.chart;
   const { originalIds } = prepared;
+  let written = seed?.read;
+  let latest = written;
   const listeners = new Set<() => void>();
   let snapshot: PanelSnapshot = { panel: prepared.state, save: "saved" };
   let lineId: string | null = target.kind === "mine" ? target.configId : null;
@@ -228,10 +265,12 @@ export function openPanelSession(target: IndicatorCodeTarget, analyze: Analyze, 
       void discardEntry(id);
     },
     copy() {
+      if (target.kind === "condition") return wantCopy(state().id, written!.code.output, written!.from);
       copyOntoChart();
       announceCopy();
     },
     uncopy() {
+      if (target.kind === "condition") return restoreBaseCondition(state().id);
       if (cellId === null || !beforeCopy || !copyProfile || lineId === null) return;
       const [before, profile, copyId] = [beforeCopy, copyProfile, lineId];
       beforeCopy = null;
@@ -356,7 +395,26 @@ export function openPanelSession(target: IndicatorCodeTarget, analyze: Analyze, 
     send({ type: "edit", change, before: before(change), at: performance.now() });
   };
 
-  const write = (source: string) => edit({ type: "source", source, labels: labelsOf(source) });
+  const outgrown = (): boolean => state().stage === "original" && state().source !== state().compiled.source && seed?.outgrown(written!.from) === true;
+
+  const giveBack = (event: PanelEvent) => {
+    const { id, stage } = state();
+    if (!seed || stage !== "copy" || !(seed.usedElsewhere(id) || drawnAnywhere(id))) return send(event);
+    restoreBaseCondition(id);
+    seed.reopen();
+  };
+
+  const refusedAsCondition = (source: string): boolean => {
+    if (!seed || state().stage !== "original") return false;
+    if (seed.outgrown(written!.from)) return true;
+    const definition = definitionOf(source);
+    return definition === null || seed.refusal(definition) !== null;
+  };
+
+  const write = (source: string) => {
+    if (state().stage === "original" && source === state().compiled.source) written = latest;
+    edit({ type: "source", source, labels: refusedAsCondition(source) ? null : labelsOf(source) });
+  };
 
   const documentOf = (entry: LibraryEntry | undefined) => (entry ? JSON.stringify([entry.name, entry.source, entry.look, entry.description, entry.originSource]) : null);
   let known = documentOf(useCustomIndicators.getState().entries.find((entry) => entry.id === state().id));
@@ -386,6 +444,19 @@ export function openPanelSession(target: IndicatorCodeTarget, analyze: Analyze, 
     drawn,
     edit,
     write,
+    followCode(next) {
+      const { stage, source, compiled } = state();
+      latest = next;
+      if (stage !== "original") return;
+      if (source === compiled.source) written = next;
+      if (next.code.source !== compiled.source) send({ type: "mirror", compiled: compiledOf(next.code.source), look: state().look });
+    },
+    outgrown,
+    openLatest() {
+      if (!outgrown()) return;
+      written = latest;
+      edit({ type: "source", source: state().compiled.source, labels: null });
+    },
     previewParam(key, value) {
       const config = line();
       if (cellId === null || !config || !isCustom(config.spec)) return;
@@ -425,8 +496,14 @@ export function openPanelSession(target: IndicatorCodeTarget, analyze: Analyze, 
     },
     retry: () => keep(savedOf(state())),
     undo: () => {
-      if (canUndo(state())) send({ type: "undo", keepCopy: state().history.at(-1)?.kind === "copy" && !copyOnChart() });
+      if (!canUndo(state())) return;
+      const copying = state().history.at(-1)?.kind === "copy";
+      const keepCopy = copying && !(target.kind === "condition" ? holdsCopy(state().id) : copyOnChart());
+      const event = { type: "undo", keepCopy } as const;
+      if (copying && !keepCopy) giveBack(event);
+      else send(event);
     },
+    revert: () => giveBack({ type: "revert" }),
     end() {
       if (ended) return;
       endPreview();

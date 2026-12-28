@@ -38,8 +38,12 @@ impl RunnableScreen {
         self.lines.iter().map(|line| line.rule.period).chain(self.customs.periods())
     }
 
+    pub(super) fn reads_micro_data(&self) -> bool {
+        !self.micros.is_empty() || self.customs.reads_collected()
+    }
+
     pub(super) fn splits_micro_stage(&self) -> bool {
-        !self.micros.is_empty() && self.micros.iter().all(|micro| self.clauses.stands_alone(micro.at))
+        !self.micros.is_empty() && !self.customs.reads_collected() && self.micros.iter().all(|micro| self.clauses.stands_alone(micro.at))
     }
 
     pub(super) fn has_minute_lines_only_in_groups(&self) -> bool {
@@ -240,6 +244,17 @@ fn validate_minute_lookback(line: &Line) -> Result<(), String> {
     Ok(())
 }
 
+pub(super) fn check_condition(condition: &Condition) -> Result<(), String> {
+    rule_of(condition).map(|_| ())
+}
+
+fn check_original(original: &Condition) -> Result<(), String> {
+    if matches!(original, Condition::CustomIndicator { .. }) {
+        return Err("복사본의 원본 조건에는 내 지표를 넣을 수 없습니다".to_owned());
+    }
+    check_condition(original).map_err(|why| format!("복사본의 원본 조건: {why}"))
+}
+
 fn rule_of(condition: &Condition) -> Result<Rule, String> {
     let line = |period, recent_bars, kind| {
         let built = Line { period, recent_bars, kind };
@@ -248,7 +263,10 @@ fn rule_of(condition: &Condition) -> Result<Rule, String> {
     };
     let indicator = |period, recent_bars, built: Result<Indicator, &'static str>| line(period, recent_bars, Kind::Indicator(built?));
     match *condition {
-        Condition::CustomIndicator { period, recent_bars, ref indicator_id, ref output, ref test, ref params } => {
+        Condition::CustomIndicator { period, recent_bars, ref indicator_id, ref output, ref test, ref params, ref copied_from } => {
+            if let Some(original) = copied_from {
+                check_original(original)?;
+            }
             super::custom::spec(period, u64::from(recent_bars), indicator_id, output, test, params).map(Rule::Custom)
         }
         Condition::NewHigh { period, recent_bars, field, n } => {

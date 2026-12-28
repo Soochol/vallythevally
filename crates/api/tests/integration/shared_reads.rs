@@ -272,6 +272,7 @@ async fn backtest_routes_need_a_signed_in_session() {
     assert_eq!(stranger.get(&format!("{}/api/backtest/vi?code=005930&from=2026-11-02&to=2026-11-09", harness.base)).await.status(), 401);
     let mut alice = harness.login("google", "alice").await;
     assert_eq!(alice.post("/api/backtest/from-screen", &serde_json::json!({"id": "S1", "name": "시험", "markets": [], "exclude": [], "conditions": []}).to_string()).await.status(), 200);
+    assert_eq!(alice.post("/api/screener/condition-code", &serde_json::json!({"kind": "new_high", "period": "D", "recentBars": 1, "field": "close", "n": 20}).to_string()).await.status(), 200);
     assert_eq!(alice.get(&format!("{}/api/backtest/vi?code=005930&from=2026-11-02&to=2026-11-09", harness.base)).await.status(), 200);
 }
 

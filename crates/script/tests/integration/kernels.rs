@@ -51,8 +51,11 @@ fn rsi_and_macd_match_the_chart_indicators_exactly() {
 fn stochastic_and_ichimoku_match_the_chart_indicators() {
     let bars = bars();
     let stoch = Spec::StochSlow { k: 14, d: 3, smooth: 3 };
-    assert_close("stoch_k", &series("stoch_k(14, 3, 3)", &bars), &line(stoch.clone(), LineId::K, &bars), TOLERANCE);
-    assert_close("stoch_d", &series("stoch_d()", &bars), &line(stoch, LineId::D, &bars), TOLERANCE);
+    assert_exact("stoch_k", &series("stoch_k(14, 3, 3)", &bars), &line(stoch.clone(), LineId::K, &bars));
+    assert_exact("stoch_d", &series("stoch_d()", &bars), &line(stoch, LineId::D, &bars));
+    let long = Spec::StochSlow { k: 5, d: 100, smooth: 70 };
+    assert_exact("긴 stoch_k", &series("stoch_k(5, 100, 70)", &bars), &line(long.clone(), LineId::K, &bars));
+    assert_exact("긴 stoch_d", &series("stoch_d(5, 100, 70)", &bars), &line(long, LineId::D, &bars));
     let ichimoku = Spec::Ichimoku { conversion: 9, base: 26, span_b: 52, displacement: 26 };
     assert_exact("conversion", &series("ichimoku_conversion()", &bars), &line(ichimoku.clone(), LineId::Conversion, &bars));
     assert_exact("base", &series("ichimoku_base(26)", &bars), &line(ichimoku.clone(), LineId::Base, &bars));

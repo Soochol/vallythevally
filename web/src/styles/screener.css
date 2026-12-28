@@ -33,6 +33,8 @@
 .sentence-line[aria-current="true"]:hover,
 .sentence-lines > li[data-block] > .sentence-line[aria-current="true"] { background: var(--accent-soft); }
 .sentence-line[aria-current="true"] .sentence-condition { font-weight: 600; }
+@keyframes sentence-line-copied { from { background: color-mix(in srgb, var(--accent) 28%, transparent); } }
+@media (prefers-reduced-motion: no-preference) { .sentence-line[data-copied] { animation: sentence-line-copied var(--flash-note) ease-out; } }
 @media (width < 48rem), ((height < 30rem) and (pointer: coarse)) { .sentence-token, .sentence-condition [role="combobox"], .sentence-kind { min-height: var(--touch-min); min-width: var(--touch-min); } .sentence-token-input { font-size: var(--fs-l); } }
 .sentence-condition [role="combobox"] { gap: var(--s0); padding-right: var(--s1); background: var(--hover); color: var(--text); }
 .sentence-condition [role="combobox"] > svg { width: 12px; height: 12px; color: var(--text-3); }

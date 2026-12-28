@@ -341,6 +341,7 @@ impl Reads {
                     .route("/api/screener/run", post(run_screen).layer(DefaultBodyLimit::disable()))
                     .route("/api/screener/live", post(live_screen).layer(DefaultBodyLimit::disable()))
                     .route("/api/screener/history", post(history_screen).layer(DefaultBodyLimit::disable()))
+                    .route("/api/screener/condition-code", post(reads::screener_condition_code).layer(DefaultBodyLimit::disable()))
                     .with_state(ScreenState { screener: screener.clone(), documents: documents.clone() }),
             );
             router = router.merge(

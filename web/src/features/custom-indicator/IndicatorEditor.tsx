@@ -1,4 +1,5 @@
 import { isolateHistory } from "@codemirror/commands";
+import { EditorState, Transaction } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { WindowId } from "../../layout/kinds";
@@ -30,6 +31,8 @@ import { Knobs } from "./Knobs";
 import { useIndicatorLanguage } from "./language";
 import { drawnOn, LineLookPopover } from "./LineTools";
 import { nextColor } from "./plotColors";
+import type { HeadStatus } from "./conditionHead";
+import type { BaseCode } from "./panelSession";
 import type { SaveView } from "./saveStatus";
 import { SplitHandle } from "./SplitHandle";
 import type { Place, PlotLook } from "./types";
@@ -42,16 +45,19 @@ const ERROR_DELAY_MS = 700;
 const NO_DIAGNOSTICS: readonly ScriptDiagnostic[] = [];
 const MIN_CODE_WIDTH = 300;
 const MIN_DICTIONARY_WIDTH = 200;
+const READ_ONLY = [EditorState.readOnly.of(true), EditorState.transactionFilter.of((transaction) => (transaction.docChanged && transaction.annotation(Transaction.userEvent) !== undefined ? [] : transaction))];
 const PLACES = [{ value: "auto", label: "저절로" }, { value: "price", label: "봉 위" }, { value: "own", label: "아래 패널" }] as const;
 
 export interface IndicatorEditorProps {
   cellId: WindowId | null;
   name: string;
   onRename(name: string): void;
-  base: { readonly label: string; readonly about: string } | null;
+  base: BaseCode | null;
   description: string;
   onDescribe(description: string): void;
   view: SaveView;
+  status?: HeadStatus | null;
+  lock?: "settings" | "all";
   copied: boolean;
   onRetry(): void;
   onLogin: (() => void) | null;
@@ -110,7 +116,7 @@ function rewrite(view: EditorView, change: CodeChange, userEvent: string) {
 }
 
 export function IndicatorEditor(props: IndicatorEditorProps) {
-  const { source, analysis, plots } = props;
+  const { source, analysis, plots, lock } = props;
   const language = useIndicatorLanguage();
   const editor = useRef<EditorView | null>(null);
   const touched = useRef(false);
@@ -180,7 +186,7 @@ export function IndicatorEditor(props: IndicatorEditorProps) {
 
   const applyPlan = (plan: SnippetPlan | null) => {
     const view = editor.current;
-    if (!view) return;
+    if (!view || lock === "all") return;
     setRefusedAt(plan ? null : view.state.doc.toString());
     if (!plan) return;
     touched.current = true;
@@ -256,7 +262,7 @@ export function IndicatorEditor(props: IndicatorEditorProps) {
     pickedButton.current = button;
     setPicked((now) => (now === line ? null : line));
   }));
-  const [extensions] = useState(() => [indicatorExtensions(hooks), column.extension, usedLines, EditorView.lineWrapping]);
+  const [extensions] = useState(() => [indicatorExtensions(hooks), column.extension, usedLines, EditorView.lineWrapping, ...(lock === "all" ? READ_ONLY : [])]);
   useLineValues(column, { cellId: props.cellId, language, drawn, source, broken, params: props.params, plots });
 
   useLayoutEffect(() => column.label(looks, picked), [column, looks, picked]);
@@ -308,7 +314,7 @@ export function IndicatorEditor(props: IndicatorEditorProps) {
       return (
         <div className="ci-error">
           <button type="button" className="ci-error-text" onClick={() => goTo(diagnostic)}>{diagnostic.line}줄: {plainMessage(diagnostic.message)}</button>
-          {fix && <button type="button" className="btn btn-sm" onClick={() => applyFix(fix.source)}>{fix.label}</button>}
+          {fix && lock !== "all" && <button type="button" className="btn btn-sm" onClick={() => applyFix(fix.source)}>{fix.label}</button>}
         </div>
       );
     }
@@ -335,10 +341,10 @@ export function IndicatorEditor(props: IndicatorEditorProps) {
           <div className="ci-under">
             <div className="ci-say" aria-live="polite">{message}</div>
             {message === null && (arg ? <p className="ci-help"><b>{arg.label}</b>{arg.help}</p> : <p className="ci-help">{meaning}</p>)}
-            <Knobs params={params} values={props.params} onParam={props.onParam} />
+            {!lock && <Knobs params={params} values={props.params} onParam={props.onParam} />}
             {props.screenUse}
           </div>
-          {drawnCount > 0 && (
+          {drawnCount > 0 && !lock && (
             <div className="ci-foot">
               {growable && <button type="button" className="btn btn-sm btn-ghost" disabled={broken} onClick={addLine}>＋ 선 추가</button>}
               <span className="ci-place">
@@ -378,7 +384,7 @@ export function IndicatorEditor(props: IndicatorEditorProps) {
           </>
         )}
       </div>
-      {pickedItems.length > 0 && (
+      {!lock && pickedItems.length > 0 && (
         <LineLookPopover
           key={picked}
           anchor={pickedButton}
