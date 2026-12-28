@@ -5,7 +5,7 @@ use sha2::{Digest, Sha256};
 use super::period::{is_minute, period_name};
 use super::writing::{Setting, Span, Writing};
 use crate::strategies::{LeftOutCondition, MAX_LEFT_OUT_REASON_CHARS};
-use crate::api::{BarField, Bound, BollingerBand, BollingerTest, Condition, Direction, Extreme, IchimokuTest, MacdTest, MaOrder, PriceCompareBar, PriceCompareTest, PriceField, RsiTest, Screen, ScreenPeriod, ScreenRankBy, Side, StochasticTest, SurgeField};
+use crate::api::{BarField, Bound, BollingerBand, BollingerTest, Condition, Direction, ExcludeKind, Extreme, IchimokuTest, MacdTest, MaOrder, PriceCompareBar, PriceCompareTest, PriceField, RsiTest, Screen, ScreenPeriod, ScreenRankBy, Side, StochasticTest, SurgeField};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Converted {
@@ -59,7 +59,9 @@ const BAND_WIDTH: Span = Span(0.0, 10.0);
 const COLLECTED_DAYS: Span = Span(1.0, 60.0);
 const MILLIONS: Span = Span(-10_000_000.0, 10_000_000.0);
 const VI_TIMES: Span = Span(1.0, 1000.0);
+const MARKET_CAP: Span = Span(0.0, 10_000_000_000_000_000.0);
 const MILLION_DECIMALS: usize = 6;
+const HAS_COLLECTED_ROW: &str = "defined(program_net) or defined(whale_net) or defined(vi_count)";
 
 fn value_span(field: BarField) -> Span {
     match field {
@@ -135,16 +137,28 @@ fn within(w: &mut Writing, value: &str, min: Bound, max: Bound, span: Span) -> S
 }
 
 fn collected_sum(w: &mut Writing, series: &str, name: &str, days: &str) -> String {
-    w.term(name, format!("sum({series} if defined({series}) else 0, {days})"))
+    let collected = format!("{series} if defined({series}) else 0");
+    if !w.is_strategy() {
+        return w.term(name, format!("sum({collected}, {days})"));
+    }
+    let day = w.statement("day", collected);
+    w.statement("sum", format!("sum({day}, {days}) if defined(sum({day}, {days})) else cum({day})"))
 }
 
 fn net_buy(w: &mut Writing, condition: &Condition, series: &str, days: u32, min: Bound, max: Bound) -> Result<String, String> {
     let days = w.number("기간", f64::from(days), COLLECTED_DAYS);
-    let present = w.term("자료_있음", format!("count(defined({series}), {days}) > 0"));
-    let total = collected_sum(w, series, "순매수", &days);
+    let present = if w.is_strategy() {
+        format!("bars_since({HAS_COLLECTED_ROW}) < {days}")
+    } else {
+        w.term("자료_있음", format!("count(defined({series}), {days}) > 0"))
+    };
+    let bounds: Vec<(&str, &str, f64)> = [(">=", "최소", min), ("<=", "최대", max)].into_iter().filter_map(|(op, name, bound)| bound.0.map(|million| (op, name, million))).collect();
     let mut parts = vec![present];
-    for (op, name, bound) in [(">=", "최소", min), ("<=", "최대", max)] {
-        let Some(million) = bound.0 else { continue };
+    if bounds.is_empty() && w.is_strategy() {
+        return Ok(parts.remove(0));
+    }
+    let total = collected_sum(w, series, "순매수", &days);
+    for (op, name, million) in bounds {
         if million.to_string().split_once('.').is_some_and(|(_, fraction)| fraction.len() > MILLION_DECIMALS) {
             return Err(format!("{} 조건은 금액이 원 단위보다 잘게 나뉘어 코드로 옮길 수 없습니다", kind_name(condition)));
         }
@@ -247,18 +261,16 @@ pub(super) fn recent_of(condition: &Condition) -> u64 {
     }
 }
 
-pub fn condition_expr(condition: &Condition) -> Result<String, String> {
+fn writable(condition: &Condition) -> Result<(), String> {
     let name = kind_name(condition);
     if let Some(reason) = unwritable(condition) {
         return Err(reason);
     }
     match period_of(condition) {
-        None => return Err(format!("{name} 조건은 그 계열을 저장소에 더하기 전(PR 16)에는 전략 코드로 옮길 수 없습니다")),
-        Some(ScreenPeriod::Day) => {}
-        Some(period) if is_minute(period) => return Err(format!("{} {name} 조건은 옮기지 않습니다. 전략 코드 변환은 일봉 조건만 지원합니다", period_name(period))),
-        Some(period) => return Err(format!("{} {name} 조건은 옮기지 않습니다. 조건검색은 진행 중인 {}으로 판정하고 전략 코드의 tf()는 끝난 봉만 보므로 같은 종목을 고르지 않습니다", period_name(period), period_name(period))),
+        None | Some(ScreenPeriod::Day) => Ok(()),
+        Some(period) if is_minute(period) => Err(format!("{} {name} 조건은 옮기지 않습니다. 전략 코드 변환은 일봉 조건만 지원합니다", period_name(period))),
+        Some(period) => Err(format!("{} {name} 조건은 옮기지 않습니다. 조건검색은 진행 중인 {}으로 판정하고 전략 코드의 tf()는 끝난 봉만 보므로 같은 종목을 고르지 않습니다", period_name(period), period_name(period))),
     }
-    written(condition, &mut Writing::Strategy)
 }
 
 fn unwritable(condition: &Condition) -> Option<String> {
@@ -425,6 +437,7 @@ pub(super) fn written(condition: &Condition, w: &mut Writing) -> Result<String, 
                 }
             }
         }
+        Condition::MarketCap { min, max } => within(w, "market_cap", *min, *max, MARKET_CAP),
         Condition::ProgramNetBuy { days, min_million_won, max_million_won } => net_buy(w, condition, "program_net", *days, *min_million_won, *max_million_won)?,
         Condition::WhaleNetBuy { days, min_million_won, max_million_won } => net_buy(w, condition, "whale_net", *days, *min_million_won, *max_million_won)?,
         Condition::ViTriggered { days, min_count } => {
@@ -433,7 +446,6 @@ pub(super) fn written(condition: &Condition, w: &mut Writing) -> Result<String, 
             format!("{total} >= {}", w.number("횟수", f64::from(*min_count), VI_TIMES))
         }
         Condition::Rank { .. }
-        | Condition::MarketCap { .. }
         | Condition::VolumePivotBreakout { .. }
         | Condition::QuoteWall { .. }
         | Condition::QuoteTotals { .. }
@@ -449,61 +461,118 @@ fn quoted(text: &str) -> String {
 const RULE_HEAD: &str = "strategy(\"조건\", period=\"1D\")";
 const TIME_STOP: &str = "time_stop(20)";
 
-fn condition_rule(condition: &Condition) -> Result<String, String> {
-    let expr = condition_expr(condition)?;
-    let recent = recent_of(condition);
-    let rule = if recent > 1 { format!("bars_since({expr}) < {recent}") } else { expr };
-    match script::compile(&format!("{RULE_HEAD}\nbuy(when={rule})\n{TIME_STOP}\n")) {
-        Ok(_) => Ok(rule),
+fn recently(expr: String, recent: u64) -> String {
+    if recent > 1 { format!("bars_since({expr}) < {recent}") } else { expr }
+}
+
+fn written_lines(condition: &Condition, name: &str) -> Result<Vec<String>, String> {
+    writable(condition)?;
+    let mut writing = Writing::strategy(name);
+    let expr = written(condition, &mut writing)?;
+    Ok(writing.finish(name, &recently(expr, recent_of(condition))).lines().map(str::to_owned).collect())
+}
+
+struct Term {
+    name: String,
+    lines: Vec<String>,
+}
+
+fn assembled(head: &[String], groups: &[Vec<Term>]) -> String {
+    let mut lines = head.to_vec();
+    lines.extend(groups.iter().flatten().flat_map(|term| term.lines.iter().cloned()));
+    let when: Vec<String> = groups
+        .iter()
+        .filter_map(|group| match group.as_slice() {
+            [] => None,
+            [only] => Some(only.name.clone()),
+            many => Some(format!("({})", many.iter().map(|term| term.name.as_str()).collect::<Vec<_>>().join(" or "))),
+        })
+        .collect();
+    lines.push(String::new());
+    lines.push(format!("buy(when={})", when.join(" and ")));
+    lines.push(TIME_STOP.to_string());
+    lines.join("\n") + "\n"
+}
+
+fn term(condition: &Condition, name: String) -> Result<Term, String> {
+    let lines = written_lines(condition, &name)?;
+    let alone = [Vec::from([Term { name: name.clone(), lines: lines.clone() }])];
+    match script::compile(&assembled(&[RULE_HEAD.to_string()], &alone)) {
+        Ok(_) => Ok(Term { name, lines }),
         Err(_) => Err(format!("{} 조건은 값이 전략 코드에 쓸 수 있는 범위를 넘어 옮길 수 없습니다", kind_name(condition))),
     }
 }
 
+fn exclude_label(kind: ExcludeKind) -> &'static str {
+    match kind {
+        ExcludeKind::Etf => "ETF",
+        ExcludeKind::Preferred => "우선주",
+        ExcludeKind::Reit => "리츠",
+        ExcludeKind::Spac => "스팩",
+        ExcludeKind::Etn => "ETN",
+        ExcludeKind::Infrastructure => "인프라",
+        ExcludeKind::MutualFund => "뮤추얼펀드",
+        ExcludeKind::Managed => "관리종목",
+        ExcludeKind::InvestmentCautionAlert => "투자주의환기종목",
+        ExcludeKind::InvestmentWarning => "투자경고",
+        ExcludeKind::InvestmentDanger => "투자위험",
+        ExcludeKind::InvestmentCaution => "투자주의",
+        ExcludeKind::ShortTermOverheated => "단기과열",
+        ExcludeKind::TradingHalted => "거래정지",
+    }
+}
+
+const PARTIAL_OR_GROUP: &str = "같은 '또는' 묶음에서 옮긴 조건만 보므로 조건식보다 적게 고를 수 있습니다";
+
 pub fn convert(screen: &Screen) -> Converted {
     let mut skipped = Vec::new();
-    let mut lines = vec![format!("strategy({}, period=\"1D\")", quoted(if screen.name.is_empty() { "조건식에서 연 전략" } else { &screen.name })), String::new()];
-    let kinds: Vec<String> = screen.exclude.iter().map(crate::userdata::wire_name).collect();
-    let (static_kinds, status_kinds): (Vec<String>, Vec<String>) = kinds.into_iter().partition(|k| script::builtins::UNIVERSE_KINDS.contains(&k.as_str()));
+    let mut head = vec![format!("strategy({}, period=\"1D\")", quoted(if screen.name.is_empty() { "조건식에서 연 전략" } else { &screen.name })), String::new()];
+    let (static_kinds, status_kinds): (Vec<ExcludeKind>, Vec<ExcludeKind>) = screen.exclude.iter().copied().partition(|kind| script::builtins::UNIVERSE_KINDS.contains(&crate::userdata::wire_name(kind).as_str()));
     if !status_kinds.is_empty() {
-        skipped.push(left_out(None, format!("상태 제외({})는 오늘 지정 상태라 과거 날짜에 쓰면 미래참조이므로 옮기지 않습니다", status_kinds.join(", "))));
+        let labels: Vec<&str> = status_kinds.into_iter().map(exclude_label).collect();
+        skipped.push(left_out(None, format!("{} 제외는 오늘 지정된 상태라 지난 날에 적용하면 결과가 달라져 옮기지 않았습니다", labels.join("·"))));
     }
     if !screen.markets.is_empty() || !static_kinds.is_empty() {
         let markets: Vec<String> = if screen.markets.is_empty() { vec!["kospi".into(), "kosdaq".into()] } else { screen.markets.iter().map(crate::userdata::wire_name).collect() };
-        lines.push(format!("universe(markets={}, exclude={})", quoted(&markets.join("+")), quoted(&static_kinds.join(","))));
-        lines.push(String::new());
+        let exclude: Vec<String> = static_kinds.iter().map(crate::userdata::wire_name).collect();
+        head.push(format!("universe(markets={}, exclude={})", quoted(&markets.join("+")), quoted(&exclude.join(","))));
+        head.push(String::new());
     }
     let mut translated = 0;
-    let mut terms = Vec::new();
+    let mut groups: Vec<Vec<Term>> = Vec::new();
     for clause in screen.clauses() {
-        let mut names = Vec::new();
+        groups.push(Vec::new());
+        let grouped = clause.len() > 1;
+        let mut reasons = Vec::new();
         for at in clause {
-            match condition_rule(&screen.conditions[at]) {
-                Ok(rule) => {
-                    translated += 1;
-                    let name = format!("c{translated}");
-                    lines.push(format!("{name} = {rule}"));
-                    names.push(name);
+            let condition = &screen.conditions[at];
+            match term(condition, format!("c{}", translated + 1)) {
+                Ok(term) => {
+                    let group = groups.len() - 1;
+                    groups[group].push(term);
+                    match script::compile(&assembled(&head, &groups)) {
+                        Ok(_) => translated += 1,
+                        Err(diagnostics) => {
+                            groups[group].pop();
+                            let why = diagnostics.first().map(|diagnostic| diagnostic.message.clone()).unwrap_or_default();
+                            reasons.push((at, format!("{} 조건까지 넣으면 전략 코드의 한도를 넘어 옮기지 않았습니다. {why}", kind_name(condition))));
+                        }
+                    }
                 }
-                Err(reason) => skipped.push(left_out(Some(at), reason)),
+                Err(reason) => reasons.push((at, reason)),
             }
         }
-        match names.len() {
-            0 => (),
-            1 => terms.append(&mut names),
-            _ => terms.push(format!("({})", names.join(" or "))),
-        }
+        let partial = grouped && groups.last().is_some_and(|group| !group.is_empty());
+        skipped.extend(reasons.into_iter().map(|(at, reason)| left_out(Some(at), if partial { format!("{}. {PARTIAL_OR_GROUP}", reason.trim_end_matches('.')) } else { reason })));
     }
-    lines.push(String::new());
-    lines.push(format!("buy(when={})", terms.join(" and ")));
-    lines.push(TIME_STOP.to_string());
-    Converted { source: (translated > 0).then(|| lines.join("\n") + "\n"), left_out: skipped, conditions: translated }
+    Converted { source: (translated > 0).then(|| assembled(&head, &groups)), left_out: skipped, conditions: translated }
 }
 
 #[cfg(test)]
 pub(in crate::screener) mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
-    use domain::{KstDate, KstTime, Period, TimeOfDay, Venue, Weekday};
+    use domain::{KstDate, KstTime, TimeOfDay, Venue, Weekday};
     use serde_json::{Value, json};
 
     use super::*;
@@ -538,18 +607,18 @@ pub(in crate::screener) mod tests {
 
     fn code_picks(edition: &Edition, source: &str) -> BTreeSet<String> {
         let program = script::compile(source).unwrap_or_else(|e| panic!("{source}\n{}", e.iter().map(|d| d.to_string()).collect::<Vec<_>>().join("\n")));
+        let strategy = backtest::Strategy::new(program.clone()).unwrap();
         let Some(script::program::Action::Buy { when, .. }) = program.buy().cloned() else { panic!("buy가 없다") };
         let plan = script::plan::Plan::new(&program);
-        let bars = edition.period_bars(Period::Day).unwrap();
-        let codes: Vec<String> = edition.stock_codes().map(|c| c.as_str().to_string()).collect();
+        let prepared = crate::backtest_input::prepare(edition, &strategy).unwrap();
         let mut picked = BTreeSet::new();
-        for (s, code) in codes.iter().enumerate() {
-            let range = bars.range(s);
-            if range.is_empty() {
-                continue;
+        for &s in &prepared.stocks {
+            let data = prepared.data(s);
+            let stock = prepared.stock(s, &data);
+            let mut input = script::exec::Bars::new(stock.open, stock.high, stock.low, stock.close, stock.volume, stock.value).unwrap();
+            if let Some(market) = stock.market {
+                input = input.with_market(market).unwrap();
             }
-            let c = crate::backtest_run::columns(bars, range);
-            let input = script::exec::Bars::new(&c.open, &c.high, &c.low, &c.close, &c.volume, &c.value).unwrap();
             let mut evaluation = script::exec::Evaluation::new(&program.graph, &program.params, &plan, input);
             evaluation.run().unwrap();
             let last = match evaluation.column(when) {
@@ -558,7 +627,7 @@ pub(in crate::screener) mod tests {
                 other => panic!("조건이 아니다: {other:?}"),
             };
             if last {
-                picked.insert(code.clone());
+                picked.insert(stock.code.to_string());
             }
         }
         picked
@@ -764,27 +833,130 @@ pub(in crate::screener) mod tests {
             let screener = screener_picks(&edition, &store, &screen);
             assert_eq!(screener.len(), 1, "{label}: 조건검색은 경계 값을 고른다");
             let converted = convert(&screen);
-            let code = code_picks(&edition, &converted.source);
+            let code = code_picks(&edition, code_of(&converted));
             if screener != code {
-                differing.push(format!("{label}: 조건검색 {screener:?} / 코드 {code:?}\n{}", converted.source));
+                differing.push(format!("{label}: 조건검색 {screener:?} / 코드 {code:?}\n{}", code_of(&converted)));
             }
         }
         assert!(differing.is_empty(), "{}", differing.join("\n"));
+    }
+
+    fn flow(kind: &str, days: u32, min: Option<f64>, max: Option<f64>) -> Value {
+        json!({"kind": kind, "days": days, "minMillionWon": min, "maxMillionWon": max})
+    }
+
+    fn vi(days: u32, min_count: u32) -> Value {
+        json!({"kind": "vi_triggered", "days": days, "minCount": min_count})
+    }
+
+    fn cap(min: Option<f64>, max: Option<f64>) -> Value {
+        json!({"kind": "market_cap", "min": min, "max": max})
+    }
+
+    fn joined(conditions: Vec<Value>, or_with_previous: &[u32]) -> Screen {
+        Screen { or_with_previous: or_with_previous.to_vec(), ..screen(conditions) }
+    }
+
+    fn market_with_sparse_flows() -> (tempfile::TempDir, crate::screener::store::Store, usize) {
+        const FLOW_DAYS: usize = 8;
+        let mut days = open_days(KstDate::new(2025, 1, 2).unwrap(), 302);
+        days.remove(299);
+        days.remove(296);
+        let history_bars: Vec<usize> = (0..60).map(|i| if i % 6 == 5 { 1 + i / 12 } else { days.len() }).collect();
+        let (dir, store) = crate::backtest_run::tests::market_of(&history_bars, &days);
+        let codes: Vec<String> = (0..history_bars.len()).map(|i| format!("{:06}", 300_000 + i)).collect();
+        let mut state = 0x5EED_u64;
+        let mut next = move |below: u64| {
+            state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            (state >> 33) % below
+        };
+        let mut rows = Vec::new();
+        for (stock, code) in codes.iter().enumerate() {
+            for (back, &day) in days.iter().rev().take(FLOW_DAYS.min(history_bars[stock])).enumerate() {
+                let silent_lately = stock % 9 == 4 && back < 5;
+                if silent_lately || next(3) == 0 {
+                    continue;
+                }
+                let mut won = || (next(8) != 0).then(|| (next(15) as i64 - 6) * 50_000_000);
+                let (whale, program) = (won(), won());
+                let count = (next(8) != 0).then(|| next(6).saturating_sub(3) as i32);
+                rows.push((day, code.as_str(), whale, program, count));
+            }
+        }
+        crate::backtest_run::tests::write_sparse_micro(&store, dir.path(), &rows);
+        let listing: Vec<_> = codes.iter().enumerate().map(|(i, code)| {
+            let code = domain::StockCode::parse(code).unwrap();
+            let listed_shares = (i % 11 != 3).then(|| std::num::NonZeroU64::new(1_000_000).unwrap());
+            crate::kiwoom::wire::ScreenerListing { code, name: format!("가상{}", code.as_str()), listed_on: Some(days[days.len() - history_bars[i]]), excludable_as: vec![], market: crate::api::Market::Kospi, listed_shares }
+        }).collect();
+        store.replace_listing(&listing).unwrap();
+        (dir, store, history_bars.len())
+    }
+
+    #[test]
+    fn market_cap_and_collected_flow_conditions_pick_the_screeners_stocks() {
+        let (_dir, store, stocks) = market_with_sparse_flows();
+        let edition = Edition::load(&store).unwrap();
+        let program = |days, min, max| flow("program_net_buy", days, min, max);
+        let whale = |days, min, max| flow("whale_net_buy", days, min, max);
+        let up = || json!({"kind": "change", "period": "D", "recentBars": 1, "back": 1, "minPct": 0.0, "maxPct": null});
+        let cases = [
+            ("프로그램 5일 하한", screen(vec![program(5, Some(100.0), None)])),
+            ("프로그램 3일 범위", screen(vec![program(3, Some(-200.0), Some(100.0))])),
+            ("프로그램 1일 상한 0", screen(vec![program(1, None, Some(0.0))])),
+            ("프로그램 7일 음수 상한", screen(vec![program(7, None, Some(-50.0))])),
+            ("고래 5일 소수 하한", screen(vec![whale(5, Some(0.5), None)])),
+            ("고래 2일 음수 범위", screen(vec![whale(2, Some(-300.0), Some(-50.0))])),
+            ("고래 4일 0 이상", screen(vec![whale(4, Some(0.0), None)])),
+            ("VI 5일 1회", screen(vec![vi(5, 1)])),
+            ("VI 5일 3회", screen(vec![vi(5, 3)])),
+            ("VI 1일 1회", screen(vec![vi(1, 1)])),
+            ("시가총액 하한", screen(vec![cap(Some(2e10), None)])),
+            ("시가총액 상한", screen(vec![cap(None, Some(2e10))])),
+            ("시가총액 범위", screen(vec![cap(Some(1e10), Some(3e10))])),
+            ("프로그램 또는 VI 그리고 등락", joined(vec![program(5, Some(200.0), None), vi(3, 2), up()], &[1])),
+            ("등락 그리고 고래 또는 시가총액", joined(vec![up(), whale(5, Some(300.0), None), cap(None, Some(1e10))], &[2])),
+            ("세 조건 또는", joined(vec![program(1, Some(200.0), None), whale(1, Some(200.0), None), vi(1, 2)], &[1, 2])),
+            ("두 또는 묶음", joined(vec![program(3, Some(0.0), None), cap(Some(3e10), None), vi(5, 1), up()], &[1, 3])),
+        ];
+        let mut differing = Vec::new();
+        for (label, screen) in cases {
+            let converted = convert(&screen);
+            assert!(converted.left_out.is_empty(), "{label}: {:?}", converted.left_out);
+            let (screener, code) = (screener_picks(&edition, &store, &screen), code_picks(&edition, code_of(&converted)));
+            assert!(!screener.is_empty() && screener.len() < stocks, "{label}: 일부만 골라야 대조가 의미 있다: {}", screener.len());
+            if screener != code {
+                let only_screener: Vec<_> = screener.difference(&code).collect();
+                let only_code: Vec<_> = code.difference(&screener).collect();
+                differing.push(format!("{label}: 조건검색만 {only_screener:?} / 코드만 {only_code:?}\n{}", code_of(&converted)));
+            }
+        }
+        assert!(differing.is_empty(), "{}", differing.join("\n\n"));
+    }
+
+    #[test]
+    fn a_million_won_bound_finer_than_a_won_is_named_and_left_out() {
+        let converted = convert(&screen(vec![flow("program_net_buy", 5, Some(0.0000005), None), flow("whale_net_buy", 5, Some(0.000001), None)]));
+        assert_eq!(converted.conditions, 1);
+        assert!(code_of(&converted).contains("c1_sum >= round(0.000001 * 1000000)"), "{}", code_of(&converted));
+        assert_eq!(converted.left_out.len(), 1, "{:?}", converted.left_out);
+        assert_eq!(converted.left_out[0].condition, Some(1));
+        assert!(converted.left_out[0].reason.contains("원 단위보다"), "{}", converted.left_out[0].reason);
     }
 
     #[test]
     fn price_compare_reads_as_code_with_whole_number_percent_factors() {
         let expr = |bar: Value, right: &str, test: Value| {
             let screen = screen(vec![json!({"kind": "price_compare", "period": "D", "recentBars": 1, "left": "close", "bar": bar, "right": right, "test": test})]);
-            condition_expr(&screen.conditions[0]).unwrap()
+            written_lines(&screen.conditions[0], "c1").unwrap().join("\n")
         };
         let same = || json!({"kind": "same"});
-        assert_eq!(expr(same(), "open", json!({"kind": "above"})), "close > open");
-        assert_eq!(expr(json!({"kind": "previous"}), "high", json!({"kind": "at_least"})), "close >= shift(high, 1)");
-        assert_eq!(expr(json!({"kind": "ago", "bars": 3}), "close", json!({"kind": "equal"})), "close == shift(close, 3)");
-        assert_eq!(expr(same(), "open", json!({"kind": "above_by", "pct": 5.0})), "(close - open) * 100 >= 5 * open");
-        assert_eq!(expr(same(), "open", json!({"kind": "above_by", "pct": 3.3})), "(close - open) * 1000 >= 33 * open");
-        assert_eq!(expr(same(), "open", json!({"kind": "below_by", "pct": 0.05})), "(open - close) * 10000 >= 5 * open");
+        assert_eq!(expr(same(), "open", json!({"kind": "above"})), "c1 = close > open");
+        assert_eq!(expr(json!({"kind": "previous"}), "high", json!({"kind": "at_least"})), "c1 = close >= shift(high, 1)");
+        assert_eq!(expr(json!({"kind": "ago", "bars": 3}), "close", json!({"kind": "equal"})), "c1 = close == shift(close, 3)");
+        assert_eq!(expr(same(), "open", json!({"kind": "above_by", "pct": 5.0})), "c1 = (close - open) * 100 >= 5 * open");
+        assert_eq!(expr(same(), "open", json!({"kind": "above_by", "pct": 3.3})), "c1 = (close - open) * 1000 >= 33 * open");
+        assert_eq!(expr(same(), "open", json!({"kind": "below_by", "pct": 0.05})), "c1 = (open - close) * 10000 >= 5 * open");
     }
 
     #[test]
@@ -837,10 +1009,8 @@ pub(in crate::screener) mod tests {
         let screen: Screen = serde_json::from_value(json!({"id": "S1", "name": "가\"나", "markets": ["kosdaq"], "exclude": [], "conditions": [
             {"kind": "new_high", "period": "W", "recentBars": 1, "field": "close", "n": 5},
             {"kind": "surge", "period": "5m", "recentBars": 2, "field": "volume", "n": 20, "times": 3.0},
-            {"kind": "market_cap", "min": 1e11, "max": null},
-            {"kind": "program_net_buy", "days": 5, "minMillionWon": 100.0, "maxMillionWon": null},
-            {"kind": "whale_net_buy", "days": 5, "minMillionWon": 100.0, "maxMillionWon": null},
-            {"kind": "vi_triggered", "days": 5, "minCount": 1},
+            {"kind": "rank", "by": "traded_value", "within": 30},
+            {"kind": "volume_pivot_breakout", "period": "D", "recentBars": 1, "n": 4},
             {"kind": "quote_wall", "period": "5m", "recentBars": 1, "side": "ask", "basis": "same", "test": "fresh_reach", "minWallWon": 100_000_000},
             {"kind": "quote_totals", "period": "5m", "recentBars": 1, "mode": "to_buy", "minRatio": 1.5, "minTotalWon": null},
             {"kind": "quote_ratio", "period": "5m", "recentBars": 1, "test": {"kind": "breakout", "value": 2.0, "direction": "up"}, "minTotalWon": null},
@@ -849,18 +1019,42 @@ pub(in crate::screener) mod tests {
         let converted = convert(&screen);
         assert_eq!(converted.conditions, 1);
         let numbers: Vec<_> = converted.left_out.iter().map(|left| left.condition).collect();
-        assert_eq!(numbers, (1..=9).map(Some).collect::<Vec<_>>(), "{:?}", converted.left_out);
+        assert_eq!(numbers, (1..=7).map(Some).collect::<Vec<_>>(), "{:?}", converted.left_out);
         let reason = |at: usize| converted.left_out[at].reason.as_str();
         assert!(reason(0).contains("주봉 신고가 조건은 옮기지 않습니다"), "{}", reason(0));
         assert!(reason(1).contains("5분봉 급증 조건은 옮기지 않습니다"), "{}", reason(1));
-        assert!(reason(2).contains("시가총액"));
-        assert!(reason(6).contains("호가벽 도달"), "{}", reason(6));
-        assert!(reason(7).contains("호가 총잔량 우위"), "{}", reason(7));
-        assert_eq!(reason(8), "호가비 조건은 분봉 전용 호가 조건이라 전략 코드로 옮길 수 없습니다");
+        assert!(reason(2).contains("거래대금 순위"), "{}", reason(2));
+        assert!(reason(3).contains("거래량 기준봉 고가 돌파"), "{}", reason(3));
+        assert!(reason(4).contains("호가벽 도달"), "{}", reason(4));
+        assert!(reason(5).contains("호가 총잔량 우위"), "{}", reason(5));
+        assert_eq!(reason(6), "호가비 조건은 분봉 전용 호가 조건이라 전략 코드로 옮길 수 없습니다");
         assert_eq!(code_of(&converted), "strategy(\"가\\\"나\", period=\"1D\")\n\nuniverse(markets=\"kosdaq\", exclude=\"\")\n\nc1 = defined(rsi(close, 14)) and rsi(close, 14) <= 30\n\nbuy(when=c1)\ntime_stop(20)\n");
         script::compile(code_of(&converted)).unwrap();
         let empty = convert(&screen_of_nothing());
         assert_eq!((empty.source, empty.left_out), (None, vec![]), "옮길 조건이 없으면 코드를 주지 않는다");
+    }
+
+    #[test]
+    fn a_partly_translated_or_group_says_it_picks_fewer_than_the_screen() {
+        let change = || json!({"kind": "change", "period": "D", "recentBars": 1, "back": 1, "minPct": 5.0, "maxPct": null});
+        let rank = || json!({"kind": "rank", "by": "gain", "within": 20});
+        let reasons = |conditions: Vec<Value>, or_with_previous: &[u32]| convert(&joined(conditions, or_with_previous)).left_out.into_iter().map(|left| (left.condition, left.reason.ends_with(PARTIAL_OR_GROUP))).collect::<Vec<_>>();
+        assert_eq!(reasons(vec![change(), rank()], &[1]), [(Some(2), true)]);
+        assert_eq!(reasons(vec![rank(), change()], &[1]), [(Some(1), true)]);
+        assert_eq!(reasons(vec![rank(), rank(), change()], &[1]), [(Some(1), false), (Some(2), false)], "묶음이 통째로 빠지면 남은 조건을 말하지 않는다");
+        assert_eq!(reasons(vec![change(), rank()], &[]), [(Some(2), false)]);
+    }
+
+    #[test]
+    fn a_condition_that_would_push_the_code_over_a_strategy_limit_is_named_and_left_out() {
+        let conditions: Vec<Value> = (0..10).map(|i| json!({"kind": "ma_alignment", "period": "D", "recentBars": 1, "method": "ema", "lengths": (0..60).map(|n| 2 + i * 60 + n).collect::<Vec<u32>>(), "order": "bullish"})).collect();
+        let converted = convert(&screen(conditions));
+        let source = code_of(&converted);
+        script::compile(source).unwrap();
+        assert!(converted.conditions >= 1 && converted.conditions < 10, "{}", converted.conditions);
+        assert_eq!(converted.left_out.len(), 10 - converted.conditions, "{:?}", converted.left_out);
+        assert!(converted.left_out.iter().all(|left| left.reason.starts_with("이평 정배열·역배열 조건까지 넣으면 전략 코드의 한도를 넘어")), "{:?}", converted.left_out);
+        assert_eq!(converted.left_out[0].condition, Some(converted.conditions as u32 + 1));
     }
 
     #[test]
@@ -895,15 +1089,9 @@ pub(in crate::screener) mod tests {
         };
         let converted = ranged(json!(["etf", "spac", "managed", "trading_halted"]));
         assert_eq!(code_of(&converted), "strategy(\"범위\", period=\"1D\")\n\nuniverse(markets=\"kospi+kosdaq\", exclude=\"etf,spac\")\n\nc1 = defined(rsi(close, 14)) and rsi(close, 14) <= 30\n\nbuy(when=c1)\ntime_stop(20)\n");
-        assert_eq!(converted.left_out, [LeftOutCondition { condition: None, reason: "상태 제외(managed, trading_halted)는 오늘 지정 상태라 과거 날짜에 쓰면 미래참조이므로 옮기지 않습니다".into() }]);
+        assert_eq!(converted.left_out, [LeftOutCondition { condition: None, reason: "관리종목·거래정지 제외는 오늘 지정된 상태라 지난 날에 적용하면 결과가 달라져 옮기지 않았습니다".into() }]);
         script::compile(code_of(&converted)).unwrap();
         assert!(!code_of(&ranged(json!(["managed"]))).contains("universe"));
-    }
-
-    fn joined(conditions: Vec<Value>, or_with_previous: &[u32]) -> Screen {
-        let mut screen = screen(conditions);
-        screen.or_with_previous = or_with_previous.to_vec();
-        screen
     }
 
     #[test]

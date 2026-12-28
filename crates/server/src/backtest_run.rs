@@ -1146,12 +1146,18 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn write_micro(store: &Store, dir: &std::path::Path, rows: &[(KstDate, &str, i64, i64, i32)]) {
+        let rows: Vec<_> = rows.iter().map(|&(day, symbol, whale, program, vi)| (day, symbol, Some(whale), Some(program), Some(vi))).collect();
+        write_sparse_micro(store, dir, &rows);
+    }
+
+    pub(crate) fn write_sparse_micro(store: &Store, dir: &std::path::Path, rows: &[(KstDate, &str, Option<i64>, Option<i64>, Option<i32>)]) {
         let shared = dir.join("shared");
         let micro_dir = crate::shared_data::daily_micro_dir(&shared);
         std::fs::create_dir_all(&micro_dir).unwrap();
         let mut by_date: std::collections::BTreeMap<i32, Vec<String>> = std::collections::BTreeMap::new();
         for &(day, symbol, whale, program, vi) in rows {
             let date = day.year() * 10_000 + i32::from(day.month()) * 100 + i32::from(day.day());
+            let [whale, program, vi] = [whale, program, vi.map(i64::from)].map(|value| value.map_or_else(|| "NULL".to_string(), |value| value.to_string()));
             by_date.entry(date).or_default().push(format!("({date}, '{symbol}', {whale}, {program}, 0, 0, 0, {vi}, 0)"));
         }
         for (date, values) in by_date {
