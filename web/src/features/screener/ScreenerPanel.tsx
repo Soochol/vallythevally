@@ -69,6 +69,7 @@ import { useResultColumns } from "./useResultColumns";
 import { Results, type ScreenerTableSlotProps } from "./ScreenerResults";
 import { NoScreen, StatusErrorBand, UpdateBand, writerNotice, WriterStatus } from "./ScreenerStatusBands";
 import { EditConditionsButton, SentenceEditor } from "./SentenceEditor";
+import { matchedColumnPx, matchedConditionTotal } from "./MatchedConditions";
 import { useCustomContext, useScreenHold } from "./customContext";
 import { useScreenEditing } from "./useScreenEditing";
 import { useNewDataRerun } from "./useNewDataRerun";
@@ -197,7 +198,7 @@ export function ScreenerPanel({
   const result = shownResult(run);
   const [liveSession, setLiveSession] = useState(0);
   const diffScopeKey = useMemo(
-    () => (screen ? `${liveSession}:${screen.id}:${screen.minuteBars ?? "confirmed"}:${JSON.stringify(screen.conditions)}:${screen.markets.join(",")}:${screen.exclude.join(",")}` : null),
+    () => (screen ? `${liveSession}:${screen.id}:${screen.minuteBars ?? "confirmed"}:${JSON.stringify(screen.conditions)}:${screen.markets.join(",")}:${screen.exclude.join(",")}:${screen.orWithPrevious?.join(",") ?? ""}` : null),
     [liveSession, screen],
   );
   const diffInputRows = result && !(result.rows.length === 0 && result.missingSummary > 0) ? result.rows : null;
@@ -244,12 +245,12 @@ export function ScreenerPanel({
   const [pastKeyboardFocus, setPastKeyboardFocus] = useState<PastKeyboardFocusRequest | null>(null);
   const pastSelectedKey = pastWindow.selected ? pastRowKey(pastWindow.selected) : null;
   const minuteSyncFor = useCallback((code: SymbolCode): MinuteOpenSync | undefined => {
-    const period = screen ? firstMinutePeriod(screen) : null;
+    const matched = result?.rows.find((row) => row.symbol === code);
+    const period = screen ? firstMinutePeriod(screen, matched?.matchedConditions) : null;
     if (!period || !screen) return undefined;
     const quoteTotalsShares = hasQuoteTotalsConditions(screen) || undefined;
     const quoteRatio = hasQuoteRatioConditions(screen) || undefined;
     const venue = hasQuoteWallConditions(screen) || quoteTotalsShares || quoteRatio ? "krx" : undefined;
-    const matched = result?.rows.find((row) => row.symbol === code);
     if (matched?.matchedAt !== undefined && result) {
       const matchedDay = kstDateFromUnix(matched.matchedAt);
       return { period, jumpDate: matchedDay < result.asOf ? matchedDay : null, venue, quoteTotalsShares, quoteRatio };
@@ -378,7 +379,7 @@ export function ScreenerPanel({
   const panelItems: MenuItem[] = viewItems.length > 0 ? [{ kind: "separator" }, ...viewItems] : [];
   const pairRows = surface?.renderTable === undefined;
   const matched = useMemo(() => (result ? matchedColumnSpan(rows, result.asOf, minute) : "day"), [result, rows, minute]);
-  const columns = useResultColumns(panel, screen?.conditions ?? NO_CONDITIONS, { fitToWidth: surface ? surface.fitColumns : true, pairRows, matched });
+  const columns = useResultColumns(panel, screen?.conditions ?? NO_CONDITIONS, { fitToWidth: surface ? surface.fitColumns : true, pairRows, matched, conditionColumnPx: screen ? matchedColumnPx(matchedConditionTotal(screen)) : 0 });
   const setSort = useScreenerStore((s) => s.setSort);
   const minuteResult = result?.minuteBasis !== undefined || minute;
   const summary = isPast

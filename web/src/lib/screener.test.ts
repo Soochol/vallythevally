@@ -175,37 +175,37 @@ test("날짜는 기준과 같은 해면 연도를 빼고 요일을 붙인다", (
 
 test("맞은 날짜가 기준 관측일의 봉이면 당일·이번 주·이번 달로 보인다", () => {
   const daily = screenOf([newHigh("D", "high", 200, 1)]);
-  expect(matchedDateText(daily, "2026-11-10", "2026-11-10")).toEqual({ text: "당일", current: true });
-  expect(matchedDateText(daily, "2026-11-06", "2026-11-10")).toEqual({ text: "11-06", current: false });
-  expect(matchedDateText(daily, "2025-12-30", "2026-01-02")).toEqual({ text: "2025-12-30", current: false });
+  expect(matchedDateText(daily, { matchedDate: "2026-11-10" }, "2026-11-10")).toEqual({ text: "당일", current: true });
+  expect(matchedDateText(daily, { matchedDate: "2026-11-06" }, "2026-11-10")).toEqual({ text: "11-06", current: false });
+  expect(matchedDateText(daily, { matchedDate: "2025-12-30" }, "2026-01-02")).toEqual({ text: "2025-12-30", current: false });
 
   const weekly = screenOf([newHigh("W", "close", 52, 1)]);
-  expect(matchedDateText(weekly, "2026-11-09", "2026-11-11")).toEqual({ text: "이번 주", current: true });
-  expect(matchedDateText(weekly, "2025-12-29", "2026-01-02")).toEqual({ text: "이번 주", current: true });
-  expect(matchedDateText(weekly, "2026-11-02", "2026-11-11")).toEqual({ text: "11-02 주", current: false });
+  expect(matchedDateText(weekly, { matchedDate: "2026-11-09" }, "2026-11-11")).toEqual({ text: "이번 주", current: true });
+  expect(matchedDateText(weekly, { matchedDate: "2025-12-29" }, "2026-01-02")).toEqual({ text: "이번 주", current: true });
+  expect(matchedDateText(weekly, { matchedDate: "2026-11-02" }, "2026-11-11")).toEqual({ text: "11-02 주", current: false });
 
   const monthly = screenOf([newHigh("M", "low", 12, 1)]);
-  expect(matchedDateText(monthly, "2026-11-02", "2026-11-10")).toEqual({ text: "이번 달", current: true });
-  expect(matchedDateText(monthly, "2026-10-01", "2026-11-10")).toEqual({ text: "10월", current: false });
-  expect(matchedDateText(monthly, "2025-12-01", "2026-01-05")).toEqual({ text: "2025년 12월", current: false });
+  expect(matchedDateText(monthly, { matchedDate: "2026-11-02" }, "2026-11-10")).toEqual({ text: "이번 달", current: true });
+  expect(matchedDateText(monthly, { matchedDate: "2026-10-01" }, "2026-11-10")).toEqual({ text: "10월", current: false });
+  expect(matchedDateText(monthly, { matchedDate: "2025-12-01" }, "2026-01-05")).toEqual({ text: "2025년 12월", current: false });
 });
 
 test("맞은 날짜는 봉으로 따지는 첫 줄의 봉 주기로 보이고, 그런 줄이 없으면 일봉으로 보인다", () => {
   const weeklyFirst = screenOf([newHigh("W", "close", 52, 1), newHigh("D", "volume", 20, 1)]);
-  expect(matchedDateText(weeklyFirst, "2026-11-09", "2026-11-11")).toEqual({ text: "이번 주", current: true });
-  expect(matchedDateText(weeklyFirst, "2026-11-02", "2026-11-11")).toEqual({ text: "11-02 주", current: false });
+  expect(matchedDateText(weeklyFirst, { matchedDate: "2026-11-09" }, "2026-11-11")).toEqual({ text: "이번 주", current: true });
+  expect(matchedDateText(weeklyFirst, { matchedDate: "2026-11-02" }, "2026-11-11")).toEqual({ text: "11-02 주", current: false });
 
   const dailyFirst = screenOf([newHigh("D", "volume", 20, 1), newHigh("W", "close", 52, 1)]);
-  expect(matchedDateText(dailyFirst, "2026-11-09", "2026-11-11")).toEqual({ text: "11-09", current: false });
+  expect(matchedDateText(dailyFirst, { matchedDate: "2026-11-09" }, "2026-11-11")).toEqual({ text: "11-09", current: false });
 
   const capFirst = screenOf([marketCap, newHigh("M", "high", 12, 1)]);
-  expect(matchedDateText(capFirst, "2026-11-02", "2026-11-10")).toEqual({ text: "이번 달", current: true });
+  expect(matchedDateText(capFirst, { matchedDate: "2026-11-02" }, "2026-11-10")).toEqual({ text: "이번 달", current: true });
 
   const capOnly = screenOf([marketCap]);
-  expect(matchedDateText(capOnly, "2026-11-10", "2026-11-10")).toEqual({ text: "당일", current: true });
-  expect(matchedDateText(capOnly, "2026-11-09", "2026-11-10")).toEqual({ text: "11-09", current: false });
+  expect(matchedDateText(capOnly, { matchedDate: "2026-11-10" }, "2026-11-10")).toEqual({ text: "당일", current: true });
+  expect(matchedDateText(capOnly, { matchedDate: "2026-11-09" }, "2026-11-10")).toEqual({ text: "11-09", current: false });
 
-  expect(matchedDateText(screenOf([]), "2026-11-10", "2026-11-10")).toEqual({ text: "당일", current: true });
+  expect(matchedDateText(screenOf([]), { matchedDate: "2026-11-10" }, "2026-11-10")).toEqual({ text: "당일", current: true });
 });
 
 const row = (symbol: string, name: string, close: number, changeRate: number | null, matchedDate: string): ScreenerRow => ({
@@ -227,6 +227,21 @@ const order = (sorted: readonly ScreenerRow[]) => sorted.map((r) => r.symbol);
 
 test("결과는 기본으로 맞은 날짜 최신순이고, 같으면 종목코드 순이다", () => {
   expect(order(sortRows(rows, DEFAULT_SORT))).toEqual(["000100", "000300", "000050", "000200"]);
+});
+
+const kst = (time: string) => Date.parse(`${time}+09:00`) / 1000;
+
+test("분봉과 일봉이 섞이면 맞은 날이 늦은 행이 먼저이고, 같은 날이면 분봉 시각이 늦은 행이 먼저, 시각이 없는 행이 뒤다", () => {
+  const mixed: ScreenerRow[] = [
+    { ...row("000100", "가", 5000, 1, "2026-11-09"), matchedAt: kst("2026-11-09T15:00:00") },
+    row("000200", "나", 5000, 1, "2026-11-10"),
+    { ...row("000300", "다", 5000, 1, "2026-11-10"), matchedAt: kst("2026-11-10T08:00:00") },
+    { ...row("000400", "라", 5000, 1, "2026-11-10"), matchedAt: kst("2026-11-10T10:00:00") },
+    row("000500", "마", 5000, 1, "2026-11-09"),
+  ];
+
+  expect(order(sortRows(mixed, DEFAULT_SORT))).toEqual(["000400", "000300", "000200", "000100", "000500"]);
+  expect(order(sortRows(mixed, { key: "matchedDate", descending: false }))).toEqual(["000500", "000100", "000200", "000300", "000400"]);
 });
 
 test("열을 바꿔 정렬해도 같은 값은 종목코드 순이고, 등락률이 없는 행은 늘 끝이다", () => {
@@ -391,8 +406,8 @@ test("분봉 matchedAt은 오늘이면 HH:MM, 지난 날이면 MM/DD HH:MM으로
   const minuteScreen = screenOf([newHigh("5m", "high", 20, 1)]);
   const today1005 = Date.parse("2026-12-03T10:05:00+09:00") / 1000;
   const prev1530 = Date.parse("2026-12-02T15:30:00+09:00") / 1000;
-  expect(matchedDateText(minuteScreen, "2026-12-03", "2026-12-03", today1005)).toEqual({ text: "10:05", current: true });
-  expect(matchedDateText(minuteScreen, "2026-12-02", "2026-12-03", prev1530)).toEqual({ text: "12/02 15:30", current: false });
+  expect(matchedDateText(minuteScreen, { matchedDate: "2026-12-03", matchedAt: today1005 }, "2026-12-03")).toEqual({ text: "10:05", current: true });
+  expect(matchedDateText(minuteScreen, { matchedDate: "2026-12-02", matchedAt: prev1530 }, "2026-12-03")).toEqual({ text: "12/02 15:30", current: false });
   expect(minutePeriodBadge({ period: "5m", barStart: today1005, confirmed: true }, "open", "2026-12-03")).toBe("5분봉 10:05 확정");
   expect(minutePeriodBadge({ period: "5m", barStart: today1005, confirmed: false }, "open", "2026-12-03")).toBe("5분봉 10:05 진행 중");
   expect(minutePeriodBadge({ period: "5m", barStart: prev1530, confirmed: true }, "pre_open", "2026-12-03")).toBe("5분봉 12/02 15:30 기준");

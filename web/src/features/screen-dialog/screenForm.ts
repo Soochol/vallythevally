@@ -30,6 +30,7 @@ import { customParamKey } from "../../chart/indicators/custom";
 import { KINDS } from "../../chart/indicators/kinds";
 import { conditionHold, type CustomCondition, type CustomContext, defaultChoice, plainReason } from "../../lib/customCondition";
 import type { ScriptChoice, ScriptSpan, ScriptVerdict } from "../../wasm/script/script.js";
+import { clausesOf, type DropSpot, droppedLine, duplicatedLine, type Join, joinedAbove, movedLine, orPositions, removedLine, withClauses } from "./clauses";
 import { type BarCondition, type ConditionKind, conditionNeededBars, excludedInOrder, hasMinuteConditions, isBarCondition, isBarKind, isMinuteOnlyKind, isMinutePeriod, isPercentTest, MINUTE_REGULAR_BARS_PER_DAY, MINUTE_RETENTION, PERIOD_NAME, UNIT } from "../../lib/screener";
 
 const MAX_SCREENS = 50;
@@ -85,6 +86,7 @@ export interface ScreenDraft {
   markets: readonly Market[];
   exclude: readonly ExcludeKind[];
   minuteBars?: MinuteBarMode;
+  joined?: readonly number[];
 }
 
 function draftHasMinuteConditions(conditions: readonly ConditionDraft[]): boolean {
@@ -434,13 +436,15 @@ export function draftOf(screen: Screen | null): ScreenDraft {
     const line = isBarCondition(condition) ? { period: condition.period, recentBars: text(condition.recentBars) } : { period: conditions.at(-1)?.period ?? "D", recentBars: "1" };
     conditions.push({ key: conditions.length, ...line, ...fieldsOf(condition) });
   }
-  return {
+  const draft: ScreenDraft = {
     name: screen.name,
     conditions,
     markets: screen.markets,
     exclude: screen.exclude,
     ...(screen.minuteBars === "current" && draftHasMinuteConditions(conditions) ? { minuteBars: "current" } : {}),
   };
+  const joined = conditions.filter((line) => screen.orWithPrevious?.includes(line.key)).map((line) => line.key);
+  return joined.length > 0 ? withClauses(draft, clausesOf({ conditions, joined })) : draft;
 }
 
 export function addCondition(draft: ScreenDraft, period?: ScreenPeriod): ScreenDraft {
@@ -479,7 +483,17 @@ export function chooseIndicator(draft: ScreenDraft, key: number, indicator: Chos
 }
 
 export function removeCondition(draft: ScreenDraft, key: number): ScreenDraft {
-  return normalizeMinuteBars({ ...draft, conditions: draft.conditions.filter((c) => c.key !== key) });
+  return normalizeMinuteBars(withClauses(draft, removedLine(clausesOf(draft), key)));
+}
+
+export function duplicateCondition(draft: ScreenDraft, key: number): ScreenDraft {
+  if (draft.conditions.length >= MAX_CONDITIONS || !draft.conditions.some((c) => c.key === key)) return draft;
+  const copyKey = Math.max(...draft.conditions.map((c) => c.key)) + 1;
+  return withClauses(draft, duplicatedLine(clausesOf(draft), key, copyKey));
+}
+
+export function setJoin(draft: ScreenDraft, key: number, join: Join): ScreenDraft {
+  return withClauses(draft, joinedAbove(clausesOf(draft), key, join));
 }
 
 export function editCondition(draft: ScreenDraft, line: ConditionDraft): ScreenDraft {
@@ -554,19 +568,13 @@ export function moveCondition(draft: ScreenDraft, key: number, by: -1 | 1): Scre
   const from = draft.conditions.findIndex((c) => c.key === key);
   const to = from + by;
   if (from < 0 || to < 0 || to >= draft.conditions.length) return draft;
-  const conditions = [...draft.conditions];
-  [conditions[from], conditions[to]] = [conditions[to]!, conditions[from]!];
-  return { ...draft, conditions };
+  return withClauses(draft, movedLine(clausesOf(draft), key, by));
 }
 
-export function placeCondition(draft: ScreenDraft, key: number, target: number): ScreenDraft {
-  const from = draft.conditions.findIndex((c) => c.key === key);
-  const to = draft.conditions.findIndex((c) => c.key === target);
-  const line = draft.conditions[from];
-  if (!line || to < 0 || from === to) return draft;
-  const conditions = draft.conditions.filter((c) => c.key !== key);
-  conditions.splice(to, 0, line);
-  return { ...draft, conditions };
+export function placeCondition(draft: ScreenDraft, key: number, spot: DropSpot): ScreenDraft {
+  const clauses = clausesOf(draft);
+  const dropped = droppedLine(clauses, key, spot);
+  return dropped === clauses ? draft : withClauses(draft, dropped);
 }
 
 type Lengths = Extract<ConditionDraft, { kind: "ma_alignment" }>;
@@ -1017,6 +1025,7 @@ export function checkDraft(draft: ScreenDraft, id: string, saved: readonly Scree
     return row.ok ? [row.condition] : [];
   });
   if (name === null && list === null && conditions.length === draft.conditions.length) {
+    const orWithPrevious = orPositions(draft);
     return {
       ok: true,
       screen: {
@@ -1026,6 +1035,7 @@ export function checkDraft(draft: ScreenDraft, id: string, saved: readonly Scree
         exclude: [...draft.exclude],
         ...(draft.minuteBars === "current" && hasMinuteConditions({ conditions }) ? { minuteBars: "current" } : {}),
         conditions,
+        ...(orWithPrevious.length > 0 ? { orWithPrevious } : {}),
       },
     };
   }

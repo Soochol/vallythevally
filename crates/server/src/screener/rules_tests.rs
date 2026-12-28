@@ -265,7 +265,7 @@ fn macd_bollinger_and_ichimoku_need_fitting_settings() {
 #[test]
 fn a_number_that_is_not_finite_is_refused_where_json_cannot_carry_it() {
     let recent_bars = RecentBars::try_from(1).unwrap();
-    let screen_with = |condition| Screen { id: "S1".to_owned(), name: "기본".to_owned(), markets: vec![], exclude: vec![], conditions: vec![condition], minute_bars: crate::api::MinuteBarMode::Confirmed };
+    let screen_with = |condition| Screen { id: "S1".to_owned(), name: "기본".to_owned(), markets: vec![], exclude: vec![], conditions: vec![condition], minute_bars: crate::api::MinuteBarMode::Confirmed, or_with_previous: vec![] };
     let surge = |times| Condition::Surge { period: ScreenPeriod::Day, recent_bars, field: SurgeField::Volume, n: 20, times };
     let volume_percent = |min_pct| Condition::VolumePercent { period: ScreenPeriod::Day, recent_bars, min_pct };
     let bollinger = |k| Condition::Bollinger { period: ScreenPeriod::Day, recent_bars, length: 20, k, test: crate::api::BollingerTest::Outside { side: Side::Above } };
@@ -426,7 +426,7 @@ fn quote_wall_and_quote_totals_validate_minute_only_filters_and_column_needs() {
         min_ratio: Some(f64::NAN),
         min_total_won: None,
     };
-    let screen_nan = Screen { id: "S".into(), name: "기본".into(), markets: vec![], exclude: vec![], minute_bars: crate::api::MinuteBarMode::Confirmed, conditions: vec![nan_totals] };
+    let screen_nan = Screen { id: "S".into(), name: "기본".into(), markets: vec![], exclude: vec![], minute_bars: crate::api::MinuteBarMode::Confirmed, or_with_previous: vec![], conditions: vec![nan_totals] };
     assert!(parse_screen(&screen_nan).map(drop).unwrap_err().to_string().contains("minRatio"));
 
     let inf_totals = Condition::QuoteTotals {
@@ -436,7 +436,7 @@ fn quote_wall_and_quote_totals_validate_minute_only_filters_and_column_needs() {
         min_ratio: Some(f64::INFINITY),
         min_total_won: None,
     };
-    let screen_inf = Screen { id: "S".into(), name: "기본".into(), markets: vec![], exclude: vec![], minute_bars: crate::api::MinuteBarMode::Confirmed, conditions: vec![inf_totals] };
+    let screen_inf = Screen { id: "S".into(), name: "기본".into(), markets: vec![], exclude: vec![], minute_bars: crate::api::MinuteBarMode::Confirmed, or_with_previous: vec![], conditions: vec![inf_totals] };
     assert!(parse_screen(&screen_inf).map(drop).unwrap_err().to_string().contains("minRatio"));
 
     let normal = parse_screen(&screen_of(vec![json!({"kind": "value_range", "period": "5m", "recentBars": 1, "field": "close", "min": 1000.0, "max": null})])).unwrap();
@@ -576,6 +576,7 @@ fn quote_ratio_validates_minute_only_bounds_breakout_lookback_and_column_needs()
         markets: vec![],
         exclude: vec![],
         minute_bars: crate::api::MinuteBarMode::Confirmed,
+        or_with_previous: vec![],
         conditions: vec![condition],
     };
     for (test, expected) in [

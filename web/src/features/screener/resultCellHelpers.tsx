@@ -116,7 +116,7 @@ export function renderExtraContent(
   if (col === "viCount") {
     return row.viCount === undefined ? <span className="text-text-3">—</span> : <span className="text-text-2">{`${row.viCount.toLocaleString("ko-KR")}회`}</span>;
   }
-  const matched = matchedDateText(screen, row.matchedDate, asOf, row.matchedAt);
+  const matched = matchedDateText(screen, row, asOf);
   return (
     <span title={withTitle ? matched.text : undefined} className={matched.current ? "font-[500] text-text" : "text-text-3"}>
       {matched.text}

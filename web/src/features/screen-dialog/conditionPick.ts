@@ -1,4 +1,5 @@
 import type { ScreenPeriod } from "../../api/generated/ScreenPeriod";
+import { clausesOf, replacedLine, withClauses } from "./clauses";
 import { CHOICE_HINT, CHOICE_LABEL } from "./ConditionFields";
 import {
   addCondition,
@@ -61,15 +62,17 @@ export type PickTarget = { readonly add: ScreenPeriod } | { readonly replace: nu
 export type Picked = { readonly ok: true; readonly draft: ScreenDraft; readonly key: number } | { readonly ok: false };
 
 function putShortcut(draft: ScreenDraft, target: PickTarget, { lines }: Shortcut): Picked {
-  const at = "replace" in target ? draft.conditions.findIndex((line) => line.key === target.replace) : draft.conditions.length;
-  const removed = "replace" in target ? 1 : 0;
   const fresh = Math.max(-1, ...draft.conditions.map((line) => line.key)) + 1;
   const key = "replace" in target ? target.replace : fresh;
-  if (at < 0) return { ok: true, draft, key };
-  const added = lines.map((fields, i): ConditionDraft => ({ key: i === 0 ? key : fresh + i, ...PRICE_COMPARE_START, ...fields }));
-  const conditions = draft.conditions.toSpliced(at, removed, ...added);
-  if (conditions.length > MAX_CONDITIONS) return { ok: false };
-  return { ok: true, draft: normalizeMinuteBars({ ...draft, conditions }), key };
+  if ("replace" in target && !draft.conditions.some((line) => line.key === target.replace)) return { ok: true, draft, key };
+  const lineAt = (fields: PriceCompareFields, i: number): ConditionDraft => ({ key: i === 0 ? key : fresh + i, ...PRICE_COMPARE_START, ...fields });
+  const [first, ...others] = lines;
+  const added: [ConditionDraft, ...ConditionDraft[]] = [lineAt(first, 0), ...others.map((fields, i) => lineAt(fields, i + 1))];
+  const clauses = clausesOf(draft);
+  const next = "replace" in target ? replacedLine(clauses, key, added) : [...clauses, ...added.map((line) => [line])];
+  const grouped = withClauses(draft, next);
+  if (grouped.conditions.length > MAX_CONDITIONS) return { ok: false };
+  return { ok: true, draft: normalizeMinuteBars(grouped), key };
 }
 
 export function pickCondition(draft: ScreenDraft, target: PickTarget, pick: ConditionPick): Picked {

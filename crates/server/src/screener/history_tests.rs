@@ -38,6 +38,7 @@ fn row(symbol: &str, d: KstDate, close: f64, change_rate: Option<f64>, traded_mi
         change_rate,
         traded_million_won,
         signals: Vec::new(),
+        matched_conditions: Vec::new(),
     }
 }
 
@@ -251,6 +252,7 @@ fn run_history_skips_status_excludes_and_applies_kind_excludes() {
         ],
         conditions: vec![],
         minute_bars: MinuteBarMode::Confirmed,
+        or_with_previous: vec![],
     };
     let runnable = parse_screen(&screen).unwrap();
     let cancel = AtomicBool::new(false);
@@ -640,6 +642,7 @@ fn random_screen(rng: &mut Lcg, trial: usize) -> Screen {
         exclude: vec![],
         conditions,
         minute_bars: MinuteBarMode::Confirmed,
+        or_with_previous: vec![],
     }
 }
 

@@ -36,6 +36,7 @@ import {
   MAX_CONDITIONS,
   setMinuteBars,
 } from "../screen-dialog/screenForm";
+import { blockPlaces, clausesOf, JOIN_LABEL } from "../screen-dialog/clauses";
 import { type ConditionChoice, pickCondition } from "../screen-dialog/conditionPick";
 import { useFullRefusal } from "./useFullRefusal";
 import { PhoneViewChoice } from "../phone-shell/PhoneViewChoice";
@@ -336,7 +337,7 @@ export function PhoneScreenerView({
                   onClick={() => handleTabSelect("conditions")}
                 >
                   <span className="phone-scr-cond-line">
-                    {summarizeConditionsLine(chosen.draft.conditions)}
+                    {summarizeConditionsLine(chosen.draft)}
                   </span>
                   <span className="phone-scr-cond-meta num">
                     <span data-result-summary="" className="phone-scr-cond-count">
@@ -412,25 +413,28 @@ export function PhoneScreenerView({
           chosen ? (
             <div className="phone-scr-scroll" data-testid="phone-screener-conditions-pane">
               <div className="phone-scr-group-label">조건</div>
-              {chosen.draft.conditions.map((line) => {
+              {blockPlaces(clausesOf(chosen.draft)).map((place, index) => {
+                const line = chosen.draft.conditions[index]!;
                 const checked = checkCondition(line, custom);
                 return (
-                  <button
-                    key={line.key}
-                    type="button"
-                    className="phone-scr-li"
-                    data-testid="phone-screener-cond-item"
-                    data-invalid={!checked.ok ? "true" : undefined}
-                    onClick={() => setSheet({ kind: "condition", key: line.key })}
-                  >
-                    <span className="phone-scr-li-label">{formatConditionLabel(line)}</span>
-                    <span className="phone-scr-li-val">
-                      <span className="phone-scr-li-val-text phone-scr-li-val-strong phone-scr-li-val-full">
-                        {formatConditionValue(line)}
+                  <div key={line.key} className="phone-scr-line" data-block={place}>
+                    {(place === "middle" || place === "last") && <div className="phone-scr-or">{JOIN_LABEL.or}</div>}
+                    <button
+                      type="button"
+                      className="phone-scr-li"
+                      data-testid="phone-screener-cond-item"
+                      data-invalid={!checked.ok ? "true" : undefined}
+                      onClick={() => setSheet({ kind: "condition", key: line.key })}
+                    >
+                      <span className="phone-scr-li-label">{formatConditionLabel(line)}</span>
+                      <span className="phone-scr-li-val">
+                        <span className="phone-scr-li-val-text phone-scr-li-val-strong phone-scr-li-val-full">
+                          {formatConditionValue(line)}
+                        </span>
+                        <ChevronRightIcon size={16} />
                       </span>
-                      <ChevronRightIcon size={16} />
-                    </span>
-                  </button>
+                    </button>
+                  </div>
                 );
               })}
               <button

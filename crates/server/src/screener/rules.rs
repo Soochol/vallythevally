@@ -1,6 +1,7 @@
 use std::fmt;
 use std::num::NonZeroU32;
 
+use super::clause::{Clauses, Placed};
 use super::custom::{CustomDraft, CustomSpec, CustomTuning, Customs};
 use super::exact::Decimal;
 use super::indicator::{Indicator, price_field};
@@ -16,10 +17,11 @@ use crate::api::{BarField, Bound, Condition, ExcludeKind, Extreme, Market, Minut
 const MAX_MICRO_DAYS: u32 = 60;
 
 pub(crate) struct RunnableScreen {
-    pub(super) lines: Vec<Line>,
-    pub(super) market_caps: Vec<MarketCapRange>,
-    pub(super) ranks: Vec<RankRule>,
-    pub(super) micros: Vec<MicroRule>,
+    pub(super) lines: Vec<Placed<Line>>,
+    pub(super) market_caps: Vec<Placed<MarketCapRange>>,
+    pub(super) ranks: Vec<Placed<RankRule>>,
+    pub(super) micros: Vec<Placed<MicroRule>>,
+    pub(super) clauses: Clauses,
     pub(super) markets: Vec<Market>,
     pub(super) exclude: Vec<ExcludeKind>,
     pub(super) minute_bars: MinuteBarMode,
@@ -33,7 +35,16 @@ impl RunnableScreen {
     }
 
     fn bar_periods(&self) -> impl Iterator<Item = ScreenPeriod> + '_ {
-        self.lines.iter().map(|line| line.period).chain(self.customs.periods())
+        self.lines.iter().map(|line| line.rule.period).chain(self.customs.periods())
+    }
+
+    pub(super) fn splits_micro_stage(&self) -> bool {
+        !self.micros.is_empty() && self.micros.iter().all(|micro| self.clauses.stands_alone(micro.at))
+    }
+
+    pub(super) fn has_minute_lines_only_in_groups(&self) -> bool {
+        let alone_lines = self.lines.iter().filter(|line| self.clauses.stands_alone(line.at)).map(|line| line.rule.period);
+        self.has_minute_lines() && !alone_lines.chain(self.customs.periods_where(|at| self.clauses.stands_alone(at))).any(is_minute)
     }
 
     pub(super) fn has_minute_lines(&self) -> bool {
@@ -59,7 +70,7 @@ impl RunnableScreen {
     pub(super) fn quote_column_needs(&self) -> QuoteColumnNeeds {
         let mut needs = QuoteColumnNeeds::default();
         for line in &self.lines {
-            match line.kind {
+            match line.rule.kind {
                 Kind::QuoteWall { .. } => needs.peaks = true,
                 Kind::QuoteTotals { .. } | Kind::QuoteRatio(_) => needs.totals = true,
                 _ => {}
@@ -72,10 +83,10 @@ impl RunnableScreen {
         let target = period.screen_period();
         let mut needs = QuoteColumnNeeds::default();
         for line in &self.lines {
-            if line.period != target {
+            if line.rule.period != target {
                 continue;
             }
-            match line.kind {
+            match line.rule.kind {
                 Kind::QuoteWall { .. } => needs.peaks = true,
                 Kind::QuoteTotals { .. } | Kind::QuoteRatio(_) => needs.totals = true,
                 _ => {}
@@ -105,19 +116,29 @@ impl fmt::Display for Invalid {
 }
 
 pub(crate) fn parse_screen(screen: &Screen) -> Result<RunnableScreen, Invalid> {
+    check_or_positions(screen)?;
     let (mut lines, mut market_caps, mut ranks, mut micros) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let mut customs = Vec::new();
-    for (k, condition) in screen.conditions.iter().enumerate() {
-        let label = || format!("조건식 {}의 {}번째 조건", screen.name, k + 1);
+    for (at, condition) in screen.conditions.iter().enumerate() {
+        let label = || format!("조건식 {}의 {}번째 조건", screen.name, at + 1);
         match rule_of(condition).map_err(|why| Invalid(format!("{}: {why}", label())))? {
-            Rule::Bars(line) => lines.push(line),
-            Rule::Custom(spec) => customs.push(CustomDraft { label: label(), lines_before: lines.len(), spec }),
-            Rule::MarketCap(range) => market_caps.push(range),
-            Rule::Rank(rule) => ranks.push(rule),
-            Rule::Micro(rule) => micros.push(rule),
+            Rule::Bars(rule) => lines.push(Placed { at, rule }),
+            Rule::Custom(spec) => customs.push(CustomDraft { label: label(), at, spec }),
+            Rule::MarketCap(rule) => market_caps.push(Placed { at, rule }),
+            Rule::Rank(rule) => ranks.push(Placed { at, rule }),
+            Rule::Micro(rule) => micros.push(Placed { at, rule }),
         }
     }
-    Ok(RunnableScreen { lines, market_caps, ranks, micros, markets: screen.markets.clone(), exclude: screen.exclude.clone(), minute_bars: screen.minute_bars, customs: Customs::of(customs), tuning: CustomTuning::default() })
+    Ok(RunnableScreen { lines, market_caps, ranks, micros, clauses: Clauses::of(screen), markets: screen.markets.clone(), exclude: screen.exclude.clone(), minute_bars: screen.minute_bars, customs: Customs::of(customs), tuning: CustomTuning::default() })
+}
+
+fn check_or_positions(screen: &Screen) -> Result<(), Invalid> {
+    let positions = &screen.or_with_previous;
+    let in_range = positions.iter().all(|&at| at >= 1 && (at as usize) < screen.conditions.len());
+    if in_range && positions.windows(2).all(|pair| pair[0] < pair[1]) {
+        return Ok(());
+    }
+    Err(Invalid(format!("조건식 {}의 또는 자리는 둘째 조건부터 마지막 조건까지를 겹치지 않고 커지는 순서로 담아야 합니다: {positions:?}", screen.name)))
 }
 
 enum Rule {

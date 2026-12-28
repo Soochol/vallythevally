@@ -19,6 +19,7 @@ import { useScreenerStore } from "../../stores/screener";
 import { CopyIcon, TrashIcon } from "../../ui/icons";
 import { Select } from "../menu/Select";
 import { PhoneBottomSheet } from "../phone-shell";
+import { type Join, JOIN_LABEL, joinAbove } from "../screen-dialog/clauses";
 import { type ConditionChoice, FULL_CONDITIONS, groupChoices, searchConditionChoices } from "../screen-dialog/conditionPick";
 import {
   CustomParams,
@@ -40,6 +41,7 @@ import {
   kindChoiceOf,
   MARKETS,
   removeCondition,
+  setJoin,
   toggleExclude,
   toggleMarket,
   togglePivotBreakoutOption,
@@ -54,6 +56,21 @@ import { resultSortLabel } from "./ResultSortMenu";
 import type { ChosenScreen, ScreenEditing } from "./screenEditing";
 import { activeScreenerColumns, autoScreenerColumns } from "./ScreenerColumnPicker";
 import { removeChosen } from "./useScreenEditing";
+
+const JOINS: readonly Join[] = ["and", "or"];
+
+function JoinChoice({ label, value, onChoose }: { readonly label: string; readonly value: Join; readonly onChoose: (join: Join) => void }) {
+  return (
+    <div className="phone-scr-join-row" role="group" aria-label={label}>
+      <span>{label}</span>
+      {JOINS.map((join) => (
+        <button key={join} type="button" className="phone-scr-chip" aria-pressed={value === join} onClick={() => onChoose(join)}>
+          {JOIN_LABEL[join]}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 const BASE_SORT_KEYS: readonly ResultSortKey[] = [
   DEFAULT_SORT.key,
@@ -172,6 +189,9 @@ export function PhoneScreenerSheets({
       },
     };
     const isBar = isBarKind(line.kind);
+    const above = chosen.draft.conditions[index - 1];
+    const below = chosen.draft.conditions[index + 1];
+    const chooseJoin = (key: number) => (join: Join) => screenEditing.edit((d) => setJoin(d, key, join));
     const updateLine = (next: ConditionDraft) =>
       screenEditing.edit((d) => editCondition(d, next));
 
@@ -240,6 +260,9 @@ export function PhoneScreenerSheets({
             {errorText(ui.kind, field, message, custom.shelf.entries.find((entry) => line.kind === "custom_indicator" && entry.id === line.indicatorId)?.definition?.params)}
           </p>
         ))}
+
+        {above && <JoinChoice label="위 조건과" value={joinAbove(chosen.draft, line.key)} onChoose={chooseJoin(line.key)} />}
+        {below && <JoinChoice label="아래 조건과" value={joinAbove(chosen.draft, below.key)} onChoose={chooseJoin(below.key)} />}
 
         <div className="phone-scr-sheet-foot">
           <button
