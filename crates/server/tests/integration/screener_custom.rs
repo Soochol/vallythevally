@@ -515,8 +515,8 @@ async fn the_operator_server_reads_its_own_indicators_through_edits_deletion_and
     let (status, body) = operator.send(reqwest::Method::POST, "/api/screener/history", history.clone()).await;
     assert_eq!((status, body["error"]["message"].as_str()), (400, Some(missing)), "{body}");
     let (status, body) = operator.send(reqwest::Method::POST, "/api/backtest/from-screen", serde_json::to_value(screen_of(condition())).unwrap()).await;
-    assert_eq!((status, body["conditions"].as_u64()), (200, Some(0)), "{body}");
-    assert!(body["unsupported"].to_string().contains("내 지표 조건은 전략 코드로 옮길 수 없습니다"), "{body}");
+    assert_eq!((status, body["kind"].as_str(), body["leftOut"][0]["condition"].as_u64()), (200, Some("nothing"), Some(1)), "{body}");
+    assert!(body["leftOut"][0]["reason"].as_str().is_some_and(|reason| reason.contains("내 지표 조건은 전략 코드로 옮길 수 없습니다")), "{body}");
 
     operator.save("up = close > 150\n", 1).await;
     let (status, body) = operator.run(condition()).await;

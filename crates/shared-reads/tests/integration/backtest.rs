@@ -141,7 +141,9 @@ async fn from_screen_converts_a_screen_and_vi_reads_the_collector_without_a_scre
     let screen = json!({"id": "S1", "name": "시험", "markets": [], "exclude": [], "conditions": [{"kind": "new_high", "period": "D", "field": "high", "n": 5, "recentBars": 1}]});
     let (status, converted) = h.post("/api/backtest/from-screen", screen).await;
     assert_eq!(status, 200, "{converted}");
+    assert_eq!(converted["kind"], "converted", "{converted}");
     assert!(converted["source"].as_str().is_some_and(|source| source.contains("buy(")), "{converted}");
+    assert_eq!((converted["leftOut"].as_array().map(Vec::len), converted["fingerprint"].as_str().map(str::len)), (Some(0), Some(64)), "{converted}");
     let (status, code) = h.post("/api/screener/condition-code", json!({"kind": "new_high", "period": "W", "field": "high", "n": 5, "recentBars": 2})).await;
     assert_eq!((status, code["output"]["name"].as_str()), (200, Some("신고가")), "{code}");
     assert!(code["source"].as_str().is_some_and(|source| source.contains("param(5,")), "{code}");

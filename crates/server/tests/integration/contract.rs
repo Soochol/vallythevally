@@ -17,7 +17,7 @@ use server::backtest_run::{BacktestBadge, BacktestBadgeKind, BacktestDiagnostic,
 use server::backtest_sweep::{SweepAxis, SweepEvent, SweepRequest, SweepSegment};
 use server::custom_indicators::{CustomIndicator, CustomIndicatorInput, CustomIndicatorLook, CustomIndicatorPlace, CustomIndicatorPlotLook, CustomIndicatorPlotView};
 use server::similar_patterns::{SavedMiniBar, SavedPatternBookmark, SavedPatternRef, SavedPatternSnapshotItem, SimilarPattern, SimilarPatternInput, SimilarPatternSummary};
-use server::strategies::{Strategy, StrategyInput, StrategyRun, StrategySummary};
+use server::strategies::{LeftOutCondition, Strategy, StrategyInput, StrategyOrigin, StrategyRun, StrategySummary};
 use server::script_assist::usage::{AssistLimits, AssistSpent, AssistUsage};
 use server::script_assist::ledger::QuotaScope;
 use server::script_assist::pricing::TokenUse;
@@ -620,6 +620,8 @@ fn generated_typescript_matches_the_committed_files() {
         generated::<SweepRequest>(),
         generated::<SweepSegment>(),
         generated::<StrategyInput>(),
+        generated::<StrategyOrigin>(),
+        generated::<LeftOutCondition>(),
         generated::<StrategyRun>(),
         generated::<StrategySummary>(),
         generated::<AssistSpent>(),

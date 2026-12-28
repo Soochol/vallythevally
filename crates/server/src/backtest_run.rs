@@ -34,6 +34,7 @@ use crate::clock::Clock;
 use crate::compute_gate::{CancelOnDrop, LruCache, MAX_IDLE_LANES, OwnerLanes, Stop, locked, resolve_owner};
 use crate::http::{ApiFailure, AppState};
 use crate::screener::Screener;
+use crate::strategies::LeftOutCondition;
 use crate::screener::memory::{Edition, PeriodBars};
 use crate::user_routes::read_json;
 
@@ -979,13 +980,12 @@ pub fn trace(edition: &Edition, strategy: &Strategy, code: &str, should_stop: &(
     })
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 #[ts(export)]
-pub struct BacktestFromScreen {
-    pub source: String,
-    pub conditions: u32,
-    pub unsupported: Vec<String>,
+pub enum BacktestFromScreen {
+    Converted { source: String, fingerprint: String, left_out: Vec<LeftOutCondition> },
+    Nothing { left_out: Vec<LeftOutCondition> },
 }
 
 pub fn routes() -> Router<Arc<AppState>> {
@@ -1027,7 +1027,11 @@ pub async fn timing_from(screener: &Screener, service: &BacktestService, body: B
 pub async fn from_screen(body: Body) -> Result<Json<BacktestFromScreen>, ApiFailure> {
     let screen: api::Screen = read_json(body, setup::JSON_LIMIT, "조건식 본문").await?;
     let converted = crate::screener::to_code::convert(&screen);
-    Ok(Json(BacktestFromScreen { source: converted.source, conditions: converted.conditions as u32, unsupported: converted.unsupported }))
+    let left_out = converted.left_out;
+    Ok(Json(match converted.source {
+        Some(source) => BacktestFromScreen::Converted { source, fingerprint: crate::screener::to_code::fingerprint(&screen, &Default::default()), left_out },
+        None => BacktestFromScreen::Nothing { left_out },
+    }))
 }
 
 pub async fn trace_from(screener: &Screener, service: &BacktestService, body: Body) -> Result<Json<BacktestTrace>, ApiFailure> {

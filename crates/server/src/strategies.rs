@@ -16,11 +16,15 @@ use ts_rs::TS;
 use crate::api::{ApiErrorCode, Revision, UnixSeconds};
 use crate::db::AppDb;
 use crate::http::{ApiFailure, AppState};
-use crate::setup_documents::Refusal;
+use crate::setup_documents::{MAX_SCREEN_ID_BYTES, MAX_SCREEN_NAME_CHARS, Refusal};
 use crate::user_routes::read_json;
 use crate::userdata::{StoreError, check_newer, corrupt};
 
 pub const MAX_STRATEGY_NAME_CHARS: usize = 40;
+pub const MAX_LEFT_OUT: usize = 16;
+pub const MAX_LEFT_OUT_REASON_CHARS: usize = 500;
+const MAX_ORIGIN_NAME_BYTES: usize = 256;
+const MAX_FINGERPRINT_BYTES: usize = 64;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -38,12 +42,34 @@ pub struct StrategyRun {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
+pub struct LeftOutCondition {
+    pub condition: Option<u32>,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct StrategyOrigin {
+    pub screen_id: String,
+    pub name: String,
+    pub fingerprint: String,
+    pub source: String,
+    pub left_out: Vec<LeftOutCondition>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct StrategyInput {
     pub id: String,
     pub name: String,
     pub source: String,
     pub last_run: Option<StrategyRun>,
     pub revision: Revision,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub origin: Option<StrategyOrigin>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -56,6 +82,9 @@ pub struct Strategy {
     pub last_run: Option<StrategyRun>,
     pub revision: Revision,
     pub updated_at: UnixSeconds,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub origin: Option<StrategyOrigin>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
@@ -72,14 +101,14 @@ pub struct StrategySummary {
 
 impl StrategyInput {
     pub fn saved_at(self, updated_at: UnixSeconds) -> Strategy {
-        let StrategyInput { id, name, source, last_run, revision } = self;
-        Strategy { id, name, source, last_run, revision, updated_at }
+        let StrategyInput { id, name, source, last_run, revision, origin } = self;
+        Strategy { id, name, source, last_run, revision, updated_at, origin }
     }
 }
 
 impl Strategy {
     pub fn input(&self) -> StrategyInput {
-        StrategyInput { id: self.id.clone(), name: self.name.clone(), source: self.source.clone(), last_run: self.last_run.clone(), revision: self.revision }
+        StrategyInput { id: self.id.clone(), name: self.name.clone(), source: self.source.clone(), last_run: self.last_run.clone(), revision: self.revision, origin: self.origin.clone() }
     }
 
     pub fn summary(&self) -> StrategySummary {
@@ -111,11 +140,32 @@ pub(crate) fn check_strategy(path_id: &str, input: &StrategyInput) -> Result<(),
             return Err(invalid("마지막 실행 요약의 수는 유한한 수여야 합니다"));
         }
     }
+    input.origin.as_ref().map_or(Ok(()), check_origin)
+}
+
+fn check_origin(origin: &StrategyOrigin) -> Result<(), Refusal> {
+    if !(1..=MAX_SCREEN_ID_BYTES).contains(&origin.screen_id.len()) {
+        return Err(invalid(format!("가져온 조건식의 id는 1~{MAX_SCREEN_ID_BYTES}바이트여야 합니다")));
+    }
+    let name = origin.name.trim().chars().count();
+    if !(1..=MAX_SCREEN_NAME_CHARS).contains(&name) || origin.name.len() > MAX_ORIGIN_NAME_BYTES {
+        return Err(invalid(format!("가져온 조건식의 이름은 공백을 빼고 1~{MAX_SCREEN_NAME_CHARS}자여야 합니다")));
+    }
+    if !(1..=MAX_FINGERPRINT_BYTES).contains(&origin.fingerprint.len()) {
+        return Err(invalid(format!("가져온 조건식의 지문은 1~{MAX_FINGERPRINT_BYTES}바이트여야 합니다")));
+    }
+    if origin.source.len() > STRATEGY_SOURCE_LIMIT {
+        return Err(Refusal::TooLarge { what: "가져온 전략 코드", limit: STRATEGY_SOURCE_LIMIT });
+    }
+    if origin.left_out.len() > MAX_LEFT_OUT || origin.left_out.iter().any(|left| left.reason.chars().count() > MAX_LEFT_OUT_REASON_CHARS) {
+        return Err(invalid(format!("옮기지 못한 조건은 {MAX_LEFT_OUT}개까지, 이유는 {MAX_LEFT_OUT_REASON_CHARS}자까지 담을 수 있습니다")));
+    }
     Ok(())
 }
 
 fn read_strategy(row: &SqliteRow) -> Result<Strategy, StoreError> {
     let last_run: Option<String> = row.get("last_run");
+    let origin: Option<String> = row.get("origin");
     Ok(Strategy {
         id: row.get("id"),
         name: row.get("name"),
@@ -123,6 +173,7 @@ fn read_strategy(row: &SqliteRow) -> Result<Strategy, StoreError> {
         last_run: last_run.map(|text| serde_json::from_str(&text).map_err(|e| corrupt("last_run", e))).transpose()?,
         revision: Revision(row.get("revision")),
         updated_at: UnixSeconds(row.get("updated_at")),
+        origin: origin.map(|text| serde_json::from_str(&text).map_err(|e| corrupt("origin", e))).transpose()?,
     })
 }
 
@@ -152,9 +203,10 @@ pub async fn upsert_strategy(db: &AppDb, input: StrategyInput, now: UnixSeconds)
 
 pub(crate) async fn store_strategy(tx: &mut SqliteConnection, input: &StrategyInput, updated_at: UnixSeconds) -> Result<(), StoreError> {
     let last_run = input.last_run.as_ref().map(|run| serde_json::to_string(run).expect("실행 요약은 언제나 직렬화된다"));
+    let origin = input.origin.as_ref().map(|origin| serde_json::to_string(origin).expect("가져온 조건식은 언제나 직렬화된다"));
     sqlx::query(
-        "INSERT INTO strategies (id, name, source, last_run, updated_at, revision) VALUES (?, ?, ?, ?, ?, ?)
-         ON CONFLICT(id) DO UPDATE SET name = excluded.name, source = excluded.source, last_run = excluded.last_run, updated_at = excluded.updated_at, revision = excluded.revision",
+        "INSERT INTO strategies (id, name, source, last_run, updated_at, revision, origin) VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET name = excluded.name, source = excluded.source, last_run = excluded.last_run, updated_at = excluded.updated_at, revision = excluded.revision, origin = excluded.origin",
     )
     .bind(&input.id)
     .bind(&input.name)
@@ -162,6 +214,7 @@ pub(crate) async fn store_strategy(tx: &mut SqliteConnection, input: &StrategyIn
     .bind(last_run)
     .bind(updated_at.0)
     .bind(input.revision.0)
+    .bind(origin)
     .execute(&mut *tx)
     .await?;
     Ok(())
@@ -208,7 +261,7 @@ mod tests {
     use super::*;
 
     fn input(id: &str, source: &str, revision: i64) -> StrategyInput {
-        StrategyInput { id: id.into(), name: "전략".into(), source: source.into(), last_run: None, revision: Revision(revision) }
+        StrategyInput { id: id.into(), name: "전략".into(), source: source.into(), last_run: None, revision: Revision(revision), origin: None }
     }
 
     async fn db() -> (tempfile::TempDir, AppDb) {
@@ -229,6 +282,103 @@ mod tests {
         assert_eq!(check_strategy("S1", &input("S1", &"x".repeat(STRATEGY_SOURCE_LIMIT + 1), 1)), Err(Refusal::TooLarge { what: "전략 코드", limit: STRATEGY_SOURCE_LIMIT }));
         let run = StrategyRun { cagr: Some(f64::INFINITY), max_drawdown: -1.0, sharpe: None, trades: 0, generation: 1, ran_at: UnixSeconds(0) };
         assert!(check_strategy("S1", &StrategyInput { last_run: Some(run), ..input("S1", "", 1) }).is_err());
+    }
+
+    fn origin(source: &str) -> StrategyOrigin {
+        StrategyOrigin {
+            screen_id: "SC1".into(),
+            name: "신고가".into(),
+            fingerprint: "0f".repeat(32),
+            source: source.into(),
+            left_out: vec![LeftOutCondition { condition: Some(2), reason: "순위 조건은 옮길 수 없습니다".into() }, LeftOutCondition { condition: None, reason: "상태 제외는 옮기지 않습니다".into() }],
+        }
+    }
+
+    fn checked(origin: StrategyOrigin) -> Result<(), Refusal> {
+        check_strategy("S1", &StrategyInput { origin: Some(origin), ..input("S1", "", 1) })
+    }
+
+    #[test]
+    fn the_shape_check_bounds_every_part_of_an_origin() {
+        let good = origin("buy(when=close > open)");
+        assert_eq!(checked(good.clone()), Ok(()));
+        let left = |count: usize, chars: usize| vec![LeftOutCondition { condition: Some(1), reason: "가".repeat(chars) }; count];
+        assert_eq!(checked(StrategyOrigin { left_out: left(MAX_LEFT_OUT, MAX_LEFT_OUT_REASON_CHARS), ..good.clone() }), Ok(()));
+        for broken in [
+            StrategyOrigin { screen_id: String::new(), ..good.clone() },
+            StrategyOrigin { screen_id: "a".repeat(MAX_SCREEN_ID_BYTES + 1), ..good.clone() },
+            StrategyOrigin { name: "  ".into(), ..good.clone() },
+            StrategyOrigin { name: "가".repeat(MAX_SCREEN_NAME_CHARS + 1), ..good.clone() },
+            StrategyOrigin { name: format!("가{}", " ".repeat(MAX_ORIGIN_NAME_BYTES)), ..good.clone() },
+            StrategyOrigin { fingerprint: String::new(), ..good.clone() },
+            StrategyOrigin { fingerprint: "f".repeat(MAX_FINGERPRINT_BYTES + 1), ..good.clone() },
+            StrategyOrigin { left_out: left(MAX_LEFT_OUT + 1, 1), ..good.clone() },
+            StrategyOrigin { left_out: left(1, MAX_LEFT_OUT_REASON_CHARS + 1), ..good.clone() },
+        ] {
+            assert!(matches!(checked(broken.clone()), Err(Refusal::Invalid(_))), "{broken:?}");
+        }
+        assert_eq!(checked(origin(&"x".repeat(STRATEGY_SOURCE_LIMIT + 1))), Err(Refusal::TooLarge { what: "가져온 전략 코드", limit: STRATEGY_SOURCE_LIMIT }));
+    }
+
+    #[test]
+    fn the_largest_strategy_with_an_origin_fits_the_body_limit_when_every_character_is_escaped() {
+        let source = "\"".repeat(STRATEGY_SOURCE_LIMIT);
+        let largest = StrategyOrigin {
+            screen_id: "a".repeat(MAX_SCREEN_ID_BYTES),
+            name: "가".repeat(MAX_SCREEN_NAME_CHARS),
+            fingerprint: "f".repeat(MAX_FINGERPRINT_BYTES),
+            source: source.clone(),
+            left_out: vec![LeftOutCondition { condition: Some(10), reason: "\"".repeat(MAX_LEFT_OUT_REASON_CHARS) }; MAX_LEFT_OUT],
+        };
+        let strategy = StrategyInput { name: "가".repeat(MAX_STRATEGY_NAME_CHARS), origin: Some(largest), ..input("S1", &source, 1) };
+        assert_eq!(check_strategy("S1", &strategy), Ok(()));
+        assert!(serde_json::to_vec(&strategy).unwrap().len() <= STRATEGY_LIMIT);
+    }
+
+    #[tokio::test]
+    async fn an_origin_survives_saving_and_a_save_without_one_clears_it() {
+        let (_dir, db) = db().await;
+        let with_origin = StrategyInput { origin: Some(origin("buy(when=close > open)")), ..input("A", "buy(when=close > 1)", 10) };
+        upsert_strategy(&db, with_origin.clone(), UnixSeconds(100)).await.unwrap();
+        assert_eq!(get_strategy(&db, "A").await.unwrap().unwrap().input(), with_origin);
+        let same_revision = StrategyInput { origin: None, ..with_origin.clone() };
+        assert!(matches!(upsert_strategy(&db, same_revision, UnixSeconds(200)).await, Err(StoreError::Stale(Revision(10)))));
+        assert_eq!(get_strategy(&db, "A").await.unwrap().unwrap().origin, with_origin.origin);
+        upsert_strategy(&db, input("A", "buy(when=close > 2)", 11), UnixSeconds(300)).await.unwrap();
+        assert_eq!(get_strategy(&db, "A").await.unwrap().unwrap().origin, None);
+    }
+
+    #[test]
+    fn a_document_without_an_origin_reads_and_writes_without_the_key() {
+        let old = serde_json::json!({"id": "S1", "name": "전략", "source": "", "lastRun": null, "revision": 1});
+        let read: StrategyInput = serde_json::from_value(old.clone()).unwrap();
+        assert_eq!(read.origin, None);
+        assert_eq!(serde_json::to_value(&read).unwrap(), old);
+        let null = serde_json::from_value::<StrategyInput>(serde_json::json!({"id": "S1", "name": "전략", "source": "", "lastRun": null, "revision": 1, "origin": null})).unwrap();
+        assert_eq!(null.origin, None);
+        let broken = serde_json::json!({"id": "S1", "name": "전략", "source": "", "lastRun": null, "revision": 1, "origin": {"screenId": "SC1"}});
+        assert!(serde_json::from_value::<StrategyInput>(broken).is_err());
+    }
+
+    #[tokio::test]
+    async fn a_database_from_before_origins_keeps_its_strategies_and_refuses_a_broken_origin() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vally.db");
+        {
+            let options = sqlx::sqlite::SqliteConnectOptions::new().filename(&path).create_if_missing(true);
+            let pool = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect_with(options).await.unwrap();
+            sqlx::migrate!("./migrations").run_to(58, &pool).await.unwrap();
+            sqlx::query("INSERT INTO strategies (id, name, source, last_run, updated_at, revision) VALUES ('OLD', '옛 전략', 'buy(when=close > open)', NULL, 100, 7)").execute(&pool).await.unwrap();
+            pool.close().await;
+        }
+        let db = AppDb::open(&path).await.unwrap();
+        let old = get_strategy(&db, "OLD").await.unwrap().unwrap();
+        assert_eq!((old.source.as_str(), old.revision, old.origin), ("buy(when=close > open)", Revision(7), None));
+        let mut tx = db.begin_write().await.unwrap();
+        assert!(sqlx::query("UPDATE strategies SET origin = '{' WHERE id = 'OLD'").execute(&mut *tx).await.is_err(), "JSON이 아닌 출처는 저장소가 거절한다");
+        sqlx::query("UPDATE strategies SET origin = '{}' WHERE id = 'OLD'").execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+        assert!(matches!(get_strategy(&db, "OLD").await, Err(StoreError::Db(_))), "필드가 빠진 출처는 읽지 않는다");
     }
 
     #[tokio::test]

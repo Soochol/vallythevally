@@ -1,12 +1,32 @@
+use std::collections::BTreeMap;
+
+use sha2::{Digest, Sha256};
+
 use super::period::{is_minute, period_name};
 use super::writing::{Setting, Span, Writing};
+use crate::strategies::{LeftOutCondition, MAX_LEFT_OUT_REASON_CHARS};
 use crate::api::{BarField, Bound, BollingerBand, BollingerTest, Condition, Direction, Extreme, IchimokuTest, MacdTest, MaOrder, PriceCompareBar, PriceCompareTest, PriceField, RsiTest, Screen, ScreenPeriod, ScreenRankBy, Side, StochasticTest, SurgeField};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Converted {
-    pub source: String,
-    pub unsupported: Vec<String>,
+    pub source: Option<String>,
+    pub left_out: Vec<LeftOutCondition>,
     pub conditions: usize,
+}
+
+fn left_out(condition: Option<usize>, reason: impl AsRef<str>) -> LeftOutCondition {
+    let reason = reason.as_ref();
+    let reason = match reason.char_indices().nth(MAX_LEFT_OUT_REASON_CHARS) {
+        Some(_) => reason.chars().take(MAX_LEFT_OUT_REASON_CHARS - 1).chain(['…']).collect(),
+        None => reason.to_owned(),
+    };
+    LeftOutCondition { condition: condition.map(|at| at as u32 + 1), reason }
+}
+
+pub fn fingerprint(screen: &Screen, indicators: &BTreeMap<String, String>) -> String {
+    let read = (&screen.markets, &screen.exclude, &screen.conditions, &screen.or_with_previous, indicators);
+    let bytes = serde_json::to_vec(&read).expect("조건식은 언제나 직렬화된다");
+    Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 pub(super) fn bar_field(field: BarField) -> &'static str {
@@ -440,12 +460,12 @@ fn condition_rule(condition: &Condition) -> Result<String, String> {
 }
 
 pub fn convert(screen: &Screen) -> Converted {
-    let mut unsupported = Vec::new();
+    let mut skipped = Vec::new();
     let mut lines = vec![format!("strategy({}, period=\"1D\")", quoted(if screen.name.is_empty() { "조건식에서 연 전략" } else { &screen.name })), String::new()];
     let kinds: Vec<String> = screen.exclude.iter().map(crate::userdata::wire_name).collect();
     let (static_kinds, status_kinds): (Vec<String>, Vec<String>) = kinds.into_iter().partition(|k| script::builtins::UNIVERSE_KINDS.contains(&k.as_str()));
     if !status_kinds.is_empty() {
-        unsupported.push(format!("상태 제외({})는 오늘 지정 상태라 과거 날짜에 쓰면 미래참조이므로 옮기지 않습니다", status_kinds.join(", ")));
+        skipped.push(left_out(None, format!("상태 제외({})는 오늘 지정 상태라 과거 날짜에 쓰면 미래참조이므로 옮기지 않습니다", status_kinds.join(", "))));
     }
     if !screen.markets.is_empty() || !static_kinds.is_empty() {
         let markets: Vec<String> = if screen.markets.is_empty() { vec!["kospi".into(), "kosdaq".into()] } else { screen.markets.iter().map(crate::userdata::wire_name).collect() };
@@ -456,15 +476,15 @@ pub fn convert(screen: &Screen) -> Converted {
     let mut terms = Vec::new();
     for clause in screen.clauses() {
         let mut names = Vec::new();
-        for condition in &screen.conditions[clause] {
-            match condition_rule(condition) {
+        for at in clause {
+            match condition_rule(&screen.conditions[at]) {
                 Ok(rule) => {
                     translated += 1;
                     let name = format!("c{translated}");
                     lines.push(format!("{name} = {rule}"));
                     names.push(name);
                 }
-                Err(reason) => unsupported.push(reason),
+                Err(reason) => skipped.push(left_out(Some(at), reason)),
             }
         }
         match names.len() {
@@ -473,13 +493,10 @@ pub fn convert(screen: &Screen) -> Converted {
             _ => terms.push(format!("({})", names.join(" or "))),
         }
     }
-    if translated > 0 {
-        lines.push(String::new());
-    }
-    let when = if terms.is_empty() { "True".to_string() } else { terms.join(" and ") };
-    lines.push(format!("buy(when={when})"));
+    lines.push(String::new());
+    lines.push(format!("buy(when={})", terms.join(" and ")));
     lines.push(TIME_STOP.to_string());
-    Converted { source: lines.join("\n") + "\n", unsupported, conditions: translated }
+    Converted { source: (translated > 0).then(|| lines.join("\n") + "\n"), left_out: skipped, conditions: translated }
 }
 
 #[cfg(test)]
@@ -499,6 +516,10 @@ pub(in crate::screener) mod tests {
 
     fn open_days(from: KstDate, count: usize) -> Vec<KstDate> {
         std::iter::successors(Some(from), |d| Some(d.add_days(1))).filter(|d| !matches!(d.weekday(), Weekday::Sat | Weekday::Sun)).take(count).collect()
+    }
+
+    fn code_of(converted: &Converted) -> &str {
+        converted.source.as_deref().expect("옮긴 조건이 있으면 코드를 준다")
     }
 
     fn screen(conditions: Vec<Value>) -> Screen {
@@ -628,13 +649,13 @@ pub(in crate::screener) mod tests {
             }
             let screen = screen(conditions);
             let converted = convert(&screen);
-            assert!(converted.unsupported.is_empty(), "{label}: {:?}", converted.unsupported);
-            let (screener, code) = (screener_picks(&edition, &store, &screen), code_picks(&edition, &converted.source));
+            assert!(converted.left_out.is_empty(), "{label}: {:?}", converted.left_out);
+            let (screener, code) = (screener_picks(&edition, &store, &screen), code_picks(&edition, code_of(&converted)));
             if !screener.is_empty() {
                 nonempty += 1;
             }
             if screener != code {
-                differing.push(format!("{label}: 조건검색 {screener:?} / 코드 {code:?}\n{}", converted.source));
+                differing.push(format!("{label}: 조건검색 {screener:?} / 코드 {code:?}\n{}", code_of(&converted)));
             }
         }
         assert!(differing.is_empty(), "{}", differing.join("\n\n"));
@@ -660,8 +681,8 @@ pub(in crate::screener) mod tests {
             }
             let screen = screen(conditions.clone());
             let converted = convert(&screen);
-            assert!(converted.unsupported.is_empty(), "{label}: {:?}", converted.unsupported);
-            let (screener, code) = (screener_picks(&edition, &store, &screen), code_picks(&edition, &converted.source));
+            assert!(converted.left_out.is_empty(), "{label}: {:?}", converted.left_out);
+            let (screener, code) = (screener_picks(&edition, &store, &screen), code_picks(&edition, code_of(&converted)));
             if screener.iter().any(|c| short.contains(c)) {
                 kinds_picking_short.extend(conditions.iter().map(|c| c["kind"].as_str().unwrap().to_string()));
             }
@@ -785,12 +806,13 @@ pub(in crate::screener) mod tests {
             (new_high(5001), Some("신고가 조건은")),
         ] {
             let converted = convert(&screen(vec![condition.clone(), json!({"kind": "change", "period": "D", "recentBars": 1, "back": 1, "minPct": 5.0, "maxPct": null})]));
-            assert!(script::compile(&converted.source).is_ok(), "{condition}: {}", converted.source);
+            assert!(script::compile(code_of(&converted)).is_ok(), "{condition}: {}", code_of(&converted));
             match left_out {
-                None => assert_eq!((converted.unsupported.len(), converted.conditions), (0, 2), "{condition}: {:?}", converted.unsupported),
+                None => assert_eq!((converted.left_out.len(), converted.conditions), (0, 2), "{condition}: {:?}", converted.left_out),
                 Some(name) => {
-                    assert_eq!((converted.unsupported.len(), converted.conditions), (1, 1), "{condition}: {:?}", converted.unsupported);
-                    assert!(converted.unsupported[0].starts_with(name), "{}", converted.unsupported[0]);
+                    assert_eq!((converted.left_out.len(), converted.conditions), (1, 1), "{condition}: {:?}", converted.left_out);
+                    assert!(converted.left_out[0].reason.starts_with(name), "{}", converted.left_out[0].reason);
+                    assert_eq!(converted.left_out[0].condition, Some(1));
                 }
             }
         }
@@ -826,17 +848,19 @@ pub(in crate::screener) mod tests {
         ]})).unwrap();
         let converted = convert(&screen);
         assert_eq!(converted.conditions, 1);
-        assert_eq!(converted.unsupported.len(), 9, "{:?}", converted.unsupported);
-        assert!(converted.unsupported[0].contains("주봉 신고가 조건은 옮기지 않습니다"), "{}", converted.unsupported[0]);
-        assert!(converted.unsupported[1].contains("5분봉 급증 조건은 옮기지 않습니다"), "{}", converted.unsupported[1]);
-        assert!(converted.unsupported[2].contains("시가총액"));
-        assert!(converted.unsupported[6].contains("호가벽 도달"), "{}", converted.unsupported[6]);
-        assert!(converted.unsupported[7].contains("호가 총잔량 우위"), "{}", converted.unsupported[7]);
-        assert_eq!(converted.unsupported[8], "호가비 조건은 분봉 전용 호가 조건이라 전략 코드로 옮길 수 없습니다");
-        assert_eq!(converted.source, "strategy(\"가\\\"나\", period=\"1D\")\n\nuniverse(markets=\"kosdaq\", exclude=\"\")\n\nc1 = defined(rsi(close, 14)) and rsi(close, 14) <= 30\n\nbuy(when=c1)\ntime_stop(20)\n");
-        script::compile(&converted.source).unwrap();
+        let numbers: Vec<_> = converted.left_out.iter().map(|left| left.condition).collect();
+        assert_eq!(numbers, (1..=9).map(Some).collect::<Vec<_>>(), "{:?}", converted.left_out);
+        let reason = |at: usize| converted.left_out[at].reason.as_str();
+        assert!(reason(0).contains("주봉 신고가 조건은 옮기지 않습니다"), "{}", reason(0));
+        assert!(reason(1).contains("5분봉 급증 조건은 옮기지 않습니다"), "{}", reason(1));
+        assert!(reason(2).contains("시가총액"));
+        assert!(reason(6).contains("호가벽 도달"), "{}", reason(6));
+        assert!(reason(7).contains("호가 총잔량 우위"), "{}", reason(7));
+        assert_eq!(reason(8), "호가비 조건은 분봉 전용 호가 조건이라 전략 코드로 옮길 수 없습니다");
+        assert_eq!(code_of(&converted), "strategy(\"가\\\"나\", period=\"1D\")\n\nuniverse(markets=\"kosdaq\", exclude=\"\")\n\nc1 = defined(rsi(close, 14)) and rsi(close, 14) <= 30\n\nbuy(when=c1)\ntime_stop(20)\n");
+        script::compile(code_of(&converted)).unwrap();
         let empty = convert(&screen_of_nothing());
-        assert_eq!(empty.source, "strategy(\"빈 조건식\", period=\"1D\")\n\nbuy(when=True)\ntime_stop(20)\n");
+        assert_eq!((empty.source, empty.left_out), (None, vec![]), "옮길 조건이 없으면 코드를 주지 않는다");
     }
 
     #[test]
@@ -847,9 +871,9 @@ pub(in crate::screener) mod tests {
         ]})).unwrap();
         let converted = convert(&screen);
         assert_eq!(converted.conditions, 1);
-        assert_eq!(converted.unsupported.len(), 1, "{:?}", converted.unsupported);
-        assert!(converted.unsupported[0].contains("상승률 순위 조건은"), "{}", converted.unsupported[0]);
-        script::compile(&converted.source).unwrap();
+        assert_eq!(converted.left_out.len(), 1, "{:?}", converted.left_out);
+        assert!(converted.left_out[0].reason.contains("상승률 순위 조건은"), "{}", converted.left_out[0].reason);
+        script::compile(code_of(&converted)).unwrap();
     }
 
     #[test]
@@ -858,21 +882,22 @@ pub(in crate::screener) mod tests {
             {"kind": "volume_pivot_breakout", "period": "D", "recentBars": 1, "n": 4}
         ]})).unwrap();
         let converted = convert(&screen);
-        assert_eq!(converted.conditions, 0);
-        assert_eq!(converted.unsupported.len(), 1, "{:?}", converted.unsupported);
-        assert!(converted.unsupported[0].contains("거래량 기준봉 고가 돌파 조건은"), "{}", converted.unsupported[0]);
-        script::compile(&converted.source).unwrap();
+        assert_eq!((converted.conditions, &converted.source), (0, &None));
+        assert_eq!(converted.left_out.len(), 1, "{:?}", converted.left_out);
+        assert!(converted.left_out[0].reason.contains("거래량 기준봉 고가 돌파 조건은"), "{}", converted.left_out[0].reason);
     }
 
     #[test]
     fn market_and_kind_ranges_become_a_universe_and_status_exclusions_are_named() {
-        let screen: Screen = serde_json::from_value(json!({"id": "S3", "name": "범위", "markets": [], "exclude": ["etf", "spac", "managed", "trading_halted"], "conditions": []})).unwrap();
-        let converted = convert(&screen);
-        assert_eq!(converted.source, "strategy(\"범위\", period=\"1D\")\n\nuniverse(markets=\"kospi+kosdaq\", exclude=\"etf,spac\")\n\nbuy(when=True)\ntime_stop(20)\n");
-        assert_eq!(converted.unsupported, ["상태 제외(managed, trading_halted)는 오늘 지정 상태라 과거 날짜에 쓰면 미래참조이므로 옮기지 않습니다"]);
-        script::compile(&converted.source).unwrap();
-        let only_status: Screen = serde_json::from_value(json!({"id": "S4", "name": "상태만", "markets": [], "exclude": ["managed"], "conditions": []})).unwrap();
-        assert!(!convert(&only_status).source.contains("universe"));
+        let ranged = |exclude: Value| {
+            let rsi = json!({"kind": "rsi", "period": "D", "recentBars": 1, "length": 14, "test": {"kind": "range", "min": null, "max": 30.0}});
+            convert(&serde_json::from_value(json!({"id": "S3", "name": "범위", "markets": [], "exclude": exclude, "conditions": [rsi]})).unwrap())
+        };
+        let converted = ranged(json!(["etf", "spac", "managed", "trading_halted"]));
+        assert_eq!(code_of(&converted), "strategy(\"범위\", period=\"1D\")\n\nuniverse(markets=\"kospi+kosdaq\", exclude=\"etf,spac\")\n\nc1 = defined(rsi(close, 14)) and rsi(close, 14) <= 30\n\nbuy(when=c1)\ntime_stop(20)\n");
+        assert_eq!(converted.left_out, [LeftOutCondition { condition: None, reason: "상태 제외(managed, trading_halted)는 오늘 지정 상태라 과거 날짜에 쓰면 미래참조이므로 옮기지 않습니다".into() }]);
+        script::compile(code_of(&converted)).unwrap();
+        assert!(!code_of(&ranged(json!(["managed"]))).contains("universe"));
     }
 
     fn joined(conditions: Vec<Value>, or_with_previous: &[u32]) -> Screen {
@@ -897,12 +922,12 @@ pub(in crate::screener) mod tests {
                 for or_with_previous in [vec![1], vec![2], vec![1, 2]] {
                     let screen = joined(conditions.clone(), &or_with_previous);
                     let converted = convert(&screen);
-                    assert_eq!((converted.unsupported.len(), converted.conditions), (0, 3), "{:?}", converted.unsupported);
-                    let (screener, code) = (screener_picks(&edition, &store, &screen), code_picks(&edition, &converted.source));
+                    assert_eq!((converted.left_out.len(), converted.conditions), (0, 3), "{:?}", converted.left_out);
+                    let (screener, code) = (screener_picks(&edition, &store, &screen), code_picks(&edition, code_of(&converted)));
                     if screener != code {
                         let only_screener: Vec<_> = screener.difference(&code).collect();
                         let only_code: Vec<_> = code.difference(&screener).collect();
-                        differing.push(format!("{}: 조건검색만 {only_screener:?} / 코드만 {only_code:?}", converted.source));
+                        differing.push(format!("{}: 조건검색만 {only_screener:?} / 코드만 {only_code:?}", code_of(&converted)));
                     }
                     widened += usize::from(screener.len() > screener_picks(&edition, &store, &joined(conditions.clone(), &[])).len());
                     short_picked += usize::from(screener.iter().any(|code| code.as_str() < "300099"));
@@ -919,9 +944,11 @@ pub(in crate::screener) mod tests {
         let rank = || json!({"kind": "rank", "by": "gain", "within": 20});
         let when = |conditions: Vec<Value>, or_with_previous: &[u32]| {
             let converted = convert(&joined(conditions, or_with_previous));
-            assert!(script::compile(&converted.source).is_ok(), "{}", converted.source);
-            let line = converted.source.lines().find_map(|line| line.strip_prefix("buy(when=")?.strip_suffix(')')).unwrap().to_owned();
-            (line, converted.conditions, converted.unsupported.len())
+            let line = converted.source.as_deref().map(|source| {
+                assert!(script::compile(source).is_ok(), "{source}");
+                source.lines().find_map(|line| line.strip_prefix("buy(when=")?.strip_suffix(')')).unwrap().to_owned()
+            });
+            (line.unwrap_or_default(), converted.conditions, converted.left_out.len())
         };
         assert_eq!(when(vec![change(1), change(2), change(3)], &[1]), ("(c1 or c2) and c3".to_owned(), 3, 0));
         assert_eq!(when(vec![change(1), change(2), change(3)], &[2]), ("c1 and (c2 or c3)".to_owned(), 3, 0));
@@ -929,7 +956,7 @@ pub(in crate::screener) mod tests {
         assert_eq!(when(vec![change(1), rank(), change(3)], &[1, 2]), ("(c1 or c2)".to_owned(), 2, 1));
         assert_eq!(when(vec![change(1), rank(), change(3)], &[1]), ("c1 and c2".to_owned(), 2, 1));
         assert_eq!(when(vec![rank(), rank(), change(3)], &[1]), ("c1".to_owned(), 1, 2));
-        assert_eq!(when(vec![rank(), rank()], &[1]), ("True".to_owned(), 0, 2));
+        assert_eq!(when(vec![rank(), rank()], &[1]), (String::new(), 0, 2));
     }
 
     fn screen_of_nothing() -> Screen {
