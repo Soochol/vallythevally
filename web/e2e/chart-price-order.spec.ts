@@ -49,6 +49,8 @@ async function openPopover(page: Page, price: number) {
 const dialog = (page: Page) => page.getByRole("dialog", { name: "이 가격 주문", exact: true });
 const preview = (page: Page) => cell(page).getByTestId("chart-order-preview");
 const orderLines = (page: Page) => cell(page).getByTestId("chart-order-line");
+const tagNamed = (page: Page, name: string) => cell(page).getByTestId("chart-order-tag").and(page.getByRole("button", { name, exact: true }));
+const rowAt = (page: Page, price: number) => cell(page).locator(`[data-testid="chart-order-row"][data-price="${price}"]`);
 const lineAt = (page: Page, side: "buy" | "sell", price: number) => cell(page).locator(`[data-testid="chart-order-line"][data-side="${side}"][data-price="${price}"]`);
 
 async function grab(page: Page, line: Locator) {
@@ -120,29 +122,113 @@ test("팝오버를 연 채 점선을 끌면 값이 함께 바뀌고 Esc 는 끌�
   expect(api.kiwoomOrders).toHaveLength(0);
 });
 
-test("미체결과 발동 전 스톱은 점선과 이름표로 보이고 겹치지 않으며 × 로 취소한다", async ({ page, scenario }) => {
+const plotRight = (page: Page) =>
+  page.evaluate(() => {
+    const { chart } = window.chartProbes.at(-1)!;
+    return chart.chartElement().getBoundingClientRect().right - chart.priceScale("right").width();
+  });
+
+test("미체결과 발동 전 스톱은 y축에 서로 겹치지 않게 보이고 마우스를 올리면 나오는 × 로 취소한다", async ({ page, scenario }) => {
   ordersOn(scenario);
   const waiting = { ...openOrder("0000002", "buy", BASE + 700, 10), stopPrice: BASE + 500 };
   const api = tradingApi(scenario, [openOrder("0000001", "sell", BASE + 500, 3), waiting, openOrder("0000003", "buy", BASE - 300, 10)]);
   await openChartOnly(page, scenario);
 
   await expect(orderLines(page)).toHaveCount(3);
-  await expect(lineAt(page, "buy", BASE + 500)).toContainText("오르면 매수 10주");
-  await expect(lineAt(page, "sell", BASE + 500)).toContainText("오르면 매도 3주");
-  await expect(lineAt(page, "buy", BASE - 300)).toContainText("내리면 매수 10주");
+  await expect(tagNamed(page, "69,700원 내리면 매수 10주")).toBeVisible();
+  const sell = (await tagNamed(page, "70,500원 오르면 매도 3주").boundingBox())!;
+  const buy = (await tagNamed(page, "70,500원 오르면 매수 10주").boundingBox())!;
+  expect(Math.abs(sell.y - buy.y)).toBeGreaterThanOrEqual(sell.height);
+  const plot = await plotRight(page);
+  for (const box of [sell, buy]) expect(box.x).toBeGreaterThanOrEqual(plot - 1);
 
-  const sell = (await lineAt(page, "sell", BASE + 500).locator(".cpo-label").boundingBox())!;
-  const buy = (await lineAt(page, "buy", BASE + 500).locator(".cpo-label").boundingBox())!;
-  expect(buy.x + buy.width).toBeLessThanOrEqual(sell.x);
-  const plot = await page.evaluate(() => {
-    const { chart } = window.chartProbes.at(-1)!;
-    return chart.chartElement().getBoundingClientRect().right - chart.priceScale("right").width();
-  });
-  expect(sell.x + sell.width).toBeLessThanOrEqual(plot);
-
-  await lineAt(page, "buy", BASE - 300).getByRole("button", { name: "내리면 매수 10주 취소" }).click();
+  await tagNamed(page, "69,700원 내리면 매수 10주").hover();
+  await rowAt(page, BASE - 300).getByRole("button", { name: "내리면 매수 10주 취소" }).click();
   await pollSaved(() => api.kiwoomOrders).toHaveLength(1);
   expect(api.kiwoomOrders[0]).toMatchObject({ apiId: "kt10003", body: { orig_ord_no: "0000003" } });
+});
+
+test("같은 가격의 같은 매매 주문은 한 줄로 묶이고 끌면 묶음 전체를 정정한다", async ({ page, scenario }) => {
+  ordersOn(scenario);
+  const numbers = ["0000001", "0000002", "0000003"];
+  const api = tradingApi(scenario, numbers.map((orderNo) => openOrder(orderNo, "sell", BASE + 500, 41)));
+  await openChartOnly(page, scenario);
+  await expect(orderLines(page)).toHaveCount(1);
+  await expect(tagNamed(page, "70,500원 오르면 매도 123주 · 3건")).toBeVisible();
+
+  await grab(page, lineAt(page, "sell", BASE + 500));
+  await dragTo(page, BASE + 700);
+  await page.mouse.up();
+  await pollSaved(() => api.kiwoomOrders).toHaveLength(3);
+  expect(api.kiwoomOrders.map(({ apiId, body }) => [apiId, body.orig_ord_no, body.mdfy_uv]).sort()).toEqual(numbers.map((orderNo) => ["kt10002", orderNo, "70700"]));
+});
+
+const NEAR_ORDERS = [openOrder("0000001", "sell", BASE + 500, 41), openOrder("0000002", "sell", BASE + 500, 41), openOrder("0000003", "sell", BASE + 600, 5)];
+
+test("비슷한 가격의 주문은 글자를 벌려 모두 보이고 × 는 그 가격만 모두 취소한다", async ({ page, scenario }) => {
+  ordersOn(scenario);
+  const api = tradingApi(scenario, NEAR_ORDERS);
+  await openChartOnly(page, scenario);
+  await page.setViewportSize({ width: 1440, height: 520 });
+  await expect(cell(page).getByTestId("chart-order-tag")).toHaveText(["70,600", "70,500"]);
+  const [upper, lower] = await Promise.all([tagNamed(page, "70,600원 오르면 매도 5주"), tagNamed(page, "70,500원 오르면 매도 82주 · 2건")].map(async (tag) => (await tag.boundingBox())!));
+  expect(lower!.y - upper!.y).toBeGreaterThanOrEqual(upper!.height);
+  await expect(cell(page).getByTestId("chart-order-row")).toHaveCount(0);
+
+  await tagNamed(page, "70,500원 오르면 매도 82주 · 2건").hover();
+  await expect(cell(page).getByTestId("chart-order-row")).toHaveText("오르면 매도 82주 · 2건");
+  await rowAt(page, BASE + 500).getByRole("button").click();
+  await pollSaved(() => api.kiwoomOrders).toHaveLength(2);
+  expect(api.kiwoomOrders.map(({ apiId, body }) => [apiId, body.orig_ord_no]).sort()).toEqual([["kt10003", "0000001"], ["kt10003", "0000002"]]);
+
+  await page.mouse.move(2, 2);
+  await expect(cell(page).getByTestId("chart-order-row")).toHaveCount(0);
+  await expect(cell(page).getByTestId("chart-order-tag")).toHaveText("70,600");
+});
+
+test("가격 글자를 끌면 그 가격의 주문만 정정하고 Esc 는 요청 없이 되돌린다", async ({ page, scenario }) => {
+  ordersOn(scenario);
+  const api = tradingApi(scenario, NEAR_ORDERS);
+  await openChartOnly(page, scenario);
+  await page.setViewportSize({ width: 1440, height: 520 });
+  const tag = tagNamed(page, "70,600원 오르면 매도 5주");
+  await expect(tag).toBeVisible();
+  const from = await pointAt(page, BASE + 600);
+  const to = await pointAt(page, BASE + 900);
+
+  for (const release of ["Escape", "drop"] as const) {
+    const grabbed = await grab(page, tag);
+    await page.mouse.move(grabbed.x, grabbed.y + to.y - from.y, { steps: 4 });
+    await expect(tag).toHaveText("70,900");
+    if (release === "Escape") await page.keyboard.press("Escape");
+    await page.mouse.up();
+    if (release === "Escape") expect(api.kiwoomOrders).toHaveLength(0);
+    await page.mouse.move(2, 2);
+  }
+  await pollSaved(() => api.kiwoomOrders).toHaveLength(1);
+  expect(api.kiwoomOrders[0]).toMatchObject({ apiId: "kt10002", body: { orig_ord_no: "0000003", mdfy_uv: "70900" } });
+});
+
+test("현재가 옆 주문은 뱃지를 비켜 가고, 자리가 모자라면 건수로 합쳐 줄로 펼친다", async ({ page, scenario }) => {
+  ordersOn(scenario);
+  const api = tradingApi(scenario, [
+    openOrder("0000001", "buy", BASE - 100, 10),
+    ...Array.from({ length: 7 }, (_, i) => openOrder(`000001${i}`, "sell", BASE + 100 + i * 100, i + 1)),
+  ]);
+  await openChartOnly(page, scenario);
+  await page.setViewportSize({ width: 1440, height: 520 });
+  const last = await pointAt(page, BASE);
+  const joinedTag = tagNamed(page, "매도 주문 7건");
+  const sell = (await joinedTag.boundingBox())!;
+  const buy = (await tagNamed(page, "69,900원 내리면 매수 10주").boundingBox())!;
+  expect(sell.y + sell.height).toBeLessThanOrEqual(last.y - 9);
+  expect(buy.y).toBeGreaterThanOrEqual(last.y + 9);
+
+  await joinedTag.hover();
+  await expect(cell(page).getByTestId("chart-order-row")).toHaveCount(7);
+  await rowAt(page, BASE + 300).getByRole("button").click();
+  await pollSaved(() => api.kiwoomOrders).toHaveLength(1);
+  expect(api.kiwoomOrders[0]).toMatchObject({ apiId: "kt10003", body: { orig_ord_no: "0000012" } });
 });
 
 test("미체결 선을 끌면 놓을 때 한 번만 정정하고 Esc 는 요청 없이 되돌린다", async ({ page, scenario }) => {
@@ -240,7 +326,8 @@ test("건 도달 가격 주문은 새로 고쳐도 도달 가격 자리에 남�
 
   await page.reload();
 
-  await expect(lineAt(page, "buy", BASE + 500)).toContainText("오르면 매수 10주");
+  await expect(lineAt(page, "buy", BASE + 500)).toBeVisible();
+  await expect(tagNamed(page, "70,500원 오르면 매수 10주")).toBeVisible();
   await expect(orderLines(page)).toHaveCount(1);
 });
 

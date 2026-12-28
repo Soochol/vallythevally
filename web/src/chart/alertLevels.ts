@@ -12,6 +12,7 @@ export interface AlertLevelsHandle {
   show(prices: readonly number[]): void;
   priceAt(clientY: number, kind: SymbolKind | null): number | null;
   topOf(price: number): number | null;
+  coverAxis(tops: readonly number[]): void;
 }
 
 const samePlace = (a: AlertLevelsPlace, b: AlertLevelsPlace): boolean =>
@@ -78,6 +79,10 @@ class AlertLevelsExtension implements ChartExtension, AlertLevelsHandle {
   topOf(price: number): number | null {
     const top = this.host.series().priceToCoordinate(price);
     return top === null ? null : Math.round(top);
+  }
+
+  coverAxis(tops: readonly number[]): void {
+    this.host.coverAxis(tops);
   }
 
   reattach(): void {

@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import type { Bar } from "../src/api/generated/Bar";
 import { installChartProbe } from "./chart-probe";
-import { cell, chartOf, expect, pollSaved } from "./harness";
+import { cell, expect, pollSaved } from "./harness";
 import { BASE, CODE, cellAt, confirmOrdersOn, openOrderWindow, ordersOn, test, tradingApi, win, writesTo } from "./order-window";
 
 const DAY = 86_400;
@@ -29,25 +29,29 @@ async function hoverChartAt(page: Page, price: number) {
   await page.mouse.move(point.x, point.y);
 }
 
+const chartImage = (page: Page) =>
+  page.evaluate(async () => {
+    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    return window.chartProbes.at(-1)!.chart.takeScreenshot(true, false).toDataURL();
+  });
+
 const plus = (page: Page) => cell(page).getByTestId("chart-price-plus");
 const priceDialog = (page: Page) => page.getByRole("dialog", { name: "이 가격 주문", exact: true });
 const linkedRow = (page: Page) => win(page).locator(".mw-lr[data-linked]");
 
-test("차트에서 가리킨 가격이 호가주문 창 줄에, 호가 줄에서 가리킨 가격이 차트에 보인다", async ({ page, scenario }) => {
+test("차트에서 가리킨 가격은 호가주문 창 줄에 보이고, 호가 줄에서 가리킨 가격은 차트를 바꾸지 않는다", async ({ page, scenario }) => {
   ordersOn(scenario);
   tradingApi(scenario);
   await openOrderWindow(page, scenario);
   await hoverChartAt(page, BASE + 200);
   await expect(linkedRow(page)).toHaveCount(1);
   await expect(linkedRow(page)).toHaveAttribute("data-price", String(BASE + 200));
-  await expect(chartOf(cell(page))).not.toHaveAttribute("data-linked-price");
-
-  await cellAt(page, "buy", BASE - 100).hover();
-  await expect(linkedRow(page)).toHaveCount(0);
-  await expect(chartOf(cell(page))).toHaveAttribute("data-linked-price", String(BASE - 100));
 
   await page.mouse.move(2, 2);
-  await expect(chartOf(cell(page))).not.toHaveAttribute("data-linked-price");
+  await expect(linkedRow(page)).toHaveCount(0);
+  const still = await chartImage(page);
+  await cellAt(page, "buy", BASE - 100).hover();
+  expect(await chartImage(page)).toBe(still);
 });
 
 test("차트에서 가리킨 가격은 매도·매수 줄 모두 가격·등락률 칸에만 표시된다", async ({ page, scenario }) => {
@@ -72,12 +76,8 @@ test("차트에서 가리킨 가격은 같은 종목의 다른 차트에 가로�
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   await hoverChartAt(page, BASE + 200);
   await expect(linkedRow(page)).toHaveAttribute("data-price", String(BASE + 200));
-  await expect(chartOf(cell(page, 1))).not.toHaveAttribute("data-linked-price");
-  await expect(chartOf(cell(page, 2))).not.toHaveAttribute("data-linked-price");
 
   await cellAt(page, "buy", BASE - 100).hover();
-  await expect(chartOf(cell(page, 1))).toHaveAttribute("data-linked-price", String(BASE - 100));
-  await expect(chartOf(cell(page, 2))).toHaveAttribute("data-linked-price", String(BASE - 100));
 });
 
 test("포인터를 두고 있는 동안 새 체결이 와도 가리킨 가격과 + 단추가 남는다", async ({ page, scenario }) => {

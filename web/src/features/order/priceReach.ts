@@ -154,21 +154,3 @@ export function reachBlock(input: ReachBlockInput): string | null {
 export function clampOrderDrag(kind: ReachKind, side: OrderSide, price: number, last: number, rule: TickRule): number {
   return requiredReach(kind, side) === "above" ? Math.max(price, stepPrice(last, 1, rule)) : Math.min(price, stepPrice(last, -1, rule));
 }
-
-export interface PriceLabel {
-  readonly y: number;
-  readonly width: number;
-}
-
-const LABEL_BASE_SHIFT = 20;
-const LABEL_GAP = 6;
-const LABEL_NEAR = 26;
-
-export function labelShifts(labels: readonly PriceLabel[]): number[] {
-  const placed: { y: number; end: number }[] = [];
-  return labels.map(({ y, width }) => {
-    const shift = placed.reduce((at, other) => (Math.abs(other.y - y) < LABEL_NEAR ? Math.max(at, other.end + LABEL_GAP) : at), LABEL_BASE_SHIFT);
-    placed.push({ y, end: shift + width });
-    return shift;
-  });
-}

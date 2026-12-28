@@ -135,6 +135,7 @@ export class ChartController {
   private readonly el: HTMLElement;
   private readonly chart: IChartApi;
   private readonly axisLabels: AxisLabelCache;
+  private coveredAxisTops: readonly number[] = [];
   private axisFrame = 0;
   private main: MainSeries;
   private readonly indicators: IndicatorLayer;
@@ -346,6 +347,7 @@ export class ChartController {
       () => this.legendScheduler.scheduleFrame(),
       (series) => series === this.main.api,
       (series, lastPrice) => (series === this.main.api ? this.lastPriceOverride()?.price ?? lastPrice : lastPrice),
+      (pane) => (this.coveredAxisTops.length > 0 && pane.getHTMLElement() === this.main.api.getPane().getHTMLElement() ? this.coveredAxisTops : []),
     );
     this.chart.chartElement().addEventListener("wheel", this.onWheel, { capture: true, passive: false });
     for (const type of USER_MOVE_STARTS) this.chart.chartElement().addEventListener(type, this.startUserMove, { capture: true, passive: true });
@@ -1167,6 +1169,10 @@ export class ChartController {
       fineBars: this.fineBars,
       drawingTargets: () => this.drawingTargets(),
       onDrawingTargets: (listener) => this.onDrawingTargets(listener),
+      coverAxis: (tops) => {
+        this.coveredAxisTops = tops;
+        this.legendScheduler.scheduleFrame();
+      },
     });
     this.extensions.add(ext);
     return () => { if (this.extensions.delete(ext)) ext.dispose(); };

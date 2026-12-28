@@ -18,9 +18,10 @@ function fixture(mode: PriceScaleMode = PriceScaleMode.Normal) {
   });
   const chart = { panes: () => panes.map((pane) => pane.api), timeScale: () => ({ getVisibleLogicalRange: () => ({ ...visible }) }), options: () => ({ layout: { fontFamily: "sans-serif", fontSize: 11 } }) } as unknown as IChartApi;
   const request = vi.fn();
-  const cache = new AxisLabelCache(chart, request);
+  const covered: { tops: readonly number[] } = { tops: [] };
+  const cache = new AxisLabelCache(chart, request, undefined, undefined, (pane) => (pane === panes[0]!.api ? covered.tops : []));
   for (const pane of panes) pane.apply.mockImplementation(() => cache.record(pane.api));
-  return { cache, panes, timeline, request, visible };
+  return { cache, panes, timeline, request, visible, covered };
 }
 
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
@@ -59,6 +60,18 @@ test("같은 입력의 worker 프레임은 건너뛰고 마지막 값이 바뀐 
   expect(panes[0]!.apply).not.toHaveBeenCalled();
   expect(panes[1]!.apply).toHaveBeenCalledTimes(1);
   expect(cache.lastCoordinates(panes[1]!.api)).toEqual([60]);
+});
+
+test("축을 덮은 표시가 바뀌면 그 축만 다시 계산하고 그 자리의 눈금을 피한다", () => {
+  const { cache, panes, timeline, covered } = fixture();
+  cache.refresh(1);
+  for (const pane of panes) pane.apply.mockClear();
+  covered.tops = [120, 138];
+  timeline.currentTime = 2;
+  cache.refresh(2);
+  expect(panes[0]!.apply).toHaveBeenCalledTimes(1);
+  expect(panes[1]!.apply).not.toHaveBeenCalled();
+  expect(cache.lastCoordinates(panes[0]!.api)).toEqual([120, 138, 50]);
 });
 
 test("한 축의 입력 수집 실패는 기본 표기로 격리하고 다른 축을 그린 뒤 다음 프레임에 복구한다", () => {

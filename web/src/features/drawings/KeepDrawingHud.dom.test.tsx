@@ -215,6 +215,7 @@ describe("DrawingOverlay 에디터 해제 회귀", () => {
         label: "가격",
       }],
       onDrawingTargets: () => () => {},
+      coverAxis: () => {},
     };
 
     surface = new DrawingSurface(host, CELL_ID, drawingSync(queryClient, layoutReceipt));

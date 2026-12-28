@@ -119,11 +119,13 @@ export function ChartOrderSession({ cellId, code, name, ctl, axisWidth, request,
         onPreview={(price) => edit({ price })}
         onMove={(grabbed, to) => {
           setOrderedHere(true);
-          commands.moveOrder(grabbed, to, quote.rule, quote.bounds);
+          commands.moveOrders(grabbed.orders, to, quote.rule, quote.bounds);
         }}
-        onCancel={(orderNo) => {
+        onCancel={(group) => {
           setOrderedHere(true);
-          commands.cancelOne(orderNo);
+          const [first, ...rest] = group.orders;
+          if (first !== undefined && rest.length === 0) commands.cancelOne(first.orderNo);
+          else commands.cancelGroups([group]);
         }}
         onDragOrder={onClose}
         onStopHeld={setStopHeld}

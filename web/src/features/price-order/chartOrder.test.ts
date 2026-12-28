@@ -87,13 +87,19 @@ describe("chartOrderLines", () => {
   const orders = [open("2", { price: 198_000, stopPrice: 197_000 }), open("1"), open("3", { side: "sell", price: 70_000, openQuantity: 3 })];
   const split = splitOpenOrders(orders, []);
 
-  it("draws one line per order, a waiting stop at its trigger price", () => {
+  it("draws one line per price and side, a waiting stop at its trigger price", () => {
     const lines = chartOrderLines(groupWithPending(split.regular.orders, [], "005930"), groupWithPending(split.stop.orders, [], "005930"));
-    expect(lines.map((line) => [line.order.orderNo, line.price, line.label])).toEqual([
+    expect(lines.map((line) => [line.id, line.group.price, line.label])).toEqual([
       ["1", 70_000, "내리면 매수 10주"],
       ["2", 197_000, "오르면 매수 10주"],
       ["3", 70_000, "오르면 매도 3주"],
     ]);
+  });
+
+  it("joins orders of the same side and price into one line", () => {
+    const same = [open("5", { side: "sell", openQuantity: 41 }), open("4", { side: "sell", openQuantity: 41 }), open("6")];
+    const lines = chartOrderLines(groupWithPending(same, [], "005930"));
+    expect(lines.map((line) => [line.id, line.label])).toEqual([["4", "오르면 매도 82주 · 2건"], ["6", "내리면 매수 10주"]]);
   });
 
   it("leaves out after-hours orders and other symbols", () => {

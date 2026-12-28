@@ -901,7 +901,7 @@ describe("placeOnReach", () => {
   });
 });
 
-describe("moveOrder", () => {
+describe("moveOrders", () => {
   const bounds = { lower: null, upper: null };
   const stopBuy: TradingOpenOrder = { ...SAMPLE_ORDER, orderNo: "STOP-1", price: 198_000, stopPrice: 197_000 };
   const stopSell: TradingOpenOrder = { ...SAMPLE_ORDER, orderNo: "STOP-2", side: "sell", price: 179_100, stopPrice: 180_000 };
@@ -926,14 +926,14 @@ describe("moveOrder", () => {
   it.each(changed)("sends nothing when the held order is %s by the time it is dropped", (_, open) => {
     const { sink, market, commands } = setup();
     market.open = open;
-    commands.moveOrder(stopSell, 175_000, "stock", bounds);
+    commands.moveOrders([stopSell], 175_000, "stock", bounds);
     expect(sink.modifyAll).not.toHaveBeenCalled();
     expect(sink.say).toHaveBeenCalledExactlyOnceWith({ tone: "error", text: "주문이 바뀌어 정정하지 않았습니다" });
   });
 
   it.each(changed)("sends nothing when the order is %s while the confirm dialog is open", (_, open) => {
     const { sink, confirms, market, commands } = setup({ context: { confirmOrders: true } });
-    commands.moveOrder(stopSell, 175_000, "stock", bounds);
+    commands.moveOrders([stopSell], 175_000, "stock", bounds);
     market.open = open;
     confirms[0]!.run();
     expect(sink.modifyAll).not.toHaveBeenCalled();
@@ -942,7 +942,7 @@ describe("moveOrder", () => {
 
   it("amends the latest quantity when only the quantity changed", () => {
     const { sink, confirms, market, commands } = setup({ context: { confirmOrders: true } });
-    commands.moveOrder(limitBuy, 185_000, "stock", bounds);
+    commands.moveOrders([limitBuy], 185_000, "stock", bounds);
     const reduced = { ...limitBuy, openQuantity: 4 };
     market.open = [reduced];
     confirms[0]!.run();
@@ -954,19 +954,43 @@ describe("moveOrder", () => {
     const placed = { ...limitBuy, orderNo: "LIMIT-NEW" };
     market.open = [];
     market.pending = [{ kind: "placed", code: "005930", since: 0, order: placed }];
-    commands.moveOrder(placed, 185_000, "stock", bounds);
+    commands.moveOrders([placed], 185_000, "stock", bounds);
     expect(sink.modifyAll).toHaveBeenCalledExactlyOnceWith([placed], 185_000, undefined);
   });
 
   it("amends a waiting order once, keeping its slack", () => {
     const { sink, commands } = setup();
-    commands.moveOrder(stopBuy, 200_500, "stock", bounds);
+    commands.moveOrders([stopBuy], 200_500, "stock", bounds);
     expect(sink.modifyAll).toHaveBeenCalledExactlyOnceWith([stopBuy], 202_000, 200_500);
+  });
+
+  it("moves every order of the line, each waiting order keeping its own slack", () => {
+    const wide = { ...stopBuy, orderNo: "STOP-3", price: 201_000 };
+    const twin = { ...stopBuy, orderNo: "STOP-4" };
+    const { sink, market, commands } = setup();
+    market.open = [stopBuy, wide, twin];
+    commands.moveOrders([stopBuy, wide, twin], 200_500, "stock", bounds);
+    const calls = vi.mocked(sink.modifyAll).mock.calls;
+    expect(calls.map(([orders, , trigger]) => [orders.map((order) => order.orderNo), trigger])).toEqual([[["STOP-1", "STOP-4"], 200_500], [["STOP-3"], 200_500]]);
+    expect(calls[0]![1]).toBe(202_000);
+    expect(calls[1]![1]).toBeGreaterThan(202_000);
+  });
+
+  it("asks once for a line of several orders and sends only those still unchanged", () => {
+    const twin = { ...limitBuy, orderNo: "LIMIT-2" };
+    const { sink, confirms, market, commands } = setup({ context: { confirmOrders: true } });
+    market.open = [limitBuy, twin];
+    commands.moveOrders([limitBuy, twin], 185_000, "stock", bounds);
+    expect(confirms).toHaveLength(1);
+    expect(confirms[0]).toMatchObject({ verb: "정정", count: 2, detail: `2건 · ${limitBuy.openQuantity * 2}주 · 180,000원 → 185,000원` });
+    market.open = [twin];
+    confirms[0]!.run();
+    expect(sink.modifyAll).toHaveBeenCalledExactlyOnceWith([twin], 185_000, undefined);
   });
 
   it("amends a waiting sell order downward", () => {
     const { sink, commands } = setup();
-    commands.moveOrder(stopSell, 175_000, "stock", bounds);
+    commands.moveOrders([stopSell], 175_000, "stock", bounds);
     expect(sink.modifyAll).toHaveBeenCalledExactlyOnceWith([stopSell], 174_100, 175_000);
   });
 
@@ -974,17 +998,17 @@ describe("moveOrder", () => {
     const wide = { ...stopSell, price: 160_000 };
     const { sink, market, commands } = setup();
     market.open = [wide];
-    commands.moveOrder(wide, 189_000, "stock", bounds);
+    commands.moveOrders([wide], 189_000, "stock", bounds);
     expect(sink.modifyAll).toHaveBeenCalledExactlyOnceWith([wide], 168_000, 189_000);
   });
 
   it("moves a waiting order only while the KRX price is still ahead of it", () => {
     const { sink, confirms, market, commands } = setup({ context: { confirmOrders: true } });
     market.krxLast = 200_500;
-    commands.moveOrder(stopBuy, 200_500, "stock", bounds);
+    commands.moveOrders([stopBuy], 200_500, "stock", bounds);
     expect(confirms).toHaveLength(0);
     market.krxLast = 190_000;
-    commands.moveOrder(stopBuy, 200_500, "stock", bounds);
+    commands.moveOrders([stopBuy], 200_500, "stock", bounds);
     expect(confirms[0]).toMatchObject({ stop: true });
     market.krxLast = null;
     confirms[0]!.run();
@@ -994,7 +1018,7 @@ describe("moveOrder", () => {
 
   it("amends a resting order with a plain price", () => {
     const { sink, commands } = setup();
-    commands.moveOrder(limitBuy, 185_000, "stock", bounds);
+    commands.moveOrders([limitBuy], 185_000, "stock", bounds);
     expect(sink.modifyAll).toHaveBeenCalledExactlyOnceWith([limitBuy], 185_000, undefined);
   });
 
@@ -1003,7 +1027,7 @@ describe("moveOrder", () => {
     ["resting", limitBuy, 180_000],
   ] as const)("does nothing when a %s order is dropped on its own price", (_, order, price) => {
     const { sink, commands } = setup();
-    commands.moveOrder(order, price, "stock", bounds);
+    commands.moveOrders([order], price, "stock", bounds);
     expect(sink.modifyAll).not.toHaveBeenCalled();
     expect(sink.say).not.toHaveBeenCalled();
   });
@@ -1014,14 +1038,14 @@ describe("moveOrder", () => {
     [limitBuy, 191_000],
   ])("sends nothing when the new price is on the wrong side of the last price", (order, to) => {
     const { sink, commands } = setup();
-    commands.moveOrder(order, to, "stock", bounds);
+    commands.moveOrders([order], to, "stock", bounds);
     expect(sink.modifyAll).not.toHaveBeenCalled();
     expect(sink.say).toHaveBeenCalledWith({ tone: "error", text: REACH_PASSED_TEXT });
   });
 
   it("asks first when order confirmation is on, and reads the last price again on send", () => {
     const { sink, confirms, market, commands } = setup({ context: { confirmOrders: true } });
-    commands.moveOrder(stopBuy, 200_500, "stock", bounds);
+    commands.moveOrders([stopBuy], 200_500, "stock", bounds);
     expect(sink.modifyAll).not.toHaveBeenCalled();
     expect(confirms[0]).toMatchObject({ verb: "정정", detail: "오르면 197,000원 → 200,500원 · 지정가 202,000원", amount: 2_020_000 });
     market.last = 201_000;
@@ -1034,7 +1058,7 @@ describe("moveOrder", () => {
 
   it("is refused while the book is replaying", () => {
     const { sink, commands } = setup({ context: { replayLocked: true } });
-    commands.moveOrder(stopBuy, 200_500, "stock", bounds);
+    commands.moveOrders([stopBuy], 200_500, "stock", bounds);
     expect(sink.modifyAll).not.toHaveBeenCalled();
   });
 });

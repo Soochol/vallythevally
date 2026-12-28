@@ -203,7 +203,7 @@ export const AXIS_WIDTH = 80;
 export const NARROW_AXIS_WIDTH = 76;
 export const PANE_LEFT_AXIS_WIDTH = 56;
 const AXIS_TEXT_CLEARANCE = 2;
-const axisTextStart = (fontSize: number) => 6 + fontSize * 5 / 12;
+export const axisTextStart = (fontSize: number) => 6 + fontSize * 5 / 12;
 const axisBudget = (fontSize: number, width: number) => width - axisTextStart(fontSize) - AXIS_TEXT_CLEARANCE;
 
 let measureContext: CanvasRenderingContext2D | null | undefined;

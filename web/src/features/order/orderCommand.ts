@@ -91,7 +91,7 @@ export interface OrderCommandSink {
 export interface OrderCommands {
   readonly place: (side: OrderSide, price: number, cappedQuantity?: number) => void;
   readonly placeOnReach: (side: OrderSide, shown: ReachOrder, cappedQuantity?: number) => void;
-  readonly moveOrder: (order: TradingOpenOrder, to: number, rule: TickRule, bounds: PriceBounds) => void;
+  readonly moveOrders: (held: readonly TradingOpenOrder[], to: number, rule: TickRule, bounds: PriceBounds) => void;
   readonly placeTyped: (entry: OrderEntry) => void;
   readonly placeAfterHours: (side: OrderSide, request: AfterHoursOrderRequest, cappedQuantity?: number) => void;
   readonly cancelOrders: (orders: readonly TradingOpenOrder[]) => void;
@@ -403,23 +403,32 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
     });
   };
 
-  const moveOrder = (order: TradingOpenOrder, to: number, rule: TickRule, bounds: PriceBounds) => {
-    const from = bookPriceOf(order);
-    if (to === from || isAfterHoursOrder(order)) return;
-    const { side } = order;
-    const stop = isStopOrder(order);
-    const price = stop ? slackLimit(side, to, slackTenthsOf(side, from, order.price, rule, bounds), rule, bounds) : to;
+  const moveOrders = (held: readonly TradingOpenOrder[], to: number, rule: TickRule, bounds: PriceBounds) => {
+    const [first] = held;
+    if (first === undefined || to === bookPriceOf(first) || isAfterHoursOrder(first)) return;
+    const from = bookPriceOf(first);
+    const { side } = first;
+    const stop = isStopOrder(first);
+    const limitOf = (order: TradingOpenOrder): number => (stop ? slackLimit(side, to, slackTenthsOf(side, from, order.price, rule, bounds), rule, bounds) : to);
+    const limits = [...new Set(held.map(limitOf))].sort((a, b) => a - b);
+    const price = limits.at(-1)!;
     const moved = `${formatPrice(from, false)}원 → ${formatPrice(to, false)}원`;
+    const limitText = limits.map((limit) => `${formatPrice(limit, false)}원`).join("·");
     amend({
       side,
       price,
       stop,
-      detail: () => (stop ? `${stopWord(side)} ${moved} · 지정가 ${formatPrice(price, false)}원` : moved),
-      pick: (ctx) => {
-        const listed = unchangedOrders(ctx, [order]);
+      detail: (orders) => `${orders.length > 1 ? `${orders.length}건 · ${formatShares(quantityOf(orders))} · ` : ""}${stop ? `${stopWord(side)} ${moved} · 지정가 ${limitText}` : moved}`,
+      pick: (ctx, confirmed) => {
+        const listed = unchangedOrders(ctx, confirmed ?? held);
         return listed === null || refusedBy(reachProblem(ctx, to, requiredReach(stop ? "stop_limit" : "limit", side), stop)) ? null : listed;
       },
-      send: (orders) => sink.modifyAll(orders, price, stop ? to : undefined),
+      send: (orders) => {
+        for (const limit of limits) {
+          const sharing = orders.filter((order) => limitOf(order) === limit);
+          if (sharing.length > 0) sink.modifyAll(sharing, limit, stop ? to : undefined);
+        }
+      },
     });
   };
 
@@ -622,5 +631,5 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
     });
   };
 
-  return { place, placeOnReach, moveOrder, placeTyped, placeAfterHours, cancelOrders, modifyOrders, amendSide, cancelOne, cancelGroups, drop, notifyReplayLocked };
+  return { place, placeOnReach, moveOrders, placeTyped, placeAfterHours, cancelOrders, modifyOrders, amendSide, cancelOne, cancelGroups, drop, notifyReplayLocked };
 }
