@@ -5,19 +5,18 @@ import { loadValidator } from "../../chart/indicators/validate";
 import type { WindowId } from "../../layout/kinds";
 import { placeOf, useCodePanel, type CodeTarget } from "../../stores/codePanel";
 import { keepLastCode } from "../../persist/lastCode";
-import { holdCodeSheet } from "../../stores/customIndicatorStage";
 import { ensureCustomIndicators, MAX_CUSTOM_INDICATORS, removeEntry, saveEntry, useCustomIndicators, type LibraryEntry } from "../../stores/customIndicators";
 import { chartWindows, useLayoutStore } from "../../stores/layout";
 import { useIsVisitor } from "../../stores/persist";
 import { useSelectionStore } from "../../stores/selection";
 import { openLoginPrompt } from "../../stores/visitorGate";
 import { CloseIcon } from "../../ui/icons";
-import { ownsChartKeyboard } from "../../ui/topLayer";
 import { customConfigsOf, drawsNothing, isDrawable } from "../indicator-dialog/customConfig";
 import { takeOffChart, toggleCustomIndicator } from "../indicator-command/customActions";
 import { addDefaultIndicator } from "../indicator-command/maActions";
 import { keepReopenMarker, takeReopenMarker, type ReopenMarker } from "../code-panel/reopenMarker";
 import { requestCode } from "../code-panel/requestCode";
+import { CodeSheet } from "../code-panel/CodeSheet";
 import { useIndicatorPreview } from "../indicator-command/preview";
 import { ErrorState, Skeleton } from "../overlay/State";
 import { freshName } from "./code/names";
@@ -297,23 +296,6 @@ function useReopenRestored(removed: Removed | null, session: PanelSession | null
   }, [back, removed, session]);
 }
 
-const clearsSearch = (target: EventTarget | null): boolean =>
-  target instanceof HTMLInputElement && target.type === "search" && target.value !== "";
-
-function useEscapeToClose(open: boolean): void {
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || ownsChartKeyboard(event) || clearsSearch(event.target)) return;
-      if (useSelectionStore.getState().dialog) return;
-      event.preventDefault();
-      useCodePanel.getState().close();
-    };
-    document.body.addEventListener("keydown", onKeyDown);
-    return () => document.body.removeEventListener("keydown", onKeyDown);
-  }, [open]);
-}
-
 export function CodePanel() {
   const target = useCodePanel((s) => s.target);
   const resume = useCodePanel((s) => s.resume);
@@ -357,7 +339,6 @@ export function CodePanel() {
   const session = live && "session" in live.result ? live.result.session : null;
   useChartDrop(session, language);
   useReopenRestored(removed, session);
-  useEscapeToClose(target !== null);
 
   if (!target) return null;
   const body = () => {
@@ -374,8 +355,8 @@ export function CodePanel() {
   };
 
   return (
-    <aside ref={holdCodeSheet} className="code-sheet" aria-label="지표 코드 판">
+    <CodeSheet label="지표 코드 판">
       {body()}
-    </aside>
+    </CodeSheet>
   );
 }

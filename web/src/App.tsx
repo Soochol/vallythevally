@@ -70,7 +70,7 @@ setIndicatorCodeOpener((indicatorId, reveal) => {
     if (await module.requestCode({ from: "screener", indicatorId, reveal })) useSelectionStore.getState().closeDialog();
   }, () => undefined);
 });
-const LazyCodeSplit = lazy(() => loadScreenPart(() => import("./features/custom-indicator/CodeSplit")).then((module) => ({ default: module.CodeSplit })));
+const LazyCodeDock = lazy(() => loadScreenPart(() => import("./features/code-panel/CodeDock")).then((module) => ({ default: module.CodeDock })));
 const LazyPriceAlertHost = lazy(() => loadScreenPart(() => import("./features/price-alerts/PriceAlertHost")).then((module) => ({ default: module.PriceAlertHost })));
 const LazyIndicatorAlertHost = lazy(() => loadScreenPart(() => import("./features/price-alerts/IndicatorAlertHost")).then((module) => ({ default: module.IndicatorAlertHost })));
 const LazyAlertBanner = lazy(() => loadScreenPart(() => import("./features/price-alerts/AlertBanner")).then((module) => ({ default: module.AlertBanner })));
@@ -177,7 +177,7 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
         {codeOpen && (
           <ScreenPartBoundary>
             <Suspense fallback={null}>
-              <LazyCodeSplit staged={onWorkspace} />
+              <LazyCodeDock staged={onWorkspace} />
             </Suspense>
           </ScreenPartBoundary>
         )}
