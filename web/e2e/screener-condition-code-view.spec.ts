@@ -184,6 +184,25 @@ test("처음 맞는 코드가 되면 그 줄만 복사본으로 바뀌고 이어
   expect(seen.screenSaves).toEqual([]);
 });
 
+test("복사본을 만든 조건식은 저장해야 백테스트로 열 수 있다", async ({ scenario, screener, page }) => {
+  await open(scenario, screener, page);
+  await replaceFirstLine(page);
+  const menu = page.getByRole("menu", { name: "조건식 고르기" });
+  const openInBacktest = menu.getByRole("menuitem", { name: "백테스트로 열기" });
+
+  await page.getByRole("button", { name: "조건식 고르기", exact: true }).click();
+  await expect(openInBacktest).toBeDisabled();
+  await expect(menu).toContainText("저장한 뒤 열 수 있습니다");
+  await page.keyboard.press("Escape");
+
+  const saved = savedTo(page, "/api/screens");
+  await editing(page).getByRole("button", { name: "저장", exact: true }).click();
+  await saved;
+  await expect(notSaved(page)).toHaveCount(0);
+  await page.getByRole("button", { name: "조건식 고르기", exact: true }).click();
+  await expect(openInBacktest).toBeEnabled();
+});
+
 test("복사본으로 바뀐 조건식은 저장해 다시 열어도 원래 조건을 안다", async ({ scenario, screener, page }) => {
   const held = await open(scenario, screener, page);
   await replaceFirstLine(page);
