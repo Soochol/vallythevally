@@ -292,6 +292,7 @@ test("문서 없는 신규 계정은 8단계 스포트라이트 투어가 자동
   await expect(tour).toHaveAttribute("data-coach-step", "search");
   await expect(tour.locator("[data-coach-progress]")).toHaveText(`1 / ${COACH_STEPS.length}`);
   await expect(tour.locator("[data-coach-ring]")).toBeVisible();
+  await expect(tour.locator("[data-coach-ring]")).toHaveCSS("box-shadow", /rgba\(0, 0, 0, 0\.45\)/);
 
   await tour.locator("[data-coach-shield]").click();
   await expect(tour).toHaveAttribute("data-coach-step", "replay");

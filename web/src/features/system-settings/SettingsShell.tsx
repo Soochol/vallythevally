@@ -133,7 +133,7 @@ export function SettingsShell({ place, firstMenu, menus, menuMark, menuHeadActio
   const headActions = detail === null ? menuHeadActions?.(current.id) : null;
 
   return (
-    <DialogFrame solid panelClassName={desktop ? "sys-window sys-drops" : "sys-window"} labelledBy={`${ids}-title`} width="phone:h-[85dvh]" onClose={onClose}>
+    <DialogFrame solid plain panelClassName={desktop ? "sys-window sys-drops" : "sys-window"} labelledBy={`${ids}-title`} width="phone:h-[85dvh]" onClose={onClose}>
       <div className="sys-dialog flex min-h-0 flex-1 phone:flex-col">
         <h2 id={`${ids}-title`} className="sr-only">{DIALOG_TITLE}</h2>
         {showList && (

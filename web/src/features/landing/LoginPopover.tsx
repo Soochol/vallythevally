@@ -140,7 +140,7 @@ export function LoginPopover({ anchor, failure, leaving, error, methods, mail, d
   }
 
   return (
-    <Popover role="dialog" aria-label="로그인" anchor={anchor} placement="bottom" onClose={onClose} className="flex w-[320px] flex-col gap-3 p-4">
+    <Popover role="dialog" aria-label="로그인" anchor={anchor} placement="bottom" onClose={onClose} className="login-pop flex w-[320px] flex-col gap-3">
       <h2 className="text-l font-semibold">{title}</h2>
       {content}
     </Popover>

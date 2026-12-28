@@ -3,7 +3,7 @@ import path from "node:path";
 import type { Page } from "@playwright/test";
 import type { LoginLinkOffer } from "../src/api/generated/contract/LoginLinkOffer";
 import type { LoginProgress } from "../src/api/generated/contract/LoginProgress";
-import { expect, test, type Scenario } from "./harness";
+import { expect, expectMenuOpened, test, type Scenario } from "./harness";
 import { PHONE } from "./phone";
 import { accountPopover } from "./system-menu";
 
@@ -68,6 +68,7 @@ for (const { device, use } of DEVICES) {
       await loginButton(page).click();
       const dialog = loginDialog(page);
       await expect(emailInput(page)).toBeVisible();
+      if (device === "pc") await expectMenuOpened(dialog);
       const next = dialog.getByRole("button", { name: "메일로 계속하기" });
       await expect(next).toBeDisabled();
       const google = dialog.getByRole("button", { name: "Google로 로그인" });
@@ -80,7 +81,11 @@ for (const { device, use } of DEVICES) {
       expect(second!.x).toBeGreaterThan(first!.x);
       await expect(dialog).toContainText("계속하면 이용약관과 개인정보처리방침에 동의합니다. 처음이면 계정이 만들어집니다. 만 14세 미만은 가입할 수 없습니다.");
       await expect(dialog).not.toContainText("서로 다른 계정");
-      if (device === "pc") expect((await dialog.boundingBox())!.width).toBe(320);
+      if (device === "pc") {
+        const panel = (await dialog.boundingBox())!;
+        expect(panel.width).toBe(320);
+        expect(panel.x + panel.width).toBeLessThanOrEqual(1440);
+      }
       await emailInput(page).fill(EMAIL);
       await expect(next).toBeEnabled();
       await shot(page, `entry-${device}`);

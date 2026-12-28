@@ -236,6 +236,10 @@
   padding: var(--s4);
 }
 
+[data-dialog-drop] .comm-nick-actions {
+  margin-inline-end: calc(var(--s1) * -1);
+}
+
 .comm-nick-title {
   margin: 0;
   font-size: var(--fs-l);

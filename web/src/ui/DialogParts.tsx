@@ -53,7 +53,8 @@ interface FrameProps {
   panelRef?: Ref<HTMLDivElement>;
   panelStyle?: CSSProperties;
   panelClassName?: string;
-  variant?: "command" | "drawer";
+  variant?: "command";
+  plain?: boolean;
   size?: "default" | "compact";
   solid?: boolean;
   scrim?: boolean;
@@ -63,7 +64,7 @@ interface FrameProps {
 
 const OPEN_FRAME = ".ui-dialog-backdrop:not([data-command-frame]), .phone-menu-scrim";
 
-export function DialogFrame({ labelledBy, role = "dialog", width, onClose, panelRef, panelStyle, panelClassName, children, variant, size = "default", solid, scrim = true, placement = "center" }: FrameProps) {
+export function DialogFrame({ labelledBy, role = "dialog", width, onClose, panelRef, panelStyle, panelClassName, children, variant, plain = false, size = "default", solid, scrim = true, placement = "center" }: FrameProps) {
   const [nested] = useState(() => typeof document !== "undefined" && document.querySelector(OPEN_FRAME) !== null);
   const innerRef = useRef<HTMLDivElement | null>(null);
   const bindPanelRef = useCallback(
@@ -74,17 +75,14 @@ export function DialogFrame({ labelledBy, role = "dialog", width, onClose, panel
     },
     [panelRef],
   );
-  const sheetEnabled = variant !== "drawer";
-  const onPointerDown = useSheetDrag(innerRef, sheetEnabled, onClose);
+  const onPointerDown = useSheetDrag(innerRef, true, onClose);
   const sheetClass =
-    variant === "drawer"
-      ? ""
-      : variant === "command"
-        ? " phone:h-auto phone:max-h-full phone:w-screen phone:rounded-b-none phone:pb-[max(0px,calc(var(--safe-bottom)-var(--kb-inset)))] phone:pl-[var(--safe-left)] phone:pr-[var(--safe-right)]"
-        : " phone:max-h-[min(calc(85dvh+var(--kb-inset)),calc(100dvh-var(--safe-top)-var(--size-8)))] phone:w-screen phone:rounded-b-none phone:pb-[max(var(--safe-bottom),var(--kb-inset))] phone:pl-[var(--safe-left)] phone:pr-[var(--safe-right)]";
+    variant === "command"
+      ? " phone:h-auto phone:max-h-full phone:w-screen phone:rounded-b-none phone:pb-[max(0px,calc(var(--safe-bottom)-var(--kb-inset)))] phone:pl-[var(--safe-left)] phone:pr-[var(--safe-right)]"
+      : " phone:max-h-[min(calc(85dvh+var(--kb-inset)),calc(100dvh-var(--safe-top)-var(--size-8)))] phone:w-screen phone:rounded-b-none phone:pb-[max(var(--safe-bottom),var(--kb-inset))] phone:pl-[var(--safe-left)] phone:pr-[var(--safe-right)]";
 
   return (
-    <Popover backdrop data-command-frame={variant === "command" ? "" : undefined} data-drawer={variant === "drawer" ? "" : undefined} data-nested={nested ? "" : undefined} data-no-scrim={scrim ? undefined : ""} data-placement={placement === "center" ? undefined : placement} onClose={onClose}
+    <Popover backdrop data-command-frame={variant === "command" ? "" : undefined} data-nested={nested ? "" : undefined} data-no-scrim={scrim ? undefined : ""} data-placement={placement === "center" ? undefined : placement} onClose={onClose}
       className={`ui-dialog-backdrop fixed inset-0 flex justify-center${scrim ? " bg-[var(--scrim)]" : ""}`}
     >
       <div
@@ -93,7 +91,7 @@ export function DialogFrame({ labelledBy, role = "dialog", width, onClose, panel
         role={role}
         aria-modal="true"
         aria-labelledby={labelledBy}
-        data-drawer={variant === "drawer" ? "" : undefined}
+        data-dialog-drop={variant === "command" || plain ? undefined : ""}
         data-size={size === "compact" ? "compact" : undefined}
         data-solid={solid ? "" : undefined}
         tabIndex={-1}
@@ -105,11 +103,9 @@ export function DialogFrame({ labelledBy, role = "dialog", width, onClose, panel
           (panelClassName ? ` ${panelClassName}` : "")
         }
       >
-        {sheetEnabled && (
-          <div data-sheet-handle="" aria-hidden="true" className="ui-sheet-handle">
-            <span />
-          </div>
-        )}
+        <div data-sheet-handle="" aria-hidden="true" className="ui-sheet-handle">
+          <span />
+        </div>
         {children}
       </div>
     </Popover>

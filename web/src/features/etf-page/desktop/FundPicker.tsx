@@ -10,16 +10,16 @@ export function FundPicker({ funds, figures, title = "다른 ETF", onPick, onClo
   const [query, setQuery] = useState("");
   const found = useMemo(() => sortFoundFunds(searchFunds(funds, query), "cap", figures), [funds, query, figures]);
   return (
-    <DialogFrame solid labelledBy={titleId} onClose={onClose} width="h-[min(560px,80dvh)] w-[min(560px,calc(100vw-32px))]">
+    <DialogFrame solid labelledBy={titleId} onClose={onClose} width="h-[min(520px,80dvh)] w-[min(520px,calc(100vw-32px))]">
       <form
-        className="eb-dialog-head"
+        className="drop-search-head"
         onSubmit={(event) => {
           event.preventDefault();
           if (found[0] !== undefined) onPick(found[0].code);
         }}
       >
-        <h2 id={titleId} className="text-l font-semibold">{title}</h2>
-        <label className="eb-picker-search">
+        <h2 id={titleId} className="sr-only">{title}</h2>
+        <label className="drop-search">
           <SearchIcon size={16} />
           <input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder="ETF 이름이나 운용사" aria-label={`${title} 찾기`} autoComplete="off" spellCheck={false} />
         </label>
@@ -27,7 +27,7 @@ export function FundPicker({ funds, figures, title = "다른 ETF", onPick, onClo
           <CloseIcon />
         </button>
       </form>
-      <div className="eb-dialog-body">
+      <div className="eb-picker-list">
         {found.length === 0 ? <EmptyState title="맞는 ETF가 없습니다" /> : found.map((fund) => (
           <button key={fund.code} type="button" className="eb-picker-row" data-code={fund.code} onClick={() => onPick(fund.code)}>
             <span className="eb-row-name">{fund.name}</span>

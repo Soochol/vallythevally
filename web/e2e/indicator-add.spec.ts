@@ -333,7 +333,7 @@ test("범례 카드의 자세히에는 패널 합치기와 나누기가 있고 �
   await pollSaved(() => settings(scenario).indicators.find((item) => item.id === "rsi")?.axis).toBe("left");
 });
 
-test("지표·설정 창, 범례 카드, 시스템 설정은 우클릭 메뉴와 같은 면을, 단축키 창은 --overlay 면을 쓴다", async ({ page, scenario }) => {
+test("지표·설정 창, 범례 카드, 시스템 설정, 단축키 창은 우클릭 메뉴와 같은 면을 쓴다", async ({ page, scenario }) => {
   seed(scenario, [MA20]);
   await open(page);
   const bg = (locator: ReturnType<Page["locator"]>) => locator.evaluate((el) => getComputedStyle(el).backgroundColor);
@@ -346,7 +346,6 @@ test("지표·설정 창, 범례 카드, 시스템 설정은 우클릭 메뉴와
     probe.remove();
     return color;
   }, name);
-  const overlay = await resolvedVar("--overlay");
 
   await headerToggle(page).click();
   const win = rightPanel(page);
@@ -365,7 +364,7 @@ test("지표·설정 창, 범례 카드, 시스템 설정은 우클릭 메뉴와
   await page.keyboard.press("Shift+Slash");
   const hotkeys = page.getByRole("dialog", { name: "단축키", exact: true });
   await expect(hotkeys).toBeVisible();
-  expect(await bg(hotkeys)).toBe(overlay);
+  expect(await bg(hotkeys)).toBe(await resolvedVar("--menu-drop-bg"));
   await page.keyboard.press("Escape");
   await expect(hotkeys).toBeHidden();
 

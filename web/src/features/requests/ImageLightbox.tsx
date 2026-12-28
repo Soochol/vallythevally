@@ -24,6 +24,7 @@ export function ImageLightbox({ image, onClose }: ImageLightboxProps) {
       labelledBy={titleId}
       width="w-auto max-w-[min(92vw,960px)]"
       size="compact"
+      plain
       onClose={onClose}
       panelClassName="rq-lightbox"
     >

@@ -2,7 +2,6 @@
 .kind-search > .pop-frame { flex:1; min-height:0; }
 .ui-popover.kind-search > .pop-frame > .pop-frame-body { display:grid; flex:1; grid-template:"cats list" minmax(0, 1fr) / auto minmax(0, 1fr); min-height:0; padding:var(--s2) 0 0; overflow:hidden; }
 .kind-search .ind-find-cat { min-width:88px; }
-.kind-search .ind-find-cat:disabled { color:var(--text-off); cursor:default; background:none; }
 .kind-list { position:relative; grid-area:list; min-height:0; padding:0 var(--s2) var(--s2) var(--menu-drop-pad); overflow-y:auto; overscroll-behavior:contain; }
 .kind-list .pop-group { margin:0; padding:0 0 var(--s1); }
 .kind-list .pop-group-label { padding:var(--s1) var(--menu-drop-row-x); color:var(--text-3); font-size:var(--fs-xs); font-weight:400; }

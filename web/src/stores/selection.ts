@@ -34,7 +34,7 @@ export type Dialog =
   | { kind: "search"; purpose: SearchPurpose }
   | { kind: "search"; purpose: "tape-cell"; target: TapeCellTarget }
   | { kind: "screen"; window: WindowId | null }
-  | { kind: "hotkey-sheet" }
+  | { kind: "hotkey-sheet"; group?: "backtest" }
   | { kind: "system-settings"; place: SettingsPlace };
 export type SearchDialogState = Extract<Dialog, { kind: "search" }>;
 export type LegendTarget =
@@ -69,7 +69,7 @@ interface SelectionState {
   toggleIndicatorWindow(cellId: WindowId): void;
   closeIndicatorWindow(): void;
   openScreenEditor(window: WindowId | null): void;
-  openHotkeySheet(): void;
+  openHotkeySheet(group?: "backtest"): void;
   openSystemSettings(place: SettingsPlace): void;
   closeDialog(): void;
   showToast(text: string, options?: ToastUndo | ToastOptions): void;
@@ -129,7 +129,7 @@ export const useSelectionStore = create<SelectionState>()((set) => ({
   },
   closeIndicatorWindow: () => set((s) => (s.indicatorWindow === null ? s : { indicatorWindow: null, hoveredCell: null })),
   openScreenEditor: (window) => set({ dialog: { kind: "screen", window } }),
-  openHotkeySheet: () => set({ dialog: { kind: "hotkey-sheet" } }),
+  openHotkeySheet: (group) => set({ dialog: { kind: "hotkey-sheet", group } }),
   openSystemSettings: (place) => set({ dialog: { kind: "system-settings", place } }),
   closeDialog: () => set({ dialog: null }),
   showToast: (text, options = {}) => {

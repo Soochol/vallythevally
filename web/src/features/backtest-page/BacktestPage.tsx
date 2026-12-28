@@ -35,7 +35,7 @@ import { useBacktestRun } from "./useBacktestRun";
 import { MinutePanel } from "./minute/MinutePanel";
 import { kstToday, parseCodes, planMinute, readMinuteCodes, writeMinuteCodes } from "./minute/limits";
 import { useMinuteRun } from "./minute/useMinuteRun";
-import { MetricsDrawer } from "./Workbench";
+import { MetricsDialog } from "./Workbench";
 import { readAutoRun, windowReturns, writeAutoRun } from "./workbench";
 import { isTypingTarget } from "../../lib/typingTarget";
 import { useSelectionStore } from "../../stores/selection";
@@ -45,7 +45,6 @@ import { PhoneBacktestScreen } from "./PhoneBacktestView";
 import { CandidatesColumn } from "./report/CandidatesColumn";
 import { EditorPane } from "./report/EditorPane";
 import { Hero } from "./report/Hero";
-import { KeySheet } from "./report/KeySheet";
 import { MineDialog } from "./report/MineDialog";
 import { NewStrategyDialog } from "./report/NewStrategyDialog";
 import { plainMessage } from "../code-editor/plainMessage";
@@ -242,7 +241,7 @@ export function BacktestPage() {
   const editorMemory = useRef<unknown>(null);
   const toggleCode = () => (codeOpen ? strategyCode.close() : strategyCode.open());
   const shell = useRef<HTMLDivElement>(null);
-  const [dialog, setDialog] = useState<"new" | "mine" | "metrics" | "keys" | null>(null);
+  const [dialog, setDialog] = useState<"new" | "mine" | "metrics" | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [speech, setSpeech] = useState<SpeechRequest | null>(null);
   const tradeStepper = useRef<((by: 1 | -1) => void) | null>(null);
@@ -379,7 +378,7 @@ export function BacktestPage() {
         case "trade":
           return tradeStepper.current?.(action.by);
         case "keys":
-          return setDialog("keys");
+          return openHotkeySheet("backtest");
       }
     };
   });
@@ -478,7 +477,7 @@ export function BacktestPage() {
             }}
             onRun={server.runNow}
             onCancel={server.cancel}
-            onKeys={() => setDialog("keys")}
+            onKeys={() => openHotkeySheet("backtest")}
           />
           <div className="bt-results" role="region" aria-label="백테스트 결과" data-stale={stale ? "" : undefined}>
             {firstProblem && (
@@ -685,16 +684,7 @@ export function BacktestPage() {
           onClose={() => setDialog(null)}
         />
       )}
-      {dialog === "metrics" && result && <MetricsDrawer metrics={result.metrics} benchmark={result.benchmark} idle={hasNoTrades(result)} onClose={() => setDialog(null)} />}
-      {dialog === "keys" && (
-        <KeySheet
-          onAllKeys={() => {
-            setDialog(null);
-            openHotkeySheet();
-          }}
-          onClose={() => setDialog(null)}
-        />
-      )}
+      {dialog === "metrics" && result && <MetricsDialog metrics={result.metrics} benchmark={result.benchmark} idle={hasNoTrades(result)} onClose={() => setDialog(null)} />}
     </PageFrame>
   );
 }

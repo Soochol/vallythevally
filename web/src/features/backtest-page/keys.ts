@@ -11,15 +11,15 @@ export interface KeyPress {
   shiftKey: boolean;
 }
 
-export const BACKTEST_KEYS: ReadonlyArray<{ keys: string[]; name: string }> = [
+export const BACKTEST_KEYS: ReadonlyArray<{ keys: readonly string[]; name: string }> = [
   { keys: ["Ctrl+Enter"], name: "지금 바로 계산" },
   { keys: ["Ctrl+K"], name: "말로 쓰기 칸으로" },
   { keys: ["Ctrl+\\"], name: "전략 코드 열고 닫기" },
   { keys: ["Ctrl+Shift+F"], name: "서식 맞추기" },
   { keys: ["Ctrl+Shift+A"], name: "지금 곡선 남겨 두기" },
-  { keys: ["J", "K"], name: "다음·이전 매매" },
+  { keys: ["J"], name: "다음 매매" },
+  { keys: ["K"], name: "이전 매매" },
   { keys: ["Ctrl+S"], name: "전략 저장" },
-  { keys: ["?"], name: "이 단축키 판" },
 ];
 
 export function keyAction(press: KeyPress, typing: boolean): KeyAction | null {
