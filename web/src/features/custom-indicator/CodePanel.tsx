@@ -3,7 +3,7 @@ import { isCustom } from "../../chart/indicators/custom";
 import type { IndicatorSpec, Validate } from "../../chart/indicators/kinds";
 import { loadValidator } from "../../chart/indicators/validate";
 import type { WindowId } from "../../layout/kinds";
-import { placeOf, REOPEN_CODE_KEY, useCodePanel, type CodeTarget } from "../../stores/codePanel";
+import { placeOf, useCodePanel, type CodeTarget } from "../../stores/codePanel";
 import { keepLastCode } from "../../persist/lastCode";
 import { holdCodeSheet } from "../../stores/customIndicatorStage";
 import { ensureCustomIndicators, MAX_CUSTOM_INDICATORS, removeEntry, saveEntry, useCustomIndicators, type LibraryEntry } from "../../stores/customIndicators";
@@ -16,6 +16,8 @@ import { ownsChartKeyboard } from "../../ui/topLayer";
 import { customConfigsOf, drawsNothing, isDrawable } from "../indicator-dialog/customConfig";
 import { takeOffChart, toggleCustomIndicator } from "../indicator-command/customActions";
 import { addDefaultIndicator } from "../indicator-command/maActions";
+import { keepReopenMarker, takeReopenMarker, type ReopenMarker } from "../code-panel/reopenMarker";
+import { requestCode } from "../code-panel/requestCode";
 import { useIndicatorPreview } from "../indicator-command/preview";
 import { ErrorState, Skeleton } from "../overlay/State";
 import { freshName } from "./code/names";
@@ -58,41 +60,6 @@ function openFor(target: CodeTarget, language: IndicatorLanguage): Opened {
   return opened;
 }
 
-type ReopenMarker =
-  | { readonly kind: "mine"; readonly id: string; readonly onChart: boolean }
-  | { readonly kind: "builtin"; readonly configId: string; readonly cellId: string; readonly draft: string };
-
-function takeReopenMarker(): ReopenMarker | null {
-  try {
-    const marker = JSON.parse(sessionStorage.getItem(REOPEN_CODE_KEY) ?? "null") as Record<string, unknown> | null;
-    sessionStorage.removeItem(REOPEN_CODE_KEY);
-    const { id, onChart, configId, cellId, draft } = marker ?? {};
-    if (typeof configId === "string" && typeof cellId === "string" && typeof draft === "string") return { kind: "builtin", configId, cellId, draft };
-    return typeof id === "string" ? { kind: "mine", id, onChart: onChart === true } : null;
-  } catch {
-    return null;
-  }
-}
-
-function reopenBuiltin({ configId, cellId, draft }: Extract<ReopenMarker, { kind: "builtin" }>): void {
-  const drawing = chartWindows(useLayoutStore.getState().layout).filter((chart) => chart.chartSettings.indicators.some((config) => config.id === configId));
-  const cell = drawing.find((chart) => chart.id === cellId) ?? drawing[0];
-  if (cell) useCodePanel.getState().openCode({ kind: "builtin", configId, chart: cell.id, beside: cell.id, draft });
-}
-
-function reopenAfterLogin(): void {
-  useCodePanel.setState({ resume: false });
-  const marker = takeReopenMarker();
-  if (marker?.kind === "builtin") return reopenBuiltin(marker);
-  const entry = useCustomIndicators.getState().entries.find((held) => held.id === marker?.id);
-  const charts = chartWindows(useLayoutStore.getState().layout);
-  const drawing = charts.find((chart) => entry && customConfigsOf(chart.chartSettings, entry.id).length > 0);
-  const cell = drawing ?? charts.find((chart) => chart.id === useSelectionStore.getState().activeCell) ?? charts[0];
-  if (!marker || !entry || !cell) return;
-  if (!drawing && marker.onChart && !drawsNothing(entry)) toggleCustomIndicator(cell.id, entry);
-  useCodePanel.getState().openCode({ kind: "mine", indicatorId: entry.id, configId: null, chart: cell.id, beside: cell.id });
-}
-
 function markerFor(session: PanelSession): ReopenMarker | null {
   const { stage, id, source, compiled } = session.snapshot().panel;
   if (stage !== "original") return { kind: "mine", id, onChart: session.line() !== null };
@@ -102,13 +69,7 @@ function markerFor(session: PanelSession): ReopenMarker | null {
 
 function rememberForLogin(session: PanelSession): void {
   const marker = markerFor(session);
-  if (marker) {
-    try {
-      sessionStorage.setItem(REOPEN_CODE_KEY, JSON.stringify(marker));
-    } catch (error) {
-      console.warn("로그인 뒤에 코드 판을 다시 열 표시를 남기지 못했습니다", error);
-    }
-  }
+  if (marker) keepReopenMarker(marker);
   openLoginPrompt();
 }
 
@@ -378,7 +339,10 @@ export function CodePanel() {
   useEffect(load, []);
 
   useEffect(() => {
-    if (resume && !visitor && status === "ready") reopenAfterLogin();
+    if (!resume || visitor || status !== "ready") return;
+    useCodePanel.setState({ resume: false });
+    const marker = takeReopenMarker();
+    if (marker) void requestCode({ from: "login", marker });
   }, [resume, visitor, status]);
 
   const ready = status === "ready";

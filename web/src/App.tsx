@@ -66,7 +66,9 @@ const ScreenDialog = lazyDialog("screen", () => import("./features/screen-dialog
 const SearchDialog = lazyDialog("search", () => import("./features/search/SearchDialog").then((module) => module.SearchDialog));
 const PhoneShell = lazy(() => import("./features/phone-shell/PhoneShell").then((module) => ({ default: module.PhoneShell })));
 setIndicatorCodeOpener((indicatorId, reveal) => {
-  loadScreenPart(() => import("./features/screener/openIndicatorCode")).then((module) => module.openIndicatorCodeOnDesktop(indicatorId, reveal), () => undefined);
+  loadScreenPart(() => import("./features/code-panel/requestCode")).then(async (module) => {
+    if (await module.requestCode({ from: "screener", indicatorId, reveal })) useSelectionStore.getState().closeDialog();
+  }, () => undefined);
 });
 const LazyCodeSplit = lazy(() => loadScreenPart(() => import("./features/custom-indicator/CodeSplit")).then((module) => ({ default: module.CodeSplit })));
 const LazyPriceAlertHost = lazy(() => loadScreenPart(() => import("./features/price-alerts/PriceAlertHost")).then((module) => ({ default: module.PriceAlertHost })));
