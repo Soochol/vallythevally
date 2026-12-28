@@ -43,10 +43,10 @@ test("초점이 없으면 Tab을 눌러도 어디에도 초점이 생기지 않�
   expect(await focusOnBody(page)).toBe(true);
 });
 
-test("위 막대와 상태 줄에서도 Tab은 초점을 옮기지 않는다", async ({ page }) => {
+test("위 막대에서도 Tab은 초점을 옮기지 않는다", async ({ page }) => {
   await open(page);
   await keepsFocus(page, layoutTrigger(page));
-  await keepsFocus(page, page.locator("footer.status-bar").locator("button:not(:disabled), a[href]").first());
+  await keepsFocus(page, page.getByTestId("account-menu-button"));
 });
 
 directTest("주문 수량 칸에서 Tab을 눌러도 수량 칸에 남고 값은 그대로다", async ({ page, scenario }) => {

@@ -29,7 +29,7 @@ test("다른 기기가 키를 내려받으면 위 막대에서 알리고, 내가
   await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
-  await expect(shellAlert(page)).toHaveText("새 기기 확인");
+  await expect(shellAlert(page)).toContainText("새 기기 확인");
   const panel = await openShellAlert(page);
   await expect(panel).toContainText("새 기기에서 키를 내려받았습니다");
   await expect(panel).toContainText("11월 9일 01:20");
@@ -52,7 +52,7 @@ test("내가 아니라고 답하면 다른 기기 로그아웃과 서버의 키 
   await saveThenOtherDownload(page, gateway);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/chart");
-  await expect(shellAlert(page)).toHaveText("새 기기 확인");
+  await expect(shellAlert(page)).toContainText("새 기기 확인");
   let panel = await openShellAlert(page);
   await panel.getByRole("button", { name: "내가 아님" }).click();
   await expect(panel.getByRole("link", { name: "키움 포털 열기" })).toHaveAttribute("href", /^https:\/\//);
@@ -66,11 +66,11 @@ test("내가 아니라고 답하면 다른 기기 로그아웃과 서버의 키 
   expect(gateway.blob).toBeNull();
 
   await page.reload();
-  await expect(shellAlert(page)).toHaveText("새 기기 확인");
+  await expect(shellAlert(page)).toContainText("새 기기 확인");
   panel = await openShellAlert(page);
   await expect(panel).toContainText("서버의 키를 지웠습니다");
   await panel.getByRole("button", { name: "모두 했음" }).click();
-  await expect(shellAlert(page)).toHaveCount(0);
+  await expect(shellAlert(page).filter({ hasText: "새 기기 확인" })).toHaveCount(0);
 });
 
 test("두 기기가 기다릴 때 내가 했음을 두 번 눌러도 보인 기기만 확인된다", async ({ page, context, gateway }) => {
@@ -82,7 +82,7 @@ test("두 기기가 기다릴 때 내가 했음을 두 번 눌러도 보인 기�
   await panel.getByRole("button", { name: "내가 했음" }).dblclick();
   const confirmed = () => page.evaluate((account) => (JSON.parse(localStorage.getItem(`tikk.vault-sync.devices.${account}`)!) as { confirmed: string[] }).confirmed, ACCOUNT);
   expect(await confirmed()).toEqual(["MY-PHONE"]);
-  await expect(shellAlert(page)).toHaveText("새 기기 확인");
+  await expect(shellAlert(page)).toContainText("새 기기 확인");
   await panel.getByRole("button", { name: "내가 했음" }).click();
   expect(await confirmed()).toEqual(["MY-PHONE", "THIEF"]);
 });

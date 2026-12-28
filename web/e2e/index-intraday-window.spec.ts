@@ -6,7 +6,7 @@ import type { IndexSeries } from "../src/api/generated/IndexSeries";
 import type { LinkColor } from "../src/api/generated/LinkColor";
 import type { Quote } from "../src/api/generated/Quote";
 import { canvasWidthAt } from "./canvas-width";
-import { cell, DEFAULT_LAYOUT_ID, expect, withFirstChart, pollSaved, test, type Scenario } from "./harness";
+import { cell, DEFAULT_LAYOUT_ID, expect, withFirstChart, pollSaved, shellAlert, test, type Scenario } from "./harness";
 import { addWindow } from "./workspace-overview";
 
 test.use({ clockStart: "20261109103000" });
@@ -235,7 +235,7 @@ test("실시간 IDX:001 시세가 들어오면 코스피 이름표가 바뀌고 
   await expect(label(page, "kospi")).toHaveAttribute("data-value", "+1.20%");
 
   scenario.live.status({ realtime: "reconnecting", since: Math.floor(scenario.now / 1000), backfilling: false });
-  await expect(page.locator('.status-bar .conn-dot:not([data-tone="green"])').first()).toBeVisible();
+  await expect(shellAlert(page)).toBeVisible();
   await expect(label(page, "kospi")).toHaveAttribute("data-value", "+1.20%");
   await expect(win(page)).not.toContainText("끊겼습니다");
 });

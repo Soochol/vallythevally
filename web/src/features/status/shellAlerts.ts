@@ -16,13 +16,14 @@ import { useNewDevice } from "../../vault-client/useNewDevices";
 import { useBrowserOffline } from "../session-moments/useConnectionMoments";
 import { openSystemSettings } from "../system-settings/open";
 import { useIsVisitor } from "../../stores/persist";
-import { shortConnectionText, useConnectionView } from "./ConnectionIndicator";
+import { useConnectionView } from "./ConnectionIndicator";
+import { connectionNotice } from "./connectionView";
 import { retryAll, saveFailureText, useSaveView } from "./SaveStatus";
 import { useConnectKiwoom } from "./useConnectKiwoom";
 import { useRealtimeFlowing } from "./useRealtimeFlowing";
 import { useServerTime } from "./useServerTime";
 
-export type ShellAlertId = "orders" | "device" | "account" | "ip" | "key" | "stopped" | "connection" | "offline" | "update" | "realtime" | "outage" | "slow" | "save" | "overflow";
+export type ShellAlertId = "orders" | "device" | "account" | "ip" | "key" | "stopped" | "connection" | "offline" | "update" | "realtime" | "link" | "outage" | "slow" | "save" | "overflow";
 
 export type ShellAlertTone = "warning" | "danger";
 
@@ -30,6 +31,7 @@ export interface ShellAlertAction {
   readonly label: string;
   readonly run: () => void;
   readonly closeOnRun?: boolean;
+  readonly enabled?: boolean;
 }
 
 export interface ShellAlertSymbols {
@@ -60,7 +62,7 @@ export const SLOW_NOTICE_LABEL = "시세 응답 지연";
 export const SAVE_FAILED_LABEL = "저장 실패";
 export const RELOAD_NEEDED_LABEL = "새로 고침 필요";
 
-const QUIET = { meta: null, symbols: null, reconnecting: false, action: null } as const;
+export const QUIET = { meta: null, symbols: null, reconnecting: false, action: null } as const;
 
 const stoppedSymbols = (codes: readonly SymbolCode[]): ShellAlertSymbols | null =>
   codes.length > 0 ? { label: `멈춘 종목 ${codes.length}개`, codes, showTime: true } : null;
@@ -238,14 +240,14 @@ function useConnectionAlert(): ShellAlert | null {
     };
   }
   if (publicMode || view.tone !== "red") return null;
-  const headline = shortConnectionText(view);
+  const { title, detail } = connectionNotice(view);
   return {
     ...QUIET,
     id: "connection",
     tone: "danger",
-    label: headline,
-    title: headline,
-    text: view.text.startsWith(`${headline}: `) ? view.text.slice(headline.length + 2) : view.text,
+    label: title,
+    title,
+    text: detail,
     action: view.action?.kind === "restart" ? { label: view.action.label, run: restart } : null,
   };
 }
@@ -305,7 +307,7 @@ function useOverflowAlert(): ShellAlert | null {
   }, [enabled, usable, keyCount, used, overflowCodes]);
 }
 
-const URGENCY: readonly ShellAlertId[] = ["orders", "device", "account", "ip", "key", "stopped", "connection", "offline", "update", "realtime", "outage", "slow", "save", "overflow"];
+const URGENCY: readonly ShellAlertId[] = ["orders", "device", "account", "ip", "key", "stopped", "connection", "offline", "update", "realtime", "link", "outage", "slow", "save", "overflow"];
 
 export const byUrgency = (alerts: readonly (ShellAlert | null)[]): readonly ShellAlert[] =>
   alerts.filter((alert) => alert !== null).sort((a, b) => URGENCY.indexOf(a.id) - URGENCY.indexOf(b.id));

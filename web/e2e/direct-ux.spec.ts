@@ -389,19 +389,17 @@ test("알림과 계정 팝오버의 연결 알림은 키가 없으면 등록을 
   expect(await accountPopover(page).innerText()).not.toMatch(FORBIDDEN);
 });
 
-test("알림과 계정 팝오버의 연결 알림은 발급이 막히면 오류를 보이고 고치기가 키움 IP 칸이 펼쳐진 설정 탭을 연다", async ({ page, context, scenario, kiwoom }) => {
+test("알림과 계정 팝오버의 연결 알림은 발급이 막히면 IP 등록 안내 하나만 보인다", async ({ page, context, scenario, kiwoom }) => {
   await showDirectMeta(context);
   kiwoom.tokenBody = () => IP_REJECTED;
   marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
   await openWithKey(page);
   await expect(shellAlert(page)).toHaveText("IP 등록 필요");
   await accountMenuButton(page).click();
-  await expect(keyCard(page)).toContainText("시세 연결 오류");
-  expect(await keyCard(page).innerText()).not.toMatch(FORBIDDEN);
-  await keyCard(page).getByRole("button", { name: "고치기" }).click();
-  await expect(settingsDialog(page).getByRole("heading", { name: "증권사 · 계좌", level: 2 })).toBeVisible();
-  await expect(page.getByTestId("broker-ip-panel-kiwoom")).toBeVisible();
-  await expect(page.getByTestId("direct-ip-card")).toBeVisible();
+  const ipCard = accountPopover(page).getByRole("region", { name: "IP 등록 필요" });
+  await expect(ipCard.getByTestId("ip-register-steps").getByRole("button", { name: "IP 확인" })).toBeVisible();
+  await expect(keyCard(page)).toHaveCount(0);
+  await expect(quoteState(page)).toHaveCount(0);
 });
 
 test("meta tikk-direct가 없으면 새 화면이 하나도 없다", async ({ page, scenario, owners }) => {

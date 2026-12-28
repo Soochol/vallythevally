@@ -85,13 +85,21 @@ test("토큰을 받는 중이면 연결 중이고 단추 이름에도 알린다"
   await open();
   present({ vault: { type: "keys", count: 1 }, engine: "starting" });
   expect(card().getByText("시세 연결 중")).toBeTruthy();
-  expect(screen.getByTestId("account-menu-button").getAttribute("aria-label")).toContain("시세 연결 연결 중");
+  expect(screen.getByTestId("account-menu-button").getAttribute("aria-label")).toContain("시세 연결 중");
 });
 
-test("이 PC의 IP가 거절되면 오류와 고치기를 보이고 고치기가 증권사 · 계좌 설정 탭을 연다", async () => {
-  useSelectionStore.setState({ dialog: null });
+test("이 PC의 IP가 거절되면 IP 등록 안내 하나만 보이고 같은 문제를 연결 오류로 되풀이하지 않는다", async () => {
   await open();
   present({ vault: { type: "keys", count: 1 }, engine: "ready", pool: { type: "ip_registration_needed", sinceMs: 1 }, keys: [KEY] });
+  expect(card().getByRole("region", { name: "IP 등록 필요" })).toBeTruthy();
+  expect(card().queryByRole("region", { name: "시세 연결" })).toBeNull();
+  expect(screen.getByTestId("account-menu-button").textContent).toContain("IP 등록 필요");
+});
+
+test("엔진을 시작하지 못하면 오류와 고치기를 보이고 고치기가 증권사 · 계좌 설정 탭을 연다", async () => {
+  useSelectionStore.setState({ dialog: null });
+  await open();
+  present({ vault: { type: "keys", count: 1 }, engine: "unavailable" });
   expect(card().getByText("시세 연결 오류")).toBeTruthy();
   const fixButton = card().getByRole("button", { name: "고치기" });
   expect(fixButton).toBeTruthy();
@@ -101,12 +109,6 @@ test("이 PC의 IP가 거절되면 오류와 고치기를 보이고 고치기가
     kind: "system-settings",
     place: { at: "menu", menu: "kiwoom" },
   });
-});
-
-test("엔진을 시작하지 못하면 오류다", async () => {
-  await open();
-  present({ vault: { type: "keys", count: 1 }, engine: "unavailable" });
-  expect(card().getByText("시세 연결 오류")).toBeTruthy();
 });
 
 test("금고가 답하지 않으면 확인 중에 머무르지 않는다", async () => {

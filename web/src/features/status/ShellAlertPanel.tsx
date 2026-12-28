@@ -40,26 +40,46 @@ function AlertSymbols({ symbols }: { readonly symbols: ShellAlertSymbols }) {
   );
 }
 
-function ActionButton({ action, onRun }: { readonly action: ShellAlertAction; readonly onRun: () => void }) {
+export function ActionButton({ action, onClose }: { readonly action: ShellAlertAction; readonly onClose: () => void }) {
+  const run = () => {
+    if (action.closeOnRun) onClose();
+    action.run();
+  };
   return (
-    <button type="button" className="btn btn-sm flex-none" onClick={onRun}>
+    <button type="button" className="btn btn-sm flex-none" disabled={action.enabled === false} onClick={run}>
       {action.label}
     </button>
   );
 }
 
-function AlertBody({ alert, onClose }: { readonly alert: ShellAlert; readonly onClose: () => void }) {
-  if (alert.id === "device") return <NewDeviceBody onClose={onClose} />;
+export function AlertText({ alert }: { readonly alert: ShellAlert }) {
   return (
     <>
-      <p className="shell-alert-text">{alert.text}</p>
+      {alert.text !== "" && <p className="shell-alert-text">{alert.text}</p>}
       {alert.meta !== null && (
         <p className="shell-alert-meta" data-testid="shell-alert-meta">
           {alert.meta}
         </p>
       )}
+    </>
+  );
+}
+
+export function AlertDetails({ alert, onClose }: { readonly alert: ShellAlert; readonly onClose: () => void }) {
+  if (alert.id === "device") return <NewDeviceBody onClose={onClose} />;
+  return (
+    <>
       {alert.id === "ip" && <IpRegisterSteps />}
       {alert.symbols !== null && <AlertSymbols symbols={alert.symbols} />}
+    </>
+  );
+}
+
+function AlertBody({ alert, onClose }: { readonly alert: ShellAlert; readonly onClose: () => void }) {
+  return (
+    <>
+      <AlertText alert={alert} />
+      <AlertDetails alert={alert} onClose={onClose} />
     </>
   );
 }
@@ -67,14 +87,10 @@ function AlertBody({ alert, onClose }: { readonly alert: ShellAlert; readonly on
 export function ShellAlertPanel({ alerts, onClose }: { readonly alerts: readonly ShellAlert[]; readonly onClose: () => void }) {
   const only = alerts.length === 1 ? alerts[0]! : null;
   const reconnecting = alerts.some((alert) => alert.reconnecting);
-  const runAction = (action: ShellAlertAction) => {
-    if (action.closeOnRun) onClose();
-    action.run();
-  };
   const footer = reconnecting || (only !== null && only.action !== null) ? (
     <>
       <span className="text-text-2">{reconnecting ? "다시 연결하는 중" : ""}</span>
-      {only !== null && only.action !== null && <ActionButton action={only.action} onRun={() => runAction(only.action!)} />}
+      {only !== null && only.action !== null && <ActionButton action={only.action} onClose={onClose} />}
     </>
   ) : undefined;
   return (
@@ -86,7 +102,7 @@ export function ShellAlertPanel({ alerts, onClose }: { readonly alerts: readonly
           <section key={alert.id} className="shell-alert-section" data-alert={alert.id} aria-label={alert.label}>
             <div className="shell-alert-section-head">
               <strong>{alert.id === "device" ? alert.title : alert.label}</strong>
-              {alert.action !== null && <ActionButton action={alert.action} onRun={() => runAction(alert.action!)} />}
+              {alert.action !== null && <ActionButton action={alert.action} onClose={onClose} />}
             </div>
             <AlertBody alert={alert} onClose={onClose} />
           </section>

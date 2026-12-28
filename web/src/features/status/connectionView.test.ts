@@ -38,7 +38,8 @@ test.each<[string, Connection, number, Omit<ReturnType<typeof connectionView>, "
   ],
   ["연결 안 함은 회색", open({ realtime: "notConnected" }), MON_1000, { tone: "gray", text: "시세에 연결하지 않았습니다", brief: "연결 전" }],
 ])("%s", (_name, c, now, expected) => {
-  expect(connectionView(c, now)).toEqual({ ...expected, action: null, pulse: null, recovered: false });
+  const { notice: _notice, ...view } = connectionView(c, now);
+  expect(view).toEqual({ ...expected, action: null, pulse: null, recovered: false });
 });
 
 test("실시간이 멈추면 서버를 다시 켜지 않고 다시 연결하는 단추를 준다", () => {

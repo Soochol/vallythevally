@@ -1,13 +1,12 @@
 import { GearIcon, UserIcon } from "../../ui/icons";
 import type { AvatarMark } from "./avatarMark";
-import type { AccountMenuView } from "./accountMenuView";
 import "./account-menu.css";
 
 const PROVIDER_LETTER = { naver: "N", google: "G", email: "@" } as const;
 
 interface Props {
   mark: AvatarMark;
-  dot?: AccountMenuView["trigger"]["dot"];
+  dot?: "amber" | null;
   size: 22 | 28 | 32 | 40;
   badge?: boolean;
 }
