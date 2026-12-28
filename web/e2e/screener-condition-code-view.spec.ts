@@ -56,8 +56,13 @@ async function shot(page: Page, name: string) {
   await page.setViewportSize(size);
 }
 
+const WHALE_CODE: ConditionCode = { source: "순매수 = close > open", output: { from: "variable", name: "순매수" } };
+
 function answerCode(scenario: Scenario) {
-  scenario.on("/api/screener/condition-code", (request) => ({ body: codeFor((request.postDataJSON() as Surge).times) }));
+  scenario.on("/api/screener/condition-code", (request) => {
+    const condition = request.postDataJSON() as Condition;
+    return { body: condition.kind === "surge" ? codeFor(condition.times) : WHALE_CODE };
+  });
 }
 
 async function open(scenario: Scenario, screener: { showStatus(status: ReturnType<typeof readyStatus>): void; showResult(result: ReturnType<typeof signalledResult>): void }, page: Page) {
@@ -188,6 +193,19 @@ test("복사본으로 바뀐 조건식은 저장해 다시 열어도 원래 조�
   await expandEditor(page);
   await expect(lines(page).nth(0)).toContainText("거래 급증에서 복사함");
   await shot(page, "4-reopened");
+});
+
+test("기간이 없는 조건은 일봉 최근 1봉의 복사본이 되고, 없어진 변수 대신 마지막 맞다·아니다 변수를 쓴다", async ({ scenario, screener, page }) => {
+  const held = await open(scenario, screener, page);
+  await viewButton(page, 3).click();
+  await expect(source(page)).toContainText("순매수 = close > open");
+  await source(page).fill("양봉 = close > open");
+  await expect(code(page).getByText("3번 조건을 복사본 ‘고래 순매수 1’로 바꿨습니다. 내 지표에 저장됨")).toBeVisible();
+
+  const saved = savedTo(page, "/api/screens");
+  await editing(page).getByRole("button", { name: "저장", exact: true }).click();
+  await saved;
+  expect(scenario.documents.screens().screens[0]!.conditions[2]).toEqual({ kind: "custom_indicator", period: "D", recentBars: 1, indicatorId: [...held.keys()][0], output: { from: "variable", name: "양봉" }, test: { kind: "holds" }, copiedFrom: whale });
 });
 
 test("되돌리기는 줄과 코드를 기본 조건으로 돌리고 만든 복사본을 거둔다", async ({ scenario, screener, page }) => {
