@@ -61,8 +61,6 @@ export const isCardlessPage = (id: PageId): boolean => CARDLESS_PAGES.has(id);
 
 export const usesPageBackground = (id: PageId): boolean => id === "workspace" || isCardlessPage(id);
 
-export const showsPageRail = (id: PageId): boolean => id !== "home";
-
 export type NonWorkspacePageId = Exclude<PageId, "workspace">;
 
 export type ContentPageId = "market" | "heatmap" | "etf" | "board" | "requests" | "journal" | "backtest" | "ops";

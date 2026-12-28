@@ -375,9 +375,23 @@ const MEMBER_ACTIONS: readonly (readonly [string, (page: Page) => Promise<void>]
     await chartFrame(page, 2).hover();
     await chartFrame(page, 2).getByRole("button", { name: "호가 복기" }).click();
   }],
-  ["채팅", (page) => page.getByRole("button", { name: "채팅" }).click()],
-  ["옆 막대 페이지", (page) => page.getByRole("navigation", { name: "옆 막대" }).getByRole("link", { name: "매매 복기" }).click()],
 ];
+
+test("방문자의 옆 막대에는 로그인 없이 들어갈 수 있는 메뉴만 있다", async ({ page, scenario }) => {
+  await visit(page, scenario, "charts");
+  const rail = page.getByRole("navigation", { name: "옆 막대" });
+  await expect(rail.getByRole("button", { name: /지표 코드/ })).toBeVisible();
+  await expect(rail.getByRole("button", { name: /^레이아웃:/ })).toBeVisible();
+  await expect(rail.getByRole("link")).toHaveText(["시장"]);
+  await expect(rail.getByRole("button", { name: "채팅" })).toHaveCount(0);
+
+  await rail.getByRole("link", { name: "시장" }).click();
+  await expect(page.getByTestId("logged-in-home")).toBeVisible();
+  await expect(rail.getByRole("link")).toHaveText(["시장", "차트"]);
+  await rail.getByRole("link", { name: "차트" }).click();
+  await expect(page).toHaveURL(/\/chart/);
+  await expect(page.locator("[data-canvas-window]")).toHaveCount(WINDOW_IDS.length);
+});
 
 for (const [name, act] of MEMBER_ACTIONS) {
   test(`방문자가 ${name}을 고르면 로그인 창이 뜨고 작업 화면은 그대로다`, async ({ page, scenario }) => {
@@ -736,9 +750,8 @@ test("차트를 연 적 없는 시장 화면도 범위가 닫히면 60초 안에
 
   await changeAccessWithinMinute(page, scenario, "closed");
 
-  await expect(nav.getByRole("link", { name: "차트" })).toHaveCount(0);
-  scenario.requests.length = 0;
-  await nav.getByRole("button", { name: "차트" }).click();
+  await expect(nav).toHaveCount(0);
+  await expect(page.getByRole("navigation", { name: "옆 막대" }).getByRole("link")).toHaveText(["시장"]);
   await expect(page).toHaveURL(/\/$/);
   expect(closedReads(scenario, "closed")).toEqual([]);
 });

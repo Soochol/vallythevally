@@ -12,7 +12,7 @@ import { rovingTarget } from "../ui/roving";
 import { ATTRIBUTION_URL } from "../status/attribution";
 import { AccountAvatar } from "./AccountAvatar";
 import type { AccountMenuItemId, AccountMenuView, KeyStorage } from "./accountMenuView";
-import { AccountOpsLink, AccountReportLink, AccountVenueBlock } from "./AccountSiteControls";
+import { AccountReportLink } from "./AccountReportLink";
 import { LogoutConfirm } from "./LogoutConfirm";
 import "./account-menu.css";
 
@@ -43,10 +43,9 @@ interface Props {
   panel?: RefObject<HTMLElement | null>;
   showReplay?: boolean;
   sheet?: boolean;
-  siteControls?: boolean;
 }
 
-export function AccountMenuBody({ view, onDone, panel, showReplay = true, sheet = false, siteControls = false }: Props) {
+export function AccountMenuBody({ view, onDone, panel, showReplay = true, sheet = false }: Props) {
   const mode = useThemeMode();
   const [confirmingLogout, setConfirmingLogout] = useState(false);
   const logoutBusy = useRef(false);
@@ -128,9 +127,7 @@ export function AccountMenuBody({ view, onDone, panel, showReplay = true, sheet 
           </button>
         )}
         {!sheet && <AccountReportLink onDone={onDone} />}
-        {siteControls && <AccountOpsLink onDone={onDone} />}
       </div>
-      {siteControls && <AccountVenueBlock />}
       <div className="acct-theme-block">
         <span aria-hidden="true" className="acct-theme-label">화면 색</span>
         <div role="group" aria-label="화면 색" className="acct-theme">

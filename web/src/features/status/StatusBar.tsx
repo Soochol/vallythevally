@@ -13,11 +13,10 @@ const TuckedTags = lazy(() => import("../workspace/TuckedTags").then((module) =>
 const VisitorLimitStatus = lazy(() => import("../visitor/VisitorLimitStatus").then((module) => ({ default: module.VisitorLimitStatus })));
 
 export interface StatusBarProps {
-  readonly railShown?: boolean;
   readonly workspaceShown?: boolean;
 }
 
-export function StatusBar({ railShown = true, workspaceShown = false }: StatusBarProps) {
+export function StatusBar({ workspaceShown = false }: StatusBarProps) {
   const anyTucked = useLayoutStore((s) => (s.layout.placement.tucked?.length ?? 0) > 0);
   const tagsShown = workspaceShown && anyTucked;
   const stopped = useKiwoomStore((s) => s.stopped);
@@ -26,7 +25,7 @@ export function StatusBar({ railShown = true, workspaceShown = false }: StatusBa
   const visitor = useIsVisitor();
   const save = useSaveView().indicator.kind;
   return (
-    <footer data-save-state={save} data-rail={railShown ? "" : undefined} data-tucked={tagsShown ? "" : undefined} className="status-bar flex min-w-0 flex-none items-center gap-x-3 overflow-hidden whitespace-nowrap pl-3 text-s text-text-2 phone:hidden">
+    <footer data-save-state={save} data-tucked={tagsShown ? "" : undefined} className="status-bar flex min-w-0 flex-none items-center gap-x-3 overflow-hidden whitespace-nowrap pl-3 text-s text-text-2 phone:hidden">
       {tagsShown && (
         <Suspense fallback={null}>
           <TuckedTags />

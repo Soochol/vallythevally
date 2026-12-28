@@ -26,14 +26,13 @@ const clickDisclosureOf = async (page: Page, code: string) => {
 };
 const unsubscribes = (scenario: Scenario) => scenario.live.messages.filter((m) => m.type === "unsubscribe").length;
 
-test("옆 막대로 페이지를 오가고 지금 페이지가 옆 막대에 표시되며 시장에는 옆 막대가 없다", async ({ page }) => {
+test("옆 막대로 페이지를 오가고 지금 페이지가 시장을 포함한 모든 페이지의 옆 막대에 표시된다", async ({ page }) => {
   await page.goto("/");
   await expect(loggedInHome(page)).toBeVisible();
-  await expect(rail(page)).toHaveCount(0);
-  await expect(topLink(page, "시장")).toHaveAttribute("aria-current", "page");
+  await expect(railLink(page, "시장")).toHaveAttribute("aria-current", "page");
   await expect(workspace(page)).toBeHidden();
-  for (const [index, [label, path]] of PAGES.entries()) {
-    await (index === 0 ? topLink(page, label) : railLink(page, label)).click();
+  for (const [label, path] of PAGES) {
+    await railLink(page, label).click();
     await expect(page).toHaveURL(new RegExp(`${path}$`));
     await expect(page.getByRole("main", { name: label, exact: true })).toBeVisible();
     await expect(railLink(page, label)).toHaveAttribute("aria-current", "page");
@@ -53,8 +52,8 @@ test("옆 막대로 페이지를 오가고 지금 페이지가 옆 막대에 표
   await railLink(page, "시장").click();
   await expect(page).toHaveURL(/\/$/);
   await expect(loggedInHome(page)).toBeVisible();
-  await expect(topLink(page, "시장")).toHaveAttribute("aria-current", "page");
-  await expect(rail(page)).toHaveCount(0);
+  await expect(railLink(page, "시장")).toHaveAttribute("aria-current", "page");
+  await expect(rail(page).locator("[aria-current=page]")).toHaveCount(1);
 });
 
 async function railItemLabelsInOrder(page: Page): Promise<string[]> {
@@ -84,7 +83,7 @@ async function railItemLabelsInOrder(page: Page): Promise<string[]> {
   });
 }
 
-test("1440×900에서 시장을 뺀 모든 데스크톱 페이지에 옆 막대가 보인다", async ({ page, scenario }) => {
+test("1440×900에서 모든 데스크톱 페이지에 옆 막대가 보인다", async ({ page, scenario }) => {
   serveBacktest(scenario);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/etf");
@@ -92,6 +91,7 @@ test("1440×900에서 시장을 뺀 모든 데스크톱 페이지에 옆 막대�
   await expect(rail(page)).toBeVisible();
 
   const targets = [
+    ["시장", "/", "시장"],
     ["차트", "/chart", "작업 영역"],
     ["히트맵", "/heatmap", "히트맵"],
     ["ETF", "/etf", "ETF"],
@@ -158,8 +158,8 @@ test("비운영자 옆 막대 항목은 정해진 순서대로 위에서 아래�
     "ETF",
     "매매 복기",
     "백테스트",
-    "게시판",
     "지표 코드",
+    "게시판",
     "채팅",
     "거래소",
     "색상",
@@ -178,10 +178,10 @@ test("운영자 옆 막대 항목은 백테스트 뒤에 운영이 붙는다", a
     "ETF",
     "매매 복기",
     "백테스트",
-    "게시판",
-    "요청사항",
     "운영",
     "지표 코드",
+    "게시판",
+    "요청사항",
     "채팅",
     "거래소",
     "색상",
@@ -351,7 +351,7 @@ test("홈에서 새로 고침해도 그 주소이고, 뒤로 가기로 작업 �
   await page.reload();
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole("main", { name: "시장", exact: true })).toBeVisible();
-  await expect(topLink(page, "시장")).toHaveAttribute("aria-current", "page");
+  await expect(railLink(page, "시장")).toHaveAttribute("aria-current", "page");
   await page.goBack();
   await expect(page).toHaveURL(/\/chart$/);
   await expect(workspace(page)).toBeVisible();
@@ -488,13 +488,13 @@ test("페이지의 로고도 로그인 홈으로 간다", async ({ page }) => {
   await expect(loggedInHome(page)).toBeVisible();
 });
 
-test("로그아웃 상태의 데스크톱은 어느 주소로 와도 /로 보내고 옆 막대 없이 로그인 단추를 보인다", async ({ page, scenario }) => {
+test("로그아웃 상태의 데스크톱은 어느 주소로 와도 /로 보내고 로그인 단추와 시장만 있는 옆 막대를 보인다", async ({ page, scenario }) => {
   scenario.publicMode.enable(null);
   await page.goto("/etf");
   await expect(page).toHaveURL(/\/$/);
   await expect(loggedInHome(page)).toBeVisible();
   await expect(page.getByRole("button", { name: "로그인", exact: true })).toBeVisible();
-  await expect(rail(page)).toHaveCount(0);
+  await expect(rail(page).getByRole("link")).toHaveText(["시장"]);
   await page.goto("/");
   await expect(page).toHaveURL(/\/$/);
   await expect(loggedInHome(page)).toBeVisible();

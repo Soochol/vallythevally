@@ -1,5 +1,4 @@
-.code-split { position: absolute; inset: 0; z-index: var(--z-pop); display: flex; justify-content: flex-end; box-sizing: border-box; padding: 0 var(--island-gap) var(--island-gap); pointer-events: none; }
-.code-split[data-rail] { right: calc(var(--page-rail-w) + var(--island-gap)); }
+.code-split { position: absolute; inset: 0 calc(var(--page-rail-w) + var(--island-gap)) 0 0; z-index: var(--z-pop); display: flex; justify-content: flex-end; box-sizing: border-box; padding: 0 var(--island-gap) var(--island-gap); pointer-events: none; }
 .code-split > * { pointer-events: auto; }
 .code-split[data-staged] { background: var(--page-bg); pointer-events: auto; }
 .code-split > .code-stage { flex: var(--code-chart-share) 1 0; min-width: 360px; }

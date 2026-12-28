@@ -40,11 +40,11 @@ _Avoid_: 경제 캘린더, 증시 캘린더
 _Avoid_: 창(레이아웃의 창과 헷갈린다), 탭
 
 **사이트 메뉴**:
-데스크톱 페이지 층(`/`, `/market`, `/heatmap`, `/etf`, `/board`, `/requests`, `/journal`, `/backtest`, `/ops`) 위쪽에 가로로 놓는 상단 막대(`PageTopbar`). 왼쪽에 `retrading` 로고(`/` 링크)와 지금 페이지 이름, 오른쪽에 종목 찾기·시계·경고·**종 팝오버**를 여는 종·계정 아바타를 두고 페이지 이동은 **옆 막대**가 맡는다([ADR 0113](docs/adr/0113-two-layer-navigation-communication-panel-and-community-moderation.md)). 시장(`/`)만 옆 막대 대신 가운데에 종목 찾기와 가로 페이지 링크, `커뮤니티 ▾`를 둔다([ADR 0139](docs/adr/0139-market-page-uses-a-top-menu-instead-of-the-rail.md)).
+데스크톱 페이지 층(`/`, `/market`, `/heatmap`, `/etf`, `/board`, `/requests`, `/journal`, `/backtest`, `/ops`) 위쪽에 가로로 놓는 상단 막대(`PageTopbar`). 왼쪽에 `retrading` 로고(`/` 링크)와 지금 페이지 이름, 오른쪽에 종목 찾기·시계·경고·**종 팝오버**를 여는 종·계정 아바타를 두고 페이지 이동은 **옆 막대**가 맡는다([ADR 0113](docs/adr/0113-two-layer-navigation-communication-panel-and-community-moderation.md)). 시장(`/`)에는 로고 옆에 `시장 ▾`·`차트`·`매매 ▾`·`커뮤니티 ▾` 메뉴도 둔다([ADR 0139](docs/adr/0139-market-page-shows-the-rail-and-a-grouped-top-menu.md)).
 _Avoid_: 헤더 네비, 상단 탭
 
 **옆 막대**:
-시장(`/`)을 뺀 데스크톱 모든 페이지 오른쪽 가장자리에 두는 세로 막대(`PageRail`). 위에서부터 페이지 이동(시장·차트·히트맵·ETF·매매 복기·백테스트·게시판·로그인한 사용자에게만 요청사항·운영자에게만 운영), 빈 칸, 공통(채팅), 설정(거래소·라이트·다크) 순서로 놓인다. 공통과 설정의 세로 위치는 페이지를 옮겨도 같다. 작업 영역 왼쪽의 **드로잉 도구 막대**와 다르다.
+데스크톱 모든 페이지 오른쪽 가장자리에 두는 세로 막대(`PageRail`). 위에서부터 페이지 이동(시장·차트·히트맵·ETF·매매 복기·백테스트·운영자에게만 운영·차트 페이지에서만 지표 코드), 빈 칸, 공통(게시판·로그인한 사용자에게만 요청사항·채팅), 설정(거래소·라이트·다크) 순서로 놓인다. 로그인 전에는 페이지 가운데 시장과 차트만 있고 공통은 없다. 공통과 설정의 세로 위치는 페이지를 옮겨도 같다. 작업 영역 왼쪽의 **드로잉 도구 막대**와 다르다.
 _Avoid_: 세로 메뉴(예전 이름), 사이드바, 도킹 막대
 
 **요청사항**:

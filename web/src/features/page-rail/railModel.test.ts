@@ -1,32 +1,28 @@
 import { expect, test } from "vitest";
 import { ALL_PAGES } from "./pages";
-import { RAIL_NAV_PAGES, railNavPagesFor, siteNavPagesFor } from "./railModel";
+import { navPagesOf, railNavFor, type NavVisibility } from "./railModel";
 
-test("옆 막대 페이지 목록은 정해진 순서와 이름표를 가지며 시장을 맨 위에 두고 시장 종합을 제외한다", () => {
-  expect(RAIL_NAV_PAGES).toEqual([
-    { id: "home", path: "/", label: "시장" },
-    { id: "workspace", path: "/chart", label: "차트" },
-    { id: "heatmap", path: "/heatmap", label: "히트맵" },
-    { id: "etf", path: "/etf", label: "ETF" },
-    { id: "journal", path: "/journal", label: "매매 복기" },
-    { id: "backtest", path: "/backtest", label: "백테스트" },
-    { id: "board", path: "/board", label: "게시판" },
-    { id: "requests", path: "/requests", label: "요청사항" },
-    { id: "ops", path: "/ops", label: "운영" },
-  ]);
-  expect(RAIL_NAV_PAGES.map((page) => page.id).sort()).toEqual(
+const ids = (publicMode: boolean, visibility?: NavVisibility) => {
+  const { work, community } = railNavFor(publicMode, visibility);
+  return { work: work.map((group) => group.map((page) => page.id)), community: community.map((page) => page.id) };
+};
+
+test("페이지는 시장과 차트·히트맵과 ETF·매매·운영과 소통 묶음으로 나뉘고 시장 종합을 뺀 모든 페이지가 한 번씩 있다", () => {
+  const operator = { operator: true, signedIn: true };
+  expect(ids(true, operator)).toEqual({ work: [["home", "workspace"], ["heatmap", "etf"], ["journal", "backtest"], ["ops"]], community: ["board", "requests"] });
+  expect(navPagesOf(railNavFor(true, operator)).map((page) => page.id).sort()).toEqual(
     ALL_PAGES.map((page) => page.id).filter((id) => id !== "market").sort(),
   );
 });
 
 test("운영은 공개 모드 운영자에게, 요청사항은 로그인한 사용자에게만 붙인다", () => {
-  const base = ["home", "workspace", "heatmap", "etf", "journal", "backtest", "board"];
-  expect(railNavPagesFor(false).map((page) => page.id)).toEqual(base);
-  expect(railNavPagesFor(false, { operator: true, signedIn: true }).map((page) => page.id)).toEqual(base);
-  expect(railNavPagesFor(true, { signedIn: true }).map((page) => page.id)).toEqual([...base, "requests"]);
-  expect(railNavPagesFor(true, { operator: true, signedIn: true }).map((page) => page.id)).toEqual([...base, "requests", "ops"]);
+  const work = [["home", "workspace"], ["heatmap", "etf"], ["journal", "backtest"]];
+  expect(ids(false, { operator: true, signedIn: true })).toEqual({ work, community: ["board"] });
+  expect(ids(true, { signedIn: true })).toEqual({ work, community: ["board", "requests"] });
 });
 
-test("상단 메뉴는 게시판과 요청사항을 커뮤니티 메뉴에 맡긴다", () => {
-  expect(siteNavPagesFor(true).map((page) => page.id)).toEqual(["home", "workspace", "heatmap", "etf", "journal", "backtest"]);
+test("로그인 전에는 들어갈 수 있는 페이지만 남는다", () => {
+  expect(ids(true, { visitorAccess: "realtime" })).toEqual({ work: [["home", "workspace"]], community: [] });
+  expect(ids(true, { visitorAccess: "charts" })).toEqual({ work: [["home", "workspace"]], community: [] });
+  expect(ids(true, { visitorAccess: "closed" })).toEqual({ work: [["home"]], community: [] });
 });

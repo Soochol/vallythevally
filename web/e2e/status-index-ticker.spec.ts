@@ -276,7 +276,7 @@ test("지수 티커는 작업 영역에서 옆 막대 아래로 들어가지 않
   await assertSingleLineStatusBar(page);
 });
 
-test("비작업 페이지에서도 상태 줄에 data-rail이 설정되고 지수 티커가 옆 막대 왼쪽에서 끝난다", async ({ page, scenario }) => {
+test("비작업 페이지에서도 지수 티커가 옆 막대 왼쪽에서 끝난다", async ({ page, scenario }) => {
   seedTickerData(scenario);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.clock.install({ time: scenario.now });
@@ -288,7 +288,6 @@ test("비작업 페이지에서도 상태 줄에 data-rail이 설정되고 지�
 
     const rail = page.getByRole("navigation", { name: "옆 막대" });
     await expect(rail).toBeVisible();
-    await expect(statusBarOf(page)).toHaveAttribute("data-rail", "");
     expect(await rightOf(tickerOf(page))).toBeLessThanOrEqual(await leftOf(rail));
     await assertSingleLineStatusBar(page);
   }

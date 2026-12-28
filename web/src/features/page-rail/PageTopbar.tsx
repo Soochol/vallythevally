@@ -6,13 +6,13 @@ import { FindButton } from "../topbar/FindButton";
 import { MockBadge } from "../topbar/MockBadge";
 import { TopbarClock } from "../topbar/TopbarClock";
 import { BrandLink } from "./BrandLink";
-import { labelOfPage, type NonWorkspacePageId, showsPageRail } from "./pages";
+import { labelOfPage, type NonWorkspacePageId } from "./pages";
 import { SiteNav } from "./SiteNav";
 import { TopbarSlot } from "./TopbarSlot";
 
 export function PageTopbar({ page }: { page: NonWorkspacePageId }) {
   const openSearch = useSelectionStore((s) => s.openSearch);
-  const navOnTop = !showsPageRail(page);
+  const navOnTop = page === "home";
 
   return (
     <header
@@ -26,7 +26,7 @@ export function PageTopbar({ page }: { page: NonWorkspacePageId }) {
           <BrandLink />
           <MockBadge />
         </div>
-        {navOnTop ? <SiteNav page={page} /> : <span className="page-topbar-title">{labelOfPage(page)}</span>}
+        {navOnTop ? <SiteNav /> : <span className="page-topbar-title">{labelOfPage(page)}</span>}
       </div>
       <div className="page-topbar-end">
         {navOnTop && <TopbarSlot />}
@@ -34,7 +34,7 @@ export function PageTopbar({ page }: { page: NonWorkspacePageId }) {
         <TopbarClock />
         <ShellAlertButton variant="desktop" />
         <AlertBell />
-        <AccountMenuButton siteControls={navOnTop} />
+        <AccountMenuButton />
       </div>
     </header>
   );

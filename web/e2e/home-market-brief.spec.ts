@@ -276,7 +276,7 @@ for (const slice of SIGNED_OUT_ROUTE_SLICES) {
       await expect(page.getByRole("button", { name: "로그인", exact: true })).toBeVisible();
       await expect(home.getByRole("button", { name: "로그인하고 시작하기" })).toBeVisible();
       await expect(page.getByTestId("account-menu-button")).toHaveCount(0);
-      await expect(page.getByRole("navigation", { name: "옆 막대" })).toHaveCount(0);
+      await expect(page.getByRole("navigation", { name: "옆 막대" }).getByRole("link")).toHaveText(["시장"]);
       for (const section of ["river", "breadth", "sectors", "themes", "ranking", "funds"] as const) {
         await expect(homeSection(home, section)).toBeVisible();
       }
@@ -323,7 +323,7 @@ test("공개 모드 로그아웃 데스크톱 첫 주소는 구획 실자료를 
   await expect(home).toBeVisible();
   await expect(page.getByRole("button", { name: "로그인", exact: true })).toBeVisible();
   await expect(page.getByTestId("account-menu-button")).toHaveCount(0);
-  await expect(page.getByRole("navigation", { name: "옆 막대" })).toHaveCount(0);
+  await expect(page.getByRole("navigation", { name: "옆 막대" }).getByRole("link")).toHaveText(["시장"]);
 
   const breadth = homeSection(home, "breadth");
   const ranking = homeSection(home, "ranking");

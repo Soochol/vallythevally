@@ -493,7 +493,7 @@ test("옛 판을 연 채 저장된 브라우저도 판 없이 뜨고 게시판·
   await expect(rail.getByRole("button", { name: /^(가격 알림|소식|게시판|요청사항)/ })).toHaveCount(0);
   await expect(rail.getByRole("link", { name: /^(가격 알림|소식)/ })).toHaveCount(0);
 
-  const pages = rail.locator('[data-group="pages"]');
+  const pages = rail.locator('[data-group="common"]');
   await pages.getByRole("link", { name: "게시판", exact: true }).click();
   await expect(page).toHaveURL(/\/board$/);
   await expect(pages.getByRole("link", { name: "게시판", exact: true })).toHaveAttribute("aria-current", "page");

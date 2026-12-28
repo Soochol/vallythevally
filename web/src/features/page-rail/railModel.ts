@@ -1,3 +1,4 @@
+import type { VisitorAccess } from "../../api/generated/contract/VisitorAccess";
 import { isPageShown, pathOfPage, type PageId, type PageVisibility } from "./pages";
 
 export type RailNavPageId = Exclude<PageId, "market">;
@@ -20,26 +21,26 @@ const RAIL_NAV_LABELS: Readonly<Record<RailNavPageId, string>> = {
   ops: "운영",
 };
 
-const RAIL_NAV_ORDER = [
-  "home",
-  "workspace",
-  "heatmap",
-  "etf",
-  "journal",
-  "backtest",
-  "board",
-  "requests",
-  "ops",
-] as const satisfies readonly RailNavPageId[];
+const navPage = (id: RailNavPageId): RailNavPage => ({ id, path: pathOfPage(id), label: RAIL_NAV_LABELS[id] });
 
-export const RAIL_NAV_PAGES: readonly RailNavPage[] = RAIL_NAV_ORDER.map((id) => ({
-  id,
-  path: pathOfPage(id),
-  label: RAIL_NAV_LABELS[id],
-}));
+const WORK_GROUPS = [["home", "workspace"], ["heatmap", "etf"], ["journal", "backtest"], ["ops"]] as const satisfies readonly (readonly RailNavPageId[])[];
+const COMMUNITY_GROUP = ["board", "requests"] as const satisfies readonly RailNavPageId[];
 
-export const railNavPagesFor = (publicMode: boolean, visibility?: PageVisibility): readonly RailNavPage[] =>
-  RAIL_NAV_PAGES.filter((page) => isPageShown(page.id, publicMode, visibility));
+export interface NavVisibility extends PageVisibility {
+  readonly visitorAccess?: VisitorAccess;
+}
 
-export const siteNavPagesFor = (publicMode: boolean): readonly RailNavPage[] =>
-  railNavPagesFor(publicMode).filter((page) => page.id !== "board" && page.id !== "requests");
+export interface RailNav {
+  readonly work: readonly (readonly RailNavPage[])[];
+  readonly community: readonly RailNavPage[];
+}
+
+const opensForVisitor = (id: RailNavPageId, access: VisitorAccess): boolean => id === "home" || (id === "workspace" && access !== "closed");
+
+export function railNavFor(publicMode: boolean, { visitorAccess, ...visibility }: NavVisibility = {}): RailNav {
+  const shown = (ids: readonly RailNavPageId[]): readonly RailNavPage[] =>
+    ids.filter((id) => isPageShown(id, publicMode, visibility) && (visitorAccess === undefined || opensForVisitor(id, visitorAccess))).map(navPage);
+  return { work: WORK_GROUPS.map(shown).filter((group) => group.length > 0), community: shown(COMMUNITY_GROUP) };
+}
+
+export const navPagesOf = ({ work, community }: RailNav): readonly RailNavPage[] => [...work.flat(), ...community];

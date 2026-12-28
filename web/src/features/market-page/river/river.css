@@ -4,6 +4,7 @@
 }
 .rv-hero { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: end; gap: var(--s2) var(--s5); }
 .rv-hero .page-frame-freshness { grid-area: 1 / 3; justify-self: end; padding-bottom: var(--s2); }
+.rv-hero .page-frame-freshness .freshness-text { white-space: normal; }
 .mk-page { --rv-figure-size: calc(var(--fs-h) * 2); --rv-bank-size: calc(var(--fs-h) * 2); --rv-column: clamp(210px, 19cqi, 320px); --rv-light-height: calc(var(--s6) + var(--s5)); --rv-pick-width: 176px; --rv-pick-dur: 420ms; }
 .rv-markets { position: relative; grid-area: 1 / 2; display: grid; grid-template-columns: repeat(2, var(--rv-pick-width)); padding-top: calc(var(--s6) + var(--s4)); padding-bottom: calc(var(--rv-light-height) - var(--s5)); }
 .rv-market { display: grid; justify-items: center; gap: var(--s1); padding: 0; color: var(--text-2); text-align: center; white-space: nowrap; }
