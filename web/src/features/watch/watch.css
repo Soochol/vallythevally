@@ -517,3 +517,26 @@
   font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
 }
+li[data-gap] {
+  margin-top: calc(var(--s6) + var(--s1));
+}
+li[data-leaving] {
+  color: var(--text-3);
+  text-decoration: line-through;
+}
+li[data-leaving] > [data-main] {
+  opacity: 0.4;
+}
+.watch-gap {
+  position: absolute;
+  inset: -33px var(--s1) auto;
+  display: grid;
+  place-items: center;
+  height: 30px;
+  overflow: hidden;
+  border: 1px dashed var(--text-3);
+  border-radius: 15px;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  pointer-events: none;
+}

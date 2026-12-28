@@ -4,7 +4,7 @@ import type { OrderBook } from "../src/api/generated/OrderBook";
 import { densityStep, type Density } from "../src/persist/density";
 import { chartPoint, mirror } from "./drawing-probe";
 import { highResult, readyStatus, screenerScenario } from "./fixtures/screener";
-import { activateWindow, cell, DEFAULT_LAYOUT_ID, expect, type Scenario, test, withFirstChart } from "./harness";
+import { activateWindow, cell, DEFAULT_LAYOUT_ID, expect, expectMenuOpened, type Scenario, test, withFirstChart } from "./harness";
 import { FUNDAMENTAL_FIGURES, openOrderWindow, pinQuote, win as orderWin } from "./order-window";
 import { accountMenuButton, openSystemSettings } from "./system-menu";
 import { legendCard, openSettingsFromLegend } from "./indicator-ui";
@@ -275,6 +275,7 @@ test("우클릭 메뉴의 줄 높이와 글자는 모든 밀도에서 같다", a
   await page.getByRole("complementary", { name: "관심종목" }).locator("li[data-code]").first().click({ button: "right" });
   const ctxMenu = page.locator('[role="menu"].ui-menu').first();
   await expect(ctxMenu).toBeVisible();
+  await expectMenuOpened(ctxMenu);
   const menuByDensity: Record<string, { height: number; fontSize: number }> = {};
   for (const density of ALL_TIERS) {
     await applyDensityAttr(page, density);
@@ -282,7 +283,7 @@ test("우클릭 메뉴의 줄 높이와 글자는 모든 밀도에서 같다", a
     menuByDensity[density] = { height: m.height, fontSize: m.fontSize };
   }
   for (const density of ALL_TIERS) {
-    expect(menuByDensity[density], density).toEqual({ height: 32, fontSize: 14 });
+    expect(menuByDensity[density], density).toEqual({ height: 34, fontSize: 14 });
   }
 });
 

@@ -83,7 +83,7 @@ test("두 자리에 있는 종목은 여기서만 빼거나 모든 자리에서 
   expect(useWatchlistStore.getState().lists[0]!.groups.map((g) => g.symbols)).toEqual([["005930"], ["000660"]]);
   act(() => { useWatchlistStore.getState().put("L", "000660", "g1"); });
   openMenu("000660", "g2");
-  fireEvent.click(screen.getByRole("menuitem", { name: /^관심종목에서 빼기/ }));
+  fireEvent.click(screen.getByRole("menuitem", { name: /^빼기/ }));
   expect(useWatchlistStore.getState().lists[0]!.symbols).toEqual(["005930"]);
 });
 

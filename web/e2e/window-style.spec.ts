@@ -18,7 +18,7 @@ const DEFAULT_DENSITY_FOR_STYLE: Density = "compact";
 const PAD_X = 12;
 const WIDE_PAD_X = 16;
 const CONTEXT_HEAD_PAD_X = 18;
-const CONTEXT_BODY_PAD_X = 8;
+const CONTEXT_BODY_PAD_X = 5;
 const WIDE_ACCOUNT_POPOVERS: ReadonlySet<string> = new Set(["미체결 주문", "보유종목", "내 체결"]);
 const POSITION_TOLERANCE = 0.5;
 const CLOCK = "20261109100000";
@@ -111,9 +111,7 @@ const STYLE: Record<string, WindowStyle> = {
       { name: "미체결 주문", open: "[data-testid=account-tab-open]" },
       { name: "보유종목", open: "[data-testid=account-tab-holdings]" },
       { name: "내 체결", open: "[data-testid=account-tab-fills]" },
-      { name: "이 가격의 주문", open: "[data-testid=order-chip]", action: "contextmenu" },
       { name: "한쪽 주문 전체", open: "[data-testid=order-total-sell]" },
-      { name: "모두 취소", open: "[data-testid=order-ladder] [data-order-cell]", action: "contextmenu" },
     ],
   },
   "체결": {
@@ -505,7 +503,7 @@ for (const scene of SCENES) {
         run(`${theme.name}: 여는 popover ${style.popovers.length}개가 공용 틀과 같은 안쪽 여백·바탕 면을 쓴다`, async ({ page, scenario }) => {
           const frame = await openScene(page, scenario, scene, theme.key, scene.size);
           const overlay = await overlayColor(page);
-          const contextBackground = await tokenColor(page, "--menu-magnify-bg");
+          const contextBackground = await tokenColor(page, "--menu-drop-bg");
           for (const entry of style.popovers) {
             await test.step(entry.name, async () => {
               const layer = await openPopover(page, frame, entry);

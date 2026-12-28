@@ -54,7 +54,7 @@ test("제한된 관심종목도 배지 없이 마지막 값을 두고 제한 해
   await expect(row(page, synthetic[1]!)).toContainText("12,340");
   await expect(button).toHaveAccessibleName("삼성전자 50,000 −1,000 −1.96%");
   await row(page, synthetic[0]!).click({ button: "right" });
-  await page.getByRole("menuitem", { name: "관심종목에서 빼기" }).click();
+  await page.getByRole("menuitem", { name: "빼기" }).click();
   scenario.live.emit({ type: "watch_limited", symbols: [] });
   await expect(button).toHaveAccessibleName("삼성전자 50,000 −1,000 −1.96%");
   expect(requests.filter((url) => url.includes("005930"))).toHaveLength(1);

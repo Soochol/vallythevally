@@ -21,7 +21,7 @@
   --z-chrome: 20; --z-banner: 30; --z-notice: 50; --z-modal: 60; --z-drag-ghost: 120;
   --z-sticky: 5; --z-rail: var(--z-chrome); --z-float: 30; --z-pop: 40; --z-dialog: var(--z-modal);
   --ring-line: inset 0 0 0 var(--size-1) var(--line); --ring-strong: inset 0 0 0 var(--size-1) var(--line-strong); --ring-focus: inset 0 0 0 var(--size-2) var(--accent);
-    --dur-fast: 80ms; --dur: 120ms; --dur-slow: var(--dur); --dur-overview: 300ms; --ease: cubic-bezier(0.2, 0, 0, 1);
+    --dur-fast: 80ms; --dur: 120ms; --dur-slow: var(--dur); --dur-overview: 300ms; --menu-drop-pad: 5px; --menu-drop-row-x: 13px; --dur-drop-open: 300ms; --dur-drop-lead: 120ms; --dur-drop-trail: 340ms; --ease-drop-open: cubic-bezier(0.2, 1.35, 0.35, 1); --ease-drop-lead: cubic-bezier(0.3, 0.8, 0.4, 1); --ease-drop-trail: cubic-bezier(0.3, 1.25, 0.4, 1); --ease: cubic-bezier(0.2, 0, 0, 1);
   --page-bg: #0F1215; --page-well: color-mix(in srgb, var(--text) 5%, var(--page-bg));
   --bg: #0A0B0D; --chart-bg: #15181C; --chart-day-band: rgba(255, 255, 255, 0.07); --surface: #15181C; --strip-cover: var(--surface); --raised: #262B32; --overlay: #2A2F36; --line: rgba(255, 255, 255, 0.1); --line-subtle: rgba(255, 255, 255, 0.04); --line-strong: rgba(255, 255, 255, 0.18); --pane-line: rgba(255, 255, 255, 0.16); --grid: rgba(246, 248, 251, 0.03); --grid-h: rgba(246, 248, 251, 0.04); --day-sep: rgba(246, 248, 251, 0.1);
   --text: #ECEEF1; --text-2: #B0B6BF; --text-3: #929AA5; --text-off: color-mix(in srgb, var(--text-3) 55%, var(--surface));
@@ -51,7 +51,7 @@
   --link-a: var(--series-1); --link-b: var(--series-2); --link-c: var(--series-3);
   --link-d: var(--series-4); --link-e: var(--series-5); --link-f: var(--series-6); --link-g: var(--series-7); --link-h: var(--series-8); --link-i: var(--series-9); --link-j: var(--series-10);
   --draw: #FFE100; --case: var(--link-d); --case-soft: color-mix(in srgb, var(--link-d) 16%, transparent); --cloud-up: rgba(255, 114, 114, 0.10); --cloud-down: rgba(111, 171, 255, 0.10);
-  --menu-invert-bg: #07080A; --menu-magnify-bg: #0B0D10; --menu-danger-ink: #140A00; --shadow-context: 0 0 0 1px rgba(255, 255, 255, 0.16), 0 20px 48px rgba(0, 0, 0, 0.6);
+  --menu-drop-bg: rgba(48, 54, 63, 0.9); --menu-drop-edge: rgba(255, 255, 255, 0.14); --menu-danger-bg: #D93A45; --menu-danger-ink: #FFFFFF; --shadow-context: 0 0 0 1px rgba(255, 255, 255, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 18px 44px rgba(0, 0, 0, 0.6), 0 3px 10px rgba(0, 0, 0, 0.4);
   --shadow: 0 0 0 1px rgba(255, 255, 255, 0.14), 0 18px 48px rgba(0, 0, 0, 0.56); --scrim: rgba(6, 6, 6, 0.72); --sheet-under: #060606;
   --shadow-window: 0 -1px 0 rgba(255, 255, 255, 0.12), 0 3px 8px rgba(0, 0, 0, 0.46), 0 14px 36px rgba(0, 0, 0, 0.60);
   --shadow-drag: 0 0 0 1px rgba(255, 255, 255, 0.10), 0 -1px 0 1px rgba(255, 255, 255, 0.14), 0 8px 18px rgba(0, 0, 0, 0.50), 0 32px 80px rgba(0, 0, 0, 0.85); --edge-glow: 0.55;
@@ -147,7 +147,7 @@
   --link-a: var(--series-1); --link-b: var(--series-2); --link-c: var(--series-3);
   --link-d: var(--series-4); --link-e: var(--series-5); --link-f: var(--series-6); --link-g: var(--series-7); --link-h: var(--series-8); --link-i: var(--series-9); --link-j: var(--series-10);
   --draw: #330000; --case: #8C3C00; --case-soft: color-mix(in srgb, #8C3C00 12%, transparent); --cloud-up: rgba(248, 75, 84, 0.10); --cloud-down: rgba(54, 137, 247, 0.10);
-  --menu-invert-bg: #FFFFFF; --menu-magnify-bg: #FFFFFF; --menu-danger-ink: #FFFFFF; --shadow-context: 0 0 0 1px rgba(20, 20, 18, 0.1), 0 20px 48px rgba(20, 20, 18, 0.2);
+  --menu-drop-bg: rgba(255, 255, 255, 0.94); --menu-drop-edge: rgba(22, 24, 28, 0.12); --menu-danger-bg: #D93A45; --menu-danger-ink: #FFFFFF; --shadow-context: 0 0 0 1px rgba(22, 24, 28, 0.12), 0 18px 44px rgba(22, 24, 28, 0.2), 0 3px 10px rgba(22, 24, 28, 0.1);
   --shadow: 0 0 0 1px rgba(20, 20, 18, 0.16), 0 18px 44px rgba(20, 20, 18, 0.14); --scrim: rgba(20, 20, 18, 0.38); --sheet-under: #141412;
   --shadow-window: 0 0 0 1px rgba(20, 20, 18, 0.06), 0 3px 8px rgba(20, 20, 18, 0.09), 0 14px 34px rgba(20, 20, 18, 0.17);
   --shadow-drag: 0 0 0 1px rgba(20, 20, 18, 0.10), 0 8px 18px rgba(20, 20, 18, 0.12), 0 32px 76px rgba(20, 20, 18, 0.32); --edge-glow: 0.28;

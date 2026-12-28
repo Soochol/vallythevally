@@ -32,7 +32,7 @@ beforeEach(() => {
   useLayoutStore.setState((s) => ({ ...s, groupSymbols: { a: CODE } }));
 });
 
-test("사다리는 발동 전 스톱을 도달 가격 줄에 따로 보이고 누르면 취소 목록을 연다", async () => {
+test("사다리는 발동 전 스톱을 도달 가격 줄에 따로 보이고 누르면 취소 메뉴를 연다", async () => {
   const env = setup();
   renderWithProviders(<OrderWindow id={windowId("order")} />);
   const chip = await screen.findByRole("button", { name: WAITING_CHIP });
@@ -42,21 +42,17 @@ test("사다리는 발동 전 스톱을 도달 가격 줄에 따로 보이고 �
 
   fireEvent.click(chip, { detail: 1 });
   const menu = await screen.findByRole("menu", { name: "주문 목록" });
-  expect(menu.textContent).toContain("오르면 70,300원");
   expect(env.commandCalls("place")).toBe(0);
-  fireEvent.click(within(menu).getByRole("menuitem", { name: "이 가격 모두 취소" }));
+  fireEvent.click(within(menu).getByRole("menuitem", { name: /^오르면 70,300원 · 5 취소$/ }));
   await waitFor(() => expect(env.commandCalls("cancel")).toBe(1));
 });
 
-test("사다리의 전체 모두 취소와 합계의 매수 모두 취소는 발동 전 스톱도 취소한다", async () => {
-  const env = setup();
+test("호가창 빈 곳을 우클릭하면 메뉴가 열리지 않는다", async () => {
+  setup();
   renderWithProviders(<OrderWindow id={windowId("order")} />);
   await screen.findByRole("button", { name: WAITING_CHIP });
-
-  fireEvent.contextMenu(screen.getByTestId("order-ladder"));
-  const menu = await screen.findByRole("menu", { name: "주문 취소" });
-  fireEvent.click(within(menu).getByRole("menuitem", { name: /전체 모두 취소/ }));
-  await waitFor(() => expect(env.commandCalls("cancel")).toBe(1));
+  expect(fireEvent.contextMenu(screen.getByTestId("order-ladder"))).toBe(false);
+  expect(screen.queryByRole("menu")).toBeNull();
 });
 
 test("합계의 매수 모두 취소는 발동 전 스톱만 있어도 취소한다", async () => {

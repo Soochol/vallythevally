@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { memo, useCallback, useMemo, useRef, useState } from "react";
 import type { OrderSide } from "../../api/generated/OrderSide";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
@@ -29,7 +30,7 @@ import { averageRowPrice, heldNowOf, type HoldingView, type ProfitUnit, thenAver
 import { BuyableChip } from "./HoldingSummary";
 import { orderEntryKey } from "../../layout/windows/orderEntries";
 import { type HoverCell, type LadderActions, OrderLadder } from "./OrderLadder";
-import { type BuyRatioPercent, orderQuantityForPrice, type PriceGroup, type PriceKey, quantityForAmount, typedQuantity } from "./orderRules";
+import { type BuyRatioPercent, type DragOutcome, type DragSource, orderQuantityForPrice, type PriceGroup, type PriceKey, quantityForAmount, stopGroupOf, typedQuantity } from "./orderRules";
 import { AMOUNT_UNIT_WON, ladderRowHeightPx, type PresetMode } from "../../layout/windows/orderSettings";
 import { OrderSettingsPopover } from "./OrderSettingsPopover";
 import { OrderStatusBar } from "./OrderStatusBar";
@@ -46,6 +47,7 @@ import { useOrderKeyMissing } from "./KeyGate";
 import { KeylessOrderWindow } from "./KeylessOrderWindow";
 import { OrderConfirm } from "./OrderConfirm";
 import { OrderLockBand } from "./OrderLockBand";
+import { krxLastNow, useKrxLast } from "./krxLast";
 import { type OrderDrag, useOrderDrag } from "./useOrderDrag";
 import { type OrderSessionAccount, referencePriceOf, useOrderSession, useOrderSessionAccount } from "./useOrderSession";
 
@@ -150,14 +152,23 @@ function OrderBody({
   const quantity = typedQuantity(shownInput);
   const buyRatioActive = settings.presetMode === "buy" ? buyRatio : null;
   const clearBuyRatio = useCallback(() => setBuyRatio(null), []);
-  const session = useOrderSession(account, { id, code, market, entry: { quantity, buyRatio: buyRatioActive, onBuyRatioSpent: clearBuyRatio } });
+  const client = useQueryClient();
+  const [stopNear, setStopNear] = useState(false);
+  const session = useOrderSession(account, { id, code, market: { ...market, krxLastNow: () => krxLastNow(client, code) }, entry: { quantity, buyRatio: buyRatioActive, onBuyRatioSpent: clearBuyRatio } });
   const { choice, route, access, funding, balance, data, holding, sellOrdered, writable, canOrder, commands, accountRef, accountText, nxtNotTraded, exitReplay } = session;
   const { mock, venue: orderVenue } = route;
   const replayFills = useLadderReplayFills(market, code, id, choice.current);
   const thenHolding = useReplayHolding(code, replayFills.moment, replayFills.account, heldNowOf(balance, choice.current === null || access.open, code));
   const ladderOrders = useLadderOrders(code, replay.kind === "past" ? replayFills.moment : null, replayFills.account, replayFills.ghostGate);
-  const drag = useOrderDrag(ladder, (source, outcome) => commands.drop(source, outcome), canAmend(route.capabilities));
+  const dropOrders = (source: DragSource, outcome: DragOutcome) => {
+    const stop = stopGroupOf(source);
+    if (stop !== null && outcome.kind === "modify") commands.moveOrders(stop.orders, outcome.price, market.tickRule, market.bounds);
+    else commands.drop(source, outcome);
+  };
+  const drag = useOrderDrag(ladder, dropOrders, canAmend(route.capabilities), feed.lastPrice);
   const dragging = useStoreValue(drag.views, (view) => view !== null);
+  const stopDragging = useStoreValue(drag.views, (view) => view !== null && stopGroupOf(view.source) !== null);
+  useKrxLast(code, windowVisible && (stopNear || stopDragging || commands.confirm?.stop === true));
   const { body, rows, expected } = useLadderView(market, { code, windowId: id, pager: infoPager, pickSource: "order", holdRows: dragging });
   const averagePrice = useMemo(() => {
     if (!settings.averageDot) return null;
@@ -304,7 +315,7 @@ function OrderBody({
         {body.kind === "replayNone" ? (
           <ReplayNoneEmpty replay={body.replay} actions={replayActions} />
         ) : body.kind === "past" || body.kind === "live" ? (
-          <OrderLadder windowId={id} sessionScope={`${code}:${market.venue}`} lastPrice={replay.kind === "live" ? feed.lastPrice : null} lastPriceAt={replay.kind === "live" ? feed.lastPriceAt : null} rows={body.ladder.rows} previousClose={body.ladder.previousClose} groups={data.groups} stops={data.stopGroups} replayGroups={body.kind === "past" ? ladderOrders.groups : null} replayGhosts={body.kind === "past" ? ladderOrders.ghosts : null} writable={writable} replayLocked={replayLocked} amendable={canAmend(route.capabilities)} onReplayBlocked={commands.notifyReplayLocked} replaying={replayViewingPast} previewQuantity={quantity} buyRatio={buyRatioActive} buying={data.capacity.buying} checkPriced={session.checkPriced} hover={hover} hoveredPrice={hoveredPrice} averagePrice={averagePrice} averageLabel={replayViewingPast ? "당시 평단가" : "평단가"} fills={body.kind === "past" ? replayFills.fills : null} dayPrices={body.ladder.dayPrices} limits={body.ladder.limits} divider={settings.divider} rateShown={settings.rate} rowHeightPx={rowHeightPx} ladder={ladder} drag={drag} expectedPrice={body.ladder.expectedPrice} viState={expected.viState} auctionState={expected.auctionState} rowSlots={body.ladder.rowSlots} actions={ladderActions} onPriceClick={body.ladder.onPriceClick} />
+          <OrderLadder windowId={id} sessionScope={`${code}:${market.venue}`} lastPrice={replay.kind === "live" ? feed.lastPrice : null} lastPriceAt={replay.kind === "live" ? feed.lastPriceAt : null} rows={body.ladder.rows} previousClose={body.ladder.previousClose} groups={data.groups} stops={data.stopGroups} replayGroups={body.kind === "past" ? ladderOrders.groups : null} replayGhosts={body.kind === "past" ? ladderOrders.ghosts : null} writable={writable} replayLocked={replayLocked} onReplayBlocked={commands.notifyReplayLocked} replaying={replayViewingPast} previewQuantity={quantity} buyRatio={buyRatioActive} buying={data.capacity.buying} checkPriced={session.checkPriced} hover={hover} hoveredPrice={hoveredPrice} averagePrice={averagePrice} averageLabel={replayViewingPast ? "당시 평단가" : "평단가"} fills={body.kind === "past" ? replayFills.fills : null} dayPrices={body.ladder.dayPrices} limits={body.ladder.limits} divider={settings.divider} rateShown={settings.rate} rowHeightPx={rowHeightPx} ladder={ladder} drag={drag} expectedPrice={body.ladder.expectedPrice} viState={expected.viState} auctionState={expected.auctionState} rowSlots={body.ladder.rowSlots} actions={ladderActions} onPriceClick={body.ladder.onPriceClick} onStopNear={setStopNear} />
         ) : body.failed ? (
           <ErrorState message="호가를 불러오지 못했습니다" retry={body.retry} />
         ) : (

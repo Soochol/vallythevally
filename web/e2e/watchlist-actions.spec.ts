@@ -3,7 +3,7 @@ import { parseChartSettings } from "../src/chart/settings";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import type { Page } from "@playwright/test";
-import { expectSaved, type Scenario, cell, DEFAULT_LAYOUT_ID, expect, test, firstChart, pollSaved, shellAlert, canvasWindow } from "./harness";
+import { expectMenuOpened, expectSaved, type Scenario, cell, DEFAULT_LAYOUT_ID, expect, test, firstChart, pollSaved, shellAlert, canvasWindow } from "./harness";
 import { openPhonePlace } from "./phone";
 import { DENSITY_STORAGE_KEY } from "../src/persist/density";
 
@@ -124,7 +124,7 @@ test("되돌리기 직전 최신 조회가 실패하면 서버 목록을 바꾸�
   await seed(scenario);
   await page.goto("/chart");
   await expect(row(page, "086520")).toContainText("에코프로");
-  await action(page, "086520", "관심종목에서 빼기");
+  await action(page, "086520", "빼기");
   await pollSaved(async () => scenario.documents.watchlists().lists[0]!.symbols).toEqual(["005930", "005935"]);
   const before = scenario.documents.watchlists();
   await page.route("**/api/watchlists", (route) => route.request().method() === "GET"
@@ -147,7 +147,7 @@ test("빼기 저장이 처음 실패해도 되돌린 목록을 다시 저장한�
     }
     return route.fallback();
   });
-  await action(page, "086520", "관심종목에서 빼기");
+  await action(page, "086520", "빼기");
   await expect(shellAlert(page)).toHaveText("저장 실패");
   await undoLatestToast(page);
   await expect(row(page, "086520")).toBeVisible();
@@ -159,11 +159,11 @@ test("다른 탭이 메모를 더하면 되돌리기는 눌리지 않고 더한 
   await seed(scenario);
   await page.goto("/chart");
   await expect(row(page, "086520")).toContainText("에코프로");
-  await action(page, "086520", "관심종목에서 빼기");
+  await action(page, "086520", "빼기");
   await pollSaved(() => scenario.documents.watchlists().lists[0]!.symbols).toEqual(["005930", "005935"]);
   const other = await context.newPage();
   await other.goto("/chart");
-  await action(other, "005935", "위에 빈칸/메모 추가");
+  await action(other, "005935", "메모 추가");
   await other.getByRole("textbox", { name: "메모 글자" }).press("Enter");
   await pollSaved(() => scenario.documents.watchlists().lists[0]!.groups.length).toBe(2);
   await page.bringToFront();
@@ -177,7 +177,7 @@ test("다른 탭이 같은 목록을 바꾸면 빼기를 Ctrl+Z로 되돌리지 
   await seed(scenario);
   await page.goto("/chart");
   await expect(row(page, "086520")).toContainText("에코프로");
-  await action(page, "086520", "관심종목에서 빼기");
+  await action(page, "086520", "빼기");
   await pollSaved(async () => scenario.documents.watchlists().lists[0]!.symbols).toEqual(["005930", "005935"]);
   const other = await context.newPage();
   await other.goto("/chart");
@@ -190,12 +190,12 @@ test("다른 탭이 같은 목록을 바꾸면 빼기를 Ctrl+Z로 되돌리지 
   expect(scenario.documents.watchlists().lists[0]!.groups[0]!.symbols).toEqual(["005935", "005930"]);
 });
 
-test("우클릭 메뉴의 종목코드 복사는 코드를 클립보드에 넣고 알린다", async ({ scenario, page, context, baseURL }) => {
+test("우클릭 메뉴의 코드 복사는 코드를 클립보드에 넣고 알린다", async ({ scenario, page, context, baseURL }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: baseURL });
   await seed(scenario);
   await page.goto("/chart");
   await expect(row(page, "086520")).toContainText("에코프로");
-  await action(page, "086520", "종목코드 복사");
+  await action(page, "086520", "코드 복사");
   await expect(page.getByRole("status").getByText("종목코드를 복사했습니다: 086520")).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("086520");
 });
@@ -206,7 +206,7 @@ test("우클릭의 맨 위로·복사와 키보드 비교·이동·끌기를 지
   await expect(row(page, "086520")).toContainText("에코프로");
   await row(page, "086520").locator("[data-main]").click({ button: "right" });
   const rowMenu = page.getByRole("menu", { name: /행 동작$/ });
-  await expect(rowMenu.getByRole("menuitem")).toHaveText([/^위에 종목 추가…/, /^위에 빈칸\/메모 추가/, /^맨 위로/, /^다른 목록으로 옮기기/, /^다른 목록에 복사/, /^종목코드 복사/, /^관심종목에서 빼기/]);
+  await expect(rowMenu.getByRole("menuitem")).toHaveText([/^종목 추가/, /^메모 추가/, /^맨 위로/, /^목록으로 옮기기/, /^목록에 복사/, /^코드 복사/, /^빼기/]);
   await expect(rowMenu.getByRole("menuitem", { name: /^(이 칸에 열기|비교에 추가)/ })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await row(page, "086520").locator("[data-main]").press("Shift+Enter");
@@ -232,11 +232,11 @@ test("빼기 알림은 원래 위치를 복원하고 다른 편집 뒤에는 되
   await seed(scenario);
   await page.goto("/chart");
   await expect(row(page, "086520")).toContainText("에코프로");
-  await action(page, "086520", "관심종목에서 빼기");
+  await action(page, "086520", "빼기");
   await expect.poll(() => codes(page)).toEqual(["005930", "005935"]);
   await undoLatestToast(page);
   await expect.poll(() => codes(page)).toEqual(["005930", "086520", "005935"]);
-  await action(page, "086520", "관심종목에서 빼기");
+  await action(page, "086520", "빼기");
   await row(page, "005935").locator("[data-main]").press("Alt+ArrowUp");
   await undoLatestToast(page);
   await expect.poll(() => codes(page)).toEqual(["005935", "005930"]);
@@ -324,9 +324,10 @@ test("우클릭 행 메뉴에서 다른 목록으로 옮기기·복사가 옆에
     await page.screenshot({ path: path.resolve("../target/ux-screens/2229-desktop-row-menu.png") });
   }
 
-  await rowMenu.getByRole("menuitem", { name: /^다른 목록으로 옮기기/ }).click();
+  await rowMenu.getByRole("menuitem", { name: /^목록으로 옮기기/ }).click();
   const moveMenu = page.getByRole("menu", { name: "삼성전자 다른 목록으로 옮기기" });
   await expect(moveMenu).toBeVisible();
+  await expectMenuOpened(moveMenu);
   await expect(rowMenu).toBeVisible();
   const rowMenuBox = (await rowMenu.boundingBox())!;
   const moveBox = (await moveMenu.boundingBox())!;
@@ -339,7 +340,7 @@ test("우클릭 행 메뉴에서 다른 목록으로 옮기기·복사가 옆에
     await page.screenshot({ path: path.resolve("../target/ux-screens/2229-desktop-move-picker.png") });
   }
 
-  await rowMenu.getByRole("menuitem", { name: /^다른 목록에 복사/ }).click();
+  await rowMenu.getByRole("menuitem", { name: /^목록에 복사/ }).click();
   const copyMenu = page.getByRole("menu", { name: "삼성전자 다른 목록에 복사" });
   await expect(moveMenu).toHaveCount(0);
   await expect(copyMenu.getByRole("menuitem", { name: /^2차전지/ })).toBeDisabled();
@@ -348,7 +349,7 @@ test("우클릭 행 메뉴에서 다른 목록으로 옮기기·복사가 옆에
     await page.screenshot({ path: path.resolve("../target/ux-screens/2229-desktop-copy-picker.png") });
   }
 
-  await rowMenu.getByRole("menuitem", { name: /^다른 목록으로 옮기기/ }).click();
+  await rowMenu.getByRole("menuitem", { name: /^목록으로 옮기기/ }).click();
   await moveMenu.getByRole("menuitem", { name: /^내일 볼 것/ }).click();
   await expect(page.getByRole("status").getByText("삼성전자 · 내일 볼 것으로 옮겼습니다")).toBeVisible();
   await pollSaved(() => scenario.documents.watchlists().lists.map((l) => l.symbols)).toEqual([["000660"], ["086520", "005930"], ["035420", "005930"]]);

@@ -120,11 +120,11 @@ test("취소를 누르면 즉시 취소 중이고 접수되면 재조회 전에 
 
   const batch = holdOrderWrite(scenario, "cancel");
   await chipAt(page, "buy", BASE - 100).click({ button: "right" });
-  await page.getByRole("menuitem", { name: "이 가격 모두 취소" }).click();
+  await page.getByRole("menu", { name: "주문 목록" }).getByRole("menuitem").click();
   await batch.received;
   const refetch = holdOpenOrders(scenario);
   await expect(chipAt(page, "buy", BASE - 100)).toHaveAttribute("data-pending", "canceling");
-  await expect(status(page)).toContainText("취소 중 · 매수 69,900원");
+  await expect(status(page)).toContainText("취소 중");
   batch.reply({ body: commandOf("cancel", { targetOrderNo: "0000002" }) });
   await expect(chipAt(page, "buy", BASE - 100)).toHaveCount(0);
   refetch.reply(openOrdersBody([openOrder("0000001", "buy", BASE, 5), openOrder("0000002", "buy", BASE - 100, 3)]));
@@ -194,8 +194,8 @@ test("보내는 중 칩은 끌거나 우클릭으로 취소할 수 없다", asyn
   await dragChip(page, chip, { x: 5, y: 5 }, false);
   await expect(page.getByTestId("order-ghost")).toHaveCount(0);
   await page.mouse.up();
-  await page.getByTestId("price-ladder").locator(".mw-px").first().click({ button: "right" });
-  await expect(page.getByRole("menuitem", { name: "전체 모두 취소" })).toBeEnabled();
+  await page.getByTestId("order-total-buy").click();
+  await expect(page.getByRole("menuitem", { name: "매수 모두 취소" })).toBeEnabled();
   await page.keyboard.press("Escape");
   await expect(chip).toHaveAttribute("data-pending", "sending");
   expect(writesTo(api, "cancel")).toHaveLength(0);

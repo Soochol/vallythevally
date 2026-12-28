@@ -54,7 +54,7 @@ UI 테마와 공통 컴포넌트를 쓰고 고치는 방법을 설명한다. 색
 | 메뉴 | `Menu` 항목의 `shortcut`·`icon`·`disabledReason` | 비활성 사유는 둘째 줄(12px `--text-2`). 최대 폭 320px(작업 영역 팝오버·창 더하기 팔레트는 예외), 긴 이름은 줄인다 |
 | 확인창 | `confirmAction(제목, { action, danger, detail })` | `detail`은 결과 줄 목록. 위험 단추는 `.btn-danger`, 취소는 `.btn`이고 처음 초점을 받는다. 열린 대화상자 위에서는 가림막이 `--scrim-nested`다 |
 | 대화상자 | `DialogFrame`(`size="compact"`·`solid`) · `ui-dialog-head`·`ui-dialog-foot` · `Row`·`Errors` | `compact`는 머리 여백 16px, 제목 17px, 구분선 없음. 설정 항목에는 `Row`, 검증 메시지에는 `Errors` |
-| 겹침 표면 | `.ui-island`·`.ui-toast`·`.ui-tooltip`·`Popover`·`Menu`·`.ui-dialog`는 모두 불투명 | 배경 흐림(`backdrop-filter`)을 쓰지 않는다. 뜨는 면은 `--overlay`다 |
+| 겹침 표면 | `.ui-island`·`.ui-toast`·`.ui-tooltip`·`Popover`·`Menu`·`.ui-dialog`는 모두 불투명 | 배경 흐림(`backdrop-filter`)을 쓰지 않는다. 뜨는 면은 `--overlay`다. 데스크톱 우클릭 메뉴만 둘 다 예외다 |
 
 화면 높이가 줄면 내용 영역 안에서 스크롤하게 한다. 대화상자 하단의 저장과 취소는 내용 밖에 둔다. 페이지 자체의 크기를 늘리거나 필요한 조작을 잘라 숨기지 않는다. 탭은 좌우 화살표, Tab, Escape와 닫은 뒤 포커스 복귀를 확인한다.
 

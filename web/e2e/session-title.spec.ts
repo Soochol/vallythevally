@@ -30,7 +30,7 @@ test("관심종목에서 뺀 활성 종목은 굳은 시세 대신 이름만 제
   await expect.poll(() => page.title()).toBe("삼성전자 +1.59% 70,100");
   const panel = page.getByRole("complementary", { name: "관심종목" });
   await panel.locator('li[data-code="005930"]').click({ button: "right" });
-  await page.getByRole("menuitem", { name: "관심종목에서 빼기" }).click();
+  await page.getByRole("menuitem", { name: "빼기" }).click();
   await expect(panel.locator('li[data-code="005930"]')).toHaveCount(0);
   await pollSaved(() => scenario.live.messages.filter((frame) => frame.type === "watch").at(-1)?.symbols).toEqual(["IDX:001", "IDX:101", "IDX:201"]);
   scenario.live.update("005930", { c: 69_000 });

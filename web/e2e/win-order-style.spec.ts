@@ -125,14 +125,18 @@ test("미체결·보유종목·내 체결 popover는 틀 안에 제목과 곁글
   await expect(frameAside(panel)).toHaveText("오늘 1건");
 });
 
-test("이 가격의 주문·한쪽 주문 전체·모두 취소 메뉴는 틀 안에 제목이 있고 취소는 취소 글자 단추다", async ({ page, scenario }) => {
+test("칩 메뉴는 제목 없이 건마다 한 줄이고 한쪽 주문 전체는 틀 안에 제목이 있다", async ({ page, scenario }) => {
   await openScene(page, scenario);
   await chipAt(page, "buy", 70_000).click({ button: "right" });
   const price = page.getByRole("menu", { name: "주문 목록" });
-  await expect(frameTitle(price)).toHaveText("매수 70,000원");
-  await expect(frameAside(price)).toHaveText("2건 · 12주");
-  await expect(price.locator(".pop-frame-foot")).toContainText("끌면 가격 정정");
-  await expect(price.getByRole("menuitem", { name: "이 가격 모두 취소" })).toHaveAttribute("data-tone", "danger");
+  await expect(frameTitle(price)).toHaveCount(0);
+  await expect(price.locator(".pop-frame-foot")).toHaveCount(0);
+  await expect(price.getByRole("menuitem")).toHaveCount(3);
+  await expect(price.getByRole("separator")).toHaveCount(1);
+  await price.getByRole("menuitem", { name: "7 취소" }).hover();
+  await expect(chipAt(page, "buy", 70_000)).toHaveText("5");
+  await price.getByRole("menuitem", { name: "이 가격 모두 취소" }).hover();
+  await expect(chipAt(page, "buy", 70_000)).toHaveAttribute("data-cancel", "whole");
   await page.keyboard.press("Escape");
   await expect(price).toHaveCount(0);
 
@@ -144,11 +148,6 @@ test("이 가격의 주문·한쪽 주문 전체·모두 취소 메뉴는 틀 �
   await expect(side.getByRole("menuitem", { name: "매수 모두 취소" })).toHaveAttribute("data-tone", "danger");
   await page.keyboard.press("Escape");
   await expect(side).toHaveCount(0);
-
-  await page.getByTestId("price-ladder").locator(".mw-px").first().click({ button: "right" });
-  const all = page.getByRole("menu").last();
-  await expect(frameTitle(all)).toHaveText("미체결 모두 취소");
-  await expect(all.getByRole("menuitem")).toHaveText([/매수 모두 취소/, /매도 모두 취소/, /전체 모두 취소/]);
 });
 
 test("고액 주문 확인은 틀 모양이고 확인 상자는 그대로 있다", async ({ page, scenario }) => {
@@ -346,7 +345,7 @@ test("요약 줄의 보유와 수량 입력 칸은 창 왼쪽에서 같은 간�
   expect(Math.abs(inputX - left - pad)).toBeLessThanOrEqual(0.5);
 });
 
-test("주문 계좌·이 가격의 주문·한쪽 주문 전체·모두 취소 줄은 왼쪽 이름과 오른쪽 값으로 갈린다", async ({ page, scenario }) => {
+test("주문 계좌와 한쪽 주문 전체 줄은 왼쪽 이름과 오른쪽 값으로 갈린다", async ({ page, scenario }) => {
   await openScene(page, scenario, { others: true });
   await page.getByTestId("account-label").click();
   const menu = page.getByTestId("account-menu");
@@ -358,12 +357,6 @@ test("주문 계좌·이 가격의 주문·한쪽 주문 전체·모두 취소 �
   await expect(menu.locator(".pop-frame-foot .od-hint")).toHaveCSS("color", await tokenColor(page, "--text-3"));
   await page.keyboard.press("Escape");
 
-  await chipAt(page, "buy", 70_000).click({ button: "right" });
-  const price = page.getByRole("menu", { name: "주문 목록" });
-  await expect(price.locator(".pop-item-label")).toHaveText(["5주", "7주"]);
-  await expect(price.getByRole("menuitem", { name: "5 취소" })).toBeVisible();
-  await page.keyboard.press("Escape");
-
   await page.getByTestId("order-total-buy").click();
   const side = page.getByRole("menu", { name: "매수 접수 주문" });
   const first = side.locator(".od-list-value").first();
@@ -373,13 +366,6 @@ test("주문 계좌·이 가격의 주문·한쪽 주문 전체·모두 취소 �
   const [valueBox, qtyBox, cancelBox] = await Promise.all([rectsOf(first), rectsOf(qty), rectsOf(side.getByRole("menuitem", { name: "70,000원 · 5 취소" }))]);
   expect(valueBox.right).toBeLessThanOrEqual(qtyBox.left);
   expect(qtyBox.right).toBeLessThanOrEqual(cancelBox.left);
-  await page.keyboard.press("Escape");
-
-  await page.getByTestId("price-ladder").locator(".mw-px").first().click({ button: "right" });
-  const all = page.getByRole("menu").last();
-  await expect(all.locator(".od-list-side")).toHaveText(["매수", "매도"]);
-  await expect(all.locator(".od-list-side[data-side=buy]")).toHaveCSS("color", await tokenColor(page, "--up"));
-  await expect(all.locator(".od-list-side[data-side=sell]")).toHaveCSS("color", await tokenColor(page, "--down"));
 });
 
 test("고액 주문 확인은 바탕 상자 없이 줄이 나뉘고 방향은 글자색이며 수량은 주로 끝난다", async ({ page, scenario }) => {
