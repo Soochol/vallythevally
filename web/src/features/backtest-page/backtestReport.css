@@ -688,6 +688,34 @@ li[data-tone="bad"] .bt-trust-mark {
   align-items: flex-start;
 }
 
+.bt-new-screens > ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
+  gap: var(--s2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bt-new-screens p {
+  margin: 0;
+}
+
+.bt-refusal {
+  margin: 0;
+  padding: 0;
+  color: var(--danger);
+  font-size: var(--fs-s);
+  list-style: none;
+  word-break: keep-all;
+}
+
+.bt-refusal ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
 .bt-mine {
   display: flex;
   flex-direction: column;

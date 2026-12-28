@@ -1,5 +1,6 @@
 import { type ReactNode, useMemo, useState } from "react";
 import type { BacktestTradeColumns } from "../../../api/generated/BacktestTradeColumns";
+import type { LeftOutCondition } from "../../../api/generated/LeftOutCondition";
 import type { ScriptAnalysis } from "../../../wasm/script/script";
 import { appendStatement, locate, periodIn, setLiteral, setParamValue, type Located, type LocatedParam } from "../codeText";
 import { BuyConditions } from "./BuyConditions";
@@ -25,7 +26,16 @@ interface Props {
   columns: BacktestTradeColumns | null;
   stale: boolean;
   onOpenCode: CodeReader["onOpenCode"];
+  imported?: ImportedNotes;
 }
+
+export interface ImportedNotes {
+  leftOut: readonly LeftOutCondition[];
+  source: ReactNode;
+  sell: ReactNode;
+}
+
+const NOTHING_LEFT_OUT: readonly LeftOutCondition[] = [];
 
 const nameOfParam = (param: LocatedParam) => param.label ?? param.name ?? `param ${param.id + 1}`;
 
@@ -43,7 +53,7 @@ function boardOf(located: Located, analysis: Extract<ScriptAnalysis, { ok: true 
   return ruleBoard(located.source, analysis.summary, located, barUnitOf(periodIn(located) ?? "1D", minute), minute, initials);
 }
 
-export function RuleSentenceView({ analysis, located, startedFrom, current, waiting, analyze, onTune, onRestructure, outcome, columns, stale, onOpenCode }: Props) {
+export function RuleSentenceView({ analysis, located, startedFrom, current, waiting, analyze, onTune, onRestructure, outcome, columns, stale, onOpenCode, imported }: Props) {
   const fresh = located !== null && current;
   const initialLiterals = useMemo(() => {
     const started = startedFrom && analyze?.(startedFrom.source);
@@ -160,9 +170,10 @@ export function RuleSentenceView({ analysis, located, startedFrom, current, wait
     <>
       <div className="bt-buy-side">
         {!current && <p className="bt-stale-tag">고치기 전 전략</p>}
-        <BuyConditions buy={board.buy} render={render} reader={reader} removable={(next) => live && removable.has(next)} onRemove={remove} extra={extra} />
+        <BuyConditions buy={board.buy} render={render} reader={reader} removable={(next) => live && removable.has(next)} onRemove={remove} extra={extra} leftOut={imported?.leftOut ?? NOTHING_LEFT_OUT} source={imported?.source} />
       </div>
       <ExitPicture
+        note={imported?.sell}
         exits={board.exits}
         sells={board.sells}
         kept={board.kept}

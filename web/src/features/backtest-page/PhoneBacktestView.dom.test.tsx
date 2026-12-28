@@ -258,7 +258,7 @@ beforeEach(() => {
   fetchBacktestCandidatesMock.mockReset();
   fetchStrategiesMock.mockReset();
   saveStrategyMock.mockReset();
-  writeDraft(SAMPLE_SOURCE);
+  writeDraft({ source: SAMPLE_SOURCE });
   writeAutoRun(true);
 
   const sampleMetrics = makeResult(0.32).metrics;
@@ -456,5 +456,5 @@ test("전략 시트를 연 채 돌아오면 다른 탭이 고친 목록이 한 �
   returnToTab();
   expect(await within(sheet).findByText("눌림")).toBeTruthy();
   expect(fetchStrategiesMock).toHaveBeenCalledTimes(2);
-  expect(readDraft()).toBe(SAMPLE_SOURCE);
+  expect(readDraft().source).toBe(SAMPLE_SOURCE);
 });

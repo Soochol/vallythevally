@@ -1,14 +1,18 @@
 import { WindowHeadOr } from "../workspace/windowHeadSlot";
 import { type KeyboardEvent, type ReactNode, type Ref, type RefObject, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useNavigate } from "react-router";
 import type { WindowId } from "../../layout/kinds";
 import { isTypingTarget } from "../../lib/typingTarget";
 import { Popover } from "../../ui/Popover";
 import { PopoverFrame } from "../overlay/PopoverFrame";
 import { SCREENER_QUICK_PRESETS, type ScreenerQuickPreset } from "../../lib/screener";
 import type { MenuItem } from "../menu/Menu";
-import { ChevronIcon, CloseIcon, PenIcon, Icon, DRAWING_ICONS, PlusIcon, CopyIcon } from "../../ui/icons";
+import { BacktestIcon, ChevronIcon, CloseIcon, PenIcon, Icon, DRAWING_ICONS, PlusIcon, CopyIcon } from "../../ui/icons";
 import { ScreenerMenu } from "./ScreenerMenu";
+import { useOpenInBacktest } from "../backtest-page/fromScreen/incoming";
+import { pathOfPage } from "../page-rail/pages";
+import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { DeferredSentenceFields } from "./DeferredSentenceFields";
 import { checkPastDraft } from "./pastEligibility";
 import { hasCustomConditions, screenHold } from "../../lib/customCondition";
@@ -54,6 +58,12 @@ export function SentenceEditor({ windowId, screenEditing, chosen, entries, block
   const { draft, runnable: checked, saving: busy, canSave, nameError, alerts, flagged } = chosen;
   const { shelf } = useCustomContext(entries.some((entry) => hasCustomConditions(entry.source)) ? "used" : "none");
   const code = useConditionCode(windowId ?? null, chosen.source.id);
+  const navigate = useNavigate();
+  const desktop = useMediaQuery(DESKTOP_QUERY);
+  const backtest = useOpenInBacktest(() => navigate(pathOfPage("backtest")));
+  const unsaved = chosen.dirty || !chosen.stored;
+  const backtestItem: MenuItem = { kind: "action", label: "백테스트로 열기", icon: <BacktestIcon size={14} />, disabled: unsaved || backtest.pending, disabledReason: unsaved ? "저장한 뒤 열 수 있습니다" : undefined, onSelect: () => void backtest.open(chosen.source) };
+  const refusal = backtest.refusal?.screenId === chosen.source.id ? backtest.refusal : null;
   const choose = (id: string) => { dropPendingOpen(); screenEditing.choose(id); };
   const change = (update: (draft: ScreenDraft) => ScreenDraft) => screenEditing.edit(update);
   const create = (copy = false) => { dropPendingOpen(); screenEditing.create(copy); onEditingChange(true); };
@@ -74,6 +84,7 @@ export function SentenceEditor({ windowId, screenEditing, chosen, entries, block
     { kind: "action", label: "새 조건식", icon: <PlusIcon />, onSelect: () => create() },
     { kind: "separator" },
     { kind: "heading", label: chosen.title },
+    ...(desktop ? [backtestItem] : []),
     ...screenItems,
     ...panelItems,
   ];
@@ -98,6 +109,13 @@ export function SentenceEditor({ windowId, screenEditing, chosen, entries, block
         </form>
       </PopoverFrame>
     </Popover>}
+    {refusal && <div role="alert" className="flex items-start gap-2 px-3 pb-2 text-xs text-danger">
+      <div className="min-w-0 flex-1">
+        <p>백테스트로 열 수 없습니다</p>
+        <ul>{refusal.reasons.map((reason, at) => <li key={at}>{reason}</li>)}</ul>
+      </div>
+      <button type="button" className="icon-btn flex-none" aria-label="백테스트 안내 닫기" onClick={backtest.dismiss}><CloseIcon /></button>
+    </div>}
     {!pastMode && blocked && blockedHint && <p className="px-3 pb-2 text-xs text-warning">{BLOCKED_HINT}</p>}
     {!editing && nameError && <p role="alert" className="px-3 pb-2 text-xs text-danger">{nameError}</p>}
     {invalid && !alerts.includes(FIX_INVALID) && <p className="px-3 pb-2 text-xs text-warning">{FIX_INVALID}</p>}

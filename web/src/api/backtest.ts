@@ -1,4 +1,5 @@
 import type { BacktestCandidates } from "./generated/BacktestCandidates";
+import type { BacktestFromScreen } from "./generated/BacktestFromScreen";
 import type { BacktestRequest } from "./generated/BacktestRequest";
 import type { BacktestResponse } from "./generated/BacktestResponse";
 import type { BacktestTrace } from "./generated/BacktestTrace";
@@ -6,6 +7,7 @@ import type { BacktestTraceRequest } from "./generated/BacktestTraceRequest";
 import type { BacktestTiming } from "./generated/BacktestTiming";
 import type { BacktestVerdict } from "./generated/BacktestVerdict";
 import type { BacktestVi } from "./generated/BacktestVi";
+import type { Screen } from "./generated/Screen";
 import type { SweepEvent } from "./generated/SweepEvent";
 import type { SweepRequest } from "./generated/SweepRequest";
 import { ApiRequestError, getJson, postStream, sendJson } from "./http";
@@ -30,6 +32,9 @@ export const fetchBacktestVerdict = (request: BacktestRequest, signal: AbortSign
 
 export const fetchBacktestCandidates = (request: BacktestRequest, signal: AbortSignal): Promise<BacktestCandidates> =>
   retryOnceWhenCancelled(() => sendJson<BacktestCandidates>("POST", "/api/backtest/candidates", JSON.stringify(request), { signal }), signal);
+
+export const fetchBacktestFromScreen = (screen: Screen, signal?: AbortSignal): Promise<BacktestFromScreen> =>
+  sendJson<BacktestFromScreen>("POST", "/api/backtest/from-screen", JSON.stringify(screen), { signal });
 
 export const fetchBacktestTrace = (request: BacktestTraceRequest, signal: AbortSignal): Promise<BacktestTrace> =>
   sendJson<BacktestTrace>("POST", "/api/backtest/trace", JSON.stringify(request), { signal });

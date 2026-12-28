@@ -2,6 +2,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
+import { MemoryRouter } from "react-router";
 import type { MarketSourceStatus } from "../../api/generated/MarketSourceStatus";
 import type { Screen } from "../../api/generated/Screen";
 import type { ScreenerStatus } from "../../api/generated/ScreenerStatus";
@@ -75,7 +76,9 @@ function mountPanel() {
   render(
     <QueryClientProvider client={client}>
       <ScreenerUpdatingMark />
-      <ScreenerPanel id={null} />
+      <MemoryRouter>
+        <ScreenerPanel id={null} />
+      </MemoryRouter>
     </QueryClientProvider>,
   );
   return client;
@@ -105,7 +108,7 @@ test("사본 모드에서 자료가 정상이면 상태 줄이 없고 이름 메
 
   fireEvent.click(screen.getByRole("button", { name: "조건식 고르기" }));
   const chooser = await screen.findByRole("menu", { name: "조건식 고르기" });
-  expect([...chooser.querySelectorAll("[data-menu-label]")].map((label) => label.textContent)).toEqual(["60일 신고가", "새 조건식", "이름 바꾸기", "복제", "지우기"]);
+  expect([...chooser.querySelectorAll("[data-menu-label]")].map((label) => label.textContent)).toEqual(["60일 신고가", "새 조건식", "백테스트로 열기", "이름 바꾸기", "복제", "지우기"]);
   expect(updateCalls).toEqual([]);
   client.clear();
 });

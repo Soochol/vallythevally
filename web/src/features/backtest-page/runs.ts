@@ -1,4 +1,5 @@
 import type { BacktestResult } from "../../api/generated/BacktestResult";
+import type { StrategyOrigin } from "../../api/generated/StrategyOrigin";
 import type { Located } from "./codeText";
 import { nameOf } from "./drawer";
 
@@ -25,6 +26,7 @@ export interface ExperimentRun {
   name: string;
   fingerprint: string;
   source: string;
+  origin?: StrategyOrigin;
   params: RunParamValue[];
   generation: number;
   firstDay: string | null;
@@ -93,6 +95,7 @@ export function buildRun(input: {
   seq: number;
   strategyKey: string;
   source: string;
+  origin?: StrategyOrigin;
   located: Located | null;
   result: BacktestResult;
   verdict: VerdictLight;
@@ -107,6 +110,7 @@ export function buildRun(input: {
     name: nameOf(input.source),
     fingerprint: codeFingerprint(input.source),
     source: input.source,
+    ...(input.origin && { origin: input.origin }),
     params: extractRunParams(input.located, result),
     generation: result.generation,
     firstDay: result.firstDay,

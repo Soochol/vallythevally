@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import type { BacktestDiagnostic } from "../../api/generated/BacktestDiagnostic";
+import type { StrategyOrigin } from "../../api/generated/StrategyOrigin";
 import type { BacktestResult } from "../../api/generated/BacktestResult";
 import { ChevronIcon, MoreIcon } from "../../ui/icons";
 import type { ScriptAnalysis } from "../../wasm/script/script";
@@ -56,6 +57,7 @@ export type PhoneBacktestSheet =
 export interface PhoneBacktestViewProps {
   readonly activeName: string;
   readonly source: string;
+  readonly origin?: StrategyOrigin;
   readonly phase: RunPhase;
   readonly result: BacktestResult | null;
   readonly resultSource: string | null;
@@ -75,7 +77,7 @@ export interface PhoneBacktestViewProps {
   readonly canUndo: boolean;
   readonly candidatesState: CandidatesState;
   readonly onFocus: (focus: Focus) => void;
-  readonly onPickSource: (source: string, kind: SpeechMode | "open") => void;
+  readonly onPickSource: (source: string, kind: SpeechMode | "open", origin?: StrategyOrigin) => void;
   readonly onUndo: () => void;
   readonly onApplyEdit: (located: Located) => void;
   readonly onApplyParamsAndRun: (located: Located) => void;
@@ -89,6 +91,7 @@ export interface PhoneBacktestViewProps {
 export interface PhoneBacktestScreenProps {
   readonly activeName: string;
   readonly source: string;
+  readonly origin?: StrategyOrigin;
   readonly analysis: ScriptAnalysis | null;
   readonly run: {
     readonly phase: RunPhase;
@@ -110,7 +113,7 @@ export interface PhoneBacktestScreenProps {
   readonly canUndo: boolean;
   readonly candidatesState: CandidatesState;
   readonly onFocus: (focus: Focus) => void;
-  readonly onPickSource: (source: string, kind: SpeechMode | "open") => void;
+  readonly onPickSource: (source: string, kind: SpeechMode | "open", origin?: StrategyOrigin) => void;
   readonly onUndo: () => void;
   readonly onEdit: (located: Located) => void;
   readonly onTune: (located: Located) => void;
@@ -172,6 +175,7 @@ function paramStep(param: LocatedParam): number {
 export function PhoneBacktestView({
   activeName,
   source,
+  origin,
   phase,
   result,
   resultSource,
@@ -560,6 +564,7 @@ export function PhoneBacktestView({
       <PhoneBacktestMoreSheet
         open={sheet?.kind === "more"}
         source={previewSource}
+        origin={origin}
         located={activeLocated}
         current={current}
         result={result}
