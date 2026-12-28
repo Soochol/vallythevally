@@ -25,6 +25,8 @@ import {
 } from "../../lib/screener";
 import { isTypingTarget } from "../../lib/typingTarget";
 import { activeListWindow, registerListWindow, touchWindow } from "../../stores/activeWindow";
+import { useConditionLink } from "../../stores/conditionLink";
+import { useCodeStage } from "../../stores/customIndicatorStage";
 import { useLayoutStore, watchedSymbol } from "../../stores/layout";
 import {
   type PastRun,
@@ -106,6 +108,14 @@ const createInDialog = (screenEditing: ScreenEditing, window: WindowId | null) =
 function useWatchedSymbol(sender: WindowId | null): SymbolCode | null {
   const activeCell = useSelectionStore((s) => s.activeCell);
   return useLayoutStore((s) => watchedSymbol(s.layout, sender, activeCell, s.groupSymbols));
+}
+
+function useEditorDock(id: WindowId | null) {
+  const beside = useCodeStage((s) => id !== null && s.windowId === id);
+  const [docked, setDocked] = useState(false);
+  useEffect(() => setDocked(beside), [beside]);
+  const [slot, setSlot] = useState<HTMLDivElement | null>(null);
+  return { beside, docked, slot, setSlot };
 }
 
 function useMenuToggle() {
@@ -230,6 +240,16 @@ export function ScreenerPanel({
   }, [screenId, windowKey, setPastSelected, cancelAutoRerun]);
   const [editing, setEditing] = useState(false);
   const dialogOpen = useSelectionStore((s) => s.dialog?.kind === "screen");
+  const dock = useEditorDock(id);
+  useEffect(() => {
+    if (dock.beside) setEditing(true);
+  }, [dock.beside]);
+  useEffect(() => useConditionLink.subscribe(({ shelved }, previous) => {
+    if (shelved !== previous.shelved && shelved?.window === id && shelved.screen === screenId) setEditing(true);
+  }), [id, screenId]);
+  const linkedLine = useConditionLink((s) => s.link?.window === id && s.link.line !== null);
+  const openedLineBeside = dock.beside && linkedLine;
+  const searchOwed = useConditionLink((s) => id !== null && s.owedSearch?.window === id && s.owedSearch.screen === screenId);
   useEffect(() => {
     if (editing || isDirty) cancelAutoRerun();
   }, [editing, isDirty, cancelAutoRerun]);
@@ -408,7 +428,7 @@ export function ScreenerPanel({
         </>
       );
   const draftOpen = editing || dialogOpen || Boolean(surface?.editingDraft);
-  const autoRunKey = !isPast && !held && chosen && chosen.runnable.ok && !chosen.saving && !runBlocked && !(draftOpen && isDirty) ? `${screenKey(chosen.screen)}\n${stamp}` : null;
+  const autoRunKey = !isPast && !held && chosen && chosen.runnable.ok && !chosen.saving && !runBlocked && !(draftOpen && isDirty && !openedLineBeside && !searchOwed) ? `${screenKey(chosen.screen)}\n${stamp}` : null;
   const autoRun = useRef(startLive);
   autoRun.current = startLive;
   useNewDataRerun({
@@ -422,9 +442,15 @@ export function ScreenerPanel({
   const chosenScreen = useRef(screen);
   chosenScreen.current = screen;
   useEffect(() => {
-    if (isPast || autoRunKey === null || chosenScreen.current === null || follows(chosenScreen.current)) return;
-    autoRun.current();
-  }, [isPast, autoRunKey, follows]);
+    if (isPast || autoRunKey === null || chosenScreen.current === null) return;
+    if (!follows(chosenScreen.current) && !autoRun.current()) return;
+    if (searchOwed) useConditionLink.setState({ owedSearch: null });
+  }, [isPast, autoRunKey, follows, searchOwed]);
+  useEffect(() => {
+    if (!searchOwed || !isPast || held || !chosen || chosen.saving || !chosen.runnable.ok) return;
+    useConditionLink.setState({ owedSearch: null });
+    runPast();
+  }, [searchOwed, isPast, held, chosen, runPast]);
   const createInPanel = () => {
     screenEditing.create();
     setEditing(true);
@@ -541,7 +567,7 @@ export function ScreenerPanel({
           {!(chosen && desktop) && id !== null && <WindowHeadSlot windowId={id} slot="title"><span className="window-title">조건검색</span></WindowHeadSlot>}
           {!isPast && band && <UpdateBand status={status} />}
           {chosen && desktop ? (
-            <SentenceEditor windowId={id} screenEditing={screenEditing} chosen={chosen} entries={view.entries} blocked={runBlocked} blockedHint={notice === null} pastMode={isPast} belowHead={periodBar} panelItems={panelItems} summary={summary} tools={tools} editing={editing} onEditingChange={setEditing} onRun={runNow} />
+            <SentenceEditor windowId={id} screenEditing={screenEditing} chosen={chosen} entries={view.entries} blocked={runBlocked} blockedHint={notice === null} pastMode={isPast} belowHead={periodBar} panelItems={panelItems} summary={summary} tools={tools} editing={editing} onEditingChange={setEditing} dock={dock.docked ? dock.slot : undefined} onRun={runNow} />
           ) : chosen ? (
             <ScreenHeader windowId={id} screenEditing={screenEditing} chosen={chosen} entries={view.entries} block={isPast ? null : block} belowHead={periodBar} panelItems={panelItems} summary={summary} tools={tools} />
           ) : desktop && id !== null ? (
@@ -604,6 +630,7 @@ export function ScreenerPanel({
             </div>
           )}
         </div>
+        {dock.docked && <div ref={dock.setSlot} className="sentence-editor-dock" />}
       </div>
     </aside>
   );

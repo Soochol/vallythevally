@@ -66,9 +66,9 @@ watchChartSettings();
 const ScreenDialog = lazyDialog("screen", () => import("./features/screen-dialog/ScreenDialog").then((module) => module.ScreenDialog));
 const SearchDialog = lazyDialog("search", () => import("./features/search/SearchDialog").then((module) => module.SearchDialog));
 const PhoneShell = lazy(() => import("./features/phone-shell/PhoneShell").then((module) => ({ default: module.PhoneShell })));
-setIndicatorCodeOpener((indicatorId, reveal) => {
+setIndicatorCodeOpener((request) => {
   loadScreenPart(() => import("./features/code-panel/requestCode")).then(async (module) => {
-    if (await module.requestCode({ from: "screener", indicatorId, reveal })) useSelectionStore.getState().closeDialog();
+    if (await module.requestCode({ from: "screener", ...request })) useSelectionStore.getState().closeDialog();
   }, () => undefined);
 });
 const LazyCodeDock = lazy(() => loadScreenPart(() => import("./features/code-panel/CodeDock")).then((module) => ({ default: module.CodeDock })));

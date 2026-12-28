@@ -3,12 +3,13 @@ import type { WindowId } from "../layout/kinds";
 import type { StrategyCaret } from "../lib/strategyCodeHost";
 import type { ScriptSpan } from "../wasm/script/script.js";
 import { useLayoutStore } from "./layout";
+import { type ConditionLink, linkCondition } from "./conditionLink";
 import { useSelectionStore } from "./selection";
 
 export type IndicatorCodeTarget =
   | { kind: "builtin"; configId: string; chart: WindowId; beside: WindowId; draft?: string }
   | { kind: "mine"; indicatorId: string; configId: string | null; chart: WindowId | null; beside: WindowId; reveal?: ScriptSpan }
-  | { kind: "new"; chart: WindowId | null; beside: WindowId };
+  | { kind: "new"; chart: WindowId | null; beside: WindowId; indicatorId?: string };
 
 export type StrategyCodeTarget = { kind: "strategy"; caret?: StrategyCaret };
 
@@ -37,18 +38,20 @@ function forgetReopenMarker(): void {
 export const useCodePanel = create<{
   target: CodeTarget | null;
   resume: boolean;
-  openCode(target: CodeTarget): void;
+  openCode(target: CodeTarget, link?: ConditionLink): void;
   close(): void;
 }>()((set, get) => ({
   target: null,
   resume: hasReopenMarker(),
-  openCode: (target) => {
+  openCode: (target, link) => {
     useSelectionStore.getState().closeChartPop();
     useSelectionStore.getState().closeIndicatorWindow();
+    linkCondition(link ?? null);
     set(target.kind === "strategy" ? { target } : { target, resume: false });
   },
   close: () => {
     if (get().target?.kind !== "strategy") forgetReopenMarker();
+    linkCondition(null);
     set({ target: null });
   },
 }));

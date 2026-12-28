@@ -73,6 +73,7 @@ export interface ScreenEditing {
 export interface ScreenEditingHub extends ScreenEditing {
   over(slot: ChosenSlot): ScreenEditing;
   drafts(): readonly ConditionDraft[];
+  lines(): readonly ConditionDraft[];
   rewrite(screen: (screen: Screen) => Screen, line: (line: ConditionDraft) => ConditionDraft): void;
   rebase(from: Revision, saved: Screens): void;
 }
@@ -315,6 +316,10 @@ export function createScreenEditing({ screens, runner, indicators }: { screens: 
     ...over(ownSlot),
     over,
     drafts: () => Object.values(state.edits).filter(isDirty).flatMap((edit) => edit.form.conditions),
+    lines: () => {
+      const { list, edits } = state;
+      return list ? sources(list, edits).flatMap((source) => current(list, source, edits).form.conditions) : [];
+    },
     rewrite: (screen, line) => {
       const rewritten = (draft: ScreenDraft): ScreenDraft => {
         const conditions = draft.conditions.map(line);

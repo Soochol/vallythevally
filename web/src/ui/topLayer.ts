@@ -41,10 +41,12 @@ const trackPressedLayer = (event: MouseEvent) => {
 export function hasBlockingLayer(): boolean {
   return layers.some((layer) => layer.options.blockChartKeys !== false);
 }
+export const SCREEN_EDITOR = "[data-screen-editor]";
 export function ownsChartKeyboard(event: Pick<KeyboardEvent, "key" | "target">): boolean {
   return hasBlockingLayer()
     || (event.key === "Escape" && (layers.length > 0 || (event.target instanceof Element && event.target.closest("[data-chart-escape-owner]") !== null)))
-    || (event.target instanceof Element && event.target.closest("[popover]:popover-open") !== null);
+    || (event.target instanceof Element && event.target.closest("[popover]:popover-open") !== null)
+    || (event.key !== "Escape" && event.target instanceof Element && event.target.closest(SCREEN_EDITOR) !== null);
 }
 export function ownsWorkspaceTab(target: EventTarget | null): boolean {
   return layers.some((layer) => layer.options.blockChartKeys !== false || (target instanceof Node && layer.panel.contains(target)));

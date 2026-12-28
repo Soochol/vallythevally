@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, expectTypeOf, it, vi } from "vitest";
 import type { WindowId } from "../layout/kinds";
 import { REOPEN_CODE_KEY, useCodePanel, type CodeTarget } from "./codePanel";
+import { useConditionLink } from "./conditionLink";
 import { chartWindows, DEFAULT_LAYOUT, useLayoutStore } from "./layout";
 
 const layout = () => structuredClone(DEFAULT_LAYOUT);
@@ -66,6 +67,27 @@ it("전략 코드 판을 여닫아도 로그인 뒤에 다시 열 지표 코드�
   useCodePanel.getState().close();
   expect(useCodePanel.getState().resume).toBe(false);
   expect(session.has(REOPEN_CODE_KEY)).toBe(false);
+});
+
+it("조건 줄과의 잇기는 판을 닫거나 다른 코드를 열면 끊긴다", () => {
+  const link = { window: CELL, screen: "a", indicatorId: "mine-1", line: null, created: true };
+  const target: CodeTarget = { kind: "new", chart: null, beside: CELL };
+  useCodePanel.getState().openCode(target, link);
+  expect(useConditionLink.getState().link).toEqual(link);
+  open();
+  expect(useConditionLink.getState().link).toBeNull();
+  useCodePanel.getState().openCode(target, link);
+  useCodePanel.getState().close();
+  expect(useConditionLink.getState().link).toBeNull();
+});
+
+it("남겨 둔 코드를 다시 열면 그 알림을 치운다", () => {
+  const link = { window: CELL, screen: "a", indicatorId: "mine-1", line: null, created: true };
+  useConditionLink.setState({ shelved: link });
+  open();
+  expect(useConditionLink.getState().shelved).toEqual(link);
+  useCodePanel.getState().openCode({ kind: "new", chart: null, beside: CELL }, link);
+  expect(useConditionLink.getState().shelved).toBeNull();
 });
 
 it("기본 지표는 그릴 차트 없이 열 수 없다", () => {

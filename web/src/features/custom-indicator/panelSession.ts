@@ -82,7 +82,7 @@ function prepare(target: IndicatorCodeTarget, compiled: (source: string) => Comp
   }
   if (entries.length >= MAX_CUSTOM_INDICATORS) return { refused: "full" };
   if (target.kind === "new") {
-    return { state: openFresh({ id: crypto.randomUUID(), name: freshName(NEW_INDICATOR_NAME, takenNames()), look: { place: null, plots: [] } }), ...none };
+    return { state: openFresh({ id: target.indicatorId ?? crypto.randomUUID(), name: freshName(NEW_INDICATOR_NAME, takenNames()), look: { place: null, plots: [] } }), ...none };
   }
   const cell = cellOf(target.chart);
   if (!cell) return { refused: "gone" };
@@ -114,7 +114,8 @@ export function openPanelSession(target: IndicatorCodeTarget, analyze: Analyze, 
   let beforeCopy: { readonly settings: ChartSettings; readonly replaced: readonly string[] } | null = null;
   let copyProfile: PeriodProfile | null = null;
   let newProfile: PeriodProfile | null = null;
-  const joinsWhenDrawn = target.kind === "new" || (target.kind === "mine" && target.configId === null && prepared.state.compiled.labels.length === 0);
+  const openedOnItsChart = target.chart === target.beside;
+  const joinsWhenDrawn = openedOnItsChart && (target.kind === "new" || (target.kind === "mine" && target.configId === null && prepared.state.compiled.labels.length === 0));
   let preview: Preview | null = null;
   let saves = 0;
   let listed = target.kind === "mine";

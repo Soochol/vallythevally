@@ -27,6 +27,6 @@ export async function requestCode(request: CodeRequest): Promise<CodeTarget | nu
     return null;
   }
   putBackOnChart(request, resolved);
-  useCodePanel.getState().openCode(resolved);
+  useCodePanel.getState().openCode(resolved, request.from === "screener" ? request.link : undefined);
   return resolved;
 }
