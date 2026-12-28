@@ -529,18 +529,22 @@ for (const scene of SCENES) {
     }
 
     for (const theme of style.panels ? THEMES : []) {
-      run(`${theme.name}: 차트 설정 패널 ${style.panels!.length}가지가 다른 popover와 같은 바탕 면과 왼쪽 여백을 쓰고 화면 안에 있다`, async ({ page, scenario }) => {
+      run(`${theme.name}: 차트 설정 패널 ${style.panels!.length}가지가 맡은 틀의 바탕 면과 왼쪽 여백을 쓰고 화면 안에 있다`, async ({ page, scenario }) => {
         const frame = await openScene(page, scenario, scene, theme.key, scene.size);
         const overlay = await overlayColor(page);
+        const dropBackground = await tokenColor(page, "--menu-drop-bg");
         for (const entry of style.panels!) {
           await test.step(entry.name, async () => {
             await openPopover(page, frame, { ...entry, capture: CHART_SETTINGS_PANEL });
-            const sample = await samplePanel(page.locator(CHART_SETTINGS_PANEL).first());
-            expect.soft(sample.background, `${entry.name}: 바탕 면`).toBe(overlay);
+            const panel = page.locator(CHART_SETTINGS_PANEL).first();
+            const drop = (await panel.getAttribute("data-drop")) !== null;
+            expect.soft(drop, `${entry.name}: 물방울 판`).toBe(entry.name !== "이동평균 설정");
+            const sample = await samplePanel(panel);
+            expect.soft(sample.background, `${entry.name}: 바탕 면`).toBe(drop ? dropBackground : overlay);
             expect.soft(sample.inTopLayer, `${entry.name}: popover다`).toBe(true);
             expect.soft(sample.insideViewport, `${entry.name}: 화면 안에 있다`).toBe(true);
             expect.soft(sample.leftPads.length, `${entry.name}: 글자가 있다`).toBeGreaterThan(0);
-            expect.soft(Math.min(...sample.leftPads), `${entry.name}: 왼쪽 여백 ${sample.leftPads.join(", ")}`).toBeCloseTo(WIDE_PAD_X, 0);
+            expect.soft(Math.min(...sample.leftPads), `${entry.name}: 왼쪽 여백 ${sample.leftPads.join(", ")}`).toBeCloseTo(drop ? CONTEXT_HEAD_PAD_X : WIDE_PAD_X, 0);
             await page.keyboard.press("Escape");
             await page.keyboard.press("Escape");
             await expect(page.locator(CHART_SETTINGS_PANEL)).toHaveCount(0);
