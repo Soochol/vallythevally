@@ -1,7 +1,7 @@
 import { tokenize } from "../../custom-indicator/code/lexer";
 import { callSpans, nameUses, type Range } from "../codeText";
 import { compositeOf } from "./composites";
-import { expand, NoPhrase, type Definition, type Scope } from "./phrase";
+import { expand, formingOf, NoPhrase, type Definition, type Scope } from "./phrase";
 import { outerOf, parseStrategy, type Expr, type Span, type Statement } from "./strategyParse";
 
 export interface Binding {
@@ -130,6 +130,12 @@ export function ownedSpans(source: string, root: Expr, frame: Frame): Span[] {
   };
   visit(spans[0]!, frame.env);
   return spans;
+}
+
+export function formingBodySpans(source: string, program: Program, { expr }: Pick<Condition, "expr">): Span[] {
+  const inner = formingOf(expr)?.inner;
+  if (inner?.kind !== "call" || nameUses(source, inner.name) !== 2) return [];
+  return (program.definitions.get(inner.name)?.body ?? []).flatMap((statement) => (statement.kind === "assign" || statement.kind === "return" ? [outerOf(statement.value)] : []));
 }
 
 export const isOwned = (spans: Span[], expr: Expr) => expr.end > expr.start && spans.some((span) => span.start <= expr.start && expr.end <= span.end);
