@@ -1144,8 +1144,9 @@ for (const count of [5, 12, 40]) {
     const hits = page.getByTestId("journal-filtered-results");
     await expect(hits.locator(".jrn-hit-trades button")).toHaveCount(Math.min(count, 12));
     expect(await hits.locator(".jrn-hit-trades").evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(0);
-    const showList = await hits.getByRole("button", { name: "목록에서 보기" }).boundingBox();
-    const clear = await hits.getByRole("button", { name: "조건 지우기" }).boundingBox();
+    const actions = hits.getByRole("button", { name: /^(목록에서 보기|조건 지우기)$/ });
+    await expect(actions).toHaveText(["목록에서 보기", "조건 지우기"]);
+    const [showList, clear] = await actions.evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().toJSON() as DOMRect));
     expect(clear!.y).toBe(showList!.y);
   });
 }
