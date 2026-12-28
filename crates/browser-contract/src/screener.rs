@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::ops::Range;
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -451,6 +452,23 @@ pub struct Screen {
     #[serde(default, skip_serializing_if = "MinuteBarMode::is_default")]
     #[ts(as = "Option<MinuteBarMode>", optional)]
     pub minute_bars: MinuteBarMode,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<u32>>", optional)]
+    pub or_with_previous: Vec<u32>,
+}
+
+impl Screen {
+    pub fn clauses(&self) -> Vec<Range<usize>> {
+        let mut clauses: Vec<Range<usize>> = Vec::new();
+        for at in 0..self.conditions.len() {
+            let joined = self.or_with_previous.iter().any(|&joined| joined as usize == at);
+            match clauses.last_mut() {
+                Some(clause) if joined => clause.end = at + 1,
+                _ => clauses.push(at..at + 1),
+            }
+        }
+        clauses
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -555,6 +573,9 @@ pub struct ScreenerRow {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(as = "Option<Vec<ScreenerSignal>>", optional)]
     pub signals: Vec<ScreenerSignal>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<u32>>", optional)]
+    pub matched_conditions: Vec<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -721,6 +742,9 @@ pub struct ScreenerHistoryRow {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(as = "Option<Vec<ScreenerSignal>>", optional)]
     pub signals: Vec<ScreenerSignal>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<u32>>", optional)]
+    pub matched_conditions: Vec<u32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]

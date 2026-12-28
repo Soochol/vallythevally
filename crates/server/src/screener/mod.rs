@@ -1977,7 +1977,7 @@ mod refetch_message_tests {
         let wrote = screener.store.require_refetch(&[RefetchRequest { code, observed_day: Some(today), base_centi: Some(5_000) }], Some(generation)).unwrap();
         assert!(wrote);
 
-        let screen = parse_screen(&Screen { id: "S1".into(), name: "전체".into(), markets: vec![], exclude: vec![], conditions: vec![], minute_bars: api::MinuteBarMode::default() }).unwrap();
+        let screen = parse_screen(&Screen { id: "S1".into(), name: "전체".into(), markets: vec![], exclude: vec![], conditions: vec![], minute_bars: api::MinuteBarMode::default(), or_with_previous: vec![] }).unwrap();
         let batch = Arc::new(SummaryBatch {
             id: CollectionId::next(),
             basis,
@@ -2048,6 +2048,7 @@ mod refetch_message_tests {
                 exclude: vec![],
                 conditions: vec![],
                 minute_bars: api::MinuteBarMode::default(),
+                or_with_previous: vec![],
             },
             from: api::KstDate(d),
             to: api::KstDate(d),

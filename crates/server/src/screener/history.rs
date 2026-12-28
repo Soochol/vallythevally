@@ -609,6 +609,7 @@ fn eval_stock(
                 change_rate: rate,
                 traded_million_won,
                 signals,
+                matched_conditions: Vec::new(),
             });
             emitted_for_stock = true;
         }

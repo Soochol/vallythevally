@@ -3,4 +3,4 @@ import type { KstDate } from "./KstDate";
 import type { ScreenerSignal } from "./ScreenerSignal";
 import type { SymbolCode } from "./SymbolCode";
 
-export type ScreenerHistoryRow = { symbol: SymbolCode, name: string, day: KstDate, close: number, changeRate: number | null, tradedMillionWon?: number, signals?: Array<ScreenerSignal>, };
+export type ScreenerHistoryRow = { symbol: SymbolCode, name: string, day: KstDate, close: number, changeRate: number | null, tradedMillionWon?: number, signals?: Array<ScreenerSignal>, matchedConditions?: Array<number>, };

@@ -578,6 +578,7 @@ mod tests {
                 vi_count: None,
                 ranks: Default::default(),
                 signals: Vec::new(),
+                matched_conditions: Vec::new(),
             }],
         }
     }

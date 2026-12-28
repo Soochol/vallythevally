@@ -352,7 +352,7 @@ fn screener_json_shape() {
         universe: 3957,
         excluded: ScreenerExcluded { listed_too_short: 14, history_short: 120, unconfirmed: 2, minute_uncovered: 0 },
         minute_basis: None,
-        rows: vec![ScreenerRow { symbol: SymbolCode("005930".into()), name: "삼성전자".into(), close: 193_400.0, change_rate: None, matched_date: day(2026, 11, 9), matched_at: None, latest_bar_date: day(2026, 11, 10), provisional: true, traded_million_won: None, program_net_million_won: None, whale_net_million_won: None, vi_count: None, ranks: BTreeMap::new(), signals: Vec::new() }],
+        rows: vec![ScreenerRow { symbol: SymbolCode("005930".into()), name: "삼성전자".into(), close: 193_400.0, change_rate: None, matched_date: day(2026, 11, 9), matched_at: None, latest_bar_date: day(2026, 11, 10), provisional: true, traded_million_won: None, program_net_million_won: None, whale_net_million_won: None, vi_count: None, ranks: BTreeMap::new(), signals: Vec::new(), matched_conditions: Vec::new() }],
     };
     let result_json = json!({"asOf": "2026-11-10", "collectionStartedAt": 1, "collectionCompletedAt": 2, "missingSummary": 3, "universe": 3957, "excluded": {"listedTooShort": 14, "historyShort": 120, "unconfirmed": 2},
                              "rows": [{"symbol": "005930", "name": "삼성전자", "close": 193_400.0, "changeRate": null, "matchedDate": "2026-11-09", "latestBarDate": "2026-11-10", "provisional": true}]});
@@ -397,6 +397,7 @@ fn screener_json_shape() {
             vi_count: None,
             ranks: BTreeMap::from([(ScreenRankBy::TradedValue, 2), (ScreenRankBy::Gain, 14)]),
             signals: Vec::new(),
+            matched_conditions: Vec::new(),
         }],
     };
     let minute_result_json = serde_json::to_value(&minute_result).unwrap();
@@ -567,6 +568,7 @@ fn screener_history_dtos_json_shape() {
             close_vs_pivot_max_pct: None,
         }],
         minute_bars: MinuteBarMode::Confirmed,
+        or_with_previous: vec![],
     };
 
     let req: ScreenerHistoryRequest = serde_json::from_value(json!({
@@ -623,6 +625,7 @@ fn screener_history_dtos_json_shape() {
             change_rate: Some(2.5),
             traded_million_won: Some(150_000),
             signals: vec![],
+            matched_conditions: Vec::new(),
         }],
         truncated: false,
         excluded: ScreenerHistoryExcluded {
@@ -1115,4 +1118,29 @@ fn quote_ratio_condition_json_shape_and_default_min_total_won() {
         }
     );
     assert_eq!(serde_json::to_value(&streak_parsed).unwrap(), breakout_with_streak);
+}
+
+fn screen_joined_by(or_with_previous: serde_json::Value, conditions: usize) -> Screen {
+    let condition = json!({ "kind": "market_cap", "min": 1.0, "max": null });
+    let mut wire = json!({ "id": "S1", "name": "묶음", "markets": [], "exclude": [], "conditions": vec![condition; conditions] });
+    if !or_with_previous.is_null() {
+        wire["orWithPrevious"] = or_with_previous;
+    }
+    serde_json::from_value(wire).unwrap()
+}
+
+#[test]
+fn a_screen_saved_before_or_groups_reads_as_all_and_writes_the_same_json() {
+    let saved = json!({ "id": "S1", "name": "옛 조건식", "markets": ["kospi"], "exclude": ["etf"], "conditions": [{ "kind": "market_cap", "min": 1.0, "max": null }, { "kind": "rank", "by": "volume", "within": 10 }] });
+    let screen: Screen = serde_json::from_value(saved.clone()).unwrap();
+    assert_eq!(screen.clauses(), [0..1, 1..2]);
+    assert_eq!(serde_json::to_value(&screen).unwrap(), saved);
+}
+
+#[test]
+fn neighbouring_conditions_joined_by_or_form_one_clause() {
+    assert_eq!(screen_joined_by(json!([1, 4, 5]), 6).clauses(), [0..2, 2..3, 3..6]);
+    assert_eq!(screen_joined_by(json!(null), 0).clauses(), Vec::<std::ops::Range<usize>>::new());
+    let grouped = screen_joined_by(json!([1]), 3);
+    assert_eq!(serde_json::to_value(&grouped).unwrap()["orWithPrevious"], json!([1]));
 }

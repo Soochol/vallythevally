@@ -5,4 +5,4 @@ import type { ScreenerSignal } from "./ScreenerSignal";
 import type { SymbolCode } from "./SymbolCode";
 import type { UnixSeconds } from "./UnixSeconds";
 
-export type ScreenerRow = { symbol: SymbolCode, name: string, close: number, changeRate: number | null, matchedDate: KstDate, matchedAt?: UnixSeconds, latestBarDate: KstDate, provisional: boolean, tradedMillionWon?: number, programNetMillionWon?: number, whaleNetMillionWon?: number, viCount?: number, ranks?: { [key in ScreenRankBy]?: number }, signals?: Array<ScreenerSignal>, };
+export type ScreenerRow = { symbol: SymbolCode, name: string, close: number, changeRate: number | null, matchedDate: KstDate, matchedAt?: UnixSeconds, latestBarDate: KstDate, provisional: boolean, tradedMillionWon?: number, programNetMillionWon?: number, whaleNetMillionWon?: number, viCount?: number, ranks?: { [key in ScreenRankBy]?: number }, signals?: Array<ScreenerSignal>, matchedConditions?: Array<number>, };

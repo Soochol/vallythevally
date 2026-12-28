@@ -482,6 +482,7 @@ mod tests {
             markets: vec![],
             exclude: vec![],
             minute_bars: MinuteBarMode::Confirmed,
+            or_with_previous: vec![],
             conditions: vec![
                 Condition::NewHigh { period: ScreenPeriod::Day, recent_bars: RecentBars::try_from(5).unwrap(), field: BarField::Close, n: 20 },
                 Condition::ProgramNetBuy { days: 1, min_million_won: Bound(Some(100.0)), max_million_won: Bound(None) },
@@ -493,6 +494,7 @@ mod tests {
             markets: vec![],
             exclude: vec![],
             minute_bars: MinuteBarMode::Confirmed,
+            or_with_previous: vec![],
             conditions: vec![
                 Condition::NewHigh { period: ScreenPeriod::Day, recent_bars: RecentBars::try_from(5).unwrap(), field: BarField::Close, n: 20 },
                 Condition::ProgramNetBuy { days: 1, min_million_won: Bound(Some(500.0)), max_million_won: Bound(None) },

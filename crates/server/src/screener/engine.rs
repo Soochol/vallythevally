@@ -503,6 +503,7 @@ pub(super) fn screen(
             vi_count,
             ranks: rank_table.places_of(&stock.code),
             signals: signals.remove(&idx).unwrap_or_default(),
+            matched_conditions: Vec::new(),
         });
     }
     rows.sort_by(|a, b| {
