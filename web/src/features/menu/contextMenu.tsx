@@ -93,16 +93,17 @@ export function ContextMenuHighlight({ onMark }: HighlightProps) {
       node.toggleAttribute("data-danger", row.hasAttribute("data-danger"));
     };
     const point = (event: PointerEvent) => place.current(rowAt(event.target));
-    const leave = () => place.current(rowAt(panel.querySelector("[data-submenu][aria-expanded=true]")));
+    const rest = () => place.current(rowAt(panel.querySelector("[data-submenu][aria-expanded=true]")) ?? rowAt(panel.querySelector("[data-row-rest]")));
     const focus = (event: FocusEvent) => {
       if (event.target instanceof Element && event.target.matches(":focus-visible")) place.current(rowAt(event.target));
     };
     panel.addEventListener("pointerover", point);
-    panel.addEventListener("pointerleave", leave);
+    panel.addEventListener("pointerleave", rest);
     panel.addEventListener("focusin", focus);
+    rest();
     return () => {
       panel.removeEventListener("pointerover", point);
-      panel.removeEventListener("pointerleave", leave);
+      panel.removeEventListener("pointerleave", rest);
       panel.removeEventListener("focusin", focus);
       place.current(null);
     };

@@ -118,6 +118,67 @@ test("묶음 메뉴는 막대 오른쪽으로 열리고 고른 도구가 막대�
   await expect(railTool(page, "수평선")).toHaveAttribute("aria-pressed", "true");
 });
 
+test("고른 도구를 한 번 더 누르면 묶음 메뉴가 열리고, 메뉴에서 고른 줄에 강조 면이 놓인다", async ({ page, scenario }) => {
+  await ready(page, scenario);
+  const ray = railTool(page, "반직선");
+  const menu = page.getByRole("menu", { name: "선 도구", exact: true });
+  await ray.click();
+  await expect(ray).toHaveAttribute("aria-pressed", "true");
+  await expect(menu).toBeHidden();
+  await page.mouse.move(800, 5);
+  await page.waitForTimeout(600);
+  await ray.click();
+  await expect(menu).toBeVisible();
+  await expect(menu.locator(".draw-tool-choice[data-row-on]")).toHaveText("반직선");
+  await ray.click();
+  await expect(menu).toBeHidden();
+});
+
+test("묶음 메뉴가 열린 채 옆 묶음을 가리키면 그 묶음의 메뉴로 바뀌고, 다른 도구를 누르면 바로 고른다", async ({ page, scenario }) => {
+  await ready(page, scenario);
+  const lines = page.getByRole("menu", { name: "선 도구", exact: true });
+  const fibs = page.getByRole("menu", { name: "피보나치·갠 도구", exact: true });
+  await railTool(page, "피보나치 확장").hover();
+  await expect(fibs).toBeHidden();
+  await rail(page).getByRole("button", { name: "선 도구 펼치기", exact: true }).click();
+  await expect(lines).toBeVisible();
+  await railTool(page, "피보나치 확장").hover();
+  await expect(fibs).toBeVisible();
+  await expect(lines).toBeHidden();
+  await rail(page).getByRole("button", { name: "자석", exact: true }).hover();
+  await expect(page.getByRole("menu", { name: "자석 세기", exact: true })).toBeVisible();
+  await expect(fibs).toBeHidden();
+  await railTool(page, "피보나치 확장").hover();
+  await expect(fibs).toBeVisible();
+  await railTool(page, "피보나치 확장").click();
+  await expect(fibs).toBeHidden();
+  await expect(railTool(page, "피보나치 확장")).toHaveAttribute("aria-pressed", "true");
+});
+
+test("도구를 두 번 누르면 메뉴를 열지 않고 연속으로 그린다", async ({ page, scenario }) => {
+  await ready(page, scenario);
+  const ray = railTool(page, "반직선");
+  await ray.dblclick();
+  await expect(ray).toHaveAttribute("data-pinned-run", "true");
+  await expect(page.getByRole("menu", { name: "선 도구", exact: true })).toBeHidden();
+});
+
+test("묶음 메뉴에서 위아래 화살표는 도구를, 좌우 화살표는 도구와 별표를 오간다", async ({ page, scenario }) => {
+  await ready(page, scenario);
+  const toggle = rail(page).getByRole("button", { name: "도형 도구 펼치기", exact: true });
+  await toggle.focus();
+  await page.keyboard.press("Enter");
+  const menu = page.getByRole("menu", { name: "도형 도구", exact: true });
+  await expect(menu).toBeVisible();
+  await page.keyboard.press("Home");
+  await page.keyboard.press("ArrowDown");
+  await expect(menu.getByRole("menuitem").nth(1)).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await expect(menu.getByRole("menuitemcheckbox", { name: "형광펜 막대에 고정", exact: true })).toBeFocused();
+  await page.keyboard.press("ArrowLeft");
+  await expect(menu.getByRole("menuitem").nth(1)).toBeFocused();
+});
+
 test("새로고침 뒤에도 그리기 도구 막대가 보이고 숨기기·토글 버튼은 없다", async ({ page, scenario }) => {
   await ready(page, scenario);
   await reloadChart(page);
