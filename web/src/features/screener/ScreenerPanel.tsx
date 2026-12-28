@@ -245,12 +245,12 @@ export function ScreenerPanel({
   const [pastKeyboardFocus, setPastKeyboardFocus] = useState<PastKeyboardFocusRequest | null>(null);
   const pastSelectedKey = pastWindow.selected ? pastRowKey(pastWindow.selected) : null;
   const minuteSyncFor = useCallback((code: SymbolCode): MinuteOpenSync | undefined => {
-    const period = screen ? firstMinutePeriod(screen) : null;
+    const matched = result?.rows.find((row) => row.symbol === code);
+    const period = screen ? firstMinutePeriod(screen, matched?.matchedConditions) : null;
     if (!period || !screen) return undefined;
     const quoteTotalsShares = hasQuoteTotalsConditions(screen) || undefined;
     const quoteRatio = hasQuoteRatioConditions(screen) || undefined;
     const venue = hasQuoteWallConditions(screen) || quoteTotalsShares || quoteRatio ? "krx" : undefined;
-    const matched = result?.rows.find((row) => row.symbol === code);
     if (matched?.matchedAt !== undefined && result) {
       const matchedDay = kstDateFromUnix(matched.matchedAt);
       return { period, jumpDate: matchedDay < result.asOf ? matchedDay : null, venue, quoteTotalsShares, quoteRatio };

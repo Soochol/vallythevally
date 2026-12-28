@@ -173,7 +173,7 @@ const ResultRow = memo(function ResultRow({
             </td>
           );
         }
-        const matched = matchedDateText(screen, row.matchedDate, asOf, row.matchedAt);
+        const matched = matchedDateText(screen, row, asOf);
         return (
           <td key={col} title={matched.text} className={`${pad} truncate text-right ${row.matchedAt !== undefined ? "text-row-sub" : "text-row"} ${matched.current ? "font-[500] text-text" : "text-text-3"}`}>
             {matched.text}

@@ -1,13 +1,15 @@
 // @vitest-environment happy-dom
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeAll, beforeEach, expect, test } from "vitest";
+import type { Condition } from "../../api/generated/Condition";
 import type { Screen } from "../../api/generated/Screen";
 import type { ScreenerHistoryResult } from "../../api/generated/ScreenerHistoryResult";
+import type { ScreenerRow } from "../../api/generated/ScreenerRow";
 import type { ScreenerStatus } from "../../api/generated/ScreenerStatus";
 import type { Screens } from "../../api/generated/Screens";
 import { useServerModeStore } from "../../api/serverMode";
 import { windowId } from "../../layout/kinds";
-import { EMPTY_REFETCH_STATUS } from "../../lib/screener";
+import { DEFAULT_SORT, EMPTY_REFETCH_STATUS } from "../../lib/screener";
 import { chartWindows, DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { useScreenerStore } from "../../stores/screener";
 import { useSelectionStore } from "../../stores/selection";
@@ -15,6 +17,8 @@ import { renderWithProviders, stubFetch } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { WindowHeadSlotHost } from "../workspace/windowHeadSlot";
 import { preloadSentenceFields } from "./DeferredSentenceFields";
+import { PhoneResultTable } from "./PhoneResultTable";
+import { ResultTable } from "./ResultTable";
 import { ScreenerPanel } from "./ScreenerPanel";
 
 beforeAll(preloadSentenceFields);
@@ -56,7 +60,7 @@ const historyResult = (matchedConditions?: number[]): ScreenerHistoryResult => (
   skippedExcludes: [],
 });
 
-function setupServer(initial: Screen) {
+function setupServer(initial: Screen, found: Partial<ScreenerRow> = {}) {
   let doc: Screens = { revision: 1, screens: [initial] };
   const runBodies: Screen[] = [];
   let historyRuns = 0;
@@ -79,13 +83,17 @@ function setupServer(initial: Screen) {
         missingSummary: 0,
         universe: 16,
         excluded: { listedTooShort: 0, historyShort: 0, unconfirmed: 0 },
-        rows: [{ ...ROW, matchedDate: "2026-12-18", latestBarDate: "2026-12-18", provisional: false, ...matched }],
+        rows: [{ ...ROW, matchedDate: "2026-12-18", latestBarDate: "2026-12-18", provisional: false, ...matched, ...found }],
       };
       return { body: pathname === "/api/screener/live" ? { token: "0000000000000001.0000000000000001", cadence: "closed", nextCheckAt: null, result } : result };
     }
     if (pathname === "/api/screener/history") {
       historyRuns += 1;
       return { body: historyResult(initial.orWithPrevious?.length ? [0, 2] : undefined) };
+    }
+    if (pathname.startsWith("/api/symbols/")) {
+      const code = pathname.slice("/api/symbols/".length);
+      return { body: { code, name: ROW.name, market: "kospi" } };
     }
     return { body: {} };
   });
@@ -192,4 +200,58 @@ test("과거에 쓸 수 없는 조건이 또는 묶음 안에 있어도 이유�
   expect(alert.textContent).toContain("순위 조건은 지난 날짜에는 실행할 수 없습니다");
   expect(screen.getByRole<HTMLButtonElement>("button", { name: "검색" }).disabled).toBe(true);
   expect(server.historyRuns()).toBe(0);
+});
+
+const high = (period: "D" | "W" | "M" | "5m", recentBars: number): Condition => ({ kind: "new_high", period, recentBars, field: "high", n: 20 });
+const either = (...conditions: Condition[]): Screen => ({ ...PLAIN, conditions, orWithPrevious: [1] });
+const foundRow = (over: Partial<ScreenerRow>): ScreenerRow => ({ ...ROW, matchedDate: "2026-12-03", latestBarDate: "2026-12-03", provisional: false, ...over });
+
+const CAP: Condition = { kind: "market_cap", min: 1, max: null };
+
+const DATED = [
+  { name: "주봉 또는 일봉에서 일봉만", conditions: [high("W", 1), high("D", 4)], matchedDate: "2026-12-01", matched: [1], shown: "12-01" },
+  { name: "월봉 또는 일봉에서 일봉만", conditions: [high("M", 1), high("D", 4)], matchedDate: "2026-12-01", matched: [1], shown: "12-01" },
+  { name: "분봉 또는 일봉에서 일봉만", conditions: [high("5m", 1), high("D", 4)], matchedDate: "2026-12-03", matched: [1], shown: "당일" },
+  { name: "일봉 또는 주봉에서 주봉만", conditions: [high("D", 1), high("W", 4)], matchedDate: "2026-11-30", matched: [1], shown: "이번 주" },
+  { name: "주봉 또는 시가총액에서 시가총액만", conditions: [high("W", 1), CAP], matchedDate: "2026-12-03", matched: [1], shown: "당일" },
+];
+
+test.each(DATED)("$name 맞은 행의 매칭일은 맞은 봉의 주기로 $shown", ({ conditions, matchedDate, matched, shown }) => {
+  const only = foundRow({ matchedDate, matchedConditions: matched });
+  const { container } = renderWithProviders(
+    <ResultTable screen={either(...conditions)} asOf="2026-12-03" rows={[only]} selected={null} fittedExtra={["matchedDate"]} sort={DEFAULT_SORT} onSelect={() => {}} />,
+  );
+
+  expect([...container.querySelectorAll("td[title]")].map((cell) => cell.textContent)).toContain(shown);
+});
+
+test("휴대폰 결과의 기준일도 맞은 봉의 주기로 적는다", () => {
+  const only = foundRow({ matchedDate: "2026-12-01", matchedConditions: [1] });
+  const { container } = renderWithProviders(
+    <PhoneResultTable screen={either(high("W", 1), high("D", 4))} asOf="2026-12-03" rows={[only]} selected={null} fittedExtra={["matchedDate"]} sort={DEFAULT_SORT} onSort={() => {}} onSelect={() => {}} />,
+  );
+
+  expect(container.textContent).toContain("기준일 12-01");
+});
+
+const chartPeriod = () => {
+  const chart = chartWindows(useLayoutStore.getState().layout)[0]!;
+  return chart.period;
+};
+
+const minuteOf = (period: "1m" | "5m" | "D"): Condition => ({ kind: "new_high", period, recentBars: 1, field: "high", n: 20 });
+
+test.each([
+  { name: "1분봉 또는 5분봉에서 5분봉만", periods: ["1m", "5m"] as const, matchedAt: 1_797_556_500, followed: "5m" },
+  { name: "5분봉 또는 일봉에서 일봉만", periods: ["5m", "D"] as const, matchedAt: undefined, followed: "D" },
+])("$name 맞은 행을 누르면 차트 주기는 $followed", async ({ periods, matchedAt, followed }) => {
+  setupServer(either(...periods.map(minuteOf)), { symbol: "000660", matchedConditions: [1], ...(matchedAt === undefined ? {} : { matchedAt }) });
+  renderWithProviders(<ScreenerPanel id={null} />);
+  const row = await resultRow();
+  expect(chartPeriod()).toBe("D");
+
+  fireEvent.click(within(row).getByRole("button", { name: "삼성전자" }));
+
+  await waitFor(() => expect(chartWindows(useLayoutStore.getState().layout)[0]!.symbol).toBe("000660"));
+  expect(chartPeriod()).toBe(followed);
 });

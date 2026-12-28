@@ -305,7 +305,7 @@ export function formatScreenerRowSubtext(
       continue;
     }
     if (col === "matchedDate") {
-      const matched = matchedDateText(screen, row.matchedDate, asOf, row.matchedAt);
+      const matched = matchedDateText(screen, row, asOf);
       const prefix = screen.conditions.some((c) => "period" in c && isMinutePeriod(c.period)) ? "기준 봉" : "기준일";
       parts.push(`${prefix} ${matched.text}`);
     }

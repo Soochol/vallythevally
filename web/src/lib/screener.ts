@@ -211,11 +211,14 @@ export const hasQuoteTotalsConditions = (screen: Pick<Screen, "conditions">): bo
 export const hasQuoteRatioConditions = (screen: Pick<Screen, "conditions">): boolean =>
   screen.conditions.some((condition) => condition.kind === "quote_ratio");
 
-export const screenPeriod = (screen: Screen): ScreenPeriod => screen.conditions.find(isBarCondition)?.period ?? "D";
+const holds = (matched: readonly number[] | undefined, index: number): boolean => matched === undefined || matched.includes(index);
 
-export const firstMinutePeriod = (screen: Pick<Screen, "conditions">): MinuteScreenPeriod | null => {
-  for (const condition of screen.conditions) {
-    if (isBarCondition(condition) && isMinutePeriod(condition.period)) return condition.period;
+export const screenPeriod = (screen: Screen, matched?: readonly number[]): ScreenPeriod =>
+  screen.conditions.find((condition, index): condition is BarCondition => isBarCondition(condition) && holds(matched, index))?.period ?? "D";
+
+export const firstMinutePeriod = (screen: Pick<Screen, "conditions">, matched?: readonly number[]): MinuteScreenPeriod | null => {
+  for (const [index, condition] of screen.conditions.entries()) {
+    if (isBarCondition(condition) && isMinutePeriod(condition.period) && holds(matched, index)) return condition.period;
   }
   return null;
 };
@@ -613,12 +616,14 @@ export interface MatchedDateText {
   current: boolean;
 }
 
-export function matchedDateText(screen: Screen, matchedDate: KstDate, asOf: KstDate, matchedAt?: UnixSeconds | null): MatchedDateText {
+export type MatchedBar = Pick<ScreenerRow, "matchedDate" | "matchedAt" | "matchedConditions">;
+
+export function matchedDateText(screen: Screen, { matchedDate, matchedAt, matchedConditions }: MatchedBar, asOf: KstDate): MatchedDateText {
   if (matchedAt !== undefined && matchedAt !== null) {
     const { text, sameDay } = formatMinuteStamp(matchedAt, asOf);
     return { text, current: sameDay };
   }
-  const period = screenPeriod(screen);
+  const period = screenPeriod(screen, matchedConditions);
   if (bucketStart(period, matchedDate) === bucketStart(period, asOf)) return { text: CURRENT_BAR[period], current: true };
   const shown = sameYear(matchedDate, asOf) ? matchedDate.slice(5) : matchedDate;
   if (period === "W") return { text: `${shown} 주`, current: false };
