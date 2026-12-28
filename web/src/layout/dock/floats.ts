@@ -1,6 +1,6 @@
 import { placeNewWindow } from "../canvas/arrange";
 import { drawRatioRect, effectiveMinWindowSize, keepHeadInArea, toRatio, type Area, type Size } from "../canvas/geometry";
-import { tabLineHeight, type WindowId, type WindowRef } from "../kinds";
+import { floatHeadHeight, tabLineHeight, type WindowId, type WindowRef } from "../kinds";
 import { nextFloatId, type DockFloat, type DockPlacement, type Rect, type TuckedWindow } from "../placement";
 import { defaultDock, fitDock, promoteFirstFloat, type WindowList } from "./fit";
 import { layoutDock, type DockSpace } from "./geometry";
@@ -118,7 +118,8 @@ export function reconcileOrigins(before: DockPlacement | null, next: DockPlaceme
 export function floatRects(dock: DockPlacement, windows: readonly WindowRef[], area: Area): Record<string, Rect> {
   const drawn = new Map<string, Rect>();
   for (const float of dock.floats) {
-    drawn.set(float.id, drawRatioRect(float.rect, floatMinSize(float, windows, area), area));
+    const rect = drawRatioRect(float.rect, floatMinSize(float, windows, area), area);
+    drawn.set(float.id, { ...rect, y: Math.min(rect.y, Math.max(0, area.h - floatHeadHeight(float.tabs.length))) });
   }
   return Object.fromEntries(drawn);
 }

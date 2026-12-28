@@ -61,6 +61,8 @@ export function drawRatioRect(stored: Rect, min: Size, area: Area): Rect {
   return keepHeadInArea(grown, area);
 }
 
+export const headInsetBeyondArea = (rect: Rect, area: Area): number => Math.max(0, rect.x + rect.w - area.w);
+
 export function listInsetBelowArea(kind: WindowKind, rect: Rect, area: Area): number {
   if (!isListWindowKind(kind)) return 0;
   return Math.max(0, Math.min(rect.y + rect.h - area.h, rect.h - minWindowSize(kind).h));

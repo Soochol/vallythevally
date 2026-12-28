@@ -271,6 +271,25 @@ test.describe("떠 있는 창 머리", () => {
     expect(savedGroups(scenario)).toEqual({ g1: ["cell-0", "cell-1", "cell-2"], g2: ["watchlist", "screener"] });
   });
 
+  for (const { name, tabs } of [{ name: "탭 하나", tabs: ["screener"] }, { name: "탭 둘", tabs: ["cell-2", "screener"] }]) {
+    test(`${name}인 떠 있는 창이 오른쪽 아래 끝까지 걸쳐도 붙이기 단추가 화면 안에서 눌린다`, async ({ page, scenario }) => {
+      seed(
+        scenario,
+        [...CHARTS, ...SIDE],
+        group("g1", ["cell-0", "cell-1", "watchlist", ...(tabs.includes("cell-2") ? [] : ["cell-2"])]),
+        [{ id: "f1", tabs, active: "screener", rect: { x: 0.99, y: 0.99, w: 0.5, h: 0.5 } }],
+      );
+      await open(page);
+      const attach = page.getByRole("button", { name: "조건검색 붙이기" });
+      await expect(attach).toBeInViewport({ ratio: 1 });
+      const size = await boxOf(attach);
+      expect(size.width).toBe(size.height);
+      await attach.click();
+      await saveLayout(page);
+      await pollSaved(() => savedFloats(scenario)).toEqual([]);
+    });
+  }
+
   test("작업 영역 가장자리 8px 안으로 끌면 가장자리에 달라붙는다", async ({ page, scenario }) => {
     floating(scenario);
     await open(page);
@@ -467,7 +486,9 @@ test.describe("떠 있는 창 머리", () => {
     await saveLayout(page);
     await pollSaved(() => savedFloatTabs(scenario)).toEqual([["cell-1", "screener"], ["cell-3"]]);
 
-    await page.getByRole("button", { name: "조건검색 붙이기" }).click();
+    const attach = page.getByRole("button", { name: "조건검색 붙이기" });
+    await expect(attach).toBeInViewport({ ratio: 1 });
+    await attach.click();
     await saveLayout(page);
     await pollSaved(() => savedFloatTabs(scenario)).toEqual([["cell-3"]]);
     expect(savedGroups(scenario)).toEqual({ g1: ["cell-0", "cell-1"], g2: ["watchlist", "screener"] });

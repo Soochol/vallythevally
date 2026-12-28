@@ -1,4 +1,4 @@
-import { type Area, listInsetBelowArea } from "../../layout/canvas/geometry";
+import { type Area, headInsetBeyondArea, listInsetBelowArea } from "../../layout/canvas/geometry";
 import { isAlwaysOnTop, rectsForArea, windowLayers } from "../../layout/canvas/arrange";
 import { enlargedRects, enlargeShare } from "../../layout/enlarge";
 import type { WindowId, WindowRef } from "../../layout/kinds";
@@ -43,6 +43,7 @@ export function CanvasWorkspace({ canvas, windows, roster, refs, area }: { canva
               name={windowName(roster, window)}
               rect={rect}
               insetBottom={listInsetBelowArea(window.kind, box, area)}
+              headInsetRight={chip ? 0 : headInsetBeyondArea(box, area)}
               layer={chip ? roster.length + 2 : layers.get(window.id) ?? 1}
               carried={chip ?? undefined}
               nearby={approaching && window.id !== movingWindow ? nearbyLight(approaching, box) : null}
