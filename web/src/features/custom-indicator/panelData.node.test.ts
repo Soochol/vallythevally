@@ -29,6 +29,24 @@ describe("불러오기 목록", () => {
     expect(builtin.map((item) => item.kind)).not.toContain("volumeProfile");
   });
 
+  it("계정에 저장된 지표와 아직 저장 전인 지표가 섞여도 최근에 바꾼 순서로 선다", () => {
+    const at = (day: number) => Date.UTC(2026, 11, day, 3);
+    const mixed = [
+      entry("old", "어제 올린 것", { revision: at(21), updatedAt: at(21) / 1000 }),
+      entry("new", "처음 저장 전", { revision: at(23), unsaved: "saving" }),
+      entry("edited", "고치고 저장 전", { revision: at(24), updatedAt: at(19) / 1000, unsaved: "failed" }),
+      entry("local", "못 옮긴 것", { revision: at(20) }),
+      entry("latest", "방금 올린 것", { revision: at(22), updatedAt: at(22) / 1000 }),
+    ];
+    expect(loadItems(mixed, chart, "").mine.map((item) => [item.name, item.when])).toEqual([
+      ["고치고 저장 전", "12월 24일"],
+      ["처음 저장 전", "12월 23일"],
+      ["방금 올린 것", "12월 22일"],
+      ["어제 올린 것", "12월 21일"],
+      ["못 옮긴 것", "12월 20일"],
+    ]);
+  });
+
   it.each([["고점", ["눌림 확인"], []], ["ㄴㄹ", ["눌림 확인"], []], ["이동 평균", [], ["이동평균"]]] as const)("%s 로 이름과 설명에서 찾는다", (query, mine, builtin) => {
     const found = loadItems(entries, chart, query);
     expect(found.mine.map((item) => item.name)).toEqual(mine);
