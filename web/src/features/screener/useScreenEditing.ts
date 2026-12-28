@@ -8,6 +8,7 @@ import { useScreenerStore } from "../../stores/screener";
 import { confirmAction } from "../overlay/Confirm";
 import { hasCustomConditions, screenHold } from "../../lib/customCondition";
 import { followCustomIndicators, useCustomIndicators } from "../../stores/customIndicators";
+import { followCodeConditions } from "./codeCondition";
 import { currentCustomContext } from "./customContext";
 import { loadScreenPart } from "../shell/screenPart";
 import type { IndicatorFollow } from "./indicatorFollow";
@@ -92,6 +93,7 @@ const hubFor = (client: QueryClient): ScreenEditingHub => {
   const hub = createScreenEditing({ screens: queryScreens(client), runner: storeRunner(client), indicators: { current: currentCustomContext, subscribe: (listener) => useCustomIndicators.subscribe(listener) } });
   hubs.set(client, hub);
   followOnceUsed(client, hub);
+  followCodeConditions((window) => screenEditingFor(client, window));
   return hub;
 };
 
@@ -127,6 +129,8 @@ export function screenEditingFor(client: QueryClient, window: WindowId | null = 
 }
 
 export const indicatorFollowFor = (client: QueryClient): Promise<IndicatorFollow> => followFor(client, hubFor(client));
+
+export const screenHubFor = (client: QueryClient): ScreenEditingHub => hubFor(client);
 
 export const firstScreenerWindow = (): WindowId | null => useLayoutStore.getState().layout.windows.find((w) => w.kind === "screener")?.id ?? null;
 
