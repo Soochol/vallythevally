@@ -4,7 +4,7 @@ import type { Venue } from "../api/generated/Venue";
 import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { LayoutMode } from "../layout/modes";
 import type { MinutePeriod } from "../lib/symbol";
-import type { WatchColumn } from "../lib/watchlist";
+import { toggledWatchColumns, type WatchColumn } from "../lib/watchlist";
 import type { DrawingPrefs } from "../chart/drawings/prefs";
 import { type PeriodChartSettings, type PeriodProfile, samePeriodSettings } from "../chart/settings";
 import { actualKeys, type ActionKeys, type HotkeyOverrides } from "../lib/hotkeys";
@@ -17,6 +17,7 @@ import type { WhaleMinWon } from "../layout/windows/whaleThreshold";
 import { appliedDensity, DEFAULT_DENSITY, subscribeDensity, type Density } from "../persist/density";
 import { type CrosshairSyncPref, DEFAULT_UI_PREFS, MAX_RECENT, type ReplayFutureBarsMode, type Theme, type UiExtra, type UiPrefs } from "../persist/uiState";
 import type { StoredJournalRules } from "../persist/journalRules";
+import { usePeeked } from "./settingsPeek";
 import { registerWindowReclaim } from "./windowReclaim";
 
 interface UiStore {
@@ -164,7 +165,7 @@ export const useUiStore = create<UiStore>()((set, get) => {
     toggleWatchColumn: (column) =>
       edit((p) => ({
         ...p,
-        watchColumns: p.watchColumns.includes(column) ? p.watchColumns.filter((c) => c !== column) : [...p.watchColumns, column],
+        watchColumns: toggledWatchColumns(p.watchColumns, column),
       })),
   };
 });
@@ -183,11 +184,19 @@ export const useTheme = (): Theme => useUiStore((s) => s.prefs.theme);
 
 export const useOrderSettings = (): OrderSettings => useUiStore((s) => s.prefs.orderSettings);
 
+export const useLadderLook = (): OrderSettings => usePeeked("ladder", useOrderSettings());
+
 export const useDensity = (): Density =>
   useSyncExternalStore(subscribeDensity, () => appliedDensity(), () => DEFAULT_DENSITY);
 
 export const useLadderDensity = (): Density => {
-  const spacing = useUiStore((s) => s.prefs.orderSettings.ladderDensity);
+  const spacing = useOrderSettings().ladderDensity;
+  const density = useDensity();
+  return resolveLadderDensity(spacing, density);
+};
+
+export const useShownLadderDensity = (): Density => {
+  const spacing = useLadderLook().ladderDensity;
   const density = useDensity();
   return resolveLadderDensity(spacing, density);
 };
@@ -199,11 +208,9 @@ export const useActionKeys = (): ActionKeys => actualKeys(useUiStore((s) => s.pr
 
 export const currentActionKeys = (): ActionKeys => actualKeys(useUiStore.getState().prefs.hotkeys);
 
-const selectTradeHighlightThreshold = (s: UiStore): number | null => activeThresholdWon(s.prefs.tradeHighlight);
-
 export const useTradeHighlight = (): TradeHighlight => useUiStore((s) => s.prefs.tradeHighlight);
 
-export const useTradeHighlightThreshold = (): number | null => useUiStore(selectTradeHighlightThreshold);
+export const useTradeHighlightThreshold = (): number | null => activeThresholdWon(usePeeked("tradeHighlight", useTradeHighlight()));
 
 export const useLastCustomHighlightWon = (): number | null => useUiStore((s) => s.lastCustomHighlightWon);
 

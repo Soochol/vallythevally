@@ -67,14 +67,10 @@ test("입력으로 여러 지표를 계속 추가하고 확정한 설정만 저�
   expect(parseChartSettings(JSON.parse(JSON.stringify(settings())))).toEqual(settings());
 });
 
-test("추가·편집 미리보기를 취소하면 원본 설정으로 돌아가고 autosave는 호출하지 않는다", async () => {
+test("편집 미리보기를 취소하면 원본 설정으로 돌아가고 autosave는 호출하지 않는다", async () => {
   const original = structuredClone(settings());
-  const preview = { kind: "add", id: "preview", panelId: "preview-pane", spec: { kind: "ma", method: "sma", period: 9 }, style: { colors: ["ind-2"], width: 5 }, placement: "price" } as const;
-  useIndicatorPreview.getState().set(CELL, { ...preview, style: { colors: ["ind-2"], width: 5 } });
-  expect(previewSettings(settings(), useIndicatorPreview.getState().current!.preview).indicators.at(-1)?.spec).toEqual(preview.spec);
-  await vi.advanceTimersByTimeAsync(5000);
   const current = settings().indicators[0]!;
-  useIndicatorPreview.getState().set(CELL, { kind: "edit", id: current.id, panelId: "preview-pane", spec: { kind: "volume", maPeriod: 60 }, style: { colors: ["ind-3"], width: 3 }, placement: "panel" });
+  useIndicatorPreview.getState().set(CELL, { id: current.id, panelId: "preview-pane", spec: { kind: "volume", maPeriod: 60 }, style: { colors: ["ind-3"], width: 3 }, placement: "panel" });
   expect(previewSettings(settings(), useIndicatorPreview.getState().current!.preview).indicators[0]?.spec).toEqual({ kind: "volume", maPeriod: 60 });
   useIndicatorPreview.getState().set(CELL, null);
   await vi.advanceTimersByTimeAsync(5000);

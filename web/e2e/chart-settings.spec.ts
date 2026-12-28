@@ -6,7 +6,7 @@ import { installChartProbe } from "./chart-probe";
 import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, expect, pickChartPeriod, saveChartShare, test, firstChart, withFirstChart, pickDesktopVenue, pollSaved, saveLayout } from "./harness";
 import { formatVolume } from "../src/lib/format";
 import { chartHead, chartPriceRow, chartSymbol } from "./chart-head";
-import { barCountButton, closeChartSettings, openChartSettings, pickBarCount, settingsPanel, typeBarCount } from "./chart-settings-menu";
+import { closeChartSettings, expectBarCount, openBarCountInput, openChartSettings, pickBarCount, settingsPanel, typeBarCount } from "./chart-settings-menu";
 import { detailRegion, openSettingsFromLegend, rightPanel } from "./indicator-ui";
 import { pressChart } from "./phone-chart-touch";
 
@@ -60,7 +60,7 @@ test("위 막대에는 차트 개별 설정이 없고 차트 창 머리의 차�
   await expect(popover(page).getByRole("tab")).toHaveText([/^지표/, "차트 설정"]);
   await expect(popover(page).getByRole("tab", { name: "차트 설정", exact: true })).toHaveAttribute("aria-selected", "true");
   const box = (await popover(page).boundingBox())!;
-  expect(box.width).toBe(600);
+  expect(box.width).toBe(412);
   expect(box.y + box.height).toBeLessThanOrEqual(900);
 });
 
@@ -107,14 +107,13 @@ test("차트 설정 탭 아래에 안쪽 탭 없이 한 장으로 놓이고 새�
   await expect(popover(page).getByRole("tab", { name: /^지표/ })).toHaveAttribute("aria-selected", "true");
 });
 
-test("한 장 안에 모든 묶음이 차례로 있고 봉 수 고르기는 단추를 눌러야 열린다", async ({ page }) => {
+test("한 장 안에 모든 묶음이 차례로 있고 직접 입력 칸은 단추를 눌러야 열린다", async ({ page }) => {
   await open(page);
   await openSettings(page);
-  for (const name of ["봉 모양", "선", "최고·최저 등락률", "가격 축", "표시", "시간", "모든 차트에 함께 적용"]) await expect(form(page).getByRole("group", { name, exact: true }).first()).toBeVisible();
+  for (const name of ["봉 모양", "선", "최고·최저 등락률", "가격 축", "표시", "보이는 봉", "오른쪽 여백", "모든 차트에 함께 적용"]) await expect(form(page).getByRole("group", { name, exact: true }).first()).toBeVisible();
   for (const name of ["현재가 선", "범례", "봉 값 옆 등락률", "캔들을 지표 위에", "가격만 축에 맞춤", "가로 격자선", "세로 격자선", "날짜 구분선", "정규장만 보기", "주기를 바꿔도 날짜 유지"]) await expect(form(page).getByRole("switch", { name, exact: true })).toBeVisible();
-  await expect(form(page).getByRole("spinbutton")).toHaveCount(0);
-  await barCountButton(page, "보이는 봉").click();
-  await expect(page.getByRole("spinbutton", { name: "보이는 봉 수 직접 입력" })).toBeVisible();
+  await expect(form(page).getByRole("textbox")).toHaveCount(0);
+  await expect(await openBarCountInput(page, "보이는 봉")).toBeFocused();
 });
 
 test("가로·세로 격자선 스위치는 각각 독립적으로 차트 격자선을 켜고 끄며 저장·복원되고 Esc로 닫아도 남는다", async ({ page, scenario }) => {
@@ -158,11 +157,11 @@ test("보이는 봉 수는 고른 대로 맞추고, 다른 주기 프로필과 �
   await open(page);
   await expectShownBars(page, 130);
   await openSettings(page);
-  await expect(barCountButton(page, "보이는 봉")).toHaveAccessibleName("보이는 봉 자동");
+  await expectBarCount(page, "보이는 봉", "자동");
 
   await pickBarCount(page, "보이는 봉", "240봉");
   await expectShownBars(page, 240);
-  await expect(barCountButton(page, "보이는 봉")).toHaveAccessibleName("보이는 봉 240봉");
+  await expectBarCount(page, "보이는 봉", "240봉");
   await saveLayout(page);
   await pollSaved(() => saved(scenario).visibleBars).toBe(240);
 
@@ -177,17 +176,17 @@ test("보이는 봉 수는 고른 대로 맞추고, 다른 주기 프로필과 �
   await expect.poll(async () => Number(await chartOf(cell(page)).getAttribute("data-bar-count"))).toBeGreaterThan(800);
   await saveLayout(page);
   await pollSaved(() => saved(scenario).visibleBars).toBe(800);
-  await expect(barCountButton(page, "보이는 봉")).toHaveAccessibleName("보이는 봉 800봉");
+  await expectBarCount(page, "보이는 봉", "800봉");
 
   await page.reload();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expectShownBars(page, 800);
   await openSettings(page);
-  await expect(barCountButton(page, "보이는 봉")).toHaveAccessibleName("보이는 봉 800봉");
+  await expectBarCount(page, "보이는 봉", "800봉");
   await expect(popover(page).locator(":focus")).toHaveCount(1);
 
   await typeBarCount(page, "보이는 봉", "5");
-  await expect(barCountButton(page, "보이는 봉")).toHaveAccessibleName("보이는 봉 10봉");
+  await expectBarCount(page, "보이는 봉", "10봉");
   await expectShownBars(page, 10);
 
   await pickBarCount(page, "보이는 봉", "자동");
@@ -413,7 +412,7 @@ test("비교 종목이 있어 축 고정 안내가 붙어도 1280x600에서 팝�
   const scale = settings.locator(".ui-seg").and(settings.getByRole("group", { name: "가격 축", exact: true }));
   for (const name of ["일반", "로그", "%"]) await expect(scale.getByRole("button", { name, exact: true })).toBeDisabled();
   const note = (await settings.getByText("비교 종목이 있으면", { exact: false }).boundingBox())!;
-  const scaleBox = (await scale.boundingBox())!;
+  const scaleBox = (await scale.getByRole("button", { name: "일반", exact: true }).boundingBox())!;
   expect(note.y).toBeGreaterThan(scaleBox.y);
 });
 
@@ -1009,8 +1008,7 @@ test("지표와 차트 설정 창은 내부 조작으로는 남고 차트 캔버
 
   await rightPanel(page).getByRole("tab", { name: "차트 설정", exact: true }).click();
   await rightPanel(page).getByRole("switch", { name: /^가로 격자선/ }).click();
-  await barCountButton(page, "보이는 봉").click();
-  await page.getByRole("spinbutton", { name: "보이는 봉 수 직접 입력" }).click();
+  await (await openBarCountInput(page, "보이는 봉")).click();
   await page.keyboard.press("Escape");
   await expect(rightPanel(page)).toBeVisible();
 

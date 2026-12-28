@@ -4,7 +4,7 @@ import { AXIS_LOCKED } from "../src/features/indicator-dialog/compareForm";
 import { DENSITY_SCALE, DENSITY_STORAGE_KEY, type Density } from "../src/persist/density";
 import { installChartProbe } from "./chart-probe";
 import { highResult, readyStatus, screenerScenario } from "./fixtures/screener";
-import { activateWindow, DEFAULT_LAYOUT_ID, expect } from "./harness";
+import { activateWindow, DEFAULT_LAYOUT_ID, expect, expectMenuOpened } from "./harness";
 import { BASE, CODE, orderConnected, ordersOn, pinQuote, seedDirectRig, SETTINGS, test, tradingApi } from "./order-window";
 import { accountMenuButton } from "./system-menu";
 import { chartReady, seedWatchlist, serveMarketData, useLook } from "./ui-audit-data";
@@ -24,41 +24,38 @@ async function resolveExpectedStyles(page: Page) {
     const probe = document.createElement("div");
     probe.style.position = "fixed";
     probe.style.visibility = "hidden";
-    probe.style.borderTop = "1px solid var(--line-strong)";
-    probe.style.boxShadow = "var(--shadow)";
-    probe.style.backgroundColor = "color-mix(in srgb, var(--bg) 32%, transparent)";
+    probe.style.boxShadow = "var(--shadow-context)";
     document.body.append(probe);
     const s = getComputedStyle(probe);
-    const lineStrong = s.borderTopColor;
-    const shadow = s.boxShadow;
-    const backdropBg = s.backgroundColor;
+    const dropShadow = s.boxShadow;
     probe.style.boxShadow = "var(--shadow-s)";
     const shadowS = getComputedStyle(probe).boxShadow;
     probe.remove();
-    return { lineStrong, shadow, shadowS, backdropBg };
+    return { dropShadow, shadowS };
   });
 }
 
-async function assertSettingsPopover(page: Page, openButton: Locator, popover: Locator, expected: { lineStrong: string; shadow: string; backdropBg: string }) {
+async function assertSettingsPopover(page: Page, openButton: Locator, popover: Locator, expected: { dropShadow: string }) {
   await openButton.click();
   await expect(popover).toBeVisible();
+  await expectMenuOpened(popover);
 
   const measured = await popover.evaluate((el) => {
     const style = getComputedStyle(el);
     const backdrop = getComputedStyle(el, "::backdrop");
     return {
       borderTopWidth: style.borderTopWidth,
-      borderTopColor: style.borderTopColor,
+      radius: style.borderTopLeftRadius,
       boxShadow: style.boxShadow,
       backdropBg: backdrop.backgroundColor,
     };
   });
 
   expect(measured).toEqual({
-    borderTopWidth: "1px",
-    borderTopColor: expected.lineStrong,
-    boxShadow: expected.shadow,
-    backdropBg: expected.backdropBg,
+    borderTopWidth: "0px",
+    radius: "21px",
+    boxShadow: expected.dropShadow,
+    backdropBg: "rgba(0, 0, 0, 0)",
   });
 
   await page.locator(".desktop-topbar").click({ position: { x: 24, y: 20 } });
@@ -271,7 +268,7 @@ test("6단계 밀도에서 관심종목·체결·10호가의 주·보조 글자 
   }
 });
 
-test("창 설정 팝오버 5종은 --line-strong 테두리, --shadow, ::backdrop 32%를 갖고 바깥 클릭 한 번과 Escape로 닫힌다", async ({ page, scenario }) => {
+test("창 설정 팝오버 5종은 테두리 없이 둥근 물방울이고 뒤 화면을 어둡게 하지 않으며 바깥 클릭 한 번과 Escape로 닫힌다", async ({ page, scenario }) => {
   await useLook(page, "editorial-dark", "compact");
   ordersOn(scenario);
   tradingApi(scenario);
@@ -392,7 +389,7 @@ test("창·차트 설정에서 중복 문구와 행 title이 사라지고 조건
     await expect(orderPop).not.toContainText(removed);
   }
   expect(await orderPop.locator(".pop-row[title]").count()).toBe(0);
-  await expect(orderPop).toContainText("금액 프리셋 (만원)");
+  await expect(orderPop.getByRole("textbox", { name: /^금액 프리셋/ })).toHaveCount(4);
   await page.keyboard.press("Escape");
 
   await activateWindow(page, "10호가");
@@ -425,7 +422,7 @@ test("창·차트 설정에서 중복 문구와 행 title이 사라지고 조건
   const panel = page.getByRole("dialog", { name: "지표와 차트 설정", exact: true });
   await expect(panel).toBeVisible();
   await panel.getByRole("tab", { name: "차트 설정", exact: true }).click();
-  await expect(panel.getByRole("button", { name: "기준가 선" })).toHaveAttribute("title", "전 거래일 KRX 정규장 종가(15:30)");
+  await expect(panel.getByRole("switch", { name: "기준가 선" })).toHaveAttribute("title", "전 거래일 KRX 정규장 종가(15:30)");
   await expect(panel).not.toContainText("전 거래일 KRX 정규장 종가(15:30)");
 
   await expect(panel).toContainText(AXIS_LOCKED);

@@ -2,7 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { TradingExecution } from "../src/api/generated/TradingExecution";
 import type { TradingHolding } from "../src/api/generated/TradingHolding";
-import { activateWindow, type Scenario, expect } from "./harness";
+import { activateWindow, type Scenario, expect, expectMenuOpened } from "./harness";
 import { BASE, CODE, openOrder, openOrderWindow, ordersOn, snapshot, test, tradingApi } from "./order-window";
 import { captureThemes, expectSettingsPopoverFits } from "./settings-popover";
 
@@ -102,10 +102,11 @@ const SETTINGS_POPOVERS = [
   { name: "지수 당일 설정", window: "지수 당일", opener: '[data-testid="index-intraday-settings-button"]' },
   { name: "관심종목 열 설정", window: "관심종목", opener: '[aria-label="관심종목 열 설정"]' },
 ] as const;
+const WIDTHS: Readonly<Record<string, number>> = { "체결 설정": 340, "지수 당일 설정": 444, "관심종목 열 설정": 250 };
 const EXTRA_WINDOWS: Readonly<Record<string, LayoutWindow["kind"]>> = { "10호가": "book", "체결": "trades", "호가 미니 그리드": "tape_matrix", "지수 당일": "index_intraday", "관심종목": "watchlist" };
 
 for (const target of SETTINGS_POPOVERS) {
-  test(`${target.name} 팝오버는 폭이 320px이고 안쪽이 넘치지 않으며 휴대폰 폭에서 단추 높이가 44px 이상이다`, async ({ page, scenario }, testInfo) => {
+  test(`${target.name} 팝오버는 정한 폭이고 안쪽이 넘치지 않으며 휴대폰 폭에서 단추 높이가 44px 이상이다`, async ({ page, scenario }, testInfo) => {
     ordersOn(scenario);
     tradingApi(scenario);
     const kind = EXTRA_WINDOWS[target.window];
@@ -114,24 +115,37 @@ for (const target of SETTINGS_POPOVERS) {
     await page.locator(target.opener).first().click();
     const pop = page.getByRole("dialog", { name: target.name });
     await expect(pop).toBeVisible();
-    await expectSettingsPopoverFits(page, pop, testInfo);
+    await expectSettingsPopoverFits(page, pop, testInfo, WIDTHS[target.name]);
   });
 }
 
-for (const target of [
-  { name: "호가주문 설정", window: null, preview: "ladder-preview", opener: "order-settings-button" },
-  { name: "표시 설정", window: "호가 미니 그리드", preview: "tape-preview", opener: "tape-settings-btn" },
-] as const) {
-  test(`${target.name}에서 등락률을 끄면 미리보기의 등락률도 사라진다`, async ({ page, scenario }) => {
-    ordersOn(scenario);
-    tradingApi(scenario);
-    await openOrderWindow(page, scenario, false, "krx", LIMITS, false, snapshot(BASE), (windows) => (target.window === null ? windows : [...windows, { id: "extra", link: null, kind: "tape_matrix" }]));
-    if (target.window !== null) await activateWindow(page, target.window);
-    await page.getByTestId(target.opener).click();
-    const pop = page.getByRole("dialog", { name: target.name });
-    const preview = pop.getByTestId(target.preview);
-    await expect(preview).toContainText("%");
-    await pop.getByRole("switch", { name: /등락률/ }).click();
-    await expect(preview).not.toContainText("%");
-  });
-}
+test("표시 설정에서 등락률을 가리키면 창이 먼저 바뀌고 떼면 돌아오며 누르면 남는다", async ({ page, scenario }) => {
+  ordersOn(scenario);
+  tradingApi(scenario);
+  await openOrderWindow(page, scenario, false, "krx", LIMITS, false, snapshot(BASE));
+  await page.getByTestId("order-settings-button").click();
+  const pop = page.getByTestId("order-settings");
+  await expectMenuOpened(pop);
+  const rate = pop.getByRole("switch", { name: "등락률 표시" });
+  const order = page.getByTestId("order-window");
+  await expect(order).not.toHaveAttribute("data-rate-hidden");
+  await rate.hover();
+  await expect(order).toHaveAttribute("data-rate-hidden");
+  await expect(rate).toHaveAttribute("aria-checked", "true");
+  await pop.getByText("금액(만)").hover();
+  await expect(order).not.toHaveAttribute("data-rate-hidden");
+  await rate.click();
+  await expect(order).toHaveAttribute("data-rate-hidden");
+  await expect(rate).toHaveAttribute("aria-checked", "false");
+});
+
+test("설정 판은 창 옆에 열려 창을 가리지 않는다", async ({ page, scenario }) => {
+  ordersOn(scenario);
+  tradingApi(scenario);
+  await openOrderWindow(page, scenario, false, "krx", LIMITS, false, snapshot(BASE), (windows) => windows, true, 380);
+  await page.getByTestId("order-settings-button").click();
+  const pop = page.getByTestId("order-settings");
+  await expectMenuOpened(pop);
+  const [panel, order] = [(await pop.boundingBox())!, (await page.getByTestId("order-window").boundingBox())!];
+  expect(panel.x >= order.x + order.width || panel.x + panel.width <= order.x).toBe(true);
+});

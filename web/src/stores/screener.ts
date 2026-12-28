@@ -13,6 +13,7 @@ import { runScreen, runScreenHistory, ScreenerHistoryRefusedError } from "../api
 import type { WindowId } from "../layout/kinds";
 import { codeStamp, screenHold } from "../lib/customCondition";
 import { DEFAULT_SORT, hasPendingRefetch, isUpdating, type PastDateRange, type ResultSort, type ScreenerExtraColumn } from "../lib/screener";
+import type { ScreenerColumnPrefs } from "./settingsPeek";
 import { useCustomIndicators } from "./customIndicators";
 
 export type ScreenerMode = "today" | "past";
@@ -90,6 +91,12 @@ interface SeenStore {
 interface AutoRerunTarget {
   screen: Screen;
   key: string;
+}
+
+const withToggled = (columns: readonly ScreenerExtraColumn[], column: ScreenerExtraColumn) => (columns.includes(column) ? columns.filter((c) => c !== column) : [...columns, column]);
+
+export function toggledColumn<T extends Pick<ScreenerColumnPrefs, "extraColumns" | "hiddenAutoColumns">>({ extraColumns, hiddenAutoColumns }: T, column: ScreenerExtraColumn, autoShown: boolean): Partial<ScreenerColumnPrefs> {
+  return autoShown ? { hiddenAutoColumns: withToggled(hiddenAutoColumns, column) } : { extraColumns: withToggled(extraColumns, column) };
 }
 
 interface ScreenerState {
@@ -195,22 +202,7 @@ export const useScreenerStore = create<ScreenerState>()((set, get) => {
     followPastDay: true,
     pastWindows: {},
     setSort: (sort) => set({ sort }),
-    toggleColumn: (column, autoShown) =>
-      set((s) => {
-        const currentlyOn = autoShown ? !s.hiddenAutoColumns.includes(column) : s.extraColumns.includes(column);
-        if (autoShown) {
-          return {
-            hiddenAutoColumns: currentlyOn
-              ? [...s.hiddenAutoColumns, column]
-              : s.hiddenAutoColumns.filter((c) => c !== column),
-          };
-        }
-        return {
-          extraColumns: currentlyOn
-            ? s.extraColumns.filter((c) => c !== column)
-            : [...s.extraColumns, column],
-        };
-      }),
+    toggleColumn: (column, autoShown) => set((s) => toggledColumn(s, column, autoShown)),
     resetColumns: () => set({ extraColumns: [], hiddenAutoColumns: [], showBars: true }),
     setShowBars: (showBars) => set({ showBars }),
     setFollowMinutePeriod: (followMinutePeriod) => set({ followMinutePeriod }),

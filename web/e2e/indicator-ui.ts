@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { expect } from "./harness";
+import { expect, expectMenuOpened } from "./harness";
 
 export const addDialog = (page: Page): Locator => page.getByRole("dialog", { name: /^(지표와 차트 설정|지표 더하기)$/ });
 export const addInput = (page: Page): Locator => addDialog(page).getByRole("combobox", { name: "지표·비교 찾기" });
@@ -19,6 +19,7 @@ export async function openAdd(page: Page): Promise<Locator> {
     }
   }
   await expect(addDialog(page)).toBeVisible();
+  await expectMenuOpened(addDialog(page));
   return addDialog(page);
 }
 

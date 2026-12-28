@@ -29,6 +29,7 @@ import { assignWatchCell } from "./watchGridActions";
 import { commitWatchRow, createActiveRowStore, createRowPreviewStore, createRowSelectionStore, nextWatchRowAfterRemoval, syncWatchActiveRows, useWatchKeys, watchActiveTarget, type WatchRowBoard, watchRowsOf } from "./watchKeys";
 import { WatchRow, WatchRowMenu, type WatchRowMenuState } from "./WatchRow";
 import { WatchSpotMenu, type WatchSpotMenuState } from "./WatchSpotMenu";
+import { gapHintOf, rowHintOf, type WatchMenuMark, type WatchMenuPreview } from "./watchMenuPreview";
 import { useWatchRevealStore } from "./watchReveal";
 import { type MemoHead, type WatchSectionSlice } from "./watchVirtual";
 import "./watch.css";
@@ -205,6 +206,9 @@ export function WatchBoard({ sender, lists, slots, cellLists, shape, fit, metric
   const menuFocusRef = useRef<HTMLElement | null>(null);
   const pendingMenuCloseRef = useRef<WatchRowRef | null>(null);
   const menuList = menu === null ? undefined : listById(lists, menu.listId);
+  const [menuMark, setMenuMark] = useState<WatchMenuMark | null>(null);
+  const menuPreview: WatchMenuPreview | null = menu === null || menuList === undefined || menuMark === null ? null : { list: menuList, row: menu.row, name: menu.name, mark: menuMark };
+  const menuGap = useMemo(() => (menuPreview === null ? null : gapHintOf(menuPreview)), [menuPreview?.mark, menuPreview?.name]);
   const skipNextMenuFocusRef = useRef(false);
   useEffect(() => {
     if (menu !== null && (menuList === undefined || !rowExists(menuList, menu.row))) setMenu(null);
@@ -328,6 +332,7 @@ export function WatchBoard({ sender, lists, slots, cellLists, shape, fit, metric
       activeRow={activeRow}
       selection={selection}
       menuOpen={menu !== null && menu.listId === list.id && menu.row.code === code && menu.row.groupId === groupId}
+      hint={rowHintOf(menuPreview, menuGap, list.id, { code, groupId })}
       dropBefore={drag.isRowDropBefore(list.id, groupId, code) || memoDrag.isBeforeRow(list.id, groupId, code)}
       dragging={drag.dragged !== null && drag.dragged.listId === list.id && drag.dragged.row.code === code && drag.dragged.row.groupId === groupId}
       onMoveRow={moveRow}
@@ -493,6 +498,7 @@ export function WatchBoard({ sender, lists, slots, cellLists, shape, fit, metric
           onMoveRow={moveRow}
           onRemoveRow={removeRow}
           onEditMemo={startEditing(menuList.id)}
+          onMark={setMenuMark}
           onClose={closeRowMenu}
         />
       )}

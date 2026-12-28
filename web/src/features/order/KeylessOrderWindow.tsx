@@ -5,7 +5,7 @@ import { ladderRowHeightPx } from "../../layout/windows/orderSettings";
 import { createValueStore } from "../../lib/valueStore";
 import { supportedRoutes } from "../../orders/order/orderCapabilities";
 import { useTradeSoundWatch } from "../../stores/tradeSound";
-import { useLadderDensity, useOrderSettings, useUiStore } from "../../stores/ui";
+import { useShownLadderDensity, useLadderLook, useOrderSettings, useUiStore } from "../../stores/ui";
 import { useWindowReplayActions } from "../book-replay/useWindowReplayActions";
 import { useShownRejection } from "../market-window/feedStatus";
 import { LadderFooter, TotalFigure } from "../market-window/LadderFooter";
@@ -62,7 +62,8 @@ function OrdersOffNotice({ nudged }: { readonly nudged: boolean }) {
 
 export function KeylessOrderWindow({ id, code, infoPager, block }: { readonly id: WindowId; readonly code: SymbolCode; readonly infoPager: InfoPager; readonly block: OrderBlock }) {
   const windowVisible = useWindowVisible();
-  const settings = useOrderSettings();
+  const savedSettings = useOrderSettings();
+  const settings = useLadderLook();
   const setSettings = useUiStore((s) => s.setOrderSettings);
   const market = useLadderMarket(code, infoPager, settings.skipSpreadGap, id);
   const { feed, replay, footer, symbolInfo } = market;
@@ -75,13 +76,13 @@ export function KeylessOrderWindow({ id, code, infoPager, block }: { readonly id
   const drag = useOrderDrag(ladder, ignore, false);
   const hover = useMemo(() => createValueStore<HoverCell | null>(null), []);
   const { nudged, nudge } = useNudge();
-  const density = useLadderDensity();
+  const density = useShownLadderDensity();
   const live = replay.kind === "live";
 
   return (
     <div className="od" data-testid="order-window" data-symbol={code} data-venue={venue} data-quote-venue={market.venue} data-keyless="" data-rate-hidden={settings.rate ? undefined : ""} data-ladder-density={density} data-replay={live ? undefined : replay.kind}>
       <WindowHeadSlot windowId={id} slot="tools">
-        <OrderSettingsPopover settings={settings} venue={venue} routes={supportedRoutes(capabilities)} mock={mock} nxtNotTraded={venue === "nxt" && symbolInfo?.nxtEnabled === false} onChange={setSettings} />
+        <OrderSettingsPopover settings={savedSettings} venue={venue} routes={supportedRoutes(capabilities)} mock={mock} nxtNotTraded={venue === "nxt" && symbolInfo?.nxtEnabled === false} onChange={setSettings} />
       </WindowHeadSlot>
       {block === "key_missing" ? <KeyGate nudged={nudged} /> : <OrdersOffNotice nudged={nudged} />}
       <div className="bk-ladder od-ladder-wrap" data-state={body.kind === "past" || body.kind === "live" ? undefined : ""} onClick={(event) => { if (isOrderCell(event.target)) nudge(); }} onContextMenuCapture={swallowContextMenu}>

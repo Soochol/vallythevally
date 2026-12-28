@@ -90,11 +90,13 @@ function swallowReleaseClick(): void {
   window.addEventListener("pointerdown", cancel, { capture: true, once: true });
 }
 
-export function useOrderDrag(ladder: RefObject<HTMLElement | null>, onDrop: (source: DragSource, outcome: DragOutcome) => void, canModify = true): OrderDrag {
+export function useOrderDrag(ladder: RefObject<HTMLElement | null>, onDrop: (source: DragSource, outcome: DragOutcome) => void, canModify = true, lastPrice: number | null = null): OrderDrag {
   const views = useMemo(() => createValueStore<DragView | null>(null), []);
   const active = useRef<ActiveDrag | null>(null);
   const drop = useRef(onDrop);
   const amendable = useRef(canModify);
+  const last = useRef(lastPrice);
+  useEffect(() => { last.current = lastPrice; }, [lastPrice]);
   useEffect(() => { drop.current = onDrop; });
   useEffect(() => { amendable.current = canModify; }, [canModify]);
   useEffect(() => () => active.current?.finish(true), []);
@@ -110,6 +112,7 @@ export function useOrderDrag(ladder: RefObject<HTMLElement | null>, onDrop: (sou
     let pointer = start;
     let geometry: LadderGeometry | null = null;
     let target: DragTarget = { kind: "ladder" };
+    let judgedLast = last.current;
     let frame = 0;
     let moved = false;
     let finished = false;
@@ -119,7 +122,8 @@ export function useOrderDrag(ladder: RefObject<HTMLElement | null>, onDrop: (sou
       const next = targetAt(geometry, origin, start, pointer);
       if (views.get() !== null && sameDragTarget(target, next)) return;
       target = next;
-      const view = { source, target, canModify: modifiable };
+      judgedLast = last.current;
+      const view = { source, target, canModify: modifiable, lastPrice: judgedLast };
       mark(view);
       views.set(view);
     };
@@ -158,7 +162,7 @@ export function useOrderDrag(ladder: RefObject<HTMLElement | null>, onDrop: (sou
         return;
       }
       swallowNextClick();
-      drop.current(source, judgeDrag({ source, target, canModify: modifiable, escaped: false }));
+      drop.current(source, judgeDrag({ source, target, canModify: modifiable, lastPrice: judgedLast, escaped: false }));
     };
     const onMove = (e: PointerEvent) => {
       if (e.pointerId !== pointerId) return;

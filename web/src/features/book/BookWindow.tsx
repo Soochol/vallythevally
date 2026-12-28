@@ -2,7 +2,7 @@ import { useWindowHeadSlot, WindowHeadOr } from "../workspace/windowHeadSlot";
 import { useMemo, useRef } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { WindowId } from "../../layout/kinds";
-import { useLadderDensity, useOrderSettings, useUiStore } from "../../stores/ui";
+import { useShownLadderDensity, useLadderLook, useOrderSettings, useUiStore } from "../../stores/ui";
 import { useTradeSoundWatch } from "../../stores/tradeSound";
 import { MarketHead } from "../market-window/MarketHead";
 import { useShownRejection } from "../market-window/feedStatus";
@@ -40,10 +40,11 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
   const titledByHead = useWindowHeadSlot(id, "inline") !== null;
   const windowVisible = useWindowVisible();
   const ladderBox = useRef<HTMLDivElement>(null);
-  const settings = useOrderSettings();
+  const savedSettings = useOrderSettings();
+  const settings = useLadderLook();
   const setSettings = useUiStore((s) => s.setOrderSettings);
   const { divider, skipSpreadGap, rate } = settings;
-  const resolvedLadderDensity = useLadderDensity();
+  const resolvedLadderDensity = useShownLadderDensity();
   const rowHeightPx = ladderRowHeightPx(resolvedLadderDensity);
   const market = useLadderMarket(code, pager, skipSpreadGap, id);
   const otherLinkTickReplay = useOtherLinkTickReplay(id, code);
@@ -67,8 +68,8 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
     previousClose: market.headPreviousClose,
   });
   const settingsPopover = useMemo(
-    () => <BookSettingsPopover settings={settings} onChange={setSettings} />,
-    [settings, setSettings],
+    () => <BookSettingsPopover settings={savedSettings} onChange={setSettings} />,
+    [savedSettings, setSettings],
   );
   const rejection = useShownRejection(feed.rejected, market.feedClosed);
 

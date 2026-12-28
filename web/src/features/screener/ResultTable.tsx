@@ -16,7 +16,6 @@ import {
 import { WATCH_COLUMN_LABEL } from "../../lib/watchlist";
 import { densitySpec, listRowHeightPx, PAIR_ROW_EXTRA_PX } from "../../persist/density";
 import { chartWindow, useLayoutStore } from "../../stores/layout";
-import { useScreenerStore } from "../../stores/screener";
 import { useSelectionStore } from "../../stores/selection";
 import { symbolDragProps } from "../../stores/symbolDrag";
 import { useDensity } from "../../stores/ui";
@@ -25,8 +24,8 @@ import { addRowToCompare } from "../list/symbolRowMenu";
 import { TableHead } from "../ui/ColHead";
 import { visibleRowRange } from "../order/priceRange";
 import { MATCHED_LABEL, matchedColumnPx, matchedConditionTotal, MatchedConditions } from "./MatchedConditions";
-import { ResultRowMenu, type ResultMenuState } from "./ResultRowMenu";
-import { activeScreenerColumns, isPairRowColumn, matchedColumnSpan, screenerColumnWidth } from "./ScreenerColumnPicker";
+import { SymbolRowMenu, type SymbolMenuPlace } from "../watch/SymbolRowMenu";
+import { activeScreenerColumns, isPairRowColumn, matchedColumnSpan, screenerColumnWidth, useShownColumnPrefs } from "./ScreenerColumnPicker";
 import {
   LIST_COLUMN_GAP,
   LIST_MARK_WIDTH,
@@ -255,10 +254,8 @@ export const ResultTable = memo(function ResultTable({
   const density = useDensity();
   const desktopRowHeight = listRowHeightPx(density) + PAIR_ROW_EXTRA_PX;
   const { winPadXPx: edgePx, rowFontPx } = densitySpec(density);
-  const [menu, setMenu] = useState<ResultMenuState | null>(null);
-  const extraColumns = useScreenerStore((s) => s.extraColumns);
-  const hiddenAutoColumns = useScreenerStore((s) => s.hiddenAutoColumns);
-  const showBars = useScreenerStore((s) => s.showBars);
+  const [menu, setMenu] = useState<(SymbolMenuPlace & { readonly code: SymbolCode }) | null>(null);
+  const { extraColumns, hiddenAutoColumns, showBars } = useShownColumnPrefs();
   const [viewport, setViewport] = useState(() => ({
     top: 0,
     height: FIRST_PAINT_HEIGHT,
@@ -567,7 +564,7 @@ export const ResultTable = memo(function ResultTable({
       {bottomSpacerHeight > 0 && <tr aria-hidden="true" style={{ height: bottomSpacerHeight }}><td colSpan={cellCount} className="p-0" /></tr>}
     </tbody>
   </table>
-  {menu && menuRow && <ResultRowMenu row={menuRow} menu={menu} root={table} focusTarget={menuFocusRef}
+  {menu && menuRow && <SymbolRowMenu symbol={{ code: menuRow.symbol, name: menuRow.name }} place={menu} root={table} focusTarget={menuFocusRef}
     onClose={() => setMenu((current) => current === menu ? null : current)} />}
   </>;
 });

@@ -12,7 +12,7 @@ import { resolveColorHex } from "./resolveColor";
 
 export interface ThemeSwatch<T extends string> { name: string; value: T; css: string; dashed?: boolean }
 
-export function ColorTable<T extends string = PaletteColorToken>({ label, value, theme = [], legacyTheme = [], width = 1, more, startFolded = false, adaptContrast = false, onChange }: {
+export function ColorTable<T extends string = PaletteColorToken>({ label, value, theme = [], legacyTheme = [], width = 1, more, startFolded = false, adaptContrast = false, onPeek, onChange }: {
   label: string;
   value: HexColor | PaletteColorToken | T;
   theme?: readonly ThemeSwatch<T>[];
@@ -21,8 +21,10 @@ export function ColorTable<T extends string = PaletteColorToken>({ label, value,
   more?: ColorMore;
   startFolded?: boolean;
   adaptContrast?: boolean;
+  onPeek?: (color: HexColor | PaletteColorToken | T | null) => void;
   onChange(color: HexColor | PaletteColorToken | T): void;
 }) {
+  const peekAt = (color: HexColor | PaletteColorToken | T) => onPeek && ((over: boolean) => onPeek(over ? color : null));
   const recent = useRecentColors();
   const [custom, setCustom] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -78,7 +80,7 @@ export function ColorTable<T extends string = PaletteColorToken>({ label, value,
       : <div className="color-table-head"><span>{label}</span>{current}</div>}
     {adapted && <div className="color-table-adapt"><i style={{ background: shownHex }} /><span>테마 대비 자동 보정 표시 ({shownHex})</span></div>}
     {tableShown && <>
-    <ColorGrid label="색상표" selected={paletteToken} onChoose={(token) => onChange(token)} />
+    <ColorGrid label="색상표" selected={paletteToken} onPeek={onPeek} onChoose={(token) => onChange(token)} />
     {theme.length > 0 && (
       <div role="group" aria-label="테마 색" className="color-table-row">
         <span aria-hidden="true">{theme.every((s) => s.dashed) ? "점선" : "테마"}</span>
@@ -91,6 +93,7 @@ export function ColorTable<T extends string = PaletteColorToken>({ label, value,
               hex={resolveColorHex(swatch.css, mode)}
               dashed={swatch.dashed}
               pressed={swatch.value === value}
+              onPeek={peekAt(swatch.value)}
               onClick={() => onChange(swatch.value)}
             />
           ))}
@@ -104,7 +107,7 @@ export function ColorTable<T extends string = PaletteColorToken>({ label, value,
     <div role="group" aria-label="최근 쓴 색상" className="color-table-row">
       <span aria-hidden="true">최근</span>
       {recent.length
-        ? <div className="color-table-cells">{recent.map((color) => <Swatch key={color} name="최근 색상" css={color} hex={color} pressed={isCustomHex && sameColor(hex, color)} onClick={() => chooseHex(color)} />)}</div>
+        ? <div className="color-table-cells">{recent.map((color) => <Swatch key={color} name="최근 색상" css={color} hex={color} pressed={isCustomHex && sameColor(hex, color)} onPeek={peekAt(color)} onClick={() => chooseHex(color)} />)}</div>
         : <p>고른 색이 여기에 모입니다</p>}
     </div>
     <div className="color-table-foot">

@@ -26,7 +26,7 @@ import { ACK_OK, afterHoursFrame, type ApiAnswer, type ApiRequest, NXT_UNORDERAB
 import { daySummaryOf } from "./fixtures/scenario";
 import type { SyntheticGateway } from "./fixtures/vault";
 import { ACCOUNT as ENGINE_ACCOUNT, KEY_ONE, KEY_TWO } from "./fixtures/vault-engine";
-import { type Scenario, activateWindow, cell, DEFAULT_LAYOUT_ID, expect } from "./harness";
+import { type Scenario, activateWindow, cell, DEFAULT_LAYOUT_ID, expect, expectMenuOpened } from "./harness";
 
 export const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
 export const CODE = "005930";
@@ -120,10 +120,8 @@ export const win = (page: Page) => page.getByTestId("order-window");
 
 export async function pickLadderSpacing(scope: Locator, spacing: LadderSpacing): Promise<void> {
   const group = scope.getByRole("group", { name: "호가 간격", exact: true });
-  if (spacing === "auto") return group.getByRole("button", { name: "목록 밀도 따름", exact: true }).click();
-  const fixed = group.getByRole("button", { name: "따로 고정", exact: true });
-  if ((await fixed.getAttribute("aria-pressed")) !== "true") await fixed.click();
-  await scope.getByRole("slider", { name: "호가 간격 단계", exact: true }).fill(String(densityStep(spacing)));
+  await expectMenuOpened(scope);
+  await group.getByRole("button", { name: spacing === "auto" ? "자동" : new RegExp(`^${densityStep(spacing)} `) }).click();
 }
 export async function orderConnected(page: Page): Promise<void> {
   await expect(win(page)).toBeVisible();

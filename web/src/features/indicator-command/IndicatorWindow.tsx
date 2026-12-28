@@ -1,4 +1,4 @@
-import { type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, useEffect, useId, useRef, useState } from "react";
+import { type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { isUndoKey, undoChartSettings } from "../../chart/settingsHistory";
 import type { WindowId } from "../../layout/kinds";
 import { isTypingTarget } from "../../lib/typingTarget";
@@ -6,9 +6,11 @@ import { useCell } from "../../stores/layout";
 import { type IndicatorWindowTab, runLatestToastUndo, useSelectionStore } from "../../stores/selection";
 import { CloseIcon } from "../../ui/icons";
 import { Popover } from "../../ui/Popover";
+import { belowTopbar, OVERLAY_GAP } from "../../ui/position";
 import { isInLayerOpenedFrom } from "../../ui/topLayer";
-import { ChartSettingsSections, useChartSettingsModified } from "../chart-settings/ChartSettingsDialog";
+import { ChartSettingsSections } from "../chart-settings/ChartSettingsDialog";
 import { moveChatWindowRect } from "../community/chatWindowGeometry";
+import { besideWindowPoint } from "../overlay/SettingsDrop";
 import { IndicatorFinder } from "./IndicatorFinder";
 import { CHART_POP_TRIGGERS, cellSelector } from "./open";
 
@@ -30,7 +32,7 @@ function openerOf(cellId: WindowId): HTMLElement | null {
 const opensAnother = (target: Node, cellId: WindowId): boolean =>
   target instanceof Element && target.closest(`${CHART_POP_TRIGGERS}, [data-indicator-command], [data-indicator-fold], [data-chart-panel-toggle]:not([data-chart-panel-toggle="${CSS.escape(cellId)}"])`) !== null;
 
-function useWindowDrag() {
+function useWindowPlace(cellId: WindowId) {
   const panel = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState<{ x: number; y: number } | null>(null);
   const stop = useRef<(() => void) | null>(null);
@@ -51,6 +53,13 @@ function useWindowDrag() {
     return () => window.removeEventListener("resize", keepInside);
   }, [moved]);
   useEffect(() => () => stop.current?.(), []);
+  useLayoutEffect(() => {
+    const node = panel.current;
+    if (!node) return;
+    const opener = openerOf(cellId);
+    const point = opener && besideWindowPoint(opener, { width: node.offsetWidth, height: node.offsetHeight });
+    setPlace(point && { x: point.left, y: point.top });
+  }, [cellId]);
 
   const onPointerDown = (event: ReactPointerEvent<HTMLElement>) => {
     event.stopPropagation();
@@ -67,19 +76,19 @@ function useWindowDrag() {
     window.addEventListener("pointercancel", () => listening.abort(), { signal });
   };
 
-  const style: CSSProperties | undefined = place === null ? undefined : { left: place.x, top: place.y, right: "auto", bottom: "auto", margin: 0 };
+  const maxHeight = `calc(100dvh - ${belowTopbar() + OVERLAY_GAP}px)`;
+  const style: CSSProperties = place === null ? { maxHeight } : { maxHeight, left: place.x, top: place.y, right: "auto", bottom: "auto", margin: 0 };
   return { panel, style, onPointerDown };
 }
 
 export function IndicatorWindow({ cellId }: { cellId: WindowId }) {
   const state = useSelectionStore((s) => s.indicatorWindow);
   const cell = useCell(cellId);
-  const settingsModified = useChartSettingsModified(cell);
   const id = useId();
   const searchInput = useRef<HTMLInputElement>(null);
   const [openedFrom] = useState(() => document.activeElement);
-  const drag = useWindowDrag();
   const tab = state?.tab ?? "indicators";
+  const drag = useWindowPlace(cellId);
   const focusNonce = state?.focusNonce ?? 0;
   const tabDomId = (item: IndicatorWindowTab) => `${id}-${item}`;
 
@@ -131,6 +140,7 @@ export function IndicatorWindow({ cellId }: { cellId: WindowId }) {
       role="dialog"
       aria-label="지표와 차트 설정"
       data-indicator-window={cellId}
+      data-drop=""
       data-chart-control=""
       className="ind-win phone:hidden"
       style={drag.style}
@@ -146,12 +156,10 @@ export function IndicatorWindow({ cellId }: { cellId: WindowId }) {
               role="tab"
               aria-selected={tab === item.id}
               tabIndex={tab === item.id ? 0 : -1}
-              data-modified={item.id === "settings" && settingsModified ? "true" : undefined}
               className="ind-win-tab"
               onClick={() => useSelectionStore.getState().showIndicatorWindow(item.id)}
             >
               <span className="tabular-nums">{item.id === "indicators" && addedCount > 0 ? `${item.label} ${addedCount}` : item.label}</span>
-              {item.id === "settings" && <span aria-hidden="true" className="ind-win-mod" />}
             </button>
           ))}
         </div>
@@ -159,7 +167,7 @@ export function IndicatorWindow({ cellId }: { cellId: WindowId }) {
       </header>
       {tab === "indicators"
         ? <IndicatorFinder cellId={cellId} section={state.section} inputRef={searchInput} />
-        : <div className="ind-win-settings"><ChartSettingsSections cellId={cellId} embedded /></div>}
+        : <ChartSettingsSections cellId={cellId} />}
     </Popover>
   );
 }

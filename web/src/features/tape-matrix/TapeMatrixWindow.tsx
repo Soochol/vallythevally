@@ -7,6 +7,7 @@ import { type Density, densitySpec } from "../../persist/density";
 import { useFeedLink } from "../../stores/kiwoomLink";
 import { useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
+import { endSettingPeek, peekSetting, usePeeked } from "../../stores/settingsPeek";
 import { useDensity } from "../../stores/ui";
 import { readDensityCssPx } from "../../styles/cssDensity";
 import { FeedConnectGate } from "../market-window/MarketWindowGate";
@@ -45,7 +46,8 @@ export function TapeMatrixWindow({ id }: { id: WindowId }) {
   const windowLink = rawWindow?.link ?? null;
   const selectedCode = useLayoutStore((s) => (windowLink !== null ? (s.groupSymbols[windowLink] ?? null) : null));
   const grid = useTapeGrid(id);
-  const { show } = useMemo(() => resolveTapeMatrixConfig(rawWindow), [rawWindow]);
+  const { show: savedShow } = useMemo(() => resolveTapeMatrixConfig(rawWindow), [rawWindow]);
+  const show = usePeeked("tapeMatrix", savedShow, id);
   const bodyRef = useRef<HTMLDivElement>(null);
   const venueAnchorRef = useRef<HTMLElement | null>(null);
   const [venueMenuIndex, setVenueMenuIndex] = useState<number | null>(null);
@@ -121,14 +123,15 @@ export function TapeMatrixWindow({ id }: { id: WindowId }) {
     <div className="tm-window" data-testid="tape-matrix-window" data-link={windowLink ?? undefined}>
       <WindowHeadOr windowId={id} slot="inline"><TapeMatrixToolbar
         grid={grid}
-        show={show}
+        show={savedShow}
         hiddenSymbols={hiddenSymbolCount(grid)}
         filledCells={filledCells}
         body={bodySize}
         metrics={metrics}
         onResize={(cols, rows) => writeTapeGrid(id, resizeGrid(readTapeGrid(id), cols, rows))}
         onRevealHidden={() => writeTapeGrid(id, revealHidden(readTapeGrid(id)))}
-        onToggleShow={(key: keyof TapeMatrixShow, checked) => useLayoutStore.getState().setWindowTapeMatrix(id, { show: { ...show, [key]: checked } })}
+        onPeekShow={(key, checked) => (checked === null ? endSettingPeek() : peekSetting("tapeMatrix", (saved) => ({ ...saved, [key]: checked }), id))}
+        onToggleShow={(key: keyof TapeMatrixShow, checked) => useLayoutStore.getState().setWindowTapeMatrix(id, { show: { ...savedShow, [key]: checked } })}
         onClearAll={() => clearAllTapeCells(id)}
       /></WindowHeadOr>
       <div ref={bodyRef} className="tm-body" data-testid="tape-matrix-body" style={{ "--tm-grid-pad-x": `${metrics.gridPadX}px`, "--tm-grid-pad-y": `${metrics.gridPadY}px`, "--tm-grid-gap": `${metrics.gridGap}px`, "--tm-head-h": `${metrics.cardHeadHeight}px`, "--tm-foot-h": `${metrics.cardFootHeight}px` } as CSSProperties}>

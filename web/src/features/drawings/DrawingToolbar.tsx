@@ -1,6 +1,6 @@
 import { Popover } from "../../ui/Popover";
 import { Menu } from "../menu/Menu";
-import { ContextMenuHighlight, useContextMenuLook } from "../menu/contextMenu";
+import { ContextMenuHighlight, useDropMenu } from "../menu/contextMenu";
 import { PopoverFrame } from "../overlay/PopoverFrame";
 import { Kbd } from "../ui/Kbd";
 import { Icon, DRAWING_ICONS, KeycapIcon, StarIcon } from "../../ui/icons";
@@ -192,7 +192,7 @@ function ToolGroup({ label, tools, keys, onChoose, pinnable = true, children }: 
   const wrapper = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const pinned = useUiStore((s) => s.prefs.drawing.pinnedTools);
-  const look = useContextMenuLook(true);
+  const drop = useDropMenu(true);
   const typed = useRef({ text: "", at: 0 });
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const held = useRef(false);
@@ -212,7 +212,7 @@ function ToolGroup({ label, tools, keys, onChoose, pinnable = true, children }: 
     onClickCapture: (e) => { const swallow = held.current && pointerClick(e); held.current = false; if (swallow) { e.preventDefault(); e.stopPropagation(); } },
   };
   return <div className="draw-group" data-tools="" data-open={open || undefined} ref={wrapper}>{children(press)}<div className="draw-group-toggle"><button ref={trigger} type="button" aria-label={`${label} 펼치기`} title={label} aria-haspopup="menu" aria-expanded={open} className="draw-group-dot" onClick={() => setOpen(!open)}><svg viewBox="0 0 8 8" width="7" height="7" aria-hidden="true"><path d="M2 1.5 L6.5 4 L2 6.5 Z" fill="currentColor" /></svg></button>
-    {open && <Popover data-chart-control data-context-look={look} anchor={trigger} anchorRect={besideRail} follow placement="right" role="menu" aria-label={label} className="draw-tool-menu" onClose={() => setOpen(false)} onKeyDown={(e) => {
+    {open && <Popover data-chart-control data-context-menu={drop ? "" : undefined} anchor={trigger} anchorRect={besideRail} follow placement="right" role="menu" aria-label={label} className="draw-tool-menu" onClose={() => setOpen(false)} onKeyDown={(e) => {
       e.stopPropagation();
       if (e.nativeEvent.isComposing) return;
       if (e.key === "Tab") { setOpen(false); return; }
@@ -236,7 +236,7 @@ function ToolGroup({ label, tools, keys, onChoose, pinnable = true, children }: 
       buttons[menuIndex(buttons.map((b) => b.getAttribute("aria-label") ?? b.textContent ?? ""), index, e.key, letters ? typed.current.text : "")]?.focus();
     }}>
       <PopoverFrame head={{ title: label }}>
-        {look && <ContextMenuHighlight look={look} />}
+        {drop && <ContextMenuHighlight />}
         <div className="draw-tool-grid" role="none">{tools.map((tool) => <div className="draw-tool-choice" key={tool.tool}>
           <button type="button" role="menuitem" onClick={() => { onChoose(tool); setOpen(false); }}><Icon path={tool.icon} size={28} strokeWidth={1.4} /><span>{tool.label}</span>{shortcutOf(keys, toolActionId(tool.tool)) && <Kbd aria-hidden="true">{shortcutOf(keys, toolActionId(tool.tool))}</Kbd>}</button>
           {pinnable && <button type="button" role="menuitemcheckbox" aria-label={`${tool.label} 막대에 고정`} aria-checked={pinned.includes(tool.tool)} title="막대에 고정" onClick={() => {

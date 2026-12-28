@@ -2,9 +2,8 @@ import { useRef, useState } from "react";
 import { CogIcon } from "../../ui/icons";
 import { LadderSettingsGroup } from "../order/LadderSettingsGroup";
 import type { OrderSettings } from "../../layout/windows/orderSettings";
-import { Popover } from "../../ui/Popover";
-import { PopoverFrame } from "../overlay/PopoverFrame";
-import { TradeHighlightField } from "../trades/TradeHighlightField";
+import { SettingsDrop } from "../overlay/SettingsDrop";
+import { TradeHighlightField, TradeSoundRow } from "../trades/TradeHighlightField";
 
 interface Props {
   readonly settings: OrderSettings;
@@ -30,21 +29,11 @@ export function BookSettingsPopover({ settings, onChange }: Props) {
         <CogIcon size={14} />
       </button>
       {open && (
-        <Popover
-          solid
-          settings
-          anchor={opener}
-          releasesClick={(target) => opener.current?.contains(target) === true}
-          onClose={() => setOpen(false)}
-          role="dialog"
-          aria-label="10호가 설정"
-          data-testid="book-settings"
-        >
-          <PopoverFrame head={{ title: "10호가 설정" }}>
-            <LadderSettingsGroup settings={settings} onChange={onChange} />
-            <TradeHighlightField />
-          </PopoverFrame>
-        </Popover>
+        <SettingsDrop anchor={opener} label="10호가 설정" testId="book-settings" onClose={() => setOpen(false)}>
+          <LadderSettingsGroup settings={settings} onChange={onChange} />
+          <TradeHighlightField />
+          <TradeSoundRow />
+        </SettingsDrop>
       )}
     </div>
   );

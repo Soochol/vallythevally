@@ -2,8 +2,8 @@ import { memo } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { Venue } from "../../api/generated/Venue";
 import type { TradeRow } from "../../feed/tradeTape";
-import { activeThresholdWon, isTradeHighlighted } from "../../layout/windows/tradeHighlight";
-import { useTradeHighlight } from "../../stores/ui";
+import { isTradeHighlighted } from "../../layout/windows/tradeHighlight";
+import { useTradeHighlightThreshold } from "../../stores/ui";
 import { formatQuantity, formatStrength } from "../market-window/format";
 import { tradeRowsOf } from "../market-window/recentTrades";
 import { useTradeTape } from "../trades/useTradeTape";
@@ -42,7 +42,7 @@ function StrengthFigure({ strength }: { readonly strength: number | null }) {
 
 export const TapeTrades = memo(function TapeTrades({ index, symbol, venue, active, prevClose }: TapeTradesProps) {
   const { state, view } = useTradeTape(symbol, venue, { active });
-  const thresholdWon = activeThresholdWon(useTradeHighlight());
+  const thresholdWon = useTradeHighlightThreshold();
   return (
     <div className="tm-trades" data-testid={`tape-trades-${index}`}>
       <div className="tm-strength">

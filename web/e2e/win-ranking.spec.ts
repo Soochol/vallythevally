@@ -577,7 +577,7 @@ test("줄을 우클릭하면 넣을 곳 체크리스트에서 목록만 보이�
 
   await rowOf(page, "005930").click({ button: "right" });
   const menu = page.getByRole("menu", { name: "삼성전자 행 동작" });
-  await expect(menu.getByRole("menuitem")).toHaveText([/^관심종목에 넣기/, /^종목코드 복사/]);
+  await expect(menu.getByRole("menuitem")).toHaveText([/^관심종목에 넣기/, /^코드 복사/]);
   await expect(menu.getByRole("menuitem", { name: /관심종목에 넣기/ })).toContainText("반도체");
   await menu.getByRole("menuitem", { name: /관심종목에 넣기/ }).click();
 

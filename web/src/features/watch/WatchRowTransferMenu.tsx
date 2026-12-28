@@ -11,18 +11,20 @@ import { WatchListPickerMenu } from "./WatchGroupPickerMenu";
 
 const TRANSFER_COPY: Record<
   WatchRowDrop,
-  { readonly titleSuffix: string; readonly filterLabel: string; readonly menuLabel: string; readonly createVerb: string }
+  { readonly titleSuffix: string; readonly filterLabel: string; readonly menuLabel: string; readonly rowLabel: string; readonly createVerb: string }
 > = {
   move: {
     titleSuffix: "옮길 곳",
     filterLabel: "옮길 곳 찾기",
     menuLabel: "다른 목록으로 옮기기",
+    rowLabel: "목록으로 옮기기",
     createVerb: "옮기기",
   },
   copy: {
     titleSuffix: "복사할 곳",
     filterLabel: "복사할 곳 찾기",
     menuLabel: "다른 목록에 복사",
+    rowLabel: "목록에 복사",
     createVerb: "복사",
   },
 };
@@ -59,8 +61,8 @@ interface TransferSource {
 export function watchRowTransferSubmenuItems(source: TransferSource): MenuItem[] {
   const beside = (how: WatchRowDrop) => (slot: SubmenuSlot) => <WatchRowTransferSubmenu {...source} how={how} slot={slot} />;
   return [
-    { kind: "action", label: TRANSFER_COPY.move.menuLabel, glyph: "moveOut", icon: <ArrowIcon dir="right" />, hint: "▸", submenu: beside("move"), onSelect: () => {} },
-    { kind: "action", label: TRANSFER_COPY.copy.menuLabel, glyph: "copy", icon: <CopyIcon />, hint: "▸", submenu: beside("copy"), onSelect: () => {} },
+    { kind: "action", label: TRANSFER_COPY.move.rowLabel, glyph: "moveOut", icon: <ArrowIcon dir="right" />, hint: "▸", submenu: beside("move"), onSelect: () => {} },
+    { kind: "action", label: TRANSFER_COPY.copy.rowLabel, glyph: "copy", icon: <CopyIcon />, hint: "▸", submenu: beside("copy"), onSelect: () => {} },
   ];
 }
 

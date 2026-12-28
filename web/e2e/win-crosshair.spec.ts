@@ -168,13 +168,16 @@ for (const [source, follower, symbol] of [
 }
 
 const settingsDialog = settingsPanel;
-const crosshairPick = (page: Page) => settingsDialog(page).getByRole("combobox", { name: "십자선 연동", exact: true });
+const crosshairPick = (page: Page) => settingsDialog(page).getByRole("group", { name: "십자선 연동", exact: true });
 
-async function pickCrosshair(page: Page, choice: "끔" | "모든 차트" | "같은 종목" | "같은 연동 그룹") {
-  await crosshairPick(page).click();
-  await page.getByRole("menuitemradio", { name: choice, exact: true }).click();
-  await expect(crosshairPick(page)).toHaveText(choice);
+type CrosshairChoiceLabel = "끔" | "모든 차트" | "같은 종목" | "같은 그룹";
+
+async function pickCrosshair(page: Page, choice: CrosshairChoiceLabel) {
+  await crosshairPick(page).getByRole("button", { name: choice, exact: true }).click();
+  await expectCrosshair(page, choice);
 }
+
+const expectCrosshair = (page: Page, choice: CrosshairChoiceLabel) => expect(crosshairPick(page).getByRole("button", { name: choice, exact: true })).toHaveAttribute("aria-pressed", "true");
 
 async function openTimeSettings(page: Page) {
   await openChartSettings(page);
@@ -231,7 +234,7 @@ test("펼쳐 보기에서 십자선 연동이 제거되고 차트 설정에서 �
   await expect(marker(page)).toBeVisible();
 
   await openTimeSettings(page);
-  await expect(crosshairPick(page)).toHaveText("모든 차트");
+  await expectCrosshair(page, "모든 차트");
   await pickCrosshair(page, "끔");
   await closeSettings(page);
 
@@ -243,15 +246,15 @@ test("펼쳐 보기에서 십자선 연동이 제거되고 차트 설정에서 �
   await page.reload();
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   await openTimeSettings(page);
-  await expect(crosshairPick(page)).toHaveText("끔");
-  await pickCrosshair(page, "같은 연동 그룹");
+  await expectCrosshair(page, "끔");
+  await pickCrosshair(page, "같은 그룹");
   await pollSaved(() => scenario.documents.uiPrefs().crosshairSync).toEqual({ enabled: true, scope: "link" });
   await pickCrosshair(page, "같은 종목");
   await pollSaved(() => scenario.documents.uiPrefs().crosshairSync).toEqual({ enabled: true, scope: "symbol" });
 
   await pickBarCount(page, "보이는 봉", "120봉");
   await settingsDialog(page).getByRole("button", { name: "처음 값으로", exact: true }).click();
-  await expect(crosshairPick(page)).toHaveText("같은 종목");
+  await expectCrosshair(page, "같은 종목");
   await closeSettings(page);
 
   await page.mouse.move(2, 2);

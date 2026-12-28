@@ -15,7 +15,7 @@ vi.mock("../../chart/settings", async (importOriginal) => ({
 
 const CELL = DEFAULT_LAYOUT.windows[0]!.id;
 const showOhlcChange = () => chartWindow(useLayoutStore.getState().layout, CELL).chartSettings.showOhlcChange;
-const reset = () => screen.getByRole<HTMLButtonElement>("button", { name: /기본값 복원/ });
+const reset = () => screen.getByRole<HTMLButtonElement>("button", { name: "처음 값으로" });
 
 beforeEach(installDomShims);
 resetDomAfterEach();
