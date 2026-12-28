@@ -4,6 +4,7 @@ import type { WindowId } from "../../layout/kinds";
 import type { Rect } from "../../layout/placement";
 import { useLayoutStore } from "../../stores/layout";
 import { applySymbolDrop, canDropDraggedSymbol, isSymbolDropKind, readDraggedSymbol, useSymbolDragStore } from "../../stores/symbolDrag";
+import { EdgeLight } from "../ui/EdgeLight";
 import { useIsActiveFrame } from "./activeFrame";
 import { SymbolDropOverlay } from "./SymbolDragOverlay";
 
@@ -90,6 +91,7 @@ export function WindowFrame({ id, name, rect, insetBottom = 0, layer, panelId, o
         <div id={panelId} className={`window-panel overflow-${overflow}`} style={insetBottom > 0 ? { paddingBottom: insetBottom } : undefined} />
         {dropActive && dragPayload && kind && <SymbolDropOverlay kind={kind} payload={dragPayload} />}
       </div>
+      {resizable && !maximized && <EdgeLight host={frame} activeHandle={activeResizeHandle} />}
       {resizable && !maximized && HANDLES.map((handle) => <div key={handle} data-chart-control="" data-resize-handle={handle} data-active-handle={activeResizeHandle === handle ? "" : undefined} aria-label={`${name} 창 크기 ${handle}`} className={`window-resize window-resize-${handle}`} onPointerDown={bindings.resize(handle)} onLostPointerCapture={bindings.header.onLostPointerCapture} />)}
     </section>
   );

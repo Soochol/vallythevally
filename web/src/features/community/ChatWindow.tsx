@@ -8,6 +8,7 @@ import {
 } from "react";
 import { type ChatWindowRect, useCommPanelStore } from "../../stores/commPanel";
 import { useCodeSheet } from "../../stores/customIndicatorStage";
+import { EdgeLight } from "../ui/EdgeLight";
 import { ChatTab } from "./ChatTab";
 import {
   CHAT_WINDOW_GAP,
@@ -90,6 +91,7 @@ export function ChatWindow({ containerRef }: ChatWindowProps) {
   const screenRef = useRef<ChatBounds>(areas.screen);
   const [draftRect, setDraftRect] = useState<ChatWindowRect | null>(null);
   const [dragging, setDragging] = useState(false);
+  const [resizingCorner, setResizingCorner] = useState<ChatResizeCorner | null>(null);
   const interactionRef = useRef<ActiveInteraction | null>(null);
 
   useLayoutEffect(() => {
@@ -162,6 +164,7 @@ export function ChatWindow({ containerRef }: ChatWindowProps) {
       latestRect: rect,
     };
     setDragging(true);
+    setResizingCorner(corner);
     setDraftRect(rect);
   };
 
@@ -190,6 +193,7 @@ export function ChatWindow({ containerRef }: ChatWindowProps) {
       finalRect.height !== active.startRect.height;
     interactionRef.current = null;
     setDragging(false);
+    setResizingCorner(null);
     setDraftRect(null);
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
@@ -221,6 +225,7 @@ export function ChatWindow({ containerRef }: ChatWindowProps) {
           }}
         />
       </div>
+      <EdgeLight host={windowRef} reach="corners" activeHandle={resizingCorner} />
       {RESIZE_CORNERS.map((corner) => (
         <div
           key={corner}

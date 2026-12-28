@@ -64,23 +64,6 @@
   cursor: nwse-resize;
 }
 
-.comm-chat-resize-se::after {
-  content: "";
-  position: absolute;
-  right: var(--s1);
-  bottom: var(--s1);
-  width: var(--s2);
-  height: var(--s2);
-  border-right: 2px solid var(--text-3);
-  border-bottom: 2px solid var(--text-3);
-  pointer-events: none;
-  transition: border-color var(--dur-fast) var(--ease);
-}
-
-.comm-chat-resize-se:hover::after {
-  border-color: var(--accent);
-}
-
 .ch-root {
   --ch-bubble: color-mix(in srgb, var(--text) 5%, var(--overlay));
   --ch-bubble-mine: color-mix(in srgb, var(--text) 14%, var(--overlay));
