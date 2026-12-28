@@ -453,6 +453,31 @@ class PublishFlowTest(unittest.TestCase):
         self.assertFalse(reason_paths[1].exists())
 
 
+class QuietTest(unittest.TestCase):
+    def peaks(self, *last, days=review.QUIET_DAYS):
+        calm = {"high": 100, "close": 100, "tradeAmount": 1_000_000_000}
+        return review.quiet_peaks([calm] * (days + 1 - len(last)) + [calm | bar for bar in last])
+
+    def test_a_stock_with_neither_a_big_day_nor_a_big_rise_is_quiet(self):
+        self.assertEqual(self.peaks({"high": 107, "tradeAmount": 9_900_000_000}), (9_900_000_000, (107 / 100 - 1) * 100))
+
+    def test_one_big_day_or_one_big_rise_at_the_high_keeps_the_stock(self):
+        self.assertIsNone(self.peaks({"tradeAmount": 10_000_000_000}))
+        self.assertIsNone(self.peaks({"high": 109}))
+
+    def test_days_before_the_window_do_not_count_and_a_new_stock_is_not_judged(self):
+        big = {"high": 130, "close": 100, "tradeAmount": 50_000_000_000}
+        calm = {"high": 100, "close": 100, "tradeAmount": 0}
+        self.assertIsNotNone(review.quiet_peaks([big] + [calm] * review.QUIET_DAYS))
+        self.assertIsNone(self.peaks(days=review.QUIET_DAYS - 1))
+
+    def test_a_stock_is_not_asked_about_again_for_four_weeks(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(review, "REVIEWS", Path(folder)):
+            for date, code in (("20261123", "1"), ("20261124", "2"), ("20261221", "3")):
+                review.write_json(review.review_folder(date) / review.QUIET_PROPOSAL, {"date": date, "items": [{"code": code}]})
+            self.assertEqual(review.asked_recently("20261221"), {"2"})
+
+
 class StaleTest(unittest.TestCase):
     def test_themes_without_a_candidate_are_stale_unless_new(self):
         symbols = [{"code": code, "name": code, "marketCode": "0"} for code in ("000010", "000020")]

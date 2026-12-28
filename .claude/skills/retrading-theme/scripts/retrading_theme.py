@@ -27,6 +27,9 @@ KST = timezone(timedelta(hours=9))
 PORT = 8790
 RANK_LIMIT = 150
 MIN_TRADE_AMOUNT = 10_000_000_000
+QUIET_DAYS = 60
+QUIET_RISE_PERCENT = 8
+QUIET_PROPOSAL = "quiet-proposal.json"
 STOCK_MARKETS = ("0", "10")
 CHANGES = ("add", "new", "remove", "delete")
 ACTIONS = CHANGES + ("keep", "hold", "skip")
@@ -94,6 +97,20 @@ for folder in sorted((shared / "rankings").iterdir()):
         days[folder.name] = {kind: [{"code": r["code"], "changeRate": r["changeRate"], "figures": r["figures"]} for r in last["rows"]] for kind, last in found.items()}
 newest = max((shared / "symbols").glob("*.json"))
 print(json.dumps({"days": days, "symbols": [{k: r[k] for k in ("code", "name", "marketCode")} for r in body(newest)["rows"]]}))
+'''
+
+REMOTE_BARS = '''
+import json, pathlib, sqlite3, sys
+shared = pathlib.Path.home() / "vally-data/hoga/shared"
+until, limit, codes = sys.argv[1], int(sys.argv[2]), sys.argv[3].split(",")
+bars = sqlite3.connect(f"file:{shared / 'history/history.db'}?mode=ro", uri=True, timeout=10)
+def newest(code, venue):
+    return bars.execute("select day, high, close, traded_won from daily_bars where symbol = ? and venue = ? and day <= ? order by day desc limit ?", (code, venue, until, limit)).fetchall()
+found = {}
+for code in codes:
+    combined = {day: won or 0 for day, _, _, won in newest(code, 2)}
+    found[code] = [{"day": day, "high": high, "close": close, "tradeAmount": max(won or 0, combined.get(day, 0))} for day, high, close, won in reversed(newest(code, 0))]
+print(json.dumps(found))
 '''
 
 REMOTE_WORDS_READER = '''
@@ -493,6 +510,7 @@ def run_prepare(args):
         news = {"freshFrom": (datetime.strptime(date, "%Y%m%d") - timedelta(days=NEWS_DAYS)).strftime("%Y-%m-%d"), "articles": articles}
         write_json(folder / "news.json", news)
     print(brief(review, news, theme_words))
+    print_quiet_stocks(date)
     if stale_is_due(date):
         print("정리 후보를 본 지 4주가 넘었습니다. stale을 실행합니다")
 
@@ -908,6 +926,46 @@ def run_stale(args):
         print(f"{theme['name']} ({len(theme['symbols'])}종목): {', '.join(names.get(code, code) for code in theme['symbols'])}")
 
 
+def quiet_peaks(bars):
+    if len(bars) <= QUIET_DAYS:
+        return None
+    window = bars[-QUIET_DAYS - 1:]
+    amount = max(bar["tradeAmount"] for bar in window[1:])
+    rise = max((bar["high"] / before["close"] - 1) * 100 for before, bar in zip(window, window[1:]))
+    return None if amount >= MIN_TRADE_AMOUNT or rise >= QUIET_RISE_PERCENT else (amount, rise)
+
+
+def asked_recently(date):
+    since = days_before(date, NEWS_DAYS)
+    asked = [json.loads(path.read_text()) for path in REVIEWS.glob(f"*{FOLDER_SUFFIX}/{QUIET_PROPOSAL}")]
+    return {item["code"] for proposal in asked if since < proposal["date"] < date for item in proposal["items"]}
+
+
+def print_quiet_stocks(date):
+    with forwarded_env() as env:
+        held = themes_by_stock(themes_json(env, "list")["themes"])
+    names = {row["code"]: row["name"] for row in read_server_day(date)["symbols"]}
+    bars = read_server(REMOTE_BARS, date, str(QUIET_DAYS + 1), ",".join(held))
+    if not any(found and found[-1]["day"] == int(date) for found in bars.values()):
+        print(f"주의: {date} 일봉이 아직 없어 그 전날까지로 제거 후보를 봅니다", file=sys.stderr)
+    asked, items = asked_recently(date), []
+    lines = ["| # | 종목 | 테마 | 60일 최대 거래대금 | 60일 최고 상승(고가) |", "|---|---|---|---|---|"]
+    for code, themes in held.items():
+        peaks = quiet_peaks(bars[code])
+        if peaks is None or code in asked:
+            continue
+        name = names.get(code, code)
+        items += [proposal_item({"code": code, "name": name}, "remove", theme, []) for theme in themes]
+        lines.append(f"| {len(numbered({'items': items}))} | {name} | {', '.join(themes)} | {peaks[0] / 100_000_000:.1f}억 | {peaks[1]:+.1f}% |")
+    path = review_folder(date) / QUIET_PROPOSAL
+    write_json(path, {"date": date, "items": items})
+    print("[제거 후보]", *([path, *lines] if items else ["없음"]), sep="\n")
+
+
+def run_quiet(args):
+    print_quiet_stocks(args.date or datetime.now(KST).strftime("%Y%m%d"))
+
+
 def theme_to_keep(name, held, articles, index, oldest):
     named = [theme for theme in held if theme != LISTED_THEME]
     if len(named) == 1:
@@ -1180,6 +1238,9 @@ def parser():
     stale = commands.add_parser("stale")
     stale.add_argument("--date")
     stale.set_defaults(run=run_stale)
+    quiet = commands.add_parser("quiet")
+    quiet.add_argument("--date")
+    quiet.set_defaults(run=run_quiet)
     dedupe = commands.add_parser("dedupe")
     dedupe.add_argument("--date")
     dedupe.add_argument("--saved", action="store_true")
