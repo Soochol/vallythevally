@@ -38,8 +38,12 @@ impl RunnableScreen {
         self.lines.iter().map(|line| line.rule.period).chain(self.customs.periods())
     }
 
+    pub(super) fn reads_micro_data(&self) -> bool {
+        !self.micros.is_empty() || self.customs.reads_collected()
+    }
+
     pub(super) fn splits_micro_stage(&self) -> bool {
-        !self.micros.is_empty() && self.micros.iter().all(|micro| self.clauses.stands_alone(micro.at))
+        !self.micros.is_empty() && !self.customs.reads_collected() && self.micros.iter().all(|micro| self.clauses.stands_alone(micro.at))
     }
 
     pub(super) fn has_minute_lines_only_in_groups(&self) -> bool {

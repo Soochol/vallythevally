@@ -1094,7 +1094,7 @@ impl Screener {
         }
         let (minute_ctx, minute_key) = self.build_minute_basis(&screen, shared, now, observation, need_day).await?;
         let basis = CollectionBasis { generation, update_epoch };
-        let uses_micro = !screen.micros.is_empty();
+        let uses_micro = screen.reads_micro_data();
         let (micro_live_version, effective_daily_micro_stamp) = effective_micro_keys(uses_micro, micro_live.as_ref(), daily_micro_stamp);
         let version = DataVersion::for_shared(basis, now.kst_date(), observation, snapshot.id(), minute_key, micro_live_version, effective_daily_micro_stamp);
         let result_key = ResultKey::new(keys.full, version.clone());
@@ -1185,7 +1185,7 @@ impl Screener {
             shared.refuse_if_stale(&snapshot, now)?;
         }
         let (minute_ctx, minute_key) = self.build_minute_basis(&screen, shared, now, observation, need_day).await?;
-        let uses_micro = !screen.micros.is_empty();
+        let uses_micro = screen.reads_micro_data();
         let (micro_live_version, effective_daily_micro_stamp) = effective_micro_keys(uses_micro, micro_live.as_ref(), daily_micro_stamp);
         let (cadence, next_check_at) = live::schedule_shared(observation, now, snapshot.id(), micro_live_version, uses_micro, minute_ctx.as_ref(), screen.has_calendar_lines());
         let hint_basis = CollectionBasis { generation: self.generation_hint(), update_epoch };
@@ -1258,7 +1258,7 @@ impl Screener {
             return Err(ApiFailure::screener_not_ready(ApiErrorReason::MinuteUnavailable, "분봉 조건은 공용 자료가 있는 서버에서만 됩니다").into());
         }
         let micro_live = self.load_micro_live(now.kst_date()).await;
-        let uses_micro = !screen.micros.is_empty();
+        let uses_micro = screen.reads_micro_data();
         let micro_live_version = uses_micro.then(|| micro_live.as_ref().map(|live| live.version)).flatten();
         let hint_generation = self.generation_hint();
         let closed = live::is_market_closed(observation, now);
