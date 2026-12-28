@@ -1,18 +1,27 @@
-import type { ShelfEntry } from "../../lib/customCondition";
+import { defaultChoice, findChoice, plainReason, type ShelfEntry } from "../../lib/customCondition";
+import type { ScreenPeriod } from "../../api/generated/ScreenPeriod";
 import { useConditionLink, type BaseCopy, type ConditionLink } from "../../stores/conditionLink";
 import { useCustomIndicators } from "../../stores/customIndicators";
 import { useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { readDraft } from "../custom-indicator/panelDrafts";
 import { FULL_CONDITIONS, pickCondition } from "../screen-dialog/conditionPick";
-import { checkCondition, removeCondition, type ScreenDraft } from "../screen-dialog/screenForm";
+import { checkCondition, copiedLine, editCondition, removeCondition, restoredLine, type ScreenDraft } from "../screen-dialog/screenForm";
 import { stableJson } from "../../stores/screener";
 import type { ScreenEditing } from "./screenEditing";
 
 type EditingFor = (window: ConditionLink["window"] | null) => ScreenEditing;
 
+export const NEEDS_BOOLEAN = "맞다·아니다 변수가 있어야 조건이 됩니다. 예: 신호 = close > open";
+
 export const becomesCondition = ({ definition }: Pick<ShelfEntry, "definition">): boolean =>
   definition !== null && definition.unscreenable === null && definition.choices.some((choice) => choice.from === "variable" && choice.boolean);
+
+export function conditionRefusal(definition: NonNullable<ShelfEntry["definition"]>, period: ScreenPeriod): string | null {
+  if (definition.unscreenable !== null) return plainReason(definition.unscreenable);
+  if (period !== "D" && definition.dayOnly) return plainReason(definition.dayOnly);
+  return becomesCondition({ definition }) ? null : NEEDS_BOOLEAN;
+}
 
 const entryOf = (indicatorId: string) => useCustomIndicators.getState().entries.find((entry) => entry.id === indicatorId);
 
@@ -26,6 +35,7 @@ export function followCodeConditions(editingFor: EditingFor): () => void {
   let lineAt = -1;
   let codeWritten = false;
   let unlisted: ConditionLink | null = null;
+  let owed: readonly ConditionLink[] = [];
 
   const screenOf = ({ window, screen }: ConditionLink): ScreenEditing | null => {
     if (!useLayoutStore.getState().layout.windows.some((held) => held.id === window && held.kind === "screener")) return null;
@@ -68,13 +78,74 @@ export function followCodeConditions(editingFor: EditingFor): () => void {
     useConditionLink.setState({ link: relinked ? { ...link, line: moved.key } : null });
   };
 
-  const trackBase = (draft: ScreenDraft, link: ConditionLink, base: BaseCopy) => {
+  const lineOfBase = (draft: ScreenDraft, link: ConditionLink) => draft.conditions.find((held) => held.key === link.line);
+
+  const replaceBase = (editing: ScreenEditing, link: ConditionLink, base: Extract<BaseCopy, { phase: "wanted" }>): boolean => {
+    const entry = entryOf(link.indicatorId);
+    const chosen = editing.view().chosen!;
+    if (!entry?.definition || entry.unsaved || chosen.saving) return false;
+    const { choices } = entry.definition;
+    const choice = findChoice(choices, base.output)?.boolean ? base.output : defaultChoice(choices);
+    const line = lineOfBase(chosen.draft, link);
+    if (!choice || !becomesCondition(entry) || line?.kind !== base.condition.kind) return false;
+    joining = true;
+    try {
+      editing.edit((draft) => editCondition(draft, copiedLine(line, base.condition, link.indicatorId, { from: choice.from, name: choice.name })));
+      useConditionLink.setState({ owedSearch: link, flash: link });
+    } finally {
+      joining = false;
+    }
+    return true;
+  };
+
+  const putBase = (editing: ScreenEditing, link: ConditionLink) => {
+    const line = lineOfBase(editing.view().chosen!.draft, link);
+    if (line?.kind !== "custom_indicator" || line.indicatorId !== link.indicatorId || !line.copiedFrom) return;
+    const original = line.copiedFrom;
+    joining = true;
+    try {
+      editing.edit((draft) => editCondition(draft, restoredLine(line, original)));
+      useConditionLink.setState({ owedSearch: link });
+    } finally {
+      joining = false;
+    }
+  };
+
+  const phased = (link: ConditionLink, base: BaseCopy, phase: "untouched" | "made") =>
+    useConditionLink.setState({ link: { ...link, base: { condition: base.condition, number: base.number, phase } } });
+
+  const trackBase = (editing: ScreenEditing, link: ConditionLink, base: BaseCopy) => {
+    if (base.phase === "restoring") {
+      putBase(editing, link);
+      return phased(link, base, "untouched");
+    }
+    const { draft } = editing.view().chosen!;
     const at = draft.conditions.findIndex((held) => held.key === link.line);
     const line = draft.conditions[at];
-    if (!line || line.kind !== base.condition.kind) return useConditionLink.setState({ link: null });
-    const checked = checkCondition(line);
-    const next = { ...base, number: at + 1, condition: checked.ok ? checked.condition : base.condition };
+    const held = base.phase === "made" ? line?.kind === "custom_indicator" && line.indicatorId === link.indicatorId : line?.kind === base.condition.kind;
+    if (!line || !held) return useConditionLink.setState({ link: null });
+    const checked = base.phase === "made" ? null : checkCondition(line);
+    const next = { ...base, number: at + 1, condition: checked?.ok ? checked.condition : base.condition };
+    if (next.phase === "wanted" && replaceBase(editing, { ...link, base: next }, next)) return phased(link, next, "made");
     if (stableJson(next) !== stableJson(base)) useConditionLink.setState({ link: { ...link, base: next } });
+  };
+
+  const settleOwed = (link: ConditionLink): boolean => {
+    const editing = screenOf(link);
+    if (!editing || !link.base) return false;
+    if (link.base.phase === "restoring") {
+      putBase(editing, link);
+      return true;
+    }
+    if (link.base.phase !== "wanted" || entryOf(link.indicatorId)?.unsaved === "failed") return true;
+    return replaceBase(editing, link, link.base);
+  };
+
+  const settleOwedCopies = () => {
+    if (owed.length === 0) return;
+    const waiting = owed;
+    owed = [];
+    owed = [...waiting.filter((link) => !settleOwed(link)), ...owed];
   };
 
   const attempt = () => {
@@ -84,7 +155,7 @@ export function followCodeConditions(editingFor: EditingFor): () => void {
     const chosen = editing.view().chosen;
     if (!chosen) return;
     if (link.base) {
-      if (chosen.source.id === link.screen) trackBase(chosen.draft, link, link.base);
+      if (chosen.source.id === link.screen) trackBase(editing, link, link.base);
       return;
     }
     if (chosen.source.id !== link.screen) return useConditionLink.setState({ link: null });
@@ -102,6 +173,11 @@ export function followCodeConditions(editingFor: EditingFor): () => void {
   };
 
   const settleDropped = (link: ConditionLink, written: boolean) => {
+    if (link.base) {
+      if (link.base.phase !== "wanted" && link.base.phase !== "restoring") return;
+      owed = [...owed, link];
+      return settleOwedCopies();
+    }
     const entry = entryOf(link.indicatorId);
     const editing = screenOf(link);
     if (link.line !== null) {
@@ -131,6 +207,7 @@ export function followCodeConditions(editingFor: EditingFor): () => void {
   const catchUp = () => {
     attempt();
     settleListed();
+    settleOwedCopies();
     forgetUsed();
   };
 

@@ -150,7 +150,7 @@ export function SentenceConditions({ draft, locked, ids: given, pastMode = false
                 <button type="button" aria-label={`조건 ${partner(String(index))} ${index + 1} 사이: ${JOIN_LABEL[join]}`} data-join={join} className="sentence-join-button" onClick={() => onChange((d) => setJoin(d, line.key, join === "or" ? "and" : "or"))}>{JOIN_LABEL[join]}</button>
               </div>
             )}
-            <div ref={code?.openedLine === line.key ? revealRow : undefined} className="sentence-line" aria-current={code?.openedLine === line.key || undefined} {...dropZone({ kind: "line", key: line.key })} {...(drag && drag.key !== line.key ? dropMark({ kind: "line", key: line.key }, lineSide(line.key)) : {})}>
+            <div ref={code?.openedLine === line.key ? revealRow : undefined} className="sentence-line" aria-current={code?.openedLine === line.key || undefined} data-copied={code?.copiedLine === line.key || undefined} onAnimationEnd={code?.copiedLine === line.key ? code.settled : undefined} {...dropZone({ kind: "line", key: line.key })} {...(drag && drag.key !== line.key ? dropMark({ kind: "line", key: line.key }, lineSide(line.key)) : {})}>
               <button type="button" draggable={!locked} aria-label={`조건 ${index + 1} 순서 끌어서 바꾸기`} className="mt-0.5 flex h-6 flex-none cursor-grab items-center text-text-2" onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(line.key)); setDrag({ key: line.key, over: null }); }} onDragEnd={() => setDrag(null)}><GripIcon size={14} /></button>
               <SentenceCondition
                 ids={ids}
@@ -261,7 +261,10 @@ export function SentenceCondition({ ids, line, index, custom, code, pastBlockRea
         <button type="button" className="btn btn-sm btn-ghost -ml-2 text-text-3 aria-pressed:text-text" aria-label={`${ui.label} 코드 보기`} aria-pressed={code.openedLine === line.key} disabled={!checked.ok} onClick={() => checked.ok && code.openBase(line.key, index + 1, checked.condition, CHOICE_LABEL[ui.kind])}>코드 보기</button>
       </div>
     )}
-    {line.kind === "custom_indicator" && line.copiedFrom && <CopiedFrom label={ui.label} original={line.copiedFrom} onRestore={(original) => onChange(restoredLine(line, original))} />}
+    {line.kind === "custom_indicator" && line.copiedFrom && <CopiedFrom label={ui.label} original={line.copiedFrom} onRestore={(original) => {
+      onChange(restoredLine(line, original));
+      if (code?.openedLine === line.key) code.openBase(line.key, index + 1, original, CHOICE_LABEL[kindChoiceOf(fieldsOf(original))]);
+    }} />}
     {hold && <p role={hold.kind === "broken" ? "alert" : "status"} className={`mt-1 text-xs ${hold.kind === "broken" ? "text-danger" : "text-text-3"}`}>{hold.message}</p>}
     {line.kind === "custom_indicator" && minutePeriod !== null && <p className="mt-1 text-xs text-text-3">{CUSTOM_MINUTE_NOTE}</p>}
     {pastBlockReason && <p role="alert" className="mt-1 text-xs text-danger">{pastBlockReason}</p>}

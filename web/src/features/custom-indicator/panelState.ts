@@ -35,6 +35,7 @@ export type PanelEvent =
   | { readonly type: "tuned"; readonly slot: string; readonly before: Arranged; readonly at: number }
   | { readonly type: "mirror"; readonly compiled: Compiled; readonly look: CustomIndicatorLook }
   | { readonly type: "undo"; readonly keepCopy?: boolean }
+  | { readonly type: "revert" }
   | { readonly type: "close" };
 
 export interface Saved {
@@ -230,17 +231,18 @@ function mirrored(state: PanelState, compiled: Compiled, look: CustomIndicatorLo
   return { ...state, source, compiled, look, origin: compiled.source, original: { ...state.original, compiled, look } };
 }
 
+function reverted(state: PanelState): Turn {
+  const { original, id } = state;
+  if (!original) return same(state);
+  const back = openOriginal({ id, ...original });
+  return { state: back, effects: [{ type: "uncopy" }, { type: "draft", id, source: null }, { type: "discard", id }] };
+}
+
 function undo(state: PanelState, keepCopy: boolean): Turn {
   const last = state.history.at(-1);
   if (last === undefined) return same(state);
   const history = state.history.slice(0, -1);
-  if (last.kind === "copy") {
-    if (keepCopy) return same({ ...state, history });
-    const { original, id } = state;
-    if (!original) return same(state);
-    const back = openOriginal({ id, ...original });
-    return { state: back, effects: [{ type: "uncopy" }, { type: "draft", id, source: null }, { type: "discard", id }] };
-  }
+  if (last.kind === "copy") return keepCopy ? same({ ...state, history }) : reverted(state);
   if (last.kind === "tune") return { state: { ...state, history }, effects: [{ type: "retune", arranged: last.before }] };
   let next: PanelState = { ...state, history };
   const effects: PanelEffect[] = [];
@@ -268,6 +270,8 @@ export function transition(state: PanelState, event: PanelEvent): Turn {
       return same(mirrored(state, event.compiled, event.look));
     case "undo":
       return undo(state, event.keepCopy === true);
+    case "revert":
+      return state.stage === "copy" ? reverted(state) : same(state);
     case "close":
       return state.stage !== "fresh" && isUnwritten(state) ? { state, effects: [{ type: "dropLine" }, { type: "discard", id: state.id }] } : same(state);
   }

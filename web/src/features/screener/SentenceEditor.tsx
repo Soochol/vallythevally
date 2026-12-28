@@ -102,7 +102,7 @@ export function SentenceEditor({ windowId, screenEditing, chosen, entries, block
     {!editing && nameError && <p role="alert" className="px-3 pb-2 text-xs text-danger">{nameError}</p>}
     {invalid && !alerts.includes(FIX_INVALID) && <p className="px-3 pb-2 text-xs text-warning">{FIX_INVALID}</p>}
     {!editing && alerts.map((message) => <p key={message} role="alert" className="px-3 pb-2 text-xs text-danger">{message}</p>)}
-    {editing && <EditorWindow screenId={chosen.source.id} draft={draft} section={section} opener={opener} flagged={flagged} nameError={nameError} canSave={canSave} busy={busy} alerts={alerts} pastMode={pastMode} code={code} dock={dock} onChange={change} onClose={() => onEditingChange(false)} onSave={save} onRun={onRun} />}
+    {editing && <EditorWindow screenId={chosen.source.id} draft={draft} section={section} opener={opener} flagged={flagged} nameError={nameError} canSave={canSave} busy={busy} alerts={alerts} unsavedCopy={chosen.dirty && draft.conditions.some((line) => line.kind === "custom_indicator" && line.copiedFrom !== undefined)} pastMode={pastMode} code={code} dock={dock} onChange={change} onClose={() => onEditingChange(false)} onSave={save} onRun={onRun} />}
   </section>;
 }
 
@@ -116,6 +116,7 @@ interface WindowProps {
   canSave: boolean;
   busy: boolean;
   alerts: readonly string[];
+  unsavedCopy: boolean;
   pastMode: boolean;
   code?: LineCode;
   dock?: HTMLElement | null;
@@ -125,7 +126,7 @@ interface WindowProps {
   onRun(): void;
 }
 
-function EditorWindow({ screenId, draft, section, opener, flagged, nameError, canSave, busy, alerts, pastMode, code, dock, onChange, onClose, onSave, onRun }: WindowProps) {
+function EditorWindow({ screenId, draft, section, opener, flagged, nameError, canSave, busy, alerts, unsavedCopy, pastMode, code, dock, onChange, onClose, onSave, onRun }: WindowProps) {
   const docked = dock !== undefined;
   const body = useRef<HTMLDivElement>(null);
   const [presetVersion, setPresetVersion] = useState(0);
@@ -182,6 +183,7 @@ function EditorWindow({ screenId, draft, section, opener, flagged, nameError, ca
     <footer className="flex flex-none items-center gap-2 px-4 pb-3 pt-1">
       <div className="min-w-0 flex-1 text-xs">
         {pastBlocks.length > 0 && <p role="alert" className="text-danger">과거 실행 불가 {pastBlocks.length}건</p>}
+        {unsavedCopy && <p className="text-right text-text-3">바뀐 조건식을 아직 저장하지 않았습니다</p>}
         {[nameError, ...alerts].map((message) => message && <p key={message} role="alert" className="text-danger">{message}</p>)}
       </div>
       <button type="button" title="저장 (Ctrl+S)" aria-keyshortcuts="Control+S Meta+S" className="btn-primary btn-sm flex-none" disabled={!canSave} onClick={onSave}>{busy ? "저장 중" : "저장"}</button>

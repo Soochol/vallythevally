@@ -1,5 +1,6 @@
 import { type RefObject, useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { isCustom } from "../../chart/indicators/custom";
+import { type CustomDefinition, isCustom } from "../../chart/indicators/custom";
+import type { Condition } from "../../api/generated/Condition";
 import type { ConditionCode } from "../../api/generated/ConditionCode";
 import type { IndicatorSpec, Validate } from "../../chart/indicators/kinds";
 import { loadValidator } from "../../chart/indicators/validate";
@@ -25,7 +26,9 @@ import { freshName } from "./code/names";
 import { entryOfSnippet } from "./code/snippet";
 import { SNIPPET_MIME } from "./dictionary/types";
 import { dropOnChart } from "./drop";
+import { conditionRefusal } from "../screener/codeCondition";
 import { useIndicatorScreenUse } from "../screener/IndicatorScreenUse";
+import { isBarCondition } from "../../lib/screener";
 import { IndicatorEditor } from "./IndicatorEditor";
 import type { IndicatorLanguage } from "./indicatorLanguage";
 import { loadIndicatorLanguage } from "./language";
@@ -55,10 +58,18 @@ useCodePanel.subscribe((state) => {
   if (current && state.target !== current.target) endCurrent();
 });
 
+function refusalFor(indicatorId: string, opened: Condition) {
+  return (definition: CustomDefinition): string | null => {
+    const { link } = useConditionLink.getState();
+    const condition = (link?.indicatorId === indicatorId ? link.base?.condition : undefined) ?? opened;
+    return conditionRefusal(definition, isBarCondition(condition) ? condition.period : "D");
+  };
+}
+
 function openFor(target: IndicatorCodeTarget, language: IndicatorLanguage, code: ConditionCode | null): Opened {
   if (current?.target === target) return current.opened;
   endCurrent();
-  const opened = openPanelSession(target, language.analyze, () => useCodePanel.getState().close(), allowsSpec, (reopened) => useCodePanel.setState({ target: reopened }), code);
+  const opened = openPanelSession(target, language.analyze, () => useCodePanel.getState().close(), allowsSpec, (reopened) => useCodePanel.setState({ target: reopened }), target.kind === "condition" && code ? { code, refusal: refusalFor(target.indicatorId, target.condition) } : null);
   current = { target, opened };
   return opened;
 }
@@ -230,6 +241,7 @@ function SessionEditor({ session, language, menu, onMenu, removed, onRemoved, co
   const preview = useIndicatorPreview((s) => (s.current?.cellId === cellId ? s.current.preview : null));
   const entry = useCustomIndicators((s) => s.entries.find((held) => held.id === panel.id));
   const visitor = useIsVisitor();
+  const entryCount = useCustomIndicators((s) => s.entries.length);
   const linked = useConditionLink((s) => (s.link?.indicatorId === panel.id ? s.link.base ?? null : null));
   const analysis = useMemo(() => language.analyze(panel.source), [language, panel.source]);
   const compiled = useMemo(() => language.analyze(panel.compiled.source), [language, panel.compiled.source]);
@@ -254,7 +266,9 @@ function SessionEditor({ session, language, menu, onMenu, removed, onRemoved, co
     removeEntry(opened.id);
     onRemoved({ entry: opened, target });
   };
-  const condition = session.target.kind === "condition";
+  const condition = session.target.kind === "condition" ? session.target : null;
+  const refusal = condition && original && compiled.ok && analysis.ok && panel.source !== panel.compiled.source ? refusalFor(condition.indicatorId, condition.condition)({ name: panel.name, source: panel.source, ...analysis.indicator }) : null;
+  const full = entry === undefined && entryCount >= MAX_CUSTOM_INDICATORS;
   const copy = original ? (condition ? null : session.copy) : panel.stage === "fresh" || panel.compiled.source === "" ? null : () => session.duplicate(openCode);
   const lock = condition && original ? (visitor ? "all" : "settings") : undefined;
 
@@ -268,7 +282,7 @@ function SessionEditor({ session, language, menu, onMenu, removed, onRemoved, co
       description={panel.description}
       onDescribe={(description) => session.edit({ type: "description", description })}
       view={view}
-      status={condition ? conditionStatus({ panel, base: linked, code, visitor }) : null}
+      status={condition ? conditionStatus({ panel, base: linked, view, full, code, visitor, revert: session.revert }) : null}
       copied={justCopied(panel)}
       onRetry={session.retry}
       onLogin={visitor && !untouched ? () => rememberForLogin(session) : null}
@@ -283,7 +297,7 @@ function SessionEditor({ session, language, menu, onMenu, removed, onRemoved, co
       onSource={session.write}
       analysis={analysis}
       used={screenUse.used}
-      screenUse={screenUse.notice}
+      screenUse={refusal ? <div className="ci-screens"><p role="status">{refusal}</p></div> : screenUse.notice}
       reveal={session.target.kind === "mine" ? session.target.reveal : undefined}
       params={shown && isCustom(shown) ? shown.params : panel.params}
       onParam={(key, value, phase) => (phase === "preview" ? session.previewParam(key, value) : session.edit({ type: "param", key, value }))}
