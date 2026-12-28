@@ -10,7 +10,8 @@ import { DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore, visibleToasts } from "../../stores/selection";
 import * as script from "../../wasm/script/script.js";
 import { writeDraft } from "../custom-indicator/panelDrafts";
-import { FULL_CONDITIONS } from "../screen-dialog/conditionPick";
+import { FULL_CONDITIONS, pickCondition } from "../screen-dialog/conditionPick";
+import { removeCondition } from "../screen-dialog/screenForm";
 import { followCodeConditions } from "./codeCondition";
 import { currentCustomContext } from "./customContext";
 import { createScreenEditing, type ScreenEditing } from "./screenEditing";
@@ -193,4 +194,26 @@ describe("새 조건이 조건이 되는 때", () => {
     await close();
     expect(lines(editing)).toHaveLength(2);
   });
+});
+
+describe("이어 쓰기", () => {
+  const addMine = (editing: ScreenEditing) => editing.edit((draft) => {
+    const picked = pickCondition(draft, { add: "D" }, { entry: useCustomIndicators.getState().entries[0]! });
+    return picked.ok ? picked.draft : draft;
+  });
+
+  it("그 지표를 손으로 조건에 넣으면 남긴 것을 버리고, 그 줄을 지워도 되살리지 않는다", async () => {
+    const { editing } = opened();
+    openPending();
+    keep(entryOf(NUMBERS));
+    await close();
+    expect(useConditionLink.getState().shelved).toEqual(pending);
+    keep(entryOf(SIGNALS));
+    addMine(editing);
+    expect(lines(editing)).toHaveLength(2);
+    expect(useConditionLink.getState().shelved).toBeNull();
+    editing.edit((draft) => removeCondition(draft, draft.conditions[1]!.key));
+    expect(useConditionLink.getState().shelved).toBeNull();
+  });
+
 });

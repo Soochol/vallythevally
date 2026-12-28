@@ -132,7 +132,7 @@ const canonical = (value: unknown): unknown => {
   return Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, field]) => [key, canonical(field)]));
 };
 
-const normalizeScreen = (screen: Screen): Screen => {
+const searchedPart = ({ name: _name, ...screen }: Screen): Omit<Screen, "name"> => {
   if (screen.minuteBars !== "confirmed") return screen;
   const { minuteBars: _defaultMode, ...rest } = screen;
   return rest;
@@ -140,7 +140,7 @@ const normalizeScreen = (screen: Screen): Screen => {
 
 export const stableJson = (value: unknown) => JSON.stringify(canonical(value));
 
-export const screenKey = (screen: Screen) => stableJson(normalizeScreen(screen));
+export const screenKey = (screen: Screen) => stableJson(searchedPart(screen));
 
 const matching = (run: ScreenRun | undefined, key: string) => (run?.key === key ? run : null);
 

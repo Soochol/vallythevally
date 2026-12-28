@@ -43,7 +43,7 @@ export function useIndicatorScreenUse(indicatorId: string | null, broken = false
   }, [indicatorId]);
   const used = useMemo(() => usedOutputs(screens, indicatorId ?? ""), [screens, indicatorId]);
   const conditions = useConditionCount(indicatorId);
-  const charts = useLayoutStore((state) => (indicatorId === null ? 0 : state.layout.windows.filter((window) => window.kind === "chart" && customConfigsOf(window.chartSettings, indicatorId).length > 0).length));
+  const charts = useLayoutStore((state) => (indicatorId === null ? 0 : state.layout.windows.filter((window) => window.kind === "chart" && [window.chartSettings, ...Object.values(window.settingsByPeriod ?? {})].some((settings) => customConfigsOf(settings, indicatorId).length > 0)).length));
   const awaiting = useConditionLink((state) => state.link?.indicatorId === indicatorId && state.link?.line === null);
   const uses = useMemo(() => (entry && !pending ? brokenUses(screens, entry) : []), [screens, entry, pending]);
   const needs = awaiting && !broken && entry?.definition && entry.source.trim() !== "" && !becomesCondition(entry) ? (entry.definition.unscreenable === null ? NEEDS_BOOLEAN : plainReason(entry.definition.unscreenable)) : null;

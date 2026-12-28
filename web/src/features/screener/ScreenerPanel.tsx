@@ -241,10 +241,12 @@ export function ScreenerPanel({
   const [editing, setEditing] = useState(false);
   const dialogOpen = useSelectionStore((s) => s.dialog?.kind === "screen");
   const dock = useEditorDock(id);
-  const shelvedHere = useConditionLink((s) => id !== null && s.shelved?.window === id);
   useEffect(() => {
-    if (dock.beside || shelvedHere) setEditing(true);
-  }, [dock.beside, shelvedHere]);
+    if (dock.beside) setEditing(true);
+  }, [dock.beside]);
+  useEffect(() => useConditionLink.subscribe(({ shelved }, previous) => {
+    if (shelved !== previous.shelved && shelved?.window === id && shelved.screen === screenId) setEditing(true);
+  }), [id, screenId]);
   const linkedLine = useConditionLink((s) => s.link?.window === id && s.link.line !== null);
   const openedLineBeside = dock.beside && linkedLine;
   const searchOwed = useConditionLink((s) => id !== null && s.owedSearch?.window === id && s.owedSearch.screen === screenId);

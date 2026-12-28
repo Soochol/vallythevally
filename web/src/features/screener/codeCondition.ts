@@ -24,12 +24,16 @@ export function followCodeConditions(editingFor: EditingFor): () => void {
   let joining = false;
   let lineAt = -1;
   let codeWritten = false;
+  let unlisted: ConditionLink | null = null;
 
   const screenOf = ({ window, screen }: ConditionLink): ScreenEditing | null => {
     if (!useLayoutStore.getState().layout.windows.some((held) => held.id === window && held.kind === "screener")) return null;
     const editing = editingFor(window);
     return editing.view().chosen?.source.id === screen ? editing : null;
   };
+
+  const inUse = (link: ConditionLink): boolean =>
+    screenOf(link)?.view().chosen!.draft.conditions.some((line) => line.kind === "custom_indicator" && line.indicatorId === link.indicatorId) ?? false;
 
   const join = (editing: ScreenEditing, link: ConditionLink, entry: ShelfEntry): number | null => {
     const chosen = editing.view().chosen!;
@@ -83,9 +87,30 @@ export function followCodeConditions(editingFor: EditingFor): () => void {
       if (link.created && !(entry ? isWritten(entry) : written)) editing?.edit((draft) => (linkedLine(draft, link) ? removeCondition(draft, link.line!) : draft));
       return;
     }
-    if (!entry) return;
+    if (!entry) {
+      unlisted = link;
+      return;
+    }
     if (editing && becomesCondition(entry) && !editing.view().chosen!.saving && join(editing, link, entry) !== null) return;
-    if (isWritten(entry)) useConditionLink.setState({ shelved: link });
+    if (isWritten(entry) && !inUse(link)) useConditionLink.setState({ shelved: link });
+  };
+
+  const settleListed = () => {
+    const link = unlisted;
+    if (!link || !entryOf(link.indicatorId)) return;
+    unlisted = null;
+    settleDropped(link, false);
+  };
+
+  const forgetUsed = () => {
+    const { shelved } = useConditionLink.getState();
+    if (shelved && inUse(shelved)) useConditionLink.setState({ shelved: null });
+  };
+
+  const catchUp = () => {
+    attempt();
+    settleListed();
+    forgetUsed();
   };
 
   const stopLink = useConditionLink.subscribe((state, previous) => {
@@ -97,7 +122,7 @@ export function followCodeConditions(editingFor: EditingFor): () => void {
     }
     if (state.link !== previous.link) attempt();
   });
-  const stops = [stopLink, useCustomIndicators.subscribe(attempt), useLayoutStore.subscribe(attempt), editingFor(null).subscribe(attempt)];
-  attempt();
+  const stops = [stopLink, useCustomIndicators.subscribe(catchUp), useLayoutStore.subscribe(catchUp), editingFor(null).subscribe(catchUp)];
+  catchUp();
   return () => stops.forEach((stop) => stop());
 }

@@ -148,7 +148,7 @@ export function SentenceConditions({ draft, locked, ids: given, pastMode = false
                 <button type="button" aria-label={`조건 ${partner(String(index))} ${index + 1} 사이: ${JOIN_LABEL[join]}`} data-join={join} className="sentence-join-button" onClick={() => onChange((d) => setJoin(d, line.key, join === "or" ? "and" : "or"))}>{JOIN_LABEL[join]}</button>
               </div>
             )}
-            <div className="sentence-line" aria-current={code?.openedLine === line.key || undefined} {...dropZone({ kind: "line", key: line.key })} {...(drag && drag.key !== line.key ? dropMark({ kind: "line", key: line.key }, lineSide(line.key)) : {})}>
+            <div ref={code?.openedLine === line.key ? revealRow : undefined} className="sentence-line" aria-current={code?.openedLine === line.key || undefined} {...dropZone({ kind: "line", key: line.key })} {...(drag && drag.key !== line.key ? dropMark({ kind: "line", key: line.key }, lineSide(line.key)) : {})}>
               <button type="button" draggable={!locked} aria-label={`조건 ${index + 1} 순서 끌어서 바꾸기`} className="mt-0.5 flex h-6 flex-none cursor-grab items-center text-text-2" onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(line.key)); setDrag({ key: line.key, over: null }); }} onDragEnd={() => setDrag(null)}><GripIcon size={14} /></button>
               <SentenceCondition
                 ids={ids}
@@ -186,12 +186,13 @@ export function SentenceConditions({ draft, locked, ids: given, pastMode = false
 }
 
 const sameSpot = (a: DropSpot, b: DropSpot) => JSON.stringify(a) === JSON.stringify(b);
+const revealRow = (row: HTMLElement | null) => row?.scrollIntoView({ block: "nearest" });
 
 function PendingCondition({ joined }: { joined: boolean }) {
   return (
     <li data-code-pending>
       {joined && <div className="sentence-join"><span className="sentence-join-button inline-flex items-center">{JOIN_LABEL.and}</span></div>}
-      <div className="sentence-line" aria-current="true">
+      <div ref={revealRow} className="sentence-line" aria-current="true">
         <span aria-hidden="true" className="w-[14px] flex-none" />
         <div className="min-w-0 flex-1 leading-relaxed">
           <p className="font-semibold">새 조건</p>

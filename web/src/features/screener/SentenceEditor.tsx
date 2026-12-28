@@ -131,6 +131,7 @@ function EditorWindow({ screenId, draft, section, opener, flagged, nameError, ca
   const [presetVersion, setPresetVersion] = useState(0);
   const pastBlocks = pastMode ? checkPastDraft(draft).blocks : [];
   useLayoutEffect(() => {
+    if (document.activeElement?.closest(".code-sheet")) return;
     const invalid = flagged ? body.current?.parentElement?.querySelector<HTMLElement>('[aria-invalid="true"]') : null;
     (invalid ?? (docked ? null : body.current))?.focus();
   }, [flagged, docked]);

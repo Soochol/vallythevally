@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { DESKTOP_QUERY } from "../../lib/media";
 import { useSelectionStore } from "../../stores/selection";
-import { ownsWorkspaceTab } from "../../ui/topLayer";
+import { ownsWorkspaceTab, SCREEN_EDITOR } from "../../ui/topLayer";
 
 export type WorkspaceTabEvent = Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey" | "defaultPrevented" | "isComposing" | "keyCode">;
 
@@ -28,7 +28,7 @@ export function shouldBlockWorkspaceTab(event: WorkspaceTabEvent, scene: Workspa
 export const workspaceTabScene = (event: Pick<KeyboardEvent, "target">): WorkspaceTabScene => ({
   ownsKeyboard: ownsWorkspaceTab(event.target),
   dialogOpen: useSelectionStore.getState().dialog !== null,
-  inDialog: event.target instanceof Element && event.target.closest(DIALOG_ANCESTOR) !== null,
+  inDialog: event.target instanceof Element && (event.target.closest(DIALOG_ANCESTOR) !== null || event.target.closest(SCREEN_EDITOR) !== null),
   desktop: matchMedia(DESKTOP_QUERY).matches,
 });
 
