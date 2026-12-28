@@ -1,13 +1,20 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
+use std::time::{Duration, SystemTime};
 
-use collector::shared::move_reasons::{MoveReasonEvent, events_path, read_events};
-use collector::shared::{JobName, SharedJob};
-use domain::KstDate;
+use collector::protocol::KeyName;
+use collector::shared::move_reasons::{
+    EndCause, MoveDirection, MoveReasonEvent, NewsReason, NewsSourceKind, ReasonDetail, ReasonKind, ThemeReason,
+    ThemeSource, append_events, events_path, read_events, summarize_day, summarize_pending,
+};
+use collector::shared::{JobLoop, JobName, LoopStats, Market, SharedJob, Slice};
+use domain::{KstDate, KstTime};
 use market_time::{Clock, kst};
 use serde_json::Value;
+use shared_data::move_reasons::history::{HistoryDay, history_dir, history_path, read_history};
 use shared_data::{SnapshotRow, ThemeEntry};
+use tokio::time::sleep;
 
 use super::helpers::*;
 
@@ -167,9 +174,251 @@ async fn stopped_quotes_open_nothing_close_nothing_and_stay_out_of_theme_counts(
     assert_eq!(opened_codes(&events(shared), at(15, 31)), Vec::<String>::new());
     assert_eq!(closed_codes(&events(shared)), Vec::<String>::new());
     assert_eq!(pauses(&events(shared)).len(), ships.len());
+    assert_eq!(summarize_day(day(), &events(shared))[&ships[0]].moves[0].reasons[0].held_secs, 30 * 60);
 
     tick(restarted.as_ref(), &transport, shared, 18, 0, quotes(at(18, 0), 5.0, [at(18, 0); 5])).await;
     tick(restarted.as_ref(), &transport, shared, 18, 1, quotes(at(18, 0), 5.0, [at(18, 0); 5])).await;
     assert_eq!(resumes(&events(shared)), ships.iter().map(|code| (at(18, 0), code.clone())).collect::<Vec<_>>());
     assert_eq!(opened_codes(&events(shared), at(15, 31)), reactors);
+    assert_eq!(summarize_day(day(), &events(shared))[&ships[0]].moves[0].reasons[0].held_secs, 30 * 60 + 60);
+}
+
+const SAMSUNG: &str = "005930";
+
+fn news(article_id: &str) -> ReasonDetail {
+    ReasonDetail::News(NewsReason {
+        reason: format!("이유 {article_id}"),
+        press: "이데일리".into(),
+        article_time: "09:00:00".into(),
+        article_id: article_id.into(),
+        article_title: format!("제목 {article_id}"),
+        source_kind: NewsSourceKind::FeaturedArticle,
+        theme_name: None,
+    })
+}
+
+fn theme(name: &str) -> ReasonDetail {
+    ReasonDetail::Theme(ThemeReason {
+        source: ThemeSource::Recommended,
+        theme_name: name.into(),
+        peer_count: 4,
+        same_dir_count: 4,
+        avg_change_pct: 3.0,
+        peers: Vec::new(),
+    })
+}
+
+fn opened(at: i64, direction: MoveDirection, detail: ReasonDetail, change_pct: f64) -> MoveReasonEvent {
+    MoveReasonEvent::ReasonOpened {
+        at,
+        code: SAMSUNG.into(),
+        name: "삼성전자".into(),
+        direction,
+        kind: detail.kind(),
+        detail,
+        change_pct,
+        traded_million_won: 2_000,
+    }
+}
+
+fn closed(at: i64, direction: MoveDirection, kind: ReasonKind) -> MoveReasonEvent {
+    MoveReasonEvent::ReasonClosed { at, code: SAMSUNG.into(), direction, kind, cause: EndCause::ConditionLost }
+}
+
+fn last_tick(at: i64) -> MoveReasonEvent {
+    MoveReasonEvent::MinuteTick { at, evaluated_stocks: 1, news_list_calls: 0, news_article_calls: 0, news_failures: 0, news_rate_limited: 0 }
+}
+
+fn on(date: KstDate, hour: u32, minute: u32) -> i64 {
+    kst(date, hour, minute, 0).unix()
+}
+
+fn record_simple_day(shared: &Path, date: KstDate) {
+    let events = [
+        opened(on(date, 9, 10), MoveDirection::Up, news("a1"), 5.0),
+        last_tick(on(date, 9, 20)),
+    ];
+    append_events(shared, date, &events).unwrap();
+}
+
+fn stored(shared: &Path, code: &str) -> Vec<HistoryDay> {
+    read_history(&history_path(shared, code), KstDate::new(2027, 1, 1).unwrap(), 100).unwrap()
+}
+
+fn after_close(date: KstDate) -> KstTime {
+    kst(date, 20, 1, 0)
+}
+
+fn files_under(root: &Path) -> Vec<(PathBuf, SystemTime, Vec<u8>)> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(root).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            found.extend(files_under(&path));
+        } else {
+            let modified = std::fs::metadata(&path).unwrap().modified().unwrap();
+            found.push((path.clone(), modified, std::fs::read(&path).unwrap()));
+        }
+    }
+    found.sort();
+    found
+}
+
+fn move_reasons_loop(date: KstDate) -> JobLoop {
+    JobLoop {
+        job: JobName::MoveReasons.job(),
+        observation_date: date,
+        period: Duration::from_secs(60),
+        slice: Slice::WHOLE,
+        peers: Vec::new(),
+        options: Value::Null,
+    }
+}
+
+#[test]
+fn repeated_reasons_merge_into_one_with_the_first_time_and_the_summed_duration() {
+    let mut events = Vec::new();
+    for round in 0..5 {
+        let start = at(9, round * 10);
+        events.push(opened(start, MoveDirection::Up, news("a1"), 2.0));
+        events.push(closed(start + 180, MoveDirection::Up, ReasonKind::News));
+    }
+    for round in 0..10 {
+        let start = at(10, round * 5);
+        events.push(opened(start, MoveDirection::Up, theme("원전"), 4.0));
+        events.push(closed(start + 60, MoveDirection::Up, ReasonKind::RecommendedTheme));
+    }
+    events.push(last_tick(at(11, 0)));
+
+    let summary = summarize_day(day(), &events);
+
+    let reasons: Vec<(ReasonKind, i64, u32)> =
+        summary[SAMSUNG].moves[0].reasons.iter().map(|reason| (reason.detail.kind(), reason.first_at, reason.held_secs)).collect();
+    assert_eq!(reasons, [(ReasonKind::News, at(9, 0), 900), (ReasonKind::RecommendedTheme, at(10, 0), 600)]);
+}
+
+#[test]
+fn the_representative_reason_is_news_then_the_longest_theme_and_both_directions_stay() {
+    let news_and_longer_theme = [
+        opened(at(9, 0), MoveDirection::Up, theme("원전"), 4.0),
+        opened(at(9, 30), MoveDirection::Up, news("a1"), 4.5),
+        closed(at(9, 31), MoveDirection::Up, ReasonKind::News),
+        last_tick(at(11, 0)),
+    ];
+    let first = |events: &[MoveReasonEvent]| ReasonDetail::clone(&summarize_day(day(), events)[SAMSUNG].moves[0].reasons[0].detail);
+    assert_eq!(first(&news_and_longer_theme), news("a1"));
+
+    let themes_only = [
+        opened(at(9, 0), MoveDirection::Up, theme("원전"), 4.0),
+        opened(at(9, 1), MoveDirection::Up, theme("조선"), 4.0),
+        closed(at(9, 30), MoveDirection::Up, ReasonKind::RecommendedTheme),
+        opened(at(9, 31), MoveDirection::Up, theme("전력"), 4.0),
+        last_tick(at(9, 40)),
+    ];
+    assert_eq!(first(&themes_only), theme("조선"));
+
+    let rose_then_fell = [
+        opened(at(9, 0), MoveDirection::Up, news("a1"), 3.0),
+        MoveReasonEvent::MoveObserved { at: at(9, 5), code: SAMSUNG.into(), name: "삼성전자".into(), direction: MoveDirection::Up, change_pct: 6.5, traded_million_won: 3_000 },
+        closed(at(10, 0), MoveDirection::Up, ReasonKind::News),
+        opened(at(13, 0), MoveDirection::Down, news("a2"), -2.5),
+        MoveReasonEvent::MoveObserved { at: at(13, 5), code: SAMSUNG.into(), name: "삼성전자".into(), direction: MoveDirection::Down, change_pct: -4.0, traded_million_won: 3_500 },
+        last_tick(at(15, 30)),
+    ];
+    let summary = summarize_day(day(), &rose_then_fell);
+    let moves: Vec<(MoveDirection, f64, usize)> =
+        summary[SAMSUNG].moves.iter().map(|moved| (moved.direction, moved.peak_change_pct, moved.reasons.len())).collect();
+    assert_eq!(moves, [(MoveDirection::Up, 6.5, 1), (MoveDirection::Down, -4.0, 1)]);
+    assert_eq!(summary[SAMSUNG].moves[1].reasons[0].held_secs, 150 * 60);
+}
+
+#[test]
+fn summarizing_twice_or_after_a_lost_marker_leaves_one_line_per_day() {
+    let dir = tempfile::tempdir().unwrap();
+    let shared = dir.path();
+    let first = KstDate::new(2026, 11, 24).unwrap();
+    record_simple_day(shared, first);
+    record_simple_day(shared, day());
+
+    summarize_pending(shared, after_close(day())).unwrap();
+    let once = std::fs::read_to_string(history_path(shared, SAMSUNG)).unwrap();
+    assert_eq!(once.lines().count(), 2);
+    assert_eq!(stored(shared, SAMSUNG).iter().map(|entry| entry.date).collect::<Vec<_>>(), [day(), first]);
+
+    summarize_pending(shared, after_close(day())).unwrap();
+    assert_eq!(std::fs::read_to_string(history_path(shared, SAMSUNG)).unwrap(), once);
+
+    std::fs::remove_file(history_dir(shared).join("summarized-days.json")).unwrap();
+    summarize_pending(shared, after_close(day())).unwrap();
+    assert_eq!(std::fs::read_to_string(history_path(shared, SAMSUNG)).unwrap(), once);
+}
+
+#[test]
+fn a_day_still_being_recorded_is_left_alone_and_an_unreadable_day_does_not_block_others() {
+    let dir = tempfile::tempdir().unwrap();
+    let shared = dir.path();
+    let broken = KstDate::new(2026, 11, 23).unwrap();
+    record_simple_day(shared, day());
+    summarize_pending(shared, kst(day(), 20, 0, 59)).unwrap();
+    assert!(!history_dir(shared).exists());
+
+    record_simple_day(shared, KstDate::new(2026, 11, 24).unwrap());
+    std::fs::write(events_path(shared, broken), "{깨진 줄}\n").unwrap();
+    let error = summarize_pending(shared, after_close(day())).unwrap_err();
+    assert!(error.to_string().contains("20261123.jsonl"), "{error}");
+    assert_eq!(stored(shared, SAMSUNG).len(), 2);
+
+    std::fs::remove_file(events_path(shared, broken)).unwrap();
+    record_simple_day(shared, broken);
+    summarize_pending(shared, after_close(day())).unwrap();
+    assert_eq!(stored(shared, SAMSUNG).len(), 3);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_skipped_day_is_filled_before_the_open_and_nothing_is_written_when_none_is_missing() {
+    let dir = tempfile::tempdir().unwrap();
+    let shared = dir.path();
+    let yesterday = KstDate::new(2026, 11, 24).unwrap();
+    record_simple_day(shared, yesterday);
+
+    let run_before_the_open = async || {
+        let clock = Clock::fake(kst(day(), 8, 50, 0));
+        let rest = make_rest(Arc::new(ScriptedNewsTransport::default()), &clock);
+        let stats = LoopStats::default();
+        let job_loop = move_reasons_loop(day());
+        let key = KeyName::parse("rest-01").unwrap();
+        tokio::select! {
+            _ = job_loop.run(Market::Kiwoom(&rest), &key, shared, &clock, &stats) => panic!("장이 열리기 전에 끝났습니다"),
+            _ = sleep(Duration::from_secs(60)) => {}
+        }
+        assert_eq!((stats.runs(), stats.last_error()), (0, None));
+    };
+    run_before_the_open().await;
+    assert_eq!(stored(shared, SAMSUNG)[0].date, yesterday);
+
+    let complete = files_under(shared);
+    run_before_the_open().await;
+    assert_eq!(files_under(shared), complete);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_day_is_summarized_after_the_last_recording_at_2000() {
+    let dir = tempfile::tempdir().unwrap();
+    let shared = dir.path();
+    let ships = codes(100_000);
+    listed(shared, &ships);
+    write_kiwoom_themes(shared, day(), vec![ThemeEntry { code: "319".into(), name: "조선".into(), members: ships.clone() }]);
+    write_quotes(shared, day(), at(19, 58), ships.iter().map(|code| traded(code, 4.0, at(19, 58))).collect());
+
+    let clock = Clock::fake(kst(day(), 19, 59, 0));
+    let rest = make_rest(Arc::new(ScriptedNewsTransport::default()), &clock);
+    let stats = LoopStats::default();
+    move_reasons_loop(day())
+        .run(Market::Kiwoom(&rest), &KeyName::parse("rest-01").unwrap(), shared, &clock, &stats)
+        .await;
+
+    assert_eq!((stats.runs(), stats.last_error()), (2, None));
+    let kept = stored(shared, &ships[0]);
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].moves[0].reasons[0].held_secs, 60);
 }

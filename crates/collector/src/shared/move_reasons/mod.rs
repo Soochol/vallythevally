@@ -1,4 +1,5 @@
 pub mod config;
+pub mod history;
 pub mod model;
 pub mod news_fetch;
 pub mod report;
@@ -21,6 +22,7 @@ use tokio::sync::Mutex;
 use super::job::{JobCall, JobError, JobFuture, JobWindow, SharedJob};
 
 pub use config::MoveReasonConfig;
+pub use history::{summarize_day, summarize_pending};
 pub use model::{
     CommonStockQuote, EndCause, MoveDirection, MoveReasonEvent, NewsReason, NewsSourceKind, NewsTickStats,
     PeerMove, ReasonDetail, ReasonKind, SessionQuotes, ThemeGroup, ThemeReason, ThemeSource,
@@ -99,6 +101,20 @@ fn load_tracker_for_day(shared_dir: &Path, date: KstDate, config: &MoveReasonCon
     }
 }
 
+fn summarize_history(call: JobCall<'_>) -> JobFuture<'_> {
+    Box::pin(async move {
+        if !call.slice.owns(0) {
+            return Ok(());
+        }
+        let shared_dir = call.shared_dir.to_path_buf();
+        let now = call.clock.now();
+        tokio::task::spawn_blocking(move || summarize_pending(&shared_dir, now))
+            .await
+            .map_err(|error| JobError(format!("등락 이유 이력 정리 작업이 중단되었습니다: {error}")))?
+            .map_err(|error| JobError(format!("등락 이유 이력을 정리하지 못했습니다: {error}")))
+    })
+}
+
 impl SharedJob for MoveReasonsJob {
     fn window(&self) -> JobWindow {
         JobWindow { start: REGULAR_OPEN, end: RECORDING_END }
@@ -114,6 +130,14 @@ impl SharedJob for MoveReasonsJob {
 
     fn check_options(&self, options: &Value) -> Result<(), String> {
         MoveReasonConfig::from_options(options).map(|_| ())
+    }
+
+    fn before_window<'a>(&'a self, call: JobCall<'a>) -> JobFuture<'a> {
+        summarize_history(call)
+    }
+
+    fn after_window<'a>(&'a self, call: JobCall<'a>) -> JobFuture<'a> {
+        summarize_history(call)
     }
 
     fn run<'a>(&'a self, call: JobCall<'a>) -> JobFuture<'a> {

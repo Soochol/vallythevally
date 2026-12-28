@@ -122,4 +122,10 @@ pub trait SharedJob: Send + Sync {
     }
     fn check_options(&self, options: &Value) -> Result<(), String>;
     fn run<'a>(&'a self, call: JobCall<'a>) -> JobFuture<'a>;
+    fn before_window<'a>(&'a self, _: JobCall<'a>) -> JobFuture<'a> {
+        Box::pin(async { Ok(()) })
+    }
+    fn after_window<'a>(&'a self, _: JobCall<'a>) -> JobFuture<'a> {
+        Box::pin(async { Ok(()) })
+    }
 }

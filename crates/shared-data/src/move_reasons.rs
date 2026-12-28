@@ -1,3 +1,5 @@
+pub mod history;
+
 use std::io;
 use std::path::{Path, PathBuf};
 
