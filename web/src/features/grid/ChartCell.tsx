@@ -199,6 +199,11 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
   }, [headSlot]);
 
   useEffect(() => {
+    const head = ctl.current?.headElement;
+    if (head) head.dataset.period = PERIOD_LABEL[cell.period];
+  }, [cell.period]);
+
+  useEffect(() => {
     ctl.current?.setActive(windowVisible);
   }, [windowVisible]);
 

@@ -238,24 +238,28 @@ const closeOf = (page: Page, id: string) => windowHeaderById(page, id).getByRole
 const maximizeOf = (page: Page, id: string) => windowHeaderById(page, id).getByRole("button", { name: /크게 보기$/ });
 const edgeLight = (page: Page, id: string) => canvasWindow(page, id).locator(".edge-light");
 
-test("창 조작은 활성 창이어도 포인터·키보드 초점이 있을 때만 보인다", async ({ page }) => {
+test("창 조작은 활성 창이어도 머리에 포인터·키보드 초점이 있을 때만 보인다", async ({ page }) => {
   await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await page.mouse.move(2, 2);
   const idle = closeOf(page, "watchlist");
-  const chartToolsLine = windowHeaderById(page, "cell-0").locator(".head-tools-sep");
-  await expect(chartToolsLine).toHaveCSS("opacity", "1");
+  const chartTools = windowHeaderById(page, "cell-0").locator(".head-tools");
+  await expect(chartTools).toHaveCSS("opacity", "0");
   await expect(maximizeOf(page, "cell-0")).toHaveCSS("opacity", "0");
   await expect(idle).toHaveCSS("opacity", "0");
   await expect(windowHeaderById(page, "watchlist").locator("[data-head-slot=title]")).toHaveCSS("opacity", "1");
 
   await canvasWindow(page, "watchlist").locator(".window-panel").hover();
+  await expect(idle).toHaveCSS("opacity", "0");
+  await windowHeaderById(page, "watchlist").hover();
   await expect(idle).toHaveCSS("opacity", "1");
   await page.mouse.move(2, 2);
   await expect(idle).toHaveCSS("opacity", "0");
 
   await page.keyboard.press("Shift");
   await canvasWindow(page, "watchlist").locator(".window-panel button").first().focus();
+  await expect(idle).toHaveCSS("opacity", "0");
+  await idle.focus();
   await expect(idle).toHaveCSS("opacity", "1");
   await page.evaluate(() => (document.activeElement as HTMLElement).blur());
   await expect(idle).toHaveCSS("opacity", "0");
@@ -266,16 +270,20 @@ test("창 조작은 활성 창이어도 포인터·키보드 초점이 있을 �
   await expect(canvasWindow(page, "watchlist")).toHaveAttribute("data-active-window", "");
   await expect(idle).toHaveCSS("opacity", "0");
   await expect(maximizeOf(page, "cell-0")).toHaveCSS("opacity", "0");
-  await expect(chartToolsLine).toHaveCSS("opacity", "0");
+  await expect(chartTools).toHaveCSS("opacity", "0");
 });
 
-test("창 가장자리의 빛은 평소에 꺼져 있고 모서리에 다가가거나 크기를 바꾸는 동안 켜진다", async ({ page }) => {
+test("창 가장자리의 빛은 잡을 수 있는 자리에 올리거나 크기를 바꾸는 동안에만 켜진다", async ({ page }) => {
   await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const light = edgeLight(page, "cell-0");
   await expect(light).toHaveCSS("opacity", "0");
   const box = (await canvasWindow(page, "cell-0").boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(light).toHaveCSS("opacity", "0");
+  await page.mouse.move(box.x + 1, box.y + box.height / 2);
+  await expect(light).toHaveCSS("opacity", "0.8");
+  await page.mouse.move(box.x + 8, box.y + box.height / 2);
   await expect(light).toHaveCSS("opacity", "0");
   await page.mouse.move(box.x + 2, box.y + box.height - 2);
   await expect(light).toHaveCSS("opacity", "1");

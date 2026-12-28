@@ -202,14 +202,11 @@ function ChartMatchedDayChip({ cellId, date }: { cellId: WindowId; date: KstDate
 
 export function ChartHeadLeadTools({ cellId, variant }: { cellId: WindowId; variant: "dock" | "window" }) {
   const root = useRef<HTMLSpanElement>(null);
-  const hasSimilar = useSimilarWindowForCell(cellId) !== null;
-  const { layout, visibleMatchedDay } = useChartHeadLayout(root, cellId, variant, hasSimilar);
-  const folded = layout.tools !== "inline";
+  const { visibleMatchedDay } = useChartHeadLayout(root, cellId, variant, false);
   return (
     <span ref={root} className="head-lead-tools">
       <ChartJumpChip cellId={cellId} variant={variant} />
       {visibleMatchedDay !== null && <ChartMatchedDayChip cellId={cellId} date={visibleMatchedDay} />}
-      {hasSimilar && !folded && <SimilarChartHeadTools cellId={cellId} />}
     </span>
   );
 }
@@ -230,6 +227,7 @@ export function ChartHeadTools({ cellId, variant }: { cellId: WindowId; variant:
   }, [folded]);
   return (
     <span ref={root} className="head-tools">
+      {!folded && <SimilarChartHeadTools cellId={cellId} />}
       <ChartPeriodPicker cellId={cellId} display={layout.period} />
       {!folded ? (
         <>

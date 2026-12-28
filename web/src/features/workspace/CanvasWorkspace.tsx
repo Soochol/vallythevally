@@ -5,7 +5,11 @@ import type { WindowId, WindowRef } from "../../layout/kinds";
 import type { CanvasPlacement, Rect } from "../../layout/placement";
 import { windowName, type WindowState } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
+import { CanvasJunctionHandle } from "./CanvasJunctionHandle";
 import { canvasPanelId, useCanvasInteraction } from "./canvasInteraction";
+import { EdgeGlow } from "../ui/EdgeLight";
+import { FlowingLight } from "./FlowingLight";
+import { nearbyLight } from "./moveLight";
 import { WINDOW_KIND_VIEWS } from "./windowKindViews";
 import { WindowFrame } from "./WindowFrame";
 import { WindowHeader } from "./WindowHeader";
@@ -22,15 +26,16 @@ export function CanvasWorkspace({ canvas, windows, roster, refs, area }: { canva
   const { preview, movingWindow } = interaction;
   const frontmost = interaction.shown.order.findLast((id) => placed.has(id));
   const carried = preview && movingWindow ? { id: movingWindow, rect: preview.carried } : null;
+  const approaching = movingWindow && !preview ? drawn.get(movingWindow) : undefined;
   const edged = framesWithoutGap(new Map([...drawn].filter(([id]) => id !== carried?.id)), layers);
   return (
     <div className="canvas-workspace">
-      <div className="canvas-stage" data-canvas-stage="" data-canvas-dragging={interaction.dragging ? "" : undefined}>
+      <div className="canvas-stage" data-canvas-stage="" data-canvas-dragging={interaction.dragging ? "" : undefined} data-flowing={interaction.lines.length > 0 ? "" : undefined}>
         {windows.map((window) => {
           const alwaysOnTop = isAlwaysOnTop(interaction.shown, window.id);
           const box = drawn.get(window.id)!;
           const chip = carried?.id === window.id ? carried.rect : null;
-          const rect = chip ? { ...box, x: chip.x, y: chip.y } : box;
+          const rect = chip ? { ...box, x: chip.x - chip.inset, y: chip.y } : box;
           return (
             <WindowFrame
               key={window.id}
@@ -38,8 +43,9 @@ export function CanvasWorkspace({ canvas, windows, roster, refs, area }: { canva
               name={windowName(roster, window)}
               rect={rect}
               insetBottom={listInsetBelowArea(window.kind, box, area)}
-              layer={chip ? roster.length + 1 : layers.get(window.id) ?? 1}
+              layer={chip ? roster.length + 2 : layers.get(window.id) ?? 1}
               carried={chip ?? undefined}
+              nearby={approaching && window.id !== movingWindow ? nearbyLight(approaching, box) : null}
               resizable={!focus && !chip}
               panelId={canvasPanelId(window.id)}
               overflow={WINDOW_KIND_VIEWS[window.kind].content.overflow}
@@ -50,7 +56,7 @@ export function CanvasWorkspace({ canvas, windows, roster, refs, area }: { canva
               edged={edged.has(window.id)}
               dragging={interaction.movingWindow === window.id}
               active={window.kind === "chart" && active === window.id}
-              activeResizeHandle={interaction.activeResize?.window === window.id ? interaction.activeResize.handle : null}
+              activeResizeHandle={interaction.lit.get(window.id) ?? null}
               header={
                 <WindowHeader
                   window={window}
@@ -63,17 +69,30 @@ export function CanvasWorkspace({ canvas, windows, roster, refs, area }: { canva
             />
           );
         })}
+        <FlowingLight lines={interaction.lines} dragging={interaction.dragging} layer={roster.length + 1} />
+        {interaction.junctions.map((junction) => (
+          <CanvasJunctionHandle
+            key={junction.key}
+            junction={junction}
+            shift={interaction.grabbedJunction === junction.key ? interaction.junctionShift : { x: 0, y: 0 }}
+            layer={roster.length + 1}
+            hovered={interaction.hoveredJunction === junction.key}
+            dragging={interaction.grabbedJunction === junction.key}
+            onHover={interaction.hoverJunction}
+            onPress={interaction.pressJunction(junction.key)}
+            onLostCapture={interaction.cancelGesture}
+          />
+        ))}
         {preview && (
-          <div className="canvas-landing" data-canvas-landing={preview.kind} style={{ left: preview.rect.x, top: preview.rect.y, width: preview.rect.w, height: preview.rect.h, zIndex: roster.length + 2 }}>
-            <div className="dock-drop-caption">
+          <div className="canvas-landing" data-canvas-landing={preview.kind} data-refused={preview.refused ? "" : undefined} style={{ left: preview.rect.x, top: preview.rect.y, width: preview.rect.w, height: preview.rect.h, zIndex: roster.length + 1 }}>
+            {!preview.refused && <EdgeGlow />}
+            <div className={preview.refused ? "dock-drop-caption" : "sr-only"}>
               <span>{preview.label}</span>
               {preview.sub && <span className="dock-drop-sub">{preview.sub}</span>}
             </div>
           </div>
         )}
         {interaction.dragging && <div className="canvas-input-shield" data-cursor={interaction.dragCursor ?? undefined} aria-hidden="true" />}
-        {interaction.guides.x !== null && <div data-canvas-guide="x" className="canvas-guide canvas-guide-x" style={{ left: interaction.guides.x }} />}
-        {interaction.guides.y !== null && <div data-canvas-guide="y" className="canvas-guide canvas-guide-y" style={{ top: interaction.guides.y }} />}
       </div>
     </div>
   );

@@ -35,6 +35,7 @@ export function TuckedPeek({ window, rect }: { window: WindowState; rect: Rect }
           <WindowHeadTitle window={window} />
           <WindowNameBadges window={window} host="window" />
           <WindowBodyBadges window={window} host="window" />
+          <WindowHeadSlotHost windowId={window.id} slot="info" />
           <WindowHeadLeadTools window={window} host="window" />
           <span className="window-actions" data-icon-tooltips=""><WindowHeadSlotHost windowId={window.id} slot="inline" /><WindowHeadTools window={window} host="window" /></span>
         </div>

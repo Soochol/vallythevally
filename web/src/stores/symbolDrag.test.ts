@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SAVED_CHART_BASE_SETTINGS } from "../chart/settings";
 import { type WindowId, windowId } from "../layout/kinds";
-import { DEFAULT_LAYOUT, linkedWindowSymbol, useLayoutStore } from "./layout";
+import { DEFAULT_LAYOUT, linkedWindowSymbol, useLayoutStore, isWindowLocked } from "./layout";
 import { useSelectionStore } from "./selection";
 import { applySymbolDrop, canDropDraggedSymbol, isSymbolDropKind, readDraggedSymbol, symbolDropBadgeText, useSymbolDragStore } from "./symbolDrag";
 
@@ -72,14 +72,15 @@ describe("symbolDrag", () => {
     expect(linkedWindowSymbol(layout, windowId("book-b-pinned"), windowId("chart-a1"), groupSymbols)).toBe("035420");
   });
 
-  it("ignores drops directly on an explicitly pinned linked window", () => {
+  it("changes only the pinned window when a symbol is dropped on it and keeps it pinned", () => {
     const res = useLayoutStore.getState().dropSymbolOnWindow(windowId("book-b-pinned"), { code: "000660", name: "SK하이닉스" });
-    expect(res.changed).toEqual([]);
-    const layout = useLayoutStore.getState().layout;
+    expect(res).toEqual({ changed: [windowId("book-b-pinned")], notice: null });
+    const { layout, lockedWindows } = useLayoutStore.getState();
     const chartB = layout.windows.find((w) => w.id === windowId("chart-b1"));
     const bookPinned = layout.windows.find((w) => w.id === windowId("book-b-pinned"));
     expect(chartB && chartB.kind === "chart" ? chartB.symbol : null).toBe("005930");
-    expect(bookPinned && bookPinned.kind === "book" ? bookPinned.symbol : null).toBe("035420");
+    expect(bookPinned && bookPinned.kind === "book" ? bookPinned.symbol : null).toBe("000660");
+    expect(bookPinned && isWindowLocked(bookPinned, lockedWindows)).toBe(true);
   });
 
   it("updates only the target window when ungrouped", () => {
@@ -199,7 +200,7 @@ describe("symbolDrag", () => {
     expect(linkedWindowSymbol(state.layout, windowId("brokers-c1"), windowId("chart-a1"), state.groupSymbols)).toBe("000660");
   });
 
-  it("protects manually locked charts from group changes and drops, and rejoins on unlock", () => {
+  it("keeps manually locked charts out of group changes, takes a dropped symbol alone, and rejoins on unlock", () => {
     useLayoutStore.getState().toggleWindowLock(windowId("chart-a2"), windowId("chart-a1"));
     useLayoutStore.getState().sendSymbolToLink("a", windowId("chart-a1"), { code: "000660", name: "SK하이닉스" });
     const afterGroup = useLayoutStore.getState().layout.windows;
@@ -209,8 +210,12 @@ describe("symbolDrag", () => {
     expect(c2 && c2.kind === "chart" ? c2.symbol : null).toBe("005930");
 
     const dropRes = useLayoutStore.getState().dropSymbolOnWindow(windowId("chart-a2"), { code: "035420", name: "NAVER" });
-    expect(dropRes.changed).toEqual([]);
-    expect(dropRes.notice).toContain("고정");
+    expect(dropRes).toEqual({ changed: [windowId("chart-a2")], notice: null });
+    const { layout: dropped, lockedWindows } = useLayoutStore.getState();
+    const symbolOf = (id: string) => dropped.windows.flatMap((w) => (w.id === windowId(id) && w.kind === "chart" ? [w.symbol] : []));
+    expect(symbolOf("chart-a2")).toEqual(["035420"]);
+    expect(symbolOf("chart-a1")).toEqual(["000660"]);
+    expect(lockedWindows).toContain(windowId("chart-a2"));
 
     useLayoutStore.getState().toggleWindowLock(windowId("chart-a2"), windowId("chart-a1"));
     const afterUnlock = useLayoutStore.getState().layout.windows.find((w) => w.id === windowId("chart-a2"));

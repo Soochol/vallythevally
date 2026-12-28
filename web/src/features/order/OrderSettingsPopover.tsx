@@ -6,6 +6,8 @@ import { CogIcon } from "../../ui/icons";
 import { PopToggle } from "../overlay/PopoverFrame";
 import { DropChoice, DropDivider, DropPills, DropRow, SettingsDrop } from "../overlay/SettingsDrop";
 import { TradeHighlightField, TradeSoundNotice, TradeSoundPreviewButton, TradeSoundToggle } from "../trades/TradeHighlightField";
+import { AccountOptions } from "./AccountPicker";
+import { canPick, type OrderAccountChoice } from "./orderAccount";
 import { LadderSettingsGroup } from "./LadderSettingsGroup";
 import { AMOUNT_PRESET_COUNT, KEEP_LAST_ENTRY_LABEL, ORDER_ROUTES, ORDER_SOUND_LABEL, type OrderSettings, routeLabel, withAmountPreset } from "../../layout/windows/orderSettings";
 import { primeOrderSound } from "../../stores/orderSound";
@@ -21,6 +23,7 @@ interface Props {
   readonly routes: readonly Venue[];
   readonly mock: boolean;
   readonly nxtNotTraded: boolean;
+  readonly account?: { readonly choice: OrderAccountChoice; readonly onPick: (accountRef: string) => void };
   readonly onChange: (settings: OrderSettings) => void;
 }
 
@@ -56,7 +59,7 @@ function PresetInput({ settings, index, label, onChange }: PresetInputProps) {
   );
 }
 
-export function OrderSettingsPopover({ settings, venue, routes, mock, nxtNotTraded, onChange }: Props) {
+export function OrderSettingsPopover({ settings, venue, routes, mock, nxtNotTraded, account, onChange }: Props) {
   const [open, setOpen] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
   const haptics = useSyncExternalStore(subscribeHaptics, isHapticsEnabled);
@@ -69,6 +72,14 @@ export function OrderSettingsPopover({ settings, venue, routes, mock, nxtNotTrad
       </button>
       {open && (
         <SettingsDrop anchor={opener} label="호가주문 설정" testId="order-settings" onClose={() => setOpen(false)}>
+          {account !== undefined && canPick(account.choice.accounts) && (
+            <>
+              <DropRow label="계좌" name="주문 계좌">
+                <AccountOptions choice={account.choice} onPicked={(accountRef) => { if (accountRef !== null) account.onPick(accountRef); }} />
+              </DropRow>
+              <DropDivider />
+            </>
+          )}
           <DropRow label="경로" note={mock && <p className="drop-note od-route-note" data-testid="order-route-note">{MOCK_KRX_ONLY_TEXT}</p>}>
             <DropChoice
               label="주문 경로"

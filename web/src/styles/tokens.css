@@ -54,7 +54,7 @@
   --menu-drop-bg: rgba(48, 54, 63, 0.9); --menu-drop-edge: rgba(255, 255, 255, 0.14); --menu-danger-bg: #D93A45; --menu-danger-ink: #FFFFFF; --shadow-context: 0 0 0 1px rgba(255, 255, 255, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 18px 44px rgba(0, 0, 0, 0.6), 0 3px 10px rgba(0, 0, 0, 0.4);
   --shadow: 0 0 0 1px rgba(255, 255, 255, 0.14), 0 18px 48px rgba(0, 0, 0, 0.56); --scrim: rgba(6, 6, 6, 0.72); --sheet-under: #060606;
   --shadow-window: 0 -1px 0 rgba(255, 255, 255, 0.12), 0 3px 8px rgba(0, 0, 0, 0.46), 0 14px 36px rgba(0, 0, 0, 0.60);
-  --shadow-drag: 0 0 0 1px rgba(255, 255, 255, 0.10), 0 -1px 0 1px rgba(255, 255, 255, 0.14), 0 8px 18px rgba(0, 0, 0, 0.50), 0 32px 80px rgba(0, 0, 0, 0.85); --edge-glow: 0.55;
+  --shadow-drag: 0 0 0 1px rgba(255, 255, 255, 0.10), 0 -1px 0 1px rgba(255, 255, 255, 0.14), 0 8px 18px rgba(0, 0, 0, 0.50), 0 32px 80px rgba(0, 0, 0, 0.85); --edge-glow: 0.55; --edge-line: var(--accent);
   --shadow-lift: 0 4px 14px rgba(0, 0, 0, 0.42); --shadow-s: 0 0 0 1px rgba(255, 255, 255, 0.12), var(--shadow-lift); --scrim-nested: rgba(6, 6, 6, 0.5);
   --seg-shadow: none; --card-shadow: none; --active-card-shadow: none;
   --picker-sv: linear-gradient(0deg, #000000, transparent), linear-gradient(90deg, #FFFFFF, transparent);
@@ -150,7 +150,7 @@
   --menu-drop-bg: rgba(255, 255, 255, 0.94); --menu-drop-edge: rgba(22, 24, 28, 0.12); --menu-danger-bg: #D93A45; --menu-danger-ink: #FFFFFF; --shadow-context: 0 0 0 1px rgba(22, 24, 28, 0.12), 0 18px 44px rgba(22, 24, 28, 0.2), 0 3px 10px rgba(22, 24, 28, 0.1);
   --shadow: 0 0 0 1px rgba(20, 20, 18, 0.16), 0 18px 44px rgba(20, 20, 18, 0.14); --scrim: rgba(20, 20, 18, 0.38); --sheet-under: #141412;
   --shadow-window: 0 0 0 1px rgba(20, 20, 18, 0.06), 0 3px 8px rgba(20, 20, 18, 0.09), 0 14px 34px rgba(20, 20, 18, 0.17);
-  --shadow-drag: 0 0 0 1px rgba(20, 20, 18, 0.10), 0 8px 18px rgba(20, 20, 18, 0.12), 0 32px 76px rgba(20, 20, 18, 0.32); --edge-glow: 0.28;
+  --shadow-drag: 0 0 0 1px rgba(20, 20, 18, 0.10), 0 8px 18px rgba(20, 20, 18, 0.12), 0 32px 76px rgba(20, 20, 18, 0.32); --edge-glow: 0.28; --edge-line: color-mix(in srgb, var(--accent) 45%, transparent);
   --shadow-lift: 0 4px 12px rgba(20, 20, 18, 0.10); --shadow-s: 0 0 0 1px rgba(20, 20, 18, 0.14), var(--shadow-lift); --scrim-nested: rgba(20, 20, 18, 0.25);
   color-scheme: light;
 }
