@@ -86,7 +86,6 @@ test("저장된 값이 없는 처음에는 촘촘 46px 두 줄 행이고 일반 
   await expect(densityTicks(page)).toHaveCount(6);
   await expect(densityReadout(page)).toContainText("촘촘");
   await expect(densitySlider(page)).toHaveAttribute("aria-valuetext", "촘촘 · 목록 26px · 체결·호가 21px · 글자 14px");
-  await expect(dialog(page).getByTestId("screen-specimen")).toBeVisible();
   await expect(densityReset(page)).toHaveCount(0);
   const zoomRegion = dialog(page).getByRole("region", { name: "화면 배율" });
   await expect(zoomRegion).toBeVisible();

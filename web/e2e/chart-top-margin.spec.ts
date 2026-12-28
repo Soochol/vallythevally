@@ -5,6 +5,7 @@ import { installChartProbe } from "./chart-probe";
 import type { PublicSession } from "./fixtures/public-mode-data";
 import { cell, chartOf, expect, type Scenario, test } from "./harness";
 import { PHONE } from "./phone";
+import { themeToggleButton } from "./system-menu";
 
 test.use({ clockStart: "20261109100000" });
 
@@ -132,15 +133,13 @@ test("테마를 바꾼 뒤에도 위 여백을 유지한다", async ({ page, sce
   await open(page, scenario, { width: 1440, height: 900 });
   const before = await stable(page);
   expect(before.topMargin).not.toBe(0.08);
-  await page.getByTestId("account-menu-button").click();
-  const menu = page.getByRole("menu", { name: "계정 메뉴" });
-  await menu.getByRole("menuitemradio", { name: "화이트" }).click();
+  await themeToggleButton(page).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
   const light = await stable(page);
   expect(light.topMargin).toBeCloseTo(before.topMargin, 5);
   expect(light.candleTop! - light.ohlcBottom!).toBeGreaterThanOrEqual(GAP - TOLERANCE);
   expect(light.candleTop! - light.ohlcBottom!).toBeLessThanOrEqual(GAP + TOLERANCE);
-  await menu.getByRole("menuitemradio", { name: "다크" }).click();
+  await themeToggleButton(page).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   const dark = await stable(page);
   expect(dark.topMargin).toBeCloseTo(before.topMargin, 5);

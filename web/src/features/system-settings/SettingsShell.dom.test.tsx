@@ -113,6 +113,21 @@ test("Esc는 상세에서 그 메뉴로, 메뉴에서 닫기로 한 단계씩 �
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
+const pressOutside = () => {
+  const backdrop = document.querySelector<HTMLElement>(".ui-dialog-backdrop")!;
+  fireEvent.pointerDown(backdrop, { button: 0 });
+};
+
+test("메뉴에서는 바깥을 누르면 닫히고 키를 다루는 상세에서는 닫히지 않는다", () => {
+  open({ at: "detail", detail: { kind: "account-add" } });
+  renderWithProviders(<SystemSettingsDialog />);
+  pressOutside();
+  expect(dialogPlace()).toEqual({ at: "detail", detail: { kind: "account-add" } });
+  open({ at: "menu", menu: "general" });
+  pressOutside();
+  expect(dialogPlace()).toBeNull();
+});
+
 test("단축키를 녹화하는 중의 Esc는 녹화만 취소하고 자리를 옮기지 않는다", () => {
   open({ at: "detail", detail: { kind: "vault-sync" } });
   renderWithProviders(<SystemSettingsDialog />);
@@ -141,10 +156,12 @@ test("상세 머리에는 이 메뉴 이름이 붙은 뒤로 단추가 있고 �
   expect(screen.getByRole("button", { name: "증권사 · 계좌로 돌아가기" })).toBeTruthy();
 });
 
-test("화면 메뉴의 이름은 화면이고 메뉴는 내 계정, 쓰기 편하게, 자료 순으로 묶인다", () => {
+test("메뉴는 자주 바꾸는 순서로 놓이고 PC에서는 묶음 이름과 계정 머리가 없다", () => {
   open({ at: "home" });
   renderWithProviders(<SystemSettingsDialog />);
-  expect(screen.getAllByRole("tab").map(menuLabel)).toEqual(["계정", "증권사 · 계좌", "화면", "단축키", "소리", "데이터"]);
+  expect(screen.getAllByRole("tab").map(menuLabel)).toEqual(["화면", "소리", "단축키", "증권사 · 계좌", "계정", "데이터"]);
+  const nav = screen.getByRole("navigation", { name: "시스템 설정 메뉴" });
+  expect(nav.querySelector(".sys-nav-label, .sys-nav-who")).toBeNull();
 });
 
 test("휴대폰은 목록에서 내용으로 들어가고 상세에서 한 단계씩 돌아온다", () => {
@@ -181,9 +198,9 @@ test("휴대폰 공용 설정에서는 단축키 메뉴와 화면 배율 안내�
   open({ at: "home" });
   renderWithProviders(<SystemSettingsDialog />);
   expect(screen.getAllByRole("tab").map(menuLabel)).toEqual([
-    "계정",
-    "증권사 · 계좌",
     "화면",
+    "증권사 · 계좌",
+    "계정",
     "데이터",
   ]);
   expect(screen.queryByRole("tab", { name: "단축키" })).toBeNull();

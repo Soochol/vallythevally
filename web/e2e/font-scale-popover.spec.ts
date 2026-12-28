@@ -6,7 +6,7 @@ import { installChartProbe } from "./chart-probe";
 import { highResult, readyStatus, screenerScenario } from "./fixtures/screener";
 import { activateWindow, DEFAULT_LAYOUT_ID, expect, expectMenuOpened } from "./harness";
 import { BASE, CODE, orderConnected, ordersOn, pinQuote, seedDirectRig, SETTINGS, test, tradingApi } from "./order-window";
-import { accountMenuButton } from "./system-menu";
+import { accountMenuButton, accountPopover } from "./system-menu";
 import { chartReady, seedWatchlist, serveMarketData, useLook } from "./ui-audit-data";
 import { serveIndexBars, serveTapeBooks, TAPE_CODES } from "./window-style-data";
 
@@ -26,12 +26,9 @@ async function resolveExpectedStyles(page: Page) {
     probe.style.visibility = "hidden";
     probe.style.boxShadow = "var(--shadow-context)";
     document.body.append(probe);
-    const s = getComputedStyle(probe);
-    const dropShadow = s.boxShadow;
-    probe.style.boxShadow = "var(--shadow-s)";
-    const shadowS = getComputedStyle(probe).boxShadow;
+    const dropShadow = getComputedStyle(probe).boxShadow;
     probe.remove();
-    return { dropShadow, shadowS };
+    return { dropShadow };
   });
 }
 
@@ -314,7 +311,7 @@ test("창 설정 팝오버 5종은 테두리 없이 둥근 물방울이고 뒤 �
   await assertSettingsPopover(page, page.getByTestId("index-intraday-settings-button"), page.getByRole("dialog", { name: "지수 당일 설정" }), expected);
 });
 
-test("메뉴 팝오버는 투명 ::backdrop과 --shadow-s를 유지한다", async ({ page, scenario }) => {
+test("알림과 계정 팝오버는 투명 ::backdrop과 물방울 그림자를 쓴다", async ({ page, scenario }) => {
   await useLook(page, "editorial-dark", "compact");
   seedWatchlist(scenario);
   await page.goto("/chart?symbol=005930");
@@ -322,7 +319,7 @@ test("메뉴 팝오버는 투명 ::backdrop과 --shadow-s를 유지한다", asyn
   const expected = await resolveExpectedStyles(page);
 
   await accountMenuButton(page).click();
-  const acctMenu = page.getByRole("menu", { name: "계정 메뉴" });
+  const acctMenu = accountPopover(page);
   await expect(acctMenu).toBeVisible();
   const acctStyle = await acctMenu.evaluate((el) => ({
     backdropBg: getComputedStyle(el, "::backdrop").backgroundColor,
@@ -330,7 +327,7 @@ test("메뉴 팝오버는 투명 ::backdrop과 --shadow-s를 유지한다", asyn
   }));
   expect(acctStyle).toEqual({
     backdropBg: "rgba(0, 0, 0, 0)",
-    boxShadow: expected.shadowS,
+    boxShadow: expected.dropShadow,
   });
   await page.keyboard.press("Escape");
   await expect(acctMenu).toHaveCount(0);

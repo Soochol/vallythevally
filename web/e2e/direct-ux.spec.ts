@@ -5,7 +5,7 @@ import { clickVaultButton, deleteVaultKey, waitVaultFrame } from "./fixtures/vau
 import { KEY_ONE, KEY_TWO } from "./fixtures/vault-engine";
 import { activateWindow, cell, expect, openShellAlert, shellAlert } from "./harness";
 import { expectNoHorizontalScroll, expectTouchTargets, openPhoneSettings } from "./phone";
-import { accountMenuButton, newAccountButton, openSystemSettings } from "./system-menu";
+import { accountMenuButton, accountPopover, newAccountButton, openSystemSettings } from "./system-menu";
 
 const BOOK_KEY = `book|combined|${CODE}`;
 const ETF = "069500";
@@ -364,9 +364,10 @@ test("키움·한국투자·토스 계좌는 증권사별 묶음으로 나뉘고
   await expect(tossIp.getByRole("link", { name: "토스 포털 열기" })).toHaveAttribute("href", "https://tossinvest.com");
 });
 
-const keyCard = (page: Page) => page.getByRole("menu", { name: "계정 메뉴" }).getByRole("region", { name: "시세 연결" });
+const keyCard = (page: Page) => accountPopover(page).getByRole("region", { name: "시세 연결" });
+const quoteState = (page: Page) => accountPopover(page).getByTestId("me-quote-state");
 
-test("계정 메뉴의 키 카드는 키가 없으면 등록을 안내하고 저장한 키가 토큰을 받으면 연결됨이다", async ({ page, context, scenario, kiwoom }) => {
+test("알림과 계정 팝오버의 연결 알림은 키가 없으면 등록을 안내하고 저장한 키가 토큰을 받으면 연결됨이다", async ({ page, context, scenario, kiwoom }) => {
   await showDirectMeta(context);
   marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -374,7 +375,7 @@ test("계정 메뉴의 키 카드는 키가 없으면 등록을 안내하고 저
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await accountMenuButton(page).click();
   await expect(keyCard(page)).toContainText("시세 연결 키 없음");
-  await expect(keyCard(page).getByRole("menuitem", { name: "키 등록 시작" })).toBeVisible();
+  await expect(keyCard(page).getByRole("button", { name: "키 등록 시작" })).toBeVisible();
   await page.keyboard.press("Escape");
   expect(kiwoom.tokenRequests).toHaveLength(0);
 
@@ -383,12 +384,12 @@ test("계정 메뉴의 키 카드는 키가 없으면 등록을 안내하고 저
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect.poll(() => kiwoom.tokenRequests.length).toBe(1);
   await accountMenuButton(page).click();
-  await expect(keyCard(page)).toContainText("시세 연결됨");
-  await expect(keyCard(page).getByRole("menuitem")).toHaveCount(0);
-  expect(await keyCard(page).innerText()).not.toMatch(FORBIDDEN);
+  await expect(quoteState(page)).toHaveText("시세 연결됨");
+  await expect(keyCard(page)).toHaveCount(0);
+  expect(await accountPopover(page).innerText()).not.toMatch(FORBIDDEN);
 });
 
-test("계정 메뉴의 키 카드는 발급이 막히면 오류를 보이고 고치기가 키움 IP 칸이 펼쳐진 설정 탭을 연다", async ({ page, context, scenario, kiwoom }) => {
+test("알림과 계정 팝오버의 연결 알림은 발급이 막히면 오류를 보이고 고치기가 키움 IP 칸이 펼쳐진 설정 탭을 연다", async ({ page, context, scenario, kiwoom }) => {
   await showDirectMeta(context);
   kiwoom.tokenBody = () => IP_REJECTED;
   marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
@@ -397,7 +398,7 @@ test("계정 메뉴의 키 카드는 발급이 막히면 오류를 보이고 고
   await accountMenuButton(page).click();
   await expect(keyCard(page)).toContainText("시세 연결 오류");
   expect(await keyCard(page).innerText()).not.toMatch(FORBIDDEN);
-  await keyCard(page).getByRole("menuitem", { name: "고치기" }).click();
+  await keyCard(page).getByRole("button", { name: "고치기" }).click();
   await expect(settingsDialog(page).getByRole("heading", { name: "증권사 · 계좌", level: 2 })).toBeVisible();
   await expect(page.getByTestId("broker-ip-panel-kiwoom")).toBeVisible();
   await expect(page.getByTestId("direct-ip-card")).toBeVisible();
@@ -455,7 +456,7 @@ test("설정 패널에서 키를 더하고 지우면 새로고침 없이 실시�
   await expect.poll(() => kiwoom.tokenRequests.filter((request) => request.appKey === KEY_ONE.appKey).length).toBe(1);
   await expect(page.getByTestId("direct-seat-chip")).toHaveCount(0);
   await accountMenuButton(page).click();
-  await expect(keyCard(page)).toContainText("시세 연결됨");
+  await expect(quoteState(page)).toHaveText("시세 연결됨");
   await page.keyboard.press("Escape");
 
   await openKeySettings(page);

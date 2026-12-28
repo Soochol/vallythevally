@@ -9,6 +9,7 @@ import { expectMarketWithoutOps, SAMPLE_COLLECTOR_COVERAGE, SAMPLE_COLLECTOR_DIS
 import { cell, expect, pollSaved, test } from "./harness";
 import { expectNoHorizontalScroll, expectTouchTargets, PHONE, openPhonePlace } from "./phone";
 import { layoutTrigger } from "./workspace-overview";
+import { accountMenuButton, accountPopover } from "./system-menu";
 
 const EVIDENCE_DIR = path.resolve("../target/e2e-evidence");
 
@@ -490,8 +491,8 @@ test("두 브라우저 컨텍스트 간 중요 공지 띠 닫기 동기화와 �
     ).toBeGreaterThanOrEqual(2);
     await expect(pageB.getByTestId("important-notice-banner")).toHaveCount(0);
 
-    const bellA = page.getByRole("button", { name: /^알림(, 안 본 알림 \d+개)?$/ });
-    await expect(bellA).toHaveAccessibleName("알림, 안 본 알림 1개");
+    const bellA = accountMenuButton(page);
+    await expect(bellA).toHaveAccessibleName(/, 안 본 알림 1개$/);
 
     await pollSaved(() => community.liveWaitingCount).toBeGreaterThanOrEqual(2);
 
@@ -504,7 +505,7 @@ test("두 브라우저 컨텍스트 간 중요 공지 띠 닫기 동기화와 �
       }),
     );
 
-    await expect(bellA).toHaveAccessibleName("알림, 안 본 알림 2개");
+    await expect(bellA).toHaveAccessibleName(/, 안 본 알림 2개$/);
     await expect(page.getByTestId("important-notice-banner")).toHaveCount(0);
     await expect(toasts(page)).toHaveCount(0);
   } finally {
@@ -716,7 +717,7 @@ test("떠 있는 채팅 창은 옆 막대와 위 막대 위로 끌어 놓을 수
   new CommunityFixture(scenario, { nickname: "테스터" });
   const rail = page.getByRole("navigation", { name: "옆 막대" });
   const chatWindow = page.getByTestId("chat-window");
-  const bell = page.getByRole("button", { name: /^알림(, 안 본 알림 \d+개)?$/ });
+  const bell = accountMenuButton(page);
   const dragTo = async (x: number, y: number) => {
     const head = (await page.getByTestId("chat-window-head").boundingBox())!;
     await page.mouse.move(head.x + 80, head.y + head.height / 2);
@@ -746,7 +747,7 @@ test("떠 있는 채팅 창은 옆 막대와 위 막대 위로 끌어 놓을 수
     expect(await chatIsOnTop()).toBe(true);
 
     await bell.evaluate((node: HTMLButtonElement) => node.click());
-    await expect(page.getByRole("dialog", { name: "알림", exact: true })).toBeVisible();
+    await expect(accountPopover(page)).toBeVisible();
     expect(await chatWindow.boundingBox()).toEqual(placed);
     await page.keyboard.press("Escape");
     await rail.getByRole("link", { name: "게시판", exact: true }).evaluate((node: HTMLAnchorElement) => node.click());

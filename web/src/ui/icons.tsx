@@ -215,6 +215,12 @@ export const StarIcon = ({ size }: P) => <Icon size={size} path={ICON_PATHS.star
 export const SortIcon = ({ size = 12, dir }: P & { dir: "up" | "down" }) => <Icon size={size} path={ICON_PATHS[dir]} />;
 export const ExpandIcon = ({ size = 16 }: P) => <Icon size={size} path="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5" />;
 
+export const LogoutIcon = ({ size = 16 }: P) => (
+  <Icon size={size}>
+    <path d="M14 4H7a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h7M10 12h10.5M17 8l4 4-4 4" />
+  </Icon>
+);
+
 export const GearIcon = ({ size = 16 }: P) => (
   <Icon size={size}>
     <circle cx="12" cy="12" r="3" />

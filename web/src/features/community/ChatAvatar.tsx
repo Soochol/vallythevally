@@ -8,7 +8,7 @@ const ACCOUNT_DISC_RADIUS = 19;
 const OPERATOR_DISC_RADIUS = 27;
 const OPERATOR_SYMBOL_PLACE = "translate(32 32) scale(0.32) translate(-60 -60)";
 
-export type ChatAvatarSize = "sm" | "md" | "post" | "menu";
+export type ChatAvatarSize = "sm" | "md" | "post";
 export type ChatAvatarEdge = "overlay" | "surface" | "bg";
 
 export interface ChatAvatarProps {

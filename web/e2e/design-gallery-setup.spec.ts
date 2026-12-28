@@ -8,7 +8,7 @@ import { CONNECTED_KIWOOM } from "./fixtures/scenario";
 import { clickVaultButton, SyntheticGateway, waitVaultFrame } from "./fixtures/vault";
 import { cell, expect, test, type Scenario } from "./harness";
 import { PHONE, openPhoneSettings } from "./phone";
-import { accountMenuButton, newAccountButton, openKeyStartFromMenu, openSystemSettings } from "./system-menu";
+import { accountMenuButton, accountPopover, newAccountButton, openKeyStartFromMenu, openSystemSettings } from "./system-menu";
 
 test.use({ viewport: { width: 1440, height: 900 }, clockStart: "20261109100000" });
 
@@ -72,7 +72,7 @@ test("s03 공개 모드 계정 메뉴와 시스템 설정 @measure", async ({ pa
   await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await accountMenuButton(page).click();
-  await expect(page.getByRole("menu", { name: "계정 메뉴" })).toBeVisible();
+  await expect(accountPopover(page)).toBeVisible();
   await shot(page, "s03-account-menu");
   await page.keyboard.press("Escape");
   await openSystemSettings(page);

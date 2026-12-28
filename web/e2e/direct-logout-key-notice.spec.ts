@@ -5,7 +5,7 @@ import { VAULT_ORIGIN } from "./fixtures/vault";
 import { KEY_ONE, KEY_TWO } from "./fixtures/vault-engine";
 import { cell, expect } from "./harness";
 import { expectNoHorizontalScroll, PHONE, openPhoneSettings } from "./phone";
-import { accountMenuButton, newAccountButton, openSystemSettings } from "./system-menu";
+import { accountMenuButton, accountPopover, newAccountButton, openSystemSettings } from "./system-menu";
 
 test.use({ clockStart: "20261109100000" });
 
@@ -39,7 +39,7 @@ async function routeSessionAccount(
 
 async function openLogoutConfirm(page: Page) {
   await accountMenuButton(page).click();
-  await page.getByRole("menu", { name: "계정 메뉴" }).getByRole("menuitem", { name: "로그아웃" }).click();
+  await accountPopover(page).getByRole("button", { name: "로그아웃" }).click();
   const confirm = page.getByRole("alertdialog", { name: "이 기기에서 로그아웃할까요?" });
   await expect(confirm).toBeVisible();
   return confirm;
@@ -68,15 +68,6 @@ test("키 유무에 따라 키 삭제 토글이 숨겨지거나 꺼짐으로 보
   await expect.poll(() => kiwoom.tokenRequests.length).toBe(1);
   await expect.poll(() => kiwoom.liveSockets().length).toBe(1);
 
-  await openSystemSettings(page);
-  const settings = page.getByRole("dialog", { name: "시스템 설정", exact: true });
-  await settings.getByRole("tab", { name: "계정" }).click();
-  await settings.getByRole("button", { name: "로그아웃", exact: true }).click();
-  const settingsConfirm = settings.getByRole("alertdialog", { name: "이 기기에서 로그아웃할까요?" });
-  await expect(settingsConfirm).toBeVisible();
-  await expect(settingsConfirm.getByRole("switch", { name: "이 기기에서 키도 지우기" })).toHaveAttribute("aria-checked", "false");
-  await settingsConfirm.getByRole("button", { name: "취소" }).click();
-  await settings.getByRole("button", { name: "닫기" }).click();
 
   const withKey = await openLogoutConfirm(page);
   const toggle = withKey.getByRole("switch", { name: "이 기기에서 키도 지우기" });

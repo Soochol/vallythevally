@@ -9,6 +9,7 @@ interface ConfirmDialogProps {
   readonly busy?: boolean;
   readonly error?: string | null;
   readonly confirmDisabled?: boolean;
+  readonly typing?: boolean;
   onConfirm(): void;
   onCancel(): void;
 }
@@ -29,15 +30,17 @@ interface ChoiceDialogProps<T extends string = string> {
 
 const CONFIRM_CANCEL_LABEL = "취소";
 
-const noop = () => undefined;
-
 const choiceClass = (tone: ChoiceDialogOption["tone"]) =>
   tone === "danger" ? "btn-danger" : tone === "primary" ? "btn-primary" : "btn";
 
-export function ConfirmDialog({ title, children, confirmLabel, tone, busy = false, error = null, confirmDisabled = false, onConfirm, onCancel }: ConfirmDialogProps) {
+export function ConfirmDialog({ title, children, confirmLabel, tone, busy = false, error = null, confirmDisabled = false, typing = false, onConfirm, onCancel }: ConfirmDialogProps) {
   const titleId = useId();
+  const close = (reason?: "escape" | "outside") => {
+    if (busy || (typing && reason === "outside")) return;
+    onCancel();
+  };
   return (
-    <DialogFrame role="alertdialog" labelledBy={titleId} width="w-[min(420px,calc(100vw-32px))]" size="compact" onClose={busy ? noop : onCancel}>
+    <DialogFrame role="alertdialog" labelledBy={titleId} width="w-[min(420px,calc(100vw-32px))]" size="compact" onClose={close}>
       <div className="ui-confirm">
         <h2 id={titleId} className="ui-confirm-title">{title}</h2>
         {children !== undefined && <div className="ui-confirm-body">{children}</div>}

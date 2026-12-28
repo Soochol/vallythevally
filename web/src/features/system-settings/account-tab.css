@@ -9,6 +9,14 @@
   .acct-who-edit .ui-field { flex: 1; min-width: 0; }
   .acct-who-sub { margin: 0; }
   .acct-who-error { margin: 0; color: var(--danger); font-size: var(--fs-s); }
+  .acct-level { --lv-tone: var(--lv-1); display: flex; flex-direction: column; gap: var(--s2); padding-block: var(--s2); color: var(--text-2); font-size: var(--fs-s); }
+  .acct-level p { margin: 0; }
+  .acct-level-now { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s2); }
+  .acct-level-now b { color: var(--text); font-size: var(--fs-b); font-weight: 600; }
+  .acct-level-bar { height: var(--s1); overflow: hidden; border-radius: var(--r-round); background: color-mix(in srgb, var(--lv-tone) 22%, transparent); }
+  .acct-level-bar > span { display: block; height: 100%; border-radius: var(--r-round); background: var(--lv-tone); }
+  .acct-level summary { width: fit-content; min-height: var(--ctl-s); cursor: pointer; }
+  .acct-level ul { margin: 0; padding: 0; list-style: none; line-height: 1.7; }
   .acct-rows { display: grid; }
   .acct-number { color: var(--text-2); font-variant-numeric: tabular-nums; user-select: all; }
   .acct-row { display: flex; align-items: center; gap: var(--s4); min-height: var(--touch-min); padding-block: var(--s1); }
@@ -23,5 +31,6 @@
     .acct-who-text { flex-basis: calc(100% - var(--touch-min) - var(--s4)); }
     .acct-who > .btn { flex: 1 0 100%; }
     .acct-legal a { min-height: var(--touch-min); }
+    .acct-legal .acct-legal-credit { display: none; }
   }
 }

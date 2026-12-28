@@ -124,20 +124,17 @@ test("판 번호 없이 저장된 옛 처음 값 보통은 한 번 목록 밀도
   await dialog(page).getByRole("tab", { name: /^화면/ }).click();
   const ladder = dialog(page).getByTestId("density-ladder");
   await expect(ladder).toContainText("밀도 따름");
-  await expect(ladder.getByRole("button", { name: "따로 정하기", exact: true })).toBeVisible();
-  await expect(dialog(page).getByTestId("screen-specimen").getByTestId("specimen-ladder-frame")).toHaveAttribute("data-ladder-density", "compact");
+  await expect(ladder.getByRole("radio", { name: "밀도 따름", exact: true })).toBeChecked();
 
   await dialog(page).getByRole("slider", { name: "목록 밀도", exact: true }).fill(String(densityStep("micro")));
   await expect(win(page)).toHaveAttribute("data-ladder-density", "micro");
   await expect.poll(() => rowHeight(page)).toBe(16);
-  await expect(dialog(page).getByTestId("screen-specimen").getByTestId("specimen-ladder-frame")).toHaveAttribute("data-ladder-density", "micro");
 
-  await ladder.getByRole("button", { name: "따로 정하기", exact: true }).click();
+  await ladder.getByRole("radio", { name: "따로 정하기", exact: true }).click();
   await ladder.getByRole("slider", { name: "호가 간격 단계", exact: true }).fill(String(densityStep("normal")));
   await expect(win(page)).toHaveAttribute("data-ladder-density", "normal");
   await expect.poll(() => rowHeight(page)).toBe(24);
   await expect(ladder.getByRole("slider", { name: "호가 간격 단계", exact: true })).toHaveAttribute("aria-valuetext", "보통 · 24px 줄 · 글자 14px");
-  await expect(dialog(page).getByTestId("screen-specimen").getByTestId("specimen-ladder-frame")).toHaveAttribute("data-ladder-density", "normal");
   await pollSaved(() => (scenario.publicMode.documents.body("settings", "main") as Record<string, unknown>)["orderSettings"]).toMatchObject({ version: ORDER_SETTINGS_VERSION, ladderDensity: "normal" });
   await page.keyboard.press("Escape");
 

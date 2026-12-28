@@ -5,7 +5,7 @@ import { setupPublicOpsSession } from "./fixtures/operator/opsData";
 import { cell, desktopVenueCombo, expect, test, withFirstChart, type Scenario } from "./harness";
 import { maximizeWindow } from "./window-grab";
 import { PHONE, openPhonePlace, phoneTab } from "./phone";
-import { accountMenuButton, openSystemSettings } from "./system-menu";
+import { openSettingsTab, openSystemSettings } from "./system-menu";
 import { layoutTrigger } from "./workspace-overview";
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] } as const;
@@ -303,8 +303,7 @@ test("히트맵 옆 막대에서 채팅은 떠 있는 창을 열고 게시판은
 
 test("아바타 메뉴의 단축키 항목은 시스템 설정의 단축키를 연다", async ({ page }) => {
   await page.goto("/");
-  await accountMenuButton(page).click();
-  await page.getByRole("menu", { name: "계정 메뉴" }).getByRole("menuitem", { name: "단축키", exact: true }).click();
+  await openSettingsTab(page, "단축키");
   const settings = page.getByRole("dialog", { name: "시스템 설정", exact: true });
   await expect(settings.getByRole("tab", { name: "단축키" })).toHaveAttribute("aria-selected", "true");
   await expect(settings.getByRole("searchbox", { name: "단축키 찾기" })).toBeVisible();
@@ -327,21 +326,6 @@ test("아바타 메뉴에서 시스템 설정을 열고 레일에는 설정 단�
   expect(selected!.ink).not.toBe(resting!.ink);
   await openSystemSettings(page);
   await expect(page.getByRole("dialog", { name: "시스템 설정", exact: true })).toBeVisible();
-});
-
-test("아바타 메뉴의 색상 모드 항목은 라이트와 다크만 전환한다", async ({ page }) => {
-  await page.goto("/chart");
-  const html = page.locator("html");
-  await expect(html).toHaveAttribute("data-theme", "dark");
-
-  await accountMenuButton(page).click();
-  await page.getByRole("menu", { name: "계정 메뉴" }).getByRole("menuitemradio", { name: "화이트" }).click();
-  await expect(html).toHaveAttribute("data-theme", "light");
-  await expect.poll(() => page.evaluate(() => localStorage.getItem("vally.theme"))).toBe("editorial-light");
-
-  await page.getByRole("menu", { name: "계정 메뉴" }).getByRole("menuitemradio", { name: "다크" }).click();
-  await expect(html).toHaveAttribute("data-theme", "dark");
-  await expect.poll(() => page.evaluate(() => localStorage.getItem("vally.theme"))).toBe("editorial-dark");
 });
 
 test("홈에서 새로 고침해도 그 주소이고, 뒤로 가기로 작업 영역에 돌아온다", async ({ page }) => {
@@ -429,15 +413,13 @@ test("홈 오른쪽 위 설정 메뉴에서 단축키와 시스템 설정이 열
   expect(avatarBox.x + avatarBox.width).toBeLessThanOrEqual(headerBox.x + headerBox.width);
   expect(avatarBox.x).toBeGreaterThan(headerBox.x + headerBox.width / 2);
 
-  await avatar.click();
-  await page.getByRole("menu", { name: "계정 메뉴" }).getByRole("menuitem", { name: "단축키", exact: true }).click();
+  await openSettingsTab(page, "단축키");
   const hotkeys = page.getByRole("dialog", { name: "시스템 설정", exact: true });
   await expect(hotkeys.getByRole("tab", { name: "단축키" })).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("Escape");
   await expect(hotkeys).toHaveCount(0);
 
-  await avatar.click();
-  await page.getByRole("menu", { name: "계정 메뉴" }).getByRole("menuitem", { name: "화면 설정" }).click();
+  await openSettingsTab(page, /^화면/);
   const settings = page.getByRole("dialog", { name: "시스템 설정", exact: true });
   await expect(settings).toBeVisible();
   await page.keyboard.press("Escape");
@@ -473,8 +455,7 @@ test("시세 수신 현황판 헤더 오른쪽 끝에 설정 메뉴가 있고 �
   const avatarBox = (await avatar.boundingBox())!;
   expect(headerBox.x + headerBox.width - (avatarBox.x + avatarBox.width)).toBeLessThanOrEqual(8);
 
-  await avatar.click();
-  await page.getByRole("menu", { name: "계정 메뉴" }).getByRole("menuitem", { name: "단축키", exact: true }).click();
+  await openSettingsTab(page, "단축키");
   const hotkeys = page.getByRole("dialog", { name: "시스템 설정", exact: true });
   await expect(hotkeys.getByRole("tab", { name: "단축키" })).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("Escape");
@@ -579,18 +560,10 @@ test("레일 맨 아래 버튼은 바뀔 모드를 보이고 누르면 화면 �
   await expect.poll(() => storedTheme(page)).toBe("editorial-dark");
 });
 
-test("레일 버튼과 계정 메뉴와 시스템 설정의 색상 모드가 서로 따라 바뀐다", async ({ page }) => {
+test("레일 버튼과 시스템 설정의 색상 모드가 서로 따라 바뀐다", async ({ page }) => {
   await page.goto("/chart");
-  const menuItem = (name: string) => page.getByRole("menu", { name: "계정 메뉴" }).getByRole("menuitemradio", { name });
   const settings = page.getByRole("dialog", { name: "시스템 설정", exact: true });
   const setting = (name: string) => settings.getByRole("radiogroup", { name: "색상 모드", exact: true }).getByRole("radio", { name, exact: true });
-
-  await themeToggle(page).click();
-  await accountMenuButton(page).click();
-  await expect(menuItem("화이트")).toHaveAttribute("aria-checked", "true");
-  await menuItem("다크").click();
-  await expect(themeToggle(page)).toHaveText("화이트");
-  await page.keyboard.press("Escape");
 
   await openSystemSettings(page);
   await settings.getByRole("tab", { name: /^화면/ }).click();
@@ -600,9 +573,6 @@ test("레일 버튼과 계정 메뉴와 시스템 설정의 색상 모드가 서
   await page.keyboard.press("Escape");
   await expect(settings).toHaveCount(0);
 
-  await accountMenuButton(page).click();
-  await expect(menuItem("화이트")).toHaveAttribute("aria-checked", "true");
-  await page.keyboard.press("Escape");
   await themeToggle(page).click();
   await openSystemSettings(page);
   await settings.getByRole("tab", { name: /^화면/ }).click();

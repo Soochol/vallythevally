@@ -11,7 +11,7 @@ import { CONNECTED_KIWOOM } from "./fixtures/scenario";
 import { activateWindowById, canvasWindow, cell, chartPeriods, desktopVenueCombo, expect, test, windowHeaderById, type Scenario } from "./harness";
 import { openOrder, openOrderWindow, ordersOn, test as directTest, tradingApi, win } from "./order-window";
 import { PHONE } from "./phone";
-import { accountMenuButton, openSystemSettings } from "./system-menu";
+import { accountMenuButton, accountPopover, openSystemSettings } from "./system-menu";
 import { CLOCK, addWindows, chartReady, marketWindows, openTradingWorkspace, seedWatchlist, serveMarketData, serveWindowData, useLook } from "./ui-audit-data";
 import { layoutTrigger, overview, windowPicker, openWindowPicker } from "./workspace-overview";
 
@@ -44,7 +44,7 @@ test("d01 작업 영역·풍선·창 더하기·계정 메뉴 @measure", async (
   await capturePopup(page, "d01-addmenu", windowPicker(page));
   await page.keyboard.press("Escape");
   await accountMenuButton(page).click();
-  await capturePopup(page, "d01-account-menu", page.getByRole("menu", { name: "계정 메뉴" }));
+  await capturePopup(page, "d01-account-menu", accountPopover(page));
 });
 
 test("d01 오른쪽 클릭 메뉴 @measure", async ({ page, scenario }) => {
@@ -269,9 +269,9 @@ test("d10 공개 모드 계정 메뉴와 계정 설정 @measure", async ({ page,
   await chartReady(page);
   await shot(page, "d10-public-workspace");
   await accountMenuButton(page).click();
-  const menu = page.getByRole("menu", { name: "계정 메뉴" });
+  const menu = accountPopover(page);
   await capturePopup(page, "d10-public-account-menu", menu);
-  await menu.getByRole("menuitem", { name: "계정 설정" }).click();
+  await menu.getByTitle("계정 설정 열기").click();
   await capturePopup(page, "d10-public-account-settings", page.getByRole("dialog").first());
 });
 

@@ -7,7 +7,7 @@ import { CREATABLE_WINDOW_KINDS, kindSpec, WINDOW_KINDS } from "../../layout/kin
 import { layoutCommands, useLayoutsStore } from "../layouts/controller";
 import { useSelectionStore } from "../../stores/selection";
 import type { SearchCommand } from "../commands/registry";
-import { BacktestIcon, CameraIcon, CopyIcon, DockIcon, DocumentIcon, EtfIcon, FunnelIcon, GearIcon, HeatmapIcon, IndicatorIcon, KeyboardIcon, ListIcon, LogScaleIcon, MailIcon, MarketIcon, RedoIcon, SlidersIcon, TidyIcon, TradesIcon, UndoIcon, WorkspaceIcon } from "../../ui/icons";
+import { BacktestIcon, CameraIcon, CopyIcon, DockIcon, DocumentIcon, EtfIcon, FunnelIcon, CogIcon, HeatmapIcon, IndicatorIcon, KeyboardIcon, ListIcon, LogScaleIcon, MailIcon, MarketIcon, RedoIcon, SlidersIcon, TidyIcon, TradesIcon, UndoIcon, WorkspaceIcon } from "../../ui/icons";
 import { isPublicMode } from "../../api/serverMode";
 import { isOperator } from "../../session/session";
 import { useAccountStore } from "../../stores/account";
@@ -137,7 +137,7 @@ export const defaultSearchCommands = (
           const active = getWorkspaceSurface();
           if (active.supportsWatchlistWindow) active.showWatchlist();
         } }] : [];
-        case "systemSettings": return [{ id: "system-settings", label, keywords: "설정 키움 연결 키 system", shortcut, group: "system", icon: GearIcon, run: () => openSystemSettings() }];
+        case "systemSettings": return [{ id: "system-settings", label, keywords: "설정 키움 연결 키 system", shortcut, group: "system", icon: CogIcon, run: () => openSystemSettings() }];
         case "snapshot": return phone ? [] : [{ id: `snapshot-${action.mode}`, label, shortcut, group: "chart", icon: action.mode === "copy" ? CopyIcon : CameraIcon, run: ({ cellId }) => {
           const chart = getWorkspaceSurface().activeChart(cellId);
           if (chart) return saveSnapshot(chart.cellId, action.mode);

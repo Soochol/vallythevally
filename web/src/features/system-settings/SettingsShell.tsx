@@ -11,6 +11,7 @@ import { useSettingsDetailTitle } from "./detailTitle";
 import { SettingsNavWho } from "./SettingsNavWho";
 import { cancelHotkeyRecording } from "./hotkeyRecording";
 import { toward } from "../../lib/josa";
+import { useSlidingPlate } from "../overlay/slidingPlate";
 
 export interface ShellMenu {
   readonly id: SystemMenuId;
@@ -47,6 +48,18 @@ const placeKeyOf = (place: SettingsPlace): string => {
   if (place.at === "menu") return `menu:${place.menu}`;
   return `detail:${place.detail.kind}:${place.detail.kind === "account" ? place.detail.keyId : ""}`;
 };
+
+const chosenTab = (box: HTMLElement) => box.querySelector<HTMLElement>("[role=tab][aria-selected=true]");
+
+function MenuTabs({ onKeyDown, children }: { readonly onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void; readonly children: ReactNode }) {
+  const { box, plate } = useSlidingPlate<HTMLDivElement>("y", chosenTab);
+  return (
+    <div ref={box} role="tablist" aria-orientation="vertical" aria-label="시스템 설정 메뉴" onKeyDown={onKeyDown} className="sys-nav-tabs">
+      <span ref={plate} className="ind-find-plate sys-nav-plate" aria-hidden="true" />
+      {children}
+    </div>
+  );
+}
 
 export function SettingsShell({ place, firstMenu, menus, menuMark, menuHeadActions, headExtra, renderMenu, renderDetail }: SettingsShellProps) {
   const close = useSelectionStore((s) => s.closeDialog);
@@ -111,6 +124,7 @@ export function SettingsShell({ place, firstMenu, menus, menuMark, menuHeadActio
   const onClose = (reason?: "escape" | "outside") => {
     if (reason !== "outside" && cancelHotkeyRecording()) return;
     if (reason === "escape" && above !== null) return open(above);
+    if (reason === "outside" && desktop && detail !== null) return;
     close();
   };
 
@@ -119,7 +133,7 @@ export function SettingsShell({ place, firstMenu, menus, menuMark, menuHeadActio
   const headActions = detail === null ? menuHeadActions?.(current.id) : null;
 
   return (
-    <DialogFrame solid panelClassName="sys-window" labelledBy={`${ids}-title`} width="phone:h-[85dvh]" onClose={onClose}>
+    <DialogFrame solid panelClassName={desktop ? "sys-window sys-drops" : "sys-window"} labelledBy={`${ids}-title`} width="phone:h-[85dvh]" onClose={onClose}>
       <div className="sys-dialog flex min-h-0 flex-1 phone:flex-col">
         <h2 id={`${ids}-title`} className="sr-only">{DIALOG_TITLE}</h2>
         {showList && (
@@ -128,11 +142,11 @@ export function SettingsShell({ place, firstMenu, menus, menuMark, menuHeadActio
               <span aria-hidden="true">{DIALOG_TITLE}</span>
               <button type="button" className="icon-btn hidden phone:grid phone:!h-11 phone:!w-11" aria-label="닫기" onClick={close}><CloseIcon /></button>
             </div>
-            <SettingsNavWho />
-            <div role="tablist" aria-orientation="vertical" aria-label="시스템 설정 메뉴" onKeyDown={onKeyDown} className="flex flex-col">
+            {!desktop && <SettingsNavWho />}
+            <MenuTabs onKeyDown={onKeyDown}>
               {groupsOf(menus).map((group) => (
                 <div key={group[0]!.group} role="presentation" className="sys-nav-group">
-                  <span aria-hidden="true" className="sys-nav-label">{group[0]!.group}</span>
+                  {!desktop && <span aria-hidden="true" className="sys-nav-label">{group[0]!.group}</span>}
                   {group.map((m) => (
                     <button
                       key={m.id}
@@ -156,8 +170,7 @@ export function SettingsShell({ place, firstMenu, menus, menuMark, menuHeadActio
                   ))}
                 </div>
               ))}
-            </div>
-            <span className="sys-nav-credit">Charts by TradingView</span>
+            </MenuTabs>
           </nav>
         )}
         {showContent && (
@@ -167,7 +180,7 @@ export function SettingsShell({ place, firstMenu, menus, menuMark, menuHeadActio
             id={`${ids}-panel`}
             aria-labelledby={detail !== null ? `${ids}-head` : showList ? tabId(current.id) : undefined}
             aria-label={detail !== null || showList ? undefined : current.label}
-            className="flex min-h-0 min-w-0 flex-1 flex-col"
+            className="sys-pane flex min-h-0 min-w-0 flex-1 flex-col"
           >
             <header className="sys-head">
               {showBack && (

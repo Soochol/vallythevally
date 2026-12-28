@@ -17,7 +17,7 @@ export function broadcastPeriod(item: OpsBroadcastItem, nowMs: number): string {
 export function reachText(kind: BroadcastKind, severity: BroadcastSeverity): string {
   const posted = kind !== "broadcast";
   if (severity === "important") return `접속한 사용자의 화면 위에 띠로 한 번 ${posted ? "뜨고 게시판 공지 글로도 올라갑니다" : "뜹니다"}`;
-  return posted ? "종 알림 목록과 게시판 공지 글에 보입니다" : "종 알림 목록에만 보입니다";
+  return posted ? "알림 목록과 게시판 공지 글에 보입니다" : "알림 목록에만 보입니다";
 }
 
 export const isReviewed = (report: OpsReportItem): boolean => report.status === "reviewed";

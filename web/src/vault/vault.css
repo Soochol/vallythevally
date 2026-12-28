@@ -12,6 +12,7 @@ html {
 }
 body {
   --raised: color-mix(in srgb, var(--text) 13%, var(--overlay));
+  --r-s: 15px;
   margin: 0;
   background: var(--overlay);
   color: var(--text);

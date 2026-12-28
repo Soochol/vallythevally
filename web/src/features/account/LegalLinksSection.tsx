@@ -1,3 +1,5 @@
+import { Attribution } from "../status/attribution";
+
 export const LEGAL_PATHS = {
   terms: "/terms.html",
   communityTerms: "/terms.html#community",
@@ -12,6 +14,7 @@ export function LegalLinksSection() {
     <section aria-label="약관 및 정책" className="acct-legal">
       <a href={LEGAL_PATHS.terms} target="_blank" rel="noopener noreferrer">이용약관</a>
       <a href={LEGAL_PATHS.privacy} target="_blank" rel="noopener noreferrer">개인정보처리방침</a>
+      <Attribution text="Charts by TradingView" className="acct-legal-credit" />
     </section>
   );
 }

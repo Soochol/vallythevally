@@ -7,6 +7,7 @@ import { toasts } from "./fixtures/toasts";
 import { expect, fixedWait, type Scenario, test } from "./harness";
 import { assertNoForbiddenCopy, expectMarketWithoutOps, OPS_GENERATED_AT, OPS_TRAFFIC_GAP, OPS_TRAFFIC_HUB_SILENT, SAMPLE_COLLECTOR_COVERAGE, SAMPLE_COLLECTOR_DISK, SAMPLE_COLLECTOR_STATUS, SAMPLE_COLLECTOR_STATUS_PAGE, SAMPLE_OPS_STATUS, SAMPLE_SERVICE_SETTINGS, sampleOpsTraffic, setupPublicOpsSession } from "./fixtures/operator/opsData";
 import { expectNoHorizontalScroll, PHONE } from "./phone";
+import { openSettingsTab } from "./system-menu";
 
 const WRITE_METHODS = new Set(["POST", "PUT", "DELETE", "PATCH"]);
 
@@ -246,8 +247,7 @@ test("공개 모드 시스템 설정 대화상자는 시세 수신 현황판 메
   setupPublicOpsSession(scenario, { roles: ["operator", "catalog_editor"] });
   await page.goto("/chart");
 
-  await page.getByTestId("account-menu-button").click();
-  await page.getByRole("menu", { name: "계정 메뉴" }).getByRole("menuitem", { name: /화면 설정/ }).click();
+  await openSettingsTab(page, /^화면/);
 
   const dialog = page.getByRole("dialog", { name: "시스템 설정" });
   await expect(dialog).toBeVisible();
@@ -681,7 +681,7 @@ test("공지·메시지는 게시 중과 지난 메시지를 거르고 다른 �
   const preview = main.getByRole("region", { name: "사용자에게 보이는 모습" });
   await title.fill("점검 안내");
   await main.getByRole("textbox", { name: "본문" }).fill("내일 새벽에 점검합니다");
-  await expect(preview).toContainText("점검 안내내일 새벽에 점검합니다종 알림 목록에만 보입니다");
+  await expect(preview).toContainText("점검 안내내일 새벽에 점검합니다알림 목록에만 보입니다");
   await main.getByRole("radiogroup", { name: "종류" }).getByRole("radio", { name: "둘 다" }).click();
   await main.getByRole("radiogroup", { name: "중요도" }).getByRole("radio", { name: "중요" }).click();
   await expect(preview).toContainText("띠로 한 번 뜨고 게시판 공지 글로도 올라갑니다");

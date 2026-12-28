@@ -32,7 +32,7 @@ export function useSlidingPlate<T extends HTMLElement>(axis: keyof typeof EDGES,
     const resized = new ResizeObserver(place);
     resized.observe(frame);
     const changed = new MutationObserver(place);
-    changed.observe(frame, { childList: true, subtree: true, characterData: true, attributeFilter: ["aria-pressed", "aria-current"] });
+    changed.observe(frame, { childList: true, subtree: true, characterData: true, attributeFilter: ["aria-pressed", "aria-current", "aria-checked", "aria-selected"] });
     return () => {
       resized.disconnect();
       changed.disconnect();

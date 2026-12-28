@@ -5,7 +5,6 @@ import { useIsVisitor } from "../../stores/persist";
 import { useSelectionStore } from "../../stores/selection";
 import { ShellAlertButton } from "../status/ShellAlertButton";
 import { AccountMenuButton } from "../account-menu/AccountMenuButton";
-import { AlertBell } from "../alert-center/AlertBell";
 import { FindButton } from "./FindButton";
 import { TopbarClock } from "./TopbarClock";
 
@@ -31,7 +30,6 @@ export function Topbar() {
         <ShellAlertButton variant="desktop" />
       </div>
       <div className="topbar-zone" data-zone="workspace">
-        <AlertBell />
         {visitor ? (
           <Suspense fallback={null}>
             <VisitorLoginButton />

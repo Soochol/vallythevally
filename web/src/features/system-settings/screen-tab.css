@@ -1,35 +1,22 @@
 @layer components {
   .sys-screen { font-variant-numeric: tabular-nums; }
-  .sys-screen-fig { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.2fr) minmax(0, 1.1fr); gap: var(--s4); padding: var(--s3); border-radius: var(--r-l); background: var(--surface); }
-  [data-theme="light"] .sys-screen-fig { background: var(--page-bg); }
-  .sys-screen-fig figure { min-width: 0; margin: 0; }
-  .sys-screen-fig figcaption { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s1); margin-bottom: var(--s0); font-size: var(--fs-xs); font-weight: 500; white-space: nowrap; }
-  .sys-screen-fig figcaption em { overflow: hidden; color: var(--text-3); font-style: normal; font-weight: 400; text-overflow: ellipsis; }
-  .sys-spec-frame { display: flex; flex-direction: column; margin: 0; padding: 0; overflow: hidden; list-style: none; user-select: none; }
-  .sys-spec-frame > * { flex: none; }
-  .sys-spec-ladder { justify-content: center; --sys-spec-price-col: calc(var(--s6) * 2); }
-  .sys-spec-chart { justify-content: center; padding-inline: var(--s2); }
   .sys-screen-control { display: flex; flex-direction: column; gap: var(--s1); min-width: 0; }
   .sys-screen-title-row { display: flex; align-items: center; gap: var(--s2); min-height: var(--ctl-l); }
   .sys-screen-title-row h4 { font-size: var(--fs-b); font-weight: 500; }
   .sys-screen-title-row span { color: var(--text-2); font-size: var(--fs-s); }
-  .sys-screen-title-row button { margin-left: auto; }
+  .sys-screen-title-row > :is(button, .sys-choice) { margin-left: auto; }
   .sys-screen-note { margin: 0; color: var(--text-3); font-size: var(--fs-xs); }
-  .sys-den { position: relative; height: calc(var(--s6) + var(--s2)); }
+  .sys-den { --sys-den-bar-r: 8px; position: relative; container-type: inline-size; height: calc(var(--s6) + var(--s2)); }
   .sys-den-input { position: absolute; inset: 0; z-index: var(--z-sticky); width: 100%; height: 100%; margin: 0; appearance: none; background: transparent; cursor: pointer; opacity: 0; }
   .sys-den-input::-webkit-slider-runnable-track { height: 100%; }
-  .sys-den-input::-webkit-slider-thumb { width: calc(var(--s6) * 2); height: calc(var(--s6) + var(--s2)); appearance: none; }
+  .sys-den-input::-webkit-slider-thumb { width: calc(100cqw / 6); height: calc(var(--s6) + var(--s2)); appearance: none; }
   .sys-den-bars { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--s1); height: 100%; }
   .sys-den-bar { display: flex; align-items: flex-end; }
-  .sys-den-bar i { display: block; width: 100%; border-radius: var(--r-s); background: color-mix(in srgb, var(--text) 18%, transparent); }
+  .sys-den-bar i { display: block; width: 100%; border-radius: var(--sys-den-bar-r); background: color-mix(in srgb, var(--text) 18%, transparent); }
   .sys-den-bar[data-passed] i { background: color-mix(in srgb, var(--text) 55%, transparent); }
   .sys-den-bar[data-current] i { background: var(--text); }
-  .sys-den-input:hover + .sys-den-bars .sys-den-bar:not([data-current]) i { background: color-mix(in srgb, var(--text) 40%, transparent); }
+  .sys-den-bar[data-pointed]:not([data-current]) i { background: color-mix(in srgb, var(--text) 75%, transparent); }
   .sys-den-ends { display: flex; justify-content: space-between; margin-top: var(--s0); color: var(--text-3); font-size: var(--fs-xs); }
-  .sys-theme-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s2); padding-top: var(--s0); }
-  .sys-theme-option { display: grid; justify-items: center; gap: var(--s1); padding: var(--s0); border-radius: var(--r-m); color: var(--text-3); font-size: var(--fs-xs); }
-  .sys-theme-option[aria-checked="true"] { color: var(--text); font-weight: 600; }
-  .sys-theme-option .ui-theme-thumb .ui-candles { height: calc(var(--s6) * 2); }
   .sys-screen-control + .sys-screen-control { margin-top: var(--s2); }
   .sys-screen-row-quiet .sys-screen-row-text p { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .sys-screen-row { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: var(--s3); padding-block: var(--s1); }
@@ -40,8 +27,5 @@
   .sys-screen-row-keys { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--s1); color: var(--text-3); }
   .sys-screen-keypair { display: inline-flex; align-items: center; gap: var(--s0); }
   @media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {
-    .sys-screen-fig { grid-template-columns: minmax(0, 1fr); }
-    .sys-screen-fig figure:first-child { display: none; }
-    .sys-theme-option { min-height: var(--touch-min); }
   }
 }

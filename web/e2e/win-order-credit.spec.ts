@@ -4,7 +4,7 @@ import type { Locator, Page } from "@playwright/test";
 import type { TradingHolding } from "../src/api/generated/TradingHolding";
 import { cell, expect, pollSaved } from "./harness";
 import { accountData, cellAt, CODE, openOrder, openOrderWindow, orderConnected, ordersOn, otherAccount, SECOND_ACCOUNT, snapshot, status, test, tradingApi, win } from "./order-window";
-import { accountMenuButton } from "./system-menu";
+import { themeToggleButton } from "./system-menu";
 
 const PRICE_72 = 72_000;
 
@@ -132,12 +132,8 @@ test("자금 팝오버는 현금·현금+미수·신용 카드와 미수 없는 
   await page.keyboard.press("Escape");
   await expect(darkPanel).toHaveCount(0);
 
-  await accountMenuButton(page).click();
-  const accountMenu = page.getByRole("menu", { name: "계정 메뉴" });
-  await accountMenu.getByRole("menuitemradio", { name: "화이트" }).click();
+  await themeToggleButton(page).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
-  await page.keyboard.press("Escape");
-  await expect(accountMenu).toHaveCount(0);
 
   const lightPanel = await openFunds(page);
   await expectFundsSections(lightPanel);

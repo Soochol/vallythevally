@@ -137,7 +137,7 @@ test("F12: 복원 중(restoring)에는 계정 메뉴 단추가 비활성이고 R
   const button = screen.getByTestId("account-menu-button") as HTMLButtonElement;
   expect(button.disabled).toBe(true);
   fireEvent.click(button);
-  expect(screen.queryByRole("menu", { name: "계정 메뉴" })).toBeNull();
+  expect(screen.queryByRole("dialog", { name: "알림과 계정" })).toBeNull();
   expect(screen.queryByRole("dialog", { name: "시스템 설정" })).toBeNull();
 
   usePersistStore.setState({ phase: { kind: "ready" } });

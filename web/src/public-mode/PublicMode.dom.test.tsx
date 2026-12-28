@@ -108,7 +108,7 @@ test("공개 시스템 설정 일반 탭에서 색상 모드·목록 밀도를 �
   client.clear();
 });
 
-test("공개 계정 메뉴에서 로그아웃 POST 및 확인 입력 후 계정 삭제 DELETE 요청을 보낸다", async () => {
+test("공개 계정 탭에서 확인 입력 후 계정 삭제 DELETE 요청을 보낸다", async () => {
   const api = stubFetch(({ pathname }) => {
     if (pathname === "/api/collector/access") return { body: { access: "denied" } };
     if (pathname === "/v1/session/logout") return { body: {} };
@@ -135,39 +135,14 @@ test("공개 계정 메뉴에서 로그아웃 POST 및 확인 입력 후 계정 
   expect(api.callsTo("DELETE", "/v1/account")[0]!.headers.get("content-type")).toContain("application/json");
   expect(useAccountStore.getState().status).toEqual({ state: "signed_out" });
 
-  useAccountStore.setState({
-    status: {
-      state: "signed_in",
-      provider: SESSION.provider,
-      accountId: "user-1",
-      signedInAt: SESSION.createdAt,
-      sync: { state: "running", lastSuccessAt: SESSION.createdAt, pendingDocuments: 0, refusedDocuments: 0, lastError: null },
-    },
-  });
-  fireEvent.click(await screen.findByRole("button", { name: "로그아웃" }));
-  const logoutConfirm = screen.getByRole("alertdialog", { name: "이 기기에서 로그아웃할까요?" });
-  expect(api.callsTo("POST", "/v1/session/logout")).toHaveLength(0);
-  fireEvent.click(within(logoutConfirm).getByRole("button", { name: "로그아웃" }));
-  await waitFor(() => expect(api.callsTo("POST", "/v1/session/logout")).toHaveLength(1));
-  expect(api.callsTo("POST", "/v1/session/logout")[0]!.headers.get("content-type")).toContain("application/json");
-  expect(useAccountStore.getState().status).toEqual({ state: "signed_out" });
   client.clear();
 });
 
-test("로그아웃·계정 삭제 확인창을 열고 닫아도 뒤의 두 단추는 같은 자리에 그대로 있다", () => {
+test("계정 탭에는 로그아웃이 없고 삭제 확인창을 열고 닫아도 뒤의 단추는 그대로 있다", () => {
   stubFetch(() => ({ body: {} }));
   const { client } = renderWithProviders(<PublicSystemSettings place={{ at: "menu", menu: "account" }} />);
-  const logout = screen.getByRole("button", { name: "로그아웃" });
+  expect(screen.queryByRole("button", { name: "로그아웃" })).toBeNull();
   const remove = screen.getByRole("button", { name: "계정 삭제…" });
-
-  fireEvent.click(logout);
-  expect(screen.getByRole("alertdialog", { name: "이 기기에서 로그아웃할까요?" })).toBeTruthy();
-  expect(screen.getAllByRole("dialog")).toHaveLength(1);
-  expect(logout.isConnected && remove.isConnected).toBe(true);
-  fireEvent.click(screen.getByRole("button", { name: "취소" }));
-  expect(screen.queryByRole("alertdialog")).toBeNull();
-  expect(screen.getByRole("button", { name: "로그아웃" })).toBe(logout);
-  expect(document.activeElement).toBe(logout);
 
   fireEvent.click(remove);
   expect(screen.getByRole("alertdialog", { name: "계정을 삭제할까요?" })).toBeTruthy();

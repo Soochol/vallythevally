@@ -1,6 +1,7 @@
 import type { BrowserContext, Page, Response } from "@playwright/test";
 import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, expectSaved, openShellAlert, pollSaved, shellAlert, test, type Scenario } from "./harness";
 import type { PublicSession } from "./fixtures/public-mode-data";
+import { openAccountSettings } from "./system-menu";
 
 const createdAt = Date.parse("2026-11-09T09:30:00+09:00") / 1000;
 const ALICE: PublicSession = { provider: "google", createdAt, account: "AAAAAAAAAAAAAAAAAAAAAA" };
@@ -42,8 +43,7 @@ const writeAnswer = (page: Page, path: string) =>
   });
 
 async function turnOffPriceAlert(page: Page) {
-  await page.getByTestId("account-menu-button").click();
-  await page.getByRole("menu", { name: "계정 메뉴" }).getByRole("menuitem", { name: "계정 설정" }).click();
+  await openAccountSettings(page);
   const settings = page.getByRole("dialog", { name: "시스템 설정", exact: true });
   await settings.getByRole("tab", { name: "소리" }).click();
   await settings.getByRole("switch", { name: "가격 알림 소리" }).click();
@@ -138,8 +138,7 @@ test("다른 탭에서 계정이 바뀐 뒤 계정 삭제를 누르면 새 계�
   await openAs(page, scenario, ALICE);
   await signInElsewhere(context, scenario, BOB);
 
-  await page.getByTestId("account-menu-button").click();
-  await page.getByRole("menu", { name: "계정 메뉴" }).getByRole("menuitem", { name: "계정 설정" }).click();
+  await openAccountSettings(page);
   const settings = page.getByRole("dialog", { name: "시스템 설정", exact: true });
   await settings.getByRole("button", { name: "계정 삭제…" }).click();
   const confirm = settings.getByRole("alertdialog", { name: "계정을 삭제할까요?" });

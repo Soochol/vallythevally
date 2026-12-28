@@ -3,6 +3,7 @@ import { CommunityFixture, type ChatMessageSeed, makeSamplePost } from "./fixtur
 import { homeSection } from "./fixtures/home-page";
 import { expect, test } from "./harness";
 import { PHONE, openPhonePlace } from "./phone";
+import { accountPopover, profileButton } from "./system-menu";
 
 const BASE_DAY = "2026-11-09";
 const ts = (iso: string) => Date.parse(iso);
@@ -243,8 +244,8 @@ test.describe("레벨 배지·거래량 고리·활동 기록 팝오버·PC 계�
     await expect(readPane.locator(".ch-av-bar")).toHaveCount(0);
 
     await page.getByTestId("account-menu-button").click();
-    await expect(page.getByRole("menu", { name: "계정 메뉴" })).toBeVisible();
-    await expect(page.getByTestId("account-menu-level")).toHaveCount(0);
+    await expect(accountPopover(page)).toBeVisible();
+    await expect(page.getByText(/^레벨 \d/)).toHaveCount(0);
     await page.keyboard.press("Escape");
 
     await page.getByRole("navigation", { name: "옆 막대" }).getByRole("button", { name: /^채팅/ }).click();
@@ -399,7 +400,7 @@ test.describe("레벨 배지·거래량 고리·활동 기록 팝오버·PC 계�
     }
   });
 
-  test("PC 계정 메뉴에 내 레벨·남은 점수·오늘 점수·점수 기준이 보이고 Lv.50은 최고 레벨입니다를 보이며 트리거 아바타는 유지된다", async ({
+  test("PC 팝오버에 내 레벨과 남은 점수가, 계정 설정에 오늘 점수와 점수 기준이 보이고 Lv.50은 최고 레벨입니다를 보이며 트리거 아바타는 유지된다", async ({
     page,
     browser,
     scenario,
@@ -427,12 +428,12 @@ test.describe("레벨 배지·거래량 고리·활동 기록 팝오버·PC 계�
     await expect(trigger.locator(".acct-avatar")).toHaveCount(1);
 
     await trigger.click();
-    const levelCard = page.getByTestId("account-menu-level");
-    await expect(levelCard).toBeVisible();
-    await expect(levelCard.locator(".lv-pill")).toHaveText("16");
-    await expect(levelCard.locator(".ch-av-bar")).toHaveCount(40);
+    await expect(accountPopover(page).locator(".ch-av-bar")).toHaveCount(40);
+    await expect(profileButton(page)).toContainText("레벨 16, 다음까지 8점");
+    await profileButton(page).click();
+    const levelCard = page.getByTestId("settings-level");
     await expect(levelCard).toContainText("다음 레벨까지 8점");
-    await expect(levelCard).toContainText("출석 1/1 · 글과 댓글 2/3");
+    await expect(levelCard).toContainText("오늘 출석 1/1, 글과 댓글 2/3");
 
     await levelCard.getByText("점수 기준").click();
     await expect(levelCard).toContainText("하루 한 번 접속 1점");
@@ -461,7 +462,9 @@ test.describe("레벨 배지·거래량 고리·활동 기록 팝오버·PC 계�
       const maxPage = await maxContext.newPage();
       await maxPage.goto("/chart");
       await maxPage.getByTestId("account-menu-button").click();
-      const maxCard = maxPage.getByTestId("account-menu-level");
+      await expect(profileButton(maxPage)).toContainText("레벨 50, 최고 레벨");
+      await profileButton(maxPage).click();
+      const maxCard = maxPage.getByTestId("settings-level");
       await expect(maxCard).toContainText("최고 레벨입니다");
       await expect(maxCard).not.toContainText("다음 레벨까지");
     } finally {

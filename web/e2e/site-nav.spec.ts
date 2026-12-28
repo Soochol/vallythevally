@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import { CommunityFixture } from "./fixtures/community";
 import type { PublicSession } from "./fixtures/public-mode-data";
 import { expect, test } from "./harness";
+import { accountPopover } from "./system-menu";
 
 const SESSION: PublicSession = { provider: "google", createdAt: Date.parse("2026-11-09T09:30:00+09:00") / 1000, nickname: "시황독자" };
 
@@ -113,8 +114,8 @@ test("시장에서도 옆 막대로 거래소를 바꾸고 계정 메뉴에는 �
   await page.getByRole("menuitemradio", { name: "NXT" }).click();
   await expect(venue).toHaveAttribute("data-value", "nxt");
   await page.getByTestId("account-menu-button").click();
-  await expect(menu(page, "계정 메뉴")).toBeVisible();
-  await expect(menu(page, "계정 메뉴").getByRole("group", { name: "거래소" })).toHaveCount(0);
+  await expect(accountPopover(page)).toBeVisible();
+  await expect(accountPopover(page).getByRole("group", { name: "거래소" })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await rail(page).getByRole("link", { name: "히트맵" }).click();
   await expect(venue).toHaveAttribute("data-value", "nxt");

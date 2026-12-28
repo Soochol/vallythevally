@@ -47,9 +47,9 @@ afterEach(() => {
 
 resetDomAfterEach();
 
-const card = () => within(screen.getByRole("region", { name: "시세 연결" }));
+const card = () => within(screen.getByRole("dialog", { name: "알림과 계정" }));
 const present = (state: Record<string, unknown>) => act(() => useKeyPresenceStore.setState(state));
-const open = () => {
+const open = async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
@@ -59,40 +59,41 @@ const open = () => {
     </QueryClientProvider>,
   );
   fireEvent.click(screen.getByTestId("account-menu-button"));
+  await screen.findByRole("dialog", { name: "알림과 계정" });
 };
 
-test("금고 답을 받기 전에는 확인 중이다", () => {
-  open();
+test("금고 답을 받기 전에는 확인 중이다", async () => {
+  await open();
   expect(card().getByText("시세 연결 확인 중")).toBeTruthy();
 });
 
-test("금고에 키가 없으면 키 등록 시작을 안내한다", () => {
-  open();
+test("금고에 키가 없으면 키 등록 시작을 안내한다", async () => {
+  await open();
   present({ vault: { type: "keys", count: 0 } });
   expect(card().getByText("시세 연결 키 없음")).toBeTruthy();
-  expect(card().getByRole("menuitem", { name: "키 등록 시작" })).toBeTruthy();
+  expect(card().getByRole("button", { name: "키 등록 시작" })).toBeTruthy();
 });
 
-test("직결 키가 토큰을 받았으면 연결됨이다", () => {
-  open();
+test("직결 키가 토큰을 받았으면 연결됨이다", async () => {
+  await open();
   present({ vault: { type: "keys", count: 1 }, engine: "ready", keys: [KEY] });
   expect(card().getByText("시세 연결됨")).toBeTruthy();
   expect(screen.getByTestId("account-menu-button").getAttribute("aria-label")).not.toContain("시세 연결");
 });
 
-test("토큰을 받는 중이면 연결 중이고 단추 이름에도 알린다", () => {
-  open();
+test("토큰을 받는 중이면 연결 중이고 단추 이름에도 알린다", async () => {
+  await open();
   present({ vault: { type: "keys", count: 1 }, engine: "starting" });
   expect(card().getByText("시세 연결 중")).toBeTruthy();
   expect(screen.getByTestId("account-menu-button").getAttribute("aria-label")).toContain("시세 연결 연결 중");
 });
 
-test("이 PC의 IP가 거절되면 오류와 고치기를 보이고 고치기가 증권사 · 계좌 설정 탭을 연다", () => {
+test("이 PC의 IP가 거절되면 오류와 고치기를 보이고 고치기가 증권사 · 계좌 설정 탭을 연다", async () => {
   useSelectionStore.setState({ dialog: null });
-  open();
+  await open();
   present({ vault: { type: "keys", count: 1 }, engine: "ready", pool: { type: "ip_registration_needed", sinceMs: 1 }, keys: [KEY] });
   expect(card().getByText("시세 연결 오류")).toBeTruthy();
-  const fixButton = card().getByRole("menuitem", { name: "고치기" });
+  const fixButton = card().getByRole("button", { name: "고치기" });
   expect(fixButton).toBeTruthy();
   expect(screen.getByRole("region", { name: "시세 연결" }).textContent).not.toMatch(/키움|한투|점검/);
   fireEvent.click(fixButton);
@@ -102,26 +103,26 @@ test("이 PC의 IP가 거절되면 오류와 고치기를 보이고 고치기가
   });
 });
 
-test("엔진을 시작하지 못하면 오류다", () => {
-  open();
+test("엔진을 시작하지 못하면 오류다", async () => {
+  await open();
   present({ vault: { type: "keys", count: 1 }, engine: "unavailable" });
   expect(card().getByText("시세 연결 오류")).toBeTruthy();
 });
 
-test("금고가 답하지 않으면 확인 중에 머무르지 않는다", () => {
-  open();
+test("금고가 답하지 않으면 확인 중에 머무르지 않는다", async () => {
+  await open();
   present({ vault: { type: "silent" } });
   expect(card().getByText("시세 연결 오류")).toBeTruthy();
 });
 
-test("모든 키를 쓰지 않으면 연결 안 함이다", () => {
-  open();
+test("모든 키를 쓰지 않으면 연결 안 함이다", async () => {
+  await open();
   present({ vault: { type: "keys", count: 1 }, engine: "ready", keys: [{ ...KEY, disabled: true, view: { type: "disabled" } }] });
   expect(card().getByText("시세 연결 안 함")).toBeTruthy();
 });
 
-test("직결이 아닌 공개 화면은 불러오는 중에 머무르지 않는다", () => {
+test("직결이 아닌 공개 화면은 불러오는 중에 머무르지 않는다", async () => {
   document.head.innerHTML = "";
-  open();
+  await open();
   expect(card().getByText("시세 연결 안 함")).toBeTruthy();
 });

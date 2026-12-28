@@ -6,8 +6,9 @@ import { addMySound, loadMySounds, type MySound, removeMySound, useMySoundsStore
 import { useOrderSettings, useTradeHighlight, useUiStore } from "../../stores/ui";
 import { CloseIcon, PlayIcon } from "../../ui/icons";
 import { SettingsGroup } from "../system-settings/SettingsGroup";
-import { Segmented } from "../ui/Segmented";
+import { SettingsChoice } from "../system-settings/SettingsChoice";
 import { Switch } from "../ui/Switch";
+import { BrowserNoticeSwitch } from "./BrowserNoticeSwitch";
 import { EventSoundRow, FILE_ERROR_TEXT } from "./EventSoundRow";
 import { LevelSlider } from "./LevelSlider";
 import { previewChoice, previewClip, previewEvent, stopPreview } from "./preview";
@@ -172,7 +173,10 @@ export function SoundMenuContent() {
         {rows("alert", sounds.priceAlert)}
         <div className="snd-repeat">
           <span>반복</span>
-          <Segmented label="가격 알림 반복" size="sm" options={REPEAT_OPTIONS} value={sounds.alertRepeat} onChange={(alertRepeat) => setSounds((current) => ({ ...current, alertRepeat }))} />
+          <SettingsChoice label="가격 알림 반복" options={REPEAT_OPTIONS} value={sounds.alertRepeat} onChange={(alertRepeat) => setSounds((current) => ({ ...current, alertRepeat }))} />
+        </div>
+        <div className="snd-repeat">
+          <BrowserNoticeSwitch />
         </div>
       </SettingsGroup>
       <SettingsGroup title="내 소리" meta={<small>이 기기에만 저장</small>}>

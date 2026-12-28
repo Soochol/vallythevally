@@ -29,6 +29,7 @@ export function DeleteAccountConfirm({ linkedProviders, phrase, busy, error, onP
       tone="danger"
       busy={busy}
       error={error}
+      typing={phrase !== ""}
       confirmDisabled={phrase.trim() !== DELETE_PHRASE}
       onConfirm={onConfirm}
       onCancel={onCancel}

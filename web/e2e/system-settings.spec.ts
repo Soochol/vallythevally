@@ -55,19 +55,15 @@ test("방향키와 Home·End로 메뉴를 옮기고 준비 중 메뉴는 고를 
   await expect(menu(page, "알림 · 텔레그램")).toBeDisabled();
   await expect(menu(page, "알림 · 텔레그램")).toContainText("준비 중");
   await expect(menu(page, "증권사 · 계좌")).toBeFocused();
-  await page.keyboard.press("ArrowDown");
-  await expect(menu(page, "화면")).toBeFocused();
-  await expect(menu(page, "화면")).toHaveAttribute("aria-selected", "true");
-  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowUp");
   await expect(menu(page, "단축키")).toBeFocused();
+  await expect(menu(page, "단축키")).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("Home");
+  await expect(menu(page, "화면")).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(menu(page, "소리")).toBeFocused();
-  await page.keyboard.press("ArrowDown");
-  await expect(menu(page, "데이터 · 저장소")).toBeFocused();
   await page.keyboard.press("End");
   await expect(menu(page, "정보")).toBeFocused();
-  await page.keyboard.press("Home");
-  await expect(menu(page, "증권사 · 계좌")).toBeFocused();
 });
 
 test("화면·데이터·정보는 서버 설정 값을 읽기 전용으로 보인다", async ({ page }) => {
@@ -160,6 +156,41 @@ test("위 막대는 좁은 데스크톱 폭에서도 가로로 스크롤되지 �
     const bar = page.getByRole("toolbar", { name: "차트 도구 막대" });
     expect(await bar.evaluate((el) => el.scrollWidth - el.clientWidth), `${width}px`).toBe(0);
   }
+});
+
+test("메뉴와 내용은 나란한 두 물방울이고 그 사이를 눌러도 닫힌다", async ({ page }) => {
+  await openDesktop(page);
+  await openSystemSettings(page);
+  const nav = (await dialog(page).getByRole("navigation", { name: "시스템 설정 메뉴" }).boundingBox())!;
+  const pane = (await dialog(page).getByRole("tabpanel").boundingBox())!;
+  expect(Math.round(pane.x - nav.x - nav.width)).toBe(10);
+  expect(Math.round(pane.y)).toBe(Math.round(nav.y));
+  expect(nav.height).toBeLessThan(pane.height);
+  await page.mouse.click(nav.x + nav.width / 2, nav.y + nav.height + 40);
+  await expect(dialog(page)).toHaveCount(0);
+});
+
+test("목록 밀도 막대를 가리키면 뒤 화면이 먼저 바뀌고 벗어나면 돌아오며 누르면 정해진다", async ({ page }) => {
+  await openDesktop(page);
+  await openSystemSettings(page);
+  await menu(page, "화면").click();
+  const root = page.locator("html");
+  const slider = dialog(page).getByRole("slider", { name: "목록 밀도", exact: true });
+  const bars = (await slider.boundingBox())!;
+  const overStep = (step: number) => page.mouse.move(bars.x + (bars.width * (step - 0.5)) / 6, bars.y + bars.height / 2);
+  await overStep(6);
+  await expect(root).toHaveAttribute("data-density", "spacious");
+  await expect(slider).toHaveValue("4");
+  await page.mouse.move(bars.x + bars.width / 2, bars.y + bars.height + 200);
+  await expect(root).toHaveAttribute("data-density", "compact");
+  for (const step of [2, 6, 1]) {
+    await overStep(step);
+    await page.mouse.down();
+    await page.mouse.up();
+    await expect(slider).toHaveValue(String(step));
+  }
+  await page.mouse.move(bars.x + bars.width / 2, bars.y + bars.height + 200);
+  await expect(root).toHaveAttribute("data-density", "nano");
 });
 
 test("1440×900 화면", async ({ page }) => {
