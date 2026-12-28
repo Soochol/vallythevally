@@ -14,6 +14,7 @@ export interface ChartHost {
   fineBars: FineBars;
   drawingTargets(): readonly DrawingTarget[];
   onDrawingTargets(listener: () => void): () => void;
+  coverAxis(tops: readonly number[]): void;
 }
 export interface ChartExtension {
   reattach(): void;

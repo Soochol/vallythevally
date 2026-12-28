@@ -5,8 +5,7 @@ import { AMOUNT_UNIT_WON } from "../../layout/windows/orderSettings";
 import { formatShares, formatWon } from "../../lib/format";
 import { SIDE_LABEL } from "../../lib/orderSide";
 import type { Rect } from "../../ui/position";
-import { type BuyRatioPercent, isAfterHoursOrder, isStopOrder, orderQuantityForPrice, type PriceGroup, quantityForAmount, typedQuantity } from "../order/orderRules";
-import type { PendingState } from "../order/pendingWrites";
+import { type BuyRatioPercent, isAfterHoursOrder, orderQuantityForPrice, type PriceGroup, quantityForAmount, typedQuantity } from "../order/orderRules";
 import { DEFAULT_SLACK_TENTHS, limitPriceOf, type ReachBlockInput, type ReachOrder, reachBlock, reachOrder, reachWord, requiredReach } from "../order/priceReach";
 
 export const DEFAULT_CHART_QUANTITY = 10;
@@ -75,18 +74,17 @@ export function sideView({ buyRatio, ...input }: SideInput): SideView {
 }
 
 export interface ChartOrderLine {
-  readonly order: TradingOpenOrder;
-  readonly price: number;
+  readonly id: string;
+  readonly group: PriceGroup;
   readonly label: string;
-  readonly pending?: PendingState;
 }
 
 export const isChartOrder = (order: TradingOpenOrder, code: string): boolean => order.code === code && !isAfterHoursOrder(order);
 
-const lineLabel = (order: TradingOpenOrder): string =>
-  `${reachWord(requiredReach(isStopOrder(order) ? "stop_limit" : "limit", order.side))} ${SIDE_LABEL[order.side]} ${formatShares(order.openQuantity)}`;
+const lineLabel = ({ side, stop, quantity, orders }: PriceGroup): string =>
+  `${reachWord(requiredReach(stop ? "stop_limit" : "limit", side))} ${SIDE_LABEL[side]} ${formatShares(quantity)}${orders.length > 1 ? ` · ${orders.length}건` : ""}`;
 
 export const chartOrderLines = (...books: readonly ReadonlyMap<string, PriceGroup>[]): ChartOrderLine[] =>
   books
-    .flatMap((book) => [...book.values()].flatMap((group) => group.orders.map((order) => ({ order, price: group.price, label: lineLabel(order), pending: group.pending }))))
-    .sort((a, b) => a.order.orderNo.localeCompare(b.order.orderNo));
+    .flatMap((book) => [...book.values()].flatMap((group) => group.orders.slice(0, 1).map(({ orderNo }) => ({ id: orderNo, group, label: lineLabel(group) }))))
+    .sort((a, b) => a.id.localeCompare(b.id));

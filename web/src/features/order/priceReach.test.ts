@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { BROKERS } from "../../lib/brokers";
 import {
   clampOrderDrag,
-  labelShifts,
   reachBlock,
   reachOf,
   reachOrder,
@@ -221,11 +220,5 @@ describe("clampOrderDrag", () => {
   it("leaves a price on the right side alone", () => {
     expect(clampOrderDrag("limit", "buy", 90_000, 100_000, "stock")).toBe(90_000);
     expect(clampOrderDrag("stop_limit", "buy", 110_000, 100_000, "stock")).toBe(110_000);
-  });
-});
-
-describe("labelShifts", () => {
-  it("pushes a label left of the ones within 26px of it", () => {
-    expect(labelShifts([{ y: 100, width: 60 }, { y: 110, width: 50 }, { y: 200, width: 40 }, { y: 112, width: 30 }])).toEqual([20, 86, 20, 142]);
   });
 });

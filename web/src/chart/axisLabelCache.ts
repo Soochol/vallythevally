@@ -16,6 +16,7 @@ interface AxisInput {
   fontSize: number;
   minimumWidth: number;
   last: { series: LabelledSeries; price: number; y: number | null }[];
+  covered: readonly number[];
 }
 interface CachedAxis {
   input: AxisInput | null;
@@ -33,6 +34,7 @@ const MAX_CONSECUTIVE_FAILURES = 3;
 function sameScaleConfig(a: AxisInput, b: AxisInput): boolean {
   return a.percentBaseIndex === b.percentBaseIndex
     && a.height === b.height && a.mode === b.mode && a.inverted === b.inverted && a.font === b.font && a.fontSize === b.fontSize && a.minimumWidth === b.minimumWidth
+    && a.covered.length === b.covered.length && a.covered.every((top, i) => top === b.covered[i])
     && a.last.length === b.last.length && a.last.every((last, i) => {
       const next = b.last[i]!;
       return last.series === next.series && last.price === next.price;
@@ -52,6 +54,7 @@ export class AxisLabelCache {
     private readonly requestFrame: () => void,
     private readonly labelled: (series: object) => boolean = () => false,
     private readonly taggedPrice: (series: object, lastPrice: number) => number = (_, lastPrice) => lastPrice,
+    private readonly coveredTops: (pane: Pane) => readonly number[] = () => [],
   ) {}
 
   record(pane: Pane): void {
@@ -67,10 +70,10 @@ export class AxisLabelCache {
 
   lastCoordinates(pane: Pane): number[] {
     const key = pane.getHTMLElement();
-    const last = key ? this.axes.get(key)?.input?.last : undefined;
-    if (!last) return [];
-    const coordinates: number[] = [];
-    for (const entry of last) {
+    const input = key ? this.axes.get(key)?.input : undefined;
+    if (!input) return [];
+    const coordinates = [...input.covered];
+    for (const entry of input.last) {
       const y = entry.series.priceToCoordinate(entry.price);
       if (y !== null) coordinates.push(y);
     }
@@ -160,6 +163,7 @@ export class AxisLabelCache {
     return {
       percentBaseIndex: visible ? Math.floor(visible.from) : null, min: range?.from ?? null, max: range?.to ?? null,
       height: pane.getHeight(), mode: options.mode, inverted: options.invertScale, font: layout.fontFamily, fontSize: layout.fontSize, minimumWidth: options.minimumWidth,
+      covered: this.coveredTops(pane),
       last: pane.getSeries().flatMap((series) => {
         const seriesOptions = series.options();
         const seriesScaleId = "priceScaleId" in seriesOptions && typeof seriesOptions.priceScaleId === "string" && seriesOptions.priceScaleId !== "" ? seriesOptions.priceScaleId : "right";
