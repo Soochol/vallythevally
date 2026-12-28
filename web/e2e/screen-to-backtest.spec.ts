@@ -134,6 +134,36 @@ test("계산하지 못해도 가져온 살 때와 옮기지 못한 조건, 출�
   await expect(origin(page)).toContainText("바꿈");
 });
 
+for (const [period, unit] of [["1W", "주"], ["1M", "달"]] as const) {
+  test(`${unit}봉 조건으로 옮긴 전략은 그날까지의 봉으로 본다고 한 줄로 보이고 숫자를 바꿀 수 있다`, async ({ page, scenario }) => {
+    const formed = `strategy("${HIGH.name}", period="1D")\n\nuniverse(markets="kospi", exclude="etf")\n\nc1 = tf("${period}", bars_since(rsi(close, 14) <= 45) < 5, current=True)\n\nbuy(when=c1)\ntime_stop(20)\n`;
+    serve(scenario, [HIGH], (screen) => ({ ...converted(screen), source: formed }) as BacktestFromScreen);
+    await openFromScreener(page);
+    const row = buy(page).getByRole("list", { name: "살 조건 목록" }).getByRole("listitem").first();
+    await expect(row).toContainText(`그날까지의 이번 ${unit} 봉으로 최근 5${unit} 안에 14${unit} RSI가 45 이하인 ${unit} 있음`);
+    await row.getByRole("button", { name: "기간 5 바꾸기" }).click();
+    await page.getByRole("dialog").getByRole("spinbutton").fill("8");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Escape");
+    await expect(row).toContainText(`최근 8${unit} 안에`);
+    await (await expectCode(page)).toContain("< 8, current=True)");
+    await expect(origin(page)).toContainText("바꿈");
+  });
+}
+
+test("문장으로 못 읽는 주봉 내 지표 조건은 그날까지의 봉으로 본다는 말을 코드 앞에 보이고 param을 바꿀 수 있다", async ({ page, scenario }) => {
+  const formed = `strategy("${HIGH.name}", period="1D")\n\nuniverse(markets="kospi", exclude="etf")\n\nc1_n = param(20, 5, 60, label="기간")\ndef c1_tf():\n    c1_gap = close / sma(close, c1_n)\n    return c1_gap > 1.05\nc1 = tf("1W", c1_tf(), current=True)\n\nbuy(when=c1)\ntime_stop(20)\n`;
+  serve(scenario, [HIGH], (screen) => ({ ...converted(screen), source: formed }) as BacktestFromScreen);
+  await openFromScreener(page);
+  const row = buy(page).getByRole("list", { name: "살 조건 목록" }).getByRole("listitem").first();
+  await expect(row).toContainText("그날까지의 이번 주 봉으로 c1_tf()");
+  await buy(page).getByRole("button", { name: "기간 20 바꾸기" }).click();
+  await page.getByRole("dialog").getByRole("spinbutton").fill("10");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Escape");
+  await (await expectCode(page)).toContain("param(10, 5, 60");
+});
+
 test("자동 실행을 꺼 두었어도 가져온 전략은 한 번 바로 계산한다", async ({ page, scenario }) => {
   const { runs } = serve(scenario);
   await page.goto("/backtest");

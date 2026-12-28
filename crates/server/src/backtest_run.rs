@@ -1127,13 +1127,17 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn market_of(history_bars: &[usize], days: &[KstDate]) -> (tempfile::TempDir, Store) {
+        let bars: Vec<Vec<DayBar>> = history_bars.iter().enumerate().map(|(i, &count)| walk(i as u64 + 1, &days[days.len() - count..])).collect();
+        market_from(bars, days)
+    }
+
+    fn market_from(bars: Vec<Vec<DayBar>>, days: &[KstDate]) -> (tempfile::TempDir, Store) {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open_with_threads(&dir.path().join("screener.duckdb"), 1).unwrap();
-        let codes: Vec<StockCode> = (0..history_bars.len()).map(|i| StockCode::parse(&format!("{:06}", 300_000 + i)).unwrap()).collect();
-        let listed = |i: usize| &days[days.len() - history_bars[i]..];
-        let listing: Vec<ScreenerListing> = codes.iter().enumerate().map(|(i, &code)| ScreenerListing { code, name: format!("가상{}", code.as_str()), listed_on: Some(listed(i)[0]), excludable_as: vec![], market: Board::Kospi, listed_shares: NonZeroU64::new(1_000_000) }).collect();
+        let codes: Vec<StockCode> = (0..bars.len()).map(|i| StockCode::parse(&format!("{:06}", 300_000 + i)).unwrap()).collect();
+        let listing: Vec<ScreenerListing> = codes.iter().enumerate().map(|(i, &code)| ScreenerListing { code, name: format!("가상{}", code.as_str()), listed_on: Some(bars[i][0].day), excludable_as: vec![], market: Board::Kospi, listed_shares: NonZeroU64::new(1_000_000) }).collect();
         store.replace_listing(&listing).unwrap();
-        let writes: Vec<Write> = codes.iter().enumerate().map(|(i, &code)| Write::Extend { code, bars: walk(i as u64 + 1, listed(i)), reached_origin: true }).collect();
+        let writes: Vec<Write> = codes.iter().zip(bars).map(|(&code, bars)| Write::Extend { code, bars, reached_origin: true }).collect();
         store.write(&writes).unwrap();
         store.extend_calendar(days).unwrap();
         store.set_last_day(*days.last().unwrap()).unwrap();
@@ -1190,6 +1194,28 @@ pub(crate) mod tests {
 
     fn strategy_of(source: &str) -> backtest::Strategy {
         backtest::Strategy::new(script::compile(source).unwrap_or_else(|e| panic!("{e:?}"))).unwrap()
+    }
+
+    #[test]
+    fn trades_of_a_current_week_and_month_before_a_cut_stay_when_later_bars_are_cut_or_changed() {
+        const STOCKS: u64 = 24;
+        let days = open_days(KstDate::new(2023, 1, 2).unwrap(), 420);
+        let strategy = strategy_of("strategy(\"시험\", capital=100000000)\nweek = tf(\"1W\", sma(close, 4), current=True)\nmonth = tf(\"1M\", close > open, current=True)\nbuy(when=cross_up(close, week) and month, rank=roc(close, 20), max_positions=5)\nsell(when=close < week)\nstop_loss(8)\n");
+        let closed_before = |bars: Vec<Vec<DayBar>>, days: &[KstDate], cut: KstDate| {
+            let (_dir, store) = market_from(bars, days);
+            let (_, run) = compute_with_cache(&edition(&store), &strategy, &|| None).unwrap();
+            let cut = date_of(cut);
+            run.simulation.trades.iter().filter(|trade| trade.exit_date.is_some_and(|exit| exit < cut)).map(|trade| format!("{} {:?} {} {:?} {:?} {}", trade.code, trade.entry_date, trade.entry_price, trade.exit_date, trade.exit_price, trade.quantity)).collect::<Vec<_>>()
+        };
+        let whole: Vec<Vec<DayBar>> = (0..STOCKS).map(|i| walk(i + 1, &days)).collect();
+        for cut in [130, 201, 252, 333] {
+            let expected = closed_before(whole.clone(), &days, days[cut]);
+            assert!(expected.len() > 5, "{cut}: 자르기 전에 끝난 거래가 있어야 대조가 의미 있다: {}", expected.len());
+            let shortened: Vec<Vec<DayBar>> = whole.iter().map(|bars| bars[..=cut].to_vec()).collect();
+            assert_eq!(closed_before(shortened, &days[..=cut], days[cut]), expected, "{cut}: 뒤 봉을 자름");
+            let changed: Vec<Vec<DayBar>> = (0..STOCKS).map(|i| whole[i as usize][..=cut].iter().copied().chain(walk(i + 901, &days).into_iter().skip(cut + 1)).collect()).collect();
+            assert_eq!(closed_before(changed, &days, days[cut]), expected, "{cut}: 뒤 봉을 바꿈");
+        }
     }
 
     #[test]

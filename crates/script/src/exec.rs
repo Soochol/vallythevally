@@ -6,6 +6,7 @@ use crate::ast::{BinaryOp, CompareOp};
 use crate::builtins::{Builtin, SeriesField};
 use crate::check::topic;
 use crate::fold::Folded;
+use crate::forming;
 use crate::graph::{ExprId, Feed, Frame, Graph, Node, ParamId, Ty, arith};
 use josa::particle;
 use crate::kernels as k;
@@ -52,6 +53,8 @@ pub enum ExecError {
     MissingFrame(Period),
     CrossSection(&'static str),
     NoMarketData(&'static str),
+    BadBar { index: usize, field: &'static str },
+    UnorderedVisible { index: usize },
 }
 
 impl fmt::Display for ExecError {
@@ -64,6 +67,8 @@ impl fmt::Display for ExecError {
             ExecError::CrossSection(name) => write!(f, "{} 모든 종목을 함께 봐야 하는 횡단면 계산이라 종목 하나로는 계산할 수 없습니다.", topic(name)),
             ExecError::MissingFrame(period) => write!(f, "상위 봉 주기 {}의 봉이 주어지지 않았습니다.", period.code()),
             ExecError::NoMarketData(name) => write!(f, "계열 `{name}`의 자료가 이 실행에 주어지지 않았습니다. 서버 백테스트에서만 계산합니다."),
+            ExecError::BadBar { index, field } => write!(f, "상위 봉 {index}번째의 {field} 값이 유한한 수가 아닙니다."),
+            ExecError::UnorderedVisible { index } => write!(f, "상위 봉 {index}번째부터 보이는 순서가 앞 봉보다 이릅니다."),
         }
     }
 }
@@ -273,7 +278,7 @@ impl<'p, 'b> Evaluation<'p, 'b> {
 
     fn read(&self, feed: Feed) -> Result<&FrameBars<'b>, ExecError> {
         match feed {
-            Feed::Period(period) => self.frame(period),
+            Feed::Period(period) | Feed::Forming(period) => self.frame(period),
             Feed::Symbol(_) => Err(ExecError::NoMarketData("symbol")),
         }
     }
@@ -319,10 +324,14 @@ impl<'p, 'b> Evaluation<'p, 'b> {
     fn run_only(&mut self, wanted: impl Fn(&Self, ExprId) -> bool) -> Result<usize, ExecError> {
         let mut computed = 0;
         for &id in self.plan.order() {
-            if !self.columns[id.index()].is_empty() || !wanted(self, id) {
+            if !self.columns[id.index()].is_empty() || !wanted(self, id) || matches!(self.graph.frame(id), Frame::Read(Feed::Forming(_))) {
                 continue;
             }
             match *self.graph.node(id) {
+                Node::Read(Feed::Forming(period), _) => {
+                    computed += self.compute_forming(period, &wanted)?;
+                    continue;
+                }
                 Node::Series(field) => self.columns[id.index()] = Slot::lent(self.bars.field(field)?),
                 Node::SeriesIn(field, _) => self.columns[id.index()] = Slot::lent(self.bars_of(self.graph.frame(id))?.field(field)?),
                 Node::Call(builtin, ref args) if !builtin.computed_together().is_empty() => {
@@ -340,6 +349,25 @@ impl<'p, 'b> Evaluation<'p, 'b> {
             computed += 1;
         }
         Ok(computed)
+    }
+
+    fn compute_forming(&mut self, period: Period, wanted: &impl Fn(&Self, ExprId) -> bool) -> Result<usize, ExecError> {
+        let (reads, inners): (Vec<ExprId>, Vec<ExprId>) = self
+            .plan
+            .order()
+            .iter()
+            .filter_map(|&id| match *self.graph.node(id) {
+                Node::Read(Feed::Forming(of), inner) if of == period && self.columns[id.index()].is_empty() && wanted(self, id) => Some((id, inner)),
+                _ => None,
+            })
+            .unzip();
+        let frame = self.frame(period)?;
+        let rows = forming::columns(self.graph, &self.params, &inners, self.bars, frame.bars, frame.visible)?;
+        for (&id, row) in reads.iter().zip(rows) {
+            let column = if self.graph.ty(id).is_boolean() { Column::Condition(row.iter().map(|&v| v != 0.0).collect()) } else { Column::Series(row) };
+            self.columns[id.index()] = Slot::Computed(column);
+        }
+        Ok(reads.len())
     }
 
     pub fn provide(&mut self, id: ExprId, column: Column) {

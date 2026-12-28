@@ -72,6 +72,18 @@ function boundsOf(kind: SlotKind, initial: number, value: number): Bounds {
 
 export class NoPhrase extends Error {}
 
+const FORMING_UNITS: Partial<Record<string, BarUnit>> = { "1W": "주", "1M": "달" };
+
+export const formingLead = (unit: BarUnit) => `그날까지의 이번 ${unit} 봉으로`;
+
+export function formingOf(expr: Expr): { unit: BarUnit; inner: Expr } | null {
+  if (expr.kind !== "call" || expr.name !== "tf" || expr.args.length !== 2 || Object.keys(expr.named).join() !== "current") return null;
+  const [period, inner] = expr.args;
+  const current = expr.named.current!;
+  const unit = period!.kind === "string" ? FORMING_UNITS[period!.value] : undefined;
+  return unit && current.kind === "name" && current.name === "True" ? { unit, inner: inner! } : null;
+}
+
 export const figure = (value: number) => value.toLocaleString("ko-KR", { maximumSignificantDigits: 15 }).replace("-", "−");
 
 const no = (): never => {
@@ -181,7 +193,8 @@ const ICHIMOKU_USUAL = [9, 26, 52, 26];
 
 const ichimokuName = (settings: number[]) => (settings.every((value, at) => value === ICHIMOKU_USUAL[at]) ? "일목" : `일목(${settings.map(figure).join("·")})`);
 
-export function phraser({ bar, paramAt, literalAt }: Speaker) {
+export function phraser(speaker: Speaker) {
+  const { bar, paramAt, literalAt } = speaker;
   const plain = figure;
 
   const linked = new Map<number, Expr[]>();
@@ -575,13 +588,25 @@ export function phraser({ bar, paramAt, literalAt }: Speaker) {
     return clauses.flatMap((item, at) => (at < clauses.length - 1 ? [...item.stem, text(`${link} `)] : ended(item)));
   };
 
-  const condition = (expr: Expr): Part[] => {
-    const all = split(expr, false, "and");
-    const only = all.length === 1 ? all[0]! : null;
-    const any = only ? split(only.expr, only.negated, "or") : [];
-    if (any.length > 1) return joined(any.map((item) => atom(item.expr, item.negated)), "거나");
-    return joined(all.map((item) => atom(item.expr, item.negated)), "고");
+  const linkedClause = (clauses: Clause[], link: string): Clause =>
+    clauses.length === 1 ? clauses[0]! : clause(clauses.flatMap((item, at) => (at < clauses.length - 1 ? [...item.stem, text(`${link} `)] : item.stem)));
+
+  const spoken = ({ expr, negated }: { expr: Expr; negated: boolean }): Clause => {
+    const forming = formingOf(expr);
+    if (!forming) return atom(expr, negated);
+    const inner = phraser({ ...speaker, bar: forming.unit }).statement(forming.inner, negated);
+    const lead = text(`${formingLead(forming.unit)} `);
+    return clause([lead, ...inner.stem], inner.short && [lead, ...inner.short]);
   };
 
-  return { condition, noun, number };
+  const statement = (expr: Expr, negated: boolean): Clause => {
+    const all = split(expr, negated, "and");
+    const only = all.length === 1 ? all[0]! : null;
+    const any = only ? split(only.expr, only.negated, "or") : [];
+    return any.length > 1 ? linkedClause(any.map(spoken), "거나") : linkedClause(all.map(spoken), "고");
+  };
+
+  const condition = (expr: Expr): Part[] => joined([statement(expr, false)], "고");
+
+  return { condition, statement, noun, number };
 }

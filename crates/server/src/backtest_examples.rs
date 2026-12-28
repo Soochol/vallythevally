@@ -94,6 +94,39 @@ fn the_example_strategies_trade_what_they_did_before_buying_and_selling_at_the_c
     assert_eq!(report, GOLDEN);
 }
 
+fn timed(edition: &Edition, name: &str, strategy: &Strategy) -> f64 {
+    let mut times: Vec<f64> = (0..3)
+        .map(|_| {
+            let started = Instant::now();
+            std::hint::black_box(compute(edition, strategy, &|| None).unwrap());
+            started.elapsed().as_secs_f64() * 1e3
+        })
+        .collect();
+    times.sort_by(f64::total_cmp);
+    println!("{name}: 가운데 {:.0}ms (가장 짧음 {:.0}, 가장 김 {:.0})", times[1], times[0], times[2]);
+    times[1]
+}
+
+const WEEK_AND_MONTH_RULES: [(&str, &str); 3] = [
+    ("주봉 이평 돌파", "week = tf(\"1W\", sma(close, 20){current})\nbuy(when=cross_up(close, week), max_positions=10)\nsell(when=close < week)\n"),
+    ("주봉·월봉 조건", "a = tf(\"1W\", bars_since(rsi(close, 14) <= 45) < 5{current})\nb = tf(\"1M\", close > sma(close, 6){current})\nbuy(when=a and b, max_positions=10)\ntime_stop(20)\n"),
+    ("주봉 지표 여러 개", "a = tf(\"1W\", macd(close, 12, 26, 9) > macd_signal(close, 12, 26, 9){current})\nb = tf(\"1W\", stoch_k(14, 3, 3) < 80 and close > ichimoku_span_a(9, 26){current})\nc = tf(\"1M\", highest(high, 12){current})\nbuy(when=a and b and close > c * 0.8, max_positions=10)\ntime_stop(20)\n"),
+];
+
+#[test]
+#[ignore = "전 종목 2016년부터 그날까지의 주봉·월봉 전략 실행 시간 계측: docs/development-builds.md의 성능 시험 명령으로 실행한다"]
+fn current_week_and_month_strategies_over_the_whole_market_since_2016_are_timed() {
+    let days = open_days(KstDate::new(2016, 1, 4).unwrap(), 2_600);
+    let (_dir, store) = market(2_600, &days);
+    let edition = Edition::load(&store).unwrap();
+    for (name, source) in WEEK_AND_MONTH_RULES {
+        for (kind, current) in [("끝난 봉", ""), ("그날까지의 봉", ", current=True")] {
+            let strategy = Strategy::new(script::compile(&source.replace("{current}", current)).unwrap()).unwrap();
+            timed(&edition, &format!("{name} ({kind})"), &strategy);
+        }
+    }
+}
+
 #[test]
 #[ignore = "전 종목 2016년부터 예시 전략 실행 시간 계측: docs/development-builds.md의 성능 시험 명령으로 실행한다"]
 fn the_example_strategies_over_the_whole_market_since_2016_are_timed() {
@@ -106,16 +139,7 @@ fn the_example_strategies_over_the_whole_market_since_2016_are_timed() {
         if strategy.rules().period.is_minute() {
             continue;
         }
-        let mut times: Vec<f64> = (0..3)
-            .map(|_| {
-                let started = Instant::now();
-                std::hint::black_box(compute(&edition, &strategy, &|| None).unwrap());
-                started.elapsed().as_secs_f64() * 1e3
-            })
-            .collect();
-        times.sort_by(f64::total_cmp);
-        println!("{name}: 가운데 {:.0}ms (가장 짧음 {:.0}, 가장 김 {:.0})", times[1], times[0], times[2]);
-        medians.push(times[1]);
+        medians.push(timed(&edition, name, &strategy));
     }
     medians.sort_by(f64::total_cmp);
     println!("전략 {}개, 가운데 값의 가운데 {:.0}ms, 합 {:.0}ms", medians.len(), medians[medians.len() / 2], medians.iter().sum::<f64>());

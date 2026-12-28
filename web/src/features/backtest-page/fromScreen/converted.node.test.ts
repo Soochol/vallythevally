@@ -185,15 +185,19 @@ const EXPECTED: Record<string, (string | string[])[]> = {
   "내 지표 바꾼 param": ["[30일선] 위"],
   "내 지표 한글 이름": ["최근 <2일> 안에 종가가 [20일선]보다 높은 날 있음"],
   "내 지표 두 번": ["[3일선] 위", "[50일선] 위"],
+  "일봉 주봉 월봉 섞음": ["종가가 <6,000원> 이상 <3만원> 이하", "그날까지의 이번 주 봉으로 <1주> 상승률이 <5%> 이상임", "그날까지의 이번 달 봉으로 <60달> 신고가"],
+  "일봉 주봉 월봉 또는 묶음": ["종가가 <6,000원> 이상 <3만원> 이하", ["그날까지의 이번 주 봉으로 <1주> 상승률이 <5%> 이상임", "그날까지의 이번 달 봉으로 <60달> 신고가"]],
 };
 
 const CASES = converted.map(({ name, source }): [string, string] => [name, source]);
 
+const DAILY_CASES = CASES.filter(([name]) => !/ [주월]봉$/.test(name));
+
 test("변환기가 내는 모든 꼴에 읽는 말이 정해져 있다", () => {
-  expect(CASES.map(([name]) => name).sort()).toEqual(Object.keys(EXPECTED).sort());
+  expect(DAILY_CASES.map(([name]) => name).sort()).toEqual(Object.keys(EXPECTED).sort());
 });
 
-test.each(CASES)("%s: 살 때 줄이 조건검색의 말로 나온다", (name, source) => {
+test.each(DAILY_CASES)("%s: 살 때 줄이 조건검색의 말로 나온다", (name, source) => {
   const board = read(source);
   expect(said(board)).toEqual(EXPECTED[name]);
   expect(board.buy.kept).toEqual([]);

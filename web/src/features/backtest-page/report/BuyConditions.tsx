@@ -4,7 +4,7 @@ import { CloseIcon } from "../../../ui/icons";
 import { leftOutText } from "../fromScreen/origin";
 import { CodeCondition, type CodeReader } from "./CodeCondition";
 import { MarkPicture } from "./MarkPicture";
-import { plainText, rowsOf, type ConditionItem, type ConditionRow, type Part, type RuleBoard } from "./ruleSentence";
+import { plainText, rowLabel, rowsOf, type ConditionItem, type ConditionRow, type Part, type RuleBoard } from "./ruleSentence";
 
 const SHOWN_LINES = 4;
 
@@ -50,7 +50,7 @@ export function BuyConditions({ buy, render, reader, removable, onRemove, extra,
 
   const row = (item: ConditionRow) => {
     const at = rows.indexOf(item);
-    const written = item.parts ? plainText(item.parts) : item.code;
+    const written = rowLabel(item);
     const next = item.without;
     return (
       <li key={item.key} className="bt-condition" data-line={item.at.line}>
