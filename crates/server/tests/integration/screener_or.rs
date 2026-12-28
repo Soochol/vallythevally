@@ -559,6 +559,47 @@ async fn screens_that_differ_only_in_grouping_do_not_share_results_and_flow_chan
     assert_eq!(codes(&live(&rig, &flow_only, &[1]).await), everyone_else);
 }
 
+const FLOW_ONLY: &str = "buying = count(defined(program_net), 1) > 0 and sum(program_net if defined(program_net) else 0, 1) >= 0\n";
+const FLOW_AND_PRICE: &str = "buying = sum(program_net if defined(program_net) else 0, 1) >= 0 and close > 0\n";
+
+fn buying() -> Value {
+    json!({"kind": "custom_indicator", "period": "D", "recentBars": 1, "indicatorId": "flow", "output": {"from": "variable", "name": "buying"}, "test": {"kind": "holds"}})
+}
+
+async fn buyers(rig: &Rig, source: &str, conditions: &[Value]) -> (BTreeSet<String>, BTreeSet<String>) {
+    let sources = || IndicatorSources::Account([("flow".to_owned(), source.to_owned())].into());
+    let screen = screen_of(conditions, &[]);
+    let ran = rig.screener.run_shared_with(&screen, sources()).await.unwrap_or_else(|_| panic!("실행 실패: {source}"));
+    let request: ScreenerLiveRequest = serde_json::from_value(json!({"screen": screen, "known": null})).unwrap();
+    let watched = rig.screener.live_shared_with(&request, sources()).await.unwrap_or_else(|_| panic!("실시간 실행 실패: {source}"));
+    (codes(&ran), codes(&watched.result.expect("처음 받는 결과")))
+}
+
+#[tokio::test]
+async fn an_indicator_over_flow_materials_is_not_served_from_a_result_made_before_the_flow_changed() {
+    let rig = rig().await;
+    let everyone: BTreeSet<String> = rig.stocks.iter().map(|stock| stock.code.clone()).collect();
+    let today = rig.days[TODAY];
+    let screens: [(&str, Vec<Value>); 3] = [(FLOW_ONLY, vec![buying()]), (FLOW_AND_PRICE, vec![buying()]), (FLOW_ONLY, vec![buying(), program(1, -100_000)])];
+    for (round, (source, conditions)) in screens.into_iter().enumerate() {
+        let (before, watched_before) = buyers(&rig, source, &conditions).await;
+        assert!(!before.is_empty() && before.len() < everyone.len(), "{source} {}", before.len());
+        assert_eq!(watched_before, before, "{source}");
+        assert_eq!(buyers(&rig, source, &conditions).await.0, before, "{source}");
+
+        let at_ms = kst(today, 10, 5, 25 + round as u32).unix() * 1_000;
+        let flipped = rig.stocks.iter().map(|stock| {
+            let program_million = if before.contains(&stock.code) { -900 } else { 900 };
+            (stock.code.clone(), Flow { program_million, whale_million: 0, vi: 0 })
+        });
+        write_live_micro(&rig.shared_dir, today, "k1", at_ms, flipped);
+        rig.shared.poll_once(&rig.shared_dir).await;
+        let (after, watched_after) = buyers(&rig, source, &conditions).await;
+        assert!(after.is_disjoint(&before) && !after.is_empty(), "{source}: {after:?}");
+        assert_eq!(watched_after, after, "{source}");
+    }
+}
+
 #[tokio::test]
 async fn a_shared_bar_stage_is_reused_across_flow_values_but_not_across_flow_positions() {
     let rig = rig().await;

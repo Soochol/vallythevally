@@ -30,7 +30,7 @@ export function OrderTotalCell({ side, groups, stops, writable, actions, drag }:
   const total = { quantity: resting.quantity + waiting.quantity, count: resting.count + waiting.count };
   const sideGroups = [...groups.values(), ...stops.values()].filter((group) => group.side === side).sort((a, b) => b.price - a.price);
   const items: OrderListItem[] = total.count === 0
-    ? [{ kind: "note", label: "걸려 있는 주문이 없습니다" }]
+    ? [{ kind: "note", label: sideGroups.length === 0 ? "걸려 있는 주문이 없습니다" : "주문을 보내는 중입니다" }]
     : sideGroups.flatMap((group) => group.orders.map((order): OrderListItem => ({
       kind: "cancelRow",
       order,
@@ -41,7 +41,7 @@ export function OrderTotalCell({ side, groups, stops, writable, actions, drag }:
     title: <><span className="od-list-side" data-side={side}>{SIDE_LABEL[side]}</span> 미체결</>,
     aside: total.count === 0 ? undefined : `${total.count}건 · ${formatShares(total.quantity)}`,
   };
-  const footer = total.count === 0 ? undefined : { label: `${SIDE_LABEL[side]} 모두 취소`, disabled: !writable, onSelect: () => actions.cancelGroups(sideGroups) };
+  const footer = sideGroups.length === 0 ? undefined : { label: `${SIDE_LABEL[side]} 모두 취소`, disabled: !writable, onSelect: () => actions.cancelGroups(sideGroups) };
   return (
     <>
       <button ref={button} type="button" className="od-total" data-testid={`order-total-${side}`} data-side={side} data-empty={total.count === 0 ? "" : undefined} data-drag-disabled={writable ? undefined : ""}

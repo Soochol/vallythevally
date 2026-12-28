@@ -282,7 +282,7 @@ describe("지표 코드 판", () => {
 
   it("기본 지표는 이름과 설명을 고칠 수 없고 복사본 만들기를 둔다", async () => {
     const onCopy = vi.fn();
-    await mount(AVERAGES, { base: { label: "이동평균", about: "최근 가격의 평균을 이은 선입니다" }, view: { kind: "original" }, onCopy });
+    await mount(AVERAGES, { base: { label: "이동평균", about: "최근 가격의 평균을 이은 선입니다", tag: "기본 지표" }, view: { kind: "original" }, onCopy });
     expect(screen.queryByLabelText("지표 이름")).toBeNull();
     expect(screen.queryByLabelText("지표 설명")).toBeNull();
     expect((button("되돌리기") as HTMLButtonElement).disabled).toBe(true);

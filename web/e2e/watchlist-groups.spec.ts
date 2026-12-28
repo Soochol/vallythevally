@@ -87,7 +87,7 @@ test("옛 데이터(미분류 종목·여러 목록)로 부팅하면 목록별�
 test("우클릭으로 줄 위에 메모를 넣고 글자와 아이콘을 바꾼다", async ({ scenario, page }) => {
   await seed(scenario);
   await open(page);
-  await rowAction(page, "005935", "위에 빈칸/메모 추가");
+  await rowAction(page, "005935", "메모 추가");
   await writeMemo(page, "반도체");
   await pollSaved(() => servedGroups(scenario)).toEqual([["", ["005930", "086520"]], ["반도체", ["005935", "000660"]]]);
   await expect(memo(page, "반도체")).toBeFocused();
@@ -189,7 +189,7 @@ test("글자와 아이콘 없이 색만 고른 빈칸은 칸 맨 위에서도 �
   ]);
   await open(page);
   await expect(panel(page).locator('[data-watch-group="A"] [data-memo-row]')).toHaveCount(0);
-  await rowAction(page, "005930", "위에 빈칸/메모 추가");
+  await rowAction(page, "005930", "메모 추가");
   await page.getByRole("dialog", { name: "빈칸/메모 고치기" }).getByRole("group", { name: "배경색" }).getByRole("button", { name: "기본 청록", exact: true }).click();
   await page.keyboard.press("Escape");
 
@@ -206,12 +206,12 @@ test("글자와 아이콘 없이 색만 고른 빈칸은 칸 맨 위에서도 �
 test("글자 없이 닫으면 빈칸으로 남고 이름이 같은 메모도 따로 둔다", async ({ scenario, page }) => {
   await seed(scenario);
   await open(page);
-  await rowAction(page, "086520", "위에 빈칸/메모 추가");
+  await rowAction(page, "086520", "메모 추가");
   await writeMemo(page, "");
   await expect(panel(page).getByRole("button", { name: "빈칸", exact: true })).toBeVisible();
-  await rowAction(page, "005935", "위에 빈칸/메모 추가");
+  await rowAction(page, "005935", "메모 추가");
   await writeMemo(page, "관찰");
-  await rowAction(page, "000660", "위에 빈칸/메모 추가");
+  await rowAction(page, "000660", "메모 추가");
   await writeMemo(page, "관찰");
   await pollSaved(() => servedGroups(scenario)).toEqual([["", ["005930"]], ["", ["086520"]], ["관찰", ["005935"]], ["관찰", ["000660"]]]);
 });
@@ -326,7 +326,7 @@ test("두 자리에 있는 종목의 정렬·끌기·빼기·되돌리기·전�
   expect(served(scenario).symbols).toContain("086520");
   await undoLatestToast(page);
   await pollSaved(() => servedGroups(scenario)).toEqual([["첫째", ["005935", "086520"]], ["둘째", ["000660", "086520", "005935"]]]);
-  await membershipAction(page, "둘째", "086520", "관심종목에서 빼기");
+  await membershipAction(page, "둘째", "086520", "빼기");
   await pollSaved(() => served(scenario).symbols).not.toContain("086520");
   expect(served(scenario).groups.every((group) => !group.symbols.includes("086520"))).toBe(true);
   await undoLatestToast(page);
@@ -468,7 +468,7 @@ test("빈칸과 메모가 100개면 더 넣지 않고 이유를 알린다", asyn
   const full = Array.from({ length: 100 }, (_, i): WatchGroup => ({ id: `G${i}`, name: `메모 ${i + 1}`, symbols: i === 0 ? ["005935", "086520"] : [] }));
   await seed(scenario, full);
   await open(page);
-  await rowAction(page, "086520", "위에 빈칸/메모 추가");
+  await rowAction(page, "086520", "메모 추가");
   await expect(toast(page)).toContainText("빈칸/메모는 100개까지입니다");
   expect(served(scenario).groups).toHaveLength(100);
 });

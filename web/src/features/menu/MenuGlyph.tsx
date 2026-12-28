@@ -42,6 +42,7 @@ const GLYPH_PATHS = {
   bell: "M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0",
   back: "m15 6-6 6 6 6",
   paste: "M6 5h12v15H6zM9 3h6v4H9zM9 12h6M9 16h4",
+  filter: "M4 6h16M7 12h10M10 18h4",
   list: "M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01",
 } as const;
 

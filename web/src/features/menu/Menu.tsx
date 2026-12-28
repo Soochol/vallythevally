@@ -5,7 +5,7 @@ import { menuIndex, type Placement } from "../../ui/position";
 import { CheckIcon } from "../../ui/icons";
 import { PopoverFrame } from "../overlay/PopoverFrame";
 import { Kbd } from "../ui/Kbd";
-import { ContextMenuHighlight, type StyledLook, useContextMenuLook } from "./contextMenu";
+import { ContextMenuHighlight, useDropMenu } from "./contextMenu";
 import { MenuGlyph, type MenuGlyphName } from "./MenuGlyph";
 import { isGridDirection, nextGridCell } from "./menuGrid";
 import { SubmenuEscape, type SubmenuSlot, useSubmenu } from "./submenu";
@@ -15,7 +15,7 @@ export type MenuSelectEvent = ReactMouseEvent<HTMLButtonElement>;
 export type MenuItem =
   | { kind: "radio"; label: string; value?: string; icon?: ReactNode; glyph?: MenuGlyphName; hint?: string; shortcut?: string; disabled?: boolean; checked: boolean; onSelect(event?: MenuSelectEvent): void }
   | { kind: "check"; label: string; value?: string; icon?: ReactNode; glyph?: MenuGlyphName; hint?: string; shortcut?: string; disabled?: boolean; checked: boolean; onSelect(event?: MenuSelectEvent): void }
-  | { kind: "action"; label: string; icon?: ReactNode; glyph?: MenuGlyphName; meta?: ReactNode; hint?: string; shortcut?: string; title?: string; disabled?: boolean; disabledReason?: string; describedBy?: string; danger?: boolean; keepOpen?: boolean | ((event: MenuSelectEvent) => boolean); submenu?(slot: SubmenuSlot): ReactNode; onSelect(event?: MenuSelectEvent): void }
+  | { kind: "action"; label: string; icon?: ReactNode; glyph?: MenuGlyphName; meta?: ReactNode; hint?: string; shortcut?: string; title?: string; disabled?: boolean; disabledReason?: string; describedBy?: string; danger?: boolean; mark?: string; keepOpen?: boolean | ((event: MenuSelectEvent) => boolean); submenu?(slot: SubmenuSlot): ReactNode; onSelect(event?: MenuSelectEvent): void }
   | { kind: "heading"; label: string }
   | { kind: "group"; label: string; labelShown: boolean; items: readonly Focusable[] }
   | { kind: "separator" };
@@ -71,7 +71,8 @@ interface Props {
   header?: ReactNode;
   frame?: MenuFrame;
   contextMenu?: boolean;
-  contextHead?: MenuFrame;
+  contextHead?: MenuFrame | null;
+  onMark?: (mark: string | null) => void;
   beside?: SubmenuSlot;
   children?: ReactNode;
 }
@@ -88,9 +89,9 @@ function dispatchMenuClick(button: HTMLButtonElement | undefined, source: React.
   }));
 }
 
-export function Menu({ id, label, items, onClose, root, focusTarget: explicitFocusTarget, restoreFocus, className, placement, minTop, style, filter, columns, header, frame, contextMenu, contextHead, beside, children }: Props) {
+export function Menu({ id, label, items, onClose, root, focusTarget: explicitFocusTarget, restoreFocus, className, placement, minTop, style, filter, columns, header, frame, contextMenu, contextHead, onMark, beside, children }: Props) {
   const point = typeof style?.left === "number" && typeof style?.top === "number" ? { x: style.left, y: style.top } : undefined;
-  const look = useContextMenuLook(contextMenu ?? (point !== undefined || beside !== undefined));
+  const drop = useDropMenu(contextMenu ?? (point !== undefined || beside !== undefined));
   const trigger = useRef<HTMLElement | null>(point ? null : root.current?.tagName === "BUTTON" ? root.current : root.current?.querySelector<HTMLElement>("[aria-expanded=true]") ?? root.current?.querySelector<HTMLElement>("button") ?? null);
   const fallbackFocusTarget = useRef<HTMLElement | null>(point
     ? (typeof document !== "undefined" && document.activeElement instanceof HTMLElement ? document.activeElement : null)
@@ -240,9 +241,9 @@ export function Menu({ id, label, items, onClose, root, focusTarget: explicitFoc
   };
 
   const framed = frame !== undefined;
-  const head = frame ?? (look ? contextHead : undefined);
-  const shownItems = look && contextHead && items[0]?.kind === "heading" ? items.slice(1) : items;
-  const hasLeadingIcon = look !== undefined || !framed && items.some((it) => it.kind === "action" ? it.icon !== undefined : it.kind === "group" ? it.items.some((g) => g.kind === "action" ? g.icon !== undefined : true) : it.kind === "radio" || it.kind === "check");
+  const head = frame ?? (drop ? contextHead ?? undefined : undefined);
+  const shownItems = drop && contextHead !== undefined && items[0]?.kind === "heading" ? items.slice(1) : items;
+  const hasLeadingIcon = drop || !framed && items.some((it) => it.kind === "action" ? it.icon !== undefined : it.kind === "group" ? it.items.some((g) => g.kind === "action" ? g.icon !== undefined : true) : it.kind === "radio" || it.kind === "check");
   const nextKey = makeKeyFactory();
   const renderedItems = shownItems.map((item) => {
     const key = itemKey(item, nextKey);
@@ -265,16 +266,16 @@ export function Menu({ id, label, items, onClose, root, focusTarget: explicitFoc
       currentRunCol = 0;
       const groupRowStart = gridRows.current.length;
       const registers = item.items.map((_, index) => registerGroupEntry(index, groupRowStart));
-      return <MenuGroup key={key} item={item} columns={gridCols} look={look} framed={framed} hasLeadingIcon={hasLeadingIcon} onClose={onClose} onAfterKeepOpen={afterKeepOpen} submenu={submenu} registers={registers} />;
+      return <MenuGroup key={key} item={item} columns={gridCols} drop={drop} framed={framed} hasLeadingIcon={hasLeadingIcon} onClose={onClose} onAfterKeepOpen={afterKeepOpen} submenu={submenu} registers={registers} />;
     }
-    return <MenuButton key={key} item={item} look={look} showIconSlot={framed && !look ? item.kind === "action" && item.icon !== undefined : hasLeadingIcon} onClose={onClose} onAfterKeepOpen={afterKeepOpen} submenu={submenu} register={registerTopLevel()} />;
+    return <MenuButton key={key} item={item} drop={drop} showIconSlot={framed && !drop ? item.kind === "action" && item.icon !== undefined : hasLeadingIcon} onClose={onClose} onAfterKeepOpen={afterKeepOpen} submenu={submenu} register={registerTopLevel()} />;
   });
 
   const openSubmenu = shownItems.find((item) => item.kind === "action" && item.submenu !== undefined && item.label === submenu.openLabel);
 
   const content = (
     <>
-      {look && <ContextMenuHighlight look={look} />}
+      {drop && <ContextMenuHighlight onMark={onMark} />}
       {header}
       {filter && <MenuFilterInput filter={filter} inputRef={filterInputRef} />}
       {isGrid ? (
@@ -290,7 +291,7 @@ export function Menu({ id, label, items, onClose, root, focusTarget: explicitFoc
 
   const panel = (
     <Popover
-      data-context-look={look}
+      data-context-menu={drop ? "" : undefined}
       id={id}
       panelRef={panelRef}
       anchor={trigger}
@@ -325,12 +326,12 @@ function MenuFilterInput({ filter, inputRef }: { filter: MenuFilter; inputRef: R
     className="ui-menu-filter placeholder:text-text-3 focus:border-accent phone:h-11 phone:text-l" />;
 }
 
-function MenuGroup({ item, look, columns, framed, hasLeadingIcon, onClose, onAfterKeepOpen, submenu, registers }: { item: Extract<MenuItem, { kind: "group" }>; look: StyledLook | undefined; columns: number; framed: boolean; hasLeadingIcon: boolean; onClose: Props["onClose"]; onAfterKeepOpen(el: HTMLButtonElement): void; submenu: ReturnType<typeof useSubmenu>; registers: readonly ((el: HTMLButtonElement | null) => void)[] }) {
+function MenuGroup({ item, drop, columns, framed, hasLeadingIcon, onClose, onAfterKeepOpen, submenu, registers }: { item: Extract<MenuItem, { kind: "group" }>; drop: boolean; columns: number; framed: boolean; hasLeadingIcon: boolean; onClose: Props["onClose"]; onAfterKeepOpen(el: HTMLButtonElement): void; submenu: ReturnType<typeof useSubmenu>; registers: readonly ((el: HTMLButtonElement | null) => void)[] }) {
   const labelId = useId();
   const nextKey = makeKeyFactory();
   const isGrid = columns > 1;
   const entries = item.items.map((entry, index) => (
-    <MenuButton key={itemKey(entry, nextKey)} item={entry} look={look} showIconSlot={framed && !look ? entry.kind === "action" && entry.icon !== undefined : hasLeadingIcon} onClose={onClose} onAfterKeepOpen={onAfterKeepOpen} submenu={submenu} register={registers[index] ?? (() => {})} />
+    <MenuButton key={itemKey(entry, nextKey)} item={entry} drop={drop} showIconSlot={framed && !drop ? entry.kind === "action" && entry.icon !== undefined : hasLeadingIcon} onClose={onClose} onAfterKeepOpen={onAfterKeepOpen} submenu={submenu} register={registers[index] ?? (() => {})} />
   ));
   return (
     <div role="group" className={`flex flex-col ${isGrid ? "col-span-full" : ""}`} {...(item.labelShown ? { "aria-labelledby": labelId } : { "aria-label": item.label })}>
@@ -348,9 +349,9 @@ function MenuGroup({ item, look, columns, framed, hasLeadingIcon, onClose, onAft
   );
 }
 
-function MenuButton({ item, look, showIconSlot, onClose, onAfterKeepOpen, submenu, register }: { item: Focusable; look: StyledLook | undefined; showIconSlot: boolean; onClose: Props["onClose"]; onAfterKeepOpen(el: HTMLButtonElement): void; submenu: ReturnType<typeof useSubmenu>; register(el: HTMLButtonElement | null): void }) {
+function MenuButton({ item, drop, showIconSlot, onClose, onAfterKeepOpen, submenu, register }: { item: Focusable; drop: boolean; showIconSlot: boolean; onClose: Props["onClose"]; onAfterKeepOpen(el: HTMLButtonElement): void; submenu: ReturnType<typeof useSubmenu>; register(el: HTMLButtonElement | null): void }) {
   const checkable = item.kind !== "action";
-  const glyph = look ? item.glyph : undefined;
+  const glyph = drop ? item.glyph : undefined;
   const checked = checkable && item.checked;
   const labelId = useId();
   const reasonId = useId();
@@ -368,6 +369,7 @@ function MenuButton({ item, look, showIconSlot, onClose, onAfterKeepOpen, submen
       data-submenu={hasSubmenu ? item.label : undefined}
       aria-haspopup={hasSubmenu ? "menu" : undefined}
       aria-expanded={hasSubmenu ? submenu.openLabel === item.label : undefined}
+      data-menu-mark={item.kind === "action" ? item.mark : undefined}
       data-danger={item.kind === "action" && item.danger ? "" : undefined}
       aria-checked={checkable ? item.checked : undefined}
       aria-labelledby={reason ? labelId : undefined}
@@ -393,7 +395,7 @@ function MenuButton({ item, look, showIconSlot, onClose, onAfterKeepOpen, submen
         <span data-menu-icon="" className="grid w-4 place-items-center">{glyph ? <MenuGlyph name={glyph} /> : item.kind === "action" ? item.icon : item.checked && <CheckIcon />}</span>
       )}
       {item.kind !== "action" && item.icon}
-      <span data-menu-body="" data-label={look && item.label} className="flex min-w-0 flex-col py-0.5">
+      <span data-menu-body="" className="flex min-w-0 flex-col py-0.5">
         <span id={labelId} data-menu-label="" className="truncate group-disabled:text-text-3">{item.label}</span>
         {reason && <span id={reasonId} className="ui-menu-reason">{reason}</span>}
       </span>

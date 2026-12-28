@@ -6,6 +6,7 @@ import { formatDecimal } from "../../lib/format";
 import { BUSY_WINDOW_PER_SECOND, countRecent } from "../../lib/motion";
 import { useLayoutStore } from "../../stores/layout";
 import { useSymbolRegularClosed } from "../../stores/marketClosed";
+import { usePeeked } from "../../stores/settingsPeek";
 import { useTradeSoundWatch } from "../../stores/tradeSound";
 import { useTradeHighlightThreshold, useTradesMinWon, useUiStore, useVenue } from "../../stores/ui";
 import { REPLAY_REASON, resolveReplayPreviousClose } from "../book-replay/replay";
@@ -34,7 +35,7 @@ import { FigureButton, TextButton, WindowSummary, WindowToolbar } from "../ui/Wi
 import { TradeRow } from "./TradeRow";
 import { TradesSettingsPopover } from "./TradesSettingsPopover";
 import type { MinAmountFocusRequest } from "./MinAmountField";
-import { cumulativeDayVolume, formatSecond, LOAD_AHEAD_ROWS, pendingTradeCount, syncDayVolumeAnchor, type DayVolumeAnchor, type TapeEntry } from "../../feed/tradeTape";
+import { amountWon, cumulativeDayVolume, formatSecond, LOAD_AHEAD_ROWS, pendingTradeCount, syncDayVolumeAnchor, type DayVolumeAnchor, type TapeEntry } from "../../feed/tradeTape";
 import { prependStrengths, type StrengthPoint } from "../../feed/strengthTrend";
 import { useDayStrength } from "./useDayStrength";
 import { useTradeTape } from "./useTradeTape";
@@ -78,6 +79,7 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
   const isLive = cursor.kind === "live";
   useTradeSoundWatch(code, windowVisible && isLive);
   const minWon = useTradesMinWon();
+  const aimedMinWon = usePeeked("tradesMinWon", minWon);
   const setMinWon = useUiStore((s) => s.setTradesMinWon);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [filterFocus, setFilterFocus] = useState<MinAmountFocusRequest | null>(null);
@@ -304,7 +306,7 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
                         끊김 {formatSecond(entry.fromSecond)} → 이어짐 {formatSecond(entry.toSecond)}
                       </div>
                     ) : (
-                      <TradeRow key={entry.key} row={entry} previousClose={shownPreviousClose} thresholdWon={highlightThreshold} />
+                      <TradeRow key={entry.key} row={entry} previousClose={shownPreviousClose} thresholdWon={highlightThreshold} leaving={amountWon(entry) < aimedMinWon} />
                     ),
                   )}
                 </div>

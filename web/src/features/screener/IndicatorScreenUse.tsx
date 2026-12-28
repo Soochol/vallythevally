@@ -10,10 +10,9 @@ import { dismissFollowNote, useIndicatorFollow } from "../../stores/indicatorFol
 import { useLayoutStore } from "../../stores/layout";
 import { customConfigsOf } from "../indicator-dialog/customConfig";
 import { Select } from "../menu/Select";
-import { becomesCondition } from "./codeCondition";
+import { becomesCondition, NEEDS_BOOLEAN } from "./codeCondition";
 import { indicatorFollowFor, screenHubFor } from "./useScreenEditing";
 
-export const NEEDS_BOOLEAN = "맞다·아니다 변수가 있어야 조건이 됩니다. 예: 신호 = close > open";
 export const KEEPS_LAST_CODE = "고치기 전 코드로 찾는 중입니다";
 
 export function sharedNote(charts: number, conditions: number): string | null {

@@ -41,7 +41,7 @@ export function NumberRow({ cellId, indicatorId, fieldKey, label, unit, value, t
   const [sliding, setSliding] = useState(false);
   const previewed = useIndicatorPreview((s) => {
     const current = s.current;
-    return current?.cellId === cellId && current.preview.kind === "edit" && current.preview.id === indicatorId ? numberIn(current.preview.spec, fieldKey) : null;
+    return current?.cellId === cellId && current.preview.id === indicatorId ? numberIn(current.preview.spec, fieldKey) : null;
   });
 
   useEffect(() => {

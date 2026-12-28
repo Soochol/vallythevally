@@ -458,7 +458,7 @@ test("우클릭 메뉴로 보던 종목이 아닌 종목을 빼면 차트는 그
   await showsSymbol(page, "삼성전자");
 
   await main(page, "005935").click({ button: "right" });
-  await page.getByRole("menu", { name: "삼성전자우 행 동작" }).getByRole("menuitem", { name: /^관심종목에서 빼기/ }).click();
+  await page.getByRole("menu", { name: "삼성전자우 행 동작" }).getByRole("menuitem", { name: /^빼기/ }).click();
   await expect.poll(() => codes(page)).toEqual(["005930", "086520", "000660"]);
   await showsSymbol(page, "삼성전자");
   await expect(main(page, "000660")).toBeFocused();

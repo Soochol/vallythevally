@@ -678,7 +678,7 @@ test("표시 설정의 구분선과 큰 체결 강조를 끄면 모든 줄 사�
   await page.getByTestId("tape-settings-btn").click();
   const settings = page.getByTestId("tape-settings-popover");
   await settings.getByRole("switch", { name: "구분선" }).click();
-  await settings.getByRole("switch", { name: "큰 체결 강조" }).click();
+  await settings.getByRole("group", { name: "큰 체결 강조" }).getByRole("button", { name: "끔" }).click();
   await expect(card.locator(".tm-trade[data-hl]")).toHaveCount(0);
   await expect(card.locator(".tm-trade")).toHaveCount(1);
   expect(await linedRows()).toBe(0);
@@ -722,17 +722,15 @@ test("배열·표시 설정·칸 거래소 popover는 공용 틀을 쓰고 표�
 
   await page.getByTestId("tape-settings-btn").click();
   const settings = page.getByTestId("tape-settings-popover");
-  await expect(settings.locator(".pop-frame-title")).toHaveText("표시 설정");
   await expect(settings.getByRole("checkbox")).toHaveCount(0);
-  await expect(settings.getByRole("switch")).toHaveCount(7);
-  const previewTotals = settings.locator(".tm-prev-total");
-  await expect(previewTotals).toHaveText("매도503,493매수642,943");
+  await expect(settings.getByRole("switch")).toHaveCount(6);
+  const shownTotals = cellAt(page, 0).getByTestId("tape-totals-0");
+  await expect(shownTotals).toBeVisible();
   const totals = settings.getByRole("switch", { name: "총잔량", exact: true });
   await totals.click();
-  await expect(previewTotals).toHaveCount(0);
-  await expect(cellAt(page, 0).getByTestId("tape-totals-0")).toHaveCount(0);
+  await expect(shownTotals).toHaveCount(0);
   await totals.click();
-  await expect(previewTotals).toBeVisible();
+  await expect(shownTotals).toBeVisible();
   const bars = settings.getByRole("switch", { name: "잔량 막대" });
   await expect(bars).toHaveAttribute("aria-checked", "true");
   await bars.click();

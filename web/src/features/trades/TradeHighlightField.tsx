@@ -1,93 +1,48 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import "./trades.css";
+import { useSyncExternalStore } from "react";
 import { isSharedAudioRunning, subscribeAudioRunning } from "../../lib/sound/tonePlayer";
+import { endSettingPeek, peekSetting } from "../../stores/settingsPeek";
 import { previewTradeSound, primeTradeSound } from "../../stores/tradeSound";
 import { useLastCustomHighlightWon, useTradeHighlight, useUiStore } from "../../stores/ui";
-import { Segmented, type SegmentOption } from "../market-window/parts";
-import { PopGroup, PopSwitchRow, PopToggle } from "../overlay/PopoverFrame";
-import { Switch } from "../ui/Switch";
+import { PopToggle } from "../overlay/PopoverFrame";
+import { DropChoice, DropPills, DropRow } from "../overlay/SettingsDrop";
+import type { SegmentedOption } from "../ui/Segmented";
 import { TextButton } from "../ui/WindowRows";
-import {
-  formatThresholdWon,
-  HIGHLIGHT_PRESETS,
-  presetOf,
-  type HighlightPresetKey,
-  type TradeHighlight,
-} from "../../layout/windows/tradeHighlight";
-import { WonThresholdInput } from "./WonThresholdInput";
+import { HIGHLIGHT_PRESETS, presetOf, type HighlightPresetKey, type TradeHighlight } from "../../layout/windows/tradeHighlight";
+import { wonCustomValue } from "./wonCustomValue";
 
-type PresetChoice = HighlightPresetKey | "custom";
+type HighlightChoice = "off" | HighlightPresetKey;
 
 const TRADE_HIGHLIGHT_LABEL = "큰 체결 강조";
 const TRADE_SOUND_LABEL = "큰 체결 소리";
 
-const PRESET_OPTIONS: readonly SegmentOption<PresetChoice>[] = [
+const HIGHLIGHT_OPTIONS: readonly SegmentedOption<HighlightChoice>[] = [
+  { value: "off", label: "끔" },
   ...HIGHLIGHT_PRESETS.map((preset) => ({
-    value: preset.key as PresetChoice,
+    value: preset.key,
     label: preset.shortLabel,
     title: `${preset.label} (${preset.shortLabel} 원)`,
   })),
-  { value: "custom", label: "직접" },
 ];
-
-const ALL_PRESET_CHOICES: readonly PresetChoice[] = PRESET_OPTIONS.map((option) => option.value);
-
-const PREVIEW_ROWS = [
-  { time: "10:00:04", price: 70_100, qty: 300, qtyText: "300", side: "buy" as const },
-  { time: "10:00:03", price: 70_000, qty: 100, qtyText: "100", side: "none" as const },
-  { time: "10:00:02", price: 70_100, qty: 2_200, qtyText: "2,200", side: "buy" as const },
-  { time: "10:00:01", price: 70_000, qty: 500, qtyText: "500", side: "sell" as const },
-] as const;
-
-export function TradeSettingsPreview({ minWon, highlight }: { readonly minWon: number; readonly highlight: TradeHighlight }) {
-  const rows = PREVIEW_ROWS.map((row) => {
-    const won = row.price * row.qty;
-    const filtered = minWon > 0 && won < minWon;
-    const highlighted = !filtered && highlight.enabled && won >= highlight.thresholdWon;
-    return { ...row, filtered, highlighted };
-  });
-  return (
-    <div className="win-card ts-prev" aria-hidden="true">
-      {rows.map((row) => (
-        <div
-          key={row.time}
-          className={row.filtered ? "ts-prev-r is-off" : "ts-prev-r"}
-          data-hl={row.highlighted ? "" : undefined}
-          data-side={row.highlighted ? row.side : undefined}
-        >
-          <span>{row.time}</span>
-          <span>{row.price.toLocaleString("ko-KR")}</span>
-          <span className="ts-prev-qty" data-dir={row.side === "buy" ? "up" : row.side === "sell" ? "down" : undefined}>{row.qtyText}</span>
-        </div>
-      ))}
-    </div>
-  );
-}
 
 export function TradeSoundPreviewButton() {
   const { enabled } = useTradeHighlight();
   return <TextButton disabled={!enabled} onClick={() => previewTradeSound()}>미리 듣기</TextButton>;
 }
 
-function useTradeSoundSwitch() {
+export function TradeSoundToggle() {
   const highlight = useTradeHighlight();
   const setHighlight = useUiStore((s) => s.setTradeHighlight);
-  return {
-    checked: highlight.sound,
-    disabled: !highlight.enabled,
-    onChange: (sound: boolean) => {
-      if (sound) primeTradeSound();
-      setHighlight({ ...highlight, sound });
-    },
-  };
-}
-
-export function TradeSoundToggle() {
-  return <PopToggle label={TRADE_SOUND_LABEL} {...useTradeSoundSwitch()} />;
-}
-
-function TradeSoundRow() {
-  return <PopSwitchRow label={TRADE_SOUND_LABEL} beforeSwitch={<TradeSoundPreviewButton />} {...useTradeSoundSwitch()} />;
+  return (
+    <PopToggle
+      label={TRADE_SOUND_LABEL}
+      checked={highlight.sound}
+      disabled={!highlight.enabled}
+      onChange={(sound) => {
+        if (sound) primeTradeSound();
+        setHighlight({ ...highlight, sound });
+      }}
+    />
+  );
 }
 
 export function TradeSoundNotice() {
@@ -101,85 +56,44 @@ export function TradeSoundNotice() {
   );
 }
 
-interface Props {
-  readonly resetEpoch?: number;
-  readonly sound?: boolean;
+export function TradeSoundRow() {
+  return (
+    <DropRow label="소리" name="소리" note={<TradeSoundNotice />}>
+      <DropPills>
+        <TradeSoundToggle />
+        <TradeSoundPreviewButton />
+      </DropPills>
+    </DropRow>
+  );
 }
 
-export function TradeHighlightField({ resetEpoch = 0, sound = true }: Props) {
+export function TradeHighlightField() {
   const highlight = useTradeHighlight();
   const lastCustomWon = useLastCustomHighlightWon();
   const setHighlight = useUiStore((s) => s.setTradeHighlight);
-  const [customMode, setCustomMode] = useState(() => presetOf(highlight.thresholdWon) === "custom");
-  const inputRef = useRef<HTMLInputElement>(null);
-  const pendingFocus = useRef(false);
+  const { enabled, thresholdWon } = highlight;
+  const preset = presetOf(thresholdWon);
 
-  useEffect(() => {
-    if (resetEpoch > 0) setCustomMode(false);
-  }, [resetEpoch]);
-
-  useLayoutEffect(() => {
-    if (!pendingFocus.current) return;
-    pendingFocus.current = false;
-    inputRef.current?.focus();
-    inputRef.current?.select();
-  });
-
-  const currentPreset: PresetChoice = customMode ? "custom" : presetOf(highlight.thresholdWon);
-
-  const applyPreset = (choice: PresetChoice) => {
-    if (choice === "custom") {
-      setCustomMode(true);
-      if (lastCustomWon !== null && lastCustomWon !== highlight.thresholdWon) {
-        setHighlight({ ...highlight, thresholdWon: lastCustomWon });
-      }
-      pendingFocus.current = true;
-      return;
-    }
-    const preset = HIGHLIGHT_PRESETS.find((item) => item.key === choice);
-    if (!preset) return;
-    setCustomMode(false);
-    setHighlight({ ...highlight, thresholdWon: preset.thresholdWon });
+  const chosen = (choice: HighlightChoice): TradeHighlight => {
+    if (choice === "off") return { ...highlight, enabled: false };
+    return { ...highlight, enabled: true, thresholdWon: HIGHLIGHT_PRESETS.find((item) => item.key === choice)?.thresholdWon ?? thresholdWon };
   };
 
   return (
-    <PopGroup
-      label={TRADE_HIGHLIGHT_LABEL}
-      data-testid="trade-highlight-field"
-      aside={(
-        <>
-          {highlight.enabled && (
-            <span className="hl-preview-chip" data-hl="" data-side="buy" aria-hidden="true">{formatThresholdWon(highlight.thresholdWon)}↑</span>
-          )}
-          <Switch size="sm" ariaLabel={TRADE_HIGHLIGHT_LABEL} checked={highlight.enabled} onChange={(enabled) => setHighlight({ ...highlight, enabled })} />
-        </>
-      )}
-    >
-      <Segmented<PresetChoice>
-        label="체결 하이라이트 프리셋"
-        className="pop-seg-full"
-        options={PRESET_OPTIONS}
-        value={currentPreset}
-        disabled={highlight.enabled ? undefined : ALL_PRESET_CHOICES}
-        onChange={applyPreset}
+    <DropRow label="강조" data-testid="trade-highlight-field">
+      <DropChoice<HighlightChoice>
+        label={TRADE_HIGHLIGHT_LABEL}
+        options={HIGHLIGHT_OPTIONS}
+        value={!enabled ? "off" : preset === "custom" ? null : preset}
+        custom={wonCustomValue({
+          label: "기준 금액",
+          chosenWon: enabled && preset === "custom" ? thresholdWon : null,
+          initialWon: lastCustomWon ?? thresholdWon,
+          onCommit: (won) => setHighlight({ ...highlight, enabled: true, thresholdWon: won }),
+        })}
+        onPeek={(next) => (next === null ? endSettingPeek() : peekSetting("tradeHighlight", () => chosen(next)))}
+        onChange={(next) => setHighlight(chosen(next))}
       />
-      {currentPreset === "custom" && (
-        <div className="pop-row-extra">
-          <WonThresholdInput
-            value={highlight.thresholdWon}
-            label="기준 금액"
-            disabled={!highlight.enabled}
-            inputRef={inputRef}
-            onCommit={(thresholdWon) => setHighlight({ ...highlight, thresholdWon })}
-          />
-        </div>
-      )}
-      {sound && (
-        <>
-          <TradeSoundRow />
-          <TradeSoundNotice />
-        </>
-      )}
-    </PopGroup>
+    </DropRow>
   );
 }

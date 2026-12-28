@@ -11,7 +11,7 @@ use crate::ast::CompareOp;
 use crate::builtins::Builtin;
 use crate::calendar::ChartBase;
 use crate::diagnostic::{Diagnostics, Pos, Span};
-use crate::exec::{Bars, Column, ExecError, Evaluation};
+use crate::exec::{Bars, Column, ExecError, Evaluation, MarketColumns};
 use crate::fold;
 use crate::graph::{ExprId, Feed, Graph, Node, ParamId, Ty};
 use crate::lexer::{self, TokenKind};
@@ -165,7 +165,7 @@ impl JudgeError {
 }
 
 fn evaluated<'a>(graph: &'a Graph, params: &'a [Param], plan: &'a Plan, chosen: &[(ParamId, f64)]) -> Result<Evaluation<'a, 'static>, ExecError> {
-    let empty = Bars::new(&[], &[], &[], &[], &[], &[])?;
+    let empty = Bars::new(&[], &[], &[], &[], &[], &[])?.with_market(MarketColumns { kospi: &[], kosdaq: &[], market_cap: &[], program_net: &[], whale_net: &[], vi_count: &[] })?;
     let mut evaluation = Evaluation::new(graph, params, plan, empty);
     for &(id, value) in chosen {
         evaluation.set_param(id, value)?;
@@ -199,7 +199,7 @@ impl Indicator {
         let mut other_symbol = false;
         for index in 0..self.graph.len() {
             match self.graph.node(self.graph.id_at(index)) {
-                Node::Series(field) if field.is_market() => {
+                Node::Series(field) if field.is_market() && !field.is_collected() => {
                     materials.insert(field.name());
                 }
                 Node::SeriesIn(_, Feed::Symbol(_)) | Node::Read(Feed::Symbol(_), _) => other_symbol = true,
@@ -208,14 +208,28 @@ impl Indicator {
             }
         }
         if let Some(last) = materials.last() {
-            let names = materials.iter().map(|name| format!("`{name}`")).collect::<Vec<_>>().join("·");
-            return Some(format!("{names}{} 쓰는 지표로는 종목을 찾을 수 없습니다. 가격·거래량·거래대금만 쓰는 지표를 고르세요.", particle(last, "을", "를")));
+            return Some(format!("{}{} 쓰는 지표로는 종목을 찾을 수 없습니다. 가격·거래량·거래대금·프로그램·고래·VI만 쓰는 지표를 고르세요.", quoted_names(&materials), particle(last, "을", "를")));
         }
         if other_symbol {
-            return Some("`symbol`을 쓰는 지표로는 종목을 찾을 수 없습니다. 찾는 종목의 가격·거래량·거래대금만 쓰는 지표를 고르세요.".to_string());
+            return Some("`symbol`을 쓰는 지표로는 종목을 찾을 수 없습니다. 찾는 종목의 가격·거래량·거래대금·프로그램·고래·VI만 쓰는 지표를 고르세요.".to_string());
         }
         other_period.then(|| "`tf`를 쓰는 지표로는 종목을 찾을 수 없습니다. 봉 주기는 조건에서 고르세요.".to_string())
     }
+
+    pub fn day_only(&self) -> Option<String> {
+        let collected: BTreeSet<&str> = (0..self.graph.len())
+            .filter_map(|index| match self.graph.node(self.graph.id_at(index)) {
+                Node::Series(field) if field.is_collected() => Some(field.name()),
+                _ => None,
+            })
+            .collect();
+        let last = collected.last()?;
+        Some(format!("{}{} 쓰는 지표로는 일봉에서만 종목을 찾을 수 있습니다. 봉 주기를 일봉으로 고르세요.", quoted_names(&collected), particle(last, "을", "를")))
+    }
+}
+
+fn quoted_names(names: &BTreeSet<&str>) -> String {
+    names.iter().map(|name| format!("`{name}`")).collect::<Vec<_>>().join("·")
 }
 
 const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
@@ -497,6 +511,20 @@ impl Judge {
 
     pub fn needed_bars(&self) -> u64 {
         self.needed
+    }
+
+    pub fn reads_collected(&self) -> bool {
+        reachable(&self.indicator.graph, [self.root]).into_iter().any(|id| matches!(self.indicator.graph.node(id), Node::Series(field) if field.is_collected()))
+    }
+
+    pub fn judged_on_market_days(&self) -> bool {
+        let graph = &self.indicator.graph;
+        self.reads_collected()
+            && reachable(graph, [self.root]).into_iter().all(|id| match graph.node(id) {
+                Node::Series(field) => field.is_collected(),
+                Node::Call(builtin, _) => !builtin.reads_bars(),
+                _ => true,
+            })
     }
 
     fn lengths(&self) -> Vec<Length> {

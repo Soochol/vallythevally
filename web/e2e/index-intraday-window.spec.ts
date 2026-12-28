@@ -294,10 +294,10 @@ test("시리즈 선 색과 굵기를 바꾸면 SVG에 즉시 반영되고 새로
   const dialog = await openSettings(page);
 
   await dialog.getByRole("button", { name: "코스피 색·굵기" }).click();
-  const stylePanel = dialog.locator('[data-series-style-panel="kospi"]');
+  const stylePanel = page.getByRole("dialog", { name: "코스피 색·굵기" });
   await expect(stylePanel).toBeVisible();
 
-  await stylePanel.getByRole("radiogroup", { name: "코스피 선 굵기" }).getByRole("radio", { name: "4px" }).click();
+  await stylePanel.getByRole("group", { name: "코스피 선 굵기" }).getByRole("button", { name: "4px" }).click();
   const themeGroup = stylePanel.getByRole("group", { name: "테마 색" });
   await expect(stylePanel.getByRole("group", { name: "색상표" }).getByRole("button")).toHaveCount(40);
   await expect(themeGroup.getByRole("button")).toHaveCount(8);
@@ -311,15 +311,19 @@ test("시리즈 선 색과 굵기를 바꾸면 SVG에 즉시 반영되고 새로
   await expect(kospiLine).toHaveAttribute("stroke-width", "4");
 
   await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
   await page.keyboard.press("Control+s");
   await pollSaved(() => savedIndexWindow(scenario)?.view?.styles?.kospi).toEqual({ color: "ind-24", width: 4 });
 
   const nextDialog = await openSettings(page);
   await nextDialog.getByRole("button", { name: "코스닥 색·굵기" }).click();
-  const kosdaqPanel = nextDialog.locator('[data-series-style-panel="kosdaq"]');
+  const kosdaqPanel = page.getByRole("dialog", { name: "코스닥 색·굵기" });
   await kosdaqPanel.getByRole("group", { name: "색상표" }).getByRole("button").nth(20).click();
   await expect(win(page).locator('[data-series-line="kosdaq"]')).toHaveAttribute("data-series-color", "pal-red-soft");
   await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(nextDialog).toHaveCount(0);
   await page.keyboard.press("Control+s");
   await pollSaved(() => savedIndexWindow(scenario)?.view?.styles?.kosdaq?.color).toBe("pal-red-soft");
 
@@ -483,7 +487,6 @@ test("설정 단추는 창 제목 줄 오른쪽 끝에 있고 창 안에 설정�
   await expect(win(page).locator(".idx-settings-btn")).toHaveCount(0);
 
   const dialog = await openSettings(page);
-  await expect(dialog.locator(".pop-frame-title")).toHaveText("지수 당일 설정");
   await expect(dialog.getByRole("switch")).toHaveCount(3);
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);

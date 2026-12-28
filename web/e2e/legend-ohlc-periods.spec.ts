@@ -112,6 +112,7 @@ test("일봉에서 켠 봉 값 옆 등락률이 분봉과 주봉 전환 후에�
   await popover.getByRole("switch", { name: /^봉 값 옆 등락률/ }).click();
   await popover.press("Escape");
   await expect(popover).toBeHidden();
+  await page.mouse.move(0, 0);
   await expectOhlcMatches(page, dailyBars.at(-1)!, dailyBars.at(-2)!);
 
   for (const [label, bars] of [["3분", min3Bars], ["5분", min5Bars], ["주", weeklyBars]] as const) {

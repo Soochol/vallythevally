@@ -53,25 +53,6 @@
 .tr-empty { display:flex; flex-direction:column; align-items:center; gap:var(--s2); margin:0; padding:var(--s5) var(--win-pad-x); color:var(--text-3); font-size:var(--fs-row-sub); text-align:center; }
 .tr-empty p { margin:0; }
 
-.ts-reset { margin-left:auto; }
-.ts-in-wrap { display:flex; flex-direction:column; gap:var(--s1); }
-.ts-in { display:flex; flex-wrap:wrap; align-items:center; gap:var(--s1); }
-.ts-in input { width:96px; min-width:0; max-width:100%; height:var(--ctl-s); padding:0 var(--s2); border:1px solid var(--line-strong); border-radius:var(--r-s); background:var(--bg); color:var(--text); font-size:var(--ctrl-fs-s); font-variant-numeric:tabular-nums; text-align:right; }
-.ts-in input:focus { outline:none; border-color:var(--accent); }
-.ts-in input[aria-invalid="true"] { border-color:var(--danger); }
-.ts-in input:disabled { color:var(--text-off); border-color:var(--line); }
-.ts-in-unit { color:var(--text-3); font-size:var(--ctrl-fs-sub); white-space:nowrap; }
-.ts-help { margin:0; color:var(--text-3); font-size:var(--ctrl-fs-sub); line-height:1.35; }
-.ts-help.is-bad { color:var(--danger); }
-.ts-prev { display:flex; flex-direction:column; gap:var(--s0); margin-bottom:var(--s3); padding:var(--s1); }
-.ts-prev-r { display:grid; grid-template-columns:1fr 1fr 1fr; align-items:center; height:var(--ctl-s); padding:0 var(--s2); border-radius:var(--r-s); color:var(--text); font-size:var(--fs-s); font-variant-numeric:tabular-nums; }
-.ts-prev-r > span:first-child { color:var(--text-2); }
-.ts-prev-r > span:nth-child(n+2) { text-align:right; }
-.ts-prev-r [data-dir=up] { color:var(--up); }
-.ts-prev-r [data-dir=down] { color:var(--down); }
-.ts-prev-r.is-off, .ts-prev-r.is-off [data-dir] { color:var(--text-off); }
-.ts-prev-r.is-off { text-decoration:line-through; }
-.ts-prev-r[data-hl] .ts-prev-qty { font-weight:600; }
 
 .tr-row[data-fresh][data-side=buy] { animation:flash-row-up var(--flash-row) ease-out; }
 .tr-row[data-fresh][data-side=sell] { animation:flash-row-down var(--flash-row) ease-out; }

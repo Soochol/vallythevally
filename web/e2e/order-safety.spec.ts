@@ -2,7 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import type { TradingExecution } from "../src/api/generated/TradingExecution";
 import type { TradingHolding } from "../src/api/generated/TradingHolding";
 import { INNER_EDGE_TOLERANCE_PX } from "../src/features/order/nearestCell";
-import { type Scenario, expect, fixedWait, pollSaved, SEARCH_BUTTON_TITLE } from "./harness";
+import { type Scenario, expect, expectMenuOpened, fixedWait, pollSaved, SEARCH_BUTTON_TITLE } from "./harness";
 import { type Api, accountData, BASE, cellAt, center, chipAt, CODE, commandOf, confirmOrdersOn, dragChip, holdOrderIntent, holdOrderWrite, intentIds, openOrder, openOrderWindow, ordersOn, otherAccount, SECOND_ACCOUNT, status, test, tradingApi, win, writesTo } from "./order-window";
 
 const THREE = () => [openOrder("0000001", "buy", 70_000, 5), openOrder("0000002", "buy", 69_900, 3), openOrder("0000003", "sell", 70_100, 4)];
@@ -21,12 +21,13 @@ test("주문 한 건의 칩 메뉴 취소는 한 번에 나간다", async ({ pag
   expect(writesTo(api, "cancel")[0]!.body).toMatchObject({ orderNo: "0000001" });
 });
 
-test("한 건이든 두 건이든 이 가격 모두 취소는 한 번에 나간다", async ({ page, scenario }) => {
+test("한 건의 취소도 두 건의 이 가격 모두 취소도 한 번에 나간다", async ({ page, scenario }) => {
   ordersOn(scenario);
   const api = tradingApi(scenario, [openOrder("0000001", "buy", 70_000, 5), openOrder("0000002", "buy", 70_000, 7), openOrder("0000003", "sell", 70_100, 4)]);
   await openOrderWindow(page, scenario);
   await chipAt(page, "sell", 70_100).click({ button: "right" });
-  await page.getByRole("menuitem", { name: "이 가격 모두 취소" }).click();
+  await expect(page.getByRole("menuitem")).toHaveCount(1);
+  await page.getByRole("menuitem", { name: "4 취소" }).click();
   await pollSaved(() => writesTo(api, "cancel")).toHaveLength(1);
   expect(writesTo(api, "cancel")[0]!.body).toMatchObject({ side: "sell", price: 70_100 });
   await chipAt(page, "buy", 70_000).click({ button: "right" });
@@ -247,24 +248,6 @@ test("이 가격 모두 취소를 주문 칸 위에서 빠르게 두 번 눌러�
   await expect(status(page)).toContainText("취소 접수");
 });
 
-test("빈 곳 우클릭의 전체 모두 취소를 주문 칸 위에서 빠르게 두 번 눌러도 취소만 한 번 나가고 신규 주문은 나가지 않는다", async ({ page, scenario }) => {
-  ordersOn(scenario);
-  const api = tradingApi(scenario, THREE());
-  await openOrderWindow(page, scenario);
-  await cellAt(page, "sell", 70_300).click({ button: "right" });
-  const menu = page.getByRole("menu", { name: "주문 취소" });
-  const item = menu.getByRole("menuitem", { name: "전체 모두 취소" });
-  const { position } = await overlapPointInOrderCell(page, item);
-  const seenBefore = openOrderSeen(api);
-  await item.dblclick({ position });
-  await pollSaved(() => writesTo(api, "cancel")).toHaveLength(3);
-  await pollSaved(() => openOrderSeen(api)).toBeGreaterThan(seenBefore);
-  await expect(menu).toHaveCount(0);
-  await expect(page.getByTestId("order-queue")).toHaveCount(0);
-  expect(writesTo(api, "place")).toHaveLength(0);
-  await expect(status(page)).toContainText("취소 접수");
-});
-
 test("주문 한 건의 칩 메뉴 취소를 주문 칸 위에서 빠르게 두 번 눌러도 신규 주문은 나가지 않는다", async ({ page, scenario }) => {
   ordersOn(scenario);
   const api = tradingApi(scenario, [openOrder("0000001", "buy", 70_000, 5)]);
@@ -290,6 +273,7 @@ test("이 가격 모두 취소를 주문 칸 위에서 빠르게 네 번 눌러�
   await chipAt(page, "buy", 70_000).click({ button: "right" });
   const menu = page.getByRole("menu", { name: "주문 목록" });
   const item = menu.getByRole("menuitem", { name: "이 가격 모두 취소" });
+  await expectMenuOpened(menu);
   const { pageX, pageY } = await overlapPointInOrderCell(page, item);
   const seenBefore = openOrderSeen(api);
   await page.mouse.move(pageX, pageY);

@@ -3,7 +3,7 @@ import type { Page } from "@playwright/test";
 import type { Layout } from "../src/api/generated/Layout";
 import { parseChartSettings } from "../src/chart/settings";
 import { installFrameProbe } from "./frame-probe";
-import { cell, DEFAULT_LAYOUT_ID, expect, firstChart, pickChartPeriod, pollSaved, test, withFirstChart, type Scenario } from "./harness";
+import { cell, DEFAULT_LAYOUT_ID, expect, expectMenuOpened, firstChart, pickChartPeriod, pollSaved, test, withFirstChart, type Scenario } from "./harness";
 import { closeGear, detailRegion, legendCard, openAdd, openGearDetail, openSettingsFromLegend, rightPanel } from "./indicator-ui";
 import { openSystemSettings } from "./system-menu";
 import { layoutTrigger, addWindow } from "./workspace-overview";
@@ -45,19 +45,22 @@ async function saveLayout(page: Page) {
   await page.keyboard.press("Control+s");
 }
 
-test("창은 가운데에 열리고 머리를 끌어 옮기되 화면 밖으로 나가지 않으며 바깥을 누르면 닫힌다", async ({ page, scenario }) => {
+test("두 탭은 같은 자리와 크기를 쓰고 머리를 끌어 옮기되 화면 밖으로 나가지 않으며 바깥을 누르면 닫힌다", async ({ page, scenario }) => {
   seed(scenario, [MA20]);
   await open(page);
   await headerToggle(page).click();
   const dialog = addDialog(page);
   await expect(dialog).toBeVisible();
   await expect(addInput(page)).toBeFocused();
+  await expectMenuOpened(dialog);
   const viewport = page.viewportSize()!;
   const start = (await dialog.boundingBox())!;
-  expect(start.width).toBe(600);
+  expect(start.width).toBe(412);
   expect(start.height).toBe(560);
-  expect(Math.abs(start.x + start.width / 2 - viewport.width / 2)).toBeLessThanOrEqual(1);
-  expect(Math.abs(start.y + start.height / 2 - viewport.height / 2)).toBeLessThanOrEqual(1);
+  const settingsTab = dialog.getByRole("tab", { name: "차트 설정", exact: true });
+  await settingsTab.click();
+  await expect(settingsTab).toHaveAttribute("aria-selected", "true");
+  expect(await dialog.boundingBox()).toEqual(start);
 
   const head = dialog.locator(".ind-win-head");
   const grip = (await head.boundingBox())!;
@@ -69,6 +72,9 @@ test("창은 가운데에 열리고 머리를 끌어 옮기되 화면 밖으로 
   const moved = (await dialog.boundingBox())!;
   expect(moved.x).toBeCloseTo(start.x + 120, 0);
   expect(moved.y).toBeCloseTo(start.y + 60, 0);
+  await dialog.getByRole("tab", { name: /^지표/ }).click();
+  await expect(addInput(page)).toBeVisible();
+  expect(await dialog.boundingBox()).toEqual(moved);
 
   await page.mouse.move(from.x + 120, from.y + 60);
   await page.mouse.down();
@@ -101,6 +107,8 @@ test("방향키로 탭을 옮기고 Esc로 닫으면 연 단추로 초점이 돌
   await expect(addDialog(page)).toBeHidden();
   await expect(headerToggle(page)).toBeFocused();
 });
+
+const twoFrames = (page: Page) => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
 
 test("줄을 누르면 창을 연 채 바로 넣고, 알림의 되돌리기는 방금 넣은 것만 지운다", async ({ page, scenario }) => {
   seed(scenario, [MA20]);
@@ -167,7 +175,7 @@ test("숫자 설정이 없는 지표는 다시 눌러도 늘리지 않고 범례
   await pollSaved(() => specs(scenario).map((spec) => spec.kind)).toEqual(["ma", "foreignFlow"]);
 });
 
-test("마우스나 방향키로 고른 지표는 뒤 차트에 미리 그리고, 벗어나거나 닫으면 사라지며 저장한 설정은 그대로다", async ({ page, scenario }) => {
+test("마우스나 방향키로 골라도 차트는 그대로이고 누를 때만 지표를 그린다", async ({ page, scenario }) => {
   seed(scenario, [MA20]);
   await page.addInitScript(installFrameProbe);
   await open(page);
@@ -177,16 +185,17 @@ test("마우스나 방향키로 고른 지표는 뒤 차트에 미리 그리고,
   await openAdd(page);
   await expect.poll(drawn).toBe(before);
   await kindOption(page, "볼린저 밴드").hover();
-  await expect.poll(drawn).toBeGreaterThan(before);
-  await addDialog(page).locator(".ind-win-head").hover();
-  await expect.poll(drawn).toBe(before);
+  await expect(kindOption(page, "볼린저 밴드")).toHaveAttribute("data-current", "true");
+  await twoFrames(page);
+  expect(await drawn()).toBe(before);
   await addInput(page).press("ArrowDown");
+  await expect(kindOption(page, "일목균형표")).toHaveAttribute("data-current", "true");
+  await twoFrames(page);
+  expect(await drawn()).toBe(before);
+  await kindOption(page, "볼린저 밴드").click();
   await expect.poll(drawn).toBeGreaterThan(before);
-  await addInput(page).press("Escape");
-  await expect(addDialog(page)).toBeHidden();
-  await expect.poll(drawn).toBe(before);
   await saveLayout(page);
-  await pollSaved(() => specs(scenario)).toEqual([{ kind: "ma", method: "sma", period: 20 }]);
+  await pollSaved(() => specs(scenario).map((spec) => spec.kind)).toEqual(["ma", "bollinger"]);
 });
 
 test("Esc는 범례 카드를 닫기만 하고 바꾼 값을 남기며, 바꾸기 전으로는 연 때의 값으로 돌린다", async ({ page, scenario }) => {
@@ -324,7 +333,7 @@ test("범례 카드의 자세히에는 패널 합치기와 나누기가 있고 �
   await pollSaved(() => settings(scenario).indicators.find((item) => item.id === "rsi")?.axis).toBe("left");
 });
 
-test("지표·설정 창·범례 카드·단축키·시스템 설정 창은 모두 --overlay 면을 쓴다", async ({ page, scenario }) => {
+test("지표·설정 창은 우클릭 메뉴와 같은 면을, 범례 카드·단축키·시스템 설정 창은 --overlay 면을 쓴다", async ({ page, scenario }) => {
   seed(scenario, [MA20]);
   await open(page);
   const bg = (locator: ReturnType<Page["locator"]>) => locator.evaluate((el) => getComputedStyle(el).backgroundColor);
@@ -338,15 +347,13 @@ test("지표·설정 창·범례 카드·단축키·시스템 설정 창은 모�
     return color;
   }, name);
   const overlay = await resolvedVar("--overlay");
-  const plainTrack = await resolvedVar("--hover");
 
   await headerToggle(page).click();
   const win = rightPanel(page);
   await expect(win).toBeVisible();
-  expect(await bg(win)).toBe(overlay);
+  expect(await bg(win)).toBe(await resolvedVar("--menu-drop-bg"));
   await win.getByRole("tab", { name: "차트 설정", exact: true }).click();
-  expect(await bg(win.locator(".cs-form"))).toBe("rgba(0, 0, 0, 0)");
-  expect(await bg(win.locator(".cs-compact-layout .pop-frame-foot"))).toBe(plainTrack);
+  expect(await bg(win.locator(".pop-frame-foot"))).toBe("rgba(0, 0, 0, 0)");
   await page.keyboard.press("Escape");
   await expect(win).toBeHidden();
 

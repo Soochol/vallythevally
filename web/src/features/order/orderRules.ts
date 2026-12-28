@@ -6,7 +6,7 @@ import { formatPrice } from "../../lib/format";
 import { SIDE_LABEL } from "../../lib/orderSide";
 import { cashMarginLimit, type CreditFundsState } from "../../orders/order/funds";
 import type { CashBasis } from "./spendableCash";
-import { stopWord } from "./priceReach";
+import { reachOf, requiredReach, stopWord } from "./priceReach";
 import { CREDIT_INELIGIBLE_TEXT, overLimitText } from "./orderCheck";
 import type { PendingState, PendingWrite } from "./pendingWrites";
 
@@ -208,7 +208,15 @@ export interface DragJudgement {
   readonly target: DragTarget;
   readonly escaped: boolean;
   readonly canModify: boolean;
+  readonly lastPrice?: number | null;
 }
+
+export const stopGroupOf = (source: DragSource): PriceGroup | null => (source.kind === "chip" && source.group.stop === true ? source.group : null);
+
+export const canRestAt = (source: DragSource, price: number, lastPrice: number | null): boolean => {
+  const stop = stopGroupOf(source);
+  return stop === null || lastPrice === null || reachOf(price, lastPrice) === requiredReach("stop_limit", stop.side);
+};
 
 export const dragSide = (source: DragSource): OrderSide =>
   source.kind === "chip" ? source.group.side : source.kind === "order" ? source.order.side : source.side;
@@ -234,7 +242,7 @@ export function planAmendAll(groups: ReadonlyMap<string, PriceGroup>, writes: re
   return orders.length > 0 ? { kind: "ready", orders } : { kind: "empty" };
 }
 
-export function judgeDrag({ source, target, escaped, canModify }: DragJudgement): DragOutcome {
+export function judgeDrag({ source, target, escaped, canModify, lastPrice = null }: DragJudgement): DragOutcome {
   if (escaped) return { kind: "abort" };
   if (target.kind === "outside") return { kind: "cancel" };
   if (source.kind === "total") {
@@ -243,13 +251,11 @@ export function judgeDrag({ source, target, escaped, canModify }: DragJudgement)
     return canModify ? { kind: "modify", price: target.price } : { kind: "unsupported" };
   }
   const { side, price } = source.kind === "chip" ? source.group : source.order;
-  if (target.kind === "cell" && target.side === side && target.price !== price) {
+  if (target.kind === "cell" && target.side === side && target.price !== price && canRestAt(source, target.price, lastPrice)) {
     return canModify ? { kind: "modify", price: target.price } : { kind: "unsupported" };
   }
   return { kind: "abort" };
 }
-
-export const previewText = (side: OrderSide, quantity: number): string => `${SIDE_LABEL[side]} ${quantity}`;
 
 export function typedQuantity(input: string): number {
   const typed = Number(input);

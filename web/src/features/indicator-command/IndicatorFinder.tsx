@@ -7,27 +7,27 @@ import { ensureCustomIndicators, useCustomIndicators, type LibraryEntry } from "
 import { requestCode } from "../code-panel/requestCode";
 import { useCell, useLayoutStore } from "../../stores/layout";
 import { type AddSection, runToastUndo, useSelectionStore, visibleToasts } from "../../stores/selection";
-import { useVisitorRealtimeClosed } from "../../stores/visitorGate";
 import { CloseIcon } from "../../ui/icons";
 import { applyPeriodSettingsToAllWithUndo } from "../chart-settings/applyAll";
 import { addButton } from "../indicator-dialog/compareForm";
 import { drawsNothing, isDrawable, nothingToDraw } from "../indicator-dialog/customConfig";
 import { useValidator } from "../indicator-dialog/IndicatorSettingsForm";
 import { PopSearchField } from "../overlay/PopoverFrame";
+import { useSlidingPlate } from "../overlay/slidingPlate";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { highlight, normalizeQuery } from "../search/highlight";
 import { applyPlan } from "./applyPlan";
-import { readsRealtimeBook } from "./execute";
 import { candidateSpec, categoryOf, FINDER_CATEGORIES, MINE_CATEGORY, numbersOf, planCustom, planKind, planSpec, type AddPlan, type FinderCategory } from "./finderModel";
 import { rememberedOf, type MemoryKey } from "./memory";
 import { addRows, indicatorPeriodBadge, stepRow } from "./model";
 import type { IndicatorCandidate } from "./parseInput";
-import { useIndicatorPreview } from "./preview";
 import { useCompareRows, type SymbolRow } from "./useCompareRows";
 
 type KindRow = { kind: "kind"; key: string; category: FinderCategory; candidate: IndicatorCandidate; type: Exclude<IndicatorKind, "custom">; typed: boolean };
 type CustomRow = { kind: "custom"; key: string; category: typeof MINE_CATEGORY; entry: LibraryEntry };
 type Row = KindRow | CustomRow | SymbolRow;
+
+const chosenCategory = (box: HTMLElement) => box.querySelector<HTMLElement>("[aria-current=true], [aria-pressed=true]");
 
 const onChartText = (count: number): string => (count > 1 ? `차트에 ${count}개` : count === 1 ? "차트에 있음" : "");
 
@@ -41,21 +41,19 @@ export function IndicatorFinder({ cellId, section, inputRef }: {
   const comparing = section === "compare";
   const [input, setInput] = useState("");
   const [active, setActive] = useState(0);
-  const [pointed, setPointed] = useState<"mouse" | "keyboard" | "left" | null>(null);
-  const [muted, setMuted] = useState<string | null>(null);
+  const [pointed, setPointed] = useState<"mouse" | "keyboard" | null>(null);
   const [noticeId, setNoticeId] = useState<number | null>(null);
   const notice = useSelectionStore((s) => visibleToasts(s).find((toast) => toast.id === noticeId) ?? null);
   const [category, setCategory] = useState<FinderCategory>(FINDER_CATEGORIES[0]);
-  const [previewIds] = useState(() => [crypto.randomUUID(), crypto.randomUUID()] as const);
   const validator = useValidator();
   const ids = useId();
   const list = useRef<HTMLDivElement>(null);
+  const { box: categories, plate } = useSlidingPlate<HTMLElement>("y", chosenCategory);
   const jumpTo = useRef<FinderCategory | null>(null);
   const query = normalizeQuery(input);
   const compare = useCompareRows(cellId, query, comparing);
   const library = useCustomIndicators((s) => s.entries);
   const libraryFailed = useCustomIndicators((s) => s.status === "error");
-  const visitorClosed = useVisitorRealtimeClosed();
   const profile = periodProfileOf(cell.period);
   const profileLabel = PERIOD_PROFILE_LABEL[profile];
   useEffect(() => { void ensureCustomIndicators(); }, []);
@@ -88,28 +86,7 @@ export function IndicatorFinder({ cellId, section, inputRef }: {
     return spec ? planSpec(settings.indicators, spec) : null;
   };
 
-  const previewOf = (row: Row | null) => {
-    if (!row || row.kind === "symbol" || pointed === "left" || (pointed === null && query === "") || row.key === muted) return null;
-    const plan = planOf(row);
-    const shown = plan?.type === "add" ? plan : plan?.type === "restore" ? plan.configs[0]! : null;
-    if (!shown || (visitorClosed && readsRealtimeBook(shown.spec))) return null;
-    const placement = "placement" in shown ? shown.placement : shown.panel === "price" ? "price" as const : "panel" as const;
-    return { kind: "add" as const, id: previewIds[0], panelId: previewIds[1], spec: shown.spec, style: shown.style, placement };
-  };
-
-  const clearPreview = () => {
-    const current = useIndicatorPreview.getState().current;
-    if (current?.cellId === cellId && current.preview.kind === "add") useIndicatorPreview.getState().set(cellId, null);
-  };
-  const preview = previewOf(activeRow);
-  const previewSignature = JSON.stringify(preview);
-  useLayoutEffect(() => {
-    if (preview) useIndicatorPreview.getState().set(cellId, preview);
-    else clearPreview();
-  }, [previewSignature, cellId]);
-  useEffect(() => () => clearPreview(), [cellId]);
-
-  useEffect(() => { setActive(0); setPointed(null); setMuted(null); }, [input, section]);
+  useEffect(() => { setActive(0); setPointed(null); }, [input, section]);
   useEffect(() => {
     if (activeIndex >= 0 && pointed !== "mouse") document.getElementById(optionId(activeIndex))?.scrollIntoView({ block: "nearest" });
   }, [activeIndex]);
@@ -117,7 +94,6 @@ export function IndicatorFinder({ cellId, section, inputRef }: {
   const refocus = () => inputRef.current?.focus({ preventScroll: true });
 
   const point = (index: number, by: "mouse" | "keyboard") => {
-    if (rows[index]?.key !== muted) setMuted(null);
     setActive(index);
     setPointed(by);
   };
@@ -142,7 +118,6 @@ export function IndicatorFinder({ cellId, section, inputRef }: {
       if (row.kind === "custom") void requestCode({ from: "chart", chart: cellId, code: { indicatorId: row.entry.id } });
       return;
     }
-    setMuted(row.key);
     const applied = applyPlan(cellId, plan, nameOf(row));
     setNoticeId(applied.noticeId);
     if (applied.added && row.kind === "kind" && row.typed) setInput("");
@@ -274,18 +249,19 @@ export function IndicatorFinder({ cellId, section, inputRef }: {
           onKeyDown={onKeyDown}
           trailing={input !== "" && <button type="button" className="ia-clear" aria-label="입력 지우기" onClick={() => { type(""); refocus(); }}><CloseIcon size={12} /></button>} />
       </div>
-      <nav className="ind-find-cats" aria-label="분류">
+      <nav ref={categories} className="ind-find-cats" aria-label="분류">
+        <span ref={plate} className="ind-find-plate" aria-hidden="true" />
         {FINDER_CATEGORIES.map((item) => (
           <button key={item} type="button" className="ind-find-cat" aria-current={!comparing && category === item ? "true" : undefined} onClick={() => pickCategory(item)}>{item}</button>
         ))}
-        <button type="button" className="ind-find-cat ind-find-cat-compare" aria-pressed={comparing}
+        <button type="button" className="ind-find-cat" aria-pressed={comparing}
           onClick={() => { useSelectionStore.getState().showIndicatorWindow("indicators", comparing ? "indicators" : "compare"); type(""); refocus(); }}>
           종목 비교
         </button>
       </nav>
       <div className="ind-find-body">
         {comparing && <p className="ind-find-compare-note"><b className="tabular-nums">비교 종목 {settings.compare.length}/{MAX_COMPARE}</b>{full ? addButton(settings, null, cell.symbol).reason : "같은 시점부터의 % 변화로 견줍니다. 비교 종목이 있는 동안 가격 축은 %입니다."}</p>}
-        <div ref={list} className="ind-find-scroll" onScroll={onScroll} onMouseLeave={() => setPointed("left")}>
+        <div ref={list} className="ind-find-scroll" onScroll={onScroll} onMouseLeave={() => setPointed(null)}>
           <ul id={`${ids}-list`} role="listbox" aria-label={comparing ? "비교 종목" : "지표 종류"} aria-multiselectable={comparing || undefined}>
             {items()}
             {rows.length === 0 && !comparing && <li role="presentation">

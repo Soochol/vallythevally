@@ -42,27 +42,12 @@ test("합계 칸을 사다리 밖에 놓으면 확인 없이 가격마다 일괄
   expect(api.writes).toHaveLength(3);
 });
 
-test("빈 곳 우클릭의 전체 모두 취소는 한 번 눌러 가격과 방향마다 나간다", async ({ page, scenario }) => {
+test("빈 곳을 우클릭하면 메뉴가 열리지 않는다", async ({ page, scenario }) => {
   const api = await open(page, scenario, ACROSS_PRICES());
   await page.getByTestId("price-ladder").locator(".mw-px").first().click({ button: "right" });
-  const menu = page.getByRole("menu", { name: "주문 취소" });
-  await expect(menu).toBeVisible();
-  const menuStyle = await menu.evaluate((el) => {
-    const probe = document.createElement("div");
-    probe.style.backgroundColor = "var(--menu-magnify-bg)";
-    document.body.append(probe);
-    const expected = getComputedStyle(probe).backgroundColor;
-    probe.remove();
-    const computed = getComputedStyle(el);
-    return { backgroundColor: computed.backgroundColor, expected, backdropFilter: computed.backdropFilter };
-  });
-  expect(menuStyle.backgroundColor).toBe(menuStyle.expected);
-  expect(menuStyle.backdropFilter).toBe("none");
-  await menu.getByRole("menuitem", { name: "전체 모두 취소" }).click();
-  await pollSaved(() => batchesOf(api)).toEqual([`buy:${LOWER}`, `buy:${BASE}`, `sell:${UPPER}`]);
-  await expect(menu).toHaveCount(0);
-  await expectNoConfirm(page);
-  expect(api.writes).toHaveLength(4);
+  await cellAt(page, "buy", BASE - 200).click({ button: "right" });
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  expect(api.writes).toHaveLength(0);
 });
 
 test("칩 우클릭의 이 가격 모두 취소는 두 건이어도 한 번 눌러 나간다", async ({ page, scenario }) => {
@@ -73,6 +58,27 @@ test("칩 우클릭의 이 가격 모두 취소는 두 건이어도 한 번 눌�
   await pollSaved(() => batchesOf(api)).toEqual([`buy:${BASE}`]);
   await expect(menu).toHaveCount(0);
   await expectNoConfirm(page);
+});
+
+test("칩 메뉴가 커지는 동안 누른 자리는 주문을 취소하지 않고, 다 열리면 멈춘 포인터 밑의 줄이 골라진다", async ({ page, scenario }) => {
+  await page.addInitScript(() => {
+    document.addEventListener("animationstart", (event) => {
+      if (event.animationName === "context-drop" || event.animationName === "context-hold") (event.target as Element).getAnimations().forEach((opening) => opening.pause());
+    }, true);
+  });
+  const api = await open(page, scenario, TWO_AT_BASE());
+  await chipAt(page, "buy", BASE).click({ button: "right" });
+  const menu = page.getByRole("menu", { name: "주문 목록" });
+  const opening = () => menu.evaluate((node) => [node, node.firstElementChild!].flatMap((part) => part.getAnimations()).filter((animation) => animation.playState === "paused").length);
+  await expect.poll(opening).toBe(2);
+  await menu.evaluate((node) => [node, node.firstElementChild!].forEach((part) => part.getAnimations().forEach((animation) => { animation.currentTime = 150; })));
+  const row = (await menu.getByRole("menuitem", { name: "이 가격 모두 취소" }).boundingBox())!;
+  await page.mouse.click(row.x + row.width / 2, row.y + row.height / 2);
+  await expect(menu).toBeVisible();
+  expect(api.writes).toHaveLength(0);
+  await menu.evaluate((node) => [node, node.firstElementChild!].forEach((part) => part.getAnimations().forEach((animation) => animation.finish())));
+  await expect(menu.locator("[data-row-on]")).toHaveCount(1);
+  expect(api.writes).toHaveLength(0);
 });
 
 test("접수 합계 목록의 매수 모두 취소도 한 번 눌러 나간다", async ({ page, scenario }) => {
@@ -145,14 +151,14 @@ async function cancelAllWhileSending(page: Page, scenario: Scenario) {
   await cellAt(page, "buy", BASE).dblclick();
   await place.received;
   await expect(chipAt(page, "buy", BASE)).toHaveAttribute("data-pending", "sending");
-  await page.getByTestId("price-ladder").locator(".mw-px").first().click({ button: "right" });
-  await page.getByRole("menuitem", { name: "전체 모두 취소" }).click();
+  await page.getByTestId("order-total-buy").click();
+  await page.getByRole("menuitem", { name: "매수 모두 취소" }).click();
   await expect(status(page)).toContainText("취소 중 0/1");
   expect(writesTo(api, "cancel")).toEqual([]);
   return { api, place };
 }
 
-test("보내는 중의 전체 모두 취소는 거절되지 않고 접수되면 그 주문번호를 이어서 취소한다", async ({ page, scenario }) => {
+test("보내는 중의 매수 모두 취소는 거절되지 않고 접수되면 그 주문번호를 이어서 취소한다", async ({ page, scenario }) => {
   const { api, place } = await cancelAllWhileSending(page, scenario);
   api.open.push(openOrder("0000099", "buy", BASE, 10));
   place.reply({ body: commandOf("buy", { orderNo: "0000099" }) });

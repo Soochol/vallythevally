@@ -204,6 +204,7 @@ async fn with_the_switches_off_the_server_answers_as_it_did_before() {
     for path in CHART_READS.iter().chain(&REALTIME_READS).filter(|path| !matches!(**path, "/api/symbols/005930" | "/api/symbols/IDX:001")) {
         assert_eq!(stranger.get(path).await, 401, "{path}");
     }
+    assert_eq!(stranger.status("POST", "/api/screener/condition-code").await, 401);
     assert_public_home_reads_pass(&stranger).await;
     assert_no_visitor_ticket_route(&stranger).await;
 }
@@ -218,6 +219,8 @@ async fn charts_only_opens_chart_reads_and_refuses_the_book_the_tape_and_the_tic
         assert!(status != 401 && status != 429, "{path} {status}");
     }
     assert_eq!(stranger.get("/api/bars?symbol=005930&period=D").await, 200);
+    let condition_code = stranger.status("POST", "/api/screener/condition-code").await;
+    assert!(condition_code != 401 && condition_code != 429, "{condition_code}");
     for path in REALTIME_READS {
         assert_eq!(stranger.get(path).await, 401, "{path}");
     }

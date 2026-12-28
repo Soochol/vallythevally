@@ -1,10 +1,11 @@
 import type { OrderSide } from "../../api/generated/OrderSide";
-import { dragQuantity, dragSide, type DragSource, type DragTarget, judgeDrag, movingGroups } from "./orderRules";
+import { canRestAt, dragQuantity, dragSide, type DragSource, type DragTarget, judgeDrag, movingGroups, stopGroupOf } from "./orderRules";
 
 export interface DragView {
   readonly source: DragSource;
   readonly target: DragTarget;
   readonly canModify: boolean;
+  readonly lastPrice?: number | null;
 }
 
 export type DragVerdict = "idle" | "modify" | "cancel" | "blocked";
@@ -14,7 +15,7 @@ export type Departure = "whole" | number | null;
 const movingQuantity = (source: DragSource, to: number): number =>
   source.kind === "total" ? movingGroups(source.groups, to).reduce((sum, group) => sum + group.quantity, 0) : dragQuantity(source);
 
-const outcomeOf = ({ source, target, canModify }: DragView) => judgeDrag({ source, target, canModify, escaped: false });
+const outcomeOf = ({ source, target, canModify, lastPrice }: DragView) => judgeDrag({ source, target, canModify, lastPrice, escaped: false });
 
 export function dragVerdict(view: DragView): DragVerdict {
   const outcome = outcomeOf(view);
@@ -39,8 +40,19 @@ export const dropText = (source: DragSource, resting: number | null, moving: num
 export function departureOf(source: DragSource | undefined, side: OrderSide, price: number, resting: number): Departure {
   if (source === undefined || side !== dragSide(source)) return null;
   if (source.kind === "total") return "whole";
+  if (stopGroupOf(source) !== null) return null;
   if (source.kind === "chip") return source.group.price === price ? "whole" : null;
   if (source.order.price !== price) return null;
   const remaining = resting - source.order.openQuantity;
   return remaining > 0 ? remaining : "whole";
 }
+
+export const isStopDeparting = (view: DragView | null, side: OrderSide, price: number): boolean => {
+  if (view === null) return false;
+  if (view.source.kind === "total") return view.source.side === side && dragVerdict(view) === "cancel";
+  const stop = stopGroupOf(view.source);
+  return stop !== null && stop.side === side && stop.price === price;
+};
+
+export const isBlockedForStop = (view: DragView | null, side: OrderSide, price: number): boolean =>
+  view !== null && stopGroupOf(view.source)?.side === side && !canRestAt(view.source, price, view.lastPrice ?? null);

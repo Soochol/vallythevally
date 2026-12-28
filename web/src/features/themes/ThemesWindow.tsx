@@ -1,6 +1,6 @@
 import { WindowHeadOr } from "../workspace/windowHeadSlot";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useKiwoomThemeMembers, useKiwoomThemes } from "../../api/kiwoomThemes";
 import type { WindowId } from "../../layout/kinds";
 import { formatPercent } from "../../lib/format";
@@ -19,6 +19,7 @@ import { WindowSummary, WindowToolbar } from "../ui/WindowRows";
 import { Segmented } from "../market-window/parts";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { symbolDragProps } from "../../stores/symbolDrag";
+import { useSymbolRowMenu } from "../watch/SymbolRowMenu";
 import { isThemeLeader } from "./themeRole";
 import "./themes.css";
 import { linkUserText } from "../status/linkText";
@@ -34,6 +35,8 @@ const SORT_OPTIONS = [
 function ThemeMembersPanel({ code, leaders, polling, windowId }: { code: string; leaders: readonly string[]; polling: boolean; windowId: WindowId }) {
   const queryClient = useQueryClient();
   const query = useKiwoomThemeMembers(code, true, 1, polling);
+  const list = useRef<HTMLDivElement>(null);
+  const { rowMenuOf, rowMenu } = useSymbolRowMenu(list);
 
   if (query.isPending && query.data === undefined) {
     return <div className="thm-members"><span className="thm-meta">구성 종목을 불러오는 중…</span></div>;
@@ -50,7 +53,7 @@ function ThemeMembersPanel({ code, leaders, polling, windowId }: { code: string;
     return <div className="thm-members"><span className="thm-meta">구성 종목이 없습니다</span></div>;
   }
   return (
-    <div className="thm-members">
+    <div ref={list} className="thm-members">
       {query.isError && (
         <div className="thm-members-stale" role="status">
           <span>받지 못했습니다</span>
@@ -65,6 +68,7 @@ function ThemeMembersPanel({ code, leaders, polling, windowId }: { code: string;
             className="thm-member"
             data-testid={`theme-member-${member.symbol}`}
             {...symbolDragProps({ code: member.symbol, name: member.name, sourceWindow: windowId })}
+            {...rowMenuOf({ code: member.symbol, name: member.name })}
             onClick={() => void openResult(queryClient, member.symbol, windowId)}
           >
             <span className="thm-member-name">
@@ -79,6 +83,7 @@ function ThemeMembersPanel({ code, leaders, polling, windowId }: { code: string;
           </button>
         );
       })}
+      {rowMenu}
     </div>
   );
 }

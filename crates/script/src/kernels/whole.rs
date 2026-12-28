@@ -420,8 +420,8 @@ impl Stochastic {
         *fast = self.fast(high, low, close);
         self.high.settle(high);
         self.low.settle(low);
-        *slow_k = self.smooth.means(fast);
-        let slow_d = self.d.means(slow_k);
+        *slow_k = self.smooth.means_of_windows(fast);
+        let slow_d = self.d.means_of_windows(slow_k);
         let line = |builtin| if builtin == Builtin::StochK { slow_k.clone() } else { slow_d.clone() };
         wanted.iter().map(|&builtin| (builtin, line(builtin))).collect()
     }

@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import type { FeedBook } from "../src/api/generated/FeedBook";
 import { MORNING } from "./fixtures/book-time";
-import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, pickDesktopVenue, pollSaved, windowHeader } from "./harness";
+import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, expectMenuOpened, pickDesktopVenue, pollSaved, windowHeader } from "./harness";
 import { DEFAULT_ORDER_SETTINGS } from "../src/layout/windows/orderSettings";
 import { BASE, CODE, DIRECT_ACCOUNT_REF, HELD, cellAt, center, chipAt, commandOf, confirmOrdersOn, dragChip, emitAccountUpdate, feedSubscriptions, holdOrderIntent, holdOrderWrite, intentIds, nxtTraded, openOrder, openOrderWindow, orderConnected, ordersOn, otherAccount, requestedVenues, SECOND_ACCOUNT, accountData, snapshot, status, test, tradingApi, venueScene, win, writesTo } from "./order-window";
 import { daySummariesAfterChart } from "./day-summary";
@@ -288,19 +288,6 @@ test("칩을 사다리 밖으로 끌면 그 가격 일괄 취소이고 Esc는 �
   await expect(status(page)).toContainText("취소 접수");
 });
 
-test("빈 곳 우클릭의 전체 취소는 모든 주문을 한 건씩 취소한다", async ({ page, scenario }) => {
-  ordersOn(scenario);
-  const api = tradingApi(scenario, [openOrder("0000001", "buy", 70_000, 5), openOrder("0000002", "buy", 69_900, 3), openOrder("0000003", "sell", 70_100, 4)]);
-  await openOrderWindow(page, scenario);
-  await page.getByTestId("price-ladder").locator(".mw-px").first().click({ button: "right" });
-  await expect(page.getByRole("menu", { name: "주문 취소" })).toBeVisible();
-  await page.getByRole("menuitem", { name: "전체 모두 취소" }).click();
-  await pollSaved(() => writesTo(api, "cancel")).toHaveLength(3);
-  const canceled = writesTo(api, "cancel").map((w) => w.body);
-  expect(canceled.map((b) => `${b.side}:${b.price}`).sort()).toEqual(["buy:69900", "buy:70000", "sell:70100"]);
-  expect(new Set(canceled.map((b) => b.orderNo)).size).toBe(3);
-});
-
 test("일괄 취소에서 답을 못 받으면 경고를 보이고 다시 누르면 취소한다", async ({ page, scenario }) => {
   ordersOn(scenario);
   const api = tradingApi(scenario, [openOrder("0000001", "buy", 70_000, 5), openOrder("0000002", "buy", 69_900, 3)]);
@@ -308,14 +295,14 @@ test("일괄 취소에서 답을 못 받으면 경고를 보이고 다시 누르
   await openOrderWindow(page, scenario);
   const cancelPrice = async (price: number) => {
     await chipAt(page, "buy", price).click({ button: "right" });
-    await page.getByRole("menuitem", { name: "이 가격 모두 취소" }).click();
+    await page.getByRole("menu", { name: "주문 목록" }).getByRole("menuitem").click();
   };
 
   await cancelPrice(70_000);
   await expect(status(page)).toContainText("정정·취소 결과를 확인하지 못했습니다");
   await cancelPrice(70_000);
   await pollSaved(() => writesTo(api, "cancel")).toHaveLength(2);
-  await expect(status(page)).toContainText("취소 접수");
+  await expect(status(page)).toContainText("접수 · 취소 5");
   await cancelPrice(69_900);
   await pollSaved(() => writesTo(api, "cancel")).toHaveLength(3);
 });
@@ -675,6 +662,7 @@ test("칩 우클릭 목록의 주문 항목을 사다리 밖으로 끌면 목록
   await openOrderWindow(page, scenario);
   await chipAt(page, "buy", 70_000).click({ button: "right" });
   const menu = page.getByRole("menu", { name: "주문 목록" });
+  await expectMenuOpened(menu);
   await dragChip(page, menu.getByRole("menuitem", { name: "7 취소" }), { x: 5, y: 5 }, false);
   await expect(menu).toHaveCount(0);
   await expect(page.getByTestId("order-ladder")).toHaveAttribute("data-drag-verdict", "cancel");
@@ -690,6 +678,7 @@ test("칩 우클릭 목록의 주문 항목을 같은 방향 다른 가격 칸�
   const api = tradingApi(scenario, SAMPLE());
   await openOrderWindow(page, scenario);
   await chipAt(page, "buy", 70_000).click({ button: "right" });
+  await expectMenuOpened(page.getByRole("menu", { name: "주문 목록" }));
   await dragChip(page, page.getByRole("menu", { name: "주문 목록" }).getByRole("menuitem", { name: "7 취소" }), await center(cellAt(page, "buy", 70_300)), false);
   await expect(cellAt(page, "buy", 70_300).getByTestId("order-drop")).toHaveText("+7");
   await expect(page.getByTestId("order-ghost")).toHaveCount(0);
@@ -757,6 +746,7 @@ test("합계 칸이나 목록 항목을 끄는 중 Esc를 누르면 끌기가 �
   await expect(page.getByTestId("order-ladder")).not.toHaveAttribute("data-dragging", "");
 
   await chipAt(page, "buy", 70_000).click({ button: "right" });
+  await expectMenuOpened(page.getByRole("menu", { name: "주문 목록" }));
   await dragChip(page, page.getByRole("menu", { name: "주문 목록" }).getByRole("menuitem", { name: "7 취소" }), { x: 5, y: 5 }, false);
   await expect(page.getByTestId("order-ladder")).toHaveAttribute("data-drag-verdict", "cancel");
   await page.keyboard.press("Escape");
@@ -1058,7 +1048,7 @@ test("주문 칩에 초점을 두고 Enter를 누르면 주문 목록 메뉴가 
 
   const menu = page.getByRole("menu", { name: "주문 목록" });
   await expect(menu).toBeVisible();
-  await expect(menu.getByRole("menuitem", { name: "이 가격 모두 취소" })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "5 취소" })).toBeVisible();
 });
 
 test("다른 페이지로 이동해 작업 영역이 가려진 동안 주문 창은 폴링 요청을 보내지 않고 돌아오면 즉시 다시 받는다", async ({ page, scenario }) => {

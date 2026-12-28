@@ -24,6 +24,7 @@ import {
   SymbolName,
 } from "../list/listRow";
 import { SymbolMark } from "../list/SymbolMark";
+import { type SymbolRowMenuOf, useSymbolRowMenu } from "../watch/SymbolRowMenu";
 import { visibleRowRange } from "../order/priceRange";
 import { TableHead } from "../ui/ColHead";
 import { MATCHED_LABEL, matchedColumnPx, matchedConditionTotal, MatchedConditions } from "./MatchedConditions";
@@ -84,6 +85,7 @@ interface PastResultRowProps {
   readonly matchedTotal: number;
   readonly dayInName: boolean;
   readonly onSelect: (row: ScreenerHistoryRow) => void;
+  readonly rowMenuOf: SymbolRowMenuOf;
 }
 
 const PastResultRow = memo(function PastResultRow({
@@ -95,6 +97,7 @@ const PastResultRow = memo(function PastResultRow({
   matchedTotal,
   dayInName,
   onSelect,
+  rowMenuOf,
 }: PastResultRowProps) {
   const rowKey = pastRowKey(row);
   const shortDay = row.day.slice(0, 4) === referenceYear ? row.day.slice(5) : row.day;
@@ -107,6 +110,7 @@ const PastResultRow = memo(function PastResultRow({
       data-selected={active ? "true" : undefined}
       aria-selected={active}
       {...(desktop ? symbolDragProps({ code: row.symbol, name: row.name, sourceWindow: windowId }) : {})}
+      {...rowMenuOf({ code: row.symbol, name: row.name })}
       onClick={() => onSelect(row)}
       className={`${LIST_PAIR_ROW_HEIGHT} scroll-mt-7 cursor-pointer phone:h-12 ${listRowFill(active)}`}
     >
@@ -191,6 +195,7 @@ export const PastResultTable = memo(function PastResultTable({
   onSelect,
 }: PastResultTableProps) {
   const table = useRef<HTMLTableElement>(null);
+  const { rowMenuOf, rowMenu } = useSymbolRowMenu(table);
   const handledSeq = useRef(keyboardFocus?.seq ?? 0);
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const density = useDensity();
@@ -279,6 +284,7 @@ export const PastResultTable = memo(function PastResultTable({
   }, [keyboardFocus, rows, viewport.rowHeight, resolveScroller, measureViewport]);
 
   return (
+    <>
     <table
       ref={table}
       aria-label={`${screen.name} 과거 결과`}
@@ -315,12 +321,15 @@ export const PastResultTable = memo(function PastResultTable({
               matchedTotal={matchedTotal}
               dayInName={dayInName}
               onSelect={onSelect}
+              rowMenuOf={rowMenuOf}
             />
           );
         })}
         {slice.bottomSpacerHeight > 0 && <tr aria-hidden="true" style={{ height: slice.bottomSpacerHeight }}><td colSpan={columnCount} className="p-0" /></tr>}
       </tbody>
     </table>
+    {rowMenu}
+    </>
   );
 });
 

@@ -327,7 +327,7 @@ test("일반 조건식은 프로그램 열을 자동 표시하지 않고 열 설
   await expect(rowOf(page, "110010")).toContainText("+12.0억");
 });
 
-test("조건검색 열 설정 팝오버는 폭이 320px이고 안쪽이 넘치지 않으며 휴대폰 폭에서 단추 높이가 44px 이상이다", async ({ scenario, page }, testInfo) => {
+test("조건검색 열 설정 팝오버는 정한 폭이고 안쪽이 넘치지 않으며 휴대폰 폭에서 단추 높이가 44px 이상이다", async ({ scenario, page }, testInfo) => {
   await prepare(scenario, page);
   await execute(page);
   await panel(page).getByRole("button", { name: "조건검색 열 설정" }).click();

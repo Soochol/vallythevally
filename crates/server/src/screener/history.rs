@@ -11,7 +11,7 @@ use domain::KstDate;
 
 use self::eval::{EvalTarget, PeriodScratch, PeriodSeries};
 use super::clause::{Placed, Shortfall, Verdict};
-use super::custom::{CustomLine, Customs, StockSeries};
+use super::custom::{CollectedDay, CustomLine, Customs, MarketGrid, StockSeries};
 use super::engine::{Cells, Lookback, change_rate, last_traded_day_before};
 use super::line::{BarRule, Cell, Kind, Line};
 use super::market_cap::MarketCapRange;
@@ -324,6 +324,9 @@ struct HistoryPlan<'a> {
     micros: Vec<&'a MicroRule>,
     customs: &'a [CustomLine],
     custom_members: Vec<Option<usize>>,
+    market_days: Vec<Option<MarketGrid>>,
+    reads_collected: bool,
+    needs_collected_day: bool,
     members: Vec<Placed<Member<'a>>>,
     groups: Vec<Range<usize>>,
     needs_higher: [bool; 2],
@@ -346,6 +349,7 @@ struct StockDays<'a> {
     day_cal: &'a Cells,
     day_start: Option<Cell>,
     higher_slots: [Option<HigherSlot<'a>>; 2],
+    collected: Vec<CollectedDay>,
 }
 
 impl StockDays<'_> {
@@ -399,21 +403,30 @@ impl StockDays<'_> {
     fn apply_custom(
         &self,
         plan: &HistoryPlan<'_>,
-        custom: &CustomLine,
+        k: usize,
         day_judged: &mut Option<StockSeries>,
         needed: usize,
         higher: &mut [PeriodScratch; 2],
         eligible: &mut [bool],
         matched: &mut Vec<u32>,
     ) -> bool {
+        let custom = &plan.customs[k];
         if let Some(pace) = &plan.screen.tuning.pace {
             pace(&custom.indicator_id);
         }
         matched.clear();
         matched.resize(eligible.len(), 0);
-        if custom.period == ScreenPeriod::Day {
+        if let Some(grid) = &plan.market_days[k] {
+            let series = StockSeries::market_days(grid, &self.collected);
+            eval::apply_custom_market_days(custom, &series, grid.padding(), &self.cells[self.check_start..self.hi_idx], eligible, matched)
+        } else if custom.period == ScreenPeriod::Day {
             let series = day_judged.get_or_insert_with(|| {
-                StockSeries::calendar(self.bars, self.range.start..self.range.start + needed, &plan.day_numbers, None)
+                let series = StockSeries::calendar(self.bars, self.range.start..self.range.start + needed, &plan.day_numbers, None);
+                if plan.reads_collected {
+                    series.with_collected(|cell| plan.edition.base_cells(CalendarPeriod::Day).first_observation_day(cell), &self.collected)
+                } else {
+                    series
+                }
             });
             eval::apply_custom_daily(custom, series, self.check_start, eligible, matched)
         } else if let Some(hp) = HigherPeriod::of(custom.period) {
@@ -522,21 +535,23 @@ fn judge_groups(
             let rule = &plan.members[index].rule;
             let lookback = match *rule {
                 Member::Line(line) => Some((line.period, Lookback::of_line(line))),
-                Member::Custom(custom) => Some((plan.customs[custom].period, Lookback::of_custom(&plan.customs[custom]))),
+                Member::Custom(custom) => plan.market_days[custom].is_none().then(|| (plan.customs[custom].period, Lookback::of_custom(&plan.customs[custom]))),
                 Member::MarketCap(_) | Member::Micro(_) => None,
             };
-            let micro_since = matches!(rule, Member::Micro(_)).then(|| edition.micro_since());
+            let reads_collected = match *rule {
+                Member::Micro(_) => true,
+                Member::Custom(custom) => plan.customs[custom].judge.reads_collected(),
+                Member::Line(_) | Member::MarketCap(_) => false,
+            };
+            let micro_since = reads_collected.then(|| edition.micro_since());
             for (off, slot) in member.iter_mut().enumerate() {
                 if !*slot {
                     continue;
                 }
                 let i = check_start + off;
-                let why = match (lookback, micro_since) {
-                    (Some((period, lookback)), _) => days.standing(period, lookback, &scratch.higher, i).shortfall(),
-                    (None, Some(since)) => since.is_none_or(|since| cal[days.cells[i] as usize] < since).then_some(Shortfall::NoData),
-                    (None, None) => None,
-                };
-                if let Some(why) = why {
+                let short = lookback.and_then(|(period, lookback)| days.standing(period, lookback, &scratch.higher, i).shortfall());
+                let no_data = || micro_since.filter(|since| since.is_none_or(|since| cal[days.cells[i] as usize] < since)).map(|_| Shortfall::NoData);
+                if let Some(why) = short.or_else(no_data) {
                     group[off] = group[off].or(Verdict::Unjudged(why));
                     *slot = false;
                 }
@@ -547,7 +562,7 @@ fn judge_groups(
                 }
                 Member::Custom(custom) => {
                     let needed = days.needed_days(&scratch.eligible);
-                    days.apply_custom(plan, &plan.customs[custom], day_judged, needed, &mut scratch.higher, member, &mut scratch.matched[custom]);
+                    days.apply_custom(plan, custom, day_judged, needed, &mut scratch.higher, member, &mut scratch.matched[custom]);
                 }
                 Member::MarketCap(range) => {
                     days.apply_market_caps(&[range], member)?;
@@ -641,7 +656,12 @@ fn eval_stock(
         })
     });
     let day_start = day_cal.start_of_stored(stock);
-    let days = StockDays { stock_idx, stock, bars, range: range.clone(), cells, check_start, lo_idx, hi_idx, day_cal, day_start, higher_slots };
+    let collected = if plan.reads_collected {
+        edition.micro(stock_idx).iter().map(|&(day, values)| CollectedDay::stored(day, values)).collect()
+    } else {
+        Vec::new()
+    };
+    let days = StockDays { stock_idx, stock, bars, range: range.clone(), cells, check_start, lo_idx, hi_idx, day_cal, day_start, higher_slots, collected };
 
     let mut any_eligible = false;
     for i in check_start..hi_idx {
@@ -680,7 +700,7 @@ fn eval_stock(
         return Ok(());
     }
 
-    if !plan.micros.is_empty() {
+    if plan.needs_collected_day {
         let micro_since = edition.micro_since();
         let mut still_any = false;
         for i in check_start..hi_idx {
@@ -717,13 +737,13 @@ fn eval_stock(
     let mut alive = plan.lines.iter().all(|&line| days.apply_line(line, scratch, &mut eligible));
     let mut day_judged: Option<StockSeries> = None;
     scratch.matched.resize_with(plan.customs.len(), Vec::new);
-    for (k, custom) in plan.customs.iter().enumerate() {
+    for k in 0..plan.customs.len() {
         if !alive {
             break;
         }
         if plan.custom_members[k].is_none() {
             let needed = days.needed_days(&eligible);
-            alive = days.apply_custom(plan, custom, &mut day_judged, needed, &mut scratch.higher, &mut eligible, &mut scratch.matched[k]);
+            alive = days.apply_custom(plan, k, &mut day_judged, needed, &mut scratch.higher, &mut eligible, &mut scratch.matched[k]);
         }
     }
     scratch.eligible = eligible;
@@ -757,14 +777,16 @@ fn eval_stock(
                 .iter()
                 .zip(&scratch.matched)
                 .zip(&plan.custom_members)
-                .filter(|&(_, &member)| member.is_none_or(held))
-                .map(|((custom, matched), _)| {
+                .zip(&plan.market_days)
+                .filter(|&((_, &member), _)| member.is_none_or(held))
+                .map(|(((custom, matched), _), market_days)| {
                     let at = matched[off] as usize;
                     let (calendar, cell) = match HigherPeriod::of(custom.period) {
                         Some(hp) => {
                             let slot = days.higher_slots[hp.index()].as_ref().unwrap();
                             (slot.cal, slot.series.cells[at])
                         }
+                        None if market_days.is_some() => (day_cal, matched[off]),
                         None => (day_cal, cells[at]),
                     };
                     let date = last_traded_day_before(calendar.end_day(cell), &cells[..=i], cal).unwrap_or_else(|| calendar.start_day(cell));
@@ -870,7 +892,7 @@ pub(crate) fn run_history(
     let lookbacks = ordered_lines
         .iter()
         .map(|&line| (line.period, Lookback::of_line(line)))
-        .chain(customs.iter().filter(|custom| alone(custom.at)).map(|custom| (custom.period, Lookback::of_custom(custom))))
+        .chain(customs.iter().filter(|custom| alone(custom.at) && !custom.judge.judged_on_market_days()).map(|custom| (custom.period, Lookback::of_custom(custom))))
         .collect();
     let mut members = Vec::new();
     let mut groups = Vec::new();
@@ -896,9 +918,17 @@ pub(crate) fn run_history(
     let times_of = |period: ScreenPeriod, calendar: CalendarPeriod| {
         if judges(period) { edition.base_cells(calendar).bar_times() } else { Vec::new() }
     };
+    let market_days = customs
+        .iter()
+        .map(|custom| custom.judge.judged_on_market_days().then(|| MarketGrid::new(edition.calendar().to_vec(), edition.base_cells(CalendarPeriod::Day).day_numbers(), custom)))
+        .collect();
+    let needs_collected_day = screen.micros.iter().any(|micro| alone(micro.at)) || customs.iter().any(|custom| alone(custom.at) && custom.judge.reads_collected());
     let plan = HistoryPlan {
         edition,
         screen,
+        market_days,
+        reads_collected: screen.customs.reads_collected(),
+        needs_collected_day,
         lines: ordered_lines,
         market_caps: screen.market_caps.iter().filter(|cap| alone(cap.at)).map(|cap| &cap.rule).collect(),
         micros: screen.micros.iter().filter(|micro| alone(micro.at)).map(|micro| &micro.rule).collect(),

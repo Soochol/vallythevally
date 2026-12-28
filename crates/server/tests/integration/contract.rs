@@ -140,6 +140,7 @@ fn generated_typescript_matches_the_committed_files() {
         generated::<BollingerTest>(),
         generated::<Bound>(),
         generated::<Condition>(),
+        generated::<ConditionCode>(),
         generated::<PriceCompareBar>(),
         generated::<PriceCompareTest>(),
         generated::<DayHistory<ForeignHoldingDay>>(),

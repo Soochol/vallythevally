@@ -1,8 +1,9 @@
 import type { Locator, Page } from "@playwright/test";
 import { DEFAULT_ORDER_SETTINGS } from "../src/layout/windows/orderSettings";
 import { ACCOUNT, cellAt, center, chipAt, dragChip, holdOpenOrders, openOrder, openOrderWindow, ordersOn, status, test, tradingApi, writesTo } from "./order-window";
-import { expect, pollSaved, type Scenario } from "./harness";
+import { expect, expectMenuOpened, pollSaved, type Scenario } from "./harness";
 
+const listMenu = (page: Page): Locator => page.getByRole("menu", { name: "주문 목록" });
 const ghostOf = (page: Page): Locator => page.getByTestId("order-ghost");
 const SAMPLE = () => [openOrder("0000001", "buy", 70_000, 5), openOrder("0000002", "buy", 70_000, 7), openOrder("0000003", "buy", 69_900, 3)];
 
@@ -13,6 +14,7 @@ const SOURCES = [
     name: "주문 목록 항목",
     pick: async (page: Page) => {
       await chipAt(page, "buy", 70_000).click({ button: "right" });
+      await expectMenuOpened(listMenu(page));
       return page.getByRole("menuitem", { name: "7 취소" });
     },
   },
@@ -77,6 +79,7 @@ async function openWithOrders(page: Page, scenario: Scenario) {
 
 const dragListed = async (page: Page, to: { x: number; y: number }) => {
   await chipAt(page, "buy", 70_000).click({ button: "right" });
+  await expectMenuOpened(listMenu(page));
   await dragChip(page, page.getByRole("menuitem", { name: "7 취소" }), to, false);
 };
 
@@ -129,7 +132,8 @@ test("사다리 밖에서는 사다리 둘레에 취소 틀이 생긴다", async
 test("목록이 덮었던 자리 아래 칸에 놓으면 그 주문을 정정한다", async ({ page, scenario }) => {
   const api = await openWithOrders(page, scenario);
   await chipAt(page, "buy", 70_000).click({ button: "right", position: { x: 4, y: 10 } });
-  const menu = page.getByRole("menu", { name: "주문 목록" });
+  const menu = listMenu(page);
+  await expectMenuOpened(menu);
   const box = (await menu.boundingBox())!;
   const covered = await page.locator('[data-order-cell][data-side="buy"]').evaluateAll((cells, area) => cells
     .map((node) => ({ price: node.getAttribute("data-price")!, rect: node.getBoundingClientRect() }))
@@ -162,7 +166,8 @@ test("합계 칸을 끌면 그 쪽 칩이 모두 점선이 되고 합계 줄에 
 test("호가 가격의 주문 목록은 취소 글자를 오른쪽 끝에 맞춘다", async ({ page, scenario }) => {
   await openWithOrders(page, scenario);
   await chipAt(page, "buy", 70_000).click({ button: "right" });
-  const menu = page.getByRole("menu", { name: "주문 목록" });
+  const menu = listMenu(page);
+  await expectMenuOpened(menu);
   for (const name of ["5 취소", "7 취소"]) {
     const item = menu.getByRole("menuitem", { name });
     const verb = (await item.getByText("취소", { exact: true }).boundingBox())!;
@@ -279,4 +284,38 @@ for (const send of CONFIRMED_SENDS) test(`주문 확인을 켜면 ${send.name}�
   expect(api.writes).toHaveLength(0);
   await confirmDialog(page).getByRole("button", { name: send.button }).click();
   await expect.poll(() => writesTo(api, send.write).length).toBeGreaterThan(0);
+});
+
+test("발동 대기 칸을 끌면 현재가 위로만 놓이고 스톱가와 지정가를 함께 정정한다", async ({ page, scenario }) => {
+  ordersOn(scenario);
+  const api = tradingApi(scenario, [{ ...openOrder("0000002", "buy", 70_700, 10), stopPrice: 70_300 }]);
+  await openOrderWindow(page, scenario);
+  const chip = cellAt(page, "buy", 70_300).getByTestId("order-stop-chip");
+  const krxPrice = page.waitForResponse((response) => {
+    const { pathname, searchParams } = new URL(response.url());
+    return pathname.endsWith("/day-summary") && searchParams.get("venue") === "krx";
+  });
+  await chip.hover();
+  await krxPrice;
+  await dragChip(page, chip, await center(cellAt(page, "buy", 69_800)), false);
+  await expect(cellAt(page, "buy", 69_800)).toHaveAttribute("data-stop-blocked", "");
+  await expect(cellAt(page, "buy", 69_800)).not.toHaveAttribute("data-target", "");
+  const to = await center(cellAt(page, "buy", 70_500));
+  await page.mouse.move(to.x, to.y, { steps: 6 });
+  await expect(cellAt(page, "buy", 70_500).getByTestId("order-drop")).toHaveText("+10");
+  await page.mouse.up();
+  await pollSaved(() => api.kiwoomOrders).toHaveLength(1);
+  expect(api.kiwoomOrders[0]).toMatchObject({ apiId: "kt10002", body: { orig_ord_no: "0000002", mdfy_cond_uv: "70500", mdfy_uv: "70900" } });
+});
+
+test("발동 대기 칸을 사다리 밖에 놓으면 취소하고 누르기만 하면 메뉴를 연다", async ({ page, scenario }) => {
+  ordersOn(scenario);
+  const api = tradingApi(scenario, [{ ...openOrder("0000002", "buy", 70_700, 10), stopPrice: 70_300 }]);
+  await openOrderWindow(page, scenario);
+  const chip = cellAt(page, "buy", 70_300).getByTestId("order-stop-chip");
+  await chip.click();
+  await expect(page.getByRole("menu", { name: "주문 목록" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await dragChip(page, chip, { x: 5, y: 5 });
+  await pollSaved(() => writesTo(api, "cancel")).toHaveLength(1);
 });

@@ -249,6 +249,11 @@ class = "front-door"
 where = "crates/shared-reads"
 
 [[route]]
+path = "/api/screener/condition-code"
+class = "front-door"
+where = "crates/shared-reads"
+
+[[route]]
 prefix = "/api/backtest/"
 class = "front-door"
 where = "crates/shared-reads"

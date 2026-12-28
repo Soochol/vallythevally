@@ -120,7 +120,7 @@ export function dragIndicatorValue(cellId: WindowId, indicatorId: string, key: s
     if (sameJsonValue(candidate, spec)) return;
     spec = candidate;
     holdGhost(cellId, config);
-    preview = { kind: "edit", id: config.id, panelId: config.panel, spec, style: config.style, placement: placementOfConfig(config) };
+    preview = { id: config.id, panelId: config.panel, spec, style: config.style, placement: placementOfConfig(config) };
     useIndicatorPreview.getState().set(cellId, preview);
   };
 

@@ -470,7 +470,7 @@ for (const destination of ["button", "input", "body"] as const) {
     await ready(page);
     if (destination === "input") {
       await frame(page, "watchlist").locator("li[data-code] [data-main]").last().click({ button: "right" });
-      await page.getByRole("menuitem", { name: "위에 빈칸/메모 추가", exact: true }).click();
+      await page.getByRole("menuitem", { name: "메모 추가", exact: true }).click();
     }
     const target = destination === "input" ? page.getByRole("textbox", { name: "메모 글자", exact: true }) : destination === "button" ? layoutTrigger(page) : page.locator("body");
     await expect(target).toBeVisible();

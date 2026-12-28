@@ -321,6 +321,15 @@ test("과거 결과 행 클릭 시 일봉 차트는 실시간을 유지하며 �
   const secondRow = pastResults.locator('tr[data-row-key="110030@2026-10-08"]');
   await expect(firstRow).toBeVisible();
 
+  const label = await cell(page).getAttribute("aria-label");
+  await secondRow.click({ button: "right" });
+  const rowMenu = page.getByRole("menu", { name: "가상분할 행 동작" });
+  await expect(rowMenu.locator(".pop-frame-title")).toContainText("가상분할");
+  await expect(rowMenu.getByRole("menuitem")).toHaveText([/^관심종목에 넣기/, /^코드 복사/]);
+  await page.keyboard.press("Escape");
+  await expect(rowMenu).toHaveCount(0);
+  expect(await cell(page).getAttribute("aria-label")).toBe(label);
+
   await firstRow.click();
   await expect(cell(page)).toHaveAttribute("aria-label", "칸 1: 가상전자 통합 일");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");

@@ -15,7 +15,7 @@ export function whaleRowIndex(rows: readonly WhaleRowRef[], picked: WhaleRowRef 
   return exact >= 0 ? exact : rows.findIndex((row) => row.symbol === symbol);
 }
 
-export function nextWhaleRow(rows: readonly WhaleRowRef[], action: ListRowAction, at: number): WhaleRowRef | null {
+export function nextWhaleRow(rows: readonly WhaleRowRef[], action: ListRowAction, at: number, singleSymbol = false): WhaleRowRef | null {
   const last = rows.length - 1;
   if (last < 0) return null;
   if (action === "home") return at === 0 ? null : rows[0]!;
@@ -24,7 +24,7 @@ export function nextWhaleRow(rows: readonly WhaleRowRef[], action: ListRowAction
   const current = rows[at];
   if (current === undefined) return rows[step === 1 ? 0 : last]!;
   let next = at + step;
-  while (rows[next]?.symbol === current.symbol) next += step;
+  while (!singleSymbol && rows[next]?.symbol === current.symbol) next += step;
   return rows[next] ?? null;
 }
 
@@ -38,11 +38,14 @@ export interface OrderHold {
   holdForPointer(symbols: readonly SymbolCode[]): void;
   releasePointer(): void;
   holdForKeys(symbols: readonly SymbolCode[]): void;
+  holdForMenu(symbols: readonly SymbolCode[]): void;
+  releaseMenu(): void;
 }
 
 export function useOrderHold(view: string): OrderHold {
   const [pointer, setPointer] = useState<HeldOrder | null>(null);
   const [keys, setKeys] = useState<HeldOrder | null>(null);
+  const [menu, setMenu] = useState<HeldOrder | null>(null);
   const keysTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(keysTimer.current), []);
 
@@ -54,6 +57,9 @@ export function useOrderHold(view: string): OrderHold {
     keysTimer.current = setTimeout(() => setKeys(null), KEY_ORDER_HOLD_MS);
   }, [view]);
 
-  const symbols = [keys, pointer].find((held) => held?.view === view)?.symbols ?? null;
-  return { symbols, holdForPointer, releasePointer, holdForKeys };
+  const holdForMenu = useCallback((symbols: readonly SymbolCode[]) => setMenu({ view, symbols }), [view]);
+  const releaseMenu = useCallback(() => setMenu(null), []);
+
+  const symbols = [menu, keys, pointer].find((held) => held?.view === view)?.symbols ?? null;
+  return { symbols, holdForPointer, releasePointer, holdForKeys, holdForMenu, releaseMenu };
 }

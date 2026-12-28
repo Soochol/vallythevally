@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { type SampleWhaleTrade, whaleEventOf, whaleSampleOf, whaleSummaryOf } from "../src/test/whaleSummary";
-import { cell, DEFAULT_LAYOUT_ID, expect, openChart, pauseClock, pollSaved, type Scenario, test } from "./harness";
+import { cell, DEFAULT_LAYOUT_ID, expect, expectMenuOpened, openChart, pauseClock, pollSaved, type Scenario, test } from "./harness";
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
 const TEN_AM = 1_764_205_200;
@@ -419,4 +419,86 @@ test("연동 그룹이 끔이면 방향키는 선택 줄만 옮기고 차트는 
   await expect(selected(win)).toHaveAttribute("data-symbol", "035420");
   await expect(selected(win)).toBeFocused();
   await expect(cell(page)).toHaveAccessibleName(/삼성전자/);
+});
+
+const rowMenu = (page: Page, name: string) => page.getByRole("menu", { name: `${name} 행 동작`, exact: true });
+
+test("순위 줄의 우클릭 메뉴에서 이 종목 체결만을 가리키면 다른 종목이 흐려지고 누르면 체결 탭에 그 종목만 남는다", async ({ page, scenario }) => {
+  await openWhales(page, scenario);
+  emitDay(scenario);
+  const win = whaleWindows(page);
+  await expect.poll(() => symbols(win)).toEqual(["000660", "005930"]);
+  await rows(win).nth(1).click({ button: "right" });
+  const menu = rowMenu(page, "삼성전자");
+  await expectMenuOpened(menu);
+  await expect(menu.getByRole("menuitem")).toHaveText([/^이 종목 체결만/, /^관심종목에 넣기/, /^코드 복사005930/]);
+  await expect(rows(win).nth(1)).toHaveAttribute("data-menu-open", "");
+  await expect(cell(page)).toHaveAccessibleName(/삼성전자/);
+
+  await menu.getByRole("menuitem", { name: /^이 종목 체결만/ }).hover();
+  await expect(rows(win).first()).toHaveAttribute("data-dimmed", "");
+  await expect(rows(win).nth(1)).not.toHaveAttribute("data-dimmed");
+  await menu.getByRole("menuitem", { name: /^코드 복사/ }).hover();
+  await expect(rows(win).first()).not.toHaveAttribute("data-dimmed");
+
+  await menu.getByRole("menuitem", { name: /^이 종목 체결만/ }).click();
+  await expect(menu).toHaveCount(0);
+  await expect(tab(win, "체결")).toBeChecked();
+  await expect.poll(() => symbols(win)).toEqual(["005930", "005930", "005930", "005930"]);
+  await expect(win.getByRole("region", { name: "고래 체결 목록" })).toBeFocused();
+
+  await win.evaluate((element) => { (element as HTMLElement).style.width = "340px"; });
+  const toolbar = win.locator(".win-toolbar");
+  expect(await toolbar.evaluate((bar) => bar.scrollWidth - bar.clientWidth)).toBe(0);
+
+  await rows(win).first().click();
+  await page.keyboard.press("ArrowDown");
+  await expect(rows(win).nth(1)).toHaveAttribute("data-selected", "");
+
+  await win.getByRole("button", { name: "삼성전자만 보기" }).click();
+  await expect(rows(win)).toHaveCount(9);
+  await expect(win.getByRole("button", { name: "삼성전자만 보기" })).toHaveCount(0);
+});
+
+test("체결 줄에서 고른 종목은 메뉴의 모든 종목 보기와 탭 바꾸기로 풀리고 빈 곳에는 메뉴가 없다", async ({ page, scenario }) => {
+  await openWhales(page, scenario);
+  emitDay(scenario);
+  const win = whaleWindows(page);
+  await tab(win, "체결").click();
+  const naver = win.locator('tr[data-symbol="035420"]');
+  const showOnly = async () => {
+    await naver.first().click({ button: "right" });
+    await rowMenu(page, "NAVER").getByRole("menuitem", { name: /^이 종목 체결만/ }).click();
+    await expect.poll(() => symbols(win)).toEqual(["035420", "035420"]);
+  };
+  await showOnly();
+  await naver.first().focus();
+  await page.keyboard.press("Shift+F10");
+  await rowMenu(page, "NAVER").getByRole("menuitem", { name: "모든 종목 보기" }).click();
+  await expect(rows(win)).toHaveCount(9);
+
+  await showOnly();
+  await win.locator(".wh-body").click({ button: "right", position: { x: 80, y: 400 } });
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await tab(win, "순매도").click();
+  await tab(win, "체결").click();
+  await expect(rows(win)).toHaveCount(9);
+});
+
+test("메뉴가 열린 동안 순위 순서가 멈추고 닫으면 다시 세운다", async ({ page, scenario }) => {
+  await openWhales(page, scenario);
+  emitDay(scenario);
+  const win = whaleWindows(page);
+  await expect.poll(() => symbols(win)).toEqual(["000660", "005930"]);
+  await rows(win).nth(1).click({ button: "right" });
+  const menu = rowMenu(page, "삼성전자");
+  await expectMenuOpened(menu);
+  await menu.getByRole("menuitem", { name: /^코드 복사/ }).hover();
+  const trade = at(55, 200_000_000);
+  scenario.live.emit({ type: "whale_tick", watchedCount: 1_900, event: whaleEventOf(100, "005930", trade), summary: whaleSummaryOf("005930", [...DAY["005930"]!, trade]) });
+  await expect(win.locator('tr[data-symbol="005930"]').getByTestId("whale-net")).toHaveText("+4.0억");
+  expect(await symbols(win)).toEqual(["000660", "005930"]);
+  await page.mouse.move(2, 2);
+  await page.keyboard.press("Escape");
+  await expect.poll(() => symbols(win)).toEqual(["005930", "000660"]);
 });

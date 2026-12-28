@@ -20,6 +20,11 @@ use duckdb::Connection;
 use crate::api::{ExcludeKind, Market};
 use crate::kiwoom::wire::MillionWon;
 
+pub(super) use read::MicroRefresh;
+pub(super) use write::load_daily_micro_files;
+
+pub(super) type MicroFiles = HashMap<i32, (u64, i64)>;
+
 pub(super) const BOARD: &str = "SELECT code, name, listed_on, excludable_as, market, listed_shares, NULL::DATE AS delisted_on FROM listed
 UNION ALL SELECT code, name, listed_on, excludable_as, market, NULL::UBIGINT, delisted_on FROM listing_history WHERE delisted_on IS NOT NULL AND code NOT IN (SELECT code FROM listed)";
 
@@ -346,7 +351,7 @@ pub(super) fn date_of(days: i32) -> KstDate {
     KstDate::from_days_since_epoch(i64::from(days))
 }
 
-fn yyyymmdd(day: KstDate) -> i32 {
+pub(super) fn yyyymmdd(day: KstDate) -> i32 {
     day.year() * 10_000 + i32::from(day.month()) * 100 + i32::from(day.day())
 }
 
