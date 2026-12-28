@@ -16,6 +16,17 @@
   flex: none;
 }
 
+.wh-only {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.wh-only > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .wh-threshold-root {
   display: inline-flex;
   flex: none;
@@ -87,8 +98,17 @@
 
 .wh-table tbody tr:hover > td,
 .wh-table tbody tr:focus-visible > td,
+.wh-table tbody tr[data-menu-open] > td,
 .wh-table tbody tr[data-related] > td {
   background: var(--hover);
+}
+
+.wh-table tbody tr > td {
+  transition: opacity var(--dur) var(--ease);
+}
+
+.wh-table tbody tr[data-dimmed] > td {
+  opacity: 0.25;
 }
 
 .wh-table tbody tr[data-selected] > td {
