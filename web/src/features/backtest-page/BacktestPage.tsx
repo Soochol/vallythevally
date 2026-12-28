@@ -454,14 +454,27 @@ export function BacktestPage() {
               </p>
             )}
             <div className="bt-hero">
-              {result ? (
-                <Hero result={result} base={kpiBase} stale={stale} onAllMetrics={() => setDialog("metrics")} />
-              ) : run.phase === "running" ? (
-                <Skeleton label="백테스트를 계산하는 중" shape="chart" />
-              ) : (
-                <EmptyState title={minute ? "분봉을 받으면 결과가 나옵니다" : "아직 결과가 없습니다"}>{minute ? "아래에서 종목을 정하고 분봉을 받으세요." : "코드를 고치면 바로 다시 계산합니다."}</EmptyState>
-              )}
-              <RuleSentenceView analysis={analysis} located={run.located ? (spelled ?? run.located) : null} startedFrom={tunedFrom?.located ?? null} current={spelled !== null} waiting={arriving && !current} analyze={service ? (text) => service.analyze(text) : null} onTune={tune} />
+              <RuleSentenceView
+                analysis={analysis}
+                located={run.located ? (spelled ?? run.located) : null}
+                startedFrom={tunedFrom?.located ?? null}
+                current={spelled !== null}
+                waiting={arriving && !current}
+                analyze={analyze}
+                onTune={tune}
+                columns={result?.columns ?? null}
+                stale={stale}
+                onOpenCode={(at) => strategyCode.open(at)}
+                outcome={
+                  result ? (
+                    <Hero result={result} base={kpiBase} stale={stale} onAllMetrics={() => setDialog("metrics")} />
+                  ) : run.phase === "running" ? (
+                    <Skeleton label="백테스트를 계산하는 중" shape="chart" />
+                  ) : (
+                    <EmptyState title={minute ? "분봉을 받으면 결과가 나옵니다" : "아직 결과가 없습니다"}>{minute ? "아래에서 종목을 정하고 분봉을 받으세요." : "코드를 고치면 바로 다시 계산합니다."}</EmptyState>
+                  )
+                }
+              />
               <SpeechPanel variant="report" source={source} request={speech} onApply={pick} onFocusCode={() => strategyCode.open("keep")} />
               {plan && (
                 <MinutePanel

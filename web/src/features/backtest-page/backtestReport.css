@@ -167,36 +167,6 @@
   color: var(--warning);
 }
 
-.bt-rules {
-  max-width: 62rem;
-  color: var(--text);
-  font-size: var(--fs-m);
-  line-height: 1.95;
-}
-
-.bt-rules ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.bt-rules li[data-aside] {
-  color: var(--text-2);
-  font-size: var(--fs-s);
-}
-
-.bt-rule-name {
-  margin-right: var(--s2);
-  color: var(--text-2);
-}
-
-.bt-rule-extra {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s1) var(--s3);
-  margin: 0;
-}
-
 .bt-rule-number {
   min-width: var(--ctl-s);
   margin: 0 var(--s0);
@@ -852,11 +822,6 @@ li[data-tone="bad"] .bt-trust-mark {
   content: " ▴";
 }
 
-.bt-rules li {
-  display: inline;
-  margin-inline-end: var(--s3);
-}
-
 .bt-hero .bt-speech {
   flex-flow: row wrap;
   align-items: center;
@@ -885,10 +850,6 @@ li[data-tone="bad"] .bt-trust-mark {
   flex: 0 1 auto;
 }
 
-.bt-rule-name {
-  white-space: nowrap;
-}
-
 .bt-shell .bt-num,
 .bt-shell .bt-run-pill,
 .bt-dialog .bt-num,
@@ -897,46 +858,6 @@ li[data-tone="bad"] .bt-trust-mark {
 .bt-calc-pop .bt-num {
   font-family: inherit;
   font-variant-numeric: tabular-nums;
-}
-
-.bt-rules {
-  max-width: none;
-  color: var(--text-2);
-  font-size: var(--fs-h);
-  line-height: 2;
-  word-break: keep-all;
-}
-
-.bt-rules li[data-kept] {
-  display: block;
-  font-size: var(--fs-m);
-}
-
-.bt-rules .bt-rule-number {
-  color: var(--text);
-  font-family: inherit;
-  font-size: inherit;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.bt-rule-asides {
-  color: var(--text-3);
-  font-size: var(--fs-s);
-}
-
-.bt-rules .bt-rule-asides li {
-  display: inline;
-  font-size: inherit;
-}
-
-.bt-rules .bt-rule-adds {
-  display: inline;
-}
-
-.bt-rule-adds .btn + .btn {
-  margin-inline-start: var(--s1);
 }
 
 .bt-chart[data-report] .bt-chart-caption {
@@ -1217,11 +1138,6 @@ li[data-tone="bad"] .bt-trust-mark {
   gap: var(--s4);
 }
 
-.bt-rules .bt-rule-number {
-  padding-block: 0;
-  line-height: 1.6;
-}
-
 .bt-deepest {
   padding-inline: var(--s1);
   border-radius: var(--r-s);
@@ -1241,7 +1157,7 @@ li[data-tone="bad"] .bt-trust-mark {
   padding-inline: 0;
 }
 
-.bt-report .bt-headline {
+.bt-report .bt-rules {
   margin-top: var(--s5);
 }
 

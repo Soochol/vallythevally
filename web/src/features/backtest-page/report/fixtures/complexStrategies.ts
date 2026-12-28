@@ -1,0 +1,7 @@
+export const ONE_CONDITION = "buy(when=cross_up(sma(close, 5), sma(close, 20)))\ntime_stop(40)\n";
+
+export const FOUR_CONDITIONS = "n = param(60, 10, 250, label=\"신고가 기간\")\nbig = param(2, 1, 6, label=\"거래대금 배수\")\nbuy(when=close > highest(high, n)[1] and value > sma(value, 20) * big and close > sma(close, 60) and rsi(close, 14) < 80)\nsell(when=close < sma(close, 20))\nstop_loss(8)\ntake_profit(20)\ntime_stop(40)\n";
+
+export const EIGHT_WITH_OR = "n = param(60, 10, 250, label=\"신고가 기간\")\nbig = param(2, 1, 6, label=\"거래대금 배수\")\nfresh = close > highest(high, n)[1]\nbusy = value > sma(value, 20) * big\nflow = sum(program_net, 5) > 0 or sum(whale_net, 5) > 0\ntrend = close > sma(close, 60) and rsi(close, 14) < 80\nsize = market_cap > 300000000000\ncandle = close > open\ngap = open / close[1] < 1.05\nbuy(when=fresh and busy and flow and trend and size and candle and gap, rank=roc(close, 60), max_positions=10)\nsell(when=close < sma(close, 5) or sum(program_net, 5) < 0)\nstop_loss(8)\ntake_profit(20)\ntime_stop(40)\n";
+
+export const WITH_LOOP = "days = param(5, 2, 10, label=\"점수 기간\")\nneed = param(3, 1, 4, label=\"기준 점수\")\nscore = 0\nfor k in range(1, 5):\n    score = score + (1 if close > close[k * 5] else 0)\nheat = sum(value, days) / sum(value, 60)\nbuy(when=score >= need and heat > 0.15, rank=roc(close, 60), max_positions=10)\nsell(when=score < 2)\nstop_loss(8)\ntime_stop(40)\n";
