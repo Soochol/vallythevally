@@ -42,6 +42,11 @@ async fn anonymize_community_in(connection: &mut SqliteConnection, account: Acco
         .bind(WITHDRAWN_AUTHOR_NAME)
         .execute(&mut *connection)
         .await?;
+    sqlx::query("UPDATE community_reports SET target_author_account = NULL, target_author_name = $2 WHERE target_author_account = $1")
+        .bind(&key)
+        .bind(WITHDRAWN_AUTHOR_NAME)
+        .execute(&mut *connection)
+        .await?;
     sqlx::query("UPDATE community_chat_mentions SET account_id = NULL WHERE account_id = $1")
         .bind(&key)
         .execute(&mut *connection)

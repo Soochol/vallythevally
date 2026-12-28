@@ -577,6 +577,59 @@ async fn operator_reviews_every_open_report_of_a_deleted_post() {
     }
 }
 
+async fn report_authors(operator: &mut Browser, target_id: &str) -> Vec<(Value, Value)> {
+    let url = format!("{}/v1/ops/community/reports", operator.base);
+    let listed: Value = operator.get(&url).await.json().await.unwrap();
+    listed["reports"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|report| report["targetId"] == target_id)
+        .map(|report| (report["targetAuthorAccount"].clone(), report["targetAuthorName"].clone()))
+        .collect()
+}
+
+#[tokio::test]
+async fn reports_keep_the_author_after_the_target_is_gone_until_the_author_withdraws() {
+    let mut a = arena().await;
+    assert_eq!(set_nickname(&mut a.alice, "신고대상").await.status(), 200);
+    let post_id = write_post(&mut a.alice, "지울 글").await;
+    let parent_id = write_post(&mut a.alice, "댓글 달릴 글").await;
+    let comment_id = write_comment(&mut a.alice, &parent_id, "지울 댓글").await;
+    let chat: Value = a.alice.post("/v1/community/chat", &json!({ "body": "만료될 채팅" }).to_string()).await.json().await.unwrap();
+    let chat_id = chat["message"]["id"].as_i64().unwrap().to_string();
+    let targets = [("post", &post_id), ("comment", &comment_id), ("chat", &chat_id)];
+    for (kind, id) in targets {
+        report_target(&mut a.bob, kind, id).await;
+    }
+    assert_eq!(a.alice.send(Method::DELETE, &format!("/v1/community/posts/{post_id}"), "{}").await.status(), 204);
+    assert_eq!(a.alice.send(Method::DELETE, &format!("/v1/community/comments/{comment_id}"), "{}").await.status(), 204);
+    a.harness.clock.advance_ms(15 * DAY_MS);
+    assert_eq!(a.alice.get(&format!("{}/v1/session", a.base)).await.status(), 200);
+    assert_eq!(a.operator.get(&format!("{}/v1/session", a.base)).await.status(), 200);
+    a.harness.clock.advance_ms(16 * DAY_MS);
+    assert_eq!(a.alice.post("/v1/community/chat", &json!({ "body": "정리를 일으키는 채팅" }).to_string()).await.status(), 201);
+    let listed: Value = a.operator.get(&format!("{}/v1/ops/community/reports", a.base)).await.json().await.unwrap();
+    for report in listed["reports"].as_array().unwrap() {
+        assert_eq!(report["targetPreview"], Value::Null);
+    }
+
+    let account = a.alice_account.to_base64url();
+    for (_, id) in targets {
+        assert_eq!(report_authors(&mut a.operator, id).await, vec![(json!(account), json!("신고대상"))], "{id}");
+    }
+
+    assert_eq!(set_nickname(&mut a.alice, "바꾼이름").await.status(), 200);
+    for (_, id) in targets {
+        assert_eq!(report_authors(&mut a.operator, id).await, vec![(json!(account), json!("바꾼이름"))], "{id}");
+    }
+
+    assert_eq!(a.alice.send(Method::DELETE, "/v1/account", "{}").await.status(), 204);
+    for (_, id) in targets {
+        assert_eq!(report_authors(&mut a.operator, id).await, vec![(Value::Null, json!("탈퇴한 사용자"))], "{id}");
+    }
+}
+
 #[tokio::test]
 async fn hiding_a_reported_post_or_comment_reviews_its_reports_and_unhiding_keeps_them_reviewed() {
     let mut a = arena().await;

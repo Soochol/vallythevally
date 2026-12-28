@@ -818,6 +818,24 @@ test("지운 글의 신고는 숨기기와 운영 추천 없이 신고 해제만
   expect(sent(scenario, "/v1/ops/community/posts/target-rep-gone/resolve-reports").method()).toBe("POST");
 });
 
+for (const [targetKind, label] of [["post", "게시글"], ["comment", "댓글"]] as const) {
+  test(`지운 ${label}의 신고에서도 작성자를 보고 제재한다`, async ({ page, scenario }) => {
+    await setupOpsCommunity(page, scenario, {
+      reports: [report(scenario.now, { id: "rep-gone", targetKind, targetPreview: null })],
+    });
+    await page.goto("/ops");
+    const main = opsMain(page);
+    await tab(page, "신고·제재").click();
+    await expect(main.getByRole("heading", { name: `새벽매매의 ${label}` })).toBeVisible();
+
+    const sanction = main.getByRole("region", { name: "작성자 제재" });
+    await sanction.getByRole("button", { name: "제재 적용" }).click();
+
+    await expect(filter(page, /^제재 중 1$/)).toBeVisible();
+    expect(sent(scenario, "/v1/ops/community/sanctions").postDataJSON()).toMatchObject({ accountId: "acct-spammer", reason: "광고" });
+  });
+}
+
 for (const [targetKind, label, collection] of [["comment", "댓글", "comments"], ["chat", "채팅", "chat"]] as const) {
   test(`${label} 신고도 해제하면 검토한 신고로 가고 탭 수가 준다`, async ({ page, scenario }) => {
     await setupOpsCommunity(page, scenario, {
