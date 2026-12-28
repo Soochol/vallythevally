@@ -3,7 +3,7 @@ import { keyAction, type KeyPress } from "./keys";
 
 const press = (key: string, code: string, mods: Partial<KeyPress> = {}): KeyPress => ({ key, code, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...mods });
 
-test("Ctrl·Cmd 조합은 편집기에서 치는 중에도 실행·저장·말로 쓰기·코드 고치기·서식·곡선 남기기이 된다", () => {
+test("Ctrl·Cmd 조합은 편집기에서 치는 중에도 실행·저장·말로 쓰기·전략 코드·서식·곡선 남기기이 된다", () => {
   expect(keyAction(press("Enter", "Enter", { ctrlKey: true }), true)).toEqual({ kind: "run" });
   expect(keyAction(press("k", "KeyK", { metaKey: true }), true)).toEqual({ kind: "speak" });
   expect(keyAction(press("\\", "Backslash", { ctrlKey: true }), true)).toEqual({ kind: "code" });

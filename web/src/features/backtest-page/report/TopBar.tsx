@@ -40,6 +40,7 @@ export function TopBar({ name, state, busy, count, canUndo, codeOpen, onRename, 
           if (event.nativeEvent.isComposing) return;
           if (event.key === "Enter") event.currentTarget.blur();
           else if (event.key === "Escape") {
+            event.preventDefault();
             setDraft(null);
             requestAnimationFrame(() => (document.activeElement as HTMLElement | null)?.blur());
           }
@@ -62,7 +63,7 @@ export function TopBar({ name, state, busy, count, canUndo, codeOpen, onRename, 
           되돌리기
         </button>
         <button type="button" className="btn btn-line" aria-pressed={codeOpen} onClick={onToggleCode}>
-          {codeOpen ? "코드 접기" : "코드 고치기"}
+          전략 코드
         </button>
       </div>
     </div>
