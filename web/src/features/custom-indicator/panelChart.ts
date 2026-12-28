@@ -1,6 +1,6 @@
 import type { CustomIndicatorLook } from "../../api/generated/CustomIndicatorLook";
 import type { CustomPlotStyle, CustomSpec, CustomView } from "../../chart/indicators/custom";
-import { coloredByValue, customParamKey, plotStyleOf } from "../../chart/indicators/custom";
+import { coloredByValue, customParamKey, plotStyleOf, savedPlotDash } from "../../chart/indicators/custom";
 import { defaultPlotColor } from "../../chart/indicators/customResolve";
 import { isIndicatorColor, type Placement } from "../../chart/indicators/kinds";
 import { placementOfConfig, type ChartSettings, type IndicatorConfig } from "../../chart/settings";
@@ -62,9 +62,9 @@ function patchedStyle(style: CustomPlotStyle | undefined, patch: LookPatch): Cus
     if (patch.view === null) delete next.view;
     else next.view = patch.view as CustomView;
   }
-  if (patch.dashed !== undefined) {
-    if (patch.dashed) next.dashed = true;
-    else delete next.dashed;
+  if (patch.dash !== undefined) {
+    if (patch.dash === "solid") delete next.dash;
+    else next.dash = patch.dash;
   }
   return next;
 }
@@ -94,7 +94,8 @@ export function plotLooks(indicator: ScriptIndicator, look: CustomIndicatorLook,
     const held = heldBy(plot.label);
     const view = held?.view ?? null;
     const toned = plot.colored || coloredByValue(plot, view ?? plot.view);
-    return { label: plot.label, color: held?.color ?? (toned ? null : defaultPlotColor(slot)), width: held?.width ?? null, view, ...(held?.dashed ? { dashed: true } : {}) };
+    const dash = savedPlotDash(held);
+    return { label: plot.label, color: held?.color ?? (toned ? null : defaultPlotColor(slot)), width: held?.width ?? null, view, ...(dash === undefined ? {} : { dash }) };
   });
   const shapes = [...indicator.marks, ...indicator.fills, ...indicator.paints, ...indicator.numbers].map(({ label }) => {
     const held = heldBy(label);

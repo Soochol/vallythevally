@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { lineGroupsOf } from "../../chart/indicators/lineLook";
+import { isLineSwitchField } from "../indicator-dialog/lineRows";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import { editablePartsOf, KINDS, type IndicatorKind } from "../../chart/indicators/kinds";
@@ -140,8 +142,9 @@ test("−와 ＋는 한 칸씩 바꾸고 이전 선을 겹치며, 색과 굵기�
   const id = addRsi();
   renderPop({ kind: "name", indicatorId: id }, id);
 
-  fireEvent.click(screen.getByRole("button", { name: "3" }));
-  await waitFor(() => expect(ofKind("rsi")[0]!.style.width).toBe(3));
+  fireEvent.click(screen.getByRole("button", { name: "RSI 색·굵기·모양" }));
+  fireEvent.click(screen.getByRole("button", { name: "3px" }));
+  await waitFor(() => expect(ofKind("rsi")[0]!.style.lines?.rsi?.width).toBe(3));
   expect(useIndicatorGhost.getState().current).toBeNull();
 
   fireEvent.click(screen.getByRole("button", { name: "기간 늘리기" }));
@@ -182,7 +185,7 @@ test("내 지표 카드에서 고친 숫자와 모양은 이 차트의 설정에
   renderPop({ kind: "name", indicatorId: id }, id);
 
   fireEvent.change(screen.getByRole("textbox", { name: "기간" }), { target: { value: "55" } });
-  fireEvent.click(within(screen.getByRole("group", { name: "힘 모양" })).getByRole("button", { name: "막대" }));
+  fireEvent.click(within(screen.getByRole("group", { name: "힘 그리기" })).getByRole("button", { name: "막대" }));
   expect(ofKind("custom")).toMatchObject([{ spec: { params: { n: 55 } }, style: { plots: { 힘: { view: "bar" } } } }]);
   expect(useCustomIndicators.getState().entries).toEqual([MINE]);
 
@@ -261,10 +264,11 @@ test("바깥에서 되돌리면 카드의 초안도 맞춰져 다음 편집에 �
     });
     await waitFor(() => expect(periodInput.value).toBe("14"));
 
-    fireEvent.click(screen.getByRole("button", { name: "3" }));
+    fireEvent.click(screen.getByRole("button", { name: "RSI 색·굵기·모양" }));
+    fireEvent.click(screen.getByRole("button", { name: "3px" }));
     await waitFor(() => {
       expect(ofKind("rsi")[0]!.spec).toEqual({ kind: "rsi", period: 14, signal: null });
-      expect(ofKind("rsi")[0]!.style.width).toBe(3);
+      expect(ofKind("rsi")[0]!.style.lines?.rsi?.width).toBe(3);
     });
   } finally {
     stop();
@@ -281,8 +285,11 @@ test.each(BUILTIN_KINDS)("%s 카드는 그 지표의 모든 설정값과 부분 
   renderPop({ kind: "name", indicatorId: id }, id);
   const card = within(screen.getByRole("dialog"));
 
+  const lines = lineGroupsOf(kind);
   for (const field of KINDS[kind].fields) {
-    if (field.type === "flag") {
+    if (isLineSwitchField(field.key)) {
+      expect(card.queryByRole("switch", { name: "±1σ / ±2σ 밴드" }), field.key).toBeNull();
+    } else if (field.type === "flag") {
       const shown = !field.visibleWhen || field.visibleWhen.oneOf.includes(String((spec as unknown as Record<string, unknown>)[field.visibleWhen.key]));
       expect(card.queryAllByRole("switch", { name: field.label }), field.key).toHaveLength(shown ? 1 : 0);
     } else if (field.type === "choice" || field.type === "method") {
@@ -292,11 +299,13 @@ test.each(BUILTIN_KINDS)("%s 카드는 그 지표의 모든 설정값과 부분 
     } else {
       expect(card.getByRole("textbox", { name: field.label }), field.key).toBeTruthy();
       expect(card.getByRole("button", { name: `${field.label} 늘리기` }), field.key).toBeTruthy();
-      if (field.type === "optionalInt") expect(card.getByRole("switch", { name: field.toggle }), field.key).toBeTruthy();
+      if (field.type === "optionalInt" && lines.length > 0) expect(card.queryByRole("switch", { name: field.toggle }), field.key).toBeNull();
+      else if (field.type === "optionalInt") expect(card.getByRole("switch", { name: field.toggle }), field.key).toBeTruthy();
       else expect(card.getByRole("slider", { name: `${field.label} 막대` }), field.key).toBeTruthy();
     }
   }
-  for (const part of editablePartsOf(spec)) expect(card.getByText(part.label), part.id).toBeTruthy();
+  for (const { label } of lines) expect(card.getByRole("switch", { name: label }), label).toBeTruthy();
+  if (lines.length === 0) for (const part of editablePartsOf(spec)) expect(card.getByRole("button", { name: `${part.label.replace(/ 색$/, "")} 색` }), part.id).toBeTruthy();
   expect(card.getByRole("button", { name: "처음 값으로" })).toBeTruthy();
 });
 

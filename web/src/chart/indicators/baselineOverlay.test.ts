@@ -203,3 +203,33 @@ test("renderer는 visibleRange 밖(from-1, to)의 오래된 바를 읽지 않고
   expect(accessedIndices).toEqual([1, 2]);
   expect(strokes).toEqual([{ color: "#5B9BFF", x0: 10, x1: 30, lineWidth: 3 }]);
 });
+
+test("점선은 기준선에서 색이 바뀌어도 무늬를 이어 그리고, 끊긴 뒤에는 처음부터 다시 그린다", () => {
+  const view = new BaselineOverlayView();
+  const dashes: { pattern: number[]; offset: number }[] = [];
+  let pattern: number[] = [];
+  const ctx = {
+    lineDashOffset: 0,
+    save() {},
+    restore() {},
+    beginPath() {},
+    moveTo() {},
+    lineTo() {},
+    arc() {},
+    fill() {},
+    setLineDash(next: number[]) {
+      pattern = next;
+    },
+    stroke() {
+      dashes.push({ pattern, offset: this.lineDashOffset });
+    },
+  };
+  const bar = (x: number, value: number, extra = {}) => ({ x, time, originalData: { time, value, base: value, ...extra }, barColor: "" });
+  view.update(
+    { bars: [bar(0, -30), bar(80, 30), bar(100, 30, { break: true }), bar(120, 30)], barSpacing: 20, visibleRange: { from: 0, to: 4 } } as never,
+    { ...view.defaultOptions(), baseValue: 0, filled: false, lineWidth: 2, lineStyle: "dotted" },
+  );
+  view.renderer().draw({ useMediaCoordinateSpace: (run: (scope: { context: typeof ctx }) => void) => run({ context: ctx }) } as never, ((value: number) => -value) as never, false, undefined);
+  expect(dashes.map(({ offset }) => offset)).toEqual([0, 50, 0]);
+  expect(dashes.every((one) => one.pattern.length === 2)).toBe(true);
+});

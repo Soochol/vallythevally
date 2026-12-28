@@ -3,7 +3,8 @@ import { normalizeHex, PALETTE_HEX } from "../../lib/colors";
 import { contrastRatioHex, INDICATOR_MIN_CONTRAST } from "../../lib/colorContrast";
 import { DEFAULT_ICHIMOKU_STYLE, type LineWidth } from "../settings";
 import type { ThemeTokens } from "../theme";
-import { IchimokuCloudView, ichimokuLineOpacities, ichimokuLineWidth, ichimokuPalette, ichimokuSwatchColor } from "./ichimokuCloud";
+import { IchimokuCloudView, ichimokuLineOpacities, ichimokuPalette, ichimokuSwatchColor } from "./ichimokuCloud";
+import { ichimokuLineWidth } from "./lineLook";
 
 const DARK_TOKENS: ThemeTokens = {
   chartBg: "#0B0B0B",

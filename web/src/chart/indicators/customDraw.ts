@@ -1,4 +1,5 @@
 import { formatDecimal, formatPrice, formatVolume, MINUS } from "../../lib/format";
+import type { DayLevelDash } from "../dayLevels";
 import { DEFAULT_FLOW_BAR_OPACITY, type LineWidth, type IndicatorConfig } from "../settings";
 import { indicatorColorValue, mixOpaqueHex, SERIES_DIM_MIX, type ThemeTokens, withAlpha } from "../theme";
 import { customLineId, customPlot, isCustom, plotStyleOf, type CustomDefinition } from "./custom";
@@ -88,10 +89,10 @@ export function isInCustomZeroPair(config: IndicatorConfig, id: PlotLineId): boo
   return pair !== null && (id === pair.bar || id === pair.line);
 }
 
-export function customStroke(config: IndicatorConfig, id: PlotLineId): { lineWidth: LineWidth; lineStyle: "dashed" | "solid" } {
+export function customStroke(config: IndicatorConfig, id: PlotLineId): { lineWidth: LineWidth; lineStyle: DayLevelDash } {
   const label = isCustom(config.spec) ? customPlot(config.spec, id)?.label : undefined;
   const style = label === undefined ? undefined : plotStyleOf(config.style.plots, label);
-  return { lineWidth: (style?.width ?? 1) as LineWidth, lineStyle: style?.dashed ? "dashed" : "solid" };
+  return { lineWidth: (style?.width ?? 1) as LineWidth, lineStyle: style?.dash ?? "solid" };
 }
 
 const LARGE_AMOUNTS: ReadonlySet<string> = new Set<ChartMaterial>([

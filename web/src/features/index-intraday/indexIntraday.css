@@ -122,10 +122,3 @@
 .idx-label-retry {
   color: var(--danger);
 }
-
-.idx-width-bar {
-  display: block;
-  width: var(--s5);
-  border-radius: var(--r-round);
-  background: currentColor;
-}

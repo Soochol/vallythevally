@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import { SAVED_CHART_BASE_SETTINGS } from "../src/chart/settings";
 import { cell, chartPeriods, expect, test, withFirstChart, pollSaved } from "./harness";
 import { openAdd, openSettingsFromLegend, detailRegion } from "./indicator-ui";
+import { openLineStyle } from "./indicator-line-style";
 
 test.use({ clockStart: "20261109100030", viewport: { width: 1440, height: 900 } });
 
@@ -180,7 +181,7 @@ test("옛 저장값의 고정 분봉은 꺼내지 않고 버리며, 열 때 활�
   await expect(minutes).toHaveText("10분");
 });
 
-test("지표 설정은 색 격자·굵기 견본·기간을 차트 설정 패널에 두고 바로 적용하며 숨기고 지운다", async ({ scenario, page }, info) => {
+test("지표 설정은 선 판과 기간을 카드에 두고 바로 적용하며 숨기고 지운다", async ({ scenario, page }, info) => {
   const layout = scenario.documents.layout();
   scenario.documents.saveLayout({
     ...layout,
@@ -195,15 +196,15 @@ test("지표 설정은 색 격자·굵기 견본·기간을 차트 설정 패널
   await openSettingsFromLegend(page, cell(page).getByRole("button", { name: "이동평균 9 설정 열기", exact: true }));
   const settings = detailRegion(page, "이동평균 설정");
   await settings.getByRole("button", { name: "이동평균 9", exact: true }).click();
-  await expect(settings.getByRole("group", { name: "색상표" }).getByRole("button")).toHaveCount(40);
-  await expect(settings.getByRole("button", { name: "직접 고르기", exact: true })).toHaveCount(0);
-  await settings.getByRole("button", { name: "색 더 보기", exact: true }).click();
-  await expect(settings.getByRole("button", { name: "직접 고르기", exact: true })).toBeVisible();
-  const mint = settings.getByRole("button", { name: "청록 #00A993", exact: true });
+  const look = await openLineStyle(page, settings, "선");
+  await expect(look.getByRole("group", { name: "선 색", exact: true }).getByRole("button")).toHaveCount(40);
+  await expect(look.getByRole("button", { name: "다른 색 고르기", exact: true })).toBeVisible();
+  const mint = look.getByRole("button", { name: "청록 #00A993", exact: true });
   await mint.click();
   await expect(mint).toHaveAttribute("aria-pressed", "true");
-  await expect(settings.getByRole("group", { name: "선 색", exact: true })).toContainText("#00A993");
-  await settings.getByRole("group", { name: "굵기", exact: true }).getByRole("button", { name: "3", exact: true }).click();
+  await look.getByRole("button", { name: "3px", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await expect(look).toHaveCount(0);
   await settings.locator('input[data-field="period"]').last().fill("25");
   await expect(cell(page).getByRole("button", { name: "이동평균 25 설정 열기", exact: true })).toBeVisible();
   if (process.env.VALLY_E2E_SCREENSHOTS === "1") await page.screenshot({ path: info.outputPath("1440-indicator-settings.png") });

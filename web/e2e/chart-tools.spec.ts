@@ -9,10 +9,21 @@ import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, expect, test, withFirs
 import { openChartSettings, settingsPanel } from "./chart-settings-menu";
 import { openAdd, openSettingsFromLegend, closeGear, detailRegion, legendCard } from "./indicator-ui";
 import { selectOption } from "./select-option";
-import { lineDialog } from "./drawing-style";
+import { lineButton, lineDialog } from "./drawing-style";
+import { openLineStyle } from "./indicator-line-style";
 
 const toolbar = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" });
 const settingsPopover = settingsPanel;
+async function drawTrendline(page: Page) {
+  const chart = (await chartOf(cell(page)).boundingBox())!;
+  await cell(page).focus();
+  await page.keyboard.press("T");
+  await page.mouse.move(chart.x + chart.width * 0.76, chart.y + chart.height * 0.35);
+  await page.mouse.down();
+  await page.mouse.move(chart.x + chart.width * 0.86, chart.y + chart.height * 0.25, { steps: 10 });
+  await page.mouse.up();
+}
+
 const colorWindow = (page: Page) => page.getByRole("dialog", { name: "선 색", exact: true });
 const legendRow = (page: Page, id: string) => cell(page).locator(`[data-indicator-row="${id}"]`);
 
@@ -107,27 +118,24 @@ test("지표 더하기 창은 화면 폭과 상관없이 화면 안에 열리고
   }
 });
 
-test("범례에서 연 지표 설정 패널은 색상표가 기본으로 보이고 색 더 보기로 최근·직접 고르기를 펼치면 새로고침 뒤에도 남는다", async ({ page, scenario }) => {
+test("지표와 드로잉의 선 판은 같은 40색·굵기·모양을 같은 크기로 보인다", async ({ page, scenario }) => {
   seedMovingAverage(scenario);
   await open(page, { width: 1440, height: 900 });
-  await expect(legendRow(page, "ma")).toContainText("이동평균");
   await openSettingsFromLegend(page, legendRow(page, "ma").getByRole("button", { name: /설정 열기/ }));
-  const detail = detailRegion(page, "이동평균 설정");
-  await expect(detail).toBeVisible();
-  await detail.getByRole("button", { name: "이동평균 5", exact: true }).click();
-  const palette = detail.getByRole("group", { name: "색상표", exact: true });
-  await expect(palette).toBeVisible();
-  await expect(palette.getByRole("button")).toHaveCount(40);
-  await expect(detail.getByRole("group", { name: "테마 색", exact: true })).toBeVisible();
-  await expect(detail.getByRole("button", { name: "직접 고르기", exact: true })).toHaveCount(0);
-  await detail.getByRole("button", { name: "색 더 보기", exact: true }).click();
-  await expect(detail.getByRole("group", { name: "최근 쓴 색상", exact: true })).toBeVisible();
-  await expect(detail.getByRole("button", { name: "직접 고르기", exact: true })).toBeVisible();
-  await page.reload();
-  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await openSettingsFromLegend(page, legendRow(page, "ma").getByRole("button", { name: /설정 열기/ }));
-  await detail.getByRole("button", { name: "이동평균 5", exact: true }).click();
-  await expect(detail.getByRole("button", { name: "직접 고르기", exact: true })).toBeVisible();
+  const partsOf = async (look: Locator) => {
+    const names = await look.getByRole("group", { name: "선 색", exact: true }).getByRole("button").evaluateAll((cells) => cells.map((cell) => cell.getAttribute("aria-label")));
+    const size = await look.getByRole("group", { name: "선 색", exact: true }).evaluate((node: HTMLElement) => [node.offsetWidth, node.offsetHeight]);
+    const strokes = await look.locator(".drop-choice .ui-seg-item").evaluateAll((items) => items.map((item) => item.getAttribute("aria-label")));
+    return { names, size, strokes };
+  };
+  const indicatorLook = await partsOf(await openLineStyle(page, detailRegion(page, "이동평균 설정"), "선"));
+  expect(indicatorLook.names).toHaveLength(40);
+  expect(indicatorLook.names.at(-1)).toContain("무채색 10");
+  await page.keyboard.press("Escape");
+  await closeGear(page);
+  await drawTrendline(page);
+  await lineButton(page.getByRole("toolbar", { name: "드로잉 스타일" })).click();
+  expect(await partsOf(lineDialog(page))).toEqual(indicatorLook);
 });
 
 test("지표와 드로잉에서 연 색 창의 제목이 같다", async ({ page, scenario }) => {
@@ -137,22 +145,18 @@ test("지표와 드로잉에서 연 색 창의 제목이 같다", async ({ page,
   const panel = legendCard(page);
   const detail = detailRegion(page, "이동평균 설정");
   await detail.getByRole("button", { name: "이동평균 5", exact: true }).click();
-  if ((await detail.getByRole("button", { name: "색 더 보기", exact: true }).count()) > 0) await detail.getByRole("button", { name: "색 더 보기", exact: true }).click();
-  await detail.getByRole("button", { name: "직접 고르기", exact: true }).click();
+  const look = await openLineStyle(page, detail, "선");
+  await look.getByRole("button", { name: "다른 색 고르기", exact: true }).click();
   await expect(colorWindow(page)).toBeVisible();
   const indicatorTitle = await colorWindow(page).locator(".pop-frame-title").textContent();
   await page.keyboard.press("Escape");
   await expect(colorWindow(page)).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(look).toHaveCount(0);
   await closeGear(page);
   await expect(panel).toHaveCount(0);
 
-  const chart = (await chartOf(cell(page)).boundingBox())!;
-  await cell(page).focus();
-  await page.keyboard.press("T");
-  await page.mouse.move(chart.x + chart.width * 0.76, chart.y + chart.height * 0.35);
-  await page.mouse.down();
-  await page.mouse.move(chart.x + chart.width * 0.86, chart.y + chart.height * 0.25, { steps: 10 });
-  await page.mouse.up();
+  await drawTrendline(page);
   await page.getByRole("toolbar", { name: "드로잉 스타일" }).getByRole("button", { name: "선 색·굵기·모양", exact: true }).click();
   await lineDialog(page).getByRole("button", { name: "다른 색 고르기", exact: true }).click();
   await expect(colorWindow(page)).toBeVisible();

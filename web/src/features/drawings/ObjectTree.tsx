@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { drawingColor } from "../../chart/drawings/DrawingLayer";
 import { surfaceFor } from "../../chart/drawings/DrawingSurface";
 import { drawingInk, inScope } from "../../chart/drawings/frame";
 import { toolOf } from "../../chart/drawings/tools";
@@ -9,15 +10,15 @@ import { cellDrawing, useDrawingSession } from "../../stores/drawingSession";
 import { useLayoutStore } from "../../stores/layout";
 import { useUiStore } from "../../stores/ui";
 import { CloseIcon, DRAWING_ICONS, Icon } from "../../ui/icons";
-import { type LineLook, LineSample } from "./LineButton";
+import { LineSample } from "../chart-settings/LineSample";
 import { groupObjectTreeDrawings, type ObjectTreeItem } from "./objectTreeGroups";
 import { useDrawingTargets } from "./useDrawingTargets";
 
 const SEARCH_FROM_COUNT = 9;
 
-function drawingLook(d: DrawingBody): LineLook {
+function drawingSample(d: DrawingBody) {
   const bar = toolOf(d.tool)?.bar;
-  return { color: drawingInk(d), width: bar?.width?.get(d.style), dash: bar?.dash?.get(d.style) };
+  return { css: drawingColor(drawingInk(d)), width: bar?.width?.get(d.style), dash: bar?.dash?.get(d.style) };
 }
 
 type DropSpot = { readonly id: string; readonly side: "above" | "below" };
@@ -116,7 +117,7 @@ function ObjectTreeBody({ cellId }: { cellId: WindowId }) {
           surface?.focus();
         }}
       >
-        <LineSample look={drawingLook(d)} size={20} />
+        <LineSample {...drawingSample(d)} size={20} />
         <span className="draw-tree-info">
           <span className="draw-tree-name">{d.text?.trim() || tool?.label || d.tool}</span>
           <span className="draw-tree-meta">{meta}</span>

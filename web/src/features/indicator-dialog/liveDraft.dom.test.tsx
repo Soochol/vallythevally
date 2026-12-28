@@ -1,13 +1,14 @@
 // @vitest-environment happy-dom
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
+import { hasLineLooks } from "../../chart/indicators/lineLook";
 import { ichimokuPalette } from "../../chart/indicators/ichimokuCloud";
 import { colorLine, editablePartsOf, initialColorsFor, isBarLine, isFinancial, isFinancialBar, isQuoteTotals, KIND_ORDER, KINDS, placementOf, specLines, type IndicatorSpec } from "../../chart/indicators/kinds";
 import { DEFAULT_ICHIMOKU_STYLE, ichimokuStyleOf, type IndicatorConfig } from "../../chart/settings";
 import { resolvePartColor, type ThemeTokens } from "../../chart/theme";
-import { PALETTE_HEX, PALETTE_TABLE } from "../../lib/colors";
+import { PALETTE_HEX } from "../../lib/colors";
 import { chartWindows, DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
-import { resetDomAfterEach } from "../../test/domSetup";
+import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { IndicatorSettingsForm } from "./IndicatorSettingsForm";
 import { useLiveIndicatorDraft } from "./liveDraft";
 
@@ -122,20 +123,20 @@ const indicatorOf = (id: string) =>
   chartWindows(useLayoutStore.getState().layout)[0]!.chartSettings.indicators.find((i) => i.id === id);
 
 beforeEach(() => {
+  installDomShims();
   useLayoutStore.getState().load(structuredClone(DEFAULT_LAYOUT));
 });
 
 resetDomAfterEach();
 
-function LiveIchimokuHarness({ cellId, initial, onRevertReady, foldColors = false }: {
+function LiveIchimokuHarness({ cellId, initial, onRevertReady }: {
   cellId: ReturnType<typeof firstCellId>;
   initial: IndicatorConfig;
   onRevertReady(revert: () => void): void;
-  foldColors?: boolean;
 }) {
   const { draft, setDraft, check, revert } = useLiveIndicatorDraft(cellId, initial);
   onRevertReady(revert);
-  return <IndicatorSettingsForm draft={draft} errors={check.errors} onChange={setDraft} lineSample={false} foldColors={foldColors} />;
+  return <IndicatorSettingsForm draft={draft} errors={check.errors} onChange={setDraft} lineSample={false} />;
 }
 
 test("일목균형표 토글·보기 프리셋·구름대 불투명도 변경이 스토어에 즉시 반영되고 revert 시 복원된다", async () => {
@@ -165,12 +166,13 @@ test("일목균형표 토글·보기 프리셋·구름대 불투명도 변경이
   expect(values.getByRole("button", { name: "전체 보기" }).getAttribute("aria-pressed")).toBe("false");
   expect(values.getByRole("button", { name: "구름대만 보기" }).getAttribute("aria-pressed")).toBe("false");
 
-  fireEvent.click(values.getByRole("switch", { name: "전환선" }));
+  const lines = within(screen.getByRole("region", { name: "선" }));
+  fireEvent.click(lines.getByRole("switch", { name: "전환선" }));
   await waitFor(() => {
     expect(indicatorOf(id)?.style.ichimoku?.showConversion).toBe(false);
   });
 
-  fireEvent.click(values.getByRole("switch", { name: "후행스팬" }));
+  fireEvent.click(lines.getByRole("switch", { name: "후행스팬" }));
   await waitFor(() => {
     expect(indicatorOf(id)?.style.ichimoku?.showLagging).toBe(false);
   });
@@ -195,38 +197,14 @@ test("일목균형표 토글·보기 프리셋·구름대 불투명도 변경이
     expect(indicatorOf(id)?.style.ichimoku?.cloudOpacity).toBe(0.3);
   });
 
-  fireEvent.click(within(screen.getByRole("group", { name: "굵기" })).getByRole("button", { name: "3" }));
-  const lineGroup = screen.getByRole("group", { name: "선 색" });
-  fireEvent.click(within(lineGroup).getByRole("button", { name: /^테마 20 / }));
+  fireEvent.click(lines.getByRole("button", { name: "선행스팬 A 색·굵기·모양" }));
+  fireEvent.click(screen.getByRole("button", { name: "청록 #00A993" }));
+  fireEvent.click(screen.getByRole("button", { name: "4px" }));
+  fireEvent.click(screen.getByRole("button", { name: "점선" }));
   await waitFor(() => {
-    expect(indicatorOf(id)?.style.width).toBe(3);
-    expect(indicatorOf(id)?.style.colors).toEqual(["ind-20", "ind-21", "ind-22", "ind-23", "ind-24"]);
-  });
-
-  const spanAGroup = screen.getByRole("group", { name: "선행스팬 A (양운)" });
-  const spanBGroup = screen.getByRole("group", { name: "선행스팬 B (음운)" });
-  expect(within(spanAGroup).getByRole("button", { name: /^테마 22 / }).getAttribute("aria-pressed")).toBe("true");
-  expect(within(spanBGroup).getByRole("button", { name: /^테마 23 / }).getAttribute("aria-pressed")).toBe("true");
-
-  fireEvent.click(within(spanAGroup).getByRole("button", { name: /^테마 17 / }));
-  await waitFor(() => {
-    expect(indicatorOf(id)?.style.colors).toEqual(["ind-20", "ind-21", "ind-17", "ind-23", "ind-24"]);
-  });
-
-  fireEvent.click(within(spanAGroup).getByRole("button", { name: "청록 #00A993" }));
-  fireEvent.click(within(spanBGroup).getByRole("button", { name: "약한 파랑 #3B6DC0" }));
-  await waitFor(() => {
-    expect(indicatorOf(id)?.style.colors).toEqual(["ind-20", "ind-21", "pal-teal-base", "pal-blue-soft", "ind-24"]);
-  });
-
-  fireEvent.click(within(spanAGroup).getByRole("button", { name: /^테마 상승/ }));
-  await waitFor(() => {
-    expect(indicatorOf(id)?.style.colors).toEqual(["ind-20", "ind-21", "up", "pal-blue-soft", "ind-24"]);
-  });
-
-  fireEvent.click(within(spanAGroup).getByRole("button", { name: "청록 #00A993" }));
-  await waitFor(() => {
-    expect(indicatorOf(id)?.style.colors).toEqual(["ind-20", "ind-21", "pal-teal-base", "pal-blue-soft", "ind-24"]);
+    expect(indicatorOf(id)?.style.colors).toEqual(["ind-1", "ind-2", "pal-teal-base", "down", "ind-5"]);
+    expect(indicatorOf(id)?.style.lines).toEqual({ spanA: { width: 4, dash: "dotted" } });
+    expect(indicatorOf(id)?.style.width).toBe(1);
   });
 
   fireEvent.click(values.getByRole("button", { name: "단기 (7·22·44)" }));
@@ -238,7 +216,7 @@ test("일목균형표 토글·보기 프리셋·구름대 불투명도 변경이
       spanB: 44,
       displacement: 22,
     });
-    expect(indicatorOf(id)?.style.colors).toEqual(["ind-20", "ind-21", "pal-teal-base", "pal-blue-soft", "ind-24"]);
+    expect(indicatorOf(id)?.style.lines).toEqual({ spanA: { width: 4, dash: "dotted" } });
     expect(indicatorOf(id)?.style.ichimoku).toEqual({
       showCloud: true,
       showConversion: false,
@@ -365,13 +343,14 @@ test("호가비 설정 양식은 선 굵기와 매도·매수 많음 색만 보�
 
   render(<LiveIchimokuHarness cellId={cellId} initial={initial} onRevertReady={(fn) => { revert = fn; }} />);
 
+  fireEvent.click(screen.getByRole("button", { name: "선 굵기" }));
   expect(screen.queryByRole("group", { name: "선 색" })).toBeNull();
-  const widthGroup = screen.getByRole("group", { name: "굵기" });
-  expect(within(widthGroup).getByRole("button", { name: "2" }).getAttribute("aria-pressed")).toBe("true");
-  expect(screen.getByRole("group", { name: "매도 많음 색" })).toBeTruthy();
-  expect(screen.getByRole("group", { name: "매수 많음 색" })).toBeTruthy();
+  const widthGroup = screen.getByRole("group", { name: "선 굵기" });
+  expect(within(widthGroup).getByRole("button", { name: "2px" }).getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByRole("button", { name: "매수 많음 색" })).toBeTruthy();
 
-  fireEvent.click(within(widthGroup).getByRole("button", { name: "4" }));
+  fireEvent.click(within(widthGroup).getByRole("button", { name: "4px" }));
+  fireEvent.click(screen.getByRole("button", { name: "매도 많음 색" }));
   fireEvent.click(within(screen.getByRole("group", { name: "매도 많음 색" })).getByRole("button", { name: "청록 #00A993" }));
   await waitFor(() => {
     expect(indicatorOf(id)?.style.width).toBe(4);
@@ -380,6 +359,19 @@ test("호가비 설정 양식은 선 굵기와 매도·매수 많음 색만 보�
 
   revert();
   expect(indicatorOf(id)?.style).toEqual({ colors: ["down", "up"], width: 2 });
+});
+
+test("이동평균 선은 모양을 고르고 색을 바꿔도 모양이 남으며, 처음 색으로 돌아간다", async () => {
+  const cellId = firstCellId();
+  const id = useLayoutStore.getState().addIndicator(cellId, { kind: "ma", method: "sma", period: 20 }, { colors: ["ind-3"], width: 1 }, "price")!;
+  render(<LiveIchimokuHarness cellId={cellId} initial={indicatorOf(id)!} onRevertReady={() => {}} />);
+  await Promise.resolve();
+  fireEvent.click(screen.getByRole("button", { name: "선 색·굵기·모양" }));
+  fireEvent.click(screen.getByRole("button", { name: "점선" }));
+  fireEvent.click(screen.getByRole("button", { name: "상승" }));
+  expect(indicatorOf(id)?.style).toMatchObject({ colors: ["up"], lines: { ma: { dash: "dotted" } } });
+  fireEvent.click(screen.getByRole("button", { name: "처음 색" }));
+  expect(indicatorOf(id)?.style).toMatchObject({ colors: ["ind-1"], lines: { ma: { dash: "dotted" } } });
 });
 
 const COLOR_INVARIANT_CASES: readonly { name: string; spec: IndicatorSpec; style?: Partial<IndicatorConfig["style"]> }[] = [
@@ -408,12 +400,13 @@ const COLOR_INVARIANT_CASES: readonly { name: string; spec: IndicatorSpec; style
 
 type ColorInvariantCase = (typeof COLOR_INVARIANT_CASES)[number];
 
-const colorTableLabelsOf = (spec: IndicatorSpec): string[] => [
-  ...(colorLine(spec) === null ? [] : ["선 색"]),
-  ...editablePartsOf(spec).map((part) => part.label),
+const COLOR_PARTS = / 색$/;
+const paintedPartsOf = (spec: IndicatorSpec): string[] => hasLineLooks(spec.kind) ? [] : [
+  ...(colorLine(spec) === null ? [] : ["선"]),
+  ...editablePartsOf(spec).map((part) => part.label.replace(COLOR_PARTS, "")),
 ];
 
-function openColorTables(entry: ColorInvariantCase) {
+function openSettings(entry: ColorInvariantCase) {
   const cellId = firstCellId();
   const colors = entry.style?.colors ?? initialColorsFor(entry.spec, "ind-2");
   const id = useLayoutStore.getState().addIndicator(
@@ -422,48 +415,34 @@ function openColorTables(entry: ColorInvariantCase) {
     { colors, width: 1, ...entry.style },
     placementOf(entry.spec),
   )!;
-  const { container } = render(<LiveIchimokuHarness cellId={cellId} initial={indicatorOf(id)!} onRevertReady={() => {}} foldColors />);
-  return { id, tables: [...container.querySelectorAll<HTMLElement>(".color-table")] };
+  render(<LiveIchimokuHarness cellId={cellId} initial={indicatorOf(id)!} onRevertReady={() => {}} />);
+  return id;
 }
 
-const SWATCH_ROWS = [...PALETTE_TABLE.map((row) => row.label), "테마 색"];
+function openPart(part: string): HTMLElement {
+  fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${escapeRegExp(part)} 색`) }));
+  return screen.getByRole("group", { name: `${part} 색` });
+}
 
-const swatchRowsOf = (table: HTMLElement) =>
-  [...table.querySelectorAll<HTMLElement>(".color-table-row")].map((row) => ({
-    label: row.getAttribute("aria-label"),
-    swatches: [...row.querySelectorAll<HTMLButtonElement>("button")],
-  }));
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-test.each(COLOR_INVARIANT_CASES)("레지스트리 색상표 목록($name): 화면의 색상표와 스와치 줄이 색 불변식을 확인하는 목록과 같다", async (entry) => {
-  const { tables } = openColorTables(entry);
+test.each(COLOR_INVARIANT_CASES)("색을 고르는 부품($name): 화면의 단추가 색 불변식을 확인하는 부품과 같고 저마다 40색을 보인다", async (entry) => {
+  openSettings(entry);
   await Promise.resolve();
-  expect(tables.map((table) => table.getAttribute("aria-label"))).toEqual(colorTableLabelsOf(entry.spec));
-  for (const table of tables) {
-    const rows = swatchRowsOf(table);
-    expect(rows.map((row) => row.label)).toEqual(SWATCH_ROWS);
-    expect(rows.slice(0, -1).flatMap((row) => row.swatches).length, `${entry.name} 색상표 스와치 개수`).toBe(40);
-    expect([8, 10], `${entry.name} 테마 스와치 개수`).toContain(rows.at(-1)!.swatches.length);
-    expect(table.querySelectorAll(".color-cell").length).toBe(rows.flatMap((row) => row.swatches).length);
-  }
+  const parts = paintedPartsOf(entry.spec);
+  const shown = screen.queryAllByRole("button", { name: / 색(·|$)/ }).map((button) => button.getAttribute("aria-label")!.replace(/ 색.*$/, ""));
+  if (!hasLineLooks(entry.spec.kind)) expect(shown).toEqual(parts);
+  for (const part of parts) expect(openPart(part).querySelectorAll(".color-cell")).toHaveLength(40);
 });
 
-const SWATCH_ROW_CASES = COLOR_INVARIANT_CASES.flatMap((entry) =>
-  colorTableLabelsOf(entry.spec).flatMap((part, tableIndex) =>
-    SWATCH_ROWS.map((row, rowIndex) => ({ name: entry.name, part, row, entry, tableIndex, rowIndex }))));
-
-test.each(SWATCH_ROW_CASES)("레지스트리 색 불변식($name, $part, $row): 누르지 않은 스와치를 누르면 보이는 부품의 해석 색이 반드시 바뀐다", async ({ entry, tableIndex, rowIndex }) => {
-  const { id, tables } = openColorTables(entry);
+test.each(COLOR_INVARIANT_CASES.flatMap((entry) => paintedPartsOf(entry.spec).map((part) => ({ name: entry.name, part, entry }))))("색 불변식($name, $part): 누르지 않은 색을 누르면 보이는 부품의 해석 색이 반드시 바뀐다", async ({ entry, part }) => {
+  const id = openSettings(entry);
   await Promise.resolve();
-  const { swatches } = swatchRowsOf(tables[tableIndex]!)[rowIndex]!;
-  expect(swatches.length).toBeGreaterThan(0);
-
-  for (const button of swatches) {
+  for (const button of openPart(part).querySelectorAll<HTMLButtonElement>("button")) {
     const wasPressed = button.getAttribute("aria-pressed") === "true";
     const before = visibleResolvedColors(indicatorOf(id)!, TEST_TOKENS);
     fireEvent.click(button);
     expect(button.getAttribute("aria-pressed"), `${entry.name} ${button.getAttribute("aria-label")}`).toBe("true");
-    if (!wasPressed) {
-      expect(visibleResolvedColors(indicatorOf(id)!, TEST_TOKENS), `${entry.name} ${button.getAttribute("aria-label")}`).not.toEqual(before);
-    }
+    if (!wasPressed) expect(visibleResolvedColors(indicatorOf(id)!, TEST_TOKENS), `${entry.name} ${button.getAttribute("aria-label")}`).not.toEqual(before);
   }
 });

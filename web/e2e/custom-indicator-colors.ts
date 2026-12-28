@@ -25,10 +25,11 @@ export const painted = (page: Page, hex: string, opacity: number) => page.evalua
 export async function choose(detail: Locator, section: string, open: string | null, label: string, swatch: RegExp): Promise<string> {
   const region = detail.getByRole("region", { name: section, exact: true });
   if (open) await region.getByRole("button", { name: open }).click();
-  const table = region.getByRole("group", { name: label, exact: true });
-  await table.locator(".color-table-head").click();
+  await region.locator(".drop-bud-open").click();
+  const table = region.page().getByRole("group", { name: label, exact: true });
   const cellButton = table.getByRole("button", { name: swatch });
   const hex = (await cellButton.getAttribute("aria-label"))!.split(" ").at(-1)!;
   await cellButton.click();
+  await region.locator(".drop-bud-open").click();
   return hex;
 }

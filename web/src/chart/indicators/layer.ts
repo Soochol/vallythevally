@@ -40,8 +40,8 @@ import type { PaneBounds } from "./legendRows";
 import { applyToPoints, changesOnlyTail, DrawQueue, pointAtTime } from "./drawQueue";
 import { FinancialIndicatorStore } from "./financialFamily";
 import { addBaselineOverlay, type BaselineOverlaySeries } from "./baselineOverlay";
-import { addIchimokuCloud, buildIchimokuCloudPoints, ichimokuLineOpacities, ichimokuLineWidth, ichimokuPalette, ichimokuSwatchColor, type IchimokuCloudSeries } from "./ichimokuCloud";
-import { type IndicatorSpec, isAnchoredVwap, isDashedIndicatorColor, isFinancial, isFinancialBar, isFlow, isForeignBrokerFlow, isInvestorFlow, isMicro, isProPriceOverlay, isProgramFlow, isFreshWall, isQuoteDepth, isQuoteRatio, isQuoteTotals, isNetQuoteTotals, isViewedFlow, isTapeVelocity, isTechnical, isTickCvd, isVolumeProfile, type PlotLineId as LineId, type QuoteRatioSpec, type QuoteTotalsSpec, isBarLine, partColor, placementsOf, specLines, specName, nameParts, type NameToken, usesQuoteTotalsFeed, opensAsCode } from "./kinds";
+import { addIchimokuCloud, buildIchimokuCloudPoints, ichimokuLineOpacities, ichimokuPalette, ichimokuSwatchColor, type IchimokuCloudSeries } from "./ichimokuCloud";
+import { type IndicatorSpec, isAnchoredVwap, isFinancial, isFinancialBar, isFlow, isForeignBrokerFlow, isInvestorFlow, isMicro, isProPriceOverlay, isProgramFlow, isFreshWall, isQuoteDepth, isQuoteRatio, isQuoteTotals, isNetQuoteTotals, isViewedFlow, isTapeVelocity, isTechnical, isTickCvd, isVolumeProfile, type PlotLineId as LineId, type QuoteRatioSpec, type QuoteTotalsSpec, isBarLine, partColor, placementsOf, specLines, specName, nameParts, type NameToken, usesQuoteTotalsFeed, opensAsCode } from "./kinds";
 import { activeVolumeProfileSummary, type LogicalIndexRange } from "./volumeProfile";
 import { drawsBesideLines, isCustom, type CustomView } from "./custom";
 import { type ChartMaterial, familyOf, type FinancialMaterial, type ForeignBrokerMaterial, type InvestorMaterial, type ProgramMaterial, type QuoteMaterial, type TapeMaterial, type TierMaterial, type MaterialColumns, type MaterialFamily, materialsOf, materialsUsedBy, type MaterialValues, isFeedMaterial, readCodes, readsFeeds } from "./materials";
@@ -50,6 +50,7 @@ import type { CustomExtras } from "./customExtras";
 import type { SeriesKey } from "../../api/bars";
 import { cloudLineIds, CUSTOM_AREA_ALPHA, CUSTOM_PRICE_PANE_MARGINS, customAxisUnit, customBarColor, customLegendColor, customPaint, customScaleId, customStroke, formatCustom, customZeroPair, drawsBySign, hasOwnScale, isInCustomZeroPair, offPriceScale, samePaint, shapeKey, toneColor, type CustomPaint } from "./customDraw";
 import { lineShape } from "./customResolve";
+import { isLineHidden, lineDashOf, lineWidthOf } from "./lineLook";
 import { baselineLineWidth, effectiveBarOpacity, isLineOscillator, THIN_TOTALS_LINE_WIDTH } from "./flowLook";
 import { VolumeProfileOverlay, type VolumeProfileLayer } from "./volumeProfilePrimitive";
 import { InvestorFlowController, type InvestorFamilyDeps, type InvestorTarget } from "./investorFamily";
@@ -741,7 +742,7 @@ export class IndicatorLayer {
     const s = this.shown.get(id);
     if (!s || !s.config.visible) return [];
     return s.lines
-      .filter((line) => (line.shape === "line" || line.shape === "area") && line.points.length > 0)
+      .filter((line) => (line.shape === "line" || line.shape === "area") && !isLineHidden(s.config, line.id) && line.points.length > 0)
       .map((line) => ({ lineId: line.id, priceOverlay: line.priceOverlay === true, color: resolvePartColor(s.config, line.id, this.host.tokens()), points: [...line.points] }));
   }
 
@@ -1358,12 +1359,12 @@ export class IndicatorLayer {
           ? []
           : config.spec.kind === "ichimoku"
             ? this.ichimokuLegendValues(config, s, time, tokens)
-            : s.lines.filter((line) => line.shape !== "hidden").map((line) => {
+            : s.lines.filter((line) => line.shape !== "hidden" && !isLineHidden(config, line.id)).map((line) => {
                 const pt = this.pointForLegend(line, time);
                 const color = line.paint ? toneColor(line.paint, pt, tokens) ?? customLegendColor(line.paint, line.shape === "bar" || drawsBySign(config, line.id), tokens) : isBarLine(line.id) ? tokens.text2 : resolvePartColor(config, line.id, tokens);
                 return { text: this.legendText(config, pt, line.id), color };
               });
-      const primary = lines.findIndex((l) => lineShape(config, l) !== "bar" && lineShape(config, l) !== "hidden");
+      const primary = lines.findIndex((l) => lineShape(config, l) !== "bar" && lineShape(config, l) !== "hidden" && !isLineHidden(config, l));
       const customSwatch = isCustom(config.spec) ? lines[primary] ?? lines.find((l) => lineShape(config, l) !== "hidden") : undefined;
       const group: IndicatorRowGroup | undefined =
         config.panel === "price" && config.spec.kind === "ma"
@@ -1452,7 +1453,7 @@ export class IndicatorLayer {
           }
         } else {
           for (const line of shown.lines) {
-            if (line.shape === "hidden") continue;
+            if (line.shape === "hidden" || isLineHidden(config, line.id)) continue;
             this.syncLineLegend(line, config, totalTimes);
             slots.push(line.legendValues.values);
           }
@@ -1821,7 +1822,9 @@ export class IndicatorLayer {
   private addLines(config: IndicatorConfig, kept: readonly Line[]): Line[] {
     const pane = this.paneOf(config);
     const mergedVolume = this.isVolumeMergedWithOther(config);
-    return specLines(config.spec).map((id, i): Line => {
+    const ids = specLines(config.spec);
+    const guided = ids.find((id) => !isLineHidden(config, id)) ?? ids[0];
+    return ids.map((id): Line => {
       const plot = this.addPlot(config, id, pane);
       const { series } = plot;
       // 새 pane은 차트 단위 rightPriceScale을 물려받는데, 가격 패널의 축 모드(%·로그)를 바꾸면 그 값도 바뀐다.
@@ -1833,7 +1836,7 @@ export class IndicatorLayer {
       }
       if (isVolumeOverPrice(config)) series.priceScale().applyOptions({ mode: PriceScaleMode.Normal, scaleMargins: volumeOverlayMargins(config.style) });
       if ((isVolumeOverPrice(config) || mergedVolume) && id === "volume") series.setSeriesOrder(0);
-      const guides = i === 0 ? (GUIDES[config.spec.kind] ?? []).map((price) => series.createPriceLine(this.guide(price))) : [];
+      const guides = id === guided ? (GUIDES[config.spec.kind] ?? []).map((price) => series.createPriceLine(this.guide(price))) : [];
       const same = kept.find((line) => line.id === id);
       if (offPriceScale(config, id)) series.priceScale().applyOptions({ mode: PriceScaleMode.Normal, scaleMargins: CUSTOM_PRICE_PANE_MARGINS });
       const line: Line = {
@@ -1992,19 +1995,18 @@ export class IndicatorLayer {
     const tokens = this.host.tokens();
     const palette = ichimokuPalette(tokens, config.style.colors);
     const opacities = ichimokuLineOpacities(tokens.chartBg);
-    const baseWidth = config.style.width;
-    const lineStyle = isDashedIndicatorColor(partColor(config.spec, config.style.colors, id)) ? ("dashed" as const) : ("solid" as const);
+    const stroke = { lineWidth: lineWidthOf(config, id), lineStyle: lineDashOf(config, id) };
     switch (id) {
       case "conversion":
-        return { visible: config.visible && style.showConversion, color: palette.conversion, lineWidth: ichimokuLineWidth(baseWidth, id), lineStyle, opacity: opacities.conversion };
+        return { visible: config.visible && style.showConversion, color: palette.conversion, ...stroke, opacity: opacities.conversion };
       case "base":
-        return { visible: config.visible && style.showBase, color: palette.base, lineWidth: ichimokuLineWidth(baseWidth, id), lineStyle, opacity: opacities.base };
+        return { visible: config.visible && style.showBase, color: palette.base, ...stroke, opacity: opacities.base };
       case "spanA":
-        return { visible: config.visible && style.showSpanA, color: palette.spanA, lineWidth: ichimokuLineWidth(baseWidth, id), lineStyle, opacity: opacities.spanA };
+        return { visible: config.visible && style.showSpanA, color: palette.spanA, ...stroke, opacity: opacities.spanA };
       case "spanB":
-        return { visible: config.visible && style.showSpanB, color: palette.spanB, lineWidth: ichimokuLineWidth(baseWidth, id), lineStyle, opacity: opacities.spanB };
+        return { visible: config.visible && style.showSpanB, color: palette.spanB, ...stroke, opacity: opacities.spanB };
       case "lagging":
-        return { visible: config.visible && style.showLagging, color: palette.lagging, lineWidth: ichimokuLineWidth(baseWidth, id), lineStyle: "dashed" as const, opacity: opacities.lagging };
+        return { visible: config.visible && style.showLagging, color: palette.lagging, ...stroke, opacity: opacities.lagging };
       default:
         return null;
     }
@@ -2066,7 +2068,7 @@ export class IndicatorLayer {
   private lineOptions(config: IndicatorConfig, id: LineId) {
     const tokens = this.host.tokens();
     const common = {
-      visible: config.visible,
+      visible: config.visible && !isLineHidden(config, id),
       priceLineVisible: false,
       lastValueVisible: false,
       title: "",
@@ -2095,8 +2097,8 @@ export class IndicatorLayer {
     const line = {
       ...common,
       ...this.toned(config, color),
-      lineWidth: config.style.width,
-      lineStyle: isDashedIndicatorColor(colorToken) ? ("dashed" as const) : ("solid" as const),
+      lineWidth: lineWidthOf(config, id),
+      lineStyle: lineDashOf(config, id),
       opacity: 1,
     };
     return isOverlay(config, id) ? { ...line, halo: config.id === this.previewId, autoscaleInfoProvider } : { ...line, crosshairMarkerVisible: false };
@@ -2151,12 +2153,22 @@ export class IndicatorLayer {
       dimTopColor,
       dimBottomColor,
       filled: paint ? lineShape(config, id) === "area" : fillsBaseline(config),
-      lineWidth: paint ? customStroke(config, id).lineWidth : baselineLineWidth(config),
+      ...(paint ? customStroke(config, id) : { lineWidth: baselineLineWidth(config), lineStyle: "solid" as const }),
       opacity: 1,
     };
   }
 
+  private placeGuides(s: Shown): void {
+    const holder = s.lines.find((line) => line.guides.length > 0);
+    const target = s.lines.find((line) => !isLineHidden(s.config, line.id));
+    if (!holder || !target || holder === target) return;
+    holder.guides.forEach((guide) => holder.series.removePriceLine(guide));
+    holder.guides = [];
+    target.guides = (GUIDES[s.config.spec.kind] ?? []).map((price) => target.series.createPriceLine(this.guide(price)));
+  }
+
   private styleLines(s: Shown): void {
+    this.placeGuides(s);
     s.lines.forEach((line) => {
       const paint = customPaint(s.config, line.id);
       if (paint && line.paint && !samePaint(paint, line.paint)) {

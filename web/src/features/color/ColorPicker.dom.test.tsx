@@ -10,7 +10,7 @@ import { clearSettingsHistory, undoChartSettings, watchChartSettings } from "../
 import { useLiveIndicatorDraft } from "../indicator-dialog/liveDraft";
 import { IndicatorSettingsForm } from "../indicator-dialog/IndicatorSettingsForm";
 import { ColorPicker, readRecent } from "./ColorPicker";
-import { ColorTable, type ThemeSwatch } from "./ColorTable";
+import { LineLookPanel } from "../chart-settings/LineLookPanel";
 
 vi.mock("../../chart/indicators/validate", () => ({
   loadValidator: () => Promise.resolve(() => ({ ok: true as const })),
@@ -69,18 +69,13 @@ function ColorPickerHarness({
   );
 }
 
-const LEGACY_THEME: readonly ThemeSwatch<"ind-1" | "ind-2">[] = [
-  { name: "테마 1", value: "ind-1", css: "#E3BE76" },
-  { name: "테마 2", value: "ind-2", css: "#B9A6FF" },
-];
-
-function ColorTableHarness({ initial = "ind-1" }: { initial?: HexColor | PaletteColorToken | "ind-1" | "ind-2" }) {
+function LinePanelHarness({ initial = "ind-1" }: { initial?: HexColor | PaletteColorToken | "ind-1" | "ind-2" }) {
   const [value, setValue] = useState<HexColor | PaletteColorToken | "ind-1" | "ind-2">(initial);
   return (
     <div>
       <button type="button" data-testid="outside">바깥</button>
       <output data-testid="table-value">{value}</output>
-      <ColorTable<"ind-1" | "ind-2"> label="선 색" value={value} legacyTheme={LEGACY_THEME} onChange={setValue} />
+      <LineLookPanel<"ind-1" | "ind-2"> label="선" color={value} css={`var(--${value})`} onChange={({ color }) => { if (color !== undefined) setValue(color); }} />
     </div>
   );
 }
@@ -171,12 +166,12 @@ test("기본 색상 탭은 $pal-* 토큰을 저장하고 최근 HEX에 남기지
   unmount();
 });
 
-test("IndicatorSettingsForm ColorTable은 pal-* 유채·무채 토큰을 저장하고 기존 ind-* 지표는 머리말에 테마 N을 보인다", async () => {
+test("IndicatorSettingsForm 선 판은 pal-* 유채·무채 토큰을 저장하고 지표 기본색은 다른 색 고르기 앞에 점으로 보이며 처음 색으로 돌아간다", async () => {
   const CELL = windowId("cell-0");
   const initialIndicator = {
-    id: "rsi",
-    spec: { kind: "rsi" as const, period: 14, signal: null },
-    panel: "p2",
+    id: "ma",
+    spec: { kind: "ma" as const, method: "sma" as const, period: 14 },
+    panel: "price" as const,
     visible: true,
     style: { colors: ["ind-2" as const], width: 1 as const },
   };
@@ -198,16 +193,17 @@ test("IndicatorSettingsForm ColorTable은 pal-* 유채·무채 토큰을 저장�
 
   render(<IndicatorFormHarness />);
   const colorOf = () => chartWindow(useLayoutStore.getState().layout, CELL).chartSettings.indicators[0]!.style.colors[0];
+  fireEvent.click(screen.getByRole("button", { name: "선 색·굵기·모양" }));
   const colorGroup = screen.getByRole("group", { name: "선 색" });
-  expect(colorGroup.textContent).toContain("테마 2");
+  const custom = screen.getByRole("button", { name: "다른 색 고르기" });
+  expect(custom.querySelector("i")?.style.background).toBe("var(--ind-2)");
 
-  fireEvent.click(within(colorGroup).getByRole("button", { name: "직접 고르기" }));
+  fireEvent.click(custom);
   const customDialog = screen.getByRole("dialog", { name: "선 색" });
   fireEvent.change(within(customDialog).getByRole("textbox", { name: "HEX" }), { target: { value: "#112233" } });
   await waitFor(() => expect(colorOf()).toBe("#112233"));
   fireEvent.keyDown(customDialog, { key: "Escape" });
   await waitFor(() => expect(colorOf()).toBe("ind-2"));
-  expect(colorGroup.textContent).toContain("테마 2");
 
   fireEvent.click(within(colorGroup).getByRole("button", { name: "강한 빨강 #FBA7AA" }));
   await waitFor(() => expect(colorOf()).toBe("pal-red-strong"));
@@ -223,6 +219,10 @@ test("IndicatorSettingsForm ColorTable은 pal-* 유채·무채 토큰을 저장�
 
   fireEvent.click(within(colorGroup).getByRole("button", { name: "무채색 10 #43474B" }));
   await waitFor(() => expect(colorOf()).toBe("pal-gray-10"));
+  expect(custom.querySelector("i")).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: "처음 색" }));
+  await waitFor(() => expect(colorOf()).toBe("ind-1"));
 });
 
 test("F7: ColorDialog는 스와치·탭·스위치 버튼에서 Enter를 가로채지 않고 비버튼 컨트롤에서만 확정한다", () => {
@@ -286,8 +286,8 @@ test("F13: 트리거 버튼 재클릭으로 닫을 때도 확정 경로를 거�
   expect(readRecent().map(String)).toEqual(["#114477"]);
   unmount();
 
-  render(<ColorTableHarness initial="ind-1" />);
-  const tableTrigger = screen.getByRole("button", { name: "직접 고르기" });
+  render(<LinePanelHarness initial="ind-1" />);
+  const tableTrigger = screen.getByRole("button", { name: "다른 색 고르기" });
   fireEvent.click(tableTrigger);
   const dialog = screen.getByRole("dialog", { name: "선 색" });
   fireEvent.change(within(dialog).getByRole("textbox", { name: "HEX" }), { target: { value: "#336699" } });
@@ -296,12 +296,12 @@ test("F13: 트리거 버튼 재클릭으로 닫을 때도 확정 경로를 거�
   expect(readRecent().map(String)).toEqual(["#336699", "#114477"]);
 });
 
-test("F12: ColorTable 직접 고르기 중 700ms 이상 미리보기와 Esc 복구는 settingsHistory를 오염시키지 않고 확정 시 단일 항목으로 기록된다", async () => {
+test("F12: 선 판 다른 색 고르기 중 700ms 이상 미리보기와 Esc 복구는 settingsHistory를 오염시키지 않고 확정 시 단일 항목으로 기록된다", async () => {
   const CELL = windowId("cell-0");
   const initialIndicator = {
-    id: "rsi",
-    spec: { kind: "rsi" as const, period: 14, signal: null },
-    panel: "p2",
+    id: "ma",
+    spec: { kind: "ma" as const, method: "sma" as const, period: 14 },
+    panel: "price" as const,
     visible: true,
     style: { colors: ["ind-1" as const], width: 1 as const },
   };
@@ -326,9 +326,10 @@ test("F12: ColorTable 직접 고르기 중 700ms 이상 미리보기와 Esc 복�
 
   try {
     render(<IndicatorFormHarness />);
+    fireEvent.click(screen.getByRole("button", { name: "선 색·굵기·모양" }));
     const colorOf = () => chartWindow(useLayoutStore.getState().layout, CELL).chartSettings.indicators[0]!.style.colors[0];
 
-    fireEvent.click(screen.getByRole("button", { name: "직접 고르기" }));
+    fireEvent.click(screen.getByRole("button", { name: "다른 색 고르기" }));
     const dialog1 = screen.getByRole("dialog", { name: "선 색" });
     fireEvent.change(within(dialog1).getByRole("textbox", { name: "HEX" }), { target: { value: "#112233" } });
     await waitFor(() => expect(colorOf()).toBe("#112233"));
@@ -342,7 +343,7 @@ test("F12: ColorTable 직접 고르기 중 700ms 이상 미리보기와 Esc 복�
     expect(undoChartSettings({ kind: "open" })).toBe(false);
     expect(colorOf()).toBe("ind-1");
 
-    fireEvent.click(screen.getByRole("button", { name: "직접 고르기" }));
+    fireEvent.click(screen.getByRole("button", { name: "다른 색 고르기" }));
     const dialog2 = screen.getByRole("dialog", { name: "선 색" });
     fireEvent.change(within(dialog2).getByRole("textbox", { name: "HEX" }), { target: { value: "#223344" } });
     await waitFor(() => expect(colorOf()).toBe("#223344"));
@@ -379,10 +380,10 @@ test("Escape는 열기 직전 raw 색상·불투명도·토글 상태로 복구�
   expect(readRecent().map(String)).toEqual([]);
 });
 
-test("ColorTable 직접 고르기 ColorDialog도 즉시 적용·확정·Esc 테마 토큰 복구를 동일하게 수행한다", () => {
-  render(<ColorTableHarness initial="ind-1" />);
+test("선 판 다른 색 고르기 ColorDialog도 즉시 적용·확정·Esc 테마 토큰 복구를 동일하게 수행한다", () => {
+  render(<LinePanelHarness initial="ind-1" />);
 
-  fireEvent.click(screen.getByRole("button", { name: "직접 고르기" }));
+  fireEvent.click(screen.getByRole("button", { name: "다른 색 고르기" }));
   const dialog = screen.getByRole("dialog", { name: "선 색" });
   expect(within(dialog).queryByRole("button", { name: "취소" })).toBeNull();
   expect(within(dialog).queryByRole("button", { name: "선택" })).toBeNull();
@@ -396,7 +397,7 @@ test("ColorTable 직접 고르기 ColorDialog도 즉시 적용·확정·Esc 테�
   expect(screen.getByTestId("table-value").textContent).toBe("ind-1");
   expect(readRecent().map(String)).toEqual([]);
 
-  fireEvent.click(screen.getByRole("button", { name: "직접 고르기" }));
+  fireEvent.click(screen.getByRole("button", { name: "다른 색 고르기" }));
   const dialog2 = screen.getByRole("dialog", { name: "선 색" });
   const hexInput2 = within(dialog2).getByRole("textbox", { name: "HEX" });
   fireEvent.change(hexInput2, { target: { value: "#336699" } });
@@ -404,16 +405,14 @@ test("ColorTable 직접 고르기 ColorDialog도 즉시 적용·확정·Esc 테�
   expect(screen.queryByRole("dialog", { name: "선 색" })).toBeNull();
   expect(screen.getByTestId("table-value").textContent).toBe("#336699");
   expect(readRecent().map(String)).toEqual(["#336699"]);
-  const recentGroup = screen.getByRole("group", { name: "최근 쓴 색상" });
-  expect(within(recentGroup).getByRole("button", { name: "최근 색상 #336699" })).toBeTruthy();
 });
 
-test("직접 고르기 중 다른 차트 설정을 변경한 뒤 Esc 취소해도 무관한 설정의 언두 이력이 유지된다", async () => {
+test("다른 색 고르기 중 다른 차트 설정을 변경한 뒤 Esc 취소해도 무관한 설정의 언두 이력이 유지된다", async () => {
   const CELL = windowId("cell-0");
   const initialIndicator = {
-    id: "rsi",
-    spec: { kind: "rsi" as const, period: 14, signal: null },
-    panel: "p2",
+    id: "ma",
+    spec: { kind: "ma" as const, method: "sma" as const, period: 14 },
+    panel: "price" as const,
     visible: true,
     style: { colors: ["ind-1" as const], width: 1 as const },
   };
@@ -447,9 +446,10 @@ test("직접 고르기 중 다른 차트 설정을 변경한 뒤 Esc 취소해�
 
   try {
     render(<IndicatorFormHarness />);
+    fireEvent.click(screen.getByRole("button", { name: "선 색·굵기·모양" }));
     const settingsOf = () => chartWindow(useLayoutStore.getState().layout, CELL).chartSettings;
 
-    fireEvent.click(screen.getByRole("button", { name: "직접 고르기" }));
+    fireEvent.click(screen.getByRole("button", { name: "다른 색 고르기" }));
     const dialog = screen.getByRole("dialog", { name: "선 색" });
     fireEvent.change(within(dialog).getByRole("textbox", { name: "HEX" }), { target: { value: "#112233" } });
     await waitFor(() => expect(settingsOf().indicators[0]!.style.colors[0]).toBe("#112233"));

@@ -240,6 +240,7 @@ export function DropBud({ name, trigger, children }: { readonly name: string; re
           solid
           data-drop=""
           data-bud=""
+          blockChartKeys={false}
           anchor={opener}
           anchorRect={anchorRect}
           placement="right"

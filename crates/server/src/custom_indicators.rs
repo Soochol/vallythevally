@@ -44,6 +44,15 @@ pub enum CustomIndicatorPlotView {
     Hidden,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum CustomIndicatorPlotDash {
+    Solid,
+    Dashed,
+    Dotted,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -55,6 +64,9 @@ pub struct CustomIndicatorPlotLook {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub dashed: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub dash: Option<CustomIndicatorPlotDash>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -296,7 +308,7 @@ mod tests {
     use super::*;
 
     fn input(id: &str, source: &str, revision: i64) -> CustomIndicatorInput {
-        let plot = CustomIndicatorPlotLook { label: "이평".into(), color: Some("#fa0".into()), width: Some(1.5), view: Some(CustomIndicatorPlotView::Line), dashed: None };
+        let plot = CustomIndicatorPlotLook { label: "이평".into(), color: Some("#fa0".into()), width: Some(1.5), view: Some(CustomIndicatorPlotView::Line), dashed: None, dash: None };
         let look = CustomIndicatorLook { place: Some(CustomIndicatorPlace::Price), plots: vec![plot] };
         CustomIndicatorInput { id: id.into(), name: "내 이평".into(), source: source.into(), look, revision: Revision(revision), description: None, origin_source: None }
     }
@@ -378,9 +390,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_saved_look_keeps_which_lines_are_dashed() {
+    async fn a_saved_look_keeps_how_each_line_is_dashed() {
         let (_dir, db) = db().await;
-        let look = serde_json::json!({ "place": null, "plots": [{ "label": "후행", "color": null, "width": 1.2, "view": null, "dashed": true }] });
+        let look = serde_json::json!({ "place": null, "plots": [{ "label": "후행", "color": null, "width": 1.2, "view": null, "dashed": true }, { "label": "상단", "color": null, "width": 1.0, "view": null, "dash": "dotted" }] });
         let dashed = CustomIndicatorInput { look: serde_json::from_value(look.clone()).unwrap(), ..input("A", "", 1) };
         upsert_custom_indicator(&db, dashed, UnixSeconds(1)).await.unwrap();
         let saved = get_custom_indicator(&db, "A").await.unwrap().unwrap();

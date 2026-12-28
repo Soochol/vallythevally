@@ -297,16 +297,13 @@ test("시리즈 선 색과 굵기를 바꾸면 SVG에 즉시 반영되고 새로
   const stylePanel = page.getByRole("dialog", { name: "코스피 색·굵기" });
   await expect(stylePanel).toBeVisible();
 
-  await stylePanel.getByRole("group", { name: "코스피 선 굵기" }).getByRole("button", { name: "4px" }).click();
-  const themeGroup = stylePanel.getByRole("group", { name: "테마 색" });
-  await expect(stylePanel.getByRole("group", { name: "색상표" }).getByRole("button")).toHaveCount(40);
-  await expect(themeGroup.getByRole("button")).toHaveCount(8);
-  for (let i = 17; i <= 24; i += 1) {
-    await expect(themeGroup.getByRole("button", { name: new RegExp(`^테마 ${i} `) })).toBeVisible();
-  }
-  await themeGroup.getByRole("button", { name: /^테마 24 / }).click();
+  await stylePanel.getByRole("group", { name: "코스피 굵기" }).getByRole("button", { name: "4px" }).click();
+  await expect(stylePanel.getByRole("button", { name: "처음 색", exact: true })).toHaveAttribute("aria-pressed", "true");
+  const colors = stylePanel.getByRole("group", { name: "코스피 색", exact: true });
+  await expect(colors.getByRole("button")).toHaveCount(40);
+  await colors.getByRole("button", { name: /^주황 / }).click();
 
-  await expect(kospiLine).toHaveAttribute("data-series-color", "ind-24");
+  await expect(kospiLine).toHaveAttribute("data-series-color", "pal-orange-base");
   await expect(kospiLine).toHaveAttribute("data-series-width", "4");
   await expect(kospiLine).toHaveAttribute("stroke-width", "4");
 
@@ -314,12 +311,12 @@ test("시리즈 선 색과 굵기를 바꾸면 SVG에 즉시 반영되고 새로
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
   await page.keyboard.press("Control+s");
-  await pollSaved(() => savedIndexWindow(scenario)?.view?.styles?.kospi).toEqual({ color: "ind-24", width: 4 });
+  await pollSaved(() => savedIndexWindow(scenario)?.view?.styles?.kospi).toEqual({ color: "pal-orange-base", width: 4 });
 
   const nextDialog = await openSettings(page);
   await nextDialog.getByRole("button", { name: "코스닥 색·굵기" }).click();
   const kosdaqPanel = page.getByRole("dialog", { name: "코스닥 색·굵기" });
-  await kosdaqPanel.getByRole("group", { name: "색상표" }).getByRole("button").nth(20).click();
+  await kosdaqPanel.getByRole("group", { name: "코스닥 색", exact: true }).getByRole("button").nth(20).click();
   await expect(win(page).locator('[data-series-line="kosdaq"]')).toHaveAttribute("data-series-color", "pal-red-soft");
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
@@ -329,7 +326,7 @@ test("시리즈 선 색과 굵기를 바꾸면 SVG에 즉시 반영되고 새로
 
   await page.reload();
   const reloadedLine = page.locator('[data-index-intraday-window]').first().locator('[data-series-line="kospi"]');
-  await expect(reloadedLine).toHaveAttribute("data-series-color", "ind-24");
+  await expect(reloadedLine).toHaveAttribute("data-series-color", "pal-orange-base");
   await expect(reloadedLine).toHaveAttribute("data-series-width", "4");
   await expect(reloadedLine).toHaveAttribute("stroke-width", "4");
   await expect(win(page).locator('[data-series-line="kosdaq"]')).toHaveAttribute("data-series-color", "pal-red-soft");

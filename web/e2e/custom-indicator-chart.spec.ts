@@ -36,7 +36,7 @@ test("저장한 내 지표를 목록에서 켜면 선과 범례 값이 그려지
   const detail = await openGearDetail(page, "이격");
   await detail.getByRole("textbox", { name: "기간" }).fill("5");
   await expect(legend.filter({ hasText: "이격" })).not.toHaveText(before);
-  await detail.getByRole("group", { name: "이격 모양" }).getByRole("button", { name: "막대" }).click();
+  await detail.getByRole("group", { name: "이격 그리기" }).getByRole("button", { name: "막대" }).click();
 
   await legendCard(page).getByRole("button", { name: "지우기", exact: true }).click();
   await expect(legend.filter({ hasText: "이격" })).toHaveCount(0);

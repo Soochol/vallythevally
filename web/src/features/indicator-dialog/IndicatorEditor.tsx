@@ -10,7 +10,8 @@ import { ChevronRightIcon, DRAWING_ICONS, EyeIcon, Icon } from "../../ui/icons";
 import { isUndoKey, undoChartSettings } from "../../chart/settingsHistory";
 import { removeIndicatorWithUndo } from "../indicator-inspector/removalUndo";
 import { Segmented, type SegmentedOption } from "../ui/Segmented";
-import { startDraft, type Draft } from "./indicatorForm";
+import { endSettingPeek, peekSetting } from "../../stores/settingsPeek";
+import { draftStyle, nextColor, startDraft, type Draft } from "./indicatorForm";
 import { IndicatorSettingsForm } from "./IndicatorSettingsForm";
 import { useLiveIndicatorDraft } from "./liveDraft";
 
@@ -28,12 +29,19 @@ const sameSetup = (a: IndicatorConfig, b: IndicatorConfig): boolean =>
 export function useIndicatorEditor(cellId: WindowId, initial: IndicatorConfig) {
   const { draft, setDraft, validator, check, color, revert } = useLiveIndicatorDraft(cellId, initial);
   const live = useLayoutStore((s) => chartWindows(s.layout).find((cell) => cell.id === cellId)?.chartSettings.indicators.find((i) => i.id === initial.id)) ?? initial;
+  const startBase = useLayoutStore((s) => nextColor(chartWindows(s.layout).find((cell) => cell.id === cellId)?.chartSettings.indicators.filter((i) => i.id !== initial.id) ?? []));
   const [placed, setPlaced] = useState(false);
   const modified = placed || !sameSetup(live, initial);
 
   const change = (next: Draft) => {
     if (next.placement !== draft.placement) setPlaced(true);
     setDraft(next);
+  };
+
+  const peek = (next: Draft | null) => {
+    if (next === null) return endSettingPeek();
+    const style = draftStyle(next, next.colors);
+    peekSetting("chart", (saved) => ({ ...saved, indicators: saved.indicators.map((item) => (item.id === initial.id ? { ...item, style } : item)) }), cellId);
   };
 
   const backToStart = () => {
@@ -56,7 +64,7 @@ export function useIndicatorEditor(cellId: WindowId, initial: IndicatorConfig) {
     syncFromStore();
   };
 
-  return { draft, change, check, color, validator, live, modified, backToStart, undoKeys, syncFromStore };
+  return { draft, startBase, change, peek, check, color, validator, live, modified, backToStart, undoKeys, syncFromStore };
 }
 
 export type IndicatorEditorState = ReturnType<typeof useIndicatorEditor>;
@@ -67,11 +75,11 @@ export function IndicatorEditorBody({ cellId, editor, onClose, rearrange = false
   onClose(): void;
   rearrange?: boolean;
 }) {
-  const { draft, change, check, live } = editor;
+  const { draft, change, peek, check, live } = editor;
   return (
     <>
       <div role="group" aria-label="설정값" className="flex flex-col gap-3">
-        <IndicatorSettingsForm draft={draft} errors={check.errors} onChange={change} foldColors />
+        <IndicatorSettingsForm draft={draft} errors={check.errors} onChange={change} onPeek={peek} startBase={editor.startBase} />
         <EditorErrors editor={editor} />
       </div>
       {live.panel !== "price" && <PanelPlace cellId={cellId} config={live} onClose={onClose} rearrange={rearrange} />}

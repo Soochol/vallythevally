@@ -1,7 +1,7 @@
 import { type RefObject, useCallback, useMemo, useSyncExternalStore } from "react";
 import type { IndexIntradayView } from "../../api/generated/IndexIntradayView";
 import type { IndexSeries } from "../../api/generated/IndexSeries";
-import { indicatorCssColor } from "../../chart/indicators/kinds";
+import { indicatorCssColor, type IndicatorToken } from "../../chart/indicators/kinds";
 import { readChartBackgroundHex } from "../../chart/theme";
 import type { WindowId } from "../../layout/kinds";
 import {
@@ -17,24 +17,21 @@ import { appliedThemeKey, DEFAULT_THEME_KEY, subscribeTheme } from "../../persis
 import { useLayoutStore } from "../../stores/layout";
 import { endSettingPeek, type IndexLook, peekSetting } from "../../stores/settingsPeek";
 import { useIndexSettingsPanel } from "../../stores/indexSettingsPanel";
-import { useColorMore } from "../color/colorMore";
-import { ColorTable } from "../color/ColorTable";
-import { DASHED_INDICATOR_SWATCHES, LEGACY_INDICATOR_SWATCHES } from "../color/indicatorSwatches";
+import { startColor } from "../color/quickColors";
+import { LineStyleButton } from "../chart-settings/LineStyleButton";
 import { PopToggle } from "../overlay/PopoverFrame";
-import { DropBud, DropChoice, DropPills, DropRow, SettingsDrop } from "../overlay/SettingsDrop";
+import { DropPills, DropRow, SettingsDrop } from "../overlay/SettingsDrop";
 import { TextButton } from "../ui/WindowRows";
 import "./indexIntraday.css";
 
-type WidthChoice = `${IndexLineWidth}`;
-
-const WIDTH_OPTIONS = INDEX_LINE_WIDTHS.map((width) => ({ value: `${width}` as WidthChoice, label: String(width), ariaLabel: `${width}px` }));
+interface SeriesPatch { color?: IndexSeriesColor; width?: IndexLineWidth }
 
 const withSeries = (look: IndexLook, seriesId: IndexSeries, on: boolean): IndexLook => {
   const others = activeIndexSeries(look.series).filter((item) => item !== seriesId);
   return { ...look, series: on ? [...others, seriesId] : others };
 };
 
-const withStyle = (view: IndexIntradayView | undefined, seriesId: IndexSeries, patch: { color?: IndexSeriesColor; width?: IndexLineWidth }): IndexIntradayView => {
+const withStyle = (view: IndexIntradayView | undefined, seriesId: IndexSeries, patch: SeriesPatch): IndexIntradayView => {
   const styles = view?.styles ?? {};
   return { ...view, styles: { ...styles, [seriesId]: { ...styles[seriesId], ...patch } } };
 };
@@ -47,7 +44,6 @@ export function IndexIntradaySettingsPopover({ windowId, anchor }: { windowId: W
   const setWindowIndexIntraday = useLayoutStore((s) => s.setWindowIndexIntraday);
   const themeKey = useSyncExternalStore(subscribeTheme, () => appliedThemeKey(), () => DEFAULT_THEME_KEY);
   const chartBg = useMemo(() => (themeKey ? readChartBackgroundHex() : ""), [themeKey]);
-  const colorMore = useColorMore();
   const selectedSeries = useMemo(
     () => activeIndexSeries(windowState?.series).filter((seriesId) => INDEX_SERIES_META[seriesId].available),
     [windowState?.series],
@@ -71,7 +67,7 @@ export function IndexIntradaySettingsPopover({ windowId, anchor }: { windowId: W
   );
 
   const updateSeriesStyle = useCallback(
-    (seriesId: IndexSeries, patch: { color?: IndexSeriesColor; width?: IndexLineWidth }) => {
+    (seriesId: IndexSeries, patch: SeriesPatch) => {
       patchView(withStyle(windowState?.view, seriesId, patch));
     },
     [patchView, windowState?.view],
@@ -80,7 +76,7 @@ export function IndexIntradaySettingsPopover({ windowId, anchor }: { windowId: W
   const hasCustomizedStyles = Boolean(view?.styles && Object.keys(view.styles).length > 0);
   const close = () => useIndexSettingsPanel.getState().close(windowId);
 
-  const peekStyle = (seriesId: IndexSeries, patch: { color?: IndexSeriesColor; width?: IndexLineWidth } | null) => {
+  const peekStyle = (seriesId: IndexSeries, patch: SeriesPatch | null) => {
     if (patch === null) endSettingPeek();
     else peekSetting("index", (saved) => ({ ...saved, view: withStyle(saved.view, seriesId, patch) }), windowId);
   };
@@ -109,28 +105,15 @@ export function IndexIntradaySettingsPopover({ windowId, anchor }: { windowId: W
                   onChange={(next) => toggleSeries(seriesId, next)}
                 />
                 {enabled && (
-                  <DropBud name={`${name} 색·굵기`} trigger={<i className="idx-width-bar" style={{ height: style.width, color: lineColor }} />}>
-                    <ColorTable
-                      label="선 색"
-                      value={style.color}
-                      theme={DASHED_INDICATOR_SWATCHES}
-                      legacyTheme={LEGACY_INDICATOR_SWATCHES}
-                      width={style.width}
-                      more={colorMore}
-                      adaptContrast
-                      onPeek={(color) => peekStyle(seriesId, color && { color })}
-                      onChange={(color) => updateSeriesStyle(seriesId, { color })}
-                    />
-                    <DropRow label="굵기">
-                      <DropChoice<WidthChoice>
-                        label={`${name} 선 굵기`}
-                        options={WIDTH_OPTIONS}
-                        value={`${style.width}`}
-                        onPeek={(next) => peekStyle(seriesId, next && { width: Number(next) as IndexLineWidth })}
-                        onChange={(next) => updateSeriesStyle(seriesId, { width: Number(next) as IndexLineWidth })}
-                      />
-                    </DropRow>
-                  </DropBud>
+                  <LineStyleButton<IndicatorToken>
+                    label={name}
+                    line={{ color: style.color, width: style.width }}
+                    css={lineColor}
+                    widths={INDEX_LINE_WIDTHS}
+                    quick={[startColor(INDEX_SERIES_META[seriesId].defaultColor)]}
+                    onPeek={(patch) => peekStyle(seriesId, patch as SeriesPatch | null)}
+                    onChange={(patch) => updateSeriesStyle(seriesId, patch as SeriesPatch)}
+                  />
                 )}
               </span>
             );

@@ -172,7 +172,7 @@ test("일봉에서 외국인·기관·프로그램 순매수를 추가하고 단
   await expect(foreignRow).toContainText("누적 +30.0만주");
 
   await graph.getByRole("button", { name: "라인", exact: true }).click();
-  await expect(detail.getByRole("group", { name: "굵기" })).toBeVisible();
+  await expect(detail.getByRole("button", { name: "선 굵기", exact: true })).toBeVisible();
 
   await graph.getByRole("button", { name: "라인+오실레이터", exact: true }).click();
   await expect(foreignRow).toContainText("순매수 +20.0만주");

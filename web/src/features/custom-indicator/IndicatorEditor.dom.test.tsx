@@ -138,20 +138,22 @@ describe("지표 코드 판", () => {
     expect((button("5 선 지우기") as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it("줄 오른쪽의 그래프를 누르면 지표 카드와 같은 색상표와 모양·굵기가 열리고, 다시 누르면 닫힌다", async () => {
+  it("줄 오른쪽의 그래프를 누르면 지표 설정과 같은 선 판이 열리고, 다시 누르면 닫힌다", async () => {
     const { watch } = await mount();
     look("20");
-    expect(tools("20 선").getByRole("radio", { name: "보통" }).getAttribute("aria-checked")).toBe("true");
-    expect(within(tools("20 선").getByRole("group", { name: "색상표" })).getAllByRole("button")).toHaveLength(40);
+    expect(tools("20 선").getByRole("button", { name: "2px" }).getAttribute("aria-pressed")).toBe("true");
+    expect(within(tools("20 선").getByRole("group", { name: "20 색" })).getAllByRole("button")).toHaveLength(40);
     fireEvent.click(tools("20 선").getByRole("button", { name: /^강한 파랑 / }));
     expect(watch.onPlotLook).toHaveBeenLastCalledWith("20", { color: "pal-blue-strong" });
-    fireEvent.click(tools("20 선").getByRole("radio", { name: "굵게" }));
+    fireEvent.click(tools("20 선").getByRole("button", { name: "3px" }));
     expect(watch.onPlotLook).toHaveBeenLastCalledWith("20", { width: 3 });
-    fireEvent.click(tools("20 선").getByRole("radio", { name: "막대" }));
+    fireEvent.click(tools("20 선").getByRole("button", { name: "점선" }));
+    expect(watch.onPlotLook).toHaveBeenLastCalledWith("20", { dash: "dotted" });
+    fireEvent.click(tools("20 선").getByRole("button", { name: "막대" }));
     expect(watch.onPlotLook).toHaveBeenLastCalledWith("20", { view: "bar" });
-    fireEvent.click(button("20 숨기기"));
+    fireEvent.click(screen.getByRole("switch", { name: "20 보이기" }));
     expect(watch.onPlotLook).toHaveBeenLastCalledWith("20", { view: "hidden" });
-    fireEvent.click(button("20 보이기"));
+    fireEvent.click(screen.getByRole("switch", { name: "20 보이기" }));
     expect(watch.onPlotLook).toHaveBeenLastCalledWith("20", { view: null });
     look("20");
     expect(screen.queryByRole("dialog")).toBeNull();

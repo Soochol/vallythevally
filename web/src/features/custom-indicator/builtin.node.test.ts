@@ -139,9 +139,14 @@ describe("기본 지표의 코드", () => {
 
   it("원본이 점선인 선은 점선으로, 굵기는 원본 그대로 담는다", () => {
     const built = read([config({ kind: "ichimoku", conversion: 9, base: 26, spanB: 52, displacement: 26 })])!;
-    expect(built.look.plots.map((plot) => [plot.width, plot.dashed === true])).toEqual([[1.6, false], [2, false], [1, false], [1, false], [1.2, true]]);
+    expect(built.look.plots.map((plot) => [plot.width, plot.dash ?? "solid"])).toEqual([[1.6, "solid"], [2, "solid"], [1, "solid"], [1, "solid"], [1.2, "dashed"]]);
     const guides = read([config({ kind: "rsi", period: 14, signal: null }, "rsi")])!.look.plots.slice(1);
-    expect(guides.map((plot) => plot.dashed)).toEqual([true, true]);
+    expect(guides.map((plot) => plot.dash)).toEqual(["dashed", "dashed"]);
+  });
+
+  it("선마다 고른 굵기·모양·끄기를 코드의 선에 그대로 담는다", () => {
+    const built = read([config({ kind: "bollinger", period: 20, k: 2 }, "price", { style: { colors: ["ind-1"], width: 1, lines: { upper: { width: 4, dash: "dotted" }, lower: { hidden: true } } } })])!;
+    expect(built.look.plots.map((plot) => [plot.width, plot.dash ?? "solid", plot.view])).toEqual([[4, "dotted", "line"], [1, "solid", "line"], [1, "solid", "hidden"]]);
   });
 
   it("코드 열기 단추가 있는 지표는 모두 읽을 수 있는 코드가 되고, 없는 지표는 봉마다 값 하나로 옮길 수 없는 것뿐이다", () => {

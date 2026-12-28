@@ -1,6 +1,6 @@
 import type { Condition } from "../../api/generated/Condition";
 import type { ConditionCode } from "../../api/generated/ConditionCode";
-import { isCustom, plotStyleOf, type CustomDefinition, type CustomSpec } from "../../chart/indicators/custom";
+import { isCustom, plotStyleOf, savedPlotDash, type CustomDefinition, type CustomSpec } from "../../chart/indicators/custom";
 import { customPlacement, customStyle } from "../../chart/indicators/customStyle";
 import { KINDS } from "../../chart/indicators/kinds";
 import { asOneSettingsStep, withoutSettingsHistory } from "../../chart/settingsHistory";
@@ -359,7 +359,7 @@ export function openPanelSession(target: IndicatorCodeTarget, analyze: Analyze, 
   const heldLook = (label: string, patch: LookPatch): LookPatch => {
     const config = line();
     const held = config ? plotStyleOf(config.style.plots, label) : state().look.plots.find((plot) => plot.label === label);
-    return Object.fromEntries(Object.keys(patch).map((key) => [key, held?.[key as keyof LookPatch] ?? null]));
+    return Object.fromEntries(Object.keys(patch).map((key) => [key, key === "dash" ? savedPlotDash(held) ?? "solid" : held?.[key as Exclude<keyof LookPatch, "dash">] ?? null]));
   };
 
   const chosenNow = (): Readonly<Record<string, number>> => {

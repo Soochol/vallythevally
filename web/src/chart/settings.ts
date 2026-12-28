@@ -5,8 +5,9 @@ import type { SymbolCode } from "../api/generated/SymbolCode";
 import { isMinutePeriod } from "../lib/symbol";
 import { defaultSlotColor, FRESH_WALL_WINDOW_MAX, FRESH_WALL_WINDOW_MIN, isIndicatorColor, isTechnical, type IndicatorColor, KINDS, type Placement, placementOf, placementsOf, setPartColor, validateNonTechnicalSpec } from "./indicators/kinds";
 import { scaleDomainOf } from "./indicators/scales";
-import { CUSTOM_VIEWS, isPlotWidth, storedSpec, type CustomPlotStyle, type CustomPlotStyles } from "./indicators/custom";
-import { DEFAULT_DAY_LEVELS, readDayLevels, sameDayLevels, type DayLevelsSettings } from "./dayLevels";
+import { CUSTOM_VIEWS, isPlotWidth, savedPlotDash, storedSpec, type CustomPlotStyle, type CustomPlotStyles } from "./indicators/custom";
+import { DEFAULT_DAY_LEVELS, isDayLevelDash, readDayLevels, sameDayLevels, type DayLevelsSettings } from "./dayLevels";
+import { styledLinesOf, withLineLook, type LineLooks } from "./indicators/lineLook";
 import { DEFAULT_PRICE_LINE, type PriceLineSettings, readPriceLine, samePriceLine } from "./priceLine";
 import { isRightOffset, RIGHT_OFFSET_DEFAULT } from "./rightOffset";
 
@@ -65,7 +66,7 @@ export interface IndicatorConfig {
   panel: "price" | Panel["id"];
   visible: boolean;
   alertsOff?: true;
-  style: { colors: IndicatorColor[]; width: LineWidth; barOpacity?: number; overlayHeight?: number; ichimoku?: IchimokuStyle; plots?: CustomPlotStyles };
+  style: { colors: IndicatorColor[]; width: LineWidth; barOpacity?: number; overlayHeight?: number; ichimoku?: IchimokuStyle; plots?: CustomPlotStyles; lines?: LineLooks };
   axis?: IndicatorAxis;
 }
 
@@ -100,6 +101,7 @@ function normalizeIndicatorStyle(kind: IndicatorKind, style: IndicatorConfig["st
     overlayHeight: overlayHeightOf(style),
     ...(kind === "ichimoku" ? { ichimoku: ichimokuStyleOf(style) } : {}),
     ...(kind === "custom" ? { plots: style.plots ?? {} } : {}),
+    lines: style.lines ?? {},
   };
 }
 export function sameIndicatorStyle(
@@ -617,17 +619,32 @@ function readPlotStyles(raw: unknown): CustomPlotStyles | null {
   const styles: [string, CustomPlotStyle][] = [];
   for (const [label, entry] of Object.entries(raw)) {
     if (!isRecord(entry)) return null;
-    const { color, width, view, dashed } = entry;
+    const { color, width, view } = entry;
+    const dash = savedPlotDash(entry);
     if (width !== undefined && !isPlotWidth(width)) return null;
     if (view !== undefined && !isOneOf(CUSTOM_VIEWS, view)) return null;
     styles.push([label, {
       ...(isIndicatorColor(color) ? { color } : {}),
       ...(width === undefined ? {} : { width }),
       ...(view === undefined ? {} : { view }),
-      ...(dashed === true ? { dashed } : {}),
+      ...(dash === undefined ? {} : { dash }),
     }]);
   }
   return Object.fromEntries(styles);
+}
+
+function readLineLooks(spec: IndicatorSpec, raw: unknown): LineLooks {
+  if (!isRecord(raw)) return {};
+  return styledLinesOf(spec).reduce<LineLooks>((looks, id) => {
+    const entry = raw[id];
+    if (!isRecord(entry)) return looks;
+    const { width, dash, hidden } = entry;
+    return withLineLook(looks, [id], {
+      width: isOneOf(WIDTHS, width) ? width : undefined,
+      dash: isDayLevelDash(dash) ? dash : undefined,
+      hidden: hidden === true ? hidden : undefined,
+    });
+  }, {});
 }
 
 const readParams = (raw: unknown): Record<string, number> | null =>
@@ -649,6 +666,7 @@ function readIndicator(raw: unknown): IndicatorConfig | null {
   if (style.ichimoku !== undefined && ichimoku === null) return null;
   const plots = spec.kind !== "custom" || style.plots === undefined ? undefined : readPlotStyles(style.plots);
   if (plots === null) return null;
+  const lines = readLineLooks(spec, style.lines);
   if (spec.kind === "ichimoku" && isRecord(style.ichimoku)) {
     if (isIndicatorColor(style.ichimoku.spanAColor)) colors = setPartColor(spec, colors, "spanA", style.ichimoku.spanAColor);
     if (isIndicatorColor(style.ichimoku.spanBColor)) colors = setPartColor(spec, colors, "spanB", style.ichimoku.spanBColor);
@@ -673,6 +691,7 @@ function readIndicator(raw: unknown): IndicatorConfig | null {
       ...(overlayHeight === undefined ? {} : { overlayHeight }),
       ...(ichimoku === undefined || ichimoku === null ? {} : { ichimoku }),
       ...(plots === undefined ? {} : { plots }),
+      ...(Object.keys(lines).length === 0 ? {} : { lines }),
     },
     ...(axis === undefined || axis === "auto" ? {} : { axis }),
   };

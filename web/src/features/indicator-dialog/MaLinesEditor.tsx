@@ -160,7 +160,7 @@ function MaLineRow({ cellId, line, chartBg, active, styleOpen, syncNonce, onTogg
             onChange={editor.change}
             only="line"
             lineSample={false}
-            foldColors
+            startBase={editor.startBase}
           />
         </div>
       )}

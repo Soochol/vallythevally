@@ -170,7 +170,7 @@ test("분봉 당일·전일 가격선 설정·병합 라벨·테마 전환·유�
 
   await panel.getByRole("button", { name: "기준가 색·굵기·모양" }).click();
   const baseColorDialog = page.getByRole("dialog", { name: "기준가 색·굵기·모양" });
-  await baseColorDialog.getByRole("button", { name: "직접 고르기" }).click();
+  await baseColorDialog.getByRole("button", { name: "다른 색 고르기" }).click();
   const hexInput = page.getByRole("textbox", { name: "HEX" });
   await hexInput.fill("#FF33AA");
   await hexInput.press("Enter");

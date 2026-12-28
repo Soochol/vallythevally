@@ -80,8 +80,13 @@ class FakeSeries {
   priceScale() {
     return { applyOptions: (options: object) => this.scaleOptions.push(options) };
   }
+  priceLines = 0;
   createPriceLine() {
+    this.priceLines++;
     return { applyOptions() {} };
+  }
+  removePriceLine() {
+    this.priceLines--;
   }
   attachPrimitive(_primitive?: ISeriesPrimitive<Time>) {}
   detachPrimitive(_primitive?: ISeriesPrimitive<Time>) {}
@@ -2740,8 +2745,26 @@ test("내 지표의 선 이름은 그대로 두고 식만 구름 두 개로 바�
 });
 
 test("내 지표는 1과 5 사이의 소수 굵기와 점선을 그대로 그린다", () => {
-  const f = fixture("1m", [customConfig([{ label: "힘" }], { styles: { 힘: { width: 1.6, dashed: true } } })], CUSTOM_PANELS);
-  expect(optionsOf(f.active[0]!)).toMatchObject({ lineWidth: 1.6, lineStyle: "dashed" });
+  const f = fixture("1m", [customConfig([{ label: "힘" }], { styles: { 힘: { width: 1.6, dash: "dotted" } } })], CUSTOM_PANELS);
+  expect(optionsOf(f.active[0]!)).toMatchObject({ lineWidth: 1.6, lineStyle: "dotted" });
+});
+
+test("기본 지표는 선마다 고른 굵기와 모양으로 그리고, 고르지 않은 선은 원래 굵기를 쓴다", () => {
+  const f = fixture("1m", [{ ...ICHIMOKU, style: { colors: ["ind-1"], width: 1, lines: { base: { width: 5, dash: "dotted" }, lagging: { dash: "solid" } } } }]);
+  expect(LINES.map((_, i) => [optionsOf(f.active[i]!).lineWidth, optionsOf(f.active[i]!).lineStyle])).toEqual([[1.6, "solid"], [5, "dotted"], [1, "solid"], [1, "solid"], [1.2, "solid"]]);
+  f.layer.dispose();
+});
+
+test("끈 선은 차트에서 숨고 안내선은 남은 선으로 옮겨 간다", () => {
+  const stoch: IndicatorConfig = { id: "stoch", spec: { kind: "stochSlow", k: 14, d: 3, smooth: 3 }, panel: "p", visible: true, style: { colors: ["ind-1"], width: 1 } };
+  const f = fixture("1m", [stoch], CUSTOM_PANELS.map((panel) => ({ ...panel, id: "p" })));
+  const seen = () => f.active.map((series) => [optionsOf(series).visible, series.priceLines]);
+  expect(seen()).toEqual([[true, 2], [true, 0]]);
+
+  f.layer.setConfigs([{ ...stoch, style: { ...stoch.style, lines: { k: { hidden: true } } } }], CUSTOM_PANELS.map((panel) => ({ ...panel, id: "p" })));
+
+  expect(seen()).toEqual([[false, 0], [true, 2]]);
+  f.layer.dispose();
 });
 
 test("내 지표의 안내선 색은 기본 지표의 안내선과 같은 옅은 색이다", () => {
