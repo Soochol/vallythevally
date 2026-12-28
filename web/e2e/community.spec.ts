@@ -594,7 +594,9 @@ test("떠 있는 채팅 창: 토글, 헤더 드래그 이동, 모서리 크기 �
   await page.mouse.move(resizeStartX, resizeStartY);
   await page.mouse.down();
   await page.mouse.move(resizeStartX + 80, resizeStartY + 60, { steps: 6 });
+  await expect(chatWindow.locator(".edge-light")).toHaveCSS("opacity", "1");
   await page.mouse.up();
+  await expect(chatWindow.locator(".edge-light")).not.toHaveAttribute("data-resizing");
 
   const resizedBox = (await chatWindow.boundingBox())!;
   expect(Math.round(resizedBox.x)).toBe(Math.round(movedBox.x));

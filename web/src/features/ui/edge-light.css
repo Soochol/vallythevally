@@ -1,0 +1,51 @@
+.edge-light {
+  --edge-spread: circle 120px;
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-sticky);
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: var(--edge-strength, 0);
+  transition: opacity var(--dur) var(--ease);
+}
+
+.edge-light[data-resizing] {
+  --edge-spread: circle farthest-side;
+  opacity: 1;
+}
+
+.edge-light-halo {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  filter: blur(var(--s2));
+  opacity: var(--edge-glow);
+}
+
+.edge-light::after,
+.edge-light-halo::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  padding: var(--s0);
+  border-radius: inherit;
+  background: radial-gradient(var(--edge-spread) at var(--edge-pin-x, var(--edge-x, 100%)) var(--edge-pin-y, var(--edge-y, 100%)), var(--accent), transparent);
+  mask: linear-gradient(var(--text) 0 0) content-box exclude, linear-gradient(var(--text) 0 0);
+}
+
+.edge-light-halo::before {
+  padding: var(--s1);
+}
+
+@media (hover: none), (pointer: coarse) {
+  .edge-light:not([data-resizing]) {
+    --edge-spread: circle 48px;
+    opacity: max(var(--edge-strength, 0), 0.45);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .edge-light {
+    transition: none;
+  }
+}
