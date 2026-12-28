@@ -5,6 +5,7 @@ import { installFrameProbe } from "./frame-probe";
 import { cell, DEFAULT_LAYOUT_ID, expect, firstChart, openChart, pollSaved, reloadChart, saveLayout, test, withFirstChart, type Scenario } from "./harness";
 import { detailRegion, legendCard, openGearDetail, openPanelPlace, openSettingsFromLegend, rightPanel } from "./indicator-ui";
 import { openSystemSettings } from "./system-menu";
+import { openLineStyle } from "./indicator-line-style";
 
 test.use({ clockStart: "20261109100030", viewport: { width: 1280, height: 800 } });
 
@@ -223,11 +224,13 @@ test("숫자를 누르면 바로 아래 카드에서 값·굵기를 바꾸고 �
   await evidence(page, "pop-value-dark");
   await input.fill("60");
   await expect(number).toHaveText("60");
-  await popover.getByRole("group", { name: "굵기" }).getByRole("button", { name: "3", exact: true }).click();
+  const look = await openLineStyle(page, popover, "선");
+  await look.getByRole("button", { name: "3px", exact: true }).click();
   await expect.poll(async () => (await page.evaluate(() => window.frameProbe.snapshot())).filter((series) => series.type === "Custom").map((series) => series.style.width)).toContain(3);
   const before = (await colorsOf(page))[0];
-  await popover.getByRole("group", { name: "색상표", exact: true }).getByRole("button", { name: /^빨강 / }).first().click();
+  await look.getByRole("button", { name: /^빨강 / }).click();
   await expect.poll(async () => (await colorsOf(page))[0]).not.toBe(before);
+  await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   await saveLayout(page);
   await pollSaved(() => specs(scenario)).toEqual([{ kind: "ma", method: "sma", period: 60 }]);

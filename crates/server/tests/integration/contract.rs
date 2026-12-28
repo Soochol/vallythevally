@@ -15,7 +15,7 @@ use server::backtest_run::timing::{BacktestFillAt, BacktestReach, BacktestReachR
 use server::backtest_run::verdict::{BacktestNeighbor, BacktestVerdict};
 use server::backtest_run::{BacktestBadge, BacktestBadgeKind, BacktestDiagnostic, BacktestDiagnosticCategory, BacktestEquityPoint, BacktestExitReason, BacktestFromScreen, BacktestMetrics, BacktestMonth, BacktestParamSpec, BacktestParamValue, BacktestRequest, BacktestResponse, BacktestResult, BacktestSource, BacktestSpan, BacktestTrace, BacktestTraceBar, BacktestTracePlot, BacktestTraceRequest, BacktestTrade};
 use server::backtest_sweep::{SweepAxis, SweepEvent, SweepRequest, SweepSegment};
-use server::custom_indicators::{CustomIndicator, CustomIndicatorInput, CustomIndicatorLook, CustomIndicatorPlace, CustomIndicatorPlotLook, CustomIndicatorPlotView};
+use server::custom_indicators::{CustomIndicator, CustomIndicatorInput, CustomIndicatorLook, CustomIndicatorPlace, CustomIndicatorPlotDash, CustomIndicatorPlotLook, CustomIndicatorPlotView};
 use server::similar_patterns::{SavedMiniBar, SavedPatternBookmark, SavedPatternRef, SavedPatternSnapshotItem, SimilarPattern, SimilarPatternInput, SimilarPatternSummary};
 use server::strategies::{LeftOutCondition, Strategy, StrategyInput, StrategyOrigin, StrategyRun, StrategySummary};
 use server::script_assist::usage::{AssistLimits, AssistSpent, AssistUsage};
@@ -613,6 +613,7 @@ fn generated_typescript_matches_the_committed_files() {
         generated::<CustomIndicatorInput>(),
         generated::<CustomIndicatorLook>(),
         generated::<CustomIndicatorPlace>(),
+        generated::<CustomIndicatorPlotDash>(),
         generated::<CustomIndicatorPlotLook>(),
         generated::<CustomIndicatorPlotView>(),
         generated::<SweepAxis>(),

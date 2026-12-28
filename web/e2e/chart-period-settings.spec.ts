@@ -26,6 +26,7 @@ import {
   reloadChart,
 } from "./harness";
 import { clickHead, clickWindowAction } from "./window-grab";
+import { openLineStyle } from "./indicator-line-style";
 
 const popover = settingsPanel;
 const closeSettings = closeChartSettings;
@@ -383,8 +384,11 @@ test("지표 창 지표 탭의 같은 주기에 모두 적용은 표시 설정�
   const maDetail = detailRegion(page, "이동평균 설정");
   await expect(maDetail).toBeVisible();
   await maDetail.getByRole("button", { name: "이동평균 9", exact: true }).click();
-  await maDetail.getByRole("group", { name: "굵기" }).getByRole("button", { name: "3", exact: true }).click();
-  await maDetail.getByRole("group", { name: "색상표", exact: true }).getByRole("button", { name: "주황 #E77733", exact: true }).click();
+  const look = await openLineStyle(page, maDetail, "선");
+  await look.getByRole("button", { name: "3px", exact: true }).click();
+  await look.getByRole("button", { name: "주황 #E77733", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await expect(look).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(maDetail).toHaveCount(0);
 

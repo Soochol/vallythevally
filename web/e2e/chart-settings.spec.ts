@@ -9,6 +9,7 @@ import { chartHead, chartPriceRow, chartSymbol } from "./chart-head";
 import { closeChartSettings, expectBarCount, openBarCountInput, openChartSettings, pickBarCount, settingsPanel, typeBarCount } from "./chart-settings-menu";
 import { detailRegion, openSettingsFromLegend, rightPanel } from "./indicator-ui";
 import { pressChart } from "./phone-chart-touch";
+import { openLineStyle } from "./indicator-line-style";
 
 const RIGHT_OFFSET = 6;
 
@@ -1043,10 +1044,9 @@ test("지표 설정 카드에서 연 색 창을 Esc로 닫아도 카드는 남�
   await openSettingsFromLegend(page, cell(page).getByRole("button", { name: "RSI 14 설정 열기", exact: true }));
   await expect(rightPanel(page)).toHaveCount(0);
   const rsiDetail = detailRegion(page, "RSI 14 설정");
-  const moreColors = rsiDetail.getByRole("button", { name: "색 더 보기", exact: true });
-  if (await moreColors.count()) await moreColors.click();
-  await rsiDetail.getByRole("button", { name: "직접 고르기", exact: true }).click();
-  const colorDialog = page.getByRole("dialog", { name: /색$/ });
+  const look = await openLineStyle(page, rsiDetail, "RSI");
+  await look.getByRole("button", { name: "다른 색 고르기", exact: true }).click();
+  const colorDialog = page.getByRole("dialog", { name: "RSI 색", exact: true });
   await expect(colorDialog).toBeVisible();
   await colorDialog.getByRole("tab", { name: "사용자 지정", exact: true }).click();
   await expect(colorDialog).toBeVisible();

@@ -31,7 +31,6 @@ test("추세선 작은 막대의 색·굵기·잠금·복제·삭제 되돌리�
   await expect(picker.getByRole("button", { name: "취소", exact: true })).toHaveCount(0);
   await expect(picker.getByRole("button", { name: "선택", exact: true })).toHaveCount(0);
   await expect(lineDialog(page).getByRole("group", { name: "선 색", exact: true }).getByRole("button")).toHaveCount(40);
-  await expect(picker.getByRole("group", { name: "테마 색", exact: true })).toHaveCount(0);
   await picker.getByRole("textbox", { name: "HEX", exact: true }).fill("#224466");
   await pollSaved(async () => (await drawings(scenario))[0]?.style).toMatchObject({ line: { color: "#224466" } });
   await page.keyboard.press("Enter");

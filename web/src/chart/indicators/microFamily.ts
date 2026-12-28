@@ -60,6 +60,7 @@ import {
   specName,
 } from "./kinds";
 import { type ForeignBrokerMaterial, type ProgramMaterial, type TapeMaterial, type TierMaterial, netOfDayTotals, usesFamily, usesProgramShare } from "./materials";
+import { isLineHidden } from "./lineLook";
 import type { IndicatorRow, LegendValue } from "./layer";
 import { bucketStartSec, type MicroFeedState, MicroSeries, type MicroTarget, sameTarget } from "./microSeries";
 import {
@@ -648,8 +649,8 @@ export class MicroIndicatorController {
     tokens: ThemeTokens,
     panel: IndicatorRow["panel"],
   ): IndicatorRow {
-    const lines = specLines(config.spec);
-    const primary = lines.length > 0 ? indicatorColorValue(tokens, lineColor(config.spec, config.style.colors, 0)) : tokens.text2;
+    const lines = specLines(config.spec).filter((id) => !isLineHidden(config, id));
+    const primary = lines[0] === undefined ? tokens.text2 : indicatorColorValue(tokens, partColor(config.spec, config.style.colors, lines[0]));
     if (!config.visible) return { id: config.id, name: specName(config.spec), color: primary, values: [], state: "hidden", panel };
     const state = this.cvd.state;
     const pt = this.resolvePoint(this.cvd, time);
@@ -658,8 +659,8 @@ export class MicroIndicatorController {
     if (statusText !== null) {
       return { id: config.id, name: specName(config.spec), color: primary, values: [{ text: statusText, color: tokens.text2 }], state: "ok", panel };
     }
-    const values: LegendValue[] = lines.map((lineId, i) => {
-      const color = indicatorColorValue(tokens, lineColor(config.spec, config.style.colors, i));
+    const values: LegendValue[] = lines.map((lineId) => {
+      const color = indicatorColorValue(tokens, partColor(config.spec, config.style.colors, lineId));
       const text = pt ? `${LINE_LABEL[lineId]} ${formatMillionWon(tickCvdLineValue(lineId, pt))}` : `${LINE_LABEL[lineId]} —`;
       return { text, color };
     });

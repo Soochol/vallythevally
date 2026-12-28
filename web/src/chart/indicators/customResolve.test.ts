@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { type ChartSettings, type IndicatorConfig, parseChartSettings, SAVED_CHART_BASE_SETTINGS } from "../settings";
-import { customOutputs, customParams, customTitle, type CustomDefinition, type CustomSpec } from "./custom";
+import { customOutputs, customParams, customTitle, savedPlotDash, type CustomDefinition, type CustomSpec } from "./custom";
 import { type CustomLibraryItem, resolveCustomIndicators } from "./customResolve";
 import { customPlacement, customStyle } from "./customStyle";
 import { chartIndicators, chartPanels } from "./shown";
@@ -128,4 +128,12 @@ test("엔진 결과 열은 선·색·표시·채움 뒤에 칠한 곳과 숫자�
     ["number:값", 7, 8],
     ["number:폭", 9, 10],
   ]);
+});
+
+test("저장한 선 모양은 새 이름을 먼저 읽고, 예전 점선 표시는 파선으로 읽는다", () => {
+  expect(savedPlotDash({ dash: "dotted", dashed: true })).toBe("dotted");
+  expect(savedPlotDash({ dashed: true })).toBe("dashed");
+  expect(savedPlotDash({ dash: "solid", dashed: true })).toBeUndefined();
+  expect(savedPlotDash({ dashed: false })).toBeUndefined();
+  expect(savedPlotDash()).toBeUndefined();
 });

@@ -37,7 +37,7 @@ const evidence = (page: Page, shot: string) =>
 
 test("카드는 이름 아래에 열리고 아래에 자리가 없으면 위에 열리며, 다시 누르거나 Esc로 닫는다", async ({ page, scenario }) => {
   await page.setViewportSize({ width: 1440, height: 1100 });
-  seed(scenario, [MA20, MACD, RSI], [{ id: "p2", stretch: 1 }, ...PANELS]);
+  seed(scenario, [MA20, MACD, RSI], [{ id: "p2", stretch: 1 }, ...PANELS.map((panel) => ({ ...panel, stretch: 0.3 }))]);
   await open(page);
   const card = legendCard(page);
 

@@ -43,13 +43,7 @@
 .ci-editor div.ci-ghost { display: flex; flex-wrap: wrap; gap: var(--s2); padding: var(--s0) var(--s3); border-top: 2px solid var(--accent); }
 .ci-editor .ci-ghost-tag { margin-right: var(--s2); padding: 0 var(--s1); border-radius: var(--r-s); background: var(--raised); color: var(--text); font-family: var(--font-sans); font-size: var(--fs-xs); white-space: nowrap; }
 .ci-editor .ci-ghost code { font-family: var(--font-mono); white-space: pre; }
-.ci-look-pop { width: min(336px, calc(100vw - var(--s4))); background: var(--overlay); }
-.ci-tools { display: flex; flex-direction: column; gap: var(--s3); }
-.ci-tools .pop-group { margin: 0; }
-.ci-tools + .ci-tools { margin-top: var(--s4); padding-top: var(--s3); border-top: 1px solid var(--line); }
-.ci-tools-head { display: flex; align-items: center; gap: var(--s1); }
-.ci-tools-head b { flex: 1; min-width: 0; font-size: var(--fs-s); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ci-follow { align-self: flex-start; margin-left: calc(-1 * var(--s2)); }
+.ci-follow { align-self: flex-start; margin: calc(-1 * var(--s1)) 0 calc(-1 * var(--s1)) calc(-1 * var(--s2)); }
 .ci-under { flex: none; min-height: var(--ctl-l); max-height: 40%; overflow-y: auto; padding: var(--s2) var(--s4); font-size: var(--fs-s); }
 .ci-used { margin-left: var(--s3); color: var(--text-3); font-family: var(--font-sans); font-size: var(--fs-xs); user-select: none; }
 .ci-screens { display: flex; flex-direction: column; gap: var(--s1); margin-top: var(--s2); color: var(--text-2); }

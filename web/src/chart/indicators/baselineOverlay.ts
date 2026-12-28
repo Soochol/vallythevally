@@ -12,7 +12,7 @@ import {
   type WhitespaceData,
 } from "lightweight-charts";
 import { withAlpha } from "../theme";
-import type { OverlayPoint } from "./overlayLine";
+import { dashPattern, type OverlayLineStyle, type OverlayPoint } from "./overlayLine";
 
 export interface BaselineOverlayOptions extends CustomSeriesOptions {
   baseValue: number;
@@ -22,6 +22,7 @@ export interface BaselineOverlayOptions extends CustomSeriesOptions {
   dimTopColor?: string;
   dimBottomColor?: string;
   lineWidth: number;
+  lineStyle: OverlayLineStyle;
   opacity: number;
 }
 
@@ -142,7 +143,7 @@ export class BaselineOverlayView implements ICustomSeriesPaneView<Time, OverlayP
           ctx.lineWidth = options.lineWidth;
 
           const fillRuns: FillRun[] = [];
-          const strokes: { readonly segment: BaselineSegment; readonly color: string }[] = [];
+          const strokes: { readonly segment: BaselineSegment; readonly color: string; readonly joined: boolean }[] = [];
           const isolated: PlottedPoint[] = [];
           let prev: PlottedPoint | null = null;
 
@@ -174,7 +175,7 @@ export class BaselineOverlayView implements ICustomSeriesPaneView<Time, OverlayP
                   ? (isDim && options.dimTopColor ? options.dimTopColor : options.topColor)
                   : (isDim && options.dimBottomColor ? options.dimBottomColor : options.bottomColor));
                 extendFillRuns(fillRuns, seg, color, joined);
-                strokes.push({ segment: seg, color });
+                strokes.push({ segment: seg, color, joined });
                 joined = true;
               }
               prev = { x: bar.x, y, v, dim: isDim, tone: bar.originalData.tone, connected: true };
@@ -185,7 +186,13 @@ export class BaselineOverlayView implements ICustomSeriesPaneView<Time, OverlayP
 
           if (prev !== null && !prev.connected) isolated.push(prev);
           if (options.filled) paintFillRuns(ctx, fillRuns, yBase);
-          for (const { segment, color } of strokes) {
+          const dash = dashPattern(options.lineStyle, options.lineWidth);
+          if (dash.length > 0) ctx.setLineDash(dash);
+          let travelled = 0;
+          for (const { segment, color, joined } of strokes) {
+            if (!joined) travelled = 0;
+            ctx.lineDashOffset = travelled;
+            travelled += Math.hypot(segment.x1 - segment.x0, segment.y1 - segment.y0);
             ctx.strokeStyle = color;
             ctx.beginPath();
             ctx.moveTo(segment.x0, segment.y0);
@@ -221,6 +228,7 @@ export class BaselineOverlayView implements ICustomSeriesPaneView<Time, OverlayP
       bottomColor: "",
       filled: true,
       lineWidth: 2,
+      lineStyle: "solid",
       opacity: 1,
     };
   }

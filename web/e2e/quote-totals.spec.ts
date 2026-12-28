@@ -4,6 +4,7 @@ import { parseChartSettings } from "../src/chart/settings";
 import { formatEokAmount, formatVolume } from "../src/lib/format";
 import { cell, chartPeriods, DEFAULT_LAYOUT_ID, expect, openChart, pollSaved, reloadChart, saveLayout, test, withFirstChart } from "./harness";
 import { addInput, expectOnChart, rightPanel, detailRegion, kindOption, openAdd, openSettingsFromLegend, closeGear } from "./indicator-ui";
+import { openLineStyle } from "./indicator-line-style";
 
 const ASK_SHARES = 61_287;
 const BID_SHARES = 110_859;
@@ -595,11 +596,13 @@ test.describe("호가비 지표", () => {
     const graph = detail.getByRole("group", { name: "그래프" });
     await graph.getByRole("button", { name: "라인", exact: true }).click();
     await expect(graph.getByRole("button", { name: "라인", exact: true })).toHaveAttribute("aria-pressed", "true");
-    await expect(detail).toContainText("선 굵기");
-    await expect(detail.getByRole("group", { name: "매도 많음 색" })).toBeVisible();
-    await expect(detail.getByRole("group", { name: "매수 많음 색" })).toBeVisible();
-    await detail.getByRole("group", { name: "굵기" }).getByRole("button", { name: "3", exact: true }).click();
-    await expect(detail.getByRole("group", { name: "굵기" }).getByRole("button", { name: "3", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(detail.getByRole("button", { name: "선 굵기", exact: true })).toBeVisible();
+    await expect(detail.getByRole("button", { name: "매도 많음 색", exact: true })).toBeVisible();
+    await expect(detail.getByRole("button", { name: "매수 많음 색", exact: true })).toBeVisible();
+    const look = await openLineStyle(page, detail, "선", "굵기");
+    await look.getByRole("button", { name: "3px", exact: true }).click();
+    await expect(look.getByRole("button", { name: "3px", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await page.keyboard.press("Escape");
     await closeGear(page);
 
     const periods = chartPeriods(page);
@@ -614,6 +617,6 @@ test.describe("호가비 지표", () => {
     await expect(ratioRow).toContainText("1.34배");
 
     await openSettingsFromLegend(page, ratioRow.locator("[data-indicator-edit]"));
-    await expect(detailRegion(page, "호가비 설정").getByRole("group", { name: "굵기" }).getByRole("button", { name: "3", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect((await openLineStyle(page, detailRegion(page, "호가비 설정"), "선", "굵기")).getByRole("button", { name: "3px", exact: true })).toHaveAttribute("aria-pressed", "true");
   });
 });

@@ -1,5 +1,6 @@
 import { customNameOf, customParamKey, type CustomDefinition } from "../../lib/customDefinition";
 import type { ScriptPaintSpec, ScriptParamSpec, ScriptPlotSpec } from "../../wasm/script/script.js";
+import type { DayLevelDash } from "../dayLevels";
 import type { IndicatorColor, IndicatorSpec } from "./kinds";
 import type { AlertColumn, OutputLine } from "./protocol";
 
@@ -16,11 +17,16 @@ export interface CustomSpec {
 export const CUSTOM_VIEWS = ["line", "bar", "area", "hidden"] as const;
 export type CustomView = (typeof CUSTOM_VIEWS)[number];
 
+export type PlotDash = Exclude<DayLevelDash, "solid">;
+
+export const savedPlotDash = ({ dash, dashed }: { readonly dash?: unknown; readonly dashed?: unknown } = {}): PlotDash | undefined =>
+  dash === "dashed" || dash === "dotted" ? dash : dash === undefined && dashed === true ? "dashed" : undefined;
+
 export interface CustomPlotStyle {
   color?: IndicatorColor;
   width?: number;
   view?: CustomView;
-  dashed?: boolean;
+  dash?: PlotDash;
 }
 
 export type CustomPlotStyles = Readonly<Record<string, CustomPlotStyle>>;

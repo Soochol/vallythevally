@@ -14,7 +14,7 @@ import {
 } from "lightweight-charts";
 import type { Bar } from "../../api/generated/Bar";
 import { isLightHex } from "../../lib/colorContrast";
-import type { IchimokuStyle, LineWidth } from "../settings";
+import type { IchimokuStyle } from "../settings";
 import { isDimmedAt, resolvePartColor, type ThemeTokens } from "../theme";
 import { toChartTime } from "../../lib/time";
 import { KINDS, type IndicatorColor } from "./kinds";
@@ -58,26 +58,6 @@ export function ichimokuLineOpacities(chartBg: string | undefined): IchimokuLine
     return { conversion: 0.98, base: 1, spanA: 0.86, spanB: 0.86, lagging: 0.92 };
   }
   return { conversion: 0.96, base: 0.98, spanA: 0.72, spanB: 0.72, lagging: 0.84 };
-}
-
-export type IchimokuLineId = "conversion" | "base" | "spanA" | "spanB" | "lagging";
-
-export function ichimokuLineWidth(baseWidth: LineWidth, id: IchimokuLineId): number {
-  switch (id) {
-    case "conversion":
-      return baseWidth + 0.6;
-    case "base":
-      return baseWidth + 1;
-    case "spanA":
-    case "spanB":
-      return baseWidth;
-    case "lagging":
-      return baseWidth + 0.2;
-    default: {
-      const _exhaustive: never = id;
-      return _exhaustive;
-    }
-  }
 }
 
 export function ichimokuSwatchColor(style: IchimokuStyle, palette: IchimokuPalette): string {

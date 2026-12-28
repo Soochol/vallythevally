@@ -396,7 +396,7 @@ function FloatingBar({ cellId }: { cellId: WindowId }) {
     <button type="button" className="draw-grip" aria-label="스타일 막대 옮기기" onPointerDown={(e) => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); drag.current = { x: e.clientX, y: e.clientY, baseX: position?.x ?? 0, baseY: position?.y ?? 0 }; }}
       onPointerMove={(e) => { const d = drag.current; if (d) useDrawingSession.getState().patchCell(cellId, { toolbarAt: { x: d.baseX + e.clientX - d.x, y: d.baseY + e.clientY - d.y } }); }} onPointerUp={() => { drag.current = null; }}><Icon path={DRAWING_ICONS.grip} /></button>
     {visibleSelected.length > 1 && <span className="draw-bar-count" aria-live="polite">{visibleSelected.length}개</span>}
-    {drawsLine && <LineButton label="선" look={look} capture={styleRestorer} onChange={changeLook} extra={single && <TemplateList drawing={first} change={change} />} />}
+    {drawsLine && <LineButton label="선" title={single ? tool.label : undefined} look={look} capture={styleRestorer} onChange={changeLook} extra={single && <TemplateList drawing={first} change={change} />} />}
     {fillVal && textColor === undefined && <ColorPicker compact label="채움 색" value={fillVal.color}
       toggle={{ label: "채움 켜기", checked: fillVal.on, onChange: (on) => applyLens((bar) => bar.fill, (fill) => ({ ...fill, on })) }}
       opacity={{ value: fillVal.opacity, min: 0, max: 0.85, onChange: (opacity) => applyLens((bar) => bar.fill, (fill) => ({ ...fill, on: opacity > 0, opacity })) }}

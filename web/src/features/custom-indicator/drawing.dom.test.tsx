@@ -42,19 +42,19 @@ describe("배경색·봉 색·숫자의 편집", () => {
     ]);
   });
 
-  it("배경은 처음 색을 색표에 보이고, 색을 고른 뒤에만 처음 색으로 되돌린다", () => {
+  it("배경은 처음 색이 골라져 있고, 다른 색을 고른 뒤 처음 색을 누르면 되돌린다", () => {
     const onLook = vi.fn();
     const popover = (color: string | null) => (
       <LineLookPopover anchor={{ current: null }} items={itemsOn(1)} plots={[{ label: "과열", color, width: null, view: null }]} removable onLook={onLook} onRemove={vi.fn()} onClose={vi.fn()} />
     );
     const view = render(popover(null));
     const tools = screen.getByRole("group", { name: "과열 배경" });
-    expect(within(tools).queryByRole("button", { name: "처음 색으로" })).toBeNull();
+    expect(within(tools).getByRole("button", { name: "처음 색" }).getAttribute("aria-pressed")).toBe("true");
     expect(within(tools).queryByRole("button", { name: "한 가지 색 고르기" })).toBeNull();
     expect(within(tools).queryByRole("group", { name: "과열 모양" })).toBeNull();
 
     view.rerender(popover("ind-2"));
-    fireEvent.click(screen.getByRole("button", { name: "처음 색으로" }));
+    fireEvent.click(screen.getByRole("button", { name: "처음 색" }));
     expect(onLook).toHaveBeenLastCalledWith("과열", { color: null });
   });
 

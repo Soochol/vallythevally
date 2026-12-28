@@ -282,7 +282,7 @@ function EditorCard({ cellId, initial, field, regionLabel, chooser, children, on
     >
       {chooser}
       <section role="region" aria-label={regionLabel(started.current)} data-indicator-detail={kind} data-ma-line={kind === "ma" ? live.id : undefined}>
-        <IndicatorSettingsForm draft={draft} errors={check.errors} onChange={change} lineSample={false} foldColors renderNumber={numberRow} />
+        <IndicatorSettingsForm draft={draft} errors={check.errors} onChange={change} onPeek={editor.peek} lineSample={false} startBase={editor.startBase} renderNumber={numberRow} />
         <EditorErrors editor={editor} />
         {live.panel !== "price" && <PanelPlace cellId={cellId} config={live} onClose={onClose} rearrange />}
       </section>

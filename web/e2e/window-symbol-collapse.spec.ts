@@ -133,7 +133,7 @@ test.describe("차트 제목·이동평균 범례·그리기 단추", () => {
     await maGroup.getByRole("button", { name: "이동평균 20 설정 열기", exact: true }).click();
     const panel = page.getByRole("dialog", { name: "이동평균", exact: true });
     await expect(panel.getByRole("textbox", { name: "기간", exact: true })).toHaveValue("20");
-    await expect(panel.getByRole("group", { name: "굵기", exact: true })).toBeVisible();
+    await expect(panel.getByRole("button", { name: "선 색·굵기·모양", exact: true })).toBeVisible();
     if (process.env.VALLY_E2E_SCREENSHOTS === "1") {
       await page.screenshot({ path: info.outputPath("ma20-settings-open.png"), animations: "disabled", caret: "hide" });
     }

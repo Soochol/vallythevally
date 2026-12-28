@@ -7,6 +7,7 @@ import { cell, DEFAULT_LAYOUT_ID, expect, expectMenuOpened, firstChart, pickChar
 import { closeGear, detailRegion, legendCard, openAdd, openGearDetail, openSettingsFromLegend, rightPanel } from "./indicator-ui";
 import { openSystemSettings } from "./system-menu";
 import { layoutTrigger, addWindow } from "./workspace-overview";
+import { openLineStyle } from "./indicator-line-style";
 
 test.use({ clockStart: "20261109100030" });
 
@@ -442,8 +443,9 @@ test("이동평균 카드에서 선 하나의 기간·색·굵기를 바꾸고 �
   await expect(group.locator('[data-indicator-group-item="m20"]')).toHaveAttribute("aria-label", "이동평균 25 설정 열기");
 
   await expect(detail.getByRole("button", { name: "이동평균 25", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await lineRow.getByRole("group", { name: "굵기" }).getByRole("button", { name: "3", exact: true }).click();
-  await lineRow.getByRole("group", { name: "색상표" }).getByRole("button", { name: "주황 #E77733", exact: true }).click();
+  const look = await openLineStyle(page, lineRow, "선");
+  await look.getByRole("button", { name: "3px", exact: true }).click();
+  await look.getByRole("button", { name: "주황 #E77733", exact: true }).click();
   await saveLayout(page);
   await pollSaved(() => settings(scenario).indicators.find((item) => item.id === "m20")).toMatchObject({
     spec: { kind: "ma", method: "sma", period: 25 },
@@ -523,12 +525,9 @@ test("일목균형표의 구름대만 보기·표시 요소 토글·스팬 색·
     lineVisibility: [false, false, true, true, false],
   });
 
-  const moreBtn = detail.getByRole("button", { name: "색 더 보기", exact: true }).first();
-  if (await moreBtn.isVisible()) await moreBtn.click();
-
-  const spanAGroup = detail.getByRole("group", { name: "선행스팬 A (양운)" });
-  const spanBGroup = detail.getByRole("group", { name: "선행스팬 B (음운)" });
+  const spanAGroup = await openLineStyle(page, detail, "선행스팬 A");
   await spanAGroup.getByRole("button", { name: "청록 #00A993", exact: true }).click();
+  const spanBGroup = await openLineStyle(page, detail, "선행스팬 B");
   await spanBGroup.getByRole("button", { name: "약한 파랑 #3B6DC0", exact: true }).click();
   await detail.getByRole("button", { name: "단기 (7·22·44)", exact: true }).click();
   await saveLayout(page);
@@ -620,7 +619,7 @@ test("봉 주기를 바꿔 그 지표가 없는 주기 프로필로 가면 범�
   await expect(detail).toHaveCount(0);
 });
 
-test("카드의 색 직접 고르기 창에서 Esc는 그 창만 닫는다", async ({ page, scenario }) => {
+test("카드의 다른 색 고르기 창에서 Esc는 그 창만 닫는다", async ({ page, scenario }) => {
   seed(scenario, [RSI], [{ id: "p2", stretch: 1 }]);
   await open(page);
 
@@ -628,15 +627,14 @@ test("카드의 색 직접 고르기 창에서 Esc는 그 창만 닫는다", asy
   const detail = detailRegion(page, "RSI 14 설정");
   await expect(detail).toBeVisible();
 
-  const moreBtn = detail.getByRole("button", { name: "색 더 보기", exact: true });
-  if (await moreBtn.isVisible()) await moreBtn.click();
-
-  await detail.getByRole("button", { name: "직접 고르기", exact: true }).click();
-  const colorDialog = page.getByRole("dialog", { name: "선 색", exact: true });
+  const look = await openLineStyle(page, detail, "RSI");
+  await look.getByRole("button", { name: "다른 색 고르기", exact: true }).click();
+  const colorDialog = page.getByRole("dialog", { name: "RSI 색", exact: true });
   await expect(colorDialog).toBeVisible();
 
   await page.keyboard.press("Escape");
   await expect(colorDialog).toBeHidden();
+  await expect(look).toBeVisible();
   await expect(detail).toBeVisible();
 });
 
@@ -664,7 +662,7 @@ test("창 바닥의 모든 일봉에 적용이 다른 일봉 차트 칸에 지�
   }).toEqual([["ma", "rsi"], ["ma", "rsi"]]);
 });
 
-test("일목균형표 카드에서 색상표를 펼쳐도 좁은 화면에서 카드 밖으로 넘치지 않는다", async ({ page, scenario }) => {
+test("일목균형표 카드의 내용이 좁은 화면에서 카드 밖으로 넘치지 않는다", async ({ page, scenario }) => {
   const ichimoku = line("i1", { kind: "ichimoku", conversion: 9, base: 26, spanB: 52, displacement: 26 }, "ind-1");
   seed(scenario, [ichimoku]);
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -673,8 +671,7 @@ test("일목균형표 카드에서 색상표를 펼쳐도 좁은 화면에서 �
   await openGearDetail(page, "일목균형표");
   const detail = detailRegion(page, "일목균형표 9 26 52 26 설정");
 
-  const moreBtn = detail.getByRole("button", { name: "색 더 보기", exact: true }).first();
-  if (await moreBtn.isVisible()) await moreBtn.click();
+  await expect(detail).toBeVisible();
 
   const assertNoOverflow = async () => {
     const overflow = await legendCard(page).evaluate((panel) => {

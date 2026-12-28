@@ -21,6 +21,7 @@ import {
   shownColor,
   specName,
 } from "../../chart/indicators/kinds";
+import type { LineLooks } from "../../chart/indicators/lineLook";
 import { barOpacityOf, defaultBarOpacity, DEFAULT_ICHIMOKU_STYLE, DEFAULT_VOLUME_OVERLAY_HEIGHT, ichimokuStyleOf, overlayHeightOf, type IchimokuStyle, type IndicatorConfig, type LineWidth, type Panel, placementOfConfig, readSpecShape } from "../../chart/settings";
 
 export type { Validate };
@@ -43,6 +44,7 @@ export interface Draft {
   barOpacity: number;
   overlayHeight?: number;
   ichimoku?: IchimokuStyle;
+  lines?: LineLooks;
 }
 
 export const canOverlayPrice = (kind: IndicatorKind): boolean => placementsOf(kind).includes("price") && placementsOf(kind).includes("panel");
@@ -66,6 +68,7 @@ export function draftStyle(draft: Draft, colors: IndicatorColor[]): IndicatorCon
     ...(hasBarOpacity(draft.form) ? { barOpacity: draft.barOpacity } : {}),
     ...(hasOverlayHeight(draft) ? { overlayHeight: draft.overlayHeight ?? DEFAULT_VOLUME_OVERLAY_HEIGHT } : {}),
     ...(draft.form.kind === "ichimoku" ? { ichimoku: draft.ichimoku ?? DEFAULT_ICHIMOKU_STYLE } : {}),
+    ...(draft.lines && Object.keys(draft.lines).length > 0 ? { lines: draft.lines } : {}),
   };
 }
 
@@ -100,6 +103,7 @@ export function startDraft(editing: IndicatorConfig | null, kind: IndicatorKind)
       barOpacity: barOpacityOf(editing.style, editing.spec.kind),
       ...(canOverlayPrice(editing.spec.kind) ? { overlayHeight: overlayHeightOf(editing.style) } : {}),
       ...(editing.spec.kind === "ichimoku" ? { ichimoku: { ...ichimokuStyleOf(editing.style) } } : {}),
+      ...(editing.style.lines ? { lines: editing.style.lines } : {}),
     };
   }
   return {

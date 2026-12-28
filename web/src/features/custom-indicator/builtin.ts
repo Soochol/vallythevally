@@ -1,9 +1,10 @@
 import type { CustomIndicatorLook } from "../../api/generated/CustomIndicatorLook";
 import type { CustomIndicatorPlotView } from "../../api/generated/CustomIndicatorPlotView";
 import type { Period } from "../../api/generated/Period";
+import type { DayLevelDash } from "../../chart/dayLevels";
 import { baselineLineWidth, effectiveBarOpacity } from "../../chart/indicators/flowLook";
-import { ichimokuLineWidth } from "../../chart/indicators/ichimokuCloud";
 import { FINANCIAL_LABEL, GUIDE_COLOR_TOKEN, isDashedIndicatorColor, isFinancialBar, KINDS, LINE_LABEL, partColor, type ColorPartId, type FinancialSpec, type FlowView, type IndicatorColor, type PlotLineId, type SpecOf } from "../../chart/indicators/kinds";
+import { isLineHidden, lineDashOf, lineWidthOf } from "../../chart/indicators/lineLook";
 import { barOpacityOf, ichimokuStyleOf, type IndicatorConfig } from "../../chart/settings";
 import { kstIsoMinute } from "../../lib/kst";
 import { isIntraday } from "../../lib/time";
@@ -38,29 +39,29 @@ interface Line {
   readonly look: Omit<PlotLook, "label">;
 }
 
-const look = (color: IndicatorColor | null, width: number, view: CustomIndicatorPlotView = "line", dashed = color !== null && isDashedIndicatorColor(color)): Line["look"] => ({
+const look = (color: IndicatorColor | null, width: number, view: CustomIndicatorPlotView = "line", dash: DayLevelDash = color !== null && isDashedIndicatorColor(color) ? "dashed" : "solid"): Line["look"] => ({
   color,
   width,
   view,
-  ...(dashed ? { dashed } : {}),
+  ...(dash === "solid" ? {} : { dash }),
 });
 
 const colored = (config: IndicatorConfig, part: PlotLineId, expression: string, label: string = LINE_LABEL[part]!): Line => ({
   expression,
   label,
-  look: look(partColor(config.spec, config.style.colors, part), config.style.width),
+  look: look(partColor(config.spec, config.style.colors, part), lineWidthOf(config, part), isLineHidden(config, part) ? "hidden" : "line", lineDashOf(config, part)),
   binding: { configId: config.id, part },
 });
 
-const guide = (level: number): Line => ({ expression: String(level), label: String(level), look: look(GUIDE_COLOR_TOKEN, 1, "line", true) });
+const guide = (level: number): Line => ({ expression: String(level), label: String(level), look: look(GUIDE_COLOR_TOKEN, 1, "line", "dashed") });
 
 function ichimokuLines(config: IndicatorConfig, spec: SpecOf<"ichimoku">): Line[] {
   const style = ichimokuStyleOf(config.style);
   const ahead = Math.min(SHIFT_LIMIT, spec.displacement - 1);
   const line = (part: "conversion" | "base" | "spanA" | "spanB" | "lagging", shown: boolean, expression: string, shift: number): Line => {
     const color = partColor(spec, config.style.colors, part);
-    const width = Math.min(MAX_WIDTH, ichimokuLineWidth(config.style.width, part));
-    return { expression, label: LINE_LABEL[part], shift, look: look(color, width, shown ? "line" : "hidden", part === "lagging" || isDashedIndicatorColor(color)), binding: { configId: config.id, part } };
+    const width = Math.min(MAX_WIDTH, lineWidthOf(config, part));
+    return { expression, label: LINE_LABEL[part], shift, look: look(color, width, shown ? "line" : "hidden", lineDashOf(config, part)), binding: { configId: config.id, part } };
   };
   return [
     line("conversion", style.showConversion, `ichimoku_conversion(${spec.conversion})`, 0),
@@ -187,7 +188,7 @@ function drawingOf(config: IndicatorConfig, period: Period): Drawing | null {
     }
     case "macd": {
       const macd = `(close, ${spec.fast}, ${spec.slow}, ${spec.signal})`;
-      const histogram: Line = { expression: `macd_hist${macd}`, label: LINE_LABEL.histogram, look: look(null, config.style.width, "bar") };
+      const histogram: Line = { expression: `macd_hist${macd}`, label: LINE_LABEL.histogram, look: look(null, config.style.width, isLineHidden(config, "histogram") ? "hidden" : "bar") };
       return drawing(colored(config, "macd", `macd${macd}`), colored(config, "signal", `macd_signal${macd}`), histogram);
     }
     case "stochSlow": {

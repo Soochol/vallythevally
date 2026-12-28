@@ -9,6 +9,7 @@ import { FUNDAMENTAL_FIGURES, openOrderWindow, pinQuote, win as orderWin } from 
 import { accountMenuButton, accountPopover, openSystemSettings } from "./system-menu";
 import { legendCard, openSettingsFromLegend } from "./indicator-ui";
 import { styleBarOf, lineButton, lineDialog, unfold } from "./drawing-style";
+import { openLineStyle } from "./indicator-line-style";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -371,7 +372,7 @@ test("최대 밀집에서 관심종목 열·호가 설정 팝오버의 클릭 �
   await checkDenseFloors(bookSettingsPop(page));
 });
 
-test("차트 설정 팝오버와 확장한 ColorTable의 모든 클릭 대상·.color-cell이 데스크톱 24px 하한을 지킨다", async ({ scenario, page }) => {
+test("차트 설정 팝오버와 선 판의 모든 클릭 대상·.color-cell이 데스크톱 24px 하한을 지킨다", async ({ scenario, page }) => {
   seedWorkspace(scenario);
   await openDesktop(page);
 
@@ -384,13 +385,13 @@ test("차트 설정 팝오버와 확장한 ColorTable의 모든 클릭 대상·.
 
   await openSettingsFromLegend(page, "m20");
   const panel = legendCard(page);
-  await panel.getByRole("button", { name: "색 더 보기", exact: true }).click();
-  await expect(panel.getByRole("group", { name: "색상표", exact: true })).toBeVisible();
   await checkDenseFloors(panel);
+  const look = await openLineStyle(page, panel, "선");
+  await checkDenseFloors(look);
 
   for (const density of ["nano", "compact", "normal"] as const) {
     await applyDensityAttr(page, density);
-    const minCell = await panel.locator(".color-table-cells .color-cell").evaluateAll((els) => {
+    const minCell = await look.locator(".color-cell").evaluateAll((els) => {
       let minWidth = Number.POSITIVE_INFINITY;
       let minHeight = Number.POSITIVE_INFINITY;
       for (const el of els) {

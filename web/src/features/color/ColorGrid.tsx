@@ -2,8 +2,8 @@ import { PALETTE_TABLE, type HexColor, type PaletteColorToken } from "../../lib/
 import { useThemeMode } from "../../persist/useThemeMode";
 import { resolvedPaletteHex } from "./resolveColor";
 
-export function Swatch({ name, css, hex, dashed, pressed, onPeek, onClick }: { name: string; css: string; hex: HexColor; dashed?: boolean; pressed: boolean; onPeek?: (over: boolean) => void; onClick(): void }) {
-  return <button type="button" className="color-cell" style={{ backgroundColor: css }} data-dashed={dashed ? "" : undefined} aria-label={`${name} ${hex}`} aria-pressed={pressed} onPointerEnter={onPeek && ((event) => { if (event.pointerType !== "touch") onPeek(true); })} onPointerLeave={onPeek && (() => onPeek(false))} onClick={onClick} />;
+export function Swatch({ name, css, hex, pressed, onPeek, onClick }: { name: string; css: string; hex: HexColor; pressed: boolean; onPeek?: (over: boolean) => void; onClick(): void }) {
+  return <button type="button" className="color-cell" style={{ backgroundColor: css }} aria-label={`${name} ${hex}`} aria-pressed={pressed} onPointerEnter={onPeek && ((event) => { if (event.pointerType !== "touch") onPeek(true); })} onPointerLeave={onPeek && (() => onPeek(false))} onClick={onClick} />;
 }
 
 export function ColorGrid({ label, selected, onPeek, onChoose }: { label: string; selected: PaletteColorToken | null; onPeek?: (token: PaletteColorToken | null) => void; onChoose(token: PaletteColorToken): void }) {

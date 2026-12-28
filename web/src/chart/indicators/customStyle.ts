@@ -1,6 +1,6 @@
 import type { CustomIndicatorLook } from "../../api/generated/CustomIndicatorLook";
 import type { IndicatorConfig } from "../settings";
-import { CUSTOM_VIEWS, isPlotWidth, type CustomDefinition, type CustomPlotStyle, type CustomView } from "./custom";
+import { CUSTOM_VIEWS, isPlotWidth, savedPlotDash, type CustomDefinition, type CustomPlotStyle, type CustomView } from "./custom";
 import { firstUnusedColor, isIndicatorColor, type IndicatorColor, type Placement } from "./kinds";
 
 export const customPlacement = (definition: CustomDefinition, look: CustomIndicatorLook): Placement =>
@@ -14,6 +14,7 @@ export function customStyle(definition: CustomDefinition, look: CustomIndicatorL
   for (const plot of definition.plots) {
     const saved = look.plots.find((entry) => entry.label === plot.label);
     const view = isView(saved?.view ?? null) ? (saved!.view as CustomView) : undefined;
+    const dash = savedPlotDash(saved);
     const chosen = isIndicatorColor(saved?.color) ? saved.color : undefined;
     const color = chosen ?? ((view ?? plot.view) === "bar" || plot.tone === "sign" || plot.colored ? undefined : firstUnusedColor(taken));
     if (color !== undefined) taken.push(color);
@@ -21,7 +22,7 @@ export function customStyle(definition: CustomDefinition, look: CustomIndicatorL
       ...(color === undefined ? {} : { color }),
       ...(isPlotWidth(saved?.width) ? { width: saved.width } : {}),
       ...(view === undefined ? {} : { view }),
-      ...(saved?.dashed ? { dashed: true } : {}),
+      ...(dash === undefined ? {} : { dash }),
     }]);
   }
   for (const { label } of [...definition.marks, ...definition.fills, ...definition.paints, ...definition.numbers]) {

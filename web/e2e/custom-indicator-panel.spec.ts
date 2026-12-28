@@ -191,7 +191,7 @@ test("함수 사전은 단추로 켜고 끄며, 끄면 코드가 그 자리까�
 });
 
 test("줄을 옮겨도 코드가 밀리지 않고, 줄의 그래프를 눌러 고른 색이 차트와 그래프에 바로 나온다", async ({ page, scenario }) => {
-  library(scenario);
+  const held = library(scenario);
   await open(page);
   await startNew(page);
   await openDictionary(page);
@@ -214,8 +214,11 @@ test("줄을 옮겨도 코드가 밀리지 않고, 줄의 그래프를 눌러 �
   expect(box.y + box.height).toBeLessThanOrEqual(900);
   await dialog.getByRole("button", { name: /^강한 파랑 / }).click();
   await expect(panel(page).locator('.ci-value[data-line="2"] path').first()).toHaveAttribute("style", /pal-blue-strong/);
-  await dialog.getByRole("button", { name: "느림 숨기기" }).click();
-  await expect(dialog.getByRole("button", { name: "느림 보이기" })).toBeVisible();
+  await dialog.getByRole("button", { name: "점선", exact: true }).click();
+  await expect(dialog.getByRole("button", { name: "점선", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(() => JSON.stringify([...held.values()])).toContain('"dash":"dotted"');
+  await dialog.getByRole("switch", { name: "느림 보이기" }).click();
+  await expect(dialog.getByRole("switch", { name: "느림 보이기" })).toHaveAttribute("aria-checked", "false");
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
   await expect(panel(page)).toBeVisible();

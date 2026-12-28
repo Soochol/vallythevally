@@ -1,6 +1,7 @@
 import type { Period } from "../../api/generated/Period";
 import { scrubField, specNumber, withSpecNumber } from "../../chart/indicators/scrubValue";
-import { hasLineWidth, isIndicatorColor, KINDS, placementsOf, setPartColor, type IndicatorSpec, type Placement } from "../../chart/indicators/kinds";
+import { hasLineWidth, isDashedIndicatorColor, isIndicatorColor, specLines, KINDS, placementsOf, setPartColor, type IndicatorSpec, type Placement } from "../../chart/indicators/kinds";
+import { hasLineLooks, lineDashOf, withLineLook, type LineLook } from "../../chart/indicators/lineLook";
 import { setIndicatorPlacement, updateIndicator, type ChartSettings, type IndicatorConfig } from "../../chart/settings";
 import { builtinSource, type BuiltinSource } from "./builtin";
 import { codeNumbers } from "./code/plots";
@@ -68,18 +69,29 @@ function tunedNumber(settings: ChartSettings, ref: BuiltinRef, { index, value }:
 function tunedLook(settings: ChartSettings, ref: BuiltinRef, label: string, patch: LookPatch): ChartSettings | null {
   const binding = builtinNow(settings, ref)?.bindings[label];
   const config = binding && settings.indicators.find((one) => one.id === binding.configId);
-  if (!binding || !config || patch.view !== undefined || patch.dashed !== undefined) return null;
+  if (!binding || !config || patch.view !== undefined) return null;
+  const line = hasLineLooks(config.spec.kind) ? specLines(config.spec).find((id) => id === binding.part) : undefined;
+  if (patch.dash !== undefined && line === undefined) return null;
   let style = config.style;
+  let look: LineLook = patch.dash === undefined ? {} : { dash: patch.dash };
   if (patch.color !== undefined) {
     if (!isIndicatorColor(patch.color)) return null;
     const colors = setPartColor(config.spec, style.colors, binding.part, patch.color);
     if (!colors.includes(patch.color)) return null;
     style = { ...style, colors };
+    if (patch.dash === undefined && line !== undefined) {
+      const held = lineDashOf(config, line);
+      if (isDashedIndicatorColor(patch.color)) look = { ...look, dash: "dashed" };
+      else if (held !== "solid") look = { ...look, dash: held };
+    }
   }
   if (patch.width !== undefined) {
     if (patch.width === null || !hasLineWidth(config.spec)) return null;
-    style = { ...style, width: patch.width as IndicatorConfig["style"]["width"] };
+    const width = patch.width as IndicatorConfig["style"]["width"];
+    if (line === undefined) style = { ...style, width };
+    else look = { ...look, width };
   }
+  if (line !== undefined && Object.keys(look).length > 0) style = { ...style, lines: withLineLook(style.lines, [line], look) };
   return updateIndicator(settings, config.id, { style });
 }
 

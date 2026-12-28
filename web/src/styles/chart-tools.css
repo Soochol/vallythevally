@@ -21,10 +21,6 @@
 .ip-frame .pop-frame-foot > span { min-width:0; overflow:hidden; color:var(--text-3); font-size:var(--fs-xs); text-overflow:ellipsis; white-space:nowrap; }
 .ip-switch-chip { flex:none; white-space:nowrap; }
 .ip-switch-chip[aria-current=true] { border-color:transparent; background:var(--accent); color:var(--accent-ink); }
-.color-more { display:flex; align-items:center; justify-content:center; gap:var(--ctrl-gap-s); height:var(--ctl-s); border-radius:var(--r-m); color:var(--text-2); font-size:var(--ctrl-fs-s); font-weight:500; transition:background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
-.color-more:hover { background:var(--hover); color:var(--text); }
-.color-more>span { display:grid; transition:transform var(--dur-fast) var(--ease); }
-.color-more>span[data-open=true] { transform:rotate(180deg); }
 .chart-pop { width:min(340px, calc(100vw - var(--ctl-s))); max-height:min(480px, calc(100dvh - var(--ctl-s) - var(--kb-inset))); background:var(--overlay); }
 .ip-reset { display:inline-flex; flex:none; align-items:center; min-height:var(--ctl-s); color:var(--text-2); text-decoration:underline; text-underline-offset:3px; white-space:nowrap; cursor:pointer; }
 .ip-reset:hover:not(:disabled) { color:var(--text); }
@@ -106,8 +102,10 @@
 .ind-form-preset-sm { height:var(--ctl-s); padding:0 var(--ctrl-pad-x); border-radius:var(--r-s); background:var(--bg); font-size:var(--ctrl-fs-sub); color:var(--text-2); }
 .ind-form-preset:hover, .ind-form-preset-sm:hover { color:var(--text); }
 .ind-form-preset[aria-pressed=true], .ind-form-preset-sm[aria-pressed=true] { background:var(--accent); font-weight:600; color:var(--accent-ink); }
-.ind-form-width { display:grid; height:var(--ctl-s); place-items:center; border-radius:var(--r-m); background:var(--hover); }
-.ind-form-width[aria-pressed=true] { background:var(--accent-soft); box-shadow:inset 0 0 0 1px var(--accent); }
+.ind-form-lines { display:flex; flex-direction:column; }
+.ind-form-line { display:grid; grid-template-columns:minmax(0, 1fr) 40px; align-items:center; gap:var(--ctrl-gap); min-height:var(--ctl-m); font-size:var(--ctrl-fs-s); }
+.ind-form-line .drop-bud-open { justify-self:end; }
+.ind-form-line[data-all] { color:var(--text-3); }
 
 @media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {
   .ip-frame .pop-frame-close { width:var(--touch-min); height:var(--touch-min); }
@@ -116,8 +114,7 @@
   .cs-apply-all-btn { min-height:var(--touch-min); }
   .ip-switch-chip, .ip-chip { min-height:var(--touch-min); min-width:var(--touch-min); height:auto; padding:0 var(--s3); }
   .ip-reset, .ip-place-toggle { min-height:var(--touch-min); min-width:var(--touch-min); }
-  .color-more { min-height:var(--touch-min); height:auto; }
   .ind-form .ui-field, .ind-form-switch, .ind-form-range, .ind-form-range input[type="range"] { min-height:var(--touch-min); }
-  .ind-form-preset, .ind-form-preset-sm, .ind-form-width { min-height:var(--touch-min); min-width:var(--touch-min); height:auto; }
+  .ind-form-preset, .ind-form-preset-sm { min-height:var(--touch-min); min-width:var(--touch-min); height:auto; }
   .ip-sheet :is(.btn, .btn-ghost, .btn-line, .btn-primary, .btn-danger) { min-height:var(--touch-min); min-width:var(--touch-min); }
 }

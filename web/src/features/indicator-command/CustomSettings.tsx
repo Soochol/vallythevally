@@ -1,7 +1,8 @@
 import { Fragment, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { coloredByValue, customParams, isCustom, paintColor, plotStyleOf, type CustomParam, type CustomPlotStyle, type CustomView } from "../../chart/indicators/custom";
 import { defaultPlotColor } from "../../chart/indicators/customResolve";
-import type { IndicatorColor } from "../../chart/indicators/kinds";
+import { indicatorCssColor, type IndicatorColor } from "../../chart/indicators/kinds";
+import { lineWidthStep } from "../../chart/indicators/lineLook";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { useIsVisitor } from "../../stores/persist";
 import { Switch } from "../ui/Switch";
@@ -12,9 +13,9 @@ import type { WindowId } from "../../layout/kinds";
 import { useCustomIndicators, type LibraryEntry } from "../../stores/customIndicators";
 import { useCell, useLayoutStore } from "../../stores/layout";
 import { Errors, Row } from "../../ui/DialogParts";
-import { ColorTable } from "../color/ColorTable";
-import { DASHED_INDICATOR_SWATCHES, LEGACY_INDICATOR_SWATCHES } from "../color/indicatorSwatches";
-import { useColorMore } from "../color/colorMore";
+import { LineStyleButton } from "../chart-settings/LineStyleButton";
+import type { LineLookPatch } from "../chart-settings/LineLookPanel";
+import { indicatorQuickColors } from "../color/quickColors";
 import { Segmented, type SegmentedOption } from "../ui/Segmented";
 import type { ScriptPlotSpec } from "../../wasm/script/script";
 
@@ -24,12 +25,6 @@ const VIEWS = [
   { value: "area", label: "면" },
   { value: "hidden", label: "숨김" },
 ] as const satisfies readonly SegmentedOption<CustomView>[];
-
-const WIDTHS = [
-  { value: "1", label: "가늘게" },
-  { value: "2", label: "보통" },
-  { value: "3", label: "굵게" },
-] as const satisfies readonly SegmentedOption<"1" | "2" | "3">[];
 
 const PLACES = [
   { value: "price", label: "봉 위" },
@@ -41,7 +36,14 @@ const SHOWN = [
   { value: "hidden", label: "숨김" },
 ] as const satisfies readonly SegmentedOption<"shown" | "hidden">[];
 
-const widthChoice = (width: number | undefined): "1" | "2" | "3" => (width === undefined || width < 1.5 ? "1" : width < 2.5 ? "2" : "3");
+function withLook({ dash: held, ...style }: CustomPlotStyle, { color, width, dash = held }: LineLookPatch<IndicatorColor>): CustomPlotStyle {
+  return {
+    ...style,
+    ...(color === undefined ? {} : { color }),
+    ...(width === undefined ? {} : { width }),
+    ...(dash === undefined || dash === "solid" ? {} : { dash }),
+  };
+}
 
 export const useCustomEntry = (indicatorId: string | null): LibraryEntry | undefined =>
   useCustomIndicators((s) => s.entries.find((entry) => entry.id === indicatorId));
@@ -98,7 +100,6 @@ export function CustomParamRow({ cellId, config, param, focused = false }: { cel
 
 function CustomLine({ cellId, config, plot, slot }: { cellId: WindowId; config: IndicatorConfig; plot: ScriptPlotSpec; slot: number }) {
   const ids = useId();
-  const more = useColorMore();
   const chosen: CustomPlotStyle = plotStyleOf(config.style.plots, plot.label) ?? {};
   const view = chosen.view ?? plot.view;
   const toned = plot.colored || coloredByValue(plot, view);
@@ -106,18 +107,15 @@ function CustomLine({ cellId, config, plot, slot }: { cellId: WindowId; config: 
   const patch = (next: CustomPlotStyle) =>
     useLayoutStore.getState().updateIndicator(cellId, config.id, { style: { ...config.style, plots: { ...config.style.plots, [plot.label]: next } } });
   const { color: _color, ...uncolored } = chosen;
+  const stroked = view === "line" || view === "area";
+  const color = chosen.color ?? (toned ? null : defaultPlotColor(slot));
 
   return (
     <section aria-labelledby={ids} className="ind-form-sec">
       <h4 id={ids} className="ind-form-heading">{plot.label}</h4>
-      <Row label="모양">
-        <Segmented label={`${plot.label} 모양`} mode="pressed" variant="plain" size="xs" options={VIEWS} value={view} onChange={(next) => patch({ ...chosen, view: next })} />
+      <Row label="그리기">
+        <Segmented label={`${plot.label} 그리기`} mode="pressed" variant="plain" size="xs" options={VIEWS} value={view} onChange={(next) => patch({ ...chosen, view: next })} />
       </Row>
-      {(view === "line" || view === "area") && (
-        <Row label="굵기">
-          <Segmented label={`${plot.label} 굵기`} mode="pressed" variant="plain" size="xs" options={WIDTHS} value={widthChoice(chosen.width)} onChange={(next) => patch({ ...chosen, width: Number(next) })} />
-        </Row>
-      )}
       {toned && (
         <Row label="색">
           <button type="button" className="ia-more" onClick={() => patch(chosen.color === undefined ? { ...chosen, color: defaultPlotColor(slot) } : uncolored)}>
@@ -125,18 +123,16 @@ function CustomLine({ cellId, config, plot, slot }: { cellId: WindowId; config: 
           </button>
         </Row>
       )}
-      {view !== "hidden" && (!toned || chosen.color !== undefined) && (
-        <ColorTable
-          label={`${plot.label} 색`}
-          value={chosen.color ?? defaultPlotColor(slot)}
-          theme={DASHED_INDICATOR_SWATCHES}
-          legacyTheme={LEGACY_INDICATOR_SWATCHES}
-          width={Number(widthChoice(chosen.width))}
-          more={more}
-          startFolded
-          adaptContrast
-          onChange={(color) => patch({ ...chosen, color })}
-        />
+      {view !== "hidden" && (stroked || color !== null) && (
+        <Row label="선">
+          <LineStyleButton<IndicatorColor>
+            label={plot.label}
+            line={{ color, ...(stroked ? { width: lineWidthStep(chosen.width ?? 1), dash: chosen.dash ?? "solid" } : {}) }}
+            css={color === null ? "currentColor" : indicatorCssColor(color)}
+            quick={indicatorQuickColors(defaultPlotColor(slot))}
+            onChange={(change) => patch(withLook(chosen, change))}
+          />
+        </Row>
       )}
     </section>
   );
@@ -153,7 +149,6 @@ interface CustomShapeProps {
 
 function CustomShape({ cellId, config, kind, label, follow, ownColor }: CustomShapeProps) {
   const ids = useId();
-  const more = useColorMore();
   const chosen: CustomPlotStyle = plotStyleOf(config.style.plots, label) ?? {};
   const hidden = chosen.view === "hidden";
   const patch = (next: CustomPlotStyle) =>
@@ -168,7 +163,7 @@ function CustomShape({ cellId, config, kind, label, follow, ownColor }: CustomSh
       <Row label="보기">
         <Segmented label={`${label} 보기`} mode="pressed" variant="plain" size="xs" options={SHOWN} value={hidden ? "hidden" : "shown"} onChange={(next) => patch(next === "hidden" ? { ...chosen, view: "hidden" } : visible)} />
       </Row>
-      {!hidden && (ownColor === undefined || chosen.color !== undefined) && (
+      {!hidden && ownColor === undefined && (
         <Row label="색">
           <button type="button" className="ia-more" onClick={() => patch(chosen.color === undefined ? { ...chosen, color: defaultPlotColor(0) } : uncolored)}>
             {chosen.color !== undefined ? follow : "한 가지 색 고르기"}
@@ -176,16 +171,15 @@ function CustomShape({ cellId, config, kind, label, follow, ownColor }: CustomSh
         </Row>
       )}
       {!hidden && color !== undefined && (
-        <ColorTable
-          label={`${label} 색`}
-          value={color}
-          theme={DASHED_INDICATOR_SWATCHES}
-          legacyTheme={LEGACY_INDICATOR_SWATCHES}
-          more={more}
-          startFolded
-          adaptContrast
-          onChange={(color) => patch({ ...chosen, color })}
-        />
+        <Row label="색">
+          <LineStyleButton<IndicatorColor>
+            label={label}
+            line={{ color }}
+            css={indicatorCssColor(color)}
+            quick={indicatorQuickColors(ownColor ?? defaultPlotColor(0))}
+            onChange={(change) => patch(change.color === ownColor ? uncolored : withLook(chosen, change))}
+          />
+        </Row>
       )}
     </section>
   );

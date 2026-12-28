@@ -7,7 +7,7 @@ const MAX_LOOK_PLOTS = 16;
 const SAME_GESTURE_MS = 50;
 const SAME_EDIT_MS = 1000;
 
-export type LookPatch = Partial<Omit<CustomIndicatorPlotLook, "label">>;
+export type LookPatch = Partial<Omit<CustomIndicatorPlotLook, "label" | "dashed">>;
 export type PanelStage = "original" | "fresh" | "mine" | "copy";
 
 export interface Compiled {

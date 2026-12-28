@@ -8,6 +8,7 @@ import { chartPoint, drawings, open } from "./drawing-probe";
 import { detailRegion, openSettingsFromLegend, rightPanel } from "./indicator-ui";
 import { openSystemSettings } from "./system-menu";
 import { lineButton, lineDialog } from "./drawing-style";
+import { openLineStyle } from "./indicator-line-style";
 
 function seedRsi(scenario: Scenario) {
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
@@ -131,7 +132,7 @@ test("드로잉 설정 색상 선택기는 취소·선택 없이 즉시 적용�
   await pollSaved(async () => (await drawings(scenario))[0]?.style).toMatchObject({ line: { color: "$pal-red-base" } });
 });
 
-test("차트·지표 ColorTable 직접 고르기 팝오버도 즉시 적용되고 바깥 클릭·닫기·Enter로 확정, Esc로 원래 색을 복구한다", async ({ page, scenario }) => {
+test("차트·지표 선 판의 다른 색 고르기 팝오버도 즉시 적용되고 바깥 클릭·닫기·Enter로 확정, Esc로 원래 색을 복구한다", async ({ page, scenario }) => {
   seedRsi(scenario);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/chart");
@@ -142,16 +143,15 @@ test("차트·지표 ColorTable 직접 고르기 팝오버도 즉시 적용되�
   await openSettingsFromLegend(page, cell(page).getByRole("button", { name: "RSI 14 설정 열기", exact: true }));
 
   const detail = detailRegion(page, "RSI 14 설정");
-  const more = detail.getByRole("button", { name: "색 더 보기", exact: true });
-  if (await more.isVisible()) await more.click();
+  const look = await openLineStyle(page, detail, "RSI");
 
   const readColors = () => {
     const win = scenario.documents.layout(DEFAULT_LAYOUT_ID).windows.find((w) => w.kind === "chart");
     return win?.kind === "chart" ? parseChartSettings(win.chartSettings).indicators[0]?.style.colors : [];
   };
 
-  await detail.getByRole("button", { name: "직접 고르기", exact: true }).click();
-  const picker = page.getByRole("dialog", { name: "선 색", exact: true });
+  await look.getByRole("button", { name: "다른 색 고르기", exact: true }).click();
+  const picker = page.getByRole("dialog", { name: "RSI 색", exact: true });
   await expect(picker.getByRole("button", { name: "취소", exact: true })).toHaveCount(0);
   await expect(picker.getByRole("button", { name: "선택", exact: true })).toHaveCount(0);
 
@@ -163,14 +163,14 @@ test("차트·지표 ColorTable 직접 고르기 팝오버도 즉시 적용되�
   await saveLayout(page);
   await pollSaved(readColors).toEqual(["ind-1"]);
 
-  await detail.getByRole("button", { name: "직접 고르기", exact: true }).click();
+  await look.getByRole("button", { name: "다른 색 고르기", exact: true }).click();
   await picker.getByRole("textbox", { name: "HEX", exact: true }).fill("#336699");
   await page.keyboard.press("Enter");
   await expect(picker).toBeHidden();
   await saveLayout(page);
   await pollSaved(readColors).toEqual(["#336699"]);
 
-  await detail.getByRole("button", { name: "직접 고르기", exact: true }).click();
+  await look.getByRole("button", { name: "다른 색 고르기", exact: true }).click();
   await expect(picker.getByLabel("최근 쓴 색상", { exact: true }).getByRole("button", { name: "최근 색상 #336699", exact: true })).toBeVisible();
   await picker.getByRole("tab", { name: "기본 색상", exact: true }).click();
   await picker.getByRole("button", { name: "청록 #00A993", exact: true }).click();
@@ -211,7 +211,8 @@ test("공용 테마 색상표로 저장한 지표와 드로잉은 다크·화이
   await expect(rightPanel(page)).toBeVisible();
   await openSettingsFromLegend(page, cell(page).getByRole("button", { name: "RSI 14 설정 열기", exact: true }));
   const detail = detailRegion(page, "RSI 14 설정");
-  await detail.getByRole("group", { name: "색상표", exact: true }).getByRole("button", { name: "빨강 #EE6D76", exact: true }).click();
+  const look = await openLineStyle(page, detail, "RSI");
+  await look.getByRole("button", { name: "빨강 #EE6D76", exact: true }).click();
 
   const readIndicatorColors = () => {
     const win = scenario.documents.layout(DEFAULT_LAYOUT_ID).windows.find((w) => w.kind === "chart");
@@ -219,6 +220,8 @@ test("공용 테마 색상표로 저장한 지표와 드로잉은 다크·화이
   };
   await saveLayout(page);
   await pollSaved(readIndicatorColors).toEqual(["pal-red-base"]);
+  await page.keyboard.press("Escape");
+  await expect(look).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(detail).toHaveCount(0);
   await page.keyboard.press("Escape");

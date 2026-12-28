@@ -13,6 +13,7 @@ import {
   type WhitespaceData,
 } from "lightweight-charts";
 import { withAlpha } from "../theme";
+import type { LineDash } from "./lineLook";
 
 export interface OverlayPoint extends CustomData<Time> {
   value?: number;
@@ -27,7 +28,18 @@ const HALO_WIDTH = 8;
 const HALO_ALPHA = 0.18;
 const TONE_FILL_ALPHA = 0.18;
 
-export type OverlayLineStyle = "solid" | "dashed";
+export type OverlayLineStyle = LineDash;
+
+export function dashPattern(style: OverlayLineStyle, width: number): number[] {
+  switch (style) {
+    case "solid":
+      return [];
+    case "dashed":
+      return [4, 3];
+    case "dotted":
+      return [Math.max(1.5, width), Math.max(2.5, width * 1.5)];
+  }
+}
 
 export interface OverlayOptions extends CustomSeriesOptions {
   lineWidth: number;
@@ -133,7 +145,7 @@ export class OverlayLineView implements ICustomSeriesPaneView<Time, OverlayPoint
             ctx.strokeStyle = color;
             ctx.lineJoin = "round";
             ctx.lineCap = "butt";
-            ctx.setLineDash?.(options.lineStyle === "dashed" ? [4, 3] : []);
+            ctx.setLineDash?.(dashPattern(options.lineStyle, options.lineWidth));
             if (withHalo) {
               ctx.save();
               ctx.globalAlpha = HALO_ALPHA;
