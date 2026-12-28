@@ -5,7 +5,7 @@ import {
   fetchOpsSanctions,
   formatCommunityTime,
   type OpsReportItem,
-  resolvePostReports,
+  resolveReports,
   type SanctionDuration,
   type SanctionItem,
   setPostEditorPick,
@@ -78,7 +78,7 @@ export function ModerationTab() {
 
   const resolve = (report: OpsReportItem) =>
     act(report, async () => {
-      await resolvePostReports(report.targetId);
+      await resolveReports(report.targetKind, report.targetId);
       return report.targetFolded ? "신고 접힘을 해제했습니다" : "신고를 해제했습니다";
     }, "신고 해제에 실패했습니다");
 
@@ -201,6 +201,12 @@ export function ModerationTab() {
     </>
   );
 
+  const resolveButton = report !== null && (report.targetFolded || !isReviewed(report)) && (
+    <button type="button" className="btn" disabled={busyId === report.id} onClick={() => void resolve(report)}>
+      신고 해제
+    </button>
+  );
+
   const reportDetail =
     report === null ? (
       <p className="ops-none">고른 신고가 없습니다</p>
@@ -225,6 +231,7 @@ export function ModerationTab() {
           </div>
         </div>
         <p className="ops-body">{report.targetPreview ?? "(내용 없음)"}</p>
+        {report.targetKind !== "post" && resolveButton && <div className="ops-actions">{resolveButton}</div>}
         {report.targetKind === "post" && (
           <div className="ops-actions">
             <input
@@ -243,11 +250,7 @@ export function ModerationTab() {
             >
               {report.targetHidden ? "숨김 해제" : "숨기기"}
             </button>
-            {(report.targetFolded || !isReviewed(report)) && (
-              <button type="button" className="btn" disabled={busyId === report.id} onClick={() => void resolve(report)}>
-                신고 해제
-              </button>
-            )}
+            {resolveButton}
             <button type="button" className="btn-ghost" disabled={busyId === report.id} onClick={() => void togglePick(report)}>
               {report.targetEditorPick ? "추천 해제" : "운영 추천"}
             </button>

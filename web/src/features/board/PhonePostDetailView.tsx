@@ -10,7 +10,7 @@ import {
   formatCommunityTime,
   formatFullDateTime,
   reportContent,
-  resolvePostReports,
+  resolveReports,
   setPostEditorPick,
   setPostHidden,
   togglePostVote,
@@ -212,7 +212,7 @@ export function PhonePostDetailView({ postId, onBack }: PhonePostDetailViewProps
   const handleOpResolveReports = async () => {
     setOpBusy(true);
     try {
-      await resolvePostReports(postId);
+      await resolveReports("post", postId);
       showToast("신고 접힘을 해제했습니다", { tone: "info" });
       invalidate();
     } catch (err) {

@@ -10,7 +10,7 @@ use crate::store::{Store, Verdict, append_audit_in, encode_error};
 use contract::audit::AuditEvent;
 use contract::device::DeviceKeyFingerprint;
 use contract::ticket::AccountId;
-use sqlx::Row;
+use sqlx::{Row, SqliteConnection};
 use std::collections::HashSet;
 
 const UNKNOWN_MUTED_DISPLAY_NAME: &str = "알 수 없는 사용자";
@@ -527,8 +527,28 @@ pub(crate) async fn set_editor_pick(
         .await?
 }
 
+async fn mark_open_reports_reviewed_in(
+    connection: &mut SqliteConnection,
+    operator: AccountId,
+    target_kind: ReportTargetKind,
+    target_id: &str,
+    now_ms: i64,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE community_reports SET status = 'reviewed', reviewed_by = $3, reviewed_at_ms = $4 WHERE target_kind = $1 AND target_id = $2 AND status = 'open'",
+    )
+    .bind(target_kind.as_str())
+    .bind(target_id)
+    .bind(operator.to_base64url())
+    .bind(now_ms)
+    .execute(&mut *connection)
+    .await?;
+    Ok(())
+}
+
 pub(crate) async fn hide_post(
     store: &Store,
+    operator: AccountId,
     post_id: String,
     hidden: bool,
     reason: Option<String>,
@@ -549,6 +569,9 @@ pub(crate) async fn hide_post(
                 if updated == 0 {
                     return Ok(Verdict::Rollback(Err(CommunityWriteError::NotFound)));
                 }
+                if hidden {
+                    mark_open_reports_reviewed_in(connection, operator, ReportTargetKind::Post, &post_id, now_ms).await?;
+                }
                 Ok(Verdict::Commit(Ok(HideOutcome { hidden, hidden_reason: reason_clean })))
             })
         })
@@ -557,9 +580,11 @@ pub(crate) async fn hide_post(
 
 pub(crate) async fn hide_comment(
     store: &Store,
+    operator: AccountId,
     comment_id: String,
     hidden: bool,
     reason: Option<String>,
+    now_ms: i64,
 ) -> Result<HideOutcome, CommunityWriteError> {
     store
         .synced(move |connection| {
@@ -589,6 +614,9 @@ pub(crate) async fn hide_comment(
                         .execute(&mut *connection)
                         .await?;
                 }
+                if hidden {
+                    mark_open_reports_reviewed_in(connection, operator, ReportTargetKind::Comment, &comment_id, now_ms).await?;
+                }
                 Ok(Verdict::Commit(Ok(HideOutcome { hidden, hidden_reason: reason_clean })))
             })
         })
@@ -602,7 +630,6 @@ pub(crate) async fn resolve_post_reports(
     keep_folded: bool,
     now_ms: i64,
 ) -> Result<bool, CommunityWriteError> {
-    let operator_key = operator.to_base64url();
     store
         .synced(move |connection| {
             Box::pin(async move {
@@ -616,15 +643,54 @@ pub(crate) async fn resolve_post_reports(
                 if updated == 0 {
                     return Ok(Verdict::Rollback(Err(CommunityWriteError::NotFound)));
                 }
-                sqlx::query(
-                    "UPDATE community_reports SET status = 'reviewed', reviewed_by = $2, reviewed_at_ms = $3 WHERE target_kind = 'post' AND target_id = $1 AND status = 'open'",
-                )
-                .bind(&post_id)
-                .bind(&operator_key)
-                .bind(now_ms)
-                .execute(&mut *connection)
-                .await?;
+                mark_open_reports_reviewed_in(connection, operator, ReportTargetKind::Post, &post_id, now_ms).await?;
                 Ok(Verdict::Commit(Ok(keep_folded)))
+            })
+        })
+        .await?
+}
+
+pub(crate) async fn resolve_comment_reports(store: &Store, operator: AccountId, comment_id: String, now_ms: i64) -> Result<(), CommunityWriteError> {
+    resolve_reports_of(
+        store,
+        operator,
+        ReportTargetKind::Comment,
+        "SELECT EXISTS(SELECT 1 FROM community_comments WHERE id = $1) OR EXISTS(SELECT 1 FROM community_reports WHERE target_kind = 'comment' AND target_id = $1)",
+        comment_id,
+        now_ms,
+    )
+    .await
+}
+
+pub(crate) async fn resolve_chat_reports(store: &Store, operator: AccountId, chat_id: String, now_ms: i64) -> Result<(), CommunityWriteError> {
+    resolve_reports_of(
+        store,
+        operator,
+        ReportTargetKind::Chat,
+        "SELECT EXISTS(SELECT 1 FROM community_chat_messages WHERE id = CAST($1 AS INTEGER) AND CAST(id AS TEXT) = $1 AND deleted_at_ms IS NULL) OR EXISTS(SELECT 1 FROM community_reports WHERE target_kind = 'chat' AND target_id = $1)",
+        chat_id,
+        now_ms,
+    )
+    .await
+}
+
+async fn resolve_reports_of(
+    store: &Store,
+    operator: AccountId,
+    target_kind: ReportTargetKind,
+    target_or_report_exists_sql: &'static str,
+    target_id: String,
+    now_ms: i64,
+) -> Result<(), CommunityWriteError> {
+    store
+        .synced(move |connection| {
+            Box::pin(async move {
+                let known: bool = sqlx::query_scalar(target_or_report_exists_sql).bind(&target_id).fetch_one(&mut *connection).await?;
+                if !known {
+                    return Ok(Verdict::Rollback(Err(CommunityWriteError::NotFound)));
+                }
+                mark_open_reports_reviewed_in(connection, operator, target_kind, &target_id, now_ms).await?;
+                Ok(Verdict::Commit(Ok(())))
             })
         })
         .await?

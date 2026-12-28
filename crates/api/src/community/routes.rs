@@ -74,6 +74,8 @@ pub(crate) fn routes() -> Router<Arc<AppState>> {
         .route("/v1/ops/community/posts/{id}/hide", post(ops_hide_post))
         .route("/v1/ops/community/comments/{id}/hide", post(ops_hide_comment))
         .route("/v1/ops/community/posts/{id}/resolve-reports", post(ops_resolve_reports))
+        .route("/v1/ops/community/comments/{id}/resolve-reports", post(ops_resolve_comment_reports))
+        .route("/v1/ops/community/chat/{id}/resolve-reports", post(ops_resolve_chat_reports))
         .route("/v1/ops/community/sanctions", get(ops_list_sanctions).post(ops_create_sanction))
         .route("/v1/ops/community/sanctions/{id}", delete(ops_lift_sanction))
         .layer(DefaultBodyLimit::max(COMMUNITY_JSON_BODY_LIMIT));
@@ -732,10 +734,10 @@ async fn ops_pick_post(State(state): Shared, Path(id): Path<String>, headers: He
 
 async fn ops_hide_post(State(state): Shared, Path(id): Path<String>, headers: HeaderMap, body: Bytes) -> Result<Json<HidePostResponse>, ApiError> {
     state.require_same_origin_json(&headers)?;
-    let _ = require_operator(&state, &headers).await?;
+    let session = require_operator(&state, &headers).await?;
     let request: HidePostRequest = parse_optional_body(&body)?;
     let hidden = request.hidden.unwrap_or(true);
-    let outcome = store::hide_post(&state.store, id, hidden, request.reason, state.clock.now_ms())
+    let outcome = store::hide_post(&state.store, session.account, id, hidden, request.reason, state.clock.now_ms())
         .await
         .map_err(map_write_error)?;
     Ok(Json(HidePostResponse { hidden: outcome.hidden, hidden_reason: outcome.hidden_reason }))
@@ -743,10 +745,10 @@ async fn ops_hide_post(State(state): Shared, Path(id): Path<String>, headers: He
 
 async fn ops_hide_comment(State(state): Shared, Path(id): Path<String>, headers: HeaderMap, body: Bytes) -> Result<Json<HidePostResponse>, ApiError> {
     state.require_same_origin_json(&headers)?;
-    let _ = require_operator(&state, &headers).await?;
+    let session = require_operator(&state, &headers).await?;
     let request: HidePostRequest = parse_optional_body(&body)?;
     let hidden = request.hidden.unwrap_or(true);
-    let outcome = store::hide_comment(&state.store, id, hidden, request.reason)
+    let outcome = store::hide_comment(&state.store, session.account, id, hidden, request.reason, state.clock.now_ms())
         .await
         .map_err(map_write_error)?;
     Ok(Json(HidePostResponse { hidden: outcome.hidden, hidden_reason: outcome.hidden_reason }))
@@ -760,6 +762,20 @@ async fn ops_resolve_reports(State(state): Shared, Path(id): Path<String>, heade
         .await
         .map_err(map_write_error)?;
     Ok(Json(ResolveReportsResponse { folded }))
+}
+
+async fn ops_resolve_comment_reports(State(state): Shared, Path(id): Path<String>, headers: HeaderMap) -> Result<StatusCode, ApiError> {
+    state.require_same_origin_json(&headers)?;
+    let session = require_operator(&state, &headers).await?;
+    store::resolve_comment_reports(&state.store, session.account, id, state.clock.now_ms()).await.map_err(map_write_error)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn ops_resolve_chat_reports(State(state): Shared, Path(id): Path<String>, headers: HeaderMap) -> Result<StatusCode, ApiError> {
+    state.require_same_origin_json(&headers)?;
+    let session = require_operator(&state, &headers).await?;
+    store::resolve_chat_reports(&state.store, session.account, id, state.clock.now_ms()).await.map_err(map_write_error)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn ops_list_sanctions(State(state): Shared, headers: HeaderMap) -> Result<Json<SanctionListResponse>, ApiError> {

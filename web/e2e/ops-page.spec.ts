@@ -749,6 +749,7 @@ test("신고·제재는 검토할 신고 수를 탭에 보이고 글을 숨기�
   await main.getByRole("button", { name: "숨기기" }).click();
   await expect(toasts(page)).toContainText("글을 숨겼습니다");
   expect(sent(scenario, "/v1/ops/community/posts/target-rep-post/hide").postDataJSON()).toEqual({ hidden: true, reason: "광고 글" });
+  await expect(tab(page, "신고·제재")).toHaveText("신고·제재1");
 
   const sanction = main.getByRole("region", { name: "작성자 제재" });
   await expect(sanction.getByRole("textbox", { name: "제재 사유" })).toHaveValue("광고");
@@ -796,6 +797,31 @@ test("접히지 않은 게시글 신고도 해제하면 검토한 신고로 가�
   await expect(main.getByRole("list", { name: "검토한 신고" }).getByRole("button")).toContainText("한 번 신고된 글");
   await expect(main.getByRole("button", { name: "신고 해제" })).toHaveCount(0);
 });
+
+for (const [targetKind, label, collection] of [["comment", "댓글", "comments"], ["chat", "채팅", "chat"]] as const) {
+  test(`${label} 신고도 해제하면 검토한 신고로 가고 탭 수가 준다`, async ({ page, scenario }) => {
+    await setupOpsCommunity(page, scenario, {
+      reports: [
+        report(scenario.now, { id: "rep-first", targetKind, targetPreview: "신고된 말", targetId: "target-talk", targetReportCount: 2 }),
+        report(scenario.now, { id: "rep-second", targetKind, targetPreview: "신고된 말", targetId: "target-talk", targetReportCount: 2, reporterAccount: "acct-other" }),
+        report(scenario.now, { id: "rep-rest", targetKind: "post", targetPreview: "남는 글" }),
+      ],
+    });
+    await page.goto("/ops");
+    const main = opsMain(page);
+    await tab(page, "신고·제재").click();
+    await expect(tab(page, "신고·제재")).toHaveText("신고·제재3");
+    await expect(main.getByRole("heading", { name: `새벽매매의 ${label}` })).toBeVisible();
+
+    await main.getByRole("button", { name: "신고 해제" }).click();
+
+    await expect(toasts(page)).toContainText("신고를 해제했습니다");
+    await expect(tab(page, "신고·제재")).toHaveText("신고·제재1");
+    await expect(main.getByRole("list", { name: "검토한 신고" }).getByRole("button")).toHaveCount(2);
+    await expect(main.getByRole("button", { name: "신고 해제" })).toHaveCount(0);
+    expect(sent(scenario, `/v1/ops/community/${collection}/target-talk/resolve-reports`).method()).toBe("POST");
+  });
+}
 
 test("제재 중 목록에서 새 제재를 걸고 해제한다", async ({ page, scenario }) => {
   await setupOpsCommunity(page, scenario, { sanctions: sampleSanctions(scenario.now) });
