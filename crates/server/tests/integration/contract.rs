@@ -697,6 +697,10 @@ fn generated_typescript_matches_the_committed_files() {
         generated::<MoveReasonPrimary>(),
         generated::<MoveReasonListEntry>(),
         generated::<MoveReasonList>(),
+        generated::<MoveReasonHistoryItem>(),
+        generated::<MoveReasonHistoryMove>(),
+        generated::<MoveReasonHistoryDay>(),
+        generated::<MoveReasonHistory>(),
     ];
     let mut committed: Vec<String> = git(&["ls-tree", "--name-only", "HEAD", &format!("{DIR}/")])
         .lines()

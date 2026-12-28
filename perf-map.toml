@@ -1067,7 +1067,7 @@ try = "화면에 나갈 종목코드를 먼저 모아 그 종목의 시세만 �
 name = "종목 상세 조회"
 area = "read"
 feel = "medium"
-covers = ["서버 경로:/api/news*", "서버 경로:/api/premarket/*", "서버 경로:/api/symbols/{code}/after-hours", "서버 경로:/api/symbols/{code}/day-summary", "서버 경로:/api/symbols/{code}/expected-history", "서버 경로:/api/symbols/{code}/financial*", "서버 경로:/api/symbols/{code}/foreign-*", "서버 경로:/api/symbols/{code}/brokers*", "서버 경로:/api/symbols/{code}/fundamentals", "서버 경로:/api/symbols/{code}/investor-*", "서버 경로:/api/symbols/{code}/krx-close", "서버 경로:/api/symbols/{code}/move-reason", "서버 경로:/api/symbols/{code}/premarket/*"]
+covers = ["서버 경로:/api/news*", "서버 경로:/api/premarket/*", "서버 경로:/api/symbols/{code}/after-hours", "서버 경로:/api/symbols/{code}/day-summary", "서버 경로:/api/symbols/{code}/expected-history", "서버 경로:/api/symbols/{code}/financial*", "서버 경로:/api/symbols/{code}/foreign-*", "서버 경로:/api/symbols/{code}/brokers*", "서버 경로:/api/symbols/{code}/fundamentals", "서버 경로:/api/symbols/{code}/investor-*", "서버 경로:/api/symbols/{code}/krx-close", "서버 경로:/api/symbols/{code}/move-reason", "서버 경로:/api/symbols/{code}/move-reasons/history", "서버 경로:/api/symbols/{code}/premarket/*"]
 paths = [
   "crates/server/src/news.rs",
   "crates/server/src/premarket/**",
@@ -1077,6 +1077,7 @@ paths = [
   "crates/server/src/investor*.rs",
   "crates/server/src/brokers.rs",
   "crates/server/src/expected_history/**",
+  "crates/server/src/move_reasons/**",
 ]
 
 [[zone.symbol-reads.measure]]

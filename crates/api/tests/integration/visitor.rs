@@ -95,7 +95,7 @@ impl Stranger {
     }
 }
 
-pub(crate) const CHART_READS: [&str; 18] = [
+pub(crate) const CHART_READS: [&str; 19] = [
     "/api/symbols?q=%EC%82%BC%EC%84%B1",
     "/api/symbols/005930",
     "/api/bars?symbol=005930&period=D",
@@ -113,6 +113,7 @@ pub(crate) const CHART_READS: [&str; 18] = [
     "/api/symbols/005930/foreign-broker-series?period=15m",
     "/api/symbols/005930/investor-net-shares?from=20261102&to=20261109",
     "/api/symbols/005930/move-reason",
+    "/api/symbols/005930/move-reasons/history",
     "/api/symbols/IDX:001",
 ];
 
@@ -392,6 +393,7 @@ fn symbol_change(symbol: &str) -> Vec<(&'static str, String)> {
         of("/expected-history?venue=combined"),
         of("/after-hours?date=20261109&session=close"),
         of("/move-reason"),
+        of("/move-reasons/history"),
         of("/tape-velocity?period=15m"),
     ]
 }

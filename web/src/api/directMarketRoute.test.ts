@@ -145,6 +145,7 @@ describe("directMarketRoute", () => {
       ["GET", "/api/news?date=2026-11-09", "shared_news"],
       ["GET", "/api/move-reasons?direction=up&limit=5", "shared_news"],
       ["GET", "/api/symbols/005930/move-reason", "shared_news"],
+      ["GET", "/api/symbols/005930/move-reasons/history?limit=30", "shared_news"],
       ["GET", "/api/news?date=2026-11-09&symbol=005930&cursor=0%3Anext", "shared_news"],
       ["GET", "/api/news/article?date=2026-11-09&seq=0001&pressCode=01&categoryCode=10", "shared_news"],
     ];
