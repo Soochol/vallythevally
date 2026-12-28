@@ -131,7 +131,9 @@ const normalizeScreen = (screen: Screen): Screen => {
   return rest;
 };
 
-export const screenKey = (screen: Screen) => JSON.stringify(canonical(normalizeScreen(screen)));
+export const stableJson = (value: unknown) => JSON.stringify(canonical(value));
+
+export const screenKey = (screen: Screen) => stableJson(normalizeScreen(screen));
 
 const matching = (run: ScreenRun | undefined, key: string) => (run?.key === key ? run : null);
 

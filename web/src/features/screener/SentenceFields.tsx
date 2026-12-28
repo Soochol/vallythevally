@@ -1,10 +1,12 @@
-import { type RefObject, useId, useRef, useState } from "react";
+import { type DragEvent, type RefObject, useId, useRef, useState } from "react";
 import type { ScreenPeriod } from "../../api/generated/ScreenPeriod";
+import { partner } from "../../lib/josa";
 import { CUSTOM_MINUTE_NOTE, conditionHold, type CustomContext, pickerChoices, type ShelfEntry } from "../../lib/customCondition";
 import { EXCLUDE_LABEL, isBarKind, isMinuteOnlyKind, isMinutePeriod, MARKET_LABEL, MINUTE_UNCOVERED_EXCLUDES, NO_CONDITIONS_SENTENCE, RANK_TOOLTIP } from "../../lib/screener";
+import { clausesOf, droppedLine, type DropSpot, JOIN_LABEL, type Join } from "../screen-dialog/clauses";
 import { CHOICE_LABEL, CustomParams, errorText, KindFields, NumberBox, Word, type LineUi } from "../screen-dialog/ConditionFields";
 import { FULL_CONDITIONS, groupChoices, pickCondition, searchConditionChoices, type ConditionChoice, type PickTarget } from "../screen-dialog/conditionPick";
-import { checkCondition, draftMinuteBars, editCondition, editNumber, excludesIn, hasPivotBreakoutOption, KIND_GROUPS, MARKETS, MAX_CONDITIONS, moveCondition, placeCondition, removeCondition, setMinuteBars, toggleExclude, toggleMarket, togglePivotBreakoutOption, kindChoiceOf, type ConditionDraft, type FieldKey, type KindChoice, type ScreenDraft } from "../screen-dialog/screenForm";
+import { checkCondition, draftMinuteBars, duplicateCondition, editCondition, editNumber, excludesIn, hasPivotBreakoutOption, KIND_GROUPS, MARKETS, MAX_CONDITIONS, moveCondition, placeCondition, removeCondition, setJoin, setMinuteBars, toggleExclude, toggleMarket, togglePivotBreakoutOption, kindChoiceOf, type ConditionDraft, type FieldKey, type KindChoice, type ScreenDraft } from "../screen-dialog/screenForm";
 import { ChevronIcon, CloseIcon, CopyIcon, GripIcon, MoreIcon, PlusIcon } from "../../ui/icons";
 import type { MenuItem } from "../menu/Menu";
 import { Select } from "../menu/Select";
@@ -74,19 +76,31 @@ export function SentenceFields({ draft, locked, pastMode = false, onChange }: Pr
   </fieldset>;
 }
 
-function duplicateCondition(draft: ScreenDraft, key: number): ScreenDraft {
-  const index = draft.conditions.findIndex((c) => c.key === key);
-  const source = draft.conditions[index];
-  if (!source || draft.conditions.length >= MAX_CONDITIONS) return draft;
-  const copy: ConditionDraft = { ...source, key: Math.max(...draft.conditions.map((c) => c.key)) + 1 };
-  return { ...draft, conditions: [...draft.conditions.slice(0, index + 1), copy, ...draft.conditions.slice(index + 1)] };
-}
-
 export function SentenceConditions({ draft, locked, ids: given, pastMode = false, pastEligibility: givenEligibility, onChange }: Props) {
   const own = useId();
   const ids = given ?? own;
   const custom = useCustomContext("choices");
-  const [dragKey, setDragKey] = useState<number | null>(null);
+  const [drag, setDrag] = useState<{ key: number; over: DropSpot | null } | null>(null);
+  const clauses = clausesOf(draft);
+  const places = clauses.flatMap((clause) => clause.map((_, i) => (clause.length === 1 ? undefined : i === 0 ? "first" : i === clause.length - 1 ? "last" : "middle")));
+  const preview = drag?.over ? droppedLine(clauses, drag.key, drag.over) : null;
+  const previewJoin: Join = preview?.some((clause) => clause.length > 1 && clause.some((line) => line.key === drag?.key)) ? "or" : "and";
+  const dropMark = (spot: DropSpot, side: "before" | "after") => (drag?.over && sameSpot(drag.over, spot) ? { "data-drop": side, "data-drop-word": JOIN_LABEL[previewJoin] } : {});
+  const dropZone = (spot: DropSpot) => ({
+    onDragOver: (e: DragEvent) => {
+      if (!drag) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (!drag.over || !sameSpot(drag.over, spot)) setDrag({ ...drag, over: spot });
+    },
+    onDrop: (e: DragEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (drag) onChange((d) => placeCondition(d, drag.key, spot));
+      setDrag(null);
+    },
+  });
+  const lineSide = (key: number) => (draft.conditions.findIndex((line) => line.key === drag?.key) < draft.conditions.findIndex((line) => line.key === key) ? "after" : "before");
   const full = draft.conditions.length >= MAX_CONDITIONS;
   const nextPeriod: ScreenPeriod = draft.conditions.at(-1)?.period ?? "D";
   const hasMinute = draft.conditions.some((line) => isBarKind(line.kind) && isMinutePeriod(line.period));
@@ -108,8 +122,13 @@ export function SentenceConditions({ draft, locked, ids: given, pastMode = false
         <button type="button" aria-pressed={minuteMode === "current"} onClick={() => onChange((d) => setMinuteBars(d, "current"))} className="ui-chip">현재 봉 포함</button>
       </div>
     )}
-    {draft.conditions.length === 0 ? <p className="text-text-3">{NO_CONDITIONS_SENTENCE}</p> : <ol aria-label="조건" className="sentence-lines space-y-1">
+    {draft.conditions.length === 0 ? <p className="text-text-3">{NO_CONDITIONS_SENTENCE}</p> : <div onDragLeave={(e) => { if (drag?.over && !(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) setDrag({ ...drag, over: null }); }}>
+    <div aria-hidden="true" data-drop-edge="top" className="sentence-drop-edge" {...dropZone({ kind: "top" })} {...dropMark({ kind: "top" }, "after")} />
+    <ol aria-label="조건" className="sentence-lines">
       {draft.conditions.map((line, index) => {
+        const place = places[index];
+        const join: Join = place === "middle" || place === "last" ? "or" : "and";
+        const above = draft.conditions[index - 1];
         const pivotItems: MenuItem[] = line.kind === "volume_pivot_breakout"
           ? [
               { kind: "check", label: "연속 돌파", checked: hasPivotBreakoutOption(line, "streak"), onSelect: () => onChange((d) => editCondition(d, togglePivotBreakoutOption(line, "streak"))) },
@@ -119,36 +138,47 @@ export function SentenceConditions({ draft, locked, ids: given, pastMode = false
             ]
           : [];
         return (
-          <li key={line.key} className="-mx-1 flex gap-1 rounded-m px-1 py-0.5 hover:bg-[var(--hover)]" onDragOver={(e) => { if (dragKey !== null) e.preventDefault(); }} onDrop={(e) => { e.preventDefault(); if (dragKey !== null) onChange((d) => placeCondition(d, dragKey, line.key)); setDragKey(null); }}>
-            <button type="button" draggable={!locked} aria-label={`조건 ${index + 1} 순서 끌어서 바꾸기`} className="mt-0.5 flex h-6 flex-none cursor-grab items-center text-text-2" onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(line.key)); setDragKey(line.key); }} onDragEnd={() => setDragKey(null)}><GripIcon size={14} /></button>
-            <SentenceCondition
-              ids={ids}
-              line={line}
-              index={index}
-              custom={custom}
-              pastBlockReason={pastEligibility?.conditionReasons.get(index)}
-              pastMarketCapNote={pastEligibility?.marketCapConditionIndices.has(index) ?? false}
-              onChange={(next) => onChange((d) => editCondition(d, next))}
-              onPick={(chosen) => pick({ replace: line.key }, chosen)}
-            />
-            <ScreenerMenu label={`조건 ${index + 1} 메뉴`} className="h-6 w-6 justify-center px-0" items={[
-              ...pivotItems,
-              { kind: "action", label: "위로 옮기기", disabled: index === 0, onSelect: () => onChange((d) => moveCondition(d, line.key, -1)) },
-              { kind: "action", label: "아래로 옮기기", disabled: index === draft.conditions.length - 1, onSelect: () => onChange((d) => moveCondition(d, line.key, 1)) },
-              { kind: "action", label: "복제", icon: <CopyIcon size={14} />, disabled: full, onSelect: () => onChange((d) => duplicateCondition(d, line.key)) },
-              { kind: "separator" },
-              { kind: "action", label: "조건 지우기", danger: true, onSelect: () => onChange((d) => removeCondition(d, line.key)) },
-            ]}><MoreIcon size={14} /></ScreenerMenu>
+          <li key={line.key} data-block={place}>
+            {above && (
+              <div className="sentence-join" {...dropZone({ kind: "between", above: above.key, below: line.key })} {...dropMark({ kind: "between", above: above.key, below: line.key }, "before")}>
+                <button type="button" aria-label={`조건 ${partner(String(index))} ${index + 1} 사이: ${JOIN_LABEL[join]}`} data-join={join} className="sentence-join-button" onClick={() => onChange((d) => setJoin(d, line.key, join === "or" ? "and" : "or"))}>{JOIN_LABEL[join]}</button>
+              </div>
+            )}
+            <div className="sentence-line" {...dropZone({ kind: "line", key: line.key })} {...(drag && drag.key !== line.key ? dropMark({ kind: "line", key: line.key }, lineSide(line.key)) : {})}>
+              <button type="button" draggable={!locked} aria-label={`조건 ${index + 1} 순서 끌어서 바꾸기`} className="mt-0.5 flex h-6 flex-none cursor-grab items-center text-text-2" onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(line.key)); setDrag({ key: line.key, over: null }); }} onDragEnd={() => setDrag(null)}><GripIcon size={14} /></button>
+              <SentenceCondition
+                ids={ids}
+                line={line}
+                index={index}
+                custom={custom}
+                pastBlockReason={pastEligibility?.conditionReasons.get(index)}
+                pastMarketCapNote={pastEligibility?.marketCapConditionIndices.has(index) ?? false}
+                onChange={(next) => onChange((d) => editCondition(d, next))}
+                onPick={(chosen) => pick({ replace: line.key }, chosen)}
+              />
+              <ScreenerMenu label={`조건 ${index + 1} 메뉴`} className="h-6 w-6 justify-center px-0" items={[
+                ...pivotItems,
+                { kind: "action", label: "위로 옮기기", disabled: index === 0, onSelect: () => onChange((d) => moveCondition(d, line.key, -1)) },
+                { kind: "action", label: "아래로 옮기기", disabled: index === draft.conditions.length - 1, onSelect: () => onChange((d) => moveCondition(d, line.key, 1)) },
+                { kind: "action", label: "복제", icon: <CopyIcon size={14} />, disabled: full, onSelect: () => onChange((d) => duplicateCondition(d, line.key)) },
+                { kind: "separator" },
+                { kind: "action", label: "조건 지우기", danger: true, onSelect: () => onChange((d) => removeCondition(d, line.key)) },
+              ]}><MoreIcon size={14} /></ScreenerMenu>
+            </div>
           </li>
         );
       })}
-    </ol>}
+    </ol>
+    <div aria-hidden="true" data-drop-edge="bottom" className="sentence-drop-edge" {...dropZone({ kind: "bottom" })} {...dropMark({ kind: "bottom" }, "before")} />
+    </div>}
     <AddCondition disabled={full} custom={custom} onAdd={(chosen) => pick({ add: nextPeriod }, chosen)} />
     {hasUncoveredKind && <p className="text-xs text-text-3">분봉이 없는 종목(ETF·ETN 등)은 분봉 조건 실행 시 판정에서 빠집니다.</p>}
     {(refusal.refused || full) && <p role={refusal.refused ? "alert" : undefined} className="text-xs text-text-2">{FULL_CONDITIONS}</p>}
     <p className="text-xs text-text-2">{CONDITIONS_NOTE}</p>
   </div>;
 }
+
+const sameSpot = (a: DropSpot, b: DropSpot) => JSON.stringify(a) === JSON.stringify(b);
 
 interface LineProps {
   ids: string;

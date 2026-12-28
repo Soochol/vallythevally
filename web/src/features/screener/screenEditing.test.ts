@@ -118,7 +118,7 @@ test("문장 변경은 저장본을 바꾸지 않고 시장·제외·순서·삭
   editing.edit(addCondition);
   const second = chosen().draft.conditions.at(-1)!;
   editing.edit((d) => changeKind(d, second.key, "rsi"));
-  editing.edit((d) => placeCondition(d, second.key, d.conditions[0]!.key));
+  editing.edit((d) => placeCondition(d, second.key, { kind: "line", key: d.conditions[0]!.key }));
   expect(chosen().draft.conditions.map((line) => line.kind)).toEqual(["rsi", "new_high"]);
   editing.edit((d) => removeCondition(d, second.key));
   const runnable = chosen().runnable;

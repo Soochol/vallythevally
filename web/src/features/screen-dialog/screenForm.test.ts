@@ -495,12 +495,12 @@ test("모든 봉 조건의 최근 기간은 양의 정수이며 끝+1 상한까�
 
 test("드래그 순서 변경은 양방향·자기 자신·없는 행을 안전하게 처리한다", () => {
   let draft = addCondition(addCondition(addCondition({ name: "a", markets: [], exclude: [], conditions: [] })));
-  draft = placeCondition(draft, 0, 2);
+  draft = placeCondition(draft, 0, { kind: "line", key: 2 });
   expect(draft.conditions.map((c) => c.key)).toEqual([1, 2, 0]);
-  draft = placeCondition(draft, 0, 1);
+  draft = placeCondition(draft, 0, { kind: "line", key: 1 });
   expect(draft.conditions.map((c) => c.key)).toEqual([0, 1, 2]);
-  expect(placeCondition(draft, 0, 0)).toBe(draft);
-  expect(placeCondition(draft, 9, 0)).toBe(draft);
+  expect(placeCondition(draft, 0, { kind: "line", key: 0 })).toBe(draft);
+  expect(placeCondition(draft, 9, { kind: "line", key: 0 })).toBe(draft);
 });
 
 test("분봉 조건은 보관 봉 수 상한을 넘으면 차단하고, 분봉 기준 옵션과 기본 주기를 유지한다", () => {
