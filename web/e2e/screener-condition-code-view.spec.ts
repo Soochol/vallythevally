@@ -18,6 +18,7 @@ const screen: Screen = { id: "base", name: "급증 검색", markets: [], exclude
 
 const sourceFor = (times: number) => `n = param(20, 1, 500, label="평균 봉")\nk = param(${times}, 1, 100, label="배수")\n급증 = volume >= sma(volume, n) * k`;
 const codeFor = (times: number): ConditionCode => ({ source: sourceFor(times), output: { from: "variable", name: "급증" } });
+const other: Screen = { id: "other", name: "다른 조건식", markets: [], exclude: [], conditions: [surge(3)] };
 const EDITED = `${sourceFor(3)} and close > open`;
 
 const code = (page: Page) => page.getByRole("complementary", { name: "지표 코드 판" });
@@ -62,7 +63,7 @@ function answerCode(scenario: Scenario) {
 async function open(scenario: Scenario, screener: { showStatus(status: ReturnType<typeof readyStatus>): void; showResult(result: ReturnType<typeof signalledResult>): void }, page: Page) {
   const held = indicatorLibrary(scenario);
   answerCode(scenario);
-  scenario.documents.saveScreens({ screens: [screen], revision: 1 });
+  scenario.documents.saveScreens({ screens: [screen, other], revision: 1 });
   screener.showStatus(readyStatus());
   screener.showResult(signalledResult());
   await page.setViewportSize({ width: 1600, height: 900 });
@@ -123,6 +124,18 @@ test("문장의 숫자를 고치면 새 숫자의 코드를 다시 열고 늦게
   await expect(source(page)).toContainText("k = param(5");
 });
 
+test("코드를 고치던 중에 문장의 숫자를 고치면 고치던 글자를 남긴다", async ({ scenario, screener, page }) => {
+  await open(scenario, screener, page);
+  await view(page);
+  await source(page).fill("급증 = volume >");
+
+  const asked = page.waitForResponse((response) => response.url().endsWith("/api/screener/condition-code"));
+  await setNumber(conditionEditor(page).locator(".sentence-line").first(), "조건 1 배수", "4");
+  await asked;
+  await expect(source(page)).toHaveText("급증 = volume >");
+  await expect(code(page).getByText("아직 끝나지 않은 코드입니다. 조건은 그대로 두고 찾습니다")).toBeVisible();
+});
+
 test("끝나지 않은 코드인 동안에는 조건을 그대로 두고 알린다", async ({ scenario, screener, page }) => {
   await open(scenario, screener, page);
   const seen = watch(page);
@@ -168,6 +181,7 @@ test("복사본으로 바뀐 조건식은 저장해 다시 열어도 원래 조�
   const [first, second] = scenario.documents.screens().screens[0]!.conditions;
   expect(first).toEqual({ kind: "custom_indicator", period: "D", recentBars: 3, indicatorId: [...held.keys()][0], output: { from: "variable", name: "급증" }, test: { kind: "holds" }, copiedFrom: surge(3) });
   expect(second).toEqual(surge(7));
+  expect(scenario.documents.screens().screens[1]).toEqual(other);
 
   await page.reload();
   await openScreener(page);
@@ -232,5 +246,20 @@ test("저장이 실패하면 조건을 그대로 두고 다시 시도하면 복�
   await code(page).getByRole("button", { name: "다시 시도" }).click();
   await expect(replaced(page)).toBeVisible();
   expect(ids.size).toBe(1);
+  expect(held.size).toBe(1);
+});
+
+test("저장이 끝나기 전에 코드 판을 닫아도 저장이 끝나면 그 줄이 복사본이 된다", async ({ scenario, screener, page }) => {
+  const held = await open(scenario, screener, page);
+  const waiting: Route[] = [];
+  await page.route("**/api/setup/custom-indicators/*", (route) => void waiting.push(route));
+  await view(page);
+  await source(page).fill(EDITED);
+  await code(page).getByRole("button", { name: "닫기", exact: true }).click();
+  await expect.poll(() => waiting.length).toBe(1);
+  await expect(editing(page).getByText("거래 급증에서 복사함")).toHaveCount(0);
+
+  await waiting[0]!.fallback();
+  await expect(lines(page).nth(0)).toContainText("거래 급증에서 복사함");
   expect(held.size).toBe(1);
 });
