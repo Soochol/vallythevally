@@ -7,6 +7,7 @@ import type { BacktestTraceRequest } from "../src/api/generated/BacktestTraceReq
 import { cell, expect, fixedWait, test, withFirstChart, type Scenario, navigateUntilResponse, expectMenuOpened } from "./harness";
 import { eventStream, serveAssist, statusOf, usageOf } from "./fixtures/assist";
 import { untraded, tradesOf, columnsOf, traceOf, answer, verdictAnswer, SETTINGS, sweepMetrics, serveVerdict, serveBacktest } from "./fixtures/backtest-data";
+import { selectOption } from "./select-option";
 
 const code = (page: Page) => page.getByRole("textbox", { name: "전략 코드" });
 const strategyBar = (page: Page) => page.getByRole("group", { name: "전략", exact: true });
@@ -479,7 +480,7 @@ function serveStrategies(scenario: Scenario) {
   return { store, puts };
 }
 
-const saveState = (page: Page) => strategyBar(page).getByLabel("저장 상태");
+const saveState = (page: Page) => page.getByLabel("저장 상태", { exact: true });
 const savedList = (page: Page) => page.getByRole("list", { name: "저장한 전략" });
 async function openMine(page: Page) {
   await strategyBar(page).getByRole("button", { name: /^내 전략/ }).click();
@@ -490,7 +491,7 @@ test("Ctrl+S로 지금 코드와 마지막 실행 요약을 저장하고, 고치
   serveBacktest(scenario);
   const { puts } = serveStrategies(scenario);
   await page.goto("/backtest");
-  await expect(strategyBar(page).getByRole("textbox", { name: "전략 이름" })).toHaveValue("60일 신고가 돌파");
+  await expect(page.getByRole("textbox", { name: "전략 이름" })).toHaveValue("60일 신고가 돌파");
   await expect(saveState(page)).toHaveText("저장하지 않은 전략");
   await expect(headline(page)).toBeVisible();
   await openCode(page);
@@ -518,7 +519,7 @@ test("전략 이름을 고치면 코드의 strategy 이름이 바뀌고 긴 이�
   await page.setViewportSize({ width: 1024, height: 800 });
   await page.goto("/backtest");
   await expect(headline(page)).toBeVisible();
-  const name = strategyBar(page).getByRole("textbox", { name: "전략 이름" });
+  const name = page.getByRole("textbox", { name: "전략 이름" });
   const long = "아주긴전략이름".repeat(8);
   await name.fill(long);
   await name.press("Enter");
@@ -655,8 +656,8 @@ test("감도 지도는 두 param 축의 칸을 흘려 받아 칠하고 둘레가
   await page.goto("/backtest");
   await expect(headline(page)).toBeVisible();
   const panel = sweepGrid(page);
-  await expect(panel.getByLabel("가로 축")).toHaveValue("0");
-  await expect(panel.getByLabel("세로 축")).toHaveValue("1");
+  await expect(panel.getByLabel("가로 축")).toHaveAttribute("data-value", "0");
+  await expect(panel.getByLabel("세로 축")).toHaveAttribute("data-value", "1");
   await expect(panel.getByRole("button", { name: "전체 지도 계산" })).toBeEnabled();
   expect(asked).toEqual([]);
   await panel.getByRole("button", { name: "전체 지도 계산" }).click();
@@ -669,7 +670,7 @@ test("감도 지도는 두 param 축의 칸을 흘려 받아 칠하고 둘레가
   await expect(table.locator("td[data-best]")).toHaveText("+25%");
   await expect(panel.getByLabel("감도 판정")).toHaveText("가장 좋은 칸(신고가 봉 수 60 · 거래대금 배수 2)만 두드러지고 둘레는 떨어집니다. 지난 자료에만 맞춘 값일 수 있습니다.");
   await expect(signals(page).locator('li[data-signal="terrain"]')).toHaveAttribute("data-tone", "bad");
-  await panel.getByLabel("지표").selectOption("sharpe");
+  await selectOption(panel.getByLabel("지표"), "sharpe");
   await expect(table.locator("td[data-best]")).toHaveText("2.50");
   await table.getByRole("button", { name: "신고가 봉 수 70, 거래대금 배수 2.5: 0.40" }).click();
   await expectCode(page).toMatch(/n = param\(70, 10, 180, step=5, label="신고가 봉 수"\)\nmult = param\(2\.5, 1\.0, 5\.0, step=0\.5, label="거래대금 배수"\)/);
@@ -1258,16 +1259,16 @@ test("기간 고르기는 strategy의 start를 고치고 전체는 지우며, �
   await page.goto("/backtest");
   const span = page.getByRole("group", { name: "기간", exact: true });
   const select = span.getByRole("combobox", { name: "기간 고르기" });
-  await expect(select).toHaveValue("전체");
+  await expect(select).toHaveAttribute("data-value", "전체");
   await expect(span.getByLabel("시작일 직접")).toHaveCount(0);
-  await select.selectOption("5년");
+  await selectOption(select, "5년");
   await expectCode(page).toMatch(/^strategy\("60일 신고가 돌파", period="1D", capital=100_000_000, start="\d{4}-\d{2}-\d{2}"\)/);
-  await expect(select).toHaveValue("5년");
-  await select.selectOption("custom");
+  await expect(select).toHaveAttribute("data-value", "5년");
+  await selectOption(select, "custom");
   await span.getByLabel("시작일 직접").fill("2021-03-02");
   await expectCode(page).toMatch(/start="2021-03-02"\)/);
-  await expect(select).toHaveValue("custom");
-  await select.selectOption("전체");
+  await expect(select).toHaveAttribute("data-value", "custom");
+  await selectOption(select, "전체");
   await expectCode(page).toMatch(/^strategy\("60일 신고가 돌파", period="1D", capital=100_000_000\)\n/);
   await expect(span.getByLabel("시작일 직접")).toHaveCount(0);
 });
@@ -1380,11 +1381,11 @@ test("값 칸은 바꾸지 않고 떠나거나 Esc를 누르면 코드를 고치
   await expect(popover).toHaveCount(0);
   await expectCode(page).toBe(source);
   const span = page.getByRole("group", { name: "기간", exact: true });
-  await span.getByRole("combobox", { name: "기간 고르기" }).selectOption("custom");
+  await selectOption(span.getByRole("combobox", { name: "기간 고르기" }), "custom");
   await expect(span.getByLabel("시작일 직접")).toBeVisible();
   await (await newStrategy(page)).getByRole("button", { name: "이동평균 골든크로스 템플릿 쓰기" }).click();
   await expect(span.getByLabel("시작일 직접")).toHaveCount(0);
-  await expect(span.getByRole("combobox", { name: "기간 고르기" })).toHaveValue("전체");
+  await expect(span.getByRole("combobox", { name: "기간 고르기" })).toHaveAttribute("data-value", "전체");
   const fast = await paramControl(page, "짧은 선");
   await fast.getByRole("spinbutton", { name: "짧은 선 값" }).fill("9");
   await fast.getByRole("spinbutton", { name: "짧은 선 값" }).press("Enter");

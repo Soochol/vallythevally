@@ -9,6 +9,7 @@ import { tokenColor } from "./window-probes";
 const MEGA = etfDetailOf("444200");
 
 const region = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
+const controls = (page: Page, name: string) => page.getByRole("group", { name: `${name} 보기`, exact: true });
 const wall = (page: Page) => page.getByRole("group", { name: "종목마다 담은 ETF와 덜어낸 ETF" });
 const wallStock = (page: Page, name: string) => wall(page).getByRole("button", { name: new RegExp(`^${name},`) });
 const stockPanel = (page: Page, name: string) => page.getByRole("group", { name: `${name} 자세히` });
@@ -283,7 +284,7 @@ test.describe("1440×900", () => {
 
   test("표로 보기는 종목마다 담은 ETF와 덜어낸 ETF 수를 보이고 Escape로 닫힌다", async ({ page }) => {
     await page.goto("/etf");
-    await region(page, "담은 종목과 덜어낸 종목").getByRole("button", { name: "표로 보기" }).click();
+    await controls(page, "담은 종목과 덜어낸 종목").getByRole("button", { name: "표로 보기" }).click();
     const dialog = page.getByRole("dialog", { name: "종목마다 담은 ETF와 덜어낸 ETF" });
     await expect(dialog.getByRole("row", { name: /^SK하이닉스/ }).getByRole("cell")).toHaveText(["2", "1", "0", "0"]);
     await expect(dialog.getByRole("row", { name: /^에코프로/ }).getByRole("cell")).toHaveText(["0", "0", "2", "1"]);
@@ -371,7 +372,7 @@ test.describe("1440×900", () => {
 
   test("구성 표는 바꾼 종목의 5일 전 비중을 보인다", async ({ page }) => {
     await page.goto("/etf?code=444200");
-    await region(page, "구성 종목").getByRole("button", { name: "표로 보기" }).click();
+    await controls(page, "구성 종목").getByRole("button", { name: "표로 보기" }).click();
     const table = page.getByRole("dialog", { name: "SOL 코리아메가테크액티브 구성" });
     await expect(table.getByRole("row")).toHaveCount(MEGA.holdings.length + 1);
     await expect(table.getByRole("row", { name: /^삼성전자/ }).getByRole("cell").last()).toHaveText("27.50%");
@@ -387,9 +388,9 @@ test.describe("1440×900", () => {
     });
     await page.goto("/etf");
     const section = region(page, "담은 종목과 덜어낸 종목");
-    await section.getByRole("group", { name: "벽의 단위" }).getByRole("button", { name: "금액" }).click();
+    await controls(page, "담은 종목과 덜어낸 종목").getByRole("group", { name: "벽의 단위" }).getByRole("button", { name: "금액" }).click();
     await expect(section).toContainText(/약 [\d,]+억원/);
-    const days = section.getByRole("group", { name: "비교할 날짜" });
+    const days = controls(page, "담은 종목과 덜어낸 종목").getByRole("group", { name: "비교할 날짜" });
     await expect(days).toContainText("5일 합계");
     await days.getByRole("button", { name: "하루 앞" }).click();
     await expect(days).toContainText("11월 18일");

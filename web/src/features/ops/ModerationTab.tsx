@@ -16,6 +16,7 @@ import { useSelectionStore } from "../../stores/selection";
 import { SymbolChip } from "../community/SymbolChip";
 import { ErrorState, Skeleton } from "../overlay/State";
 import { Badge } from "../ui/Badge";
+import { SlidingPlate } from "../overlay/PagePlate";
 import { Segmented } from "../ui/Segmented";
 import { isDeletedPost, isReviewed, sanctionEndedLabel, sanctionUntil } from "./communityModel";
 import { OPS_REPORTS_KEY, useOpsReports } from "./communityQueries";
@@ -116,6 +117,7 @@ export function ModerationTab() {
 
   const reportRows = (items: readonly OpsReportItem[], label: string) => (
     <ul className="ops-rows" aria-label={label}>
+      <SlidingPlate as="li" soft />
       {items.map((item) => (
         <SplitRow
           key={item.id}
@@ -136,6 +138,7 @@ export function ModerationTab() {
 
   const sanctionRows = (items: readonly SanctionItem[], label: string) => (
     <ul className="ops-rows" aria-label={label}>
+      <SlidingPlate as="li" soft />
       {items.map((item) => (
         <SplitRow
           key={item.id}

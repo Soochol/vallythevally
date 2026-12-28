@@ -958,7 +958,7 @@ for (const [name, device] of [["390×844", PHONE], ["844×390 가로", PHONE_LAN
       const axisCards = page.locator("[data-testid^='journal-pattern-axis-']");
       await expect(axisCards).toHaveCount(PATTERN_AXIS_COUNT);
       for (let k = 0; k < PATTERN_AXIS_COUNT; k += 1) await expectPhoneRulesAt(axisCards.nth(k));
-      await expectPhoneRulesAt(page.getByTestId("journal-pattern-cross-rows"));
+      await expectPhoneRulesAt(page.getByRole("combobox", { name: "세로 조건" }));
     });
   });
 }function serveSessionMinuteBars(scenario: Scenario): void {
@@ -1171,3 +1171,14 @@ for (const width of [1920, 1440, 1100]) {
     expect(collisions).toEqual([]);
   });
 }
+
+test("아래에 떠 있는 매매 복기 조작 줄은 캡처에서 가려지고 끝까지 내려도 같은 자리에 있다", async ({ page, context, scenario, kiwoom, gateway }) => {
+  await setupDirectJournal(page, context, scenario, kiwoom, gateway);
+  const bar = page.locator(".page-float-bar");
+  await expect(bar.getByRole("combobox", { name: "종목 거르기" })).toBeVisible();
+  await expect(bar.locator(".jrn-top-inner")).toHaveAttribute("data-private", "");
+  const bottomOf = async () => { const box = (await bar.boundingBox())!; return Math.round(box.y + box.height); };
+  const before = await bottomOf();
+  await page.locator(".page-stage").evaluate((stage) => stage.scrollTo(0, stage.scrollHeight));
+  await expect.poll(bottomOf).toBe(before);
+});

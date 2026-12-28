@@ -55,9 +55,9 @@ function serveStrategies(scenario: Scenario) {
 }
 
 const strategyBar = (page: Page) => page.getByRole("group", { name: "전략", exact: true });
-const strategyName = (page: Page) => strategyBar(page).getByRole("textbox", { name: "전략 이름" });
+const strategyName = (page: Page) => page.getByRole("textbox", { name: "전략 이름" });
 const undo = (page: Page) => strategyBar(page).getByRole("button", { name: "되돌리기" });
-const saveState = (page: Page) => strategyBar(page).getByLabel("저장 상태");
+const saveState = (page: Page) => page.getByLabel("저장 상태", { exact: true });
 const editor = (page: Page) => page.getByRole("textbox", { name: "전략 코드" });
 const buy = (page: Page) => page.getByRole("region", { name: "사는 조건" });
 const origin = (page: Page) => page.getByRole("group", { name: "출처 조건식" });

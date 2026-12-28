@@ -1,6 +1,7 @@
 import { type KeyboardEvent, type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
 import { Menu, type MenuItem } from "../menu/Menu";
 import { ChevronIcon } from "../../ui/icons";
+import { SlidingPlate } from "../overlay/PagePlate";
 import { rovingTarget } from "./roving";
 
 export interface TabItem { id: string; label: ReactNode; count?: number; disabled?: boolean; ariaLabel?: string }
@@ -74,7 +75,7 @@ export function Tabs({ label, idPrefix, items, value, onChange, className = "" }
     </button>
   ));
   if (hidden.length === 0) {
-    return <div ref={list} role="tablist" aria-label={label} className={`ui-tabs ${className}`} onKeyDown={onKeyDown}>{tabs}</div>;
+    return <div ref={list} role="tablist" aria-label={label} className={`ui-tabs ${className}`} onKeyDown={onKeyDown}><SlidingPlate />{tabs}</div>;
   }
   const menuItems: MenuItem[] = hidden.map((item) => ({
     kind: "radio",

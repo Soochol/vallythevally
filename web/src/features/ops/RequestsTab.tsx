@@ -13,6 +13,7 @@ import { ErrorState, Skeleton } from "../overlay/State";
 import { RequestListRow } from "../requests/RequestListRow";
 import { RequestThread } from "../requests/RequestThread";
 import "../requests/requests.css";
+import { SlidingPlate } from "../overlay/PagePlate";
 import { Segmented } from "../ui/Segmented";
 import { SplitView } from "./SplitView";
 
@@ -103,6 +104,7 @@ export function RequestsTab() {
         <p className="ops-none">{filter === "todo" ? "답할 요청이 없습니다" : "요청이 없습니다"}</p>
       ) : (
         <ul className="ops-rows ops-requests" aria-label="운영 요청사항 목록">
+          <SlidingPlate as="li" soft />
           {items.map((item) => (
             <li key={item.id}>
               <RequestListRow

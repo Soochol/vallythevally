@@ -109,7 +109,7 @@ test("닫았다 열어도 코드와 되돌리기 기록이 남아 Ctrl+Z와 되�
 
 test("Esc는 이름 칸, 팝오버, 자동 완성 목록을 먼저 닫고 판은 그대로 둔다", async ({ page }) => {
   await topToggle(page).click();
-  const name = strategyBar(page).getByRole("textbox", { name: "전략 이름" });
+  const name = page.getByRole("textbox", { name: "전략 이름" });
   await name.fill("바꾸다 만 이름");
   await name.press("Escape");
   await expect(name).toHaveValue("60일 신고가 돌파");

@@ -9,6 +9,7 @@ import { shapeOf, type Located } from "./codeText";
 import { emptyGrid, metricText, metricValue, shades, SWEEP_METRICS, verdict, type Grid, type SweepMetric } from "./sensitivity";
 import { terrainOfSweep, type TerrainSummary } from "./verdict";
 import { newId } from "./drawer";
+import { Select } from "../menu/Select";
 
 interface Props {
   source: string;
@@ -29,6 +30,8 @@ interface SweepMap {
   grid: Grid;
   errors: number;
 }
+
+const NO_AXIS = -1;
 
 const nameOf = (param: BacktestParamSpec) => param.label ?? param.name ?? `param ${param.id + 1}`;
 
@@ -58,7 +61,7 @@ export function SweepPanel({ source, written, params, neighbors, neighborParams,
   const ids = params.map((p) => p.id);
   const x = xId !== null && ids.includes(xId) ? xId : (params[0]?.id ?? null);
   const yFallback = params.find((p) => p.id !== x)?.id ?? null;
-  const y = yId !== null && ids.includes(yId) && yId !== x ? yId : yId === -1 ? null : yFallback;
+  const y = yId !== null && ids.includes(yId) && yId !== x ? yId : yId === NO_AXIS ? null : yFallback;
   if (params.length === 0) return null;
   const start = async () => {
     if (x === null) return;
@@ -141,39 +144,25 @@ export function SweepPanel({ source, written, params, neighbors, neighborParams,
         </p>
       )}
       <div className="bt-sweep-controls">
-        <label>
+        <span className="bt-sweep-choice">
           가로 축
-          <select aria-label="가로 축" value={x ?? ""} disabled={running} onChange={(event) => setXId(Number(event.target.value))}>
-            {params.map((p) => (
-              <option key={p.id} value={p.id}>
-                {nameOf(p)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
+          <Select<number> label="가로 축" className="page-select" value={x ?? NO_AXIS} options={params.map((p) => ({ value: p.id, label: nameOf(p) }))} disabled={running} onChange={setXId} />
+        </span>
+        <span className="bt-sweep-choice">
           세로 축
-          <select aria-label="세로 축" value={y ?? -1} disabled={running} onChange={(event) => setYId(Number(event.target.value))}>
-            <option value={-1}>없음</option>
-            {params
-              .filter((p) => p.id !== x)
-              .map((p) => (
-                <option key={p.id} value={p.id}>
-                  {nameOf(p)}
-                </option>
-              ))}
-          </select>
-        </label>
-        <label>
+          <Select<number>
+            label="세로 축"
+            className="page-select"
+            value={y ?? NO_AXIS}
+            options={[{ value: NO_AXIS, label: "없음" }, ...params.filter((p) => p.id !== x).map((p) => ({ value: p.id, label: nameOf(p) }))]}
+            disabled={running}
+            onChange={setYId}
+          />
+        </span>
+        <span className="bt-sweep-choice">
           지표
-          <select aria-label="지표" value={metric} onChange={(event) => setMetric(event.target.value as SweepMetric)}>
-            {SWEEP_METRICS.map((m) => (
-              <option key={m.key} value={m.key}>
-                {m.label}
-              </option>
-            ))}
-          </select>
-        </label>
+          <Select<SweepMetric> label="지표" className="page-select" value={metric} options={SWEEP_METRICS.map((m) => ({ value: m.key, label: m.label }))} onChange={setMetric} />
+        </span>
         {running ? (
           <button type="button" className="bt-tool" onClick={cancel}>
             취소

@@ -13,6 +13,7 @@ import { useSelectionStore } from "../../stores/selection";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { ErrorState, Skeleton } from "../overlay/State";
 import { HelpTip } from "../ui/HelpTip";
+import { SlidingPlate } from "../overlay/PagePlate";
 import { Segmented } from "../ui/Segmented";
 import { BROADCAST_STATE_LABELS, broadcastPeriod, broadcastState, reachText } from "./communityModel";
 import { SETTING_HELP } from "./settingHelp";
@@ -180,6 +181,7 @@ export function BroadcastTab() {
         <p className="ops-none">{filter === "live" ? "게시 중인 메시지가 없습니다" : "지난 메시지가 없습니다"}</p>
       ) : (
         <ul className="ops-rows" aria-label="보낸 메시지">
+          <SlidingPlate as="li" soft />
           {listed.map((item) => {
             const state = broadcastState(item, nowMs);
             return (

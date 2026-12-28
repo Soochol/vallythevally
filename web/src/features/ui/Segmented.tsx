@@ -1,4 +1,5 @@
 import { type KeyboardEvent, type ReactNode, useRef } from "react";
+import { SlidingPlate } from "../overlay/PagePlate";
 import { rovingTarget } from "./roving";
 
 export type SegmentedTone = "up" | "down";
@@ -58,11 +59,12 @@ export function Segmented<T extends string>({
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (!arrowKeys || event.nativeEvent.isComposing) return;
     if (arrowKeys === "horizontal" && event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-    const current = options.findIndex((_, index) => group.current?.children[index] === document.activeElement);
+    const items = group.current?.querySelectorAll<HTMLElement>(":scope > .ui-seg-item");
+    const current = options.findIndex((_, index) => items?.[index] === document.activeElement);
     const target = rovingTarget(options.map(isDisabled), current, event.key);
     if (target === null) return;
     event.preventDefault();
-    (group.current?.children[target] as HTMLElement | undefined)?.focus();
+    items?.[target]?.focus();
     onChange(options[target]!.value);
   };
 
@@ -79,6 +81,7 @@ export function Segmented<T extends string>({
       onKeyDown={onKeyDown}
       onPointerLeave={onPeek && (() => onPeek(null))}
     >
+      <SlidingPlate />
       {options.map((option, index) => {
         const chosen = option.value === value;
         const itemDisabled = isDisabled(option);

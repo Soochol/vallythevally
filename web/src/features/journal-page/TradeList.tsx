@@ -1,3 +1,4 @@
+import { SlidingPlate } from "../overlay/PagePlate";
 import { Segmented } from "../ui/Segmented";
 import {
   clamp,
@@ -157,6 +158,7 @@ export function TradeList({
         />
       </div>
       <div className="jrn-quick-links" role="group" aria-label="거래 형태 빠른 거르기">
+        <SlidingPlate />
         {QUICK_LABELS.map(([value, label]) => (
           <button key={value} type="button" aria-pressed={quick === value} onClick={() => onQuick(value)}>
             {label}{!counting && <> <span className="jrn-quick-n">{quickCount(value)}</span></>}
@@ -170,6 +172,7 @@ export function TradeList({
       </div>
 
       <div className="jrn-rows" role="listbox" aria-label="라운드트립 거래 목록">
+        <SlidingPlate soft />
         {rows.length === 0 ? (
           <div className="jrn-empty" data-testid="journal-empty-state">
             <p>

@@ -73,12 +73,12 @@
   .jrn-pt-row,
   .jrn-pt-sum-row,
   .jrn-ec-tag,
-  .jrn-pt-mx-ctl select { min-height: var(--touch-min); min-width: var(--touch-min); }
+  .jrn-pt-mx-ctl .page-select { min-height: var(--touch-min); min-width: var(--touch-min); }
   .jrn-ledger-row { min-height: var(--touch-min); height: auto; }
   .jrn-psec-card { min-height: var(--touch-min); }
   .jrn-icon-btn { width: var(--touch-min); height: var(--touch-min); }
   .jrn-txt-btn, .jrn-select, .jrn-route-btn, .jrn-tok, .jrn-rt-tab { height: var(--touch-min); padding: 0 var(--s2); }
-  .jrn-memo-area textarea, .jrn-select, .jrn-pt-mx-ctl select { font-size: var(--fs-l); }
+  .jrn-memo-area textarea, .jrn-select, .jrn-pt-mx-ctl .page-select { font-size: var(--fs-l); }
   .jrn-row-jump { display: inline-flex; align-items: center; justify-content: center; padding: 0 var(--s2); opacity: 1; }
   .jrn-cal-c { min-height: var(--touch-min); }
   .jrn-ec-tag { align-items: center; }

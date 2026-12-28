@@ -441,7 +441,7 @@ export function BacktestPage() {
   const sweepShown = !minute && run.located !== null && run.located.params.length > 0;
   const applyCode = (next: Located | null) => next && edit(next);
   return (
-    <PageFrame title="백테스트" titleDisplay="sr-only" fullWidth>
+    <PageFrame title="백테스트" titleDisplay="sr-only" fullWidth drop>
       <div className="bt-shell" ref={shell}>
         <div className="bt-report">
           <TopBar

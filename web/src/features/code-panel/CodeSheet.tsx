@@ -3,6 +3,7 @@ import { useCodePanel } from "../../stores/codePanel";
 import { holdCodeSheet } from "../../stores/customIndicatorStage";
 import { useSelectionStore } from "../../stores/selection";
 import { ownsChartKeyboard } from "../../ui/topLayer";
+import { PlateScope } from "../overlay/PagePlate";
 import "./codeSheet.css";
 
 const clearsSearch = (target: EventTarget | null): boolean =>
@@ -24,8 +25,8 @@ function useEscapeToClose(): void {
 export function CodeSheet({ label, children }: { label: string; children?: ReactNode }) {
   useEscapeToClose();
   return (
-    <aside ref={holdCodeSheet} className="code-sheet" aria-label={label}>
-      {children}
+    <aside ref={holdCodeSheet} className="code-sheet" aria-label={label} data-page-drop="">
+      <PlateScope value>{children}</PlateScope>
     </aside>
   );
 }

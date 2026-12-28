@@ -66,6 +66,7 @@ export function FundHoldings({
     <PageBlock
       name="구성 종목"
       headline={lens === "moves" && moves !== null ? fundMovesHeadline(moves, comparedDays) : fundDayHeadline(holdings, day, rates.dayName)}
+      floats
       actions={
         <>
           <Segmented label="트리맵 색" mode="pressed" options={lensOptions(comparedDays)} value={lens} onChange={(next) => setLens(next)} />
