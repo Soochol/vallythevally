@@ -23,8 +23,23 @@ def judged(stocks, articles, market=()):
     return review.judge({"date": "20261221", "candidates": stocks, "market": names}, {"freshFrom": "2026-11-23", "articles": held}, WORDS)
 
 
+def ranking_row(code, change_rate, hundred_millions):
+    return {"code": code, "changeRate": change_rate, "figures": {"tradeAmount": hundred_millions * 100_000_000}}
+
+
 def change(action, theme, code):
     return {"action": action, "theme": theme, "code": code}
+
+
+class CandidatesTest(unittest.TestCase):
+    def test_either_ranking_is_enough_but_the_trade_amount_floor_always_applies(self):
+        rows = [ranking_row("000010", -2.0, 900), ranking_row("000020", 1.0, 500), ranking_row("000030", 29.0, 100), ranking_row("000040", 30.0, 99)]
+        gainers = sorted(rows, key=lambda row: -row["changeRate"])
+        symbols = [{"code": row["code"], "name": row["code"], "marketCode": "0", "regDay": "20200101"} for row in rows]
+        day = {"symbols": symbols, "rankings": {"tradeAmount": {"rows": rows}, "gainers": {"rows": gainers}}}
+        with mock.patch.object(review, "RANK_LIMIT", 2):
+            picked, _ = review.candidates(day, [], {})
+        self.assertEqual([(held["code"], held["amountRank"], held["gainRank"], held["changeRate"]) for held in picked], [("000010", 1, None, -2.0), ("000020", 2, 3, 1.0), ("000030", 3, 2, 29.0)])
 
 
 class JudgeTest(unittest.TestCase):
@@ -441,7 +456,7 @@ class PublishFlowTest(unittest.TestCase):
 class StaleTest(unittest.TestCase):
     def test_themes_without_a_candidate_are_stale_unless_new(self):
         symbols = [{"code": code, "name": code, "marketCode": "0"} for code in ("000010", "000020")]
-        rows = [{"code": "000010", "changeRate": 3.0}, {"code": "000020", "changeRate": -1.0}]
+        rows = [ranking_row("000010", 3.0, 100), ranking_row("000020", -1.0, 99)]
         history = {"symbols": symbols, "days": {"20261221": {"tradeAmount": rows, "gainers": rows}}}
         themes = [{"name": "산것", "symbols": ["000010"]}, {"name": "식은것", "symbols": ["000020"]}, {"name": "새것", "symbols": ["000020"]}]
         self.assertEqual([theme["name"] for theme in review.stale_themes(themes, history, {"새것"})], ["식은것"])

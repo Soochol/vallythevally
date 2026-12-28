@@ -25,7 +25,8 @@ REVIEWS = Path.home() / ".local/state/handoffs/vallythevally"
 FOLDER_SUFFIX = "-tikk-theme"
 KST = timezone(timedelta(hours=9))
 PORT = 8790
-RANK_LIMIT = 200
+RANK_LIMIT = 150
+MIN_TRADE_AMOUNT = 10_000_000_000
 STOCK_MARKETS = ("0", "10")
 CHANGES = ("add", "new", "remove", "delete")
 ACTIONS = CHANGES + ("keep", "hold", "skip")
@@ -90,7 +91,7 @@ for folder in sorted((shared / "rankings").iterdir()):
             if kind in ("tradeAmount", "gainers") and key.get("market") == "all" and last and (kind not in found or last["receivedAt"] > found[kind]["receivedAt"]):
                 found[kind] = last
     if len(found) == 2:
-        days[folder.name] = {kind: [{"code": r["code"], "changeRate": r["changeRate"]} for r in last["rows"]] for kind, last in found.items()}
+        days[folder.name] = {kind: [{"code": r["code"], "changeRate": r["changeRate"], "figures": r["figures"]} for r in last["rows"]] for kind, last in found.items()}
 newest = max((shared / "symbols").glob("*.json"))
 print(json.dumps({"days": days, "symbols": [{k: r[k] for k in ("code", "name", "marketCode")} for r in body(newest)["rows"]]}))
 '''
@@ -249,25 +250,35 @@ def ranked_pair(amount_rows, gainer_rows, symbols):
     return ranked(amount_rows, symbols), ranked([row for row in gainer_rows if (row["changeRate"] or 0) > 0], symbols)
 
 
+def trade_amount(ranked_row):
+    return ranked_row[1]["figures"]["tradeAmount"]
+
+
+def in_either_ranking(amounts, gainers):
+    traded = {code for code, held in amounts.items() if trade_amount(held) >= MIN_TRADE_AMOUNT}
+    return traded & (within_limit(amounts).keys() | within_limit(gainers).keys())
+
+
 def candidates(day, themes, past):
     symbols = {row["code"]: row for row in day["symbols"]}
     all_amounts, all_gainers = ranked_pair(day["rankings"]["tradeAmount"]["rows"], day["rankings"]["gainers"]["rows"], symbols)
-    amounts, gainers = within_limit(all_amounts), within_limit(all_gainers)
-    for label, found in (("거래대금", amounts), ("상승률", gainers)):
+    for label, found in (("거래대금", all_amounts), ("상승률", all_gainers)):
         if len(found) < RANK_LIMIT:
             print(f"주의: {label} 주식이 {len(found)}개뿐입니다", file=sys.stderr)
+    if all_amounts and min(map(trade_amount, all_amounts.values())) >= MIN_TRADE_AMOUNT:
+        print("주의: 거래대금 순위가 100억 위에서 끝나 빠진 종목이 있을 수 있습니다", file=sys.stderr)
     picked = [
         {
             "code": code,
             "name": symbols[code]["name"],
             "listed": symbols[code]["regDay"],
-            "amountRank": amounts[code][0],
-            "gainRank": gainers[code][0],
-            "changeRate": gainers[code][1]["changeRate"],
+            "amountRank": all_amounts[code][0],
+            "gainRank": all_gainers.get(code, (None,))[0],
+            "changeRate": all_amounts[code][1]["changeRate"],
             "themes": [theme["name"] for theme in themes if code in theme["symbols"]],
             "past": past.get(code, []),
         }
-        for code in sorted(amounts.keys() & gainers.keys(), key=lambda code: amounts[code][0])
+        for code in sorted(in_either_ranking(all_amounts, all_gainers), key=lambda code: all_amounts[code][0])
     ]
     market = {
         symbol["name"]: {"code": code, "amountRank": all_amounts.get(code, (None,))[0], "gainRank": all_gainers.get(code, (None,))[0]}
@@ -868,8 +879,7 @@ def candidate_days(history):
     symbols = {row["code"]: row for row in history["symbols"]}
     found = {}
     for date, rows in history["days"].items():
-        amounts, gainers = map(within_limit, ranked_pair(rows["tradeAmount"], rows["gainers"], symbols))
-        for code in amounts.keys() & gainers.keys():
+        for code in in_either_ranking(*ranked_pair(rows["tradeAmount"], rows["gainers"], symbols)):
             found.setdefault(code, set()).add(date)
     return found
 
