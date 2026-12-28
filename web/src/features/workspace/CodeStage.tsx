@@ -26,6 +26,6 @@ function Stage({ cellId }: { cellId: WindowId }) {
 }
 
 export function CodeStage() {
-  const cellId = useCodePanel((s) => s.target?.beside ?? null);
+  const cellId = useCodePanel((s) => (s.target && s.target.kind !== "strategy" ? s.target.beside : null));
   return cellId === null ? null : <Stage key={cellId} cellId={cellId} />;
 }

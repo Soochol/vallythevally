@@ -28,6 +28,15 @@ it("작업 화면을 떠나면 판을 닫는다", () => {
   expect(isOpen()).toBe(false);
 });
 
+it("전략 코드 판은 백테스트에 있는 동안 열려 있고 떠나면 닫는다", () => {
+  const view = mount();
+  view.rerender("backtest");
+  act(() => useCodePanel.getState().openCode({ kind: "strategy" }));
+  expect(isOpen()).toBe(true);
+  view.rerender("workspace");
+  expect(isOpen()).toBe(false);
+});
+
 it("작업 화면을 펼치면 판을 닫는다", () => {
   mount();
   open();

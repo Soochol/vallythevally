@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { CustomIndicatorInput } from "../../api/generated/CustomIndicatorInput";
 import * as api from "../../api/customIndicators";
 import type { IndicatorConfig } from "../../chart/settings";
-import { useCodePanel, type CodeTarget } from "../../stores/codePanel";
+import { useCodePanel, type IndicatorCodeTarget } from "../../stores/codePanel";
 import { resetCustomIndicators } from "../../stores/customIndicatorLibrary";
 import { ensureCustomIndicators, saveEntry, useCustomIndicators } from "../../stores/customIndicators";
 import { chartWindows, DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
@@ -69,7 +69,7 @@ const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider 
 
 const editorText = () => screen.findByRole("textbox", { name: "지표 코드" });
 
-async function open(target: CodeTarget) {
+async function open(target: IndicatorCodeTarget) {
   useCodePanel.getState().openCode(target);
   render(<CodePanel />, { wrapper });
   await editorText();
