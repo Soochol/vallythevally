@@ -26,7 +26,7 @@ function CodeBoundary({ label, split, main }: { label: string; split: RefObject<
       grows="right"
       measure={() => {
         const now = widths();
-        return now && { size: now.left, min: CODE_SPLIT_MIN.main, max: Math.max(CODE_SPLIT_MIN.main, now.left + now.panel - CODE_SPLIT_MIN.panel) };
+        return now && now.left + now.panel >= CODE_SPLIT_MIN.main + CODE_SPLIT_MIN.panel ? { size: now.left, min: CODE_SPLIT_MIN.main, max: Math.max(CODE_SPLIT_MIN.main, now.left + now.panel - CODE_SPLIT_MIN.panel) } : null;
       }}
       onSize={(size) => adjustCodePanelLayout({ chartShare: size / total() })}
       onReset={() => adjustCodePanelLayout({ chartShare: DEFAULT_CODE_PANEL_LAYOUT.chartShare })}

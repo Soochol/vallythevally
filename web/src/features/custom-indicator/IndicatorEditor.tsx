@@ -2,7 +2,7 @@ import { isolateHistory } from "@codemirror/commands";
 import { EditorView } from "@codemirror/view";
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { WindowId } from "../../layout/kinds";
-import { adjustCodePanelLayout, DEFAULT_CODE_PANEL_LAYOUT, useCodePanelLayout } from "../../persist/codePanelLayout";
+import { adjustCodePanelLayout, DEFAULT_CODE_PANEL_LAYOUT, keepCodePanelLayout, useCodePanelLayout } from "../../persist/codePanelLayout";
 import { indicatorCssColor, isIndicatorColor } from "../../chart/indicators/kinds";
 import type { ScriptDiagnostic, ScriptIndicator, ScriptIndicatorAnalysis, ScriptSpan, ScriptSummaryLine } from "../../wasm/script/script";
 import { outputKey } from "../../lib/customCondition";
@@ -11,7 +11,9 @@ import { offsetAt } from "../code-editor/codeTokens";
 import { plainMessage } from "../code-editor/plainMessage";
 import { useLasting } from "../code-editor/useLasting";
 import { Select } from "../menu/Select";
+import { useElementSize } from "../workspace/size";
 import { argHelpAt } from "./argHelp";
+import { CODE_SPLIT_MIN } from "../code-panel/codeSplit";
 import { changeBetween, type CodeChange } from "./code/change";
 import { fixFor } from "./code/fix";
 import { definedNames } from "./code/lexer";
@@ -119,7 +121,15 @@ export function IndicatorEditor(props: IndicatorEditorProps) {
   const [pine, setPine] = useState<PineTalk | null>(null);
   const body = useRef<HTMLDivElement>(null);
   const [startedEmpty] = useState(() => source.trim() === "");
-  const dictionaryOpen = useCodePanelLayout((s) => s.dictionaryOpen) ?? startedEmpty;
+  const bodyWidth = useElementSize(body)?.w ?? 0;
+  const stacked = bodyWidth > 0 && bodyWidth < CODE_SPLIT_MIN.panel;
+  const [stackedDictionaryOpen, setStackedDictionaryOpen] = useState(false);
+  const keptDictionaryOpen = useCodePanelLayout((s) => s.dictionaryOpen) ?? startedEmpty;
+  const dictionaryOpen = stacked ? stackedDictionaryOpen : keptDictionaryOpen;
+  const toggleDictionary = () => {
+    if (stacked) setStackedDictionaryOpen(!dictionaryOpen);
+    else keepCodePanelLayout({ dictionaryOpen: !dictionaryOpen });
+  };
   const dictionaryWidth = useCodePanelLayout((s) => s.dictionaryWidth);
 
   const drawn = useLastDrawn(analysis, source);
@@ -316,8 +326,8 @@ export function IndicatorEditor(props: IndicatorEditorProps) {
 
   return (
     <div className="ci">
-      <EditorHead {...props} dictionaryOpen={dictionaryOpen} />
-      <div ref={body} className="ci-body">
+      <EditorHead {...props} dictionaryOpen={dictionaryOpen} onToggleDictionary={toggleDictionary} />
+      <div ref={body} className="ci-body" data-stacked={stacked || undefined}>
         <div className="ci-code">
           <div className="ci-editor">
             <CodeEditor source={source} onChange={props.onSource} diagnostics={diagnostics} service={language} ariaLabel="지표 코드" extensions={extensions} editorRef={editor} />
@@ -340,7 +350,7 @@ export function IndicatorEditor(props: IndicatorEditorProps) {
         </div>
         {dictionaryOpen && (
           <>
-            <SplitHandle
+            {!stacked && <SplitHandle
               label="코드와 함수 사전 경계"
               value={dictionaryWidth}
               grows="left"
@@ -351,8 +361,8 @@ export function IndicatorEditor(props: IndicatorEditorProps) {
               }}
               onSize={(size) => adjustCodePanelLayout({ dictionaryWidth: size })}
               onReset={() => adjustCodePanelLayout({ dictionaryWidth: DEFAULT_CODE_PANEL_LAYOUT.dictionaryWidth })}
-            />
-            <div className="ci-dictionary" style={{ width: dictionaryWidth }}>
+            />}
+            <div className="ci-dictionary" style={stacked ? undefined : { width: dictionaryWidth }}>
               {language && (
                 <FunctionDictionary
                   initialTab={source.trim() === "" ? "do" : "fn"}
