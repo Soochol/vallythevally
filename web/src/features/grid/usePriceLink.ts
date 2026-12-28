@@ -2,10 +2,10 @@ import { type RefObject, useEffect, useRef, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { SymbolKind } from "../../api/generated/SymbolKind";
 import type { ChartController } from "../../chart/ChartController";
-import { type ChartPricePoint, priceLinkExtension } from "../../chart/priceLink";
+import { type ChartPricePoint, priceLinkExtension, type PriceLinkHandle } from "../../chart/priceLink";
 import type { WindowId } from "../../layout/kinds";
 import { createValueStore, type ValueStore } from "../../lib/valueStore";
-import { clearPointedPrice, pointPrice } from "../../stores/pointedPrice";
+import { clearPointedPrice, pointedPrice, pointPrice, priceFromQuotes } from "../../stores/pointedPrice";
 
 export function usePriceLink(ctl: RefObject<ChartController | null>, { cellId, symbol, kind, enabled }: { readonly cellId: WindowId; readonly symbol: SymbolCode; readonly kind: SymbolKind | null; readonly enabled: boolean }): ValueStore<ChartPricePoint | null> {
   const [points] = useState(() => createValueStore<ChartPricePoint | null>(null));
@@ -14,14 +14,29 @@ export function usePriceLink(ctl: RefObject<ChartController | null>, { cellId, s
   useEffect(() => {
     const controller = ctl.current;
     if (!controller) return;
-    return controller.attach(priceLinkExtension({
+    let handle: PriceLinkHandle | null = null;
+    const detach = controller.attach(priceLinkExtension({
       symbolKind: () => kindRef.current,
       onPoint: (point) => {
         points.set(point);
         if (point === null || !enabled) clearPointedPrice(cellId);
-        else pointPrice(cellId, symbol, point.price);
+        else pointPrice(cellId, symbol, point.price, "chart");
       },
-    }));
+    }, (ready) => { handle = ready; }));
+    if (!enabled) return detach;
+    let shown: number | null = null;
+    const show = () => {
+      const price = priceFromQuotes(pointedPrice.get(), symbol);
+      if (price === shown) return;
+      shown = price;
+      handle?.show(price);
+    };
+    show();
+    const stop = pointedPrice.subscribe(show);
+    return () => {
+      stop();
+      detach();
+    };
   }, [ctl, points, cellId, symbol, enabled]);
   return points;
 }

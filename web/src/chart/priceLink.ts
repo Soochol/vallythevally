@@ -1,8 +1,26 @@
-import type { IChartApiBase, MouseEventParams, Time } from "lightweight-charts";
+import type {
+  IChartApiBase,
+  IPrimitivePaneRenderer,
+  IPrimitivePaneView,
+  ISeriesApi,
+  ISeriesPrimitive,
+  ISeriesPrimitiveAxisView,
+  MouseEventParams,
+  SeriesAttachedParameter,
+  SeriesType,
+  Time,
+} from "lightweight-charts";
 import type { SymbolKind } from "../api/generated/SymbolKind";
+import { formatPrice } from "../lib/format";
 import { isIndexCode } from "../lib/symbol";
 import { tickRuleOf, tickSize } from "../lib/tick";
+import { subscribeTheme } from "../persist/theme";
+import { dashPattern } from "./dayLevelsPrimitive";
 import type { ChartExtension, ChartHost, ExtensionFactory } from "./extensions";
+import { readThemeTokens, type ThemeTokens } from "./theme";
+
+type DrawTarget = Parameters<IPrimitivePaneRenderer["draw"]>[0];
+type LineTokens = Pick<ThemeTokens, "crosshair" | "raised" | "text">;
 
 export interface ChartPricePoint {
   readonly price: number;
@@ -12,6 +30,10 @@ export interface ChartPricePoint {
 export interface PriceLinkSource {
   readonly symbolKind: () => SymbolKind | null;
   readonly onPoint: (point: ChartPricePoint | null) => void;
+}
+
+export interface PriceLinkHandle {
+  show(price: number | null): void;
 }
 
 export function orderablePrice(raw: number, kind: SymbolKind | null, isIndex: boolean): number | null {
@@ -26,14 +48,95 @@ export function rateFromLast(price: number, last: number | null): number | null 
   return last === null || !(last > 0) ? null : ((price - last) / last) * 100;
 }
 
-class PriceLinkExtension implements ChartExtension {
+interface LinkedPrice {
+  readonly price: number;
+  readonly text: string;
+}
+
+class LinkedPricePrimitive implements ISeriesPrimitive<Time> {
+  private series: ISeriesApi<SeriesType, Time> | null = null;
+  private requestUpdate: (() => void) | null = null;
+  private linked: LinkedPrice | null = null;
+  private tokens: LineTokens | null = null;
+  private y: number | null = null;
+
+  private readonly axisViews: readonly ISeriesPrimitiveAxisView[] = [{
+    coordinate: () => this.y ?? -1,
+    text: () => this.linked?.text ?? "",
+    textColor: () => this.tokens?.text ?? "",
+    backColor: () => this.tokens?.raised ?? "",
+    visible: () => this.y !== null,
+    tickVisible: () => false,
+  }];
+
+  private readonly views: readonly IPrimitivePaneView[] = [{
+    zOrder: () => "top",
+    renderer: (): IPrimitivePaneRenderer => ({ draw: (target: DrawTarget) => this.draw(target) }),
+  }];
+
+  attached({ series, requestUpdate }: SeriesAttachedParameter<Time>): void {
+    this.series = series;
+    this.requestUpdate = requestUpdate;
+  }
+
+  detached(): void {
+    this.series = null;
+    this.requestUpdate = null;
+    this.y = null;
+  }
+
+  set(linked: LinkedPrice | null, tokens: LineTokens | null): void {
+    this.linked = linked;
+    this.tokens = tokens;
+    this.requestUpdate?.();
+  }
+
+  updateAllViews(): void {
+    this.y = this.linked === null ? null : this.series?.priceToCoordinate(this.linked.price) ?? null;
+  }
+
+  priceAxisViews(): readonly ISeriesPrimitiveAxisView[] {
+    return this.linked === null ? [] : this.axisViews;
+  }
+
+  paneViews(): readonly IPrimitivePaneView[] {
+    return this.views;
+  }
+
+  private draw(target: DrawTarget): void {
+    const { linked, tokens, y } = this;
+    if (linked === null || tokens === null || y === null) return;
+    target.useBitmapCoordinateSpace(({ context, bitmapSize, horizontalPixelRatio: hpr, verticalPixelRatio: vpr }) => {
+      const thickness = Math.max(1, Math.round(vpr));
+      const lineY = Math.round(y * vpr) + thickness / 2;
+      context.save();
+      context.strokeStyle = tokens.crosshair;
+      context.lineWidth = thickness;
+      context.setLineDash(dashPattern("dashed", hpr));
+      context.beginPath();
+      context.moveTo(0, lineY);
+      context.lineTo(bitmapSize.width, lineY);
+      context.stroke();
+      context.restore();
+    });
+  }
+}
+
+class PriceLinkExtension implements ChartExtension, PriceLinkHandle {
+  private readonly primitive = new LinkedPricePrimitive();
+  private readonly stopTheme: () => void;
+  private series: ISeriesApi<SeriesType, Time>;
+  private tokens: ThemeTokens | null = null;
   private pointerInside = false;
   private axisY: number | null = null;
 
   constructor(private readonly host: ChartHost, private readonly source: PriceLinkSource) {
+    this.series = host.series();
+    this.series.attachPrimitive(this.primitive);
     this.chart.subscribeCrosshairMove(this.onCrosshairMove);
     host.el.addEventListener("mousemove", this.onMouseMove);
     host.el.addEventListener("mouseleave", this.onMouseLeave);
+    this.stopTheme = subscribeTheme(() => { this.tokens = null; });
   }
 
   private get chart(): IChartApiBase<Time> {
@@ -77,14 +180,36 @@ class PriceLinkExtension implements ChartExtension {
     this.source.onPoint(y === null || price === null ? null : { price, y });
   }
 
-  reattach(): void {}
+  show(price: number | null): void {
+    if (price === null) {
+      delete this.host.el.dataset.linkedPrice;
+      this.primitive.set(null, null);
+      return;
+    }
+    this.host.el.dataset.linkedPrice = String(price);
+    this.primitive.set({ price, text: formatPrice(price, this.isIndex()) }, this.tokens ??= readThemeTokens(this.host.el));
+  }
+
+  reattach(): void {
+    this.series = this.host.series();
+    this.series.attachPrimitive(this.primitive);
+  }
 
   dispose(): void {
+    this.stopTheme();
+    delete this.host.el.dataset.linkedPrice;
     this.chart.unsubscribeCrosshairMove(this.onCrosshairMove);
     this.host.el.removeEventListener("mousemove", this.onMouseMove);
     this.host.el.removeEventListener("mouseleave", this.onMouseLeave);
     this.source.onPoint(null);
+    this.series.detachPrimitive(this.primitive);
   }
 }
 
-export const priceLinkExtension = (source: PriceLinkSource): ExtensionFactory => (host) => new PriceLinkExtension(host, source);
+export function priceLinkExtension(source: PriceLinkSource, onReady: (handle: PriceLinkHandle) => void): ExtensionFactory {
+  return (host) => {
+    const extension = new PriceLinkExtension(host, source);
+    onReady(extension);
+    return extension;
+  };
+}

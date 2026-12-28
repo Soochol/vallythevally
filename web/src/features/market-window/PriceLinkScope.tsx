@@ -45,7 +45,7 @@ export function usePriceLinkSource(): PriceLinkSource | undefined {
         if (event.pointerType === "touch") return;
         const price = rowPriceOf(event.target);
         if (price === null) clearPointedPrice(link.windowId);
-        else pointPrice(link.windowId, link.code, price);
+        else pointPrice(link.windowId, link.code, price, "quotes");
       },
       onPointerLeave: () => clearPointedPrice(link.windowId),
     };
