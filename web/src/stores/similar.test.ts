@@ -80,7 +80,7 @@ describe("similar store", () => {
 
   beforeEach(() => {
     vi.restoreAllMocks();
-    useSimilarStore.setState({ windows: {}, selectModeByCell: {} });
+    useSimilarStore.setState({ windows: {} });
     const base = structuredClone(DEFAULT_LAYOUT);
     useLayoutStore.setState({
       layout: {
@@ -128,7 +128,7 @@ describe("similar store", () => {
     await useSimilarStore.getState().searchByBars(win, { code: "000660", start: "2026-10-06", end: "2026-10-10" });
     expect(useSimilarStore.getState().windows[win]!.history).toHaveLength(1);
 
-    useSimilarStore.getState().swapWithPreviousHistory(win);
+    useSimilarStore.getState().restoreHistoryAt(win, 0);
     expect(useSimilarStore.getState().windows[win]!.session!.reference.code).toBe("005930");
     expect(useSimilarStore.getState().windows[win]!.history).toHaveLength(1);
   });
@@ -572,7 +572,7 @@ describe("similar store", () => {
     expect(afterRollback.dirty).toBe(true);
   });
 
-  it("treats link=null similar windows as unlinked and reconciles nav, selectMode, and markCellFree when unlinked", async () => {
+  it("treats link=null similar windows as unlinked and reconciles nav and markCellFree when unlinked", async () => {
     const chartB = windowId("cell-b");
     const chartOff = windowId("cell-off");
     const base = structuredClone(DEFAULT_LAYOUT);
@@ -608,13 +608,11 @@ describe("similar store", () => {
     );
     await useSimilarStore.getState().searchByBars(win, { code: "005930", start: "2026-10-01", end: "2026-10-05" });
     useSimilarStore.getState().selectCase(win, "000660@2024-07-31", chart);
-    useSimilarStore.getState().setSelectMode(chart, true);
     expect(useSimilarStore.getState().windows[win]!.nav).toEqual({
       kind: "case",
       key: "000660@2024-07-31",
       cellId: chart,
     });
-    expect(useSimilarStore.getState().selectModeByCell[chart]).toBe(true);
 
     useLayoutStore.setState((s) => ({
       layout: {
@@ -624,7 +622,6 @@ describe("similar store", () => {
     }));
 
     expect(useSimilarStore.getState().windows[win]!.nav).toEqual({ kind: "ref" });
-    expect(useSimilarStore.getState().selectModeByCell[chart]).toBe(false);
 
     useSimilarStore.getState().markCellFree(chart);
     useSimilarStore.getState().markCellFree(chartOff);

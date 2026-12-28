@@ -160,7 +160,6 @@ export interface SearchFeaturesOptions {
 
 interface SimilarStoreState {
   windows: Record<WindowId, SimilarWindowEntry>;
-  selectModeByCell: Record<WindowId, boolean>;
   searchByBars(winId: WindowId, ref: { code: string; start: KstDate; end: KstDate }, opts?: SearchBarsOptions): Promise<SearchSession | null>;
   searchByFeatures(
     winId: WindowId,
@@ -188,14 +187,11 @@ interface SimilarStoreState {
   toggleBookmark(winId: WindowId, key: CaseKey): boolean;
   setSort(winId: WindowId, sort: SimilarSort): void;
   toggleStarredOnly(winId: WindowId): void;
-  swapWithPreviousHistory(winId: WindowId): SearchSession | null;
   restoreHistoryAt(winId: WindowId, index: number): SearchSession | null;
   setNav(winId: WindowId, nav: SimilarNav): void;
   markCellFree(cellId: WindowId, exceptWinId?: WindowId): void;
   dismissOtherBarsOnCell(cellId: WindowId, exceptWinId: WindowId): void;
   dismissFreeBar(winId: WindowId): void;
-  setSelectMode(cellId: WindowId, active: boolean): void;
-  toggleSelectMode(cellId: WindowId): boolean;
   clearWindow(winId: WindowId): void;
   switchLayout(layoutId: string): void;
   reconcileWithLayout(): void;
@@ -234,28 +230,6 @@ function resolveRefinedNav(
     nav: { kind: "free", resume: { kind: "ref" }, cellId: prevNav.cellId },
     cursorKey: null,
   };
-}
-
-function pruneSelectModeByCell(
-  selectModeByCell: Record<WindowId, boolean>,
-  liveSimilars: readonly SimilarWindowState[],
-): { readonly changed: boolean; readonly next: Record<WindowId, boolean> } {
-  const layout = useLayoutStore.getState().layout;
-  let changed = false;
-  const next: Record<WindowId, boolean> = { ...selectModeByCell };
-  for (const [cellId, active] of Object.entries(next) as [WindowId, boolean][]) {
-    if (!active) continue;
-    const chart = layout.windows.find((w) => w.id === cellId && w.kind === "chart");
-    const hasLink =
-      chart !== undefined &&
-      chart.kind === "chart" &&
-      liveSimilars.some((sim) => isChartLinkedToSimilar(chart, sim));
-    if (!hasLink) {
-      next[cellId] = false;
-      changed = true;
-    }
-  }
-  return { changed, next };
 }
 
 function reconcileWindowsNav(
@@ -432,7 +406,6 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
 
   return {
     windows: hydrateWindowsForLayout(activeMirrorLayoutId, useLayoutStore.getState().layout),
-    selectModeByCell: {},
 
     searchByBars: async (winId, ref, opts = {}) => {
       const refine = opts.refine ?? false;
@@ -815,29 +788,6 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
       });
     },
 
-    swapWithPreviousHistory: (winId) => {
-      let restored: SearchSession | null = null;
-      cancelInFlight(winId);
-      revertUnconfirmedFilters(winId);
-      commit(winId, (prev) => {
-        if (prev.history.length === 0) return prev;
-        const [first, ...rest] = prev.history;
-        if (!first) return prev;
-        restored = first;
-        const nextHistory = prev.session ? [prev.session, ...rest].slice(0, MAX_SIMILAR_HISTORY) : rest;
-        return {
-          ...prev,
-          session: first,
-          history: nextHistory,
-          nav: { kind: "ref" },
-          status: "idle",
-          error: null,
-          retryAt: null,
-        };
-      });
-      return restored;
-    },
-
     restoreHistoryAt: (winId, index) => {
       let restored: SearchSession | null = null;
       cancelInFlight(winId);
@@ -929,38 +879,15 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
       });
     },
 
-    setSelectMode: (cellId, active) => {
-      set((s) => {
-        if ((s.selectModeByCell[cellId] ?? false) === active) return s;
-        return { selectModeByCell: { ...s.selectModeByCell, [cellId]: active } };
-      });
-    },
-
-    toggleSelectMode: (cellId) => {
-      const next = !(get().selectModeByCell[cellId] ?? false);
-      get().setSelectMode(cellId, next);
-      return next;
-    },
-
     clearWindow: (winId) => {
       cancelInFlight(winId);
       filterRollbackBaseline.delete(winId);
       set((s) => {
-        const hadWindow = winId in s.windows;
-        const windows = hadWindow ? { ...s.windows } : s.windows;
-        if (hadWindow) {
-          delete windows[winId];
-          scheduleActiveMirror(windows);
-        }
-        const remainingSimilars = useLayoutStore
-          .getState()
-          .layout.windows.filter((w): w is SimilarWindowState => w.kind === "similar" && w.id !== winId);
-        const pruned = pruneSelectModeByCell(s.selectModeByCell, remainingSimilars);
-        if (!hadWindow && !pruned.changed) return s;
-        return {
-          ...(hadWindow ? { windows } : {}),
-          ...(pruned.changed ? { selectModeByCell: pruned.next } : {}),
-        };
+        if (!(winId in s.windows)) return s;
+        const windows = { ...s.windows };
+        delete windows[winId];
+        scheduleActiveMirror(windows);
+        return { windows };
       });
     },
 
@@ -978,21 +905,16 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
       }
       activeMirrorLayoutId = layoutId;
       const hydrated = hydrateWindowsForLayout(layoutId, useLayoutStore.getState().layout);
-      set({ windows: hydrated, selectModeByCell: {} });
+      set({ windows: hydrated });
     },
 
     reconcileWithLayout: () => {
-      const layout = useLayoutStore.getState().layout;
-      const liveSimilars = layout.windows.filter((w): w is SimilarWindowState => w.kind === "similar");
+      const { layout } = useLayoutStore.getState();
       set((s) => {
-        const pruned = pruneSelectModeByCell(s.selectModeByCell, liveSimilars);
         const reconciled = reconcileWindowsNav(s.windows, layout);
-        if (!pruned.changed && !reconciled.changed) return s;
-        if (reconciled.changed) scheduleActiveMirror(reconciled.windows);
-        return {
-          ...(pruned.changed ? { selectModeByCell: pruned.next } : {}),
-          ...(reconciled.changed ? { windows: reconciled.windows } : {}),
-        };
+        if (!reconciled.changed) return s;
+        scheduleActiveMirror(reconciled.windows);
+        return { windows: reconciled.windows };
       });
     },
   };

@@ -8,19 +8,19 @@ import { findMatchByKey } from "./navigate";
 import type { BandDates } from "./similarBands";
 
 export interface ChartBandInputs {
-  readonly hasSession: boolean;
   readonly caseDates: BandDates | null;
   readonly refDates: BandDates | null;
+  readonly suggestsRecent: boolean;
 }
 
-export const NO_BAND_INPUTS: ChartBandInputs = { hasSession: false, caseDates: null, refDates: null };
+export const NO_BAND_INPUTS: ChartBandInputs = { caseDates: null, refDates: null, suggestsRecent: false };
 
 function datesEqual(a: BandDates | null, b: BandDates | null): boolean {
   return a === b || (a !== null && b !== null && a.start === b.start && a.end === b.end);
 }
 
 export function bandInputsEqual(a: ChartBandInputs, b: ChartBandInputs): boolean {
-  return a.hasSession === b.hasSession && datesEqual(a.caseDates, b.caseDates) && datesEqual(a.refDates, b.refDates);
+  return a.suggestsRecent === b.suggestsRecent && datesEqual(a.caseDates, b.caseDates) && datesEqual(a.refDates, b.refDates);
 }
 
 export function pickBandInputs(
@@ -40,12 +40,13 @@ export function pickBandInputs(
     if (match && match.code === symbol) caseDates = { start: match.start, end: match.end };
   }
 
-  if (linkedEntry?.session && linkedEntry.nav.kind === "ref" && linkedEntry.session.reference.code === symbol) {
+  const showsCase = linkedEntry?.nav.kind === "case";
+  if (linkedEntry?.session && !showsCase && linkedEntry.session.reference.code === symbol) {
     const { start, end } = linkedEntry.session.reference;
     if (start && end) refDates = { start, end };
   }
 
-  return { hasSession: Boolean(linkedEntry?.session), caseDates, refDates };
+  return { caseDates, refDates, suggestsRecent: linkedSimilarId !== null && !showsCase && caseDates === null && refDates === null };
 }
 
 export function useBandInputs(

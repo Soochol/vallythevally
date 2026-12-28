@@ -22,6 +22,9 @@ test("similarShape은 실존 날짜와 전체 필터 필드를 검증한다", ()
   expect(isSimilarLastRef({ code: "005930", start: "2024-02-26", end: "2024-02-30" })).toBe(false);
   expect(isSimilarLastRef({ code: "005930", start: "2024-03-05", end: "2024-03-01" })).toBe(false);
   expect(isSimilarWindowFilters(VALID_FILTERS)).toBe(true);
+  expect(isSimilarWindowFilters({ ...VALID_FILTERS, exclude: ["etf", "preferred"] })).toBe(true);
+  expect(isSimilarWindowFilters({ ...VALID_FILTERS, exclude: ["managed"] })).toBe(false);
+  expect(isSimilarWindowFilters({ ...VALID_FILTERS, exclude: "etf" })).toBe(false);
   expect(isSimilarWindowFilters({})).toBe(false);
   expect(isSimilarWindowFilters({ ...VALID_FILTERS, vol: "invalid" })).toBe(false);
 });

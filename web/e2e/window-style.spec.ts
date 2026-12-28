@@ -160,11 +160,10 @@ const STYLE: Record<string, WindowStyle> = {
     ],
   },
   "유사 패턴": {
-    toolbar: rows(1, TOOLBAR_HEIGHT), summary: NONE, colhead: NONE, pressed: 2,
+    toolbar: rows(1, TOOLBAR_HEIGHT), summary: NONE, colhead: NONE, pressed: 1,
     popovers: [
-      { name: "패턴 저장", open: "[data-testid=similar-save-btn]" },
-      { name: "저장된 패턴", open: "[data-testid=similar-library-trigger]" },
-      { name: "단축키", open: "[data-testid=similar-help-btn]" },
+      { name: "찾을 모양 설정", open: "[data-testid=similar-library-trigger]" },
+      { name: "찾는 조건 설정", open: "[data-testid=similar-detail-toggle]" },
     ],
   },
   "지수 당일": {

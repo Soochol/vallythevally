@@ -99,52 +99,48 @@ export function SimilarNavBar({ cellId }: { cellId: WindowId }) {
     return (
       <div className="sim-nav-bar-host">
         <div
-          className="sim-nav-bar sim-nav-bar-case"
+          className="sim-nav-bar"
           data-testid="similar-nav-bar"
           data-nav-kind="case"
           data-below-hud={belowHud}
           data-chart-control=""
           onPointerDown={(e) => e.stopPropagation()}
         >
-          <div className="sim-nav-stepper">
-            <button
-              type="button"
-              className="sim-nav-icon-btn"
-              data-testid="similar-nav-prev"
-              disabled={!bar.canPrev}
-              aria-label="이전 사례 ([)"
-              title="이전 사례 ([)"
-              onClick={() => navigateStepCase(winId, -1, cellId)}
-            >
-              ‹
-            </button>
-            <span className="sim-nav-pos" data-testid="similar-nav-pos">
-              {bar.pos > 0 ? `${bar.pos} / ${bar.total}` : `${bar.total}건`}
-            </span>
-            <button
-              type="button"
-              className="sim-nav-icon-btn"
-              data-testid="similar-nav-next"
-              disabled={!bar.canNext}
-              aria-label="다음 사례 (])"
-              title="다음 사례 (])"
-              onClick={() => navigateStepCase(winId, 1, cellId)}
-            >
-              ›
-            </button>
-          </div>
+          <button
+            type="button"
+            data-testid="similar-nav-prev"
+            disabled={!bar.canPrev}
+            aria-label="이전 사례 ([)"
+            title="이전 사례 ([)"
+            onClick={() => navigateStepCase(winId, -1, cellId)}
+          >
+            ‹
+          </button>
+          <span data-testid="similar-nav-pos">
+            {bar.pos > 0 ? `${bar.pos} / ${bar.total}` : `${bar.total}곳`}
+          </span>
+          <button
+            type="button"
+            data-testid="similar-nav-next"
+            disabled={!bar.canNext}
+            aria-label="다음 사례 (])"
+            title="다음 사례 (])"
+            onClick={() => navigateStepCase(winId, 1, cellId)}
+          >
+            ›
+          </button>
 
-          <span className="sim-nav-score" data-testid="similar-nav-score" title="일치도" aria-label={`일치도 ${bar.score}`}>
+          <span data-testid="similar-nav-score" title="닮음" aria-label={`닮음 ${bar.score}점`}>
             {bar.score}
           </span>
 
           <button
             type="button"
-            className="sim-nav-icon-btn sim-nav-star"
+            className="sim-nav-star"
             data-testid="similar-nav-star"
             aria-pressed={bar.bookmarked}
-            aria-label={bar.bookmarked ? "사례 북마크 해제 (B)" : "사례 북마크 추가 (B)"}
-            title="북마크 (B)"
+            aria-label={bar.bookmarked ? "별표 해제 (B)" : "별표 (B)"}
+            title="별표 (B)"
             onClick={() => toggleBookmark(winId, bar.key)}
           >
             {bar.bookmarked ? "★" : "☆"}
@@ -152,13 +148,12 @@ export function SimilarNavBar({ cellId }: { cellId: WindowId }) {
 
           <button
             type="button"
-            className="sim-nav-icon-btn"
             data-testid="similar-nav-ref"
-            aria-label="기준 패턴으로 돌아가기 (Esc)"
-            title="기준 패턴으로 돌아가기 (Esc)"
+            aria-label="기준으로 돌아가기 (Esc)"
+            title="기준으로 돌아가기 (Esc)"
             onClick={() => navigateToRef(winId, cellId)}
           >
-            ↶
+            돌아가기
           </button>
         </div>
       </div>
@@ -169,7 +164,7 @@ export function SimilarNavBar({ cellId }: { cellId: WindowId }) {
   return (
     <div className="sim-nav-bar-host">
       <div
-        className="sim-nav-bar sim-nav-bar-free"
+        className="sim-nav-bar"
         data-testid="similar-nav-bar"
         data-nav-kind="free"
         data-below-hud={belowHud}
@@ -178,7 +173,6 @@ export function SimilarNavBar({ cellId }: { cellId: WindowId }) {
       >
         <button
           type="button"
-          className="sim-nav-btn sim-nav-btn-primary"
           data-testid="similar-nav-resume"
           aria-label="보던 위치로 돌아가기 (Esc)"
           title="보던 위치로 돌아가기 (Esc)"
@@ -190,9 +184,8 @@ export function SimilarNavBar({ cellId }: { cellId: WindowId }) {
         {bar.resumeKind === "case" && (
           <button
             type="button"
-            className="sim-nav-btn"
             data-testid="similar-nav-ref"
-            title="기준 패턴으로 돌아가기"
+            title="기준으로 돌아가기"
             onClick={() => navigateToRef(winId, cellId)}
           >
             기준
@@ -201,7 +194,6 @@ export function SimilarNavBar({ cellId }: { cellId: WindowId }) {
 
         <button
           type="button"
-          className="sim-nav-icon-btn"
           data-testid="similar-nav-dismiss"
           aria-label="돌아가기 막대 닫기"
           onClick={() => dismissFreeBar(winId)}

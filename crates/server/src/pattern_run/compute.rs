@@ -116,12 +116,18 @@ fn resolve_reference(
 
 fn resolve_scope(
     edition: &Edition,
-    scope: SimilarScopeFilter,
+    filters: &SimilarWindowFilters,
     reference_stock: Option<usize>,
     reference_market: Option<api::Market>,
 ) -> Result<StockScope, ApiFailure> {
-    match scope {
-        SimilarScopeFilter::All => Ok(StockScope::All),
+    let searched = |within: &dyn Fn(api::Market) -> bool| {
+        (0..edition.stock_count())
+            .filter(|&s| edition.stock_info(s).is_some_and(|(_, _, m)| within(m)) && !edition.is_any_kind(s, &filters.exclude))
+            .collect()
+    };
+    match filters.scope {
+        SimilarScopeFilter::All if filters.exclude.is_empty() => Ok(StockScope::All),
+        SimilarScopeFilter::All => Ok(StockScope::Subset(searched(&|_| true))),
         SimilarScopeFilter::SelfOnly => {
             let Some(stock_idx) = reference_stock else {
                 return Err(ApiFailure::bad_request("이 종목만 범위는 메모리 판에 있는 기준 종목이 필요합니다"));
@@ -132,10 +138,7 @@ fn resolve_scope(
             let Some(target_market) = reference_market else {
                 return Err(ApiFailure::bad_request("같은 시장 범위는 기준 종목의 시장 정보가 필요합니다"));
             };
-            let subset = (0..edition.stock_count())
-                .filter(|&s| edition.stock_info(s).is_some_and(|(_, _, m)| m == target_market))
-                .collect();
-            Ok(StockScope::Subset(subset))
+            Ok(StockScope::Subset(searched(&|market| market == target_market)))
         }
     }
 }
@@ -211,7 +214,7 @@ pub(super) fn compute(
     };
 
     let resolved = resolve_reference(edition, index, calendar, &parsed.reference).map_err(ComputeError::Api)?;
-    let stock_scope = resolve_scope(edition, parsed.filters.scope, resolved.stock_index, resolved.market)
+    let stock_scope = resolve_scope(edition, &parsed.filters, resolved.stock_index, resolved.market)
         .map_err(ComputeError::Api)?;
 
     let mut stock_indicators: HashMap<usize, StockBarIndicators> = HashMap::new();

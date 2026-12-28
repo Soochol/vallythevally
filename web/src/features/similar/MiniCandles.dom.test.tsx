@@ -21,11 +21,11 @@ const bar = (index: number): PatternBar => ({
   vma20: null,
 });
 
-test("핵심 구간 띠는 단색 hover 면 하나이고 점선 경계와 주황 면이 없다", () => {
+test("앞선 봉은 옅게, 고른 봉은 짙게 그리고 배경 면과 점선이 없다", () => {
   const { container } = render(<MiniCandles bars={[bar(0), bar(1), bar(2), bar(3), bar(4)]} coreStartIndex={2} width={100} height={40} />);
-  const band = container.querySelector("svg > rect")!;
-  expect(band.getAttribute("fill")).toBe("var(--hover)");
-  expect(Number(band.getAttribute("x"))).toBeCloseTo(4 + 2 * (92 / 5), 5);
+  const opacities = [...container.querySelectorAll("svg > g")].map((candle) => candle.getAttribute("opacity"));
+  expect(opacities).toEqual(["0.32", "0.32", "1", "1", "1"]);
+  expect(container.querySelectorAll("svg > rect")).toHaveLength(0);
   expect(container.querySelectorAll("[stroke-dasharray]")).toHaveLength(0);
   expect(container.innerHTML).not.toMatch(/--case|--accent-soft/);
 });

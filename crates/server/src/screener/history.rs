@@ -81,30 +81,11 @@ pub(crate) fn resolve_limit(limit: Option<u32>) -> Result<u32, Invalid> {
     }
 }
 
-fn is_status_exclude(kind: ExcludeKind) -> bool {
-    match kind {
-        ExcludeKind::Managed
-        | ExcludeKind::InvestmentCautionAlert
-        | ExcludeKind::InvestmentWarning
-        | ExcludeKind::InvestmentDanger
-        | ExcludeKind::InvestmentCaution
-        | ExcludeKind::ShortTermOverheated
-        | ExcludeKind::TradingHalted => true,
-        ExcludeKind::Etf
-        | ExcludeKind::Preferred
-        | ExcludeKind::Reit
-        | ExcludeKind::Spac
-        | ExcludeKind::Etn
-        | ExcludeKind::Infrastructure
-        | ExcludeKind::MutualFund => false,
-    }
-}
-
 fn partition_excludes(excludes: &[ExcludeKind]) -> (Vec<ExcludeKind>, Vec<ExcludeKind>) {
     let mut applied = Vec::new();
     let mut skipped = Vec::new();
     for &exclude in excludes {
-        if is_status_exclude(exclude) {
+        if exclude.is_status() {
             if !skipped.contains(&exclude) {
                 skipped.push(exclude);
             }

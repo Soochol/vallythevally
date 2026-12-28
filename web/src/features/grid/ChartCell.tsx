@@ -24,7 +24,6 @@ import { marketSocket } from "../../stores/realtime";
 import { useIsVisitor } from "../../stores/persist";
 import { usePriceAlertsStore } from "../../stores/priceAlerts";
 import { useSelectionStore } from "../../stores/selection";
-import { useSimilarStore } from "../../stores/similar";
 import { useKeepDateOnPeriodChange, useUiStore, useVenue } from "../../stores/ui";
 import { DrawingOverlay } from "../drawings/DrawingOverlay";
 import { openIndicatorBubble, openLegendPop } from "../indicator-command/open";
@@ -242,7 +241,6 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
       ) {
         return;
       }
-      if (useSimilarStore.getState().selectModeByCell[cellId] ?? false) return;
       if (link === null) return;
       const today = kstDateOf(Math.floor(Date.now() / 1000));
       useGroupDateStore.getState().publishGroupDate(link, barTargetDate(bar.t, bar.period, today));

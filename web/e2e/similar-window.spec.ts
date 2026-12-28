@@ -1,12 +1,11 @@
-import { mkdir } from "node:fs/promises";
-import { resolve } from "node:path";
 import type { Page } from "@playwright/test";
 import type { PatternBar } from "../src/api/generated/PatternBar";
 import type { PatternMatchItem } from "../src/api/generated/PatternMatchItem";
 import type { PatternSimilarRequest } from "../src/api/generated/PatternSimilarRequest";
 import type { PatternSimilarResponse } from "../src/api/generated/PatternSimilarResponse";
-import { DEFAULT_LAYOUT_ID, expect, fixedWait, test, withFirstChart, type Scenario } from "./harness";
-import { ALL_DENSITIES, applyDensity, tokenColor } from "./window-probes";
+import type { SimilarPatternInput } from "../src/api/generated/SimilarPatternInput";
+import { DEFAULT_LAYOUT_ID, expect, test, withFirstChart, type Scenario } from "./harness";
+import { ALL_DENSITIES, applyDensity } from "./window-probes";
 import { addWindow } from "./workspace-overview";
 
 function setSamsungChart(scenario: Scenario) {
@@ -90,151 +89,93 @@ async function openSimilarWindow(page: Page) {
   await expect(page.getByTestId("similar-window")).toBeVisible();
 }
 
-test("유사 패턴 창을 열고 최근 5봉으로 검색해 기준 카드·사례 목록을 확인하고 행을 눌러도 펼침 없이 차트만 이동한다", async ({ page, scenario }) => {
+async function openWithResults(page: Page) {
+  await page.goto("/chart");
+  await openSimilarWindow(page);
+  await page.getByTestId("similar-recent-5").click();
+  await expect(page.getByTestId("similar-match-row")).toHaveCount(2);
+}
+
+test("첫 화면에서 최근 5봉을 고르면 한 번만 찾고, 줄을 누르거나 방향키로 옮기면 차트가 따라간다", async ({ page, scenario }) => {
   setSamsungChart(scenario);
   const seen: PatternSimilarRequest[] = [];
   scenario.on("/api/patterns/similar", (req) => {
-    const body = req.postDataJSON() as PatternSimilarRequest;
-    seen.push(body);
-    return { body: makeSimilarResponse(MATCHES) };
+    seen.push(req.postDataJSON() as PatternSimilarRequest);
+    return { body: makeSimilarResponse(MATCHES, 7) };
   });
 
   await page.goto("/chart");
   await openSimilarWindow(page);
-
   await expect(page.getByTestId("similar-empty")).toBeVisible();
-  const emptyFind = page.getByTestId("similar-empty-recent-5");
-  await expect(emptyFind).toHaveCSS("height", "24px");
-  await expect(emptyFind).toHaveCSS("background-color", await tokenColor(page, "--accent"));
-  await page.getByTestId("similar-window").focus();
-  await page.keyboard.press("Shift+Slash");
-  const emptyHelp = page.getByTestId("similar-shortcut-help");
-  await expect(emptyHelp).toBeVisible();
-  const library = (await page.getByTestId("similar-library-trigger").boundingBox())!;
-  await expect.poll(async () => Math.abs((await emptyHelp.boundingBox())!.y - library.y - library.height)).toBeLessThan(24);
-  await page.keyboard.press("Escape");
-  await expect(emptyHelp).toHaveCount(0);
-  await emptyFind.click();
-
-  await expect(page.getByTestId("similar-ref-card")).toBeVisible();
-  await expect(page.getByTestId("similar-ref-card")).toContainText("삼성전자");
-  await expect(page.getByTestId("similar-ref-card")).toContainText("5봉 · 정배열");
-  await expect(page.getByTestId("similar-ref-card")).not.toContainText("005930");
-  await expect(page.getByTestId("similar-ref-summary")).toHaveAttribute("title", /→.*정배열 5>20>60 · 20선 ↗/);
-  await expect(page.getByTestId("similar-result-count")).toHaveText("2건");
-  await expect(page.getByTestId("similar-footer-pos")).toHaveCount(0);
-  await expect(page.getByTestId("similar-window")).not.toContainText("차트에서 구간 고르기");
+  for (const count of [3, 5, 10, 15]) await expect(page.getByTestId(`similar-recent-${count}`)).toBeVisible();
+  await page.getByTestId("similar-recent-5").click();
 
   const rows = page.getByTestId("similar-match-row");
   await expect(rows).toHaveCount(2);
+  await expect(page.getByTestId("similar-library-trigger")).toHaveText("삼성전자 5봉");
+  await expect(page.getByTestId("similar-result-count")).toHaveText("2곳");
+  await expect(page.getByTestId("similar-result-count")).toHaveAttribute("title", "22,224곳 중 420곳 비교 · 7ms");
   await expect(rows.nth(0)).toContainText("SK하이닉스");
-  await expect(rows.nth(0)).toContainText("88");
+  await expect(rows.nth(0).locator(".sim-row-date")).toHaveText("24.07.22");
+  await expect(rows.nth(0).locator(".sim-score")).toHaveText("88");
 
   await rows.nth(1).click();
   await expect(rows.nth(1)).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByTestId("similar-row-expand")).toHaveCount(0);
   await page.keyboard.press("ArrowUp");
   await expect(rows.nth(0)).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByTestId("similar-row-expand")).toHaveCount(0);
-  await page.keyboard.press("Enter");
-  await expect(page.getByTestId("similar-row-expand")).toHaveCount(0);
-  await rows.nth(1).click();
-  await expect(rows.nth(1)).toHaveAttribute("aria-selected", "true");
 
   await rows.nth(1).getByTestId("similar-row-star").click();
-  await expect(page.getByTestId("similar-starred-filter")).toContainText("1");
-
+  await expect(page.getByTestId("similar-starred-filter")).toHaveText("1");
   await page.getByTestId("similar-sort-recent").click();
   await expect(rows.nth(0)).toContainText("NAVER");
-  await expect(rows.nth(0)).toHaveAttribute("aria-selected", "true");
 
-  expect(seen.length).toBe(1);
+  expect(seen).toHaveLength(1);
   expect(seen[0]?.ref.kind).toBe("bars");
 });
 
-test("사례 날짜는 시작일만 24.07.22처럼 두 자리 연도로 보인다", async ({ page, scenario }) => {
+test("줄을 가리키기만 하면 겹쳐 보기가 그대로고 누르면 그 사례가 내 모양 위에 겹친다", async ({ page, scenario }) => {
   setSamsungChart(scenario);
   scenario.on("/api/patterns/similar", () => ({ body: makeSimilarResponse(MATCHES) }));
-  await page.goto("/chart");
-  await openSimilarWindow(page);
-  await page.getByTestId("similar-empty-recent-5").click();
-  await expect(page.getByTestId("similar-match-row")).toHaveCount(2);
-  const dates = await page.getByTestId("similar-match-row").locator(".sim-row-date").allTextContents();
-  expect(dates.length).toBe(2);
-  for (const date of dates) expect(date, JSON.stringify(dates)).toMatch(/^\d{2}\.\d{2}\.\d{2}$/);
+  await openWithResults(page);
+  const stage = page.getByTestId("similar-stage");
+  const target = page.getByTestId("similar-match-row").nth(1);
+  await expect(stage).toHaveAttribute("data-shown-case", "000660@2024-07-26");
+
+  await target.hover();
+  await expect(target.getByTestId("similar-row-star")).not.toHaveCSS("color", "rgba(0, 0, 0, 0)");
+  await expect(stage).toHaveAttribute("data-shown-case", "000660@2024-07-26");
+  await expect(page.getByTestId("similar-nav-bar")).toHaveCount(0);
+
+  await target.click();
+  await expect(stage).toHaveAttribute("data-shown-case", "035420@2026-08-24");
+  await expect(stage).toContainText("NAVER");
+  await expect(stage).toContainText("닮음 79");
+  await expect(target).toHaveAttribute("aria-selected", "true");
 });
 
-test("정렬 고르기의 고른 항목은 글자색 본문색·굵기 600이고 안 고른 항목은 보조색이며 기준 카드 미니 차트 띠는 단색 면이다", async ({ page, scenario }) => {
-  setSamsungChart(scenario);
-  scenario.on("/api/patterns/similar", () => ({ body: makeSimilarResponse(MATCHES) }));
-  await page.goto("/chart");
-  await openSimilarWindow(page);
-  await page.getByTestId("similar-empty-recent-5").click();
-  await expect(page.getByTestId("similar-match-row")).toHaveCount(2);
-
-  const look = await page.getByTestId("similar-window").evaluate((root) => {
-    const resolve = (token: string, property: "color" | "backgroundColor") => {
-      const probe = document.createElement("span");
-      probe.style[property] = `var(${token})`;
-      root.appendChild(probe);
-      const value = getComputedStyle(probe)[property];
-      probe.remove();
-      return value;
-    };
-    const selected = root.querySelector('[data-testid="similar-sort-score"]') as HTMLElement;
-    const other = root.querySelector('[data-testid="similar-sort-recent"]') as HTMLElement;
-    const band = root.querySelector('[data-testid="similar-ref-card"] svg > rect') as SVGRectElement;
-    return {
-      selectedPressed: selected.getAttribute("aria-pressed"),
-      selectedColor: getComputedStyle(selected).color,
-      selectedWeight: getComputedStyle(selected).fontWeight,
-      otherColor: getComputedStyle(other).color,
-      otherWeight: getComputedStyle(other).fontWeight,
-      text: resolve("--text", "color"),
-      text3: resolve("--text-3", "color"),
-      bandFill: getComputedStyle(band).fill,
-      hover: resolve("--hover", "backgroundColor"),
-    };
-  });
-  const note = JSON.stringify(look);
-  expect(look.selectedPressed, note).toBe("true");
-  expect(look.selectedColor, note).toBe(look.text);
-  expect(look.selectedWeight, note).toBe("600");
-  expect(look.otherColor, note).toBe(look.text3);
-  expect(look.bandFill, note).toBe(look.hover);
-});
-
-test("전면 토글·상세 필터 변경과 결과 0건 완화 단추가 즉시 재검색을 실행한다", async ({ page, scenario }) => {
+test("조건은 가리키면 빠질 줄이 흐려지고 누르면 바로 다시 찾으며, 0곳이면 넓히는 단추로 돌아온다", async ({ page, scenario }) => {
   setSamsungChart(scenario);
   const seen: PatternSimilarRequest[] = [];
   scenario.on("/api/patterns/similar", (req) => {
     const body = req.postDataJSON() as PatternSimilarRequest;
     seen.push(body);
-    if (body.filters?.vol === "spike" && body.filters?.dir === "all") {
-      return { body: makeSimilarResponse([]) };
-    }
-    return { body: makeSimilarResponse(MATCHES) };
+    return { body: makeSimilarResponse(body.filters?.vol === "spike" && body.filters?.dir === "all" ? [] : MATCHES) };
   });
+  await openWithResults(page);
 
-  await page.goto("/chart");
-  await openSimilarWindow(page);
-  await page.getByTestId("similar-empty-recent-5").click();
-  await expect(page.getByTestId("similar-match-row")).toHaveCount(2);
-
-  await page.getByTestId("similar-toggle-dtw").click();
-  await expect.poll(() => seen.length).toBe(2);
-  expect(seen[1]?.filters?.dtw).toBe(true);
-
-  const listTop = async () => (await page.getByTestId("similar-match-list").boundingBox())!.y;
-  const topBeforeOpen = await listTop();
   await page.getByTestId("similar-detail-toggle").click();
   await expect(page.getByTestId("similar-detail-panel")).toBeVisible();
-  expect(await listTop()).toBe(topBeforeOpen);
-  await page.getByTestId("similar-vol-spike").click();
+  const leaving = page.locator('[data-testid="similar-match-row"][data-leaving]');
+  await page.getByTestId("similar-period-1y").hover();
+  await expect(leaving).toHaveCount(1);
+  await expect(leaving).toContainText("SK하이닉스");
+  expect(seen).toHaveLength(1);
 
+  await page.getByTestId("similar-vol-spike").click();
   await expect(page.getByTestId("similar-detail-badge")).toHaveText("1");
   await expect(page.getByTestId("similar-zero-results")).toBeVisible();
-  await expect(page.getByTestId("similar-relax-dir-most")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("similar-detail-panel")).toHaveCount(0);
 
   await page.getByTestId("similar-relax-dir-most").click();
   await expect(page.getByTestId("similar-match-row")).toHaveCount(2);
@@ -242,58 +183,94 @@ test("전면 토글·상세 필터 변경과 결과 0건 완화 단추가 즉시
   expect(seen.at(-1)?.filters?.dir).toBe("most");
 });
 
-
-test("점수는 숫자만, 특징은 가장 닮은 요인 하나이고 비교 규모는 풍선말이며 단축키는 단추로 연 공용 틀 popover에 나온다", async ({ page, scenario }) => {
+test("머리의 모양 이름을 끌면 목록 없이 창이 옮겨지고 누르면 찾을 모양이 열린다", async ({ page, scenario }) => {
   setSamsungChart(scenario);
-  scenario.on("/api/patterns/similar", () => ({ body: makeSimilarResponse(MATCHES, 7) }));
-  await page.goto("/chart");
-  await openSimilarWindow(page);
-  await page.getByTestId("similar-empty-recent-5").click();
-  const win = page.getByTestId("similar-window");
-  const rows = page.getByTestId("similar-match-row");
-  await expect(rows).toHaveCount(2);
+  scenario.on("/api/patterns/similar", () => ({ body: makeSimilarResponse(MATCHES) }));
+  await openWithResults(page);
+  const trigger = page.getByTestId("similar-library-trigger");
+  await expect(trigger).toHaveCSS("cursor", "grab");
+  const frame = page.getByTestId("similar-window");
+  const before = (await frame.boundingBox())!;
+  const box = (await trigger.boundingBox())!;
+  const start = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(start.x - 120, start.y + 60, { steps: 8 });
+  await page.mouse.up();
+  await expect.poll(async () => Math.abs((await frame.boundingBox())!.x - before.x + 120)).toBeLessThanOrEqual(12);
+  expect(Math.abs((await frame.boundingBox())!.y - before.y - 60)).toBeLessThanOrEqual(12);
+  await expect(page.getByTestId("similar-library-popover")).toHaveCount(0);
 
-  await expect(win.locator("svg circle")).toHaveCount(0);
-  await expect(win.locator(".sim-pill")).toHaveCount(0);
-  await expect(rows.nth(0).locator(".sim-score")).toHaveText("88");
-  await expect(rows.nth(0).locator(".sim-score")).not.toHaveAttribute("data-strong", "");
-  await expect(win.locator(".sim-score-bar")).toHaveCount(0);
-  await expect(rows.nth(0).locator(".sim-row-reason")).toHaveText("마지막 봉까지 같음");
-  const frameLine = page.getByTestId("similar-ref-summary");
-  await expect(frameLine).toHaveCount(1);
-  const lineHeights = await frameLine.evaluate((el) => ({ box: el.getBoundingClientRect().height, line: parseFloat(getComputedStyle(el).lineHeight) }));
-  expect(lineHeights.box).toBeLessThanOrEqual(lineHeights.line + 1);
+  await trigger.click();
+  await expect(page.getByTestId("similar-library-popover")).toBeVisible();
+});
 
-  await expect(page.getByTestId("similar-result-count")).toHaveAttribute("title", "22,224곳 중 420곳 비교 · 7ms");
+test("찾는 조건에서 종류를 제외하면 뺀 채로 다시 찾고, 모두 끄거나 이 종목만 보면 보내지 않는다", async ({ page, scenario }) => {
+  setSamsungChart(scenario);
+  const seen: PatternSimilarRequest[] = [];
+  scenario.on("/api/patterns/similar", (request) => {
+    seen.push(request.postDataJSON() as PatternSimilarRequest);
+    return { body: makeSimilarResponse(MATCHES) };
+  });
+  await openWithResults(page);
+  await page.getByTestId("similar-detail-toggle").click();
+  const panel = page.getByTestId("similar-detail-panel");
+  const etf = panel.getByRole("switch", { name: "ETF 제외" });
+  await expect(etf).toHaveAttribute("aria-checked", "false");
+  await panel.getByRole("switch", { name: "우선주 제외" }).click();
+  await etf.click();
+  await expect(etf).toHaveAttribute("aria-checked", "true");
+  await expect.poll(() => seen.at(-1)?.filters?.exclude).toEqual(["etf", "preferred"]);
+  await expect(page.getByTestId("similar-detail-badge")).toHaveText("1");
+  await etf.click();
+  await panel.getByRole("switch", { name: "우선주 제외" }).click();
+  await expect.poll(() => seen.at(-1)?.filters?.exclude).toBeUndefined();
+  await expect(page.getByTestId("similar-detail-badge")).toHaveCount(0);
+  await panel.getByTestId("similar-scope-self").click();
+  await expect(etf).toBeDisabled();
+});
 
-  await expect(page.getByTestId("similar-shortcut-help")).toHaveCount(0);
-  await page.getByTestId("similar-help-btn").click();
+test("창 안에서 ?를 누르면 단축키가 열리고 Esc로 닫힌다", async ({ page, scenario }) => {
+  setSamsungChart(scenario);
+  scenario.on("/api/patterns/similar", () => ({ body: makeSimilarResponse(MATCHES) }));
+  await openWithResults(page);
+  await page.getByTestId("similar-window").focus();
+  await page.keyboard.press("Shift+Slash");
   const help = page.getByTestId("similar-shortcut-help");
-  await expect(help).toBeVisible();
-  await expect(help.locator(".pop-frame")).toHaveCount(1);
   await expect(help).toContainText("S / L / R");
   await page.keyboard.press("Escape");
   await expect(help).toHaveCount(0);
-
-  await page.keyboard.press("Shift+Slash");
-  await expect(page.getByTestId("similar-shortcut-help")).toBeVisible();
-  await page.keyboard.press("Escape");
-
-  await page.getByTestId("similar-save-btn").click();
-  await expect(page.getByTestId("similar-save-modal").locator(".pop-frame")).toHaveCount(1);
-  await page.keyboard.press("Escape");
-  await expect(page.getByTestId("similar-save-modal")).toHaveCount(0);
-
-  await page.getByTestId("similar-library-trigger").click();
-  await expect(page.getByTestId("similar-library-popover").locator(".pop-frame")).toHaveCount(1);
 });
 
-test("최소 폭에서 모든 목록 밀도마다 도구 줄·기준 카드·사례 줄의 단추와 글자가 겹치거나 창 밖으로 잘리지 않는다", async ({ page, scenario }) => {
+for (const entry of [
+  { name: "찾을 모양", id: "similar-library-popover", trigger: "similar-library-trigger" },
+  { name: "찾는 조건", id: "similar-detail-panel", trigger: "similar-detail-toggle" },
+  { name: "저장한 모양", id: "similar-save-drop", trigger: "similar-save-btn" },
+]) {
+  test(`${entry.name} 물방울은 창을 가리지 않고 열리고 초점을 받으며 Esc로 닫으면 단추로 돌아간다`, async ({ page, scenario }) => {
+    setSamsungChart(scenario);
+    scenario.on("/api/patterns/similar", () => ({ body: makeSimilarResponse(MATCHES) }));
+    scenario.on((url) => url.pathname.startsWith("/api/setup/similar-patterns/"), (req) => ({ body: { ...(req.postDataJSON() as SimilarPatternInput), updatedAt: 1794200000 } }));
+    await openWithResults(page);
+    const trigger = page.getByTestId(entry.trigger);
+    await trigger.click();
+    const drop = page.getByTestId(entry.id);
+    await expect(drop).toBeVisible();
+    await expect.poll(() => drop.evaluate((root) => root.contains(document.activeElement))).toBe(true);
+    const [dropBox, listBox] = [await drop.boundingBox(), await page.getByTestId("similar-match-list").boundingBox()];
+    expect(dropBox!.x >= listBox!.x + listBox!.width || dropBox!.x + dropBox!.width <= listBox!.x, JSON.stringify({ dropBox, listBox })).toBe(true);
+    await page.keyboard.press("Escape");
+    await expect(drop).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+  });
+}
+
+test("최소 폭에서 모든 목록 밀도마다 도구 줄·겹쳐 보기·사례 줄의 단추와 글자가 겹치거나 창 밖으로 잘리지 않는다", async ({ page, scenario }) => {
   setSamsungChart(scenario);
   scenario.on("/api/patterns/similar", () => ({ body: makeSimilarResponse(MATCHES) }));
   await page.goto("/chart");
   await openSimilarWindow(page);
-  await page.getByTestId("similar-empty-recent-5").click();
+  await page.getByTestId("similar-recent-5").click();
   await expect(page.getByTestId("similar-match-row")).toHaveCount(2);
   await page.getByTestId("similar-window").evaluate((el) => {
     const host = el.closest<HTMLElement>("[data-window-kind]") ?? el;
@@ -305,9 +282,9 @@ test("최소 폭에서 모든 목록 밀도마다 도구 줄·기준 카드·사
       const rectOf = (el: Element) => el.getBoundingClientRect();
       const shown = (els: Element[]) => els.filter((el) => rectOf(el).width > 0 && getComputedStyle(el).visibility !== "hidden");
       const groups: Record<string, Element[]> = {
-        toolbar: shown([...win.querySelectorAll(".sim-toolbar button, .sim-toolbar-hint")]),
-        filters: shown([...win.querySelectorAll(".sim-toggles button")]),
-        row: shown([...win.querySelectorAll('[data-testid="similar-match-row"]:first-child .sim-row-thumb, [data-testid="similar-match-row"]:first-child .sim-row-info, [data-testid="similar-match-row"]:first-child .sim-score, [data-testid="similar-match-row"]:first-child .sim-star-btn')]),
+        toolbar: shown([...win.querySelectorAll(".sim-results-bar button, .sim-list-count")]),
+        stage: shown([...win.querySelectorAll('[data-testid="similar-stage"]')]),
+        row: shown([...win.querySelectorAll('[data-case-index="0"] .sim-row-name, [data-case-index="0"] .sim-row-date, [data-case-index="0"] .sim-score, [data-case-index="0"] .sim-star-btn')]),
       };
       const winBox = rectOf(win);
       const report: Record<string, string[]> = {};
@@ -325,81 +302,6 @@ test("최소 폭에서 모든 목록 밀도마다 도구 줄·기준 카드·사
       }
       return report;
     });
-    expect(clash, density).toEqual({ toolbar: [], filters: [], row: [] });
+    expect(clash, density).toEqual({ toolbar: [], stage: [], row: [] });
   }
-});
-
-test("패턴 저장과 단축키 popover는 공용 틀·물방울 바탕·안쪽 여백 0으로 단추 아래에 열리고 Tab이 안에서만 돌며 Esc로 닫으면 단추로 돌아간다", async ({ page, scenario }) => {
-  setSamsungChart(scenario);
-  scenario.on("/api/patterns/similar", () => ({ body: makeSimilarResponse(MATCHES, 7) }));
-  await page.goto("/chart");
-  await openSimilarWindow(page);
-  await page.getByTestId("similar-empty-recent-5").click();
-  await expect(page.getByTestId("similar-match-row")).toHaveCount(2);
-
-  for (const entry of [
-    { id: "similar-save-modal", trigger: "similar-save-btn" },
-    { id: "similar-shortcut-help", trigger: "similar-help-btn" },
-  ]) {
-    const trigger = page.getByTestId(entry.trigger);
-    await trigger.click();
-    const pop = page.getByTestId(entry.id);
-    await expect(pop).toBeVisible();
-    const look = await pop.evaluate((root, triggerId) => {
-      const probe = document.createElement("div");
-      probe.style.background = "var(--menu-drop-bg)";
-      document.body.append(probe);
-      const drop = getComputedStyle(probe).backgroundColor;
-      probe.remove();
-      const style = getComputedStyle(root);
-      const frame = [...root.children].find((child) => child.classList.contains("pop-frame"));
-      const head = frame?.querySelector(":scope > .pop-frame-head");
-      const body = frame?.querySelector(":scope > .pop-frame-body");
-      const side = (el: Element | null | undefined) => (el ? [getComputedStyle(el).paddingLeft, getComputedStyle(el).paddingRight] : []);
-      const trigger = document.querySelector(`[data-testid=${triggerId}]`)!.getBoundingClientRect();
-      const box = root.getBoundingClientRect();
-      return {
-        framed: frame !== undefined,
-        rootPadding: [style.paddingTop, style.paddingRight, style.paddingBottom, style.paddingLeft],
-        background: style.backgroundColor === drop,
-        head: side(head),
-        body: side(body),
-        nearTrigger: Math.abs(box.top - trigger.bottom) < 24 || Math.abs(box.bottom - trigger.top) < 24,
-      };
-    }, entry.trigger);
-    const note = JSON.stringify(look);
-    expect(look.framed, note).toBe(true);
-    expect(look.rootPadding, note).toEqual(["0px", "0px", "0px", "0px"]);
-    expect(look.background, note).toBe(true);
-    expect(look.head, note).toEqual(["18px", "18px"]);
-    expect(look.body, note).toEqual(["18px", "18px"]);
-    expect(look.nearTrigger, note).toBe(true);
-    for (let step = 0; step < 14; step += 1) {
-      await page.keyboard.press("Tab");
-      expect(await pop.evaluate((root) => root.contains(document.activeElement)), `Tab ${step + 1}번째 ${entry.id}`).toBe(true);
-    }
-    await page.keyboard.press("Escape");
-    await expect(pop).toHaveCount(0);
-    await expect(trigger).toBeFocused();
-  }
-});
-
-test("행에 마우스를 올려도 요인 점수 툴팁이 뜨지 않으며 기준 카드 화면을 남긴다", async ({ page, scenario }) => {
-  setSamsungChart(scenario);
-  scenario.on("/api/patterns/similar", () => ({ body: makeSimilarResponse(MATCHES, 7) }));
-  await page.goto("/chart");
-  await openSimilarWindow(page);
-  await page.getByTestId("similar-empty-recent-5").click();
-  const rows = page.getByTestId("similar-match-row");
-  await expect(rows).toHaveCount(2);
-
-  await rows.nth(0).hover();
-  await fixedWait(page, 450, "호버 요인 점수 카드가 뜨지 않음을 확인");
-  await expect(page.getByRole("tooltip")).toHaveCount(0);
-  await expect(page.getByTestId("similar-row-tip")).toHaveCount(0);
-  await expect(page.getByTestId("similar-row-expand")).toHaveCount(0);
-
-  const directory = resolve("../target/similar-window-ux");
-  await mkdir(directory, { recursive: true });
-  await page.getByTestId("similar-ref-card").screenshot({ path: resolve(directory, "ref-card.png"), animations: "disabled", caret: "hide" });
 });

@@ -172,7 +172,6 @@
     :is(.br-card, .inv-summary-item) { padding-inline:0; }
     .inv-summary { gap:var(--s5); }
     :is(.tm-card, .tm-empty) { background:none; border-color:transparent; }
-    :is(.sim-ref-card, .sim-ref-preview, .sim-row-thumb) { border-color:transparent; background:none; }
     .news-search input { border-color:transparent; background:none; }
     .no-seg-btn:disabled { color:var(--text-off); }
     .no-preset-seg { background:none; }
