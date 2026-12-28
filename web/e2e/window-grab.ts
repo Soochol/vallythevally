@@ -24,12 +24,27 @@ export async function pressPoint(target: Locator): Promise<{ x: number; y: numbe
   return { x: box.x + Math.min(18, box.width / 2), y: box.y + box.height / 2 };
 }
 
-export async function dragHeadTo(page: Page, head: Locator, to: { x: number; y: number }): Promise<void> {
-  const from = await grabPoint(head);
+export const settleMotion = (page: Page): Promise<void> =>
+  page.evaluate(async () => {
+    await new Promise(requestAnimationFrame);
+    await Promise.allSettled(document.getAnimations().filter((animation) => !(animation instanceof CSSAnimation)).map((animation) => animation.finished));
+  });
+
+async function dropHead(page: Page, from: { x: number; y: number }, to: { x: number; y: number }): Promise<void> {
   await page.mouse.move(from.x, from.y);
   await page.mouse.down();
   await page.mouse.move(to.x, to.y, { steps: 10 });
   await page.mouse.up();
+  await settleMotion(page);
+}
+
+export async function dragHeadTo(page: Page, head: Locator, to: { x: number; y: number }): Promise<void> {
+  await dropHead(page, await grabPoint(head), to);
+}
+
+export async function dragHeadBy(page: Page, head: Locator, by: { x: number; y: number }): Promise<void> {
+  const from = await grabPoint(head);
+  await dropHead(page, from, { x: from.x + by.x, y: from.y + by.y });
 }
 
 export async function clickHead(page: Page, head: Locator): Promise<void> {

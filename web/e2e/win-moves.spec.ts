@@ -6,7 +6,7 @@ import { windowId } from "../src/layout/kinds";
 import { THREE_WINDOW_PLACEMENT } from "../src/layout/presets";
 import { parsePlacement, type CanvasPlacement, type DockPlacement, type Rect } from "../src/layout/placement";
 import { canvasWindow, cell, DEFAULT_LAYOUT_ID, expect, reloadChart, test, type Scenario, windowHeaderById } from "./harness";
-import { clickWindowAction, doubleClickHead, grabPoint } from "./window-grab";
+import { clickWindowAction, doubleClickHead, grabPoint, settleMotion } from "./window-grab";
 import { toasts, undoLatestToast } from "./fixtures/toasts";
 import { layoutTrigger } from "./workspace-overview";
 
@@ -29,7 +29,6 @@ const OPEN_RIGHT = { "cell-0": rect(0, 0, 0.3, 0.5 - GY / 2), watchlist: rect(0,
 const NO_FLUSH = { "cell-0": rect(0, 0, 0.45, 0.6), "cell-1": rect(0.45 + GX, 0, 0.55 - GX, 1), watchlist: rect(0, 0.6 + GY, 0.25, 0.4 - GY) };
 
 const stage = (page: Page) => page.locator("[data-canvas-stage]");
-const settled = (page: Page) => page.evaluate(() => Promise.all(document.getAnimations().filter((animation) => !(animation instanceof CSSAnimation)).map((animation) => animation.finished)).then(() => undefined));
 const landing = (page: Page) => page.locator("[data-canvas-landing]");
 const handle = (page: Page, id: string, side: string) => canvasWindow(page, id).locator(`[data-resize-handle="${side}"]`);
 const saved = (scenario: Scenario) => parsePlacement(scenario.documents.layout(DEFAULT_LAYOUT_ID).placement);
@@ -193,7 +192,7 @@ test("창을 빈 곳에 놓으면 그 빈 곳에 맞고 떠난 자리를 옆 창
   await screenshot(page, "fill");
   await page.mouse.up();
   await expect.poll(async () => { const { x, width } = await boxOf(canvasWindow(page, "watchlist")); return Math.round(x + width); }).toBe(Math.round(area.x + area.width));
-  await settled(page);
+  await settleMotion(page);
   const after = await boxes(page);
   expect(after.watchlist.height).toBeCloseTo(area.height, 0);
   expect(after.watchlist.x - after["cell-1"].x - after["cell-1"].width).toBeCloseTo(8, 0);
