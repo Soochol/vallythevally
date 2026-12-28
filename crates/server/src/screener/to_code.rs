@@ -894,12 +894,28 @@ pub(in crate::screener) mod tests {
         Screen { or_with_previous: or_with_previous.to_vec(), ..screen(conditions) }
     }
 
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    enum Histories {
+        SomeShort,
+        AllLong,
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    enum Values {
+        SometimesBlank,
+        Complete,
+    }
+
     fn market_with_sparse_flows() -> (tempfile::TempDir, crate::screener::store::Store, usize) {
+        market_with_flows(Histories::SomeShort, Values::SometimesBlank)
+    }
+
+    fn market_with_flows(histories: Histories, values: Values) -> (tempfile::TempDir, crate::screener::store::Store, usize) {
         const FLOW_DAYS: usize = 8;
         let mut days = open_days(KstDate::new(2025, 1, 2).unwrap(), 302);
         days.remove(299);
         days.remove(296);
-        let history_bars: Vec<usize> = (0..60).map(|i| if i % 6 == 5 { 1 + i / 12 } else { days.len() }).collect();
+        let history_bars: Vec<usize> = (0..60).map(|i| if histories == Histories::SomeShort && i % 6 == 5 { 1 + i / 12 } else { days.len() }).collect();
         let (dir, store) = crate::backtest_run::tests::market_of(&history_bars, &days);
         let codes: Vec<String> = (0..history_bars.len()).map(|i| format!("{:06}", 300_000 + i)).collect();
         let mut state = 0x5EED_u64;
@@ -914,9 +930,10 @@ pub(in crate::screener) mod tests {
                 if silent_lately || next(3) == 0 {
                     continue;
                 }
-                let mut won = || (next(8) != 0).then(|| (next(15) as i64 - 6) * 50_000_000);
+                let mut present = |next: &mut dyn FnMut(u64) -> u64| next(8) != 0 || values == Values::Complete;
+                let mut won = || present(&mut next).then(|| (next(15) as i64 - 6) * 50_000_000);
                 let (whale, program) = (won(), won());
-                let count = (next(8) != 0).then(|| next(6).saturating_sub(3) as i32);
+                let count = present(&mut next).then(|| next(6).saturating_sub(3) as i32);
                 rows.push((day, code.as_str(), whale, program, count));
             }
         }
@@ -971,6 +988,121 @@ pub(in crate::screener) mod tests {
         assert!(differing.is_empty(), "{}", differing.join("\n\n"));
     }
 
+
+    fn copy_of(original: &Value, id: &str, params: Value) -> (Value, String) {
+        let parsed = screen(vec![original.clone()]).conditions.remove(0);
+        let code = crate::screener::condition_code::condition_code(&parsed).unwrap();
+        let recent = original.get("recentBars").and_then(Value::as_u64).unwrap_or(1);
+        let copy = json!({"kind": "custom_indicator", "period": "D", "recentBars": recent, "indicatorId": id, "output": {"from": "variable", "name": code.output.name}, "test": {"kind": "holds"}, "params": params, "copiedFrom": original});
+        (copy, code.source)
+    }
+
+    fn differences(edition: &Edition, store: &crate::screener::store::Store, screen: &Screen, sources: &IndicatorSources) -> (BTreeSet<String>, BTreeSet<String>, String) {
+        let converted = convert(screen, sources);
+        assert!(converted.left_out.is_empty(), "{:?}", converted.left_out);
+        let (screener, code) = (screener_picks_with(edition, store, screen, sources), code_picks(edition, code_of(&converted)));
+        (screener.difference(&code).cloned().collect(), code.difference(&screener).cloned().collect(), code_of(&converted).to_owned())
+    }
+
+    #[test]
+    fn copies_of_every_daily_condition_convert_to_code_that_picks_the_screeners_stocks() {
+        let days = open_days(KstDate::new(2025, 1, 2).unwrap(), 300);
+        let short: Vec<usize> = (1..100).chain([days.len(); 24]).collect();
+        let mut differing = Vec::new();
+        for history_bars in [vec![days.len(); 24], short] {
+            let (_dir, store) = crate::backtest_run::tests::market_of(&history_bars, &days);
+            let edition = Edition::load(&store).unwrap();
+            for (label, conditions) in cases() {
+                let (copies, sources): (Vec<Value>, Vec<(String, String)>) = conditions.iter().enumerate().map(|(at, original)| {
+                    let id = format!("copy{at}");
+                    let (copy, source) = copy_of(original, &id, json!({}));
+                    (copy, (id, source))
+                }).unzip();
+                let sources = IndicatorSources::Account(sources.into_iter().collect());
+                let (only_screener, only_code, code) = differences(&edition, &store, &screen(copies), &sources);
+                if !only_screener.is_empty() || !only_code.is_empty() {
+                    differing.push(format!("{label}: 조건검색만 {only_screener:?} / 코드만 {only_code:?}\n{code}"));
+                }
+            }
+        }
+        assert!(differing.is_empty(), "{}", differing.join("\n\n"));
+    }
+
+    fn flow_indicator_screens() -> (IndicatorSources, Vec<(&'static str, Screen)>) {
+        let mut sources = BTreeMap::new();
+        let mut copy = |id: &str, original: Value, params: Value| {
+            let (condition, source) = copy_of(&original, id, params);
+            sources.insert(id.to_owned(), source);
+            condition
+        };
+        let program_1 = copy("program1", flow("program_net_buy", 1, Some(100.0), None), json!({}));
+        let program_5 = copy("program5", flow("program_net_buy", 5, Some(100.0), None), json!({}));
+        let program_range = copy("program3", flow("program_net_buy", 3, Some(-200.0), Some(100.0)), json!({}));
+        let program_changed = copy("program_changed", flow("program_net_buy", 5, Some(100.0), None), json!({"기간": 2.0, "최소": 0.0}));
+        let whale_4 = copy("whale4", flow("whale_net_buy", 4, Some(0.0), None), json!({}));
+        let vi_5 = copy("vi5", vi(5, 1), json!({}));
+        let vi_3_times = copy("vi5x3", vi(5, 3), json!({}));
+        for (id, source) in [
+            ("today", "up = program_net > 0\n"),
+            ("summed", "up = sum(program_net, 3) > 0\n"),
+            ("price_and_program", "up = program_net > 0 and close > shift(close, 1)\n"),
+            ("price_and_whale", "up = sum(whale_net, 3) > 0 and close > sma(close, 3)\n"),
+        ] {
+            sources.insert(id.to_owned(), source.to_owned());
+        }
+        let up = || json!({"kind": "change", "period": "D", "recentBars": 1, "back": 1, "minPct": 0.0, "maxPct": null});
+        let cases = vec![
+            ("프로그램 1일 복사본", screen(vec![program_1.clone()])),
+            ("프로그램 5일 복사본", screen(vec![program_5.clone()])),
+            ("프로그램 범위 복사본", screen(vec![program_range])),
+            ("숫자를 바꾼 복사본", screen(vec![program_changed])),
+            ("고래 4일 복사본", screen(vec![whale_4.clone()])),
+            ("VI 5일 복사본", screen(vec![vi_5.clone()])),
+            ("VI 3회 복사본", screen(vec![vi_3_times])),
+            ("오늘 프로그램 지표", screen(vec![holds("today", 1, "variable", "up")])),
+            ("프로그램 합 지표", screen(vec![holds("summed", 1, "variable", "up")])),
+            ("가격과 프로그램 지표", screen(vec![holds("price_and_program", 1, "variable", "up")])),
+            ("가격과 고래 지표", screen(vec![holds("price_and_whale", 1, "variable", "up")])),
+            ("복사본 또는 기본 조건 그리고 등락", joined(vec![program_5, vi(3, 2), up()], &[1])),
+            ("등락 그리고 복사본 또는 복사본", joined(vec![up(), whale_4, vi_5], &[2])),
+        ];
+        (IndicatorSources::Account(sources), cases)
+    }
+
+    #[test]
+    fn flow_indicators_and_copies_pick_the_screeners_stocks_where_every_stock_has_the_days_counted() {
+        let (_dir, store, stocks) = market_with_flows(Histories::AllLong, Values::Complete);
+        let edition = Edition::load(&store).unwrap();
+        let (sources, cases) = flow_indicator_screens();
+        let mut differing = Vec::new();
+        for (label, screen) in cases {
+            let picked = screener_picks_with(&edition, &store, &screen, &sources).len();
+            assert!(picked > 0 && picked < stocks, "{label}: 일부만 골라야 대조가 의미 있다: {picked}");
+            let (only_screener, only_code, code) = differences(&edition, &store, &screen, &sources);
+            if !only_screener.is_empty() || !only_code.is_empty() {
+                differing.push(format!("{label}: 조건검색만 {only_screener:?} / 코드만 {only_code:?}\n{code}"));
+            }
+        }
+        assert!(differing.is_empty(), "{}", differing.join("\n\n"));
+    }
+
+    #[test]
+    fn a_flow_indicator_can_miss_only_stocks_listed_for_fewer_days_than_it_counts() {
+        const LONGEST_COUNT: usize = 5;
+        let (_dir, store, _stocks) = market_with_flows(Histories::SomeShort, Values::Complete);
+        let edition = Edition::load(&store).unwrap();
+        let bars = edition.period_bars(domain::Period::Day).unwrap();
+        let listed_briefly: BTreeSet<String> = edition.stock_codes().enumerate().filter(|&(at, _)| bars.range(at).len() < LONGEST_COUNT).map(|(_, code)| code.as_str().to_owned()).collect();
+        let (sources, cases) = flow_indicator_screens();
+        let mut missed = BTreeSet::new();
+        for (label, screen) in cases {
+            let (only_screener, only_code, code) = differences(&edition, &store, &screen, &sources);
+            assert!(only_code.is_empty(), "{label}: 조건검색에 없는 {only_code:?}\n{code}");
+            assert!(only_screener.is_subset(&listed_briefly), "{label}: {only_screener:?}\n{code}");
+            missed.extend(only_screener);
+        }
+        assert!(!missed.is_empty());
+    }
 
     const INDICATORS: &[(&str, &str)] = &[
         ("trend", "n = param(5, 2, 60)\nextra = param(9, 2, 60)\navg = sma(close, n)\nup = close > avg\ngap = (close / avg - 1) * 100\nfast = sma(close, 3)\nslow = sma(close, extra)\nplot(avg, \"평균\")\nplot(rsi(close, 14), \"세기\")\nmark(cross_up(close, sma(close, 10)), \"돌파\")\nbuy_line = sma(close, 8)\nplot(buy_line)\n"),
