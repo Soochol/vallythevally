@@ -10,6 +10,7 @@ import type { LanguageService } from "../../code-editor/languageService";
 import { plainMessage } from "../../code-editor/plainMessage";
 import { CodeHead } from "../../code-panel/CodeHead";
 import { TextButton } from "../../ui/WindowRows";
+import { nameOf } from "../drawer";
 import "../../custom-indicator/indicatorEditor.css";
 
 export type Problem = Pick<BacktestDiagnostic, "line" | "col" | "category" | "message">;
@@ -52,10 +53,11 @@ export function EditorPane({ source, diagnostics, analysis, service, formatTick,
   }, [request]);
   const firstError = diagnostics[0];
   const lines = source.split("\n").length;
+  const strategyName = nameOf(source);
   return (
     <section className="ci" aria-label="전략 코드 편집">
       <CodeHead
-        name={<span className="ci-title">전략 코드</span>}
+        name={<span className="ci-title" title={strategyName} data-hover-tooltip="">{strategyName}</span>}
         status={
           <span className="bt-code-status" data-error={firstError ? "" : undefined}>
             {firstError ? `오류 ${diagnostics.length}건 · ${firstError.line}줄 ${firstError.col}칸 ${plainMessage(firstError.message)}` : `오류 없음 · ${lines}줄`}

@@ -179,7 +179,7 @@ for (const { width, narrowest } of [{ width: 1440, narrowest: 439 }, { width: 10
     const sheet = (await panel(page).boundingBox())!;
     expect(left.x + left.width).toBeLessThanOrEqual(sheet.x);
     expect(sheet.width).toBeGreaterThanOrEqual(narrowest);
-    expect(await panel(page).getByText("전략 코드", { exact: true }).evaluate((title) => title.scrollWidth - title.clientWidth)).toBeLessThanOrEqual(0);
+    await expect(panel(page).locator(".ci-title")).toBeVisible();
     for (const action of await panel(page).getByRole("button", { disabled: false }).all()) await action.click({ trial: true });
 
     await page.getByRole("button", { name: "전체 지표" }).click();
@@ -196,6 +196,21 @@ for (const { width, narrowest } of [{ width: 1440, narrowest: 439 }, { width: 10
     await expect.poll(async () => (await headline.boundingBox())!.y).toBeLessThan(top);
   });
 }
+
+test("판 머리는 고치는 전략의 이름을 보이고 코드에서 이름을 바꾸면 따라 바뀐다", async ({ page }) => {
+  await topToggle(page).click();
+  const title = panel(page).locator(".ci-title");
+  const written = /strategy\("([^"]+)"/.exec(await codeText(page))![1]!;
+  await expect(title).toHaveText(written);
+  await code(page).click();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.insertText('strategy("거래대금이 두 배로 늘어난 날 종가에 사서 닷새 뒤에 파는 전략")\nbuy(when=close > open)\n');
+  await expect(title).toHaveText("거래대금이 두 배로 늘어난 날 종가에 사서 닷새 뒤에 파는 전략");
+  await page.setViewportSize({ width: 768, height: 900 });
+  const name = (await title.boundingBox())!;
+  const close = (await panel(page).getByRole("button", { name: "닫기" }).boundingBox())!;
+  expect(name.x + name.width).toBeLessThanOrEqual(close.x);
+});
 
 test("경계를 끌면 결과와 판의 폭이 함께 바뀌고 다시 열어도 남는다", async ({ page }) => {
   await topToggle(page).click();
