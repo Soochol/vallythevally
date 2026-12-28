@@ -33,7 +33,7 @@ use backtest::metrics::hundredths;
 use crate::clock::Clock;
 use crate::compute_gate::{CancelOnDrop, LruCache, MAX_IDLE_LANES, OwnerLanes, Stop, locked, resolve_owner};
 use crate::http::{ApiFailure, AppState};
-use crate::screener::Screener;
+use crate::screener::{IndicatorSources, Screener, custom_indicator_ids, operator_indicators};
 use crate::strategies::LeftOutCondition;
 use crate::screener::memory::{Edition, PeriodBars};
 use crate::user_routes::read_json;
@@ -995,7 +995,7 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/api/backtest/candidates", post(run_candidates))
         .route("/api/backtest/timing", post(run_timing))
         .route("/api/backtest/trace", post(run_trace))
-        .route("/api/backtest/from-screen", post(from_screen))
+        .route("/api/backtest/from-screen", post(operator_from_screen))
         .route("/api/backtest/sweep", post(crate::backtest_sweep::sweep))
         .route("/api/backtest/vi", axum::routing::get(crate::backtest_vi::vi))
 }
@@ -1024,14 +1024,26 @@ pub async fn timing_from(screener: &Screener, service: &BacktestService, body: B
     Ok(Json((*service.timing(edition, request, &owner).await?).clone()))
 }
 
-pub async fn from_screen(body: Body) -> Result<Json<BacktestFromScreen>, ApiFailure> {
-    let screen: api::Screen = read_json(body, setup::JSON_LIMIT, "조건식 본문").await?;
-    let converted = crate::screener::to_code::convert(&screen);
-    let left_out = converted.left_out;
-    Ok(Json(match converted.source {
-        Some(source) => BacktestFromScreen::Converted { source, fingerprint: crate::screener::to_code::fingerprint(&screen, &Default::default()), left_out },
-        None => BacktestFromScreen::Nothing { left_out },
-    }))
+pub async fn screen_body(body: Body) -> Result<api::Screen, ApiFailure> {
+    read_json(body, setup::JSON_LIMIT, "조건식 본문").await
+}
+
+pub async fn from_screen(screen: api::Screen, sources: IndicatorSources) -> Result<Json<BacktestFromScreen>, ApiFailure> {
+    let translated = tokio::task::spawn_blocking(move || {
+        let converted = crate::screener::to_code::convert(&screen, &sources);
+        let left_out = converted.left_out;
+        match converted.source {
+            Some(source) => BacktestFromScreen::Converted { source, fingerprint: crate::screener::to_code::fingerprint(&screen, &sources), left_out },
+            None => BacktestFromScreen::Nothing { left_out },
+        }
+    });
+    translated.await.map(Json).map_err(|e| ApiFailure::new(api::ApiErrorCode::Internal, format!("조건식을 전략 코드로 옮기지 못했습니다: {e}")))
+}
+
+async fn operator_from_screen(State(st): State<Arc<AppState>>, body: Body) -> Result<Json<BacktestFromScreen>, ApiFailure> {
+    let screen = screen_body(body).await?;
+    let sources = operator_indicators(&st, custom_indicator_ids(&screen)?).await?;
+    from_screen(screen, sources).await
 }
 
 pub async fn trace_from(screener: &Screener, service: &BacktestService, body: Body) -> Result<Json<BacktestTrace>, ApiFailure> {
@@ -1150,7 +1162,9 @@ pub(crate) mod tests {
         write_sparse_micro(store, dir, &rows);
     }
 
-    pub(crate) fn write_sparse_micro(store: &Store, dir: &std::path::Path, rows: &[(KstDate, &str, Option<i64>, Option<i64>, Option<i32>)]) {
+    pub(crate) type SparseMicroRow<'a> = (KstDate, &'a str, Option<i64>, Option<i64>, Option<i32>);
+
+    pub(crate) fn write_sparse_micro(store: &Store, dir: &std::path::Path, rows: &[SparseMicroRow<'_>]) {
         let shared = dir.join("shared");
         let micro_dir = crate::shared_data::daily_micro_dir(&shared);
         std::fs::create_dir_all(&micro_dir).unwrap();

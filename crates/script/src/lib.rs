@@ -10,6 +10,7 @@ mod format;
 mod kernels;
 pub mod graph;
 pub mod indicator;
+pub mod inline;
 mod lexer;
 pub mod limits;
 mod parser;

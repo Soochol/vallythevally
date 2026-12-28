@@ -514,11 +514,14 @@ async fn the_operator_server_reads_its_own_indicators_through_edits_deletion_and
     let history = json!({"screen": screen_of(condition()), "from": days[0].to_string(), "to": days[8].to_string()});
     let (status, body) = operator.send(reqwest::Method::POST, "/api/screener/history", history.clone()).await;
     assert_eq!((status, body["error"]["message"].as_str()), (400, Some(missing)), "{body}");
-    let (status, body) = operator.send(reqwest::Method::POST, "/api/backtest/from-screen", serde_json::to_value(screen_of(condition())).unwrap()).await;
-    assert_eq!((status, body["kind"].as_str(), body["leftOut"][0]["condition"].as_u64()), (200, Some("nothing"), Some(1)), "{body}");
-    assert!(body["leftOut"][0]["reason"].as_str().is_some_and(|reason| reason.contains("내 지표 조건은 전략 코드로 옮길 수 없습니다")), "{body}");
+    let from_screen = || operator.send(reqwest::Method::POST, "/api/backtest/from-screen", serde_json::to_value(screen_of(condition())).unwrap());
+    let (status, body) = from_screen().await;
+    assert_eq!((status, body["kind"].as_str(), &body["leftOut"]), (200, Some("nothing"), &json!([{"condition": 1, "reason": "내 지표를 찾을 수 없습니다. 지운 지표라면 되살리거나 이 조건을 빼세요"}])), "{body}");
 
     operator.save("up = close > 150\n", 1).await;
+    let (status, opened) = from_screen().await;
+    assert_eq!((status, opened["kind"].as_str(), &opened["leftOut"]), (200, Some("converted"), &json!([])), "{opened}");
+    assert!(opened["source"].as_str().is_some_and(|source| source.contains("c1_up = close > 150")), "{opened}");
     let (status, body) = operator.run(condition()).await;
     assert_eq!((status, operator_hits(&body)), (200, vec!["500001"]), "{body}");
     let (status, body) = operator.send(reqwest::Method::POST, "/api/screener/history", history.clone()).await;
@@ -532,6 +535,8 @@ async fn the_operator_server_reads_its_own_indicators_through_edits_deletion_and
     let (_, second) = operator.send(reqwest::Method::POST, "/api/screener/live", live(first["token"].clone())).await;
     assert_ne!(first["token"], second["token"]);
     assert_eq!(operator_hits(&second["result"]), vec!["500002"]);
+    let (_, edited) = from_screen().await;
+    assert_ne!(edited["fingerprint"], opened["fingerprint"], "{edited}");
 
     let (status, _) = operator.send(reqwest::Method::DELETE, "/api/setup/custom-indicators/mine", Value::Null).await;
     assert!((200..300).contains(&status), "{status}");

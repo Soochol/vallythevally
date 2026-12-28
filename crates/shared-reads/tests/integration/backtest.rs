@@ -15,7 +15,7 @@ use market_time::Clock;
 use broker_io::kiwoom::wire::{MillionWon, ScreenerListing};
 use server::screener::store::{DayBar, Write};
 use server::shared_reads::{BacktestService, ScreenerStore};
-use shared_reads::{ReadAccount, Reads, ReadsConfig};
+use shared_reads::{AccountDocuments, DocumentFuture, ReadAccount, Reads, ReadsConfig};
 use tower::ServiceExt;
 
 const ALICE: AccountId = AccountId::from_bytes([1; 16]);
@@ -83,10 +83,14 @@ impl Harness {
     }
 
     fn with_service(service: Arc<BacktestService>) -> Harness {
+        Harness::with_documents(service, None)
+    }
+
+    fn with_documents(service: Arc<BacktestService>, documents: Option<Arc<dyn AccountDocuments>>) -> Harness {
         let dir = work_dir();
         let config = ReadsConfig { shared_dir: dir.path().to_owned(), poll: Duration::from_secs(1), financial_db: None, screener_db: Some(market_copy(dir.path())), snapshot_stale_limit: Duration::from_secs(120), etf: None, hoga_dir: None, archive_dir: None, query: None, latest_reuse: Duration::ZERO };
         let reads = Reads::with_backtest(&config, clock(), None, service).unwrap();
-        Harness { router: reads.router(None), _dir: dir }
+        Harness { router: reads.router(documents), _dir: dir }
     }
 
     fn app(&self, account: AccountId) -> Router {
@@ -154,6 +158,30 @@ async fn from_screen_converts_a_screen_and_vi_reads_the_collector_without_a_scre
     assert_eq!((status, vi["code"].as_str()), (200, Some("005930")), "{vi}");
     let (status, _) = answer(&h.app(ALICE), Request::get("/api/backtest/vi?code=005930&from=2026-11-09&to=2026-11-02").body(Body::empty()).unwrap()).await;
     assert_eq!(status, 400);
+}
+
+struct AliceIndicator;
+
+impl AccountDocuments for AliceIndicator {
+    fn heatmap_themes(&self, _: AccountId) -> DocumentFuture<'_> {
+        Box::pin(async move { Ok(None) })
+    }
+
+    fn custom_indicator<'a>(&'a self, account: AccountId, id: &'a str) -> DocumentFuture<'a> {
+        let body = (account == ALICE && id == "mine").then(|| json!({"source": "up = close > open\n"}));
+        Box::pin(async move { Ok(body) })
+    }
+}
+
+#[tokio::test]
+async fn from_screen_moves_only_the_signed_in_accounts_own_indicator_into_the_code() {
+    let h = Harness::with_documents(Arc::new(BacktestService::default().with_clock(clock())), Some(Arc::new(AliceIndicator)));
+    let screen = json!({"id": "S1", "name": "내 지표", "markets": [], "exclude": [], "conditions": [{"kind": "custom_indicator", "period": "D", "recentBars": 1, "indicatorId": "mine", "output": {"from": "variable", "name": "up"}, "test": {"kind": "holds"}}]});
+    let (status, own) = h.post("/api/backtest/from-screen", screen.clone()).await;
+    assert_eq!((status, own["kind"].as_str()), (200, Some("converted")), "{own}");
+    assert!(own["source"].as_str().is_some_and(|source| source.contains("c1_up = close > open")), "{own}");
+    let (status, other) = h.post_as(BOB, "/api/backtest/from-screen", screen).await;
+    assert_eq!((status, other["kind"].as_str(), &other["leftOut"]), (200, Some("nothing"), &json!([{"condition": 1, "reason": "내 지표를 찾을 수 없습니다. 지운 지표라면 되살리거나 이 조건을 빼세요"}])), "{other}");
 }
 
 #[tokio::test]
