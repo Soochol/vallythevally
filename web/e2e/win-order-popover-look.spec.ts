@@ -2,9 +2,9 @@ import type { Locator, Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { TradingExecution } from "../src/api/generated/TradingExecution";
 import type { TradingHolding } from "../src/api/generated/TradingHolding";
-import { activateWindow, type Scenario, expect, expectMenuOpened } from "./harness";
+import { activateWindow, type Scenario, expect, expectMenuOpened, fixedWait } from "./harness";
 import { BASE, CODE, openOrder, openOrderWindow, ordersOn, snapshot, test, tradingApi } from "./order-window";
-import { captureThemes, expectSettingsPopoverFits } from "./settings-popover";
+import { captureThemes, expectOpensUnderButton, expectSettingsPopoverFits } from "./settings-popover";
 
 const TABS = ["open", "holdings", "fills"] as const;
 const LIMITS = { upper: 91_000, lower: 49_000 };
@@ -119,7 +119,7 @@ for (const target of SETTINGS_POPOVERS) {
   });
 }
 
-test("표시 설정에서 등락률을 가리키면 창이 먼저 바뀌고 떼면 돌아오며 누르면 남는다", async ({ page, scenario }) => {
+test("호가주문 설정의 등락률은 가리켜도 그대로이고 누르면 바뀐다", async ({ page, scenario }) => {
   ordersOn(scenario);
   tradingApi(scenario);
   await openOrderWindow(page, scenario, false, "krx", LIMITS, false, snapshot(BASE));
@@ -130,13 +130,34 @@ test("표시 설정에서 등락률을 가리키면 창이 먼저 바뀌고 떼�
   const order = page.getByTestId("order-window");
   await expect(order).not.toHaveAttribute("data-rate-hidden");
   await rate.hover();
-  await expect(order).toHaveAttribute("data-rate-hidden");
-  await expect(rate).toHaveAttribute("aria-checked", "true");
-  await pop.getByText("금액(만)").hover();
+  await fixedWait(page, 200, "가리킨 뒤 등락률이 그대로인지 본다");
   await expect(order).not.toHaveAttribute("data-rate-hidden");
   await rate.click();
   await expect(order).toHaveAttribute("data-rate-hidden");
   await expect(rate).toHaveAttribute("aria-checked", "false");
+});
+
+for (const target of [
+  { name: "호가주문", window: "order-window", button: "order-settings-button", panel: "order-settings", extra: [] },
+  { name: "10호가", window: "book-window", button: "book-settings-button", panel: "book-settings", extra: [{ id: "extra", link: null, kind: "book" } as LayoutWindow] },
+]) test(`${target.name} 설정의 간격은 가리켜도 그대로이고 누르면 바뀐다`, async ({ page, scenario }) => {
+  ordersOn(scenario);
+  tradingApi(scenario);
+  await openOrderWindow(page, scenario, false, "krx", LIMITS, false, snapshot(BASE), (windows) => [...windows, ...target.extra]);
+  if (target.extra.length > 0) await activateWindow(page, target.name);
+  await page.getByTestId(target.button).click();
+  const pop = page.getByTestId(target.panel);
+  await expectMenuOpened(pop);
+  const widest = pop.getByRole("button", { name: /^6 / });
+  const row = page.getByTestId(target.window).locator(".mw-lr").first();
+  const rowHeight = () => row.evaluate((element) => element.getBoundingClientRect().height);
+  const before = await rowHeight();
+  await widest.hover();
+  await fixedWait(page, 200, "가리킨 뒤 호가 줄 높이가 그대로인지 본다");
+  expect(await rowHeight()).toBe(before);
+  await widest.click();
+  await expect(widest).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(rowHeight).toBeGreaterThan(before);
 });
 
 test("설정 판은 창 옆에 열려 창을 가리지 않는다", async ({ page, scenario }) => {
@@ -148,4 +169,24 @@ test("설정 판은 창 옆에 열려 창을 가리지 않는다", async ({ page
   await expectMenuOpened(pop);
   const [panel, order] = [(await pop.boundingBox())!, (await page.getByTestId("order-window").boundingBox())!];
   expect(panel.x >= order.x + order.width || panel.x + panel.width <= order.x).toBe(true);
+});
+
+test("관심종목 열 설정은 누른 단추 바로 아래에 열린다", async ({ page, scenario }) => {
+  ordersOn(scenario);
+  tradingApi(scenario);
+  await openOrderWindow(page, scenario, false, "krx", LIMITS, false, snapshot(BASE), (windows) => [...windows, { id: "extra", link: null, kind: "watchlist" } as LayoutWindow]);
+  await activateWindow(page, "관심종목");
+  await expectOpensUnderButton(page, "관심종목 열 설정");
+});
+
+test("잔량 막대는 가격 쪽이 직선이고 바깥쪽만 둥글다", async ({ page, scenario }) => {
+  ordersOn(scenario);
+  tradingApi(scenario);
+  await openOrderWindow(page, scenario, false, "krx", LIMITS, false, snapshot(BASE));
+  const corners = (side: "ask" | "bid") => page.getByTestId("order-window").locator(`.mw-qty[data-side=${side}] .mw-qty-bar`).first().evaluate((bar) => {
+    const style = getComputedStyle(bar);
+    return { left: [style.borderTopLeftRadius, style.borderBottomLeftRadius], right: [style.borderTopRightRadius, style.borderBottomRightRadius] };
+  });
+  expect(await corners("ask")).toEqual({ left: ["12px", "12px"], right: ["0px", "0px"] });
+  expect(await corners("bid")).toEqual({ left: ["0px", "0px"], right: ["12px", "12px"] });
 });

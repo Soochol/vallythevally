@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { cell, chartOf, expect, pickChartPeriod, saveChartShare, SEARCH_BUTTON_TITLE, test, type Scenario, pollSaved } from "./harness";
+import { cell, chartOf, expect, pickChartPeriod, saveChartShare, SEARCH_BUTTON_TITLE, test, type Scenario, pollSaved, expectMenuOpened } from "./harness";
 import { bodyAlong, chartPoint, drawings, expandDock, expectSamePlaces, mirror, open, pickTool, settledMirror } from "./drawing-probe";
 import { TOOLS, toolsByGroup } from "../src/chart/drawings/tools";
 import type { Tool } from "../src/chart/drawings/toolSpec";
@@ -242,6 +242,7 @@ test("도구 막대: 높이 300px 창에서도 그룹 메뉴는 창 안에 있�
     await bar.getByRole("button", { name: `${label} 도구 펼치기`, exact: true }).click();
     const menu = page.getByRole("menu", { name: `${label} 도구` });
     await expect(menu).toBeVisible();
+    await expectMenuOpened(menu);
     const m = (await menu.boundingBox())!;
     expect(m.y, label).toBeGreaterThanOrEqual(0);
     expect(m.y + m.height, label).toBeLessThanOrEqual(300);

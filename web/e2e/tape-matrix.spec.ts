@@ -3,7 +3,7 @@ import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { TapeMatrixGrid } from "../src/api/generated/TapeMatrixGrid";
 import type { DockNode } from "../src/layout/placement";
 import { undoLatestToast } from "./fixtures/toasts";
-import { activateWindowById, cell, DEFAULT_LAYOUT_ID, expect, firstChart, fixedWait, pollSaved, test, type Scenario, saveLayout } from "./harness";
+import { activateWindowById, cell, DEFAULT_LAYOUT_ID, expect, firstChart, fixedWait, pollSaved, test, type Scenario, saveLayout, expectMenuOpened } from "./harness";
 import { BASE, pinQuote, snapshot } from "./order-window";
 import { ALL_DENSITIES, applyDensity } from "./window-probes";
 import { addWindow } from "./workspace-overview";
@@ -401,15 +401,18 @@ test("앱 전체를 따르는 칸의 거래소 단추는 칸에 올렸을 때와
   await expect(following).toHaveAttribute("aria-expanded", "false");
 });
 
-test("칸 거래소 메뉴의 행은 틀 너비를 채우고 힌트의 오른쪽 끝은 모든 행에서 같으며 초점이 있는 첫 행은 테두리 없이 배경으로 드러난다", async ({ page, scenario }) => {
+test("칸 거래소 메뉴의 행은 틀 너비를 채우고 힌트의 오른쪽 끝은 모든 행에서 같으며 초점이 있는 첫 행은 테두리 없이 강조면으로 드러난다", async ({ page, scenario }) => {
   seedTape(scenario, { grid: { cols: 2, rows: 1, cells: [{ symbol: "005930" }, { symbol: "000660" }] } });
   await page.goto("/chart");
   await cellAt(page, 0).hover();
   await cellAt(page, 0).getByTestId("tape-venue-0").click();
   const menu = page.getByRole("menu", { name: "이 칸의 거래소" });
   await expect(menu.getByRole("menuitemradio")).toHaveCount(4);
+  await expectMenuOpened(menu);
   await menu.getByRole("menuitemradio").first().focus();
-  await page.keyboard.press("Shift");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowUp");
+  await expect(menu.getByRole("menuitemradio").first()).toHaveAttribute("data-row-on", "");
   const look = await menu.evaluate((root) => {
     const body = root.querySelector(".pop-frame-body") as HTMLElement;
     const bodyStyle = getComputedStyle(body);
@@ -421,25 +424,21 @@ test("칸 거래소 메뉴의 행은 틀 너비를 채우고 힌트의 오른쪽
       hintCount: hints.length,
       itemWidths: items.map((el) => Math.round(el.getBoundingClientRect().width * 10) / 10),
       contentWidth: body.clientWidth - parseFloat(bodyStyle.paddingLeft) - parseFloat(bodyStyle.paddingRight),
-      rowInset: -parseFloat(ring.marginLeft),
       itemRights: items.map((el) => Math.round(el.getBoundingClientRect().right * 10) / 10),
       hintRights: hints.map((el) => Math.round(el.getBoundingClientRect().right * 10) / 10),
       hintWeights: items.map((el) => ({ checked: el.getAttribute("aria-checked") === "true", itemWeight: getComputedStyle(el).fontWeight, hintWeight: el.querySelector(".ui-menu-hint") ? getComputedStyle(el.querySelector(".ui-menu-hint")!).fontWeight : null })),
       firstOutline: ring.outlineStyle,
-      firstBackground: ring.backgroundColor,
     };
   });
   const note = JSON.stringify(look);
   expect(look.hintCount, note).toBeGreaterThanOrEqual(2);
   const hintRows = look.hintWeights.filter((row) => row.hintWeight !== null);
-  expect(hintRows.map((row) => ({ checked: row.checked, weight: row.hintWeight })), note).toEqual([{ checked: true, weight: "600" }, { checked: false, weight: "400" }]);
+  expect(hintRows.map((row) => ({ checked: row.checked, weight: row.hintWeight })), note).toEqual([{ checked: true, weight: "500" }, { checked: false, weight: "500" }]);
   expect(new Set(look.itemWidths).size, note).toBe(1);
   expect(new Set(look.itemRights).size, note).toBe(1);
-  expect(look.rowInset, note).toBeGreaterThan(0);
-  expect(look.itemWidths[0]!, note).toBe(look.contentWidth + 2 * look.rowInset);
+  expect(look.itemWidths[0]!, note).toBe(look.contentWidth);
   expect(new Set(look.hintRights).size, note).toBe(1);
   expect(look.firstOutline, note).toBe("none");
-  expect(look.firstBackground, note).not.toBe("rgba(0, 0, 0, 0)");
 });
 
 test("호가 칸 격자의 좌우 바깥 여백은 12px이고 합계 줄은 막대와 비율 없이 매도·매수 수량만 보인다", async ({ page, scenario }) => {

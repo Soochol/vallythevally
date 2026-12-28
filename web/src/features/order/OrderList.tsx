@@ -35,12 +35,11 @@ interface Props {
   drag: OrderDrag;
   root: RefObject<HTMLElement | null>;
   placement?: Placement;
-  contextMenu?: boolean;
   onClose: () => void;
 }
 
-export function OrderList({ label, head, items, footer, drag, root, placement, contextMenu = false, onClose }: Props) {
-  const drop = useDropMenu(contextMenu);
+export function OrderList({ label, head, items, footer, drag, root, placement, onClose }: Props) {
+  const drop = useDropMenu();
   const lead = drop && <MenuGlyph name="close" />;
   const trigger = useRef<HTMLElement | null>(root.current?.tagName === "BUTTON" ? root.current : root.current?.querySelector<HTMLElement>("button") ?? null);
   const focusTarget = useRef<HTMLElement | null>(trigger.current);

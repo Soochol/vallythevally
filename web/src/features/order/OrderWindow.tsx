@@ -9,7 +9,7 @@ import { isIndexCode } from "../../lib/symbol";
 import { useStableCallback } from "../../lib/useStableCallback";
 import { createValueStore, useStoreValue } from "../../lib/valueStore";
 import { useLayoutStore } from "../../stores/layout";
-import { useShownLadderDensity, useLadderLook, useOrderSettings, useUiStore } from "../../stores/ui";
+import { useLadderDensity, useOrderSettings, useUiStore } from "../../stores/ui";
 import { type WindowReplayActions, useWindowReplayActions } from "../book-replay/useWindowReplayActions";
 import { useLadderOrders } from "../replay-fills/useLadderOrders";
 import { useReplayHolding } from "../replay-fills/useReplayFills";
@@ -120,8 +120,7 @@ function OrderBody({
   onAccountPanelChange: (next: AccountPanelKind | null) => void;
 }) {
   const windowVisible = useWindowVisible();
-  const savedSettings = useOrderSettings();
-  const settings = useLadderLook();
+  const settings = useOrderSettings();
   const setSettings = useUiStore((s) => s.setOrderSettings);
   const rememberEntry = useUiStore((s) => s.rememberOrderEntry);
   const market = useLadderMarket(code, infoPager, settings.skipSpreadGap, id, { pollWhileCut: account.access.open });
@@ -241,8 +240,8 @@ function OrderBody({
   }, [footer.view, afterHoursGate, closes, buyRatioActive, buying, quantity, capabilities, data.afterHoursGroups, canOrder, commands.cancelOrders, commands.cancelOne, commands.placeAfterHours]);
   const hasHolding = holding !== null;
   const settingsPopover = useMemo(
-    () => <OrderSettingsPopover settings={savedSettings} venue={orderVenue} routes={supportedRoutes(route.capabilities)} mock={mock} nxtNotTraded={nxtNotTraded} account={{ choice, onPick: session.pickAccount }} onChange={setSettings} />,
-    [savedSettings, orderVenue, route.capabilities, mock, nxtNotTraded, choice, session.pickAccount, setSettings],
+    () => <OrderSettingsPopover settings={settings} venue={orderVenue} routes={supportedRoutes(route.capabilities)} mock={mock} nxtNotTraded={nxtNotTraded} account={{ choice, onPick: session.pickAccount }} onChange={setSettings} />,
+    [settings, orderVenue, route.capabilities, mock, nxtNotTraded, choice, session.pickAccount, setSettings],
   );
   const bandFunds = useMemo(
     () => <BuyableChip account={accountRef} accountText={accountText} balance={data.balance} orderable={data.orderable} funding={funding} credit={data.credit} buyableProblem={data.buyableProblem} view={holdingView} />,
@@ -250,7 +249,7 @@ function OrderBody({
   );
   const shownLadder = body.kind === "past" || body.kind === "live";
 
-  const resolvedLadderDensity = useShownLadderDensity();
+  const resolvedLadderDensity = useLadderDensity();
   const rowHeightPx = ladderRowHeightPx(resolvedLadderDensity);
 
   return (

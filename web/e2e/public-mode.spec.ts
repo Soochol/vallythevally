@@ -181,6 +181,11 @@ test("키가 없는 290px 주문 창은 잔고·수량 줄 없이 안내를 한 
 
   const buyCell = order.locator('[data-order-cell][data-side="buy"][data-price="70000"]');
   await expect(buyCell).toHaveAttribute("data-disabled", "");
+  const tintOf = (side: "buy" | "sell") => order.locator(`[data-order-cell][data-side="${side}"]:not([data-empty])`).first().evaluate((element) => getComputedStyle(element).backgroundImage.match(/[\d.]+/g)!.slice(0, 3).map(Number));
+  const [buyRed, , buyBlue] = await tintOf("buy");
+  const [sellRed, , sellBlue] = await tintOf("sell");
+  expect(buyRed).toBeGreaterThan(buyBlue!);
+  expect(sellBlue).toBeGreaterThan(sellRed!);
   await buyCell.dblclick();
   await expect(gate).toHaveAttribute("data-nudged", "");
   await expect(gate).not.toHaveAttribute("data-nudged");

@@ -5,7 +5,7 @@ import { beforeEach, expect, test } from "vitest";
 import { DEFAULT_ORDER_SETTINGS } from "../../layout/windows/orderSettings";
 import { DEFAULT_UI_PREFS } from "../../persist/uiState";
 import { DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
-import { useLadderLook, useTradeHighlightThreshold, useUiStore } from "../../stores/ui";
+import { useOrderSettings, useTradeHighlightThreshold, useUiStore } from "../../stores/ui";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { BookSettingsPopover } from "../book/BookSettingsPopover";
 import { TradesSettingsPopover } from "../trades/TradesSettingsPopover";
@@ -26,7 +26,7 @@ function OrderHost() {
 
 function BookHost() {
   const settings = useUiStore((s) => s.prefs.orderSettings);
-  const { divider } = useLadderLook();
+  const { divider } = useOrderSettings();
   return (
     <>
       <output>{String(divider)}</output>
@@ -59,16 +59,12 @@ test("10호가 설정에는 평단가 점이 없다", () => {
   expect(within(screen.getByTestId("book-settings")).queryByRole("switch", { name: "평단가 점" })).toBeNull();
 });
 
-test("켜고 끄는 항목을 마우스로 가리키면 창만 먼저 바뀌고, 떼면 돌아오며, 누르면 저장한다", () => {
+test("10호가 설정은 마우스로 가리켜도 창이 그대로이고, 누르면 바뀐다", () => {
   render(<BookHost />);
   fireEvent.click(screen.getByTestId("book-settings-button"));
   const before = useUiStore.getState().prefs.orderSettings.divider;
   const toggle = within(screen.getByTestId("book-settings")).getByRole("switch", { name: "구분선" });
   fireEvent.pointerEnter(toggle, { pointerType: "mouse" });
-  expect(shown()).toBe(String(!before));
-  expect(toggle.getAttribute("aria-checked")).toBe(String(before));
-  expect(useUiStore.getState().prefs.orderSettings.divider).toBe(before);
-  fireEvent.pointerLeave(toggle, { pointerType: "mouse" });
   expect(shown()).toBe(String(before));
   fireEvent.click(toggle);
   expect(useUiStore.getState().prefs.orderSettings.divider).toBe(!before);
@@ -76,10 +72,10 @@ test("켜고 끄는 항목을 마우스로 가리키면 창만 먼저 바뀌고,
 });
 
 test("손가락으로 닿은 것은 미리 보이지 않는다", () => {
-  render(<BookHost />);
-  fireEvent.click(screen.getByTestId("book-settings-button"));
+  render(<TradesHost />);
+  fireEvent.click(screen.getByTestId("trades-settings-button"));
   const before = shown();
-  fireEvent.pointerEnter(within(screen.getByTestId("book-settings")).getByRole("switch", { name: "구분선" }), { pointerType: "touch" });
+  fireEvent.pointerEnter(within(screen.getByTestId("trade-highlight-field")).getByRole("button", { name: "1천만" }), { pointerType: "touch" });
   expect(shown()).toBe(before);
 });
 

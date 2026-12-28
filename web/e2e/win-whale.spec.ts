@@ -61,7 +61,7 @@ test("처음에는 5천만원 순매수 순위이고 기준 금액이 세 탭의
   await expect(menu.locator(".pop-frame-title")).toHaveText("고래 기준");
   await expect(menu.getByRole("menuitemradio")).toHaveText(["1천만원 이상", "3천만원 이상", "5천만원 이상", "1억 이상", "3억 이상", "5억 이상"]);
   await expect(menu.getByRole("menuitemradio", { checked: true })).toHaveText("5천만원 이상");
-  await expect(menu.locator("[data-menu-icon], svg")).toHaveCount(0);
+  await expect(menu.locator("[data-menu-icon] svg")).toHaveCount(1);
   await page.keyboard.press("Escape");
   await expect(menu).toHaveCount(0);
   await expect.poll(() => texts(win)).toEqual([
@@ -122,7 +122,7 @@ test("체결 탭은 종목 옆에 당일 등락률을 보이고 같은 종목의
   await expect(rates.first()).toHaveClass(/wh-down/);
 });
 
-test("선택한 줄은 창 가장자리에서 4px 들어간 둥근 면 하나이고 칸 사이에 틈이 없으며 글자는 12px에 있다", async ({ page, scenario }) => {
+test("선택한 줄은 창 가장자리에서 4px 들어간 12px 둥근 면 하나이고 칸 사이에 틈이 없으며 글자는 12px에 있다", async ({ page, scenario }) => {
   await openWhales(page, scenario);
   emitDay(scenario);
   const win = whaleWindows(page);
@@ -159,8 +159,8 @@ test("선택한 줄은 창 가장자리에서 4px 들어간 둥근 면 하나이
   expect(look.right, note).toBe(4);
   expect(look.gaps.every((gap) => gap === 0), note).toBe(true);
   expect(look.backgrounds, note).toBe(1);
-  expect(look.radiusFirst).toBe("4px");
-  expect(look.radiusLast).toBe("4px");
+  expect(look.radiusFirst).toBe("12px");
+  expect(look.radiusLast).toBe("12px");
   expect(Math.round(look.textLeft), note).toBe(12);
   expect(Math.round(look.textRight), note).toBe(12);
 });

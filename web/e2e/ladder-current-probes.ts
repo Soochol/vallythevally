@@ -9,27 +9,18 @@ export interface LadderCurrentTokens {
   readonly up: string;
   readonly down: string;
   readonly text2: string;
-  readonly radiusS: string;
 }
 
 export async function ladderCurrentTokens(page: Page): Promise<LadderCurrentTokens> {
-  const [raised, upSoft, downSoft, up, down, text2, radiusS] = await Promise.all([
+  const [raised, upSoft, downSoft, up, down, text2] = await Promise.all([
     tokenColor(page, "--raised"),
     tokenColor(page, "--up-soft"),
     tokenColor(page, "--down-soft"),
     tokenColor(page, "--up"),
     tokenColor(page, "--down"),
     tokenColor(page, "--text-2"),
-    page.evaluate(() => {
-      const probe = document.createElement("div");
-      probe.style.borderRadius = "var(--r-s)";
-      document.body.append(probe);
-      const radius = getComputedStyle(probe).borderTopLeftRadius;
-      probe.remove();
-      return radius;
-    }),
   ]);
-  return { raised, upSoft, downSoft, up, down, text2, radiusS };
+  return { raised, upSoft, downSoft, up, down, text2 };
 }
 
 export async function expectLadderCurrentStyle(
@@ -49,6 +40,6 @@ export async function expectLadderCurrentStyle(
   await expect(neighbor).toHaveCSS("background-color", sideBg);
   await expect(current).toHaveCSS("background-color", sideBg);
   await expect(current).toHaveCSS("font-weight", "600");
-  await expect(box).toHaveCSS("border-radius", tokens.radiusS);
+  await expect(box).toHaveCSS("border-radius", await box.evaluate((element) => getComputedStyle(element).getPropertyValue("--r-s").trim()));
   await expect(box).toHaveCSS("box-shadow", `${borderColor} 0px 0px 0px 1px inset`);
 }

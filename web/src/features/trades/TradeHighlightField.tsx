@@ -67,7 +67,7 @@ export function TradeSoundRow() {
   );
 }
 
-export function TradeHighlightField() {
+export function TradeHighlightField({ peeks = false }: { readonly peeks?: boolean }) {
   const highlight = useTradeHighlight();
   const lastCustomWon = useLastCustomHighlightWon();
   const setHighlight = useUiStore((s) => s.setTradeHighlight);
@@ -91,7 +91,7 @@ export function TradeHighlightField() {
           initialWon: lastCustomWon ?? thresholdWon,
           onCommit: (won) => setHighlight({ ...highlight, enabled: true, thresholdWon: won }),
         })}
-        onPeek={(next) => (next === null ? endSettingPeek() : peekSetting("tradeHighlight", () => chosen(next)))}
+        onPeek={peeks ? (next) => (next === null ? endSettingPeek() : peekSetting("tradeHighlight", () => chosen(next))) : undefined}
         onChange={(next) => setHighlight(chosen(next))}
       />
     </DropRow>
