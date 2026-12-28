@@ -58,13 +58,13 @@ pub(crate) async fn create_report(
     store
         .synced(move |connection| {
             Box::pin(async move {
-                match target_kind {
+                let author: (Option<String>, String) = match target_kind {
                     ReportTargetKind::Post => {
-                        let post: Option<(String, i64)> = sqlx::query_as("SELECT kind, hidden FROM community_posts WHERE id = $1")
+                        let post: Option<(String, i64, Option<String>, String)> = sqlx::query_as("SELECT kind, hidden, author_account, author_name_snapshot FROM community_posts WHERE id = $1")
                             .bind(&target_id)
                             .fetch_optional(&mut *connection)
                             .await?;
-                        let Some((kind, hidden)) = post else {
+                        let Some((kind, hidden, account, name)) = post else {
                             return Ok(Verdict::Rollback(Err(CommunityWriteError::NotFound)));
                         };
                         if kind == "notice" {
@@ -73,31 +73,34 @@ pub(crate) async fn create_report(
                         if hidden != 0 {
                             return Ok(Verdict::Rollback(Err(CommunityWriteError::NotFound)));
                         }
+                        (account, name)
                     }
                     ReportTargetKind::Comment => {
-                        let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM community_comments WHERE id = $1)")
+                        let comment: Option<(Option<String>, String)> = sqlx::query_as("SELECT author_account, author_name_snapshot FROM community_comments WHERE id = $1")
                             .bind(&target_id)
-                            .fetch_one(&mut *connection)
+                            .fetch_optional(&mut *connection)
                             .await?;
-                        if !exists {
+                        let Some(author) = comment else {
                             return Ok(Verdict::Rollback(Err(CommunityWriteError::NotFound)));
-                        }
+                        };
+                        author
                     }
                     ReportTargetKind::Chat => {
                         let Ok(chat_id) = target_id.parse::<i64>() else {
                             return Ok(Verdict::Rollback(Err(CommunityWriteError::NotFound)));
                         };
-                        let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM community_chat_messages WHERE id = $1 AND deleted_at_ms IS NULL)")
+                        let chat: Option<(Option<String>, String)> = sqlx::query_as("SELECT account_id, author_name_snapshot FROM community_chat_messages WHERE id = $1 AND deleted_at_ms IS NULL")
                             .bind(chat_id)
-                            .fetch_one(&mut *connection)
+                            .fetch_optional(&mut *connection)
                             .await?;
-                        if !exists {
+                        let Some(author) = chat else {
                             return Ok(Verdict::Rollback(Err(CommunityWriteError::NotFound)));
-                        }
+                        };
+                        author
                     }
-                }
+                };
                 let inserted = sqlx::query(
-                    "INSERT INTO community_reports (id, target_kind, target_id, reporter_account, reason, status, created_at_ms, reviewed_by, reviewed_at_ms) VALUES ($1, $2, $3, $4, $5, 'open', $6, NULL, NULL) ON CONFLICT (target_kind, target_id, reporter_account) DO NOTHING",
+                    "INSERT INTO community_reports (id, target_kind, target_id, reporter_account, reason, status, created_at_ms, reviewed_by, reviewed_at_ms, target_author_account, target_author_name) VALUES ($1, $2, $3, $4, $5, 'open', $6, NULL, NULL, $7, $8) ON CONFLICT (target_kind, target_id, reporter_account) DO NOTHING",
                 )
                 .bind(&report_id)
                 .bind(target_kind.as_str())
@@ -105,6 +108,8 @@ pub(crate) async fn create_report(
                 .bind(&reporter_key)
                 .bind(&reason)
                 .bind(now_ms)
+                .bind(&author.0)
+                .bind(&author.1)
                 .execute(&mut *connection)
                 .await?
                 .rows_affected();
@@ -362,7 +367,7 @@ pub(crate) async fn retract_broadcast(
 
 pub(crate) async fn list_ops_reports(store: &Store, now_ms: i64) -> Result<(Vec<ReportItemView>, Vec<SymbolSpikeView>), sqlx::Error> {
     let rows = sqlx::query(
-        "SELECT r.id, r.target_kind, r.target_id, r.reporter_account, r.reason, r.status, r.created_at_ms, r.reviewed_by, r.reviewed_at_ms, (SELECT COUNT(*) FROM community_reports r2 WHERE r2.target_kind = r.target_kind AND r2.target_id = r.target_id) AS target_report_count, p.title AS post_title, p.body AS post_body, p.author_account AS post_author, p.author_name_snapshot AS post_author_name, p.hidden AS post_hidden, p.auto_folded AS post_folded, p.editor_pick AS post_editor_pick, p.report_count AS post_report_count, c.body AS comment_body, c.author_account AS comment_author, c.author_name_snapshot AS comment_author_name, c.hidden AS comment_hidden, m.body AS chat_body, m.account_id AS chat_author, m.author_name_snapshot AS chat_author_name, m.hidden AS chat_hidden FROM community_reports r LEFT JOIN community_posts p ON r.target_kind = 'post' AND p.id = r.target_id LEFT JOIN community_comments c ON r.target_kind = 'comment' AND c.id = r.target_id LEFT JOIN community_chat_messages m ON r.target_kind = 'chat' AND m.id = CAST(r.target_id AS INTEGER) AND CAST(m.id AS TEXT) = r.target_id ORDER BY CASE WHEN r.status = 'open' THEN 0 ELSE 1 END, r.created_at_ms DESC LIMIT 200",
+        "SELECT r.id, r.target_kind, r.target_id, r.reporter_account, r.reason, r.status, r.created_at_ms, r.reviewed_by, r.reviewed_at_ms, r.target_author_account, r.target_author_name, (SELECT COUNT(*) FROM community_reports r2 WHERE r2.target_kind = r.target_kind AND r2.target_id = r.target_id) AS target_report_count, p.title AS post_title, p.body AS post_body, p.hidden AS post_hidden, p.auto_folded AS post_folded, p.editor_pick AS post_editor_pick, p.report_count AS post_report_count, c.body AS comment_body, c.hidden AS comment_hidden, m.body AS chat_body, m.hidden AS chat_hidden FROM community_reports r LEFT JOIN community_posts p ON r.target_kind = 'post' AND p.id = r.target_id LEFT JOIN community_comments c ON r.target_kind = 'comment' AND c.id = r.target_id LEFT JOIN community_chat_messages m ON r.target_kind = 'chat' AND m.id = CAST(r.target_id AS INTEGER) AND CAST(m.id AS TEXT) = r.target_id ORDER BY CASE WHEN r.status = 'open' THEN 0 ELSE 1 END, r.created_at_ms DESC LIMIT 200",
     )
     .fetch_all(&store.readers)
     .await?;
@@ -384,7 +389,7 @@ pub(crate) async fn list_ops_reports(store: &Store, now_ms: i64) -> Result<(Vec<
         let target_kind = ReportTargetKind::parse(&kind_text).ok_or_else(|| sqlx::Error::Decode(format!("unknown target kind {kind_text}").into()))?;
         let target_id: String = row.try_get("target_id")?;
         let computed_report_count: i64 = row.try_get("target_report_count")?;
-        let (preview, author_account, author_name, hidden, folded, editor_pick, report_count) = match target_kind {
+        let (preview, hidden, folded, editor_pick, report_count) = match target_kind {
             ReportTargetKind::Post => {
                 let title: Option<String> = row.try_get("post_title")?;
                 let body: Option<String> = row.try_get("post_body")?;
@@ -395,8 +400,6 @@ pub(crate) async fn list_ops_reports(store: &Store, now_ms: i64) -> Result<(Vec<
                 };
                 (
                     preview,
-                    row.try_get("post_author")?,
-                    row.try_get("post_author_name")?,
                     row.try_get::<Option<i64>, _>("post_hidden")?.unwrap_or(0) != 0,
                     row.try_get::<Option<i64>, _>("post_folded")?.unwrap_or(0) != 0,
                     row.try_get::<Option<i64>, _>("post_editor_pick")?.unwrap_or(0) != 0,
@@ -407,8 +410,6 @@ pub(crate) async fn list_ops_reports(store: &Store, now_ms: i64) -> Result<(Vec<
                 let body: Option<String> = row.try_get("comment_body")?;
                 (
                     body.map(|text| text.chars().take(120).collect()),
-                    row.try_get("comment_author")?,
-                    row.try_get("comment_author_name")?,
                     row.try_get::<Option<i64>, _>("comment_hidden")?.unwrap_or(0) != 0,
                     false,
                     false,
@@ -419,8 +420,6 @@ pub(crate) async fn list_ops_reports(store: &Store, now_ms: i64) -> Result<(Vec<
                 let body = target_id.parse::<i64>().ok().and_then(|chat_id| rendered_chats.get(&chat_id)).map(|(body, _)| body.as_str());
                 (
                     body.map(|text| text.chars().take(120).collect()),
-                    row.try_get("chat_author")?,
-                    row.try_get("chat_author_name")?,
                     row.try_get::<Option<i64>, _>("chat_hidden")?.unwrap_or(0) != 0,
                     false,
                     false,
@@ -439,8 +438,8 @@ pub(crate) async fn list_ops_reports(store: &Store, now_ms: i64) -> Result<(Vec<
             reviewed_by: row.try_get("reviewed_by")?,
             reviewed_at_ms: row.try_get("reviewed_at_ms")?,
             target_preview: preview,
-            target_author_account: author_account,
-            target_author_name: author_name,
+            target_author_account: row.try_get("target_author_account")?,
+            target_author_name: row.try_get("target_author_name")?,
             target_hidden: hidden,
             target_folded: folded,
             target_editor_pick: editor_pick,

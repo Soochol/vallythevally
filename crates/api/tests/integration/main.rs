@@ -10,6 +10,7 @@ mod community;
 mod community_calls;
 mod community_level;
 mod community_nickname;
+mod community_report_author_migration;
 mod community_retention;
 mod custom_indicator_migration;
 mod documents;

@@ -6,10 +6,11 @@ use contract::ticket::AccountId;
 
 const DISPLAY_NAME_DOCUMENTS: &str = "SELECT d.account_id, d.body FROM documents d JOIN accounts a ON a.id = d.account_id WHERE d.kind = 'settings' AND d.id = 'main' AND d.deleted = 0 AND a.chosen_nickname IS NULL AND NOT EXISTS (SELECT 1 FROM account_closures c WHERE c.account_id = d.account_id)";
 
-const RENAME_AUTHORED: [&str; 3] = [
+const RENAME_AUTHORED: [&str; 4] = [
     "UPDATE community_chat_messages SET author_name_snapshot = $2 WHERE account_id = $1",
     "UPDATE community_posts SET author_name_snapshot = $2 WHERE author_account = $1",
     "UPDATE community_comments SET author_name_snapshot = $2 WHERE author_account = $1",
+    "UPDATE community_reports SET target_author_name = $2 WHERE target_author_account = $1",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
