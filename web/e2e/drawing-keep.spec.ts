@@ -196,7 +196,7 @@ test("차트 칸에서 ?를 누르면 단축키 판이 처음부터 열리고 �
   await page.keyboard.press("Shift+Slash");
   const sheet = page.getByRole("dialog", { name: "단축키", exact: true });
   await expect(sheet).toHaveCount(1);
-  await expect(sheet.getByRole("region", { name: "찾기·이동", exact: true })).toBeInViewport();
+  await expect(sheet.getByRole("region", { name: "어디서나", exact: true })).toBeInViewport();
   await sheet.getByRole("button", { name: "단축키 판 닫기", exact: true }).click();
   await expect(sheet).toBeHidden();
   await expect(dock(page)).toBeVisible();

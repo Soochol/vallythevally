@@ -2,6 +2,7 @@ import { Popover } from "../../ui/Popover";
 import { Menu } from "../menu/Menu";
 import { ContextMenuHighlight, useDropMenu } from "../menu/contextMenu";
 import { PopoverFrame } from "../overlay/PopoverFrame";
+import { useSlidingPlate } from "../overlay/slidingPlate";
 import { Kbd } from "../ui/Kbd";
 import { Icon, DRAWING_ICONS, KeycapIcon, StarIcon } from "../../ui/icons";
 import { type CSSProperties, type PointerEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -111,6 +112,40 @@ export function DrawingToolbar() {
   return <DrawingRail />;
 }
 
+const activeSlot = (rail: HTMLElement): HTMLElement | null => {
+  const button = rail.querySelector<HTMLElement>("[data-active-tool][aria-pressed=true]");
+  return button?.closest<HTMLElement>(".draw-group") ?? button;
+};
+
+type RailMenu = Tool["group"] | "pinned" | "magnet";
+
+interface RailMenuSlot {
+  readonly open: boolean;
+  setOpen(open: boolean): void;
+  readonly follow: { onPointerEnter(e: PointerEvent): void; onPointerLeave(): void };
+}
+
+const FOLLOW_MS = 80;
+
+function useRailMenus(): (menu: RailMenu) => RailMenuSlot {
+  const [openMenu, setOpenMenu] = useState<RailMenu | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const cancel = () => clearTimeout(timer.current);
+  useEffect(() => cancel, []);
+  return (menu) => ({
+    open: openMenu === menu,
+    setOpen: (open) => { cancel(); setOpenMenu((now) => (open ? menu : now === menu ? null : now)); },
+    follow: {
+      onPointerEnter: (e) => {
+        cancel();
+        if (openMenu === null || openMenu === menu || e.buttons !== 0) return;
+        timer.current = setTimeout(() => setOpenMenu((now) => (now === null ? null : menu)), FOLLOW_MS);
+      },
+      onPointerLeave: cancel,
+    },
+  });
+}
+
 function DrawingRail() {
   const active = useDrawingSession((s) => s.tool);
   const mode = useDrawingSession((s) => s.mode);
@@ -120,7 +155,8 @@ function DrawingRail() {
   const prefs = useUiStore((s) => s.prefs.drawing);
   const keys = useActionKeys();
   const pinnedRun = useRef<HTMLDivElement>(null);
-  const scrollArea = useRef<HTMLDivElement>(null);
+  const { box: scrollArea, plate } = useSlidingPlate<HTMLDivElement>("y", activeSlot);
+  const railMenu = useRailMenus();
   const pinnedTools = prefs.pinnedTools.flatMap((id) => toolOf(id) ?? []);
   const shownPins = usePinnedRoom(pinnedRun, pinnedTools.length);
   const scrollMore = useScrollOverflow(scrollArea, pinnedTools.length, shownPins);
@@ -140,6 +176,7 @@ function DrawingRail() {
   const onRail = pinnedTools.slice(0, shownPins);
   return <nav data-chart-control aria-label="드로잉 도구" data-icon-tooltips="right" className="drawing-toolbar ui-island phone:hidden" style={railStyle}>
     <div ref={scrollArea} className="draw-rail-scroll" data-more={scrollMore}>
+      <span ref={plate} className="draw-rail-plate" aria-hidden="true" />
       <button className="draw-tool" data-active-tool aria-label="선택 도구" title={keyTitle("선택", keys, "select")} aria-pressed={active === null && mode === null} onClick={() => action(() => useDrawingSession.getState().setTool(cellId, null))}><Icon path={DRAWING_ICONS.pointer} /></button>
       <div className="draw-rail-break" />
       {toolGroups.map(([group, tools]) => {
@@ -148,18 +185,18 @@ function DrawingRail() {
         const t = unpinned.find((tool) => tool.tool === active) ?? unpinned.find((tool) => tool === last) ?? unpinned[0] ?? tools[0]!;
         const groupButton = (press?: GroupPress) => <button className="draw-tool" data-active-tool data-pinned-run={pinned === t.tool || undefined} title={toolTitle(t, keys, pinned === t.tool ? "연속" : undefined)} aria-label={t.label} aria-pressed={active === t.tool} onClick={() => setTool(t)} onDoubleClick={() => action(() => useDrawingSession.getState().setTool(cellId, t.tool, true))} {...press}><Icon path={t.icon} /></button>;
         return tools.length > 1
-          ? <ToolGroup key={group} label={`${GROUP_LABEL[group]} 도구`} tools={tools} keys={keys} onChoose={setTool}>{groupButton}</ToolGroup>
+          ? <ToolGroup key={group} menu={railMenu(group)} label={`${GROUP_LABEL[group]} 도구`} active={active} tools={tools} keys={keys} onChoose={setTool}>{groupButton}</ToolGroup>
           : <div className="draw-group" key={group}>{groupButton()}</div>;
       })}
       <div ref={pinnedRun} className="draw-pinned">
         {pinnedTools.length > 0 && pinnedTools.slice(0, shownPins - 1).map((tool) => pinnedButton(tool))}
         {pinnedTools.length > 0 && (folded.length > 0
-          ? <ToolGroup label="고정 도구" tools={folded} keys={keys} onChoose={setTool} pinnable={false}>{(press) => pinnedButton(pinnedTools[shownPins - 1]!, press)}</ToolGroup>
+          ? <ToolGroup menu={railMenu("pinned")} label="고정 도구" active={active} tools={folded} keys={keys} onChoose={setTool} pinnable={false}>{(press) => pinnedButton(pinnedTools[shownPins - 1]!, press)}</ToolGroup>
           : pinnedButton(pinnedTools[shownPins - 1]!))}
       </div>
       <div className="draw-rail-break" />
       {railModes.map((m) => <button key={m.id} className="draw-tool" data-active-tool aria-label={m.label} title={keyTitle(m.label, keys, `mode:${m.id}`)} aria-pressed={mode === m.id} onClick={() => { if (passVisitorGate("drawing")) action(() => useDrawingSession.setState({ tool: null, mode: mode === m.id ? null : m.id })); }}><Icon path={m.icon} /></button>)}
-      <MagnetButton action={action} keys={keys} />
+      <MagnetButton menu={railMenu("magnet")} action={action} keys={keys} />
       <button className="draw-tool" aria-label="연속 그리기" title={keyTitle("연속 그리기", keys, "keepDrawing")} aria-pressed={prefs.keepDrawing} onClick={() => action(() => setPrefs({ keepDrawing: !prefs.keepDrawing }))}><Icon path={DRAWING_ICONS.keepDrawing} /></button>
       <button type="button" className="draw-tool" aria-label="드로잉 목록" title={prefs.lockAll || prefs.hideAll ? `드로잉 목록 · 모두 ${prefs.hideAll ? "숨김" : "잠금"}` : "드로잉 목록"} aria-pressed={treeOpen} data-notice={prefs.lockAll || prefs.hideAll || undefined} onClick={() => action(() => useDrawingSession.getState().patchCell(cellId, { objectTreeOpen: !treeOpen, hoveredId: null }))}><Icon path={DRAWING_ICONS.list} /></button>
     </div>
@@ -170,8 +207,6 @@ function DrawingRail() {
 }
 
 const LONG_PRESS_MS = 300;
-
-const TOOL_COLUMNS = 3;
 
 const pointerClick = (e: React.MouseEvent) => e.detail > 0;
 
@@ -187,8 +222,7 @@ interface GroupPress {
   onClickCapture(e: React.MouseEvent): void;
 }
 
-function ToolGroup({ label, tools, keys, onChoose, pinnable = true, children }: { label: string; tools: readonly Tool[]; keys: ActionKeys; onChoose(tool: Tool): void; pinnable?: boolean; children(press: GroupPress): ReactNode }) {
-  const [open, setOpen] = useState(false);
+function ToolGroup({ menu: { open, setOpen, follow }, label, active, tools, keys, onChoose, pinnable = true, children }: { menu: RailMenuSlot; label: string; active: Tool["tool"] | null; tools: readonly Tool[]; keys: ActionKeys; onChoose(tool: Tool): void; pinnable?: boolean; children(press: GroupPress): ReactNode }) {
   const wrapper = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const pinned = useUiStore((s) => s.prefs.drawing.pinnedTools);
@@ -203,42 +237,40 @@ function ToolGroup({ label, tools, keys, onChoose, pinnable = true, children }: 
     const rail = wrapper.current?.closest("nav")?.getBoundingClientRect();
     return own && rail ? { left: rail.left, right: rail.right, top: own.top, bottom: own.bottom } : own;
   };
+  const pressesAnotherRailButton = (target: Node) => {
+    const button = target instanceof Element ? target.closest("button") : null;
+    if (!button || !wrapper.current?.closest("nav")?.contains(button)) return false;
+    return !wrapper.current.contains(button) || button.getAttribute("aria-pressed") === "false";
+  };
   const press: GroupPress = {
     "aria-haspopup": "menu", "aria-expanded": open,
     onContextMenu: (e) => { e.preventDefault(); clear(); held.current = false; setOpen(true); },
     onPointerDown: (e) => { if (e.button !== 0) return; held.current = false; clear(); timer.current = setTimeout(() => { held.current = true; setOpen(true); }, LONG_PRESS_MS); },
     onPointerUp: clear, onPointerCancel: clear, onPointerLeave: clear,
     onKeyDown: (e) => { if (e.key === "ArrowRight" && !e.nativeEvent.isComposing) { e.preventDefault(); setOpen(true); } },
-    onClickCapture: (e) => { const swallow = held.current && pointerClick(e); held.current = false; if (swallow) { e.preventDefault(); e.stopPropagation(); } },
+    onClickCapture: (e) => { const swallow = held.current && pointerClick(e); held.current = false; const reopen = e.detail === 1 && e.currentTarget.getAttribute("aria-pressed") === "true"; if (!swallow && !reopen) return; e.preventDefault(); e.stopPropagation(); if (!swallow) setOpen(true); },
   };
-  return <div className="draw-group" data-tools="" data-open={open || undefined} ref={wrapper}>{children(press)}<div className="draw-group-toggle"><button ref={trigger} type="button" aria-label={`${label} 펼치기`} title={label} aria-haspopup="menu" aria-expanded={open} className="draw-group-dot" onClick={() => setOpen(!open)}><svg viewBox="0 0 8 8" width="7" height="7" aria-hidden="true"><path d="M2 1.5 L6.5 4 L2 6.5 Z" fill="currentColor" /></svg></button>
-    {open && <Popover data-chart-control data-context-menu={drop ? "" : undefined} anchor={trigger} anchorRect={besideRail} follow placement="right" role="menu" aria-label={label} className="draw-tool-menu" onClose={() => setOpen(false)} onKeyDown={(e) => {
+  return <div className="draw-group" data-tools="" data-open={open || undefined} ref={wrapper} {...follow}>{children(press)}<div className="draw-group-toggle"><button ref={trigger} type="button" aria-label={`${label} 펼치기`} title={label} aria-haspopup="menu" aria-expanded={open} className="draw-group-dot" onClick={() => setOpen(!open)} />
+    {open && <Popover data-chart-control data-context-menu={drop ? "" : undefined} anchor={trigger} anchorRect={besideRail} releasesClick={pressesAnotherRailButton} follow placement="right" role="menu" aria-label={label} className="draw-tool-menu" onClose={() => setOpen(false)} onKeyDown={(e) => {
       e.stopPropagation();
       if (e.nativeEvent.isComposing) return;
       if (e.key === "Tab") { setOpen(false); return; }
       const letters = e.key.length === 1 && !e.ctrlKey && !e.metaKey && e.key !== " ";
       if (!["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key) && !letters) return;
       e.preventDefault();
-      const buttons = [...e.currentTarget.querySelectorAll<HTMLButtonElement>("[role^=menuitem]")];
+      const rows = [...e.currentTarget.querySelectorAll<HTMLElement>(".draw-tool-choice")];
+      const index = rows.findIndex((row) => row.contains(document.activeElement));
       if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-        buttons[menuIndex(buttons.map(() => ""), buttons.findIndex((b) => b === document.activeElement), e.key === "ArrowRight" ? "ArrowDown" : "ArrowUp")]?.focus();
-        return;
-      }
-      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-        const choices = [...e.currentTarget.querySelectorAll<HTMLElement>(".draw-tool-choice")];
-        const current = choices.findIndex((choice) => choice.contains(document.activeElement));
-        const next = current < 0 ? 0 : current + (e.key === "ArrowDown" ? TOOL_COLUMNS : -TOOL_COLUMNS);
-        choices[next]?.querySelector<HTMLButtonElement>("[role=menuitem]")?.focus();
+        rows[index]?.querySelector<HTMLButtonElement>(e.key === "ArrowRight" ? "[role=menuitemcheckbox]" : "[role=menuitem]")?.focus();
         return;
       }
       if (letters) { const now = Date.now(); typed.current = { text: now - typed.current.at < 600 ? typed.current.text + e.key : e.key, at: now }; }
-      const index = buttons.findIndex((b) => b === document.activeElement);
-      buttons[menuIndex(buttons.map((b) => b.getAttribute("aria-label") ?? b.textContent ?? ""), index, e.key, letters ? typed.current.text : "")]?.focus();
+      rows[menuIndex(tools.map((tool) => tool.label), index, e.key, letters ? typed.current.text : "")]?.querySelector<HTMLButtonElement>("[role=menuitem]")?.focus();
     }}>
-      <PopoverFrame head={{ title: label }}>
+      <PopoverFrame>
         {drop && <ContextMenuHighlight />}
-        <div className="draw-tool-grid" role="none">{tools.map((tool) => <div className="draw-tool-choice" key={tool.tool}>
-          <button type="button" role="menuitem" onClick={() => { onChoose(tool); setOpen(false); }}><Icon path={tool.icon} size={28} strokeWidth={1.4} /><span>{tool.label}</span>{shortcutOf(keys, toolActionId(tool.tool)) && <Kbd aria-hidden="true">{shortcutOf(keys, toolActionId(tool.tool))}</Kbd>}</button>
+        <div className="draw-tool-list" role="none">{tools.map((tool) => <div className="draw-tool-choice" data-row-rest={tool.tool === active || undefined} key={tool.tool}>
+          <button type="button" role="menuitem" onClick={() => { onChoose(tool); setOpen(false); }}><Icon path={tool.icon} size={18} /><span>{tool.label}</span>{shortcutOf(keys, toolActionId(tool.tool)) && <Kbd aria-hidden="true">{shortcutOf(keys, toolActionId(tool.tool))}</Kbd>}</button>
           {pinnable && <button type="button" role="menuitemcheckbox" aria-label={`${tool.label} 막대에 고정`} aria-checked={pinned.includes(tool.tool)} title="막대에 고정" onClick={() => {
             const next = pinned.includes(tool.tool) ? pinned.filter((id) => id !== tool.tool) : [...pinned, tool.tool];
             useUiStore.getState().setDrawingPrefs({ pinnedTools: next });
@@ -256,15 +288,14 @@ export function nextMagnet({ magnet, magnetStrength }: Pick<DrawingPrefs, "magne
   return magnetStrength === "weak" ? { magnet: true, magnetStrength: "strong" } : { magnet: false, magnetStrength: "weak" };
 }
 
-function MagnetButton({ action, keys }: { action(f: () => void): void; keys: ActionKeys }) {
+function MagnetButton({ menu: { open, setOpen, follow }, action, keys }: { menu: RailMenuSlot; action(f: () => void): void; keys: ActionKeys }) {
   const prefs = useUiStore((s) => s.prefs.drawing);
-  const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const held = useRef(false);
   const clear = () => { if (timer.current) clearTimeout(timer.current); timer.current = null; };
   useEffect(() => clear, []);
-  return <div className="draw-group" data-open={open || undefined} ref={root}>
+  return <div className="draw-group" data-tools="" data-open={open || undefined} ref={root} {...follow}>
     <button className="draw-tool" data-strength={prefs.magnet ? prefs.magnetStrength : undefined} aria-label="자석" title={`${keyTitle(`자석 ${prefs.magnet ? MAGNET_LABEL[prefs.magnetStrength] : "끔"}`, keys, "magnet")}, ${keyTitle("세기 바꾸기", keys, "magnetStrength")}`} aria-pressed={prefs.magnet} aria-haspopup="menu" aria-expanded={open}
       onContextMenu={(e) => { e.preventDefault(); held.current = true; setOpen(true); }}
       onPointerDown={(e) => { if (e.button !== 0) return; held.current = false; timer.current = setTimeout(() => { held.current = true; setOpen(true); }, 500); }}
@@ -273,11 +304,9 @@ function MagnetButton({ action, keys }: { action(f: () => void): void; keys: Act
       <Icon path={DRAWING_ICONS.magnet} />
     </button>
     <div className="draw-group-toggle">
-      <button type="button" className="draw-group-dot" aria-label="자석 세기 펼치기" title="자석 세기 선택" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <svg viewBox="0 0 8 8" width="7" height="7" aria-hidden="true"><path d="M2 1.5 L6.5 4 L2 6.5 Z" fill="currentColor" /></svg>
-      </button>
+      <button type="button" className="draw-group-dot" aria-label="자석 세기 펼치기" title="자석 세기 선택" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} />
     </div>
-    {open && <Menu label="자석 세기" contextHead={{ title: "자석 세기" }} root={root} placement="right" onClose={() => setOpen(false)} items={[
+    {open && <Menu label="자석 세기" contextHead={null} root={root} placement="right" onClose={() => setOpen(false)} items={[
       { kind: "radio", label: "약", glyph: "magnetWeak", shortcut: "16px", checked: prefs.magnet && prefs.magnetStrength === "weak", onSelect: () => useUiStore.getState().setDrawingPrefs({ magnet: true, magnetStrength: "weak" }) },
       { kind: "radio", label: "강", glyph: "magnetStrong", shortcut: "항상", checked: prefs.magnet && prefs.magnetStrength === "strong", onSelect: () => useUiStore.getState().setDrawingPrefs({ magnet: true, magnetStrength: "strong" }) },
       { kind: "separator" },

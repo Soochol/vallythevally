@@ -6,6 +6,7 @@ import type { Period } from "../../api/generated/Period";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { JumpOutcome } from "../../chart/barJump";
 import { SAVED_CHART_BASE_SETTINGS } from "../../chart/settings";
+import type { JumpBadgeState } from "../../chart/jumpBadge";
 import { windowId } from "../../layout/kinds";
 import { useJumpBadgeStore } from "../../stores/jumpBadge";
 import { useLayoutStore } from "../../stores/layout";
@@ -26,6 +27,15 @@ vi.mock("../grid/controllers", () => ({
 }));
 
 const CELL = windowId("cell-0");
+
+const PAST_BADGE: JumpBadgeState = {
+  date: "2026-11-05",
+  viewingDate: "2026-11-05",
+  receiving: false,
+  returningToLive: false,
+  unadjustedDays: [],
+  compareHidden: false,
+};
 
 function seedLayoutPeriod(period: Period) {
   useLayoutStore.setState((state) => ({
@@ -105,7 +115,8 @@ describe("ChartJumpChip", () => {
 
     expect(within(group!).getByRole("button", { name: "전 거래일" })).toBeTruthy();
     const dateBtn = within(group!).getByRole("button", { name: "과거 보기 2026-11-05 · 날짜 선택" });
-    expect(dateBtn.querySelector(".chart-jump-rewind-icon")).not.toBeNull();
+    expect(dateBtn.querySelector(".chart-jump-rewind-icon")).toBeNull();
+    expect(group?.querySelector(".chart-jump-past")?.hasAttribute("data-shown")).toBe(true);
     expect(dateBtn.querySelector(".chart-jump-date-full")?.textContent).toBe("2026-11-05");
     expect(dateBtn.querySelector(".chart-jump-date-short")?.textContent).toBe("26.11.05");
     expect(dateBtn.querySelector(".chart-jump-date-dow")?.textContent).toBe("목");
@@ -305,25 +316,40 @@ describe("ChartJumpChip", () => {
     expect(phone.container.querySelector("[data-jump-cal-trigger]")).toBeNull();
   });
 
-  test("returningToLive가 true면 data-returning을 붙이고 실시간 버튼 아이콘을 복귀 아이콘으로 바꾼다", () => {
-    useJumpBadgeStore.getState().setJumpBadge(CELL, {
-      date: "2026-11-05",
-      viewingDate: "2026-11-05",
-      receiving: false,
-      returningToLive: true,
-      unadjustedDays: [],
-      compareHidden: false,
-    });
-    const { container } = render(
-      <>
-        <ChartJumpChip cellId={CELL} />
-        <TooltipHost />
-      </>,
-    );
-    const group = container.querySelector<HTMLElement>(`[data-jump-chip="${CELL}"]`);
-    expect(group?.hasAttribute("data-returning")).toBe(true);
-    expect(group?.querySelector(".chart-jump-rewind-icon")).not.toBeNull();
-    expect(group?.querySelector(".chart-jump-pill-live .chart-jump-sync-icon")).not.toBeNull();
+  test("실시간으로 돌아가는 동안 데스크톱은 고른 면을 실시간 쪽에 두고 휴대폰은 복귀 아이콘을 보인다", () => {
+    registerController();
+    useJumpBadgeStore.getState().setJumpBadge(CELL, { ...PAST_BADGE, returningToLive: true });
+    const desktop = render(<ChartJumpChip cellId={CELL} />);
+    const chip = desktop.container.querySelector<HTMLElement>(`[data-jump-chip="${CELL}"]`);
+    expect(chip?.hasAttribute("data-returning")).toBe(true);
+    expect(chip?.querySelector("[data-shown]")?.hasAttribute("data-jump-live")).toBe(true);
+    expect(chip?.querySelector(".chart-jump-sync-icon")).toBeNull();
+    desktop.unmount();
+
+    const phone = render(<ChartJumpChip cellId={CELL} variant="phone" />);
+    expect(phone.container.querySelector(".chart-jump-rewind-icon")).not.toBeNull();
+    expect(phone.container.querySelector(".chart-jump-pill-live .chart-jump-sync-icon")).not.toBeNull();
+    expect(phone.container.querySelector(".chart-jump-plate")).toBeNull();
+  });
+
+  test("실시간으로 돌아오면 칩은 바로 조작에서 빠지고 면이 옮겨 간 뒤 사라지며 휴대폰은 바로 사라진다", () => {
+    registerController();
+    useJumpBadgeStore.getState().setJumpBadge(CELL, PAST_BADGE);
+    const desktop = render(<ChartJumpChip cellId={CELL} />);
+    act(() => { useJumpBadgeStore.getState().setJumpBadge(CELL, null); });
+    expect(desktop.container.querySelector("[data-jump-chip]")).toBeNull();
+    const leaving = desktop.container.querySelector<HTMLElement>("[data-leaving]");
+    expect(leaving?.getAttribute("aria-hidden")).toBe("true");
+    expect(leaving?.hasAttribute("inert")).toBe(true);
+    expect(leaving?.querySelector("[data-shown]")?.hasAttribute("data-jump-live")).toBe(true);
+    act(() => { vi.advanceTimersByTime(340); });
+    expect(desktop.container.querySelector(".chart-jump-chip")).toBeNull();
+    desktop.unmount();
+
+    useJumpBadgeStore.getState().setJumpBadge(CELL, PAST_BADGE);
+    const phone = render(<ChartJumpChip cellId={CELL} variant="phone" />);
+    act(() => { useJumpBadgeStore.getState().setJumpBadge(CELL, null); });
+    expect(phone.container.querySelector(".chart-jump-chip")).toBeNull();
   });
 
   test("returningToLive가 true면 전 거래일·날짜·다음 거래일 클릭을 무시한다", () => {
