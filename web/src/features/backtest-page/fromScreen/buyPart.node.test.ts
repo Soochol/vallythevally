@@ -176,3 +176,68 @@ test.each([
 ])("파는 때가 %s이면 가져올 때 넣은 그대로인지 %s", (exits, expected) => {
   expect(sellsOnlyAfter(IMPORTED.replace("time_stop(20)", exits), 20)).toBe(expected);
 });
+
+const CONVERTED = `strategy("대조", period="1D")
+
+universe(markets="kosdaq", exclude="etf")
+
+c1 = bars_since(high == highest(high, 20)) < 3
+c2 = defined(rsi(close, 14)) and rsi(close, 14) <= 45
+c3 = bars_since(cross_up(sma(close, 5), sma(close, 20))) < 5
+c4 = defined(market_cap) and market_cap >= 100000000000
+c5_day = program_net if defined(program_net) else 0
+c5_sum = sum(c5_day, 5) if defined(sum(c5_day, 5)) else cum(c5_day)
+c5 = bars_since(defined(program_net) or defined(whale_net) or defined(vi_count)) < 5 and c5_sum >= 100000000
+c6_day = whale_net if defined(whale_net) else 0
+c6_sum = sum(c6_day, 3) if defined(sum(c6_day, 3)) else cum(c6_day)
+c6 = bars_since(defined(program_net) or defined(whale_net) or defined(vi_count)) < 3 and c6_sum >= -50000000 and c6_sum <= 500000000
+c7_day = vi_count if defined(vi_count) else 0
+c7_sum = sum(c7_day, 5) if defined(sum(c7_day, 5)) else cum(c7_day)
+c7 = bars_since(defined(program_net) or defined(whale_net) or defined(vi_count)) < 5 and c7_sum >= 1
+c8_n = param(20, 5, 60, label="n")
+def c8_폭(k):
+    return highest(high, k) - lowest(low, k)
+if close > open:
+    c8_점수 = 1
+else:
+    c8_점수 = 0
+for c8_i in range(2):
+    c8_점수 += 1 if close > sma(close, c8_n + c8_i) else 0
+c8_넓음 = c8_폭(5) * 3 > c8_폭(c8_n)
+c8_강함 = c8_점수 > 1 and c8_넓음
+c8 = c8_강함
+c9_run = 0
+for c9_bar in bars:
+    if close > open:
+        c9_run += 1
+    else:
+        c9_run = 0
+c9_0pick = c9_run >= 2
+c9 = bars_since(c9_0pick) < 3
+
+buy(when=c1 and (c2 or c3) and c4 and (c5 or c6 or c7) and c8 and c9)
+time_stop(20)
+`;
+
+test("변환기가 만든 코드의 도움 줄과 묶음까지 살 때로 옮기고 되돌린다", () => {
+  const mine = `strategy("내 전략", period="1D")
+
+c1 = close > sma(close, 20)
+c8_점수 = close - open
+
+buy(when=c1, max_positions=3)
+sell(when=c8_점수 < 0)
+stop_loss(5)
+`;
+  compiles(CONVERTED);
+  compiles(mine);
+  const moved = swapped(mine, CONVERTED);
+  expect(sameBuyPart(moved, CONVERTED)).toBe(true);
+  expect(moved).toContain("c8_점수 = close - open");
+  expect(moved).toContain("sell(when=c8_점수 < 0)\nstop_loss(5)");
+  expect(moved).toContain("max_positions=3)");
+  expect(sameBuyPart(moved.replace("c9_run += 1", "c9_run += 2"), CONVERTED)).toBe(false);
+  const back = swapped(moved, mine);
+  expect(sameBuyPart(back, mine)).toBe(true);
+  expect(back).not.toMatch(/c5_|c6_|c7_|c8_폭|c8_n|c9_|for |def |universe/);
+});
