@@ -441,7 +441,7 @@ function JournalContent({ isAnalytics, publicMode, desktop }: ContentProps) {
 
   return (
     <PageFrame title="매매 복기" titleAside={<JournalTabs analytics={isAnalytics} />} fullWidth>
-      <div className="jrn-root" data-testid="journal-page">
+      <div className="jrn-root" data-private="" data-testid="journal-page">
         {pastCut !== null && <PastUnavailableNotice before={pastCut.before} />}
         {todayOnly ? (
           <TodayOnlyNotice onToday={() => setPeriod({ type: "day", anchor: today })} />

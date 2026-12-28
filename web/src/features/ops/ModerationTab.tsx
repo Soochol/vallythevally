@@ -233,6 +233,7 @@ export function ModerationTab() {
           </div>
         </div>
         <p className="ops-body">{report.targetPreview ?? "(내용 없음)"}</p>
+        {report.targetImageUrl && <img className="ops-image" src={report.targetImageUrl} alt="신고된 그림" />}
         {!canModeratePost && resolveButton && <div className="ops-actions">{resolveButton}</div>}
         {canModeratePost && (
           <div className="ops-actions">

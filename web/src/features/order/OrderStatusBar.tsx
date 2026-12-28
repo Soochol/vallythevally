@@ -33,7 +33,7 @@ export function OrderStatusBar({ status: reported, queued, blocked, engineChecks
   return (
     <MarketStatusSlot testId="order-status-slot">
       {shown ? (
-        <MarketStatusLine testId="order-status" tone={tone} text={text}>
+        <MarketStatusLine testId="order-status" tone={tone} text={text} isPrivate>
           {queued > 0 && <span className="od-queue" data-testid="order-queue">줄 서는 중 · {queued}건</span>}
           {status?.action && <button type="button" className="mw-status-button" data-testid="order-status-action" onClick={status.action.run}>{status.action.label}</button>}
           {status?.undoOrderNo && <button type="button" className="mw-status-button" onClick={() => onUndo(status.undoOrderNo!)}>되돌리기</button>}

@@ -6,6 +6,7 @@ import {
   type ChatMention,
   type ChatMessageItem,
   type ChatReplyItem,
+  type ImageItem,
   type InboxNotificationItem,
   type SanctionDuration,
 } from "../../api/community";
@@ -182,6 +183,21 @@ function parseChatMentions(raw: unknown): readonly ChatMention[] | null {
   return mentions;
 }
 
+function parseImageItem(raw: unknown): ImageItem | null | undefined {
+  if (raw === undefined || raw === null) return null;
+  if (
+    !isRecord(raw) ||
+    typeof raw.id !== "string" ||
+    typeof raw.mime !== "string" ||
+    typeof raw.width !== "number" ||
+    typeof raw.height !== "number" ||
+    typeof raw.url !== "string"
+  ) {
+    return undefined;
+  }
+  return { id: raw.id, mime: raw.mime, width: raw.width, height: raw.height, url: raw.url };
+}
+
 function parseEventId(raw: unknown): number | null {
   if (typeof raw === "number" && Number.isInteger(raw) && raw > 0) return raw;
   if (typeof raw === "string") {
@@ -212,7 +228,8 @@ function parseChatMessageItem(raw: unknown): ChatMessageItem | null {
   const voted = raw.voted === undefined ? false : typeof raw.voted === "boolean" ? raw.voted : null;
   const replyTo = parseChatReplyItem(raw.replyTo);
   const mentions = parseChatMentions(raw.mentions);
-  if (voteCount === null || voted === null || replyTo === undefined || mentions === null) return null;
+  const image = parseImageItem(raw.image);
+  if (voteCount === null || voted === null || replyTo === undefined || mentions === null || image === undefined) return null;
   const authorSanction = parseChatAuthorSanctionItem(raw.authorSanction);
   const authorLevel = parseOptionalNullableNumber(raw.authorLevel);
   const authorAttendanceDays = parseOptionalNullableNumber(raw.authorAttendanceDays);
@@ -226,6 +243,7 @@ function parseChatMessageItem(raw: unknown): ChatMessageItem | null {
     ...(authorAttendanceDays.value !== undefined ? { authorAttendanceDays: authorAttendanceDays.value } : {}),
     isMine: raw.isMine,
     body: raw.body,
+    ...(image !== null ? { image } : {}),
     hidden: raw.hidden,
     createdAtMs: raw.createdAtMs,
     voteCount,

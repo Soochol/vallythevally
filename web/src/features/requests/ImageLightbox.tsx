@@ -2,6 +2,7 @@ import { useEffect, useId, useRef } from "react";
 import type { RequestImageItem } from "../../api/requests";
 import { DialogFrame } from "../../ui/DialogParts";
 import { CloseIcon } from "../../ui/icons";
+import "./image-lightbox.css";
 
 export interface ImageLightboxProps {
   readonly image: RequestImageItem | null;

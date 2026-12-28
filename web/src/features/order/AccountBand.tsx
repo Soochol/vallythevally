@@ -229,7 +229,7 @@ export const AccountBand = memo(function AccountBand({
           <span className="od-tab-short">{shortLabel}</span>
           <span className="od-tab-mini">{miniLabel}</span>
           {" "}
-          <b>{counts[kind]}</b>
+          <b data-private="">{counts[kind]}</b>
         </TextButton>
       ))}
     </div>

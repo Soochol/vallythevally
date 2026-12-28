@@ -53,6 +53,7 @@ import { useCallJump } from "./useCallJump";
 import { useCallsOutOfView } from "./useCallsOutOfView";
 import { useChatSymbolQuotes } from "./useChatSymbolQuotes";
 import "./chat.css";
+import "./chat-drop.css";
 import "./community.css";
 
 const TOAST_DURATION_MS = 5000;
@@ -581,6 +582,7 @@ export function ChatTab({
 
             <ChatComposer
               ref={composerRef}
+              surface={surface}
               signedIn={signedIn}
               speakers={speakers}
               replyTarget={replyTarget}

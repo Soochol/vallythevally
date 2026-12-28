@@ -3,6 +3,7 @@ import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import type { Page } from "@playwright/test";
 import { COMMUNITY_DISCLAIMER } from "../src/api/community";
+import { settled } from "./chat-capture";
 import { serveBacktest } from "./fixtures/backtest-data";
 import { CommunityFixture, makeSampleBroadcast, makeSamplePost } from "./fixtures/community";
 import { expectMarketWithoutOps, SAMPLE_COLLECTOR_COVERAGE, SAMPLE_COLLECTOR_DISK, SAMPLE_COLLECTOR_STATUS_PAGE, SAMPLE_OPS_STATUS, sampleOpsTraffic, SAMPLE_SERVICE_SETTINGS } from "./fixtures/operator/opsData";
@@ -572,6 +573,7 @@ test("떠 있는 채팅 창: 토글, 헤더 드래그 이동, 모서리 크기 �
 
   await chatButton.click();
   await expect(chatWindow).toBeVisible();
+  await settled(chatWindow);
   const initialBox = (await chatWindow.boundingBox())!;
 
   const head = page.getByTestId("chat-window-head");
@@ -608,6 +610,7 @@ test("떠 있는 채팅 창: 토글, 헤더 드래그 이동, 모서리 크기 �
 
   await page.reload();
   await expect(chatWindow).toBeVisible();
+  await settled(chatWindow);
   const reloadedBox = (await chatWindow.boundingBox())!;
   expect(Math.abs(reloadedBox.x - resizedBox.x)).toBeLessThanOrEqual(2);
   expect(Math.abs(reloadedBox.y - resizedBox.y)).toBeLessThanOrEqual(2);
@@ -739,6 +742,7 @@ test("떠 있는 채팅 창은 옆 막대와 위 막대 위로 끌어 놓을 수
     await expect(rail).toBeVisible();
     if (viewport.width === 1440) await rail.getByRole("button", { name: /^채팅/ }).click();
     await expect(chatWindow).toBeVisible();
+    await settled(chatWindow);
 
     await dragTo(viewport.width + 400, -200);
     const placed = (await chatWindow.boundingBox())!;

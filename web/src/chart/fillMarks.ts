@@ -206,6 +206,15 @@ class MarkPrimitive implements ISeriesPrimitive<Time> {
   }
 }
 
+const NO_PLACED: readonly Placed[] = [];
+const drawnFillMarks = new Set<FillMarks>();
+let fillMarksConcealed = false;
+
+export function concealFillMarks(concealed: boolean): void {
+  fillMarksConcealed = concealed;
+  for (const marks of drawnFillMarks) marks.redraw();
+}
+
 export class FillMarks implements ChartExtension {
   private readonly primitive: MarkPrimitive;
   private readonly stopSource: () => void;
@@ -223,6 +232,11 @@ export class FillMarks implements ChartExtension {
     });
     this.attachSeries();
     this.sync();
+    drawnFillMarks.add(this);
+  }
+
+  redraw(): void {
+    this.primitive.redraw();
   }
 
   reattach(): void {
@@ -232,6 +246,7 @@ export class FillMarks implements ChartExtension {
   }
 
   dispose(): void {
+    drawnFillMarks.delete(this);
     this.stopSource();
     this.stopTheme();
     this.series?.detachPrimitive(this.primitive);
@@ -285,6 +300,7 @@ export class FillMarks implements ChartExtension {
   private place(): readonly Placed[] {
     const series = this.series;
     if (series === null) return [];
+    if (fillMarksConcealed) return NO_PLACED;
     const marks = this.marks();
     if (marks.length === 0) return [];
     const bars = this.host.bars();

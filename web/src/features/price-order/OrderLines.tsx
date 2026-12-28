@@ -188,7 +188,7 @@ export function OrderLines({ ctl, root, symbol, kind, axisWidth, previewTop, pre
   }, [covered, symbol]);
 
   return (
-    <div ref={root} className="cpo-lines phone:hidden" data-chart-control data-inert={drawing ? "" : undefined} style={{ height: place.paneHeight }}>
+    <div ref={root} className="cpo-lines phone:hidden" data-private="omit" data-chart-control data-inert={drawing ? "" : undefined} style={{ height: place.paneHeight }}>
       {ghostTop !== null && <i className="cpo-ghost" style={{ top: ghostTop, right: axisWidth }} />}
       {preview !== null && shownTop !== null && (
         <div className="cpo-line" data-testid="chart-order-preview" data-price={preview} data-dragging={drag?.target.kind === "preview" ? "" : undefined} style={{ top: shownTop, right: axisWidth }} onPointerDown={(event) => start({ kind: "preview" }, preview, event)} {...pointer}>

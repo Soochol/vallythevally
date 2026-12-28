@@ -17,6 +17,9 @@ pub const SYMBOL_NOTE_MAX_IMAGES: usize = 1;
 pub const COMMENT_BODY_MAX_CHARS: usize = 1_000;
 
 pub const CHAT_BODY_MAX_CHARS: usize = 300;
+pub const CHAT_IMAGE_MAX_BYTES: i64 = 2 * 1024 * 1024;
+pub const CHAT_IMAGES_PER_DAY: i64 = 30;
+pub const CHAT_IMAGE_EXCERPT: &str = "그림";
 pub const CHAT_REPLY_EXCERPT_MAX_CHARS: usize = 80;
 pub const CHAT_COOLDOWN_MS: i64 = 3_000;
 pub const CHAT_RETENTION_MS: i64 = 30 * 86_400_000;
@@ -244,9 +247,12 @@ pub fn validate_comment_body(raw: &str) -> Result<String, &'static str> {
     Ok(trimmed.to_owned())
 }
 
-pub fn validate_chat_body(raw: &str) -> Result<String, &'static str> {
+pub fn validate_chat_body(raw: &str, has_image: bool) -> Result<String, &'static str> {
     let trimmed = raw.trim();
     let count = trimmed.chars().count();
+    if has_image && count == 0 {
+        return Ok(String::new());
+    }
     if !(1..=CHAT_BODY_MAX_CHARS).contains(&count) {
         return Err("채팅은 1자 이상 300자 이하여야 합니다");
     }

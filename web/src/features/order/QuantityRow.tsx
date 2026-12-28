@@ -232,6 +232,7 @@ export const QuantityRow = memo(function QuantityRow({ input, mode, buyRatio, am
         <input
           ref={field}
           className="od-qty-input"
+          data-private=""
           data-ratio-active={display.kind === "buyRatio" ? "" : undefined}
           data-ratio-source={display.kind === "buyRatio" ? display.source : undefined}
           data-ratio-zero={display.kind === "buyRatio" && display.quantity === 0 ? "" : undefined}

@@ -5,6 +5,7 @@ import { MoreIcon, ReplyIcon, ThumbsUpIcon } from "../../ui/icons";
 import { useSendSymbol } from "../pages/sendSymbol";
 import { ExpectedMark } from "../phone-ui/PhoneStockRow";
 import { ChatAvatar } from "./ChatAvatar";
+import { ChatImage } from "./ChatImage";
 import { focusMessageTools, useChatSelfDeleteOpen } from "./chatDeleteWindow";
 import {
   type ChatGroupItem,
@@ -209,12 +210,18 @@ export function ChatMessageGroup({
         <div className="ch-line">
           <div
             className="ch-b"
+            data-picture={msg.image ? "" : undefined}
             onClick={(event) => {
               event.stopPropagation();
               onToggleTools(msg.id);
             }}
           >
-            <ChatBody message={msg} symbolQuotes={symbolQuotes} onOpenMention={onOpenMention} />
+            {msg.image && <ChatImage image={msg.image} authorName={group.authorName} />}
+            {msg.body !== "" && (
+              <span className="ch-b-text">
+                <ChatBody message={msg} symbolQuotes={symbolQuotes} onOpenMention={onOpenMention} />
+              </span>
+            )}
           </div>
 
           {isOwn && isLast && (

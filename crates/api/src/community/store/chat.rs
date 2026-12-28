@@ -1,7 +1,7 @@
 use super::super::live::LiveRecord;
 use super::super::mention::render_mentions;
-use super::super::model::{ChatAuthorSanctionView, ChatMentionView, ChatMessageView, ChatReplyView};
-use super::super::policy::{CHAT_COOLDOWN_MS, CHAT_REPLY_EXCERPT_MAX_CHARS, CHAT_RETENTION_MS, CHAT_SELF_DELETE_WINDOW_MS};
+use super::super::model::{ChatAuthorSanctionView, ChatMentionView, ChatMessageView, ChatReplyView, PostImageView};
+use super::super::policy::{CHAT_COOLDOWN_MS, CHAT_IMAGE_EXCERPT, CHAT_IMAGE_MAX_BYTES, CHAT_IMAGES_PER_DAY, CHAT_REPLY_EXCERPT_MAX_CHARS, CHAT_RETENTION_MS, CHAT_SELF_DELETE_WINDOW_MS};
 use super::level::{DEFAULT_USER_DISPLAY_NAME, author_summary_of, load_author_levels_batch};
 use super::{
     CommunityWriteError, active_sanction_in, current_nickname_in, insert_live_event_in, is_muted, is_operator_key, parse_sanction_view_row, purge_expired_chat_in, resolve_public_names,
@@ -11,7 +11,8 @@ use contract::ticket::AccountId;
 use sqlx::{QueryBuilder, Row, Sqlite, SqliteConnection};
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-const CHAT_SELECT_COLS: &str = "m.id, m.account_id, m.author_name_snapshot, m.body, m.hidden, m.vote_count, m.reply_to_id, m.created_at_ms";
+const DAY_MS: i64 = 86_400_000;
+const CHAT_SELECT_COLS: &str = "m.id, m.account_id, m.author_name_snapshot, m.body, m.hidden, m.vote_count, m.reply_to_id, m.image_id, m.created_at_ms";
 
 pub(crate) struct CreatedChat {
     pub(crate) id: i64,
@@ -22,6 +23,7 @@ pub(crate) struct OutgoingChat {
     pub(crate) body: String,
     pub(crate) mentions: Vec<ChatMentionView>,
     pub(crate) reply_to_id: Option<i64>,
+    pub(crate) image_id: Option<String>,
 }
 
 pub(crate) struct ChatVoteOutcome {
@@ -38,6 +40,7 @@ struct ChatRow {
     hidden: bool,
     vote_count: i64,
     reply_to_id: Option<i64>,
+    image_id: Option<String>,
     created_at_ms: i64,
 }
 
@@ -59,12 +62,16 @@ fn chat_row_from_sqlite(row: &sqlx::sqlite::SqliteRow) -> Result<ChatRow, sqlx::
         hidden: row.try_get::<i64, _>("hidden")? != 0,
         vote_count: row.try_get("vote_count")?,
         reply_to_id: row.try_get("reply_to_id")?,
+        image_id: row.try_get("image_id")?,
         created_at_ms: row.try_get("created_at_ms")?,
     })
 }
 
 fn chat_reply_excerpt(body: &str) -> String {
     let collapsed = body.split_whitespace().collect::<Vec<_>>().join(" ");
+    if collapsed.is_empty() {
+        return CHAT_IMAGE_EXCERPT.to_owned();
+    }
     collapsed.chars().take(CHAT_REPLY_EXCERPT_MAX_CHARS).collect()
 }
 
@@ -192,6 +199,69 @@ async fn record_mentions_and_calls_in(
     Ok(())
 }
 
+async fn load_chat_images(store: &Store, rows: &[ChatRow]) -> Result<HashMap<String, PostImageView>, sqlx::Error> {
+    let image_ids: Vec<&String> = rows.iter().filter_map(|row| row.image_id.as_ref()).collect();
+    if image_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let mut qb = QueryBuilder::<Sqlite>::new("SELECT id, mime, width, height FROM community_images WHERE id IN (");
+    let mut sep = qb.separated(", ");
+    for image_id in image_ids {
+        sep.push_bind(image_id);
+    }
+    qb.push(")");
+    qb.build()
+        .fetch_all(&store.readers)
+        .await?
+        .iter()
+        .map(|row| {
+            let id: String = row.try_get("id")?;
+            let view = PostImageView {
+                url: format!("/v1/community/images/{id}"),
+                id: id.clone(),
+                mime: row.try_get("mime")?,
+                width: row.try_get("width")?,
+                height: row.try_get("height")?,
+            };
+            Ok((id, view))
+        })
+        .collect()
+}
+
+async fn check_chat_image_in(connection: &mut SqliteConnection, author_key: &str, image_id: &str, now_ms: i64) -> Result<Option<CommunityWriteError>, sqlx::Error> {
+    let found: Option<(Option<String>, i64)> = sqlx::query_as("SELECT owner_account, length(bytes) FROM community_images WHERE id = $1")
+        .bind(image_id)
+        .fetch_optional(&mut *connection)
+        .await?;
+    let Some((owner, size)) = found else {
+        return Ok(Some(CommunityWriteError::Invalid("첨부할 이미지를 찾을 수 없습니다")));
+    };
+    if owner.as_deref() != Some(author_key) {
+        return Ok(Some(CommunityWriteError::Forbidden("본인이 올린 이미지만 첨부할 수 있습니다")));
+    }
+    if size > CHAT_IMAGE_MAX_BYTES {
+        return Ok(Some(CommunityWriteError::Invalid("채팅 이미지는 2MiB 이하여야 합니다")));
+    }
+    let in_use: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM community_chat_messages WHERE image_id = $1) OR EXISTS(SELECT 1 FROM community_post_images WHERE image_id = $1)",
+    )
+    .bind(image_id)
+    .fetch_one(&mut *connection)
+    .await?;
+    if in_use {
+        return Ok(Some(CommunityWriteError::Invalid("이미 올린 이미지입니다")));
+    }
+    let sent_today: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM community_chat_messages WHERE account_id = $1 AND created_at_ms > $2 AND has_image = 1")
+        .bind(author_key)
+        .bind(now_ms - DAY_MS)
+        .fetch_one(&mut *connection)
+        .await?;
+    if sent_today >= CHAT_IMAGES_PER_DAY {
+        return Ok(Some(CommunityWriteError::Invalid("채팅 이미지는 하루 30장까지 보낼 수 있습니다")));
+    }
+    Ok(None)
+}
+
 async fn project_chat_messages(
     store: &Store,
     rows: Vec<ChatRow>,
@@ -273,6 +343,8 @@ async fn project_chat_messages(
             }
         }
     }
+
+    let images = load_chat_images(store, &rows).await?;
 
     let bodies: Vec<(i64, String)> = rows
         .iter()
@@ -361,6 +433,7 @@ async fn project_chat_messages(
                 author_attendance_days: summary.map(|item| item.attendance_days),
                 is_mine,
                 body,
+                image: row.image_id.and_then(|image_id| images.get(&image_id).cloned()),
                 mentions,
                 calls_me: calling_ids.contains(&row.id),
                 hidden: row.hidden,
@@ -440,7 +513,7 @@ pub(crate) async fn send_chat(
     outgoing: OutgoingChat,
     now_ms: i64,
 ) -> Result<CreatedChat, CommunityWriteError> {
-    let OutgoingChat { body, mentions, reply_to_id } = outgoing;
+    let OutgoingChat { body, mentions, reply_to_id, image_id } = outgoing;
     let author_key = author.to_base64url();
     let cutoff_ms = now_ms - CHAT_RETENTION_MS;
     store
@@ -487,15 +560,22 @@ pub(crate) async fn send_chat(
                     None
                 };
 
+                if let Some(image_id) = image_id.as_deref()
+                    && let Some(refusal) = check_chat_image_in(connection, &author_key, image_id, now_ms).await?
+                {
+                    return Ok(Verdict::Rollback(Err(refusal)));
+                }
+
                 let author_name = current_nickname_in(connection, author, author_name).await?;
                 let id: i64 = sqlx::query_scalar(
-                    "INSERT INTO community_chat_messages (account_id, author_name_snapshot, body, hidden, deleted_at_ms, created_at_ms, reply_to_id, vote_count) VALUES ($1, $2, $3, 0, NULL, $4, $5, 0) RETURNING id",
+                    "INSERT INTO community_chat_messages (account_id, author_name_snapshot, body, hidden, deleted_at_ms, created_at_ms, reply_to_id, vote_count, image_id, has_image) VALUES ($1, $2, $3, 0, NULL, $4, $5, 0, $6, $6 IS NOT NULL) RETURNING id",
                 )
                 .bind(&author_key)
                 .bind(&author_name)
                 .bind(&body)
                 .bind(now_ms)
                 .bind(reply_to_id)
+                .bind(&image_id)
                 .fetch_one(&mut *connection)
                 .await?;
                 record_mentions_and_calls_in(connection, id, &author_key, mentions, reply_author).await?;
@@ -589,6 +669,10 @@ pub(crate) async fn delete_chat(store: &Store, actor: AccountId, is_operator: bo
                 }
                 sqlx::query("UPDATE community_chat_messages SET deleted_at_ms = $1, hidden = 1 WHERE id = $2")
                     .bind(now_ms)
+                    .bind(chat_id)
+                    .execute(&mut *connection)
+                    .await?;
+                sqlx::query("DELETE FROM community_images WHERE id = (SELECT image_id FROM community_chat_messages WHERE id = $1)")
                     .bind(chat_id)
                     .execute(&mut *connection)
                     .await?;

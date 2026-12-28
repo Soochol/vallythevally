@@ -254,7 +254,7 @@ function OrderPreview({ side, price, quantity, tone, api }: { readonly side: Ord
   }, [side, price, lastPreview, rowOfPrice]);
   const shares = quantity.toLocaleString("ko-KR");
   return (
-    <span ref={node} className="od-preview" data-testid="order-preview" data-long={shares.length > 4 ? "" : undefined} data-over={tone === "over" ? "" : undefined} data-margin={tone === "margin" ? "" : undefined}>
+    <span ref={node} className="od-preview" data-private="omit" data-testid="order-preview" data-long={shares.length > 4 ? "" : undefined} data-over={tone === "over" ? "" : undefined} data-margin={tone === "margin" ? "" : undefined}>
       <i>{SIDE_LABEL[side]}</i> <b>{shares}</b>
     </span>
   );
@@ -273,7 +273,7 @@ function StopChip({ side, price, stop, canEdit, api }: { readonly side: OrderSid
   const { onStopNear } = api;
   useEffect(() => () => onStopNear?.(false), [onStopNear]);
   return (
-    <button type="button" className="od-chip" data-testid="order-stop-chip" data-stop="" data-cancel={canceling} data-side={side} data-price={price} data-departing={departing ? "" : undefined} data-failed={stop.failed ? "" : undefined} data-pending={stop.pending}
+    <button type="button" className="od-chip" data-private="omit" data-testid="order-stop-chip" data-stop="" data-cancel={canceling} data-side={side} data-price={price} data-departing={departing ? "" : undefined} data-failed={stop.failed ? "" : undefined} data-pending={stop.pending}
       title={STOP_CHIP_TITLE}
       aria-label={`${SIDE_LABEL[side]} ${stopWord(side)} ${formatPrice(price, false)}원 ${formatShares(stop.quantity)} 주문${stop.pending ? ` ${PENDING_TEXT[stop.pending]}` : ""}`}
       aria-haspopup="menu"
@@ -334,7 +334,7 @@ const OrderCell = memo(function OrderCell({ rowKey, side, price, group, stop, wr
       }}
     >
       {group
-        ? <button type="button" className="od-chip" data-testid="order-chip" data-side={side} data-price={price} data-compact={group.quantity >= 100_000 ? "" : undefined} data-disabled={canEdit ? undefined : ""} data-departing={departure === null ? undefined : ""} data-cancel={canceling} data-failed={group.failed ? "" : undefined} data-pending={group.pending} data-settled={settled ? "" : undefined} data-fill={fill?.kind} style={fill ? { "--fill-ratio": fill.ratio } as CSSProperties : undefined}
+        ? <button type="button" className="od-chip" data-private="omit" data-testid="order-chip" data-side={side} data-price={price} data-compact={group.quantity >= 100_000 ? "" : undefined} data-disabled={canEdit ? undefined : ""} data-departing={departure === null ? undefined : ""} data-cancel={canceling} data-failed={group.failed ? "" : undefined} data-pending={group.pending} data-settled={settled ? "" : undefined} data-fill={fill?.kind} style={fill ? { "--fill-ratio": fill.ratio } as CSSProperties : undefined}
             title={replayLocked ? REPLAY_ORDER_TITLE : CHIP_TITLE}
             aria-label={`${SIDE_LABEL[side]} ${formatPrice(price, false)}원 ${formatShares(group.quantity)} 주문${group.pending ? ` ${PENDING_TEXT[group.pending]}` : ""}`}
             onPointerDown={(e) => {

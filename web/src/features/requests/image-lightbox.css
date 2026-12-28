@@ -1,0 +1,36 @@
+.rq-lightbox {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  padding: var(--s3);
+}
+
+.rq-lightbox-head {
+  display: flex;
+  flex: none;
+  justify-content: flex-end;
+}
+
+.rq-lightbox-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.rq-lightbox-img {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: var(--r-m);
+}
+
+@media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {
+  .rq-lightbox-close {
+    min-height: var(--touch-min);
+    min-width: var(--touch-min);
+  }
+}

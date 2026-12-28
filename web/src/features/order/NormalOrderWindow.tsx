@@ -254,7 +254,7 @@ function NormalOrderBody({
         <button type="button" role="tab" className="no-tab" data-tab="buy" data-testid="normal-order-tab-buy" aria-selected={tab === "buy"} onClick={() => setTab("buy")}>매수</button>
         <button type="button" role="tab" className="no-tab" data-tab="sell" data-testid="normal-order-tab-sell" aria-selected={tab === "sell"} onClick={() => setTab("sell")}>매도</button>
         <button type="button" role="tab" className="no-tab" data-tab="open" data-testid="normal-order-tab-open" aria-selected={tab === "open"} onClick={() => setTab("open")}>
-          미체결 <span className="no-tab-count num" data-testid="normal-order-open-count">{data.openOrders.length}</span>
+          미체결 <span className="no-tab-count num" data-private="" data-testid="normal-order-open-count">{data.openOrders.length}</span>
         </button>
       </div>
 
@@ -336,7 +336,7 @@ function NormalOrderBody({
               <div className="no-field-top">
                 <span className="no-field-label">수량</span>
                 <span className="no-field-trailing">
-                  <span className="no-field-meta num" data-testid="normal-order-qty-max">
+                  <span className="no-field-meta num" data-private="" data-testid="normal-order-qty-max">
                     {side === "buy"
                       ? (check.maxQuantity !== null ? `최대 ${check.maxQuantity.toLocaleString("ko-KR")}주` : "")
                       : `매도가능 ${(sellable ?? 0).toLocaleString("ko-KR")}주`}
@@ -353,6 +353,7 @@ function NormalOrderBody({
                     type="text"
                     inputMode="numeric"
                     aria-label="주문 수량"
+                    data-private=""
                     data-testid="normal-order-qty-input"
                     value={qtyInput === "" ? "" : Number(qtyInput).toLocaleString("ko-KR")}
                     onChange={(e) => {
@@ -419,7 +420,7 @@ function NormalOrderBody({
             </button>
           </div>
         ) : (
-          <div className="no-open-panel" data-testid="normal-order-open-panel">
+          <div className="no-open-panel" data-private="" data-testid="normal-order-open-panel">
             <div className="no-open-head">
               <div className="no-open-filter" role="group" aria-label="미체결 필터">
                 <button type="button" aria-pressed={openFilter === "symbol"} onClick={() => setOpenFilter("symbol")}>이 종목</button>

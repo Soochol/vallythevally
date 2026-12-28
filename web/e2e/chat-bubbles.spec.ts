@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { settled } from "./chat-capture";
 import {
   CommunityFixture,
   type ChatMessageSeed,
@@ -815,6 +816,7 @@ test.describe("데스크톱 말풍선 채팅과 차단 목록", () => {
     const win = page.getByTestId("chat-window");
     await expect(win).toBeVisible();
 
+    await settled(win);
     const default1440 = (await win.boundingBox())!;
     console.log(
       `MEASURE_CHAT_WIN_1440x900=${Math.round(default1440.width)}x${Math.round(default1440.height)}@${Math.round(default1440.x)},${Math.round(default1440.y)}`,
