@@ -80,7 +80,7 @@ for (const themeKey of THEME_KEYS) {
     await expect(main).toBeVisible();
     const rail = page.getByRole("navigation", { name: "옆 막대" });
     const current = rail.locator(".page-rail-item[aria-current='page']");
-    await expectFaceSelected(page, current, rail.locator(".page-rail-item:not([aria-current])").first(), `${themeKey} 옆 막대`, { bold: false });
+    await expectFaceSelected(page, current, rail.locator(".page-rail-item:not([aria-current])").first(), `${themeKey} 옆 막대`, { bold: false, plate: rail.locator(".page-rail-plate") });
     const [resting] = await inkAndFill(current);
     await current.hover();
     await current.evaluate((item) => Promise.all(item.getAnimations().map((animation) => animation.finished)));

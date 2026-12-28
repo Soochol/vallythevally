@@ -56,6 +56,26 @@ test("옆 막대로 페이지를 오가고 지금 페이지가 시장을 포함�
   await expect(rail(page).locator("[aria-current=page]")).toHaveCount(1);
 });
 
+test("옆 막대의 고른 면은 지금 페이지로 옮겨 가고 가리킨 아이콘은 움직이며 동작 줄이기에서는 멈춘다", async ({ page }) => {
+  await page.goto("/heatmap");
+  await expect(railLink(page, "히트맵")).toHaveAttribute("aria-current", "page");
+  const plateGap = (name: string) => railLink(page, name).evaluate((item) => {
+    const plate = item.closest("nav")!.querySelector(".page-rail-plate")!.getBoundingClientRect();
+    const face = item.getBoundingClientRect();
+    return Math.abs(plate.top - face.top) + Math.abs(plate.bottom - face.bottom) + Math.abs(plate.left - face.left);
+  });
+  await expect.poll(() => plateGap("히트맵")).toBeLessThan(1);
+  await railLink(page, "ETF").click();
+  await expect(railLink(page, "ETF")).toHaveAttribute("aria-current", "page");
+  await expect.poll(() => plateGap("ETF")).toBeLessThan(1);
+
+  const hand = railLink(page, "매매 복기").locator("[data-move]");
+  await railLink(page, "매매 복기").hover();
+  await expect(hand).toHaveCSS("animation-name", "glyph-rewind");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(hand).toHaveCSS("animation-name", "none");
+});
+
 async function railItemLabelsInOrder(page: Page): Promise<string[]> {
   const items = await rail(page).locator("a, button").evaluateAll((elements) =>
     elements.map((el) => {
