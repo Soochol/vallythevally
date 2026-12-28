@@ -1,4 +1,4 @@
-import { offsetAt } from "../../backtest-page/codeText";
+import { offsetAt } from "../../code-editor/codeTokens";
 import type { ScriptDiagnostic } from "../../../wasm/script/script";
 import { NAME_PATTERN } from "../../../lib/codeName";
 import { BITWISE_WORDS, withoutBitwise } from "./bitwise";

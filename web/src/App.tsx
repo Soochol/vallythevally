@@ -20,8 +20,8 @@ import { ChartPopHost, preloadChartPops } from "./features/indicator-command/Cha
 import { watchChartSettings } from "./chart/settingsHistory";
 import { useAccountStore } from "./stores/account";
 import { useCommPanelStore } from "./stores/commPanel";
-import { useCustomIndicatorPanel } from "./stores/customIndicatorPanel";
-import { useLayoutMenuPresentation } from "./features/layouts/presentation";
+import { useCodePanel } from "./stores/codePanel";
+import { useCloseCodeAway } from "./features/code-panel/useCloseCodeAway";
 import { setIndicatorCodeOpener } from "./features/screener/indicatorCodeLink";
 import { lazyDialog } from "./features/shell/lazyDialog";
 import { loadScreenPart, ScreenPartBoundary, ScreenPartFailure } from "./features/shell/screenPart";
@@ -66,9 +66,11 @@ const ScreenDialog = lazyDialog("screen", () => import("./features/screen-dialog
 const SearchDialog = lazyDialog("search", () => import("./features/search/SearchDialog").then((module) => module.SearchDialog));
 const PhoneShell = lazy(() => import("./features/phone-shell/PhoneShell").then((module) => ({ default: module.PhoneShell })));
 setIndicatorCodeOpener((indicatorId, reveal) => {
-  loadScreenPart(() => import("./features/screener/openIndicatorCode")).then((module) => module.openIndicatorCodeOnDesktop(indicatorId, reveal), () => undefined);
+  loadScreenPart(() => import("./features/code-panel/requestCode")).then(async (module) => {
+    if (await module.requestCode({ from: "screener", indicatorId, reveal })) useSelectionStore.getState().closeDialog();
+  }, () => undefined);
 });
-const LazyCodeSplit = lazy(() => loadScreenPart(() => import("./features/custom-indicator/CodeSplit")).then((module) => ({ default: module.CodeSplit })));
+const LazyCodeDock = lazy(() => loadScreenPart(() => import("./features/code-panel/CodeDock")).then((module) => ({ default: module.CodeDock })));
 const LazyPriceAlertHost = lazy(() => loadScreenPart(() => import("./features/price-alerts/PriceAlertHost")).then((module) => ({ default: module.PriceAlertHost })));
 const LazyIndicatorAlertHost = lazy(() => loadScreenPart(() => import("./features/price-alerts/IndicatorAlertHost")).then((module) => ({ default: module.IndicatorAlertHost })));
 const LazyAlertBanner = lazy(() => loadScreenPart(() => import("./features/price-alerts/AlertBanner")).then((module) => ({ default: module.AlertBanner })));
@@ -106,18 +108,6 @@ export function ChartRoute() {
   );
 }
 
-function useCloseCodeOnLeave(onWorkspace: boolean): void {
-  const overviewOpen = useLayoutMenuPresentation((s) => s.surface.kind === "menu");
-  const onCharts = onWorkspace && !overviewOpen;
-  const wasOnCharts = useRef(onCharts);
-  useEffect(() => {
-    const left = wasOnCharts.current && !onCharts;
-    wasOnCharts.current = onCharts;
-    const { target, close } = useCustomIndicatorPanel.getState();
-    if (left && target !== null) close();
-  }, [onCharts]);
-}
-
 function DesktopWorkspaceShell({ page }: { page: PageId }) {
   const onWorkspace = page === "workspace";
   const cellId = useSelectionStore((s) => s.activeCell);
@@ -127,7 +117,7 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
   const visitor = useIsVisitor();
   const chatOpen = useCommPanelStore((s) => s.chatOpen) && !visitor;
   const importantBanner = useCommPanelStore((s) => s.importantBanner);
-  const codeOpen = useCustomIndicatorPanel((s) => s.target !== null || (s.resume && !visitor));
+  const codeOpen = useCodePanel((s) => s.target !== null || (s.resume && !visitor && onWorkspace));
   useEffect(() => followPriceAlertsInOtherTabs(), []);
   useEffect(() => followEtfAlertsInOtherTabs(), []);
   useEffect(() => followIndicatorAlertsInOtherTabs(), []);
@@ -148,7 +138,7 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
   }, [awake]);
   useWorkspaceTabGuard(onWorkspace);
   useOpenFromAddress(onWorkspace);
-  useCloseCodeOnLeave(onWorkspace);
+  useCloseCodeAway(page);
   useEffect(() => {
     if (info) pushRecent(info.code);
   }, [info, pushRecent]);
@@ -187,7 +177,7 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
         {codeOpen && (
           <ScreenPartBoundary>
             <Suspense fallback={null}>
-              <LazyCodeSplit staged={onWorkspace} />
+              <LazyCodeDock staged={onWorkspace} />
             </Suspense>
           </ScreenPartBoundary>
         )}

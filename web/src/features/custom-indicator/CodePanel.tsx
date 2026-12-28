@@ -3,19 +3,20 @@ import { isCustom } from "../../chart/indicators/custom";
 import type { IndicatorSpec, Validate } from "../../chart/indicators/kinds";
 import { loadValidator } from "../../chart/indicators/validate";
 import type { WindowId } from "../../layout/kinds";
-import { REOPEN_CODE_KEY, useCustomIndicatorPanel, type CustomCodeTarget } from "../../stores/customIndicatorPanel";
+import { placeOf, useCodePanel, type CodeTarget } from "../../stores/codePanel";
 import { keepLastCode } from "../../persist/lastCode";
-import { holdCodeSheet } from "../../stores/customIndicatorStage";
 import { ensureCustomIndicators, MAX_CUSTOM_INDICATORS, removeEntry, saveEntry, useCustomIndicators, type LibraryEntry } from "../../stores/customIndicators";
 import { chartWindows, useLayoutStore } from "../../stores/layout";
 import { useIsVisitor } from "../../stores/persist";
 import { useSelectionStore } from "../../stores/selection";
 import { openLoginPrompt } from "../../stores/visitorGate";
 import { CloseIcon } from "../../ui/icons";
-import { ownsChartKeyboard } from "../../ui/topLayer";
 import { customConfigsOf, drawsNothing, isDrawable } from "../indicator-dialog/customConfig";
 import { takeOffChart, toggleCustomIndicator } from "../indicator-command/customActions";
 import { addDefaultIndicator } from "../indicator-command/maActions";
+import { keepReopenMarker, takeReopenMarker, type ReopenMarker } from "../code-panel/reopenMarker";
+import { requestCode } from "../code-panel/requestCode";
+import { CodeSheet } from "../code-panel/CodeSheet";
 import { useIndicatorPreview } from "../indicator-command/preview";
 import { ErrorState, Skeleton } from "../overlay/State";
 import { freshName } from "./code/names";
@@ -38,7 +39,7 @@ let validate: Validate | null = null;
 
 const allowsSpec = (spec: IndicatorSpec) => validate?.(spec).ok !== false;
 
-let current: { readonly target: CustomCodeTarget; readonly opened: Opened } | null = null;
+let current: { readonly target: CodeTarget; readonly opened: Opened } | null = null;
 
 function endCurrent(): void {
   const held = current;
@@ -46,76 +47,35 @@ function endCurrent(): void {
   if (held && "session" in held.opened) held.opened.session.end();
 }
 
-useCustomIndicatorPanel.subscribe((state) => {
+useCodePanel.subscribe((state) => {
   if (current && state.target !== current.target) endCurrent();
 });
 
-function openFor(target: CustomCodeTarget, language: IndicatorLanguage): Opened {
+function openFor(target: CodeTarget, language: IndicatorLanguage): Opened {
   if (current?.target === target) return current.opened;
   endCurrent();
-  const opened = openPanelSession(target, language.analyze, () => useCustomIndicatorPanel.getState().close(), allowsSpec, (reopened) => useCustomIndicatorPanel.setState({ target: reopened }));
+  const opened = openPanelSession(target, language.analyze, () => useCodePanel.getState().close(), allowsSpec, (reopened) => useCodePanel.setState({ target: reopened }));
   current = { target, opened };
   return opened;
-}
-
-type ReopenMarker =
-  | { readonly kind: "mine"; readonly id: string; readonly onChart: boolean }
-  | { readonly kind: "builtin"; readonly configId: string; readonly cellId: string; readonly draft: string };
-
-function takeReopenMarker(): ReopenMarker | null {
-  try {
-    const marker = JSON.parse(sessionStorage.getItem(REOPEN_CODE_KEY) ?? "null") as Record<string, unknown> | null;
-    sessionStorage.removeItem(REOPEN_CODE_KEY);
-    const { id, onChart, configId, cellId, draft } = marker ?? {};
-    if (typeof configId === "string" && typeof cellId === "string" && typeof draft === "string") return { kind: "builtin", configId, cellId, draft };
-    return typeof id === "string" ? { kind: "mine", id, onChart: onChart === true } : null;
-  } catch {
-    return null;
-  }
-}
-
-function reopenBuiltin({ configId, cellId, draft }: Extract<ReopenMarker, { kind: "builtin" }>): void {
-  const drawing = chartWindows(useLayoutStore.getState().layout).filter((chart) => chart.chartSettings.indicators.some((config) => config.id === configId));
-  const cell = drawing.find((chart) => chart.id === cellId) ?? drawing[0];
-  if (cell) useCustomIndicatorPanel.getState().openCode({ kind: "builtin", configId, cellId: cell.id, draft });
-}
-
-function reopenAfterLogin(): void {
-  useCustomIndicatorPanel.setState({ resume: false });
-  const marker = takeReopenMarker();
-  if (marker?.kind === "builtin") return reopenBuiltin(marker);
-  const entry = useCustomIndicators.getState().entries.find((held) => held.id === marker?.id);
-  const charts = chartWindows(useLayoutStore.getState().layout);
-  const drawing = charts.find((chart) => entry && customConfigsOf(chart.chartSettings, entry.id).length > 0);
-  const cell = drawing ?? charts.find((chart) => chart.id === useSelectionStore.getState().activeCell) ?? charts[0];
-  if (!marker || !entry || !cell) return;
-  if (!drawing && marker.onChart && !drawsNothing(entry)) toggleCustomIndicator(cell.id, entry);
-  useCustomIndicatorPanel.getState().openCode({ kind: "mine", indicatorId: entry.id, configId: null, cellId: cell.id });
 }
 
 function markerFor(session: PanelSession): ReopenMarker | null {
   const { stage, id, source, compiled } = session.snapshot().panel;
   if (stage !== "original") return { kind: "mine", id, onChart: session.line() !== null };
   const { target } = session;
-  return target.kind === "builtin" && source !== compiled.source ? { kind: "builtin", configId: target.configId, cellId: target.cellId, draft: source } : null;
+  return target.kind === "builtin" && source !== compiled.source ? { kind: "builtin", configId: target.configId, cellId: target.chart, draft: source } : null;
 }
 
 function rememberForLogin(session: PanelSession): void {
   const marker = markerFor(session);
-  if (marker) {
-    try {
-      sessionStorage.setItem(REOPEN_CODE_KEY, JSON.stringify(marker));
-    } catch (error) {
-      console.warn("로그인 뒤에 코드 판을 다시 열 표시를 남기지 못했습니다", error);
-    }
-  }
+  if (marker) keepReopenMarker(marker);
   openLoginPrompt();
 }
 
 function useChartDrop(session: PanelSession | null, language: IndicatorLanguage | null): void {
   useEffect(() => {
-    if (!session || !language) return;
-    const chart = `[data-cell="${CSS.escape(session.target.cellId)}"]`;
+    if (!session || !language || session.target.chart === null) return;
+    const chart = `[data-cell="${CSS.escape(session.target.chart)}"]`;
     const aimed = (event: DragEvent) => event.dataTransfer?.types.includes(SNIPPET_MIME) === true && event.target instanceof Element && event.target.closest(chart) !== null;
     const over = (event: DragEvent) => {
       if (!aimed(event)) return;
@@ -141,9 +101,9 @@ function useChartDrop(session: PanelSession | null, language: IndicatorLanguage 
   }, [session, language]);
 }
 
-const chartOf = (cellId: WindowId) => chartWindows(useLayoutStore.getState().layout).find((chart) => chart.id === cellId);
+const chartOf = (cellId: WindowId | null) => chartWindows(useLayoutStore.getState().layout).find((chart) => chart.id === cellId);
 
-const openCode = (target: CustomCodeTarget): void => useCustomIndicatorPanel.getState().openCode(target);
+const openCode = (target: CodeTarget): void => useCodePanel.getState().openCode(target);
 
 function hasRoom(): boolean {
   if (useCustomIndicators.getState().entries.length < MAX_CUSTOM_INDICATORS) return true;
@@ -151,25 +111,28 @@ function hasRoom(): boolean {
   return false;
 }
 
-function openNew(cellId: WindowId): void {
-  if (hasRoom()) openCode({ kind: "new", cellId });
+type CodePlace = Pick<CodeTarget, "chart" | "beside">;
+
+function openNew(place: CodePlace): void {
+  if (hasRoom()) openCode({ kind: "new", ...place });
 }
 
-function openItem(cellId: WindowId, item: LoadItem): void {
+function openItem(place: CodePlace, item: LoadItem): void {
+  const { chart, beside } = place;
   if (item.type === "builtin") {
-    if (item.refused !== null) return;
-    if (item.configId !== null) return openCode({ kind: "builtin", configId: item.configId, cellId });
-    const added = addDefaultIndicator(cellId, item.kind);
+    if (chart === null || item.refused !== null) return;
+    if (item.configId !== null) return openCode({ kind: "builtin", configId: item.configId, chart, beside });
+    const added = addDefaultIndicator(chart, item.kind);
     if (added === null) return;
-    openCode({ kind: "builtin", configId: added, cellId });
+    openCode({ kind: "builtin", configId: added, chart, beside });
     useSelectionStore.getState().showToast(`${item.name} 지표를 차트에 넣고 열었습니다`);
     return;
   }
   const entry = useCustomIndicators.getState().entries.find((held) => held.id === item.id);
   if (!entry) return;
-  if (item.configId === null && isDrawable(entry) && !drawsNothing(entry)) toggleCustomIndicator(cellId, entry);
-  const line = customConfigsOf(chartOf(cellId)?.chartSettings ?? { indicators: [] }, item.id)[0];
-  openCode({ kind: "mine", indicatorId: item.id, configId: line?.id ?? null, cellId });
+  if (chart !== null && item.configId === null && isDrawable(entry) && !drawsNothing(entry)) toggleCustomIndicator(chart, entry);
+  const line = customConfigsOf(chartOf(chart)?.chartSettings ?? { indicators: [] }, item.id)[0];
+  openCode({ kind: "mine", indicatorId: item.id, configId: line?.id ?? null, ...place });
 }
 
 function copyItem(item: MineItem): void {
@@ -186,7 +149,7 @@ interface LoadState {
 
 interface Removed {
   readonly entry: LibraryEntry;
-  readonly target: CustomCodeTarget;
+  readonly target: CodeTarget;
 }
 
 interface SessionEditorProps {
@@ -208,11 +171,11 @@ interface SessionLoadMenuProps extends Pick<SessionEditorProps, "session" | "onM
 }
 
 function SessionLoadMenu({ session, anchor, menu, onMenu }: SessionLoadMenuProps) {
-  const { cellId } = session.target;
+  const cellId = session.target.chart;
   const entries = useCustomIndicators((s) => s.entries);
   const cell = useLayoutStore((s) => chartWindows(s.layout).find((chart) => chart.id === cellId));
-  if (!cell) return null;
-  const chart = { period: cell.period, indicators: cell.chartSettings.indicators };
+  if (cellId !== null && !cell) return null;
+  const chart = cell ? { period: cell.period, indicators: cell.chartSettings.indicators } : null;
   const close = () => onMenu(null);
   const opensNow = (id: string) => session.snapshot().panel.stage !== "original" && session.snapshot().panel.id === id;
   return (
@@ -227,16 +190,16 @@ function SessionLoadMenu({ session, anchor, menu, onMenu }: SessionLoadMenuProps
       }}
       onOpen={(item) => {
         close();
-        openItem(cellId, item);
+        openItem(placeOf(session.target), item);
       }}
       onNew={() => {
         close();
-        openNew(cellId);
+        openNew(placeOf(session.target));
       }}
       onCopy={copyItem}
       onRemove={(item) => {
         const removed = useCustomIndicators.getState().entries.find((held) => held.id === item.id) ?? null;
-        if (opensNow(item.id)) openCode({ kind: "new", cellId });
+        if (opensNow(item.id)) openCode({ kind: "new", ...placeOf(session.target) });
         removeEntry(item.id);
         onMenu({ removed });
       }}
@@ -250,13 +213,13 @@ function rememberCode({ target, snapshot }: PanelSession): void {
   if (stage === "fresh") return;
   if (stage !== "original") return keepLastCode({ kind: "mine", indicatorId: id });
   if (target.kind !== "builtin") return;
-  const config = chartOf(target.cellId)?.chartSettings.indicators.find((held) => held.id === target.configId);
+  const config = chartOf(target.chart)?.chartSettings.indicators.find((held) => held.id === target.configId);
   if (config) keepLastCode({ kind: "builtin", configId: config.id, indicator: config.spec.kind });
 }
 
 function SessionEditor({ session, language, menu, onMenu, removed, onRemoved }: SessionEditorProps) {
   const { panel, save } = useSyncExternalStore(session.subscribe, session.snapshot);
-  const { cellId } = session.target;
+  const cellId = session.target.chart;
   useEffect(() => rememberCode(session), [session, panel.stage, panel.id]);
   useLayoutStore((s) => chartWindows(s.layout).find((chart) => chart.id === cellId)?.chartSettings);
   const preview = useIndicatorPreview((s) => (s.current?.cellId === cellId ? s.current.preview : null));
@@ -272,12 +235,15 @@ function SessionEditor({ session, language, menu, onMenu, removed, onRemoved }: 
   const untouched = view.kind === "unwritten" || view.kind === "original";
   const drawn = session.drawn();
   const addable = !original && entry !== undefined && isDrawable(entry) && !drawsNothing(entry);
-  const toggleOnChart = () => {
-    if (drawn.length > 0) takeOffChart(cellId, drawn, session.base?.label ?? panel.name);
-    else if (entry) toggleCustomIndicator(cellId, entry);
+  const onChart = cellId === null || (drawn.length === 0 && !addable) ? null : {
+    on: drawn.length > 0,
+    toggle: () => {
+      if (drawn.length > 0) takeOffChart(cellId, drawn, session.base?.label ?? panel.name);
+      else if (entry) toggleCustomIndicator(cellId, entry);
+    },
   };
   const removeOpened = (opened: LibraryEntry) => {
-    const target: CustomCodeTarget = { kind: "new", cellId };
+    const target: CodeTarget = { kind: "new", ...placeOf(session.target) };
     openCode(target);
     removeEntry(opened.id);
     onRemoved({ entry: opened, target });
@@ -300,7 +266,7 @@ function SessionEditor({ session, language, menu, onMenu, removed, onRemoved }: 
       canUndo={canUndo(panel)}
       onUndo={session.undo}
       onCopy={copy}
-      chart={drawn.length > 0 || addable ? { on: drawn.length > 0, toggle: toggleOnChart } : null}
+      chart={onChart}
       removal={entry && !original ? { conditions: screenUse.conditions, run: () => removeOpened(entry) } : null}
       removed={removed?.target === session.target && isUnwritten(panel) ? { name: removed.entry.name, restore: () => restoreEntry(removed.entry) } : null}
       source={panel.source}
@@ -320,7 +286,7 @@ function SessionEditor({ session, language, menu, onMenu, removed, onRemoved }: 
       loading={menu !== null}
       onLoading={(open) => onMenu(open ? { removed: null } : null)}
       load={(anchor) => menu && <SessionLoadMenu session={session} anchor={anchor} menu={menu} onMenu={onMenu} />}
-      onClose={() => useCustomIndicatorPanel.getState().close()}
+      onClose={() => useCodePanel.getState().close()}
     />
   );
 }
@@ -329,37 +295,20 @@ function useReopenRestored(removed: Removed | null, session: PanelSession | null
   const back = useCustomIndicators((s) => removed !== null && s.entries.some((entry) => entry.id === removed.entry.id));
   useEffect(() => {
     if (!back || !removed || session?.target !== removed.target || !isUnwritten(session.snapshot().panel)) return;
-    openCode({ kind: "mine", indicatorId: removed.entry.id, configId: null, cellId: removed.target.cellId });
+    openCode({ kind: "mine", indicatorId: removed.entry.id, configId: null, ...placeOf(removed.target) });
   }, [back, removed, session]);
 }
 
-const clearsSearch = (target: EventTarget | null): boolean =>
-  target instanceof HTMLInputElement && target.type === "search" && target.value !== "";
-
-function useEscapeToClose(open: boolean): void {
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || ownsChartKeyboard(event) || clearsSearch(event.target)) return;
-      if (useSelectionStore.getState().dialog) return;
-      event.preventDefault();
-      useCustomIndicatorPanel.getState().close();
-    };
-    document.body.addEventListener("keydown", onKeyDown);
-    return () => document.body.removeEventListener("keydown", onKeyDown);
-  }, [open]);
-}
-
 export function CodePanel() {
-  const target = useCustomIndicatorPanel((s) => s.target);
-  const resume = useCustomIndicatorPanel((s) => s.resume);
+  const target = useCodePanel((s) => s.target);
+  const resume = useCodePanel((s) => s.resume);
   const status = useCustomIndicators((s) => s.status);
   const visitor = useIsVisitor();
   const [language, setLanguage] = useState<IndicatorLanguage | null>(null);
   const [languageFailed, setLanguageFailed] = useState(false);
   const [menu, setMenu] = useState<LoadState | null>(null);
   const [removed, setRemoved] = useState<Removed | null>(null);
-  const [opened, setOpened] = useState<{ target: CustomCodeTarget; result: Opened; key: number } | null>(null);
+  const [opened, setOpened] = useState<{ target: CodeTarget; result: Opened; key: number } | null>(null);
 
   const load = () => {
     setLanguageFailed(false);
@@ -375,14 +324,17 @@ export function CodePanel() {
   useEffect(load, []);
 
   useEffect(() => {
-    if (resume && !visitor && status === "ready") reopenAfterLogin();
+    if (!resume || visitor || status !== "ready") return;
+    useCodePanel.setState({ resume: false });
+    const marker = takeReopenMarker();
+    if (marker) void requestCode({ from: "login", marker });
   }, [resume, visitor, status]);
 
   const ready = status === "ready";
   useEffect(() => {
     if (!target || !language || !ready) return;
     const result = openFor(target, language);
-    if ("refused" in result && result.refused === "gone") useCustomIndicatorPanel.getState().close();
+    if ("refused" in result && result.refused === "gone") useCodePanel.getState().close();
     else setOpened((held) => (held?.target === target ? held : { target, result, key: (held?.key ?? 0) + 1 }));
   }, [target, language, ready]);
 
@@ -390,7 +342,6 @@ export function CodePanel() {
   const session = live && "session" in live.result ? live.result.session : null;
   useChartDrop(session, language);
   useReopenRestored(removed, session);
-  useEscapeToClose(target !== null);
 
   if (!target) return null;
   const body = () => {
@@ -400,15 +351,15 @@ export function CodePanel() {
       : languageFailed || status === "error" ? "지표 코드 판을 불러오지 못했습니다" : null;
     return (
       <div className="code-sheet-state">
-        <button type="button" className="icon-btn" aria-label="판 닫기" onClick={() => useCustomIndicatorPanel.getState().close()}><CloseIcon size={14} /></button>
+        <button type="button" className="icon-btn" aria-label="판 닫기" onClick={() => useCodePanel.getState().close()}><CloseIcon size={14} /></button>
         {message === null ? <Skeleton label="지표 코드 판 여는 중" /> : live ? <p role="alert">{message}</p> : <ErrorState message={message} retry={load} />}
       </div>
     );
   };
 
   return (
-    <aside ref={holdCodeSheet} className="code-sheet" aria-label="지표 코드 판">
+    <CodeSheet label="지표 코드 판">
       {body()}
-    </aside>
+    </CodeSheet>
   );
 }

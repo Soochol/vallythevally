@@ -29,9 +29,8 @@ import { useKeepDateOnPeriodChange, useUiStore, useVenue } from "../../stores/ui
 import { DrawingOverlay } from "../drawings/DrawingOverlay";
 import { openIndicatorBubble, openLegendPop } from "../indicator-command/open";
 import { reportIndicatorHits } from "../price-alerts/reportIndicatorHits";
-import { codeTargetOf } from "../indicator-command/codeTarget";
+import { requestCode } from "../code-panel/requestCode";
 import { addMaLine, removeMaGroup, toggleMaGroup } from "../indicator-command/maActions";
-import { useCustomIndicatorPanel } from "../../stores/customIndicatorPanel";
 import { indicatorScrub } from "../indicator-command/scrub";
 import { useShownSettings } from "../indicator-command/preview";
 import { useIndicatorGhost } from "../indicator-command/ghost";
@@ -74,10 +73,8 @@ function runIndicatorCommand(cellId: WindowId, id: string, command: Exclude<Indi
     }
     case "collapse":
       return store.togglePanel(cellId, config.panel);
-    case "code": {
-      const target = codeTargetOf(cellId, config);
-      return target ? useCustomIndicatorPanel.getState().openCode(target) : undefined;
-    }
+    case "code":
+      return void requestCode({ from: "chart", chart: cellId, code: { configId: id } });
     case "toggleGroup":
       return config.spec.kind === "ma" ? toggleMaGroup(cellId, config.spec.method) : undefined;
     case "removeGroup":

@@ -17,7 +17,7 @@ const BASE_SURFACES: readonly string[] = ["--bg", "--surface", "--raised"];
 const BODY_TEXT_TOKENS: readonly string[] = ["var(--text)", "var(--text-2)", "var(--text-3)"];
 const IMPORT_STATEMENT = /@import\s+(?:url\(\s*)?["']([^"']+)["']\s*\)?\s*;/g;
 
-const localSheets = import.meta.glob<string>("./*.css", { query: "?raw", import: "default", eager: true });
+const localSheets = import.meta.glob<string>(["./*.css", "../code-editor/*.css"], { query: "?raw", import: "default", eager: true });
 
 interface SoftSurfaceTarget {
   readonly label: string;
@@ -44,7 +44,7 @@ function resolveLocalStylesheet(entryPath: string, sheets: Readonly<Record<strin
   if (css === undefined) throw new Error(`Missing stylesheet ${entryPath}`);
   const nextSeen = new Set([...seen, entryPath]);
   return css.replace(IMPORT_STATEMENT, (_match, target: string) => {
-    if (!target.startsWith("./")) throw new Error(`Unsupported @import target ${target} in ${entryPath}`);
+    if (!target.startsWith("./") && !target.startsWith("../code-editor/")) throw new Error(`Unsupported @import target ${target} in ${entryPath}`);
     return resolveLocalStylesheet(target, sheets, nextSeen);
   });
 }

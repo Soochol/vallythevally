@@ -1,20 +1,20 @@
 import { type CSSProperties, useRef } from "react";
 import { adjustCodePanelLayout, DEFAULT_CODE_PANEL_LAYOUT, useCodePanelLayout } from "../../persist/codePanelLayout";
-import { useCustomIndicatorPanel } from "../../stores/customIndicatorPanel";
+import { useCodePanel } from "../../stores/codePanel";
 import { CodeStage } from "../workspace/CodeStage";
-import { CodePanel } from "./CodePanel";
-import { SplitHandle } from "./SplitHandle";
-import "./codeSplit.css";
+import { CodePanel } from "../custom-indicator/CodePanel";
+import { SplitHandle } from "../custom-indicator/SplitHandle";
+import "./codeDock.css";
 
 const MIN_CHART_WIDTH = 360;
 const MIN_PANEL_WIDTH = 440;
 
 type SplitStyle = CSSProperties & { readonly "--code-chart-share": number };
 
-export function CodeSplit({ staged }: { staged: boolean }) {
+export function CodeDock({ staged }: { staged: boolean }) {
   const root = useRef<HTMLDivElement>(null);
   const chartShare = useCodePanelLayout((s) => s.chartShare);
-  const opened = useCustomIndicatorPanel((s) => s.target !== null);
+  const opened = useCodePanel((s) => s.target !== null);
   const stage = staged && opened;
 
   const widths = () => {

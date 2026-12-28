@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 const SOURCES = import.meta.glob<string>(["/src/**/*.{ts,tsx}", "!/src/**/*.test.{ts,tsx}"], { query: "?raw", import: "default", eager: true });
 const RELATIVE_IMPORT = /(?:from|import)\s*\(?\s*["'](\.[^"']+)["']/g;
 const PHONE_SCREEN = /\/features\/(?:phone[^/]*\/.+|[^/]+\/Phone[^/]+)\.tsx$/;
-const DESKTOP_ONLY_SURFACES = ["/src/stores/alertCenter.ts", "/src/stores/customIndicatorPanel.ts", "/src/stores/indexSettingsPanel.ts"];
+const DESKTOP_ONLY_SURFACES = ["/src/stores/alertCenter.ts", "/src/stores/codePanel.ts", "/src/stores/indexSettingsPanel.ts"];
 
 function resolveImport(from: string, specifier: string): string | undefined {
   const base = new URL(specifier, `file://${from}`).pathname;

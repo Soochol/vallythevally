@@ -22,7 +22,6 @@ import { removeIndicatorWithUndo } from "../indicator-inspector/removalUndo";
 import { PopoverFrame } from "../overlay/PopoverFrame";
 import { TextButton } from "../ui/WindowRows";
 import { CodeButton } from "./CodeButton";
-import { codeTargetOf } from "./codeTarget";
 import { resetCustomIndicator } from "./customActions";
 import { CustomSettings, useCustomEntry, useParamField } from "./CustomSettings";
 import { pulseGhost } from "./ghost";
@@ -277,7 +276,7 @@ function EditorCard({ cellId, initial, field, regionLabel, chooser, children, on
           <button type="button" className="ind-card-act" onClick={() => { pulseGhost(cellId, live); resetToDefaults(cellId, live.id); }}>처음 값으로</button>
           {editor.modified && <button type="button" className="ind-card-act" title="카드를 열었을 때 값으로 돌립니다" onClick={editor.backToStart}>바꾸기 전으로</button>}
           {children}
-          <CodeButton target={codeTargetOf(cellId, live)} className="ind-card-act ind-card-code"><GlyphIcon name="code" />코드</CodeButton>
+          <CodeButton chart={cellId} config={live} className="ind-card-act ind-card-code"><GlyphIcon name="code" />코드</CodeButton>
         </>
       )}
     >
@@ -333,7 +332,7 @@ function CustomCard({ cellId, config, field, onClose }: { cellId: WindowId; conf
           {entry && <button type="button" className="ind-card-act" disabled={!isDrawable(entry)} onClick={() => { if (!isDrawable(entry)) return; pulseGhost(cellId, config); resetCustomIndicator(cellId, config, entry); }}>처음 값으로</button>}
           <button type="button" className="ind-card-act" title="이 차트에서 뺍니다" onClick={() => { removeIndicatorWithUndo(cellId, config); onClose(); }}>끄기</button>
           {entry && <button type="button" className="ind-card-act" title="내 지표를 지웁니다" onClick={() => { onClose(); removeEntry(entry.id); }}>지우기</button>}
-          <CodeButton target={codeTargetOf(cellId, config)} className="ind-card-act ind-card-code"><GlyphIcon name="code" />코드</CodeButton>
+          <CodeButton chart={cellId} config={config} className="ind-card-act ind-card-code"><GlyphIcon name="code" />코드</CodeButton>
         </>
       )}
     >

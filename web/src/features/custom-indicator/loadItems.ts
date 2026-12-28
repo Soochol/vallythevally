@@ -51,9 +51,9 @@ const matching = (query: string) => (item: LoadItem) => {
 
 const changedAt = (entry: LibraryEntry) => entry.updatedAt ?? entry.revision;
 
-function mineItems(entries: readonly LibraryEntry[], chart: LoadChart): MineItem[] {
+function mineItems(entries: readonly LibraryEntry[], chart: LoadChart | null): MineItem[] {
   return [...entries].sort((a, b) => changedAt(b) - changedAt(a)).map((entry) => {
-    const line = customConfigsOf({ indicators: [...chart.indicators] }, entry.id)[0];
+    const line = customConfigsOf({ indicators: [...(chart?.indicators ?? [])] }, entry.id)[0];
     return { type: "mine", key: `mine:${entry.id}`, id: entry.id, name: entry.name, description: entry.description ?? "", when: dayLabel(changedAt(entry)), configId: line?.id ?? null, onChart: line !== undefined };
   });
 }
@@ -77,7 +77,7 @@ function builtinItems(chart: LoadChart): BuiltinItem[] {
   });
 }
 
-export function loadItems(entries: readonly LibraryEntry[], chart: LoadChart, query: string): { readonly mine: MineItem[]; readonly builtin: BuiltinItem[] } {
+export function loadItems(entries: readonly LibraryEntry[], chart: LoadChart | null, query: string): { readonly mine: MineItem[]; readonly builtin: BuiltinItem[] } {
   const matches = matching(query);
-  return { mine: mineItems(entries, chart).filter(matches), builtin: builtinItems(chart).filter(matches) };
+  return { mine: mineItems(entries, chart).filter(matches), builtin: chart === null ? [] : builtinItems(chart).filter(matches) };
 }

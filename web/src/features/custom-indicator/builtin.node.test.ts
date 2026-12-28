@@ -9,7 +9,7 @@ import { viCountColumn } from "../../chart/indicators/materialSeries";
 import { computeAnchoredVwapForBars } from "../../chart/indicators/replayFuture";
 import { kstDay } from "../../lib/kst";
 import { type IndicatorSpec as AnySpec, KIND_ORDER, KINDS } from "../../chart/indicators/kinds";
-import { opensAsCode } from "../indicator-command/codeTarget";
+import { opensAsCode } from "../../chart/indicators/kinds";
 import { builtinSource } from "./builtin";
 
 const BARS = 400;

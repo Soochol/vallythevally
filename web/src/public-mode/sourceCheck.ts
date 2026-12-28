@@ -1,4 +1,4 @@
-import { loadLanguageService } from "../features/backtest-page/languageService";
+import { loadLanguageService } from "../features/code-editor/languageService";
 import type { SourceCheck } from "../session/documents";
 
 export const scriptCompiles: SourceCheck = async (source) => {

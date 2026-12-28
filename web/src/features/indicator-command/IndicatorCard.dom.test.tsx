@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { beforeEach, expect, test, vi } from "vitest";
 import { editablePartsOf, KINDS, type IndicatorKind } from "../../chart/indicators/kinds";
 import { clearSettingsHistory, undoChartSettings, watchChartSettings } from "../../chart/settingsHistory";
-import { useCustomIndicatorPanel } from "../../stores/customIndicatorPanel";
+import { useCodePanel } from "../../stores/codePanel";
 import { useCustomIndicators, type LibraryEntry } from "../../stores/customIndicators";
 import { chartWindows, DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore, type LegendTarget } from "../../stores/selection";
@@ -70,8 +70,8 @@ test("이름의 카드에서 모양과 숫자를 바꾸고 처음 값으로 돌�
   await waitFor(() => expect(ofKind("rsi")[0]!.spec).toMatchObject({ period: 14 }));
 
   fireEvent.click(screen.getByRole("button", { name: "코드 열기" }));
-  expect(useCustomIndicatorPanel.getState().target).not.toBeNull();
-  useCustomIndicatorPanel.getState().close();
+  expect(useCodePanel.getState().target).not.toBeNull();
+  useCodePanel.getState().close();
 });
 
 test("이름의 카드에서 같은 지표를 하나 더 넣고 그 지표의 카드로 옮긴다", () => {
@@ -194,8 +194,8 @@ test("내 지표 카드에서 고친 숫자와 모양은 이 차트의 설정에
   expect(ofKind("custom")[0]!.spec).toMatchObject({ params: {} });
 
   fireEvent.click(screen.getByRole("button", { name: "코드 열기" }));
-  expect(useCustomIndicatorPanel.getState().target).toEqual({ kind: "mine", indicatorId: "doc", configId: id, cellId });
-  useCustomIndicatorPanel.getState().close();
+  expect(useCodePanel.getState().target).toEqual({ kind: "mine", indicatorId: "doc", configId: id, chart: cellId, beside: cellId });
+  useCodePanel.getState().close();
 
   fireEvent.click(screen.getByRole("button", { name: "지우기" }));
   expect(removeEntry).toHaveBeenCalledWith("doc");
