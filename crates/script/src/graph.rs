@@ -77,13 +77,14 @@ impl Ticker {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Feed {
     Period(Period),
+    Forming(Period),
     Symbol(Ticker),
 }
 
 impl Feed {
     pub fn code(&self) -> &str {
         match self {
-            Feed::Period(period) => period.code(),
+            Feed::Period(period) | Feed::Forming(period) => period.code(),
             Feed::Symbol(ticker) => ticker.as_str(),
         }
     }
@@ -257,7 +258,7 @@ impl Graph {
     }
 
     pub fn periods(&self) -> Vec<Period> {
-        let mut periods: Vec<Period> = self.nodes.iter().filter_map(|n| if let Node::SeriesIn(_, Feed::Period(p)) = n { Some(*p) } else { None }).collect();
+        let mut periods: Vec<Period> = self.nodes.iter().filter_map(|n| if let Node::SeriesIn(_, Feed::Period(p) | Feed::Forming(p)) = n { Some(*p) } else { None }).collect();
         periods.sort_by_key(|p| Period::ALL.iter().position(|q| q == p));
         periods.dedup();
         periods
@@ -439,14 +440,19 @@ impl Graph {
             Node::Number(bits) => out.push_str(&number_text(f64::from_bits(*bits))),
             Node::Bool(b) => out.push_str(if *b { "True" } else { "False" }),
             Node::Series(field) => out.push_str(field.name()),
-            Node::SeriesIn(field, feed) => out.push_str(&format!("{}@{}", field.name(), feed.code())),
+            Node::SeriesIn(field, feed) => {
+                let current = if matches!(feed, Feed::Forming(_)) { ",current" } else { "" };
+                out.push_str(&format!("{}@{}{current}", field.name(), feed.code()));
+            }
             Node::Read(feed, inner) => {
-                let function = match feed {
-                    Feed::Period(_) => "tf",
-                    Feed::Symbol(_) => "symbol",
+                let (function, current) = match feed {
+                    Feed::Period(_) => ("tf", ""),
+                    Feed::Forming(_) => ("tf", ", current=True"),
+                    Feed::Symbol(_) => ("symbol", ""),
                 };
                 out.push_str(&format!("{function}(\"{}\", ", feed.code()));
                 self.write(*inner, out);
+                out.push_str(current);
                 out.push(')');
             }
             Node::Param(p) => out.push_str(&format!("param#{}", p.0)),

@@ -12,6 +12,7 @@ mod exec;
 mod exec_budget;
 mod feeds;
 mod format;
+mod forming;
 mod frames;
 mod golden;
 mod grammar;

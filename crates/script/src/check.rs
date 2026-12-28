@@ -13,6 +13,7 @@ use crate::program::{Action, ActionAt, Benchmark, Every, FillAt, Holdout, Param,
 
 const OUTSIDE_SERIES_IN_TF: &str = "`tf` 안의 식은 그 주기의 봉으로 계산합니다. 바깥에서 만든 계열 변수는 쓸 수 없으니 `tf(\"1W\", sma(close, 20))`처럼 안에서 계열을 직접 쓰세요.";
 const OUTSIDE_SERIES_IN_SYMBOL: &str = "`symbol` 안의 식은 그 종목의 봉으로 계산합니다. 바깥에서 만든 계열 변수는 쓸 수 없으니 `symbol(\"005930\", sma(close, 20))`처럼 안에서 계열을 직접 쓰세요.";
+const CURRENT: &str = "current";
 const NOT_A_RANGE: &str = "`for`는 `range(상수)`만 돕니다. 리스트나 계열을 도는 문법은 전략 코드에서 쓰지 않습니다. 봉을 하나씩 따라 계산할 때는 `for bar in bars:`를 씁니다.";
 const MINUTE_TF_IN_STRATEGY: &str = "분봉 `tf`는 차트 지표에서만 씁니다. 백테스트에서는 `tf`에 \"1W\"·\"1M\"·\"1Q\"·\"1Y\"를 쓰세요.";
 
@@ -157,10 +158,16 @@ struct Checker<'m> {
     unrolled: usize,
     conditional: Option<Branching>,
     frame: Option<Feed>,
-    tf_calls: Vec<(Period, Span)>,
+    tf_calls: Vec<TfCall>,
     symbols: Vec<Ticker>,
     buy_at_close: Option<Span>,
     time_stop_at_close: Option<CloseStop>,
+}
+
+struct TfCall {
+    feed: Feed,
+    writes_current: bool,
+    at: Span,
 }
 
 struct CloseStop {
@@ -367,7 +374,7 @@ fn valid_date(text: &str) -> bool {
 
 fn carried_into(feed: Feed) -> String {
     let function = match feed {
-        Feed::Period(_) => builtins::TF,
+        Feed::Period(_) | Feed::Forming(_) => builtins::TF,
         Feed::Symbol(_) => builtins::SYMBOL,
     };
     format!("`{function}`에는 `for … in bars:` 안에서 이어 계산하는 값을 넣을 수 없습니다. `{function}` 안에서 함수를 부르거나 묶음 뒤에서 쓰세요.")
@@ -519,7 +526,7 @@ impl<'m> Checker<'m> {
     fn outside_series(&self) -> &'static str {
         match self.frame {
             Some(Feed::Symbol(_)) => OUTSIDE_SERIES_IN_SYMBOL,
-            Some(Feed::Period(_)) | None => OUTSIDE_SERIES_IN_TF,
+            Some(Feed::Period(_) | Feed::Forming(_)) | None => OUTSIDE_SERIES_IN_TF,
         }
     }
 
@@ -1434,7 +1441,7 @@ impl<'m> Checker<'m> {
                 && !matches!(field, SeriesField::Open | SeriesField::High | SeriesField::Low | SeriesField::Close | SeriesField::Volume | SeriesField::Value)
             {
                 let function = match feed {
-                    Feed::Period(_) => builtins::TF,
+                    Feed::Period(_) | Feed::Forming(_) => builtins::TF,
                     Feed::Symbol(_) => builtins::SYMBOL,
                 };
                 return self.fail(span, Category::Invalid, format!("`{function}` 안에서는 시가·고가·저가·종가·거래량·거래대금만 읽습니다. {} `{function}` 밖에서 쓰세요.", topic(name)));
@@ -1788,21 +1795,45 @@ impl<'m> Checker<'m> {
 
     fn tf_call(&mut self, args: &[Arg], span: Span, locals: Option<&Locals>) -> Check<Value> {
         match self.frame {
-            Some(Feed::Period(_)) => return self.fail(span, Category::Invalid, "`tf` 안에 `tf`를 다시 쓸 수 없습니다."),
+            Some(Feed::Period(_) | Feed::Forming(_)) => return self.fail(span, Category::Invalid, "`tf` 안에 `tf`를 다시 쓸 수 없습니다."),
             Some(Feed::Symbol(_)) => return self.fail(span, Category::Invalid, "`symbol` 안에는 `tf`를 쓸 수 없습니다."),
             None => {}
         }
-        let (period_arg, x_arg) = self.feed_args("tf", ["period", "x"], "`tf`는 `tf(\"1W\", 식)`처럼 봉 주기와 식을 받습니다.", args, span)?;
+        let (named, rest): (Vec<&Arg>, Vec<&Arg>) = args.iter().partition(|arg| arg.name.as_ref().is_some_and(|name| name.name == CURRENT));
+        if let [_, again, ..] = named[..] {
+            return self.fail(again.value.span, Category::Invalid, "`current` 인수를 두 번 줬습니다.");
+        }
+        if self.mode == Mode::Strategy && named.is_empty() && rest.len() == 3 && rest.iter().all(|arg| arg.name.is_none()) {
+            return self.fail(rest[2].value.span, Category::Invalid, "`current`는 `current=True`처럼 이름을 적어 씁니다.");
+        }
+        let (period_arg, x_arg) = self.feed_args("tf", ["period", "x"], "`tf`는 `tf(\"1W\", 식)`처럼 봉 주기와 식을 받습니다.", &rest, span)?;
         let code = match self.eval(&period_arg.value, locals)? {
             Value::Text(code) => code,
             _ => return self.fail(period_arg.value.span, Category::Invalid, "`tf`의 봉 주기는 `\"1W\"` 같은 문자열이어야 합니다."),
         };
         let period = self.tf_period(&code, period_arg.value.span)?;
-        let value = self.read_from(Feed::Period(period), x_arg, span, locals)?;
+        let feed = match named.first() {
+            Some(current) if self.current_flag(current, period)? => Feed::Forming(period),
+            _ => Feed::Period(period),
+        };
+        let value = self.read_from(feed, x_arg, span, locals)?;
         if matches!(value, Value::Expr(id) if matches!(self.graph.node(id), Node::Read(..))) {
-            self.tf_calls.push((period, span));
+            self.tf_calls.push(TfCall { feed, writes_current: !named.is_empty(), at: span });
         }
         Ok(value)
+    }
+
+    fn current_flag(&mut self, arg: &Arg, period: Period) -> Check<bool> {
+        let ExprKind::Bool(current) = unwrapped(&arg.value).kind else {
+            return self.fail(arg.value.span, Category::Invalid, "`current`에는 `True`나 `False`를 그대로 씁니다.");
+        };
+        if self.mode == Mode::Indicator {
+            return self.fail(arg.value.span, Category::Invalid, "`current`는 백테스트에서만 씁니다. 지표의 `tf`는 끝난 긴 봉만 봅니다.");
+        }
+        if !matches!(period, Period::Week | Period::Month) {
+            return self.fail(arg.value.span, Category::Invalid, format!("`current`는 `tf`의 봉 주기가 \"1W\"·\"1M\"일 때만 씁니다: \"{}\"", period.code()));
+        }
+        Ok(current)
     }
 
     fn tf_period(&mut self, code: &str, span: Span) -> Check<Period> {
@@ -1818,11 +1849,11 @@ impl<'m> Checker<'m> {
 
     fn symbol_call(&mut self, args: &[Arg], span: Span, locals: Option<&Locals>) -> Check<Value> {
         match self.frame {
-            Some(Feed::Period(_)) => return self.fail(span, Category::Invalid, "`tf` 안에는 `symbol`을 쓸 수 없습니다."),
+            Some(Feed::Period(_) | Feed::Forming(_)) => return self.fail(span, Category::Invalid, "`tf` 안에는 `symbol`을 쓸 수 없습니다."),
             Some(Feed::Symbol(_)) => return self.fail(span, Category::Invalid, "`symbol` 안에 `symbol`을 다시 쓸 수 없습니다."),
             None => {}
         }
-        let (code_arg, x_arg) = self.feed_args("symbol", ["code", "x"], "`symbol`은 `symbol(\"005930\", close)`처럼 종목 코드와 식을 받습니다.", args, span)?;
+        let (code_arg, x_arg) = self.feed_args("symbol", ["code", "x"], "`symbol`은 `symbol(\"005930\", close)`처럼 종목 코드와 식을 받습니다.", &args.iter().collect::<Vec<_>>(), span)?;
         let code = match self.eval(&code_arg.value, locals)? {
             Value::Text(code) => code,
             Value::Poison => return Err(Fail),
@@ -1840,10 +1871,10 @@ impl<'m> Checker<'m> {
         self.read_from(Feed::Symbol(ticker), x_arg, span, locals)
     }
 
-    fn feed_args<'a>(&mut self, function: &str, names: [&str; 2], usage: &str, args: &'a [Arg], span: Span) -> Check<(&'a Arg, &'a Arg)> {
+    fn feed_args<'a>(&mut self, function: &str, names: [&str; 2], usage: &str, args: &[&'a Arg], span: Span) -> Check<(&'a Arg, &'a Arg)> {
         let mut slots: [Option<&Arg>; 2] = [None, None];
         let mut position = 0;
-        for arg in args {
+        for &arg in args {
             let at = match &arg.name {
                 None => {
                     position += 1;
@@ -1891,7 +1922,7 @@ impl<'m> Checker<'m> {
             return;
         };
         let code = period.code();
-        let tf_spans: Vec<Span> = std::mem::take(&mut self.tf_calls).into_iter().map(|(_, at)| at).collect();
+        let tf_spans: Vec<Span> = std::mem::take(&mut self.tf_calls).into_iter().map(|call| call.at).collect();
         for at in tf_spans {
             self.report(at, Category::NotYet, format!("분봉 전략(`{code}`)의 `tf`는 아직 지원하지 않는 기능입니다."));
         }
@@ -1958,8 +1989,13 @@ impl<'m> Checker<'m> {
     fn check_tf_periods(&mut self) {
         let base = self.actions.iter().find_map(|a| if let Action::Strategy { period, .. } = &a.action { Some(*period) } else { None }).unwrap_or(Period::Day);
         let rank = |p: Period| Period::ALL.iter().position(|q| *q == p).unwrap_or(0);
-        for (period, span) in std::mem::take(&mut self.tf_calls) {
-            if rank(period) <= rank(base) {
+        for TfCall { feed, writes_current, at: span } in std::mem::take(&mut self.tf_calls) {
+            let (Feed::Period(period) | Feed::Forming(period)) = feed else {
+                continue;
+            };
+            if writes_current && base != Period::Day {
+                self.report(span, Category::Invalid, format!("`current`는 일봉 전략에서만 씁니다. 전략 봉 주기가 \"{}\"입니다.", base.code()));
+            } else if rank(period) <= rank(base) {
                 self.report(span, Category::Invalid, format!("`tf`의 봉 주기 \"{}\"{} 전략 봉 주기 \"{}\"보다 길어야 합니다.", period.code(), particle(period.code(), "은", "는"), base.code()));
             }
         }

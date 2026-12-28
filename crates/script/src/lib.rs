@@ -6,6 +6,7 @@ mod check;
 pub mod diagnostic;
 pub mod exec;
 mod fold;
+mod forming;
 mod format;
 mod kernels;
 pub mod graph;

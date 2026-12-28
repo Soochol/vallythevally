@@ -139,9 +139,10 @@ impl Phrases<'_> {
             Node::Bool(true) => "항상".into(),
             Node::Bool(false) => "결코 아님".into(),
             Node::Series(field) => series_name(field).into(),
-            Node::SeriesIn(field, Feed::Period(period)) => format!("{} {}", period_name(period), series_name(field)),
+            Node::SeriesIn(field, Feed::Period(period) | Feed::Forming(period)) => format!("{} {}", period_name(period), series_name(field)),
             Node::SeriesIn(field, Feed::Symbol(_)) => series_name(field).into(),
             Node::Read(Feed::Period(period), inner) => format!("(지난 {} 기준 {})", period_name(period), self.raw(inner)),
+            Node::Read(Feed::Forming(period), inner) => format!("(그날까지의 {} 기준 {})", this_bar(period), self.raw(inner)),
             Node::Read(Feed::Symbol(ticker), inner) => format!("({}의 {})", ticker.as_str(), self.raw(inner)),
             Node::Param(_) => self.number(id).unwrap_or_default(),
             Node::Neg(a) => format!("-{}", self.raw(a)),
@@ -306,6 +307,14 @@ fn series_name(field: SeriesField) -> &'static str {
         SeriesField::DebtRatio => "부채비율",
         SeriesField::Time => "봉 시각",
         SeriesField::Session => "장 구분",
+    }
+}
+
+fn this_bar(period: Period) -> &'static str {
+    match period {
+        Period::Week => "이번 주 봉",
+        Period::Month => "이번 달 봉",
+        _ => period_name(period),
     }
 }
 
