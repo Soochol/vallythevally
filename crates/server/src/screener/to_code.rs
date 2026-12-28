@@ -706,7 +706,7 @@ mod tests {
                     if screener != code {
                         let only_screener: Vec<_> = screener.difference(&code).collect();
                         let only_code: Vec<_> = code.difference(&screener).collect();
-                        differing.push(format!("{}: 스크리너만 {only_screener:?} / 코드만 {only_code:?}", converted.source));
+                        differing.push(format!("{}: 조건검색만 {only_screener:?} / 코드만 {only_code:?}", converted.source));
                     }
                     widened += usize::from(screener.len() > screener_picks(&edition, &store, &joined(conditions.clone(), &[])).len());
                     short_picked += usize::from(screener.iter().any(|code| code.as_str() < "300099"));

@@ -153,7 +153,7 @@ test("과거 탭 결과에도 맞은 조건 열이 보인다", async ({ scenario
   ]));
   await page.goto("/chart");
   await openScreener(page);
-  await page.getByRole("radiogroup", { name: "스크리너 기준" }).getByRole("radio", { name: "과거" }).click();
+  await page.getByRole("radiogroup", { name: "조건검색 기준" }).getByRole("radio", { name: "과거" }).click();
   await panel(page).getByRole("button", { name: "검색", exact: true }).click();
 
   await expect(results(page).getByRole("columnheader", { name: "맞은 조건" })).toBeVisible();
@@ -172,7 +172,7 @@ async function searchPastAt(page: Page, screener: ScreenerScenario, width: numbe
   screener.showHistory(defaultHistoryResult(PAST_ROWS));
   await page.goto("/chart");
   await openScreener(page);
-  await page.getByRole("radiogroup", { name: "스크리너 기준" }).getByRole("radio", { name: "과거" }).click();
+  await page.getByRole("radiogroup", { name: "조건검색 기준" }).getByRole("radio", { name: "과거" }).click();
   await panel(page).locator("xpath=ancestor::*[@data-canvas-window]").evaluate((frame, px) => {
     frame.style.left = "0px";
     frame.style.width = `${px}px`;
@@ -231,8 +231,8 @@ test.describe("휴대폰", () => {
 
   async function openConditions(page: Page) {
     await page.goto("/chart?screen=home");
-    await openPhonePlace(page, "스크리너");
-    await phoneChoice(page, "스크리너 보기").getByRole("radio", { name: "조건", exact: true }).click();
+    await openPhonePlace(page, "조건검색");
+    await phoneChoice(page, "조건검색 보기").getByRole("radio", { name: "조건", exact: true }).click();
   }
 
   const items = (page: Page) => page.getByTestId("phone-screener-cond-item");
