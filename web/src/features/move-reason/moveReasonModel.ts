@@ -1,9 +1,13 @@
 import type { MoveReasonDetail } from "../../api/generated/MoveReasonDetail";
+import type { KstDate } from "../../api/generated/KstDate";
 import type { MoveReasonDirection } from "../../api/generated/MoveReasonDirection";
+import type { MoveReasonHistoryDay } from "../../api/generated/MoveReasonHistoryDay";
+import type { MoveReasonHistoryMove } from "../../api/generated/MoveReasonHistoryMove";
 import type { MoveReasonPrimary } from "../../api/generated/MoveReasonPrimary";
 import type { MoveReasons } from "../../api/generated/MoveReasons";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { formatPercent } from "../../lib/format";
+import { parseKstDate } from "../../lib/kstDate";
 import { formatNewsTime } from "../news/newsModel";
 
 type ThemeDetail = Extract<MoveReasonDetail, { kind: "theme" }>;
@@ -21,6 +25,14 @@ export interface MoveReasonCard {
   readonly direction: MoveReasonDirection;
   readonly title: string;
   readonly rows: readonly MoveReasonRow[];
+}
+
+export interface MoveReasonHistoryLine {
+  readonly date: KstDate;
+  readonly label: string;
+  readonly direction: MoveReasonDirection;
+  readonly peak: string;
+  readonly message: string;
 }
 
 export type MoveReasonPrimaryLine =
@@ -103,5 +115,43 @@ export function moveReasonCard(reasons: MoveReasons): MoveReasonCard | null {
     direction,
     title: TITLE[direction],
     rows: reasons.items.map((item, index) => row(item.detail, direction, item.since, index)),
+  };
+}
+
+export function dominantMove(day: MoveReasonHistoryDay): MoveReasonHistoryMove | null {
+  const [largest] = day.moves.toSorted(
+    (a, b) => Math.abs(b.peakChangePct) - Math.abs(a.peakChangePct) || Number(b.direction === "up") - Number(a.direction === "up"),
+  );
+  return largest ?? null;
+}
+
+export function moveReasonDayCard(day: MoveReasonHistoryDay): MoveReasonCard | null {
+  const move = dominantMove(day);
+  if (move === null || move.reasons.length === 0) return null;
+  const { direction } = move;
+  return {
+    direction,
+    title: TITLE[direction],
+    rows: move.reasons.map((item, index) => row(item.detail, direction, item.since, index)),
+  };
+}
+
+export function moveReasonDayLabel(date: KstDate, today: KstDate): string {
+  const parts = parseKstDate(date);
+  if (parts === null) return date;
+  const day = `${parts.month}월 ${parts.day}일`;
+  return parts.year === parseKstDate(today)?.year ? day : `${parts.year}년 ${day}`;
+}
+
+export function moveReasonHistoryLine(day: MoveReasonHistoryDay, today: KstDate): MoveReasonHistoryLine | null {
+  const move = dominantMove(day);
+  const message = moveReasonDayCard(day)?.rows[0]?.message;
+  if (move === null || message === undefined) return null;
+  return {
+    date: day.date,
+    label: moveReasonDayLabel(day.date, today),
+    direction: move.direction,
+    peak: formatPercent(move.peakChangePct),
+    message,
   };
 }

@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import type { KstDate } from "../api/generated/KstDate";
 import { jumpBadgeEqual, type JumpBadgeState } from "../chart/jumpBadge";
 import type { WindowId } from "../layout/kinds";
 
@@ -44,6 +45,13 @@ export const useJumpBadgeStore = create<JumpBadgeStoreState>()((set) => ({
 
 export function useJumpBadge(cellId: WindowId): JumpBadgeState | null {
   return useJumpBadgeStore((state) => state.byCell[cellId] ?? null);
+}
+
+export function useViewedPastDate(cellId: WindowId): KstDate | null {
+  return useJumpBadgeStore((state) => {
+    const badge = state.byCell[cellId];
+    return badge && !badge.returningToLive ? badge.date : null;
+  });
 }
 
 export function useJumpCalendarOpen(cellId: WindowId): boolean {
