@@ -4,9 +4,9 @@ import { KINDS } from "../../chart/indicators/kinds";
 import { asOneSettingsStep, withoutSettingsHistory } from "../../chart/settingsHistory";
 import { periodProfileOf, placementOfConfig, removeIndicator, type ChartSettings, type IndicatorConfig, type PeriodProfile } from "../../chart/settings";
 import type { WindowId } from "../../layout/kinds";
-import { discardDocument, flushDocuments } from "../../stores/customIndicatorLibrary";
+import { flushDocuments } from "../../stores/customIndicatorLibrary";
 import { placeOf, type CodeTarget } from "../../stores/codePanel";
-import { MAX_CUSTOM_INDICATORS, saveEntry, useCustomIndicators, type LibraryEntry } from "../../stores/customIndicators";
+import { discardEntry, MAX_CUSTOM_INDICATORS, saveEntry, useCustomIndicators, type LibraryEntry } from "../../stores/customIndicators";
 import { chartWindows, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import type { ScriptIndicator, ScriptIndicatorAnalysis } from "../../wasm/script/script";
@@ -224,7 +224,7 @@ export function openPanelSession(target: CodeTarget, analyze: Analyze, onGone: (
     },
     discard({ id }) {
       listed = false;
-      void discardDocument(id);
+      void discardEntry(id);
     },
     copy() {
       copyOntoChart();
