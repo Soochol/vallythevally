@@ -3,7 +3,7 @@ import type { ScreenPeriod } from "../../api/generated/ScreenPeriod";
 import { partner } from "../../lib/josa";
 import { CUSTOM_MINUTE_NOTE, conditionHold, type CustomContext, pickerChoices, type ShelfEntry } from "../../lib/customCondition";
 import { EXCLUDE_LABEL, isBarKind, isMinuteOnlyKind, isMinutePeriod, MARKET_LABEL, MINUTE_UNCOVERED_EXCLUDES, NO_CONDITIONS_SENTENCE, RANK_TOOLTIP } from "../../lib/screener";
-import { clausesOf, droppedLine, type DropSpot, JOIN_LABEL, type Join } from "../screen-dialog/clauses";
+import { blockPlaces, clausesOf, droppedLine, type DropSpot, JOIN_LABEL, type Join } from "../screen-dialog/clauses";
 import { CHOICE_LABEL, CustomParams, errorText, KindFields, NumberBox, Word, type LineUi } from "../screen-dialog/ConditionFields";
 import { FULL_CONDITIONS, groupChoices, pickCondition, searchConditionChoices, type ConditionChoice, type PickTarget } from "../screen-dialog/conditionPick";
 import { checkCondition, draftMinuteBars, duplicateCondition, editCondition, editNumber, excludesIn, hasPivotBreakoutOption, KIND_GROUPS, MARKETS, MAX_CONDITIONS, moveCondition, placeCondition, removeCondition, setJoin, setMinuteBars, toggleExclude, toggleMarket, togglePivotBreakoutOption, kindChoiceOf, type ConditionDraft, type FieldKey, type KindChoice, type ScreenDraft } from "../screen-dialog/screenForm";
@@ -82,7 +82,7 @@ export function SentenceConditions({ draft, locked, ids: given, pastMode = false
   const custom = useCustomContext("choices");
   const [drag, setDrag] = useState<{ key: number; over: DropSpot | null } | null>(null);
   const clauses = clausesOf(draft);
-  const places = clauses.flatMap((clause) => clause.map((_, i) => (clause.length === 1 ? undefined : i === 0 ? "first" : i === clause.length - 1 ? "last" : "middle")));
+  const places = blockPlaces(clauses);
   const preview = drag?.over ? droppedLine(clauses, drag.key, drag.over) : null;
   const previewJoin: Join = preview?.some((clause) => clause.length > 1 && clause.some((line) => line.key === drag?.key)) ? "or" : "and";
   const dropMark = (spot: DropSpot, side: "before" | "after") => (drag?.over && sameSpot(drag.over, spot) ? { "data-drop": side, "data-drop-word": JOIN_LABEL[previewJoin] } : {});

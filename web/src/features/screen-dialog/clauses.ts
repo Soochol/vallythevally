@@ -24,6 +24,11 @@ export function clausesOf({ conditions, joined = [] }: Grouped): ConditionDraft[
   return clauses;
 }
 
+export type BlockPlace = "first" | "middle" | "last" | undefined;
+
+export const blockPlaces = (clauses: Clauses): BlockPlace[] =>
+  clauses.flatMap((clause) => clause.map((_, i) => (clause.length === 1 ? undefined : i === 0 ? "first" : i === clause.length - 1 ? "last" : "middle")));
+
 export function withClauses(draft: ScreenDraft, clauses: Clauses): ScreenDraft {
   const { joined: _previous, ...rest } = draft;
   const conditions = clauses.flat();

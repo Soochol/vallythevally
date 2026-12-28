@@ -243,11 +243,29 @@ test.describe("휴대폰", () => {
 
     const pane = page.getByTestId("phone-screener-conditions-pane");
     await expect(items(page)).toHaveCount(3);
-    await expect(pane.locator(".phone-scr-clause[data-block]").getByTestId("phone-screener-cond-item")).toHaveCount(2);
+    await expect(pane.locator(".phone-scr-line[data-block]").getByTestId("phone-screener-cond-item")).toHaveCount(2);
     await expect(pane.getByText("또는", { exact: true })).toHaveCount(1);
     await expect(pane.getByText("그리고", { exact: true })).toHaveCount(0);
     await shot(page, testInfo, "phone-conditions");
   });
+
+  for (const joinedBefore of [undefined, [1]]) {
+    test(`조건 창에서 ${joinedBefore ? "그리고로 풀고" : "또는으로 묶고"} 닫으면 누른 조건으로 초점이 돌아온다`, async ({ scenario, page }) => {
+      seed(scenario, screenOf([20, 60, 120], joinedBefore));
+      await openConditions(page);
+      await items(page).nth(1).focus();
+      await page.keyboard.press("Enter");
+      const sheet = page.getByTestId("phone-screener-cond-sheet");
+      const choice = sheet.getByRole("group", { name: "위 조건과", exact: true }).getByRole("button", { name: joinedBefore ? "그리고" : "또는", exact: true });
+
+      await choice.click();
+      await expect(choice).toHaveAttribute("aria-pressed", "true");
+      await sheet.getByTestId("phone-screener-sheet-done").click();
+
+      await expect(sheet).toBeHidden();
+      await expect(items(page).nth(1)).toBeFocused();
+    });
+  }
 
   test("조건 창에서 위·아래와의 이음을 고르고 저장하면 결과 요약에 괄호로 적힌다", async ({ scenario, screener, page }, testInfo) => {
     seed(scenario, screenOf([20, 60, 120]));
