@@ -27,7 +27,7 @@ export function NavPageItem({ page, current = false, onDone }: { readonly page: 
         onDone();
       }}
     >
-      <NavItemFace glyph={<Glyph size={20} />} label={page.label} />
+      <NavItemFace glyph={<Glyph />} label={page.label} />
     </Link>
   );
 }

@@ -10,7 +10,6 @@
 .brand-wordmark svg { display:block; width:auto; height:1.3em; overflow:visible; }
 @media (width < 64rem) { .app-brand .brand-wordmark { display:none; } }
 .mock-badge { flex:none; font-weight:700; }
-.desktop-topbar .topbar-search-slot { --slot-gap:var(--size-8); display:flex; flex:1 1 0; align-items:center; justify-content:center; gap:var(--slot-gap); min-width:var(--size-320); }
 .replay-btn { display:inline-flex; align-items:center; justify-content:center; gap:var(--size-4); height:var(--ctl-s); min-width:var(--ctl-s); padding:0 var(--size-4); border-radius:var(--r-s); font-size:var(--fs-xs); font-weight:600; color:var(--text-2); flex:none; cursor:pointer; transition:background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .replay-btn:hover:not(:disabled) { background:var(--hover); color:var(--text); }
 .replay-btn:disabled, .replay-btn:disabled * { color: var(--text-off); cursor:not-allowed; }
@@ -117,7 +116,6 @@
 @media (width < 80rem) {
   .desktop-topbar { padding-inline:var(--size-8); }
   .topbar-zone { gap:var(--size-2); }
-  .desktop-topbar .topbar-search-slot { min-width:var(--size-220); }
   .desktop-topbar .venue-picker-prefix { display:none; }
   .shell-alert-slot { width:var(--ctl-m); }
   .shell-alert { width:var(--ctl-m); padding-inline:0; }
@@ -126,13 +124,11 @@
 @media (width < 64rem) {
   .desktop-topbar .tb-btn { padding-inline:var(--size-6); }
   .desktop-topbar .ui-badge.mock-badge { padding-inline:var(--size-4); }
-  .desktop-topbar .topbar-search-slot { --slot-gap:var(--size-4); min-width:var(--size-140); }
 }
 @media (width < 52rem) {
   .desktop-topbar { gap:var(--size-4); padding-inline:var(--size-6); }
   .desktop-topbar .tb-btn { padding-inline:var(--size-5); }
   .desktop-topbar .venue-picker { padding-inline:var(--size-2); gap:var(--size-2); }
-  .desktop-topbar .topbar-search-slot { --slot-gap:var(--size-4); min-width:var(--size-60); }
 }
 .phone-replay-row[data-replay="explore"], .phone-replay-row[data-replay="tick"] { gap:0; }
 .phone-replay-price { display:flex; flex:1 1 0; align-items:center; justify-content:space-between; gap:var(--size-8); min-width:0; overflow:hidden; max-width:100%; transition:opacity var(--dur) var(--ease), max-width var(--dur-slow) var(--ease); }

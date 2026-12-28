@@ -1,4 +1,5 @@
 import { type DragEvent, type RefObject, useId, useRef, useState } from "react";
+import type { Condition } from "../../api/generated/Condition";
 import type { ScreenPeriod } from "../../api/generated/ScreenPeriod";
 import { partner } from "../../lib/josa";
 import { CUSTOM_MINUTE_NOTE, conditionHold, type CustomContext, pickerChoices, type ShelfEntry } from "../../lib/customCondition";
@@ -6,7 +7,7 @@ import { EXCLUDE_LABEL, isBarKind, isMinuteOnlyKind, isMinutePeriod, MARKET_LABE
 import { blockPlaces, clausesOf, droppedLine, type DropSpot, JOIN_LABEL, type Join } from "../screen-dialog/clauses";
 import { CHOICE_LABEL, CustomParams, errorText, KindFields, NumberBox, Word, type LineUi } from "../screen-dialog/ConditionFields";
 import { FULL_CONDITIONS, groupChoices, pickCondition, searchConditionChoices, type ConditionChoice, type PickTarget } from "../screen-dialog/conditionPick";
-import { checkCondition, draftMinuteBars, duplicateCondition, editCondition, editNumber, excludesIn, hasPivotBreakoutOption, KIND_GROUPS, MARKETS, MAX_CONDITIONS, moveCondition, placeCondition, removeCondition, setJoin, setMinuteBars, toggleExclude, toggleMarket, togglePivotBreakoutOption, kindChoiceOf, type ConditionDraft, type FieldKey, type KindChoice, type ScreenDraft } from "../screen-dialog/screenForm";
+import { checkCondition, draftMinuteBars, duplicateCondition, editCondition, editNumber, excludesIn, hasPivotBreakoutOption, KIND_GROUPS, MARKETS, MAX_CONDITIONS, moveCondition, placeCondition, removeCondition, setJoin, setMinuteBars, toggleExclude, toggleMarket, togglePivotBreakoutOption, fieldsOf, kindChoiceOf, restoredLine, type ConditionDraft, type FieldKey, type KindChoice, type ScreenDraft } from "../screen-dialog/screenForm";
 import { ChevronIcon, CloseIcon, CopyIcon, GripIcon, MoreIcon, PlusIcon } from "../../ui/icons";
 import type { MenuItem } from "../menu/Menu";
 import { Select } from "../menu/Select";
@@ -18,7 +19,8 @@ import { openIndicatorCode } from "./indicatorCodeLink";
 import type { ScriptSpan } from "../../wasm/script/script.js";
 import { checkPastDraft, PAST_MARKET_CAP_NOTE, PAST_STATUS_EXCLUDE_NOTE, type PastEligibility } from "./pastEligibility";
 import { ScreenerMenu } from "./ScreenerMenu";
-import type { ConditionCode } from "./useConditionCode";
+import { SHOWS_CODE } from "./conditionCodeKinds";
+import type { LineCode } from "./useConditionCode";
 import { useFullRefusal } from "./useFullRefusal";
 
 interface Props {
@@ -27,7 +29,7 @@ interface Props {
   ids?: string;
   pastMode?: boolean;
   pastEligibility?: PastEligibility | null;
-  code?: ConditionCode;
+  code?: LineCode;
   onChange(change: (draft: ScreenDraft) => ScreenDraft): void;
 }
 
@@ -148,7 +150,7 @@ export function SentenceConditions({ draft, locked, ids: given, pastMode = false
                 <button type="button" aria-label={`조건 ${partner(String(index))} ${index + 1} 사이: ${JOIN_LABEL[join]}`} data-join={join} className="sentence-join-button" onClick={() => onChange((d) => setJoin(d, line.key, join === "or" ? "and" : "or"))}>{JOIN_LABEL[join]}</button>
               </div>
             )}
-            <div ref={code?.openedLine === line.key ? revealRow : undefined} className="sentence-line" aria-current={code?.openedLine === line.key || undefined} {...dropZone({ kind: "line", key: line.key })} {...(drag && drag.key !== line.key ? dropMark({ kind: "line", key: line.key }, lineSide(line.key)) : {})}>
+            <div ref={code?.openedLine === line.key ? revealRow : undefined} className="sentence-line" aria-current={code?.openedLine === line.key || undefined} data-copied={code?.copiedLine === line.key || undefined} onAnimationEnd={code?.copiedLine === line.key ? code.settled : undefined} {...dropZone({ kind: "line", key: line.key })} {...(drag && drag.key !== line.key ? dropMark({ kind: "line", key: line.key }, lineSide(line.key)) : {})}>
               <button type="button" draggable={!locked} aria-label={`조건 ${index + 1} 순서 끌어서 바꾸기`} className="mt-0.5 flex h-6 flex-none cursor-grab items-center text-text-2" onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(line.key)); setDrag({ key: line.key, over: null }); }} onDragEnd={() => setDrag(null)}><GripIcon size={14} /></button>
               <SentenceCondition
                 ids={ids}
@@ -208,7 +210,7 @@ interface LineProps {
   line: ConditionDraft;
   index: number;
   custom?: CustomContext;
-  code?: ConditionCode;
+  code?: LineCode;
   pastBlockReason?: string;
   pastMarketCapNote?: boolean;
   onChange(line: ConditionDraft): void;
@@ -254,6 +256,15 @@ export function SentenceCondition({ ids, line, index, custom, code, pastBlockRea
         {entry && <button type="button" className="btn btn-sm btn-ghost text-text-3 phone:hidden" aria-label={`${ui.label} 지표 코드 보기`} onClick={() => openCode(entry.id)}>코드 보기</button>}
       </div>
     )}
+    {code && SHOWS_CODE[line.kind] && (
+      <div className="mt-1 flex text-xs phone:hidden">
+        <button type="button" className="btn btn-sm btn-ghost -ml-2 text-text-3 aria-pressed:text-text" aria-label={`${ui.label} 코드 보기`} aria-pressed={code.openedLine === line.key} disabled={!checked.ok} onClick={() => checked.ok && code.openBase(line.key, index + 1, checked.condition, CHOICE_LABEL[ui.kind])}>코드 보기</button>
+      </div>
+    )}
+    {line.kind === "custom_indicator" && line.copiedFrom && <CopiedFrom label={ui.label} original={line.copiedFrom} onRestore={(original) => {
+      onChange(restoredLine(line, original));
+      if (code?.openedLine === line.key) code.openBase(line.key, index + 1, original, CHOICE_LABEL[kindChoiceOf(fieldsOf(original))]);
+    }} />}
     {hold && <p role={hold.kind === "broken" ? "alert" : "status"} className={`mt-1 text-xs ${hold.kind === "broken" ? "text-danger" : "text-text-3"}`}>{hold.message}</p>}
     {line.kind === "custom_indicator" && minutePeriod !== null && <p className="mt-1 text-xs text-text-3">{CUSTOM_MINUTE_NOTE}</p>}
     {pastBlockReason && <p role="alert" className="mt-1 text-xs text-danger">{pastBlockReason}</p>}
@@ -271,6 +282,15 @@ export function SentenceCondition({ ids, line, index, custom, code, pastBlockRea
     {(Object.entries(ui.errors) as [FieldKey, string][]).map(([key, message]) => <p key={key} id={`${ui.base}-${key}-error`} role="alert" className="mt-1 text-xs text-danger">{errorText(ui.kind, key, message, specs)}</p>)}
     {jump && entry && <button type="button" className="btn btn-sm mt-1 phone:hidden" onClick={() => openCode(entry.id, jump)}>코드에서 보기</button>}
   </div>;
+}
+
+function CopiedFrom({ label, original, onRestore }: { label: string; original: Condition; onRestore(original: Condition): void }) {
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-text-3">
+      <span>{CHOICE_LABEL[kindChoiceOf(fieldsOf(original))]}에서 복사함</span>
+      <button type="button" className="btn btn-sm btn-ghost" aria-label={`${label} 기본 조건으로`} onClick={() => onRestore(original)}>기본 조건으로</button>
+    </div>
+  );
 }
 
 type KindPick = ConditionChoice | { readonly entry: ShelfEntry };

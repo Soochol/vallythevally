@@ -6,10 +6,12 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { CustomIndicatorInput } from "../../api/generated/CustomIndicatorInput";
 import * as api from "../../api/customIndicators";
+import type { Condition } from "../../api/generated/Condition";
+import * as screenerApi from "../../api/screener";
 import type { IndicatorConfig } from "../../chart/settings";
 import { useCodePanel, type IndicatorCodeTarget } from "../../stores/codePanel";
 import { resetCustomIndicators } from "../../stores/customIndicatorLibrary";
-import { ensureCustomIndicators, saveEntry, useCustomIndicators } from "../../stores/customIndicators";
+import { ensureCustomIndicators, MAX_CUSTOM_INDICATORS, saveEntry, useCustomIndicators } from "../../stores/customIndicators";
 import { chartWindows, DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { usePersistStore } from "../../stores/persist";
 import { installDomShims } from "../../test/domSetup";
@@ -34,6 +36,7 @@ vi.mock("./language", async () => {
 vi.mock("../../lib/customDefiner", async () => {
   const script = await loaded.module();
   return {
+    judgeCustomNow: () => null,
     loadCustomDefiner: () => Promise.resolve((name: string, source: string) => {
       const read = script.analyzeIndicator(source);
       return read.ok ? { name, source, ...read.indicator } : null;
@@ -232,4 +235,49 @@ it("그릴 차트 없이 연 내 지표는 차트에 넣는 단추가 없고, �
   await act(async () => void fireEvent.click(menu.getByText("다른 것")));
   expect(target()).toEqual({ kind: "mine", indicatorId: "other", configId: null, chart: null, beside: CELL });
   expect(useLayoutStore.getState().layout).toBe(before);
+});
+
+const SURGE: Condition = { kind: "surge", period: "D", recentBars: 3, field: "volume", n: 20, times: 3 };
+const SURGE_CODE = 'k = param(3, 1, 100, label="배수")\n급증 = volume >= sma(volume, 20) * k';
+
+async function openBaseCondition() {
+  vi.spyOn(screenerApi, "fetchConditionCode").mockResolvedValue({ source: SURGE_CODE, output: { from: "variable", name: "급증" } });
+  useCodePanel.getState().openCode(
+    { kind: "condition", indicatorId: "copy", condition: SURGE, name: "거래 급증", chart: null, beside: CELL },
+    { window: CELL, screen: "screen", indicatorId: "copy", line: 0, created: false, base: { condition: SURGE, number: 2, phase: "untouched" } },
+  );
+  render(<CodePanel />, { wrapper });
+  await editorText();
+  await act(async () => {});
+  return EditorView.findFromDOM(await editorText())!;
+}
+
+it("로그인하지 않은 방문자는 기본 조건의 코드를 보기만 하고 로그인하라는 안내를 받는다", async () => {
+  const view = await openBaseCondition();
+  expect(screen.getByRole("status").textContent).toBe("고치려면 로그인해 주세요");
+  expect(screen.getByRole("button", { name: "로그인" })).toBeTruthy();
+  expect(view.state.readOnly).toBe(true);
+  act(() => view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: "급증 = close > open" }, userEvent: "input.type" }));
+  expect(view.state.doc.toString()).toBe(SURGE_CODE);
+  await press("더 보기");
+  expect(screen.queryByRole("menuitem", { name: "복사본 만들기" })).toBeNull();
+  expect(names()).toEqual([]);
+});
+
+it("내 지표가 100개면 코드는 보이고, 고쳐도 복사본을 못 만든 까닭을 알리고 조건은 그대로 둔다", async () => {
+  cleanup();
+  resetCustomIndicators();
+  const full = Array.from({ length: MAX_CUSTOM_INDICATORS }, (_, index) => ({ id: `held-${index}`, name: `지표 ${index}`, source: SOURCE, look: { place: null, plots: [] }, revision: 1, updatedAt: 1 }));
+  vi.spyOn(api, "fetchCustomIndicators").mockResolvedValue(full);
+  const sent = vi.spyOn(api, "saveCustomIndicator");
+  usePersistStore.setState({ phase: { kind: "ready" } });
+  await ensureCustomIndicators();
+  const view = await openBaseCondition();
+  expect(screen.getByRole("status").textContent).toBe("고치면 복사본이 생기고, 이 조건식의 2번 조건만 복사본으로 바뀝니다");
+
+  act(() => view.dispatch({ changes: { from: view.state.doc.length, insert: " and close > open" } }));
+
+  expect((await screen.findByText(`내 지표는 ${MAX_CUSTOM_INDICATORS}개까지 저장할 수 있어 조건은 그대로 둡니다`)).getAttribute("role")).toBe("status");
+  expect(names()).toHaveLength(MAX_CUSTOM_INDICATORS);
+  expect(sent).not.toHaveBeenCalled();
 });

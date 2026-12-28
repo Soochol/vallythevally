@@ -165,6 +165,39 @@ async fn screens_start_empty_are_replaced_whole_and_survive_a_restart() {
     server.stop().await;
 }
 
+fn copy_of(original: &Value) -> Value {
+    json!({"kind": "custom_indicator", "period": "D", "recentBars": 1, "indicatorId": "copy", "output": {"from": "variable", "name": "신고가"}, "test": {"kind": "holds"}, "copiedFrom": original})
+}
+
+#[tokio::test]
+async fn a_copy_of_a_basic_condition_keeps_its_original_and_a_broken_original_is_refused() {
+    let fake = ScriptedTransport::new();
+    let tmp = tempfile::tempdir().unwrap();
+    let lock = tmp.path().join("run/server.lock");
+    let server = spawn_screens(&fake, &lock, tmp.path());
+    let api = ScreensApi::of(&server).await;
+    let mut without_original = copy_of(&Value::Null);
+    without_original.as_object_mut().unwrap().remove("copiedFrom");
+    let saved = screens(vec![screen_of("S1", "복사본", vec![copy_of(&example("new_high")), without_original])], 1);
+    assert_eq!(api.put(saved.to_string()).await, (200, saved.clone()));
+    server.stop().await;
+
+    let server = spawn_screens(&fake, &lock, tmp.path());
+    let api = ScreensApi::of(&server).await;
+    assert_eq!(api.get().await, (200, saved.clone()), "원본은 그대로 돌아오고, 없는 조건에는 칸을 만들지 않는다");
+
+    for (original, reason) in [
+        (copy_of(&example("new_high")), "원본 조건에는 내 지표를 넣을 수 없습니다"),
+        (with(example("new_high"), "n", json!(0)), "복사본의 원본 조건: n은"),
+    ] {
+        let (status, body) = api.put(screens(vec![screen_of("S2", "깨진 원본", vec![copy_of(&original)])], 2).to_string()).await;
+        assert_eq!(status, 400, "{body}");
+        assert!(body.to_string().contains(reason), "{body}");
+    }
+    assert_eq!(api.get().await, (200, saved));
+    server.stop().await;
+}
+
 #[tokio::test]
 async fn every_condition_kind_and_test_is_saved_as_sent() {
     let fake = ScriptedTransport::new();

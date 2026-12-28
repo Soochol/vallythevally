@@ -5,7 +5,7 @@ import type { Screen } from "../../api/generated/Screen";
 import type { CustomContext } from "../../lib/customCondition";
 import { MINUTE_RETENTION } from "../../lib/screener";
 import init, * as script from "../../wasm/script/script.js";
-import { addCondition, checkCondition, checkDraft, chooseIndicator, type ConditionDraft, draftOf } from "./screenForm";
+import { addCondition, checkCondition, checkDraft, chooseIndicator, chooseOutput, type ConditionDraft, copiedLine, type CustomDraft, draftOf, duplicateCondition, restoredLine } from "./screenForm";
 
 beforeAll(async () => {
   await init({ module_or_path: await readFile(new URL("../../wasm/script/script_bg.wasm", import.meta.url)) });
@@ -109,5 +109,37 @@ describe("내 지표 조건", () => {
       const source = "a = param(12, 4, 48)\nb = param(2, 1, 4)\nsignal = close > sma(close, a / b)";
       expect(written(custom({ period, params: { a: 18, b: 4 } }), source)).toEqual({ ok: false, errors: { indicator: refusal(4.5) } });
     });
+  });
+});
+
+describe("기본 조건에서 만든 복사본", () => {
+  const surge: Condition = { kind: "surge", period: "W", recentBars: 3, field: "volume", n: 20, times: 3 };
+  const whale: Condition = { kind: "whale_net_buy", days: 5, minMillionWon: 100, maxMillionWon: null };
+  const screenOfLines = (...conditions: Condition[]): Screen => ({ id: "s", name: "조건식", conditions, markets: ["kospi"], exclude: [] });
+  const copyOf = (original: Condition) => {
+    const draft = draftOf(screenOfLines(original));
+    return { ...draft, conditions: [copiedLine(draft.conditions[0]!, original, "mine", { from: "variable", name: "signal" })] };
+  };
+
+  it("원래 조건을 지닌 채 저장하고 다시 열어도 그대로다", () => {
+    const checked = checkCondition(copyOf(surge).conditions[0]!, contextOf(SOURCE));
+    if (!checked.ok) throw new Error("조건이 되어야 한다");
+    expect(checked.condition).toEqual(custom({ period: "W", recentBars: 3, copiedFrom: surge }));
+    expect(written(checked.condition)).toEqual(checked.condition);
+  });
+
+  it("기간이 없는 조건의 복사본은 일봉에서 최근 1봉만 본다", () => {
+    expect(copyOf(whale).conditions[0]).toMatchObject({ kind: "custom_indicator", period: "D", recentBars: "1", copiedFrom: whale });
+  });
+
+  it("기본 조건으로 되돌리면 원래 숫자와 주기가 돌아온다", () => {
+    expect(restoredLine(copyOf(surge).conditions[0]!, surge)).toEqual(draftOf(screenOfLines(surge)).conditions[0]);
+  });
+
+  it("복제하면 따라가고 다른 지표를 고르면 지운다", () => {
+    const copied = copyOf(surge);
+    expect(duplicateCondition(copied, 0).conditions.map((line) => line.kind === "custom_indicator" && line.copiedFrom)).toEqual([surge, surge]);
+    expect(chooseOutput(copied.conditions[0] as CustomDraft, definitionOf(SOURCE).choices[0]!)).toMatchObject({ copiedFrom: surge });
+    expect(chooseIndicator(copied, 0, { id: "another", definition: definitionOf(SOURCE) }).conditions[0]).not.toHaveProperty("copiedFrom");
   });
 });

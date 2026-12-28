@@ -248,6 +248,19 @@
       },
       "data": "/source"
     },
+    "screener-condition-code": {
+      "route": "/api/screener/condition-code",
+      "label": "조건을 지표 코드로",
+      "request": "/api/screener/condition-code",
+      "body": {
+        "kind": "new_high",
+        "period": "D",
+        "field": "high",
+        "n": 20,
+        "recentBars": 1
+      },
+      "data": "/source"
+    },
     "backtest-sweep": {
       "route": "/api/backtest/sweep",
       "label": "백테스트 값 훑기",

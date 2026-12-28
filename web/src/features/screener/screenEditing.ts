@@ -123,6 +123,7 @@ function current(list: Screens, source: Screen, edits: Edits): EditState {
   const edit = edits[source.id];
   if (!edit) return fresh(list, source);
   if (isDirty(edit) || edit.saving.kind === "saving") return edit;
+  if (edit.initial && stableJson(edit.source) === stableJson(source)) return { ...edit, base: list };
   return { ...fresh(list, source), saving: edit.saving, tried: edit.tried };
 }
 

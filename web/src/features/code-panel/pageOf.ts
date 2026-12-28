@@ -5,6 +5,7 @@ const PAGE_OF: Record<CodeTarget["kind"], PageId> = {
   builtin: "workspace",
   mine: "workspace",
   new: "workspace",
+  condition: "workspace",
   strategy: "backtest",
 };
 

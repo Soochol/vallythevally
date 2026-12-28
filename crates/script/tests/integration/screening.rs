@@ -171,15 +171,40 @@ fn the_fingerprint_follows_the_calculation_and_not_the_names() {
 
 #[test]
 fn an_indicator_reading_other_materials_or_periods_cannot_screen() {
-    for (source, needle) in [("v = close\nunused = program_net\n", "`program_net`"), ("v = close\ndef f(x):\n    return x + kosdaq\nw = f(close)\n", "`kosdaq`"), ("v = close\nplot(program_net, \"프\")\n", "`program_net`")] {
+    for (source, needle) in [("v = close\nunused = foreign_net\n", "`foreign_net`"), ("v = close\ndef f(x):\n    return x + kosdaq\nw = f(close)\n", "`kosdaq`"), ("v = close\nplot(institution_net, \"기\")\n", "`institution_net`"), ("v = program_net + foreign_net\n", "`foreign_net`")] {
         let indicator = drawn(source);
         let reason = indicator.unscreenable().expect(source);
-        assert!(reason.contains(needle) && reason.contains("가격·거래량·거래대금만"), "{source}: {reason}");
+        assert!(reason.contains(needle) && reason.contains("가격·거래량·거래대금·프로그램·고래·VI만") && !reason.contains("`program_net`"), "{source}: {reason}");
         assert_eq!(refused(source, &compare("v", Comparison::Above, 0.0), &[]), JudgeError::Unscreenable(reason));
     }
     let periods = drawn("v = close\nweek = tf(\"1W\", close)\n").unscreenable().unwrap();
     assert!(periods.starts_with("`tf`"), "{periods}");
     assert_eq!(drawn("v = sma(close, 5) + volume + value + high - low + open\n").unscreenable(), None);
+}
+
+#[test]
+fn program_whale_and_vi_can_screen_on_daily_bars_only() {
+    for (source, needle) in [("v = program_net\n", "`program_net`"), ("v = sum(whale_net, 5)\n", "`whale_net`"), ("v = close\nunused = vi_count\n", "`vi_count`"), ("v = close\nplot(program_net, \"프\")\n", "`program_net`")] {
+        let indicator = drawn(source);
+        assert_eq!(indicator.unscreenable(), None, "{source}");
+        let reason = indicator.day_only().expect(source);
+        assert!(reason.contains(needle) && reason.contains("일봉"), "{source}: {reason}");
+        assert!(Judge::new(&indicator, &compare("v", Comparison::Above, 0.0), &values(&[])).is_ok(), "{source}");
+    }
+    assert_eq!(drawn("v = close + volume\n").day_only(), None);
+}
+
+#[test]
+fn a_judge_runs_on_market_days_only_when_it_reads_collected_materials_and_nothing_of_the_price() {
+    let on_market_days = |expr: &str| judge(&format!("v = {expr}\n"), &compare("v", Comparison::Above, 0.0), &[]).judged_on_market_days();
+    for expr in ["program_net", "sum(program_net if defined(program_net) else 0, 3)", "count(defined(whale_net), 5)", "ema(vi_count, 3) + shift(program_net, 1)", "max(abs(whale_net), 1) * round(program_net, 1)", "cum_day(vi_count) + bars_since(program_net > 0)", "highest(whale_net, 4) - stdev(program_net, 3)"] {
+        assert!(on_market_days(expr), "{expr}");
+    }
+    for expr in ["close", "program_net + close", "program_net * volume", "atr(3) + program_net", "program_net + obv()", "vwap_n(3) - whale_net", "true_range() * vi_count", "stoch_k(9, 3, 4) + program_net"] {
+        assert!(!on_market_days(expr), "{expr}");
+    }
+    let unused_price = judge("x = close\nv = program_net\n", &compare("v", Comparison::Above, 0.0), &[]);
+    assert!(unused_price.judged_on_market_days() && unused_price.reads_collected());
 }
 
 fn first_defined(indicator: &Indicator, name: &str, bars: &Synthetic) -> Option<usize> {

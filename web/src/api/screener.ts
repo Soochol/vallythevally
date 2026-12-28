@@ -1,5 +1,7 @@
 import { type QueryClient, queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isUpdating, msUntilStatusTurns } from "../lib/screener";
+import type { Condition } from "./generated/Condition";
+import type { ConditionCode } from "./generated/ConditionCode";
 import type { LiveToken } from "./generated/LiveToken";
 import type { Revision } from "./generated/Revision";
 import type { Screen } from "./generated/Screen";
@@ -55,6 +57,7 @@ async function parseHistoryRefused(res: Response): Promise<ScreenerHistoryRefuse
 }
 
 export const runScreen = (screen: Screen) => sendJson<ScreenerResult>("POST", "/api/screener/run", JSON.stringify(screen));
+export const fetchConditionCode = (condition: Condition, signal?: AbortSignal) => sendJson<ConditionCode>("POST", "/api/screener/condition-code", JSON.stringify(condition), { signal });
 
 export async function runScreenHistory(req: ScreenerHistoryRequest, signal?: AbortSignal): Promise<ScreenerHistoryResult> {
   let res: Response;

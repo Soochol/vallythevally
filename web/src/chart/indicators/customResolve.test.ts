@@ -21,7 +21,7 @@ const definition = (labels: readonly string[]): CustomDefinition => ({
   series: ["close"],
   frames: [],
   place: "own",
-  cloud: null, choices: [], unscreenable: null,
+  cloud: null, choices: [], unscreenable: null, dayOnly: null,
 });
 
 const config = (id: string, params: Record<string, number>, color: "ind-2" | "ind-3", indicatorId = "doc"): IndicatorConfig => ({

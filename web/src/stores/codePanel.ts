@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import type { Condition } from "../api/generated/Condition";
 import type { WindowId } from "../layout/kinds";
 import type { StrategyCaret } from "../lib/strategyCodeHost";
 import type { ScriptSpan } from "../wasm/script/script.js";
@@ -9,7 +10,8 @@ import { useSelectionStore } from "./selection";
 export type IndicatorCodeTarget =
   | { kind: "builtin"; configId: string; chart: WindowId; beside: WindowId; draft?: string }
   | { kind: "mine"; indicatorId: string; configId: string | null; chart: WindowId | null; beside: WindowId; reveal?: ScriptSpan }
-  | { kind: "new"; chart: WindowId | null; beside: WindowId; indicatorId?: string };
+  | { kind: "new"; chart: WindowId | null; beside: WindowId; indicatorId?: string }
+  | { kind: "condition"; indicatorId: string; condition: Condition; name: string; chart: null; beside: WindowId };
 
 export type StrategyCodeTarget = { kind: "strategy"; caret?: StrategyCaret };
 

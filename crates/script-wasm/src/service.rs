@@ -64,7 +64,7 @@ fn indicator_of(indicator: &script::Indicator) -> Value {
     let symbols: Vec<String> = indicator.symbols().iter().map(|ticker| ticker.as_str().to_string()).collect();
     let series: Vec<&str> = layout.series.iter().map(|field| field.name()).collect();
     let choices: Vec<Value> = indicator.choices().iter().map(|c| json!({"from": c.from.wire(), "name": c.name, "boolean": c.boolean, "line": c.line, "calc": c.calc})).collect();
-    json!({"params": params_of(&indicator.params), "plots": plots, "marks": marks, "fills": fills, "paints": paints, "numbers": numbers, "alerts": alerts, "series": series, "frames": frames, "symbols": symbols, "place": layout.place.wire(), "cloud": layout.cloud, "choices": choices, "unscreenable": indicator.unscreenable()})
+    json!({"params": params_of(&indicator.params), "plots": plots, "marks": marks, "fills": fills, "paints": paints, "numbers": numbers, "alerts": alerts, "series": series, "frames": frames, "symbols": symbols, "place": layout.place.wire(), "cloud": layout.cloud, "choices": choices, "unscreenable": indicator.unscreenable(), "dayOnly": indicator.day_only()})
 }
 
 pub fn indicator_verdict(source: &str, rule: &str, keys: &[String], values: &[f64], recent: u32, retained: Option<u32>) -> Result<Value, String> {

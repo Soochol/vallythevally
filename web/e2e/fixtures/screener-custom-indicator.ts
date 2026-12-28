@@ -31,6 +31,10 @@ export function indicatorLibrary(scenario: Scenario, ...initial: CustomIndicator
   scenario.on((url) => url.pathname === "/api/setup/custom-indicators", () => ({ body: [...held.values()] }));
   scenario.on((url) => url.pathname.startsWith("/api/setup/custom-indicators/"), (request) => {
     const id = decodeURIComponent(new URL(request.url()).pathname.split("/").at(-1)!);
+    if (request.method() === "DELETE") {
+      held.delete(id);
+      return { status: 204 };
+    }
     const document = { ...request.postDataJSON(), updatedAt: 1 } as CustomIndicator;
     held.set(id, document);
     return { body: document };

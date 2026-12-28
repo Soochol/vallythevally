@@ -11,7 +11,7 @@ import { saveLabel, saveText } from "./saveStatus";
 const COPIED_CODE_MS = 2000;
 
 export interface EditorHeadProps extends Pick<IndicatorEditorProps,
-  "name" | "onRename" | "base" | "description" | "onDescribe" | "view" | "copied" | "onRetry" | "onLogin" | "restore" | "canUndo" | "onUndo"
+  "name" | "onRename" | "base" | "description" | "onDescribe" | "view" | "status" | "copied" | "onRetry" | "onLogin" | "restore" | "canUndo" | "onUndo"
   | "onCopy" | "chart" | "removal" | "removed" | "source" | "loading" | "onLoading" | "load" | "onClose"> {
   readonly dictionaryOpen: boolean;
   onToggleDictionary(): void;
@@ -40,7 +40,7 @@ function removalHint(conditions: number): string {
 }
 
 export function EditorHead(props: EditorHeadProps) {
-  const { name, base, view, description, dictionaryOpen, chart, removal, removed, restore } = props;
+  const { name, base, view, description, dictionaryOpen, chart, removal, removed, restore, status } = props;
   const [draftName, setDraftName] = useState<string | null>(null);
   const [draftDescription, setDraftDescription] = useState<string | null>(null);
   const [describing, setDescribing] = useState(false);
@@ -57,7 +57,7 @@ export function EditorHead(props: EditorHeadProps) {
   const say = (text: string) => (props.copied ? `복사본을 만들었습니다 · ${text}` : text);
   const notice = copiedCode.said ?? (removed && `‘${removed.name}’ 지움`);
   const shown = notice ?? say(saveLabel(view));
-  const inline = notice === null && !props.copied && (view.kind === "account" || view.kind === "saving" || view.kind === "broken");
+  const inline = notice === null && !status && !props.copied && (view.kind === "account" || view.kind === "saving" || view.kind === "broken");
 
   const making: MenuItem[] = [
     ...(base ? [] : [{ kind: "action", label: description === "" ? "설명 적기" : "설명 고치기", icon: <MenuGlyph name="pen" />, onSelect: () => setDescribing(true) } satisfies MenuItem]),
@@ -75,7 +75,7 @@ export function EditorHead(props: EditorHeadProps) {
   return (
     <>
       <CodeHead
-        name={base ? <><span className="ci-title" title={base.about} data-hover-tooltip="">{base.label}</span><span className="win-tag">기본 지표</span></> : (
+        name={base ? <><span className="ci-title" title={base.about} data-hover-tooltip="">{base.label}</span><span className="win-tag">{base.tag}</span></> : (
           <input
             className="ci-title"
             aria-label="지표 이름"
@@ -107,7 +107,12 @@ export function EditorHead(props: EditorHeadProps) {
           />
         )}
         inline={inline}
-        status={(
+        status={status && notice === null ? (
+          <>
+            <span className="ci-saved" data-state="condition" role="status">{status.text}</span>
+            {status.action && <button type="button" className="btn btn-sm" aria-label={status.action.name} onClick={status.action.run}>{status.action.label}</button>}
+          </>
+        ) : (
           <>
             {inline && view.kind === "account" && <CheckIcon size={14} />}
             <span className="ci-saved" data-state={view.kind} role="status" title={notice ?? say(saveText(view))} data-hover-tooltip="">{shown}</span>

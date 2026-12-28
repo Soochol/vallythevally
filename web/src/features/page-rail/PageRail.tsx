@@ -32,7 +32,7 @@ function RailPageLink({ page: { id, path, label }, current }: { readonly page: R
         if (!passVisitorGate({ page: id })) event.preventDefault();
       }}
     >
-      <Glyph size={20} />
+      <Glyph />
       <span className="sr-only">{label}</span>
       {id === "ops" && (
         <Suspense fallback={null}>

@@ -1,20 +1,22 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use domain::{KstDate, StockCode};
 use script::Indicator;
 use script::calendar::day_number;
-use script::exec::Bars;
+use script::exec::{Bars, MarketColumns};
 use script::screening::{Comparison, Judge, Operand, Output, OutputKind, OverlongAt, Rule, Test};
 
 use super::memory::fold::ActiveBar;
 use super::line::{Cell, natural_value};
-use super::memory::PeriodBars;
+use super::memory::{Edition, PeriodBars};
 use super::minute::fold::MinuteBarsView;
 use super::period::{minute_retention, period_name};
 use super::rules::RunnableScreen;
-use crate::api::{ApiErrorCode, BarField, IndicatorCompare, IndicatorOperand, IndicatorOutput, IndicatorOutputKind, IndicatorTest, ScreenPeriod};
+use super::store::{MicroRefresh, MicroSums};
+use crate::api::{ApiErrorCode, BarField, ConditionCode, IndicatorCompare, IndicatorOperand, IndicatorOutput, IndicatorOutputKind, IndicatorTest, ScreenPeriod};
 use crate::backtest_input::parallel;
 use crate::backtest_run::{Columns, columns};
 use crate::compute_gate::Stop;
@@ -65,6 +67,12 @@ pub(super) struct CustomLine {
     pub(super) judge: Judge,
 }
 
+impl CustomLine {
+    pub(super) fn dates_matches(&self) -> bool {
+        !self.judge.judged_on_market_days()
+    }
+}
+
 pub(super) enum Customs {
     Drafts(Vec<CustomDraft>),
     Bound { lines: Vec<CustomLine>, code: Option<String> },
@@ -96,6 +104,13 @@ impl Customs {
         match self {
             Customs::Drafts(drafts) => drafts.iter().map(|draft| draft.spec.indicator_id.clone()).collect(),
             Customs::Bound { lines, .. } => lines.iter().map(|line| line.indicator_id.clone()).collect(),
+        }
+    }
+
+    pub(super) fn reads_collected(&self) -> bool {
+        match self {
+            Customs::Drafts(_) => false,
+            Customs::Bound { lines, .. } => lines.iter().any(|line| line.judge.reads_collected()),
         }
     }
 }
@@ -168,13 +183,28 @@ fn overlong_reason(judge: &Judge, spec: &CustomSpec) -> Option<String> {
     Some(format!("{name} 조건은 {subject} {}보다 크게 할 수 없습니다", overlong.max))
 }
 
+fn runnable_judge(indicator: &Indicator, spec: &CustomSpec) -> Result<Judge, String> {
+    let judge = Judge::new(indicator, &spec.rule, &spec.params).map_err(|error| error.to_string())?;
+    if spec.period != ScreenPeriod::Day
+        && let Some(why) = indicator.day_only()
+    {
+        return Err(why);
+    }
+    match overlong_reason(&judge, spec) {
+        Some(why) => Err(why),
+        None => Ok(judge),
+    }
+}
+
+pub(super) fn check_code(period: ScreenPeriod, recent_bars: u64, code: &ConditionCode) -> Result<(), String> {
+    let indicator = script::compile_indicator(&code.source).map_err(|diagnostics| diagnostics.first().map(ToString::to_string).unwrap_or_default())?;
+    let checked = spec(period, recent_bars, "code", &code.output, &IndicatorTest::Holds, &BTreeMap::new())?;
+    runnable_judge(&indicator, &checked).map(|_| ())
+}
+
 fn bound_line(draft: &CustomDraft, indicator: &Indicator) -> Result<CustomLine, ApiFailure> {
     let spec = &draft.spec;
-    let refuse = |why: String| ApiFailure::bad_request(format!("{}: {why}", draft.label));
-    let judge = Judge::new(indicator, &spec.rule, &spec.params).map_err(|error| refuse(error.to_string()))?;
-    if let Some(why) = overlong_reason(&judge, spec) {
-        return Err(refuse(why));
-    }
+    let judge = runnable_judge(indicator, spec).map_err(|why| ApiFailure::bad_request(format!("{}: {why}", draft.label)))?;
     Ok(CustomLine {
         at: draft.at,
         period: spec.period,
@@ -226,10 +256,98 @@ impl RunnableScreen {
     }
 }
 
+#[derive(Debug, Clone, Copy)]
+pub(super) struct CollectedDay {
+    pub(super) day: KstDate,
+    program_net: f64,
+    whale_net: f64,
+    vi_count: f64,
+}
+
+impl CollectedDay {
+    pub(super) fn stored(day: KstDate, values: [f64; 3]) -> CollectedDay {
+        let [program_net, whale_net, vi_count] = values.map(|value| if value.is_nan() { 0.0 } else { value });
+        CollectedDay { day, program_net, whale_net, vi_count }
+    }
+
+    fn summed(day: KstDate, sums: MicroSums) -> CollectedDay {
+        CollectedDay { day, program_net: sums.program_net_won as f64, whale_net: sums.whale_net_won as f64, vi_count: f64::from(sums.vi_count) }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct CollectedByStock<'a> {
+    held: Option<(&'a Edition, KstDate)>,
+    outdated: HashSet<KstDate>,
+    fresh: HashMap<StockCode, Vec<CollectedDay>>,
+}
+
+impl<'a> CollectedByStock<'a> {
+    pub(super) fn over(edition: &'a Edition, as_of: KstDate, MicroRefresh { outdated, rows }: MicroRefresh) -> CollectedByStock<'a> {
+        let mut fresh: HashMap<StockCode, Vec<CollectedDay>> = HashMap::new();
+        for (day, code, sums) in rows {
+            fresh.entry(code).or_default().push(CollectedDay::summed(day, sums));
+        }
+        CollectedByStock { held: Some((edition, as_of)), outdated, fresh }
+    }
+
+    pub(super) fn of(&self, stored: usize, code: &StockCode) -> Vec<CollectedDay> {
+        let held = self.held.map_or(&[][..], |(edition, as_of)| {
+            let days = edition.micro(stored);
+            &days[..days.partition_point(|&(day, _)| day <= as_of)]
+        });
+        let mut days: Vec<CollectedDay> = held.iter().filter(|(day, _)| !self.outdated.contains(day)).map(|&(day, values)| CollectedDay::stored(day, values)).collect();
+        if let Some(fresh) = self.fresh.get(code) {
+            days.extend_from_slice(fresh);
+            days.sort_by_key(|row| row.day);
+        }
+        days
+    }
+}
+
+struct CollectedColumns {
+    program_net: Vec<f64>,
+    whale_net: Vec<f64>,
+    vi_count: Vec<f64>,
+    absent: Vec<f64>,
+}
+
+impl CollectedColumns {
+    fn without_rows(len: usize) -> CollectedColumns {
+        let absent = vec![f64::NAN; len];
+        CollectedColumns { program_net: absent.clone(), whale_net: absent.clone(), vi_count: absent.clone(), absent }
+    }
+
+    fn add(&mut self, at: usize, row: &CollectedDay) {
+        for (column, value) in [(&mut self.program_net, row.program_net), (&mut self.whale_net, row.whale_net), (&mut self.vi_count, row.vi_count)] {
+            column[at] = if column[at].is_nan() { value } else { column[at] + value };
+        }
+    }
+}
+
+pub(super) struct MarketGrid {
+    days: Vec<KstDate>,
+    day_numbers: Vec<u32>,
+    padding: usize,
+}
+
+impl MarketGrid {
+    pub(super) fn new(days: Vec<KstDate>, day_numbers: Vec<u32>, custom: &CustomLine) -> MarketGrid {
+        let needed = custom.judge.needed_bars().saturating_add(custom.recent_bars.saturating_sub(1));
+        let padding = usize::try_from(needed.saturating_sub(1)).unwrap_or(usize::MAX);
+        MarketGrid { days, day_numbers, padding }
+    }
+
+    pub(super) fn padding(&self) -> usize {
+        self.padding
+    }
+}
+
 pub(super) struct StockSeries {
     cells: Vec<Cell>,
     days: Vec<u32>,
     columns: Columns,
+    collected: Option<CollectedColumns>,
 }
 
 impl StockSeries {
@@ -247,7 +365,7 @@ impl StockSeries {
             columns.value.push(natural(BarField::TradedValue));
         }
         let days = cells.iter().map(|&cell| usize::try_from(cell).ok().and_then(|i| cell_days.get(i).copied()).expect("달력 칸의 날짜")).collect();
-        StockSeries { cells, days, columns }
+        StockSeries { cells, days, columns, collected: None }
     }
 
     pub(super) fn minute(view: &MinuteBarsView<'_>) -> StockSeries {
@@ -262,16 +380,52 @@ impl StockSeries {
             volume: take(BarField::Volume),
             value: take(BarField::TradedValue),
         };
-        StockSeries { cells, days, columns }
+        StockSeries { cells, days, columns, collected: None }
+    }
+
+    pub(super) fn market_days(grid: &MarketGrid, rows: &[CollectedDay]) -> StockSeries {
+        let len = grid.padding + grid.days.len();
+        let cells = (0..len).map(|at| at as Cell - grid.padding as Cell).collect();
+        let first_number = grid.day_numbers.first().copied().unwrap_or(0);
+        let padded_numbers = (1..=grid.padding).rev().map(|back| first_number.saturating_sub(back as u32));
+        let days = padded_numbers.chain(grid.day_numbers.iter().copied()).collect();
+        let blank = || vec![f64::NAN; len];
+        let columns = Columns { open: blank(), high: blank(), low: blank(), close: blank(), volume: blank(), value: blank() };
+        let mut collected = CollectedColumns::without_rows(len);
+        for row in rows {
+            if let Some(at) = grid.days.partition_point(|&day| day <= row.day).checked_sub(1) {
+                collected.add(grid.padding + at, row);
+            }
+        }
+        StockSeries { cells, days, columns, collected: Some(collected) }
+    }
+
+    pub(super) fn with_collected(self, day_of: impl Fn(Cell) -> Option<KstDate>, rows: &[CollectedDay]) -> StockSeries {
+        let mut collected = CollectedColumns::without_rows(self.cells.len());
+        for (at, &cell) in self.cells.iter().enumerate() {
+            let Some(day) = day_of(cell) else { continue };
+            let first = rows.partition_point(|row| row.day < day);
+            for row in rows[first..].iter().take_while(|row| row.day == day) {
+                collected.add(at, row);
+            }
+        }
+        StockSeries { collected: Some(collected), ..self }
     }
 
     pub(super) fn bars(&self) -> Bars<'_> {
         let Columns { open, high, low, close, volume, value } = &self.columns;
-        Bars::new(open, high, low, close, volume, value).and_then(|bars| bars.with_days(&self.days)).expect("길이가 같은 봉 열")
+        let bars = Bars::new(open, high, low, close, volume, value).and_then(|bars| bars.with_days(&self.days));
+        match &self.collected {
+            Some(CollectedColumns { program_net, whale_net, vi_count, absent }) => {
+                bars.and_then(|bars| bars.with_market(MarketColumns { kospi: absent, kosdaq: absent, market_cap: absent, program_net, whale_net, vi_count }))
+            }
+            None => bars,
+        }
+        .expect("길이가 같은 봉 열")
     }
 
     fn last_match(&self, line: &CustomLine) -> Option<Cell> {
-        line.judge.last_match(self.bars(), line.recent_bars).map(|at| self.cells[at])
+        line.judge.last_match(self.bars(), line.recent_bars).map(|at| self.cells[at]).filter(|&cell| cell >= 0)
     }
 
     #[cfg(test)]

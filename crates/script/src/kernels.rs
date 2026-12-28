@@ -65,6 +65,18 @@ impl Rolling {
     pub(crate) fn mean(&mut self, x: &[f64], t: usize) -> f64 {
         self.sum(x, t) / self.n as f64
     }
+
+    fn mean_of_window(&mut self, x: &[f64], t: usize) -> f64 {
+        let rolled = self.mean(x, t);
+        if rolled.is_nan() {
+            return rolled;
+        }
+        x[t + 1 - self.n..=t].iter().sum::<f64>() / self.n as f64
+    }
+
+    pub(crate) fn means_of_windows(&mut self, x: &[f64]) -> Vec<f64> {
+        (0..x.len()).map(|t| self.mean_of_window(x, t)).collect()
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -329,8 +341,8 @@ impl Stochastic {
     pub(crate) fn step(&mut self, high: &[f64], low: &[f64], close: &[f64], fast: &mut Vec<f64>, slow_k: &mut Vec<f64>, t: usize) -> (f64, f64) {
         let (hh, ll) = (self.high.step(high, t), self.low.step(low, t));
         fast.push(if hh.is_nan() || ll.is_nan() { NAN } else { balance(close[t] - ll, hh - ll) });
-        slow_k.push(self.smooth.mean(fast, t));
-        (slow_k[t], self.d.mean(slow_k, t))
+        slow_k.push(self.smooth.mean_of_window(fast, t));
+        (slow_k[t], self.d.mean_of_window(slow_k, t))
     }
 }
 

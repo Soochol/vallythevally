@@ -12,7 +12,7 @@ afterEach(() => {
 });
 
 const at = { line: 1, col: 1, endLine: 1, endCol: 1 };
-const definition = (step: number | null): CustomDefinition => ({ name: "내 지표", source: "", params: [{ id: 0, name: "n", label: "기간", value: 20, low: 5, high: 120, step, at }], plots: [], marks: [], fills: [], paints: [], numbers: [], alerts: [], series: ["close"], frames: [], symbols: [], place: "price", cloud: null, choices: [], unscreenable: null });
+const definition = (step: number | null): CustomDefinition => ({ name: "내 지표", source: "", params: [{ id: 0, name: "n", label: "기간", value: 20, low: 5, high: 120, step, at }], plots: [], marks: [], fills: [], paints: [], numbers: [], alerts: [], series: ["close"], frames: [], symbols: [], place: "price", cloud: null, choices: [], unscreenable: null, dayOnly: null });
 
 function type(step: number | null, text: string) {
   const cell = () => chartWindows(useLayoutStore.getState().layout)[0]!;

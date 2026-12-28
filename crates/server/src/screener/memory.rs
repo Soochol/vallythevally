@@ -14,7 +14,7 @@ use pattern::PatternIndex;
 
 use super::engine::Cells;
 use super::period::CalendarPeriod;
-use super::store::{BOARD, LISTING_LOST, RefetchMismatchRecord, Store, StoreError, date_of, date_value, load_minute_cutoffs, load_mismatches, market_of, stock_code};
+use super::store::{BOARD, LISTING_LOST, MicroFiles, RefetchMismatchRecord, Store, StoreError, date_of, date_value, load_daily_micro_files, load_minute_cutoffs, load_mismatches, market_of, stock_code, yyyymmdd};
 use crate::api::{BarField, Market};
 use crate::compute_gate::DetachedOnce;
 
@@ -274,6 +274,7 @@ pub struct Edition {
     micro: Vec<MicroDays>,
     micro_since: Option<KstDate>,
     has_daily_micro: bool,
+    micro_files: MicroFiles,
     minute_cutoffs: HashMap<StockCode, KstDate>,
     pattern_index: DetachedOnce<PatternIndex>,
     base_calendars: [Cells; 3],
@@ -349,6 +350,8 @@ impl Edition {
         ];
         let index_closes = Self::load_index_closes(tx)?;
         let (micro, micro_since, has_daily_micro) = Self::load_micro(tx, &index, stocks.len(), last_day)?;
+        let mut micro_files = load_daily_micro_files(tx)?;
+        micro_files.retain(|&date, _| last_day.is_none_or(|last| date <= yyyymmdd(last)));
         let minute_cutoffs = load_minute_cutoffs(tx)?;
         Ok(Edition {
             generation,
@@ -370,6 +373,7 @@ impl Edition {
             micro,
             micro_since,
             has_daily_micro,
+            micro_files,
             minute_cutoffs,
             pattern_index: DetachedOnce::default(),
             base_calendars,
@@ -613,6 +617,10 @@ impl Edition {
 
     pub(crate) fn micro_since(&self) -> Option<KstDate> {
         self.micro_since
+    }
+
+    pub(super) fn micro_files(&self) -> &MicroFiles {
+        &self.micro_files
     }
 
     pub(super) fn has_daily_micro(&self) -> bool {

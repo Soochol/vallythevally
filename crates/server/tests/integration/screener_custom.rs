@@ -277,9 +277,22 @@ async fn minute_conditions_judge_todays_bars_count_uncovered_stocks_and_give_the
 #[tokio::test]
 async fn a_screen_that_the_engine_cannot_judge_is_refused_with_its_own_words() {
     let rig = rig().await;
-    for source in ["up = program_net > 0\n", "up = tf(\"1W\", close) > close\n", "up = tf(\"15m\", close) > close\n", "up = symbol(\"005930\", close) > close\n"] {
+    for source in ["up = foreign_net > 0\n", "up = tf(\"1W\", close) > close\n", "up = tf(\"15m\", close) > close\n", "up = symbol(\"005930\", close) > close\n"] {
         let wanted = script::compile_indicator(source).unwrap().unscreenable().unwrap();
         assert_eq!(rig.refused(vec![holds(1, "up")], owned(&[("mine", source)])).await, format!("조건식 시험의 1번째 조건: {wanted}"));
+    }
+}
+
+#[tokio::test]
+async fn program_whale_and_vi_indicators_are_refused_on_week_month_and_minute_bars() {
+    let rig = rig().await;
+    for source in ["up = program_net > 0\n", "up = sum(whale_net, 3) > 0\n", "up = close > 0\nunused = vi_count\n"] {
+        let wanted = script::compile_indicator(source).unwrap().day_only().unwrap();
+        for period in ["W", "M", "1m", "5m"] {
+            let condition = custom_on(period, 1, "mine", "up", json!({"kind": "holds"}));
+            assert_eq!(rig.refused(vec![condition], owned(&[("mine", source)])).await, format!("조건식 시험의 1번째 조건: {wanted}"), "{period} {source}");
+        }
+        rig.run(vec![holds(1, "up")], owned(&[("mine", source)])).await;
     }
 }
 
