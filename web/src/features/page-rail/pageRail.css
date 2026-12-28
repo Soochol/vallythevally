@@ -1,5 +1,5 @@
 .page-rail {
-  display: flex; flex: none; flex-direction: column; align-items: center; gap: var(--s1);
+  position: relative; display: flex; flex: none; flex-direction: column; align-items: center; gap: var(--s1);
   width: var(--page-rail-w); margin: var(--island-gap) var(--island-gap) var(--island-gap) 0; padding: var(--s1) 0;
   border-radius: 0; overflow-y: auto; scrollbar-width: none;
 }
@@ -14,18 +14,23 @@
 .page-rail-item {
   position: relative;
   display: grid; flex: none; place-items: center;
-  width: var(--ctl-l); height: var(--ctl-l); border-radius: var(--r-m); color: var(--text-3);
+  width: var(--ctl-l); height: var(--ctl-l); border-radius: var(--page-rail-pick-r); color: var(--text-3);
+  transition: color var(--dur) var(--ease);
 }
-.page-rail-item:hover { background: var(--hover); color: var(--text); }
-.page-rail-item[aria-current="page"],
-.page-rail-item[aria-pressed="true"],
-.page-rail-item[aria-expanded="true"] { background: var(--raised); color: var(--text); }
-.page-rail-item[data-layout-trigger][aria-expanded="true"] { background: var(--accent); color: var(--accent-ink); }
+.page-rail-item:hover { color: var(--text); }
+.page-rail-item:is([aria-pressed="true"], [aria-expanded="true"]):not([aria-current]) { background: var(--raised); color: var(--text); }
+.page-rail-item[aria-current="page"] { color: var(--accent-ink); }
+.page-rail-plate {
+  position: absolute; left: 50%; width: var(--ctl-l); margin-left: calc(var(--ctl-l) / -2); border-radius: var(--page-rail-pick-r); background: var(--accent);
+  transition: top var(--dur-drop-lead) var(--ease-drop-lead), bottom var(--dur-drop-trail) var(--ease-drop-trail);
+}
+.page-rail-plate[data-toward="bottom"] { transition: top var(--dur-drop-trail) var(--ease-drop-trail), bottom var(--dur-drop-lead) var(--ease-drop-lead); }
+@media (prefers-reduced-motion: reduce) { .page-rail-plate { transition: none; } }
 .rail-layout-glyph { fill: color-mix(in srgb, currentColor 52%, transparent); }
 .rail-layout-glyph [data-wide] { fill: currentColor; }
 .rail-layout-dot {
   position: absolute; top: var(--s1); right: var(--s1); width: var(--s2); height: var(--s2);
-  border-radius: var(--r-round); background: var(--warning); box-shadow: 0 0 0 var(--s0) var(--page-bg);
+  border-radius: var(--r-round); background: var(--warning); box-shadow: 0 0 0 var(--s0) var(--accent);
 }
 .rail-layout-dot[data-state="failed"] { background: var(--danger); }
 .page-rail-venue-wrap { display: flex; justify-content: center; width: 100%; }
