@@ -18,7 +18,6 @@ import { PopoverFrame } from "../overlay/PopoverFrame";
 import { closeReplay } from "../book-replay/useWindowReplayActions";
 import { replayBlockedGroupSymbol, replayBlockedReason, scopeKeyOfChart } from "../tick-replay/scope";
 import { useSimilarWindowForCell } from "../similar/linkedSimilar";
-import { SimilarChartHeadTools } from "../similar/SimilarChartHeadTools";
 import { resolveChartHeadLayout } from "./chartHeadLayout";
 import { CellJumpCalendar, ChartCalendarTrigger, ChartJumpChip } from "./ChartJumpChip";
 import { ChartPeriodPicker } from "./ChartPeriodPicker";
@@ -227,7 +226,6 @@ export function ChartHeadTools({ cellId, variant }: { cellId: WindowId; variant:
   }, [folded]);
   return (
     <span ref={root} className="head-tools">
-      {!folded && <SimilarChartHeadTools cellId={cellId} />}
       <ChartPeriodPicker cellId={cellId} display={layout.period} />
       {!folded ? (
         <>
@@ -268,7 +266,6 @@ export function ChartHeadTools({ cellId, variant }: { cellId: WindowId; variant:
             >
               <PopoverFrame head={{ title: "차트 도구" }}>
                 <div className="head-tools-row" data-icon-tooltips="">
-                  <SimilarChartHeadTools cellId={cellId} />
                   <ChartReplayToggle cellId={cellId} variant={variant} slotAvailable={replaySlot} />
                   <ChartCalendarTrigger cellId={cellId} variant={variant} />
                   <ChartSettingsButton cellId={cellId} variant={variant} onToggle={() => setOpen(false)} />

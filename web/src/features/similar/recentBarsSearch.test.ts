@@ -5,7 +5,7 @@ import { windowId } from "../../layout/kinds";
 import { useSelectionStore } from "../../stores/selection";
 import { useSimilarStore } from "../../stores/similar";
 import * as linkedSimilar from "./linkedSimilar";
-import { runRecentFiveSearch } from "./recentFiveSearch";
+import { runRecentBarsSearch } from "./recentBarsSearch";
 
 const limited = () =>
   new ApiRequestError("rate_limited", "한도 초과", {
@@ -18,7 +18,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("runRecentFiveSearch 429 retry", () => {
+describe("runRecentBarsSearch 429 retry", () => {
   test("retries after 429 retryAt and shows toast after 3 consecutive 429s", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     vi.spyOn(linkedSimilar, "findTargetChartForSimilar").mockReturnValue({ id: windowId("c1"), symbol: "005930" } as never);
@@ -34,7 +34,7 @@ describe("runRecentFiveSearch 429 retry", () => {
       return { symbol: "005930", venue: "combined", period: "D", bars, current: null, nextBefore: null, seq: null };
     });
 
-    const p1 = runRecentFiveSearch(windowId("s1"));
+    const p1 = runRecentBarsSearch(windowId("s1"));
     await Promise.resolve();
     expect(toast).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(3_500);
@@ -48,7 +48,7 @@ describe("runRecentFiveSearch 429 retry", () => {
       failCalls += 1;
       throw limited();
     });
-    const p2 = runRecentFiveSearch(windowId("s1"));
+    const p2 = runRecentBarsSearch(windowId("s1"));
     for (let i = 0; i < 3; i += 1) await vi.advanceTimersByTimeAsync(3_500);
     await p2;
     expect(failCalls).toBe(3);

@@ -98,12 +98,21 @@ describe("resolveBandScene", () => {
       hasOlderBars: false,
       caseDates: { start: "2026-10-12", end: "2026-10-16" },
       refDates: { start: "2026-10-26", end: "2026-10-30" },
+      suggestsRecent: false,
       afterFlowDays: 10,
       period: "D",
     });
     expect(scene.caseRange).toEqual({ startIdx: 7, endIdx: 11 });
     expect(scene.afterEndIdx).toBe(21);
-    expect(scene.selection).toEqual({ range: { startIdx: 21, endIdx: 25 }, clamped: null, draft: false });
+    expect(scene.selection).toEqual({ range: { startIdx: 21, endIdx: 25 }, clamped: null, draft: false, suggested: false });
+  });
+
+  it("suggests the last five daily bars only when asked and no reference is on the chart", () => {
+    const suggestion = { bars, hasOlderBars: false, caseDates: null, refDates: null, suggestsRecent: true, afterFlowDays: 10 } as const;
+    expect(resolveBandScene({ ...suggestion, period: "D" }).selection).toEqual({ range: { startIdx: 25, endIdx: 29 }, clamped: null, draft: false, suggested: true });
+    expect(resolveBandScene({ ...suggestion, period: "W" })).toEqual(EMPTY_BAND_SCENE);
+    expect(resolveBandScene({ ...suggestion, suggestsRecent: false, period: "D" })).toEqual(EMPTY_BAND_SCENE);
+    expect(resolveBandScene({ ...suggestion, bars: bars.slice(0, 4), period: "D" })).toEqual(EMPTY_BAND_SCENE);
   });
 
   it("caps the after-flow at the last loaded bar and drops it when the case ends on the last bar", () => {
@@ -112,6 +121,7 @@ describe("resolveBandScene", () => {
       hasOlderBars: false,
       caseDates: { start: "2026-10-28", end: "2026-11-01" },
       refDates: null,
+      suggestsRecent: false,
       afterFlowDays: 10,
       period: "D",
     });
@@ -122,6 +132,7 @@ describe("resolveBandScene", () => {
       hasOlderBars: false,
       caseDates: { start: "2026-11-01", end: "2026-11-03" },
       refDates: null,
+      suggestsRecent: false,
       afterFlowDays: 10,
       period: "D",
     });
@@ -135,6 +146,7 @@ describe("resolveBandScene", () => {
       hasOlderBars: true,
       caseDates: { start: "2026-09-28", end: "2026-10-08" },
       refDates: { start: "2026-09-28", end: "2026-10-08" },
+      suggestsRecent: false,
       afterFlowDays: 10,
       period: "D",
     });
@@ -156,6 +168,7 @@ describe("scene identity and attributes", () => {
       "data-scene-case": undefined,
       "data-scene-after-end": undefined,
       "data-scene-selection": undefined,
+      "data-scene-suggested": undefined,
       "data-scene-draft": undefined,
       "data-scene-clamped": undefined,
     });
@@ -163,12 +176,13 @@ describe("scene identity and attributes", () => {
       sceneAttributes({
         caseRange: { startIdx: 7, endIdx: 11 },
         afterEndIdx: 21,
-        selection: { range: { startIdx: 3, endIdx: 5 }, clamped: "min", draft: true },
+        selection: { range: { startIdx: 3, endIdx: 5 }, clamped: "min", draft: true, suggested: false },
       }),
     ).toEqual({
       "data-scene-case": "7-11",
       "data-scene-after-end": "21",
       "data-scene-selection": "3-5",
+      "data-scene-suggested": undefined,
       "data-scene-draft": "true",
       "data-scene-clamped": "min",
     });

@@ -70,7 +70,7 @@ describe("similar navigate state machine", () => {
   let stopWatcher: (() => void) | null = null;
 
   beforeEach(() => {
-    useSimilarStore.setState({ windows: {}, selectModeByCell: {} });
+    useSimilarStore.setState({ windows: {} });
     const base = structuredClone(DEFAULT_LAYOUT);
     const linkedLayout = {
       ...base,
@@ -135,19 +135,6 @@ describe("similar navigate state machine", () => {
     expect(navigateToRef(simId, firstChart.id)).toBe(true);
     expect(useSimilarStore.getState().windows[simId]?.nav).toEqual({ kind: "ref" });
     expect(chartWindows(useLayoutStore.getState().layout).find((c) => c.id === firstChart.id)?.symbol).toBe("005930");
-  });
-
-  it("turns off range selection on every linked chart when a case is opened", async () => {
-    const layout = useLayoutStore.getState();
-    const firstChart = chartWindows(layout.layout)[0]!;
-    layout.setSymbol(firstChart.id, { code: "005930" });
-    const simId = layout.openWindow("similar")!;
-    await useSimilarStore.getState().searchByBars(simId, { code: "005930", start: "2026-11-02", end: "2026-11-06" });
-    useSimilarStore.getState().setSelectMode(firstChart.id, true);
-
-    expect(navigateToCase(simId, "000660@2026-09-11", firstChart.id)).toBe(true);
-
-    expect(useSimilarStore.getState().selectModeByCell[firstChart.id]).toBe(false);
   });
 
   it("refuses case jump on locked chart and preserves or transitions nav during filter refine", async () => {

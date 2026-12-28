@@ -1,3 +1,4 @@
+import type { ExcludeKind } from "../../api/generated/ExcludeKind";
 import type { KstDate } from "../../api/generated/KstDate";
 import type { SimilarDirectionFilter } from "../../api/generated/SimilarDirectionFilter";
 import type { SimilarLastRef } from "../../api/generated/SimilarLastRef";
@@ -19,6 +20,9 @@ const period = oneOf({ "1y": true, "2y": true, "3y": true, "5y": true } satisfie
 const LEGACY_PERIODS: Readonly<Record<string, SimilarPeriodFilter>> = { all: "5y", "6m": "1y" };
 const scope = oneOf({ all: true, market: true, self: true } satisfies Record<SimilarScopeFilter, true>);
 
+const stockKind = oneOf({ etf: true, etn: true, preferred: true, spac: true, reit: true, infrastructure: true, mutual_fund: true } satisfies Partial<Record<ExcludeKind, true>>);
+const exclude: Check = (v) => v === undefined || (Array.isArray(v) && v.every(stockKind));
+
 const FILTER_FIELDS: { [K in keyof SimilarWindowFilters]-?: Check } = {
   align: isBoolean,
   pos: isBoolean,
@@ -30,6 +34,7 @@ const FILTER_FIELDS: { [K in keyof SimilarWindowFilters]-?: Check } = {
   dir,
   period,
   scope,
+  exclude,
 };
 
 export function isSimilarLastRef(v: unknown): v is SimilarLastRef {

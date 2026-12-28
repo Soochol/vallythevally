@@ -8,7 +8,7 @@ use tower::ServiceExt;
 
 use super::*;
 use crate::api::{
-    KstDate as WireDate, Market as Board, SimilarDirectionFilter, SimilarPeriodFilter,
+    ExcludeKind, KstDate as WireDate, Market as Board, SimilarDirectionFilter, SimilarPeriodFilter,
     SimilarScopeFilter, SimilarSlopeFilter, SimilarVolumeFilter, SimilarWindowFilters,
 };
 use crate::backtest_run::tests::{market, open_days};
@@ -253,6 +253,50 @@ async fn features_reference_supports_existing_self_exclusion_and_missing_stock()
     assert!(no_code.reference.code.is_none());
     assert!(no_code.reference.bars.is_empty());
     assert!(!no_code.matches.is_empty());
+}
+
+#[tokio::test]
+async fn excluded_kinds_are_left_out_of_every_scope_but_the_stock_itself() {
+    let days = open_days(KstDate::new(2024, 1, 2).unwrap(), 150);
+    let (_dir, store) = market(8, &days);
+    let listing: Vec<ScreenerListing> = (0..8)
+        .map(|i| {
+            let code = StockCode::parse(&format!("{:06}", 300_000 + i)).unwrap();
+            let excludable_as = match i {
+                0 | 2 => vec![ExcludeKind::Etf],
+                1 | 3 => vec![ExcludeKind::Preferred, ExcludeKind::Managed],
+                _ => vec![],
+            };
+            let board = if i < 6 { Board::Kospi } else { Board::Kosdaq };
+            ScreenerListing { code, name: format!("가상{i}"), listed_on: Some(days[0]), excludable_as, market: board, listed_shares: NonZeroU64::new(1_000_000) }
+        })
+        .collect();
+    store.replace_listing(&listing).unwrap();
+    let edition = load_edition(&store);
+    let service = PatternService::default();
+    let request = |scope: SimilarScopeFilter, exclude: Vec<ExcludeKind>| {
+        let mut request = bars_request("300000", days[100], days[104]);
+        request.max_results = Some(MAX_RESULTS_LIMIT);
+        *filters_mut(&mut request) = SimilarWindowFilters { align: false, dir: SimilarDirectionFilter::Any, scope, exclude, ..SimilarWindowFilters::default() };
+        request
+    };
+    let scanned = async |scope, exclude| service.search(edition.clone(), request(scope, exclude), "op").await.unwrap();
+
+    let everything = scanned(SimilarScopeFilter::All, vec![]).await;
+    let no_etf = scanned(SimilarScopeFilter::All, vec![ExcludeKind::Etf]).await;
+    let neither = scanned(SimilarScopeFilter::All, vec![ExcludeKind::Etf, ExcludeKind::Preferred]).await;
+    assert!(everything.scanned.total > no_etf.scanned.total && no_etf.scanned.total > neither.scanned.total);
+    assert!(!no_etf.matches.is_empty() && no_etf.matches.iter().all(|m| !["300000", "300002"].contains(&m.code.as_str())));
+    assert!(!neither.matches.is_empty() && neither.matches.iter().all(|m| m.code.as_str() >= "300004"));
+
+    let same_market = scanned(SimilarScopeFilter::Market, vec![ExcludeKind::Etf, ExcludeKind::Preferred]).await;
+    assert!(!same_market.matches.is_empty() && same_market.matches.iter().all(|m| ["300004", "300005"].contains(&m.code.as_str())));
+
+    let itself = scanned(SimilarScopeFilter::SelfOnly, vec![ExcludeKind::Etf]).await;
+    assert!(!itself.matches.is_empty() && itself.matches.iter().all(|m| m.code == "300000"));
+
+    let refused = service.search(edition.clone(), request(SimilarScopeFilter::All, vec![ExcludeKind::Managed]), "op").await;
+    assert!(refused.is_err());
 }
 
 #[tokio::test]

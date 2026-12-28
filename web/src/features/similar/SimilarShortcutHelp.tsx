@@ -25,9 +25,9 @@ const SHORTCUT_SCOPES: readonly ShortcutScope[] = [
   {
     scope: "유사 패턴 창",
     items: [
-      { keys: "↑ ↓ / j k", label: "사례 훑기 (차트 연동 이동)" },
+      { keys: "↑ ↓ / j k", label: "사례 훑기 (차트도 함께 이동)" },
       { keys: "Enter", label: "커서 사례로 차트 이동" },
-      { keys: "S / L / R", label: "저장 / 저장된 패턴 / 최근 5봉" },
+      { keys: "S / L / R", label: "저장 / 찾을 모양 / 최근 5봉" },
       { keys: "?", label: "유사 패턴 단축키 도움말" },
     ],
   },
@@ -35,16 +35,19 @@ const SHORTCUT_SCOPES: readonly ShortcutScope[] = [
     scope: "창 · 사례 차트",
     items: [
       { keys: "[ / ]", label: "이전 · 다음 사례" },
-      { keys: "B", label: "커서 사례 북마크 (★)" },
+      { keys: "B", label: "사례 별표" },
     ],
   },
   {
     scope: "연동 차트",
-    items: [{ keys: "Shift + 끌기", label: "언제든 차트 구간 선택 (3~15봉)" }],
+    items: [
+      { keys: "띠 끌기", label: "찾을 구간 옮기기·늘리기 (3~15봉)" },
+      { keys: "Shift + 끌기", label: "새 구간 고르기 (3~15봉)" },
+    ],
   },
   {
     scope: "전역",
-    items: [{ keys: "Esc", label: "팝오버 닫기 → 둘러보기 복귀 → 기준 패턴" }],
+    items: [{ keys: "Esc", label: "팝오버 닫기 → 둘러보기 복귀 → 기준" }],
   },
 ];
 

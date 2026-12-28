@@ -37,27 +37,8 @@ import {
 import { SimilarBandSource, similarBandsExtension } from "./similarBandsPrimitive";
 import "./similarChart.css";
 
-const ONBOARDING_KEY = "vally:similar:onboardingDismissed:v1";
 const EXCLUDED_TARGET_SELECTOR =
   "button, input, select, textarea, [data-chart-control], [data-indicator-row], [data-compare-row], .drawing-overlay";
-
-function readOnboardingDismissed(): boolean {
-  if (typeof window === "undefined") return true;
-  try {
-    return window.localStorage.getItem(ONBOARDING_KEY) === "1";
-  } catch {
-    return true;
-  }
-}
-
-function saveOnboardingDismissed(): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(ONBOARDING_KEY, "1");
-  } catch {
-    return;
-  }
-}
 
 type DragMode = "new" | "resize-left" | "resize-right" | "move";
 
@@ -122,6 +103,7 @@ function useResolvedBandScene(
   symbol: SymbolCode,
   caseDates: BandDates | null,
   refDates: BandDates | null,
+  suggestsRecent: boolean,
 ): SimilarBandScene {
   const [scene, setScene] = useState<SimilarBandScene>(EMPTY_BAND_SCENE);
   const currentRef = useRef<SimilarBandScene>(EMPTY_BAND_SCENE);
@@ -133,7 +115,7 @@ function useResolvedBandScene(
       setScene(EMPTY_BAND_SCENE);
       return;
     }
-    const resolve = createBandSceneResolver({ symbol, caseDates, refDates, afterFlowDays: AFTER_FLOW_DAYS }, currentRef.current);
+    const resolve = createBandSceneResolver({ symbol, caseDates, refDates, suggestsRecent, afterFlowDays: AFTER_FLOW_DAYS }, currentRef.current);
     return withController(controllerRef, (ctl) => {
       const onViewport = () => {
         const view = ctl.barsView();
@@ -148,7 +130,7 @@ function useResolvedBandScene(
       onViewport();
       return unsubscribe;
     });
-  }, [controllerRef, source, enabled, symbol, caseDates, refDates]);
+  }, [controllerRef, source, enabled, symbol, caseDates, refDates, suggestsRecent]);
 
   return scene;
 }
@@ -160,7 +142,6 @@ function commitSelection(
   expectedSymbol: SymbolCode,
   startIdx: number,
   endIdx: number,
-  mode: DragMode,
 ): void {
   const layout = useLayoutStore.getState().layout;
   const targetSim = layout.windows.find((w) => w.id === targetWinId && w.kind === "similar");
@@ -186,10 +167,7 @@ function commitSelection(
   if (!startBar || !endBar) return;
   const start = kstIsoDate(startBar.t) as KstDate;
   const end = kstIsoDate(endBar.t) as KstDate;
-  const refine = mode !== "new";
-  const similar = useSimilarStore.getState();
-  similar.setSelectMode(cellId, false);
-  void similar.searchByBars(targetWinId, { code: expectedSymbol, start, end }, { refine, keepBookmarks: refine });
+  void useSimilarStore.getState().searchByBars(targetWinId, { code: expectedSymbol, start, end });
 }
 
 function draftTagFor(snap: ChartViewportSnapshot, draft: DraftSelection): DraftTag | null {
@@ -346,7 +324,6 @@ interface SimilarChartOverlayProps {
 export function SimilarChartOverlay({ cellId, controllerRef, hostRef }: SimilarChartOverlayProps) {
   const simWin = useSimilarWindowForCell(cellId);
   const cell = useCell(cellId);
-  const selectMode = useSimilarStore((s) => s.selectModeByCell[cellId] ?? false);
   const simWinId = simWin?.id ?? null;
   const bandInputs = useBandInputs(cellId, simWinId, cell.symbol);
   const drawingBusy = useDrawingSession((s) => {
@@ -354,9 +331,6 @@ export function SimilarChartOverlay({ cellId, controllerRef, hostRef }: SimilarC
     return s.tool !== null || s.mode !== null || drawing.editor !== null || drawing.selected.length > 0;
   });
   const [draft, setDraft] = useState<DraftView | null>(null);
-  const [dismissedOnboarding, setDismissedOnboarding] = useState<boolean>(readOnboardingDismissed);
-  const dismissedOnboardingRef = useRef(dismissedOnboarding);
-  dismissedOnboardingRef.current = dismissedOnboarding;
   const activeDragCleanupRef = useRef<(() => void) | null>(null);
   const [source] = useState(() => new SimilarBandSource());
   const hasOverlayWork = simWin !== null;
@@ -369,6 +343,7 @@ export function SimilarChartOverlay({ cellId, controllerRef, hostRef }: SimilarC
     cell.symbol,
     bandInputs.caseDates,
     bandInputs.refDates,
+    bandInputs.suggestsRecent && !isIndexCode(cell.symbol),
   );
   const draftScene = useMemo(
     () => (draft ? sceneWithDraft({ startIdx: draft.startIdx, endIdx: draft.endIdx }, draft.clamped) : null),
@@ -385,24 +360,7 @@ export function SimilarChartOverlay({ cellId, controllerRef, hostRef }: SimilarC
     return withController(controllerRef, (ctl) => ctl.attach(similarBandsExtension(source)));
   }, [controllerRef, hasOverlayWork, source]);
 
-  useEffect(() => {
-    if (!simWin && selectMode) {
-      useSimilarStore.getState().setSelectMode(cellId, false);
-    }
-  }, [cellId, simWin, selectMode]);
-
-  const selecting = Boolean(simWin) && selectMode && !drawingBusy && cell.period === "D" && !isIndexCode(cell.symbol);
-
-  useEffect(() => {
-    const host = hostRef.current;
-    if (!host) return;
-    if (selecting) host.dataset.similarSelecting = "true";
-    else delete host.dataset.similarSelecting;
-    return () => {
-      delete host.dataset.similarSelecting;
-      delete host.dataset.similarCursor;
-    };
-  }, [hostRef, selecting]);
+  const draggable = simWin !== null && !drawingBusy && cell.period === "D" && !isIndexCode(cell.symbol);
 
   useEffect(() => {
     return () => {
@@ -413,7 +371,7 @@ export function SimilarChartOverlay({ cellId, controllerRef, hostRef }: SimilarC
 
   useEffect(() => {
     const host = hostRef.current;
-    if (!host || !selecting) return;
+    if (!host || !draggable) return;
     const onHover = (e: PointerEvent) => {
       if (activeDragCleanupRef.current !== null) return;
       const selection = source.get().selection;
@@ -428,22 +386,17 @@ export function SimilarChartOverlay({ cellId, controllerRef, hostRef }: SimilarC
       setHostCursor(host, hit === null ? null : HIT_CURSOR[hit]);
     };
     host.addEventListener("pointermove", onHover);
-    return () => host.removeEventListener("pointermove", onHover);
-  }, [hostRef, controllerRef, source, selecting]);
+    return () => {
+      host.removeEventListener("pointermove", onHover);
+      setHostCursor(host, null);
+    };
+  }, [hostRef, controllerRef, source, draggable]);
 
   useEffect(() => {
     const host = hostRef.current;
     if (!host || !simWin) return;
     const targetWinId = simWin.id;
     const expectedSymbol = cell.symbol;
-
-    const dismissOnboarding = () => {
-      if (!dismissedOnboardingRef.current) {
-        dismissedOnboardingRef.current = true;
-        setDismissedOnboarding(true);
-        saveOnboardingDismissed();
-      }
-    };
 
     const beginDrag = (
       ctl: ChartController,
@@ -475,15 +428,14 @@ export function SimilarChartOverlay({ cellId, controllerRef, hostRef }: SimilarC
           endDrag();
           if (!final) return;
           if (mode !== "new" && final.startIdx === originStart && final.endIdx === originEnd) return;
-          commitSelection(cellId, ctl, targetWinId, expectedSymbol, final.startIdx, final.endIdx, mode);
+          commitSelection(cellId, ctl, targetWinId, expectedSymbol, final.startIdx, final.endIdx);
         },
       });
     };
 
     const onPointerDownCapture = (e: PointerEvent) => {
       if (e.button !== 0) return;
-      dismissOnboarding();
-      if (!selectMode && !e.shiftKey) return;
+      if (!e.shiftKey && (!draggable || source.get().selection === null)) return;
       if (isDrawingBusy(cellId)) return;
       const target = e.target as HTMLElement | null;
       if (target?.closest(EXCLUDED_TARGET_SELECTOR)) return;
@@ -512,7 +464,7 @@ export function SimilarChartOverlay({ cellId, controllerRef, hostRef }: SimilarC
 
       const selection = source.get().selection;
       const hit =
-        selectMode && !e.shiftKey && selection && !selection.draft
+        !e.shiftKey && selection && !selection.draft
           ? hitSelectionAt(startSnap.plotRect, selection.range, startSnap.logicalToX, startSnap.barSpacing, localX, localY)
           : null;
       const pointerIdx = logicalIndexAtX(startSnap, localX);
@@ -525,7 +477,7 @@ export function SimilarChartOverlay({ cellId, controllerRef, hostRef }: SimilarC
         return;
       }
 
-      if (pointerIdx === null) return;
+      if (!e.shiftKey || pointerIdx === null) return;
       e.preventDefault();
       e.stopPropagation();
       beginDrag(ctl, e, rect.left, "new", pointerIdx, pointerIdx, pointerIdx);
@@ -535,17 +487,10 @@ export function SimilarChartOverlay({ cellId, controllerRef, hostRef }: SimilarC
     return () => {
       host.removeEventListener("pointerdown", onPointerDownCapture, true);
     };
-  }, [hostRef, controllerRef, source, cellId, simWin?.id, selectMode, cell.period, cell.symbol]);
+  }, [hostRef, controllerRef, source, cellId, simWin?.id, draggable, cell.period, cell.symbol]);
 
   if (!hasOverlayWork) return null;
 
-  const showOnboarding =
-    !dismissedOnboarding &&
-    !bandInputs.hasSession &&
-    draft === null &&
-    scene.caseRange === null &&
-    cell.period === "D" &&
-    !isIndexCode(cell.symbol);
   const tag = draft?.tag ?? null;
   const tagClamped = draft !== null && draft.clamped !== null;
 
@@ -553,7 +498,6 @@ export function SimilarChartOverlay({ cellId, controllerRef, hostRef }: SimilarC
     <div
       className="sim-chart-overlay"
       data-testid="similar-chart-overlay"
-      data-select-mode={selectMode ? "true" : "false"}
       data-drawing-busy={drawingBusy ? "true" : undefined}
       {...sceneAttributes(scene)}
     >
@@ -572,12 +516,6 @@ export function SimilarChartOverlay({ cellId, controllerRef, hostRef }: SimilarC
         </div>
       )}
 
-      {showOnboarding && (
-        <div className="sim-onboarding-pill" data-testid="similar-onboarding-pill" role="status">
-          <span className="sim-onboarding-anim" aria-hidden="true" />
-          <span>차트를 좌우로 끌어 3~15봉을 고르면 바로 닮은 구간을 찾아요</span>
-        </div>
-      )}
     </div>
   );
 }

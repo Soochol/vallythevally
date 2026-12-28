@@ -55,14 +55,14 @@ test("공개 모드에서 검색한 패턴을 저장·목록·삭제하면 계�
 
   await page.goto("/chart");
   await openSimilarWindow(page);
-  await page.getByTestId("similar-empty-recent-5").click();
-  await expect(page.getByTestId("similar-result-count")).toContainText("1건");
+  await page.getByTestId("similar-recent-5").click();
+  await expect(page.getByTestId("similar-result-count")).toContainText("1곳");
 
   await page.getByTestId("similar-save-btn").click();
   await page.getByTestId("similar-save-name").fill("공개 모드 눌림");
-  await page.getByTestId("similar-save-submit").click();
-  await expect(page.getByTestId("similar-save-modal")).toHaveCount(0);
-  await expect(page.getByTestId("similar-library-trigger")).toContainText("저장된 패턴 1");
+  await page.getByTestId("similar-save-name").press("Enter");
+  await expect(page.getByTestId("similar-save-drop")).toHaveCount(0);
+  await expect(page.getByTestId("similar-library-trigger")).toHaveText("공개 모드 눌림");
 
   const stored = scenario.publicMode.documents.read("similar_patterns", scenario.publicMode.documents.ids("similar_patterns")[0]!);
   expect(stored?.deleted).toBe(false);
@@ -71,10 +71,10 @@ test("공개 모드에서 검색한 패턴을 저장·목록·삭제하면 계�
   expect(scenario.requests.filter((r) => r.method() === "PUT").map(pathOf)).toContain(`${PATTERNS}/${id}`);
 
   await page.getByTestId("similar-library-trigger").click();
-  await expect(page.getByTestId(`similar-lib-card-${id}`)).toContainText("공개 모드 눌림");
+  await expect(page.getByTestId(`similar-lib-open-${id}`)).toContainText("공개 모드 눌림");
 
   await page.getByTestId(`similar-lib-delete-${id}`).click();
-  await expect(page.getByTestId(`similar-lib-card-${id}`)).toHaveCount(0);
+  await expect(page.getByTestId(`similar-lib-open-${id}`)).toHaveCount(0);
   expect(scenario.publicMode.documents.read("similar_patterns", id)?.deleted).toBe(true);
   expect(scenario.requests.filter((r) => r.method() === "DELETE").map(pathOf)).toContain(`${PATTERNS}/${id}`);
   expect(scenario.requests.map(pathOf).filter((p) => p.startsWith("/api/setup/similar-patterns"))).toEqual([]);
@@ -99,12 +99,12 @@ test("공개 모드에서 검색 한도(429)에 걸리면 남은 시간을 세�
 
   await page.goto("/chart");
   await openSimilarWindow(page);
-  await page.getByTestId("similar-empty-recent-5").click();
+  await page.getByTestId("similar-recent-5").click();
   const notice = page.getByTestId("similar-error");
   await expect(notice).toHaveText(/^유사 패턴 검색이 너무 잦습니다\. [1-8]초 뒤 다시 검색합니다$/);
   const first = Number(await notice.getAttribute("data-retry-seconds"));
   await expect.poll(async () => Number((await notice.getAttribute("data-retry-seconds")) ?? 0)).toBeLessThan(first);
-  await expect(page.getByTestId("similar-result-count")).toContainText("1건", { timeout: 12_000 });
+  await expect(page.getByTestId("similar-result-count")).toContainText("1곳", { timeout: 12_000 });
   await expect(notice).toHaveCount(0);
   expect(calls).toBe(2);
 });

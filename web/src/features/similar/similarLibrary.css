@@ -10,283 +10,163 @@
   font-weight: 600;
 }
 
-.sim-save-pop,
 .sim-help-pop {
   width: min(420px, calc(100vw - var(--s4)));
   max-height: min(600px, 80dvh);
 }
 
-.sim-save-body {
+.sim-conditions .drop-row-label {
+  width: 104px;
+}
+
+.sim-shapes {
   display: flex;
   flex-direction: column;
-  gap: var(--s3);
+  gap: var(--s2);
 }
 
-.sim-field {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s1);
-}
-
-.sim-field-inline {
-  flex-direction: row;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.sim-field-label {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
+.sim-shape-group h3 {
+  margin: 0;
+  padding: var(--s1) var(--s2);
   color: var(--text-3);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-s);
   font-weight: 500;
 }
 
-.sim-field-count {
-  font-weight: 400;
-  font-variant-numeric: tabular-nums;
+.sim-shape-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
 }
 
-.sim-field-hint {
-  color: var(--text-3);
-  font-size: var(--fs-xs);
+.sim-shape-search,
+.sim-shape-none {
+  grid-column: 1 / -1;
 }
 
-.sim-input,
-.sim-textarea {
-  width: 100%;
-  padding: var(--s1) var(--s2);
-  border: 0;
-  border-radius: var(--r-s);
-  background: var(--surface);
-  box-shadow: var(--ring-strong);
-  color: var(--text);
-  font-family: var(--font-sans);
-  font-size: var(--fs-s);
+.sim-shape-search {
+  padding: 0 var(--s2) var(--s1);
 }
 
-.sim-input:focus,
-.sim-textarea:focus {
-  outline: none;
-  box-shadow: var(--ring-focus);
-}
-
-.sim-textarea {
-  resize: vertical;
-  min-height: calc(2 * var(--s6));
-}
-
-.sim-tag-editor {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s1);
-  padding: var(--s1) var(--s2);
-  border-radius: var(--r-s);
-  background: var(--surface);
-  box-shadow: var(--ring-strong);
-}
-
-.sim-tag-chip {
-  gap: var(--s1);
-}
-
-.sim-tag-remove {
-  padding: 0;
-  color: var(--text-3);
-  line-height: 1;
-}
-
-.sim-tag-remove:hover {
-  color: var(--text);
-}
-
-.sim-tag-input {
-  flex: 1;
-  min-width: calc(3 * var(--s6));
-  padding: var(--s0) 0;
-  border: 0;
-  background: transparent;
-  color: var(--text);
-  font-size: var(--fs-s);
-}
-
-.sim-tag-input:focus {
-  outline: none;
-}
-
-.sim-tag-suggestions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s1);
-}
-
-.sim-save-summary {
-  display: flex;
-  align-items: center;
-  gap: var(--s3);
-}
-
-.sim-save-preview {
-  flex: none;
-  border-radius: var(--r-s);
-  background: var(--hover);
-  line-height: 0;
-  overflow: hidden;
-}
-
-.sim-save-checks {
+.sim-shape-none {
   margin: 0;
-  padding: 0;
-  list-style: none;
+  padding: var(--s2);
+  color: var(--text-3);
+  font-size: var(--fs-s);
+}
+
+.sim-shape-tile {
+  position: relative;
+  min-width: 0;
+}
+
+.sim-shape-pick {
   display: flex;
   flex-direction: column;
-  gap: var(--s0);
+  align-items: center;
+  gap: var(--s1);
+  width: 100%;
+  padding: var(--s2) var(--s1);
+  border-radius: var(--r-l);
   color: var(--text-2);
   font-size: var(--fs-s);
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color var(--dur) var(--ease), color var(--dur) var(--ease);
 }
 
-.sim-save-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s1);
+.sim-shape-pick:is(:hover, [aria-current="true"]):not(:disabled) {
+  background: var(--accent-soft);
+  color: var(--text);
 }
 
-.sim-lib-popover {
-  width: min(400px, calc(100vw - var(--s4)));
-  max-height: min(600px, 80dvh);
+.sim-shape-pick:disabled {
+  color: var(--text-off);
 }
 
-.sim-migrate-banner {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--s2);
-  margin-bottom: var(--s2);
-  padding: var(--s1) var(--s2);
-  font-size: var(--fs-s);
-}
-
-.sim-lib-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s1);
-  max-height: calc(4 * var(--s6));
-  margin-top: var(--s2);
-  overflow-y: auto;
-}
-
-.sim-lib-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s1);
-  margin-top: var(--s2);
-}
-
-.sim-lib-list + .pop-group {
-  margin-top: var(--s3);
-}
-
-.sim-lib-empty {
-  padding: var(--s4) var(--s2);
-  color: var(--text-3);
-  font-size: var(--fs-s);
-  text-align: center;
-}
-
-.sim-lib-card {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s1);
-  padding: var(--s2);
-}
-
-.sim-lib-card-top {
-  display: flex;
-  gap: var(--s2);
-  min-width: 0;
-}
-
-.sim-lib-card-mini {
-  flex: none;
-  border-radius: var(--r-s);
-  background: var(--surface);
-  line-height: 0;
+.sim-shape-pick > span {
+  max-width: 100%;
   overflow: hidden;
-}
-
-.sim-lib-card-main {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: var(--s0);
-  min-width: 0;
-}
-
-.sim-lib-card-title-row {
-  display: flex;
-  align-items: center;
-  gap: var(--s1);
-  min-width: 0;
-}
-
-.sim-lib-card-name {
-  min-width: 0;
-  overflow: hidden;
-  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.sim-lib-del-btn {
-  margin-left: auto;
+.sim-shape-delete {
+  position: absolute;
+  top: var(--s1);
+  right: var(--s1);
+  display: grid;
+  place-items: center;
+  width: var(--ctl-s);
+  height: var(--ctl-s);
+  border-radius: var(--r-round);
+  color: transparent;
+  cursor: pointer;
+}
+
+.sim-shape-tile:hover .sim-shape-delete,
+.sim-shape-delete:focus-visible {
   color: var(--text-3);
 }
 
-.sim-lib-del-btn:hover:not(:disabled) {
+.sim-shape-tile .sim-shape-delete:hover:not(:disabled) {
   background: var(--danger-soft);
   color: var(--danger);
 }
 
-.sim-lib-card-meta {
-  color: var(--text-3);
-  font-size: var(--fs-xs);
-}
-
-.sim-lib-card-memo {
-  display: -webkit-box;
-  margin: 0;
-  overflow: hidden;
-  color: var(--text-2);
-  font-size: var(--fs-xs);
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-}
-
-.sim-lib-card-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s1);
-}
-
-.sim-lib-card-tag {
-  color: var(--text-3);
-  font-size: var(--fs-xs);
-}
-
-.sim-lib-card-actions {
+.sim-shape-move {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
-  gap: var(--s1);
+  justify-content: space-between;
+  gap: var(--s2);
+  padding: 0 var(--s1) 0 var(--s2);
+  color: var(--text-2);
+  font-size: var(--fs-s);
 }
 
-.sim-lib-basis {
+.sim-save .drop-row-label {
+  width: 40px;
+}
+
+.sim-save-input {
+  width: 100%;
   min-width: 0;
-  overflow: hidden;
-  color: var(--text-3);
-  font-size: var(--fs-xs);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  height: var(--drop-row);
+  padding: 0 var(--s2);
+  border: 0;
+  border-radius: var(--r-round);
+  background: none;
+  outline: none;
+  color: var(--text);
+  font-size: var(--fs-s);
+  font-weight: 500;
+}
+
+.sim-save-input:is(:hover, :focus) {
+  background: var(--accent-soft);
+}
+
+.sim-save-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s0);
+}
+
+.sim-save-tags .sim-save-input {
+  flex: 1 0 96px;
+}
+
+.sim-save-tag {
+  height: var(--drop-pill);
+  padding: 0 var(--s3);
+  border-radius: var(--r-round);
+  background: var(--accent-soft);
+  color: var(--text);
+  font-size: var(--fs-s);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.sim-save-tag:hover {
+  color: var(--danger);
 }

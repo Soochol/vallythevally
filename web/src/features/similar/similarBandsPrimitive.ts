@@ -16,12 +16,10 @@ import {
 type DrawTarget = Parameters<IPrimitivePaneRenderer["draw"]>[0];
 
 export interface BandPalette {
-  readonly caseLine: string;
   readonly caseFill: string;
   readonly accent: string;
   readonly accentFill: string;
-  readonly accentInk: string;
-  readonly danger: string;
+  readonly suggestedFill: string;
   readonly dangerFill: string;
   readonly surface: string;
   readonly boundaryLine: string;
@@ -35,22 +33,19 @@ export interface BandGeometry {
   logicalToX(index: number): number | null;
 }
 
-const BORDER_WIDTH = 1.5;
 const AFTER_SHADE_ALPHA = 0.42;
-const HANDLE_WIDTH = 8;
-const HANDLE_HEIGHT = 28;
+const HANDLE_WIDTH = 4;
+const HANDLE_HEIGHT = 36;
 
 export function readBandPalette(el: Element): BandPalette {
   const style = getComputedStyle(el);
   const token = (name: string) => style.getPropertyValue(name).trim();
   const radius = Number.parseFloat(token("--r-s"));
   return {
-    caseLine: token("--case"),
     caseFill: token("--case-soft"),
     accent: token("--accent"),
     accentFill: token("--accent-soft"),
-    accentInk: token("--accent-ink"),
-    danger: token("--danger"),
+    suggestedFill: token("--hover"),
     dangerFill: token("--danger-soft"),
     surface: token("--surface"),
     boundaryLine: token("--line-strong"),
@@ -58,30 +53,12 @@ export function readBandPalette(el: Element): BandPalette {
   };
 }
 
-function boxPath(ctx: CanvasRenderingContext2D, pixels: BandPixels, top: number, height: number, radius: number, inset: number): void {
-  ctx.beginPath();
-  ctx.roundRect(pixels.left + inset, top + inset, pixels.right - pixels.left - inset * 2, height - inset * 2, radius);
-}
-
-function drawBox(
-  ctx: CanvasRenderingContext2D,
-  pixels: BandPixels,
-  top: number,
-  height: number,
-  radius: number,
-  line: string,
-  fill: string,
-  dashed: boolean,
-): void {
+function drawBand(ctx: CanvasRenderingContext2D, pixels: BandPixels, top: number, height: number, radius: number, fill: string): void {
   ctx.save();
-  boxPath(ctx, pixels, top, height, radius, 0);
+  ctx.beginPath();
+  ctx.roundRect(pixels.left, top, pixels.right - pixels.left, height, radius);
   ctx.fillStyle = fill;
   ctx.fill();
-  boxPath(ctx, pixels, top, height, radius, BORDER_WIDTH / 2);
-  ctx.lineWidth = BORDER_WIDTH;
-  ctx.strokeStyle = line;
-  if (dashed) ctx.setLineDash([4, 3]);
-  ctx.stroke();
   ctx.restore();
 }
 
@@ -91,9 +68,6 @@ function drawHandle(ctx: CanvasRenderingContext2D, x: number, middleY: number, p
   ctx.roundRect(x - HANDLE_WIDTH / 2, middleY - HANDLE_HEIGHT / 2, HANDLE_WIDTH, HANDLE_HEIGHT, HANDLE_WIDTH / 2);
   ctx.fillStyle = palette.accent;
   ctx.fill();
-  ctx.lineWidth = 1;
-  ctx.strokeStyle = palette.accentInk;
-  ctx.stroke();
   ctx.restore();
 }
 
@@ -132,24 +106,15 @@ export function drawSimilarBands(
 
   if (scene.caseRange !== null) {
     const pixels = bandPixels(scene.caseRange, logicalToX, barSpacing, width);
-    if (pixels !== null) drawBox(ctx, pixels, top, boxHeight, palette.radius, palette.caseLine, palette.caseFill, true);
+    if (pixels !== null) drawBand(ctx, pixels, top, boxHeight, palette.radius, palette.caseFill);
   }
 
   const selection = scene.selection;
   if (selection !== null) {
     const pixels = bandPixels(selection.range, logicalToX, barSpacing, width);
     if (pixels !== null) {
-      const clamped = selection.clamped !== null;
-      drawBox(
-        ctx,
-        pixels,
-        top,
-        boxHeight,
-        palette.radius,
-        clamped ? palette.danger : palette.accent,
-        clamped ? palette.dangerFill : palette.accentFill,
-        false,
-      );
+      const fill = selection.clamped !== null ? palette.dangerFill : selection.suggested ? palette.suggestedFill : palette.accentFill;
+      drawBand(ctx, pixels, top, boxHeight, palette.radius, fill);
       if (!selection.draft) {
         const middleY = top + boxHeight / 2;
         drawHandle(ctx, pixels.left, middleY, palette);

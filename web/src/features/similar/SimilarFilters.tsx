@@ -1,190 +1,177 @@
 import { useRef, useState } from "react";
-import type { SimilarDirectionFilter } from "../../api/generated/SimilarDirectionFilter";
-import type { SimilarPeriodFilter } from "../../api/generated/SimilarPeriodFilter";
-import type { SimilarScopeFilter } from "../../api/generated/SimilarScopeFilter";
-import type { SimilarSlopeFilter } from "../../api/generated/SimilarSlopeFilter";
-import type { SimilarVolumeFilter } from "../../api/generated/SimilarVolumeFilter";
+import type { ExcludeKind } from "../../api/generated/ExcludeKind";
 import type { SimilarWindowFilters } from "../../api/generated/SimilarWindowFilters";
-import { countNonDefaultDetailFilters } from "../../stores/similarExplain";
-import { ChevronIcon } from "../../ui/icons";
-import { Popover } from "../../ui/Popover";
-import { PopoverFrame } from "../overlay/PopoverFrame";
-import { Segmented } from "../ui/Segmented";
+import { EXCLUDE_LABEL, excludedInOrder } from "../../lib/screener";
+import { countNonDefaultDetailFilters, DEFAULT_SIMILAR_FILTERS } from "../../stores/similarExplain";
+import { PopToggle } from "../overlay/PopoverFrame";
+import { DropChoice, DropDivider, DropPills, DropRow, SettingsDrop } from "../overlay/SettingsDrop";
+import { excludesIn } from "../screen-dialog/screenForm";
 import { TextButton } from "../ui/WindowRows";
+import type { FilterPatch } from "./conditionPeek";
+
+interface ConditionChoice {
+  readonly id: string;
+  readonly label: string;
+  readonly patch: FilterPatch;
+}
+
+interface Condition {
+  readonly testId: string;
+  readonly label: string;
+  readonly choices: readonly ConditionChoice[];
+}
+
+const sameOrAny = (testId: string, label: string, any: FilterPatch, same: FilterPatch): Condition => ({
+  testId,
+  label,
+  choices: [
+    { id: "off", label: "상관없음", patch: any },
+    { id: "same", label: "같게", patch: same },
+  ],
+});
+
+const CONDITION_GROUPS: readonly (readonly Condition[])[] = [
+  [
+    sameOrAny("similar-align", "이동평균 순서", { align: false }, { align: true }),
+    sameOrAny("similar-pos", "봉마다 이평 위아래", { pos: false }, { pos: true }),
+    sameOrAny("similar-barpos", "마지막 봉 위치", { barPosition: false }, { barPosition: true }),
+    sameOrAny("similar-slope", "20일선 방향", { slope: "off" }, { slope: "same" }),
+    sameOrAny("similar-slope60", "60일선 방향", { slope60: false }, { slope60: true }),
+  ],
+  [
+    {
+      testId: "similar-dir",
+      label: "봉 색",
+      choices: [
+        { id: "any", label: "상관없음", patch: { dir: "any" } },
+        { id: "most", label: "80% 이상", patch: { dir: "most" } },
+        { id: "all", label: "모두 같게", patch: { dir: "all" } },
+      ],
+    },
+    {
+      testId: "similar-dtw",
+      label: "길이",
+      choices: [
+        { id: "on", label: "한두 봉 달라도", patch: { dtw: true } },
+        { id: "off", label: "똑같이", patch: { dtw: false } },
+      ],
+    },
+    {
+      testId: "similar-vol",
+      label: "거래량",
+      choices: [
+        { id: "off", label: "상관없음", patch: { vol: "off" } },
+        { id: "similar", label: "비슷하게", patch: { vol: "similar" } },
+        { id: "spike", label: "급증 같게", patch: { vol: "spike" } },
+      ],
+    },
+  ],
+  [
+    {
+      testId: "similar-period",
+      label: "기간",
+      choices: [
+        { id: "1y", label: "1년", patch: { period: "1y" } },
+        { id: "2y", label: "2년", patch: { period: "2y" } },
+        { id: "3y", label: "3년", patch: { period: "3y" } },
+        { id: "5y", label: "5년", patch: { period: "5y" } },
+      ],
+    },
+    {
+      testId: "similar-scope",
+      label: "어디서",
+      choices: [
+        { id: "all", label: "전 종목", patch: { scope: "all" } },
+        { id: "market", label: "같은 시장", patch: { scope: "market" } },
+        { id: "self", label: "이 종목만", patch: { scope: "self" } },
+      ],
+    },
+  ],
+];
+
+const holds = (filters: SimilarWindowFilters, patch: FilterPatch) =>
+  (Object.keys(patch) as (keyof SimilarWindowFilters)[]).every((key) => filters[key] === patch[key]);
+
+const STOCK_KINDS = excludesIn("kind");
+
+function toggledExclude(filters: SimilarWindowFilters, kind: ExcludeKind, on: boolean): FilterPatch {
+  const others = (filters.exclude ?? []).filter((held) => held !== kind);
+  const next = excludedInOrder(on ? [...others, kind] : others);
+  return { exclude: next.length > 0 ? next : undefined };
+}
+
+function countChanged(filters: SimilarWindowFilters): number {
+  const toggles = (["align", "pos", "dtw"] as const).filter((key) => filters[key] !== DEFAULT_SIMILAR_FILTERS[key]);
+  return countNonDefaultDetailFilters(filters) + toggles.length;
+}
 
 interface SimilarFiltersProps {
-  filters: SimilarWindowFilters;
-  disabled?: boolean;
-  onChange: (patch: Partial<SimilarWindowFilters>) => void;
+  readonly filters: SimilarWindowFilters;
+  readonly onPeek: (patch: FilterPatch | null) => void;
+  readonly onChange: (patch: FilterPatch) => void;
 }
 
-interface SegOption<T extends string> {
-  readonly value: T;
-  readonly label: string;
-}
-
-const VOL_OPTIONS: readonly SegOption<SimilarVolumeFilter>[] = [
-  { value: "off", label: "무시" },
-  { value: "similar", label: "비슷하게" },
-  { value: "spike", label: "급증 같게" },
-];
-
-const SLOPE_OPTIONS: readonly SegOption<SimilarSlopeFilter>[] = [
-  { value: "off", label: "무시" },
-  { value: "same", label: "같은 방향" },
-];
-
-const MATCH_TOGGLE_OPTIONS: readonly SegOption<"off" | "same">[] = [
-  { value: "off", label: "무시" },
-  { value: "same", label: "같게" },
-];
-
-const DIR_OPTIONS: readonly SegOption<SimilarDirectionFilter>[] = [
-  { value: "all", label: "모두 같게" },
-  { value: "most", label: "80% 이상" },
-  { value: "any", label: "상관없음" },
-];
-
-const PERIOD_OPTIONS: readonly SegOption<SimilarPeriodFilter>[] = [
-  { value: "1y", label: "1년" },
-  { value: "2y", label: "2년" },
-  { value: "3y", label: "3년" },
-  { value: "5y", label: "5년" },
-];
-
-const SCOPE_OPTIONS: readonly SegOption<SimilarScopeFilter>[] = [
-  { value: "all", label: "전 종목" },
-  { value: "market", label: "같은 시장" },
-  { value: "self", label: "이 종목만" },
-];
-
-function SegRow<T extends string>({
-  label,
-  value,
-  options,
-  disabled,
-  testIdPrefix,
-  onSelect,
-}: {
-  label: string;
-  value: T;
-  options: readonly SegOption<T>[];
-  disabled?: boolean;
-  testIdPrefix: string;
-  onSelect: (next: T) => void;
-}) {
-  return (
-    <div className="sim-detail-row">
-      <span className="sim-detail-label">{label}</span>
-      <Segmented
-        label={label}
-        mode="pressed"
-        variant="plain"
-        size="sm"
-        disabled={disabled}
-        value={value}
-        options={options.map((opt) => ({ value: opt.value, label: opt.label, testId: `${testIdPrefix}-${opt.value}` }))}
-        onChange={(next) => {
-          if (value !== next) onSelect(next);
-        }}
-      />
-    </div>
-  );
-}
-
-export function SimilarFilters({ filters, disabled, onChange }: SimilarFiltersProps) {
+export function SimilarFilters({ filters, onPeek, onChange }: SimilarFiltersProps) {
   const [open, setOpen] = useState(false);
-  const detailTriggerRef = useRef<HTMLButtonElement>(null);
-  const changedCount = countNonDefaultDetailFilters(filters);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const changed = countChanged(filters);
+
+  const close = () => {
+    onPeek(null);
+    setOpen(false);
+  };
 
   return (
-    <div className="sim-filters" data-testid="similar-filters">
-      <div className="sim-toggles">
-        <TextButton
-          data-testid="similar-toggle-align"
-          pressed={filters.align}
-          disabled={disabled}
-          title="사례 끝 봉의 5·20·60 배열이 기준과 같아야 함"
-          onClick={() => onChange({ align: !filters.align })}
-        >
-          이평 배열
-        </TextButton>
-        <TextButton
-          data-testid="similar-toggle-pos"
-          pressed={filters.pos}
-          disabled={disabled}
-          title="봉마다 종가가 5·20선 위·아래인지 같아야 하고 거리도 점수에 넣음"
-          onClick={() => onChange({ pos: !filters.pos })}
-        >
-          이평선 위치
-        </TextButton>
-        <TextButton
-          data-testid="similar-toggle-dtw"
-          pressed={filters.dtw}
-          disabled={disabled}
-          title="한두 봉 늘어나거나 줄어든 같은 모양도 찾음"
-          onClick={() => onChange({ dtw: !filters.dtw })}
-        >
-          시간 신축
-        </TextButton>
-        <TextButton
-          ref={detailTriggerRef}
-          className="sim-detail-toggle"
-          data-testid="similar-detail-toggle"
-          aria-haspopup="dialog"
-          expanded={open}
-          onClick={() => setOpen((prev) => !prev)}
-        >
-          <span>조건</span>
-          {changedCount > 0 && (
-            <span className="win-tag" data-testid="similar-detail-badge">
-              {changedCount}
-            </span>
-          )}
-          <ChevronIcon size={12} />
-        </TextButton>
-      </div>
-
+    <>
+      <TextButton
+        ref={trigger}
+        className="sim-head-text"
+        data-testid="similar-detail-toggle"
+        aria-haspopup="dialog"
+        expanded={open}
+        onClick={() => (open ? close() : setOpen(true))}
+      >
+        조건{changed > 0 && <span data-testid="similar-detail-badge">{changed}</span>}
+      </TextButton>
       {open && (
-        <Popover
-          solid
-          anchor={detailTriggerRef}
-          isInside={(target) => detailTriggerRef.current?.contains(target) === true}
-          releasesClick={(target) => target instanceof Element && target.closest("button") !== null}
-          placement="bottom"
-          onClose={() => setOpen(false)}
-          className="sim-detail-pop"
-          data-testid="similar-detail-panel"
-          role="dialog"
-          aria-label="상세 조건"
-        >
-          <PopoverFrame head={{ title: "상세 조건", onClose: () => setOpen(false) }}>
-            <div className="sim-detail-panel">
-              <SegRow label="거래량" value={filters.vol} options={VOL_OPTIONS} disabled={disabled} testIdPrefix="similar-vol" onSelect={(vol) => onChange({ vol })} />
-              <SegRow label="20선 기울기" value={filters.slope} options={SLOPE_OPTIONS} disabled={disabled} testIdPrefix="similar-slope" onSelect={(slope) => onChange({ slope })} />
-              <SegRow
-                label="60선 기울기"
-                value={filters.slope60 ? "same" : "off"}
-                options={SLOPE_OPTIONS}
-                disabled={disabled}
-                testIdPrefix="similar-slope60"
-                onSelect={(next) => onChange({ slope60: next === "same" })}
-              />
-              <SegRow
-                label="끝 봉 위치"
-                value={filters.barPosition ? "same" : "off"}
-                options={MATCH_TOGGLE_OPTIONS}
-                disabled={disabled}
-                testIdPrefix="similar-barpos"
-                onSelect={(next) => onChange({ barPosition: next === "same" })}
-              />
-              <SegRow label="봉 방향" value={filters.dir} options={DIR_OPTIONS} disabled={disabled} testIdPrefix="similar-dir" onSelect={(dir) => onChange({ dir })} />
-              <SegRow label="기간" value={filters.period} options={PERIOD_OPTIONS} disabled={disabled} testIdPrefix="similar-period" onSelect={(period) => onChange({ period })} />
-              <SegRow label="범위" value={filters.scope} options={SCOPE_OPTIONS} disabled={disabled} testIdPrefix="similar-scope" onSelect={(scope) => onChange({ scope })} />
-            </div>
-          </PopoverFrame>
-        </Popover>
+        <SettingsDrop anchor={trigger} label="찾는 조건" testId="similar-detail-panel" onClose={close}>
+          <div className="sim-conditions">
+            {CONDITION_GROUPS.map((group, index) => (
+              <div key={group[0]!.testId}>
+                {index > 0 && <DropDivider />}
+                {group.map(({ testId, label, choices }) => (
+                  <DropRow key={testId} label={label}>
+                    <DropChoice
+                      label={label}
+                      value={choices.find((choice) => holds(filters, choice.patch))?.id ?? null}
+                      options={choices.map((choice) => ({ value: choice.id, label: choice.label, testId: `${testId}-${choice.id}` }))}
+                      onPeek={(id) => onPeek(choices.find((choice) => choice.id === id)?.patch ?? null)}
+                      onChange={(id) => {
+                        const next = choices.find((choice) => choice.id === id);
+                        if (next && !holds(filters, next.patch)) onChange(next.patch);
+                      }}
+                    />
+                  </DropRow>
+                ))}
+              </div>
+            ))}
+            <DropRow label="제외" name="제외할 종류">
+              <DropPills>
+                {STOCK_KINDS.map((kind) => (
+                  <PopToggle
+                    key={kind}
+                    label={EXCLUDE_LABEL[kind]}
+                    ariaLabel={`${EXCLUDE_LABEL[kind]} 제외`}
+                    checked={filters.exclude?.includes(kind) ?? false}
+                    disabled={filters.scope === "self"}
+                    onChange={(on) => onChange(toggledExclude(filters, kind, on))}
+                  />
+                ))}
+              </DropPills>
+            </DropRow>
+          </div>
+        </SettingsDrop>
       )}
-    </div>
+    </>
   );
 }

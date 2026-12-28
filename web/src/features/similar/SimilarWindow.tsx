@@ -2,21 +2,26 @@ import { WindowHeadOr } from "../workspace/windowHeadSlot";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { WindowId } from "../../layout/kinds";
 import { useLayoutStore } from "../../stores/layout";
+import { useSelectionStore } from "../../stores/selection";
 import { useAccountStore } from "../../stores/account";
 import { useSimilarEntry, useSimilarStore, visibleMatchesOf, type VisibleMatchRow } from "../../stores/similar";
 import { DEFAULT_SIMILAR_FILTERS } from "../../stores/similarExplain";
 import { buildSavedSnapshotFromSession, followLibraryWhileOpen, useSimilarLibraryStore } from "./libraryStore";
-import { runRecentFiveSearch } from "./recentFiveSearch";
+import { leavesUnder, type FilterPatch } from "./conditionPeek";
+import { MiniCandles } from "./MiniCandles";
 import { navigateStepCase, navigateToCase, navigateToRef, restoreHydratedCaseNav } from "./navigate";
+import { runRecentBarsSearch } from "./recentBarsSearch";
+import { noteOf, saveShape } from "./saveShape";
+import { shapeNameOf } from "./shapeName";
 import { SimilarFilters } from "./SimilarFilters";
-import { SimilarLibraryPopover } from "./SimilarLibraryPopover";
 import { SimilarMatchList } from "./SimilarMatchList";
-import { SimilarRefCard } from "./SimilarRefCard";
-import { SimilarSaveModal } from "./SimilarSaveModal";
 import { SimilarRateLimitBar } from "./SimilarRateLimitBar";
+import { SimilarSaveDrop } from "./SimilarSaveDrop";
+import { ShapeChoices, SimilarShapeDrop } from "./SimilarShapePicker";
 import { SimilarShortcutHelp } from "./SimilarShortcutHelp";
-import { ChevronIcon, HelpIcon } from "../../ui/icons";
-import { TextButton, WindowToolbar } from "../ui/WindowRows";
+import { SimilarStage } from "./SimilarStage";
+import { ChevronIcon } from "../../ui/icons";
+import { TextButton } from "../ui/WindowRows";
 import "./similar.css";
 
 export function SimilarWindow({ id }: { id: WindowId }) {
@@ -32,9 +37,7 @@ export function SimilarWindow({ id }: { id: WindowId }) {
   const toggleBookmark = useSimilarStore((s) => s.toggleBookmark);
   const setSort = useSimilarStore((s) => s.setSort);
   const toggleStarredOnly = useSimilarStore((s) => s.toggleStarredOnly);
-  const swapWithPreviousHistory = useSimilarStore((s) => s.swapWithPreviousHistory);
   const accountState = useAccountStore((s) => s.status?.state);
-  const libraryCount = useSimilarLibraryStore((s) => s.accountItems.length + s.localItems.length);
   const refreshLibrary = useSimilarLibraryStore((s) => s.refresh);
   const loadFullPattern = useSimilarLibraryStore((s) => s.loadFull);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -42,7 +45,9 @@ export function SimilarWindow({ id }: { id: WindowId }) {
   const [libraryOpen, setLibraryOpen] = useState(false);
   const libraryTriggerRef = useRef<HTMLButtonElement>(null);
   const saveTriggerRef = useRef<HTMLButtonElement>(null);
-  const helpTriggerRef = useRef<HTMLButtonElement>(null);
+  const [peeked, setPeeked] = useState<FilterPatch | null>(null);
+  const savingRef = useRef(false);
+  const windowRef = useRef<HTMLDivElement>(null);
 
   const layoutId = useLayoutStore((s) => s.layout.id);
   const restoredRefKey = useRef<string | null>(null);
@@ -146,6 +151,31 @@ export function SimilarWindow({ id }: { id: WindowId }) {
     [id],
   );
 
+  const openLibrary = () => {
+    setSaveOpen(false);
+    void refreshLibrary();
+    setLibraryOpen(true);
+  };
+
+  const handleSave = async () => {
+    const current = entry.session;
+    if (!current || savingRef.current) return;
+    setLibraryOpen(false);
+    if (current.libId !== null) {
+      setSaveOpen(true);
+      return;
+    }
+    savingRef.current = true;
+    try {
+      await saveShape(id, current, noteOf(current), "new");
+      setSaveOpen(useSimilarStore.getState().windows[id]?.session?.id === current.id);
+    } catch (err) {
+      useSelectionStore.getState().showToast(err instanceof Error ? err.message : "모양을 저장하지 못했습니다", { tone: "error" });
+    } finally {
+      savingRef.current = false;
+    }
+  };
+
   const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.nativeEvent.isComposing || saveOpen || libraryOpen || helpOpen) return;
     const target = e.target as HTMLElement | null;
@@ -171,18 +201,15 @@ export function SimilarWindow({ id }: { id: WindowId }) {
       }
     } else if (key === "r" || key === "R") {
       e.preventDefault();
-      void runRecentFiveSearch(id);
+      void runRecentBarsSearch(id);
     } else if (key === "s" || key === "S") {
       if (entry.session) {
         e.preventDefault();
-        setLibraryOpen(false);
-        setSaveOpen(true);
+        void handleSave();
       }
     } else if (key === "l" || key === "L") {
       e.preventDefault();
-      setSaveOpen(false);
-      void refreshLibrary();
-      setLibraryOpen(true);
+      openLibrary();
     } else if (key === "?") {
       e.preventDefault();
       e.stopPropagation();
@@ -258,51 +285,56 @@ export function SimilarWindow({ id }: { id: WindowId }) {
     navigateToRef(id);
   }, [id, loadFullPattern, session]);
 
+  const shown = view.rows[view.cursorIndex] ?? view.rows[0] ?? null;
+  const leaves = (row: VisibleMatchRow) =>
+    session !== null && peeked !== null && leavesUnder(peeked, { reference: session.reference, lastDay: session.lastDay }, row);
+  const loading = entry.status === "loading";
+
   return (
     <div
+      ref={windowRef}
       className="sim-window"
       data-testid="similar-window"
       data-window-id={id}
+      aria-busy={loading}
       tabIndex={0}
       onKeyDown={handleKeyDown}
     >
-      <WindowHeadOr windowId={id} slot="inline">
-      <WindowToolbar
-        className="sim-toolbar"
-        buttons
-        trailing={
-          <TextButton
-            ref={helpTriggerRef}
-            data-testid="similar-help-btn"
-            aria-haspopup="dialog"
-            aria-label="단축키 도움말"
-            title="유사 패턴 단축키 (?)"
-            expanded={helpOpen}
-            onClick={() => setHelpOpen(true)}
-          >
-            <HelpIcon size={14} />
-          </TextButton>
-        }
-      >
-        <TextButton data-testid="similar-recent-5" title="연동 차트 종목의 최근 5봉으로 찾기 (R)" onClick={() => void runRecentFiveSearch(id)}>
-          최근 5봉
-        </TextButton>
-        <TextButton
-          ref={libraryTriggerRef}
-          data-testid="similar-library-trigger"
-          aria-haspopup="dialog"
-          expanded={libraryOpen}
-          onClick={() => {
-            if (!libraryOpen) void refreshLibrary();
-            setLibraryOpen((prev) => !prev);
-          }}
-        >
-          <span>저장된 패턴 {libraryCount}</span>
-          <ChevronIcon size={12} />
-        </TextButton>
-        {entry.status === "loading" && <span className="sim-toolbar-hint">닮은 구간을 찾는 중...</span>}
-      </WindowToolbar>
-      </WindowHeadOr>
+      {session && (
+        <>
+          <WindowHeadOr windowId={id} slot="title">
+            <button
+              ref={libraryTriggerRef}
+              type="button"
+              className="sim-shape-trigger"
+              data-testid="similar-library-trigger"
+              data-window-grab=""
+              aria-haspopup="dialog"
+              aria-expanded={libraryOpen}
+              title="찾을 모양 바꾸기 (L)"
+              onClick={() => (libraryOpen ? setLibraryOpen(false) : openLibrary())}
+            >
+              <MiniCandles bars={session.reference.bars.slice(session.reference.coreStartIndex)} coreStartIndex={0} width={34} height={20} />
+              <span className="sim-shape-name">{shapeNameOf(session)}</span>
+              <ChevronIcon size={12} />
+            </button>
+          </WindowHeadOr>
+          <WindowHeadOr windowId={id} slot="inline">
+            <TextButton
+              ref={saveTriggerRef}
+              className="sim-head-text"
+              data-testid="similar-save-btn"
+              aria-haspopup="dialog"
+              expanded={saveOpen}
+              title="모양 저장 (S)"
+              onClick={() => (saveOpen ? setSaveOpen(false) : void handleSave())}
+            >
+              {session.libId !== null && !session.dirty ? "저장됨" : "저장"}
+            </TextButton>
+            <SimilarFilters filters={session.filters} onPeek={setPeeked} onChange={(patch) => queueFilters(id, patch)} />
+          </WindowHeadOr>
+        </>
+      )}
 
       {entry.retryAt !== null ? (
         <SimilarRateLimitBar retryAt={entry.retryAt} />
@@ -314,56 +346,16 @@ export function SimilarWindow({ id }: { id: WindowId }) {
         )
       )}
 
-      {!session ? (
-        <div className="sim-empty" data-testid="similar-empty">
-          <p className="sim-empty-title">차트에서 3~15봉을 고르거나 최근 5봉으로 찾아보세요</p>
-          <p className="sim-empty-desc">
-            유사 패턴 창은 연동 차트를 자동으로 따라가지 않아요. 사례를 둘러봐도 검색 목록과 위치가 그대로 남습니다.
-          </p>
-          <button
-            type="button"
-            className="btn-primary btn-sm"
-            data-testid="similar-empty-recent-5"
-            onClick={() => void runRecentFiveSearch(id)}
-          >
-            최근 5봉으로 찾기 (R)
-          </button>
-        </div>
-      ) : (
+      {session ? (
         <>
-          <div className="sim-top-section">
-            <SimilarRefCard
-              saveRef={saveTriggerRef}
-              session={session}
-              hasHistory={entry.history.length > 0}
-              onSwapHistory={() => {
-                const restored = swapWithPreviousHistory(id);
-                if (restored) {
-                  if (restored.cursorKey) {
-                    navigateToCase(id, restored.cursorKey);
-                  } else {
-                    navigateToRef(id);
-                  }
-                }
-              }}
-              onOpenSave={() => {
-                setLibraryOpen(false);
-                setSaveOpen(true);
-              }}
-              onFocusRef={() => navigateToRef(id)}
-            />
-            <SimilarFilters
-              filters={session.filters}
-              disabled={entry.status === "loading"}
-              onChange={(patch) => queueFilters(id, patch)}
-            />
-          </div>
-
+          <SimilarStage reference={session.reference} rows={view.rows} shown={shown} />
           <SimilarMatchList
             session={session}
             rows={view.rows}
             cursorIndex={view.cursorIndex}
-            loading={entry.status === "loading"}
+            shownKey={shown?.key ?? null}
+            loading={loading}
+            leaves={leaves}
             onSelect={handleSelectRow}
             onToggleBookmark={(key) => {
               toggleBookmark(id, key);
@@ -378,30 +370,20 @@ export function SimilarWindow({ id }: { id: WindowId }) {
               void handleResearchSnapshot();
             }}
           />
+          {saveOpen && <SimilarSaveDrop anchor={saveTriggerRef} winId={id} session={session} onClose={() => setSaveOpen(false)} />}
+          {libraryOpen && (
+            <SimilarShapeDrop anchor={libraryTriggerRef} winId={id} session={session} history={entry.history} onClose={() => setLibraryOpen(false)} />
+          )}
         </>
+      ) : (
+        <div className="sim-first" data-testid="similar-empty">
+          <p className="sim-empty-title">{loading ? "닮은 구간을 찾는 중" : "어떤 모양을 찾을까요?"}</p>
+          <p className="sim-first-hint">차트의 띠를 끌어서 고를 수도 있습니다</p>
+          <ShapeChoices winId={id} session={null} history={entry.history} />
+        </div>
       )}
 
-      {session && (
-        <SimilarSaveModal
-          open={saveOpen}
-          anchorRef={saveTriggerRef}
-          winId={id}
-          session={session}
-          onClose={() => setSaveOpen(false)}
-        />
-      )}
-
-      <SimilarLibraryPopover
-        open={libraryOpen}
-        anchorRef={libraryTriggerRef}
-        winId={id}
-        session={session}
-        history={entry.history}
-        onClose={() => setLibraryOpen(false)}
-        onOpenSave={() => setSaveOpen(true)}
-      />
-
-      <SimilarShortcutHelp open={helpOpen} anchorRef={helpTriggerRef} onClose={() => setHelpOpen(false)} />
+      <SimilarShortcutHelp open={helpOpen} anchorRef={session ? libraryTriggerRef : windowRef} onClose={() => setHelpOpen(false)} />
     </div>
   );
 }
