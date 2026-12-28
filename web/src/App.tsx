@@ -21,7 +21,7 @@ import { watchChartSettings } from "./chart/settingsHistory";
 import { useAccountStore } from "./stores/account";
 import { useCommPanelStore } from "./stores/commPanel";
 import { useCodePanel } from "./stores/codePanel";
-import { useLayoutMenuPresentation } from "./features/layouts/presentation";
+import { useCloseCodeAway } from "./features/code-panel/useCloseCodeAway";
 import { setIndicatorCodeOpener } from "./features/screener/indicatorCodeLink";
 import { lazyDialog } from "./features/shell/lazyDialog";
 import { loadScreenPart, ScreenPartBoundary, ScreenPartFailure } from "./features/shell/screenPart";
@@ -108,18 +108,6 @@ export function ChartRoute() {
   );
 }
 
-function useCloseCodeOnLeave(onWorkspace: boolean): void {
-  const overviewOpen = useLayoutMenuPresentation((s) => s.surface.kind === "menu");
-  const onCharts = onWorkspace && !overviewOpen;
-  const wasOnCharts = useRef(onCharts);
-  useEffect(() => {
-    const left = wasOnCharts.current && !onCharts;
-    wasOnCharts.current = onCharts;
-    const { target, close } = useCodePanel.getState();
-    if (left && target !== null) close();
-  }, [onCharts]);
-}
-
 function DesktopWorkspaceShell({ page }: { page: PageId }) {
   const onWorkspace = page === "workspace";
   const cellId = useSelectionStore((s) => s.activeCell);
@@ -129,7 +117,7 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
   const visitor = useIsVisitor();
   const chatOpen = useCommPanelStore((s) => s.chatOpen) && !visitor;
   const importantBanner = useCommPanelStore((s) => s.importantBanner);
-  const codeOpen = useCodePanel((s) => s.target !== null || (s.resume && !visitor));
+  const codeOpen = useCodePanel((s) => s.target !== null || (s.resume && !visitor && onWorkspace));
   useEffect(() => followPriceAlertsInOtherTabs(), []);
   useEffect(() => followEtfAlertsInOtherTabs(), []);
   useEffect(() => followIndicatorAlertsInOtherTabs(), []);
@@ -150,7 +138,7 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
   }, [awake]);
   useWorkspaceTabGuard(onWorkspace);
   useOpenFromAddress(onWorkspace);
-  useCloseCodeOnLeave(onWorkspace);
+  useCloseCodeAway(page);
   useEffect(() => {
     if (info) pushRecent(info.code);
   }, [info, pushRecent]);
