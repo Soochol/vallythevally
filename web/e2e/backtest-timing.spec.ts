@@ -26,7 +26,14 @@ async function writeCode(page: Page, text: string) {
   }, text);
 }
 
-const rules = (page: Page) => page.getByRole("list", { name: "전략 규칙" });
+const rules = (page: Page) => page.locator(".bt-rules");
+const stopLine = (page: Page) => page.getByRole("slider", { name: "손절 선" });
+const chipNamed = (page: Page, name: string) => rules(page).getByRole("button", { name: `${name} 바꾸기`, exact: true });
+async function expectTimes(page: Page, bought: string, days: number, sold: string) {
+  await expect(chipNamed(page, `사는 때 ${bought}`)).toBeVisible();
+  await expect(chipNamed(page, `최대 보유 ${days}`)).toBeVisible();
+  await expect(chipNamed(page, `파는 때 ${sold}`)).toBeVisible();
+}
 const notice = (page: Page) => page.getByText("신호일 종가에 사는 결과는 어림값입니다.");
 const grid = (page: Page) => page.getByRole("region", { name: "사고파는 때 비교" });
 const cells = (page: Page) => grid(page).getByRole("button");
@@ -47,17 +54,17 @@ async function choose(page: Page, chip: RegExp, option: string) {
   await page.getByRole("radio", { name: option, exact: true }).click();
 }
 
-test("문장 칸에서 고르면 코드의 at과 숫자가 바뀌고 다시 계산하며, 되돌리기 한 번으로 돌아온다", async ({ page, scenario }) => {
+test("첫 화면의 칸에서 고르면 코드의 at과 숫자가 바뀌고 다시 계산하며, 되돌리기 한 번으로 돌아온다", async ({ page, scenario }) => {
   const start = source("", '0, at="close"');
   const seen = await openWith(page, scenario, start);
-  await expect(rules(page)).toContainText("산 그날 종가에 팝니다. 그 전에 8% 잃으면 바로 팝니다.");
+  await expectTimes(page, "다음날 시가", 0, "종가");
+  await expect(stopLine(page)).toHaveAttribute("aria-valuetext", "8%");
 
   await choose(page, /^사는 때 다음날 시가/, "신호일 종가");
   const bought = source(AT, '1, at="close"');
   await expectCode(page).toBe(bought);
   await expect.poll(() => seen.at(-1)).toBe(bought);
-  await expect(rules(page)).toContainText("신호일 종가에 삽니다.");
-  await expect(rules(page)).toContainText("산 날부터 1일 뒤 종가에 팝니다.");
+  await expectTimes(page, "신호일 종가", 1, "종가");
 
   await strategyBar(page).getByRole("button", { name: "되돌리기" }).click();
   await expectCode(page).toBe(start);
@@ -67,11 +74,11 @@ test("문장 칸에서 고르면 코드의 at과 숫자가 바뀌고 다시 계�
   await expect.poll(() => seen.at(-1)).toBe(source("", "1"));
 });
 
-test("코드를 고치면 문장의 사는 때·며칠 뒤·파는 때가 바뀐다", async ({ page, scenario }) => {
+test("코드를 고치면 사는 때·며칠 뒤·파는 때 칸이 바뀐다", async ({ page, scenario }) => {
   await openWith(page, scenario, source("", "5"));
-  await expect(rules(page)).toContainText("다음날 시가에 삽니다. 산 날부터 5일 뒤 시가에 팝니다.");
+  await expectTimes(page, "다음날 시가", 5, "시가");
   await writeCode(page, source(AT, '3, at="close"'));
-  await expect(rules(page)).toContainText("신호일 종가에 삽니다. 산 날부터 3일 뒤 종가에 팝니다.");
+  await expectTimes(page, "신호일 종가", 3, "종가");
   await expect(page.getByRole("list", { name: "전략 조건" })).toContainText("같은 종가에 판 돈으로는 그 종가에 새로 사지 않습니다.");
 });
 
