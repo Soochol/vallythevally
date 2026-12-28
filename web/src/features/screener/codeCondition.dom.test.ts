@@ -202,6 +202,16 @@ describe("이어 쓰기", () => {
     return picked.ok ? picked.draft : draft;
   });
 
+  it("새 조건 줄이 있는 동안 그 지표를 손으로 넣으면 한 줄만 두고 그 줄에 잇는다", () => {
+    const { editing } = opened();
+    openPending();
+    keep(entryOf(NUMBERS));
+    addMine(editing);
+    keep(entryOf(SIGNALS));
+    expect(lines(editing)).toHaveLength(2);
+    expect(useConditionLink.getState().link?.line).toBe(editing.view().chosen!.draft.conditions[1]!.key);
+  });
+
   it("그 지표를 손으로 조건에 넣으면 남긴 것을 버리고, 그 줄을 지워도 되살리지 않는다", async () => {
     const { editing } = opened();
     openPending();

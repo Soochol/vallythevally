@@ -32,10 +32,17 @@ export function followCodeConditions(editingFor: EditingFor): () => void {
     return editing.view().chosen?.source.id === screen ? editing : null;
   };
 
-  const inUse = (link: ConditionLink): boolean =>
-    screenOf(link)?.view().chosen!.draft.conditions.some((line) => line.kind === "custom_indicator" && line.indicatorId === link.indicatorId) ?? false;
+  const usingLine = (editing: ScreenEditing, { indicatorId }: ConditionLink) =>
+    editing.view().chosen!.draft.conditions.find((line) => line.kind === "custom_indicator" && line.indicatorId === indicatorId);
+
+  const inUse = (link: ConditionLink): boolean => {
+    const editing = screenOf(link);
+    return editing !== null && usingLine(editing, link) !== undefined;
+  };
 
   const join = (editing: ScreenEditing, link: ConditionLink, entry: ShelfEntry): number | null => {
+    const used = usingLine(editing, link);
+    if (used) return used.key;
     const chosen = editing.view().chosen!;
     const picked = pickCondition(chosen.draft, { add: chosen.draft.conditions.at(-1)?.period ?? "D" }, { entry });
     if (!picked.ok) {
