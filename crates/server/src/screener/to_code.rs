@@ -130,7 +130,7 @@ fn cross(direction: Direction, a: &str, b: &str) -> String {
 
 fn within(w: &mut Writing, value: &str, min: Bound, max: Bound, span: Span) -> String {
     let mut parts = Vec::new();
-    if w.is_strategy() || (min.0.is_none() && max.0.is_none()) {
+    if min.0.is_none() && max.0.is_none() {
         parts.push(format!("defined({value})"));
     }
     if let Some(lo) = min.0 {
@@ -1193,7 +1193,7 @@ pub(in crate::screener) mod tests {
         assert!(reason(4).contains("호가벽 도달"), "{}", reason(4));
         assert!(reason(5).contains("호가 총잔량 우위"), "{}", reason(5));
         assert_eq!(reason(6), "호가비 조건은 분봉 전용 호가 조건이라 전략 코드로 옮길 수 없습니다");
-        assert_eq!(code_of(&converted), "strategy(\"가\\\"나\", period=\"1D\")\n\nuniverse(markets=\"kosdaq\", exclude=\"\")\n\nc1 = defined(rsi(close, 14)) and rsi(close, 14) <= 30\n\nbuy(when=c1)\ntime_stop(20)\n");
+        assert_eq!(code_of(&converted), "strategy(\"가\\\"나\", period=\"1D\")\n\nuniverse(markets=\"kosdaq\", exclude=\"\")\n\nc1 = rsi(close, 14) <= 30\n\nbuy(when=c1)\ntime_stop(20)\n");
         script::compile(code_of(&converted)).unwrap();
         let empty = convert(&screen_of_nothing(), &no_indicators());
         assert_eq!((empty.source, empty.left_out), (None, vec![]), "옮길 조건이 없으면 코드를 주지 않는다");
@@ -1253,7 +1253,7 @@ pub(in crate::screener) mod tests {
             convert(&serde_json::from_value(json!({"id": "S3", "name": "범위", "markets": [], "exclude": exclude, "conditions": [rsi]})).unwrap(), &no_indicators())
         };
         let converted = ranged(json!(["etf", "spac", "managed", "trading_halted"]));
-        assert_eq!(code_of(&converted), "strategy(\"범위\", period=\"1D\")\n\nuniverse(markets=\"kospi+kosdaq\", exclude=\"etf,spac\")\n\nc1 = defined(rsi(close, 14)) and rsi(close, 14) <= 30\n\nbuy(when=c1)\ntime_stop(20)\n");
+        assert_eq!(code_of(&converted), "strategy(\"범위\", period=\"1D\")\n\nuniverse(markets=\"kospi+kosdaq\", exclude=\"etf,spac\")\n\nc1 = rsi(close, 14) <= 30\n\nbuy(when=c1)\ntime_stop(20)\n");
         assert_eq!(converted.left_out, [LeftOutCondition { condition: None, reason: "관리종목·거래정지 제외는 오늘 지정된 상태라 지난 날에 적용하면 결과가 달라져 옮기지 않았습니다".into() }]);
         script::compile(code_of(&converted)).unwrap();
         assert!(!code_of(&ranged(json!(["managed"]))).contains("universe"));
@@ -1310,6 +1310,157 @@ pub(in crate::screener) mod tests {
         assert_eq!(when(vec![change(1), rank(), change(3)], &[1]), ("c1 and c2".to_owned(), 2, 1));
         assert_eq!(when(vec![rank(), rank(), change(3)], &[1]), ("c1".to_owned(), 1, 2));
         assert_eq!(when(vec![rank(), rank()], &[1]), (String::new(), 0, 2));
+    }
+
+    const WEB_FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../web/src/features/backtest-page/fromScreen/converted.fixture.json");
+    const WRITE_WEB_FIXTURE: &str = "WRITE_SCREEN_FIXTURE";
+
+    fn bar_branches() -> Vec<(&'static str, &'static str, Value)> {
+        let range = |min: Option<f64>, max: Option<f64>| json!({"kind": "range", "min": min, "max": max});
+        let compare = |left: &str, bar: Value, right: &str, test: Value| json!({"left": left, "bar": bar, "right": right, "test": test});
+        let same = || json!({"kind": "same"});
+        let previous = || json!({"kind": "previous"});
+        let toward = |kind: &str| json!({"kind": kind});
+        let extreme = |field: &str, n: u32| json!({"field": field, "n": n});
+        let ma = |field: &str, method: &str, length: u32, side: &str| json!({"field": field, "method": method, "length": length, "side": side});
+        let cross = |method: &str, fast: Option<u32>, direction: &str| json!({"method": method, "fast": fast, "slow": 20, "direction": direction});
+        let macd = |test: Value| json!({"fast": 12, "slow": 26, "signal": 9, "test": test});
+        let stochastic = |test: Value| json!({"k": 14, "d": 3, "smooth": 3, "test": test});
+        let cloud = |displacement: u32, test: Value| json!({"conversion": 9, "base": 26, "spanB": 52, "displacement": displacement, "test": test});
+        vec![
+            ("신고가 종가", "new_high", extreme("close", 20)),
+            ("신고가 고가", "new_high", extreme("high", 120)),
+            ("신고가 시가", "new_high", extreme("open", 20)),
+            ("신고가 저가", "new_high", extreme("low", 20)),
+            ("신고가 거래량", "new_high", extreme("volume", 10)),
+            ("신고가 거래대금", "new_high", extreme("traded_value", 4)),
+            ("신저가 저가", "new_low", extreme("low", 20)),
+            ("신저가 종가", "new_low", extreme("close", 60)),
+            ("신저가 거래량", "new_low", extreme("volume", 10)),
+            ("값 범위 종가 하한", "value_range", json!({"field": "close", "min": 6000.0, "max": null})),
+            ("값 범위 종가 상한", "value_range", json!({"field": "close", "min": null, "max": 30000.0})),
+            ("값 범위 종가 둘 다", "value_range", json!({"field": "close", "min": 6000.0, "max": 30000.0})),
+            ("값 범위 거래량", "value_range", json!({"field": "volume", "min": 500000.0, "max": null})),
+            ("값 범위 거래대금", "value_range", json!({"field": "traded_value", "min": 1000000000.0, "max": 50000000000.0})),
+            ("등락률 하한", "change", json!({"back": 1, "minPct": 5.0, "maxPct": null})),
+            ("등락률 상한", "change", json!({"back": 5, "minPct": null, "maxPct": -3.0})),
+            ("등락률 둘 다", "change", json!({"back": 2, "minPct": 1.0, "maxPct": 5.0})),
+            ("주가 비교 높음", "price_compare", compare("close", same(), "open", toward("above"))),
+            ("주가 비교 이상", "price_compare", compare("close", same(), "open", toward("at_least"))),
+            ("주가 비교 낮음", "price_compare", compare("close", previous(), "low", toward("below"))),
+            ("주가 비교 이하", "price_compare", compare("low", previous(), "high", toward("at_most"))),
+            ("주가 비교 같음", "price_compare", compare("high", same(), "close", toward("equal"))),
+            ("주가 비교 이상 높음", "price_compare", compare("open", previous(), "close", json!({"kind": "above_by", "pct": 0.3}))),
+            ("주가 비교 이상 낮음", "price_compare", compare("close", same(), "open", json!({"kind": "below_by", "pct": 0.5}))),
+            ("주가 비교 몇 봉 전", "price_compare", compare("close", json!({"kind": "ago", "bars": 3}), "high", json!({"kind": "above_by", "pct": 3.0}))),
+            ("고가 근접", "near_extreme", json!({"extreme": "high", "n": 60, "withinPct": 3.0})),
+            ("저가 근접", "near_extreme", json!({"extreme": "low", "n": 10, "withinPct": 5.0})),
+            ("거래량 급증", "surge", json!({"field": "volume", "n": 20, "times": 3.0})),
+            ("거래대금 급증", "surge", json!({"field": "traded_value", "n": 5, "times": 1.5})),
+            ("거래량 %", "volume_percent", json!({"minPct": 150.0})),
+            ("이평 위", "ma_position", ma("close", "sma", 20, "above")),
+            ("이평 아래", "ma_position", ma("low", "ema", 10, "below")),
+            ("정배열 둘", "ma_alignment", json!({"method": "ema", "lengths": [5, 20], "order": "bullish"})),
+            ("역배열 셋", "ma_alignment", json!({"method": "sma", "lengths": [5, 20, 60], "order": "bearish"})),
+            ("정배열 넷", "ma_alignment", json!({"method": "ema", "lengths": [5, 10, 20, 60], "order": "bullish"})),
+            ("종가 이평 돌파", "ma_cross", cross("sma", None, "up")),
+            ("데드크로스", "ma_cross", cross("ema", Some(5), "down")),
+            ("RSI 하한", "rsi", json!({"length": 14, "test": range(Some(50.0), None)})),
+            ("RSI 상한", "rsi", json!({"length": 14, "test": range(None, Some(30.0))})),
+            ("RSI 둘 다", "rsi", json!({"length": 14, "test": range(Some(30.0), Some(70.0))})),
+            ("RSI 위로 돌파", "rsi", json!({"length": 14, "test": {"kind": "breakout", "value": 50.0, "direction": "up"}})),
+            ("RSI 아래로 돌파", "rsi", json!({"length": 14, "test": {"kind": "breakout", "value": 70.0, "direction": "down"}})),
+            ("MACD 신호선 위로 교차", "macd", macd(json!({"kind": "signal_cross", "direction": "up"}))),
+            ("MACD 신호선 아래로 교차", "macd", macd(json!({"kind": "signal_cross", "direction": "down"}))),
+            ("MACD 0선 위로", "macd", macd(json!({"kind": "zero_breakout", "direction": "up"}))),
+            ("MACD 0선 아래로", "macd", macd(json!({"kind": "zero_breakout", "direction": "down"}))),
+            ("MACD 신호선 위", "macd", macd(json!({"kind": "vs_signal", "side": "above"}))),
+            ("MACD 신호선 아래", "macd", macd(json!({"kind": "vs_signal", "side": "below"}))),
+            ("스토캐스틱 위로 교차", "stochastic", stochastic(json!({"kind": "cross", "direction": "up"}))),
+            ("스토캐스틱 아래로 교차", "stochastic", stochastic(json!({"kind": "cross", "direction": "down"}))),
+            ("스토캐스틱 하한", "stochastic", stochastic(range(Some(20.0), None))),
+            ("스토캐스틱 상한", "stochastic", stochastic(range(None, Some(80.0)))),
+            ("스토캐스틱 둘 다", "stochastic", stochastic(range(Some(20.0), Some(80.0)))),
+            ("볼린저 위 이탈", "bollinger", json!({"length": 20, "k": 2.0, "test": {"kind": "outside", "side": "above"}})),
+            ("볼린저 아래 이탈", "bollinger", json!({"length": 10, "k": 1.5, "test": {"kind": "outside", "side": "below"}})),
+            ("볼린저 위 선 돌파", "bollinger", json!({"length": 20, "k": 2.0, "test": {"kind": "cross", "band": "upper", "direction": "up"}})),
+            ("볼린저 아래 선 이탈", "bollinger", json!({"length": 20, "k": 2.0, "test": {"kind": "cross", "band": "lower", "direction": "down"}})),
+            ("구름 위", "ichimoku", cloud(26, json!({"kind": "cloud", "side": "above"}))),
+            ("구름 아래", "ichimoku", cloud(26, json!({"kind": "cloud", "side": "below"}))),
+            ("전환선 위로 교차", "ichimoku", cloud(26, json!({"kind": "cross", "direction": "up"}))),
+            ("전환선 아래로 교차", "ichimoku", cloud(26, json!({"kind": "cross", "direction": "down"}))),
+            ("구름 설정 바꿈", "ichimoku", cloud(22, json!({"kind": "cloud", "side": "above"}))),
+        ]
+    }
+
+    fn web_fixture_screens() -> Vec<(String, Screen)> {
+        let mut screens = Vec::new();
+        for (label, kind, rest) in bar_branches() {
+            for recent in [1, 3] {
+                let mut condition = rest.clone();
+                condition["kind"] = json!(kind);
+                condition["period"] = json!("D");
+                condition["recentBars"] = json!(recent);
+                let name = if recent == 1 { label.to_string() } else { format!("{label} 최근 {recent}") };
+                screens.push((name, screen(vec![condition])));
+            }
+        }
+        let program = |days, min, max| flow("program_net_buy", days, min, max);
+        let whale = |days, min, max| flow("whale_net_buy", days, min, max);
+        let others = [
+            ("시가총액 하한", cap(Some(2e11), None)),
+            ("시가총액 상한", cap(None, Some(2e11))),
+            ("시가총액 둘 다", cap(Some(1e11), Some(3e11))),
+            ("프로그램 하한", program(5, Some(100.0), None)),
+            ("프로그램 상한 0", program(1, None, Some(0.0))),
+            ("프로그램 둘 다", program(3, Some(-200.0), Some(100.0))),
+            ("고래 하한", whale(5, Some(0.5), None)),
+            ("고래 음수 상한", whale(2, None, Some(-50.0))),
+            ("VI 1일", vi(1, 1)),
+            ("VI 며칠", vi(5, 3)),
+        ];
+        screens.extend(others.into_iter().map(|(label, condition)| (label.to_string(), screen(vec![condition]))));
+        let change = || json!({"kind": "change", "period": "D", "recentBars": 1, "back": 1, "minPct": 5.0, "maxPct": null});
+        let range = || json!({"kind": "value_range", "period": "D", "recentBars": 1, "field": "close", "min": 6000.0, "max": 30000.0});
+        let high = || json!({"kind": "new_high", "period": "D", "recentBars": 1, "field": "high", "n": 60});
+        screens.push(("또는 묶음".to_string(), joined(vec![range(), program(5, Some(100.0), None), change()], &[1])));
+        screens.push(("시장과 제외".to_string(), Screen { markets: vec![crate::api::Market::Kosdaq], exclude: vec![ExcludeKind::Etf, ExcludeKind::Spac], ..screen(vec![high()]) }));
+        screens.push(("한글과 따옴표 이름".to_string(), Screen { name: "\"급등\" 후보 \\ '눌림'".to_string(), ..screen(vec![high(), change()]) }));
+        let mine_cases = [
+            ("내 지표 참거짓", vec![holds("trend", 1, "variable", "up")]),
+            ("내 지표 참거짓 최근 3", vec![holds("trend", 3, "variable", "up")]),
+            ("내 지표 값 비교", vec![mine("trend", 1, "variable", "gap", against("above", 1.5), json!({}))]),
+            ("내 지표 변수끼리", vec![mine("trend", 1, "variable", "fast", between("above", "variable", "slow"), json!({}))]),
+            ("내 지표 돌파", vec![mine("trend", 10, "variable", "gap", against("cross_up", 0.0), json!({}))]),
+            ("내 지표 def", vec![holds("function", 1, "variable", "broad")]),
+            ("내 지표 if", vec![holds("branch", 1, "variable", "up")]),
+            ("내 지표 for", vec![holds("loop", 1, "variable", "up")]),
+            ("내 지표 for bar", vec![mine("bars", 3, "variable", "run", against("above", 1.0), json!({}))]),
+            ("내 지표 바꾼 param", vec![mine("trend", 1, "variable", "up", json!({"kind": "holds"}), json!({"n": 30.0}))]),
+            ("내 지표 한글 이름", vec![mine("korean", 2, "variable", "위", json!({"kind": "holds"}), json!({"기간": 20.0}))]),
+            ("내 지표 두 번", vec![mine("trend", 1, "variable", "up", json!({"kind": "holds"}), json!({"n": 3.0})), mine("trend", 1, "variable", "up", json!({"kind": "holds"}), json!({"n": 50.0}))]),
+        ];
+        screens.extend(mine_cases.into_iter().map(|(label, conditions)| (label.to_string(), screen(conditions))));
+        screens
+    }
+
+    #[test]
+    fn the_web_reads_exactly_what_the_converter_writes() {
+        let sources = owned_indicators();
+        let cases: Vec<Value> = web_fixture_screens()
+            .into_iter()
+            .map(|(name, screen)| {
+                let converted = convert(&screen, &sources);
+                assert!(converted.left_out.is_empty(), "{name}: {:?}", converted.left_out);
+                json!({"name": name, "source": code_of(&converted)})
+            })
+            .collect();
+        let written = serde_json::to_string_pretty(&cases).unwrap() + "\n";
+        if std::env::var_os(WRITE_WEB_FIXTURE).is_some() {
+            std::fs::write(WEB_FIXTURE, &written).unwrap();
+        }
+        let committed = std::fs::read_to_string(WEB_FIXTURE).unwrap_or_default();
+        assert!(committed == written, "{WEB_FIXTURE}가 변환기 출력과 다릅니다. {WRITE_WEB_FIXTURE}=1 python3 scripts/dev.py cargo test -p server the_web_reads_exactly 로 다시 만들고, web의 converted.node.test.ts를 돌려 함께 커밋하세요");
     }
 
     fn screen_of_nothing() -> Screen {
