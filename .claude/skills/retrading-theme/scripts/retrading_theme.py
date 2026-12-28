@@ -36,6 +36,9 @@ NEWS_BACKOFF_SECS = (20, 60)
 NEWS_DAYS = 28
 WIDE_NEWS_DAYS = 90
 ENOUGH_ARTICLES = 2
+MOVE_ARTICLE_DAYS = 3
+MOVE_QUIET_DAYS = 14
+MOVE_SETTLED_DAYS = 28
 SHOWN_ARTICLES = 4
 TITLE_KEY_CHARS = 16
 REASON_CHARS = 200
@@ -218,7 +221,8 @@ def within_limit(found):
 
 
 def saved_proposals():
-    return [json.loads(path.read_text()) for path in sorted(REVIEWS.glob(f"*{FOLDER_SUFFIX}/proposal*.json"))]
+    paths = [path for pattern in ("proposal*.json", "dedupe-proposal.json") for path in REVIEWS.glob(f"*{FOLDER_SUFFIX}/{pattern}")]
+    return [json.loads(path.read_text()) for path in sorted(paths)]
 
 
 def past_decisions(date):
@@ -286,6 +290,7 @@ def collect(date):
         "receivedAt": datetime.fromtimestamp(received, KST).strftime("%Y-%m-%d %H:%M:%S"),
         "candidates": picked,
         "themes": [theme["name"] for theme in themes],
+        "held": themes_by_stock(themes),
         "market": market,
     }
 
@@ -347,18 +352,48 @@ def labels_in(title, name, index):
     return found
 
 
+def articles_naming(name, news, market):
+    longer = [other for other in market if name in other and other != name]
+    return [article for article in news["articles"].get(name, []) if names_stock(article["title"], name, longer)]
+
+
+def evidence_by_label(name, articles, index):
+    evidence, siblings = {}, {}
+    for article in articles:
+        for label, shared in labels_in(article["title"], name, index).items():
+            evidence.setdefault(label, []).append(article)
+            siblings.setdefault(label, set()).update(shared)
+    return evidence, siblings
+
+
+def latest_day(articles):
+    return max((article["at"] for article in articles), default="")
+
+
+def held_theme_day(stock, evidence, siblings):
+    return latest_day([article for label, articles in evidence.items() if siblings[label] & set(stock["themes"]) for article in articles])
+
+
+def settled_themes(stock):
+    return [theme for theme in stock["themes"] if theme != LISTED_THEME]
+
+
+def may_move(stock, fresh, held_day, date, theme_words):
+    if any(theme not in theme_words["themes"] for theme in settled_themes(stock)):
+        return False
+    quiet_since = datetime.strptime(days_before(date, MOVE_QUIET_DAYS), "%Y%m%d").strftime("%Y-%m-%d")
+    last_change = max((past["date"] for past in stock["past"] if past["action"] in CHANGES and past["approved"] is True), default="")
+    return len({article["at"] for article in fresh}) >= MOVE_ARTICLE_DAYS and held_day < quiet_since and last_change <= days_before(date, MOVE_SETTLED_DAYS)
+
+
 def judge(review, news, theme_words):
     index, oldest = word_index(theme_words), news["freshFrom"]
     adds, choices, unclear, watched = [], [], [], {}
     for stock in review["candidates"]:
-        longer = [name for name in review["market"] if stock["name"] in name and name != stock["name"]]
-        articles = [article for article in news["articles"].get(stock["name"], []) if names_stock(article["title"], stock["name"], longer)]
-        evidence, siblings = {}, {}
-        for article in articles:
-            for label, shared in labels_in(article["title"], stock["name"], index).items():
-                evidence.setdefault(label, []).append(article)
-                siblings.setdefault(label, set()).update(shared)
-        if stock["listed"] == review["date"] and LISTED_THEME not in stock["themes"]:
+        articles = articles_naming(stock["name"], news, review["market"])
+        evidence, siblings = evidence_by_label(stock["name"], articles, index)
+        held_day = held_theme_day(stock, evidence, siblings)
+        if stock["listed"] == review["date"] and not stock["themes"]:
             evidence.setdefault(LISTED_THEME, articles[:1])
             siblings.setdefault(LISTED_THEME, {LISTED_THEME})
         strong = []
@@ -367,8 +402,11 @@ def judge(review, news, theme_words):
             if label in theme_words["watch"]:
                 if fresh:
                     watched.setdefault(label, []).append((stock, fresh))
-            elif not siblings[label] & set(stock["themes"]) and (len(fresh) >= ENOUGH_ARTICLES or label == LISTED_THEME):
-                strong.append((label, fresh))
+            elif not siblings[label] & set(stock["themes"]) and (label == LISTED_THEME or len(fresh) >= ENOUGH_ARTICLES):
+                if not settled_themes(stock) or may_move(stock, fresh, held_day, review["date"], theme_words):
+                    strong.append((label, fresh))
+        newest = max((latest_day(fresh) for _, fresh in strong), default="")
+        strong = [(label, fresh) for label, fresh in strong if latest_day(fresh) == newest]
         for label, fresh in strong:
             rivals = sorted(siblings[label])
             if len(rivals) > 1:
@@ -394,12 +432,20 @@ def short(article):
 def brief(review, news, theme_words):
     adds, choices, unclear, watched = judge(review, news, theme_words)
     lines = [f"{review['date']} 순위 {review['receivedAt'][11:16]} 후보 {len(review['candidates'])}개, 테마 {len(review['themes'])}개"]
+    index = word_index(theme_words)
+
+    def held_text(stock):
+        if not stock["themes"]:
+            return "-"
+        evidence, siblings = evidence_by_label(stock["name"], articles_naming(stock["name"], news, review["market"]), index)
+        return f"{', '.join(stock['themes'])} 마지막 기사 {held_theme_day(stock, evidence, siblings)[5:] or '없음'}"
+
     unknown = sorted(set(theme_words["themes"]) - set(review["themes"]))
     if unknown:
         lines.append(f"단어 목록에만 있는 테마: {', '.join(unknown)}")
-    lines.append("[추가안]")
+    lines.append("[추가안] 이미 테마가 있는 종목은 옮긴다")
     lines += [
-        f"{number}. {stock['name']} [{', '.join(stock['themes']) or '-'}] -> {label} ({len(fresh)}건) {' / '.join(map(short, fresh[:2]))}"
+        f"{number}. {stock['name']} [{held_text(stock)}] -> {label} ({len(fresh)}건) {' / '.join(map(short, fresh[:2]))}"
         for number, (stock, label, fresh) in enumerate(adds, 1)
     ]
     lines.append("[테마 고르기]")
@@ -568,6 +614,31 @@ def attach_reasons(items, texts):
             item["source"] = source
 
 
+def themes_by_stock(themes):
+    held = {}
+    for theme in themes:
+        for code in theme["symbols"]:
+            held.setdefault(code, []).append(theme["name"])
+    return held
+
+
+def check_moves(leaving, movable):
+    stuck = [item for item in leaving if item["theme"] != LISTED_THEME and item["code"] not in movable]
+    if stuck:
+        raise Refused(f"이미 테마가 있어 옮기지 않습니다. 사용자가 옮기라고 한 종목만 --move에 적습니다: {', '.join(f'{item["name"]}({item["theme"]})' for item in stuck)}")
+
+
+def leaving_items(items, held):
+    chosen, leaving = {}, []
+    for item in items:
+        if item["action"] not in ("add", "new"):
+            continue
+        if chosen.setdefault(item["code"], item["theme"]) != item["theme"]:
+            raise Refused(f"한 종목은 한 테마에만 넣습니다: {item['name']} {chosen[item['code']]}, {item['theme']}")
+        leaving += [proposal_item(item, "remove", theme, []) for theme in held.get(item["code"], []) if theme != item["theme"]]
+    return leaving
+
+
 def split_pair(text):
     left, found, right = text.partition("=")
     if not found or not left or not right:
@@ -593,6 +664,7 @@ def build_proposal(args):
         return proposal_item(stocks[code], action, theme, articles, articles_about(name, labels, articles, review["market"], theme_words))
 
     items = [proposal_item(stock, "add", label, fresh, fresh) for number, (stock, label, fresh) in enumerate(adds, 1) if number in taken]
+    movable = {item["code"] for item in items} | set(args.move)
     for text in args.add:
         code, theme = split_pair(text)
         if code not in stocks or theme not in themes:
@@ -612,14 +684,27 @@ def build_proposal(args):
     changed = {item["code"] for item in items}
     items += [proposal_item(stock, "hold", None, articles) for stock, articles in unclear if stock["code"] not in changed]
     path = folder / f"proposal-{datetime.now(KST).strftime('%H%M%S')}.json"
-    return path, {"date": review["date"], "items": items}, review
+    return path, {"date": review["date"], "items": items}, review, movable
 
 
 def run_propose(args):
-    path, proposal, review = build_proposal(args)
+    path, proposal, review, movable = build_proposal(args)
+    if "held" not in review:
+        raise Refused("저장된 후보에 종목별 테마가 없습니다. prepare를 다시 실행합니다")
+    proposal["items"] = with_leaving(proposal["items"], review["held"], movable)
     write_json(path, proposal)
     print(path)
     print(table(load_proposal(path), review))
+
+
+def with_leaving(items, held, movable):
+    leaving = leaving_items(items, held)
+    check_moves(leaving, movable)
+    moved = {item["code"] for item in leaving}
+    ordered = []
+    for group in numbered({"items": items}):
+        ordered += group + [item for item in leaving if item["code"] in {member["code"] for member in group} & moved]
+    return ordered + [item for item in items if item["action"] not in CHANGES]
 
 
 def only_new(items, themes):
@@ -628,13 +713,13 @@ def only_new(items, themes):
 
 
 def run_register(args):
-    path, proposal, review = build_proposal(args)
+    path, proposal, review, movable = build_proposal(args)
     with forwarded_env() as env:
         workspace = themes_json(env, "list")["themes"]
         refusal = publish_refusal(workspace, themes_json(env, "catalog", "show")["themes"], [])
     if refusal:
         raise Refused(refusal)
-    proposal["items"] = only_new(proposal["items"], workspace)
+    proposal["items"] = only_new(with_leaving(proposal["items"], themes_by_stock(workspace), movable), workspace)
     for item in proposal["items"]:
         item["approved"] = item["action"] in CHANGES
     write_json(path, proposal)
@@ -656,14 +741,19 @@ def save_and_publish(path, proposal, dry_run):
 def undo_items(changes):
     created = dict.fromkeys(item["theme"] for item in changes if item["action"] == "new")
     items = [{"code": None, "name": theme, "action": "delete", "theme": theme, "stocks": [item["code"] for item in changes if item["theme"] == theme], "approved": True} for theme in created]
-    return items + [{"code": item["code"], "name": item["name"], "action": "remove", "theme": item["theme"], "approved": True} for item in changes if item["action"] == "add" and item["theme"] not in created]
+    opposite = {"add": "remove", "remove": "add"}
+    return items + [
+        {"code": item["code"], "name": item["name"], "action": opposite[item["action"]], "theme": item["theme"], "approved": True}
+        for item in changes
+        if item["action"] in opposite and item["theme"] not in created
+    ]
 
 
 def run_undo(args):
     changes = approved_changes(load_proposal(args.proposal))
-    if any(item["action"] not in ("add", "new") for item in changes):
-        raise Refused("추가와 새 테마만 되돌릴 수 있습니다")
     groups = numbered({"items": changes})
+    if any(group[0]["action"] not in ("add", "new") for group in groups):
+        raise Refused("추가, 옮기기, 새 테마만 되돌릴 수 있습니다")
     chosen = picked_numbers(args.numbers, len(groups)) if args.numbers else set(range(1, len(groups) + 1))
     picked = [item for number, group in enumerate(groups, 1) if number in chosen for item in group]
     path = review_folder(datetime.now(KST).strftime("%Y%m%d")) / f"undo-{datetime.now(KST).strftime('%H%M%S')}.json"
@@ -677,21 +767,38 @@ def numbered(proposal):
     for item in proposal["items"]:
         if item["action"] not in CHANGES:
             continue
-        if item["action"] == "new" and groups and groups[-1][0]["action"] == "new" and groups[-1][0]["theme"] == item["theme"]:
+        if item["action"] == "remove" and groups and item["code"] in {member["code"] for member in groups[-1]}:
+            groups[-1].append(item)
+        elif item["action"] == "new" and groups and groups[-1][0]["action"] == "new" and groups[-1][0]["theme"] == item["theme"]:
             groups[-1].append(item)
         else:
             groups.append([item])
     return groups
 
 
+def theme_cell(item, left):
+    leaving = f"뺄 테마 {', '.join(left)}" if left else ""
+    if item["action"] == "remove":
+        return leaving
+    return f"{'새 테마 ' if item['action'] == 'new' else ''}{item['theme']}{f' ({leaving})' if leaving else ''}"
+
+
+def change_text(item):
+    if item["action"] == "delete":
+        return f"{item['theme']} 삭제"
+    return f"{item['name']}: {item['theme']}에서 뺌" if item["action"] == "remove" else f"{item['name']}->{item['theme']}"
+
+
 def table(proposal, review):
     ranks = {held["code"]: held for held in review["market"].values()}
     lines = ["| # | 종목 (대금/상승 순위) | 테마 | 사유 | 뉴스 |", "|---|---|---|---|---|"]
-    for number, group in enumerate(numbered(proposal), 1):
+    for number, whole in enumerate(numbered(proposal), 1):
+        group = [item for item in whole if item["action"] != "remove"] or whole
+        left = [f"{item['name']}: {item['theme']}" for item in whole if item["action"] == "remove"]
         names = ", ".join(f"{item['name']} ({ranks[item['code']]['amountRank'] or '-'}/{ranks[item['code']]['gainRank'] or '-'})" for item in group)
         articles = [article for item in group for article in item["articles"][:1]][:2]
         news = ", ".join(f"{article['at'][5:]} {article['press']}" for article in articles)
-        lines.append(f"| {number} | {names} | {'새 테마 ' if group[0]['action'] == 'new' else ''}{group[0]['theme']} | {' / '.join(dict.fromkeys(item['reason'] for item in group))} | {news or '-'} |")
+        lines.append(f"| {number} | {names} | {theme_cell(group[0], left)} | {' / '.join(dict.fromkeys(item['reason'] for item in group))} | {news or '-'} |")
     held = [item["name"] for item in proposal["items"] if item["action"] == "hold"]
     lines.append(f"\n보류: {', '.join(held) or '없음'}")
     return "\n".join(lines)
@@ -717,7 +824,7 @@ def run_approve(args):
         for item in group:
             item["approved"] = number in chosen
     write_json(Path(args.proposal), proposal)
-    print("승인: " + ", ".join(f"{item['theme']} 삭제" if item["action"] == "delete" else f"{item['name']}->{item['theme']}" for item in approved_changes(proposal)))
+    print("승인: " + ", ".join(map(change_text, approved_changes(proposal))))
 
 
 def load_proposal(path):
@@ -791,6 +898,52 @@ def run_stale(args):
         print(f"{theme['name']} ({len(theme['symbols'])}종목): {', '.join(names.get(code, code) for code in theme['symbols'])}")
 
 
+def theme_to_keep(name, held, articles, index, oldest):
+    named = [theme for theme in held if theme != LISTED_THEME]
+    if len(named) == 1:
+        return named[0], []
+    evidence, _ = evidence_by_label(name, [article for article in articles if article["at"] >= oldest], index)
+    ranked_themes = sorted(((latest_day(evidence.get(theme, [])), len(evidence.get(theme, [])), theme) for theme in named), reverse=True)
+    if not ranked_themes[0][0] or ranked_themes[0][:2] == ranked_themes[1][:2]:
+        return None, []
+    return ranked_themes[0][2], evidence[ranked_themes[0][2]]
+
+
+def run_dedupe(args):
+    date = args.date or datetime.now(KST).strftime("%Y%m%d")
+    folder = review_folder(date)
+    names = {row["code"]: row["name"] for row in read_server_day(date)["symbols"]}
+    with forwarded_env() as env:
+        held = {code: themes for code, themes in themes_by_stock(themes_json(env, "list")["themes"]).items() if len(themes) > 1}
+    unnamed = sorted(set(held) - set(names))
+    if unnamed:
+        raise Refused(f"{date} 종목 목록에 없는 종목입니다: {', '.join(unnamed)}")
+    kept = dict(map(split_pair, args.keep))
+    for code, theme in kept.items():
+        if theme not in held.get(code, []):
+            raise Refused(f"여러 테마에 든 종목과 그 종목의 테마를 줍니다: {code}={theme}")
+    news_path = folder / "dedupe-news.json"
+    if not args.saved:
+        since = (datetime.strptime(date, "%Y%m%d") - timedelta(days=NEWS_DAYS)).strftime("%Y-%m-%d")
+        write_json(news_path, {"freshFrom": since, "articles": fetch_news([names[code] for code in held], NEWS_DAYS)})
+    news, index = json.loads(news_path.read_text()), word_index(parse_words(read_words()["text"]))
+    items, unclear = [], []
+    lines = ["| # | 종목 | 남길 테마 | 뺄 테마 | 근거 |", "|---|---|---|---|---|"]
+    for code, themes in held.items():
+        articles = articles_naming(names[code], news, names.values())
+        theme, about = (kept[code], []) if code in kept else theme_to_keep(names[code], themes, articles, index, news["freshFrom"])
+        if theme is None:
+            unclear.append(f"{code} {names[code]} [{' | '.join(themes)}]: {' / '.join(map(short, articles[:SHOWN_ARTICLES])) or '기사 없음'}")
+            continue
+        leaving = [other for other in themes if other != theme]
+        items += [proposal_item({"code": code, "name": names[code]}, "remove", other, []) for other in leaving]
+        basis = short(max(about, key=lambda article: article["at"])) if about else "주된 사업" if code in kept else f"{LISTED_THEME}보다 업종"
+        lines.append(f"| {len(numbered({'items': items}))} | {names[code]} | {theme} | {', '.join(leaving)} | {basis.replace('|', '/')} |")
+    path = folder / "dedupe-proposal.json"
+    write_json(path, {"date": date, "items": items})
+    print(path, *lines, "", "[판단 필요] --keep 코드=테마로 고른다", *unclear, sep="\n")
+
+
 def run_propose_delete(args):
     date = datetime.now(KST).strftime("%Y%m%d")
     items = []
@@ -820,6 +973,12 @@ def apply_refusal(themes, changes):
             return f"지울 테마에 종목 변경이 함께 있습니다: {item['theme']}"
         elif item["theme"] not in held and item["theme"] not in created:
             return f"없는 테마입니다: {item['theme']}"
+    left = {(item["theme"], item["code"]) for item in changes if item["action"] == "remove"}
+    for item in changes:
+        if item["action"] in ("add", "new"):
+            others = {theme for theme, code in pairs(themes) | {(other["theme"], other["code"]) for other in changes if other["action"] in ("add", "new")} if code == item["code"] and (theme, code) not in left and theme not in deleted} - {item["theme"]}
+            if others:
+                return f"다른 테마에 이미 있는 종목입니다: {item.get('name', item['code'])} {', '.join(sorted(others))}"
     return None
 
 
@@ -998,6 +1157,7 @@ def parser():
         choose.add_argument("--take", default="")
         choose.add_argument("--add", nargs="*", default=[])
         choose.add_argument("--new", nargs="*", default=[])
+        choose.add_argument("--move", nargs="*", default=[])
         choose.add_argument("--why", nargs="*", default=[])
         choose.set_defaults(run=run)
         if name == "register":
@@ -1010,6 +1170,11 @@ def parser():
     stale = commands.add_parser("stale")
     stale.add_argument("--date")
     stale.set_defaults(run=run_stale)
+    dedupe = commands.add_parser("dedupe")
+    dedupe.add_argument("--date")
+    dedupe.add_argument("--saved", action="store_true")
+    dedupe.add_argument("--keep", nargs="*", default=[])
+    dedupe.set_defaults(run=run_dedupe)
     propose_delete = commands.add_parser("propose-delete")
     propose_delete.add_argument("themes", nargs="+")
     propose_delete.set_defaults(run=run_propose_delete)
@@ -1044,7 +1209,7 @@ def main():
     try:
         args.run(args)
     except Refused as refused:
-        print(f"tikk-theme: {refused}", file=sys.stderr)
+        print(f"retrading-theme: {refused}", file=sys.stderr)
         return 1
     return 0
 
