@@ -503,3 +503,13 @@ span.bt-mark {
   word-break: keep-all;
   overflow-wrap: anywhere;
 }
+
+.bt-sell-any ul {
+  display: flex;
+  flex-direction: column;
+  flex-basis: 100%;
+  gap: var(--s1);
+  margin: 0;
+  padding: 0 0 0 var(--s3);
+  list-style: none;
+}

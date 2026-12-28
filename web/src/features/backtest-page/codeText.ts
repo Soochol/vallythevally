@@ -178,7 +178,7 @@ const QUOTED_OR_REMARK = /"""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\.|[^"\\\n])*"|'(?:
 
 const bareCode = (source: string) => source.replace(QUOTED_OR_REMARK, (hidden) => " ".repeat(hidden.length));
 
-export const nameUses = (source: string, name: string) => [...bareCode(source).matchAll(new RegExp(`(?<![${NAME_CHAR}])${name}(?![${NAME_CHAR}])`, "g"))].length;
+export const nameUses = (source: string, name: string) => [...bareCode(source).normalize("NFC").matchAll(new RegExp(`(?<![${NAME_CHAR}])${name.normalize("NFC")}(?![${NAME_CHAR}])`, "g"))].length;
 
 export function callSpans(source: string, name: string): Range[] {
   return [...bareCode(source).matchAll(new RegExp(String.raw`(?<![.${NAME_CHAR}])(?<!\bdef\s+)${name}\s*\(`, "g"))].flatMap((match) => {

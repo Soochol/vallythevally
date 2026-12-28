@@ -44,6 +44,7 @@ import { MineDialog } from "./report/MineDialog";
 import { NewStrategyDialog } from "./report/NewStrategyDialog";
 import { plainMessage } from "../code-editor/plainMessage";
 import { RuleSentenceView } from "./report/RuleSentence";
+import { useTuningBasis } from "./report/tuningBasis";
 import { RunBar } from "./report/RunBar";
 import { TopBar } from "./report/TopBar";
 import { TradeSection } from "./report/TradeSection";
@@ -110,9 +111,12 @@ export function BacktestPage() {
   useEffect(() => writeDraft(source), [source]);
   const [formatTick, setFormatTick] = useState(0);
   const current = run.located !== null && run.located.source === source;
-  const [tunedFrom, setTunedFrom] = useState<{ metrics: BacktestMetrics | null; located: Located } | null>(null);
-  const kpiBase = tunedFrom?.metrics ?? null;
-  const forgetTuning = () => setTunedFrom(null);
+  const [kpiBase, setKpiBase] = useState<BacktestMetrics | null>(null);
+  const basis = useTuningBasis();
+  const forgetTuning = () => {
+    setKpiBase(null);
+    basis.forget();
+  };
   const edit = (next: Located) => {
     record(next.source);
     forgetTuning();
@@ -122,9 +126,14 @@ export function BacktestPage() {
   const tune = (next: Located, merge = false) => {
     if (!merge) record(next.source);
     const settled = run.result !== null && run.resultSource === source && run.located?.source === source;
-    if (!tunedFrom && settled) setTunedFrom({ metrics: run.result!.metrics, located: run.located! });
+    if (!kpiBase && settled) setKpiBase(run.result!.metrics);
+    basis.tuned(spelled);
     run.adopt(next);
     setSource(next.source);
+  };
+  const restructure = (next: Located) => {
+    tune(next);
+    basis.restructured(next);
   };
   const diagnostics = analysis ? analysis.diagnostics : run.phase === "invalid" ? run.diagnostics : [];
   const written = useMemo(() => (analysis?.ok ? locate(source, analysis.source) : null), [analysis, source]);
@@ -457,11 +466,12 @@ export function BacktestPage() {
               <RuleSentenceView
                 analysis={analysis}
                 located={run.located ? (spelled ?? run.located) : null}
-                startedFrom={tunedFrom?.located ?? null}
+                startedFrom={basis.located}
                 current={spelled !== null}
                 waiting={arriving && !current}
                 analyze={analyze}
                 onTune={tune}
+                onRestructure={restructure}
                 columns={result?.columns ?? null}
                 stale={stale}
                 onOpenCode={(at) => strategyCode.open(at)}

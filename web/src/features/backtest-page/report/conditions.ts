@@ -20,7 +20,7 @@ export type CallStatement = Statement & { kind: "call" };
 export interface Program {
   calls: ReadonlyMap<number, { statement: CallStatement; frame: Frame }>;
   definitions: ReadonlyMap<string, Definition>;
-  defined: ReadonlyMap<string, { from: number; to: number; frame: Frame }>;
+  defined: ReadonlyMap<string, { from: number; to: number }>;
 }
 
 type Logic = Expr & { kind: "logic" };
@@ -40,7 +40,7 @@ export function programOf(statements: Statement[]): Program {
   const scope = new Map<string, Expr | null>();
   const definitions = new Map<string, Definition>();
   const calls = new Map<number, { statement: CallStatement; frame: Frame }>();
-  const defined = new Map<string, { from: number; to: number; frame: Frame }>();
+  const defined = new Map<string, { from: number; to: number }>();
   const frameNow = (): Frame => ({ env: new Map(env), scope: new Map(scope) });
   const expanded = (value: Expr): Expr | null => {
     try {
@@ -58,7 +58,7 @@ export function programOf(statements: Statement[]): Program {
     };
     if (statement.kind === "define") {
       definitions.set(statement.name, definitions.has(statement.name) ? { params: statement.params, body: null } : statement);
-      defined.set(statement.name, { from: statement.line, to: statement.endLine, frame });
+      defined.set(statement.name, { from: statement.line, to: statement.endLine });
     } else if (statement.kind === "unreadable") for (const name of statement.assigns) bind(name, null, null);
     else if (statement.kind === "assign") bind(statement.name, statement.value, expanded(statement.value));
     else if (statement.kind === "unpack") {
@@ -122,28 +122,61 @@ export const isOwned = (spans: Span[], expr: Expr) => expr.end > expr.start && s
 
 const QUOTED_OR_REMARK = /("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|#[^\n]*/g;
 
-const oneLine = (text: string) => text.replace(QUOTED_OR_REMARK, (_, quoted: string | undefined) => quoted ?? "").replace(/[ \t]*\n\s*/g, " ").trim();
+const oneLine = (text: string) => text.replace(QUOTED_OR_REMARK, (_, quoted: string | undefined) => quoted ?? "").replace(/[ \t\r]*\n\s*/g, " ").trim();
+
+const BINDS_TIGHTER_THAN_NOT = new Set<Expr["kind"]>(["name", "call", "compare", "number"]);
 
 export function codeOf(source: string, { expr, negated }: Pick<Condition, "expr" | "negated">): string {
   const written = oneLine(source.slice(expr.start, expr.end));
   if (!negated) return written;
-  return expr.kind === "logic" ? `not (${written})` : `not ${written}`;
+  return BINDS_TIGHTER_THAN_NOT.has(expr.kind) ? `not ${written}` : `not (${written})`;
 }
 
 export const lineAtOffset = (source: string, offset: number) => source.slice(0, offset).split("\n").length;
 
+function outerReads(source: string, program: Program, name: string): string[] {
+  const { params, body } = program.definitions.get(name)!;
+  const bound = new Set(params);
+  if (!body) {
+    const { from, to } = program.defined.get(name)!;
+    return namesIn(source.split("\n").slice(from - 1, to).join("\n")).filter((read) => !bound.has(read));
+  }
+  return body.flatMap((statement) => {
+    if (statement.kind !== "assign" && statement.kind !== "return") return [];
+    const { start, end } = outerOf(statement.value);
+    const reads = namesIn(source.slice(start, end)).filter((read) => !bound.has(read));
+    if (statement.kind === "assign") bound.add(statement.name);
+    return reads;
+  });
+}
+
+function namesReadBy(source: string, program: Program, code: string): Set<string> {
+  const names = new Set<string>();
+  const add = (name: string) => {
+    if (names.has(name)) return;
+    names.add(name);
+    if (program.definitions.has(name)) outerReads(source, program, name).forEach(add);
+  };
+  namesIn(code).forEach(add);
+  return names;
+}
+
 export function linesBehind(source: string, program: Program, condition: Condition): number[] {
   const lines = source.split("\n");
   const found = new Set<number>([condition.expr.start, condition.expr.end, ...condition.usedAt].map((offset) => lineAtOffset(source, offset)));
-  const seen = new Set<object>();
-  const visit = (text: string, env: Frame["env"]) => {
-    for (const name of namesIn(text)) {
-      for (const origin of [env.get(name), program.defined.get(name)]) {
-        if (!origin || seen.has(origin)) continue;
-        seen.add(origin);
-        for (let line = origin.from; line <= origin.to; line += 1) found.add(line);
-        visit(lines.slice(origin.from - 1, origin.to).join("\n"), origin.frame.env);
-      }
+  const addSpan = ({ from, to }: { from: number; to: number }) => {
+    for (let line = from; line <= to; line += 1) found.add(line);
+  };
+  const seen = new Set<Binding>();
+  const visit = (code: string, env: Frame["env"]) => {
+    for (const name of namesReadBy(source, program, code)) {
+      const definition = program.defined.get(name);
+      if (definition) addSpan(definition);
+      const binding = env.get(name);
+      if (!binding || seen.has(binding)) continue;
+      seen.add(binding);
+      addSpan(binding);
+      visit(lines.slice(binding.from - 1, binding.to).join("\n"), binding.frame.env);
     }
   };
   visit(source.slice(condition.expr.start, condition.expr.end), condition.frame.env);
@@ -174,9 +207,11 @@ export function without(source: string, owned: Span[], all: Condition[], at: num
   return read && read.length === expected.length && read.every((code, index) => code === expected[index]) ? next : null;
 }
 
-export function alone(source: string, when: Expr, frame: Frame, condition: Condition): string | null {
+export function alone(source: string, program: Program, when: Expr, frame: Frame, condition: Condition): string | null {
   const code = codeOf(source, condition);
-  if (namesIn(code).some((name) => frame.env.get(name) !== condition.frame.env.get(name))) return null;
+  const line = lineAtOffset(source, condition.expr.start);
+  const readsAlike = [...namesReadBy(source, program, code)].every((name) => frame.env.get(name) === condition.frame.env.get(name) && (program.defined.get(name)?.from ?? 0) <= line);
+  if (!readsAlike) return null;
   const whole = outerOf(when);
   return source.slice(0, whole.start) + code + source.slice(whole.end);
 }

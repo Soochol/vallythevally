@@ -10,7 +10,7 @@ import { AT_LABEL, fillTimesOf, fillWords, minBars, retimed } from "./fillTimes"
 import { ChoiceChip, NumberChip, type FillOption } from "./NumberChip";
 import { figure } from "./phrase";
 import { lineAtOffset } from "./conditions";
-import { barUnitOf, EXITS, partsOf, plainText, rowsOf, ruleBoard, type ConditionRow, type ExitCall, type Part, type RuleBoard, type Slot } from "./ruleSentence";
+import { barUnitOf, EXITS, literalsOf, plainText, rowsOf, ruleBoard, type ConditionRow, type ExitCall, type Part, type RuleBoard, type Slot } from "./ruleSentence";
 
 interface Props {
   analysis: ScriptAnalysis | null;
@@ -20,6 +20,7 @@ interface Props {
   waiting: boolean;
   analyze: ((source: string) => ScriptAnalysis) | null;
   onTune: (next: Located, merge: boolean) => void;
+  onRestructure: (next: Located) => void;
   outcome: ReactNode;
   columns: BacktestTradeColumns | null;
   stale: boolean;
@@ -35,25 +36,23 @@ function stepOf(param: LocatedParam): number {
 
 const keyOf = (param: LocatedParam) => `${param.id}|${param.name}|${param.low}|${param.high}`;
 
-const literalsOf = (board: RuleBoard | null) => new Map((board ? partsOf(board) : []).flatMap((part) => (part.kind === "number" && part.slot.kind === "literal" ? [[part.slot.key, part.value] as const] : [])));
-
 const SUMMARIZED = /^[^:]*: (.*)(?:일 때|이면) (?:다음 봉 시가|그 봉 종가)에 /;
 
-function boardOf(located: Located, analysis: Extract<ScriptAnalysis, { ok: true }>): RuleBoard {
+function boardOf(located: Located, analysis: Extract<ScriptAnalysis, { ok: true }>, initials?: ReadonlyMap<string, number>): RuleBoard {
   const minute = analysis.strategy.minute ?? false;
-  return ruleBoard(located.source, analysis.summary, located, barUnitOf(periodIn(located) ?? "1D", minute), minute);
+  return ruleBoard(located.source, analysis.summary, located, barUnitOf(periodIn(located) ?? "1D", minute), minute, initials);
 }
 
-export function RuleSentenceView({ analysis, located, startedFrom, current, waiting, analyze, onTune, outcome, columns, stale, onOpenCode }: Props) {
+export function RuleSentenceView({ analysis, located, startedFrom, current, waiting, analyze, onTune, onRestructure, outcome, columns, stale, onOpenCode }: Props) {
   const fresh = located !== null && current;
-  const built = useMemo(() => (analysis?.ok && fresh ? boardOf(located, analysis) : null), [analysis, located, fresh]);
+  const initialLiterals = useMemo(() => {
+    const started = startedFrom && analyze?.(startedFrom.source);
+    return startedFrom && started?.ok ? literalsOf(boardOf(startedFrom, started)) : undefined;
+  }, [startedFrom, analyze]);
+  const built = useMemo(() => (analysis?.ok && fresh ? boardOf(located, analysis, initialLiterals) : null), [analysis, located, fresh, initialLiterals]);
   const [kept, setKept] = useState(built && located ? { board: built, source: located.source } : null);
   if (built !== null && located !== null && built !== kept?.board) setKept({ board: built, source: located.source });
   const shown = built && located ? { board: built, source: located.source } : kept;
-  const before = useMemo(() => {
-    const started = startedFrom && analyze?.(startedFrom.source);
-    return literalsOf(startedFrom && started?.ok ? boardOf(startedFrom, started) : null);
-  }, [startedFrom, analyze]);
   const removable = useMemo(() => new Set((built ? rowsOf(built.buy.items) : []).flatMap((row) => (row.without !== null && (analyze?.(row.without).ok ?? false) ? [row.without] : []))), [built, analyze]);
 
   const frame = (sides: ReactNode, foot?: ReactNode) => (
@@ -71,7 +70,9 @@ export function RuleSentenceView({ analysis, located, startedFrom, current, wait
   const live = current && !waiting;
   const reads = (next: Located) => analyze === null || analyze(next.source).ok;
   const commit = (next: Located, merge: boolean) => {
-    if (reads(next)) onTune(next, merge);
+    const accepted = reads(next);
+    if (accepted) onTune(next, merge);
+    return accepted;
   };
   const minute = (analysis?.ok ? analysis.strategy.minute : false) ?? false;
   const bar = barUnitOf(periodIn(located) ?? "1D", minute);
@@ -86,7 +87,7 @@ export function RuleSentenceView({ analysis, located, startedFrom, current, wait
   };
   const literalChip = (slot: Extract<Slot, { kind: "literal" }>, value: number, label: string, key: string) => {
     const dial = { name: slot.label, value, low: slot.low, high: slot.high, step: slot.step, line: lineAtOffset(source, slot.range.start), whole: slot.whole };
-    return <NumberChip key={key} dial={dial} text={label} initial={before.get(slot.key) ?? value} current={live} onSet={(next, merge) => commit(setLiteral(located, slot.range, next * slot.scale), merge)} />;
+    return <NumberChip key={key} dial={dial} text={label} initial={slot.initial} current={live} onSet={(next, merge) => commit(setLiteral(located, slot.range, next * slot.scale), merge)} />;
   };
   const optionsFor = (side: "buy" | "sell") => (): FillOption[] => {
     if (!analysis?.ok || !analyze) return [];
@@ -107,7 +108,7 @@ export function RuleSentenceView({ analysis, located, startedFrom, current, wait
 
   const remove = (next: string) => {
     const read = analyze?.(next);
-    if (read?.ok) onTune(locate(next, read.source), false);
+    if (read?.ok) onRestructure(locate(next, read.source));
   };
 
   const explain = (row: ConditionRow) => {
@@ -121,8 +122,8 @@ export function RuleSentenceView({ analysis, located, startedFrom, current, wait
   const added = (call: ExitCall) => appendStatement(located, `${call}(${EXITS.find((item) => item.call === call)!.initial})`);
   const setExit = (call: ExitCall, value: number, merge: boolean) => {
     const part = board.exits[call]?.part;
-    if (part?.kind !== "number") return;
-    commit(part.slot.kind === "param" ? setParamValue(located, part.slot.id, value) : setLiteral(located, part.slot.range, value), merge);
+    if (part?.kind !== "number") return false;
+    return commit(part.slot.kind === "param" ? setParamValue(located, part.slot.id, value) : setLiteral(located, part.slot.range, value), merge);
   };
 
   const unplaced = board.unplaced.length > 0 && (
@@ -173,7 +174,10 @@ export function RuleSentenceView({ analysis, located, startedFrom, current, wait
         render={render}
         reader={reader}
         canAdd={(call) => reads(added(call))}
-        onAdd={(call) => commit(added(call), false)}
+        onAdd={(call) => {
+          const next = added(call);
+          if (reads(next)) onRestructure(next);
+        }}
         onSet={setExit}
       />
     </>,

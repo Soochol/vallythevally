@@ -54,15 +54,14 @@ function NumberField({ dial, disabled, onCommit }: { dial: Dial; disabled: boole
   );
 }
 
-export function NumberChip({ dial, text, initial, current, onSet }: { dial: Dial; text: string; initial: number; current: boolean; onSet: (value: number, merge: boolean) => void }) {
+export function NumberChip({ dial, text, initial, current, onSet }: { dial: Dial; text: string; initial: number; current: boolean; onSet: (value: number, merge: boolean) => boolean }) {
   const [open, setOpen] = useState(false);
   const drag = useRef<"idle" | "pressed" | "moving">("idle");
   const release = () => {
     drag.current = "idle";
   };
   const slide = (value: number) => {
-    onSet(value, drag.current === "moving");
-    if (drag.current === "pressed") drag.current = "moving";
+    if (onSet(value, drag.current === "moving") && drag.current === "pressed") drag.current = "moving";
   };
   const set = (value: number) => onSet(value, false);
   const anchor = useRef<HTMLButtonElement>(null);

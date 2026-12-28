@@ -6,7 +6,7 @@ import { DEFAULT_SOURCE } from "../defaultSource";
 import { TEMPLATES } from "../templates";
 import { EIGHT_WITH_OR, FOUR_CONDITIONS, ONE_CONDITION, WITH_LOOP } from "./fixtures/complexStrategies";
 import { nominal } from "./phrase";
-import { barUnitOf, plainText, rowsOf, ruleBoard, type ConditionRow, type Part, type RuleBoard } from "./ruleSentence";
+import { barUnitOf, partsOf, plainText, rowsOf, ruleBoard, type ConditionRow, type Part, type RuleBoard } from "./ruleSentence";
 
 beforeAll(async () => {
   await init({ module_or_path: await readFile(new URL("../../../wasm/script/script_bg.wasm", import.meta.url)) });
@@ -139,7 +139,7 @@ describe("빼기", () => {
 describe("코드에서 안전하게 바꿀 수 없는 것", () => {
   test("여러 곳에서 쓰는 이름 속의 조건과 숫자에는 빼기와 칩이 없다", () => {
     const board = read("shared = close > 100 and close > sma(close, 5)\nbuy(when=shared and volume > 0)\nsell(when=not shared)\n");
-    expect(buyRows(board)).toEqual(["종가 100원보다 높음", "5일선 위", "거래량 <0주> 넘음 ×"]);
+    expect(buyRows(board)).toEqual(["종가 100원보다 높음", "5일선 위", "거래량 0주 넘음 ×"]);
   });
 
   test("함수 속의 숫자는 글자다", () => {
@@ -240,7 +240,7 @@ test.each([
 });
 
 test("or 안의 and는 한 줄에서 고로 잇는다", () => {
-  expect(said("buy(when=close > open and volume > 0 or value > 0)\n")).toEqual([["종가가 시가보다 높고 거래량이 <0주>를 넘음 ×", "거래대금 <0원> 넘음"]]);
+  expect(said("buy(when=close > open and volume > 0 or value > 0)\n")).toEqual([["종가가 시가보다 높고 거래량이 0주를 넘음 ×", "거래대금 0원 넘음"]]);
 });
 
 test("빼면 남은 and가 두 줄로 갈라지는 조건에는 빼기를 두지 않는다", () => {
@@ -360,4 +360,104 @@ test.each([
 
 test("글에 나오지 않는 param은 따로 알려 준다", () => {
   expect(read('n = param(3, 1, 5, step=1, label="안 씀")\nbuy(when=close > open)\n').unplaced).toEqual([0]);
+});
+
+const slotsOf = (board: RuleBoard) => partsOf(board).flatMap((part) => (part.kind === "number" && part.slot.kind === "literal" ? [{ ...part.slot, value: part.value }] : []));
+const chipsOf = (board: RuleBoard) => partsOf(board).filter((part) => part.kind === "number").length;
+const keysOf = (board: RuleBoard) => [...rowsOf(board.buy.items), ...board.sells].map((row) => row.key);
+
+const TERNARY = "close > open if volume > 0 else close > 100";
+
+test.each([
+  ["buy 줄", `buy(when=not (${TERNARY}) and value > 1000)\n`],
+  ["이름에 담은 buy 줄", `hot = ${TERNARY}\nbuy(when=not hot and value > 1000)\n`],
+])("부정한 삼항식은 괄호로 싸서 같은 뜻의 코드로 둔다: %s", (_, source) => {
+  const [row] = rowsOf(read(source).buy.items);
+  expect(row!.code).toBe(`not (${TERNARY})`);
+  expect(row!.alone).toContain(`buy(when=not (${TERNARY}))`);
+});
+
+test("부정한 삼항식의 sell 줄도 괄호로 싼다", () => {
+  expect(read(`buy(when=close > open)\nsell(when=not (${TERNARY}))\n`).sells.map((row) => row.code)).toEqual([`not (${TERNARY})`]);
+});
+
+test(".shift(n)은 shift(x, n)처럼 읽고 나머지 조건과 종목 수·순위·비중이 남는다", () => {
+  const board = read("r = roc(close, 60)\nbuy(when=close > highest(high, 60).shift(1) and close > sma(close, 60), rank=r, max_positions=3, size=size_volatility(20))\ntake_profit(20)\n");
+  expect(buyRows(board)).toEqual(["<60일> 신고가 ×", "<60일선> 위 ×"]);
+  expect(marked(board.buy.holding)).toBe("한 번에 <3종목>, 자리가 모자라면 60일 상승률 높은 것부터, 비중은 연 변동성 20%에 맞춤");
+});
+
+test("단항 +도 읽는다", () => {
+  const board = read("buy(when=roc(close, 5) > +3 and volume > 100, max_positions=3)\nstop_loss(+8)\n");
+  expect(buyRows(board)).toEqual(["<5일> 상승률 <3%>보다 높음 ×", "거래량 <100주> 넘음 ×"]);
+  expect(marked(board.buy.holding)).toBe("한 번에 <3종목>");
+  expect(marked([board.exits.stop_loss!.part])).toBe("<8%>");
+});
+
+test(".shift의 대상 이름을 정하는 줄도 코드 줄에 든다", () => {
+  const [row] = rowsOf(read("top = highest(high, 60)\nbuy(when=close > top.shift(1) and close > open, max_positions=3)\n").buy.items);
+  expect(row!.lines).toEqual([1, 2]);
+});
+
+test.each([
+  ["바로 읽는 이름", "n = 5\ndef f():\n    return close / close[1] > n\nc = f()\nn = 20\nbuy(when=c and volume > 0)\n"],
+  ["함수를 거쳐 읽는 이름", "n = 5\ndef g():\n    return close / close[1] > n\ndef f():\n    return g()\nc = f()\nn = 20\nbuy(when=c and volume > 0)\n"],
+])("함수가 읽는 바깥 이름이 뒤에서 다시 정해지면 풀어 읽지 않는다: %s", (_, source) => {
+  expect(rowsOf(read(source).buy.items)[0]!.alone).toBeNull();
+});
+
+test("함수를 부른 때의 이름을 정하는 줄도 코드 줄에 든다", () => {
+  const [row] = rowsOf(read("def f():\n    return close / close[1] > lim\nlim = 3\nbuy(when=f() and volume > 0)\n").buy.items);
+  expect(row!.lines).toEqual([1, 2, 3, 4]);
+});
+
+test("NFC와 NFD로 섞어 쓴 이름은 한 이름이라 두 곳에서 쓰면 빼기와 칩이 없다", () => {
+  const source = `조건 = close > 100 and volume > 5\nbuy(when=조건 and close > open)\nsell(when=not ${"조건".normalize("NFD")})\n`;
+  expect(said(source)).toEqual(["종가 100원보다 높음", "거래량 5주 넘음", "종가가 시가보다 높음 ×"]);
+});
+
+test("함수 안에서 부른 함수는 바깥 이름을 엔진처럼 읽는다", () => {
+  const [row] = rowsOf(read("base = 100\ndef g():\n    return close > base\ndef f(base):\n    return g()\nbuy(when=f(5000) and volume > 0)\n").buy.items);
+  expect(marked(row!.parts!)).toBe("종가 100원보다 높음");
+});
+
+test.each([
+  "(close - open)[1] > 100",
+  "(close - open).shift(1) > 100",
+  "(close - open) * 2 > 100",
+  "2 * (close + open) > 100",
+  "sma(close - open, 5) > 100",
+  "ema(high - low, 5) > 100",
+  "stdev(high - low, 5) > 100",
+  "close > open - (high - low)",
+])("묶음이 사라지는 글은 만들지 않고 코드로 둔다: %s", (condition) => {
+  expect(said(`buy(when=${condition})\n`)).toEqual([`{ } ${condition}`]);
+});
+
+test("묶음이 없는 지난 값의 식은 글로 말한다", () => {
+  expect(said("buy(when=close[1] - open > 100)\n")).toEqual(["전날 종가에서 시가를 뺀 값 <100원>보다 높음"]);
+});
+
+test("CRLF 코드의 주석에 괄호가 있어도 조건 줄과 청산을 읽는다", () => {
+  const board = read("buy(when=close > open and volume > 0) # 메모 (\r\nstop_loss(8)\r\n");
+  expect(buyRows(board)).toHaveLength(2);
+  expect(board.exits.stop_loss?.value).toBe(8);
+});
+
+test.each(["volume > 0", "value > 0", "program_net >= 0", "macd(close) > 0", "close - open > 0"])("값이 0이라 범위를 정할 수 없는 금액·기준값은 글자다: %s", (condition) => {
+  expect(slotsOf(read(`buy(when=${condition})\n`))).toEqual([]);
+});
+
+test.each(EVERY_SOURCE)("%s의 숫자를 범위 끝과 0, 음수로 바꿔도 줄 key와 칩 수가 그대로다", (_, source) => {
+  const board = read(source);
+  const { located } = analyzed(source);
+  const anchors = new Map(slotsOf(board).map((slot) => [slot.key, Number((slot.value * slot.scale).toPrecision(12))]));
+  for (const slot of slotsOf(board))
+    for (const value of [slot.low, slot.high, 0, -slot.value]) {
+      const next = setLiteral(located, slot.range, Number((value * slot.scale).toPrecision(12)));
+      const analysis = script.analyze(next.source);
+      if (!analysis.ok) continue;
+      const changed = ruleBoard(next.source, analysis.summary, locate(next.source, analysis.source), barUnitOf(periodIn(next) ?? "1D", analysis.strategy.minute ?? false), analysis.strategy.minute ?? false, anchors);
+      expect([next.source, keysOf(changed), chipsOf(changed)]).toEqual([next.source, keysOf(board), chipsOf(board)]);
+    }
 });

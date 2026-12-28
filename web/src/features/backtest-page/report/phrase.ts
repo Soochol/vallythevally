@@ -3,7 +3,7 @@ import { particle } from "../../../lib/josa";
 
 export type BarUnit = "일" | "주" | "달" | "봉";
 
-export type Slot = { kind: "param"; id: number } | { kind: "literal"; key: string; label: string; range: Span; low: number; high: number; step: number; whole: boolean; scale: number };
+export type Slot = { kind: "param"; id: number } | { kind: "literal"; key: string; label: string; range: Span; low: number; high: number; step: number; whole: boolean; scale: number; initial: number };
 
 export type SlotKind = "bars" | "multiple" | "rsi" | "percent" | "rank" | "amount" | "value";
 
@@ -55,9 +55,11 @@ const BOUNDS: Record<SlotKind, (value: number) => Bounds> = {
   value: free,
 };
 
-export function boundsOf(kind: SlotKind, value: number): Bounds {
-  const bounds = BOUNDS[kind](value);
-  return { ...bounds, low: Math.min(bounds.low, value), high: Math.max(bounds.high, value) };
+const UNBOUNDED_AT_ZERO = new Set<SlotKind>(["amount", "value"]);
+
+function boundsOf(kind: SlotKind, initial: number, value: number): Bounds {
+  const bounds = BOUNDS[kind](initial);
+  return { ...bounds, low: Math.min(bounds.low, initial, value), high: Math.max(bounds.high, initial, value) };
 }
 
 export class NoPhrase extends Error {}
@@ -75,9 +77,9 @@ export interface Definition {
   body: Statement[] | null;
 }
 
-export function expand(expr: Expr, scope: Scope, definitions: ReadonlyMap<string, Definition>, depth = 0): Expr {
+export function expand(expr: Expr, scope: Scope, definitions: ReadonlyMap<string, Definition>, globals: Scope = scope, depth = 0): Expr {
   if (depth > 12) return no();
-  const go = (child: Expr) => expand(child, scope, definitions, depth + 1);
+  const go = (child: Expr) => expand(child, scope, definitions, globals, depth + 1);
   switch (expr.kind) {
     case "number":
     case "string":
@@ -88,7 +90,7 @@ export function expand(expr: Expr, scope: Scope, definitions: ReadonlyMap<string
     }
     case "call": {
       const definition = definitions.get(expr.name);
-      if (definition) return inline(expr, definition, scope, definitions, depth + 1);
+      if (definition) return inline(expr, definition, scope, definitions, globals, depth + 1);
       if (expr.name === "param") {
         const first = expr.args[0] ?? expr.named.default;
         return first?.kind === "number" ? first : no();
@@ -106,13 +108,13 @@ export function expand(expr: Expr, scope: Scope, definitions: ReadonlyMap<string
   }
 }
 
-function inline(call: Expr & { kind: "call" }, definition: Definition, scope: Scope, definitions: ReadonlyMap<string, Definition>, depth: number): Expr {
+function inline(call: Expr & { kind: "call" }, definition: Definition, scope: Scope, definitions: ReadonlyMap<string, Definition>, globals: Scope, depth: number): Expr {
   if (!definition.body || Object.keys(call.named).length > 0 || call.args.length !== definition.params.length) return no();
-  const local = new Map(scope);
-  definition.params.forEach((name, at) => local.set(name, expand(call.args[at]!, scope, definitions, depth)));
+  const local = new Map(globals);
+  definition.params.forEach((name, at) => local.set(name, expand(call.args[at]!, scope, definitions, globals, depth)));
   for (const statement of definition.body) {
-    if (statement.kind === "assign") local.set(statement.name, expand(statement.value, local, definitions, depth));
-    else if (statement.kind === "return") return expand(statement.value, local, definitions, depth);
+    if (statement.kind === "assign") local.set(statement.name, expand(statement.value, local, definitions, globals, depth));
+    else if (statement.kind === "return") return expand(statement.value, local, definitions, globals, depth);
   }
   return no();
 }
@@ -153,11 +155,17 @@ function unitOf(expr: Expr, bar: BarUnit): string {
 export interface Speaker {
   bar: BarUnit;
   paramAt: (start: number) => number | null;
-  settable: (expr: Expr) => boolean;
+  literalAt: (expr: Expr) => { key: string; initial: number } | null;
 }
 
-export function phraser({ bar, paramAt, settable }: Speaker) {
+const isSum = (expr: Expr) => expr.kind === "binary" && (expr.op === "+" || expr.op === "-");
+
+export function phraser({ bar, paramAt, literalAt }: Speaker) {
   const plain = figure;
+
+  const initialOf = (expr: Expr & { kind: "number" }) => literalAt(expr)?.initial ?? expr.value;
+
+  const keptAt = (expr: Expr, value: number) => expr.kind === "number" && expr.value === value && initialOf(expr) === value && paramAt(expr.start) === null;
 
   const number = (expr: Expr, unit: string, kind: SlotKind, scale = 1): Part => {
     if (expr.kind !== "number") return no();
@@ -165,8 +173,11 @@ export function phraser({ bar, paramAt, settable }: Speaker) {
     const shown = `${plain(value)}${unit}`;
     const id = paramAt(expr.start);
     if (id !== null) return { kind: "number", text: shown, value, slot: { kind: "param", id } };
-    if (!settable(expr)) return text(shown);
-    return { kind: "number", text: shown, value, slot: { kind: "literal", key: "", range: { start: expr.start, end: expr.end }, scale, ...boundsOf(kind, value) } };
+    const literal = literalAt(expr);
+    if (!literal) return text(shown);
+    const initial = rounded(literal.initial / scale);
+    if (initial === 0 && UNBOUNDED_AT_ZERO.has(kind)) return text(shown);
+    return { kind: "number", text: shown, value, slot: { kind: "literal", key: literal.key, range: { start: expr.start, end: expr.end }, scale, initial, ...boundsOf(kind, initial, value) } };
   };
 
   const quantity = (expr: Expr, unit: string, kind: SlotKind): Part[] => {
@@ -176,7 +187,7 @@ export function phraser({ bar, paramAt, settable }: Speaker) {
     }
     if (expr.kind !== "number") return no();
     if (unit !== "원" || paramAt(expr.start) !== null) return [number(expr, unit, kind)];
-    const size = Math.abs(expr.value);
+    const size = Math.abs(initialOf(expr));
     if (size >= 1e8) return [number(expr, "억원", "amount", 1e8)];
     return [size >= 1e4 ? number(expr, "만원", "amount", 1e4) : number(expr, "원", "amount")];
   };
@@ -190,18 +201,20 @@ export function phraser({ bar, paramAt, settable }: Speaker) {
 
   const back = (count: Expr | undefined): Part[] => {
     if (count?.kind !== "number") return no();
-    if (count.value === 1 && paramAt(count.start) === null) return [text(bar === "일" ? "전날 " : bar === "봉" ? "직전 봉의 " : `지난${bar} `)];
+    if (keptAt(count, 1)) return [text(bar === "일" ? "전날 " : bar === "봉" ? "직전 봉의 " : `지난${bar} `)];
     return [periods(count), text(" 전 ")];
   };
+
+  const whole = (expr: Expr | undefined): Part[] => (!expr || isSum(expr) ? no() : noun(expr));
 
   const noun = (expr: Expr): Part[] => {
     const series = seriesOf(expr);
     if (series) return [text(SERIES[series]!)];
     if (expr.kind === "binary") {
-      if (expr.op === "*" && expr.right.kind === "number" && expr.left.kind !== "number") return [...noun(expr.left), text("의 "), number(expr.right, "배", "multiple")];
-      if (expr.op === "*" && expr.left.kind === "number" && expr.right.kind !== "number") return [...noun(expr.right), text("의 "), number(expr.left, "배", "multiple")];
-      if (expr.op === "+") return [...noun(expr.left), text("에 "), ...after(noun(expr.right), "을", "를"), text(" 더한 값")];
-      if (expr.op === "-") return [...noun(expr.left), text("에서 "), ...after(noun(expr.right), "을", "를"), text(" 뺀 값")];
+      if (expr.op === "*" && expr.right.kind === "number" && expr.left.kind !== "number") return [...whole(expr.left), text("의 "), number(expr.right, "배", "multiple")];
+      if (expr.op === "*" && expr.left.kind === "number" && expr.right.kind !== "number") return [...whole(expr.right), text("의 "), number(expr.left, "배", "multiple")];
+      if (expr.op === "+") return [...noun(expr.left), text("에 "), ...after(whole(expr.right), "을", "를"), text(" 더한 값")];
+      if (expr.op === "-") return [...noun(expr.left), text("에서 "), ...after(whole(expr.right), "을", "를"), text(" 뺀 값")];
       return no();
     }
     if (expr.kind !== "call" || Object.keys(expr.named).length > 0) return no();
@@ -211,10 +224,10 @@ export function phraser({ bar, paramAt, settable }: Speaker) {
       case "sma":
         if (source === "close") return [periods(second, null, "선")];
         if (source) return [periods(second), text(` 평균 ${SERIES[source]}`)];
-        return [...noun(first ?? no()), text("의 "), periods(second), text(" 평균")];
+        return [...whole(first), text("의 "), periods(second), text(" 평균")];
       case "ema":
         if (source === "close") return [periods(second), text(" 지수이동평균")];
-        return [...noun(first ?? no()), text("의 "), periods(second), text(" 지수평균")];
+        return [...whole(first), text("의 "), periods(second), text(" 지수평균")];
       case "highest":
         if (source === "high") return [periods(second), text(" 최고가")];
         return source ? [periods(second), text(` 가장 높은 ${SERIES[source]}`)] : no();
@@ -224,7 +237,7 @@ export function phraser({ bar, paramAt, settable }: Speaker) {
       case "sum":
         return source && AMOUNTS.has(source) ? [periods(second), text(` ${SERIES[source]} 합`)] : no();
       case "shift":
-        return [...back(second), ...noun(first ?? no())];
+        return [...back(second), ...whole(first)];
       case "rsi":
         closeOnly(first);
         return [periods(second, 14), text(" RSI")];
@@ -235,7 +248,7 @@ export function phraser({ bar, paramAt, settable }: Speaker) {
       case "atr":
         return [periods(first, 14), text(" 평균 진폭")];
       case "stdev":
-        return [...noun(first ?? no()), text("의 "), periods(second), text(" 표준편차")];
+        return [...whole(first), text("의 "), periods(second), text(" 표준편차")];
       case "bb_upper":
       case "bb_lower": {
         closeOnly(first);
@@ -254,7 +267,7 @@ export function phraser({ bar, paramAt, settable }: Speaker) {
         return [...lengths, text(expr.name === "macd" ? " MACD" : " MACD 신호선")];
       }
       case "ichimoku_base":
-        return first && (first.kind !== "number" || first.value !== 26) ? [periods(first), text(" 일목 기준선")] : [text("일목 기준선")];
+        return first && !keptAt(first, 26) ? [periods(first), text(" 일목 기준선")] : [text("일목 기준선")];
       case "max": {
         const span = (side: Expr | undefined, name: string, defaults: number[]) => side?.kind === "call" && side.name === name && side.args.every((value, at) => value.kind === "number" && value.value === defaults[at]);
         return expr.args.length === 2 && span(first, "ichimoku_span_a", [9, 26]) && span(second, "ichimoku_span_b", [52]) ? [text("일목 구름 위쪽")] : no();
@@ -273,7 +286,7 @@ export function phraser({ bar, paramAt, settable }: Speaker) {
   const extreme = (side: Expr): { pick: "highest" | "lowest"; source: string; count: Expr } | null => {
     if (side.kind !== "call" || side.name !== "shift") return null;
     const [inner, offset] = side.args;
-    if (offset?.kind !== "number" || offset.value !== 1 || inner?.kind !== "call" || (inner.name !== "highest" && inner.name !== "lowest")) return null;
+    if (!offset || !keptAt(offset, 1) || inner?.kind !== "call" || (inner.name !== "highest" && inner.name !== "lowest")) return null;
     const source = seriesOf(inner.args[0]);
     const count = inner.args[1];
     return source && count ? { pick: inner.name, source, count } : null;
@@ -345,7 +358,7 @@ export function phraser({ bar, paramAt, settable }: Speaker) {
     const subject = after(named, "이", "가");
     const constant = isConstant(right);
     const flow = (source !== null && FLOWS.has(source)) || (left.kind === "call" && left.name === "sum" && FLOWS.has(seriesOf(left.args[0]) ?? ""));
-    if (flow && right.kind === "number" && right.value === 0 && (op === ">" || op === "<")) {
+    if (flow && keptAt(right, 0) && (op === ">" || op === "<")) {
       const sign = op === ">" ? "플러스" : "마이너스";
       return clause([...subject, text(` ${sign}이`)], [...named, text(` ${sign}`)]);
     }

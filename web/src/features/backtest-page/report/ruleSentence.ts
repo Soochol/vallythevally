@@ -1,10 +1,10 @@
+import type { BacktestExitReason } from "../../../api/generated/BacktestExitReason";
 import type { ScriptSummaryLine } from "../../../wasm/script/script";
 import { callArgRange, callSpans, type Located, type PeriodCode, type Range } from "../codeText";
 import { alone, alternativesOf, codeOf, conditionsOf, flatten, isOwned, lineAtOffset, linesBehind, ownedSpans, programOf, without, type CallStatement, type Condition, type Frame, type Program } from "./conditions";
 import { canFillAtClose, fillTimesOf, fillWords, minBars, type FillAt } from "./fillTimes";
-import { expand, figure, NoPhrase, phraser, text, type BarUnit, type Part } from "./phrase";
-import { outerOf, parseStrategy, type Expr } from "./strategyParse";
-
+import { expand, figure, NoPhrase, phraser, text, type BarUnit, type Part, type Speaker } from "./phrase";
+import { childrenOf, outerOf, parseStrategy, type Expr, type Span } from "./strategyParse";
 
 export type { Part, Slot } from "./phrase";
 
@@ -16,7 +16,7 @@ export interface Sentence {
 
 export const EXITS = [
   { call: "stop_loss", label: "손절", initial: 8, unit: "%", low: 0.5, high: 50, step: 0.5 },
-  { call: "take_profit", label: "익절", initial: 20, unit: "%", low: 1, high: 200, step: 1 },
+  { call: "take_profit", label: "익절", initial: 20, unit: "%", low: 1, high: 100, step: 1 },
   { call: "trailing_stop", label: "트레일링 스톱", initial: 12, unit: "%", low: 0.5, high: 50, step: 0.5 },
   { call: "time_stop", label: "최대 보유", initial: 40, unit: "", low: 1, high: 250, step: 1 },
 ] as const;
@@ -47,6 +47,10 @@ export interface ExitSetting {
   step: number;
 }
 
+export interface KeptExit extends Sentence {
+  reason: BacktestExitReason;
+}
+
 export interface RuleBoard {
   buy: {
     items: ConditionItem[];
@@ -57,7 +61,7 @@ export interface RuleBoard {
   sells: ConditionRow[];
   exits: Partial<Record<ExitCall, ExitSetting>>;
   holdAt: FillAt | null;
-  kept: Sentence[];
+  kept: KeptExit[];
   asides: Sentence[];
   absent: ExitCall[];
   unplaced: number[];
@@ -69,6 +73,9 @@ export const barUnitOf = (period: PeriodCode | null, minute: boolean): BarUnit =
 export const rowsOf = (items: ConditionItem[]): ConditionRow[] => items.flatMap((item) => (item.kind === "one" ? [item.row] : item.rows));
 
 export const partsOf = (board: RuleBoard): Part[] => [...rowsOf(board.buy.items), ...board.sells].flatMap((row) => row.parts ?? []).concat(board.buy.holding, Object.values(board.exits).map((setting) => setting.part));
+
+export const literalsOf = (board: RuleBoard): Map<string, number> =>
+  new Map(partsOf(board).flatMap((part) => (part.kind === "number" && part.slot.kind === "literal" ? [[part.slot.key, Number((part.value * part.slot.scale).toPrecision(12))] as const] : [])));
 
 export function merged(parts: Part[]): Part[] {
   return parts.reduce<Part[]>((out, part) => {
@@ -86,7 +93,7 @@ const headed = (line: ScriptSummaryLine): Sentence => {
   return colon < 0 ? { line: line.line, head: null, parts: [text(line.text)] } : { line: line.line, head: line.text.slice(0, colon), parts: [text(line.text.slice(colon + 2))] };
 };
 
-const EXIT_HEADS = ["손절", "익절", "분할 익절", "트레일링", "시간 청산"];
+const EXIT_REASONS: Partial<Record<string, BacktestExitReason>> = { 손절: "stop_loss", 익절: "take_profit", "분할 익절": "take_profit", 트레일링: "trailing_stop", "시간 청산": "time_stop" };
 
 const phrased = <T>(build: () => T): T | null => {
   try {
@@ -97,18 +104,9 @@ const phrased = <T>(build: () => T): T | null => {
   }
 };
 
-const calledAs = (expr: Expr, names: string[]): boolean => {
-  if (expr.kind === "call") return names.includes(expr.name) || [...expr.args, ...Object.values(expr.named)].some((arg) => calledAs(arg, names));
-  if (expr.kind === "not") return calledAs(expr.operand, names);
-  return expr.kind === "binary" || expr.kind === "compare" || expr.kind === "logic" ? calledAs(expr.left, names) || calledAs(expr.right, names) : false;
-};
+const calledAs = (expr: Expr, names: string[]): boolean => (expr.kind === "call" && names.includes(expr.name)) || childrenOf(expr).some((child) => calledAs(child, names));
 
-const namedAs = (expr: Expr, names: string[]): boolean => {
-  if (expr.kind === "name") return names.includes(expr.name);
-  if (expr.kind === "call") return [...expr.args, ...Object.values(expr.named)].some((arg) => namedAs(arg, names));
-  if (expr.kind === "not") return namedAs(expr.operand, names);
-  return expr.kind === "binary" || expr.kind === "compare" || expr.kind === "logic" ? namedAs(expr.left, names) || namedAs(expr.right, names) : false;
-};
+const namedAs = (expr: Expr, names: string[]): boolean => (expr.kind === "name" && names.includes(expr.name)) || childrenOf(expr).some((child) => namedAs(child, names));
 
 const MARKS: ReadonlyArray<readonly [Mark, (expr: Expr) => boolean]> = [
   ["cross", (expr) => calledAs(expr, ["cross_up", "cross_down"])],
@@ -125,18 +123,18 @@ const markOf = (expr: Expr): Mark => MARKS.find(([, holds]) => holds(expr))?.[0]
 
 const columnOf = (source: string, offset: number) => offset - source.lastIndexOf("\n", offset - 1);
 
-const shapeOf = (code: string) => code.replace(/\d[\d_.]*(e[+-]?\d+)?/g, "#");
+function shapeOf(expr: Expr): string {
+  if (expr.kind === "number") return "#";
+  if (expr.kind === "string") return JSON.stringify(expr.value);
+  if (expr.kind === "name") return expr.name;
+  const head = expr.kind === "call" ? [expr.name, ...Object.keys(expr.named)].join(" ") : "op" in expr ? expr.op : expr.kind;
+  return `${head}(${childrenOf(expr).map(shapeOf).join(",")})`;
+}
 
-function keyed(side: "buy" | "sell", rows: ConditionRow[]): void {
-  const seen = new Map<string, number>();
-  for (const row of rows) {
-    const shape = `${side}:${shapeOf(row.code)}`;
-    const nth = seen.get(shape) ?? 0;
-    seen.set(shape, nth + 1);
-    row.key = `${shape}#${nth}`;
-    let slot = 0;
-    row.parts = row.parts && row.parts.map((part) => (part.kind === "number" && part.slot.kind === "literal" ? { ...part, slot: { ...part.slot, key: `${row.key}:${slot++}` } } : part));
-  }
+function numberPaths(expr: Expr, path = "", found = new Map<number, string>()): Map<number, string> {
+  if (expr.kind === "number" && !found.has(expr.start)) found.set(expr.start, path);
+  childrenOf(expr).forEach((child, at) => numberPaths(child, `${path}.${at}`, found));
+  return found;
 }
 
 interface Reading {
@@ -144,52 +142,72 @@ interface Reading {
   program: Program;
   bar: BarUnit;
   paramAt: (start: number) => number | null;
+  initials: ReadonlyMap<string, number>;
+  keyFor: (side: "buy" | "sell", shape: string) => string;
 }
 
-const speaker = ({ bar, paramAt }: Reading, source: string, root: Expr, frame: Frame) => {
-  const owned = ownedSpans(source, root, frame);
-  return { owned, say: phraser({ bar, paramAt, settable: (expr) => isOwned(owned, expr) }) };
+function keyCounter(): Reading["keyFor"] {
+  const seen = new Map<string, number>();
+  return (side, shape) => {
+    const base = `${side}:${shape}`;
+    const nth = seen.get(base) ?? 0;
+    seen.set(base, nth + 1);
+    return `${base}#${nth}`;
+  };
+}
+
+const literalsIn = ({ initials }: Reading, owned: Span[], key: string, root: Expr): Speaker["literalAt"] => {
+  const paths = numberPaths(root);
+  return (expr) => {
+    if (expr.kind !== "number" || !isOwned(owned, expr)) return null;
+    const slot = `${key}:${paths.get(expr.start)}`;
+    return { key: slot, initial: initials.get(slot) ?? expr.value };
+  };
 };
 
-function rowOf(reading: Reading, callLine: number, when: Expr, frame: Frame, condition: Condition, say: ReturnType<typeof phraser>, removed: string | null): ConditionRow {
-  const { source, program } = reading;
+function rowOf(reading: Reading, side: "buy" | "sell", callLine: number, when: Expr, frame: Frame, condition: Condition, owned: Span[], removed: string | null): ConditionRow {
+  const { source, program, bar, paramAt } = reading;
+  const code = codeOf(source, condition);
   const expanded = phrased(() => expand(condition.negated ? { kind: "not", operand: condition.expr, start: condition.expr.start, end: condition.expr.end } : condition.expr, condition.frame.scope, program.definitions));
-  const parts = expanded && phrased(() => merged(say.condition(expanded)));
+  const key = reading.keyFor(side, expanded ? shapeOf(expanded) : code);
+  const parts = expanded && phrased(() => merged(phraser({ bar, paramAt, literalAt: literalsIn(reading, owned, key, expanded) }).condition(expanded)));
   return {
-    key: "",
+    key,
     mark: parts && expanded ? markOf(expanded) : "code",
-    code: codeOf(source, condition),
+    code,
     parts,
     lines: linesBehind(source, program, condition),
     at: { line: lineAtOffset(source, condition.expr.start), col: columnOf(source, condition.expr.start) },
     callLine,
     without: removed,
-    alone: alone(source, when, frame, condition),
+    alone: alone(source, program, when, frame, condition),
   };
 }
 
-function writtenRow(source: string, call: Range, when: Range): ConditionRow {
+function writtenRow({ source, keyFor }: Reading, side: "buy" | "sell", call: Range, when: Range): ConditionRow {
   const first = lineAtOffset(source, call.start);
   const lines = Array.from({ length: lineAtOffset(source, call.end) - first + 1 }, (_, at) => first + at);
-  return { key: "", mark: "code", code: source.slice(when.start, when.end), parts: null, lines, at: { line: lineAtOffset(source, when.start), col: columnOf(source, when.start) }, callLine: first, without: null, alone: source };
+  const code = source.slice(when.start, when.end);
+  return { key: keyFor(side, code), mark: "code", code, parts: null, lines, at: { line: lineAtOffset(source, when.start), col: columnOf(source, when.start) }, callLine: first, without: null, alone: source };
 }
 
 const whenOf = (statement: CallStatement) => statement.call.named.when ?? statement.call.args[0];
 
 const onlyArgs = (statement: CallStatement, names: string[], positional: number) => statement.call.args.length <= positional && Object.keys(statement.call.named).every((name) => names.includes(name));
 
-function writtenAtTop(source: string, name: "buy" | "sell", line: number): ConditionRow | null {
+function writtenAtTop(reading: Reading, name: "buy" | "sell", line: number): ConditionRow | null {
+  const { source } = reading;
   const span = callSpans(source, name).find((call) => lineAtOffset(source, call.start) === line);
   if (!span || source.slice(source.lastIndexOf("\n", span.start - 1) + 1, span.start) !== "") return null;
   const when = callArgRange(source, span, { name: "when", position: 0 });
-  return when ? writtenRow(source, span, when) : null;
+  return when ? writtenRow(reading, name, span, when) : null;
 }
 
-export function ruleBoard(source: string, summary: ReadonlyArray<ScriptSummaryLine>, located: Located | null, bar: BarUnit, minute: boolean): RuleBoard {
+export function ruleBoard(source: string, summary: ReadonlyArray<ScriptSummaryLine>, located: Located | null, bar: BarUnit, minute: boolean, initials: ReadonlyMap<string, number> = new Map()): RuleBoard {
   const lines = summary.filter((line) => !line.text.startsWith("「"));
   const program = programOf(parseStrategy(source) ?? []);
   const paramAt = (start: number) => located?.params.find((param) => param.range.start === start)?.id ?? null;
-  const reading: Reading = { source, program, bar, paramAt };
+  const reading: Reading = { source, program, bar, paramAt, initials, keyFor: keyCounter() };
   const times = fillTimesOf(summary);
   const fillable = canFillAtClose(source, minute);
   const words = fillWords(bar);
@@ -203,12 +221,13 @@ export function ruleBoard(source: string, summary: ReadonlyArray<ScriptSummaryLi
     const id = paramAt(read.start);
     const shown = `${figure(read.value)}${unit}`;
     const param = id === null ? null : located?.params.find((item) => item.id === id);
-    const low = param?.low ?? Math.min(slot.low, read.value);
-    const high = param?.high ?? Math.max(slot.high, read.value);
+    const initial = initials.get(slot.key) ?? read.value;
+    const low = param?.low ?? Math.min(slot.low, initial, read.value);
+    const high = param?.high ?? Math.max(slot.high, initial, read.value);
     const step = param ? (param.step ?? (Number.isInteger(param.low) && Number.isInteger(param.high) && Number.isInteger(param.value) ? 1 : (param.high - param.low) / 100)) : slot.step;
     if (id !== null) return { value: read.value, part: { kind: "number", text: shown, value: read.value, slot: { kind: "param", id } }, low, high, step };
     if (!isOwned(ownedSpans(source, expr, frame), read)) return { value: read.value, part: text(shown), low, high, step };
-    return { value: read.value, part: { kind: "number", text: shown, value: read.value, slot: { kind: "literal", ...slot, low, high, range: { start: read.start, end: read.end }, scale: 1 } }, low, high, step };
+    return { value: read.value, part: { kind: "number", text: shown, value: read.value, slot: { kind: "literal", ...slot, low, high, range: { start: read.start, end: read.end }, scale: 1, initial } }, low, high, step };
   };
 
   const buy = (line: ScriptSummaryLine): boolean => {
@@ -216,15 +235,15 @@ export function ruleBoard(source: string, summary: ReadonlyArray<ScriptSummaryLi
     const found = program.calls.get(line.line);
     const when = found && found.statement.call.name === "buy" ? whenOf(found.statement) : undefined;
     if (!found || !when) {
-      const row = writtenAtTop(source, "buy", line.line);
+      const row = writtenAtTop(reading, "buy", line.line);
       if (row) board.buy.items.push({ kind: "one", row });
       return row !== null;
     }
     const { statement, frame } = found;
-    const { owned, say } = speaker(reading, source, when, frame);
+    const owned = ownedSpans(source, when, frame);
     const groups = conditionsOf(when, frame);
     const all = flatten(groups);
-    const row = (condition: Condition) => rowOf(reading, line.line, when, frame, condition, say, without(source, owned, all, all.indexOf(condition)));
+    const row = (condition: Condition) => rowOf(reading, "buy", line.line, when, frame, condition, owned, without(source, owned, all, all.indexOf(condition)));
     board.buy.items = groups.map((group) => (group.kind === "one" ? { kind: "one", row: row(group.condition) } : { kind: "any", rows: group.conditions.map(row) }));
     if (fillable) board.buy.fill = { kind: "choice", text: words.buy[times.buyAt], side: "buy", value: times.buyAt };
     board.buy.holding = holding(line, statement, frame);
@@ -236,9 +255,9 @@ export function ruleBoard(source: string, summary: ReadonlyArray<ScriptSummaryLi
     const written = (expr: Expr) => source.slice(outerOf(expr).start, outerOf(expr).end);
     const summarized = text(`${/최대 (\d+)종목/.exec(line.text)?.[1] ?? "10"}종목`);
     const seats = most
-      ? (phrased(() => amount(frame, most, "종목", { key: "max_positions", label: "한 번에 담는 종목", low: 1, high: 50, step: 1, whole: true }).part) ?? summarized)
+      ? (phrased(() => amount(frame, most, "종목", { key: "holding:max_positions", label: "한 번에 담는 종목", low: 1, high: 50, step: 1, whole: true }).part) ?? summarized)
       : summarized;
-    const say = phraser({ bar, paramAt, settable: () => false });
+    const say = phraser({ bar, paramAt, literalAt: () => null });
     const parts: Part[] = [text("한 번에 "), seats];
     if (rank) parts.push(text(", 자리가 모자라면 "), ...(phrased(() => [...say.noun(expand(rank, frame.scope, program.definitions)), text(" 높은 것부터")]) ?? [text(`${written(rank)} 큰 것부터`)]));
     if (size) {
@@ -255,12 +274,12 @@ export function ruleBoard(source: string, summary: ReadonlyArray<ScriptSummaryLi
     const found = program.calls.get(line.line);
     const when = found && found.statement.call.name === "sell" && onlyArgs(found.statement, ["when", "label"], 1) ? whenOf(found.statement) : undefined;
     if (!found || !when) {
-      const row = writtenAtTop(source, "sell", line.line);
+      const row = writtenAtTop(reading, "sell", line.line);
       if (row) board.sells.push(row);
       return row !== null;
     }
-    const { say } = speaker(reading, source, when, found.frame);
-    board.sells.push(...alternativesOf(when, found.frame).map((condition) => rowOf(reading, line.line, when, found.frame, condition, say, null)));
+    const owned = ownedSpans(source, when, found.frame);
+    board.sells.push(...alternativesOf(when, found.frame).map((condition) => rowOf(reading, "sell", line.line, when, found.frame, condition, owned, null)));
     return true;
   };
 
@@ -273,7 +292,7 @@ export function ruleBoard(source: string, summary: ReadonlyArray<ScriptSummaryLi
     if (!written) return false;
     const hold = spec.call === "time_stop" && fillable ? times.hold : null;
     const low = hold ? minBars(times.buyAt, hold.at) : spec.low;
-    const setting = phrased(() => amount(frame, written, spec.unit || bar, { key: spec.call, label: spec.label, low, high: spec.high, step: spec.step, whole: spec.call === "time_stop" }));
+    const setting = phrased(() => amount(frame, written, spec.unit || bar, { key: `exit:${spec.call}`, label: spec.label, low, high: spec.high, step: spec.step, whole: spec.call === "time_stop" }));
     if (!setting) return false;
     board.exits[spec.call] = setting;
     if (hold) board.holdAt = hold.at;
@@ -286,14 +305,12 @@ export function ruleBoard(source: string, summary: ReadonlyArray<ScriptSummaryLi
       if (line.text.includes("다음 봉 시가에 산다")) fillsNextOpen = true;
       if (!buy(line)) board.buy.kept.push(headed(line));
     } else if (head.startsWith("매도")) {
-      if (!sell(line)) board.kept.push(headed(line));
-    } else if (EXIT_HEADS.includes(head)) {
-      if (!exit(line)) board.kept.push(headed(line));
+      if (!sell(line)) board.kept.push({ ...headed(line), reason: "signal" });
+    } else if (EXIT_REASONS[head]) {
+      if (!exit(line)) board.kept.push({ ...headed(line), reason: EXIT_REASONS[head] });
     } else board.asides.push(headed(line));
   }
 
-  keyed("buy", rowsOf(board.buy.items));
-  keyed("sell", board.sells);
   if (times.buyAt === "close" && times.hold?.at === "close") board.asides.push({ line: 0, head: null, parts: [text("같은 종가에 판 돈으로는 그 종가에 새로 사지 않습니다.")] });
   if (fillsNextOpen && !board.buy.fill) board.asides.push({ line: 0, head: null, parts: [text(`매수는 신호가 나온 다음 ${bar === "일" ? "날" : bar} 시가에 합니다.`)] });
   board.absent = EXITS.filter((item) => callSpans(source, item.call).length === 0).map((item) => item.call);

@@ -10,6 +10,7 @@ import { DEFAULT_SOURCE } from "../defaultSource";
 import { dotPath, exitScale } from "./exitPicture";
 import { EIGHT_WITH_OR, WITH_LOOP } from "./fixtures/complexStrategies";
 import { RuleSentenceView } from "./RuleSentence";
+import { useTuningBasis } from "./tuningBasis";
 
 beforeAll(async () => {
   HTMLElement.prototype.showPopover ??= () => undefined;
@@ -35,17 +36,24 @@ interface Props {
 
 function Page({ source, columns = null, stale = false, onTune, onOpenCode }: Props) {
   const [located, setLocated] = useState(() => read(source));
+  const basis = useTuningBasis();
   return (
     <>
       <RuleSentenceView
         analysis={script.analyze(located.source)}
         located={located}
-        startedFrom={null}
+        startedFrom={basis.located}
         current
         waiting={false}
         analyze={script.analyze}
         onTune={(next, merge) => {
           onTune?.(next.source, merge);
+          basis.tuned(located);
+          setLocated(next);
+        }}
+        onRestructure={(next) => {
+          onTune?.(next.source, false);
+          basis.restructured(next);
           setLocated(next);
         }}
         outcome={null}
@@ -111,7 +119,7 @@ describe("살 때", () => {
 const columns = (returnPct: number[], barsHeld: number[], reason: number[]) => ({ returnPct, barsHeld, reason, reasons: ["signal", "stop_loss", "take_profit", "trailing_stop", "time_stop", "rebalance"] }) as unknown as BacktestTradeColumns;
 
 const SIZE = { width: 280, height: 212 };
-const SCALE = exitScale({ gainMax: 200, lossMax: 50, barsMax: 250 }, SIZE);
+const SCALE = exitScale({ gainMax: 100, lossMax: 50, barsMax: 250 }, SIZE);
 
 const grip = (name: string) => screen.getByRole("slider", { name });
 
@@ -200,6 +208,130 @@ describe("팔 때", () => {
 test.each([true, false])("넣을 코드를 분석해 읽히는 때만 넣기를 누를 수 있다: %s", (ok) => {
   const source = "buy(when=close > open)\n";
   const located = read(source);
-  render(<RuleSentenceView analysis={script.analyze(source)} located={located} startedFrom={null} current waiting={false} analyze={(text) => (ok ? script.analyze(text) : script.analyze("buy("))} onTune={() => undefined} outcome={null} columns={null} stale={false} onOpenCode={() => undefined} />);
+  render(<RuleSentenceView analysis={script.analyze(source)} located={located} startedFrom={null} current waiting={false} analyze={(text) => (ok ? script.analyze(text) : script.analyze("buy("))} onTune={() => undefined} onRestructure={() => undefined} outcome={null} columns={null} stale={false} onOpenCode={() => undefined} />);
   expect((screen.getByRole("button", { name: "손절 넣기" }) as HTMLButtonElement).disabled).toBe(!ok);
+});
+
+const openChip = (name: string) => {
+  fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${name} .* 바꾸기$`) }));
+  return screen.getByRole("dialog", { name });
+};
+const sliderOf = (dialog: HTMLElement) => dialog.querySelector<HTMLInputElement>("input[type=range]")!;
+const bounds = (input: HTMLInputElement) => [input.min, input.max, input.step];
+
+describe("조절하는 동안", () => {
+  test.each([
+    ["value > 1000000000", "금액", ["46", "62"], "value > 6200000000", "62억원"],
+    ["close > 5000", "금액", ["21000", "39000"], "close > 39000", "39,000원"],
+    ["macd(close) > 50", "기준값", ["73", "91"], "macd(close) > 91", "91"],
+  ])("%s의 범위와 단위는 처음 값의 것으로 고정하고 칩은 지금 값을 보인다", (condition, name, values, written, shown) => {
+    render(<Page source={`buy(when=${condition} and close > open)\n`} />);
+    const dialog = openChip(name);
+    const range = bounds(sliderOf(dialog));
+    for (const value of values) {
+      fireEvent.change(sliderOf(dialog), { target: { value } });
+      expect(bounds(sliderOf(dialog))).toEqual(range);
+    }
+    expect(code()).toContain(written);
+    expect(screen.getByRole("button", { name: new RegExp(`^${name} .* 바꾸기$`) }).textContent).toBe(shown);
+  });
+
+  test("부호를 바꿔도 팝오버와 칩이 남는다", () => {
+    render(<Page source={"buy(when=roc(close, 5) > 1 and close > open)\n"} />);
+    const dialog = openChip("기준값");
+    for (const value of ["0.5", "0", "-0.5", "1"]) {
+      fireEvent.change(sliderOf(dialog), { target: { value } });
+      expect(code()).toMatch(new RegExp(`roc\\(close, 5\\) > ${value.replace(".", "\\.")}(\\.0)? and`));
+      expect(screen.getByRole("dialog", { name: "기준값" })).toBe(dialog);
+    }
+  });
+
+  test.each([
+    ["close > close[5]", "close > close[1]"],
+    ["close > highest(high, 60)[3]", "close > highest(high, 60)[1]"],
+  ])("칩이던 숫자는 1이 돼도 칩으로 남는다: %s", (condition, written) => {
+    render(<Page source={`buy(when=${condition} and close > open)\n`} />);
+    const name = condition.includes("highest") ? "기간 3 바꾸기" : "기간 5 바꾸기";
+    fireEvent.click(screen.getByRole("button", { name }));
+    const dialog = screen.getByRole("dialog", { name: "기간" });
+    fireEvent.change(sliderOf(dialog), { target: { value: "1" } });
+    expect(code()).toContain(written);
+    expect(screen.getByRole("dialog", { name: "기간" })).toBe(dialog);
+    expect(within(buy()).getByRole("button", { name: "기간 1 바꾸기" }).textContent).toBe("1일");
+    fireEvent.click(within(buy()).getByRole("button", { name: "기간 1 바꾸기" }));
+    expect(lines()[0]).toContain("1일 전");
+  });
+
+  test("앞의 조건을 빼면 남은 숫자의 처음 값은 그 숫자의 지금 값이다", () => {
+    render(<Page source={"buy(when=volume > sma(volume, 20) * 2 and volume > sma(volume, 60) * 3 and close > open)\n"} />);
+    fireEvent.click(removeButtons()[0]!);
+    for (const [chip, initial] of [["기간 60 바꾸기", "60"], ["배수 3 바꾸기", "3"]] as const) {
+      fireEvent.click(screen.getByRole("button", { name: chip }));
+      const reset = within(screen.getByRole("dialog")).getByRole<HTMLButtonElement>("button", { name: /처음 값/ });
+      expect([reset.textContent, reset.disabled]).toEqual([`처음 값(${initial})으로 되돌리기`, true]);
+      fireEvent.click(screen.getByRole("button", { name: chip }));
+    }
+  });
+});
+
+describe("청산의 한계", () => {
+  const HALF_STEPS = "hold = param(40, 1, 250, step=0.5)\nbuy(when=close > open)\ntime_stop(hold)\n";
+  const writes = (tuned: ReturnType<typeof vi.fn>) => tuned.mock.calls.map(([source, merge]) => [/param\(([\d.]+)/.exec(source as string)![1], merge]);
+
+  test("익절 선은 분석기가 받는 100까지만 간다", () => {
+    render(<Page source={"buy(when=close > open)\ntake_profit(20)\n"} />);
+    expect(grip("익절 선").getAttribute("aria-valuemax")).toBe("100");
+    fireEvent.keyDown(grip("익절 선"), { key: "End" });
+    expect(code()).toContain("take_profit(100)");
+  });
+
+  test("선을 끌 때 거절된 값은 쓴 것으로 치지 않는다", () => {
+    const tuned = vi.fn();
+    render(<Page source={HALF_STEPS} onTune={tuned} />);
+    drag("최대 보유 선", { x: SCALE.x(40), y: 100 }, [{ x: SCALE.x(20.5), y: 100 }, { x: SCALE.x(30), y: 100 }, { x: SCALE.x(35), y: 100 }]);
+    expect(writes(tuned)).toEqual([["30", false], ["35", true]]);
+  });
+
+  test("칩 슬라이더에서 거절된 값도 쓴 것으로 치지 않는다", () => {
+    const tuned = vi.fn();
+    render(<Page source={HALF_STEPS} onTune={tuned} />);
+    fireEvent.click(screen.getByRole("button", { name: "hold 40 바꾸기" }));
+    const range = sliderOf(screen.getByRole("dialog"));
+    fireEvent.pointerDown(range);
+    for (const value of ["20.5", "30", "35"]) fireEvent.change(range, { target: { value } });
+    expect(writes(tuned)).toEqual([["30", false], ["35", true]]);
+  });
+
+  test("범위 밖으로 적은 값에서 내렸다가 처음 값까지 다시 올린다", () => {
+    render(<Page source={"buy(when=close > open)\nstop_loss(60)\n"} />);
+    fireEvent.keyDown(grip("손절 선"), { key: "ArrowDown" });
+    expect(code()).toContain("stop_loss(59.5)");
+    expect(grip("손절 선").getAttribute("aria-valuemax")).toBe("60");
+    fireEvent.keyDown(grip("손절 선"), { key: "ArrowUp" });
+    expect(code()).toMatch(/stop_loss\(60(\.0)?\)/);
+  });
+});
+
+const sellSide = () => screen.getByRole("region", { name: "파는 조건" });
+const countsShown = () => [...sellSide().querySelectorAll(".bt-exit-count")].map((node) => Number(/([\d,]+)번/.exec(node.textContent!)![1]!.replaceAll(",", "")));
+
+describe("판 횟수", () => {
+  test("읽지 못한 청산과 자리 없는 이유도 세어 합이 끝난 매매 수와 같다", () => {
+    render(<Page source={"buy(when=close > open)\ntake_profit(10, portion=0.5)\ntake_profit(20)\nstop_loss(8)\n"} columns={columns([10, 20, 10, -8, 1, 2, 3], [2, 3, 4, 5, 6, 7, 8], [2, 2, 2, 1, 5, 5, 4])} />);
+    const kept = [...sellSide().querySelectorAll("li[data-kept]")];
+    expect(kept.map((line) => line.querySelector(".bt-exit-count")?.textContent ?? null)).toEqual(["3번", null]);
+    const items = [...sellSide().querySelectorAll(".bt-sells li")].map((line) => line.textContent);
+    expect(items).toContain("리밸런싱2번");
+    expect(items).toContain("최대 보유1번");
+    expect(countsShown().reduce((sum, count) => sum + count, 0)).toBe(7);
+  });
+
+  test("파는 조건이 둘 이상이면 합친 횟수를 묶음 이름 옆에 한 번 보인다", () => {
+    render(<Page source={"buy(when=close > open)\nsell(when=close < sma(close, 20))\nsell(when=volume > sma(volume, 20) * 3, label=\"급증\")\nsell(when=close < open)\n"} columns={columns([1, 2, 3, 4], [1, 2, 3, 4], [0, 0, 0, 0])} />);
+    const group = sellSide().querySelector(".bt-sell-any")!;
+    expect(group.querySelector(":scope > .bt-exit-count")!.textContent).toBe("합쳐서 4번");
+    expect(group.querySelectorAll("li")).toHaveLength(3);
+    expect(sellSide().querySelectorAll(".bt-exit-count")).toHaveLength(1);
+    expect(group.querySelector(":scope > .bt-rule-name")!.textContent).toBe("조건");
+  });
 });

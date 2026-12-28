@@ -1,10 +1,11 @@
 import { type KeyboardEvent, type PointerEvent, type ReactNode, useRef, useState } from "react";
+import type { BacktestExitReason } from "../../../api/generated/BacktestExitReason";
 import type { BacktestTradeColumns } from "../../../api/generated/BacktestTradeColumns";
 import { usePlotWidth } from "../../journal-page/usePlotWidth";
 import { CodeCondition, type CodeReader } from "./CodeCondition";
 import { domainOf, dotPath, exitScale, reasonCounts, snapped, tradeDots, type ExitDomain, type ExitScale } from "./exitPicture";
 import { AT_LABEL } from "./fillTimes";
-import { EXITS, plainText, type ConditionRow, type ExitCall, type ExitSetting, type Part, type RuleBoard } from "./ruleSentence";
+import { EXITS, plainText, type ConditionRow, type ExitCall, type ExitSetting, type KeptExit, type Part, type RuleBoard } from "./ruleSentence";
 
 const HEIGHT = 212;
 const WIDEST = 620;
@@ -20,6 +21,8 @@ const LINE_NAME: Record<Dragged, string> = { take_profit: "익절 선", stop_los
 const STEPS: Record<string, number> = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1, PageUp: 10, PageDown: -10 };
 
 const specOf = (call: ExitCall) => EXITS.find((item) => item.call === call)!;
+
+const reasonLabel = (reason: BacktestExitReason) => (reason === "signal" ? "조건" : reason === "rebalance" ? "리밸런싱" : specOf(reason).label);
 
 interface Box {
   left: number;
@@ -41,7 +44,7 @@ interface Props {
   reader: CodeReader;
   canAdd: (call: ExitCall) => boolean;
   onAdd: (call: ExitCall) => void;
-  onSet: (call: ExitCall, value: number, merge: boolean) => void;
+  onSet: (call: ExitCall, value: number, merge: boolean) => boolean;
 }
 
 const valueAt = (call: Dragged, scale: ExitScale, x: number, y: number) => (call === "time_stop" ? scale.barsAt(x) : call === "take_profit" ? scale.pctAt(y) : -scale.pctAt(y));
@@ -75,8 +78,7 @@ function ExitGrip({ call, setting, box, scale, live, onSet, onHold }: { call: Dr
     if (!held) return;
     const at = pointed(event);
     const next = snapped(valueAt(call, scale, at.x - held.offset, at.y - held.offset), setting);
-    if (next === held.value) return;
-    onSet(call, next, held.wrote);
+    if (next === held.value || !onSet(call, next, held.wrote)) return;
     held.value = next;
     held.wrote = true;
   };
@@ -132,10 +134,11 @@ export function ExitPicture({ exits, sells, kept, holdAt, absent, columns, stale
   const top = drawn("take_profit") ? takeY : scale.mid;
   const bottom = drawn("stop_loss") ? stopY : scale.mid;
 
-  const counted = (call: keyof NonNullable<typeof counts>) =>
+  const counted = (reason: BacktestExitReason, lead = "") =>
     counts && (
       <small className="bt-exit-count bt-num" data-stale={stale ? "" : undefined}>
-        {(counts[call] ?? 0).toLocaleString("ko-KR")}번
+        {lead}
+        {(counts[reason] ?? 0).toLocaleString("ko-KR")}번
       </small>
     );
   const adds = (call: ExitCall) => (
@@ -158,6 +161,19 @@ export function ExitPicture({ exits, sells, kept, holdAt, absent, columns, stale
   const ways = Object.keys(exits).length + sells.length + kept.length;
   const losses = dots.filter((dot) => dot.pct <= 0);
   const gains = dots.filter((dot) => dot.pct > 0);
+  const unread = kept.filter((line) => line.reason !== "signal");
+  const conditions: ({ row: ConditionRow } | { line: KeptExit })[] = [...sells.map((row) => ({ row })), ...kept.filter((line) => line.reason === "signal").map((line) => ({ line }))];
+  const placed = new Set<BacktestExitReason>([...Object.keys(exits) as ExitCall[], ...unread.map((line) => line.reason), ...(conditions.length > 0 ? ["signal" as const] : [])]);
+  const unplaced = (Object.keys(counts ?? {}) as BacktestExitReason[]).filter((reason) => !placed.has(reason));
+
+  const keptItem = (line: KeptExit, count: ReactNode) => (
+    <li key={line.line} data-line={line.line} data-kept="">
+      <b className="bt-rule-name">{line.head}</b>
+      <span className="bt-condition-text">{plainText(line.parts)}</span>
+      {count}
+    </li>
+  );
+  const conditionText = (row: ConditionRow) => (row.parts ? <span className="bt-condition-text">{row.parts.map((part, index) => render(part, `${index}`))}</span> : <CodeCondition row={row} reader={reader} />);
 
   return (
     <section className="bt-sell" aria-label="파는 조건">
@@ -205,13 +221,35 @@ export function ExitPicture({ exits, sells, kept, holdAt, absent, columns, stale
         </div>
       </div>
       <ul className="bt-sells" aria-label="그 밖의 파는 조건">
-        {sells.map((row, at) => (
-          <li key={row.key} data-line={row.at.line}>
+        {conditions.length > 1 ? (
+          <li className="bt-sell-any">
             <b className="bt-rule-name">조건</b>
-            {row.parts ? <span className="bt-condition-text">{row.parts.map((part, index) => render(part, `${index}`))}</span> : <CodeCondition row={row} reader={reader} />}
-            {at === sells.length - 1 && counted("signal")}
+            {counted("signal", "합쳐서 ")}
+            <ul>
+              {conditions.map((condition) =>
+                "row" in condition ? (
+                  <li key={condition.row.key} data-line={condition.row.at.line}>
+                    {conditionText(condition.row)}
+                  </li>
+                ) : (
+                  keptItem(condition.line, null)
+                ),
+              )}
+            </ul>
           </li>
-        ))}
+        ) : (
+          conditions.map((condition) =>
+            "row" in condition ? (
+              <li key={condition.row.key} data-line={condition.row.at.line}>
+                <b className="bt-rule-name">조건</b>
+                {conditionText(condition.row)}
+                {counted("signal")}
+              </li>
+            ) : (
+              keptItem(condition.line, counted("signal"))
+            ),
+          )
+        )}
         {trailing && (
           <li>
             <b className="bt-rule-name">트레일링 스톱</b>
@@ -219,10 +257,11 @@ export function ExitPicture({ exits, sells, kept, holdAt, absent, columns, stale
             {counted("trailing_stop")}
           </li>
         )}
-        {kept.map((line) => (
-          <li key={line.line} data-line={line.line} data-kept="">
-            <b className="bt-rule-name">{line.head}</b>
-            <span className="bt-condition-text">{plainText(line.parts)}</span>
+        {unread.map((line, at) => keptItem(line, unread.findIndex((other) => other.reason === line.reason) === at && counted(line.reason)))}
+        {unplaced.map((reason) => (
+          <li key={reason}>
+            <b className="bt-rule-name">{reasonLabel(reason)}</b>
+            {counted(reason)}
           </li>
         ))}
         {absent.includes("trailing_stop") && <li>{adds("trailing_stop")}</li>}
