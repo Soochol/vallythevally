@@ -92,9 +92,9 @@
 .dock-tab-group { --close-shown:0; }
 .dock-tab-group:hover, .dock-tab-group:focus-within { --close-shown:1; }
 @media (hover:none) { .dock-tab-group { --close-shown:1; } }
-.window-frame { --close-shown:0; }
-.window-frame:hover, .window-frame:has(:focus-visible), .window-frame:has(.window-head [aria-expanded=true]) { --close-shown:1; }
-@media (hover:none), (pointer:coarse) { .window-frame { --close-shown:1; } }
+:is(.window-head, .dock-tabs) { --close-shown:0; }
+:is(.window-head, .dock-tabs):is(:hover, :focus-visible, :has(:focus-visible), :has([aria-expanded=true])) { --close-shown:1; }
+@media (hover:none), (pointer:coarse) { :is(.window-head, .dock-tabs) { --close-shown:1; } }
 .window-frame-ctl { display:contents; }
 .window-frame-ctl > .window-action:not([aria-pressed=true]) { opacity:var(--close-shown); }
 @media (prefers-reduced-motion:no-preference) { .window-frame-ctl > .window-action { transition:opacity var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); } }
@@ -176,9 +176,6 @@ html.dock-dragging[data-dock-cursor="nesw-resize"], html.dock-dragging[data-dock
 .window-action[aria-pressed=true] { background:var(--accent-soft); color:var(--text); }
 .window-action.head-more[aria-expanded=true] { background:var(--hover); color:var(--text); }
 .window-action:disabled, .window-action:disabled *, .window-action[aria-disabled=true], .window-action[aria-disabled=true] * { color: var(--text-off); cursor:not-allowed; }
-@media (hover:hover) and (pointer:fine) {
-  .window-frame:not([data-active-window], :hover, :focus-within) .window-head:not(:has([aria-expanded=true])) :is(.window-actions .window-action:not(.window-frame-ctl > *), .window-actions .head-tools-sep, .head-lead-tools .sim-head-btn) { opacity:0; }
-}
 .head-lead-tools { display:inline-flex; flex:none; align-items:center; gap:var(--s1); }
 .head-lead-tools:empty { display:none; }
 .head-tools { display:flex; flex:none; align-items:center; gap:inherit; }

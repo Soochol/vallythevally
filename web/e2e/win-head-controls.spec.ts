@@ -27,7 +27,7 @@ test("첫 화면은 차트 왼쪽, 관심종목·조건검색 오른쪽 위·아
   await expect(page.locator("[data-canvas-stage] .btn-primary")).toHaveCount(0);
 });
 
-test("창 머리의 항상 위·크게 보기·닫기와 끈 연동 점은 포인터나 키보드 초점이 있을 때만 보이고 켠 항상 위는 늘 보인다", async ({ page }) => {
+test("창 머리의 항상 위·크게 보기·닫기와 끈 연동 점은 지표·설정은 머리에 포인터나 키보드 초점이 있을 때만 보이고 켠 항상 위는 늘 보인다", async ({ page }) => {
   await openChart(page);
   const head = windowHeaderById(page, "cell-0");
   const pin = head.getByRole("button", { name: "차트 항상 위", exact: true });
@@ -36,11 +36,15 @@ test("창 머리의 항상 위·크게 보기·닫기와 끈 연동 점은 포�
   const linkDot = head.locator(".link-dot");
   const settings = head.getByRole("button", { name: "지표·설정", exact: true });
   await restPointer(page);
-  for (const hidden of [pin, maximize, close, linkDot]) await expect(hidden).toHaveCSS("opacity", "0");
-  await expect(settings).toHaveCSS("opacity", "1");
+  const tools = head.locator(".head-tools");
+  for (const hidden of [pin, maximize, close, linkDot, tools]) await expect(hidden).toHaveCSS("opacity", "0");
 
   await canvasWindow(page, "cell-0").hover({ position: { x: 300, y: 200 } });
-  for (const shown of [pin, maximize, close, linkDot]) await expect(shown).toHaveCSS("opacity", "1");
+  for (const hidden of [pin, maximize, close, linkDot, tools]) await expect(hidden).toHaveCSS("opacity", "0");
+
+  await head.hover({ position: { x: 4, y: 36 } });
+  for (const shown of [pin, maximize, close, linkDot, tools]) await expect(shown).toHaveCSS("opacity", "1");
+  await expect(settings).toBeVisible();
 
   await restPointer(page);
   await expect(close).toHaveCSS("opacity", "0");
@@ -49,7 +53,6 @@ test("창 머리의 항상 위·크게 보기·닫기와 끈 연동 점은 포�
   for (const shown of [pin, maximize, close]) await expect(shown).toHaveCSS("opacity", "1");
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
 
-  await canvasWindow(page, "cell-0").hover({ position: { x: 300, y: 200 } });
   await pin.click();
   await expect(head.getByRole("button", { name: "차트 항상 위 해제", exact: true })).toHaveAttribute("aria-pressed", "true");
   await restPointer(page);

@@ -120,7 +120,7 @@ export function ThemesWindow({ id }: { id: WindowId }) {
         className="thm-bar"
         trailing={
           connected ? (
-            <WindowHeadOr windowId={id} slot="inline"><LiveStatus
+            <WindowHeadOr windowId={id} slot="info"><LiveStatus
               fetchedAt={fetchedAt}
               failure={query.isError ? "테마 목록을 받지 못했습니다" : null}
               loading={query.isFetching && query.data === undefined}

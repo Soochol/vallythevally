@@ -22,6 +22,9 @@ const SIDE_WINDOWS: readonly LayoutWindow[] = [
   { id: "similar", link: null, kind: "similar" },
   { id: "investors", link: null, kind: "investors" },
   { id: "news", link: null, kind: "news" },
+  { id: "index_intraday", link: null, kind: "index_intraday" },
+  { id: "tape_matrix", link: null, kind: "tape_matrix" },
+  { id: "ranking", link: null, kind: "ranking", ranking: { kind: "tradeAmount", market: "all", venue: "combined", excludes: { etfEtn: false, preferred: false }, excludeManaged: false } },
 ];
 
 function seed(scenario: Scenario, side: readonly LayoutWindow[], width: number) {
@@ -101,7 +104,7 @@ for (const id of ["trades", "order", "chart"]) {
 }
 
 for (const window of SIDE_WINDOWS) {
-  test(`좁은 ${window.kind} 창도 포인터를 올리면 항상 위·크게 보기·닫기가 겹치지 않고 머리 안에 보인다`, async ({ page, scenario }, info) => {
+  test(`좁은 ${window.kind} 창은 머리를 가리킬 때만 단추가 나타나고 이름과 값이 움직이지 않는다`, async ({ page, scenario }, info) => {
     seed(scenario, [window], 320);
     serveEmptyTrades(scenario);
     scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/program-trades`, { body: { symbol: CODE, date: "2026-11-09", points: [], truncated: false } });
@@ -112,17 +115,25 @@ for (const window of SIDE_WINDOWS) {
     const pin = head.getByRole("button", { name: /항상 위$/ });
     const controls = [pin, head.getByRole("button", { name: /크게 보기$/ }), head.getByRole("button", { name: /닫기$/ })];
     await page.mouse.move(300, 700);
-    await expect(pin).toBeHidden();
+    await expect(pin).toHaveCSS("opacity", "0");
+    const words = () => head.evaluate((element) => {
+      const left = element.getBoundingClientRect().left;
+      return [...element.querySelectorAll(".window-symbol, .window-title, .window-kind, .window-symbol-tags, .window-head-state, [data-head-slot=title] > *, [data-head-slot=info] > *")].map((word) => {
+        const box = word.getBoundingClientRect();
+        return [Math.round(box.left - left), Math.round(box.width)];
+      });
+    });
+    const resting = await words();
     await frame.hover({ position: { x: 150, y: 200 } });
-    if (window.kind === "order") {
-      await expect(pin).toBeHidden();
-      await head.hover();
-    }
+    await expect(pin).toHaveCSS("opacity", "0");
+    expect(await words()).toEqual(resting);
+    await head.hover({ position: { x: 4, y: 36 } });
     for (const control of controls) await expect(control).toHaveCSS("opacity", "1");
+    expect(await words()).toEqual(resting);
     await info.attach("head", { body: await head.screenshot({ path: info.outputPath("head.png") }), contentType: "image/png" });
     const layout = await head.evaluate((element) => {
       const bounds = element.getBoundingClientRect();
-      const shown = [...element.querySelectorAll("button")].filter((button) => button.checkVisibility()).map((button) => ({ name: button.getAttribute("aria-label") ?? button.textContent, box: button.getBoundingClientRect() })).filter(({ box }) => box.width > 0);
+      const shown = [...element.querySelectorAll(".window-actions button")].filter((button) => button.checkVisibility()).map((button) => ({ name: button.getAttribute("aria-label") ?? button.textContent, box: button.getBoundingClientRect() })).filter(({ box }) => box.width > 0);
       const overlaps = shown.flatMap((first, index) => shown.slice(index + 1).filter((second) => Math.min(first.box.right, second.box.right) - Math.max(first.box.left, second.box.left) > 1).map((second) => `${first.name} / ${second.name}`));
       return { outside: shown.filter(({ box }) => box.right > bounds.right + 1 || box.left < bounds.left - 1).map(({ name }) => name), overlaps };
     });

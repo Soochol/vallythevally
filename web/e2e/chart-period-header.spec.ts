@@ -35,10 +35,13 @@ const PAST_VIEW_TITLE_WIDTHS = { dock: [640, 652, 680, 720, 800, 827, 828], canv
 
 type Box = { x: number; y: number; width: number; height: number };
 
-const HEAD_ITEM_SELECTORS = [
+const HEAD_WORD_SELECTORS = [
   ":scope > .link-dot",
   ":scope > .window-head-slot[data-head-slot=title] > *",
   ":scope > .head-lead-tools > *",
+] as const;
+
+const HEAD_ACTION_SELECTORS = [
   ":scope > .window-actions > .head-tools > *",
   ":scope > .window-actions > .window-frame-ctl > *",
 ] as const;
@@ -365,7 +368,8 @@ for (const mode of ["dock", "canvas"] as const) {
       else await expect(chartPeriods(page)).not.toHaveAttribute("data-compact", "");
       if (width < 360) await expect(frame.getByTestId("chart-head-more")).toBeVisible();
       else await expect(frame.getByTestId("chart-head-more")).toHaveCount(0);
-      await expectHeaderGeometry(page, header, HEAD_ITEM_SELECTORS, headHeight, `${mode} 일반 ${width}px`);
+      await expectHeaderGeometry(page, header, HEAD_WORD_SELECTORS, headHeight, `${mode} 일반 ${width}px 이름과 값`);
+      await expectHeaderGeometry(page, header, HEAD_ACTION_SELECTORS, headHeight, `${mode} 일반 ${width}px 단추`);
     }
 
     await resize(880);
@@ -378,7 +382,7 @@ for (const mode of ["dock", "canvas"] as const) {
       else await expect(chartPeriods(page)).not.toHaveAttribute("data-compact", "");
       if (width < 360) await expect(frame.getByTestId("chart-head-more")).toBeVisible();
       else await expect(frame.getByTestId("chart-head-more")).toHaveCount(0);
-      await expectHeaderGeometry(page, header, HEAD_ITEM_SELECTORS, headHeight, `${mode} 과거보기 ${width}px`);
+      await expectHeaderGeometry(page, header, [...HEAD_WORD_SELECTORS, ...HEAD_ACTION_SELECTORS], headHeight, `${mode} 과거보기 ${width}px`);
     }
   });
 }

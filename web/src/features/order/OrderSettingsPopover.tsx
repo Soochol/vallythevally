@@ -7,6 +7,8 @@ import { Popover } from "../../ui/Popover";
 import { PopGroup, PopSwitchRow, PopToggle, PopToggles, PopoverFrame } from "../overlay/PopoverFrame";
 import { TradeHighlightField, TradeSoundNotice, TradeSoundPreviewButton, TradeSoundToggle } from "../trades/TradeHighlightField";
 import { Segmented } from "../market-window/parts";
+import { AccountOptions } from "./AccountPicker";
+import { canPick, type OrderAccountChoice } from "./orderAccount";
 import { LadderSettingsGroup } from "./LadderSettingsGroup";
 import { AMOUNT_PRESET_COUNT, KEEP_LAST_ENTRY_LABEL, ORDER_ROUTES, ORDER_SOUND_LABEL, type OrderSettings, routeLabel, withAmountPreset } from "../../layout/windows/orderSettings";
 import { primeOrderSound } from "../../stores/orderSound";
@@ -22,6 +24,7 @@ interface Props {
   readonly routes: readonly Venue[];
   readonly mock: boolean;
   readonly nxtNotTraded: boolean;
+  readonly account?: { readonly choice: OrderAccountChoice; readonly onPick: (accountRef: string) => void };
   readonly onChange: (settings: OrderSettings) => void;
 }
 
@@ -57,7 +60,7 @@ function PresetInput({ settings, index, label, onChange }: PresetInputProps) {
   );
 }
 
-export function OrderSettingsPopover({ settings, venue, routes, mock, nxtNotTraded, onChange }: Props) {
+export function OrderSettingsPopover({ settings, venue, routes, mock, nxtNotTraded, account, onChange }: Props) {
   const [open, setOpen] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
   const haptics = useSyncExternalStore(subscribeHaptics, isHapticsEnabled);
@@ -71,6 +74,11 @@ export function OrderSettingsPopover({ settings, venue, routes, mock, nxtNotTrad
       {open && (
         <Popover solid settings anchor={opener} releasesClick={(target) => opener.current?.contains(target) === true} onClose={() => setOpen(false)} role="dialog" aria-label="호가주문 설정" data-testid="order-settings">
           <PopoverFrame head={{ title: "호가주문 설정" }}>
+            {account !== undefined && canPick(account.choice.accounts) && (
+              <PopGroup label="주문 계좌">
+                <AccountOptions choice={account.choice} onPicked={(accountRef) => { if (accountRef !== null) account.onPick(accountRef); }} />
+              </PopGroup>
+            )}
             <PopGroup label="주문 경로">
               <Segmented label="주문 경로" className="pop-seg-full" options={ORDER_ROUTES.filter((route) => routes.includes(route.value))} value={venue} disabled={mock ? MOCK_DISABLED_ROUTES : undefined} onChange={(next) => onChange({ ...settings, venue: next })} />
               {mock && <p className="od-route-note" data-testid="order-route-note">{MOCK_KRX_ONLY_TEXT}</p>}

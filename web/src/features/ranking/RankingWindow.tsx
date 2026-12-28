@@ -90,7 +90,7 @@ function RankingBody({ id, ranking }: { id: WindowId; ranking: Ranking }) {
       <RankingHead
         ranking={ranking}
         onChange={change}
-        status={<WindowHeadOr windowId={id} slot="inline">
+        status={<WindowHeadOr windowId={id} slot="info">
           {mark !== null && <span className="rk-mark" data-testid="ranking-source-mark" title={`이 순위는 ${neutralBrokerName(mark)}에서 받았습니다`}>{neutralBrokerName(mark)}</span>}
           <LiveStatus
             fetchedAt={page?.fetchedAt ?? null}
