@@ -798,6 +798,26 @@ test("접히지 않은 게시글 신고도 해제하면 검토한 신고로 가�
   await expect(main.getByRole("button", { name: "신고 해제" })).toHaveCount(0);
 });
 
+test("지운 글의 신고는 숨기기와 운영 추천 없이 신고 해제만 할 수 있다", async ({ page, scenario }) => {
+  await setupOpsCommunity(page, scenario, {
+    reports: [report(scenario.now, { id: "rep-gone", targetKind: "post", targetPreview: null, targetAuthorName: null, targetAuthorAccount: null })],
+  });
+  await page.goto("/ops");
+  const main = opsMain(page);
+  await tab(page, "신고·제재").click();
+  await expect(main.getByRole("heading", { name: "알 수 없음의 게시글" })).toBeVisible();
+  await expect(main.getByRole("textbox", { name: "숨김 사유" })).toHaveCount(0);
+  await expect(main.getByRole("button", { name: "숨기기" })).toHaveCount(0);
+  await expect(main.getByRole("button", { name: "운영 추천", exact: true })).toHaveCount(0);
+
+  await main.getByRole("button", { name: "신고 해제" }).click();
+
+  await expect(toasts(page)).toContainText("신고를 해제했습니다");
+  await expect(tab(page, "신고·제재")).toHaveText("신고·제재");
+  await expect(main.getByRole("button", { name: "신고 해제" })).toHaveCount(0);
+  expect(sent(scenario, "/v1/ops/community/posts/target-rep-gone/resolve-reports").method()).toBe("POST");
+});
+
 for (const [targetKind, label, collection] of [["comment", "댓글", "comments"], ["chat", "채팅", "chat"]] as const) {
   test(`${label} 신고도 해제하면 검토한 신고로 가고 탭 수가 준다`, async ({ page, scenario }) => {
     await setupOpsCommunity(page, scenario, {

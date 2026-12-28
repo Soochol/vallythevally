@@ -18,6 +18,12 @@ const UNKNOWN_MUTED_DISPLAY_NAME: &str = "알 수 없는 사용자";
 const REPORT_SPIKE_WINDOW_MS: i64 = 3_600_000;
 const REPORT_SPIKE_MIN_POSTS: i64 = 3;
 
+#[derive(PartialEq, Eq)]
+enum ReportTarget {
+    Reviewed,
+    Unknown,
+}
+
 pub(crate) struct CreatedReport {
     pub(crate) id: String,
     pub(crate) report_count: i64,
@@ -633,33 +639,25 @@ pub(crate) async fn resolve_post_reports(
     store
         .synced(move |connection| {
             Box::pin(async move {
-                let updated = sqlx::query("UPDATE community_posts SET auto_folded = $2, report_reviewed_at_ms = $3, updated_at_ms = $3 WHERE id = $1")
+                let post_exists = sqlx::query("UPDATE community_posts SET auto_folded = $2, report_reviewed_at_ms = $3, updated_at_ms = $3 WHERE id = $1")
                     .bind(&post_id)
                     .bind(i64::from(keep_folded))
                     .bind(now_ms)
                     .execute(&mut *connection)
                     .await?
-                    .rows_affected();
-                if updated == 0 {
+                    .rows_affected()
+                    > 0;
+                if review_reports_of_in(connection, operator, ReportTargetKind::Post, &post_id, post_exists, now_ms).await? == ReportTarget::Unknown {
                     return Ok(Verdict::Rollback(Err(CommunityWriteError::NotFound)));
                 }
-                mark_open_reports_reviewed_in(connection, operator, ReportTargetKind::Post, &post_id, now_ms).await?;
-                Ok(Verdict::Commit(Ok(keep_folded)))
+                Ok(Verdict::Commit(Ok(post_exists && keep_folded)))
             })
         })
         .await?
 }
 
 pub(crate) async fn resolve_comment_reports(store: &Store, operator: AccountId, comment_id: String, now_ms: i64) -> Result<(), CommunityWriteError> {
-    resolve_reports_of(
-        store,
-        operator,
-        ReportTargetKind::Comment,
-        "SELECT EXISTS(SELECT 1 FROM community_comments WHERE id = $1) OR EXISTS(SELECT 1 FROM community_reports WHERE target_kind = 'comment' AND target_id = $1)",
-        comment_id,
-        now_ms,
-    )
-    .await
+    resolve_reports_of(store, operator, ReportTargetKind::Comment, "SELECT EXISTS(SELECT 1 FROM community_comments WHERE id = $1)", comment_id, now_ms).await
 }
 
 pub(crate) async fn resolve_chat_reports(store: &Store, operator: AccountId, chat_id: String, now_ms: i64) -> Result<(), CommunityWriteError> {
@@ -667,7 +665,7 @@ pub(crate) async fn resolve_chat_reports(store: &Store, operator: AccountId, cha
         store,
         operator,
         ReportTargetKind::Chat,
-        "SELECT EXISTS(SELECT 1 FROM community_chat_messages WHERE id = CAST($1 AS INTEGER) AND CAST(id AS TEXT) = $1 AND deleted_at_ms IS NULL) OR EXISTS(SELECT 1 FROM community_reports WHERE target_kind = 'chat' AND target_id = $1)",
+        "SELECT EXISTS(SELECT 1 FROM community_chat_messages WHERE id = CAST($1 AS INTEGER) AND CAST(id AS TEXT) = $1 AND deleted_at_ms IS NULL)",
         chat_id,
         now_ms,
     )
@@ -678,22 +676,42 @@ async fn resolve_reports_of(
     store: &Store,
     operator: AccountId,
     target_kind: ReportTargetKind,
-    target_or_report_exists_sql: &'static str,
+    target_exists_sql: &'static str,
     target_id: String,
     now_ms: i64,
 ) -> Result<(), CommunityWriteError> {
     store
         .synced(move |connection| {
             Box::pin(async move {
-                let known: bool = sqlx::query_scalar(target_or_report_exists_sql).bind(&target_id).fetch_one(&mut *connection).await?;
-                if !known {
+                let target_exists: bool = sqlx::query_scalar(target_exists_sql).bind(&target_id).fetch_one(&mut *connection).await?;
+                if review_reports_of_in(connection, operator, target_kind, &target_id, target_exists, now_ms).await? == ReportTarget::Unknown {
                     return Ok(Verdict::Rollback(Err(CommunityWriteError::NotFound)));
                 }
-                mark_open_reports_reviewed_in(connection, operator, target_kind, &target_id, now_ms).await?;
                 Ok(Verdict::Commit(Ok(())))
             })
         })
         .await?
+}
+
+async fn review_reports_of_in(
+    connection: &mut SqliteConnection,
+    operator: AccountId,
+    target_kind: ReportTargetKind,
+    target_id: &str,
+    target_exists: bool,
+    now_ms: i64,
+) -> Result<ReportTarget, sqlx::Error> {
+    let known = target_exists
+        || sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM community_reports WHERE target_kind = $1 AND target_id = $2)")
+            .bind(target_kind.as_str())
+            .bind(target_id)
+            .fetch_one(&mut *connection)
+            .await?;
+    if !known {
+        return Ok(ReportTarget::Unknown);
+    }
+    mark_open_reports_reviewed_in(connection, operator, target_kind, target_id, now_ms).await?;
+    Ok(ReportTarget::Reviewed)
 }
 
 pub(crate) async fn list_sanctions(store: &Store, now_ms: i64) -> Result<Vec<SanctionView>, sqlx::Error> {

@@ -17,7 +17,7 @@ import { SymbolChip } from "../community/SymbolChip";
 import { ErrorState, Skeleton } from "../overlay/State";
 import { Badge } from "../ui/Badge";
 import { Segmented } from "../ui/Segmented";
-import { isReviewed, sanctionEndedLabel, sanctionUntil } from "./communityModel";
+import { isDeletedPost, isReviewed, sanctionEndedLabel, sanctionUntil } from "./communityModel";
 import { OPS_REPORTS_KEY, useOpsReports } from "./communityQueries";
 import { SanctionForm } from "./SanctionForm";
 import { SplitRow, SplitView } from "./SplitView";
@@ -207,6 +207,8 @@ export function ModerationTab() {
     </button>
   );
 
+  const canModeratePost = report !== null && report.targetKind === "post" && !isDeletedPost(report);
+
   const reportDetail =
     report === null ? (
       <p className="ops-none">고른 신고가 없습니다</p>
@@ -231,8 +233,8 @@ export function ModerationTab() {
           </div>
         </div>
         <p className="ops-body">{report.targetPreview ?? "(내용 없음)"}</p>
-        {report.targetKind !== "post" && resolveButton && <div className="ops-actions">{resolveButton}</div>}
-        {report.targetKind === "post" && (
+        {!canModeratePost && resolveButton && <div className="ops-actions">{resolveButton}</div>}
+        {canModeratePost && (
           <div className="ops-actions">
             <input
               type="text"

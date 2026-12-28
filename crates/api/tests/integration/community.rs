@@ -528,6 +528,56 @@ async fn operator_reviews_every_open_comment_and_chat_report_even_after_the_targ
 }
 
 #[tokio::test]
+async fn operator_reviews_every_open_report_of_a_deleted_post() {
+    let mut a = arena().await;
+    assert_eq!(set_nickname(&mut a.alice, "신고대상").await.status(), 200);
+    let by_author = write_post(&mut a.alice, "작성자가 지울 글").await;
+    let by_operator = write_post(&mut a.alice, "운영자가 지울 글").await;
+    let untouched = write_post(&mut a.alice, "남을 신고의 글").await;
+    let unreported = write_post(&mut a.alice, "신고 없이 지울 글").await;
+    for id in [&by_author, &by_operator] {
+        report_target(&mut a.bob, "post", id).await;
+        report_target(&mut a.carol, "post", id).await;
+    }
+    report_target(&mut a.bob, "post", &untouched).await;
+    for id in [&by_author, &untouched, &unreported] {
+        assert_eq!(a.alice.send(Method::DELETE, &format!("/v1/community/posts/{id}"), "{}").await.status(), 204);
+    }
+    assert_eq!(a.operator.send(Method::DELETE, &format!("/v1/community/posts/{by_operator}"), "{}").await.status(), 204);
+
+    let url = format!("{}/v1/ops/community/reports", a.base);
+    let listed: Value = a.operator.get(&url).await.json().await.unwrap();
+    for report in listed["reports"].as_array().unwrap() {
+        assert_eq!(report["targetPreview"], Value::Null);
+    }
+
+    let operator_key = a.operator_account.to_base64url();
+    for id in [&by_author, &by_operator] {
+        let path = format!("/v1/ops/community/posts/{id}/resolve-reports");
+        assert_eq!(a.bob.post(&path, "{}").await.status(), 403);
+        assert_eq!(review_states(&mut a.operator, id).await, vec![("open".to_owned(), None, None); 2]);
+
+        let reviewed_at_ms = a.harness.clock.now_ms();
+        let resolved = a.operator.post(&path, &json!({ "keepFolded": true }).to_string()).await;
+        assert_eq!(resolved.status(), 200);
+        assert_eq!(resolved.json::<Value>().await.unwrap()["folded"], false);
+        let reviewed = vec![("reviewed".to_owned(), Some(operator_key.clone()), Some(reviewed_at_ms)); 2];
+        assert_eq!(review_states(&mut a.operator, id).await, reviewed);
+
+        a.harness.clock.advance_ms(1_000);
+        assert_eq!(a.operator.post(&path, "{}").await.status(), 200);
+        assert_eq!(review_states(&mut a.operator, id).await, reviewed);
+    }
+    assert_eq!(review_states(&mut a.operator, &untouched).await, vec![("open".to_owned(), None, None)]);
+
+    for id in [unreported.as_str(), "pst_missing"] {
+        let missing = a.operator.post(&format!("/v1/ops/community/posts/{id}/resolve-reports"), "{}").await;
+        assert_eq!(missing.status(), 404);
+        assert_eq!(missing.json::<Value>().await.unwrap()["code"], "not_found");
+    }
+}
+
+#[tokio::test]
 async fn hiding_a_reported_post_or_comment_reviews_its_reports_and_unhiding_keeps_them_reviewed() {
     let mut a = arena().await;
     assert_eq!(set_nickname(&mut a.alice, "신고대상").await.status(), 200);
