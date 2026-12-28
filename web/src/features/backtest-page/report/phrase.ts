@@ -54,6 +54,8 @@ export function expand(expr: Expr, scope: Scope, definitions: ReadonlyMap<string
       return { ...expr, left: go(expr.left), right: go(expr.right) };
     case "not":
       return { ...expr, operand: go(expr.operand) };
+    case "opaque":
+      return expr;
   }
 }
 

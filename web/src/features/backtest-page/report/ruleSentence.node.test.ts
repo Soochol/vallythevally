@@ -202,7 +202,7 @@ test("모르는 조건이 든 규칙은 그 규칙만 읽은 대로 요약을 �
 test("for·if가 있으면 값을 짐작하지 않고 모두 요약으로 둔다", () => {
   const result = read("x = close\nfor i in range(3):\n    x = x + 1\nbuy(when=close > x)\n");
   expect(result.sentences.map(textOf)[0]).toMatch(/^매수: /);
-  expect(result.absent).toEqual([]);
+  expect(result.absent).toEqual(["stop_loss", "take_profit", "trailing_stop", "time_stop"]);
 });
 
 test("not과 or는 뜻을 뒤집거나 잇고, and와 섞인 or는 요약으로 둔다", () => {
