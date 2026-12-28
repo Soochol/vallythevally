@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import type { OrderFunding } from "../../api/generated/contract/OrderFunding";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { TradingBalance } from "../../api/generated/TradingBalance";
@@ -9,6 +9,7 @@ import type { WatchQuote } from "../../stores/quoteBook";
 import { useWatchQuotes } from "../../stores/watchQuote";
 import { PopoverFrame } from "../overlay/PopoverFrame";
 import { ColHead, SortHead } from "../ui/ColHead";
+import { useSymbolRowMenu } from "../watch/SymbolRowMenu";
 import { HoldingRow } from "./HoldingRow";
 import {
   counterpartQuantities,
@@ -42,6 +43,8 @@ const EMPTY_WATCH: WatchQuote = { quote: undefined, limited: false, stale: false
 
 export function HoldingsPanel({ balance, funding, symbolCode, activeHolding, compact, goTo }: Props) {
   const activeHoldings = holdingsForFunding(balance, funding);
+  const list = useRef<HTMLUListElement>(null);
+  const { rowMenuOf, rowMenu } = useSymbolRowMenu(list);
   const codes = useMemo(() => activeHoldings.map((holding) => holding.code), [activeHoldings]);
   const watches = useWatchQuotes(codes);
   const counterparts = useMemo(() => counterpartQuantities(balance, funding), [balance, funding]);
@@ -119,7 +122,7 @@ export function HoldingsPanel({ balance, funding, symbolCode, activeHolding, com
             <span className="od-h-head-cost" data-align="end">매입 · 평가</span>
             <SortHead cell="span" align="end" direction={order.sort === "profit" ? "descending" : null} onSort={() => handleSort("profit")}>평가손익</SortHead>
           </ColHead>
-          <ul className="od-rows" data-kind="holdings" data-testid="account-holdings">
+          <ul ref={list} className="od-rows" data-kind="holdings" data-testid="account-holdings">
             {orderedRows.map((row) => (
               <HoldingRow
                 key={row.holding.code}
@@ -128,9 +131,11 @@ export function HoldingsPanel({ balance, funding, symbolCode, activeHolding, com
                 compact={compact}
                 current={row.holding.code === symbolCode}
                 goTo={goTo}
+                rowMenuOf={rowMenuOf}
               />
             ))}
           </ul>
+          {rowMenu}
         </>
       ) : (
         <p className="od-list-empty">보유종목이 없습니다</p>

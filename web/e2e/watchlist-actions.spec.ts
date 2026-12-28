@@ -206,6 +206,7 @@ test("우클릭의 맨 위로·복사와 키보드 비교·이동·끌기를 지
   await expect(row(page, "086520")).toContainText("에코프로");
   await row(page, "086520").locator("[data-main]").click({ button: "right" });
   const rowMenu = page.getByRole("menu", { name: /행 동작$/ });
+  await expect(rowMenu.locator(".pop-frame-title")).toContainText("에코프로");
   await expect(rowMenu.getByRole("menuitem")).toHaveText([/^종목 추가/, /^메모 추가/, /^맨 위로/, /^목록으로 옮기기/, /^목록에 복사/, /^코드 복사/, /^빼기/]);
   await expect(rowMenu.getByRole("menuitem", { name: /^(이 칸에 열기|비교에 추가)/ })).toHaveCount(0);
   await page.keyboard.press("Escape");

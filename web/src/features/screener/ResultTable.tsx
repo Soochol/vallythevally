@@ -24,7 +24,7 @@ import { addRowToCompare } from "../list/symbolRowMenu";
 import { TableHead } from "../ui/ColHead";
 import { visibleRowRange } from "../order/priceRange";
 import { MATCHED_LABEL, matchedColumnPx, matchedConditionTotal, MatchedConditions } from "./MatchedConditions";
-import { ResultRowMenu, type ResultMenuState } from "./ResultRowMenu";
+import { SymbolRowMenu, type SymbolMenuPlace } from "../watch/SymbolRowMenu";
 import { activeScreenerColumns, isPairRowColumn, matchedColumnSpan, screenerColumnWidth, useShownColumnPrefs } from "./ScreenerColumnPicker";
 import {
   LIST_COLUMN_GAP,
@@ -254,7 +254,7 @@ export const ResultTable = memo(function ResultTable({
   const density = useDensity();
   const desktopRowHeight = listRowHeightPx(density) + PAIR_ROW_EXTRA_PX;
   const { winPadXPx: edgePx, rowFontPx } = densitySpec(density);
-  const [menu, setMenu] = useState<ResultMenuState | null>(null);
+  const [menu, setMenu] = useState<(SymbolMenuPlace & { readonly code: SymbolCode }) | null>(null);
   const { extraColumns, hiddenAutoColumns, showBars } = useShownColumnPrefs();
   const [viewport, setViewport] = useState(() => ({
     top: 0,
@@ -564,7 +564,7 @@ export const ResultTable = memo(function ResultTable({
       {bottomSpacerHeight > 0 && <tr aria-hidden="true" style={{ height: bottomSpacerHeight }}><td colSpan={cellCount} className="p-0" /></tr>}
     </tbody>
   </table>
-  {menu && menuRow && <ResultRowMenu row={menuRow} menu={menu} root={table} focusTarget={menuFocusRef}
+  {menu && menuRow && <SymbolRowMenu symbol={{ code: menuRow.symbol, name: menuRow.name }} place={menu} root={table} focusTarget={menuFocusRef}
     onClose={() => setMenu((current) => current === menu ? null : current)} />}
   </>;
 });

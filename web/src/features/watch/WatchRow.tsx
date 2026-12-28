@@ -13,6 +13,7 @@ import { emptyDragImage, SYMBOL_DRAG_MIME, useSymbolDragStore } from "../../stor
 import { currentActionKeys, useActionKeys } from "../../stores/ui";
 import { useWatchlistStore } from "../../stores/watchlist";
 import { ArrowIcon, CloseIcon, PlusIcon } from "../../ui/icons";
+import { symbolMenuHead } from "../list/symbolMenuHead";
 import { addRowToCompare, symbolRowMenuItems } from "../list/symbolRowMenu";
 import { LIST_PAIR_ROW_HEIGHT, PairCell, SymbolName, listRowFill } from "../list/listRow";
 import { SymbolMark } from "../list/SymbolMark";
@@ -234,7 +235,7 @@ export function WatchRowMenu({ list, menu, root, focusTarget, onMoveRow, onRemov
       focusTarget={focusTarget}
       style={{ left: menu.x, top: menu.y }}
       className="overflow-auto"
-      contextHead={null}
+      contextHead={symbolMenuHead(row.code, name)}
       onMark={(mark) => onMark(mark as WatchMenuMark | null)}
       items={[
         common.heading,
@@ -243,7 +244,7 @@ export function WatchRowMenu({ list, menu, root, focusTarget, onMoveRow, onRemov
         { kind: "separator" },
         { kind: "action", label: "맨 위로", glyph: "toTop", mark: "top", icon: <ArrowIcon dir="up" />, hint: shortcutOf(keys, "watchMoveTop"), disabled: onTop, onSelect: () => onMoveRow(list.id, row, "top") },
         ...watchRowTransferSubmenuItems({ fromListId: list.id, row, name }),
-        { ...common.copyCode, label: "코드 복사", hint: row.code },
+        common.copyCode,
         { kind: "separator" },
         ...(multiMembership ? [{ kind: "action", label: "여기서만 빼기", glyph: "close", mark: "removeHere", icon: <CloseIcon />, hint: removeKey, onSelect: () => remove() } satisfies MenuItem] : []),
         { kind: "action", label: "빼기", glyph: "close", mark: "remove", icon: <CloseIcon />, hint: multiMembership ? "모든 자리" : removeKey, danger: true, onSelect: () => remove(true) },

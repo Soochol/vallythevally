@@ -1438,6 +1438,22 @@ test("보유종목 이름을 누르면 같은 연동 그룹의 차트와 따르�
   await expect(page.getByRole("status").filter({ hasText: "SK하이닉스" })).toHaveCount(0);
 });
 
+test("보유종목을 우클릭하면 종목 이름이 있는 메뉴가 열리고, Esc는 메뉴만 닫는다", async ({ page, scenario }) => {
+  ordersOn(scenario);
+  tradingApi(scenario).holdings = [HOLDING, OTHER_HOLDING];
+  await openOrderWindow(page, scenario);
+  await page.getByTestId("account-tab-holdings").click();
+  await page.getByTestId("account-holding").filter({ hasText: "SK하이닉스" }).click({ button: "right" });
+  const menu = page.getByRole("menu", { name: "SK하이닉스 행 동작" });
+  await expect(menu.locator(".pop-frame-title")).toContainText("SK하이닉스");
+  await expect(menu.getByRole("menuitem")).toHaveText([/^관심종목에 넣기/, /^코드 복사/]);
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(page.getByTestId("account-panel")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("account-panel")).toHaveCount(0);
+});
+
 test("내 체결과 미체결의 종목명도 같은 방식으로 이동한다", async ({ page, scenario }) => {
   ordersOn(scenario);
   const api = tradingApi(scenario, [{ ...openOrder("0000002", "sell", 71_000, 7), code: OTHER, name: "SK하이닉스" }]);
