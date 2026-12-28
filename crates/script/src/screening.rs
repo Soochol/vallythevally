@@ -513,6 +513,18 @@ impl Judge {
         self.needed
     }
 
+    pub fn bars_to_require(&self) -> Option<u64> {
+        let graph = &self.indicator.graph;
+        let false_without_values = |id: ExprId| match graph.node(id) {
+            Node::Number(_) | Node::Bool(_) | Node::Series(_) | Node::Param(_) | Node::Neg(_) | Node::Arith(..) | Node::Compare(..) | Node::And(..) | Node::Call(Builtin::BarsSince, _) => true,
+            Node::Call(Builtin::Defined, _) => false,
+            Node::Call(_, args) => args.iter().all(|&arg| !graph.ty(arg).is_boolean()),
+            _ => false,
+        };
+        let implied = self.needed <= 1 || self.judged_on_market_days() || reachable(graph, [self.root]).into_iter().all(false_without_values);
+        (!implied).then_some(self.needed)
+    }
+
     pub fn reads_collected(&self) -> bool {
         reachable(&self.indicator.graph, [self.root]).into_iter().any(|id| matches!(self.indicator.graph.node(id), Node::Series(field) if field.is_collected()))
     }

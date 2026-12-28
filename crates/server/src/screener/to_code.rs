@@ -489,7 +489,11 @@ fn written_lines(condition: &Condition, name: &str, sources: &IndicatorSources) 
         let spec = custom::spec(ScreenPeriod::Day, recent, indicator_id, output, test, params)?;
         let inlined = script::inline::inline(source_of(sources, indicator_id)?, &spec.rule, &spec.params, &format!("{name}_")).map_err(custom_failure)?;
         let mut lines: Vec<String> = inlined.statements.lines().map(str::to_owned).collect();
-        lines.push(format!("{name} = {}", recently(inlined.condition, recent)));
+        let judged = recently(inlined.condition, recent);
+        lines.push(match inlined.bars_to_require {
+            Some(bars) => format!("{name} = defined(shift(close, {})) and {judged}", bars - 1),
+            None => format!("{name} = {judged}"),
+        });
         return Ok(lines);
     }
     writable(condition)?;
@@ -1185,11 +1189,44 @@ pub(in crate::screener) mod tests {
     }
 
     #[test]
+    fn indicators_that_can_hold_without_values_skip_the_stocks_the_screener_calls_too_short() {
+        let days = open_days(KstDate::new(2025, 1, 2).unwrap(), 300);
+        let history_bars: Vec<usize> = (1..70).chain([days.len(); 12]).collect();
+        let (_dir, store) = crate::backtest_run::tests::market_of(&history_bars, &days);
+        let edition = Edition::load(&store).unwrap();
+        let mut differing = Vec::new();
+        for expr in [
+            "not (close > sma(close, 50))",
+            "close > open or close > sma(close, 50)",
+            "not defined(sma(close, 50)) or close > open",
+            "count(close > sma(close, 50), 5) < 3",
+            "(close if close > sma(close, 50) else open) > 0",
+            "max(close, sma(close, 50)) > 0",
+            "abs(close - sma(close, 50)) >= 0 and close > open",
+            "bars_since(close > sma(close, 50)) >= 0",
+            "bars_since(close < sma(close, 50)) < 30",
+            "sma(rsi(close, 14), 20) > 45",
+            "cum(1 if close > sma(close, 50) else 0) < 3",
+            "highest(close, 50) > close",
+            "cross_up(close, sma(close, 50)) or close < open",
+        ] {
+            let sources = IndicatorSources::Account(BTreeMap::from([("x".to_owned(), format!("up = {expr}\n"))]));
+            for recent in [1, 30] {
+                let (only_screener, only_code, code) = differences(&edition, &store, &screen(vec![holds("x", recent, "variable", "up")]), &sources);
+                if !only_screener.is_empty() || !only_code.is_empty() {
+                    differing.push(format!("{expr} 최근 {recent}봉: 조건검색만 {} / 코드만 {}\n{code}", only_screener.len(), only_code.len()));
+                }
+            }
+        }
+        assert!(differing.is_empty(), "{}", differing.join("\n"));
+    }
+
+    #[test]
     fn only_the_lines_and_settings_the_judgement_reads_stay_in_the_code() {
         let screen = screen(vec![mine("trend", 1, "variable", "up", json!({"kind": "holds"}), json!({"n": 30.0})), mine("branch", 2, "variable", "score", against("above", 1.0), json!({}))]);
         let converted = convert(&screen, &owned_indicators());
         let code = code_of(&converted);
-        assert_eq!(code, "strategy(\"대조\", period=\"1D\")\n\nc1_n = param(30, 2, 60, label=\"n\")\nc1_avg = sma(close, c1_n)\nc1_up = close > c1_avg\nc1 = c1_up\nc2_score = 0\nif close > open:\n    c2_score = 1\nelse:\n    c2_score = -1\nif volume > shift(volume, 1):\n    c2_score += 1\nc2 = bars_since(c2_score > 1) < 2\n\nbuy(when=c1 and c2)\ntime_stop(20)\n");
+        assert_eq!(code, "strategy(\"대조\", period=\"1D\")\n\nc1_n = param(30, 2, 60, label=\"n\")\nc1_avg = sma(close, c1_n)\nc1_up = close > c1_avg\nc1 = c1_up\nc2_score = 0\nif close > open:\n    c2_score = 1\nelse:\n    c2_score = -1\nif volume > shift(volume, 1):\n    c2_score += 1\nc2 = defined(shift(close, 1)) and bars_since(c2_score > 1) < 2\n\nbuy(when=c1 and c2)\ntime_stop(20)\n");
     }
 
     #[test]

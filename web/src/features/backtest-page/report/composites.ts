@@ -20,6 +20,7 @@ export type Composite =
   | { kind: "cloud"; above: boolean; settings: number[] }
   | { kind: "ichimokuCross"; up: boolean; settings: number[] }
   | { kind: "macdZero"; up: boolean; line: Expr }
+  | { kind: "history"; bars: number }
   | { kind: "flow"; series: string; days: Expr; min: Expr | null; max: Expr | null };
 
 export interface Recognized {
@@ -313,6 +314,12 @@ function flow(parts: Expr[]): Recognized | null {
   return limit && found({ kind: "flow", series, days, ...limit }, [[days, ...totals.flatMap((total) => total!.counts)]]);
 }
 
+function history(expr: Expr): Recognized | null {
+  const shifted = definedOf(expr);
+  const bars = numberOf((shifted && closeBefore(shifted)) ?? undefined);
+  return bars === null ? null : found({ kind: "history", bars: bars + 1 });
+}
+
 const JOINED = [flow, change, between, surge, volumeRatio, aligned, stochasticRange, cloud, ichimokuCross, macdZero];
 
 const conjuncts = (expr: Expr): Expr[] => (expr.kind === "logic" && expr.op === "and" ? [...conjuncts(expr.left), ...conjuncts(expr.right)] : [expr]);
@@ -326,6 +333,7 @@ export function compositeOf(expr: Expr): Recognized | null {
     }
     return null;
   }
+  if (expr.kind === "call") return history(expr);
   if (expr.kind !== "compare") return null;
   if (expr.op === "==") return newExtreme(expr);
   if (expr.op === ">=") return viCount(expr) ?? change([expr]) ?? pricePercent(expr);

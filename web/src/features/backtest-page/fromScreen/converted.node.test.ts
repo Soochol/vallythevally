@@ -179,7 +179,7 @@ const EXPECTED: Record<string, (string | string[])[]> = {
   "내 지표 변수끼리": ["<3일선>이 [9일선]보다 높음"],
   "내 지표 돌파": ["{ } bars_since(cross_up(c1_gap, 0)) < 10"],
   "내 지표 def": ["{ } c1_폭(5) * 2 > c1_폭(20)"],
-  "내 지표 if": ["{ } close > c1_base"],
+  "내 지표 if": ["봉이 10개 이상 있음", "{ } close > c1_base"],
   "내 지표 for": ["{ } close > c1_total / 3"],
   "내 지표 for bar": ["{ } bars_since(c1_run > 1) < 3"],
   "내 지표 바꾼 param": ["[30일선] 위"],

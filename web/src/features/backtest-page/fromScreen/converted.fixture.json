@@ -597,7 +597,7 @@
   },
   {
     "name": "내 지표 if",
-    "source": "strategy(\"대조\", period=\"1D\")\n\nc1_mode = param(1, 0, 1, label=\"mode\")\nif c1_mode > 0:\n    c1_base = sma(close, 10)\nelse:\n    c1_base = ema(close, 10)\nc1_up = close > c1_base\nc1 = c1_up\n\nbuy(when=c1)\ntime_stop(20)\n"
+    "source": "strategy(\"대조\", period=\"1D\")\n\nc1_mode = param(1, 0, 1, label=\"mode\")\nif c1_mode > 0:\n    c1_base = sma(close, 10)\nelse:\n    c1_base = ema(close, 10)\nc1_up = close > c1_base\nc1 = defined(shift(close, 9)) and c1_up\n\nbuy(when=c1)\ntime_stop(20)\n"
   },
   {
     "name": "내 지표 for",

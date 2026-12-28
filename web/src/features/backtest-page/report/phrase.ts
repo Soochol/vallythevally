@@ -511,6 +511,8 @@ export function phraser({ bar, paramAt, literalAt }: Speaker) {
         const head = [...subjected(composite.line), text(composite.up ? " 0선을 뚫고 " : " 0선 아래로 ")];
         return composite.up ? moved(head, "올라가", "올라간") : moved(head, "내려가", "내려간");
       }
+      case "history":
+        return clause([text(`봉이 ${composite.bars}개 이상 있`)]);
       case "flow": {
         const { series, days, min, max } = composite;
         const recent = [text("최근 "), periods(days)];

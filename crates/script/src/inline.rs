@@ -9,6 +9,7 @@ use crate::{Indicator, Span};
 pub struct Inlined {
     pub statements: String,
     pub condition: String,
+    pub bars_to_require: Option<u64>,
 }
 
 const UNMOVABLE_DRAWING: &str = "함수나 반복 안에서 그린 선·표시는 전략 코드로 옮길 수 없습니다. 값을 변수에 담아 조건에서 고르세요.";
@@ -17,7 +18,7 @@ const DIFFERING_PARAMS: &str = "반복해서 만든 숫자 설정에 서로 다�
 pub fn inline(source: &str, rule: &Rule, params: &BTreeMap<String, f64>, prefix: &str) -> Result<Inlined, String> {
     let broken = |errors: Vec<Diagnostic>| format!("지표 코드에 오류가 있습니다. {}", errors.first().map(ToString::to_string).unwrap_or_default());
     let indicator = crate::compile_indicator(source).map_err(broken)?;
-    Judge::new(&indicator, rule, params).map_err(|error| error.to_string())?;
+    let bars_to_require = Judge::new(&indicator, rule, params).map_err(|error| error.to_string())?.bars_to_require();
     let mut body = crate::parse(source).map_err(broken)?.body;
     set_params(&mut body, &indicator, params)?;
     let left = drawn_as_variable(&mut body, &indicator, &rule.output, "0pick")?;
@@ -48,7 +49,7 @@ pub fn inline(source: &str, rule: &Rule, params: &BTreeMap<String, f64>, prefix:
         Some((Comparison::Above, right)) => format!("{left} > {right}"),
         Some((Comparison::Below, right)) => format!("{left} < {right}"),
     };
-    Ok(Inlined { statements: crate::format_module(&module), condition })
+    Ok(Inlined { statements: crate::format_module(&module), condition, bars_to_require })
 }
 
 fn set_params(body: &mut [Stmt], indicator: &Indicator, params: &BTreeMap<String, f64>) -> Result<(), String> {
