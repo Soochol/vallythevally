@@ -333,7 +333,6 @@ export function CodeEditor({ source, onChange, diagnostics, service, formatTick 
   const serviceRef = useRef<EditorLanguage | null>(service);
   const onChangeRef = useRef(onChange);
   const sourceRef = useRef(source);
-  const diagnosticsRef = useRef(diagnostics);
 
   useEffect(() => {
     serviceRef.current = service;
@@ -346,10 +345,6 @@ export function CodeEditor({ source, onChange, diagnostics, service, formatTick 
   useEffect(() => {
     sourceRef.current = source;
   }, [source]);
-
-  useEffect(() => {
-    diagnosticsRef.current = diagnostics;
-  }, [diagnostics]);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -448,15 +443,6 @@ export function CodeEditor({ source, onChange, diagnostics, service, formatTick 
     const view = new EditorView({ state, parent: host });
     viewRef.current = view;
     if (editorRef) editorRef.current = view;
-
-    const initialDiags = diagnosticsRef.current;
-    if (initialDiags.length > 0) {
-      const errorLines = new Set(initialDiags.map((d) => d.line));
-      const diagSpec = setDiagnostics(view.state, toCmDiagnostics(sourceRef.current, initialDiags));
-      view.dispatch({
-        effects: [...(Array.isArray(diagSpec.effects) ? diagSpec.effects : diagSpec.effects ? [diagSpec.effects] : []), setErrorLines.of(errorLines)],
-      });
-    }
 
     return () => {
       if (memory) memory.current = view.state.toJSON(REMEMBERED);

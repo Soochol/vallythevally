@@ -77,6 +77,17 @@ describe("편집기 기억", () => {
     undo(viewIn(container));
     expect(viewIn(container).state.doc.toString()).toBe("plot(close)\nplot(open)");
   });
+
+  it("닫힌 동안 더 길어진 코드에 오류가 있어도 다시 열려 오류 줄을 보인다", () => {
+    const memory: EditorMemory = { current: null };
+    typed(memory);
+    const longer = `${"plot(high)\n".repeat(20)}import os`;
+    const { container } = render(
+      <CodeEditor source={longer} onChange={vi.fn()} diagnostics={[{ line: 21, col: 1, category: "blocked", message: "import는 쓸 수 없습니다" }]} service={null} memory={memory} />,
+    );
+    expect(viewIn(container).state.doc.toString()).toBe(longer);
+    expect(container.querySelector(".cm-lintRange-error")?.textContent).toContain("import");
+  });
 });
 
 describe("사용자가 가린 이름", () => {
