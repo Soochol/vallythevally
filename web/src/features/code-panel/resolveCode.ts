@@ -76,15 +76,14 @@ function fromScreener({ indicatorId, reveal }: Extract<CodeRequest, { from: "scr
 }
 
 function fromLogin(marker: ReopenMarker, workspace: CodeWorkspace): CodeResolution {
-  if (workspace.charts.length === 0) return NO_CHART;
   if (marker.kind === "builtin") {
     const drawing = workspace.charts.filter(holds(marker.configId));
     const cell = drawing.find((chart) => chart.id === marker.cellId) ?? drawing[0];
     return cell ? { kind: "builtin", configId: marker.configId, ...on(cell), draft: marker.draft } : GONE;
   }
   if (!workspace.entries?.some((entry) => entry.id === marker.id)) return GONE;
-  const cell = workspace.charts.find((chart) => linesOn(chart, marker.id).length > 0) ?? activeOf(workspace)!;
-  return mine(marker.id, cell);
+  const cell = workspace.charts.find((chart) => linesOn(chart, marker.id).length > 0) ?? activeOf(workspace);
+  return cell ? mine(marker.id, cell) : NO_CHART;
 }
 
 export function resolveCode(request: CodeRequest, workspace: CodeWorkspace): CodeResolution {

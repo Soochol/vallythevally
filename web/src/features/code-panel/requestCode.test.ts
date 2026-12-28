@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 import { beforeEach, expect, it } from "vitest";
 import { useCodePanel } from "../../stores/codePanel";
 import { useCustomIndicators } from "../../stores/customIndicators";
