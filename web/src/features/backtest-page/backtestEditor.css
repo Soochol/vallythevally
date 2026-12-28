@@ -277,3 +277,10 @@
   color: var(--text-3);
   font-variant-numeric: tabular-nums;
 }
+
+@container code-head (width < 400px) {
+  .bt-code-status:not([data-error]) {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+}

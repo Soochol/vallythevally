@@ -133,6 +133,24 @@ test("Esc는 이름 칸, 팝오버, 자동 완성 목록을 먼저 닫고 판은
   await expect(panel(page)).toHaveCount(0);
 });
 
+test("닫은 동안 오류가 있는 더 긴 코드로 되돌려도 다시 열어 고칠 수 있다", async ({ page }) => {
+  await topToggle(page).click();
+  await code(page).click();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.insertText(`${"# 메모\n".repeat(120)}import os`);
+  await expect(page.getByRole("list", { name: "코드 오류" })).toBeVisible();
+  await page.getByRole("button", { name: "새 전략", exact: true }).click();
+  await page.getByRole("dialog", { name: "새 전략" }).getByRole("button", { name: "이동평균 골든크로스 템플릿 쓰기" }).click();
+  await expect(page.getByRole("list", { name: "코드 오류" })).toHaveCount(0);
+  await topToggle(page).click();
+  await strategyBar(page).getByRole("button", { name: "되돌리기" }).click();
+  await expect(page.getByRole("note")).toBeVisible();
+  await topToggle(page).click();
+  await expect(code(page)).toBeVisible();
+  await expect(page.getByRole("list", { name: "코드 오류" })).toBeVisible();
+  await expect(page.locator(".bt-headline-title")).toBeVisible();
+});
+
 test("고치러 가기는 판을 열고 문제가 난 줄에 커서를 둔다", async ({ page }) => {
   await topToggle(page).click();
   await code(page).click();
@@ -150,7 +168,7 @@ test("고치러 가기는 판을 열고 문제가 난 줄에 커서를 둔다", 
   await expect.poll(async () => (await codeText(page)).split("\n").findIndex((line) => line.includes("Z"))).toBe(2);
 });
 
-for (const width of [1440, 1024]) {
+for (const { width, narrowest } of [{ width: 1440, narrowest: 439 }, { width: 1024, narrowest: 439 }, { width: 768, narrowest: 320 }]) {
   test(`${width}px에서 판을 열면 결과가 왼쪽에 남아 가로로 넘치지 않고 누르고 굴릴 수 있다`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await topToggle(page).click();
@@ -160,7 +178,9 @@ for (const width of [1440, 1024]) {
     const left = (await results(page).boundingBox())!;
     const sheet = (await panel(page).boundingBox())!;
     expect(left.x + left.width).toBeLessThanOrEqual(sheet.x);
-    expect(sheet.width).toBeGreaterThanOrEqual(439);
+    expect(sheet.width).toBeGreaterThanOrEqual(narrowest);
+    expect(await panel(page).getByText("전략 코드", { exact: true }).evaluate((title) => title.scrollWidth - title.clientWidth)).toBeLessThanOrEqual(0);
+    for (const action of await panel(page).getByRole("button", { disabled: false }).all()) await action.click({ trial: true });
 
     await page.getByRole("button", { name: "전체 지표" }).click();
     const metrics = page.getByRole("dialog", { name: "전체 지표" });
