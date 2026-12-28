@@ -87,7 +87,6 @@ const FIXED_ROWS: Readonly<Record<HotkeySheetGroup, readonly SheetRow[]>> = {
     mouse("빈 곳에 맞추지 않고 놓기", ["Alt", "창 끌기"]),
     mouse("두 창 자리 바꾸기", [null, "다른 창 머리에 놓기"]),
     mouse("잠깐 넣어 두기", [null, "화면 아래 끝에 놓기"]),
-    mouse("종목 창 한 벌 더하기", [null, "종목을 왼쪽이나 아래에 놓기"]),
     keyless("창 닫기", "작업하던 창이 사라집니다"),
   ],
   list: [

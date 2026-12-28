@@ -6,7 +6,7 @@ import { isTypingTarget } from "../../lib/typingTarget";
 import type { WindowId } from "../../layout/kinds";
 import { useDrawingSession } from "../../stores/drawingSession";
 import { useJumpBadgeStore } from "../../stores/jumpBadge";
-import { chartWindow, chartWindows, type EditableLayout, useLayoutStore } from "../../stores/layout";
+import { chartWindow, type EditableLayout, useLayoutStore } from "../../stores/layout";
 import { useScreenerStore } from "../../stores/screener";
 import { useSelectionStore } from "../../stores/selection";
 import { currentActionKeys, useUiStore } from "../../stores/ui";
@@ -46,11 +46,6 @@ const numbersHidden = (value: unknown) => JSON.stringify(value).replace(/-?\d+(\
 
 export const onlyNumbersChanged = (before: unknown, after: unknown): boolean =>
   JSON.stringify(before) !== JSON.stringify(after) && numbersHidden(before) === numbersHidden(after);
-
-export function isAlternating(symbols: readonly string[]): boolean {
-  const [a, b, c, d] = symbols.slice(-4);
-  return d !== undefined && a === c && b === d && a !== b;
-}
 
 export function swappedPair(before: Readonly<Record<string, unknown>>, after: Readonly<Record<string, unknown>>): boolean {
   const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -176,7 +171,6 @@ export function watchMoments({ noticed, learned }: MomentListener): () => void {
 
   let closed: { readonly id: WindowId; readonly kind: string; readonly at: number } | null = null;
   let symbolStep: { readonly symbol: string; readonly windows: ReadonlySet<string>; readonly at: number } | null = null;
-  const visited = new Map<WindowId, string[]>();
   stops.push(useLayoutStore.subscribe((state, previous) => {
     const { layout } = state;
     const before = previous.layout;
@@ -184,7 +178,6 @@ export function watchMoments({ noticed, learned }: MomentListener): () => void {
     if (layout.id !== before.id) {
       closed = null;
       symbolStep = null;
-      visited.clear();
       if (nth("layout", TIMES)) {
         const trigger = document.querySelector("[data-layout-trigger]");
         if (trigger) noticed("open-overview", trigger);
@@ -198,7 +191,6 @@ export function watchMoments({ noticed, learned }: MomentListener): () => void {
     const kept = new Set(layout.windows.map((window) => window.id));
     const gone = before.windows.filter((window) => !kept.has(window.id));
     const added = layout.windows.filter((window) => !old.has(window.id));
-    if (added.length > 1) learned("symbol-set");
     const returned = closed !== null && added.some((window) => window.id === closed?.id);
     if (returned) {
       closed = null;
@@ -235,17 +227,7 @@ export function watchMoments({ noticed, learned }: MomentListener): () => void {
     if (separately) {
       const head = headOf(first as WindowId);
       if (head) noticed("link-windows", head);
-      return;
     }
-    const cell = chartWindows(layout).find((chart) => windows.has(chart.id));
-    if (!cell) return;
-    const was = chartWindow(before, cell.id);
-    const trail = [...(visited.get(cell.id) ?? (was ? [was.symbol as string] : [])), symbol!].slice(-4);
-    visited.set(cell.id, trail);
-    if (!isAlternating(trail)) return;
-    visited.delete(cell.id);
-    const head = headOf(cell.id);
-    if (head) noticed("symbol-set", head);
   }));
 
   stops.push(useLayoutStore.subscribe((state, previous) => {

@@ -25,7 +25,6 @@ export const TIPS = [
   { id: "swap-windows", group: "창", when: "두 창을 차례로 옮긴 뒤", say: ["다른 창의 머리에 놓으면 서로 자리를 바꿉니다"] },
   { id: "open-overview", group: "창", when: "레이아웃을 세 번 바꾼 뒤", say: [{ action: "overview" }, "누르면 레이아웃이 한눈에 펼쳐집니다"] },
   { id: "link-windows", group: "창", when: "두 창의 종목을 똑같이 따로 바꾼 뒤", say: ["창 머리의 숫자를 같게 하면 종목이 함께 바뀝니다"] },
-  { id: "symbol-set", group: "창", when: "한 차트에서 두 종목을 번갈아 본 뒤", say: ["종목을 화면 왼쪽이나 아래에 놓으면 창 한 벌이 더 생깁니다"] },
   { id: "search-key", group: "찾기와 목록", when: "종목 찾기를 마우스로 세 번 연 뒤", say: [{ action: "search" }, "누르면 바로 열립니다"] },
   { id: "watch-top", group: "찾기와 목록", when: "관심종목 줄을 맨 위로 세 번 끈 뒤", say: ["줄을 고르고", { action: "watchMoveTop" }, "누르면 맨 위로 갑니다"] },
   { id: "screener-or", group: "찾기와 목록", when: "조건을 둘 이상 넣었는데 결과가 없을 때", say: ["조건 사이의 “그리고”를 누르면 “또는”으로 바뀝니다"] },

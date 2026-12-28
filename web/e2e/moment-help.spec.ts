@@ -55,7 +55,7 @@ test("설정의 화면에서 끄면 나오지 않고 모두 보기에 도움말�
   const toggle = settings.getByRole("switch", { name: "쓰는 중에 알려 주기" });
   await expect(toggle).toHaveAttribute("aria-checked", "true");
   await settings.getByRole("button", { name: "모두 보기", exact: true }).click();
-  await expect(settings.getByRole("list", { name: "도움말 목록" }).getByRole("listitem")).toHaveCount(20);
+  await expect(settings.getByRole("list", { name: "도움말 목록" }).getByRole("listitem")).toHaveCount(19);
   await toggle.click();
   await pollSaved(() => (scenario.documents.uiState() as { helpTips?: boolean }).helpTips).toBe(false);
   await page.keyboard.press("Escape");
