@@ -41,6 +41,7 @@ import {
 } from "../../lib/screener";
 import { customClaim } from "../../lib/customCondition";
 import { customNameOf } from "../../lib/customDefinition";
+import { clausesOf, type Grouped, JOIN_LABEL } from "../screen-dialog/clauses";
 import { CHOICE_LABEL } from "../screen-dialog/ConditionFields";
 import {
   type ConditionDraft,
@@ -234,9 +235,16 @@ export function formatConditionInline(line: ConditionDraft): string {
   return `${label} ${value}`.trim();
 }
 
-export function summarizeConditionsLine(conditions: readonly ConditionDraft[]): string {
-  if (conditions.length === 0) return EMPTY_CONDITIONS_SUMMARY;
-  return conditions.map(formatConditionInline).join(", ");
+export function summarizeConditionsLine(draft: Grouped): string {
+  if (draft.conditions.length === 0) return EMPTY_CONDITIONS_SUMMARY;
+  const clauses = clausesOf(draft);
+  if (clauses.length === draft.conditions.length) return draft.conditions.map(formatConditionInline).join(", ");
+  return clauses
+    .map((clause) => {
+      const said = clause.map(formatConditionInline).join(` ${JOIN_LABEL.or} `);
+      return clause.length > 1 && clauses.length > 1 ? `(${said})` : said;
+    })
+    .join(` ${JOIN_LABEL.and} `);
 }
 
 export function formatMarketsSummary(markets: readonly Market[]): string {

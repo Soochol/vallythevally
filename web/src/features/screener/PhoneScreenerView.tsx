@@ -1,5 +1,5 @@
 import type { UseQueryResult } from "@tanstack/react-query";
-import { type ReactNode, type RefObject, useCallback, useMemo, useState } from "react";
+import { Fragment, type ReactNode, type RefObject, useCallback, useMemo, useState } from "react";
 import type { MinuteBarMode } from "../../api/generated/MinuteBarMode";
 import type { Screen } from "../../api/generated/Screen";
 import type { ScreenerResult } from "../../api/generated/ScreenerResult";
@@ -36,6 +36,7 @@ import {
   MAX_CONDITIONS,
   setMinuteBars,
 } from "../screen-dialog/screenForm";
+import { clausesOf, JOIN_LABEL } from "../screen-dialog/clauses";
 import { type ConditionChoice, pickCondition } from "../screen-dialog/conditionPick";
 import { useFullRefusal } from "./useFullRefusal";
 import { PhoneViewChoice } from "../phone-shell/PhoneViewChoice";
@@ -336,7 +337,7 @@ export function PhoneScreenerView({
                   onClick={() => handleTabSelect("conditions")}
                 >
                   <span className="phone-scr-cond-line">
-                    {summarizeConditionsLine(chosen.draft.conditions)}
+                    {summarizeConditionsLine(chosen.draft)}
                   </span>
                   <span className="phone-scr-cond-meta num">
                     <span data-result-summary="" className="phone-scr-cond-count">
@@ -412,27 +413,33 @@ export function PhoneScreenerView({
           chosen ? (
             <div className="phone-scr-scroll" data-testid="phone-screener-conditions-pane">
               <div className="phone-scr-group-label">조건</div>
-              {chosen.draft.conditions.map((line) => {
-                const checked = checkCondition(line, custom);
-                return (
-                  <button
-                    key={line.key}
-                    type="button"
-                    className="phone-scr-li"
-                    data-testid="phone-screener-cond-item"
-                    data-invalid={!checked.ok ? "true" : undefined}
-                    onClick={() => setSheet({ kind: "condition", key: line.key })}
-                  >
-                    <span className="phone-scr-li-label">{formatConditionLabel(line)}</span>
-                    <span className="phone-scr-li-val">
-                      <span className="phone-scr-li-val-text phone-scr-li-val-strong phone-scr-li-val-full">
-                        {formatConditionValue(line)}
-                      </span>
-                      <ChevronRightIcon size={16} />
-                    </span>
-                  </button>
-                );
-              })}
+              {clausesOf(chosen.draft).map((clause) => (
+                <div key={clause[0]!.key} className="phone-scr-clause" data-block={clause.length > 1 || undefined}>
+                  {clause.map((line, position) => {
+                    const checked = checkCondition(line, custom);
+                    return (
+                      <Fragment key={line.key}>
+                        {position > 0 && <div className="phone-scr-or">{JOIN_LABEL.or}</div>}
+                        <button
+                          type="button"
+                          className="phone-scr-li"
+                          data-testid="phone-screener-cond-item"
+                          data-invalid={!checked.ok ? "true" : undefined}
+                          onClick={() => setSheet({ kind: "condition", key: line.key })}
+                        >
+                          <span className="phone-scr-li-label">{formatConditionLabel(line)}</span>
+                          <span className="phone-scr-li-val">
+                            <span className="phone-scr-li-val-text phone-scr-li-val-strong phone-scr-li-val-full">
+                              {formatConditionValue(line)}
+                            </span>
+                            <ChevronRightIcon size={16} />
+                          </span>
+                        </button>
+                      </Fragment>
+                    );
+                  })}
+                </div>
+              ))}
               <button
                 type="button"
                 className="phone-scr-li phone-scr-li-add"
