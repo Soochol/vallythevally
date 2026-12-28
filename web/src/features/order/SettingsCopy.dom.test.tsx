@@ -56,7 +56,7 @@ describe("창·차트 설정 팝오버 중복 문구 제거와 조건부 안내 
         expect(row.getAttribute("title")).toBeNull();
       }
 
-      expect(pop.textContent).toContain("금액 프리셋 (만원)");
+      expect(pop.textContent).toContain("금액(만)");
       expect(pop.textContent).toContain("이 기기에만 적용");
       expect(within(pop).getByTestId("order-route-note").textContent).toBe(MOCK_KRX_ONLY_TEXT);
     } finally {
@@ -91,6 +91,7 @@ describe("창·차트 설정 팝오버 중복 문구 제거와 조건부 안내 
         metrics={{ gridPadX: 8, gridPadY: 8, gridGap: 8, cardHeadHeight: 28, cardFootHeight: 22 }}
         onResize={vi.fn()}
         onRevealHidden={vi.fn()}
+        onPeekShow={vi.fn()}
         onToggleShow={vi.fn()}
         onClearAll={vi.fn()}
       />,
@@ -116,7 +117,7 @@ describe("창·차트 설정 팝오버 중복 문구 제거와 조건부 안내 
       </QueryClientProvider>,
     );
 
-    expect(screen.getByRole("button", { name: "기준가 선" }).title).toBe("전 거래일 KRX 정규장 종가(15:30)");
+    expect(screen.getByRole("switch", { name: "기준가 선" }).title).toBe("전 거래일 KRX 정규장 종가(15:30)");
 
     expect(screen.getByText(AXIS_LOCKED)).toBeTruthy();
     expect(screen.queryByText("자동: 분봉은 봉 간격 3px 이상, 왼쪽 끝은 장 시작에 맞춤")).toBeNull();

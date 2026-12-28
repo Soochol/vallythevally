@@ -34,12 +34,12 @@ async function open(page: Page, size: { width: number; height: number }) {
 
 const mainSeriesTypes = (page: Page) => page.evaluate(() => window.frameProbe.snapshot().filter((series) => series.data.length > 100).map((series) => series.type));
 
-test("1280x600에서 지표 창의 차트 설정은 화면 안으로 다 들어오고 폭이 600px이다", async ({ page }) => {
+test("1280x600에서 지표 창의 차트 설정은 화면 안으로 다 들어오고 폭이 412px이다", async ({ page }) => {
   await open(page, { width: 1280, height: 600 });
   await openChartSettings(page);
   await expect(settingsPopover(page)).toBeVisible();
   const popover = (await settingsPopover(page).boundingBox())!;
-  expect(popover.width).toBe(600);
+  expect(popover.width).toBe(412);
   expect(popover.x).toBeGreaterThanOrEqual(0);
   expect(popover.x + popover.width).toBeLessThanOrEqual(1280);
   expect(popover.y).toBeGreaterThanOrEqual(0);
@@ -47,14 +47,11 @@ test("1280x600에서 지표 창의 차트 설정은 화면 안으로 다 들어�
   const expectSegmentInside = async (groupName: "봉 모양" | "가격 축") => {
     const group = settingsPopover(page).locator(".ui-seg").and(settingsPopover(page).getByRole("group", { name: groupName, exact: true }));
     const selected = group.locator("[aria-pressed=true]");
-    const groupBox = (await group.boundingBox())!;
     const itemBox = (await selected.boundingBox())!;
-    expect(itemBox.x).toBeGreaterThanOrEqual(groupBox.x - 1);
-    expect(itemBox.x + itemBox.width).toBeLessThanOrEqual(groupBox.x + groupBox.width + 1);
-    expect(itemBox.y - groupBox.y, "plain 고르기의 안쪽 2px").toBeGreaterThanOrEqual(1);
-    expect(itemBox.y - groupBox.y, "plain 고르기의 안쪽 2px").toBeLessThanOrEqual(3);
-    await expect(selected).toHaveCSS("font-weight", "600");
-    expect(await selected.evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe(await group.evaluate((el) => getComputedStyle(el).backgroundColor));
+    expect(itemBox.x).toBeGreaterThanOrEqual(popover.x);
+    expect(itemBox.x + itemBox.width).toBeLessThanOrEqual(popover.x + popover.width);
+    const plate = group.locator("xpath=..").locator(".drop-plate");
+    await expect.poll(async () => Math.abs((await plate.boundingBox())!.x - (await selected.boundingBox())!.x), "고른 칸의 면이 그 칸에 놓인다").toBeLessThanOrEqual(1);
   };
   await expectSegmentInside("봉 모양");
   await expectSegmentInside("가격 축");

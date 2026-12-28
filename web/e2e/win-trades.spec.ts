@@ -184,37 +184,6 @@ test("큰 체결 줄은 창의 왼쪽 끝부터 오른쪽 끝까지 곧은 면�
   expect(look.hasToolbar).toBe(false);
 });
 
-test("체결 설정 미리보기는 실제 체결 창처럼 가격은 기본 글자색이고 체결량에만 방향 색이 있다", async ({ page, scenario }) => {
-  tradesOf(scenario, "combined");
-  await openTradesWindow(page, scenario);
-  await expect(rows(page)).toHaveCount(4);
-  await page.getByTestId("trades-settings-button").click();
-  const preview = page.locator(".ts-prev");
-  await expect(preview).toBeVisible();
-  const look = await page.evaluate(() => {
-    const colorOf = (token: string) => {
-      const probe = document.createElement("i");
-      probe.style.color = `var(${token})`;
-      document.body.append(probe);
-      const color = getComputedStyle(probe).color;
-      probe.remove();
-      return color;
-    };
-    const cells = (row: Element) => [...row.children].map((cell) => getComputedStyle(cell).color);
-    const real = document.querySelector("[data-testid=trade-row]")!;
-    const sample = [...document.querySelectorAll(".ts-prev-r")].map((row) => ({ qtyDir: row.querySelector(".ts-prev-qty")!.getAttribute("data-dir"), price: cells(row)[1], qty: cells(row)[2], text: cells(row)[0] }));
-    return { text: colorOf("--text"), up: colorOf("--up"), down: colorOf("--down"), realPrice: getComputedStyle(real.querySelector(".tr-price")!).color, sample };
-  });
-  const note = JSON.stringify(look);
-  expect(look.sample.length, note).toBe(4);
-  expect(look.realPrice, note).toBe(look.text);
-  for (const row of look.sample) {
-    expect(row.price, note).toBe(look.text);
-    expect(row.qty, note).toBe(row.qtyDir === "up" ? look.up : row.qtyDir === "down" ? look.down : look.text);
-  }
-  expect(look.sample.map((row) => row.qtyDir), note).toEqual(["up", null, "up", "down"]);
-});
-
 test("KRX를 고르면 NXT 체결이 보이지 않는다", async ({ page, scenario }) => {
   tradesOf(scenario, "combined");
   const sub = await openTradesWindow(page, scenario);
@@ -770,13 +739,15 @@ test("체결 하이라이트는 10호가·체결창에 함께 적용되고 팝�
   await expect(pop.getByRole("button", { name: "단계 줄이기" })).toHaveCount(0);
 
   const hlField = pop.getByTestId("trade-highlight-field");
+  const highlightGroup = pop.getByRole("group", { name: "큰 체결 강조" });
   const customBtn = hlField.getByRole("button", { name: "직접" });
   await customBtn.click();
   const thresholdInput = hlField.getByLabel("기준 금액");
-  await expect(customBtn).toHaveAttribute("aria-pressed", "true");
   await expect(thresholdInput).toBeFocused();
   await thresholdInput.fill("5천만");
-  await expect(hlField).toContainText("= 50,000,000원");
+  await thresholdInput.press("Enter");
+  await expect(thresholdInput).toHaveCount(0);
+  await expect(hlField.getByRole("button", { name: "직접 5천만" })).toHaveAttribute("aria-pressed", "true");
   await pollSaved(() => (scenario.documents.uiState() as { tradeHighlight?: { thresholdWon: number } }).tradeHighlight?.thresholdWon).toBe(50_000_000);
 
   await hlField.getByRole("button", { name: "1천만" }).click();
@@ -784,20 +755,19 @@ test("체결 하이라이트는 10호가·체결창에 함께 적용되고 팝�
   await expect(thresholdInput).toHaveCount(0);
 
   await customBtn.click();
-  await expect(customBtn).toHaveAttribute("aria-pressed", "true");
   await expect(thresholdInput).toHaveValue("5천만");
   await expect(thresholdInput).toBeFocused();
 
   await hlField.getByRole("button", { name: "3천만" }).click();
   await expect(hlField.getByRole("button", { name: "3천만" })).toHaveAttribute("aria-pressed", "true");
 
-  const soundSwitch = hlField.getByRole("switch", { name: "큰 체결 소리" });
+  const soundSwitch = pop.getByRole("switch", { name: "큰 체결 소리" });
   await expect(soundSwitch).toHaveAttribute("aria-checked", "false");
   await soundSwitch.click();
   await expect(soundSwitch).toHaveAttribute("aria-checked", "true");
   await pollSaved(() => (scenario.documents.uiState() as { tradeHighlight?: { sound: boolean } }).tradeHighlight?.sound).toBe(true);
 
-  await hlField.getByRole("switch", { name: "큰 체결 강조" }).click();
+  await highlightGroup.getByRole("button", { name: "끔" }).click();
 
   await expect(page.getByTestId("trades-window").getByTestId("trade-row").first()).not.toHaveAttribute("data-hl");
   await expect(page.getByTestId("book-window").getByTestId("ladder-trade").first()).not.toHaveAttribute("data-hl");
@@ -810,7 +780,7 @@ test("체결 하이라이트는 10호가·체결창에 함께 적용되고 팝�
   await page.reload();
   await expect(page.getByTestId("trades-window")).toBeVisible();
   await page.getByTestId("trades-settings-button").click();
-  await expect(page.getByTestId("trades-settings").getByRole("switch", { name: "큰 체결 강조" })).toHaveAttribute("aria-checked", "false");
+  await expect(page.getByTestId("trades-settings").getByRole("group", { name: "큰 체결 강조" }).getByRole("button", { name: "끔" })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByTestId("trades-settings").getByRole("switch", { name: "큰 체결 소리" })).toHaveAttribute("aria-checked", "true");
 });
 
@@ -856,19 +826,26 @@ test("체결 최소 금액을 설정에서 직접 입력·↑↓·Esc로 고르�
   const minInput = minField.getByLabel("최소 금액 직접 입력");
   await expect(minInput).toBeFocused();
   await minInput.fill("5천만");
-  await expect(minField).toContainText("= 50,000,000원");
   await minInput.press("ArrowUp");
   await expect(minInput).toHaveValue("1억");
+  await minInput.press("Enter");
+  await expect(minInput).toHaveCount(0);
   await expect(rows(page)).toHaveCount(1);
   await expect(rows(page).first()).toContainText("2,000");
   await pollSaved(() => (scenario.documents.uiState() as { tradesMinWon?: number }).tradesMinWon).toBe(100_000_000);
 
+  await minField.getByRole("button", { name: "직접" }).click();
   await minInput.fill("2억");
+  await minInput.press("Enter");
   await expect(page.getByTestId("trades-window")).toContainText("2억 원 이상 체결이 아직 없습니다");
+  await minField.getByRole("button", { name: "직접 2억" }).click();
+  await minInput.fill("3억");
   await minInput.press("Escape");
   await expect(pop).toBeVisible();
-  await expect(minInput).toHaveValue("1억");
-  await minInput.press("Escape");
+  await expect(minInput).toHaveCount(0);
+  await expect(minField.getByRole("button", { name: "직접 2억" })).toHaveAttribute("aria-pressed", "true");
+  await minField.getByRole("button", { name: "1억" }).click();
+  await page.keyboard.press("Escape");
   await expect(pop).toHaveCount(0);
 
   const chip = page.getByTestId("trade-filter-chip");
@@ -898,6 +875,7 @@ test("체결 최소 금액을 설정에서 직접 입력·↑↓·Esc로 고르�
   await expect(page.getByTestId("trade-filter-chip")).toContainText("5억↑");
   await page.getByTestId("trade-filter-chip").getByRole("button", { name: "5억↑" }).click();
   await expect(page.getByTestId("trades-settings").getByTestId("trade-min-field").getByLabel("최소 금액 직접 입력")).toBeFocused();
+  await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("trades-window")).toContainText("5억 원 이상 체결이 아직 없습니다");
   const emptyReset = page.getByTestId("trade-tape").getByRole("button", { name: "필터 끄기" });
@@ -932,6 +910,7 @@ test("높은 minWon에서 빈 older가 start-of-day를 돌려줘도 필터를 �
   const minField = page.getByTestId("trades-settings").getByTestId("trade-min-field");
   await minField.getByRole("button", { name: "직접" }).click();
   await minField.getByLabel("최소 금액 직접 입력").fill("5억");
+  await minField.getByLabel("최소 금액 직접 입력").press("Enter");
   await pollSaved(() => olderQueries.some((q) => q.minWon === 500_000_000)).toBe(true);
   await expect(page.getByTestId("trade-older")).toHaveAttribute("data-state", "start-of-day");
 

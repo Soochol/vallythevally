@@ -13,7 +13,7 @@ import { priceKindSupported, supportedRoutes } from "../../orders/order/orderCap
 import { ordersRuntime } from "../../orders/start";
 import { useLayoutStore } from "../../stores/layout";
 import { matchesPricePick, usePricePickStore } from "../../stores/pricePick";
-import { useOrderSettings, useUiStore } from "../../stores/ui";
+import { useLadderLook, useOrderSettings, useUiStore } from "../../stores/ui";
 import { useBookReplayOrderLockPlaying } from "../book-replay/useBookReplay";
 import { InlineSymbolInput } from "../market-window/InlineSymbolInput";
 import { SymbolTags } from "../market-window/SymbolTags";
@@ -78,7 +78,8 @@ function NormalOrderBody({
   code: SymbolCode;
   account: OrderSessionAccount;
 }) {
-  const settings = useOrderSettings();
+  const savedSettings = useOrderSettings();
+  const settings = useLadderLook();
   const setSettings = useUiStore((s) => s.setOrderSettings);
   const windowLink = useLayoutStore((s) => s.layout.windows.find((w) => w.id === id)?.link ?? null);
   const infoPager = useInfoPager();
@@ -226,7 +227,7 @@ function NormalOrderBody({
         <WindowHeadOr windowId={id} slot="inline">
           {route.mock && <span className="win-tag od-env" data-tone="accent">모의투자</span>}
           <AccountLabel choice={choice} maskAccount={settings.maskAccount} onPick={session.pickAccount} />
-          <OrderSettingsPopover settings={settings} venue={route.venue} routes={supportedRoutes(route.capabilities)} mock={route.mock} nxtNotTraded={nxtNotTraded} onChange={setSettings} />
+          <OrderSettingsPopover settings={savedSettings} venue={route.venue} routes={supportedRoutes(route.capabilities)} mock={route.mock} nxtNotTraded={nxtNotTraded} onChange={setSettings} />
         </WindowHeadOr>
       ) : (
         <div className="no-account-bar">
@@ -237,7 +238,7 @@ function NormalOrderBody({
           </span>
           <span className="no-trailing">
             <AccountLabel choice={choice} maskAccount={settings.maskAccount} onPick={session.pickAccount} />
-            <OrderSettingsPopover settings={settings} venue={route.venue} routes={supportedRoutes(route.capabilities)} mock={route.mock} nxtNotTraded={nxtNotTraded} onChange={setSettings} />
+            <OrderSettingsPopover settings={savedSettings} venue={route.venue} routes={supportedRoutes(route.capabilities)} mock={route.mock} nxtNotTraded={nxtNotTraded} onChange={setSettings} />
           </span>
         </div>
       )}

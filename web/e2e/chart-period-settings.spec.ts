@@ -9,7 +9,7 @@ import {
   parseChartSettingsBundle,
 } from "../src/chart/settings";
 import { installChartProbe } from "./chart-probe";
-import { pickBarCount, closeChartSettings, openChartSettings, settingsPanel } from "./chart-settings-menu";
+import { pickBarCount, closeChartSettings, openChartSettings, settingsPanel, expectChartSettingsChanged } from "./chart-settings-menu";
 import { openAdd, detailRegion, openSettingsFromLegend } from "./indicator-ui";
 import {
   type Scenario,
@@ -545,7 +545,6 @@ test("주기 전환 날짜 유지 스위치는 전역으로 저장되고 기본�
   await openChartSettings(page);
   const dialog = popover(page);
   const keepSwitch = dialog.getByRole("switch", { name: /^주기를 바꿔도 날짜 유지/ });
-  const settingsTab = dialog.getByRole("tab", { name: "차트 설정", exact: true });
   const resetBtn = dialog.getByRole("button", { name: "처음 값으로", exact: true });
 
   await expect(keepSwitch).toBeVisible();
@@ -554,20 +553,20 @@ test("주기 전환 날짜 유지 스위치는 전역으로 저장되고 기본�
 
   await keepSwitch.click();
   await expect(keepSwitch).toHaveAttribute("aria-checked", "true");
-  await expect(settingsTab).not.toHaveAttribute("data-modified", "true");
+  await expectChartSettingsChanged(page, false);
   await expect(resetBtn).toBeDisabled();
   await pollSaved(() => (scenario.documents.uiState() as { keepDateOnPeriodChange?: unknown }).keepDateOnPeriodChange).toBe(true);
 
   const regularSwitch = dialog.getByRole("switch", { name: /^정규장만 보기/ });
   await regularSwitch.click();
   await expect(regularSwitch).toHaveAttribute("aria-checked", "true");
-  await expect(settingsTab).toHaveAttribute("data-modified", "true");
+  await expectChartSettingsChanged(page, true);
   await expect(resetBtn).toBeEnabled();
 
   await resetBtn.click();
   await expect(regularSwitch).toHaveAttribute("aria-checked", "false");
   await expect(keepSwitch).toHaveAttribute("aria-checked", "true");
-  await expect(settingsTab).not.toHaveAttribute("data-modified", "true");
+  await expectChartSettingsChanged(page, false);
 
   await dialog.getByRole("button", { name: "모든 일봉에 적용", exact: true }).click();
   const toast = toasts(page).filter({ hasText: "일봉 차트" });

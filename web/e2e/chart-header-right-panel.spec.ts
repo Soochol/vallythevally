@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import type { Layout } from "../src/api/generated/Layout";
 import { parseChartSettings } from "../src/chart/settings";
-import { pickBarCount } from "./chart-settings-menu";
+import { pickBarCount, expectChartSettingsChanged } from "./chart-settings-menu";
 import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, firstChart, pollSaved, test, withFirstChart, type Scenario, saveLayout } from "./harness";
 import { addWindow } from "./workspace-overview";
 
@@ -96,7 +96,7 @@ test("지표·설정 단추는 지표 탭 창을 화면 가운데에 열고, 차
   await rightPanel(page).getByRole("group", { name: "가격 축" }).getByRole("button", { name: "로그", exact: true }).click();
   await saveLayout(page);
   await pollSaved(() => settings(scenario).scale).toBe("log");
-  await expect(rightPanel(page).getByRole("tab", { name: "차트 설정", exact: true })).toHaveAttribute("data-modified", "true");
+  await expectChartSettingsChanged(page, true);
 
   await pickBarCount(page, "보이는 봉", "120봉");
   await saveLayout(page);

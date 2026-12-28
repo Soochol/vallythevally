@@ -338,15 +338,13 @@ test("지표·설정 창·범례 카드·단축키·시스템 설정 창은 모�
     return color;
   }, name);
   const overlay = await resolvedVar("--overlay");
-  const plainTrack = await resolvedVar("--hover");
 
   await headerToggle(page).click();
   const win = rightPanel(page);
   await expect(win).toBeVisible();
   expect(await bg(win)).toBe(overlay);
   await win.getByRole("tab", { name: "차트 설정", exact: true }).click();
-  expect(await bg(win.locator(".cs-form"))).toBe("rgba(0, 0, 0, 0)");
-  expect(await bg(win.locator(".cs-compact-layout .pop-frame-foot"))).toBe(plainTrack);
+  expect(await bg(win.locator(".pop-frame-foot"))).toBe("rgba(0, 0, 0, 0)");
   await page.keyboard.press("Escape");
   await expect(win).toBeHidden();
 

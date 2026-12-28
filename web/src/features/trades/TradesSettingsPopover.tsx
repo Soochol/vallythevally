@@ -2,11 +2,10 @@ import { useRef, useState, type ReactNode } from "react";
 import { DEFAULT_TRADE_HIGHLIGHT, sameTradeHighlight } from "../../layout/windows/tradeHighlight";
 import { useTradeHighlight, useTradesMinWon, useUiStore } from "../../stores/ui";
 import { CogIcon } from "../../ui/icons";
-import { Popover } from "../../ui/Popover";
-import { PopoverFrame } from "../overlay/PopoverFrame";
+import { SettingsDrop } from "../overlay/SettingsDrop";
 import { TextButton } from "../ui/WindowRows";
 import { MinAmountField, type MinAmountFocusRequest } from "./MinAmountField";
-import { TradeHighlightField, TradeSettingsPreview } from "./TradeHighlightField";
+import { TradeHighlightField, TradeSoundRow } from "./TradeHighlightField";
 
 interface Props {
   readonly open?: boolean;
@@ -17,7 +16,6 @@ interface Props {
 
 export function TradesSettingsPopover({ open: controlledOpen, onOpenChange, focusOnOpen = null, leading }: Props) {
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
-  const [resetEpoch, setResetEpoch] = useState(0);
   const open = controlledOpen ?? uncontrolledOpen;
   const setOpen = (next: boolean) => {
     if (controlledOpen === undefined) setUncontrolledOpen(next);
@@ -45,37 +43,29 @@ export function TradesSettingsPopover({ open: controlledOpen, onOpenChange, focu
         <CogIcon size={14} />
       </TextButton>
       {open && (
-        <Popover
-          solid
-          settings
+        <SettingsDrop
           anchor={opener}
+          label="체결 설정"
+          testId="trades-settings"
+          size="small"
           focus={focusOnOpen === null}
           releasesClick={(target) => groupRef.current?.contains(target) === true}
           onClose={() => setOpen(false)}
-          role="dialog"
-          aria-label="체결 설정"
-          data-testid="trades-settings"
+          footer={isDirty ? (
+            <TextButton
+              onClick={() => {
+                setMinWon(0);
+                setHighlight(DEFAULT_TRADE_HIGHLIGHT);
+              }}
+            >
+              기본값으로
+            </TextButton>
+          ) : undefined}
         >
-          <PopoverFrame
-            head={{ title: "체결 설정" }}
-            footer={isDirty ? (
-              <TextButton
-                className="ts-reset"
-                onClick={() => {
-                  setMinWon(0);
-                  setHighlight(DEFAULT_TRADE_HIGHLIGHT);
-                  setResetEpoch((n) => n + 1);
-                }}
-              >
-                기본값으로
-              </TextButton>
-            ) : undefined}
-          >
-            <TradeSettingsPreview minWon={minWon} highlight={highlight} />
-            <MinAmountField focusOnOpen={focusOnOpen} resetEpoch={resetEpoch} />
-            <TradeHighlightField resetEpoch={resetEpoch} />
-          </PopoverFrame>
-        </Popover>
+          <MinAmountField focusOnOpen={focusOnOpen} />
+          <TradeHighlightField />
+          <TradeSoundRow />
+        </SettingsDrop>
       )}
     </div>
   );

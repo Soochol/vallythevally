@@ -28,17 +28,17 @@ beforeEach(installDomShims);
 resetDomAfterEach();
 
 describe("DayLevelsSection in ChartSettingsDialog", () => {
-  test("분봉 차트에서 단추로 켠 선만 모양 줄을 보이고 모두 적용과 기본값 복원이 동작한다", () => {
+  test("분봉 차트에서 단추로 켠 선만 모양 단추를 보이고 모두 적용과 처음 값으로가 동작한다", () => {
     renderChartSettings("1m");
-    const resetBtn = screen.getByRole<HTMLButtonElement>("button", { name: "기본값 복원" });
-    const todayHigh = screen.getByRole("button", { name: "당일 고 선" });
-    expect(todayHigh.getAttribute("aria-pressed")).toBe("false");
+    const resetBtn = screen.getByRole<HTMLButtonElement>("button", { name: "처음 값으로" });
+    const todayHigh = screen.getByRole("switch", { name: "당일 고 선" });
+    expect(todayHigh.getAttribute("aria-checked")).toBe("false");
     expect(screen.queryByRole("button", { name: "당일 고 색·굵기·모양" })).toBeNull();
     expect(screen.queryByRole("switch", { name: "선 이름과 가격 표시" })).toBeNull();
     expect(resetBtn.disabled).toBe(true);
 
     fireEvent.click(todayHigh);
-    expect(todayHigh.getAttribute("aria-pressed")).toBe("true");
+    expect(todayHigh.getAttribute("aria-checked")).toBe("true");
     fireEvent.click(screen.getByRole("button", { name: "당일 고 색·굵기·모양" }));
     const dialog = within(screen.getByRole("dialog", { name: "당일 고 색·굵기·모양" }));
     fireEvent.click(dialog.getByRole("button", { name: /^주황/ }));
@@ -70,7 +70,7 @@ describe("DayLevelsSection in ChartSettingsDialog", () => {
 
   test.each(["D", "W", "M", "Q", "Y"] as const)("%s 차트는 당일·전일 선을 숨기고 바뀐 것으로 세지 않는다", (period) => {
     renderChartSettings(period);
-    expect(screen.queryByRole("button", { name: "당일 시 선" })).toBeNull();
+    expect(screen.queryByRole("switch", { name: "당일 시 선" })).toBeNull();
     act(() => useLayoutStore.getState().setDayLevels(CELL, { ...DEFAULT_DAY_LEVELS, showAxisLabels: true }));
     expect(screen.queryByText(/^바꾼 것/)).toBeNull();
   });

@@ -1,8 +1,8 @@
 import type { Locator, Page, TestInfo } from "@playwright/test";
-import { expect } from "./harness";
+import { expect, expectMenuOpened } from "./harness";
 
 const THEMES = ["light", "dark"] as const;
-const POPOVER_WIDTH = 320;
+const POPOVER_WIDTH = 412;
 const TOUCH_MIN = 44;
 
 export async function captureThemes(page: Page, target: Locator, name: string, testInfo: TestInfo): Promise<void> {
@@ -12,8 +12,9 @@ export async function captureThemes(page: Page, target: Locator, name: string, t
   }
 }
 
-export async function expectSettingsPopoverFits(page: Page, pop: Locator, testInfo: TestInfo): Promise<void> {
-  await expect.poll(async () => (await pop.boundingBox())!.width).toBe(POPOVER_WIDTH);
+export async function expectSettingsPopoverFits(page: Page, pop: Locator, testInfo: TestInfo, width = POPOVER_WIDTH): Promise<void> {
+  await expect.poll(async () => (await pop.boundingBox())!.width).toBe(width);
+  await expectMenuOpened(pop);
   const problems = await pop.evaluate((el) => {
     const box = el.getBoundingClientRect();
     return [...el.querySelectorAll<HTMLElement>(".pop-frame *")].filter((node) => node.childElementCount === 0 && node.getClientRects().length > 0).flatMap((node) => {
@@ -31,9 +32,9 @@ export async function expectSettingsPopoverFits(page: Page, pop: Locator, testIn
   const short = await page.evaluate(({ html, minimum }) => {
     const host = document.createElement("div");
     host.className = "ui-popover";
-    host.dataset.settings = "";
+    host.dataset.drop = "";
     host.innerHTML = html;
-    host.style.cssText = "position:fixed;inset:0 auto auto 0;display:flex";
+    host.style.cssText = "position:fixed;inset:0 auto auto 0;display:flex;animation:none";
     document.body.append(host);
     return [...host.querySelectorAll<HTMLElement>("button, input")].filter((el) => el.getBoundingClientRect().height < minimum).map((el) => `${el.className} ${el.textContent}`);
   }, { html: markup, minimum: TOUCH_MIN });

@@ -185,7 +185,7 @@ test("호가주문 설정에서 호가 간격을 바꾸면 행 높이·카드가
 
   await openSettings(page);
   const pop = page.getByTestId("order-settings");
-  await expect(pop.getByRole("group", { name: "호가 간격" }).getByRole("button", { name: "목록 밀도 따름", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(pop.getByRole("group", { name: "호가 간격" }).getByRole("button", { name: "자동", exact: true })).toHaveAttribute("aria-pressed", "true");
 
   await pickLadderSpacing(pop, "compact");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "compact");

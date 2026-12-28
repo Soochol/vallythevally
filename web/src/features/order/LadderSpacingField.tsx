@@ -1,11 +1,11 @@
-import { densityLabel, densitySpec, type Density } from "../../persist/density";
-import { useDensity } from "../../stores/ui";
-import { Segmented } from "../market-window/parts";
-import { DensitySlider } from "../ui/DensitySlider";
-import { LADDER_DENSITY_LABEL, LADDER_SPACING_MODES, ladderSpacingMode, resolveLadderDensity, type LadderSpacing } from "../../layout/windows/orderSettings";
+import { DENSITY_SCALE, densitySpec, type Density } from "../../persist/density";
+import { LADDER_DENSITY_LABEL, type LadderSpacing } from "../../layout/windows/orderSettings";
+import { DropChoice, DropRow } from "../overlay/SettingsDrop";
+import type { SegmentedOption } from "../ui/Segmented";
 
 interface Props {
   readonly value: LadderSpacing;
+  readonly onPeek?: (value: LadderSpacing | null) => void;
   readonly onChange: (value: LadderSpacing) => void;
 }
 
@@ -14,29 +14,20 @@ export const ladderMetrics = (density: Density): string => {
   return `${spec.ladderRowPx}px 줄 · 글자 ${spec.rowFontPx}px`;
 };
 
-export function LadderSpacingModes({ value, onChange }: Props) {
-  const listDensity = useDensity();
-  return (
-    <Segmented
-      label={LADDER_DENSITY_LABEL}
-      options={LADDER_SPACING_MODES}
-      value={ladderSpacingMode(value)}
-      className="od-spacing-seg"
-      onChange={(mode) => onChange(mode === "auto" ? "auto" : resolveLadderDensity(value, listDensity))}
-    />
-  );
-}
+const SPACING_OPTIONS: readonly SegmentedOption<LadderSpacing>[] = [
+  { value: "auto", label: "자동", title: "목록 밀도 따름" },
+  ...DENSITY_SCALE.map(({ value, step, label }) => ({
+    value,
+    label: String(step),
+    ariaLabel: `${step} ${label}`,
+    title: `${label} · ${ladderMetrics(value)}`,
+  })),
+];
 
-export function LadderSpacingSteps({ value, onChange }: Props) {
-  if (value === "auto") return null;
+export function LadderSpacingField({ value, onPeek, onChange }: Props) {
   return (
-    <div className="pop-row-extra od-spacing-slider">
-      <DensitySlider
-        label={`${LADDER_DENSITY_LABEL} 단계`}
-        value={value}
-        valueText={`${densityLabel(value)} · ${ladderMetrics(value)}`}
-        onChange={onChange}
-      />
-    </div>
+    <DropRow label="간격">
+      <DropChoice<LadderSpacing> label={LADDER_DENSITY_LABEL} options={SPACING_OPTIONS} value={value} onPeek={onPeek} onChange={onChange} />
+    </DropRow>
   );
 }

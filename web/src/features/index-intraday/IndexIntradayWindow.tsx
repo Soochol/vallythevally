@@ -5,6 +5,7 @@ import type { WindowId } from "../../layout/kinds";
 import { appliedThemeKey, DEFAULT_THEME_KEY, subscribeTheme } from "../../persist/theme";
 import { useIndexSettingsPanel } from "../../stores/indexSettingsPanel";
 import { useLayoutStore } from "../../stores/layout";
+import { usePeeked } from "../../stores/settingsPeek";
 import { useSelectionStore } from "../../stores/selection";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import "./indexIntraday.css";
@@ -13,18 +14,18 @@ import { IntradayPlot, type PlotSeriesEntry } from "./IntradayPlot";
 import { activeIndexSeries, INDEX_SERIES_META, resolveSeriesStyle } from "../../layout/windows/indexSeries";
 
 export function IndexIntradayWindow({ id }: { id: WindowId }) {
-  const windowState = useLayoutStore((s) => {
+  const saved = useLayoutStore((s) => {
     const win = s.layout.windows.find((w) => w.id === id);
     return win?.kind === "index_intraday" ? win : undefined;
   });
+  const { series, view } = usePeeked("index", useMemo(() => ({ series: saved?.series, view: saved?.view }), [saved?.series, saved?.view]), id);
   const themeKey = useSyncExternalStore(subscribeTheme, () => appliedThemeKey(), () => DEFAULT_THEME_KEY);
   const chartBg = useMemo(() => (themeKey ? readChartBackgroundHex() : ""), [themeKey]);
 
   const selectedSeries = useMemo(
-    () => activeIndexSeries(windowState?.series).filter((seriesId) => INDEX_SERIES_META[seriesId].available),
-    [windowState?.series],
+    () => activeIndexSeries(series).filter((seriesId) => INDEX_SERIES_META[seriesId].available),
+    [series],
   );
-  const view = windowState?.view;
 
   const feed = useIntradaySeries(selectedSeries);
 

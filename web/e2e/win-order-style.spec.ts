@@ -35,23 +35,17 @@ test("호가주문 설정은 체크 상자 없이 스위치 줄이고 제목·�
   const pop = page.getByTestId("order-settings");
   await expect(pop.getByRole("checkbox")).toHaveCount(0);
   expect(await pop.locator("input[type=checkbox]").count()).toBe(0);
-  await expect(frameTitle(pop)).toHaveText("호가주문 설정");
-  await expect(frameAside(pop)).toHaveCount(0);
-  const labels = await labelsOf(pop);
-  const expected = ["주문 경로", "금액 프리셋 (만원)", "호가", "큰 체결 강조", "주문창", "소리"];
-  expect(expected.map((name) => labels.indexOf(name))).toEqual(expected.map((_, index) => labels.indexOf(expected[0]!) + index));
+  await expect(frameTitle(pop)).toHaveCount(0);
+  expect((await pop.locator(".drop-row-label").allTextContents()).slice(0, 7)).toEqual(["경로", "금액(만)", "간격", "호가", "강조", "주문", "소리"]);
   for (const name of ["마지막 수량 유지", "등락률 표시", "구분선", "호가 사이 빈 가격 건너뛰기", "평단가 점", "계좌번호 가리기", "주문 소리"]) {
     await expect(pop.getByRole("switch", { name: new RegExp(name) })).toBeVisible();
   }
-  await expect(pop.getByRole("group", { name: "큰 체결 강조" }).getByRole("switch", { name: "큰 체결 강조" })).toBeVisible();
-  const text = await tokenColor(page, "--text");
+  await expect(pop.getByRole("group", { name: "큰 체결 강조" }).getByRole("button", { name: "끔" })).toBeVisible();
+  const text = await tokenColor(page, "--accent-ink");
   for (const chosen of await pop.locator('.ui-seg-item[aria-pressed="true"]').all()) {
     await expect(chosen).toHaveCSS("color", text);
-    await expect(chosen).toHaveCSS("font-weight", "600");
+    await expect(chosen).toHaveCSS("font-weight", "500");
   }
-  const spacing = pop.locator(".od-spacing-seg");
-  const [group, last] = await Promise.all([rectsOf(spacing), rectsOf(spacing.locator(".ui-seg-item").last())]);
-  expect(group.right - last.right).toBeLessThanOrEqual(3);
 });
 
 test("호가주문 설정의 스위치는 저장 값 이름을 그대로 바꾼다", async ({ page, scenario }) => {
@@ -74,11 +68,10 @@ test("10호가 설정은 체크 상자 없이 스위치 줄이고 큰 체결은 
   const pop = page.getByTestId("book-settings");
   await expect(pop.getByRole("checkbox")).toHaveCount(0);
   expect(await pop.locator("input[type=checkbox]").count()).toBe(0);
-  await expect(frameTitle(pop)).toHaveText("10호가 설정");
-  await expect(frameAside(pop)).toHaveCount(0);
-  expect(await labelsOf(pop)).toEqual(expect.arrayContaining(["호가", "큰 체결 강조"]));
+  await expect(frameTitle(pop)).toHaveCount(0);
+  expect(await pop.locator(".drop-row-label").allTextContents()).toEqual(expect.arrayContaining(["호가", "강조"]));
   for (const name of ["구분선", "등락률 표시", "호가 사이 빈 가격 건너뛰기"]) await expect(pop.getByRole("switch", { name })).toBeVisible();
-  await expect(pop.getByRole("group", { name: "큰 체결 강조" }).getByRole("switch", { name: "큰 체결 강조" })).toBeVisible();
+  await expect(pop.getByRole("group", { name: "큰 체결 강조" }).getByRole("button", { name: "끔" })).toBeVisible();
   const toggle = pop.getByRole("switch", { name: "구분선" });
   const before = (await toggle.getAttribute("aria-checked")) === "true";
   await toggle.click();

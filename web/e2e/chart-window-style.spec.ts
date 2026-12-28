@@ -2,7 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { installChartProbe } from "./chart-probe";
 import { seedReplayScenario } from "./replay-tick-fixture";
-import { canvasWindow, cell, chartOf, chartPeriods, DEFAULT_LAYOUT_ID, expect, openChart, type Scenario, test } from "./harness";
+import { canvasWindow, cell, chartOf, chartPeriods, DEFAULT_LAYOUT_ID, expect, openChart, type Scenario, test, expectMenuOpened } from "./harness";
 import { chartPriceRow } from "./chart-head";
 import { chartReplayBar, chartReplayToggle } from "./book-replay-seed";
 import { addDialog, detailRegion, openAdd, rightPanel, openSettingsFromLegend } from "./indicator-ui";
@@ -350,8 +350,8 @@ test("차트 설정 탭은 설명 줄 없이 놓이고 바닥은 '기본값 복�
   await panel.getByRole("tab", { name: "차트 설정", exact: true }).click();
   const region = panel.getByRole("region", { name: "차트 설정", exact: true });
   await expect(region).toBeVisible();
-  await expect(region.locator(".cs-note")).toHaveCount(0);
-  const footer = panel.locator(".cs-compact-layout .pop-frame-foot");
+  await expectMenuOpened(panel);
+  const footer = panel.locator(".pop-frame-foot");
   const reset = footer.getByRole("button", { name: "처음 값으로", exact: true });
   const apply = footer.getByRole("button", { name: "모든 일봉에 적용", exact: true });
   await expect(reset).toHaveClass(/win-text-btn/);
@@ -361,7 +361,6 @@ test("차트 설정 탭은 설명 줄 없이 놓이고 바닥은 '기본값 복�
   expect(resetBox.x + resetBox.width, "기본값 복원이 왼쪽").toBeLessThanOrEqual(applyBox.x);
   await expect(footer.locator(".cs-foot")).toHaveCount(0);
   await expect(apply).toHaveAttribute("title", /모든 차트의 일봉에 적용/);
-  expect(await surfaceOf(footer)).toBe(await colorOf(page, "--hover"));
 });
 
 test("지표 접기 단추의 화살표는 ChevronIcon이고 접힘·펼침에 따라 뒤집힌다", async ({ page, scenario }) => {
