@@ -407,3 +407,41 @@ for (const [name, stored] of [
     expect(errors).toEqual([]);
   });
 }
+
+test("저장한 전략과 똑같은 조건식을 다시 골라도 저장 자리가 남아 전략이 둘이 되지 않는다", async ({ page, scenario }) => {
+  serve(scenario);
+  const store = serveStrategies(scenario);
+  await openFromScreener(page);
+  await openCode(page);
+  await editor(page).click();
+  await page.keyboard.press("Control+s");
+  await expect(saveState(page)).toHaveText("저장됨");
+  await openFromDialog(page);
+  await expect(newStrategyDialog(page)).toHaveCount(0);
+  await expect(saveState(page)).toHaveText("저장됨");
+  await writeCode(page, importedSource(HIGH).replace("time_stop(20)", "time_stop(7)"));
+  await page.keyboard.press("Control+s");
+  await expect.poll(() => [...store.values()].map((saved) => saved.source.includes("time_stop(7)"))).toEqual([true]);
+});
+
+test("봉 주기를 주로 바꾸면 20일 뒤에 판다는 안내를 거둔다", async ({ page, scenario }) => {
+  serve(scenario);
+  await openFromScreener(page);
+  await expect(sellNote(page)).toBeVisible();
+  await page.getByRole("group", { name: "봉 주기" }).getByRole("button", { name: "주", exact: true }).click();
+  await expect(origin(page)).toContainText("바꿈");
+  await expect(sellNote(page)).toHaveCount(0);
+});
+
+test("분봉 전략을 수동으로 하다가 가져와도 한 번 바로 계산한다", async ({ page, scenario }) => {
+  const { runs } = serve(scenario);
+  await page.addInitScript(() => {
+    localStorage.setItem("vally.backtest.run", "manual");
+    localStorage.setItem("vally.backtest.draft", 'strategy("분봉", period="5m")\nbuy(when=close > open)\ntime_stop(5)\n');
+  });
+  await page.goto("/backtest");
+  await expect(strategyName(page)).toHaveValue("분봉");
+  await openFromDialog(page);
+  await expect(origin(page)).toBeVisible();
+  await expect.poll(() => runs.at(-1)).toBe(importedSource(HIGH));
+});

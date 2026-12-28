@@ -89,6 +89,7 @@ export function BacktestPage() {
   };
   const switchStrategy = (next: StrategyDoc) => change(next, { reopen: readOpened() });
   const startNew = (next: StrategyDoc) => {
+    if (sameDoc(next, doc)) return;
     switchStrategy(next);
     strategies.reopen(null);
   };
@@ -523,7 +524,7 @@ export function BacktestPage() {
                         onReimport={reimport}
                       />
                     ),
-                    sell: sellsOnlyAfter(source, IMPORTED_HOLD_BARS) && <p className="bt-sell-note">조건식에는 파는 때가 없어 {IMPORTED_HOLD_BARS}일 뒤에 파는 것으로 새로 넣었습니다</p>,
+                    sell: strategyInfo?.period === "1D" && sellsOnlyAfter(source, IMPORTED_HOLD_BARS) && <p className="bt-sell-note">조건식에는 파는 때가 없어 {IMPORTED_HOLD_BARS}일 뒤에 파는 것으로 새로 넣었습니다</p>,
                   }
                 }
                 stale={stale}
