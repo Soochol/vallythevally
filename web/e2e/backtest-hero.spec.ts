@@ -117,7 +117,7 @@ test("숫자 칩, 빼기, 선 끌기와 방향키는 코드를 고쳐 다시 계
 
 test("거절된 값이 섞인 끌기는 되돌리기 한 번에 풀리고 앞의 편집은 남는다", async ({ page, scenario }) => {
   await open(page, scenario);
-  await writeCode(page, "hold = param(40, 1, 250, step=0.5)\nbuy(when=close > open)\nstop_loss(8)\ntime_stop(hold)\n");
+  await writeCode(page, "hold = param(40, 1, 250, step=0.1)\nbuy(when=close > open)\nstop_loss(8)\ntime_stop(hold)\n");
   await expect(line(page, "최대 보유 선")).toHaveAttribute("aria-valuenow", "40");
   await expect(line(page, "손절 선")).not.toHaveAttribute("aria-disabled", "true");
   await line(page, "손절 선").focus();
@@ -128,7 +128,7 @@ test("거절된 값이 섞인 끌기는 되돌리기 한 번에 풀리고 앞의
   const grip = (await line(page, "최대 보유 선").boundingBox())!;
   await page.mouse.move(grip.x + grip.width / 2, grip.y + 12);
   await page.mouse.down();
-  await page.mouse.move(grip.x + grip.width / 2 - 120, grip.y + 12, { steps: 40 });
+  await page.mouse.move(grip.x + grip.width / 2 - 120, grip.y + 12, { steps: 120 });
   await page.mouse.up();
   await expect.poll(() => readCode(page)).not.toBe(edited);
   await undo(page).click();
