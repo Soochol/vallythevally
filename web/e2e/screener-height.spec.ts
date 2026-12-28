@@ -315,7 +315,7 @@ test("머리 한 줄에 조건식 이름·종목 수·조건 고치기·정렬·
   await screenChooser(page).click();
   const menu = page.getByRole("menu", { name: "조건식 고르기", exact: true });
   await expect(menu.getByRole("menuitem", { name: "이름 바꾸기", exact: true })).toBeVisible();
-  await expect(menu.getByRole("menuitem")).toHaveText(["새 조건식", "이름 바꾸기", "복제", "지우기"]);
+  await expect(menu.getByRole("menuitem")).toHaveText(["새 조건식", "백테스트로 열기", "이름 바꾸기", "복제", "지우기"]);
   await expect(menu.getByRole("menuitem", { name: "저장", exact: true })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await renameScreen(head, "이름 바꾼 조건식");

@@ -2,6 +2,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
+import { MemoryRouter } from "react-router";
 import type { ApiErrorReason } from "../../api/generated/ApiErrorReason";
 import type { MarketSourceStatus } from "../../api/generated/MarketSourceStatus";
 import type { Screen } from "../../api/generated/Screen";
@@ -78,7 +79,9 @@ function mountPanel() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
-      <ScreenerPanel id={null} />
+      <MemoryRouter>
+        <ScreenerPanel id={null} />
+      </MemoryRouter>
     </QueryClientProvider>,
   );
   return client;

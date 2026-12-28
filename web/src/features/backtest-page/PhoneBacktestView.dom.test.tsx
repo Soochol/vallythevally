@@ -258,7 +258,7 @@ beforeEach(() => {
   fetchBacktestCandidatesMock.mockReset();
   fetchStrategiesMock.mockReset();
   saveStrategyMock.mockReset();
-  writeDraft(SAMPLE_SOURCE);
+  writeDraft({ source: SAMPLE_SOURCE });
   writeAutoRun(true);
 
   const sampleMetrics = makeResult(0.32).metrics;
@@ -437,6 +437,18 @@ test("조건 탭에서 파라미터 슬라이더를 바꾼 뒤 더 보기 시트
   view.client.clear();
 });
 
+test("조건검색에서 가져온 전략을 휴대폰에서 저장해도 출처가 남는다", async () => {
+  const origin = { screenId: "high", name: "신고가 조건", fingerprint: "f1", source: SAMPLE_SOURCE, leftOut: [] };
+  writeDraft({ source: SAMPLE_SOURCE, origin });
+  const view = renderPhone(<BacktestPage />);
+
+  fireEvent.click(screen.getByTestId("phone-bt-more-trigger"));
+  fireEvent.click(within(screen.getByTestId("phone-bt-more-sheet")).getByRole("button", { name: "전략 저장" }));
+  await waitFor(() => expect(saveStrategyMock).toHaveBeenCalled());
+  expect(saveStrategyMock.mock.calls[0]?.[0]).toMatchObject({ origin });
+  view.client.clear();
+});
+
 test("전략 시트를 연 채 돌아오면 다른 탭이 고친 목록이 한 번의 요청으로 보이고, 닫혀 있으면 요청하지 않으며 고치던 코드는 그대로다", async () => {
   const saved = (name: string) => ({ id: "st-1", name, lastRun: null, revision: 1, updatedAt: 100, compiles: true });
   fetchStrategiesMock.mockResolvedValue([saved("돌파")]);
@@ -456,5 +468,5 @@ test("전략 시트를 연 채 돌아오면 다른 탭이 고친 목록이 한 �
   returnToTab();
   expect(await within(sheet).findByText("눌림")).toBeTruthy();
   expect(fetchStrategiesMock).toHaveBeenCalledTimes(2);
-  expect(readDraft()).toBe(SAMPLE_SOURCE);
+  expect(readDraft().source).toBe(SAMPLE_SOURCE);
 });

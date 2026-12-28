@@ -31,7 +31,7 @@ pub const WATCHLISTS_LIMIT: usize = (MAX_WATCH_GROUPS + 1) * JSON_LIMIT + MAX_WA
 pub const SCREENS_LIMIT: usize = 2 * JSON_LIMIT;
 
 pub const STRATEGY_SOURCE_LIMIT: usize = 64 * 1024;
-pub const STRATEGY_LIMIT: usize = 2 * JSON_LIMIT + 16 * 1024;
+pub const STRATEGY_LIMIT: usize = 4 * STRATEGY_SOURCE_LIMIT + 64 * 1024;
 
 pub const MAX_SIMILAR_PATTERNS: usize = 200;
 pub const SIMILAR_PATTERN_LIMIT: usize = JSON_LIMIT;
@@ -314,7 +314,9 @@ mod tests {
     #[test]
     fn a_strategy_with_the_largest_source_fits_even_when_every_character_is_escaped() {
         let source = "\"".repeat(STRATEGY_SOURCE_LIMIT);
-        let body = json!({"name": "가".repeat(40), "source": source, "lastRun": {"cagr": 12.5, "maxDrawdown": -30.25, "sharpe": 1.1, "trades": 1234, "generation": 9_007_199_254_740_991_i64, "ranAt": 1_794_152_040}, "updatedAt": 1_794_152_040});
+        let left_out = vec![json!({"condition": 10, "reason": "\"".repeat(500)}); 16];
+        let origin = json!({"screenId": "a".repeat(64), "name": "가".repeat(40), "fingerprint": "f".repeat(64), "source": source, "leftOut": left_out});
+        let body = json!({"name": "가".repeat(40), "source": source, "origin": origin, "lastRun": {"cagr": 12.5, "maxDrawdown": -30.25, "sharpe": 1.1, "trades": 1234, "generation": 9_007_199_254_740_991_i64, "ranAt": 1_794_152_040}, "updatedAt": 1_794_152_040});
         assert!(live(DocumentKind::Strategy, "S1", body).check().is_ok());
     }
 
@@ -329,7 +331,7 @@ mod tests {
     fn the_limits_keep_the_values_the_routes_had() {
         let limits = DocumentKind::ALL.map(DocumentKind::body_limit);
         assert_eq!((JSON_LIMIT, MAX_CHART_WINDOWS), (64 * 1024, 8));
-        assert_eq!(limits, [WATCHLISTS_LIMIT, 128 * 1024, 64 * 1024, 9 * 64 * 1024 + 16 * 1024, 64 * 1024, HEATMAP_THEMES_LIMIT, 144 * 1024, 64 * 1024, 2 * 64 * 1024 + 16 * 1024]);
+        assert_eq!(limits, [WATCHLISTS_LIMIT, 128 * 1024, 64 * 1024, 9 * 64 * 1024 + 16 * 1024, 64 * 1024, HEATMAP_THEMES_LIMIT, 320 * 1024, 64 * 1024, 2 * 64 * 1024 + 16 * 1024]);
         assert_eq!(WATCHLISTS_LIMIT, 7_356_676);
         assert_eq!(HEATMAP_THEMES_LIMIT, 145_236);
     }

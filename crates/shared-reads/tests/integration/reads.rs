@@ -387,7 +387,7 @@ impl AccountDocuments for UnreadableDocuments {
 async fn a_failing_document_store_is_a_server_error_and_not_a_missing_indicator() {
     let h = Harness::with(|dir| ReadsConfig { screener_db: Some(screener_copy(dir)), ..config(dir) }, Some(Arc::new(UnreadableDocuments)));
     let screen = json!({"id": "S1", "name": "내 지표", "markets": [], "exclude": [], "conditions": [{"kind": "custom_indicator", "period": "D", "recentBars": 1, "indicatorId": "mine", "output": {"from": "variable", "name": "signal"}, "test": {"kind": "holds"}}]});
-    let requests = [("/api/screener/run", screen.clone()), ("/api/screener/live", json!({"screen": screen, "known": null}))];
+    let requests = [("/api/screener/run", screen.clone()), ("/api/backtest/from-screen", screen.clone()), ("/api/screener/live", json!({"screen": screen, "known": null}))];
     for (path, body) in requests {
         let answer = h.send(Request::post(path).header("content-type", "application/json").body(Body::from(body.to_string())).unwrap()).await;
         assert_eq!((answer.0, answer.1["error"]["code"].as_str(), answer.1["error"]["message"].as_str()), (500, Some("internal"), Some("내 지표를 읽지 못했습니다. 잠시 뒤 다시 시도하세요")), "{path}: {}", answer.1);

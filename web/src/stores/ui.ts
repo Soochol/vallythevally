@@ -14,7 +14,7 @@ import type { SoundPrefs } from "../persist/soundPrefs";
 import { resolveLadderDensity, type OrderSettings } from "../layout/windows/orderSettings";
 import { activeThresholdWon, isValidThresholdWon, presetOf, sameTradeHighlight, type TradeHighlight } from "../layout/windows/tradeHighlight";
 import type { WhaleMinWon } from "../layout/windows/whaleThreshold";
-import { appliedDensity, chosenDensity, DEFAULT_DENSITY, subscribeDensity, type Density } from "../persist/density";
+import { appliedDensity, DEFAULT_DENSITY, subscribeDensity, type Density } from "../persist/density";
 import { type CrosshairSyncPref, DEFAULT_UI_PREFS, MAX_RECENT, type ReplayFutureBarsMode, type Theme, type UiExtra, type UiPrefs } from "../persist/uiState";
 import type { StoredJournalRules } from "../persist/journalRules";
 import { usePeeked } from "./settingsPeek";
@@ -186,9 +186,6 @@ export const useOrderSettings = (): OrderSettings => useUiStore((s) => s.prefs.o
 
 export const useDensity = (): Density =>
   useSyncExternalStore(subscribeDensity, () => appliedDensity(), () => DEFAULT_DENSITY);
-
-export const useChosenDensity = (): Density =>
-  useSyncExternalStore(subscribeDensity, () => chosenDensity(), () => DEFAULT_DENSITY);
 
 export const useLadderDensity = (): Density => {
   const spacing = useOrderSettings().ladderDensity;

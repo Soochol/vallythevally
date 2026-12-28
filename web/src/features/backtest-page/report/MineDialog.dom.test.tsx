@@ -14,7 +14,7 @@ import { useStrategies } from "./useStrategies";
 const limited = () => new ApiRequestError("rate_limited", "한도 초과", { reason: "rate_limited", retryAt: Math.ceil(Date.now() / 1000) + 1 });
 
 function Dialog({ onOpen }: { onOpen: (source: string) => void }) {
-  const strategies = useStrategies("", null, onOpen, true);
+  const strategies = useStrategies({ source: "" }, null, (opened) => onOpen(opened.source), true);
   return <MineDialog strategies={strategies} curveOf={() => null} onPin={() => undefined} onRunning={() => undefined} onClose={() => undefined} />;
 }
 

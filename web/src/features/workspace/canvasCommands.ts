@@ -8,7 +8,7 @@ import type { WindowId } from "../../layout/kinds";
 import type { CanvasPlacement, DockPlacement } from "../../layout/placement";
 import { growForWatchWidth } from "../../layout/watchWidth";
 import { resolveLadderDensity, type LadderSpacing } from "../../layout/windows/orderSettings";
-import { appliedDensity, chooseDensity, densityStep, endDensityPeek, type Density } from "../../persist/density";
+import { appliedDensity, chooseDensity, densityStep, type Density } from "../../persist/density";
 import { useLayoutStore, windowRefs } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { ladderDensity, useUiStore } from "../../stores/ui";
@@ -68,7 +68,6 @@ export function setLadderSpacing(spacing: LadderSpacing) {
 }
 
 export function setGlobalDensity(density: Density) {
-  endDensityPeek();
   const prevGlobal = appliedDensity();
   const prevLadder = ladderDensity();
   const { prefs } = useUiStore.getState();

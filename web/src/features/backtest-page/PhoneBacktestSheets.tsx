@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { BacktestParamValue } from "../../api/generated/BacktestParamValue";
 import type { BacktestResult } from "../../api/generated/BacktestResult";
 import type { BacktestTrade } from "../../api/generated/BacktestTrade";
+import type { StrategyOrigin } from "../../api/generated/StrategyOrigin";
 import type { StrategySummary } from "../../api/generated/StrategySummary";
 import { ApiRequestError } from "../../api/http";
 import { fetchStrategy, saveStrategy } from "../../api/strategies";
@@ -53,7 +54,7 @@ export interface PhoneBacktestStrategySheetProps {
   readonly open: boolean;
   readonly activeName: string;
   readonly onClose: () => void;
-  readonly onPickSource: (source: string, kind: SpeechMode | "open") => void;
+  readonly onPickSource: (source: string, kind: SpeechMode | "open", origin?: StrategyOrigin) => void;
 }
 
 export function PhoneBacktestStrategySheet({
@@ -75,8 +76,8 @@ export function PhoneBacktestStrategySheet({
     setLoadError(null);
     try {
       const strategy = await fetchStrategy(summary.id);
-      onPickSource(strategy.source, "open");
-      writeOpened({ id: strategy.id, revision: strategy.revision, source: strategy.source });
+      onPickSource(strategy.source, "open", strategy.origin);
+      writeOpened({ id: strategy.id, revision: strategy.revision, source: strategy.source, origin: strategy.origin });
       onClose();
     } catch (error: unknown) {
       setLoadError(error instanceof ApiRequestError ? error.message : "전략을 열지 못했습니다");
@@ -145,6 +146,7 @@ export function PhoneBacktestStrategySheet({
 export interface PhoneBacktestMoreSheetProps {
   readonly open: boolean;
   readonly source: string;
+  readonly origin?: StrategyOrigin;
   readonly located: Located | null;
   readonly current: boolean;
   readonly result: BacktestResult | null;
@@ -154,7 +156,7 @@ export interface PhoneBacktestMoreSheetProps {
   readonly onClose: () => void;
   readonly onSetPeriod: (code: PeriodCode) => void;
   readonly onSetStart: (start: string | null) => void;
-  readonly onPickSource: (source: string, kind: SpeechMode | "open") => void;
+  readonly onPickSource: (source: string, kind: SpeechMode | "open", origin?: StrategyOrigin) => void;
   readonly onUndo: () => void;
   readonly onRecordRun: () => void;
   readonly onOpenRun: (run: ExperimentRun) => void;
@@ -164,6 +166,7 @@ export interface PhoneBacktestMoreSheetProps {
 export function PhoneBacktestMoreSheet({
   open,
   source,
+  origin,
   located,
   current,
   result,
@@ -201,10 +204,11 @@ export function PhoneBacktestMoreSheet({
         id,
         name,
         source,
+        origin,
         lastRun: result ? runOf(result, Math.floor(Date.now() / 1000)) : null,
         revision: nextRevision(opened?.revision ?? 0),
       });
-      writeOpened({ id: saved.id, revision: saved.revision, source });
+      writeOpened({ id: saved.id, revision: saved.revision, source, origin });
       setSaveMessage(`${object(`「${saved.name}」`)} 저장했습니다`);
     } catch (error: unknown) {
       setSaveMessage(error instanceof ApiRequestError ? error.message : "저장하지 못했습니다");

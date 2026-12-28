@@ -2,9 +2,9 @@ import { densityLabel } from "../../persist/density";
 import { LADDER_DENSITY_LABEL, resolveLadderDensity } from "../../layout/windows/orderSettings";
 import { useDensity, useOrderSettings } from "../../stores/ui";
 import { ladderMetrics } from "../order/LadderSpacingField";
-import { DensitySlider } from "../ui/DensitySlider";
 import type { SegmentedOption } from "../ui/Segmented";
 import { setLadderSpacing } from "../workspace/canvasCommands";
+import { DensityBars } from "./DensityBars";
 import { SettingsChoice } from "./SettingsChoice";
 import "./screen-tab.css";
 
@@ -32,7 +32,7 @@ export function LadderSpacingSection() {
         />
       </div>
       {spacing !== "auto" && (
-        <DensitySlider label={`${LADDER_DENSITY_LABEL} 단계`} value={spacing} valueText={`${densityLabel(spacing)} · ${ladderMetrics(spacing)}`} onChange={setLadderSpacing} />
+        <DensityBars label={`${LADDER_DENSITY_LABEL} 단계`} value={spacing} valueText={`${densityLabel(spacing)} · ${ladderMetrics(spacing)}`} onChange={setLadderSpacing} />
       )}
     </section>
   );

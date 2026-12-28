@@ -10,6 +10,12 @@ import { ALL, curvesOf, focusFits, monthOf, type Focus } from "./curves";
 import { EquityChart } from "./EquityChart";
 import { MonthlyHeatmap } from "./MonthlyHeatmap";
 import { readDraft, writeDraft } from "./draft";
+import type { StrategyOrigin } from "../../api/generated/StrategyOrigin";
+import { sellsOnlyAfter, sameBuyPart, withBuyPart } from "./fromScreen/buyPart";
+import { takeIncomingStrategy, useIncomingStrategy } from "./fromScreen/incoming";
+import { OriginLine } from "./fromScreen/OriginLine";
+import { leftOutText, sameDoc, type StrategyDoc } from "./fromScreen/origin";
+import { useOriginStatus } from "./fromScreen/useOriginStatus";
 import { SpeechPanel, type SpeechRequest } from "./SpeechPanel";
 import { SweepPanel } from "./SweepPanel";
 import { TimingPanel } from "./TimingPanel";
@@ -56,41 +62,45 @@ import "./backtestPage.css";
 
 const HISTORY = 30;
 const STALE_MARK_DELAY_MS = 1500;
+const IMPORTED_HOLD_BARS = 20;
 
 type PickKind = SpeechMode | "open";
 
 interface Earlier {
-  source: string;
+  doc: StrategyDoc;
   reopen?: Opened | null;
 }
 
 export function BacktestPage() {
   const desktop = useMediaQuery(DESKTOP_QUERY);
-  const [source, setSource] = useState(readDraft);
+  const [doc, setDoc] = useState(readDraft);
+  const { source, origin } = doc;
+  const setSource = (next: string) => setDoc((now) => ({ ...now, source: next }));
   const [history, setHistory] = useState<Earlier[]>([]);
-  const change = (next: string, leaving: Omit<Earlier, "source">) => {
-    if (next === source) return;
+  const change = (next: StrategyDoc, leaving: Omit<Earlier, "doc">) => {
+    if (sameDoc(next, doc)) return;
     forgetTuning();
-    setHistory((h) => [...h, { source, ...leaving }].slice(-HISTORY));
-    setSource(next);
+    setHistory((h) => [...h, { doc, ...leaving }].slice(-HISTORY));
+    setDoc(next);
   };
-  const replace = (next: string) => change(next, {});
+  const replace = (next: string) => change({ ...doc, source: next }, {});
   const record = (next: string) => {
-    if (next !== source) setHistory((h) => [...h, { source }].slice(-HISTORY));
+    if (next !== source) setHistory((h) => [...h, { doc }].slice(-HISTORY));
   };
-  const switchStrategy = (next: string) => change(next, { reopen: readOpened() });
-  const startNew = (next: string) => {
+  const switchStrategy = (next: StrategyDoc) => change(next, { reopen: readOpened() });
+  const startNew = (next: StrategyDoc) => {
+    if (sameDoc(next, doc)) return;
     switchStrategy(next);
     strategies.reopen(null);
   };
-  const pick = (next: string, kind: PickKind) => (kind === "new" ? startNew(next) : kind === "open" ? switchStrategy(next) : replace(next));
+  const pick = (next: string, kind: PickKind, from?: StrategyOrigin) => (kind === "new" ? startNew({ source: next }) : kind === "open" ? switchStrategy({ source: next, origin: from }) : replace(next));
   const undo = () => {
-    const at = history.findLastIndex((entry) => entry.source !== source || entry.reopen !== undefined);
+    const at = history.findLastIndex((entry) => !sameDoc(entry.doc, doc) || entry.reopen !== undefined);
     const previous = history[at];
     if (previous === undefined) return;
     setHistory((h) => h.slice(0, at));
     forgetTuning();
-    setSource(previous.source);
+    setDoc(previous.doc);
     if (previous.reopen !== undefined) strategies.reopen(previous.reopen);
   };
   const service = useLanguageService();
@@ -108,7 +118,7 @@ export function BacktestPage() {
   const run = minute
     ? { phase: minuteRun.phase, result: minuteRun.result, cached: false, diagnostics: minuteRun.diagnostics, located: minuteLocated, resultSource: minuteRun.resultSource, failure: minuteRun.failure, resultLocated: null, adopt: (_: Located) => undefined }
     : server;
-  useEffect(() => writeDraft(source), [source]);
+  useEffect(() => writeDraft(doc), [doc]);
   const [formatTick, setFormatTick] = useState(0);
   const current = run.located !== null && run.located.source === source;
   const [kpiBase, setKpiBase] = useState<BacktestMetrics | null>(null);
@@ -237,7 +247,32 @@ export function BacktestPage() {
   const [speech, setSpeech] = useState<SpeechRequest | null>(null);
   const tradeStepper = useRef<((by: 1 | -1) => void) | null>(null);
   const openHotkeySheet = useSelectionStore((s) => s.openHotkeySheet);
-  const strategies = useStrategies(source, run.resultSource === source ? run.result : null, switchStrategy, desktop);
+  const strategies = useStrategies(doc, run.resultSource === source ? run.result : null, switchStrategy, desktop);
+  const incoming = useIncomingStrategy((s) => s.strategy);
+  useEffect(() => {
+    const imported = takeIncomingStrategy();
+    if (!imported) return;
+    startNew(imported);
+    server.runNow();
+  }, [incoming]);
+  const originStatus = useOriginStatus(desktop ? origin : undefined);
+  const buyChanged = useMemo(() => origin !== undefined && !sameBuyPart(source, origin.source), [source, origin]);
+  const [swapRefusal, setSwapRefusal] = useState<{ source: string; reasons: string[] } | null>(null);
+  const refuseSwap = (reasons: string[]) => setSwapRefusal({ source, reasons });
+  const swapBuyPart = (donor: string, next: StrategyOrigin) => {
+    const swapped = withBuyPart(source, donor);
+    if (!swapped.ok) return refuseSwap([swapped.reason]);
+    const read = service?.analyze(swapped.source);
+    if (!read?.ok) return refuseSwap(["바꾼 코드를 읽을 수 없어 적용하지 않았습니다. 코드에 고칠 곳이 있는지 확인해 주세요"]);
+    setSwapRefusal(null);
+    change({ source: swapped.source, origin: next }, {});
+  };
+  const reimport = () => {
+    if (originStatus.kind !== "changed" || !origin) return;
+    const { reply, screen } = originStatus;
+    if (reply.kind === "nothing") return refuseSwap(reply.leftOut.length > 0 ? reply.leftOut.map(leftOutText) : ["옮길 수 있는 조건이 없습니다"]);
+    swapBuyPart(reply.source, { screenId: screen.id, name: screen.name, fingerprint: reply.fingerprint, source: reply.source, leftOut: reply.leftOut });
+  };
   const curveStore = useRef(new Map<string, number[]>());
   useEffect(() => {
     if (run.result && run.resultSource !== null) curveStore.current.set(nameOf(run.resultSource), run.result.equity.map((point) => point.equity));
@@ -258,6 +293,7 @@ export function BacktestPage() {
       seq: nextSeq(runs),
       strategyKey: activeName,
       source,
+      origin,
       located: current ? run.located : null,
       result: run.result,
       verdict: verdictReport?.light ?? "ok",
@@ -294,7 +330,7 @@ export function BacktestPage() {
   };
   const openRun = (item: ExperimentRun) => {
     setOpenedRun({ source: item.source, generation: item.generation, seq: item.seq });
-    replace(item.source);
+    change({ source: item.source, origin: item.origin }, {});
   };
   const updateRunMemo = (id: string, memo: string) => {
     void runStore.updateMemo(id, memo).then(() => {
@@ -383,6 +419,7 @@ export function BacktestPage() {
         canUndo={history.length > 0}
         candidatesState={candidatesState}
         onFocus={setFocus}
+        origin={origin}
         onPickSource={pick}
         onUndo={undo}
         onEdit={edit}
@@ -465,7 +502,7 @@ export function BacktestPage() {
             <div className="bt-hero">
               <RuleSentenceView
                 analysis={analysis}
-                located={run.located ? (spelled ?? run.located) : null}
+                located={origin || run.located ? (spelled ?? run.located) : null}
                 startedFrom={basis.located}
                 current={spelled !== null}
                 waiting={arriving && !current}
@@ -473,6 +510,23 @@ export function BacktestPage() {
                 onTune={tune}
                 onRestructure={restructure}
                 columns={result?.columns ?? null}
+                imported={
+                  origin && {
+                    leftOut: origin.leftOut,
+                    source: (
+                      <OriginLine
+                        origin={origin}
+                        status={originStatus}
+                        buyChanged={buyChanged}
+                        disabled={!service}
+                        refusal={swapRefusal?.source === source ? swapRefusal.reasons : []}
+                        onRestore={() => swapBuyPart(origin.source, origin)}
+                        onReimport={reimport}
+                      />
+                    ),
+                    sell: strategyInfo?.period === "1D" && sellsOnlyAfter(source, IMPORTED_HOLD_BARS) && <p className="bt-sell-note">조건식에는 파는 때가 없어 {IMPORTED_HOLD_BARS}일 뒤에 파는 것으로 새로 넣었습니다</p>,
+                  }
+                }
                 stale={stale}
                 onOpenCode={(at) => strategyCode.open(at)}
                 outcome={
@@ -607,7 +661,7 @@ export function BacktestPage() {
         <NewStrategyDialog
           analyze={analyze}
           onPick={(picked) => {
-            startNew(picked);
+            startNew({ source: picked });
             setDialog(null);
           }}
           onSay={(sentence) => {
@@ -615,7 +669,7 @@ export function BacktestPage() {
             setDialog(null);
           }}
           onWriteCode={(picked) => {
-            startNew(picked);
+            startNew({ source: picked });
             setDialog(null);
             strategyCode.open();
           }}

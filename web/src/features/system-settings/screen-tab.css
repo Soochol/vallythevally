@@ -15,7 +15,8 @@
   .sys-den-bar i { display: block; width: 100%; border-radius: var(--sys-den-bar-r); background: color-mix(in srgb, var(--text) 18%, transparent); }
   .sys-den-bar[data-passed] i { background: color-mix(in srgb, var(--text) 55%, transparent); }
   .sys-den-bar[data-current] i { background: var(--text); }
-  .sys-den-bar[data-pointed]:not([data-current]) i { background: color-mix(in srgb, var(--text) 75%, transparent); }
+  .sys-den-bar[data-pointed]:not([data-current]) i { background: color-mix(in srgb, var(--text) 30%, transparent); }
+  .sys-den-bar[data-pointed][data-passed] i { background: color-mix(in srgb, var(--text) 65%, transparent); }
   .sys-den-ends { display: flex; justify-content: space-between; margin-top: var(--s0); color: var(--text-3); font-size: var(--fs-xs); }
   .sys-screen-control + .sys-screen-control { margin-top: var(--s2); }
   .sys-screen-row-quiet .sys-screen-row-text p { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

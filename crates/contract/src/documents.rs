@@ -102,7 +102,7 @@ impl DocumentKind {
             DocumentKind::Settings => 64 * 1024,
             DocumentKind::HeatmapThemes => 160 * 1024,
             DocumentKind::SimilarPatterns => 64 * 1024,
-            DocumentKind::Strategies => 144 * 1024,
+            DocumentKind::Strategies => 320 * 1024,
             DocumentKind::Journal => JOURNAL_MONTH_BYTES,
             DocumentKind::CustomIndicators => 144 * 1024,
         }

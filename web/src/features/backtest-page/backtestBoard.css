@@ -346,6 +346,53 @@ span.bt-mark {
   word-break: keep-all;
 }
 
+.bt-left-out {
+  padding: var(--s0) var(--s2);
+  color: var(--warning);
+  font-size: var(--fs-s);
+  word-break: keep-all;
+}
+
+.bt-origin {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  font-size: var(--fs-s);
+}
+
+.bt-origin p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1) var(--s2);
+  min-height: var(--ctl-s);
+  margin: 0;
+  word-break: keep-all;
+}
+
+.bt-origin b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.bt-origin-kind {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+
+.bt-origin-changed {
+  padding: var(--s1) var(--s2);
+  border-radius: var(--r-m);
+  background: var(--page-well);
+}
+
+.bt-sell-note {
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--fs-s);
+  word-break: keep-all;
+}
+
 .bt-rule-name {
   margin-inline-end: var(--s2);
   color: var(--text-2);
