@@ -320,9 +320,9 @@ collector financials start|pause|resume [--state <폴더>]
 
 인증 중단, 호출 한도 중단, 저장 실패로 바뀌면 `--telegram` 설정으로 텔레그램에 한 번 보낸다. 같은 상태가 이어지는 동안 다시 보내지 않는다. 설정 파일이 없으면 보내지 않는다.
 
-## 스크리너 프로세스
+## 조건검색 프로세스
 
-`collector screener`는 스크리너 일봉 저장소(`screener.duckdb`)를 갱신하고 읽기 전용 사본(`screener-copy.duckdb`)을 내보내는 별도 프로세스다. 감독 데몬의 자식이 아니고 자체 키움·한투 키를 두지 않는다. 종목 목록과 마감 시세는 공용 자료 폴더에서 읽고, 일봉 이력·달력·누락 시세는 감독 데몬의 조회 풀(`query.sock`)로 받는다. `vally-server`(사본 모드)와 `tikk-api`는 사본만 읽기 전용으로 연다([ADR 0075](adr/0075-screener-store-is-updated-by-the-collector-and-servers-only-read-the-copy.md)).
+`collector screener`는 조건검색 일봉 저장소(`screener.duckdb`)를 갱신하고 읽기 전용 사본(`screener-copy.duckdb`)을 내보내는 별도 프로세스다. 감독 데몬의 자식이 아니고 자체 키움·한투 키를 두지 않는다. 종목 목록과 마감 시세는 공용 자료 폴더에서 읽고, 일봉 이력·달력·누락 시세는 감독 데몬의 조회 풀(`query.sock`)로 받는다. `vally-server`(사본 모드)와 `tikk-api`는 사본만 읽기 전용으로 연다([ADR 0075](adr/0075-screener-store-is-updated-by-the-collector-and-servers-only-read-the-copy.md)).
 
 ### 명령
 
@@ -333,7 +333,7 @@ collector screener start [--full] [--state <폴더>]
 collector screener cancel|pause|resume [--state <폴더>]
 ```
 
-- `run`은 스크리너 저장소(`--db`)를 읽기·쓰기로 열어 스케줄과 수정주가 감시 루프를 돌고, 갱신·재조회·`daily_micro` 적재 뒤 사본(`--copy`)을 원자적으로 내보낸다. `--db`가 현재 지원하는 스키마 판보다 높은 판이면 파일을 지우지 않고 오류로 종료하며(`ExecStopPost`로 경보), 이주할 수 없는 옛 판은 `<파일명>.old-v<판>`으로 이름을 바꿔 남긴다. 유닛은 [`vally-screener.service`](../deploy/systemd/vally-screener.service)다.
+- `run`은 조건검색 저장소(`--db`)를 읽기·쓰기로 열어 스케줄과 수정주가 감시 루프를 돌고, 갱신·재조회·`daily_micro` 적재 뒤 사본(`--copy`)을 원자적으로 내보낸다. `--db`가 현재 지원하는 스키마 판보다 높은 판이면 파일을 지우지 않고 오류로 종료하며(`ExecStopPost`로 경보), 이주할 수 없는 옛 판은 `<파일명>.old-v<판>`으로 이름을 바꿔 남긴다. 유닛은 [`vally-screener.service`](../deploy/systemd/vally-screener.service)다.
 - `--state`의 기본은 감독 데몬과 같다. `$XDG_STATE_HOME/vallythevally/collector`이고, `XDG_STATE_HOME`이 없으면 `~/.local/state/vallythevally/collector`다. 조회 풀 소켓은 `<state>/query.sock`에서 찾는다.
 - `--telegram`의 기본은 데몬과 같은 `~/.config/vally/telegram`이다.
 
@@ -341,7 +341,7 @@ collector screener cancel|pause|resume [--state <폴더>]
 
 | 파일 | 뜻 |
 |---|---|
-| `--db` | 스크리너 운영 저장소(`screener.duckdb`). `collector screener run`만 읽기·쓰기로 연다 |
+| `--db` | 조건검색 운영 저장소(`screener.duckdb`). `collector screener run`만 읽기·쓰기로 연다 |
 | `<--db>.writer.lock` | 쓰는 쪽 잠금. 아래 "잠금" |
 | `<state>/query.sock` | 감독 데몬 `--query-pool` 소켓. 꺼져 있거나 닿지 않으면 데몬은 시작하되 `feed_unavailable` 상태로 대기한다 |
 | `<state>/screener.sock` | 상태와 조작 소켓. 권한 600 |
@@ -368,7 +368,7 @@ collector screener cancel|pause|resume [--state <폴더>]
 | [`vally-collector-alert.service`](../deploy/systemd/vally-collector-alert.service) | 데몬이 뜻하지 않게 끝나면 `OnFailure=`와 `ExecStopPost=`가 부른다. journal에 `crit` 줄 하나를 남기고, 텔레그램 설정 파일이 있으면 텔레그램으로도 보낸다 |
 | [`vally-collector-alert-telegram`](../deploy/systemd/vally-collector-alert-telegram) | 경보 유닛이 부르는 `curl` 스크립트. 봇 토큰을 파일에서 읽어 명령줄과 로그에 남기지 않는다 |
 | [`vally-financials.service`](../deploy/systemd/vally-financials.service) | `collector financials run`을 띄운다. `PartOf=vally-collector.service`라 데몬과 함께 멈추고 다시 뜬다. `Restart=on-failure`, 인수 오류와 잠금 실패(종료 코드 2)는 다시 띄우지 않는다. 처음 설치는 [서버 운영 문서](server-operations.md#재무-유닛-첫-설치)를 따른다 |
-| [`vally-screener.service`](../deploy/systemd/vally-screener.service) | `collector screener run`을 띄운다. `PartOf=vally-collector.service`라 데몬과 함께 멈추고 다시 뜬다. `Restart=on-failure`, 인수 오류와 잠금 실패(종료 코드 2)는 다시 띄우지 않는다. 처음 설치는 [서버 운영 문서](server-operations.md#스크리너-유닛-첫-설치)를 따른다 |
+| [`vally-screener.service`](../deploy/systemd/vally-screener.service) | `collector screener run`을 띄운다. `PartOf=vally-collector.service`라 데몬과 함께 멈추고 다시 뜬다. `Restart=on-failure`, 인수 오류와 잠금 실패(종료 코드 2)는 다시 띄우지 않는다. 처음 설치는 [서버 운영 문서](server-operations.md#조건검색-유닛-첫-설치)를 따른다 |
 | [`vally-history.service`](../deploy/systemd/vally-history.service) | `collector history run`을 띄운다. `PartOf=vally-collector.service`라 데몬과 함께 멈추고 다시 뜬다. `Restart=on-failure`, 인수 오류와 잠금 실패(종료 코드 2)는 다시 띄우지 않는다. 미설치 호스트에서도 `collector-install`이 첫 설치·`enable`하고 `collector-restart`가 처음 기동한다 |
 | [`vally-logo.service`](../deploy/systemd/vally-logo.service) | `collector logo run`을 띄워 종목 로고(`crates/collector/src/logo/`)를 받는다. 설치·기동·재시작 규칙은 `vally-history.service`와 같다. 로고가 없어도 화면은 글자 원을 보이므로 텔레그램 경보는 없다 |
 | [`vally-us-futures.service`](../deploy/systemd/vally-us-futures.service) | `collector us-futures run`을 띄워 Yahoo의 미국 지수선물과 미국 현물 지수 시세(`crates/collector/src/us_futures/`, [ADR 0121](adr/0121-us-index-futures-come-from-yahoo-delayed-quotes-as-shared-data.md))를 공용 자료 `us-index-futures`와 `us-spot-indices`에 쓴다. 설치·기동·재시작 규칙은 `vally-history.service`와 같다. 값이 없으면 화면은 그 묶음을 건너뛰므로 텔레그램 경보는 없다 |
