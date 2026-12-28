@@ -1,1 +1,8 @@
 .rail-venue-name { font-size: var(--fs-xs); font-weight: 500; line-height: 1; white-space: nowrap; }
+.ui-popover.venue-pill[data-drop] { width:max-content; transform-origin:right center; }
+.venue-pill-row { position:relative; display:flex; }
+.venue-pill-item { position:relative; height:var(--drop-row); min-width:60px; padding:0 var(--s2); border-radius:16px; color:var(--text-2); font-size:var(--fs-b); font-weight:500; white-space:nowrap; transition:color var(--dur) var(--ease); }
+.venue-pill-item:is(:hover, :focus-visible) { color:var(--text); }
+.venue-pill-item[aria-checked=true] { color:var(--accent-ink); }
+.venue-pill-item::before { content:""; position:absolute; inset:var(--s0) 0; border-radius:15px; background:var(--accent-soft); opacity:0; transition:opacity var(--dur) var(--ease); }
+.venue-pill-item:is(:hover, :focus-visible):not([aria-checked=true])::before { opacity:1; }
