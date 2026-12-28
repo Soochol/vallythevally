@@ -228,6 +228,7 @@ test("현금과 신용 전환은 보유·한도·주문 TR만 바꾸고 창 높�
   await expect(openRows.nth(1).locator(".od-side")).toHaveText("매수");
   await expect(openRows.nth(0).locator(".od-name")).toHaveText("삼성전자");
   const nameCell = openRows.nth(0).locator(".od-name");
+  await page.getByTestId("account-panel").evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished)));
   expect(await nameCell.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
   expect((await nameCell.boundingBox())!.width).toBeGreaterThanOrEqual(40);
   await saveShot(page, "order-cash.png", [win(page)]);

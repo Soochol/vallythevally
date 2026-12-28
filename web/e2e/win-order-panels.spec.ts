@@ -37,6 +37,10 @@ function lastTrade(scenario: Scenario, price: number, seq = 1, qty = 3, venue: "
 
 const tops = (locator: Locator) => locator.evaluateAll((elements) => elements.map((element) => Math.round(element.getBoundingClientRect().top * 10) / 10));
 const topOf = async (locator: Locator) => (await locator.boundingBox())!.y;
+const openedBox = async (panel: Locator) => {
+  await panel.evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished)));
+  return (await panel.boundingBox())!;
+};
 
 const FIRST_LADDER_ROW = (page: Page) => ladderRows(page).first();
 
@@ -55,8 +59,7 @@ test("목록 popover가 단추에 붙어 사다리를 밀지 않고 Esc·바깥 
   await expect(panel).toHaveAttribute("role", "dialog");
   await expect(page.getByTestId("account-holding")).toContainText("삼성전자");
   expect(await topOf(FIRST_LADDER_ROW(page))).toBe(before);
-  await panel.evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished)));
-  const box = (await panel.boundingBox())!;
+  const box = await openedBox(panel);
   const windowBox = (await win(page).boundingBox())!;
   expect(box.width).toBeLessThanOrEqual(400);
   expect(box.height).toBeLessThanOrEqual(240);
@@ -68,7 +71,7 @@ test("목록 popover가 단추에 붙어 사다리를 밀지 않고 Esc·바깥 
   await expect(panel).toHaveCount(0);
 
   await page.getByTestId("account-tab-fills").click();
-  const fillsBox = (await panel.boundingBox())!;
+  const fillsBox = await openedBox(panel);
   expect(fillsBox.x + fillsBox.width).toBeLessThanOrEqual(windowBox.x + windowBox.width);
   await page.keyboard.press("Escape");
   await expect(panel).toHaveCount(0);
@@ -1944,7 +1947,7 @@ test("280px 호가주문 창 보유종목 팝오버는 56px 세 줄 행으로 �
   const rows = page.getByTestId("account-holding");
   await expect(rows).toHaveCount(3);
 
-  const panelBox = (await panel.boundingBox())!;
+  const panelBox = await openedBox(panel);
   const windowBox = (await win(page).boundingBox())!;
   expect(panelBox.width).toBeLessThan(340);
   expect(panelBox.x).toBeGreaterThanOrEqual(windowBox.x);
@@ -2037,7 +2040,7 @@ test("440px 호가주문 창 보유종목 팝오버는 44px 4열로 매입·평�
   })).toBe(true);
   sendTo(kiwoom, KEY_ONE.appKey, tradeFrame("000660", 180_000, { "20": "100020", "11": "0", "12": "0.00" }));
   sendTo(kiwoom, KEY_ONE.appKey, tradeFrame("034020", 83_377, { "20": "100020", "11": "-823", "12": "-0.98" }));
-  const panelBox = (await panel.boundingBox())!;
+  const panelBox = await openedBox(panel);
   expect(panelBox.width).toBeGreaterThanOrEqual(340);
 
   const head = panel.locator(".od-rows-head");
@@ -2142,7 +2145,7 @@ test("줄이 많을 때 보유종목·미체결·내 체결 팝오버는 폭과 
   await expect(panel).toBeVisible();
   await expectMenuOpened(panel);
   await expect(page.getByTestId("account-holding")).toHaveCount(12);
-  const holdingsBox = (await panel.boundingBox())!;
+  const holdingsBox = await openedBox(panel);
   expect(holdingsBox.width).toBeLessThanOrEqual(400);
   expect(holdingsBox.height).toBeGreaterThan(240);
   expect(holdingsBox.height).toBeLessThanOrEqual(400);
@@ -2152,10 +2155,10 @@ test("줄이 많을 때 보유종목·미체결·내 체결 팝오버는 폭과 
   await page.getByTestId("account-tab-open").click();
   await expect(panel).toHaveAttribute("data-panel", "open");
   await expect(page.getByTestId("account-open-order")).toHaveCount(12);
-  expect((await panel.boundingBox())!.height).toBeLessThanOrEqual(400);
+  expect((await openedBox(panel)).height).toBeLessThanOrEqual(400);
 
   await page.getByTestId("account-tab-fills").click();
   await expect(panel).toHaveAttribute("data-panel", "fills");
   await expect(page.getByTestId("account-fill")).toHaveCount(12);
-  expect((await panel.boundingBox())!.height).toBeLessThanOrEqual(400);
+  expect((await openedBox(panel)).height).toBeLessThanOrEqual(400);
 });
