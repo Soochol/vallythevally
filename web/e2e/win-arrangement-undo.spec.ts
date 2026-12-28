@@ -4,7 +4,7 @@ import { parsePlacement } from "../src/layout/placement";
 import { windowId } from "../src/layout/kinds";
 import { drawings, mirror } from "./drawing-probe";
 import { canvasWindow, cell, chartOf, DEFAULT_LAYOUT_ID, expect, pollSaved, test, type Scenario, windowHeaderById } from "./harness";
-import { grabPoint } from "./window-grab";
+import { dragHeadBy, grabPoint } from "./window-grab";
 import { runCommand } from "./fixtures/layout-commands";
 
 test.use({ clockStart: "20261109100000", viewport: { width: 1440, height: 900 } });
@@ -36,13 +36,7 @@ async function open(page: Page) {
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 }
 
-async function moveWindow(page: Page, id: string, dx: number, dy: number) {
-  const grip = await grabPoint(windowHeaderById(page, id));
-  await page.mouse.move(grip.x, grip.y);
-  await page.mouse.down();
-  await page.mouse.move(grip.x + dx, grip.y + dy, { steps: 8 });
-  await page.mouse.up();
-}
+const moveWindow = (page: Page, id: string, dx: number, dy: number) => dragHeadBy(page, windowHeaderById(page, id), { x: dx, y: dy });
 
 test("캔버스에서 창을 옮긴 뒤 Ctrl+Z로 되돌리고 Ctrl+Shift+Z·Ctrl+Y로 다시 한다", async ({ page, scenario }) => {
   seedCanvas(scenario);
