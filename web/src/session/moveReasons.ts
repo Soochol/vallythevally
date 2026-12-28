@@ -1,12 +1,48 @@
-import { queryOptions } from "@tanstack/react-query";
+import { infiniteQueryOptions, queryOptions, skipToken } from "@tanstack/react-query";
 import { getJson } from "../api/http";
+import { NETWORK_READ_RETRY } from "../api/retry";
+import type { KstDate } from "../api/generated/KstDate";
 import type { MoveReasonDirection } from "../api/generated/MoveReasonDirection";
+import type { MoveReasonHistory } from "../api/generated/MoveReasonHistory";
+import type { MoveReasonHistoryDay } from "../api/generated/MoveReasonHistoryDay";
 import type { MoveReasonList } from "../api/generated/MoveReasonList";
 import type { MoveReasons } from "../api/generated/MoveReasons";
 import type { SymbolCode } from "../api/generated/SymbolCode";
+import { shiftDays } from "../lib/kstDate";
 import { refetchWhileMarketOpen } from "./marketOverview";
 
 export const MOVE_REASON_REFRESH_MS = 60_000;
+export const MOVE_REASON_HISTORY_PAGE_DAYS = 30;
+
+const historyPath = (symbol: SymbolCode, limit: number, before: KstDate | null) =>
+  `/api/symbols/${encodeURIComponent(symbol)}/move-reasons/history?limit=${limit}${before === null ? "" : `&before=${before.replaceAll("-", "")}`}`;
+
+export const nextMoveReasonHistoryPage = (page: MoveReasonHistory): KstDate | undefined =>
+  page.days.length < MOVE_REASON_HISTORY_PAGE_DAYS ? undefined : page.days.at(-1)?.date;
+
+export const moveReasonHistoryQuery = (symbol: SymbolCode, today: KstDate) =>
+  infiniteQueryOptions({
+    queryKey: ["move-reason-history", symbol, today],
+    queryFn: ({ pageParam, signal }) => getJson<MoveReasonHistory>(historyPath(symbol, MOVE_REASON_HISTORY_PAGE_DAYS, pageParam), signal),
+    initialPageParam: null as KstDate | null,
+    getNextPageParam: nextMoveReasonHistoryPage,
+    staleTime: Infinity,
+    ...NETWORK_READ_RETRY,
+  });
+
+export const moveReasonDayQuery = (symbol: SymbolCode, date: KstDate | null) =>
+  queryOptions({
+    queryKey: ["move-reason-day", symbol, date],
+    queryFn:
+      date === null
+        ? skipToken
+        : async ({ signal }): Promise<MoveReasonHistoryDay | null> => {
+            const { days } = await getJson<MoveReasonHistory>(historyPath(symbol, 1, shiftDays(date, 1)), signal);
+            return days[0]?.date === date ? days[0] : null;
+          },
+    staleTime: Infinity,
+    ...NETWORK_READ_RETRY,
+  });
 
 export const moveReasonQuery = (symbol: SymbolCode) =>
   queryOptions({

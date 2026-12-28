@@ -8,7 +8,12 @@ import {
   formatThemeMoveLabel,
   MOVE_REASON_WHY,
   moveReasonCard,
+  moveReasonDayCard,
+  moveReasonDayLabel,
+  moveReasonHistoryLine,
 } from "./moveReasonModel";
+import type { MoveReasonHistoryDay } from "../../api/generated/MoveReasonHistoryDay";
+import { MOVE_REASON_HISTORY_PAGE_DAYS, nextMoveReasonHistoryPage } from "../../session/moveReasons";
 
 const NINE_41_KST = Date.UTC(2026, 11, 22, 0, 41) / 1000;
 const NINE_45_KST = Date.UTC(2026, 11, 22, 0, 45) / 1000;
@@ -91,5 +96,52 @@ describe("moveReasonModel shared formatters", () => {
     expect(
       formatMoveReasonPrimary({ kind: "theme", source: "recommended", themeName: "로봇", sameDirectionCount: 7 }, "down"),
     ).toEqual({ kind: "theme", text: "로봇 동반 하락" });
+  });
+});
+
+const historyNews = { since: NINE_41_KST, heldSecs: 600, detail: news.detail };
+
+const bothWays = (up: number, down: number): MoveReasonHistoryDay => ({
+  date: "2026-12-22",
+  moves: [
+    { direction: "down", peakChangePct: down, reasons: [{ since: NINE_45_KST, heldSecs: 60, detail: { ...themeDetail, themeName: "로봇" } }] },
+    { direction: "up", peakChangePct: up, reasons: [historyNews] },
+  ],
+});
+
+describe("moveReasonModel history", () => {
+  test("a day with both directions shows the larger move", () => {
+    expect(moveReasonDayCard(bothWays(4.2, -7.5))?.title).toBe("내린 이유");
+    expect(moveReasonDayCard(bothWays(9.1, -7.5))?.title).toBe("오른 이유");
+    expect(moveReasonDayCard(bothWays(7.5, -7.5))?.title).toBe("오른 이유");
+  });
+
+  test("a line carries the date, the peak and the first reason's card message", () => {
+    expect(moveReasonHistoryLine(bothWays(4.2, -7.5), "2026-12-29")).toEqual({
+      date: "2026-12-22",
+      label: "12월 22일",
+      direction: "down",
+      peak: "−7.50%",
+      message: "로봇 12종목 중 10종목 하락",
+    });
+  });
+
+  test("a date in another year carries the year", () => {
+    expect(moveReasonDayLabel("2026-12-24", "2027-01-04")).toBe("2026년 12월 24일");
+  });
+
+  test("a day without reasons has no card and no line", () => {
+    const empty: MoveReasonHistoryDay = { date: "2026-12-22", moves: [] };
+    expect(moveReasonDayCard(empty)).toBeNull();
+    expect(moveReasonHistoryLine(empty, "2026-12-29")).toBeNull();
+  });
+
+  test("a full page continues before its oldest day and a short page ends the list", () => {
+    const page = (count: number) => ({
+      symbol: "005930",
+      days: Array.from({ length: count }, (_, index) => ({ date: `2026-11-${String(count - index).padStart(2, "0")}`, moves: [] })),
+    });
+    expect(nextMoveReasonHistoryPage(page(MOVE_REASON_HISTORY_PAGE_DAYS))).toBe("2026-11-01");
+    expect(nextMoveReasonHistoryPage(page(MOVE_REASON_HISTORY_PAGE_DAYS - 1))).toBeUndefined();
   });
 });

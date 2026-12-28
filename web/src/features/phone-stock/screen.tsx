@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
+import type { KstDate } from "../../api/generated/KstDate";
 import type { ChartSource } from "../../api/savedSource";
 import { useSymbolInfo } from "../../api/queries";
 import type { CellStatus } from "../../chart/ChartController";
@@ -15,6 +16,7 @@ import { useExpectedQuote } from "../../stores/liveExpected";
 import { useQuotePreviousClose } from "../../stores/quotePreviousClose";
 import { useUiStore, useVenue } from "../../stores/ui";
 import { BookIcon, ChartIcon, InfoIcon, ProgramIcon } from "../../ui/icons";
+import { useChartDateJump } from "../jump/useChartDateJump";
 import { PhoneBottomBar, type PhoneBottomBarItems } from "../phone-shell/PhoneBottomBar";
 import { usePhoneShellStore } from "../phone-shell/phoneState";
 import type { PhoneScreenProps } from "../phone-shell/registry";
@@ -126,6 +128,11 @@ export default function PhoneStockScreen({
   );
 
   const drawingEditable = showChartPane && drawingTool !== null;
+  const jumpChartToDate = useChartDateJump(PHONE_STOCK_CELL_ID, symbol, showChartPane && status.kind === "ready");
+  const showReasonDate = (date: KstDate) => {
+    if (!showChartPane) onSetSection("chart");
+    jumpChartToDate(date);
+  };
 
   useEffect(
     () =>
@@ -337,6 +344,8 @@ export default function PhoneStockScreen({
           cellId={PHONE_STOCK_CELL_ID}
           symbol={symbol}
           info={info}
+          period={period}
+          onPickReasonDate={showReasonDate}
           activeSection={activeSection}
           {...stockHead}
           dayRange={dayRange}

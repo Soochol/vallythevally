@@ -32,6 +32,7 @@ import type { QuoteDepthPage } from "../../src/api/generated/QuoteDepthPage";
 import type { QuoteTotalsPage } from "../../src/api/generated/QuoteTotalsPage";
 import type { SymbolDaySummary } from "../../src/api/generated/SymbolDaySummary";
 import type { SymbolKrxClose } from "../../src/api/generated/SymbolKrxClose";
+import type { MoveReasonHistory } from "../../src/api/generated/MoveReasonHistory";
 import type { MoveReasonList } from "../../src/api/generated/MoveReasonList";
 import type { MoveReasons } from "../../src/api/generated/MoveReasons";
 import type { SymbolInfo } from "../../src/api/generated/SymbolInfo";
@@ -435,6 +436,8 @@ export class Scenario {
     }
     const moveReason = /^\/api\/symbols\/([^/]+)\/move-reason$/.exec(path);
     if (moveReason && method === "GET") return { body: { symbol: decodeURIComponent(moveReason[1]!), direction: null, items: [] } satisfies MoveReasons };
+    const moveReasonHistory = /^\/api\/symbols\/([^/]+)\/move-reasons\/history$/.exec(path);
+    if (moveReasonHistory && method === "GET") return { body: { symbol: decodeURIComponent(moveReasonHistory[1]!), days: [] } satisfies MoveReasonHistory };
     if (path === "/api/move-reasons" && method === "GET") {
       const direction = url.searchParams.get("direction");
       if (direction !== "up" && direction !== "down") return error(400, "bad_request", "Invalid direction");

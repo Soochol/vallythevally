@@ -15,7 +15,7 @@ import { matchesSnapTarget, useChartPointerStore } from "../../stores/chartPoint
 import { useCodeStage } from "../../stores/customIndicatorStage";
 import { cellDrawing, useDrawingSession } from "../../stores/drawingSession";
 import { useGroupDateStore } from "../../stores/groupDate";
-import { useJumpBadge, useJumpBadgeStore } from "../../stores/jumpBadge";
+import { useJumpBadgeStore } from "../../stores/jumpBadge";
 import { useMatchedDayStore } from "../../stores/matchedDay";
 import { chartNumber, chartWindows, useCell, useLayoutStore } from "../../stores/layout";
 import { useMarketSource } from "../../stores/kiwoomLink";
@@ -35,11 +35,14 @@ import { useShownSettings } from "../indicator-command/preview";
 import { useIndicatorGhost } from "../indicator-command/ghost";
 import { removeIndicatorWithUndo } from "../indicator-inspector/removalUndo";
 import { CompanyMark } from "../list/SymbolMark";
+import { useChartDateJump } from "../jump/useChartDateJump";
 import { InlineSymbolInput } from "../market-window/InlineSymbolInput";
+import { useReasonCardOpen } from "../move-reason/reasonCardOpen";
 import { SimilarChartOverlay } from "../similar/SimilarChartOverlay";
 import { SimilarNavBar } from "../similar/SimilarNavBar";
 import { marketFeatureOn } from "../status/marketFeed";
 import { ChartReplayFills } from "../tick-replay/ChartReplayFills";
+import { useSymbolRowMenu } from "../watch/SymbolRowMenu";
 import { useWindowHeadSlot } from "../workspace/windowHeadSlot";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { AxisMode } from "./AxisMode";
@@ -131,7 +134,11 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
   const [symbolAnchor, setSymbolAnchor] = useState<HTMLElement | null>(null);
   const [sourceAnchor, setSourceAnchor] = useState<HTMLElement | null>(null);
   const [reasonAnchor, setReasonAnchor] = useState<HTMLElement | null>(null);
-  const pastView = useJumpBadge(cellId) !== null;
+  const [reasonOpen, setReasonOpen] = useReasonCardOpen(cell.symbol);
+  const jumpToReasonDate = useChartDateJump(cellId, cell.symbol, status.kind === "ready");
+  const { rowMenuOf, rowMenu } = useSymbolRowMenu(sectionEl, [
+    { kind: "action", label: "지난 이유", glyph: "past", onSelect: () => setReasonOpen("pinned") },
+  ]);
   const [source, setSource] = useState<ChartSource | null>(null);
   const [replayGoCursor, setReplayGoCursor] = useState(false);
   const onStatusRef = useRef(onStatus);
@@ -305,6 +312,7 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
 
   const cellNumber = useLayoutStore((s) => chartNumber(s.layout, cellId));
   const name = info?.name ?? cell.symbol;
+  const isIndex = isIndexCode(cell.symbol);
 
   return (
     <section
@@ -317,13 +325,27 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
     >
       <div ref={chartEl} className="isolate absolute inset-0" />
       {status.kind === "ready" && <AxisMode cellId={cellId} corner={corner} />}
-      {symbolAnchor && createPortal(<><CompanyMark code={cell.symbol} name={name} size="name" /><InlineSymbolInput windowId={cellId} code={cell.symbol} name={info?.name ?? null} allowIndex className="inline-sym-chart" /></>, symbolAnchor)}
+      {symbolAnchor && createPortal(<><CompanyMark code={cell.symbol} name={name} size="name" /><InlineSymbolInput windowId={cellId} code={cell.symbol} name={info?.name ?? null} allowIndex className="inline-sym-chart" menu={isIndex ? undefined : rowMenuOf({ code: cell.symbol, name })} /></>, symbolAnchor)}
+      {rowMenu}
       <DrawingOverlay cellId={cellId} />
       <ChartPriceMenu key={cell.symbol} cellId={cellId} name={name} ctl={ctl} ready={status.kind === "ready"} points={pricePoints} axisWidth={corner.width} />
       {status.kind === "ready" && hasAlerts && <Suspense fallback={null}><PriceAlertLines key={cell.symbol} ctl={ctl} symbol={cell.symbol} kind={info?.kind ?? null} axisWidth={corner.width} /></Suspense>}
       <SimilarChartOverlay cellId={cellId} controllerRef={ctl} hostRef={sectionEl} />
       <SimilarNavBar cellId={cellId} />
-      {reasonAnchor && !pastView && !isIndexCode(cell.symbol) && createPortal(<Suspense fallback={null}><MoveReasonBadge symbol={cell.symbol} /></Suspense>, reasonAnchor)}
+      {reasonAnchor && !isIndex && createPortal(
+        <Suspense fallback={null}>
+          <MoveReasonBadge
+            cellId={cellId}
+            symbol={cell.symbol}
+            period={cell.period}
+            open={reasonOpen}
+            onOpen={setReasonOpen}
+            onPickDate={jumpToReasonDate}
+            fallbackAnchor={symbolAnchor}
+          />
+        </Suspense>,
+        reasonAnchor,
+      )}
       {symbolAnchor && <ChartReplayFills ctl={ctl} cellId={cellId} symbol={cell.symbol} period={cell.period} />}
       <ChartCellOverlays
         venueAnchor={venueAnchor}

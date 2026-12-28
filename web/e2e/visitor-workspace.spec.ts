@@ -14,6 +14,7 @@ import { installChartProbe } from "./chart-probe";
 import { disableSharedWorker, FakeFeedHub, showFeedHubMeta } from "./fixtures/feed-hub";
 import { isPublicHomeRead, isVisitorRead } from "./fixtures/public-mode-data";
 import { rankingRows, serveRankings } from "./fixtures/ranking-data";
+import { historyDay, serveMoveReasonHistory, tradingDates } from "./move-reason-data";
 import { canvasWindow, chartFrame, chartPeriods, DEFAULT_LAYOUT_ID, expect, openChart, pickChartPeriod, reloadChart, shellAlert, test as base, windowHeaderById, type Scenario } from "./harness";
 import { addInput, closeAdd, kindOption, openAdd, switchOn } from "./indicator-ui";
 import { at as replayAt, hoverCollectedBar, seedReplayScenario } from "./replay-tick-fixture";
@@ -470,6 +471,18 @@ test("등락 이유 뱃지와 문구는 로그인 없이 보이고 뉴스를 열
   await addWindow("뉴스")(page);
   await expect(loginDialog(page)).toBeVisible();
   expect(pathsOf(scenario).filter((path) => path.startsWith("/api/news"))).toEqual([]);
+});
+
+test("지난 등락 이유도 로그인 없이 보인다", async ({ page, scenario }) => {
+  const [date] = tradingDates(scenario, "005930", 1);
+  serveMoveReasonHistory(scenario, [historyDay(date!, "down", "지난 증자 결정")]);
+  await visit(page, scenario, "charts");
+
+  await page.locator("[data-inline-symbol-trigger]").first().click({ button: "right" });
+  await page.getByRole("menuitem", { name: "지난 이유" }).click();
+
+  await expect(page.getByTestId("move-reason-day")).toContainText(["지난 증자 결정"]);
+  await expect(loginDialog(page)).toHaveCount(0);
 });
 
 async function logIn(page: Page, scenario: Scenario): Promise<void> {

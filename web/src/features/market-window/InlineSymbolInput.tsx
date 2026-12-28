@@ -19,6 +19,7 @@ import { CompanyMark } from "../list/SymbolMark";
 import { PopItem, PopoverFrame, PopSearchField } from "../overlay/PopoverFrame";
 import { highlight, normalizeQuery } from "../search/highlight";
 import { GROUP_LABEL, searchList, type SearchRow } from "../search/searchList";
+import type { SymbolRowMenuHandlers } from "../watch/SymbolRowMenu";
 import { useWatchlistUnread, WATCHLIST_UNREAD_TITLE } from "../watch/WatchlistUnread";
 
 export interface InlineSymbolInputProps {
@@ -29,6 +30,7 @@ export interface InlineSymbolInputProps {
   readonly placeholder?: string;
   readonly className?: string;
   readonly testId?: string;
+  readonly menu?: SymbolRowMenuHandlers;
 }
 
 const MAX_DROPDOWN_ROWS = 12;
@@ -60,6 +62,7 @@ export function InlineSymbolInput({
   placeholder = "",
   className,
   testId,
+  menu,
 }: InlineSymbolInputProps) {
   const [editing, setEditing] = useState(false);
   const [input, setInput] = useState("");
@@ -311,7 +314,14 @@ export function InlineSymbolInput({
       aria-expanded={editing}
       title={displayText ? `${displayText} · 눌러서 종목 변경` : "종목 입력"}
       onPointerDown={(event) => event.stopPropagation()}
-      onContextMenu={(event) => event.stopPropagation()}
+      onContextMenu={(event) => {
+        menu?.onContextMenu?.(event);
+        event.stopPropagation();
+      }}
+      onKeyDown={(event) => {
+        menu?.onKeyDown?.(event);
+        if (event.defaultPrevented) event.stopPropagation();
+      }}
       onClick={(event) => {
         event.stopPropagation();
         if (editing) inputRef.current?.focus();
