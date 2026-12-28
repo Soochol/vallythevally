@@ -5,12 +5,10 @@ import { sceneWithDraft, type SimilarBandScene } from "./similarBands";
 import { drawSimilarBands, SimilarBandSource, similarBandsExtension, type BandGeometry, type BandPalette } from "./similarBandsPrimitive";
 
 const PALETTE: BandPalette = {
-  caseLine: "case-line",
   caseFill: "case-fill",
   accent: "accent",
   accentFill: "accent-fill",
-  accentInk: "accent-ink",
-  danger: "danger",
+  suggestedFill: "suggested-fill",
   dangerFill: "danger-fill",
   surface: "surface",
   boundaryLine: "boundary",
@@ -85,7 +83,7 @@ describe("drawSimilarBands", () => {
     expect(calls).toEqual([]);
   });
 
-  it("draws a dashed case band, an after-flow shade with its boundary line, and no label", () => {
+  it("draws a case band without an outline, an after-flow shade with its boundary line, and no label", () => {
     const { ctx, calls } = recordingContext();
     const scene: SimilarBandScene = { caseRange: { startIdx: 2, endIdx: 4 }, afterEndIdx: 9, selection: null };
     drawSimilarBands(ctx, scene, GEOMETRY, PALETTE);
@@ -95,9 +93,7 @@ describe("drawSimilarBands", () => {
     expect(callsNamed(calls, "fillRect")[0]!.fillStyle).toBe("surface");
     expect(callsNamed(calls, "moveTo")[0]!.args).toEqual([49.5, 4]);
 
-    const outlines = callsNamed(calls, "stroke").filter((c) => c.strokeStyle === "case-line");
-    expect(outlines).toHaveLength(1);
-    expect(outlines[0]!.dashed).toBe(true);
+    expect(callsNamed(calls, "stroke").map((c) => c.strokeStyle)).toEqual(["boundary"]);
     expect(callsNamed(calls, "fill").some((c) => c.fillStyle === "case-fill")).toBe(true);
     expect(calls.map((c) => c.name)).not.toContain("fillText");
   });
@@ -106,22 +102,22 @@ describe("drawSimilarBands", () => {
     const committed = recordingContext();
     drawSimilarBands(
       committed.ctx,
-      { caseRange: null, afterEndIdx: null, selection: { range: { startIdx: 10, endIdx: 14 }, clamped: null, draft: false } },
+      { caseRange: null, afterEndIdx: null, selection: { range: { startIdx: 10, endIdx: 14 }, clamped: null, draft: false, suggested: false } },
       GEOMETRY,
       PALETTE,
     );
-    expect(callsNamed(committed.calls, "roundRect")).toHaveLength(4);
-    expect(callsNamed(committed.calls, "stroke").some((c) => c.strokeStyle === "accent")).toBe(true);
+    expect(callsNamed(committed.calls, "roundRect")).toHaveLength(3);
+    expect(callsNamed(committed.calls, "fill").map((c) => c.fillStyle)).toEqual(["accent-fill", "accent", "accent"]);
+    expect(callsNamed(committed.calls, "stroke")).toHaveLength(0);
 
     const draft = recordingContext();
     drawSimilarBands(draft.ctx, sceneWithDraft({ startIdx: 10, endIdx: 14 }, null), GEOMETRY, PALETTE);
-    expect(callsNamed(draft.calls, "roundRect")).toHaveLength(2);
+    expect(callsNamed(draft.calls, "roundRect")).toHaveLength(1);
   });
 
   it("switches to the danger colors while clamped", () => {
     const { ctx, calls } = recordingContext();
     drawSimilarBands(ctx, sceneWithDraft({ startIdx: 10, endIdx: 11 }, "min"), GEOMETRY, PALETTE);
-    expect(callsNamed(calls, "stroke").every((c) => c.strokeStyle === "danger")).toBe(true);
     expect(callsNamed(calls, "fill").every((c) => c.fillStyle === "danger-fill")).toBe(true);
   });
 });

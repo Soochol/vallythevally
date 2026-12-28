@@ -17,7 +17,6 @@ import { useSelectionStore } from "../../stores/selection";
 import { useAccountStore } from "../../stores/account";
 import { useSimilarStore } from "../../stores/similar";
 import { DEFAULT_SIMILAR_FILTERS } from "../../stores/similarExplain";
-import { SimilarChartHeadTools } from "./SimilarChartHeadTools";
 import { SimilarNavBar } from "./SimilarNavBar";
 import { SimilarWindow } from "./SimilarWindow";
 import { useSimilarLibraryStore } from "./libraryStore";
@@ -86,7 +85,7 @@ describe("SimilarWindow lastRef auto-restore retry", () => {
         ],
       },
     });
-    useSimilarStore.setState({ windows: {}, selectModeByCell: {} });
+    useSimilarStore.setState({ windows: {} });
   });
 
   afterEach(() => {
@@ -106,7 +105,7 @@ describe("SimilarWindow lastRef auto-restore retry", () => {
     await waitFor(
       () => {
         expect(searchSpy).toHaveBeenCalledTimes(2);
-        expect(screen.getByTestId("similar-ref-card")).toBeTruthy();
+        expect(screen.getByTestId("similar-stage")).toBeTruthy();
       },
       { timeout: 2000 },
     );
@@ -150,7 +149,7 @@ describe("SimilarWindow lastRef auto-restore retry", () => {
     await waitFor(
       () => {
         expect(strictSpy).toHaveBeenCalledTimes(2);
-        expect(screen.getByTestId("similar-ref-card")).toBeTruthy();
+        expect(screen.getByTestId("similar-stage")).toBeTruthy();
       },
       { timeout: 2000 },
     );
@@ -204,7 +203,7 @@ describe("similar link isolation in UI and hotkeys", () => {
       groupSymbols: {},
     });
     useSelectionStore.setState({ activeCell: chartA, hoveredCell: null, dialog: null, chartPop: null, toast: null });
-    useSimilarStore.setState({ windows: {}, selectModeByCell: {} });
+    useSimilarStore.setState({ windows: {} });
   });
 
   afterEach(() => {
@@ -212,7 +211,7 @@ describe("similar link isolation in UI and hotkeys", () => {
     cleanup();
   });
 
-  it("clears chart head tools and nav bar and prevents spreading when similar window is switched to link=null", async () => {
+  it("clears the nav bar and prevents spreading when similar window is switched to link=null", async () => {
     vi.spyOn(api, "searchSimilarPatterns").mockResolvedValueOnce({
       ...sampleResponse(),
       matches: [
@@ -230,24 +229,18 @@ describe("similar link isolation in UI and hotkeys", () => {
     render(
       <div>
         <div data-testid="cell-a">
-          <SimilarChartHeadTools cellId={chartA} />
           <SimilarNavBar cellId={chartA} />
         </div>
         <div data-testid="cell-b">
-          <SimilarChartHeadTools cellId={chartB} />
           <SimilarNavBar cellId={chartB} />
         </div>
         <div data-testid="cell-off">
-          <SimilarChartHeadTools cellId={chartOff} />
           <SimilarNavBar cellId={chartOff} />
         </div>
       </div>,
     );
 
-    expect(screen.getByTestId("cell-a").querySelector('[data-testid="chart-similar-select-toggle"]')).not.toBeNull();
     expect(screen.getByTestId("cell-a").querySelector('[data-testid="similar-nav-bar"]')).not.toBeNull();
-    expect(screen.getByTestId("cell-b").querySelector('[data-testid="chart-similar-select-toggle"]')).toBeNull();
-    expect(screen.getByTestId("cell-off").querySelector('[data-testid="chart-similar-select-toggle"]')).toBeNull();
 
     act(() => {
       useLayoutStore.setState((s) => ({
@@ -258,11 +251,8 @@ describe("similar link isolation in UI and hotkeys", () => {
       }));
     });
 
-    expect(screen.getByTestId("cell-a").querySelector('[data-testid="chart-similar-select-toggle"]')).toBeNull();
     expect(screen.getByTestId("cell-a").querySelector('[data-testid="similar-nav-bar"]')).toBeNull();
-    expect(screen.getByTestId("cell-b").querySelector('[data-testid="chart-similar-select-toggle"]')).toBeNull();
     expect(screen.getByTestId("cell-b").querySelector('[data-testid="similar-nav-bar"]')).toBeNull();
-    expect(screen.getByTestId("cell-off").querySelector('[data-testid="chart-similar-select-toggle"]')).toBeNull();
     expect(screen.getByTestId("cell-off").querySelector('[data-testid="similar-nav-bar"]')).toBeNull();
   });
 
@@ -379,7 +369,7 @@ describe("SimilarWindow list and cards", () => {
       groupSymbols: {},
     });
     useSelectionStore.setState({ activeCell: chartA, hoveredCell: null, dialog: null, chartPop: null, toast: null });
-    useSimilarStore.setState({ windows: {}, selectModeByCell: {} });
+    useSimilarStore.setState({ windows: {} });
     vi.spyOn(api, "fetchSimilarPatterns").mockResolvedValue([]);
     vi.spyOn(api, "searchSimilarPatterns").mockResolvedValueOnce({
       ...sampleResponse(),
@@ -426,90 +416,98 @@ describe("SimilarWindow list and cards", () => {
     expect(useSimilarStore.getState().windows[simId]?.session?.cursorKey).toBe("005380@2026-09-04");
   });
 
-  it("does not open a tooltip when a result row is hovered", async () => {
+  const stageCase = () => screen.getByTestId("similar-stage").getAttribute("data-shown-case");
+
+  it("keeps the overlaid case while rows are pointed at and changes it on click", async () => {
     await renderWithSession();
-    vi.useFakeTimers();
-    expect(screen.queryByRole("tooltip")).toBeNull();
-    expect(screen.queryByTestId("similar-row-tip")).toBeNull();
-    fireEvent.pointerEnter(screen.getAllByTestId("similar-match-row")[0]!);
-    act(() => { vi.advanceTimersByTime(500); });
-    expect(screen.queryByRole("tooltip")).toBeNull();
-    expect(screen.queryByTestId("similar-row-tip")).toBeNull();
+    expect(stageCase()).toBe("000660@2026-09-11");
+    const target = screen.getAllByTestId("similar-match-row")[2]!;
+    fireEvent.pointerEnter(target);
+    expect(stageCase()).toBe("000660@2026-09-11");
+    expect(target.hasAttribute("data-shown")).toBe(false);
+    await act(async () => void fireEvent.click(target));
+    expect(stageCase()).toBe("035420@2026-08-14");
+    expect(screen.getByTestId("similar-stage").textContent).toBe("NAVER26.09.07닮음 86");
+    expect(screen.getAllByTestId("similar-match-row")[2]!.hasAttribute("data-shown")).toBe(true);
   });
 
-  it("drops the bottom position line and the toolbar hint and puts a shortcut help button in the toolbar", async () => {
+  it("draws the reference behind and the case in front", async () => {
     await renderWithSession();
-    const win = screen.getByTestId("similar-window");
-    expect(win.textContent).not.toContain("차트에서 구간 고르기");
-    expect(screen.queryByTestId("similar-footer-pos")).toBeNull();
-    expect(win.textContent).not.toMatch(/\d+ \/ \d+/);
-    const help = screen.getByTestId("similar-help-btn");
-    expect(help.closest(".sim-toolbar")).not.toBeNull();
+    const kinds = [...screen.getByTestId("similar-stage").querySelectorAll("[data-kind]")].map((group) => group.getAttribute("data-kind"));
+    expect(kinds).toEqual(["reference", "before", "case"]);
+  });
+
+  it("opens the shortcut help with ?", async () => {
+    await renderWithSession();
     expect(screen.queryByTestId("similar-shortcut-help")).toBeNull();
-    fireEvent.click(help);
+    fireEvent.keyDown(screen.getByTestId("similar-window"), { key: "?" });
     expect(await screen.findByTestId("similar-shortcut-help")).toBeTruthy();
   });
 
-  it("shows the reference card as a name line plus one summary line with details in tooltips", async () => {
+  it("names the shape in one trigger and shows only plain scores and counts", async () => {
     await renderWithSession();
-    const card = screen.getByTestId("similar-ref-card");
-    expect(card.textContent).toContain("삼성전자");
-    expect(card.textContent).not.toContain("005930");
-    const summary = within(card).getByTestId("similar-ref-summary");
-    expect(summary.textContent).toBe("26.11.02–11.06 · 3봉 · 정배열 · 종가 5·20선 위");
-    expect(summary.getAttribute("title")).toContain("정배열 5>20>60");
-    expect(summary.getAttribute("title")).toContain("20선 ↗");
-    expect(summary.getAttribute("title")).toContain("→");
-    expect(within(card).queryByTestId("similar-ref-flow")).toBeNull();
-    expect(within(card).queryByTestId("similar-prev-search")).toBeNull();
-  });
-
-  it("offers the previous search as an icon button with a tooltip and an accessible name", async () => {
-    await renderWithSession();
-    vi.spyOn(api, "searchSimilarPatterns").mockResolvedValueOnce({ ...sampleResponse(), matches: [] });
-    await useSimilarStore.getState().searchByBars(simId, { code: "000660", start: "2026-11-02", end: "2026-11-06" });
-    const button = await screen.findByTestId("similar-prev-search");
-    expect(button.textContent).toBe("");
-    expect(button.getAttribute("title")).toBe("이전 검색으로 되돌아가기");
-    expect(button.getAttribute("aria-label")).toBe("이전 검색으로 되돌아가기");
-  });
-
-  it("shows the result count as N건 with the scanned range and elapsed time in a tooltip", async () => {
-    await renderWithSession();
+    expect(screen.getByTestId("similar-library-trigger").textContent).toBe("삼성전자 3봉");
     const count = screen.getByTestId("similar-result-count");
-    expect(count.textContent).toBe("3건");
+    expect(count.textContent).toBe("3곳");
     expect(count.getAttribute("title")).toBe("12,480곳 중 420곳 비교 · 7ms");
-  });
-
-  it("renders plain score numbers with strong emphasis only from 90, and one-factor reasons with start dates", async () => {
-    await renderWithSession();
     const rows = screen.getAllByTestId("similar-match-row");
-    expect(document.querySelector(".sim-score-bar")).toBeNull();
-    const scores = rows.map((row) => row.querySelector(".sim-score")!);
-    expect(scores.map((el) => el.textContent)).toEqual(["91", "88", "86"]);
-    expect(scores.map((el) => el.hasAttribute("data-strong"))).toEqual([true, false, false]);
-    expect(rows[0]!.querySelector(".sim-row-reason")!.textContent).toBe("마지막 봉까지 같음");
-    expect(rows[1]!.querySelector(".sim-row-reason")!.textContent).toBe("몸통 88");
+    expect(rows.map((row) => row.querySelector(".sim-score")!.textContent)).toEqual(["91", "88", "86"]);
     expect(rows[0]!.querySelector(".sim-row-date")!.textContent).toBe("26.09.07");
   });
 
-  it("opens detail conditions as a popover with a changed-count badge without moving the list", async () => {
-    await renderWithSession({ ...DEFAULT_SIMILAR_FILTERS, vol: "spike", scope: "self" });
-    const toggle = screen.getByTestId("similar-detail-toggle");
-    expect(toggle.textContent).toContain("조건");
-    expect(toggle.textContent).not.toContain("상세 필터");
-    expect(screen.getByTestId("similar-detail-badge").textContent).toBe("2");
-    const list = screen.getByTestId("similar-match-list");
-    const topBefore = list.getBoundingClientRect().top;
-    expect(screen.queryByTestId("similar-detail-panel")).toBeNull();
+  it("offers earlier searches as shapes to pick again", async () => {
+    await renderWithSession();
+    vi.spyOn(api, "searchSimilarPatterns").mockResolvedValueOnce({ ...sampleResponse(), matches: [] });
+    await act(async () => void (await useSimilarStore.getState().searchByBars(simId, { code: "000660", start: "2026-11-02", end: "2026-11-06" })));
+    fireEvent.click(screen.getByTestId("similar-library-trigger"));
+    fireEvent.click(await screen.findByTestId("similar-history-resume-0"));
+    expect(screen.queryByTestId("similar-library-popover")).toBeNull();
+    expect(screen.getAllByTestId("similar-match-row")).toHaveLength(3);
+  });
 
+  it("fades the rows a condition would drop while it is pointed at, and searches only on click", async () => {
+    await renderWithSession({ ...DEFAULT_SIMILAR_FILTERS, vol: "spike", scope: "all" });
+    const toggle = screen.getByTestId("similar-detail-toggle");
+    expect(screen.getByTestId("similar-detail-badge").textContent).toBe("1");
     fireEvent.click(toggle);
     const panel = await screen.findByTestId("similar-detail-panel");
-    expect(panel.hasAttribute("popover")).toBe(true);
     expect(panel.getAttribute("role")).toBe("dialog");
-    expect(within(panel).getByTestId("similar-vol-spike")).toBeTruthy();
-    expect(list.getBoundingClientRect().top).toBe(topBefore);
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
+
+    const leaving = () => screen.getAllByTestId("similar-match-row").filter((row) => row.hasAttribute("data-leaving")).length;
+    const selfOnly = within(panel).getByTestId("similar-scope-self");
+    expect(leaving()).toBe(0);
+    fireEvent.pointerEnter(selfOnly);
+    expect(leaving()).toBe(3);
+    fireEvent.pointerLeave(selfOnly);
+    expect(leaving()).toBe(0);
+    fireEvent.click(selfOnly);
+    expect(screen.getByTestId("similar-detail-badge").textContent).toBe("2");
+  });
+
+  it("saves on the first press and keeps later edits of the name when the drop closes", async () => {
+    await renderWithSession();
+    const save = vi.spyOn(api, "saveSimilarPattern").mockImplementation(async (input) => ({ ...input, updatedAt: 1 }));
+    fireEvent.click(screen.getByTestId("similar-save-btn"));
+    const name = await screen.findByTestId("similar-save-name");
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("similar-save-btn").textContent).toBe("저장됨");
+
+    fireEvent.change(name, { target: { value: "눌림 뒤 양봉" } });
+    await act(async () => void fireEvent.keyDown(name, { key: "Enter" }));
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(save.mock.calls[1]![0]).toMatchObject({ id: save.mock.calls[0]![0].id, name: "눌림 뒤 양봉" });
+    expect(screen.queryByTestId("similar-save-drop")).toBeNull();
+    expect(screen.getByTestId("similar-library-trigger").textContent).toBe("눌림 뒤 양봉");
+  });
+
+  it("does not send anything again when the drop closes without edits", async () => {
+    await renderWithSession();
+    const save = vi.spyOn(api, "saveSimilarPattern").mockImplementation(async (input) => ({ ...input, updatedAt: 1 }));
+    fireEvent.click(screen.getByTestId("similar-save-btn"));
+    const name = await screen.findByTestId("similar-save-name");
+    await act(async () => void fireEvent.keyDown(name, { key: "Enter" }));
+    expect(save).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -540,7 +538,7 @@ describe("SimilarWindow 탭으로 돌아올 때", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     installDomShims();
-    useSimilarStore.setState({ windows: {}, selectModeByCell: {} });
+    useSimilarStore.setState({ windows: {} });
     useSimilarLibraryStore.setState({ accountItems: [], localItems: [], deletingKeys: [] });
   });
 
@@ -554,16 +552,15 @@ describe("SimilarWindow 탭으로 돌아올 때", () => {
     const list = vi.spyOn(api, "fetchSimilarPatterns").mockResolvedValue([summary("a", "처음")]);
     const view = render(<>{windows.map((id) => <SimilarWindow key={id} id={id} />)}</>);
     await waitFor(() => expect(names()).toEqual(["처음"]));
-    fireEvent.click(screen.getAllByTestId("similar-library-trigger")[0]!);
-    expect(await screen.findByText("처음")).toBeTruthy();
+    expect(await screen.findAllByText("처음")).toHaveLength(2);
     await waitFor(() => expect(useSimilarLibraryStore.getState().loading).toBe(false));
 
     const opened = list.mock.calls.length;
     leaveTab();
     list.mockResolvedValue([summary("a", "고친 이름"), summary("b", "새 패턴")]);
     returnToTab();
-    expect(await screen.findByText("고친 이름")).toBeTruthy();
-    expect(screen.getByText("새 패턴")).toBeTruthy();
+    expect(await screen.findAllByText("고친 이름")).toHaveLength(2);
+    expect(screen.getAllByText("새 패턴")).toHaveLength(2);
     expect(list.mock.calls.length).toBe(opened + 1);
 
     view.unmount();

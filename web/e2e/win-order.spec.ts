@@ -729,6 +729,7 @@ test("합계 칸 목록의 주문 항목을 사다리 밖으로 끌면 그 주�
   await openOrderWindow(page, scenario);
   await page.getByTestId("order-total-buy").click();
   const menu = page.getByRole("menu", { name: "매수 접수 주문" });
+  await expectMenuOpened(menu);
   await dragChip(page, menu.getByRole("menuitem", { name: "70,000원 · 7" }), { x: 5, y: 5 });
   await pollSaved(() => writesTo(api, "cancel")).toHaveLength(1);
   expect(writesTo(api, "cancel")[0]!.body).toMatchObject({ orderNo: "0000002" });

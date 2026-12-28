@@ -52,15 +52,21 @@ test("가리킨 줄을 표시하고 못 누르는 줄과 메뉴 밖에서는 지
   expect(menu.hasAttribute("data-row-picked")).toBe(false);
 });
 
-test("일반 드롭다운과 휴대폰은 아이콘 없는 원래 메뉴다", () => {
+test("데스크톱 펼침 메뉴도 우클릭 메뉴와 같은 모양이다", () => {
+  const menu = openMenu();
+  expect(menu.dataset.contextMenu).toBe("");
+  expect(menu.querySelector("[data-row-plate]")).not.toBeNull();
+});
+
+test("휴대폰은 아이콘 없는 원래 메뉴다", () => {
   const plain = (menu: HTMLElement) => {
     expect(menu.dataset.contextMenu).toBeUndefined();
     expect(menu.textContent).toContain("삼성전자 005930");
     expect(menu.querySelector("[data-row-plate], .pop-frame-title")).toBeNull();
     cleanup();
   };
-  plain(openMenu());
   media.desktop = false;
+  plain(openMenu());
   plain(openMenu({ left: 10, top: 10 }));
 });
 

@@ -1,0 +1,17 @@
+@media not ((width < 48rem) or ((height < 30rem) and (pointer: coarse))) {
+  .workspace-stage, .code-stage { --r-s:12px; --r-m:15px; }
+  :where(.workspace-stage, .code-stage) :where([popover]) { --r-s:4px; --r-m:6px; }
+}
+
+@media (hover:hover) and (pointer:fine) {
+  .window-actions { position:relative; isolation:isolate; }
+  .window-actions::before { content:""; position:absolute; top:calc(var(--plate-y, 0px) - var(--plate-h) / 2); right:var(--plate-end, 0px); width:var(--plate-w, 0px); height:var(--plate-h); border-radius:var(--r-round); background:var(--accent-soft); opacity:0; pointer-events:none; transition:opacity var(--dur) var(--ease); --plate-h:30px; }
+  .window-actions[data-plate]::before { opacity:1; }
+  .window-actions[data-plate=gliding]::before { transition:opacity var(--dur) var(--ease), right var(--dur-drop-trail) var(--ease-drop-trail), width var(--dur-drop-lead) var(--ease-drop-lead); }
+  .window-actions button:not([popover] *) { background:none !important; box-shadow:none !important; }
+  .window-actions > :not([popover]) { position:relative; }
+  .window-actions .head-tools-sep { border-color:transparent; }
+}
+@media (hover:hover) and (pointer:fine) and (prefers-reduced-motion:reduce) {
+  .window-actions[data-plate]::before { transition:none; }
+}

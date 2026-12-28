@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import type { Layout } from "../src/api/generated/Layout";
 import { parseChartSettings } from "../src/chart/settings";
-import { cell, DEFAULT_LAYOUT_ID, expect, firstChart, fixedWait, openChart, saveLayout, test, pollSaved, withFirstChart, type Scenario } from "./harness";
+import { cell, DEFAULT_LAYOUT_ID, expect, firstChart, fixedWait, openChart, saveLayout, test, pollSaved, withFirstChart, type Scenario, expectMenuOpened } from "./harness";
 import { legendCard } from "./indicator-ui";
 
 test.use({ clockStart: "20261109100030", viewport: { width: 1280, height: 720 } });
@@ -47,7 +47,7 @@ test("카드는 이름 아래에 열리고 아래에 자리가 없으면 위에 
   await expect(card.getByRole("region", { name: "RSI 30 설정" })).toBeVisible();
   const anchor = await boxOf(name(page, "rsi"));
   await expect.poll(async () => { const box = await boxOf(card); return box.y + box.height <= anchor.y && box.y >= 0; }).toBe(true);
-  expect((await boxOf(card)).width).toBe(320);
+  await expect.poll(async () => (await boxOf(card)).width).toBe(352);
   await evidence(page, "card-above");
 
   await pill.click();
@@ -70,6 +70,7 @@ test("막대를 끄는 동안 이전 선이 겹치고 저장은 그대로이며,
   const slider = legendCard(page).getByRole("slider", { name: "기간 막대" });
   const input = legendCard(page).getByRole("textbox", { name: "기간" });
   await expect(ghost(page)).toHaveCount(0);
+  await expectMenuOpened(legendCard(page));
 
   const box = await boxOf(slider);
   await page.mouse.move(box.x + box.width * 0.15, box.y + box.height / 2);

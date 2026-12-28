@@ -79,7 +79,7 @@
 .shell-alert-count { font-weight:600; }
 .shell-alert-phone[data-tone=warning] { color:var(--warning); }
 .shell-alert-phone[data-tone=danger] { color:var(--danger); }
-.ui-popover.shell-alert-popover { width:min(22rem, calc(100vw - 2 * var(--s3))); }
+.ui-popover.shell-alert-popover { white-space:normal; width:min(22rem, calc(100vw - 2 * var(--s3))); }
 .shell-alert-text { color:var(--text-2); overflow-wrap:anywhere; user-select:text; }
 .shell-alert-meta { margin-top:var(--s1); color:var(--text-3); font-size:var(--fs-s); font-variant-numeric:tabular-nums; }
 .shell-alert-popover .pop-row, .shell-alert-popover .pop-group { margin-top:var(--s2); }

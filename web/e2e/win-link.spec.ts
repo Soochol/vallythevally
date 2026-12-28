@@ -4,7 +4,7 @@ import type { Locator, Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { LinkColor } from "../src/api/generated/LinkColor";
 import type { Venue } from "../src/api/generated/Venue";
-import { type Scenario, canvasWindow, cell, chartOf, DEFAULT_LAYOUT_ID, expect, expectSaved, fixedWait, openChart, SEARCH_BUTTON_TITLE, test, expectDesktopVenue, pollSaved, windowHeaderById, saveLayout } from "./harness";
+import { type Scenario, canvasWindow, cell, chartOf, DEFAULT_LAYOUT_ID, expect, expectSaved, fixedWait, openChart, SEARCH_BUTTON_TITLE, test, expectDesktopVenue, pollSaved, windowHeaderById, saveLayout, expectMenuOpened } from "./harness";
 import { chartHead } from "./chart-head";
 import { clickHead } from "./window-grab";
 
@@ -191,6 +191,7 @@ test("연동 그룹 점은 1~10 견본과 연동 끄기를 열어 같은 그룹 
   expect(new Set(fills.actual).size).toBe(10);
   await expect(swatchNamed(page, "연동 끄기")).toHaveAttribute("data-selected", "");
 
+  await expectMenuOpened(swatchMenu(page));
   const boxNamed = (name: string) => boxOf(swatchNamed(page, name));
   const [off, a, e, f, jj] = [await boxNamed("연동 끄기"), await boxNamed("1 · 창 2개"), await boxNamed("5 · 없음"), await boxNamed("6 · 없음"), await boxNamed("10 · 없음")];
   expect(off.y).toBeGreaterThan(f.y + f.height - 1);
@@ -405,6 +406,7 @@ test("가리킨 견본의 설명 줄이 바뀌고 팝오버 폭은 그대로다"
   await dot.click();
   const menu = swatchMenu(page);
   await expect(swatchNote(page)).toHaveText("끔 · 다른 창으로 보내지 않습니다");
+  await expectMenuOpened(menu);
   const width = (await boxOf(menu)).width;
   await swatchNamed(page, "1 · 창 2개").hover();
   await expect(swatchNote(page)).toHaveText("1 · 삼성전자 · 창 2개");

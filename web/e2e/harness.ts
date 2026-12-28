@@ -368,8 +368,14 @@ export async function fixedWait(page: Page, ms: number, reason: string): Promise
 export const shellAlert = (page: Page) => page.getByTestId("shell-alert").filter({ visible: true });
 
 export async function openShellAlert(page: Page) {
-  await shellAlert(page).click();
+  await expect(shellAlert(page)).toBeVisible();
+  const profile = page.getByTestId("account-menu-button").filter({ visible: true });
+  await ((await profile.count()) > 0 ? profile : shellAlert(page)).click();
   const panel = page.getByTestId("shell-alert-panel");
   await expect(panel).toBeVisible();
+  await panel.evaluate(async (node) => {
+    const opening = (node.closest(".ui-popover") ?? node).getAnimations().filter((motion) => motion.effect?.getTiming().iterations !== Infinity);
+    await Promise.all(opening.map((motion) => motion.finished.catch(() => undefined)));
+  });
   return panel;
 }

@@ -9,35 +9,21 @@ import { openSystemSettings } from "../system-settings/open";
 import type { AccountMenuView } from "./accountMenuView";
 import { LogoutConfirm } from "./LogoutConfirm";
 import { MeHead } from "./MeHead";
+import { MeProblems } from "./MeProblems";
+import type { ProfileProblem } from "./profileProblems";
 
 interface Props {
   readonly anchor: RefObject<HTMLElement | null>;
   readonly view: AccountMenuView;
+  readonly problems: readonly ProfileProblem[];
 }
 
-function QuoteProblem({ quote, onFix }: { readonly quote: AccountMenuView["key"]; readonly onFix: () => void }) {
-  return (
-    <section aria-label="시세 연결" className="me-quote" data-tone={quote.tone}>
-      <p>
-        <b>{quote.title}</b>
-        {quote.detail !== null && <span>{quote.detail}</span>}
-      </p>
-      {quote.action !== null && (
-        <button type="button" className="btn-primary btn-sm" onClick={onFix}>
-          {quote.action === "register" ? "키 등록 시작" : "고치기"}
-        </button>
-      )}
-    </section>
-  );
-}
-
-export function MePopover({ anchor, view }: Props) {
+export function MePopover({ anchor, view, problems }: Props) {
   const close = useAlertCenterStore((s) => s.close);
   const [confirmingLogout, setConfirmingLogout] = useState(false);
   const logoutBusy = useRef(false);
   const logoutButton = useRef<HTMLButtonElement>(null);
   const focusBack = useRef(false);
-  const quoteNeedsNotice = view.key.action !== null || view.key.tone === "amber" || view.key.tone === "red";
 
   useEffect(() => {
     silenceAlerts();
@@ -66,13 +52,13 @@ export function MePopover({ anchor, view }: Props) {
       <PopoverFrame>
         <MeHead
           view={view}
-          showsQuote={!quoteNeedsNotice}
+          showsQuote={problems.length === 0}
           logoutRef={logoutButton}
           onProfile={() => openSettings(view.canLogout ? "account" : undefined)}
           onSettings={() => openSettings()}
           onLogout={() => setConfirmingLogout(true)}
         />
-        {quoteNeedsNotice && <QuoteProblem quote={view.key} onFix={() => openSettings("kiwoom")} />}
+        {problems.length > 0 && <MeProblems problems={problems} onClose={close} />}
         <MeAlerts />
       </PopoverFrame>
       {confirmingLogout && (

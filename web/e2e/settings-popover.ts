@@ -40,3 +40,16 @@ export async function expectSettingsPopoverFits(page: Page, pop: Locator, testIn
   }, { html: markup, minimum: TOUCH_MIN });
   expect(short).toEqual([]);
 }
+
+export async function expectOpensUnderButton(page: Page, name: string): Promise<void> {
+  const opener = page.getByRole("button", { name });
+  await opener.click();
+  const pop = page.getByRole("dialog", { name });
+  await expectMenuOpened(pop);
+  const [button, panel] = [(await opener.boundingBox())!, (await pop.boundingBox())!];
+  const gap = panel.y - (button.y + button.height);
+  expect(gap).toBeGreaterThanOrEqual(0);
+  expect(gap).toBeLessThanOrEqual(12);
+  expect(panel.x).toBeLessThanOrEqual(button.x + button.width);
+  expect(panel.x + panel.width).toBeGreaterThanOrEqual(button.x);
+}

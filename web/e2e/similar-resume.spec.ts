@@ -111,8 +111,8 @@ test("사례 이동·주황 띠·이후 흐름·둘러보기 복귀 상태 머�
   await page.goto("/chart");
   await openSimilarWindow(page);
 
-  await page.getByTestId("similar-empty-recent-5").click();
-  await expect(page.getByTestId("similar-result-count")).toContainText("8건");
+  await page.getByTestId("similar-recent-5").click();
+  await expect(page.getByTestId("similar-result-count")).toContainText("8곳");
   expect(searchCount).toBe(1);
 
   await page.locator('[data-case-key="000660@2026-09-11"]').click();
@@ -120,8 +120,8 @@ test("사례 이동·주황 띠·이후 흐름·둘러보기 복귀 상태 머�
   await expect(page.getByTestId("similar-nav-bar")).toHaveAttribute("data-nav-kind", "case");
   await expect(page.getByTestId("similar-nav-pos")).toHaveText("1 / 8");
   await expect(page.getByTestId("similar-nav-score")).toHaveText("89");
-  await expect(page.getByTestId("similar-nav-bar")).toHaveText("‹1 / 8›89☆↶");
-  await expect(page.getByTestId("similar-nav-ref")).toHaveAttribute("title", "기준 패턴으로 돌아가기 (Esc)");
+  await expect(page.getByTestId("similar-nav-bar")).toHaveText("‹1 / 8›89☆돌아가기");
+  await expect(page.getByTestId("similar-nav-ref")).toHaveAttribute("title", "기준으로 돌아가기 (Esc)");
   await expect(sceneBand(page)).toHaveAttribute("data-scene-case", SCENE_SPAN);
   await expect(sceneBand(page)).toHaveAttribute("data-scene-after-end", /^\d+$/);
   await expect(page.getByTestId("similar-case-tag")).toHaveCount(0);
@@ -178,7 +178,7 @@ test("사례 이동·주황 띠·이후 흐름·둘러보기 복귀 상태 머�
   await expect(page.getByTestId("similar-nav-bar")).toHaveAttribute("data-nav-kind", "free");
   await page.getByTestId("similar-nav-dismiss").click();
   await expect(page.getByTestId("similar-nav-bar")).toHaveCount(0);
-  await expect(page.getByTestId("similar-result-count")).toContainText("8건");
+  await expect(page.getByTestId("similar-result-count")).toContainText("8곳");
 });
 
 test("새로고침 뒤에도 커서·스크롤 위치·북마크·사례 막대 상태가 복원된다", async ({ page, scenario }) => {
@@ -189,8 +189,8 @@ test("새로고침 뒤에도 커서·스크롤 위치·북마크·사례 막대 
 
   await page.goto("/chart");
   await openSimilarWindow(page);
-  await page.getByTestId("similar-empty-recent-5").click();
-  await expect(page.getByTestId("similar-result-count")).toContainText("8건");
+  await page.getByTestId("similar-recent-5").click();
+  await expect(page.getByTestId("similar-result-count")).toContainText("8곳");
 
   await page.locator('[data-case-key="051910@2026-06-12"]').click();
   await page.getByTestId("similar-nav-star").click();
@@ -224,8 +224,8 @@ for (const theme of ["editorial-dark", "editorial-light"] as const) {
 
     await page.goto("/chart");
     await openSimilarWindow(page);
-    await page.getByTestId("similar-empty-recent-5").click();
-    await expect(page.getByTestId("similar-result-count")).toHaveText("8건");
+    await page.getByTestId("similar-recent-5").click();
+    await expect(page.getByTestId("similar-result-count")).toHaveText("8곳");
     await expect(sceneBand(page)).toHaveAttribute("data-scene-selection", SCENE_SPAN);
 
     mkdirSync(SHOT_DIR, { recursive: true });

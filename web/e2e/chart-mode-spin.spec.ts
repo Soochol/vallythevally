@@ -228,7 +228,7 @@ test("과거 보기 칩은 분봉·일봉에서 반시계 6초로 돌고 분봉 
   await expect(chip).toHaveCount(0);
 });
 
-test("prefers-reduced-motion: reduce에서는 모든 회전이 멈추고 활성 복기 단추는 강조 면을 유지한다", async ({ page, scenario }) => {
+test("prefers-reduced-motion: reduce에서는 모든 회전이 멈추고 활성 복기 단추는 눌린 상태와 진한 글자색을 유지한다", async ({ page, scenario }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   seedReplayWithLinkedChartAndOrder(scenario);
   await seedDirectRig(page, scenario);
@@ -245,8 +245,8 @@ test("prefers-reduced-motion: reduce에서는 모든 회전이 멈추고 활성 
   await page.mouse.move(0, 0);
   await expectClockSpin(toggle, null);
   await expectClockSpin(page.getByTestId("order-replay-exit"), null);
-  const accentSoft = await tokenColor(page, "--accent-soft");
-  await expect.poll(() => toggle.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(accentSoft);
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await expect(toggle).toHaveCSS("color", await tokenColor(page, "--text"));
 
   await enterPastView(page, pastDate, 1);
   await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");

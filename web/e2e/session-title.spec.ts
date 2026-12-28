@@ -72,7 +72,7 @@ test("인터넷이 끊기면 파비콘에 점이 생기고 돌아오면 사라�
   await page.clock.install({ time: scenario.now });
   await page.goto("/chart");
   const dot = page.locator("link[data-tab-title-dot]");
-  await expect(page.locator("footer.status-bar").getByRole("status").first()).toHaveText("실시간 연결됨");
+  await expect(page.getByTestId("account-menu-button")).toBeVisible();
   await expect(dot).toHaveCount(0);
   await context.setOffline(true);
   await expect(dot).toHaveAttribute("data-tab-title-dot", "danger");

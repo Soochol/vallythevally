@@ -100,7 +100,7 @@ test("밝은 테마에서도 주가 비교 문장이 보인다", async ({ scenar
 test("가격 묶음의 양봉·음봉은 채운 주가 비교 문장을 넣는다", async ({ scenario, page }) => {
   const editor = await newScreen(page);
   const popup = await searchAdd(editor, "가격");
-  await expect(popup.getByRole("button")).toHaveText([/^신고가/, /^신저가/, /^값 범위/, /^등락률/, /^고점·저점 거리/, /^주가 비교/, /^양봉/, /^음봉/]);
+  await expect(popup.getByRole("group", { name: "가격", exact: true }).getByRole("button")).toHaveText([/^신고가/, /^신저가/, /^값 범위/, /^등락률/, /^고점·저점 거리/, /^주가 비교/, /^양봉/, /^음봉/]);
   await popup.getByRole("button", { name: /^양봉/ }).click();
   await (await searchAdd(editor, "음봉")).getByRole("textbox", { name: "조건 종류 검색", exact: true }).press("Enter");
   await expectSentences(editor, [sentenceOf("종가가 같은 봉 시가보다 높은"), sentenceOf("종가가 같은 봉 시가보다 낮은")]);

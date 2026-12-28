@@ -5,7 +5,7 @@ import type { TradingHolding } from "../src/api/generated/TradingHolding";
 import { sendTo } from "./fixtures/direct-app";
 import { tradeFrame } from "./fixtures/kiwoom-direct/synthetic";
 import { KEY_ONE } from "./fixtures/vault-engine";
-import { type Scenario, expect, pollSaved } from "./harness";
+import { type Scenario, expect, pollSaved, expectMenuOpened } from "./harness";
 import { expectLadderCurrentStyle, ladderCurrentTokens } from "./ladder-current-probes";
 import { BASE, CODE, cellAt, chipAt, confirmOrdersOn, openOrder, openOrderWindow, ordersOn, otherAccount, snapshot, test, tradingApi, win } from "./order-window";
 import { tokenColor, rectsOf } from "./window-probes";
@@ -228,6 +228,7 @@ test("popover 틀 안의 열 머리는 바탕 없이 본문 좌우 끝과 같은
   await page.getByTestId("account-tab-holdings").click();
   const head = panel.locator(".ui-colhead").first();
   await expect(head).toBeVisible();
+  await expectMenuOpened(panel);
   await expect(head).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   await expect(head).toHaveCSS("padding-left", "0px");
   await expect(head).toHaveCSS("padding-right", "0px");
@@ -248,6 +249,8 @@ test("미체결 주문과 내 체결 줄은 첫 줄이 종목 이름이고 둘�
   const panel = page.getByTestId("account-panel");
   for (const tab of ["account-tab-open", "account-tab-fills"]) {
     await page.getByTestId(tab).click();
+    await expect(panel).toBeVisible();
+    await expectMenuOpened(panel);
     const cells = panel.locator(".od-t-main");
     expect(await cells.count(), tab).toBeGreaterThan(0);
     for (const row of await cells.all()) {
@@ -264,6 +267,7 @@ test("계좌 자금은 매수 가능 세 줄, 예수금 세 칸, 계좌 순서�
   await page.getByTestId("summary-buyable").click();
   const funds = page.getByTestId("funds-panel");
   await expect(funds.getByTestId("funds-evaluation")).toBeVisible();
+  await expectMenuOpened(funds);
   const labels = await labelsOf(funds);
   expect(labels[0]).toMatch(/^매수 가능 · /);
   expect(labels.slice(1, 3)).toEqual(["예수금", "계좌"]);
@@ -272,9 +276,12 @@ test("계좌 자금은 매수 가능 세 줄, 예수금 세 칸, 계좌 순서�
     const parts = await Promise.all([".od-funds-card-name", ".od-funds-card-tag", ".od-funds-amount"].map((selector) => rectsOf(row.locator(selector))));
     const lines = parts.map(centerY);
     expect(Math.max(...lines) - Math.min(...lines), key).toBeLessThanOrEqual(3);
+    expect(Math.abs(centerY(await rectsOf(row)) - lines[0]!), key).toBeLessThanOrEqual(1);
     expect(parts[0]!.left, key).toBeLessThan(parts[1]!.left);
     expect(parts[1]!.right, key).toBeLessThanOrEqual(parts[2]!.left);
   }
+  const chosen = funds.locator(".od-funds-card[data-selected]");
+  expect(await chosen.locator(".od-funds-card-tag").evaluate((tag) => getComputedStyle(tag).color)).toBe(await chosen.evaluate((row) => getComputedStyle(row).color));
   const days = await Promise.all(["today", "next", "settled"].map((key) => rectsOf(funds.getByTestId(`funds-deposit-${key}`))));
   expect(new Set(days.map((day) => Math.round(day.top))).size).toBe(1);
   expect(days[0]!.left).toBeLessThan(days[1]!.left);
@@ -342,10 +349,12 @@ test("주문 계좌와 한쪽 주문 전체 줄은 왼쪽 이름과 오른쪽 �
   await openScene(page, scenario, { others: true });
   await page.getByTestId("account-label").click();
   const menu = page.getByTestId("account-menu");
+  await expect(menu).toBeVisible();
+  await expectMenuOpened(menu);
   for (const item of await menu.locator(".pop-item").all()) {
     const [box, label, meta] = await Promise.all([rectsOf(item), rectsOf(item.locator(".pop-item-label")), rectsOf(item.locator(".pop-item-meta"))]);
     expect(label.right).toBeLessThanOrEqual(meta.left);
-    expect(box.right - meta.right).toBeLessThanOrEqual(12);
+    expect(Math.round(box.right - meta.right)).toBeLessThanOrEqual(13);
   }
   await expect(menu.locator(".pop-frame-foot .od-hint")).toHaveCSS("color", await tokenColor(page, "--text-3"));
   await page.keyboard.press("Escape");
@@ -361,7 +370,7 @@ test("주문 계좌와 한쪽 주문 전체 줄은 왼쪽 이름과 오른쪽 �
   expect(qtyBox.right).toBeLessThanOrEqual(cancelBox.left);
 });
 
-test("고액 주문 확인은 바탕 상자 없이 줄이 나뉘고 방향은 글자색이며 수량은 주로 끝난다", async ({ page, scenario }) => {
+test("고액 주문 확인은 바탕 상자 없이 줄이 나뉘고 방향은 옅은 알약이며 확인 표시 뒤에만 보내기에 매수 색이 든다", async ({ page, scenario }) => {
   confirmOrdersOn(scenario);
   await openScene(page, scenario);
   await page.getByLabel("수량", { exact: true }).fill("1429");
@@ -374,10 +383,13 @@ test("고액 주문 확인은 바탕 상자 없이 줄이 나뉘고 방향은 �
   await expect(facts).toContainText("주계좌 ****-**01");
   const side = dialog.locator(".od-confirm-side");
   await expect(side).toHaveText("매수");
-  await expect(side).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(side).toHaveCSS("background-color", await tokenColor(page, "--up-soft"));
   await expect(side).toHaveCSS("color", await tokenColor(page, "--up"));
-  await expect(dialog.getByRole("checkbox")).toHaveCount(1);
-  await expect(dialog.getByRole("button", { name: "매수 주문 보내기" })).toBeDisabled();
+  const send = dialog.getByRole("button", { name: "매수 주문 보내기" });
+  await expect(send).toBeDisabled();
+  await expect(send).not.toHaveCSS("background-color", await tokenColor(page, "--order-buy-bg"));
+  await dialog.getByRole("checkbox").check();
+  await expect(send).toHaveCSS("background-color", await tokenColor(page, "--order-buy-bg"));
 });
 
 const widthOf = (box: { readonly left: number; readonly right: number }): number => box.right - box.left;

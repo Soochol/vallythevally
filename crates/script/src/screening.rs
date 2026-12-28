@@ -203,7 +203,7 @@ impl Indicator {
                     materials.insert(field.name());
                 }
                 Node::SeriesIn(_, Feed::Symbol(_)) | Node::Read(Feed::Symbol(_), _) => other_symbol = true,
-                Node::SeriesIn(_, Feed::Period(_)) | Node::Read(Feed::Period(_), _) => other_period = true,
+                Node::SeriesIn(_, Feed::Period(_) | Feed::Forming(_)) | Node::Read(Feed::Period(_) | Feed::Forming(_), _) => other_period = true,
                 _ => {}
             }
         }
@@ -259,8 +259,8 @@ fn fingerprints(graph: &Graph, params: &[Param], roots: impl IntoIterator<Item =
             Node::Not(_) => "not".to_string(),
             Node::Select { .. } => "if".to_string(),
             Node::Call(builtin, _) => format!("f{}", builtin.name()),
-            Node::SeriesIn(field, feed) => format!("i{},{}", field.name(), feed.code()),
-            Node::Read(feed, _) => format!("t{}", feed.code()),
+            Node::SeriesIn(field, feed) => format!("i{},{}{}", field.name(), feed.code(), if matches!(feed, Feed::Forming(_)) { ",current" } else { "" }),
+            Node::Read(feed, _) => format!("t{}{}", feed.code(), if matches!(feed, Feed::Forming(_)) { ",current" } else { "" }),
             Node::Held(slot, _) => format!("h{slot}"),
             Node::Each(..) => "each".to_string(),
             Node::Prior { .. } => "prior".to_string(),

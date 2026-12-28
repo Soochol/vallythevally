@@ -157,7 +157,7 @@ test("사용 중 화면에서 골라 담기 add-new와 replace 확인·되돌리
   const dlg2 = page.getByRole("dialog", { name: "서버 추천 테마 가져오기" });
   await dlg2.getByRole("button", { name: "모두 해제" }).click();
   await dlg2.getByRole("checkbox", { name: "이차전지" }).check();
-  await dlg2.getByRole("radio", { name: /전체 바꾸기/ }).check();
+  await dlg2.getByRole("radio", { name: "전체 바꾸기", exact: true }).click();
 
   await dlg2.getByRole("button", { name: "전체 바꾸기…" }).click();
   await expect(dlg2).toContainText("내 테마 3개");

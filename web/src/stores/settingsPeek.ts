@@ -3,8 +3,6 @@ import { create } from "zustand";
 import type { IndexIntradayView } from "../api/generated/IndexIntradayView";
 import type { IndexSeries } from "../api/generated/IndexSeries";
 import type { WindowId } from "../layout/kinds";
-import type { OrderSettings } from "../layout/windows/orderSettings";
-import type { TapeMatrixShow } from "../layout/windows/tapeMatrixConfig";
 import type { TradeHighlight } from "../layout/windows/tradeHighlight";
 import type { ScreenerExtraColumn } from "../lib/screener";
 import type { WatchColumn } from "../lib/watchlist";
@@ -24,8 +22,6 @@ export interface IndexLook {
 interface PeekShapes {
   tradesMinWon: number;
   tradeHighlight: TradeHighlight;
-  ladder: OrderSettings;
-  tapeMatrix: TapeMatrixShow;
   chart: ChartWindowState["chartSettings"];
   index: IndexLook;
   screenerColumns: ScreenerColumnPrefs;

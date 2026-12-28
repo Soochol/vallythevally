@@ -5,9 +5,11 @@ import { readyStatus } from "./fixtures/screener";
 import { cell, expect, test, type Scenario, pollSaved } from "./screener-harness";
 import { openDataStorageSettings, openScreener, panel, results, rows, storageSection, rerun } from "./screener-page";
 import { shellAlert, openShellAlert } from "./harness";
+import { accountMenuButton, accountPopover } from "./system-menu";
 
 const NOT_CONNECTED = { status: 503, body: { error: { code: "kiwoom_unavailable", message: "키움에 연결하지 않았습니다", reason: "not_connected", retryAt: null, manualActionRequired: false } } };
 const statusBar = (page: Page) => page.locator("footer.status-bar");
+const linkCard = (page: Page) => accountPopover(page).getByRole("region", { name: "시세 연결" });
 const guide = (page: Page) => cell(page).getByRole("region", { name: "시세 연결 안내" });
 const dialog = (page: Page) => page.getByRole("dialog", { name: "시스템 설정", exact: true });
 const noHorizontalScroll = (page: Page) => expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
@@ -35,12 +37,14 @@ async function open(page: Page) {
   await expect(cell(page)).toBeVisible();
 }
 
-test("키 없음: 차트 칸 카드의 단추가 키움 연결 내용을 열고 상태 줄은 회색이다", async ({ page, scenario }) => {
+test("키 없음: 차트 칸 카드의 단추가 키움 연결 내용을 열고 프로필 단추에는 표시가 없다", async ({ page, scenario }) => {
   beforeConnect(scenario, noKey);
   await open(page);
   await expect(guide(page).getByRole("heading", { name: "시세 키를 넣으면 시세가 보입니다" })).toBeVisible();
-  await expect(statusBar(page).getByRole("button", { name: /시세 키가 없습니다/ }).locator(".conn-dot")).toHaveAttribute("data-tone", "gray");
-  await expect(statusBar(page)).not.toHaveClass(/danger/);
+  await expect(shellAlert(page)).toHaveCount(0);
+  await accountMenuButton(page).click();
+  await expect(linkCard(page).getByRole("button", { name: "키 등록 시작" })).toBeVisible();
+  await page.keyboard.press("Escape");
   await guide(page).getByRole("button", { name: "키 등록 시작" }).click();
   await expect(dialog(page).getByRole("tab", { name: /^증권사 · 계좌/ })).toHaveAttribute("aria-selected", "true");
   await expect(dialog(page).getByRole("tabpanel")).toContainText("키움 키가 없습니다");
@@ -84,7 +88,7 @@ test("연결 안 함: 관심종목은 보이고 가격은 —, 검색은 연결 
 test("8050: 아래 상태 줄에는 붉은 문장을 두지 않고 위 막대 경고가 이유를 말하며 카드에서 키움 연결 내용을 연다", async ({ page, scenario }) => {
   beforeConnect(scenario, blocked);
   await open(page);
-  await expect(statusBar(page).getByRole("button", { name: "시세 인증 차단" })).toHaveCount(0);
+  await expect(statusBar(page)).not.toContainText("시세 인증 차단");
   await expect(shellAlert(page)).toHaveText("시세 인증 차단");
   await expect(shellAlert(page)).toHaveAttribute("data-tone", "danger");
   await expect(await openShellAlert(page)).toContainText("시스템 설정에서 확인하세요");
@@ -101,34 +105,36 @@ test("연결 안 함(끊어 둠): 차트 카드의 연결이 acknowledged false�
   scenario.on((url, request) => url.pathname === "/api/system/kiwoom/connect" && request.method() === "POST", () => ({ body: { ...CONNECTED_KIWOOM } }));
   await open(page);
   await expect(guide(page)).toContainText("연결하면 다음부터 서버를 켤 때 자동으로 연결합니다");
-  await expect(statusBar(page)).toContainText("연결을 끊어 두었습니다");
   await guide(page).getByRole("button", { name: "연결", exact: true }).click();
   await pollSaved(() => connectCalls(scenario).length).toBe(1);
   expect(connectCalls(scenario)[0]!.postDataJSON()).toEqual({ acknowledged: false });
   await expect(dialog(page)).toHaveCount(0);
 });
 
-test("연결 안 함(시작 때 연결): 상태 줄의 시세에 연결 단추도 같다", async ({ page, scenario }) => {
+test("연결 안 함(시작 때 연결): 프로필 팝오버의 연결 단추도 같다", async ({ page, scenario }) => {
   beforeConnect(scenario, { ...disconnected, atStart: "connects" });
   scenario.on((url, request) => url.pathname === "/api/system/kiwoom/connect" && request.method() === "POST", () => ({ body: { ...CONNECTED_KIWOOM } }));
   await open(page);
-  await expect(statusBar(page)).toContainText("키는 저장됨 · 연결하지 않았습니다");
-  await statusBar(page).getByRole("button", { name: "시세에 연결" }).click();
+  await accountMenuButton(page).click();
+  await expect(linkCard(page)).toContainText("키는 저장됨 · 연결하지 않았습니다");
+  await linkCard(page).getByRole("button", { name: "연결", exact: true }).click();
   await pollSaved(() => connectCalls(scenario).length).toBe(1);
   expect(connectCalls(scenario)[0]!.postDataJSON()).toEqual({ acknowledged: false });
   await expect(dialog(page)).toHaveCount(0);
 });
 
-test("대기 단계: 상태 줄과 카드에 남은 시간이 보이고 줄며 연결 요청은 나가지 않는다", async ({ page, scenario }) => {
+test("대기 단계: 프로필 팝오버와 카드에 남은 시간이 보이고 줄며 연결 요청은 나가지 않는다", async ({ page, scenario }) => {
   beforeConnect(scenario, waitingLink(scenario, 400));
   await open(page);
-  await expect(statusBar(page)).toContainText(/발급 간격 대기 · \d:\d\d 뒤 저절로 연결/);
+  await accountMenuButton(page).click();
+  await expect(shellAlert(page)).toHaveText("발급 간격 대기");
+  await expect(linkCard(page)).toContainText(/\d:\d\d 뒤 저절로 연결/);
   await expect(guide(page)).toContainText(/발급 간격 대기 · \d:\d\d 뒤 저절로 연결/);
   await expect(guide(page)).toContainText("기다리는 동안 아무것도 보내지 않습니다");
   await expect(guide(page).getByRole("button")).toHaveCount(0);
-  await expect(statusBar(page).getByRole("button", { name: "시세에 연결" })).toHaveCount(0);
-  const first = await statusBar(page).innerText();
-  await expect.poll(async () => (await statusBar(page).innerText()) !== first, { timeout: 4000 }).toBe(true);
+  await expect(linkCard(page).getByRole("button")).toHaveCount(0);
+  const first = await linkCard(page).innerText();
+  await expect.poll(async () => (await linkCard(page).innerText()) !== first).toBe(true);
   expect(connectCalls(scenario)).toHaveLength(0);
 });
 
@@ -136,17 +142,21 @@ test("네트워크 실패: 간격 뒤에는 다시 시도, 간격 안에서는 �
   const net: Partial<KiwoomLinkStatus> = { state: "failed", problem: "network", message: "키움에 닿지 못했습니다" };
   beforeConnect(scenario, { ...net, retryAt: Math.floor(scenario.now / 1000) + 300 });
   await open(page);
-  await expect(statusBar(page).getByRole("button", { name: /\d:\d\d 뒤 다시 시도/ })).toBeDisabled();
+  await accountMenuButton(page).click();
+  await expect(linkCard(page).getByRole("button", { name: /\d:\d\d 뒤 다시 시도/ })).toBeDisabled();
   await expect(guide(page).getByRole("button", { name: /\d:\d\d 뒤 다시 시도/ })).toBeDisabled();
   scenario.live.link({ ...CONNECTED_KIWOOM, ...net, retryAt: null });
-  await expect(statusBar(page).getByRole("button", { name: "다시 시도" })).toBeEnabled();
+  await expect(linkCard(page).getByRole("button", { name: "다시 시도" })).toBeEnabled();
   await expect(guide(page).getByRole("button", { name: "다시 시도" })).toBeEnabled();
 });
 
-test("8050: 상태 줄과 카드에 연결 단추가 없고 시스템 설정으로 이끈다", async ({ page, scenario }) => {
+test("8050: 프로필 팝오버와 카드에 연결 단추가 없고 시스템 설정으로 이끈다", async ({ page, scenario }) => {
   beforeConnect(scenario, blocked);
   await open(page);
-  await expect(statusBar(page).getByRole("button", { name: /^(시세에 연결|연결|다시 시도)$/ })).toHaveCount(0);
+  const panel = await openShellAlert(page);
+  await expect(panel.getByRole("button", { name: "고치기" })).toBeVisible();
+  await expect(panel.getByRole("button", { name: /^(연결|다시 시도)$/ })).toHaveCount(0);
+  await page.keyboard.press("Escape");
   await expect(guide(page).getByRole("button", { name: /^(연결|다시 시도)$/ })).toHaveCount(0);
   await expect(guide(page).getByRole("button", { name: "시스템 설정 열기" })).toBeVisible();
 });
@@ -159,7 +169,8 @@ test("연결됨 상태 메시지가 오면 카드가 사라지고 기존 화면�
   scenario.live.status({ realtime: "live", since: Math.floor(scenario.now / 1000), backfilling: false });
   scenario.live.link({ ...CONNECTED_KIWOOM });
   await expect(guide(page)).toHaveCount(0);
-  await expect(statusBar(page).getByRole("button", { name: /실시간 연결됨|장 마감/ })).toBeVisible();
+  await accountMenuButton(page).click();
+  await expect(accountPopover(page).getByTestId("me-quote-state")).toHaveText("시세 연결됨");
   await expect(page.getByText("저장된 목록 · 시세 없음")).toHaveCount(0);
 });
 

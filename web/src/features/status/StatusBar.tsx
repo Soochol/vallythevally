@@ -1,10 +1,7 @@
 import { lazy, Suspense } from "react";
-import { usePublicMode } from "../../api/serverMode";
-import { useKiwoomStore } from "../../stores/kiwoom";
 import { useLayoutStore } from "../../stores/layout";
 import { useIsVisitor } from "../../stores/persist";
 import { RelayLimitChip } from "../relay-limits/RelayLimitChip";
-import { ConnectionIndicator, useConnectionView } from "./ConnectionIndicator";
 import { FinancialStatus } from "./FinancialStatus";
 import { IndexTicker } from "./IndexTicker";
 import { useSaveView } from "./SaveStatus";
@@ -19,9 +16,6 @@ export interface StatusBarProps {
 export function StatusBar({ workspaceShown = false }: StatusBarProps) {
   const anyTucked = useLayoutStore((s) => (s.layout.placement.tucked?.length ?? 0) > 0);
   const tagsShown = workspaceShown && anyTucked;
-  const stopped = useKiwoomStore((s) => s.stopped);
-  const connection = useConnectionView();
-  const publicMode = usePublicMode();
   const visitor = useIsVisitor();
   const save = useSaveView().indicator.kind;
   return (
@@ -31,7 +25,6 @@ export function StatusBar({ workspaceShown = false }: StatusBarProps) {
           <TuckedTags />
         </Suspense>
       )}
-      {!publicMode && !stopped && connection.tone !== "red" && <ConnectionIndicator view={connection} short />}
       {visitor && (
         <Suspense fallback={null}>
           <VisitorLimitStatus />

@@ -28,6 +28,7 @@ const wanted: WantedBandScene = {
   symbol: SYMBOL,
   caseDates: { start: "2026-09-01", end: "2026-09-11" },
   refDates: { start: "2026-11-02", end: "2026-11-06" },
+  suggestsRecent: false,
   afterFlowDays: 10,
 };
 
@@ -42,7 +43,7 @@ describe("band scene resolver", () => {
 
     expect(scene.caseRange).toEqual({ startIdx: 92, endIdx: 102 });
     expect(scene.afterEndIdx).toBe(112);
-    expect(scene.selection).toEqual({ range: { startIdx: 154, endIdx: 158 }, clamped: null, draft: false });
+    expect(scene.selection).toEqual({ range: { startIdx: 154, endIdx: 158 }, clamped: null, draft: false, suggested: false });
   });
 
   it("does not look dates up again while the bars stay as they were", () => {

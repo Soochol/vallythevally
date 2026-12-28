@@ -5,7 +5,7 @@ import type { PatternBar } from "../src/api/generated/PatternBar";
 import type { PatternSimilarRequest } from "../src/api/generated/PatternSimilarRequest";
 import type { PatternSimilarResponse } from "../src/api/generated/PatternSimilarResponse";
 import { installChartProbe } from "./chart-probe";
-import { activateWindowById, DEFAULT_LAYOUT_ID, expect, test, withFirstChart, type Scenario } from "./harness";
+import { activateWindow, activateWindowById, DEFAULT_LAYOUT_ID, expect, test, withFirstChart, type Scenario } from "./harness";
 import { addWindow } from "./workspace-overview";
 
 test.use({ clockStart: "20261109100000" });
@@ -111,7 +111,7 @@ async function openSimilarWindow(page: Page) {
   await expect(page.getByTestId("similar-window")).toBeVisible();
 }
 
-test("구간 선택 모드와 Shift+끌기로 검색하고 일반 끌기는 차트 스크롤을 유지한다", async ({ page, scenario }) => {
+test("차트의 띠를 끌거나 Shift+끌기로 찾고 띠 밖을 끌면 차트만 움직인다", async ({ page, scenario }) => {
   setSamsungChart(scenario, "D");
   const seen: PatternSimilarRequest[] = [];
   scenario.on("/api/patterns/similar", (req) => {
@@ -126,30 +126,26 @@ test("구간 선택 모드와 Shift+끌기로 검색하고 일반 끌기는 차�
   await activateWindowById(page, "cell-0");
 
   const chart = page.locator('[data-cell="cell-0"]');
-  await expect(page.getByTestId("chart-similar-select-toggle")).toBeVisible();
-  await expect(page.getByTestId("chart-similar-recent-5")).toHaveCount(0);
-  await expect(page.getByTestId("similar-onboarding-pill")).toBeVisible();
+  await expect(sceneBand(page)).toHaveAttribute("data-scene-suggested", "true");
 
   const box = await chart.boundingBox();
   if (!box) throw new Error("chart box missing");
   const y = box.y + box.height * 0.4;
 
-  await page.mouse.move(box.x + box.width * 0.55, y);
+  await page.mouse.move(box.x + box.width * 0.35, y);
   await page.mouse.down();
-  await page.mouse.move(box.x + box.width * 0.65, y, { steps: 5 });
+  await page.mouse.move(box.x + box.width * 0.45, y, { steps: 5 });
   await page.mouse.up();
-  await expect(page.getByTestId("similar-onboarding-pill")).toBeHidden();
   expect(seen).toHaveLength(0);
 
-  await page.getByTestId("chart-similar-select-toggle").click();
-  await expect(page.getByTestId("chart-similar-select-toggle")).toHaveAttribute("aria-pressed", "true");
-
+  await page.keyboard.down("Shift");
   await page.mouse.move(box.x + box.width * 0.5, y);
   await page.mouse.down();
   await page.mouse.move(box.x + box.width * 0.55, y, { steps: 6 });
   await expect(sceneBand(page)).toHaveAttribute("data-scene-draft", "true");
   await expect(page.getByTestId("similar-sel-tag")).toBeVisible();
   await page.mouse.up();
+  await page.keyboard.up("Shift");
 
   await expect.poll(() => seen.length).toBe(1);
   expect(seen[0]?.ref.kind).toBe("bars");
@@ -160,12 +156,9 @@ test("구간 선택 모드와 Shift+끌기로 검색하고 일반 끌기는 차�
   await expect(sceneBand(page)).toHaveAttribute("data-scene-selection", /^\d+-\d+$/);
   await expect(sceneBand(page)).not.toHaveAttribute("data-scene-draft", "true");
   await expect(page.getByTestId("similar-sel-tag")).toHaveCount(0);
-  await expect(page.getByTestId("chart-similar-select-toggle")).toHaveAttribute("aria-pressed", "false");
   mkdirSync(SHOT_DIR, { recursive: true });
   await chart.screenshot({ path: path.join(SHOT_DIR, "reference-box-after-select.png") });
 
-  await page.getByTestId("chart-similar-select-toggle").click();
-  await expect(page.getByTestId("chart-similar-select-toggle")).toHaveAttribute("aria-pressed", "true");
   const rightEdge = await selectionPoint(page, "right-edge");
   await page.mouse.move(rightEdge.x, rightEdge.y);
   await expect(chart).toHaveAttribute("data-similar-cursor", "resize");
@@ -179,10 +172,7 @@ test("구간 선택 모드와 Shift+끌기로 검색하고 일반 끌기는 차�
     expect(seen[1].ref.start).toBe(seen[0].ref.start);
     expect(seen[1].ref.end > seen[0].ref.end).toBe(true);
   }
-  await expect(page.getByTestId("similar-prev-search")).toHaveCount(0);
-  await expect(page.getByTestId("chart-similar-select-toggle")).toHaveAttribute("aria-pressed", "false");
 
-  await page.getByTestId("chart-similar-select-toggle").click();
   await expect(sceneBand(page)).not.toHaveAttribute("data-scene-draft", "true");
   const body = await selectionPoint(page, "body");
   await page.mouse.move(body.x, body.y);
@@ -198,8 +188,6 @@ test("구간 선택 모드와 Shift+끌기로 검색하고 일반 끌기는 차�
     expect(seen[2].ref.start < seen[1].ref.start).toBe(true);
     expect(seen[2].ref.end < seen[1].ref.end).toBe(true);
   }
-  await expect(page.getByTestId("similar-prev-search")).toHaveCount(0);
-  await expect(page.getByTestId("chart-similar-select-toggle")).toHaveAttribute("aria-pressed", "false");
 
   await page.keyboard.down("Shift");
   await page.mouse.move(box.x + box.width * 0.25, y);
@@ -210,10 +198,12 @@ test("구간 선택 모드와 Shift+끌기로 검색하고 일반 끌기는 차�
   await page.keyboard.up("Shift");
 
   await expect.poll(() => seen.length).toBe(4);
-  await expect(page.getByTestId("similar-prev-search")).toBeVisible();
+  await activateWindow(page, "유사 패턴");
+  await page.getByTestId("similar-library-trigger").click();
+  await expect(page.getByTestId("similar-history-resume-0")).toBeVisible();
 });
 
-test("주봉에서 구간 선택을 시도하면 안내 토스트만 띄우고 검색하지 않는다", async ({ page, scenario }) => {
+test("주봉에서 Shift+끌기를 하면 안내 토스트만 띄우고 검색하지 않는다", async ({ page, scenario }) => {
   setSamsungChart(scenario, "W");
   let count = 0;
   scenario.on("/api/patterns/similar", () => {
@@ -225,16 +215,17 @@ test("주봉에서 구간 선택을 시도하면 안내 토스트만 띄우고 �
   await openSimilarWindow(page);
   await activateWindowById(page, "cell-0");
 
-  await page.getByTestId("chart-similar-select-toggle").click();
   const chart = page.locator('[data-cell="cell-0"]');
   const box = await chart.boundingBox();
   if (!box) throw new Error("chart box missing");
   const y = box.y + box.height * 0.4;
 
   await page.mouse.move(box.x + box.width * 0.5, y);
+  await page.keyboard.down("Shift");
   await page.mouse.down();
   await page.mouse.move(box.x + box.width * 0.62, y, { steps: 5 });
   await page.mouse.up();
+  await page.keyboard.up("Shift");
 
   await expect(page.getByRole("status").filter({ hasText: "구간 선택은 일봉에서 해요" })).toBeVisible();
   expect(count).toBe(0);

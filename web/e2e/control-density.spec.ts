@@ -436,6 +436,7 @@ test("드로잉 템플릿 버튼 높이는 조작 밀도와 무관하게 고정�
   await lineButton(styleBarOf(page)).click();
   const linePop = lineDialog(page);
   await expect(linePop).toBeVisible();
+  await expectMenuOpened(linePop);
   const tplHeights: Record<string, number> = {};
   for (const density of ["nano", "compact", "normal"] as const) {
     await applyDensityAttr(page, density);
@@ -535,13 +536,13 @@ test("창 안 plain Segmented 모양이 깨지지 않는다", async ({ scenario,
     return {
       itemRadius: item.borderTopLeftRadius,
       trackPadding: track.paddingLeft,
-      trackIsHover: track.backgroundColor === resolved("--hover"),
-      selectedIsRaised: item.backgroundColor === resolved("--raised"),
+      trackIsSoft: track.backgroundColor === resolved("--accent-soft"),
+      selectedIsAccent: item.backgroundColor === resolved("--accent"),
       selectedShadow: item.boxShadow,
       selectedWeight: item.fontWeight,
     };
   });
-  expect(segShape).toEqual({ itemRadius: "4px", trackPadding: "2px", trackIsHover: true, selectedIsRaised: true, selectedShadow: "none", selectedWeight: "600" });
+  expect(segShape).toEqual({ itemRadius: "14px", trackPadding: "0px", trackIsSoft: true, selectedIsAccent: true, selectedShadow: "none", selectedWeight: "500" });
 
 });
 
@@ -619,6 +620,7 @@ test("데스크톱 최대 밀집에서 좁은 체결창 톱니·조건식 토큰
   await screener.getByRole("button", { name: /^조건 \d+개 편집$/ }).click();
   const token = screener.locator(".sentence-token").first();
   await expect(token).toBeVisible();
+  await expectMenuOpened(page.getByRole("dialog", { name: "조건 편집 창", exact: true }));
   const tokenBox = await token.boundingBox();
   expect(Math.round(tokenBox!.width)).toBeGreaterThanOrEqual(24);
   expect(Math.round(tokenBox!.height)).toBeGreaterThanOrEqual(24);

@@ -192,7 +192,7 @@ function ToolGroup({ label, tools, keys, onChoose, pinnable = true, children }: 
   const wrapper = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const pinned = useUiStore((s) => s.prefs.drawing.pinnedTools);
-  const drop = useDropMenu(true);
+  const drop = useDropMenu();
   const typed = useRef({ text: "", at: 0 });
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const held = useRef(false);
@@ -277,7 +277,7 @@ function MagnetButton({ action, keys }: { action(f: () => void): void; keys: Act
         <svg viewBox="0 0 8 8" width="7" height="7" aria-hidden="true"><path d="M2 1.5 L6.5 4 L2 6.5 Z" fill="currentColor" /></svg>
       </button>
     </div>
-    {open && <Menu label="자석 세기" contextMenu contextHead={{ title: "자석 세기" }} root={root} placement="right" onClose={() => setOpen(false)} items={[
+    {open && <Menu label="자석 세기" contextHead={{ title: "자석 세기" }} root={root} placement="right" onClose={() => setOpen(false)} items={[
       { kind: "radio", label: "약", glyph: "magnetWeak", shortcut: "16px", checked: prefs.magnet && prefs.magnetStrength === "weak", onSelect: () => useUiStore.getState().setDrawingPrefs({ magnet: true, magnetStrength: "weak" }) },
       { kind: "radio", label: "강", glyph: "magnetStrong", shortcut: "항상", checked: prefs.magnet && prefs.magnetStrength === "strong", onSelect: () => useUiStore.getState().setDrawingPrefs({ magnet: true, magnetStrength: "strong" }) },
       { kind: "separator" },

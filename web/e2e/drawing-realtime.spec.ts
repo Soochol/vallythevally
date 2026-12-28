@@ -1,7 +1,7 @@
 import { closeChartSettings, openChartSettings } from "./chart-settings-menu";
 import type { Page } from "@playwright/test";
 import type { Drawing } from "../src/api/generated/Drawing";
-import { type Scenario, cell, chartOf, expect, pickChartPeriod, SEARCH_BUTTON_TITLE, test, pollSaved } from "./harness";
+import { type Scenario, cell, chartOf, expect, pickChartPeriod, SEARCH_BUTTON_TITLE, shellAlert, test, pollSaved } from "./harness";
 import { showDrawingOn } from "./drawing-style";
 
 test.use({ clockStart: "20261109100000" });
@@ -85,9 +85,9 @@ test("drawings survive realtime updates, series replacement, resync and controll
   await expectDrawing();
 
   scenario.live.status({ realtime: "reconnecting", since: Math.floor(scenario.now / 1000), backfilling: false });
-  await expect(page.getByRole("contentinfo")).toContainText("시세에 다시 연결하는 중");
+  await expect(shellAlert(page)).toHaveText("시세에 다시 연결하는 중");
   scenario.live.status({ realtime: "live", since: Math.floor(scenario.now / 1000), backfilling: false });
-  await expect(page.getByRole("contentinfo")).not.toContainText("다시 연결하는 중");
+  await expect(shellAlert(page)).toHaveCount(0);
   await pushPrice(scenario, page, 204_000, "100004");
   await expectDrawing();
 

@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { SymbolLogo } from "../src/api/generated/SymbolLogo";
-import { type Scenario, cell, expect, SEARCH_BUTTON_TITLE, test } from "./harness";
+import { type Scenario, cell, expect, SEARCH_BUTTON_TITLE, test, expectMenuOpened } from "./harness";
 import { chartHead } from "./chart-head";
 
 const LOGO = '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40"><circle cx="20" cy="20" r="20" fill="#1428a0"/></svg>';
@@ -66,6 +66,7 @@ test("종목 검색 줄과 미리보기에 로고를 보이고 로고가 없으�
   const row = (code: string) => dialog.getByRole("option").filter({ hasText: code });
   await expect(row("005930").locator("[data-symbol-mark] img")).toBeVisible();
   await expect(row("000660").locator("[data-symbol-mark]")).toHaveText("S");
+  await expectMenuOpened(dialog);
   expect(await row("005930").locator("[data-symbol-mark]").boundingBox()).toMatchObject({ width: 24, height: 24 });
   await expect(dialog.getByRole("complementary", { name: "종목 미리보기" }).locator('[data-symbol-mark="005930"] img')).toBeVisible();
 });
@@ -90,6 +91,7 @@ test("차트 종목명을 눌러 여는 목록에도 로고를 보인다", async
   const options = page.getByTestId("inline-symbol-popover");
   await expect(options.locator('[data-code="005930"] [data-symbol-mark] img')).toBeVisible();
   await expect(options.locator('[data-code="000660"] [data-symbol-mark]')).toHaveText("S");
+  await expectMenuOpened(options);
   expect(await options.locator('[data-code="005930"] [data-symbol-mark]').boundingBox()).toMatchObject({ width: 18, height: 18 });
 });
 

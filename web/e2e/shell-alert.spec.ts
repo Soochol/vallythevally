@@ -71,18 +71,22 @@ directTest("IP가 등록되지 않으면 위 막대 경고에서 IP 확인·등�
 });
 
 for (const width of [1440, 1280, 1100]) {
-  test(`너비 ${width}에서 경고가 생겨도 위 막대의 다른 버튼은 움직이지 않고, 1280 미만에서는 아이콘만 보인다`, async ({ page, scenario }) => {
+  test(`너비 ${width}에서 경고가 생겨도 위 막대의 버튼은 움직이지 않고, 1280 미만에서는 아이콘만 보인다`, async ({ page, scenario }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/chart");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     const bar = page.getByRole("toolbar", { name: "차트 도구 막대" });
-    const positions = () => bar.locator("button:not([data-testid=shell-alert])").evaluateAll((buttons) => buttons.map((button) => Math.round(button.getBoundingClientRect().x)));
+    const positions = () => bar.locator("button").evaluateAll((buttons) => buttons.map((button) => Math.round(button.getBoundingClientRect().x)));
     const quiet = await positions();
     expect(quiet.length).toBeGreaterThan(1);
     scenario.live.status({ realtime: "halted", since: 1, backfilling: false });
     await expect(shellAlert(page)).toBeVisible();
     expect(await positions()).toEqual(quiet);
-    await expect(shellAlert(page).getByText("실시간 멈춤")).toBeVisible({ visible: width >= 1280 });
+    const problem = page.getByTestId("account-menu-button").locator(".acct-problem");
+    await expect(problem).toBeVisible();
+    await expect(problem.getByText("실시간 멈춤")).toBeVisible({ visible: width >= 1280 });
+    const clock = (await page.getByTestId("topbar-clock").boundingBox())!;
+    expect((await problem.boundingBox())!.x).toBeGreaterThanOrEqual(clock.x + clock.width);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await openShellAlert(page);
     await page.screenshot({ path: `../target/ux-screens/shell-alert-${width}.png`, clip: { x: 0, y: 0, width, height: 320 } });

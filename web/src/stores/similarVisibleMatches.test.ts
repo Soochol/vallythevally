@@ -42,7 +42,7 @@ describe("visibleMatchesOf reuse", () => {
 
   beforeEach(async () => {
     vi.restoreAllMocks();
-    useSimilarStore.setState({ windows: {}, selectModeByCell: {} });
+    useSimilarStore.setState({ windows: {} });
     const base = structuredClone(DEFAULT_LAYOUT);
     useLayoutStore.setState({
       layout: { ...base, windows: [...base.windows.map((w) => (w.id === chart ? { ...w, link: "a" as const } : w)), { id: win, link: "a", kind: "similar" }] },

@@ -2,6 +2,7 @@ import { useId } from "react";
 import type { BacktestBenchmark } from "../../api/generated/BacktestBenchmark";
 import type { BacktestMetrics } from "../../api/generated/BacktestMetrics";
 import { DialogFrame } from "../../ui/DialogParts";
+import { CloseIcon } from "../../ui/icons";
 import { benchmarkGroup, indexOnly } from "./benchmark";
 import { direction, metricGroups } from "./compare";
 import type { Check, WindowReturn } from "./workbench";
@@ -29,14 +30,14 @@ export function MetricSheet({ metrics, benchmark, idle }: { metrics: BacktestMet
   );
 }
 
-export function MetricsDrawer({ metrics, benchmark, idle, onClose }: { metrics: BacktestMetrics; benchmark: BacktestBenchmark | null; idle: boolean; onClose: () => void }) {
+export function MetricsDialog({ metrics, benchmark, idle, onClose }: { metrics: BacktestMetrics; benchmark: BacktestBenchmark | null; idle: boolean; onClose: () => void }) {
   const titleId = useId();
   return (
-    <DialogFrame variant="drawer" solid panelClassName="bt-dialog bt-metrics-drawer" labelledBy={titleId} onClose={onClose} width="w-[min(560px,calc(100vw-24px))] h-full">
+    <DialogFrame solid panelClassName="bt-dialog bt-metrics" labelledBy={titleId} onClose={onClose} width="w-[min(720px,calc(100vw-32px))] max-h-[88dvh]">
       <div className="bt-dialog-head">
         <h2 id={titleId}>전체 지표</h2>
-        <button type="button" className="bt-tool" onClick={onClose}>
-          닫기
+        <button type="button" className="icon-btn" aria-label="닫기" onClick={onClose}>
+          <CloseIcon />
         </button>
       </div>
       <div className="bt-dialog-body">

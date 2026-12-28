@@ -7,6 +7,7 @@ import { usePersistStore } from "../../stores/persist";
 import { AccountMenuButton } from "../account-menu/AccountMenuButton";
 import { pathOfPage } from "../page-rail/pages";
 import { RouteShell } from "../shell/RouteShell";
+import { ConnectionViewHost } from "../status/ConnectionViewHost";
 import { CollectorBoard } from "./CollectorBoard";
 
 export function CollectorPage() {
@@ -29,6 +30,7 @@ export function CollectorPage() {
         <Navigate to="/" replace />
       ) : (
         <main className="h-dvh overflow-y-auto bg-bg text-text">
+          <ConnectionViewHost />
           <div className="mx-auto flex max-w-[64rem] flex-col gap-4 px-4 py-4">
             <header className="flex items-center gap-3">
               <Link to={pathOfPage("workspace")} className="btn btn-sm">‹ 차트</Link>

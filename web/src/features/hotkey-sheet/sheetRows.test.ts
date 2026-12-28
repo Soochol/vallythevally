@@ -4,9 +4,9 @@ import { registeredModes } from "../../chart/drawings/modes";
 import { EVERY_MODE } from "../../chart/drawings/gestures";
 import { gestureSheetSections, keyParts, sheetSections } from "./sheetRows";
 
-test("묶음은 찾기·이동, 차트, 관심종목, 창 배치, 드로잉 순서이고 키가 없는 동작은 뺀다", () => {
+test("묶음은 찾기·이동, 차트, 관심종목, 창 배치, 드로잉, 백테스트 순서이고 키가 없는 동작은 뺀다", () => {
   const sections = sheetSections(DEFAULT_KEYS, "");
-  expect(sections.map((section) => section.label)).toEqual(["찾기·이동", "차트", "관심종목", "창 배치", "드로잉"]);
+  expect(sections.map((section) => section.label)).toEqual(["찾기·이동", "차트", "관심종목", "창 배치", "드로잉", "백테스트"]);
   const names = sections.flatMap((section) => section.rows.map((row) => row.name));
   expect(names).toContain("종목 검색");
   expect(names).toContain("배치 되돌리기");

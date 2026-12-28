@@ -70,7 +70,6 @@ interface Props {
   columns?: number;
   header?: ReactNode;
   frame?: MenuFrame;
-  contextMenu?: boolean;
   contextHead?: MenuFrame | null;
   onMark?: (mark: string | null) => void;
   beside?: SubmenuSlot;
@@ -89,9 +88,9 @@ function dispatchMenuClick(button: HTMLButtonElement | undefined, source: React.
   }));
 }
 
-export function Menu({ id, label, items, onClose, root, focusTarget: explicitFocusTarget, restoreFocus, className, placement, minTop, style, filter, columns, header, frame, contextMenu, contextHead, onMark, beside, children }: Props) {
+export function Menu({ id, label, items, onClose, root, focusTarget: explicitFocusTarget, restoreFocus, className, placement, minTop, style, filter, columns, header, frame, contextHead, onMark, beside, children }: Props) {
   const point = typeof style?.left === "number" && typeof style?.top === "number" ? { x: style.left, y: style.top } : undefined;
-  const drop = useDropMenu(contextMenu ?? (point !== undefined || beside !== undefined));
+  const drop = useDropMenu();
   const trigger = useRef<HTMLElement | null>(point ? null : root.current?.tagName === "BUTTON" ? root.current : root.current?.querySelector<HTMLElement>("[aria-expanded=true]") ?? root.current?.querySelector<HTMLElement>("button") ?? null);
   const fallbackFocusTarget = useRef<HTMLElement | null>(point
     ? (typeof document !== "undefined" && document.activeElement instanceof HTMLElement ? document.activeElement : null)

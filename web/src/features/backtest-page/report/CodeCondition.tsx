@@ -32,11 +32,20 @@ export function CodeCondition({ row, reader }: { row: ConditionRow; reader: Code
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
   const explained = open ? reader.explain(row) : null;
+  const code = (
+    <button ref={anchor} type="button" className="bt-code-condition" title={row.code} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((now) => !now)}>
+      {row.shown}
+    </button>
+  );
   return (
     <>
-      <button ref={anchor} type="button" className="bt-code-condition" title={row.code} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((now) => !now)}>
-        {row.code}
-      </button>
+      {row.lead ? (
+        <span className="bt-condition-text">
+          {row.lead} {code}
+        </span>
+      ) : (
+        code
+      )}
       {open && (
         <Popover anchor={anchor} role="dialog" aria-label="조건 코드" className="bt-code-pop" onClose={() => setOpen(false)}>
           <PopoverFrame head={{ title: "조건 코드", aside: <span className="bt-muted bt-num">{spanOf(row.lines)}</span>, onClose: () => setOpen(false) }}>

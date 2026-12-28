@@ -2,9 +2,9 @@ import type { BacktestExitReason } from "../../../api/generated/BacktestExitReas
 import type { ScriptSummaryLine } from "../../../wasm/script/script";
 import { callArgRange, callSpans, setLiterals, type Located, type PeriodCode, type Range } from "../codeText";
 import { compositeOf } from "./composites";
-import { alone, alternativesOf, codeOf, conditionsOf, flatten, isOwned, lineAtOffset, linesBehind, ownedSpans, programOf, without, type CallStatement, type Condition, type Frame, type Program } from "./conditions";
+import { alone, alternativesOf, codeOf, conditionsOf, flatten, formingBodySpans, isOwned, lineAtOffset, linesBehind, ownedSpans, programOf, without, type CallStatement, type Condition, type Frame, type Program } from "./conditions";
 import { canFillAtClose, fillTimesOf, fillWords, minBars, type FillAt } from "./fillTimes";
-import { expand, figure, NoPhrase, phraser, text, type BarUnit, type Part, type Slot, type Speaker } from "./phrase";
+import { expand, figure, formingLead, formingOf, NoPhrase, phraser, text, type BarUnit, type Part, type Slot, type Speaker } from "./phrase";
 import { childrenOf, outerOf, parseStrategy, type Expr, type Span } from "./strategyParse";
 
 export type { Part, Slot } from "./phrase";
@@ -31,6 +31,8 @@ export interface ConditionRow {
   mark: Mark;
   code: string;
   parts: Part[] | null;
+  lead: string | null;
+  shown: string;
   lines: number[];
   at: { line: number; col: number };
   callLine: number;
@@ -91,6 +93,8 @@ export function merged(parts: Part[]): Part[] {
 
 export const plainText = (parts: Part[]) => parts.map((part) => part.text).join("");
 
+export const rowLabel = (row: ConditionRow) => (row.parts ? plainText(row.parts) : row.lead ? `${row.lead} ${row.shown}` : row.shown);
+
 const headed = (line: ScriptSummaryLine): Sentence => {
   const colon = line.text.indexOf(": ");
   return colon < 0 ? { line: line.line, head: null, parts: [text(line.text)] } : { line: line.line, head: line.text.slice(0, colon), parts: [text(line.text.slice(colon + 2))] };
@@ -123,6 +127,8 @@ const MARKS: ReadonlyArray<readonly [Mark, (expr: Expr) => boolean]> = [
 ];
 
 const markOf = (expr: Expr): Mark => {
+  const forming = formingOf(expr);
+  if (forming) return markOf(forming.inner);
   const composite = compositeOf(expr)?.composite;
   if (composite?.kind === "flow") return composite.series === "vi_count" ? "candle" : "flow";
   return MARKS.find(([, holds]) => holds(expr))?.[0] ?? "candle";
@@ -177,9 +183,13 @@ function rowOf(reading: Reading, side: "buy" | "sell", callLine: number, when: E
   const code = codeOf(source, condition);
   const expanded = phrased(() => expand(condition.negated ? { kind: "not", operand: condition.expr, start: condition.expr.start, end: condition.expr.end } : condition.expr, condition.frame.scope, program.definitions));
   const key = reading.keyFor(side, expanded ? shapeOf(expanded) : code);
-  const parts = expanded && phrased(() => merged(phraser({ bar, paramAt, literalAt: literalsIn(reading, owned, key, expanded) }).condition(expanded)));
+  const reachable = isOwned(owned, condition.expr) ? [...owned, ...formingBodySpans(source, program, condition)] : owned;
+  const parts = expanded && phrased(() => merged(phraser({ bar, paramAt, literalAt: literalsIn(reading, reachable, key, expanded) }).condition(expanded)));
+  const forming = parts ? null : formingOf(condition.expr);
   return {
     key,
+    lead: forming && formingLead(forming.unit),
+    shown: forming ? codeOf(source, { expr: forming.inner, negated: condition.negated }) : code,
     mark: parts && expanded ? markOf(expanded) : "code",
     code,
     parts,
@@ -195,7 +205,7 @@ function writtenRow({ source, keyFor }: Reading, side: "buy" | "sell", call: Ran
   const first = lineAtOffset(source, call.start);
   const lines = Array.from({ length: lineAtOffset(source, call.end) - first + 1 }, (_, at) => first + at);
   const code = source.slice(when.start, when.end);
-  return { key: keyFor(side, code), mark: "code", code, parts: null, lines, at: { line: lineAtOffset(source, when.start), col: columnOf(source, when.start) }, callLine: first, without: null, alone: source };
+  return { key: keyFor(side, code), mark: "code", code, parts: null, lead: null, shown: code, lines, at: { line: lineAtOffset(source, when.start), col: columnOf(source, when.start) }, callLine: first, without: null, alone: source };
 }
 
 const whenOf = (statement: CallStatement) => statement.call.named.when ?? statement.call.args[0];

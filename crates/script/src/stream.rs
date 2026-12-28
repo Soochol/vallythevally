@@ -7,7 +7,7 @@ use crate::builtins::{Builtin, SeriesField};
 use crate::calendar::{self, ChartBase};
 use crate::exec::{ExecError, Lane, arith_checked, arith_column, compare, each, zipped};
 use crate::fold::Folded;
-use crate::graph::{ExprId, Feed, Frame, Node, Ticker};
+use crate::graph::{ExprId, Feed, Frame, Graph, Node, Ticker};
 use crate::indicator::{Indicator, Step, symbols_read};
 use crate::kernels as k;
 use crate::limits;
@@ -49,7 +49,7 @@ impl Materials {
         self
     }
 
-    fn get(&self, field: SeriesField) -> f64 {
+    pub(crate) fn get(&self, field: SeriesField) -> f64 {
         self.0[field as usize]
     }
 }
@@ -242,6 +242,12 @@ struct Script {
 }
 
 #[derive(Debug, Clone, Copy)]
+struct Code<'a> {
+    graph: &'a Graph,
+    params: &'a [f64],
+}
+
+#[derive(Debug, Clone, Copy)]
 struct Below<'a> {
     base: ChartBase,
     reads: &'a [Read],
@@ -269,7 +275,8 @@ impl IndicatorRun {
         let used = reachable(&indicator.graph, outputs.iter().copied());
         let params = indicator.params.iter().enumerate().map(|(i, p)| params.get(i).copied().unwrap_or(p.default)).collect();
         let script = Script { indicator, params };
-        let graph = &script.indicator.graph;
+        let code = script.code();
+        let graph = code.graph;
 
         let mut reads: Vec<Read> = Vec::new();
         let feeds = Period::ALL.into_iter().chain(Period::MINUTES).map(Feed::Period).chain(symbols_read(graph, &used).into_iter().map(Feed::Symbol));
@@ -290,11 +297,11 @@ impl IndicatorRun {
         let order: Vec<ExprId> = used.into_iter().filter(|&id| !matches!(graph.frame(id), Frame::Read(_))).collect();
         let clocked = reads.iter().any(|read| matches!(read.align, Align::Closed(_) | Align::Same));
         let dated = reads.iter().any(|read| matches!(read.align, Align::Finished(_))) || order.iter().any(|&id| matches!(graph.node(id), Node::Call(Builtin::CumDay, _)));
-        let mut tape = script.tape(&order, dated.then(Vec::new), clocked);
+        let mut tape = code.tape(&order, dated.then(Vec::new), clocked);
         bars.record(&mut tape)?;
-        let mut cells = script.cells(&order).map_err(RunError::Exec)?;
-        script.settle(&mut cells, &mut tape, Below { base, reads: &reads });
-        Ok(IndicatorRun { track: Track::new(&script, tape, cells), script, base, reads, outputs })
+        let mut cells = code.cells(&order).map_err(RunError::Exec)?;
+        code.settle(&mut cells, &mut tape, Below { base, reads: &reads });
+        Ok(IndicatorRun { track: Track::new(code, tape, cells), script, base, reads, outputs })
     }
 
     pub fn indicator(&self) -> &Indicator {
@@ -315,13 +322,13 @@ impl IndicatorRun {
 
     pub fn push_confirmed(&mut self, bar: Bar) -> Result<Vec<f64>, RunError> {
         let t = self.len();
-        self.track.push(&self.script, &bar, Below { base: self.base, reads: &self.reads })?;
+        self.track.push(self.script.code(), &bar, Below { base: self.base, reads: &self.reads })?;
         Ok(self.row(t))
     }
 
     pub fn preview(&mut self, bar: Bar) -> Result<Vec<f64>, RunError> {
         let t = self.len();
-        self.track.form(&self.script, &bar, Below { base: self.base, reads: &self.reads })?;
+        self.track.form(self.script.code(), &bar, Below { base: self.base, reads: &self.reads })?;
         let row = self.row(t);
         self.track.truncate(t);
         Ok(row)
@@ -329,7 +336,7 @@ impl IndicatorRun {
 
     pub fn advance_symbol(&mut self, ticker: Ticker, bar: Bar, confirmed: bool) -> Result<(), RunError> {
         let Some(read) = self.reads.iter_mut().find(|read| read.feed == Feed::Symbol(ticker)) else { return Ok(()) };
-        read.track.advance(&self.script, bar, confirmed, Below { base: self.base, reads: &[] })
+        read.track.advance(self.script.code(), bar, confirmed, Below { base: self.base, reads: &[] })
     }
 
     fn row(&self, t: usize) -> Vec<f64> {
@@ -338,9 +345,9 @@ impl IndicatorRun {
 }
 
 impl Track {
-    fn new(script: &Script, tape: Tape, cells: Vec<Cell>) -> Track {
+    fn new(code: Code, tape: Tape, cells: Vec<Cell>) -> Track {
         let at: Vec<usize> = (0..cells.len()).filter(|&at| matches!(cells[at].state, State::Carried)).collect();
-        let wide = at.iter().map(|&at| (cells[at].id, script.width(cells[at].id))).filter(|&(_, width)| width > 1).collect();
+        let wide = at.iter().map(|&at| (cells[at].id, code.width(cells[at].id))).filter(|&(_, width)| width > 1).collect();
         let carrying = (!at.is_empty()).then(|| Box::new(Carrying { at, wide, scratch: Scratch::default() }));
         Track { tape, cells, forming: None, carrying }
     }
@@ -359,39 +366,39 @@ impl Track {
         self.carrying.as_ref()?.at.iter().copied().find(|&at| at >= from)
     }
 
-    fn carry(&mut self, script: &Script, at: usize, t: usize) {
+    fn carry(&mut self, code: Code, at: usize, t: usize) {
         if let Some(carrying) = &mut self.carrying {
-            script.carry(&mut self.tape, self.cells[at].id, t, &mut carrying.scratch);
+            code.carry(&mut self.tape, self.cells[at].id, t, &mut carrying.scratch);
         }
     }
 
-    fn push(&mut self, script: &Script, bar: &Bar, below: Below) -> Result<(), RunError> {
+    fn push(&mut self, code: Code, bar: &Bar, below: Below) -> Result<(), RunError> {
         let t = self.tape.len();
         self.tape.push_next(bar)?;
         if self.carrying.is_some() {
-            self.push_carrying(script, t, below);
+            self.push_carrying(code, t, below);
             return Ok(());
         }
         for cell in &mut self.cells {
-            let v = script.step(&self.tape, below, cell.id, t, &mut cell.state, &mut cell.fast, &mut cell.slow);
+            let v = code.step(&self.tape, below, cell.id, t, &mut cell.state, &mut cell.fast, &mut cell.slow);
             self.tape.columns[cell.id.index()].push(v);
         }
         Ok(())
     }
 
-    fn push_carrying(&mut self, script: &Script, t: usize, below: Below) {
+    fn push_carrying(&mut self, code: Code, t: usize, below: Below) {
         for at in 0..self.cells.len() {
             let cell = &mut self.cells[at];
             if matches!(cell.state, State::Carried) {
-                self.carry(script, at, t);
+                self.carry(code, at, t);
                 continue;
             }
-            let v = script.step(&self.tape, below, cell.id, t, &mut cell.state, &mut cell.fast, &mut cell.slow);
+            let v = code.step(&self.tape, below, cell.id, t, &mut cell.state, &mut cell.fast, &mut cell.slow);
             self.tape.columns[cell.id.index()].push(v);
         }
     }
 
-    fn form(&mut self, script: &Script, bar: &Bar, below: Below) -> Result<(), RunError> {
+    fn form(&mut self, code: Code, bar: &Bar, below: Below) -> Result<(), RunError> {
         let t = self.tape.len();
         let last_t = self.tape.last_t;
         self.tape.push_next(bar)?;
@@ -401,32 +408,32 @@ impl Track {
             let until = carried.unwrap_or(self.cells.len());
             for cell in &mut self.cells[from..until] {
                 let mut state = cell.state.clone();
-                let v = script.step(&self.tape, below, cell.id, t, &mut state, &mut cell.fast, &mut cell.slow);
+                let v = code.step(&self.tape, below, cell.id, t, &mut state, &mut cell.fast, &mut cell.slow);
                 self.tape.columns[cell.id.index()].push(v);
                 cell.fast.truncate(t);
                 cell.slow.truncate(t);
             }
             let Some(at) = carried else { break };
-            self.carry(script, at, t);
+            self.carry(code, at, t);
             from = at + 1;
         }
         self.tape.last_t = last_t;
         Ok(())
     }
 
-    fn advance(&mut self, script: &Script, bar: Bar, confirmed: bool, below: Below) -> Result<(), RunError> {
+    fn advance(&mut self, code: Code, bar: Bar, confirmed: bool, below: Below) -> Result<(), RunError> {
         let settled = self.tape.len() - usize::from(self.forming.is_some());
         self.tape.accepts(&bar, settled)?;
         if let Some(held) = self.forming.take() {
             self.truncate(settled);
             if bar.t > held.t {
-                self.push(script, &held, below)?;
+                self.push(code, &held, below)?;
             }
         }
         if confirmed {
-            return self.push(script, &bar, below);
+            return self.push(code, &bar, below);
         }
-        self.form(script, &bar, below)?;
+        self.form(code, &bar, below)?;
         self.forming = Some(bar);
         Ok(())
     }
@@ -448,6 +455,50 @@ impl Read {
                 self.track.tape.starts().binary_search_by(|held| held.total_cmp(&start)).ok()
             }
             Align::Never => None,
+        }
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct Replay<'a> {
+    code: Code<'a>,
+    track: Track,
+}
+
+impl<'a> Replay<'a> {
+    pub(crate) fn new(graph: &'a Graph, params: &'a [f64], order: &[ExprId]) -> Result<Self, ExecError> {
+        let code = Code { graph, params };
+        let tape = code.tape(order, None, false);
+        let cells = code.cells(order)?;
+        Ok(Replay { track: Track::new(code, tape, cells), code })
+    }
+
+    pub(crate) fn materials(&self) -> impl Iterator<Item = SeriesField> + '_ {
+        self.track.tape.extras.iter().filter_map(|(held, _)| match held {
+            Extra::Field(field) => Some(*field),
+            Extra::Start => None,
+        })
+    }
+
+    pub(crate) fn push(&mut self, bar: &Bar) -> Result<(), ExecError> {
+        self.track.push(self.code, bar, Below { base: ChartBase::Day, reads: &[] }).map_err(|error| self.refused(error))
+    }
+
+    pub(crate) fn preview(&mut self, bar: &Bar, roots: &[ExprId], rows: &mut [Vec<f64>]) -> Result<(), ExecError> {
+        let t = self.track.tape.len();
+        self.track.form(self.code, bar, Below { base: ChartBase::Day, reads: &[] }).map_err(|error| self.refused(error))?;
+        for (row, id) in rows.iter_mut().zip(roots) {
+            row.push(self.track.tape.columns[id.index()][t]);
+        }
+        self.track.truncate(t);
+        Ok(())
+    }
+
+    fn refused(&self, error: RunError) -> ExecError {
+        match error {
+            RunError::Exec(error) => error,
+            RunError::NotFinite { index, field } => ExecError::BadBar { index, field },
+            RunError::NotAscending { .. } | RunError::UnreadableMinutes { .. } => ExecError::UnorderedVisible { index: self.track.tape.len() },
         }
     }
 }
@@ -605,6 +656,10 @@ impl Tape {
 }
 
 impl Script {
+    fn code(&self) -> Code<'_> {
+        Code { graph: &self.indicator.graph, params: &self.params }
+    }
+
     fn read(&self, feed: Feed, order: &[ExprId], base: ChartBase, frames: &[ChartFrame]) -> Result<Read, RunError> {
         let mut bars: Vec<&Bar> = Vec::new();
         let mut forming = false;
@@ -620,11 +675,12 @@ impl Script {
         }
         let span = match feed {
             Feed::Period(period) => period.minutes().map(|minutes| closed_span(base, minutes)).transpose()?,
-            Feed::Symbol(_) => None,
+            Feed::Forming(_) | Feed::Symbol(_) => None,
         };
         let clocked = !matches!(feed, Feed::Period(period) if !period.is_minute());
         let settled = bars.len() - usize::from(forming);
-        let mut tape = self.tape(order, clocked.then(Vec::new), clocked);
+        let code = self.code();
+        let mut tape = code.tape(order, clocked.then(Vec::new), clocked);
         tape.reserve(settled);
         for bar in &bars[..settled] {
             tape.push_next(bar)?;
@@ -633,23 +689,26 @@ impl Script {
             (_, Some(span)) => Align::Closed(span),
             (Feed::Symbol(_), None) => Align::Same,
             (Feed::Period(period), None) if base.shorter_than(period) => Align::Finished(bars.iter().map(|bar| calendar::next_start(period, calendar::kst_day(bar.t))).collect()),
-            (Feed::Period(_), None) => Align::Never,
+            (Feed::Period(_) | Feed::Forming(_), None) => Align::Never,
         };
-        let mut track = Track::new(self, tape, self.cells(order).map_err(RunError::Exec)?);
-        self.settle(&mut track.cells, &mut track.tape, Below { base, reads: &[] });
+        let mut track = Track::new(code, tape, code.cells(order).map_err(RunError::Exec)?);
+        code.settle(&mut track.cells, &mut track.tape, Below { base, reads: &[] });
         for &bar in &bars[settled..] {
-            track.advance(self, *bar, false, Below { base, reads: &[] })?;
+            track.advance(code, *bar, false, Below { base, reads: &[] })?;
         }
         Ok(Read { feed, align, track })
     }
+}
 
+impl Code<'_> {
     fn tape(&self, order: &[ExprId], days: Option<Vec<u32>>, clocked: bool) -> Tape {
-        let materials = order.iter().filter_map(|&id| match self.indicator.graph.node(id) {
+        let materials = order.iter().filter_map(|&id| match self.graph.node(id) {
             Node::Series(field) if field.is_chart_material() || *field == SeriesField::Time => Some(Extra::Field(*field)),
+            Node::SeriesIn(field, Feed::Forming(_)) if field.is_market() => Some(Extra::Field(*field)),
             _ => None,
         });
         let extras = clocked.then_some(Extra::Start).into_iter().chain(materials).map(|held| (held, Vec::new())).collect();
-        Tape { days, extras, columns: vec![Vec::new(); self.indicator.graph.len()], ..Tape::default() }
+        Tape { days, extras, columns: vec![Vec::new(); self.graph.len()], ..Tape::default() }
     }
 
     fn cells(&self, order: &[ExprId]) -> Result<Vec<Cell>, ExecError> {
@@ -668,7 +727,7 @@ impl Script {
                 tape.columns[cell.id.index()] = self.column(tape, below, cell.id);
                 continue;
             };
-            let together = self.indicator.graph.computed_with(cell.id);
+            let together = self.graph.computed_with(cell.id);
             let together: Vec<(Builtin, usize)> = together.into_iter().filter_map(|(other, id)| Some((other, later.iter().position(|cell| cell.id == id)?))).collect();
             let wanted: Vec<Builtin> = std::iter::once(builtin).chain(together.iter().map(|&(other, _)| other)).collect();
             let mut lines = self.lines(tape, args, cell, &wanted).into_iter().map(|(_, values)| k::finite_column(values));
@@ -683,7 +742,7 @@ impl Script {
     }
 
     fn stateful(&self, cell: &Cell) -> Option<(Builtin, &[ExprId])> {
-        match (self.indicator.graph.node(cell.id), &cell.state) {
+        match (self.graph.node(cell.id), &cell.state) {
             (_, State::Stateless | State::Carried) => None,
             (Node::Call(builtin, args), _) => Some((*builtin, args)),
             _ => None,
@@ -737,7 +796,7 @@ impl Script {
     }
 
     fn scalars(&self, order: &[ExprId]) -> Vec<f64> {
-        let graph = &self.indicator.graph;
+        let graph = self.graph;
         let mut scalars = vec![f64::NAN; graph.len()];
         for &id in order {
             if !graph.ty(id).is_series()
@@ -750,7 +809,7 @@ impl Script {
     }
 
     fn column(&self, tape: &Tape, below: Below, id: ExprId) -> Vec<f64> {
-        let graph = &self.indicator.graph;
+        let graph = self.graph;
         let len = tape.len();
         if !graph.ty(id).is_series() {
             return vec![self.pointwise(id, |child| tape.columns[child.index()].first().copied().unwrap_or(f64::NAN)).expect("봉마다 달라지지 않는 값은 식으로만 나온다"); len];
@@ -811,7 +870,7 @@ impl Script {
 
     #[inline(never)]
     fn carry(&self, tape: &mut Tape, id: ExprId, t: usize, scratch: &mut Scratch) {
-        let v = match self.indicator.graph.node(id) {
+        let v = match self.graph.node(id) {
             Node::Fold(fold, inputs) => {
                 let width = fold.width();
                 scratch.held.clear();
@@ -832,14 +891,14 @@ impl Script {
     }
 
     fn width(&self, id: ExprId) -> usize {
-        match self.indicator.graph.node(id) {
+        match self.graph.node(id) {
             Node::Fold(fold, _) => fold.width(),
             _ => 1,
         }
     }
 
     fn state(&self, id: ExprId, scalars: &[f64]) -> Result<State, ExecError> {
-        let (builtin, args) = match self.indicator.graph.node(id) {
+        let (builtin, args) = match self.graph.node(id) {
             Node::Call(builtin, args) => (builtin, args),
             Node::Fold(..) | Node::Slot(..) | Node::Prior { .. } | Node::Each(..) => return Ok(State::Carried),
             _ => return Ok(State::Stateless),
@@ -889,7 +948,7 @@ impl Script {
     }
 
     fn pointwise(&self, id: ExprId, get: impl Fn(ExprId) -> f64) -> Option<f64> {
-        let graph = &self.indicator.graph;
+        let graph = self.graph;
         Some(match graph.node(id) {
             Node::Number(bits) => f64::from_bits(*bits),
             Node::Bool(b) => number(*b),
@@ -923,11 +982,11 @@ impl Script {
         if let Some(v) = self.pointwise(id, |child| tape.columns[child.index()][t]) {
             return v;
         }
-        let (builtin, args) = match self.indicator.graph.node(id) {
+        let (builtin, args) = match self.graph.node(id) {
             Node::Series(field) | Node::SeriesIn(field, _) => return tape.series(*field)[t],
             Node::Read(feed, inner) => {
                 let found = below.reads.iter().find(|read| read.feed == *feed).and_then(|read| read.visible(below.base, tape, t).map(|at| read.track.tape.columns[inner.index()][at]));
-                return found.unwrap_or(if self.indicator.graph.ty(id).is_boolean() { 0.0 } else { f64::NAN });
+                return found.unwrap_or(if self.graph.ty(id).is_boolean() { 0.0 } else { f64::NAN });
             }
             Node::Call(builtin, args) => (*builtin, args),
             _ => unreachable!("나머지 마디는 pointwise가 낸다"),

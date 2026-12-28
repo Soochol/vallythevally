@@ -4,7 +4,7 @@ import path from "node:path";
 import type { Locator } from "@playwright/test";
 import type { ScreenerResult } from "../src/api/generated/ScreenerResult";
 import { panel, rows, updateBand, waitForUpdateToFinish, rerun } from "./screener-page";
-import { activateWindow, barTimes, canvasWindow, cell, chartOf, dragTowardPast, expect, SEARCH_BUTTON_TITLE, test, pollSaved } from "./harness";
+import { activateWindow, barTimes, canvasWindow, cell, chartOf, dragTowardPast, expect, SEARCH_BUTTON_TITLE, test, pollSaved, expectMenuOpened } from "./harness";
 
 test("초성으로 찾은 종목을 열고 과거로 끌면 과거 봉이 앞에 붙는다", async ({ page }) => {
   await page.goto("/chart");
@@ -488,4 +488,22 @@ test("종류가 ETN인 종목은 검색 결과에 종류 이름 ETN과 함께 �
   const row = dialog.getByRole("option").filter({ hasText: "520100" });
   await expect(row).toHaveAttribute("aria-disabled", "false");
   await expect(row.getByText("ETN", { exact: true })).toBeVisible();
+});
+
+test("데스크톱 종목 찾기는 물방울 한 판이고 안에 구분선이 없다", async ({ page }) => {
+  await page.goto("/chart");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await page.keyboard.press("/");
+  const dialog = page.getByRole("dialog", { name: "종목 검색" });
+  await expectMenuOpened(dialog);
+  await dialog.getByRole("combobox").fill("005930");
+  await expect(dialog.getByRole("complementary", { name: "종목 미리보기" })).toBeVisible();
+  await expect(dialog).toHaveCSS("border-radius", "21px");
+  await expect(dialog).toHaveCSS("backdrop-filter", "blur(18px) saturate(1.3)");
+  await expect(dialog.getByRole("option").first()).toHaveCSS("border-radius", "16px");
+  const lines = await dialog.evaluate((root) => [root, ...root.querySelectorAll("*")].filter((node) => {
+    const style = getComputedStyle(node);
+    return [style.borderTopWidth, style.borderRightWidth, style.borderBottomWidth, style.borderLeftWidth].some((width) => width !== "0px");
+  }).map((node) => node.className));
+  expect(lines).toEqual([]);
 });

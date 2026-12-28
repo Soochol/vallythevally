@@ -246,15 +246,16 @@
   bottom: 2px;
   left: 0;
   right: 0;
-  border-radius: var(--r-s);
   pointer-events: none;
 }
 .tm-bar-ask {
   transform-origin: right;
+  border-radius: var(--r-s) 0 0 var(--r-s);
   background: color-mix(in srgb, var(--down) 24%, transparent);
 }
 .tm-bar-bid {
   transform-origin: left;
+  border-radius: 0 var(--r-s) var(--r-s) 0;
   background: color-mix(in srgb, var(--up) 24%, transparent);
 }
 .tm-card[data-nobars] .tm-bar-ask,

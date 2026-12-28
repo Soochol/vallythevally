@@ -559,36 +559,38 @@ async function expectFrameHead(popover: Locator, title: string) {
 test.describe("차트 창 popover는 공용 틀의 머리와 줄 모양을 따른다", () => {
   test.use({ viewport: { width: 1440, height: 900 }, clockStart: "20261126140000" });
 
-  test("분봉 목록은 '분봉' 머리 아래 28px 줄 아홉 개이고 글자가 제목과 같은 x에서 시작하며 고른 줄만 옅은 강조면과 600 굵기다", async ({ page, scenario }) => {
+  test("분봉 목록은 '분봉' 머리 아래 34px 줄 아홉 개이고 글자가 제목과 같은 x에서 시작하며 고른 줄만 강조면이다", async ({ page, scenario }) => {
     await openSeededReplayChart(page, scenario, 720);
     await chartPeriods(page).getByRole("button", { name: "분봉", exact: true }).click();
     const menu = page.getByRole("menu", { name: "분봉", exact: true });
     await expect(menu).toBeVisible();
     await expectFrameHead(menu, "분봉");
+    await expectMenuOpened(menu);
     await expect(menu.locator(".minute-menu-extra, .ui-menu-heading, svg")).toHaveCount(0);
 
     const items = menu.getByRole("menuitemradio");
     await expect(items).toHaveCount(9);
     const boxes = await Promise.all((await items.all()).map(boxOf));
-    for (const box of boxes) expect(box.height).toBe(28);
+    for (const box of boxes) expect(box.height).toBe(34);
     const titleBox = await boxOf(menu.locator(".pop-frame-title"));
     const labelBox = await boxOf(items.first().locator(".pop-item-label"));
     expect(Math.abs(labelBox.x - titleBox.x)).toBeLessThanOrEqual(1);
 
-    const accentSoft = await tokenColor(page, "--accent-soft");
+    const accent = await tokenColor(page, "--accent");
     const chosen = menu.locator('[aria-checked="true"]');
     await expect(chosen).toHaveCount(1);
-    expect(await styleOf(chosen)).toMatchObject({ background: accentSoft, weight: "600" });
+    expect(await styleOf(chosen)).toMatchObject({ background: accent, weight: "500" });
     const other = menu.locator('[aria-checked="false"]').first();
-    expect(await styleOf(other)).toMatchObject({ background: "rgba(0, 0, 0, 0)", weight: "400" });
+    expect(await styleOf(other)).toMatchObject({ background: "rgba(0, 0, 0, 0)", weight: "500" });
   });
 
-  test("봉 주기 목록은 '봉 주기' 머리 아래 분 묶음과 일~년 묶음이 같은 다섯 칸 격자에 놓이고 고른 칸만 옅은 강조면이다", async ({ page, scenario }) => {
+  test("봉 주기 목록은 '봉 주기' 머리 아래 분 묶음과 일~년 묶음이 같은 다섯 칸 격자에 놓이고 고른 칸만 강조면이다", async ({ page, scenario }) => {
     await openSeededReplayChart(page, scenario, 400);
     await chartPeriods(page).getByRole("button", { name: /^봉 주기/ }).click();
     const menu = page.getByRole("menu", { name: "봉 주기", exact: true });
     await expect(menu).toBeVisible();
     await expectFrameHead(menu, "봉 주기");
+    await expectMenuOpened(menu);
     const minutes = menu.getByRole("group", { name: "분", exact: true }).getByRole("menuitemradio");
     const calendar = menu.getByRole("group", { name: "일~년", exact: true }).getByRole("menuitemradio");
     await expect(minutes).toHaveCount(9);
@@ -599,8 +601,8 @@ test.describe("차트 창 popover는 공용 틀의 머리와 줄 모양을 따�
       expect(Math.abs(box.x - minuteBoxes[index]!.x)).toBeLessThanOrEqual(0.5);
       expect(Math.abs(box.width - minuteBoxes[index]!.width)).toBeLessThanOrEqual(0.5);
     }
-    for (const box of [...minuteBoxes, ...calendarBoxes]) expect(box.height).toBe(28);
-    expect(await styleOf(menu.locator('[aria-checked="true"]'))).toMatchObject({ background: await tokenColor(page, "--accent-soft"), weight: "600" });
+    for (const box of [...minuteBoxes, ...calendarBoxes]) expect(box.height).toBe(34);
+    expect(await styleOf(menu.locator('[aria-checked="true"]'))).toMatchObject({ background: await tokenColor(page, "--accent"), weight: "500" });
     const menuBox = await boxOf(menu);
     expect(menuBox.width).toBe(280);
   });
@@ -610,6 +612,7 @@ test.describe("차트 창 popover는 공용 틀의 머리와 줄 모양을 따�
     await canvasWindow(page, "cell-0").getByTestId("chart-head-more").click();
     const list = page.getByTestId("chart-head-tools");
     await expect(list).toBeVisible();
+    await expectMenuOpened(list);
     await expectFrameHead(list, "차트 도구");
     const row = list.locator(".head-tools-row");
     const tools = await Promise.all((await row.locator("> *").all()).map(boxOf));
@@ -627,6 +630,7 @@ test.describe("차트 창 popover는 공용 틀의 머리와 줄 모양을 따�
     const pop = page.getByTestId("tick-replay-settings-popover");
     await expect(pop).toBeVisible();
     await expectFrameHead(pop, "재생 설정");
+    await expectMenuOpened(pop);
     expect((await boxOf(pop)).width).toBe(280);
     await expect(pop.locator('.ui-seg[data-variant="boxed"]')).toHaveCount(0);
     await expect(pop.locator('.pop-frame-foot')).toContainText("Esc");
@@ -634,8 +638,8 @@ test.describe("차트 창 popover는 공용 틀의 머리와 줄 모양을 따�
     const modeSeg = pop.getByTestId("tick-replay-mode-switch").locator(".ui-seg");
     await expect(modeSeg).toHaveAttribute("data-variant", "plain");
     const track = await modeSeg.evaluate((node) => ({ background: getComputedStyle(node).backgroundColor, padding: getComputedStyle(node).paddingLeft }));
-    expect(track).toEqual({ background: await tokenColor(page, "--hover"), padding: "2px" });
-    expect((await styleOf(modeSeg.getByRole("radio", { checked: true }))).weight).toBe("600");
+    expect(track).toEqual({ background: await tokenColor(page, "--accent-soft"), padding: "0px" });
+    expect((await styleOf(modeSeg.getByRole("radio", { checked: true }))).weight).toBe("500");
 
     const skip = pop.getByRole("switch", { name: /빈 구간 건너뛰기/ });
     await expect(skip).toHaveAttribute("aria-checked", "false");

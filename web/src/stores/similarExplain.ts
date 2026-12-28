@@ -4,7 +4,6 @@ import type { PatternBar } from "../api/generated/PatternBar";
 import type { PatternBarPosition } from "../api/generated/PatternBarPosition";
 import type { PatternMatchItem } from "../api/generated/PatternMatchItem";
 import type { PatternReferenceSummary } from "../api/generated/PatternReferenceSummary";
-import type { PatternSlope } from "../api/generated/PatternSlope";
 import type { SavedMiniBar } from "../api/generated/SavedMiniBar";
 import type { SimilarWindowFilters } from "../api/generated/SimilarWindowFilters";
 
@@ -36,22 +35,8 @@ export function countNonDefaultDetailFilters(filters: SimilarWindowFilters): num
   if (filters.dir !== DEFAULT_SIMILAR_FILTERS.dir) count += 1;
   if (filters.period !== DEFAULT_SIMILAR_FILTERS.period) count += 1;
   if (filters.scope !== DEFAULT_SIMILAR_FILTERS.scope) count += 1;
+  if (filters.exclude !== undefined && filters.exclude.length > 0) count += 1;
   return count;
-}
-
-export function alignmentLabel(alignment: PatternAlignment): string {
-  switch (alignment) {
-    case "full_bullish":
-      return "정배열 5>20>60";
-    case "short_bullish":
-      return "단기 정배열 5>20";
-    case "converging":
-      return "이평 수렴";
-    case "bearish":
-      return "역배열 5<20<60";
-    case "mixed":
-      return "혼조";
-  }
 }
 
 export function alignmentShortLabel(alignment: PatternAlignment): string {
@@ -87,17 +72,6 @@ export function positionLabel(position: PatternBarPosition): string {
       return "20~60선 사이";
     case "below60":
       return "60선 아래";
-  }
-}
-
-export function slope20Label(slope: PatternSlope): string {
-  switch (slope) {
-    case "up":
-      return "20선 ↗";
-    case "flat":
-      return "20선 →";
-    case "down":
-      return "20선 ↘";
   }
 }
 
@@ -148,61 +122,12 @@ export function describeBar(bar: PatternBar, prevClose: number | null): string {
   return parts.join(" ");
 }
 
-export function stripSizeModifier(phrase: string): string {
-  return phrase.replace(/\b(장대|짧은)\s+/g, "").replace(/(장대|짧은)\s+/g, "").trim();
-}
-
-export function describeFlow(bars: readonly PatternBar[], coreStartIndex: number): string {
-  if (bars.length === 0) return "";
-  const start = clampCoreIndex(coreStartIndex, bars.length);
-  const coreLen = bars.length - start;
-  const tailCount = Math.min(3, coreLen);
-  const startOffset = start + coreLen - tailCount;
-  const phrases: string[] = [];
-  for (let i = startOffset; i < bars.length; i += 1) {
-    const bar = bars[i];
-    if (!bar) continue;
-    const prev = i > 0 ? bars[i - 1] ?? null : null;
-    phrases.push(describeBar(bar, prev ? prev.close : null));
-  }
-  return phrases.join(" → ");
-}
-
 export function lastBarLabelOf(bars: readonly PatternBar[]): string | null {
   if (bars.length === 0) return null;
   const last = bars[bars.length - 1];
   if (!last) return null;
   const prev = bars.length >= 2 ? bars[bars.length - 2] ?? null : null;
   return describeBar(last, prev ? prev.close : null);
-}
-
-export const STRONG_SCORE_THRESHOLD = 90;
-
-export function isStrongScore(score: number): boolean {
-  return Number.isFinite(score) && Math.round(score) >= STRONG_SCORE_THRESHOLD;
-}
-
-export function buildRowReason(
-  ref: PatternReferenceSummary,
-  match: PatternMatchItem,
-  overrideMatchLastBar?: string | null,
-): string {
-  const refLast = lastBarLabelOf(ref.bars);
-  const matchLast = overrideMatchLastBar !== undefined ? overrideMatchLastBar : lastBarLabelOf(match.bars);
-  if (refLast && matchLast && stripSizeModifier(refLast) === stripSizeModifier(matchLast)) {
-    return "마지막 봉까지 같음";
-  }
-  const candidates: readonly [string, number][] = [
-    ["몸통", match.components.body],
-    ["꼬리", match.components.tail],
-    ["시가 갭", match.components.gap],
-  ];
-  let best: readonly [string, number] | null = null;
-  for (const item of candidates) {
-    if (!Number.isFinite(item[1])) continue;
-    if (best === null || item[1] > best[1]) best = item;
-  }
-  return best === null ? "" : `${best[0]} ${Math.round(best[1])}`;
 }
 
 export function buildConfirmNotes(
@@ -228,36 +153,39 @@ export interface RelaxationOption {
 export function relaxationActions(filters: SimilarWindowFilters): RelaxationOption[] {
   const actions: RelaxationOption[] = [];
   if (filters.dir === "all") {
-    actions.push({ id: "dir-most", label: "봉 방향 80% 이상으로", patch: { dir: "most" } });
+    actions.push({ id: "dir-most", label: "봉 색 80% 이상으로", patch: { dir: "most" } });
   } else if (filters.dir === "most") {
-    actions.push({ id: "dir-any", label: "봉 방향 상관없음으로", patch: { dir: "any" } });
+    actions.push({ id: "dir-any", label: "봉 색 상관없이", patch: { dir: "any" } });
   }
   if (filters.align) {
-    actions.push({ id: "align-off", label: "이평 배열 조건 끄기", patch: { align: false } });
+    actions.push({ id: "align-off", label: "이동평균 순서 상관없이", patch: { align: false } });
   }
   if (!filters.dtw) {
-    actions.push({ id: "dtw-on", label: "시간 신축 켜기", patch: { dtw: true } });
+    actions.push({ id: "dtw-on", label: "길이 한두 봉 달라도", patch: { dtw: true } });
   }
   if (filters.pos) {
-    actions.push({ id: "pos-off", label: "이평선 위치 조건 끄기", patch: { pos: false } });
+    actions.push({ id: "pos-off", label: "봉마다 이평 위아래 상관없이", patch: { pos: false } });
   }
   if (filters.scope !== "all") {
     actions.push({ id: "scope-all", label: "전 종목으로", patch: { scope: "all" } });
+  }
+  if (filters.scope !== "self" && filters.exclude !== undefined && filters.exclude.length > 0) {
+    actions.push({ id: "exclude-off", label: "제외한 종류도 넣어서", patch: { exclude: undefined } });
   }
   if (filters.period !== "5y") {
     actions.push({ id: "period-5y", label: "5년으로", patch: { period: "5y" } });
   }
   if (filters.vol !== "off") {
-    actions.push({ id: "vol-off", label: "거래량 조건 끄기", patch: { vol: "off" } });
+    actions.push({ id: "vol-off", label: "거래량 상관없이", patch: { vol: "off" } });
   }
   if (filters.slope !== "off") {
-    actions.push({ id: "slope-off", label: "20선 기울기 끄기", patch: { slope: "off" } });
+    actions.push({ id: "slope-off", label: "20일선 방향 상관없이", patch: { slope: "off" } });
   }
   if (filters.slope60) {
-    actions.push({ id: "slope60-off", label: "60선 기울기 끄기", patch: { slope60: false } });
+    actions.push({ id: "slope60-off", label: "60일선 방향 상관없이", patch: { slope60: false } });
   }
   if (filters.barPosition) {
-    actions.push({ id: "barpos-off", label: "끝 봉 위치 끄기", patch: { barPosition: false } });
+    actions.push({ id: "barpos-off", label: "마지막 봉 위치 상관없이", patch: { barPosition: false } });
   }
   return actions.slice(0, 4);
 }
@@ -283,13 +211,6 @@ export function toMiniBars(bars: readonly PatternBar[], coreStartIndex: number):
 
 export function formatShortStartDate(start: KstDate): string {
   return `${start.slice(2, 4)}.${start.slice(5, 7)}.${start.slice(8, 10)}`;
-}
-
-export function formatRefRange(start: KstDate | null, end: KstDate | null): string {
-  if (!start || !end) return "";
-  const startText = formatShortStartDate(start);
-  const endText = start.slice(0, 4) === end.slice(0, 4) ? `${end.slice(5, 7)}.${end.slice(8, 10)}` : formatShortStartDate(end);
-  return `${startText}–${endText}`;
 }
 
 export function formatCompactRange(start: KstDate, end: KstDate): string {
@@ -325,17 +246,4 @@ export function suggestedTagsOf(ref: PatternReferenceSummary): string[] {
   if (last?.includes("20선 지지")) tags.add("20선 지지");
   if (last?.includes("5선 돌파")) tags.add("5선 돌파");
   return [...tags].slice(0, 5);
-}
-
-export function filtersSummaryText(filters: SimilarWindowFilters): string {
-  const parts: string[] = [];
-  if (filters.align) parts.push("배열");
-  if (filters.pos) parts.push("이평위치");
-  if (filters.dtw) parts.push("DTW");
-  if (filters.vol !== "off") parts.push(filters.vol === "spike" ? "거래량급증" : "거래량");
-  if (filters.slope === "same") parts.push("20선기울기");
-  if (filters.slope60) parts.push("60선기울기");
-  if (filters.barPosition) parts.push("끝봉위치");
-  if (filters.dir === "all") parts.push("방향일치");
-  return parts.length > 0 ? parts.join("·") : "자유";
 }

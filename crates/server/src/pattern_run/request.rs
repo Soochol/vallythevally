@@ -86,6 +86,10 @@ pub(super) fn parse_request(request: PatternSimilarRequest) -> Result<ParsedRequ
         return Err(ApiFailure::bad_request(format!("maxResults는 1 이상 {MAX_RESULTS_LIMIT} 이하여야 합니다")));
     }
     let until_date = request.until_date.map(|d| d.0);
+    let filters = request.filters.unwrap_or_default();
+    if filters.exclude.iter().any(|kind| kind.is_status()) {
+        return Err(ApiFailure::bad_request("exclude에는 종목 종류만 넣을 수 있습니다"));
+    }
 
     let reference = match request.reference {
         PatternReferenceInput::Bars { code, start, end } => {
@@ -127,7 +131,7 @@ pub(super) fn parse_request(request: PatternSimilarRequest) -> Result<ParsedRequ
 
     Ok(ParsedRequest {
         reference,
-        filters: request.filters.unwrap_or_default(),
+        filters,
         until_date,
         min_score_key: CanonicalF32::from_f32(min_score),
         max_results,

@@ -188,7 +188,7 @@ test("그룹 버튼을 누르면 마지막 도구가 골라지고 우클릭이�
   await expect(menu).toBeVisible();
 });
 
-test("드로잉 막대의 단축키 단추는 단축키 판을 처음부터 열고 제목은 왼쪽 칸, 키는 이름 옆에 둔다", async ({ page }) => {
+test("드로잉 막대의 단축키 단추는 단축키 판을 처음부터 열고 왼쪽 묶음을 누르면 오른쪽 목록이 그 자리로 간다", async ({ page }) => {
   await open(page);
   await drawingDock(page).getByRole("button", { name: "단축키", exact: true }).click();
   const sheet = page.getByRole("dialog", { name: "단축키", exact: true });
@@ -196,8 +196,10 @@ test("드로잉 막대의 단축키 단추는 단축키 판을 처음부터 열�
   const drawing = sheet.getByRole("region", { name: "드로잉", exact: true });
   await expect(sheet.getByRole("region", { name: "찾기·이동", exact: true })).toBeInViewport();
   await expect(drawing.getByRole("heading")).not.toBeInViewport();
-  const [heading, firstRow] = await Promise.all([box(drawing.getByRole("heading")), box(drawing.getByRole("listitem").first())]);
-  expect(firstRow.x).toBeGreaterThanOrEqual(heading.x + heading.width);
+  const group = sheet.getByRole("navigation", { name: "단축키 묶음" }).getByRole("button", { name: "드로잉", exact: true });
+  await group.click();
+  await expect(drawing.getByRole("heading")).toBeInViewport();
+  await expect(group).toHaveAttribute("aria-current", "true");
   for (const title of ["그리기", "고르기", "옮기기·복제", "지우기"]) await expect(sheet.getByRole("region", { name: `드로잉 ${title}`, exact: true })).toBeAttached();
 });
 

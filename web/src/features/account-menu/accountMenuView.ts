@@ -24,7 +24,7 @@ export interface AccountMenuHead {
 }
 
 export interface AccountMenuView {
-  trigger: { label: string; mark: AvatarMark; dot: Exclude<ConnectionTone, "gray" | "mint"> | null };
+  trigger: { label: string; mark: AvatarMark };
   head: AccountMenuHead;
   key: { tone: ConnectionTone; title: string; detail: string | null; storage: KeyStorage; action: KeyAction };
   canLogout: boolean;
@@ -65,13 +65,10 @@ export function accountMenuView({ status, link, publicLink = null, publicMode, c
   const displayName = chosenNickname ?? normalizeProviderNickname(nickname);
   const mark = avatarMark(status, displayName) ?? { kind: "local" as const };
   const quote = publicLink ?? (link === null ? null : serverQuoteLink(link));
-  const tone = quote?.tone;
-  const dot = tone === "amber" || tone === "red" ? tone : null;
-  const sentence = dot === null ? "" : ` · ${systemButtonSentence(quote)}`;
   const key = keyCard(quote, publicMode);
   if (status === null) {
     return {
-      trigger: { label: `알림과 설정${sentence}`, mark, dot },
+      trigger: { label: "알림과 설정", mark },
       head: { local: true, title: "설정", sub: "계정 상태를 확인하지 못했습니다" },
       key,
       canLogout: false,
@@ -79,7 +76,7 @@ export function accountMenuView({ status, link, publicLink = null, publicMode, c
   }
   if (status.state === "local_only") {
     return {
-      trigger: { label: `알림과 설정${sentence}`, mark, dot },
+      trigger: { label: "알림과 설정", mark },
       head: { local: true, title: "이 PC 전용", sub: "이 PC에 저장합니다" },
       key,
       canLogout: false,
@@ -88,7 +85,7 @@ export function accountMenuView({ status, link, publicLink = null, publicMode, c
   const provider = PROVIDER_NAME[status.provider];
   const title = displayName ?? `${provider} 계정`;
   return {
-    trigger: { label: `${title} 알림과 계정${sentence}`, mark, dot },
+    trigger: { label: `${title} 알림과 계정`, mark },
     head: { local: false, title, sub: `${provider} 로그인` },
     key,
     canLogout: publicMode,
