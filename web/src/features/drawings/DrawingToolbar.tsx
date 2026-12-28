@@ -158,7 +158,7 @@ function DrawingRail() {
           : pinnedButton(pinnedTools[shownPins - 1]!))}
       </div>
       <div className="draw-rail-break" />
-      {railModes.map((m) => <button key={m.id} className="draw-tool" data-active-tool aria-label={m.label} title={m.label} aria-pressed={mode === m.id} onClick={() => { if (passVisitorGate("drawing")) action(() => useDrawingSession.setState({ tool: null, mode: mode === m.id ? null : m.id })); }}><Icon path={m.icon} /></button>)}
+      {railModes.map((m) => <button key={m.id} className="draw-tool" data-active-tool aria-label={m.label} title={keyTitle(m.label, keys, `mode:${m.id}`)} aria-pressed={mode === m.id} onClick={() => { if (passVisitorGate("drawing")) action(() => useDrawingSession.setState({ tool: null, mode: mode === m.id ? null : m.id })); }}><Icon path={m.icon} /></button>)}
       <MagnetButton action={action} keys={keys} />
       <button className="draw-tool" aria-label="연속 그리기" title={keyTitle("연속 그리기", keys, "keepDrawing")} aria-pressed={prefs.keepDrawing} onClick={() => action(() => setPrefs({ keepDrawing: !prefs.keepDrawing }))}><Icon path={DRAWING_ICONS.keepDrawing} /></button>
       <button type="button" className="draw-tool" aria-label="드로잉 목록" title={prefs.lockAll || prefs.hideAll ? `드로잉 목록 · 모두 ${prefs.hideAll ? "숨김" : "잠금"}` : "드로잉 목록"} aria-pressed={treeOpen} data-notice={prefs.lockAll || prefs.hideAll || undefined} onClick={() => action(() => useDrawingSession.getState().patchCell(cellId, { objectTreeOpen: !treeOpen, hoveredId: null }))}><Icon path={DRAWING_ICONS.list} /></button>

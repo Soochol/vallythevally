@@ -26,6 +26,10 @@
   .sys-screen-row-text p { grid-column: 1 / -1; grid-row: 2; margin: 0; color: var(--text-3); font-size: var(--fs-xs); }
   .sys-screen-row > :not(.sys-screen-row-text) { grid-column: 2; grid-row: 1; }
   .sys-screen-row-keys { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--s1); color: var(--text-3); }
+  .sys-tips-actions { display: flex; gap: var(--s2); padding-block: var(--s1); }
+  .sys-tips { display: grid; gap: var(--s3); margin: 0; padding: var(--s2) 0 0; list-style: none; }
+  .sys-tips li { display: grid; gap: var(--s0); }
+  .sys-tips-when { color: var(--text-3); font-size: var(--fs-xs); }
   .sys-screen-keypair { display: inline-flex; align-items: center; gap: var(--s0); }
   @media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {
   }

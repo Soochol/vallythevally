@@ -193,14 +193,14 @@ test("드로잉 막대의 단축키 단추는 단축키 판을 처음부터 열�
   await drawingDock(page).getByRole("button", { name: "단축키", exact: true }).click();
   const sheet = page.getByRole("dialog", { name: "단축키", exact: true });
   await expect(sheet).toBeVisible();
-  const drawing = sheet.getByRole("region", { name: "드로잉", exact: true });
-  await expect(sheet.getByRole("region", { name: "찾기·이동", exact: true })).toBeInViewport();
+  const drawing = sheet.getByRole("region", { name: "그리기", exact: true });
+  await expect(sheet.getByRole("region", { name: "어디서나", exact: true })).toBeInViewport();
   await expect(drawing.getByRole("heading")).not.toBeInViewport();
-  const group = sheet.getByRole("navigation", { name: "단축키 묶음" }).getByRole("button", { name: "드로잉", exact: true });
+  const group = sheet.getByRole("navigation", { name: "단축키 묶음" }).getByRole("button", { name: "그리기", exact: true });
   await group.click();
   await expect(drawing.getByRole("heading")).toBeInViewport();
   await expect(group).toHaveAttribute("aria-current", "true");
-  for (const title of ["그리기", "고르기", "옮기기·복제", "지우기"]) await expect(sheet.getByRole("region", { name: `드로잉 ${title}`, exact: true })).toBeAttached();
+  for (const name of ["시연 커서", "복제", "지나간 드로잉 지우기"]) await expect(drawing.getByText(name, { exact: true })).toBeAttached();
 });
 
 test("설정은 취소·확인 없이 즉시 저장하고 닫기·바깥 클릭은 1회 Undo로 묶으며 Esc만 세션 전체를 되돌린다", async ({ page, scenario }) => {

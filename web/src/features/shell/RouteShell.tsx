@@ -3,8 +3,9 @@ import { Navigate, useLocation, useNavigate } from "react-router";
 import { useServerModeStore } from "../../api/serverMode";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { useAccountStore } from "../../stores/account";
-import { HotkeySheet } from "../hotkey-sheet/HotkeySheet";
+import { LazyHotkeySheet } from "../hotkey-sheet/lazyHotkeySheet";
 import { KeyOwnerDialog } from "../direct-feed/KeyOwnerDialog";
+import { MomentHelpHost } from "../moment-help/MomentHelpHost";
 import { ConfirmHost } from "../overlay/Confirm";
 import { TooltipHost } from "../overlay/Tooltip";
 import { useLoginReturn } from "../../stores/loginReturn";
@@ -26,6 +27,7 @@ const SystemSettingsDialog = lazyDialog("system-settings", () => import("../syst
 
 export function preloadShellDialogs(): void {
   SystemSettingsDialog.preload();
+  LazyHotkeySheet.preload();
 }
 
 export function RouteShell({ children, signedOutRedirect = false, overlaysEnabled = true, accountDialogs = false }: RouteShellProps) {
@@ -77,7 +79,8 @@ export function RouteShell({ children, signedOutRedirect = false, overlaysEnable
       {children}
       {overlaysEnabled && (
         <>
-          <HotkeySheet />
+          <LazyHotkeySheet />
+          <MomentHelpHost />
           <SystemSettingsDialog />
           {accountDialogs && (
             <>

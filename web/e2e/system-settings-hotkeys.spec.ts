@@ -63,7 +63,7 @@ test.describe("1440px 폭", () => {
     await expect(keyboard(page).locator(".hk-kr")).toHaveCount(5);
     await expect(panel(page).getByRole("status")).toContainText("한 번에 누르는 키");
     await expect(keyboard(page).getByRole("button", { name: "D 일", exact: true })).toHaveAttribute("data-kind", "bound");
-    await expect(keyboard(page).getByRole("button", { name: "Q 빈 키", exact: true })).toHaveAttribute("data-kind", "empty");
+    await expect(keyboard(page).getByRole("button", { name: "B 빈 키", exact: true })).toHaveAttribute("data-kind", "empty");
 
     await keyboard(page).getByRole("button", { name: "Alt 조합 보기" }).click();
     await expect(keyboard(page).getByRole("button", { name: "Alt+W 관심종목 창 보이기" })).toHaveAttribute("data-kind", "bound");
@@ -75,30 +75,30 @@ test.describe("1440px 폭", () => {
     await openHotkeys(page);
     const stops = keyboard(page).locator("button:not([tabindex='-1'])");
     await expect(stops).toHaveCount(1);
-    await showGroup(page, "봉 주기");
+    await showGroup(page, "차트");
     await panel(page).getByRole("button", { name: "일에 키 추가", exact: true }).click();
-    await page.keyboard.press("Q");
-    await expect(keyboard(page).getByRole("button", { name: "Q 일" })).toHaveAttribute("data-kind", "bound");
+    await page.keyboard.press("B");
+    await expect(keyboard(page).getByRole("button", { name: "B 일" })).toHaveAttribute("data-kind", "bound");
     await panel(page).getByRole("button", { name: "일에서 D 빼기", exact: true }).click();
     await expect(keyboard(page).getByRole("button", { name: "D 빈 키", exact: true })).toHaveAttribute("data-kind", "empty");
   });
 
   test("모두 처음 값으로는 확인창을 거친다", async ({ page }) => {
     await openHotkeys(page);
-    await showGroup(page, "봉 주기");
+    await showGroup(page, "차트");
     await panel(page).getByRole("button", { name: "일에 키 추가", exact: true }).click();
-    await page.keyboard.press("Q");
+    await page.keyboard.press("B");
     await panel(page).getByRole("button", { name: "모두 처음 값으로" }).click();
     const confirm = page.getByRole("alertdialog", { name: "단축키를 모두 처음 값으로 되돌릴까요?" });
-    await expect(confirm).toContainText("D, Q → D");
+    await expect(confirm).toContainText("D, B → D");
     await confirm.getByRole("button", { name: "되돌리기" }).click();
     await expect(confirm).toHaveCount(0);
-    await expect(keyboard(page).getByRole("button", { name: "Q 빈 키", exact: true })).toBeVisible();
+    await expect(keyboard(page).getByRole("button", { name: "B 빈 키", exact: true })).toBeVisible();
   });
 
   test("행에 올리거나 초점을 두면 자리 이동 없이 빼기와 키 추가가 보이고 키 없는 줄은 키 추가를 유지한다", async ({ page }) => {
     await openHotkeys(page);
-    await showGroup(page, "봉 주기");
+    await showGroup(page, "차트");
     const row = panel(page).locator('li[data-action="period:D"]');
     const chip = row.locator(".hk-key").first();
     const removeBtn = chip.locator(".hk-key-remove");

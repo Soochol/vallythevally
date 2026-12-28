@@ -46,10 +46,10 @@ import { isReviewed, matchesQuick, nextUnreviewed, observations, pnlBuckets } fr
 import { listRows, salesMatchingFilters, type OpenSale, type SaleStatus } from "./realizedTrades";
 import { JournalRulesSection } from "./rules/JournalRulesSection";
 import { SaleDetail } from "./SaleDetail";
-import { ShortcutsDialog } from "./ShortcutsDialog";
 import { TradeDetailHead, TradeFacts } from "./TradeDetail";
 import { TradeList } from "./TradeList";
 import type { NoteSaveState } from "./usePublicJournalNotes";
+import { useSelectionStore } from "../../stores/selection";
 import { useStudioShortcuts } from "./useStudioShortcuts";
 
 interface Props {
@@ -145,7 +145,6 @@ export function JournalStudioView({
   const [resetTick, setResetTick] = useState(0);
   const [savedFlash, setSavedFlash] = useState(false);
   const [bars, setBars] = useState<readonly JournalBar[]>([]);
-  const [shortcutsOpen, setShortcutsOpen] = useState(false);
 
   const symbolNames = useMemo(() => {
     const map = new Map<string, string>();
@@ -341,7 +340,7 @@ export function JournalStudioView({
     escape: () => (replay.active ? replay.close() : clearFilter("*")),
     nextTrade: goNext,
     focusMemo: () => document.getElementById(MEMO_INPUT_ID)?.focus(),
-    openShortcuts: () => setShortcutsOpen(true),
+    openShortcuts: () => useSelectionStore.getState().openHotkeySheet("replay"),
     replayToggle: replay.available ? replay.toggle : null,
     replayStep: replay.active ? replay.step : null,
   });
@@ -510,7 +509,7 @@ export function JournalStudioView({
                         onMemo={writeMemo}
                         onFlush={() => onFlushMemo?.()}
                         onNext={goNext}
-                        onShortcuts={() => setShortcutsOpen((open) => !open)}
+                        onShortcuts={() => useSelectionStore.getState().openHotkeySheet("replay")}
                       />
                     ) : (
                       <div className="jrn-memo-area">
@@ -602,12 +601,6 @@ export function JournalStudioView({
             </>
           )}
           {hitHost === "outside" && filteredResults}
-          {shortcutsOpen && (
-            <ShortcutsDialog
-              anchor={() => rootRef.current?.querySelector<HTMLElement>("[data-testid=journal-shortcuts]") ?? rootRef.current}
-              onClose={() => setShortcutsOpen(false)}
-            />
-          )}
         </div>
       )}
     </div>

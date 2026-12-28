@@ -443,38 +443,6 @@ test("관심종목 창의 옛 열 수는 같은 열의 배열로 옮기고, 자�
   ]);
 });
 
-test("저장된 레이아웃도 화면 상태 문서도 없을 때 공개 모드에서만 coach를 pending으로 적는다", async () => {
-  const base = sources({ layouts: [] });
-  const freshPublic = await restore({
-    ...base,
-    publicMode: true,
-    uiState: async () => ({ theme: "dark", revision: 0 }),
-  });
-  expect(freshPublic.ui.extra.coach).toBe("pending");
-  expect(freshPublic.uiDirty).toBe(true);
-
-  const freshLocal = await restore({
-    ...base,
-    publicMode: false,
-    uiState: async () => ({ theme: "dark", revision: 0 }),
-  });
-  expect(freshLocal.ui.extra.coach).toBeUndefined();
-
-  const layoutOnlyMissing = await restore({
-    ...base,
-    publicMode: true,
-    uiState: async () => ({ lastLayoutId: "L1", theme: "dark", revision: 0 }),
-  });
-  expect(layoutOnlyMissing.ui.extra.coach).toBeUndefined();
-
-  const existingAccount = await restore({
-    ...sources({ layouts: [layout("L1", cell({}))] }),
-    publicMode: true,
-    uiState: async () => ({ lastLayoutId: "L1", theme: "dark", revision: 5, future: "ok" }),
-  });
-  expect(existingAccount.ui.extra).toEqual({ future: "ok" });
-});
-
 test("서버 관심종목에 그룹 없음 종목이 있으면 restore가 정규화하고 watchlistDirty를 true로 둔다", async () => {
   const base = sources();
   const legacy = await restore({

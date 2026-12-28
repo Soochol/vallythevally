@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { DEFAULT_DAY_LEVELS } from "../chart/dayLevels";
 import { DEFAULT_PRICE_LINE } from "../chart/priceLine";
-import { DEFAULT_UI_PREFS, parseUiState, readCoachState, toUiState, withCoachState } from "./uiState";
+import { DEFAULT_UI_PREFS, parseUiState, toUiState } from "./uiState";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -41,12 +41,12 @@ test("옛 라이트 설정은 다크로 옮기고 다른 설정과 모르는 키
     whaleMinWon: 50_000_000,
     keepDateOnPeriodChange: false,
     crosshairSync: DEFAULT_UI_PREFS.crosshairSync,
-    journalRules: [],
+    helpTips: true, journalRules: [],
     sounds: DEFAULT_UI_PREFS.sounds,
   });
   const { mergedWatchLists: _retired, collapsedWatchGroups: _retiredCollapsed, ...keptRaw } = raw;
   expect(extra).toEqual({ phone: { symbol: "000660" } });
-  expect(toUiState(prefs, extra)).toEqual({ ...keptRaw, theme: "dark", placementMode: "canvas", orderSettings: DEFAULT_UI_PREFS.orderSettings, orderEntries: {}, hotkeys: {}, bookReplay: false, replayFutureBars: "dim", brokers: DEFAULT_UI_PREFS.brokers, chartPeriodTemplates: {}, tradeHighlight: DEFAULT_UI_PREFS.tradeHighlight, tradesMinWon: 0, whaleMinWon: 50_000_000, keepDateOnPeriodChange: false, crosshairSync: DEFAULT_UI_PREFS.crosshairSync, journalRules: [], sounds: DEFAULT_UI_PREFS.sounds });
+  expect(toUiState(prefs, extra)).toEqual({ ...keptRaw, theme: "dark", placementMode: "canvas", orderSettings: DEFAULT_UI_PREFS.orderSettings, orderEntries: {}, hotkeys: {}, bookReplay: false, replayFutureBars: "dim", brokers: DEFAULT_UI_PREFS.brokers, chartPeriodTemplates: {}, tradeHighlight: DEFAULT_UI_PREFS.tradeHighlight, tradesMinWon: 0, whaleMinWon: 50_000_000, keepDateOnPeriodChange: false, crosshairSync: DEFAULT_UI_PREFS.crosshairSync, journalRules: [], helpTips: true, sounds: DEFAULT_UI_PREFS.sounds });
 });
 
 test("옛 문서에 남은 profile은 화면 설정으로 읽지 않고 경고 없이 그대로 되돌려 쓴다", () => {
@@ -185,7 +185,7 @@ test("바꾼 단축키는 없거나 객체가 아니면 빈 값이고, 없을 �
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   expect(parseUiState({ lastLayoutId: null, theme: "dark" }).prefs.hotkeys).toEqual({});
   expect(warn).not.toHaveBeenCalled();
-  for (const hotkeys of [null, [], "KeyQ", 3]) expect(parseUiState({ lastLayoutId: null, theme: "dark", hotkeys }).prefs.hotkeys).toEqual({});
+  for (const hotkeys of [null, [], "KeyB", 3]) expect(parseUiState({ lastLayoutId: null, theme: "dark", hotkeys }).prefs.hotkeys).toEqual({});
   expect(warn).toHaveBeenCalledTimes(4);
 });
 
@@ -193,22 +193,22 @@ test("바꾼 단축키는 모르는 동작·틀린 키·바꿀 수 없는 키를
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   const { prefs } = parseUiState({
     theme: "dark",
-    hotkeys: { "period:D": ["KeyQ", "Ctrl+KeyW", "Escape", "Shift+Ctrl+KeyA", "KeyZZ", 7], nothing: ["KeyA"], "tool:trendline": "KeyA", "tool:rect": [] },
+    hotkeys: { "period:D": ["KeyB", "Ctrl+KeyW", "Escape", "Shift+Ctrl+KeyA", "KeyZZ", 7], nothing: ["KeyA"], "tool:trendline": "KeyA", "tool:rect": [] },
   });
-  expect(prefs.hotkeys).toEqual({ "period:D": ["KeyQ"], "tool:rect": [] });
+  expect(prefs.hotkeys).toEqual({ "period:D": ["KeyB"], "tool:rect": [] });
   expect(warn).toHaveBeenCalledOnce();
 });
 
 test("두 동작이 같은 키를 가지면 동작 목록 앞쪽만 남기고 경고한다", () => {
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-  const { prefs } = parseUiState({ lastLayoutId: null, theme: "dark", hotkeys: { "period:D": ["KeyQ"], "period:W": ["KeyQ", "KeyE"], "tool:text": ["KeyQ"] } });
-  expect(prefs.hotkeys).toEqual({ "period:D": ["KeyQ"], "period:W": ["KeyE"], "tool:text": [] });
+  const { prefs } = parseUiState({ lastLayoutId: null, theme: "dark", hotkeys: { "period:D": ["KeyB"], "period:W": ["KeyB", "KeyN"], "tool:text": ["KeyB"] } });
+  expect(prefs.hotkeys).toEqual({ "period:D": ["KeyB"], "period:W": ["KeyN"], "tool:text": [] });
   expect(warn).toHaveBeenCalledOnce();
 });
 
 test("바꾼 단축키는 그대로 왕복하고 기본값과 같은 동작은 저장하지 않는다", () => {
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-  const hotkeys = { "period:D": ["KeyQ"], "tool:trendline": [], "tool:fib": ["Alt+KeyP"] };
+  const hotkeys = { "period:D": ["KeyB"], "tool:trendline": [], "tool:fib": ["Alt+KeyP"] };
   const { prefs, extra } = parseUiState({ lastLayoutId: null, theme: "dark", hotkeys: { ...hotkeys, "period:W": ["KeyW"] } });
   expect(toUiState(prefs, extra).hotkeys).toEqual(hotkeys);
   expect(warn).not.toHaveBeenCalled();
@@ -397,24 +397,13 @@ test("전역 십자선 연동은 없으면 경고 없이 켜짐·모든 차트�
   expect(warn).toHaveBeenCalledTimes(5);
 });
 
-test("화면 안내 상태는 키가 없으면 done으로 읽고 pending·done은 extra에 보존돼 왕복한다", () => {
-  const withoutKey = parseUiState({ lastLayoutId: "L1", theme: "dark", future: 7 });
-  expect(readCoachState(withoutKey.extra)).toBe("done");
-  expect(withoutKey.extra).toEqual({ future: 7 });
-
-  const pendingExtra = withCoachState(withoutKey.extra, "pending");
-  expect(readCoachState(pendingExtra)).toBe("pending");
-  expect(pendingExtra).toEqual({ future: 7, coach: "pending" });
-  expect(toUiState(withoutKey.prefs, pendingExtra)).toMatchObject({ future: 7, coach: "pending" });
-
-  const reparsed = parseUiState(toUiState(withoutKey.prefs, pendingExtra));
-  expect(readCoachState(reparsed.extra)).toBe("pending");
-  expect(reparsed.extra).toEqual({ future: 7, coach: "pending" });
-
-  const doneExtra = withCoachState(reparsed.extra, "done");
-  expect(readCoachState(doneExtra)).toBe("done");
-  expect(doneExtra).toEqual({ future: 7, coach: "done" });
-  expect(withCoachState(doneExtra, "done")).toBe(doneExtra);
+test("도움말 켜기는 없으면 경고 없이 켜짐이고 끄면 왕복하며 옛 화면 안내 값은 버린다", () => {
+  const old = parseUiState({ lastLayoutId: "L1", theme: "dark", future: 7, coach: "pending" });
+  expect(old.prefs.helpTips).toBe(true);
+  expect(old.extra).toEqual({ future: 7 });
+  const off = parseUiState(toUiState({ ...old.prefs, helpTips: false }, old.extra));
+  expect(off.prefs.helpTips).toBe(false);
+  expect(off.extra).toEqual({ future: 7 });
 });
 
 test("재생 시각 뒤 봉 표시는 없으면 경고 없이 dim, dim·hide는 extra로 새지 않고 왕복하며 틀린 값은 기본값과 경고로 연다", () => {

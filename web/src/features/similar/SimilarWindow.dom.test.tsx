@@ -273,7 +273,7 @@ describe("similar link isolation in UI and hotkeys", () => {
     render(<HotkeysHost />);
 
     const dispatchKey = (key: string) => {
-      const ev = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+      const ev = new KeyboardEvent("keydown", { key, code: `Key${key.toUpperCase()}`, bubbles: true, cancelable: true });
       window.dispatchEvent(ev);
       return ev;
     };
@@ -293,8 +293,8 @@ describe("similar link isolation in UI and hotkeys", () => {
       },
     });
 
-    expect(dispatchKey("]").defaultPrevented).toBe(false);
-    expect(dispatchKey("[").defaultPrevented).toBe(false);
+    expect(dispatchKey("j").defaultPrevented).toBe(false);
+    expect(dispatchKey("k").defaultPrevented).toBe(false);
     expect(dispatchKey("b").defaultPrevented).toBe(false);
     expect(dispatchKey("Escape").defaultPrevented).toBe(false);
     expect(useSimilarStore.getState().windows[simId]?.session?.bookmarks).toEqual([]);
@@ -332,7 +332,7 @@ describe("similar link isolation in UI and hotkeys", () => {
         },
       },
     });
-    expect(dispatchKey("]").defaultPrevented).toBe(true);
+    expect(dispatchKey("j").defaultPrevented).toBe(true);
     expect(useSimilarStore.getState().windows[simId]?.session?.cursorKey).toBe("035420@2026-08-14");
     expect(dispatchKey("b").defaultPrevented).toBe(true);
     expect(useSimilarStore.getState().windows[simId]?.session?.bookmarks).toEqual(["035420@2026-08-14"]);
@@ -437,11 +437,10 @@ describe("SimilarWindow list and cards", () => {
     expect(kinds).toEqual(["reference", "before", "case"]);
   });
 
-  it("opens the shortcut help with ?", async () => {
+  it("opens the shared shortcut sheet at the similar group with ?", async () => {
     await renderWithSession();
-    expect(screen.queryByTestId("similar-shortcut-help")).toBeNull();
     fireEvent.keyDown(screen.getByTestId("similar-window"), { key: "?" });
-    expect(await screen.findByTestId("similar-shortcut-help")).toBeTruthy();
+    expect(useSelectionStore.getState().dialog).toEqual({ kind: "hotkey-sheet", group: "similar" });
   });
 
   it("names the shape in one trigger and shows only plain scores and counts", async () => {

@@ -16,6 +16,7 @@ import type { JunctionHover } from "./CanvasJunctionHandle";
 import type { LightLine } from "./FlowingLight";
 import { glideFrames } from "./moveLight";
 import { useMaximizeRelease } from "./canvasRelease";
+import { registerEnlarger } from "./windowKeyTargets";
 import { closeWindow, tuckWindow } from "./manage";
 import { pulseFrame } from "./openWindows";
 import { focusWithoutActivation, isProgrammaticFocus } from "./focus";
@@ -240,6 +241,12 @@ export function useCanvasInteraction(canvas: CanvasPlacement, windows: readonly 
     setMaximization((current) => current?.window === window.id && current.base === base ? null : { window: window.id, base });
     focusWithoutActivation(document.querySelector<HTMLElement>(`[data-window-header="${window.id}"]`));
   };
+  const enlarge = useRef<(id: WindowId) => void>(() => {});
+  enlarge.current = (id) => {
+    const window = windows.find((candidate) => candidate.id === id);
+    if (window) toggleMaximize(window);
+  };
+  useEffect(() => (visible ? registerEnlarger((id) => enlarge.current(id)) : undefined), [visible]);
   const press = (event: GesturePress, window: WindowState, operation: Operation) => {
     if (event.button !== 0 || !event.isPrimary || maximized || gesture.current().kind !== "idle") return;
     const grabButton = operation.kind === "move" ? windowGrabButton(event.target) : null;

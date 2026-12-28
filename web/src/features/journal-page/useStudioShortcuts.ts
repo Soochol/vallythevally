@@ -4,7 +4,7 @@ import { ownsChartKeyboard } from "../../ui/topLayer";
 export interface StudioShortcutActions {
   readonly moveGroup: (delta: 1 | -1) => void;
   readonly moveRound: (delta: 1 | -1) => void;
-  readonly chooseTf: (tf: "1" | "3" | "5" | "D") => void;
+  readonly chooseTf: (tf: StudioTf) => void;
   readonly resetView: () => void;
   readonly escape: () => void;
   readonly nextTrade: () => void;
@@ -14,17 +14,23 @@ export interface StudioShortcutActions {
   readonly replayStep: ((delta: 1 | -1) => void) | null;
 }
 
-export const SHORTCUT_ROWS: readonly (readonly [string, string])[] = [
-  ["↑ ↓ / j k", "다음·이전 종목"],
-  ["← →", "같은 종목의 다음·이전 회차. 다시 보는 중에는 한 봉씩"],
-  ["Space", "다시 보기·멈춤"],
-  ["1 3 5 D", "봉 주기"],
-  ["0", "차트를 처음 위치로"],
-  ["M", "메모 쓰기"],
-  ["Ctrl Enter", "저장하고 다음 매매"],
-  ["Esc", "입력 끝내기, 다시 보기 닫기, 조건 지우기"],
-  ["?", "단축키 보기"],
+export const STUDIO_KEYS: readonly { readonly name: string; readonly keys: readonly string[] }[] = [
+  { name: "다음 종목", keys: ["J", "↓"] },
+  { name: "이전 종목", keys: ["K", "↑"] },
+  { name: "같은 종목의 앞뒤 회차, 다시 보는 중에는 한 봉씩", keys: ["←", "→"] },
+  { name: "다시 보기 재생 · 멈춤", keys: ["Space"] },
+  { name: "1분", keys: ["1"] },
+  { name: "3분", keys: ["2"] },
+  { name: "5분", keys: ["3"] },
+  { name: "일봉", keys: ["D"] },
+  { name: "차트를 처음 위치로", keys: ["0"] },
+  { name: "메모 쓰기", keys: ["M"] },
+  { name: "저장하고 다음 매매", keys: ["Ctrl+Enter"] },
 ];
+
+type StudioTf = "1" | "3" | "5" | "D";
+
+const TF_OF_KEY: Readonly<Record<string, StudioTf>> = { "1": "1", "2": "3", "3": "5", d: "D" };
 
 export function useStudioShortcuts(actions: StudioShortcutActions): void {
   const latest = useRef(actions);
@@ -46,6 +52,7 @@ export function useStudioShortcuts(actions: StudioShortcutActions): void {
         return;
       }
       if (typing || event.metaKey || event.ctrlKey || event.altKey) return;
+      const tf = TF_OF_KEY[event.key.toLowerCase()];
       const horizontal = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : null;
       if (event.key === "ArrowDown" || event.key === "j" || event.key === "ArrowUp" || event.key === "k") {
         event.preventDefault();
@@ -57,8 +64,8 @@ export function useStudioShortcuts(actions: StudioShortcutActions): void {
       } else if (event.key === " " && act.replayToggle !== null && !(target instanceof Element && target.closest("button, a, [role=option]"))) {
         event.preventDefault();
         act.replayToggle();
-      } else if (event.key === "1" || event.key === "3" || event.key === "5" || event.key.toLowerCase() === "d") {
-        act.chooseTf(event.key.toUpperCase() as "1" | "3" | "5" | "D");
+      } else if (tf !== undefined) {
+        act.chooseTf(tf);
       } else if (event.key === "0") {
         act.resetView();
       } else if (event.key.toLowerCase() === "m") {

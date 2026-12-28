@@ -1,4 +1,5 @@
 import { memo, type RefObject, useCallback, useEffect, useRef, useState } from "react";
+import { COPY_KEY_NAME, copyKeyHeld } from "../../lib/copyKey";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import { useSymbolSearch } from "../../api/queries";
@@ -244,7 +245,7 @@ const ListGroup = memo(function ListGroup({
         const drag = dragRef.current;
         if (drag?.kind !== "stock" || drag.fromThemeId === section.key) return;
         event.preventDefault();
-        setStockDrop(event.shiftKey ? "copy" : "move");
+        setStockDrop(copyKeyHeld(event) ? "copy" : "move");
       }}
       onDragLeave={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) clearStockDrop();
@@ -253,7 +254,7 @@ const ListGroup = memo(function ListGroup({
         const drag = dragRef.current;
         if (drag?.kind !== "stock") return;
         event.preventDefault();
-        if (drag.fromThemeId !== section.key) edit.transferStock(drag.fromThemeId, section.key, drag.code, { copy: event.shiftKey });
+        if (drag.fromThemeId !== section.key) edit.transferStock(drag.fromThemeId, section.key, drag.code, { copy: copyKeyHeld(event) });
         clearStockDrop();
         onStockDragChange(false);
         dragRef.current = null;
@@ -423,7 +424,7 @@ export function HeatmapList({ sections, settings, names, themes, query, edit, on
           ))}
         </div>
       </div>
-      {draggingStock && <p className="hm-drag-hint" role="status">Shift를 누르면 복제</p>}
+      {draggingStock && <p className="hm-drag-hint" role="status">{COPY_KEY_NAME}를 누르면 복제</p>}
     </>
   );
 }

@@ -5,6 +5,7 @@ export const LOCKED_KEY_ROWS: readonly (readonly [keys: string, what: string])[]
   ["Delete · Backspace", "고른 드로잉 지우기 (관심종목 동작에는 넣을 수 있음)"],
   ["Ctrl+C · Ctrl+V", "드로잉 복사 · 붙여넣기 (Shift·Alt를 더한 것 포함)"],
   ["Ctrl+Z · Ctrl+Y", "되돌리기 · 다시 하기 (Shift·Alt를 더한 것 포함)"],
+  ["Ctrl+S", "레이아웃 저장 · 전략 저장"],
   ["방향키", "고른 드로잉 옮기기"],
   ["Shift+/", "단축키 판 열기"],
   ["Ctrl+W · T · N · R · L · F5", "브라우저가 쓰는 키"],

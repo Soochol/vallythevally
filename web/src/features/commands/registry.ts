@@ -8,11 +8,11 @@ export interface CommandContext {
   navigate?(path: string): void;
 }
 
-export type CommandGroup = "chart" | "window" | "layout" | "system";
+export type CommandGroup = "chart" | "drawing" | "window" | "layout" | "system";
 
-export const COMMAND_GROUPS: readonly CommandGroup[] = ["chart", "window", "layout", "system"];
+export const COMMAND_GROUPS: readonly CommandGroup[] = ["chart", "drawing", "window", "layout", "system"];
 
-export const COMMAND_GROUP_LABEL: Readonly<Record<CommandGroup, string>> = { chart: "차트", window: "창", layout: "배치", system: "시스템" };
+export const COMMAND_GROUP_LABEL: Readonly<Record<CommandGroup, string>> = { chart: "차트", drawing: "그리기", window: "창", layout: "배치", system: "시스템" };
 
 export type CommandIcon = ComponentType<{ size?: number }>;
 

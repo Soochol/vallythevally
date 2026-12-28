@@ -63,6 +63,7 @@ FEATURE_SPEC_PREFIXES = {
     "layouts": ("win-layouts", "win-manage", "restore", "workspace-overview"),
     "overview": ("workspace-overview", "win-layouts", "win-manage", "win-multi", "open-windows", "win-journey", "page-rail"),
     "list": ("watchlist", "screener"),
+    "moment-help": ("moment-help",),
     "market-page": ("market-page", "market-rrg", "quote-"),
     "market-window": ("market-window", "market-windows", "mw-render"),
     "menu": ("context-menu-dismissal", "float-menus", "browser-contextmenu"),

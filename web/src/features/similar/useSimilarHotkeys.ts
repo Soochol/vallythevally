@@ -77,7 +77,8 @@ export function useSimilarHotkeys(enabled: boolean): void {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (useSelectionStore.getState().dialog !== null || hasOpenPopover()) return;
       if (isTypingTarget(e.target)) return;
-      if (e.key !== "[" && e.key !== "]") return;
+      const step = e.shiftKey ? 0 : e.code === "KeyK" ? -1 : e.code === "KeyJ" ? 1 : 0;
+      if (step === 0) return;
 
       const resolved = resolveActiveSimilarWindow(e.target);
       if (!resolved) return;
@@ -88,7 +89,7 @@ export function useSimilarHotkeys(enabled: boolean): void {
 
       e.preventDefault();
       e.stopPropagation();
-      navigateStepCase(winId, e.key === "[" ? -1 : 1, inSimilar ? undefined : targetCell);
+      navigateStepCase(winId, step, inSimilar ? undefined : targetCell);
     };
 
     const onKeyDown = (e: KeyboardEvent) => {

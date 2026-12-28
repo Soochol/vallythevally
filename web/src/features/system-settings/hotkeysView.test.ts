@@ -6,8 +6,8 @@ const names = (query: string) => groupViews(DEFAULT_KEYS, query).flatMap((g) => 
 const shownIds = (keys = DEFAULT_KEYS) => groupViews(keys, "").flatMap((g) => g.shown.map((a) => a.id));
 
 describe("단축키 찾기", () => {
-  test("비어 있으면 묶음 여섯이 순서대로 모두 나온다", () => {
-    expect(groupViews(DEFAULT_KEYS, "").map((g) => g.label)).toEqual(["일반", "봉 주기", "차트", "관심종목", "드로잉", "드로잉 도구"]);
+  test("비어 있으면 묶음 다섯이 순서대로 모두 나온다", () => {
+    expect(groupViews(DEFAULT_KEYS, "").map((g) => g.label)).toEqual(["어디서나", "차트", "그리기", "창과 레이아웃", "목록"]);
   });
 
   test("Alt+S는 차트 이미지 내려받기만 남긴다", () => {
@@ -36,9 +36,9 @@ describe("단축키 찾기", () => {
 describe("키가 없는 동작", () => {
   test("키가 있는 동작과 한 목록에 정해진 순서로 나온다", () => {
     expect(shownIds().toSorted()).toEqual(HOTKEY_ACTIONS.map((a) => a.id).toSorted());
-    const period = groupViews(DEFAULT_KEYS, "").find((g) => g.group === "period")!;
-    expect(period.shown).toEqual(HOTKEY_ACTIONS.filter((a) => a.group === "period"));
-    expect(period.shown.some((a) => (DEFAULT_KEYS[a.id] ?? []).length === 0)).toBe(true);
+    const period = groupViews(DEFAULT_KEYS, "").find((g) => g.group === "chart")!;
+    expect(period.shown).toEqual(HOTKEY_ACTIONS.filter((a) => a.group === "chart"));
+    expect(groupViews(DEFAULT_KEYS, "").find((g) => g.group === "window")!.shown.some((a) => (DEFAULT_KEYS[a.id] ?? []).length === 0)).toBe(true);
   });
 
   test("키를 모두 뺀 동작도 제자리에 남는다", () => {

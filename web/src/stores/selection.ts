@@ -30,11 +30,12 @@ export interface IndicatorWindowState {
   section: AddSection;
   focusNonce: number;
 }
+export type HotkeySheetGroup = "anywhere" | "chart" | "drawing" | "window" | "list" | "order" | "replay" | "strategy" | "similar";
 export type Dialog =
   | { kind: "search"; purpose: SearchPurpose }
   | { kind: "search"; purpose: "tape-cell"; target: TapeCellTarget }
   | { kind: "screen"; window: WindowId | null }
-  | { kind: "hotkey-sheet"; group?: "backtest" }
+  | { kind: "hotkey-sheet"; group?: HotkeySheetGroup }
   | { kind: "system-settings"; place: SettingsPlace };
 export type SearchDialogState = Extract<Dialog, { kind: "search" }>;
 export type LegendTarget =
@@ -69,7 +70,7 @@ interface SelectionState {
   toggleIndicatorWindow(cellId: WindowId): void;
   closeIndicatorWindow(): void;
   openScreenEditor(window: WindowId | null): void;
-  openHotkeySheet(group?: "backtest"): void;
+  openHotkeySheet(group?: HotkeySheetGroup): void;
   openSystemSettings(place: SettingsPlace): void;
   closeDialog(): void;
   showToast(text: string, options?: ToastUndo | ToastOptions): void;

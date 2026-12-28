@@ -100,7 +100,7 @@ async function openSimilarWindow(page: Page) {
   await expect(page.getByTestId("similar-window")).toBeVisible();
 }
 
-test("사례 이동·주황 띠·이후 흐름·둘러보기 복귀 상태 머신과 Esc/[/]/B 단축키를 검증한다", async ({ page, scenario }) => {
+test("사례 이동·주황 띠·이후 흐름·둘러보기 복귀 상태 머신과 Esc/J/K/B 단축키를 검증한다", async ({ page, scenario }) => {
   setSamsungChart(scenario);
   let searchCount = 0;
   scenario.on("/api/patterns/similar", (req) => {
@@ -140,7 +140,7 @@ test("사례 이동·주황 띠·이후 흐름·둘러보기 복귀 상태 머�
   await expect(page.getByTestId("similar-nav-bar")).toHaveAttribute("data-nav-kind", "case");
   await expect(sceneBand(page)).toHaveAttribute("data-scene-case", caseScene!);
 
-  await page.keyboard.press("]");
+  await page.keyboard.press("j");
   await expect(page.getByTestId("similar-nav-pos")).toHaveText("2 / 8");
   await expect(page.getByTestId("similar-nav-score")).toHaveText("84");
   await expect(sceneBand(page)).toHaveAttribute("data-scene-case", SCENE_SPAN);

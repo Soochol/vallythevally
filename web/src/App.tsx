@@ -11,6 +11,7 @@ import { preloadSentenceFields } from "./features/screener/DeferredSentenceField
 import { preloadWhenIdle } from "./features/shell/idlePreload";
 import { ShellSkeleton } from "./features/shell/ShellSkeleton";
 import { PageTopbar } from "./features/page-rail/PageTopbar";
+import { usePageHotkeys } from "./features/page-rail/usePageHotkeys";
 import { useHiddenWorkspaceKeys } from "./features/page-rail/useHiddenWorkspaceKeys";
 import { formerChartAddressTarget, useCurrentPage } from "./features/page-rail/currentPage";
 import { isCardlessPage, isContentPage, usesPageBackground, type PageId } from "./features/page-rail/pages";
@@ -29,7 +30,6 @@ import { loadScreenPart, ScreenPartBoundary, ScreenPartFailure } from "./feature
 import { ConnectionViewHost } from "./features/status/ConnectionViewHost";
 import { RealtimeStopHost } from "./features/status/RealtimeStopHost";
 import { StatusBar } from "./features/status/StatusBar";
-import { CoachTourHost } from "./features/coach/CoachTour";
 import { TickReplayHost } from "./features/tick-replay/TickReplayHost";
 import { Topbar } from "./features/topbar/Topbar";
 import { useHotkeys } from "./features/useHotkeys";
@@ -229,6 +229,7 @@ function ChartScreen({ page }: { page: PageId }) {
 
   useCommunityLiveSync();
   useHiddenWorkspaceKeys(!onWorkspace);
+  usePageHotkeys(desktop, page);
   useHotkeys(onWorkspace);
   useLayoutSaveKey(onWorkspace);
   useSimilarHotkeys(onWorkspace);
@@ -264,7 +265,6 @@ function ChartScreen({ page }: { page: PageId }) {
       <ChartPopHost />
       <TickReplayHost />
       <ScreenDialog />
-      <CoachTourHost page={page} />
     </div>
   );
 }

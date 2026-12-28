@@ -157,3 +157,29 @@ test("숫자 1~9는 분봉 주기를 순서대로 바꾸고 옛 Shift+숫자와 
   await expect(periodButton(page, "일")).toHaveAttribute("aria-pressed", "true");
   await expect(cell(page)).toHaveAttribute("aria-label", / 일$/);
 });
+
+test("Alt+숫자로 페이지를 옮기고 다른 페이지의 ?도 단축키 판을 연다", async ({ page, scenario }) => {
+  seed(scenario, {});
+  await open(page);
+  await page.keyboard.press("Alt+Digit3");
+  await expect.poll(() => new URL(page.url()).pathname).toBe("/heatmap");
+  await page.keyboard.press("Shift+Slash");
+  await expect(page.getByRole("dialog", { name: /단축키/ })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Alt+Digit2");
+  await expect.poll(() => new URL(page.url()).pathname).toBe("/chart");
+});
+
+test("E는 지우개, A는 빠른 측정을 켜고 Ctrl+\\는 지표 코드 판을 여닫는다", async ({ page, scenario }) => {
+  seed(scenario, {});
+  await open(page);
+  await cell(page).focus();
+  await page.keyboard.press("E");
+  await expect(dock(page).getByRole("button", { name: /^지우개/ })).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("A");
+  await expect(dock(page).getByRole("button", { name: /^빠른 측정/ })).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("Control+Backslash");
+  await expect(page.locator(".code-split")).toBeVisible();
+  await page.keyboard.press("Control+Backslash");
+  await expect(page.locator(".code-split")).toHaveCount(0);
+});

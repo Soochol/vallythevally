@@ -62,7 +62,7 @@ test("차트 머리 버튼이 36px 막대를 켜고 탐색·틱 재생·배속 �
 
   const toggle = chartReplayToggle(page);
   await expect(toggle).toHaveAttribute("aria-pressed", "false");
-  await expect(toggle).toHaveAttribute("title", "호가 복기 켜기");
+  await expect(toggle).toHaveAttribute("title", "호가 복기 켜기 (Alt+R)");
   await expect(chartReplayBar(page)).toHaveCount(0);
 
   await toggle.click();
