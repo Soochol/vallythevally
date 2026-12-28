@@ -352,7 +352,9 @@ export const desktopVenueCombo = (page: Page): Locator => page.getByRole("combob
 
 export async function pickDesktopVenue(page: Page, venue: VenueName): Promise<void> {
   await desktopVenueCombo(page).click();
-  await page.getByRole("menu", { name: "거래소", exact: true }).locator(`[data-option-value="${VENUE_VALUE[venue]}"]`).click();
+  const menu = page.getByRole("menu", { name: "거래소", exact: true });
+  await menu.locator(`[data-option-value="${VENUE_VALUE[venue]}"]`).click();
+  await expect(menu).toHaveCount(0);
 }
 
 export const expectDesktopVenue = (page: Page, venue: VenueName) => expect(desktopVenueCombo(page)).toHaveAttribute("data-value", VENUE_VALUE[venue]);

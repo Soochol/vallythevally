@@ -69,15 +69,26 @@ test.describe("데스크톱", () => {
     });
   }
 
-  test("펼친 메뉴에 머리와 세 이름만 보인다", async ({ page, scenario }) => {
+  test("누르면 옆 막대 왼쪽에 세 이름만 한 줄로 나오고 고르면 면이 옮겨 간 뒤 닫힌다", async ({ page, scenario }) => {
     seedCharts(scenario, [chart("cell-0", "005930", "combined")]);
     await page.goto("/chart");
     await drawn(cell(page, 1), /^칸 1: 삼성전자 통합 일$/);
     await desktopVenueCombo(page).click();
     const menu = page.getByRole("menu", { name: "거래소", exact: true });
-    await expect(menu).toHaveText("거래소통합KRXNXT");
+    await expect(menu).toHaveText("통합KRXNXT");
     await expect(menu.getByRole("menuitemradio")).toHaveText(["통합", "KRX", "NXT"]);
     await expect(menu.getByRole("menuitemradio", { name: /^통합/ })).toHaveAttribute("aria-checked", "true");
+    const [pill, button, ...names] = await Promise.all([menu, desktopVenueCombo(page), ...(await menu.getByRole("menuitemradio").all())].map((part) => part.evaluate((el) => {
+      const { x, y, width, height } = el.getBoundingClientRect();
+      return { x, y, width, height };
+    })));
+    expect(pill!.x + pill!.width).toBeLessThanOrEqual(button!.x);
+    expect(new Set(names.map((name) => name.y)).size).toBe(1);
+
+    await menu.getByRole("menuitemradio", { name: "NXT" }).click();
+    await expect(menu).toHaveCount(0);
+    await expectDesktopVenue(page, "NXT");
+    await expect(desktopVenueCombo(page)).toBeFocused();
   });
 
   test("콤보박스를 키보드로 열어 고르고 Esc로 닫는다", async ({ page, scenario }) => {
@@ -88,7 +99,9 @@ test.describe("데스크톱", () => {
     await page.keyboard.press("ArrowDown");
     const menu = page.getByRole("menu", { name: "거래소", exact: true });
     await expect(menu).toBeVisible();
-    await menu.getByRole("menuitemradio", { name: /^KRX/ }).focus();
+    await expect(menu.getByRole("menuitemradio", { name: "통합" })).toBeFocused();
+    await page.keyboard.press("ArrowRight");
+    await expect(menu.getByRole("menuitemradio", { name: "KRX" })).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(menu).toHaveCount(0);
     await expectDesktopVenue(page, "KRX");
