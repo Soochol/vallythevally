@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-import tikk_theme as review
+import retrading_theme as review
 
 WORDS = {"themes": {"원전": ["원전"], "로봇": ["로봇"], "로봇-대형주": ["로봇"], "유리기판": ["유리기판주"], "기판": ["기판주"]}, "watch": {"초전도체": ["초전도체"]}}
 
@@ -50,6 +50,30 @@ class JudgeTest(unittest.TestCase):
         self.assertEqual(judged([stock("1", "브이엠", ["기판"])], rows, ["에이치브이엠"])[0], [])
         rows = {"마바": [("2026-12-18", "마바 유리기판주"), ("2026-12-17", "유리기판주 마바 강세")]}
         self.assertEqual([label for _, label, _ in judged([stock("1", "마바")], rows)[0]], ["유리기판"])
+
+    def moves(self, rows, themes=("기판",), past=()):
+        held = stock("1", "가나금속", themes) | {"past": list(past)}
+        return [label for _, label, _ in judged([held], {"가나금속": rows})[0]]
+
+    def test_a_held_stock_moves_only_after_the_story_has_moved(self):
+        steady = [("2026-12-18", "가나금속 원전주 강세"), ("2026-12-10", "원전 테마 가나금속"), ("2026-12-04", "가나금속 원전 기대")]
+        self.assertEqual(self.moves([*steady, ("2026-12-06", "가나금속 기판주")]), ["원전"])
+        self.assertEqual(self.moves([*steady, ("2026-12-07", "가나금속 기판주")]), [])
+        self.assertEqual(self.moves([*steady[:2], ("2026-12-18", "가나금속 원전 급등")]), [])
+
+    def test_a_recently_placed_stock_or_a_theme_without_words_stays(self):
+        steady = [("2026-12-18", "가나금속 원전주 강세"), ("2026-12-10", "원전 테마 가나금속"), ("2026-12-04", "가나금속 원전 기대")]
+        placed = {"action": "add", "theme": "기판", "approved": True}
+        self.assertEqual(self.moves(steady, past=[placed | {"date": "20261124"}]), [])
+        self.assertEqual(self.moves(steady, past=[placed | {"date": "20261123"}]), ["원전"])
+        self.assertEqual(self.moves(steady, themes=("플랫폼",)), [])
+
+    def test_a_newly_listed_stock_moves_with_two_articles(self):
+        self.assertEqual(self.moves([("2026-12-18", "가나금속 원전주"), ("2026-12-18", "원전 가나금속")], themes=("신규상장",)), ["원전"])
+
+    def test_only_the_newest_theme_is_suggested(self):
+        rows = {"가나금속": [("2026-12-18", "가나금속 원전주"), ("2026-12-04", "원전 가나금속"), ("2026-12-10", "가나금속 기판주"), ("2026-12-09", "기판주 가나금속")]}
+        self.assertEqual([label for _, label, _ in judged([stock("1", "가나금속")], rows)[0]], ["원전"])
 
     def test_words_without_our_theme_are_watched(self):
         watched = judged([stock("1", "사아")], {"사아": [("2026-12-18", "초전도체주 사아 상승")]})[3]
@@ -100,6 +124,43 @@ class RegisterTest(unittest.TestCase):
         changes = [change("add", "원전", "3") | {"name": "가"}, change("new", "새것", "4") | {"name": "나"}, change("new", "새것", "5") | {"name": "다"}]
         found = [(item["action"], item["theme"], item["code"], item.get("stocks")) for item in review.undo_items(changes)]
         self.assertEqual(found, [("delete", "새것", None, ["4", "5"]), ("remove", "원전", "3", None)])
+
+
+class SingleThemeTest(unittest.TestCase):
+    themes = [{"name": "원전", "symbols": ["1"]}, {"name": "로봇", "symbols": ["2"]}]
+
+    def moved(self):
+        added = [proposed("add", "로봇", "1", "가"), proposed("new", "새것", "2", "나"), proposed("new", "새것", "3", "다"), proposed("hold", None, "4", "라")]
+        return review.with_leaving(added, review.themes_by_stock(self.themes), {"1", "2"})
+
+    def test_a_held_stock_is_not_moved_unless_named(self):
+        with self.assertRaisesRegex(review.Refused, "--move"):
+            review.with_leaving([proposed("add", "로봇", "1", "가")], {"1": ["원전"]}, set())
+        self.assertEqual(len(review.with_leaving([proposed("add", "로봇", "1", "가")], {"1": ["신규상장"]}, set())), 2)
+
+    def test_a_move_is_one_number_that_leaves_the_old_theme(self):
+        groups = [[(item["action"], item["theme"], item["code"]) for item in group] for group in review.numbered({"items": self.moved()})]
+        self.assertEqual(groups, [[("add", "로봇", "1"), ("remove", "원전", "1")], [("new", "새것", "2"), ("new", "새것", "3"), ("remove", "로봇", "2")]])
+        self.assertEqual(self.moved()[-1]["action"], "hold")
+
+    def test_undoing_a_move_returns_the_stock(self):
+        undone = [(item["action"], item["theme"], item["code"]) for item in review.undo_items(self.moved()[:2])]
+        self.assertEqual(undone, [("remove", "로봇", "1"), ("add", "원전", "1")])
+
+    def test_two_themes_for_one_stock_are_refused(self):
+        with self.assertRaisesRegex(review.Refused, "한 테마"):
+            review.with_leaving([proposed("add", "로봇", "3", "다"), proposed("add", "원전", "3", "다")], {}, set())
+
+    def test_a_second_theme_is_not_saved_without_leaving_the_first(self):
+        self.assertIn("다른 테마", review.apply_refusal(self.themes, [change("add", "로봇", "1")]))
+        self.assertIsNone(review.apply_refusal(self.themes, [change("add", "로봇", "1"), change("remove", "원전", "1")]))
+
+    def test_duplicates_keep_the_theme_named_most_recently(self):
+        index = review.word_index(WORDS)
+        rows = [{"at": "2026-12-18", "title": "가 원전주"}, {"at": "2026-12-10", "title": "가 기판주"}, {"at": "2026-12-09", "title": "가 기판주 강세"}]
+        self.assertEqual(review.theme_to_keep("가", ["기판", "원전"], rows, index, "2026-11-23")[0], "원전")
+        self.assertIsNone(review.theme_to_keep("가", ["기판", "원전"], [], index, "2026-11-23")[0])
+        self.assertEqual(review.theme_to_keep("가", ["신규상장", "원전"], [], index, "2026-11-23")[0], "원전")
 
 
 def article(title, link="https://news.example/1", press="가나일보"):
@@ -231,6 +292,7 @@ class PublishFlowTest(unittest.TestCase):
                     "date": "20261221",
                     "candidates": [stock("042700", "한미반도체")],
                     "themes": ["AI 반도체"],
+                    "held": {},
                     "market": {"한미반도체": {"code": "042700", "amountRank": 1, "gainRank": 1}},
                 },
                 ensure_ascii=False,
@@ -270,7 +332,7 @@ class PublishFlowTest(unittest.TestCase):
             mock.patch.object(review, "themes_json", side_effect=AssertionError("cli called")) as cli,
             mock.patch("builtins.print"),
         ):
-            review.run_propose(argparse.Namespace(date="20261221", take="1", add=[], new=[], why=["한미반도체=HBM 본더 수주"]))
+            review.run_propose(argparse.Namespace(date="20261221", take="1", add=[], new=[], move=[], why=["한미반도체=HBM 본더 수주"]))
         forwarded.assert_not_called()
         cli.assert_not_called()
         proposals = list((self.reviews / "2026-12-21-tikk-theme").glob("proposal-*.json"))
@@ -305,12 +367,12 @@ class PublishFlowTest(unittest.TestCase):
             mock.patch.object(review, "server_takes_reasons", return_value=True),
             mock.patch("builtins.print"),
         ):
-            review.run_register(argparse.Namespace(date="20261221", take="1", add=[], new=[], why=["한미반도체=HBM 본더 수주"], dry_run=True))
+            review.run_register(argparse.Namespace(date="20261221", take="1", add=[], new=[], move=[], why=["한미반도체=HBM 본더 수주"], dry_run=True))
             self.assertEqual(server.puts, [])
             self.assertEqual(server.catalog_puts, [])
             self.assertFalse(any(args[:2] == ("catalog", "publish") for args in calls))
 
-            review.run_register(argparse.Namespace(date="20261221", take="1", add=[], new=[], why=["한미반도체=HBM 본더 수주"], dry_run=False))
+            review.run_register(argparse.Namespace(date="20261221", take="1", add=[], new=[], move=[], why=["한미반도체=HBM 본더 수주"], dry_run=False))
 
         expected = [{"theme": "AI 반도체", "symbol": "042700", "reason": "HBM 본더 수주", "source": {"name": "가나일보", "url": "https://news.example/1"}}]
         self.assertEqual(len(server.puts), 1)
