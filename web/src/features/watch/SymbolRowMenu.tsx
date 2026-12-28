@@ -5,7 +5,7 @@ import { useWatchlists } from "../../stores/watchlist";
 import { PlusIcon } from "../../ui/icons";
 import { symbolMenuHead } from "../list/symbolMenuHead";
 import { symbolRowMenuItems } from "../list/symbolRowMenu";
-import { Menu } from "../menu/Menu";
+import { Menu, type MenuItem } from "../menu/Menu";
 import { watchPutMenuItem } from "./WatchPutSubmenu";
 
 interface MenuSymbol {
@@ -24,10 +24,11 @@ interface Props {
   readonly place: SymbolMenuPlace;
   readonly root: RefObject<HTMLElement | null>;
   readonly focusTarget: RefObject<HTMLElement | null>;
+  readonly extraItems?: readonly MenuItem[];
   onClose(): void;
 }
 
-export function SymbolRowMenu({ symbol: { code, name }, place, root, focusTarget, onClose }: Props) {
+export function SymbolRowMenu({ symbol: { code, name }, place, root, focusTarget, extraItems = [], onClose }: Props) {
   const lists = useWatchlists();
   const common = symbolRowMenuItems({ name, code });
   return (
@@ -39,7 +40,7 @@ export function SymbolRowMenu({ symbol: { code, name }, place, root, focusTarget
       restoreFocus={place.restoreFocus}
       style={{ left: place.x, top: place.y }}
       className="max-h-[60vh] overflow-auto"
-      items={[common.heading, { ...watchPutMenuItem(lists, { code, name }), icon: <PlusIcon /> }, common.copyCode]}
+      items={[common.heading, { ...watchPutMenuItem(lists, { code, name }), icon: <PlusIcon /> }, common.copyCode, ...extraItems]}
       onClose={onClose}
     />
   );
@@ -52,7 +53,7 @@ export interface SymbolRowMenuHandlers {
 
 export type SymbolRowMenuOf = (symbol: MenuSymbol) => SymbolRowMenuHandlers;
 
-export function useSymbolRowMenu(root: RefObject<HTMLElement | null>): { readonly rowMenuOf: SymbolRowMenuOf; readonly rowMenu: ReactNode } {
+export function useSymbolRowMenu(root: RefObject<HTMLElement | null>, extraItems?: readonly MenuItem[]): { readonly rowMenuOf: SymbolRowMenuOf; readonly rowMenu: ReactNode } {
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const focusTarget = useRef<HTMLElement | null>(null);
   const [opened, setOpened] = useState<{ readonly symbol: MenuSymbol; readonly place: SymbolMenuPlace } | null>(null);
@@ -77,6 +78,7 @@ export function useSymbolRowMenu(root: RefObject<HTMLElement | null>): { readonl
       place={opened.place}
       root={root}
       focusTarget={focusTarget}
+      extraItems={extraItems}
       onClose={() => setOpened((current) => current === opened ? null : current)}
     />
   );
