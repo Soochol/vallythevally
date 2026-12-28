@@ -13,6 +13,21 @@ const PLACEMENTS = [
   { mode: "dock", name: "도킹의 뜬 창", placement: { v: 1, dock: { root: { kind: "group", id: "g1", tabs: ["watchlist"], active: "watchlist" }, floats: [{ id: "f1", tabs: ["cell-0"], active: "cell-0", rect: PAST_BOTTOM }] }, canvas: null } },
 ] as const;
 
+test("캔버스에서 화면 오른쪽 끝까지 걸친 창의 닫기 단추가 화면 안에서 눌린다", async ({ page, scenario }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  const rects = { "cell-0": { x: 0, y: 0, w: 0.5, h: 0.8 }, watchlist: { x: 0.99, y: 0.1, w: 0.4, h: 0.5 } };
+  scenario.documents.saveLayout({ ...layout, windows: WINDOWS, placement: { v: 1, dock: null, canvas: { rects, order: ["cell-0", "watchlist"] } }, revision: layout.revision + 1 });
+  scenario.documents.saveUiState({ ...scenario.documents.uiState(), placementMode: "canvas" });
+  await openChart(page);
+  const close = page.getByRole("button", { name: "관심종목 닫기" });
+
+  await expect(close).toBeInViewport({ ratio: 1 });
+  await close.click();
+
+  await expect(close).toHaveCount(0);
+});
+
 for (const { mode, name, placement } of PLACEMENTS) {
   test(`${name}에서 화면 아래로 걸친 차트에 초점이 가도 창이 위로 밀리지 않는다`, async ({ page, scenario }) => {
     await page.setViewportSize({ width: 1440, height: 900 });

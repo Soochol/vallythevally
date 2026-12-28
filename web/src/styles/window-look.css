@@ -74,12 +74,12 @@
   .window-head-slot[data-head-slot=inline] .win-toolbar { height:auto; padding:0; }
   .window-head-slot[data-head-slot=inline] .win-summary { height:auto; padding:0; }
   .window-head-slot[data-head-slot=info] .win-toolbar-reading { padding:0; }
-  .window-actions { min-width:0; gap:var(--s1); }
+  .window-actions { min-width:0; justify-content:flex-end; gap:var(--s1); }
   :is([data-kind=order], [data-kind=normal_order]) .window-head-slot[data-head-slot=info] { flex:0 1 auto; }
   .window-head-slot[data-head-slot=info] :is(.od-buyable-chip, .od-account-pick) { flex:0 1 auto; min-width:0; }
   .window-head-slot[data-head-slot=info] .od-account-pick { flex-shrink:9999; }
   .window-head-slot[data-head-slot=info] .od-account-label:not(.od-account-pick) { flex-shrink:0; }
-  :is([data-kind=order], [data-kind=normal_order]) .window-actions .window-action { flex:none; }
+  .window-actions .window-action { flex:none; }
   :is(.window-head, .tabbed-head-line) .head-lead-tools:not(:empty) { margin-left:auto; }
   :is(.window-head, .tabbed-head-line) .head-lead-tools:not(:empty) ~ .window-actions { margin-left:0; }
   @media (hover:hover) and (pointer:fine) {

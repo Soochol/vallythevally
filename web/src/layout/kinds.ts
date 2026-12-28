@@ -132,6 +132,8 @@ const LADDER_HEAD_HEIGHT: Readonly<Record<LadderKind, number>> = { book: BOOK_HE
 export const mergedHeadSaving = (kind: WindowKind): number =>
   isLadderKind(kind) ? WINDOW_HEAD_HEIGHT + LADDER_HEAD_HEIGHT[kind] - MERGED_HEAD_HEIGHT : 0;
 
+export const floatHeadHeight = (tabs: number): number => (tabs > 1 ? TABBED_HEAD_HEIGHT : MERGED_HEAD_HEIGHT);
+
 export const tabLineHeight = (kind: WindowKind): number => (isLadderKind(kind) ? TABBED_HEAD_HEIGHT - MERGED_HEAD_HEIGHT : 0);
 
 export const contentMinSize = (kind: WindowKind, ladderDensity: Density = DEFAULT_DENSITY, minWidth?: number): WindowKindSpec["minSize"] => {

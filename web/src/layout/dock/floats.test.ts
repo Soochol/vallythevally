@@ -94,6 +94,15 @@ test("새 창 크기와 비율을 쓰고 작은 작업 영역에서도 머리와
   expect(box.y + 28).toBeLessThanOrEqual(small.h);
 });
 
+test("아래 끝까지 내린 떠 있는 창은 머리 전체가 작업 영역 안에 그려진다", () => {
+  const low = detachWindow(defaultDock(windows), a, { ...rect, y: .99 });
+  const area = workArea(1400, 800)!;
+
+  expect(floatRects(low, windows, area)[low.floats[0]!.id]!.y).toBe(760);
+  const tabbed = putTabInFloat(low, c, low.floats[0]!.id);
+  expect(floatRects(tabbed, windows, area)[tabbed.floats[0]!.id]!.y).toBe(736);
+});
+
 test("마지막 도킹 보조 창을 닫으면 한 창만 붙이고 나머지 떠 있는 창의 자리를 지킨다", () => {
   const first = defaultDock([windows[0], windows[2]!, { id: d, kind: "watchlist" }]);
   const floats = detachWindow(detachWindow(first, a, rect), d, { ...rect, x: .5 });
