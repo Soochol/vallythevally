@@ -3,6 +3,7 @@ import type { WindowId } from "../../layout/kinds";
 import type { StrategyCaret } from "../../lib/strategyCodeHost";
 import type { LastCode } from "../../persist/lastCode";
 import type { CodeTarget, IndicatorCodeTarget, StrategyCodeTarget } from "../../stores/codePanel";
+import type { ScreenerCodeRequest } from "../screener/indicatorCodeLink";
 import type { LibraryEntry } from "../../stores/customIndicators";
 import type { chartWindows } from "../../stores/layout";
 import type { ScriptSpan } from "../../wasm/script/script.js";
@@ -13,7 +14,7 @@ export type CodeRequest =
   | { readonly from: "rail"; readonly page: "workspace" | "backtest"; readonly last: LastCode | null }
   | { readonly from: "backtest"; readonly caret?: StrategyCaret }
   | { readonly from: "chart"; readonly chart: WindowId; readonly code: { readonly configId: string } | { readonly indicatorId: string } | "new" }
-  | { readonly from: "screener"; readonly indicatorId: string | null; readonly reveal?: ScriptSpan }
+  | ({ readonly from: "screener" } & ScreenerCodeRequest)
   | { readonly from: "login"; readonly marker: ReopenMarker };
 
 type ChartCell = ReturnType<typeof chartWindows>[number];
@@ -72,9 +73,16 @@ function fromChart({ chart, code }: Extract<CodeRequest, { from: "chart" }>, { c
   return opensAsCode(config.spec) ? { kind: "builtin", configId: config.id, ...on(cell) } : GONE;
 }
 
-function fromScreener({ indicatorId, reveal }: Extract<CodeRequest, { from: "screener" }>, workspace: CodeWorkspace): CodeResolution {
+function besideScreener(window: WindowId, { indicatorId, link, reveal }: Extract<CodeRequest, { from: "screener" }>, cell: ChartCell | undefined): IndicatorCodeTarget {
+  if (indicatorId === null) return { kind: "new", chart: null, beside: window, ...(link ? { indicatorId: link.indicatorId } : {}) };
+  return cell ? { ...mine(indicatorId, cell, reveal), beside: window } : { kind: "mine", indicatorId, configId: null, chart: null, beside: window, ...(reveal ? { reveal } : {}) };
+}
+
+function fromScreener(request: Extract<CodeRequest, { from: "screener" }>, workspace: CodeWorkspace): CodeResolution {
+  const { indicatorId, window, reveal } = request;
   const drawing = workspace.charts.filter((chart) => indicatorId !== null && linesOn(chart, indicatorId).length > 0);
   const cell = drawing.find((chart) => chart.id === workspace.activeCell) ?? drawing[0] ?? activeOf(workspace);
+  if (window !== null) return besideScreener(window, request, cell);
   if (!cell) return NO_CHART;
   return indicatorId === null ? { kind: "new", ...on(cell) } : mine(indicatorId, cell, reveal);
 }

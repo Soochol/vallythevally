@@ -130,7 +130,7 @@ function openItem(place: CodePlace, item: LoadItem): void {
   }
   const entry = useCustomIndicators.getState().entries.find((held) => held.id === item.id);
   if (!entry) return;
-  if (chart !== null && item.configId === null && isDrawable(entry) && !drawsNothing(entry)) toggleCustomIndicator(chart, entry);
+  if (chart !== null && chart === beside && item.configId === null && isDrawable(entry) && !drawsNothing(entry)) toggleCustomIndicator(chart, entry);
   const line = customConfigsOf(chartOf(chart)?.chartSettings ?? { indicators: [] }, item.id)[0];
   openCode({ kind: "mine", indicatorId: item.id, configId: line?.id ?? null, ...place });
 }
@@ -171,7 +171,7 @@ interface SessionLoadMenuProps extends Pick<SessionEditorProps, "session" | "onM
 }
 
 function SessionLoadMenu({ session, anchor, menu, onMenu }: SessionLoadMenuProps) {
-  const cellId = session.target.chart;
+  const cellId = session.target.chart === session.target.beside ? session.target.chart : null;
   const entries = useCustomIndicators((s) => s.entries);
   const cell = useLayoutStore((s) => chartWindows(s.layout).find((chart) => chart.id === cellId));
   if (cellId !== null && !cell) return null;
@@ -230,7 +230,7 @@ function SessionEditor({ session, language, menu, onMenu, removed, onRemoved }: 
   const line = session.line();
   const shown = line && preview?.id === line.id ? preview.spec : line?.spec;
   const original = panel.stage === "original";
-  const screenUse = useIndicatorScreenUse(original ? null : panel.id);
+  const screenUse = useIndicatorScreenUse(original ? null : panel.id, panel.source !== panel.compiled.source);
   const view = saveView({ panel, save, unsaved: entry?.unsaved, updatedAt: entry?.updatedAt, visitor });
   const untouched = view.kind === "unwritten" || view.kind === "original";
   const drawn = session.drawn();

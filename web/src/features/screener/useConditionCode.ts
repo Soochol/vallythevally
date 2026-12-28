@@ -1,0 +1,44 @@
+import type { WindowId } from "../../layout/kinds";
+import { useConditionLink } from "../../stores/conditionLink";
+import { useCustomIndicators } from "../../stores/customIndicators";
+import { useIsVisitor } from "../../stores/persist";
+import { useSelectionStore } from "../../stores/selection";
+import { openLoginPrompt } from "../../stores/visitorGate";
+import type { ScriptSpan } from "../../wasm/script/script.js";
+import { openIndicatorCode } from "./indicatorCodeLink";
+
+export const LOGIN_FOR_CODE = "로그인하면 코드로 조건을 만들 수 있습니다";
+
+export interface ConditionCode {
+  readonly openedLine: number | null;
+  readonly pending: boolean;
+  open(indicatorId: string, line: number, reveal?: ScriptSpan): void;
+  openBlank(): void;
+  create(): void;
+  readonly resume: (() => void) | null;
+}
+
+export function useConditionCode(window: WindowId | null, screen: string): ConditionCode | undefined {
+  const link = useConditionLink((s) => (s.link?.window === window && s.link.screen === screen ? s.link : null));
+  const shelved = useConditionLink((s) => (s.shelved?.window === window && s.shelved.screen === screen ? s.shelved : null));
+  const kept = useCustomIndicators((s) => s.entries.some((entry) => entry.id === shelved?.indicatorId));
+  const visitor = useIsVisitor();
+  if (window === null) return undefined;
+  const openLinked = (indicatorId: string | null, linked: string, line: number | null, reveal?: ScriptSpan) =>
+    openIndicatorCode({ indicatorId, window, reveal, link: { window, screen, indicatorId: linked, line, created: line === null } });
+  return {
+    openedLine: link?.line ?? null,
+    pending: link !== null && link.line === null,
+    open: (indicatorId, line, reveal) => openLinked(indicatorId, indicatorId, line, reveal),
+    openBlank: () => openIndicatorCode({ indicatorId: null, window }),
+    create: () => {
+      if (visitor) {
+        openLoginPrompt();
+        useSelectionStore.getState().showToast(LOGIN_FOR_CODE);
+        return;
+      }
+      openLinked(null, crypto.randomUUID(), null);
+    },
+    resume: shelved && kept && link === null ? () => openLinked(shelved.indicatorId, shelved.indicatorId, null) : null,
+  };
+}

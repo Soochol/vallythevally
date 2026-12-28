@@ -1,5 +1,6 @@
 import { WindowHeadOr } from "../workspace/windowHeadSlot";
 import { type KeyboardEvent, type ReactNode, type Ref, type RefObject, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { WindowId } from "../../layout/kinds";
 import { isTypingTarget } from "../../lib/typingTarget";
 import { Popover } from "../../ui/Popover";
@@ -16,6 +17,7 @@ import { dropPendingOpen } from "./resultActions";
 import { type ChosenScreen, FIX_INVALID, type ScreenEditing, type ScreenEntry } from "./screenEditing";
 import { removeChosen } from "./useScreenEditing";
 import { draftOf, type ScreenDraft } from "../screen-dialog/screenForm";
+import { type ConditionCode, useConditionCode } from "./useConditionCode";
 
 export function EditConditionsButton({ count, expanded, onClick, ref }: { count: number; expanded?: boolean; onClick(): void; ref?: Ref<HTMLButtonElement> }) {
   return <button ref={ref} type="button" aria-haspopup="dialog" aria-expanded={expanded} aria-label={`조건 ${count}개 편집`} title="조건 고치기" className="btn btn-sm flex flex-none first:ml-[calc(var(--s0)*-3)] items-center gap-1 aria-expanded:text-text phone:h-11 phone:min-w-11" onClick={onClick}><PenIcon size={12} />조건 {count}개</button>;
@@ -38,10 +40,11 @@ interface EditorProps {
   tools: ReactNode;
   editing: boolean;
   onEditingChange(editing: boolean): void;
+  dock?: HTMLElement | null;
   onRun(): void;
 }
 
-export function SentenceEditor({ windowId, screenEditing, chosen, entries, blocked, blockedHint, pastMode = false, belowHead, panelItems, summary, tools, editing, onEditingChange, onRun }: EditorProps) {
+export function SentenceEditor({ windowId, screenEditing, chosen, entries, blocked, blockedHint, pastMode = false, belowHead, panelItems, summary, tools, editing, onEditingChange, dock, onRun }: EditorProps) {
   const section = useRef<HTMLElement>(null);
   const head = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
@@ -50,6 +53,7 @@ export function SentenceEditor({ windowId, screenEditing, chosen, entries, block
   const [rename, setRename] = useState<string | null>(null);
   const { draft, runnable: checked, saving: busy, canSave, nameError, alerts, flagged } = chosen;
   const { shelf } = useCustomContext(entries.some((entry) => hasCustomConditions(entry.source)) ? "used" : "none");
+  const code = useConditionCode(windowId ?? null, chosen.source.id);
   const choose = (id: string) => { dropPendingOpen(); screenEditing.choose(id); };
   const change = (update: (draft: ScreenDraft) => ScreenDraft) => screenEditing.edit(update);
   const create = (copy = false) => { dropPendingOpen(); screenEditing.create(copy); onEditingChange(true); };
@@ -98,7 +102,7 @@ export function SentenceEditor({ windowId, screenEditing, chosen, entries, block
     {!editing && nameError && <p role="alert" className="px-3 pb-2 text-xs text-danger">{nameError}</p>}
     {invalid && !alerts.includes(FIX_INVALID) && <p className="px-3 pb-2 text-xs text-warning">{FIX_INVALID}</p>}
     {!editing && alerts.map((message) => <p key={message} role="alert" className="px-3 pb-2 text-xs text-danger">{message}</p>)}
-    {editing && <EditorWindow screenId={chosen.source.id} draft={draft} section={section} opener={opener} flagged={flagged} nameError={nameError} canSave={canSave} busy={busy} alerts={alerts} pastMode={pastMode} onChange={change} onClose={() => onEditingChange(false)} onSave={save} onRun={onRun} />}
+    {editing && <EditorWindow screenId={chosen.source.id} draft={draft} section={section} opener={opener} flagged={flagged} nameError={nameError} canSave={canSave} busy={busy} alerts={alerts} pastMode={pastMode} code={code} dock={dock} onChange={change} onClose={() => onEditingChange(false)} onSave={save} onRun={onRun} />}
   </section>;
 }
 
@@ -113,33 +117,36 @@ interface WindowProps {
   busy: boolean;
   alerts: readonly string[];
   pastMode: boolean;
+  code?: ConditionCode;
+  dock?: HTMLElement | null;
   onChange(update: (draft: ScreenDraft) => ScreenDraft): void;
   onClose(): void;
   onSave(): void;
   onRun(): void;
 }
 
-function EditorWindow({ screenId, draft, section, opener, flagged, nameError, canSave, busy, alerts, pastMode, onChange, onClose, onSave, onRun }: WindowProps) {
+function EditorWindow({ screenId, draft, section, opener, flagged, nameError, canSave, busy, alerts, pastMode, code, dock, onChange, onClose, onSave, onRun }: WindowProps) {
+  const docked = dock !== undefined;
   const body = useRef<HTMLDivElement>(null);
   const [presetVersion, setPresetVersion] = useState(0);
   const pastBlocks = pastMode ? checkPastDraft(draft).blocks : [];
   useLayoutEffect(() => {
     const invalid = flagged ? body.current?.parentElement?.querySelector<HTMLElement>('[aria-invalid="true"]') : null;
-    (invalid ?? body.current)?.focus();
-  }, [flagged]);
+    (invalid ?? (docked ? null : body.current))?.focus();
+  }, [flagged, docked]);
   const beside = () => {
     const panel = section.current?.closest("aside")?.getBoundingClientRect();
     const own = section.current?.getBoundingClientRect();
     return panel && own ? { left: panel.left, right: panel.right, top: own.top, bottom: own.bottom } : undefined;
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.nativeEvent.isComposing || !(event.target instanceof Element) || event.target.closest("[popover]") !== event.currentTarget) return;
+    if (event.nativeEvent.isComposing || !(event.target instanceof Element) || event.target.closest("[popover], [data-screen-editor]") !== event.currentTarget) return;
     const command = event.ctrlKey || event.metaKey;
     if (command && event.key === "Enter") { event.preventDefault(); onRun(); }
     else if (command && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "s") { event.preventDefault(); onSave(); }
     else if (!command && !event.altKey && event.key.toLowerCase() === "n" && !isTypingTarget(event.target)) { event.preventDefault(); event.currentTarget.querySelector<HTMLButtonElement>("[data-add-condition]")?.click(); }
   };
-  return <Popover role="dialog" aria-label="조건 편집 창" anchor={opener} anchorRect={beside} placement="left" focus={false} blockChartKeys={false} onClose={onClose} onKeyDown={onKeyDown} solid className="sentence-editor-window flex w-[476px] flex-col">
+  const content = (
     <PopoverFrame>
     <header className="flex flex-none items-center gap-2 py-2 pl-2 pr-2">
       <input aria-label="조건식 이름" aria-invalid={nameError !== null} disabled={busy} autoComplete="off" value={draft.name} onChange={(e) => onChange((d) => ({ ...d, name: e.target.value }))} className="min-w-0 flex-1 rounded-m border border-transparent bg-transparent px-2 py-1 text-b font-medium text-text outline-none hover:border-line focus:border-accent aria-invalid:border-danger" />
@@ -169,7 +176,7 @@ function EditorWindow({ screenId, draft, section, opener, flagged, nameError, ca
       </div>
     </div>
     <div ref={body} tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto pt-3">
-      <DeferredSentenceFields key={`${screenId}:${presetVersion}`} draft={draft} locked={busy} pastMode={pastMode} onChange={onChange} />
+      <DeferredSentenceFields key={`${screenId}:${presetVersion}`} draft={draft} locked={busy} pastMode={pastMode} code={code} onChange={onChange} />
     </div>
     <footer className="flex flex-none items-center gap-2 px-4 pb-3 pt-1">
       <div className="min-w-0 flex-1 text-xs">
@@ -179,5 +186,7 @@ function EditorWindow({ screenId, draft, section, opener, flagged, nameError, ca
       <button type="button" title="저장 (Ctrl+S)" aria-keyshortcuts="Control+S Meta+S" className="btn-primary btn-sm flex-none" disabled={!canSave} onClick={onSave}>{busy ? "저장 중" : "저장"}</button>
     </footer>
     </PopoverFrame>
-  </Popover>;
+  );
+  if (dock === undefined) return <Popover role="dialog" aria-label="조건 편집 창" anchor={opener} anchorRect={beside} placement="left" focus={false} blockChartKeys={false} onClose={onClose} onKeyDown={onKeyDown} solid className="sentence-editor-window flex w-[476px] flex-col">{content}</Popover>;
+  return dock && createPortal(<section aria-label="조건 편집 창" data-screen-editor="" className="sentence-editor-docked" onKeyDown={onKeyDown}>{content}</section>, dock);
 }

@@ -1,6 +1,7 @@
 import { type ReactNode, type RefObject, useRef } from "react";
 import { adjustCodePanelLayout, DEFAULT_CODE_PANEL_LAYOUT, useCodePanelLayout } from "../../persist/codePanelLayout";
 import { useCodePanel } from "../../stores/codePanel";
+import { useLayoutStore } from "../../stores/layout";
 import { CodeStage } from "../workspace/CodeStage";
 import { CodePanel } from "../custom-indicator/CodePanel";
 import { SplitHandle } from "../custom-indicator/SplitHandle";
@@ -58,10 +59,12 @@ function IndicatorDock({ staged }: { staged: boolean }) {
   const split = useRef<HTMLDivElement>(null);
   const opened = useCodePanel((s) => s.target !== null);
   const stage = staged && opened;
+  const beside = useCodePanel((s) => (s.target && s.target.kind !== "strategy" ? s.target.beside : null));
+  const besideKind = useLayoutStore((s) => s.layout.windows.find((window) => window.id === beside)?.kind);
   return (
     <CodeSplit split={split} staged={stage}>
       {stage && <CodeStage />}
-      {stage && <CodeBoundary label="차트와 코드 경계" split={split} main="[data-code-stage]" />}
+      {stage && <CodeBoundary label={besideKind === "screener" ? "조건검색과 코드 경계" : "차트와 코드 경계"} split={split} main="[data-code-stage]" />}
       <CodePanel />
     </CodeSplit>
   );

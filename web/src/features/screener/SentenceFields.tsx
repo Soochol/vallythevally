@@ -15,8 +15,10 @@ import { Popover } from "../../ui/Popover";
 import { MINUTE_PERIOD_SELECT_OPTIONS, PERIOD_SELECT_OPTIONS } from "./NumberToken";
 import { useCustomContext } from "./customContext";
 import { openIndicatorCode } from "./indicatorCodeLink";
+import type { ScriptSpan } from "../../wasm/script/script.js";
 import { checkPastDraft, PAST_MARKET_CAP_NOTE, PAST_STATUS_EXCLUDE_NOTE, type PastEligibility } from "./pastEligibility";
 import { ScreenerMenu } from "./ScreenerMenu";
+import type { ConditionCode } from "./useConditionCode";
 import { useFullRefusal } from "./useFullRefusal";
 
 interface Props {
@@ -25,6 +27,7 @@ interface Props {
   ids?: string;
   pastMode?: boolean;
   pastEligibility?: PastEligibility | null;
+  code?: ConditionCode;
   onChange(change: (draft: ScreenDraft) => ScreenDraft): void;
 }
 
@@ -35,7 +38,7 @@ export const PREVIOUS_DAY_NOTE = "09:00 봉은 전 거래일 마지막 봉과 �
 export const CONDITIONS_NOTE = "1봉은 최신 봉입니다. 3봉은 최신 봉부터 거꾸로 3개입니다.";
 const EXCLUDE_GROUPS = [{ group: "kind", label: "종류" }, { group: "status", label: "상태" }] as const;
 
-export function SentenceFields({ draft, locked, pastMode = false, onChange }: Props) {
+export function SentenceFields({ draft, locked, pastMode = false, code, onChange }: Props) {
   const pastEligibility = pastMode ? checkPastDraft(draft) : null;
   const skippedExcludes = pastEligibility?.skippedExcludes ?? [];
   const hasSkippedExclude = skippedExcludes.length > 0;
@@ -71,12 +74,12 @@ export function SentenceFields({ draft, locked, pastMode = false, onChange }: Pr
     </div>
     <div className="sentence-part">
       <span className="sentence-part-name">조건</span>
-      <SentenceConditions draft={draft} locked={locked} pastMode={pastMode} pastEligibility={pastEligibility} onChange={onChange} />
+      <SentenceConditions draft={draft} locked={locked} pastMode={pastMode} pastEligibility={pastEligibility} code={code} onChange={onChange} />
     </div>
   </fieldset>;
 }
 
-export function SentenceConditions({ draft, locked, ids: given, pastMode = false, pastEligibility: givenEligibility, onChange }: Props) {
+export function SentenceConditions({ draft, locked, ids: given, pastMode = false, pastEligibility: givenEligibility, code, onChange }: Props) {
   const own = useId();
   const ids = given ?? own;
   const custom = useCustomContext("choices");
@@ -101,7 +104,8 @@ export function SentenceConditions({ draft, locked, ids: given, pastMode = false
     },
   });
   const lineSide = (key: number) => (draft.conditions.findIndex((line) => line.key === drag?.key) < draft.conditions.findIndex((line) => line.key === key) ? "after" : "before");
-  const full = draft.conditions.length >= MAX_CONDITIONS;
+  const pending = code?.pending === true;
+  const full = draft.conditions.length + (pending ? 1 : 0) >= MAX_CONDITIONS;
   const nextPeriod: ScreenPeriod = draft.conditions.at(-1)?.period ?? "D";
   const hasMinute = draft.conditions.some((line) => isBarKind(line.kind) && isMinutePeriod(line.period));
   const minuteMode = draftMinuteBars(draft);
@@ -122,7 +126,7 @@ export function SentenceConditions({ draft, locked, ids: given, pastMode = false
         <button type="button" aria-pressed={minuteMode === "current"} onClick={() => onChange((d) => setMinuteBars(d, "current"))} className="ui-chip">현재 봉 포함</button>
       </div>
     )}
-    {draft.conditions.length === 0 ? <p className="text-text-3">{NO_CONDITIONS_SENTENCE}</p> : <div onDragLeave={(e) => { if (drag?.over && !(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) setDrag({ ...drag, over: null }); }}>
+    {draft.conditions.length === 0 && !pending ? <p className="text-text-3">{NO_CONDITIONS_SENTENCE}</p> : <div onDragLeave={(e) => { if (drag?.over && !(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) setDrag({ ...drag, over: null }); }}>
     <div aria-hidden="true" data-drop-edge="top" className="sentence-drop-edge" {...dropZone({ kind: "top" })} {...dropMark({ kind: "top" }, "after")} />
     <ol aria-label="조건" className="sentence-lines">
       {draft.conditions.map((line, index) => {
@@ -144,13 +148,14 @@ export function SentenceConditions({ draft, locked, ids: given, pastMode = false
                 <button type="button" aria-label={`조건 ${partner(String(index))} ${index + 1} 사이: ${JOIN_LABEL[join]}`} data-join={join} className="sentence-join-button" onClick={() => onChange((d) => setJoin(d, line.key, join === "or" ? "and" : "or"))}>{JOIN_LABEL[join]}</button>
               </div>
             )}
-            <div className="sentence-line" {...dropZone({ kind: "line", key: line.key })} {...(drag && drag.key !== line.key ? dropMark({ kind: "line", key: line.key }, lineSide(line.key)) : {})}>
+            <div className="sentence-line" aria-current={code?.openedLine === line.key || undefined} {...dropZone({ kind: "line", key: line.key })} {...(drag && drag.key !== line.key ? dropMark({ kind: "line", key: line.key }, lineSide(line.key)) : {})}>
               <button type="button" draggable={!locked} aria-label={`조건 ${index + 1} 순서 끌어서 바꾸기`} className="mt-0.5 flex h-6 flex-none cursor-grab items-center text-text-2" onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(line.key)); setDrag({ key: line.key, over: null }); }} onDragEnd={() => setDrag(null)}><GripIcon size={14} /></button>
               <SentenceCondition
                 ids={ids}
                 line={line}
                 index={index}
                 custom={custom}
+                code={code}
                 pastBlockReason={pastEligibility?.conditionReasons.get(index)}
                 pastMarketCapNote={pastEligibility?.marketCapConditionIndices.has(index) ?? false}
                 onChange={(next) => onChange((d) => editCondition(d, next))}
@@ -168,10 +173,12 @@ export function SentenceConditions({ draft, locked, ids: given, pastMode = false
           </li>
         );
       })}
+      {pending && <PendingCondition joined={draft.conditions.length > 0} />}
     </ol>
     <div aria-hidden="true" data-drop-edge="bottom" className="sentence-drop-edge" {...dropZone({ kind: "bottom" })} {...dropMark({ kind: "bottom" }, "before")} />
     </div>}
-    <AddCondition disabled={full} custom={custom} onAdd={(chosen) => pick({ add: nextPeriod }, chosen)} />
+    {code?.resume && <p role="status" className="flex flex-wrap items-center gap-2 text-xs text-text-2">{SHELVED_CODE}<button type="button" className="btn btn-sm" onClick={code.resume}>이어 쓰기</button></p>}
+    <AddCondition disabled={full} custom={custom} create={code && { label: CREATE_FROM_CODE, run: code.create }} onAdd={(chosen) => pick({ add: nextPeriod }, chosen)} />
     {hasUncoveredKind && <p className="text-xs text-text-3">분봉이 없는 종목(ETF·ETN 등)은 분봉 조건 실행 시 판정에서 빠집니다.</p>}
     {(refusal.refused || full) && <p role={refusal.refused ? "alert" : undefined} className="text-xs text-text-2">{FULL_CONDITIONS}</p>}
     <p className="text-xs text-text-2">{CONDITIONS_NOTE}</p>
@@ -180,18 +187,34 @@ export function SentenceConditions({ draft, locked, ids: given, pastMode = false
 
 const sameSpot = (a: DropSpot, b: DropSpot) => JSON.stringify(a) === JSON.stringify(b);
 
+function PendingCondition({ joined }: { joined: boolean }) {
+  return (
+    <li data-code-pending>
+      {joined && <div className="sentence-join"><span className="sentence-join-button inline-flex items-center">{JOIN_LABEL.and}</span></div>}
+      <div className="sentence-line" aria-current="true">
+        <span aria-hidden="true" className="w-[14px] flex-none" />
+        <div className="min-w-0 flex-1 leading-relaxed">
+          <p className="font-semibold">새 조건</p>
+          <p className="text-xs text-text-3">코드를 쓰면 조건이 됩니다</p>
+        </div>
+      </div>
+    </li>
+  );
+}
+
 interface LineProps {
   ids: string;
   line: ConditionDraft;
   index: number;
   custom?: CustomContext;
+  code?: ConditionCode;
   pastBlockReason?: string;
   pastMarketCapNote?: boolean;
   onChange(line: ConditionDraft): void;
   onPick(pick: KindPick): void;
 }
 
-export function SentenceCondition({ ids, line, index, custom, pastBlockReason, pastMarketCapNote = false, onChange, onPick }: LineProps) {
+export function SentenceCondition({ ids, line, index, custom, code, pastBlockReason, pastMarketCapNote = false, onChange, onPick }: LineProps) {
   const checked = checkCondition(line, custom);
   const kindButton = useRef<HTMLButtonElement>(null);
   const [kindQuery, setKindQuery] = useState<string | null>(null);
@@ -204,10 +227,12 @@ export function SentenceCondition({ ids, line, index, custom, pastBlockReason, p
   const minutePeriod = isBar && isMinutePeriod(line.period) ? line.period : null;
   const showPreviousDayNote = minutePeriod !== null && (line.kind === "volume_percent" || (line.kind === "price_compare" && line.bar !== "same"));
   const longMinuteHighN = minutePeriod !== null && checked.ok && (checked.condition.kind === "new_high" || checked.condition.kind === "new_low") && checked.condition.n >= 200 ? checked.condition.n : null;
+  const openCode = (indicatorId: string, reveal?: ScriptSpan) => (code ? code.open(indicatorId, line.key, reveal) : openIndicatorCode({ indicatorId, window: null, reveal }));
+  const createBlank = code?.openBlank ?? (() => openIndicatorCode({ indicatorId: null, window: null }));
   return <div className="min-w-0 flex-1">
     <div className="sentence-condition flex flex-wrap items-center gap-x-1 gap-y-1 leading-relaxed">
       <button ref={kindButton} type="button" aria-label={`${ui.label} 종류`} aria-haspopup="dialog" aria-expanded={kindQuery !== null} className="sentence-kind" title={line.kind === "rank" ? RANK_TOOLTIP : undefined} onClick={() => setKindQuery("")}>{entry?.name ?? CHOICE_LABEL[ui.kind]}<ChevronIcon /></button>
-      {kindQuery !== null && <KindSearch label={`${ui.label} 종류 바꾸기`} anchor={kindButton} query={kindQuery} current={ui.kind} currentIndicator={entry?.id} custom={custom} onQuery={setKindQuery} onPick={(pick) => { setKindQuery(null); onPick(pick); }} onClose={() => setKindQuery(null)} />}
+      {kindQuery !== null && <KindSearch label={`${ui.label} 종류 바꾸기`} anchor={kindButton} query={kindQuery} current={ui.kind} currentIndicator={entry?.id} custom={custom} create={{ label: NEW_INDICATOR, run: createBlank }} onQuery={setKindQuery} onPick={(pick) => { setKindQuery(null); onPick(pick); }} onClose={() => setKindQuery(null)} />}
       {isBar && <>
         <Select label={`${ui.label} 봉 주기`} value={line.period} options={isMinuteOnlyKind(line.kind) ? MINUTE_PERIOD_SELECT_OPTIONS : PERIOD_SELECT_OPTIONS} onChange={(period) => onChange({ ...line, period })} className="ui-field px-2" />
         <span>최근</span>
@@ -225,7 +250,7 @@ export function SentenceCondition({ ids, line, index, custom, pastBlockReason, p
     {line.kind === "custom_indicator" && (
       <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
         <CustomParams ui={ui} line={line} onChange={onChange} />
-        {entry && <button type="button" className="btn btn-sm btn-ghost text-text-3 phone:hidden" aria-label={`${ui.label} 지표 코드 보기`} onClick={() => openIndicatorCode(entry.id)}>코드 보기</button>}
+        {entry && <button type="button" className="btn btn-sm btn-ghost text-text-3 phone:hidden" aria-label={`${ui.label} 지표 코드 보기`} onClick={() => openCode(entry.id)}>코드 보기</button>}
       </div>
     )}
     {hold && <p role={hold.kind === "broken" ? "alert" : "status"} className={`mt-1 text-xs ${hold.kind === "broken" ? "text-danger" : "text-text-3"}`}>{hold.message}</p>}
@@ -243,18 +268,24 @@ export function SentenceCondition({ ids, line, index, custom, pastBlockReason, p
       </p>
     )}
     {(Object.entries(ui.errors) as [FieldKey, string][]).map(([key, message]) => <p key={key} id={`${ui.base}-${key}-error`} role="alert" className="mt-1 text-xs text-danger">{errorText(ui.kind, key, message, specs)}</p>)}
-    {jump && entry && <button type="button" className="btn btn-sm mt-1 phone:hidden" onClick={() => openIndicatorCode(entry.id, jump)}>코드에서 보기</button>}
+    {jump && entry && <button type="button" className="btn btn-sm mt-1 phone:hidden" onClick={() => openCode(entry.id, jump)}>코드에서 보기</button>}
   </div>;
 }
 
 type KindPick = ConditionChoice | { readonly entry: ShelfEntry };
 
-function AddCondition({ disabled, custom, onAdd }: { disabled: boolean; custom: CustomContext; onAdd(pick: KindPick): void }) {
+interface CreateFromSearch {
+  readonly label: string;
+  run(): void;
+}
+
+function AddCondition({ disabled, custom, create, onAdd }: { disabled: boolean; custom: CustomContext; create?: CreateFromSearch; onAdd(pick: KindPick): void }) {
+  const blank = create ?? { label: NEW_INDICATOR, run: () => openIndicatorCode({ indicatorId: null, window: null }) };
   const anchor = useRef<HTMLButtonElement>(null);
   const [query, setQuery] = useState<string | null>(null);
   return <>
     <button ref={anchor} type="button" data-add-condition disabled={disabled} aria-keyshortcuts="N" aria-expanded={query !== null} aria-haspopup="dialog" className="btn btn-sm w-full text-text-2" onClick={() => setQuery("")}><PlusIcon size={14} />조건 추가</button>
-    {query !== null && <KindSearch label="조건 추가" anchor={anchor} query={query} custom={custom} onQuery={setQuery} onPick={(pick) => { setQuery(null); onAdd(pick); }} onClose={() => setQuery(null)} />}
+    {query !== null && <KindSearch label="조건 추가" anchor={anchor} query={query} custom={custom} create={blank} onQuery={setQuery} onPick={(pick) => { setQuery(null); onAdd(pick); }} onClose={() => setQuery(null)} />}
   </>;
 }
 
@@ -265,6 +296,7 @@ interface SearchProps {
   current?: KindChoice;
   currentIndicator?: string;
   custom?: CustomContext;
+  create: CreateFromSearch;
   onQuery(query: string): void;
   onPick(pick: KindPick): void;
   onClose(): void;
@@ -272,6 +304,8 @@ interface SearchProps {
 
 const INDICATOR_GROUP = "내 지표";
 const NEW_INDICATOR = "새로 만들기";
+const CREATE_FROM_CODE = "코드로 새로 만들기";
+const SHELVED_CODE = "쓰던 코드를 내 지표에 남겼습니다";
 
 function refusalOf({ definition }: ShelfEntry): string | null {
   if (!definition) return "지표 코드에 오류가 있습니다";
@@ -281,9 +315,9 @@ function refusalOf({ definition }: ShelfEntry): string | null {
 
 const searched = (text: string, query: string) => text.toLowerCase().includes(query.trim().toLowerCase());
 
-function IndicatorChoices({ entries, status, query, current, onPick, onCreate }: { entries: readonly ShelfEntry[]; status: CustomContext["shelf"]["status"]; query: string; current?: string; onPick(entry: ShelfEntry): void; onCreate(): void }) {
+function IndicatorChoices({ entries, status, query, current, create, onPick }: { entries: readonly ShelfEntry[]; status: CustomContext["shelf"]["status"]; query: string; current?: string; create: CreateFromSearch; onPick(entry: ShelfEntry): void }) {
   const shown = entries.filter((entry) => searched(`${INDICATOR_GROUP} ${entry.name}`, query));
-  const creatable = searched(`${INDICATOR_GROUP} ${NEW_INDICATOR}`, query);
+  const creatable = searched(`${INDICATOR_GROUP} ${create.label}`, query);
   if (shown.length === 0 && !creatable) return null;
   return <PopGroup label={INDICATOR_GROUP}>
     {shown.map((entry) => {
@@ -293,13 +327,13 @@ function IndicatorChoices({ entries, status, query, current, onPick, onCreate }:
     })}
     {status === "loading" && <p className="py-1 text-xs text-text-3">내 지표 불러오는 중</p>}
     {status === "error" && <p className="py-1 text-xs text-danger">내 지표를 불러오지 못했습니다</p>}
-    {creatable && <button type="button" className={`${CHOICE_ROW} text-text-2`} onClick={onCreate}><PlusIcon size={12} />{NEW_INDICATOR}</button>}
+    {creatable && <button type="button" className={`${CHOICE_ROW} text-text-2`} onClick={create.run}><PlusIcon size={12} />{create.label}</button>}
   </PopGroup>;
 }
 
 const CHOICE_ROW = "tb-btn -mx-2 flex h-auto min-h-[var(--ctl-m)] w-[calc(100%+2*var(--s2))] justify-start gap-3 px-2 text-s focus-visible:bg-[var(--hover)] aria-[current=true]:text-text";
 
-function KindSearch({ label, anchor, query, current, currentIndicator, custom, onQuery, onPick, onClose }: SearchProps) {
+function KindSearch({ label, anchor, query, current, currentIndicator, custom, create, onQuery, onPick, onClose }: SearchProps) {
   const options = useRef<HTMLDivElement>(null);
   const choices = searchConditionChoices(query);
   const groups = groupChoices(choices);
@@ -338,7 +372,7 @@ function KindSearch({ label, anchor, query, current, currentIndicator, custom, o
         if (next !== null) { e.preventDefault(); e.stopPropagation(); buttons[(next + buttons.length) % buttons.length]?.focus(); }
       }}>
         {groups.slice(0, leading).map(popGroup)}
-        {custom && <IndicatorChoices entries={custom.shelf.entries} status={custom.shelf.status} query={query} current={currentIndicator} onPick={(entry) => onPick({ entry })} onCreate={() => { onClose(); openIndicatorCode(null); }} />}
+        {custom && <IndicatorChoices entries={custom.shelf.entries} status={custom.shelf.status} query={query} current={currentIndicator} create={{ label: create.label, run: () => { onClose(); create.run(); } }} onPick={(entry) => onPick({ entry })} />}
         {groups.slice(leading).map(popGroup)}
         {choices.length === 0 && !(custom && custom.shelf.entries.some((entry) => searched(`${INDICATOR_GROUP} ${entry.name}`, query))) && <p className="p-2 text-s text-text-2">맞는 조건이 없습니다</p>}
       </div>
