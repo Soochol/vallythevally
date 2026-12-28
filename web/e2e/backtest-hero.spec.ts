@@ -115,6 +115,44 @@ test("숫자 칩, 빼기, 선 끌기와 방향키는 코드를 고쳐 다시 계
   await expect.poll(async () => Number(/time_stop\((\d+)\)/.exec(await readCode(page))![1])).toBeLessThan(40);
 });
 
+test("거절된 값이 섞인 끌기는 되돌리기 한 번에 풀리고 앞의 편집은 남는다", async ({ page, scenario }) => {
+  await open(page, scenario);
+  await writeCode(page, "hold = param(40, 1, 250, step=0.5)\nbuy(when=close > open)\nstop_loss(8)\ntime_stop(hold)\n");
+  await expect(line(page, "최대 보유 선")).toHaveAttribute("aria-valuenow", "40");
+  await expect(line(page, "손절 선")).not.toHaveAttribute("aria-disabled", "true");
+  await line(page, "손절 선").focus();
+  await page.keyboard.press("ArrowUp");
+  await expectCode(page).toContain("stop_loss(8.5)");
+  const edited = await readCode(page);
+  await expect(line(page, "최대 보유 선")).not.toHaveAttribute("aria-disabled", "true");
+  const grip = (await line(page, "최대 보유 선").boundingBox())!;
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + 12);
+  await page.mouse.down();
+  await page.mouse.move(grip.x + grip.width / 2 - 120, grip.y + 12, { steps: 40 });
+  await page.mouse.up();
+  await expect.poll(() => readCode(page)).not.toBe(edited);
+  await undo(page).click();
+  await expectCode(page).toBe(edited);
+});
+
+test("조건을 빼거나 청산을 넣으면 처음 값을 그때 코드로 다시 잡는다", async ({ page, scenario }) => {
+  await open(page, scenario);
+  await writeCode(page, "buy(when=volume > sma(volume, 20) * 2 and volume > sma(volume, 60) * 3 and close > open)\n");
+  await expect(buy(page).locator(".bt-condition")).toHaveCount(3);
+  const first = buy(page).locator(".bt-condition").first();
+  await first.hover();
+  await first.getByRole("button", { name: / 빼기$/ }).click();
+  await expect(buy(page).locator(".bt-condition")).toHaveCount(2);
+  await buy(page).getByRole("button", { name: "기간 60 바꾸기" }).click();
+  const reset = page.getByRole("dialog", { name: "기간" }).getByRole("button", { name: "처음 값(60)으로 되돌리기" });
+  await expect(reset).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await sell(page).getByRole("button", { name: "손절 넣기" }).click();
+  await expectCode(page).toContain("stop_loss(8)");
+  await buy(page).getByRole("button", { name: "기간 60 바꾸기" }).click();
+  await expect(reset).toBeDisabled();
+});
+
 const columnsOfBoard = (page: Page) => [page.locator(".bt-outcome"), buy(page), sell(page)];
 
 async function expectNothingOverlapsOrSpills(page: Page) {
