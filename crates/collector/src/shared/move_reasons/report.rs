@@ -14,14 +14,18 @@ use super::model::{
 };
 use super::store::{MOVE_REASONS_FOLDER, events_path, read_events};
 
-const HOUR_BUCKET_LABELS: [&str; 7] = [
+const HOUR_BUCKET_LABELS: [&str; 11] = [
     "09:00-09:59",
     "10:00-10:59",
     "11:00-11:59",
     "12:00-12:59",
     "13:00-13:59",
     "14:00-14:59",
-    "15:00-15:30",
+    "15:00-15:59",
+    "16:00-16:59",
+    "17:00-17:59",
+    "18:00-18:59",
+    "19:00-20:00",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -203,7 +207,10 @@ pub fn build_report(date: KstDate, events: &[MoveReasonEvent], config: &MoveReas
                     }
                 }
             }
-            MoveReasonEvent::ReasonClosed { .. } | MoveReasonEvent::InfostockThemeAmbiguous { .. } => {}
+            MoveReasonEvent::ReasonClosed { .. }
+            | MoveReasonEvent::InfostockThemeAmbiguous { .. }
+            | MoveReasonEvent::TradingPaused { .. }
+            | MoveReasonEvent::TradingResumed { .. } => {}
         }
     }
 
@@ -302,7 +309,7 @@ fn summarize_direction(rows: &[StockReportRow], direction: MoveDirection) -> Dir
     let mut none = 0usize;
     let mut with_recommended_theme = 0usize;
     let mut with_kiwoom_theme = 0usize;
-    let mut bucket_counts = [0usize; 7];
+    let mut bucket_counts = [0usize; HOUR_BUCKET_LABELS.len()];
     let mut delays = Vec::new();
 
     for row in rows.iter().filter(|r| r.direction == direction) {
@@ -371,15 +378,7 @@ fn summarize_news_calls(per_minute: &[u32]) -> NewsCallStats {
 
 fn hour_bucket_index(unix_secs: i64) -> usize {
     let hour = KstTime::from_unix(unix_secs).kst_time_of_day().secs() / 3600;
-    match hour {
-        0..=9 => 0,
-        10 => 1,
-        11 => 2,
-        12 => 3,
-        13 => 4,
-        14 => 5,
-        _ => 6,
-    }
+    (hour.saturating_sub(9) as usize).min(HOUR_BUCKET_LABELS.len() - 1)
 }
 
 fn median_i64(sorted: &[i64]) -> Option<i64> {
@@ -510,7 +509,7 @@ fn tsv_field(raw: &str) -> String {
     raw.replace(['\t', '\r', '\n'], " ")
 }
 
-fn parse_cli_date(raw: &str) -> Option<KstDate> {
+pub(super) fn parse_cli_date(raw: &str) -> Option<KstDate> {
     let trimmed = raw.trim();
     if trimmed.len() == 10 && trimmed.as_bytes()[4] == b'-' && trimmed.as_bytes()[7] == b'-' {
         let compact = format!("{}{}{}", &trimmed[0..4], &trimmed[5..7], &trimmed[8..10]);

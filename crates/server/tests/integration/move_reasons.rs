@@ -436,3 +436,109 @@ async fn news_reason_carries_article_date_and_theme_name_when_recorded() {
         assert_eq!(news["themeName"], "조선", "{news}");
     }
 }
+
+fn stored_news(article_id: &str, reason: &str, title: &str, source_kind: &str) -> Value {
+    json!({
+        "detail_type": "news",
+        "reason": reason,
+        "press": "이데일리",
+        "article_time": "09:10:00",
+        "article_id": article_id,
+        "article_title": title,
+        "source_kind": source_kind,
+    })
+}
+
+fn stored_day(date: &str, details: Vec<Value>) -> Value {
+    let first_at = at_sec(9, 10, 0);
+    let reasons: Vec<Value> = details.into_iter().map(|detail| json!({"first_at": first_at, "held_secs": 600, "detail": detail})).collect();
+    json!({"date": date, "moves": [{"direction": "up", "peak_change_pct": 7.5, "reasons": reasons}]})
+}
+
+impl Harness {
+    fn write_history(&self, code: &str, days: &[Value]) {
+        let folder = self.shared.join("move-reason-history");
+        std::fs::create_dir_all(&folder).unwrap();
+        let text: String = days.iter().map(|day| format!("{day}\n")).collect();
+        std::fs::write(folder.join(format!("{code}.jsonl")), text).unwrap();
+    }
+}
+
+fn dates(body: &Value) -> Vec<String> {
+    body["days"].as_array().unwrap().iter().map(|day| day["date"].as_str().unwrap().to_owned()).collect()
+}
+
+#[tokio::test]
+async fn history_answers_recent_days_first_before_today_from_the_stock_file_alone() {
+    let h = Harness::start(true, &[]).await;
+    let mut days: Vec<Value> = std::iter::successors(Some(today().add_days(-40)), |date| Some(date.add_days(1)))
+        .take(40)
+        .map(|date| stored_day(&date.yyyymmdd(), vec![stored_news("a1", "HBM 공급 계약", "제목", "featured_article")]))
+        .collect();
+    days.push(stored_day(DAY, vec![stored_news("a2", "HBM 공급 계약", "제목", "featured_article")]));
+    h.write_history("005930", &days);
+    assert!(!h.shared.join("move-reasons").exists());
+
+    let (status, body) = h.get("/api/symbols/005930/move-reasons/history").await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["symbol"], "005930");
+    assert_eq!(dates(&body).len(), 30);
+    assert_eq!(dates(&body)[..2], ["2026-11-23", "2026-11-22"]);
+    assert_eq!(
+        body["days"][0],
+        json!({"date": "2026-11-23", "moves": [{"direction": "up", "peakChangePct": 7.5, "reasons": [
+            {"since": at_sec(9, 10, 0), "heldSecs": 600, "detail": {"kind": "news", "reason": "HBM 공급 계약", "press": "이데일리", "articleTime": "09:10:00", "title": "제목"}},
+        ]}]})
+    );
+
+    let (_, older) = h.get("/api/symbols/005930/move-reasons/history?before=20261120&limit=2").await;
+    assert_eq!(dates(&older), ["2026-11-19", "2026-11-18"]);
+    let (_, later) = h.get("/api/symbols/005930/move-reasons/history?before=20270101&limit=1").await;
+    assert_eq!(dates(&later), ["2026-11-23"]);
+    let (status, all) = h.get("/api/symbols/005930/move-reasons/history?limit=100").await;
+    assert_eq!((status, dates(&all).len()), (200, 40));
+}
+
+#[tokio::test]
+async fn history_is_empty_without_a_record_and_bad_requests_are_refused() {
+    for enable_shared in [false, true] {
+        let h = Harness::start(enable_shared, &[]).await;
+        let (status, body) = h.get("/api/symbols/005930/move-reasons/history").await;
+        assert_eq!((status, body), (200, json!({"symbol": "005930", "days": []})));
+    }
+    let h = Harness::start(true, &[]).await;
+    for bad_path in [
+        "/api/symbols/IDX:001/move-reasons/history",
+        "/api/symbols/5930/move-reasons/history",
+        "/api/symbols/005930/move-reasons/history?limit=0",
+        "/api/symbols/005930/move-reasons/history?limit=101",
+        "/api/symbols/005930/move-reasons/history?limit=abc",
+        "/api/symbols/005930/move-reasons/history?before=2026-11-20",
+        "/api/symbols/005930/move-reasons/history?before=20261340",
+    ] {
+        let (status, err) = h.get(bad_path).await;
+        assert_eq!(status, 400, "{bad_path}: {err}");
+        assert_eq!(err["error"]["code"], "bad_request", "{bad_path}: {err}");
+    }
+}
+
+#[tokio::test]
+async fn history_answers_the_article_title_when_the_stored_phrase_is_a_fragment() {
+    let h = Harness::start(true, &[]).await;
+    h.write_history(
+        "005930",
+        &[stored_day(
+            "20261123",
+            vec![
+                stored_news("a1", "등 희토류株", "[특징주] 희토류株 강세", "featured_article"),
+                stored_news("a2", "상한가ㆍLS에코에너지", "LS에코에너지 상한가", "featured_article"),
+                stored_news("a3", "HBM 공급 계약", "[특징주] 삼성전자 5% 강세", "featured_article"),
+                stored_news("a4", "등 관련주", "[특징주★] 오전 특징 종목", "infostock_featured"),
+            ],
+        )],
+    );
+    let (status, body) = h.get("/api/symbols/005930/move-reasons/history").await;
+    assert_eq!(status, 200, "{body}");
+    let reasons: Vec<&str> = body["days"][0]["moves"][0]["reasons"].as_array().unwrap().iter().map(|item| item["detail"]["reason"].as_str().unwrap()).collect();
+    assert_eq!(reasons, ["[특징주] 희토류株 강세", "LS에코에너지 상한가", "HBM 공급 계약", "등 관련주"]);
+}

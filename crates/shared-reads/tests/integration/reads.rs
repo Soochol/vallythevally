@@ -1653,6 +1653,27 @@ async fn keyless_users_read_the_open_move_reasons_of_today_from_the_shared_folde
 }
 
 #[tokio::test]
+async fn keyless_users_read_the_move_reason_history_of_past_days_from_the_shared_folder() {
+    let h = Harness::start();
+    let folder = h.shared().join("move-reason-history");
+    std::fs::create_dir_all(&folder).unwrap();
+    let detail = json!({"detail_type": "theme", "source": "kiwoom", "theme_name": "조선", "peer_count": 5, "same_dir_count": 4, "avg_change_pct": -2.5, "peers": []});
+    let line = |date: &str| json!({"date": date, "moves": [{"direction": "down", "peak_change_pct": -4.5, "reasons": [{"first_at": 1_795_000_000, "held_secs": 120, "detail": detail}]}]});
+    std::fs::write(folder.join("005930.jsonl"), format!("{}\n{}\n", line("20260105"), line(DAY))).unwrap();
+
+    let (status, body) = h.get("/api/symbols/005930/move-reasons/history").await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(
+        body,
+        json!({"symbol": "005930", "days": [{"date": "2026-01-05", "moves": [{"direction": "down", "peakChangePct": -4.5, "reasons": [
+            {"since": 1_795_000_000, "heldSecs": 120, "detail": {"kind": "theme", "source": "kiwoom", "themeName": "조선", "memberCount": 5, "sameDirectionCount": 4, "averageChangePct": -2.5, "peers": []}},
+        ]}]}]})
+    );
+    let (status, index) = h.get("/api/symbols/IDX:001/move-reasons/history").await;
+    assert_eq!(status, 400, "{index}");
+}
+
+#[tokio::test]
 async fn keyless_users_read_the_last_after_hours_totals_of_a_closed_day_from_the_hoga_store() {
     let h = Harness::with(|dir| ReadsConfig { hoga_dir: Some(dir.join("hoga")), ..config(dir) }, None);
     write_symbols(h.shared());

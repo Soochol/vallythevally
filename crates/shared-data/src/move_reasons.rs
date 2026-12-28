@@ -1,3 +1,5 @@
+pub mod history;
+
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -218,6 +220,14 @@ pub enum MoveReasonEvent {
         cause: EndCause,
     },
     InfostockThemeAmbiguous {
+        at: i64,
+        code: String,
+    },
+    TradingPaused {
+        at: i64,
+        code: String,
+    },
+    TradingResumed {
         at: i64,
         code: String,
     },

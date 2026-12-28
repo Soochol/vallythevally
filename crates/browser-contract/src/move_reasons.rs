@@ -71,6 +71,40 @@ pub struct MoveReasons {
     pub items: Vec<MoveReasonItem>,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MoveReasonHistoryItem {
+    pub since: UnixSeconds,
+    pub held_secs: u32,
+    pub detail: MoveReasonDetail,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MoveReasonHistoryMove {
+    pub direction: MoveReasonDirection,
+    pub peak_change_pct: f64,
+    pub reasons: Vec<MoveReasonHistoryItem>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MoveReasonHistoryDay {
+    pub date: KstDate,
+    pub moves: Vec<MoveReasonHistoryMove>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MoveReasonHistory {
+    pub symbol: SymbolCode,
+    pub days: Vec<MoveReasonHistoryDay>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 #[ts(export)]

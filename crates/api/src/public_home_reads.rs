@@ -184,6 +184,7 @@ mod tests {
             (Method::GET, "/api/news", None),
             (Method::GET, "/api/kiwoom-themes", None),
             (Method::GET, "/api/move-reasons", None),
+            (Method::GET, "/api/symbols/005930/move-reasons/history", None),
             (Method::GET, "/api/move-reasons", Some("direction=up&limit=5")),
         ] {
             assert!(!is_public_home_read(&method, path, query), "{method} {path}?{query:?}");

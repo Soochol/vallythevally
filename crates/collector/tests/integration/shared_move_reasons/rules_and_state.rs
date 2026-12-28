@@ -204,7 +204,7 @@ fn ac4_enforces_exact_theme_boundaries_and_distinguishes_recommended_vs_kiwoom()
     let q = |code: &str, pct: f64| {
         (
             code.to_owned(),
-            CommonStockQuote { code: code.to_owned(), name: format!("종목{code}"), change_pct: pct, traded_million_won: 2_000 },
+            CommonStockQuote { code: code.to_owned(), name: format!("종목{code}"), change_pct: pct, traded_million_won: 2_000, traded_at: None },
         )
     };
 
@@ -264,7 +264,7 @@ fn ac4_enforces_exact_theme_boundaries_and_distinguishes_recommended_vs_kiwoom()
     for i in 0..100 {
         let code = format!("P{i:03}");
         let pct_69 = if i < 69 { 2.0 } else { -0.5 };
-        quotes_100.insert(code.clone(), CommonStockQuote { code: code.clone(), name: code.clone(), change_pct: pct_69, traded_million_won: 1_000 });
+        quotes_100.insert(code.clone(), CommonStockQuote { code: code.clone(), name: code.clone(), change_pct: pct_69, traded_million_won: 1_000, traded_at: None });
         members_69.push(code);
     }
     assert!(
@@ -293,7 +293,7 @@ fn ac4_enforces_exact_theme_boundaries_and_distinguishes_recommended_vs_kiwoom()
     for i in 0..10 {
         let code = format!("S{i:02}");
         let pct = if i < 7 { 2.0 } else { -0.5 };
-        quotes_10.insert(code.clone(), CommonStockQuote { code: code.clone(), name: code.clone(), change_pct: pct, traded_million_won: 1_000 });
+        quotes_10.insert(code.clone(), CommonStockQuote { code: code.clone(), name: code.clone(), change_pct: pct, traded_million_won: 1_000, traded_at: None });
         members_10.push(code);
     }
     assert!(

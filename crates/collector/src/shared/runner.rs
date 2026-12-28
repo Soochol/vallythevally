@@ -10,7 +10,7 @@ use serde_json::Value;
 use market_time::Clock;
 use tokio::time::{Instant, sleep_until};
 
-use super::job::{JobCall, Market, SharedJob, Slice};
+use super::job::{JobCall, JobError, Market, SharedJob, Slice};
 use super::wire::JobStat;
 use super::JobName;
 use crate::protocol::KeyName;
@@ -35,6 +35,13 @@ impl LoopStats {
         self.last_error.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
     }
 
+    fn note_failure(&self, outcome: Result<(), JobError>) {
+        if let Err(error) = outcome {
+            tracing::warn!(%error, "공용 자료 일의 창 앞뒤 작업이 실패했습니다");
+            *self.last_error.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(error.to_string());
+        }
+    }
+
     pub fn report(&self, job: JobName) -> JobStat {
         JobStat { job, runs: self.runs(), overruns: self.overruns(), last_error: self.last_error() }
     }
@@ -54,6 +61,10 @@ impl JobLoop {
         let window = self.job.window();
         let opens_at = KstTime::from_kst_civil(self.observation_date, window.start);
         let closes_at = KstTime::from_kst_civil(self.observation_date, window.end);
+        let call = || JobCall { observation_date: self.observation_date, slice: self.slice, peers: &self.peers, period: self.period, market: reborrow(&market), shared_dir, key, clock, options: &self.options };
+        if clock.now() < opens_at {
+            stats.note_failure(self.job.before_window(call()).await);
+        }
         clock.sleep_until(opens_at).await;
         let mut due = Instant::now();
         while clock.now() < closes_at {
@@ -61,8 +72,7 @@ impl JobLoop {
             if clock.now() >= closes_at {
                 break;
             }
-            let call = JobCall { observation_date: self.observation_date, slice: self.slice, peers: &self.peers, period: self.period, market: reborrow(&market), shared_dir, key, clock, options: &self.options };
-            let outcome = self.job.run(call).await;
+            let outcome = self.job.run(call()).await;
             stats.runs.fetch_add(1, Ordering::SeqCst);
             *stats.last_error.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = outcome.err().map(|error| error.to_string());
             due += self.period;
@@ -72,6 +82,7 @@ impl JobLoop {
                 due = finished;
             }
         }
+        stats.note_failure(self.job.after_window(call()).await);
     }
 }
 

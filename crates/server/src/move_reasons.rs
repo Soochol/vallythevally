@@ -1,3 +1,5 @@
+mod history;
+
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -29,6 +31,7 @@ pub fn routes_for<H: CollectedHost>() -> Router<Arc<H>> {
     Router::new()
         .route("/api/move-reasons", get(move_reasons_list::<H>))
         .route("/api/symbols/{code}/move-reason", get(move_reason::<H>))
+        .route("/api/symbols/{code}/move-reasons/history", get(history::move_reason_history::<H>))
 }
 
 #[derive(Debug, Clone)]
@@ -173,7 +176,10 @@ impl DayReasons {
                         active.quote = RecordedQuote { change_pct: *change_pct, at: *at };
                     }
                 }
-                MoveReasonEvent::MinuteTick { .. } | MoveReasonEvent::InfostockThemeAmbiguous { .. } => {}
+                MoveReasonEvent::MinuteTick { .. }
+                | MoveReasonEvent::InfostockThemeAmbiguous { .. }
+                | MoveReasonEvent::TradingPaused { .. }
+                | MoveReasonEvent::TradingResumed { .. } => {}
             }
         }
         DayReasons { stocks }
@@ -413,16 +419,20 @@ async fn move_reasons_list<H: CollectedHost>(
 
 async fn move_reason<H: CollectedHost>(State(st): State<Arc<H>>, AxumPath(code): AxumPath<String>) -> Result<Json<api::MoveReasons>, H::Failure> {
     st.answer(async {
-        let stock = match Symbol::parse(&code).map_err(|e| ApiFailure::bad_request(e.to_string()))? {
-            Symbol::Stock(stock) => stock,
-            Symbol::Index(_) => return Err(ApiFailure::bad_request("지수에는 등락 이유가 없습니다")),
-        };
+        let stock = requested_stock(&code)?;
         let today = st.clock().now().kst_date();
         let reasons = load_today_reasons(st.as_ref(), today).await?;
         Ok(reasons.view(stock))
     })
     .await
     .map(Json)
+}
+
+fn requested_stock(code: &str) -> Result<StockCode, ApiFailure> {
+    match Symbol::parse(code).map_err(|e| ApiFailure::bad_request(e.to_string()))? {
+        Symbol::Stock(stock) => Ok(stock),
+        Symbol::Index(_) => Err(ApiFailure::bad_request("지수에는 등락 이유가 없습니다")),
+    }
 }
 
 fn internal_error(context: &str, detail: String) -> ApiFailure {
