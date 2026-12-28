@@ -18,19 +18,6 @@ const view = (status: AccountStatus | null, linkStatus: KiwoomLinkStatus | null,
   accountMenuView({ status, link: linkStatus, publicMode: true, chosenNickname });
 
 describe("accountMenuView", () => {
-  it("점은 amber와 red일 때만 보인다", () => {
-    expect(view(signedIn, link("connected"))!.trigger.dot).toBeNull();
-    expect(view(signedIn, link("noKey"))!.trigger.dot).toBeNull();
-    expect(view(signedIn, null)!.trigger.dot).toBeNull();
-    expect(view(signedIn, link("connecting"))!.trigger.dot).toBe("amber");
-    expect(view(signedIn, link("failed", "authBlocked8050"))!.trigger.dot).toBe("red");
-  });
-
-  it("점이 있으면 접근성 이름에 상태 문장이 들어간다", () => {
-    expect(view(signedIn, link("failed", "authBlocked8050"))!.trigger.label).toContain("시세 연결 오류");
-    expect(view(signedIn, link("connected"))!.trigger.label).not.toContain("시세 연결");
-  });
-
   it("local_only는 로그아웃이 없다", () => {
     const local = view({ state: "local_only" }, link("connected"))!;
     expect(local.canLogout).toBe(false);

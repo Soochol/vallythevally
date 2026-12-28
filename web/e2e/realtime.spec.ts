@@ -19,9 +19,9 @@ test("일봉 현재 봉과 재연결 상태를 표시하고 연결 회복 뒤 �
   await expect(chart).toHaveAttribute("data-bar-count", String(count));
   await expect(chart).toHaveAttribute("data-last-close", "201500");
   scenario.live.status({ realtime: "reconnecting", since: AT_1000, backfilling: false });
-  await expect(page.getByRole("contentinfo")).toContainText("다시 연결하는 중");
+  await expect(shellAlert(page)).toHaveText("시세에 다시 연결하는 중");
   scenario.live.status({ realtime: "live", since: AT_1000, backfilling: false });
-  await expect(page.getByRole("contentinfo")).not.toContainText("다시 연결하는 중");
+  await expect(shellAlert(page)).toHaveCount(0);
   scenario.live.bar("005930", bar(NOV9, 202_000));
   await expect(chart).toHaveAttribute("data-last-close", "202000");
 });

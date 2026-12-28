@@ -176,7 +176,7 @@ test("토스 ip_blocked는 key가 아닌 ip 경고를 내고 키움이 살아 �
   expect(alertTexts()).toContain("key:키 확인 필요:");
 });
 
-test("정상 연결·재무 상태·중계 한도 칩은 상태 줄에 보이고 저장 진행·완료 글자와 직결 자리 칩은 없다", () => {
+test("재무 상태·중계 한도 칩은 상태 줄에 보이고 연결 상태·저장 진행·완료 글자와 직결 자리 칩은 없다", () => {
   const client = createTestQueryClient();
   client.setQueryData(financialsQuery({ symbol: "005930", period: "Y" }).queryKey, {
     symbol: "005930",
@@ -219,7 +219,7 @@ test("정상 연결·재무 상태·중계 한도 칩은 상태 줄에 보이고
 
   for (const [tone, text] of [["mint", "연결됨"], ["amber", "다시 연결 중"], ["gray", "연결 전"]] as const) {
     act(() => useConnectionViewStore.setState({ view: { tone, pulse: null, recovered: false, text, brief: text, action: null } }));
-    expect(footer().textContent).toContain(text);
+    expect(footer().textContent).not.toContain(text);
   }
 
   act(() =>

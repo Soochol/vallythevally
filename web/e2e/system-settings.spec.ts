@@ -11,7 +11,6 @@ import { accountMenuButton, openSystemSettings } from "./system-menu";
 
 const dialog = (page: Page) => page.getByRole("dialog", { name: "시스템 설정", exact: true });
 const menu = (page: Page, name: string) => dialog(page).getByRole("tab", { name: new RegExp(`^${name}`) });
-const connectionSentence = /실시간 연결됨|(?:장 마감|휴장): 체결 없음/;
 const noHorizontalScroll = (page: Page) => expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
 
 async function openDesktop(page: Page) {
@@ -31,13 +30,8 @@ test("위 막대 단추로 열면 키움 연결이 선택돼 있고 Esc로 닫�
   await expect(dialog(page)).toHaveCount(0);
 });
 
-test("상태 줄의 연결 문장, Alt+쉼표, 명령 찾기로도 열린다", async ({ page }) => {
+test("Alt+쉼표와 명령 찾기로도 열린다", async ({ page }) => {
   await openDesktop(page);
-  await page.locator("footer").last().getByRole("button", { name: connectionSentence }).click();
-  await expect(menu(page, "증권사 · 계좌")).toHaveAttribute("aria-selected", "true");
-  await page.keyboard.press("Escape");
-  await expect(dialog(page)).toHaveCount(0);
-
   await page.keyboard.press("Alt+Comma");
   await expect(dialog(page)).toBeVisible();
   await page.keyboard.press("Escape");

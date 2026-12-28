@@ -34,7 +34,6 @@ test("조회만 막히고 실시간이 살아 있으면 시세 멈춤이라 하�
   const panel = await openShellAlert(page);
   await expect(panel).toContainText("일부 조회가 잠시 늦습니다(10:00부터). 실시간 시세는 계속 들어옵니다.");
   await expect(panel).not.toContainText(/멈췄습니다|쉽니다|키움|점검/);
-  await expect(page.getByRole("contentinfo")).toContainText("실시간 연결됨");
   scenario.live.status({ realtime: "reconnecting", since: NOW_SECONDS, backfilling: false });
   await expect(panel).toContainText("실시간 시세가 잠시 멈췄습니다(10:00부터)");
   await expect(panel).toContainText("실시간 호가·주문은 잠시 쉽니다");

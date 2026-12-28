@@ -9,6 +9,7 @@ import { readyStatus } from "./fixtures/screener";
 import { chartPeriods, DEFAULT_LAYOUT_ID, expect, pollSaved, test, type Scenario, saveLayout } from "./harness";
 import { openDataStorageSettings, openScreener, panel as screenerPanel, results, rows as resultRows, storageSection, rerun } from "./screener-page";
 import { test as screenerTest } from "./screener-harness";
+import { accountMenuButton, accountPopover } from "./system-menu";
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
 const EXCLUDES = { etfEtn: true, preferred: false };
@@ -35,7 +36,6 @@ const field = (page: Page, label: string) => page.getByRole("combobox", { name: 
 const openConditions = async (page: Page) => {
   if (!(await page.getByRole("dialog", { name: "순위 조건" }).isVisible())) await page.getByRole("button", { name: "조건", exact: true }).click();
 };
-const statusBar = (page: Page) => page.locator("footer.status-bar");
 const main = (page: Page) => page.getByRole("main", { name: "시장", exact: true });
 
 const BROKER_NAMES = /키움|한투|한국투자|점검/;
@@ -141,20 +141,23 @@ test("이미 고른 값을 한투가 받지 않으면 첫 받는 값으로 바�
   await pollSaved(() => savedRanking(scenario)).toEqual({ ...MOST_VIEWED_MINUTE, span: "today" });
 });
 
-test("시세 공급원이 무엇이든 위 막대 연결 표시에 증권사 이름이 없다", async ({ page, scenario }) => {
+test("시세 공급원이 무엇이든 프로필 팝오버의 연결 표시에 증권사 이름이 없다", async ({ page, scenario }) => {
   scenario.live.marketSource = KIS_MARKET_SOURCE;
   await page.goto("/chart");
-  await expect(statusBar(page).getByRole("status")).toHaveText("실시간 연결됨");
+  await accountMenuButton(page).click();
+  const quoteState = accountPopover(page).getByTestId("me-quote-state");
+  await expect(quoteState).toHaveText("시세 연결됨");
   scenario.live.source(KIWOOM_MARKET_SOURCE);
-  await expect(statusBar(page).getByRole("status")).toHaveText("실시간 연결됨");
+  await expect(quoteState).toHaveText("시세 연결됨");
 });
 
-test("한투 시세 공급원이 연결 안 함이면 위 막대와 차트 안내가 한투를 말하고 키움 키 안내가 아니다", async ({ page, scenario }) => {
+test("한투 시세 공급원이 연결 안 함이면 프로필 팝오버와 차트 안내가 한투를 말하고 키움 키 안내가 아니다", async ({ page, scenario }) => {
   scenario.live.marketSource = { ...KIS_MARKET_SOURCE, state: "disconnected" };
   scenario.live.status({ realtime: "notConnected", since: Math.floor(scenario.now / 1000), backfilling: false });
   await page.goto("/chart");
-  await expect(statusBar(page).getByRole("button", { name: /시세에 연결하지 않았습니다/ })).toBeVisible();
   await expect(page.getByRole("region", { name: "시세 연결 안내" }).getByRole("heading", { name: "시세에 연결하지 않았습니다" })).toBeVisible();
+  await accountMenuButton(page).click();
+  await expect(accountPopover(page).getByRole("region", { name: "시세 연결" })).toContainText("시세에 연결하지 않았습니다");
 });
 
 test("공급원 기능에 분봉이 없으면 분봉 주기 메뉴가 흐리고 안내가 보이며 고를 수 없다", async ({ page, scenario }) => {

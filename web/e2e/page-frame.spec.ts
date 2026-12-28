@@ -171,9 +171,9 @@ test("홈 미연결·히트맵 빈 화면에서도 시계·종목 찾기가 가�
   await expectChromeAligned(page);
 });
 
-async function expectHomeTopbarButtons(toolbar: ReturnType<typeof bar>, withAlert: boolean): Promise<void> {
+async function expectHomeTopbarButtons(toolbar: ReturnType<typeof bar>): Promise<void> {
   const names = await toolbar.locator("button").evaluateAll((elements) => elements.map((button) => button.getAttribute("data-testid") ?? button.getAttribute("aria-label") ?? button.textContent));
-  expect(names).toEqual(["시장", "매매", expect.stringMatching(/^커뮤니티/), "종목 찾기", ...(withAlert ? ["shell-alert"] : []), "account-menu-button"]);
+  expect(names).toEqual(["시장", "매매", expect.stringMatching(/^커뮤니티/), "종목 찾기", "account-menu-button"]);
 }
 
 test("시장 위 막대에만 상단 메뉴가 있고 시장 본문은 보이는 제목을 두지 않는다", async ({ page, scenario }) => {
@@ -194,10 +194,10 @@ test("시장 위 막대에만 상단 메뉴가 있고 시장 본문은 보이는
   await expect(rail(page)).toBeVisible();
   await expect(homeBar.getByRole("button", { name: "종목 찾기" })).toBeVisible();
   await expect(homeBar.getByTestId("topbar-clock")).toBeVisible();
-  await expect(homeBar.locator('[role="status"].shell-alert-slot')).toHaveCount(1);
+  await expect(homeBar.locator(".shell-alert-slot")).toHaveCount(1);
   await expect(homeBar.getByTestId("shell-alert")).toHaveCount(0);
   await expect(homeBar.getByTestId("account-menu-button")).toBeVisible();
-  await expectHomeTopbarButtons(homeBar, false);
+  await expectHomeTopbarButtons(homeBar);
 
   const homeMain = page.getByRole("main", { name: "시장", exact: true });
   await expect(homeMain.locator(".page-frame-bar")).toHaveCount(0);
@@ -241,10 +241,10 @@ test("시장 위 막대에만 상단 메뉴가 있고 시장 본문은 보이는
   await expect(rail(page)).toBeVisible();
   await expect(marketBar.getByRole("button", { name: "종목 찾기" })).toBeVisible();
   await expect(marketBar.getByTestId("topbar-clock")).toBeVisible();
-  await expect(marketBar.locator('[role="status"].shell-alert-slot')).toHaveCount(1);
+  await expect(marketBar.locator(".shell-alert-slot")).toHaveCount(1);
   await expect(marketBar.getByTestId("shell-alert")).toHaveCount(0);
   await expect(marketBar.getByTestId("account-menu-button")).toBeVisible();
-  await expectHomeTopbarButtons(marketBar, false);
+  await expectHomeTopbarButtons(marketBar);
 
   const evidenceDir = path.resolve("../target/e2e-evidence");
   await mkdir(evidenceDir, { recursive: true });
@@ -256,10 +256,10 @@ test("시장 위 막대에만 상단 메뉴가 있고 시장 본문은 보이는
     problem: "pathStopped",
     message: "실시간 멈춤",
   });
-  await expect(marketBar.getByTestId("shell-alert")).toBeVisible();
+  await expect(marketBar.locator(".acct-problem")).toHaveText("실시간 멈춤");
   await expect(marketBar.getByTestId("shell-alert")).toHaveAttribute("data-alert", "connection");
 
-  await expectHomeTopbarButtons(marketBar, true);
+  await expectHomeTopbarButtons(marketBar);
 });
 
 test("페이지에는 보낼 연동 그룹 단추가 없고 종목 찾기로 고르면 마지막 선택 연동 그룹 차트가 그 종목을 연다", async ({ page, scenario }) => {
