@@ -5,9 +5,7 @@ interface Props {
   readonly label: string;
   readonly value: Density;
   readonly valueText: string;
-  readonly marked: Density;
-  readonly onPeek: (density: Density) => void;
-  readonly onPeekEnd: () => void;
+  readonly marked?: Density;
   readonly onChange: (density: Density) => void;
 }
 
@@ -19,7 +17,7 @@ function stepUnderPointer(event: PointerEvent<HTMLInputElement>): number {
   return MIN_DENSITY_STEP + Math.min(STEP_COUNT - 1, Math.max(0, at));
 }
 
-export function DensityBars({ label, value, valueText, marked, onPeek, onPeekEnd, onChange }: Props) {
+export function DensityBars({ label, value, valueText, marked, onChange }: Props) {
   const [pointed, setPointed] = useState<number | null>(null);
   const step = densityStep(value);
   return (
@@ -36,14 +34,9 @@ export function DensityBars({ label, value, valueText, marked, onPeek, onPeekEnd
           aria-valuetext={valueText}
           onPointerMove={(event) => {
             if (event.pointerType === "touch") return;
-            const next = stepUnderPointer(event);
-            setPointed(next);
-            onPeek(densityFromStep(next));
+            setPointed(stepUnderPointer(event));
           }}
-          onPointerLeave={() => {
-            setPointed(null);
-            onPeekEnd();
-          }}
+          onPointerLeave={() => setPointed(null)}
           onChange={(event) => onChange(densityFromStep(Number(event.target.value)))}
         />
         <div className="sys-den-bars" data-testid="density-ticks" aria-hidden="true">

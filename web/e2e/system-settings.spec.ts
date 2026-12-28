@@ -170,7 +170,7 @@ test("메뉴와 내용은 나란한 두 물방울이고 그 사이를 눌러도 
   await expect(dialog(page)).toHaveCount(0);
 });
 
-test("목록 밀도 막대를 가리키면 뒤 화면이 먼저 바뀌고 벗어나면 돌아오며 누르면 정해진다", async ({ page }) => {
+test("목록 밀도 막대는 가리키기만 하면 바뀌지 않고 누르면 바뀐다", async ({ page }) => {
   await openDesktop(page);
   await openSystemSettings(page);
   await menu(page, "화면").click();
@@ -179,9 +179,8 @@ test("목록 밀도 막대를 가리키면 뒤 화면이 먼저 바뀌고 벗어
   const bars = (await slider.boundingBox())!;
   const overStep = (step: number) => page.mouse.move(bars.x + (bars.width * (step - 0.5)) / 6, bars.y + bars.height / 2);
   await overStep(6);
-  await expect(root).toHaveAttribute("data-density", "spacious");
+  await expect(dialog(page).getByTestId("density-ticks").locator("> *").nth(5)).toHaveAttribute("data-pointed", "");
   await expect(slider).toHaveValue("4");
-  await page.mouse.move(bars.x + bars.width / 2, bars.y + bars.height + 200);
   await expect(root).toHaveAttribute("data-density", "compact");
   for (const step of [2, 6, 1]) {
     await overStep(step);
