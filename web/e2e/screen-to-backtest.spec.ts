@@ -180,6 +180,18 @@ test("저장한 조건식이 없으면 새 전략 창에 그렇다고 알린다"
   await expect(picker(page)).toContainText("저장한 조건식이 없습니다. 조건검색에서 조건식을 저장하면 여기서 고릅니다.");
 });
 
+test("조건식 목록을 읽지 못하면 새 전략 창에서 알리고 다시 읽으면 고를 수 있다", async ({ page, scenario }) => {
+  serve(scenario);
+  let readable = false;
+  scenario.on((url, request) => url.pathname === "/api/screens" && request.method() === "GET", () => (readable ? { body: scenario.documents.screens() } : { status: 500, body: { error: { code: "internal", message: "읽기 실패" } } }));
+  await page.goto("/backtest");
+  await page.getByRole("button", { name: "새 전략", exact: true }).click();
+  await expect(picker(page)).toContainText("조건식 목록을 읽지 못했습니다");
+  readable = true;
+  await picker(page).getByRole("button", { name: "다시 읽기" }).click();
+  await expect(picker(page).getByRole("button", { name: `${HIGH.name} 조건식으로 시작` })).toBeVisible();
+});
+
 test("저장하지 않은 변경이 있으면 백테스트로 열기를 끄고 저장하면 다시 켠다", async ({ page, scenario }) => {
   const { asked } = serve(scenario);
   await openScreen(page);
