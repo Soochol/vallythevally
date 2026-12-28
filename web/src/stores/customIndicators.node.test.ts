@@ -4,6 +4,7 @@ import * as api from "../api/customIndicators";
 import type { CustomIndicator } from "../api/generated/CustomIndicator";
 import type { CustomIndicatorInput } from "../api/generated/CustomIndicatorInput";
 import { ApiRequestError } from "../api/http";
+import { loadItems } from "../features/custom-indicator/loadItems";
 import initScript from "../wasm/script/script.js";
 import { discardDocument, flushDocuments, readLocalCustomIndicators, refreshLibrary, resetCustomIndicators } from "./customIndicatorLibrary";
 import { ensureCustomIndicators, followCustomIndicators, LOCAL_CUSTOM_INDICATORS_KEY, removeEntry, saveEntry, useCustomIndicators } from "./customIndicators";
@@ -45,6 +46,14 @@ test("로그인 전에는 이 브라우저에 저장하고, 다시 열면 코드
   await ensureCustomIndicators();
   expect(useCustomIndicators.getState().status).toBe("ready");
   expect(useCustomIndicators.getState().entries[0]?.definition?.plots.map((plot) => plot.label)).toEqual(["값"]);
+});
+
+test("로그인 전에 저장한 지표는 불러오기 목록에 저장한 날로 보인다", async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.parse("2026-12-28T23:30:00+09:00") });
+  await saveEntry(draft("a", "첫째"));
+  const { mine } = loadItems(useCustomIndicators.getState().entries, { period: "D", indicators: [] }, "");
+  expect(mine.map((item) => item.when)).toEqual(["12월 28일"]);
+  vi.useRealTimers();
 });
 
 test("계정으로 못 옮긴 지표를 지우면 다음에 열 때 되살아나지 않는다", async () => {

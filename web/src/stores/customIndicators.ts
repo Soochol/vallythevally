@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import type { CustomIndicatorInput } from "../api/generated/CustomIndicatorInput";
 import type { CustomIndicatorLook } from "../api/generated/CustomIndicatorLook";
+import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import { setCustomNameSource, type CustomDefinition } from "../lib/customDefinition";
 import { usePersistStore, type BootPhase } from "./persist";
 
@@ -15,10 +16,13 @@ export interface LibraryEntry {
   revision: number;
   description?: string;
   originSource?: string;
-  updatedAt?: number;
+  updatedAt?: UnixSeconds;
   unsaved?: "saving" | "failed";
   definition: CustomDefinition | null;
 }
+
+export const changedAtSeconds = (entry: Pick<LibraryEntry, "updatedAt" | "revision" | "unsaved">): UnixSeconds =>
+  entry.unsaved || entry.updatedAt === undefined ? Math.floor(entry.revision / 1000) : entry.updatedAt;
 
 export type LibraryState = { status: "loading" | "ready" | "error"; entries: readonly LibraryEntry[] };
 

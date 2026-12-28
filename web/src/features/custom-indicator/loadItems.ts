@@ -1,8 +1,9 @@
 import type { Period } from "../../api/generated/Period";
+import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { KINDS } from "../../chart/indicators/kinds";
 import type { IndicatorConfig } from "../../chart/settings";
 import { kstIsoDate } from "../../lib/kst";
-import type { LibraryEntry } from "../../stores/customIndicators";
+import { changedAtSeconds, type LibraryEntry } from "../../stores/customIndicators";
 import { categoryOf, FINDER_CATEGORIES, type FinderCategory } from "../indicator-command/finderModel";
 import { customConfigsOf } from "../indicator-dialog/customConfig";
 import { highlight, normalizeQuery } from "../search/highlight";
@@ -39,7 +40,7 @@ export interface LoadChart {
   readonly indicators: readonly IndicatorConfig[];
 }
 
-const dayLabel = (at: number): string => {
+const dayLabel = (at: UnixSeconds): string => {
   const [, month, day] = kstIsoDate(at).split("-");
   return `${Number(month)}월 ${Number(day)}일`;
 };
@@ -49,12 +50,10 @@ const matching = (query: string) => (item: LoadItem) => {
   return wanted === "" || [item.name, item.description].some((text) => highlight(text, wanted).some((segment) => segment.match));
 };
 
-const changedAt = (entry: LibraryEntry) => entry.updatedAt ?? entry.revision;
-
 function mineItems(entries: readonly LibraryEntry[], chart: LoadChart | null): MineItem[] {
-  return [...entries].sort((a, b) => changedAt(b) - changedAt(a)).map((entry) => {
+  return [...entries].sort((a, b) => changedAtSeconds(b) - changedAtSeconds(a)).map((entry) => {
     const line = customConfigsOf({ indicators: [...(chart?.indicators ?? [])] }, entry.id)[0];
-    return { type: "mine", key: `mine:${entry.id}`, id: entry.id, name: entry.name, description: entry.description ?? "", when: dayLabel(changedAt(entry)), configId: line?.id ?? null, onChart: line !== undefined };
+    return { type: "mine", key: `mine:${entry.id}`, id: entry.id, name: entry.name, description: entry.description ?? "", when: dayLabel(changedAtSeconds(entry)), configId: line?.id ?? null, onChart: line !== undefined };
   });
 }
 
