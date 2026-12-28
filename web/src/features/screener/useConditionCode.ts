@@ -39,7 +39,7 @@ export function useConditionCode(window: WindowId | null, screen: string): LineC
     open: (indicatorId, line, reveal) => openLinked(indicatorId, indicatorId, line, reveal),
     openBlank: () => openIndicatorCode({ indicatorId: null, window }),
     openBase: (line, number, condition, name) => {
-      if (link?.base && link.line === line) return;
+      if (link?.base && link.base.phase !== "made" && link.line === line) return;
       const indicatorId = crypto.randomUUID();
       openIndicatorCode({ indicatorId: null, window, base: { condition, name }, link: { window, screen, indicatorId, line, created: false, base: { condition, number, phase: "untouched" } } });
     },
