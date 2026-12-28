@@ -41,6 +41,7 @@ import "./whale.css";
 const NOOP_SUBSCRIBE = () => () => {};
 const subscribeWhaleBook = (onStoreChange: () => void) => whaleBook.subscribe(onStoreChange);
 const RANK_BAR_MIN_WIDTH_PX = 440;
+const TRADE_NET_MIN_WIDTH_PX = 420;
 const NO_RANKS: readonly WhaleRankRow[] = [];
 const NO_SYMBOLS: readonly SymbolCode[] = [];
 const KEY_SHORTCUTS = "ArrowUp ArrowDown Home End";
@@ -150,6 +151,7 @@ const TradeRow = memo(function TradeRow({
   side,
   amountWon,
   netWon,
+  showNet,
   compactTime,
   ...row
 }: RowProps & {
@@ -157,14 +159,16 @@ const TradeRow = memo(function TradeRow({
   side: WhaleSide;
   amountWon: number;
   netWon: number | null;
+  showNet: boolean;
   compactTime: boolean;
 }) {
   return (
     <SymbolRow {...row}>
       <td className="wh-sub">{formatWhaleTime(at, compactTime)}</td>
       <td className="wh-name">{row.name ?? "—"}</td>
+      <DayRateCell symbol={row.symbol} />
       <td className={`wh-num ${side === "buy" ? "wh-up" : "wh-down"}`}>{formatWonShort(side === "buy" ? amountWon : -amountWon, true)}</td>
-      <td className={`wh-num wh-net ${signTone(netWon ?? 0)}`} data-testid="whale-net">{netWon === null ? "—" : formatWonShort(netWon, true)}</td>
+      {showNet && <td className={`wh-num wh-net ${signTone(netWon ?? 0)}`} data-testid="whale-net">{netWon === null ? "—" : formatWonShort(netWon, true)}</td>}
     </SymbolRow>
   );
 });
@@ -242,9 +246,10 @@ export function WhaleWindow({ id }: { id: WindowId }) {
   const visibleRanks = ranks.slice(start, end);
   const visibleTrades = trades.slice(start, end);
   const live = useLiveGate();
-  useWhaleQuoteLease(live && tab !== "trades" ? visibleRanks.map((row) => row.symbol) : NO_SYMBOLS);
+  useWhaleQuoteLease(live ? rows.slice(start, end).map((row) => row.symbol) : NO_SYMBOLS);
   const showBar = windowed.width >= RANK_BAR_MIN_WIDTH_PX;
   const compactTime = windowed.width < WINDOW_WIDTH_STEPS.W2;
+  const showTradeNet = windowed.width >= TRADE_NET_MIN_WIDTH_PX;
 
   const { scroller, onScroll, rowHeight } = windowed;
   const empty = rowCount === 0;
@@ -334,7 +339,7 @@ export function WhaleWindow({ id }: { id: WindowId }) {
     return summary === undefined ? null : (whaleRankRow(summary, minWon)?.netWon ?? null);
   };
 
-  const columnCount = tab === "trades" ? 4 : showBar ? 6 : 5;
+  const columnCount = tab === "trades" ? (showTradeNet ? 5 : 4) : showBar ? 6 : 5;
   const spacer = (height: number) => height > 0 && (
     <tr className="wh-spacer-row" aria-hidden="true">
       <td colSpan={columnCount} style={{ height }} />
@@ -410,15 +415,17 @@ export function WhaleWindow({ id }: { id: WindowId }) {
                   <colgroup>
                     <col className={compactTime ? "wh-col-time-short" : "wh-col-time"} />
                     <col />
+                    <col className="wh-col-rate" />
                     <col className="wh-col-amount" />
-                    <col className="wh-col-trade-net" />
+                    {showTradeNet && <col className="wh-col-trade-net" />}
                   </colgroup>
                   <TableHead>
                     <tr>
                       <th scope="col">시각</th>
                       <th scope="col">종목</th>
+                      <th scope="col" className="wh-num">당일 등락률</th>
                       <th scope="col" className="wh-num">체결금액</th>
-                      <th scope="col" className="wh-num">당일 순매수</th>
+                      {showTradeNet && <th scope="col" className="wh-num">당일 순매수</th>}
                     </tr>
                   </TableHead>
                   <tbody>
@@ -431,6 +438,7 @@ export function WhaleWindow({ id }: { id: WindowId }) {
                         side={ev.side}
                         amountWon={ev.amountWon}
                         netWon={netWonOf(ev.symbol)}
+                        showNet={showTradeNet}
                         compactTime={compactTime}
                       />
                     ))}

@@ -109,6 +109,19 @@ test("순위 탭의 열은 종목·당일 등락률·순매수·체결 건수이
   await expect(win.locator('tr[data-symbol="035420"]').getByTestId("whale-rate")).toHaveText(/%$/);
 });
 
+test("체결 탭은 종목 옆에 당일 등락률을 보이고 같은 종목의 줄이 실시간 시세를 함께 따른다", async ({ page, scenario }) => {
+  await openWhales(page, scenario);
+  emitDay(scenario);
+  const win = whaleWindows(page);
+  await tab(win, "체결").click();
+  await expect(win.getByRole("columnheader")).toHaveText(["시각", "종목", "당일 등락률", "체결금액", "당일 순매수"]);
+  const rates = win.locator('tr[data-symbol="035420"]').getByTestId("whale-rate");
+  await expect(rates).toHaveText([/%$/, /%$/]);
+  scenario.live.emit({ type: "quotes", venue: "combined", quotes: [{ symbol: "035420", price: 96_790, change: -3_210, changeRate: -3.21, volume: 1_000, t: Math.floor(scenario.now / 1000), source: "realtime", venue: "combined" }] });
+  await expect(rates).toHaveText(["−3.21%", "−3.21%"]);
+  await expect(rates.first()).toHaveClass(/wh-down/);
+});
+
 test("선택한 줄은 창 가장자리에서 4px 들어간 둥근 면 하나이고 칸 사이에 틈이 없으며 글자는 12px에 있다", async ({ page, scenario }) => {
   await openWhales(page, scenario);
   emitDay(scenario);
@@ -246,7 +259,7 @@ test("툴팁·검색·모아보기·직접 입력·일시정지·비우기·감�
   }
 });
 
-test("폭 340px와 480px에서 모든 열이 보이고 넘치지 않으며 크기 막대는 340px에서 숨는다", async ({ page, scenario }) => {
+test("폭 340px부터 480px까지 넘치지 않으며 좁으면 순위의 크기 막대와 체결의 당일 순매수를 숨긴다", async ({ page, scenario }) => {
   await openWhales(page, scenario);
   emitDay(scenario, { ...DAY, "000660": [...DAY["000660"]!, ...Array.from({ length: 999 }, (_, index) => at(41, index % 2 === 0 ? 260_000_000 : -60_000_000))] });
   const win = whaleWindows(page);
@@ -259,6 +272,7 @@ test("폭 340px와 480px에서 모든 열이 보이고 넘치지 않으며 크�
     for (const name of ["순매수", "순매도", "체결"]) {
       await tab(win, name).click();
       await expect(rows(win).first()).toBeVisible();
+      if (name === "체결") await expect(win.getByRole("columnheader", { name: "당일 순매수" })).toHaveCount(width >= 420 ? 1 : 0);
       const clipped = await win.evaluate((element) =>
         [element, ...element.querySelectorAll(".win-toolbar, .wh-body, th, td")].filter((node) => node.scrollWidth > node.clientWidth).map((node) => node.className || node.textContent));
       expect(clipped, `${width}px ${name}`).toEqual([]);

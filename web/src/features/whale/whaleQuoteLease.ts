@@ -11,7 +11,7 @@ const slots = new DebouncedSlotLease<string>(
 
 export function useWhaleQuoteLease(symbols: readonly SymbolCode[]): void {
   const token = useRef(Symbol("whale-quotes")).current;
-  const key = [...symbols].sort().join(",");
+  const key = [...new Set(symbols)].sort().join(",");
   useEffect(() => slots.register(token, key), [token, key]);
   useEffect(() => () => slots.unregister(token), [token]);
 }
