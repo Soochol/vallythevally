@@ -4,6 +4,7 @@ import type { Page } from "@playwright/test";
 import type { OrderBook } from "../src/api/generated/OrderBook";
 import type { TradePrint } from "../src/api/generated/TradePrint";
 import { cell, chartOf, expect, pollSaved, type Scenario, test } from "./harness";
+import { historyDay, serveMoveReasonHistory, tradingDates } from "./move-reason-data";
 import { FUNDAMENTAL_FIGURES } from "./order-window";
 import { expectNoHorizontalScroll, expectTouchTargets, PHONE, openPhoneChartMore } from "./phone";
 
@@ -287,3 +288,60 @@ test("종목 이름 옆 왜 올랐지 뱃지를 누르면 이유가 열리고 �
   await badge.click();
   await expect(page.getByRole("dialog", { name: "오른 이유" })).toContainText("HBM 공급 계약");
 });
+
+async function openReasonCard(page: Page, scenario: Scenario, section: "chart" | "book", count: number): Promise<string[]> {
+  const since = Date.parse("2026-11-09T09:41:00+09:00") / 1000;
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/move-reason`, {
+    body: { symbol: CODE, direction: "up", items: [{ since, detail: { kind: "news", reason: "HBM 공급 계약", press: "이데일리", articleTime: "09:40:00", title: "HBM 공급 계약" } }] },
+  });
+  const dates = tradingDates(scenario, CODE, count);
+  serveMoveReasonHistory(scenario, dates.map((date) => historyDay(date, "down")));
+  await page.goto(`/?screen=stock&code=${CODE}&section=${section}&list=${CODE},000660`);
+  await page.getByTestId("phone-stock-header").getByTestId("move-reason-badge").click();
+  const card = page.getByTestId("move-reason-card");
+  await expect(card.getByTestId("move-reason-day")).toHaveCount(count);
+  await expect.poll(() => card.evaluate((element) => element.getAnimations({ subtree: true }).length)).toBe(0);
+  return dates;
+}
+
+test("휴대폰 카드의 지난 이유는 44px 이상인 줄을 목록 안에서만 스크롤하고 종목을 넘기지 않는다", async ({ page, scenario }) => {
+  await openReasonCard(page, scenario, "chart", 12);
+  const list = page.getByTestId("move-reason-history");
+  const rowHeight = await page.getByTestId("move-reason-day").first().evaluate((element: HTMLElement) => element.offsetHeight);
+  expect(rowHeight).toBeGreaterThanOrEqual(44);
+  expect(await list.evaluate((element: HTMLElement) => element.offsetHeight)).toBe(rowHeight * 5);
+
+  await list.hover();
+  await page.mouse.wheel(0, rowHeight * 3);
+  await expect.poll(() => list.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+  const box = await list.boundingBox();
+  if (!box) throw new Error("목록이 없습니다");
+  await page.mouse.move(box.x + box.width - 20, box.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 20, box.y + 24, { steps: 8 });
+  await page.mouse.up();
+
+  await expect(page).toHaveURL(new RegExp(`code=${CODE}`));
+  await expect(page.getByTestId("move-reason-card")).toBeVisible();
+  await expectNoHorizontalScroll(page);
+  await shot(page, "phone-move-reason-history.png");
+});
+
+for (const section of ["chart", "book"] as const) {
+  test(`휴대폰에서 지난 날짜를 누르면 차트 구역에서 그날을 본다: ${section}`, async ({ page, scenario }) => {
+    const dates = await openReasonCard(page, scenario, section, 8);
+    const target = dates[3]!;
+
+    await page.getByTestId("move-reason-day").nth(3).click();
+
+    await expect(page.locator("[data-phone-screen=stock]")).toHaveAttribute("data-section", "chart");
+    await expect(page.locator("[data-jump-chip]")).toHaveAttribute("aria-label", new RegExp(target));
+    await expect(page.getByTestId("move-reason-card")).toContainText(`${target} 이유`);
+    await expect(page.getByTestId("move-reason-day").nth(3)).toHaveAttribute("aria-current", "date");
+
+    await page.getByRole("button", { name: "실시간으로 복귀" }).click();
+
+    await expect(page.locator("[data-jump-chip]")).toHaveCount(0);
+    await expect(page.getByTestId("move-reason-card")).toContainText("HBM 공급 계약");
+  });
+}
