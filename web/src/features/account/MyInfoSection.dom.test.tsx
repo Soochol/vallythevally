@@ -101,7 +101,7 @@ test("저장하면 서버에 보내고 커뮤니티 조회를 새로 하며 바�
   expect(useSessionProfileStore.getState().nickname).toBe("홍길동");
   expect(client.getQueryState(["community", "chat"])?.isInvalidated).toBe(true);
   expect(region().textContent).toContain("schu");
-  expect(document.activeElement).toBe(changeButton);
+  await waitFor(() => expect(document.activeElement).toBe(changeButton));
 });
 
 test("빈 값은 저장하지 않고 알려 준다", () => {

@@ -55,6 +55,7 @@ test("목록 popover가 단추에 붙어 사다리를 밀지 않고 Esc·바깥 
   await expect(panel).toHaveAttribute("role", "dialog");
   await expect(page.getByTestId("account-holding")).toContainText("삼성전자");
   expect(await topOf(FIRST_LADDER_ROW(page))).toBe(before);
+  await panel.evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished)));
   const box = (await panel.boundingBox())!;
   const windowBox = (await win(page).boundingBox())!;
   expect(box.width).toBeLessThanOrEqual(400);
