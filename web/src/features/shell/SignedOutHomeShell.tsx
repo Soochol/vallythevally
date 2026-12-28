@@ -5,11 +5,12 @@ import { aimLoginAt, recallLoginAim } from "../../stores/loginReturn";
 import { LoginPanel, useLoginPanel } from "../landing/LoginPanel";
 import { LoginPromptProvider } from "../landing/loginPrompt";
 import { BrandLink } from "../page-rail/BrandLink";
+import { PageRail } from "../page-rail/PageRail";
+import { SiteNav } from "../page-rail/SiteNav";
 import { TopbarSlot } from "../page-rail/TopbarSlot";
 import { PageStage } from "../page-rail/PageStage";
 import { MockBadge } from "../topbar/MockBadge";
 import { TopbarClock } from "../topbar/TopbarClock";
-import { SignedOutSiteNav } from "./SignedOutSiteNav";
 
 interface OpenedLogin {
   readonly by: HTMLElement;
@@ -37,10 +38,10 @@ export function SignedOutHomeShell() {
   }, [openedPath]);
   const mailPending = panel.mail.pending !== null;
   const toggleLogin = useCallback(
-    (by: HTMLElement, path: string | null) => setOpened((current) => (current?.by === by ? null : { by, path: path ?? (mailPending ? recallLoginAim() : null) })),
+    (by: HTMLElement) => setOpened((current) => (current?.by === by ? null : { by, path: mailPending ? recallLoginAim() : null })),
     [mailPending],
   );
-  const prompt = useMemo(() => ({ openedBy, toggle: (trigger: HTMLElement) => toggleLogin(trigger, null) }), [openedBy, toggleLogin]);
+  const prompt = useMemo(() => ({ openedBy, toggle: toggleLogin }), [openedBy, toggleLogin]);
 
   return (
     <div data-page-bg="" data-cardless="" className="app-shell relative flex h-dvh min-h-0 min-w-0 flex-col overflow-hidden bg-bg">
@@ -56,7 +57,7 @@ export function SignedOutHomeShell() {
             <BrandLink />
             <MockBadge />
           </div>
-          {desktop && <SignedOutSiteNav openedPath={openedBy === loginRef.current ? null : openedPath} onNeedLogin={toggleLogin} />}
+          {desktop && <SiteNav />}
         </div>
         <div className="page-topbar-end">
           <TopbarSlot />
@@ -72,10 +73,13 @@ export function SignedOutHomeShell() {
           </button>
         </div>
       </header>
-      <div className="signed-out-stage relative flex min-h-0 min-w-0 flex-1">
-        <LoginPromptProvider value={prompt}>
-          <PageStage page="home" />
-        </LoginPromptProvider>
+      <div className="flex min-h-0 min-w-0 flex-1">
+        <div className="signed-out-stage relative flex min-h-0 min-w-0 flex-1">
+          <LoginPromptProvider value={prompt}>
+            <PageStage page="home" />
+          </LoginPromptProvider>
+        </div>
+        {desktop && <PageRail page="home" />}
       </div>
       {openedBy !== null && (
         <LoginPanel

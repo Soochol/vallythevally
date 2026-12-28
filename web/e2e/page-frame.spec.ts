@@ -36,8 +36,8 @@ const rail = (page: Page) => page.getByRole("navigation", { name: "옆 막대" }
 async function expectHomeChromeAligned(page: Page): Promise<void> {
   const toolbar = bar(page);
   await expect(toolbar).toBeVisible();
-  await expect(rail(page)).toHaveCount(0);
-  await expect(topNav(page).getByRole("link", { name: "시장", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(rail(page)).toBeVisible();
+  await expect(rail(page).getByRole("link", { name: "시장", exact: true })).toHaveAttribute("aria-current", "page");
   await expect(toolbar.getByRole("button", { name: "종목 찾기" })).toBeVisible();
   expect(await toolbar.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
   const barBox = (await toolbar.boundingBox())!;
@@ -130,7 +130,7 @@ for (const viewport of CHROME_VIEWPORTS) {
       await page.setViewportSize(viewport);
       for (const [index, [label, path]] of slice.pages.entries()) {
         if (index === 0) await page.goto(path);
-        else await (slice.pages[index - 1]![1] === "/" ? topNav(page) : rail(page)).getByRole("link", { name: label, exact: true }).click();
+        else await rail(page).getByRole("link", { name: label, exact: true }).click();
         await expect(page.getByRole("main", { name: label, exact: true })).toBeVisible();
         await (path === "/" ? expectHomeChromeAligned(page) : expectChromeAligned(page));
         await expectFreshnessNotClipped(page, viewport.width);
@@ -166,14 +166,14 @@ test("홈 미연결·히트맵 빈 화면에서도 시계·종목 찾기가 가�
   await expect(page.getByRole("main", { name: "시장", exact: true }).getByText("시세 연결 전입니다")).toBeVisible();
   await expectHomeChromeAligned(page);
 
-  await topNav(page).getByRole("link", { name: "히트맵", exact: true }).click();
+  await rail(page).getByRole("link", { name: "히트맵", exact: true }).click();
   await expect(page.getByRole("main", { name: "히트맵", exact: true }).getByText("테마가 없습니다")).toBeVisible();
   await expectChromeAligned(page);
 });
 
 async function expectHomeTopbarButtons(toolbar: ReturnType<typeof bar>, withAlert: boolean): Promise<void> {
   const names = await toolbar.locator("button").evaluateAll((elements) => elements.map((button) => button.getAttribute("data-testid") ?? button.getAttribute("aria-label") ?? button.textContent));
-  expect(names).toEqual([expect.stringMatching(/^커뮤니티/), "종목 찾기", ...(withAlert ? ["shell-alert"] : []), expect.stringMatching(/^알림/), "account-menu-button"]);
+  expect(names).toEqual(["시장", "매매", expect.stringMatching(/^커뮤니티/), "종목 찾기", ...(withAlert ? ["shell-alert"] : []), expect.stringMatching(/^알림/), "account-menu-button"]);
 }
 
 test("시장 위 막대에만 상단 메뉴가 있고 시장 본문은 보이는 제목을 두지 않는다", async ({ page, scenario }) => {
@@ -190,7 +190,8 @@ test("시장 위 막대에만 상단 메뉴가 있고 시장 본문은 보이는
   await expect(homeLogo).toHaveAttribute("href", "/");
   await expect(homeLogo).toHaveAttribute("title", "시장으로 이동");
   await expect(homeBar.locator(".page-topbar-title")).toHaveCount(0);
-  await expect(topNav(page).getByRole("link")).toHaveCount(6);
+  await expect(topNav(page).getByRole("link")).toHaveText(["차트"]);
+  await expect(rail(page)).toBeVisible();
   await expect(homeBar.getByRole("button", { name: "종목 찾기" })).toBeVisible();
   await expect(homeBar.getByTestId("topbar-clock")).toBeVisible();
   await expect(homeBar.locator('[role="status"].shell-alert-slot')).toHaveCount(1);
@@ -236,7 +237,8 @@ test("시장 위 막대에만 상단 메뉴가 있고 시장 본문은 보이는
   await expect(logoLink).toHaveAttribute("href", "/");
   await expect(logoLink).toHaveAttribute("title", "시장으로 이동");
   await expect(marketBar.locator(".page-topbar-title")).toHaveCount(0);
-  await expect(topNav(page).getByRole("link")).toHaveCount(6);
+  await expect(topNav(page).getByRole("link")).toHaveText(["차트"]);
+  await expect(rail(page)).toBeVisible();
   await expect(marketBar.getByRole("button", { name: "종목 찾기" })).toBeVisible();
   await expect(marketBar.getByTestId("topbar-clock")).toBeVisible();
   await expect(marketBar.locator('[role="status"].shell-alert-slot')).toHaveCount(1);

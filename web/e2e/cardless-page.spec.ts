@@ -171,9 +171,8 @@ for (const theme of THEMES) {
     await expect.poll(() => backgroundOf(page, ".shell-search-key")).toBe(find);
 
     const rail = page.getByRole("navigation", { name: "옆 막대" });
-    const topNav = page.getByRole("navigation", { name: "상단 메뉴" });
-    for (const [index, name] of ["ETF", "히트맵", "매매 복기", "백테스트"].entries()) {
-      await (index === 0 ? topNav : rail).getByRole("link", { name, exact: true }).click();
+    for (const name of ["ETF", "히트맵", "매매 복기", "백테스트"]) {
+      await rail.getByRole("link", { name, exact: true }).click();
       await expect(page.getByRole("main", { name, exact: true })).toBeVisible();
       await expectSurfaces(page, [...FRAME_SURFACES, ".page-stage"], shared);
     }

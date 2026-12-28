@@ -89,7 +89,7 @@ test("로그인한 데스크톱 사용자는 옆 막대 게시판 아래 요청�
   await page.goto("/chart");
 
   const rail = page.getByRole("navigation", { name: "옆 막대" });
-  const pages = rail.locator('[data-group="pages"]');
+  const pages = rail.locator('[data-group="common"]');
   const item = pages.getByRole("link", { name: "요청사항", exact: true });
   await expect(item).toBeVisible();
   const labels = await pages.getByRole("link").evaluateAll((links) => links.map((link) => link.getAttribute("aria-label") ?? link.textContent?.trim()));

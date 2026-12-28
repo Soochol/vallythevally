@@ -612,6 +612,16 @@
   transform-origin: 0 0;
 }
 
+.app-shell:has(.page-rail) .home-lead::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  right: calc((var(--s3) + var(--island-gap)) * -1);
+  width: 140px;
+  background: linear-gradient(90deg, transparent, var(--page-bg));
+  pointer-events: none;
+}
+
 .home-page[data-arriving="far"] .rv-plot,
 .home-page[data-arriving] .rv-flow::after {
   pointer-events: none;

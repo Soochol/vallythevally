@@ -169,8 +169,7 @@
     transition:none;
   }
 }
-.status-bar { height:var(--ctl-s); padding-right:calc(var(--s3) + var(--status-rail, 0px)); }
-.status-bar[data-rail] { --status-rail:calc(var(--page-rail-w) + var(--island-gap)); }
+.status-bar { height:var(--ctl-s); padding-right:calc(var(--s3) + var(--page-rail-w) + var(--island-gap)); }
 .status-bar .conn-dot[data-tone="mint"]:not([data-pulse-count])::after { content:none; }
 .tucked-tags { display:flex; flex:0 1 auto; align-items:center; gap:var(--s1); min-width:0; overflow-x:auto; scrollbar-width:none; }
 .tucked-tag { display:inline-flex; flex:none; align-items:center; gap:var(--s1); height:var(--ctl-s); padding:0 var(--s2); border-radius:var(--r-s); color:var(--text); }

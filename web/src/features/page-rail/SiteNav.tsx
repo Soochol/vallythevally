@@ -1,29 +1,24 @@
 import { Link } from "react-router";
 import { usePublicMode } from "../../api/serverMode";
-import { passVisitorGate } from "../../stores/visitorGate";
 import { CommunityMenu } from "./CommunityMenu";
-import type { PageId } from "./pages";
-import { siteNavPagesFor } from "./railModel";
+import { MarketMenu } from "./MarketMenu";
+import { navPagesOf, railNavFor, type RailNavPageId } from "./railModel";
+import { TradingMenu } from "./TradingMenu";
+import { useNavVisibility } from "./useNavVisibility";
 
-export function SiteNav({ page }: { readonly page: PageId }) {
-  const publicMode = usePublicMode();
+export function SiteNav() {
+  const pages = navPagesOf(railNavFor(usePublicMode(), useNavVisibility()));
+  const pick = (...ids: readonly RailNavPageId[]) => pages.filter((page) => ids.includes(page.id));
+  const [chart] = pick("workspace");
+  const trading = pick("journal", "backtest");
+  const community = pick("board", "requests");
+  if (pages.length < 2) return null;
   return (
     <nav aria-label="상단 메뉴" className="site-nav">
-      {siteNavPagesFor(publicMode).map(({ id, path, label }) => (
-        <Link
-          key={id}
-          to={path}
-          className="site-nav-item"
-          data-opens-chart={id === "workspace" ? "hover" : undefined}
-          aria-current={page === id ? "page" : undefined}
-          onClick={(event) => {
-            if (!passVisitorGate({ page: id })) event.preventDefault();
-          }}
-        >
-          {label}
-        </Link>
-      ))}
-      <CommunityMenu />
+      <MarketMenu pages={pick("home", "heatmap", "etf")} />
+      {chart && <Link to={chart.path} className="site-nav-item" data-opens-chart="hover">{chart.label}</Link>}
+      {trading.length > 0 && <TradingMenu pages={trading} />}
+      {community.length > 0 && <CommunityMenu pages={community} />}
     </nav>
   );
 }

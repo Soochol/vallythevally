@@ -12,15 +12,37 @@ const communityMenu = (page: Page) => page.getByRole("menu", { name: "커뮤니�
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
-test("시장은 옆 막대 없이 상단 메뉴로 페이지를 옮기고 다른 페이지에는 옆 막대가 있다", async ({ page }) => {
+const menuButton = (page: Page, name: string) => nav(page).getByRole("button", { name, exact: true });
+const menu = (page: Page, name: string) => page.getByRole("menu", { name, exact: true });
+
+test("시장에는 네 묶음의 상단 메뉴와 옆 막대가 함께 있고 다른 페이지에는 옆 막대만 있다", async ({ page }) => {
   await page.goto("/");
-  await expect(nav(page).getByRole("link")).toHaveText(["시장", "차트", "히트맵", "ETF", "매매 복기", "백테스트"]);
-  await expect(nav(page).getByRole("link", { name: "시장" })).toHaveAttribute("aria-current", "page");
-  await expect(rail(page)).toHaveCount(0);
-  await nav(page).getByRole("link", { name: "히트맵" }).click();
+  await expect(nav(page).locator(".site-nav-item")).toHaveText(["시장", "차트", "매매", "커뮤니티"]);
+  await expect(rail(page)).toBeVisible();
+  await menuButton(page, "시장").click();
+  await expect(menu(page, "시장").getByRole("group", { name: "페이지" }).getByRole("menuitem")).toHaveText(["시장", "히트맵", "ETF"]);
+  await menu(page, "시장").getByRole("menuitem", { name: "히트맵" }).click();
   await expect(page).toHaveURL(/\/heatmap$/);
   await expect(rail(page)).toBeVisible();
   await expect(nav(page)).toHaveCount(0);
+});
+
+test("시장 메뉴의 구획을 누르면 그 구획으로 내려간다", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator("[data-section='ranking']")).toBeAttached();
+  await menuButton(page, "시장").click();
+  await menu(page, "시장").getByRole("group", { name: "시장 구획" }).getByRole("menuitem", { name: "종목 순위" }).click();
+  await expect(menu(page, "시장")).toHaveCount(0);
+  await expect(page.locator("[data-section='ranking']")).toBeInViewport();
+  await expect(page).toHaveURL((url) => url.pathname === "/");
+});
+
+test("매매 메뉴에서 수익 분석을 바로 연다", async ({ page }) => {
+  await page.goto("/");
+  await menuButton(page, "매매").click();
+  await expect(menu(page, "매매").getByRole("menuitem")).toHaveText(["매매 복기", "수익 분석", "백테스트"]);
+  await menu(page, "매매").getByRole("menuitem", { name: "수익 분석" }).click();
+  await expect(page).toHaveURL(/\/journal\/analytics$/);
 });
 
 for (const width of [1024, 1280, 1440] as const) {
@@ -63,45 +85,39 @@ test("커뮤니티는 마우스를 올리면 열리고 벗어나면 닫히며, �
   await expect(communityMenu(page)).toBeVisible();
   await page.keyboard.press("End");
   await page.keyboard.press("Home");
-  await expect(communityMenu(page).getByRole("menuitem", { name: /^채팅/ })).toBeFocused();
+  await expect(communityMenu(page).getByRole("menuitem", { name: /^게시판/ })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(communityMenu(page)).toHaveCount(0);
   await expect(communityButton(page)).toBeFocused();
 });
 
-test("커뮤니티에서 채팅은 떠 있는 창, 알림은 종 팝오버로 열고 게시판과 요청사항은 페이지로 간다", async ({ page, scenario }) => {
+test("커뮤니티에서 채팅은 떠 있는 창으로 열고 게시판과 요청사항은 페이지로 간다", async ({ page, scenario }) => {
   scenario.publicMode.enable(SESSION);
   void new CommunityFixture(scenario);
   await page.goto("/");
   await communityButton(page).click();
-  await expect(communityMenu(page).getByRole("menuitem")).toHaveCount(4);
+  await expect(communityMenu(page).getByRole("menuitem")).toHaveText(["게시판", "요청사항", "채팅"]);
   await communityMenu(page).getByRole("menuitem", { name: /^채팅/ }).click();
   await expect(page.getByTestId("chat-window")).toBeVisible();
   await expect(communityMenu(page)).toHaveCount(0);
-
-  await communityButton(page).click();
-  await communityMenu(page).getByRole("menuitem", { name: /^알림/ }).click();
-  await expect(page.getByRole("dialog", { name: "알림", exact: true })).toBeVisible();
-  await expect(page).toHaveURL((url) => url.pathname === "/");
 
   await communityButton(page).click();
   await communityMenu(page).getByRole("menuitem", { name: /^게시판/ }).click();
   await expect(page).toHaveURL(/\/board$/);
 });
 
-test("시장의 계정 메뉴에서 거래소와 화면 색을 바꾸고, 다른 페이지의 계정 메뉴에는 거래소가 없다", async ({ page }) => {
+test("시장에서도 옆 막대로 거래소를 바꾸고 계정 메뉴에는 거래소가 없다", async ({ page }) => {
   await page.goto("/");
+  const venue = rail(page).getByRole("combobox", { name: "거래소" });
+  await venue.click();
+  await page.getByRole("menuitemradio", { name: "NXT" }).click();
+  await expect(venue).toHaveAttribute("data-value", "nxt");
   await page.getByTestId("account-menu-button").click();
-  const venue = page.getByRole("menu", { name: "계정 메뉴" }).getByRole("group", { name: "거래소" });
-  await expect(venue.getByRole("menuitemradio", { name: "통합" })).toHaveAttribute("aria-checked", "true");
-  await venue.getByRole("menuitemradio", { name: "NXT" }).click();
-  await expect(venue.getByRole("menuitemradio", { name: "NXT" })).toHaveAttribute("aria-checked", "true");
+  await expect(menu(page, "계정 메뉴")).toBeVisible();
+  await expect(menu(page, "계정 메뉴").getByRole("group", { name: "거래소" })).toHaveCount(0);
   await page.keyboard.press("Escape");
-  await nav(page).getByRole("link", { name: "히트맵" }).click();
-  await expect(rail(page).getByRole("combobox", { name: "거래소" })).toHaveAttribute("data-value", "nxt");
-  await page.getByTestId("account-menu-button").click();
-  await expect(page.getByRole("menu", { name: "계정 메뉴" })).toBeVisible();
-  await expect(venue).toHaveCount(0);
+  await rail(page).getByRole("link", { name: "히트맵" }).click();
+  await expect(venue).toHaveAttribute("data-value", "nxt");
 });
 
 test.describe("로그인 전", () => {
@@ -110,28 +126,21 @@ test.describe("로그인 전", () => {
     scenario.publicMode.enable(null);
   });
 
-  const loginDialog = (page: Page) => page.getByRole("dialog", { name: "로그인", exact: true });
-
-  test("같은 메뉴가 보이고, 로그인해야 쓰는 페이지를 누르면 로그인 창이 열리며 로그인 뒤 갈 곳으로 그 페이지를 적는다", async ({ page }) => {
+  test("차트가 열린 서버에서는 시장과 차트만 보이고 시장 메뉴에는 보이는 구획만 있다", async ({ page, scenario }) => {
+    scenario.publicMode.visitorAccess = "charts";
     await page.goto("/");
-    await expect(nav(page).locator(".site-nav-item")).toHaveText(["시장", "차트", "히트맵", "ETF", "매매 복기", "백테스트", "커뮤니티"]);
-    await expect(nav(page).getByRole("link", { name: "시장" })).toHaveAttribute("aria-current", "page");
-    const heatmap = nav(page).getByRole("button", { name: "히트맵" });
-    await heatmap.click();
-    await expect(loginDialog(page)).toBeVisible();
-    await expect(page).toHaveURL(/\/$/);
-    await heatmap.click();
-    await expect(loginDialog(page)).toHaveCount(0);
+    await expect(nav(page).locator(".site-nav-item")).toHaveText(["시장", "차트"]);
+    await expect(rail(page).getByRole("link")).toHaveText(["시장", "차트"]);
+    await expect(rail(page).getByRole("button", { name: /^채팅/ })).toHaveCount(0);
+    await expect(page.locator("[data-section='funds']")).toBeAttached();
+    await menuButton(page, "시장").click();
+    await expect(menu(page, "시장").getByRole("menuitem")).toHaveText(["돈의 흐름", "등락 분포", "업종과 테마", "종목 순위", "ETF 자금과 고래 체결"]);
+  });
 
-    await nav(page).getByRole("button", { name: "ETF" }).click();
-    await page.route("**/v1/session/google/start", (route) => route.fulfill({ status: 204 }));
-    await loginDialog(page).getByRole("button", { name: /Google/ }).click();
-    await expect.poll(() => page.evaluate(() => sessionStorage.getItem("vv.login-started"))).toBe("/etf");
-
-    await page.goto("/?login=error&reason=cancelled");
-    await expect(loginDialog(page)).toBeVisible();
-    await loginDialog(page).getByRole("button", { name: /Google/ }).click();
-    await expect.poll(() => page.evaluate(() => sessionStorage.getItem("vv.login-started"))).toBe("/etf");
+  test("차트가 닫힌 서버에서는 상단 메뉴가 없고 옆 막대에 시장만 있다", async ({ page }) => {
+    await page.goto("/");
+    await expect(rail(page).getByRole("link")).toHaveText(["시장"]);
+    await expect(nav(page)).toHaveCount(0);
   });
 
   test("맨 아래로 한 번에 건너뛰어도 작은 지수가 나타나고 맨 위로 돌아오면 사라진다", async ({ page }) => {

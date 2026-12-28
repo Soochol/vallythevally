@@ -252,11 +252,6 @@ test("정상 연결·재무 상태·중계 한도 칩은 상태 줄에 보이고
   client.clear();
 });
 
-test("상태 줄은 데스크톱 레일 여백을 위해 항상 data-rail 속성을 설정한다", () => {
-  renderWithProviders(<StatusBar />);
-  expect(screen.getByRole("contentinfo").getAttribute("data-rail")).toBe("");
-});
-
 test("상태 줄은 작업 화면에서 넣어 둔 창이 있을 때만 좁아지는 순서를 바꾼다", () => {
   const footer = () => screen.getByRole("contentinfo");
   const { unmount } = renderWithProviders(<StatusBar workspaceShown />);

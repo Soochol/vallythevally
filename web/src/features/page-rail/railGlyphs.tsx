@@ -1,4 +1,5 @@
-import { Icon } from "../../ui/icons";
+import { Icon, SlidersIcon } from "../../ui/icons";
+import type { RailNavPageId } from "./railModel";
 import "./railGlyphs.css";
 
 const RAIL_GLYPH_SIZE = 20;
@@ -54,3 +55,15 @@ export const AlertsGlyph = railGlyph({
 });
 export const BoardGlyph = railGlyph({ face: roundedBox(3, 4, 18, 16, 3), detail: "M7.5 9h9M7.5 12.5h9M7.5 16h5" });
 export const RequestsGlyph = railGlyph({ face: roundedBox(3, 5, 18, 14, 3), detail: "M6.5 9l4.3 3.2a2 2 0 0 0 2.4 0L17.5 9" });
+
+export const NAV_GLYPHS = {
+  home: MarketGlyph,
+  workspace: WorkspaceGlyph,
+  heatmap: HeatmapGlyph,
+  etf: EtfGlyph,
+  journal: JournalGlyph,
+  backtest: BacktestGlyph,
+  board: BoardGlyph,
+  requests: RequestsGlyph,
+  ops: SlidersIcon,
+} as const satisfies Record<RailNavPageId, typeof SlidersIcon>;
