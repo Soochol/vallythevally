@@ -752,6 +752,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       const win = layout.windows.find((w) => w.id === id);
       if (!win) return { changed: [], notice: null };
       if (isWindowLocked(win, lockedWindows)) {
+        if (isChartWindow(win) || isPinnableWindow(win)) return get().commitInlineSymbol(id, target);
         return { changed: [], notice: LOCKED_WINDOW_NOTICE };
       }
       if (win.link !== null) {

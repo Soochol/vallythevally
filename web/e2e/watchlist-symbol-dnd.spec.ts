@@ -79,15 +79,20 @@ test("관심종목에서 연동 보조창에 드롭하면 고정 없이 연동 �
   await expect(page.locator('[data-canvas-window="book-1"] .link-dot[data-locked]')).toHaveCount(0);
 });
 
-test("명시적으로 고정된 보조창에 드롭하면 종목이 바뀌지 않는다", async ({ scenario, page }) => {
+test("종목을 고정한 창은 목록에서 누른 종목은 따르지 않고 끌어 놓은 종목으로 그 창만 바뀌며 고정은 남는다", async ({ scenario, page }) => {
   await seedLayout(scenario);
   await page.goto("/chart");
   await expect(watchRow(page, "086520")).toBeVisible();
 
-  const pinnedBody = page.locator('[data-canvas-window="book-pinned"] .window-panel');
-  await dragSymbolTo(watchRow(page, "086520"), pinnedBody);
+  const pinnedBook = page.locator('[data-canvas-window="book-pinned"]');
+  await watchRow(page, "086520").click();
+  await expect(chartCell(page, "chart-1")).toHaveAttribute("aria-label", /에코프로/);
+  await expect(pinnedBook.getByTestId("book-window")).toHaveAttribute("data-symbol", "005930");
 
-  await expect(chartCell(page, "chart-1")).toHaveAttribute("aria-label", /삼성전자/);
+  await dragSymbolTo(watchRow(page, "005935"), pinnedBook.locator(".window-panel"));
+
+  await expect(pinnedBook.getByTestId("book-window")).toHaveAttribute("data-symbol", "005935");
+  await expect(chartCell(page, "chart-1")).toHaveAttribute("aria-label", /에코프로/);
   await expect(page.locator('[data-canvas-window="book-pinned"] .link-dot[data-locked]')).toBeVisible();
 });
 
