@@ -83,17 +83,16 @@ test("봉 모양을 바꾸면 패널이 열린 채 차트에 바로 반영된다
   await expect.poll(() => mainSeriesTypes(page)).not.toContain("Line");
 });
 
-test("지표 더하기 창은 화면 폭과 상관없이 화면 안에 열리고 흐림 필터와 저장용 적용 버튼 없이 주기 일괄 적용만 둔다", async ({ page }) => {
+test("지표 더하기 창은 화면 폭과 상관없이 화면 안에 열리고 저장용 적용 버튼 없이 주기 일괄 적용만 둔다", async ({ page }) => {
   for (const width of [1440, 1000]) {
     await open(page, { width, height: 900 });
     const dialog = await openAdd(page);
     await expect(dialog).toBeVisible();
     const box = (await dialog.boundingBox())!;
-    expect(box.width).toBe(600);
+    expect(box.width).toBe(412);
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.y).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(width);
-    expect(await dialog.evaluate((node) => getComputedStyle(node).backdropFilter)).toBe("none");
     await expect(dialog.getByRole("option", { name: "거래량", exact: true })).toContainText("차트에");
     const footer = dialog.locator(".pop-frame-foot");
     await expect(footer.getByText("Enter", { exact: true })).toHaveCount(0);

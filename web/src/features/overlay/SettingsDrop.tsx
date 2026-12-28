@@ -4,6 +4,7 @@ import { Popover, useLayerEscape } from "../../ui/Popover";
 import { belowTopbar, OVERLAY_GAP, type Placement, type Rect } from "../../ui/position";
 import { Segmented, type SegmentedOption } from "../ui/Segmented";
 import { PopoverFrame } from "./PopoverFrame";
+import { useSlidingPlate } from "./slidingPlate";
 
 const DROP_WIDTH_PX = 444;
 const WINDOW_SELECTOR = ".window-frame, .dock-group";
@@ -207,39 +208,10 @@ function CustomValue({ custom }: { readonly custom: DropCustomValue }) {
   );
 }
 
-function useSlidingPlate() {
-  const choice = useRef<HTMLDivElement>(null);
-  const plate = useRef<HTMLSpanElement>(null);
-  useLayoutEffect(() => {
-    const box = choice.current;
-    const slide = plate.current;
-    if (!box || !slide) return;
-    const place = () => {
-      const chosen = box.querySelector<HTMLElement>(".drop-choice-input") ?? box.querySelector<HTMLElement>(".ui-seg-item[aria-pressed=true]");
-      slide.hidden = chosen === null;
-      if (chosen === null) return;
-      const left = chosen.offsetLeft;
-      const right = box.clientWidth - left - chosen.offsetWidth;
-      const previousLeft = Number.parseFloat(slide.style.left);
-      if (Number.isFinite(previousLeft) && previousLeft !== left) slide.dataset.toward = left > previousLeft ? "right" : "left";
-      slide.style.left = `${left}px`;
-      slide.style.right = `${right}px`;
-    };
-    place();
-    const resized = new ResizeObserver(place);
-    resized.observe(box);
-    const changed = new MutationObserver(place);
-    changed.observe(box, { childList: true, subtree: true, characterData: true, attributeFilter: ["aria-pressed"] });
-    return () => {
-      resized.disconnect();
-      changed.disconnect();
-    };
-  }, []);
-  return { choice, plate };
-}
+const chosenChoice = (box: HTMLElement) => box.querySelector<HTMLElement>(".drop-choice-input") ?? box.querySelector<HTMLElement>(".ui-seg-item[aria-pressed=true]");
 
 export function DropChoice<T extends string>({ label, options, value, custom, onPeek, onChange }: DropChoiceProps<T>) {
-  const { choice, plate } = useSlidingPlate();
+  const { box: choice, plate } = useSlidingPlate<HTMLDivElement>("x", chosenChoice);
   return (
     <div ref={choice} className="drop-choice">
       <span ref={plate} className="drop-plate" aria-hidden="true" />

@@ -6,6 +6,7 @@ import { useCell } from "../../stores/layout";
 import { type IndicatorWindowTab, runLatestToastUndo, useSelectionStore } from "../../stores/selection";
 import { CloseIcon } from "../../ui/icons";
 import { Popover } from "../../ui/Popover";
+import { belowTopbar, OVERLAY_GAP } from "../../ui/position";
 import { isInLayerOpenedFrom } from "../../ui/topLayer";
 import { ChartSettingsSections } from "../chart-settings/ChartSettingsDialog";
 import { moveChatWindowRect } from "../community/chatWindowGeometry";
@@ -31,7 +32,7 @@ function openerOf(cellId: WindowId): HTMLElement | null {
 const opensAnother = (target: Node, cellId: WindowId): boolean =>
   target instanceof Element && target.closest(`${CHART_POP_TRIGGERS}, [data-indicator-command], [data-indicator-fold], [data-chart-panel-toggle]:not([data-chart-panel-toggle="${CSS.escape(cellId)}"])`) !== null;
 
-function useWindowPlace(cellId: WindowId, tab: IndicatorWindowTab) {
+function useWindowPlace(cellId: WindowId) {
   const panel = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState<{ x: number; y: number } | null>(null);
   const stop = useRef<(() => void) | null>(null);
@@ -55,10 +56,10 @@ function useWindowPlace(cellId: WindowId, tab: IndicatorWindowTab) {
   useLayoutEffect(() => {
     const node = panel.current;
     if (!node) return;
-    const opener = tab === "settings" ? openerOf(cellId) : null;
+    const opener = openerOf(cellId);
     const point = opener && besideWindowPoint(opener, { width: node.offsetWidth, height: node.offsetHeight });
     setPlace(point && { x: point.left, y: point.top });
-  }, [cellId, tab]);
+  }, [cellId]);
 
   const onPointerDown = (event: ReactPointerEvent<HTMLElement>) => {
     event.stopPropagation();
@@ -75,7 +76,8 @@ function useWindowPlace(cellId: WindowId, tab: IndicatorWindowTab) {
     window.addEventListener("pointercancel", () => listening.abort(), { signal });
   };
 
-  const style: CSSProperties | undefined = place === null ? undefined : { left: place.x, top: place.y, right: "auto", bottom: "auto", margin: 0 };
+  const maxHeight = `calc(100dvh - ${belowTopbar() + OVERLAY_GAP}px)`;
+  const style: CSSProperties = place === null ? { maxHeight } : { maxHeight, left: place.x, top: place.y, right: "auto", bottom: "auto", margin: 0 };
   return { panel, style, onPointerDown };
 }
 
@@ -86,7 +88,7 @@ export function IndicatorWindow({ cellId }: { cellId: WindowId }) {
   const searchInput = useRef<HTMLInputElement>(null);
   const [openedFrom] = useState(() => document.activeElement);
   const tab = state?.tab ?? "indicators";
-  const drag = useWindowPlace(cellId, tab);
+  const drag = useWindowPlace(cellId);
   const focusNonce = state?.focusNonce ?? 0;
   const tabDomId = (item: IndicatorWindowTab) => `${id}-${item}`;
 
@@ -138,7 +140,7 @@ export function IndicatorWindow({ cellId }: { cellId: WindowId }) {
       role="dialog"
       aria-label="지표와 차트 설정"
       data-indicator-window={cellId}
-      data-drop={tab === "settings" ? "" : undefined}
+      data-drop=""
       data-chart-control=""
       className="ind-win phone:hidden"
       style={drag.style}

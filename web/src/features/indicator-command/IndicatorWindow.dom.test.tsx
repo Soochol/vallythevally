@@ -28,11 +28,6 @@ const indicators = () => chartWindows(useLayoutStore.getState().layout)[0]!.char
 const ofKind = (kind: string) => indicators().filter((item) => item.spec.kind === kind);
 const maPeriods = () => ofKind("ma").map((item) => (item.spec.kind === "ma" ? item.spec.period : 0)).sort((a, b) => a - b);
 const latestToast = () => useSelectionStore.getState().toasts.at(-1);
-const previewSpec = () => {
-  const preview = useIndicatorPreview.getState().current?.preview;
-  return preview?.kind === "add" ? preview.spec : null;
-};
-
 beforeEach(() => {
   installDomShims();
   useLayoutStore.getState().load(structuredClone(DEFAULT_LAYOUT));
@@ -308,27 +303,18 @@ test("이동평균은 차트에 없는 기간으로 넣고, 적은 기간이 이
   expect(row.hasAttribute("data-flash")).toBe(true);
 });
 
-test("고른 줄은 차트에 미리 그리고 저장한 설정은 그대로이며, 벗어나거나 닫으면 사라진다", async () => {
+test("줄을 가리키거나 방향키와 찾는 말로 골라도 차트에는 그리지 않는다", async () => {
   renderHarness();
   open();
   await act(async () => {});
   const saved = structuredClone(indicators());
-  expect(previewSpec()).toBeNull();
-
   fireEvent.mouseMove(option("볼린저 밴드"));
-  expect(previewSpec()?.kind).toBe("bollinger");
-  expect(indicators()).toEqual(saved);
-  fireEvent.mouseLeave(screen.getByRole("listbox", { name: "지표 종류" }).parentElement!);
-  expect(previewSpec()).toBeNull();
-
-  fireEvent.mouseMove(option("이동평균"));
-  expect(previewSpec()).toMatchObject({ kind: "ma", period: 240 });
-
+  expect(option("볼린저 밴드").hasAttribute("data-current")).toBe(true);
+  expect(useIndicatorPreview.getState().current).toBeNull();
   fireEvent.keyDown(search(), { key: "ArrowDown" });
-  expect(previewSpec()?.kind).toBe("bollinger");
-
-  fireEvent.click(screen.getByRole("button", { name: "닫기" }));
-  expect(previewSpec()).toBeNull();
+  expect(useIndicatorPreview.getState().current).toBeNull();
+  fireEvent.change(search(), { target: { value: "볼린저" } });
+  expect(useIndicatorPreview.getState().current).toBeNull();
   expect(indicators()).toEqual(saved);
 });
 
@@ -363,19 +349,6 @@ test("카드가 열리면 창이 닫힌다", () => {
   open();
   act(() => useSelectionStore.getState().openChartPop({ kind: "legend", cellId, target: { kind: "name", indicatorId: indicators()[0]!.id } }));
   expect(windowDialog()).toBeNull();
-});
-
-test("찾는 말이 있어도 줄에서 마우스를 떼면 미리보기가 사라지고 다시 올리면 보인다", () => {
-  renderHarness();
-  open();
-  fireEvent.change(search(), { target: { value: "볼린저" } });
-  const row = option("볼린저 밴드");
-  fireEvent.mouseMove(row);
-  expect(previewSpec()?.kind).toBe("bollinger");
-  fireEvent.mouseLeave(row.closest(".ind-find-scroll")!);
-  expect(previewSpec()).toBeNull();
-  fireEvent.mouseMove(row);
-  expect(previewSpec()?.kind).toBe("bollinger");
 });
 
 test("범례가 꺼져 있으면 지표를 설정할 곳을 알리고 바로 켠다", () => {

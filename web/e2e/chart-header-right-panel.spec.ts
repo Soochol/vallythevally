@@ -2,7 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import type { Layout } from "../src/api/generated/Layout";
 import { parseChartSettings } from "../src/chart/settings";
 import { pickBarCount, expectChartSettingsChanged } from "./chart-settings-menu";
-import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, firstChart, pollSaved, test, withFirstChart, type Scenario, saveLayout } from "./harness";
+import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, firstChart, pollSaved, test, withFirstChart, type Scenario, saveLayout, expectMenuOpened } from "./harness";
 import { addWindow } from "./workspace-overview";
 
 test.use({ clockStart: "20261109100030", viewport: { width: 1440, height: 900 } });
@@ -53,7 +53,7 @@ test("차트 창 머리는 종목 이름과 우측 상단 차트 설정 톱니 �
   await expect(page.getByRole("group", { name: "차트 2 창 머리", exact: true })).toBeVisible();
 });
 
-test("지표·설정 단추는 지표 탭 창을 화면 가운데에 열고, 차트 폭은 그대로 둔다", async ({ page, scenario }) => {
+test("지표·설정 단추는 지표 탭 창을 단추 가까이에 열고, 차트 폭은 그대로 둔다", async ({ page, scenario }) => {
   seed(scenario, [{ id: "m20", spec: { kind: "ma", method: "sma", period: 20 }, panel: "price", visible: true, style: { colors: ["ind-2"], width: 1 } }]);
   await open(page);
 
@@ -65,21 +65,24 @@ test("지표·설정 단추는 지표 탭 창을 화면 가운데에 열고, 차
   await expect(rightPanel(page)).toBeVisible();
   await expect(rightPanel(page).getByRole("tab", { name: /^지표/ })).toHaveAttribute("aria-selected", "true");
 
+  await expectMenuOpened(rightPanel(page));
   const panelBox = await boxOf(rightPanel(page));
   const chartAfter = await boxOf(chartOf(cell(page)));
   expect(chartAfter.width).toBe(chartBefore.width);
-  expect(Math.abs(panelBox.x + panelBox.width / 2 - page.viewportSize()!.width / 2)).toBeLessThanOrEqual(1);
+  const gearBox = await boxOf(gear);
+  expect(panelBox.y).toBeGreaterThanOrEqual(gearBox.y + gearBox.height);
+  expect(panelBox.y - gearBox.y - gearBox.height).toBeLessThanOrEqual(16);
   expect(panelBox.x).toBeGreaterThanOrEqual(0);
   expect(panelBox.x + panelBox.width).toBeLessThanOrEqual(page.viewportSize()!.width);
   const panelColors = await rightPanel(page).evaluate((el) => {
     const probe = document.createElement("div");
-    probe.style.backgroundColor = "var(--overlay)";
+    probe.style.backgroundColor = "var(--menu-drop-bg)";
     document.body.append(probe);
-    const overlay = getComputedStyle(probe).backgroundColor;
+    const drop = getComputedStyle(probe).backgroundColor;
     probe.remove();
-    return { panel: getComputedStyle(el).backgroundColor, overlay };
+    return { panel: getComputedStyle(el).backgroundColor, drop };
   });
-  expect(panelColors.panel).toBe(panelColors.overlay);
+  expect(panelColors.panel).toBe(panelColors.drop);
 
   const search = rightPanel(page).getByRole("combobox", { name: "지표·비교 찾기" });
   await search.fill("이평 60");

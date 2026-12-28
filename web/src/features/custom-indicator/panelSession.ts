@@ -388,7 +388,7 @@ export function openPanelSession(target: CodeTarget, analyze: Analyze, onGone: (
     previewParam(key, value) {
       const config = line();
       if (cellId === null || !config || !isCustom(config.spec)) return;
-      preview = { kind: "edit", id: config.id, panelId: config.panel, spec: patchedParam(config.spec, key, value), style: config.style, placement: placementOfConfig(config) };
+      preview = { id: config.id, panelId: config.panel, spec: patchedParam(config.spec, key, value), style: config.style, placement: placementOfConfig(config) };
       useIndicatorPreview.getState().set(cellId, preview);
     },
     tuneNumber: (index, value) => state().source === state().compiled.source && tune({ type: "number", index, value }, `number:${index}`),

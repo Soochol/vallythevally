@@ -791,7 +791,8 @@ test("차트 2 분봉 메뉴가 열린 채 다른 차트를 스쳐도 차트 2�
 
   await page.locator('[data-chart-panel-toggle="cell-0"]').click();
   await expect(page.locator('[data-indicator-window="cell-0"]')).toBeVisible();
-  await cell(page, 2).hover({ position: { x: 20, y: 20 } });
+  const secondChart = (await cell(page, 2).boundingBox())!;
+  await cell(page, 2).hover({ position: { x: 20, y: secondChart.height - 40 } });
   await expect(activePeriodButton(page, 2)).toHaveAttribute("data-value", "10m");
   await page.locator('[data-chart-panel-toggle="cell-0"]').click();
   await expect(page.locator('[data-indicator-window="cell-0"]')).toBeHidden();
