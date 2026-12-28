@@ -99,7 +99,7 @@ for (const { view, zoom, width, touch, density, tradedWidth } of [
 
     test(`PC ${view}의 긴 현재가는 등락률 칩과 겹치지 않고 짧은 값만 있으면 열 폭이 그대로다`, async ({ page, scenario }) => {
       const moreWidth = touch ? 48 : 0;
-      const columns = zoom ? { leadWidth: 10 + 4, priceWidth: 60, rateWidth: 60, gap: 4 } : width < 1152 ? { leadWidth: 8 * 2, priceWidth: 72, rateWidth: 68, gap: 8 } : { leadWidth: null, priceWidth: 88, rateWidth: 76, gap: 16 };
+      const columns = zoom ? { leadWidth: 10 + 4, priceWidth: 60, rateWidth: 60, gap: 4 } : width < 1152 ? { leadWidth: 13 * 2, priceWidth: 72, rateWidth: 68, gap: 8 } : { leadWidth: null, priceWidth: 88, rateWidth: 76, gap: 16 };
       const emit = (quotes: Quote[]) => scenario.live.emit({ type: "quotes", venue: "combined", quotes });
       const shoot = async (kind: string) => {
         const folder = process.env.VALLY_E2E_SHOTS;

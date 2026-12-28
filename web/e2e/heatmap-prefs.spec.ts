@@ -62,7 +62,7 @@ test("보기별 테마 순서와 종목 정렬이 독립이고 리스트에서 �
   await expect.poll(() => rowCodes(page, "반도체")).toEqual(["028260", "005930", "000660"]);
 
   await main(page).getByRole("tab", { name: "히트맵" }).click();
-  await expect(main(page).getByRole("button", { name: "보기", exact: true })).toBeVisible();
+  await expect(main(page).getByRole("button", { name: "보기", exact: true })).toBeEnabled();
   await expectChosen(page, "종목 정렬", "이름");
   await expect((await valueGroup(page, "테마 순서")).getByRole("button", { name: "거래대금" })).toHaveAttribute("aria-pressed", "true");
   await expect((await valueGroup(page, "종목 정렬")).getByRole("button", { name: "이름" })).toHaveAttribute("aria-pressed", "true");
@@ -78,7 +78,7 @@ test("보기별 테마 순서와 종목 정렬이 독립이고 리스트에서 �
   await pollSaved(() => scenario.documents.heatmapThemes().themes[0]?.symbols).toEqual(["000660", "028260", "005930"]);
 
   await main(page).getByRole("tab", { name: "히트맵" }).click();
-  await expect(main(page).getByRole("button", { name: "보기", exact: true })).toBeVisible();
+  await expect(main(page).getByRole("button", { name: "보기", exact: true })).toBeEnabled();
   await expectChosen(page, "종목 정렬", "이름");
   await expect((await valueGroup(page, "테마 순서")).getByRole("button", { name: "거래대금" })).toHaveAttribute("aria-pressed", "true");
   await expect((await valueGroup(page, "종목 정렬")).getByRole("button", { name: "이름" })).toHaveAttribute("aria-pressed", "true");
@@ -120,6 +120,10 @@ test("보기·정렬·배치·크기·색 범위는 쿼리 없이 다시 열어�
   await expect(page).toHaveURL(/[?&]zoom=chips(&|$)/);
 
   const search = main(page).getByRole("searchbox", { name: "종목·테마 검색" });
+  await page.keyboard.press("/");
+  await page.keyboard.type("로봇");
+  await expect(search).toHaveValue("로봇");
+  await search.fill("");
   await search.fill("삼성전자");
   await expect(search).toHaveValue("삼성전자");
 
@@ -135,7 +139,7 @@ test("보기·정렬·배치·크기·색 범위는 쿼리 없이 다시 열어�
   await page.keyboard.press("Escape");
 
   await main(page).getByRole("tab", { name: "히트맵" }).click();
-  await expect(main(page).getByRole("button", { name: "보기", exact: true })).toBeVisible();
+  await expect(main(page).getByRole("button", { name: "보기", exact: true })).toBeEnabled();
   await expect(main(page).getByRole("region", { name: "반도체 지도" })).toBeVisible();
   await expectChosen(page, "배치", "테마별");
   await expectChosen(page, "칸 크기", "같게");

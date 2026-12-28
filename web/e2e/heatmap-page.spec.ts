@@ -9,7 +9,7 @@ const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compa
 const main = (page: Page) => page.getByRole("main", { name: "히트맵", exact: true });
 const group = (page: Page, name: string) => main(page).getByRole("region", { name: `${name} 지도` });
 const tile = (page: Page, code: string) => main(page).locator(`.hm-tile[data-code="${code}"]`);
-const legend = (page: Page) => main(page).getByRole("img", { name: /^색 범위/ });
+const legend = (page: Page) => page.getByRole("dialog", { name: "보기 설정", exact: true }).getByRole("img", { name: /^색 범위/ });
 const fill = (target: Locator) => target.evaluate((el) => (el as HTMLElement).style.backgroundColor);
 const table = (): HeatmapTable => structuredClone(HEATMAP_TABLE);
 const watched = (scenario: Scenario, code: string) => scenario.live.messages.some((m) => m.type === "watch" && m.symbols.includes(code));
@@ -25,12 +25,13 @@ test("테마마다 타일 지도가 보이고 칸 색이 등락률 부호를 따
   await expect(tile(page, "086520")).toHaveAttribute("data-side", "down");
   await expect(tile(page, "005930")).toHaveAccessibleName("삼성전자 +2.00%");
   await expect(tile(page, "086520")).toHaveAccessibleName("에코프로 −4.00%");
+  await valueGroup(page, "색 범위");
   await expect(legend(page)).toHaveAccessibleName("색 범위 −8%에서 +8%");
   await expect(page.getByRole("status", { name: "자료 신선도" })).toContainText("시세");
   await expect(legend(page)).toHaveAttribute("title", /칸 색 = 등락률/);
   await expect(legend(page)).toHaveAttribute("title", /시세 없음/);
   await expect(main(page).getByRole("button", { name: "보기 설정" })).toHaveCount(0);
-  await expect(main(page).getByRole("button", { name: "보기", exact: true })).toBeVisible();
+  await expect(main(page).getByRole("button", { name: "보기", exact: true })).toBeEnabled();
   const big = (await tile(page, "005930").boundingBox())!;
   const small = (await tile(page, "000660").boundingBox())!;
   expect(big.width * big.height).toBeGreaterThan(small.width * small.height);
@@ -48,8 +49,8 @@ test("색 범위를 ±3으로 바꾸면 범례와 칸 색이 바뀌고 주소에
   await expect(tile(page, "028260")).toHaveAttribute("data-strong", "true");
   await expect(tile(page, "000660")).toHaveAttribute("data-strong", "false");
   await page.reload();
-  await expect(legend(page)).toHaveAccessibleName("색 범위 −3%에서 +3%");
   await expect((await valueGroup(page, "색 범위")).getByRole("button", { name: "±3%" })).toHaveAttribute("aria-pressed", "true");
+  await expect(legend(page)).toHaveAccessibleName("색 범위 −3%에서 +3%");
 });
 
 test("크기 기준과 종목 정렬은 주소에 남고 툴바에서 바로 바뀐다", async ({ page, scenario }) => {

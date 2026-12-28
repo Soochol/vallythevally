@@ -4,7 +4,7 @@ import { type FocusEvent, type KeyboardEvent, memo, type PointerEvent, useCallba
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { formatKrwCompact, formatPercent, formatPrice } from "../../lib/format";
 import { needsStrongInk, rateFill, rateSide } from "../../lib/heat/colors";
-import { nameLines, tileLabel, type TileLabel } from "../../lib/heat/tileLabel";
+import { fitTileText, rateSlotOf, type TextWidth, tileTextSizes } from "../../lib/heat/tileFit";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { DialogFrame } from "../../ui/DialogParts";
 import { CloseIcon } from "../../ui/icons";
@@ -20,6 +20,7 @@ import type { TileRect } from "./treemap";
 import { type Size, useElementSize } from "./useElementSize";
 import type { InlineEditActions } from "./useHeatmapInlineEdit";
 import { useLiveQuote } from "./useLiveQuote";
+import { useTileTextWidth } from "./useTileTextWidth";
 
 export const MAP_WIDTH = 160;
 export const MAP_HEIGHT = 90;
@@ -34,21 +35,6 @@ const ARROW_TO_DIRECTION: Record<string, NavDirection> = {
   ArrowRight: "right",
 };
 
-type TileTextSize = "tight" | "base" | "big" | "huge";
-
-function tileTextSize(widthPx: number, heightPx: number): TileTextSize {
-  if (widthPx >= 200 && heightPx >= 110) return "huge";
-  if (widthPx >= 120 && heightPx >= 70) return "big";
-  return widthPx >= 84 && heightPx >= 60 ? "base" : "tight";
-}
-
-const RATE_ONLY_MIN_WIDTH = 52;
-
-function fittingLabel(widthPx: number, heightPx: number): TileLabel {
-  const label = tileLabel(widthPx, heightPx);
-  return label === "rate" && widthPx < RATE_ONLY_MIN_WIDTH ? "none" : label;
-}
-
 interface TileProps {
   themeId: string;
   row: SnapshotRow;
@@ -56,9 +42,9 @@ interface TileProps {
   mapWidth: number;
   mapHeight: number;
   range: HeatmapSettings["range"];
-  label: TileLabel;
-  lines: 1 | 2;
-  textSize: TileTextSize;
+  widthPx: number;
+  heightPx: number;
+  widthOf: TextWidth;
   dimmed: boolean;
   tabIndex: 0 | -1;
   onActivate(code: SymbolCode): void;
@@ -78,9 +64,9 @@ const Tile = memo(function Tile({
   mapWidth,
   mapHeight,
   range,
-  label,
-  lines,
-  textSize,
+  widthPx,
+  heightPx,
+  widthOf,
   dimmed,
   tabIndex,
   onActivate,
@@ -94,6 +80,11 @@ const Tile = memo(function Tile({
 }: TileProps) {
   const { changeRate: rate, expected } = shownPriceOf(useLiveQuote(row.code), row);
   const text = rate === null ? "–" : formatPercent(rate);
+  const rateSlot = rateSlotOf(text);
+  const fitted = useMemo(
+    () => fitTileText(row.name, rateSlot, widthPx, heightPx, tileTextSizes(widthPx, heightPx), widthOf),
+    [row.name, rateSlot, widthPx, heightPx, widthOf],
+  );
   return (
     <button
       type="button"
@@ -105,7 +96,6 @@ const Tile = memo(function Tile({
       data-side={rate === null ? "none" : rateSide(rate)}
       data-strong={rate !== null && needsStrongInk(rate, range)}
       data-dim={dimmed ? "true" : undefined}
-      data-text-size={textSize}
       aria-label={expected ? `${row.name} ${text} 예상체결` : `${row.name} ${text}`}
       aria-haspopup="menu"
       aria-keyshortcuts="Shift+F10"
@@ -115,7 +105,6 @@ const Tile = memo(function Tile({
         width: `${(rect.w / mapWidth) * 100}%`,
         height: `${(rect.h / mapHeight) * 100}%`,
         backgroundColor: rate === null ? "var(--raised)" : rateFill(rate, range),
-        ["--name-lines" as string]: lines,
       }}
       onFocus={() => onActivate(row.code)}
       onClick={() => {
@@ -157,16 +146,16 @@ const Tile = memo(function Tile({
         onMenu(row.code, box.x, box.bottom);
       }}
     >
-      {label !== "none" && (
-        <span className="hm-tile-text" data-rate-only={label === "rate" ? "" : undefined}>
-          {label === "full" && <b className="hm-tile-name">{row.name}</b>}
-          {expected ? (
-            <span className="hm-tile-rate" data-expected="true">
+      {fitted && (
+        <span className="hm-tile-text">
+          <b className="hm-tile-name" style={{ fontSize: `${fitted.nameSize}px` }}>
+            {fitted.lines.map((line, index) => <span key={index}>{line}</span>)}
+          </b>
+          {fitted.rateSize !== null && (
+            <span className="hm-tile-rate" data-expected={expected ? "true" : undefined} style={{ fontSize: `${fitted.rateSize}px` }}>
               <span className="hm-tile-rate-value">{text}</span>
-              <span className="hm-tile-star" aria-hidden="true">*</span>
+              {expected && <span className="hm-tile-star" aria-hidden="true">*</span>}
             </span>
-          ) : (
-            <span className="hm-tile-rate">{text}</span>
           )}
         </span>
       )}
@@ -298,6 +287,7 @@ export const ThemeMap = memo(function ThemeMap({
   const map = useRef<HTMLDivElement>(null);
   const observedSize = useElementSize(map, measuredSize === undefined);
   const size = measuredSize ?? observedSize;
+  const widthOf = useTileTextWidth();
   const [menu, setMenu] = useState<TileMenuState | null>(null);
   const [pointedCode, setPointedCode] = useState<SymbolCode | null>(null);
   const [sheetCode, setSheetCode] = useState<SymbolCode | null>(null);
@@ -411,9 +401,9 @@ export const ThemeMap = memo(function ThemeMap({
               mapWidth={mapWidth}
               mapHeight={mapHeight}
               range={range}
-              label={fittingLabel(px.w, px.h)}
-              lines={nameLines(px.h)}
-              textSize={tileTextSize(px.w, px.h)}
+              widthPx={px.w}
+              heightPx={px.h}
+              widthOf={widthOf}
               dimmed={dimmed.has(row.code)}
               tabIndex={row.code === tabCode ? 0 : -1}
               onActivate={setActiveCode}

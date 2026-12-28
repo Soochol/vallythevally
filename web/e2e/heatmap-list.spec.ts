@@ -30,6 +30,23 @@ test("보기 탭은 리스트·히트맵 순서이고 히트맵이 기본이며 
   await expect(listGroup(page, "반도체")).toBeVisible();
 });
 
+test("리스트와 히트맵을 오가도 머리의 탭과 단추는 제자리에 있고 보기 설정은 히트맵에서만 열린다", async ({ page, scenario }) => {
+  seedHeatmapThemes(scenario, table());
+  await page.goto("/heatmap?view=board");
+  await expect(main(page).getByRole("region", { name: "통합 지도" })).toBeVisible();
+  const view = main(page).getByRole("button", { name: "보기", exact: true });
+  const places = () => main(page).locator(".hm-toolbar, .hm-toolbar button").evaluateAll((nodes) => nodes.map((node) => {
+    const box = node.getBoundingClientRect();
+    return [box.x, box.y, box.width];
+  }));
+  await expect(view).toBeEnabled();
+  const onMap = await places();
+  await main(page).getByRole("tab", { name: "리스트" }).click();
+  await expect(listGroup(page, "반도체")).toBeVisible();
+  await expect(view).toBeDisabled();
+  expect(await places()).toEqual(onMap);
+});
+
 test("리스트 탭은 왼쪽에서 고른 테마의 종목 표를 오른쪽에 보이고 화살표 키로 테마를 옮긴다", async ({ page, scenario }) => {
   seedHeatmapThemes(scenario, {
     "005930": { rate: 4.2, traded: 300_000 },
@@ -297,10 +314,10 @@ test.describe("휴대폰 리스트 보기", () => {
   });
 });
 
-test("리스트 탭은 목록 머리에서 테마 순서와 종목 정렬을 한 번에 바꾸고 보기 단추를 두지 않는다", async ({ page, scenario }) => {
+test("리스트 탭은 목록 머리에서 테마 순서와 종목 정렬을 한 번에 바꾸고 보기 단추는 누를 수 없다", async ({ page, scenario }) => {
   seedHeatmapThemes(scenario, table());
   await page.goto("/heatmap?view=list");
-  await expect(main(page).getByRole("button", { name: "보기", exact: true })).toHaveCount(0);
+  await expect(main(page).getByRole("button", { name: "보기", exact: true })).toBeDisabled();
   const themeNames = () => main(page).locator(".hm-theme-name").allTextContents();
   await expect.poll(themeNames).toEqual(["반도체", "지주"]);
 
@@ -317,5 +334,5 @@ test("리스트 탭은 목록 머리에서 테마 순서와 종목 정렬을 한
   await expect(page).toHaveURL(/[?&]sort=rate(&|$)/);
 
   await main(page).getByRole("tab", { name: "히트맵" }).click();
-  await expect(main(page).getByRole("button", { name: "보기", exact: true })).toBeVisible();
+  await expect(main(page).getByRole("button", { name: "보기", exact: true })).toBeEnabled();
 });

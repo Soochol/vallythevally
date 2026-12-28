@@ -1,10 +1,11 @@
-import { type DragEvent, type KeyboardEvent, type RefObject, useEffect, useRef, useState } from "react";
+import { type DragEvent, type KeyboardEvent, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import { COPY_KEY_NAME, copyKeyHeld } from "../../lib/copyKey";
 import { formatKrwCompact, formatPercent } from "../../lib/format";
 import { rateSide } from "../../lib/heat/colors";
 import { TOUCH_QUERY, useMediaQuery } from "../../lib/media";
 import { SortIcon } from "../../ui/icons";
 import { ColHead } from "../ui/ColHead";
+import { useSlidingPlate } from "../overlay/slidingPlate";
 import { EmptyState } from "../overlay/State";
 import { InlineSymbolAdd, type ListProps, RenameField } from "./HeatmapList";
 import type { HeatmapSection } from "./HeatmapPage";
@@ -13,6 +14,7 @@ import { type HeatmapSettings, type HeatmapSettingsPatch, ORDER_LABEL, SORT_LABE
 import { useThemeSelection } from "./themeSelection";
 import { type ListDrag, MIN_STOCK_RATE_SCALE, RateBar, ThemeRows, useVisibleThemes, type VisibleTheme } from "./ThemeRows";
 import type { InlineEditActions } from "./useHeatmapInlineEdit";
+import { useHoverPlate } from "./useHoverPlate";
 import { useNumberColumnStyle } from "./widestNumbers";
 
 const MIN_THEME_RATE_SCALE = 3;
@@ -41,6 +43,30 @@ function SortPick<T extends string>({ value, current, label, text = label, onPic
       {text}
       {active && value !== "custom" && <SortIcon size={12} dir={value === "name" ? "up" : "down"} />}
     </button>
+  );
+}
+
+const chosenThemeItem = (box: HTMLElement) => box.querySelector<HTMLElement>(".hm-theme-pick[aria-current=true]")?.parentElement ?? null;
+
+function ThemeList({ children }: { children: ReactNode }) {
+  const { box, plate } = useSlidingPlate<HTMLDivElement>("y", chosenThemeItem);
+  const hover = useHoverPlate(".hm-theme-pick");
+  return (
+    <div ref={box} className="hm-row-plates" {...hover.track}>
+      <span ref={hover.plate} className="hm-hover-plate" aria-hidden="true" />
+      <span ref={plate} className="hm-chosen-plate" aria-hidden="true" />
+      <ul className="hm-theme-list" aria-label="테마">{children}</ul>
+    </div>
+  );
+}
+
+function StockPlates({ children }: { children: ReactNode }) {
+  const hover = useHoverPlate(".hm-list-row");
+  return (
+    <div className="hm-row-plates" {...hover.track}>
+      <span ref={hover.plate} className="hm-hover-plate" aria-hidden="true" />
+      {children}
+    </div>
   );
 }
 
@@ -197,15 +223,15 @@ function ThemeDetail({ theme: { section, rows }, settings, names, themes, search
         <div className="hm-theme-actions">
           {panel === "deleting" ? (
             <span className="hm-list-del-confirm">
-              <button type="button" className="hm-list-mini" data-danger="" aria-label={`${title} 지우기 확인`} onClick={onDelete}>지우기</button>
-              <button type="button" className="hm-list-mini" aria-label={`${title} 지우기 취소`} onClick={() => onPanel(null)}>취소</button>
+              <button type="button" className="hm-drop-btn" data-danger="confirm" aria-label={`${title} 지우기 확인`} onClick={onDelete}>지우기</button>
+              <button type="button" className="hm-drop-btn" aria-label={`${title} 지우기 취소`} onClick={() => onPanel(null)}>취소</button>
             </span>
           ) : (
             <>
-              <button type="button" className="btn btn-sm" aria-label={`${title} 종목 추가`} aria-pressed={panel === "adding"} onClick={() => onPanel(panel === "adding" ? null : "adding")}>+ 종목 추가</button>
-              <button type="button" className="btn btn-sm" aria-label={`${title} 이름 바꾸기`} onClick={() => onPanel("renaming")}>이름 바꾸기</button>
-              <button type="button" className="btn btn-sm" aria-label={`${title} 지우기`} onClick={() => (section.symbols.length === 0 ? onDelete() : onPanel("deleting"))}>지우기</button>
-              <button type="button" className="btn btn-sm" aria-label={`${title} 확대`} onClick={() => onZoom(section.key)}>확대</button>
+              <button type="button" className="hm-drop-btn" aria-label={`${title} 종목 추가`} aria-pressed={panel === "adding"} onClick={() => onPanel(panel === "adding" ? null : "adding")}>+ 종목 추가</button>
+              <button type="button" className="hm-drop-btn" aria-label={`${title} 이름 바꾸기`} onClick={() => onPanel("renaming")}>이름 바꾸기</button>
+              <button type="button" className="hm-drop-btn" data-danger="ask" aria-label={`${title} 지우기`} onClick={() => (section.symbols.length === 0 ? onDelete() : onPanel("deleting"))}>지우기</button>
+              <button type="button" className="hm-drop-btn" aria-label={`${title} 확대`} onClick={() => onZoom(section.key)}>확대</button>
             </>
           )}
         </div>
@@ -239,21 +265,23 @@ function ThemeDetail({ theme: { section, rows }, settings, names, themes, search
               <span>테마 안 비중</span>
             </div>
           </ColHead>
-          <ThemeRows
-            section={section}
-            rows={rows}
-            variant="table"
-            rateScale={widestRate(rows.map((row) => row.changeRate), MIN_STOCK_RATE_SCALE)}
-            names={names}
-            themes={themes}
-            desktop
-            showRowMore={touch}
-            dndEnabled={!searching}
-            customSort={settings.sort === "custom"}
-            dragRef={dragRef}
-            edit={edit}
-            onStockDragChange={onStockDragChange}
-          />
+          <StockPlates>
+            <ThemeRows
+              section={section}
+              rows={rows}
+              variant="table"
+              rateScale={widestRate(rows.map((row) => row.changeRate), MIN_STOCK_RATE_SCALE)}
+              names={names}
+              themes={themes}
+              desktop
+              showRowMore={touch}
+              dndEnabled={!searching}
+              customSort={settings.sort === "custom"}
+              dragRef={dragRef}
+              edit={edit}
+              onStockDragChange={onStockDragChange}
+            />
+          </StockPlates>
         </div>
       )}
     </section>
@@ -323,7 +351,7 @@ export function ThemeBrowser({ orderSettled, sections, settings, names, themes, 
             <span data-align="end"><SortPick value="traded" current={settings.order} label={ORDER_LABEL.traded} onPick={orderBy} /></span>
           </div>
         </ColHead>
-        <ul className="hm-theme-list" aria-label="테마">
+        <ThemeList>
           {visible.map(({ section }) => (
             <ThemeItem
               key={section.key}
@@ -338,7 +366,7 @@ export function ThemeBrowser({ orderSettled, sections, settings, names, themes, 
               onStockDragChange={setDraggingStock}
             />
           ))}
-        </ul>
+        </ThemeList>
       </div>
       <ThemeDetail
         theme={shown}

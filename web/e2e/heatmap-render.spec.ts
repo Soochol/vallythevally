@@ -165,7 +165,7 @@ test("글자가 붙은 타일 가운데 이름이 말줄임된 것은 10% 이하
   expect(result.clipped / result.labelled).toBeLessThanOrEqual(0.1);
 });
 
-test("1440 통합 지도에서 같은 테마 가로 이웃 타일 간격은 1px 이하이고 다른 테마 이웃 간격은 3px 이상이며 이름 글자가 등락률보다 크다", async ({ page, scenario }) => {
+test("1440 통합 지도에서 같은 테마 가로 이웃 타일 간격은 1px 이하이고 다른 테마 이웃 간격은 3px 이상이며 이름은 칸 가운데에 있고 등락률보다 작지 않다", async ({ page, scenario }) => {
   seedWideBoard(scenario, wideTable());
   await page.goto("/heatmap?view=board");
   await expect(main(page).locator(".hm-tile")).toHaveCount(72);
@@ -200,14 +200,26 @@ test("1440 통합 지도에서 같은 테마 가로 이웃 타일 간격은 1px 
       if (nearest.theme === a.theme) sameTheme.push(nearest.gap);
       else crossTheme.push(nearest.gap);
     }
-    const normalTile = nodes.find((node) => node.dataset.textSize === "base" && node.querySelector(".hm-tile-name") && node.querySelector(".hm-tile-rate"));
-    const nameStyle = normalTile ? getComputedStyle(normalTile.querySelector(".hm-tile-name")!) : null;
-    const rateStyle = normalTile ? getComputedStyle(normalTile.querySelector(".hm-tile-rate")!) : null;
+    const labels = nodes.flatMap((node) => {
+      const name = node.querySelector(".hm-tile-name");
+      if (!name) return [];
+      const rate = node.querySelector(".hm-tile-rate");
+      const text = node.querySelector(".hm-tile-text")!.getBoundingClientRect();
+      const box = node.getBoundingClientRect();
+      const nameStyle = getComputedStyle(name);
+      return [{
+        nameSize: parseFloat(nameStyle.fontSize),
+        nameWeight: Number(nameStyle.fontWeight),
+        rateSize: rate ? parseFloat(getComputedStyle(rate).fontSize) : null,
+        offCenterX: Math.abs((text.left + text.right) / 2 - (box.left + box.right) / 2),
+        offCenterY: Math.abs((text.top + text.bottom) / 2 - (box.top + box.bottom) / 2),
+        spills: text.left < box.left || text.right > box.right || text.top < box.top || text.bottom > box.bottom,
+      }];
+    });
     return {
       sameTheme,
       crossTheme,
-      nameFont: nameStyle ? { size: parseFloat(nameStyle.fontSize), weight: Number(nameStyle.fontWeight) } : null,
-      rateFont: rateStyle ? { size: parseFloat(rateStyle.fontSize), weight: Number(rateStyle.fontWeight) } : null,
+      labels,
     };
   });
 
@@ -215,8 +227,15 @@ test("1440 통합 지도에서 같은 테마 가로 이웃 타일 간격은 1px 
   expect(metrics.crossTheme.length).toBeGreaterThan(0);
   for (const gap of metrics.sameTheme) expect(gap).toBeLessThanOrEqual(1.05);
   for (const gap of metrics.crossTheme) expect(gap).toBeGreaterThanOrEqual(2.95);
-  expect(metrics.nameFont).toEqual({ size: 14, weight: 500 });
-  expect(metrics.rateFont).toEqual({ size: 13, weight: 400 });
+  expect(metrics.labels.length).toBe(72);
+  for (const label of metrics.labels) {
+    expect(label.nameSize).toBeGreaterThanOrEqual(9);
+    expect(label.nameWeight).toBe(500);
+    expect(label.nameSize).toBeGreaterThanOrEqual(label.rateSize ?? 0);
+    expect(label.offCenterX).toBeLessThanOrEqual(1);
+    expect(label.offCenterY).toBeLessThanOrEqual(1);
+    expect(label.spills).toBe(false);
+  }
 });
 
 test("등락률순 배치에서 가로세로 비 4:1을 넘는 타일은 72개 중 4개 이하다", async ({ page, scenario }) => {
@@ -314,7 +333,7 @@ async function scrollToolbarScroller(page: Page) {
       overviewShift: Math.abs(overviewRect.top - beforeOverviewTop),
       toolbarShift: Math.abs(toolbarRect.top - beforeToolbarTop),
       coveredByBar: hitsOn(overview) && hitsOn(toolbar),
-      alpha: Math.min(alphaOf(head), alphaOf(overview), alphaOf(toolbar)),
+      alpha: alphaOf(head),
     };
   });
 }
