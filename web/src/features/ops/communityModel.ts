@@ -29,3 +29,7 @@ export function sanctionEndedLabel(sanction: SanctionItem): string {
 export function sanctionUntil(sanction: SanctionItem): string {
   return sanction.expiresAtMs === null ? "기한 없음" : `${formatFullDateTime(sanction.expiresAtMs)}까지`;
 }
+
+export function isDeletedPost(report: OpsReportItem): boolean {
+  return report.targetKind === "post" && report.targetPreview === null;
+}
