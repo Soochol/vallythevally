@@ -67,6 +67,7 @@ test.each([
   ["파는 설정", IMPORTED.replace("time_stop(20)", "stop_loss(8)\ntime_stop(40)")],
   ["사는 때와 담는 종목 수", IMPORTED.replace("buy(when=c1 and (c2 or c3))", 'buy(when=c1 and (c2 or c3), max_positions=5, at="close")')],
   ["전략 이름", IMPORTED.replace("신고가 조건식", "내 전략")],
+  ["적지 않아도 일봉인 봉 주기", IMPORTED.replace(', period="1D"', "")],
 ])("%s만 다르면 바꿈이 아니다", (_, edited) => {
   compiles(edited);
   expect(sameBuyPart(edited, IMPORTED)).toBe(true);
@@ -78,6 +79,7 @@ test.each([
   ["또는을 모두로", IMPORTED.replace("c2 or c3", "c2 and c3")],
   ["대상 종목", IMPORTED.replace('markets="kospi"', 'markets="kosdaq"')],
   ["대상 종목을 뺌", IMPORTED.replace('universe(markets="kospi", exclude="etf")\n', "")],
+  ["봉 주기", IMPORTED.replace('period="1D"', 'period="1W"')],
 ])("%s이 다르면 바꿈이다", (_, edited) => {
   compiles(edited);
   expect(sameBuyPart(edited, IMPORTED)).toBe(false);
@@ -115,6 +117,21 @@ costs(commission=0.02)
     expect(restored).toContain('buy(when=c1 and (c2 or c3), rank=value, max_positions=4, at="close")');
     expect(restored).toContain('sell(when=cross_down(close, exit_line), label="이평 이탈")\nstop_loss(7)\ntake_profit(30)\ntime_stop(10)\ncosts(commission=0.02)');
     expect(restored).not.toContain("highest(high, 120)");
+  });
+
+  test("조건식대로는 봉 주기도 가져온 것으로 되돌리고 파는 설정의 글자는 둔다", () => {
+    const weekly = EDITED.replace('period="1D"', 'period="1W"');
+    compiles(weekly);
+    const restored = swapped(weekly, IMPORTED);
+    expect(sameBuyPart(restored, IMPORTED)).toBe(true);
+    expect(restored).toContain('strategy("내가 고친 전략", period="1D", capital=50_000_000)');
+    expect(restored).toContain('sell(when=cross_down(close, exit_line), label="이평 이탈")\nstop_loss(7)\ntake_profit(30)\ntime_stop(10)\ncosts(commission=0.02)');
+  });
+
+  test("가져온 쪽의 봉 주기를 적지 않은 전략에도 넣는다", () => {
+    const weekly = IMPORTED.replace('period="1D"', 'period="1W"');
+    const restored = swapped(EDITED.replace(', period="1D"', ""), weekly);
+    expect(restored).toContain('strategy("내가 고친 전략", period="1W", capital=50_000_000)');
   });
 
   test("파는 때와 함께 쓰는 문장은 남기고 넣는 쪽 이름을 바꾼다", () => {

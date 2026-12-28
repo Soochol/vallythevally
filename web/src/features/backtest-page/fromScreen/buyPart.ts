@@ -99,6 +99,24 @@ function onlyStatement(source: string, statements: Statement[], calls: CodeCall[
   return written.length === 1 && statement && source.slice(statement.from, written[0]!.from).trim() === "" ? statement : "unreadable";
 }
 
+const BAR_PERIOD_WHEN_UNWRITTEN = "1D";
+
+function barPeriod(source: string) {
+  const call = codeCalls(source).find((item) => item.name === "strategy");
+  const written = call?.args.find((arg) => arg.keyword === "period");
+  const code = written ? source.slice(written.from, written.to).replace(/^(["'])(.*)\1$/, "$2") : BAR_PERIOD_WHEN_UNWRITTEN;
+  return { code, written, call };
+}
+
+function periodEdits(target: string, donor: string) {
+  const from = barPeriod(donor).code;
+  const into = barPeriod(target);
+  if (into.code === from) return [];
+  if (into.written) return [{ start: into.written.from, end: into.written.to, text: JSON.stringify(from) }];
+  const after = into.call?.args[0]?.to;
+  return after === undefined ? [] : [{ start: after, end: after, text: `, period=${JSON.stringify(from)}` }];
+}
+
 function readBuyPart(source: string): Reading {
   const statements = statementsOf(source);
   const calls = codeCalls(source);
@@ -162,6 +180,7 @@ export function withBuyPart(target: string, donor: string): BuyPartSwap {
     { start: at, end: at, text: block },
     ...dropped.map((item) => ({ start: item.from, end: Math.min(target.length, item.to + 1), text: "" })),
     { ...into.part.when, text: write(from.part.when) },
+    ...periodEdits(target, donor),
   ].sort((a, b) => b.start - a.start || b.end - a.end);
   const source = edits.reduce((text, edit) => text.slice(0, edit.start) + edit.text + text.slice(edit.end), target);
   return { ok: true, source: source.replace(/\n{3,}/g, "\n\n") };
@@ -204,7 +223,7 @@ function canonical(source: string, { buy, when, universe, behind }: BuyPart): st
 export function sameBuyPart(one: string, other: string): boolean {
   const a = readBuyPart(one);
   const b = readBuyPart(other);
-  return a.ok && b.ok && canonical(one, a.part) === canonical(other, b.part);
+  return a.ok && b.ok && barPeriod(one).code === barPeriod(other).code && canonical(one, a.part) === canonical(other, b.part);
 }
 
 export function sellsOnlyAfter(source: string, bars: number): boolean {
