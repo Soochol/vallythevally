@@ -5,7 +5,7 @@ const viewDialog = (page: Page) => page.getByRole("dialog", { name: "보기 설�
 
 export async function valueGroup(page: Page, name: string) {
   const inline = main(page).getByRole("group", { name, exact: true });
-  const opener = main(page).getByRole("button", { name: "보기", exact: true });
+  const opener = main(page).getByRole("button", { name: "보기", exact: true, disabled: false });
   await expect(inline.or(opener).first()).toBeVisible();
   if (await inline.isVisible()) return inline;
   const dialog = viewDialog(page);

@@ -533,6 +533,7 @@ export function HeatmapPage() {
                   themes={displayBoard.themes}
                   stale={failed}
                   showsHeadline={zoomedSection === null}
+                  showsPointedTile={settings.view === "board" || zoomedSection !== null}
                 />
               )}
               <HeatmapToolbar

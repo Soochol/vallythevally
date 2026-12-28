@@ -2,6 +2,7 @@ import { memo, useMemo, useRef } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { formatPercent } from "../../lib/format";
 import { needsStrongInk, rateFill, rateSide, themeFill } from "../../lib/heat/colors";
+import { fitTileText, rateSlotOf, type TileTextSizes } from "../../lib/heat/tileFit";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { ExpandIcon } from "../../ui/icons";
 import { boardRows, type SnapshotRow } from "./arrange";
@@ -14,9 +15,11 @@ import type { ThemeChoice } from "./themeQuickEdit";
 import { useElementSize } from "./useElementSize";
 import type { RateBand, ZeroLine } from "./waterline";
 import type { InlineEditActions } from "./useHeatmapInlineEdit";
+import { useTileTextWidth } from "./useTileTextWidth";
 
 const SNAP_PX = 8;
-const COLLAPSED_LABEL_MIN_WIDTH = 52;
+const CELL_GAP_PX = 4;
+const COLLAPSED_TEXT_SIZES: TileTextSizes = { name: 12, rate: 12 };
 
 const percentOf = (value: number, whole: number) => `${(value / whole) * 100}%`;
 
@@ -151,8 +154,11 @@ const AtlasCollapsedCell = memo(function AtlasCollapsedCell({
     return filterThemeRows(section.title, rows, needle).length === 0;
   }, [section.title, rows, needle]);
 
-  const showName = cell.rect.w >= COLLAPSED_LABEL_MIN_WIDTH && cell.rect.h >= 24;
-  const showRate = cell.rect.w >= COLLAPSED_LABEL_MIN_WIDTH && cell.rect.h >= 34;
+  const widthOf = useTileTextWidth();
+  const fitted = useMemo(
+    () => fitTileText(section.title, rateSlotOf(weightedText), cell.rect.w - CELL_GAP_PX, cell.rect.h - CELL_GAP_PX, COLLAPSED_TEXT_SIZES, widthOf),
+    [section.title, weightedText, cell.rect.w, cell.rect.h, widthOf],
+  );
 
   return (
     <div
@@ -178,10 +184,12 @@ const AtlasCollapsedCell = memo(function AtlasCollapsedCell({
         style={{ backgroundColor: weighted === null ? "var(--raised)" : rateFill(weighted, range) }}
         onClick={() => onZoom(section.key)}
       >
-        {showName && (
+        {fitted && (
           <span className="hm-atlas-agg-text">
-            <b className="hm-atlas-agg-name">{section.title}</b>
-            {showRate && <span className="hm-atlas-agg-rate">{weightedText}</span>}
+            <b className="hm-atlas-agg-name" style={{ fontSize: `${fitted.nameSize}px` }}>
+              {fitted.lines.map((line, index) => <span key={index}>{line}</span>)}
+            </b>
+            {fitted.rateSize !== null && <span className="hm-atlas-agg-rate" style={{ fontSize: `${fitted.rateSize}px` }}>{weightedText}</span>}
           </span>
         )}
       </button>
