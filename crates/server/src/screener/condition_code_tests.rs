@@ -609,3 +609,14 @@ fn every_basic_condition_and_its_code_find_the_same_past_days() {
     assert!(differing.is_empty(), "{} / {compared}\n{}", differing.len(), differing.iter().take(12).cloned().collect::<Vec<_>>().join("\n"));
     assert!(non_empty * 4 >= compared * 3, "{non_empty}/{compared}");
 }
+
+#[test]
+fn the_code_ends_on_its_output_line_so_typing_at_the_end_continues_it() {
+    for (label, conditions) in all_cases() {
+        for condition in conditions {
+            let code = condition_code(&serde_json::from_value(condition).unwrap()).unwrap();
+            let last = code.source.split('\n').next_back().unwrap();
+            assert!(last.starts_with(&format!("{} = ", code.output.name)), "{label}: {last:?}");
+        }
+    }
+}

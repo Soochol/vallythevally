@@ -112,6 +112,6 @@ impl Writing {
             }
         };
         lines.push(format!("{output} = {expr}"));
-        lines.join("\n") + "\n"
+        lines.join("\n")
     }
 }
