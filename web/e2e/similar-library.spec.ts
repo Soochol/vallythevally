@@ -235,7 +235,7 @@ function installLibraryMock(scenario: Scenario) {
   };
 }
 
-test("패턴 저장·스냅숏 불러오기·오늘 시장에서 다시 찾기(NEW/저장 당시)·삭제 되돌리기를 검증한다", async ({ page, scenario }) => {
+test("한 번 눌러 저장하고 이름을 고친 모양으로 오늘 다시 찾고(NEW/저장 당시) 덮어쓰고 지운 것을 되돌린다", async ({ page, scenario }) => {
   setSamsungChart(scenario);
   const lib = installLibraryMock(scenario);
   const searches: PatternSimilarRequest[] = [];
@@ -250,92 +250,123 @@ test("패턴 저장·스냅숏 불러오기·오늘 시장에서 다시 찾기(N
   await page.goto("/chart");
   await openSimilarWindow(page);
 
-  await page.getByTestId("similar-empty-recent-5").click();
-  await expect(page.getByTestId("similar-result-count")).toContainText("2건");
+  await page.getByTestId("similar-recent-5").click();
+  await expect(page.getByTestId("similar-result-count")).toContainText("2곳");
   expect(searches).toHaveLength(1);
 
   await page.locator('[data-case-key="000660@2026-09-11"]').getByTestId("similar-row-star").click();
 
   await page.getByTestId("similar-save-btn").click();
-  await expect(page.getByTestId("similar-save-modal")).toBeVisible();
-  await page.getByTestId("similar-save-name").fill("정배열 20선 눌림");
+  await expect(page.getByTestId("similar-save-drop")).toBeVisible();
+  await expect(page.getByTestId("similar-save-btn")).toHaveText("저장됨");
+  expect(lib.counts().putCount).toBe(1);
   await page.getByTestId("similar-save-memo").fill("눌림 뒤 거래량 줄며 양봉");
   await page.getByTestId("similar-save-tag-input").fill("눌림목");
   await page.getByTestId("similar-save-tag-input").press("Enter");
-  await page.getByTestId("similar-save-submit").click();
-
-  await expect(page.getByTestId("similar-save-modal")).toHaveCount(0);
-  await expect(page.getByTestId("similar-library-trigger")).toContainText("저장된 패턴 1");
-  expect(lib.counts().putCount).toBe(1);
+  await page.getByTestId("similar-save-name").fill("정배열 20선 눌림");
+  await page.getByTestId("similar-save-name").press("Enter");
+  await expect(page.getByTestId("similar-save-drop")).toHaveCount(0);
+  await expect(page.getByTestId("similar-library-trigger")).toHaveText("정배열 20선 눌림");
+  expect(lib.counts().putCount).toBe(2);
 
   const savedId = [...lib.store.keys()][0]!;
+  expect(lib.store.size).toBe(1);
+  expect(lib.store.get(savedId)?.tags).toContain("눌림목");
 
   await page.getByTestId("similar-library-trigger").click();
-  await expect(page.getByTestId("similar-library-popover")).toBeVisible();
-  await expect(page.getByTestId(`similar-lib-card-${savedId}`)).toContainText("정배열 20선 눌림");
-  await expect(page.getByTestId(`similar-lib-card-${savedId}`)).toContainText("눌림 뒤 거래량 줄며 양봉");
-  const libraryPopover = page.getByTestId("similar-library-popover");
-  await expect(libraryPopover.locator(".pop-frame")).toHaveCount(1);
-  await expect(libraryPopover.locator(".pop-frame-title")).toContainText("저장된 패턴");
-  await expect(page.getByTestId(`similar-lib-card-${savedId}`)).toHaveClass(/win-card/);
-  expect(await page.getByTestId(`similar-lib-card-${savedId}`).evaluate((el) => getComputedStyle(el).borderTopWidth)).toBe("0px");
+  const tile = page.getByTestId(`similar-lib-open-${savedId}`);
+  await expect(tile).toHaveText("정배열 20선 눌림");
+  await expect(tile).toHaveAttribute("aria-current", "true");
+  await expect(tile).toHaveAttribute("title", /눌림 뒤 거래량 줄며 양봉/);
 
-  await page.getByTestId(`similar-lib-load-${savedId}`).click();
+  await tile.click();
   await expect(page.getByTestId("similar-library-popover")).toHaveCount(0);
-  await expect(page.getByTestId("similar-snapshot-banner")).toContainText("저장 당시 결과예요");
-  expect(searches).toHaveLength(1);
-
-  await page.getByTestId("similar-save-btn").click();
-  await expect(page.getByTestId("similar-save-overwrite")).toBeVisible();
-  await page.getByTestId("similar-save-name").fill("정배열 20선 눌림 v2");
-  await page.getByTestId("similar-save-overwrite").click();
-  await expect(page.getByTestId("similar-save-modal")).toHaveCount(0);
-  expect(lib.counts().putCount).toBe(2);
-  expect(lib.store.get(savedId)?.name).toBe("정배열 20선 눌림 v2");
-
-  await page.getByTestId("similar-research-today").click();
   await expect.poll(() => searches.length).toBe(2);
   expect(searches[1]?.ref.kind).toBe("features");
-  await expect(page.getByTestId("similar-new-banner")).toContainText("저장 뒤 새로 생긴 사례 1건");
+  await expect(page.getByTestId("similar-new-banner")).toHaveText("저장 뒤 새로 1곳");
   await expect(page.locator('[data-case-key="005380@2026-11-06"]')).toContainText("NEW");
   await expect(page.locator('[data-case-key="000660@2026-09-11"]')).toContainText("저장 당시");
 
+  await page.getByTestId("similar-detail-toggle").click();
+  await page.getByTestId("similar-vol-similar").click();
+  await expect.poll(() => searches.length).toBe(3);
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("similar-save-btn")).toHaveText("저장");
+  await page.getByTestId("similar-save-btn").click();
+  await page.getByTestId("similar-save-name").fill("정배열 20선 눌림 v2");
+  await page.getByTestId("similar-save-overwrite").click();
+  await expect(page.getByTestId("similar-save-drop")).toHaveCount(0);
+  await expect.poll(() => lib.store.get(savedId)?.name).toBe("정배열 20선 눌림 v2");
+  expect(lib.store.size).toBe(1);
+
   await page.getByTestId("similar-library-trigger").click();
-  await page.getByRole("button", { name: "#눌림목" }).click();
   lib.holdNextDelete();
+  await tile.hover();
   await page.getByTestId(`similar-lib-delete-${savedId}`).click();
   await expect.poll(() => lib.counts().deleteCount).toBe(1);
-  await expect(page.getByTestId(`similar-lib-card-${savedId}`)).toHaveCount(0);
+  await expect(tile).toHaveCount(0);
 
   await undoLatestToast(page);
   lib.releaseDelete();
-  await expect.poll(() => lib.counts().putCount).toBe(3);
-  await expect(page.getByTestId(`similar-lib-card-${savedId}`)).toBeVisible();
+  await expect.poll(() => lib.store.has(savedId)).toBe(true);
+  await expect(tile).toBeVisible();
 });
 
-test("이 브라우저에만 저장한 패턴은 마이그레이션 띠로 계정에 옮길 수 있다", async ({ page, scenario }) => {
+test("저장한 모양을 오늘 다시 찾지 못하면 저장 당시 결과를 보이고 다시 찾기를 준다", async ({ page, scenario }) => {
+  setSamsungChart(scenario);
+  installLibraryMock(scenario);
+  let failing = false;
+  scenario.on("/api/patterns/similar", (req) => {
+    const body = req.postDataJSON() as PatternSimilarRequest;
+    if (failing) return { status: 400, body: { error: { code: "bad_request", message: "검색하지 못했습니다", reason: null, retryAt: null, manualActionRequired: false } } };
+    return { body: body.ref.kind === "features" ? makeResearchResponse() : makeInitialSearchResponse() };
+  });
+
+  await page.goto("/chart");
+  await openSimilarWindow(page);
+  await page.getByTestId("similar-recent-5").click();
+  await expect(page.getByTestId("similar-result-count")).toHaveText("2곳");
+  await page.getByTestId("similar-save-btn").click();
+  await page.getByTestId("similar-save-name").press("Enter");
+  await expect(page.getByTestId("similar-save-drop")).toHaveCount(0);
+
+  failing = true;
+  await page.getByTestId("similar-library-trigger").click();
+  await page.getByTestId("similar-library-list").getByRole("button").first().click();
+  await expect(page.getByTestId("similar-snapshot-banner")).toContainText("저장 당시 결과입니다");
+  await expect(page.getByTestId("similar-match-row")).toHaveCount(2);
+
+  failing = false;
+  await page.getByTestId("similar-research-today").click();
+  await expect(page.getByTestId("similar-snapshot-banner")).toHaveCount(0);
+  await expect(page.getByTestId("similar-new-banner")).toBeVisible();
+});
+
+test("이 브라우저에만 있는 모양은 찾을 모양 목록에서 계정으로 옮길 수 있다", async ({ page, scenario }) => {
   setSamsungChart(scenario);
   const lib = installLibraryMock(scenario);
   scenario.on("/api/patterns/similar", () => ({ body: makeInitialSearchResponse() }));
 
   await page.goto("/chart");
   await openSimilarWindow(page);
-  await page.getByTestId("similar-empty-recent-5").click();
-  await expect(page.getByTestId("similar-result-count")).toContainText("2건");
-
+  await page.getByTestId("similar-recent-5").click();
+  await expect(page.getByTestId("similar-result-count")).toHaveText("2곳");
   await page.getByTestId("similar-save-btn").click();
   await page.getByTestId("similar-save-name").fill("브라우저 로컬 패턴");
-  await page.getByTestId("similar-save-target-local").click();
-  await page.getByTestId("similar-save-submit").click();
-  await expect(page.getByTestId("similar-save-modal")).toHaveCount(0);
-  expect(lib.counts().putCount).toBe(0);
+  await page.getByTestId("similar-save-name").press("Enter");
+  await expect.poll(() => [...lib.store.values()][0]?.name).toBe("브라우저 로컬 패턴");
+
+  const localOnly = [...lib.store.values()];
+  lib.store.clear();
+  await page.evaluate((patterns) => localStorage.setItem("vally:similar:localLibrary:v1", JSON.stringify(patterns)), localOnly);
+  await page.reload();
+  await expect(page.getByTestId("similar-result-count")).toHaveText("2곳");
 
   await page.getByTestId("similar-library-trigger").click();
-  await expect(page.getByTestId("similar-migrate-banner")).toContainText("이 브라우저의 패턴 1개를 계정으로 옮기기");
+  await expect(page.getByTestId("similar-migrate-banner")).toContainText("이 브라우저에만 있는 모양 1개");
   await page.getByTestId("similar-migrate-btn").click();
 
-  await expect.poll(() => lib.counts().putCount).toBe(1);
+  await expect.poll(() => lib.store.size).toBe(1);
   await expect(page.getByTestId("similar-migrate-banner")).toHaveCount(0);
   await expect(page.getByTestId("similar-library-list")).toContainText("브라우저 로컬 패턴");
-  await expect(page.getByTestId("similar-library-list")).toContainText("동기화");
 });

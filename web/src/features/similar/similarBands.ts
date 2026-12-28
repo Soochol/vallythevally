@@ -8,6 +8,7 @@ export interface SimilarSelectionBand {
   readonly range: DateIndexRange;
   readonly clamped: ClampState;
   readonly draft: boolean;
+  readonly suggested: boolean;
 }
 
 export interface SimilarBandScene {
@@ -37,6 +38,7 @@ export type SelectionHit = "resize-left" | "resize-right" | "move";
 export const BAND_VERTICAL_INSET = 4;
 export const BAND_MIN_HEIGHT = 24;
 export const HANDLE_HIT_HALF_WIDTH = 6;
+const SUGGESTED_BARS = 5;
 const MIN_BAND_WIDTH = 6;
 const MIN_AFTER_WIDTH = 8;
 const MIN_HALF_BAR = 3;
@@ -133,6 +135,7 @@ export function sceneEquals(a: SimilarBandScene, b: SimilarBandScene): boolean {
     b.selection !== null &&
     a.selection.clamped === b.selection.clamped &&
     a.selection.draft === b.selection.draft &&
+    a.selection.suggested === b.selection.suggested &&
     rangeEquals(a.selection.range, b.selection.range)
   );
 }
@@ -146,11 +149,16 @@ export interface BandResolveInput {
   readonly hasOlderBars: boolean;
   readonly caseDates: BandDates | null;
   readonly refDates: BandDates | null;
+  readonly suggestsRecent: boolean;
   readonly afterFlowDays: number;
   readonly period: Period;
 }
 
-export function resolveBandScene({ bars, hasOlderBars, caseDates, refDates, afterFlowDays, period }: BandResolveInput): SimilarBandScene {
+function recentRange(barCount: number): DateIndexRange | null {
+  return barCount < SUGGESTED_BARS ? null : { startIdx: barCount - SUGGESTED_BARS, endIdx: barCount - 1 };
+}
+
+export function resolveBandScene({ bars, hasOlderBars, caseDates, refDates, suggestsRecent, afterFlowDays, period }: BandResolveInput): SimilarBandScene {
   const caseRange = caseDates ? findDateIndices(bars, caseDates.start, caseDates.end, hasOlderBars, period) : null;
   let afterEndIdx: number | null = null;
   if (caseRange) {
@@ -158,12 +166,13 @@ export function resolveBandScene({ bars, hasOlderBars, caseDates, refDates, afte
     if (candidate > caseRange.endIdx) afterEndIdx = candidate;
   }
   const refRange = refDates ? findDateIndices(bars, refDates.start, refDates.end, hasOlderBars, period) : null;
-  const selection = refRange ? { range: refRange, clamped: null, draft: false } : null;
+  const range = refRange ?? (suggestsRecent && period === "D" ? recentRange(bars.length) : null);
+  const selection = range ? { range, clamped: null, draft: false, suggested: refRange === null } : null;
   return { caseRange, afterEndIdx, selection };
 }
 
 export function sceneWithDraft(range: DateIndexRange, clamped: ClampState): SimilarBandScene {
-  return { caseRange: null, afterEndIdx: null, selection: { range, clamped, draft: true } };
+  return { caseRange: null, afterEndIdx: null, selection: { range, clamped, draft: true, suggested: false } };
 }
 
 export function sceneAttributes(scene: SimilarBandScene): Record<string, string | undefined> {
@@ -172,6 +181,7 @@ export function sceneAttributes(scene: SimilarBandScene): Record<string, string 
     "data-scene-case": span(scene.caseRange),
     "data-scene-after-end": scene.afterEndIdx === null ? undefined : String(scene.afterEndIdx),
     "data-scene-selection": span(scene.selection?.range ?? null),
+    "data-scene-suggested": scene.selection?.suggested ? "true" : undefined,
     "data-scene-draft": scene.selection?.draft ? "true" : undefined,
     "data-scene-clamped": scene.selection?.clamped ?? undefined,
   };

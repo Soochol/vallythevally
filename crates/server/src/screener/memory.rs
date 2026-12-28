@@ -14,8 +14,8 @@ use pattern::PatternIndex;
 
 use super::engine::Cells;
 use super::period::CalendarPeriod;
-use super::store::{BOARD, LISTING_LOST, MicroFiles, RefetchMismatchRecord, Store, StoreError, date_of, date_value, load_daily_micro_files, load_minute_cutoffs, load_mismatches, market_of, stock_code, yyyymmdd};
-use crate::api::{BarField, Market};
+use super::store::{BOARD, LISTING_LOST, MicroFiles, RefetchMismatchRecord, Store, StoreError, date_of, date_value, exclusion_mask, load_daily_micro_files, load_minute_cutoffs, load_mismatches, market_of, stock_code, yyyymmdd};
+use crate::api::{BarField, ExcludeKind, Market};
 use crate::compute_gate::DetachedOnce;
 
 const BAR_COLUMNS: usize = 6;
@@ -589,6 +589,10 @@ impl Edition {
 
     pub(crate) fn stock_info(&self, stock: usize) -> Option<(&StockCode, &str, Market)> {
         self.stocks.get(stock).map(|s| (&s.code, s.name.as_str(), s.market))
+    }
+
+    pub(crate) fn is_any_kind(&self, stock: usize, kinds: &[ExcludeKind]) -> bool {
+        self.stocks.get(stock).is_some_and(|s| s.excludable_as & exclusion_mask(kinds) != 0)
     }
 
     pub(crate) fn stock_position(&self, code: &StockCode) -> Option<usize> {

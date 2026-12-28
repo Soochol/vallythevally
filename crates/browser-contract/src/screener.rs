@@ -260,6 +260,27 @@ pub enum ExcludeKind {
     MutualFund,
 }
 
+impl ExcludeKind {
+    pub fn is_status(self) -> bool {
+        match self {
+            ExcludeKind::Managed
+            | ExcludeKind::InvestmentCautionAlert
+            | ExcludeKind::InvestmentWarning
+            | ExcludeKind::InvestmentDanger
+            | ExcludeKind::InvestmentCaution
+            | ExcludeKind::ShortTermOverheated
+            | ExcludeKind::TradingHalted => true,
+            ExcludeKind::Etf
+            | ExcludeKind::Preferred
+            | ExcludeKind::Reit
+            | ExcludeKind::Spac
+            | ExcludeKind::Etn
+            | ExcludeKind::Infrastructure
+            | ExcludeKind::MutualFund => false,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export)]

@@ -1,47 +1,37 @@
 import { useEffect, useId, useRef, type UIEvent } from "react";
 import type { SimilarWindowFilters } from "../../api/generated/SimilarWindowFilters";
 import type { SearchSession, SimilarSort, VisibleMatchRow } from "../../stores/similar";
-import {
-  buildRowReason,
-  formatShortDate,
-  formatShortStartDate,
-  isStrongScore,
-  relaxationActions,
-  type CaseKey,
-} from "../../stores/similarExplain";
+import { formatShortDate, formatShortStartDate, relaxationActions, type CaseKey } from "../../stores/similarExplain";
 import { StarIcon } from "../../ui/icons";
+import { useSlidingPlate } from "../overlay/slidingPlate";
 import { Segmented } from "../ui/Segmented";
 import { TextButton, WindowToolbar } from "../ui/WindowRows";
-import { MiniCandles } from "./MiniCandles";
 
 interface SimilarMatchListProps {
-  session: SearchSession;
-  rows: readonly VisibleMatchRow[];
-  cursorIndex: number;
-  loading: boolean;
-  onSelect: (row: VisibleMatchRow) => void;
-  onToggleBookmark: (key: CaseKey) => void;
-  onSortChange: (sort: SimilarSort) => void;
-  onToggleStarredOnly: () => void;
-  onRelaxFilter: (patch: Partial<SimilarWindowFilters>) => void;
-  onScrollChange: (scrollTop: number) => void;
-  onResearchToday?: () => void;
+  readonly session: SearchSession;
+  readonly rows: readonly VisibleMatchRow[];
+  readonly cursorIndex: number;
+  readonly shownKey: CaseKey | null;
+  readonly loading: boolean;
+  readonly leaves: (row: VisibleMatchRow) => boolean;
+  readonly onSelect: (row: VisibleMatchRow) => void;
+  readonly onToggleBookmark: (key: CaseKey) => void;
+  readonly onSortChange: (sort: SimilarSort) => void;
+  readonly onToggleStarredOnly: () => void;
+  readonly onRelaxFilter: (patch: Partial<SimilarWindowFilters>) => void;
+  readonly onScrollChange: (scrollTop: number) => void;
+  readonly onResearchToday: () => void;
 }
 
-function Score({ score }: { score: number }) {
-  const rounded = Math.round(Number.isFinite(score) ? score : 0);
-  return (
-    <b className="sim-score" data-strong={isStrongScore(score) ? "" : undefined} aria-label={`일치도 ${rounded}점`}>
-      {rounded}
-    </b>
-  );
-}
+const shownRow = (box: HTMLElement) => box.querySelector<HTMLElement>("[data-shown]");
 
 export function SimilarMatchList({
   session,
   rows,
   cursorIndex,
+  shownKey,
   loading,
+  leaves,
   onSelect,
   onToggleBookmark,
   onSortChange,
@@ -95,10 +85,7 @@ export function SimilarMatchList({
     option?.scrollIntoView({ block: "nearest" });
   }, [cursorIndex, session.id]);
 
-  const activeRow = cursorIndex >= 0 ? rows[cursorIndex] ?? null : null;
-  const activeOptionId = activeRow ? `${listId}-opt-${cursorIndex}` : undefined;
-  const newCount = session.newAfterDay ? rows.filter((r) => r.isNew).length : 0;
-  const bookmarkCount = session.bookmarks.length;
+  const newCount = session.newAfterDay ? rows.filter((row) => row.isNew).length : 0;
 
   const handleScroll = (e: UIEvent<HTMLDivElement>) => {
     if (e.currentTarget.clientHeight === 0) return;
@@ -114,12 +101,12 @@ export function SimilarMatchList({
             <TextButton
               pressed={session.starredOnly}
               data-testid="similar-starred-filter"
-              title="북마크한 사례만 보기"
-              aria-label="북마크한 사례만"
+              title="별표한 사례만 보기"
+              aria-label="별표한 사례만"
               onClick={onToggleStarredOnly}
             >
               <StarIcon size={12} />
-              <span>{bookmarkCount}</span>
+              <span>{session.bookmarks.length}</span>
             </TextButton>
             <Segmented
               label="정렬"
@@ -128,8 +115,8 @@ export function SimilarMatchList({
               size="sm"
               value={session.sort}
               options={[
-                { value: "score", label: "일치도", testId: "similar-sort-score" },
-                { value: "recent", label: "최근", testId: "similar-sort-recent" },
+                { value: "score", label: "닮은 순", testId: "similar-sort-score" },
+                { value: "recent", label: "최근 순", testId: "similar-sort-recent" },
               ]}
               onChange={onSortChange}
             />
@@ -137,7 +124,7 @@ export function SimilarMatchList({
         }
       >
         <span
-          className="sim-list-title"
+          className="sim-list-count"
           data-testid="similar-result-count"
           title={
             session.scanned.total > 0
@@ -145,142 +132,117 @@ export function SimilarMatchList({
               : undefined
           }
         >
-          {rows.length}건
+          {rows.length}곳
         </span>
+        {!session.snapshotOf && session.newAfterDay && (
+          <span className="sim-list-new" data-testid="similar-new-banner">저장 뒤 새로 {newCount}곳</span>
+        )}
       </WindowToolbar>
 
       {session.snapshotOf && (
         <div className="sim-banner" data-testid="similar-snapshot-banner">
           <span>
             {session.snapshotOf.savedLastDay
-              ? `${formatShortDate(session.snapshotOf.savedLastDay)} 저장 당시 결과예요`
-              : "저장 당시 결과예요"}
+              ? `${formatShortDate(session.snapshotOf.savedLastDay)} 저장 당시 결과입니다`
+              : "저장 당시 결과입니다"}
           </span>
-          {onResearchToday && (
-            <TextButton data-testid="similar-research-today" onClick={onResearchToday}>
-              ↻ 오늘 시장에서 다시 찾기
-            </TextButton>
-          )}
+          <TextButton data-testid="similar-research-today" onClick={onResearchToday}>
+            다시 찾기
+          </TextButton>
         </div>
       )}
 
-      {!session.snapshotOf && session.newAfterDay && (
-        <div className="sim-banner sim-banner-new" data-testid="similar-new-banner">
-          <span>저장 뒤 새로 생긴 사례 {newCount}건</span>
-        </div>
-      )}
-
-      <div
-        ref={scrollRef}
-        className="sim-list-scroll"
-        data-testid="similar-match-list"
-        onScroll={handleScroll}
-      >
+      <div ref={scrollRef} className="sim-list-scroll" data-testid="similar-match-list" onScroll={handleScroll}>
         {rows.length === 0 && !loading ? (
           <div className="sim-empty-results" data-testid="similar-zero-results">
             <p className="sim-empty-title">
-              {session.starredOnly ? "북마크한 사례가 아직 없어요" : "조건에 맞는 닮은 구간이 없어요"}
+              {session.starredOnly ? "별표한 사례가 없습니다" : "조건에 맞는 닮은 구간이 없습니다"}
             </p>
-            {session.starredOnly ? (
-              <button
-                type="button"
-                className="btn btn-sm"
-                data-testid="similar-clear-starred"
-                onClick={onToggleStarredOnly}
-              >
-                전체 사례 보기
-              </button>
-            ) : (
-              <div className="sim-relax-list">
-                {relaxationActions(session.filters).map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    className="btn btn-sm"
-                    data-testid={`similar-relax-${opt.id}`}
-                    onClick={() => onRelaxFilter(opt.patch)}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-            )}
+            <div className="sim-relax-list">
+              {session.starredOnly ? (
+                <TextButton data-testid="similar-clear-starred" onClick={onToggleStarredOnly}>
+                  전체 사례 보기
+                </TextButton>
+              ) : (
+                relaxationActions(session.filters).map((action) => (
+                  <TextButton key={action.id} data-testid={`similar-relax-${action.id}`} onClick={() => onRelaxFilter(action.patch)}>
+                    {action.label}
+                  </TextButton>
+                ))
+              )}
+            </div>
           </div>
         ) : (
-          <div
-            role="listbox"
-            id={listId}
-            aria-label="닮은 사례 목록"
-            aria-activedescendant={activeOptionId}
-            className="sim-listbox"
-          >
-            {rows.map((row, idx) => {
-              const selected = idx === cursorIndex;
-              const { match } = row;
-              const reason = buildRowReason(session.reference, match, row.extraMeta?.lastBarLabel);
-
-              return (
-                <div
-                  key={row.key}
-                  id={`${listId}-opt-${idx}`}
-                  role="option"
-                  aria-selected={selected}
-                  data-case-index={idx}
-                  data-case-key={row.key}
-                  data-testid="similar-match-row"
-                  className="sim-row"
-                  onClick={() => onSelect(row)}
-                >
-                  <div className="sim-row-main">
-                    <div className="sim-row-thumb">
-                      <MiniCandles
-                        bars={match.bars}
-                        miniBars={row.extraMeta?.miniBars}
-                        coreStartIndex={match.coreStartIndex}
-                        width={64}
-                        height={36}
-                        className="sim-thumb-svg"
-                      />
-                    </div>
-                    <div className="sim-row-info">
-                      <div className="sim-row-top">
-                        <span className="sim-row-name">{match.name}</span>
-                        <span className="sim-row-date">{formatShortStartDate(match.start)}</span>
-                        {row.isNew && (
-                          <span className="win-tag" data-testid="similar-badge-new">
-                            NEW
-                          </span>
-                        )}
-                        {row.isSavedOnly && (
-                          <span className="win-tag" data-testid="similar-badge-saved">
-                            저장 당시
-                          </span>
-                        )}
-                      </div>
-                      <div className="sim-row-reason">{reason}</div>
-                    </div>
-                    <Score score={match.score} />
-                    <button
-                      type="button"
-                      className="icon-btn sim-star-btn"
-                      data-on={row.bookmarked ? "" : undefined}
-                      data-testid="similar-row-star"
-                      aria-pressed={row.bookmarked}
-                      aria-label={`${match.name} ${row.bookmarked ? "북마크 해제" : "북마크"}`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onToggleBookmark(row.key);
-                      }}
-                    >
-                      <StarIcon size={14} />
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+          <CaseRows
+            listId={listId}
+            rows={rows}
+            cursorIndex={cursorIndex}
+            shownKey={shownKey}
+            leaves={leaves}
+            onSelect={onSelect}
+            onToggleBookmark={onToggleBookmark}
+          />
         )}
       </div>
+    </div>
+  );
+}
+
+type CaseRowsProps = Pick<SimilarMatchListProps, "rows" | "cursorIndex" | "shownKey" | "leaves" | "onSelect" | "onToggleBookmark"> & {
+  readonly listId: string;
+};
+
+function CaseRows({ listId, rows, cursorIndex, shownKey, leaves, onSelect, onToggleBookmark }: CaseRowsProps) {
+  const { box, plate } = useSlidingPlate<HTMLDivElement>("y", shownRow);
+  return (
+    <div
+      ref={box}
+      role="listbox"
+      id={listId}
+      aria-label="닮은 사례 목록"
+      aria-activedescendant={cursorIndex >= 0 ? `${listId}-opt-${cursorIndex}` : undefined}
+      className="sim-listbox"
+    >
+      <span ref={plate} className="sim-row-plate" aria-hidden="true" />
+      {rows.map((row, index) => {
+        const { match } = row;
+        const score = Math.round(Number.isFinite(match.score) ? match.score : 0);
+        return (
+          <div
+            key={row.key}
+            id={`${listId}-opt-${index}`}
+            role="option"
+            aria-selected={index === cursorIndex}
+            data-case-index={index}
+            data-case-key={row.key}
+            data-shown={row.key === shownKey ? "" : undefined}
+            data-leaving={leaves(row) ? "" : undefined}
+            data-testid="similar-match-row"
+            className="sim-row"
+            onClick={() => onSelect(row)}
+          >
+            <span className="sim-row-name">{match.name}</span>
+            {row.isNew && <span className="win-tag" data-testid="similar-badge-new">NEW</span>}
+            {row.isSavedOnly && <span className="win-tag" data-testid="similar-badge-saved">저장 당시</span>}
+            <span className="sim-row-date">{formatShortStartDate(match.start)}</span>
+            <b className="sim-score" aria-label={`닮음 ${score}점`}>{score}</b>
+            <button
+              type="button"
+              className="icon-btn sim-star-btn"
+              data-on={row.bookmarked ? "" : undefined}
+              data-testid="similar-row-star"
+              aria-pressed={row.bookmarked}
+              aria-label={`${match.name} ${row.bookmarked ? "별표 해제" : "별표"}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleBookmark(row.key);
+              }}
+            >
+              <StarIcon size={14} />
+            </button>
+          </div>
+        );
+      })}
     </div>
   );
 }

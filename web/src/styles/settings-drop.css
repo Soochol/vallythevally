@@ -68,6 +68,7 @@
 .ind-win .cs-apply-all-btn { height:var(--drop-row); padding:0 var(--menu-drop-row-x); border-radius:16px; background:none; color:var(--text-2); font-size:var(--fs-s); font-weight:500; }
 .ind-win .ind-find-foot { margin:0 var(--menu-drop-pad); padding:var(--menu-drop-pad) 0; border:0; border-top:1px solid var(--menu-drop-edge); background:none; }
 .ind-win .ia-foot-scope, .ind-win .ind-find-notice { padding-left:var(--menu-drop-row-x); }
+.ui-popover[data-drop] .sim-shape-pick { border-radius:16px; }
 .tr-row[data-leaving] { opacity:0.28; }
 @media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {
   .ui-popover[data-drop] { --drop-row:var(--touch-min); --drop-pill:var(--touch-min); }

@@ -89,12 +89,11 @@ describe("ChartHeadTools F11 좁은 폭 접기", () => {
 
     expect(surface.querySelector(`.head-lead-tools [data-jump-chip="${CELL}"]`)).not.toBeNull();
     expect(screen.getByTestId("chart-head-more")).toBeTruthy();
-    expect(screen.queryByTestId("chart-similar-select-toggle")).toBeNull();
     expect(screen.queryByRole("button", { name: /지표·차트 설정/ })).toBeNull();
 
     fireEvent.click(screen.getByTestId("chart-head-more"));
     const popover = screen.getByTestId("chart-head-tools");
-    expect(popover.querySelector('[data-testid="chart-similar-select-toggle"]')).not.toBeNull();
+    expect(within(popover).getByRole("button", { name: /지표·설정/ })).toBeTruthy();
     expect(popover.querySelector(`[data-jump-chip="${CELL}"]`)).toBeNull();
   });
 
@@ -117,7 +116,7 @@ describe("ChartHeadTools F11 좁은 폭 접기", () => {
 
     expect(surface.querySelector(`.head-lead-tools [data-jump-chip="${CELL}"]`)).not.toBeNull();
     expect(screen.queryByTestId("chart-head-more")).toBeNull();
-    expect(surface.querySelector('.head-tools [data-testid="chart-similar-select-toggle"]')).not.toBeNull();
+    expect(surface.querySelector('.head-tools [aria-label="지표·설정"]')).not.toBeNull();
   });
 
   test("접힌 도구에서 설정을 누르면 지표 창이 열리고 도구 팝오버만 닫히며 호가 복기는 팝오버를 남긴다", async () => {
@@ -228,7 +227,7 @@ describe("ChartHeadTools F11 좁은 폭 접기", () => {
     expect(document.querySelectorAll('[data-testid="chart-drawing-toggle"]')).toHaveLength(0);
   });
 
-  test("넓은 창에서 오른쪽 도구 묶음은 분~년 · 호가 복기 · 과거 날짜 · 차트 설정 순서이고 유사 차트 도구가 맨 앞에 놓인다", async () => {
+  test("넓은 창에서 오른쪽 도구 묶음은 분~년 · 호가 복기 · 과거 날짜 · 차트 설정 순서로 놓인다", async () => {
     const layout = structuredClone(useLayoutStore.getState().layout);
     layout.windows = layout.windows.map((w) => (w.id === CELL && w.kind === "chart" ? { ...w, period: "1m" as const, symbol: "005930" } : w));
     useLayoutStore.setState({ layout });
@@ -249,7 +248,7 @@ describe("ChartHeadTools F11 좁은 폭 접기", () => {
       const labels = [...tools.querySelectorAll<HTMLButtonElement>("button")].map(
         (button) => button.getAttribute("aria-label") ?? button.textContent ?? "",
       );
-      expect(labels).toEqual(["구간 선택", "분봉", "일", "주", "월", "분기", "년", "호가 복기", "과거 날짜 선택", "지표·설정"]);
+      expect(labels).toEqual(["분봉", "일", "주", "월", "분기", "년", "호가 복기", "과거 날짜 선택", "지표·설정"]);
       unmount();
     }
   });

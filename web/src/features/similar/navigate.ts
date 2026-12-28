@@ -4,9 +4,9 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { WindowId } from "../../layout/kinds";
 import { kstIsoDate } from "../../lib/kst";
 import { isIntraday } from "../../lib/time";
-import { chartWindows, useLayoutStore, type SimilarWindowState } from "../../stores/layout";
+import { chartWindows, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
-import { isChartLinkedToSimilar, onSimilarLayoutSwitch, useSimilarStore, visibleMatchesOf, type SearchSession } from "../../stores/similar";
+import { onSimilarLayoutSwitch, useSimilarStore, visibleMatchesOf, type SearchSession } from "../../stores/similar";
 import { controllerFor } from "../grid/controllers";
 import { focusControllerDateRange, type FocusCoverage } from "./chartBridge";
 import { caseKeyOf, type CaseKey } from "../../stores/similarExplain";
@@ -185,22 +185,11 @@ export function jumpChartToRange(
   return true;
 }
 
-function endSelectModeOfLinkedCharts(winId: WindowId): void {
-  const layout = useLayoutStore.getState().layout;
-  const simWin = layout.windows.find((w): w is SimilarWindowState => w.id === winId && w.kind === "similar");
-  if (!simWin) return;
-  const similar = useSimilarStore.getState();
-  for (const chart of chartWindows(layout)) {
-    if (isChartLinkedToSimilar(chart, simWin)) similar.setSelectMode(chart.id, false);
-  }
-}
-
 export function navigateToCase(winId: WindowId, key: CaseKey, explicitCellId?: WindowId): boolean {
   const entry = useSimilarStore.getState().windows[winId];
   if (!entry?.session) return false;
   const match = findMatchByKey(entry.session, key);
   if (!match) return false;
-  endSelectModeOfLinkedCharts(winId);
   const cellId = findTargetChartForSimilar(winId, explicitCellId)?.id ?? null;
   if (!cellId) {
     useSimilarStore.getState().selectCase(winId, key);

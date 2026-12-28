@@ -241,7 +241,7 @@ test("유사 패턴 사례를 띄운 6,000봉 일봉 차트를 3초간 끄는 �
   expect(await cell(page).evaluate((element) => window.perfHarness.perfHarnessSelectChart(element))).toBe(true);
 
   await openSimilarWindow(page);
-  await page.getByTestId("similar-empty-recent-5").click();
+  await page.getByTestId("similar-recent-5").click();
   const rows = page.getByTestId("similar-match-row");
   await expect(rows).toHaveCount(MATCH_COUNT);
   await rows.nth(CHOSEN_ROW).click();

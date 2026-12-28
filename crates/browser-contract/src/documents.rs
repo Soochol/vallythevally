@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::common::{KstDate, Period, Revision, SymbolCode, UnixSeconds, Venue};
+use crate::screener::ExcludeKind;
 pub use crate::memo::*;
 use crate::news::NewsScope;
 use crate::rankings::Ranking;
@@ -444,7 +445,7 @@ pub struct SimilarLastRef {
     pub end: KstDate,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct SimilarWindowFilters {
@@ -458,6 +459,9 @@ pub struct SimilarWindowFilters {
     pub dir: SimilarDirectionFilter,
     pub period: SimilarPeriodFilter,
     pub scope: SimilarScopeFilter,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<ExcludeKind>>", optional)]
+    pub exclude: Vec<ExcludeKind>,
 }
 
 impl Default for SimilarWindowFilters {
@@ -473,6 +477,7 @@ impl Default for SimilarWindowFilters {
             dir: SimilarDirectionFilter::All,
             period: SimilarPeriodFilter::FiveYears,
             scope: SimilarScopeFilter::All,
+            exclude: Vec::new(),
         }
     }
 }

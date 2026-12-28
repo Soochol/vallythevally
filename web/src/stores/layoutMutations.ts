@@ -145,7 +145,8 @@ export function patchSimilarWindow(
       w.filters.barPosition === nextFilters.barPosition &&
       w.filters.dir === nextFilters.dir &&
       w.filters.period === nextFilters.period &&
-      w.filters.scope === nextFilters.scope);
+      w.filters.scope === nextFilters.scope &&
+      String(w.filters.exclude ?? []) === String(nextFilters.exclude ?? []));
   if (sameRef && sameFilters) return w;
   const next: SimilarWindowState = { id: w.id, link: w.link, kind: "similar" };
   if (nextLastRef !== undefined) next.lastRef = nextLastRef;

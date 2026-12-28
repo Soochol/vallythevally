@@ -13,7 +13,6 @@ import { windowId } from "../../layout/kinds";
 import { DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { useSimilarStore } from "../../stores/similar";
-import { SimilarChartHeadTools } from "./SimilarChartHeadTools";
 import { SimilarChartOverlay } from "./SimilarChartOverlay";
 import { SimilarBandSource } from "./similarBandsPrimitive";
 import { SimilarNavBar } from "./SimilarNavBar";
@@ -206,7 +205,7 @@ function resetStores() {
     groupSymbols: {},
   });
   useSelectionStore.setState({ activeCell: CELL, hoveredCell: null, dialog: null, chartPop: null, toast: null });
-  useSimilarStore.setState({ windows: {}, selectModeByCell: {} });
+  useSimilarStore.setState({ windows: {} });
 }
 
 async function searchReference() {
@@ -337,7 +336,6 @@ describe("SimilarChartOverlay selecting a range", () => {
 
   async function startSelecting() {
     await searchReference();
-    useSimilarStore.getState().setSelectMode(CELL, true);
     const chart = makeChart();
     const mounted = mountOverlay(chart);
     return { chart, ...mounted };
@@ -346,7 +344,7 @@ describe("SimilarChartOverlay selecting a range", () => {
   it("updates the draft at most once per frame however many pointer moves arrive", async () => {
     const { chart, commits } = await startSelecting();
     const startX = xOfIndex(170);
-    act(() => void chart.host.dispatchEvent(pointer("pointerdown", { clientX: startX })));
+    act(() => void chart.host.dispatchEvent(pointer("pointerdown", { clientX: startX, shiftKey: true })));
     const rendered = commits.overlay;
     const redraws = chart.requestUpdate.mock.calls.length;
 
@@ -376,7 +374,7 @@ describe("SimilarChartOverlay selecting a range", () => {
     search.mockClear();
     expect(screen.queryByTestId("similar-sel-tag")).toBeNull();
 
-    act(() => void chart.host.dispatchEvent(pointer("pointerdown", { clientX: xOfIndex(170) })));
+    act(() => void chart.host.dispatchEvent(pointer("pointerdown", { clientX: xOfIndex(170), shiftKey: true })));
     window.dispatchEvent(pointer("pointermove", { clientX: xOfIndex(175) }));
     frames.flush();
     expect(screen.getByTestId("similar-sel-tag").textContent).toMatch(/^6봉 · \d\d\.\d\d–\d\d\.\d\d$/);
@@ -401,11 +399,9 @@ describe("SimilarChartOverlay selecting a range", () => {
     await act(async () => void window.dispatchEvent(pointer("pointerup", { clientX: rightEdge + 20 })));
     expect(search).toHaveBeenCalledTimes(1);
     expect(search.mock.calls[0]![0]).toMatchObject({ ref: { start: "2026-11-02", end: "2026-11-08" } });
-    expect(useSimilarStore.getState().selectModeByCell[CELL]).toBe(false);
     search.mockClear();
 
     await searchReference();
-    act(() => useSimilarStore.getState().setSelectMode(CELL, true));
     search.mockClear();
     const body = xOfIndex(156);
     act(() => void chart.host.dispatchEvent(pointer("pointerdown", { clientX: body })));
@@ -434,7 +430,7 @@ describe("SimilarChartOverlay selecting a range", () => {
     expect(chart.host.dataset.similarCursor).toBeUndefined();
   });
 
-  it("starts a new selection with Shift over the reference box when select mode is off", async () => {
+  it("starts a new selection with Shift over the reference box", async () => {
     await searchReference();
     const chart = makeChart();
     mountOverlay(chart);
@@ -451,11 +447,38 @@ describe("SimilarChartOverlay selecting a range", () => {
     expect(search.mock.calls[0]![0]).toMatchObject({ ref: { kind: "bars", start: "2026-11-04", end: "2026-11-08" } });
   });
 
+  it("leaves a plain press outside the band to the chart", async () => {
+    const { chart } = await startSelecting();
+    const search = vi.mocked(api.searchSimilarPatterns);
+    search.mockClear();
+    const press = pointer("pointerdown", { clientX: xOfIndex(170) });
+    act(() => void chart.host.dispatchEvent(press));
+    window.dispatchEvent(pointer("pointermove", { clientX: xOfIndex(176) }));
+    await act(async () => void window.dispatchEvent(pointer("pointerup", { clientX: xOfIndex(176) })));
+    expect(press.defaultPrevented).toBe(false);
+    expect(search).not.toHaveBeenCalled();
+  });
+
+  it("offers the last five bars before the first search and searches once they are dragged", async () => {
+    const search = vi.spyOn(api, "searchSimilarPatterns").mockResolvedValue(response());
+    const chart = makeChart();
+    mountOverlay(chart);
+    expect(sceneOf().selection).toBe("195-199");
+    expect(overlayRoot().getAttribute("data-scene-suggested")).toBe("true");
+
+    act(() => void chart.host.dispatchEvent(pointer("pointerdown", { clientX: xOfIndex(197) })));
+    window.dispatchEvent(pointer("pointermove", { clientX: xOfIndex(195) }));
+    frames.flush();
+    await act(async () => void window.dispatchEvent(pointer("pointerup", { clientX: xOfIndex(195) })));
+    expect(search).toHaveBeenCalledTimes(1);
+    expect(search.mock.calls[0]![0]).toMatchObject({ ref: { start: "2026-12-11", end: "2026-12-15" } });
+  });
+
   it("drops the draft without searching when Escape is pressed mid-drag", async () => {
     const { chart } = await startSelecting();
     const search = vi.mocked(api.searchSimilarPatterns);
     search.mockClear();
-    act(() => void chart.host.dispatchEvent(pointer("pointerdown", { clientX: xOfIndex(170) })));
+    act(() => void chart.host.dispatchEvent(pointer("pointerdown", { clientX: xOfIndex(170), shiftKey: true })));
     window.dispatchEvent(pointer("pointermove", { clientX: xOfIndex(176) }));
     frames.flush();
     expect(sceneOf().draft).toBe("true");
@@ -493,13 +516,13 @@ describe("SimilarNavBar on the chart", () => {
     expect(bar.getAttribute("data-nav-kind")).toBe("case");
     expect(screen.getByTestId("similar-nav-pos").textContent).toBe("2 / 8");
     expect(screen.getByTestId("similar-nav-score").textContent).toBe("88");
-    expect(bar.textContent).toBe("‹2 / 8›88☆↶");
+    expect(bar.textContent).toBe("‹2 / 8›88☆돌아가기");
     expect(bar.textContent).not.toContain("삼성전자");
     expect(bar.textContent).not.toContain("Esc");
     expect(bar.querySelector("kbd, .ui-kbd")).toBeNull();
     const back = screen.getByTestId("similar-nav-ref");
-    expect(back.getAttribute("title")).toBe("기준 패턴으로 돌아가기 (Esc)");
-    expect(back.getAttribute("aria-label")).toBe("기준 패턴으로 돌아가기 (Esc)");
+    expect(back.getAttribute("title")).toBe("기준으로 돌아가기 (Esc)");
+    expect(back.getAttribute("aria-label")).toBe("기준으로 돌아가기 (Esc)");
   });
 
   it("shows the resume bar for a case as 사례 position, 기준 and close without the old sentence", async () => {
@@ -529,17 +552,5 @@ describe("SimilarNavBar resume bar for the reference", () => {
     expect(screen.getByTestId("similar-nav-resume").textContent).toBe("↶ 기준");
     expect(screen.queryByTestId("similar-nav-ref")).toBeNull();
     expect(screen.getByTestId("similar-nav-bar").textContent).toBe("↶ 기준×");
-  });
-});
-
-describe("SimilarChartHeadTools", () => {
-  beforeEach(resetStores);
-  afterEach(cleanup);
-
-  it("offers only the range select button and keeps the recent-5 search off the chart head", () => {
-    render(<SimilarChartHeadTools cellId={CELL} />);
-    expect(screen.getByTestId("chart-similar-select-toggle").textContent).toBe("구간 선택");
-    expect(screen.queryByTestId("chart-similar-recent-5")).toBeNull();
-    expect(screen.queryByText("최근 5봉")).toBeNull();
   });
 });

@@ -7,6 +7,7 @@ export interface WantedBandScene {
   readonly symbol: SymbolCode;
   readonly caseDates: BandDates | null;
   readonly refDates: BandDates | null;
+  readonly suggestsRecent: boolean;
   readonly afterFlowDays: number;
 }
 
@@ -61,6 +62,7 @@ export function createBandSceneResolver(
             hasOlderBars: view.hasOlderBars,
             caseDates: wanted.caseDates,
             refDates: wanted.refDates,
+            suggestsRecent: wanted.suggestsRecent,
             afterFlowDays: wanted.afterFlowDays,
             period,
           })
