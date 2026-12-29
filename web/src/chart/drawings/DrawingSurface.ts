@@ -1251,12 +1251,12 @@ export class DrawingSurface implements ChartExtension {
       this.focus();
       return;
     }
-    if (this.keepsDrawing()) { this.endDrawingRun(); return; }
+    const session = useDrawingSession.getState();
+    if (session.tool !== null || session.mode !== null || this.keepsDrawing()) { this.endDrawingRun(); return; }
     this.reset();
     this.focus();
     const hitInfo = this.hitAt(this.local(e));
     const id = !hitInfo || hitInfo.hit.kind === "empty" ? null : hitInfo.hit.id;
-    const session = useDrawingSession.getState();
     if (id && !this.cell().selected.includes(id)) session.select(this.cellId, [id]);
     session.patchCell(this.cellId, { popup: { x: e.clientX, y: e.clientY, id, fromChart: true } });
   }

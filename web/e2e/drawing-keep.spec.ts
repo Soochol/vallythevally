@@ -164,7 +164,21 @@ test("연속 그리기가 켜진 채 Esc를 누르면 같은 해제가 일어나
   expect(scenario.documents.drawings("005930")).toHaveLength(0);
 });
 
-test("연속 그리기가 꺼져 있으면 우클릭은 차트 메뉴를 열고 Esc는 도구를 푼다", async ({ page, scenario }) => {
+for (const { key, name } of [{ key: "T", name: "추세선" }, { key: "E", name: "지우개" }]) {
+  test(`${name} 상태로 차트에서 우클릭하면 메뉴 없이 선택 도구로 돌아가고 한 번 더 우클릭하면 메뉴가 열린다`, async ({ page }) => {
+    await open(page);
+    await cell(page).focus();
+    await page.keyboard.press(key);
+    await picked(page, name);
+    await chartRightClick(page);
+    await picked(page, "선택 도구");
+    await expect(menu(page)).toHaveCount(0);
+    await chartRightClick(page);
+    await expect(menu(page)).toBeVisible();
+  });
+}
+
+test("고른 도구가 없으면 우클릭은 차트 메뉴를 열고 Esc는 도구를 푼다", async ({ page, scenario }) => {
   await open(page);
   await cell(page).focus();
   await page.keyboard.press("T");
