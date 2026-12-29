@@ -50,8 +50,6 @@ test("공개 모드 매매 복기는 직결 엔진으로 지난 날 체결을 �
   await page.reload();
   await expect(periodGroup).toBeVisible();
   await expect.poll(() => fillDaysAsked(kiwoom).length).toBeGreaterThan(askedBeforeReload);
-  await periodGroup.getByRole("button", { name: "일", exact: true }).click();
-  await page.getByRole("button", { name: "이전 기간" }).click();
   await expect(page.getByTestId("journal-detail-name")).toHaveText("삼성전자");
   await expect(page.getByTestId("journal-memo-input")).toHaveValue("첫 눌림 돌파 후 목표가 청산");
   expect(fillDaysAsked(kiwoom).slice(askedBeforeReload)).not.toContain(day.pastDayCompact);

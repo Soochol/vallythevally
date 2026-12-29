@@ -1,0 +1,117 @@
+import type { Page } from "@playwright/test";
+import type { Fill } from "../src/api/generated/contract/Fill";
+import { showDirectMeta, test } from "./fixtures/direct-app";
+import { HISTORY_CLOCK_RATE, kiwoomFillsOf, kiwoomRealizedOf, openDirectJournal } from "./fixtures/journal-direct";
+import type { SyntheticKiwoom } from "./fixtures/kiwoom-direct/synthetic";
+import type { SyntheticGateway } from "./fixtures/vault";
+import { createJournalSampleDay, setupOperatorJournalRoutes } from "./fixtures/operator/parity";
+import { expect, type Scenario } from "./harness";
+
+const NOW = new Date("2026-12-11T13:30:00+09:00");
+const BOUGHT_DAY = "20261210";
+const at = (time: string) => Date.parse(`2026-12-10T${time}+09:00`);
+const fill = (orderNo: string, side: "buy" | "sell", quantity: number, price: number, time: string): Fill => ({
+  orderNo, symbol: "005930", side, quantity, price, filledAtMs: at(time), venue: "krx",
+});
+
+const BOUGHT = fill("B1", "buy", 90, 70_000, "11:12:00");
+const PART_SOLD = fill("S1", "sell", 10, 71_000, "11:40:00");
+
+const balanceOf = (quantity: number, price: number) =>
+  JSON.stringify({
+    tot_pur_amt: "0", tot_evlt_amt: "0", tot_evlt_pl: "0",
+    acnt_evlt_remn_indv_tot: quantity === 0 ? [] : [{ stk_cd: "A005930", stk_nm: "삼성전자", evltv_prft: "0", prft_rt: "0.00", pur_pric: "70000", rmnd_qty: String(quantity), trde_able_qty: String(quantity), cur_prc: String(price), crd_tp: "00" }],
+    return_code: 0, return_msg: "정상",
+  });
+
+interface Rig {
+  readonly page: Page;
+  readonly scenario: Scenario;
+  readonly kiwoom: SyntheticKiwoom;
+  readonly gateway: SyntheticGateway;
+}
+
+async function openWith({ page, scenario, kiwoom, gateway }: Rig, items: readonly Fill[], heldQuantity: number, boughtDay = BOUGHT_DAY): Promise<void> {
+  await page.clock.setSystemTime(NOW);
+  gateway.engineClockRate = HISTORY_CLOCK_RATE;
+  await showDirectMeta(page.context(), gateway);
+  setupOperatorJournalRoutes(scenario, createJournalSampleDay(NOW.getTime()));
+  const days = [{ day: boughtDay, items: [...items] }];
+  const fills = kiwoomFillsOf(days);
+  const realized = kiwoomRealizedOf(days, { fee: 100, tax: 1_420 });
+  kiwoom.apiAnswer = (request) => (request.apiId === "kt00018" ? { body: balanceOf(heldQuantity, 72_000) } : (realized(request) ?? fills(request)));
+  await openDirectJournal(page, kiwoom);
+}
+
+test("사기만 한 종목은 마지막으로 매매한 날에 보유 중으로 열리고 메모를 쓸 수 있다", async ({ page, scenario, kiwoom, gateway }) => {
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await openWith({ page, scenario, kiwoom, gateway }, [BOUGHT], 90);
+
+  await expect(page.getByTestId("journal-period-label")).toContainText("2026.12.10");
+  const held = page.getByTestId("journal-held-row-005930");
+  await expect(held).toContainText("11:12에 삼");
+  await expect(held).toContainText("90주");
+  await expect(page.getByTestId("journal-list-count")).toHaveText("거래 0건");
+  await expect(page.getByTestId("journal-held-count")).toHaveText("보유 중 1건");
+  await expect(page.getByTestId("journal-summary-net")).toContainText("0원");
+  await expect(page.getByText("12월 10일 목 11:12에 샀고 90주를 들고 있습니다")).toBeVisible();
+  await expect(page.getByText("70,000원, 72,000원")).toBeVisible();
+  await expect(page.getByTestId("journal-review-progress")).toContainText("복기 0/1");
+  await page.getByTestId("journal-memo-input").fill("눌림에서 샀다");
+  await expect(page.getByTestId("journal-review-progress")).toContainText("복기 1/1");
+
+  await page.getByRole("button", { name: "다음 기간", exact: true }).click();
+  await expect(held).toHaveCount(0);
+});
+
+test("일부만 판 종목은 판 수량과 남은 수량이 따로 보이고 실현손익에는 판 것만 든다", async ({ page, scenario, kiwoom, gateway }) => {
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await openWith({ page, scenario, kiwoom, gateway }, [BOUGHT, PART_SOLD], 80);
+
+  await expect(page.getByTestId("journal-held-row-005930")).toContainText("80주");
+  await expect(page.getByTestId("journal-trade-row-005930")).toBeVisible();
+  await expect(page.getByTestId("journal-list-count")).toHaveText("거래 1건");
+  await expect(page.getByTestId("journal-summary-net")).toContainText("+8,480원");
+  await expect(page.getByText("80주를 들고 있습니다. 함께 산 10주는 팔았습니다")).toBeVisible();
+
+  await page.getByTestId("journal-go-analytics").click();
+  await expect(page.getByTestId("analytics-period-label")).toContainText("2026년 12월");
+  await page.getByTestId("journal-back-btn").click();
+  await expect(page.getByTestId("journal-period-label")).toContainText("2026.12.10");
+});
+
+test("지난달에 사서 들고 있는 종목은 그 달을 열어도 그 뒤의 체결을 확인해 보유 중으로 보인다", async ({ page, scenario, kiwoom, gateway }) => {
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await openWith({ page, scenario, kiwoom, gateway }, [BOUGHT], 90, "20261120");
+  await expect(page.getByTestId("journal-period-label")).toContainText("2026.12.11");
+  await page.getByRole("group", { name: "기간 단위" }).getByRole("button", { name: "월", exact: true }).click();
+  await page.getByRole("button", { name: "이전 기간", exact: true }).click();
+  await expect(page.getByTestId("journal-held-row-005930")).toBeVisible();
+
+  const rail = page.getByRole("navigation", { name: "옆 막대" });
+  await rail.getByRole("link", { name: "히트맵", exact: true }).click();
+  await expect(page).toHaveURL(/\/heatmap$/);
+  await rail.getByRole("link", { name: "매매 복기", exact: true }).click();
+  await expect(page.getByTestId("journal-period-label")).toContainText("2026년 11월");
+  await expect(page.getByTestId("journal-held-row-005930")).toContainText("90주");
+});
+
+test("잔고에 없는 종목은 보유 중으로 보이지 않는다", async ({ page, scenario, kiwoom, gateway }) => {
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await openWith({ page, scenario, kiwoom, gateway }, [BOUGHT], 0);
+  await expect(page.getByTestId("journal-period-label")).toContainText("2026.12.10");
+  await expect(page.getByTestId("journal-sync-status")).toHaveCount(0);
+  await expect(page.getByTestId("journal-empty-state")).toBeVisible();
+  await expect(page.getByTestId("journal-held-row-005930")).toHaveCount(0);
+});
+
+test("휴대폰에서도 보유 중인 종목이 위에 보이고 거래 시트가 열린다", async ({ page, scenario, kiwoom, gateway }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openWith({ page, scenario, kiwoom, gateway }, [BOUGHT, PART_SOLD], 80);
+  await expect(page.getByTestId("phone-journal-held-heading")).toHaveText("보유 중 1건");
+  await expect(page.getByTestId("phone-journal-trade-row")).toHaveCount(1);
+  await page.getByTestId("phone-journal-held-row").click();
+  const sheet = page.getByTestId("phone-journal-trade-sheet");
+  await expect(sheet).toContainText("함께 산 10주는 팔았습니다");
+  await expect(sheet).toContainText("70,000 → 72,000원");
+});

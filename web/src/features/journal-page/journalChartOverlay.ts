@@ -224,12 +224,26 @@ export class JournalTradeOverlay implements ISeriesPrimitive<Time> {
       ctx.save();
       const bw = Math.max(4, barSpacing * rx);
       const multiTrade = trades.length > 1;
+      const tagHeight = 18 * ry;
+      const drawPriceTag = (tag: string, y: number, color: string) => {
+        setFont(10.5, 600);
+        const padX = 6 * rx;
+        const boxW = ctx.measureText(tag).width + padX * 2;
+        const bx = Math.max(6 * rx, W - boxW - 8 * rx);
+        const by = clamp(y - tagHeight / 2, 4 * ry, H - tagHeight - 4 * ry);
+        ctx.fillStyle = palette.raised;
+        fillRoundedRect(ctx, bx, by, boxW, tagHeight, 4 * rx);
+        ctx.fillStyle = color;
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        ctx.fillText(tag, bx + padX, by + tagHeight / 2);
+      };
 
       trades.forEach((trade, tradeIdx) => {
         const firstBuy = trade.buys[0];
         const lastSell = trade.sells[trade.sells.length - 1];
         const entryIdx = firstBuy ? findBarIndexForFill(bars, firstBuy, tf) : -1;
-        const exitIdx = lastSell ? findBarIndexForFill(bars, lastSell, tf) : -1;
+        const exitIdx = trade.held !== undefined ? bars.length - 1 : lastSell ? findBarIndexForFill(bars, lastSell, tf) : -1;
         const isProfit = tradePnl(trade, afterCost) >= 0;
 
         if (entryIdx >= 0 && exitIdx >= 0) {
@@ -298,21 +312,23 @@ export class JournalTradeOverlay implements ISeriesPrimitive<Time> {
           }
           ctx.setLineDash([]);
 
-          if (!multiTrade) {
-            setFont(10.5, 600);
-            const tag = `평단 ${formatWon(trade.avgBuy, false)}`;
-            const padX = 6 * rx;
-            const boxH = 18 * ry;
-            const boxW = ctx.measureText(tag).width + padX * 2;
-            const bx = Math.max(6 * rx, W - boxW - 8 * rx);
-            const by = clamp(yLine - boxH / 2, 4 * ry, H - boxH - 4 * ry);
-            ctx.fillStyle = palette.raised;
-            fillRoundedRect(ctx, bx, by, boxW, boxH, 4 * rx);
-            ctx.fillStyle = palette.text;
-            ctx.textAlign = "left";
-            ctx.textBaseline = "middle";
-            ctx.fillText(tag, bx + padX, by + boxH / 2);
-          }
+          if (!multiTrade) drawPriceTag(`평단 ${formatWon(trade.avgBuy, false)}`, yLine, palette.text);
+        }
+
+        const nowY = trade.held === undefined ? null : toY(trade.held.price);
+        if (trade.held !== undefined && nowY !== null && nowY >= 0 && nowY <= H) {
+          const color = isProfit ? palette.up : palette.down;
+          const yLine = Math.round(nowY) + 0.5;
+          const xEntry = toX(entryIdx);
+          ctx.strokeStyle = color;
+          ctx.lineWidth = Math.max(1, ry);
+          ctx.beginPath();
+          ctx.moveTo(xEntry === null ? 0 : Math.max(0, xEntry), yLine);
+          ctx.lineTo(W, yLine);
+          ctx.stroke();
+          const gap = avgY === null ? tagHeight : nowY - avgY;
+          const shift = Math.abs(gap) >= tagHeight ? 0 : Math.sign(gap || 1) * (tagHeight - Math.abs(gap));
+          drawPriceTag(`지금 ${formatWon(trade.held.price, false)}`, yLine + shift, color);
         }
       });
 

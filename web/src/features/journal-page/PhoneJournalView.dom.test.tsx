@@ -82,6 +82,7 @@ beforeEach(() => {
     selection: null,
     period: { type: "month", anchor: "2026-12-18" },
     anchorTouched: true,
+    periodPicked: true,
     afterCost: true,
     filters: EMPTY_FILTERS,
     quick: "all",

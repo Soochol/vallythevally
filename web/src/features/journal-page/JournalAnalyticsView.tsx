@@ -109,6 +109,7 @@ export function JournalAnalyticsView({
   const clearFilter = useJournalStore((s) => s.clearFilter);
   const setView = useJournalStore((s) => s.setView);
   const selectTrade = useJournalStore((s) => s.selectTrade);
+  const keepPeriod = useJournalStore((s) => s.keepPeriod);
   const setDemoMode = useJournalStore((s) => s.setDemoMode);
 
   useEffect(() => {
@@ -588,6 +589,7 @@ export function JournalAnalyticsView({
                       onClick={() => {
                         if (flowHover === null) return;
                         if (flowHover.targetTradeId !== null) {
+                          keepPeriod();
                           selectTrade(flowHover.targetTradeId);
                           void navigate("/journal");
                         } else if (flowHover.targetDay !== null) {

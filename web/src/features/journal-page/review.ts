@@ -10,6 +10,7 @@ export function isReviewed(trade: JournalTrade, saved: JournalNote | undefined):
 }
 
 export function matchesQuick(trade: JournalTrade, quick: JournalQuickFilter, reviewed: (trade: JournalTrade) => boolean): boolean {
+  if (trade.held !== undefined && (quick === "intraday" || quick === "swing")) return false;
   if (quick === "intraday") return !trade.swing;
   if (quick === "swing") return trade.swing;
   if (quick === "scaled") return trade.styleIdx !== 0;
@@ -134,7 +135,7 @@ export function observations(
 ): readonly string[] {
   const out: (string | null)[] = [afterSale(trade, bars, tf), averaging(trade)];
   const high = trade.afterBuy?.high ?? 0;
-  if (high >= 1 && high - trade.exitRet >= 1) {
+  if (trade.held === undefined && high >= 1 && high - trade.exitRet >= 1) {
     out.push(`수수료·세금을 빼기 전 값으로, 산 뒤 5분 안에 ${formatPct(high)}까지 올랐는데 ${formatPct(trade.exitRet)}에 팔았습니다`);
   }
   const same = periodTrades.filter((other) => other.code === trade.code);
