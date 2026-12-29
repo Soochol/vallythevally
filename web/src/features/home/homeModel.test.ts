@@ -71,6 +71,7 @@ describe("홈 순위와 테마", () => {
     const reasons = new Map([newsOf("반대", "악재"), newsOf("공시", "공급계약", true), newsOf("큰", "[특징주] 큰종목, 수주 소식"), newsOf("작은", "신약")]);
     expect(pickThemeReason(stocks, reasons, "up")).toEqual({ code: "큰", text: "수주 소식" });
     expect(pickThemeReason(stocks.slice(0, 2), reasons, "up")).toEqual({ code: "공시", text: "공급계약" });
+    expect(pickThemeReason(stocks, new Map([newsOf("큰", "큰종목·다른종목, 동반 강세")]), "up")).toEqual({ code: "큰", text: "큰종목·다른종목, 동반 강세" });
     expect(pickThemeReason(stocks, new Map(), "up")).toBeNull();
   });
 

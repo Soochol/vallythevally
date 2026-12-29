@@ -129,7 +129,7 @@ function reasonBesideName(text: string, name: string): string {
   const body = text.replace(BRACKETED_HEAD, "");
   if (!body.startsWith(name)) return body;
   const rest = body.slice(name.length);
-  return /^[,·]\s*\S/.test(rest) ? rest.slice(1).trimStart() : body;
+  return /^,\s*\S/.test(rest) ? rest.slice(1).trimStart() : body;
 }
 
 export function pickThemeReason(

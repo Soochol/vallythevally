@@ -24,7 +24,7 @@ export function HomeStockTip({ anchor, width, height, children }: { readonly anc
     const box = ref.current!.getBoundingClientRect();
     const right = x + r + ANCHOR_GAP_PX;
     const left = right + box.width > width - EDGE_GAP_PX ? x - r - ANCHOR_GAP_PX - box.width : right;
-    setPlace({ left, top: Math.max(EDGE_GAP_PX, Math.min(height - box.height - EDGE_GAP_PX, y - box.height / 2)) });
+    setPlace({ left: Math.max(EDGE_GAP_PX, left), top: Math.max(EDGE_GAP_PX, Math.min(height - box.height - EDGE_GAP_PX, y - box.height / 2)) });
   }, [stock.code, x, y, r, width, height, size]);
 
   return (
