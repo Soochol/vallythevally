@@ -261,6 +261,29 @@ test("누른 줄의 종목명이 없으면 종목명 옮기기 없이 올라온�
   await expect(stockName(page)).toBeVisible();
 });
 
+test("올라오는 한 장의 이유 뱃지는 커서가 지나가도 카드를 열지 않고 다 올라온 뒤에는 연다", async ({ page }) => {
+  await page.goto("/?screen=watch");
+  await page.getByTestId("phone-site-header").getByRole("button", { name: "종목 검색", exact: true }).click();
+  const search = page.getByRole("dialog", { name: "종목 검색" });
+  await search.getByRole("combobox").fill("삼성전자");
+  await holdMotion(page);
+  await search.getByRole("option").first().click();
+  await expect(sheet(page)).toHaveAttribute("data-phase", "opening");
+  const badge = sheet(page).getByTestId("move-reason-badge");
+  const card = page.getByTestId("move-reason-card");
+  await expect(badge).toBeAttached();
+  await seekMotion(page, 0.5);
+  const rising = (await badge.boundingBox())!;
+  await page.mouse.move(rising.x + rising.width / 2, rising.y + rising.height / 2);
+  await expect(card).toHaveCount(0);
+
+  await page.mouse.move(0, 0);
+  await releaseMotion(page);
+  await expectOpen(page);
+  await badge.hover();
+  await expect(card).toHaveCount(1);
+});
+
 for (const background of BACKGROUNDS) {
   test(`${background.name} 위의 한 장은 끌어내리기·손잡이·뒤로 가기로 닫혀 보던 화면·보기·스크롤·주소가 그대로다`, async ({ page, scenario }) => {
     seedBackgrounds(scenario);

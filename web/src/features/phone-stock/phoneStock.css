@@ -110,6 +110,10 @@
   position: relative;
 }
 
+.phone-stock-sheet[data-phase="opening"] .phone-stock-reason [data-move-reason-badge] {
+  pointer-events: none;
+}
+
 .phone-stock-reason [data-move-reason-badge]::before {
   position: absolute;
   inset: calc(-1 * var(--s3)) 0;
