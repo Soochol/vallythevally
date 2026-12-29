@@ -187,7 +187,7 @@ pub fn flat_bar(t: f64, price: f64, volume: f64) -> Bar {
 }
 
 pub fn chart_bar(bars: &Synthetic, i: usize) -> Bar {
-    Bar { t: bars.t[i] as f64, open: bars.open[i], high: bars.high[i], low: bars.low[i], close: bars.close[i], volume: bars.volume[i], value: f64::NAN, materials: Materials::default() }
+    Bar { t: bars.t[i] as f64, open: bars.open[i], high: bars.high[i], low: bars.low[i], close: bars.close[i], volume: bars.volume[i], value: bars.value[i], materials: Materials::default() }
 }
 
 pub fn drawn_lines(source: &str, bars: impl IntoIterator<Item = Bar>) -> Vec<Vec<f64>> {

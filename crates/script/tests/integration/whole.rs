@@ -229,21 +229,6 @@ fn bars_given_as_columns_run_like_bars_given_one_by_one() {
 }
 
 #[test]
-fn a_bar_without_a_traded_value_is_estimated_from_its_high_low_and_close() {
-    let given = BarColumns {
-        t: &[0.0, 60.0],
-        open: &[100.0, 100.0],
-        high: &[120.0, 120.0],
-        low: &[90.0, 90.0],
-        close: &[105.0, 105.0],
-        volume: &[10.0, 10.0],
-        value: &[f64::NAN, 777.0],
-        materials: &[],
-    };
-    assert_eq!(given.traded_values().collect::<Vec<_>>(), [1_050.0, 777.0]);
-}
-
-#[test]
 fn bad_columns_are_refused_at_the_bar_that_a_single_bar_would_be() {
     let bars = bars(20);
     let t: Vec<f64> = bars.t.iter().map(|&t| t as f64).collect();

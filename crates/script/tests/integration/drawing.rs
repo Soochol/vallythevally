@@ -201,11 +201,12 @@ fn index_flow_vi_and_session_materials_are_read_as_given_and_missing_stays_missi
 }
 
 #[test]
-fn traded_value_is_the_given_one_and_price_times_volume_without_it() {
+fn traded_value_is_the_given_one_and_blank_without_it() {
     let bars = [Bar { value: 999.0, ..flat_bar(0.0, 10.0, 3.0) }, flat_bar(60.0, 10.0, 3.0)];
-    assert_exact("value", &drawn_lines("plot(value, \"v\")\n", bars)[0], &[999.0, 30.0]);
+    assert_exact("value", &drawn_lines("plot(value, \"v\")\n", bars)[0], &[999.0, f64::NAN]);
     let mut run = IndicatorRun::new(drawn("plot(value, \"v\")\n"), &[], bars).unwrap();
     assert_eq!(run.preview(Bar { value: 5.0, ..flat_bar(120.0, 10.0, 3.0) }).unwrap(), [5.0]);
+    assert!(run.preview(flat_bar(120.0, 10.0, 3.0)).unwrap()[0].is_nan());
     let error = run.push_confirmed(Bar { value: f64::INFINITY, ..flat_bar(120.0, 10.0, 3.0) }).unwrap_err();
     assert!(error.to_string().contains("value"), "{error}");
 }

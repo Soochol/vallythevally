@@ -6,7 +6,7 @@ import { scriptArguments } from "../../chart/indicators/wasm";
 import type { ScriptEntry, ScriptIndicatorAnalysis } from "../../wasm/script/script";
 import { tokenize } from "./code/lexer";
 import { searchDictionary } from "./dictionary/dictionary";
-import { EXAMPLE_BARS, EXAMPLE_MINUTES, exampleFrame, exampleSymbol } from "./dictionary/exampleBars";
+import { estimatedValue, EXAMPLE_BARS, EXAMPLE_MINUTES, exampleFrame, exampleSymbol } from "./dictionary/exampleBars";
 import type { ExampleSeries, RunExample } from "./dictionary/types";
 import type { LineStep } from "./lineValues";
 import { NAME_PATTERN } from "../../lib/codeName";
@@ -65,7 +65,7 @@ export function indicatorLanguage(module: ScriptModule): IndicatorLanguage {
         }),
         ...indicator.symbols.map((code): [string, FrameColumns] => [code, exampleSymbol(t)]),
       ]);
-      const bars = { t, o: open, h: high, l: low, c: close, v: volume, value: new Float64Array(t.length).fill(Number.NaN) };
+      const bars = { t, o: open, h: high, l: low, c: close, v: volume, value: estimatedValue(high, low, close, volume) };
       const run = new module.IndicatorRun(...scriptArguments(source, {}, materialsIn(indicator.series), bars, materials, minute ? "1m" : "D", frames));
       const columns = new Map(customOutputs(indicator).map((output) => [output.id, output]));
       const valuesOf = (id: Parameters<typeof columns.get>[0]) => run.line(columns.get(id)!.column);

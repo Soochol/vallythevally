@@ -14,10 +14,6 @@ use crate::limits;
 use crate::plan::reachable;
 use crate::program::Period;
 
-fn traded_or_estimated(value: f64, high: f64, low: f64, close: f64, volume: f64) -> f64 {
-    if value.is_nan() { (high + low + close) / 3.0 * volume } else { value }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Bar {
     pub t: f64,
@@ -83,10 +79,6 @@ impl BarColumns<'_> {
             Some((field, column)) => Err(ExecError::LengthMismatch { field, len: column.len(), expected }),
             None => Ok(self),
         }
-    }
-
-    pub fn traded_values(&self) -> impl Iterator<Item = f64> + '_ {
-        (0..self.value.len()).map(|i| traded_or_estimated(self.value[i], self.high[i], self.low[i], self.close[i], self.volume[i]))
     }
 
     fn acceptable(&self) -> bool {
@@ -578,7 +570,7 @@ impl Tape {
         self.low.push(bar.low);
         self.close.push(bar.close);
         self.volume.push(bar.volume);
-        self.value.push(traded_or_estimated(bar.value, bar.high, bar.low, bar.close, bar.volume));
+        self.value.push(bar.value);
         if let Some(days) = &mut self.days {
             days.push(calendar::day_number(bar.t));
         }
@@ -611,7 +603,7 @@ impl Tape {
         self.low.extend_from_slice(bars.low);
         self.close.extend_from_slice(bars.close);
         self.volume.extend_from_slice(bars.volume);
-        self.value.extend(bars.traded_values());
+        self.value.extend_from_slice(bars.value);
         if let Some(days) = &mut self.days {
             days.extend(bars.t.iter().map(|&t| calendar::day_number(t)));
         }

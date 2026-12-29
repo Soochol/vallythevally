@@ -13,7 +13,7 @@ export const MATERIALS: readonly DictionaryEntry[] = [
   material("hlc3", "고저종 평균", "가격과 거래", "(고가 + 저가 + 종가) ÷ 3", "원", "대표가 typical 평균 가격", true),
   material("ohlc4", "시고저종 평균", "가격과 거래", "(시가 + 고가 + 저가 + 종가) ÷ 4", "원", "네값 평균 가격", true),
   material("volume", "거래량", "가격과 거래", "거래량", "주", "거래 주식수", false),
-  material("value", "거래대금", "가격과 거래", "분봉은 (고가+저가+종가)÷3 × 거래량", "원", "대금 금액 거래", false),
+  material("value", "거래대금", "가격과 거래", "분봉은 (고가+저가+종가)÷3 × 거래량, 지수 분봉은 없음", "원", "대금 금액 거래", false),
   material("kospi", "코스피 지수", "가격과 거래", "코스피 지수", "포인트", "코스피 지수 시장", false),
   material("kosdaq", "코스닥 지수", "가격과 거래", "코스닥 지수", "포인트", "코스닥 지수 시장", false),
   material("program_net", "프로그램 순매수", "수급", "프로그램 매수 − 매도 금액", "원", "프로그램 순매수 수급 매매", false),
