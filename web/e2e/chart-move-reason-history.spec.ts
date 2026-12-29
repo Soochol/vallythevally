@@ -20,8 +20,8 @@ const badge = (page: Page) => chartHead(page).getByTestId("move-reason-badge");
 const days = (page: Page) => card(page).getByTestId("move-reason-day");
 const list = (page: Page) => card(page).getByTestId("move-reason-history");
 const shownReasons = (page: Page) => card(page).getByTestId("move-reason-row");
+const emptyDay = (page: Page) => card(page).getByTestId("move-reason-empty-day");
 const jumpChip = (page: Page) => page.locator("[data-jump-chip]");
-const symbolName = (page: Page) => page.locator("[data-inline-symbol-trigger]").first();
 
 async function shot(page: Page, name: string): Promise<void> {
   if (process.env.VALLY_E2E_SCREENSHOTS !== "1") return;
@@ -56,6 +56,12 @@ function serveDays(scenario: Scenario, count: number): string[] {
   const dates = tradingDates(scenario, CODE, count);
   serveMoveReasonHistory(scenario, dates.map((date, index) => historyDay(date, index % 2 === 0 ? "down" : "up")));
   return dates;
+}
+
+async function expectBadge(page: Page, direction: "up" | "down" | null): Promise<void> {
+  await expect(badge(page)).toHaveText("왜 움직였지?");
+  if (direction === null) await expect(badge(page)).not.toHaveAttribute("data-direction");
+  else await expect(badge(page)).toHaveAttribute("data-direction", direction);
 }
 
 async function openCard(page: Page): Promise<void> {
@@ -178,11 +184,11 @@ test("날짜를 누르면 차트가 그날로 가고 카드 위쪽이 바뀌며 
   await days(page).nth(4).click();
 
   await expect(jumpChip(page)).toHaveAttribute("aria-label", new RegExp(target));
-  await expect(card(page).locator(".pop-frame-aside")).toHaveText(monthDay(target));
+  await expect(card(page).locator(".pop-frame-aside")).toHaveText(`${monthDay(target)} 내림`);
   await expect(shownReasons(page)).toContainText([`${target} 이유`]);
   await expect(days(page).nth(4)).toHaveAttribute("aria-current", "date");
   expect(await list(page).evaluate((element) => element.scrollTop)).toBe(scrolled);
-  await expect(badge(page)).toHaveText("왜 내렸지?");
+  await expectBadge(page, "down");
   expect(historyRequests(scenario).filter((url) => url.searchParams.get("limit") === "1")).toEqual([]);
 });
 
@@ -202,19 +208,18 @@ test("카드를 연 채 실시간을 한 번 누르면 오늘 이유로 돌아�
   await expect(card(page).locator("[aria-current]")).toHaveCount(0);
 });
 
-test("오늘 이유가 없는 종목은 실시간으로 돌아와 뱃지가 사라져도 카드와 목록이 남는다", async ({ page, scenario }) => {
+test("오늘 이유가 없는 종목은 실시간으로 돌아오면 오늘 줄이 비고 목록 자리는 남는다", async ({ page, scenario }) => {
   serveDays(scenario, 12);
   await open(page);
-  await symbolName(page).click({ button: "right" });
-  await page.getByRole("menuitem", { name: "지난 이유" }).click();
+  await openCard(page);
   await days(page).nth(4).click();
-  await expect(badge(page)).toBeVisible();
+  await expectBadge(page, "down");
   const scrolled = await list(page).evaluate((element) => element.scrollTop);
 
   await page.getByRole("button", { name: "실시간으로 복귀" }).click();
 
-  await expect(badge(page)).toHaveCount(0);
-  await expect(card(page)).toHaveAccessibleName("지난 이유");
+  await expectBadge(page, null);
+  await expect(emptyDay(page)).toHaveText("오늘없음");
   await expect(shownReasons(page)).toHaveCount(0);
   await expect(days(page)).toHaveCount(12);
   expect(await list(page).evaluate((element) => element.scrollTop)).toBe(scrolled);
@@ -224,28 +229,29 @@ test("과거 날짜를 보는 차트는 그날 이유가 있으면 그날 방향
   riseToday(scenario);
   const dates = serveDays(scenario, 5);
   await open(page);
-  await expect(badge(page)).toHaveText("왜 올랐지?");
+  await expectBadge(page, "up");
 
   await pickOnCalendar(page, dates[2]!);
 
-  await expect(badge(page)).toHaveText("왜 내렸지?");
+  await expectBadge(page, "down");
   await openCard(page);
   await expect(shownReasons(page)).toContainText([`${dates[2]} 이유`]);
 });
 
-test("과거 날짜에 이유가 없으면 뱃지가 없다", async ({ page, scenario }) => {
+test("과거 날짜에 이유가 없으면 회색 뱃지와 비어 있는 그날 줄을 보인다", async ({ page, scenario }) => {
   riseToday(scenario);
   const dates = tradingDates(scenario, CODE, 5);
   serveMoveReasonHistory(scenario, [historyDay(dates[0]!, "up")]);
   await open(page);
-  await expect(badge(page)).toBeVisible();
-  const asked = page.waitForResponse((response) => isMoveReasonHistory(new URL(response.url())));
+  await expectBadge(page, "up");
 
   await pickOnCalendar(page, dates[2]!);
-  await asked;
 
   await expect(jumpChip(page)).toBeVisible();
-  await expect(badge(page)).toHaveCount(0);
+  await expectBadge(page, null);
+  await openCard(page);
+  await expect(emptyDay(page)).toHaveText(`${monthDay(dates[2]!)}없음`);
+  await expect(days(page)).toHaveCount(1);
 });
 
 test("오르내림이 다 있는 날은 더 크게 움직인 쪽을 뱃지와 목록에 보인다", async ({ page, scenario }) => {
@@ -258,8 +264,8 @@ test("오르내림이 다 있는 날은 더 크게 움직인 쪽을 뱃지와 �
 
   await days(page).first().click();
 
-  await expect(badge(page)).toHaveText("왜 내렸지?");
-  await expect(card(page)).toHaveAccessibleName("내린 이유");
+  await expectBadge(page, "down");
+  await expect(badge(page)).toHaveAccessibleName(`왜 움직였지? ${monthDay(date!)} 내림`);
 });
 
 test("지난 이유가 없는 종목의 카드는 목록과 구분선 없이 받기 전과 높이가 같다", async ({ page, scenario }) => {
@@ -286,26 +292,50 @@ test("이력만 받지 못해도 오늘 이유는 그대로 보인다", async ({
   await openCard(page);
   await answered;
 
-  await expect(card(page)).toHaveAccessibleName("오른 이유");
+  await expect(card(page)).toHaveAccessibleName("왜 움직였지?");
   await expect(shownReasons(page)).toContainText(["오늘의 공급 계약"]);
   await expect(card(page).getByRole("region", { name: "지난 이유" })).toHaveCount(0);
 });
 
-test("오늘 이유가 없는 종목은 종목명 우클릭의 지난 이유로 목록을 연다", async ({ page, scenario }) => {
+test("오늘 이유가 없으면 회색 뱃지가 남고 카드는 오늘을 비운 채 지난 날짜만 보인다", async ({ page, scenario }) => {
   serveDays(scenario, 3);
   await open(page);
-  await expect(badge(page)).toHaveCount(0);
+  await expectBadge(page, null);
 
-  await symbolName(page).click({ button: "right" });
-  const menu = page.getByRole("menu", { name: /행 동작$/ });
-  await expect(menu.getByRole("menuitem", { name: /코드 복사/ })).toBeVisible();
-  await menu.getByRole("menuitem", { name: "지난 이유" }).click();
+  await openCard(page);
 
-  await expect(card(page)).toHaveAccessibleName("지난 이유");
+  await expect(card(page)).toHaveAccessibleName("왜 움직였지?");
+  await expect(emptyDay(page)).toHaveText("오늘없음");
+  await expect(card(page).locator(".pop-frame-aside")).toHaveCount(0);
   await expect(days(page)).toHaveCount(3);
+  await shot(page, "move-reason-empty-today.png");
   await page.keyboard.press("Escape");
   await expect(card(page)).toHaveCount(0);
-  await expect(symbolName(page)).toBeFocused();
+  await expect(badge(page)).toBeFocused();
+});
+
+test("오늘 이유도 지난 이유도 없으면 뱃지를 눌러 없다는 안내를 본다", async ({ page, scenario }) => {
+  serveMoveReasonHistory(scenario, []);
+  await open(page);
+  await openCard(page);
+  await expect(emptyDay(page)).toHaveText("오늘없음");
+  await expect(card(page)).toContainText("지난 이유가 없습니다");
+});
+
+test("오늘 이유를 받지 못하면 없다고 하지 않고 지난 이유는 보인다", async ({ page, scenario }) => {
+  scenario.on((url) => url.pathname === `/api/symbols/${CODE}/move-reason`, () => ({ status: 500, body: { error: { code: "internal", message: "이유를 읽지 못했습니다", reason: null, retryAt: null, manualActionRequired: false } } }));
+  serveDays(scenario, 3);
+  await open(page);
+  await openCard(page);
+  await expect(emptyDay(page)).toHaveText("오늘받지 못함", { timeout: 15_000 });
+  await expect(days(page)).toHaveCount(3);
+});
+
+test("등락 이유를 기록하지 않는 ETF 차트에는 뱃지가 없다", async ({ page, scenario }) => {
+  scenario.reply(`/api/symbols/${CODE}`, { body: { code: CODE, name: "KODEX 200", kind: "etf", market: "kospi", nxtEnabled: false } });
+  await open(page);
+  await expect(chartHead(page)).toContainText("KODEX 200");
+  await expect(badge(page)).toHaveCount(0);
 });
 
 test("키보드로 연 카드는 Enter를 한 번 더 눌러도 차트를 옮기지 않고 Tab으로 날짜에 닿는다", async ({ page, scenario }) => {
@@ -332,7 +362,7 @@ test("키보드로 연 카드는 Enter를 한 번 더 눌러도 차트를 옮기
   await expect(badge(page)).toBeFocused();
 });
 
-test("올려서 연 카드는 오늘 이유가 끝나 뱃지가 사라지면 함께 닫힌다", async ({ page, scenario }) => {
+test("올려서 연 카드는 오늘 이유가 끝나면 회색 뱃지와 함께 오늘 줄만 빈다", async ({ page, scenario }) => {
   await page.clock.install({ time: new Date("2026-11-09T10:30:00+09:00") });
   riseToday(scenario);
   serveDays(scenario, 5);
@@ -343,8 +373,9 @@ test("올려서 연 카드는 오늘 이유가 끝나 뱃지가 사라지면 함
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/move-reason`, { body: { symbol: CODE, direction: null, items: [] } satisfies MoveReasons });
   await page.clock.fastForward(61_000);
 
-  await expect(badge(page)).toHaveCount(0);
-  await expect(card(page)).toHaveCount(0);
+  await expectBadge(page, null);
+  await expect(emptyDay(page)).toHaveText("오늘없음");
+  await expect(days(page)).toHaveCount(5);
 });
 
 test("봉을 받는 중에 누른 날짜는 봉이 온 뒤 그날로 간다", async ({ page, scenario }) => {
@@ -374,5 +405,5 @@ test("주봉에서 날짜를 누르면 카드 위쪽이 그날 이유를 보인�
 
   await expect(shownReasons(page)).toContainText([`${dates[6]} 이유`]);
   await expect(days(page).nth(6)).toHaveAttribute("aria-current", "date");
-  await expect(card(page).locator(".pop-frame-aside")).toHaveText(monthDay(dates[6]!));
+  await expect(card(page).locator(".pop-frame-aside")).toHaveText(`${monthDay(dates[6]!)} 내림`);
 });

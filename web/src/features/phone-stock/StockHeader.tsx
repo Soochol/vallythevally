@@ -1,4 +1,4 @@
-import { type PointerEvent, useEffect, useRef, useState } from "react";
+import { type PointerEvent, useEffect, useRef } from "react";
 import type { KstDate } from "../../api/generated/KstDate";
 import type { Period } from "../../api/generated/Period";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
@@ -18,7 +18,6 @@ import { type ReplayBarState, type ReplayToolbarMode, usePhoneReplayToolbarMode 
 import { useTickReplayScrubber } from "../book-replay/useTickReplayScrubber";
 import { closeReplay } from "../book-replay/useWindowReplayActions";
 import { MoveReasonBadge } from "../move-reason/MoveReasonBadge";
-import { useReasonCardOpen } from "../move-reason/reasonCardOpen";
 import { PhoneShellHeader } from "../phone-shell/PhoneShellHeader";
 import { usePhoneShellStore } from "../phone-shell/phoneState";
 import { ConnectionIndicator, useConnectionView } from "../status/ConnectionIndicator";
@@ -124,9 +123,6 @@ export function StockHeader({
   } | null>(null);
   const swipedRef = useRef(false);
   const clearSwipedTimerRef = useRef<number | null>(null);
-
-  const [reasonOpen, setReasonOpen] = useReasonCardOpen(symbol);
-  const [nameElement, setNameElement] = useState<HTMLElement | null>(null);
 
   const appVenue = useVenue();
   const isIndex = isIndexCode(symbol);
@@ -301,7 +297,7 @@ export function StockHeader({
             }}
           >
             <span className="phone-stock-title-line">
-              <b ref={setNameElement} data-testid="phone-stock-name" className="phone-stock-name">{displayName}</b>
+              <b data-testid="phone-stock-name" className="phone-stock-name">{displayName}</b>
               <ChevronIcon size={16} />
               {listPositionLabel && (
                 <span className="num phone-stock-list-pos">{listPositionLabel}</span>
@@ -316,16 +312,13 @@ export function StockHeader({
           </button>
         }
         statusSlot={
-          !isIndex && (
+          info?.kind === "common" && (
             <span className="phone-stock-reason">
               <MoveReasonBadge
                 cellId={cellId}
                 symbol={symbol}
                 period={period}
-                open={reasonOpen}
-                onOpen={setReasonOpen}
                 onPickDate={onPickReasonDate}
-                fallbackAnchor={nameElement}
               />
             </span>
           )

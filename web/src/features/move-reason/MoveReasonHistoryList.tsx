@@ -12,11 +12,11 @@ interface Props {
   readonly symbol: SymbolCode;
   readonly today: KstDate;
   readonly shownDate: KstDate | null;
-  readonly belowReasons: boolean;
+  readonly hasReasons: boolean;
   onPick(day: MoveReasonHistoryDay): void;
 }
 
-export function MoveReasonHistoryList({ symbol, today, shownDate, belowReasons, onPick }: Props) {
+export function MoveReasonHistoryList({ symbol, today, shownDate, hasReasons, onPick }: Props) {
   const history = useInfiniteQuery(moveReasonHistoryQuery(symbol, today));
   const scroller = useRef<HTMLDivElement>(null);
   const days = history.data?.pages.flatMap((page) => page.days) ?? [];
@@ -26,7 +26,7 @@ export function MoveReasonHistoryList({ symbol, today, shownDate, belowReasons, 
   });
 
   if (entries.length === 0) {
-    if (belowReasons) return null;
+    if (hasReasons) return null;
     if (history.isPending) return <EmptyState kind="waiting" title="지난 이유를 받는 중입니다" />;
     if (history.isError) return <EmptyState kind="failed" title="지난 이유를 받지 못했습니다" />;
     return <EmptyState title="지난 이유가 없습니다" />;
@@ -40,8 +40,8 @@ export function MoveReasonHistoryList({ symbol, today, shownDate, belowReasons, 
   };
 
   return (
-    <section className="move-reason-history" aria-label="지난 이유" data-below-reasons={belowReasons ? "" : undefined}>
-      {belowReasons && <div className="move-reason-history-label">지난 이유</div>}
+    <section className="move-reason-history" aria-label="지난 이유">
+      <div className="move-reason-history-label">지난 이유</div>
       <div className="move-reason-days-frame">
         <div ref={scroller} className="move-reason-days" data-testid="move-reason-history" onScroll={fetchNearEnd}>
           {entries.map(({ day, line }) => (

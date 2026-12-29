@@ -275,18 +275,18 @@ test("screen=chart 호환 경로는 종목 차트 탭을 열고 탭 전환 뒤 �
   expect(kept).toBe("1");
 });
 
-test("종목 이름 옆 왜 올랐지 뱃지를 누르면 이유가 열리고 터치 대상 크기를 지킨다", async ({ page, scenario }) => {
+test("종목 이름 옆 왜 움직였지 뱃지를 누르면 이유가 열리고 터치 대상 크기를 지킨다", async ({ page, scenario }) => {
   const since = Date.parse("2026-11-09T09:41:00+09:00") / 1000;
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/move-reason`, {
     body: { symbol: CODE, direction: "up", items: [{ since, detail: { kind: "news", reason: "HBM 공급 계약", press: "이데일리", articleTime: "09:40:00", title: "HBM 공급 계약" } }] },
   });
   await page.goto(`/?screen=stock&code=${CODE}&section=chart`);
   const badge = page.getByTestId("phone-stock-header").getByTestId("move-reason-badge");
-  await expect(badge).toHaveText("왜 올랐지?");
+  await expect(badge).toHaveText("왜 움직였지?");
   await expectTouchTargets(page);
   await expectNoHorizontalScroll(page);
   await badge.click();
-  await expect(page.getByRole("dialog", { name: "오른 이유" })).toContainText("HBM 공급 계약");
+  await expect(page.getByRole("dialog", { name: "왜 움직였지?" })).toContainText("HBM 공급 계약");
 });
 
 async function openReasonCard(page: Page, scenario: Scenario, section: "chart" | "book", count: number): Promise<string[]> {

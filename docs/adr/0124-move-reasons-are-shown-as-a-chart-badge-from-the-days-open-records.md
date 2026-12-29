@@ -15,15 +15,16 @@
 - **뉴스 이유는 직전 거래일 정규장 마감 뒤에 나온 기사만 쓴다.** 종목별 뉴스 목록에는 몇 주 전 기사도 섞여 오고, 그 기사가 이유로 붙으면 그 종목의 새 기사를 더 찾지 않는다. 마감 시각은 거래일 달력에서 얻으므로 연휴 뒤에도 연휴 동안의 기사를 쓴다(`previous_market_close`, `crates/collector/src/shared/move_reasons/mod.rs`).
 - **까닭이 남지 않는 제목은 이유로 쓰지 않는다.** "장중 2%대 강세"처럼 움직임만 말하는 제목은 버리고, 까닭이 앞 절에 있으면 그 절을 쓴다. "대상"처럼 일상어와 같은 종목명은 종목을 늘어놓은 자리이거나 종목코드가 붙었을 때만 종목으로 본다(`crates/collector/src/shared/move_reasons/rules.rs`, `text.rs`).
 - **이유가 열린 날보다 앞선 날의 기사에는 날짜를, 테마 글에서 온 이유에는 테마 이름을 붙인다.** 카드는 `12/21 17:20`처럼 보이고, 문구는 카드와 홈 목록에서 `오세훈 테마 · …`처럼 시작한다(`web/src/features/move-reason/moveReasonModel.ts`).
-- **웹은 장중 1분마다 다시 묻는다.** `moveReasonQuery`(`web/src/session/moveReasons.ts`)는 `refetchWhileMarketOpen`으로 장중에만 1분마다 다시 받는다. 지수 차트에는 뱃지를 붙이지 않는다(`web/src/features/grid/ChartCell.tsx`).
-- **뱃지와 카드는 차트가 보는 날의 이유를 보인다.** 과거 날짜로 옮긴 차트는 이력에 남은 그날 이유를 보이고, 그날 이유가 없으면 뱃지가 없다(`web/src/features/move-reason/useShownReasons.ts`). 하루에 오름과 내림이 모두 있으면 최대 등락률의 크기가 더 큰 쪽을 보이고, 같으면 오름이다(`dominantMove`, `web/src/features/move-reason/moveReasonModel.ts`).
-- **지난 이유는 이유 카드에서 이어 본다.** 카드는 보는 날의 이유 아래에 지난 날 목록을 두고 30일치씩 이어 받는다. 날짜를 누르면 차트가 그날로 간다(`web/src/features/move-reason/MoveReasonCardPopover.tsx`, `MoveReasonHistoryList.tsx`). 오늘 이유가 없어 뱃지가 없는 종목은 차트 종목명의 우클릭 메뉴에서 연다.
+- **웹은 장중 1분마다 다시 묻는다.** `moveReasonQuery`(`web/src/session/moveReasons.ts`)는 `refetchWhileMarketOpen`으로 장중에만 1분마다 다시 받는다. 등락 이유는 보통주만 기록하므로 뱃지도 보통주 차트에만 붙인다(`web/src/features/grid/ChartCell.tsx`).
+- **뱃지와 카드는 차트가 보는 날의 이유를 보인다.** 과거 날짜로 옮긴 차트는 이력에 남은 그날 이유를 보인다(`web/src/features/move-reason/useShownReasons.ts`). 하루에 오름과 내림이 모두 있으면 최대 등락률의 크기가 더 큰 쪽을 보이고, 같으면 오름이다(`dominantMove`, `web/src/features/move-reason/moveReasonModel.ts`).
+- **뱃지는 이름이 하나이고 이유가 없어도 남는다.** 이름은 "왜 움직였지?"이고 방향은 색으로 알리며, 보는 날의 이유가 없으면 회색이다(`web/src/features/move-reason/MoveReasonBadge.tsx`). 이유가 없는 날에도 지난 이유를 여는 자리가 같고, 이유가 붙거나 떨어져도 옆의 가격이 밀리지 않는다. 카드는 그날 줄을 "없음"으로 비우고 지난 날짜만 보여, 지난 이유를 오늘 이유로 읽지 않게 한다. 회색 뱃지는 지난 이유가 있는지 알리지 않는다. 알리려면 차트를 열 때마다 이력을 물어야 한다.
+- **지난 이유는 이유 카드에서 이어 본다.** 카드는 보는 날의 이유 아래에 지난 날 목록을 두고 30일치씩 이어 받는다. 날짜를 누르면 차트가 그날로 간다(`web/src/features/move-reason/MoveReasonCardPopover.tsx`, `MoveReasonHistoryList.tsx`).
 
 ## 받아들인 위험
 
-- **뱃지는 기록 작업이 켜져 있어야 나온다.** `move_reasons` 작업이 수집기 공용 배정(`collector-shared.json`)에 없으면 기록 파일이 없어 뱃지도 없다.
+- **뱃지는 기록 작업이 켜져 있어야 이유를 보인다.** `move_reasons` 작업이 수집기 공용 배정(`collector-shared.json`)에 없으면 기록 파일이 없어 뱃지가 늘 회색이다.
 - **새 기록 이벤트를 모르는 실행 파일은 그날 원본을 읽지 못한다.** `read_events`는 모르는 이벤트가 있으면 파일 전체를 실패로 본다. 서버만 옛 버전으로 되돌리면 그날의 뱃지 경로가 오류를 낸다.
-- **저녁에는 거래되는 종목의 테마 이유가 떨어질 수 있다.** 체결되는 종목만 집계하므로, 같은 테마에서 함께 체결되는 종목이 모자라면 가격이 그대로여도 테마 이유가 끝나고 뱃지도 사라진다. 멈춘 종목의 이유는 그대로 남는다.
+- **저녁에는 거래되는 종목의 테마 이유가 떨어질 수 있다.** 체결되는 종목만 집계하므로, 같은 테마에서 함께 체결되는 종목이 모자라면 가격이 그대로여도 테마 이유가 끝나고 뱃지가 회색이 된다. 멈춘 종목의 이유는 그대로 남는다.
 - **테마 카드의 숫자는 이유가 열린 때의 값이다.** 기록은 이유가 처음 열린 분의 테마 집계만 남기므로, 카드의 종목 수와 평균은 그 시각 값이고 지금 값이 아니다. 카드에 `HH:MM부터`를 붙여 기준 시각을 보인다.
 
 ## 고려한 대안

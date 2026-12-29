@@ -37,7 +37,6 @@ import { removeIndicatorWithUndo } from "../indicator-inspector/removalUndo";
 import { CompanyMark } from "../list/SymbolMark";
 import { useChartDateJump } from "../jump/useChartDateJump";
 import { InlineSymbolInput } from "../market-window/InlineSymbolInput";
-import { useReasonCardOpen } from "../move-reason/reasonCardOpen";
 import { SimilarChartOverlay } from "../similar/SimilarChartOverlay";
 import { SimilarNavBar } from "../similar/SimilarNavBar";
 import { marketFeatureOn } from "../status/marketFeed";
@@ -134,11 +133,8 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
   const [symbolAnchor, setSymbolAnchor] = useState<HTMLElement | null>(null);
   const [sourceAnchor, setSourceAnchor] = useState<HTMLElement | null>(null);
   const [reasonAnchor, setReasonAnchor] = useState<HTMLElement | null>(null);
-  const [reasonOpen, setReasonOpen] = useReasonCardOpen(cell.symbol);
   const jumpToReasonDate = useChartDateJump(cellId, cell.symbol, status.kind === "ready");
-  const { rowMenuOf, rowMenu } = useSymbolRowMenu(sectionEl, [
-    { kind: "action", label: "지난 이유", glyph: "past", onSelect: () => setReasonOpen("pinned") },
-  ]);
+  const { rowMenuOf, rowMenu } = useSymbolRowMenu(sectionEl);
   const [source, setSource] = useState<ChartSource | null>(null);
   const [replayGoCursor, setReplayGoCursor] = useState(false);
   const onStatusRef = useRef(onStatus);
@@ -332,16 +328,13 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
       {status.kind === "ready" && hasAlerts && <Suspense fallback={null}><PriceAlertLines key={cell.symbol} ctl={ctl} symbol={cell.symbol} kind={info?.kind ?? null} axisWidth={corner.width} /></Suspense>}
       <SimilarChartOverlay cellId={cellId} controllerRef={ctl} hostRef={sectionEl} />
       <SimilarNavBar cellId={cellId} />
-      {reasonAnchor && !isIndex && createPortal(
+      {reasonAnchor && info?.kind === "common" && createPortal(
         <Suspense fallback={null}>
           <MoveReasonBadge
             cellId={cellId}
             symbol={cell.symbol}
             period={cell.period}
-            open={reasonOpen}
-            onOpen={setReasonOpen}
             onPickDate={jumpToReasonDate}
-            fallbackAnchor={symbolAnchor}
           />
         </Suspense>,
         reasonAnchor,

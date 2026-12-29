@@ -6,7 +6,7 @@ import { moveReasonListQuery } from "../../session/moveReasons";
 import { useAccountStore } from "../../stores/account";
 import type { SymbolTarget } from "../../stores/layout";
 import { SymbolMark } from "../list/SymbolMark";
-import { MOVE_REASON_WHY } from "../move-reason/moveReasonModel";
+import { MOVE_REASON_LIST_TITLE } from "../move-reason/moveReasonModel";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { buildHomeMoveReasonRows, HOME_MOVE_REASON_LIMIT } from "./homeModel";
 import { useSeen } from "./useSeen";
@@ -30,7 +30,7 @@ function MoveReasonColumn({
 }) {
   const query = useQuery({ ...moveReasonListQuery(direction, HOME_MOVE_REASON_LIMIT), enabled });
   const rows = useMemo(() => buildHomeMoveReasonRows(query.data?.items ?? []), [query.data?.items]);
-  const title = MOVE_REASON_WHY[direction];
+  const title = MOVE_REASON_LIST_TITLE[direction];
 
   const body = (() => {
     if (query.data === undefined && enabled && query.isError) {
