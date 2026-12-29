@@ -1,14 +1,16 @@
 use crate::common;
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use common::{ScriptedTransport, Server};
-use domain::{BarSession, Feed, IndexCode, KstDate, Market, Period, Price, SeriesKey, StockCode, Symbol, SymbolInfo, SymbolKind, TimeOfDay, Venue, Volume};
+use domain::{BarSession, Feed, IndexCode, KstDate, KstTime, Market, Period, Price, SeriesKey, StockCode, Symbol, SymbolInfo, SymbolKind, Venue, Volume};
 use futures::future::BoxFuture;
 use market_time::{Clock, kst};
 use serde_json::{Value, json};
-use server::api::{Bar, ServerMessage};
+use server::api::ServerMessage;
 use server::bars::BarService;
 use server::config::Secret;
 use server::kiwoom::api::ApiId;
@@ -17,7 +19,7 @@ use server::kiwoom::rest::KiwoomRest;
 use server::kiwoom::stream::KiwoomStream;
 use server::kiwoom::transport::{HttpRequest, HttpResponse, Transport, TransportError};
 use server::market::SubId;
-use server::market::hub::MarketHub;
+use server::market::hub::{HubHandle, MarketHub};
 use server::market::outbox::Outbox;
 use server::market_source::stream::{Exchange, RealTick, StreamEvent};
 use server::symbols::{Directory, SymbolDirectory};
@@ -91,17 +93,59 @@ async fn api_bars_leave_out_a_traded_value_that_is_zero_or_empty_while_volume_is
     server.stop().await;
 }
 
-struct DayCharts;
+#[derive(Clone, Copy)]
+struct ChartDay {
+    dt: &'static str,
+    volume: &'static str,
+    traded_million: &'static str,
+}
 
-impl Transport for DayCharts {
+impl ChartDay {
+    fn row(self) -> Value {
+        json!({"dt": self.dt, "open_pric": "70000", "high_pric": "70000", "low_pric": "70000", "cur_prc": "70000", "trde_qty": self.volume, "trde_prica": self.traded_million})
+    }
+}
+
+const FRIDAY: ChartDay = ChartDay { dt: "20261106", volume: "200", traded_million: "15" };
+const MONDAY: ChartDay = ChartDay { dt: "20261109", volume: "100", traded_million: "9" };
+
+#[derive(Clone)]
+struct IndexCharts {
+    days: Arc<Mutex<Vec<ChartDay>>>,
+    asked: Arc<AtomicUsize>,
+}
+
+impl IndexCharts {
+    fn new(days: &[ChartDay]) -> Self {
+        IndexCharts { days: Arc::new(Mutex::new(days.to_vec())), asked: Arc::default() }
+    }
+
+    fn set(&self, days: &[ChartDay]) {
+        *self.days.lock().unwrap() = days.to_vec();
+    }
+
+    fn asked(&self) -> usize {
+        self.asked.load(Ordering::SeqCst)
+    }
+}
+
+impl Transport for IndexCharts {
     fn send(&self, req: HttpRequest) -> BoxFuture<'static, Result<HttpResponse, TransportError>> {
+        let index_rows = || {
+            self.asked.fetch_add(1, Ordering::SeqCst);
+            self.days.lock().unwrap().iter().map(|day| day.row()).collect::<Vec<_>>()
+        };
         let body = if req.api_id == ApiId::Au10001 {
             json!({"return_code": 0, "token": "fake-token", "expires_dt": "20991231000000"})
         } else {
-            let row = |dt: &str| json!({"dt": dt, "open_pric": "70000", "high_pric": "70000", "low_pric": "70000", "cur_prc": "70000", "trde_qty": "100", "trde_prica": "7"});
             match req.api_id.market() {
-                Some(ApiId::Ka10081) => json!({"return_code": 0, "stk_dt_pole_chart_qry": [row("20261109")]}),
-                Some(ApiId::Ka20006) => json!({"return_code": 0, "inds_dt_pole_qry": [row("20261109")]}),
+                Some(ApiId::Ka10081) => json!({"return_code": 0, "stk_dt_pole_chart_qry": [ChartDay { traded_million: "7", ..MONDAY }.row()]}),
+                Some(ApiId::Ka20005) => json!({"return_code": 0, "inds_min_pole_qry": [
+                    {"cntr_tm": "20261109100000", "open_pric": "70000", "high_pric": "70000", "low_pric": "70000", "cur_prc": "70000", "trde_qty": "100", "trde_prica": "9"}
+                ]}),
+                Some(ApiId::Ka20006) => json!({"return_code": 0, "inds_dt_pole_qry": index_rows()}),
+                Some(ApiId::Ka20007) => json!({"return_code": 0, "inds_stk_pole_qry": index_rows()}),
+                Some(ApiId::Ka20008) => json!({"return_code": 0, "inds_mth_pole_qry": index_rows()}),
                 Some(ApiId::Ka10095) => json!({"return_code": 0, "atn_stk_infr": []}),
                 other => panic!("unexpected api id: {other:?}"),
             }
@@ -111,52 +155,129 @@ impl Transport for DayCharts {
     }
 }
 
-#[tokio::test(start_paused = true)]
-async fn the_live_day_bar_grows_from_the_kiwoom_value_and_a_bar_started_by_trades_has_none() {
-    let day = KstDate::new(2026, 11, 9).unwrap();
-    let clock = Clock::fake(kst(day, 10, 0, 0));
-    let rest = KiwoomRest::new(Arc::new(DayCharts), KiwoomAuth::new(Secret::new("k".into()), Secret::new("s".into()), None), clock.clone());
-    let symbols = Arc::new(SymbolDirectory::default());
-    symbols.replace(Directory::build(vec![SymbolInfo { symbol: Symbol::parse("005930").unwrap(), name: "삼성전자".into(), kind: SymbolKind::Common, market: Market::Kospi, nxt_enabled: true }]));
-    let bars = Arc::new(BarService::new(rest, symbols, clock.clone()));
-    let (stream, _desired) = KiwoomStream::detached();
-    let (events, rx) = mpsc::channel(64);
-    let hub = MarketHub::spawn(bars, Arc::new(stream), rx, clock.clone());
-    let outbox = Outbox::new();
-    let conn = hub.connect(outbox.clone());
-    let code = StockCode::parse("005930").unwrap();
-    let samsung = Feed::Stock(code, Venue::Combined);
-    for (id, feed) in [("stock-day", samsung), ("index-day", Feed::Index(IndexCode::KOSPI))] {
-        hub.subscribe(conn, SubId(id.into()), SeriesKey::new(feed, Period::Day, BarSession::All));
-    }
-    tokio::time::sleep(Duration::from_secs(10)).await;
-    let _ = outbox.take(true);
+const SAMSUNG: &str = "005930";
 
-    for (symbol, exchange) in [(Symbol::Stock(code), Some(Exchange::Krx)), (Symbol::Index(IndexCode::KOSPI), None)] {
+struct LiveBars {
+    clock: Clock,
+    events: mpsc::Sender<StreamEvent>,
+    outbox: Arc<Outbox>,
+    _hub: HubHandle,
+}
+
+impl LiveBars {
+    async fn following(charts: &IndexCharts, start: KstTime, series: &[(&str, Feed, Period)]) -> Self {
+        let clock = Clock::fake(start);
+        let rest = KiwoomRest::new(Arc::new(charts.clone()), KiwoomAuth::new(Secret::new("k".into()), Secret::new("s".into()), None), clock.clone());
+        let symbols = Arc::new(SymbolDirectory::default());
+        symbols.replace(Directory::build(vec![SymbolInfo { symbol: Symbol::parse(SAMSUNG).unwrap(), name: "삼성전자".into(), kind: SymbolKind::Common, market: Market::Kospi, nxt_enabled: true }]));
+        let bars = Arc::new(BarService::new(rest, symbols, clock.clone()));
+        let (stream, _desired) = KiwoomStream::detached();
+        let (events, rx) = mpsc::channel(64);
+        let hub = MarketHub::spawn(bars, Arc::new(stream), rx, clock.clone());
+        let outbox = Outbox::new();
+        let conn = hub.connect(outbox.clone());
+        for (id, feed, period) in series {
+            hub.subscribe(conn, SubId((*id).into()), SeriesKey::new(*feed, *period, BarSession::All));
+        }
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        let _ = outbox.take(true);
+        LiveBars { clock, events, outbox, _hub: hub }
+    }
+
+    fn trade(&self, symbol: Symbol, exchange: Option<Exchange>, qty: u64) {
+        let received_at = self.clock.now();
         let tick = RealTick {
             symbol,
-            hhmmss: TimeOfDay::hms(10, 0, 0).unwrap(),
+            hhmmss: received_at.kst_time_of_day(),
             price: Price::from_centi(7_000_000).unwrap(),
-            qty: Volume(3),
+            qty: Volume(qty),
             exchange,
             day: None,
             strength_centi: None,
             same_time_ratio_centi: None,
             side: None,
         };
-        events.try_send(StreamEvent::Tick { tick, received_at: clock.now() }).unwrap();
+        self.events.try_send(StreamEvent::Tick { tick, received_at }).unwrap();
     }
-    tokio::time::sleep(Duration::from_millis(50)).await;
-    let live: Vec<(String, Bar)> = outbox
-        .take(true)
-        .messages
-        .into_iter()
-        .filter_map(|message| match message {
-            ServerMessage::Bar { sub, bar, .. } => Some((sub, bar)),
-            _ => None,
-        })
-        .collect();
-    let traded = |id: &str| live.iter().find(|(sub, _)| sub == id).map(|(_, bar)| (bar.v, bar.a));
-    assert_eq!(traded("stock-day"), Some((103, Some(7_210_000))), "{live:?}");
-    assert_eq!(traded("index-day"), Some((103, None)), "{live:?}");
+
+    fn index_trade(&self, qty: u64) {
+        self.trade(Symbol::Index(IndexCode::KOSPI), None, qty);
+    }
+
+    async fn newest_after(&self, wait: Duration) -> HashMap<String, (u64, Option<u64>)> {
+        tokio::time::sleep(wait).await;
+        self.outbox
+            .take(true)
+            .messages
+            .into_iter()
+            .filter_map(|message| match message {
+                ServerMessage::Bar { sub, bar, .. } => Some((sub, (bar.v, bar.a))),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+const KOSPI: Feed = Feed::Index(IndexCode::KOSPI);
+const SOON: Duration = Duration::from_millis(50);
+
+fn monday(h: u32, m: u32, s: u32) -> KstTime {
+    kst(KstDate::new(2026, 11, 9).unwrap(), h, m, s)
+}
+
+#[tokio::test(start_paused = true)]
+async fn live_bars_grow_stock_value_by_trades_and_index_value_by_volume() {
+    let charts = IndexCharts::new(&[MONDAY, ChartDay { dt: "20261030", ..FRIDAY }]);
+    let code = StockCode::parse(SAMSUNG).unwrap();
+    let series = [
+        ("stock-day", Feed::Stock(code, Venue::Combined), Period::Day),
+        ("index-day", KOSPI, Period::Day),
+        ("index-week", KOSPI, Period::Week),
+        ("index-month", KOSPI, Period::Month),
+        ("index-minute", KOSPI, Period::M1),
+    ];
+    let live = LiveBars::following(&charts, monday(10, 0, 0), &series).await;
+    live.trade(Symbol::Stock(code), Some(Exchange::Krx), 3);
+    live.index_trade(3);
+    let bars = live.newest_after(SOON).await;
+    assert_eq!(bars["stock-day"], (103, Some(7_210_000)));
+    assert_eq!(bars["index-day"], (103, Some(9_270_000)));
+    assert_eq!(bars["index-week"], (103, Some(9_270_000)));
+    assert_eq!(bars["index-month"], (103, Some(9_270_000)));
+    assert_eq!(bars["index-minute"], (103, None));
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_index_day_opened_before_the_market_takes_its_value_from_kiwoom_after_the_open() {
+    let charts = IndexCharts::new(&[FRIDAY]);
+    let live = LiveBars::following(&charts, monday(8, 50, 0), &[("index-day", KOSPI, Period::Day)]).await;
+    live.clock.sleep_until(monday(9, 0, 5)).await;
+    let asked_before_open = charts.asked();
+    live.index_trade(0);
+    assert_eq!(live.newest_after(SOON).await["index-day"], (0, None));
+
+    charts.set(&[ChartDay { traded_million: "", ..MONDAY }, FRIDAY]);
+    for _ in 0..20 {
+        live.index_trade(1);
+        live.newest_after(Duration::from_secs(1)).await;
+    }
+    assert_eq!(charts.asked() - asked_before_open, 1);
+
+    charts.set(&[MONDAY, FRIDAY]);
+    assert_eq!(live.newest_after(Duration::from_secs(30)).await["index-day"], (100, Some(9_000_000)));
+    let asked_until_filled = charts.asked();
+    live.index_trade(10);
+    assert_eq!(live.newest_after(Duration::from_secs(120)).await["index-day"], (110, Some(9_900_000)));
+    assert_eq!(charts.asked(), asked_until_filled);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_index_day_is_not_asked_again_when_the_broker_never_sends_its_value() {
+    let charts = IndexCharts::new(&[ChartDay { traded_million: "", ..FRIDAY }]);
+    let live = LiveBars::following(&charts, monday(8, 50, 0), &[("index-day", KOSPI, Period::Day)]).await;
+    live.clock.sleep_until(monday(9, 0, 5)).await;
+    let asked_before_open = charts.asked();
+    live.index_trade(5);
+    assert_eq!(live.newest_after(Duration::from_secs(120)).await["index-day"], (5, None));
+    assert_eq!(charts.asked(), asked_before_open);
 }
