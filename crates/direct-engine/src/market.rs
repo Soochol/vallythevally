@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use broker_core::seats::BookVenue;
 use contract::SymbolCode;
@@ -9,6 +9,7 @@ use kiwoom_core::wire::WsControl;
 pub const CONTROL_TIMEOUT_MS: i64 = 10_000;
 pub const RATE_LIMIT_PAUSE_MS: i64 = 1_000;
 pub const VI_RETRY_MS: i64 = 60_000;
+pub const DETAIL_GRACE_MS: i64 = 30_000;
 
 pub enum Refusal {
     ResendLater,
@@ -75,6 +76,8 @@ impl Control {
 #[derive(Default)]
 pub struct Market {
     desired: BTreeSet<Symbol>,
+    detailed: BTreeSet<Symbol>,
+    leaving_detail: BTreeMap<Symbol, i64>,
     venue_books: BTreeSet<(BookVenue, Symbol)>,
     direct_venue_books: BTreeSet<(Symbol, Venue)>,
     items: HashSet<String>,
@@ -109,6 +112,22 @@ impl Market {
             self.items.remove(&item);
             self.desired.remove(&symbol);
         }
+    }
+
+    pub fn set_detailed(&mut self, detailed: &BTreeSet<Symbol>, now_ms: i64) -> bool {
+        if self.detailed == *detailed {
+            return false;
+        }
+        for &symbol in self.detailed.difference(detailed) {
+            self.leaving_detail.insert(symbol, now_ms + DETAIL_GRACE_MS);
+        }
+        self.leaving_detail.retain(|symbol, _| !detailed.contains(symbol));
+        self.detailed = detailed.clone();
+        true
+    }
+
+    fn receives(&self, kind: RealType, symbol: Symbol) -> bool {
+        kind.serves(symbol) && (matches!(kind, RealType::Trade | RealType::Index) || self.detailed.contains(&symbol) || self.leaving_detail.contains_key(&symbol))
     }
 
     pub fn want_venue_book(&mut self, code: &SymbolCode, venue: BookVenue) {
@@ -163,7 +182,10 @@ impl Market {
     pub fn deadline_ms(&self) -> Option<i64> {
         match &self.inflight {
             Some(inflight) => Some(inflight.due_ms),
-            None => self.vi_retry_ms.filter(|_| self.vi_wanted && !self.vi_accepted),
+            None => {
+                let vi_at_ms = self.vi_retry_ms.filter(|_| self.vi_wanted && !self.vi_accepted);
+                vi_at_ms.into_iter().chain(self.leaving_detail.values().copied()).min()
+            }
         }
     }
 
@@ -206,6 +228,7 @@ impl Market {
             inflight.due_ms = now_ms + CONTROL_TIMEOUT_MS;
             return Some(inflight.control.message());
         }
+        self.leaving_detail.retain(|_, until_ms| *until_ms > now_ms);
         let control = self.next_control(now_ms)?;
         let message = control.message();
         self.inflight = Some(Inflight { control, stage: Stage::Sent, due_ms: now_ms + CONTROL_TIMEOUT_MS });
@@ -226,7 +249,14 @@ impl Market {
             })
         };
         let combined_reg = || {
-            let added: Registrations = self.desired.iter().flat_map(|&symbol| MARKET_TYPES.into_iter().filter(move |kind| kind.serves(symbol)).map(move |kind| (kind, symbol))).filter(|pair| !self.accepted.contains(pair)).take(REG_BATCH).collect();
+            let (detailed, light): (Vec<Symbol>, Vec<Symbol>) = self.desired.iter().partition(|symbol| self.detailed.contains(symbol));
+            let added: Registrations = detailed
+                .into_iter()
+                .chain(light)
+                .flat_map(|symbol| MARKET_TYPES.into_iter().filter(move |&kind| self.receives(kind, symbol)).map(move |kind| (kind, symbol)))
+                .filter(|pair| !self.accepted.contains(pair))
+                .take(REG_BATCH)
+                .collect();
             (!added.is_empty()).then_some(Control::Reg(added))
         };
         let venue_reg = || {
@@ -236,6 +266,12 @@ impl Market {
                 .find(|&(venue, symbol)| !self.accepted.contains(&(RealType::book(Venue::from(venue)), symbol)))
                 .map(|(venue, symbol)| Control::RegVenue(venue, symbol))
         };
-        combined_removal.or_else(venue_removal).or_else(combined_reg).or_else(venue_reg).or_else(|| vi_due.then_some(Control::Vi))
+        let detail_removal = || {
+            MARKET_TYPES.into_iter().find_map(|kind| {
+                let gone: BTreeSet<Symbol> = self.accepted.iter().filter(|&&(registered, symbol)| registered == kind && !self.receives(kind, symbol)).map(|&(_, symbol)| symbol).collect();
+                (!gone.is_empty()).then_some(Control::Remove(kind, gone))
+            })
+        };
+        combined_removal.or_else(venue_removal).or_else(combined_reg).or_else(venue_reg).or_else(detail_removal).or_else(|| vi_due.then_some(Control::Vi))
     }
 }

@@ -12,6 +12,7 @@ use kiwoom_core::error::{Category, CodeKey, Failure};
 
 use crate::call::Output;
 use crate::event::EngineEvent;
+use crate::feed_health::FeedHealth;
 use crate::market::Market;
 use crate::toss_market::TossWsSession;
 
@@ -303,6 +304,7 @@ impl Engine {
                 phase: KeyPhase::Parked(ParkReason::Idle),
                 shown: None,
                 market: Market::default(),
+                health: FeedHealth::default(),
                 toss_ws: TossWsSession::new(),
                 toss_account_seq: None,
                 windows,

@@ -55,6 +55,7 @@ impl Clocked {
             clocked.engine.step(clocked.now, Input::WsFrame { key: key_id(), text: format!(r#"{{"trnm":"{ack}","return_code":0,"return_msg":""}}"#) });
         }
         clocked.now = START_MS;
+        clocked.engine.step(clocked.now, Input::WsFrame { key: key_id(), text: r#"{"trnm":"PING"}"#.to_owned() });
         clocked
     }
 

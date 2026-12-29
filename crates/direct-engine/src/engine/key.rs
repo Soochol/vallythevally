@@ -22,13 +22,14 @@ use toss_core::ws::{TossWsFrame, parse_ws_frame as toss_parse_ws_frame};
 
 use crate::call::{HttpCall, HttpResult, Output};
 use crate::event::{EngineEvent, KeyView};
+use crate::feed_health::FeedHealth;
 use crate::market::{Market, Refusal};
 use crate::toss_market::TossWsSession;
 
 use super::origin::OriginShelf;
 use super::reads::Purpose;
 use super::toss;
-use super::{Engine, Pending, REFUSED_SYMBOL_RETRY_MS, TOKEN_REFRESH_MARGIN_MS};
+use super::{Engine, Pending, QUICK_RETRY_MS, REFUSED_SYMBOL_RETRY_MS, TOKEN_REFRESH_MARGIN_MS};
 
 const KIS_TOKEN_API_ID: &str = "oauth2_token";
 const KIS_APPROVAL_API_ID: &str = "oauth2_approval";
@@ -170,6 +171,7 @@ pub(super) struct Entry {
     pub(super) phase: KeyPhase,
     pub(super) shown: Option<KeyView>,
     pub(super) market: Market,
+    pub(super) health: FeedHealth,
     pub(super) toss_ws: TossWsSession,
     pub(super) toss_account_seq: Option<i64>,
     pub(super) windows: RateWindows,
@@ -215,6 +217,7 @@ impl Entry {
 
     fn reset_socket_state(&mut self) {
         self.market.reset();
+        self.health.closed();
         self.toss_ws.reset();
         self.origins = OriginShelf::default();
         self.invalidate_buying_power();
@@ -228,10 +231,14 @@ impl Entry {
 
     pub(super) fn socket_timed_out(&self, now_ms: i64) -> bool {
         match self.key.broker {
-            Broker::Kiwoom => self.market.timed_out(now_ms),
+            Broker::Kiwoom => self.market.timed_out(now_ms) || self.silent(now_ms),
             Broker::Toss => self.toss_ws.timed_out(now_ms),
             Broker::Kis => false,
         }
+    }
+
+    pub(super) fn silent(&self, now_ms: i64) -> bool {
+        self.health.silent_at_ms().is_some_and(|at_ms| at_ms <= now_ms)
     }
 
     pub(super) fn next_wake_ms(&self) -> Option<i64> {
@@ -245,7 +252,8 @@ impl Entry {
                 };
                 let socket_at = match socket {
                     SocketPhase::Backoff { until } => Some(*until),
-                    SocketPhase::Live if self.key.broker == Broker::Kiwoom => self.market.deadline_ms(),
+                    SocketPhase::Live if self.key.broker == Broker::Kiwoom => self.market.deadline_ms().into_iter().chain(self.health.silent_at_ms()).min(),
+                    SocketPhase::LoggingIn | SocketPhase::Registering if self.key.broker == Broker::Kiwoom => self.health.silent_at_ms(),
                     SocketPhase::Live if self.key.broker == Broker::Toss => self.toss_ws.next_wake_ms(),
                     SocketPhase::Live | SocketPhase::Disabled | SocketPhase::Approving { .. } | SocketPhase::Opening | SocketPhase::LoggingIn | SocketPhase::Registering => None,
                 };
@@ -627,12 +635,16 @@ impl Engine {
     }
 
     pub(super) fn close_authed_socket(&mut self, now_ms: i64, id: KeyId, out: &mut Vec<Output>) {
+        self.close_socket_for(now_ms, id, self.retry_ms, out);
+    }
+
+    fn close_socket_for(&mut self, now_ms: i64, id: KeyId, retry_ms: i64, out: &mut Vec<Output>) {
         self.spoil_open_listings(id, None);
         let Some(entry) = self.keys.get_mut(&id) else { return };
         if let KeyPhase::Authed { socket, .. } = &mut entry.phase
             && !matches!(socket, SocketPhase::Backoff { .. } | SocketPhase::Disabled | SocketPhase::Approving { .. })
         {
-            *socket = SocketPhase::Backoff { until: now_ms + self.retry_ms };
+            *socket = SocketPhase::Backoff { until: now_ms + retry_ms };
             out.push(Output::WsClose { key: id });
             entry.reset_socket_state();
             out.push(Output::Event(EngineEvent::Session { key: id, state: BrokerSessionState::Reconnecting }));
@@ -647,6 +659,7 @@ impl Engine {
             match (&entry.key.broker, &mut entry.phase) {
                 (Broker::Kiwoom, KeyPhase::Authed { token, socket: socket @ SocketPhase::Opening, .. }) if usable => {
                     *socket = SocketPhase::LoggingIn;
+                    entry.health.opened(now_ms);
                     out.push(Output::WsSend { key: id, text: SecretText::new(login_message(token.expose()).expose().to_owned()) });
                 }
                 (Broker::Kis, KeyPhase::Authed { socket: socket @ SocketPhase::Opening, .. }) if usable => {
@@ -686,7 +699,8 @@ impl Engine {
             && !matches!(socket, SocketPhase::Backoff { .. } | SocketPhase::Disabled | SocketPhase::Approving { .. })
         {
             if usable {
-                *socket = SocketPhase::Backoff { until: now_ms + self.retry_ms };
+                let retry_ms = if entry.health.was_stable(now_ms) { self.retry_ms.min(QUICK_RETRY_MS) } else { self.retry_ms };
+                *socket = SocketPhase::Backoff { until: now_ms + retry_ms };
                 out.push(Output::Event(EngineEvent::Session { key: id, state: BrokerSessionState::Reconnecting }));
             }
             entry.reset_socket_state();
@@ -694,12 +708,13 @@ impl Engine {
     }
 
     pub(super) fn ws_frame(&mut self, now_ms: i64, id: KeyId, text: &str, out: &mut Vec<Output>) {
-        let Some(entry) = self.keys.get(&id) else { return };
+        let Some(entry) = self.keys.get_mut(&id) else { return };
         if !matches!(entry.phase, KeyPhase::Authed { socket: SocketPhase::LoggingIn | SocketPhase::Registering | SocketPhase::Live, .. }) {
             return;
         }
         match entry.key.broker {
             Broker::Kiwoom => {
+                entry.health.frame(now_ms);
                 let Ok(frame) = parse_ws_frame(text, entry.market.items()) else { return };
                 match frame {
                     WsFrame::Ping => out.push(Output::WsSend { key: id, text: SecretText::new(text.to_owned()) }),
@@ -707,6 +722,7 @@ impl Engine {
                     WsFrame::Real { accounts, market } => {
                         self.account_frames(now_ms, id, &accounts, out);
                         self.market_items(now_ms, id, &market, out);
+                        self.renew_when_late(now_ms, id, &market, out);
                     }
                     WsFrame::Other => {}
                 }
@@ -840,6 +856,20 @@ impl Engine {
         }
     }
 
+    fn renew_when_late(&mut self, now_ms: i64, id: KeyId, items: &[RealItem], out: &mut Vec<Output>) {
+        let received_at = KstTime::from_unix(now_ms.div_euclid(1000));
+        let Some(entry) = self.keys.get_mut(&id).filter(|entry| entry.socket_is_live()) else { return };
+        let stamps = items.iter().filter_map(|item| match item {
+            RealItem::Trade(tick) => Some(tick.hhmmss),
+            RealItem::Book(frame) => Some(frame.registered.hhmmss),
+            _ => None,
+        });
+        let mut stamps = stamps.map(|hhmmss| KstTime::from_kst_civil(received_at.kst_date(), hhmmss).unix().saturating_mul(1000));
+        if stamps.any(|stamped_ms| entry.health.needs_renewal(now_ms, stamped_ms)) {
+            self.close_socket_for(now_ms, id, self.retry_ms.min(QUICK_RETRY_MS), out);
+        }
+    }
+
     fn account_frames(&mut self, now_ms: i64, id: KeyId, frames: &[AccountFrame], out: &mut Vec<Output>) {
         let Some(account) = self.keys.get(&id).and_then(|entry| entry.key.account_no.clone()) else { return };
         let target = BrokerAccountRef { broker: Broker::Kiwoom, broker_account: account };
@@ -905,6 +935,7 @@ impl Engine {
             }
             (WsControl::Reg, SocketPhase::Registering) => {
                 *socket = SocketPhase::Live;
+                entry.health.live(now_ms);
                 out.push(Output::Event(EngineEvent::Session { key: id, state: BrokerSessionState::Connected }));
                 self.pump_market(now_ms, id, out);
             }
