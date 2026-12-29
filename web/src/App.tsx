@@ -1,3 +1,4 @@
+import { PlateScope } from "./features/overlay/PagePlate";
 import { useRefetchNamesOnConnect } from "./session/refetchNamesOnConnect";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Navigate, useLocation } from "react-router";
@@ -258,7 +259,7 @@ function ChartScreen({ page }: { page: PageId }) {
         <DesktopWorkspaceShell page={page} />
       ) : (
         <Suspense fallback={null}>
-          <PhoneShell page={page} />
+          <PlateScope value={true}><PhoneShell page={page} /></PlateScope>
         </Suspense>
       )}
       <SearchDialog />

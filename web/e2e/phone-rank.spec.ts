@@ -3,7 +3,7 @@ import type { RankingRequest } from "../src/api/generated/RankingRequest";
 import type { RankingRow } from "../src/api/generated/RankingRow";
 import { isRankingRequest, serveRankings, UNLISTED_CODE } from "./fixtures/ranking-data";
 import { expect, test } from "./harness";
-import { emulateSafeArea, expectNoHorizontalScroll, expectSafeAreaRespected, expectTextSizes, expectTouchTargets, PHONE, PHONE_LANDSCAPE, openPhonePlace } from "./phone";
+import { emulateSafeArea, expectNoHorizontalScroll, expectEndClearsTabBar, expectTextSizes, expectTouchTargets, PHONE, PHONE_LANDSCAPE, openPhonePlace } from "./phone";
 
 test.use(PHONE);
 
@@ -100,7 +100,7 @@ test("하단 순위 칸으로 열면 첫 종목 줄이 이름 줄 바로 아래�
   await expectTextSizes(page);
 
   await emulateSafeArea(page);
-  await expectSafeAreaRespected(page, pane);
+  await expectEndClearsTabBar(page, pane);
 });
 
 test("탐색 화면은 존재하지 않고 ?screen=explore와 ?tab=explore가 모두 순위 화면을 연다", async ({

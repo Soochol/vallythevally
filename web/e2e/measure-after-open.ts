@@ -9,7 +9,7 @@ const openingFinished = (target: Node | null) =>
       .filter(
         (animation) =>
           animation instanceof CSSAnimation &&
-          /^(context-drop|context-bud|chat-drop)$/.test(animation.animationName) &&
+          /^(context-drop|context-bud|chat-drop|phone-sheet-rise)$/.test(animation.animationName) &&
           animation.playState === "running" &&
           (!(target instanceof Node) || (animation.effect as KeyframeEffect).target!.contains(target)),
       )

@@ -1,0 +1,99 @@
+@media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {
+  html:root .page-plate { border-radius:22px; }
+  html:root :is(.phone-tab-bar, .phone-bottom-bar) > .page-plate { margin-block:6px; border-radius:24px; }
+  html:root .phone-tab-bar > .page-plate { margin-block:5px; border-radius:25px; }
+  html:root :is(.phone-view-row, .ph-market-tabs, .phone-chart-period-nav) > .page-plate { margin-block:3px; border-radius:19px; }
+  html:root :is(.ph-market-tabs, .phone-chart-period-nav) { position:relative; }
+  html:root .ph-market-tab { position:relative; padding-inline:var(--s3); }
+  html:root .phone-chart-period-chip { position:relative; background:none; transition:color var(--dur) var(--ease); }
+  html:root .phone-chart-period-chip[aria-pressed=true] { color:var(--accent-ink); font-weight:500; }
+
+  html:root :is(.ui-seg, .ui-tabs, .phone-me-seg, .phone-stock-venue-seg, .phone-etf-style-seg):has(> .page-plate) { position:relative; gap:0; min-height:0; padding:0; border:0; border-radius:19px; background:none; overflow:visible; }
+  html:root :is(.ui-seg, .ui-tabs, .phone-me-seg, .phone-stock-venue-seg, .phone-etf-style-seg):has(> .page-plate)::before { content:""; position:absolute; inset:3px 0; border-radius:19px; background:var(--accent-soft); }
+  html:root :is(.ui-seg, .ui-tabs, .phone-me-seg, .phone-stock-venue-seg, .phone-etf-style-seg) > .page-plate { margin-block:3px; border-radius:19px; }
+  html:root :is(.ui-seg, .ui-tabs, .phone-me-seg, .phone-stock-venue-seg, .phone-etf-style-seg) > .page-plate[aria-hidden] ~ button { position:relative; height:var(--touch-min); min-height:var(--touch-min); padding-inline:var(--s3); border:0; border-radius:19px; background:none; box-shadow:none; font-weight:500; transition:color var(--dur) var(--ease); }
+  html:root :is(.phone-me-seg, .phone-stock-venue-seg, .phone-etf-style-seg) > .page-plate[aria-hidden]:not([hidden]) ~ button[aria-pressed=true] { color:var(--accent-ink); }
+  html:root .ui-seg[data-layout=grid]:has(> .page-plate)::before { content:none; }
+  html:root .ui-seg[data-layout=grid] > .page-plate[aria-hidden] ~ .ui-seg-item { height:auto; }
+  html:root .ui-seg:not(:has(> .page-plate)) { border:0; border-radius:22px; background:var(--accent-soft); box-shadow:none; }
+  html:root .ui-seg:not(:has(> .page-plate)) .ui-seg-item { border:0; border-radius:20px; box-shadow:none; }
+  html:root .ui-seg:not(:has(> .page-plate)) .ui-seg-item:is([aria-pressed=true], [aria-checked=true]) { background:var(--accent); color:var(--accent-ink); }
+
+  html:root :is(.phone-etf-chip-btn, .phone-mk-pill, .phone-jrn-opt-btn, .phone-bt-opt-btn, .phone-mk-sheet-opt, .phone-stock-ma-chip, .mk-rrg-filter-btn, .phone-scr-chip) { min-height:var(--touch-min); padding-inline:var(--s3); border:3px solid transparent; border-radius:22px; background:var(--accent-soft) padding-box; box-shadow:none; color:var(--text-2); font-weight:500; }
+  html:root :is(.phone-etf-chip-btn, .phone-mk-pill, .phone-jrn-opt-btn, .phone-bt-opt-btn, .phone-mk-sheet-opt, .phone-stock-ma-chip, .mk-rrg-filter-btn, .phone-scr-chip)[aria-pressed=true] { background-color:var(--accent); color:var(--accent-ink); }
+  html:root :is(.phone-etf-chip-btn, .phone-mk-pill, .phone-jrn-opt-btn, .phone-bt-opt-btn, .phone-mk-sheet-opt, .phone-stock-ma-chip, .mk-rrg-filter-btn, .phone-scr-chip)[aria-pressed=true] * { color:inherit; }
+  html:root :is(.phone-etf-chip-scroll, .phone-mk-pills, .phone-jrn-chip-wrap, .phone-bt-chip-wrap, .phone-mk-sheet-grid, .phone-jrn-tf-row) { gap:0; }
+  html:root :is(.ui-chip, .bt-example, .sentence-token, .phone-mk-period-btn, .phone-board-vote-btn, .phone-stock-switch-search-btn, .phone-jrn-reset-btn, .phone-bt-sec-btn, .find-target) { border-color:transparent; border-radius:22px; background-color:var(--accent-soft); box-shadow:none; font-weight:500; }
+  html:root .ui-chip:not([data-tone])[aria-pressed=true] { background-color:var(--accent); color:var(--accent-ink); }
+  html:root .ui-chip:not([data-tone])[aria-pressed=true] * { color:inherit; }
+
+  html:root :is(.btn, .btn-primary, .btn-danger, .btn-ghost, .btn-line, .bt-tool) { border-color:transparent; border-radius:22px; box-shadow:none; }
+  html:root .btn:not(.btn-primary, .btn-danger, .btn-ghost) { background:var(--accent-soft); }
+  html:root :is(.icon-btn, .phone-shell-icon-btn, .phone-stock-icon-btn, .phone-watch-edit-btn, .hm-list-head-more, .hm-list-row-more, .phone-find-clear) { border-color:transparent; border-radius:50%; }
+
+  html:root :is(.ui-field, .phone-etf-search-input, .phone-scr-search-input, .phone-scr-meta-input, .bt-speech-input, .phone-board-comment-input, .phone-find-field) { border-color:transparent; border-radius:26px; background:var(--accent-soft); box-shadow:none; }
+  html:root :is(.ui-field, .phone-etf-search-input, .phone-scr-search-input, .phone-scr-meta-input, .bt-speech-input, .phone-board-comment-input) { padding-inline-start:var(--s4); }
+  html:root textarea.ui-field { border-radius:20px; padding-block:var(--s3); }
+  html:root .ui-field[aria-invalid=true] { border-color:var(--warning); }
+
+  html:root :is(.phone-me-profile, .phone-etf-card, .phone-flow-card, .phone-mk-card, .phone-mk-panel, .phone-mk-breadth-card, .phone-mk-featured-card, .phone-mk-index-strip, .phone-jrn-bar-card, .jrn-psec, .mk-card, .phone-bt-equity-card, .phone-bt-candidates-card, .phone-bt-param-card) { border:0; border-radius:24px; box-shadow:none; }
+  html:root :is(.phone-mk-index-strip, .mk-rrg-plot-wrap, .phone-jrn-chart-box, .phone-watch-map-wrap .phone-minimap) { overflow:hidden; }
+  html:root :is(.mk-rrg-plot-wrap, .phone-jrn-chart-box, .jrn-chart-box, .phone-minimap, .phone-mk-index-row) { border:0; border-radius:20px; }
+  html:root :is(.phone-mk-kv-btn, .phone-mk-kv-item, .phone-board-sym-card, .phone-etf-kpi, .phone-bt-kpi, .phone-bt-trade-stat, .phone-jrn-kpi-card, .phone-jrn-detail-stat, .hm-sheet-metrics > div) { border:0; border-radius:18px; }
+  html:root :is(.phone-menu-sheet, .ui-dialog) :is(.phone-jrn-detail-stat, .hm-sheet-metrics > div) { background:var(--accent-soft); }
+  html:root .phone-etf-stack-bar { border-radius:14px; overflow:hidden; }
+  html:root :is(.phone-etf-row-btn, .phone-etf-holding-btn, .phone-etf-diverge-row, .phone-jrn-trade-row, .phone-bt-check-row, .phone-bt-trade-row) { border:0; border-radius:20px; background:none; }
+  html:root :is(.phone-etf-row-btn, .phone-etf-holding-btn, .phone-etf-diverge-row, .phone-jrn-trade-row, .phone-bt-check-row, .phone-bt-trade-row, .phone-me-group > .phone-me-row):active { background:var(--accent-soft); }
+  html:root :is(.phone-me-menu-row, .phone-rank-row, .phone-stock-row, .phone-scr-li, .phone-scr-kind-btn, .phone-etf-sheet-item, .phone-bt-sheet-item, .phone-hm-sheet-action, .phone-board-sheet-item, .phone-stock-switch-row, .phone-stock-ind-row, .phone-jrn-switch-row, .mk-rrg-row, .sys-row-button, .ops-row) { border-radius:20px; }
+  html:root :is(.phone-etf-sheet-item, .phone-bt-sheet-item, .phone-hm-sheet-action, .phone-board-sheet-item, .phone-stock-switch-row) { padding-inline:var(--s3); }
+  html:root .phone-bt-sheet-item:not([aria-current=true]) { background:none; }
+  html:root :is(.phone-stock-ind-list, .phone-stock-ind-row) { border:0; background:none; }
+  html:root .phone-me-group { gap:0; padding:var(--s1); border-radius:24px; background:var(--surface); }
+  html:root .phone-me-group > .phone-me-row { border-radius:20px; background:none; }
+  html:root .phone-me-group > :is(.phone-me-group-label, .phone-me-group-note) { padding:var(--s2) var(--s3) var(--s1); }
+  html:root .hm-tile { border-radius:16px; }
+
+  html:root .ui-menu { padding:var(--menu-drop-pad); border:0; border-radius:27px; background:var(--menu-drop-bg); box-shadow:var(--shadow-context); transform-origin:85% 0; animation:context-drop var(--dur-drop-open) var(--ease-drop-open); }
+  html:root .ui-menu > .pop-frame > .pop-frame-body { padding:0; }
+  html:root .ui-menu .ui-menu-item { width:100%; margin-inline:0; padding-inline:var(--menu-drop-row-x); border-radius:22px; }
+  html:root .ui-menu .ui-menu-item[role=menuitemradio][aria-checked=true] { background:var(--accent); color:var(--accent-ink); font-weight:600; }
+  html:root .ui-menu .ui-menu-item[role=menuitemradio][aria-checked=true] * { color:inherit; }
+  html:root .ui-menu .ui-menu-heading { padding:var(--s2) var(--menu-drop-row-x) var(--s0); }
+  html:root .ui-menu .ui-menu-separator { margin:var(--menu-drop-pad) var(--menu-drop-row-x); border-color:var(--menu-drop-edge); }
+
+  html:root .ui-dialog-backdrop { padding:0 calc(var(--phone-sheet-inset) + var(--safe-right)) max(var(--phone-sheet-inset), var(--safe-bottom), calc(var(--kb-inset) + var(--phone-sheet-inset))) calc(var(--phone-sheet-inset) + var(--safe-left)); }
+  html:root .ui-dialog-backdrop[data-command-frame] { padding-top:calc(var(--safe-top) + var(--s2)); }
+  html:root .ui-dialog { width:100%; max-height:min(85dvh, calc(100dvh - var(--safe-top) - var(--kb-inset) - var(--s5))); padding:0; border-radius:32px; background:var(--menu-drop-bg); box-shadow:var(--shadow-context); transform-origin:50% 100%; animation:phone-sheet-rise var(--dur-drop-open) var(--ease-drop-open); }
+  html:root .ui-dialog-backdrop[data-command-frame] > .ui-dialog { max-height:100%; padding:0; }
+  html:root .ui-dialog :is(.ui-dialog-head, .ui-dialog-foot, .find-head, .find-foot, .pop-frame-foot) { border-color:transparent; background:none; }
+  html:root .ui-dialog .btn-danger { background:var(--menu-danger-bg); color:var(--menu-danger-ink); }
+  html:root .ui-dialog .btn-danger:disabled { background:var(--accent-soft); color:var(--text-off); }
+
+  html:root .phone-stage:has(> .phone-tab-bar) :is(.phone-shell-scroll, .phone-flow-scroll, .phone-watch-scroll, .phone-watch-map-wrap, .phone-scr-scroll, .phone-table-wrap-fill, .phone-vlist, .rq-ph-body, .page-stage > .page-frame) { padding-bottom:var(--phone-float-room); }
+  html:root .phone-stage .phone-shell-scroll:has(~ .phone-find-dock, ~ .phone-board-comment-bar) { padding-bottom:var(--s2); }
+  html:root .phone-stage:has(> .phone-tab-bar) :is(.ch-send, .phone-board-comment-bar, .phone-find-search:not([data-keyboard=open]) .phone-find-dock) { margin-bottom:calc(var(--phone-float-room) - var(--s3)); }
+  html:root .phone-stage > .phone-save-band:has(+ .phone-tab-bar) { margin-bottom:var(--phone-float-room); }
+  html:root .phone-board-comment-bar { background:none; }
+  html:root .phone-board-comment-submit { border-radius:22px; }
+  html:root .ch-phone { background:var(--bg); }
+  html:root .ch-phone .ch-send-form { border:0; border-radius:26px; background:var(--accent-soft); box-shadow:none; }
+  html:root .ch-phone .ch-b { border-radius:20px; }
+  html:root .rq-phone-view .rq-box { border:0; border-radius:24px; background:var(--accent-soft); overflow:hidden; }
+  html:root .rq-phone-view .rq-box textarea { background:none; }
+  html:root .phone-board-detail-article .board-disclaimer { border-radius:16px; }
+
+  html:root :is(.phone-tab-bar, .phone-menu-sheet, .ui-menu, .ui-dialog) { backdrop-filter:blur(18px) saturate(1.3); }
+
+  html:root .ch-phone .ch-root { --ch-bubble:var(--surface); --ch-bubble-mine:var(--raised); background:var(--bg); }
+  html:root .ui-tabs:not(:has(> .page-plate)) { flex:0 1 auto; max-width:100%; border:0; }
+  html:root .ui-tabs:not(:has(> .page-plate)) button { padding:0 var(--s3); border:3px solid transparent; border-radius:22px; background-clip:padding-box; }
+  html:root .ui-tabs:not(:has(> .page-plate)) [aria-selected=true] { background-color:var(--accent-soft); }
+  html:root .home-lead-login { border-radius:28px; }
+  html:root :is(.landing-sheet-google, .landing-sheet-naver) { border-radius:24px; }
+  html:root .phone-menu-sheet :is(thead, thead tr, thead th) { --colhead-bg:transparent; position:static; background:none; }
+  html:root .phone-watch-sheet-seg.ui-seg { grid-template-columns:repeat(3, minmax(0, 1fr)); }
+  html:root .phone-watch-sheet-seg.ui-seg:has(> .page-plate)::before { content:""; }
+  html:root [data-command-frame] [role=option] { border-radius:20px; }
+}
+
+@media (prefers-reduced-motion: reduce) and (width < 48rem), (prefers-reduced-motion: reduce) and (height < 30rem) and (pointer: coarse) { html:root :is(.ui-menu, .ui-dialog) { animation:none; } }

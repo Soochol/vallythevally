@@ -1,3 +1,4 @@
+import { SlidingPlate } from "../overlay/PagePlate";
 import { useEffect, useRef, useState } from "react";
 import { usePublicMode } from "../../api/serverMode";
 import { SYSTEM_MENUS, type SystemMenuId } from "../../lib/settingsMenus";
@@ -191,6 +192,7 @@ function PhoneMeSettings({
             <div className="phone-me-row phone-me-row-inline">
               <span className="phone-me-row-label">색상</span>
               <div role="group" aria-label="색상" className="phone-me-seg">
+                <SlidingPlate />
                 {THEME_MODE_OPTIONS.map((opt) => {
                   const selected = themeMode === opt.value;
                   return (
@@ -211,6 +213,7 @@ function PhoneMeSettings({
             <div className="phone-me-row phone-me-row-inline">
               <span className="phone-me-row-label">목록 줄 높이</span>
               <div role="group" aria-label="목록 줄 높이" className="phone-me-seg">
+                <SlidingPlate />
                 {PHONE_DENSITY_OPTIONS.map((opt) => {
                   const selected = density === opt.value;
                   return (

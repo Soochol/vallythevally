@@ -10,7 +10,10 @@
   --phone-sticky-max-w: 150px;
   --phone-bar-h: 48px;
   --phone-bottom-bar-h: 52px;
-  --phone-tab-bar-h: 54px;
+  --phone-tab-bar-h: 60px;
+  --phone-float-gap: max(var(--s3), var(--safe-bottom));
+  --phone-float-room: calc(var(--phone-tab-bar-h) + var(--phone-float-gap) + var(--s3));
+  --phone-sheet-inset: var(--s2);
 }
 
 @media (width < 48rem), ((height < 30rem) and (pointer: coarse)) { :root { --island-h: var(--touch-min); } }
@@ -676,10 +679,14 @@ button.phone-matrix-cell {
   display: grid;
   flex: none;
   align-items: center;
-  height: var(--phone-bottom-bar-h);
-  padding: var(--s0) var(--s1);
+  position: relative;
+  height: 58px;
+  margin: var(--s1) var(--s3) max(0px, calc(var(--s3) - var(--safe-bottom)));
+  padding: 0 var(--s1);
   gap: var(--s0);
-  background: var(--surface);
+  border-radius: 29px;
+  background: var(--menu-drop-bg);
+  box-shadow: var(--shadow-context);
 }
 
 .phone-bottom-bar-tab {
@@ -692,8 +699,9 @@ button.phone-matrix-cell {
   min-height: var(--touch-min);
   min-width: 0;
   padding: 0 var(--s1);
+  position: relative;
   border: 0;
-  border-radius: var(--r-m);
+  border-radius: 24px;
   background: transparent;
   color: var(--text-2);
   font-size: var(--fs-xs);
@@ -702,12 +710,7 @@ button.phone-matrix-cell {
   cursor: pointer;
 }
 
-.phone-bottom-bar-tab:active {
-  background: var(--raised);
-}
-
 .phone-bottom-bar-tab[aria-selected="true"] {
-  background: var(--raised);
   color: var(--text);
   font-weight: 600;
 }
@@ -754,20 +757,19 @@ button.phone-matrix-cell {
 
 .phone-menu-sheet {
   position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
+  left: calc(var(--phone-sheet-inset) + var(--safe-left));
+  right: calc(var(--phone-sheet-inset) + var(--safe-right));
+  bottom: max(var(--phone-sheet-inset), var(--safe-bottom));
   z-index: calc(var(--z-dialog) + 1);
   display: flex;
   flex-direction: column;
-  max-height: calc(100dvh - var(--safe-top) - var(--s4));
-  padding-right: var(--safe-right);
-  padding-bottom: var(--safe-bottom);
-  padding-left: var(--safe-left);
-  border-radius: var(--r-l) var(--r-l) 0 0;
-  background: var(--overlay);
+  max-height: calc(100dvh - var(--safe-top) - var(--s5) - max(var(--phone-sheet-inset), var(--safe-bottom)));
+  border-radius: 32px;
+  background: var(--menu-drop-bg);
   color: var(--text);
-  box-shadow: var(--shadow);
+  box-shadow: var(--shadow-context);
+  transform-origin: 50% 100%;
+  animation: phone-sheet-rise var(--dur-drop-open) var(--ease-drop-open);
   overflow: hidden;
 }
 
@@ -798,7 +800,7 @@ button.phone-matrix-cell {
   align-items: center;
   justify-content: space-between;
   min-height: var(--touch-min);
-  padding: 0 var(--s1) var(--s1) var(--s3);
+  padding: 0 var(--s2) var(--s1) var(--s4);
 }
 
 .phone-sheet-title {
@@ -893,9 +895,8 @@ button.phone-matrix-cell {
   position: relative;
   display: flex;
   flex: none;
-  gap: var(--s0);
   height: var(--touch-min);
-  padding: 0 var(--s1);
+  padding: 0 var(--s2);
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
@@ -908,10 +909,11 @@ button.phone-matrix-cell {
 }
 
 .phone-view-tab {
+  position: relative;
   flex: none;
   min-width: var(--touch-min);
   height: var(--touch-min);
-  padding: 0 var(--s2);
+  padding: 0 var(--s3);
   border: 0;
   background: transparent;
   color: color-mix(in srgb, var(--text) var(--phone-view-lit, 0%), var(--text-3));
@@ -931,8 +933,11 @@ button.phone-matrix-cell {
 }
 
 .phone-tab-bar {
-  position: relative;
-  z-index: var(--z-sticky);
+  position: absolute;
+  right: calc(var(--s3) + var(--safe-right));
+  bottom: var(--phone-float-gap);
+  left: calc(var(--s3) + var(--safe-left));
+  z-index: var(--z-chrome);
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   flex: none;
@@ -940,18 +945,33 @@ button.phone-matrix-cell {
   height: var(--phone-tab-bar-h);
   padding: 0 var(--s1);
   gap: var(--s0);
-  background: var(--bg);
+  border-radius: 30px;
+  background: var(--menu-drop-bg);
+  box-shadow: var(--shadow-context);
 }
 
-.phone-tab-bar::before {
+.phone-stage:has(> .phone-tab-bar) {
+  padding-bottom: 0;
+}
+
+.phone-stage:has(> .phone-tab-bar)::after {
   content: "";
   position: absolute;
   right: 0;
-  bottom: 100%;
+  bottom: 0;
   left: 0;
-  height: calc(var(--s4) + var(--s1));
-  background: linear-gradient(to top, var(--bg), transparent);
+  z-index: var(--z-sticky);
+  height: calc(var(--phone-float-room) + var(--s2));
+  background: linear-gradient(to top, var(--bg) 12%, transparent);
   pointer-events: none;
+}
+
+@keyframes phone-sheet-rise {
+  from {
+    opacity: 0;
+    transform: translateY(40%) scale(0.86, 0.7);
+    border-radius: 60px;
+  }
 }
 
 .phone-tab-bar-item {
@@ -1032,6 +1052,10 @@ button.phone-matrix-cell {
   .phone-view-tab,
   .phone-tab-bar-item svg {
     transition: none;
+  }
+
+  .phone-menu-sheet {
+    animation: none;
   }
 }
 

@@ -1,3 +1,4 @@
+import { SlidingPlate } from "../overlay/PagePlate";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Period } from "../../api/generated/Period";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
@@ -181,6 +182,7 @@ export function PhoneChartToolbar({
   return (
     <div className="phone-chart-toolbar" data-testid="phone-chart-toolbar">
       <nav ref={periodNavRef} aria-label="봉 주기" className="phone-chart-period-nav">
+        <SlidingPlate />
         <button
           type="button"
           data-period-chip="minute"
