@@ -158,7 +158,7 @@ fn basic(conditions: &[Value]) -> RunnableScreen {
 
 fn basic_joined(conditions: &[Value], or_with_previous: &[u32]) -> RunnableScreen {
     let screen = Screen { or_with_previous: or_with_previous.to_vec(), ..screen_of(conditions) };
-    parse_screen(&screen).unwrap().bind(&IndicatorSources::SignedOut).unwrap()
+    parse_screen(&screen).unwrap().bind(&IndicatorSources::SignedOut).unwrap().unhurried()
 }
 
 fn copied(conditions: &[Value]) -> RunnableScreen {
@@ -179,7 +179,7 @@ fn copied_joined(conditions: &[Value], or_with_previous: &[u32]) -> RunnableScre
         })
         .collect();
     let screen = Screen { or_with_previous: or_with_previous.to_vec(), ..screen_of(&custom) };
-    parse_screen(&screen).unwrap().bind(&IndicatorSources::Account(sources)).unwrap_or_else(|error| panic!("{}: {conditions:?}", error.into_body().message))
+    parse_screen(&screen).unwrap().bind(&IndicatorSources::Account(sources)).unwrap_or_else(|error| panic!("{}: {conditions:?}", error.into_body().message)).unhurried()
 }
 
 fn picked(result: &ScreenerResult) -> BTreeSet<(String, String)> {

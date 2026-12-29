@@ -666,7 +666,7 @@ pub(in crate::screener) mod tests {
         let at = KstTime::from_kst_civil(stored_day, TimeOfDay::MIDNIGHT);
         let stocks: BTreeMap<_, _> = edition.stock_codes().map(|code| (*code, StockSummary { received_at: at, result: Err(MissingSummary::OtherDate(stored_day)) })).collect();
         let batch = SummaryBatch { id: CollectionId::next(), basis: CollectionBasis { generation: edition.generation(), update_epoch: 1 }, target: stored_day.add_days(1), broker: Broker::Kiwoom, venue: Venue::Krx, started_at: at, completed_at: at, stocks };
-        let runnable = parse_screen(screen).unwrap().bind(sources).unwrap_or_else(|e| panic!("내 지표를 붙이지 못했다: {}", e.into_body().message));
+        let runnable = parse_screen(screen).unwrap().bind(sources).unwrap_or_else(|e| panic!("내 지표를 붙이지 못했다: {}", e.into_body().message)).unhurried();
         let result = engine::screen(edition, &runnable, &batch, Observation::PreviousOnly(stored_day), store, None, engine::MicroContext::default()).unwrap_or_else(|e| panic!("조건검색 판정 실패: {}", e.into_body().message));
         result.rows.iter().map(|row| row.symbol.0.clone()).collect()
     }
