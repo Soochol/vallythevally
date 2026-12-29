@@ -686,6 +686,10 @@ async fn bars(State(st): State<Arc<AppState>>, Query(q): Query<HashMap<String, S
 }
 
 pub(crate) fn bars_body(key: SeriesKey, page: crate::bars::BarPage, snapshot: Option<HubSnapshot>) -> api::BarsPage {
+    let snapshot = match key.feed {
+        domain::Feed::Index(_) => snapshot.map(|held| with_traded_from_page(held, page.current)),
+        domain::Feed::Stock(..) => snapshot,
+    };
     let (bars, current, seq) = with_snapshot(page.bars, page.current, snapshot);
     api::BarsPage {
         symbol: api::SymbolCode(key.feed.symbol().as_wire()),
@@ -716,6 +720,14 @@ pub(crate) async fn jump_bars_from(bars: &BarService, clock: &Clock, q: &HashMap
         next_before: page.next_before.map(|t| api::UnixSeconds(t.unix())),
         unadjusted_days: page.unadjusted_days.into_iter().map(api::KstDate).collect(),
     }))
+}
+
+fn with_traded_from_page(held: HubSnapshot, page_current: Option<crate::market_source::PeriodBar>) -> HubSnapshot {
+    let current = held.current.map(|bar| match page_current {
+        Some(official) if official.bucket == bar.bucket() && bar.ohlcv().traded().is_none() => bar.with_traded_from(&official.ohlcv),
+        _ => bar,
+    });
+    HubSnapshot { current, ..held }
 }
 
 fn with_snapshot(
@@ -895,7 +907,7 @@ mod tests {
         fake: Arc<FakeTransport>,
         hub: HubHandle,
         clock: Clock,
-        _events: tokio::sync::mpsc::Sender<StreamEvent>,
+        events: tokio::sync::mpsc::Sender<StreamEvent>,
         _dir: tempfile::TempDir,
     }
 
@@ -956,6 +968,12 @@ mod tests {
                     {"dt": "20261106", "open_pric": "90100", "high_pric": "91000", "low_pric": "89500", "cur_prc": "90000", "trde_qty": "66"}
                 ], "return_code": 0}), None);
             }
+            if s.api_id == ApiId::Ka20006 && s.body.contains("\"201\"") {
+                return ok(json!({"inds_dt_pole_qry": [
+                    {"dt": "20261109", "open_pric": "30000", "high_pric": "30000", "low_pric": "30000", "cur_prc": "30000", "trde_qty": "100", "trde_prica": "9"},
+                    {"dt": "20261106", "open_pric": "30000", "high_pric": "30000", "low_pric": "30000", "cur_prc": "30000", "trde_qty": "200", "trde_prica": "15"}
+                ], "return_code": 0}), None);
+            }
             if s.api_id == ApiId::Ka20006 {
                 return ok(json!({"inds_dt_pole_qry": [
                     {"dt": "20261106", "open_pric": "250100", "high_pric": "251000", "low_pric": "249000", "cur_prc": "-250050", "trde_qty": "4321"},
@@ -1000,7 +1018,7 @@ mod tests {
         rest.set_access(crate::kiwoom::rest::Access::Open);
         let hub = state.hub.clone();
         let app = router(state);
-        Fixture { app, fake, hub, clock: fixture_clock, _events: events, _dir: dir }
+        Fixture { app, fake, hub, clock: fixture_clock, events, _dir: dir }
     }
 
     async fn get(app: &Router, uri: &str) -> (StatusCode, axum::http::HeaderMap, Vec<u8>) {
@@ -1881,6 +1899,22 @@ mod tests {
     }
 
     #[test]
+    fn an_index_bar_the_hub_started_from_trades_takes_the_traded_value_of_the_page() {
+        let day = Period::Day.bucket(m1(9, 0).start());
+        let bar = |volume: u64| {
+            let p = domain::Price::from_centi(30_000).unwrap();
+            domain::Ohlcv::try_new(p, p, p, p, domain::Volume(volume)).unwrap()
+        };
+        let answer = |feed: Feed| {
+            let page = crate::bars::BarPage { bars: vec![], current: Some(crate::kiwoom::wire::KiwoomBar { bucket: day, ohlcv: bar(100).with_traded(Some(domain::Won(9_000_000))) }), next_before: None };
+            let held = HubSnapshot { seq: 2, current: Some(domain::CurrentBar::seed(day, bar(110))), recent_confirmed: vec![] };
+            bars_body(SeriesKey::all(feed, Period::Day), page, Some(held)).current.map(|c| (c.v, c.a))
+        };
+        assert_eq!(answer(Feed::Index(domain::IndexCode::KOSPI)), Some((110, Some(9_900_000))));
+        assert_eq!(answer(Feed::new(Symbol::parse("005930").unwrap(), None).unwrap()), Some((110, None)));
+    }
+
+    #[test]
     fn a_page_that_crossed_a_minute_after_the_snapshot_keeps_its_own_current() {
         let page = vec![domain::ConfirmedBar::from_kiwoom(m1(8, 59), ohlcv(200)), domain::ConfirmedBar::from_kiwoom(m1(9, 0), ohlcv(300))];
         let kiwoom_current = Some(crate::kiwoom::wire::KiwoomBar { bucket: m1(9, 1), ohlcv: ohlcv(400) });
@@ -1905,6 +1939,23 @@ mod tests {
         assert_eq!(v["seq"], json!(0));
         let (_, v) = json(&f.app, "/api/bars?symbol=005930&period=D&before=1793890800").await;
         assert_eq!(v["seq"], Value::Null, "과거 페이지는 null");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_current_bar_of_an_index_held_by_the_hub_has_the_traded_value() {
+        use crate::market_source::stream::RealTick;
+        let f = fixture(false, true).await;
+        let index = Symbol::parse("IDX:201").unwrap();
+        f.clock.jump(10 * 3600);
+        let conn = f.hub.connect(crate::market::outbox::Outbox::new());
+        f.hub.subscribe(conn, crate::market::SubId("c0".into()), SeriesKey::all(Feed::new(index, None).unwrap(), Period::Day));
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let received_at = f.clock.now();
+        let tick = RealTick { symbol: index, hhmmss: received_at.kst_time_of_day(), price: domain::Price::from_centi(30_000).unwrap(), qty: domain::Volume(10), exchange: None, day: None, strength_centi: None, same_time_ratio_centi: None, side: None };
+        f.events.send(StreamEvent::Tick { tick, received_at }).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let (_, v) = json(&f.app, "/api/bars?symbol=IDX:201&period=D").await;
+        assert_eq!((v["seq"].clone(), v["current"]["v"].clone(), v["current"]["a"].clone()), (json!(2), json!(110), json!(9_900_000)), "{v}");
     }
 
     type Client = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;

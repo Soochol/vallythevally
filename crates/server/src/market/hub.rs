@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use domain::{
     Aggregator, Applied, BookSideLevel, Bucket, CLOSE_GRACE_SECS, ConfirmedBar, CurrentBar, Feed, FreshWallTracker, IgnoreReason, KstDate, KstTime, MicroEventDetector, Ohlcv, Price,
-    SESSION_CLOSE, SeriesKey, StockCode, Symbol, TRADING_OPEN, TimeOfDay, Trade, TradeTimeError, Venue, resolve_trade_time,
+    SESSION_CLOSE, SeriesKey, StockCode, Symbol, TRADING_OPEN, TimeOfDay, Trade, TradeTimeError, TradedGrowth, Venue, resolve_trade_time,
 };
 use tokio::sync::{mpsc, oneshot, watch};
 
@@ -38,6 +38,7 @@ use crate::symbols::Directory;
 const SEED_RETRY_SECS: [u64; 5] = [1, 2, 5, 10, 30];
 const VERIFY_DELAY_SECS: i64 = 5;
 const VERIFY_ATTEMPTS: u32 = 3;
+const TRADED_ASK_SECS: i64 = 30;
 const RECENT_CONFIRMED: usize = 3;
 const EVICT_EVERY_TICKS: u64 = 60;
 const REPORT_EVERY_TICKS: u64 = 60;
@@ -224,6 +225,7 @@ enum HubInput {
     SourceSwitched,
     Seeded { key: SeriesKey, generation: u64, result: Result<Seed, BarError> },
     Verified { key: SeriesKey, generation: u64, bucket: Bucket, attempt: u32, result: Result<Option<ConfirmedBar>, BarError> },
+    TradedAsked { key: SeriesKey, generation: u64, result: Result<Seed, BarError> },
     DayVolumes { requests: Vec<(StockCode, u64)>, result: Result<HashMap<StockCode, DayVolumes>, SourceError> },
     ViHistory { epoch: u64, alerts: Vec<ViAlert> },
 }
@@ -248,9 +250,28 @@ enum KeyFeed {
     Live(Aggregator),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TradedAsk {
+    NotOffered,
+    Ready { at: KstTime },
+    InFlight,
+}
+
+impl TradedAsk {
+    fn after_seed(key: SeriesKey, seed: &Seed, now: KstTime) -> Self {
+        let offered = matches!(key.feed, Feed::Index(_)) && !key.period.is_intraday() && seed.tail.iter().any(|b| b.ohlcv.traded().is_some());
+        if offered { TradedAsk::Ready { at: now } } else { TradedAsk::NotOffered }
+    }
+
+    fn is_due(self, now: KstTime) -> bool {
+        matches!(self, TradedAsk::Ready { at } if at <= now)
+    }
+}
+
 struct KeyState {
     generation: u64,
     feed: KeyFeed,
+    traded_ask: TradedAsk,
     seq: u64,
     recent_confirmed: VecDeque<ConfirmedBar>,
     verifications: BTreeMap<Bucket, Verification>,
@@ -311,6 +332,10 @@ impl KeyState {
             KeyFeed::Live(agg) => agg.current().copied(),
             KeyFeed::Seeding { .. } => None,
         }
+    }
+
+    fn lacks_traded(&self) -> bool {
+        self.current().is_some_and(|c| c.ohlcv().traded().is_none())
     }
 
     fn is_backfilling(&self) -> bool {
@@ -618,6 +643,7 @@ impl MarketHub {
             }
             HubInput::Seeded { key, generation, result } => self.on_seeded(key, generation, result, now),
             HubInput::Verified { key, generation, bucket, attempt, result } => self.on_verified(key, generation, bucket, attempt, result, now),
+            HubInput::TradedAsked { key, generation, result } => self.on_traded_asked(key, generation, result, now),
             HubInput::DayVolumes { requests, result } => self.on_day_volumes(requests, result, now),
             HubInput::ViHistory { epoch, alerts } => {
                 if epoch == self.vi_epoch {
@@ -866,6 +892,7 @@ impl MarketHub {
                 KeyState {
                     generation,
                     feed: KeyFeed::Seeding { purpose: SeedPurpose::Initial, attempt: 0, reported: false, last_dropped: None },
+                    traded_ask: TradedAsk::NotOffered,
                     seq: 0,
                     recent_confirmed: VecDeque::new(),
                     verifications: BTreeMap::new(),
@@ -1132,6 +1159,7 @@ impl MarketHub {
                 }
                 let current = agg.current().copied();
                 ks.feed = KeyFeed::Live(agg);
+                ks.traded_ask = TradedAsk::after_seed(key, &seed, now);
                 ks.contiguous = self.session_live;
                 ks.recent_confirmed.clear();
                 match purpose {
@@ -1209,6 +1237,28 @@ impl MarketHub {
                     tracing::info!(symbol = %key.feed.symbol().as_wire(), period = key.period.as_wire(), error = ?result.err(), "불완전한 봉을 키움 값과 대조하지 못했습니다");
                 }
             }
+        }
+    }
+
+    fn on_traded_asked(&mut self, key: SeriesKey, generation: u64, result: Result<Seed, BarError>, now: KstTime) {
+        let Some(ks) = self.keys.get_mut(&key).filter(|ks| ks.generation == generation) else {
+            return;
+        };
+        let KeyFeed::Live(agg) = &mut ks.feed else {
+            return;
+        };
+        ks.traded_ask = TradedAsk::Ready { at: now.plus_secs(TRADED_ASK_SECS) };
+        let official = match result {
+            Ok(seed) => seed.current,
+            Err(error) => {
+                tracing::info!(symbol = %key.feed.symbol().as_wire(), period = key.period.as_wire(), %error, "지수의 거래대금을 받지 못했습니다. 다시 받습니다");
+                return;
+            }
+        };
+        if let Some(filled) = official.and_then(|official| agg.fill_traded(official.bucket, &official.ohlcv)) {
+            ks.note_published(filled.bucket(), *filled.ohlcv());
+            ks.seq += 1;
+            set_bar(&self.conns, &ks.subs, ks.seq, &filled);
         }
     }
 
@@ -1814,6 +1864,10 @@ impl MarketHub {
             if let Some(confirmed) = agg.close_if_due(now) {
                 on_confirmed(&self.bars, &self.conns, &mut self.closing, *key, ks, confirmed, now);
             }
+            if ks.traded_ask.is_due(now) && !ks.subs.is_empty() && ks.lacks_traded() {
+                ks.traded_ask = TradedAsk::InFlight;
+                spawn_traded_ask(&self.bars, &self.tx, *key, ks.generation);
+            }
             for (bucket, verification) in &mut ks.verifications {
                 if matches!(verification.phase, VerificationPhase::Waiting { at } if at <= now) {
                     verification.attempts += 1;
@@ -1909,17 +1963,11 @@ impl MarketHub {
 fn start_aggregator(key: SeriesKey, seed: &Seed, now: KstTime) -> Aggregator {
     let newest = seed.tail.last().map(|b| b.bucket);
     let agg = match seed.current {
-        Some(c) if !c.bucket.is_confirmed_at(now) => {
-            let ohlcv = match key.feed {
-                Feed::Index(_) => c.ohlcv.with_traded(None),
-                Feed::Stock(..) => c.ohlcv,
-            };
-            Aggregator::new(key.period, Some(CurrentBar::seed(c.bucket, ohlcv)), newest)
-        }
+        Some(c) if !c.bucket.is_confirmed_at(now) => Aggregator::new(key.period, Some(CurrentBar::seed(c.bucket, c.ohlcv)), newest),
         Some(c) => Aggregator::new(key.period, None, newest.max(Some(c.bucket))),
         None => Aggregator::new(key.period, None, newest),
     };
-    agg.with_session(key.session)
+    agg.with_session(key.session).with_traded_growth(TradedGrowth::of(key.feed))
 }
 
 fn accepts(feed: Feed, exchange: Option<Exchange>) -> bool {
@@ -1981,6 +2029,14 @@ fn spawn_verify(bars: &Arc<BarService>, tx: &mpsc::UnboundedSender<HubInput>, ke
     tokio::spawn(async move {
         let result = bars.verify_confirmed(key, bucket).await;
         let _ = tx.send(HubInput::Verified { key, generation, bucket, attempt, result });
+    });
+}
+
+fn spawn_traded_ask(bars: &Arc<BarService>, tx: &mpsc::UnboundedSender<HubInput>, key: SeriesKey, generation: u64) {
+    let (bars, tx) = (bars.clone(), tx.clone());
+    tokio::spawn(async move {
+        let result = bars.seed(key, Priority::Recovery).await;
+        let _ = tx.send(HubInput::TradedAsked { key, generation, result });
     });
 }
 
@@ -3285,6 +3341,7 @@ mod tests {
         let mut ks = KeyState {
             generation: 1,
             feed: KeyFeed::Live(Aggregator::new(Period::M1, None, Some(bucket))),
+            traded_ask: TradedAsk::NotOffered,
             seq: 1,
             recent_confirmed: VecDeque::new(),
             verifications: BTreeMap::from([(bucket, Verification { last_published: Some(accepted), attempts: 2, phase: VerificationPhase::Complete })]),
@@ -3309,6 +3366,7 @@ mod tests {
         let mut ks = KeyState {
             generation: 1,
             feed: KeyFeed::Live(Aggregator::new(Period::M1, None, None)),
+            traded_ask: TradedAsk::NotOffered,
             seq: 0,
             recent_confirmed: VecDeque::new(),
             verifications: BTreeMap::new(),

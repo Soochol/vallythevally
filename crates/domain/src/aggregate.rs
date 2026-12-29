@@ -1,4 +1,4 @@
-use crate::bar::{BarSession, BarSource, ConfirmedBar, Ohlcv};
+use crate::bar::{BarSession, BarSource, ConfirmedBar, Ohlcv, TradedGrowth};
 use crate::period::{Bucket, Period};
 use crate::time::KstTime;
 use crate::trade::Trade;
@@ -43,6 +43,10 @@ impl CurrentBar {
         self.boundary == SeedBoundary::FromTrade
     }
 
+    pub fn with_traded_from(self, official: &Ohlcv) -> Self {
+        CurrentBar { ohlcv: self.ohlcv.with_traded_from(official), ..self }
+    }
+
     fn confirm(&self) -> ConfirmedBar {
         ConfirmedBar { bucket: self.bucket, ohlcv: self.ohlcv, source: BarSource::Realtime, needs_verify: !self.is_complete() }
     }
@@ -69,6 +73,7 @@ pub enum Applied {
 pub struct Aggregator {
     period: Period,
     session: BarSession,
+    traded_growth: TradedGrowth,
     current: Option<CurrentBar>,
     closed_through: Option<Bucket>,
     dropped_through: Option<Bucket>,
@@ -78,12 +83,25 @@ impl Aggregator {
     /// newest_confirmed: 키움 조회로 아는 가장 새 확정 봉 구간. 그 구간까지의 체결은 늦은 체결이다.
     pub fn new(period: Period, seed: Option<CurrentBar>, newest_confirmed: Option<Bucket>) -> Self {
         let current = seed.filter(|c| newest_confirmed.is_none_or(|closed| c.bucket > closed));
-        Aggregator { period, session: BarSession::All, current, closed_through: newest_confirmed, dropped_through: None }
+        Aggregator { period, session: BarSession::All, traded_growth: TradedGrowth::PriceTimesQty, current, closed_through: newest_confirmed, dropped_through: None }
     }
 
     pub fn with_session(mut self, session: BarSession) -> Self {
         self.session = session;
         self
+    }
+
+    pub fn with_traded_growth(mut self, growth: TradedGrowth) -> Self {
+        self.traded_growth = growth;
+        self
+    }
+
+    pub fn fill_traded(&mut self, bucket: Bucket, official: &Ohlcv) -> Option<CurrentBar> {
+        let lacking = self.current.filter(|c| c.bucket == bucket && c.ohlcv.traded().is_none())?;
+        let filled = lacking.with_traded_from(official);
+        filled.ohlcv.traded()?;
+        self.current = Some(filled);
+        Some(filled)
     }
 
     pub fn confirm_through(&mut self, bucket: Bucket) -> bool {
@@ -121,7 +139,7 @@ impl Aggregator {
                 Applied::Updated
             }
             Some(cur) if cur.bucket == bucket => {
-                cur.ohlcv.absorb(trade);
+                cur.ohlcv.absorb(trade, self.traded_growth);
                 Applied::Updated
             }
             Some(cur) if cur.bucket < bucket => {
