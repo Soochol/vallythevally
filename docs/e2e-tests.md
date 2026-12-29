@@ -34,10 +34,6 @@
 grep '^e2e-durations: ' e2e.1.log | cut -d' ' -f2 | base64 -d | gunzip
 ```
 
-## 휴대폰 검색 결과는 터치로 고른다
-
-휴대폰 시험에서 검색 결과는 [`web/e2e/phone.ts`](../web/e2e/phone.ts)의 `pickPhoneSearchResult`로 고른다. 마우스 `click`은 커서를 그 자리에 남기고, 올라오는 종목 한 장의 "왜 움직였지?" 뱃지가 커서 밑을 지나며 hover 카드를 연다. 그러면 다음 바깥 클릭이 카드를 닫는 데 쓰인다.
-
 ## 시간 대신 상태와 이벤트를 기다린다
 
 고정 시간을 기다리지 말고 기다릴 상태를 정한다.

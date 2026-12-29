@@ -6,7 +6,7 @@ import type { TradePrint } from "../src/api/generated/TradePrint";
 import { cell, chartOf, expect, pollSaved, type Scenario, test } from "./harness";
 import { historyDay, serveMoveReasonHistory, tradingDates } from "./move-reason-data";
 import { FUNDAMENTAL_FIGURES } from "./order-window";
-import { expectNoHorizontalScroll, expectTouchTargets, PHONE, openPhoneChartMore, pickPhoneSearchResult } from "./phone";
+import { expectNoHorizontalScroll, expectTouchTargets, PHONE, openPhoneChartMore } from "./phone";
 
 const CODE = "005930";
 const SCREENS = path.resolve("../target/ux-screens");
@@ -189,7 +189,7 @@ test("전역 검색은 PC 레이아웃을 변조하지 않고 홈·종목 허브
   const searchDialog = page.getByRole("dialog", { name: "종목 검색" });
   await expect(searchDialog).toBeVisible();
   await searchDialog.getByRole("combobox").fill("000660");
-  await pickPhoneSearchResult(searchDialog.getByRole("option").filter({ hasText: "000660" }).first());
+  await searchDialog.getByRole("option").filter({ hasText: "000660" }).first().click();
 
   await expect(page).toHaveURL(/screen=stock&code=000660/);
   await expect(page.getByTestId("phone-stock-name")).toHaveText("SK하이닉스");
@@ -198,7 +198,7 @@ test("전역 검색은 PC 레이아웃을 변조하지 않고 홈·종목 허브
   await page.getByTestId("phone-stock-header").getByRole("button", { name: "종목 검색", exact: true }).click();
   await expect(searchDialog).toBeVisible();
   await searchDialog.getByRole("combobox").fill("005930");
-  await pickPhoneSearchResult(searchDialog.getByRole("option").filter({ hasText: "005930" }).first());
+  await searchDialog.getByRole("option").filter({ hasText: "005930" }).first().click();
   await expect(page).toHaveURL(/screen=stock&code=005930/);
   await expect(page.getByTestId("phone-stock-name")).toHaveText("삼성전자");
   expect(scenario.documents.layout().windows).toEqual(lockedLayout.windows);

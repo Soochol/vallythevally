@@ -128,10 +128,6 @@ export async function openPhoneChartMore(page: Page): Promise<Locator> {
   return menu;
 }
 
-export async function pickPhoneSearchResult(option: Locator): Promise<void> {
-  await option.tap();
-}
-
 export async function openPhoneSearch(page: Page): Promise<void> {
   const trigger = page
     .getByTestId("phone-site-header")
