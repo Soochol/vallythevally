@@ -15,7 +15,7 @@ export type MenuSelectEvent = ReactMouseEvent<HTMLButtonElement>;
 export type MenuItem =
   | { kind: "radio"; label: string; value?: string; icon?: ReactNode; glyph?: MenuGlyphName; hint?: string; shortcut?: string; disabled?: boolean; checked: boolean; onSelect(event?: MenuSelectEvent): void }
   | { kind: "check"; label: string; value?: string; icon?: ReactNode; glyph?: MenuGlyphName; hint?: string; shortcut?: string; disabled?: boolean; checked: boolean; onSelect(event?: MenuSelectEvent): void }
-  | { kind: "action"; label: string; icon?: ReactNode; glyph?: MenuGlyphName; meta?: ReactNode; hint?: string; shortcut?: string; title?: string; disabled?: boolean; disabledReason?: string; describedBy?: string; danger?: boolean; mark?: string; keepOpen?: boolean | ((event: MenuSelectEvent) => boolean); submenu?(slot: SubmenuSlot): ReactNode; onSelect(event?: MenuSelectEvent): void }
+  | { kind: "action"; label: string; shownLabel?: ReactNode; rest?: boolean; icon?: ReactNode; glyph?: MenuGlyphName; meta?: ReactNode; hint?: string; shortcut?: string; title?: string; disabled?: boolean; disabledReason?: string; describedBy?: string; danger?: boolean; mark?: string; keepOpen?: boolean | ((event: MenuSelectEvent) => boolean); submenu?(slot: SubmenuSlot): ReactNode; onSelect(event?: MenuSelectEvent): void }
   | { kind: "heading"; label: string }
   | { kind: "group"; label: string; labelShown: boolean; items: readonly Focusable[] }
   | { kind: "separator" };
@@ -274,7 +274,7 @@ export function Menu({ id, label, items, onClose, root, focusTarget: explicitFoc
 
   const content = (
     <>
-      {drop && <ContextMenuHighlight onMark={onMark} />}
+      {drop && <ContextMenuHighlight onMark={onMark} restKey={filter?.value} />}
       {header}
       {filter && <MenuFilterInput filter={filter} inputRef={filterInputRef} />}
       {isGrid ? (
@@ -369,6 +369,7 @@ function MenuButton({ item, drop, showIconSlot, onClose, onAfterKeepOpen, submen
       aria-haspopup={hasSubmenu ? "menu" : undefined}
       aria-expanded={hasSubmenu ? submenu.openLabel === item.label : undefined}
       data-menu-mark={item.kind === "action" ? item.mark : undefined}
+      data-row-rest={item.kind === "action" && item.rest ? "" : undefined}
       data-danger={item.kind === "action" && item.danger ? "" : undefined}
       aria-checked={checkable ? item.checked : undefined}
       aria-labelledby={reason ? labelId : undefined}
@@ -395,7 +396,7 @@ function MenuButton({ item, drop, showIconSlot, onClose, onAfterKeepOpen, submen
       )}
       {item.kind !== "action" && item.icon}
       <span data-menu-body="" className="flex min-w-0 flex-col py-0.5">
-        <span id={labelId} data-menu-label="" className="truncate group-disabled:text-text-3">{item.label}</span>
+        <span id={labelId} data-menu-label="" className="truncate group-disabled:text-text-3">{item.kind === "action" && item.shownLabel || item.label}</span>
         {reason && <span id={reasonId} className="ui-menu-reason">{reason}</span>}
       </span>
       {item.kind === "action" && item.meta}

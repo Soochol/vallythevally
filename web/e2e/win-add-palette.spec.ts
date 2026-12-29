@@ -63,6 +63,44 @@ test("팔레트 검색은 이름과 초성으로 종류를 좁히고 Enter로 �
   await pollSaved(() => scenario.documents.layout(DEFAULT_LAYOUT_ID).windows.filter((w) => w.kind === "trades").length).toBe(1);
 });
 
+test("가리킨 창 이름이 ＋에 보이고 묶음 이름과 두 열이 서로 겹치지 않는다", async ({ page }) => {
+  await page.goto("/chart");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+
+  await openGroupPalette(page);
+  await kindItem(page, "호가주문").hover();
+  await expect(kindItem(page, "호가주문")).toHaveAttribute("data-row-on", "");
+  await expect(addButton(page).locator(".dock-add-name")).toHaveText("호가주문");
+  await expect(addButton(page)).toHaveCSS("opacity", "1");
+
+  const label = (await palette(page).getByText("호가·체결", { exact: true }).boundingBox())!;
+  const left = (await kindItem(page, "10호가").boundingBox())!;
+  const right = (await kindItem(page, "호가주문").boundingBox())!;
+  const frame = (await palette(page).boundingBox())!;
+  expect(label.x + label.width).toBeLessThanOrEqual(left.x + 1);
+  expect(left.x + left.width).toBeLessThanOrEqual(right.x + 1);
+  expect(right.x + right.width).toBeLessThan(frame.x + frame.width);
+  expect(label.y).toBeCloseTo(left.y, 0);
+});
+
+test("탭이 하나인 묶음에서도 Shift를 누른 채 고르면 메뉴가 열려 있어 이어 더한다", async ({ page }) => {
+  await page.goto("/chart");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+
+  await openGroupPalette(page);
+  await kindItem(page, "체결").click({ modifiers: ["Shift"] });
+  await expect(page.getByRole("tab", { name: "체결" })).toBeVisible();
+  await expect(palette(page)).toBeVisible();
+  await expect.poll(async () => {
+    const plus = (await addButton(page).boundingBox())!;
+    const frame = (await palette(page).boundingBox())!;
+    return [Math.abs(frame.x - plus.x) < 12, frame.y >= plus.y + plus.height && frame.y < plus.y + plus.height + 16];
+  }).toEqual([true, true]);
+  await kindItem(page, "뉴스").click();
+  await expect(palette(page)).toBeHidden();
+  await expect(page.getByRole("tab", { name: "뉴스" })).toBeVisible();
+});
+
 test("팔레트에서 아래·좌우·위 화살표로 두 열 목록을 오가고 맨 위에서 입력란으로 돌아간다", async ({ page }) => {
   await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
@@ -135,7 +173,7 @@ test("낮은 화면에서도 팔레트가 상단 막대를 덮지 않고 차트 
 
   const chartTile = kindItem(page, "차트");
   await expect(chartTile).toBeDisabled();
-  const chartReason = chartTile.locator(".ui-menu-reason");
+  const chartReason = menu.locator(".window-palette-limit");
   await expect(chartReason).toContainText("차트 창은 8개까지 둘 수 있습니다");
   const reasonBox = (await chartReason.boundingBox())!;
   expect(reasonBox.width).toBeGreaterThan(20);
