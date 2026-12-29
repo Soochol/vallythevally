@@ -12,6 +12,7 @@ const TOKEN_BODY: &str = r#"{"expires_dt":"20991231235959","token_type":"bearer"
 const IP_BODY: &str = r#"{"return_code":3,"return_msg":"지정단말기 인증에 실패했습니다[8050:지정단말기 인증실패]"}"#;
 const LOGIN_OK: &str = r#"{"trnm":"LOGIN","return_code":0,"return_msg":""}"#;
 const REG_OK: &str = r#"{"trnm":"REG","return_code":0,"return_msg":""}"#;
+const PING: &str = r#"{"trnm":"PING"}"#;
 const REMOVE_OK: &str = r#"{"trnm":"REMOVE","return_code":0,"return_msg":""}"#;
 
 fn key_id(n: u8) -> BrokerKeyFingerprint {
@@ -348,8 +349,10 @@ fn a_refused_registration_gives_up_only_its_symbols_and_asks_again_after_a_minut
     assert!(closes(&out).is_empty());
     assert!(events(&out).iter().any(|event| matches!(event, EngineEvent::Seats { release, overflow, .. } if *release == [(symbol(660), key_id(1))] && *overflow == [symbol(660)])));
     assert!(events(&rig.frame(1, &trade_frame("005930", 71_200))).iter().any(|event| matches!(event, EngineEvent::Market { .. })));
-    assert_eq!(rig.engine.next_wake_ms(), Some(rig.now + 60_000));
-    rig.now += 60_000;
+    rig.now += 40_000;
+    rig.frame(1, PING);
+    assert_eq!(rig.engine.next_wake_ms(), Some(rig.now + 20_000));
+    rig.now += 20_000;
     let again = all_registered(&rig.send(Input::Tick), &[1]);
     assert!(!again.is_empty() && again.iter().all(|(_, _, item)| item.starts_with("000660")), "{again:?}");
 }
@@ -375,8 +378,10 @@ fn a_refused_vi_feed_keeps_the_socket_and_is_asked_again_after_a_minute() {
     assert_eq!(sent(&rig.command(Command::WantVi { wanted: true }), 1).len(), 1);
     let out = rig.frame(1, &refusal("REG", 105115));
     assert!(closes(&out).is_empty() && sent(&out, 1).is_empty());
-    assert_eq!(rig.engine.next_wake_ms(), Some(rig.now + 60_000));
-    rig.now += 60_000;
+    rig.now += 40_000;
+    rig.frame(1, PING);
+    assert_eq!(rig.engine.next_wake_ms(), Some(rig.now + 20_000));
+    rig.now += 20_000;
     assert_eq!(sent(&rig.send(Input::Tick), 1).len(), 1);
 }
 
@@ -610,8 +615,10 @@ fn refused_venue_reg_preserves_combined_stream_and_retries_after_pause() {
     let combined = rig.frame(1, &ten_level_combined_book_frame("005930", 71_000, 71_000));
     assert_eq!(market_books(&combined).len(), 3);
 
-    assert_eq!(rig.engine.next_wake_ms(), Some(rig.now + 60_000));
-    rig.now += 60_000;
+    rig.now += 40_000;
+    rig.frame(1, PING);
+    assert_eq!(rig.engine.next_wake_ms(), Some(rig.now + 20_000));
+    rig.now += 20_000;
     let retried = rig.send(Input::Tick);
     assert_eq!(registered(&market_sends(&retried, 1)[0]), vec![("0D".to_owned(), "005930_NX".to_owned())]);
 }
@@ -709,6 +716,8 @@ fn venue_book_grace_cancels_on_reopen_expires_after_thirty_seconds_and_resumes_f
     assert_eq!(rig.engine.next_wake_ms(), Some(rig.now + 30_000));
 
     rig.now += 29_999;
+
+    rig.frame(1, PING);
     let reopened = rig.command(Command::WantSymbols {
         symbols: vec![symbol(5930)],
         held: Vec::new(),
@@ -728,9 +737,12 @@ fn venue_book_grace_cancels_on_reopen_expires_after_thirty_seconds_and_resumes_f
     });
     let grace_deadline = rig.now + 30_000;
     rig.now = grace_deadline - 1;
+    rig.frame(1, PING);
     assert!(market_sends(&rig.send(Input::Tick), 1).is_empty());
 
     rig.now = grace_deadline;
+
+    rig.frame(1, PING);
     let expired = rig.send(Input::Tick);
     let removals = market_sends(&expired, 1);
     assert_eq!(removals.len(), 1);
@@ -777,6 +789,7 @@ fn both_krx_and_nxt_venue_books_coexist_without_mixing_and_drop_independently() 
         venue_books: vec![venue_book(5930, BookVenue::Nxt)],
     });
     rig.now += 30_000;
+    rig.frame(1, PING);
     let expired = rig.send(Input::Tick);
     let removals = market_sends(&expired, 1);
     assert_eq!(removals.len(), 1);
@@ -818,4 +831,169 @@ fn socket_close_clears_direct_venue_book_so_combined_falls_back_on_reconnect() {
 
     let before_direct = rig.frame(1, &ten_level_combined_book_frame("005930", 71_000, 71_000));
     assert_eq!(market_books(&before_direct).len(), 3);
+}
+
+fn want_levels(rig: &mut Rig, windows: &[usize], watched: &[usize]) -> Vec<Output> {
+    let symbols = windows.iter().chain(watched).map(|n| symbol(*n)).collect();
+    rig.command(Command::WantSymbols { symbols, held: Vec::new(), book_symbols: Vec::new(), windows: Some(windows.len()), venue_books: Vec::new() })
+}
+
+fn kinds_of(outputs: &[Output], item: &str) -> std::collections::BTreeSet<String> {
+    all_registered(outputs, &[1]).into_iter().filter(|(_, _, got)| got == item).map(|(_, kind, _)| kind).collect()
+}
+
+fn kinds(names: &[&str]) -> std::collections::BTreeSet<String> {
+    names.iter().map(|name| (*name).to_owned()).collect()
+}
+
+fn trade_stamped(hhmmss: &str) -> String {
+    trade_frame("005930", 71_200).replace("093001", hhmmss)
+}
+
+fn at_open(second: i64) -> i64 {
+    second * 1_000
+}
+
+const OPEN_STAMP: &str = "090000";
+
+fn reconnects(outputs: &[Output]) -> bool {
+    closes(outputs) == [key_id(1)]
+}
+
+fn go_live_again(rig: &mut Rig) {
+    rig.now += 1_000;
+    assert!(rig.send(Input::Tick).contains(&Output::WsOpen { key: key_id(1), broker: Broker::Kiwoom, token: None }), "1초 뒤에 다시 연결한다");
+    rig.send(Input::WsOpened { key: key_id(1) });
+    rig.frame(1, LOGIN_OK);
+    rig.frame(1, REG_OK);
+    rig.frame(1, REG_OK);
+}
+
+fn live_at_open() -> Rig {
+    let mut rig = Rig::new();
+    rig.now = at_open(0);
+    rig.live(1);
+    rig.want(&[5930]);
+    rig.frame(1, REG_OK);
+    rig.frame(1, &trade_stamped(OPEN_STAMP));
+    rig
+}
+
+#[test]
+fn a_watched_symbol_receives_trades_only_and_a_window_symbol_receives_every_type() {
+    let mut rig = Rig::new();
+    rig.live(1);
+    let wanted = want_levels(&mut rig, &[5930], &[660]);
+    assert_eq!(kinds_of(&wanted, "005930_AL"), kinds(&["0B", "0D", "0E", "0F", "0w"]));
+    assert_eq!(kinds_of(&wanted, "000660_AL"), kinds(&["0B"]));
+}
+
+#[test]
+fn opening_a_window_adds_the_missing_types_at_once_and_leaving_it_drops_them_after_thirty_seconds() {
+    let mut rig = Rig::new();
+    rig.live(1);
+    want_levels(&mut rig, &[5930], &[660]);
+    rig.frame(1, REG_OK);
+    let moved = want_levels(&mut rig, &[660], &[5930]);
+    assert_eq!(market_sends(&moved, 1)[0]["trnm"], "REG");
+    assert_eq!(kinds_of(&moved, "000660_AL"), kinds(&["0D", "0E", "0F", "0w"]));
+    assert!(market_sends(&rig.frame(1, REG_OK), 1).is_empty(), "막 떠난 종목은 아직 해지하지 않는다");
+    rig.now += 29_999;
+    rig.frame(1, PING);
+    assert!(market_sends(&rig.send(Input::Tick), 1).is_empty());
+    rig.now += 1;
+    let mut outputs = rig.send(Input::Tick);
+    let mut dropped = std::collections::BTreeSet::new();
+    while let Some(message) = market_sends(&outputs, 1).first() {
+        assert_eq!(message["trnm"], "REMOVE");
+        dropped.extend(registered(message));
+        outputs = rig.frame(1, REMOVE_OK);
+    }
+    assert_eq!(dropped, ["0D", "0E", "0F", "0w"].map(|kind| (kind.to_owned(), "005930_AL".to_owned())).into());
+}
+
+#[test]
+fn a_symbol_reopened_within_thirty_seconds_keeps_its_types_without_any_message() {
+    let mut rig = Rig::new();
+    rig.live(1);
+    want_levels(&mut rig, &[5930], &[]);
+    rig.frame(1, REG_OK);
+    want_levels(&mut rig, &[], &[5930]);
+    rig.now += 10_000;
+    rig.frame(1, PING);
+    assert!(market_sends(&want_levels(&mut rig, &[5930], &[]), 1).is_empty());
+    rig.now += 25_000;
+    rig.frame(1, PING);
+    assert!(market_sends(&rig.send(Input::Tick), 1).is_empty());
+}
+
+#[test]
+fn a_feed_that_stays_more_than_five_seconds_behind_reconnects_and_then_waits_before_trying_again() {
+    let mut rig = live_at_open();
+    let mut reconnected_at = None;
+    for _ in 0..60 {
+        rig.now += 200;
+        if reconnects(&rig.frame(1, &trade_stamped(OPEN_STAMP))) {
+            reconnected_at = Some(rig.now);
+            break;
+        }
+    }
+    let reconnected_at = reconnected_at.expect("밀린 연결을 다시 연결한다");
+    assert!((at_open(8)..=at_open(9)).contains(&reconnected_at), "{reconnected_at}");
+    go_live_again(&mut rig);
+    while rig.now < reconnected_at + 39_000 {
+        rig.now += 200;
+        assert!(!reconnects(&rig.frame(1, &trade_stamped(OPEN_STAMP))), "쉬는 시간에는 다시 끊지 않는다");
+    }
+}
+
+#[test]
+fn a_few_old_prints_among_fresh_ones_do_not_reconnect() {
+    let mut rig = live_at_open();
+    for second in 1..=50 {
+        rig.now = at_open(second);
+        for _ in 0..10 {
+            assert!(!reconnects(&rig.frame(1, &trade_stamped(OPEN_STAMP))));
+        }
+        assert!(!reconnects(&rig.frame(1, &trade_stamped(&format!("0900{second:02}")))));
+    }
+}
+
+#[test]
+fn a_pc_clock_that_is_a_minute_fast_is_not_taken_for_a_late_feed() {
+    let mut rig = Rig::new();
+    rig.now = at_open(60);
+    rig.live(1);
+    rig.want(&[5930]);
+    rig.frame(1, REG_OK);
+    for second in 0..50 {
+        rig.now = at_open(60 + second);
+        assert!(!reconnects(&rig.frame(1, &trade_stamped(&format!("0900{second:02}")))));
+    }
+}
+
+#[test]
+fn a_socket_that_says_nothing_for_thirty_seconds_is_opened_again() {
+    let mut rig = live_at_open();
+    rig.now += 29_999;
+    assert!(!reconnects(&rig.send(Input::Tick)));
+    rig.now += 1;
+    assert_eq!(rig.engine.next_wake_ms(), Some(rig.now));
+    assert!(reconnects(&rig.send(Input::Tick)));
+}
+
+#[test]
+fn a_long_lived_socket_reopens_after_one_second_and_a_short_lived_one_after_five() {
+    let mut rig = live_at_open();
+    rig.now += 25_000;
+    rig.frame(1, PING);
+    rig.send(Input::WsClosed { key: key_id(1) });
+    assert_eq!(rig.engine.next_wake_ms(), Some(rig.now + 5_000));
+    let mut rig = live_at_open();
+    for _ in 0..3 {
+        rig.now += 20_000;
+        rig.frame(1, PING);
+    }
+    rig.send(Input::WsClosed { key: key_id(1) });
+    assert_eq!(rig.engine.next_wake_ms(), Some(rig.now + 1_000));
 }

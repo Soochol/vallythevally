@@ -41,6 +41,7 @@ use self::reconcile::IdempotentRetry;
 use self::view::pool_view;
 
 pub const RETRY_MS: i64 = 5_000;
+pub const QUICK_RETRY_MS: i64 = 1_000;
 pub const REFUSED_SYMBOL_RETRY_MS: i64 = 60_000;
 pub const TOKEN_REFRESH_MARGIN_MS: i64 = 300_000;
 pub const ORDER_RATE_LIMIT_RESENDS: u8 = 2;
@@ -99,6 +100,7 @@ pub struct Engine {
     last_want_symbols: Vec<SymbolCode>,
     last_want_held: Vec<SymbolCode>,
     last_want_books: HashSet<SymbolCode>,
+    window_symbols: BTreeSet<Symbol>,
     vi_wanted: bool,
     keys: BTreeMap<KeyId, Entry>,
     book: OrderBook<(), ()>,
@@ -132,6 +134,7 @@ impl Engine {
             last_want_symbols: Vec::new(),
             last_want_held: Vec::new(),
             last_want_books: HashSet::new(),
+            window_symbols: BTreeSet::new(),
             vi_wanted: false,
             keys: BTreeMap::new(),
             book: OrderBook::new(now_ms),
@@ -281,6 +284,7 @@ impl Engine {
         self.last_want_symbols = valid.clone();
         self.last_want_held = held.clone();
         self.last_want_books = book_symbols.into_iter().collect();
+        self.window_symbols = valid[..adjusted_windows.unwrap_or(valid.len())].iter().filter_map(Market::parse_symbol).collect();
         let plan = self.states.want(valid, held, adjusted_windows, valid_venue_books, now_ms);
         self.reconcile_seats(now_ms, Some(plan), out);
     }
@@ -300,6 +304,11 @@ impl Engine {
 
     pub(super) fn reconcile_seats(&mut self, now_ms: i64, kiwoom_plan: Option<SeatPlan>, out: &mut Vec<Output>) {
         let mut kiwoom_touched = BTreeSet::new();
+        for (&id, entry) in &mut self.keys {
+            if entry.market.set_detailed(&self.window_symbols, now_ms) {
+                kiwoom_touched.insert(id);
+            }
+        }
         let (mut subscribe, mut release, kiwoom_overflow, status) = match kiwoom_plan {
             Some(plan) => {
                 for (symbol, id) in &plan.release {
@@ -488,7 +497,11 @@ impl Engine {
                 KeyPhase::Backoff { until } => (*until <= now_ms, false, false, false, false),
                 KeyPhase::Authed { refresh, socket, account, .. } => (
                     false,
-                    *socket == SocketPhase::Live && entry.socket_timed_out(now_ms),
+                    match socket {
+                        SocketPhase::Live => entry.socket_timed_out(now_ms),
+                        SocketPhase::LoggingIn | SocketPhase::Registering => entry.key.broker == Broker::Kiwoom && entry.silent(now_ms),
+                        _ => false,
+                    },
                     matches!(socket, SocketPhase::Backoff { until } if *until <= now_ms),
                     matches!(refresh, TokenRefresh::Scheduled { at_ms, .. } if *at_ms <= now_ms),
                     matches!(account, AccountPhase::Backoff { until } if *until <= now_ms),

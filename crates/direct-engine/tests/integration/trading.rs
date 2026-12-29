@@ -8,6 +8,7 @@ use contract::secret::SecretText;
 use direct_engine::call::FailStage;
 use direct_engine::{AccountQuery, Command, Engine, EngineEvent, HttpCall, HttpResult, Input, Output, RevivedOrder};
 
+const PING: &str = r#"{"trnm":"PING"}"#;
 const TOKEN_BODY: &str = r#"{"expires_dt":"20991231235959","token_type":"bearer","token":"FAKE-TOKEN-0000","return_code":0,"return_msg":"정상적으로 처리되었습니다"}"#;
 const LOGIN_OK: &str = r#"{"trnm":"LOGIN","return_code":0,"return_msg":""}"#;
 const REG_OK: &str = r#"{"trnm":"REG","return_code":0,"return_msg":""}"#;
@@ -195,8 +196,9 @@ fn an_unreadable_account_answer_is_asked_again_after_the_retry_delay_and_a_known
     rig.now += direct_engine::engine::RETRY_MS;
     let again = rig.send(Input::Tick);
     assert_eq!(calls(&again).iter().map(|call| call.api_id.as_str()).collect::<Vec<_>>(), vec!["ka00001"]);
-    let named = Rig::live();
-    assert!(named.engine.next_wake_ms() > Some(named.now + 1_000_000));
+    let mut named = Rig::live();
+    named.send(Input::WsFrame { key: key_id(), text: PING.to_owned() });
+    assert_eq!(named.engine.next_wake_ms(), Some(named.now + direct_engine::feed_health::SILENCE_MS), "무응답 확인 말고는 예약한 일이 없다");
 }
 
 #[test]
@@ -440,7 +442,8 @@ fn two_look_alike_orders_leave_the_decision_to_the_user_and_the_user_can_settle_
     let rows = [open_row("0000701", 1, 1, "1"), open_row("0000702", 1, 1, "1")];
     let out = rig.probe_reads(&open_page(&rows), NO_FILLS);
     assert_eq!(events(&out), vec![&EngineEvent::OrderDiagnostic { key: idem("amb"), diagnostic: OrderDiagnostic { cause: OrderUnknownCause::ManyCandidates, elapsed_ms: 0 } }, &EngineEvent::OrderManual { key: idem("amb") }]);
-    assert!(rig.engine.next_wake_ms() > Some(rig.now + 1_000_000));
+    rig.send(Input::WsFrame { key: key_id(), text: PING.to_owned() });
+    assert_eq!(rig.engine.next_wake_ms(), Some(rig.now + direct_engine::feed_health::SILENCE_MS), "무응답 확인 말고는 예약한 일이 없다");
     let blocked = rig.order("after", place(1));
     assert!(matches!(results(&blocked, &idem("after"))[0], GatewayOutcome::Err { error: GatewayError { code: GatewayErrorCode::UnknownPending, manual_action_required: true, .. } }));
     let settled = rig.command(Command::ResolveOrder { key: idem("amb"), order_no: Some(order_no("0000702")) });
@@ -565,7 +568,8 @@ fn a_probe_waits_for_a_usable_key_and_gives_up_to_manual_after_three_answers_tha
         rig.now += broker_core::judge::PROBE_RETRY_MS;
     }
     assert_eq!(manual, vec![EngineEvent::OrderDiagnostic { key: idem("bad"), diagnostic: OrderDiagnostic { cause: OrderUnknownCause::LookupFailed { code: GatewayErrorCode::BrokerUnavailable, failures: 3 }, elapsed_ms: 6_000 } }, EngineEvent::OrderManual { key: idem("bad") }]);
-    assert!(rig.engine.next_wake_ms() > Some(rig.now + 1_000_000));
+    rig.send(Input::WsFrame { key: key_id(), text: PING.to_owned() });
+    assert_eq!(rig.engine.next_wake_ms(), Some(rig.now + direct_engine::feed_health::SILENCE_MS), "무응답 확인 말고는 예약한 일이 없다");
     let after = rig.send(Input::Tick);
     assert!(calls(&after).is_empty() && events(&after).is_empty());
     let settled = rig.command(Command::ResolveOrder { key: idem("bad"), order_no: None });
