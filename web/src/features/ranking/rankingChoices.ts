@@ -35,10 +35,10 @@ const WITHOUT_ALL_MARKET: ReadonlySet<RankingKind> = new Set(["program", "bidAsk
 
 export const marketOptions = (kind: RankingKind): readonly RankingMarket[] => (WITHOUT_ALL_MARKET.has(kind) ? ["kospi", "kosdaq"] : ["all", "kospi", "kosdaq"]);
 
-function commonOf(from: Ranking, venueWhenMissing: Venue): Common {
+function commonOf(from: Ranking): Common {
   return {
     market: "market" in from ? from.market : "all",
-    venue: "venue" in from ? from.venue : venueWhenMissing,
+    venue: "venue" in from ? from.venue : "combined",
     excludes: from.excludes,
     excludeManaged: "excludeManaged" in from ? from.excludeManaged : false,
   };
@@ -74,8 +74,8 @@ export function startRanking(kind: RankingKind, common: Common): Ranking {
   }
 }
 
-export function changeRankingKind(from: Ranking, kind: RankingKind, venueWhenMissing: Venue): Ranking {
-  return from.kind === kind ? from : startRanking(kind, commonOf(from, venueWhenMissing));
+export function changeRankingKind(from: Ranking, kind: RankingKind): Ranking {
+  return from.kind === kind ? from : startRanking(kind, commonOf(from));
 }
 
 type Option = { value: string; label: string };
@@ -146,10 +146,10 @@ export interface ChangedCondition {
   text: string;
 }
 
-const defaultRankingFor = (ranking: Ranking, venue: Venue): Ranking => startRanking(ranking.kind, { market: "all", venue, excludes: { etfEtn: true, preferred: false }, excludeManaged: false });
+const defaultRankingFor = (ranking: Ranking): Ranking => startRanking(ranking.kind, { market: "all", venue: "combined", excludes: { etfEtn: true, preferred: false }, excludeManaged: false });
 
-export function changedConditions(ranking: Ranking, venue: Venue): readonly ChangedCondition[] {
-  const defaults = new Map(conditionsOf(defaultRankingFor(ranking, venue)).map((c) => [c.id, c]));
+export function changedConditions(ranking: Ranking): readonly ChangedCondition[] {
+  const defaults = new Map(conditionsOf(defaultRankingFor(ranking)).map((c) => [c.id, c]));
   const changed: ChangedCondition[] = [];
   for (const condition of conditionsOf(ranking)) {
     const base = defaults.get(condition.id);

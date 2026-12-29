@@ -64,7 +64,7 @@ pub fn routes(state: Arc<AppState>) -> Router {
 
 async fn rankings(State(f): Front, Json(request): Json<RankingRequest>) -> Result<Response, ReadFailure> {
     let now = f.0.clock.now();
-    let found = reads::find_ranking(&f.0.shared_data, &request, true, now)?.expect("공용 읽기는 없는 조건을 오류로 답한다");
+    let found = reads::find_ranking(&f.0.shared_data, &request, true, now)?.ok_or_else(reads::unprepared_ranking)?;
     let directory = f.0.symbols.updates().borrow().clone().expect("시험이 종목 사전을 넣는다");
     Ok(Json(found.present(&directory, now)?).into_response())
 }

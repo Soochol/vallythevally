@@ -34,7 +34,7 @@ export function bootVisitor(): void {
   }
   const draft = readVisitorDraft();
   const ui = draft ? parseUiState(draft.ui) : { prefs: DEFAULT_UI_PREFS, extra: {} };
-  const layout = draft?.layout ?? visitorLayout(ui.prefs.venue, windowWorkspaceSize());
+  const layout = draft?.layout ?? visitorLayout(windowWorkspaceSize());
   useLayoutStore.getState().load(layout, { savedLayout: layout, dirty: false, hasDraft: false });
   useSelectionStore.setState({ activeCell: draft?.activeCell ?? chartWindows(layout)[0]!.id, hoveredCell: null });
   useUiStore.getState().load({ ...ui.prefs, lastLayoutId: layout.id }, ui.extra);

@@ -16,6 +16,10 @@ pub fn not_prepared(message: impl Into<String>) -> ApiFailure {
     ApiFailure::new(crate::api::ApiErrorCode::NotPrepared, message)
 }
 
+pub fn unprepared_ranking() -> ApiFailure {
+    not_prepared("미리 준비하지 않은 순위 조건입니다")
+}
+
 pub fn signed_out() -> ApiFailure {
     ApiFailure::new(crate::api::ApiErrorCode::SignedOut, "로그인이 필요합니다")
 }
@@ -364,12 +368,14 @@ pub struct OperatorReads {
     source: std::sync::Arc<dyn crate::market_source::MarketSource>,
     themes_from: Option<std::sync::Arc<dyn crate::kiwoom_themes::ThemePages>>,
     news_from: Option<std::sync::Arc<dyn crate::news::NewsPages>>,
+    rankings_from: Option<std::sync::Arc<dyn crate::market_source::rankings::RankingSource>>,
     overview: Option<std::sync::Arc<dyn crate::market_source::OverviewSource>>,
     partial_quotes: crate::quotes::PartialQuotes,
     bars: std::sync::Arc<BarService>,
     quotes: crate::heatmap_board::QuoteCache,
     themes: crate::kiwoom_themes::ThemeCache,
     news: crate::news::NewsCache,
+    rankings: crate::rankings::RankingCache,
     shared: std::sync::Arc<SharedData>,
     symbols: std::sync::Arc<crate::symbols::SymbolDirectory>,
     clock: crate::clock::Clock,
@@ -390,6 +396,7 @@ pub enum OperatorMarket {
         overview: std::sync::Arc<dyn crate::market_source::OverviewSource>,
         themes: Option<std::sync::Arc<dyn crate::kiwoom_themes::ThemePages>>,
         news: Option<std::sync::Arc<dyn crate::news::NewsPages>>,
+        rankings: Option<std::sync::Arc<dyn crate::market_source::rankings::RankingSource>>,
     },
     SnapshotOnly,
 }
@@ -404,17 +411,19 @@ impl MarketReads {
             source: std::sync::Arc<dyn crate::market_source::MarketSource>,
             themes: Option<std::sync::Arc<dyn crate::kiwoom_themes::ThemePages>>,
             news: Option<std::sync::Arc<dyn crate::news::NewsPages>>,
+            rankings: Option<std::sync::Arc<dyn crate::market_source::rankings::RankingSource>>,
             overview: Option<std::sync::Arc<dyn crate::market_source::OverviewSource>>,
         }
         let resolved = match market {
             OperatorMarket::Kiwoom(rest) => {
                 let overview: std::sync::Arc<dyn crate::market_source::OverviewSource> = std::sync::Arc::new(crate::market_overview::KiwoomOverview::new(crate::market_source::KiwoomHandle::connected(rest.clone())));
                 let rest_arc = std::sync::Arc::new(rest.clone());
-                ResolvedMarket { source: rest.into(), themes: Some(rest_arc.clone()), news: Some(rest_arc), overview: Some(overview) }
+                let rankings: std::sync::Arc<dyn crate::market_source::rankings::RankingSource> = std::sync::Arc::new(crate::rankings::KiwoomRankings::new(rest.clone()));
+                ResolvedMarket { source: rest.into(), themes: Some(rest_arc.clone()), news: Some(rest_arc), rankings: Some(rankings), overview: Some(overview) }
             }
-            OperatorMarket::Source(source) => ResolvedMarket { source, themes: None, news: None, overview: None },
-            OperatorMarket::Sources { market, overview, themes, news } => ResolvedMarket { source: market, themes, news, overview: Some(overview) },
-            OperatorMarket::SnapshotOnly => ResolvedMarket { source: std::sync::Arc::new(NoBroker), themes: None, news: None, overview: None },
+            OperatorMarket::Source(source) => ResolvedMarket { source, themes: None, news: None, rankings: None, overview: None },
+            OperatorMarket::Sources { market, overview, themes, news, rankings } => ResolvedMarket { source: market, themes, news, rankings, overview: Some(overview) },
+            OperatorMarket::SnapshotOnly => ResolvedMarket { source: std::sync::Arc::new(NoBroker), themes: None, news: None, rankings: None, overview: None },
         };
         let collected_first: std::sync::Arc<dyn crate::market_source::MarketSource> = std::sync::Arc::new(CollectedFirst::new(resolved.source.clone(), shared.clone(), clock.clone()));
         let bars = std::sync::Arc::new(BarService::new(collected_first, symbols.clone(), clock.clone()).reusing_latest_for(latest_reuse));
@@ -425,12 +434,14 @@ impl MarketReads {
                 source: resolved.source,
                 themes_from: resolved.themes,
                 news_from: resolved.news,
+                rankings_from: resolved.rankings,
                 overview: resolved.overview,
                 partial_quotes,
                 bars,
                 quotes,
                 themes: crate::kiwoom_themes::ThemeCache::default(),
                 news: crate::news::NewsCache::default(),
+                rankings: crate::rankings::RankingCache::default(),
                 shared,
                 symbols,
                 clock,
@@ -551,6 +562,12 @@ impl OperatorReads {
         let parsed = crate::news::parse_article_query(query)?;
         let pages = self.news_from.as_ref().ok_or_else(|| not_prepared("뉴스는 운영자 키움 키가 있어야 받습니다"))?;
         pages.article(&self.news, &self.clock, parsed).await
+    }
+
+    pub async fn unprepared_ranking(&self, request: &crate::api::RankingRequest) -> Result<crate::api::RankingPage, ApiFailure> {
+        let source = self.rankings_from.clone().ok_or_else(unprepared_ranking)?;
+        let directory = self.symbols.updates().borrow().clone().ok_or_else(|| not_prepared("종목 사전이 아직 준비되지 않았습니다"))?;
+        crate::rankings::unprepared_page(&self.rankings, source, request, &directory, &self.clock).await
     }
 }
 

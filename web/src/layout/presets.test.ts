@@ -60,7 +60,7 @@ test("프리셋의 차트는 사용자 기본값, 없으면 주기별 코드 기
 });
 
 const visitorBoxes = (width: number, height: number) => {
-  const layout = visitorLayout("combined", { w: width, h: height });
+  const layout = visitorLayout({ w: width, h: height });
   return new Map(layout.windows.map((window) => [window.id as string, { kind: window.kind, ...toPx(layout.placement.canvas!.rects[window.id]!, workArea(width, height)!) }]));
 };
 

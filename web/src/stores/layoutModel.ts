@@ -137,9 +137,9 @@ export interface NewWindowOptions {
   activeWindow?: WindowId | null;
 }
 
-export function blankWindow(id: WindowId, kind: OtherWindowKind, venue: Venue, link: LinkColor | null = null): OtherWindowState {
+export function blankWindow(id: WindowId, kind: OtherWindowKind, link: LinkColor | null = null): OtherWindowState {
   if (kind === "order") return { id, link, kind, venue: DEFAULT_ORDER_VENUE };
-  if (kind === "ranking") return { id, link, kind, ranking: defaultRanking(venue) };
+  if (kind === "ranking") return { id, link, kind, ranking: defaultRanking() };
   return { id, link, kind };
 }
 
