@@ -24,7 +24,7 @@ use broker_io::kiwoom::wire::WON_PER_MILLION_U64;
 use tokio::sync::watch;
 
 use super::support::{
-    SyntheticState, SyntheticTransport, TestRig, base_price_won, code, d, default_universe_spec, load_test_calendar, make_lane, spawn_answer_router,
+    wait_for_daemon, wait_for_status, SyntheticState, SyntheticTransport, TestRig, base_price_won, code, d, default_universe_spec, load_test_calendar, make_lane, spawn_answer_router,
     to_universe_stocks, write_calendar_cache, write_test_listing,
 };
 
@@ -492,17 +492,7 @@ async fn nightly_commits_seals_before_adjustment_rebuild_and_rebuild_daily_limit
     ));
 
     let reader = HistoryReader::open(&db_path).await.unwrap().unwrap();
-    let deadline = Instant::now() + Duration::from_secs(25);
-    loop {
-        if let Ok(Some(st)) = read_status(&state_dir)
-            && st.phase == HistoryPhase::DailyLimitStopped
-            && st.pending_adjustments == 1
-        {
-            break;
-        }
-        assert!(Instant::now() < deadline, "expected DailyLimitStopped with 1 pending adjustment after rebuild limit");
-        tokio::time::sleep(Duration::from_millis(15)).await;
-    }
+    wait_for_status(&handle, &state_dir, "stopping at the daily limit with 1 pending adjustment", |st| st.phase == HistoryPhase::DailyLimitStopped && st.pending_adjustments == 1).await;
 
     let seals = reader.seals().await.unwrap();
     for kind in DataKind::ALL {
@@ -601,31 +591,24 @@ async fn unsealed_kind_recovers_d1_after_daemon_restart_when_other_kinds_sealed_
         stop_rx1,
     ));
 
-    let deadline = Instant::now() + Duration::from_secs(15);
-    loop {
+    wait_for_daemon(&daemon1, &rig.state_dir, "sealing the other 5 kinds on day1 with a credit floor", async || {
         if let Ok(Some(reader)) = HistoryReader::open(&rig.db_path).await
             && let Ok(seals) = reader.seals().await
-            && other_kinds.iter().all(|k| seals.get(k) == Some(&day1))
-            && !seals.contains_key(&DataKind::Credit)
-            && read_status(&rig.state_dir).ok().flatten().is_some_and(|st| st.unsealed_floors.get("credit").map(String::as_str) == Some("20261105"))
         {
-            break;
+            other_kinds.iter().all(|k| seals.get(k) == Some(&day1))
+                && !seals.contains_key(&DataKind::Credit)
+                && read_status(&rig.state_dir).ok().flatten().is_some_and(|st| st.unsealed_floors.get("credit").map(String::as_str) == Some("20261105"))
+        } else {
+            false
         }
-        assert!(Instant::now() < deadline, "daemon1 did not seal other 5 kinds on day1 with credit floor");
-        tokio::time::sleep(Duration::from_millis(15)).await;
-    }
+    }).await;
 
     clock.jump(24 * 3600);
     let reader = HistoryReader::open(&rig.db_path).await.unwrap().unwrap();
-    let deadline = Instant::now() + Duration::from_secs(15);
-    loop {
+    wait_for_daemon(&daemon1, &rig.state_dir, "sealing the other 5 kinds on day2", async || {
         let seals = reader.seals().await.unwrap();
-        if other_kinds.iter().all(|k| seals.get(k) == Some(&day2)) && !seals.contains_key(&DataKind::Credit) {
-            break;
-        }
-        assert!(Instant::now() < deadline, "daemon1 did not seal other 5 kinds on day2: {seals:?}");
-        tokio::time::sleep(Duration::from_millis(15)).await;
-    }
+        other_kinds.iter().all(|k| seals.get(k) == Some(&day2)) && !seals.contains_key(&DataKind::Credit)
+    }).await;
     assert!(
         reader.fill_progress_all().await.unwrap().keys().all(|s| s.kind() != DataKind::Credit),
         "credit must have zero fill_progress rows before restart"
@@ -644,15 +627,9 @@ async fn unsealed_kind_recovers_d1_after_daemon_restart_when_other_kinds_sealed_
         stop_rx2,
     ));
 
-    let deadline = Instant::now() + Duration::from_secs(5);
-    loop {
-        let seals = reader.seals().await.unwrap();
-        if seals.get(&DataKind::Credit) == Some(&day2) {
-            break;
-        }
-        assert!(Instant::now() < deadline, "daemon2 did not seal credit through day2: {seals:?}");
-        tokio::time::sleep(Duration::from_millis(15)).await;
-    }
+    wait_for_daemon(&daemon2, &rig.state_dir, "sealing credit through day2", async || {
+        reader.seals().await.unwrap().get(&DataKind::Credit) == Some(&day2)
+    }).await;
 
     let _ = stop_tx2.send(true);
     assert_eq!(daemon2.await.unwrap(), ExitCode::SUCCESS);
@@ -797,31 +774,24 @@ async fn unsealed_floor_survives_deleted_status_json_and_recovers_partial_stock_
         stop_rx1,
     ));
 
-    let deadline = Instant::now() + Duration::from_secs(15);
-    loop {
+    wait_for_daemon(&daemon1, &rig.state_dir, "sealing the other 5 kinds on day1 with partial credit", async || {
         if let Ok(Some(reader)) = HistoryReader::open(&rig.db_path).await
             && let Ok(seals) = reader.seals().await
-            && other_kinds.iter().all(|k| seals.get(k) == Some(&day1))
-            && !seals.contains_key(&DataKind::Credit)
-            && reader.fill_bound(Series::Credit(code("005930"))).await.ok().flatten().is_some()
         {
-            break;
+            other_kinds.iter().all(|k| seals.get(k) == Some(&day1))
+                && !seals.contains_key(&DataKind::Credit)
+                && reader.fill_bound(Series::Credit(code("005930"))).await.ok().flatten().is_some()
+        } else {
+            false
         }
-        assert!(Instant::now() < deadline, "daemon1 did not seal other 5 kinds on day1 with partial credit");
-        tokio::time::sleep(Duration::from_millis(15)).await;
-    }
+    }).await;
 
     clock.jump(24 * 3600);
     let reader = HistoryReader::open(&rig.db_path).await.unwrap().unwrap();
-    let deadline = Instant::now() + Duration::from_secs(15);
-    loop {
+    wait_for_daemon(&daemon1, &rig.state_dir, "sealing the other 5 kinds on day2", async || {
         let seals = reader.seals().await.unwrap();
-        if other_kinds.iter().all(|k| seals.get(k) == Some(&day2)) && !seals.contains_key(&DataKind::Credit) {
-            break;
-        }
-        assert!(Instant::now() < deadline, "daemon1 did not seal other 5 kinds on day2: {seals:?}");
-        tokio::time::sleep(Duration::from_millis(15)).await;
-    }
+        other_kinds.iter().all(|k| seals.get(k) == Some(&day2)) && !seals.contains_key(&DataKind::Credit)
+    }).await;
 
     let _ = stop_tx1.send(true);
     assert_eq!(daemon1.await.unwrap(), ExitCode::SUCCESS);
@@ -839,15 +809,9 @@ async fn unsealed_floor_survives_deleted_status_json_and_recovers_partial_stock_
         stop_rx2,
     ));
 
-    let deadline = Instant::now() + Duration::from_secs(5);
-    loop {
-        let seals = reader.seals().await.unwrap();
-        if seals.get(&DataKind::Credit) == Some(&day2) {
-            break;
-        }
-        assert!(Instant::now() < deadline, "daemon2 did not seal credit through day2: {seals:?}");
-        tokio::time::sleep(Duration::from_millis(15)).await;
-    }
+    wait_for_daemon(&daemon2, &rig.state_dir, "sealing credit through day2", async || {
+        reader.seals().await.unwrap().get(&DataKind::Credit) == Some(&day2)
+    }).await;
 
     let _ = stop_tx2.send(true);
     assert_eq!(daemon2.await.unwrap(), ExitCode::SUCCESS);
@@ -967,15 +931,9 @@ async fn v1_to_v2_migration_transfers_status_json_unsealed_floors_once_and_recov
     ));
 
     let reader = HistoryReader::open(&rig.db_path).await.unwrap().unwrap();
-    let deadline = Instant::now() + Duration::from_secs(5);
-    loop {
-        let seals = reader.seals().await.unwrap();
-        if seals.get(&DataKind::Credit) == Some(&day2) {
-            break;
-        }
-        assert!(Instant::now() < deadline, "upgraded daemon did not seal credit through day2: {seals:?}");
-        tokio::time::sleep(Duration::from_millis(15)).await;
-    }
+    wait_for_daemon(&daemon, &rig.state_dir, "sealing credit through day2 after the upgrade", async || {
+        reader.seals().await.unwrap().get(&DataKind::Credit) == Some(&day2)
+    }).await;
     let _ = stop_tx.send(true);
     assert_eq!(daemon.await.unwrap(), ExitCode::SUCCESS);
 

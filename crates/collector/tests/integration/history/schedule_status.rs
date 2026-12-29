@@ -1,6 +1,6 @@
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use collector::history::client::HistoryClient;
 use collector::history::nightly::{NightlyOutcome, NightlyRetryState, NightlyScope, run_nightly_pass};
@@ -12,7 +12,7 @@ use server::history::{DataKind, HistoryWriter, SeriesRead};
 use tokio::sync::watch;
 
 use super::support::{
-    SyntheticState, TestRig, code, d, load_test_calendar, to_universe_stocks, write_test_listing,
+    wait_for_daemon, wait_for_status, SyntheticState, TestRig, code, d, load_test_calendar, to_universe_stocks, write_test_listing,
 };
 
 #[tokio::test]
@@ -42,16 +42,7 @@ async fn working_hours_and_maintenance_windows_issue_zero_requests_while_holiday
             stop_rx,
         ));
 
-        let deadline = Instant::now() + Duration::from_secs(3);
-        loop {
-            if let Ok(Some(st)) = read_status(&rig.state_dir)
-                && st.phase == expected_phase
-            {
-                break;
-            }
-            assert!(Instant::now() < deadline, "timed out waiting for phase {expected_phase:?}");
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
+        wait_for_status(&handle, &rig.state_dir, &format!("reaching phase {expected_phase:?}"), |st| st.phase == expected_phase).await;
         assert_eq!(rig.transport.call_count(), 0);
         let _ = stop_tx.send(true);
         assert_eq!(handle.await.unwrap(), ExitCode::SUCCESS);
@@ -84,17 +75,9 @@ async fn working_hours_and_maintenance_windows_issue_zero_requests_while_holiday
         stop_rx,
     ));
 
-    let deadline = Instant::now() + Duration::from_secs(25);
-    loop {
-        if let Ok(Some(st)) = read_status(&rig.state_dir)
-            && st.phase == HistoryPhase::Idle
-            && rig.transport.call_count() > 0
-        {
-            break;
-        }
-        assert!(Instant::now() < deadline, "holiday daytime backfill did not complete");
-        tokio::time::sleep(Duration::from_millis(15)).await;
-    }
+    wait_for_daemon(&handle, &rig.state_dir, "completing the holiday daytime backfill", async || {
+        read_status(&rig.state_dir).ok().flatten().is_some_and(|st| st.phase == HistoryPhase::Idle) && rig.transport.call_count() > 0
+    }).await;
     assert!(rig.transport.call_count() > 0);
     let _ = stop_tx.send(true);
     assert_eq!(handle.await.unwrap(), ExitCode::SUCCESS);
@@ -161,14 +144,7 @@ async fn status_file_has_no_secrets_or_key_names_and_second_writer_exits_with_co
         stop_rx,
     ));
 
-    let deadline = Instant::now() + Duration::from_secs(3);
-    loop {
-        if let Ok(Some(_)) = read_status(&rig.state_dir) {
-            break;
-        }
-        assert!(Instant::now() < deadline, "status file was not created");
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+    wait_for_status(&first, &rig.state_dir, "creating the status file", |_| true).await;
 
     let (_stop2_tx, stop2_rx) = watch::channel(false);
     let second_exit = run_daemon(
@@ -217,16 +193,7 @@ async fn idle_daemon_does_not_busy_write_status_every_second() {
         stop_rx,
     ));
 
-    let deadline = Instant::now() + Duration::from_secs(3);
-    loop {
-        if let Ok(Some(st)) = read_status(&rig.state_dir)
-            && st.phase == HistoryPhase::WaitingWindow
-        {
-            break;
-        }
-        assert!(Instant::now() < deadline, "timed out waiting for WaitingWindow");
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+    wait_for_status(&handle, &rig.state_dir, "reaching WaitingWindow", |st| st.phase == HistoryPhase::WaitingWindow).await;
     let initial = read_status(&rig.state_dir).unwrap().unwrap();
     assert_eq!(initial.phase, HistoryPhase::WaitingWindow);
 
@@ -241,17 +208,8 @@ async fn idle_daemon_does_not_busy_write_status_every_second() {
     assert_eq!(at_30s.updated_at_unix, initial.updated_at_unix, "must not rewrite before 60s heartbeat");
 
     clock.jump(30);
-    let deadline = Instant::now() + Duration::from_secs(3);
-    loop {
-        if let Ok(Some(st)) = read_status(&rig.state_dir)
-            && st.updated_at_unix >= initial.updated_at_unix + 60
-        {
-            assert!(!is_stale(&st, clock.now()));
-            break;
-        }
-        assert!(Instant::now() < deadline, "heartbeat did not refresh status at 60s");
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+    wait_for_status(&handle, &rig.state_dir, "refreshing the status at 60s", |st| st.updated_at_unix >= initial.updated_at_unix + 60).await;
+    assert!(!is_stale(&read_status(&rig.state_dir).unwrap().unwrap(), clock.now()));
 
     let _ = stop_tx.send(true);
     assert_eq!(handle.await.unwrap(), ExitCode::SUCCESS);
@@ -293,28 +251,7 @@ async fn long_running_pass_over_300s_refreshes_status_heartbeat_and_never_goes_s
         stop_rx,
     ));
 
-    let started = Instant::now();
-    let mut last_progress = started;
-    let mut last_calls = 0usize;
-    loop {
-        let status = read_status(&rig.state_dir);
-        if matches!(status, Ok(Some(ref st)) if st.phase == HistoryPhase::Idle) {
-            break;
-        }
-        let calls = rig.transport.call_count();
-        if calls > last_calls {
-            last_calls = calls;
-            last_progress = Instant::now();
-        }
-        let stalled_for = last_progress.elapsed();
-        let elapsed = started.elapsed();
-        assert!(
-            stalled_for < Duration::from_secs(15) && elapsed < Duration::from_secs(60),
-            "long-running pass did not finish; calls={calls} elapsed={elapsed:?} stalled_for={stalled_for:?} now={} status={status:?}",
-            clock.now(),
-        );
-        tokio::time::sleep(Duration::from_millis(15)).await;
-    }
+    wait_for_status(&handle, &rig.state_dir, "finishing the long-running pass", |st| st.phase == HistoryPhase::Idle).await;
 
     let elapsed_fake_secs = clock.now().unix() - start.unix();
     assert!(
