@@ -1,5 +1,5 @@
 import type { VoiceId } from "../../lib/sound/voiceIds";
-import type { SoundEvent, SoundPrefs, SpeechRate } from "../../persist/soundPrefs";
+import type { ChatSoundScope, SoundEvent, SoundPrefs, SpeechRate } from "../../persist/soundPrefs";
 import { mySoundIdOf } from "../../persist/soundPrefs";
 import type { MySound } from "../../stores/mySounds";
 
@@ -10,7 +10,7 @@ export const VOICE_NAME: Readonly<Record<VoiceId, string>> = {
   gong: "징", piano: "피아노", chord: "화음", coin: "동전", whistle: "휘파람",
 };
 
-export type SoundGroupId = "order" | "big-trade" | "alert";
+export type SoundGroupId = "order" | "big-trade" | "alert" | "chat";
 
 export interface EventRow {
   readonly event: SoundEvent;
@@ -33,6 +33,7 @@ export const EVENT_ROWS: Readonly<Record<SoundGroupId, readonly EventRow[]>> = {
     { event: "alert-up", label: "위로 넘음", placeName: "위로 넘음", tone: "up" },
     { event: "alert-down", label: "아래로", placeName: "아래로", tone: "down" },
   ],
+  chat: [{ event: "chat", label: "새 채팅", placeName: "채팅", tone: "plain" }],
 };
 
 export const SPEECH_RATE_OPTIONS = [
@@ -40,6 +41,12 @@ export const SPEECH_RATE_OPTIONS = [
   { value: "1.2", label: "보통" },
   { value: "1.5", label: "빠르게" },
 ] as const satisfies readonly { readonly value: `${SpeechRate}`; readonly label: string }[];
+
+export const CHAT_SOUND_OPTIONS = [
+  { value: "off", label: "끄기" },
+  { value: "calls", label: "부를 때만" },
+  { value: "all", label: "모든 채팅" },
+] as const satisfies readonly { readonly value: ChatSoundScope; readonly label: string }[];
 
 export function choiceName(event: SoundEvent, sounds: SoundPrefs, mine: readonly MySound[]): string {
   const { choice } = sounds.events[event];

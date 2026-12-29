@@ -1,4 +1,5 @@
 import { type ChangeEvent, type DragEvent, useEffect, useRef, useState } from "react";
+import { usePublicMode } from "../../api/serverMode";
 import { clipSeconds } from "../../lib/sound/clip";
 import { type AlertRepeat, DEFAULT_EVENT_SOUND, DEFAULT_EVENT_SOUNDS, isDefaultEventSound, mySoundChoice, SOUND_EVENTS, type SoundEvent } from "../../persist/soundPrefs";
 import { formatThresholdWon } from "../../layout/windows/tradeHighlight";
@@ -12,7 +13,7 @@ import { BrowserNoticeSwitch } from "./BrowserNoticeSwitch";
 import { EventSoundRow, FILE_ERROR_TEXT } from "./EventSoundRow";
 import { LevelSlider } from "./LevelSlider";
 import { previewChoice, previewClip, previewEvent, stopPreview } from "./preview";
-import { EVENT_ROWS, placesUsing, secondsText, type SoundGroupId } from "./soundCatalog";
+import { CHAT_SOUND_OPTIONS, EVENT_ROWS, placesUsing, secondsText, type SoundGroupId } from "./soundCatalog";
 import { Wave } from "./Wave";
 import "./sound-settings.css";
 
@@ -55,6 +56,7 @@ export function SoundResetButton() {
 }
 
 export function SoundMenuContent() {
+  const publicMode = usePublicMode();
   const sounds = useUiStore((s) => s.prefs.sounds);
   const setSounds = useUiStore((s) => s.setSounds);
   const orderSettings = useOrderSettings();
@@ -179,6 +181,15 @@ export function SoundMenuContent() {
           <BrowserNoticeSwitch />
         </div>
       </SettingsGroup>
+      {publicMode && (
+        <SettingsGroup title="채팅 소리" meta={<small>@로 나를 부르거나 새 채팅이 올 때</small>}>
+          {rows("chat", sounds.chat !== "off")}
+          <div className="snd-repeat">
+            <span>소리 낼 때</span>
+            <SettingsChoice label="채팅 소리 낼 때" options={CHAT_SOUND_OPTIONS} value={sounds.chat} onChange={(chat) => setSounds((current) => ({ ...current, chat }))} />
+          </div>
+        </SettingsGroup>
+      )}
       <SettingsGroup title="내 소리" meta={<small>이 기기에만 저장</small>}>
         {mine.map((sound) => {
           const places = placesUsing(mySoundChoice(sound.id), sounds);
