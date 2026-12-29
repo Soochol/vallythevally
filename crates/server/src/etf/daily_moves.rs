@@ -10,7 +10,7 @@ use ts_rs::TS;
 use super::accumulation::{DirWatch, Discovery, FundSnapshot, discover_days_detailed, read_watched_snapshot};
 use super::collect::pdf_dir;
 use super::history::compare;
-use super::{EtfChangeKind, EtfHost, EtfStyle, stock_name};
+use super::{EtfChangeKind, EtfHost, stock_name};
 use crate::api;
 use crate::http::ApiFailure;
 
@@ -171,7 +171,7 @@ impl DailyMovesCache {
         };
         let mut entry = self.entry.lock().await;
         let catalog_revision = st.etf().revision();
-        let funds = st.etf().catalog().funds().iter().filter(|fund| fund.style == EtfStyle::Active).map(|fund| TrackedFund { code: fund.code, name: fund.name.clone() }).collect();
+        let funds = st.etf().catalog().funds().iter().filter(|fund| fund.picks_stocks()).map(|fund| TrackedFund { code: fund.code, name: fund.name.clone() }).collect();
         let known = entry.clone();
         let loaded = tokio::task::spawn_blocking(move || match known {
             Some(known) if known.catalog_revision == catalog_revision && known.dir_watch.is_fresh(&dir) => known,

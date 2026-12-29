@@ -448,7 +448,10 @@ test.describe("1440×900", () => {
   test("지도에서 ETF를 고르면 겹치는 ETF만 켜지고 종목 이름으로도 찾는다", async ({ page }) => {
     await page.goto("/etf");
     const map = region(page, "ETF 지도");
+    await expect(map).toContainText("시가총액이 큰 3개를 보여 줍니다. 나머지 1개는 찾으면 나옵니다.");
+    await expect(map.locator('[data-code="069500"]')).toHaveCount(0);
     await map.getByRole("button", { name: "KODEX 반도체" }).click();
+    await expect(map.locator('[data-code="069500"]')).toHaveAttribute("data-lit", "true");
     await expect(map).toContainText("KODEX 반도체와 가장 많이 겹치는 ETF");
     await expect(map.locator('[data-code="444200"]')).toHaveAttribute("data-lit", "true");
     await expect(map.locator('[data-code="426030"]')).toHaveAttribute("data-lit", "false");

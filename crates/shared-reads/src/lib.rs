@@ -192,7 +192,7 @@ impl Reads {
             },
         };
         let etf = match (&config.etf, &screener) {
-            (Some(folders), Some(screener)) => Some(Arc::new(EtfReads { etf: EtfBook::default(), screener: screener.clone(), symbols: symbols.clone(), folders: folders.clone() })),
+            (Some(folders), Some(screener)) => Some(Arc::new(EtfReads { etf: EtfBook::following(symbols.updates()), screener: screener.clone(), symbols: symbols.clone(), folders: folders.clone() })),
             _ => None,
         };
         let market = market.map(|market| Arc::new(MarketReads::new(market, shared.clone(), symbols.clone(), clock.clone(), config.latest_reuse).answering_saved_bars(screener.clone())));

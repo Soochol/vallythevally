@@ -9,6 +9,7 @@ use ts_rs::TS;
 use super::EtfHost;
 use super::catalog::{Catalog, Fund};
 
+const LARGEST_FUNDS: usize = 150;
 const NEIGHBORS: usize = 12;
 const MIN_NEIGHBOR_BPS: u32 = 1_500;
 const MIN_RADIUS: f64 = 0.19;
@@ -38,6 +39,7 @@ pub struct EtfMapFund {
     pub x: f64,
     pub y: f64,
     pub radius: f64,
+    pub largest: bool,
     #[ts(type = "number | null")]
     pub market_cap_won: Option<u64>,
     pub neighbors: Vec<EtfMapNeighbor>,
@@ -69,7 +71,7 @@ fn overlap_bps(a: &Fund, b: &HashMap<StockCode, u32>) -> u32 {
     a.holdings.iter().filter_map(|holding| b.get(&holding.code).map(|weight| holding.weight_bps.min(*weight))).sum()
 }
 
-fn overlaps_of(funds: &[Fund]) -> Vec<Vec<u32>> {
+fn overlaps_of(funds: &[&Fund]) -> Vec<Vec<u32>> {
     let weights: Vec<HashMap<StockCode, u32>> = funds.iter().map(|fund| fund.holdings.iter().map(|holding| (holding.code, holding.weight_bps)).collect()).collect();
     funds.iter().enumerate().map(|(i, fund)| weights.iter().enumerate().map(|(j, other)| if i == j { 0 } else { overlap_bps(fund, other) }).collect()).collect()
 }
@@ -130,25 +132,45 @@ fn pushed_apart(points: &mut [Point], radii: &[f64]) {
     }
 }
 
-fn layout(catalog: &Catalog, caps: &HashMap<StockCode, u64>) -> EtfMap {
-    let funds = catalog.funds();
+fn beside_overlapping(rest: &[u32], placed: &[Point]) -> Point {
+    let pulls: Vec<f64> = placed.iter().zip(rest).map(|(_, bps)| f64::from(*bps).powi(2)).collect();
+    let total: f64 = pulls.iter().sum();
+    if total == 0.0 {
+        return Point { x: 0.0, y: 0.0 };
+    }
+    let along = |of: fn(&Point) -> f64| placed.iter().zip(&pulls).map(|(point, pull)| of(point) * pull).sum::<f64>() / total;
+    Point { x: along(|point| point.x), y: along(|point| point.y) }
+}
+
+fn nudged(point: Point, order: usize) -> Point {
+    let angle = order as f64 * GOLDEN_ANGLE;
+    Point { x: point.x + GAP * angle.cos(), y: point.y + GAP * angle.sin() }
+}
+
+fn layout(catalog: &Catalog, caps: &HashMap<StockCode, u64>, largest_funds: usize) -> EtfMap {
+    let mut funds: Vec<&Fund> = catalog.funds().iter().collect();
+    funds.sort_by_key(|fund| std::cmp::Reverse(caps.get(&fund.code).copied().unwrap_or(0)));
+    let shown = funds.len().min(largest_funds);
     let largest = funds.iter().filter_map(|fund| caps.get(&fund.code)).max().copied().unwrap_or(0).max(1) as f64;
     let radii: Vec<f64> = funds.iter().map(|fund| MIN_RADIUS + RADIUS_RANGE * (caps.get(&fund.code).copied().unwrap_or(0) as f64 / largest).sqrt()).collect();
-    let overlaps = overlaps_of(funds);
-    let mut points: Vec<Point> = (0..funds.len())
+    let overlaps = overlaps_of(&funds);
+    let mut points: Vec<Point> = (0..shown)
         .map(|i| {
             let (distance, angle) = ((i as f64 + 0.5).sqrt(), i as f64 * GOLDEN_ANGLE);
             Point { x: distance * angle.cos() * SPREAD_X, y: distance * angle.sin() * SPREAD_Y }
         })
         .collect();
-    pulled_together(&mut points, &radii, &overlaps);
-    pushed_apart(&mut points, &radii);
+    pulled_together(&mut points, &radii[..shown], &overlaps);
+    pushed_apart(&mut points, &radii[..shown]);
     let edge = |of: fn(&Point) -> f64, side: f64| points.iter().zip(&radii).map(|(point, radius)| side * of(point) + radius).fold(f64::NEG_INFINITY, f64::max);
     if funds.is_empty() {
         return EtfMap::default();
     }
     let (left, right) = (-edge(|point| point.x, -1.0), edge(|point| point.x, 1.0));
     let (top, bottom) = (-edge(|point| point.y, -1.0), edge(|point| point.y, 1.0));
+    let mut rest: Vec<Point> = (shown..funds.len()).map(|i| nudged(beside_overlapping(&overlaps[i], &points), i)).collect();
+    pushed_apart(&mut rest, &radii[shown..]);
+    points.extend(rest.into_iter().zip(&radii[shown..]).map(|(point, radius)| Point { x: point.x.max(left + radius).min(right - radius), y: point.y.max(top + radius).min(bottom - radius) }));
     let funds = funds
         .iter()
         .enumerate()
@@ -162,6 +184,7 @@ fn layout(catalog: &Catalog, caps: &HashMap<StockCode, u64>) -> EtfMap {
                 x: points[i].x - left,
                 y: points[i].y - top,
                 radius: radii[i],
+                largest: i < shown,
                 market_cap_won: caps.get(&fund.code).copied(),
                 neighbors,
             }
@@ -180,7 +203,7 @@ impl MapCache {
             return map.clone();
         }
         let (catalog, caps) = (st.etf().catalog(), st.etf().shares().market_caps());
-        match tokio::task::spawn_blocking(move || Arc::new(layout(&catalog, &caps))).await {
+        match tokio::task::spawn_blocking(move || Arc::new(layout(&catalog, &caps, LARGEST_FUNDS))).await {
             Ok(map) => {
                 *entry = Some((stamp, map.clone()));
                 map
@@ -207,14 +230,28 @@ mod tests {
     fn overlapping_funds_sit_closer_without_covering_each_other() {
         let catalog = Catalog::load(HOLDINGS).catalog;
         let caps = HashMap::from([(StockCode::parse("100002").unwrap(), 400u64)]);
-        let map = layout(&catalog, &caps);
-        let distance = |a: usize, b: usize| (map.funds[a].x - map.funds[b].x).hypot(map.funds[a].y - map.funds[b].y);
-        assert!(distance(0, 2) < distance(0, 1));
-        for (a, b) in [(0, 1), (0, 2), (1, 2)] {
-            assert!(distance(a, b) + 1e-3 >= map.funds[a].radius + map.funds[b].radius);
+        let map = layout(&catalog, &caps, LARGEST_FUNDS);
+        let fund = |code: &str| map.funds.iter().find(|fund| fund.code == code).unwrap();
+        let distance = |a: &str, b: &str| (fund(a).x - fund(b).x).hypot(fund(a).y - fund(b).y);
+        assert!(distance("100001", "100003") < distance("100001", "100002"));
+        for (a, b) in [("100001", "100002"), ("100001", "100003"), ("100002", "100003")] {
+            assert!(distance(a, b) + 1e-3 >= fund(a).radius + fund(b).radius);
         }
-        assert_eq!(map.funds[0].neighbors, [EtfMapNeighbor { code: "100003".into(), overlap_bps: 9_000 }]);
-        assert!(map.funds[1].radius > map.funds[0].radius);
-        assert_eq!(layout(&catalog, &caps), map);
+        assert_eq!(fund("100001").neighbors, [EtfMapNeighbor { code: "100003".into(), overlap_bps: 9_000 }]);
+        assert!(fund("100002").radius > fund("100001").radius);
+        assert!(map.funds.iter().all(|fund| fund.largest));
+        assert_eq!(layout(&catalog, &caps, LARGEST_FUNDS), map);
+    }
+
+    #[test]
+    fn smaller_funds_get_a_place_near_their_overlaps_without_moving_the_largest() {
+        let catalog = Catalog::load(HOLDINGS).catalog;
+        let caps = HashMap::from([("100001", 900u64), ("100002", 400), ("100003", 100)].map(|(code, cap)| (StockCode::parse(code).unwrap(), cap)));
+        let map = layout(&catalog, &caps, 2);
+        let [near, far, small] = map.funds.as_slice() else { panic!("ETF 셋이다") };
+        assert_eq!([near, far, small].map(|fund| (fund.code.as_str(), fund.largest)), [("100001", true), ("100002", true), ("100003", false)]);
+        let distance = |a: &EtfMapFund, b: &EtfMapFund| (a.x - b.x).hypot(a.y - b.y);
+        assert!(distance(small, near) < distance(small, far));
+        assert!(small.x - small.radius >= -1e-9 && small.x + small.radius <= map.width + 1e-9);
     }
 }

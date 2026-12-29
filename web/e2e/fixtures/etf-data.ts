@@ -74,9 +74,10 @@ const FUND_MAP: EtfMap = {
   width: 1000,
   height: 400,
   funds: [
-    { code: "444200", name: "SOL 코리아메가테크액티브", x: 300, y: 200, radius: 90, marketCapWon: 500_500_000_000, neighbors: [{ code: "091160", overlapBps: 4300 }] },
-    { code: "091160", name: "KODEX 반도체", x: 510, y: 200, radius: 110, marketCapWon: 861_000_000_000, neighbors: [{ code: "444200", overlapBps: 4300 }] },
-    { code: "426030", name: "TIME 미국나스닥100액티브", x: 760, y: 200, radius: 70, marketCapWon: null, neighbors: [] },
+    { code: "444200", name: "SOL 코리아메가테크액티브", x: 300, y: 200, radius: 90, largest: true, marketCapWon: 500_500_000_000, neighbors: [{ code: "091160", overlapBps: 4300 }] },
+    { code: "091160", name: "KODEX 반도체", x: 510, y: 200, radius: 110, largest: true, marketCapWon: 861_000_000_000, neighbors: [{ code: "444200", overlapBps: 4300 }, { code: "069500", overlapBps: 3000 }] },
+    { code: "426030", name: "TIME 미국나스닥100액티브", x: 760, y: 200, radius: 70, largest: true, marketCapWon: null, neighbors: [] },
+    { code: "069500", name: "KODEX 200", x: 600, y: 330, radius: 50, largest: false, marketCapWon: 40_000_000_000, neighbors: [{ code: "091160", overlapBps: 3000 }] },
   ],
 };
 
@@ -116,7 +117,7 @@ const effectiveHoldings = (holdings: readonly EtfHolding[]) => {
 };
 
 const summary = (
-  base: Pick<EtfFundSummary, "code" | "name" | "issuer" | "style" | "benchmark" | "status"> & {
+  base: Pick<EtfFundSummary, "code" | "name" | "issuer" | "style" | "picksStocks" | "benchmark" | "status"> & {
     recentActivity?: EtfFundSummary["recentActivity"];
     latestAumWon?: number | null;
     netFlow5dWon?: number | null;
@@ -142,6 +143,7 @@ export const ETF_DETAILS: readonly EtfFundDetail[] = [
         name: "SOL 코리아메가테크액티브",
         issuer: "신한자산운용",
         style: "active",
+        picksStocks: true,
         benchmark: "KRX 메가테크",
         status: SNAPSHOT_STATUS,
         recentActivity: { added: 1, removed: 1, increased: 1, decreased: 1 },
@@ -151,9 +153,9 @@ export const ETF_DETAILS: readonly EtfFundDetail[] = [
     holdings: MEGA_TECH,
     maAsOf: null,
   },
-  { fund: summary({ code: "091160", name: "KODEX 반도체", issuer: "삼성자산운용", style: "passive", benchmark: "KRX 반도체", status: SNAPSHOT_STATUS }, SEMICONDUCTOR), holdings: SEMICONDUCTOR, maAsOf: null },
+  { fund: summary({ code: "091160", name: "KODEX 반도체", issuer: "삼성자산운용", style: "passive", picksStocks: false, benchmark: "KRX 반도체", status: SNAPSHOT_STATUS }, SEMICONDUCTOR), holdings: SEMICONDUCTOR, maAsOf: null },
   {
-    fund: summary({ code: "426030", name: "TIME 미국나스닥100액티브", issuer: "타임폴리오자산운용", style: "active", benchmark: "나스닥100", status: { source: "collected", holdingsAsOf: "2026-11-17", lastAttemptAt: 1_795_000_000, refreshFailed: true, holdingsUpdatedAt: 1_794_885_660 } }, NASDAQ),
+    fund: summary({ code: "426030", name: "TIME 미국나스닥100액티브", issuer: "타임폴리오자산운용", style: "active", picksStocks: true, benchmark: "나스닥100", status: { source: "collected", holdingsAsOf: "2026-11-17", lastAttemptAt: 1_795_000_000, refreshFailed: true, holdingsUpdatedAt: 1_794_885_660 } }, NASDAQ),
     holdings: NASDAQ,
     maAsOf: null,
   },

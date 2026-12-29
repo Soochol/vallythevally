@@ -34,5 +34,6 @@ export function sortFoundFunds(funds: readonly EtfFundSummary[], sort: FinderSor
     if (a === null || b === null) return Number(a === null) - Number(b === null);
     return b - a;
   };
-  return funds.toSorted((a, b) => largestFirst(valueOf(a), valueOf(b)) || byName(a, b));
+  const pickersFirst = (a: EtfFundSummary, b: EtfFundSummary): number => (sort === "activity" ? Number(b.picksStocks) - Number(a.picksStocks) : 0);
+  return funds.toSorted((a, b) => pickersFirst(a, b) || largestFirst(valueOf(a), valueOf(b)) || byName(a, b));
 }

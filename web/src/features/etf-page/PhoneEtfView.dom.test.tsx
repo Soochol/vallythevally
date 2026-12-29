@@ -25,6 +25,7 @@ const FUND_444200: EtfFundSummary = {
   name: "SOL 코리아메가테크액티브",
   issuer: "신한",
   style: "active",
+  picksStocks: true,
   benchmark: "코리아메가테크",
   holdingsCount: 3,
   top5WeightBps: 8400,
