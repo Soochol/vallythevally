@@ -220,7 +220,7 @@ test.describe("390×844 폰 셸", () => {
       const selected = seg.querySelector<HTMLElement>('.ui-seg-item[aria-checked="true"]') ?? seg.querySelector<HTMLElement>(".ui-seg-item")!;
       return getComputedStyle(selected).borderTopLeftRadius;
     });
-    expect(segRadius).toBe("4px");
+    expect(segRadius).toBe("19px");
     await expectTouchTargets(page);
     await expectNoHorizontalScroll(page);
   });

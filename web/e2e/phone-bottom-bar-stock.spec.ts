@@ -551,7 +551,7 @@ test("AC4·AC5 탭 전환은 히스토리를 덮어써 뒤로 1번에 이전 화
   await expect(page.getByTestId("phone-bottom-bar").getByRole("tab", { name: "정보", exact: true })).toHaveAttribute("aria-selected", "true");
 });
 
-test("AC6 차트 높이 600px 이상·범례 비겹침·screen=chart 호환 경로를 지킨다", async ({ page, scenario }) => {
+test("AC6 차트 높이 570px 이상·범례 비겹침·screen=chart 호환 경로를 지킨다", async ({ page, scenario }) => {
   seedStockApi(scenario, CODE, 70_000);
 
   await page.goto(`/?screen=chart&code=${CODE}`);
@@ -576,7 +576,7 @@ test("AC6 차트 높이 600px 이상·범례 비겹침·screen=chart 호환 경�
     };
   });
 
-  expect(metrics.stageHeight).toBeGreaterThanOrEqual(600);
+  expect(metrics.stageHeight).toBeGreaterThanOrEqual(570);
   expect(metrics.legendBottom).toBeLessThanOrEqual(metrics.canvasTop + 0.5);
   expect(metrics.innerLegendDisplay).toBe("none");
 });

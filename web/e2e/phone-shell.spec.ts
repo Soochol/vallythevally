@@ -6,6 +6,7 @@ import { DEFAULT_LAYOUT_ID, expect, test } from "./harness";
 import {
   emulateSafeArea,
   expectNoHorizontalScroll,
+  expectEndClearsTabBar,
   expectSafeAreaRespected,
   expectTouchTargets,
   openPhonePlace,
@@ -124,7 +125,7 @@ test("복원 중 뼈대와 콘텐츠 페이지가 safe-area 여백을 지킨다"
   await page.goto("/market");
   await emulateSafeArea(page);
   const market = page.getByRole("main", { name: "시장", exact: true });
-  await expectSafeAreaRespected(page, market);
+  await expectEndClearsTabBar(page, market);
 });
 
 test("경고 버튼과 저장 실패 띠가 safe-area 안에 놓인다", async ({ page, scenario }) => {

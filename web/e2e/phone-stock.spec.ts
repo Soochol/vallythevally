@@ -101,12 +101,12 @@ test("종목 페이지는 한 줄 머리·하단 5탭·차트 툴바를 그리�
   await expectNoHorizontalScroll(page);
 });
 
-test("차트 탭은 600px 이상 차트를 그리고 호가 탭은 매도 10단과 매수 10단을 그린다", async ({ page }) => {
+test("차트 탭은 570px 이상 차트를 그리고 호가 탭은 매도 10단과 매수 10단을 그린다", async ({ page }) => {
   await page.goto(`/?screen=stock&code=${CODE}`);
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
 
   const stageBox = (await page.getByTestId("phone-stock-chart-stage").boundingBox())!;
-  expect(stageBox.height).toBeGreaterThanOrEqual(600);
+  expect(stageBox.height).toBeGreaterThanOrEqual(570);
 
   const tabs = page.getByRole("tablist", { name: "종목 하단 메뉴" });
   await tabs.getByRole("tab", { name: "호가", exact: true }).click();

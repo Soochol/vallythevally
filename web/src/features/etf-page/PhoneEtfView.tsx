@@ -1,3 +1,4 @@
+import { SlidingPlate } from "../overlay/PagePlate";
 import { useMemo, useRef, useState } from "react";
 import { useEtfChanges, useEtfFund, useEtfHistory, useEtfShares } from "../../api/etf";
 import type { EtfChangeRow } from "../../api/generated/EtfChangeRow";
@@ -444,6 +445,7 @@ export function PhoneEtfView({
               <>
                 <div className="phone-etf-filter-bar">
                   <div className="phone-etf-style-seg" role="group" aria-label="운용 방식">
+                    <SlidingPlate />
                     {STYLE_CHOICES.map((opt) => (
                       <button
                         key={opt.value}

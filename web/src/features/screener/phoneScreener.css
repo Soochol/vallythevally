@@ -338,6 +338,7 @@
 .phone-scr-cond-editor .sentence-word {
   max-width: 100%;
   gap: var(--s1);
+  flex-wrap: wrap;
 }
 
 .phone-scr-sheet-chips {
