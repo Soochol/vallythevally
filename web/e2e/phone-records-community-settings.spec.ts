@@ -249,6 +249,7 @@ test("AC1: 매매 복기·백테스트·게시판의 보기는 위 이름 줄에
 });
 
 test("AC2·AC3: 매매 복기 첫 거래가 이름 줄 아래 212px 안에서 시작하고 일별 막대·기간·종목·태그·당일/스윙·정렬 필터가 동작한다", async ({ page }) => {
+  await page.clock.setFixedTime(new Date("2026-11-18T10:00:00+09:00"));
   await openJournalDemo(page);
   await maybeShot(page, "journal.png");
 
@@ -259,6 +260,14 @@ test("AC2·AC3: 매매 복기 첫 거래가 이름 줄 아래 212px 안에서 �
   const views = (await page.getByTestId("phone-view-row").boundingBox())!;
   expect(views.y + views.height).toBeLessThanOrEqual(104);
   expect(measuredY - (views.y + views.height)).toBeLessThanOrEqual(212);
+
+  const periodTrigger = page.getByTestId("phone-journal-period-trigger");
+  const periodSheet = page.getByTestId("phone-journal-period-sheet");
+  await expect(periodTrigger).toContainText("2026.11.18");
+  await periodTrigger.click();
+  await periodSheet.getByRole("group", { name: "기간 단위" }).getByRole("button", { name: "월", exact: true }).click();
+  await periodSheet.getByRole("button", { name: "닫기", exact: true }).click();
+  await expect(periodTrigger).toContainText("11월");
 
   const totalBefore = await page.getByTestId("phone-journal-trade-row").count();
   expect(totalBefore).toBeGreaterThan(1);
@@ -282,8 +291,7 @@ test("AC2·AC3: 매매 복기 첫 거래가 이름 줄 아래 212px 안에서 �
   await expect(targetDayBtn).toHaveAttribute("aria-pressed", "false");
   await expect(page.getByTestId("phone-journal-trade-row")).toHaveCount(totalBefore);
 
-  await page.getByTestId("phone-journal-period-trigger").click();
-  const periodSheet = page.getByTestId("phone-journal-period-sheet");
+  await periodTrigger.click();
   await expect(periodSheet).toBeVisible();
   await periodSheet.getByRole("group", { name: "기간 단위" }).getByRole("button", { name: "전체", exact: true }).click();
   await periodSheet.getByRole("button", { name: "닫기", exact: true }).click();

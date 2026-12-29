@@ -58,9 +58,9 @@ directTest("매매 복기: 직결 지난 날 체결·포렌식·메모 저장과
   await openDirectJournal(page, kiwoom);
 
   const periodGroup = page.getByRole("group", { name: "기간 단위" });
+  const periodSummary = page.getByRole("region", { name: "기간 손익 요약" });
   await expect(periodGroup).toBeVisible();
-  await periodGroup.getByRole("button", { name: "일", exact: true }).click();
-  await page.getByRole("button", { name: "이전 기간" }).click();
+  await expect(periodSummary).toContainText("2026.11.17");
 
   await expect(page.getByTestId("journal-detail-name")).toHaveText("삼성전자");
   const forensicsPanel = page.getByTestId("journal-forensics-panel");
@@ -79,8 +79,7 @@ directTest("매매 복기: 직결 지난 날 체결·포렌식·메모 저장과
 
   await page.reload();
   await expect(periodGroup).toBeVisible();
-  await periodGroup.getByRole("button", { name: "일", exact: true }).click();
-  await page.getByRole("button", { name: "이전 기간" }).click();
+  await expect(periodSummary).toContainText("2026.11.17");
   await expect(page.getByTestId("journal-detail-name")).toHaveText("삼성전자");
   await expect(page.getByTestId("journal-memo-input")).toHaveValue("운영자 복기 메모");
 
