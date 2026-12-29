@@ -690,7 +690,7 @@ test("기본 거래량에 MA를 켜면 worker 결과를 기다리고 다시 끄�
   expect(f.active.map(s => s.data.map(d => d.value))).toEqual([[1200, 1200], [600]]);
   const current = { ...bar(2), v: 3000 };
   f.layer.advance(history(bars, current), current, "live");
-  expect(f.sent.at(-1)).toMatchObject({ type: "bar", kind: "preview", bar: [current.t, current.o, current.h, current.l, current.c, current.v, Number.NaN] });
+  expect(f.sent.at(-1)).toMatchObject({ type: "bar", kind: "preview", bar: [current.t, current.o, current.h, current.l, current.c, current.v, current.c * current.v] });
   f.layer.setConfigs([VOLUME], VOLUME_PANELS);
   expect(f.active.map(s => s.data)).toEqual([volumeRows([...bars, current])]);
   f.reply({ type: "tail", chart: 1, results: [{ id: VOLUME.id, gen: request.gen, ok: false, error: "calc", message: "late failure" }] });

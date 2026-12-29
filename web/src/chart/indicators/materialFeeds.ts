@@ -76,6 +76,7 @@ interface Step {
 interface Read {
   readonly id: string;
   readonly minute: boolean;
+  readonly index: boolean;
   readonly lease: BarLease;
   sent: Snapshot | null;
   cut: { readonly of: readonly Bar[]; readonly bars: readonly Bar[] } | null;
@@ -190,12 +191,13 @@ export class MaterialFeeds {
   frames(configs: readonly IndicatorConfig[], sending = false): Frames {
     const out: Frames = {};
     for (const code of new Set(configs.flatMap(({ spec }) => readCodes(spec)))) {
-      const held = this.opened?.frames.get(code as FramePeriod);
-      if (held) out[code] = columnsOf(held.bars);
+      const opened = this.opened;
+      const held = opened?.frames.get(code as FramePeriod);
+      if (opened && held) out[code] = columnsOf(held.bars, isIndexCode(opened.key.symbol));
       const read = this.reads.get(code);
       const next = read && this.snapshot(read);
       if (!next) continue;
-      out[code] = next.current ? { ...columnsOf([...next.bars, next.current]), forming: true } : columnsOf(next.bars);
+      out[code] = next.current ? { ...columnsOf([...next.bars, next.current], read.index), forming: true } : columnsOf(next.bars, read.index);
       if (sending) read.sent = next;
     }
     return out;
@@ -256,6 +258,7 @@ export class MaterialFeeds {
     const read: Read = {
       id: seriesKeyId(key),
       minute: isMinutePeriod(code),
+      index: isIndexCode(key.symbol),
       lease: leaseBars(this.source, key, () => {
         if (read.lease.unknownSymbol()) this.host.changed([]);
         else this.flush();

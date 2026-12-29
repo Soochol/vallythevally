@@ -11,6 +11,7 @@ import { usePhoneStockStore } from "./store";
 
 const PHONE_INDICATOR_KINDS: readonly IndicatorKind[] = [
   "volume",
+  "tradedValue",
   "bollinger",
   "ichimoku",
   "rsi",

@@ -79,6 +79,11 @@ interface Drawing {
 
 const drawing = (...lines: readonly Line[]): Drawing => ({ lines });
 
+function tradeBarLines(config: IndicatorConfig, series: "volume" | "value", maPeriod: number | null, label: string): Drawing {
+  const bars: Line = { expression: series, label, look: look(null, config.style.width, "bar") };
+  return maPeriod === null ? drawing(bars) : drawing(bars, colored(config, "ma", `sma(${series}, ${maPeriod})`));
+}
+
 const bySign = (expression: string, label: string, width: number, view: CustomIndicatorPlotView, ownScale = false): Line => ({ expression, label, ownScale, look: look(null, width, view) });
 
 function flowViewLines(config: IndicatorConfig, view: FlowView, bar: readonly [string, string], level: readonly [string, string]): Line[] {
@@ -177,10 +182,10 @@ function drawingOf(config: IndicatorConfig, period: Period): Drawing | null {
     }
     case "ichimoku":
       return drawing(...ichimokuLines(config, spec));
-    case "volume": {
-      const volume: Line = { expression: "volume", label: LINE_LABEL.volume, look: look(null, config.style.width, "bar") };
-      return spec.maPeriod === null ? drawing(volume) : drawing(volume, colored(config, "ma", `sma(volume, ${spec.maPeriod})`));
-    }
+    case "volume":
+      return tradeBarLines(config, "volume", spec.maPeriod, LINE_LABEL.volume);
+    case "tradedValue":
+      return tradeBarLines(config, "value", spec.maPeriod, LINE_LABEL.tradedValue);
     case "rsi": {
       const rsi = `rsi(close, ${spec.period})`;
       const signal = spec.signal === null ? [] : [colored(config, "signal", `sma(${rsi}, ${spec.signal})`)];
@@ -258,6 +263,7 @@ function carriedStyle(config: IndicatorConfig): BuiltinSource["style"] {
     case "ichimoku":
       return config.style.ichimoku ? { ichimoku: config.style.ichimoku } : {};
     case "volume":
+    case "tradedValue":
       return { barOpacity: barOpacityOf(config.style, config.spec.kind) };
     case "macd":
       return { barOpacity: HISTOGRAM_OPACITY };

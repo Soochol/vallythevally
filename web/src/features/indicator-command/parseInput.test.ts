@@ -19,6 +19,10 @@ test("한글 이름·초성·재무 지표를 찾고 숫자 종목 코드는 지
   expect(first("roe")?.kind).toBe("owner_roe");
   expect(first("부채비율")?.kind).toBe("debt_ratio");
   expect(first("외국인")?.kind).toBe("foreignFlow");
+  expect(first("거래대금")?.kind).toBe("tradedValue");
+  expect(first("대금")?.kind).toBe("tradedValue");
+  expect(first("거래량")?.kind).toBe("volume");
+  expect(parseIndicatorInput("거래").map((c) => c.kind)).toEqual(expect.arrayContaining(["volume", "tradedValue"]));
   expect(first("기관")?.kind).toBe("institutionFlow");
   expect(first("프로그램 순매수")?.kind).toBe("programFlow");
   expect(first("호가비")?.kind).toBe("quoteRatio");

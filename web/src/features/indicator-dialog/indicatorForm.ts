@@ -12,6 +12,7 @@ import {
   isQuote,
   isTapeVelocity,
   isTickCvd,
+  isTradeBar,
   isViewedFlow,
   KINDS,
   colorLine,
@@ -54,9 +55,9 @@ export const hasOverlayHeight = (draft: Pick<Draft, "form" | "placement">): bool
 export function hasBarOpacity(target: IndicatorKind | SpecForm): boolean {
   if ((typeof target === "string" ? target : target.kind) === "programFlow") return false;
   if (typeof target === "string") {
-    return target === "volume" || target === "tapeVelocity" || target === "foreignBrokerFlow" || isFlow(KINDS[target].defaults);
+    return isTradeBar(target) || target === "tapeVelocity" || target === "foreignBrokerFlow" || isFlow(KINDS[target].defaults);
   }
-  if (target.kind === "volume" || target.kind === "tapeVelocity") return true;
+  if (isTradeBar(target.kind) || target.kind === "tapeVelocity") return true;
   if (!isViewedFlow(KINDS[target.kind].defaults)) return false;
   return target.text.view === "oscillator" || target.text.view === "lineOscillator";
 }

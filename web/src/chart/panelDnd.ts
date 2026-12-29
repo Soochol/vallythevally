@@ -1,4 +1,4 @@
-import { placementsOf, specName } from "./indicators/kinds";
+import { KINDS, placementsOf, specName } from "./indicators/kinds";
 import type { PaneBounds, PriceRowBox } from "./indicators/legendRows";
 import { resolvePanelScales } from "./indicators/scales";
 import { type IndicatorConfig, MAX_INDICATORS_PER_PANEL, type Panel, type PriceReorderPlace } from "./settings";
@@ -134,7 +134,7 @@ export function resolveDropTarget(input: DropHitInput): DropTarget | null {
         pane: pricePane,
         blocked: false,
         label: "가격 패널에 겹치기",
-        tag: "거래량 겹치기",
+        tag: `${KINDS[dragged.spec.kind].label} 겹치기`,
       };
     }
     return {
@@ -142,7 +142,7 @@ export function resolveDropTarget(input: DropHitInput): DropTarget | null {
       panelId: "price",
       pane: pricePane,
       blocked: true,
-      label: "거래량만 가격 패널에 겹칠 수 있습니다",
+      label: "거래량·거래대금만 가격 패널에 겹칠 수 있습니다",
       tag: "",
     };
   }
