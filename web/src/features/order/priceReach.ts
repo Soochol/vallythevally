@@ -44,6 +44,12 @@ export function reachOf(price: number, last: number): Reach | null {
 
 export const requiredReach = (kind: ReachKind, side: OrderSide): Reach => ((kind === "stop_limit") === (side === "buy") ? "above" : "below");
 
+export function stopSideOf(price: number, last: number): OrderSide | null {
+  const reach = reachOf(price, last);
+  if (reach === null) return null;
+  return requiredReach("stop_limit", "buy") === reach ? "buy" : "sell";
+}
+
 export const reachWord = (reach: Reach): string => (reach === "above" ? "오르면" : "내리면");
 
 export const stopWord = (side: OrderSide): string => reachWord(requiredReach("stop_limit", side));

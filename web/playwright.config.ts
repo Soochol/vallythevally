@@ -42,6 +42,7 @@ const BROKER_SPECS = [
   "**/order-ladder-tidy.spec.ts",
   "**/order-lock.spec.ts",
   "**/order-optimistic.spec.ts",
+  "**/order-price-menu.spec.ts",
   "**/order-safety.spec.ts",
   "**/phone-me.spec.ts",
   "**/phone-me-journal.spec.ts",

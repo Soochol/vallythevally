@@ -1,22 +1,18 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { type RefObject, useMemo, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
-import { useMarketSessionSeconds } from "../../api/serverClock";
-import { useServerCalendarStore } from "../../api/serverMode";
 import type { ChartController } from "../../chart/ChartController";
 import type { WindowId } from "../../layout/kinds";
-import { tradingHoursForTime } from "../../lib/marketSession";
 import type { ValueStore } from "../../lib/valueStore";
 import { useOrderSettings } from "../../stores/ui";
 import { useBookReplayOrderLock } from "../book-replay/useBookReplay";
-import { etfOrEtnAfterHoursText, isEtfOrEtnAfterHours } from "../order/holdingSummary";
 import { krxLastNow, useKrxLast } from "../order/krxLast";
 import { OrderConfirm } from "../order/OrderConfirm";
 import { checkContextOf } from "../order/orderCommand";
 import { OrderStatusBar } from "../order/OrderStatusBar";
 import { currentPriceOf } from "../price-alerts/currentPrice";
 import { FUNDING_LABEL } from "../../orders/order/funds";
-import { type OrderSessionAccount, type OrderSessionMarket, useOrderSession, useOrderSessionAccount } from "../order/useOrderSession";
+import { type OrderSessionMarket, useOrderSession, useOrderSessionAccount } from "../order/useOrderSession";
 import { useStopLimitGate } from "../order/useStopLimitGate";
 import { useLiveGate } from "../workspace/windowVisibility";
 import { chartOrderLines, draftQuantity, type PriceDraft, type PriceRequest, type SideView } from "./chartOrder";
@@ -24,6 +20,7 @@ import { OrderLines } from "./OrderLines";
 import { buyingText, holdingText, NO_PANE_ACCOUNT, OrderPane } from "./OrderPane";
 import { PricePopover } from "./PricePopover";
 import { useChartQuote, type ChartQuote } from "./useChartQuote";
+import { useSessionBlock } from "./useSessionBlock";
 
 export interface ChartOrderProps {
   readonly cellId: WindowId;
@@ -43,8 +40,6 @@ export interface DraftState {
   readonly linesRoot: RefObject<HTMLDivElement | null>;
 }
 
-const FALLBACK_BLOCK_TEXT = "지금은 주문할 수 없습니다";
-
 function chartMarket(code: SymbolCode, quote: ChartQuote, replayLocked: boolean, readKrxLast: () => number | null): OrderSessionMarket {
   return {
     feed: { lastPrice: quote.last, previousClose: null, receiving: true, rejected: null },
@@ -59,14 +54,6 @@ function chartMarket(code: SymbolCode, quote: ChartQuote, replayLocked: boolean,
     closingNote: null,
     feedClosed: false,
   };
-}
-
-function useSessionBlock(account: OrderSessionAccount, writable: boolean, quote: ChartQuote): string | null {
-  const now = useMarketSessionSeconds(useLiveGate(), true);
-  const tradingHours = useServerCalendarStore((state) => state.tradingHours);
-  if (!writable) return account.access.reason ?? FALLBACK_BLOCK_TEXT;
-  const hours = tradingHoursForTime(now, tradingHours);
-  return isEtfOrEtnAfterHours(now, quote.info ?? null, hours) ? etfOrEtnAfterHoursText(hours) : null;
 }
 
 export function ChartOrderSession({ cellId, code, name, ctl, axisWidth, request, plusRoot, previewTop, onClose, draft, edit, linesRoot }: ChartOrderProps & DraftState) {
@@ -88,7 +75,7 @@ export function ChartOrderSession({ cellId, code, name, ctl, axisWidth, request,
       onBuyRatioSpent: () => edit({ buyRatio: null }),
     },
   });
-  const sessionBlock = useSessionBlock(account, session.writable, quote);
+  const sessionBlock = useSessionBlock(session, quote.info);
   const { data, commands, statusBar, holding, accountRef, accountText, funding } = session;
   const krxLast = useKrxLast(code, live && (request !== null || stopHeld || commands.confirm?.stop === true));
   const lines = useMemo(() => chartOrderLines(data.groups, data.stopGroups), [data.groups, data.stopGroups]);
