@@ -10,6 +10,7 @@ import {
   expectSafeAreaRespected,
   expectTouchTargets,
   openPhonePlace,
+  pickPhoneSearchResult,
   PHONE,
   PHONE_LANDSCAPE,
   phoneChoice,
@@ -252,7 +253,7 @@ test("누른 줄의 종목명이 없으면 종목명 옮기기 없이 올라온�
   const search = page.getByRole("dialog", { name: "종목 검색" });
   await search.getByRole("combobox").fill("SK하이닉스");
   await holdMotion(page);
-  await search.getByRole("option").first().click();
+  await pickPhoneSearchResult(search.getByRole("option").first());
   await expect(sheet(page)).toHaveAttribute("data-phase", "opening");
   await releaseMotion(page);
   await expectOpen(page);
@@ -479,7 +480,7 @@ test("덮인 채 오래 지나도 바탕의 자료는 남아 닫으면 스크롤
   const search = page.getByRole("dialog", { name: "종목 검색" });
   await search.getByRole("combobox").fill("삼성전자");
   await page.clock.runFor(1_000);
-  await search.getByRole("option").first().click();
+  await pickPhoneSearchResult(search.getByRole("option").first());
   await expectOpen(page);
   const etfRequests = () => scenario.requests.filter((r) => new URL(r.url()).pathname.includes("/etf")).length;
   const covered = etfRequests();
@@ -573,7 +574,7 @@ test("한 장이 덮는 동안 바탕 실시간 구독과 주기 조회가 없�
   await page.getByTestId("phone-site-header").getByRole("button", { name: "종목 검색", exact: true }).click();
   const search = page.getByRole("dialog", { name: "종목 검색" });
   await search.getByRole("combobox").fill("삼성전자");
-  await search.getByRole("option").first().click();
+  await pickPhoneSearchResult(search.getByRole("option").first());
   await expectOpen(page);
   await expect.poll(() => whaleSubs(scenario)).toBe(0);
   await expect.poll(() => liveSubs(scenario, "subscribe")).toBe(1);

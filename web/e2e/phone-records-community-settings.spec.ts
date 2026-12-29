@@ -4,7 +4,7 @@ import type { Page } from "@playwright/test";
 import { serveBacktest } from "./fixtures/backtest-data";
 import { CommunityFixture, makeSamplePost } from "./fixtures/community";
 import { expect, type Scenario, test } from "./harness";
-import { openPhoneSearch, PHONE, openPhoneSettings, phoneView } from "./phone";
+import { openPhoneSearch, PHONE, openPhoneSettings, phoneView, pickPhoneSearchResult } from "./phone";
 
 const SHOTS_DIR = process.env.VALLY_2449_SHOTS_DIR ?? "";
 
@@ -452,7 +452,7 @@ test("AC7: 휴대폰 검색은 최근 본 종목을 먼저 보이고 시장 필�
   const combobox = searchDialog.getByRole("combobox", { name: "종목 검색" });
   await combobox.fill("005930");
   await expect(searchDialog.getByRole("option").filter({ hasText: "005930" })).toHaveAttribute("aria-disabled", "false");
-  await searchDialog.getByRole("option").filter({ hasText: "005930" }).click();
+  await pickPhoneSearchResult(searchDialog.getByRole("option").filter({ hasText: "005930" }));
   await expect(searchDialog).toHaveCount(0);
 
   await openPhoneSearch(page);
