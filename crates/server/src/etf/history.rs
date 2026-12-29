@@ -10,6 +10,7 @@ use crate::api;
 
 const UNCHANGED_LIMIT: f64 = 0.01;
 const BOUNDARY_TOLERANCE: f64 = 1e-9;
+const ONE_SHARE: f64 = 1.0;
 
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Held {
@@ -82,6 +83,10 @@ fn kind_of(real_change: f64) -> EtfChangeKind {
     }
 }
 
+fn is_rounding(was: f64, now: f64, scale: f64) -> bool {
+    (now - was * scale).abs() < ONE_SHARE - BOUNDARY_TOLERANCE
+}
+
 fn kind_rank(kind: EtfChangeKind) -> u8 {
     match kind {
         EtfChangeKind::Added => 0,
@@ -113,7 +118,8 @@ pub(super) fn compare(before: &[Held], after: &[Held]) -> Comparison {
                 let real_change = common_scale
                     .map(|scale| now.quantity / was.quantity / scale - 1.0)
                     .filter(|rc| rc.is_finite());
-                let kind = real_change.map_or(EtfChangeKind::Unchanged, kind_of);
+                let rounded = common_scale.is_some_and(|scale| is_rounding(was.quantity, now.quantity, scale));
+                let kind = real_change.filter(|_| !rounded).map_or(EtfChangeKind::Unchanged, kind_of);
                 EtfChangeRow { code: (*code).into(), name: now.name.clone(), before_quantity: Some(was.quantity), after_quantity: Some(now.quantity), real_change, kind }
             }
         });
@@ -173,6 +179,17 @@ mod tests {
         let comparison = compare(&[held("000001", 0.0), held("000002", 10.0)], &[held("000001", 5.0), held("000002", 10.0)]);
         let kinds: Vec<_> = comparison.rows.iter().map(|row| (row.code.as_str(), row.kind)).collect();
         assert_eq!(kinds, [("000001", EtfChangeKind::Added), ("000002", EtfChangeKind::Unchanged)]);
+    }
+
+    #[test]
+    fn whole_share_rounding_after_a_scale_change_is_not_a_move() {
+        let before = [held("000001", 3.0), held("000002", 1_000.0), held("000003", 2_000.0), held("000004", 100.0)];
+        let after = [held("000001", 4.0), held("000002", 1_010.0), held("000003", 2_020.0), held("000004", 90.0)];
+        let kinds: Vec<_> = compare(&before, &after).rows.into_iter().filter(|row| row.kind != EtfChangeKind::Unchanged).map(|row| (row.code, row.kind)).collect();
+        assert_eq!(kinds, [("000004".to_owned(), EtfChangeKind::Decreased)]);
+
+        let one_share_at_the_same_scale = compare(&[held("000001", 10.0), held("000002", 100.0), held("000003", 100.0)], &[held("000001", 11.0), held("000002", 100.0), held("000003", 100.0)]);
+        assert_eq!(one_share_at_the_same_scale.rows[0].kind, EtfChangeKind::Increased);
     }
 
     #[test]

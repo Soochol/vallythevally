@@ -29,3 +29,13 @@ test.each([
 ] as const)("%s 정렬은 값을 모르는 ETF를 맨 뒤에 둔다", (sort, order) => {
   expect(sortFoundFunds(FUNDS, sort, FIGURES).map((entry) => entry.name)).toEqual(order);
 });
+
+test("많이 바꾼 순서는 종목을 고르는 ETF를 지수를 따라가는 ETF보다 앞에 둔다", () => {
+  const index = { ...fund("지수", null), picksStocks: false };
+  const activity = new Map([
+    ["지수", { code: "지수", name: "지수", bought: 30, sold: 30 }],
+    ["가", { code: "가", name: "가", bought: 1, sold: 0 }],
+  ]);
+  const figures: FundFigures = { ...FIGURES, activity: { state: "ready", byFund: activity } };
+  expect(sortFoundFunds([index, fund("가", null)], "activity", figures).map((entry) => entry.name)).toEqual(["가", "지수"]);
+});
