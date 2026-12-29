@@ -170,6 +170,7 @@ export interface IndicatorRow {
   tokens?: readonly NameToken[];
   color: string;
   values: LegendValue[];
+  notice?: string;
   state: "ok" | "pending" | "hidden" | EngineErrorKind;
   reason?: string;
   detail?: { status: string; summary: string; rows: readonly FinancialDetailRow[]; reports: readonly FinancialReport[] };
@@ -1358,17 +1359,15 @@ export class IndicatorLayer {
         return { ...this.volumeProfileRow(config, time, tokens), ...common };
       }
       const notice = this.indexMinuteNotice(config);
-      const values: LegendValue[] = notice !== null
-        ? [{ text: notice, color: tokens.text2 }]
-        : state !== "ok" || time === null || !s
-          ? []
-          : config.spec.kind === "ichimoku"
-            ? this.ichimokuLegendValues(config, s, time, tokens)
-            : s.lines.filter((line) => line.shape !== "hidden" && !isLineHidden(config, line.id)).map((line) => {
-                const pt = this.pointForLegend(line, time);
-                const color = line.paint ? toneColor(line.paint, pt, tokens) ?? customLegendColor(line.paint, line.shape === "bar" || drawsBySign(config, line.id), tokens) : isBarLine(line.id) ? tokens.text2 : resolvePartColor(config, line.id, tokens);
-                return { text: this.legendText(config, pt, line.id), color };
-              });
+      const values: LegendValue[] = notice !== null || state !== "ok" || time === null || !s
+        ? []
+        : config.spec.kind === "ichimoku"
+          ? this.ichimokuLegendValues(config, s, time, tokens)
+          : s.lines.filter((line) => line.shape !== "hidden" && !isLineHidden(config, line.id)).map((line) => {
+              const pt = this.pointForLegend(line, time);
+              const color = line.paint ? toneColor(line.paint, pt, tokens) ?? customLegendColor(line.paint, line.shape === "bar" || drawsBySign(config, line.id), tokens) : isBarLine(line.id) ? tokens.text2 : resolvePartColor(config, line.id, tokens);
+              return { text: this.legendText(config, pt, line.id), color };
+            });
       const primary = lines.findIndex((l) => lineShape(config, l) !== "bar" && lineShape(config, l) !== "hidden" && !isLineHidden(config, l));
       const customSwatch = isCustom(config.spec) ? lines[primary] ?? lines.find((l) => lineShape(config, l) !== "hidden") : undefined;
       const group: IndicatorRowGroup | undefined =
@@ -1390,6 +1389,7 @@ export class IndicatorLayer {
             ? resolvePartColor(config, customSwatch, tokens)
             : primary < 0 ? tokens.text2 : resolvePartColor(config, lines[primary]!, tokens),
         values,
+        ...(notice === null ? {} : { notice }),
         state: notice === null ? state : "ok",
         ...(reason ? { reason: plainReason(reason) } : {}),
         panel: panelInfo,
@@ -1425,9 +1425,8 @@ export class IndicatorLayer {
         rows.push({ id: config.id, slots: texts.map((text) => [text]) });
         continue;
       }
-      const notice = this.indexMinuteNotice(config);
-      if (notice !== null) {
-        rows.push({ id: config.id, slots: [[notice]] });
+      if (this.indexMinuteNotice(config) !== null) {
+        rows.push({ id: config.id, slots: [] });
         continue;
       }
       const slots: (readonly string[])[] = [];

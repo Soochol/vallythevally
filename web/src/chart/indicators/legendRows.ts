@@ -166,6 +166,7 @@ interface RowEls {
   add: HTMLButtonElement;
   collapse: HTMLButtonElement;
   values: HTMLSpanElement;
+  notice: HTMLSpanElement;
   badge: HTMLSpanElement;
   axis: HTMLButtonElement;
   toggle: HTMLButtonElement;
@@ -193,6 +194,7 @@ interface RowEls {
   lastDetailStatus: string;
   lastDetailSummary: string;
   lastBadge: string;
+  lastNotice: string;
   lastDraggable: boolean | null;
   lastReorderable: boolean | null;
   lastMemberCount: number;
@@ -291,6 +293,7 @@ export class IndicatorLegend {
     readonly name: string;
     readonly state: IndicatorRow["state"];
     readonly reason: string | undefined;
+    readonly notice: string | undefined;
     readonly hasDetail: boolean;
     readonly groupKey: string;
     readonly groupLabel: string;
@@ -466,6 +469,7 @@ export class IndicatorLegend {
         || prev.group?.label !== row.group?.label
         || prev.group?.token !== row.group?.token
         || prev.code !== row.code
+        || prev.notice !== row.notice
       ) return true;
       index++;
     }
@@ -728,6 +732,7 @@ export class IndicatorLegend {
       name: row.name,
       state: row.state,
       reason: row.reason,
+      notice: row.notice,
       hasDetail: Boolean(row.detail),
       groupKey: grouped ? row.group?.key ?? "" : "",
       groupLabel: grouped ? row.group?.label ?? "" : "",
@@ -746,6 +751,7 @@ export class IndicatorLegend {
           || before.name !== next.name
           || before.state !== next.state
           || before.reason !== next.reason
+          || before.notice !== next.notice
           || before.hasDetail !== next.hasDetail
           || before.groupKey !== next.groupKey
           || before.groupLabel !== next.groupLabel
@@ -862,6 +868,9 @@ export class IndicatorLegend {
     add.hidden = true;
     if (interactive) add.addEventListener("click", () => this.onCommand(id, "addLine", add));
     const values = valuesBox();
+    const notice = el("span", "min-w-0 truncate text-text-2");
+    notice.dataset.indicatorNotice = "";
+    notice.hidden = true;
     const badge = el("span", "max-w-[48ch] flex-none truncate rounded-s bg-raised px-1 text-xs text-text-3");
     const axis = el("button", "ui-chip indicator-axis-pill flex-none");
     axis.type = "button";
@@ -922,15 +931,15 @@ export class IndicatorLegend {
     const text = el("dl", "financial-detail-rows text-xs");
     box.append(select, text);
     detail.append(summary, box);
-    root.append(grip, swatch, name, tokens, add, detail, axis, values, badge, tools);
+    root.append(grip, swatch, name, tokens, add, detail, axis, values, notice, badge, tools);
     const row: RowEls = {
-      root, grip, swatch, name, tokens, tokenButtons: new Map(), add, collapse, values, badge, axis, toggle, settings, code, remove,
+      root, grip, swatch, name, tokens, tokenButtons: new Map(), add, collapse, values, notice, badge, axis, toggle, settings, code, remove,
       commandButtons,
       measureButtons: [name, axis, collapse, toggle, settings, code, remove],
       valueSpans: [],
       key: null, detail, summary, text, select, reports: null, currentRows: [], shownRows: null, dispose: () => {},
       lastName: "", lastTokens: "", lastColor: "", lastState: null, lastCollapsed: null, lastHasDetail: null,
-      lastDetailStatus: "", lastDetailSummary: "", lastBadge: "",
+      lastDetailStatus: "", lastDetailSummary: "", lastBadge: "", lastNotice: "",
       lastDraggable: null, lastReorderable: null, lastMemberCount: 1, lastSlotIndex: 0, lastAxisSlot: null, lastAxisExplicit: null, lastPanelId: "",
       lastMaxWidth: "", lastLeft: "",
       lastPaneTop: null, lastPaneHeight: null, lastTop: "", lastBottomInPane: 0, lastPanelLayoutKey: "", labelsDirty: true,
@@ -1063,6 +1072,15 @@ export class IndicatorLegend {
     const off = row.state === "hidden";
     if (phone) showIcon(r.toggle, off ? "eyeOff" : "eye", () => iconMarkup(off ? "eyeOff" : "eye"));
     else showIcon(r.toggle, off ? "off" : "eye-glyph", () => glyphMarkup(off ? "off" : "eye", 14));
+
+    const notice = row.notice ?? "";
+    if (r.lastNotice !== notice) {
+      r.lastNotice = notice;
+      r.notice.textContent = notice;
+      r.notice.title = notice;
+      r.notice.hidden = notice === "";
+      r.labelsDirty = true;
+    }
 
     const badge = row.reason ?? (row.state === "spec" || row.state === "calc" ? indicatorErrorText(row.state) : "");
     if (stateChanged || r.lastBadge !== badge) {

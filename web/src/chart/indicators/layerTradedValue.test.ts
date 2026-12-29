@@ -158,14 +158,15 @@ describe("거래대금 지표", () => {
   test("지수 일봉은 실린 거래대금만 그리고 어림하지 않는다", () => {
     const f = drawn("D", true, [carrying(0, 9_000_000_000_000), carrying(1), carrying(2, 8_000_000_000_000)]);
     expect(f.values(0)).toEqual([9_000_000_000_000, 8_000_000_000_000]);
-    expect(f.legend(at(2))).not.toContain(NOTICE);
+    expect(f.layer.rows(at(2))[0]!.notice).toBeUndefined();
   });
 
   test.each(["t", "price"])("지수 분봉은 막대와 평균 없이 안내만 남긴다 (%s 패널)", (panel) => {
     const f = drawn("1m", true, [carrying(0), carrying(1)], [{ ...TRADED, panel }]);
     expect([f.values(0), f.values(1)]).toEqual([[], []]);
-    expect(f.legend(at(1))).toEqual([NOTICE]);
-    expect(f.layer.priceLegendValues()).toEqual(panel === "price" ? [{ id: TRADED.id, slots: [[NOTICE]] }] : []);
+    expect(f.legend(at(1))).toEqual([]);
+    expect(f.layer.rows(at(1))[0]!.notice).toBe(NOTICE);
+    expect(f.layer.priceLegendValues()).toEqual(panel === "price" ? [{ id: TRADED.id, slots: [] }] : []);
   });
 
   test("체결이 오면 마지막 막대와 범례 값이 함께 바뀐다", () => {
