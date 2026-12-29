@@ -403,11 +403,11 @@ test("/ 단축키로 종목·테마 검색창에 포커스·전체 선택하고,
   client.clear();
 });
 
-test("테마가 비어 툴바 검색창이 없을 때 / 키를 눌러도 무시된다", async () => {
+test("테마가 비어 툴바 검색창을 쓸 수 없을 때 / 키를 눌러도 무시된다", async () => {
   setupHeatmap({ revision: 50, themes: [] });
   const { client } = renderWithProviders(<HeatmapPage />, { route: "/heatmap?view=list" });
   await screen.findByText("테마가 없습니다");
-  expect(screen.queryByRole("searchbox", { name: "종목·테마 검색" })).toBeNull();
+  expect(screen.getByRole<HTMLInputElement>("searchbox", { name: "종목·테마 검색" }).disabled).toBe(true);
   const ev = new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true });
   window.dispatchEvent(ev);
   expect(ev.defaultPrevented).toBe(false);

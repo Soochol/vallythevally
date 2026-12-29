@@ -662,6 +662,7 @@ paths = [
   "web/src/lib/heat*/**",
   "web/src/lib/heatmap*.ts",
   "crates/server/src/heatmap_*/**",
+  "crates/server/src/leading_sectors.rs",
   "crates/server/src/kiwoom_themes/**",
 ]
 

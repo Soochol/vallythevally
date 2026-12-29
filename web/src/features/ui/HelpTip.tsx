@@ -1,10 +1,10 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useRef } from "react";
 import { InfoIcon } from "../../ui/icons";
 import { Popover } from "../../ui/Popover";
 import { OVERLAY_GAP, type Placement, type Rect } from "../../ui/position";
 import "./help-tip.css";
+import { useTipOpening } from "./useTipOpening";
 
-const HOVER_DELAY_MS = 200;
 const BUBBLE_MAX_W = 300;
 
 export interface HelpText {
@@ -12,8 +12,6 @@ export interface HelpText {
   readonly terms?: readonly (readonly [term: string, meaning: string])[];
   readonly note?: string;
 }
-
-type Opened = "hover" | "focus" | "pinned";
 
 interface Spot {
   readonly placement: Placement;
@@ -34,27 +32,9 @@ function spotFor(button: HTMLElement): Spot {
 }
 
 export function HelpTip({ name, help }: { readonly name: string; readonly help: HelpText }) {
-  const [opened, setOpened] = useState<Opened | null>(null);
   const button = useRef<HTMLButtonElement>(null);
-  const hoverTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const { open, close, triggerProps } = useTipOpening(button);
   const id = useId();
-  const open = opened !== null;
-  const close = () => {
-    clearTimeout(hoverTimer.current);
-    setOpened(null);
-  };
-  useEffect(() => () => clearTimeout(hoverTimer.current), []);
-  useEffect(() => {
-    const node = button.current;
-    if (!open || !node) return;
-    const at = node.getBoundingClientRect();
-    const closeWhenMoved = () => {
-      const now = node.getBoundingClientRect();
-      if (now.top !== at.top || now.left !== at.left) setOpened(null);
-    };
-    window.addEventListener("scroll", closeWhenMoved, true);
-    return () => window.removeEventListener("scroll", closeWhenMoved, true);
-  }, [open]);
   const spot = open && button.current ? spotFor(button.current) : null;
   return (
     <>
@@ -65,23 +45,7 @@ export function HelpTip({ name, help }: { readonly name: string; readonly help: 
         aria-label={`${name} 설명`}
         aria-expanded={open}
         aria-describedby={open ? id : undefined}
-        onPointerEnter={(event) => {
-          if (event.pointerType === "touch") return;
-          clearTimeout(hoverTimer.current);
-          hoverTimer.current = setTimeout(() => setOpened((now) => now ?? "hover"), HOVER_DELAY_MS);
-        }}
-        onPointerLeave={() => {
-          clearTimeout(hoverTimer.current);
-          setOpened((now) => (now === "hover" ? null : now));
-        }}
-        onFocus={(event) => {
-          if (event.currentTarget.matches(":focus-visible")) setOpened((now) => now ?? "focus");
-        }}
-        onBlur={close}
-        onClick={() => {
-          clearTimeout(hoverTimer.current);
-          setOpened((now) => (now === "pinned" ? null : "pinned"));
-        }}
+        {...triggerProps}
       >
         <InfoIcon />
       </button>

@@ -9,6 +9,7 @@ pub mod futures_days;
 mod global_indices;
 mod jsonl;
 pub mod krx_minutes;
+pub mod leading_sectors;
 mod live_prices;
 mod market_calendar;
 mod market_lists;

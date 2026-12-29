@@ -104,7 +104,7 @@ export function normalizeMarketTab(value: string | null | undefined): PhoneMarke
   return isPhoneMarketTabId(value) ? value : DEFAULT_MARKET_TAB;
 }
 
-export const PHONE_HEATMAP_TABS = ["board", "list"] as const;
+export const PHONE_HEATMAP_TABS = ["board", "list", "leading"] as const;
 
 export type PhoneHeatmapTabId = (typeof PHONE_HEATMAP_TABS)[number];
 
