@@ -116,6 +116,11 @@ export function CaptureOverlay({ onTake, onOtherScreen, onFile, onFail, onClose 
         if (reason === "escape" && !taking) onClose();
       }}
       onKeyDown={onKeyDown}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!taking) onClose();
+      }}
       onPointerDown={(event) => {
         if (event.button !== 0 || taking) return;
         event.currentTarget.setPointerCapture(event.pointerId);
@@ -161,7 +166,7 @@ export function CaptureOverlay({ onTake, onOtherScreen, onFile, onFail, onClose 
         <button type="button" onClick={onFile}>
           <ImageIcon size={16} />그림 파일
         </button>
-        <button type="button" aria-label="취소" title="취소 (Esc)" onClick={onClose}>
+        <button type="button" aria-label="취소" title="취소 (Esc · 우클릭)" onClick={onClose}>
           <CloseIcon size={14} />
         </button>
       </div>
