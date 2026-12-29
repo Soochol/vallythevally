@@ -18,7 +18,8 @@ import { useActionKeys } from "../../stores/ui";
 import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon, Icon } from "../../ui/icons";
 import { useSlidingPlate } from "../overlay/slidingPlate";
 import { exitCellJumpMode, jumpCellToDate, stepCellJumpDate } from "../jump/jumpDateAction";
-import { Popover } from "../../ui/Popover";
+import { TipText, TipTitle } from "../overlay/TipContent";
+import { TipDrop } from "../overlay/TipDrop";
 import { getWorkspaceSurface } from "../surface/workspaceSurface";
 import { JumpCalendar } from "./JumpCalendar";
 
@@ -266,27 +267,10 @@ function JumpPill({ cellId, variant, state, leaving }: { cellId: WindowId; varia
         </button>
       </div>
       {tooltipOpen && !calOpen && (
-        <Popover
-          anchor={pillRef}
-          placement="bottom"
-          role="tooltip"
-          id={tooltipId}
-          focus={false}
-          dismiss={false}
-          restoreFocus={false}
-          onClose={() => setTooltipOpen(false)}
-          className="ui-tooltip chart-jump-tooltip"
-        >
-          <div className="chart-jump-tooltip-head">
-            <span>{tooltipHead}</span>
-          </div>
-          <ul className="chart-jump-tooltip-list">
-            {lines.map((line) => (
-              <li key={line.text} data-tone={line.tone}>{line.text}</li>
-            ))}
-          </ul>
-          <div className="chart-jump-tooltip-foot">날짜 클릭: 달력 선택 · 실시간 클릭: 오늘로 복귀</div>
-        </Popover>
+        <TipDrop anchor={() => pillRef.current?.getBoundingClientRect()} role="tooltip" id={tooltipId} contentKey={tooltipHead}>
+          <TipTitle>{tooltipHead}</TipTitle>
+          {lines.map((line) => <TipText key={line.text} tone={line.tone === "warning" ? "warning" : undefined}>{line.text}</TipText>)}
+        </TipDrop>
       )}
       {calOpen && !leaving && <CellJumpCalendar cellId={cellId} anchor={dateBtnRef} selectedDate={state.date} />}
     </>

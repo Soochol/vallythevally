@@ -246,30 +246,6 @@ const editorTheme = EditorView.theme({
     backgroundColor: "var(--accent-soft)",
     outline: "1px solid var(--accent)",
   },
-  ".cm-tooltip": {
-    border: "1px solid var(--line-strong)",
-    borderRadius: "var(--r-m)",
-    backgroundColor: "var(--raised)",
-    color: "var(--text)",
-    boxShadow: "var(--shadow)",
-  },
-  ".cm-tooltip-autocomplete > ul": {
-    fontFamily: "var(--font-mono)",
-    fontSize: "var(--fs-xs)",
-    maxHeight: "220px",
-  },
-  ".cm-tooltip-autocomplete > ul > li": {
-    display: "flex",
-    alignItems: "baseline",
-    justifyContent: "space-between",
-    gap: "var(--s2)",
-    padding: "var(--s1) var(--s2)",
-    color: "var(--text-2)",
-  },
-  ".cm-tooltip-autocomplete > ul > li[aria-selected]": {
-    backgroundColor: "var(--accent-soft)",
-    color: "var(--text)",
-  },
   ".cm-completionLabel": {
     color: "var(--text)",
     fontWeight: "600",
@@ -279,10 +255,6 @@ const editorTheme = EditorView.theme({
     color: "var(--text-3)",
     fontStyle: "normal",
     fontSize: "var(--fs-xs)",
-  },
-  ".cm-tooltip.cm-completionInfo": {
-    padding: "var(--s2) var(--s2)",
-    maxWidth: "320px",
   },
   ".cm-diagnostic-error": {
     borderLeft: "2px solid var(--danger)",

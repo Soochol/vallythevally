@@ -77,6 +77,19 @@ describe("JournalPatternSection", () => {
     expect(screen.getByTestId("journal-pattern-row-board-0").textContent).toContain("1");
   });
 
+  it("분포의 점에 올리면 그 매매의 진입일·값·손익이 뜬다", () => {
+    render(<JournalPatternSection periodTrades={TRADES} pattern={data("ready")} filteredListCount={2} onScrollTop={vi.fn()} />);
+    fireEvent.click(screen.getByTestId("journal-pattern-tab-size"));
+    const dot = screen.getByTestId("journal-pattern-strip-size").querySelector("circle")!;
+    fireEvent.pointerMove(dot);
+    const tip = document.querySelector(".tip-drop")!;
+    expect(tip.textContent).toContain("삼성전자");
+    expect(tip.textContent).toContain("진입일 2026-11-27");
+    expect(tip.querySelector('[data-tone="up"]')).not.toBeNull();
+    fireEvent.pointerLeave(dot);
+    expect(document.querySelector(".tip-drop")).toBeNull();
+  });
+
   it("두 조건 겹쳐 보기의 칸을 누르면 두 구간을 함께 걸고, 고른 조건이 겹치면 서로 바꾼다", () => {
     render(<JournalPatternSection periodTrades={TRADES} pattern={data("ready")} filteredListCount={2} onScrollTop={vi.fn()} />);
     pickCondition("세로 조건", "시장 구분");

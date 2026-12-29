@@ -1,10 +1,10 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import type { RefObject } from "react";
 import { formatPrice } from "../../lib/format";
 import { signedRate, toneOf } from "../market-page/marketFormat";
+import { TipRow, TipTitle } from "../overlay/TipContent";
+import { TipDrop } from "../overlay/TipDrop";
+import { circleRect } from "../overlay/tipPlace";
 import { formatAmountWon, type HomeStock } from "./homeStocks";
-
-const ANCHOR_GAP_PX = 12;
-const EDGE_GAP_PX = 12;
 
 export interface HomeStockAnchor {
   readonly stock: HomeStock;
@@ -13,34 +13,18 @@ export interface HomeStockAnchor {
   readonly r: number;
 }
 
-export function HomeStockTip({ anchor, width, height }: { readonly anchor: HomeStockAnchor; readonly width: number; readonly height: number }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [place, setPlace] = useState<{ readonly left: number; readonly top: number } | null>(null);
+export function HomeStockTip({ anchor, frame }: { readonly anchor: HomeStockAnchor; readonly frame: RefObject<Element | null> }) {
   const { stock, x, y, r } = anchor;
-
-  useLayoutEffect(() => {
-    const box = ref.current!.getBoundingClientRect();
-    const right = x + r + ANCHOR_GAP_PX;
-    const left = right + box.width > width - EDGE_GAP_PX ? x - r - ANCHOR_GAP_PX - box.width : right;
-    setPlace({ left, top: Math.max(EDGE_GAP_PX, Math.min(height - box.height - EDGE_GAP_PX, y - box.height / 2)) });
-  }, [stock.code, x, y, r, width, height]);
-
+  const anchorRect = () => {
+    const box = frame.current?.getBoundingClientRect();
+    return box && circleRect(box.left + x, box.top + y, r);
+  };
   return (
-    <div
-      ref={ref}
-      className="home-tip"
-      data-placed={place !== null}
-      style={place === null ? undefined : { transform: `translate(${place.left}px, ${place.top}px)` }}
-    >
-      <b>{stock.name}</b>
-      <span className="num">
-        {stock.price !== null && `${formatPrice(stock.price, false)}원 `}
-        <strong data-tone={toneOf(stock.rate)}>{signedRate(stock.rate)}</strong>
-      </span>
-      <small className="num">
-        거래대금 {stock.approximate ? "약 " : ""}
-        {formatAmountWon(stock.amountWon)}
-      </small>
-    </div>
+    <TipDrop anchor={anchorRect} placement="right-center" contentKey={stock.code}>
+      <TipTitle>{stock.name}</TipTitle>
+      {stock.price !== null && <TipRow name="현재가">{formatPrice(stock.price, false)}원</TipRow>}
+      <TipRow name="등락률" tone={toneOf(stock.rate)}>{signedRate(stock.rate)}</TipRow>
+      <TipRow name="거래대금">{stock.approximate ? "약 " : ""}{formatAmountWon(stock.amountWon)}</TipRow>
+    </TipDrop>
   );
 }

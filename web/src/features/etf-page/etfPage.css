@@ -55,8 +55,6 @@
 .etf-ma-cell { display: flex; gap: var(--s2); }
 .etf-ma-slot { display: inline-block; width: 14px; height: 14px; text-align: center; font-size: var(--fs-xs); line-height: 14px; }
 .etf-show-all { align-self: center; margin-top: var(--s2); }
-.etf-radar-tt-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s2); margin-bottom: var(--s1); }
-.etf-radar-tt-head strong { font-size: var(--fs-m); font-weight: 500; color: var(--text); }
 
 .etf-overlap-top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: var(--s5) var(--s6); align-items: start; }
 .etf-matrix { width: 100%; border-collapse: separate; border-spacing: 4px; font-size: var(--fs-s); table-layout: fixed; }
@@ -133,14 +131,6 @@
 .etf-shares-crosshair { pointer-events: none; }
 .etf-shares-hover-cum { fill: var(--series-1); stroke: var(--bg); stroke-width: 2; }
 .etf-shares-hit { fill: transparent; cursor: crosshair; }
-.etf-shares-tooltip { position: absolute; top: 10px; z-index: var(--z-pop); width: 240px; padding: var(--s2) var(--s3); border-radius: var(--r-l); background: var(--overlay); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 45%, var(--line-strong)), var(--shadow-s); font-size: var(--fs-xs); pointer-events: none; }
-.etf-shares-tooltip[data-side="left"] { left: 12px; }
-.etf-shares-tooltip[data-side="right"] { right: 12px; }
-.etf-shares-tt-grid { display: grid; grid-template-columns: auto 1fr; gap: var(--s1) var(--s2); margin: 0; font-variant-numeric: tabular-nums; }
-.etf-shares-tt-grid dt { color: var(--text-3); }
-.etf-shares-tt-grid dd { margin: 0; text-align: right; color: var(--text); font-weight: 500; }
-.etf-shares-tt-grid dd[data-direction="up"] { color: var(--up); }
-.etf-shares-tt-grid dd[data-direction="down"] { color: var(--down); }
 
 .etf-shares-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2); padding: var(--s2) var(--s3); border: 0; border-radius: var(--r-m); background: var(--raised); font-size: var(--fs-s); }
 .etf-shares-banner[data-tone="info"] { background: color-mix(in srgb, var(--series-1) 10%, var(--page-bg)); }

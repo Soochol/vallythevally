@@ -16,6 +16,9 @@ import {
 } from "./etfModel";
 import type { SharesDaysOption, SharesOverlayKey, SharesUrlState } from "./etfUrlState";
 import { type SortAccessors, sortRows } from "./tableSort";
+import { TipRow, TipTitle } from "../overlay/TipContent";
+import { TipDrop } from "../overlay/TipDrop";
+import { pointRect } from "../overlay/tipPlace";
 
 const LEDGER_VISIBLE_ROWS = 10;
 
@@ -168,6 +171,10 @@ function SharesComboChart({
   const hovered = hoveredIdx !== null ? points[hoveredIdx] ?? null : null;
   const hoverX = hoveredIdx !== null ? xAt(hoveredIdx) : 0;
   const placeLeft = hoverX > CHART_W * 0.6;
+  const hoverAnchor = () => {
+    const box = svgRef.current?.getBoundingClientRect();
+    return box && pointRect(box.left + (hoverX / CHART_W) * box.width, box.top);
+  };
 
   return (
     <>
@@ -373,51 +380,25 @@ function SharesComboChart({
         </svg>
 
         {hovered !== null && (
-          <div
-            className="etf-shares-tooltip"
-            data-testid="etf-shares-tooltip"
-            data-side={placeLeft ? "left" : "right"}
-          >
-            <div className="etf-radar-tt-head">
-              <strong>{hovered.date}</strong>
+          <TipDrop anchor={hoverAnchor} placement={placeLeft ? "left" : "right"} follows contentKey="shares" testId="etf-shares-tooltip">
+            <TipTitle>
+              {hovered.date}{" "}
               {hovered.splitAdjusted ? (
                 <Badge tone="warning">분할보정</Badge>
               ) : (
-                <Badge
-                  tone={
-                    hovered.netFlowWon > 0 ? "up" : hovered.netFlowWon < 0 ? "down" : "neutral"
-                  }
-                >
+                <Badge tone={hovered.netFlowWon > 0 ? "up" : hovered.netFlowWon < 0 ? "down" : "neutral"}>
                   {hovered.netFlowWon > 0 ? "설정 유입" : hovered.netFlowWon < 0 ? "환매 유출" : "변동 없음"}
                 </Badge>
               )}
-            </div>
-            <dl className="etf-shares-tt-grid">
-              <dt>상장좌수</dt>
-              <dd>{hovered.listedShares.toLocaleString("ko-KR")}좌</dd>
-              <dt>좌수 증감</dt>
-              <dd data-direction={flowDirectionOf(hovered.shareDelta)}>
-                {hovered.splitAdjusted ? "분할 (0 처리)" : formatSharesCount(hovered.shareDelta, true)}
-              </dd>
-              <dt>추정 순유입</dt>
-              <dd data-direction={flowDirectionOf(hovered.netFlowWon)}>
-                {hovered.splitAdjusted ? "0억" : formatFlowWon(hovered.netFlowWon, true)}
-              </dd>
-              <dt>구간 누적</dt>
-              <dd data-direction={flowDirectionOf(hovered.cumNetFlowWon)}>
-                {formatFlowWon(hovered.cumNetFlowWon, true)}
-              </dd>
-              <dt>순자산총액</dt>
-              <dd>{formatAumWon(hovered.aumWon)}</dd>
-              <dt>NAV / 종가</dt>
-              <dd>
-                {Math.round(hovered.nav).toLocaleString("ko-KR")} /{" "}
-                {hovered.closePrice.toLocaleString("ko-KR")}원
-              </dd>
-              <dt>괴리율</dt>
-              <dd>{formatPremiumBps(hovered.premiumBps)}</dd>
-            </dl>
-          </div>
+            </TipTitle>
+            <TipRow name="상장좌수">{hovered.listedShares.toLocaleString("ko-KR")}좌</TipRow>
+            <TipRow name="좌수 증감" tone={flowDirectionOf(hovered.shareDelta)}>{hovered.splitAdjusted ? "분할 (0 처리)" : formatSharesCount(hovered.shareDelta, true)}</TipRow>
+            <TipRow name="추정 순유입" tone={flowDirectionOf(hovered.netFlowWon)}>{hovered.splitAdjusted ? "0억" : formatFlowWon(hovered.netFlowWon, true)}</TipRow>
+            <TipRow name="구간 누적" tone={flowDirectionOf(hovered.cumNetFlowWon)}>{formatFlowWon(hovered.cumNetFlowWon, true)}</TipRow>
+            <TipRow name="순자산총액">{formatAumWon(hovered.aumWon)}</TipRow>
+            <TipRow name="NAV / 종가">{Math.round(hovered.nav).toLocaleString("ko-KR")} / {hovered.closePrice.toLocaleString("ko-KR")}원</TipRow>
+            <TipRow name="괴리율">{formatPremiumBps(hovered.premiumBps)}</TipRow>
+          </TipDrop>
         )}
       </div>
     </>

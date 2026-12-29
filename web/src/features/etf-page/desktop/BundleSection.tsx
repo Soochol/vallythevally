@@ -13,7 +13,8 @@ import { FundPicker } from "./FundPicker";
 import type { FundFigures } from "./fundSearch";
 import { PageBlock } from "./PageBlock";
 import { useDayRates } from "./useDayRates";
-import { usePointerTip } from "./usePointerTip";
+import { TipRow, TipTitle } from "../../overlay/TipContent";
+import { usePointerTip } from "../../overlay/usePointerTip";
 
 const FIRST_MANWON = 100;
 const SHOWN_STOCKS = 12;
@@ -89,7 +90,7 @@ export function BundleSection({ funds, figures }: { funds: readonly EtfFundSumma
                   key={stock.code}
                   className="eb-row"
                   data-shape="held"
-                  onPointerMove={(event) => showTip(event, `${stock.code}/${total}`, () => <><b>{stock.name}</b>{known.map(({ code }, index) => stock.byFund[index]! > 0 && <span key={code}>{byCode.get(code)!.name} {manwonText(stock.byFund[index]!)}</span>)}</>)}
+                  onPointerMove={(event) => showTip(event, `${stock.code}/${total}`, () => <><TipTitle>{stock.name}</TipTitle>{known.map(({ code }, index) => stock.byFund[index]! > 0 && <TipRow key={code} name={byCode.get(code)!.name}>{manwonText(stock.byFund[index]!)}</TipRow>)}</>)}
                   onPointerLeave={hideTip}
                 >
                   <SymbolMark code={stock.code} name={stock.name} size="result" />

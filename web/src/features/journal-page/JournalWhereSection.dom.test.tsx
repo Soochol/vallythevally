@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { resetDomAfterEach } from "../../test/domSetup";
+import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { buildRoundTrips, generateDemoTrades } from "./journalEngine";
 import { useJournalStore } from "./journalStore";
 import { EMPTY_FILTERS, type JournalTrade } from "./journalTypes";
@@ -21,6 +21,7 @@ const TWO_TRADES: readonly JournalTrade[] = buildRoundTrips([
 ]);
 
 beforeEach(() => {
+  installDomShims();
   useJournalStore.setState({
     filters: EMPTY_FILTERS,
     afterCost: true,

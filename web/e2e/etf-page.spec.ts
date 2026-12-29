@@ -200,10 +200,10 @@ test.describe("1440×900", () => {
     await wallStock(page, "SK하이닉스").locator('[data-fund="444200"]').hover();
     await expect(wall(page).locator('[data-fund="444200"][data-lit="true"]')).toHaveCount(4);
     await expect(wall(page).locator('[data-fund="426030"][data-lit="false"]')).toHaveCount(2);
-    await expect(page.locator(".eb-tip")).toContainText("SK하이닉스를 더 담음");
-    await expect(page.locator(".eb-tip")).toContainText("비중 14%에서 18%로");
+    await expect(page.locator(".tip-drop")).toContainText("SK하이닉스를 더 담음");
+    await expect(page.locator(".tip-drop")).toContainText("비중 14%에서 18%로");
     await page.mouse.move(2, 2);
-    await expect(page.locator(".eb-tip")).toHaveCount(0);
+    await expect(page.locator(".tip-drop")).toHaveCount(0);
     await expect(wall(page).locator("[data-lit]")).toHaveCount(0);
   });
 

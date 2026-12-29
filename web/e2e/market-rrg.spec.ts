@@ -86,19 +86,19 @@ test("점에 손을 올리면 그 테마만 남기고 흐려지며 이름과 오
   await openRotation(page);
   const biotech = hit(page, "304");
   await biotech.hover();
-  await expect(rotationMap(page).locator(".rt-tip")).toContainText("바이오 신약");
-  await expect(rotationMap(page).locator(".rt-tip")).toContainText("+1.42%");
+  await expect(page.getByTestId("rotation-tip")).toContainText("바이오 신약");
+  await expect(page.getByTestId("rotation-tip")).toContainText("+1.42%");
   await expect(rotationMap(page).locator('.rt-mark[data-code][data-dimmed="true"]')).toHaveCount(3);
 
   await biotech.click();
   await page.mouse.move(0, 0);
   await expect(biotech).toHaveAttribute("aria-pressed", "true");
-  await expect(rotationMap(page).locator(".rt-tip")).toContainText("바이오 신약");
+  await expect(page.getByTestId("rotation-tip")).toContainText("바이오 신약");
 
   await biotech.click();
   await page.mouse.move(0, 0);
   await expect(biotech).toHaveAttribute("aria-pressed", "false");
-  await expect(rotationMap(page).locator(".rt-tip")).toHaveCount(0);
+  await expect(page.getByTestId("rotation-tip")).toHaveCount(0);
   await expect(rotationMap(page).locator('.rt-mark[data-code][data-dimmed="true"]')).toHaveCount(0);
 });
 
@@ -106,7 +106,7 @@ test("점은 키보드로 고르고 풀 수 있으며 고른 뒤에도 초점이
   await openRotation(page);
   const biotech = rotationMap(page).getByRole("button", { name: "바이오 신약 강해지는 중 +1.42%" });
   await biotech.focus();
-  await expect(rotationMap(page).locator(".rt-tip")).toContainText("바이오 신약");
+  await expect(page.getByTestId("rotation-tip")).toContainText("바이오 신약");
   await page.keyboard.press("Enter");
   await expect(biotech).toHaveAttribute("aria-pressed", "true");
   await expect(biotech).toBeFocused();

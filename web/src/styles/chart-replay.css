@@ -27,5 +27,4 @@
 .chart-replay-fill-mark { flex:none; width:var(--s2); height:var(--s2); border:1px solid var(--surface); border-radius:var(--r-round); background:var(--up); }
 .chart-replay-fill-dot[data-sides="sell"] .chart-replay-fill-mark { background:var(--down); }
 .chart-replay-fill-dot[data-sides="both"] .chart-replay-fill-mark { background:linear-gradient(90deg, var(--up) 50%, var(--down) 50%); }
-.chart-replay-tip { position:absolute; bottom:calc(100% + var(--s0)); padding:0 var(--s1); border-radius:var(--r-s); background:var(--overlay); box-shadow:var(--shadow-s); color:var(--text); font-size:var(--fs-xs); white-space:nowrap; pointer-events:none; z-index:var(--z-pop); }
 @media (prefers-reduced-motion: reduce) { .chart-replay-btn { transition:none; } }
