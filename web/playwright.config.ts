@@ -22,6 +22,7 @@ const BROKER_SPECS = [
   "**/expected-history-restore.spec.ts",
   "**/font-scale-popover.spec.ts",
   "**/inline-symbol-input.spec.ts",
+  "**/journal-held.spec.ts",
   "**/journal-page.spec.ts",
   "**/journal-progressive.spec.ts",
   "**/journal-public.spec.ts",

@@ -13,9 +13,9 @@ export interface ReplayWindow {
 export function replayWindow(trade: JournalTrade, bars: readonly JournalBar[], tf: JournalTf): ReplayWindow | null {
   const first = trade.buys[0];
   const last = trade.sells[trade.sells.length - 1];
-  if (first === undefined || last === undefined || tf === "D") return null;
+  if (first === undefined || tf === "D") return null;
   const entry = findBarIndexForFill(bars, first, tf);
-  const exit = findBarIndexForFill(bars, last, tf);
+  const exit = trade.held !== undefined ? bars.length - 1 : last === undefined ? -1 : findBarIndexForFill(bars, last, tf);
   if (entry < 0 || exit < entry) return null;
   return { entry, exit, end: Math.min(bars.length - 1, exit + REPLAY_TAIL_BARS) };
 }
@@ -34,7 +34,8 @@ export function tradeAsOf(trade: JournalTrade, bars: readonly JournalBar[], tf: 
   const sold = sells.reduce((sum, fill) => sum + fill.qty, 0);
   const sellAmt = sells.reduce((sum, fill) => sum + fill.price * fill.qty, 0);
   const gross = Math.round(sellAmt + (qty - sold) * bar.c - buyAmt);
-  return { ...trade, buys, sells, qty, buyAmt, avgBuy: buyAmt / qty, gross, net: gross };
+  const { held, ...rest } = trade;
+  return { ...rest, ...(held !== undefined && cut === bars.length - 1 ? { held } : {}), buys, sells, qty, buyAmt, avgBuy: buyAmt / qty, gross, net: gross };
 }
 
 export const AFTER_BUY_MINUTES = 5;
@@ -80,7 +81,7 @@ export function replayStatus(trade: JournalTrade, bars: readonly JournalBar[], t
   if (cut > window.exit) return { lead: "판 값보다", percent: (bar.c / trade.avgSell - 1) * 100, won: null };
   const held = tradeAsOf(trade, bars, tf, cut);
   if (cut === window.exit || held === null) {
-    return { lead: "여기서 팔았습니다", percent: trade.exitRet, won: trade.gross };
+    return { lead: trade.held === undefined ? "여기서 팔았습니다" : "지금", percent: trade.exitRet, won: trade.gross };
   }
   return { lead: "이때 팔았다면", percent: (held.gross / held.buyAmt) * 100, won: held.gross };
 }

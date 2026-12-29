@@ -33,6 +33,7 @@ export function computeTradeFocusRange(
   const marks = trades
     .flatMap((trade) => [trade.buys[0], trade.sells[trade.sells.length - 1]])
     .map((fill) => (fill === undefined ? -1 : findBarIndexForFill(bars, fill, tf)))
+    .concat(trades.some((trade) => trade.held !== undefined) ? [n - 1] : [])
     .filter((index) => index >= 0);
   const lo = marks.length === 0 ? 0 : Math.min(...marks);
   const hi = marks.length === 0 ? n - 1 : Math.max(...marks);

@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { isHeldId } from "./heldTrades";
 import { defaultPeriodGrain, nextDrillGrain, stepPeriodAnchor, todayKstIso } from "./journalEngine";
 import { followNotesOfOtherTabs, loadJournalNotes, saveJournalNotes } from "./journalNotes";
 import {
@@ -46,6 +47,7 @@ export function saveJournalTf(tf: JournalTf | null): void {
 interface JournalStoreState {
   period: JournalPeriod;
   anchorTouched: boolean;
+  periodPicked: boolean;
   afterCost: boolean;
   filters: JournalFilters;
   view: "flow" | "cal" | "table";
@@ -67,6 +69,8 @@ interface JournalStoreState {
   notes: Record<string, JournalNote>;
 
   setPeriodType: (type: JournalPeriodType) => void;
+  openDefaultPeriod: (type: JournalPeriodType) => void;
+  keepPeriod: () => void;
   setPeriod: (period: JournalPeriod) => void;
   syncInitialAnchor: (day: string) => void;
   stepPeriod: (dir: -1 | 1, today: string) => void;
@@ -97,9 +101,13 @@ interface JournalStoreState {
   toggleTradeTag: (tradeId: string, tag: string, fallbackMemo: string, fallbackTags: readonly string[]) => void;
 }
 
+const withoutHeld = (selection: JournalStoreState["selection"]): JournalStoreState["selection"] =>
+  selection?.kind === "trade" && isHeldId(selection.id) ? null : selection;
+
 export const useJournalStore = create<JournalStoreState>((set) => ({
-  period: { type: "month", anchor: todayKstIso() },
+  period: { type: "day", anchor: todayKstIso() },
   anchorTouched: false,
+  periodPicked: false,
   afterCost: true,
   filters: EMPTY_FILTERS,
   view: "flow",
@@ -122,17 +130,30 @@ export const useJournalStore = create<JournalStoreState>((set) => ({
 
   setPeriodType: (type) =>
     set((s) => ({
+      selection: withoutHeld(s.selection),
       period: { type, anchor: s.period.anchor },
+      periodPicked: true,
       filters: { ...s.filters, day: null },
       periodGrain: defaultPeriodGrain(type),
       periodDrillStack: [],
     })),
 
+  openDefaultPeriod: (type) =>
+    set((s) =>
+      s.periodPicked || s.period.type === type || Object.values(s.filters).some((value) => value !== null)
+        ? s
+        : { selection: null, period: { type, anchor: s.period.anchor }, periodGrain: defaultPeriodGrain(type), periodDrillStack: [] },
+    ),
+
+  keepPeriod: () => set({ periodPicked: true }),
+
   setPeriod: (period) =>
     set((s) => ({
+      selection: withoutHeld(s.selection),
       filters: { ...s.filters, day: null },
       period,
       anchorTouched: true,
+      periodPicked: true,
       periodGrain: defaultPeriodGrain(period.type),
       periodDrillStack: [],
     })),
@@ -146,17 +167,21 @@ export const useJournalStore = create<JournalStoreState>((set) => ({
 
   stepPeriod: (dir, today) =>
     set((s) => ({
+      selection: withoutHeld(s.selection),
       period: { type: s.period.type, anchor: stepPeriodAnchor(s.period, dir, today) },
       filters: { ...s.filters, day: null },
       anchorTouched: true,
+      periodPicked: true,
       periodDrillStack: [],
     })),
 
   jumpToday: (today) =>
     set((s) => ({
+      selection: withoutHeld(s.selection),
       period: { type: s.period.type, anchor: today },
       filters: { ...s.filters, day: null },
       anchorTouched: true,
+      periodPicked: true,
       periodDrillStack: [],
     })),
 
@@ -190,6 +215,7 @@ export const useJournalStore = create<JournalStoreState>((set) => ({
         periodDrillStack: [...s.periodDrillStack, { period: s.period, grain: s.periodGrain }],
         period: { type: s.periodGrain, anchor: anchorDay },
         anchorTouched: true,
+        periodPicked: true,
         periodGrain: nextGrain,
         periodSortKey: "time",
         periodSortDir: -1,

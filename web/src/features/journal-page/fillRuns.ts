@@ -1,7 +1,7 @@
 import { addDays, isWeekday } from "../../journal/historyPlan";
 import type { StoredDayExecutions } from "./journalTypes";
 
-function joined(earlier: string, later: string, received: ReadonlySet<string>): boolean {
+export function joined(earlier: string, later: string, received: ReadonlySet<string>): boolean {
   for (let day = addDays(earlier, 1); day < later; day = addDays(day, 1)) {
     if (isWeekday(day) && !received.has(day)) return false;
   }

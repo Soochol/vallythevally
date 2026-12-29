@@ -9,6 +9,7 @@ interface Props {
   readonly afterCost: boolean;
   readonly summary: JournalSummary;
   readonly counting: boolean;
+  readonly heldCount: number;
   readonly buckets: readonly PnlBucket[];
   readonly activeBucket: string | null;
   readonly onPick: (bucket: PnlBucket) => void;
@@ -59,7 +60,7 @@ function DayBars({ buckets, activeBucket, onPick }: Pick<Props, "buckets" | "act
   );
 }
 
-export function JournalSummaryBand({ periodLabel, allPeriod, afterCost, summary, counting, buckets, activeBucket, onPick }: Props) {
+export function JournalSummaryBand({ periodLabel, allPeriod, afterCost, summary, counting, heldCount, buckets, activeBucket, onPick }: Props) {
   return (
     <section className="jrn-band" aria-label="기간 손익 요약" data-testid="journal-summary-band">
       <div className="jrn-band-cell">
@@ -81,6 +82,12 @@ export function JournalSummaryBand({ periodLabel, allPeriod, afterCost, summary,
             <dd>{counting ? "—" : `${summary.count}건`}</dd>
             {!counting && <dd className="jrn-mute">{`스윙 ${summary.swingCount}`}</dd>}
           </div>
+          {heldCount > 0 && (
+            <div data-testid="journal-summary-held">
+              <dt>보유 중</dt>
+              <dd>{`${heldCount}건`}</dd>
+            </div>
+          )}
           <div>
             <dt>승률</dt>
             <dd>{!counting && summary.count > 0 ? `${summary.winRate.toFixed(0)}%` : "—"}</dd>

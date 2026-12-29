@@ -3,6 +3,7 @@ import type { Venue } from "../../api/generated/Venue";
 import { parseTimeToSeconds } from "../../journal/timeOfDay";
 import { matchesPattern, parsePatternFilter, patternFilterLabel, type PatternIndex } from "./journalPatternConditions";
 import {
+  type BuyOrderRef,
   HOLD_LABELS,
   PAIRS,
   RET_EDGES,
@@ -32,7 +33,7 @@ import { salePnl, summaryWithSales, type OpenSale } from "./realizedTrades";
 
 export const MINUS = "−";
 export const DOW_KO = ["일", "월", "화", "수", "목", "금", "토"] as const;
-const FEE_RATE = 0.00015;
+export const FEE_RATE = 0.00015;
 const SELL_TAX_RATES: readonly (readonly [from: string, rate: number])[] = [
   ["2026-01-01", 0.002],
   ["2025-01-01", 0.0015],
@@ -168,6 +169,7 @@ export function tfStepMinutes(tf: JournalTf): number {
 }
 
 export function autoTfOf(trade: JournalTrade): JournalTf {
+  if (trade.held !== undefined) return trade.holdDays === 0 ? "3" : "D";
   if (trade.swing) return "D";
   if (trade.holdMin <= 15) return "1";
   if (trade.holdMin <= 40) return "3";
@@ -200,7 +202,7 @@ export function buildDaySymbolGroups(
 ): readonly JournalSymbolGroup[] {
   const byKey = new Map<string, JournalTrade[]>();
   for (const trade of trades) {
-    const key = `${trade.exitDay}|${trade.code}`;
+    const key = `${trade.exitDay}|${trade.code}${trade.held === undefined ? "" : "|held"}`;
     const list = byKey.get(key);
     if (list !== undefined) list.push(trade);
     else byKey.set(key, [trade]);
@@ -321,7 +323,28 @@ function brokerCost(fills: readonly JournalFill[]): FillCost | null {
   return { fee: Math.round(fee), tax: Math.round(tax) };
 }
 
-export function buildRoundTrips(history: readonly StoredDayExecutions[]): readonly JournalTrade[] {
+export interface OpenLot {
+  readonly fill: JournalFill;
+  readonly mfePct: number | null;
+  readonly maePct: number | null;
+}
+
+export interface OpenPosition {
+  readonly code: string;
+  readonly name: string;
+  readonly venue: Venue;
+  readonly lots: readonly OpenLot[];
+  readonly orders: readonly BuyOrderRef[];
+}
+
+export interface MatchedFills {
+  readonly trades: readonly JournalTrade[];
+  readonly open: readonly OpenPosition[];
+}
+
+export const buildRoundTrips = (history: readonly StoredDayExecutions[]): readonly JournalTrade[] => matchFills(history).trades;
+
+export function matchFills(history: readonly StoredDayExecutions[]): MatchedFills {
   interface RawFill {
     day: string;
     minutes: number;
@@ -372,14 +395,16 @@ export function buildRoundTrips(history: readonly StoredDayExecutions[]): readon
       (a.side === b.side ? 0 : a.side === "buy" ? -1 : 1),
   );
 
-  interface OpenLot {
+  interface QueuedLot {
     fill: JournalFill;
+    name: string;
+    venue: Venue;
     rem: number;
     mfePct: number | null;
     maePct: number | null;
   }
 
-  const queues = new Map<string, OpenLot[]>();
+  const queues = new Map<string, QueuedLot[]>();
   interface PendingRoundTrip {
     code: string;
     name: string;
@@ -493,7 +518,7 @@ export function buildRoundTrips(history: readonly StoredDayExecutions[]): readon
         fillAt: f.fillAt,
         ...(f.cost === undefined ? {} : { cost: f.cost }),
       };
-      q.push({ fill, rem: f.qty, mfePct: f.mfePct, maePct: f.maePct });
+      q.push({ fill, name: f.name, venue: f.venue, rem: f.qty, mfePct: f.mfePct, maePct: f.maePct });
       continue;
     }
 
@@ -549,7 +574,15 @@ export function buildRoundTrips(history: readonly StoredDayExecutions[]): readon
     if (rt.sells.length > 0) trades.push(finalize(rt));
   }
 
-  return trades.sort((a, b) => a.exitOrd - b.exitOrd);
+  const open = [...queues].flatMap(([code, lots]): OpenPosition[] => {
+    const latest = lots[lots.length - 1];
+    if (latest === undefined) return [];
+    const kept = lots.map(({ fill, rem, mfePct, maePct }) => ({ fill: { ...fill, qty: rem, ...shareOf(fill.cost, rem, fill.qty) }, mfePct, maePct }));
+    const orders = [...(active.get(code)?.buys ?? []), ...kept.map(({ fill }) => fill)].map(({ day, orderNo }) => ({ day, orderNo }));
+    return [{ code, name: latest.name, venue: latest.venue, lots: kept, orders }];
+  });
+
+  return { trades: trades.sort((a, b) => a.exitOrd - b.exitOrd), open };
 }
 
 export function computePeriodRange(

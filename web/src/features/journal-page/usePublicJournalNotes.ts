@@ -36,7 +36,7 @@ function entryKey(day: string, orderNo: string): string {
 }
 
 export function tradeEntryRef(trade: JournalTrade): { readonly day: string; readonly orderNo: string } {
-  const firstBuy = trade.buys[0];
+  const firstBuy = trade.held?.orders[0] ?? trade.buys[0];
   return {
     day: firstBuy?.day ?? trade.entryDay,
     orderNo: firstBuy?.orderNo ?? trade.id,
@@ -48,7 +48,7 @@ function hasNoteContent(entry: JournalEntry): boolean {
 }
 
 function findTradeEntry(trade: JournalTrade, remoteByOrder: ReadonlyMap<string, JournalEntry>): JournalEntry | undefined {
-  const entries = trade.buys.flatMap((buy) => remoteByOrder.get(entryKey(buy.day, buy.orderNo)) ?? []);
+  const entries = [...(trade.held?.orders ?? []), ...trade.buys].flatMap((buy) => remoteByOrder.get(entryKey(buy.day, buy.orderNo)) ?? []);
   return entries.find(hasNoteContent) ?? entries[0];
 }
 
@@ -56,7 +56,7 @@ function noteMonths(range: readonly [string, string], trades: readonly JournalTr
   const [from, to] = range;
   const buyMonths = trades
     .filter((trade) => trade.exitDay >= from && trade.exitDay <= to)
-    .flatMap((trade) => trade.buys.map((buy) => buy.day.slice(0, 7)));
+    .flatMap((trade) => [...(trade.held?.orders ?? []), ...trade.buys].map((buy) => buy.day.slice(0, 7)));
   return [...new Set([...monthsInRange(from, to), ...buyMonths])].sort();
 }
 

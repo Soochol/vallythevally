@@ -14,9 +14,6 @@ const memo = (page: Page) => page.getByTestId("journal-memo-input");
 const tag = (page: Page) => page.locator(".jrn-m-tag").first();
 
 async function showPastDay(page: Page): Promise<void> {
-  const periods = page.getByRole("group", { name: "기간 단위" });
-  await periods.getByRole("button", { name: "일", exact: true }).click();
-  await page.getByRole("button", { name: "이전 기간" }).click();
   await expect(page.getByTestId("journal-detail-name")).toHaveText("삼성전자");
 }
 
