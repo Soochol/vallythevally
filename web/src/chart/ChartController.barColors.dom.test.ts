@@ -53,6 +53,7 @@ vi.mock("../stores/customIndicators", async (importOriginal) => ({
 
 import { ChartController, type ControllerDeps } from "./ChartController";
 import { createChartControllerHarness, dayBar, flush, kst, pageOf, setupChartControllerDomTest } from "./chartControllerTestHarness";
+import "./indicators/customExtras";
 import type { PortListener } from "./indicators/client";
 import type { Point } from "./indicators/protocol";
 import { type MainSeries, setMainData, updateMainBar } from "./series";
