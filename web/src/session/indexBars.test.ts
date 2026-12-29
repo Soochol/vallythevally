@@ -445,6 +445,38 @@ describe("지수 봉 거래량", () => {
   });
 });
 
+describe("지수 진행 봉의 거래대금 채우기", () => {
+  const day = (on: string, v: number, a?: number): Bar => ({ ...bar(sec("00:00:00", on), [2_500, 2_500, 2_500, 2_500], v), ...(a === undefined ? {} : { a }) });
+  const thu = day("2026-11-05", 390_000, 8_000_000_000_000);
+  const fri = day("2026-11-06", 400_000, 9_000_000_000_000);
+  const today = day("2026-11-09", 1_000, 20_000_000_000);
+  const lastBar = (events: SubEvent[]) => events.findLast((event) => event.type === "bar")!.bar;
+
+  test.each([
+    ["개장 전 조회의 current가 없으면", page([thu, fri], null)],
+    ["개장 전 조회의 current가 전 거래일 봉이면", page([thu], fri)],
+  ])("%s 오늘 거래대금이 올 때까지 원래 주기로 묻고 받으면 멈춘다", async (_label, before) => {
+    const h = harness("D", kst("08:59:00"), (now) => (now < kst("09:00:00") ? before : now < kst("09:02:00") ? page([thu, fri], null) : page([thu, fri], today)));
+    await settle();
+    await h.tickEverySecond(kst("10:00:00"), () => 2_510);
+    const last = lastBar(h.events);
+    expect(last.t).toBe(today.t);
+    expect(last.a! / last.v).toBeCloseTo(20_000_000, 0);
+    const gaps = h.asked.slice(2).map((at, i) => at - h.asked[i + 1]!);
+    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(PUBLIC_DAY_BAR_POLL_MS);
+    expect(h.asked.at(-1)!).toBeLessThanOrEqual(kst("09:02:00") + PUBLIC_DAY_BAR_POLL_MS);
+  });
+
+  test("서버가 거래대금을 싣지 않으면 더 묻지 않는다", async () => {
+    const bare = [day("2026-11-05", 390_000), day("2026-11-06", 400_000)];
+    const h = harness("D", kst("08:59:00"), (now) => (now < kst("09:00:00") ? page(bare, null) : page(bare, day("2026-11-09", 1_000))));
+    await settle();
+    await h.tickEverySecond(kst("10:00:00"), () => 2_510);
+    expect(lastBar(h.events).a).toBeUndefined();
+    expect(h.asked.at(-1)!).toBeLessThan(kst("09:01:00"));
+  });
+});
+
 describe("지수 봉 조회 주기", () => {
   const steady = (nowMs: number) => page([], bar(Math.floor(nowMs / 60_000) * 60, [2_500, 2_500, 2_500, 2_500], 1));
 

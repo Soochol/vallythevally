@@ -5,6 +5,7 @@ import type { SeriesKey } from "../api/bars";
 import { useServerCalendarStore } from "../api/serverMode";
 import { wallNow } from "../api/serverClock";
 import { barCheckSpreadMs, barClosesAt, MAX_TIMER_MS, REST_BAR_CLOSE_MS, REST_BAR_LAG_MS, sameBar } from "../lib/barClose";
+import { withVolume } from "../lib/barTraded";
 import { type BarRoute, bucketOf, isDayPeriod, periodStartMs } from "../feed/hubRoutes";
 import { barOutput, type BarOutput, type PollRule, UNSEQUENCED_HUB_BAR, UnsettledBars } from "../feed/unsettledBars";
 import { seriesKeptLive } from "../feed/keptLive";
@@ -45,17 +46,13 @@ export interface LiveIndexSource {
   subscribe(ref: StreamRef, handler: (event: HubEvent) => void, options?: DirectQuoteSubscribeOptions): () => void;
 }
 
-function withVolume({ a, ...bar }: Bar, v: number): Bar {
-  if (a === undefined || (bar.v === 0 && v > 0)) return { ...bar, v };
-  return { ...bar, v, a: v === bar.v ? a : Math.round((a / bar.v) * v) };
-}
-
 const withTick = (bar: Bar, { level, traded }: MeasuredTick): Bar => ({ ...withVolume(bar, bar.v + traded), h: Math.max(bar.h, level), l: Math.min(bar.l, level), c: level });
 
 export class IndexBarEvents {
   private opened = false;
   private current: Bar | null = null;
   private closedT: UnixSeconds = Number.NEGATIVE_INFINITY;
+  private restSendsTraded = false;
   private seenByRestMs = Number.NEGATIVE_INFINITY;
   private last: IndexTick | null = null;
   private ticks: MeasuredTick[] = [];
@@ -83,6 +80,11 @@ export class IndexBarEvents {
     return this.unsettled.nextCheckAtMs;
   }
 
+  get lacksTraded(): boolean {
+    const held = this.current;
+    return isDayPeriod(this.key.period) && this.restSendsTraded && held !== null && held.t > this.closedT && held.a === undefined;
+  }
+
   get closeAtMs(): number | null {
     const held = this.current;
     if (held === null || held.t <= this.closedT) return null;
@@ -100,6 +102,8 @@ export class IndexBarEvents {
   }
 
   page(page: BarsPage, askedAtMs: number): void {
+    const newestClosed = page.bars.at(-1);
+    if (newestClosed !== undefined) this.restSendsTraded = newestClosed.a !== undefined;
     const replacedFrom = this.verify(page, askedAtMs);
     this.seenByRestMs = Math.max(this.seenByRestMs, askedAtMs - REST_BAR_LAG_MS);
     this.ticks = this.ticks.filter((tick) => tick.atMs > this.seenByRestMs);
@@ -115,7 +119,6 @@ export class IndexBarEvents {
         this.current = null;
       }
     }
-    const newestClosed = page.bars.at(-1);
     if (newestClosed !== undefined) this.closedT = Math.max(this.closedT, newestClosed.t);
     if (official !== null && official.t > this.closedT) {
       const next = this.follow(official, askedAtMs);
@@ -235,7 +238,8 @@ function followIndexBars(live: LiveIndexSource, deps: PollDeps, key: SeriesKey, 
     if (!isLive()) return { kind: "poll" };
     if (seenByRestMs < liveSinceMs) return { kind: "resume" };
     const { checkAtMs } = events;
-    return checkAtMs === null ? { kind: "settled" } : { kind: "check", atMs: checkAtMs + spreadMs };
+    if (checkAtMs !== null) return { kind: "check", atMs: checkAtMs + spreadMs };
+    return { kind: events.lacksTraded ? "poll" : "settled" };
   };
   const nextAskMs = (sinceMs: number): number => {
     planned = plan();
