@@ -25,7 +25,7 @@ use crate::api::{self, KstDate, UnixSeconds};
 use crate::http::{ApiFailure, AppState};
 use ma::MaCache;
 pub use collect::{
-    AFTER_CLOSE_COLLECT_AT, CALL_SPACING as PDF_CALL_SPACING, COLLECT_AT, DEFAULT_NAVER_BASE_URL, EtfBook, NaverClient, PdfCollectHost, PdfSchedule, PdfSource, StandalonePdfHost,
+    AFTER_CLOSE_COLLECT_AT, CALL_SPACING as PDF_CALL_SPACING, COLLECT_AT, DEFAULT_NAVER_BASE_URL, EtfBook, NaverClient, PdfCollectHost, PdfDayOutcome, PdfSchedule, PdfSource, StandalonePdfHost,
     collect_day as collect_pdf_day, run_loop as run_pdf_loop, start as start_collection,
 };
 pub use daily_moves::{EtfMoveExample, EtfMoveOutcome, EtfMoveScore, EtfMoveScores, EtfStockNews, EtfStockNewsItem};
@@ -93,6 +93,7 @@ pub struct EtfDataStatus {
     pub holdings_as_of: KstDate,
     pub last_attempt_at: Option<UnixSeconds>,
     pub refresh_failed: bool,
+    pub holdings_updated_at: Option<UnixSeconds>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

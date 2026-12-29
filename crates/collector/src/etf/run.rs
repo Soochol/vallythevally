@@ -138,7 +138,7 @@ mod tests {
     use serde_json::{Value, json};
     use market_time::{Clock, kst};
     use server::etf::{
-        EtfBook, EtfDataSource, KrxClient, NaverClient, PdfCollectHost, SharesCollectHost, SharesSchedule, StandalonePdfHost, StandaloneSharesHost, collect_pdf_day, run_shares_loop,
+        EtfBook, EtfDataSource, KrxClient, NaverClient, PdfCollectHost, PdfDayOutcome, SharesCollectHost, SharesSchedule, StandalonePdfHost, StandaloneSharesHost, collect_pdf_day, run_shares_loop,
     };
     use shared_data::{DataKind, Header, ListedRow, SymbolsBody, write_snapshot};
     use tokio::sync::watch;
@@ -369,7 +369,7 @@ mod tests {
         let pdf_host = StandalonePdfHost::new(server_clock.clone(), sym_rx);
         let naver = NaverClient::new(base.clone()).unwrap();
         let (_keep_collecting, mut collecting) = watch::channel(false);
-        assert_eq!(collect_pdf_day(&pdf_host, &server_pdf, &naver, &dir, now.kst_date(), Duration::from_millis(1), &mut collecting).await, 0);
+        assert_eq!(collect_pdf_day(&pdf_host, &server_pdf, &naver, &dir, now.kst_date(), Duration::from_millis(1), &mut collecting).await, PdfDayOutcome::default());
         assert_eq!(pdf_host.book().revision(), 0, "독립 수신 프로세스는 아무도 읽지 않는 목록 겹침을 만들지 않는다");
 
         let shares_host = Arc::new(StandaloneSharesHost::new(server_clock));

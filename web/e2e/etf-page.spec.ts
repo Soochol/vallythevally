@@ -391,13 +391,13 @@ test.describe("1440×900", () => {
     await controls(page, "담은 종목과 덜어낸 종목").getByRole("group", { name: "벽의 단위" }).getByRole("button", { name: "금액" }).click();
     await expect(section).toContainText(/약 [\d,]+억원/);
     const days = controls(page, "담은 종목과 덜어낸 종목").getByRole("group", { name: "비교할 날짜" });
-    await expect(days).toContainText("5일 합계");
+    await expect(days).toContainText("11월 11일~18일");
     await days.getByRole("button", { name: "하루 앞" }).click();
     await expect(days).toContainText("11월 18일");
     await expect(wall(page).getByRole("button")).toHaveCount(1);
     expect(new Set(asked)).toEqual(new Set(["2026-11-18"]));
     await days.getByRole("button", { name: "하루 뒤" }).click();
-    await expect(days).toContainText("5일 합계");
+    await expect(days).toContainText("11월 11일~18일");
     await expect(wall(page).getByRole("button")).toHaveCount(4);
   });
 
@@ -486,12 +486,20 @@ test.describe("1440×900", () => {
     });
   }
 
+  test("첫 화면은 가장 최근 구성의 날짜와 시각을 적고 이전 구성인 ETF 수는 올렸을 때 알린다", async ({ page }) => {
+    await page.goto("/etf");
+    const freshness = page.getByRole("status", { name: "자료 신선도" });
+    await expect(freshness).toHaveText("구성 11월 17일 12:21 · 자금 11월 20일");
+    await freshness.getByText("구성 11월 17일").hover();
+    await expect(page.getByRole("tooltip")).toHaveText("2개는 이전 구성");
+  });
+
   test("갱신에 실패한 ETF는 마지막 구성 날짜를 알린다", async ({ page }) => {
     await page.goto("/etf?code=444200");
     const freshness = page.getByRole("status", { name: "자료 신선도" });
     await expect(freshness).toHaveText("구성 10월 30일 · 자금 11월 20일");
     await page.goto("/etf?code=426030");
-    await expect(freshness).toHaveText("갱신 실패 · 마지막 구성 11월 17일 · 자금 11월 20일");
+    await expect(freshness).toHaveText("갱신 실패 · 마지막 구성 11월 17일 12:21 · 자금 11월 20일");
     await expect(freshness.getByText("갱신 실패")).toHaveCSS("color", await tokenColor(page, "--warning"));
   });
 });

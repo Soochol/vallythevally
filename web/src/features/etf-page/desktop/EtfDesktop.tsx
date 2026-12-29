@@ -1,10 +1,11 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useSearchParams } from "react-router";
 import { useEtfFlows, useEtfFunds, useEtfLeverage, useEtfMoveScores } from "../../../api/etf";
-import type { EtfDataStatus } from "../../../api/generated/EtfDataStatus";
+import { formatKstClock } from "../../../lib/time";
 import { useElementSize } from "../../heatmap-page/useElementSize";
 import { ErrorState, Skeleton } from "../../overlay/State";
 import { PageFrame } from "../../pages/PageFrame";
+import { catalogFreshness, fundFreshness, type HoldingsFreshness } from "../holdingsFreshness";
 import { BundleSection } from "./BundleSection";
 import { type OverviewState, DEFAULT_OVERVIEW, fundParams, overviewParams, parseDesktopView } from "./desktopUrl";
 import { dayText } from "./etfText";
@@ -56,11 +57,13 @@ function useFundFigures(): CatalogFigures {
   }, [moves, flows, flowsFailed, refetchFlows, aboveFlowsSettled]);
 }
 
-function DataDates({ status, flowDate }: { status: EtfDataStatus; flowDate: string | null }) {
+function DataDates({ holdings, flowDate }: { holdings: HoldingsFreshness; flowDate: string | null }) {
+  const clock = holdings.updatedAt === null ? "" : ` ${formatKstClock(holdings.updatedAt)}`;
   const flow = flowDate === null ? "" : ` · 자금 ${dayText(flowDate)}`;
-  return status.refreshFailed
-    ? <span data-tone="failed">갱신 실패 · 마지막 구성 {dayText(status.holdingsAsOf)}{flow}</span>
-    : <span>구성 {dayText(status.holdingsAsOf)}{flow}</span>;
+  const older = holdings.olderFunds === 0 ? {} : { title: `${holdings.olderFunds}개는 이전 구성`, "data-hover-tooltip": "" };
+  return holdings.failed
+    ? <span data-tone="failed" {...older}>갱신 실패 · 마지막 구성 {dayText(holdings.asOf)}{clock}{flow}</span>
+    : <span {...older}>구성 {dayText(holdings.asOf)}{clock}{flow}</span>;
 }
 
 export function EtfDesktop() {
@@ -76,7 +79,8 @@ export function EtfDesktop() {
   const figures = useFundFigures();
   const list = funds.data?.funds ?? null;
   const fundCode = view.page === "fund" ? view.code : null;
-  const shownStatus = (list?.find((fund) => fund.code === fundCode) ?? list?.[0])?.status ?? null;
+  const shownFund = list?.find((fund) => fund.code === fundCode);
+  const holdings = shownFund === undefined ? catalogFreshness(list ?? []) : fundFreshness(shownFund.status);
   const restoredTop = useRef(0);
   restoredTop.current = view.page === "overview" && view.startAt === null ? overviewScroll.current : 0;
 
@@ -140,7 +144,7 @@ export function EtfDesktop() {
         />
         <MoveScoreSection onOpenFund={openFund} />
         <LeverageSection />
-        <FlowSection pageWidth={pageWidth} window={state.flowWindow} holdingsDate={shownStatus?.holdingsAsOf ?? null} startHere={startAt === "flows" && figures.aboveFlowsSettled} onWindow={(flowWindow) => changeOverview({ flowWindow })} onOpenFund={openFund} />
+        <FlowSection pageWidth={pageWidth} window={state.flowWindow} holdingsDate={holdings?.asOf ?? null} startHere={startAt === "flows" && figures.aboveFlowsSettled} onWindow={(flowWindow) => changeOverview({ flowWindow })} onOpenFund={openFund} />
         <StockFlowSection onOpenStock={openStock} />
         <PremiumSection pageWidth={pageWidth} onOpenFund={openFund} />
         <MapSection pageWidth={pageWidth} funds={list} onOpenFund={openFund} />
@@ -167,8 +171,8 @@ export function EtfDesktop() {
       title="ETF"
       drop
       freshness={{
-        clock: { failed: shownStatus?.refreshFailed === true },
-        content: shownStatus === null ? null : <DataDates status={shownStatus} flowDate={figures.flowDate} />,
+        clock: { failed: holdings?.failed === true },
+        content: holdings === null ? null : <DataDates holdings={holdings} flowDate={figures.flowDate} />,
       }}
     >
       <div ref={root}>{body}</div>

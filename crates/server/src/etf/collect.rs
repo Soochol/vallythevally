@@ -26,6 +26,8 @@ pub const AFTER_CLOSE_COLLECT_AT: TimeOfDay = match TimeOfDay::hms(16, 0, 0) {
     None => panic!("올바른 시각"),
 };
 pub const CALL_SPACING: Duration = Duration::from_millis(500);
+const RETRY_AFTER_SECS: i64 = 30 * 60;
+const WON_CASH_ISIN: &str = "KRD010010001";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
 pub(super) const STORED_SCHEMA_VERSION: u32 = 1;
@@ -90,6 +92,14 @@ impl EtfBook {
         self.state.lock().expect("ETF 자료 잠금").funds.get(&code).map(|fund| fund.as_of)
     }
 
+    fn holds(&self, code: StockCode, fund: &CollectedFund) -> bool {
+        self.state.lock().expect("ETF 자료 잠금").funds.get(&code) == Some(fund)
+    }
+
+    fn holdings_updated_at(&self, code: StockCode) -> Option<UnixSeconds> {
+        self.state.lock().expect("ETF 자료 잠금").attempts.get(&code).and_then(|attempt| attempt.holdings_updated_at)
+    }
+
     fn attempted_on(&self, code: StockCode, day: KstDate) -> bool {
         self.state.lock().expect("ETF 자료 잠금").attempts.get(&code).is_some_and(|attempt| attempt.day == day)
     }
@@ -146,6 +156,7 @@ pub(super) struct StoredHolding {
 #[serde(rename_all = "camelCase")]
 struct RawRow {
     item_code: Option<String>,
+    component_isin_code: Option<String>,
     component_item_code: Option<String>,
     component_name: Option<String>,
     component_count: Option<String>,
@@ -182,6 +193,7 @@ fn parse_response(code: StockCode, body: &[u8], today: KstDate, stored_as_of: Op
     }
     let mut as_of = None;
     let mut holdings = Vec::with_capacity(rows.len());
+    let mut borrowed_cash_bps = 0;
     for row in &rows {
         if row.item_code.as_deref() != Some(code.as_str()) {
             return Err(format!("다른 ETF 코드의 행이 있습니다: {}", row.item_code.as_deref().unwrap_or("(없음)")));
@@ -194,6 +206,9 @@ fn parse_response(code: StockCode, body: &[u8], today: KstDate, stored_as_of: Op
             return Err(format!("선언한 구성 항목 수({declared})와 응답 행 수({})가 다릅니다", rows.len()));
         }
         let Some(stock) = row.component_item_code.as_deref().and_then(|text| StockCode::parse(text).ok()) else {
+            if row.component_isin_code.as_deref() == Some(WON_CASH_ISIN) {
+                borrowed_cash_bps += row.weight.as_deref().and_then(weight_bps).map_or(0, |weight| weight.min(0).unsigned_abs());
+            }
             continue;
         };
         let label = stock.as_str();
@@ -216,8 +231,8 @@ fn parse_response(code: StockCode, body: &[u8], today: KstDate, stored_as_of: Op
         return Err("구성 종목이 없습니다".into());
     }
     let sum: u64 = holdings.iter().map(|h| u64::from(h.weight_bps)).sum();
-    if sum == 0 || sum > u64::from(MAX_WEIGHT_SUM_BPS) {
-        return Err(format!("비중 합이 허용 범위(1~{MAX_WEIGHT_SUM_BPS}bp)를 벗어납니다: {sum}bps"));
+    if sum == 0 || sum.saturating_sub(borrowed_cash_bps) > u64::from(MAX_WEIGHT_SUM_BPS) {
+        return Err(format!("비중 합이 허용 범위(1~{MAX_WEIGHT_SUM_BPS}bp)를 벗어납니다: 주식 {sum}bps, 빌린 현금 {borrowed_cash_bps}bps"));
     }
     Ok(Parsed { as_of, holdings })
 }
@@ -365,10 +380,12 @@ struct StoredAttempt {
     at: i64,
     day: String,
     failed: bool,
+    #[serde(default)]
+    holdings_updated_at: Option<i64>,
 }
 
 async fn save_attempts(dir: &Path, attempts: &HashMap<StockCode, Attempt>) -> std::io::Result<()> {
-    let stored: std::collections::BTreeMap<&str, StoredAttempt> = attempts.iter().map(|(code, attempt)| (code.as_str(), StoredAttempt { at: attempt.at.0, day: attempt.day.yyyymmdd(), failed: attempt.failed })).collect();
+    let stored: std::collections::BTreeMap<&str, StoredAttempt> = attempts.iter().map(|(code, attempt)| (code.as_str(), StoredAttempt { at: attempt.at.0, day: attempt.day.yyyymmdd(), failed: attempt.failed, holdings_updated_at: attempt.holdings_updated_at.map(|at| at.0) })).collect();
     tokio::fs::create_dir_all(dir).await?;
     write_atomically(&dir.join(ATTEMPTS_FILE), &serde_json::to_vec(&stored)?).await
 }
@@ -380,7 +397,7 @@ async fn load(dir: &Path) -> Collected {
             Ok(stored) => {
                 for (code, attempt) in stored {
                     if let (Ok(code), Some(day)) = (StockCode::parse(&code), KstDate::parse_yyyymmdd(&attempt.day)) {
-                        loaded.attempts.insert(code, Attempt { at: UnixSeconds(attempt.at), day, failed: attempt.failed });
+                        loaded.attempts.insert(code, Attempt { at: UnixSeconds(attempt.at), day, failed: attempt.failed, holdings_updated_at: attempt.holdings_updated_at.map(UnixSeconds) });
                     }
                 }
             }
@@ -467,9 +484,21 @@ pub async fn run_loop<H: PdfCollectHost, S: PdfSource>(host: Arc<H>, dir: PathBu
         let now = host.clock().now();
         let today = now.kst_date();
         if now >= KstTime::from_kst_civil(today, schedule.collect_at) {
-            collect_day(host.as_ref(), &dir, &source, &listed, today, schedule.spacing, &mut stop).await;
+            let outcome = collect_day(host.as_ref(), &dir, &source, &listed, today, schedule.spacing, &mut stop).await;
             if *stop.borrow() {
                 return;
+            }
+            if !outcome.unanswered.is_empty() {
+                let retry_at = host.clock().now().plus_secs(RETRY_AFTER_SECS);
+                tokio::select! {
+                    biased;
+                    _ = wait_stop(&mut stop) => return,
+                    _ = host.clock().sleep_until(retry_at) => {}
+                }
+                if host.clock().now().kst_date() == today {
+                    collect_funds(host.as_ref(), &dir, &source, outcome.unanswered, today, schedule.spacing, &mut stop).await;
+                }
+                continue;
             }
         }
         let wake_at = next_daily(host.clock().now(), schedule.collect_at);
@@ -490,14 +519,24 @@ fn etf_codes(listed: &Directory) -> Vec<StockCode> {
     codes
 }
 
-pub async fn collect_day<H: PdfCollectHost, S: PdfSource>(host: &H, dir: &Path, source: &S, listed: &Directory, today: KstDate, spacing: Duration, stop: &mut watch::Receiver<bool>) -> usize {
-    let pending: Vec<StockCode> = etf_codes(listed).into_iter().filter(|code| !host.book().attempted_on(*code, today)).collect();
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct PdfDayOutcome {
+    pub failed: usize,
+    pub unanswered: Vec<StockCode>,
+}
+
+pub async fn collect_day<H: PdfCollectHost, S: PdfSource>(host: &H, dir: &Path, source: &S, listed: &Directory, today: KstDate, spacing: Duration, stop: &mut watch::Receiver<bool>) -> PdfDayOutcome {
+    let pending = etf_codes(listed).into_iter().filter(|code| !host.book().attempted_on(*code, today)).collect();
+    collect_funds(host, dir, source, pending, today, spacing, stop).await
+}
+
+async fn collect_funds<H: PdfCollectHost, S: PdfSource>(host: &H, dir: &Path, source: &S, pending: Vec<StockCode>, today: KstDate, spacing: Duration, stop: &mut watch::Receiver<bool>) -> PdfDayOutcome {
+    let mut result = PdfDayOutcome::default();
     if pending.is_empty() {
-        return 0;
+        return result;
     }
     tracing::info!(date = %today, count = pending.len(), "ETF 구성내역을 받습니다");
     let mut last_finished: Option<tokio::time::Instant> = None;
-    let mut failed = 0usize;
     for code in pending {
         if *stop.borrow() {
             break;
@@ -514,22 +553,28 @@ pub async fn collect_day<H: PdfCollectHost, S: PdfSource>(host: &H, dir: &Path, 
             _ = wait_stop(stop) => break,
             fetched = source.components(code) => fetched,
         };
+        if raw.is_err() {
+            result.unanswered.push(code);
+        }
         let outcome = persist_response(host, dir, code, today, raw).await;
         last_finished = Some(tokio::time::Instant::now());
         let failure = outcome.as_ref().err();
         if let Some(reason) = failure {
-            failed += 1;
+            result.failed += 1;
             tracing::warn!(etf = code.as_str(), %reason, "ETF 구성내역을 갱신하지 못했습니다. 이전 자료를 그대로 둡니다");
         }
-        let attempt = Attempt { at: UnixSeconds(host.clock().now().unix()), day: today, failed: failure.is_some() };
+        let at = UnixSeconds(host.clock().now().unix());
+        let changed = outcome.as_ref().is_ok_and(|fund| !host.book().holds(code, fund));
+        let holdings_updated_at = if changed { Some(at) } else { host.book().holdings_updated_at(code) };
+        let attempt = Attempt { at, day: today, failed: failure.is_some(), holdings_updated_at };
         let attempts = host.book().record(code, attempt, outcome.ok());
         if let Err(e) = save_attempts(dir, &attempts).await {
             tracing::warn!(error = %e, "ETF 자료 시도 기록을 저장하지 못했습니다");
         }
         host.publish_catalog();
     }
-    tracing::info!(date = %today, failed, "ETF 구성내역 받기를 마쳤습니다");
-    failed
+    tracing::info!(date = %today, failed = result.failed, unanswered = result.unanswered.len(), "ETF 구성내역 받기를 마쳤습니다");
+    result
 }
 
 async fn persist_response<H: PdfCollectHost>(host: &H, dir: &Path, code: StockCode, today: KstDate, raw: Result<Vec<u8>, String>) -> Result<CollectedFund, String> {
@@ -555,5 +600,29 @@ mod tests {
         assert_eq!(weight_bps(""), None);
         assert_eq!(weight_bps("1e2"), None);
         assert_eq!(weight_bps(".5"), None);
+    }
+
+    fn response(stock_weights: &[&str], others: &[(&str, &str)]) -> Vec<u8> {
+        let stocks = stock_weights.iter().enumerate().map(|(at, weight)| (format!("KR700000{at:04}"), Some(format!("00000{at}")), *weight));
+        let others = others.iter().map(|(isin, weight)| ((*isin).to_owned(), None, *weight));
+        let rows: Vec<serde_json::Value> = stocks.chain(others).map(|(isin, stock, weight)| serde_json::json!({"itemCode": "091160", "componentIsinCode": isin, "componentItemCode": stock, "componentName": "가상", "cuUnitQuantity": "1.0000", "weight": weight, "referenceDate": "2026-11-19"})).collect();
+        serde_json::to_vec(&rows).unwrap()
+    }
+
+    fn accepted(body: &[u8]) -> bool {
+        parse_response(StockCode::parse("091160").unwrap(), body, KstDate::new(2026, 11, 19).unwrap(), None).is_ok()
+    }
+
+    #[test]
+    fn borrowed_cash_offsets_the_stock_weight_sum() {
+        assert!(accepted(&response(&["60.00", "51.17"], &[(WON_CASH_ISIN, "-10.14")])), "빌린 현금만큼 주식이 100%를 넘는 ETF다");
+        assert!(!accepted(&response(&["60.00", "51.17"], &[])), "빌린 현금이 없으면 넘친 비중이다");
+        assert!(!accepted(&response(&["60.00", "61.17"], &[(WON_CASH_ISIN, "-0.50")])), "빌린 현금을 빼도 넘친다");
+        assert!(!accepted(&response(&["60.00", "51.17"], &[("KR4101000000", "-10.14")])), "선물의 음수 비중은 빼지 않는다");
+    }
+
+    #[test]
+    fn futures_and_held_cash_do_not_count_toward_the_stock_weight_sum() {
+        assert!(accepted(&response(&["60.00", "44.81"], &[("KR4101000000", "88.20"), (WON_CASH_ISIN, "9.00")])));
     }
 }

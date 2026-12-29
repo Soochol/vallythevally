@@ -88,7 +88,7 @@ function sampleEtf(): EtfStockHolders {
           holdingsCount: 200,
           top5WeightBps: 4200,
           effectiveHoldings: 42,
-          status: { source: "snapshot", holdingsAsOf: "2026-11-09", lastAttemptAt: null, refreshFailed: false },
+          status: { source: "snapshot", holdingsAsOf: "2026-11-09", lastAttemptAt: null, refreshFailed: false, holdingsUpdatedAt: null },
           recentActivity: null,
           latestAumWon: 6_200_000_000_000,
           netFlow5dWon: 180_000_000_000,

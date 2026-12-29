@@ -8,7 +8,7 @@ import { Chip } from "../../ui/Chip";
 import { Segmented, type SegmentedOption } from "../../ui/Segmented";
 import { BlockWall, type WallMeasure } from "./BlockWall";
 import type { MoveWindow } from "./desktopUrl";
-import { dayText } from "./etfText";
+import { dayRangeText, dayText } from "./etfText";
 import type { Figures } from "./fundSearch";
 import type { MarketCaps } from "./moveAmounts";
 import { PageBlock } from "./PageBlock";
@@ -16,7 +16,7 @@ import { StockPanel } from "./StockPanel";
 import { busiestFunds, changedHoldings, type FundActivity, fundActivityOf, netFunds, type StockMoves } from "./stockMoves";
 import { TableDialog, type TableRow } from "./TableDialog";
 import { spanText, usePrepareStockMoves, useStockMoves } from "./useStockMoves";
-import { mostMoved, wallHeadline, wallLead, wonHeadline } from "./wallStory";
+import { type MovePeriod, mostMoved, wallHeadline, wallLead, wonHeadline } from "./wallStory";
 
 const BUSY_FUNDS = 7;
 const MIN_FUNDS_IN_TABLE = 2;
@@ -75,7 +75,7 @@ function useDayReplay(comparedDays: readonly string[], prepare: (day: string | n
   return { playing, setPlaying };
 }
 
-function DayStepper({ days, on, wholeSpan, prepare, onDay }: { days: readonly string[]; on: string | null; wholeSpan: number; prepare: (day: string | null) => Promise<void>; onDay: (day: string | null) => void }) {
+function DayStepper({ days, on, period, prepare, onDay }: { days: readonly string[]; on: string | null; period: MovePeriod; prepare: (day: string | null) => Promise<void>; onDay: (day: string | null) => void }) {
   const { playing, setPlaying } = useDayReplay(days, prepare, onDay);
   const steps: readonly (string | null)[] = [...days, null];
   const at = steps.indexOf(on);
@@ -96,7 +96,7 @@ function DayStepper({ days, on, wholeSpan, prepare, onDay }: { days: readonly st
   return (
     <div className="eb-days" role="group" aria-label="비교할 날짜">
       <button type="button" className="icon-btn" aria-label="하루 앞" disabled={at <= 0} onClick={() => move(-1)}><ChevronLeftIcon /></button>
-      <span className="eb-days-name" aria-live="polite">{on === null ? `${wholeSpan}일 합계` : dayText(on)}</span>
+      <span className="eb-days-name" aria-live="polite">{on === null ? dayRangeText(period.from, period.to) : dayText(on)}</span>
       <button type="button" className="icon-btn" aria-label="하루 뒤" disabled={at === steps.length - 1} onClick={() => move(1)}><ChevronRightIcon /></button>
       <button type="button" className="btn" aria-pressed={playing} onClick={() => {
         latestAsk.current += 1;
@@ -211,7 +211,7 @@ export function WallSection({
               onWindow(next);
             }}
           />
-          {whole.state === "ready" && comparedDays.length > 1 && <DayStepper key={window} days={comparedDays} on={on} wholeSpan={whole.days} prepare={prepare} onDay={setOn} />}
+          {whole.state === "ready" && whole.period !== null && comparedDays.length > 1 && <DayStepper key={window} days={comparedDays} on={on} period={whole.period} prepare={prepare} onDay={setOn} />}
           {mine.size > 0 && <Chip pressed={onlyMine} onPressedChange={setOnlyMine}>내 종목만</Chip>}
           <button type="button" className="btn" disabled={stocks === null || stocks.length === 0} onClick={() => setTableOpen(true)}>표로 보기</button>
         </>

@@ -27,7 +27,7 @@ const FUND_444200: EtfFundSummary = {
   holdingsCount: 4,
   top5WeightBps: 8500,
   effectiveHoldings: 3.5,
-  status: { source: "collected", holdingsAsOf: "2026-11-18", lastAttemptAt: null, refreshFailed: false },
+  status: { source: "collected", holdingsAsOf: "2026-11-18", lastAttemptAt: null, refreshFailed: false, holdingsUpdatedAt: null },
   recentActivity: null,
   latestAumWon: 500_000_000_000,
   netFlow5dWon: 12_000_000_000,
@@ -38,7 +38,7 @@ const FUND_091160: EtfFundSummary = {
   code: "091160",
   name: "KODEX 반도체",
   style: "passive",
-  status: { source: "collected", holdingsAsOf: "2026-11-18", lastAttemptAt: null, refreshFailed: false },
+  status: { source: "collected", holdingsAsOf: "2026-11-18", lastAttemptAt: null, refreshFailed: false, holdingsUpdatedAt: null },
   latestAumWon: 200_000_000_000,
 };
 

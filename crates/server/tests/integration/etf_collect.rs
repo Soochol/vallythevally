@@ -371,6 +371,54 @@ async fn a_failed_etf_keeps_its_previous_data_and_reports_a_failed_refresh() {
 }
 
 #[tokio::test]
+async fn an_unanswered_etf_is_fetched_once_more_the_same_day() {
+    let etfs = [AUTOMOBILE, BANK, SEMICONDUCTOR];
+    let mut rig = Rig::new(&etfs).await;
+    rig.naver.reply(AUTOMOBILE, Reply::Status(503));
+    rig.naver.reply(BANK, Reply::Body("[]".into()));
+    rig.naver.ok(SEMICONDUCTOR, DAY_ONE, Day::One);
+    rig.start("20261119130000").await;
+    rig.until_collected_as_of(&[SEMICONDUCTOR], DAY_ONE).await;
+    rig.until("응답을 받지 못한 기록", || async { rig.status(AUTOMOBILE).await["refreshFailed"] == true }).await;
+
+    rig.naver.ok(AUTOMOBILE, DAY_ONE, Day::One);
+    rig.naver.ok(BANK, DAY_ONE, Day::One);
+    tokio::time::sleep(COLLECTED_ONCE).await;
+    assert_eq!(rig.naver.count(), 3, "곧바로 다시 부르지 않는다");
+    rig.jump(31 * 60);
+    rig.until_collected_as_of(&[AUTOMOBILE], DAY_ONE).await;
+    assert_eq!(rig.status(AUTOMOBILE).await["refreshFailed"], false);
+
+    rig.jump(31 * 60);
+    tokio::time::sleep(COLLECTED_ONCE).await;
+    assert_eq!(rig.naver.codes_called()[3..], [AUTOMOBILE.to_owned()], "응답을 받지 못한 ETF만 한 번 더 부르고, 검증에서 걸린 ETF는 다음 날 받는다");
+}
+
+#[tokio::test]
+async fn the_holdings_time_moves_only_when_the_holdings_change() {
+    let mut rig = Rig::new(&[BANK]).await;
+    rig.naver.ok(BANK, DAY_ONE, Day::One);
+    rig.start("20261119130000").await;
+    rig.until_collected_as_of(&[BANK], DAY_ONE).await;
+    let first = rig.status(BANK).await;
+    assert_eq!(first["holdingsUpdatedAt"], first["lastAttemptAt"]);
+
+    rig.jump(24 * 60 * 60);
+    rig.until("같은 구성을 다시 받음", || async { rig.status(BANK).await["lastAttemptAt"] != first["lastAttemptAt"] }).await;
+    assert_eq!(rig.status(BANK).await["holdingsUpdatedAt"], first["holdingsUpdatedAt"], "같은 구성을 다시 받으면 시각을 바꾸지 않는다");
+
+    rig.stop().await;
+    rig.start("20261120140000").await;
+    rig.until("서버를 다시 켜도 남은 구성 시각", || async { rig.status(BANK).await["holdingsUpdatedAt"] == first["holdingsUpdatedAt"] }).await;
+
+    rig.naver.ok(BANK, "2026-11-21", Day::Two);
+    rig.jump(24 * 60 * 60);
+    rig.until_collected_as_of(&[BANK], "2026-11-21").await;
+    let changed = rig.status(BANK).await;
+    assert_eq!(changed["holdingsUpdatedAt"], changed["lastAttemptAt"]);
+}
+
+#[tokio::test]
 async fn a_run_that_crosses_midnight_still_leaves_the_next_day_its_own_fetch() {
     let etfs = [AUTOMOBILE, BANK, SEMICONDUCTOR];
     let mut rig = Rig::new(&etfs).await;

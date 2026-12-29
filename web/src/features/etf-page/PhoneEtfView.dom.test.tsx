@@ -29,7 +29,7 @@ const FUND_444200: EtfFundSummary = {
   holdingsCount: 3,
   top5WeightBps: 8400,
   effectiveHoldings: 2.8,
-  status: { source: "collected", holdingsAsOf: "2026-11-09", lastAttemptAt: null, refreshFailed: false },
+  status: { source: "collected", holdingsAsOf: "2026-11-09", lastAttemptAt: null, refreshFailed: false, holdingsUpdatedAt: null },
   recentActivity: null,
   latestAumWon: 420_000_000_000,
   netFlow5dWon: 21_000_000_000,
