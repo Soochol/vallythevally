@@ -161,16 +161,16 @@ describe("매입수량 누르기", () => {
 });
 
 describe("평단가 점", () => {
-  it("가장 가까운 행에 찍고 범위 밖이면 찍지 않는다", () => {
-    expect(averageRowPrice([70_200, 70_100, 70_000, null], 70_040)).toBe(70_000);
-    expect(averageRowPrice([70_200, 70_100, 70_000], 80_000)).toBeNull();
-    expect(averageRowPrice([70_100], null)).toBeNull();
+  it("호가 단위에 맞춘 평단가의 행에 찍고 그 행이 없으면 옆 행으로 옮기지 않는다", () => {
+    expect(averageRowPrice([70_200, 70_100, 70_000, null], 70_040, "stock")).toBe(70_000);
+    expect(averageRowPrice([70_200, 70_100, 69_900, null], 70_040, "stock")).toBeNull();
+    expect(averageRowPrice([70_200, 70_100, 70_000], 80_000, "stock")).toBeNull();
+    expect(averageRowPrice([70_100], null, "stock")).toBeNull();
   });
 
-  it("고가 ETF 전체 호가처럼 13만 행을 넘겨도 스택 오버플로 없이 가장 가까운 가격을 찾는다", () => {
-    const prices = Array.from({ length: 130_001 }, (_, i) => 1_350_000 - i * 5);
-    expect(averageRowPrice(prices, 1_000_002)).toBe(1_000_000);
-    expect(averageRowPrice(prices, 1_400_000)).toBeNull();
+  it("ETF는 ETF 호가 단위로 맞춘다", () => {
+    expect(averageRowPrice([70_045, 70_040, 70_035], 70_041, "etf")).toBe(70_040);
+    expect(averageRowPrice([70_045, 70_035], 70_041, "etf")).toBeNull();
   });
 });
 

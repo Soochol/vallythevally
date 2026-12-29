@@ -793,6 +793,28 @@ test("호가 사이 빈 가격 건너뛰기를 켜면 벌어진 호가에서도 
   await pollSaved(() => publicSettings(scenario)?.orderSettings).toMatchObject({ skipSpreadGap: false });
 });
 
+test("평단가 점은 평단가의 호가 행이 사라지면 옆 행으로 옮기지 않고 함께 사라지며 그 행이 돌아오면 다시 찍힌다", async ({ page, scenario }) => {
+  ordersOn(scenario);
+  tradingApi(scenario).holdings = [{ ...HOLDING, averagePrice: 70_110 }];
+  const gappedSnapshot = {
+    ...askAtLastSnapshot(),
+    asks: [0, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((step, i) => ({ price: 70_000 + 100 * step, quantity: 10 + i })),
+  };
+  await openOrderWindow(page, scenario, false, "krx", undefined, false, gappedSnapshot);
+  const prices = ladderRows(page).locator(".mw-px-num");
+  const markedPrices = ladderRows(page).filter({ has: page.getByTestId("ladder-mark") }).locator(".mw-px-num");
+  await expect(prices.nth(8)).toHaveText("70,100");
+  await expect(markedPrices).toHaveText(["70,100"]);
+
+  await openSettings(page);
+  const skipGaps = page.getByRole("switch", { name: "호가 사이 빈 가격 건너뛰기" });
+  await skipGaps.check();
+  await expect(prices.nth(8)).toHaveText("70,200");
+  await expect(markedPrices).toHaveCount(0);
+  await skipGaps.uncheck();
+  await expect(markedPrices).toHaveText(["70,100"]);
+});
+
 test("호가 사이 빈 가격 건너뛰기를 켜면 1호가가 붙어 있어도 매도·매수 단 사이의 빈 가격 행을 건너뛰고 새로고침 뒤에도 유지된다", async ({ page, scenario }) => {
   ordersOn(scenario);
   tradingApi(scenario);
