@@ -23,6 +23,7 @@ const FUND_444200: EtfFundSummary = {
   name: "KODEX AI반도체",
   issuer: "삼성",
   style: "active",
+  picksStocks: true,
   benchmark: "AI반도체",
   holdingsCount: 4,
   top5WeightBps: 8500,

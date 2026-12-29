@@ -12,6 +12,7 @@ use std::time::{Duration, SystemTime};
 
 use domain::{KstDate, StockCode};
 
+use super::catalog::Fund;
 use super::collect::{PDF_DIR, RAW_SUFFIX, STORED_SCHEMA_VERSION, StoredPdf, pdf_dir};
 use super::history::{Held, compare, median};
 use super::ma::MaCache;
@@ -518,9 +519,9 @@ fn empty_response(span: ComparedSpan, style: EtfAccumulationStyle, direction: Et
     }
 }
 
-fn style_matches(fund_style: EtfStyle, filter: EtfAccumulationStyle) -> bool {
+fn is_counted(fund: &Fund, filter: EtfAccumulationStyle) -> bool {
     match filter {
-        EtfAccumulationStyle::Active => fund_style == EtfStyle::Active,
+        EtfAccumulationStyle::Active => fund.picks_stocks(),
         EtfAccumulationStyle::All => true,
     }
 }
@@ -566,7 +567,7 @@ impl AccumulationCache {
         let funds: Vec<FundMeta> = catalog
             .funds()
             .iter()
-            .filter(|f| style_matches(f.style, style))
+            .filter(|f| is_counted(f, style))
             .map(|f| FundMeta { code: f.code, name: f.name.clone(), style: f.style })
             .collect();
         let computed = tokio::task::spawn_blocking(move || compute_watched(&dir, span, &funds, direction))

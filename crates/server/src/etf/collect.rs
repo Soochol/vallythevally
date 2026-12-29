@@ -1,16 +1,17 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::Duration;
 
-use domain::{KstDate, KstTime, StockCode, Symbol, SymbolKind, TimeOfDay};
+use domain::{KstDate, KstTime, StockCode, TimeOfDay};
 use serde::{Deserialize, Serialize};
 use tokio::io::AsyncWriteExt;
 use tokio::sync::watch;
 
 use super::catalog::{Attempt, Catalog, CollectedFund, CollectedHolding, MAX_WEIGHT_BPS, MAX_WEIGHT_SUM_BPS};
+use super::universe::{listed_etfs, stays_domestic};
 use crate::api::UnixSeconds;
 use crate::clock::{Clock, next_daily};
 use crate::http::AppState;
@@ -35,9 +36,17 @@ pub(super) const PDF_DIR: &str = "pdf";
 const ATTEMPTS_FILE: &str = "attempts.json";
 pub(super) const RAW_SUFFIX: &str = ".raw.json";
 
+type Listing = Option<Arc<Directory>>;
+
+struct Published {
+    catalog: Arc<Catalog>,
+    listing: Listing,
+}
+
 pub struct EtfBook {
     base: Arc<Catalog>,
-    current: RwLock<Arc<Catalog>>,
+    current: RwLock<Published>,
+    listing: Option<watch::Receiver<Listing>>,
     state: Mutex<Collected>,
     pdf_dir: OnceLock<PathBuf>,
     revision: watch::Sender<u64>,
@@ -48,19 +57,54 @@ pub struct EtfBook {
 #[derive(Default)]
 struct Collected {
     funds: HashMap<StockCode, CollectedFund>,
+    domestic: HashSet<StockCode>,
     attempts: HashMap<StockCode, Attempt>,
+}
+
+impl Collected {
+    fn hold(&mut self, code: StockCode, fund: CollectedFund) {
+        if stays_domestic(self.domestic.contains(&code), &fund) {
+            self.domestic.insert(code);
+        } else {
+            self.domestic.remove(&code);
+        }
+        self.funds.insert(code, fund);
+    }
+}
+
+fn same_listing(a: &Listing, b: &Listing) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+        (None, None) => true,
+        _ => false,
+    }
 }
 
 impl Default for EtfBook {
     fn default() -> Self {
         let base = Catalog::embedded();
-        EtfBook { current: RwLock::new(base.clone()), base, state: Mutex::default(), pdf_dir: OnceLock::new(), revision: watch::Sender::default(), shares: super::shares::EtfSharesBook::default(), folder_reads: watch::Sender::default() }
+        EtfBook { current: RwLock::new(Published { catalog: base.clone(), listing: None }), base, listing: None, state: Mutex::default(), pdf_dir: OnceLock::new(), revision: watch::Sender::default(), shares: super::shares::EtfSharesBook::default(), folder_reads: watch::Sender::default() }
     }
 }
 
 impl EtfBook {
+    pub fn following(listing: watch::Receiver<Listing>) -> Self {
+        EtfBook { listing: Some(listing), ..EtfBook::default() }
+    }
+
     pub fn catalog(&self) -> Arc<Catalog> {
-        self.current.read().expect("ETF 목록 잠금").clone()
+        let listing = self.listing();
+        {
+            let current = self.current.read().expect("ETF 목록 잠금");
+            if same_listing(&current.listing, &listing) {
+                return current.catalog.clone();
+            }
+        }
+        self.publish()
+    }
+
+    fn listing(&self) -> Listing {
+        self.listing.as_ref().and_then(|listing| listing.borrow().clone())
     }
 
     pub fn shares(&self) -> &super::shares::EtfSharesBook {
@@ -79,13 +123,15 @@ impl EtfBook {
         self.pdf_dir.get().map(PathBuf::as_path)
     }
 
-    fn publish(&self) {
+    fn publish(&self) -> Arc<Catalog> {
+        let listing = self.listing();
         let merged = {
             let state = self.state.lock().expect("ETF 자료 잠금");
-            Arc::new(self.base.overlaid(&state.funds, &state.attempts))
+            Arc::new(self.base.overlaid(&state.funds, &state.domestic, &state.attempts, listing.as_deref()))
         };
-        *self.current.write().expect("ETF 목록 잠금") = merged;
+        *self.current.write().expect("ETF 목록 잠금") = Published { catalog: merged.clone(), listing };
         self.revision.send_modify(|revision| *revision += 1);
+        merged
     }
 
     fn latest_as_of(&self, code: StockCode) -> Option<KstDate> {
@@ -108,7 +154,7 @@ impl EtfBook {
         let mut state = self.state.lock().expect("ETF 자료 잠금");
         state.attempts.insert(code, attempt);
         if let Some(fund) = fund {
-            state.funds.insert(code, fund);
+            state.hold(code, fund);
         }
         state.attempts.clone()
     }
@@ -421,7 +467,7 @@ async fn load(dir: &Path) -> Collected {
             match read_stored(&entry.path(), code, day).await {
                 Ok(fund) => {
                     let code = StockCode::parse(code).expect("읽기에서 확인했다");
-                    loaded.funds.insert(code, fund);
+                    loaded.hold(code, fund);
                 }
                 Err(reason) => tracing::warn!(file = %entry.path().display(), %reason, "저장된 ETF 구성을 싣지 않습니다"),
             }
@@ -511,10 +557,7 @@ pub async fn run_loop<H: PdfCollectHost, S: PdfSource>(host: Arc<H>, dir: PathBu
 }
 
 fn etf_codes(listed: &Directory) -> Vec<StockCode> {
-    let mut codes: Vec<StockCode> = listed.all().filter(|info| info.kind == SymbolKind::Etf).filter_map(|info| match info.symbol {
-        Symbol::Stock(code) => Some(code),
-        Symbol::Index(_) => None,
-    }).collect();
+    let mut codes: Vec<StockCode> = listed_etfs(listed).into_keys().collect();
     codes.sort();
     codes
 }

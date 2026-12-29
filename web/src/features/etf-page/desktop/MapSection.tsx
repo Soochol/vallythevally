@@ -17,6 +17,7 @@ import { object, partner } from "../../../lib/josa";
 const COLOR_RANGE = 3;
 const MAP_SKELETON_HEIGHT = 560;
 const NAMED_NEIGHBORS = 2;
+const MOST_SMALLER_SHOWN = 20;
 
 interface MapFocus {
   readonly title: string;
@@ -50,7 +51,6 @@ export function MapSection({ pageWidth, funds, onOpenFund }: { pageWidth: number
   const { tip, showTip, hideTip } = usePointerTip();
   const { data } = map;
   const plan = useMemo(() => (data === undefined ? null : planMap(data, pageWidth)), [data, pageWidth]);
-  const rates = useDayRates(useMemo(() => (data?.funds ?? []).map((fund) => fund.code), [data]));
   const names = useMemo(() => new Map((data?.funds ?? []).map((fund) => [fund.code, fund.name])), [data]);
   const pickedFund = data?.funds.find((fund) => fund.code === picked) ?? null;
   const wanted = query.trim();
@@ -68,10 +68,21 @@ export function MapSection({ pageWidth, funds, onOpenFund }: { pageWidth: number
     return { title: held.length === 0 ? `${object(holders.stock.name)} 담고 있는 ETF가 없습니다` : `${object(holders.stock.name)} 담고 있는 ETF ${held.length}개`, valueOf: new Map(held.map(([code, bps]) => [code, `${weightText(bps)}%`])) };
   })();
 
+  const isMatched = ({ code }: EtfMapFund) => focus?.valueOf.has(code) ?? false;
+  const smaller = data?.funds.filter((fund) => !fund.largest) ?? [];
+  const crowded = smaller.filter(isMatched).length > MOST_SMALLER_SHOWN;
+  const circles = plan?.circles.filter(({ fund }) => fund.largest || fund.code === picked || (isMatched(fund) && !crowded)) ?? [];
+  const largestRates = useDayRates(useMemo(() => (data?.funds ?? []).filter((fund) => fund.largest).map((fund) => fund.code), [data]));
+  const smallerRates = useDayRates(circles.filter(({ fund }) => !fund.largest).map(({ fund }) => fund.code));
+  const rates: DayRates = { ...largestRates, rates: new Map([...largestRates.rates, ...smallerRates.rates]) };
+  const largestText = `${data?.funds.some((fund) => fund.marketCapWon !== null) ? "시가총액이 큰" : "ETF"} ${(data?.funds.length ?? 0) - smaller.length}개`;
+  const lead = smaller.length === 0 ? undefined : crowded ? `찾은 ETF가 많아 ${largestText} 안에서만 보여 줍니다. 모두 보려면 ETF 찾기에서 찾으세요.` : `${largestText}를 보여 줍니다. 나머지 ${smaller.length}개는 찾으면 나옵니다.`;
+
   return (
     <PageBlock
       name="ETF 지도"
       headline={focus?.title ?? "많이 겹치는 ETF끼리 가까이 있습니다"}
+      lead={lead}
       actions={
         <div className="eb-tools">
           <Field className="eb-search" type="search" label="지도에서 찾을 ETF나 종목" placeholder="ETF나 종목 이름" value={query} autoComplete="off" onChange={(event) => {
@@ -90,7 +101,7 @@ export function MapSection({ pageWidth, funds, onOpenFund }: { pageWidth: number
         <EmptyState kind="waiting" title="지도에 놓을 ETF 구성을 기다리는 중입니다" />
       ) : plan !== null && (
         <div className="eb-fund-map" role="group" aria-label="겹치는 구성으로 놓은 ETF" style={{ height: plan.height }}>
-          {plan.circles.map(({ fund, left, top, radius }) => {
+          {circles.map(({ fund, left, top, radius }) => {
             const rate = rates.rates.get(fund.code) ?? 0;
             const value = focus?.valueOf.get(fund.code);
             const name = shortFundName(fund.name);

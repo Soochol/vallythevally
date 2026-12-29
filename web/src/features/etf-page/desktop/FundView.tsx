@@ -96,7 +96,7 @@ export function FundView({
   const fund = funds.find((entry) => entry.code === code) ?? null;
   const detail = useEtfFund(fund === null ? null : code);
   const shares = useEtfShares(code, SHARES_DAYS);
-  const stockMoves = useStockMoves(MOVE_DAYS, fund?.style === "passive" ? "all" : "active");
+  const stockMoves = useStockMoves(MOVE_DAYS, fund?.picksStocks === false ? "all" : "active");
   const [picking, setPicking] = useState(false);
   const moves = useMemo(() => (stockMoves.state === "ready" ? movesOfFund(stockMoves.stocks, code) : null), [stockMoves, code]);
   const changed = moves === null ? null : moves.bought.length + moves.sold.length;

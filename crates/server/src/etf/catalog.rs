@@ -5,8 +5,10 @@ use std::sync::{Arc, OnceLock};
 use domain::StockCode;
 use serde::Deserialize;
 
+use super::universe::{Issuers, is_stock_fund_name, listed_etfs, picks_stocks, style_of};
 use super::{EtfDataSource, EtfDataStatus, EtfStyle};
 use crate::api::KstDate;
+use crate::symbols::Directory;
 
 const SCHEMA_VERSION: u32 = 1;
 pub const MAX_WEIGHT_BPS: u32 = 10_000;
@@ -69,6 +71,12 @@ pub struct Fund {
     pub top_weight_bpss: u32,
     pub effective_holdings: f64,
     pub status: EtfDataStatus,
+}
+
+impl Fund {
+    pub fn picks_stocks(&self) -> bool {
+        picks_stocks(self)
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -142,7 +150,8 @@ impl Catalog {
         self.funds.push(fund);
     }
 
-    pub fn overlaid(&self, collected: &HashMap<StockCode, CollectedFund>, attempts: &HashMap<StockCode, Attempt>) -> Catalog {
+    pub fn overlaid(&self, collected: &HashMap<StockCode, CollectedFund>, domestic: &HashSet<StockCode>, attempts: &HashMap<StockCode, Attempt>, listing: Option<&Directory>) -> Catalog {
+        let listed = listing.map(listed_etfs);
         let mut names: HashMap<String, String> = self.stock_names.iter().map(|(code, name)| (code.as_str().to_owned(), name.clone())).collect();
         for pdf in collected.values() {
             for holding in &pdf.holdings {
@@ -151,12 +160,26 @@ impl Catalog {
         }
         let mut catalog = Catalog::default();
         for fund in &self.funds {
+            if collected.contains_key(&fund.code) && listed.as_ref().is_some_and(|listed| !listed.contains_key(&fund.code)) {
+                continue;
+            }
             let attempt = attempts.get(&fund.code);
             let merged = match collected.get(&fund.code) {
                 Some(pdf) => pdf.applied_to(fund, attempt),
                 None => Fund { status: EtfDataStatus { last_attempt_at: attempt.map(|a| a.at), refresh_failed: attempt.is_some_and(|a| a.failed), ..fund.status.clone() }, ..fund.clone() },
             };
             catalog.insert(merged, &names);
+        }
+        let issuers = Issuers::known_from(&self.funds);
+        let mut added: Vec<Fund> = listed
+            .iter()
+            .flatten()
+            .filter(|(code, name)| domestic.contains(code) && !self.by_code.contains_key(code) && is_stock_fund_name(name))
+            .filter_map(|(code, name)| Some(collected.get(code)?.as_fund(*code, name, issuers.of(name), attempts.get(code))))
+            .collect();
+        added.sort_by_key(|fund| fund.code);
+        for fund in added {
+            catalog.insert(fund, &names);
         }
         catalog
     }
@@ -279,8 +302,12 @@ pub struct Attempt {
 
 impl CollectedFund {
     fn applied_to(&self, fund: &Fund, attempt: Option<&Attempt>) -> Fund {
+        Fund { benchmark: fund.benchmark.clone(), style: fund.style, ..self.as_fund(fund.code, &fund.name, fund.issuer.clone(), attempt) }
+    }
+
+    fn as_fund(&self, code: StockCode, name: &str, issuer: String, attempt: Option<&Attempt>) -> Fund {
         let (holdings, top_weight_bpss, effective_holdings) = shaped(self.holdings.iter().map(|h| Holding { code: h.code, weight_bps: h.weight_bps }).collect());
         let status = EtfDataStatus { source: EtfDataSource::Collected, holdings_as_of: KstDate(self.as_of), last_attempt_at: attempt.map(|a| a.at), refresh_failed: attempt.is_some_and(|a| a.failed), holdings_updated_at: attempt.and_then(|a| a.holdings_updated_at) };
-        Fund { holdings, top_weight_bpss, effective_holdings, status, ..fund.clone() }
+        Fund { code, name: name.to_owned(), issuer, style: style_of(name), benchmark: String::new(), holdings, top_weight_bpss, effective_holdings, status }
     }
 }

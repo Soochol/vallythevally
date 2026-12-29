@@ -7,6 +7,7 @@ const fund = (name: string, netFlow5dWon: number | null): EtfFundSummary => ({
   name,
   issuer: "",
   style: "active",
+  picksStocks: true,
   benchmark: "",
   holdingsCount: 1,
   top5WeightBps: 0,

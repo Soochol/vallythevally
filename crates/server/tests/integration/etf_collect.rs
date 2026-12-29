@@ -30,6 +30,10 @@ const SECURITIES: &str = "102970";
 const CONSTRUCTION: &str = "117700";
 const STEEL: &str = "117680";
 const NOT_LISTED: &str = "117460";
+const INDEX_FUND: &str = "069500";
+const COVERED_CALL: &str = "498400";
+const LEVERAGE: &str = "122630";
+const OVERSEAS: &str = "133690";
 
 enum Reply {
     Body(String),
@@ -112,11 +116,21 @@ fn rows_with(code: &str, as_of: &str, stocks: &[(&str, &str, &str, &str)], cash:
     serde_json::to_string(&rows).unwrap()
 }
 
+fn etf_name(code: &str) -> String {
+    match code {
+        INDEX_FUND => "KODEX 200".into(),
+        COVERED_CALL => "KODEX 200커버드콜액티브".into(),
+        LEVERAGE => "KODEX 레버리지".into(),
+        OVERSEAS => "TIGER 미국나스닥100".into(),
+        _ => format!("가상ETF{code}"),
+    }
+}
+
 fn listed_market(etfs: &[&str]) -> KrxMarket {
     let mut market = KrxMarket::sample(KstDate::new(2026, 11, 19).unwrap());
     let template = market.stocks.iter().find(|s| s.code == krx::ETF).unwrap().clone();
     market.stocks.retain(|s| s.code != krx::ETF);
-    market.stocks.extend(etfs.iter().map(|code| KrxStock { code: (*code).into(), name: format!("가상ETF{code}"), ..template.clone() }));
+    market.stocks.extend(etfs.iter().map(|code| KrxStock { code: (*code).into(), name: etf_name(code), ..template.clone() }));
     market
 }
 
@@ -368,6 +382,42 @@ async fn a_failed_etf_keeps_its_previous_data_and_reports_a_failed_refresh() {
     }
     assert_eq!(rig.status(NOT_LISTED).await["refreshFailed"], false, "서버 종목 목록에 없는 ETF는 건드리지 않는다");
     assert_eq!(rig.get("/api/etf/funds").await["funds"].as_array().unwrap().len(), embedded.funds().len(), "일부가 실패해도 목록은 그대로 나온다");
+}
+
+#[tokio::test]
+async fn listed_domestic_stock_etfs_join_the_list_and_delisted_ones_leave() {
+    let etfs = [BANK, INDEX_FUND, COVERED_CALL, LEVERAGE, OVERSEAS];
+    let mut rig = Rig::new(&etfs).await;
+    for code in [BANK, INDEX_FUND, COVERED_CALL, LEVERAGE] {
+        rig.naver.ok(code, DAY_ONE, Day::One);
+    }
+    rig.naver.reply(OVERSEAS, Reply::Body(rows_with(OVERSEAS, DAY_ONE, &[("005930", "삼성전자", "5.00", "1.0000")], "95.00")));
+    rig.start("20261119130000").await;
+    rig.until_collected_as_of(&[BANK], DAY_ONE).await;
+    rig.until("다섯 ETF의 파일", || async { etfs.iter().all(|code| rig.pdf_file(DAY_ONE, &format!("{code}.json")).exists()) }).await;
+
+    let find = |list: &Value, code: &str| list["funds"].as_array().unwrap().iter().find(|fund| fund["code"] == code).cloned();
+    rig.until("새로 실린 ETF", || async {
+        let list = rig.get("/api/etf/funds").await;
+        find(&list, INDEX_FUND).is_some() && find(&list, COVERED_CALL).is_some()
+    })
+    .await;
+    let list = rig.get("/api/etf/funds").await;
+    let index = find(&list, INDEX_FUND).unwrap();
+    assert_eq!((index["name"].as_str(), index["issuer"].as_str(), index["style"].as_str(), index["benchmark"].as_str()), (Some("KODEX 200"), Some("삼성자산운용"), Some("passive"), Some("")));
+    let covered_call = find(&list, COVERED_CALL).unwrap();
+    assert_eq!((covered_call["style"].as_str(), covered_call["picksStocks"].as_bool()), (Some("active"), Some(false)));
+    assert!(find(&list, LEVERAGE).is_none(), "레버리지는 싣지 않는다");
+    assert!(find(&list, OVERSEAS).is_none(), "국내 주식 비중이 작은 ETF는 싣지 않는다");
+
+    rig.stop().await;
+    rig.kiwoom.set_krx_market(listed_market(&[COVERED_CALL]));
+    rig.start("20261119140000").await;
+    rig.until("상장폐지된 ETF가 빠진 목록", || async {
+        let list = rig.get("/api/etf/funds").await;
+        find(&list, COVERED_CALL).is_some() && find(&list, INDEX_FUND).is_none() && find(&list, BANK).is_none()
+    })
+    .await;
 }
 
 #[tokio::test]

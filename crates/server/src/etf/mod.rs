@@ -8,6 +8,7 @@ mod ma;
 mod map;
 mod shares;
 mod stock_flows;
+mod universe;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -132,6 +133,7 @@ pub struct EtfFundSummary {
     pub name: String,
     pub issuer: String,
     pub style: EtfStyle,
+    pub picks_stocks: bool,
     pub benchmark: String,
     pub holdings_count: u32,
     pub top5_weight_bps: u32,
@@ -395,6 +397,7 @@ fn summary<H: EtfHost>(st: &H, fund: &Fund, recent_activity: Option<EtfRecentAct
         name: fund.name.clone(),
         issuer: fund.issuer.clone(),
         style: fund.style,
+        picks_stocks: fund.picks_stocks(),
         benchmark: fund.benchmark.clone(),
         holdings_count: fund.holdings.len() as u32,
         top5_weight_bps: fund.top_weight_bpss,

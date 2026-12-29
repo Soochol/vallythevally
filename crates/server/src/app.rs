@@ -146,6 +146,7 @@ pub fn application_with_system(inputs: ApplicationInputs, system: impl Into<Syst
 
 pub fn application_with_source(inputs: ApplicationInputs, startup: impl Into<SystemStartup>, source: Arc<dyn MarketSource>) -> Arc<AppState> {
     let SystemStartup { state: system, key_setup, kis_factory, duckdb_threads, ws_seams } = startup.into();
+    let etf = crate::etf::EtfBook::following(inputs.symbols.updates());
     let ApplicationInputs { rest, clock, symbols, db, screener_store, stream: (stream, events), static_dir, screener_update_on_connect } = inputs;
     let generation = symbols.generation();
     let route = Arc::new(FeatureRoute::new(rest.clone(), clock.clone()));
@@ -212,7 +213,7 @@ pub fn application_with_source(inputs: ApplicationInputs, startup: impl Into<Sys
         seat_rules,
         rankings: RankingCache::with_generation(generation.clone()),
         market_overview: MarketOverview::with_generation(generation.clone()),
-        etf: Default::default(),
+        etf,
         kiwoom_catalog: Default::default(),
         market_control,
         shared_data: crate::shared_data::SharedData::with_clock(clock),

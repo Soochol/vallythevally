@@ -140,6 +140,7 @@ function seedStockApi(scenario: Scenario, code = CODE, base = 70_000): void {
             name: "KODEX 200",
             issuer: "삼성",
             style: "passive",
+            picksStocks: false,
             benchmark: "KOSPI 200",
             holdingsCount: 200,
             top5WeightBps: 4200,
