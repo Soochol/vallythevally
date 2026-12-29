@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import type { Bar } from "../src/api/generated/Bar";
 import type { Period } from "../src/api/generated/Period";
 import { SAVED_CHART_BASE_SETTINGS, extractPeriodSettings } from "../src/chart/settings";
-import { formatPercent, formatPrice, formatUnsignedPercent, formatVolume } from "../src/lib/format";
+import { formatEokAmount, formatPercent, formatPrice, formatUnsignedPercent, formatVolume } from "../src/lib/format";
 import { installChartProbe } from "./chart-probe";
 import { openChartSettings } from "./chart-settings-menu";
 import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, pickChartPeriod, type Scenario, test, withFirstChart } from "./harness";
@@ -29,7 +29,8 @@ function makeSeries(period: Period, count: number): Bar[] {
     const o = prevClose + (i % 2 === 0 ? 400 : -400);
     const h = Math.max(o, c, prevClose) + 700;
     const l = Math.min(o, c, prevClose) - 600;
-    bars.push({ t: BASE_TIME - (count - 1 - i) * step, o, h, l, c, v: 1_000 + i * 10 });
+    const minute = period === "3m" || period === "5m";
+    bars.push({ t: BASE_TIME - (count - 1 - i) * step, o, h, l, c, v: 1_000 + i * 10, ...(minute ? {} : { a: 30_000_000_000 + i * 1_000_000_000 }) });
   }
   return bars;
 }
@@ -37,12 +38,15 @@ function makeSeries(period: Period, count: number): Bar[] {
 function expectedOhlc(bar: Bar, prev: Bar) {
   const price = (value: number) => formatPrice(value, false);
   const priceChange = (value: number) => formatPercent(((value - prev.c) / prev.c) * 100);
+  const traded = (value: Bar) => value.a ?? ((value.h + value.l + value.c) / 3) * value.v;
+  const ratio = (value: number, base: number) => `${value > base ? "+" : ""}${formatUnsignedPercent((value / base) * 100)}`;
   const entries = [
     ["시", price(bar.o), bar.o, prev.c, priceChange(bar.o)],
     ["고", price(bar.h), bar.h, prev.c, priceChange(bar.h)],
     ["저", price(bar.l), bar.l, prev.c, priceChange(bar.l)],
     ["종", price(bar.c), bar.c, prev.c, priceChange(bar.c)],
-    ["량", formatVolume(bar.v), bar.v, prev.v, `${bar.v > prev.v ? "+" : ""}${formatUnsignedPercent((bar.v / prev.v) * 100)}`],
+    ["량", formatVolume(bar.v), bar.v, prev.v, ratio(bar.v, prev.v)],
+    ["대금", `${bar.a === undefined ? "약 " : ""}${formatEokAmount(traded(bar))}`, traded(bar), traded(prev), ratio(traded(bar), traded(prev))],
   ] as const;
   return {
     texts: entries.map(([label, text, , , change]) => `${label}${text} (${change})`),
@@ -149,7 +153,7 @@ for (const showLegend of [true, false]) {
     const changes = ohlcSpans(page).locator("span");
     const topMargin = () => page.evaluate(() => window.chartProbe.chart.priceScale("right").options().scaleMargins.top);
     const expectChangesHidden = async () => {
-      await expect(changes).toHaveCount(5);
+      await expect(changes).toHaveCount(6);
       for (const change of await changes.all()) await expect(change).toBeHidden();
       for (const value of await ohlcSpans(page).all()) await expect(value).toBeVisible();
     };
