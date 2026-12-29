@@ -132,7 +132,7 @@ const summary = (
   netFlow5dWon: base.netFlow5dWon ?? null,
 });
 
-const SNAPSHOT_STATUS = { source: "snapshot", holdingsAsOf: "2026-10-30", lastAttemptAt: null, refreshFailed: false } as const;
+const SNAPSHOT_STATUS = { source: "snapshot", holdingsAsOf: "2026-10-30", lastAttemptAt: null, refreshFailed: false, holdingsUpdatedAt: null } as const;
 
 export const ETF_DETAILS: readonly EtfFundDetail[] = [
   {
@@ -153,7 +153,7 @@ export const ETF_DETAILS: readonly EtfFundDetail[] = [
   },
   { fund: summary({ code: "091160", name: "KODEX 반도체", issuer: "삼성자산운용", style: "passive", benchmark: "KRX 반도체", status: SNAPSHOT_STATUS }, SEMICONDUCTOR), holdings: SEMICONDUCTOR, maAsOf: null },
   {
-    fund: summary({ code: "426030", name: "TIME 미국나스닥100액티브", issuer: "타임폴리오자산운용", style: "active", benchmark: "나스닥100", status: { source: "collected", holdingsAsOf: "2026-11-17", lastAttemptAt: 1_795_000_000, refreshFailed: true } }, NASDAQ),
+    fund: summary({ code: "426030", name: "TIME 미국나스닥100액티브", issuer: "타임폴리오자산운용", style: "active", benchmark: "나스닥100", status: { source: "collected", holdingsAsOf: "2026-11-17", lastAttemptAt: 1_795_000_000, refreshFailed: true, holdingsUpdatedAt: 1_794_885_660 } }, NASDAQ),
     holdings: NASDAQ,
     maAsOf: null,
   },

@@ -38,7 +38,7 @@ const fund = (
   netFlow5dWon: number | null = null,
 ): EtfFundSummary => ({
   code, name, issuer, style, benchmark: "", holdingsCount: 1, top5WeightBps: 100, effectiveHoldings: 1,
-  status: { source: "snapshot", holdingsAsOf: "2026-10-30", lastAttemptAt: null, refreshFailed: false },
+  status: { source: "snapshot", holdingsAsOf: "2026-10-30", lastAttemptAt: null, refreshFailed: false, holdingsUpdatedAt: null },
   recentActivity,
   latestAumWon,
   netFlow5dWon,

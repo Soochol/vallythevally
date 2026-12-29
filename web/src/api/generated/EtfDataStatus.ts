@@ -3,4 +3,4 @@ import type { EtfDataSource } from "./EtfDataSource";
 import type { KstDate } from "./KstDate";
 import type { UnixSeconds } from "./UnixSeconds";
 
-export type EtfDataStatus = { source: EtfDataSource, holdingsAsOf: KstDate, lastAttemptAt: UnixSeconds | null, refreshFailed: boolean, };
+export type EtfDataStatus = { source: EtfDataSource, holdingsAsOf: KstDate, lastAttemptAt: UnixSeconds | null, refreshFailed: boolean, holdingsUpdatedAt: UnixSeconds | null, };

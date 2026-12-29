@@ -120,7 +120,7 @@ impl Catalog {
         if let Some(reason) = snapshot_problem.or_else(|| holdings_as_of.clone().err()) {
             return Loaded { catalog, rejected: vec![Rejection { subject: "스냅샷".into(), reason }] };
         }
-        let status = EtfDataStatus { source: EtfDataSource::Snapshot, holdings_as_of: holdings_as_of.expect("위에서 확인했다"), last_attempt_at: None, refresh_failed: false };
+        let status = EtfDataStatus { source: EtfDataSource::Snapshot, holdings_as_of: holdings_as_of.expect("위에서 확인했다"), last_attempt_at: None, refresh_failed: false, holdings_updated_at: None };
         for fund in raw.funds {
             let subject = fund.get("code").map_or_else(|| "(코드 없음)".to_owned(), |code| code.as_str().map_or_else(|| code.to_string(), str::to_owned));
             let checked = serde_json::from_value::<RawFund>(fund).map_err(|e| format!("항목을 읽을 수 없습니다: {e}")).and_then(|fund| validated(fund, &raw.stocks, &status, &catalog.by_code));
@@ -256,14 +256,14 @@ fn shaped(mut holdings: Vec<Holding>) -> (Vec<Holding>, u32, f64) {
     (holdings, top_weight_bpss, effective_holdings)
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CollectedHolding {
     pub code: StockCode,
     pub name: String,
     pub weight_bps: u32,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CollectedFund {
     pub as_of: domain::KstDate,
     pub holdings: Vec<CollectedHolding>,
@@ -274,12 +274,13 @@ pub struct Attempt {
     pub at: crate::api::UnixSeconds,
     pub day: domain::KstDate,
     pub failed: bool,
+    pub holdings_updated_at: Option<crate::api::UnixSeconds>,
 }
 
 impl CollectedFund {
     fn applied_to(&self, fund: &Fund, attempt: Option<&Attempt>) -> Fund {
         let (holdings, top_weight_bpss, effective_holdings) = shaped(self.holdings.iter().map(|h| Holding { code: h.code, weight_bps: h.weight_bps }).collect());
-        let status = EtfDataStatus { source: EtfDataSource::Collected, holdings_as_of: KstDate(self.as_of), last_attempt_at: attempt.map(|a| a.at), refresh_failed: attempt.is_some_and(|a| a.failed) };
+        let status = EtfDataStatus { source: EtfDataSource::Collected, holdings_as_of: KstDate(self.as_of), last_attempt_at: attempt.map(|a| a.at), refresh_failed: attempt.is_some_and(|a| a.failed), holdings_updated_at: attempt.and_then(|a| a.holdings_updated_at) };
         Fund { holdings, top_weight_bpss, effective_holdings, status, ..fund.clone() }
     }
 }

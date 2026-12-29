@@ -102,7 +102,7 @@ async fn a_fund_detail_lists_holdings_by_weight_with_empty_ma_and_snapshot_statu
     for holding in holdings {
         assert_eq!(holding["ma"], json!({"ma20": null, "ma60": null, "ma120": null}));
     }
-    assert_eq!(detail["fund"]["status"], json!({"source": "snapshot", "holdingsAsOf": "2026-10-30", "lastAttemptAt": null, "refreshFailed": false}));
+    assert_eq!(detail["fund"]["status"], json!({"source": "snapshot", "holdingsAsOf": "2026-10-30", "lastAttemptAt": null, "refreshFailed": false, "holdingsUpdatedAt": null}));
 }
 
 #[tokio::test]

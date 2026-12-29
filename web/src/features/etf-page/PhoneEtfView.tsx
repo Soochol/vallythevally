@@ -17,6 +17,7 @@ import { AccumulationTab } from "./AccumulationTab";
 import { Failure, Loading, Notice } from "./EtfStates";
 import { FlowTab } from "./FlowTab";
 import { HistoryTab } from "./HistoryTab";
+import { catalogFreshness, fundFreshness } from "./holdingsFreshness";
 import { HoldingsTable } from "./HoldingsTable";
 import { OverlapTab } from "./OverlapTab";
 import { ReverseTab } from "./ReverseTab";
@@ -310,14 +311,14 @@ export function PhoneEtfView({
     listState.filter.issuer !== null ||
     listState.sort !== "name";
 
-  const freshnessFund = selectedFund ?? funds?.[0] ?? null;
+  const holdings = selectedFund ? fundFreshness(selectedFund.status) : catalogFreshness(funds ?? []);
   const statusSlot =
-    freshnessFund === null ? undefined : freshnessFund.status.refreshFailed ? (
+    holdings === null ? undefined : holdings.failed ? (
       <span className="phone-header-status" data-tone="failed">
         갱신 실패
       </span>
     ) : (
-      <span className="phone-header-status">{formatAsOfShort(freshnessFund.status.holdingsAsOf)}</span>
+      <span className="phone-header-status">{formatAsOfShort(holdings.asOf)}</span>
     );
 
   const handleSelectMarketTab = (next: PhoneEtfTabId) => {

@@ -3,10 +3,14 @@ import { formatFlowWon } from "../etfModel";
 
 const WHOLE_PERCENT_FROM_BPS = 1_000;
 
-
 export function dayText(isoDate: string): string {
   const [, month, day] = isoDate.split("-");
   return `${Number(month)}월 ${Number(day)}일`;
+}
+
+export function dayRangeText(fromDate: string, toDate: string): string {
+  const sameMonth = fromDate.slice(0, 7) === toDate.slice(0, 7);
+  return `${dayText(fromDate)}~${sameMonth ? `${Number(toDate.slice(8))}일` : dayText(toDate)}`;
 }
 
 export const weightText = (bps: number): string => (bps / 100).toFixed(bps < WHOLE_PERCENT_FROM_BPS ? 1 : 0);
