@@ -75,19 +75,19 @@ describe("평단가 점 위치", () => {
       [known(6, 190_100), 190_100],
       [{ kind: "known", position: null }, null],
     ];
-    expect(steps.map(([holding]) => thenAveragePrice(holding, rowPrices))).toEqual(steps.map(([, dot]) => dot));
+    expect(steps.map(([holding]) => thenAveragePrice(holding, rowPrices, "stock"))).toEqual(steps.map(([, dot]) => dot));
   });
 
   it("평단가가 호가 단위 사이면 가장 가까운 줄에 찍힌다", () => {
-    expect(thenAveragePrice(known(10, 190_130), rowPrices)).toBe(190_100);
-    expect(thenAveragePrice(known(10, 190_170), rowPrices)).toBe(190_200);
+    expect(thenAveragePrice(known(10, 190_130), rowPrices, "stock")).toBe(190_100);
+    expect(thenAveragePrice(known(10, 190_170), rowPrices, "stock")).toBe(190_200);
   });
 
   it("받는 중이거나 알 수 없거나 사다리 밖이거나 시각이 없으면 점이 없고 지금 평단가로 대신하지 않는다", () => {
-    expect(thenAveragePrice({ kind: "loading" }, rowPrices)).toBeNull();
-    expect(thenAveragePrice({ kind: "unknown", reason: "history_cut" }, rowPrices)).toBeNull();
-    expect(thenAveragePrice(known(1, 250_000), rowPrices)).toBeNull();
-    expect(thenAveragePrice(null, rowPrices)).toBeNull();
+    expect(thenAveragePrice({ kind: "loading" }, rowPrices, "stock")).toBeNull();
+    expect(thenAveragePrice({ kind: "unknown", reason: "history_cut" }, rowPrices, "stock")).toBeNull();
+    expect(thenAveragePrice(known(1, 250_000), rowPrices, "stock")).toBeNull();
+    expect(thenAveragePrice(null, rowPrices, "stock")).toBeNull();
   });
 });
 

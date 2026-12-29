@@ -172,9 +172,9 @@ function OrderBody({
   const { body, rows, expected } = useLadderView(market, { code, windowId: id, pager: infoPager, pickSource: "order", holdRows: dragging });
   const averagePrice = useMemo(() => {
     if (!settings.averageDot) return null;
-    if (replayViewingPast) return thenAveragePrice(thenHolding, rows.map((row) => row.price));
-    return replayLocked ? null : averageRowPrice(rows.map((row) => row.price), holding?.averagePrice ?? null);
-  }, [settings.averageDot, replayViewingPast, thenHolding, replayLocked, rows, holding?.averagePrice]);
+    if (replayViewingPast) return thenAveragePrice(thenHolding, rows.map((row) => row.price), market.tickRule);
+    return replayLocked ? null : averageRowPrice(rows.map((row) => row.price), holding?.averagePrice ?? null, market.tickRule);
+  }, [settings.averageDot, replayViewingPast, thenHolding, replayLocked, rows, holding?.averagePrice, market.tickRule]);
   const holdingView = useMemo<HoldingView>(
     () => (replayViewingPast ? { kind: "then", holding: thenHolding, price: market.headPrice, fills: replayFills.summary } : replayLocked ? { kind: "now_during_replay" } : { kind: "live" }),
     [replayViewingPast, thenHolding, market.headPrice, replayFills.summary, replayLocked],

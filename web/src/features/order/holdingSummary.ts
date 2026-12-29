@@ -8,12 +8,13 @@ import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { SIDE_LABEL } from "../../lib/orderSide";
 import { isMarketOpen } from "../../lib/time";
 import { formatPercent, formatPrice, MINUS } from "../../lib/format";
+import type { TickRule } from "../../lib/tick";
 import { DEFAULT_TRADING_HOURS, formatClockMinute, isAfterMarketUnsupported, sessionSchedule, type TradingHours } from "../../lib/marketSession";
 import { liveTradedQuoteOf, type WatchQuote } from "../../stores/quoteBook";
 import { formatShares, formatWon } from "../market-window/format";
 import { secondOfDay } from "../../feed/tradeTape";
 import type { Position, ReplayHolding, SideFillSummary, UnknownPositionReason } from "../../journal/replayFills";
-import type { LadderFillSummary } from "../replay-fills/rowFills";
+import { type LadderFillSummary, snapToTick } from "../replay-fills/rowFills";
 import { bookPriceOf, groupKey, type PriceGroup } from "./orderRules";
 import type { PendingWrite } from "./pendingWrites";
 import type { HeldNow } from "../replay-fills/useReplayFills";
@@ -211,8 +212,8 @@ export function heldNowOf({ data, isError, updatedAt }: Pick<AccountBalanceState
   return { kind: isError || !readable ? "failed" : "loading" };
 }
 
-export const thenAveragePrice = (holding: ReplayHolding | null, rowPrices: readonly (number | null)[]): number | null =>
-  averageRowPrice(rowPrices, thenPosition(holding)?.averagePrice ?? null);
+export const thenAveragePrice = (holding: ReplayHolding | null, rowPrices: readonly (number | null)[], rule: TickRule): number | null =>
+  averageRowPrice(rowPrices, thenPosition(holding)?.averagePrice ?? null, rule);
 
 const listedSellQuantity = (groups: ReadonlyMap<string, PriceGroup>, price: number): number => {
   const group = groups.get(groupKey("sell", price));
@@ -254,24 +255,10 @@ export function sellableFill(holding: TradingHolding | null, sellOrdered: number
 export const costTitle = (holding: Pick<TradingHolding, "averagePrice" | "quantity"> | null): string | undefined =>
   holding === null ? undefined : formatWon(Math.round(holding.averagePrice * holding.quantity));
 
-export function averageRowPrice(rowPrices: readonly (number | null)[], average: number | null): number | null {
+export function averageRowPrice(rowPrices: readonly (number | null)[], average: number | null, rule: TickRule): number | null {
   if (average === null || !(average > 0)) return null;
-  let min = Infinity;
-  let max = -Infinity;
-  let best: number | null = null;
-  let bestGap = Infinity;
-  for (const price of rowPrices) {
-    if (price === null) continue;
-    if (price < min) min = price;
-    if (price > max) max = price;
-    const gap = Math.abs(price - average);
-    if (gap < bestGap) {
-      bestGap = gap;
-      best = price;
-    }
-  }
-  if (best === null || average < min || average > max) return null;
-  return best;
+  const quoted = snapToTick(average, rule);
+  return rowPrices.includes(quoted) ? quoted : null;
 }
 
 const AFTER_HOURS_END_SECOND = 20 * 3600;
