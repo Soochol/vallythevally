@@ -1183,3 +1183,26 @@ test("아래에 떠 있는 매매 복기 조작 줄은 캡처에서 가려지고
   await page.locator(".page-stage").evaluate((stage) => stage.scrollTo(0, stage.scrollHeight));
   await expect.poll(bottomOf).toBe(before);
 });
+
+for (const width of [1920, 1100]) {
+  test(`${width}px에서 복기와 수익 분석을 오가도 떠 있는 조작 줄의 단추가 움직이지 않는다`, async ({ page, context, scenario, kiwoom, gateway }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await setupDirectJournal(page, context, scenario, kiwoom, gateway, [], JOURNAL_NOW);
+    await page.getByTestId("journal-enable-demo").click();
+    const bar = page.locator(".page-float-bar");
+    const month = bar.getByRole("group", { name: "기간 단위" }).getByRole("button", { name: "월", exact: true });
+    const places = async () => {
+      const boxes = await Promise.all([bar, page.getByTestId("journal-back-btn"), page.getByTestId("journal-go-analytics"), month].map((item) => item.boundingBox()));
+      return boxes.map((box) => [Math.round(box!.x), Math.round(box!.y + box!.height)]);
+    };
+    await month.click();
+    await expect(bar.getByRole("combobox", { name: "종목 거르기" })).toBeVisible();
+    const studio = await places();
+    await page.getByTestId("journal-go-analytics").click();
+    await expect(bar.getByTestId("analytics-cost-switch")).toBeVisible();
+    expect(await places()).toEqual(studio);
+    await page.getByTestId("journal-back-btn").click();
+    await expect(bar.getByRole("combobox", { name: "종목 거르기" })).toBeVisible();
+    expect(await places()).toEqual(studio);
+  });
+}

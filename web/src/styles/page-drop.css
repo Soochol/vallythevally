@@ -67,7 +67,9 @@
   .page-float-bar :is(.eb-actions, .jrn-top-inner, .bt-topbar-actions) { flex-wrap:wrap; min-width:0; min-height:0; margin:0; padding:0; gap:var(--s2); justify-content:center; }
   .page-float-bar .bt-topbar-actions { order:1; gap:var(--s1); }
   .page-float-bar .jrn-tabs { order:-1; margin:0; }
-  .page-float-bar .jrn-grow { display:none; }
+  .page-float-bar:has(> .jrn-tabs) { align-items:flex-end; justify-content:flex-start; width:1120px; }
+  .page-float-bar .jrn-top-inner { flex:1 1 0; flex-wrap:wrap-reverse; justify-content:flex-start; }
+  .page-float-bar .jrn-step { min-height:34px; }
   .page-float-bar :is(.jrn-tabs, .ui-tabs):has(> .page-plate) { background:none; }
   [data-page-drop]:has(> .page-float > .page-float-bar:not(:empty)) > .page-frame-body:not(:has(.bt-report)), [data-page-drop] .bt-report { padding-bottom:var(--page-float-room, 88px); }
   [data-page-drop]:has(> .page-frame-body > .jrn-root) { height:auto; }
