@@ -211,6 +211,7 @@ enum Kind {
     Bollinger { window: Window, k: f64 },
     Ichimoku { conversion: Midpoint, base: Midpoint, span_b: Midpoint },
     Volume { ma: Option<Sma> },
+    TradedValue { ma: Option<Sma> },
     Rsi { rsi: Wilder, signal: Option<Sma> },
     Macd { fast: Ema, slow: Ema, signal: Ema },
     StochSlow { high: Window, low: Window, smooth: Sma, d: Sma },
@@ -228,6 +229,7 @@ impl State {
                 span_b: Midpoint::new(span_b),
             },
             Spec::Volume { ma_period } => Kind::Volume { ma: ma_period.map(Sma::new) },
+            Spec::TradedValue { ma_period } => Kind::TradedValue { ma: ma_period.map(Sma::new) },
             Spec::Rsi { period, signal } => Kind::Rsi {
                 rsi: Wilder { period: f64::from(period), prev_close: None, seen: 0, gain: 0.0, loss: 0.0 },
                 signal: signal.map(Sma::new),
@@ -260,6 +262,8 @@ impl State {
             }
             Kind::Volume { ma: None } => values(&[bar.volume]),
             Kind::Volume { ma: Some(ma) } => values(&[bar.volume, ma.step(bar.volume)]),
+            Kind::TradedValue { ma: None } => values(&[bar.traded_value]),
+            Kind::TradedValue { ma: Some(ma) } => values(&[bar.traded_value, on_defined(bar.traded_value, |v| ma.step(v))]),
             Kind::Rsi { rsi, signal } => {
                 let r = rsi.step(bar.close);
                 match signal {
@@ -300,7 +304,8 @@ impl State {
                 db.copy_from(sb);
                 ds.copy_from(ss);
             }
-            (Kind::Volume { ma: Some(d) }, Kind::Volume { ma: Some(s) }) => d.copy_from(s),
+            (Kind::Volume { ma: Some(d) }, Kind::Volume { ma: Some(s) })
+            | (Kind::TradedValue { ma: Some(d) }, Kind::TradedValue { ma: Some(s) }) => d.copy_from(s),
             (Kind::Rsi { rsi: dr, signal: Some(ds) }, Kind::Rsi { rsi: sr, signal: Some(ss) }) => {
                 *dr = sr.clone();
                 ds.copy_from(ss);
@@ -331,7 +336,7 @@ impl State {
             Kind::Ichimoku { conversion, base, span_b } => {
                 conversion.heap_bytes() + base.heap_bytes() + span_b.heap_bytes()
             }
-            Kind::Volume { ma } => ma.as_ref().map_or(0, Sma::heap_bytes),
+            Kind::Volume { ma } | Kind::TradedValue { ma } => ma.as_ref().map_or(0, Sma::heap_bytes),
             Kind::Rsi { signal, .. } => signal.as_ref().map_or(0, Sma::heap_bytes),
             Kind::Macd { fast, slow, signal } => fast.heap_bytes() + slow.heap_bytes() + signal.heap_bytes(),
             Kind::StochSlow { high, low, smooth, d } => {

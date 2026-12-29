@@ -101,6 +101,7 @@ pub(crate) fn build_bar_input(t: Cell, mask: u8, get: impl Fn(BarField) -> u128)
         low: read(INPUT_LOW, BarField::Low),
         close: read(INPUT_CLOSE, BarField::Close),
         volume: read(INPUT_VOLUME, BarField::Volume),
+        traded_value: f64::NAN,
     }
 }
 
