@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ExecutionForensic } from "../../api/generated/ExecutionForensic";
 import { FillsNeeded, type FillRequest } from "./AllFillsRequest";
 import { FilteredResults } from "./FilteredResults";
+import { isHeldId, soldAfterHeld, soldAlongside, type HeldInPeriod } from "./heldTrades";
 import { hitHostOf } from "./hitHost";
 import { FillsTable } from "./FillsTable";
 import { fillOfKey, keyedFills } from "./journalFills";
@@ -57,6 +58,7 @@ interface Props {
   readonly periodTrades: readonly JournalTrade[];
   readonly filteredTrades: readonly JournalTrade[];
   readonly visibleList: readonly JournalTrade[];
+  readonly held: HeldInPeriod;
   readonly sales: readonly OpenSale[];
   readonly saleStatusOf: (sale: OpenSale) => SaleStatus;
   readonly counting: boolean;
@@ -89,6 +91,7 @@ export function JournalStudioView({
   periodTrades,
   filteredTrades,
   visibleList,
+  held,
   sales,
   saleStatusOf,
   counting,
@@ -149,27 +152,34 @@ export function JournalStudioView({
   const symbolNames = useMemo(() => {
     const map = new Map<string, string>();
     for (const sale of sales) map.set(sale.code, sale.name);
-    for (const t of allTrades) map.set(t.code, t.name);
+    for (const t of [...allTrades, ...held.period]) map.set(t.code, t.name);
     return map;
-  }, [allTrades, sales]);
+  }, [allTrades, held.period, sales]);
 
   const periodSymbols = useMemo(() => {
     const map = new Map<string, string>();
     for (const sale of sales) map.set(sale.code, sale.name);
-    for (const t of periodTrades) map.set(t.code, t.name);
+    for (const t of [...periodTrades, ...held.period]) map.set(t.code, t.name);
     if (filters.sym !== null && !map.has(filters.sym)) {
       map.set(filters.sym, symbolNames.get(filters.sym) ?? filters.sym);
     }
     return [...map.entries()].sort((a, b) => a[1].localeCompare(b[1], "ko"));
-  }, [periodTrades, sales, filters.sym, symbolNames]);
+  }, [periodTrades, held.period, sales, filters.sym, symbolNames]);
 
-  const groups = useMemo(
+  const soldGroups = useMemo(
     () => buildDaySymbolGroups(visibleList, sort, sortDir, afterCost),
     [visibleList, sort, sortDir, afterCost],
   );
+  const heldGroups = useMemo(
+    () => buildDaySymbolGroups(held.visible, sort, sortDir, afterCost),
+    [held.visible, sort, sortDir, afterCost],
+  );
+  const groups = useMemo(() => [...heldGroups, ...soldGroups], [heldGroups, soldGroups]);
 
   const shownSales = useMemo(() => salesMatchingFilters(sales, filters, quick), [sales, filters, quick]);
-  const rows = useMemo(() => listRows(groups, shownSales, sort, sortDir, afterCost), [groups, shownSales, sort, sortDir, afterCost]);
+  const heldRows = useMemo(() => listRows(heldGroups, [], sort, sortDir, afterCost), [heldGroups, sort, sortDir, afterCost]);
+  const soldRows = useMemo(() => listRows(soldGroups, shownSales, sort, sortDir, afterCost), [soldGroups, shownSales, sort, sortDir, afterCost]);
+  const rows = useMemo(() => [...heldRows, ...soldRows], [heldRows, soldRows]);
   const activeSale = useMemo(() => {
     const picked = selection?.kind === "group" && !groups.some((group) => group.key === selection.key)
       ? shownSales.find((sale) => sale.key === selection.key)
@@ -185,6 +195,11 @@ export function JournalStudioView({
       for (const group of groups) {
         const trade = group.trades.find((t) => t.id === selection.id);
         if (trade !== undefined) return { kind: "trade", group, trade };
+      }
+      if (isHeldId(selection.id)) {
+        const trade = soldAfterHeld(selection.id, groups.flatMap((group) => group.trades));
+        const group = groups.find((candidate) => trade !== undefined && candidate.trades.includes(trade));
+        return trade === undefined || group === undefined ? null : { kind: "trade", group, trade };
       }
     }
     if (selection?.kind === "group") {
@@ -211,10 +226,11 @@ export function JournalStudioView({
   const activeTf = activeTrades.length > 0 ? tfOverride ?? autoTfForTrades(activeTrades) : "1";
 
   const glyphCap = useMemo(() => {
-    if (visibleList.length === 0) return 5;
-    const reaches = visibleList.map((t) => Math.max(t.afterBuy?.high ?? 0, -(t.afterBuy?.low ?? 0), Math.abs(t.exitRet))).sort((a, b) => a - b);
+    const shown = [...visibleList, ...held.visible];
+    if (shown.length === 0) return 5;
+    const reaches = shown.map((t) => Math.max(t.afterBuy?.high ?? 0, -(t.afterBuy?.low ?? 0), Math.abs(t.exitRet))).sort((a, b) => a - b);
     return Math.max(1.2, reaches[Math.floor((reaches.length - 1) * 0.9)] ?? 5);
-  }, [visibleList]);
+  }, [visibleList, held.visible]);
 
   const showDayHeaders = sort === "time" && range[0] !== range[1];
   const tokens = useMemo(() => activeFilterTokens(filters, symbolNames), [filters, symbolNames]);
@@ -276,11 +292,13 @@ export function JournalStudioView({
     [bucketTrades, range, period.type, afterCost, sales, filters],
   );
   const reviewed = useCallback((trade: JournalTrade) => isReviewed(trade, notes[trade.id]), [notes]);
-  const reviewedCount = useMemo(() => filteredTrades.filter(reviewed).length, [filteredTrades, reviewed]);
+  const reviewable = useMemo(() => [...filteredTrades, ...held.filtered], [filteredTrades, held.filtered]);
+  const reviewedCount = useMemo(() => reviewable.filter(reviewed).length, [reviewable, reviewed]);
   const ordered = useMemo(() => groups.flatMap((g) => g.trades), [groups]);
   const upcoming = selectedTrade === null ? null : nextUnreviewed(ordered, selectedTrade.id, reviewed);
   const replay = useReplay(selectedTrade, bars, activeTf);
   const unsold = replay.known.sold ? null : replay.shownTrade;
+  const selectedHeld = selectedTrade?.held === undefined ? null : selectedTrade;
   const highlightFill = useMemo(() => fillOfKey(keyedFills(unsold === null ? activeTrades : [unsold]), highlightKey), [unsold, activeTrades, highlightKey]);
   const observed = useMemo(() => {
     if (selectedTrade === null || !replay.known.sold) return [];
@@ -294,22 +312,28 @@ export function JournalStudioView({
     window.setTimeout(() => setSavedFlash(false), 1100);
   };
 
+  const keepSelected = (id: string) => {
+    if (selection?.kind !== "trade" || selection.id !== id) selectTrade(id);
+  };
+
   const toggleTag = (tag: string) => {
     if (selectedTrade === null) return;
+    keepSelected(selectedTrade.id);
     if (onToggleTradeTag !== undefined) {
       onToggleTradeTag(selectedTrade, tag, selectedTrade.defaultMemo, selectedTrade.defaultTags);
     } else {
-      toggleTradeTag(selectedTrade.id, tag, selectedTrade.defaultMemo, selectedTrade.defaultTags);
+      toggleTradeTag(selectedTrade.id, tag, selectedNote?.memo ?? selectedTrade.defaultMemo, selectedNote?.tags ?? selectedTrade.defaultTags);
       triggerFlash();
     }
   };
 
   const writeMemo = (memo: string) => {
     if (selectedTrade === null) return;
+    keepSelected(selectedTrade.id);
     if (onSaveMemo !== undefined) {
       onSaveMemo(selectedTrade, memo, selectedTrade.defaultTags);
     } else {
-      saveMemo(selectedTrade.id, memo, selectedTrade.defaultTags);
+      saveMemo(selectedTrade.id, memo, selectedNote?.tags ?? selectedTrade.defaultTags);
       triggerFlash();
     }
   };
@@ -377,7 +401,7 @@ export function JournalStudioView({
         tokens={extraTokens}
         summary={summary}
         reviewedCount={reviewedCount}
-        tradeCount={filteredTrades.length}
+        tradeCount={reviewable.length}
         isSyncingHistory={isSyncingHistory}
         pendingDays={pendingDays}
         fillRequest={fillRequest}
@@ -397,6 +421,7 @@ export function JournalStudioView({
             afterCost={afterCost}
             summary={summary}
             counting={counting}
+            heldCount={held.filtered.length}
             buckets={buckets}
             activeBucket={period.type === "day" ? (selectedTrade?.id ?? null) : filters.day}
             onPick={(bucket) => (period.type === "day" ? selectTrade(bucket.key) : toggleFilter("day", bucket.key))}
@@ -404,13 +429,15 @@ export function JournalStudioView({
 
           <section className="jrn-studio page-split" aria-label="타점 복기 스튜디오">
             <TradeList
-              rows={rows}
+              heldRows={heldRows}
+              heldNotice={held.notice}
+              rows={soldRows}
               saleStatusOf={saleStatusOf}
               counting={counting}
               count={visibleList.length}
               sort={sort}
               quick={quick}
-              quickCount={(value) => filteredTrades.filter((trade) => matchesQuick(trade, value, reviewed)).length}
+              quickCount={(value) => reviewable.filter((trade) => matchesQuick(trade, value, reviewed)).length}
               activeKey={activeRowKey}
               showDayHeaders={showDayHeaders}
               singleDay={range[0] === range[1]}
@@ -435,7 +462,7 @@ export function JournalStudioView({
                 <div className="jrn-detail-empty">거래를 선택하면 차트와 체결 내역이 표시됩니다</div>
               ) : (
                 <>
-                  <TradeDetailHead group={activeGroup} trade={selectedTrade} totals={activeTotals} tf={activeTf} onTf={setTf} position={position} sold={unsold === null} />
+                  <TradeDetailHead group={activeGroup} trade={selectedTrade} totals={activeTotals} tf={activeTf} onTf={setTf} position={position} sold={unsold === null} soldAlongside={selectedHeld === null ? 0 : soldAlongside(selectedHeld, allTrades)} />
 
                   {activeGroup.trades.length > 1 && (
                     <div className="jrn-rt-tabs" role="group" aria-label="회차 선택" data-testid="journal-rt-tabs">
@@ -503,6 +530,7 @@ export function JournalStudioView({
                         note={selectedNote}
                         saveState={noteSaveStateOf?.(selectedTrade.id)}
                         savedFlash={savedFlash}
+                        held={selectedHeld !== null}
                         reviewed={reviewed(selectedTrade!)}
                         hasNext={upcoming !== null}
                         onToggleTag={toggleTag}
@@ -541,7 +569,7 @@ export function JournalStudioView({
                         trades={unsold === null ? activeTrades : [unsold]}
                         grouped={resolved.kind === "group"}
                         day={activeGroup.day}
-                        afterCost={afterCost && unsold === null}
+                        afterCost={afterCost && unsold === null && selectedHeld === null}
                         highlightKey={highlightKey}
                         onHighlight={setHighlightKey}
                       />

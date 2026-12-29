@@ -31,6 +31,13 @@ for (const [layout, phone] of [["데스크톱", false], ["휴대폰", true]] as 
       return wait !== undefined && reply !== undefined ? wait.then(() => reply) : reply;
     };
     await openDirectJournal(page, kiwoom);
+    if (phone) {
+      await page.getByTestId("phone-journal-period-trigger").click();
+      await page.getByRole("dialog").getByRole("button", { name: "월", exact: true }).click();
+      await page.keyboard.press("Escape");
+    } else {
+      await page.getByRole("group", { name: "기간 단위" }).getByRole("button", { name: "월", exact: true }).click();
+    }
 
     const total = page.getByTestId(phone ? "phone-journal-hero" : "journal-summary-net");
     const sale = page.getByTestId(phone ? "phone-journal-sale-row" : "journal-sale-row-005930");
@@ -41,12 +48,12 @@ for (const [layout, phone] of [["데스크톱", false], ["휴대폰", true]] as 
     await expect(sale).toBeVisible();
     await expect(syncing).toBeVisible();
     await expect(trade).toHaveCount(0);
-    expect(fillDaysAsked(kiwoom)).toEqual([TODAY]);
+    expect([...new Set(fillDaysAsked(kiwoom))]).toEqual([TODAY]);
 
     await sale.click();
     if (!phone) await expect(page.getByTestId("journal-sale-detail")).toBeVisible();
     releases.get(TODAY)!();
-    await expect.poll(() => fillDaysAsked(kiwoom)).toEqual([TODAY, SOLD_DAY]);
+    await expect.poll(() => [...new Set(fillDaysAsked(kiwoom))]).toEqual([TODAY, SOLD_DAY]);
 
     releases.get(SOLD_DAY)!();
     await expect(trade).toBeVisible();

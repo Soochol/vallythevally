@@ -55,6 +55,7 @@ enum SpecKey {
     Bollinger(u16, u64),
     Ichimoku(u16, u16, u16, u16),
     Volume(Option<u16>),
+    TradedValue(Option<u16>),
     Rsi(u16, Option<u16>),
     Macd(u16, u16, u16),
     StochSlow(u16, u16, u16),
@@ -67,6 +68,7 @@ impl SpecKey {
             Spec::Bollinger { period, k } => SpecKey::Bollinger(period, canonical_bits(k)),
             Spec::Ichimoku { conversion, base, span_b, displacement } => SpecKey::Ichimoku(conversion, base, span_b, displacement),
             Spec::Volume { ma_period } => SpecKey::Volume(ma_period),
+            Spec::TradedValue { ma_period } => SpecKey::TradedValue(ma_period),
             Spec::Rsi { period, signal } => SpecKey::Rsi(period, signal),
             Spec::Macd { fast, slow, signal } => SpecKey::Macd(fast, slow, signal),
             Spec::StochSlow { k, d, smooth } => SpecKey::StochSlow(k, d, smooth),
@@ -308,6 +310,7 @@ impl Indicator {
                 Input::Low => INPUT_LOW,
                 Input::Close => INPUT_CLOSE,
                 Input::Volume => INPUT_VOLUME,
+                Input::TradedValue => 0,
             }
         })
     }
@@ -491,6 +494,7 @@ fn input_field(input: Input) -> BarField {
         Input::Low => BarField::Low,
         Input::Close => BarField::Close,
         Input::Volume => BarField::Volume,
+        Input::TradedValue => BarField::TradedValue,
     }
 }
 

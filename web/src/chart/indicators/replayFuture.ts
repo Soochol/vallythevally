@@ -13,6 +13,7 @@ import {
   isAnchoredVwap,
   isProPriceOverlay,
   isTechnical,
+  isTradeBarLine,
   type PlotLineId,
 } from "./kinds";
 import { type ChartMaterial, type MaterialColumns, materialsIn, materialsUsedBy, readCodes } from "./materials";
@@ -57,6 +58,7 @@ export interface ReplayFutureHost<
 > {
   readonly openPort: OpenPort;
   readonly period: () => Period;
+  readonly isIndex: () => boolean;
   readonly tokens: () => ThemeTokens;
   readonly viTimes: () => readonly UnixSeconds[];
   readonly isBroken: () => boolean;
@@ -73,6 +75,8 @@ export interface ReplayFutureHost<
 }
 
 export const volumePoint = (b: Bar): Point => ({ t: b.t, v: b.v, up: b.c >= b.o });
+export const tradedWonOf = (bar: Bar, isIndex: boolean): number => bar.a ?? (isIndex ? Number.NaN : bar.c * bar.v);
+const tradedValuePoint = (bar: Bar, isIndex: boolean): Point => ({ ...volumePoint(bar), v: tradedWonOf(bar, isIndex) });
 export const isPlainVolume = (spec: IndicatorConfig["spec"]): boolean =>
   spec.kind === "volume" && spec.maPeriod === null;
 export const usesWorker = (config: IndicatorConfig): boolean =>
@@ -85,7 +89,7 @@ export function engineRequest({ id, spec }: IndicatorConfig): EngineRequest {
   return { id, script: { source: spec.definition.source, params: Object.fromEntries(customParams(spec).map(({ key, value }) => [key, value])), materials: materialsIn(spec.definition.series), reads: readCodes(spec), lines, alerts } };
 }
 
-export function columnsOf(bars: readonly Bar[]): Columns {
+export function columnsOf(bars: readonly Bar[], isIndex: boolean): Columns {
   const col = (f: (b: Bar) => number) => Float64Array.from(bars, f);
   return {
     t: col((b) => b.t),
@@ -94,7 +98,7 @@ export function columnsOf(bars: readonly Bar[]): Columns {
     l: col((b) => b.l),
     c: col((b) => b.c),
     v: col((b) => b.v),
-    value: col((b) => b.a ?? Number.NaN),
+    value: col((b) => tradedWonOf(b, isIndex)),
   };
 }
 
@@ -307,7 +311,7 @@ export class ReplayFutureIndicators<
         broken: () => {},
       });
     }
-    const cols = columnsOf(state.fullBars);
+    const cols = columnsOf(state.fullBars, this.host.isIndex());
     const materials = this.host.materialsOf(materialsUsedBy(workerConfigs), state.fullBars);
     const frames = this.host.framesOf(workerConfigs);
     this.port.post(
@@ -327,13 +331,18 @@ export class ReplayFutureIndicators<
   }
 
   attachVolumeGhost(line: TLine, visible: boolean): void {
-    if (line.overlay || line.id !== "volume" || typeof line.series.attachPrimitive !== "function") return;
+    if (line.overlay || !isTradeBarLine(line.id) || typeof line.series.attachPrimitive !== "function") return;
     const ghost = new VolumeFormingGhost();
     line.series.attachPrimitive(ghost);
     line.volumeGhost = ghost;
     if (this.current?.hasFormingCurrent && visible) {
-      ghost.setState(this.current.formingFull, this.host.tokens());
+      ghost.setState(this.ghostPoint(line.id, this.current.formingFull), this.host.tokens());
     }
+  }
+
+  private ghostPoint(line: PlotLineId, bar: Bar | null): Point | null {
+    if (bar === null) return null;
+    return line === "tradedValue" ? tradedValuePoint(bar, this.host.isIndex()) : volumePoint(bar);
   }
 
   detachVolumeGhost(line: TLine): void {
@@ -347,7 +356,7 @@ export class ReplayFutureIndicators<
     const tokens = this.host.tokens();
     for (const s of this.host.shownEntries()) {
       for (const line of s.lines) {
-        line.volumeGhost?.setState(s.config.visible ? ghost : null, tokens);
+        line.volumeGhost?.setState(s.config.visible ? this.ghostPoint(line.id, ghost) : null, tokens);
       }
     }
   }

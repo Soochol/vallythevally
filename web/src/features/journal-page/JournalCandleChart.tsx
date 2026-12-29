@@ -239,7 +239,8 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
   const primaryTrade = trades[0]!;
   const tradesKey = trades.map((t) => t.id).join("|");
   const minEntryDay = trades.reduce((min, t) => (t.entryDay < min ? t.entryDay : min), primaryTrade.entryDay);
-  const maxExitDay = trades.reduce((max, t) => (t.exitDay > max ? t.exitDay : max), primaryTrade.exitDay);
+  const lastDayOf = (trade: JournalTrade) => (trade.held === undefined ? trade.exitDay : today);
+  const maxExitDay = trades.reduce((max, t) => (lastDayOf(t) > max ? lastDayOf(t) : max), lastDayOf(primaryTrade));
   const period = TF_TO_PERIOD[tf];
   const venueParam: Venue = resolveTradesVenue(trades);
   const isDemo = trades.some((t) => t.demoSeed !== null);
@@ -765,7 +766,7 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
 
   useEffect(() => {
     if (resetTick !== 0) focusTrades();
-  }, [resetTick, trades, tf]);
+  }, [resetTick, tradesKey, tf]);
 
   const tfName = JOURNAL_TFS.find((entry) => entry.tf === tf)?.label ?? tf;
 

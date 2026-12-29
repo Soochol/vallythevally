@@ -28,17 +28,22 @@ const dayText = (day: string): string => {
 
 const toned = (value: number): string => (toneClass(value) === "" ? "" : `jrn-${toneClass(value)}`);
 
-function sentence(trade: JournalTrade | null, group: JournalSymbolGroup, sold: boolean): string {
+function sentence(trade: JournalTrade | null, group: JournalSymbolGroup, sold: boolean, soldAlongside: number): string {
   if (trade === null) return `${dayText(group.day)}에 ${group.trades.length}번 매매했습니다`;
   const bought = `${dayText(trade.entryDay)} ${DOW_KO[dayOfWeek(trade.entryDay)]} ${formatMinutes(trade.entryMin)}에 사서`;
   if (!sold) return `${dayText(trade.entryDay)} ${DOW_KO[dayOfWeek(trade.entryDay)]} ${formatMinutes(trade.entryMin)}에 샀습니다`;
+  if (trade.held !== undefined) {
+    const holding = `${dayText(trade.entryDay)} ${DOW_KO[dayOfWeek(trade.entryDay)]} ${formatMinutes(trade.entryMin)}에 샀고 ${trade.qty.toLocaleString("ko-KR")}주를 들고 있습니다`;
+    return soldAlongside > 0 ? `${holding}. 함께 산 ${soldAlongside.toLocaleString("ko-KR")}주는 팔았습니다` : holding;
+  }
   return trade.swing
     ? `${bought} ${dayText(trade.exitDay)} ${formatMinutes(trade.exitMin)}에 팔았습니다`
     : `${bought} ${formatHoldDuration(trade)} 뒤 팔았습니다`;
 }
 
-export function TradeDetailHead({ group, trade, totals, tf, onTf, position, sold }: {
+export function TradeDetailHead({ group, trade, totals, tf, onTf, position, sold, soldAlongside }: {
   sold: boolean;
+  soldAlongside: number;
   group: JournalSymbolGroup;
   trade: JournalTrade | null;
   totals: DetailTotals;
@@ -56,7 +61,7 @@ export function TradeDetailHead({ group, trade, totals, tf, onTf, position, sold
             <b className="page-section-title" data-testid="journal-detail-name">{group.name}</b>
             <span className="jrn-code">{nxt ? `${group.code} NXT` : group.code}</span>
           </div>
-          <p className="jrn-d-sentence">{sentence(trade, group, sold)}</p>
+          <p className="jrn-d-sentence">{sentence(trade, group, sold, soldAlongside)}</p>
         </div>
       </div>
       <div className="jrn-d-head-right">
@@ -67,6 +72,7 @@ export function TradeDetailHead({ group, trade, totals, tf, onTf, position, sold
               <span className={toned(totals.retPct)}>{formatPct(totals.retPct)}</span>
             </div>
           )}
+          {sold && trade?.held !== undefined && <small className="jrn-mute">평가손익</small>}
           {position !== null && (
             <div className="jrn-d-position" role="group" aria-label="거래 이동">
               <button type="button" className="jrn-icon-btn" aria-label="이전 거래" disabled={position.index === 0} onClick={() => position.onStep(-1)}>‹</button>
@@ -105,7 +111,7 @@ export function TradeFacts({ group, trade, totals, unsold, afterBuySeen }: {
   return (
     <dl className="jrn-d-stats">
       <div>
-        <dt>{unsold === null ? "평균 매수가, 판 값" : "평균 매수가"}</dt>
+        <dt>{unsold === null ? trade?.held === undefined ? "평균 매수가, 판 값" : "평균 매수가, 지금 가격" : "평균 매수가"}</dt>
         <dd>{unsold === null ? `${formatWon(totals.avgBuy, false)}원, ${formatWon(totals.avgSell, false)}원` : `${formatWon(unsold.avgBuy, false)}원`}</dd>
       </div>
       <div>
@@ -126,7 +132,7 @@ export function TradeFacts({ group, trade, totals, unsold, afterBuySeen }: {
       ) : (
         afterBuySeen && <AfterBuy trade={trade} />
       )}
-      {unsold === null && (
+      {unsold === null && trade?.held === undefined && (
         <div>
           <dt>비용</dt>
           <dd>{`${formatWon(totals.cost, false)}원`}</dd>

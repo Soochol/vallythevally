@@ -1035,6 +1035,44 @@ describe("BarFeed fillOlder", () => {
   });
 });
 
+describe("BarFeed 지수 진행 봉의 거래대금", () => {
+  const kept = { ...bar(120, 7), v: 1_000, a: 9_000_000_000 };
+  const bare = (t: number, v: number): Bar => ({ ...bar(t, 8), v });
+  const confirmed = (b: Bar): SubEvent => ({ type: "confirmed", sub: "s1", seq: 1, bar: b });
+
+  async function opened(symbol: string) {
+    const h = realtime();
+    h.feed.open(key(symbol, "D", null));
+    h.calls[0]!.resolve(page([bar(0)], null, kept));
+    await h.flush();
+    return h;
+  }
+
+  test.each<readonly [string, (b: Bar) => SubEvent, (h: History) => Bar | null | undefined]>([
+    ["bar", (b) => ({ type: "bar", sub: "s1", seq: 1, bar: b }), (h) => h.current],
+    ["subscribed", (b) => ({ type: "subscribed", sub: "s1", seq: 1, current: b }), (h) => h.current],
+    ["confirmed", confirmed, (h) => h.bars.at(-1)],
+  ])("거래대금 없이 온 %s은 가진 거래대금을 거래량만큼 늘려 잇는다", async (_type, message, read) => {
+    const h = await opened("IDX:001");
+    h.push(message(bare(120, 1_003)));
+    expect(read(h.history()!)).toEqual({ ...bare(120, 1_003), a: 9_027_000_000 });
+  });
+
+  test("거래대금이 실려 오면 그 값을 쓰고, 새 구간의 봉에는 만들어 붙이지 않는다", async () => {
+    const h = await opened("IDX:001");
+    h.push({ type: "bar", sub: "s1", seq: 1, bar: { ...bare(120, 1_003), a: 9_100_000_000 } });
+    expect(h.history()!.current!.a).toBe(9_100_000_000);
+    h.push({ type: "bar", sub: "s1", seq: 2, bar: bare(180, 5) });
+    expect(h.history()!.current).toEqual(bare(180, 5));
+  });
+
+  test("주식 봉은 온 그대로다", async () => {
+    const h = await opened("005930");
+    h.push({ type: "bar", sub: "s1", seq: 1, bar: bare(120, 1_003) });
+    expect(h.history()!.current).toEqual(bare(120, 1_003));
+  });
+});
+
 describe("BarFeed 끝난 봉 알림", () => {
   afterEach(() => vi.useRealTimers());
 

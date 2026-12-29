@@ -155,7 +155,7 @@ test("편집은 그 지표의 설정과 모양으로, 추가는 기본값과 자
   expect(startDraft(null, "ma")).toMatchObject({ placement: "price" });
 });
 
-test("막대 불투명도는 거래량과 수급 막대 스타일에만 담고, 겹치기와 겹치기 높이는 거래량만 고를 수 있다", () => {
+test("막대 불투명도는 거래량·거래대금과 수급 막대 스타일에만 담고, 겹치기와 겹치기 높이는 거래량·거래대금만 고를 수 있다", () => {
   const volume = { ...startDraft(null, "volume"), barOpacity: 0.55 };
   expect(hasOverlayHeight(volume)).toBe(false);
   expect(draftStyle(volume, ["ind-1"])).toEqual({ colors: ["ind-1"], width: 1, barOpacity: 0.55 });
@@ -172,8 +172,8 @@ test("막대 불투명도는 거래량과 수급 막대 스타일에만 담고, 
   expect(hasBarOpacity(edit(foreignDraft.form, { view: "line" }))).toBe(false);
   expect(hasBarOpacity(edit(foreignDraft.form, { view: "lineOscillator" }))).toBe(true);
   expect(draftStyle({ ...foreignDraft, form: edit(foreignDraft.form, { view: "line" }) }, ["ind-1"])).toEqual({ colors: ["ind-1"], width: 1 });
-  expect(KIND_ORDER.filter(canOverlayPrice)).toEqual(["volume"]);
-  expect(KIND_ORDER.filter(hasBarOpacity)).toEqual(["volume", "tapeVelocity", "foreignBrokerFlow", "foreignFlow", "institutionFlow"]);
+  expect(KIND_ORDER.filter(canOverlayPrice)).toEqual(["volume", "tradedValue"]);
+  expect(KIND_ORDER.filter(hasBarOpacity)).toEqual(["volume", "tradedValue", "tapeVelocity", "foreignBrokerFlow", "foreignFlow", "institutionFlow"]);
 });
 
 test("새 지표의 색은 이 칸에서 아직 쓰지 않은 첫 색이다", () => {

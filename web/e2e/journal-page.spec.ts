@@ -277,6 +277,7 @@ test("/journal과 /journal/analytics 2페이지가 분리되어 오가며 날짜
 
 test("/journal과 /journal/analytics에서 과거 기간(주·월·이전월·년·전체) 체결이 모두 조회된다", async ({ page, context, scenario, kiwoom, gateway }) => {
   await setupDirectJournal(page, context, scenario, kiwoom, gateway, MULTI_PERIOD_DAYS, MULTI_PERIOD_NOW, MULTI_PERIOD_OLDEST);
+  await page.getByRole("group", { name: "기간 단위" }).getByRole("button", { name: "월", exact: true }).click();
 
   await expect(page.getByTestId("journal-list-count")).toHaveText("거래 4건");
   await expect(page.getByTestId("journal-trade-row-064350")).toBeVisible();
@@ -318,6 +319,7 @@ test("/journal과 /journal/analytics에서 과거 기간(주·월·이전월·�
 
 test("/journal 상단 S1 요약 띠가 기간 탭별 전체 실현손익·매수/매도·거래/승률·스파크라인과 전체 기간 안내를 보인다", async ({ page, context, scenario, kiwoom, gateway }) => {
   await setupDirectJournal(page, context, scenario, kiwoom, gateway, MULTI_PERIOD_DAYS, MULTI_PERIOD_NOW, MULTI_PERIOD_OLDEST);
+  await page.getByRole("group", { name: "기간 단위" }).getByRole("button", { name: "월", exact: true }).click();
 
   const band = page.getByTestId("journal-summary-band");
   await expect(band).toBeVisible();
@@ -414,6 +416,7 @@ test("/journal/analytics 기간별 손익 표가 년→월→주→일→/journa
 
 test("장기 과거 기간이 나눠 동기화되면 자동으로 이어 받아 과거 거래를 채운다", async ({ page, context, scenario, kiwoom, gateway }) => {
   await setupDirectJournal(page, context, scenario, kiwoom, gateway, MULTI_PERIOD_DAYS, MULTI_PERIOD_NOW, MULTI_PERIOD_OLDEST);
+  await page.getByRole("group", { name: "기간 단위" }).getByRole("button", { name: "월", exact: true }).click();
   await expect(page.getByTestId("journal-list-count")).toHaveText("거래 4건");
   const beforeYear = fillDaysAsked(kiwoom).length;
 
@@ -587,6 +590,7 @@ test("같은 날 같은 종목 다회 거래를 좌측 슬림 카드로 묶고 �
     },
   ];
   await setupDirectJournal(page, context, scenario, kiwoom, gateway, groupedDays, new Date("2026-11-03T10:30:00+09:00"));
+  await page.getByRole("group", { name: "기간 단위" }).getByRole("button", { name: "월", exact: true }).click();
 
   await expect(page.getByTestId("journal-list-count")).toHaveText("거래 4건");
   const lunitRows = page.getByTestId("journal-trade-row-328130");

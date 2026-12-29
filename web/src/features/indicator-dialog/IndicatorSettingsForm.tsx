@@ -6,6 +6,7 @@ import { hasLineLooks } from "../../chart/indicators/lineLook";
 import { loadValidator } from "../../chart/indicators/validate";
 import { BAR_OPACITY_MAX, BAR_OPACITY_MIN, DEFAULT_ICHIMOKU_STYLE, DEFAULT_VOLUME_OVERLAY_HEIGHT, ICHIMOKU_CLOUD_OPACITY_MAX, ICHIMOKU_CLOUD_OPACITY_MIN, VOLUME_OVERLAY_HEIGHT_MAX, VOLUME_OVERLAY_HEIGHT_MIN, VOLUME_OVERLAY_HEIGHT_STEP } from "../../chart/settings";
 import { readChartBackgroundHex } from "../../chart/theme";
+import { object } from "../../lib/josa";
 import { appliedThemeKey, DEFAULT_THEME_KEY, subscribeTheme } from "../../persist/theme";
 import { Errors, Row } from "../../ui/DialogParts";
 import { Segmented } from "../ui/Segmented";
@@ -231,7 +232,7 @@ export function IndicatorSettingsForm({ draft, errors, onChange, lineSample = tr
         })}
         {canOverlayPrice(kind) && <Row label="패널">
           <Switch label="가격 패널에 겹치기" checked={draft.placement === "price"} ariaDescribedBy={`${ids}-overlay`} className="ind-form-switch" onChange={(next) => onChange({ ...draft, placement: next ? "price" : "panel" })} />
-          <p id={`${ids}-overlay`} className="ind-form-note">거래량을 봉 아래쪽에 겹쳐 그립니다. 끄면 별도 패널</p>
+          <p id={`${ids}-overlay`} className="ind-form-note">{object(KINDS[kind].label)} 봉 아래쪽에 겹쳐 그립니다. 끄면 별도 패널</p>
         </Row>}
         {hasBarOpacity(draft.form) && <Row label="막대 불투명도" labelFor={`${ids}-opacity`}>
           <span className="ind-form-range">

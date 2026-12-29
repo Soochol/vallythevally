@@ -25,6 +25,7 @@ const CATEGORY_OF: Readonly<Record<IndicatorKind, FinderCategory>> = {
   programFlow: "수급",
   foreignBrokerFlow: "수급",
   volume: "거래",
+  tradedValue: "거래",
   volumeProfile: "거래",
   tickCvd: "체결",
   tapeVelocity: "체결",

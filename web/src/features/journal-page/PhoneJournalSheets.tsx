@@ -297,6 +297,7 @@ export function PhoneJournalFilterSheet({
 
 export interface PhoneJournalTradeSheetProps {
   readonly trade: JournalTrade | null;
+  readonly soldAlongside: number;
   readonly today: string;
   readonly afterCost: boolean;
   readonly tfOverride: JournalTf | null;
@@ -313,6 +314,7 @@ export interface PhoneJournalTradeSheetProps {
 
 export function PhoneJournalTradeSheet({
   trade,
+  soldAlongside,
   today,
   afterCost,
   tfOverride,
@@ -371,7 +373,9 @@ export function PhoneJournalTradeSheet({
           <div className="phone-jrn-trade-meta">
             <span className="phone-jrn-trade-code">
               {`${trade.code} · ${
-                trade.swing
+                trade.held !== undefined
+                  ? `${dayShortLabel(trade.entryDay)} ${formatMinutes(trade.entryMin)}에 삼 · 보유 중`
+                  : trade.swing
                   ? `${dayShortLabel(trade.entryDay)}–${dayShortLabel(trade.exitDay)}`
                   : `${dayShortLabel(trade.exitDay)} ${formatMinutes(trade.entryMin)}–${formatMinutes(trade.exitMin)}`
               }`}
@@ -381,6 +385,7 @@ export function PhoneJournalTradeSheet({
               <span>{formatPct(ret)}</span>
             </span>
           </div>
+          {soldAlongside > 0 && <p className="phone-jrn-hero-sub">{`함께 산 ${soldAlongside.toLocaleString("ko-KR")}주는 팔았습니다`}</p>}
 
           <div className="phone-jrn-tf-row" role="group" aria-label="봉 주기">
             {JOURNAL_TFS.map(({ tf, label }) => (
@@ -409,13 +414,15 @@ export function PhoneJournalTradeSheet({
 
           <dl className="phone-jrn-detail-stats">
             <div className="phone-jrn-detail-stat">
-              <dt>평단 → 청산</dt>
+              <dt>{trade.held === undefined ? "평단 → 청산" : "평단 → 지금"}</dt>
               <dd>{`${formatWon(trade.avgBuy, false)} → ${formatWon(trade.avgSell, false)}원`}</dd>
             </div>
-            <div className="phone-jrn-detail-stat">
-              <dt>보유</dt>
-              <dd>{formatHoldDuration(trade)}</dd>
-            </div>
+            {trade.held === undefined && (
+              <div className="phone-jrn-detail-stat">
+                <dt>보유</dt>
+                <dd>{formatHoldDuration(trade)}</dd>
+              </div>
+            )}
             <div className="phone-jrn-detail-stat">
               <dt>수량 · 금액</dt>
               <dd>{`${trade.qty.toLocaleString("ko-KR")}주 · ${formatCompactWon(trade.buyAmt, false)}`}</dd>
@@ -437,7 +444,7 @@ export function PhoneJournalTradeSheet({
           <div className="phone-jrn-sheet-group">
             <span className="phone-jrn-sheet-label">
               {`체결 내역 · 매수 ${trade.buys.length} · 매도 ${trade.sells.length}${
-                afterCost ? ` · 비용 ${formatWon(trade.cost, false)}원` : ""
+                afterCost && trade.held === undefined ? ` · 비용 ${formatWon(trade.cost, false)}원` : ""
               }`}
             </span>
             <div className="phone-jrn-fills-wrap">
@@ -519,7 +526,7 @@ export function PhoneJournalTradeSheet({
               id="phone-journal-memo-input"
               className="phone-jrn-memo-input"
               data-testid="phone-journal-memo-input"
-              placeholder="복기 메모"
+              placeholder={trade.held === undefined ? "복기 메모" : "왜 샀는지, 어디서 팔지 적어 두세요"}
               value={note?.memo ?? ""}
               onChange={(e) => onSaveMemo(trade, e.target.value)}
               onBlur={() => onFlushMemo?.()}

@@ -17,6 +17,11 @@ function splitBar([t, o, h, l, c, v, value, materials]: EngineBar) {
   return { candle: [t, o, h, l, c, v] as const, value, materials };
 }
 
+function technicalArguments(bar: EngineBar) {
+  const { candle, value } = splitBar(bar);
+  return [...candle, value] as const;
+}
+
 export function sideBySide(names: ScriptRequest["materials"], columns: MaterialColumns, bars: number): Float64Array {
   const flat = new Float64Array(names.length * bars).fill(Number.NaN);
   names.forEach((name, index) => {
@@ -56,13 +61,13 @@ export function wasmAdapter(m: WasmModule): Wasm {
       return r.ok ? null : r.errors.map((e) => (e.field ? `${e.field}: ${e.message}` : e.message));
     },
     newEngine: (json: string, c: Columns) => {
-      const engine = new m.WasmEngine(json, c.t, c.o, c.h, c.l, c.c, c.v);
+      const engine = new m.WasmEngine(json, c.t, c.o, c.h, c.l, c.c, c.v, c.value);
       return {
         lines: () => engine.lines(),
         shift: (index) => engine.shift(index),
         line: (index) => engine.line(index),
-        preview: (...bar) => engine.preview(...splitBar(bar).candle),
-        pushConfirmed: (...bar) => engine.pushConfirmed(...splitBar(bar).candle),
+        preview: (...bar) => engine.preview(...technicalArguments(bar)),
+        pushConfirmed: (...bar) => engine.pushConfirmed(...technicalArguments(bar)),
         free: () => engine.free(),
       };
     },

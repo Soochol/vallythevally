@@ -6,6 +6,7 @@ interface Props {
   readonly note: JournalNote;
   readonly saveState: NoteSaveState | undefined;
   readonly savedFlash: boolean;
+  readonly held: boolean;
   readonly reviewed: boolean;
   readonly hasNext: boolean;
   readonly onToggleTag: (tag: string) => void;
@@ -24,7 +25,7 @@ function SaveIndicator({ saveState, savedFlash }: Pick<Props, "saveState" | "sav
 }
 
 export function MemoPanel(props: Props) {
-  const { note, saveState, reviewed, hasNext, onToggleTag, onMemo, onFlush, onNext, onShortcuts } = props;
+  const { note, saveState, held, reviewed, hasNext, onToggleTag, onMemo, onFlush, onNext, onShortcuts } = props;
   const failed = saveState?.status === "error" ? saveState.error : null;
   return (
     <div className="jrn-memo-area">
@@ -52,7 +53,7 @@ export function MemoPanel(props: Props) {
       <textarea
         id={MEMO_INPUT_ID}
         data-testid="journal-memo-input"
-        placeholder="왜 샀고, 왜 그때 팔았는지 적어 보세요"
+        placeholder={held ? "왜 샀는지, 어디서 팔지 적어 두세요" : "왜 샀고, 왜 그때 팔았는지 적어 보세요"}
         value={note.memo}
         onChange={(event) => onMemo(event.target.value)}
         onBlur={onFlush}

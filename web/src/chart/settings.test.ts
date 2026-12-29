@@ -165,6 +165,19 @@ test("v1은 읽을 때 기본 거래량 지표를 넣은 v2로 바꾼다", () =>
   expect(parseChartSettings(v1)).toEqual({ ...SAVED_CHART_BASE_SETTINGS, style: "bar", scale: "log", compare: ["000660"] });
 });
 
+test("거래대금은 어느 기본 설정에도 없고 옛 저장값을 읽어도 생기지 않는다", () => {
+  const defaults = [SAVED_CHART_BASE_SETTINGS, ...PERIOD_PROFILES.map((profile) => CODE_DEFAULT_PERIOD_SETTINGS[profile])];
+  for (const settings of [...defaults, parseChartSettings(rsi), parseChartSettings({ v: 1, style: "bar", scale: "log", indicators: [], compare: [], panels: [] })]) {
+    expect(settings.indicators.some((item) => item.spec.kind === "tradedValue")).toBe(false);
+  }
+});
+
+test.each([20, null])("넣어 둔 거래대금(이동평균 %s)은 저장값에서 그대로 다시 읽는다", (maPeriod) => {
+  const traded = { id: "traded", spec: { kind: "tradedValue", maPeriod }, panel: "price", visible: true, style: { colors: ["ind-2"], width: 1, barOpacity: 0.6, overlayHeight: 0.35 } };
+  const saved = { ...rsi, indicators: [...rsi.indicators, traded] };
+  expect(parseChartSettings(JSON.parse(JSON.stringify(saved))).indicators).toContainEqual(traded);
+});
+
 test("새 차트에는 거래량(MA 20) 패널과 가격 패널 이동평균선 5·20·60·120이 기본 포함된다", () => {
   expect(SAVED_CHART_BASE_SETTINGS.indicators).toEqual([
     {

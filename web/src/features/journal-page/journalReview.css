@@ -34,6 +34,10 @@
 .jrn-list-key span:last-child { text-align: right; }
 .jrn-r-todo { flex: none; width: var(--s1); height: var(--s1); border-radius: var(--r-pill); background: var(--text); }
 .jrn-g-run { stroke-width: 3; }
+.jrn-g-run[data-held] { stroke-dasharray: 3 3; }
+.jrn-g-now { fill: var(--page-bg); stroke-width: 2; }
+.jrn-list-held { margin-right: auto; font-size: var(--fs-xs); color: var(--text-3); }
+.jrn-held-failed { margin: var(--s2) 0; font-size: var(--fs-xs); color: var(--text-3); }
 .jrn-s-up { stroke: var(--up); }
 .jrn-s-dn { stroke: var(--down); }
 .jrn-s-flat { stroke: var(--text-2); }

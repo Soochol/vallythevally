@@ -42,6 +42,13 @@ fn check_bar(index: usize, prev_t: Option<i64>, bar: &BarInput) -> Result<(), Ba
     if !bar.volume.is_finite() {
         return Err(BarError::NotFinite { index, field: "volume" });
     }
+    check_traded_value(index, bar.traded_value)
+}
+
+fn check_traded_value(index: usize, traded_value: f64) -> Result<(), BarError> {
+    if traded_value.is_infinite() {
+        return Err(BarError::NotFinite { index, field: "traded_value" });
+    }
     Ok(())
 }
 
@@ -52,6 +59,7 @@ pub struct Columns<'a> {
     low: &'a [f64],
     close: &'a [f64],
     volume: &'a [f64],
+    traded_value: Option<&'a [f64]>,
     t: &'a [i64],
 }
 
@@ -69,11 +77,21 @@ impl<'a> Columns<'a> {
                 return Err(BarError::LengthMismatch { t: t.len(), other: other.len() });
             }
         }
-        let columns = Columns { open, high, low, close, volume, t };
+        let columns = Columns { open, high, low, close, volume, traded_value: None, t };
         for i in 0..columns.len() {
             check_bar(i, i.checked_sub(1).map(|prev| t[prev]), &columns.bar(i))?;
         }
         Ok(columns)
+    }
+
+    pub fn with_traded_value(self, traded_value: &'a [f64]) -> Result<Self, BarError> {
+        if traded_value.len() != self.len() {
+            return Err(BarError::LengthMismatch { t: self.len(), other: traded_value.len() });
+        }
+        for (index, &value) in traded_value.iter().enumerate() {
+            check_traded_value(index, value)?;
+        }
+        Ok(Columns { traded_value: Some(traded_value), ..self })
     }
 
     pub fn len(&self) -> usize {
@@ -92,6 +110,7 @@ impl<'a> Columns<'a> {
             low: self.low[i],
             close: self.close[i],
             volume: self.volume[i],
+            traded_value: self.traded_value.map_or(f64::NAN, |column| column[i]),
         }
     }
 }
@@ -104,6 +123,7 @@ pub struct BarInput {
     pub low: f64,
     pub close: f64,
     pub volume: f64,
+    pub traded_value: f64,
 }
 
 #[derive(Debug, Clone)]

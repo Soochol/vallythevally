@@ -77,6 +77,16 @@ export interface JournalFill {
   readonly cost?: FillCost;
 }
 
+export interface BuyOrderRef {
+  readonly day: string;
+  readonly orderNo: string;
+}
+
+export interface HeldState {
+  readonly price: number;
+  readonly orders: readonly BuyOrderRef[];
+}
+
 export interface JournalTrade {
   readonly id: string;
   readonly code: string;
@@ -114,6 +124,7 @@ export interface JournalTrade {
   readonly defaultTags: readonly string[];
   readonly defaultMemo: string;
   readonly demoSeed: number | null;
+  readonly held?: HeldState;
 }
 
 export interface JournalNote {

@@ -6,7 +6,7 @@ import initEngine, * as engine from "../../wasm/indicators/indicators.js";
 import initScript, * as script from "../../wasm/script/script.js";
 import { computeAnchoredVwap } from "../../chart/indicators/anchoredVwap";
 import { viCountColumn } from "../../chart/indicators/materialSeries";
-import { computeAnchoredVwapForBars } from "../../chart/indicators/replayFuture";
+import { columnsOf, computeAnchoredVwapForBars } from "../../chart/indicators/replayFuture";
 import { kstDay } from "../../lib/kst";
 import { type IndicatorSpec as AnySpec, KIND_ORDER, KINDS } from "../../chart/indicators/kinds";
 import { opensAsCode } from "../../chart/indicators/kinds";
@@ -38,21 +38,23 @@ const MATERIAL_VALUES: Readonly<Record<string, number>> = { program_net: 2, prog
 const closeTimes = (factor: number) => Array.from(columns.close, (value) => value * factor);
 const read = (configs: readonly IndicatorConfig[], clickedId?: string) => builtinSource(configs, "D", clickedId);
 
-function scriptLines(source: string, fed: Readonly<Record<string, Float64Array>> = {}) {
+function scriptLines(source: string, fed: Readonly<Record<string, Float64Array>> = {}, value = new Float64Array(BARS).fill(Number.NaN)) {
   const analysis = script.analyzeIndicator(source);
   if (!analysis.ok) throw new Error(analysis.diagnostics[0]!.message);
   const { t, open, high, low, close, volume } = columns;
   const materials = { ...Object.fromEntries(Object.entries(MATERIAL_VALUES).map(([name, factor]) => [name, Float64Array.from(closeTimes(factor))])), ...fed };
   const names = analysis.indicator.series.filter((name) => Object.hasOwn(materials, name));
-  const run = new script.IndicatorRun(source, [], new Float64Array(), t, open, high, low, close, volume, new Float64Array(BARS).fill(Number.NaN), names, Float64Array.from(names.flatMap((name) => Array.from(materials[name]!))), "D", [], new Uint32Array(), new Float64Array(), new Uint8Array());
+  const run = new script.IndicatorRun(source, [], new Float64Array(), t, open, high, low, close, volume, value, names, Float64Array.from(names.flatMap((name) => Array.from(materials[name]!))), "D", [], new Uint32Array(), new Float64Array(), new Uint8Array());
   const lines = analysis.indicator.plots.map((plot, index) => ({ label: plot.label, shift: plot.shift, values: Array.from(run.line(index)) }));
   run.free();
   return { indicator: analysis.indicator, lines };
 }
 
-function engineLines(spec: IndicatorSpec) {
+const closeTimesVolume = () => columns.close.map((close, index) => close * columns.volume[index]!);
+
+function engineLines(spec: IndicatorSpec, tradedValue: Float64Array = closeTimesVolume()) {
   const { t, open, high, low, close, volume } = columns;
-  const run = new engine.WasmEngine(JSON.stringify(spec), t, open, high, low, close, volume);
+  const run = new engine.WasmEngine(JSON.stringify(spec), t, open, high, low, close, volume, tradedValue);
   const lines = run.lines().map((id, index) => ({ id, shift: run.shift(index), values: Array.from(run.line(index)) }));
   run.free();
   return lines;
@@ -75,6 +77,8 @@ const ORIGINALS: readonly IndicatorSpec[] = [
   { kind: "ichimoku", conversion: 7, base: 22, spanB: 44, displacement: 1 },
   { kind: "volume", maPeriod: 20 },
   { kind: "volume", maPeriod: null },
+  { kind: "tradedValue", maPeriod: 20 },
+  { kind: "tradedValue", maPeriod: null },
   { kind: "rsi", period: 14, signal: 9 },
   { kind: "rsi", period: 7, signal: null },
   { kind: "macd", fast: 12, slow: 26, signal: 9 },
@@ -93,6 +97,19 @@ describe("기본 지표의 코드", () => {
       expect([original.id, differences(original.values, lines[index]!.values)]).toEqual([original.id, []]);
     });
     expect(lines.slice(originals.length).every((guide) => new Set(guide.values).size === 1)).toBe(true);
+  });
+
+  it("주식의 거래대금은 실린 거래대금이 있으면 그 값, 없으면 종가 × 거래량이고 코드의 value와 같다", () => {
+    const bars = Array.from(columns.t, (t, i) => {
+      const [o, h, l, c, v] = [columns.open[i]!, columns.high[i]!, columns.low[i]!, columns.close[i]!, columns.volume[i]!];
+      return i % 3 === 0 ? { t, o, h, l, c, v, a: Math.round(c * v * 1.07) } : { t, o, h, l, c, v };
+    });
+    const spec: IndicatorSpec = { kind: "tradedValue", maPeriod: 20 };
+    const drawn = engineLines(spec, columnsOf(bars, false).value);
+    const carried = Float64Array.from(bars, (bar) => bar.a ?? Number.NaN);
+    const { lines } = scriptLines(read([config(spec)])!.source, {}, carried);
+    expect(drawn[0]!.values).toEqual(bars.map((bar) => bar.a ?? bar.c * bar.v));
+    drawn.forEach((original, index) => expect(differences(original.values, lines[index]!.values)).toEqual([]));
   });
 
   it("처음 모양의 이름은 코드의 선 이름과 같다", () => {
@@ -117,6 +134,10 @@ describe("기본 지표의 코드", () => {
     const volume = read([config({ kind: "volume", maPeriod: 20 }, "volume")])!;
     expect(volume.look.plots[0]).toEqual({ label: "거래량", color: null, width: 1, view: "bar" });
     expect(volume.look.place).toBe("own");
+    const traded = read([config({ kind: "tradedValue", maPeriod: 20 }, "traded")])!;
+    expect(traded.source).toBe('plot(value, "거래대금")\nplot(sma(value, 20), "이동평균")');
+    expect(traded.look.plots[0]).toEqual({ label: "거래대금", color: null, width: 1, view: "bar" });
+    expect(traded.look.place).toBe("own");
     const macd = read([config({ kind: "macd", fast: 12, slow: 26, signal: 9 }, "macd")])!;
     expect(macd.look.plots.at(-1)).toEqual({ label: "히스토그램", color: null, width: 1, view: "bar" });
   });

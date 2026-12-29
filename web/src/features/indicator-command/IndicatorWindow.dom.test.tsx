@@ -324,7 +324,7 @@ test("분류 열은 모든 지표를 한 번씩 담고 종목 비교는 그 자�
   const categories = within(screen.getByRole("navigation", { name: "분류" })).getAllByRole("button").map((button) => button.textContent);
   expect(categories).toEqual(["추세", "힘과 속도", "수급", "거래", "체결", "호가", "재무", "내 지표", "종목 비교"]);
   const list = screen.getByRole("listbox", { name: "지표 종류" });
-  expect(within(list).getAllByRole("option")).toHaveLength(25);
+  expect(within(list).getAllByRole("option")).toHaveLength(26);
   expect(within(list).queryByRole("checkbox")).toBeNull();
   expect(within(list).queryByRole("switch")).toBeNull();
   expect(within(list).queryByRole("img")).toBeNull();

@@ -770,7 +770,8 @@ export function readSpecShape(raw: unknown): IndicatorSpec | null {
         ? { kind: "ichimoku", conversion: r.conversion, base: r.base, spanB: r.spanB, displacement: r.displacement }
         : null;
     case "volume":
-      return isNumOrNull(r.maPeriod) ? { kind: "volume", maPeriod: r.maPeriod } : null;
+    case "tradedValue":
+      return isNumOrNull(r.maPeriod) ? { kind: r.kind === "volume" ? "volume" : "tradedValue", maPeriod: r.maPeriod } : null;
     case "rsi":
       return isNum(r.period) && isNumOrNull(r.signal) ? { kind: "rsi", period: r.period, signal: r.signal } : null;
     case "macd":

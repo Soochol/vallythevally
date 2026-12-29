@@ -44,9 +44,13 @@ test("상단·하단 경계선 22% 영역은 분리 또는 패널 이동 삽입�
   expect(bottomEdge).toMatchObject({ kind: "split", insertAt: 1, lineY: 400, label: "여기에 새 패널로 분리" });
 });
 
-test("가격 패널 중앙에는 거래량만 겹칠 수 있고 다른 지표는 차단 표시를 반환한다", () => {
+test("가격 패널 중앙에는 거래량·거래대금만 겹칠 수 있고 다른 지표는 차단 표시를 반환한다", () => {
   const volHit = resolveDropTarget({ x: 200, y: 120, width: 800, height: 600, draggedId: "vol", configs: CONFIGS, panels: PANELS, panes: PANES });
   expect(volHit).toMatchObject({ kind: "merge", panelId: "price", blocked: false, tag: "거래량 겹치기" });
+
+  const tradedConfigs = CONFIGS.map((config) => (config.id === "vol" ? { ...config, spec: { kind: "tradedValue", maPeriod: 20 } as const } : config));
+  const tradedHit = resolveDropTarget({ x: 200, y: 120, width: 800, height: 600, draggedId: "vol", configs: tradedConfigs, panels: PANELS, panes: PANES });
+  expect(tradedHit).toMatchObject({ kind: "merge", panelId: "price", blocked: false, tag: "거래대금 겹치기" });
 
   const rsiHit = resolveDropTarget({ x: 200, y: 120, width: 800, height: 600, draggedId: "rsi", configs: CONFIGS, panels: PANELS, panes: PANES });
   expect(rsiHit).toMatchObject({ kind: "merge", panelId: "price", blocked: true });

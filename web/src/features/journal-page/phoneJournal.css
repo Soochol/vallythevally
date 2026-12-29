@@ -160,6 +160,8 @@
   padding: 0 var(--s3);
 }
 
+.phone-jrn-held-failed { padding: 0 var(--s3); }
+
 .phone-jrn-sec-title {
   margin: 0;
   font-size: var(--fs-s);

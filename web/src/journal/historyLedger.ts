@@ -63,10 +63,9 @@ export function createHistoryLedger(
       }
       if (answer === null || answer.history.pendingDays === 0) {
         for (const day of enumerateDays(covered[0], covered[1])) {
-          if (!returnedDays.has(day) && isConfirmedDay(day, today) && isServedUnder(past, day)) {
-            days.set(day, []);
-            confirmed.push({ day, executions: [] });
-          }
+          if (returnedDays.has(day) || day > today || !isServedUnder(past, day)) continue;
+          days.set(day, []);
+          if (isConfirmedDay(day, today)) confirmed.push({ day, executions: [] });
         }
       }
       if (cache.clearCount() === clearCountAtStart) await writeConfirmedBatch(cache, accountId, keyRef, confirmed, today);
