@@ -593,7 +593,7 @@ test("로그아웃 시장의 등락 분포에서 누른 종목의 차트가 열�
     for (let x = 6; x < box.width; x += 10) {
       await page.mouse.move(box.x + x, box.y + y);
       if ((await canvas.getAttribute("data-hot")) !== "true") continue;
-      picked = await canvas.locator("xpath=following-sibling::*[1]").innerText();
+      picked = await page.locator(".tip-drop").innerText();
       if (picked.includes("삼성전자")) continue;
       await page.mouse.click(box.x + x, box.y + y);
       break search;
