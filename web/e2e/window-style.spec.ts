@@ -78,7 +78,7 @@ const rows = (count: number, height: number): RowRule => ({ count, height });
 
 const LADDER_PROPOSAL = { toolbar: 32, summary: 28, quantityRow: 36, colhead: 22 } as const;
 
-const SEARCH = '[title*="눌러서 종목 변경"]';
+const SEARCH = "[data-inline-symbol-trigger]";
 const search: PopoverOpen = { name: "종목 찾기", open: SEARCH };
 const link: PopoverOpen = { name: "연동 그룹", open: ".link-dot" };
 
@@ -103,7 +103,7 @@ const STYLE: Record<string, WindowStyle> = {
     popovers: [{ name: "10호가 설정", open: "[data-testid=book-settings-button]" }],
   },
   "호가주문": {
-    toolbar: NONE, summary: rows(1, 24), colhead: NONE, quantityRow: LADDER_PROPOSAL.quantityRow, pressed: 1,
+    toolbar: NONE, summary: rows(1, 24), colhead: NONE, quantityRow: LADDER_PROPOSAL.quantityRow, pressed: 0,
     popovers: [
       search,
       { name: "호가주문 설정", open: "[data-testid=order-settings-button]" },
