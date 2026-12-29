@@ -192,7 +192,7 @@ test("이름을 툴팁으로 옮긴 보유 줄은 값만 보이고 올리면 이
   vi.useFakeTimers();
   render(<><TooltipHost /><HoldingSummary holding={NOW} sellOrdered={0} unit="won" onUnit={vi.fn()} onFill={vi.fn()} labels="tooltip" quantityNow={20} /></>);
   expect([text("summary-quantity"), text("summary-average"), text("summary-profit")]).toEqual(["20주", "65,000", "+100,000원"]);
-  for (const [testId, name] of [["summary-quantity", "보유수량"], ["summary-average", "평균단가"], ["summary-profit", "평가손익"]] as const) {
+  for (const [testId, name] of [["summary-quantity", "보유수량 · 1,300,000원"], ["summary-average", "평균단가"], ["summary-profit", "평가손익"]] as const) {
     fireEvent.pointerOver(screen.getByTestId(testId));
     act(() => {
       vi.advanceTimersByTime(400);

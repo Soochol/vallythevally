@@ -10,7 +10,6 @@ import { createValueStore, useStoreValue } from "../../lib/valueStore";
 import { useDrawingSession } from "../../stores/drawingSession";
 import { type AlertSide, isUnseen, isWaiting, movePriceAlert, type PriceAlert, removePriceAlert, sideFrom, usePriceAlertsStore } from "../../stores/priceAlerts";
 import { BellIcon, CloseIcon } from "../../ui/icons";
-import { WAITING_TEXT } from "./alertText";
 import { useCurrentPrice, useQuotesOf } from "./currentPrice";
 import { useRingingStore } from "./ringing";
 import "./priceAlerts.css";
@@ -106,7 +105,7 @@ export function PriceAlertLines({ ctl, symbol, kind, axisWidth }: Props) {
             <i className="pa-line-rule" style={{ right: axisWidth }} />
             {lit && <i className="pa-line-bloom" style={{ right: axisWidth }} />}
             <div className="pa-line-note" style={{ right: axisWidth }}>
-              {alert.ring === null ? `${WAITING_TEXT[side]} 알림${rate === null ? "" : `, ${formatPercent(rate)}`}` : `울림 ${formatKstClock(Math.floor(alert.ring.atMs / 1_000))}`}
+              {alert.ring === null ? rate !== null && formatPercent(rate) : `울림 ${formatKstClock(Math.floor(alert.ring.atMs / 1_000))}`}
               <button type="button" aria-label={`${formatPrice(price, false)}원 알림 지우기`} onPointerDown={(event) => event.stopPropagation()} onClick={() => removePriceAlert(alert.id)}><CloseIcon size={10} /></button>
             </div>
             <div className="pa-line-tag num" style={{ width: axisWidth }}><BellIcon size={12} />{formatPrice(price, false)}</div>

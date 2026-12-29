@@ -472,7 +472,7 @@ test("호가주문 머리는 두 줄이고 설정 단추는 제목줄 tools 슬�
   for (const kind of ["open", "holdings", "fills"] as const) {
     expect(quantityRow.contains(screen.getByTestId(`account-tab-${kind}`))).toBe(true);
   }
-  expect(["summary-quantity", "summary-average", "summary-profit"].map((id) => screen.getByTestId(id).title)).toEqual(["보유수량", "평균단가", "평가손익"]);
+  expect(["summary-quantity", "summary-average", "summary-profit"].map((id) => screen.getByTestId(id).title)).toEqual(["보유수량 · 7,000,000원", "평균단가", "평가손익"]);
   expect(within(screen.getByTestId("account-tab-holdings")).getByText("보유")).toBeTruthy();
   expect(screen.queryByTestId("order-summary-toggle")).toBeNull();
 

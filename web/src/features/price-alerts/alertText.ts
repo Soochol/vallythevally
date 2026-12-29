@@ -2,7 +2,6 @@ import { formatPrice } from "../../lib/format";
 import type { AlertRefusal, AlertSide, PriceAlert } from "../../stores/priceAlerts";
 import { MAX_WAITING_ALERTS } from "../../stores/priceAlerts";
 
-export const WAITING_TEXT: Readonly<Record<AlertSide, string>> = { up: "위로 넘으면", down: "아래로 내려가면" };
 export const RUNG_TEXT: Readonly<Record<AlertSide, string>> = { up: "넘음", down: "아래로" };
 
 export const REFUSAL_TEXT: Readonly<Record<AlertRefusal, string>> = {
