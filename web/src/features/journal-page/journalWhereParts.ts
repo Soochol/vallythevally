@@ -1,8 +1,6 @@
-import { toneClass } from "./journalEngine";
 import type { JournalTrade } from "./journalTypes";
 import {
   aggregateWhere,
-  formatProfitRatio,
   formatWhereWon,
   WHERE_HOLDS,
   WHERE_SESSIONS,
@@ -36,9 +34,7 @@ export function styleRows(trades: readonly JournalTrade[], afterCost: boolean): 
     return {
       key: style.idx,
       label: style.name,
-      detail: agg.n === 0
-        ? style.sub
-        : `${style.sub} · 비중 ${share}% · 평균 ${formatWhereWon(agg.aw)} / ${formatWhereWon(agg.al)} · 손익비 ${formatProfitRatio(agg.pf)}`,
+      detail: agg.n === 0 ? style.sub : `${style.sub} · 비중 ${share}%`,
       agg,
     };
   });
@@ -68,26 +64,15 @@ export function tagRows(
     .sort((a, b) => b.agg.n - a.agg.n);
 }
 
-function amount(value: number): WhereConclusionSegment {
-  const tone = toneClass(value);
-  return { text: `${formatWhereWon(Math.abs(value)).replace(/^[+]/, "").replace(/원$/, "")}원`, emphasis: tone === "" ? "strong" : tone };
-}
-
-const verb = (value: number): string => (value > 0 ? "을 벌었습니다." : "을 잃었습니다.");
-
 export function buildTagConclusion(rows: readonly WherePartRow<string>[]): readonly WhereConclusionSegment[] {
   const ranked = rows.filter((row) => row.agg.n > 0).sort((a, b) => b.agg.net - a.agg.net);
   const best = ranked[0];
   if (best === undefined) return [{ text: "태그를 붙인 매매가 없습니다." }];
   const worst = ranked[ranked.length - 1]!;
-  return [
-    { text: best.label, emphasis: "strong" },
-    { text: " 매매로 " },
-    amount(best.agg.net),
-    { text: verb(best.agg.net) },
-    ...(worst !== best && worst.agg.net < 0
-      ? [{ text: " " }, { text: worst.label, emphasis: "strong" } as const, { text: " 매매로는 " }, amount(worst.agg.net), { text: verb(worst.agg.net) }]
-      : []),
-    { text: " 한 매매에 태그가 여럿이면 각각 셉니다." },
+  const pair = (row: WherePartRow<string>): readonly WhereConclusionSegment[] => [
+    { text: row.label, emphasis: "strong" },
+    { text: " " },
+    { text: formatWhereWon(row.agg.net), emphasis: row.agg.net > 0 ? "up" : row.agg.net < 0 ? "dn" : "strong" },
   ];
+  return worst !== best && worst.agg.net < 0 ? [...pair(best), { text: " · " }, ...pair(worst)] : pair(best);
 }

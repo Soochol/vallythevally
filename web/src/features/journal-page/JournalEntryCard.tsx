@@ -2,14 +2,13 @@ import { useRef, type ReactNode } from "react";
 import type { EntryContext } from "../../api/generated/EntryContext";
 import { formatEokAmount } from "../../lib/format";
 import { spotRecord, type SpotRecord } from "./review";
-import { clamp, formatCompactWon, formatPct, formatWon, toneClass, tradePnl, tradeRetPct } from "./journalEngine";
+import { clamp, formatCompactWon, formatPct, formatWon, toneClass } from "./journalEngine";
 import { PATTERN_AXES, PATTERN_CONDITIONS, patternFilterKey, type PatternAxisId, type PatternIndex } from "./journalPatternConditions";
 import { entryAxisNote, NOTE_LABELS, readEntry, wallLevels, type PatternReading, type PatternStatus } from "./journalPatternModel";
 import type { JournalTrade } from "./journalTypes";
 import { usePlotWidth } from "./usePlotWidth";
 
 interface Props {
-  readonly trade: JournalTrade;
   readonly reading: PatternReading | undefined;
   readonly status: PatternStatus;
   readonly requested: boolean;
@@ -257,20 +256,14 @@ function SpotLine({ record }: { readonly record: SpotRecord }) {
   );
 }
 
-export function JournalEntryCard({ sold, trade, reading, status, requested, afterCost, activeKey, periodTrades, patternIndex, onRequest, onRetry, onToggle }: Props) {
-  const pnl = tradePnl(trade, afterCost);
-  const resultShown = sold && trade.held === undefined;
+export function JournalEntryCard({ sold, reading, status, requested, afterCost, activeKey, periodTrades, patternIndex, onRequest, onRetry, onToggle }: Props) {
   const head = (
     <div className="jrn-ec-hd">
-      <h3 className="page-section-title">{`진입 자리 · ${trade.name}`}</h3>
-      <span className="jrn-mute">
-        {`${trade.entryDay} · 첫 매수 ${formatWon(trade.buys[0]?.price ?? 0, false)}원${resultShown ? " · 결과 " : ""}`}
-        {resultShown && <b className={toneClass(pnl) ? `jrn-${toneClass(pnl)}` : ""}>{`${formatPct(tradeRetPct(trade, afterCost))} · ${formatWon(pnl)}원`}</b>}
-      </span>
+      <h3 className="page-section-title">진입 자리</h3>
     </div>
   );
   const message = (text: string, action?: ReactNode) => (
-    <section className="jrn-ec" data-testid="journal-entry-card" aria-label="진입 자리">
+    <section className="jrn-ec jrn-ec-line" data-testid="journal-entry-card" aria-label="진입 자리">
       {head}
       <div className="jrn-ec-state" data-testid="journal-entry-state">
         {text}
@@ -281,9 +274,9 @@ export function JournalEntryCard({ sold, trade, reading, status, requested, afte
   if (status === "demo") return message("예시 매매에는 진입 자리 자료가 없습니다.");
   if (!requested) {
     return message(
-      "매수 체결 순간의 일봉·분봉·호가 자리를 봅니다.",
-      <button type="button" className="jrn-route-btn" data-testid="journal-entry-request" onClick={onRequest}>
-        진입 자리 보기
+      "",
+      <button type="button" className="jrn-route-btn" data-testid="journal-entry-request" title="매수 체결 순간의 일봉·분봉·호가 자리" data-hover-tooltip="" onClick={onRequest}>
+        보기
       </button>,
     );
   }
@@ -295,7 +288,7 @@ export function JournalEntryCard({ sold, trade, reading, status, requested, afte
       </button>,
     );
   }
-  if (status === "loading") return message("진입 자리를 계산하는 중입니다.");
+  if (status === "loading") return message("계산 중");
   if (reading === undefined) return message("이 매매의 첫 매수 체결에 맞는 진입 자리가 없습니다.");
 
   const { context: ctx, bins } = reading;

@@ -122,7 +122,7 @@ test("오늘 답만 남았으면 저장된 마지막 매매일을 먼저 열고 
 describe("처음 기간", () => {
   const reset = () => useJournalStore.setState({ period: { type: "day", anchor: TODAY }, anchorTouched: false, periodPicked: false, filters: EMPTY_FILTERS });
 
-  test("복기는 일, 수익 분석은 월로 열린다", () => {
+  test("화면이 정한 기간으로 열린다", () => {
     reset();
     useJournalStore.getState().openDefaultPeriod("month");
     expect(useJournalStore.getState().period.type).toBe("month");

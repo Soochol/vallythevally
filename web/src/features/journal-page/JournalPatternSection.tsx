@@ -110,7 +110,6 @@ export function JournalPatternSection({ periodTrades, pattern, filteredListCount
           </button>
         )}
       </div>
-      <p className="jrn-pt-lead">살 때의 자리를 구간으로 나눠, 구간마다 승률과 손익을 봅니다.</p>
       {active !== null && (
         <p className="jrn-pt-hint" data-testid="journal-pattern-hint">{`거르는 중 · ${patternFilterLabel(active)} · ${narrowed.length}매매`}</p>
       )}
@@ -123,7 +122,7 @@ export function JournalPatternSection({ periodTrades, pattern, filteredListCount
           <button type="button" className="jrn-route-btn" onClick={pattern.retry}>다시 시도</button>
         </div>
       ) : pattern.status === "loading" ? (
-        <div className="jrn-v2-card jrn-pt-state" data-testid="journal-pattern-state">진입 자리를 계산하는 중입니다.</div>
+        <div className="jrn-v2-card jrn-pt-state" data-testid="journal-pattern-state">계산 중</div>
       ) : (
         <div className="jrn-v2-stack">
           <div className="jrn-pt-grid">

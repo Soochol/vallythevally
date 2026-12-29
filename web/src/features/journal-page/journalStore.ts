@@ -105,7 +105,7 @@ const withoutHeld = (selection: JournalStoreState["selection"]): JournalStoreSta
   selection?.kind === "trade" && isHeldId(selection.id) ? null : selection;
 
 export const useJournalStore = create<JournalStoreState>((set) => ({
-  period: { type: "day", anchor: todayKstIso() },
+  period: { type: "week", anchor: todayKstIso() },
   anchorTouched: false,
   periodPicked: false,
   afterCost: true,

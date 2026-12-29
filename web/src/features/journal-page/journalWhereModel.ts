@@ -9,7 +9,6 @@ import {
   tradeRetPct,
 } from "./journalEngine";
 import type { JournalTrade } from "./journalTypes";
-import { particle } from "../../lib/josa";
 
 export type WhereTimeTab = "ribbon" | "matrix";
 export type WhereStyleTab = "quad" | "strip";
@@ -346,66 +345,44 @@ export function buildTradeTooltip(trade: JournalTrade, afterCost: boolean): Wher
   };
 }
 
+const SEPARATOR: WhereConclusionSegment = { text: " · " };
+
+function pair(label: string, net: number): readonly WhereConclusionSegment[] {
+  return [{ text: label, emphasis: "strong" }, { text: " " }, { text: formatWhereWon(net), emphasis: net < 0 ? "dn" : "up" }];
+}
+
+function bestAndWorst(
+  best: { readonly label: string; readonly net: number },
+  worst: { readonly label: string; readonly net: number },
+  flat: string,
+): readonly WhereConclusionSegment[] {
+  if (best.net > 0 && worst.net < 0 && best.label !== worst.label) return [...pair(best.label, best.net), SEPARATOR, ...pair(worst.label, worst.net)];
+  if (best.net > 0) return pair(best.label, best.net);
+  if (worst.net < 0) return pair(worst.label, worst.net);
+  return [{ text: flat }];
+}
+
 export function buildTimeConclusion(
   trades: readonly JournalTrade[],
   afterCost: boolean,
 ): readonly WhereConclusionSegment[] {
-  if (trades.length === 0) return [{ text: "이 기간에 청산된 거래가 없습니다." }];
   const bySlot = WHERE_SESSIONS.map((session) => ({
-    session,
-    agg: aggregateWhere(
-      trades.filter((t) => t.entrySlot === session.idx),
-      afterCost,
-    ),
-  })).filter((item) => item.agg.n > 0);
+    label: session.short,
+    net: aggregateWhere(trades.filter((t) => t.entrySlot === session.idx), afterCost),
+  })).filter((item) => item.net.n > 0).map((item) => ({ label: item.label, net: item.net.net }));
   if (bySlot.length === 0) return [{ text: "이 기간에 청산된 거래가 없습니다." }];
-
-  const best = bySlot.reduce((acc, cur) => (cur.agg.net > acc.agg.net ? cur : acc));
-  const worst = bySlot.reduce((acc, cur) => (cur.agg.net < acc.agg.net ? cur : acc));
-  const labelOf = (item: (typeof bySlot)[number]) => `${item.session.name}(${item.session.short})`;
-
-  if (best.agg.net > 0 && worst.agg.net < 0 && best.session.idx !== worst.session.idx) {
-    return [
-      { text: labelOf(best), emphasis: "strong" },
-      { text: " 진입에서 " },
-      { text: formatWhereWon(best.agg.net), emphasis: "up" },
-      { text: "으로 가장 많이 벌고, " },
-      { text: labelOf(worst), emphasis: "strong" },
-      { text: " 진입에서 " },
-      { text: formatWhereWon(worst.agg.net), emphasis: "dn" },
-      { text: "으로 가장 많이 잃었습니다." },
-    ];
-  }
-  if (best.agg.net > 0) {
-    return [
-      { text: labelOf(best), emphasis: "strong" },
-      { text: " 진입에서 " },
-      { text: formatWhereWon(best.agg.net), emphasis: "up" },
-      { text: "으로 가장 많이 벌었고, 잃은 시간대는 없습니다." },
-    ];
-  }
-  if (worst.agg.net < 0) {
-    return [
-      { text: labelOf(worst), emphasis: "strong" },
-      { text: " 진입에서 " },
-      { text: formatWhereWon(worst.agg.net), emphasis: "dn" },
-      { text: "을 잃었습니다." },
-    ];
-  }
-  return [{ text: "모든 진입 시간대에서 손익이 0원입니다." }];
+  const best = bySlot.reduce((acc, cur) => (cur.net > acc.net ? cur : acc));
+  const worst = bySlot.reduce((acc, cur) => (cur.net < acc.net ? cur : acc));
+  return bestAndWorst(best, worst, "모든 진입 시간대에서 손익이 0원입니다.");
 }
 
 export function buildStyleConclusion(
   trades: readonly JournalTrade[],
   afterCost: boolean,
 ): readonly WhereConclusionSegment[] {
-  if (trades.length === 0) return [{ text: "이 기간에 청산된 거래가 없습니다." }];
   const byStyle = WHERE_STYLES.map((style) => ({
     style,
-    agg: aggregateWhere(
-      trades.filter((t) => t.styleIdx === style.idx),
-      afterCost,
-    ),
+    agg: aggregateWhere(trades.filter((t) => t.styleIdx === style.idx), afterCost),
   })).filter((item) => item.agg.n > 0);
   if (byStyle.length === 0) return [{ text: "이 기간에 청산된 거래가 없습니다." }];
 
@@ -416,53 +393,19 @@ export function buildStyleConclusion(
   if (trap !== undefined) {
     const out: WhereConclusionSegment[] = [
       { text: trap.style.name, emphasis: "strong" },
-      { text: `${particle(trap.style.name, "은", "는")} 승률이 ` },
+      { text: " 승률 " },
       { text: formatWinRate(trap.agg.wr), emphasis: "strong" },
-      { text: "인데 총손익은 " },
+      { text: " " },
       { text: formatWhereWon(trap.agg.net), emphasis: "dn" },
-      { text: `입니다. 이길 때는 평균 ${formatWhereWon(trap.agg.aw)}, 질 때는 평균 ${formatWhereWon(trap.agg.al)}.` },
     ];
-    if (best.agg.net > 0 && best.style.idx !== trap.style.idx) {
-      out.push(
-        { text: " 가장 많이 번 방식은 " },
-        { text: best.style.name, emphasis: "strong" },
-        { text: "(" },
-        { text: formatWhereWon(best.agg.net), emphasis: "up" },
-        { text: ")입니다." },
-      );
-    }
+    if (best.agg.net > 0 && best.style.idx !== trap.style.idx) out.push(SEPARATOR, ...pair(best.style.name, best.agg.net));
     return out;
   }
-
-  if (best.agg.net > 0 && worst.agg.net < 0 && best.style.idx !== worst.style.idx) {
-    return [
-      { text: best.style.name, emphasis: "strong" },
-      { text: "에서 " },
-      { text: formatWhereWon(best.agg.net), emphasis: "up" },
-      { text: "을 벌고, " },
-      { text: worst.style.name, emphasis: "strong" },
-      { text: "에서 " },
-      { text: formatWhereWon(worst.agg.net), emphasis: "dn" },
-      { text: "을 잃었습니다." },
-    ];
-  }
-  if (best.agg.net > 0) {
-    return [
-      { text: best.style.name, emphasis: "strong" },
-      { text: "에서 " },
-      { text: formatWhereWon(best.agg.net), emphasis: "up" },
-      { text: "을 벌었고, 잃은 방식은 없습니다." },
-    ];
-  }
-  if (worst.agg.net < 0) {
-    return [
-      { text: worst.style.name, emphasis: "strong" },
-      { text: "에서 " },
-      { text: formatWhereWon(worst.agg.net), emphasis: "dn" },
-      { text: "을 잃었습니다." },
-    ];
-  }
-  return [{ text: "진입 방식별 실현손익이 0원입니다." }];
+  return bestAndWorst(
+    { label: best.style.name, net: best.agg.net },
+    { label: worst.style.name, net: worst.agg.net },
+    "진입 방식별 실현손익이 0원입니다.",
+  );
 }
 
 export function buildHoldConclusion(
@@ -470,63 +413,11 @@ export function buildHoldConclusion(
   afterCost: boolean,
 ): readonly WhereConclusionSegment[] {
   if (trades.length === 0) return [{ text: "이 기간에 청산된 거래가 없습니다." }];
-  const winHoldMins = trades.filter((t) => tradePnl(t, afterCost) > 0).map((t) => t.holdMin);
-  const lossHoldMins = trades.filter((t) => tradePnl(t, afterCost) < 0).map((t) => t.holdMin);
-  const mw = medianOf(winHoldMins);
-  const ml = medianOf(lossHoldMins);
-  const prefix = trades.length < STYLE_QUAD_MIN_TRADES ? "" : "중앙값 기준 ";
-
+  const mw = medianOf(trades.filter((t) => tradePnl(t, afterCost) > 0).map((t) => t.holdMin));
+  const ml = medianOf(trades.filter((t) => tradePnl(t, afterCost) < 0).map((t) => t.holdMin));
   const out: WhereConclusionSegment[] = [];
-  if (mw !== null && ml !== null) {
-    const ratio = ml / Math.max(1, mw);
-    out.push(
-      { text: `${prefix}수익 거래는 ` },
-      { text: formatHoldMinutes(mw), emphasis: "strong" },
-      { text: ", 손실 거래는 " },
-      { text: formatHoldMinutes(ml), emphasis: "strong" },
-      { text: " 들고 있었습니다." },
-    );
-    if (ratio >= 1.3) {
-      out.push(
-        { text: " 손실을 " },
-        { text: `${ratio.toFixed(1)}배`, emphasis: "strong" },
-        { text: " 오래 보유합니다." },
-      );
-    } else if (ratio <= 0.77) {
-      out.push(
-        { text: " 수익을 " },
-        { text: `${(1 / ratio).toFixed(1)}배`, emphasis: "strong" },
-        { text: " 오래 보유합니다." },
-      );
-    } else {
-      out.push({ text: " 큰 차이는 없습니다." });
-    }
-  } else if (mw !== null) {
-    out.push({ text: "수익 거래만 있어 손실 보유시간과 비교할 수 없습니다." });
-  } else if (ml !== null) {
-    out.push({ text: "손실 거래만 있어 수익 보유시간과 비교할 수 없습니다." });
-  } else {
-    out.push({ text: "손익이 0원인 거래만 있어 보유시간 차이를 비교할 수 없습니다." });
-  }
-
-  const byBucket = WHERE_HOLDS.map((hold) => ({
-    hold,
-    agg: aggregateWhere(
-      trades.filter((t) => t.holdBucket === hold.idx),
-      afterCost,
-    ),
-  })).filter((item) => item.agg.n > 0);
-  if (byBucket.length > 0) {
-    const worst = byBucket.reduce((acc, cur) => (cur.agg.net < acc.agg.net ? cur : acc));
-    if (worst.agg.net < 0) {
-      out.push(
-        { text: " 가장 많이 잃은 구간은 " },
-        { text: worst.hold.name, emphasis: "strong" },
-        { text: "(" },
-        { text: formatWhereWon(worst.agg.net), emphasis: "dn" },
-        { text: ")입니다." },
-      );
-    }
-  }
-  return out;
+  if (mw !== null) out.push({ text: "수익 " }, { text: formatHoldMinutes(mw), emphasis: "strong" });
+  if (mw !== null && ml !== null) out.push(SEPARATOR);
+  if (ml !== null) out.push({ text: "손실 " }, { text: formatHoldMinutes(ml), emphasis: "strong" });
+  return out.length > 0 ? out : [{ text: "손익이 0원인 거래만 있습니다." }];
 }

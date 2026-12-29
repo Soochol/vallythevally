@@ -11,8 +11,8 @@ export function Observations({ lines, memo, onMemo }: { lines: readonly string[]
           return (
             <li key={line}>
               <span>{line}</span>
-              <button type="button" className="jrn-txt-btn" disabled={added} onClick={() => onMemo(appendToMemo(memo, line))}>
-                {added ? "넣었습니다" : "메모에 넣기"}
+              <button type="button" className="jrn-icon-btn" aria-label={added ? "메모에 넣었습니다" : "메모에 넣기"} title={added ? "메모에 넣었습니다" : "메모에 넣기"} data-hover-tooltip="" disabled={added} onClick={() => onMemo(appendToMemo(memo, line))}>
+                {added ? "✓" : "+"}
               </button>
             </li>
           );

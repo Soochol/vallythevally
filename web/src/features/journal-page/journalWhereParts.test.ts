@@ -20,7 +20,7 @@ describe("어디서 벌고 잃었나 표", () => {
 
   it("태그 문장은 가장 번 태그와 가장 잃은 태그를 말한다", () => {
     const rows = tagRows(trades, (trade) => [trade.id === trades[0]!.id ? "가" : "나"], true, null);
-    expect(text(buildTagConclusion(rows))).toContain("한 매매에 태그가 여럿이면 각각 셉니다.");
+    expect(text(buildTagConclusion(rows))).toBe("#나 +39만 · #가 −2.6만");
     expect(text(buildTagConclusion([]))).toBe("태그를 붙인 매매가 없습니다.");
   });
 });

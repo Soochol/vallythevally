@@ -13,26 +13,6 @@
 .jrn-progress progress::-moz-progress-bar { background: var(--text); }
 .jrn-progress [aria-pressed="true"] { background: var(--raised); color: var(--text); }
 
-.jrn-band-facts { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s5); margin: var(--s2) 0 0; }
-.jrn-band-facts dt { font-size: var(--fs-xs); color: var(--text-3); }
-.jrn-band-facts dd { margin: 0; font-size: var(--fs-b); font-weight: 500; white-space: nowrap; }
-.jrn-band-facts dd.jrn-mute { font-size: var(--fs-xs); font-weight: 400; }
-
-.jrn-bars { display: flex; align-items: stretch; min-width: 0; min-height: 7em; }
-.jrn-bar { position: relative; display: flex; flex: 1 1 0; flex-direction: column; min-width: 0; padding: 0; border: 0; border-radius: var(--r-s); background: none; cursor: pointer; }
-.jrn-bar:hover:not(:disabled) { background: var(--hover); }
-.jrn-bar[aria-pressed="true"] { background: var(--raised); }
-.jrn-bar:disabled { cursor: default; }
-.jrn-bar svg { display: block; width: 100%; height: 88px; }
-.jrn-bar-label { min-height: 1.4em; font-size: var(--fs-xs); color: var(--text-3); white-space: nowrap; text-align: center; }
-.jrn-bar-value { position: absolute; left: 50%; transform: translateX(-50%); font-size: var(--fs-xs); font-weight: 500; white-space: nowrap; pointer-events: none; }
-.jrn-bar-value[data-edge="top"] { top: 0; }
-.jrn-bar-value[data-edge="bottom"] { top: 76px; }
-
-.jrn-list-key { display: grid; grid-template-columns: minmax(0, 1fr) 104px 82px; gap: var(--s2); padding: var(--s2) 0 var(--s1); border-bottom: 1px solid var(--line); font-size: var(--fs-xs); color: var(--text-3); }
-.jrn-list-key span:nth-child(2) { text-align: center; white-space: nowrap; }
-.jrn-list-key span:last-child { text-align: right; }
-.jrn-r-todo { flex: none; width: var(--s1); height: var(--s1); border-radius: var(--r-pill); background: var(--text); }
 .jrn-g-run { stroke-width: 3; }
 .jrn-g-run[data-held] { stroke-dasharray: 3 3; }
 .jrn-g-now { fill: var(--page-bg); stroke-width: 2; }
@@ -51,6 +31,7 @@
 .jrn-observations { margin-top: var(--s4); }
 .jrn-observations ul { margin: 0; padding: 0; list-style: none; }
 .jrn-observations li { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); padding: var(--s1) 0; font-size: var(--fs-s); line-height: 1.5; }
+.jrn-observations li button { flex: none; font-size: var(--fs-m); }
 .jrn-observations li + li { border-top: 1px solid var(--line); }
 
 .jrn-ec-record { display: block; font-size: var(--fs-xs); font-weight: 400; color: var(--text-3); }

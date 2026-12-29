@@ -185,16 +185,14 @@ describe("journalWhereModel", () => {
 
     const trades = makeTrades();
     const timeText = buildTimeConclusion(trades, false).map((s) => s.text).join("");
-    expect(timeText).toContain("동시호가(15:20–30)");
-    expect(timeText).toContain("점심(11:30–13:30)");
+    expect(timeText).toBe("15:20–30 +8.0만 · 11:30–13:30 −16만");
 
     const styleText = buildStyleConclusion(trades, false).map((s) => s.text).join("");
     expect(styleText).toContain("단발");
     expect(styleText).toContain("물타기");
 
     const holdText = buildHoldConclusion(trades, false).map((s) => s.text).join("");
-    expect(holdText).toContain("수익 거래는");
-    expect(holdText).toContain("손실 거래는");
+    expect(holdText).toMatch(/^수익 .+ · 손실 .+$/);
 
     const trapHistory: StoredDayExecutions[] = [
       {
@@ -217,7 +215,6 @@ describe("journalWhereModel", () => {
     expect(trapAgg.wr).toBeCloseTo(66.67, 1);
     expect(trapAgg.net).toBeLessThan(0);
     const trapText = buildStyleConclusion(trapTrades, false).map((s) => s.text).join("");
-    expect(trapText).toContain("물타기는 승률이");
-    expect(trapText).toContain("총손익은");
+    expect(trapText).toMatch(/^물타기 승률 67% −/);
   });
 });

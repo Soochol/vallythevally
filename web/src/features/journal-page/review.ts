@@ -1,8 +1,7 @@
 import { findBarIndexForFill } from "./journalChartOverlay";
-import { dayShortLabel, formatMinutes, formatPct, formatWon, parseDayUtcMs, formatUtcMsToDay, tradePnl } from "./journalEngine";
+import { formatPct, formatWon, tradePnl } from "./journalEngine";
 import type { PatternConditionId, PatternIndex } from "./journalPatternConditions";
-import { salePnl, type OpenSale } from "./realizedTrades";
-import type { JournalBar, JournalNote, JournalPeriodType, JournalQuickFilter, JournalTf, JournalTrade } from "./journalTypes";
+import type { JournalBar, JournalNote, JournalQuickFilter, JournalTf, JournalTrade } from "./journalTypes";
 
 export function isReviewed(trade: JournalTrade, saved: JournalNote | undefined): boolean {
   if (saved === undefined) return false;
@@ -16,59 +15,6 @@ export function matchesQuick(trade: JournalTrade, quick: JournalQuickFilter, rev
   if (quick === "scaled") return trade.styleIdx !== 0;
   if (quick === "unreviewed") return !reviewed(trade);
   return true;
-}
-
-export interface PnlBucket {
-  readonly key: string;
-  readonly label: string;
-  readonly pnl: number;
-  readonly count: number;
-}
-
-const DAY_MS = 86_400_000;
-
-function calendarDays(from: string, to: string): readonly string[] {
-  const out: string[] = [];
-  for (let ms = parseDayUtcMs(from); ms <= parseDayUtcMs(to); ms += DAY_MS) out.push(formatUtcMsToDay(ms));
-  return out;
-}
-
-const isWeekend = (day: string) => new Date(parseDayUtcMs(day)).getUTCDay() % 6 === 0;
-
-export function pnlBuckets(
-  trades: readonly JournalTrade[],
-  range: readonly [string, string],
-  periodType: JournalPeriodType,
-  afterCost: boolean,
-  sales: readonly OpenSale[] = [],
-): readonly PnlBucket[] {
-  if (periodType === "day") {
-    return [...trades]
-      .sort((left, right) => left.exitMin - right.exitMin)
-      .map((trade) => ({ key: trade.id, label: formatMinutes(trade.exitMin), pnl: tradePnl(trade, afterCost), count: 1 }));
-  }
-  const monthly = periodType === "year" || periodType === "all";
-  const keyOf = (day: string) => (monthly ? day.slice(0, 7) : day);
-  const sums = new Map<string, { pnl: number; count: number }>();
-  const add = (day: string, pnl: number) => {
-    const key = keyOf(day);
-    const held = sums.get(key) ?? { pnl: 0, count: 0 };
-    sums.set(key, { pnl: held.pnl + pnl, count: held.count + 1 });
-  };
-  for (const trade of trades) add(trade.exitDay, tradePnl(trade, afterCost));
-  for (const sale of sales) add(sale.day, salePnl(sale, afterCost));
-  const traded = [...sums.keys()].sort();
-  const first = traded[0];
-  if (first === undefined) return [];
-  const keys = monthly
-    ? [...new Set(calendarDays(`${first}-01`, `${traded[traded.length - 1]!}-01`).map(keyOf))]
-    : calendarDays(range[0], range[1]).filter((day) => !isWeekend(day) || sums.has(day));
-  return keys.map((key) => ({
-    key,
-    label: monthly ? `${Number(key.slice(5, 7))}월` : dayShortLabel(key),
-    pnl: sums.get(key)?.pnl ?? 0,
-    count: sums.get(key)?.count ?? 0,
-  }));
 }
 
 export interface SpotRecord {
@@ -110,8 +56,8 @@ function afterSale(trade: JournalTrade, bars: readonly JournalBar[], tf: Journal
   const low = Math.min(...later.map((bar) => bar.l));
   const rise = (high / trade.avgSell - 1) * 100;
   const fall = (low / trade.avgSell - 1) * 100;
-  if (rise >= 0.5 && rise >= -fall) return `판 뒤 ${elapsed}분 사이에 판 값보다 ${formatPct(rise)}까지 올랐습니다`;
-  if (fall <= -0.5) return `판 뒤 ${elapsed}분 사이에 판 값보다 ${formatPct(fall)}까지 내렸습니다`;
+  if (rise >= 0.5 && rise >= -fall) return `판 뒤 ${elapsed}분 사이 ${formatPct(rise)}까지 오름`;
+  if (fall <= -0.5) return `판 뒤 ${elapsed}분 사이 ${formatPct(fall)}까지 내림`;
   return null;
 }
 
@@ -121,8 +67,8 @@ function averaging(trade: JournalTrade): string | null {
   const change = Math.round(trade.avgBuy - first.price);
   if (change === 0) return null;
   return change < 0
-    ? `내릴 때 더 사서 평균 매수가가 ${formatWon(-change, false)}원 낮아졌습니다`
-    : `오를 때 더 사서 평균 매수가가 ${formatWon(change, false)}원 높아졌습니다`;
+    ? `물타기로 평균 매수가 ${formatWon(change)}원`
+    : `불타기로 평균 매수가 ${formatWon(change)}원`;
 }
 
 export function observations(
@@ -136,12 +82,12 @@ export function observations(
   const out: (string | null)[] = [afterSale(trade, bars, tf), averaging(trade)];
   const high = trade.afterBuy?.high ?? 0;
   if (trade.held === undefined && high >= 1 && high - trade.exitRet >= 1) {
-    out.push(`수수료·세금을 빼기 전 값으로, 산 뒤 5분 안에 ${formatPct(high)}까지 올랐는데 ${formatPct(trade.exitRet)}에 팔았습니다`);
+    out.push(`산 뒤 5분 안에 ${formatPct(high)}, 판 값은 ${formatPct(trade.exitRet)} (비용 빼기 전)`);
   }
   const same = periodTrades.filter((other) => other.code === trade.code);
   if (same.length > 1) {
     const sum = same.reduce((total, other) => total + tradePnl(other, afterCost), 0);
-    out.push(`${periodLabel}에 이 종목만 ${same.length}번 매매했고, 합계는 ${formatWon(sum)}원입니다`);
+    out.push(`${periodLabel} 이 종목 ${same.length}번 · 합계 ${formatWon(sum)}원`);
   }
   return out.filter((line): line is string => line !== null);
 }
