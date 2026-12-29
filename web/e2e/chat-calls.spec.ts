@@ -349,6 +349,20 @@ test("새 채팅 표시를 꺼도 부르면 옆 막대에 @ 표시가 뜨고 다
   await expect(railMark(page)).toHaveCount(0);
 });
 
+test("창이 투명하게 열리는 동안 화면에 든 부름도 창이 다 열리면 본 것이 된다", async ({ page, scenario }) => {
+  const community = new CommunityFixture(scenario, { chatMessages: [said(1, "acct-moon", "달토끼", "안녕하세요")] });
+  await page.goto("/chart");
+  await pollSaved(() => community.liveWaitingCount).toBeGreaterThanOrEqual(1);
+  community.pushChatMessage(calling(2, "acct-moon", "달토끼", "개미투자자", SELF));
+  await expect(railMark(page)).toBeVisible();
+  await page.addStyleTag({ content: ".comm-chat-window { animation-delay:1s !important; animation-fill-mode:backwards !important; }" });
+
+  await chatButton(page).click();
+  await expect(row(chatWindow(page), 2)).toBeVisible();
+  await expect.poll(() => seenPosts(scenario)).toBe(1);
+  await expect(railMark(page)).toHaveCount(0);
+});
+
 test("부르기를 누르면 지금 이름의 카드가 열리고 탈퇴한 사람의 자리는 글자다", async ({ page, scenario }) => {
   const renamed = "@옛이름 그리고 @떠난이 보세요";
   new CommunityFixture(scenario, {
