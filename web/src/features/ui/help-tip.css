@@ -1,12 +1,11 @@
 .ui-help { position:relative; display:inline-grid; flex:none; place-items:center; width:calc(var(--s4) + var(--s1)); height:calc(var(--s4) + var(--s1)); border-radius:var(--r-s); color:var(--text-3); vertical-align:middle; }
 .ui-help:hover, .ui-help[aria-expanded=true] { background:var(--hover); color:var(--text); }
-.ui-popover.ui-tooltip.ui-help-bubble { pointer-events:auto; padding:calc(var(--s2) + var(--s0)) var(--s3); font-size:var(--fs-s); line-height:1.55; white-space:normal; }
-.ui-help-bubble > * + * { margin-top:var(--s2); }
+.ui-popover.ui-help-bubble { pointer-events:auto; }
+.ui-help-bubble .tip-body { gap:var(--s2); }
 .ui-help-bubble dl { display:grid; grid-template-columns:auto 1fr; gap:var(--s0) var(--s3); }
 .ui-help-bubble dl > div { display:contents; }
 .ui-help-bubble dt { font-weight:500; white-space:nowrap; }
 .ui-help-bubble dd { color:var(--text-2); }
-.ui-help-note { color:var(--text-3); }
 @media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {
   .ui-help::before { content:""; position:absolute; inset:calc(-1 * var(--s3)); }
 }

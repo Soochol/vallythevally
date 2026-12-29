@@ -2,6 +2,7 @@ import { useId, useRef } from "react";
 import { InfoIcon } from "../../ui/icons";
 import { Popover } from "../../ui/Popover";
 import { OVERLAY_GAP, type Placement, type Rect } from "../../ui/position";
+import { TipNote } from "../overlay/TipContent";
 import "./help-tip.css";
 import { useTipOpening } from "./useTipOpening";
 
@@ -53,7 +54,7 @@ export function HelpTip({ name, help }: { readonly name: string; readonly help: 
         <Popover
           id={id}
           role="tooltip"
-          className="ui-tooltip ui-help-bubble"
+          className="tip-drop ui-help-bubble"
           anchor={button}
           anchorRect={spot.anchorRect}
           placement={spot.placement}
@@ -63,6 +64,7 @@ export function HelpTip({ name, help }: { readonly name: string; readonly help: 
           consumeOutside={false}
           onClose={close}
         >
+          <div className="tip-body" data-lines="many">
           <p>{help.lead}</p>
           {help.terms && (
             <dl>
@@ -74,7 +76,8 @@ export function HelpTip({ name, help }: { readonly name: string; readonly help: 
               ))}
             </dl>
           )}
-          {help.note && <p className="ui-help-note">{help.note}</p>}
+          {help.note && <TipNote>{help.note}</TipNote>}
+          </div>
         </Popover>
       )}
     </>

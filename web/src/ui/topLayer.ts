@@ -173,7 +173,7 @@ function collectScrollPositions(root: HTMLElement): SavedScrollPosition[] {
   return saved;
 }
 const boxOf = (panel: HTMLElement): { readonly width: number; readonly height: number } =>
-  panel.matches("[data-context-menu], [data-drop], .login-pop, :has(> .pop-frame)") ? { width: panel.offsetWidth, height: panel.offsetHeight } : panel.getBoundingClientRect();
+  panel.matches("[data-context-menu], [data-drop], .login-pop, .tip-drop, :has(> .pop-frame)") ? { width: panel.offsetWidth, height: panel.offsetHeight } : panel.getBoundingClientRect();
 export function mountLayer(panel: HTMLElement, options: LayerOptions) {
   const focusTarget = options.focusTarget ?? options.trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
   panel.setAttribute("popover", "manual");

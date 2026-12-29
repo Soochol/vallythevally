@@ -69,7 +69,6 @@ function ThemeRows({ rows, stocks, direction }: { readonly rows: readonly HomeTh
   const navigate = useNavigate();
   const box = useRef<HTMLDivElement>(null);
   const axis = useRef<SVGSVGElement>(null);
-  const size = useElementSize(box);
   const { w: width } = useElementSize(axis);
   const [hot, setHot] = useState<HomeStockAnchor | null>(null);
 
@@ -110,7 +109,7 @@ function ThemeRows({ rows, stocks, direction }: { readonly rows: readonly HomeTh
           </li>
         ))}
       </ol>
-      {hot !== null && <HomeStockTip anchor={hot} width={size.w} height={size.h} />}
+      {hot !== null && <HomeStockTip anchor={hot} frame={box} />}
     </div>
   );
 }

@@ -1,7 +1,9 @@
+import { useState } from "react";
 import type { Market } from "../../api/generated/Market";
 import type { MarketOverviewPeriod } from "../../api/generated/MarketOverviewPeriod";
 import { useMarketTurnover } from "../../session/marketOverview";
 import { useOverviewOn } from "../status/marketFeed";
+import { TipDrop } from "../overlay/TipDrop";
 import { Badge } from "../ui/Badge";
 import { CardShell, FeedUnavailable, Loaded, PartView } from "./CardPart";
 import { MarketColumns, MarketHead } from "./MarketColumns";
@@ -18,6 +20,38 @@ const barLabel = (bar: TurnoverBar): string => {
   const value = formatEok(Math.round(bar.averageEok));
   return bar.from === bar.to ? `${bar.to} ${value}` : `${bar.from} ~ ${bar.to} 하루 평균 ${value}`;
 };
+
+function TurnoverBars({ label, bars, largest, preMarketDate }: { label: string; bars: readonly TurnoverBar[]; largest: number; preMarketDate: string | undefined }) {
+  const [pointed, setPointed] = useState<{ readonly bar: HTMLElement; readonly text: string } | null>(null);
+  const leave = () => setPointed(null);
+  return (
+    <>
+      <ol className="mk-turnover" aria-label={label} onPointerLeave={leave}>
+        {bars.map((bar, index) => {
+          const text = `${barLabel(bar)}${bar.to === preMarketDate ? " (NXT 장전)" : ""}`;
+          return (
+            <li
+              key={bar.to}
+              data-date={bar.to}
+              data-eok={Math.round(bar.averageEok)}
+              data-today={index === bars.length - 1}
+              tabIndex={0}
+              aria-label={text}
+              onPointerEnter={(event) => setPointed({ bar: event.currentTarget, text })}
+              onFocus={(event) => {
+                if (event.currentTarget.matches(":focus-visible")) setPointed({ bar: event.currentTarget, text });
+              }}
+              onBlur={leave}
+            >
+              <i style={{ height: `${(bar.averageEok / largest) * 100}%` }} />
+            </li>
+          );
+        })}
+      </ol>
+      {pointed !== null && <TipDrop anchor={() => pointed.bar.getBoundingClientRect()} placement="top-center" role="tooltip" contentKey="turnover" testId="turnover-tip">{pointed.text}</TipDrop>}
+    </>
+  );
+}
 
 function MarketTurnover({ market, period, unit, enabled }: { market: Market; period: MarketOverviewPeriod; unit: FlowUnit; enabled: boolean }) {
   const query = useMarketTurnover(market, period, { enabled });
@@ -43,18 +77,12 @@ function MarketTurnover({ market, period, unit, enabled }: { market: Market; per
                     </span>
                   </div>
                   <div className="mk-turnover-plot">
-                    <ol className="mk-turnover" aria-label={TURNOVER_LIST_LABEL[unit]}>
-                      {bars.map((bar, index) => {
-                        const latest = index === bars.length - 1;
-                        const label = `${barLabel(bar)}${bar.to === days.at(-1)?.date && card.basis === "nxtPreMarket" ? " (NXT 장전)" : ""}`;
-                        return (
-                          <li key={bar.to} data-date={bar.to} data-eok={Math.round(bar.averageEok)} data-today={latest} tabIndex={0} aria-label={label}>
-                            <i style={{ height: `${(bar.averageEok / largest) * 100}%` }} />
-                            <span className="mk-turnover-tip" role="tooltip">{label}</span>
-                          </li>
-                        );
-                      })}
-                    </ol>
+                    <TurnoverBars
+                      label={TURNOVER_LIST_LABEL[unit]}
+                      bars={bars}
+                      largest={largest}
+                      preMarketDate={card.basis === "nxtPreMarket" ? days.at(-1)?.date : undefined}
+                    />
                     <span className="mk-turnover-average" style={{ bottom: `${(average / largest) * 100}%` }} aria-hidden="true" />
                   </div>
                   {days.length > 0 && (

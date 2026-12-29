@@ -1,4 +1,6 @@
 import { useRef } from "react";
+import { TipRow, TipTitle } from "../overlay/TipContent";
+import { usePointerTip } from "../overlay/usePointerTip";
 import { clamp, toneClass, tradePnl } from "./journalEngine";
 import { patternFilterKey, type PatternAxis } from "./journalPatternConditions";
 import {
@@ -84,6 +86,7 @@ export function ConditionBlock({ table, activeKey, onToggle }: { readonly table:
 export function Strip({ axis, trades, readings, afterCost }: { readonly axis: PatternAxis; readonly trades: readonly JournalTrade[]; readonly readings: ReadonlyMap<string, PatternReading>; readonly afterCost: boolean }) {
   const plotRef = useRef<HTMLDivElement | null>(null);
   const width = usePlotWidth(plotRef, STRIP_MIN_WIDTH);
+  const { tip, showTip, hideTip } = usePointerTip();
   const spec = PATTERN_STRIPS[axis.id];
   const points = stripPoints(axis.id, trades, readings);
   const scale = (v: number) => (spec.log ? Math.log(v) : v);
@@ -115,12 +118,20 @@ export function Strip({ axis, trades, readings, afterCost }: { readonly axis: Pa
               cy={8 + ((idx * 37) % 34)}
               r={(2.2 + Math.sqrt(Math.abs(pnl) / widest) * 5).toFixed(1)}
               className={pnl >= 0 ? "jrn-pt-dot-up" : "jrn-pt-dot-dn"}
-            >
-              <title>{`${pt.trade.name} ${pt.trade.entryDay} · ${pt.value.toFixed(1)}${spec.unit} · ${formatWhereWon(pnl)}`}</title>
-            </circle>
+              onPointerMove={(event) => showTip(event, pt.trade.id, () => (
+                <>
+                  <TipTitle>{pt.trade.name}</TipTitle>
+                  <TipRow name="진입일">{pt.trade.entryDay}</TipRow>
+                  <TipRow name={spec.name}>{`${pt.value.toFixed(1)}${spec.unit}`}</TipRow>
+                  <TipRow name="손익" tone={pnl >= 0 ? "up" : "down"}>{formatWhereWon(pnl)}</TipRow>
+                </>
+              ))}
+              onPointerLeave={hideTip}
+            />
           );
         })}
       </svg>
+      {tip}
     </div>
   );
 }

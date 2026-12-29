@@ -230,7 +230,7 @@ test("시간 막대가 왼쪽 끝에서 시작하고 시각·재생·배속이 �
 
   for (const x of [timeline.x + 1, timeline.x + timeline.width - 2]) {
     await page.mouse.move(x, timeline.y + timeline.height / 2);
-    const tip = await box("chart-replay-tip");
+    const tip = (await page.getByTestId("chart-replay-tip").boundingBox())!;
     expect(tip.x).toBeGreaterThanOrEqual(timeline.x - 0.5);
     expect(tip.x + tip.width).toBeLessThanOrEqual(timeline.x + timeline.width + 0.5);
   }

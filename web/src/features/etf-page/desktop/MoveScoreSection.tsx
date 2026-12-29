@@ -6,7 +6,8 @@ import { Segmented, type SegmentedOption } from "../../ui/Segmented";
 import { dayText, signedText } from "./etfText";
 import { type ComparedScore, comparedScores, scoreAxis } from "./moveScores";
 import { PageBlock } from "./PageBlock";
-import { usePointerTip } from "./usePointerTip";
+import { TipRow, TipTitle } from "../../overlay/TipContent";
+import { usePointerTip } from "../../overlay/usePointerTip";
 import { subject } from "../../../lib/josa";
 
 const FIRST_ROWS = 10;
@@ -31,8 +32,8 @@ function headlineOf(best: ComparedScore | undefined, days: number): string | nul
 function OutcomeTip({ word, outcome, days }: { word: string; outcome: EtfMoveOutcome; days: number }) {
   return (
     <>
-      <b>{word} 종목 {outcome.count}번, {laterText(days)} 평균 {signedText(outcome.averagePct)}%</b>
-      {outcome.examples.map((example, index) => <span key={`${example.code}/${index}`}>{example.name} {signedText(example.changePct)}%</span>)}
+      <TipTitle>{word} 종목 {outcome.count}번, {laterText(days)} 평균 {signedText(outcome.averagePct)}%</TipTitle>
+      {outcome.examples.map((example, index) => <TipRow key={`${example.code}/${index}`} name={example.name}>{signedText(example.changePct)}%</TipRow>)}
     </>
   );
 }

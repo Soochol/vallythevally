@@ -32,6 +32,10 @@ import { AnalyticsDayGrid, AnalyticsMonthGrid } from "./AnalyticsCalendar";
 import { AnalyticsSymbolTable } from "./AnalyticsSymbolTable";
 import { HistoryGapState, type HistoryGap } from "./HistoryGapState";
 import { salePnl, type OpenSale } from "./realizedTrades";
+import { TipRow, TipTitle } from "../overlay/TipContent";
+import { TipDrop } from "../overlay/TipDrop";
+import { pointRect } from "../overlay/tipPlace";
+import { journalTone } from "./journalTone";
 
 const SALE_MINUTE = 1020;
 
@@ -84,6 +88,11 @@ export function JournalAnalyticsView({
   const tlRef = useRef<HTMLDivElement | null>(null);
   const [tlSize, setTlSize] = useState<{ w: number; h: number }>({ w: 860, h: 468 });
   const [flowHover, setFlowHover] = useState<FlowHover | null>(null);
+  const flowRef = useRef<HTMLDivElement | null>(null);
+  const flowAnchor = (x: number) => {
+    const box = flowRef.current?.getBoundingClientRect();
+    return box && pointRect(box.left + x, box.top);
+  };
 
   const period = useJournalStore((s) => s.period);
   const afterCost = useJournalStore((s) => s.afterCost);
@@ -528,6 +537,7 @@ export function JournalAnalyticsView({
                     <div className="jrn-tl-empty">이 조건에 해당하는 청산 거래가 없습니다</div>
                   ) : (
                     <div
+                      ref={flowRef}
                       className="jrn-flow-wrap"
                       onMouseMove={(e) => {
                         const rect = e.currentTarget.getBoundingClientRect();
@@ -632,18 +642,10 @@ export function JournalAnalyticsView({
                         ))}
                       </svg>
                       {flowHover !== null && (
-                        <div
-                          className="jrn-tip"
-                          style={{ left: `${clamp(flowHover.x + 14, 0, Math.max(0, flowModel.W - 180))}px` }}
-                        >
-                          <b>{flowHover.title}</b>
-                          {flowHover.rows.map((r) => (
-                            <div key={r.label}>
-                              <span>{r.label}</span>
-                              <span className={r.tone ? `jrn-${r.tone}` : ""}>{r.value}</span>
-                            </div>
-                          ))}
-                        </div>
+                        <TipDrop anchor={() => flowAnchor(flowHover.x)} placement="right" contentKey="flow">
+                          <TipTitle>{flowHover.title}</TipTitle>
+                          {flowHover.rows.map((r) => <TipRow key={r.label} name={r.label} tone={journalTone(r.tone)}>{r.value}</TipRow>)}
+                        </TipDrop>
                       )}
                     </div>
                   )

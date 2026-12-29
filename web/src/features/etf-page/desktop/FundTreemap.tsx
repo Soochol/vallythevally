@@ -6,7 +6,8 @@ import { squarify } from "../etfModel";
 import { signedText, toneOf, weightText } from "./etfText";
 import { type HoldingMove, type MoveStrength, sideOf } from "./stockMoves";
 import type { DayRates } from "./useDayRates";
-import { usePointerTip } from "./usePointerTip";
+import { TipNote, TipRow, TipTitle } from "../../overlay/TipContent";
+import { usePointerTip } from "../../overlay/usePointerTip";
 
 export type TreemapLens = "day" | "moves";
 
@@ -95,11 +96,11 @@ export function FundTreemap({
             }}
             onPointerMove={(event) => showTip(event, `${lens}/${holding.code}`, () => (
               <>
-                <b>{holding.name}</b>
-                <span>비중 {(holding.weightBps / 100).toFixed(2)}%</span>
-                {rate !== undefined && <span data-tone={toneOf(rate)}>{day.dayName} {signedText(rate)}%</span>}
-                {move !== undefined && <span>{comparedDays}일 사이 {weightText(move.beforeBps)}%에서 {weightText(move.afterBps)}%로</span>}
-                <small>누르면 이 종목을 담은 ETF를 봅니다</small>
+                <TipTitle>{holding.name}</TipTitle>
+                <TipRow name="비중">{(holding.weightBps / 100).toFixed(2)}%</TipRow>
+                {rate !== undefined && <TipRow name={day.dayName} tone={toneOf(rate)}>{signedText(rate)}%</TipRow>}
+                {move !== undefined && <TipRow name={`${comparedDays}일 사이`}>{weightText(move.beforeBps)}%에서 {weightText(move.afterBps)}%로</TipRow>}
+                <TipNote>누르면 이 종목을 담은 ETF를 봅니다</TipNote>
               </>
             ))}
             onPointerLeave={hideTip}

@@ -155,7 +155,6 @@ describe("ChartJumpChip", () => {
     expect(tooltip.textContent).toContain("과거 봉 받는 중");
     expect(tooltip.textContent).toContain("비교 종목 숨김");
     expect(tooltip.textContent).toContain("일부 날짜 수정주가 미반영 (2026-11-03)");
-    expect(tooltip.textContent).toContain("날짜 클릭: 달력 선택 · 실시간 클릭: 오늘로 복귀");
 
     fireEvent.blur(dateBtn);
     fireEvent.focusOut(dateBtn);

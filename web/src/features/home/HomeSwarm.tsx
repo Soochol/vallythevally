@@ -91,7 +91,7 @@ export function HomeSwarm({
           else setHot(target);
         }}
       />
-      {hot !== null && <HomeStockTip anchor={hot} width={width} height={height} />}
+      {hot !== null && <HomeStockTip anchor={hot} frame={ref} />}
     </>
   );
 }

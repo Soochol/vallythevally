@@ -1,7 +1,8 @@
 import type { CSSProperties } from "react";
 import { dayText, plainWon, signedWon, toneOf } from "./etfText";
 import { type DailyFlowGroup, SUMMED_DAYS } from "./flowGroups";
-import { usePointerTip } from "./usePointerTip";
+import { TipRow, TipTitle } from "../../overlay/TipContent";
+import { usePointerTip } from "../../overlay/usePointerTip";
 
 export function DailyFlow({ groups, dates }: { groups: readonly DailyFlowGroup[]; dates: readonly string[] }) {
   const { tip, showTip, hideTip } = usePointerTip();
@@ -22,7 +23,7 @@ export function DailyFlow({ groups, dates }: { groups: readonly DailyFlowGroup[]
                   role="img"
                   aria-label={`${dayText(date)} ${describe(won)}`}
                   data-side={won < 0 ? "out" : "in"}
-                  onPointerMove={(event) => showTip(event, `${group.name}/${date}`, () => <><b>{group.name}</b><span>{dayText(date)} {describe(won)}</span></>)}
+                  onPointerMove={(event) => showTip(event, `${group.name}/${date}`, () => <><TipTitle>{group.name}</TipTitle><TipRow name={dayText(date)}>{describe(won)}</TipRow></>)}
                   onPointerLeave={hideTip}
                 >
                   {won !== 0 && <i style={{ height: `${Math.sqrt(Math.abs(won) / largest) * 50}%` }} />}

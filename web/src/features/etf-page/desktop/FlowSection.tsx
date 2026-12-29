@@ -8,7 +8,8 @@ import type { FlowWindow } from "./desktopUrl";
 import { dayText, plainWon, signedWon, toneOf } from "./etfText";
 import { dailyFlowGroupsOf, type FlowGroup, flowGroupsOf, flowHeadline, flowSegments, SUMMED_DAYS } from "./flowGroups";
 import { PageBlock } from "./PageBlock";
-import { usePointerTip } from "./usePointerTip";
+import { TipRow, TipTitle } from "../../overlay/TipContent";
+import { usePointerTip } from "../../overlay/usePointerTip";
 import { subject } from "../../../lib/josa";
 
 const MIN_COLLECTED_DAYS = 2;
@@ -32,7 +33,7 @@ const FLOW_WORD: Readonly<Record<FlowSide, string>> = { in: "들어온 돈", out
 function FlowHalf({ rows, side, widthPerWon, onOpenFund }: { rows: readonly EtfFlowRankRow[]; side: FlowSide; widthPerWon: number; onOpenFund: (code: string) => void }) {
   const { shown, restWon, restWidth } = flowSegments(rows, widthPerWon);
   const { tip, showTip, hideTip } = usePointerTip();
-  const describe = (name: string, won: number) => <><b>{name}</b><span>{FLOW_WORD[side]} {plainWon(won)}</span></>;
+  const describe = (name: string, won: number) => <><TipTitle>{name}</TipTitle><TipRow name={FLOW_WORD[side]}>{plainWon(won)}</TipRow></>;
   return (
     <div className="eb-flow-half" data-side={side}>
       {shown.map(({ row, width }) => {

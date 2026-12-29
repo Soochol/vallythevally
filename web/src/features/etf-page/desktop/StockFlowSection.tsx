@@ -6,7 +6,8 @@ import { EmptyState, ErrorState, Skeleton } from "../../overlay/State";
 import { Segmented, type SegmentedOption } from "../../ui/Segmented";
 import { aboutWon, dayText, signedWon } from "./etfText";
 import { PageBlock } from "./PageBlock";
-import { usePointerTip } from "./usePointerTip";
+import { TipRow, TipTitle } from "../../overlay/TipContent";
+import { usePointerTip } from "../../overlay/usePointerTip";
 
 const SKELETON_HEIGHT = 440;
 
@@ -41,7 +42,7 @@ function TouchedStocks({ title, side, rows, largestWon, oneDay, onOpenStock }: {
             hideTip();
             onOpenStock(row.code);
           }}
-          onPointerMove={(event) => showTip(event, row.code, () => <><b>{row.name}</b>{row.funds.map((fund) => <span key={fund.code}>{fund.name} {signedWon(fund.flowWon)}</span>)}</>)}
+          onPointerMove={(event) => showTip(event, row.code, () => <><TipTitle>{row.name}</TipTitle>{row.funds.map((fund) => <TipRow key={fund.code} name={fund.name}>{signedWon(fund.flowWon)}</TipRow>)}</>)}
           onPointerLeave={hideTip}
         >
           <SymbolMark code={row.code} name={row.name} size="result" />

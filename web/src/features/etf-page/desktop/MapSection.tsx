@@ -10,7 +10,8 @@ import { labelSize, planMap, SHOWN_OVERLAP_BPS, shortFundName } from "./fundMap"
 import { searchFunds } from "./fundSearch";
 import { PageBlock } from "./PageBlock";
 import { type DayRates, useDayRates } from "./useDayRates";
-import { usePointerTip } from "./usePointerTip";
+import { TipRow, TipText, TipTitle } from "../../overlay/TipContent";
+import { usePointerTip } from "../../overlay/usePointerTip";
 import { useStockHolders } from "./useStockHolders";
 import { object, partner } from "../../../lib/josa";
 
@@ -36,10 +37,10 @@ function MapTip({ fund, names, rates }: { fund: EtfMapFund; names: ReadonlyMap<s
   const rate = rates.rates.get(fund.code);
   return (
     <>
-      <b>{fund.name}</b>
-      {rate !== undefined && <span data-tone={toneOf(rate)}>{rates.dayName} {signedText(rate)}%</span>}
-      {fund.marketCapWon !== null && <span>시가총액 {plainWon(fund.marketCapWon)}</span>}
-      {fund.neighbors.slice(0, NAMED_NEIGHBORS).map(({ code, overlapBps }) => <span key={code}>{partner(names.get(code) ?? code)} {weightText(overlapBps)}% 겹침</span>)}
+      <TipTitle>{fund.name}</TipTitle>
+      {rate !== undefined && <TipRow name={rates.dayName} tone={toneOf(rate)}>{signedText(rate)}%</TipRow>}
+      {fund.marketCapWon !== null && <TipRow name="시가총액">{plainWon(fund.marketCapWon)}</TipRow>}
+      {fund.neighbors.slice(0, NAMED_NEIGHBORS).map(({ code, overlapBps }) => <TipText key={code}>{partner(names.get(code) ?? code)} {weightText(overlapBps)}% 겹침</TipText>)}
     </>
   );
 }

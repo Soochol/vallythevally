@@ -8,7 +8,8 @@ import { aboutWon, dayText, signedText, toneOf } from "./etfText";
 import { leverageHeadline, type LeverageOrder, leverageOrder, orderText, TARGET_NAME, timesText } from "./leverageOrders";
 import { PageBlock } from "./PageBlock";
 import { useDayRates } from "./useDayRates";
-import { usePointerTip } from "./usePointerTip";
+import { TipRow, TipTitle } from "../../overlay/TipContent";
+import { usePointerTip } from "../../overlay/usePointerTip";
 
 const MAX_RATE = 8;
 const RATE_STEP = 0.05;
@@ -43,8 +44,8 @@ function LeverageLine({ row, order, rate, scaleWon, onRate }: { row: EtfLeverage
         style={{ "--eb-size": `${(Math.abs(order.won) / scaleWon) * WIDEST_BAR}%` } as CSSProperties}
         onPointerMove={(event) => showTip(event, `${row.target}/${rate}`, () => (
           <>
-            <b>{name} {orderText(order)}</b>
-            {order.funds.slice(0, SHOWN_FUNDS).map((fund) => <span key={fund.code}>{fund.name} 약 {aboutWon((fund.fullMoveWon * rate) / 100)}</span>)}
+            <TipTitle>{name} {orderText(order)}</TipTitle>
+            {order.funds.slice(0, SHOWN_FUNDS).map((fund) => <TipRow key={fund.code} name={fund.name}>약 {aboutWon((fund.fullMoveWon * rate) / 100)}</TipRow>)}
           </>
         ))}
         onPointerLeave={hideTip}

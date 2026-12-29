@@ -8,6 +8,7 @@ import {
 } from "react";
 import { fillsThrough } from "../../journal/replayFills";
 import { formatReplayClock } from "../../replay/replayModel";
+import { TipDrop } from "../overlay/TipDrop";
 import { useOrderWindowAccount } from "../order/useOrderAccount";
 import { useFillAccount } from "../replay-fills/useFillAccount";
 import { useReplayDayFills } from "../replay-fills/useReplayFills";
@@ -160,6 +161,10 @@ export function ReplayTimeline({ model }: { readonly model: ChartReplayModel }) 
     model.pick(Math.max(range.startSec, Math.min(range.endSec - 1, next)));
   };
 
+  const hoverAnchor = (ratio: number) => {
+    const box = rootRef.current?.getBoundingClientRect();
+    return box && { left: box.left + box.width * ratio, right: box.left + box.width * ratio, top: box.top, bottom: box.bottom };
+  };
   const hoverSec = hover === null ? null : secAtRatio(hover.ratio, range);
   const hoverMinute = hoverSec === null ? null : Math.floor(hoverSec / 60);
   const hoverGap = hoverSec === null ? null : replayGapAt(day.meta, hoverSec, tick);
@@ -217,9 +222,7 @@ export function ReplayTimeline({ model }: { readonly model: ChartReplayModel }) 
         ))}
         <div ref={headRef} className="chart-replay-head" data-testid="chart-replay-head" hidden={currentSec === null} />
         {hover !== null && (
-          <div className="chart-replay-tip" data-testid="chart-replay-tip" style={{ left: percent(hover.ratio), transform: `translateX(-${percent(hover.ratio)})` }}>
-            {tipText}
-          </div>
+          <TipDrop anchor={() => hoverAnchor(hover.ratio)} within={() => rootRef.current?.getBoundingClientRect()} placement="top-center" follows contentKey="replay" testId="chart-replay-tip">{tipText}</TipDrop>
         )}
       </div>
       {dots.length > 0 && <ReplayFillDots dots={dots} range={range} onPick={model.pick} onGrab={grabDot} />}
