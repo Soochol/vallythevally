@@ -79,6 +79,12 @@ struct Rig {
 }
 
 async fn rig() -> Rig {
+    let rig = rig_with_product_time_limit().await;
+    rig.screener.tune_custom(CustomTuning { limit: Duration::from_secs(600), ..CustomTuning::default() });
+    rig
+}
+
+async fn rig_with_product_time_limit() -> Rig {
     let days = days();
     let (stored_days, today) = (&days[..8], days[8]);
     let dir = tempfile::tempdir().unwrap();
@@ -358,7 +364,7 @@ async fn editing_the_code_changes_the_result_and_the_live_token_and_accounts_nev
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_screen_over_the_time_limit_fails_alone_and_is_not_remembered() {
-    let rig = rig().await;
+    let rig = rig_with_product_time_limit().await;
     let slowed = Arc::new(AtomicBool::new(true));
     let (entered, waiting) = std::sync::mpsc::channel::<()>();
     let pace = {
@@ -428,7 +434,7 @@ async fn the_past_search_refuses_an_indicator_it_cannot_judge_as_the_latest_sear
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_past_search_over_the_indicator_time_limit_fails_alone() {
-    let rig = rig().await;
+    let rig = rig_with_product_time_limit().await;
     let slowed = Arc::new(AtomicBool::new(true));
     let (entered, waiting) = std::sync::mpsc::channel::<()>();
     let pace = {

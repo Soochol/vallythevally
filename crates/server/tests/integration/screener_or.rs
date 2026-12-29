@@ -14,7 +14,7 @@ use server::kiwoom::wire::{MillionWon, ScreenerListing};
 use server::screener::minute::{ClosedPeriodEdition, ClosedStockBars, MemoryClosedProvider};
 use server::screener::period::MinutePeriod;
 use server::screener::store::{DayBar, Store, Write};
-use server::screener::{IndicatorSources, Screener};
+use server::screener::{CustomTuning, IndicatorSources, Screener};
 use server::shared_data::{
     DataKind, Header, LiveQuoteCellWriter, MICRO_LIVE_FORMAT_VERSION, MicroLiveRow, MicroLiveSnapshot, MinuteBar, MinuteInstrument, MinuteVenue, QuoteCell, SharedData, SnapshotBody,
     SnapshotRow, daily_micro_path, write_micro_live, write_snapshot,
@@ -260,6 +260,7 @@ async fn rig() -> Rig {
     screener.read_shared_snapshots(shared.clone(), Duration::from_secs(120));
     screener.set_closed_minute_provider(Arc::new(MemoryClosedProvider::default().with_edition(ClosedPeriodEdition::from_stocks(MinutePeriod::M5, Some(prev), closed_minutes))));
     screener.read_daily_micro(shared_dir.clone());
+    screener.tune_custom(CustomTuning { limit: Duration::from_secs(600), ..CustomTuning::default() });
     Rig { _dir: dir, shared_dir, shared, screener, days, stocks, flows }
 }
 

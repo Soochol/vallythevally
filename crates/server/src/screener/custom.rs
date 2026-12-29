@@ -216,6 +216,12 @@ fn bound_line(draft: &CustomDraft, indicator: &Indicator) -> Result<CustomLine, 
 }
 
 impl RunnableScreen {
+    #[cfg(test)]
+    pub(crate) fn unhurried(mut self) -> RunnableScreen {
+        self.tuning.limit = Duration::from_secs(600);
+        self
+    }
+
     pub(crate) fn custom_indicator_ids(&self) -> BTreeSet<String> {
         self.customs.indicator_ids()
     }

@@ -81,7 +81,7 @@ fn custom_screens(rng: &mut Lcg) -> Vec<Screen> {
 }
 
 fn bound(screen: &Screen) -> RunnableScreen {
-    parse_screen(screen).unwrap().bind(&indicators()).unwrap_or_else(|_| panic!("내 지표 묶기 실패: {:?}", screen.conditions))
+    parse_screen(screen).unwrap().bind(&indicators()).unwrap_or_else(|_| panic!("내 지표 묶기 실패: {:?}", screen.conditions)).unhurried()
 }
 
 fn history_of(edition: &Edition, screen: &RunnableScreen, from: KstDate, to: KstDate) -> Vec<ScreenerHistoryRow> {
@@ -252,7 +252,7 @@ fn an_indicator_lookback_counts_short_histories_as_the_latest_run_does() {
     let condition = json!({"kind": "custom_indicator", "period": "D", "recentBars": 3, "indicatorId": "avg", "output": {"from": "variable", "name": "up"}, "test": {"kind": "holds"}});
     let screen = Screen { id: "C3".into(), name: "이력".into(), markets: vec![], exclude: vec![], conditions: vec![serde_json::from_value(condition).unwrap()], minute_bars: MinuteBarMode::Confirmed, or_with_previous: vec![] };
     let sources = IndicatorSources::Account([("avg".to_owned(), "up = close > sma(close, 4)\n".to_owned())].into_iter().collect());
-    let runnable = parse_screen(&screen).unwrap().bind(&sources).unwrap_or_else(|_| panic!("내 지표 묶기 실패"));
+    let runnable = parse_screen(&screen).unwrap().bind(&sources).unwrap_or_else(|_| panic!("내 지표 묶기 실패")).unhurried();
     let (_dir, _store, edition) = build_store_up_to(&stocks, &days, days[11]);
     let history = run_history(&edition, &runnable, days[0], days[11], ScreenerHistorySort::DayAsc, DEFAULT_HISTORY_LIMIT, &AtomicBool::new(false), None).unwrap();
     let rows: Vec<(&str, KstDate)> = history.rows.iter().map(|row| (row.symbol.0.as_str(), row.day.0)).collect();
@@ -288,7 +288,7 @@ fn a_week_or_month_signal_carries_the_last_traded_day_of_its_bar_when_the_bar_op
     ] {
         let condition = json!({"kind": "custom_indicator", "period": period, "recentBars": recent, "indicatorId": "high", "output": {"from": "variable", "name": name}, "test": {"kind": "holds"}});
         let screen = Screen { id: "C3".into(), name: "휴일".into(), markets: vec![], exclude: vec![], conditions: vec![serde_json::from_value(condition).unwrap()], minute_bars: MinuteBarMode::Confirmed, or_with_previous: vec![] };
-        let runnable = parse_screen(&screen).unwrap().bind(&sources).unwrap_or_else(|_| panic!("내 지표 묶기 실패"));
+        let runnable = parse_screen(&screen).unwrap().bind(&sources).unwrap_or_else(|_| panic!("내 지표 묶기 실패")).unhurried();
         let (_dir, store, edition) = build_store_up_to(&stocks, &days[..=days.iter().position(|&d| d == cut).unwrap()], cut);
         let latest: Vec<KstDate> = latest_picks(&edition, &store, &runnable).into_values().map(|signals| signals[0].date.0).collect();
         assert_eq!(latest, [expected_signal], "{period} {name} {cut}");
