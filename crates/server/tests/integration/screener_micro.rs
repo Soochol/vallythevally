@@ -104,16 +104,13 @@ impl Api {
         assert_eq!(resp.status(), 200);
     }
 
-    async fn wait_until_idle(&self) {
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
-        loop {
-            let status = self.status().await;
-            if status["update"].is_null() && status["lastDay"].is_string() {
-                return;
-            }
-            assert!(tokio::time::Instant::now() < deadline, "업데이트가 끝나지 않았습니다: {status}");
-            tokio::time::sleep(Duration::from_millis(25)).await;
-        }
+    async fn wait_until_idle(&self, server: &Server) {
+        server
+            .wait_until_answered("조건검색 업데이트 완료", async || {
+                let status = self.status().await;
+                status["update"].is_null() && status["lastDay"].is_string()
+            })
+            .await;
     }
 
     async fn run(&self, conditions: Vec<Value>) -> Value {
@@ -163,7 +160,7 @@ async fn screener_ingests_daily_micro_and_evaluates_program_whale_vi_and_new_hig
     );
     let api = Api::of(&server).await;
     api.start_update().await;
-    api.wait_until_idle().await;
+    api.wait_until_idle(&server).await;
 
     let empty_fallback = api
         .run(vec![json!({"kind": "program_net_buy", "days": 5, "minMillionWon": 100.0, "maxMillionWon": null})])
@@ -296,7 +293,7 @@ async fn spawn_ready_micro_server() -> (tempfile::TempDir, std::path::PathBuf, S
     );
     let api = Api::of(&server).await;
     api.start_update().await;
-    api.wait_until_idle().await;
+    api.wait_until_idle(&server).await;
     (dir, shared, server, api)
 }
 
@@ -505,22 +502,16 @@ async fn plain_screen_and_update_export_copy_sync_daily_micro_without_micro_cond
     );
     let api = Api::of(&server).await;
     api.start_update().await;
-    api.wait_until_idle().await;
+    api.wait_until_idle(&server).await;
 
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
-    loop {
-        if copy_path.exists()
-            && let Ok(copy_store) = server::screener::store::Store::open_read_only(&copy_path)
-            && let Ok(series) = copy_store.daily_micro_program_series(domain::StockCode::parse("100010").unwrap(), None, None)
-            && !series.is_empty()
-        {
-            assert_eq!(series.len(), 1);
-            assert_eq!(series[0].program_net_won, 900_000_000);
-            break;
-        }
-        assert!(tokio::time::Instant::now() < deadline, "읽기 전용 사본에 daily_micro가 반영되지 않았습니다");
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
+    let program_series_in_copy = || {
+        let copy_store = server::screener::store::Store::open_read_only(&copy_path).ok()?;
+        copy_store.daily_micro_program_series(domain::StockCode::parse("100010").unwrap(), None, None).ok()
+    };
+    server.wait_until("읽기 전용 사본에 daily_micro 반영", || program_series_in_copy().is_some_and(|series| !series.is_empty())).await;
+    let series = program_series_in_copy().unwrap();
+    assert_eq!(series.len(), 1);
+    assert_eq!(series[0].program_net_won, 900_000_000);
 
     write_micro_parquet(
         &shared,
@@ -595,7 +586,7 @@ async fn intraday_live_micro_overlays_1d_and_nd_and_yields_to_finalized_parquet(
     );
     let api = Api::of(&server).await;
     api.start_update().await;
-    api.wait_until_idle().await;
+    api.wait_until_idle(&server).await;
 
     let before_live = api
         .run(vec![json!({"kind": "program_net_buy", "days": 1, "minMillionWon": 100.0, "maxMillionWon": null})])
@@ -720,18 +711,13 @@ async fn read_only_copy_serves_post_finalize_parquet_and_next_day_multi_day_wind
     );
     let api = Api::of(&server).await;
     api.start_update().await;
-    api.wait_until_idle().await;
+    api.wait_until_idle(&server).await;
 
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
-    loop {
-        if let Ok(copy_store) = server::screener::store::Store::open_read_only(&copy_path)
-            && copy_store.summary().is_ok_and(|summary| summary.last_day == Some(nov9))
-        {
-            break;
-        }
-        assert!(tokio::time::Instant::now() < deadline, "초기 읽기 전용 사본에 {nov9} 자료가 반영되지 않았습니다");
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
+    server
+        .wait_until("초기 읽기 전용 사본에 11월 9일 자료 반영", || {
+            server::screener::store::Store::open_read_only(&copy_path).is_ok_and(|copy_store| copy_store.summary().is_ok_and(|summary| summary.last_day == Some(nov9)))
+        })
+        .await;
 
     let nov9_unix = KstTime::from_kst_civil(nov9, TimeOfDay::hms(15, 30, 0).unwrap()).unix();
     write_micro_live(
@@ -838,17 +824,13 @@ async fn read_only_copy_serves_post_finalize_parquet_and_next_day_multi_day_wind
         .await;
     assert_eq!(op_run["rows"][0]["programNetMillionWon"], json!(800));
 
-    let copy_deadline = tokio::time::Instant::now() + Duration::from_secs(10);
-    loop {
-        if let Ok(copy_store) = server::screener::store::Store::open_read_only(&copy_path)
-            && let Ok(series) = copy_store.daily_micro_program_series(domain::StockCode::parse("100010").unwrap(), None, None)
-            && series.iter().any(|row| row.date == nov9 && row.program_net_won == 800_000_000)
-        {
-            break;
-        }
-        assert!(tokio::time::Instant::now() < copy_deadline, "operator가 새 parquet 적재 후 사본을 갱신하지 않았습니다");
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
+    server
+        .wait_until("새 parquet 적재 뒤 사본 갱신", || {
+            server::screener::store::Store::open_read_only(&copy_path)
+                .and_then(|copy_store| copy_store.daily_micro_program_series(domain::StockCode::parse("100010").unwrap(), None, None))
+                .is_ok_and(|series| series.iter().any(|row| row.date == nov9 && row.program_net_won == 800_000_000))
+        })
+        .await;
 
     server.stop().await;
 }
@@ -952,7 +934,7 @@ async fn a_rank_condition_and_a_program_net_buy_condition_give_the_stocks_that_m
     let server = Server::spawn_with(&fake, &dir.path().join("run/server.lock"), dir.path(), &[("VALLY_CLOCK_START", OsStr::new(&clock_start)), ("VALLY_HOGA_DATA_DIR", hoga.as_os_str())]);
     let api = Api::of(&server).await;
     api.start_update().await;
-    api.wait_until_idle().await;
+    api.wait_until_idle(&server).await;
     write_micro_parquet(
         &hoga.join("shared"),
         20_261_106,

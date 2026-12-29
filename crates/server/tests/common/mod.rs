@@ -291,10 +291,17 @@ impl Server {
     }
 
     pub async fn wait_until(&self, what: &str, mut done: impl FnMut() -> bool) {
-        let started = Instant::now();
         self.guarded(what, async {
             while !done() {
-                assert!(started.elapsed() < Duration::from_secs(10), "기다리던 일이 오지 않았다: {what}");
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await;
+    }
+
+    pub async fn wait_until_answered(&self, what: &str, mut done: impl AsyncFnMut() -> bool) {
+        self.guarded(what, async {
+            while !done().await {
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
         })
@@ -318,9 +325,7 @@ impl Server {
     pub async fn wait_for_state(&self, wanted: fn(&LinkState) -> bool) -> LinkState {
         let control = self.control.get().expect("서버가 아직 준비되지 않았습니다");
         let mut state = control.link.subscribe();
-        let wait = control.runtime.spawn(async move {
-            tokio::time::timeout(std::time::Duration::from_secs(10), async { state.wait_for(wanted).await.unwrap().clone() }).await.expect("기다리던 연결 상태가 오지 않았다")
-        });
+        let wait = control.runtime.spawn(async move { state.wait_for(wanted).await.unwrap().clone() });
         self.guarded("원하는 연결 상태", wait).await.unwrap()
     }
 
