@@ -4,6 +4,7 @@ import { createTonePlayer, type ToneStep } from "../../lib/sound/tonePlayer";
 import { createValueStore } from "../../lib/valueStore";
 import { isBigTradeEvent, masterGain, type SoundChoice, type SoundEvent } from "../../persist/soundPrefs";
 import { reachedSentence } from "../../stores/alertSound";
+import { CHAT_SOUND_TONES } from "../../stores/chatSound";
 import { acceptedSentence, filledSentence } from "../../stores/fillSpeech";
 import { ORDER_SOUND_TONES } from "../../stores/orderSound";
 import { clipKeyOf, loadClip } from "../../stores/soundClips";
@@ -26,7 +27,7 @@ const player = createTonePlayer();
 const baseClips = new Map<SoundEvent, Promise<SoundClip | null>>();
 let turn = 0;
 
-const BASE_TONES: Partial<Record<SoundEvent, readonly ToneStep[]>> = { ...ORDER_SOUND_TONES, "big-buy": TRADE_SOUND_TONES.buy, "big-sell": TRADE_SOUND_TONES.sell };
+const BASE_TONES: Partial<Record<SoundEvent, readonly ToneStep[]>> = { ...ORDER_SOUND_TONES, "big-buy": TRADE_SOUND_TONES.buy, "big-sell": TRADE_SOUND_TONES.sell, chat: CHAT_SOUND_TONES };
 
 async function renderBase(steps: readonly ToneStep[]): Promise<SoundClip | null> {
   const clip = clipOf(await (await import("../../lib/sound/voices")).renderTones(steps));

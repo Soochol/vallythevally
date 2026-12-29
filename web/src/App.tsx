@@ -82,7 +82,7 @@ const LazyImportantNoticeBanner = lazy(() => loadScreenPart(() => import("./feat
 
 const isAnySoundEnabled = (): boolean => {
   const { orderSettings, tradeHighlight, sounds } = useUiStore.getState().prefs;
-  return orderSettings.sound || isTradeHighlightSoundEnabled(tradeHighlight) || (sounds.priceAlert && (usePriceAlertsStore.getState().alerts.length > 0 || anyIndicatorAlertOn(useLayoutStore.getState().layout, useCustomIndicators.getState().entries)));
+  return orderSettings.sound || isTradeHighlightSoundEnabled(tradeHighlight) || (sounds.chat !== "off" && useAccountStore.getState().status?.state === "signed_in") || (sounds.priceAlert && (usePriceAlertsStore.getState().alerts.length > 0 || anyIndicatorAlertOn(useLayoutStore.getState().layout, useCustomIndicators.getState().entries)));
 };
 
 export function ChartRoute() {

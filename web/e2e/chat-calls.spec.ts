@@ -198,6 +198,84 @@ test("한글을 조합하는 중의 Enter는 보내지도 고르지도 않는다
   expect(sentChats(scenario).map((sent) => sent.body)).toEqual(["네"]);
 });
 
+test("Shift+Enter는 줄을 바꿔 입력칸을 늘리고 Enter는 여러 줄을 그대로 보낸다", async ({ page, scenario }) => {
+  new CommunityFixture(scenario, { nickname: "schu" });
+  await openChat(page);
+  const input = composer(chatWindow(page));
+  const heightOf = (target: Locator) => target.evaluate((node) => node.getBoundingClientRect().height);
+  const form = chatWindow(page).locator(".ch-send-form");
+  expect(await heightOf(form)).toBe(42);
+  await input.pressSequentially("첫 줄");
+  await input.press("Shift+Enter");
+  await input.pressSequentially("둘째 줄");
+  await expect(input).toHaveValue("첫 줄\n둘째 줄");
+  expect(await heightOf(form)).toBeGreaterThan(55);
+  expect(sentChats(scenario)).toEqual([]);
+  await screenshot(page, "multiline-draft");
+  await input.press("Enter");
+  await expect(input).toHaveValue("");
+  expect(sentChats(scenario).map(({ body }) => body)).toEqual(["첫 줄\n둘째 줄"]);
+  expect(await heightOf(form)).toBe(42);
+  const sent = chatWindow(page).locator(".ch-m[data-mine='true'] .ch-b-text").last();
+  expect(await sent.evaluate((node) => (node as HTMLElement).innerText)).toBe("첫 줄\n둘째 줄");
+  await screenshot(page, "multiline-sent");
+});
+
+test("종에서 고른 채팅 소리는 시스템 설정의 소리와 같은 값이고 거기서 소리 종류를 바꾼다", async ({ page, scenario }) => {
+  new CommunityFixture(scenario, { nickname: "schu" });
+  await openChat(page);
+  const bell = chatWindow(page).getByRole("button", { name: "채팅 알림" });
+  const lastSaved = () => scenario.requests.filter((request) => request.method() === "PUT").map((request) => request.postData() ?? "").findLast((body) => body.includes('"sounds"')) ?? "";
+  await bell.click();
+  const alerts = page.getByRole("dialog", { name: "채팅 알림" });
+  await expect(alerts.getByRole("button", { name: "부를 때만" })).toHaveAttribute("aria-pressed", "true");
+  await alerts.getByRole("button", { name: "모든 채팅" }).click();
+  await pollSaved(lastSaved).toContain('"chat":"all"');
+  await screenshot(page, "chat-alerts");
+
+  await alerts.getByRole("button", { name: /^채팅 소리 종류 바꾸기/ }).click();
+  const settings = page.getByRole("dialog", { name: "시스템 설정", exact: true });
+  const scope = settings.getByRole("radiogroup", { name: "채팅 소리 낼 때" });
+  await expect(scope.getByRole("radio", { name: "모든 채팅" })).toHaveAttribute("aria-checked", "true");
+  const soundRow = settings.getByTestId("sound-row-chat");
+  await soundRow.getByRole("button", { name: "채팅 소리 바꾸기" }).click();
+  await soundRow.getByRole("button", { name: "물방울", exact: true }).click();
+  await pollSaved(lastSaved).toContain('"chat":{"choice":"drop"');
+  await scope.scrollIntoViewIfNeeded();
+  await screenshot(page, "chat-sound-settings");
+  await scope.getByRole("radio", { name: "끄기" }).click();
+  await pollSaved(lastSaved).toContain('"chat":"off"');
+});
+
+test("처음에는 나를 부른 채팅에만 소리가 나고, 끄면 불러도 나지 않는다", async ({ page, scenario }) => {
+  await page.addInitScript(() => {
+    const tone = AudioContext.prototype.createOscillator;
+    AudioContext.prototype.createOscillator = function () {
+      document.documentElement.dataset.tones = String(Number(document.documentElement.dataset.tones ?? "0") + 1);
+      return tone.call(this);
+    };
+  });
+  const community = new CommunityFixture(scenario, { chatMessages: [said(1, "acct-moon", "달토끼", "안녕하세요")] });
+  await openChat(page);
+  await expect(row(chatWindow(page), 1)).toBeVisible();
+  await pollSaved(() => community.liveWaitingCount).toBeGreaterThanOrEqual(1);
+  const tones = () => page.evaluate(() => Number(document.documentElement.dataset.tones ?? "0"));
+
+  community.pushChatMessage(said(2, "acct-moon", "달토끼", "보통 말"));
+  await expect(row(chatWindow(page), 2)).toBeVisible();
+  expect(await tones()).toBe(0);
+  community.pushChatMessage(calling(3, "acct-moon", "달토끼", "개미투자자", SELF));
+  await expect.poll(tones).toBe(2);
+
+  await chatWindow(page).getByRole("button", { name: "채팅 알림" }).click();
+  await page.getByRole("dialog", { name: "채팅 알림" }).getByRole("button", { name: "끄기" }).click();
+  await page.keyboard.press("Escape");
+  await pollSaved(() => community.liveWaitingCount).toBeGreaterThanOrEqual(1);
+  community.pushChatMessage(calling(4, "acct-moon", "달토끼", "개미투자자", SELF));
+  await expect(row(chatWindow(page), 4)).toBeVisible();
+  expect(await tones()).toBe(2);
+});
+
 test("같은 닉네임 가운데 고른 계정을 보내고 직접 친 @이름은 부르기 없이 보낸다", async ({ page, scenario }) => {
   const community = new CommunityFixture(scenario, {
     chatMessages: [said(1, "acct-kim-1", "kim", "먼저 온 kim"), said(2, "acct-kim-2", "kim", "나중에 온 kim")],
@@ -323,7 +401,9 @@ test("나를 부른 말 단추는 처음 50개보다 앞의 말까지 차례로 
 test("새 채팅 표시를 꺼도 부르면 옆 막대에 @ 표시가 뜨고 다른 기기에서 보거나 지우면 사라진다", async ({ page, browser, scenario }) => {
   const community = new CommunityFixture(scenario, { chatMessages: [said(1, "acct-moon", "달토끼", "안녕하세요")] });
   await openChat(page);
-  await chatWindow(page).getByRole("button", { name: "새 채팅 표시 끄기" }).click();
+  await chatWindow(page).getByRole("button", { name: "채팅 알림" }).click();
+  await page.getByRole("switch", { name: "새 채팅 수 표시" }).click();
+  await page.keyboard.press("Escape");
   await chatWindow(page).getByRole("button", { name: "채팅 창 닫기" }).click();
   await pollSaved(() => community.liveWaitingCount).toBeGreaterThanOrEqual(1);
   await expect(railMark(page)).toHaveCount(0);

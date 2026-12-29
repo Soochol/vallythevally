@@ -69,7 +69,7 @@ export interface ChatComposerProps {
   readonly signedIn: boolean;
   readonly replyTarget: ChatMessageItem | null;
   readonly speakers: readonly ChatSpeaker[];
-  readonly inputRef: RefObject<HTMLInputElement | null>;
+  readonly inputRef: RefObject<HTMLTextAreaElement | null>;
   readonly onCancelReply: () => void;
   readonly onSent: (message: ChatMessageItem) => void;
 }
@@ -234,9 +234,15 @@ export function ChatComposer({
     void performSend();
   };
 
-  const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+  const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key === "Enter" && event.shiftKey) return;
     if (event.nativeEvent.isComposing || event.keyCode === 229) {
       if (event.key === "Enter") event.preventDefault();
+      return;
+    }
+    if (event.key === "Enter" && !listOpen) {
+      event.preventDefault();
+      if (!sending) event.currentTarget.form?.requestSubmit();
       return;
     }
     if (!listOpen) return;
@@ -250,7 +256,7 @@ export function ChatComposer({
     }
   };
 
-  const handlePaste = (event: ClipboardEvent<HTMLInputElement>) => {
+  const handlePaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
     const file = fileOf(event.clipboardData);
     if (file === null) return;
     event.preventDefault();
@@ -306,9 +312,10 @@ export function ChatComposer({
             onFile={(file) => void attachFile(file)}
             onFail={setError}
           />
-          <input
+          <textarea
             ref={inputRef}
-            type="text"
+            rows={1}
+            enterKeyHint="send"
             className="ch-send-input"
             value={draft.text}
             disabled={!signedIn}

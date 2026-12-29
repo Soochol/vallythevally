@@ -14,7 +14,7 @@ const SPEAKERS = [
   { accountId: "older", name: "과장", isOperator: false, level: 1 },
 ];
 
-function mountComposer(): HTMLInputElement {
+function mountComposer(): HTMLTextAreaElement {
   useSessionProfileStore.setState({ chosenNickname: "나", nickname: null, email: null });
   renderWithProviders(
     <ChatComposer
@@ -22,17 +22,17 @@ function mountComposer(): HTMLInputElement {
       signedIn
       replyTarget={null}
       speakers={SPEAKERS}
-      inputRef={createRef<HTMLInputElement>()}
+      inputRef={createRef<HTMLTextAreaElement>()}
       onCancelReply={() => {}}
       onSent={() => {}}
     />,
   );
-  const input = screen.getByRole<HTMLInputElement>("combobox");
+  const input = screen.getByRole<HTMLTextAreaElement>("combobox");
   act(() => input.focus());
   return input;
 }
 
-const type = (input: HTMLInputElement, value: string) =>
+const type = (input: HTMLTextAreaElement, value: string) =>
   fireEvent.change(input, { target: { value, selectionStart: value.length, selectionEnd: value.length } });
 
 const optionCount = () => screen.queryAllByRole("option").length;
@@ -72,4 +72,20 @@ test("앞에서 다른 사람을 골랐어도 새로 친 @는 가장 최근에 �
   type(input, "@");
   fireEvent.keyDown(input, { key: "Enter" });
   expect(input.value).toBe("@가나다 ");
+});
+
+test("Enter는 보내고 Shift+Enter는 보내지 않고 줄을 바꾸며, 줄바꿈이 든 말을 그대로 보낸다", async () => {
+  const bodies: unknown[] = [];
+  stubFetch((call) => {
+    bodies.push((call.json() as { body: string }).body);
+    return new Response(JSON.stringify({ message: {}, eventId: 1 }), { status: 201, headers: { "content-type": "application/json" } });
+  });
+  const input = mountComposer();
+  type(input, "첫 줄");
+  expect(fireEvent.keyDown(input, { key: "Enter", shiftKey: true })).toBe(true);
+  expect(bodies).toEqual([]);
+  type(input, "첫 줄\n둘째 줄");
+  expect(fireEvent.keyDown(input, { key: "Enter" })).toBe(false);
+  await waitFor(() => expect(input.value).toBe(""));
+  expect(bodies).toEqual(["첫 줄\n둘째 줄"]);
 });
