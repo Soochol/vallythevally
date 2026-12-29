@@ -10,7 +10,7 @@ import { EXAMPLE_BARS, EXAMPLE_MINUTES, exampleFrame, exampleSymbol } from "./di
 import type { ExampleSeries, RunExample } from "./dictionary/types";
 import type { LineStep } from "./lineValues";
 import { NAME_PATTERN } from "../../lib/codeName";
-import { isMinutePeriod } from "../../lib/symbol";
+import { isIndexCode, isMinutePeriod } from "../../lib/symbol";
 
 type ScriptModule = Pick<typeof import("../../wasm/script/script.js"), "analyzeIndicator" | "completeIndicator" | "describeIndicator" | "IndicatorRun" | "IndicatorTrace">;
 
@@ -88,14 +88,14 @@ export function indicatorLanguage(module: ScriptModule): IndicatorLanguage {
       run.free();
       return series;
     },
-    trace(source, params, { bars, materials, frames, period }) {
+    trace(source, params, { bars, materials, frames, period, symbol }) {
       const analysis = analyze(source);
       if (!analysis.ok) return [];
       const { indicator } = analysis;
       const values = Object.fromEntries(indicator.params.map((param) => [customParamKey(param), paramValue(param, params)]));
-      const unfed: Frames = Object.fromEntries([...indicator.frames, ...indicator.symbols].map((code) => [code, columnsOf([])]));
+      const unfed: Frames = Object.fromEntries([...indicator.frames, ...indicator.symbols].map((code) => [code, columnsOf([], false)]));
       try {
-        const run = new module.IndicatorTrace(...scriptArguments(source, values, materialsIn(indicator.series), columnsOf(bars), materials, period, { ...unfed, ...frames }));
+        const run = new module.IndicatorTrace(...scriptArguments(source, values, materialsIn(indicator.series), columnsOf(bars, isIndexCode(symbol)), materials, period, { ...unfed, ...frames }));
         try {
           return run.steps().map(({ line, name }, i) => ({ line, name, values: run.column(i) }));
         } finally {

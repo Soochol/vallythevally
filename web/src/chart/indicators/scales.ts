@@ -42,6 +42,8 @@ export function scaleDomainOf(spec: IndicatorSpec): ScaleDomain {
       return "bound_0_100";
     case "volume":
       return "volume";
+    case "tradedValue":
+      return "quote_won";
     case "quoteTotals":
       return spec.unit === "shares" ? "volume" : "quote_won";
     case "quoteRatio":

@@ -32,7 +32,7 @@ const ENDED = 1_000;
 const close = (i: number) => 10_000 + Math.round(300 * Math.sin(i / 3.1) + 170 * Math.sin(i / 1.7)) + ((i * 37) % 101);
 
 const oneShot = (bars: readonly Bar[], period: Period): number[] => {
-  const engine = scriptRuntime().newEngine({ source: SOURCE, params: {}, materials: [], reads: [], lines: [], alerts: [] }, columnsOf(bars), {}, period, {});
+  const engine = scriptRuntime().newEngine({ source: SOURCE, params: {}, materials: [], reads: [], lines: [], alerts: [] }, columnsOf(bars, false), {}, period, {});
   const column = engine.line(0);
   engine.free();
   return bars.filter((_, i) => column[i] === 1).map((bar) => bar.t);

@@ -1,4 +1,5 @@
 import type { Period } from "../../api/generated/Period";
+import { isTradeBarLine } from "./kinds";
 import type { MaterialColumns } from "./materials";
 import type { AlertColumn, AlertedIndicator, BarTuple, Columns, Created, EngineBar, EngineErrorKind, EngineRequest, EngineResult, Failed, Frames, FromWorker, LineDraw, LineInfo, Point, ScriptRequest, ToWorker } from "./protocol";
 
@@ -198,7 +199,7 @@ export class Engines {
       const last = times[times.length - 1];
       const future = ahead > 0 && last !== undefined ? Array.from(this.wasm.futureBarStarts(msg.period, last, ahead)) : [];
       const outputs = "script" in request ? request.script.lines : null;
-      const candle = outputs ? outputs.map((l) => l.candle) : lines.map((l) => l.id === "volume");
+      const candle = outputs ? outputs.map((l) => l.candle) : lines.map((l) => isTradeBarLine(l.id));
       const column = lines.map((_, i) => outputs?.[i]!.column ?? i);
       const color = lines.map((_, i) => outputs?.[i]!.color ?? null);
       const alerts = "script" in request ? request.script.alerts : [];

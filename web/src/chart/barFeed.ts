@@ -6,6 +6,8 @@ import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import { ApiRequestError } from "../api/http";
 import { wallNow } from "../api/serverClock";
 import { barEndsAt, sameBar, samePrices } from "../lib/barClose";
+import { withHeldTraded } from "../lib/barTraded";
+import { isIndexCode } from "../lib/symbol";
 import type { MarketSocketLike, SubEvent } from "../feed/marketSocket";
 import { FILL_PARTIAL_MS, MAX_FILL_PAGES, OLDER_PAGE_MAX, olderPageLimit } from "./olderCover";
 import { type TradingHoursByDate, tradingHoursForTime } from "../lib/marketSession";
@@ -441,7 +443,13 @@ export class BarFeed {
     }
   }
 
-  private applyConfirmed(h: History, b: Bar, complete: boolean): void {
+  private keptTraded(h: History, b: Bar): Bar {
+    if (!this.key || !isIndexCode(this.key.symbol)) return b;
+    return withHeldTraded(h.current?.t === b.t ? h.current : h.bars.findLast((bar) => bar.t === b.t), b);
+  }
+
+  private applyConfirmed(h: History, incoming: Bar, complete: boolean): void {
+    const b = this.keptTraded(h, incoming);
     const held = h.bars.findLast((bar) => bar.t === b.t);
     if (isOlderThanHeld(h, b) && !isNewestClosed(h, b)) {
       if (!complete || !this.awaited.has(b.t)) return;
@@ -479,8 +487,9 @@ export class BarFeed {
     this.listener.closed?.(this.history, bar);
   }
 
-  private applyLive(h: History, b: Bar): void {
-    if (isOlderThanHeld(h, b)) return;
+  private applyLive(h: History, incoming: Bar): void {
+    if (isOlderThanHeld(h, incoming)) return;
+    const b = this.keptTraded(h, incoming);
     const left = leftOpenBy(h, b);
     if (left === null) {
       this.history = withLive(h, b);

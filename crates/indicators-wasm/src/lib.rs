@@ -38,8 +38,8 @@ pub struct WasmEngine {
     lines: Vec<LineId>,
 }
 
-fn bar(t: f64, open: f64, high: f64, low: f64, close: f64, volume: f64) -> Result<BarInput, JsError> {
-    Ok(BarInput { t: unix_seconds(t)?, open, high, low, close, volume })
+fn bar(t: f64, open: f64, high: f64, low: f64, close: f64, volume: f64, traded_value: f64) -> Result<BarInput, JsError> {
+    Ok(BarInput { t: unix_seconds(t)?, open, high, low, close, volume, traded_value })
 }
 
 fn tail_values(tail: Result<Tail, BarError>) -> Result<Vec<f64>, JsError> {
@@ -50,6 +50,7 @@ fn tail_values(tail: Result<Tail, BarError>) -> Result<Vec<f64>, JsError> {
 #[wasm_bindgen]
 impl WasmEngine {
     #[wasm_bindgen(constructor)]
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         spec_json: &str,
         t: &[f64],
@@ -58,20 +59,25 @@ impl WasmEngine {
         low: &[f64],
         close: &[f64],
         volume: &[f64],
+        traded_value: &[f64],
     ) -> Result<WasmEngine, JsError> {
         let spec = Spec::parse_valid(spec_json).map_err(|errors| JsError::new(&messages(&errors)))?;
         let t = t.iter().map(|&t| unix_seconds(t)).collect::<Result<Vec<_>, _>>()?;
-        let columns = Columns::new(&t, open, high, low, close, volume).map_err(|e| JsError::new(&e.to_string()))?;
+        let columns = Columns::new(&t, open, high, low, close, volume)
+            .and_then(|columns| columns.with_traded_value(traded_value))
+            .map_err(|e| JsError::new(&e.to_string()))?;
         Ok(WasmEngine { engine: Engine::new(&spec, &columns), lines: spec.lines() })
     }
 
     #[wasm_bindgen(js_name = pushConfirmed)]
-    pub fn push_confirmed(&mut self, t: f64, open: f64, high: f64, low: f64, close: f64, volume: f64) -> Result<Vec<f64>, JsError> {
-        tail_values(self.engine.push_confirmed(&bar(t, open, high, low, close, volume)?))
+    #[allow(clippy::too_many_arguments)]
+    pub fn push_confirmed(&mut self, t: f64, open: f64, high: f64, low: f64, close: f64, volume: f64, traded_value: f64) -> Result<Vec<f64>, JsError> {
+        tail_values(self.engine.push_confirmed(&bar(t, open, high, low, close, volume, traded_value)?))
     }
 
-    pub fn preview(&self, t: f64, open: f64, high: f64, low: f64, close: f64, volume: f64) -> Result<Vec<f64>, JsError> {
-        tail_values(self.engine.preview(&bar(t, open, high, low, close, volume)?))
+    #[allow(clippy::too_many_arguments)]
+    pub fn preview(&self, t: f64, open: f64, high: f64, low: f64, close: f64, volume: f64, traded_value: f64) -> Result<Vec<f64>, JsError> {
+        tail_values(self.engine.preview(&bar(t, open, high, low, close, volume, traded_value)?))
     }
 
     pub fn line(&self, index: usize) -> Result<Vec<f64>, JsError> {

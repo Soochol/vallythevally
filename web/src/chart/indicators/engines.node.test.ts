@@ -30,7 +30,10 @@ beforeAll(async () => {
   const csv = await readFile(new URL("../../../../crates/indicators/tests/reference/input.csv", import.meta.url), "utf8");
   const [, ...rows] = csv.trim().split("\n").filter((l) => !l.startsWith("#"));
   const times = weekdays("2025-01-06", rows.length);
-  bars = rows.map((r, i) => [times[i]!, ...r.split(",").map(Number), Number.NaN] as BarTuple);
+  bars = rows.map((r, i) => {
+    const [open, high, low, close, volume] = r.split(",").map(Number) as [number, number, number, number, number];
+    return [times[i]!, open, high, low, close, volume, close * volume];
+  });
 });
 
 function columns(bs: BarTuple[]): Columns {

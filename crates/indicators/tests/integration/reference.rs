@@ -84,6 +84,25 @@ fn volume() {
 }
 
 #[test]
+fn traded_value_averages_like_volume() {
+    let input = read("input");
+    let col = |name: &str| input.columns[name].clone();
+    let (open, high, low, close, amounts) = (col("open"), col("high"), col("low"), col("close"), col("volume"));
+    let t: Vec<i64> = (0..close.len() as i64).map(|i| 1_700_000_000 + i * 86_400).collect();
+    let volume = vec![0.0; close.len()];
+    let bars = Columns::new(&t, &open, &high, &low, &close, &volume).and_then(|c| c.with_traded_value(&amounts)).unwrap();
+    let expected = read("volume_20");
+    let output = compute(&ValidSpec::new(Spec::TradedValue { ma_period: Some(20) }).unwrap(), &bars);
+    for (line, column) in output.lines.iter().zip(["volume", "ma"]) {
+        let want = &expected.columns[column];
+        assert_eq!(line.values.len(), want.len());
+        for (i, (&got, &want)) in line.values.iter().zip(want).enumerate() {
+            assert!(got.is_nan() == want.is_nan() && (want.is_nan() || (got - want).abs() <= TOLERANCE), "{column}[{i}]: {got} ≠ {want}");
+        }
+    }
+}
+
+#[test]
 fn rsi() {
     check(Spec::Rsi { period: 14, signal: Some(9) }, "rsi_14_9", Start::Same);
 }

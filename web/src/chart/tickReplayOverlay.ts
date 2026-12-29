@@ -17,6 +17,7 @@ import { toChartTime } from "../lib/time";
 import { formatReplayClock } from "../replay/replayModel";
 import type { ChartStyle } from "./settings";
 import type { ThemeTokens } from "./theme";
+import type { Point } from "./indicators/protocol";
 
 type DrawTarget = Parameters<IPrimitivePaneRenderer["draw"]>[0];
 
@@ -222,7 +223,7 @@ export class VolumeFormingGhost implements ISeriesPrimitive<Time> {
   private chart: IChartApiBase<Time> | null = null;
   private series: ISeriesApi<SeriesType, Time> | null = null;
   private requestUpdate: (() => void) | null = null;
-  private ghost: Bar | null = null;
+  private ghost: Point | null = null;
   private tokens: ThemeTokens | null = null;
 
   private readonly views: readonly IPrimitivePaneView[] = [{
@@ -244,7 +245,7 @@ export class VolumeFormingGhost implements ISeriesPrimitive<Time> {
     this.requestUpdate = null;
   }
 
-  setState(ghost: Bar | null, tokens: ThemeTokens): void {
+  setState(ghost: Point | null, tokens: ThemeTokens): void {
     this.ghost = ghost;
     this.tokens = tokens;
     this.requestUpdate?.();
@@ -257,7 +258,7 @@ export class VolumeFormingGhost implements ISeriesPrimitive<Time> {
   autoscaleInfo(startTimePoint: Logical, endTimePoint: Logical): AutoscaleInfo | null {
     const chart = this.chart;
     const ghost = this.ghost;
-    if (!chart || !ghost || ghost.v <= 0) return null;
+    if (!chart || !ghost || !(ghost.v > 0)) return null;
     const idx = chart.timeScale().timeToIndex(toChartTime(ghost.t), false);
     if (idx === null || idx < startTimePoint || idx > endTimePoint) return null;
     return {
@@ -273,7 +274,7 @@ export class VolumeFormingGhost implements ISeriesPrimitive<Time> {
     const series = this.series;
     const ghost = this.ghost;
     const tokens = this.tokens;
-    if (!chart || !series || !ghost || !tokens || ghost.v <= 0) return;
+    if (!chart || !series || !ghost || !tokens || !(ghost.v > 0)) return;
     const timeScale = chart.timeScale();
     const x = timeScale.timeToCoordinate(toChartTime(ghost.t));
     if (x === null || !Number.isFinite(x)) return;
@@ -281,7 +282,7 @@ export class VolumeFormingGhost implements ISeriesPrimitive<Time> {
     const baseY = series.priceToCoordinate(0);
     if (topY === null || baseY === null) return;
     const barSpacing = timeScale.options().barSpacing;
-    const color = ghost.c >= ghost.o ? tokens.candleUpVolDim : tokens.candleDownVolDim;
+    const color = ghost.up !== false ? tokens.candleUpVolDim : tokens.candleDownVolDim;
 
     target.useBitmapCoordinateSpace(({ context: ctx, horizontalPixelRatio: hpr, verticalPixelRatio: vpr }) => {
       const center = Math.round(x * hpr);

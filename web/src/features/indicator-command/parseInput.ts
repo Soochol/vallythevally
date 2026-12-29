@@ -11,6 +11,7 @@ const ALIASES: Record<IndicatorKind, readonly string[]> = {
   tapeVelocity: ["체결강도 & 체결속도", "체결속도", "체결강도", "TPS", "tape"],
   foreignBrokerFlow: ["외국계 추정 순매수", "외국계", "외국계순매수", "거래원"],
   volume: ["거래량", "volume", "vol"],
+  tradedValue: ["거래대금", "대금", "traded value"],
   rsi: ["RSI", "상대강도지수"],
   macd: ["MACD"],
   stochSlow: ["스토캐스틱 슬로우", "스토캐스틱", "stoch", "stochastic"],

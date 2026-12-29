@@ -31,7 +31,8 @@ import type { QuoteView } from "../quotes/feed";
 import { barOpacityOf, ichimokuStyleOf, overlayHeightOf, volumeOverlayMargins, type IndicatorConfig, type Panel } from "../settings";
 import { INDICATOR_DIM_MIX, indicatorColorValue, mixOpaqueHex, resolvePartColor, SERIES_DIM_MIX, type ThemeTokens, withAlpha } from "../theme";
 import type { VolumeFormingGhost } from "../tickReplayOverlay";
-import { toChartTime } from "../../lib/time";
+import { isIntraday, toChartTime } from "../../lib/time";
+import { isIndexCode } from "../../lib/symbol";
 import type { MagnetCandidate, MagnetSource } from "../drawings/magnet";
 import type { DrawingTarget } from "../drawings/panelTarget";
 import { AlertJudge, type IndicatorAlertHit, type JudgedSeries } from "./alertJudge";
@@ -41,7 +42,7 @@ import { applyToPoints, changesOnlyTail, DrawQueue, pointAtTime } from "./drawQu
 import { FinancialIndicatorStore } from "./financialFamily";
 import { addBaselineOverlay, type BaselineOverlaySeries } from "./baselineOverlay";
 import { addIchimokuCloud, buildIchimokuCloudPoints, ichimokuLineOpacities, ichimokuPalette, ichimokuSwatchColor, type IchimokuCloudSeries } from "./ichimokuCloud";
-import { type IndicatorSpec, isAnchoredVwap, isFinancial, isFinancialBar, isFlow, isForeignBrokerFlow, isInvestorFlow, isMicro, isProPriceOverlay, isProgramFlow, isFreshWall, isQuoteDepth, isQuoteRatio, isQuoteTotals, isNetQuoteTotals, isViewedFlow, isTapeVelocity, isTechnical, isTickCvd, isVolumeProfile, type PlotLineId as LineId, type QuoteRatioSpec, type QuoteTotalsSpec, isBarLine, partColor, placementsOf, specLines, specName, nameParts, type NameToken, usesQuoteTotalsFeed, opensAsCode } from "./kinds";
+import { type IndicatorSpec, isAnchoredVwap, isFinancial, isFinancialBar, isFlow, isForeignBrokerFlow, isInvestorFlow, isMicro, isProPriceOverlay, isProgramFlow, isFreshWall, isQuoteDepth, isQuoteRatio, isQuoteTotals, isNetQuoteTotals, isViewedFlow, isTapeVelocity, isTechnical, isTickCvd, isVolumeProfile, type PlotLineId as LineId, type QuoteRatioSpec, type QuoteTotalsSpec, isBarLine, isTradeBar, isTradeBarLine, tradeBarLineOf, partColor, placementsOf, specLines, specName, nameParts, type NameToken, usesQuoteTotalsFeed, opensAsCode } from "./kinds";
 import { activeVolumeProfileSummary, type LogicalIndexRange } from "./volumeProfile";
 import { drawsBesideLines, isCustom, type CustomView } from "./custom";
 import { type ChartMaterial, familyOf, type FinancialMaterial, type ForeignBrokerMaterial, type InvestorMaterial, type ProgramMaterial, type QuoteMaterial, type TapeMaterial, type TierMaterial, type MaterialColumns, type MaterialFamily, materialsOf, materialsUsedBy, type MaterialValues, isFeedMaterial, readCodes, readsFeeds } from "./materials";
@@ -66,6 +67,7 @@ import { quoteRatioValue, netQuoteTotal, quoteTotalValue } from "./quoteTotals";
 import {
   anchoredVwapLinePoints,
   columnsOf,
+  tradedWonOf,
   computeAnchoredVwapForBars,
   engineRequest,
   firstAtOrAfter,
@@ -168,6 +170,7 @@ export interface IndicatorRow {
   tokens?: readonly NameToken[];
   color: string;
   values: LegendValue[];
+  notice?: string;
   state: "ok" | "pending" | "hidden" | EngineErrorKind;
   reason?: string;
   detail?: { status: string; summary: string; rows: readonly FinancialDetailRow[]; reports: readonly FinancialReport[] };
@@ -226,7 +229,7 @@ const lastValues = (columns: MaterialColumns): MaterialValues =>
 const firstChange = (before: Float64Array | undefined, after: Float64Array): number =>
   before?.length === after.length ? after.findIndex((value, i) => !Object.is(value, before[i])) : 0;
 
-const tuple = (b: Bar): BarTuple => [b.t, b.o, b.h, b.l, b.c, b.v, b.a ?? Number.NaN];
+const tuple = (b: Bar, isIndex: boolean): BarTuple => [b.t, b.o, b.h, b.l, b.c, b.v, tradedWonOf(b, isIndex)];
 
 const sameLineIds = (a: readonly LineId[], b: readonly LineId[]) => a.length === b.length && a.every((id, i) => id === b[i]);
 const sameComputation = (prev: IndicatorConfig["spec"], next: IndicatorConfig["spec"]): boolean =>
@@ -238,8 +241,8 @@ const recomputesInPlace = (shown: Shown, next: IndicatorConfig): boolean =>
   && shown.config.visible
   && next.visible
   && sameComputation(shown.config.spec, next.spec);
-const isVolumeOverPrice = (config: IndicatorConfig) => config.panel === "price" && config.spec.kind === "volume";
-const isOverlay = (config: IndicatorConfig, id: LineId) => config.panel === "price" && lineShape(config, id) !== "bar" && !isVolumeOverPrice(config) && !offPriceScale(config, id);
+const isTradeBarOverPrice = (config: IndicatorConfig) => config.panel === "price" && isTradeBar(config.spec.kind);
+const isOverlay = (config: IndicatorConfig, id: LineId) => config.panel === "price" && lineShape(config, id) !== "bar" && !isTradeBarOverPrice(config) && !offPriceScale(config, id);
 const isSecondaryOverlayLine = (config: IndicatorConfig, id: LineId): boolean =>
   id === "programShare" ||
   id === "tapeStrength" ||
@@ -346,7 +349,7 @@ export class IndicatorLayer {
       if (!s) continue;
       if (s.cloud) background.push(s.cloud);
       for (const line of s.lines) {
-        if (isVolumeOverPrice(config) && line.id === "volume") background.push(line.series);
+        if (isTradeBarOverPrice(config) && isTradeBarLine(line.id)) background.push(line.series);
         else overlays.push(line.series);
       }
     }
@@ -361,7 +364,7 @@ export class IndicatorLayer {
   syncPriceScale(): void {
     const autoscaleInfoProvider = this.host.scalePriceOnly?.() ? EXCLUDE_AUTOSCALE : undefined;
     for (const s of this.shown.values()) {
-      if (s.config.panel !== "price" || isVolumeOverPrice(s.config)) continue;
+      if (s.config.panel !== "price" || isTradeBarOverPrice(s.config)) continue;
       for (const line of s.lines) {
         if (line.priceOverlay) line.series.applyOptions({ autoscaleInfoProvider });
       }
@@ -475,6 +478,7 @@ export class IndicatorLayer {
     this.replayFuture = new ReplayFutureIndicators<Line, Shown>({
       openPort: open,
       period: () => this.host.period(),
+      isIndex: () => this.host.isIndex(),
       tokens: () => this.host.tokens(),
       viTimes: () => this.viTimes,
       isBroken: () => this.broken,
@@ -650,7 +654,7 @@ export class IndicatorLayer {
         viTimes: () => this.viTimes,
         committedT: () => this.committedT,
         replayCursor: () => this.replayCursor,
-        tick: (symbol, kind, bar) => this.port.post({ type: "symbol", chart: this.port.chart, symbol, kind, bar: tuple(bar) }),
+        tick: (symbol, kind, bar) => this.port.post({ type: "symbol", chart: this.port.chart, symbol, kind, bar: tuple(bar, isIndexCode(symbol)) }),
         changed: (codes) => this.applyMaterialFeeds(codes),
       },
       this.materialDeps,
@@ -713,7 +717,7 @@ export class IndicatorLayer {
     const bar = this.display.at(-1);
     const onlyForming = Math.min(...changes) === this.display.length - 1 && bar !== undefined && this.committedT !== null && bar.t > this.committedT;
     this.materialsSent = { ...this.materialsSent, ...fresh };
-    if (onlyForming) this.port.post({ type: "bar", chart: this.port.chart, kind: "preview", bar: tuple(bar), materials: lastValues(this.materialsSent) });
+    if (onlyForming) this.port.post({ type: "bar", chart: this.port.chart, kind: "preview", bar: tuple(bar, this.host.isIndex()), materials: lastValues(this.materialsSent) });
     else this.create(configs);
     return true;
   }
@@ -784,8 +788,8 @@ export class IndicatorLayer {
     return found ?? { slot: "right", domain: scaleDomainOf(config.spec), explicit: false };
   }
 
-  private isVolumeMergedWithOther(config: IndicatorConfig, configs: readonly IndicatorConfig[] = this.configs): boolean {
-    return config.panel !== "price" && config.spec.kind === "volume" && configs.some((other) => other.panel === config.panel && other.spec.kind !== "volume");
+  private isTradeBarMergedWithOther(config: IndicatorConfig, configs: readonly IndicatorConfig[] = this.configs): boolean {
+    return config.panel !== "price" && isTradeBar(config.spec.kind) && configs.some((other) => other.panel === config.panel && !isTradeBar(other.spec.kind));
   }
 
   private applyConfigs(configs: IndicatorConfig[], panels: Panel[]): void {
@@ -795,11 +799,11 @@ export class IndicatorLayer {
     const prevPanels = this.panels;
     const prevPaneById = new Map<string, number>();
     const prevSlotById = new Map<string, ResolvedAxisSlot>();
-    const prevVolMergedById = new Map<string, boolean>();
+    const prevTradeBarMergedById = new Map<string, boolean>();
     for (const config of prevConfigs) {
       prevPaneById.set(config.id, this.paneOf(config));
       prevSlotById.set(config.id, this.resolvedScaleOf(config).slot);
-      prevVolMergedById.set(config.id, this.isVolumeMergedWithOther(config, prevConfigs));
+      prevTradeBarMergedById.set(config.id, this.isTradeBarMergedWithOther(config, prevConfigs));
     }
     this.configs = configs;
     this.panels = panels;
@@ -844,11 +848,11 @@ export class IndicatorLayer {
       }
       if (prev.spec !== config.spec || prev.style !== config.style || prev.visible !== config.visible) this.styleLines(s);
       if (barOpacityOf(prev.style, prev.spec.kind) !== barOpacityOf(config.style, config.spec.kind)) this.redrawBars(s);
-      if (isVolumeOverPrice(prev) && isVolumeOverPrice(config) && overlayHeightOf(prev.style) !== overlayHeightOf(config.style)) {
+      if (isTradeBarOverPrice(prev) && isTradeBarOverPrice(config) && overlayHeightOf(prev.style) !== overlayHeightOf(config.style)) {
         this.applyVolumeOverlayMargins(s);
       }
     }
-    if (!reshaped && this.canPatchSeries(prevConfigs, prevPanels, prevPaneById, prevSlotById, prevVolMergedById, survivingIds)) {
+    if (!reshaped && this.canPatchSeries(prevConfigs, prevPanels, prevPaneById, prevSlotById, prevTradeBarMergedById, survivingIds)) {
       const added = configs
         .filter((config) => {
           const s = this.shown.get(config.id);
@@ -888,7 +892,7 @@ export class IndicatorLayer {
     prevPanels: readonly Panel[],
     prevPaneById: ReadonlyMap<string, number>,
     prevSlotById: ReadonlyMap<string, ResolvedAxisSlot>,
-    prevVolMergedById: ReadonlyMap<string, boolean>,
+    prevTradeBarMergedById: ReadonlyMap<string, boolean>,
     survivingIds: ReadonlySet<string>,
   ): boolean {
     if (this.panelAnchors.size > 0) return false;
@@ -904,7 +908,7 @@ export class IndicatorLayer {
       const nextPane = this.paneOf(config);
       if (prevPaneById.get(config.id) !== nextPane) return false;
       if (prevSlotById.get(config.id) !== this.resolvedScaleOf(config).slot) return false;
-      if (prevVolMergedById.get(config.id) !== this.isVolumeMergedWithOther(config)) return false;
+      if (prevTradeBarMergedById.get(config.id) !== this.isTradeBarMergedWithOther(config)) return false;
       survivingPanes.add(nextPane);
       if (nextPane > maxSurvivingPane) maxSurvivingPane = nextPane;
     }
@@ -1171,7 +1175,7 @@ export class IndicatorLayer {
     this.quotes.advanceDepthLegends(this.configs, bar);
     if (this.configs.some((c) => c.visible && usesWorker(c)) && !this.broken) {
       this.materialsSent = this.materialColumns(materialsUsedBy(this.configs), this.display);
-      this.port.post({ type: "bar", chart: this.port.chart, kind: op, bar: tuple(bar), materials: lastValues(this.materialsSent) });
+      this.port.post({ type: "bar", chart: this.port.chart, kind: op, bar: tuple(bar, this.host.isIndex()), materials: lastValues(this.materialsSent) });
     }
   }
 
@@ -1354,16 +1358,16 @@ export class IndicatorLayer {
       if (isVolumeProfile(config.spec)) {
         return { ...this.volumeProfileRow(config, time, tokens), ...common };
       }
-      const values: LegendValue[] =
-        state !== "ok" || time === null || !s
-          ? []
-          : config.spec.kind === "ichimoku"
-            ? this.ichimokuLegendValues(config, s, time, tokens)
-            : s.lines.filter((line) => line.shape !== "hidden" && !isLineHidden(config, line.id)).map((line) => {
-                const pt = this.pointForLegend(line, time);
-                const color = line.paint ? toneColor(line.paint, pt, tokens) ?? customLegendColor(line.paint, line.shape === "bar" || drawsBySign(config, line.id), tokens) : isBarLine(line.id) ? tokens.text2 : resolvePartColor(config, line.id, tokens);
-                return { text: this.legendText(config, pt, line.id), color };
-              });
+      const notice = this.indexMinuteNotice(config);
+      const values: LegendValue[] = notice !== null || state !== "ok" || time === null || !s
+        ? []
+        : config.spec.kind === "ichimoku"
+          ? this.ichimokuLegendValues(config, s, time, tokens)
+          : s.lines.filter((line) => line.shape !== "hidden" && !isLineHidden(config, line.id)).map((line) => {
+              const pt = this.pointForLegend(line, time);
+              const color = line.paint ? toneColor(line.paint, pt, tokens) ?? customLegendColor(line.paint, line.shape === "bar" || drawsBySign(config, line.id), tokens) : isBarLine(line.id) ? tokens.text2 : resolvePartColor(config, line.id, tokens);
+              return { text: this.legendText(config, pt, line.id), color };
+            });
       const primary = lines.findIndex((l) => lineShape(config, l) !== "bar" && lineShape(config, l) !== "hidden" && !isLineHidden(config, l));
       const customSwatch = isCustom(config.spec) ? lines[primary] ?? lines.find((l) => lineShape(config, l) !== "hidden") : undefined;
       const group: IndicatorRowGroup | undefined =
@@ -1385,13 +1389,19 @@ export class IndicatorLayer {
             ? resolvePartColor(config, customSwatch, tokens)
             : primary < 0 ? tokens.text2 : resolvePartColor(config, lines[primary]!, tokens),
         values,
-        state,
+        ...(notice === null ? {} : { notice }),
+        state: notice === null ? state : "ok",
         ...(reason ? { reason: plainReason(reason) } : {}),
         panel: panelInfo,
         ...common,
         ...(group === undefined ? {} : { group }),
       };
     });
+  }
+
+  private indexMinuteNotice(config: IndicatorConfig): string | null {
+    const lacking = config.visible && config.spec.kind === "tradedValue" && this.host.isIndex() && isIntraday(this.host.period());
+    return lacking ? "지수 분봉에는 거래대금이 없습니다" : null;
   }
 
   priceLegendValues(): readonly PriceLegendValues[] {
@@ -1413,6 +1423,10 @@ export class IndicatorLayer {
       if (isVolumeProfile(config.spec)) {
         const texts = this.volumeProfileSummaryTexts(config, this.display.at(-1)?.t ?? null);
         rows.push({ id: config.id, slots: texts.map((text) => [text]) });
+        continue;
+      }
+      if (this.indexMinuteNotice(config) !== null) {
+        rows.push({ id: config.id, slots: [] });
         continue;
       }
       const slots: (readonly string[])[] = [];
@@ -1511,7 +1525,7 @@ export class IndicatorLayer {
   drawingTargets(panes: readonly PaneBounds[]): DrawingTarget[] {
     const targets: DrawingTarget[] = [];
     for (const config of this.configs) {
-      if (config.panel === "price" && !isVolumeOverPrice(config)) continue;
+      if (config.panel === "price" && !isTradeBarOverPrice(config)) continue;
       const s = this.shown.get(config.id);
       if (!s || s.lines.length === 0) continue;
       const panelIndex = config.panel === "price" ? -1 : this.panels.findIndex((p) => p.id === config.panel);
@@ -1657,8 +1671,8 @@ export class IndicatorLayer {
     configs = configs.filter(usesWorker);
     if (this.broken || configs.length === 0) return;
     const last = this.display[this.display.length - 1];
-    const current = last && last !== h.bars[h.bars.length - 1] ? tuple(last) : null;
-    const cols = columnsOf(h.bars);
+    const current = last && last !== h.bars[h.bars.length - 1] ? tuple(last, this.host.isIndex()) : null;
+    const cols = columnsOf(h.bars, this.host.isIndex());
     const sent = this.materialColumns(materialsUsedBy(configs), this.display);
     this.materialsSent = { ...this.materialsSent, ...sent };
     const materials = Object.fromEntries(Object.entries(sent).map(([name, column]) => [name, column.slice(0, h.bars.length)])) as MaterialColumns;
@@ -1821,7 +1835,7 @@ export class IndicatorLayer {
 
   private addLines(config: IndicatorConfig, kept: readonly Line[]): Line[] {
     const pane = this.paneOf(config);
-    const mergedVolume = this.isVolumeMergedWithOther(config);
+    const mergedTradeBar = this.isTradeBarMergedWithOther(config);
     const ids = specLines(config.spec);
     const guided = ids.find((id) => !isLineHidden(config, id)) ?? ids[0];
     return ids.map((id): Line => {
@@ -1834,8 +1848,8 @@ export class IndicatorLayer {
           scaleMargins: this.panelScaleMargins(config, id),
         });
       }
-      if (isVolumeOverPrice(config)) series.priceScale().applyOptions({ mode: PriceScaleMode.Normal, scaleMargins: volumeOverlayMargins(config.style) });
-      if ((isVolumeOverPrice(config) || mergedVolume) && id === "volume") series.setSeriesOrder(0);
+      if (isTradeBarOverPrice(config)) series.priceScale().applyOptions({ mode: PriceScaleMode.Normal, scaleMargins: volumeOverlayMargins(config.style) });
+      if ((isTradeBarOverPrice(config) || mergedTradeBar) && isTradeBarLine(id)) series.setSeriesOrder(0);
       const guides = id === guided ? (GUIDES[config.spec.kind] ?? []).map((price) => series.createPriceLine(this.guide(price))) : [];
       const same = kept.find((line) => line.id === id);
       if (offPriceScale(config, id)) series.priceScale().applyOptions({ mode: PriceScaleMode.Normal, scaleMargins: CUSTOM_PRICE_PANE_MARGINS });
@@ -1871,18 +1885,21 @@ export class IndicatorLayer {
 
   private panelScaleMargins(config: IndicatorConfig, id: LineId): PriceScaleMargins {
     const top = this.panelTopMargins.get(config.panel);
-    if (top !== undefined) return { top, bottom: this.sharesVolumeScale(config, id) ? 0 : 0.08 };
-    if (id !== "volume") return { top: 0.14, bottom: 0.08 };
-    return { top: this.isVolumeMergedWithOther(config) ? 0.45 : 0.12, bottom: 0 };
+    if (top !== undefined) return { top, bottom: this.sharesTradeBarScale(config, id) ? 0 : 0.08 };
+    if (!isTradeBarLine(id)) return { top: 0.14, bottom: 0.08 };
+    return { top: this.isTradeBarMergedWithOther(config) ? 0.45 : 0.12, bottom: 0 };
   }
 
-  private sharesVolumeScale(config: IndicatorConfig, id: LineId): boolean {
+  private sharesTradeBarScale(config: IndicatorConfig, id: LineId): boolean {
     const scaleId = this.lineScaleId(config, id);
-    return this.configs.some((other) => other.panel === config.panel && other.spec.kind === "volume" && this.lineScaleId(other, "volume") === scaleId);
+    return this.configs.some((other) => {
+      const bar = tradeBarLineOf(other.spec.kind);
+      return bar !== null && other.panel === config.panel && this.lineScaleId(other, bar) === scaleId;
+    });
   }
 
   private lineScaleId(config: IndicatorConfig, id: LineId): string {
-    if (isVolumeOverPrice(config)) return `volume:${config.id}`;
+    if (isTradeBarOverPrice(config)) return `${config.spec.kind}:${config.id}`;
     if (hasOwnScale(config, id) || offPriceScale(config, id)) return customScaleId(config, id);
     if (isBarLine(id) && isZeroAligned(config, id)) return `${id}:${config.id}`;
     if (id === "programShare" || id === "tapeStrength") return `${id}:${config.id}`;
@@ -2223,11 +2240,11 @@ export class IndicatorLayer {
           return axisPriceFormat("KRW", 1, this.axisGeometry(config));
       }
     }
-    if (config.panel === "price" && !isVolumeOverPrice(config)) {
+    if (config.panel === "price" && !isTradeBarOverPrice(config)) {
       return axisPriceFormat(this.host.isIndex() ? "index" : "price", this.host.isIndex() ? 0.01 : 1, this.host.priceAxisGeometry?.() ?? this.axisGeometry(config));
     }
     if (isCustom(config.spec)) return axisPriceFormat(customAxisUnit(config.spec.definition), 0.01, this.axisGeometry(config));
-    const unit = config.spec.kind === "volume" ? "volume" : config.spec.kind === "macd" || config.spec.kind === "rsi" || config.spec.kind === "stochSlow" ? "number" : this.host.isIndex() ? "index" : "price";
+    const unit = isTradeBar(config.spec.kind) ? "volume" : config.spec.kind === "macd" || config.spec.kind === "rsi" || config.spec.kind === "stochSlow" ? "number" : this.host.isIndex() ? "index" : "price";
     return axisPriceFormat(unit, 0.01, this.axisGeometry(config));
   }
 
@@ -2273,6 +2290,7 @@ export class IndicatorLayer {
   private format(config: IndicatorConfig, v: number): string {
     switch (config.spec.kind) {
       case "volume":
+      case "tradedValue":
         return formatVolume(v);
       case "rsi":
       case "stochSlow":
@@ -2700,11 +2718,11 @@ export class IndicatorLayer {
     const t = this.host.tokens();
     if (line.paint) return { time, value: pt.v, color: customBarColor(line.paint, pt, t, line.barOpacity) };
     if (pt.dim) {
-      if (line.id === "volume") return { time, value: pt.v, color: pt.up !== false ? t.candleUpVolDim : t.candleDownVolDim };
+      if (isTradeBarLine(line.id)) return { time, value: pt.v, color: pt.up !== false ? t.candleUpVolDim : t.candleDownVolDim };
       if (line.id === "tapeBar") return { time, value: pt.v, color: mixOpaqueHex(pt.up !== false ? t.up : t.down, t.chartBg, SERIES_DIM_MIX) };
       return { time, value: pt.v, color: mixOpaqueHex(pt.v >= 0 ? t.up : t.down, t.chartBg, SERIES_DIM_MIX) };
     }
-    if (line.id === "volume") return { time, value: pt.v, color: withAlpha(pt.up !== false ? t.candleUp : t.candleDown, line.barOpacity) };
+    if (isTradeBarLine(line.id)) return { time, value: pt.v, color: withAlpha(pt.up !== false ? t.candleUp : t.candleDown, line.barOpacity) };
     if (line.id === "tapeBar") return { time, value: pt.v, color: withAlpha(pt.up !== false ? t.up : t.down, line.barOpacity) };
     if (line.id === "flowBar" || line.id === "foreignBrokerBar") return { time, value: pt.v, color: withAlpha(pt.v >= 0 ? t.up : t.down, line.barOpacity) };
     return { time, value: pt.v, color: pt.v >= 0 ? t.upVol : t.downVol };

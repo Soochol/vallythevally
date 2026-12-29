@@ -19,6 +19,7 @@ pub enum Spec {
     Bollinger { period: u16, k: f64 },
     Ichimoku { conversion: u16, base: u16, span_b: u16, displacement: u16 },
     Volume { ma_period: Option<u16> },
+    TradedValue { ma_period: Option<u16> },
     Rsi { period: u16, signal: Option<u16> },
     Macd { fast: u16, slow: u16, signal: u16 },
     StochSlow { k: u16, d: u16, smooth: u16 },
@@ -31,6 +32,7 @@ pub enum Input {
     Low,
     Close,
     Volume,
+    TradedValue,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,6 +55,7 @@ pub enum LineId {
     SpanB,
     Lagging,
     Volume,
+    TradedValue,
     Rsi,
     Signal,
     Macd,
@@ -62,7 +65,7 @@ pub enum LineId {
 }
 
 impl LineId {
-    pub const ALL: [LineId; 16] = [
+    pub const ALL: [LineId; 17] = [
         LineId::Ma,
         LineId::Upper,
         LineId::Middle,
@@ -73,6 +76,7 @@ impl LineId {
         LineId::SpanB,
         LineId::Lagging,
         LineId::Volume,
+        LineId::TradedValue,
         LineId::Rsi,
         LineId::Signal,
         LineId::Macd,
@@ -93,6 +97,7 @@ impl LineId {
             LineId::SpanB => "spanB",
             LineId::Lagging => "lagging",
             LineId::Volume => "volume",
+            LineId::TradedValue => "tradedValue",
             LineId::Rsi => "rsi",
             LineId::Signal => "signal",
             LineId::Macd => "macd",
@@ -162,7 +167,7 @@ impl Spec {
                 at_least_one(&mut errors, "spanB", span_b);
                 at_least_one(&mut errors, "displacement", displacement);
             }
-            Spec::Volume { ma_period } => {
+            Spec::Volume { ma_period } | Spec::TradedValue { ma_period } => {
                 if let Some(p) = ma_period {
                     at_least_one(&mut errors, "maPeriod", p);
                 }
@@ -195,7 +200,7 @@ impl Spec {
         match *self {
             Spec::Ma { period, .. } | Spec::Bollinger { period, .. } => n(period),
             Spec::Ichimoku { conversion, base, span_b, .. } => n(conversion).max(n(base)).max(n(span_b)),
-            Spec::Volume { ma_period } => ma_period.map_or(1, n),
+            Spec::Volume { ma_period } | Spec::TradedValue { ma_period } => ma_period.map_or(1, n),
             Spec::Rsi { period, signal } => n(period) + signal.map_or(1, n),
             Spec::Macd { fast, slow, signal } => (n(fast).max(n(slow)) + n(signal)).saturating_sub(1),
             Spec::StochSlow { k, d, smooth } => (n(k) + n(smooth) + n(d)).saturating_sub(2),
@@ -207,12 +212,13 @@ impl Spec {
             Spec::Ma { .. } | Spec::Bollinger { .. } | Spec::Rsi { .. } | Spec::Macd { .. } => &[Input::Close],
             Spec::Ichimoku { .. } | Spec::StochSlow { .. } => &[Input::High, Input::Low, Input::Close],
             Spec::Volume { .. } => &[Input::Volume],
+            Spec::TradedValue { .. } => &[Input::TradedValue],
         }
     }
 
     pub fn memory(&self) -> Memory {
         match *self {
-            Spec::Ma { method: MaMethod::Ema, .. } | Spec::Rsi { .. } | Spec::Macd { .. } => Memory::EveryBar,
+            Spec::Ma { method: MaMethod::Ema, .. } | Spec::TradedValue { .. } | Spec::Rsi { .. } | Spec::Macd { .. } => Memory::EveryBar,
             Spec::Ma { method: MaMethod::Sma, .. }
             | Spec::Bollinger { .. }
             | Spec::Ichimoku { .. }
@@ -229,6 +235,8 @@ impl Spec {
             Spec::Ichimoku { .. } => vec![Conversion, Base, SpanA, SpanB, Lagging],
             Spec::Volume { ma_period: None } => vec![Volume],
             Spec::Volume { ma_period: Some(_) } => vec![Volume, Ma],
+            Spec::TradedValue { ma_period: None } => vec![TradedValue],
+            Spec::TradedValue { ma_period: Some(_) } => vec![TradedValue, Ma],
             Spec::Rsi { signal: None, .. } => vec![Rsi],
             Spec::Rsi { signal: Some(_), .. } => vec![Rsi, Signal],
             Spec::Macd { .. } => vec![Macd, Signal, Histogram],
@@ -263,6 +271,7 @@ mod tests {
              Spec::Ichimoku { conversion: 9, base: 26, span_b: 52, displacement: 26 }),
             (r#"{"kind":"volume","maPeriod":20}"#, Spec::Volume { ma_period: Some(20) }),
             (r#"{"kind":"volume","maPeriod":null}"#, Spec::Volume { ma_period: None }),
+            (r#"{"kind":"tradedValue","maPeriod":20}"#, Spec::TradedValue { ma_period: Some(20) }),
             (r#"{"kind":"stochSlow","k":5,"d":3,"smooth":3}"#, Spec::StochSlow { k: 5, d: 3, smooth: 3 }),
             (r#"{"kind":"ma","method":"ema","period":20}"#, Spec::Ma { method: MaMethod::Ema, period: 20 }),
             (r#"{"kind":"bollinger","period":20,"k":2.0}"#, Spec::Bollinger { period: 20, k: 2.0 }),
@@ -286,7 +295,7 @@ mod tests {
     fn typescript_names_match_the_contract() {
         let ts = Spec::decl();
         assert!(ts.starts_with("type IndicatorSpec ="), "{ts}");
-        for name in [r#""kind": "stochSlow""#, "spanB: number", "maPeriod: number | null", "method: MaMethod"] {
+        for name in [r#""kind": "stochSlow""#, r#""kind": "tradedValue""#, "spanB: number", "maPeriod: number | null", "method: MaMethod"] {
             assert!(ts.contains(name), "{name} 없음: {ts}");
         }
     }
@@ -298,6 +307,7 @@ mod tests {
         assert_eq!(fields, ["fast", "slow", "slow"]);
         assert_eq!(Spec::parse_valid(r#"{"kind":"bollinger","period":20,"k":0}"#).unwrap_err()[0].field, "k");
         assert_eq!(Spec::parse_valid(r#"{"kind":"volume","maPeriod":0}"#).unwrap_err()[0].field, "maPeriod");
+        assert_eq!(Spec::parse_valid(r#"{"kind":"tradedValue","maPeriod":0}"#).unwrap_err()[0].field, "maPeriod");
         let unreadable = Spec::parse_valid(r#"{"kind":"ma","method":"wma","period":5}"#).unwrap_err();
         assert_eq!(unreadable[0].field, "");
         assert!(Spec::parse_valid(r#"{"kind":"ma","method":"sma","period":70000}"#).is_err());

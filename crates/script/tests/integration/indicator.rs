@@ -60,7 +60,7 @@ fn same_as_chart(source: &str, spec: Spec, how: Match) {
         assert_eq!(ours.indicator().plots[i].shift, reference.shift, "{}", reference.id.as_wire());
     }
     let last = confirmed;
-    let forming = BarInput { t: all.t[last], open: all.open[last], high: all.high[last], low: all.low[last], close: all.close[last], volume: all.volume[last] };
+    let forming = BarInput { t: all.t[last], open: all.open[last], high: all.high[last], low: all.low[last], close: all.close[last], volume: all.volume[last], traded_value: f64::NAN };
     let expected: Vec<f64> = engine.preview(&forming).unwrap().values.into_iter().map(|(_, v)| v).collect();
     check("preview", &ours.preview(bar(&all, last, 0.0)).unwrap(), &expected);
 }

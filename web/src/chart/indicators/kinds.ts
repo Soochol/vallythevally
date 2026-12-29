@@ -332,6 +332,15 @@ export const KINDS: Registry = {
     name: () => "거래량",
     lines: (s) => (s.maPeriod === null ? ["volume"] : ["volume", "ma"]),
   },
+  tradedValue: {
+    label: "거래대금",
+    place: "panel",
+    overPrice: true,
+    defaults: { kind: "tradedValue", maPeriod: 20 },
+    fields: [{ key: "maPeriod", label: "이동평균", type: "optionalInt", unit: "봉", toggle: "이동평균 함께 그리기", start: 20 }],
+    name: () => "거래대금",
+    lines: (s) => (s.maPeriod === null ? ["tradedValue"] : ["tradedValue", "ma"]),
+  },
   rsi: {
     label: "RSI",
     place: "panel",
@@ -547,7 +556,7 @@ export const KINDS: Registry = {
   },
 };
 
-export const KIND_ORDER: IndicatorKind[] = ["ma", "bollinger", "ichimoku", "anchoredVwap", "volumeProfile", "volume", "rsi", "macd", "stochSlow", "tickCvd", "tapeVelocity", "foreignBrokerFlow", "programFlow", "foreignFlow", "institutionFlow", "quoteTotals", "quoteRatio", "quoteDepth", "freshWall", "revenue", "operating_income", "owner_roe", "investing_cash_flow", "dps", "debt_ratio"];
+export const KIND_ORDER: IndicatorKind[] = ["ma", "bollinger", "ichimoku", "anchoredVwap", "volumeProfile", "volume", "tradedValue", "rsi", "macd", "stochSlow", "tickCvd", "tapeVelocity", "foreignBrokerFlow", "programFlow", "foreignFlow", "institutionFlow", "quoteTotals", "quoteRatio", "quoteDepth", "freshWall", "revenue", "operating_income", "owner_roe", "investing_cash_flow", "dps", "debt_ratio"];
 
 export const isIndicatorKind = (value: string): value is IndicatorKind => Object.hasOwn(KINDS, value);
 
@@ -609,7 +618,17 @@ export function placementOf(spec: IndicatorSpec): Placement {
 
 export const placementsOf = (kind: IndicatorKind): readonly Placement[] => KINDS[kind].overPrice ? ["panel", "price"] : [KINDS[kind].place];
 
-export const isBarLine = (line: PlotLineId): boolean => line === "volume" || line === "histogram" || line === "flowBar" || line === "tapeBar" || line === "foreignBrokerBar";
+const TRADE_BAR_LINE = { volume: "volume", tradedValue: "tradedValue" } as const satisfies Partial<Record<IndicatorKind, PlotLineId>>;
+
+export type TradeBarKind = keyof typeof TRADE_BAR_LINE;
+
+export const isTradeBar = (kind: IndicatorKind): kind is TradeBarKind => Object.hasOwn(TRADE_BAR_LINE, kind);
+
+export const tradeBarLineOf = (kind: IndicatorKind): PlotLineId | null => (isTradeBar(kind) ? TRADE_BAR_LINE[kind] : null);
+
+export const isTradeBarLine = (line: string): boolean => Object.values<string>(TRADE_BAR_LINE).includes(line);
+
+export const isBarLine = (line: PlotLineId): boolean => isTradeBarLine(line) || line === "histogram" || line === "flowBar" || line === "tapeBar" || line === "foreignBrokerBar";
 
 export const LINE_LABEL: Record<PlotLineId, string> = {
   financial: "재무지표",
@@ -623,6 +642,7 @@ export const LINE_LABEL: Record<PlotLineId, string> = {
   spanB: "선행스팬 B",
   lagging: "후행스팬",
   volume: "거래량",
+  tradedValue: "거래대금",
   rsi: "RSI",
   signal: "시그널",
   macd: "MACD",
