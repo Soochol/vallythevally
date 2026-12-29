@@ -1,43 +1,51 @@
+import { useQuery } from "@tanstack/react-query";
 import { type PointerEvent, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
+import { usePublicMode } from "../../api/serverMode";
+import { newsReasonListQuery } from "../../session/moveReasons";
+import { useAccountStore } from "../../stores/account";
 import { useElementSize } from "../heatmap-page/useElementSize";
 import { readableThemeName, signedRate } from "../market-page/marketFormat";
 import { MarketSection } from "../market-page/MarketSection";
 import { sectionOf } from "../market-page/marketSections";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
-import { Segmented } from "../ui/Segmented";
 import {
   buildHomeThemeRows,
   buildThemeTitle,
   HOME_THEME_LIMIT,
   type HomeThemeRow,
   layoutThemeStrip,
+  pickThemeReason,
   THEME_MIDDLE_Y,
   THEME_ROW_HEIGHT,
   type ThemeDirection,
+  type ThemeReason,
   themeRateX,
   themeTicks,
 } from "./homeModel";
 import type { HomeStock } from "./homeStocks";
 import { type HomeStockAnchor, HomeStockTip } from "./HomeStockTip";
+import { HomeThemeReasons } from "./HomeThemeReasons";
 import { rateTickLabel } from "./swarmLayout";
 import type { HomeThemeBoard } from "./useHomeThemeBoard";
+import { useSeen } from "./useSeen";
 
 const SECTION = sectionOf("themes");
 
-const DIRECTIONS = [
-  { value: "up", label: "오른 테마" },
-  { value: "down", label: "내린 테마" },
-] as const;
+interface ThemeGroup {
+  readonly direction: ThemeDirection;
+  readonly title: string;
+  readonly rows: readonly { readonly theme: HomeThemeRow; readonly reason: ThemeReason | null }[];
+}
 
-const EMPTY_TITLE: Readonly<Record<ThemeDirection, string>> = {
-  up: "오른 테마가 없습니다",
-  down: "내린 테마가 없습니다",
-};
+function useNewsReasons(direction: ThemeDirection, enabled: boolean) {
+  const items = useQuery({ ...newsReasonListQuery(direction), enabled }).data?.items;
+  return useMemo(() => new Map((enabled ? items ?? [] : []).map((entry) => [entry.symbol, entry])), [items, enabled]);
+}
 
-function ThemeStripFigure({ row, width, direction }: { readonly row: HomeThemeRow; readonly width: number; readonly direction: ThemeDirection }) {
-  const { dots, labels } = layoutThemeStrip(row.stocks, width, direction);
+function ThemeStripFigure({ row, reason: themeReason, width, direction }: { readonly row: HomeThemeRow; readonly reason: ThemeReason | null; readonly width: number; readonly direction: ThemeDirection }) {
+  const { dots, labels, reason } = layoutThemeStrip(row.stocks, width, direction, themeReason);
   const xs = dots.map((dot) => dot.x);
   return (
     <svg className="home-theme-strip" aria-hidden="true">
@@ -61,11 +69,16 @@ function ThemeStripFigure({ row, width, direction }: { readonly row: HomeThemeRo
           {label.text}
         </text>
       ))}
+      {reason !== null && (
+        <text className="home-theme-label home-theme-reason" x={reason.x} y={reason.y} textAnchor={reason.anchor}>
+          {reason.text}
+        </text>
+      )}
     </svg>
   );
 }
 
-function ThemeRows({ rows, stocks, direction }: { readonly rows: readonly HomeThemeRow[]; readonly stocks: ReadonlyMap<SymbolCode, HomeStock>; readonly direction: ThemeDirection }) {
+function ThemeRows({ groups, stocks, signedIn }: { readonly groups: readonly ThemeGroup[]; readonly stocks: ReadonlyMap<SymbolCode, HomeStock>; readonly signedIn: boolean }) {
   const navigate = useNavigate();
   const box = useRef<HTMLDivElement>(null);
   const axis = useRef<SVGSVGElement>(null);
@@ -97,20 +110,30 @@ function ThemeRows({ rows, stocks, direction }: { readonly rows: readonly HomeTh
             ))}
         </svg>
       </div>
-      <ol>
-        {rows.map((row) => (
-          <li key={row.id}>
-            <button type="button" className="home-theme" data-home-theme={row.id} onClick={() => navigate("/heatmap")}>
-              <span className="home-theme-name">{readableThemeName(row.name)}</span>
-              <span className="home-theme-rate num" data-tone={row.rate > 0 ? "up" : "down"}>
-                {signedRate(row.rate)}
-              </span>
-              {width > 0 && <ThemeStripFigure row={row} width={width} direction={direction} />}
-            </button>
-          </li>
-        ))}
-      </ol>
-      {hot !== null && <HomeStockTip anchor={hot} width={size.w} height={size.h} />}
+      {groups.map(({ direction, title, rows }) => (
+        <section key={direction} className="home-theme-group" aria-label={title} data-theme-group={direction}>
+          <h3>{title}</h3>
+          <ol>
+            {rows.map(({ theme, reason }) => (
+              <li key={theme.id}>
+                <button type="button" className="home-theme" data-home-theme={theme.id} onClick={() => navigate("/heatmap")}>
+                  <span className="home-theme-name">{readableThemeName(theme.name)}</span>
+                  <span className="home-theme-rate num" data-tone={theme.rate > 0 ? "up" : "down"}>
+                    {signedRate(theme.rate)}
+                  </span>
+                  {reason !== null && <span className="sr-only">{`${theme.stocks.find((stock) => stock.code === reason.code)?.name ?? ""} ${reason.text}`}</span>}
+                  {width > 0 && <ThemeStripFigure row={theme} reason={reason} width={width} direction={direction} />}
+                </button>
+              </li>
+            ))}
+          </ol>
+        </section>
+      ))}
+      {hot !== null && (
+        <HomeStockTip anchor={hot} width={size.w} height={size.h}>
+          {signedIn && <HomeThemeReasons key={hot.stock.code} symbol={hot.stock.code} />}
+        </HomeStockTip>
+      )}
     </div>
   );
 }
@@ -118,13 +141,30 @@ function ThemeRows({ rows, stocks, direction }: { readonly rows: readonly HomeTh
 export function HomeThemes({
   board,
   stocks,
+  signedIn,
 }: {
   readonly board: HomeThemeBoard;
   readonly stocks: ReadonlyMap<SymbolCode, HomeStock>;
+  readonly signedIn: boolean;
 }) {
-  const [direction, setDirection] = useState<ThemeDirection>("up");
+  const sectionRef = useRef<HTMLElement>(null);
+  const { seen } = useSeen(sectionRef);
+  const publicMode = usePublicMode();
+  const accountPending = useAccountStore((s) => s.status === null);
+  const reasonsShown = signedIn && !(publicMode && accountPending);
+  const upReasons = useNewsReasons("up", reasonsShown && seen);
+  const downReasons = useNewsReasons("down", reasonsShown && seen);
   const themes = board.data?.themes;
-  const rows = useMemo(() => buildHomeThemeRows(themes ?? [], stocks, direction), [themes, stocks, direction]);
+  const rising = useMemo(() => buildHomeThemeRows(themes ?? [], stocks, "up"), [themes, stocks]);
+  const falling = useMemo(() => buildHomeThemeRows(themes ?? [], stocks, "down"), [themes, stocks]);
+  const groups = useMemo<readonly ThemeGroup[]>(
+    () =>
+      [
+        { direction: "up" as const, title: "오른 테마", rows: rising.map((theme) => ({ theme, reason: pickThemeReason(theme.stocks, upReasons, "up") })) },
+        { direction: "down" as const, title: "내린 테마", rows: falling.map((theme) => ({ theme, reason: pickThemeReason(theme.stocks, downReasons, "down") })) },
+      ].filter(({ rows }) => rows.length > 0),
+    [rising, falling, upReasons, downReasons],
+  );
 
   const body = (() => {
     if (themes === undefined && board.isError) {
@@ -132,16 +172,12 @@ export function HomeThemes({
     }
     if (themes === undefined) return <Skeleton label="테마를 불러오는 중" shape="row" rows={HOME_THEME_LIMIT} />;
     if (themes.length === 0) return <EmptyState kind="none" title="표시할 테마가 없습니다" />;
-    if (rows.length === 0) return <EmptyState kind="none" title={EMPTY_TITLE[direction]} />;
-    return <ThemeRows rows={rows} stocks={stocks} direction={direction} />;
+    if (groups.length === 0) return <EmptyState kind="none" title="오르거나 내린 테마가 없습니다" />;
+    return <ThemeRows groups={groups} stocks={stocks} signedIn={reasonsShown} />;
   })();
 
   return (
-    <MarketSection
-      section={SECTION}
-      headline={buildThemeTitle(rows, direction)}
-      actions={<Segmented<ThemeDirection> label="테마 방향" mode="pressed" size="sm" options={DIRECTIONS} value={direction} onChange={setDirection} />}
-    >
+    <MarketSection section={SECTION} headline={buildThemeTitle(rising, falling)} sectionRef={sectionRef}>
       {body}
     </MarketSection>
   );

@@ -52,6 +52,16 @@ export const moveReasonQuery = (symbol: SymbolCode) =>
     refetchInterval: refetchWhileMarketOpen(MOVE_REASON_REFRESH_MS),
   });
 
+const THEME_REASON_LIMIT = 300;
+
+export const newsReasonListQuery = (direction: MoveReasonDirection) =>
+  queryOptions({
+    queryKey: ["move-reasons", direction, "news"],
+    queryFn: ({ signal }) => getJson<MoveReasonList>(`/api/move-reasons?direction=${direction}&kind=news&limit=${THEME_REASON_LIMIT}`, signal),
+    staleTime: MOVE_REASON_REFRESH_MS,
+    refetchInterval: refetchWhileMarketOpen(MOVE_REASON_REFRESH_MS),
+  });
+
 export const moveReasonListQuery = (direction: MoveReasonDirection, limit: number) =>
   queryOptions({
     queryKey: ["move-reasons", direction, limit],

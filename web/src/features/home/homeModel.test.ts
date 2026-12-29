@@ -12,6 +12,7 @@ import {
   HOME_COMMUNITY_TABS,
   HOME_MOVE_REASON_LIMIT,
   layoutThemeStrip,
+  pickThemeReason,
 } from "./homeModel";
 import type { HomeStock } from "./homeStocks";
 
@@ -42,9 +43,11 @@ describe("홈 순위와 테마", () => {
     const rising = buildHomeThemeRows(themes, stocks, "up");
     expect(rising.map((row) => row.id)).toEqual(["나", "가"]);
     expect(rising[1]!.stocks.map((entry) => entry.code)).toEqual(["B", "A"]);
-    expect(buildThemeTitle(rising, "up")).toBe("나 테마가 4.0%로 가장 많이 올랐습니다");
-    expect(buildThemeTitle(buildHomeThemeRows(themes, stocks, "down"), "down")).toBe("다 테마가 3.0%로 가장 많이 내렸습니다");
-    expect(buildThemeTitle([], "up")).toBeNull();
+    const falling = buildHomeThemeRows(themes, stocks, "down");
+    expect(buildThemeTitle(rising, falling)).toBe("나 테마가 4.0%로 가장 많이 올랐고, 다 테마가 3.0%로 가장 많이 내렸습니다");
+    expect(buildThemeTitle(rising, [])).toBe("나 테마가 4.0%로 가장 많이 올랐습니다");
+    expect(buildThemeTitle([], falling)).toBe("다 테마가 3.0%로 가장 많이 내렸습니다");
+    expect(buildThemeTitle([], [])).toBeNull();
   });
 
   test("거래대금이 가장 큰 종목과 가장 많이 움직인 종목의 이름을 그 점 아래에 놓고, 겹치면 큰 종목만 남긴다", () => {
@@ -55,7 +58,39 @@ describe("홈 순위와 테마", () => {
     expect(strip.labels.map((label) => label.x)).toEqual(strip.dots.map((dot) => dot.x));
     expect(layoutThemeStrip([lead, stock("N", 1.2, 10, "이웃")], 900, "up").labels.map((label) => label.text)).toEqual(["대표종목"]);
     expect(layoutThemeStrip([stock("L", 3, 900, "큰종목"), stock("D", -20, 10, "급락종목")], 900, "down").labels.map((label) => label.text)).toEqual(["큰종목", "급락종목"]);
-    expect(layoutThemeStrip([], 900, "up")).toEqual({ dots: [], labels: [] });
+    expect(layoutThemeStrip([], 900, "up")).toEqual({ dots: [], labels: [], reason: null });
+  });
+
+  const newsOf = (code: string, reason: string, disclosure = false): [string, MoveReasonListEntry] => [
+    code,
+    { symbol: code, name: code, direction: "up", changePct: 5, changePctAt: 0, since: 0, primary: { kind: "news", reason, press: "", articleTime: "", disclosure } },
+  ];
+
+  test("테마의 이유는 뉴스를 공시보다 먼저, 그중 거래대금이 큰 종목의 것을 고르고 테마와 반대로 움직인 종목은 뺀다", () => {
+    const stocks = [stock("반대", -2, 900), stock("공시", 5, 800), stock("큰", 6, 700, "큰종목"), stock("작은", 9, 10)];
+    const reasons = new Map([newsOf("반대", "악재"), newsOf("공시", "공급계약", true), newsOf("큰", "[특징주] 큰종목, 수주 소식"), newsOf("작은", "신약")]);
+    expect(pickThemeReason(stocks, reasons, "up")).toEqual({ code: "큰", text: "수주 소식" });
+    expect(pickThemeReason(stocks.slice(0, 2), reasons, "up")).toEqual({ code: "공시", text: "공급계약" });
+    expect(pickThemeReason(stocks, new Map(), "up")).toBeNull();
+  });
+
+  test("이유는 그 종목 이름 옆 빈 쪽에 놓고, 자리가 모자라면 줄이고, 겹치는 이름은 뺀다", () => {
+    const top = stock("T", 28, 900, "급등종목");
+    const small = stock("S", 5, 10, "작은종목");
+    const up = layoutThemeStrip([top, small], 900, "up", { code: "T", text: "공급계약 체결 소식" });
+    expect(up.labels.map((label) => label.text)).toEqual(["급등종목"]);
+    expect(up.reason).toMatchObject({ text: "공급계약 체결 소식", anchor: "end" });
+    expect(up.reason!.x).toBeLessThan(up.labels[0]!.x);
+
+    const other = layoutThemeStrip([top, small], 900, "up", { code: "S", text: "수주" });
+    expect(other.labels.map((label) => label.text)).toEqual(["작은종목", "급등종목"]);
+
+    const down = layoutThemeStrip([stock("D", -25, 900, "급락종목")], 900, "down", { code: "D", text: "가".repeat(200) });
+    expect(down.reason).toMatchObject({ anchor: "start" });
+    expect(down.reason!.text.endsWith("…")).toBe(true);
+    expect(down.reason!.x + down.reason!.text.length * 14).toBeLessThanOrEqual(900);
+
+    expect(layoutThemeStrip([top], 300, "up", { code: "T", text: "수주" }).reason).toBeNull();
   });
 
 });

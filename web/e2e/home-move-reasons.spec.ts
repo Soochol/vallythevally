@@ -108,7 +108,7 @@ function serveMoveReasons(
 const moveReasonRequests = (scenario: Scenario): URL[] =>
   scenario.requests
     .map((request) => new URL(request.url()))
-    .filter((url) => url.pathname === "/api/move-reasons");
+    .filter((url) => url.pathname === "/api/move-reasons" && !url.searchParams.has("kind"));
 
 test("등락 이유 구획은 오른 이유·내린 이유 두 목록을 나란히 두고 절댓값 상위 5개와 뉴스·테마·시각을 보인다", async ({
   page,

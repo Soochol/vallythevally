@@ -104,6 +104,41 @@
   font-size: var(--fs-s);
 }
 
+.home-tip-reasons {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  width: 288px;
+  margin-top: var(--s2);
+  padding-top: var(--s2);
+  border-top: 1px solid var(--line);
+  white-space: normal;
+  word-break: keep-all;
+}
+
+.home-tip-reasons p {
+  margin: 0;
+}
+
+.home-tip-line {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s2);
+}
+
+.home-tip-past {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+}
+
+.home-tip-past p {
+  overflow: hidden;
+  color: var(--text-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .home-more-link {
   flex: none;
   margin-right: calc(var(--s2) * -1);
@@ -239,6 +274,18 @@
   list-style: none;
 }
 
+.home-theme-group h3 {
+  margin: 0;
+  padding: var(--s1) 0;
+  color: var(--text-2);
+  font-size: var(--fs-b);
+  font-weight: 500;
+}
+
+.home-theme-group + .home-theme-group {
+  margin-top: var(--s5);
+}
+
 .home-theme-axis,
 .home-theme {
   display: grid;
@@ -327,6 +374,12 @@
   stroke: var(--page-bg);
   stroke-linejoin: round;
   stroke-width: 8;
+}
+
+.home-theme-reason {
+  fill: var(--text);
+  font-size: var(--fs-b);
+  font-weight: 500;
 }
 
 .home-etfs {

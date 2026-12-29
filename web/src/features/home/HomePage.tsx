@@ -116,7 +116,7 @@ function HomeSections({ signedOut, freshness }: { readonly signedOut: boolean; r
           onPickSector={pickSector}
           enabled
         />
-        <HomeThemes board={stocks.themeBoard} stocks={stocks.byCode} />
+        <HomeThemes board={stocks.themeBoard} stocks={stocks.byCode} signedIn={!signedOut} />
         <HomeRankingBoard sectionRef={rankingRef} stocks={stocks} onPickRow={onPickRow}>
           {!signedOut && <HomeMoveReasons onPickSymbol={sendSymbol} />}
         </HomeRankingBoard>

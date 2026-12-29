@@ -119,6 +119,9 @@ pub enum MoveReasonPrimary {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         theme_name: Option<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        #[ts(optional, as = "Option<bool>")]
+        disclosure: bool,
     },
     Theme {
         source: MoveReasonThemeSource,

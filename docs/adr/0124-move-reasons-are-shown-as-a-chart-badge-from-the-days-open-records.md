@@ -19,6 +19,7 @@
 - **뱃지와 카드는 차트가 보는 날의 이유를 보인다.** 과거 날짜로 옮긴 차트는 이력에 남은 그날 이유를 보인다(`web/src/features/move-reason/useShownReasons.ts`). 하루에 오름과 내림이 모두 있으면 최대 등락률의 크기가 더 큰 쪽을 보이고, 같으면 오름이다(`dominantMove`, `web/src/features/move-reason/moveReasonModel.ts`).
 - **뱃지는 이름이 하나이고 이유가 없어도 남는다.** 이름은 "왜 움직였지?"이고 방향은 색으로 알리며, 보는 날의 이유가 없으면 회색이다(`web/src/features/move-reason/MoveReasonBadge.tsx`). 이유가 없는 날에도 지난 이유를 여는 자리가 같고, 이유가 붙거나 떨어져도 옆의 가격이 밀리지 않는다. 카드는 그날 줄을 "없음"으로 비우고 지난 날짜만 보여, 지난 이유를 오늘 이유로 읽지 않게 한다. 회색 뱃지는 지난 이유가 있는지 알리지 않는다. 알리려면 차트를 열 때마다 이력을 물어야 한다.
 - **지난 이유는 이유 카드에서 이어 본다.** 카드는 보는 날의 이유 아래에 지난 날 목록을 두고 30일치씩 이어 받는다. 날짜를 누르면 차트가 그날로 간다(`web/src/features/move-reason/MoveReasonCardPopover.tsx`, `MoveReasonHistoryList.tsx`).
+- **시장 화면은 테마마다 이유 하나를 종목명 옆에 보인다.** "오늘의 테마"는 오른 테마와 내린 테마를 위아래로 두고, 테마와 같은 쪽으로 움직인 종목의 이유를 뉴스, 공시 순으로 고르며 그 안에서는 거래대금이 큰 종목이 먼저다(`pickThemeReason`, `web/src/features/home/homeModel.ts`). 테마 이유는 "오늘의 테마" 자체와 같은 말이라 쓰지 않고 `GET /api/move-reasons`에 `kind=news`로 물어 뉴스와 공시만 받는다. 이 목록의 온전하지 않은 문구도 기사 제목으로 바꿔 답한다.
 
 ## 받아들인 위험
 
