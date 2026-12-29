@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use axum::http::{HeaderName, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Json};
@@ -34,7 +34,7 @@ use server::screener::store::{DayBar, Store, Write as ScreenerWrite};
 use tokio::sync::watch;
 
 use super::support::{
-    SyntheticState, SyntheticTransport, TestRig, base_price_won, code, d, load_test_calendar, make_lane, spawn_answer_router, to_universe_stocks,
+    wait_for_daemon, wait_for_status, SyntheticState, SyntheticTransport, TestRig, base_price_won, code, d, load_test_calendar, make_lane, spawn_answer_router, to_universe_stocks,
     write_calendar_cache, write_test_listing, write_test_turnover,
 };
 
@@ -201,17 +201,8 @@ async fn backfill_runs_shallow_stage_first_in_turnover_order_resumes_sets_earlie
         },
         lim_stop_rx,
     ));
-    let deadline = Instant::now() + Duration::from_secs(3);
-    loop {
-        if let Ok(Some(st)) = read_status(&limit_state)
-            && st.phase == HistoryPhase::DailyLimitStopped
-        {
-            assert!(st.backfill.daily_limit_reached);
-            break;
-        }
-        assert!(Instant::now() < deadline, "daily limit stop status not written");
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+    wait_for_status(&limit_handle, &limit_state, "writing the daily limit stop status", |st| st.phase == HistoryPhase::DailyLimitStopped).await;
+    assert!(read_status(&limit_state).unwrap().unwrap().backfill.daily_limit_reached);
     let hits_at_stop = limit_hits.load(Ordering::SeqCst);
     tokio::time::sleep(Duration::from_millis(60)).await;
     assert_eq!(limit_hits.load(Ordering::SeqCst), hits_at_stop);
@@ -320,43 +311,18 @@ async fn daily_limit_stops_only_backfill_while_nightly_still_runs_when_evening_o
         stop_rx,
     ));
 
-    let deadline = Instant::now() + Duration::from_secs(3);
-    loop {
-        if let Ok(Some(st)) = read_status(&state_dir)
-            && st.phase == HistoryPhase::DailyLimitStopped
-            && st.backfill.daily_limit_reached
-        {
-            break;
-        }
-        assert!(Instant::now() < deadline, "backfill did not hit DailyLimitStopped at 02:00");
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+    wait_for_status(&handle, &state_dir, "stopping at the daily limit at 02:00", |st| st.phase == HistoryPhase::DailyLimitStopped && st.backfill.daily_limit_reached).await;
 
     limit_active.store(false, Ordering::SeqCst);
     clock.jump(18 * 3600 + 5 * 60);
 
     let reader = HistoryReader::open(&db_path).await.unwrap().unwrap();
-    let deadline = Instant::now() + Duration::from_secs(25);
-    loop {
+    wait_for_daemon(&handle, &state_dir, "sealing day2 after the evening opened", async || {
         let seals = reader.seals().await.unwrap();
-        if DataKind::ALL.iter().all(|kind| seals.get(kind) == Some(&day2)) {
-            break;
-        }
-        assert!(Instant::now() < deadline, "nightly did not seal day2 after evening opened: {seals:?}");
-        tokio::time::sleep(Duration::from_millis(15)).await;
-    }
+        DataKind::ALL.iter().all(|kind| seals.get(kind) == Some(&day2))
+    }).await;
 
-    let deadline = Instant::now() + Duration::from_secs(3);
-    loop {
-        if let Ok(Some(st)) = read_status(&state_dir)
-            && st.phase == HistoryPhase::DailyLimitStopped
-            && st.backfill.daily_limit_reached
-        {
-            break;
-        }
-        assert!(Instant::now() < deadline, "backfill did not stay DailyLimitStopped after nightly sealed day2");
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+    wait_for_status(&handle, &state_dir, "staying stopped at the daily limit after sealing day2", |st| st.phase == HistoryPhase::DailyLimitStopped && st.backfill.daily_limit_reached).await;
 
     let calls_after_nightly = transport.call_count();
     tokio::time::sleep(Duration::from_millis(60)).await;
@@ -552,31 +518,12 @@ async fn backfill_partial_failure_does_not_mark_complete_and_retries_after_backo
         stop_rx,
     ));
 
-    let deadline = Instant::now() + Duration::from_secs(3);
-    loop {
-        if let Ok(Some(st)) = read_status(&rig.state_dir)
-            && st.phase == HistoryPhase::Backfill
-            && st.last_error.is_some()
-        {
-            break;
-        }
-        assert!(Instant::now() < deadline, "daemon did not record Partial backfill failure");
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+    wait_for_status(&handle, &rig.state_dir, "recording the Partial backfill failure", |st| st.phase == HistoryPhase::Backfill && st.last_error.is_some()).await;
 
     rig.transport.state.lock().unwrap().fail_rules.clear();
     clock.jump(35);
 
-    let deadline = Instant::now() + Duration::from_secs(5);
-    loop {
-        if let Ok(Some(st)) = read_status(&rig.state_dir)
-            && st.phase == HistoryPhase::Idle
-        {
-            break;
-        }
-        assert!(Instant::now() < deadline, "daemon did not retry and complete backfill after backoff");
-        tokio::time::sleep(Duration::from_millis(15)).await;
-    }
+    wait_for_status(&handle, &rig.state_dir, "retrying and completing the backfill after backoff", |st| st.phase == HistoryPhase::Idle).await;
 
     let _ = stop_tx.send(true);
     assert_eq!(handle.await.unwrap(), ExitCode::SUCCESS);

@@ -1,13 +1,15 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use axum::Router;
 use collector::calendar::{CALENDAR_DIR, CachedHolidays, CachedHolidaysOnly, Calendar, Day, Holiday, cache_path};
 use collector::history::answer::router as history_router;
 use collector::history::config::RunConfig;
 use collector::history::run::UniverseStock;
+use collector::history::status::{HistoryStatus, read_status};
 use collector::turnover::{FORMAT_VERSION as TURNOVER_VERSION, TurnoverFile, turnover_path};
 use collector::universe::{LISTING_FORMAT_VERSION, ListedStock, ListingFile, write_listing};
 use domain::{KstDate, StockCode};
@@ -22,6 +24,7 @@ use broker_io::kiwoom::transport::{HttpRequest, HttpResponse, Transport, Transpo
 use shared_data::{DataKind as SharedDataKind, Header, SnapshotBody, SnapshotRow, write_snapshot};
 use tokio::net::UnixListener;
 use tokio::sync::watch;
+use tokio::task::JoinHandle;
 
 pub fn d(y: i32, m: u8, day: u8) -> KstDate {
     KstDate::new(y, m, day).unwrap()
@@ -670,6 +673,25 @@ impl Drop for TestRig {
     fn drop(&mut self) {
         self.server_task.abort();
     }
+}
+
+const DAEMON_HANG_GUARD: Duration = Duration::from_secs(300);
+
+pub async fn wait_for_daemon(daemon: &JoinHandle<ExitCode>, state_dir: &Path, what: &str, mut reached: impl AsyncFnMut() -> bool) {
+    let give_up_at = Instant::now() + DAEMON_HANG_GUARD;
+    loop {
+        let exited = daemon.is_finished();
+        if reached().await {
+            return;
+        }
+        assert!(!exited, "daemon exited before {what}: {:?}", read_status(state_dir));
+        assert!(Instant::now() < give_up_at, "daemon hung before {what}: {:?}", read_status(state_dir));
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+pub async fn wait_for_status(daemon: &JoinHandle<ExitCode>, state_dir: &Path, what: &str, reached: impl Fn(&HistoryStatus) -> bool) {
+    wait_for_daemon(daemon, state_dir, what, async || read_status(state_dir).ok().flatten().is_some_and(|status| reached(&status))).await;
 }
 
 pub fn default_universe_spec() -> Vec<(&'static str, bool)> {
