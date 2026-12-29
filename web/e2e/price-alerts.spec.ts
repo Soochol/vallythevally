@@ -111,6 +111,7 @@ test("선을 끌면 가격이 바뀌고, 새로 고쳐도 남고, 선에서 지�
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(line(page)).toHaveAttribute("data-price", String(BASE - 300));
   await line(page).hover({ position: { x: 200, y: 6 } });
+  await expect(line(page).getByText(/^[-−]0\.43%$/)).toBeVisible();
   await line(page).getByRole("button", { name: "69,700원 알림 지우기" }).click();
   await expect(line(page)).toHaveCount(0);
 });
