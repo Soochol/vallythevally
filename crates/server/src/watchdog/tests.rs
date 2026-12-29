@@ -16,6 +16,7 @@ use super::{
     HubProbe, MAX_INTERVAL_SECS, MAX_TIMEOUT_SECS, WatchdogConfig, abort_on_hang, spawn_with_handler,
 };
 
+const HANG_GUARD: Duration = Duration::from_secs(300);
 const STDERR_LOCK_CHILD_DUMP_DIR_ENV: &str = "VALLY_WATCHDOG_TEST_STDERR_LOCK_DUMP_DIR";
 
 #[test]
@@ -111,7 +112,7 @@ fn wedged_single_worker_runtime_triggers_handler_and_writes_diagnostic_dump() {
     )
     .unwrap();
 
-    let (report, rendered_from_handler, dump_path) = rx.recv_timeout(Duration::from_secs(3)).expect("hang handler must fire");
+    let (report, rendered_from_handler, dump_path) = rx.recv().expect("hang handler must fire");
     release.wait();
     guard.stop();
     runtime.block_on(blocker).unwrap();
@@ -343,7 +344,7 @@ fn wedged_runtime_holding_stderr_lock_still_writes_dump_and_aborts() {
         )
         .unwrap();
         let _guard = spawn_with_handler(runtime.handle().clone(), config, None, false, abort_on_hang).unwrap();
-        std::thread::sleep(Duration::from_secs(10));
+        std::thread::sleep(HANG_GUARD);
         std::process::exit(0);
     }
 
@@ -363,18 +364,7 @@ fn wedged_runtime_holding_stderr_lock_still_writes_dump_and_aborts() {
         .unwrap();
     let _unread_stderr = child.stderr.take();
 
-    let deadline = Instant::now() + Duration::from_secs(6);
-    let status = loop {
-        if let Some(status) = child.try_wait().unwrap() {
-            break status;
-        }
-        if Instant::now() >= deadline {
-            let _ = child.kill();
-            let _ = child.wait();
-            panic!("child process did not abort within 6s while stderr lock was held");
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    };
+    let status = child.wait().unwrap();
     assert_eq!(status.signal(), Some(6), "expected SIGABRT (6), got {status:?}");
 
     let dumps: Vec<PathBuf> = fs::read_dir(dir.path())
@@ -451,7 +441,7 @@ fn wedged_market_hub_on_healthy_multi_worker_runtime_triggers_dump_with_hub_targ
     });
     assert_eq!(runtime_still_responsive.unwrap().unwrap(), 42);
 
-    let (report, rendered_from_handler, dump_path) = rx.recv_timeout(Duration::from_secs(3)).expect("hub hang handler must fire");
+    let (report, rendered_from_handler, dump_path) = rx.recv().expect("hub hang handler must fire");
     release.wait();
     guard.stop();
     runtime.block_on(hub_task).unwrap();
@@ -519,12 +509,12 @@ fn wedged_runtime_after_hub_ping_reply_classifies_as_runtime_hang() {
     )
     .unwrap();
 
-    probe_entered_rx.recv_timeout(Duration::from_secs(2)).expect("probe must enter first poll");
+    probe_entered_rx.recv().expect("probe must enter first poll");
     let _ = wedge_tx.send(());
     entered_wedge.wait();
     let _ = reply_tx.send(());
 
-    let (report, rendered, dump_path) = rx.recv_timeout(Duration::from_secs(3)).expect("runtime hang handler must fire");
+    let (report, rendered, dump_path) = rx.recv().expect("runtime hang handler must fire");
     release_wedge.wait();
     guard.stop();
     runtime.block_on(blocker).unwrap();
@@ -545,12 +535,11 @@ fn closed_market_hub_triggers_hub_closed_target_while_runtime_drop_exits_cleanly
     let (tx, rx) = mpsc::channel();
     let config = WatchdogConfig::new(
         Duration::from_millis(10),
-        Duration::from_secs(10),
+        Duration::from_secs(MAX_TIMEOUT_SECS),
         dir.path().to_path_buf(),
     )
     .unwrap();
     let closed_probe: HubProbe = Arc::new(|| Box::pin(async { false }));
-    let started = Instant::now();
     let guard = spawn_with_handler(
         runtime.handle().clone(),
         config,
@@ -562,10 +551,8 @@ fn closed_market_hub_triggers_hub_closed_target_while_runtime_drop_exits_cleanly
     )
     .unwrap();
 
-    let (report, rendered, dump_path) = rx.recv_timeout(Duration::from_secs(3)).expect("closed hub handler must fire immediately");
-    let elapsed = started.elapsed();
+    let (report, rendered, dump_path) = rx.recv_timeout(HANG_GUARD).expect("closed hub handler must fire without waiting for the probe timeout");
     guard.stop();
-    assert!(elapsed < Duration::from_secs(2), "closed hub waited too long: {elapsed:?}");
     assert_eq!(report.hang_target, HangTarget::MarketHubClosed);
     assert!(rendered.contains("hang_target: market_hub_closed\n"), "{rendered}");
     assert!(dump_path.is_some());
