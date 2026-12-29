@@ -1,3 +1,4 @@
+import { SlidingPlate } from "../overlay/PagePlate";
 import { type KeyboardEvent, type RefObject, useCallback, useImperativeHandle, useLayoutEffect, useRef } from "react";
 import { nextTabIndex } from "./PhoneBottomBar";
 import type { PhoneViews } from "./phoneViews";
@@ -73,6 +74,7 @@ export function PhoneViewRow({
 
   return (
     <div ref={listRef} role="tablist" aria-label={label} className="phone-view-row" data-testid="phone-view-row" onKeyDown={onKeyDown}>
+      <SlidingPlate soft />
       {items.map((item, index) => (
         <button
           key={item.id}

@@ -1,3 +1,4 @@
+import { SlidingPlate } from "../overlay/PagePlate";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
@@ -189,6 +190,7 @@ export function PhoneSymbolSwitchSheet({
           <section className="phone-stock-switch-group" aria-label="시세">
             <span className="phone-menu-group-label">시세</span>
             <div className="phone-stock-venue-seg" role="group" aria-label="시세 선택">
+              <SlidingPlate />
               {VENUE_OPTIONS.map((option) => (
                 <button
                   key={option.value}

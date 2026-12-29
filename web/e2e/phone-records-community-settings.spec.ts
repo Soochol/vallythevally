@@ -491,7 +491,7 @@ test("AC7: 휴대폰 검색은 최근 본 종목을 먼저 보이고 시장 필�
   await expect(settingsDialog.getByRole("tab", { name: /^정보/ })).toHaveCount(0);
 });
 
-test("AC8: 휴대폰 로그인 시트가 화면 아래에 붙어 열리고 Google·네이버·동의 문구·44px 약관 링크를 보인다", async ({ page, scenario }) => {
+test("AC8: 휴대폰 로그인 시트가 화면 아래에 떠서 열리고 Google·네이버·동의 문구·44px 약관 링크를 보인다", async ({ page, scenario }) => {
   scenario.publicMode.enable(null);
   await page.goto("/");
   await expect(page.getByTestId("logged-in-home")).toBeVisible();
@@ -502,7 +502,7 @@ test("AC8: 휴대폰 로그인 시트가 화면 아래에 붙어 열리고 Googl
   await maybeShot(page, "login.png");
 
   const sheetBox = (await sheet.boundingBox())!;
-  expect(sheetBox.y + sheetBox.height).toBeGreaterThanOrEqual(840);
+  expect(sheetBox.y + sheetBox.height).toBeGreaterThanOrEqual(836);
   await expect(sheet.getByRole("button", { name: "Google로 로그인", exact: true })).toBeVisible();
   await expect(sheet.getByRole("button", { name: "네이버 로그인", exact: true })).toBeVisible();
   await expect(sheet).toContainText("계속하면 이용약관과 개인정보처리방침에 동의합니다.");

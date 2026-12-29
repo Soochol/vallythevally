@@ -1,3 +1,4 @@
+import { SlidingPlate } from "../overlay/PagePlate";
 import { type KeyboardEvent, type ReactNode, useRef } from "react";
 import { panelDomId, tabDomId } from "../ui/Tabs";
 
@@ -80,6 +81,7 @@ export function PhoneBottomBar<T extends string = string>({
       style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}
       onKeyDown={onKeyDown}
     >
+      <SlidingPlate soft />
       {items.map((item) => {
         const selected = item.id === activeId;
         return (

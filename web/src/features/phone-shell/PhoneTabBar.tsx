@@ -1,3 +1,4 @@
+import { SlidingPlate } from "../overlay/PagePlate";
 import type { ReactNode } from "react";
 import { Icon } from "../../ui/icons";
 import { CallMark } from "../community/CallMark";
@@ -35,6 +36,7 @@ export function PhoneTabBar({
 
   return (
     <nav className="phone-tab-bar" aria-label="아래 메뉴" data-testid="phone-tab-bar">
+      <SlidingPlate soft />
       {PHONE_TABS.map((tab) => (
         <button
           key={tab.id}

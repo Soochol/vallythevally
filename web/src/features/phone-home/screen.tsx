@@ -1,3 +1,4 @@
+import { SlidingPlate } from "../overlay/PagePlate";
 import { isExpectedQuote } from "../../lib/expectedQuote";
 import { useCallback, useState } from "react";
 import { usePublicMode } from "../../api/serverMode";
@@ -101,6 +102,7 @@ export default function PhoneHomeScreen({
 
         <div className="ph-market-row">
           <div className="ph-market-tabs" role="group" aria-label="지수 선택">
+            <SlidingPlate soft />
             {([["kospi", "코스피"], ["kosdaq", "코스닥"]] as const).map(([id, name]) => (
               <button key={id} type="button" className="ph-market-tab" data-index-id={id} aria-pressed={selectedIndex === id} onClick={() => setSelectedIndex(id)}>
                 {name}

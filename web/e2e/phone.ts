@@ -229,6 +229,16 @@ export async function expectNoHorizontalScroll(page: Page): Promise<void> {
     .toEqual([]);
 }
 
+export async function expectEndClearsTabBar(page: Page, root: Locator, inset: SafeAreaInset = SAFE_AREA): Promise<void> {
+  await root.evaluate((el) => {
+    for (const box of [el, ...el.querySelectorAll("*")]) {
+      if (/auto|scroll/.test(getComputedStyle(box).overflowY)) box.scrollTop = box.scrollHeight;
+    }
+  });
+  const covered = await page.getByTestId("phone-tab-bar").evaluate((bar) => window.innerHeight - bar.getBoundingClientRect().top);
+  await expectSafeAreaRespected(page, root, { ...inset, bottom: covered });
+}
+
 export async function expectSafeAreaRespected(
   _page: Page,
   locator: Locator,
