@@ -1,6 +1,6 @@
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use collector::history::client::HistoryClient;
 use collector::history::nightly::{NightlyOutcome, NightlyRetryState, NightlyScope, run_nightly_pass};
@@ -251,28 +251,7 @@ async fn long_running_pass_over_300s_refreshes_status_heartbeat_and_never_goes_s
         stop_rx,
     ));
 
-    let started = Instant::now();
-    let mut last_progress = started;
-    let mut last_calls = 0usize;
-    loop {
-        let status = read_status(&rig.state_dir);
-        if matches!(status, Ok(Some(ref st)) if st.phase == HistoryPhase::Idle) {
-            break;
-        }
-        let calls = rig.transport.call_count();
-        if calls > last_calls {
-            last_calls = calls;
-            last_progress = Instant::now();
-        }
-        let stalled_for = last_progress.elapsed();
-        let elapsed = started.elapsed();
-        assert!(
-            stalled_for < Duration::from_secs(15) && elapsed < Duration::from_secs(60),
-            "long-running pass did not finish; calls={calls} elapsed={elapsed:?} stalled_for={stalled_for:?} now={} status={status:?}",
-            clock.now(),
-        );
-        tokio::time::sleep(Duration::from_millis(15)).await;
-    }
+    wait_for_status(&handle, &rig.state_dir, "finishing the long-running pass", |st| st.phase == HistoryPhase::Idle).await;
 
     let elapsed_fake_secs = clock.now().unix() - start.unix();
     assert!(
