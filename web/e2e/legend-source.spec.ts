@@ -6,7 +6,7 @@ import { SAVED_CHART_BASE_SETTINGS } from "../src/chart/settings";
 import { toChartTime } from "../src/lib/time";
 import { installChartProbe } from "./chart-probe";
 import { expectSaved, cell, chartOf, chartPeriods, expect, type Scenario, test } from "./harness";
-import { chartHead } from "./chart-head";
+import { chartHead, expectLegendContentArrived } from "./chart-head";
 import { installLegendSourceProbe } from "./legend-source-probe";
 
 test.use({ clockStart: "20261109100000" });
@@ -28,6 +28,7 @@ async function ready(page: Page) {
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
   await expect.poll(() => page.evaluate(() => window.legendSources.projections.length)).toBeGreaterThan(0);
   await expectSaved(page);
+  await expectLegendContentArrived(page);
   await frames(page, 30);
 }
 
@@ -188,9 +189,9 @@ for (const count of [4, 300, 3000]) test(`source ${count} uses bounded projectio
   await boundedFields(page);
   const before = await page.evaluate(() => ({ counts: { ...window.legendSources.counts }, projection: window.legendSources.projections.at(-1), nodes: document.querySelectorAll("*").length, elements: [...document.querySelectorAll("*")].map((element) => `${element.tagName}:${element.getAttribute("class") ?? ""}`) }));
   expect(before.projection?.fields.find((field) => field.key === "ohlc/0")?.alternatives).toHaveLength(count);
-  expect(before.projection?.fields).toHaveLength(5);
-  expect(before.projection?.nodes).toBe(22);
-  expect(before.projection?.peakNodes).toBe(27);
+  expect(before.projection?.fields).toHaveLength(6);
+  expect(before.projection?.nodes).toBe(25);
+  expect(before.projection?.peakNodes).toBe(31);
   for (const bar of extended.slice(-Math.min(count, 20), -1)) await hover(page, bar.t);
   await frames(page, 30);
   const hovered = await page.evaluate(() => ({ counts: { ...window.legendSources.counts }, nodes: document.querySelectorAll("*").length, elements: [...document.querySelectorAll("*")].map((element) => `${element.tagName}:${element.getAttribute("class") ?? ""}`) }));

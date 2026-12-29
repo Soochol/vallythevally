@@ -1715,7 +1715,7 @@ test("새 차트는 활성 차트 대신 그 주기의 사용자 기본값으로
   state().addCompare(source, "000660");
   const added = state().addChart(source, room)!;
   expect(chartWindow(state().layout, added)).not.toHaveProperty("settingsByPeriod");
-  expect(chartWindow(state().layout, added).chartSettings).toEqual({ ...daily, v: 2, compare: [], showOhlcChange: false });
+  expect(chartWindow(state().layout, added).chartSettings).toEqual({ ...daily, v: 2, compare: [], showOhlcChange: true });
   state().setPeriod(added, "5m");
   expect(chartWindow(state().layout, added).chartSettings.style).toBe("bar");
 });

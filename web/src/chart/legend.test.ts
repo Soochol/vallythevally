@@ -10,7 +10,7 @@ const parts = (prev: Bar | null, period: Period = "D", isIndex = false) =>
 
 afterEach(() => { vi.unstubAllGlobals(); });
 
-test("시·고·저·종마다 직전 봉 종가 대비 등락률을, 맨 끝 거래량에는 직전 봉 거래량 대비 비율을 방향과 함께 붙인다", () => {
+test("시·고·저·종마다 직전 봉 종가 대비 등락률을, 거래량과 거래대금에는 직전 봉 대비 비율을 방향과 함께 붙인다", () => {
   for (const period of ALL_PERIODS) {
     expect(parts(bar({ c: 70_600, v: 1_000_000 }), period).cells).toEqual([
       ["시", "71,200", { text: "+0.85%", dir: "up" }],
@@ -18,6 +18,7 @@ test("시·고·저·종마다 직전 봉 종가 대비 등락률을, 맨 끝 �
       ["저", "70,000", { text: "−0.85%", dir: "down" }],
       ["종", "70,600", { text: "0.00%", dir: "flat" }],
       ["량", "123만", { text: "+123.46%", dir: "up" }],
+      ["대금", "약 875억", { text: "+123.46%", dir: "up" }],
     ]);
   }
 });
@@ -27,7 +28,7 @@ test("지수도 모든 봉 주기에서 직전 봉 종가 대비 OHLC 등락률�
   const prevBar = bar({ c: 2_600.0, v: 2_469_134 });
   for (const period of ALL_PERIODS) {
     const result = legendParts({ bar: indexBar, prev: prevBar, isCurrent: false, isIndex: true, period });
-    expect(result.cells).toEqual([
+    expect(result.cells.slice(0, 5)).toEqual([
       ["시", "2,610.50", { text: "+0.40%", dir: "up" }],
       ["고", "2,650.00", { text: "+1.92%", dir: "up" }],
       ["저", "2,580.00", { text: "−0.77%", dir: "down" }],
@@ -43,9 +44,30 @@ test("직전 봉이 없거나 직전 봉 종가와 거래량이 0이면 등락�
       const result = parts(prev, period);
       expect(result.change).toBe("");
       expect(result.dir).toBe("flat");
-      expect(result.cells.map(([, , change]) => change)).toEqual([null, null, null, null, null]);
+      expect(result.cells.map(([, , change]) => change)).toEqual([null, null, null, null, null, null]);
     }
   }
+});
+
+test("받은 거래대금은 그대로, 받지 못한 주식 봉은 어림값에 약을 붙여 직전 봉 대비 비율과 함께 보인다", () => {
+  const traded = (over: Partial<Bar>, prev: Bar | null, period: Period) =>
+    legendParts({ bar: bar(over), prev, isCurrent: false, isIndex: false, period }).cells.at(-1);
+  const prev = bar({ a: 7_896_188_000_000 });
+  for (const period of ["D", "W", "M", "Q", "Y"] as const) {
+    expect(traded({ a: 10_534_607_000_000 }, prev, period)).toEqual(["대금", "10.5조", { text: "+133.41%", dir: "up" }]);
+  }
+  const flat = { h: 10_000, l: 10_000, c: 10_000 };
+  expect(traded({ ...flat, v: 5_000 }, bar({ ...flat, v: 10_000 }), "1m")).toEqual(["대금", "약 5,000만", { text: "50.00%", dir: "down" }]);
+  expect(traded({ ...flat, v: 0 }, null, "1m")).toEqual(["대금", "0", null]);
+});
+
+test("지수 거래대금은 일봉 이상에서만 보이고 받지 못한 봉은 비워 둔다", () => {
+  const cells = (over: Partial<Bar>, prev: Bar | null, period: Period) =>
+    legendParts({ bar: bar(over), prev, isCurrent: false, isIndex: true, period }).cells;
+  expect(cells({ a: 28_982_905_000_000 }, bar({ a: 23_612_859_000_000 }), "D").at(-1)).toEqual(["대금", "29.0조", { text: "+122.74%", dir: "up" }]);
+  expect(cells({ a: 28_982_905_000_000 }, bar({}), "D").at(-1)).toEqual(["대금", "29.0조", null]);
+  expect(cells({}, bar({ a: 1 }), "Y").at(-1)).toEqual(["대금", "—", null]);
+  expect(cells({}, bar({}), "5m").map(([label]) => label)).toEqual(["시", "고", "저", "종", "량"]);
 });
 
 class FakeText {
@@ -167,7 +189,7 @@ test("범례 OHLC 갱신은 셀 DOM을 다시 만들지 않고 텍스트와 등�
   legend.show({ bar: bar({ o: 71_000, h: 72_000, l: 69_000, c: 70_700, v: 500_000 }), prev, isCurrent: false, isIndex: false, period: "D" }, true);
   const ohlc = legend.body.children[0]!.children[0]!.children[0] as unknown as FakeEl;
   const firstCells = [...ohlc.children];
-  expect(firstCells).toHaveLength(5);
+  expect(firstCells).toHaveLength(6);
   expect(firstCells[0]!.textContent).toBe("시71,000 (+1.43%)");
 
   legend.show({ bar: bar({ o: 68_600, h: 70_000, l: 68_000, c: 69_300, v: 900_000 }), prev, isCurrent: false, isIndex: false, period: "D" }, true);
@@ -190,12 +212,14 @@ test("범례 OHLC 갱신은 셀 DOM을 다시 만들지 않고 텍스트와 등�
       "저69,300 (−1.00%)",
       "종70,000 (0.00%)",
       "량50만 (50.00%)",
+      "대금약 352억 (49.86%)",
     ]);
     expect(firstCells.map((cell) => cell.children[1]?.className)).toEqual([
       "text-up",
       "text-up",
       "text-down",
       "text-text-2",
+      "text-down",
       "text-down",
     ]);
   }

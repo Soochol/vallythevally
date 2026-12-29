@@ -1,3 +1,4 @@
+import { expectLegendContentArrived } from "./chart-head";
 import { cell, expect, test } from "./harness";
 
 type Viewport = { pricePane: { top: number; height: number } | null; axisWidth: number };
@@ -27,7 +28,7 @@ test("legend samples current inputs, skips duplicate geometry and retains conten
   });
   await page.goto("/chart?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await page.evaluate(() => document.fonts.ready);
+  await expectLegendContentArrived(page);
   const phases = await page.evaluate(async () => {
     const frames = async () => { for (let i = 0; i < 6; i++) await new Promise<void>((resolve) => requestAnimationFrame(() => resolve())); };
     await frames();

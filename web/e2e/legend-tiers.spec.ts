@@ -465,7 +465,7 @@ test("390px 휴대폰에서 지표 넷을 띄워도 봉이 보이는 가격 패�
   await expect(page.getByTestId("phone-stock-indicator-btn")).toContainText("4");
 });
 
-test("일봉과 분봉 차트 범례가 동일한 1줄 헤더로 통일되고 시고저종과 량이 항상 보인다", async ({ page, scenario }) => {
+test("일봉과 분봉 차트 범례가 동일한 1줄 헤더로 통일되고 시고저종과 량·대금이 항상 보인다", async ({ page, scenario }) => {
   await page.addInitScript(installChartProbe);
   seedCharts(scenario, [chartWindow("cell-0", { indicators: movingAverages(2) }, "D"), chartWindow("cell-1", { indicators: movingAverages(2) }, "5m")], { rows: [["cell-0", "cell-1"]] });
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -478,8 +478,8 @@ test("일봉과 분봉 차트 범례가 동일한 1줄 헤더로 통일되고 �
     await expect(chartPriceRow(page, n)).toBeVisible();
     const ohlc = current.locator("[data-ohlc]");
     await expect(ohlc).toBeVisible();
-    await expect(ohlc.locator(":scope > span")).toHaveCount(5);
-    await expect(ohlc).toContainText(/시.+고.+저.+종.+량/);
+    await expect(ohlc.locator(":scope > span")).toHaveCount(6);
+    await expect(ohlc).toContainText(/시.+고.+저.+종.+량.+대금/);
     await expect(current.locator('[data-indicator-group="ma:sma"] [data-indicator-group-item="ma5"]')).toBeVisible();
   }
 });

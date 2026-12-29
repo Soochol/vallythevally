@@ -312,7 +312,7 @@ test("Esc로 닫아도 바꾼 값이 남고, 기본값 복원과 구역 수정 �
     style: { colors: ["ind-1"], width: 2 },
   };
 
-  seedChart(scenario, { indicators: [sma200], panels: [] }, makeStepBars(200, 130));
+  seedChart(scenario, { indicators: [sma200], panels: [], showOhlcChange: true }, makeStepBars(200, 130));
   scenario.documents.saveUiState({ ...scenario.documents.uiState(), chartPeriodTemplates: { D: extractPeriodSettings(SAVED_CHART_BASE_SETTINGS) } });
   await openChart(page);
 
