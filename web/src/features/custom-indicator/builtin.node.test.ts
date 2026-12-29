@@ -6,6 +6,7 @@ import initEngine, * as engine from "../../wasm/indicators/indicators.js";
 import initScript, * as script from "../../wasm/script/script.js";
 import { computeAnchoredVwap } from "../../chart/indicators/anchoredVwap";
 import { viCountColumn } from "../../chart/indicators/materialSeries";
+import { scriptArguments } from "../../chart/indicators/wasm";
 import { columnsOf, computeAnchoredVwapForBars } from "../../chart/indicators/replayFuture";
 import { kstDay } from "../../lib/kst";
 import { type IndicatorSpec as AnySpec, KIND_ORDER, KINDS } from "../../chart/indicators/kinds";
@@ -38,7 +39,7 @@ const MATERIAL_VALUES: Readonly<Record<string, number>> = { program_net: 2, prog
 const closeTimes = (factor: number) => Array.from(columns.close, (value) => value * factor);
 const read = (configs: readonly IndicatorConfig[], clickedId?: string) => builtinSource(configs, "D", clickedId);
 
-function scriptLines(source: string, fed: Readonly<Record<string, Float64Array>> = {}, value = new Float64Array(BARS).fill(Number.NaN)) {
+function scriptLines(source: string, fed: Readonly<Record<string, Float64Array>> = {}, value = estimatedTraded()) {
   const analysis = script.analyzeIndicator(source);
   if (!analysis.ok) throw new Error(analysis.diagnostics[0]!.message);
   const { t, open, high, low, close, volume } = columns;
@@ -105,11 +106,59 @@ describe("기본 지표의 코드", () => {
       return i % 3 === 0 ? { t, o, h, l, c, v, a: Math.round(c * v * 1.07) } : { t, o, h, l, c, v };
     });
     const spec: IndicatorSpec = { kind: "tradedValue", maPeriod: 20 };
-    const drawn = engineLines(spec, columnsOf(bars, false).value);
-    const carried = Float64Array.from(bars, (bar) => bar.a ?? Number.NaN);
-    const { lines } = scriptLines(read([config(spec)])!.source, {}, carried);
+    const value = Float64Array.from(columnsOf(bars, false).value);
+    const drawn = engineLines(spec, value);
+    const { lines } = scriptLines(read([config(spec)])!.source, {}, value);
     expect(drawn[0]!.values).toEqual(bars.map((bar) => bar.a ?? ((bar.h + bar.l + bar.c) / 3) * bar.v));
     drawn.forEach((original, index) => expect(differences(original.values, lines[index]!.values)).toEqual([]));
+  });
+
+  const indexBars = (carried: (index: number) => number | undefined = () => undefined) =>
+    Array.from(columns.t, (t, i) => ({ t, o: columns.open[i]!, h: columns.high[i]!, l: columns.low[i]!, c: columns.close[i]!, v: columns.volume[i]!, a: carried(i) }));
+  const blank = (values: ArrayLike<number>) => Array.from(values).every(Number.isNaN);
+
+  it("지수 분봉의 거래대금은 원본 지표처럼 코드에서도 막대와 평균선이 없다", () => {
+    const value = Float64Array.from(columnsOf(indexBars(), true).value);
+    const spec: IndicatorSpec = { kind: "tradedValue", maPeriod: 20 };
+    const drawn = engineLines(spec, value);
+    const { lines } = scriptLines(read([config(spec)])!.source, {}, value);
+    expect(drawn.map((line) => blank(line.values))).toEqual([true, true]);
+    drawn.forEach((original, index) => expect(differences(original.values, lines[index]!.values)).toEqual([]));
+    expect(blank(scriptLines('plot(value, "거래대금")', {}, value).lines[0]!.values)).toBe(true);
+  });
+
+  it("지수의 진행 중인 봉과 확정한 봉도 거래대금을 어림하지 않는다", () => {
+    const nothing = new Float64Array();
+    const run = new script.IndicatorRun('plot(value, "거래대금")', [], nothing, nothing, nothing, nothing, nothing, nothing, nothing, nothing, [], nothing, "1m", [], new Uint32Array(), nothing, new Uint8Array());
+    expect(Array.from(run.preview(60, 2505, 2505, 2505, 2505, 1000, Number.NaN, nothing))).toEqual([Number.NaN]);
+    expect(Array.from(run.pushConfirmed(60, 2505, 2505, 2505, 2505, 1000, Number.NaN, nothing))).toEqual([Number.NaN]);
+    run.free();
+  });
+
+  it("지수 일봉·주봉·월봉의 value는 봉에 실린 거래대금이다", () => {
+    const value = columnsOf(indexBars((i) => 1_000_000 + i), true).value;
+    for (const base of ["D", "W", "M"] as const) {
+      const run = new script.IndicatorRun(...scriptArguments('plot(value, "v")', {}, [], { ...columnsOf(indexBars(), true), value }, {}, base, {}));
+      expect(Array.from(run.line(0))).toEqual(Array.from(value));
+      run.free();
+    }
+  });
+
+  it("tf로 읽는 지수의 봉도 실린 거래대금만 쓴다", () => {
+    const daily = columnsOf(indexBars(), true);
+    const weekly = (a: number | undefined) => columnsOf([{ t: columns.t[0]! - 7 * 86_400, o: 2500, h: 2500, l: 2500, c: 2500, v: 1000, a }], true);
+    const lineOf = (a: number | undefined) => {
+      const run = new script.IndicatorRun(...scriptArguments('plot(tf("1W", value), "v")', {}, [], daily, {}, "D", { "1W": weekly(a) }));
+      const last = run.line(0)[BARS - 1]!;
+      run.free();
+      return last;
+    };
+    expect([lineOf(9_000_000), lineOf(undefined)]).toEqual([9_000_000, Number.NaN]);
+  });
+
+  it("symbol로는 지수를 읽을 수 없다", () => {
+    const analysis = script.analyzeIndicator('plot(symbol("IDX:001", value), "v")');
+    expect(analysis.ok ? "" : analysis.diagnostics[0]!.message).toContain("종목 코드는 숫자와 영문 대문자 6자");
   });
 
   it("처음 모양의 이름은 코드의 선 이름과 같다", () => {

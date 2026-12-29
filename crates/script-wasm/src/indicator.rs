@@ -125,9 +125,8 @@ pub fn judge(source: &str, rule: &str, keys: &[String], values: &[f64]) -> Resul
 pub fn matches(source: &str, rule: &str, keys: &[String], values: &[f64], c: &Columns) -> Result<Vec<bool>, String> {
     let judge = judge(source, rule, keys, values)?.map_err(|e| e.to_string())?;
     let c = c.checked().map_err(|e| e.to_string())?;
-    let value: Vec<f64> = c.traded_values().collect();
     let days: Vec<u32> = c.t.iter().map(|&t| day_number(t)).collect();
-    let columns = exec::Bars::new(c.open, c.high, c.low, c.close, c.volume, &value).and_then(|columns| columns.with_days(&days)).map_err(|e| e.to_string())?;
+    let columns = exec::Bars::new(c.open, c.high, c.low, c.close, c.volume, c.value).and_then(|columns| columns.with_days(&days)).map_err(|e| e.to_string())?;
     Ok(judge.column(columns))
 }
 

@@ -1,6 +1,7 @@
 import type { ChartMaterial } from "../../../chart/indicators/materials";
 import type { FrameColumns } from "../../../chart/indicators/protocol";
 import { isMinutePeriod, MINUTE_PERIOD_MINUTES } from "../../../lib/symbol";
+import { estimatedTradedWon } from "../../../lib/tradedWon";
 
 const COUNT = 230;
 const DAY_SECONDS = 86_400;
@@ -93,6 +94,9 @@ export const EXAMPLE_BARS = makeBars();
 
 export const EXAMPLE_MINUTES = { ...EXAMPLE_BARS, t: EXAMPLE_BARS.t.map((_, i) => FIRST_DAY + i * MINUTE_SECONDS) };
 
+export const estimatedValue = (high: Float64Array, low: Float64Array, close: Float64Array, volume: Float64Array) =>
+  close.map((price, i) => estimatedTradedWon({ high: high[i]!, low: low[i]!, close: price, volume: volume[i]! }));
+
 function gathered({ t, open, high, low, close, volume }: typeof EXAMPLE_BARS, startOf: (time: number) => number): FrameColumns {
   const rows: number[][] = [];
   t.forEach((time, i) => {
@@ -107,7 +111,7 @@ function gathered({ t, open, high, low, close, volume }: typeof EXAMPLE_BARS, st
     }
   });
   const column = (at: number) => Float64Array.from(rows, (row) => row[at]!);
-  return { t: column(0), o: column(1), h: column(2), l: column(3), c: column(4), v: column(5), value: new Float64Array(rows.length).fill(Number.NaN) };
+  return { t: column(0), o: column(1), h: column(2), l: column(3), c: column(4), v: column(5), value: estimatedValue(column(2), column(3), column(4), column(5)) };
 }
 
 export function exampleFrame(code: string): FrameColumns | null {

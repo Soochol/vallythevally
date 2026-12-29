@@ -11,10 +11,10 @@ const T: [f64; 5] = [60.0, 120.0, 180.0, 240.0, 300.0];
 const CLOSE: [f64; 5] = [10.0, 11.0, 12.0, 13.0, 14.0];
 const VOLUME: [f64; 5] = [2.0, 2.0, 3.0, 3.0, 4.0];
 const PROGRAM: [f64; 5] = [f64::NAN, 100.0, -40.0, 60.0, 5.0];
-const NO_VALUE: [f64; 5] = [f64::NAN; 5];
+const TRADED: [f64; 5] = [20.0, 22.0, 36.0, 39.0, 56.0];
 
 fn columns<'a>(len: usize, materials: &'a [(SeriesField, &'a [f64])]) -> Columns<'a> {
-    Columns { t: &T[..len], open: &CLOSE[..len], high: &CLOSE[..len], low: &CLOSE[..len], close: &CLOSE[..len], volume: &VOLUME[..len], value: &NO_VALUE[..len], materials }
+    Columns { t: &T[..len], open: &CLOSE[..len], high: &CLOSE[..len], low: &CLOSE[..len], close: &CLOSE[..len], volume: &VOLUME[..len], value: &TRADED[..len], materials }
 }
 
 fn opened(source: &str, keys: &[String], values: &[f64], columns: &Columns) -> Result<Run, String> {
@@ -37,7 +37,7 @@ fn line(run: &Run, index: usize) -> Vec<Value> {
 }
 
 #[test]
-fn lines_read_the_bars_the_program_flow_and_price_times_volume() {
+fn lines_read_the_bars_the_program_flow_and_the_traded_value() {
     let run = start(&[], &[], 5, &PROGRAM);
     assert_eq!(json!(line(&run, 0)), json!([null, null, 11.0, 12.0, 13.0]));
     assert_eq!(json!(line(&run, 1)), json!([null, null, 60.0, 20.0, 65.0]));
@@ -60,9 +60,9 @@ fn params_are_picked_by_name_or_number_and_held_inside_their_range() {
 #[test]
 fn a_forming_bar_is_answered_without_being_kept_and_a_confirmed_one_is_kept() {
     let mut run = start(&[], &[], 4, &PROGRAM[..4]);
-    let bar = Bar { t: T[4], open: 14.0, high: 14.0, low: 14.0, close: 14.0, volume: 4.0, value: f64::NAN, materials: Materials::default().with(SeriesField::ProgramNet, 5.0) };
-    let forming = run.preview(Bar { close: 20.0, ..bar }).unwrap();
-    assert_eq!(forming, [15.0, 65.0, 64.0, 20.0]);
+    let bar = Bar { t: T[4], open: 14.0, high: 14.0, low: 14.0, close: 14.0, volume: 4.0, value: 56.0, materials: Materials::default().with(SeriesField::ProgramNet, 5.0) };
+    let forming = run.preview(Bar { close: 20.0, value: 80.0, ..bar }).unwrap();
+    assert_eq!(forming, [15.0, 65.0, 80.0, 20.0]);
     assert_eq!(run.line(0).unwrap().len(), 4);
     assert_eq!(run.push_confirmed(bar).unwrap(), [13.0, 65.0, 56.0, 14.0]);
     assert_eq!(line(&run, 0), line(&start(&[], &[], 5, &PROGRAM), 0));
@@ -264,7 +264,7 @@ fn the_analysis_lists_alerts_without_offering_them_as_outputs() {
 #[test]
 fn columns_of_different_lengths_are_refused_before_the_code_is_run() {
     let source = "plot(tf(\"60m\", close), \"a\")";
-    let short = Columns { value: &NO_VALUE[..1], ..columns(2, &[]) };
+    let short = Columns { value: &TRADED[..1], ..columns(2, &[]) };
     let expected = "봉 열 `value`의 길이가 1인데 2여야 합니다.";
     assert_eq!(Run::new(source, &[], &[], &short, ChartBase::Day, Vec::new()).err().unwrap(), expected);
     assert_eq!(Trace::new(source, &[], &[], &short, ChartBase::Day, Vec::new()).err().unwrap(), expected);

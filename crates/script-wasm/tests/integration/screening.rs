@@ -7,11 +7,11 @@ const SOURCE: &str = "n = param(3, 2, 10)\navg = sma(close, n)\nabove = close > 
 const T: [f64; 5] = [0.0, 60.0, 86_400.0, 86_460.0, 86_520.0];
 const CLOSE: [f64; 5] = [10.0, 12.0, 11.0, 15.0, 9.0];
 const VOLUME: [f64; 5] = [2.0, 3.0, 4.0, 5.0, 6.0];
-const NO_VALUE: [f64; 5] = [f64::NAN; 5];
+const TRADED: [f64; 5] = [20.0, 36.0, 44.0, 75.0, 54.0];
 
 fn held(rule: Value, keys: &[&str], values: &[f64]) -> Result<Vec<bool>, String> {
     let keys: Vec<String> = keys.iter().map(ToString::to_string).collect();
-    let columns = Columns { t: &T, open: &CLOSE, high: &CLOSE, low: &CLOSE, close: &CLOSE, volume: &VOLUME, value: &NO_VALUE, materials: &[] };
+    let columns = Columns { t: &T, open: &CLOSE, high: &CLOSE, low: &CLOSE, close: &CLOSE, volume: &VOLUME, value: &TRADED, materials: &[] };
     matches(SOURCE, &rule.to_string(), &keys, values, &columns)
 }
 
