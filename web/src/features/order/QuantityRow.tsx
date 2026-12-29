@@ -5,9 +5,12 @@ import { FUNDING_LABEL } from "../../orders/order/funds";
 import { AFTER_HOURS_CLOSE_ENTRY, type CheckPricedOrder, NO_BUYABLE_QUANTITY_TEXT, type OrderBlock } from "./orderCheck";
 import { type BuyingPower, buyQuantityForRatio, buyRatioLabel, type BuyRatioPercent, quantityForAmount, quantityForRatio, RATIO_PRESETS, resolveQuantityDisplay } from "./orderRules";
 import { AMOUNT_UNIT_WON, PRESET_MODES, type PresetMode } from "../../layout/windows/orderSettings";
+import { NO_FIT_STEPS, useRowFit } from "../ui/useRowFit";
 import { Segmented, type SegmentedOption } from "../ui/Segmented";
 
 const EMPTY_HOVER_PRICE = createValueStore<number | null>(null);
+
+const FIT_STEPS = ["gap", "field", "unit", "tight", "scroll"] as const;
 
 const NO_REFERENCE_PRICE_TEXT = "현재가를 아직 받지 못했습니다";
 const NO_BUYING_POWER_TEXT = "주문가능 금액을 받지 못했습니다";
@@ -138,6 +141,8 @@ function buildSellRatioButtons(sellableRemaining: number | null, hasHolding: boo
 }
 
 export const QuantityRow = memo(function QuantityRow({ input, mode, buyRatio, amountPresets, amountPick, referencePrice, closeBasis = null, hoveredPrice, buying, checkPriced, sellableRemaining, hasHolding, onMode, onInput, onBuyRatio, onAmountPick, trailing }: Props) {
+  const row = useRef<HTMLDivElement>(null);
+  useRowFit(row, trailing === undefined ? NO_FIT_STEPS : FIT_STEPS);
   const field = useRef<HTMLInputElement>(null);
   const digitsBeforeCaret = useRef<number | null>(null);
   const [pickedSell, setPickedSell] = useState<{ readonly key: string; readonly value: string } | null>(null);
@@ -227,7 +232,7 @@ export const QuantityRow = memo(function QuantityRow({ input, mode, buyRatio, am
     : undefined;
   const currentModeLabel = PRESET_MODES.find((option) => option.value === mode)!.label;
   return (
-    <div className="od-qty" data-testid="order-quantity-row" data-preset-mode={mode}>
+    <div ref={row} className="od-qty" data-testid="order-quantity-row" data-preset-mode={mode}>
       <span className="od-qty-field">
         <input
           ref={field}

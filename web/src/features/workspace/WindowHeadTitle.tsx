@@ -3,7 +3,7 @@ import type { WindowState } from "../../stores/layout";
 import { useSymbolInfo } from "../../api/queries";
 import { InlineSymbolInput } from "../market-window/InlineSymbolInput";
 import { useLinkedSymbol } from "../market-window/MarketWindowGate";
-import { SymbolTags } from "../market-window/SymbolTags";
+import { SymbolTags, symbolTagsText } from "../market-window/SymbolTags";
 import { WindowHeadSlotHost } from "./windowHeadSlot";
 
 const SYMBOL_KIND_LABEL: Partial<Record<WindowKind, string>> = {
@@ -25,11 +25,12 @@ export const BODY_TITLED: ReadonlySet<WindowKind> = new Set<WindowKind>(["chart"
 function SymbolTitle({ window, label }: { readonly window: WindowState; readonly label: string | null }) {
   const code = useLinkedSymbol(window.id);
   const info = useSymbolInfo(code).data;
+  const tagged = TAGGED.has(window.kind) ? info ?? null : null;
   return (
     <>
-      <InlineSymbolInput windowId={window.id} code={code} name={info?.name ?? null} placeholder="종목 미선택" className="window-symbol" testId="window-head-symbol" />
+      <InlineSymbolInput windowId={window.id} code={code} name={info?.name ?? null} hint={tagged === null ? undefined : symbolTagsText(tagged)} placeholder="종목 미선택" className="window-symbol" testId="window-head-symbol" />
+      {tagged !== null && <span className="window-symbol-tags"><SymbolTags symbol={tagged} testIdPrefix="window-head-symbol" /></span>}
       {label !== null && <span className="window-kind">{label}</span>}
-      {TAGGED.has(window.kind) && <span className="window-symbol-tags"><SymbolTags marginRate={info?.marginRate} nxtTraded={info?.nxtEnabled === true} testIdPrefix="window-head-symbol" /></span>}
     </>
   );
 }

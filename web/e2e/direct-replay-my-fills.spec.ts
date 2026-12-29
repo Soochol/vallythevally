@@ -137,7 +137,7 @@ test("호가 복기의 평단가 점은 그 시각의 평단가 줄에 찍히고
   await pointMinute(page, 9, 0);
   await expect(order.getByTestId("summary-then-badge")).toHaveText("당시");
   await expect(order.getByTestId("ladder-mark")).toHaveCount(0);
-  await expect(order.getByTestId("summary-quantity").locator("b")).toHaveText("-");
+  await expect(order.getByTestId("summary-none")).toHaveText("보유 없음");
 
   await pointMinute(page, 9, 1);
   await expect.poll(() => markRowsOf(order)).toEqual([{ price: "190000", title: "당시 평단가" }]);
@@ -150,7 +150,7 @@ test("호가 복기의 평단가 점은 그 시각의 평단가 줄에 찍히고
   await expectThen(order, 6, 190_100);
   await pointMinute(page, 9, 6);
   await expect(order.getByTestId("ladder-mark")).toHaveCount(0);
-  await expect(order.getByTestId("summary-quantity").locator("b")).toHaveText("-");
+  await expect(order.getByTestId("summary-none")).toHaveText("보유 없음");
   await expect(order.getByTestId("summary-then-badge")).toHaveText("당시");
   await expect(order.getByTestId("summary-then-fills-buy")).toHaveText("매수 10주 · 3건");
   await expect(order.getByTestId("summary-then-fills-sell")).toHaveText("매도 10주 · 2건");

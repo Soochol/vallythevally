@@ -4,7 +4,7 @@ import { LADDER_ROW_HEIGHT_BY_DENSITY, parseSavedDensity, type Density } from ".
 
 export { LADDER_ROW_HEIGHT_BY_DENSITY };
 
-export const AMOUNT_PRESET_COUNT = 4;
+export const AMOUNT_PRESET_COUNT = 3;
 export const MAX_PRESET_AMOUNT_MAN = 999_999;
 export const AMOUNT_UNIT_WON = 10_000;
 export const ORDER_ROUTES = [{ value: "combined", label: "SOR" }, { value: "krx", label: "KRX" }, { value: "nxt", label: "NXT" }] as const;
@@ -48,9 +48,14 @@ export interface OrderSettings {
   readonly account: string | null;
 }
 
-export const DEFAULT_ORDER_SETTINGS: OrderSettings = { version: ORDER_SETTINGS_VERSION, amountPresets: [100, 500, 1_000, 5_000], presetMode: "amount", ladderDensity: "auto", averageDot: true, divider: true, rate: true, skipSpreadGap: false, maskAccount: true, keepLastEntry: true, sound: true, confirmOrders: false, venue: "combined", account: null };
+export const DEFAULT_ORDER_SETTINGS: OrderSettings = { version: ORDER_SETTINGS_VERSION, amountPresets: [100, 500, 1_000], presetMode: "amount", ladderDensity: "auto", averageDot: true, divider: true, rate: true, skipSpreadGap: false, maskAccount: true, keepLastEntry: true, sound: true, confirmOrders: false, venue: "combined", account: null };
 
 const isPreset = (x: unknown): x is number => typeof x === "number" && Number.isInteger(x) && x > 0 && x <= MAX_PRESET_AMOUNT_MAN;
+
+function parseAmountPresets(raw: unknown): readonly number[] {
+  const kept = Array.isArray(raw) ? raw.slice(0, AMOUNT_PRESET_COUNT) : [];
+  return kept.length === AMOUNT_PRESET_COUNT && kept.every(isPreset) ? kept : DEFAULT_ORDER_SETTINGS.amountPresets;
+}
 
 export function parseOrderSettings(raw: unknown): OrderSettings {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return DEFAULT_ORDER_SETTINGS;
@@ -58,7 +63,7 @@ export function parseOrderSettings(raw: unknown): OrderSettings {
   const flag = (value: unknown, fallback: boolean) => (typeof value === "boolean" ? value : fallback);
   return {
     version: ORDER_SETTINGS_VERSION,
-    amountPresets: Array.isArray(amountPresets) && amountPresets.length === AMOUNT_PRESET_COUNT && amountPresets.every(isPreset) ? amountPresets : DEFAULT_ORDER_SETTINGS.amountPresets,
+    amountPresets: parseAmountPresets(amountPresets),
     presetMode: isPresetMode(presetMode) ? presetMode : DEFAULT_ORDER_SETTINGS.presetMode,
     ladderDensity: parseLadderSpacing(ladderDensity, version),
     averageDot: flag(averageDot, DEFAULT_ORDER_SETTINGS.averageDot),

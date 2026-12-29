@@ -86,11 +86,11 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
       {titledByHead ? (
         <WindowHeadOr windowId={id} slot="inline">{settingsPopover}</WindowHeadOr>
       ) : collapsed ? (
-        <SymbolHead windowId={id} code={code} name={market.symbolInfo?.name ?? null} lastPrice={null} previousClose={null} nxtTraded={market.symbolInfo?.nxtEnabled === true} marginRate={market.symbolInfo?.marginRate} mock={false} withPrice={false} testIdPrefix="market-symbol" trailing={settingsPopover} />
+        <SymbolHead windowId={id} code={code} name={market.symbolInfo?.name ?? null} lastPrice={null} previousClose={null} tagged={market.symbolInfo ?? null} mock={false} withPrice={false} testIdPrefix="market-symbol" trailing={settingsPopover} />
       ) : replay.kind === "live" ? (
         <MarketHead windowId={id} code={code} venue={market.venue} lastPrice={feed.lastPrice} priceWithheld={market.pricesWithheld} previousClose={feed.previousClose} badges trailing={settingsPopover} />
       ) : (
-        <SymbolHead windowId={id} code={code} name={market.symbolInfo?.name ?? null} lastPrice={market.headPrice} previousClose={market.headPreviousClose} nxtTraded={market.symbolInfo?.nxtEnabled === true} marginRate={market.symbolInfo?.marginRate} mock={false} testIdPrefix="market-symbol" trailing={settingsPopover} />
+        <SymbolHead windowId={id} code={code} name={market.symbolInfo?.name ?? null} lastPrice={market.headPrice} previousClose={market.headPreviousClose} tagged={market.symbolInfo ?? null} mock={false} testIdPrefix="market-symbol" trailing={settingsPopover} />
       )}
       {replay.kind === "live" && <RelayLimitNotice code={code} />}
       {view !== null && (expectedBarActive ? (

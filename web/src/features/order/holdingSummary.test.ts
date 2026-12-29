@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Quote } from "../../api/generated/Quote";
 import type { TradingHolding } from "../../api/generated/TradingHolding";
-import { atLivePrice, atWatchQuote, averageRowPrice, costTitle, etfOrEtnAfterHoursText, formatFillTime, holdingOf, isEtfOrEtnAfterHours, liveWatchQuote, profitDisplay, profitText, sellableFill, sellOrderQuantity, sellQuantityAtPrice, shortBuyableText, toggledUnit } from "./holdingSummary";
+import { atLivePrice, atWatchQuote, averageRowPrice, costTitle, etfOrEtnAfterHoursText, formatFillTime, holdingOf, isEtfOrEtnAfterHours, liveWatchQuote, profitDisplay, profitText, sellableFill, sellOrderQuantity, sellQuantityAtPrice, shortBuyableText, shortProfitText, toggledUnit } from "./holdingSummary";
 import { sellableQuantity } from "./orderCheck";
 import { groupOpenOrders, groupWithPending } from "./orderRules";
 import type { PendingWrite } from "./pendingWrites";
@@ -12,17 +12,27 @@ describe("좁은 창의 주문 가능 금액", () => {
   it.each([
     [0, "0원"],
     [9_999, "9,999원"],
-    [8_596_000, "859만원"],
-    [99_999_999, "9,999만원"],
-    [123_999_999, "1.23억원"],
-    [500_000_000, "5억원"],
-    [123_450_000_000, "1,234.5억원"],
+    [8_596_000, "859만"],
+    [99_999_999, "9,999만"],
+    [123_999_999, "1.23억"],
+    [500_000_000, "5억"],
+    [123_450_000_000, "1,234.5억"],
   ])("%d원은 올림 없이 %s으로 줄인다", (won, text) => {
     expect(shortBuyableText(won)).toBe(text);
   });
 });
 
 describe("평가손익", () => {
+  it.each([
+    [0, "0원"],
+    [9_999, "+9,999원"],
+    [97_800, "+9.7만"],
+    [-1_234_567, "−123.4만"],
+    [250_000_000, "+2.5억"],
+  ])("좁은 창에서 %d원은 올림 없이 %s으로 줄인다", (won, text) => {
+    expect(shortProfitText(won)).toBe(text);
+  });
+
   it("원과 % 사이를 전환한다", () => {
     expect(profitText(HOLDING, "won")).toBe("−6,000원");
     expect(profitText(HOLDING, "percent")).toBe("−0.71%");

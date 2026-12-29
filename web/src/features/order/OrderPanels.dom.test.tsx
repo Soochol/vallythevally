@@ -145,7 +145,7 @@ test("미체결 패널 취소, 계좌번호 가리기 토글·실패 타이틀, 
     fireEvent.click(buyQty);
     expect((screen.getByRole("textbox", { name: "수량" }) as HTMLInputElement).value).toBe("70");
   });
-  expect(buyQty.textContent).toBe("수량120주");
+  expect(buyQty.textContent).toBe("120주");
 
   fireEvent.click(screen.getByTestId("account-tab-open"));
   const openRow = await screen.findByTestId("account-open-order");
@@ -450,7 +450,7 @@ test("호가주문 머리는 두 줄이고 설정 단추는 제목줄 tools 슬�
   );
 
   await screen.findByTestId("price-ladder");
-  await waitFor(() => expect(screen.getByTestId("summary-quantity").textContent).toBe("수량100주"));
+  await waitFor(() => expect(screen.getByTestId("summary-quantity").textContent).toBe("100주"));
 
   const toolsSlot = container.querySelector<HTMLElement>('[data-head-slot="tools"]')!;
   const account = screen.getByTestId("order-account");
@@ -462,17 +462,17 @@ test("호가주문 머리는 두 줄이고 설정 단추는 제목줄 tools 슬�
   expect(settingsBtn.getAttribute("title")).toBe("호가주문 설정 · 주문 경로 SOR");
   expect(settingsBtn.hasAttribute("data-warn")).toBe(false);
 
-  const accountBar = container.querySelector<HTMLElement>(".od-account-bar")!;
-  const trailing = accountBar.querySelector<HTMLElement>(".win-toolbar-trailing")!;
-  expect(trailing.firstElementChild).toBe(screen.getByTestId("summary-buyable"));
-  expect(trailing.lastElementChild).toBe(screen.getByTestId("account-label"));
-
   const summary = screen.getByTestId("order-summary");
+  const money = summary.lastElementChild!;
+  expect(money.firstElementChild).toBe(screen.getByTestId("summary-buyable"));
+  expect(money.lastElementChild).toBe(screen.getByTestId("account-label"));
+
+  const quantityRow = screen.getByTestId("order-quantity-row");
   expect(container.querySelector(".od-tabs-row")).toBeNull();
   for (const kind of ["open", "holdings", "fills"] as const) {
-    expect(summary.contains(screen.getByTestId(`account-tab-${kind}`))).toBe(true);
+    expect(quantityRow.contains(screen.getByTestId(`account-tab-${kind}`))).toBe(true);
   }
-  expect(within(screen.getByTestId("summary-quantity")).getByText("수량")).toBeTruthy();
+  expect(["summary-quantity", "summary-average", "summary-profit"].map((id) => screen.getByTestId(id).title)).toEqual(["보유수량", "평균단가", "평가손익"]);
   expect(within(screen.getByTestId("account-tab-holdings")).getByText("보유")).toBeTruthy();
   expect(screen.queryByTestId("order-summary-toggle")).toBeNull();
 

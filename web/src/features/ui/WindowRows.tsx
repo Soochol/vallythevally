@@ -20,6 +20,7 @@ export function WindowToolbar({ trailing, buttons = false, className = "", child
 
 interface WindowSummaryProps extends HTMLAttributes<HTMLDivElement> {
   buttons?: boolean;
+  ref?: Ref<HTMLDivElement>;
 }
 
 export function WindowSummary({ buttons = false, className = "", ...rest }: WindowSummaryProps) {

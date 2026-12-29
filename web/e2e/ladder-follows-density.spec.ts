@@ -113,7 +113,7 @@ test("판 번호 없이 저장된 옛 처음 값 보통은 한 번 목록 밀도
   tradingApi(scenario);
   scenario.documents.saveUiState({
     ...scenario.documents.uiState(),
-    orderSettings: { amountPresets: [100, 500, 1_000, 5_000], ladderDensity: "normal", rate: true },
+    orderSettings: { amountPresets: [100, 500, 1_000], ladderDensity: "normal", rate: true },
   });
   await openOrderWindow(page, scenario);
 

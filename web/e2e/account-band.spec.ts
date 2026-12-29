@@ -53,7 +53,8 @@ async function openBand(page: Page, scenario: Scenario, width: number, { others 
 const HEAD = '[data-window-header="order"]';
 const HEAD_PX = 40;
 const SUMMARY_PX = 24;
-const ROWS = [HEAD, '[data-testid="order-summary"]'] as const;
+const QUANTITY_PX = 36;
+const ROWS = [HEAD, '[data-testid="order-summary"]', '[data-testid="order-quantity-row"]'] as const;
 
 async function crowdedIn(page: Page, selector: string): Promise<string[]> {
   return page.locator(selector).evaluate((row) => {
@@ -83,9 +84,9 @@ async function crowdedIn(page: Page, selector: string): Promise<string[]> {
   });
 }
 
-async function expectTwoRows(page: Page): Promise<void> {
+async function expectThreeRows(page: Page): Promise<void> {
   await expect(page.locator(".od-tabs-row")).toHaveCount(0);
-  const heights = [HEAD_PX, SUMMARY_PX];
+  const heights = [HEAD_PX, SUMMARY_PX, QUANTITY_PX];
   let bottom = -Infinity;
   for (const [index, selector] of ROWS.entries()) {
     const box = await boxOf(page.locator(selector));
@@ -94,24 +95,29 @@ async function expectTwoRows(page: Page): Promise<void> {
     bottom = box.y + box.height;
     expect(await crowdedIn(page, selector), selector).toEqual([]);
   }
-  const symbol = await boxOf(headSymbol(page, "order"));
-  const account = await boxOf(label(page));
-  expect(Math.abs(centerY(symbol) - centerY(account))).toBeLessThan(4);
+  const summary = await boxOf(page.getByTestId("order-summary"));
+  const quantity = await boxOf(page.getByTestId("order-quantity-row"));
+  expect(Math.abs(centerY(summary) - centerY(await boxOf(label(page))))).toBeLessThan(4);
+  expect(Math.abs(centerY(quantity) - centerY(await boxOf(tab(page, "open"))))).toBeLessThan(4);
+  for (const row of [page.getByTestId("order-summary"), page.getByTestId("order-quantity-row")]) expect(await row.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
+  await expect(page.getByTestId("window-head-symbol-nxt")).toBeVisible();
+  await expect(page.getByTestId("window-head-symbol-margin")).toBeVisible();
+  await expect(page.getByTestId("order-quantity-row").getByRole("group", { name: "금액 프리셋" }).getByRole("button")).toHaveCount(3);
 }
 
-test("480px 창은 머리에 종목명·계좌를 보이고 현금 이름표는 숨기며, 아래 줄에 평단·미체결·보유·체결을 모두 보인다", async ({ page, scenario }) => {
+test("480px 창은 머리에 종목명과 뱃지, 둘째 줄에 평단과 계좌, 셋째 줄에 미·보·체를 보이고 현금 이름표는 숨긴다", async ({ page, scenario }) => {
   await openBand(page, scenario, 480);
   await expect(headSymbol(page, "order")).toHaveText("삼성전자");
   await expect(page.getByTestId("order-funding")).toBeHidden();
   await expect(page.getByTestId("summary-average")).toBeVisible();
-  await shows(tab(page, "open"), "미체결 0");
-  await shows(tab(page, "holdings"), "보유 2");
-  await shows(tab(page, "fills"), "체결 0");
+  await shows(tab(page, "open"), "미 0");
+  await shows(tab(page, "holdings"), "보 2");
+  await shows(tab(page, "fills"), "체 0");
   await expect(tab(page, "holdings")).toHaveAccessibleName("보유종목 2");
-  await expectTwoRows(page);
+  await expectThreeRows(page);
 });
 
-test("400px 창은 탭 이름을 줄이고 신용 이름표·평단·계좌를 보인다", async ({ page, scenario }) => {
+test("400px 창은 신용 이름표·평단·계좌를 보인다", async ({ page, scenario }) => {
   await openBand(page, scenario, 400, { others: true, longAlias: true, credit: true });
   await shows(tab(page, "open"), "미 0");
   await shows(tab(page, "holdings"), "보 2");
@@ -120,13 +126,13 @@ test("400px 창은 탭 이름을 줄이고 신용 이름표·평단·계좌를 �
   await expect(page.getByTestId("summary-average")).toBeVisible();
   const amount = page.getByTestId("summary-buyable").locator("b");
   expect(await amount.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
-  await expectTwoRows(page);
+  await expectThreeRows(page);
   expect((await boxOf(label(page))).width).toBeGreaterThan(40);
 });
 
-test("320px 창은 평단을 빼고 계좌를 말줄임하며 핵심 값을 유지한다", async ({ page, scenario }) => {
+test("320px 창은 계좌를 끝자리로 줄이고 평단까지 핵심 값을 유지한다", async ({ page, scenario }) => {
   await openBand(page, scenario, 320, { others: true, longAlias: true, credit: true });
-  await expect(page.getByTestId("summary-average")).toBeHidden();
+  await expect(page.getByTestId("summary-average")).toBeVisible();
   await expect(headSymbol(page, "order")).toHaveText("삼성전자");
   await expect(page.getByTestId("summary-quantity")).toBeVisible();
   await expect(page.getByTestId("summary-profit")).toBeVisible();
@@ -134,22 +140,19 @@ test("320px 창은 평단을 빼고 계좌를 말줄임하며 핵심 값을 유�
   await shows(tab(page, "open"), "미 0");
   await shows(tab(page, "holdings"), "보 2");
   await shows(tab(page, "fills"), "체 0");
-  await expectTwoRows(page);
-  const ellipsis = await label(page).locator(".od-account-text").evaluate((element) => ({ overflow: element.scrollWidth > element.clientWidth, textOverflow: getComputedStyle(element).textOverflow }));
-  expect(ellipsis).toEqual({ overflow: true, textOverflow: "ellipsis" });
+  await expectThreeRows(page);
+  expect(await label(page).locator(".od-account-text").evaluate((element) => getComputedStyle(element, "::before").content)).toBe('"••01"');
 });
 
-test("최소 폭 280px에서는 단추가 미·보·체로 줄고 두 줄이 겹치거나 잘리지 않는다", async ({ page, scenario }) => {
+test("최소 폭 280px에서는 평단까지 보이고 세 줄이 겹치거나 잘리지 않는다", async ({ page, scenario }) => {
   await openBand(page, scenario, 280, { credit: true, rateOff: true });
   await shows(tab(page, "open"), "미 0");
   await shows(tab(page, "holdings"), "보 2");
   await shows(tab(page, "fills"), "체 0");
   await expect(tab(page, "holdings")).toHaveAccessibleName("보유종목 2");
   await expect(headSymbol(page, "order")).toBeVisible();
-  await expect(page.getByTestId("summary-quantity")).toBeVisible();
-  await expect(page.getByTestId("summary-profit")).toBeVisible();
-  await expect(page.getByTestId("summary-buyable")).toBeVisible();
-  await expectTwoRows(page);
+  for (const id of ["summary-quantity", "summary-average", "summary-profit", "summary-buyable"]) await expect(page.getByTestId(id)).toBeVisible();
+  await expectThreeRows(page);
   expect(await label(page).evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
 });
 
@@ -196,3 +199,25 @@ for (const width of [480, 400, 280]) {
     expect(gaps[2]).toBeCloseTo(gaps[0]!, 0);
   });
 }
+
+test("창 머리에 포인터를 올려 단추가 나와도 280px 창에서 금액과 계좌를 누를 수 있다", async ({ page, scenario }) => {
+  await openBand(page, scenario, 280, { others: true });
+  await page.locator(HEAD).hover();
+  await page.getByTestId("summary-buyable").click();
+  await expect(page.getByTestId("funds-panel")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.locator(HEAD).hover();
+  await label(page).click();
+  await expect(page.getByTestId("account-menu")).toBeVisible();
+});
+
+test("종목명과 보유 숫자에 포인터를 올리면 뜻이 툴팁으로 뜬다", async ({ page, scenario }) => {
+  await openBand(page, scenario, 440);
+  const tip = page.getByRole("tooltip");
+  await headSymbol(page, "order").hover();
+  await expect(tip).toHaveText(/NXT 지원\s*증거금률 20%/);
+  for (const [id, name] of [["summary-quantity", "보유수량"], ["summary-average", "평균단가"], ["summary-profit", "평가손익"]] as const) {
+    await page.getByTestId(id).hover();
+    await expect(tip).toHaveText(name);
+  }
+});

@@ -101,12 +101,12 @@ test("가리기를 끄면 계좌 줄이 키움 계좌번호를 증권사 이름 
   await expect(page.getByTestId("account-label")).toHaveText("5000-0001");
 });
 
-test("보유가 없는 종목의 매입수량 칸에는 툴팁이 없다", async ({ page, scenario }) => {
+test("보유가 없는 종목은 숫자 대신 보유 없음을 보인다", async ({ page, scenario }) => {
   ordersOn(scenario);
   tradingApi(scenario).holdings = [];
   await openOrderWindow(page, scenario);
-  await expect(page.getByTestId("summary-quantity")).toContainText("-");
-  await expect(page.getByTestId("summary-quantity")).not.toHaveAttribute("title", /.+/);
+  await expect(page.getByTestId("summary-none")).toHaveText("보유 없음");
+  await expect(page.getByTestId("summary-quantity")).toHaveCount(0);
 });
 
 const scrollLadder = (page: Page, top: number | "end") => page.getByTestId("order-ladder").evaluate((element, target) => { element.scrollTop = target === "end" ? element.scrollHeight : target; }, top);
@@ -154,7 +154,7 @@ test("설정 ⚙의 값이 창 설정으로 저장되고 새로고침해도 유�
   ordersOn(scenario);
   tradingApi(scenario).holdings = [HOLDING];
   await openOrderWindow(page, scenario);
-  await expect(page.getByRole("group", { name: "금액 프리셋" }).getByRole("button")).toHaveText(["100만", "500만", "1,000만", "5,000만"]);
+  await expect(page.getByRole("group", { name: "금액 프리셋" }).getByRole("button")).toHaveText(["100만", "500만", "1,000만"]);
   await expect(page.getByTestId("order-ladder")).toHaveAttribute("data-divider", "");
   await expect(page.getByTestId("ladder-mark")).toHaveCount(1);
   await page.getByTestId("order-settings-button").click();
@@ -166,7 +166,7 @@ test("설정 ⚙의 값이 창 설정으로 저장되고 새로고침해도 유�
   await expect(page.getByRole("group", { name: "금액 프리셋" }).getByRole("button").nth(1)).toHaveText("750만");
   await expect(page.getByTestId("order-ladder")).not.toHaveAttribute("data-divider", "");
   await expect(page.getByTestId("ladder-mark")).toHaveCount(0);
-  await pollSaved(() => publicSettings(scenario)?.orderSettings).toMatchObject({ amountPresets: [100, 750, 1000, 5000], averageDot: false, divider: false, rate: true, maskAccount: true });
+  await pollSaved(() => publicSettings(scenario)?.orderSettings).toMatchObject({ amountPresets: [100, 750, 1000], averageDot: false, divider: false, rate: true, maskAccount: true });
 
   await page.reload();
   await orderConnected(page);
@@ -630,7 +630,7 @@ test("호가주문 창은 호가 간격별 20행 최소 높이와 최소 폭 280
         }),
       };
     });
-    expect(presetFit, label).toEqual({ noHorizontalOverflow: true, count: 4, inside: true });
+    expect(presetFit, label).toEqual({ noHorizontalOverflow: true, count: 3, inside: true });
   };
 
   await assertCompactLayout("ultra 280px rate on");
@@ -881,7 +881,7 @@ test("주문 입력은 한 줄로 사다리 위에, 총잔량 띠와 그 위 접
   const ladderTop = await topOf(ladder);
   const ladderBottom = ladderTop + (await ladder.boundingBox())!.height;
   const inputLine = [page.getByRole("textbox", { name: "수량" }), ...(await page.getByRole("group", { name: "금액 프리셋" }).getByRole("button").all())];
-  expect(inputLine).toHaveLength(5);
+  expect(inputLine).toHaveLength(4);
   const topsInLine = await Promise.all(inputLine.map(topOf));
   expect(new Set(topsInLine.map(Math.round)).size).toBe(1);
   expect(Math.round(await topOf(page.getByTestId("order-settings-button")))).toBeLessThan(Math.round(topsInLine[0]!));
@@ -898,18 +898,18 @@ test("주문 입력은 한 줄로 사다리 위에, 총잔량 띠와 그 위 접
   await expect(page.getByTestId("order-quote")).toHaveCount(0);
 });
 
-test("기본 프리셋은 같은 줄에 100만·500만·1000만·5000만이다", async ({ page, scenario }) => {
+test("기본 프리셋은 같은 줄에 100만·500만·1000만이다", async ({ page, scenario }) => {
   ordersOn(scenario);
   tradingApi(scenario);
   await openOrderWindow(page, scenario);
   await win(page).evaluate((element) => { element.style.width = "421px"; });
   const presets = page.getByRole("group", { name: "금액 프리셋" }).getByRole("button");
-  await expect(presets).toHaveText(["100만", "500만", "1,000만", "5,000만"]);
+  await expect(presets).toHaveText(["100만", "500만", "1,000만"]);
   const input = Math.round(await topOf(page.getByRole("textbox", { name: "수량" })));
-  expect((await tops(presets)).map(Math.round)).toEqual([input, input, input, input]);
+  expect((await tops(presets)).map(Math.round)).toEqual([input, input, input]);
 });
 
-test("금액 프리셋 4개는 글자 폭만큼 놓이고 더 긴 값도 잘리지 않는다", async ({ page, scenario }) => {
+test("금액 프리셋 3개는 글자 폭만큼 놓이고 더 긴 값도 잘리지 않는다", async ({ page, scenario }) => {
   ordersOn(scenario);
   tradingApi(scenario);
   await openOrderWindow(page, scenario);
@@ -924,12 +924,12 @@ test("금액 프리셋 4개는 글자 폭만큼 놓이고 더 긴 값도 잘리�
     expect(item.cut).toBe(false);
   }
   await openSettings(page);
-  await page.getByRole("textbox", { name: "금액 프리셋 4" }).fill("99999");
+  await page.getByRole("textbox", { name: "금액 프리셋 3" }).fill("99999");
   await page.keyboard.press("Escape");
   await expect(presets.last()).toHaveText("99,999만");
   const widened = await sizes();
-  expect(widened[3]!.width).toBeGreaterThan(widened[0]!.width);
-  expect(widened[3]!.cut).toBe(false);
+  expect(widened[2]!.width).toBeGreaterThan(widened[0]!.width);
+  expect(widened[2]!.cut).toBe(false);
 });
 
 const quantityField = (page: Page) => page.getByRole("textbox", { name: "수량" });
@@ -952,7 +952,7 @@ test("수량 칸 가운데에 숫자 아닌 글자를 쳐도 커서가 제자리
   await expect(field).toHaveValue("14");
   expect(await field.evaluate((element: HTMLInputElement) => element.selectionStart)).toBe(1);
   await amountPresetButtons(page).last().click();
-  await expect(field).toHaveValue("50000");
+  await expect(field).toHaveValue("10000");
   expect(await field.evaluate((element: HTMLInputElement) => element.scrollWidth <= element.clientWidth)).toBe(true);
 });
 
@@ -1577,7 +1577,7 @@ test("수량 줄에 수량·유지 라벨과 수량 방식 선택이 없고 마�
   const presetsAt = order.indexOf("금액 프리셋 1");
   expect(presetsAt).toBeGreaterThanOrEqual(0);
   expect(presetsAt).toBeLessThan(keepAt);
-  expect(order.slice(presetsAt, presetsAt + 4)).toEqual(["금액 프리셋 1", "금액 프리셋 2", "금액 프리셋 3", "금액 프리셋 4"]);
+  expect(order.slice(presetsAt, presetsAt + 3)).toEqual(["금액 프리셋 1", "금액 프리셋 2", "금액 프리셋 3"]);
   await keep.uncheck();
   await pollSaved(() => publicSettings(scenario)?.orderSettings).toMatchObject({ keepLastEntry: false });
 });
@@ -1715,11 +1715,11 @@ test("보내는 중 매도도 뺀다", async ({ page, scenario }) => {
   await cellAt(page, "sell", 70_900).dblclick();
   await held.received;
   await expectHeldFill(page, "60");
-  await expect(page.getByTestId("summary-quantity")).toHaveText("수량120주");
+  await expect(page.getByTestId("summary-quantity")).toHaveText("120주");
   held.reply({ body: commandOf("sell", { price: 70_900, quantity: 10 }) });
 });
 
-test("모두 매도 주문 중이면 보유 칸과 매도 비율 단추가 꺼지고 비활성 보유 칸 호버 시 매입금액 풍선 도움말이 뜬다", async ({ page, scenario }) => {
+test("모두 매도 주문 중이면 보유 칸과 매도 비율 단추가 꺼지고 비활성 보유 칸에도 보유수량 툴팁이 뜬다", async ({ page, scenario }) => {
   ordersOn(scenario);
   const api = tradingApi(scenario, [openOrder("0000001", "sell", 70_800, 120)]);
   api.holdings = [SELL_HOLDING];
@@ -1727,11 +1727,11 @@ test("모두 매도 주문 중이면 보유 칸과 매도 비율 단추가 꺼�
   const qty = page.getByTestId("summary-quantity");
   const tooltip = page.getByRole("tooltip");
   await expect(qty).toBeDisabled();
-  await expect(qty).toHaveAttribute("title", "8,404,800원");
+  await expect(qty).toHaveAttribute("title", "보유수량");
 
   await qty.hover();
   await expect(tooltip).toBeVisible();
-  await expect(tooltip).toHaveText("8,404,800원");
+  await expect(tooltip).toHaveText("보유수량");
 
   await page.mouse.move(4, 4);
   await expect(tooltip).toHaveCount(0);
@@ -2113,7 +2113,7 @@ test("440px 호가주문 창 보유종목 팝오버는 44px 4열로 매입·평�
   await expect(hynixRow.getByTestId("holding-purchase")).toHaveText("1,800,000");
 });
 
-test("보유 요약 수량 칸 호버 시 매입금액만 풍선 도움말로 뜨고 벗어나거나 누르면 사라지며 창 머리 단추는 이름을 띄운다", async ({ page, scenario }) => {
+test("보유 요약 수량 칸에 올리면 보유수량 툴팁이 뜨고 벗어나거나 누르면 사라지며 창 머리 단추는 이름을 띄운다", async ({ page, scenario }) => {
   ordersOn(scenario);
   tradingApi(scenario).holdings = [HOLDING];
   await openOrderWindow(page, scenario);
@@ -2123,7 +2123,7 @@ test("보유 요약 수량 칸 호버 시 매입금액만 풍선 도움말로 �
 
   await qty.hover();
   await expect(tooltip).toBeVisible();
-  await expect(tooltip).toHaveText("8,404,800원");
+  await expect(tooltip).toHaveText("보유수량");
 
   await page.mouse.move(4, 4);
   await expect(tooltip).toHaveCount(0);

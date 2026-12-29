@@ -4,11 +4,12 @@ import type { TradingBalance } from "../../api/generated/TradingBalance";
 import type { TradingHolding } from "../../api/generated/TradingHolding";
 import type { TradingOrderable } from "../../api/generated/TradingOrderable";
 import { ChevronIcon } from "../../ui/icons";
+import { NO_FIT_STEPS, useRowFit } from "../ui/useRowFit";
 import { Figure, FigureButton, TextButton, WindowSummary } from "../ui/WindowRows";
 import { formatWon } from "../market-window/format";
 import { FundsPopover } from "./FundsPopover";
 import { buyableName, cashMarginLimit, type CreditFundsState, FUNDING_LABEL } from "../../orders/order/funds";
-import { fillSummaryTitle, holdingCells, type HoldingView, type ProfitUnit, sellableFill, shortBuyableText, sideFillSummaryText, THEN_UNKNOWN_TEXT } from "./holdingSummary";
+import { fillSummaryTitle, holdingCells, type HoldingView, holdsNothing, type ProfitUnit, sellableFill, shortBuyableText, shortProfitText, shownProfitWon, sideFillSummaryText, THEN_UNKNOWN_TEXT } from "./holdingSummary";
 
 interface HoldingProps {
   readonly holding: TradingHolding | null;
@@ -17,8 +18,12 @@ interface HoldingProps {
   readonly onUnit: () => void;
   readonly onFill: (input: string) => void;
   readonly view?: HoldingView;
+  readonly labels?: "inline" | "tooltip";
+  readonly quantityNow?: number | null;
   readonly trailing?: ReactNode;
 }
+
+const FIT_STEPS = ["account", "amount", "chevron", "profit", "tight", "average", "shrink"] as const;
 
 const NOW_BADGE_TITLE = "복기 시각이 아니라 지금 계좌 값";
 
@@ -30,17 +35,36 @@ function NowTag() {
   return <span className="win-tag od-now-badge" data-tone="warning" data-testid="summary-now-badge" title={NOW_BADGE_TITLE}>지금</span>;
 }
 
-export const HoldingSummary = memo(function HoldingSummary({ holding, sellOrdered, unit, onUnit, onFill, view = LIVE_VIEW, trailing }: HoldingProps) {
+export const HoldingSummary = memo(function HoldingSummary({ holding, sellOrdered, unit, onUnit, onFill, view = LIVE_VIEW, labels = "inline", quantityNow = null, trailing }: HoldingProps) {
   const fill = sellableFill(holding, sellOrdered);
   const cells = holdingCells(view, holding, unit);
+  const named = labels === "tooltip";
+  const row = useRef<HTMLDivElement>(null);
+  useRowFit(row, named ? FIT_STEPS : NO_FIT_STEPS);
+  const profitWon = named && unit === "won" ? shownProfitWon(view, holding) : null;
+  const nameTip = (name: string) => ({ title: cells.statusTitle ?? name, "data-hover-tooltip": "" });
   return (
-    <WindowSummary buttons className="od-summary" data-testid="order-summary">
+    <WindowSummary ref={row} buttons data-labels={labels} className="od-summary" data-testid="order-summary">
       {view.kind === "now_during_replay" && <NowTag />}
       {view.kind === "then" && <span className="win-tag od-now-badge" data-tone="accent" data-testid="summary-then-badge" title={THEN_BADGE_TITLE}>당시</span>}
       {cells.unknownText !== null ? (
         <span className="od-then-unknown" data-testid="summary-then-unknown" title={cells.statusTitle}>
           <b data-short="평단 불명"><i>{THEN_UNKNOWN_TEXT}</i></b>
         </span>
+      ) : named && holdsNothing(view, quantityNow) ? (
+        <span className="od-no-holding" data-testid="summary-none">보유 없음</span>
+      ) : named ? (
+        <>
+          <FigureButton data-private="" data-testid="summary-quantity" className="od-held" aria-label={`보유 ${cells.quantity}`} disabled={view.kind === "then" || fill === null} {...nameTip("보유수량")} onClick={() => view.kind !== "then" && fill && onFill(fill)}>
+            {cells.quantity}
+          </FigureButton>
+          <Figure role="group" aria-label={`평균단가 ${cells.average}`} className="od-average" data-private="" data-testid="summary-average" {...nameTip("평균단가")}>
+            {cells.average}
+          </Figure>
+          <FigureButton className="od-profit" data-private="" data-testid="summary-profit" tone={cells.tone} aria-label={`평가손익 ${cells.profit.current}`} {...nameTip("평가손익")} onClick={onUnit}>
+            <span className="od-profit-value" data-alt={cells.profit.alternate} data-short={profitWon === null ? undefined : shortProfitText(profitWon)}><span>{cells.profit.current}</span></span>
+          </FigureButton>
+        </>
       ) : (
         <>
           <FigureButton label="수량" data-private="" data-testid="summary-quantity" className="od-held" disabled={view.kind === "then" || fill === null} title={cells.purchaseTitle ?? cells.statusTitle} data-hover-tooltip={cells.purchaseTitle !== undefined ? "" : undefined} onClick={() => view.kind !== "then" && fill && onFill(fill)}>

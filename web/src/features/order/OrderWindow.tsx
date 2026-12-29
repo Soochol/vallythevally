@@ -25,8 +25,9 @@ import { EmptyState, ErrorState } from "../overlay/State";
 import { openSystemSettings } from "../system-settings/open";
 import { WindowHeadSlot } from "../workspace/windowHeadSlot";
 import { useWindowVisible } from "../workspace/windowVisibility";
-import { AccountBand, type AccountPanelKind } from "./AccountBand";
-import { averageRowPrice, heldNowOf, type HoldingView, type ProfitUnit, thenAveragePrice, toggledUnit } from "./holdingSummary";
+import { AccountBand } from "./AccountBand";
+import { type AccountPanelKind, AccountTabs } from "./AccountTabs";
+import { averageRowPrice, heldNowOf, type HoldingView, type ProfitUnit, thenAveragePrice, toggledUnit, quantityNowOf } from "./holdingSummary";
 import { BuyableChip } from "./HoldingSummary";
 import { orderEntryKey } from "../../layout/windows/orderEntries";
 import { type HoverCell, type LadderActions, OrderLadder } from "./OrderLadder";
@@ -247,6 +248,10 @@ function OrderBody({
     () => <BuyableChip account={accountRef} accountText={accountText} balance={data.balance} orderable={data.orderable} funding={funding} credit={data.credit} buyableProblem={data.buyableProblem} view={holdingView} />,
     [accountRef, accountText, data.balance, data.orderable, funding, data.credit, data.buyableProblem, holdingView],
   );
+  const accountTabs = useMemo(
+    () => <AccountTabs windowId={id} symbolCode={code} openOrders={data.openOrders} balance={data.balance} funding={funding} holding={holding} executions={data.executions} writable={canOrder} cancelDisabledTitle={replayLocked ? REPLAY_LOCKED_TEXT : undefined} onCancel={commands.cancelOne} panel={accountPanel} onPanelChange={onAccountPanelChange} />,
+    [id, code, data.openOrders, data.balance, funding, holding, data.executions, canOrder, replayLocked, commands.cancelOne, accountPanel, onAccountPanelChange],
+  );
   const shownLadder = body.kind === "past" || body.kind === "live";
 
   const resolvedLadderDensity = useLadderDensity();
@@ -265,23 +270,13 @@ function OrderBody({
       <AccountBand
         windowId={id}
         symbolCode={code}
-        symbolName={symbolInfo?.name ?? null}
-        nxtTraded={symbolInfo?.nxtEnabled === true}
-        marginRate={symbolInfo?.marginRate}
+        symbolInfo={symbolInfo ?? null}
         choice={choice}
         onPick={session.pickAccount}
         maskAccount={settings.maskAccount}
-        openOrders={data.openOrders}
-        balance={data.balance}
-        funding={funding}
+        quantityNow={quantityNowOf(data.balance, code)}
         holding={holding}
-        executions={data.executions}
-        writable={canOrder}
-        cancelDisabledTitle={replayLocked ? REPLAY_LOCKED_TEXT : undefined}
         mock={mock}
-        onCancel={commands.cancelOne}
-        panel={accountPanel}
-        onPanelChange={onAccountPanelChange}
         sellOrdered={sellOrdered}
         profitUnit={profitUnit}
         onProfitUnit={toggleProfitUnit}
@@ -290,7 +285,7 @@ function OrderBody({
         funds={bandFunds}
       />
       {replayLocked ? (
-        <ReplayLockRow playing={replayPlaying} onExit={exitReplay} />
+        <ReplayLockRow playing={replayPlaying} onExit={exitReplay} trailing={accountTabs} />
       ) : (
         <QuantityRow
           input={shownInput}
@@ -309,6 +304,7 @@ function OrderBody({
           onInput={changeInput}
           onBuyRatio={setBuyRatio}
           onAmountPick={pickAmount}
+          trailing={accountTabs}
         />
       )}
       <div className="bk-ladder od-ladder-wrap" data-orders-stale={data.problem?.ordersStale ? "" : undefined} data-state={shownLadder ? undefined : ""}>
