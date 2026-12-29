@@ -10,12 +10,14 @@ import type { WindowId } from "../../layout/kinds";
 import { moveReasonDayQuery } from "../../session/moveReasons";
 import { Popover } from "../../ui/Popover";
 import { PopoverFrame } from "../overlay/PopoverFrame";
-import { moveReasonDayLabel } from "./moveReasonModel";
+import { formatDayMove, MOVE_REASON_NAME, shownDayLabel, type ShownReasons } from "./moveReasonModel";
 import { MoveReasonHistoryList } from "./MoveReasonHistoryList";
 import { MoveReasonRows } from "./MoveReasonRows";
 import type { ReasonCardOpen } from "./reasonCardOpen";
 import { useShownReasons } from "./useShownReasons";
 import "./moveReason.css";
+
+const EMPTY_DAY: Readonly<Record<Exclude<ShownReasons["kind"], "found">, string>> = { none: "없음", waiting: "받는 중", failed: "받지 못함" };
 
 interface Props {
   readonly cellId: WindowId;
@@ -24,7 +26,6 @@ interface Props {
   readonly pastDate: KstDate | null;
   readonly open: ReasonCardOpen;
   readonly badge: RefObject<HTMLButtonElement | null>;
-  readonly fallbackAnchor: HTMLElement | null;
   onPin(): void;
   onPickDate(date: KstDate): void;
   onPointerEnter(): void;
@@ -34,7 +35,7 @@ interface Props {
 
 const keepInCard = (event: PointerEvent) => event.stopPropagation();
 
-export function MoveReasonCardPopover({ cellId, symbol, period, pastDate, open, badge, fallbackAnchor, onPin, onPickDate, onPointerEnter, onPointerLeave, onClose }: Props) {
+export function MoveReasonCardPopover({ cellId, symbol, period, pastDate, open, badge, onPin, onPickDate, onPointerEnter, onPointerLeave, onClose }: Props) {
   const queryClient = useQueryClient();
   const [pinnedOnMount] = useState(open === "pinned");
   const panel = useRef<HTMLDivElement>(null);
@@ -45,11 +46,10 @@ export function MoveReasonCardPopover({ cellId, symbol, period, pastDate, open, 
   const shownDate = pastDate ?? (isPastViewPeriod(period) ? null : pickedWithoutPastView);
   const shown = useShownReasons(symbol, shownDate);
   const today = kstDateOf(Math.floor(Date.now() / 1000));
-  const title = shown?.title ?? "지난 이유";
-  const anchorElement = () => badge.current ?? fallbackAnchor;
+  const dayLabel = shownDayLabel(shownDate, today);
   const jumpChipSelector = `[data-jump-chip="${CSS.escape(cellId)}"]`;
   const anchorBelowJumpChip = () => {
-    const anchor = anchorElement()?.getBoundingClientRect();
+    const anchor = badge.current?.getBoundingClientRect();
     if (!anchor) return undefined;
     const chip = document.querySelector(jumpChipSelector)?.getBoundingClientRect();
     return { left: anchor.left, right: anchor.right, top: anchor.top, bottom: Math.max(anchor.bottom, chip?.bottom ?? 0) };
@@ -68,13 +68,13 @@ export function MoveReasonCardPopover({ cellId, symbol, period, pastDate, open, 
       anchor={badge}
       anchorRect={anchorBelowJumpChip}
       follow
-      focusTarget={{ get current() { return badge.current ?? fallbackAnchor?.querySelector("button") ?? null; } }}
+      focusTarget={badge}
       isInside={(target) => badge.current?.contains(target) === true || (target instanceof Element && target.closest(jumpChipSelector) !== null)}
       placement="bottom"
       focus={false}
       restoreFocus={pinnedOnMount}
       role="dialog"
-      aria-label={title}
+      aria-label={MOVE_REASON_NAME}
       data-testid="move-reason-card"
       className="w-80"
       onPointerEnter={onPointerEnter}
@@ -87,10 +87,20 @@ export function MoveReasonCardPopover({ cellId, symbol, period, pastDate, open, 
     >
       <PopoverFrame
         className="move-reason-frame"
-        head={{ title, aside: shown !== null && shownDate !== null ? moveReasonDayLabel(shownDate, today) : undefined }}
+        head={{
+          title: MOVE_REASON_NAME,
+          aside: shown.kind === "found" ? <span className={shown.card.direction === "up" ? "text-up" : "text-down"}>{formatDayMove(dayLabel, shown.card.direction)}</span> : undefined,
+        }}
       >
-        {shown !== null && <MoveReasonRows rows={shown.rows} />}
-        <MoveReasonHistoryList symbol={symbol} today={today} shownDate={shownDate} belowReasons={shown !== null} onPick={pick} />
+        {shown.kind === "found" ? (
+          <MoveReasonRows rows={shown.card.rows} />
+        ) : (
+          <div className="move-reason-shown flex justify-between gap-2 text-s" data-testid="move-reason-empty-day">
+            <span className="font-medium text-text-2">{dayLabel}</span>
+            <span className="text-text-3">{EMPTY_DAY[shown.kind]}</span>
+          </div>
+        )}
+        <MoveReasonHistoryList symbol={symbol} today={today} shownDate={shownDate} hasReasons={shown.kind === "found"} onPick={pick} />
       </PopoverFrame>
     </Popover>
   );

@@ -3,7 +3,7 @@ import type { MoveReasonDirection } from "../../api/generated/MoveReasonDirectio
 import type { MoveReasonList } from "../../api/generated/MoveReasonList";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { moveReasonListQuery } from "../../session/moveReasons";
-import { MOVE_REASON_WHY } from "../move-reason/moveReasonModel";
+import { MOVE_REASON_NAME } from "../move-reason/moveReasonModel";
 
 const REASON_LIST_LIMIT = 50;
 
@@ -22,7 +22,7 @@ export function WatchReasonTag({ code, enabled }: { readonly code: SymbolCode; r
   const direction: MoveReasonDirection = rose ? "up" : "down";
   return (
     <span className="phone-watch-reason" data-direction={direction}>
-      {MOVE_REASON_WHY[direction]}
+      {MOVE_REASON_NAME}
     </span>
   );
 }

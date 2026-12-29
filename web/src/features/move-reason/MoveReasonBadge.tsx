@@ -1,31 +1,33 @@
-import { type Dispatch, type SetStateAction, useEffect, useRef } from "react";
+import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import type { KstDate } from "../../api/generated/KstDate";
 import type { Period } from "../../api/generated/Period";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { WindowId } from "../../layout/kinds";
+import { kstDateOf } from "../../chart/barJump";
 import { useViewedPastDate } from "../../stores/jumpBadge";
 import { MoveReasonCardPopover } from "./MoveReasonCardPopover";
-import { MOVE_REASON_VERB, MOVE_REASON_WHY, type MoveReasonCard } from "./moveReasonModel";
-import type { ReasonCardOpen } from "./reasonCardOpen";
+import { formatDayMove, MOVE_REASON_NAME, type MoveReasonCard, shownDayLabel } from "./moveReasonModel";
+import { useReasonCardOpen } from "./reasonCardOpen";
 import { useShownReasons } from "./useShownReasons";
 
 const LEAVE_GRACE_MS = 120;
 const TONE: Readonly<Record<MoveReasonCard["direction"], string>> = { up: "bg-up-soft text-up", down: "bg-down-soft text-down" };
+const NO_REASON_TONE = "bg-accent-soft text-text-2";
 
 interface Props {
   readonly cellId: WindowId;
   readonly symbol: SymbolCode;
   readonly period: Period;
-  readonly open: ReasonCardOpen;
-  readonly onOpen: Dispatch<SetStateAction<ReasonCardOpen>>;
   readonly onPickDate: (date: KstDate) => void;
-  readonly fallbackAnchor: HTMLElement | null;
 }
 
-export function MoveReasonBadge({ cellId, symbol, period, open, onOpen, onPickDate, fallbackAnchor }: Props) {
+export function MoveReasonBadge({ cellId, symbol, period, onPickDate }: Props) {
   const pastDate = useViewedPastDate(cellId);
-  const card = useShownReasons(symbol, pastDate);
+  const [open, onOpen] = useReasonCardOpen(symbol);
+  const shown = useShownReasons(symbol, pastDate);
+  const direction = shown.kind === "found" ? shown.card.direction : null;
+  const dayLabel = shownDayLabel(pastDate, kstDateOf(Math.floor(Date.now() / 1000)));
   const button = useRef<HTMLButtonElement>(null);
   const leaveTimer = useRef<number | null>(null);
   const cancelLeave = () => {
@@ -41,32 +43,27 @@ export function MoveReasonBadge({ cellId, symbol, period, open, onOpen, onPickDa
     leaveTimer.current = window.setTimeout(() => onOpen((current) => (current === "hovered" ? "closed" : current)), LEAVE_GRACE_MS);
   };
   useEffect(() => cancelLeave, []);
-  const badgeShown = card !== null;
-  useEffect(() => {
-    if (!badgeShown) onOpen((current) => (current === "hovered" ? "closed" : current));
-  }, [badgeShown, onOpen]);
   return (
     <>
-      {card !== null && (
-        <button
-          ref={button}
-          type="button"
-          data-testid="move-reason-badge"
-          data-move-reason-badge
-          aria-label={MOVE_REASON_WHY[card.direction]}
-          aria-haspopup="dialog"
-          aria-expanded={open !== "closed"}
-          className={`h-[var(--win-legend-row-h)] flex-none self-center whitespace-nowrap rounded-s px-1 text-xs leading-[var(--win-legend-row-h)] font-medium ${TONE[card.direction]}`}
-          onPointerEnter={enter}
-          onPointerLeave={leave}
-          onClick={() => {
-            cancelLeave();
-            onOpen((current) => (current === "pinned" ? "closed" : "pinned"));
-          }}
-        >
-          왜<span data-move-reason-verb> {MOVE_REASON_VERB[card.direction]}</span>?
-        </button>
-      )}
+      <button
+        ref={button}
+        type="button"
+        data-testid="move-reason-badge"
+        data-move-reason-badge
+        data-direction={direction ?? undefined}
+        aria-label={direction === null ? MOVE_REASON_NAME : `${MOVE_REASON_NAME} ${formatDayMove(dayLabel, direction)}`}
+        aria-haspopup="dialog"
+        aria-expanded={open !== "closed"}
+        className={`h-[var(--win-legend-row-h)] flex-none self-center whitespace-nowrap rounded-s px-1 text-xs leading-[var(--win-legend-row-h)] font-medium ${direction === null ? NO_REASON_TONE : TONE[direction]}`}
+        onPointerEnter={enter}
+        onPointerLeave={leave}
+        onClick={() => {
+          cancelLeave();
+          onOpen((current) => (current === "pinned" ? "closed" : "pinned"));
+        }}
+      >
+        왜<span data-move-reason-verb> 움직였지</span>?
+      </button>
       {open !== "closed" && createPortal(
         <MoveReasonCardPopover
           key={symbol}
@@ -76,7 +73,6 @@ export function MoveReasonBadge({ cellId, symbol, period, open, onOpen, onPickDa
           pastDate={pastDate}
           open={open}
           badge={button}
-          fallbackAnchor={fallbackAnchor}
           onPin={() => {
             cancelLeave();
             onOpen("pinned");

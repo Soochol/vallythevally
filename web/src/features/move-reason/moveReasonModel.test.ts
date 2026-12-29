@@ -2,15 +2,16 @@ import { describe, expect, test } from "vitest";
 import type { MoveReasonItem } from "../../api/generated/MoveReasonItem";
 import type { MoveReasons } from "../../api/generated/MoveReasons";
 import {
+  formatDayMove,
   formatMoveReasonPrimary,
   formatMoveReasonSince,
   formatNewsReason,
   formatThemeMoveLabel,
-  MOVE_REASON_WHY,
   moveReasonCard,
   moveReasonDayCard,
   moveReasonDayLabel,
   moveReasonHistoryLine,
+  shownDayLabel,
 } from "./moveReasonModel";
 import type { MoveReasonHistoryDay } from "../../api/generated/MoveReasonHistoryDay";
 import { MOVE_REASON_HISTORY_PAGE_DAYS, nextMoveReasonHistoryPage } from "../../session/moveReasons";
@@ -29,7 +30,6 @@ describe("moveReasonCard", () => {
   test("a rising symbol lists every open reason", () => {
     const card = moveReasonCard({ symbol: "005930", direction: "up", items: [news, theme] });
     expect(card?.direction).toBe("up");
-    expect(card?.title).toBe("오른 이유");
     expect(card?.rows.map((row) => [row.label, row.message, row.source, row.since])).toEqual([
       ["뉴스", "HBM 공급 계약", "이데일리 09:40 · [특징주] 삼성전자 강세", "09:41부터"],
       ["추천 테마", "반도체 12종목 중 10종목 상승", "테마 평균 +2.10%", "09:45부터"],
@@ -41,7 +41,6 @@ describe("moveReasonCard", () => {
     const down: MoveReasons = { symbol: "090710", direction: "down", items: [{ since: NINE_45_KST, detail: { ...themeDetail, themeName: "로봇", source: "kiwoom" } }] };
     const card = moveReasonCard(down);
     expect(card?.direction).toBe("down");
-    expect(card?.title).toBe("내린 이유");
     expect(card?.rows[0]?.label).toBe("테마");
     expect(card?.rows[0]?.message).toBe("로봇 12종목 중 10종목 하락");
   });
@@ -69,8 +68,9 @@ describe("moveReasonCard", () => {
 });
 
 describe("moveReasonModel shared formatters", () => {
-  test("MOVE_REASON_WHY matches direction phrases", () => {
-    expect(MOVE_REASON_WHY).toEqual({ up: "왜 올랐지?", down: "왜 내렸지?" });
+  test("보는 날과 방향을 한마디로 적는다", () => {
+    expect(formatDayMove(shownDayLabel(null, "2026-12-29"), "up")).toBe("오늘 오름");
+    expect(formatDayMove(shownDayLabel("2026-12-24", "2026-12-29"), "down")).toBe("12월 24일 내림");
   });
 
   test("formatMoveReasonSince renders KST HH:MM부터", () => {
@@ -111,9 +111,9 @@ const bothWays = (up: number, down: number): MoveReasonHistoryDay => ({
 
 describe("moveReasonModel history", () => {
   test("a day with both directions shows the larger move", () => {
-    expect(moveReasonDayCard(bothWays(4.2, -7.5))?.title).toBe("내린 이유");
-    expect(moveReasonDayCard(bothWays(9.1, -7.5))?.title).toBe("오른 이유");
-    expect(moveReasonDayCard(bothWays(7.5, -7.5))?.title).toBe("오른 이유");
+    expect(moveReasonDayCard(bothWays(4.2, -7.5))?.direction).toBe("down");
+    expect(moveReasonDayCard(bothWays(9.1, -7.5))?.direction).toBe("up");
+    expect(moveReasonDayCard(bothWays(7.5, -7.5))?.direction).toBe("up");
   });
 
   test("a line carries the date, the peak and the first reason's card message", () => {

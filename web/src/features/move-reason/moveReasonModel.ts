@@ -23,9 +23,12 @@ export interface MoveReasonRow {
 
 export interface MoveReasonCard {
   readonly direction: MoveReasonDirection;
-  readonly title: string;
   readonly rows: readonly MoveReasonRow[];
 }
+
+export type ShownReasons =
+  | { readonly kind: "found"; readonly card: MoveReasonCard }
+  | { readonly kind: "none" | "waiting" | "failed" };
 
 export interface MoveReasonHistoryLine {
   readonly date: KstDate;
@@ -40,9 +43,9 @@ export type MoveReasonPrimaryLine =
   | { readonly kind: "theme"; readonly text: string };
 
 const MOVED: Record<MoveReasonDirection, string> = { up: "상승", down: "하락" };
-export const MOVE_REASON_VERB: Readonly<Record<MoveReasonDirection, string>> = { up: "올랐지", down: "내렸지" };
-export const MOVE_REASON_WHY: Readonly<Record<MoveReasonDirection, string>> = { up: `왜 ${MOVE_REASON_VERB.up}?`, down: `왜 ${MOVE_REASON_VERB.down}?` };
-const TITLE: Record<MoveReasonDirection, string> = { up: "오른 이유", down: "내린 이유" };
+export const MOVE_REASON_NAME = "왜 움직였지?";
+export const MOVE_REASON_LIST_TITLE: Readonly<Record<MoveReasonDirection, string>> = { up: "오른 이유", down: "내린 이유" };
+const WENT: Record<MoveReasonDirection, string> = { up: "오름", down: "내림" };
 const THEME_LABEL: Record<ThemeDetail["source"], string> = { recommended: "추천 테마", kiwoom: "테마" };
 
 const KST_OFFSET_SECS = 9 * 3600;
@@ -113,7 +116,6 @@ export function moveReasonCard(reasons: MoveReasons): MoveReasonCard | null {
   if (direction === null || reasons.items.length === 0) return null;
   return {
     direction,
-    title: TITLE[direction],
     rows: reasons.items.map((item, index) => row(item.detail, direction, item.since, index)),
   };
 }
@@ -131,7 +133,6 @@ export function moveReasonDayCard(day: MoveReasonHistoryDay): MoveReasonCard | n
   const { direction } = move;
   return {
     direction,
-    title: TITLE[direction],
     rows: move.reasons.map((item, index) => row(item.detail, direction, item.since, index)),
   };
 }
@@ -141,6 +142,14 @@ export function moveReasonDayLabel(date: KstDate, today: KstDate): string {
   if (parts === null) return date;
   const day = `${parts.month}월 ${parts.day}일`;
   return parts.year === parseKstDate(today)?.year ? day : `${parts.year}년 ${day}`;
+}
+
+export function shownDayLabel(shownDate: KstDate | null, today: KstDate): string {
+  return shownDate === null ? "오늘" : moveReasonDayLabel(shownDate, today);
+}
+
+export function formatDayMove(dayLabel: string, direction: MoveReasonDirection): string {
+  return `${dayLabel} ${WENT[direction]}`;
 }
 
 export function moveReasonHistoryLine(day: MoveReasonHistoryDay, today: KstDate): MoveReasonHistoryLine | null {

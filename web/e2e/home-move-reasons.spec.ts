@@ -110,7 +110,7 @@ const moveReasonRequests = (scenario: Scenario): URL[] =>
     .map((request) => new URL(request.url()))
     .filter((url) => url.pathname === "/api/move-reasons");
 
-test("등락 이유 구획은 왜 올랐지·왜 내렸지 두 목록을 나란히 두고 절댓값 상위 5개와 뉴스·테마·시각을 보인다", async ({
+test("등락 이유 구획은 오른 이유·내린 이유 두 목록을 나란히 두고 절댓값 상위 5개와 뉴스·테마·시각을 보인다", async ({
   page,
   scenario,
 }) => {
@@ -122,8 +122,8 @@ test("등락 이유 구획은 왜 올랐지·왜 내렸지 두 목록을 나란�
 
   const upCard = section.locator("[data-home-move-reason-list='up']");
   const downCard = section.locator("[data-home-move-reason-list='down']");
-  await expect(upCard).toContainText("왜 올랐지?");
-  await expect(downCard).toContainText("왜 내렸지?");
+  await expect(upCard).toContainText("오른 이유");
+  await expect(downCard).toContainText("내린 이유");
 
   const upRows = upCard.locator(".home-move-reason-row");
   const downRows = downCard.locator(".home-move-reason-row");
@@ -210,7 +210,7 @@ test("등락 이유 행을 누르면 작업 영역 차트로 이동해 종목과
   await expect(page).toHaveURL(/\/chart$/);
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(cell(page)).toHaveAttribute("aria-label", /^칸 1: SK하이닉스 /);
-  await expect(chartHead(page).getByTestId("move-reason-badge")).toHaveText("왜 올랐지?");
+  await expect(chartHead(page).getByTestId("move-reason-badge")).toHaveText("왜 움직였지?");
 });
 
 test("등락 이유 조회는 화면에 보이기 전에는 나가지 않고 노출 뒤 60초 주기로 다시 조회한다", async ({

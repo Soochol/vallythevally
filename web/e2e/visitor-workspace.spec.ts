@@ -463,9 +463,9 @@ test("등락 이유 뱃지와 문구는 로그인 없이 보이고 뉴스를 열
   await visit(page, scenario, "charts");
 
   const badge = chartHead(page, 1).getByTestId("move-reason-badge");
-  await expect(badge).toHaveText("왜 올랐지?");
+  await expect(badge).toHaveText("왜 움직였지?");
   await badge.click();
-  await expect(page.getByRole("dialog", { name: "오른 이유" })).toContainText("HBM 공급 계약");
+  await expect(page.getByRole("dialog", { name: "왜 움직였지?" })).toContainText("HBM 공급 계약");
   await expect(loginDialog(page)).toHaveCount(0);
   await page.keyboard.press("Escape");
   await addWindow("뉴스")(page);
@@ -478,8 +478,7 @@ test("지난 등락 이유도 로그인 없이 보인다", async ({ page, scenar
   serveMoveReasonHistory(scenario, [historyDay(date!, "down", "지난 증자 결정")]);
   await visit(page, scenario, "charts");
 
-  await page.locator("[data-inline-symbol-trigger]").first().click({ button: "right" });
-  await page.getByRole("menuitem", { name: "지난 이유" }).click();
+  await chartHead(page, 1).getByTestId("move-reason-badge").click();
 
   await expect(page.getByTestId("move-reason-day")).toContainText(["지난 증자 결정"]);
   await expect(loginDialog(page)).toHaveCount(0);
