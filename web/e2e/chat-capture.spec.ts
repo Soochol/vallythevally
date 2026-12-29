@@ -76,6 +76,35 @@ test("창에서 끌면 영역으로 바뀌고 다음에도 영역으로 열리�
   await expect(chat(page)).not.toHaveAttribute("data-tucked");
 });
 
+for (const mode of ["창", "영역"]) {
+  test(`${mode} 고르기에서 우클릭하면 메뉴 없이 채팅으로 돌아온다`, async ({ page, scenario }) => {
+    await openWorkspaceChat(page, scenario);
+    await startCapture(page);
+    await barButton(page, mode).click();
+    const box = (await frames(page).first().boundingBox())!;
+    await page.mouse.click(box.x + 100, box.y + 100, { button: "right" });
+    await expect(layer(page)).toHaveCount(0);
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    await expect(chat(page)).not.toHaveAttribute("data-tucked");
+    await expect(card(page)).toHaveCount(0);
+  });
+}
+
+test("영역을 끄는 중에 우클릭하면 찍지 않고 채팅으로 돌아온다", async ({ page, scenario }) => {
+  await openWorkspaceChat(page, scenario);
+  await startCapture(page);
+  const box = (await frames(page).first().boundingBox())!;
+  await page.mouse.move(box.x + 60, box.y + 80);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 260, box.y + 220);
+  await page.mouse.down({ button: "right" });
+  await page.mouse.up({ button: "right" });
+  await page.mouse.up();
+  await expect(layer(page)).toHaveCount(0);
+  await expect(chat(page)).not.toHaveAttribute("data-tucked");
+  await expect(card(page)).toHaveCount(0);
+});
+
 test("다른 화면은 한 장만 찍고 자르기부터 열며, 취소하면 붙지 않는다", async ({ page, scenario }) => {
   await page.addInitScript(() => {
     const taken = { tracks: [] as MediaStreamTrack[] };
