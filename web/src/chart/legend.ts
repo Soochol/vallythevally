@@ -3,13 +3,13 @@ import { setText } from "./textNode";
 import type { Bar } from "../api/generated/Bar";
 import type { Period } from "../api/generated/Period";
 import type { Quote } from "../api/generated/Quote";
-import { type Direction, direction, formatChange, formatPercent, formatPrice, formatUnsignedPercent, formatVolume } from "../lib/format";
+import { type Direction, direction, formatChange, formatEokAmount, formatPercent, formatPrice, formatUnsignedPercent, formatVolume } from "../lib/format";
 import { PHONE_QUERY } from "../lib/media";
 import type { PaneBounds } from "./indicators/legendRows";
 import { denserTier, LEGEND_LEFT, legendTier, reserveLegendFields, type LegendField, type LegendProjection, type LegendTier } from "./legendProjection";
 import { OptionalTrackedValues, TrackedValues, valueShape } from "./legendShapes";
 import type { ChartSettings } from "./settings";
-import { formatBarTime } from "../lib/time";
+import { formatBarTime, isIntraday } from "../lib/time";
 
 const ROW_SURFACE = "pr-1 rounded-s bg-[color-mix(in_srgb,var(--chart-bg)_78%,transparent)]";
 const ROW = `w-max ${ROW_SURFACE}`;
@@ -64,13 +64,35 @@ function prevCloseChange(value: number, prev: Bar | null): PrevBarChange | null 
   return { text: formatPercent((chg / prev.c) * 100), dir: direction(chg) };
 }
 
-function prevVolumeRatio(volume: number, prevVolume: number | undefined): PrevBarChange | null {
-  if (!prevVolume) return null;
-  const dir = direction(volume - prevVolume);
-  return { text: `${dir === "up" ? "+" : ""}${formatUnsignedPercent((volume / prevVolume) * 100)}`, dir };
+function prevBarRatio(value: number, prevValue: number | undefined): PrevBarChange | null {
+  if (!prevValue) return null;
+  const dir = direction(value - prevValue);
+  return { text: `${dir === "up" ? "+" : ""}${formatUnsignedPercent((value / prevValue) * 100)}`, dir };
 }
 
-export function legendParts({ bar, prev, isIndex, period }: LegendBar, quotePreviousClose: number | null = null): LegendParts {
+const TRADED_LABEL = "대금";
+const UNKNOWN_TRADED = "—";
+
+const estimatedTradedWon = (bar: Bar): number => ((bar.h + bar.l + bar.c) / 3) * bar.v;
+
+function stockTradedCell(bar: Bar, prev: Bar | null): LegendParts["cells"][number] {
+  const won = bar.a ?? estimatedTradedWon(bar);
+  const estimated = bar.a === undefined && won > 0;
+  return [TRADED_LABEL, `${estimated ? "약 " : ""}${formatEokAmount(won)}`, prevBarRatio(won, prev ? prev.a ?? estimatedTradedWon(prev) : undefined)];
+}
+
+function indexTradedCell(bar: Bar, prev: Bar | null): LegendParts["cells"][number] {
+  if (bar.a === undefined) return [TRADED_LABEL, UNKNOWN_TRADED, null];
+  return [TRADED_LABEL, formatEokAmount(bar.a), prevBarRatio(bar.a, prev?.a)];
+}
+
+function tradedCells({ bar, prev, isIndex, period }: LegendBar): LegendParts["cells"] {
+  if (!isIndex) return [stockTradedCell(bar, prev)];
+  return isIntraday(period) ? [] : [indexTradedCell(bar, prev)];
+}
+
+export function legendParts(shown: LegendBar, quotePreviousClose: number | null = null): LegendParts {
+  const { bar, prev, isIndex, period } = shown;
   const previousClose = quotePreviousClose ?? prev?.c ?? 0;
   const hasPrev = previousClose !== 0;
   const chg = hasPrev ? bar.c - previousClose : 0;
@@ -84,7 +106,8 @@ export function legendParts({ bar, prev, isIndex, period }: LegendBar, quotePrev
       ["고", formatPrice(bar.h, isIndex), prevCloseChange(bar.h, prev)],
       ["저", formatPrice(bar.l, isIndex), prevCloseChange(bar.l, prev)],
       ["종", formatPrice(bar.c, isIndex), prevCloseChange(bar.c, prev)],
-      ["량", formatVolume(bar.v), prevVolumeRatio(bar.v, prev?.v)],
+      ["량", formatVolume(bar.v), prevBarRatio(bar.v, prev?.v)],
+      ...tradedCells(shown),
     ],
   };
 }
