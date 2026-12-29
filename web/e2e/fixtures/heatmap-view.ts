@@ -30,3 +30,6 @@ export async function openTheme(page: Page, name: string) {
   await expect(detail).toBeVisible();
   return detail;
 }
+
+export const floatBarSettled = (page: Page) =>
+  main(page).locator(".page-float-bar").evaluate(async (bar) => { await Promise.all(bar.getAnimations().map((animation) => animation.finished)); });

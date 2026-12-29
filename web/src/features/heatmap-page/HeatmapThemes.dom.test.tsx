@@ -277,7 +277,7 @@ test("종목 행에 호버 × 버튼이 렌더링되지 않고 우클릭 메뉴 
   const stickyHead = container.querySelector(".hm-sticky-head");
   expect(stickyHead).toBeTruthy();
   expect(stickyHead!.querySelector(".hm-overview")).toBeTruthy();
-  expect(stickyHead!.querySelector(".hm-toolbar")).toBeTruthy();
+  expect(container.querySelector(".page-float-bar .hm-toolbar")).toBeTruthy();
 
   fireEvent.contextMenu(row, { clientX: 100, clientY: 100 });
   const menu = await screen.findByRole("menu", { name: "삼성전자 칸 동작" });

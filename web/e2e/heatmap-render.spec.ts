@@ -1,3 +1,4 @@
+import { floatBarSettled } from "./fixtures/heatmap-view";
 import type { Page } from "@playwright/test";
 import type { HeatmapThemes } from "../src/api/generated/HeatmapThemes";
 import { boardOf } from "../dev/fakeHeatmapBoard";
@@ -274,12 +275,17 @@ test("2560×1440에서 본문이 스테이지 폭을 채우고 통합 지도와 
   const bodyBox = (await main(page).locator(".hm-body").boundingBox())!;
   const atlasBox = (await main(page).locator(".hm-atlas").boundingBox())!;
   expect(bodyBox.width).toBeGreaterThanOrEqual(frameBodyBox.width - 2);
-  expect(Math.abs((stageBox.y + stageBox.height) - (atlasBox.y + atlasBox.height))).toBeLessThanOrEqual(8);
+  const barTop = (await main(page).locator(".page-float-bar").boundingBox())!.y;
+  const gapAboveBar = (box: { y: number; height: number }) => barTop - (box.y + box.height);
+  expect(stageBox.y + stageBox.height - barTop).toBeLessThanOrEqual(70);
+  expect(gapAboveBar(atlasBox)).toBeGreaterThanOrEqual(4);
+  expect(gapAboveBar(atlasBox)).toBeLessThanOrEqual(16);
 
   await main(page).locator(".hm-atlas-head").first().click();
   await expect(main(page).locator(".hm-zoom-map-wrap .hm-tile").first()).toBeVisible();
   const zoomMapBox = (await main(page).locator(".hm-zoom-map-wrap").boundingBox())!;
-  expect(Math.abs((stageBox.y + stageBox.height) - (zoomMapBox.y + zoomMapBox.height))).toBeLessThanOrEqual(8);
+  expect(gapAboveBar(zoomMapBox)).toBeGreaterThanOrEqual(4);
+  expect(gapAboveBar(zoomMapBox)).toBeLessThanOrEqual(16);
 });
 
 test("종목 표가 화면보다 길면 표만 스크롤돼 마지막 종목까지 보이고 테마 목록과 열 머리는 제자리에 있다", async ({ page, scenario }) => {
@@ -287,20 +293,20 @@ test("종목 표가 화면보다 길면 표만 스크롤돼 마지막 종목까�
   seedWideBoard(scenario, wideTable());
   await page.goto("/heatmap?view=list");
   await expect(main(page).locator(".hm-list-row")).toHaveCount(9);
+  await floatBarSettled(page);
   const topOf = async (selector: string) => (await main(page).locator(selector).first().boundingBox())!.y;
   const before = [await topOf(".hm-theme-item"), await topOf(".hm-theme-cols"), await topOf(".hm-toolbar")];
 
   const lastRow = main(page).locator(".hm-list-row").last();
-  await lastRow.scrollIntoViewIfNeeded();
-  expect(await main(page).locator(".hm-theme-table").evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  expect(await main(page).locator(".hm-theme-table").evaluate((el) => { el.scrollTop = el.scrollHeight; return el.scrollTop; })).toBeGreaterThan(0);
   expect([await topOf(".hm-theme-item"), await topOf(".hm-theme-cols"), await topOf(".hm-toolbar")]).toEqual(before);
-  const stageBox = (await main(page).boundingBox())!;
+  const barBox = (await main(page).locator(".page-float-bar").boundingBox())!;
   const lastRowBox = (await lastRow.boundingBox())!;
-  expect(lastRowBox.y + lastRowBox.height).toBeLessThanOrEqual(stageBox.y + stageBox.height + 1);
+  expect(lastRowBox.y + lastRowBox.height).toBeLessThanOrEqual(barBox.y);
 });
 
 async function scrollToolbarScroller(page: Page) {
-  return main(page).locator(".hm-sticky-head").evaluate((head) => {
+  return main(page).locator(".hm-sticky-head").evaluate((head: Element) => {
     let scroller: Element = document.scrollingElement!;
     for (let el = head.parentElement; el; el = el.parentElement) {
       const overflowY = getComputedStyle(el).overflowY;
@@ -310,7 +316,7 @@ async function scrollToolbarScroller(page: Page) {
       }
     }
     const overview = head.querySelector<HTMLElement>(".hm-overview")!;
-    const toolbar = head.querySelector<HTMLElement>(".hm-toolbar")!;
+    const toolbar = document.querySelector<HTMLElement>(".page-float-bar")!;
     const viewTop = scroller === document.scrollingElement ? 0 : scroller.getBoundingClientRect().top + scroller.clientTop;
     const restingOffset = head.getBoundingClientRect().top - viewTop;
     const beforeOverviewTop = overview.getBoundingClientRect().top;
@@ -319,11 +325,11 @@ async function scrollToolbarScroller(page: Page) {
     const rect = head.getBoundingClientRect();
     const overviewRect = overview.getBoundingClientRect();
     const toolbarRect = toolbar.getBoundingClientRect();
-    const hitsOn = (el: HTMLElement) => {
+    const hitsOn = (el: HTMLElement, owner: Element) => {
       const r = el.getBoundingClientRect();
       const xs = Array.from({ length: 5 }, (_, i) => r.left + ((i + 1) * r.width) / 6);
       const ys = [r.top + 2, r.top + r.height / 2, r.bottom - 2];
-      return xs.flatMap((x) => ys.map((y) => document.elementFromPoint(x, y))).every((hit) => hit !== null && head.contains(hit));
+      return xs.flatMap((x) => ys.map((y) => document.elementFromPoint(x, y))).every((hit) => hit !== null && owner.contains(hit));
     };
     const alphaOf = (el: Element) => Number(/rgba?\(([^)]+)\)/.exec(getComputedStyle(el).backgroundColor)?.[1]?.split(",")[3] ?? "1");
     return {
@@ -332,7 +338,7 @@ async function scrollToolbarScroller(page: Page) {
       gap: Math.abs(rect.top - viewTop),
       overviewShift: Math.abs(overviewRect.top - beforeOverviewTop),
       toolbarShift: Math.abs(toolbarRect.top - beforeToolbarTop),
-      coveredByBar: hitsOn(overview) && hitsOn(toolbar),
+      coveredByBar: hitsOn(overview, head) && hitsOn(toolbar, toolbar),
       alpha: alphaOf(head),
     };
   });
@@ -341,13 +347,14 @@ async function scrollToolbarScroller(page: Page) {
 async function expectToolbarPinned(page: Page) {
   await expect(main(page).locator(".hm-overview")).toBeVisible();
   await expect(main(page).locator(".hm-toolbar")).toBeVisible();
+  await floatBarSettled(page);
   const pinned = await scrollToolbarScroller(page);
   expect(pinned.scrolledPastBar).toBeGreaterThan(28);
   expect(pinned.gap).toBeLessThanOrEqual(1);
   if (pinned.restingOffset <= 1) {
     expect(pinned.overviewShift).toBeLessThanOrEqual(1);
-    expect(pinned.toolbarShift).toBeLessThanOrEqual(1);
   }
+  expect(pinned.toolbarShift).toBeLessThanOrEqual(1);
   expect(pinned.coveredByBar).toBe(true);
   expect(pinned.alpha).toBe(1);
 }
@@ -360,7 +367,7 @@ const PINNED_VIEWS = [
 ] as const;
 
 for (const view of PINNED_VIEWS) {
-  test(`${view.name} 보기에서 스크롤해도 툴바가 스테이지 위 끝에 불투명하게 붙어 있다`, async ({ page, scenario }) => {
+  test(`${view.name} 보기에서 스크롤해도 요약 줄은 위 끝에, 조작 줄은 아래 끝에 붙어 있다`, async ({ page, scenario }) => {
     await page.setViewportSize({ width: 800, height: 420 });
     seedWideBoard(scenario, wideTable());
     await page.goto(view.path);

@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { densityStep } from "../src/persist/density";
 import type { FixtureReply } from "./fixtures/scenario";
 import { HEATMAP_TABLE, heatmapQuote, seedHeatmapThemes, type HeatmapTable } from "./fixtures/heatmap-data";
-import { openTheme, themeItem, valueGroup } from "./fixtures/heatmap-view";
+import { floatBarSettled, openTheme, themeItem, valueGroup } from "./fixtures/heatmap-view";
 import { cell, expect, pollSaved, test, withFirstChart, type Scenario } from "./harness";
 import { expectInputsReadable, expectNoHorizontalScroll, expectTouchTargets, PHONE } from "./phone";
 import { openSystemSettings } from "./system-menu";
@@ -30,7 +30,7 @@ test("보기 탭은 리스트·히트맵 순서이고 히트맵이 기본이며 
   await expect(listGroup(page, "반도체")).toBeVisible();
 });
 
-test("리스트와 히트맵을 오가도 머리의 탭과 단추는 제자리에 있고 보기 설정은 히트맵에서만 열린다", async ({ page, scenario }) => {
+test("리스트와 히트맵을 오가도 조작 줄의 탭과 단추는 제자리에 있고 보기 설정은 히트맵에서만 열린다", async ({ page, scenario }) => {
   seedHeatmapThemes(scenario, table());
   await page.goto("/heatmap?view=board");
   await expect(main(page).getByRole("region", { name: "통합 지도" })).toBeVisible();
@@ -40,6 +40,7 @@ test("리스트와 히트맵을 오가도 머리의 탭과 단추는 제자리�
     return [box.x, box.y, box.width];
   }));
   await expect(view).toBeEnabled();
+  await floatBarSettled(page);
   const onMap = await places();
   await main(page).getByRole("tab", { name: "리스트" }).click();
   await expect(listGroup(page, "반도체")).toBeVisible();

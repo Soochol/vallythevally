@@ -522,6 +522,7 @@ export function HeatmapPage() {
     <PageFrame
       title="히트맵"
       fullWidth
+      drop
       freshness={noThemes ? undefined : desktopFreshness}
     >
       <PriceTableTimeContext value={priceTableTime}>

@@ -11,6 +11,7 @@ import { CloseIcon, PlusIcon, SearchIcon, SlidersIcon } from "../../ui/icons";
 import { Popover } from "../../ui/Popover";
 import { PopoverFrame, PopSwitchRow } from "../overlay/PopoverFrame";
 import { useSlidingPlate } from "../overlay/slidingPlate";
+import { PageFloat } from "../pages/PageDrop";
 import { Badge } from "../ui/Badge";
 import { Segmented } from "../ui/Segmented";
 import { Switch } from "../ui/Switch";
@@ -515,172 +516,174 @@ export function HeatmapToolbar({ settings, onChange, zoomed, tradedState, themeC
 
   return (
     <>
-      <div className="hm-toolbar" data-drop={desktop ? "" : undefined}>
-        <SegmentTabs label="보기" values={HEATMAP_VIEWS} labels={VIEW_LABEL} value={settings.view} bare={desktop} onSelect={(view) => onChange({ view })} />
-        <div className="hm-list-search" data-filled={query ? "" : undefined}>
-          <SearchIcon size={13} />
-          <input
-            ref={searchInputRef}
-            type="search"
-            aria-label="종목·테마 검색"
-            title="종목 · 테마 검색 (/)"
-            placeholder="종목 · 테마 검색"
-            value={query}
-            onChange={(event) => onQueryChange(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key !== "Escape") return;
-              event.stopPropagation();
-              if (query) onQueryChange("");
-              else event.currentTarget.blur();
-            }}
-          />
-          {query ? (
-            <button type="button" className="hm-list-search-clear" aria-label="검색 지우기" onClick={() => onQueryChange("")}>
-              <CloseIcon size={12} />
-            </button>
-          ) : (
-            <kbd className="hm-list-search-kbd" aria-hidden="true">/</kbd>
-          )}
-        </div>
-        {searchMatchCount !== null && <span className="hm-search-count" role="status">{searchMatchCount}건</span>}
-        <div className="hm-toolbar-end">
-          {desktop ? (
-            <>
-              <span className="hm-drop-sep" aria-hidden="true" />
-              <ViewPopover disabled={!isBoard}>
-                <ViewControls
-                  settings={settings}
-                  size="sm"
-                  isBoard
-                  zoomed={zoomed}
-                  orderDisabled={orderDisabled}
-                  orderDisabledReason={orderDisabledReason}
-                  mapDisabledReason={mapDisabledReason}
-                  noTradedNote={noTradedNote}
-                  showNote={false}
-                  set={set}
-                />
-                <Legend range={settings.range} ends />
-              </ViewPopover>
-              {autoUpdate?.visible && <span className="hm-drop-sep" aria-hidden="true" />}
-              {autoUpdate?.visible && (
-                <div ref={autoCtlRef} className="hm-auto-ctl">
-                  <Switch
-                    size="sm"
-                    checked={autoUpdate.enabled}
-                    disabled={autoUpdate.busy}
-                    onChange={() => autoUpdate.onToggle()}
-                    label="자동"
-                    ariaLabel="자동 업데이트"
-                    title="추천 테마 자동 업데이트"
-                    className="hm-auto-sw"
-                  />
-                  {autoUpdate.enabled && (
-                    <button
-                      ref={autoStatusRef}
-                      type="button"
-                      className="hm-auto-status"
-                      aria-haspopup="dialog"
-                      aria-expanded={autoUpdate.panel.kind !== "closed" && autoUpdate.panel.kind !== "first"}
-                      data-failed={autoUpdate.checkFailed ? "true" : undefined}
-                      onClick={autoUpdate.onOpenStatus}
-                    >
-                      {autoUpdate.statusLabel}
-                    </button>
-                  )}
-                </div>
-              )}
-              <span className="hm-drop-sep" aria-hidden="true" />
-            </>
-          ) : (
-            <>
-              <button
-                type="button"
-                className="btn btn-sm hm-settings-btn"
-                aria-haspopup="dialog"
-                aria-expanded={settingsOpen}
-                onClick={() => setSettingsOpen(true)}
-              >
-                <SlidersIcon size={14} />
-                <span>보기 설정</span>
+      <PageFloat>
+        <div className="hm-toolbar" data-drop={desktop ? "" : undefined}>
+          <SegmentTabs label="보기" values={HEATMAP_VIEWS} labels={VIEW_LABEL} value={settings.view} bare={desktop} onSelect={(view) => onChange({ view })} />
+          <div className="hm-list-search" data-filled={query ? "" : undefined}>
+            <SearchIcon size={13} />
+            <input
+              ref={searchInputRef}
+              type="search"
+              aria-label="종목·테마 검색"
+              title="종목 · 테마 검색 (/)"
+              placeholder="종목 · 테마 검색"
+              value={query}
+              onChange={(event) => onQueryChange(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key !== "Escape") return;
+                event.stopPropagation();
+                if (query) onQueryChange("");
+                else event.currentTarget.blur();
+              }}
+            />
+            {query ? (
+              <button type="button" className="hm-list-search-clear" aria-label="검색 지우기" onClick={() => onQueryChange("")}>
+                <CloseIcon size={12} />
               </button>
-              {settingsOpen && (
-                <DialogFrame labelledBy={settingsTitleId} width="w-[420px] max-w-full" onClose={() => setSettingsOpen(false)}>
-                  <div className="ui-dialog-head">
-                    <h2 id={settingsTitleId}>보기 설정</h2>
-                    <button type="button" className="icon-btn hm-sheet-close" aria-label="닫기" onClick={() => setSettingsOpen(false)}>
-                      <CloseIcon size={16} />
-                    </button>
-                  </div>
-                  <div className="hm-settings-sheet">
-                    {autoUpdate?.visible && (
-                      <>
-                        <PopSwitchRow
-                          label="자동 업데이트"
-                          checked={autoUpdate.enabled}
-                          disabled={autoUpdate.busy}
-                          onChange={() => {
-                            if (!autoUpdate.enabled) setSettingsOpen(false);
-                            autoUpdate.onToggle();
-                          }}
-                        />
-                        {autoUpdate.enabled && (
-                          <button
-                            type="button"
-                            className="hm-auto-sheet-status"
-                            data-failed={autoUpdate.checkFailed ? "true" : undefined}
-                            onClick={() => {
-                              setSettingsOpen(false);
-                              autoUpdate.onOpenStatus();
-                            }}
-                          >
-                            <span>추천 테마 업데이트</span>
-                            <span>{autoUpdate.statusLabel}</span>
-                          </button>
-                        )}
-                      </>
-                    )}
-                    <ViewControls
-                      settings={settings}
+            ) : (
+              <kbd className="hm-list-search-kbd" aria-hidden="true">/</kbd>
+            )}
+          </div>
+          {searchMatchCount !== null && <span className="hm-search-count" role="status">{searchMatchCount}건</span>}
+          <div className="hm-toolbar-end">
+            {desktop ? (
+              <>
+                <span className="hm-drop-sep" aria-hidden="true" />
+                <ViewPopover disabled={!isBoard}>
+                  <ViewControls
+                    settings={settings}
+                    size="sm"
+                    isBoard
+                    zoomed={zoomed}
+                    orderDisabled={orderDisabled}
+                    orderDisabledReason={orderDisabledReason}
+                    mapDisabledReason={mapDisabledReason}
+                    noTradedNote={noTradedNote}
+                    showNote={false}
+                    set={set}
+                  />
+                  <Legend range={settings.range} ends />
+                </ViewPopover>
+                {autoUpdate?.visible && <span className="hm-drop-sep" aria-hidden="true" />}
+                {autoUpdate?.visible && (
+                  <div ref={autoCtlRef} className="hm-auto-ctl">
+                    <Switch
                       size="sm"
-                      isBoard={isBoard}
-                      zoomed={zoomed}
-                      orderDisabled={orderDisabled}
-                      orderDisabledReason={orderDisabledReason}
-                      mapDisabledReason={mapDisabledReason}
-                      noTradedNote={noTradedNote}
-                      showNote
-                      set={set}
+                      checked={autoUpdate.enabled}
+                      disabled={autoUpdate.busy}
+                      onChange={() => autoUpdate.onToggle()}
+                      label="자동"
+                      ariaLabel="자동 업데이트"
+                      title="추천 테마 자동 업데이트"
+                      className="hm-auto-sw"
                     />
-                    {isBoard && <Legend range={settings.range} />}
+                    {autoUpdate.enabled && (
+                      <button
+                        ref={autoStatusRef}
+                        type="button"
+                        className="hm-auto-status"
+                        aria-haspopup="dialog"
+                        aria-expanded={autoUpdate.panel.kind !== "closed" && autoUpdate.panel.kind !== "first"}
+                        data-failed={autoUpdate.checkFailed ? "true" : undefined}
+                        onClick={autoUpdate.onOpenStatus}
+                      >
+                        {autoUpdate.statusLabel}
+                      </button>
+                    )}
                   </div>
-                </DialogFrame>
-              )}
-            </>
+                )}
+                <span className="hm-drop-sep" aria-hidden="true" />
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className="btn btn-sm hm-settings-btn"
+                  aria-haspopup="dialog"
+                  aria-expanded={settingsOpen}
+                  onClick={() => setSettingsOpen(true)}
+                >
+                  <SlidersIcon size={14} />
+                  <span>보기 설정</span>
+                </button>
+                {settingsOpen && (
+                  <DialogFrame labelledBy={settingsTitleId} width="w-[420px] max-w-full" onClose={() => setSettingsOpen(false)}>
+                    <div className="ui-dialog-head">
+                      <h2 id={settingsTitleId}>보기 설정</h2>
+                      <button type="button" className="icon-btn hm-sheet-close" aria-label="닫기" onClick={() => setSettingsOpen(false)}>
+                        <CloseIcon size={16} />
+                      </button>
+                    </div>
+                    <div className="hm-settings-sheet">
+                      {autoUpdate?.visible && (
+                        <>
+                          <PopSwitchRow
+                            label="자동 업데이트"
+                            checked={autoUpdate.enabled}
+                            disabled={autoUpdate.busy}
+                            onChange={() => {
+                              if (!autoUpdate.enabled) setSettingsOpen(false);
+                              autoUpdate.onToggle();
+                            }}
+                          />
+                          {autoUpdate.enabled && (
+                            <button
+                              type="button"
+                              className="hm-auto-sheet-status"
+                              data-failed={autoUpdate.checkFailed ? "true" : undefined}
+                              onClick={() => {
+                                setSettingsOpen(false);
+                                autoUpdate.onOpenStatus();
+                              }}
+                            >
+                              <span>추천 테마 업데이트</span>
+                              <span>{autoUpdate.statusLabel}</span>
+                            </button>
+                          )}
+                        </>
+                      )}
+                      <ViewControls
+                        settings={settings}
+                        size="sm"
+                        isBoard={isBoard}
+                        zoomed={zoomed}
+                        orderDisabled={orderDisabled}
+                        orderDisabledReason={orderDisabledReason}
+                        mapDisabledReason={mapDisabledReason}
+                        noTradedNote={noTradedNote}
+                        showNote
+                        set={set}
+                      />
+                      {isBoard && <Legend range={settings.range} />}
+                    </div>
+                  </DialogFrame>
+                )}
+              </>
+            )}
+            <AddThemePopover
+              desktop={desktop}
+              themeCount={themeCount}
+              onCreateTheme={onCreateTheme}
+              onImportWatchlist={onImportWatchlist}
+              catalog={catalog}
+              catalogUpdated={catalogUpdated}
+              onOpenCatalogImport={onOpenCatalogImport}
+              catalogEditor={catalogEditor}
+              publishCatalogVersion={publishCatalogVersion}
+              onOpenCatalogPublish={onOpenCatalogPublish}
+            />
+          </div>
+          {autoUpdate?.visible && (
+            <HeatmapAutoUpdatePopover
+              desktop={desktop}
+              controller={autoUpdate}
+              names={resolvedNames}
+              switchAnchor={autoCtlRef}
+              statusAnchor={autoStatusRef}
+            />
           )}
-          <AddThemePopover
-            desktop={desktop}
-            themeCount={themeCount}
-            onCreateTheme={onCreateTheme}
-            onImportWatchlist={onImportWatchlist}
-            catalog={catalog}
-            catalogUpdated={catalogUpdated}
-            onOpenCatalogImport={onOpenCatalogImport}
-            catalogEditor={catalogEditor}
-            publishCatalogVersion={publishCatalogVersion}
-            onOpenCatalogPublish={onOpenCatalogPublish}
-          />
         </div>
-        {autoUpdate?.visible && (
-          <HeatmapAutoUpdatePopover
-            desktop={desktop}
-            controller={autoUpdate}
-            names={resolvedNames}
-            switchAnchor={autoCtlRef}
-            statusAnchor={autoStatusRef}
-          />
-        )}
-      </div>
+      </PageFloat>
       {desktop && isBoard && noTradedNote && <p className="hm-toolbar-note" role="status">{noTradedNote}</p>}
     </>
   );
