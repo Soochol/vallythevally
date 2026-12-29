@@ -80,7 +80,7 @@ struct Rig {
 
 async fn rig() -> Rig {
     let rig = rig_with_product_time_limit().await;
-    rig.screener.tune_custom(CustomTuning { limit: Duration::from_secs(600), ..CustomTuning::default() });
+    rig.screener.tune_custom(CustomTuning { limit: Duration::from_secs(600), history_limit: Duration::from_secs(600), ..CustomTuning::default() });
     rig
 }
 
@@ -376,7 +376,7 @@ async fn a_screen_over_the_time_limit_fails_alone_and_is_not_remembered() {
             }
         }
     };
-    rig.screener.tune_custom(CustomTuning { limit: Duration::from_secs(1), pace: Some(Arc::new(pace)) });
+    rig.screener.tune_custom(CustomTuning { limit: Duration::from_secs(1), pace: Some(Arc::new(pace)), ..CustomTuning::default() });
     let slow_screen = vec![custom_on("D", 1, "slow", "up", json!({"kind": "holds"}))];
     let sources = || owned(&[("slow", "up = close > 150\n"), ("mine", AVERAGES)]);
     let slow = {
@@ -446,7 +446,7 @@ async fn a_past_search_over_the_indicator_time_limit_fails_alone() {
             }
         }
     };
-    rig.screener.tune_custom(CustomTuning { limit: Duration::from_secs(1), pace: Some(Arc::new(pace)) });
+    rig.screener.tune_custom(CustomTuning { limit: Duration::from_secs(1), pace: Some(Arc::new(pace)), ..CustomTuning::default() });
     let slow_screen = || screen_of(vec![custom_on("D", 1, "slow", "up", json!({"kind": "holds"}))]);
     let sources = || owned(&[("slow", "up = close > 150\n"), ("mine", AVERAGES)]);
     let slow = {
@@ -512,6 +512,7 @@ async fn the_operator_server_reads_its_own_indicators_through_edits_deletion_and
     let server = Server::spawn_with(&fake, &dir.path().join("run/server.lock"), dir.path(), &[("VALLY_CLOCK_START", OsStr::new(&clock))]);
     let operator = Operator { base: format!("http://{}", server.addr().await), client: common::http_client() };
     server.wait_for_state(|state| *state == server::kiwoom::link::LinkState::Connected).await;
+    server.screener().tune_custom(CustomTuning { limit: Duration::from_secs(600), history_limit: Duration::from_secs(600), ..CustomTuning::default() });
     let condition = || vec![holds(1, "up")];
     let missing = "조건식 시험의 1번째 조건: 내 지표를 찾을 수 없습니다. 지운 지표라면 되살리거나 이 조건을 빼세요";
 
@@ -642,7 +643,7 @@ async fn an_indicator_screen_over_the_whole_market_and_its_history_is_timed_with
     let counter = judged.clone();
     screener.tune_custom(CustomTuning { limit: Duration::from_secs(120), pace: Some(Arc::new(move |_| {
         counter.fetch_add(1, Ordering::Relaxed);
-    })) });
+    })), ..CustomTuning::default() });
 
     let screen = screen_of(vec![holds(5, "hot")]);
     let sources = |round: usize| owned(&[("mine", &format!("{BENCH_SOURCE}{}", "\n".repeat(round)))]);
@@ -686,7 +687,7 @@ async fn a_two_year_past_search_with_an_indicator_over_the_whole_market_is_timed
     let counter = judged.clone();
     screener.tune_custom(CustomTuning { limit: CUSTOM_TIME_LIMIT, pace: Some(Arc::new(move |_| {
         counter.fetch_add(1, Ordering::Relaxed);
-    })) });
+    })), ..CustomTuning::default() });
     let from = KstDate::new(last_day.year() - 2, last_day.month(), last_day.day()).unwrap();
 
     for (period, name) in [("D", "일봉"), ("W", "주봉")] {
