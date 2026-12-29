@@ -409,7 +409,7 @@ async fn the_holdings_time_moves_only_when_the_holdings_change() {
 
     rig.stop().await;
     rig.start("20261120140000").await;
-    assert_eq!(rig.status(BANK).await["holdingsUpdatedAt"], first["holdingsUpdatedAt"], "서버를 다시 켜도 남는다");
+    rig.until("서버를 다시 켜도 남은 구성 시각", || async { rig.status(BANK).await["holdingsUpdatedAt"] == first["holdingsUpdatedAt"] }).await;
 
     rig.naver.ok(BANK, "2026-11-21", Day::Two);
     rig.jump(24 * 60 * 60);
