@@ -49,12 +49,14 @@ function stretchBetween(from: Edges, to: Edges): string {
 
 interface HighlightProps {
   readonly onMark?: (mark: string | null) => void;
+  readonly restKey?: string;
 }
 
-export function ContextMenuHighlight({ onMark }: HighlightProps) {
+export function ContextMenuHighlight({ onMark, restKey }: HighlightProps) {
   const plate = useRef<HTMLSpanElement>(null);
   const marked = useRef<HTMLElement | null>(null);
   const place = useRef<(row: HTMLElement | null) => void>(() => {});
+  const settle = useRef<() => void>(() => {});
   const report = useRef(onMark);
   report.current = onMark;
 
@@ -100,7 +102,7 @@ export function ContextMenuHighlight({ onMark }: HighlightProps) {
     panel.addEventListener("pointerover", point);
     panel.addEventListener("pointerleave", rest);
     panel.addEventListener("focusin", focus);
-    rest();
+    settle.current = rest;
     return () => {
       panel.removeEventListener("pointerover", point);
       panel.removeEventListener("pointerleave", rest);
@@ -113,6 +115,8 @@ export function ContextMenuHighlight({ onMark }: HighlightProps) {
     const row = marked.current;
     if (row !== null) place.current(row.isConnected && !isOff(row) ? row : null);
   });
+
+  useLayoutEffect(() => settle.current(), [restKey]);
 
   return <span ref={plate} aria-hidden="true" data-row-plate="" />;
 }

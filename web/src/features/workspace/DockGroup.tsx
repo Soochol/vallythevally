@@ -1,4 +1,4 @@
-import { type CSSProperties, useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
+import { type CSSProperties, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import type { GroupNode } from "../../layout/dock/tree";
 import { dockScrollContentHeight } from "../../layout/kinds";
@@ -26,6 +26,7 @@ export function DockGroup({ group, rect, number, interaction, maximized, onToggl
   const dragPayload = useSymbolDragStore((s) => s.payload);
   const dragTarget = useSymbolDragStore((s) => s.target);
   const shown = groupWindows.find((w) => w !== null && w.id === group.active) ?? null;
+  const [adding, setAdding] = useState(false);
   const strip = useRef<HTMLDivElement>(null);
   const headRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -96,6 +97,7 @@ export function DockGroup({ group, rect, number, interaction, maximized, onToggl
       interaction={interaction}
     />
   );
+  const addMenu = <AddWindowMenu targetGroup={group.id} open={adding} onOpenChange={setAdding} />;
   const tabList = stripOverflow.overflowing && <TabListMenu tabs={group.tabs} active={group.active} onSelect={select} />;
   const restore = maximized && <button type="button" className="dock-restore" aria-label="원래 크기로" title="원래 크기로" onClick={onToggleMaximize}><CollapseIcon size={14} /></button>;
   return (
@@ -105,11 +107,11 @@ export function DockGroup({ group, rect, number, interaction, maximized, onToggl
         {!single && (
           <div className="tabbed-tab-line">
             {tabStrip}
-            <AddWindowMenu targetGroup={group.id} />
+            {addMenu}
             <span className="dock-tab-actions">{tabList}{restore}</span>
           </div>
         )}
-        <WindowHeadLine window={shown} host="dock" tabStrip={single && <span className="tabbed-single-tab">{tabStrip}<AddWindowMenu targetGroup={group.id} /></span>}>{single && restore}</WindowHeadLine>
+        <WindowHeadLine window={shown} host="dock" tabStrip={single && <span className="tabbed-single-tab">{tabStrip}{addMenu}</span>}>{single && restore}</WindowHeadLine>
       </div>
       <div
         ref={panelRef}

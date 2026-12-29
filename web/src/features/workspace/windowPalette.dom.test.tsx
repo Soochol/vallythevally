@@ -1,11 +1,14 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { useState } from "react";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { listGroups } from "../../layout/dock/tree";
 import { MAX_WINDOWS, windowId } from "../../layout/kinds";
 import { DEFAULT_LAYOUT, fittedDock, useLayoutStore } from "../../stores/layout";
 import { AddWindowMenu } from "./AddWindowMenu";
 import { CHART_LIMIT_REASON, WINDOW_LIMIT_REASON } from "./manage";
+
+vi.mock("../../lib/media", async (importOriginal) => ({ ...await importOriginal<typeof import("../../lib/media")>(), useMediaQuery: () => true }));
 
 beforeEach(() => {
   if (!HTMLElement.prototype.showPopover) {
@@ -23,21 +26,26 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
+function Palette({ targetGroup }: { targetGroup: string }) {
+  const [open, setOpen] = useState(false);
+  return <AddWindowMenu targetGroup={targetGroup} open={open} onOpenChange={setOpen} />;
+}
+
 describe("AddWindowMenu 묶음 + 팔레트", () => {
-  test("targetGroup 트리거는 같은 두 열 팔레트를 열고 대상 묶음 머리를 보이며 Shift 연속 추가와 일반 추가를 처리한다", () => {
+  test("targetGroup 트리거는 같은 두 열 팔레트를 열고 Shift 연속 추가와 일반 추가를 처리한다", () => {
     const initialDock = fittedDock(useLayoutStore.getState().layout);
     const firstGroup = listGroups(initialDock.root)[0];
     expect(firstGroup).toBeDefined();
     if (!firstGroup) return;
 
-    render(<AddWindowMenu targetGroup={firstGroup.id} />);
+    render(<Palette targetGroup={firstGroup.id} />);
     const trigger = screen.getByRole("button", { name: "이 묶음에 창 더하기" });
     expect(trigger.className).toContain("dock-add");
 
     fireEvent.click(trigger);
     const menu = screen.getByRole("menu", { name: "창 더하기" });
     expect(menu.className).toContain("window-palette");
-    expect(within(menu).getByText("묶음 1에 탭으로 더하기")).toBeTruthy();
+    expect(menu.textContent).not.toContain("에 탭으로 더하기");
     expect(menu.querySelector(".window-palette-link")).toBeNull();
     expect(menu.textContent).not.toContain("↙");
     expect(menu.textContent).not.toContain("↗");
@@ -63,7 +71,7 @@ describe("AddWindowMenu 묶음 + 팔레트", () => {
     fireEvent.click(trades, { shiftKey: true });
 
     expect(screen.getByRole("menu", { name: "창 더하기" })).toBeTruthy();
-    expect(within(menu).getByRole("menuitem", { name: /^체결/ }).textContent).not.toContain("열림");
+    expect(within(menu).getByRole("menuitem", { name: "체결 열린 창 1" })).toBeTruthy();
     expect(menu.querySelector("[data-menu-hint]")).toBeNull();
     expect(useLayoutStore.getState().layout.windows.filter((window) => window.kind === "trades")).toHaveLength(1);
 
@@ -80,7 +88,7 @@ describe("AddWindowMenu 묶음 + 팔레트", () => {
   });
 
   test("별칭 수급을 입력하면 일별 투자자 항목을 보인다", () => {
-    render(<AddWindowMenu targetGroup="g1" />);
+    render(<Palette targetGroup="g1" />);
     fireEvent.click(screen.getByRole("button", { name: "이 묶음에 창 더하기" }));
     const menu = screen.getByRole("menu", { name: "창 더하기" });
     const filter = within(menu).getByRole("textbox", { name: "창 종류 찾기" });
@@ -89,14 +97,14 @@ describe("AddWindowMenu 묶음 + 팔레트", () => {
     expect(within(menu).getByRole("menuitem", { name: /^일별 투자자/ })).toBeTruthy();
   });
 
-  test("창 전체 한도에 차면 꼬리 위에 한도 안내를 한 번 보이고 비활성 항목은 aria-describedby를 유지한다", () => {
+  test("창 전체 한도에 차면 바닥에 한도 안내를 한 번 보이고 비활성 항목은 aria-describedby를 유지한다", () => {
     const base = structuredClone(DEFAULT_LAYOUT);
     while (base.windows.length < MAX_WINDOWS) {
       base.windows.push({ id: windowId(`trades-${base.windows.length}`), kind: "trades", link: null });
     }
     useLayoutStore.setState({ layout: base });
 
-    render(<AddWindowMenu targetGroup="g1" />);
+    render(<Palette targetGroup="g1" />);
     fireEvent.click(screen.getByRole("button", { name: "이 묶음에 창 더하기" }));
     const menu = screen.getByRole("menu", { name: "창 더하기" });
 
@@ -121,11 +129,10 @@ describe("AddWindowMenu 묶음 + 팔레트", () => {
     expect(menu.textContent).not.toContain("연동 그룹");
     expect(menu.textContent).not.toContain("종목을 따름");
     expect(menu.textContent).not.toContain("종목을 보냄");
-    expect(menu.textContent).toContain("누른 채 고르면 열어 둠");
-    expect(menu.querySelector(".window-palette-foot kbd")?.getAttribute("data-variant")).toBe("box");
+    expect(menu.textContent).not.toContain("누른 채 고르면 열어 둠");
   });
 
-  test("차트 8개 한도에 차면 전체 한도 미만이라도 차트 줄 안에 사유를 화면에 보인다", () => {
+  test("차트 8개 한도에 차면 전체 한도 미만이라도 바닥에 사유를 보인다", () => {
     const base = structuredClone(DEFAULT_LAYOUT);
     const chartTemplate = base.windows.find((window) => window.kind === "chart")!;
     for (let i = 1; i < 8; i += 1) {
@@ -133,18 +140,37 @@ describe("AddWindowMenu 묶음 + 팔레트", () => {
     }
     useLayoutStore.setState({ layout: base });
 
-    render(<AddWindowMenu targetGroup="g1" />);
+    render(<Palette targetGroup="g1" />);
     fireEvent.click(screen.getByRole("button", { name: "이 묶음에 창 더하기" }));
     const menu = screen.getByRole("menu", { name: "창 더하기" });
 
-    expect(menu.querySelector(".window-palette-limit")).toBeNull();
     const chartItem = within(menu).getByRole("menuitem", { name: /^차트/ }) as HTMLButtonElement;
     expect(chartItem.disabled).toBe(true);
     const describedBy = chartItem.getAttribute("aria-describedby");
     expect(describedBy).toBeTruthy();
     const reasonEl = document.getElementById(describedBy!);
     expect(reasonEl?.textContent).toBe(CHART_LIMIT_REASON);
-    expect(reasonEl?.className).toBe("ui-menu-reason");
+    expect(reasonEl?.className).toBe("window-palette-limit");
+    expect((within(menu).getByRole("menuitem", { name: /^체결/ }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  test("찾는 동안 첫 창이 고른 줄이 되어 ＋에 이름이 보이고 지우면 사라진다", () => {
+    render(<Palette targetGroup="g1" />);
+    const trigger = screen.getByRole("button", { name: "이 묶음에 창 더하기" });
+    fireEvent.click(trigger);
+    const menu = screen.getByRole("menu", { name: "창 더하기" });
+    const filter = within(menu).getByRole("textbox", { name: "창 종류 찾기" });
+    expect(trigger.textContent).toBe("");
+
+    fireEvent.change(filter, { target: { value: "ㅎㄱㅈㅁ" } });
+    const order = within(menu).getByRole("menuitem", { name: "호가주문" });
+    expect(order.hasAttribute("data-row-on")).toBe(true);
+    expect(order.querySelector("mark")?.textContent).toBe("호가주문");
+    expect(trigger.textContent).toBe("호가주문");
+
+    fireEvent.change(filter, { target: { value: "" } });
+    expect(menu.querySelector("[data-row-on]")).toBeNull();
+    expect(trigger.textContent).toBe("");
   });
 
   test("targetGroup 팔레트도 상단 막대 아래 minTop을 지킨다", () => {
@@ -155,7 +181,7 @@ describe("AddWindowMenu 묶음 + 팔레트", () => {
     topbar.getBoundingClientRect = () => ({ left: 0, top: 0, right: 1024, bottom: 48, width: 1024, height: 48, x: 0, y: 0, toJSON: () => ({}) });
     document.body.appendChild(topbar);
     try {
-      render(<AddWindowMenu targetGroup={firstGroup.id} />);
+      render(<Palette targetGroup={firstGroup.id} />);
       fireEvent.click(screen.getByRole("button", { name: "이 묶음에 창 더하기" }));
       const menu = screen.getByRole("menu", { name: "창 더하기" });
       expect(Number.parseFloat(menu.style.top)).toBeGreaterThanOrEqual(56);

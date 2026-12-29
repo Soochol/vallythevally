@@ -209,5 +209,5 @@
   :is(.dock-group, .window-frame):is([data-kind=watchlist], [data-kind=ranking], [data-kind=screener]) :is([data-cell=price], [data-price-text], .rk-quote > :first-child, [data-code] b) { font-weight:400; }
   :is(.dock-group, .window-frame):is([data-kind=watchlist], [data-kind=ranking], [data-kind=screener]) :is([data-code][aria-current=true], [data-code] [aria-current=true]) b { font-weight:600; }
   .dock-tabs .dock-add { opacity:0; }
-  .dock-group:hover .dock-add, .dock-add:focus-visible { opacity:1; }
+  .dock-group:hover .dock-add, .dock-add:is(:focus-visible, [aria-expanded=true]) { opacity:1; }
 }
