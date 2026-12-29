@@ -2,11 +2,12 @@ use std::path::{Path, PathBuf};
 
 use domain::KstDate;
 use market_time::kst;
+use serde_json::json;
 use server::api::{BalanceSort, Excludes, KiwoomTheme, Market, NetDirection, Percent, Ranking, RankingFigures, RankingInvestor, RankingMarket, Shares, SymbolCode, TradeUnit, Venue, Won};
 use server::market_source::rankings::condition_key;
 use server::shared_data::{
     Broker, ConditionEntry, ConditionState, DataKind, FeedWriter, Header, IndexRow, IntradayThemesBody, MinuteBar, MinuteInstrument, MinuteVenue, RankingsPartBody, ReceivedRanking, SharedRankingRow,
-    SnapshotBody, SnapshotRow, SourceKey, ThemeEntry, ThemesBody, minute_path, part_path, write_snapshot, write_snapshot_at,
+    SnapshotBody, SnapshotRow, SourceKey, ThemeEntry, ThemesBody, leading_sectors, minute_path, part_path, write_snapshot, write_snapshot_at,
 };
 
 use crate::market;
@@ -19,12 +20,13 @@ pub const MINUTES_PER_DAY: usize = 300;
 pub const THEMES: usize = 200;
 pub const THEME_MEMBERS: usize = 50;
 pub const RANKING_ROWS: usize = 100;
+pub const LEADING_SECTORS: usize = 15;
 pub const SHARED_DIR: &str = "market-shared";
 pub const KEY_NAME: &str = "collect-01";
 const OPENING_HOUR: u32 = 9;
 const NOW_HOUR: u32 = 14;
 const CLOCK_START: &str = "20261106140000";
-const ROUTE_PREFIXES: [&str; 5] = ["/api/market-overview", "/api/heatmap/board", "/api/heatmap/flow", "/api/move-reasons", "/api/symbols/{code}/move-reason"];
+const ROUTE_PREFIXES: [&str; 6] = ["/api/market-overview", "/api/heatmap/board", "/api/heatmap/flow", "/api/heatmap/leading-sectors", "/api/move-reasons", "/api/symbols/{code}/move-reason"];
 
 pub struct StockQuote {
     pub code: String,
@@ -74,6 +76,7 @@ pub fn build(dir: &Path) {
     write_minutes(&dir, &quotes);
     write_themes(&dir, &quotes);
     write_rankings(&dir, &quotes);
+    write_leading_sectors(&dir, &quotes);
 }
 
 pub fn arm(seed: &Path, read: &Read, launch: &mut Launch) {
@@ -148,6 +151,28 @@ fn write_themes(dir: &Path, quotes: &[StockQuote]) {
         })
         .collect();
     write_snapshot(dir, header(DataKind::IntradayThemes), IntradayThemesBody { themes, pages: 2, complete: true, skipped: 0 }).unwrap();
+}
+
+fn write_leading_sectors(dir: &Path, quotes: &[StockQuote]) {
+    let date = today().to_string();
+    let star = json!({"met": true, "reason": "가상 이유"});
+    let sectors: Vec<serde_json::Value> = (0..LEADING_SECTORS)
+        .map(|sector| {
+            let members: Vec<serde_json::Value> = members_of(sector, quotes)
+                .iter()
+                .map(|quote| json!({"symbol": quote.code, "name": quote.name, "price": quote.current_won, "changeRate": quote.change_pct(), "highRate": quote.change_pct(), "tradedMillionWon": quote.traded_million_won}))
+                .collect();
+            json!({
+                "name": format!("가상테마 {sector}"), "summary": "가상 소식으로 주문이 늘 수 있습니다",
+                "article": {"press": "가상일보", "url": "https://news.example/1", "date": date},
+                "stars": {"recent": star, "settled": star, "direct": star, "money": star, "newMarket": star},
+                "members": members,
+            })
+        })
+        .collect();
+    let path = leading_sectors::day_path(dir, today());
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, json!({"date": date, "asOf": now_unix(), "sectors": sectors}).to_string()).unwrap();
 }
 
 fn write_rankings(dir: &Path, quotes: &[StockQuote]) {
