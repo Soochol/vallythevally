@@ -137,7 +137,7 @@ for (const { width, height } of surfaces) {
     if (width! < 768) await page.goBack();
     const selected = rowOf(page, "110090");
     await expect(width! < 768 ? selected : selected.getByRole("button")).toHaveAttribute("aria-current", "true");
-    const keyboardGeometry = await rowGeometry(selected, false);
+    const keyboardGeometry = await rowGeometry(selected, width! < 768);
     expectWholeRow(keyboardGeometry);
     await writeFile(info.outputPath("keyboard-geometry.json"), JSON.stringify(keyboardGeometry, null, 2));
     if (width >= 768) expect((await page.getByRole("toolbar", { name: "차트 도구 막대" }).boundingBox())?.y).toBeCloseTo(8, 0);
