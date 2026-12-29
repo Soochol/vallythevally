@@ -1,18 +1,12 @@
 .jrn-rules {
-  padding: var(--s5) 0 var(--s6);
-  border-top: 1px solid var(--line);
+  padding: var(--s6) 0;
+  border-top: 1px solid var(--line-subtle);
 }
 
-.jrn-rule-lead,
-.jrn-rule-note,
-.jrn-rule-empty {
+.jrn-rule-note {
   margin: var(--s2) 0 0;
   font-size: var(--fs-s);
   color: var(--text-3);
-}
-
-.jrn-rule-lead {
-  color: var(--text-2);
 }
 
 .jrn-rule-link {
@@ -28,7 +22,7 @@
 
 .jrn-rule-grid-layout {
   display: grid;
-  grid-template-columns: minmax(22em, 32em) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 26em) minmax(0, 1fr);
   gap: var(--s6);
   margin-top: var(--s4);
   align-items: start;
@@ -142,11 +136,17 @@
   stroke: var(--line-strong);
 }
 
+.jrn-rule-area {
+  fill: var(--text);
+  opacity: 0.045;
+}
+
 .jrn-rule-actual,
 .jrn-rule-simulated {
   fill: none;
-  stroke: var(--text-3);
-  stroke-width: 2;
+  stroke: var(--text-2);
+  stroke-width: 1.75;
+  stroke-linejoin: round;
 }
 
 .jrn-rule-simulated {

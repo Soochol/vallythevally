@@ -7,20 +7,15 @@ interface Props {
   readonly trades: readonly JournalTrade[];
   readonly grouped: boolean;
   readonly day: string;
-  readonly afterCost: boolean;
   readonly highlightKey: string | null;
   readonly onHighlight: (key: string | null) => void;
 }
 
-export function FillsTable({ trades, grouped, day, afterCost, highlightKey, onHighlight }: Props) {
-  const buys = trades.reduce((sum, t) => sum + t.buys.length, 0);
-  const sells = trades.reduce((sum, t) => sum + t.sells.length, 0);
-  const cost = trades.reduce((sum, t) => sum + t.cost, 0);
+export function FillsTable({ trades, grouped, day, highlightKey, onHighlight }: Props) {
   return (
     <div>
       <h3>
         <span className="page-part-title">체결 내역</span>
-        <span className="jrn-mute">{`매수 ${buys} · 매도 ${sells}${afterCost ? ` · 비용 ${formatWon(cost, false)}원` : ""}`}</span>
       </h3>
       <div className="jrn-fills" onMouseLeave={() => onHighlight(null)}>
         <table>

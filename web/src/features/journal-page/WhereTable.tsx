@@ -38,7 +38,7 @@ export function WhereTable<K extends string | number>({ rows, selected, rowTestI
             data-testid={rowTestId(row.key)}
             onClick={() => onToggle(row.key)}
             onMouseEnter={(event) => {
-              if (!empty) onHover({ title: row.label, rows: buildAggTooltipRows(row.agg) }, event);
+              if (!empty) onHover({ title: row.label, rows: buildAggTooltipRows(row.agg), ...(row.detail === null ? {} : { foot: row.detail }) }, event);
             }}
           >
             <span className="jrn-wt-label">{row.label}</span>
@@ -46,7 +46,6 @@ export function WhereTable<K extends string | number>({ rows, selected, rowTestI
             <span>{empty ? "–" : formatWinRate(row.agg.wr)}</span>
             {empty ? <span /> : <SignedBar value={row.agg.net} widest={widest} />}
             <span className={tone === "" ? "" : `jrn-${tone}`}>{empty ? "–" : formatWhereWon(row.agg.net)}</span>
-            {row.detail !== null && <small className="jrn-wt-detail">{row.detail}</small>}
           </button>
         );
       })}

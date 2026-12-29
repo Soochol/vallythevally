@@ -8,7 +8,7 @@ import {
   buildStripModel,
   type StripLaneDef,
 } from "./journalWhereChartModels";
-import { formatWhereWon, formatWinRate } from "./journalWhereModel";
+import { formatWhereWon } from "./journalWhereModel";
 import type { WhereTooltipHandlers } from "./JournalWhereTimeCharts";
 
 interface StyleQuadProps extends WhereTooltipHandlers {
@@ -76,16 +76,10 @@ export function StyleQuadChart({
 
       <path d={model.curvePath} className="jrn-v2-beven" />
       <text className="jrn-v2-t" x={model.curveLabelX} y={model.curveLabelY}>
-        본전선 — 이 선 위라야 남는다
-      </text>
-      <text className="jrn-v2-tb" x={model.winZoneX} y={model.winZoneY} textAnchor="middle">
-        할수록 버는 구역
-      </text>
-      <text className="jrn-v2-tb" x={model.lossZoneX} y={model.lossZoneY} textAnchor="middle">
-        할수록 잃는 구역
+        본전선
       </text>
       <text className="jrn-v2-ts" x={model.left} y={16}>
-        손익비 (평균 수익 ÷ 평균 손실) ↑
+        손익비 ↑
       </text>
       <text className="jrn-v2-ts" x={model.width - model.right} y={model.top + model.plotHeight + 36} textAnchor="end">
         승률 →
@@ -93,7 +87,6 @@ export function StyleQuadChart({
 
       {model.bubbles.map((b) => {
         const isSelected = activeStyle === b.style.idx;
-        const styleClass = `jrn-v2-s${b.style.idx}`;
         return (
           <g
             key={b.style.idx}
@@ -104,23 +97,19 @@ export function StyleQuadChart({
                 cx={b.cx}
                 cy={b.cy}
                 r={b.r}
-                className={`jrn-v2-bubble-pin ${styleClass}-stroke`}
+                className={`jrn-v2-bubble-pin${b.netTone ? ` jrn-v2-fill-${b.netTone}` : ""}`}
               />
             ) : (
               <circle
                 cx={b.cx}
                 cy={b.cy}
                 r={b.r}
-                className={`jrn-v2-dot jrn-v2-bubble ${styleClass}-fill`}
+                className={`jrn-v2-dot jrn-v2-bubble jrn-v2-fill-${b.netTone || "ink"}`}
               />
             )}
             {isSelected && <circle cx={b.cx} cy={b.cy} r={b.r + 3.5} className="jrn-v2-sel-ring" />}
-            <text className="jrn-v2-tb jrn-v2-halo" x={b.labelX} y={b.cy - 2} textAnchor={b.labelAnchor}>
-              {`${b.style.name} · ${b.agg.n}건`}
-            </text>
-            <text className="jrn-v2-t jrn-v2-num jrn-v2-halo" x={b.labelX} y={b.cy + 13} textAnchor={b.labelAnchor}>
-              {b.detailText}
-              <tspan className={`jrn-v2-tn${b.netTone ? ` jrn-v2-fill-${b.netTone}` : ""}`}>{b.netText}</tspan>
+            <text className="jrn-v2-tb jrn-v2-halo" x={b.labelX} y={b.cy + 5} textAnchor={b.labelAnchor}>
+              {b.style.name}
             </text>
             <circle
               className="jrn-v2-dothit jrn-v2-clickable"
@@ -199,10 +188,10 @@ export function LaneStripChart({
       ))}
 
       <text className="jrn-v2-ts" x={model.minX} y={18}>
-        ← 손실 거래
+        ← 손실
       </text>
       <text className="jrn-v2-ts" x={model.maxX} y={18} textAnchor="end">
-        수익 거래 →
+        수익 →
       </text>
 
       {model.lanes.map((lane, idx) => {
@@ -222,12 +211,14 @@ export function LaneStripChart({
               />
             )}
             {lane.lane.toneClass !== null && <circle cx={20} cy={lane.centerY - 9} r={5} className={lane.lane.toneClass} />}
-            <text className="jrn-v2-tb" x={lane.lane.toneClass === null ? 14 : 32} y={lane.centerY - 5}>
+            <text className="jrn-v2-tb" x={lane.lane.toneClass === null ? 14 : 32} y={lane.centerY - (lane.agg.n > 0 ? -4 : 5)}>
               {lane.lane.label}
             </text>
-            <text className="jrn-v2-t jrn-v2-num" x={14} y={lane.centerY + 13}>
-              {lane.agg.n > 0 ? `${lane.agg.n}건 · 승률 ${formatWinRate(lane.agg.wr)}` : emptyLabel}
-            </text>
+            {lane.agg.n === 0 && (
+              <text className="jrn-v2-t jrn-v2-num" x={14} y={lane.centerY + 13}>
+                {emptyLabel}
+              </text>
+            )}
             <rect
               className="jrn-v2-hit jrn-v2-clickable"
               x={8}
@@ -369,13 +360,10 @@ export function HoldMirrorChart({
                 <text
                   className="jrn-v2-tn jrn-v2-num jrn-v2-fill-ink"
                   x={b.cx}
-                  y={b.winBarTopY - 18}
+                  y={b.winBarTopY - 7}
                   textAnchor="middle"
                 >
                   {formatWhereWon(b.agg.gw)}
-                </text>
-                <text className="jrn-v2-ts" x={b.cx} y={b.winBarTopY - 5} textAnchor="middle">
-                  {`${b.agg.w}승`}
                 </text>
               </>
             )}
@@ -390,9 +378,6 @@ export function HoldMirrorChart({
                 >
                   {formatWhereWon(b.agg.gl)}
                 </text>
-                <text className="jrn-v2-ts" x={b.cx} y={b.lossBarBottomY + 28} textAnchor="middle">
-                  {`${b.agg.l}패`}
-                </text>
               </>
             )}
             <text className="jrn-v2-tb" x={b.cx} y={model.labelY} textAnchor="middle">
@@ -404,7 +389,7 @@ export function HoldMirrorChart({
               y={model.labelY + 16}
               textAnchor="middle"
             >
-              {b.agg.n > 0 ? `순 ${formatWhereWon(b.agg.net)}` : emptyLabel}
+              {b.agg.n > 0 ? formatWhereWon(b.agg.net) : emptyLabel}
             </text>
             <rect
               className="jrn-v2-hit jrn-v2-clickable"
@@ -431,10 +416,10 @@ export function HoldMirrorChart({
         y2={model.rugY}
       />
       <text className="jrn-v2-ts" x={model.left - 10} y={model.rugY - 8} textAnchor="end">
-        수익 거래
+        수익
       </text>
       <text className="jrn-v2-ts" x={model.left - 10} y={model.rugY + 17} textAnchor="end">
-        손실 거래
+        손실
       </text>
 
       {model.rugTicks.map((tick) => (

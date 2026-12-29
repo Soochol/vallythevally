@@ -8,7 +8,7 @@ export function ReplayBar({ replay }: { replay: Replay }) {
   return (
     <div className="jrn-replay" role="group" aria-label="다시 보기" data-testid="journal-replay">
       <button type="button" className="btn" data-testid="journal-replay-play" disabled={!replay.available} onClick={replay.toggle}>
-        {replay.playing ? "❚❚ 멈춤" : replay.active ? "▶ 이어 보기" : "▶ 산 순간부터 다시 보기"}
+        {replay.playing ? "❚❚ 멈춤" : replay.active ? "▶ 이어 보기" : "▶ 다시 보기"}
       </button>
       <button type="button" className="jrn-icon-btn" aria-label="한 봉 뒤로" disabled={!replay.available} onClick={() => replay.step(-1)}>‹</button>
       <input

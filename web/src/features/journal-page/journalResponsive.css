@@ -1,5 +1,4 @@
 @media (width < 77.5rem) {
-  .jrn-band { grid-template-columns: minmax(0, 1fr); gap: var(--s4); }
   .jrn-root .jrn-list-col { contain: none; min-height: 0; }
   .jrn-studio { grid-template-columns: minmax(0, 1fr); row-gap: var(--s5); }
   .jrn-studio::before { display: none; }

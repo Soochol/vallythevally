@@ -135,7 +135,9 @@
 
 .jrn-v2-dot { stroke: var(--surface); stroke-width: 2; }
 .jrn-v2-bubble { fill-opacity: 0.9; }
-.jrn-v2-bubble-pin { fill: none; stroke-width: 2.5; }
+.jrn-v2-bubble-pin { fill: none; stroke: var(--text-3); stroke-width: 2.5; }
+.jrn-v2-bubble-pin.jrn-v2-fill-up { fill: none; stroke: var(--up); }
+.jrn-v2-bubble-pin.jrn-v2-fill-dn { fill: none; stroke: var(--down); }
 .jrn-v2-sel-frame { fill: none; stroke: var(--text); stroke-width: 1.5; pointer-events: none; }
 .jrn-v2-sel-ring { fill: none; stroke: var(--text); stroke-width: 1.5; pointer-events: none; }
 .jrn-v2-dim { opacity: 0.36; }
@@ -200,23 +202,40 @@
   opacity: 0.18;
 }
 
-.jrn-where-sub { margin: 0 0 var(--s4); color: var(--text-2); font-size: var(--fs-s); }
-.jrn-part { display: grid; grid-template-columns: minmax(0, 26em) minmax(0, 1fr); gap: var(--s6); padding: var(--s5) 0; border-top: 1px solid var(--line); }
-.jrn-part h3 { margin: 0 0 var(--s2); }
+.jrn-where > .jrn-band-head { margin-bottom: 0; }
+.jrn-part { display: grid; grid-template-columns: minmax(0, 26em) minmax(0, 1fr); gap: var(--s4) var(--s6); align-items: start; padding: var(--s6) 0; }
+.jrn-part + .jrn-part { border-top: 1px solid var(--line-subtle); }
+.jrn-part h3 { align-self: center; margin: 0; }
+.jrn-part-top { display: flex; align-items: center; justify-content: space-between; gap: var(--s4); min-width: 0; min-height: var(--ctl-m); }
+.jrn-part-top .jrn-v2-conclusion { min-width: 0; max-width: none; font-size: var(--fs-b); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.jrn-part-top .ui-seg { flex: none; margin-left: auto; }
 .jrn-part-lead, .jrn-part-graph { min-width: 0; }
-.jrn-part-views { display: flex; justify-content: flex-end; min-height: var(--ctl-m); }
-.jrn-wt { display: flex; flex-direction: column; margin-top: var(--s3); }
+.jrn-wt { display: flex; flex-direction: column; }
 .jrn-wt-head, .jrn-wt-row { display: grid; grid-template-columns: minmax(0, 1fr) 2.5em 3em 6em 5em; gap: var(--s2); align-items: center; text-align: right; font-variant-numeric: tabular-nums; }
 .jrn-wt .jrn-wt-head { padding-inline: 0; }
 .jrn-wt-head > span:first-child, .jrn-wt-label { text-align: left; }
-.jrn-wt-row { min-height: var(--ctl-m); padding: var(--s1) 0; border: 0; border-radius: var(--r-s); background: transparent; color: var(--text); font-size: var(--fs-s); cursor: pointer; }
+.jrn-wt-row { width: calc(100% + var(--s2) * 2); min-height: calc(var(--ctl-m) + var(--s1) + var(--s0)); margin-inline: calc(var(--s2) * -1); padding: 0 var(--s2); border: 0; border-radius: var(--r-s); background: transparent; color: var(--text); font-size: var(--fs-b); cursor: pointer; }
+.jrn-wt-row > span:nth-child(2), .jrn-wt-row > span:nth-child(3) { color: var(--text-2); }
+.jrn-wt-row > span:last-child { font-weight: 500; }
+.jrn-wt-row:disabled > span { color: var(--text-3); }
+.jrn-wt .jrn-sbar { height: calc(var(--s1) + var(--s0)); }
+.jrn-wt .jrn-sbar::before { top: calc(var(--s1) * -1); bottom: calc(var(--s1) * -1); background: var(--line); }
 .jrn-wt-row:hover:not(:disabled) { background: var(--hover); }
 .jrn-wt-row[aria-pressed="true"] { background: var(--raised); font-weight: 600; }
 .jrn-wt-row:disabled { color: var(--text-3); cursor: default; }
-.jrn-wt-detail { grid-column: 1 / -1; text-align: left; color: var(--text-3); font-size: var(--fs-xs); font-weight: 400; }
 .jrn-part .jrn-hit { position: static; background: transparent; }
+.jrn-part rect:is(.jrn-v2-fill-up, .jrn-v2-fill-dn) { fill-opacity: 0.6; }
+.jrn-part :is(.jrn-v2-area-up, .jrn-v2-area-dn) { opacity: 0.05; }
+.jrn-part :is(.jrn-v2-line-up, .jrn-v2-line-dn) { stroke-width: 1.75; }
+.jrn-part .jrn-v2-tick { stroke-width: 1.25; opacity: 0.36; }
+.jrn-part .jrn-v2-ax { stroke: var(--line); }
+.jrn-part :is(.jrn-v2-zone-up, .jrn-v2-zone-dn) { fill-opacity: 0.4; }
+.jrn-part .jrn-v2-beven { stroke: var(--text-3); stroke-width: 1.25; stroke-dasharray: 5 5; }
+.jrn-part .jrn-v2-bubble { fill-opacity: 0.85; stroke: var(--page-bg); stroke-width: 3; }
+.jrn-part :is(.jrn-v2-rug-up, .jrn-v2-rug-dn) { stroke-width: 1.5; opacity: 0.5; }
+.jrn-part .jrn-v2-median-stem { stroke: var(--text-3); stroke-width: 1; }
 @media (max-width: 1280px) {
-  .jrn-part { grid-template-columns: minmax(0, 1fr); gap: var(--s4); }
+  .jrn-part { grid-template-columns: minmax(0, 1fr); gap: var(--s3); }
 }
 
 .jrn-an-page {

@@ -30,7 +30,7 @@ export function MemoPanel(props: Props) {
   return (
     <div className="jrn-memo-area">
       <h3>
-        <label className="page-part-title" htmlFor={MEMO_INPUT_ID}>복기 메모 · 태그</label>
+        <label className="page-part-title" htmlFor={MEMO_INPUT_ID}>메모</label>
         <SaveIndicator {...props} />
       </h3>
       {failed !== null && (
@@ -53,7 +53,7 @@ export function MemoPanel(props: Props) {
       <textarea
         id={MEMO_INPUT_ID}
         data-testid="journal-memo-input"
-        placeholder={held ? "왜 샀는지, 어디서 팔지 적어 두세요" : "왜 샀고, 왜 그때 팔았는지 적어 보세요"}
+        placeholder={held ? "왜 샀나, 어디서 팔까" : "왜 사고 왜 팔았나"}
         value={note.memo}
         onChange={(event) => onMemo(event.target.value)}
         onBlur={onFlush}
@@ -62,7 +62,7 @@ export function MemoPanel(props: Props) {
         <button type="button" className="btn" data-testid="journal-next-trade" disabled={!hasNext} onClick={onNext}>
           {reviewed ? "저장하고 다음 매매" : "다음 매매"} <Kbd aria-hidden="true">Ctrl Enter</Kbd>
         </button>
-        <span className="jrn-mute">{reviewed ? (hasNext ? "" : "모두 복기했습니다") : "아직 복기하지 않았습니다"}</span>
+        <span className="jrn-mute">{reviewed ? (hasNext ? "" : "모두 복기함") : "복기 전"}</span>
         <span className="jrn-grow" />
         <button type="button" className="jrn-txt-btn" data-testid="journal-shortcuts" onClick={onShortcuts}>단축키</button>
       </div>

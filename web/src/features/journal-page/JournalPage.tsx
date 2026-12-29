@@ -142,14 +142,15 @@ function JournalContent({ isAnalytics, publicMode, desktop }: ContentProps) {
   const patternRequested = useJournalStore((s) => s.patternRequested);
 
   useLayoutEffect(() => {
-    if (desktop) openDefaultPeriod(isAnalytics ? "month" : "day");
+    if (desktop) openDefaultPeriod(isAnalytics ? "month" : "week");
   }, [desktop, isAnalytics, openDefaultPeriod]);
 
   const fallbackToday = useMemo(() => todayKstIso(), []);
   const [openedDayFor, setOpenedDayFor] = useState("");
   const historyRange = useMemo<readonly [string, string] | null>(() => {
-    const untouchedDay = !anchorTouched && !periodPicked && period.type === "day";
-    const opening = { type: period.type, anchor: untouchedDay && openedDayFor === "" ? fallbackToday : period.anchor };
+    const opensOnLastTrade = period.type === "day" || period.type === "week";
+    const untouched = !anchorTouched && !periodPicked && opensOnLastTrade;
+    const opening = { type: period.type, anchor: untouched && openedDayFor === "" ? fallbackToday : period.anchor };
     const throughToday = (day: string) => (anchorTouched || day > fallbackToday ? day : fallbackToday);
     if (publicMode && opening.type === "day") {
       const anchor = normalizeDayString(opening.anchor || fallbackToday);
@@ -157,7 +158,7 @@ function JournalContent({ isAnalytics, publicMode, desktop }: ContentProps) {
       return [from, throughToday(anchor)];
     }
     const wanted = computeHistoryQueryRange(opening, fallbackToday);
-    return wanted === null || period.type !== "day" ? wanted : [wanted[0], throughToday(wanted[1])];
+    return wanted === null || !opensOnLastTrade ? wanted : [wanted[0], throughToday(wanted[1])];
   }, [publicMode, period, anchorTouched, periodPicked, openedDayFor, fallbackToday]);
   const historyEnabled = !demoMode && engineConnected && accountReady;
   const pickedDay = selection?.kind === "group" ? selection.key.slice(0, 10) : filters.day?.length === 10 ? filters.day : null;
@@ -290,7 +291,7 @@ function JournalContent({ isAnalytics, publicMode, desktop }: ContentProps) {
       if (serverToday !== "" && period.anchor === fallbackToday) syncInitialAnchor(serverToday);
       return;
     }
-    if (period.type !== "day") {
+    if (period.type !== "day" && period.type !== "week") {
       setOpenedDayFor("");
       if (serverToday !== "") syncInitialAnchor(serverToday);
       return;
@@ -499,7 +500,8 @@ function JournalContent({ isAnalytics, publicMode, desktop }: ContentProps) {
   }
 
   return (
-    <PageFrame title="매매 복기" titleAside={<JournalTabs analytics={isAnalytics} />} fullWidth drop>
+    <PageFrame title="매매 복기" titleDisplay="sr-only" fullWidth drop>
+      <JournalTabs analytics={isAnalytics} />
       <div className="jrn-root" data-private="" data-testid="journal-page">
         {pastCut !== null && <PastUnavailableNotice before={pastCut.before} />}
         {todayOnly ? (
@@ -557,8 +559,6 @@ function JournalContent({ isAnalytics, publicMode, desktop }: ContentProps) {
             onSaveMemo={publicMode && !demoMode ? publicNotes.saveMemo : undefined}
             onToggleTradeTag={publicMode && !demoMode ? publicNotes.toggleTradeTag : undefined}
             onFlushMemo={publicMode && !demoMode ? publicNotes.flushPending : undefined}
-            forensicsItems={demoMode ? [] : (forensicsQuery.data?.items ?? [])}
-            forensicsLoading={!demoMode && forensicsEnabled && forensicsQuery.isPending}
           />
         )}
       </div>

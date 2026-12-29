@@ -152,12 +152,6 @@ export function JournalWhereSection({ periodTrades, patternIndex, filteredListCo
     setHoldTab(next);
   };
 
-  const dots = (
-    <>
-      <span><i className="jrn-v2-lg-dot jrn-bg-up" />수익</span>
-      <span><i className="jrn-v2-lg-dot jrn-bg-dn" />손실</span>
-    </>
-  );
   const hitsOf = (host: HitHost) => (hitHost === host ? hits : null);
   const tableHandlers = { onHover: handleHover, onLeave: handleLeave };
   const styleStripProps = {
@@ -181,11 +175,10 @@ export function JournalWhereSection({ periodTrades, patternIndex, filteredListCo
           </button>
         )}
       </div>
-      <p className="jrn-where-sub">줄을 누르면 그 매매만 남고, 목록과 아래 분석도 함께 바뀝니다.</p>
 
       <JournalWherePart
         id="time"
-        title="언제 벌고 잃었나"
+        title="시간"
         conclusion={timeConclusion}
         hits={hitsOf("time")}
         table={
@@ -225,27 +218,11 @@ export function JournalWhereSection({ periodTrades, patternIndex, filteredListCo
             />
           )
         }
-        legend={
-          <>
-            {dots}
-            {timeTab === "ribbon" ? (
-              <>
-                <span><i className="jrn-v2-lg-tk" />체결 1건</span>
-                <span className="jrn-mute">장 초반 30분과 동시호가는 넓게 그립니다</span>
-              </>
-            ) : (
-              <>
-                <span className="jrn-mute">칸 숫자는 거래 수, 색이 진할수록 금액이 큽니다</span>
-                <span className="jrn-mute">옅은 칸은 산 시각보다 앞서 팔 수 없어 비어 있습니다</span>
-              </>
-            )}
-          </>
-        }
       />
 
       <JournalWherePart
         id="style"
-        title="어떤 방식으로 벌고 잃었나"
+        title="방식"
         conclusion={styleConclusion}
         hits={hitsOf("style")}
         note={
@@ -285,26 +262,11 @@ export function JournalWhereSection({ periodTrades, patternIndex, filteredListCo
             <LaneStripChart trades={styleTrades} emptyLabel={emptyLabel} afterCost={afterCost} width={styleWidth} {...styleStripProps} {...tableHandlers} />
           )
         }
-        legend={
-          activeStyleTab === "quad" ? (
-            WHERE_STYLES.map((style) => (
-              <span key={style.idx}>
-                <i className={`jrn-v2-lg-dot jrn-v2-bg-s${style.idx}`} />
-                {style.name} <span className="jrn-mute">{style.sub}</span>
-              </span>
-            ))
-          ) : (
-            <>
-              {dots}
-              <span><i className="jrn-v2-lg-tk jrn-v2-lg-tk-ink" />평균 수익 · 평균 손실</span>
-            </>
-          )
-        }
       />
 
       <JournalWherePart
         id="hold"
-        title="얼마나 들고 있을 때 벌고 잃었나"
+        title="보유 시간"
         conclusion={holdConclusion}
         hits={hitsOf("hold")}
         table={
@@ -345,28 +307,12 @@ export function JournalWhereSection({ periodTrades, patternIndex, filteredListCo
             />
           )
         }
-        legend={
-          <>
-            {dots}
-            {holdTab === "mirror" ? (
-              <span>
-                <i className="jrn-v2-lg-tk jrn-bg-up" />
-                <i className="jrn-v2-lg-tk jrn-bg-dn jrn-v2-lg-tk-pair" />
-                거래 1건의 보유시간
-              </span>
-            ) : (
-              <>
-                <span><i className="jrn-v2-lg-ln" />구간 중앙값</span>
-                <span><i className="jrn-v2-lg-bar" />가운데 절반이 들어가는 범위</span>
-              </>
-            )}
-          </>
-        }
       />
 
       <JournalWherePart
         id="tags"
-        title="어떤 태그에서 벌고 잃었나"
+        title="태그"
+        hint="한 매매에 태그가 여럿이면 각각 셉니다"
         conclusion={buildTagConclusion(tags)}
         hits={hitsOf("tag")}
         table={
@@ -397,7 +343,6 @@ export function JournalWhereSection({ periodTrades, patternIndex, filteredListCo
             />
           )
         }
-        legend={dots}
       />
 
       <WhereTooltip tip={tip} />

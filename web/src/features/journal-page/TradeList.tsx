@@ -100,7 +100,6 @@ function SaleRow({ sale, status, prefixDay, active, afterCost, onSelect }: {
       onClick={() => onSelect(sale.key)}
     >
       <span className="jrn-r-mark">
-        <span />
         <SymbolMark code={sale.code} name={sale.name} size="result" />
       </span>
       <span className="jrn-r-title">
@@ -146,13 +145,18 @@ function GroupRow({ group: g, dayShown, active, afterCost, glyphCap, reviewed, o
         .join(" · ");
   const held = single.held !== undefined;
   const prefixDay = !dayShown ? "" : `${dayShortLabel(g.day)} `;
+  const span = held || single.swing
+    ? null
+    : isMulti
+      ? ([g.earliestEntryMin, g.latestExitMin] as const)
+      : ([single.entryMin, single.exitMin] as const);
   const when = held
     ? `${single.entryDay === single.exitDay ? prefixDay : `${dayShortLabel(single.entryDay)} `}${formatMinutes(single.entryMin)}${single.entryDay === single.exitDay ? "에" : "부터"} 삼`
-    : isMulti
-    ? `${prefixDay}${formatMinutes(g.earliestEntryMin)}–${formatMinutes(g.latestExitMin)}`
-    : single.swing
+    : span === null
       ? `${dayShortLabel(single.entryDay)}→${dayShortLabel(single.exitDay)}`
-      : `${prefixDay}${formatMinutes(single.entryMin)}–${formatMinutes(single.exitMin)}`;
+      : `${prefixDay}${formatMinutes(span[0])}`;
+  const more = held ? `${single.qty.toLocaleString("ko-KR")}주` : isMulti ? `${g.wins}승 ${g.losses}패` : formatHoldDuration(single);
+  const whole = [g.name, span === null ? when : `${when}–${formatMinutes(span[1])}`, more, badge].filter((part) => part !== "").join(" · ");
   const unreviewed = g.trades.some((trade) => !reviewed(trade));
   return (
     <button
@@ -164,18 +168,18 @@ function GroupRow({ group: g, dayShown, active, afterCost, glyphCap, reviewed, o
       data-group-key={g.key}
       data-group-count={g.trades.length}
       data-unreviewed={unreviewed ? "" : undefined}
+      title={whole}
+      data-hover-tooltip=""
       onClick={() => onSelect(g)}
     >
       <span className="jrn-r-mark">
-        {unreviewed ? <span className="jrn-r-todo" role="img" aria-label="복기 안 함" /> : <span />}
         <SymbolMark code={g.code} name={g.name} size="result" />
       </span>
       <span className="jrn-r-title">
-        <span className="jrn-r-name" title={g.name}>{g.name}</span>
+        <span className="jrn-r-name">{g.name}</span>
         {isMulti && <span className="ui-badge jrn-cnt-pill" data-tone="accent">{`${g.trades.length}건`}</span>}
-        {badge !== "" && <span className="jrn-r-badge">{badge}</span>}
       </span>
-      <span className="jrn-r-glyph">
+      <span className="jrn-r-glyph" title={isMulti ? undefined : held ? "산 뒤 5분 최저·최고와 지금 가격" : "산 뒤 5분 최저·최고와 판 값"} data-hover-tooltip={isMulti ? undefined : ""}>
         {isMulti ? (
           <span className="jrn-wl-dots" aria-hidden="true">
             {g.trades.map((t) => {
@@ -188,10 +192,7 @@ function GroupRow({ group: g, dayShown, active, afterCost, glyphCap, reviewed, o
         )}
       </span>
       <span className={`jrn-r-pnl ${toned(g.net)}`}>{formatWon(g.net)}</span>
-      <span className="jrn-r-meta">
-        <span>{when}</span>
-        <span>{held ? `${single.qty.toLocaleString("ko-KR")}주` : isMulti ? `${g.wins}승 ${g.losses}패` : formatHoldDuration(single)}</span>
-      </span>
+      <span className="jrn-r-meta">{when}</span>
       <span className={`jrn-r-ret ${toned(g.retPct)}`}>{formatPct(g.retPct)}</span>
     </button>
   );
@@ -248,15 +249,10 @@ export function TradeList({
       <div className="jrn-quick-links" role="group" aria-label="거래 형태 빠른 거르기">
         <SlidingPlate />
         {QUICK_LABELS.map(([value, label]) => (
-          <button key={value} type="button" aria-pressed={quick === value} onClick={() => onQuick(value)}>
-            {label}{!counting && <> <span className="jrn-quick-n">{quickCount(value)}</span></>}
+          <button key={value} type="button" aria-pressed={quick === value} title={counting ? undefined : `${label} ${quickCount(value)}건`} data-hover-tooltip="" onClick={() => onQuick(value)}>
+            {label}
           </button>
         ))}
-      </div>
-      <div className="jrn-list-key" aria-hidden="true">
-        <span>종목</span>
-        <span>{heldRows.length === 0 ? "산 뒤 5분 최저·최고, 판 값" : "5분 최저·최고, 판 값·지금 가격"}</span>
-        <span>손익</span>
       </div>
 
       <div className="jrn-rows" role="listbox" aria-label="라운드트립 거래 목록">

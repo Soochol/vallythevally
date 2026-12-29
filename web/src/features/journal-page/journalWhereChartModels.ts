@@ -19,12 +19,10 @@ import {
   formatHoldMinutes,
   formatProfitRatio,
   formatWhereWon,
-  formatWinRate,
   layoutBeeswarm,
   medianOf,
   quantileOf,
   roundedVerticalBarPath,
-  STYLE_QUAD_MIN_TRADES,
   WHERE_HOLDS,
   WHERE_SESSIONS,
   WHERE_STYLES,
@@ -204,7 +202,7 @@ export function buildRibbonModel(
 
   const showSparseDots = trades.length <= 12;
   const endY = yOf(cum);
-  const endLabel = `장 마감까지 누적 ${formatWhereWon(cum)}`;
+  const endLabel = formatWhereWon(cum);
   const labelSpots = placeRibbonLabels(
     [
       {
@@ -412,8 +410,6 @@ export interface QuadBubbleModel {
   readonly pinned: boolean;
   readonly labelX: number;
   readonly labelAnchor: "start" | "end";
-  readonly detailText: string;
-  readonly netText: string;
   readonly netTone: WhereTone;
   readonly tooltip: WhereTooltipContent;
 }
@@ -493,7 +489,6 @@ export function buildQuadModel(
     const r = pinned ? Math.min(rawR, 12) : rawR;
     const placeLeft = cx > width - right - 240;
     const be = breakevenRatio(agg.wr);
-    const ratioPart = pinned ? (agg.w > 0 ? "손실 없음" : "수익 없음") : agg.pf!.toFixed(2);
     bubbles.push({
       style,
       agg,
@@ -503,8 +498,6 @@ export function buildQuadModel(
       pinned,
       labelX: placeLeft ? cx - r - 9 : cx + r + 9,
       labelAnchor: placeLeft ? "end" : "start",
-      detailText: `승률 ${formatWinRate(agg.wr)} · 손익비 ${ratioPart} · `,
-      netText: formatWhereWon(agg.net),
       netTone: toneClass(agg.net),
       tooltip: {
         title: `${style.name} — ${style.sub}`,
@@ -758,19 +751,17 @@ export function buildMirrorModel(
   const losses = trades.filter((t) => tradePnl(t, afterCost) < 0);
   const mw = medianOf(wins.map((t) => t.holdMin));
   const ml = medianOf(losses.map((t) => t.holdMin));
-  const word = trades.length < STYLE_QUAD_MIN_TRADES ? "" : "중앙 ";
 
   const medianMarkers: MirrorMedianMarker[] = [];
   if (mw !== null) {
     const x = scale.xOfMinutes(mw, wins.some((t) => t.swing));
     const y = rugY - 32;
     const placeRight = x < width - right - 230;
-    const extra = ml !== null && mw > ml * 1.3 ? ` · 손실보다 ${(mw / Math.max(1, ml)).toFixed(1)}배 오래 보유` : "";
     medianMarkers.push({
       kind: "win",
       x,
       y,
-      text: `수익 거래 ${word}${formatHoldMinutes(mw)}${extra}`,
+      text: `수익 ${formatHoldMinutes(mw)}`,
       textX: placeRight ? x + 11 : x - 11,
       anchor: placeRight ? "start" : "end",
     });
@@ -779,12 +770,11 @@ export function buildMirrorModel(
     const x = scale.xOfMinutes(ml, losses.some((t) => t.swing));
     const y = rugY + 32;
     const placeRight = x < width - right - 230;
-    const extra = mw !== null && ml > mw ? ` · 수익보다 ${(ml / Math.max(1, mw)).toFixed(1)}배 오래 보유` : "";
     medianMarkers.push({
       kind: "loss",
       x,
       y,
-      text: `손실 거래 ${word}${formatHoldMinutes(ml)}${extra}`,
+      text: `손실 ${formatHoldMinutes(ml)}`,
       textX: placeRight ? x + 11 : x - 11,
       anchor: placeRight ? "start" : "end",
     });

@@ -101,7 +101,6 @@ export function JournalRulesSection({ trades, periodTradeCount, notes, patterns,
   return (
     <section ref={sectionRef} id={RULES_SECTION_ID} className="jrn-rules" aria-label="이렇게 했다면" data-testid="journal-rules">
       <h2 className="jrn-band-title page-section-title">이렇게 했다면</h2>
-      <p className="jrn-rule-lead">규칙을 켜면 이 기간의 매매 전체를 그 규칙대로 다시 계산합니다. 지난 매매로 계산한 값이라 앞으로도 같다는 뜻은 아닙니다.</p>
       {trades.length < periodTradeCount && (
         <p className="jrn-rule-note">
           지금은 걸러 둔 매매 {trades.length}건만 계산합니다.{" "}
@@ -110,16 +109,18 @@ export function JournalRulesSection({ trades, periodTradeCount, notes, patterns,
       )}
       <div className="jrn-rule-grid-layout">
         <div>
-          <p className="jrn-rule-result" aria-live="polite" data-testid="journal-rule-result">
-            {computing ? (
-              <span>계산 중입니다</span>
-            ) : (
-              <>
-                {headline.amount !== null && <b className={`jrn-${toneClass(combined.difference) || "flat"}`}>{headline.amount}</b>}
-                <span>{headline.rest}</span>
-              </>
-            )}
-          </p>
+          {rules.length > 0 && (
+            <p className="jrn-rule-result" aria-live="polite" data-testid="journal-rule-result">
+              {computing ? (
+                <span>계산 중입니다</span>
+              ) : (
+                <>
+                  {headline.amount !== null && <b className={`jrn-${toneClass(combined.difference) || "flat"}`}>{headline.amount}</b>}
+                  <span>{headline.rest}</span>
+                </>
+              )}
+            </p>
+          )}
           {active.length > 1 && (
             <p className="jrn-rule-note">규칙 {active.length}개를 함께 지켰을 때입니다. 같은 매매에 겹치는 규칙이 있어 하나씩 더한 값과 다를 수 있습니다.</p>
           )}
@@ -150,9 +151,7 @@ export function JournalRulesSection({ trades, periodTradeCount, notes, patterns,
             </p>
           )}
           {demo && <p className="jrn-rule-note">예시에서 만든 규칙은 저장하지 않습니다.</p>}
-          {rules.length === 0 ? (
-            <p className="jrn-rule-empty">규칙이 없습니다. 아래에서 하나 추가해 보세요.</p>
-          ) : (
+          {rules.length > 0 && (
             <ul ref={listRef} className="jrn-rule-list">
               {rules.map((rule) => (
                 <RuleRow

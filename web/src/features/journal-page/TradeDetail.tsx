@@ -1,6 +1,6 @@
 import { SymbolMark } from "../list/SymbolMark";
 import { Segmented } from "../ui/Segmented";
-import { DOW_KO, dayOfWeek, formatHoldDuration, formatMinutes, formatPct, formatWon, toneClass, compactWonAmount } from "./journalEngine";
+import { DOW_KO, dayOfWeek, dayShortLabel, formatHoldDuration, formatMinutes, formatPct, formatWon, toneClass, compactWonAmount } from "./journalEngine";
 import { JOURNAL_TFS, type JournalSymbolGroup, type JournalTf, type JournalTrade } from "./journalTypes";
 
 export interface DetailTotals {
@@ -28,22 +28,22 @@ const dayText = (day: string): string => {
 
 const toned = (value: number): string => (toneClass(value) === "" ? "" : `jrn-${toneClass(value)}`);
 
-function sentence(trade: JournalTrade | null, group: JournalSymbolGroup, sold: boolean, soldAlongside: number): string {
-  if (trade === null) return `${dayText(group.day)}에 ${group.trades.length}번 매매했습니다`;
-  const bought = `${dayText(trade.entryDay)} ${DOW_KO[dayOfWeek(trade.entryDay)]} ${formatMinutes(trade.entryMin)}에 사서`;
-  if (!sold) return `${dayText(trade.entryDay)} ${DOW_KO[dayOfWeek(trade.entryDay)]} ${formatMinutes(trade.entryMin)}에 샀습니다`;
+function timeline(trade: JournalTrade | null, group: JournalSymbolGroup, sold: boolean, soldAlongside: number, singleDay: boolean): string {
+  if (trade === null) return `${singleDay ? "" : `${dayText(group.day)} · `}${group.trades.length}번 매매`;
+  const boughtAt = `${dayText(trade.entryDay)} ${DOW_KO[dayOfWeek(trade.entryDay)]} ${formatMinutes(trade.entryMin)}`;
+  if (!sold) return `${boughtAt} 매수`;
   if (trade.held !== undefined) {
-    const holding = `${dayText(trade.entryDay)} ${DOW_KO[dayOfWeek(trade.entryDay)]} ${formatMinutes(trade.entryMin)}에 샀고 ${trade.qty.toLocaleString("ko-KR")}주를 들고 있습니다`;
-    return soldAlongside > 0 ? `${holding}. 함께 산 ${soldAlongside.toLocaleString("ko-KR")}주는 팔았습니다` : holding;
+    const holding = `${boughtAt} 매수 · ${trade.qty.toLocaleString("ko-KR")}주 보유`;
+    return soldAlongside > 0 ? `${holding} · ${soldAlongside.toLocaleString("ko-KR")}주 매도` : holding;
   }
-  return trade.swing
-    ? `${bought} ${dayText(trade.exitDay)} ${formatMinutes(trade.exitMin)}에 팔았습니다`
-    : `${bought} ${formatHoldDuration(trade)} 뒤 팔았습니다`;
+  if (trade.swing) return `${dayShortLabel(trade.entryDay)} ${formatMinutes(trade.entryMin)} → ${dayShortLabel(trade.exitDay)} ${formatMinutes(trade.exitMin)}`;
+  return `${singleDay ? "" : `${dayShortLabel(trade.entryDay)} `}${formatMinutes(trade.entryMin)}–${formatMinutes(trade.exitMin)} · ${formatHoldDuration(trade)}`;
 }
 
-export function TradeDetailHead({ group, trade, totals, tf, onTf, position, sold, soldAlongside }: {
+export function TradeDetailHead({ group, trade, totals, tf, onTf, position, sold, soldAlongside, singleDay }: {
   sold: boolean;
   soldAlongside: number;
+  singleDay: boolean;
   group: JournalSymbolGroup;
   trade: JournalTrade | null;
   totals: DetailTotals;
@@ -58,10 +58,9 @@ export function TradeDetailHead({ group, trade, totals, tf, onTf, position, sold
         <SymbolMark code={group.code} name={group.name} />
         <div>
           <div className="jrn-d-title">
-            <b className="page-section-title" data-testid="journal-detail-name">{group.name}</b>
-            <span className="jrn-code">{nxt ? `${group.code} NXT` : group.code}</span>
+            <b className="page-section-title" data-testid="journal-detail-name" title={nxt ? `${group.code} NXT` : group.code} data-hover-tooltip="">{group.name}</b>
           </div>
-          <p className="jrn-d-sentence">{sentence(trade, group, sold, soldAlongside)}</p>
+          <p className="jrn-d-sentence">{timeline(trade, group, sold, soldAlongside, singleDay)}</p>
         </div>
       </div>
       <div className="jrn-d-head-right">
@@ -90,11 +89,11 @@ export function TradeDetailHead({ group, trade, totals, tf, onTf, position, sold
 function AfterBuy({ trade }: { trade: JournalTrade }) {
   if (trade.afterBuy === null) return null;
   return (
-    <div>
-      <dt>산 뒤 5분 최저, 최고</dt>
+    <div title="산 뒤 5분 최저 · 최고" data-hover-tooltip="">
+      <dt>산 뒤 5분</dt>
       <dd>
         <span className="jrn-dn">{formatPct(trade.afterBuy.low)}</span>
-        {", "}
+        <i>·</i>
         <span className="jrn-up">{formatPct(trade.afterBuy.high)}</span>
       </dd>
     </div>
@@ -109,14 +108,26 @@ export function TradeFacts({ group, trade, totals, unsold, afterBuySeen }: {
   afterBuySeen: boolean;
 }) {
   return (
-    <dl className="jrn-d-stats">
-      <div>
-        <dt>{unsold === null ? trade?.held === undefined ? "평균 매수가, 판 값" : "평균 매수가, 지금 가격" : "평균 매수가"}</dt>
-        <dd>{unsold === null ? `${formatWon(totals.avgBuy, false)}원, ${formatWon(totals.avgSell, false)}원` : `${formatWon(unsold.avgBuy, false)}원`}</dd>
+    <dl className="jrn-d-drop" data-testid="journal-detail-facts">
+      <div title={unsold === null ? trade?.held === undefined ? "평균 매수가 → 판 값" : "평균 매수가 → 지금 가격" : "평균 매수가"} data-hover-tooltip="">
+        <dt>가격</dt>
+        <dd>
+          {formatWon((unsold ?? totals).avgBuy, false)}
+          {unsold === null && (
+            <>
+              <i>→</i>
+              {formatWon(totals.avgSell, false)}
+            </>
+          )}
+        </dd>
       </div>
-      <div>
-        <dt>수량, 산 금액</dt>
-        <dd>{`${(unsold ?? totals).qty.toLocaleString("ko-KR")}주, ${compactWonAmount((unsold ?? totals).buyAmt)}`}</dd>
+      <div title="수량 · 산 금액" data-hover-tooltip="">
+        <dt>수량</dt>
+        <dd>
+          {`${(unsold ?? totals).qty.toLocaleString("ko-KR")}주`}
+          <i>·</i>
+          {compactWonAmount((unsold ?? totals).buyAmt)}
+        </dd>
       </div>
       {trade === null ? (
         <>

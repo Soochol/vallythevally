@@ -133,7 +133,7 @@ export function JournalTopBar({
               <progress max={tradeCount} value={reviewedCount} aria-label="복기한 매매" />
               {left > 0 ? (
                 <button type="button" className="jrn-txt-btn" aria-pressed={quick === "unreviewed"} onClick={() => setQuick(quick === "unreviewed" ? "all" : "unreviewed")}>
-                  {`남은 ${left}건 보기`}
+                  남은 것만
                 </button>
               ) : (
                 <span className="jrn-mute">모두 마침</span>

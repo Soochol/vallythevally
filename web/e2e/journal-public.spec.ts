@@ -31,13 +31,6 @@ test("공개 모드 매매 복기는 직결 엔진으로 지난 날 체결을 �
   await page.getByRole("button", { name: "이전 기간" }).click();
   await expect(page.getByTestId("journal-detail-name")).toHaveText("삼성전자");
 
-  const forensicsPanel = page.getByTestId("journal-forensics-panel");
-  await expect(forensicsPanel).toBeVisible();
-  await expect(forensicsPanel).toContainText("체결 후 최대 상승");
-  await expect(forensicsPanel).toContainText("+2.29%");
-  await expect(forensicsPanel).toContainText("프로그램 순매수");
-  await expect(forensicsPanel).toContainText("+160.0백만원");
-
   const memoInput = page.getByTestId("journal-memo-input");
   const putDone = page.waitForResponse(
     (res) => res.request().method() === "PUT" && new URL(res.url()).pathname === `/v1/documents/journal/${day.pastMonth}` && res.status() === 200,
@@ -80,7 +73,7 @@ test("공개 모드 매매 복기는 직결 엔진으로 지난 날 체결을 �
   expect(findForbiddenPublicCopy(visibleText)).toBeNull();
 });
 
-test("공용 시세 자료가 없는 날은 체결 목록을 유지하고 포렌식 패널에 자료 없음 안내를 보인다", async ({ page, context, scenario, kiwoom, gateway }) => {
+test("공용 시세 자료가 없는 날에도 체결 목록을 보인다", async ({ page, context, scenario, kiwoom, gateway }) => {
   await page.clock.setSystemTime(TRADING_DAY_MORNING);
   const day = createJournalSampleDay(TRADING_DAY_MORNING.getTime());
   await showDirectMeta(context, gateway);
@@ -99,7 +92,6 @@ test("공용 시세 자료가 없는 날은 체결 목록을 유지하고 포렌
   await page.getByRole("group", { name: "기간 단위" }).getByRole("button", { name: "일", exact: true }).click();
   await page.getByRole("button", { name: "이전 기간" }).click();
   await expect(page.getByTestId("journal-detail-name")).toHaveText("삼성전자");
-  await expect(page.getByTestId("journal-forensics-missing")).toHaveText("이 날의 시세 자료가 없어 분석을 보여 줄 수 없습니다");
   await expect(page.locator(".jrn-fills")).toContainText("70,000");
   await expect(page.locator(".jrn-fills")).toContainText("72,000");
 

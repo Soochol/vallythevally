@@ -1,6 +1,5 @@
 import { scrollBehavior } from "../../lib/motion";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ExecutionForensic } from "../../api/generated/ExecutionForensic";
 import { FillsNeeded, type FillRequest } from "./AllFillsRequest";
 import { FilteredResults } from "./FilteredResults";
 import { isHeldId, soldAfterHeld, soldAlongside, type HeldInPeriod } from "./heldTrades";
@@ -9,7 +8,6 @@ import { FillsTable } from "./FillsTable";
 import { fillOfKey, keyedFills } from "./journalFills";
 import { JournalCandleChart } from "./JournalCandleChart";
 import { JournalEntryCard } from "./JournalEntryCard";
-import { JournalForensicsPanel } from "./JournalForensicsPanel";
 import { JournalSummaryBand } from "./JournalSummaryBand";
 import { JournalTopBar } from "./JournalTopBar";
 import { MEMO_INPUT_ID, MemoPanel } from "./MemoPanel";
@@ -24,7 +22,6 @@ import {
   formatPeriodLabel,
   formatWon,
   isPeriodAtToday,
-  matchTradeFilter,
   resolveNote,
   toneClass,
   tradePnl,
@@ -43,7 +40,7 @@ import { HistoryGapState, type HistoryGap } from "./HistoryGapState";
 import { JournalWhereSection } from "./JournalWhereSection";
 import { ReplayBar } from "./replay/ReplayBar";
 import { useReplay } from "./replay/useReplay";
-import { isReviewed, matchesQuick, nextUnreviewed, observations, pnlBuckets } from "./review";
+import { isReviewed, matchesQuick, nextUnreviewed, observations } from "./review";
 import { listRows, salesMatchingFilters, type OpenSale, type SaleStatus } from "./realizedTrades";
 import { JournalRulesSection } from "./rules/JournalRulesSection";
 import { SaleDetail } from "./SaleDetail";
@@ -78,8 +75,6 @@ interface Props {
   readonly onSaveMemo?: (trade: JournalTrade, memo: string, fallbackTags: readonly string[]) => void;
   readonly onToggleTradeTag?: (trade: JournalTrade, tag: string, fallbackMemo: string, fallbackTags: readonly string[]) => void;
   readonly onFlushMemo?: () => void;
-  readonly forensicsItems?: readonly ExecutionForensic[];
-  readonly forensicsLoading?: boolean;
 }
 
 type ResolvedSelection =
@@ -111,8 +106,6 @@ export function JournalStudioView({
   onSaveMemo,
   onToggleTradeTag,
   onFlushMemo,
-  forensicsItems = [],
-  forensicsLoading = false,
 }: Props) {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const scrollTop = () => {
@@ -273,24 +266,7 @@ export function JournalStudioView({
   }, [activeTrades, afterCost]);
 
   const selectedNote = selectedTrade ? resolveNote(selectedTrade, notes) : null;
-  const activeForensics = useMemo(() => {
-    if (forensicsItems.length === 0 || activeTrades.length === 0) return [];
-    const orderNos = new Set<string>();
-    for (const trade of activeTrades) {
-      for (const fill of trade.buys) orderNos.add(fill.orderNo);
-      for (const fill of trade.sells) orderNos.add(fill.orderNo);
-    }
-    return forensicsItems.filter((item) => orderNos.has(item.orderNo));
-  }, [forensicsItems, activeTrades]);
   const periodLabel = formatPeriodLabel(period, range);
-  const bucketTrades = useMemo(
-    () => periodTrades.filter((t) => matchTradeFilter(t, filters, notes, afterCost, pattern.index, "day")),
-    [periodTrades, filters, notes, afterCost, pattern.index],
-  );
-  const buckets = useMemo(
-    () => pnlBuckets(bucketTrades, range, period.type, afterCost, salesMatchingFilters(sales, { ...filters, day: null }, "all")),
-    [bucketTrades, range, period.type, afterCost, sales, filters],
-  );
   const reviewed = useCallback((trade: JournalTrade) => isReviewed(trade, notes[trade.id]), [notes]);
   const reviewable = useMemo(() => [...filteredTrades, ...held.filtered], [filteredTrades, held.filtered]);
   const reviewedCount = useMemo(() => reviewable.filter(reviewed).length, [reviewable, reviewed]);
@@ -420,11 +396,6 @@ export function JournalStudioView({
             allPeriod={period.type === "all"}
             afterCost={afterCost}
             summary={summary}
-            counting={counting}
-            heldCount={held.filtered.length}
-            buckets={buckets}
-            activeBucket={period.type === "day" ? (selectedTrade?.id ?? null) : filters.day}
-            onPick={(bucket) => (period.type === "day" ? selectTrade(bucket.key) : toggleFilter("day", bucket.key))}
           />
 
           <section className="jrn-studio page-split" aria-label="타점 복기 스튜디오">
@@ -462,7 +433,7 @@ export function JournalStudioView({
                 <div className="jrn-detail-empty">거래를 선택하면 차트와 체결 내역이 표시됩니다</div>
               ) : (
                 <>
-                  <TradeDetailHead group={activeGroup} trade={selectedTrade} totals={activeTotals} tf={activeTf} onTf={setTf} position={position} sold={unsold === null} soldAlongside={selectedHeld === null ? 0 : soldAlongside(selectedHeld, allTrades)} />
+                  <TradeDetailHead group={activeGroup} trade={selectedTrade} totals={activeTotals} tf={activeTf} onTf={setTf} position={position} sold={unsold === null} soldAlongside={selectedHeld === null ? 0 : soldAlongside(selectedHeld, allTrades)} singleDay={range[0] === range[1]} />
 
                   {activeGroup.trades.length > 1 && (
                     <div className="jrn-rt-tabs" role="group" aria-label="회차 선택" data-testid="journal-rt-tabs">
@@ -522,8 +493,6 @@ export function JournalStudioView({
 
                   {selectedTrade !== null && <ReplayBar replay={replay} />}
 
-                  {unsold === null && <JournalForensicsPanel items={activeForensics} loading={forensicsLoading} />}
-
                   <div className="jrn-d-foot">
                     {selectedTrade !== null && selectedNote !== null ? (
                       <MemoPanel
@@ -569,7 +538,6 @@ export function JournalStudioView({
                         trades={unsold === null ? activeTrades : [unsold]}
                         grouped={resolved.kind === "group"}
                         day={activeGroup.day}
-                        afterCost={afterCost && unsold === null && selectedHeld === null}
                         highlightKey={highlightKey}
                         onHighlight={setHighlightKey}
                       />
@@ -582,7 +550,6 @@ export function JournalStudioView({
 
           {selectedTrade !== null && (
             <JournalEntryCard
-              trade={selectedTrade}
               sold={unsold === null}
               reading={pattern.readings.get(selectedTrade.id)}
               status={pattern.status}

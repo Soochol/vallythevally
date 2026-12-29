@@ -61,6 +61,7 @@ export function RuleCurve({ points, showSimulated }: { points: readonly CurvePoi
               <text className="jrn-v2-ts jrn-v2-num" x={PAD.left - 8} y={y(value) + 4} textAnchor="end">{value === 0 ? "0" : formatCompactWon(value)}</text>
             </g>
           ))}
+          <path className="jrn-rule-area" d={`${path(actual)}V${y(0)}H${x(0)}Z`} />
           <path className="jrn-rule-actual" d={path(actual)} />
           {showSimulated && <path className="jrn-rule-simulated" d={path(simulated)} />}
           <text className="jrn-v2-ts" x={right + 12} y={actualLabel - 2}>실제</text>

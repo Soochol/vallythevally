@@ -3,7 +3,6 @@ import type { RealizedDaySale } from "../../api/realizedSales";
 import { aggregateSummary, buildDaySymbolGroups, buildRoundTrips } from "./journalEngine";
 import { EMPTY_FILTERS, type StoredExecutionRecord } from "./journalTypes";
 import { listRows, openSales, salesMatchingFilters, summaryWithSales, withRealizedCosts } from "./realizedTrades";
-import { pnlBuckets } from "./review";
 
 const fill = (orderNo: string, side: "buy" | "sell", quantity: number, price: number, time: string): StoredExecutionRecord => ({
   orderNo, code: "005930", name: "삼성전자", side, quantity, price, time, venue: "krx", mfePct: null, maePct: null, fillAt: null,
@@ -11,7 +10,6 @@ const fill = (orderNo: string, side: "buy" | "sell", quantity: number, price: nu
 const sale = (day: string, qty: number, code = "005930"): RealizedDaySale => ({
   day, code, name: code === "005930" ? "삼성전자" : "SK하이닉스", qty, buyAmt: qty * 70_000, sellAmt: qty * 72_000, fee: qty * 20, tax: qty * 144,
 });
-const RANGE = ["2026-12-01", "2026-12-31"] as const;
 
 describe("키움 실현손익과 체결로 만든 거래 합치기", () => {
   test("여러 날에 걸쳐 판 거래는 날마다 판 금액 비율만큼 실제 수수료와 세금을 받는다", () => {
@@ -60,13 +58,11 @@ describe("키움 실현손익과 체결로 만든 거래 합치기", () => {
     expect(daysOf({}, "swing")).toEqual([]);
   });
 
-  test("목록과 막대는 거래와 매도를 날짜 순서로 함께 보인다", () => {
+  test("목록은 거래와 매도를 날짜 순서로 함께 보인다", () => {
     const sales = [sale("2026-12-09", 1), sale("2026-12-10", 1), sale("2026-12-11", 1)];
     const trades = withRealizedCosts(buildRoundTrips([{ day: "2026-12-10", executions: [fill("B1", "buy", 1, 70_000, "09:05:00"), fill("S1", "sell", 1, 72_000, "10:00:00")] }]), sales);
     const open = openSales(trades, sales);
     const rows = listRows(buildDaySymbolGroups(trades, "time", -1, true), open, "time", -1, true);
     expect(rows.map(({ kind, day }) => [kind, day])).toEqual([["sale", "2026-12-11"], ["group", "2026-12-10"], ["sale", "2026-12-09"]]);
-    const bars = pnlBuckets(trades, RANGE, "month", true, open).filter(({ count }) => count > 0);
-    expect(bars.map(({ key, pnl }) => [key, pnl])).toEqual([["2026-12-09", 1_836], ["2026-12-10", 1_836], ["2026-12-11", 1_836]]);
   });
 });
