@@ -184,6 +184,7 @@
   .od-chip[data-compact] { --od-chip-compact-fs:8px; letter-spacing:-0.4px; font-variant-numeric:normal; }
 }
 @container od (width < 430px) {
+  .od .mw-ladder[data-long-price] :is(.mw-lr, .mw-info-layer, .mw-box-layer, .mw-current-layer) { padding-inline:var(--s0); }
   .od:where(:not([data-rate-hidden])) > * { --od-cell-w:48px; }
   .od-presets { gap:var(--size-2); }
   .od-preset { padding:0 var(--size-3); }
@@ -195,6 +196,8 @@
   .od:where(:not([data-rate-hidden])) > * { --mw-price-col:118px; }
   .od:where(:not([data-rate-hidden])) .mw-px { grid-template-columns:auto minmax(0, 1fr) 46px; padding:0 var(--s0); }
   .od:where(:not([data-rate-hidden])) .mw-px small { padding-left:var(--s0); }
+  .od:where(:not([data-rate-hidden])) .mw-px-mark { left:1px; }
+  .od:where(:not([data-rate-hidden])) .mw-ladder[data-long-price] { --mw-price-col:calc(var(--mw-long-num) + 75px); }
   .od-qty { gap:var(--s0); padding:0 var(--s0) 0 var(--win-pad-x); }
   .od-qty-field { max-width:var(--size-72); }
   .od-qty-input { padding-left:var(--s0); }
@@ -207,7 +210,9 @@
 @container od (width < 360px) {
   .od > * { --mw-price-col:var(--size-72); }
   .od .mw-px { grid-template-columns:auto minmax(0, 1fr); padding:0 var(--size-2); }
-  .od .mw-px small { display:none; }
+  .od .mw-px :is(small, .mw-px-tag) { display:none; }
+  .od .mw-px-mark { left:1px; }
+  .od .mw-ladder[data-long-price] { --mw-price-col:calc(var(--mw-long-num) + 19px); }
   .od .mw-px-num { padding-right:var(--s1); }
   .od .mw-qty-value { flex:none; padding:0; font-size:var(--mw-card-fs); }
   .od .mw-qty:has(> .mw-qty-value)::before, .od .mw-qty:has(> .mw-qty-value)::after { content:""; flex:0 1 var(--s1); }

@@ -20,21 +20,30 @@ const TRADES: TradePrint[] = [
 ];
 const point = (time: string, netQuantity: number): ProgramTradePoint => ({ time, price: BASE, buyQuantity: 100, sellQuantity: 60, netQuantity, buyAmount: 0, sellAmount: 0, netAmount: netQuantity * 70_000_000 });
 
-const snapshot: OrderBook = {
+interface BookScale {
+  readonly base: number;
+  readonly tick: number;
+  readonly quantity: number;
+}
+
+const LONG_PRICE: BookScale = { base: BASE, tick: 1000, quantity: 1_234_567 };
+const LONG_QUANTITY: BookScale = { base: 230_000, tick: 500, quantity: 12_345_678 };
+
+const snapshotOf = ({ base, tick, quantity }: BookScale): OrderBook => ({
   symbol: CODE,
-  asks: Array.from({ length: 10 }, (_, i) => ({ price: BASE + 1000 * (i + 1), quantity: 12_345_678 - i })),
-  bids: Array.from({ length: 10 }, (_, i) => ({ price: BASE - 1000 * i, quantity: 11_765_432 - i })),
+  asks: Array.from({ length: 10 }, (_, i) => ({ price: base + tick * (i + 1), quantity: quantity - i })),
+  bids: Array.from({ length: 10 }, (_, i) => ({ price: base - tick * i, quantity: quantity - 10 - i })),
   totalAskQuantity: 98_765_432,
   totalBidQuantity: 87_654_321,
   afterHoursAskQuantity: null,
   afterHoursBidQuantity: null,
   bookTime: null,
   expected: null,
-};
+});
 
 type Rects = Record<string, { x: number; y: number; w: number; h: number }>;
 
-function seed(scenario: Scenario, rects: Rects, ladderDensity: OrderSettings["ladderDensity"] = "normal", period: Period = "D") {
+function seed(scenario: Scenario, rects: Rects, ladderDensity: OrderSettings["ladderDensity"] = "normal", period: Period = "D", scale: BookScale = LONG_PRICE) {
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const windows: LayoutWindow[] = [
     { id: "cell-0", link: "a", kind: "chart", symbol: CODE, venue: "combined", period, chartSettings: SETTINGS },
@@ -45,11 +54,11 @@ function seed(scenario: Scenario, rects: Rects, ladderDensity: OrderSettings["la
   const canvas = { rects, order: Object.keys(rects) };
   scenario.documents.saveLayout({ ...layout, windows, placement: { v: 1, dock: null, canvas }, revision: layout.revision + 1 });
   scenario.documents.saveUiState({ ...scenario.documents.uiState(), placementMode: "canvas", orderSettings: { ...DEFAULT_ORDER_SETTINGS, ladderDensity } });
-  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/fundamentals`, { body: { symbol: CODE, upperLimit: 1_600_000, lowerLimit: 870_000, ...FUNDAMENTAL_FIGURES } });
-  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/order-book`, { body: snapshot });
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/fundamentals`, { body: { symbol: CODE, upperLimit: scale.base * 1.3, lowerLimit: scale.base * 0.7, ...FUNDAMENTAL_FIGURES } });
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/order-book`, { body: snapshotOf(scale) });
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/trades`, { body: { symbol: CODE, venue: "combined", trades: TRADES, skippedRows: 0 } });
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/program-trades`, { body: { symbol: CODE, points: [point("09:01:00", 100), point("09:02:00", 250), point("09:03:00", 180)], skippedRows: 0 } });
-  pinQuote(scenario, CODE, BASE, 1000);
+  pinQuote(scenario, CODE, scale.base, scale.tick);
 }
 
 const SPREAD: Rects = {
@@ -136,18 +145,21 @@ test("10호가는 최소 200×536까지 줄어들고 W0에서 세 열만 남기�
   await expect.poll(() => book.locator(".bk-ladder").evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
 });
 
-for (const density of ["spacious", "micro", "nano"] as const) {
-  test(`${density} 호가 간격의 최소 폭 10호가도 7자리 가격과 8자리 잔량이 잘리지 않는다`, async ({ page, scenario }, info) => {
-    seed(scenario, { ...SPREAD, book: { x: 0.31, y: 0, w: 0.01, h: 0.5 } }, density);
+for (const density of ["spacious", "micro", "nano"] as const) for (const { name, scale, first } of [
+  { name: "7자리 가격과 7자리 잔량", scale: LONG_PRICE, first: /^1,234,5\d\d$/ },
+  { name: "6자리 가격과 8자리 잔량", scale: LONG_QUANTITY, first: /^12,345,6\d\d$/ },
+]) {
+  test(`${density} 호가 간격의 최소 폭 10호가도 ${name}이 잘리지 않는다`, async ({ page, scenario }, info) => {
+    seed(scenario, { ...SPREAD, book: { x: 0.31, y: 0, w: 0.01, h: 0.5 } }, density, "D", scale);
     await page.goto("/chart");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     const book = frame(page, "book").getByTestId("book-window");
     await expect(book).toHaveAttribute("data-ladder-density", density);
-    await expect(book.locator(".mw-qty-value").first()).toHaveText(/^12,345,6\d\d$/);
+    await expect(book.locator(".mw-qty-value").first()).toHaveText(first);
     await expect.poll(async () => Math.round((await frame(page, "book").boundingBox())!.width)).toBe(200);
     expect(await clippedTexts(book)).toEqual([]);
     expect(await book.locator(".mw-px").first().evaluate((el) => getComputedStyle(el).paddingLeft)).toBe("2px");
-    await shot(page, info, "book", `book-200-${density}`);
+    await shot(page, info, "book", `book-200-${density}-${scale.base}`);
   });
 }
 

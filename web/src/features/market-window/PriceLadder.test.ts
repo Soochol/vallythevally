@@ -96,10 +96,17 @@ test("11~20행 가운데 매도 잔량이 있는 행은 상자가 가리지 않�
   expect(html).toContain("top:calc(var(--s1) + 16 * var(--mw-row-h, 24px));height:calc(4 * var(--mw-row-h, 24px))");
 });
 
+test("7자리 가격이 있거나 기준가가 7자리면 가격 칸을 넓히는 표시가 붙고 6자리면 붙지 않는다", () => {
+  const near = buildLadder({ asks: [{ price: 1_000_000, quantity: 1, change: 0 }], bids: [{ price: 999_000, quantity: 1, change: 0 }], lastPrice: 999_000, previousClose: 990_000, bounds: { lower: null, upper: null }, tickRule: "stock" });
+  expect(render()).not.toContain("data-long-price");
+  expect(render({ rows: near, previousClose: 990_000 })).toContain("data-long-price");
+  expect(render({ previousClose: 1_000_000 })).toContain("data-long-price");
+});
+
 test("표시 가격 하나에만 가격 숫자 앞에 점이 붙는다", () => {
   const html = render({ mark: { price: 71700, label: "평단가" } });
   expect(html.match(/ladder-mark/g)).toHaveLength(1);
-  expect(html).toContain('<span class="mw-px-num"><i class="mw-px-mark" data-private="omit" data-testid="ladder-mark" title="평단가"></i>71,700</span>');
+  expect(html).toContain('<i class="mw-px-mark" data-private="omit" data-testid="ladder-mark" title="평단가"></i><span class="mw-px-num">71,700</span>');
   expect(render({ mark: { price: 12345, label: "평단가" } })).not.toContain("ladder-mark");
 });
 
