@@ -6,7 +6,7 @@ import { SAVED_CHART_BASE_SETTINGS } from "../src/chart/settings";
 import { toChartTime } from "../src/lib/time";
 import { installChartProbe } from "./chart-probe";
 import { expectSaved, cell, chartOf, chartPeriods, expect, type Scenario, test } from "./harness";
-import { chartHead } from "./chart-head";
+import { chartHead, expectLegendContentArrived } from "./chart-head";
 import { installLegendSourceProbe } from "./legend-source-probe";
 
 test.use({ clockStart: "20261109100000" });
@@ -28,6 +28,7 @@ async function ready(page: Page) {
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
   await expect.poll(() => page.evaluate(() => window.legendSources.projections.length)).toBeGreaterThan(0);
   await expectSaved(page);
+  await expectLegendContentArrived(page);
   await frames(page, 30);
 }
 
