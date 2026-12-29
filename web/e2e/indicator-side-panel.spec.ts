@@ -123,8 +123,8 @@ test.describe("모바일 390×844 바닥 시트", () => {
     await expect(sheet).toBeVisible();
 
     const initialBox = await boxOf(sheet);
-    expect(initialBox.x).toBeLessThanOrEqual(1);
-    expect(Math.round(initialBox.width)).toBe(390);
+    expect(Math.round(initialBox.x)).toBe(8);
+    expect(Math.round(initialBox.width)).toBe(390 - 2 * 8);
     expect(initialBox.y).toBeGreaterThan(80);
     expect(initialBox.y + initialBox.height).toBeLessThanOrEqual(844 + 1);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);

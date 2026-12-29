@@ -39,7 +39,7 @@ test("두 키로 토큰을 두 번 받고 소켓 둘을 열어, 내 종목을 �
   ]);
 
   const symbols = ["005930", "000660", "035420"];
-  await postPort(page, { type: "command", id: 2, command: { type: "want_symbols", symbols } });
+  await postPort(page, { type: "command", id: 2, command: { type: "want_symbols", symbols, windows: symbols.length } });
   await expect.poll(() => everything(kiwoom).sort()).toEqual(wanted(symbols));
   const owner = kiwoom.liveSockets().find((socket) => kiwoom.registered(socket).includes("0B:005930_AL"))!;
 
@@ -68,7 +68,7 @@ test("이 키 쓰지 않기는 그 키의 소켓을 닫고 종목을 다른 키�
   await openVaultWithTwoKeys(page);
   await startEngine(page, kiwoom);
   const symbols = ["005930", "000660", "035420"];
-  await postPort(page, { type: "command", id: 2, command: { type: "want_symbols", symbols } });
+  await postPort(page, { type: "command", id: 2, command: { type: "want_symbols", symbols, windows: symbols.length } });
   await expect.poll(() => everything(kiwoom).sort()).toEqual(wanted(symbols));
 
   const first = ownerOf(kiwoom, KEY_ONE.appKey);
