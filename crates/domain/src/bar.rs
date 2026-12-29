@@ -29,6 +29,10 @@ impl fmt::Display for OhlcvError {
 
 impl std::error::Error for OhlcvError {}
 
+fn traded_by(t: &Trade) -> Won {
+    Won((t.price.centi() / 100).saturating_mul(t.qty.0))
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TradedGrowth {
     PriceTimesQty,
@@ -75,7 +79,7 @@ impl Ohlcv {
         self.close = t.price;
         let volume = Volume(self.volume.0.saturating_add(t.qty.0));
         self.traded = match growth {
-            TradedGrowth::PriceTimesQty => self.traded.map(|held| Won(held.0.saturating_add((t.price.centi() / 100).saturating_mul(t.qty.0)))),
+            TradedGrowth::PriceTimesQty => self.traded.map(|held| Won(held.0.saturating_add(traded_by(t).0))),
             TradedGrowth::VolumeRatio => self.traded_at(volume),
         };
         self.volume = volume;
@@ -91,9 +95,17 @@ impl Ohlcv {
         Some(Won(u64::try_from(scaled).unwrap_or(u64::MAX)))
     }
 
-    pub fn with_traded_from(self, official: &Ohlcv) -> Self {
+    pub fn with_traded_of_first_trade(self, t: &Trade) -> Self {
+        self.with_traded(Some(traded_by(t)))
+    }
+
+    pub fn with_traded_from(self, official: &Ohlcv, growth: TradedGrowth) -> Self {
         let volume = self.volume.max(official.volume);
-        match official.traded_at(volume) {
+        let traded = match growth {
+            TradedGrowth::PriceTimesQty => official.traded,
+            TradedGrowth::VolumeRatio => official.traded_at(volume),
+        };
+        match traded {
             Some(traded) => Ohlcv { volume, traded: Some(traded), ..self },
             None => self,
         }
@@ -260,9 +272,12 @@ mod tests {
     fn a_bar_takes_the_official_traded_value_scaled_to_the_larger_volume() {
         let bar = |volume, traded| Ohlcv::try_new(p(100), p(100), p(100), p(100), Volume(volume)).unwrap().with_traded(traded);
         let official = bar(100, Some(Won(5_000)));
-        assert_eq!(bar(110, None).with_traded_from(&official), bar(110, Some(Won(5_500))));
-        assert_eq!(bar(40, None).with_traded_from(&official), bar(100, Some(Won(5_000))));
-        assert_eq!(bar(40, None).with_traded_from(&bar(100, None)), bar(40, None));
+        assert_eq!(bar(110, None).with_traded_from(&official, TradedGrowth::VolumeRatio), bar(110, Some(Won(5_500))));
+        assert_eq!(bar(110, None).with_traded_from(&official, TradedGrowth::PriceTimesQty), bar(110, Some(Won(5_000))));
+        assert_eq!(bar(40, None).with_traded_from(&official, TradedGrowth::VolumeRatio), bar(100, Some(Won(5_000))));
+        assert_eq!(bar(40, None).with_traded_from(&official, TradedGrowth::PriceTimesQty), bar(100, Some(Won(5_000))));
+        assert_eq!(bar(40, None).with_traded_from(&bar(100, None), TradedGrowth::VolumeRatio), bar(40, None));
+        assert_eq!(bar(40, None).with_traded_from(&bar(100, None), TradedGrowth::PriceTimesQty), bar(40, None));
     }
 
     #[test]
