@@ -1,7 +1,7 @@
 use super::sqlite::{SqliteStore, decode_error, encode_error};
 use super::sqlite_writer::Verdict;
 
-const KEPT_MINUTES: i64 = 30 * 24 * 60;
+pub(super) const KEPT_MINUTES: i64 = 30 * 24 * 60;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct TrafficMinute {

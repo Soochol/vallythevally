@@ -401,6 +401,14 @@ pub struct HubTapLine {
     pub dropped_idle: u64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuoteLagMinute {
+    pub minute: i64,
+    pub books: u32,
+    pub median_secs: u32,
+    pub max_secs: u32,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Batch {
     pub id: String,
@@ -464,6 +472,7 @@ pub enum Event {
     },
     Source(SourceLine),
     HubTap(HubTapLine),
+    QuoteLag(QuoteLagMinute),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -682,6 +691,7 @@ mod tests {
             Event::Source(SourceLine { phase: SourcePhase::Outage, since: 1_800_000_000, lanes_down: 2, next_probe: Some(1_800_000_030) }),
             Event::Source(SourceLine { phase: SourcePhase::Up, since: 1_800_000_000, lanes_down: 0, next_probe: None }),
             Event::HubTap(HubTapLine { connected: true, sent: 12, dropped: 3, dropped_idle: 400 }),
+            Event::QuoteLag(QuoteLagMinute { minute: 29_975_040, books: 9_000, median_secs: 15, max_secs: 37 }),
         ];
         for event in events {
             assert_eq!(parse_event(&encode_line(&event)).unwrap(), event);

@@ -7,7 +7,7 @@ use serde_json::{Map, Value};
 use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
 
-use crate::protocol::{Batch, Command, Event, HubTapLine, ProtocolError, Rejection, SessionState};
+use crate::protocol::{Batch, Command, Event, HubTapLine, ProtocolError, QuoteLagMinute, Rejection, SessionState};
 
 pub type Incoming = Result<Command, ProtocolError>;
 pub type Commands = mpsc::UnboundedReceiver<Incoming>;
@@ -130,6 +130,10 @@ impl Events {
 
     pub fn hub_tap(&self, line: HubTapLine) {
         self.emit(Event::HubTap(line));
+    }
+
+    pub fn quote_lag(&self, minute: QuoteLagMinute) {
+        self.emit(Event::QuoteLag(minute));
     }
 
     pub fn heartbeat(&self, frames: u64, bytes: u64, state: SessionState) {

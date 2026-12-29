@@ -7,9 +7,9 @@ import { Empty, Section } from "../collector-board/parts";
 import { ErrorState, Skeleton } from "../overlay/State";
 import { Segmented, type SegmentedOption } from "../ui/Segmented";
 import { formatCount } from "./statusModel";
-import { clampSlot, lastKnownSlot, lineSegments, partialRuns, partialText, slotAt, slotCenter, slotTimeText, tickText, type TrafficValues, xTicks, yScale } from "./trafficModel";
+import { clampSlot, lastKnownSlot, lineSegments, partialRuns, partialText, type SlotRun, slotAt, slotCenter, slotTimeText, tickText, type TrafficValues, xTicks, yScale } from "./trafficModel";
 
-const RANGE_OPTIONS: readonly SegmentedOption<OpsTrafficRange>[] = [
+export const RANGE_OPTIONS: readonly SegmentedOption<OpsTrafficRange>[] = [
   { value: "today", label: "오늘" },
   { value: "week", label: "7일" },
   { value: "month", label: "30일" },
@@ -34,7 +34,7 @@ interface Line {
   readonly values: TrafficValues;
 }
 
-interface PanelSpec {
+export interface PanelSpec {
   readonly title: string;
   readonly unit: string;
   readonly lines: readonly Line[];
@@ -84,20 +84,29 @@ function useWidth() {
   return [ref, width] as const;
 }
 
+export interface Timeline {
+  readonly range: OpsTrafficRange;
+  readonly from: number;
+  readonly stepSecs: number;
+  readonly count: number;
+  readonly partial: readonly SlotRun[];
+  partialText(slot: number): string | null;
+}
+
 interface PanelProps {
-  readonly traffic: OpsTraffic;
+  readonly timeline: Timeline;
   readonly spec: PanelSpec;
   readonly picked: number | null;
   readonly showTimes: boolean;
   onPick(slot: number | null): void;
 }
 
-function Panel({ traffic, spec, picked, showTimes, onPick }: PanelProps) {
+function Panel({ timeline, spec, picked, showTimes, onPick }: PanelProps) {
   const [ref, width] = useWidth();
-  const count = traffic.connections.length;
+  const { count } = timeline;
   const series = spec.lines.map((line) => line.values);
   const shown = picked ?? lastKnownSlot(series);
-  const partial = shown === null ? null : partialText(traffic, shown);
+  const partial = shown === null ? null : timeline.partialText(shown);
   const { top, ticks } = yScale(series);
   const plotWidth = Math.max(1, width - AXIS_WIDTH);
   const height = PLOT_HEIGHT + (showTimes ? X_LABEL_HEIGHT : 0);
@@ -122,7 +131,7 @@ function Panel({ traffic, spec, picked, showTimes, onPick }: PanelProps) {
           ))}
         </dl>
         <span className="ops-traffic-time num">
-          {shown === null ? "" : slotTimeText(traffic.range, traffic.from, traffic.stepSecs, shown)}
+          {shown === null ? "" : slotTimeText(timeline.range, timeline.from, timeline.stepSecs, shown)}
           {partial !== null && ` · ${partial}`}
         </span>
       </div>
@@ -139,7 +148,7 @@ function Panel({ traffic, spec, picked, showTimes, onPick }: PanelProps) {
             if (event.pointerType === "mouse") onPick(null);
           }}
         >
-          {partialRuns(traffic).map(({ start, end }) => (
+          {timeline.partial.map(({ start, end }) => (
             <rect key={start} className="ops-traffic-partial" x={AXIS_WIDTH + (start / count) * plotWidth} y={PLOT_PAD} width={((end - start) / count) * plotWidth} height={PLOT_HEIGHT - 2 * PLOT_PAD} />
           ))}
           {ticks.map((tick) => (
@@ -148,7 +157,7 @@ function Panel({ traffic, spec, picked, showTimes, onPick }: PanelProps) {
               <text className="ops-traffic-axis" x={AXIS_WIDTH - 6} y={yOf(tick) + 4} textAnchor="end">{tickText(tick)}</text>
             </g>
           ))}
-          {showTimes && xTicks(traffic.range, traffic.from, traffic.stepSecs, count, plotWidth).map((tick) => {
+          {showTimes && xTicks(timeline.range, timeline.from, timeline.stepSecs, count, plotWidth).map((tick) => {
             const x = AXIS_WIDTH + (tick.slot / count) * plotWidth;
             const overflows = x + X_LABEL_HALF > width;
             return (
@@ -178,11 +187,10 @@ function Panel({ traffic, spec, picked, showTimes, onPick }: PanelProps) {
   );
 }
 
-function TrafficCharts({ traffic }: { readonly traffic: OpsTraffic }) {
+export function TimelineCharts({ label, timeline, specs }: { readonly label: string; readonly timeline: Timeline; readonly specs: readonly PanelSpec[] }) {
   const [picked, setPicked] = useState<number | null>(null);
   const [spoken, setSpoken] = useState("");
-  const count = traffic.connections.length;
-  const specs = panels(traffic);
+  const { count } = timeline;
   const slot = picked === null ? null : clampSlot(picked, count);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -192,24 +200,29 @@ function TrafficCharts({ traffic }: { readonly traffic: OpsTraffic }) {
     const next = clampSlot(from + (event.key === "ArrowLeft" ? -1 : 1), count);
     setPicked(next);
     const values = specs.flatMap((spec) => spec.lines.map((line) => `${line.label} ${valueText(line.values[next], spec.unit)}`));
-    setSpoken([slotTimeText(traffic.range, traffic.from, traffic.stepSecs, next), partialText(traffic, next), ...values].filter((part) => part !== null).join(", "));
+    setSpoken([slotTimeText(timeline.range, timeline.from, timeline.stepSecs, next), timeline.partialText(next), ...values].filter((part) => part !== null).join(", "));
   };
 
   return (
     <div
       role="group"
-      aria-label="접속과 거절 그래프. 왼쪽·오른쪽 방향키로 시각을 옮깁니다"
+      aria-label={`${label} 그래프. 왼쪽·오른쪽 방향키로 시각을 옮깁니다`}
       tabIndex={0}
       className="ops-traffic-charts"
       onKeyDown={onKeyDown}
       onBlur={() => setPicked(null)}
     >
       {specs.map((spec, index) => (
-        <Panel key={spec.title} traffic={traffic} spec={spec} picked={slot} showTimes={index === specs.length - 1} onPick={setPicked} />
+        <Panel key={spec.title} timeline={timeline} spec={spec} picked={slot} showTimes={index === specs.length - 1} onPick={setPicked} />
       ))}
       <p role="status" className="sr-only">{spoken}</p>
     </div>
   );
+}
+
+function trafficTimeline(traffic: OpsTraffic): Timeline {
+  const { range, from, stepSecs, connections } = traffic;
+  return { range, from, stepSecs, count: connections.length, partial: partialRuns(traffic), partialText: (slot) => partialText(traffic, slot) };
 }
 
 function hasRecord(traffic: OpsTraffic): boolean {
@@ -238,7 +251,7 @@ export function TrafficSection() {
       ) : (
         <>
           {note !== undefined && <p className="ops-traffic-note">{note}</p>}
-          <TrafficCharts key={traffic.range} traffic={traffic} />
+          <TimelineCharts key={traffic.range} label="접속과 거절" timeline={trafficTimeline(traffic)} specs={panels(traffic)} />
         </>
       )}
     </Section>

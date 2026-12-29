@@ -313,7 +313,8 @@ pub fn run(key: KeyName, data_dir: PathBuf, shared_dir: Option<PathBuf>, hub_tap
         };
         let tap = shared_dir
             .map_or_else(LiveTapConfig::none, |dir| LiveTapConfig::for_shared_dir(dir, &key))
-            .with_hub(hub_tap_dir.map(|dir| HubTapSetting { dir, events: events.clone() }));
+            .with_hub(hub_tap_dir.map(|dir| HubTapSetting { dir, events: events.clone() }))
+            .with_events(events.clone());
         run_session_with_heartbeat(
             ChildParts {
                 key,

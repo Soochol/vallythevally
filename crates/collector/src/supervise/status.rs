@@ -1,12 +1,12 @@
 use serde::{Deserialize, Serialize};
 use server::collector::wire::{
     CollectorAlert, CollectorKey, CollectorKeyRole, CollectorKeyState, CollectorKeyUsage, CollectorLane, CollectorLaneCooling, CollectorLaneHealth, CollectorObservationDay, CollectorPhase,
-    CollectorQueryPool, CollectorQueryState, CollectorRenamedStock, CollectorRest, CollectorSharedJobs, CollectorSharedJobsOff, CollectorStatus, CollectorStock, CollectorToday, CollectorTrUsage, CollectorUniverseChanges, CollectorVerdict,
+    CollectorQueryPool, CollectorQueryState, CollectorQuoteLag, CollectorRenamedStock, CollectorRest, CollectorSharedJobs, CollectorSharedJobsOff, CollectorStatus, CollectorStock, CollectorToday, CollectorTrUsage, CollectorUniverseChanges, CollectorVerdict,
 };
 
 use super::query::{QueryReport, QueryState};
 use crate::keys::KeyRole;
-use crate::protocol::{KeyName, LaneCooling, LaneHealth};
+use crate::protocol::{KeyName, LaneCooling, LaneHealth, QuoteLagMinute};
 use crate::shared::{SharedJobsOff, SharedJobsState, TrMinute};
 use crate::universe::Diff;
 
@@ -105,6 +105,8 @@ pub struct KeyStatus {
     pub hub_dropped: u64,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub hub_dropped_idle: u64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub quote_lag: Vec<QuoteLagMinute>,
 }
 
 fn is_zero(value: &u64) -> bool {
@@ -355,6 +357,11 @@ impl KeyStatus {
             restarts: self.restarts,
             rest: self.rest.to_wire(),
             usage: self.usage.as_ref().map(KeyUsage::to_wire),
+            quote_lag: self
+                .quote_lag
+                .iter()
+                .map(|lag| CollectorQuoteLag { minute: lag.minute, books: lag.books, median_secs: lag.median_secs, max_secs: lag.max_secs })
+                .collect(),
         }
     }
 }

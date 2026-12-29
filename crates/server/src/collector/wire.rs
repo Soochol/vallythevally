@@ -80,6 +80,16 @@ pub struct CollectorKeyUsage {
     pub trs: Vec<CollectorTrUsage>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct CollectorQuoteLag {
+    #[ts(type = "number")]
+    pub minute: i64,
+    pub books: u32,
+    pub median_secs: u32,
+    pub max_secs: u32,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct CollectorKey {
@@ -95,6 +105,9 @@ pub struct CollectorKey {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub usage: Option<CollectorKeyUsage>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<CollectorQuoteLag>>", optional)]
+    pub quote_lag: Vec<CollectorQuoteLag>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

@@ -193,3 +193,12 @@ async fn stored_max_accounts_of_a_hundred_or_more_needs_legal_ready_at_startup()
         .unwrap();
     unready.check_stored_signup(&store).await.unwrap();
 }
+
+#[test]
+fn the_internet_probe_has_a_default_and_can_be_turned_off() {
+    let probe = |extra: &[(&str, &str)]| Settings::from_values(&values(extra)).map(|settings| settings.config.operator.internet_probe);
+    assert_eq!(probe(&[]).unwrap(), Some(api::config::DEFAULT_INTERNET_PROBE));
+    assert_eq!(probe(&[("TIKK_API_INTERNET_PROBE", "192.0.2.1:53")]).unwrap(), Some("192.0.2.1:53".parse().unwrap()));
+    assert_eq!(probe(&[("TIKK_API_INTERNET_PROBE", "off")]).unwrap(), None);
+    assert!(probe(&[("TIKK_API_INTERNET_PROBE", "retrading.io")]).is_err());
+}

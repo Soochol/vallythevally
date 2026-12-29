@@ -16,11 +16,13 @@ use tokio::task::JoinHandle;
 use tokio_tungstenite::tungstenite::Utf8Bytes;
 
 use crate::shared::TapParseStats;
+use super::lag::{LATE_SECS, QuoteLagMeter};
 use super::read::{mentions_quote_type, read_books};
 use super::state::{Applied, LiveQuotes};
+use crate::collect::link::Events;
 use crate::collect::session::WallClock;
 use crate::kst::KstTime;
-use crate::protocol::KeyName;
+use crate::protocol::{KeyName, QuoteLagMinute};
 use crate::shared::lane::{BlockingStore, Frame, LaneFeed, LaneItem, LaneQueue, LinkChange, REPORT_EVERY, delayed_interval, finish_task, lane};
 
 pub const FLUSH_EVERY: Duration = Duration::from_secs(5);
@@ -96,12 +98,12 @@ impl QuoteWorker {
 }
 
 pub fn spawn(shared_dir: PathBuf, key: KeyName, now_ms: i64) -> (QuoteFeed, QuoteWorker) {
-    spawn_inner(shared_dir, key, now_ms, None, Arc::new(TapParseStats::default()))
+    spawn_inner(shared_dir, key, now_ms, None, Arc::new(TapParseStats::default()), Events::none())
 }
 
 pub fn spawn_with_clock(shared_dir: PathBuf, key: KeyName, wall_clock: Arc<dyn WallClock>) -> (QuoteFeed, QuoteWorker) {
     let now_ms = wall_clock.now_ms();
-    spawn_inner(shared_dir, key, now_ms, Some(wall_clock), Arc::new(TapParseStats::default()))
+    spawn_inner(shared_dir, key, now_ms, Some(wall_clock), Arc::new(TapParseStats::default()), Events::none())
 }
 
 pub(crate) fn spawn_with_clock_counted(
@@ -109,9 +111,10 @@ pub(crate) fn spawn_with_clock_counted(
     key: KeyName,
     wall_clock: Arc<dyn WallClock>,
     parse_stats: Arc<TapParseStats>,
+    events: Events,
 ) -> (QuoteFeed, QuoteWorker) {
     let now_ms = wall_clock.now_ms();
-    spawn_inner(shared_dir, key, now_ms, Some(wall_clock), parse_stats)
+    spawn_inner(shared_dir, key, now_ms, Some(wall_clock), parse_stats, events)
 }
 
 fn spawn_inner(
@@ -120,11 +123,12 @@ fn spawn_inner(
     now_ms: i64,
     wall_clock: Option<Arc<dyn WallClock>>,
     parse_stats: Arc<TapParseStats>,
+    events: Events,
 ) -> (QuoteFeed, QuoteWorker) {
     let stats = Arc::new(QuoteStats::default());
     let (feed, queue) = lane(stats.dropped.clone());
     let store = QuoteStore::new(shared_dir, key);
-    let task = tokio::spawn(run(queue, store, stats.clone(), now_ms, wall_clock, parse_stats));
+    let task = tokio::spawn(run(queue, store, stats.clone(), now_ms, wall_clock, parse_stats, events));
     (QuoteFeed(feed), QuoteWorker { task, stats })
 }
 
@@ -345,6 +349,8 @@ struct Aggregator {
     wall_clock: Option<Arc<dyn WallClock>>,
     stats: Arc<QuoteStats>,
     parse_stats: Arc<TapParseStats>,
+    lag: QuoteLagMeter,
+    events: Events,
 }
 
 async fn run(
@@ -354,6 +360,7 @@ async fn run(
     now_ms: i64,
     wall_clock: Option<Arc<dyn WallClock>>,
     parse_stats: Arc<TapParseStats>,
+    events: Events,
 ) {
     let mut flush = delayed_interval(FLUSH_EVERY);
     let mut report = delayed_interval(REPORT_EVERY);
@@ -368,6 +375,8 @@ async fn run(
         wall_clock,
         stats,
         parse_stats,
+        lag: QuoteLagMeter::starting_at(now_ms),
+        events,
     };
     aggregator.open_day(KstTime::from_unix_ms(now_ms).date).await;
     loop {
@@ -433,20 +442,39 @@ impl Aggregator {
 
     async fn take_frame(&mut self, frame: Frame) {
         let kst = self.ensure_day(frame.recv_ms).await;
-        self.now_sec = self.now_sec.max(kst.ms_of_day / 1000);
+        self.report_ended_lag_minute(frame.recv_ms);
+        let received_sec = kst.ms_of_day / 1000;
+        self.now_sec = self.now_sec.max(received_sec);
         let Some(day) = self.day.as_mut() else {
             return;
         };
         let stats = &self.stats;
         self.parse_stats.lane_parses.fetch_add(1, Ordering::Relaxed);
-        let read = read_books(frame.text.as_str(), |code, row| match day.take(code, row) {
-            Applied::Counted => QuoteStats::add(&stats.books, 1),
-            Applied::TooLate => QuoteStats::add(&stats.too_late, 1),
+        let lag = &mut self.lag;
+        let read = read_books(frame.text.as_str(), |code, row| {
+            lag.note(received_sec, row.sec);
+            match day.take(code, row) {
+                Applied::Counted => QuoteStats::add(&stats.books, 1),
+                Applied::TooLate => QuoteStats::add(&stats.too_late, 1),
+            }
         });
         match read {
             Ok(reading) => QuoteStats::add(&stats.skipped, reading.skipped),
             Err(_) => QuoteStats::add(&stats.unreadable, 1),
         }
+    }
+
+    fn report_ended_lag_minute(&mut self, now_ms: i64) {
+        let Some(minute) = self.lag.advance_to(now_ms) else {
+            return;
+        };
+        let QuoteLagMinute { books, median_secs, max_secs, .. } = minute;
+        if median_secs >= LATE_SECS {
+            tracing::warn!(books, median_secs, max_secs, "1분 호가 지연: 키움 시각보다 늦게 받고 있습니다");
+        } else {
+            tracing::info!(books, median_secs, max_secs, "1분 호가 지연");
+        }
+        self.events.quote_lag(minute);
     }
 
     async fn take_link(&mut self, change: LinkChange) {
@@ -486,6 +514,7 @@ impl Aggregator {
             self.now_sec = self.now_sec.max(kst.ms_of_day / 1000);
             self.as_of_ms = self.as_of_ms.max(clock_ms);
         }
+        self.report_ended_lag_minute(clock_ms);
     }
 
     async fn flush(&mut self) {

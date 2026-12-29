@@ -13,6 +13,7 @@ import { Alerts, DaemonBand, Keys, Observation, Universe } from "../collector-bo
 import { ErrorState, Skeleton } from "../overlay/State";
 import { Notice } from "../ui/Notice";
 import { collectorTopics, type CollectorTopicId, diskUse } from "./collectorTopics";
+import { FeedLagSection, KeyLagTable } from "./FeedLagSection";
 import { Meter } from "./LimitRow";
 import { formatCount, UNKNOWN_LABEL } from "./statusModel";
 import { TopicSplit } from "./TopicSplit";
@@ -147,6 +148,13 @@ function Pane({ id, status, coverage, disk }: Queries & { readonly id: Collector
   switch (id) {
     case "now":
       return <Now page={page} />;
+    case "lag":
+      return (
+        <>
+          <FeedLagSection />
+          {state !== null && <KeyLagTable keys={state.keys} />}
+        </>
+      );
     case "days":
       return <Days coverage={coverage} disk={disk} />;
     case "univ":

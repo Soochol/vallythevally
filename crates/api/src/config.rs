@@ -3,6 +3,7 @@ use browser_contract::VisitorAccess;
 use contract::ticket::AccountId;
 use std::collections::HashSet;
 use std::fmt;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::time::Duration;
 use url::{Host, Url};
 
@@ -113,6 +114,8 @@ pub const DEFAULT_OPS_HUB_TIMEOUT: Duration = Duration::from_secs(2);
 pub const DEFAULT_OPS_SOCKET_TIMEOUT: Duration = Duration::from_secs(2);
 pub const DEFAULT_OPS_HUB_LIMITS_INTERVAL: Duration = Duration::from_secs(20);
 pub const DEFAULT_OPS_TRAFFIC_POLL_INTERVAL: Duration = Duration::from_secs(1);
+pub const DEFAULT_OPS_FEED_LAG_POLL_INTERVAL: Duration = Duration::from_secs(10);
+pub const DEFAULT_INTERNET_PROBE: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(1, 1, 1, 1)), 443);
 
 #[derive(Clone, Debug)]
 pub struct OperatorConfig {
@@ -124,6 +127,8 @@ pub struct OperatorConfig {
     pub socket_timeout: Duration,
     pub hub_limits_interval: Duration,
     pub traffic_poll_interval: Duration,
+    pub feed_lag_poll_interval: Duration,
+    pub internet_probe: Option<SocketAddr>,
 }
 
 impl Default for OperatorConfig {
@@ -137,6 +142,8 @@ impl Default for OperatorConfig {
             socket_timeout: DEFAULT_OPS_SOCKET_TIMEOUT,
             hub_limits_interval: DEFAULT_OPS_HUB_LIMITS_INTERVAL,
             traffic_poll_interval: DEFAULT_OPS_TRAFFIC_POLL_INTERVAL,
+            feed_lag_poll_interval: DEFAULT_OPS_FEED_LAG_POLL_INTERVAL,
+            internet_probe: None,
         }
     }
 }
@@ -149,6 +156,14 @@ pub fn parse_feed_internal_url(value: &str) -> Result<Url, ConfigError> {
         return Err(refused());
     }
     url.join("internal/v1/").map_err(|_| refused())
+}
+
+pub fn parse_internet_probe(value: Option<&str>) -> Result<Option<SocketAddr>, ConfigError> {
+    match value {
+        None => Ok(Some(DEFAULT_INTERNET_PROBE)),
+        Some("off") => Ok(None),
+        Some(address) => address.parse().map(Some).map_err(|_| ConfigError("TIKK_API_INTERNET_PROBE는 IP:포트나 off여야 합니다(예: 1.1.1.1:443)".into())),
+    }
 }
 
 pub const INTERNAL_TOKEN_MIN_CHARS: usize = 32;

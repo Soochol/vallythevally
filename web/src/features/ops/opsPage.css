@@ -154,3 +154,7 @@ input.ops-form-field { min-height: var(--ctl-l); }
 .ops-traffic-panel [data-line="visitors"] { --traffic-line: var(--pal-green-base); }
 .ops-traffic-panel [data-line="refused-connections"] { --traffic-line: var(--pal-pink-base); }
 .ops-traffic-panel [data-line="refused-reads"] { --traffic-line: var(--pal-yellow-base); }
+.ops-traffic-panel [data-line="lag-median"] { --traffic-line: var(--pal-yellow-base); }
+.ops-traffic-panel [data-line="lag-max"] { --traffic-line: var(--pal-pink-base); }
+.ops-traffic-panel [data-line="gateway"] { --traffic-line: var(--pal-green-base); }
+.ops-traffic-panel [data-line="internet"] { --traffic-line: var(--pal-purple-base); }

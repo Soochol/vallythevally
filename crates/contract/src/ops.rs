@@ -288,6 +288,22 @@ pub struct OpsTraffic {
     pub unknown_minutes: Vec<u32>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub struct OpsFeedLag {
+    pub range: OpsTrafficRange,
+    #[ts(type = "number")]
+    pub from: i64,
+    pub step_secs: u32,
+    pub median_secs: Vec<Option<u32>>,
+    pub max_secs: Vec<Option<u32>>,
+    pub gateway_ms: Vec<Option<u32>>,
+    pub internet_ms: Vec<Option<u32>>,
+    pub gateway_lost: Vec<Option<u32>>,
+    pub internet_lost: Vec<Option<u32>>,
+}
+
 pub const MAX_REALTIME_CONNECTIONS: u32 = 1_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

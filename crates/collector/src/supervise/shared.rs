@@ -519,7 +519,7 @@ impl SharedSupervisor {
                     self.stop_key(index, reason);
                 }
             }
-            Event::Registered { .. } | Event::Unregistered { .. } | Event::Live | Event::Down { .. } | Event::MarketOpen { .. } | Event::Lanes { .. } | Event::Source(_) | Event::HubTap(_) => {}
+            Event::Registered { .. } | Event::Unregistered { .. } | Event::Live | Event::Down { .. } | Event::MarketOpen { .. } | Event::Lanes { .. } | Event::Source(_) | Event::HubTap(_) | Event::QuoteLag(_) => {}
         }
     }
 
@@ -546,6 +546,7 @@ impl SharedSupervisor {
                 hub_sent: 0,
                 hub_dropped: 0,
                 hub_dropped_idle: 0,
+                quote_lag: Vec::new(),
             })
             .collect();
         let report = SharedReport { keys, alerts: self.alerts.clone() };

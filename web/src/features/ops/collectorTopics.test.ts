@@ -26,11 +26,12 @@ const disk: CollectorDisk = { sent_at: "", disk: { filesystem: { free_bytes: 800
 
 const byId = (topics: ReturnType<typeof collectorTopics>) => Object.fromEntries(topics.map((topic) => [topic.id, topic]));
 
-test("정상이면 다섯 항목에 지금 값을 적고 확인할 것이 없다", () => {
+test("정상이면 여섯 항목에 지금 값을 적고 확인할 것이 없다", () => {
   const topics = collectorTopics(page, coverage, disk);
   expect(attentionCount(topics)).toBe(0);
   expect(topics.map((topic) => [topic.title, topic.state, topic.detail])).toEqual([
     ["받는 중", "정상", "2,600 / 2,600종목"],
+    ["시세 지연", "지금 받는 호가 없음", ""],
     ["날짜별 자료", "원문 대조 통과", "2026-11-17"],
     ["종목 목록 변동", "2종목", "신규 1, 거래정지 시작 1"],
     ["관측일 판단", "관측일", "2026-11-18"],
@@ -49,6 +50,14 @@ test("받는 중은 가장 중요한 이유 하나를 적는다", () => {
   expect(byId(collectorTopics({ ...page, status: { ...status, alerts } }, coverage, disk)).univ!.attention).toBe("계획 안내 1건");
 });
 
+test("시세 지연은 가장 밀린 연결을 적고 10초부터 확인할 것이다", () => {
+  const lagged = (seconds: readonly number[], receivedAt: number) =>
+    byId(collectorTopics({ ...page, received_at: receivedAt, status: { ...status, keys: seconds.map((secs, index) => ({ ...status.keys[0]!, name: `수신-0${index + 1}`, quote_lag: [{ minute: 100, books: 5, median_secs: secs, max_secs: secs }] })) } }, coverage, disk)).lag;
+  expect(lagged([1, 9], 6_100)).toMatchObject({ attention: null, detail: "가장 밀린 연결 9초" });
+  expect(lagged([1, 15], 6_100)).toMatchObject({ attention: "수신-02 15초 늦음" });
+  expect(lagged([1, 15], 7_000)).toMatchObject({ attention: null, state: "지금 받는 호가 없음" });
+});
+
 test("대조에 실패한 날, 관측일 불명, 디스크 80%는 그 항목의 확인할 것이다", () => {
   const failed: CollectorCoverage = { sent_at: "", days: [...coverage.days, { date: 20261116, state: "verify_failed", verified: false, planned_stocks: 1, received_stocks: 1 }] };
   const full: CollectorDisk = { sent_at: "", disk: { filesystem: { free_bytes: 20 * GB, total_bytes: 100 * GB }, raw: [], store: [] } };
@@ -56,9 +65,9 @@ test("대조에 실패한 날, 관측일 불명, 디스크 80%는 그 항목의 
   expect([topics.days!.attention, topics.obs!.attention, topics.disk!.attention]).toEqual(["2026-11-16 대조 실패", "관측일 알 수 없음", "여유 20.0 GB"]);
 });
 
-test("받지 못한 자료는 알 수 없음이고 다섯 항목은 남는다", () => {
+test("받지 못한 자료는 알 수 없음이고 여섯 항목은 남는다", () => {
   const topics = collectorTopics(null, null, null);
-  expect(topics.map((topic) => topic.state)).toEqual(["알 수 없음", "알 수 없음", "알 수 없음", "알 수 없음", "알 수 없음"]);
+  expect(topics.map((topic) => topic.state)).toEqual(["알 수 없음", "알 수 없음", "알 수 없음", "알 수 없음", "알 수 없음", "알 수 없음"]);
   expect(byId(collectorTopics({ ...page, status: null }, null, null)).now!.state).toBe("받은 상태 없음");
 });
 

@@ -1,5 +1,7 @@
 mod collector;
+mod feed_lag;
 mod hub_limits;
+mod network;
 mod service_settings;
 mod single_flight;
 mod status;
@@ -27,6 +29,7 @@ use crate::read_limit::{ReadClass, ReadLimits, ReadSubject};
 use crate::roles::RequireRole;
 
 pub use collector::{OPS_COLLECTOR_FILES_CACHE_MS, OPS_COLLECTOR_STATUS_CACHE_MS};
+pub(crate) use feed_lag::spawn_feed_lag;
 pub(crate) use hub_limits::{HubLink, spawn_hub_limits};
 pub use status::OPS_STATUS_CACHE_MS;
 pub(crate) use traffic::spawn_traffic;
@@ -149,7 +152,7 @@ pub(crate) fn routes(app: Arc<AppState>) -> Router<Arc<AppState>> {
         let board = board.clone();
         async move { board.current(state).await.map(Json).ok_or_else(ApiError::internal) }
     };
-    let routes = OpsRouter::new(app).get(OpsSurface::Status, "/v1/ops/whoami", whoami).get(OpsSurface::Status, "/v1/ops/status", status).get(OpsSurface::Status, "/v1/ops/traffic", traffic::traffic);
+    let routes = OpsRouter::new(app).get(OpsSurface::Status, "/v1/ops/whoami", whoami).get(OpsSurface::Status, "/v1/ops/status", status).get(OpsSurface::Status, "/v1/ops/traffic", traffic::traffic).get(OpsSurface::Status, "/v1/ops/feed-lag", feed_lag::feed_lag);
     collector::routes(routes, views).router.merge(settings)
 }
 

@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use collector::keys::{ActiveKey, KeyIdentity, KeyRole};
 use collector::plan::{InputSummary, KeyShare, MARKET_TYPES, PlanFile, check_plan, plan_path, read_plan, write_plan};
-use collector::protocol::{Batch, Command, Event, HubTapLine, KeyName, RealType, Registration, Rejection, SessionState};
+use collector::protocol::{Batch, Command, Event, HubTapLine, KeyName, QuoteLagMinute, RealType, Registration, Rejection, SessionState};
 use collector::supervise::{
     ChildMessage, ChildProcess, DaemonStatus, Injected, Inputs, KeyState, Launcher, STOCK_TYPES, Settings, Spawned, StartError, Supervisor,
     effective_plan, journal_path, load_plan,
@@ -442,6 +442,20 @@ async fn a_hub_tap_report_reaches_the_key_status_and_starts_over_with_a_new_chil
     assert_eq!(world.launcher.children_of("collect-01").len(), 2);
     let restarted = world.status_of("collect-01");
     assert_eq!((restarted.hub_connected, restarted.hub_sent, restarted.hub_dropped, restarted.hub_dropped_idle), (false, 0, 0, 0));
+    world.finish().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_key_status_keeps_the_last_five_minutes_of_quote_lag_newest_first() {
+    let world = World::start(plan_for(2, 2));
+    world.pass(30).await;
+    let child = world.launcher.only("collect-01");
+    for minute in 1..=6 {
+        child.emit(Event::QuoteLag(QuoteLagMinute { minute, books: 10, median_secs: 15, max_secs: 37 }));
+    }
+    world.pass(1).await;
+    assert_eq!(world.status_of("collect-01").quote_lag.iter().map(|lag| lag.minute).collect::<Vec<_>>(), [6, 5, 4, 3, 2]);
+    assert!(world.status_of("collect-02").quote_lag.is_empty());
     world.finish().await;
 }
 

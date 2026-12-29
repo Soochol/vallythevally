@@ -49,6 +49,10 @@ export function FeedRejectionLine({ rejection, subject = "호가" }: { readonly 
   return <MarketStatusLine testId="feed-rejected" tone="warn" text={feedRejectionText(rejection, subject)} />;
 }
 
+export function QuoteLateLine({ secs }: { readonly secs: number }) {
+  return <MarketStatusLine testId="quote-late" tone="warn" text={`호가 ${secs}초 늦음`} />;
+}
+
 export function ReplayStatusLine({
   view,
   subject = "호가",
@@ -147,6 +151,7 @@ interface MarketFeedStatusBarProps {
   readonly replayEnabled: boolean;
   readonly showVenueBadge?: boolean;
   readonly showReplayTime?: boolean;
+  readonly lateSecs?: number | null;
   readonly liveNotice?: string | null;
   readonly closingNote?: string | null;
 }
@@ -159,6 +164,7 @@ export function MarketFeedStatusBar({
   replayEnabled,
   showVenueBadge = false,
   showReplayTime = true,
+  lateSecs = null,
   liveNotice = null,
   closingNote = null,
 }: MarketFeedStatusBarProps) {
@@ -166,6 +172,8 @@ export function MarketFeedStatusBar({
     <MarketStatusSlot testId={testId}>
       {rejection !== null && replay.kind === "live" ? (
         <FeedRejectionLine rejection={rejection} subject={subject} />
+      ) : lateSecs !== null && replay.kind === "live" ? (
+        <QuoteLateLine secs={lateSecs} />
       ) : !replayEnabled && liveNotice !== null ? (
         <MarketStatusLine testId="replay-strip" kind="live" tone="info" text={liveNotice}>
           {closingNote === null ? null : <ClosingBookNote text={closingNote} />}
@@ -187,11 +195,12 @@ interface BookStatusBarProps {
   readonly rejection: ShownRejection | null;
   readonly replay: ReplayStripView;
   readonly replayEnabled: boolean;
+  readonly lateSecs: number | null;
   readonly liveNotice?: string | null;
   readonly closingNote?: string | null;
 }
 
-export function BookStatusBar({ rejection, replay, replayEnabled, liveNotice = null, closingNote = null }: BookStatusBarProps) {
+export function BookStatusBar({ rejection, replay, replayEnabled, lateSecs, liveNotice = null, closingNote = null }: BookStatusBarProps) {
   return (
     <MarketFeedStatusBar
       testId="book-status-slot"
@@ -201,6 +210,7 @@ export function BookStatusBar({ rejection, replay, replayEnabled, liveNotice = n
       replayEnabled={replayEnabled}
       showVenueBadge
       showReplayTime={false}
+      lateSecs={lateSecs}
       liveNotice={liveNotice}
       closingNote={closingNote}
     />

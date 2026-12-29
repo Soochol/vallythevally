@@ -7,6 +7,7 @@ mod audit_sqlite;
 mod change_hub;
 mod documents_sqlite;
 pub(crate) mod email_login_sqlite;
+mod feed_lag_sqlite;
 mod key_owner;
 mod key_owner_sqlite;
 pub(crate) mod login_sqlite;
@@ -39,6 +40,7 @@ use contract::vault_blob::VaultBlobView;
 
 pub(crate) use audit_sqlite::append_audit_in;
 pub use change_hub::{ACCOUNT_CHANGE_CAPACITY, ChangeHub, ChangeSubscription};
+pub(crate) use feed_lag_sqlite::{MinuteSpan, NetworkMinute, ProbeMinute, QuoteLagRow};
 pub use key_owner::{KeyOwnerBeatOutcome, KeyOwnerClaimOutcome, KeyOwnerPrior, KeyOwnerRequest, KeyOwnerTransition};
 pub use order_intents::{NewOrderIntent, ORDER_LEDGER_WINDOW_MS, OrderIntentOutcome, OrderLedgerRead, OrderResultOutcome, OrderSendStartOutcome, OrderDiagnosticOutcome};
 pub use service_settings_sqlite::{AssistOverride, SettingsEditor, SignupSettingsChange};

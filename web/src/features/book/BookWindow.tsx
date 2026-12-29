@@ -3,6 +3,7 @@ import { useMemo, useRef } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { WindowId } from "../../layout/kinds";
 import { useLadderDensity, useOrderSettings, useUiStore } from "../../stores/ui";
+import { useQuoteLateSecs } from "../../feed/quoteLag";
 import { useTradeSoundWatch } from "../../stores/tradeSound";
 import { MarketHead } from "../market-window/MarketHead";
 import { useShownRejection } from "../market-window/feedStatus";
@@ -71,6 +72,7 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
     [settings, setSettings],
   );
   const rejection = useShownRejection(feed.rejected, market.feedClosed);
+  const lateSecs = useQuoteLateSecs(code);
 
   const ladder =
     body.kind === "replayNone" ? <ReplayNoneEmpty replay={body.replay} actions={replayActions} />
@@ -129,6 +131,7 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
         rejection={rejection}
         replay={replay}
         replayEnabled={market.replayEnabled}
+        lateSecs={lateSecs}
         liveNotice={otherLinkTickReplay ? "실시간 · 다른 연동 그룹에서 틱 복기 중" : null}
         closingNote={market.closingNote}
       />

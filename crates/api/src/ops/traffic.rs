@@ -11,9 +11,9 @@ use tokio::time::MissedTickBehavior;
 use super::status;
 use crate::app::{AppState, Shared, wait_for_shutdown};
 use crate::error::ApiError;
-use crate::store::TrafficMinute;
+use crate::store::{MinuteSpan, TrafficMinute};
 
-const MINUTE_SECS: i64 = 60;
+pub(super) const MINUTE_SECS: i64 = 60;
 
 #[derive(Debug, Clone, Copy)]
 struct Sample {
@@ -94,16 +94,29 @@ fn span(range: OpsTrafficRange) -> (i64, u32) {
     }
 }
 
-pub(super) async fn traffic(state: Shared, query: Result<Query<TrafficQuery>, QueryRejection>) -> Result<Json<OpsTraffic>, ApiError> {
+pub(super) struct Window {
+    pub range: OpsTrafficRange,
+    pub from: i64,
+    pub span: MinuteSpan,
+    pub step_secs: u32,
+}
+
+pub(super) fn window(state: &AppState, query: Result<Query<TrafficQuery>, QueryRejection>) -> Result<Window, ApiError> {
     let Ok(Query(TrafficQuery { range })) = query else { return Err(ApiError::invalid_request("기간은 today, week, month 중 하나입니다")) };
     let now = KstTime::from_unix(state.clock.now_secs());
     let (days_before, step_minutes) = span(range);
     let from = KstTime::from_kst_civil(now.kst_date().add_days(-days_before), TimeOfDay::hms(0, 0, 0).ok_or_else(ApiError::internal)?).unix();
-    let buckets = state.store.traffic_buckets(from / MINUTE_SECS, now.unix().div_euclid(MINUTE_SECS), i64::from(step_minutes)).await?;
+    let span = MinuteSpan { from: from / MINUTE_SECS, end: now.unix().div_euclid(MINUTE_SECS), step: i64::from(step_minutes) };
+    Ok(Window { range, from, span, step_secs: step_minutes * MINUTE_SECS as u32 })
+}
+
+pub(super) async fn traffic(state: Shared, query: Result<Query<TrafficQuery>, QueryRejection>) -> Result<Json<OpsTraffic>, ApiError> {
+    let Window { range, from, span, step_secs } = window(&state, query)?;
+    let buckets = state.store.traffic_buckets(span.from, span.end, span.step).await?;
     Ok(Json(OpsTraffic {
         range,
         from,
-        step_secs: step_minutes * MINUTE_SECS as u32,
+        step_secs,
         connections: buckets.iter().map(|bucket| bucket.connections).collect(),
         visitor_connections: buckets.iter().map(|bucket| bucket.visitor_connections).collect(),
         refused_connections: buckets.iter().map(|bucket| bucket.refused_connections).collect(),
