@@ -292,6 +292,8 @@ async fn authorize_reads(State(state): Shared, request: axum::extract::Request, 
     if let Some(response) = state.check_read_limit(subject, class) {
         return response;
     }
+    let source_state = state.clone();
+    request.extensions_mut().insert(shared_reads::SourceAdmission::new(move || source_state.check_read_limit(subject, crate::read_limit::ReadClass::Operator)));
     let response = next.run(request).await;
     if response.status().is_success() && response.extensions().get::<shared_reads::AnsweredWithoutSource>().is_some() {
         state.read_limits.refund(subject, class);

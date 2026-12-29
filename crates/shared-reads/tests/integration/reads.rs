@@ -10,7 +10,7 @@ use domain::{KstDate, KstTime, TimeOfDay};
 use serde_json::{Value, json};
 use browser_contract::{Excludes, Ranking, RankingMarket, Venue};
 use market_time::Clock;
-use broker_io::market_source::rankings::condition_key;
+use broker_io::market_source::rankings::{Demand, RankedRow, RankingChoices, RankingError, RankingFetch, RankingKind, RankingSource, condition_key};
 use shared_data::{
     Broker, ClosedQuotes, ConditionEntry, ConditionState, DataKind, Header, Ladder, LevelQty, ListedRow, MICRO_LIVE_FORMAT_VERSION, MicroLiveRow, MicroLiveSnapshot, OverviewBody, QuoteMinute, RankingsPartBody, ReceivedRanking, SharedRankingRow, SourceKey, SymbolsBody, VenueQuote, closed_day_dir, data_path, part_path, write_closed_quotes, write_micro_live, write_snapshot_at,
 };
@@ -1357,7 +1357,7 @@ impl broker_io::market_source::OverviewSource for FakeOverview {
 
 fn with_overview(overview: Arc<FakeOverview>) -> Harness {
     let dir = work_dir();
-    let market = server::shared_reads::OperatorMarket::Sources { market: FakeBroker::with(Vec::new()), overview, themes: None, news: None };
+    let market = server::shared_reads::OperatorMarket::Sources { market: FakeBroker::with(Vec::new()), overview, themes: None, news: None, rankings: None };
     let reads = Reads::with_market(&config(dir.path()), clock(), Some(market)).unwrap();
     let app = reads.router(None);
     Harness { reads, app, dir }
@@ -2304,6 +2304,84 @@ async fn a_broker_whose_upstream_is_down_is_answered_with_saved_days_and_recover
     assert_eq!(status, 200, "{live}");
     assert_ne!(live["source"], json!("saved"), "{live}");
     assert_eq!((&live["bars"], &live["current"]["c"]), (&json!([]), &json!(71_000.0)), "저장 봉은 시세 캐시에 남지 않는다: {live}");
+}
+
+#[derive(Default)]
+struct FakeRankings {
+    asked: std::sync::Mutex<Vec<Ranking>>,
+}
+
+impl RankingSource for FakeRankings {
+    fn name(&self) -> &'static str {
+        "fake"
+    }
+
+    fn kinds(&self) -> &'static [RankingKind] {
+        &RankingKind::ALL
+    }
+
+    fn choices(&self, _: RankingKind) -> RankingChoices {
+        RankingChoices { venues: vec![Venue::Combined, Venue::Krx, Venue::Nxt], ..RankingChoices::default() }
+    }
+
+    fn page<'a>(&'a self, ranking: &'a Ranking, _: Option<&'a broker_io::market_source::Cursor>, _: &'a mut Demand) -> futures::future::BoxFuture<'a, Result<RankingFetch, RankingError>> {
+        self.asked.lock().unwrap().push(*ranking);
+        let shared = row("000660");
+        let ranked = RankedRow { code: domain::StockCode::parse("000660").unwrap(), name: shared.name, price: shared.price, change_rate: shared.change_rate, figures: shared.figures };
+        Box::pin(async move { Ok(RankingFetch { rows: vec![ranked], next: None, continues_without_cursor: false }) })
+    }
+}
+
+fn trade_amount_on(venue: Venue) -> Ranking {
+    Ranking::TradeAmount { market: RankingMarket::All, venue, excludes: KEEP_ALL, exclude_managed: false }
+}
+
+#[tokio::test]
+async fn a_ranking_nobody_prepared_is_fetched_once_through_the_query_pool_and_a_prepared_one_never_is() {
+    let rankings = Arc::new(FakeRankings::default());
+    let pool_dir = work_dir();
+    write_symbols(pool_dir.path());
+    let market = server::shared_reads::OperatorMarket::Sources { market: FakeBroker::with(Vec::new()), overview: Arc::new(server::market_overview::KiwoomOverview::new(broker_io::kiwoom::rest::KiwoomRest::new(Arc::new(SilentTransport), broker_io::kiwoom::auth::KiwoomAuth::keyless(None), clock()))), themes: None, news: None, rankings: Some(rankings.clone()) };
+    let pool = Reads::with_market(&config(pool_dir.path()), clock(), Some(market)).unwrap();
+    pool.refresh(pool_dir.path()).await;
+    let socket_dir = tempfile::Builder::new().prefix("sq").tempdir_in("/tmp").unwrap();
+    let socket = socket_dir.path().join("query.sock");
+    let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+    let pool_app = pool.router(None);
+    tokio::spawn(async move { axum::serve(listener, pool_app).await.unwrap() });
+
+    let h = with_query(&socket, 100, 100);
+    write_symbols(h.shared());
+    write_rankings(h.shared(), &["005930"]);
+    h.refresh().await;
+    for venue in [Venue::Krx, Venue::Nxt, Venue::Krx] {
+        let (status, page) = h.rank(trade_amount_on(venue), 1).await;
+        assert_eq!(status, 200, "{venue:?}: {page}");
+        assert_eq!((page["rows"][0]["code"].as_str(), page["end"].as_bool()), (Some("000660"), Some(true)), "{venue:?}: {page}");
+    }
+    assert_eq!(*rankings.asked.lock().unwrap(), [trade_amount_on(Venue::Krx), trade_amount_on(Venue::Nxt)], "같은 조건은 받아 둔 순위를 다시 쓴다");
+
+    let (status, prepared) = h.rank(trade_amount(), 1).await;
+    assert_eq!((status, prepared["rows"][0]["code"].as_str()), (200, Some("005930")), "{prepared}");
+    assert!(not_prepared(&h.rank(trade_amount_on(Venue::Krx), 6).await), "미리 준비한 순위와 같은 쪽수까지만 받는다");
+    assert_eq!(rankings.asked.lock().unwrap().len(), 2);
+
+    let refusing = h.app.clone().layer(axum::Extension(shared_reads::SourceAdmission::new(|| Some(axum::http::StatusCode::TOO_MANY_REQUESTS.into_response()))));
+    let limited = |venue| {
+        let body = json!({"ranking": trade_amount_on(venue), "pages": 1, "trigger": "refresh"}).to_string();
+        let app = refusing.clone();
+        async move { app.oneshot(Request::post("/api/rankings").body(Body::from(body)).unwrap()).await.unwrap().status().as_u16() }
+    };
+    assert_eq!(limited(Venue::Combined).await, 200, "미리 준비한 순위는 시세 조회 한도를 쓰지 않는다");
+    assert_eq!(limited(Venue::Krx).await, 429);
+}
+
+#[tokio::test]
+async fn an_unprepared_ranking_is_unavailable_for_a_moment_without_the_query_pool() {
+    let dir = tempfile::Builder::new().prefix("sq").tempdir_in("/tmp").unwrap();
+    let h = with_query(&dir.path().join("missing.sock"), 100, 100);
+    let (status, failure) = h.rank(trade_amount_on(Venue::Krx), 1).await;
+    assert_eq!((status, failure["error"]["reason"].as_str()), (503, Some("kiwoom_unreachable")), "{failure}");
 }
 
 struct SilentTransport;

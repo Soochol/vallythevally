@@ -1,5 +1,4 @@
 import type { LayoutSync } from "../api/generated/LayoutSync";
-import type { Venue } from "../api/generated/Venue";
 import { type IndicatorColor, initialColorsFor, KINDS } from "../chart/indicators/kinds";
 import { addIndicator, type ChartSettings, defaultChartSettings, type PeriodSettingsMap } from "../chart/settings";
 import type { EditableLayout } from "../stores/layout";
@@ -8,7 +7,7 @@ import { defaultRanking } from "./ranking";
 import { contentMinSize, windowId, type WindowId, type WindowIdentity, type WindowKind } from "./kinds";
 import { minWindowSize, WINDOW_GAP, type Size } from "./canvas/geometry";
 import type { DockNode, Placement, Rect } from "./placement";
-import { blankWindow, DEFAULT_LAYOUT_ID, DEFAULT_ORDER_VENUE } from "../stores/layoutModel";
+import { blankWindow, DEFAULT_LAYOUT_ID } from "../stores/layoutModel";
 
 export type LayoutPresetId = "default";
 
@@ -115,7 +114,7 @@ function withPanelIndicator(settings: ChartSettings, kind: "quoteTotals" | "prog
   return addIndicator(settings, spec, { colors: initialColorsFor(spec, color), width: 1 }, () => ids.shift()!, "panel").settings;
 }
 
-export function visitorLayout(venue: Venue, area: Size): EditableLayout {
+export function visitorLayout(area: Size): EditableLayout {
   const minute = withPanelIndicator(withPanelIndicator(defaultChartSettings("15m"), "quoteTotals", "ind-2"), "programFlow", "ind-3");
   return {
     id: DEFAULT_LAYOUT_ID,
@@ -127,7 +126,7 @@ export function visitorLayout(venue: Venue, area: Size): EditableLayout {
       { id: VISITOR_BOOK, link: "a", kind: "book" },
       { id: VISITOR_TRADES, link: "a", kind: "trades" },
       { id: VISITOR_PROGRAM, link: "a", kind: "program" },
-      { id: VISITOR_RANKING, link: "a", kind: "ranking", ranking: defaultRanking(venue) },
+      { id: VISITOR_RANKING, link: "a", kind: "ranking", ranking: defaultRanking() },
     ],
     placement: visitorPlacement(area),
   };
@@ -210,7 +209,7 @@ export const LAYOUT_PRESETS: readonly LayoutPreset[] = Object.freeze([
     sync: DEFAULT_SYNC,
     windows: [
       { id: DEFAULT_CHART, link: "a", kind: "chart", symbol: MEMBER_FIRST_SYMBOL, period: "D" },
-      blankWindow(MEMBER_ORDER, "order", DEFAULT_ORDER_VENUE, "a"),
+      blankWindow(MEMBER_ORDER, "order", "a"),
       { id: MEMBER_TRADES, link: "a", kind: "trades" },
       { id: MEMBER_PROGRAM, link: "a", kind: "program" },
       { id: WATCHLIST, link: "a", kind: "watchlist" },

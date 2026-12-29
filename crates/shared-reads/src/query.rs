@@ -3,9 +3,9 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use axum::body::Body;
+use axum::body::{Body, Bytes};
 use axum::http::header::{CONNECTION, HOST, RETRY_AFTER, TRANSFER_ENCODING};
-use axum::http::{HeaderMap, HeaderName, HeaderValue, Request, StatusCode, Uri};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, Request, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use http_body_util::BodyExt;
 use hyper::client::conn::http1::SendRequest;
@@ -35,6 +35,19 @@ pub struct QuerySettings {
 #[derive(Debug, Clone, Copy)]
 pub struct AnsweredWithoutSource;
 
+#[derive(Clone)]
+pub struct SourceAdmission(Arc<dyn Fn() -> Option<Response> + Send + Sync>);
+
+impl SourceAdmission {
+    pub fn new(refusal: impl Fn() -> Option<Response> + Send + Sync + 'static) -> SourceAdmission {
+        SourceAdmission(Arc::new(refusal))
+    }
+
+    pub(crate) fn refusal(&self) -> Option<Response> {
+        (self.0)()
+    }
+}
+
 fn without_source(mut response: Response) -> Response {
     response.extensions_mut().insert(AnsweredWithoutSource);
     response
@@ -49,6 +62,13 @@ pub(crate) struct QueryForward {
 }
 
 const BARS_PATH: &str = "/api/bars";
+pub(crate) const RANKINGS_PATH: &str = "/api/rankings";
+
+struct PoolRequest<'a> {
+    method: Method,
+    target: &'a str,
+    body: Bytes,
+}
 
 fn neutral_source_health(headers: &mut HeaderMap) -> Option<HealthPhase> {
     let value = headers.remove(SOURCE_HEALTH)?;
@@ -114,15 +134,27 @@ impl QueryForward {
     }
 
     pub(crate) async fn answer(&self, uri: &Uri) -> Response {
-        match tokio::time::timeout(ANSWER_LIMIT, self.forward(uri)).await {
-            Ok(Ok(response)) => self.or_saved(uri, response).await,
+        let target = uri.path_and_query().map_or("/", |path| path.as_str());
+        match self.forward_in_time(&PoolRequest { method: Method::GET, target, body: Bytes::new() }).await {
+            Some(response) => self.or_saved(uri, response).await,
+            None => self.saved_bars(uri).await.unwrap_or_else(|| self.unavailable()),
+        }
+    }
+
+    pub(crate) async fn answer_ranking(&self, body: Bytes) -> Response {
+        self.forward_in_time(&PoolRequest { method: Method::POST, target: RANKINGS_PATH, body }).await.unwrap_or_else(|| self.unavailable())
+    }
+
+    async fn forward_in_time(&self, asked: &PoolRequest<'_>) -> Option<Response> {
+        match tokio::time::timeout(ANSWER_LIMIT, self.forward(asked)).await {
+            Ok(Ok(response)) => Some(response),
             Ok(Err(error)) => {
                 tracing::warn!(%error, socket = %self.settings.socket.display(), "조회 풀 소켓에 묻지 못했습니다");
-                self.saved_bars(uri).await.unwrap_or_else(|| self.unavailable())
+                None
             }
             Err(_) => {
                 tracing::warn!(socket = %self.settings.socket.display(), "조회 풀 소켓이 제때 답하지 않았습니다");
-                self.saved_bars(uri).await.unwrap_or_else(|| self.unavailable())
+                None
             }
         }
     }
@@ -150,18 +182,17 @@ impl QueryForward {
         }
     }
 
-    async fn forward(&self, uri: &Uri) -> Result<Response, String> {
+    async fn forward(&self, asked: &PoolRequest<'_>) -> Result<Response, String> {
         if let Some(sender) = self.idle_connection().await
-            && let Ok(response) = self.ask(sender, uri).await
+            && let Ok(response) = self.ask(sender, asked).await
         {
             return Ok(response);
         }
-        self.ask(self.new_connection().await?, uri).await
+        self.ask(self.new_connection().await?, asked).await
     }
 
-    async fn ask(&self, mut sender: SendRequest<Body>, uri: &Uri) -> Result<Response, String> {
-        let target = uri.path_and_query().map_or("/", |path| path.as_str());
-        let request = Request::get(target).header(HOST, "query-pool").body(Body::empty()).map_err(|error| error.to_string())?;
+    async fn ask(&self, mut sender: SendRequest<Body>, asked: &PoolRequest<'_>) -> Result<Response, String> {
+        let request = Request::builder().method(asked.method.clone()).uri(asked.target).header(HOST, "query-pool").body(Body::from(asked.body.clone())).map_err(|error| error.to_string())?;
         let answered = sender.send_request(request).await.map_err(|error| error.to_string())?;
         let (mut parts, body) = answered.into_parts();
         let bytes = body.collect().await.map_err(|error| error.to_string())?.to_bytes();

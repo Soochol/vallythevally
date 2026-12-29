@@ -15,7 +15,7 @@ use contract::ticket::AccountId;
 use browser_contract::{Broker, HeatmapThemes, RankingRequest, Revision, Screen, ScreenerHistoryRequest, ScreenerLiveRequest};
 use market_time::Clock;
 use server::financials::Financials;
-use shared_data::{CollectorPaths, Loaded, SharedData, SharedDataSettings, SymbolsBody};
+use shared_data::{CollectorPaths, DEFAULT_PAGES, Loaded, SharedData, SharedDataSettings, SymbolsBody};
 use server::screener::{IndicatorSources, Screener, custom_indicator_ids};
 use server::shared_reads::{self as reads, BacktestService, CatalogStore, CollectedReads, EtfBook, EtfHost, MarketOverview, MarketReads, MemorySnapshots, OperatorMarket, OverviewHost, ReadFailure, ScreenerStore, SnapshotStore};
 use broker_io::market_source::Directory;
@@ -31,8 +31,8 @@ mod query;
 
 pub use operator_reads::{reaches_operator_key, serves};
 use operator_reads::{PROGRAM_SERIES, QUERY_POOL_READS};
-pub use query::{AnsweredWithoutSource, QuerySettings};
-use query::{ProgramSplit, QueryForward};
+pub use query::{AnsweredWithoutSource, QuerySettings, SourceAdmission};
+use query::{ProgramSplit, QueryForward, RANKINGS_PATH};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReadsConfig {
@@ -304,12 +304,26 @@ impl Reads {
         self.symbols.updates().borrow().clone().ok_or_else(|| reads::not_prepared("종목 사전이 아직 준비되지 않았습니다"))
     }
 
+    async fn unprepared_ranking(&self, request: &RankingRequest, body: axum::body::Bytes, admission: Option<SourceAdmission>) -> Response {
+        if u8::from(request.pages) > DEFAULT_PAGES {
+            return reads::unprepared_ranking().into_response();
+        }
+        if let Some(refused) = admission.and_then(|admission| admission.refusal()) {
+            return refused;
+        }
+        match (&self.query, &self.market) {
+            (Some(query), _) => query.answer_ranking(body).await,
+            (None, Some(market)) => market.shown(|reads| reads.unprepared_ranking(request)).await.into_response(),
+            (None, None) => reads::unprepared_ranking().into_response(),
+        }
+    }
+
     pub fn router(self: &Arc<Self>, documents: Option<Arc<dyn AccountDocuments>>) -> Router {
         let mut router = Router::new()
             .route("/api/symbols", get(search))
             .route("/api/symbols/{code}", get(symbol))
             .route("/api/symbol-logos", get(|State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>| async move { reads::shown_logos(Some(r.shared_dir.clone()), &q).await }))
-            .route("/api/rankings", post(rankings).layer(DefaultBodyLimit::disable()))
+            .route(RANKINGS_PATH, post(rankings).layer(DefaultBodyLimit::disable()))
             .route("/api/symbols/{code}/quote-totals", get(|State(r): State<Arc<Reads>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>| async move { server::quote_minutes::totals_from(&r.quote_sources(), &r.quote_minutes, &code, &q).await.map(Json) }))
             .route("/api/symbols/{code}/quote-depth", get(|State(r): State<Arc<Reads>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>| async move { server::quote_minutes::depth_from(&r.quote_sources(), &r.quote_minutes, &code, &q).await.map(Json) }))
             .merge(reads::overview_routes::<Reads>())
@@ -430,7 +444,7 @@ async fn symbol(State(r): State<Arc<Reads>>, Path(code): Path<String>) -> Result
     reads::symbol_in(directory.as_ref(), symbol, &code).map(Json)
 }
 
-async fn rankings(State(r): State<Arc<Reads>>, body: Body) -> Response {
+async fn rankings(State(r): State<Arc<Reads>>, admission: Option<axum::Extension<SourceAdmission>>, body: Body) -> Response {
     let body = match to_bytes(body, RANKING_BODY_LIMIT).await {
         Ok(body) => body,
         Err(_) => return reads::too_large(RANKING_BODY_LIMIT).into_response(),
@@ -442,7 +456,7 @@ async fn rankings(State(r): State<Arc<Reads>>, body: Body) -> Response {
     let now = r.clock.now();
     let found = match reads::find_ranking(&r.shared, &request, true, now) {
         Ok(Some(found)) => found,
-        Ok(None) => return reads::not_prepared("미리 준비하지 않은 순위 조건입니다").into_response(),
+        Ok(None) => return r.unprepared_ranking(&request, body, admission.map(|admission| admission.0)).await,
         Err(failure) => return failure.into_response(),
     };
     match r.directory().and_then(|directory| found.present(&directory, now)) {

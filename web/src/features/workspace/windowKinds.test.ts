@@ -21,7 +21,7 @@ const SAMPLES: { readonly [K in WindowKind]: WireWindow<K> } = {
   brokers: { id: "w-brokers", link: "d", kind: "brokers", symbol: "000660", view: "table", cards: "numbers" },
   order: { id: "w-order", link: "a", kind: "order", venue: "nxt", symbol: "005930" },
   normal_order: { id: "w-normal-order", link: "a", kind: "normal_order" },
-  ranking: { id: "w-ranking", link: "e", kind: "ranking", ranking: defaultRanking("krx") },
+  ranking: { id: "w-ranking", link: "e", kind: "ranking", ranking: defaultRanking() },
   premarket: { id: "w-premarket", link: "a", kind: "premarket", symbol: "035720" },
   themes: { id: "w-themes", link: null, kind: "themes" },
   tape_matrix: { id: "w-tape-matrix", link: null, kind: "tape_matrix", grid: { cols: 2, rows: 1, cells: [null, { symbol: "005930", venue: "nxt" }] }, show: { rate: false, bars: true, totals: true, vi: true, skip: true, divider: true } },

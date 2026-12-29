@@ -518,12 +518,12 @@ test("복제는 연동 그룹을 옮긴 새 창을 같은 묶음의 그 탭 바�
   expect(state().layout.windows.some((w) => w.id === "order-2")).toBe(false);
 });
 
-test("새 순위 창은 앱 전체 거래소와 거래대금·시장 전체·ETF·ETN 빼기 켬으로 시작하고 복제는 설정까지 옮긴다", () => {
+test("새 순위 창은 앱 전체 거래소와 상관없이 통합·거래대금·시장 전체·ETF·ETN 빼기 켬으로 시작하고 복제는 설정까지 옮긴다", () => {
   try {
     useUiStore.getState().setVenue("nxt");
     const id = state().openWindow("ranking");
     expect(id).toBe("ranking");
-    const expected = { kind: "tradeAmount", market: "all", venue: "nxt", excludes: { etfEtn: true, preferred: false }, excludeManaged: false };
+    const expected = { kind: "tradeAmount", market: "all", venue: "combined", excludes: { etfEtn: true, preferred: false }, excludeManaged: false };
     expect(state().layout.windows.find((w) => w.id === id)).toEqual({ id: "ranking", link: "a", kind: "ranking", ranking: expected });
     expect(state().openWindow("ranking")).toBe("ranking-2");
     state().setLink(windowId("ranking"), "b", firstChart().id);

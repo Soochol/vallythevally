@@ -7,6 +7,7 @@ use domain::KstDate;
 use rest_pool::{CoolingCause, Health, LaneReport, LaneSpec, PoolSettings, PooledSource, RestPool};
 use broker_io::instance::InstanceLock;
 use server::market_overview::KiwoomOverview;
+use server::rankings::KiwoomRankings;
 use server::shared_reads::OperatorMarket;
 use shared_reads::{Reads, ReadsConfig};
 use market_time::Clock;
@@ -58,7 +59,7 @@ struct Prepared {
 impl Prepared {
     async fn read(answer: &Answer, pool: &Arc<RestPool>, shared_dir: &Path, clock: &Clock) -> Result<Prepared, String> {
         let config = ReadsConfig { shared_dir: shared_dir.to_owned(), poll: SHARED_POLL, financial_db: None, screener_db: None, snapshot_stale_limit: SNAPSHOT_STALE_LIMIT, etf: None, hoga_dir: answer.hoga_dir.clone(), archive_dir: None, query: None, latest_reuse: LATEST_REUSE };
-        let market = OperatorMarket::Sources { market: Arc::new(PooledSource::new(pool.clone())), overview: Arc::new(KiwoomOverview::new(pool.clone())), themes: Some(Arc::new(pool.clone())), news: Some(Arc::new(pool.clone())) };
+        let market = OperatorMarket::Sources { market: Arc::new(PooledSource::new(pool.clone())), overview: Arc::new(KiwoomOverview::new(pool.clone())), themes: Some(Arc::new(pool.clone())), news: Some(Arc::new(pool.clone())), rankings: Some(Arc::new(KiwoomRankings::new(pool.clone()))) };
         let reads = Reads::with_market(&config, clock.clone(), Some(market)).map_err(|error| error.to_string())?;
         reads.refresh(shared_dir).await;
         Ok(Prepared { reads, config, pool: pool.clone() })
@@ -810,6 +811,60 @@ mod tests {
         let (head, body) = reply.split_once("\r\n\r\n").unwrap();
         let status = head.split_whitespace().nth(1).and_then(|code| code.parse().ok()).unwrap_or(0);
         (status, serde_json::from_str(body).unwrap())
+    }
+
+    #[derive(Default)]
+    struct RankingTransport {
+        asked: std::sync::Mutex<Vec<(String, String)>>,
+    }
+
+    impl Transport for RankingTransport {
+        fn send(&self, request: HttpRequest) -> BoxFuture<'static, Result<HttpResponse, TransportError>> {
+            let payload: serde_json::Value = serde_json::from_str(request.body.expose()).unwrap();
+            self.asked.lock().unwrap().push((request.api_id.as_str().to_owned(), payload["stex_tp"].as_str().unwrap_or_default().to_owned()));
+            let body = include_str!("../../server/tests/fixtures/kiwoom/rank_ka10032.json").to_owned();
+            Box::pin(async move { Ok(HttpResponse { status: 200, next_key: None, body }) })
+        }
+    }
+
+    async fn post_json(socket: &Path, target: &str, body: &serde_json::Value) -> (u16, serde_json::Value) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let body = body.to_string();
+        let mut stream = tokio::net::UnixStream::connect(socket).await.unwrap();
+        stream.write_all(format!("POST {target} HTTP/1.1\r\nHost: query\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}", body.len()).as_bytes()).await.unwrap();
+        let mut reply = String::new();
+        stream.read_to_string(&mut reply).await.unwrap();
+        let (head, body) = reply.split_once("\r\n\r\n").unwrap();
+        (head.split_whitespace().nth(1).unwrap().parse().unwrap(), serde_json::from_str(body).unwrap())
+    }
+
+    #[tokio::test]
+    async fn a_ranking_of_one_exchange_is_asked_from_kiwoom_over_the_socket() {
+        let root = tempfile::Builder::new().prefix("vq-rank").tempdir_in("/tmp").unwrap();
+        let only = lane(root.path(), "collect-01");
+        write_token(&only);
+        let shared_dir = root.path().join("shared");
+        write_symbols(&shared_dir);
+        let socket = root.path().join("run").join("query.sock");
+        let transport = Arc::new(RankingTransport::default());
+        let (event_sink, event_source) = std::sync::mpsc::channel();
+        let events = Arc::new(std::sync::Mutex::new(event_source));
+        let (command_sink, commands) = mpsc::unbounded_channel();
+        let (stop, shutdown) = watch::channel(false);
+        let clock = Clock::fake(market_time::kst(domain::KstDate::new(2026, 11, 9).unwrap(), 10, 0, 0));
+        let answer = Answer { socket: socket.clone(), hoga_dir: None };
+        let child = tokio::spawn(run_query(QueryParts { transport: transport.clone(), clock, settings: PoolSettings::default(), shared_dir, answer: Some(answer), commands, events: Events::to(event_sink), shutdown }));
+        command_sink.send(Ok(Command::Lanes { lanes: vec![only] })).unwrap();
+        next_answering(&events).await;
+        for (venue, trigger) in [("krx", "user"), ("nxt", "refresh")] {
+            let ranking = serde_json::json!({"kind": "tradeAmount", "market": "all", "venue": venue, "excludes": {"etfEtn": false, "preferred": false}, "excludeManaged": false});
+            let (status, page) = post_json(&socket, "/api/rankings", &serde_json::json!({"ranking": ranking, "pages": 1, "trigger": trigger})).await;
+            assert_eq!(status, 200, "{venue}: {page}");
+            assert_eq!((page["rows"][0]["code"].as_str(), page["source"].as_str()), (Some("005930"), Some("kiwoom")), "{venue}: {page}");
+        }
+        assert_eq!(*transport.asked.lock().unwrap(), [("ka10032".to_owned(), "1".to_owned()), ("ka10032".to_owned(), "2".to_owned())]);
+        stop.send(true).unwrap();
+        child.await.unwrap().unwrap();
     }
 
     #[tokio::test]

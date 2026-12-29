@@ -14,8 +14,9 @@ use domain::{KstTime, StockCode, Symbol, SymbolKind};
 use crate::api::{self, ExcludeKind, RankingFigures, RankingPages, RankingRow, SymbolCode, UnixSeconds};
 use crate::bars::BarError;
 use crate::http::{ApiFailure, AppState, Lookup, feature_symbol_list};
+use crate::clock::Clock;
 use crate::market_source::Priority;
-use crate::market_source::rankings::{RankingKind, Unsupported, condition_key, excludes_of};
+use crate::market_source::rankings::{RankingKind, RankingSource, Unsupported, condition_key, excludes_of};
 use crate::shared_data::{ConditionState, DataKind, MergedRankings, SharedData, to_api_broker};
 use crate::symbols::Directory;
 use crate::user_routes::read_json;
@@ -42,9 +43,18 @@ async fn rankings(State(st): State<Arc<AppState>>, body: Body) -> Result<Json<ap
         api::RankingTrigger::Refresh => Priority::Background,
     };
     let picked = st.route.rankings();
-    let served = st.rankings.serve(picked.source, request.ranking, usize::from(u8::from(request.pages)), priority, &st.clock).await.map_err(|e| failure(e, &st))?;
+    let served = st.rankings.serve(picked.source, request.ranking, usize::from(u8::from(request.pages)), priority, &st.clock).await.map_err(|e| failure(e, st.clock.now()))?;
     let directory = feature_symbol_list(&st).await?;
     present(raw_rows(&served), served.pages.len(), served.end, served.limited, served.fetched_at, picked.broker, excludes, &HashSet::new(), &directory).map(Json).map_err(|e| Lookup::Rankings.failure(e, st.clock.now()))
+}
+
+pub(crate) async fn unprepared_page(cache: &RankingCache, source: Arc<dyn RankingSource>, request: &api::RankingRequest, directory: &Directory, clock: &Clock) -> Result<api::RankingPage, ApiFailure> {
+    let priority = match request.trigger {
+        api::RankingTrigger::User => Priority::Screen,
+        api::RankingTrigger::Refresh => Priority::ScreenBulk,
+    };
+    let served = cache.serve(source, request.ranking, usize::from(u8::from(request.pages)), priority, clock).await.map_err(|e| failure(e, clock.now()))?;
+    present(raw_rows(&served), served.pages.len(), served.end, served.limited, served.fetched_at, api::Broker::Kiwoom, excludes_of(&request.ranking), &HashSet::new(), directory).map_err(|e| Lookup::Rankings.failure(e, clock.now()))
 }
 
 async fn from_shared(st: &AppState, request: &api::RankingRequest) -> Result<Option<api::RankingPage>, ApiFailure> {
@@ -82,16 +92,12 @@ fn managed_stocks(directory: &Directory) -> HashSet<StockCode> {
 }
 
 pub fn find_shared(shared: &SharedData, request: &api::RankingRequest, public: bool, now: KstTime) -> Result<Option<SharedRanking>, ApiFailure> {
-    let not_prepared = || match public {
-        true => Err(ApiFailure::new(api::ApiErrorCode::NotPrepared, "미리 준비하지 않은 순위 조건입니다")),
-        false => Ok(None),
-    };
     let wanted = u8::from(request.pages);
-    let Some(merged) = shared.is_ready(DataKind::Rankings).then(|| shared.rankings.current()).flatten() else { return not_prepared() };
+    let Some(merged) = shared.is_ready(DataKind::Rankings).then(|| shared.rankings.current()).flatten() else { return Ok(None) };
     let including_managed = including_managed(request.ranking).filter(|_| public && merged.find(&request.ranking, wanted).is_none());
     let hides_managed = including_managed.is_some();
     let ranking = including_managed.unwrap_or(request.ranking);
-    let Some(condition) = merged.find(&ranking, wanted) else { return not_prepared() };
+    let Some(condition) = merged.find(&ranking, wanted) else { return Ok(None) };
     let answered = condition.last.as_ref().and_then(|last| last.first_pages(wanted)).is_some();
     match (&condition.state, answered) {
         (ConditionState::Unavailable, _) => Err(Lookup::Rankings.failure(BarError::Source(Unsupported::Kind(RankingKind::of(&request.ranking)).into_failure()), now)),
@@ -103,7 +109,7 @@ pub fn find_shared(shared: &SharedData, request: &api::RankingRequest, public: b
                 false => Ok(None),
             }
         }
-        (ConditionState::Ready, false) => not_prepared(),
+        (ConditionState::Ready, false) => Ok(None),
     }
 }
 
@@ -124,10 +130,10 @@ impl SharedRanking {
     }
 }
 
-fn failure(error: WalkError, st: &AppState) -> ApiFailure {
+fn failure(error: WalkError, now: KstTime) -> ApiFailure {
     match error {
-        WalkError::Source(e) | WalkError::CursorRefused(e) => Lookup::Rankings.failure(e.into(), st.clock.now()),
-        WalkError::Unsupported(unsupported) => Lookup::Rankings.failure(BarError::Source(unsupported.into_failure()), st.clock.now()),
+        WalkError::Source(e) | WalkError::CursorRefused(e) => Lookup::Rankings.failure(e.into(), now),
+        WalkError::Unsupported(unsupported) => Lookup::Rankings.failure(BarError::Source(unsupported.into_failure()), now),
         WalkError::KeyRepeated => ApiFailure::kiwoom_protocol("키움 순위의 연속조회 키가 되풀이돼 끝까지 받지 못했습니다"),
         WalkError::KeyMissing => ApiFailure::kiwoom_protocol("키움 순위가 다음 페이지가 있다고 하면서 연속조회 키를 주지 않았습니다"),
         WalkError::PageUnreadable => ApiFailure::kiwoom_protocol("키움 순위 페이지의 행을 하나도 읽지 못했습니다"),

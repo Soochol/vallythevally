@@ -1,7 +1,6 @@
 import { type ReactNode, useRef, useState } from "react";
 import type { Ranking } from "../../api/generated/Ranking";
 import { useMarketSource } from "../../stores/kiwoomLink";
-import { useVenue } from "../../stores/ui";
 import { SlidersIcon } from "../../ui/icons";
 import { Select } from "../menu/Select";
 import { PopoverFrame, PopToggle, PopToggles } from "../overlay/PopoverFrame";
@@ -16,10 +15,9 @@ interface Props {
 }
 
 export function RankingHead({ ranking, onChange, status }: Props & { status: ReactNode }) {
-  const venue = useVenue();
   const category = categoryOf(ranking.kind);
-  const changed = changedConditions(ranking, venue);
-  const pick = (kind: RankingKind) => onChange(changeRankingKind(ranking, kind, venue));
+  const changed = changedConditions(ranking);
+  const pick = (kind: RankingKind) => onChange(changeRankingKind(ranking, kind));
   return (
     <div className="rk-head">
       <div className="rk-row">

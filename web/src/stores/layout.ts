@@ -533,7 +533,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       if (dock && targetGroup && !findGroup(dock.root, targetGroup)) return null;
       const link = resolveNewWindowLink(layout, kind, lastUsedLink, groupSymbols, options?.activeWindow ?? null, options?.link);
       const id = freeWindowId(windows, kind);
-      const next = [...windows, blankWindow(id, kind, useUiStore.getState().prefs.venue, link)];
+      const next = [...windows, blankWindow(id, kind, link)];
       if (useCanvas) {
         arrangeCanvas(next, bringToFront(fitCanvas(placement.canvas, windowRefs(next), canvasArea, placement.tucked), id));
       } else {

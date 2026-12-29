@@ -29,7 +29,7 @@ function seed(extra: readonly WindowState[] = []) {
 
 const seedKind = (kind: "index_intraday" | "trades" | "book") => {
   const id = windowId(kind);
-  seed([blankWindow(id, kind, "krx", "a")]);
+  seed([blankWindow(id, kind, "a")]);
   return id;
 };
 
@@ -203,7 +203,7 @@ describe("같은 종류 창이 둘일 때 이름", () => {
   test("창 틀 머리 제목은 번호 없이 보이고 닫기 단추 이름은 번호로 가른다", () => {
     const first = windowId("ranking");
     const second = windowId("ranking-2");
-    seed([blankWindow(first, "ranking", "krx", "a"), blankWindow(second, "ranking", "krx", "a")]);
+    seed([blankWindow(first, "ranking", "a"), blankWindow(second, "ranking", "a")]);
     const { head, close } = renderHead("window", second);
     expect(head.querySelector(".window-title")?.textContent).toBe("순위");
     expect(close.getAttribute("aria-label")).toBe("순위 2 닫기");
