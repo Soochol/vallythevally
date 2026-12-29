@@ -22,6 +22,7 @@ import { PhoneWatchMemoRow } from "../phone-watch/PhoneWatchMemoRow";
 import { MemoEditor } from "./MemoEditor";
 import { MemoRow } from "./MemoRow";
 import { insertMemoAboveRow, insertMemoAtEnd } from "./watchlistEdits";
+import "./memoIconCatalog";
 
 const LIST_ID = "L-memo";
 

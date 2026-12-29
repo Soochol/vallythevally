@@ -11,6 +11,7 @@ import { leaveTab, returnToTab } from "../../test/tabReturn";
 import { buildRoundTrips } from "./journalEngine";
 import type { StoredDayExecutions } from "./journalTypes";
 import { usePublicJournalNotes } from "./usePublicJournalNotes";
+import "../../journal/journalDocuments";
 
 resetDomAfterEach();
 

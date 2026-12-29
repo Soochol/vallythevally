@@ -21,6 +21,9 @@ import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { computeHistoryQueryRange, todayKstIso } from "./journalEngine";
 import { JournalPage } from "./JournalPage";
 import { JOURNAL_TF_STORAGE_KEY, loadJournalTf, useJournalStore } from "./journalStore";
+import "../../journal/journalDocuments";
+import "../../journal/publicForensics";
+import "../../journal/publicHistory";
 
 const chartHighlight = vi.hoisted(() => ({ orderNo: null as string | null }));
 

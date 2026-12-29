@@ -4,6 +4,7 @@ import { installDomShims, resetDomAfterEach } from "../test/domSetup";
 import { Vault } from "./main";
 import { DIRECT_VAULT_COMMANDS, ENGINE_VERSION } from "./protocol";
 import { engineKeySet } from "./engine/keys";
+import "./syncPassword";
 import { ACCOUNT_A, buttonNamed, type FakeAccountRecords, fakeVaultStore, idOf, keyOf, sendToVault, spyOnVaultReplies, submitForm, vaultConfig } from "./vaultFake.testkit";
 
 installDomShims();

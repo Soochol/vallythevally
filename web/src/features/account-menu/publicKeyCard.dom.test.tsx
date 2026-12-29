@@ -12,6 +12,7 @@ import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { AccountMenuButton } from "./AccountMenuButton";
+import "./MePopover";
 
 const SIGNED_IN: AccountStatus = {
   state: "signed_in",

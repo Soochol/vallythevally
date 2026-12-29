@@ -18,6 +18,7 @@ import { useAlertCenterStore } from "../../stores/alertCenter";
 import { useSelectionStore } from "../../stores/selection";
 import { AccountMenuButton } from "./AccountMenuButton";
 import { LogoutConfirm } from "./LogoutConfirm";
+import "./MePopover";
 
 const SIGNED_IN: AccountStatus = {
   state: "signed_in",

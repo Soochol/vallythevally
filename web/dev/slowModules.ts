@@ -8,6 +8,7 @@ export function slowModules(rawDelayMs: string | undefined): Plugin | null {
   return {
     name: "vally-slow-modules",
     enforce: "pre",
+    config: () => ({ test: { fsModuleCache: false } }),
     async transform(_code, id) {
       if (id.includes("/src/") && !id.includes("/node_modules/")) await sleep(delayMs);
       return null;

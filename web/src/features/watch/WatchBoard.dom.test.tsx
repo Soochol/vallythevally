@@ -20,6 +20,7 @@ import { renderWithProviders } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { searchAtEnd } from "./watchlistEdits";
 import { WatchPanel } from "./Watchlist";
+import "./memoIconCatalog";
 
 const WINDOW = windowId("watchlist");
 

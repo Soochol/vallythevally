@@ -23,6 +23,8 @@ import type { QuoteTotalPoint } from "../../api/generated/QuoteTotalPoint";
 import type { QuoteState, QuoteView } from "../quotes/feed";
 import { INDICATOR_COLORS, specLines } from "./kinds";
 import { IndicatorLayer } from "./layer";
+import "./customExtras";
+import "./materialFeeds";
 import type { MicroFamilyDeps } from "./microFamily";
 import type { FromWorker, LineDraw, ToWorker } from "./protocol";
 
