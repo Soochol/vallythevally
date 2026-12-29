@@ -276,7 +276,7 @@ fn a_condition_column_is_the_indicator_value_bar_by_bar() {
     let source = "n = param(12, 2, 30)\nfast = ema(close, n)\nslow = sma(close, 26)\nstrength = rsi(close)\nbusy = volume > sma(volume, 20)\nturn = cross_up(fast, slow)\nday = cum_day(value)\n";
     for seed in [1, 2, 99] {
         let bars = Synthetic::new(300, seed).spaced(3_600);
-        let trace = IndicatorTrace::new(drawn(source), &[], (0..300).map(|i| chart_bar(&bars, i))).unwrap();
+        let trace = IndicatorTrace::new(drawn(source), &[], (0..300).map(|i| Bar { value: bars.value[i], ..chart_bar(&bars, i) })).unwrap();
         let line = |name: &str| trace.column(trace.steps().iter().position(|s| s.name.as_deref() == Some(name)).unwrap()).unwrap().to_vec();
         let days = bars.t.iter().map(|&t| script::calendar::day_number(t as f64)).collect::<Vec<_>>();
         let columns = || bars.bars().with_days(&days).unwrap();

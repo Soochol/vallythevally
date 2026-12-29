@@ -50,9 +50,9 @@ function scriptLines(source: string, fed: Readonly<Record<string, Float64Array>>
   return { indicator: analysis.indicator, lines };
 }
 
-const closeTimesVolume = () => columns.close.map((close, index) => close * columns.volume[index]!);
+const estimatedTraded = () => columns.close.map((close, index) => ((columns.high[index]! + columns.low[index]! + close) / 3) * columns.volume[index]!);
 
-function engineLines(spec: IndicatorSpec, tradedValue: Float64Array = closeTimesVolume()) {
+function engineLines(spec: IndicatorSpec, tradedValue: Float64Array = estimatedTraded()) {
   const { t, open, high, low, close, volume } = columns;
   const run = new engine.WasmEngine(JSON.stringify(spec), t, open, high, low, close, volume, tradedValue);
   const lines = run.lines().map((id, index) => ({ id, shift: run.shift(index), values: Array.from(run.line(index)) }));
@@ -99,7 +99,7 @@ describe("기본 지표의 코드", () => {
     expect(lines.slice(originals.length).every((guide) => new Set(guide.values).size === 1)).toBe(true);
   });
 
-  it("주식의 거래대금은 실린 거래대금이 있으면 그 값, 없으면 종가 × 거래량이고 코드의 value와 같다", () => {
+  it("주식의 거래대금은 실린 거래대금이 있으면 그 값, 없으면 (고가+저가+종가)÷3 × 거래량이고 코드의 value와 같다", () => {
     const bars = Array.from(columns.t, (t, i) => {
       const [o, h, l, c, v] = [columns.open[i]!, columns.high[i]!, columns.low[i]!, columns.close[i]!, columns.volume[i]!];
       return i % 3 === 0 ? { t, o, h, l, c, v, a: Math.round(c * v * 1.07) } : { t, o, h, l, c, v };
@@ -108,7 +108,7 @@ describe("기본 지표의 코드", () => {
     const drawn = engineLines(spec, columnsOf(bars, false).value);
     const carried = Float64Array.from(bars, (bar) => bar.a ?? Number.NaN);
     const { lines } = scriptLines(read([config(spec)])!.source, {}, carried);
-    expect(drawn[0]!.values).toEqual(bars.map((bar) => bar.a ?? bar.c * bar.v));
+    expect(drawn[0]!.values).toEqual(bars.map((bar) => bar.a ?? ((bar.h + bar.l + bar.c) / 3) * bar.v));
     drawn.forEach((original, index) => expect(differences(original.values, lines[index]!.values)).toEqual([]));
   });
 

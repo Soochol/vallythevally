@@ -245,7 +245,7 @@ pub const INDICATOR_UNAVAILABLE: &[Unavailable] = &[
 ];
 
 const INDICATOR_ENTRIES: &[Entry] = &[
-    entry("value", S, "value", "거래대금(원). 실제 거래대금이 있는 봉은 그 값이고, 없으면 종가 × 거래량으로 어림한다."),
+    entry("value", S, "value", "거래대금(원). 실제 거래대금이 있는 봉은 그 값이고, 없으면 (고가+저가+종가)÷3 × 거래량으로 어림한다."),
     entry("kospi", S, "kospi", "코스피 지수 종가(포인트). 자료가 없는 봉은 비어 있다."),
     entry("kosdaq", S, "kosdaq", "코스닥 지수 종가(포인트). 자료가 없는 봉은 비어 있다."),
     entry("whale_net", S, "whale_net", "고래 순매수(원). 자료가 없는 봉은 비어 있다."),

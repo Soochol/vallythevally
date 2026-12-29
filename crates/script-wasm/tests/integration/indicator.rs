@@ -62,7 +62,7 @@ fn a_forming_bar_is_answered_without_being_kept_and_a_confirmed_one_is_kept() {
     let mut run = start(&[], &[], 4, &PROGRAM[..4]);
     let bar = Bar { t: T[4], open: 14.0, high: 14.0, low: 14.0, close: 14.0, volume: 4.0, value: f64::NAN, materials: Materials::default().with(SeriesField::ProgramNet, 5.0) };
     let forming = run.preview(Bar { close: 20.0, ..bar }).unwrap();
-    assert_eq!(forming, [15.0, 65.0, 80.0, 20.0]);
+    assert_eq!(forming, [15.0, 65.0, 64.0, 20.0]);
     assert_eq!(run.line(0).unwrap().len(), 4);
     assert_eq!(run.push_confirmed(bar).unwrap(), [13.0, 65.0, 56.0, 14.0]);
     assert_eq!(line(&run, 0), line(&start(&[], &[], 5, &PROGRAM), 0));

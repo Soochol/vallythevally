@@ -31,6 +31,7 @@ import type { QuoteView } from "../quotes/feed";
 import { barOpacityOf, ichimokuStyleOf, overlayHeightOf, volumeOverlayMargins, type IndicatorConfig, type Panel } from "../settings";
 import { INDICATOR_DIM_MIX, indicatorColorValue, mixOpaqueHex, resolvePartColor, SERIES_DIM_MIX, type ThemeTokens, withAlpha } from "../theme";
 import type { VolumeFormingGhost } from "../tickReplayOverlay";
+import { tradedWonOf } from "../tradedWonOf";
 import { isIntraday, toChartTime } from "../../lib/time";
 import { isIndexCode } from "../../lib/symbol";
 import type { MagnetCandidate, MagnetSource } from "../drawings/magnet";
@@ -67,7 +68,6 @@ import { quoteRatioValue, netQuoteTotal, quoteTotalValue } from "./quoteTotals";
 import {
   anchoredVwapLinePoints,
   columnsOf,
-  tradedWonOf,
   computeAnchoredVwapForBars,
   engineRequest,
   firstAtOrAfter,

@@ -150,9 +150,9 @@ describe("거래대금 지표", () => {
     expect(f.series[0]!.priceFormatter().format(46_600_000_000)).toBe("466억");
   });
 
-  test("거래대금이 실리지 않은 주식 봉은 종가 × 거래량으로 그린다", () => {
+  test("거래대금이 실리지 않은 주식 봉은 (고가+저가+종가)÷3 × 거래량으로 그린다", () => {
     const f = drawn("1m", false, [carrying(0), carrying(1)]);
-    expect(f.values(0)).toEqual([close(0) * 1000, close(1) * 1000]);
+    expect(f.values(0)).toEqual([((110 + 90 + close(0)) / 3) * 1000, ((110 + 90 + close(1)) / 3) * 1000]);
   });
 
   test("지수 일봉은 실린 거래대금만 그리고 어림하지 않는다", () => {
@@ -172,7 +172,7 @@ describe("거래대금 지표", () => {
   test("체결이 오면 마지막 막대와 범례 값이 함께 바뀐다", () => {
     const bars = [carrying(0), carrying(1)];
     const f = drawn("1m", false, bars);
-    const current = { ...bar(2, 200), v: 5_000_000 };
+    const current = { ...bar(2, 200), h: 210, l: 190, v: 5_000_000 };
     f.layer.advance(history(bars, current), current, "live");
     f.answer();
     expect(f.values(0).at(-1)).toBe(1_000_000_000);
