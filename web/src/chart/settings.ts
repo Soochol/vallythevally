@@ -183,7 +183,7 @@ export function clampVisibleBars(n: number): number | null {
 
 export const DEFAULT_PANEL_STRETCH = 0.25;
 export const DEFAULT_MINUTE_VOLUME_STRETCH = 0.5514765246463142;
-export const DEFAULT_SHOW_OHLC_CHANGE = false;
+export const DEFAULT_SHOW_OHLC_CHANGE = true;
 export const MAX_COMPARE = 3;
 
 const DEFAULT_VOLUME_ID = "01900000-0000-7000-8000-00000000a001";
@@ -252,12 +252,12 @@ const DEFAULT_PERIOD_VIEW: Omit<PeriodChartSettings, "indicators" | "panels"> = 
   extremeBasis: "extreme",
   showDaySeparators: true,
   showHorzGrid: true,
-  showVertGrid: true,
+  showVertGrid: false,
   regularHoursOnly: false,
   candlesOnTop: false,
   scalePriceOnly: true,
   dayLevels: DEFAULT_DAY_LEVELS,
-  priceLine: DEFAULT_PRICE_LINE,
+  priceLine: { ...DEFAULT_PRICE_LINE, on: false },
 };
 
 const DEFAULT_MINUTE_SETTINGS: PeriodChartSettings = {

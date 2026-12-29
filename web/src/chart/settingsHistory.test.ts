@@ -128,13 +128,13 @@ test("다른 주기에서 편집한 뒤 원래 주기로 돌아와도 원래 주
 
   clock.now += SETTINGS_COALESCE_MS;
   useLayoutStore.getState().setPeriod(CELL, "D");
-  useLayoutStore.getState().setShowOhlcChange(CELL, true);
+  useLayoutStore.getState().setShowOhlcChange(CELL, false);
   useLayoutStore.getState().setPeriod(CELL, "W");
-  expect(chartWindows(useLayoutStore.getState().layout).find((cell) => cell.id === CELL)!.chartSettings.showOhlcChange).toBe(true);
-  expect(undoChartSettings({ kind: "open" })).toBe(true);
   expect(chartWindows(useLayoutStore.getState().layout).find((cell) => cell.id === CELL)!.chartSettings.showOhlcChange).toBe(false);
-  expect(undoChartSettings({ kind: "open" }, true)).toBe(true);
+  expect(undoChartSettings({ kind: "open" })).toBe(true);
   expect(chartWindows(useLayoutStore.getState().layout).find((cell) => cell.id === CELL)!.chartSettings.showOhlcChange).toBe(true);
+  expect(undoChartSettings({ kind: "open" }, true)).toBe(true);
+  expect(chartWindows(useLayoutStore.getState().layout).find((cell) => cell.id === CELL)!.chartSettings.showOhlcChange).toBe(false);
 });
 
 test("당일·전일 가격선 직접 색 미리보기 트랜잭션은 700ms를 넘겨도 확정 시 단일 이력, 취소 시 0건을 남긴다", () => {

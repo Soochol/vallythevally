@@ -542,6 +542,12 @@ test("지표 창 지표 탭의 모두 적용 버튼 문구는 활성 주기 프�
 
 test("주기 전환 날짜 유지 스위치는 전역으로 저장되고 기본값 복원·모두 적용·주기 전환에 영향받지 않는다", async ({ page, scenario }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  scenario.documents.saveLayout({
+    ...layout,
+    revision: layout.revision + 1,
+    windows: withFirstChart(layout, { chartSettings: { ...SAVED_CHART_BASE_SETTINGS, showOhlcChange: true } }),
+  });
   scenario.documents.saveUiState({ ...scenario.documents.uiState(), chartPeriodTemplates: { D: extractPeriodSettings(SAVED_CHART_BASE_SETTINGS) } });
   await openChart(page, "/chart?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
