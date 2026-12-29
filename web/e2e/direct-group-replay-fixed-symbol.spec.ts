@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { toChartTime } from "../src/lib/time";
 import { nextChartFrame } from "./chart-probe";
-import { canvasWindow, expect, pollSaved } from "./harness";
+import { canvasWindow, expect, expectMenuOpened, pollSaved } from "./harness";
 import { type Api, test, writesTo } from "./order-window";
 import {
   atSec,
@@ -179,6 +179,7 @@ test("좁은 창에서 접힌 복기 버튼도 비활성화되고 누르면 복�
 
   const foldedToggle = page.getByTestId("chart-head-tools").getByTestId("chart-replay-toggle");
   await expect(foldedToggle).toHaveAttribute("aria-disabled", "true");
+  await expectMenuOpened(page.getByTestId("chart-head-tools"));
   await foldedToggle.click({ force: true });
   await expect(barOf(page, "cell-0")).toBeVisible();
   await expect(barOf(page, "cell-2")).toHaveCount(0);
