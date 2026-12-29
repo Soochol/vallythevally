@@ -42,7 +42,9 @@
 .od-cell[data-side=sell]:not([data-empty]) { background:linear-gradient(color-mix(in srgb, var(--down) 7%, transparent) 0 0) center / 100% calc(100% - 2 * var(--mw-bar-inset, var(--size-2))) no-repeat; }
 .od-cell[data-side=buy]:not([data-empty]) { background:linear-gradient(color-mix(in srgb, var(--up) 7%, transparent) 0 0) center / 100% calc(100% - 2 * var(--mw-bar-inset, var(--size-2))) no-repeat; }
 .od-cell[data-empty] { background:transparent; }
-.od-ladder:not([data-dragging]) .od-cell[data-order-cell]:hover:not([data-disabled]) { background-image:linear-gradient(var(--raised) 0 0); box-shadow:inset 0 0 0 var(--size-1) var(--line-strong); }
+.od-ladder:not([data-dragging]) .od-cell[data-order-cell][data-hovered]:not([data-disabled], :has(.od-preview, .od-chip)) { background-image:linear-gradient(var(--raised) 0 0); }
+.od-ladder:has(.od-cell[data-hovered]) .mw-lr:not([data-empty], :has(.od-cell[data-hovered])):hover { background-color:transparent; }
+.od-ladder .mw-lr:has(.od-cell[data-hovered]) { background-color:var(--hover); }
 .od-cell[data-disabled], .od-cell[data-disabled] * { color: var(--text-off); cursor:not-allowed; }
 .od-cell[data-target] { box-shadow:inset 0 0 0 2px var(--accent); }
 .od-ladder[data-drag-side=buy] .od-cell[data-order-cell][data-side=buy], .od-ladder[data-drag-side=sell] .od-cell[data-order-cell][data-side=sell] { background-image:linear-gradient(var(--raised) 0 0); }

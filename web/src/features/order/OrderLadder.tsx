@@ -1,4 +1,4 @@
-import { type CSSProperties, memo, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, memo, type PointerEvent, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { OrderSide } from "../../api/generated/OrderSide";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { formatPrice } from "../../lib/format";
@@ -25,7 +25,7 @@ import type { Rect } from "../../ui/position";
 import { stopWord } from "./priceReach";
 import { useFilledGhosts } from "./useFilledGhosts";
 import { departureOf, dropQuantityAt, dropText, isBlockedForStop, isStopDeparting } from "./dragView";
-import { resolveOrderCellAt } from "./nearestCell";
+import { cellFromElement, resolveOrderCellAt } from "./nearestCell";
 import type { OrderDrag } from "./useOrderDrag";
 import { FillMark } from "../replay-fills/FillMark";
 import { fillAt, type FillCell, type LadderFills } from "../replay-fills/rowFills";
@@ -99,6 +99,13 @@ interface CellApi {
   readonly marked: ValueStore<MarkedOrders>;
   readonly lastPreview: RefObject<PreviewSpot | null>;
   readonly rowOfPrice: RefObject<ReadonlyMap<number, number>>;
+  readonly pointer: RefObject<PointerSpot | null>;
+}
+
+interface PointerSpot {
+  readonly x: number;
+  readonly y: number;
+  readonly movedByUser: boolean;
 }
 
 interface CellProps {
@@ -243,15 +250,15 @@ const cancelPreviewOf = (group: PriceGroup | undefined, leaving: number): "part"
 
 function OrderPreview({ side, price, quantity, tone, api }: { readonly side: OrderSide; readonly price: number; readonly quantity: number; readonly tone: PreviewTone | null; readonly api: CellApi }) {
   const node = useRef<HTMLSpanElement>(null);
-  const { lastPreview, rowOfPrice } = api;
+  const { lastPreview, rowOfPrice, pointer } = api;
   useLayoutEffect(() => {
     const shown = node.current;
     const row = rowOfPrice.current.get(price);
     if (shown === null || row === undefined) return;
     const from = lastPreview.current;
-    if (from !== null && from.side === side && performance.now() - from.leftAt < SLIDE_WITHIN_MS) shown.style.setProperty("--slide-rows", String(from.row - row));
+    if (from !== null && pointer.current?.movedByUser !== false && from.side === side && performance.now() - from.leftAt < SLIDE_WITHIN_MS) shown.style.setProperty("--slide-rows", String(from.row - row));
     return () => { lastPreview.current = { side, row, leftAt: performance.now() }; };
-  }, [side, price, lastPreview, rowOfPrice]);
+  }, [side, price, lastPreview, rowOfPrice, pointer]);
   const shares = quantity.toLocaleString("ko-KR");
   return (
     <span ref={node} className="od-preview" data-private="omit" data-testid="order-preview" data-long={shares.length > 4 ? "" : undefined} data-over={tone === "over" ? "" : undefined} data-margin={tone === "margin" ? "" : undefined}>
@@ -316,6 +323,7 @@ const OrderCell = memo(function OrderCell({ rowKey, side, price, group, stop, wr
       data-price={price}
       data-row-key={rowKey}
       data-disabled={canEdit ? undefined : ""}
+      data-hovered={hovered ? "" : undefined}
       data-target={dropping === null ? undefined : ""}
       data-stop-blocked={stopBlocked ? "" : undefined}
       title={replayLocked ? REPLAY_LOCKED_TEXT : undefined}
@@ -377,8 +385,9 @@ export function OrderLadder({ windowId = "order", sessionScope = "order", lastPr
   const lastPreview = useRef<PreviewSpot | null>(null);
   const rowOfPrice = useRef<ReadonlyMap<number, number>>(new Map());
   rowOfPrice.current = useMemo(() => new Map(rows.flatMap(({ price }, index) => (price === null ? [] : [[price, index] as const]))), [rows]);
+  const pointer = useRef<PointerSpot | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
-  const api = useMemo<CellApi>(() => ({ hover, hoveredPrice, drag, actions, openMenu: setMenu, onReplayBlocked, onStopNear, marked, lastPreview, rowOfPrice }), [hover, hoveredPrice, drag, actions, onReplayBlocked, onStopNear, marked]);
+  const api = useMemo<CellApi>(() => ({ hover, hoveredPrice, drag, actions, openMenu: setMenu, onReplayBlocked, onStopNear, marked, lastPreview, rowOfPrice, pointer }), [hover, hoveredPrice, drag, actions, onReplayBlocked, onStopNear, marked]);
   const handleRowEnter = useCallback((price: number) => {
     hoveredPrice?.set(price);
   }, [hoveredPrice]);
@@ -447,9 +456,33 @@ export function OrderLadder({ windowId = "order", sessionScope = "order", lastPr
     rowHeightPx,
   });
 
+  const trackPointer = ({ clientX: x, clientY: y }: PointerEvent) => {
+    if (pointer.current?.x !== x || pointer.current.y !== y) pointer.current = { x, y, movedByUser: true };
+  };
+  const hoverUnderPointer = useCallback(() => {
+    const at = pointer.current;
+    const root = ladder.current;
+    if (at === null || root === null || drag.views.get() !== null) return;
+    const found = document.elementFromPoint(at.x, at.y);
+    const under = found !== null && root.contains(found) ? found : null;
+    const next = cellFromElement(under);
+    const shown = hover.get();
+    if (next?.side !== shown?.side || next?.rowKey !== shown?.rowKey) {
+      pointer.current = { ...at, movedByUser: false };
+      hover.set(next);
+    }
+    const rowPrice = under?.closest(".mw-lr")?.querySelector<HTMLElement>("[data-order-cell]")?.dataset.price;
+    hoveredPrice?.set(rowPrice === undefined ? null : Number(rowPrice));
+  }, [ladder, drag, hover, hoveredPrice]);
+  useLayoutEffect(hoverUnderPointer, [rows, headSlot.kind, rowHeightPx, hoverUnderPointer]);
+
   return (
     <div ref={ladder} className="od-ladder" data-testid="order-ladder" data-dragging={dragging ? "" : undefined} data-divider={divider ? "" : undefined}
+      onPointerOverCapture={trackPointer}
+      onPointerMoveCapture={trackPointer}
+      onScroll={hoverUnderPointer}
       onPointerLeave={() => {
+        pointer.current = null;
         hover.set(null);
         hoveredPrice?.set(null);
       }}
