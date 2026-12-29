@@ -1727,11 +1727,11 @@ test("모두 매도 주문 중이면 보유 칸과 매도 비율 단추가 꺼�
   const qty = page.getByTestId("summary-quantity");
   const tooltip = page.getByRole("tooltip");
   await expect(qty).toBeDisabled();
-  await expect(qty).toHaveAttribute("title", "보유수량");
+  await expect(qty).toHaveAttribute("title", "보유수량 · 8,404,800원");
 
   await qty.hover();
   await expect(tooltip).toBeVisible();
-  await expect(tooltip).toHaveText("보유수량");
+  await expect(tooltip).toHaveText("보유수량 · 8,404,800원");
 
   await page.mouse.move(4, 4);
   await expect(tooltip).toHaveCount(0);
@@ -2123,7 +2123,7 @@ test("보유 요약 수량 칸에 올리면 보유수량 툴팁이 뜨고 벗어
 
   await qty.hover();
   await expect(tooltip).toBeVisible();
-  await expect(tooltip).toHaveText("보유수량");
+  await expect(tooltip).toHaveText("보유수량 · 8,404,800원");
 
   await page.mouse.move(4, 4);
   await expect(tooltip).toHaveCount(0);

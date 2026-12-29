@@ -55,7 +55,7 @@ export const HoldingSummary = memo(function HoldingSummary({ holding, sellOrdere
         <span className="od-no-holding" data-testid="summary-none">보유 없음</span>
       ) : named ? (
         <>
-          <FigureButton data-private="" data-testid="summary-quantity" className="od-held" aria-label={`보유 ${cells.quantity}`} disabled={view.kind === "then" || fill === null} {...nameTip("보유수량")} onClick={() => view.kind !== "then" && fill && onFill(fill)}>
+          <FigureButton data-private="" data-testid="summary-quantity" className="od-held" aria-label={`보유 ${cells.quantity}`} disabled={view.kind === "then" || fill === null} {...nameTip(cells.purchaseTitle === undefined ? "보유수량" : `보유수량 · ${cells.purchaseTitle}`)} onClick={() => view.kind !== "then" && fill && onFill(fill)}>
             {cells.quantity}
           </FigureButton>
           <Figure role="group" aria-label={`평균단가 ${cells.average}`} className="od-average" data-private="" data-testid="summary-average" {...nameTip("평균단가")}>

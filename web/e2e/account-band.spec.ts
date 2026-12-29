@@ -216,7 +216,7 @@ test("종목명과 보유 숫자에 포인터를 올리면 뜻이 툴팁으로 �
   const tip = page.getByRole("tooltip");
   await headSymbol(page, "order").hover();
   await expect(tip).toHaveText(/NXT 지원\s*증거금률 20%/);
-  for (const [id, name] of [["summary-quantity", "보유수량"], ["summary-average", "평균단가"], ["summary-profit", "평가손익"]] as const) {
+  for (const [id, name] of [["summary-quantity", "보유수량 · 8,404,800원"], ["summary-average", "평균단가"], ["summary-profit", "평가손익"]] as const) {
     await page.getByTestId(id).hover();
     await expect(tip).toHaveText(name);
   }
