@@ -590,6 +590,10 @@ test.describe("390px", () => {
     const tabBarTop = (await page.getByTestId("phone-tab-bar").boundingBox())!.y;
     const basketBox = (await basketStrip.boundingBox())!;
     expect(basketBox.y + basketBox.height).toBeLessThanOrEqual(tabBarTop + 0.5);
+    const lastHolding = page.getByRole("list", { name: "구성 종목 목록" }).locator(".phone-etf-holding-btn").last();
+    await lastHolding.scrollIntoViewIfNeeded();
+    const lastBox = (await lastHolding.boundingBox())!;
+    expect(lastBox.y + lastBox.height).toBeLessThanOrEqual(basketBox.y + 0.5);
 
     const holdingsList = page.getByRole("list", { name: "구성 종목 목록" });
     await expect(holdingsList).toBeVisible();

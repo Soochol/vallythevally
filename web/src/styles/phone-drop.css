@@ -70,9 +70,12 @@
   html:root .ui-dialog .btn-danger:disabled { background:var(--accent-soft); color:var(--text-off); }
 
   html:root .phone-stage:has(> .phone-tab-bar) :is(.phone-shell-scroll, .phone-flow-scroll, .phone-watch-scroll, .phone-watch-map-wrap, .phone-scr-scroll, .phone-table-wrap-fill, .phone-vlist, .rq-ph-body, .page-stage > .page-frame) { padding-bottom:var(--phone-float-room); }
-  html:root .phone-stage .phone-shell-scroll:has(~ .phone-find-dock, ~ .phone-board-comment-bar) { padding-bottom:var(--s2); }
+  html:root .phone-stage .phone-shell-scroll:has(~ .phone-find-dock, ~ .phone-board-comment-bar, ~ .phone-etf-basket-strip) { padding-bottom:var(--s2); }
   html:root .phone-stage:has(> .phone-tab-bar) :is(.ch-send, .phone-board-comment-bar, .phone-find-search:not([data-keyboard=open]) .phone-find-dock) { margin-bottom:calc(var(--phone-float-room) - var(--s3)); }
   html:root .phone-stage > .phone-save-band:has(+ .phone-tab-bar) { margin-bottom:var(--phone-float-room); }
+  html:root .phone-stage:has(> .phone-tab-bar) .phone-etf-basket-strip { margin-bottom:calc(var(--phone-float-room) - var(--s1)); }
+  html:root .phone-etf-basket-strip { margin-inline:var(--s3); padding:var(--s0) var(--s0) var(--s0) var(--s4); border-radius:26px; background:var(--accent-soft); box-shadow:none; }
+  html:root .phone-etf-basket-strip .phone-etf-btn { border-color:transparent; border-radius:22px; }
   html:root .phone-board-comment-bar { background:none; }
   html:root .phone-board-comment-submit { border-radius:22px; }
   html:root .ch-phone { background:var(--bg); }
