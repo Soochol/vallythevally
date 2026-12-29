@@ -1013,6 +1013,7 @@ fn collector_wire_replies_decode_losslessly_into_server_wire_types() {
                     hub_sent: 0,
                     hub_dropped: 0,
                     hub_dropped_idle: 0,
+                    quote_lag: Vec::new(),
                 },
                 KeyStatus {
                     name: KeyName::parse("spare-01").unwrap(),
@@ -1029,6 +1030,7 @@ fn collector_wire_replies_decode_losslessly_into_server_wire_types() {
                     hub_sent: 0,
                     hub_dropped: 0,
                     hub_dropped_idle: 0,
+                    quote_lag: Vec::new(),
                 },
                 KeyStatus {
                     name: KeyName::parse("rest-01").unwrap(),
@@ -1056,6 +1058,7 @@ fn collector_wire_replies_decode_losslessly_into_server_wire_types() {
                     hub_sent: 0,
                     hub_dropped: 0,
                     hub_dropped_idle: 0,
+                    quote_lag: Vec::new(),
                 },
             ],
             universe_changes: Some(Diff {

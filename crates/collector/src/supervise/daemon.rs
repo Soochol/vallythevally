@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::fmt;
 use std::io;
 use std::path::PathBuf;
@@ -22,9 +22,10 @@ use super::status::{Alert, AlertKind, DaemonStatus, DayPhase, KeyState, KeyStatu
 use super::tokens::{Halted, Issue, IssueLane, KeyTokens};
 use crate::keys::{ActiveKey, KeyRole};
 use crate::plan::{PlanError, PlanFile, Violation, check_plan, read_plan, replace_plan};
-use crate::protocol::{Command, Event, HEARTBEAT_EVERY, HubTapLine, KeyName, ProtocolError, Registration, RegistrationError, SessionState};
+use crate::protocol::{Command, Event, HEARTBEAT_EVERY, HubTapLine, KeyName, ProtocolError, QuoteLagMinute, Registration, RegistrationError, SessionState};
 
 const ALERT_LIMIT: usize = 200;
+const QUOTE_LAG_MINUTES_KEPT: usize = 5;
 
 pub struct Injected {
     pub launcher: Arc<dyn Launcher>,
@@ -152,6 +153,7 @@ struct KeyRuntime {
     batches: BTreeMap<(String, u32, u32), bool>,
     messages_per_second: Option<f64>,
     hub: HubTapLine,
+    quote_lag: VecDeque<QuoteLagMinute>,
 }
 
 impl SupervisedSlot for KeyRuntime {
@@ -199,6 +201,7 @@ impl KeyRuntime {
             hub_sent: self.hub.sent,
             hub_dropped: self.hub.dropped,
             hub_dropped_idle: self.hub.dropped_idle,
+            quote_lag: self.quote_lag.iter().copied().collect(),
         }
     }
 }
@@ -292,6 +295,7 @@ impl Supervisor {
                 batches: BTreeMap::new(),
                 messages_per_second: None,
                 hub: HubTapLine::default(),
+                quote_lag: VecDeque::new(),
             });
         }
         let (inbox, inbox_source) = mpsc::unbounded_channel();
@@ -766,6 +770,11 @@ impl Supervisor {
                 self.acquire_token(index);
             }
             Event::HubTap(line) => self.keys[index].hub = line,
+            Event::QuoteLag(minute) => {
+                let recent = &mut self.keys[index].quote_lag;
+                recent.truncate(QUOTE_LAG_MINUTES_KEPT - 1);
+                recent.push_front(minute);
+            }
             Event::Usage { .. } | Event::JobStats { .. } | Event::Lanes { .. } | Event::Source(_) => {}
             Event::Halted { reason, action } => {
                 tracing::error!(%key, %reason, %action, "자식이 멈췄다고 알렸습니다");

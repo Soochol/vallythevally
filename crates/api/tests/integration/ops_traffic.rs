@@ -9,19 +9,22 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use common::{Browser, Harness, START_SECS, TICKET_SEED};
-use contract::ops::{OpsCell, OpsHubHealth, OpsHubStatus, OpsReadClass, OpsStatus, OpsTapStatus, OpsTraffic, OpsTrafficRange};
+use contract::ops::{OpsCell, OpsFeedLag, OpsHubHealth, OpsHubStatus, OpsReadClass, OpsStatus, OpsTapStatus, OpsTraffic, OpsTrafficRange};
 use contract::ticket::{AccountId, TicketSigner};
 use reqwest::Method;
 use sqlx::Connection;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteConnection};
+use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
 const TRAFFIC: &str = "/v1/ops/traffic";
+const FEED_LAG: &str = "/v1/ops/feed-lag";
 const IP_HEADER: &str = "x-test-client";
 const CLIENT_BURST: usize = 200;
 const DAY_MINUTES: i64 = 24 * 60;
@@ -124,6 +127,8 @@ struct Rig {
     hub: Hub,
     operator: Browser,
     account: AccountId,
+    collector_socket: Option<PathBuf>,
+    internet_probe: Option<SocketAddr>,
 }
 
 impl Rig {
@@ -133,7 +138,7 @@ impl Rig {
         let database = folder.path().join("api.db");
         let operator = harness.browser();
         let account = AccountId::from_bytes([0; 16]);
-        let mut rig = Rig { clock: Arc::new(ManualClock::new(START_SECS * 1000)), database, _folder: folder, hub: Hub::start().await, operator, account, harness };
+        let mut rig = Rig { clock: Arc::new(ManualClock::new(START_SECS * 1000)), database, _folder: folder, hub: Hub::start().await, operator, account, collector_socket: None, internet_probe: None, harness };
         let first = rig.serve(None).await;
         rig.operator = rig.login(&first, "operator").await;
         rig.account = AccountId::from_base64url(&common::account_of(&mut rig.operator).await).unwrap();
@@ -150,6 +155,9 @@ impl Rig {
         config.operator.accounts.extend(operator);
         config.operator.feed_internal_url = operator.map(|_| api::config::parse_feed_internal_url(&self.hub.url).unwrap());
         config.operator.traffic_poll_interval = Duration::from_millis(10);
+        config.operator.feed_lag_poll_interval = Duration::from_millis(10);
+        config.operator.collector_socket = self.collector_socket.clone();
+        config.operator.internet_probe = self.internet_probe;
         let (stop, mut stopped) = watch::channel(false);
         let guard = GuardSettings { client_ip_header: Some(IP_HEADER.parse().unwrap()), legal_ready: false };
         let extras = api::Extras { reads: None, shutdown: stopped.clone(), assist: api::script_assist::Assist::disabled(), connector: None, mail: None };
@@ -446,4 +454,72 @@ async fn the_record_and_the_answer_carry_counts_only() {
     let mut keys: Vec<&str> = body.as_object().unwrap().keys().map(String::as_str).collect();
     keys.sort_unstable();
     assert_eq!(keys, ["connections", "from", "range", "refusedConnections", "refusedReads", "stepSecs", "unknownMinutes", "visitorConnections"]);
+}
+
+fn daemon_reporting(folder: &std::path::Path, lags: serde_json::Value) -> PathBuf {
+    let socket = folder.join("c.sock");
+    let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+    let fixture = format!("{}/../collector/tests/fixtures/status/reply-status.json", env!("CARGO_MANIFEST_DIR"));
+    let mut reply: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(fixture).unwrap()).unwrap();
+    for (key, lag) in lags.as_array().unwrap().iter().enumerate() {
+        reply["status"]["keys"][key]["quote_lag"] = lag.clone();
+    }
+    tokio::spawn(async move {
+        loop {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut stream = BufReader::new(stream);
+            stream.read_line(&mut String::new()).await.unwrap();
+            let _ = stream.get_mut().write_all(format!("{reply}\n").as_bytes()).await;
+        }
+    });
+    socket
+}
+
+async fn feed_lag(rig: &mut Rig, range: &str) -> OpsFeedLag {
+    let url = format!("{}{FEED_LAG}?range={range}", rig.operator.base);
+    let (status, text) = common::answer(rig.operator.get(&url).await).await;
+    assert_eq!(status, 200, "{text}");
+    serde_json::from_str(&text).unwrap()
+}
+
+#[tokio::test]
+async fn the_most_delayed_connection_of_each_minute_and_the_internet_answer_are_kept() {
+    let mut rig = Rig::new().await;
+    let folder = tempfile::Builder::new().prefix("lag").tempdir_in("/tmp").unwrap();
+    let first = rig.minute();
+    let lag = |minute: i64, median_secs: u32, max_secs: u32| serde_json::json!({"minute": minute, "books": 9, "median_secs": median_secs, "max_secs": max_secs});
+    rig.collector_socket = Some(daemon_reporting(folder.path(), serde_json::json!([[lag(first + 1, 15, 21), lag(first, 1, 2)], [lag(first + 1, 4, 37)]])));
+    let answering = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    rig.internet_probe = Some(answering.local_addr().unwrap());
+    let _api = rig.start().await;
+    rig.pass(2).await;
+
+    let at = usize::try_from(first - midnight_minute(first)).unwrap();
+    until(|| async {
+        let mut connection = rig.connection().await;
+        let (quotes, networks): (i64, i64) = sqlx::query_as("SELECT (SELECT COUNT(*) FROM ops_quote_lag_minutes), (SELECT COUNT(*) FROM ops_network_minutes)").fetch_one(&mut connection).await.unwrap();
+        connection.close().await.unwrap();
+        quotes == 3 && networks > 0
+    })
+    .await;
+    let shown = feed_lag(&mut rig, "today").await;
+    assert_eq!(shown.median_secs[at..], [Some(1), Some(15)]);
+    assert_eq!(shown.max_secs[at..], [Some(2), Some(37)]);
+    assert!(shown.internet_ms[at].is_some());
+    assert_eq!(shown.internet_lost[at], Some(0));
+    assert_eq!(shown.median_secs[..at].iter().flatten().count(), 0);
+
+    let week = feed_lag(&mut rig, "week").await;
+    assert_eq!((week.step_secs, week.max_secs.iter().flatten().max()), (600, Some(&37)));
+}
+
+#[tokio::test]
+async fn only_operators_learn_the_feed_lag_path_exists() {
+    let mut rig = Rig::new().await;
+    let api = rig.start().await;
+    let mut plain = rig.login(&api, "plain").await;
+    let path = format!("{FEED_LAG}?range=today");
+    assert_eq!(plain.send(Method::GET, &path, "").await.status(), 404);
+    assert_eq!(rig.harness.browser().on(api.base.clone()).send(Method::GET, &path, "").await.status(), 401);
+    assert_eq!(common::answer(rig.operator.send(Method::GET, &format!("{FEED_LAG}?range=year"), "").await).await.0, 400);
 }

@@ -5,6 +5,7 @@ import { ladderRowHeightPx } from "../../layout/windows/orderSettings";
 import { createValueStore } from "../../lib/valueStore";
 import { supportedRoutes } from "../../orders/order/orderCapabilities";
 import { useTradeSoundWatch } from "../../stores/tradeSound";
+import { useQuoteLateSecs } from "../../feed/quoteLag";
 import { useLadderDensity, useOrderSettings, useUiStore } from "../../stores/ui";
 import { useWindowReplayActions } from "../book-replay/useWindowReplayActions";
 import { useShownRejection } from "../market-window/feedStatus";
@@ -75,6 +76,7 @@ export function KeylessOrderWindow({ id, code, infoPager, block }: { readonly id
   const drag = useOrderDrag(ladder, ignore, false);
   const hover = useMemo(() => createValueStore<HoverCell | null>(null), []);
   const { nudged, nudge } = useNudge();
+  const lateSecs = useQuoteLateSecs(code);
   const density = useLadderDensity();
   const live = replay.kind === "live";
 
@@ -105,7 +107,7 @@ export function KeylessOrderWindow({ id, code, infoPager, block }: { readonly id
         left={<TotalFigure testId="order-total-ask" side="ask" view={footer.view} value={footer.totals.ask} description={footer.totals.description} />}
         right={<TotalFigure testId="order-total-bid" side="bid" view={footer.view} value={footer.totals.bid} description={footer.totals.description} />}
       />
-      <OrderStatusBar status={null} queued={0} blocked={false} rejection={rejection} replay={market.replayEnabled ? replay : null} closingNote={market.closingNote} onUndo={ignore} onReconcile={ignore} onDismiss={ignore} />
+      <OrderStatusBar status={null} queued={0} blocked={false} rejection={rejection} lateSecs={lateSecs} replay={market.replayEnabled ? replay : null} closingNote={market.closingNote} onUndo={ignore} onReconcile={ignore} onDismiss={ignore} />
     </div>
   );
 }

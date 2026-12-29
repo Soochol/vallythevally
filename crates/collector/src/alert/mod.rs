@@ -241,6 +241,7 @@ mod tests {
             hub_sent: 0,
             hub_dropped: 0,
             hub_dropped_idle: 0,
+            quote_lag: Vec::new(),
         }
     }
 

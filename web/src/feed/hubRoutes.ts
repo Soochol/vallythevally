@@ -29,6 +29,7 @@ import type { FeedEvent, FeedRequest, SubEvent } from "./marketSocket";
 import type { HubFeed } from "./client";
 import { AppendLog, AppendReader } from "./appendLog";
 import { MAX_MINUTE_BARS } from "./frame";
+import { noteBookArrival } from "./quoteLag";
 import { reportRelayLimits } from "./relayLimitReporting";
 import { KST_OFFSET_SECONDS, kstBucketStartMs } from "../lib/kst";
 import { type TradingHoursByDate, tradingHoursForTime } from "../lib/marketSession";
@@ -208,6 +209,7 @@ export class LegacyFeedEvents {
   private downCause: FeedGapCause | null = null;
   private resynced = false;
   private lastBookAtMs: number | null = null;
+  private nextBookMayBeReplayed = true;
   private lastBrokersAtMs: number | null = null;
   private tradesVenue: StreamRef["venue"] = "combined";
   private sequence = 0;
@@ -236,6 +238,7 @@ export class LegacyFeedEvents {
     switch (event.type) {
       case "subscribed": {
         this.rejected = false;
+        this.nextBookMayBeReplayed = true;
         this.deliver({ type: "feed_subscribed", sub: this.sub, kind: this.request.kind });
         const cause = this.downCause;
         this.resynced = cause !== null;
@@ -249,6 +252,7 @@ export class LegacyFeedEvents {
       case "link": {
         if (event.live) {
           this.downCause = null;
+          this.nextBookMayBeReplayed = true;
           return this.deliver({
             type: "feed_link",
             sub: this.sub,
@@ -274,6 +278,10 @@ export class LegacyFeedEvents {
         if (body.channel === "book") {
           if (frame.kind === "cache" && this.lastBookAtMs !== null && body.data.atMs <= this.lastBookAtMs) return;
           this.lastBookAtMs = body.data.atMs;
+          if (frame.kind === "delta") {
+            if (!this.nextBookMayBeReplayed) noteBookArrival(this.request.symbol, body.data.atMs);
+            this.nextBookMayBeReplayed = false;
+          }
           return this.deliver({ type: "feed_book", sub: this.sub, book: legacyBook(body.data) });
         }
         if (body.channel === "after_hours") return this.deliver({ type: "feed_after_hours", sub: this.sub, totals: legacyAfterHours(body.data) });

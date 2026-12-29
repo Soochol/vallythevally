@@ -5,6 +5,7 @@ import type { CollectorStatus } from "../../../src/api/generated/CollectorStatus
 import type { CollectorStatusPage } from "../../../src/api/generated/CollectorStatusPage";
 import type { OpsServiceSettings } from "../../../src/api/generated/contract/OpsServiceSettings";
 import type { OpsStatus } from "../../../src/api/generated/contract/OpsStatus";
+import type { OpsFeedLag } from "../../../src/api/generated/contract/OpsFeedLag";
 import type { OpsTraffic } from "../../../src/api/generated/contract/OpsTraffic";
 import type { OpsTrafficRange } from "../../../src/api/generated/contract/OpsTrafficRange";
 import type { Role } from "../../../src/api/generated/contract/Role";
@@ -179,6 +180,25 @@ export function sampleOpsTraffic(range: OpsTrafficRange): OpsTraffic {
   };
 }
 
+export const OPS_LATE_SLOT = 541;
+
+export function sampleOpsFeedLag(range: OpsTrafficRange): OpsFeedLag {
+  const { from, stepSecs, connections } = sampleOpsTraffic(range);
+  const opened = (value: (slot: number) => number) => connections.map((_, slot) => (range === "today" && slot < 480 ? null : value(slot)));
+  const always = (value: (slot: number) => number) => connections.map((_, slot) => value(slot));
+  return {
+    range,
+    from,
+    stepSecs,
+    medianSecs: opened((slot) => (slot === OPS_LATE_SLOT ? 37 : 1)),
+    maxSecs: opened((slot) => (slot === OPS_LATE_SLOT ? 60 : 2)),
+    gatewayMs: always((slot) => 2 + (slot % 3)),
+    internetMs: always((slot) => 6 + (slot % 5)),
+    gatewayLost: always(() => 0),
+    internetLost: always((slot) => (slot === OPS_LATE_SLOT ? 1 : 0)),
+  };
+}
+
 export function setupPublicOpsSession(
   scenario: Scenario,
   options: {
@@ -212,6 +232,10 @@ export function setupPublicOpsSession(
   scenario.on("/v1/ops/traffic", (request) => {
     if (!options.roles.includes("operator")) return { status: 404, body: { code: "not_found", message: "없는 경로입니다" } };
     return { body: sampleOpsTraffic(new URL(request.url()).searchParams.get("range") as OpsTrafficRange) };
+  });
+  scenario.on("/v1/ops/feed-lag", (request) => {
+    if (!options.roles.includes("operator")) return { status: 404, body: { code: "not_found", message: "없는 경로입니다" } };
+    return { body: sampleOpsFeedLag(new URL(request.url()).searchParams.get("range") as OpsTrafficRange) };
   });
   scenario.reply("/v1/ops/service-settings", options.roles.includes("operator") ? { body: SAMPLE_SERVICE_SETTINGS } : { status: 404, body: { code: "not_found", message: "없는 경로입니다" } });
   scenario.reply("/v1/ops/collector/status", { body: options.collectorStatus ?? SAMPLE_COLLECTOR_STATUS_PAGE });

@@ -1,7 +1,7 @@
 import type { ReplayView } from "../book-replay/replay";
 import { formatClock } from "../market-window/format";
 import type { ShownRejection } from "../../feed/shownRejection";
-import { FeedRejectionLine, MarketStatusLine, MarketStatusSlot, ReplayOrClosingLine } from "../market-window/MarketStatusBar";
+import { FeedRejectionLine, MarketStatusLine, MarketStatusSlot, QuoteLateLine, ReplayOrClosingLine } from "../market-window/MarketStatusBar";
 import type { OrderStatus, StatusTone } from "./statusText";
 import { UNRESOLVED_BAND_TEXT } from "./unresolvedText";
 import type { OrderDataProblem } from "./useOrderData";
@@ -13,6 +13,7 @@ export interface OrderStatusBarProps {
   readonly engineChecks?: boolean;
   readonly dataProblem?: OrderDataProblem | null;
   readonly rejection?: ShownRejection | null;
+  readonly lateSecs?: number | null;
   readonly replay?: ReplayView | null;
   readonly closingNote?: string | null;
   readonly onUndo: (orderNo: string) => void;
@@ -20,7 +21,7 @@ export interface OrderStatusBarProps {
   readonly onDismiss: () => void;
 }
 
-export function OrderStatusBar({ status: reported, queued, blocked, engineChecks = false, dataProblem = null, rejection = null, replay = null, closingNote = null, onUndo, onReconcile, onDismiss }: OrderStatusBarProps) {
+export function OrderStatusBar({ status: reported, queued, blocked, engineChecks = false, dataProblem = null, rejection = null, lateSecs = null, replay = null, closingNote = null, onUndo, onReconcile, onDismiss }: OrderStatusBarProps) {
   const status = engineChecks && !blocked && reported?.unknown === true ? null : reported;
   const unknown = blocked || status?.unknown === true;
   const shown = status !== null || queued > 0 || unknown;
@@ -46,6 +47,8 @@ export function OrderStatusBar({ status: reported, queued, blocked, engineChecks
         </MarketStatusLine>
       ) : rejection !== null && (replay?.kind ?? "live") === "live" ? (
         <FeedRejectionLine rejection={rejection} />
+      ) : lateSecs !== null && (replay?.kind ?? "live") === "live" ? (
+        <QuoteLateLine secs={lateSecs} />
       ) : (
         <ReplayOrClosingLine replay={replay} showTime={false} closingNote={closingNote} />
       )}

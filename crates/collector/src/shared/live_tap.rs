@@ -13,6 +13,7 @@ use super::quotes::{self, QuoteFeed, QuoteWorker};
 use super::trade_lane::{self, TradeFeed, TradeStats, TradeStores, TradeWorker, read_trade_and_minute_frame};
 use super::trade_minute::{FileTradeMinuteStore, TradeMinuteStats, TradeMinuteStore};
 use super::whales::{FileWhaleStore, WhaleStats, WhaleStore};
+use crate::collect::link::Events;
 use crate::collect::session::WallClock;
 use crate::protocol::KeyName;
 
@@ -26,6 +27,7 @@ pub struct LiveTapConfig {
     pub whales: Option<Box<dyn WhaleStore>>,
     pub prices: Option<Box<dyn LivePriceStore>>,
     pub hub: Option<HubTapSetting>,
+    pub events: Events,
 }
 
 impl LiveTapConfig {
@@ -43,7 +45,13 @@ impl LiveTapConfig {
             whales: Some(Box::new(FileWhaleStore::new(dir.clone(), key.clone()))),
             prices: Some(Box::new(FileLivePriceStore::new(dir, key.clone()))),
             hub: None,
+            events: Events::none(),
         }
+    }
+
+    pub fn with_events(mut self, events: Events) -> LiveTapConfig {
+        self.events = events;
+        self
     }
 
     pub fn with_hub(mut self, hub: Option<HubTapSetting>) -> LiveTapConfig {
@@ -327,7 +335,7 @@ pub fn spawn_live_tap(config: LiveTapConfig, key: KeyName, wall_clock: Arc<dyn W
     };
     let (quote_feed, quote_worker) = match config.quotes {
         Some(shared_dir) => {
-            let (feed, worker) = quotes::task::spawn_with_clock_counted(shared_dir, key.clone(), wall_clock.clone(), parse_stats.clone());
+            let (feed, worker) = quotes::task::spawn_with_clock_counted(shared_dir, key.clone(), wall_clock.clone(), parse_stats.clone(), config.events);
             (Some(feed), Some(worker))
         }
         None => (None, None),
@@ -355,6 +363,7 @@ mod tests {
     use std::sync::Mutex;
 
     use crate::kst::KstTime;
+    use crate::protocol::{Event, QuoteLagMinute};
     use crate::shared::real_frame::{seconds_of_day, unsigned_quantity};
     use crate::shared::trade_lane::CombinedReading;
     use crate::shared::whales::read::Reading as WhaleReading;
@@ -449,6 +458,23 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_minute_a_book_arrived_late_in_is_reported_when_the_next_minute_begins() {
+        let tmp = tempfile::tempdir().unwrap();
+        let nine_ms = 1_795_359_600_000 + 9 * 3_600_000;
+        let (sink, reported) = std::sync::mpsc::channel();
+        let config = LiveTapConfig { quotes: Some(tmp.path().to_owned()), ..LiveTapConfig::none() }.with_events(Events::to(sink));
+        let (feed, worker) = spawn_live_tap(config, KeyName::parse("k1").unwrap(), Arc::new(FixedWall(nine_ms))).unwrap();
+        let book_at = |hhmmss: &str| Utf8Bytes::from(format!(r#"{{"trnm":"REAL","data":[{{"type":"0D","item":"005930_AL","values":{{"21":"{hhmmss}","41":"+10100","61":"12"}}}}]}}"#));
+        feed.offer_frame(nine_ms + 45_000, &book_at("090030"));
+        feed.offer_frame(nine_ms + 60_500, &book_at("090100"));
+        drop(feed);
+        worker.finish().await;
+
+        let reported: Vec<Event> = reported.try_iter().collect();
+        assert_eq!(reported, [Event::QuoteLag(QuoteLagMinute { minute: nine_ms / 60_000, books: 1, median_secs: 15, max_secs: 15 })]);
+    }
+
+    #[tokio::test]
     async fn combined_live_tap_feeds_minute_trade_and_whale_stores_from_one_offer() {
         let tmp = tempfile::tempdir().unwrap();
         let base_ms = 1_795_359_600_000 + 9 * 3_600_000;
@@ -464,6 +490,7 @@ mod tests {
             whales: Some(Box::new(FileWhaleStore::new(tmp.path().to_owned(), key.clone()))),
             prices: None,
             hub: None,
+            events: Events::none(),
         };
         let (feed, worker) = spawn_live_tap(config, key, Arc::new(FixedWall(base_ms))).unwrap();
         let frame = Utf8Bytes::from(r#"{"trnm":"REAL","data":[{"type":"0B","item":"005930_AL","values":{"20":"090001","10":"+71000","15":"-200","9081":"KRX"}}]}"#);

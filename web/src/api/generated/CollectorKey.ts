@@ -2,6 +2,7 @@
 import type { CollectorKeyRole } from "./CollectorKeyRole";
 import type { CollectorKeyState } from "./CollectorKeyState";
 import type { CollectorKeyUsage } from "./CollectorKeyUsage";
+import type { CollectorQuoteLag } from "./CollectorQuoteLag";
 import type { CollectorRest } from "./CollectorRest";
 
-export type CollectorKey = { name: string, app_key_hash_prefix: string, role: CollectorKeyRole, state: CollectorKeyState, stocks: number, messages_per_second: number | null, register_failures: number, restarts: number, rest: CollectorRest, usage?: CollectorKeyUsage, };
+export type CollectorKey = { name: string, app_key_hash_prefix: string, role: CollectorKeyRole, state: CollectorKeyState, stocks: number, messages_per_second: number | null, register_failures: number, restarts: number, rest: CollectorRest, usage?: CollectorKeyUsage, quote_lag?: Array<CollectorQuoteLag>, };

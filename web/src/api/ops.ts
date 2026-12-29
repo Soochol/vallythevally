@@ -1,5 +1,6 @@
 import { keepPreviousData, queryOptions, useQuery } from "@tanstack/react-query";
 import type { OpsAssistCalls } from "./generated/contract/OpsAssistCalls";
+import type { OpsFeedLag } from "./generated/contract/OpsFeedLag";
 import type { OpsFeedLimits } from "./generated/contract/OpsFeedLimits";
 import type { OpsMailLimit } from "./generated/contract/OpsMailLimit";
 import type { OpsRealtimeLimits } from "./generated/contract/OpsRealtimeLimits";
@@ -156,4 +157,35 @@ export function opsTrafficQuery(range: OpsTrafficRange, hidden: boolean) {
 
 export function useOpsTraffic(range: OpsTrafficRange) {
   return useQuery(opsTrafficQuery(range, useDocumentHidden()));
+}
+
+export const OPS_FEED_LAG_PATH = "/v1/ops/feed-lag";
+
+export type OpsFeedLagResult =
+  | { readonly kind: "ok"; readonly lag: OpsFeedLag }
+  | { readonly kind: "denied" };
+
+export async function fetchOpsFeedLag(range: OpsTrafficRange, signal?: AbortSignal): Promise<OpsFeedLagResult> {
+  try {
+    const lag = await withinOpsSlots(() => getJson<OpsFeedLag>(`${OPS_FEED_LAG_PATH}?range=${range}`, signal));
+    return { kind: "ok", lag };
+  } catch (error) {
+    if (error instanceof ApiRequestError && error.code === "not_found") {
+      return { kind: "denied" };
+    }
+    throw error;
+  }
+}
+
+export function useOpsFeedLag(range: OpsTrafficRange) {
+  const hidden = useDocumentHidden();
+  return useQuery({
+    queryKey: ["ops", "feed-lag", range] as const,
+    queryFn: ({ signal }) => fetchOpsFeedLag(range, signal),
+    refetchInterval: (query) => (hidden || query.state.data?.kind === "denied" ? false : OPS_TRAFFIC_REFRESH_MS),
+    refetchIntervalInBackground: false,
+    staleTime: OPS_TRAFFIC_REFRESH_MS,
+    refetchOnWindowFocus: true,
+    placeholderData: keepPreviousData,
+  });
 }

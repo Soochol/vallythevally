@@ -8,7 +8,7 @@ import { formatCount, UNKNOWN_LABEL } from "./statusModel";
 import { HOT_RATIO } from "./limits";
 import type { Topic } from "./topics";
 
-export type CollectorTopicId = "now" | "days" | "univ" | "obs" | "disk";
+export type CollectorTopicId = "now" | "lag" | "days" | "univ" | "obs" | "disk";
 
 type CollectorTopic = Topic<CollectorTopicId>;
 
@@ -50,6 +50,27 @@ function receivingTopic(page: CollectorStatusPage | null): CollectorTopic {
     attention,
     detail: `${formatCount(status.today.receiving_stocks)} / ${formatCount(status.today.planned_stocks)}종목`,
     aside: alertCount > 0 ? `경보 ${formatCount(alertCount)}` : "경보 없음",
+  };
+}
+
+export const LATE_CONNECTION_SECS = 10;
+const LAG_CURRENT_SECS = 180;
+
+function lagTopic(page: CollectorStatusPage | null): CollectorTopic {
+  const title = "시세 지연";
+  const receivedAt = page?.received_at ?? null;
+  const status = page?.status ?? null;
+  if (receivedAt === null || status === null) return unknownTopic("lag", title);
+  const current = status.keys.flatMap(({ name, quote_lag: [latest] = [] }) => (latest !== undefined && (latest.minute + 1) * 60 + LAG_CURRENT_SECS >= receivedAt ? [{ name, secs: latest.median_secs }] : []));
+  const worst = current.toSorted((a, b) => b.secs - a.secs)[0];
+  if (worst === undefined) return unknownTopic("lag", title, "지금 받는 호가 없음");
+  return {
+    id: "lag",
+    title,
+    state: "정상",
+    attention: worst.secs >= LATE_CONNECTION_SECS ? `${worst.name} ${formatCount(worst.secs)}초 늦음` : null,
+    detail: `가장 밀린 연결 ${formatCount(worst.secs)}초`,
+    aside: "",
   };
 }
 
@@ -127,5 +148,5 @@ function diskTopic(disk: CollectorDisk | null): CollectorTopic {
 
 export function collectorTopics(page: CollectorStatusPage | null, coverage: CollectorCoverage | null, disk: CollectorDisk | null): readonly CollectorTopic[] {
   const status = page?.status ?? null;
-  return [receivingTopic(page), daysTopic(coverage), universeTopic(status), observationTopic(status), diskTopic(disk)];
+  return [receivingTopic(page), lagTopic(page), daysTopic(coverage), universeTopic(status), observationTopic(status), diskTopic(disk)];
 }

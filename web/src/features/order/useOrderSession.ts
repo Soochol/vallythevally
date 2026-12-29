@@ -6,6 +6,7 @@ import type { TradingHolding } from "../../api/generated/TradingHolding";
 import { useSymbolInfo } from "../../api/queries";
 import type { WindowId } from "../../layout/kinds";
 import { orderEntryKey } from "../../layout/windows/orderEntries";
+import { useQuoteLateSecs } from "../../feed/quoteLag";
 import { useStableCallback } from "../../lib/useStableCallback";
 import { useLayoutStore } from "../../stores/layout";
 import { useOrderSettings, useUiStore } from "../../stores/ui";
@@ -206,6 +207,7 @@ export function useOrderSession(
 
   const sellOrdered = sellOrderedOf(data, code, funding === "credit");
   const rejection = useShownRejection(feed.rejected, market.feedClosed);
+  const lateSecs = useQuoteLateSecs(code);
   const statusBar: OrderStatusBarProps = {
     status: writes.status,
     queued: writes.queued,
@@ -213,6 +215,7 @@ export function useOrderSession(
     engineChecks,
     dataProblem: data.problem,
     rejection,
+    lateSecs,
     replay: market.replayEnabled ? market.replay : null,
     closingNote: market.closingNote,
     onUndo: commands.cancelOne,

@@ -198,6 +198,7 @@ impl Settings {
             catalog_workspace,
             feed_internal_url: get("TIKK_API_FEED_INTERNAL_URL").map(|value| crate::config::parse_feed_internal_url(value)).transpose()?,
             collector_socket: get("TIKK_API_COLLECTOR_SOCKET").map(|value| absolute("TIKK_API_COLLECTOR_SOCKET", value)).transpose()?,
+            internet_probe: crate::config::parse_internet_probe(get("TIKK_API_INTERNET_PROBE").map(|value| value.as_str()))?,
             ..OperatorConfig::default()
         };
         let visitors = VisitorSwitches::from_values(values)?;

@@ -2,7 +2,8 @@ import type { ReactNode } from "react";
 import type { Broker } from "../../api/generated/Broker";
 import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
 import { useSystemSettings } from "../../session/system";
-import { serverNow, useServerClock } from "../../api/serverClock";
+import { serverNow, useServerClock, wallNow } from "../../api/serverClock";
+import { worstLateMinuteToday } from "../../persist/quoteLateToday";
 import { toward } from "../../lib/josa";
 import { formatKstClock, formatKstClockSeconds, formatKstMinute } from "../../lib/time";
 import { confirmAction } from "../overlay/Confirm";
@@ -64,7 +65,7 @@ export function KiwoomStatusCard({ status, view, confirmations, onConfirm, busy,
       </div>
       {view.stage === "noKey" && <FirstSteps />}
       {status && view.stage === "connecting" && <Steps step={status.step} />}
-      {status && view.stage === "connected" && <ConnectedFacts status={status} />}
+      {status && view.stage === "connected" && <ConnectedFacts status={status} broker={broker} />}
       {view.countdown && !view.connect && status?.retryAt != null && <Waiting retryAt={status.retryAt} remaining={view.countdown.remainingSeconds} progress={view.countdown.progress} automatic={view.stage === "connectingWait"} failing={failing} />}
       {view.startNote && <p className="text-s text-text-2">{view.startNote}</p>}
       {view.stage === "keyNeedsCheck" && <p className="text-m text-text">{status?.keySource === "env" ? "앱키·시크릿을 확인하세요." : "앱키·시크릿을 확인하세요. 새 키를 저장하면 풀립니다."}</p>}
@@ -125,10 +126,16 @@ function tokenExpiryText(expiresAt: number): string {
   return dayOf(expiresAt) === dayOf(nowSeconds) ? `오늘 ${formatKstClock(expiresAt)}` : formatKstMinute(expiresAt);
 }
 
-function ConnectedFacts({ status }: { status: KiwoomLinkStatus }) {
+function lateTodayText(): string {
+  const worst = worstLateMinuteToday(wallNow());
+  return worst === null ? "늦은 적 없음" : `${formatKstClock(worst.minute * 60)} · ${worst.secs}초 늦음`;
+}
+
+function ConnectedFacts({ status, broker }: { status: KiwoomLinkStatus; broker: Broker }) {
   const facts: [string, string][] = [
     ["실시간", status.realtimeRegistered === null ? "—" : `${status.realtimeRegistered}종목`],
     ["토큰 만료", status.tokenExpiresAt === null ? "—" : tokenExpiryText(status.tokenExpiresAt)],
+    ...(broker === "kiwoom" ? [["오늘 이 PC의 호가", lateTodayText()] satisfies [string, string]] : []),
   ];
   return (
     <dl className="sys-facts">

@@ -419,6 +419,10 @@ _Avoid_: 관리자 API, 어드민 엔드포인트
 `tikk-api`가 1분마다 남기는 합계 네 개. 실시간 연결 수, **방문자** 연결 수, 그 1분의 연결 거절 수와 읽기 거절 수다. 모르는 값은 0이 아니라 비어 있고, 30일이 지나면 지운다. **계정**, IP, 종목은 담지 않는다([ADR 0152](docs/adr/0152-connection-and-refusal-history-is-minute-totals-kept-thirty-days.md)).
 _Avoid_: 접속 로그, 방문 통계
 
+**시세 지연**:
+키움이 호가에 적은 시각과 그 호가를 받은 시각의 차이. 초 단위다. 서버는 연결마다 1분의 중간값과 최댓값을 30일 동안 두고, 사용자 PC의 값은 그 PC에만 둔다. 받던 실시간이 끊긴 **실시간 멈춤**과 구별한다([ADR 0158](docs/adr/0158-feed-lag-is-the-gap-between-the-quote-time-and-its-arrival-kept-as-minute-values.md)).
+_Avoid_: 랙, 딜레이, 끊김
+
 **운영자 역할**:
 공용 정문(`tikk-api`)의 닫힌 역할 열거형(`Role { Operator, CatalogEditor }`) 가운데 운영 화면과 카탈로그 게시 권한을 함께 갖는 역할. 허용 목록은 서버 설정 `TIKK_API_OPERATORS`(base64url `AccountId` 목록)로 받아 메모리 집합으로 판정한다([ADR 0087](docs/adr/0087-operators-use-the-front-door-with-read-only-ops-routes-and-ssh-admin-channel.md)).
 _Avoid_: 관리자 등급, 어드민 권한

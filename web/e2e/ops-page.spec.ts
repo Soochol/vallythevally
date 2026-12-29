@@ -5,7 +5,7 @@ import type { OpsReportItem, SanctionItem } from "../src/api/community";
 import { CommunityFixture, type CommunityFixtureOptions, makeSampleBroadcast, makeSamplePost } from "./fixtures/community";
 import { toasts } from "./fixtures/toasts";
 import { expect, fixedWait, type Scenario, test } from "./harness";
-import { assertNoForbiddenCopy, expectMarketWithoutOps, OPS_GENERATED_AT, OPS_TRAFFIC_GAP, OPS_TRAFFIC_HUB_SILENT, SAMPLE_COLLECTOR_COVERAGE, SAMPLE_COLLECTOR_DISK, SAMPLE_COLLECTOR_STATUS, SAMPLE_COLLECTOR_STATUS_PAGE, SAMPLE_OPS_STATUS, SAMPLE_SERVICE_SETTINGS, sampleOpsTraffic, setupPublicOpsSession } from "./fixtures/operator/opsData";
+import { assertNoForbiddenCopy, expectMarketWithoutOps, OPS_GENERATED_AT, OPS_LATE_SLOT, OPS_TRAFFIC_GAP, OPS_TRAFFIC_HUB_SILENT, SAMPLE_COLLECTOR_COVERAGE, SAMPLE_COLLECTOR_DISK, SAMPLE_COLLECTOR_STATUS, SAMPLE_COLLECTOR_STATUS_PAGE, SAMPLE_OPS_STATUS, SAMPLE_SERVICE_SETTINGS, sampleOpsTraffic, setupPublicOpsSession } from "./fixtures/operator/opsData";
 import { expectNoHorizontalScroll, PHONE } from "./phone";
 import { openSettingsTab } from "./system-menu";
 
@@ -95,7 +95,7 @@ test("운영자는 레일에서 운영 페이지를 열어 다섯 탭을 왼쪽 
   await assertNoForbiddenCopy(page, main);
 
   await tab(page, "시세 수신").click();
-  await expect(topicTitles(page)).toHaveText(["받는 중", "날짜별 자료", "종목 목록 변동", "관측일 판단", "디스크"]);
+  await expect(topicTitles(page)).toHaveText(["받는 중", "시세 지연", "날짜별 자료", "종목 목록 변동", "관측일 판단", "디스크"]);
   await expect(main.getByRole("region", { name: "받는 중" })).toContainText("2,380/ 계획 2,600종목");
   await expect(main.getByRole("table", { name: "키별 상태" })).toBeVisible();
   await expect(main.getByRole("alert", { name: "감독 데몬" })).toHaveCount(0);
@@ -1163,4 +1163,24 @@ test("접속과 거절: 숨겼던 탭으로 돌아오면 바로 다시 받는다
   const before = reads();
   await show("visible");
   await expect.poll(reads).toBe(before + 1);
+});
+
+test("시세 지연: 가리킨 시각의 지연과 인터넷 응답, 키마다 마지막 1분을 보인다", async ({ page, scenario }) => {
+  const status = SAMPLE_COLLECTOR_STATUS_PAGE.status!;
+  const quote_lag = [{ minute: OPS_GENERATED_AT / 60 - 1.2, books: 9_120, median_secs: 15, max_secs: 37 }].map((lag) => ({ ...lag, minute: Math.floor(lag.minute) }));
+  const keys = status.keys.map((key, index) => (index === 0 ? { ...key, quote_lag } : key));
+  setupPublicOpsSession(scenario, { roles: ["operator"], collectorStatus: { ...SAMPLE_COLLECTOR_STATUS_PAGE, status: { ...status, keys } } });
+  await page.goto("/ops");
+  await tab(page, "시세 수신").click();
+  await expect(topic(page, "시세 지연")).toContainText(`${status.keys[0]!.name} 15초 늦음`);
+  await topic(page, "시세 지연").click();
+
+  const section = opsMain(page).getByRole("region", { name: "시세 지연" });
+  const delay = section.getByRole("group", { name: "호가 지연", exact: true });
+  await pointAtSlot(delay, OPS_LATE_SLOT, sampleOpsTraffic("today").connections.length);
+  await expect(delay).toContainText("09:01");
+  await expect(delay.getByRole("definition")).toHaveText(["37초", "60초"]);
+  await expect(section.getByRole("group", { name: "응답 없음", exact: true }).getByRole("definition")).toHaveText(["0번", "1번"]);
+  await expect(opsMain(page).getByRole("table", { name: "키별 호가 지연" })).toContainText("15초");
+  await assertNoForbiddenCopy(page, opsMain(page));
 });

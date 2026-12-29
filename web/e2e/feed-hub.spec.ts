@@ -86,6 +86,24 @@ test("탭 두 개가 시세 허브 WSS 하나를 나누고, 두 탭의 체결 �
   expect(hub.open()).toHaveLength(1);
 });
 
+test("늦게 온 호가는 몇 초 늦었는지 호가 창에 보이고, 이어받은 첫 호가는 늦었다고 하지 않는다", async ({ page, scenario, hub }) => {
+  marketWindows(scenario);
+  await showTab(page, /^10호가/, "book-window");
+  await expect.poll(() => subscribes(hub, BOOK).length).toBe(1);
+  const book = (atMs: number, totalAskQuantity: number) =>
+    hub.push(BOOK, { channel: "book", data: { atMs, asks: [{ price: 71_500, quantity: 321 }], bids: [{ price: 71_400, quantity: 654 }], totalAskQuantity, totalBidQuantity: 8_765, expected: null } });
+
+  book(at("09:58:00"), 4_000);
+  await expect(page.getByTestId("book-total-ask")).toHaveText("4,000");
+  await expect(page.getByTestId("quote-late")).toHaveCount(0);
+  book(at("09:59:50"), 4_100);
+  await expect(page.getByTestId("book-total-ask")).toHaveText("4,100");
+  await expect(page.getByTestId("quote-late")).toHaveText(/^호가 \d+초 늦음$/);
+  book(at("10:05:00"), 4_200);
+  await expect(page.getByTestId("book-total-ask")).toHaveText("4,200");
+  await expect(page.getByTestId("quote-late")).toHaveCount(0);
+});
+
 test("호가 창이 허브 호가를 그린다", async ({ page, scenario, hub }) => {
   marketWindows(scenario);
   const fundamentals = { marketCap: null, listedShares: null, per: null, pbr: null, roe: null, eps: null, bps: null, foreignExhaustionRate: null, high52w: null, low52w: null };
