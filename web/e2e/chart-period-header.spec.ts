@@ -31,7 +31,7 @@ const CALENDAR_LABELS = ["일", "주", "월", "분기", "년"] as const;
 const WIDTHS = [640, 480, 360, 300] as const;
 const EXPANDED_MIN_WIDTH = { dock: 608, canvas: 688 } as const;
 const PAST_VIEW_EXPANDED_MIN_WIDTH = { dock: 828, canvas: 880 } as const;
-const PAST_VIEW_TITLE_WIDTHS = { dock: [640, 652, 680, 720, 800, 827, 828], canvas: [660, 692, 720, 760, 800, 879, 880] } as const;
+const PAST_VIEW_TITLE_WIDTHS = { dock: [640, 652, 680, 720, 800, 827, 828], canvas: [660, 688, 692, 720, 760, 800, 879, 880] } as const;
 
 type Box = { x: number; y: number; width: number; height: number };
 

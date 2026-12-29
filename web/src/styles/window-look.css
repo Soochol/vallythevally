@@ -51,6 +51,9 @@
     .window-head-slot[data-head-slot=title] > [data-legend-head] > [role=heading] { min-width:calc(var(--s5) + var(--s4)); }
     .window-head-slot[data-head-slot=title] > [data-legend-head] > [role=heading]:has(.symbol-mark) { min-width:calc(var(--mark-name) + var(--s1) + var(--s5) + var(--s4)); }
   }
+  @container (660px <= width < 700px) {
+    .window-head:has([data-jump-chip]) [data-move-reason-verb] { display:none; }
+  }
   @container (380px <= width < 660px) {
     .window-head-slot[data-head-slot=title] > [data-legend-head] > [role=heading]:has(.symbol-mark) { min-width:calc-size(max-content, min(size, var(--mark-name) + var(--s1) + 5em)); }
   }
