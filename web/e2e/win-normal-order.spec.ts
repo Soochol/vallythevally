@@ -123,7 +123,7 @@ test("좁은 일반주문 창은 현금만 억 단위로 줄이고 수량과 손
   const amount = win.getByTestId("summary-buyable").locator("b");
   const shown = () => amount.evaluate((element) => ({ full: element.firstElementChild!.getClientRects().length > 0, short: getComputedStyle(element, "::before").content }));
   await win.evaluate((element) => { element.closest<HTMLElement>(".window-frame")!.style.width = "300px"; });
-  await expect.poll(shown).toEqual({ full: false, short: '"5억원"' });
+  await expect.poll(shown).toEqual({ full: false, short: '"5억"' });
   await expect(amount).toHaveAttribute("title", "500,000,000원");
   const clipped = await win.locator(".no-summary-row .win-figure-value").evaluateAll((values) => values.filter((value) => value.scrollWidth > value.clientWidth).length);
   expect(clipped).toBe(0);

@@ -51,6 +51,6 @@ export function MarketHead({ windowId, code, venue, lastPrice, priceWithheld = f
   const shownPreviousClose = expected === null ? previousClose ?? quote.previousClose : expected.price - expected.change;
   return (
     <SymbolHead windowId={windowId} code={code} name={info?.name ?? null} lastPrice={shownPrice} previousClose={shownPreviousClose} expected={expected !== null}
-      nxtTraded={badges && info?.nxtEnabled === true} marginRate={badges ? info?.marginRate : undefined} mock={false} testIdPrefix="market-symbol" trailing={trailing} />
+      tagged={badges ? info ?? null : null} mock={false} testIdPrefix="market-symbol" trailing={trailing} />
   );
 }

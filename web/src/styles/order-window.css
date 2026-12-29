@@ -244,28 +244,22 @@
 
 .od-queue { flex:none; color:var(--text-3); white-space:nowrap; }
 
-.od-account { container:od-account / inline-size; flex:none; --win-toolbar-h:var(--ctl-m); --win-summary-h:var(--ctl-s); }
+.od-account { flex:none; --win-toolbar-h:var(--ctl-m); --win-summary-h:var(--ctl-s); }
 .od-account .win-summary[data-buttons] { padding-inline:max(var(--s0), calc(var(--win-pad-x) - var(--s1))); }
 .od-account .win-summary[data-buttons] :is(.win-figure, .win-text-btn) { padding-inline:var(--s1); }
 .od-account[data-mock] { background:var(--warning-soft); }
 .od-account-bar { overflow:hidden; font-size:var(--fs-s); }
-.od-account-bar .win-toolbar-trailing { flex:0 100 auto; min-width:0; }
 .od-head-inline { display:inline-flex; align-items:center; gap:var(--s1); flex:0 1 auto; min-width:0; }
 .od-account-label { flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text-2); font-variant-numeric:tabular-nums; }
 .od-env { flex:none; white-space:nowrap; }
 .od-route-note { color:var(--warning); }
 .od-account-tabs { display:flex; flex:none; align-items:center; gap:var(--s0); margin-left:auto; }
+.od-account-tabs .od-tab { padding-inline:var(--s1); }
 .od-tab b { color:var(--text); font-weight:500; }
 .od-tab-mini { display:none; }
-@container od-account (width < 440px) {
+@container od (width < 520px) {
   .od-tab-short { display:none; }
   .od-tab-mini { display:inline; }
-}
-@container od-account (width < 420px) {
-  .od-funding-tag, .od-buyable-chip .od-kv-label { display:none; }
-}
-@container od-account (width < 360px) {
-  .od-account :is(.mw-head-nxt, .mw-head-margin) { display:none; }
 }
 
 .ui-popover.od-list-pop { container:od-list / inline-size; width:360px; max-height:240px; font-size:var(--fs-s); }
@@ -376,7 +370,8 @@
 .od-then-unknown { display:inline-flex; min-width:0; overflow:hidden; color:var(--text-3); font-size:var(--fs-s); white-space:nowrap; }
 .od-then-fills { flex:0 1 auto; min-width:0; overflow:hidden; }
 .od-held { flex:none; }
-.od-account-bar .od-buyable-chip { flex:0 1 auto; min-width:0; color:var(--text); font-weight:500; font-variant-numeric:tabular-nums; padding-inline:var(--s1); }
+.od-money { display:inline-flex; align-items:center; min-width:0; margin-left:auto; }
+.od-money .od-buyable-chip b { color:var(--text); }
 .od-buyable-chip:disabled, .od-buyable-chip:disabled * { color:var(--text-off); cursor:default; }
 .od-funding-tag, .od-kv-label { color:var(--text-3); font-weight:400; }
 .od-funding-tag:is([data-funding=cash_margin], [data-funding=credit]) { padding:0 var(--s1); border-radius:var(--r-s); font-size:var(--fs-xs); font-weight:500; line-height:var(--win-tag-h); }
@@ -384,9 +379,19 @@
 .od-funding-tag[data-funding=credit] { background:var(--danger-soft); color:var(--danger); }
 .od-buyable-chip b { min-width:0; overflow:hidden; font-weight:500; text-overflow:ellipsis; white-space:nowrap; }
 .od-buyable-chip svg { flex:none; }
+.od-money .od-funding-tag[data-funding=cash] { display:none; }
+.od-summary[data-labels=tooltip] > * { flex:none; }
 @container od-summary (width < 380px) {
-  .od-summary .od-average { display:none; }
+  .od-summary[data-labels=inline] .od-average { display:none; }
 }
+.od-no-holding { padding-inline:var(--s1); color:var(--text-3); }
+.od-summary[data-fit~=account] .od-account-text[data-short] > span, .od-summary[data-fit~=amount] .od-buyable-chip b[data-short] > span, .od-summary[data-fit~=profit] .od-profit-value[data-short] > span { display:none; }
+.od-summary[data-fit~=account] .od-account-text[data-short]::before, .od-summary[data-fit~=amount] .od-buyable-chip b[data-short]::before, .od-summary[data-fit~=profit] .od-profit-value[data-short]::before { content:attr(data-short); }
+.od-summary[data-fit~=profit] .od-profit-value::after { content:none; }
+.od-summary[data-fit~=amount] .od-kv-label, .od-summary[data-fit~=chevron] .od-money > .win-text-btn > svg, .od-summary[data-fit~=average] .od-average { display:none; }
+.od-account .od-summary[data-fit~=tight] :is(.win-figure, .win-text-btn, .od-account-label) { padding-inline:var(--s0); }
+.od-summary[data-fit~=tight] .win-text-btn { gap:var(--s0); }
+.od-summary[data-fit~=shrink] > *, .od-summary[data-fit~=shrink] .od-buyable-chip { flex:0 1 auto; min-width:0; }
 .od-profit-value { display:grid; grid-template-columns:minmax(0, 1fr); }
 .od-profit-value > span, .od-profit-value::after { grid-area:1 / 1; min-width:0; overflow:hidden; text-overflow:ellipsis; }
 .od-profit-value::after { content:attr(data-alt) / ""; visibility:hidden; pointer-events:none; }
@@ -396,7 +401,7 @@
 .od-gear:hover { background:var(--hover); color:var(--text); }
 .od-gear[aria-expanded=true] { background:var(--accent-soft); color:var(--text); }
 .od-gear[data-warn] { color:var(--warning); }
-.od-settings-presets { display:grid; grid-template-columns:repeat(4, 1fr); gap:var(--s1); padding:var(--s0) 0; }
+.od-settings-presets { display:grid; grid-template-columns:repeat(3, 1fr); gap:var(--s1); padding:var(--s0) 0; }
 .od-settings-presets input { width:100%; min-width:0; height:var(--drop-pill); padding:0 var(--s2); border:0; border-radius:15px; background:var(--accent-soft); color:var(--text); font-weight:500; font-variant-numeric:tabular-nums; text-align:center; }
 .od-settings-presets input:focus { outline:none; background:var(--accent); color:var(--accent-ink); }
 
@@ -431,8 +436,8 @@
 .od-funds-failure { display:flex; justify-content:space-between; align-items:center; gap:var(--s2); margin-top:var(--s2); color:var(--text-2); font-size:var(--fs-xs); }
 .od-funds-note { margin:var(--s1) 0 0; color:var(--text-3); font-size:var(--fs-xs); }
 .od-funds-note[data-tone=error] { color:var(--danger); }
-.od-account-bar .od-account-label { flex:0 10 auto; min-width:0; }
-.od-account-bar .od-account-pick { padding-inline:var(--s1); }
+.od-money .od-account-label { flex:0 10 auto; min-width:0; }
+.od-money > .od-account-label:not(.od-account-pick) { padding-inline:var(--s1); }
 .od-account-pick svg { flex:none; }
 .od-account-text { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .ui-popover.od-account-menu { width:var(--size-280); }

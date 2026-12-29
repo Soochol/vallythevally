@@ -386,7 +386,7 @@ test("창·차트 설정에서 중복 문구와 행 title이 사라지고 조건
     await expect(orderPop).not.toContainText(removed);
   }
   expect(await orderPop.locator(".pop-row[title]").count()).toBe(0);
-  await expect(orderPop.getByRole("textbox", { name: /^금액 프리셋/ })).toHaveCount(4);
+  await expect(orderPop.getByRole("textbox", { name: /^금액 프리셋/ })).toHaveCount(3);
   await page.keyboard.press("Escape");
 
   await activateWindow(page, "10호가");

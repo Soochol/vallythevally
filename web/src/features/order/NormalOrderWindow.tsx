@@ -236,7 +236,7 @@ function NormalOrderBody({
         <div className="no-account-bar">
           <span className="no-head-inline">
             <InlineSymbolInput windowId={id} code={code} name={symbolInfo?.name ?? null} className="mw-head-name" testId="normal-order-symbol-name" />
-            <SymbolTags marginRate={symbolInfo?.marginRate} nxtTraded={symbolInfo?.nxtEnabled === true} testIdPrefix="normal-order-symbol" />
+            <SymbolTags symbol={symbolInfo ?? null} testIdPrefix="normal-order-symbol" />
             {route.mock && <span className="win-tag od-env" data-tone="accent">모의투자</span>}
           </span>
           <span className="no-trailing">

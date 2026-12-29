@@ -186,3 +186,31 @@ test("복기에서 지금으로 돌아오면 당시 값이 지금 계좌 값으�
   fireEvent.click(within(screen.getByTestId("order-summary")).getByTestId("summary-quantity"));
   expect(onFill).toHaveBeenCalledWith("20");
 });
+
+test("이름을 툴팁으로 옮긴 보유 줄은 값만 보이고 올리면 이름이 뜬다", () => {
+  installDomShims();
+  vi.useFakeTimers();
+  render(<><TooltipHost /><HoldingSummary holding={NOW} sellOrdered={0} unit="won" onUnit={vi.fn()} onFill={vi.fn()} labels="tooltip" quantityNow={20} /></>);
+  expect([text("summary-quantity"), text("summary-average"), text("summary-profit")]).toEqual(["20주", "65,000", "+100,000원"]);
+  for (const [testId, name] of [["summary-quantity", "보유수량"], ["summary-average", "평균단가"], ["summary-profit", "평가손익"]] as const) {
+    fireEvent.pointerOver(screen.getByTestId(testId));
+    act(() => {
+      vi.advanceTimersByTime(400);
+    });
+    expect(screen.getByRole("tooltip").textContent).toBe(name);
+    fireEvent.pointerOut(screen.getByTestId(testId), { relatedTarget: document.body });
+  }
+});
+
+test("보유가 0주면 보유 없음이고 잔고를 받기 전이거나 다른 주문 구분으로 들고 있으면 줄표다", () => {
+  const row = (quantityNow: number | null) => <HoldingSummary holding={null} sellOrdered={0} unit="won" onUnit={vi.fn()} onFill={vi.fn()} labels="tooltip" quantityNow={quantityNow} />;
+  const { rerender } = render(row(null));
+  for (const notNone of [null, 100]) {
+    rerender(row(notNone));
+    expect(screen.queryByTestId("summary-none")).toBeNull();
+    expect(text("summary-quantity")).toBe("-");
+  }
+  rerender(row(0));
+  expect(text("summary-none")).toBe("보유 없음");
+  expect(screen.queryByTestId("summary-quantity")).toBeNull();
+});

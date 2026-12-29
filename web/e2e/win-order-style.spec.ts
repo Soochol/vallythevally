@@ -195,12 +195,12 @@ test("현재가 칸은 같은 쪽 호가 바탕에 방향색 1px 안쪽 테두�
   await expect(chip).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
 });
 
-test("요약 줄의 수량·평단은 값 앞 이름표로 옅은 글자색이고 값은 본문색이다", async ({ page, scenario }) => {
+test("요약 줄의 보유수량·평균단가는 이름표 없이 값만 본문색으로 보인다", async ({ page, scenario }) => {
   await openScene(page, scenario);
   const summary = page.getByTestId("order-summary");
-  await expect(summary.locator(".win-figure-label")).toHaveText(["수량", "평단"]);
-  const colors = await summary.locator(".win-figure:has(.win-figure-label)").evaluateAll((figures) => figures.map((figure) => [getComputedStyle(figure.querySelector(".win-figure-label")!).color, getComputedStyle(figure.querySelector(".win-figure-value")!).color]));
-  for (const [label, value] of colors) expect(label).not.toBe(value);
+  await expect(summary.locator(".win-figure-label")).toHaveCount(0);
+  const ink = await win(page).evaluate((element) => getComputedStyle(element).color);
+  for (const id of ["summary-quantity", "summary-average"]) await expect(summary.getByTestId(id).locator("b")).toHaveCSS("color", ink);
 });
 
 test("정보 카드의 거래대금 이름표는 300~420px에서도 잘리지 않는다", async ({ page, scenario }) => {
@@ -315,7 +315,7 @@ test("호가주문의 프리셋 기준은 공용 흰 Segmented이고 수량 칸 
   expect(unitBox.left).toBeGreaterThanOrEqual(inputBox.left);
   expect(unitBox.right).toBeLessThanOrEqual(inputBox.right);
   expect(Math.abs(centerY(unitBox) - centerY(inputBox))).toBeLessThanOrEqual(2);
-  await expect(page.getByTestId("summary-quantity")).toHaveText("수량120주");
+  await expect(page.getByTestId("summary-quantity")).toHaveText("120주");
   const settingsBtn = page.getByTestId("order-settings-button");
   await expect(settingsBtn).toHaveText("");
   await expect(settingsBtn.locator("svg")).toBeVisible();
@@ -334,7 +334,7 @@ test("요약 줄의 보유와 수량 입력 칸은 창 왼쪽에서 같은 간�
     probe.remove();
     return px;
   });
-  const label = page.getByTestId("order-summary").locator(".win-figure-label").first();
+  const label = page.getByTestId("order-summary").locator(".win-figure-value").first();
   const labelX = await label.evaluate((el) => {
     const range = document.createRange();
     range.selectNodeContents(el);
@@ -410,7 +410,7 @@ async function setHeadWidth(head: Locator, width: number): Promise<void> {
   await expect.poll(async () => Math.abs(widthOf(await rectsOf(head)) - width)).toBeLessThanOrEqual(1);
 }
 
-test("종목 증거금률 뱃지는 10호가 창 머리의 NXT 뱃지 앞에 같은 높이로 붙고 좁으면 종목 이름에 자리를 내준다", async ({ page, scenario }) => {
+test("종목 증거금률 뱃지는 10호가 창 머리의 NXT 뱃지 뒤에 같은 높이로 붙고 좁아도 남는다", async ({ page, scenario }) => {
   scenario.reply(`/api/symbols/${CODE}`, { body: { code: CODE, name: "삼성전자", kind: "common", market: "kospi", nxtEnabled: true, marginRate: 40 } });
   await openScene(page, scenario, { book: true });
   const head = page.getByTestId("book-window").locator("xpath=ancestor::*[@data-canvas-window][1]").locator("[data-window-header]");
@@ -422,13 +422,12 @@ test("종목 증거금률 뱃지는 10호가 창 머리의 NXT 뱃지 앞에 같
   await expect(badge).toHaveText("증 40%");
   await expect(badge).toHaveAttribute("title", "종목 증거금률 40%");
   await expect(nxtBadge).toBeVisible();
-  await expect(nxtBadge).toHaveText("NXT 지원");
+  await expect(nxtBadge).toHaveText("NXT");
   const [margin, nxt] = await Promise.all([rectsOf(badge), rectsOf(nxtBadge)]);
-  expect(nxt.left).toBeGreaterThanOrEqual(margin.right);
+  expect(margin.left).toBeGreaterThanOrEqual(nxt.right);
   expect([margin.top, margin.bottom]).toEqual([nxt.top, nxt.bottom]);
   await setHeadWidth(head, 200);
-  await expect(name).toBeVisible();
-  expect(await name.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  for (const part of [name, nxtBadge, badge]) await expect(part).toBeVisible();
 });
 
 test("금액 단추는 창을 넓혀도 글자 폭만큼만 차지하고 서로 붙어 있다", async ({ page, scenario }) => {
@@ -438,7 +437,7 @@ test("금액 단추는 창을 넓혀도 글자 폭만큼만 차지하고 서로 
   for (const width of [440, 600]) {
     await setHostWidth(win(page), width);
     const boxes = await Promise.all((await presets.all()).map(rectsOf));
-    expect(boxes).toHaveLength(4);
+    expect(boxes).toHaveLength(3);
     for (const [index, box] of boxes.slice(1).entries()) expect(box.left - boxes[index]!.right, `${width}px`).toBeCloseTo(8, 0);
     widths.push(boxes.map((box) => Math.round(widthOf(box))));
   }

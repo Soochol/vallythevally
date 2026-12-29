@@ -26,6 +26,7 @@ export interface InlineSymbolInputProps {
   readonly windowId: WindowId;
   readonly code: SymbolCode | null;
   readonly name: string | null;
+  readonly hint?: string;
   readonly allowIndex?: boolean;
   readonly placeholder?: string;
   readonly className?: string;
@@ -58,6 +59,7 @@ export function InlineSymbolInput({
   windowId,
   code,
   name,
+  hint,
   allowIndex = false,
   placeholder = "",
   className,
@@ -71,6 +73,7 @@ export function InlineSymbolInput({
   const [active, setActive] = useState(0);
   const [resolving, setResolving] = useState(false);
   const [dragging, setDragging] = useState(false);
+  const [nameCut, setNameCut] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
   const watchlistUnread = useWatchlistUnread();
 
@@ -302,6 +305,9 @@ export function InlineSymbolInput({
     closeEdit(false);
   };
 
+  const changeTitle = displayText ? `${displayText} · 눌러서 종목 변경` : "종목 입력";
+  const hintTitle = hint !== undefined && nameCut ? `${displayText}\n${hint}` : hint;
+
   const trigger = (
     <button
       ref={triggerRef}
@@ -312,7 +318,9 @@ export function InlineSymbolInput({
       data-chart-control=""
       data-window-grab=""
       aria-expanded={editing}
-      title={displayText ? `${displayText} · 눌러서 종목 변경` : "종목 입력"}
+      title={hintTitle ?? changeTitle}
+      data-hover-tooltip={hint === undefined ? undefined : ""}
+      onPointerEnter={hint === undefined ? undefined : ({ currentTarget }) => setNameCut(currentTarget.scrollWidth > currentTarget.clientWidth)}
       onPointerDown={(event) => event.stopPropagation()}
       onContextMenu={(event) => {
         menu?.onContextMenu?.(event);

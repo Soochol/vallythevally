@@ -96,8 +96,16 @@ const WON_PER_EOK = 100_000_000;
 
 export function shortBuyableText(won: number): string {
   if (won < WON_PER_MAN) return formatWon(won);
-  if (won < WON_PER_EOK) return `${Math.floor(won / WON_PER_MAN).toLocaleString("ko-KR")}만원`;
-  return `${(Math.floor(won / (WON_PER_EOK / 100)) / 100).toLocaleString("ko-KR")}억원`;
+  if (won < WON_PER_EOK) return `${Math.floor(won / WON_PER_MAN).toLocaleString("ko-KR")}만`;
+  return `${(Math.floor(won / (WON_PER_EOK / 100)) / 100).toLocaleString("ko-KR")}억`;
+}
+
+export function shortProfitText(won: number): string {
+  const size = Math.abs(won);
+  if (size < WON_PER_MAN) return signedWonText(won);
+  const sign = won > 0 ? "+" : MINUS;
+  if (size < WON_PER_EOK) return `${sign}${(Math.floor(size / (WON_PER_MAN / 10)) / 10).toLocaleString("ko-KR")}만`;
+  return `${sign}${(Math.floor(size / (WON_PER_EOK / 100)) / 100).toLocaleString("ko-KR")}억`;
 }
 
 export const toggledUnit = (unit: ProfitUnit): ProfitUnit => (unit === "won" ? "percent" : "won");
@@ -196,6 +204,15 @@ export function holdingCells(view: HoldingView, holding: TradingHolding | null, 
     unknownText: null,
   };
 }
+
+export function shownProfitWon(view: HoldingView, holding: TradingHolding | null): number | null {
+  if (view.kind !== "then") return holding?.evaluationProfit ?? null;
+  const position = thenPosition(view.holding);
+  return position === null ? null : profitFiguresAt(position, view.price)?.won ?? null;
+}
+
+export const holdsNothing = (view: HoldingView, quantityNow: number | null): boolean =>
+  view.kind === "then" ? view.holding?.kind === "known" && view.holding.position === null : quantityNow === 0;
 
 export function quantityNowOf(balance: TradingBalance | null, code: string): number | null {
   if (balance === null) return null;

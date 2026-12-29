@@ -4,12 +4,12 @@ import { DEFAULT_ORDER_SETTINGS, LADDER_SPACING_MODES, ladderRowHeightPx, ladder
 describe("호가주문 설정", () => {
   it("없거나 깨진 값은 기본값이다", () => {
     expect(parseOrderSettings(undefined)).toBe(DEFAULT_ORDER_SETTINGS);
-    expect(parseOrderSettings({ amountPresets: [1, 2, 3] }).amountPresets).toEqual(DEFAULT_ORDER_SETTINGS.amountPresets);
+    expect(parseOrderSettings({ amountPresets: [1, 2] }).amountPresets).toEqual(DEFAULT_ORDER_SETTINGS.amountPresets);
     expect(parseOrderSettings({ rate: "yes" }).rate).toBe(true);
   });
 
   it("저장된 값을 읽는다", () => {
-    expect(parseOrderSettings({ amountPresets: [5, 6, 7, 8], presetMode: "sell", ladderDensity: "compact", averageDot: false, divider: false, rate: false, skipSpreadGap: true, maskAccount: false, keepLastEntry: false, sound: false, confirmOrders: true, venue: "nxt", account: "ref-b" })).toEqual({ version: ORDER_SETTINGS_VERSION, amountPresets: [5, 6, 7, 8], presetMode: "sell", ladderDensity: "compact", averageDot: false, divider: false, rate: false, skipSpreadGap: true, maskAccount: false, keepLastEntry: false, sound: false, confirmOrders: true, venue: "nxt", account: "ref-b" });
+    expect(parseOrderSettings({ amountPresets: [5, 6, 7], presetMode: "sell", ladderDensity: "compact", averageDot: false, divider: false, rate: false, skipSpreadGap: true, maskAccount: false, keepLastEntry: false, sound: false, confirmOrders: true, venue: "nxt", account: "ref-b" })).toEqual({ version: ORDER_SETTINGS_VERSION, amountPresets: [5, 6, 7], presetMode: "sell", ladderDensity: "compact", averageDot: false, divider: false, rate: false, skipSpreadGap: true, maskAccount: false, keepLastEntry: false, sound: false, confirmOrders: true, venue: "nxt", account: "ref-b" });
   });
 
   it("호가 간격은 기본이 목록 밀도 따름이고 없거나 모르는 값이면 따름이며 따로 고정은 전역과 같은 6단계를 읽는다", () => {
@@ -116,16 +116,21 @@ describe("호가주문 설정", () => {
   });
 
   it("금액 프리셋이 없거나 깨지면 기본값이고 올바르면 그대로 읽는다", () => {
-    expect(DEFAULT_ORDER_SETTINGS.amountPresets).toEqual([100, 500, 1_000, 5_000]);
-    expect(parseOrderSettings({}).amountPresets).toEqual([100, 500, 1_000, 5_000]);
-    expect(parseOrderSettings({ amountPresets: [1, 2, 3] }).amountPresets).toEqual([100, 500, 1_000, 5_000]);
-    expect(parseOrderSettings({ amountPresets: [1, 0, 3, 4] }).amountPresets).toEqual([100, 500, 1_000, 5_000]);
-    expect(parseOrderSettings({ amountPresets: [1, 2.5, 3, 4] }).amountPresets).toEqual([100, 500, 1_000, 5_000]);
-    expect(parseOrderSettings({ amountPresets: [20, 30, 40, 50] }).amountPresets).toEqual([20, 30, 40, 50]);
+    expect(DEFAULT_ORDER_SETTINGS.amountPresets).toEqual([100, 500, 1_000]);
+    expect(parseOrderSettings({}).amountPresets).toEqual([100, 500, 1_000]);
+    expect(parseOrderSettings({ amountPresets: [1, 2] }).amountPresets).toEqual([100, 500, 1_000]);
+    expect(parseOrderSettings({ amountPresets: [1, 0, 3] }).amountPresets).toEqual([100, 500, 1_000]);
+    expect(parseOrderSettings({ amountPresets: [1, 2.5, 3] }).amountPresets).toEqual([100, 500, 1_000]);
+    expect(parseOrderSettings({ amountPresets: [20, 30, 40] }).amountPresets).toEqual([20, 30, 40]);
+  });
+
+  it("네 개로 저장된 금액 프리셋은 앞의 세 개를 남긴다", () => {
+    expect(parseOrderSettings({ amountPresets: [20, 30, 40, 50] }).amountPresets).toEqual([20, 30, 40]);
+    expect(parseOrderSettings({ amountPresets: [20, 30, 40, 0] }).amountPresets).toEqual([20, 30, 40]);
   });
 
   it("금액 프리셋은 0, 빈 값, 소수, 상한 초과를 받지 않는다", () => {
-    expect(withAmountPreset(DEFAULT_ORDER_SETTINGS, 1, "75").amountPresets).toEqual([100, 75, 1_000, 5_000]);
+    expect(withAmountPreset(DEFAULT_ORDER_SETTINGS, 1, "75").amountPresets).toEqual([100, 75, 1_000]);
     for (const text of ["0", "", " ", "1.5", String(MAX_PRESET_AMOUNT_MAN + 1), "-3", "abc"]) expect(withAmountPreset(DEFAULT_ORDER_SETTINGS, 0, text)).toBe(DEFAULT_ORDER_SETTINGS);
     expect(withAmountPreset(DEFAULT_ORDER_SETTINGS, 0, String(MAX_PRESET_AMOUNT_MAN)).amountPresets[0]).toBe(MAX_PRESET_AMOUNT_MAN);
   });
