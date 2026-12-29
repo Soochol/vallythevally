@@ -1850,9 +1850,9 @@ impl Screener {
         }
         let runnable = self.tuned(bound(runnable, sources).await?);
         let time_limit = if runnable.custom_indicator_ids().is_empty() {
-            history::HISTORY_TIME_LIMIT
+            runnable.tuning.history_limit
         } else {
-            history::HISTORY_TIME_LIMIT.min(runnable.tuning.limit)
+            runnable.tuning.history_limit.min(runnable.tuning.limit)
         };
         let edition = self.current_edition().await?;
         self.history_waiters

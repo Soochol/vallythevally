@@ -260,7 +260,7 @@ async fn rig() -> Rig {
     screener.read_shared_snapshots(shared.clone(), Duration::from_secs(120));
     screener.set_closed_minute_provider(Arc::new(MemoryClosedProvider::default().with_edition(ClosedPeriodEdition::from_stocks(MinutePeriod::M5, Some(prev), closed_minutes))));
     screener.read_daily_micro(shared_dir.clone());
-    screener.tune_custom(CustomTuning { limit: Duration::from_secs(600), ..CustomTuning::default() });
+    screener.tune_custom(CustomTuning { limit: Duration::from_secs(600), history_limit: Duration::from_secs(600), ..CustomTuning::default() });
     Rig { _dir: dir, shared_dir, shared, screener, days, stocks, flows }
 }
 

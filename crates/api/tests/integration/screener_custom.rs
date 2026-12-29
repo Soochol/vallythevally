@@ -53,6 +53,7 @@ async fn front() -> Front {
     let config = ReadsConfig { shared_dir: shared.path().to_owned(), poll: Duration::from_secs(1), financial_db: None, screener_db: Some(screener_copy), snapshot_stale_limit: Duration::from_secs(120), etf: None, hoga_dir: None, archive_dir: None, query: None, latest_reuse: Duration::ZERO };
     let reads = Reads::new(&config, market_time::Clock::frozen(now)).unwrap();
     reads.refresh(shared.path()).await;
+    reads.screener_copy().unwrap().0.tune_custom(server::screener::CustomTuning { limit: std::time::Duration::from_secs(600), history_limit: std::time::Duration::from_secs(600), ..Default::default() });
     let harness = Harness::start_with(Options { reads: Some(reads), ..Options::default() }).await;
     Front { harness, _shared: shared }
 }

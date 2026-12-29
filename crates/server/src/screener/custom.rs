@@ -20,6 +20,7 @@ use crate::api::{ApiErrorCode, BarField, ConditionCode, IndicatorCompare, Indica
 use crate::backtest_input::parallel;
 use crate::backtest_run::{Columns, columns};
 use crate::compute_gate::Stop;
+use super::history::HISTORY_TIME_LIMIT;
 use crate::http::ApiFailure;
 
 pub const CUSTOM_TIME_LIMIT: Duration = Duration::from_secs(5);
@@ -29,12 +30,13 @@ pub type CustomPace = Arc<dyn Fn(&str) + Send + Sync>;
 #[derive(Clone)]
 pub struct CustomTuning {
     pub limit: Duration,
+    pub history_limit: Duration,
     pub pace: Option<CustomPace>,
 }
 
 impl Default for CustomTuning {
     fn default() -> Self {
-        CustomTuning { limit: CUSTOM_TIME_LIMIT, pace: None }
+        CustomTuning { limit: CUSTOM_TIME_LIMIT, history_limit: HISTORY_TIME_LIMIT, pace: None }
     }
 }
 
