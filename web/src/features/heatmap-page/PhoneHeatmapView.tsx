@@ -1,4 +1,4 @@
-import { memo, type RefObject, useEffect, useMemo, useRef, useState } from "react";
+import { memo, type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { WatchGroup } from "../../api/generated/WatchGroup";
 import type { HeatmapCatalog } from "../../api/generated/contract/HeatmapCatalog";
@@ -51,12 +51,14 @@ import "./phoneHeatmap.css";
 const PHONE_HEATMAP_VIEWS: readonly { readonly value: PhoneHeatmapTabId; readonly label: string }[] = [
   { value: "board", label: "지도" },
   { value: "list", label: "목록" },
+  { value: "leading", label: "주도섹터" },
 ];
 
 export interface PhoneHeatmapViewProps {
   readonly scopeRef: RefObject<HTMLDivElement | null>;
   readonly activeView: PhoneHeatmapTabId;
   readonly onSelectView: (view: PhoneHeatmapTabId) => void;
+  readonly leading?: ReactNode;
   readonly settings: HeatmapSettings;
   readonly onChangeSettings: (patch: HeatmapSettingsPatch) => void;
   readonly settled: boolean;
@@ -207,6 +209,7 @@ export function PhoneHeatmapView({
   scopeRef,
   activeView,
   onSelectView,
+  leading,
   settings,
   onChangeSettings,
   settled,
@@ -245,7 +248,7 @@ export function PhoneHeatmapView({
 
   const now = useServerTime("second");
   const { openNow } = useMarketDayState(now);
-  const noThemes = settled && sections.length === 0;
+  const noThemes = leading === undefined && settled && sections.length === 0;
 
   const status = useMemo(
     () =>
@@ -266,8 +269,8 @@ export function PhoneHeatmapView({
     }
   }, [searchOpen]);
 
-  const showSearchBar = searchOpen || query !== "";
-  const showChips = settled && !noThemes && zoomedSection === null;
+  const showSearchBar = leading === undefined && (searchOpen || query !== "");
+  const showChips = leading === undefined && settled && !noThemes && zoomedSection === null;
   const isBoard = activeView === "board" || zoomedSection !== null;
   const isAtlas = activeView === "board" && settings.map === "all" && zoomedSection === null;
   const orderDisabled = zoomedSection !== null || isAtlas;
@@ -405,7 +408,7 @@ export function PhoneHeatmapView({
       )}
 
       <div ref={scrollRef} className="phone-shell-scroll">
-        {settled && failed && (
+        {leading === undefined && settled && failed && (
           <div className="phone-hm-notice">
             <Notice tone="warning" action={{ label: "다시 시도", onClick: onRetry }}>
               {cause} · 마지막으로 받은 보드를 흐리게 보이고 있습니다. 장중에는 자동으로 다시 받습니다.
@@ -413,7 +416,7 @@ export function PhoneHeatmapView({
           </div>
         )}
 
-        {!settled ? (
+        {leading !== undefined ? leading : !settled ? (
           failed ? (
             <div className="phone-hm-empty">
               <ErrorState message="히트맵 보드를 받지 못했습니다" retry={onRetry}>

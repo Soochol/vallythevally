@@ -41,6 +41,7 @@ pub mod investors;
 pub mod jump_bars;
 pub mod kis;
 pub mod kiwoom;
+pub mod leading_sectors;
 pub mod market;
 pub mod market_source;
 pub mod market_overview;

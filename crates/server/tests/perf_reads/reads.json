@@ -717,6 +717,12 @@
       "request": "/api/heatmap/flow?venue=combined&symbols={codes:60}",
       "data": "/points/0"
     },
+    "heatmap-leading-sectors": {
+      "route": "/api/heatmap/leading-sectors",
+      "label": "히트맵 주도섹터",
+      "request": "/api/heatmap/leading-sectors?venue=combined",
+      "data": "/latest/sectors"
+    },
     "kiwoom-themes": {
       "route": "/api/kiwoom-themes",
       "label": "키움 테마 목록",

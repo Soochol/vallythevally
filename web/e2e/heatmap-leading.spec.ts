@@ -1,0 +1,122 @@
+import type { Page } from "@playwright/test";
+import type { LeadingSector } from "../src/api/generated/LeadingSector";
+import type { LeadingSectorMember } from "../src/api/generated/LeadingSectorMember";
+import type { LeadingSectors } from "../src/api/generated/LeadingSectors";
+import { HEATMAP_TABLE, seedHeatmapThemes } from "./fixtures/heatmap-data";
+import { expect, test, type Scenario } from "./harness";
+import { phoneChoice } from "./phone";
+
+test.use({ clockStart: "20261109100000" });
+
+const TODAY = "2026-11-09";
+const main = (page: Page) => page.getByRole("main", { name: "히트맵", exact: true });
+const tab = (page: Page) => page.getByRole("tab", { name: "주도섹터", exact: true });
+const stars = (page: Page, sector: string) => page.getByRole("button", { name: new RegExp(`^${sector} 호재 별`) });
+
+const member = (symbol: string, name: string, changeRate: number, highRate: number, tradedMillionWon: number): LeadingSectorMember => ({ symbol, name, price: 50_000, changeRate, highRate, tradedMillionWon });
+
+function sector(name: string, date: string, met: readonly boolean[], members: LeadingSectorMember[]): LeadingSector {
+  const star = (index: number) => ({ met: met[index] ?? false, reason: `${name} 이유 ${index + 1}` });
+  return {
+    name,
+    summary: `${name} 공장을 짓기로 해, 주문이 늘 수 있습니다`,
+    article: { press: "가나일보", url: "https://news.example/1", date },
+    stars: { recent: star(0), settled: star(1), direct: star(2), money: star(3), newMarket: star(4) },
+    members,
+  };
+}
+
+const SECTORS: LeadingSector[] = [
+  sector("반도체", TODAY, [true, true, false, true], [
+    member("005930", "삼성전자", 12, 13, 300_000),
+    member("000660", "SK하이닉스", 9, 11, 200_000),
+    member("086520", "에코프로", 1, 9, 10_000),
+    member("028260", "삼성물산", -2, 1, 5_000),
+  ]),
+  sector("의료AI/미용", TODAY, [true, true, true, true, true], [member("010140", "삼성중공업", 7, 9, 1_000)]),
+  sector("지주", "2026-10-28", [false, true, true], [member("028260", "삼성물산", 2, 12, 50_000), member("009540", "HD한국조선해양", 6, 9, 20_000)]),
+];
+
+function seed(scenario: Scenario, answer: LeadingSectors) {
+  seedHeatmapThemes(scenario, HEATMAP_TABLE);
+  scenario.on("/api/heatmap/leading-sectors", () => ({ body: answer }));
+}
+
+const answerOf = (isToday: boolean): LeadingSectors => ({ isToday, latest: { date: TODAY, asOf: Date.parse(`${TODAY}T10:00:00+09:00`) / 1000, sectors: SECTORS } });
+
+test("주도섹터 탭은 오늘 소식과 지난 소식을 나누고 별이 많은 섹터부터 보인다", async ({ page, scenario }) => {
+  seed(scenario, answerOf(true));
+  await page.goto("/heatmap");
+  await tab(page).click();
+  await expect(page).toHaveURL(/view=leading/);
+  const today = main(page).getByRole("region", { name: "오늘 나온 소식", exact: true });
+  await expect(today.getByRole("heading", { level: 2 })).toHaveText(["의료AI/미용", "반도체"]);
+  await expect(main(page).getByRole("region", { name: "3주 안에 나온 소식", exact: true }).getByRole("heading", { level: 2 })).toHaveText(["지주"]);
+  const chips = today.getByRole("region", { name: "반도체", exact: true });
+  await expect(chips.getByRole("listitem")).toHaveText([/^삼성전자/, /^SK하이닉스/, /^에코프로/]);
+  await expect(chips.getByRole("link")).toHaveText("반도체 공장을 짓기로 해, 주문이 늘 수 있습니다");
+  await expect(chips.getByRole("link")).toHaveAttribute("href", "https://news.example/1");
+  await expect(main(page).getByText("고가에서 밀림")).toHaveCount(1);
+  await expect(page.getByRole("searchbox", { name: "종목·테마 검색" })).toBeDisabled();
+});
+
+test("별을 가리키면 다섯 질문의 이유가 열리고 떠나면 닫힌다", async ({ page, scenario }) => {
+  seed(scenario, answerOf(true));
+  await page.goto("/heatmap?view=leading");
+  await expect(stars(page, "반도체")).toHaveAccessibleName("반도체 호재 별 다섯 개 가운데 3개, 이유 보기");
+  await expect(stars(page, "반도체").locator("[data-filled]")).toHaveCount(3);
+  await stars(page, "반도체").hover();
+  const why = page.getByRole("tooltip");
+  await expect(why.getByRole("listitem")).toHaveText(["새 소식반도체 이유 1", "확정반도체 이유 2", "직접반도체 이유 3", "돈반도체 이유 4", "새 시장반도체 이유 5"]);
+  await expect(why.locator("[data-met]")).toHaveCount(3);
+  await main(page).getByRole("heading", { name: /지주/ }).hover();
+  await expect(why).toHaveCount(0);
+});
+
+test("섹터 이름을 누르면 그 테마를 크게 보고, 돌아오면 주도섹터 탭이다", async ({ page, scenario }) => {
+  seed(scenario, answerOf(true));
+  await page.goto("/heatmap?view=leading");
+  await main(page).getByRole("button", { name: "반도체 크게 보기" }).click();
+  await expect(page).toHaveURL(/zoom=chips/);
+  await expect(main(page).getByRole("region", { name: "반도체 확대", exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(main(page).getByRole("region", { name: "오늘 나온 소식", exact: true })).toBeVisible();
+  await expect(main(page).getByRole("button", { name: "의료AI/미용 크게 보기" })).toHaveCount(0);
+});
+
+test("지난 날짜의 분석은 날짜를 밝히고 오늘 소식이라고 부르지 않는다", async ({ page, scenario }) => {
+  seed(scenario, answerOf(false));
+  await page.goto("/heatmap?view=leading");
+  await expect(main(page).getByText("11월 9일 분석입니다")).toBeVisible();
+  await expect(main(page).getByRole("region", { name: "당일 나온 소식", exact: true })).toBeVisible();
+  await expect(main(page).getByText("오늘 나온 소식")).toHaveCount(0);
+});
+
+test("분석이 없으면 없다고 알리고, 받지 못하면 다시 시도할 수 있다", async ({ page, scenario }) => {
+  seed(scenario, { isToday: false, latest: null });
+  await page.goto("/heatmap?view=leading");
+  await expect(main(page).getByText("주도섹터 분석이 아직 없습니다")).toBeVisible();
+  scenario.on("/api/heatmap/leading-sectors", () => ({ status: 503, body: { error: { code: "internal", message: "주도섹터를 읽지 못했습니다", reason: null, retryAt: null, manualActionRequired: false } } }));
+  await page.reload();
+  await expect(main(page).getByRole("alert")).toContainText("주도섹터를 받지 못했습니다");
+  scenario.on("/api/heatmap/leading-sectors", () => ({ body: answerOf(true) }));
+  await main(page).getByRole("button", { name: "다시 시도" }).click();
+  await expect(main(page).getByRole("region", { name: "반도체", exact: true })).toBeVisible();
+});
+
+test.describe("휴대폰", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("주도섹터를 한 줄에 하나씩 보이고 별을 누르면 이유가 열린다", async ({ page, scenario }) => {
+    seed(scenario, answerOf(true));
+    await page.goto("/heatmap");
+    await phoneChoice(page, "히트맵 보기").getByRole("radio", { name: "주도섹터", exact: true }).click();
+    const first = (await page.getByRole("region", { name: "의료AI/미용", exact: true }).boundingBox())!;
+    const second = (await page.getByRole("region", { name: "반도체", exact: true }).boundingBox())!;
+    expect(second.x).toBe(first.x);
+    expect(second.y).toBeGreaterThan(first.y + first.height);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await stars(page, "반도체").tap();
+    await expect(page.getByRole("tooltip").getByRole("listitem")).toHaveCount(5);
+  });
+});

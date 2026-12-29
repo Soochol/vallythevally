@@ -634,6 +634,7 @@ impl CollectedReads {
             .merge(crate::brokers::routes_for())
             .merge(crate::after_hours::routes_for())
             .merge(crate::move_reasons::routes_for())
+            .merge(crate::leading_sectors::routes_for())
             .merge(crate::book_replay::routes_for())
             .merge(crate::micro_events::routes_for())
             .merge(crate::fresh_walls::routes_for())

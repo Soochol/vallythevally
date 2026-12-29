@@ -27,6 +27,7 @@ interface Props {
   settings: HeatmapSettings;
   onChange(patch: HeatmapSettingsPatch): void;
   zoomed: boolean;
+  idle?: boolean;
   tradedState: TradedState;
   themeCount: number;
   query: string;
@@ -260,6 +261,7 @@ function AddThemePopover({
   catalogEditor = false,
   publishCatalogVersion,
   onOpenCatalogPublish,
+  disabled,
 }: Pick<
   Props,
   | "themeCount"
@@ -271,7 +273,7 @@ function AddThemePopover({
   | "catalogEditor"
   | "publishCatalogVersion"
   | "onOpenCatalogPublish"
-> & { desktop: boolean }) {
+> & { desktop: boolean; disabled: boolean }) {
   const [open, setOpen] = useState(false);
   const titleId = useId();
   const button = useRef<HTMLButtonElement>(null);
@@ -301,6 +303,7 @@ function AddThemePopover({
         className={desktop ? "hm-drop-btn hm-add-btn" : "btn-primary btn-sm hm-add-btn"}
         aria-label="테마 추가"
         aria-haspopup="dialog"
+        disabled={disabled}
         aria-expanded={open}
         data-catalog-updated={catalogUpdated ? "true" : undefined}
         title={catalogUpdated ? "테마 추가 · 추천 테마가 갱신되었습니다" : "테마 추가"}
@@ -495,7 +498,7 @@ function ViewPopover({ disabled, children }: { disabled: boolean; children: Reac
   );
 }
 
-export function HeatmapToolbar({ settings, onChange, zoomed, tradedState, themeCount, query, searchMatchCount, searchInputRef, onQueryChange, onCreateTheme, onImportWatchlist, catalog, catalogUpdated, onOpenCatalogImport, catalogEditor, publishCatalogVersion, onOpenCatalogPublish, autoUpdate, names }: Props) {
+export function HeatmapToolbar({ settings, onChange, zoomed, idle = false, tradedState, themeCount, query, searchMatchCount, searchInputRef, onQueryChange, onCreateTheme, onImportWatchlist, catalog, catalogUpdated, onOpenCatalogImport, catalogEditor, publishCatalogVersion, onOpenCatalogPublish, autoUpdate, names }: Props) {
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const settingsTitleId = useId();
@@ -528,6 +531,7 @@ export function HeatmapToolbar({ settings, onChange, zoomed, tradedState, themeC
               title="종목 · 테마 검색 (/)"
               placeholder="종목 · 테마 검색"
               value={query}
+              disabled={idle}
               onChange={(event) => onQueryChange(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key !== "Escape") return;
@@ -570,7 +574,7 @@ export function HeatmapToolbar({ settings, onChange, zoomed, tradedState, themeC
                     <Switch
                       size="sm"
                       checked={autoUpdate.enabled}
-                      disabled={autoUpdate.busy}
+                      disabled={idle || autoUpdate.busy}
                       onChange={() => autoUpdate.onToggle()}
                       label="자동"
                       ariaLabel="자동 업데이트"
@@ -582,6 +586,7 @@ export function HeatmapToolbar({ settings, onChange, zoomed, tradedState, themeC
                         ref={autoStatusRef}
                         type="button"
                         className="hm-auto-status"
+                        disabled={idle}
                         aria-haspopup="dialog"
                         aria-expanded={autoUpdate.panel.kind !== "closed" && autoUpdate.panel.kind !== "first"}
                         data-failed={autoUpdate.checkFailed ? "true" : undefined}
@@ -662,6 +667,7 @@ export function HeatmapToolbar({ settings, onChange, zoomed, tradedState, themeC
             )}
             <AddThemePopover
               desktop={desktop}
+              disabled={idle}
               themeCount={themeCount}
               onCreateTheme={onCreateTheme}
               onImportWatchlist={onImportWatchlist}
