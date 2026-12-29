@@ -141,25 +141,24 @@ const CHOICE_LABELS: Readonly<Record<string, Readonly<Record<string, string>>>> 
 
 export const choiceLabel = (field: string, value: string): string => CHOICE_LABELS[field]?.[value] ?? value;
 
-export interface ChangedCondition {
+export interface AppliedCondition {
   id: string;
   text: string;
 }
 
 const defaultRankingFor = (ranking: Ranking): Ranking => startRanking(ranking.kind, { market: "all", venue: "combined", excludes: { etfEtn: true, preferred: false }, excludeManaged: false });
 
-export function changedConditions(ranking: Ranking): readonly ChangedCondition[] {
+export function appliedConditions(ranking: Ranking): readonly AppliedCondition[] {
   const defaults = new Map(conditionsOf(defaultRankingFor(ranking)).map((c) => [c.id, c]));
-  const changed: ChangedCondition[] = [];
+  const applied: AppliedCondition[] = [];
   for (const condition of conditionsOf(ranking)) {
-    const base = defaults.get(condition.id);
     if (condition.type === "choice") {
+      const base = defaults.get(condition.id);
       if (base?.type === "choice" && base.value === condition.value) continue;
-      changed.push({ id: condition.id, text: `${condition.label} ${condition.options.find((o) => o.value === condition.value)?.label ?? condition.value}` });
-    } else {
-      if (base?.type === "toggle" && base.on === condition.on) continue;
-      changed.push({ id: condition.id, text: condition.on ? condition.label : `${condition.label} 끔` });
+      applied.push({ id: condition.id, text: `${condition.label} ${condition.options.find((o) => o.value === condition.value)?.label ?? condition.value}` });
+    } else if (condition.on) {
+      applied.push({ id: condition.id, text: condition.label });
     }
   }
-  return changed;
+  return applied;
 }

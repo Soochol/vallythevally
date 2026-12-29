@@ -6,7 +6,7 @@ import { Select } from "../menu/Select";
 import { PopoverFrame, PopToggle, PopToggles } from "../overlay/PopoverFrame";
 import { Popover } from "../../ui/Popover";
 import { choiceOn, FEED_CHOICE_TOOLTIP, managedExcludable } from "../status/marketFeed";
-import { RANKING_CATEGORIES, categoryOf, changeRankingKind, changedConditions, conditionsOf } from "./rankingChoices";
+import { RANKING_CATEGORIES, categoryOf, changeRankingKind, appliedConditions, conditionsOf } from "./rankingChoices";
 import { RANKING_NAME, type RankingKind } from "../../layout/windows/rankingKinds";
 
 interface Props {
@@ -16,7 +16,7 @@ interface Props {
 
 export function RankingHead({ ranking, onChange, status }: Props & { status: ReactNode }) {
   const category = categoryOf(ranking.kind);
-  const changed = changedConditions(ranking);
+  const applied = appliedConditions(ranking);
   const pick = (kind: RankingKind) => onChange(changeRankingKind(ranking, kind));
   return (
     <div className="rk-head">
@@ -39,10 +39,10 @@ export function RankingHead({ ranking, onChange, status }: Props & { status: Rea
             </button>
           ))}
         </div>
-        <span className="rk-changed" aria-label="바뀐 조건">
-          {changed.map((c) => <span key={c.id} className="rk-mini">{c.text}</span>)}
+        <span className="rk-changed" aria-label="적용한 조건">
+          {applied.map((c) => <span key={c.id} className="rk-mini">{c.text}</span>)}
         </span>
-        <ConditionButton ranking={ranking} onChange={onChange} count={changed.length} />
+        <ConditionButton ranking={ranking} onChange={onChange} count={applied.length} />
       </div>
     </div>
   );
@@ -53,7 +53,7 @@ function ConditionButton({ ranking, onChange, count }: Props & { count: number }
   const button = useRef<HTMLButtonElement>(null);
   return (
     <>
-      <button ref={button} type="button" className="btn btn-sm rk-condition-button" aria-haspopup="dialog" aria-expanded={open} title={count === 0 ? "순위 조건" : `순위 조건 · 바뀐 조건 ${count}개`} onClick={() => setOpen(!open)}>
+      <button ref={button} type="button" className="btn btn-sm rk-condition-button" aria-haspopup="dialog" aria-expanded={open} title={count === 0 ? "순위 조건" : `순위 조건 · 적용한 조건 ${count}개`} onClick={() => setOpen(!open)}>
         <SlidersIcon size={14} />
         조건
       </button>

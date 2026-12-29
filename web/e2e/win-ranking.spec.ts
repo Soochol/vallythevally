@@ -92,7 +92,13 @@ test("분류와 순위를 고르면 그 순위의 조건만 보이고 고른 순
   await page.getByRole("switch", { name: "관리종목 빼기" }).click();
   await page.getByRole("switch", { name: "상·하한가 포함" }).click();
   await closeConditions(page);
-  await expect(page.getByTestId("ranking-conditions").locator(".rk-mini")).toHaveText(["시장 코스닥", "거래소 KRX", "상·하한가 포함 끔", "관리종목 빼기"]);
+  await expect(page.getByTestId("ranking-conditions").locator(".rk-mini")).toHaveText(["시장 코스닥", "거래소 KRX", "ETF·ETN 빼기", "관리종목 빼기"]);
+  const cutBadges = await page.getByTestId("ranking-conditions").evaluate((row) => {
+    const room = row.getBoundingClientRect();
+    const start = row.querySelector(".rk-changed")!.getBoundingClientRect().left;
+    return [...row.querySelectorAll(".rk-mini")].filter((badge) => { const { left, top, bottom } = badge.getBoundingClientRect(); return left < start - 0.5 || top < room.top - 0.5 || bottom > room.bottom + 0.5; }).map((badge) => badge.textContent);
+  });
+  expect(cutBadges).toEqual([]);
   await page.getByRole("tab", { name: "하락률" }).click();
   await openConditions(page);
   await expect(field(page, "시장")).toHaveAttribute("data-value", "kosdaq");
