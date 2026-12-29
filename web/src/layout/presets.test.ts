@@ -56,7 +56,7 @@ test("프리셋의 차트는 사용자 기본값, 없으면 주기별 코드 기
     layoutFromPreset(presetById("default"), "id", "기본", templates, SCREEN).windows.flatMap((w) => (w.kind === "chart" ? [w.chartSettings] : []));
   const daily = { ...CODE_DEFAULT_PERIOD_SETTINGS.D, style: "line" as const };
   expect(chartSettingsOf({})).toEqual([defaultChartSettings("D")]);
-  expect(chartSettingsOf({ D: daily })).toEqual([{ ...daily, v: 2, compare: [], showOhlcChange: false }]);
+  expect(chartSettingsOf({ D: daily })).toEqual([{ ...daily, v: 2, compare: [], showOhlcChange: true }]);
 });
 
 const visitorBoxes = (width: number, height: number) => {

@@ -674,7 +674,7 @@ test("레이아웃이 없는 첫 실행은 사용자 기본값이 있으면 그�
   const daily = { ...CODE_DEFAULT_PERIOD_SETTINGS.D, style: "line" as const };
   const base = sources({ layouts: [] });
   const r = await restore({ ...base, uiState: async () => ({ revision: 1, chartPeriodTemplates: { D: daily } }) });
-  expect(chartWindows(r.layout)[0]!.chartSettings).toEqual({ ...daily, v: 2, compare: [], showOhlcChange: false });
+  expect(chartWindows(r.layout)[0]!.chartSettings).toEqual({ ...daily, v: 2, compare: [], showOhlcChange: true });
 });
 
 test("version이 없는 단일 목록은 한 번만 칸별 목록으로 옮기고, version 3으로 다시 열면 바꾸지 않는다", async () => {

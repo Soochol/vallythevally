@@ -286,7 +286,7 @@ test("오른쪽 여백은 주기 프로필별 분리·새로고침 복원·모�
     symbol: "005930",
     venue: "combined",
     period: "D",
-    chartSettings: { ...SAVED_CHART_BASE_SETTINGS, visibleBars: 60, rightOffset: 6 },
+    chartSettings: { ...SAVED_CHART_BASE_SETTINGS, visibleBars: 60, rightOffset: 6, showOhlcChange: true },
   };
   const c2: LayoutWindow = {
     id: "cell-1",

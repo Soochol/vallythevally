@@ -221,18 +221,18 @@ test("코드 기본값은 분봉과 일봉이 다르고 주·월·분기·연봉
     const settings = CODE_DEFAULT_PERIOD_SETTINGS[profile];
     expect(parsePeriodChartSettings(settings)).toEqual(settings);
     expect(new Set(settings.indicators.map((item) => item.id)).size).toBe(settings.indicators.length);
-    expect(settings).toMatchObject({ style: "candle", scale: "normal", visibleBars: null, showExtremes: true, extremeBasis: "extreme", showDaySeparators: true, scalePriceOnly: true, regularHoursOnly: false });
+    expect(settings).toMatchObject({ style: "candle", scale: "normal", visibleBars: null, showExtremes: true, extremeBasis: "extreme", showDaySeparators: true, showHorzGrid: true, showVertGrid: false, priceLine: { on: false }, scalePriceOnly: true, regularHoursOnly: false });
     if (profile !== "minute") expect(settings).toEqual(CODE_DEFAULT_PERIOD_SETTINGS.D);
   }
 });
 
-test("기본 설정은 사용자 기본값이 있으면 그것, 없으면 주기별 코드 기본값이고 비교 종목·등락률 표시는 비운다", () => {
+test("기본 설정은 사용자 기본값이 있으면 그것, 없으면 주기별 코드 기본값이고 비교 종목은 비우고 등락률 표시는 켠다", () => {
   const mine = { ...CODE_DEFAULT_PERIOD_SETTINGS.minute, style: "line" as const };
   expect(defaultPeriodSettings("minute", { minute: mine })).toBe(mine);
   expect(defaultPeriodSettings("D", { minute: mine })).toBe(CODE_DEFAULT_PERIOD_SETTINGS.D);
-  expect(defaultChartSettings("5m", { minute: mine })).toEqual({ ...mine, v: 2, compare: [], showOhlcChange: false });
+  expect(defaultChartSettings("5m", { minute: mine })).toEqual({ ...mine, v: 2, compare: [], showOhlcChange: true });
   const weekly = defaultChartSettings("W");
-  expect(weekly).toEqual({ ...CODE_DEFAULT_PERIOD_SETTINGS.D, v: 2, compare: [], showOhlcChange: false });
+  expect(weekly).toEqual({ ...CODE_DEFAULT_PERIOD_SETTINGS.D, v: 2, compare: [], showOhlcChange: true });
   expect(weekly.indicators).not.toBe(CODE_DEFAULT_PERIOD_SETTINGS.D.indicators);
 });
 
