@@ -113,11 +113,22 @@ const MONDAY: ChartDay = ChartDay { dt: "20261109", volume: "100", traded_millio
 struct IndexCharts {
     days: Arc<Mutex<Vec<ChartDay>>>,
     asked: Arc<AtomicUsize>,
+    stock_days: Arc<Mutex<Vec<ChartDay>>>,
+    stock_asked: Arc<AtomicUsize>,
 }
 
 impl IndexCharts {
     fn new(days: &[ChartDay]) -> Self {
-        IndexCharts { days: Arc::new(Mutex::new(days.to_vec())), asked: Arc::default() }
+        let stock_days = Arc::new(Mutex::new(vec![ChartDay { traded_million: "7", ..MONDAY }]));
+        IndexCharts { days: Arc::new(Mutex::new(days.to_vec())), asked: Arc::default(), stock_days, stock_asked: Arc::default() }
+    }
+
+    fn set_stock(&self, days: &[ChartDay]) {
+        *self.stock_days.lock().unwrap() = days.to_vec();
+    }
+
+    fn stock_asked(&self) -> usize {
+        self.stock_asked.load(Ordering::SeqCst)
     }
 
     fn set(&self, days: &[ChartDay]) {
@@ -135,11 +146,18 @@ impl Transport for IndexCharts {
             self.asked.fetch_add(1, Ordering::SeqCst);
             self.days.lock().unwrap().iter().map(|day| day.row()).collect::<Vec<_>>()
         };
+        let stock_rows = || {
+            self.stock_asked.fetch_add(1, Ordering::SeqCst);
+            self.stock_days.lock().unwrap().iter().map(|day| day.row()).collect::<Vec<_>>()
+        };
         let body = if req.api_id == ApiId::Au10001 {
             json!({"return_code": 0, "token": "fake-token", "expires_dt": "20991231000000"})
         } else {
             match req.api_id.market() {
-                Some(ApiId::Ka10081) => json!({"return_code": 0, "stk_dt_pole_chart_qry": [ChartDay { traded_million: "7", ..MONDAY }.row()]}),
+                Some(ApiId::Ka10081) => json!({"return_code": 0, "stk_dt_pole_chart_qry": stock_rows()}),
+                Some(ApiId::Ka10082) => json!({"return_code": 0, "stk_stk_pole_chart_qry": stock_rows()}),
+                Some(ApiId::Ka10083) => json!({"return_code": 0, "stk_mth_pole_chart_qry": stock_rows()}),
+                Some(ApiId::Ka10080) => json!({"return_code": 0, "stk_min_pole_chart_qry": []}),
                 Some(ApiId::Ka20005) => json!({"return_code": 0, "inds_min_pole_qry": [
                     {"cntr_tm": "20261109100000", "open_pric": "70000", "high_pric": "70000", "low_pric": "70000", "cur_prc": "70000", "trde_qty": "100", "trde_prica": "9"}
                 ]}),
@@ -185,11 +203,15 @@ impl LiveBars {
     }
 
     fn trade(&self, symbol: Symbol, exchange: Option<Exchange>, qty: u64) {
+        self.trade_at_won(symbol, exchange, 70_000, qty);
+    }
+
+    fn trade_at_won(&self, symbol: Symbol, exchange: Option<Exchange>, won: u64, qty: u64) {
         let received_at = self.clock.now();
         let tick = RealTick {
             symbol,
             hhmmss: received_at.kst_time_of_day(),
-            price: Price::from_centi(7_000_000).unwrap(),
+            price: Price::from_centi(won * 100).unwrap(),
             qty: Volume(qty),
             exchange,
             day: None,
@@ -280,4 +302,49 @@ async fn an_index_day_is_not_asked_again_when_the_broker_never_sends_its_value()
     live.index_trade(5);
     assert_eq!(live.newest_after(Duration::from_secs(120)).await["index-day"], (5, None));
     assert_eq!(charts.asked(), asked_before_open);
+}
+
+fn samsung() -> Feed {
+    Feed::Stock(StockCode::parse(SAMSUNG).unwrap(), Venue::Combined)
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stock_bar_started_by_a_trade_sums_price_times_quantity_without_asking_again() {
+    let charts = IndexCharts::new(&[FRIDAY]);
+    charts.set_stock(&[FRIDAY]);
+    let series = [("day", samsung(), Period::Day), ("week", samsung(), Period::Week), ("minute", samsung(), Period::M1)];
+    let live = LiveBars::following(&charts, monday(8, 50, 0), &series).await;
+    live.clock.sleep_until(monday(9, 0, 5)).await;
+    let asked_before_open = charts.stock_asked();
+
+    live.trade_at_won(samsung().symbol(), Some(Exchange::Krx), 70_000, 3);
+    let first = live.newest_after(SOON).await;
+    assert_eq!((first["day"], first["week"], first["minute"]), ((3, Some(210_000)), (3, Some(210_000)), (3, None)));
+
+    live.trade_at_won(samsung().symbol(), Some(Exchange::Nxt), 71_000, 2);
+    let second = live.newest_after(SOON).await;
+    assert_eq!((second["day"], second["week"], second["minute"]), ((5, Some(352_000)), (5, Some(352_000)), (5, None)));
+    tokio::time::sleep(Duration::from_secs(120)).await;
+    assert_eq!(charts.stock_asked(), asked_before_open);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stock_bar_that_may_miss_trades_takes_its_value_from_kiwoom_at_most_every_thirty_seconds() {
+    let unpriced = ChartDay { traded_million: "", ..MONDAY };
+    let charts = IndexCharts::new(&[FRIDAY]);
+    charts.set_stock(&[unpriced, FRIDAY]);
+    let live = LiveBars::following(&charts, monday(10, 0, 0), &[("day", samsung(), Period::Day)]).await;
+
+    for _ in 0..20 {
+        live.trade(samsung().symbol(), Some(Exchange::Krx), 1);
+        live.newest_after(Duration::from_secs(1)).await;
+    }
+    assert_eq!(charts.stock_asked(), 2);
+
+    charts.set_stock(&[MONDAY, FRIDAY]);
+    assert_eq!(live.newest_after(Duration::from_secs(30)).await["day"], (120, Some(9_000_000)));
+    let asked_until_filled = charts.stock_asked();
+    live.trade_at_won(samsung().symbol(), Some(Exchange::Krx), 71_000, 2);
+    assert_eq!(live.newest_after(Duration::from_secs(120)).await["day"], (122, Some(9_142_000)));
+    assert_eq!(charts.stock_asked(), asked_until_filled);
 }

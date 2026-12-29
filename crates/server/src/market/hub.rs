@@ -259,7 +259,7 @@ enum TradedAsk {
 
 impl TradedAsk {
     fn after_seed(key: SeriesKey, seed: &Seed, now: KstTime) -> Self {
-        let offered = matches!(key.feed, Feed::Index(_)) && !key.period.is_intraday() && seed.tail.iter().any(|b| b.ohlcv.traded().is_some());
+        let offered = !key.period.is_intraday() && seed.tail.iter().any(|b| b.ohlcv.traded().is_some());
         if offered { TradedAsk::Ready { at: now } } else { TradedAsk::NotOffered }
     }
 
@@ -1251,7 +1251,7 @@ impl MarketHub {
         let official = match result {
             Ok(seed) => seed.current,
             Err(error) => {
-                tracing::info!(symbol = %key.feed.symbol().as_wire(), period = key.period.as_wire(), %error, "지수의 거래대금을 받지 못했습니다. 다시 받습니다");
+                tracing::info!(symbol = %key.feed.symbol().as_wire(), period = key.period.as_wire(), %error, "거래대금을 받지 못했습니다. 다시 받습니다");
                 return;
             }
         };

@@ -43,8 +43,8 @@ impl CurrentBar {
         self.boundary == SeedBoundary::FromTrade
     }
 
-    pub fn with_traded_from(self, official: &Ohlcv) -> Self {
-        CurrentBar { ohlcv: self.ohlcv.with_traded_from(official), ..self }
+    pub fn with_traded_from(self, official: &Ohlcv, growth: TradedGrowth) -> Self {
+        CurrentBar { ohlcv: self.ohlcv.with_traded_from(official, growth), ..self }
     }
 
     fn confirm(&self) -> ConfirmedBar {
@@ -98,7 +98,7 @@ impl Aggregator {
 
     pub fn fill_traded(&mut self, bucket: Bucket, official: &Ohlcv) -> Option<CurrentBar> {
         let lacking = self.current.filter(|c| c.bucket == bucket && c.ohlcv.traded().is_none())?;
-        let filled = lacking.with_traded_from(official);
+        let filled = lacking.with_traded_from(official, self.traded_growth);
         filled.ohlcv.traded()?;
         self.current = Some(filled);
         Some(filled)
@@ -125,6 +125,12 @@ impl Aggregator {
         self.current.as_ref()
     }
 
+    fn started_by(&self, bucket: Bucket, trade: &Trade) -> CurrentBar {
+        let bar = CurrentBar::from_trade(bucket, trade, self.dropped_through);
+        let sums_trades = bar.is_complete() && !self.period.is_intraday() && self.traded_growth == TradedGrowth::PriceTimesQty;
+        if sums_trades { CurrentBar { ohlcv: bar.ohlcv.with_traded_of_first_trade(trade), ..bar } } else { bar }
+    }
+
     pub fn apply(&mut self, trade: &Trade) -> Applied {
         if !self.session.accepts_trade(trade.at) {
             return Applied::Ignored(IgnoreReason::OutsideSession);
@@ -135,7 +141,7 @@ impl Aggregator {
         }
         match &mut self.current {
             None => {
-                self.current = Some(CurrentBar::from_trade(bucket, trade, self.dropped_through));
+                self.current = Some(self.started_by(bucket, trade));
                 Applied::Updated
             }
             Some(cur) if cur.bucket == bucket => {
@@ -145,7 +151,7 @@ impl Aggregator {
             Some(cur) if cur.bucket < bucket => {
                 let confirmed = cur.confirm();
                 self.closed_through = Some(cur.bucket);
-                *cur = CurrentBar::from_trade(bucket, trade, self.dropped_through);
+                self.current = Some(self.started_by(bucket, trade));
                 Applied::Rolled { confirmed }
             }
             Some(_) => Applied::Ignored(IgnoreReason::Late),
@@ -177,7 +183,7 @@ pub fn aggregate(mut agg: Aggregator, trades: &[Trade], now: KstTime) -> (Vec<Co
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::price::{Price, Volume};
+    use crate::price::{Price, Volume, Won};
     use crate::time::{KstDate, TimeOfDay};
 
     fn at_on(day: u8, h: u32, m: u32, s: u32) -> KstTime {
@@ -198,6 +204,10 @@ mod tests {
 
     fn ohlcv(o: u64, h: u64, l: u64, c: u64, v: u64) -> Ohlcv {
         Ohlcv::try_new(p(o), p(h), p(l), p(c), Volume(v)).unwrap()
+    }
+
+    fn summed(ohlcv: Ohlcv, won: u64) -> Ohlcv {
+        ohlcv.with_traded(Some(Won(won)))
     }
 
     fn realtime(bucket: Bucket, ohlcv: Ohlcv, needs_verify: bool) -> ConfirmedBar {
@@ -357,14 +367,14 @@ mod tests {
                 trades: vec![tr(at(9, 0, 0), 100, 1), tr(at(19, 59, 59), 120, 2), tr(at(20, 0, 3), 115, 3)],
                 now: at(20, 0, 9),
                 confirmed: vec![],
-                current: Some((Day.bucket(at(9, 0, 0)), ohlcv(100, 120, 100, 115, 6), true)),
+                current: Some((Day.bucket(at(9, 0, 0)), summed(ohlcv(100, 120, 100, 115, 6), 6), true)),
             },
             Case {
                 name: "일봉은 20:00:10에 확정",
                 agg: fresh(Day),
                 trades: vec![tr(at(9, 0, 0), 100, 1), tr(at(19, 59, 59), 120, 2)],
                 now: at(20, 0, 10),
-                confirmed: vec![realtime(Day.bucket(at(9, 0, 0)), ohlcv(100, 120, 100, 120, 3), false)],
+                confirmed: vec![realtime(Day.bucket(at(9, 0, 0)), summed(ohlcv(100, 120, 100, 120, 3), 3), false)],
                 current: None,
             },
             Case {
@@ -372,8 +382,8 @@ mod tests {
                 agg: fresh(Day),
                 trades: vec![tr(at_on(5, 10, 0, 0), 100, 1), tr(at_on(6, 8, 0, 0), 99, 1)],
                 now: at_on(6, 8, 0, 0),
-                confirmed: vec![realtime(Day.bucket(at_on(5, 10, 0, 0)), ohlcv(100, 100, 100, 100, 1), false)],
-                current: Some((Day.bucket(at_on(6, 8, 0, 0)), ohlcv(99, 99, 99, 99, 1), true)),
+                confirmed: vec![realtime(Day.bucket(at_on(5, 10, 0, 0)), summed(ohlcv(100, 100, 100, 100, 1), 1), false)],
+                current: Some((Day.bucket(at_on(6, 8, 0, 0)), summed(ohlcv(99, 99, 99, 99, 1), 0), true)),
             },
             Case {
                 name: "주봉은 여러 날의 체결을 한 봉에 담고 금요일 20:00:10 전에는 열려 있다",
@@ -381,14 +391,14 @@ mod tests {
                 trades: vec![tr(at_on(2, 9, 0, 0), 100, 1), tr(at_on(4, 13, 0, 0), 150, 2), tr(at_on(6, 19, 59, 0), 80, 3)],
                 now: at_on(6, 20, 0, 9),
                 confirmed: vec![],
-                current: Some((Week.bucket(at_on(2, 9, 0, 0)), ohlcv(100, 150, 80, 80, 6), true)),
+                current: Some((Week.bucket(at_on(2, 9, 0, 0)), summed(ohlcv(100, 150, 80, 80, 6), 3), true)),
             },
             Case {
                 name: "주봉은 금요일 20:00:10에 확정",
                 agg: fresh(Week),
                 trades: vec![tr(at_on(2, 9, 0, 0), 100, 1), tr(at_on(4, 13, 0, 0), 150, 2), tr(at_on(6, 19, 59, 0), 80, 3)],
                 now: at_on(6, 20, 0, 10),
-                confirmed: vec![realtime(Week.bucket(at_on(2, 9, 0, 0)), ohlcv(100, 150, 80, 80, 6), false)],
+                confirmed: vec![realtime(Week.bucket(at_on(2, 9, 0, 0)), summed(ohlcv(100, 150, 80, 80, 6), 3), false)],
                 current: None,
             },
         ];
@@ -412,7 +422,7 @@ mod tests {
             assert_eq!(agg.apply(&tr(time(next, 9), 170, 3)), Applied::Rolled { confirmed: realtime(bucket, ohlcv(100, 160, 80, 160, 57), true) });
             let cur = agg.current().unwrap();
             assert_eq!(cur.bucket(), bucket.next());
-            assert_eq!(*cur.ohlcv(), ohlcv(170, 170, 170, 170, 3));
+            assert_eq!(*cur.ohlcv(), summed(ohlcv(170, 170, 170, 170, 3), 3));
             assert!(cur.is_complete());
         }
     }
@@ -500,6 +510,13 @@ mod tests {
     }
 
     #[test]
+    fn a_day_started_after_dropped_trades_has_no_summed_traded_value() {
+        let mut agg = fresh(Period::Day).trades_dropped_until(Some(at(9, 0, 0)));
+        agg.apply(&tr(at(9, 0, 1), 7_000_000, 3));
+        assert_eq!(agg.current().map(|c| (c.ohlcv().traded(), c.is_complete())), Some((None, false)));
+    }
+
+    #[test]
     fn regular_session_aggregator_ignores_outside_trades_across_periods() {
         for period in [Period::M1, Period::M60, Period::Day] {
             let mut agg = fresh(period).with_session(BarSession::Regular);
@@ -509,7 +526,8 @@ mod tests {
 
             assert_eq!(agg.apply(&tr(at(15, 30, 0), 100, 2)), Applied::Updated);
             assert_eq!(agg.apply(&tr(at(15, 30, 59), 110, 3)), Applied::Updated);
-            let expected = (period.bucket(at(15, 30, 0)), ohlcv(100, 110, 100, 110, 5));
+            let bar = ohlcv(100, 110, 100, 110, 5);
+            let expected = (period.bucket(at(15, 30, 0)), if period == Period::Day { summed(bar, 5) } else { bar });
             assert_eq!(agg.current().map(|c| (c.bucket(), *c.ohlcv())), Some(expected), "{period:?}");
 
             assert_eq!(agg.apply(&tr(at(15, 31, 0), 200, 9)), Applied::Ignored(IgnoreReason::OutsideSession));

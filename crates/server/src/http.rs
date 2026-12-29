@@ -686,10 +686,8 @@ async fn bars(State(st): State<Arc<AppState>>, Query(q): Query<HashMap<String, S
 }
 
 pub(crate) fn bars_body(key: SeriesKey, page: crate::bars::BarPage, snapshot: Option<HubSnapshot>) -> api::BarsPage {
-    let snapshot = match key.feed {
-        domain::Feed::Index(_) => snapshot.map(|held| with_traded_from_page(held, page.current)),
-        domain::Feed::Stock(..) => snapshot,
-    };
+    let growth = domain::TradedGrowth::of(key.feed);
+    let snapshot = snapshot.map(|held| with_traded_from_page(held, page.current, growth));
     let (bars, current, seq) = with_snapshot(page.bars, page.current, snapshot);
     api::BarsPage {
         symbol: api::SymbolCode(key.feed.symbol().as_wire()),
@@ -722,9 +720,9 @@ pub(crate) async fn jump_bars_from(bars: &BarService, clock: &Clock, q: &HashMap
     }))
 }
 
-fn with_traded_from_page(held: HubSnapshot, page_current: Option<crate::market_source::PeriodBar>) -> HubSnapshot {
+fn with_traded_from_page(held: HubSnapshot, page_current: Option<crate::market_source::PeriodBar>, growth: domain::TradedGrowth) -> HubSnapshot {
     let current = held.current.map(|bar| match page_current {
-        Some(official) if official.bucket == bar.bucket() && bar.ohlcv().traded().is_none() => bar.with_traded_from(&official.ohlcv),
+        Some(official) if official.bucket == bar.bucket() && bar.ohlcv().traded().is_none() => bar.with_traded_from(&official.ohlcv, growth),
         _ => bar,
     });
     HubSnapshot { current, ..held }
@@ -1899,7 +1897,7 @@ mod tests {
     }
 
     #[test]
-    fn an_index_bar_the_hub_started_from_trades_takes_the_traded_value_of_the_page() {
+    fn a_bar_the_hub_holds_without_a_traded_value_takes_it_from_the_page() {
         let day = Period::Day.bucket(m1(9, 0).start());
         let bar = |volume: u64| {
             let p = domain::Price::from_centi(30_000).unwrap();
@@ -1911,7 +1909,8 @@ mod tests {
             bars_body(SeriesKey::all(feed, Period::Day), page, Some(held)).current.map(|c| (c.v, c.a))
         };
         assert_eq!(answer(Feed::Index(domain::IndexCode::KOSPI)), Some((110, Some(9_900_000))));
-        assert_eq!(answer(Feed::new(Symbol::parse("005930").unwrap(), None).unwrap()), Some((110, None)));
+        let stock = Feed::new(Symbol::parse("005930").unwrap(), Some(domain::Venue::Combined)).unwrap();
+        assert_eq!(answer(stock), Some((110, Some(9_000_000))));
     }
 
     #[test]
@@ -1956,6 +1955,25 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(50)).await;
         let (_, v) = json(&f.app, "/api/bars?symbol=IDX:201&period=D").await;
         assert_eq!((v["seq"].clone(), v["current"]["v"].clone(), v["current"]["a"].clone()), (json!(2), json!(110), json!(9_900_000)), "{v}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_current_bar_of_a_stock_opened_before_the_market_has_the_traded_value_of_its_trades() {
+        use crate::market_source::stream::{Exchange, RealTick};
+        let f = fixture(false, true).await;
+        let symbol = Symbol::parse("005930").unwrap();
+        let conn = f.hub.connect(crate::market::outbox::Outbox::new());
+        f.hub.subscribe(conn, crate::market::SubId("c0".into()), SeriesKey::all(Feed::new(symbol, Some(domain::Venue::Combined)).unwrap(), Period::Day));
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        f.clock.jump(10 * 3600);
+        for (won, qty) in [(70_000, 3), (71_000, 2)] {
+            let received_at = f.clock.now();
+            let tick = RealTick { symbol, hhmmss: received_at.kst_time_of_day(), price: domain::Price::from_centi(won * 100).unwrap(), qty: domain::Volume(qty), exchange: Some(Exchange::Krx), day: None, strength_centi: None, same_time_ratio_centi: None, side: None };
+            f.events.send(StreamEvent::Tick { tick, received_at }).await.unwrap();
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let (_, v) = json(&f.app, "/api/bars?symbol=005930&period=D").await;
+        assert_eq!((v["current"]["v"].clone(), v["current"]["a"].clone()), (json!(5), json!(352_000)), "{v}");
     }
 
     type Client = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
