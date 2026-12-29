@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import { titleWithoutKeys } from "../../lib/hotkeys";
-import { Popover } from "../../ui/Popover";
 import type { Placement } from "../../ui/position";
+import { TipDrop } from "./TipDrop";
 
 const SHOW_DELAY_MS = 400;
 const ICON_NAME_DELAY_MS = 100;
@@ -280,5 +280,5 @@ export function TooltipHost() {
       if (previous) tip.target.setAttribute("aria-describedby", previous); else tip.target.removeAttribute("aria-describedby");
     };
   }, [id, tip]);
-  return tip && <Popover key={tip.text} anchorRect={() => tip.target.getBoundingClientRect()} placement={placementFor(tip.target)} role="tooltip" id={id} focus={false} dismiss={false} restoreFocus={false} onClose={() => setTip(null)} className="ui-tooltip">{tip.text}</Popover>;
+  return tip && <TipDrop anchor={() => tip.target.getBoundingClientRect()} placement={placementFor(tip.target)} role="tooltip" id={id} contentKey={tip.text}>{tip.text}</TipDrop>;
 }

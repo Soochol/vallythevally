@@ -10,7 +10,7 @@ export type SortMode = (typeof SORT_MODES)[number];
 
 export const THEME_ORDERS = ["rate", "custom", "traded"] as const satisfies readonly HeatmapThemeOrder[];
 
-export const HEATMAP_VIEWS = ["list", "board"] as const;
+export const HEATMAP_VIEWS = ["list", "board", "leading"] as const;
 export type HeatmapView = (typeof HEATMAP_VIEWS)[number];
 
 export const MAP_LAYOUTS = ["all", "themes"] as const;
@@ -51,6 +51,7 @@ export type HeatmapSettingsPatch = Partial<Omit<HeatmapSettings, "zoom">>;
 export const VIEW_DEFAULTS: Readonly<Record<HeatmapView, ViewSortPrefs>> = {
   list: { sort: "custom", order: "custom" },
   board: { sort: "rate", order: "rate" },
+  leading: { sort: "rate", order: "rate" },
 };
 
 export const DEFAULT_PREFS: StoredHeatmapPrefs = {
@@ -58,6 +59,7 @@ export const DEFAULT_PREFS: StoredHeatmapPrefs = {
   byView: {
     list: VIEW_DEFAULTS.list,
     board: VIEW_DEFAULTS.board,
+    leading: VIEW_DEFAULTS.leading,
   },
   map: "all",
   size: "even",
@@ -88,7 +90,7 @@ export function sizeOptionTitle(size: SizeMode, noTradedNote: string | undefined
 }
 export const SORT_LABEL: Record<SortMode, string> = { custom: "내 순서", rate: "등락률", traded: "거래대금", name: "이름" };
 export const ORDER_LABEL: Record<HeatmapThemeOrder, string> = { rate: "가중 평균 등락률", custom: "내 순서", traded: "거래대금" };
-export const VIEW_LABEL: Record<HeatmapView, string> = { list: "리스트", board: "히트맵" };
+export const VIEW_LABEL: Record<HeatmapView, string> = { list: "리스트", board: "히트맵", leading: "주도섹터" };
 export const MAP_LABEL: Record<MapLayout, string> = { all: "통합", themes: "테마별" };
 export const LOOK_LABEL: Record<HeatmapLook, string> = { calm: "고요", led: "전광판" };
 
@@ -127,6 +129,7 @@ export function parseStoredPrefs(raw: string | null): StoredHeatmapPrefs {
     byView: {
       list: parseViewSortPrefs(byView?.list, VIEW_DEFAULTS.list),
       board: parseViewSortPrefs(byView?.board, VIEW_DEFAULTS.board),
+      leading: parseViewSortPrefs(byView?.leading, VIEW_DEFAULTS.leading),
     },
     map: oneOf(MAP_LAYOUTS, parsed.map, DEFAULT_PREFS.map),
     size: oneOf(SIZE_MODES, parsed.size, DEFAULT_PREFS.size),

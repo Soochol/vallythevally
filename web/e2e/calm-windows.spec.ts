@@ -28,7 +28,7 @@ for (const theme of ["editorial-dark", "editorial-light"]) {
     const looks = new Set<string>();
     for (const opener of openers) {
       await opener.click();
-      const popover = page.locator(".ui-popover:popover-open:not(.ui-tooltip)");
+      const popover = page.locator(".ui-popover:popover-open:not(.tip-drop)");
       await expect(popover).toHaveCount(1);
       await expect.poll(() => popover.evaluate((element) => getComputedStyle(element).borderRadius)).toBe("21px");
       looks.add(await popover.evaluate((element) => { const { backgroundColor, boxShadow } = getComputedStyle(element); return `${backgroundColor} ${boxShadow}`; }));

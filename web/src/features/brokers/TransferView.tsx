@@ -26,6 +26,10 @@ import {
 } from "./transfer";
 import type { TransferMode, TransferRangePreset } from "../../layout/windows/brokerPrefs";
 import { toward } from "../../lib/josa";
+import { TipNote, TipRow, TipTitle } from "../overlay/TipContent";
+import { TipDrop } from "../overlay/TipDrop";
+import { pointRect } from "../overlay/tipPlace";
+import { usePointerTip } from "../overlay/usePointerTip";
 
 export interface TransferViewProps {
   readonly snapshots: readonly FeedBrokers[];
@@ -53,7 +57,6 @@ interface HoveredLink {
   readonly link: SankeyLinkLayout;
   readonly x: number;
   readonly y: number;
-  readonly flipLeft: boolean;
 }
 
 type BrushDragKind = "left" | "right" | "move" | "new";
@@ -166,6 +169,7 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
   const [customSelection, setCustomSelection] = useState<CustomRangeSelection | null>(null);
   const [focusNode, setFocusNode] = useState<FocusNode | null>(null);
   const [hoveredLink, setHoveredLink] = useState<HoveredLink | null>(null);
+  const nodeTip = usePointerTip();
   const [stageSize, setStageSize] = useState<StageSize>({ width: DEFAULT_STAGE_WIDTH, height: DEFAULT_STAGE_HEIGHT });
   const [brushWidth, setBrushWidth] = useState(DEFAULT_STAGE_WIDTH);
   const metrics = useMemo(() => readTransferDensityMetrics(density), [density]);
@@ -433,12 +437,7 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
   };
 
   const handleLinkPointerMove = (event: ReactPointerEvent<SVGPathElement>, link: SankeyLinkLayout) => {
-    const stage = stageRef.current;
-    if (stage === null) return;
-    const rect = stage.getBoundingClientRect();
-    const x = clamp(event.clientX - rect.left, 8, Math.max(8, rect.width - 8));
-    const y = clamp(event.clientY - rect.top, 8, Math.max(8, rect.height - 8));
-    setHoveredLink({ link, x, y, flipLeft: x > rect.width * 0.56 });
+    setHoveredLink({ link, x: event.clientX, y: event.clientY });
   };
 
   const selX0 = xOfTime(activeRange.from);
@@ -590,6 +589,7 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
               const textAnchor = node.side === "src" ? "end" : "start";
               const fill = node.isOther ? OTHER_FACE_COLOR : sideColorToken(node.side);
               const shortName = truncateLabel(node.name, maxLabelChars);
+              const nodeText = `${node.name} · ${formatQuantity(Math.round(node.qty))}주 (${node.sharePct.toFixed(1)}%)`;
               const showTwoLines = node.height >= metrics.twoLineMinH;
 
               return (
@@ -602,6 +602,9 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
                   role="button"
                   tabIndex={0}
                   aria-pressed={isSelected}
+                  aria-label={nodeText}
+                  onPointerMove={(event) => nodeTip.showTip(event, nodeText, () => nodeText)}
+                  onPointerLeave={nodeTip.hideTip}
                   opacity={isConnected ? 1 : 0.34}
                   onClick={() => toggleFocus(node.side, node.name)}
                   onKeyDown={(event) => {
@@ -611,7 +614,6 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
                     }
                   }}
                 >
-                  <title>{`${node.name} · ${formatQuantity(Math.round(node.qty))}주 (${node.sharePct.toFixed(1)}%)`}</title>
                   <rect
                     x={node.x}
                     y={node.y}
@@ -678,44 +680,23 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
         )}
 
         {hoveredLink !== null && (
-          <div
-            className="br-tr-tooltip"
-            data-testid="broker-transfer-tooltip"
-            data-flip={hoveredLink.flipLeft ? "left" : "right"}
-            style={{ left: `${hoveredLink.x}px`, top: `${hoveredLink.y}px` }}
-          >
-            <div className="br-tr-tip-title">
-              <span data-tone="down">{hoveredLink.link.edge.src}</span>
-              <span className="br-tr-tip-arrow">→</span>
-              <span data-tone="up">{hoveredLink.link.edge.dst}</span>
-            </div>
-            <div className="br-tr-tip-row">
-              <span>추정 이동량</span>
-              <b>{`${formatQuantity(Math.round(hoveredLink.link.edge.qty))}주`}</b>
-            </div>
-            <div className="br-tr-tip-row">
-              <span>추정 거래대금</span>
-              <b>{formatEokWon(hoveredLink.link.edge.valueWon)}</b>
-            </div>
-            <div className="br-tr-tip-row">
-              <span>{`${hoveredLink.link.edge.src} 매도 중`}</span>
-              <b>{`${hoveredLink.link.srcSharePct.toFixed(1)}%`}</b>
-            </div>
-            <div className="br-tr-tip-row">
-              <span>{`${hoveredLink.link.edge.dst} 매수 중`}</span>
-              <b>{`${hoveredLink.link.dstSharePct.toFixed(1)}%`}</b>
-            </div>
-            <div className="br-tr-tip-row">
-              <span>최대 동시 시각</span>
-              <b>{formatHm(hoveredLink.link.edge.peakT)}</b>
-            </div>
-            <div className="br-tr-tip-note">
+          <TipDrop anchor={() => pointRect(hoveredLink.x, hoveredLink.y)} placement="right-center" follows contentKey={hoveredLink.link.id} testId="broker-transfer-tooltip">
+            <TipTitle>
+              <span data-tone="down">{hoveredLink.link.edge.src}</span> → <span data-tone="up">{hoveredLink.link.edge.dst}</span>
+            </TipTitle>
+            <TipRow name="추정 이동량">{`${formatQuantity(Math.round(hoveredLink.link.edge.qty))}주`}</TipRow>
+            <TipRow name="추정 거래대금">{formatEokWon(hoveredLink.link.edge.valueWon)}</TipRow>
+            <TipRow name={`${hoveredLink.link.edge.src} 매도 중`}>{`${hoveredLink.link.srcSharePct.toFixed(1)}%`}</TipRow>
+            <TipRow name={`${hoveredLink.link.edge.dst} 매수 중`}>{`${hoveredLink.link.dstSharePct.toFixed(1)}%`}</TipRow>
+            <TipRow name="최대 동시 시각">{formatHm(hoveredLink.link.edge.peakT)}</TipRow>
+            <TipNote>
               {hoveredLink.link.edge.isOther
                 ? "6위 이하 미확인 창구 잔여 물량 포함"
                 : "스냅샷 동시 델타 기반 추정치 (1:1 확정 아님)"}
-            </div>
-          </div>
+            </TipNote>
+          </TipDrop>
         )}
+        {nodeTip.tip}
       </div>
 
       {focusDetail !== null && (

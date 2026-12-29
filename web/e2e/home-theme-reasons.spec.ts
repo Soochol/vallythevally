@@ -126,7 +126,8 @@ test("종목 원을 가리키면 가격 아래에 오늘 이유와 지난 이유
   const home = await openHome(page);
   const themes = homeSection(home, "themes");
   await themes.scrollIntoViewIfNeeded();
-  const reasons = themes.getByTestId("home-theme-reasons");
+  const tip = page.locator(".tip-drop");
+  const reasons = tip.getByTestId("home-theme-reasons");
   await expect(async () => {
     await page.mouse.move(0, 0);
     await themes.locator("[data-theme-dot='000660']").hover();
@@ -137,10 +138,13 @@ test("종목 원을 가리키면 가격 아래에 오늘 이유와 지난 이유
   await expect(reasons).toContainText("11월 5일");
   await expect(reasons).not.toContainText("2026년");
   await expect(reasons).toContainText("수출 통제 우려");
-  const tip = (await themes.locator(".home-tip").boundingBox())!;
-  const frame = (await themes.locator(".home-themes").boundingBox())!;
-  expect(tip.x).toBeGreaterThanOrEqual(frame.x);
-  expect(tip.x + tip.width).toBeLessThanOrEqual(frame.x + frame.width);
+  await expect
+    .poll(async () => {
+      const outer = (await tip.boundingBox())!;
+      const inner = (await reasons.boundingBox())!;
+      return inner.y >= outer.y && inner.y + inner.height <= outer.y + outer.height && inner.x + inner.width <= outer.x + outer.width;
+    })
+    .toBe(true);
   await mkdir(EVIDENCE_DIR, { recursive: true });
   await page.screenshot({ path: path.join(EVIDENCE_DIR, "home-theme-reasons-tip.png") });
 });
@@ -156,7 +160,7 @@ test("로그아웃 홈은 테마만 보이고 이유를 묻지 않는다", async
   const dot = themes.locator("[data-theme-dot]").first();
   await dot.scrollIntoViewIfNeeded();
   await dot.hover({ force: true });
-  await expect(themes.locator(".home-tip")).toBeVisible();
+  await expect(page.locator(".tip-drop")).toBeVisible();
   await expect(themes.locator(".home-theme-reason")).toHaveCount(0);
   expect(reasonRequests(scenario)).toBe(0);
 });

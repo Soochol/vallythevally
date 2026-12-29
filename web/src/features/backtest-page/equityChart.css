@@ -184,23 +184,6 @@
   opacity: 0.6;
 }
 
-.bt-readout {
-  position: absolute;
-  top: 4px;
-  z-index: var(--z-sticky);
-  display: grid;
-  gap: var(--s0);
-  margin: 0 var(--s2);
-  padding: var(--s1) var(--s1);
-  border: 0;
-  border-radius: var(--r-s);
-  background: var(--overlay);
-  color: var(--text);
-  box-shadow: var(--shadow-s);
-  pointer-events: none;
-  white-space: nowrap;
-}
-
 .bt-episode-rank {
   display: inline-grid;
   place-items: center;

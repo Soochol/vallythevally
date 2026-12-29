@@ -8,8 +8,8 @@ const openingFinished = (target: Node | null) =>
       .getAnimations()
       .filter(
         (animation) =>
-          animation instanceof CSSAnimation &&
-          /^(context-drop|context-bud|chat-drop|phone-sheet-rise)$/.test(animation.animationName) &&
+          ((animation instanceof CSSAnimation && /^(context-drop|context-bud|chat-drop|phone-sheet-rise)$/.test(animation.animationName)) ||
+            (animation instanceof CSSTransition && (animation.effect as KeyframeEffect).target!.matches(".tip-drop"))) &&
           animation.playState === "running" &&
           (!(target instanceof Node) || (animation.effect as KeyframeEffect).target!.contains(target)),
       )

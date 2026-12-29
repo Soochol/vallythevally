@@ -1,7 +1,10 @@
-import { type CSSProperties, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { MarketOverviewRrgQuadrant } from "../../api/generated/MarketOverviewRrgQuadrant";
 import type { MarketOverviewRrgSeries } from "../../api/generated/MarketOverviewRrgSeries";
 import { useElementSize } from "../heatmap-page/useElementSize";
+import { TipRow, TipTitle } from "../overlay/TipContent";
+import { TipDrop } from "../overlay/TipDrop";
+import { circleRect } from "../overlay/tipPlace";
 import { readableThemeName, signedRate, toneOf } from "./marketFormat";
 import { RRG_QUADRANT_LABEL } from "./proFormat";
 import { layoutRotation, placeRotationLabels, taperedTrail, type RotationMark } from "./rotationModel";
@@ -15,6 +18,7 @@ const QUADRANTS = [
   { id: "weakening", note: "강하지만 힘이 빠짐" },
 ] as const satisfies readonly { id: MarketOverviewRrgQuadrant; note: string }[];
 
+const HOT_HEAD_RADIUS = 7;
 const FEATURED_MARKS = 14;
 const LABELS_WHEN_ALL = 16;
 const LABELS_WHEN_FILTERED = 24;
@@ -23,7 +27,7 @@ function MarkShape({ mark, featured, hot }: { mark: RotationMark; featured: bool
   return (
     <>
       <path className="rt-trail" d={taperedTrail(mark.trail, hot ? 9 : featured ? 7 : 2.5)} />
-      <circle className="rt-head" cx={mark.head.x} cy={mark.head.y} r={hot ? 7 : featured ? 5.5 : 3.6} />
+      <circle className="rt-head" cx={mark.head.x} cy={mark.head.y} r={hot ? HOT_HEAD_RADIUS : featured ? 5.5 : 3.6} />
     </>
   );
 }
@@ -76,7 +80,10 @@ export function RotationMap({ list, filter, pinned, onPin }: { list: readonly Ma
   const nameOf = useMemo(() => new Map(list.map((series) => [series.code, readableThemeName(series.name)])), [list]);
   const hotMark = marks.find((mark) => mark.series.code === hot);
   const ordered = useMemo(() => marks.toSorted((a, b) => Number(featured.has(a.series.code)) - Number(featured.has(b.series.code))), [marks, featured]);
-  const tipStyle: CSSProperties | undefined = hotMark && { left: Math.min(hotMark.head.x + 14, w - 190), top: Math.max(8, hotMark.head.y - 64) };
+  const tipAnchor = () => {
+    const box = boxRef.current?.getBoundingClientRect();
+    return box && hotMark && circleRect(box.left + hotMark.head.x, box.top + hotMark.head.y, HOT_HEAD_RADIUS);
+  };
   return (
     <div className="rt-map" ref={boxRef} data-testid="rotation-map">
       {QUADRANTS.map(({ id, note }) => (
@@ -102,10 +109,10 @@ export function RotationMap({ list, filter, pinned, onPin }: { list: readonly Ma
         {hot === null && labels.map((label) => <text key={label.code} className="rt-label" x={label.x} y={label.y}>{nameOf.get(label.code)}</text>)}
       </svg>
       {hotMark !== undefined && (
-        <div className="rt-tip" style={tipStyle}>
-          <b>{readableThemeName(hotMark.series.name)}</b>
-          <span>{RRG_QUADRANT_LABEL[hotMark.series.quadrant]} · 오늘 <em className="mk-num" data-tone={toneOf(hotMark.series.changeRate)}>{signedRate(hotMark.series.changeRate)}</em></span>
-        </div>
+        <TipDrop anchor={tipAnchor} placement="right-center" contentKey={hotMark.series.code} testId="rotation-tip">
+          <TipTitle>{readableThemeName(hotMark.series.name)}</TipTitle>
+          <TipRow name={RRG_QUADRANT_LABEL[hotMark.series.quadrant]}>오늘 <span data-tone={toneOf(hotMark.series.changeRate)}>{signedRate(hotMark.series.changeRate)}</span></TipRow>
+        </TipDrop>
       )}
     </div>
   );

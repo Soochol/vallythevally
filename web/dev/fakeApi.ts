@@ -102,6 +102,7 @@ export function fakeApi(screenerScenario: string | undefined): Plugin {
           if (method === "GET") return send(res, 200, user.getHeatmapThemes());
           if (method === "PUT") return reply(res, user.putHeatmapThemes(await readJson(req)));
         }
+        if (path === "/heatmap/leading-sectors" && method === "GET") return send(res, 200, { isToday: false, latest: null });
         if (path === "/heatmap/board" && method === "GET") {
           const venue = url.searchParams.get("venue") ?? "combined";
           const order = parseOrder(url.searchParams.get("order"));

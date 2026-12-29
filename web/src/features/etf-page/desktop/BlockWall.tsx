@@ -4,7 +4,8 @@ import { SymbolMark } from "../../list/SymbolMark";
 import { aboutWon, weightText } from "./etfText";
 import { type MarketCaps, moveWon, sideWon } from "./moveAmounts";
 import { type FundMove, MOVE_LABEL, type MoveSide, type StockMoves } from "./stockMoves";
-import { usePointerTip } from "./usePointerTip";
+import { TipRow, TipText, TipTitle } from "../../overlay/TipContent";
+import { usePointerTip } from "../../overlay/usePointerTip";
 import { layoutWall, type PlacedBlock, type WallColumn, type WallLayout } from "./wallLayout";
 import { object } from "../../../lib/josa";
 
@@ -110,13 +111,13 @@ function targetOf(event: PointerEvent, stocks: ReadonlyMap<string, StockMoves>):
 }
 
 function TipBody({ stock, move, won }: WallTarget & { won: number | null }) {
-  if (move === null) return <><b>{stock.name}</b><span>담은 ETF {stock.bought.length}개, 덜어낸 ETF {stock.sold.length}개</span></>;
+  if (move === null) return <><TipTitle>{stock.name}</TipTitle><TipRow name="담은 ETF">{stock.bought.length}개</TipRow><TipRow name="덜어낸 ETF">{stock.sold.length}개</TipRow></>;
   return (
     <>
-      <b>{move.fundName}</b>
-      <span>{object(stock.name)} {MOVE_LABEL[move.kind]}</span>
-      <span>비중 {weightText(move.beforeBps)}%에서 {weightText(move.afterBps)}%로</span>
-      {won !== null && <span>약 {aboutWon(won)}</span>}
+      <TipTitle>{move.fundName}</TipTitle>
+      <TipText>{object(stock.name)} {MOVE_LABEL[move.kind]}</TipText>
+      <TipRow name="비중">{weightText(move.beforeBps)}%에서 {weightText(move.afterBps)}%로</TipRow>
+      {won !== null && <TipRow name="금액">약 {aboutWon(won)}</TipRow>}
     </>
   );
 }

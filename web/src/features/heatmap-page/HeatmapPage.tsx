@@ -5,6 +5,7 @@ import type { HeatmapBoardTheme } from "../../api/generated/HeatmapBoardTheme";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { HeatmapCatalog } from "../../api/generated/contract/HeatmapCatalog";
 import { heatmapBoardQuery, heatmapBoardRefreshMs } from "../../session/heatmapBoard";
+import { leadingSectorsQuery } from "../../session/leadingSectors";
 import { heatmapCatalogQuery } from "../../api/heatmapCatalog";
 import { ApiRequestError } from "../../api/http";
 import { useSymbolInfos } from "../../api/queries";
@@ -36,6 +37,7 @@ import { HeatmapGroup } from "./HeatmapGroup";
 import { HeatmapOverview } from "./HeatmapOverview";
 import { HeatmapToolbar } from "./HeatmapToolbar";
 import { HeatmapZoom } from "./HeatmapZoom";
+import { LeadingSectors } from "./LeadingSectors";
 import { PhoneHeatmapView } from "./PhoneHeatmapView";
 import { filterThemeRows, normalizeSearchQuery } from "./search";
 import {
@@ -244,6 +246,9 @@ export function HeatmapPage() {
     scopeRef,
   });
   const zoomedSection = settings.zoom === null ? null : sections.find((section) => section.key === settings.zoom) ?? null;
+  const leadingShown = settings.view === "leading" && settings.zoom === null;
+  const leading = useQuery({ ...leadingSectorsQuery(venue, publicMode), enabled: leadingShown });
+  const themeIds = useMemo(() => new Map(sections.map((section) => [section.title, section.key])), [sections]);
   const codes = useMemo(() => [...new Set(sections.flatMap((section) => section.symbols))], [sections]);
   const leasedCodes = useMemo(
     () => zoomedSection?.symbols ?? (publicMode ? [] : codes),
@@ -313,7 +318,7 @@ export function HeatmapPage() {
       if (ownsChartKeyboard(event) || useSelectionStore.getState().dialog !== null || isTypingTarget(event.target) || isTypingTarget(document.activeElement)) return;
       if (document.querySelector('[role="dialog"], [role="alertdialog"], dialog[open]') !== null) return;
       const input = searchInputRef.current;
-      if (!input || !input.isConnected) return;
+      if (!input || !input.isConnected || input.disabled) return;
       event.preventDefault();
       event.stopPropagation();
       input.focus();
@@ -394,7 +399,12 @@ export function HeatmapPage() {
     useSelectionStore.getState().showToast(`추천 테마를 ${toward(`v${saved.version}`)} 게시했습니다${suffix}.`, { tone: "success" });
   }, [markCatalogSeen]);
 
-  const body = !settled ? (
+  const leadingBody = leadingShown ? (
+    <LeadingSectors answer={leading.data} failed={leading.isError} themeIds={themeIds} onRetry={() => void leading.refetch()} onZoom={openZoom} />
+  ) : undefined;
+  const leadingTime = leading.data?.isToday ? leading.data.latest?.asOf ?? null : null;
+
+  const body = leadingBody ?? (!settled ? (
     failed ? (
       <ErrorState message="히트맵 보드를 받지 못했습니다" retry={retry}>
         <p className="hm-error-cause">{cause}</p>
@@ -433,7 +443,7 @@ export function HeatmapPage() {
         <HeatmapGroup key={section.key} section={section} settings={settings} names={nameOf} themes={choices} query={query} onZoom={openZoom} />
       ))}
     </div>
-  );
+  ));
 
   const desktopFreshness = useCallback(
     (nowSec: number, serverClosed: boolean | undefined) => {
@@ -452,6 +462,8 @@ export function HeatmapPage() {
     },
     [latest, failed, freshness, displayBoard, actions.saveState],
   );
+
+  const leadingFreshness = leadingTime === null ? undefined : { clock: { receivedAt: leadingTime, failed: leading.isError }, content: <span>시세 {formatKstClockSeconds(leadingTime)} 기준</span> };
 
   const dialogs = (
     <>
@@ -482,6 +494,7 @@ export function HeatmapPage() {
         <PhoneHeatmapView
           scopeRef={scopeRef}
           activeView={settings.view}
+          leading={leadingBody}
           onSelectView={selectPhoneView}
           settings={settings}
           onChangeSettings={patchSettings}
@@ -498,7 +511,7 @@ export function HeatmapPage() {
           query={query}
           searchMatchCount={searchMatchCount}
           onQueryChange={setQuery}
-          latest={latest}
+          latest={leadingShown ? leadingTime : latest}
           edit={actions}
           onZoom={openZoom}
           onExitZoom={exitZoom}
@@ -523,45 +536,44 @@ export function HeatmapPage() {
       title="히트맵"
       fullWidth
       drop
-      freshness={noThemes ? undefined : desktopFreshness}
+      freshness={leadingShown ? leadingFreshness : noThemes ? undefined : desktopFreshness}
     >
       <PriceTableTimeContext value={priceTableTime}>
         <div ref={scopeRef} className="hm-pinned-scope" data-heat-look={settings.look} data-zoomed={zoomedSection !== null ? "" : undefined} data-paned={settled && !noThemes && zoomedSection === null && settings.view === "list" ? "" : undefined}>
-          {!noThemes && (
-            <div className="hm-sticky-head">
-              {settled && (
-                <HeatmapOverview
-                  themes={displayBoard.themes}
-                  stale={failed}
-                  showsHeadline={zoomedSection === null}
-                  showsPointedTile={settings.view === "board" || zoomedSection !== null}
-                />
-              )}
-              <HeatmapToolbar
-                settings={settings}
-                onChange={patchSettings}
-                zoomed={zoomedSection !== null}
-                tradedState={settled ? traded : "known"}
-                themeCount={sections.length}
-                query={query}
-                searchMatchCount={searchMatchCount}
-                searchInputRef={searchInputRef}
-                onQueryChange={setQuery}
-                onCreateTheme={actions.create}
-                onImportWatchlist={actions.importFromWatchlist}
-                catalog={catalog}
-                catalogUpdated={catalogUpdated}
-                onOpenCatalogImport={catalog ? openCatalogImport : undefined}
-                catalogEditor={catalogEditor}
-                publishCatalogVersion={catalogEditor && rawCatalog ? rawCatalog.version : undefined}
-                onOpenCatalogPublish={catalogEditor && rawCatalog ? () => setCatalogPublishOpen(true) : undefined}
-                autoUpdate={autoUpdate}
-                names={nameOf}
+          <div className="hm-sticky-head">
+            {settled && !leadingShown && !noThemes && (
+              <HeatmapOverview
+                themes={displayBoard.themes}
+                stale={failed}
+                showsHeadline={zoomedSection === null}
+                showsPointedTile={settings.view === "board" || zoomedSection !== null}
               />
-            </div>
-          )}
-          {settled && failed && <Notice tone="warning" action={{ label: "다시 시도", onClick: retry }}>{cause} · 마지막으로 받은 보드를 흐리게 보이고 있습니다. 장중에는 자동으로 다시 받습니다.</Notice>}
-          <div ref={bodyRef} className="hm-body" data-stale={settled && failed ? "" : undefined}>{body}</div>
+            )}
+            <HeatmapToolbar
+              settings={settings}
+              onChange={patchSettings}
+              zoomed={zoomedSection !== null}
+              idle={leadingShown || noThemes}
+              tradedState={settled ? traded : "known"}
+              themeCount={sections.length}
+              query={leadingShown ? "" : query}
+              searchMatchCount={leadingShown ? null : searchMatchCount}
+              searchInputRef={searchInputRef}
+              onQueryChange={setQuery}
+              onCreateTheme={actions.create}
+              onImportWatchlist={actions.importFromWatchlist}
+              catalog={catalog}
+              catalogUpdated={catalogUpdated}
+              onOpenCatalogImport={catalog ? openCatalogImport : undefined}
+              catalogEditor={catalogEditor}
+              publishCatalogVersion={catalogEditor && rawCatalog ? rawCatalog.version : undefined}
+              onOpenCatalogPublish={catalogEditor && rawCatalog ? () => setCatalogPublishOpen(true) : undefined}
+              autoUpdate={autoUpdate}
+              names={nameOf}
+            />
+          </div>
+          {!leadingShown && settled && failed && <Notice tone="warning" action={{ label: "다시 시도", onClick: retry }}>{cause} · 마지막으로 받은 보드를 흐리게 보이고 있습니다. 장중에는 자동으로 다시 받습니다.</Notice>}
+          <div ref={bodyRef} className="hm-body" data-stale={!leadingShown && settled && failed ? "" : undefined}>{body}</div>
         </div>
       </PriceTableTimeContext>
       {dialogs}

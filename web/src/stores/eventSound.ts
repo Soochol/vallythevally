@@ -8,6 +8,7 @@ import { useUiStore } from "./ui";
 
 const ORDER_EVENTS = ["buy-accepted", "sell-accepted", "filled"] as const satisfies readonly SoundEvent[];
 const BIG_TRADE_EVENTS = ["big-buy", "big-sell"] as const satisfies readonly SoundEvent[];
+const CHAT_EVENTS = ["chat"] as const satisfies readonly SoundEvent[];
 
 const soundPrefs = (): SoundPrefs => useUiStore.getState().prefs.sounds;
 
@@ -16,8 +17,8 @@ export function soundGainOf(event: SoundEvent, sounds: SoundPrefs = soundPrefs()
 }
 
 const audibleEvents = (): readonly SoundEvent[] => {
-  const { orderSettings, tradeHighlight } = useUiStore.getState().prefs;
-  return [...(orderSettings.sound ? ORDER_EVENTS : []), ...(isTradeHighlightSoundEnabled(tradeHighlight) ? BIG_TRADE_EVENTS : [])];
+  const { orderSettings, tradeHighlight, sounds } = useUiStore.getState().prefs;
+  return [...(orderSettings.sound ? ORDER_EVENTS : []), ...(isTradeHighlightSoundEnabled(tradeHighlight) ? BIG_TRADE_EVENTS : []), ...(sounds.chat === "off" ? [] : CHAT_EVENTS)];
 };
 
 function warmUp(sounds: SoundPrefs): void {

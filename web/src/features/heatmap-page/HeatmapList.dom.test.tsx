@@ -233,7 +233,7 @@ describe("휴대폰 히트맵 목록 & PhoneHeatmapView", () => {
 
     const chooser = screen.getByRole("radiogroup", { name: "히트맵 보기" });
     const choices = within(chooser).getAllByRole("radio");
-    expect(choices.map((choice) => choice.textContent)).toEqual(["지도", "목록"]);
+    expect(choices.map((choice) => choice.textContent)).toEqual(["지도", "목록", "주도섹터"]);
     expect(choices[0]?.getAttribute("aria-checked")).toBe("true");
     fireEvent.click(choices[1]!);
     expect(onSelectView).toHaveBeenCalledWith("list");

@@ -25,15 +25,15 @@ import { useMarketSessionSeconds } from "../../api/serverClock";
 import { useServerCalendarStore, useServerModeStore } from "../../api/serverMode";
 import { useIsOperator } from "../../session/session";
 import { useAccountStore } from "../../stores/account";
+import { noteChatView } from "../../stores/chatSound";
 import { useCommPanelStore } from "../../stores/commPanel";
 import {
   BanIcon,
-  BellIcon,
-  BellOffIcon,
   ChevronLeftIcon,
   CloseIcon,
 } from "../../ui/icons";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
+import { ChatAlertButton } from "./ChatAlertButton";
 import { ChatBlockList } from "./ChatBlockList";
 import { useUnseenCallIds } from "./chatCalls";
 import {
@@ -83,8 +83,6 @@ export function ChatTab({
   const isOperator = useIsOperator();
 
   const clearUnreadChat = useCommPanelStore((s) => s.clearUnreadChat);
-  const chatBadgeMuted = useCommPanelStore((s) => s.chatBadgeMuted);
-  const setChatBadgeMuted = useCommPanelStore((s) => s.setChatBadgeMuted);
   const mutedAccountIds = useCommPanelStore((s) => s.mutedAccountIds);
   const setMutedAccountIds = useCommPanelStore((s) => s.setMutedAccountIds);
   const addMutedAccount = useCommPanelStore((s) => s.addMutedAccount);
@@ -112,7 +110,7 @@ export function ChatTab({
     setListElement(node);
   }, []);
   const composerRef = useRef<ChatComposerHandle>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const stickToBottomRef = useRef(true);
 
   const showChatToast = useCallback(
@@ -137,6 +135,8 @@ export function ChatTab({
   useEffect(() => {
     clearUnreadChat();
   }, [clearUnreadChat]);
+
+  useEffect(() => noteChatView(), []);
 
   const chatQuery = useQuery({
     queryKey: CHAT_KEY,
@@ -464,20 +464,7 @@ export function ChatTab({
                 <BanIcon size={headerIconSize} />
               </button>
             )}
-            <button
-              type="button"
-              className="ch-ico ch-ico-quiet"
-              aria-label={chatBadgeMuted ? "새 채팅 표시 켜기" : "새 채팅 표시 끄기"}
-              title={chatBadgeMuted ? "새 채팅 표시 켜기" : "새 채팅 표시 끄기"}
-              aria-pressed={chatBadgeMuted}
-              onClick={() => setChatBadgeMuted(!chatBadgeMuted)}
-            >
-              {chatBadgeMuted ? (
-                <BellOffIcon size={headerIconSize} />
-              ) : (
-                <BellIcon size={headerIconSize} />
-              )}
-            </button>
+            <ChatAlertButton surface={surface} />
           </>
         )}
 

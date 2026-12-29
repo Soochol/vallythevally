@@ -30,7 +30,7 @@
 - 색을 `#`·`rgb()`·색 이름으로 직접 쓰지 않는다.
 - 비활성을 `opacity`로 나타내지 않는다.
 - 숫자라는 이유로 색을 칠하지 않는다. 등락 방향이 없는 값은 글자색 3단이다.
-- 배경 흐림(`backdrop-filter`)을 쓰지 않는다. 뜨는 면은 불투명하다. 데스크톱 메뉴(`context-menu.css`), 창 설정 물방울(`settings-drop.css`), 그 밖의 팝오버(`popover-drop.css`), 대화 상자(`dialog-drop.css`), 로그인·드로잉 스타일 막대·한 줄 도움말(`float-drop.css`), 페이지의 떠 있는 조작 줄(`page-drop.css`), 휴대폰의 하단 메뉴·올라오는 판·메뉴(`phone-drop.css`)만 예외로 파일마다 한 번 쓴다.
+- 배경 흐림(`backdrop-filter`)을 쓰지 않는다. 뜨는 면은 불투명하다. 데스크톱 메뉴(`context-menu.css`), 창 설정 물방울(`settings-drop.css`), 그 밖의 팝오버(`popover-drop.css`), 대화 상자(`dialog-drop.css`), 로그인·드로잉 스타일 막대·한 줄 도움말(`float-drop.css`), 툴팁과 코드 편집기의 자동 완성(`tooltip-drop.css`), 페이지의 떠 있는 조작 줄(`page-drop.css`), 휴대폰의 하단 메뉴·올라오는 판·메뉴(`phone-drop.css`)만 예외로 파일마다 한 번 쓴다.
 - `--size-*`, 원시 px 간격, 700 이상 굵기(카드 없는 페이지의 세 제목은 700), 숫자로 적은 `z-index`를 새로 쓰지 않는다. 간격 척도 밖의 Tailwind 숫자 단계(`gap-1.5`, `p-px`)와 간격에 쓰는 사용자 속성에 담은 px도 원시 px 간격이다.
 - 지운 별칭(`--glass*`, `--ctrl-xs`~`--ctrl-l`, `--ctl-xs`, `--text-name`, `--text-price`, `--flat`)을 다시 만들지 않는다. 조작부 높이는 `--ctl-*`, 뜨는 면은 `--overlay`, 보합은 `--text-2`다.
 - 스크롤바 모양을 부품에서 따로 정하지 않는다. `scrollbar-width: none`으로 숨기는 것만 되고, 세로로 넘치는 목록에서 숨기면 `OverlayScrollbar`를 함께 둔다. Chrome은 `scrollbar-width`나 `scrollbar-color`가 있으면 공통 규칙(`::-webkit-scrollbar`)을 무시한다.
@@ -70,7 +70,7 @@
 | 구획 | `.page-sections` 안에 `.page-section`을 쌓는다. 구획 사이는 여백 32px, 1px `--line` 가로선, 여백 24px이다. 게시판 글, 매매 복기, 백테스트 결과는 자기 간격을 쓰고, 여백은 선 위 24px, 아래 16~24px이다. 나란히 놓인 구획은 줄 위에 선 하나만 두고, 좁아져 쌓이면 구획마다 선을 둔다. |
 | 목록과 내용 | 두 칸을 `.page-split`으로 묶으면 사이에 1px `--line` 세로선이 선다. 목록 폭은 `--page-split-list`, 두 칸 사이는 `--page-split-gap`이다. 한 칸으로 줄면 선이 없다. 백테스트의 전략 코드는 페이지 안의 칸이 아니라 오른쪽 코드 판에서 고친다([ADR 0150](../adr/0150-indicators-are-added-in-one-window-set-on-the-legend-and-coded-beside-the-chart.md)). |
 | 상자 | 면, 안쪽 여백, 테두리를 두지 않는다. 구획 안 묶음은 32px 간격으로 나눈다. |
-| 옅은 면 | 입력 칸, 안내 줄, 댓글과 요청 대화 말풍선, 매매 복기 달력의 거래 없는 날, 백테스트의 말로 고치기 칸은 `--page-well`이다. 채팅의 말풍선과 입력 칸은 뜨는 면 위에 있어 `chat.css`의 `--ch-bubble`(내 말은 `--ch-bubble-mine`)을 쓴다. `.page-split` 안에서는 `--bg`가 이 값이라 파인 면이 바탕에 묻히지 않는다. |
+| 옅은 면 | 입력 칸, 안내 줄, 댓글과 요청 대화 말풍선, 매매 복기 달력의 거래 없는 날, 백테스트의 말로 고치기 칸, 히트맵 주도섹터 탭의 섹터(`.hm-lead-sector`)는 `--page-well`이다. 섹터는 소식과 종목이 어디까지 한 섹터인지 보이도록 하나씩 면에 담고, 반경은 21px(휴대폰 24px)이다. 채팅의 말풍선과 입력 칸은 뜨는 면 위에 있어 `chat.css`의 `--ch-bubble`(내 말은 `--ch-bubble-mine`)을 쓴다. `.page-split` 안에서는 `--bg`가 이 값이라 파인 면이 바탕에 묻히지 않는다. |
 | 시작선 | 1440×900에서 글자와 조작부의 왼쪽 시작선은 20px 하나다. 누르는 줄은 글자를 이 선에 두고 고른 면과 올린 면만 바깥으로 8px 내민다. |
 
 ## 휴대폰 틀
@@ -84,6 +84,8 @@
 단추 이름을 알려 주는 풍선은 `title`에 글자를 넣고 `overlay/Tooltip`의 `TooltipHost`가 그린다. 풍선에는 이름만 보인다. 이름 뒤 괄호의 단축키(`keyTitle`)는 화면 읽기용 설명에 남고 풍선에서는 `titleWithoutKeys`가 뺀다. 마우스를 올렸을 때는 표시해 둔 단추에만 뜬다. 창 머리처럼 아이콘 단추가 모인 곳은 묶음에 `data-icon-tooltips`를 붙이고, 그 안에서 글자가 없는 단추에만 0.4초 뒤 단추 아래 가운데에 뜨며 옆 단추로 옮기면 바로 바뀐다. 그리기 도구처럼 왼쪽에 세로로 선 묶음은 `data-icon-tooltips="right"`로 오른쪽에 띄운다. 옆 막대처럼 세로로 선 아이콘은 단추마다 `data-hover-tooltip="icon"`을 붙여 왼쪽에 띄운다. 글자가 있는 단추에는 붙이지 않는다.
 
 설정이 무엇을 바꾸는지는 이름 옆 정보 아이콘([`HelpTip`](../../web/src/features/ui/HelpTip.tsx))이 알린다. 마우스를 올리거나 키보드 초점이 오거나 누르면 뜨고, 누른 풍선은 다시 누르거나 바깥을 누르거나 Esc를 누를 때까지 남는다. 아이콘을 감싼 줄에 `data-help-row`를 붙이면 풍선이 그 줄의 오른쪽에 뜨고, 자리가 없으면 아이콘 아래에 뜬다. 풍선에는 첫 문장, 낱말 풀이, 덧붙임만 둔다.
+
+툴팁은 모두 `web/src/styles/tooltip-drop.css`의 물방울 모양 하나다. 단추 이름은 `TooltipHost`, 포인터를 따라가는 값은 [`usePointerTip`](../../web/src/features/overlay/usePointerTip.tsx), 점이나 막대 옆에 붙는 값은 [`TipDrop`](../../web/src/features/overlay/TipDrop.tsx)이 그리고, 내용은 `TipTitle`·`TipRow`·`TipText`·`TipNote`로 쌓는다. 한 줄은 28px 알약, 여러 줄은 반경 17px에 최대 폭 300px이고 안에 구분선을 두지 않는다. 가리킨 쪽에서 부풀어 열리고, 옆 대상으로 옮기면 닫히지 않고 미끄러져 간다. 동작 줄이기 설정에서는 움직임이 없다. 화면마다 툴팁의 면·그림자·반경을 따로 정하거나 SVG `<title>`로 브라우저 기본 풍선을 띄우지 않는다(`styleRules.ts`의 `findOwnTipViolations`).
 
 상한이 있는 값은 `쓰는 양 / 상한`과 가는 막대로 보이고, 80%부터 수와 막대가 `--warning`이다([`limits.ts`](../../web/src/features/ops/limits.ts)의 `HOT_RATIO`).
 
@@ -101,7 +103,7 @@
 - 뜨는 화면에는 `--fs-m`·`--fs-h` 글자와 700 굵기를 쓰지 않는다. 대화 상자의 600 굵기 글자 비율은 20% 이하다.
 - 데스크톱 우클릭 메뉴에서 목록을 고르는 줄은 메뉴를 바꾸지 않고 옆에 목록을 연다. `Menu` 항목의 `submenu`에 `beside`를 받은 `Menu`를 넘긴다(`web/src/features/menu/submenu.tsx`). 관심종목 목록을 고르는 곳은 `watch/ListSubmenu`를 쓴다.
 - 데스크톱의 우클릭 메뉴와 펼침 메뉴는 모두 `web/src/styles/context-menu.css`의 물방울 모양 하나다. 반경은 바깥 21px·줄 16px로 `--r-*` 단계의 예외이고, 배경은 뒤가 흐리게 비치는 `--menu-drop-bg`, 그림자는 `--shadow-context`, 줄은 34px·14px이며 묶음 사이에 `--menu-drop-edge` 1px 선을 둔다. 고른 줄에는 `--accent` 면이 미끄러져 오고, 되돌리기 어려운 동작은 가리킬 때만 `--menu-danger-bg` 면이 된다. 모든 줄에 아이콘을 두므로 줄을 더할 때 `MenuItem`의 `glyph`도 정한다. 고르면 바뀔 자리를 목록에 먼저 보일 때는 `MenuItem`의 `mark`와 `Menu`의 `onMark`를 쓴다(`watch/watchMenuPreview.ts`). 휴대폰에는 적용하지 않는다.
-- 메뉴도 창 설정도 아닌 데스크톱 팝오버(`PopoverFrame`을 쓰는 것 모두)는 `web/src/styles/popover-drop.css`가 같은 배경·그림자·반경 21px·여는 움직임을 준다. 내용의 좌우 여백은 18px, `PopItem` 줄은 34px·반경 16px이고, 가리킨 줄은 `--accent-soft`, 고른 줄과 고른 조각은 `--accent` 면이다. 새 팝오버는 `Popover` 안에 `PopoverFrame`을 두면 이 모양이 된다. 글자 풍선(`.ui-tooltip`)은 대상이 아니고, 대화 상자는 아래 항목을 따른다.
+- 메뉴도 창 설정도 아닌 데스크톱 팝오버(`PopoverFrame`을 쓰는 것 모두)는 `web/src/styles/popover-drop.css`가 같은 배경·그림자·반경 21px·여는 움직임을 준다. 내용의 좌우 여백은 18px, `PopItem` 줄은 34px·반경 16px이고, 가리킨 줄은 `--accent-soft`, 고른 줄과 고른 조각은 `--accent` 면이다. 새 팝오버는 `Popover` 안에 `PopoverFrame`을 두면 이 모양이 된다. 툴팁은 `tooltip-drop.css`를, 대화 상자는 아래 항목을 따른다.
 - 데스크톱의 대화 상자는 `DialogFrame`을 쓰면 `web/src/styles/dialog-drop.css`의 물방울 모양이 된다. 배경·그림자·반경 21px·여는 움직임은 팝오버와 같고, 화면 가운데에 열리며 뒤는 `--bg` 32%로 옅게 가린다. 머리·바닥에 선을 두지 않고 단추는 34px 알약이다. 위험한 동작은 `--menu-danger-bg`로 채운다. 찾기가 주된 창은 제목 대신 `.drop-search-head`의 찾기 칸을 맨 위에 두고 제목은 화면 낭독기에만 남긴다. 묶음이 많은 목록은 `overlay/CategoryNav`와 `useCategoryScroll`로 왼쪽 묶음·오른쪽 이어지는 목록을 만든다. 주문 확인의 보내기 단추만 매수 `--order-buy-bg`, 매도 `--order-sell-bg`를 쓰고 취소 주문은 `--accent`다. 시스템 설정과 종목 검색은 따로 모양을 갖고, 그림 크게 보기는 `plain`으로 빠진다. 휴대폰에는 이 모양을 적용하지 않는다.
 - 도킹 탭과 떠 있는 창 탭의 ×는 창을 바로 닫지 않고 바로 아래에 `workspace/CloseTab`의 물방울(`features/workspace/closeTab.css`)을 맺는다. 물방울에는 `--menu-danger-bg` 단추 하나만 두고, 그 단추를 눌러야 닫힌다. 탭 우클릭 메뉴의 닫기는 다시 묻지 않는다. 방울이 떨어지고 터지는 움직임은 `--dur-drop-*`를 따르고 동작 줄이기 설정에서는 없다.
 - 데스크톱의 로그인 팝오버, 드로잉 스타일 막대, 한 줄 도움말은 `web/src/styles/float-drop.css`가 같은 배경·그림자·반경 21px을 준다. 스타일 막대는 높이 42px에 단추 32px이고 여는 움직임이 없다. 드로잉 글자 입력은 테두리 대신 `--accent-soft` 면을 깐다. 한 줄 도움말은 최소 높이 42px에 닫기 단추 28px이고, 닫기 단추 말고는 누르기를 막지 않는다.

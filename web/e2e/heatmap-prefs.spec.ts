@@ -158,6 +158,7 @@ test("주소 쿼리는 저장된 설정보다 우선하며 읽기만으로 덮�
     byView: {
       list: { sort: "traded", order: "traded" },
       board: { sort: "name", order: "custom" },
+      leading: { sort: "rate", order: "rate" },
     },
     map: "themes",
     size: "equal",
@@ -207,6 +208,7 @@ test("주소 쿼리는 저장된 설정보다 우선하며 읽기만으로 덮�
     byView: {
       list: { sort: "traded", order: "traded" },
       board: { sort: "rate", order: "rate" },
+      leading: { sort: "rate", order: "rate" },
     },
     map: "all",
     size: "traded",

@@ -68,62 +68,13 @@
   color: var(--text);
 }
 
-.home-tip {
-  position: absolute;
-  top: 0;
-  left: 0;
-  z-index: var(--z-float);
-  display: flex;
-  flex-direction: column;
-  padding: var(--s2) var(--s3);
-  border-radius: var(--r-m);
-  background: var(--overlay);
-  box-shadow: var(--shadow-s);
-  color: var(--text);
-  font-size: var(--fs-s);
-  line-height: 1.45;
-  white-space: nowrap;
-  pointer-events: none;
-}
-
-.home-tip[data-placed="false"] {
-  visibility: hidden;
-}
-
-.home-tip b {
-  font-size: var(--fs-m);
-  font-weight: 600;
-}
-
-.home-tip strong {
-  font-weight: 600;
-}
-
-.home-tip small {
-  color: var(--text-3);
-  font-size: var(--fs-s);
-}
-
 .home-tip-reasons {
   display: flex;
   flex-direction: column;
   gap: var(--s2);
-  width: 288px;
+  width: 260px;
   margin-top: var(--s2);
-  padding-top: var(--s2);
-  border-top: 1px solid var(--line);
-  white-space: normal;
   word-break: keep-all;
-}
-
-.home-tip-reasons p {
-  margin: 0;
-}
-
-.home-tip-line {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--s2);
 }
 
 .home-tip-past {
@@ -132,9 +83,9 @@
   gap: var(--s1);
 }
 
-.home-tip-past p {
+.home-tip-past .tip-text {
+  display: block;
   overflow: hidden;
-  color: var(--text-2);
   text-overflow: ellipsis;
   white-space: nowrap;
 }

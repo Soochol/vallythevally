@@ -316,6 +316,47 @@ async fn the_heatmap_board_uses_the_accounts_theme_document_and_the_shared_snaps
     assert_eq!(flow["notInThemes"], json!(["035720"]));
 }
 
+fn leading_sector_day(date: &str) -> Value {
+    let star = |met: bool| json!({"met": met, "reason": "이유"});
+    let member = |symbol: &str, name: &str| json!({"symbol": symbol, "name": name, "price": 50_000.0, "changeRate": 4.0, "highRate": 9.0, "tradedMillionWon": 1_200});
+    json!({"date": date, "asOf": 1_794_000_000, "sectors": [{
+        "name": "반도체", "summary": "새 공장을 짓기로 해, 장비 주문이 늘 수 있습니다",
+        "article": {"press": "가나일보", "url": "https://news.example/1", "date": date},
+        "stars": {"recent": star(true), "settled": star(true), "direct": star(false), "money": star(false), "newMarket": star(true)},
+        "members": [member("005930", "삼성전자"), member("035720", "카카오")],
+    }]})
+}
+
+#[tokio::test]
+async fn leading_sectors_show_current_quotes_only_on_the_day_they_were_written_for() {
+    let h = Harness::start();
+    assert_eq!(h.get("/api/heatmap/leading-sectors").await, (200, json!({"isToday": false, "latest": null})));
+    let folder = h.shared().join("leading-sectors");
+    std::fs::create_dir_all(&folder).unwrap();
+    write_symbols(h.shared());
+    write_snapshot(h.shared(), vec![shared_data::SnapshotRow { high_won: 77_000, ..snapshot_row("005930", 71_000, 70_000) }]);
+    h.refresh().await;
+
+    let past = leading_sector_day("2026-01-05");
+    std::fs::write(folder.join("20260105.json"), past.to_string()).unwrap();
+    let (status, body) = h.get("/api/heatmap/leading-sectors").await;
+    assert_eq!((status, &body["isToday"], &body["latest"]), (200, &json!(false), &past), "{body}");
+
+    let date = KstDate::parse_yyyymmdd(DAY).unwrap().to_string();
+    std::fs::write(folder.join(format!("{DAY}.json")), leading_sector_day(&date).to_string()).unwrap();
+    let (status, body) = h.get("/api/heatmap/leading-sectors").await;
+    assert_eq!((status, &body["isToday"]), (200, &json!(true)), "{body}");
+    let members = &body["latest"]["sectors"][0]["members"];
+    assert_eq!(members[0]["price"], 71_000.0, "{body}");
+    assert!((members[0]["changeRate"].as_f64().unwrap() - 100.0 / 70.0).abs() < 1e-9, "{body}");
+    assert!((members[0]["highRate"].as_f64().unwrap() - 10.0).abs() < 1e-9, "{body}");
+    assert_eq!(members[1]["price"], 50_000.0, "시세가 없는 종목은 저장된 값을 쓴다: {body}");
+    assert_eq!(h.get("/api/heatmap/leading-sectors?venue=nope").await.0, 400);
+
+    std::fs::write(folder.join(format!("{DAY}.json")), "{").unwrap();
+    assert_eq!(h.get("/api/heatmap/leading-sectors").await.0, 503);
+}
+
 #[tokio::test]
 async fn an_account_without_a_theme_document_gets_an_empty_board() {
     let h = Harness::with(config, Some(Arc::new(Themes(json!(null)))));

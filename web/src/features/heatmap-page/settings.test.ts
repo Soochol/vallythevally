@@ -72,6 +72,7 @@ describe("기본값과 주소 파싱", () => {
     expect(VIEW_DEFAULTS).toEqual({
       list: { sort: "custom", order: "custom" },
       board: { sort: "rate", order: "rate" },
+      leading: { sort: "rate", order: "rate" },
     });
     expect(defaultSettingsFor("list")).toEqual({
       view: "list",
@@ -84,7 +85,7 @@ describe("기본값과 주소 파싱", () => {
       zoom: null,
     });
     expect(defaultSettingsFor("board")).toEqual(DEFAULT_SETTINGS);
-    expect(HEATMAP_VIEWS).toEqual(["list", "board"]);
+    expect(HEATMAP_VIEWS).toEqual(["list", "board", "leading"]);
     expect(MAP_LAYOUTS).toEqual(["all", "themes"]);
     expect(parseSettings(new URLSearchParams(""))).toEqual(DEFAULT_SETTINGS);
     expect(
@@ -100,6 +101,7 @@ describe("기본값과 주소 파싱", () => {
       byView: {
         list: { sort: "traded", order: "traded" },
         board: { sort: "name", order: "custom" },
+        leading: { sort: "rate", order: "rate" },
       },
       map: "themes",
       size: "equal",
@@ -235,6 +237,7 @@ describe("저장 설정 파싱과 스토리지 입출력", () => {
       byView: {
         list: { sort: "traded", order: "rate" },
         board: { sort: "name", order: "custom" },
+        leading: { sort: "rate", order: "rate" },
       },
       map: "themes",
       size: "equal",
@@ -262,6 +265,7 @@ describe("저장 설정 파싱과 스토리지 입출력", () => {
       byView: {
         list: { sort: "traded", order: "custom" },
         board: { sort: "rate", order: "custom" },
+        leading: { sort: "rate", order: "rate" },
       },
       map: "themes",
       size: "equal",
@@ -281,6 +285,7 @@ describe("저장 설정 파싱과 스토리지 입출력", () => {
       byView: {
         list: { sort: "name", order: "traded" },
         board: { sort: "traded", order: "custom" },
+        leading: { sort: "rate", order: "rate" },
       },
       map: "themes",
       size: "equal",
@@ -316,6 +321,7 @@ describe("보기별 정렬·순서 독립 전환", () => {
       byView: {
         list: { sort: "custom", order: "custom" },
         board: { sort: "traded", order: "custom" },
+        leading: { sort: "rate", order: "rate" },
       },
       map: "themes",
       size: "equal",
@@ -381,6 +387,7 @@ describe("보기별 정렬·순서 독립 전환", () => {
       byView: {
         list: { sort: "custom", order: "custom" },
         board: { sort: "name", order: "traded" },
+        leading: { sort: "rate", order: "rate" },
       },
       map: "themes",
       size: "equal",
@@ -393,6 +400,7 @@ describe("보기별 정렬·순서 독립 전환", () => {
       byView: {
         list: { sort: "rate", order: "custom" },
         board: { sort: "name", order: "traded" },
+        leading: { sort: "rate", order: "rate" },
       },
     });
 

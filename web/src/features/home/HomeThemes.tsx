@@ -26,7 +26,6 @@ import {
 } from "./homeModel";
 import type { HomeStock } from "./homeStocks";
 import { type HomeStockAnchor, HomeStockTip } from "./HomeStockTip";
-import { HomeThemeReasons } from "./HomeThemeReasons";
 import { rateTickLabel } from "./swarmLayout";
 import type { HomeThemeBoard } from "./useHomeThemeBoard";
 import { useSeen } from "./useSeen";
@@ -82,7 +81,6 @@ function ThemeRows({ groups, stocks, signedIn }: { readonly groups: readonly The
   const navigate = useNavigate();
   const box = useRef<HTMLDivElement>(null);
   const axis = useRef<SVGSVGElement>(null);
-  const size = useElementSize(box);
   const { w: width } = useElementSize(axis);
   const [hot, setHot] = useState<HomeStockAnchor | null>(null);
 
@@ -129,11 +127,7 @@ function ThemeRows({ groups, stocks, signedIn }: { readonly groups: readonly The
           </ol>
         </section>
       ))}
-      {hot !== null && (
-        <HomeStockTip anchor={hot} width={size.w} height={size.h}>
-          {signedIn && <HomeThemeReasons key={hot.stock.code} symbol={hot.stock.code} />}
-        </HomeStockTip>
-      )}
+      {hot !== null && <HomeStockTip anchor={hot} frame={box} withReasons={signedIn} />}
     </div>
   );
 }

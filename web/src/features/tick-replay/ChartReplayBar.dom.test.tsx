@@ -355,9 +355,9 @@ describe("ChartReplayBar 틱 단계", () => {
     const range = { startSec: 540 * 60, endSec: 930 * 60 };
     const ratioOf = (second: number) => (second - range.startSec) / (range.endSec - range.startSec);
     fireEvent.pointerMove(timeline, { clientX: ratioOf(sec(9, 8)) * TIMELINE_WIDTH, pointerId: 1 });
-    await waitFor(() => expect(timeline.textContent).toContain("자료 끊김"));
+    await waitFor(() => expect(screen.getByTestId("chart-replay-tip").textContent).toContain("자료 끊김"));
     fireEvent.pointerMove(timeline, { clientX: ratioOf(sec(9, 2)) * TIMELINE_WIDTH, pointerId: 1 });
-    await waitFor(() => expect(timeline.textContent).not.toContain("자료 끊김"));
+    await waitFor(() => expect(screen.getByTestId("chart-replay-tip").textContent).not.toContain("자료 끊김"));
     view.unmount();
   });
 

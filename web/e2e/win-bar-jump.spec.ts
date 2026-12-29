@@ -536,7 +536,6 @@ test("과거 보기 칩은 차트 창 머리에 인라인으로 붙어 캔버스
   await expect(jumpTooltip(page)).toBeVisible();
   await expect(jumpTooltip(page)).toContainText(`과거 보기 · ${date}`);
   await expect(jumpTooltip(page)).toContainText("실시간 멈춤 · 오늘 기준 수정주가");
-  await expect(jumpTooltip(page)).toContainText("날짜 클릭: 달력 선택 · 실시간 클릭: 오늘로 복귀");
 });
 
 test("과거 보기 칩은 좁은 분할 폭에서도 창 머리 안에서 캔버스를 침범하지 않는다", async ({ page, scenario }) => {

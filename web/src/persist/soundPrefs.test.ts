@@ -16,6 +16,12 @@ describe("소리 설정", () => {
     expect(parseUiState(saved).prefs.sounds).toEqual(sounds);
   });
 
+  it("채팅 소리는 처음에 부를 때만 나고, 고른 때를 읽으며, 말은 쓰지 않는다", () => {
+    expect(parseSoundPrefs({}).chat).toBe("calls");
+    expect(parseSoundPrefs({ chat: "all" }).chat).toBe("all");
+    expect(parseSoundPrefs({ chat: "loud", events: { chat: { choice: "speech", volume: 80 } } })).toMatchObject({ chat: "calls", events: { chat: { choice: "base", volume: 80 } } });
+  });
+
   it("틀린 값은 그 항목만 기본으로 읽고, 큰 체결에는 말을 쓰지 않는다", () => {
     const parsed = parseSoundPrefs({ master: 400, events: { filled: { choice: "bell", volume: 50 }, "big-sell": { choice: "speech", volume: 100 }, "alert-up": { choice: "nope", volume: -5 } } });
     expect(parsed.master).toBe(DEFAULT_SOUND_PREFS.master);

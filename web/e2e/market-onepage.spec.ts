@@ -441,7 +441,7 @@ test.describe("1440×900 한 장 구성", () => {
     await expect(pinned).toHaveAttribute("aria-pressed", "true");
     await page.mouse.move(0, 0);
     await expect(rotationMap(page).locator('.rt-mark[data-code][data-hot="true"]')).toHaveCount(1);
-    await expect(rotationMap(page).locator(".rt-tip")).toContainText("금융업");
+    await expect(page.getByTestId("rotation-tip")).toContainText("금융업");
   });
 
   test("등락: 특징 종목을 고르는 단추에 종목 수가 붙고 고른 목록만 보인다. 공시는 유형별 개수와 두 열 목록이다", async ({ page }) => {

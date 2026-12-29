@@ -738,12 +738,10 @@ export function findPageTitleViolations(files: readonly SourceFile[], tokensPath
 }
 
 export const POPOVER_FRAME_EXCEPTIONS: Readonly<Record<string, string>> = {
-  "/src/features/overlay/Tooltip.tsx": "풍선 도움말",
   "/src/features/ui/HelpTip.tsx": "풍선 도움말",
   "/src/ui/DialogParts.tsx": "대화 상자 바탕",
   "/src/features/drawings/DrawingTextEditor.tsx": "차트 위 글자 자리에서 바로 고치는 칸",
   "/src/features/landing/LoginPopover.tsx": "소개 페이지",
-  "/src/features/workspace/ChartJumpChip.tsx": "풍선 도움말(role=tooltip)",
   "/src/features/indicator-command/IndicatorWindow.tsx": "지표·차트 설정 탭 두 개가 머리이고 바닥 줄은 탭마다 다름",
   "/src/features/capture/CaptureOverlay.tsx": "캡처할 곳을 고르는 화면 전체 덮개",
   "/src/features/session-moments/SessionMoments.tsx": "토스트·상태 안내(pointer-events: none)",
@@ -786,7 +784,7 @@ function popoverOpeningTags(text: string): string[] {
   return tags;
 }
 const OVERLAY_HOST_CLASSES: ReadonlySet<string> = new Set(["ui-popover", "ui-dialog"]);
-const OVERLAY_SKIP_CLASSES: ReadonlySet<string> = new Set(["ui-dialog-backdrop", "ui-tooltip", "ip-sheet-host"]);
+const OVERLAY_SKIP_CLASSES: ReadonlySet<string> = new Set(["ui-dialog-backdrop", "tip-drop", "ip-sheet-host"]);
 const FORBIDDEN_OVERLAY_BG = /\bvar\(\s*--(?:raised|surface)(?=\s*[,)])/;
 const MENU_HEADING_TOKEN = /(?:\.ui-menu-heading|\.pop-group-label)(?![\w-])|\[data-menu-group-label\]/;
 const COLOR_TEXT3_VALUE = /^var\(--text-3\)$/;
@@ -841,6 +839,32 @@ export function findOverlaySurfaceViolations(files: readonly SourceFile[]): Rule
           if (!FORBIDDEN_OVERLAY_BG.test(value)) continue;
           violations.push({ path: file.path, rule: "뜨는 면 배경 금지", detail: `${selector}: ${property}: ${value.trim()}` });
         }
+      }
+    }
+  }
+  return violations;
+}
+
+export const TIP_SHEET = "/src/styles/tooltip-drop.css";
+const TIP_CLASS = /(?:^|-)(?:tip|tooltip)$/;
+const TIP_FACE_PROPERTY = /^(?:background(?:-color)?|box-shadow|border-radius)$/;
+const SVG_TITLE_TAG = /<title>/g;
+
+export function findOwnTipViolations(files: readonly SourceFile[]): RuleViolation[] {
+  const violations: RuleViolation[] = [];
+  for (const file of files) {
+    if (file.path === TIP_SHEET) continue;
+    if (file.path.endsWith(".tsx")) {
+      for (const _ of file.text.matchAll(SVG_TITLE_TAG)) violations.push({ path: file.path, rule: "브라우저 기본 풍선 금지", detail: "<title>" });
+      continue;
+    }
+    if (!isStyleSheet(file.path)) continue;
+    for (const match of file.text.replace(BLOCK_COMMENT, "").matchAll(CSS_RULE_BLOCK)) {
+      const selectors = splitTopLevel(match[1]!, ",").map((part) => part.trim().replace(/\s+/g, " "));
+      const faces = declarationsOf(match[2]!, true).filter(({ property }) => TIP_FACE_PROPERTY.test(property));
+      for (const selector of selectors) {
+        if (!classNamesIn(targetCompoundOf(selector)).some((name) => TIP_CLASS.test(name))) continue;
+        for (const { property } of faces) violations.push({ path: file.path, rule: "툴팁 모양은 TipDrop만", detail: `${selector}: ${property}` });
       }
     }
   }

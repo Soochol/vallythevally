@@ -31,7 +31,7 @@ export type AlertCall = Pick<PriceAlert, "side" | "name" | "price"> | { readonly
 
 const kindOf = (call: AlertCall): AlertKind => ("side" in call ? "price" : "indicator");
 
-const alertSounding = (): boolean => Object.values(players).some((player) => player.isSounding()) || Object.values(SPEECH_TOPICS).some(isSpeaking);
+export const alertSounding = (): boolean => Object.values(players).some((player) => player.isSounding()) || Object.values(SPEECH_TOPICS).some(isSpeaking);
 
 function cutOff(kind: AlertKind): void {
   players[kind].stop();

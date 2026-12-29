@@ -24,10 +24,6 @@
 .rt-mark-top { pointer-events: none; }
 .rt-mark[data-dimmed="true"] { opacity: 0.12; }
 .rt-label { fill: var(--text); font-size: var(--fs-s); font-weight: 500; paint-order: stroke; stroke: var(--page-bg); stroke-width: 4; stroke-linejoin: round; pointer-events: none; }
-.rt-tip { position: absolute; z-index: var(--z-sticky); display: grid; gap: var(--s0); padding: var(--s2) var(--s3); border-radius: var(--r-l); background: var(--overlay); box-shadow: var(--shadow-s); font-size: var(--fs-s); white-space: nowrap; pointer-events: none; }
-.rt-tip b { font-weight: 600; }
-.rt-tip span { color: var(--text-2); }
-.rt-tip em { font-style: normal; font-weight: 600; }
 .rt-market + .rt-market { margin-top: var(--s3); }
 .rt-market-name { display: flex; align-items: center; gap: var(--s2); margin-bottom: var(--s1); }
 .rt-market h4 { margin: 0; color: var(--text-2); font-size: var(--fs-s); font-weight: 500; }

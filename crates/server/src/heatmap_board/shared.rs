@@ -69,12 +69,12 @@ pub(super) fn snapshot_ready_for(data: &SharedData, symbol: Symbol, requested: V
     }
 }
 
-pub(super) struct SharedQuotes {
+pub(crate) struct SharedQuotes {
     pub quotes: HashMap<Symbol, Quote>,
     pub as_of: Option<UnixSeconds>,
 }
 
-pub(super) fn quotes(data: &SharedData, wanted: &[Symbol], requested: Venue, directory: Option<&Directory>) -> SharedQuotes {
+pub(crate) fn quotes(data: &SharedData, wanted: &[Symbol], requested: Venue, directory: Option<&Directory>) -> SharedQuotes {
     let tables = Venue::ALL.map(|venue| (venue, data.price_table(venue)));
     let table_of = |wanted: Venue| tables.iter().find(|(venue, _)| *venue == wanted).and_then(|(_, table)| table.as_deref());
     let mut found = HashMap::with_capacity(wanted.len());

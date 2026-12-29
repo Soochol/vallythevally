@@ -6,7 +6,8 @@ import { Segmented, type SegmentedOption } from "../../ui/Segmented";
 import { dayText, plainWon, signedText, toneOf } from "./etfText";
 import { PageBlock } from "./PageBlock";
 import { inScope, NOTABLE_BPS, placePremiumDots, type PremiumScope, premiumText, premiumX } from "./premiumPlot";
-import { usePointerTip } from "./usePointerTip";
+import { TipRow, TipText, TipTitle } from "../../overlay/TipContent";
+import { usePointerTip } from "../../overlay/usePointerTip";
 
 const PLOT_HEIGHT = 380;
 const AXIS_HEIGHT = 28;
@@ -54,10 +55,11 @@ export function PremiumSection({ pageWidth, onOpenFund }: { pageWidth: number; o
     if (row === undefined) hideTip();
     else showTip(event, row.code, () => (
       <>
-        <b>{row.name}</b>
-        <span>{premiumText(row.premiumBps)}</span>
-        <span>종가 {row.closePrice.toLocaleString("ko-KR")}원, 순자산가치 {Math.round(row.nav).toLocaleString("ko-KR")}원</span>
-        <span>시가총액 {plainWon(row.marketCapWon)}</span>
+        <TipTitle>{row.name}</TipTitle>
+        <TipText>{premiumText(row.premiumBps)}</TipText>
+        <TipRow name="종가">{row.closePrice.toLocaleString("ko-KR")}원</TipRow>
+        <TipRow name="순자산가치">{Math.round(row.nav).toLocaleString("ko-KR")}원</TipRow>
+        <TipRow name="시가총액">{plainWon(row.marketCapWon)}</TipRow>
       </>
     ));
   };

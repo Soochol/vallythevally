@@ -1,8 +1,12 @@
-import { type MouseEvent, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type MouseEvent, useId, useMemo } from "react";
 import { toneClass } from "./journalEngine";
 import type { JournalTrade } from "./journalTypes";
 import { buildMatrixModel, buildRibbonModel } from "./journalWhereChartModels";
+import { TipNote, TipRow, TipTitle } from "../overlay/TipContent";
+import { TipDrop } from "../overlay/TipDrop";
+import { pointRect } from "../overlay/tipPlace";
 import { formatWhereWon, type WhereTooltipContent } from "./journalWhereModel";
+import { journalTone } from "./journalTone";
 
 export interface WhereTooltipState {
   readonly content: WhereTooltipContent;
@@ -16,42 +20,14 @@ export interface WhereTooltipHandlers {
 }
 
 export function WhereTooltip({ tip }: { readonly tip: WhereTooltipState | null }) {
-  const ref = useRef<HTMLDivElement | null>(null);
-  const [pos, setPos] = useState<{ readonly left: number; readonly top: number }>({ left: 0, top: 0 });
-
-  useLayoutEffect(() => {
-    if (tip === null) return;
-    const el = ref.current;
-    const w = el?.offsetWidth ?? 220;
-    const h = el?.offsetHeight ?? 140;
-    let left = tip.clientX + 16;
-    let top = tip.clientY + 16;
-    if (left + w > window.innerWidth - 8) left = tip.clientX - w - 16;
-    if (top + h > window.innerHeight - 8) top = tip.clientY - h - 16;
-    setPos({ left: Math.max(8, left), top: Math.max(8, top) });
-  }, [tip]);
-
   if (tip === null) return null;
-
+  const { content, clientX, clientY } = tip;
   return (
-    <div
-      ref={ref}
-      role="tooltip"
-      className="jrn-v2-tip"
-      data-testid="journal-where-tooltip"
-      style={{ left: `${pos.left}px`, top: `${pos.top}px` }}
-    >
-      <b className="jrn-v2-tip-title">{tip.content.title}</b>
-      {tip.content.rows.map((row) => (
-        <div key={row.label} className="jrn-v2-tip-row">
-          <span>{row.label}</span>
-          <span className={row.tone ? `jrn-${row.tone}` : undefined}>{row.value}</span>
-        </div>
-      ))}
-      {tip.content.foot !== undefined && tip.content.foot !== "" && (
-        <div className="jrn-v2-tip-foot">{tip.content.foot}</div>
-      )}
-    </div>
+    <TipDrop anchor={() => pointRect(clientX, clientY)} placement="pointer" follows role="tooltip" contentKey={content.title} testId="journal-where-tooltip">
+      <TipTitle>{content.title}</TipTitle>
+      {content.rows.map((row) => <TipRow key={row.label} name={row.label} tone={journalTone(row.tone)}>{row.value}</TipRow>)}
+      {content.foot && <TipNote>{content.foot}</TipNote>}
+    </TipDrop>
   );
 }
 

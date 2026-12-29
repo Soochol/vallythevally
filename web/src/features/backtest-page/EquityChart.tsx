@@ -1,5 +1,8 @@
 import { useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { PopoverFrame } from "../overlay/PopoverFrame";
+import { TipRow, TipTitle } from "../overlay/TipContent";
+import { TipDrop } from "../overlay/TipDrop";
+import { pointRect } from "../overlay/tipPlace";
 import { Popover } from "../../ui/Popover";
 import { formatPercent } from "./compare";
 import { koreanDate } from "./report/wording";
@@ -132,6 +135,10 @@ export function EquityChart({ curves: given, focus, onFocus, report }: EquityCha
   };
   const at = hover !== null && hover >= from && hover <= to ? hover : null;
   const atX = at === null ? null : share(at, span);
+  const readoutAnchor = (fraction: number) => {
+    const box = area.current?.getBoundingClientRect();
+    return box && pointRect(box.left + box.width * fraction, box.top);
+  };
   const toggle = (key: LineKey) =>
     setHidden((now) => {
       const next = new Set(now);
@@ -272,20 +279,14 @@ export function EquityChart({ curves: given, focus, onFocus, report }: EquityCha
               </span>
             )}
             {at !== null && atX !== null && (
-              <div className="bt-readout" role="status" style={atX > 0.6 ? { right: percentOf(1 - atX) } : { left: percentOf(atX) }}>
-                <b className="bt-num">{curves.dates[at]}</b>
+              <TipDrop anchor={() => readoutAnchor(atX)} placement={atX > 0.6 ? "left" : "right"} follows role="status" contentKey="readout">
+                <TipTitle>{curves.dates[at]}</TipTitle>
                 {drawn.series.map((s) => {
                   const value = s.values[at - from];
-                  return (
-                    <span key={s.line.key} data-line={s.line.key}>
-                      {s.line.label} <b className="bt-num">{value === null || value === undefined ? "—" : value.toFixed(1)}</b>
-                    </span>
-                  );
+                  return <TipRow key={s.line.key} name={s.line.label}>{value === null || value === undefined ? "—" : value.toFixed(1)}</TipRow>;
                 })}
-                <span data-line="drawdown">
-                  낙폭 <b className="bt-num">{formatPercent(depthAt === null || depthAt === undefined ? null : -depthAt)}</b>
-                </span>
-              </div>
+                <TipRow name="낙폭">{formatPercent(depthAt === null || depthAt === undefined ? null : -depthAt)}</TipRow>
+              </TipDrop>
             )}
           </div>
           <Axis ticks={drawn.ticks} label={(value) => (report ? gainText(value) : value.toLocaleString("ko-KR"))} />

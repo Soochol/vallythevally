@@ -186,7 +186,7 @@ describe("폰 주소 파싱과 직렬화", () => {
     expect(normalizeMarketTab("unknown")).toBe("flow");
     expect(normalizeMarketTab(null)).toBe("flow");
 
-    expect(PHONE_HEATMAP_TABS).toEqual(["board", "list"]);
+    expect(PHONE_HEATMAP_TABS).toEqual(["board", "list", "leading"]);
     expect(DEFAULT_HEATMAP_TAB).toBe("board");
     expect(isPhoneHeatmapTabId("list")).toBe(true);
     expect(isPhoneHeatmapTabId("grid")).toBe(false);

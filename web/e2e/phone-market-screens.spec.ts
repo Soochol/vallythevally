@@ -248,6 +248,7 @@ test("AC1: 여섯 화면의 이름 줄과 보기 고르기를 확인하고 중�
   await expect(phoneChoice(page, "히트맵 보기").getByRole("radio")).toHaveText([
     "지도",
     "목록",
+    "주도섹터",
   ]);
   await expect(page.getByRole("tablist")).toHaveCount(1);
 

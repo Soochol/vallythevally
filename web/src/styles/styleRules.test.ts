@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { contentMinSize, type WindowKind } from "../layout/kinds";
 import { WINDOW_CONTAINER, WINDOW_HEIGHT_STEPS, WINDOW_WIDTH_STEPS } from "../layout/windowSteps";
 import { DENSITY_SCALE } from "../persist/density";
-import { COLUMN_HEAD_EXCEPTION_CLASSES, findAccentTextViolations, findColumnHeadViolations, findControlDensityViolations, findDensityScaleViolations, findLadderScaleViolations, findListRowTsxFontViolations, findMenuHeadingColorViolations, findMotionLiteralViolations, findOverlaySurfaceViolations, findPageTitleViolations, findPopoverFrameViolations, findStickyStripBgViolations, findTextTierViolations, findUi2Violations, findUndefinedTokens, findUnhintedTextSizes, findUnnamedHasTargetViolations, findUnreachableContainerQueries, findWindowDensityViolations, findWindowRowFontSizeViolations, findWindowStepViolations, folderOf, LIST_ROW_TSX_PATHS, PAGE_TITLE_SHEET, PAGE_TITLE_SIZES, parseControlDensityTable, POPOVER_FRAME_EXCEPTIONS, TITLE_HEAD_CLASSES, type SourceFile } from "./styleRules";
+import { COLUMN_HEAD_EXCEPTION_CLASSES, findAccentTextViolations, findColumnHeadViolations, findControlDensityViolations, findDensityScaleViolations, findLadderScaleViolations, findListRowTsxFontViolations, findMenuHeadingColorViolations, findMotionLiteralViolations, findOverlaySurfaceViolations, findOwnTipViolations, findPageTitleViolations, findPopoverFrameViolations, findStickyStripBgViolations, findTextTierViolations, findUi2Violations, findUndefinedTokens, findUnhintedTextSizes, findUnnamedHasTargetViolations, findUnreachableContainerQueries, findWindowDensityViolations, findWindowRowFontSizeViolations, findWindowStepViolations, folderOf, LIST_ROW_TSX_PATHS, PAGE_TITLE_SHEET, PAGE_TITLE_SIZES, parseControlDensityTable, POPOVER_FRAME_EXCEPTIONS, TITLE_HEAD_CLASSES, type SourceFile } from "./styleRules";
 
 import { isScaledSource } from "./scaleRules";
 import DESIGN_SYSTEM from "../../design-system.md?raw";
@@ -818,6 +818,13 @@ describe("뜨는 화면 틀·면·묶음 이름표 규칙", () => {
       ".ui-dialog.y: background-color: var(--surface)",
     ]);
     expect(findOverlaySurfaceViolations(sources)).toEqual([]);
+  });
+
+  it("툴팁 모양을 따로 만들거나 브라우저 기본 풍선을 쓰면 잡는다", () => {
+    const css = ".my-tip { position: fixed; background: var(--overlay); } .x .chart-tooltip { border-radius: var(--r-m); } .my-tip b { background: none; } .tips { background: none; } .cm-tip { color: var(--text); }";
+    const found = findOwnTipViolations([{ path: "/src/a.css", text: css }, { path: "/src/A.tsx", text: "<circle><title>이름</title></circle>" }, { path: "/src/styles/tooltip-drop.css", text: css }]);
+    expect(found.map((v) => v.detail)).toEqual([".my-tip: background", ".x .chart-tooltip: border-radius", "<title>"]);
+    expect(findOwnTipViolations(sources)).toEqual([]);
   });
 
   it("메뉴·팝오버 묶음 이름표(.ui-menu-heading, .pop-group-label, [data-menu-group-label]) 색이 --text-3이 아니면 잡는다", () => {

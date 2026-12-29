@@ -9,10 +9,10 @@
 .eb-hint { margin: var(--s2) 0 0; color: var(--text-3); font-size: var(--fs-s); }
 .eb-quiet { margin: 0; color: var(--text-3); font-size: var(--fs-b); }
 .eb-more { align-self: flex-start; margin-top: var(--s3); }
-.eb-page [data-tone="up"], .eb-tip [data-tone="up"], .eb-table [data-tone="up"] { color: var(--up); }
-.eb-page [data-tone="down"], .eb-tip [data-tone="down"], .eb-table [data-tone="down"] { color: var(--down); }
+.eb-page [data-tone="up"], .eb-table [data-tone="up"] { color: var(--up); }
+.eb-page [data-tone="down"], .eb-table [data-tone="down"] { color: var(--down); }
 .page-frame-freshness [data-tone="failed"] { color: var(--warning); }
-.eb-page [data-tone="flat"], .eb-tip [data-tone="flat"], .eb-table [data-tone="flat"] { color: var(--text-2); }
+.eb-page [data-tone="flat"], .eb-table [data-tone="flat"] { color: var(--text-2); }
 .eb-page b { font-weight: 500; }
 .eb-page .eb-row-value, .eb-page .eb-fund-value, .eb-page .eb-money dd, .eb-page .eb-flow-name span { font-variant-numeric: tabular-nums; }
 
@@ -240,9 +240,6 @@ button.eb-score:hover { background: var(--hover); }
 .eb-compare-bar i { flex: none; min-width: 2px; height: 14px; border-radius: 0 var(--r-s) var(--r-s) 0; background: var(--text-2); }
 .eb-compare-bar:first-child i { border-radius: var(--r-s) 0 0 var(--r-s); }
 
-.eb-tip { position: fixed; top: 0; left: 0; z-index: var(--z-pop); display: flex; flex-direction: column; max-width: 320px; padding: var(--s2) var(--s3); border-radius: var(--r-m); background: var(--overlay); box-shadow: var(--shadow-s); color: var(--text); font-size: var(--fs-s); line-height: 1.5; pointer-events: none; }
-.eb-tip b { font-weight: 500; }
-.eb-tip small { color: var(--text-3); font-size: var(--fs-xs); }
 .eb-dialog-head { display: flex; flex: none; align-items: center; justify-content: space-between; gap: var(--s3); padding: var(--s3) var(--s4); border-bottom: 1px solid var(--line); }
 .eb-dialog-body { flex: 1; min-height: 0; padding: var(--s2) var(--s4) var(--s4); overflow: auto; }
 .eb-table { width: 100%; border-collapse: collapse; font-size: var(--fs-b); font-variant-numeric: tabular-nums; }
