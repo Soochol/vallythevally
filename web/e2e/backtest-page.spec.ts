@@ -57,6 +57,7 @@ async function chooseRunMode(page: Page, mode: "자동" | "수동") {
   await (await openConditions(page)).getByRole("button", { name: mode }).click();
   await page.keyboard.press("Escape");
 }
+const curveReadout = (page: Page) => page.locator('.tip-drop[role="status"]');
 const openCurveView = (page: Page) => page.getByRole("button", { name: "보기", exact: true }).click();
 const newStrategy = async (page: Page) => {
   await page.getByRole("button", { name: "새 전략", exact: true }).click();
@@ -780,7 +781,8 @@ test("개요는 수익곡선과 Underwater가 십자선을 나누고 로그·곡
   const plot = page.getByRole("group", { name: /^곡선 읽기/ });
   await plot.focus();
   await page.keyboard.press("ArrowRight");
-  const readout = plot.getByRole("status");
+  const readout = curveReadout(page);
+  await expect(readout).toBeVisible();
   await expect(readout).toContainText("2025-01-01");
   await expect(readout).toContainText("내 전략 100.0");
   await expect(readout).toContainText("낙폭");
@@ -885,9 +887,11 @@ test("A를 고정한 뒤 B의 봉이 성기게 바뀌어도 B 곡선과 Underwat
   await plot.focus();
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("ArrowRight");
-  await expect(plot.getByRole("status")).toContainText("2025-01-02");
-  await expect(plot.getByRole("status")).toContainText("B 지금 —");
-  await expect(plot.getByRole("status")).toContainText("낙폭 —");
+  const readout = curveReadout(page);
+  await expect(readout).toBeVisible();
+  await expect(readout).toContainText("2025-01-02");
+  await expect(readout).toContainText("B 지금 —");
+  await expect(readout).toContainText("낙폭 —");
   await page.keyboard.press("Escape");
 
   const box = (await chart.boundingBox())!;
