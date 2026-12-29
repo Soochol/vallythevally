@@ -45,6 +45,11 @@ const DAY_TAG_PRIORITY: readonly DayTagKind[] = ["high", "low", "open", "close"]
 
 const RENEW_MARK = "*";
 
+const LONG_PRICE_WON = 1_000_000;
+
+const hasLongPrice = (rows: readonly LadderRow[], previousClose: number | null): boolean =>
+  (previousClose ?? 0) >= LONG_PRICE_WON || rows.some((row) => (row.price ?? 0) >= LONG_PRICE_WON);
+
 function dayTagKey(price: number | null, repeat: boolean, dayPrices: DayPrices | null | undefined, renewed: ReadonlySet<DayTagKind>): string {
   if (price === null || repeat || !dayPrices) return "";
   const singlePriceDay = dayPrices.open === price && dayPrices.high === price && dayPrices.low === price;
@@ -170,13 +175,11 @@ function Price({ row, previousClose, rateShown, markTitle, dayTag, limit, onPric
       data-clickable={onPriceClick ? "" : undefined}
       onClick={onPriceClick ? () => onPriceClick(price) : undefined}
     >
+      {markTitle !== null && <i className="mw-px-mark" data-private="omit" data-testid="ladder-mark" title={markTitle} />}
       {tagKind !== null && (
         <i key={tagKind} className="mw-px-tag" data-kind={tagKind} data-renew={dayTag.endsWith(RENEW_MARK) ? "" : undefined} data-testid={`ladder-day-tag-${tagKind}`}>{DAY_TAG_TEXT[tagKind]}</i>
       )}
-      <span className="mw-px-num">
-        {markTitle !== null && <i className="mw-px-mark" data-private="omit" data-testid="ladder-mark" title={markTitle} />}
-        {formatPrice(row.price, false)}
-      </span>
+      <span className="mw-px-num">{formatPrice(row.price, false)}</span>
       {rateShown && row.rate !== null && <small>{formatUnsignedPercent(row.rate)}</small>}
     </div>
   );
@@ -286,7 +289,7 @@ export function PriceLadder({ rows, previousClose, slots, rowSlots, mark, dayPri
     previousIndex.current = currentIndex;
   }, [currentIndex]);
   return (
-    <div className="mw-ladder" data-testid="price-ladder" style={gutterStyle} {...priceLinkSource}>
+    <div className="mw-ladder" data-testid="price-ladder" data-long-price={hasLongPrice(rows, previousClose) ? "" : undefined} style={gutterStyle} {...priceLinkSource}>
       {rows.map((row, index) => (
         <LadderLine key={row.key} row={row} side={index < firstBidIndex ? "ask" : "bid"} columns={columns} previousClose={previousClose} rateShown={rateShown}
           markTitle={mark !== undefined && mark.price === row.price && row.price !== null && !row.repeat ? mark.label : null}
