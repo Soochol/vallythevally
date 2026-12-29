@@ -22,6 +22,7 @@ import { originOf } from "../api/savedSource";
 import { useServerCalendarStore } from "../api/serverMode";
 import { wallNow } from "../api/serverClock";
 import { barClosesAt, sameBar } from "../lib/barClose";
+import { estimatedTradedWon } from "../lib/tradedWon";
 import { BarCloser } from "./barCloser";
 import { barOutput, UNSEQUENCED_HUB_BAR } from "./unsettledBars";
 import { type PastBars, serverPastBars } from "./direct/pastBars";
@@ -803,20 +804,20 @@ function combinePeriodBar(period: DayPeriod, seed: Seed, closed: OhlcvFold | nul
     l: low,
     c: tail?.close ?? closed?.close ?? base!.c,
     v: (base?.v ?? 0) + (closed?.volume ?? 0) + (tail?.volume ?? 0),
-    ...(base?.a === undefined ? {} : { a: Math.round(base.a + (closed?.traded ?? 0) + (tail === null ? 0 : tail.close * tail.volume)) }),
+    ...(base?.a === undefined ? {} : { a: Math.round(base.a + (closed?.traded ?? 0) + (tail === null ? 0 : estimatedTradedWon(tail))) }),
   };
 }
 
 function foldOhlcv(acc: OhlcvFold | null, bar: MinuteBar): OhlcvFold {
   return acc === null
-    ? { open: bar.open, high: bar.high, low: bar.low, close: bar.close, volume: bar.volume, traded: bar.close * bar.volume }
+    ? { open: bar.open, high: bar.high, low: bar.low, close: bar.close, volume: bar.volume, traded: estimatedTradedWon(bar) }
     : {
         open: acc.open,
         high: Math.max(acc.high, bar.high),
         low: Math.min(acc.low, bar.low),
         close: bar.close,
         volume: acc.volume + bar.volume,
-        traded: acc.traded + bar.close * bar.volume,
+        traded: acc.traded + estimatedTradedWon(bar),
       };
 }
 function isAscendingMinutes(bars: readonly MinuteBar[]): boolean {

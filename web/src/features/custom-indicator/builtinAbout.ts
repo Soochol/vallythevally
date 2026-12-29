@@ -10,7 +10,7 @@ export const BUILTIN_ABOUT: Record<BuiltinKind, string> = {
   bollinger: "평균선과 평소 움직이는 범위",
   ichimoku: "전환선, 기준선과 구름대",
   volume: "거래된 주식 수와 그 평균",
-  tradedValue: "거래된 금액과 그 평균. 분봉은 종가 × 거래량으로 어림한 값",
+  tradedValue: "거래된 금액과 그 평균. 분봉은 (고가+저가+종가)÷3 × 거래량으로 어림한 값",
   rsi: "오른 힘과 내린 힘의 비율, 0–100",
   macd: "빠른 평균과 느린 평균의 차이",
   stochSlow: "최근 범위에서 지금 가격의 위치",

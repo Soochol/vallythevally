@@ -22,12 +22,12 @@ function histograms(page: Page) {
     return chart.panes().flatMap((pane, index) => pane.getSeries().filter((series) => series.seriesType() === "Histogram").map((series) => {
       const data = series.data() as readonly { time: unknown; value?: number; color?: string }[];
       const at = data.length - 1;
-      const candle = main.dataByIndex(at) as { close?: number } | null;
+      const candle = main.dataByIndex(at) as { high: number; low: number; close: number } | null;
       return {
         pane: index,
         count: data.length,
         last: data[at]?.value ?? null,
-        lastClose: candle?.close ?? null,
+        lastAverage: candle ? (candle.high + candle.low + candle.close) / 3 : null,
         colors: data.map((d) => d.color?.replace(/,\s*[\d.]+\)$/, ")")),
         alphas: [...new Set(data.map((d) => Number(/,\s*([\d.]+)\)$/.exec(d.color ?? "")?.[1])))],
         lines: pane.getSeries().filter((other) => other.seriesType() === "Custom").map((other) => other.data().filter((d) => "value" in d).length).filter((count) => count > 0),
@@ -72,7 +72,7 @@ test("지표 찾기에서 거래대금을 넣으면 거래량과 나란한 패�
   expect(amount!.colors).toEqual(volume!.colors);
   expect(new Set(amount!.colors).size).toBe(2);
   expect(amount!.lines).toEqual([amount!.count - 19]);
-  expect(amount!.last).toBeCloseTo(volume!.last! * volume!.lastClose!, 0);
+  expect(amount!.last).toBeCloseTo(volume!.last! * volume!.lastAverage!, 0);
   await expect(row(page, "거래대금")).toContainText(/[억조]/);
   await expect(row(page, "거래량")).toHaveCount(1);
   await page.screenshot({ path: testInfo.outputPath("volume-and-traded-value.png") });

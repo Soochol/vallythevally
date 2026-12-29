@@ -525,7 +525,7 @@ describe("허브 분봉으로 일봉 이상 만들기", () => {
     expect(got).toHaveLength(2);
   });
 
-  test("시드에 실제 거래대금이 있으면 그 뒤 분봉의 종가 × 거래량을 더해 이어 간다", async () => {
+  test("시드에 실제 거래대금이 있으면 그 뒤 분봉의 (고가+저가+종가)÷3 × 거래량을 더해 이어 간다", async () => {
     const daySeed: Bar = { t: KST_DAY / 1000, o: 69_000, h: 70_500, l: 68_800, c: 70_000, v: 1_000, a: 65_000_000 };
     const weekSeed: Bar = { ...daySeed, t: (KST_DAY - DAY) / 1000 };
     const daily = dayHarness("D", [daySeed], BASE);
@@ -533,10 +533,10 @@ describe("허브 분봉으로 일봉 이상 만들기", () => {
     for (const { push, settle } of [daily, weekly]) {
       push("snapshot", BASE, [minute(0, 70_000, 5)]);
       await settle();
-      push("delta", BASE, [minute(1, 70_100, 7)]);
+      push("delta", BASE, [minute(1, 70_100, 7, 69_800)]);
       push("delta", BASE, [{ ...minute(0, 71_000, 2), startMs: BASE + DAY }]);
     }
-    const firstDay = 65_000_000 + 70_000 * 5 + 70_100 * 7;
+    const firstDay = 65_000_000 + 70_000 * 5 + 70_000 * 7;
     expect(daily.got[0]).toMatchObject({ type: "subscribed", current: { a: 65_350_000 } });
     expect(daily.got.at(-2)).toMatchObject({ type: "confirmed", bar: { v: 1_012, a: firstDay } });
     expect(weekly.got.at(-1)).toMatchObject({ type: "bar", bar: { v: 1_014, a: firstDay + 71_000 * 2 } });
@@ -976,7 +976,7 @@ describe("허브 분봉 증분 접기 성능·정확성", () => {
       push("delta", [trackedMinute(i)]);
     }
     expect(sortSpy).not.toHaveBeenCalled();
-    expect(highReads).toBe(360);
+    expect(highReads).toBe(540);
     sortSpy.mockRestore();
 
     const latest = got.at(-1);

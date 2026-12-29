@@ -3,6 +3,7 @@ import type { Period } from "../../api/generated/Period";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { IndicatorConfig } from "../settings";
 import type { ThemeTokens } from "../theme";
+import { tradedWonOf } from "../tradedWonOf";
 import { VolumeFormingGhost } from "../tickReplayOverlay";
 import { type AnchoredVwapPoint, computeAnchoredVwap, resolveQuickAnchor } from "./anchoredVwap";
 import type { IndicatorPort, OpenPort } from "./client";
@@ -75,7 +76,6 @@ export interface ReplayFutureHost<
 }
 
 export const volumePoint = (b: Bar): Point => ({ t: b.t, v: b.v, up: b.c >= b.o });
-export const tradedWonOf = (bar: Bar, isIndex: boolean): number => bar.a ?? (isIndex ? Number.NaN : bar.c * bar.v);
 const tradedValuePoint = (bar: Bar, isIndex: boolean): Point => ({ ...volumePoint(bar), v: tradedWonOf(bar, isIndex) });
 export const isPlainVolume = (spec: IndicatorConfig["spec"]): boolean =>
   spec.kind === "volume" && spec.maPeriod === null;

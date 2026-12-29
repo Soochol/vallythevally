@@ -6,6 +6,7 @@ import type { Quote } from "../api/generated/Quote";
 import { type Direction, direction, formatChange, formatEokAmount, formatPercent, formatPrice, formatUnsignedPercent, formatVolume } from "../lib/format";
 import { PHONE_QUERY } from "../lib/media";
 import type { PaneBounds } from "./indicators/legendRows";
+import { tradedWonOf } from "./tradedWonOf";
 import { denserTier, LEGEND_LEFT, legendTier, reserveLegendFields, type LegendField, type LegendProjection, type LegendTier } from "./legendProjection";
 import { OptionalTrackedValues, TrackedValues, valueShape } from "./legendShapes";
 import type { ChartSettings } from "./settings";
@@ -73,12 +74,10 @@ function prevBarRatio(value: number, prevValue: number | undefined): PrevBarChan
 const TRADED_LABEL = "대금";
 const UNKNOWN_TRADED = "—";
 
-const estimatedTradedWon = (bar: Bar): number => ((bar.h + bar.l + bar.c) / 3) * bar.v;
-
 function stockTradedCell(bar: Bar, prev: Bar | null): LegendParts["cells"][number] {
-  const won = bar.a ?? estimatedTradedWon(bar);
+  const won = tradedWonOf(bar, false);
   const estimated = bar.a === undefined && won > 0;
-  return [TRADED_LABEL, `${estimated ? "약 " : ""}${formatEokAmount(won)}`, prevBarRatio(won, prev ? prev.a ?? estimatedTradedWon(prev) : undefined)];
+  return [TRADED_LABEL, `${estimated ? "약 " : ""}${formatEokAmount(won)}`, prevBarRatio(won, prev ? tradedWonOf(prev, false) : undefined)];
 }
 
 function indexTradedCell(bar: Bar, prev: Bar | null): LegendParts["cells"][number] {

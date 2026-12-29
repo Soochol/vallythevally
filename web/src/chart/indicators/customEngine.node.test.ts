@@ -230,7 +230,7 @@ test("색·표시·채움 열과 긴 봉·재료·거래대금을 한 봉씩 계
   const [close, value, mark, upper, lower] = whole.drawn;
   expect(whole.drawn).toHaveLength(5);
   expect(close!.map((p) => p.up)).toEqual(Array.from({ length: 121 }, (_, i) => bars[i]![4] > kospiAt(i)));
-  expect(value!.slice(0, 4).map((p) => p.v)).toEqual([0, 1, 2, 3].map((i) => (i % 2 === 0 ? bars[i]![4] * bars[i]![5] : valueAt(i))));
+  expect(value!.slice(0, 4).map((p) => p.v)).toEqual([0, 1, 2, 3].map((i) => (i % 2 === 0 ? ((bars[i]![2] + bars[i]![3] + bars[i]![4]) / 3) * bars[i]![5] : valueAt(i))));
   expect(mark!.some((p) => p.v === 1)).toBe(true);
   expect(upper!.length).toBeGreaterThan(0);
   expect(lower!.length).toBe(upper!.length);
