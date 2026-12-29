@@ -941,10 +941,26 @@ fn a_feed_that_stays_more_than_five_seconds_behind_reconnects_and_then_waits_bef
     let reconnected_at = reconnected_at.expect("밀린 연결을 다시 연결한다");
     assert!((at_open(8)..=at_open(9)).contains(&reconnected_at), "{reconnected_at}");
     go_live_again(&mut rig);
-    while rig.now < reconnected_at + 39_000 {
+    while rig.now < reconnected_at + 19_000 {
         rig.now += 200;
         assert!(!reconnects(&rig.frame(1, &trade_stamped(OPEN_STAMP))), "쉬는 시간에는 다시 끊지 않는다");
     }
+}
+
+#[test]
+fn a_feed_that_never_catches_up_waits_twice_as_long_before_each_new_try() {
+    let mut rig = live_at_open();
+    let mut reconnected_at = Vec::new();
+    while reconnected_at.len() < 6 {
+        rig.now += 200;
+        assert!(rig.now < at_open(900), "{reconnected_at:?}");
+        if reconnects(&rig.frame(1, &trade_stamped(OPEN_STAMP))) {
+            reconnected_at.push(rig.now);
+            go_live_again(&mut rig);
+        }
+    }
+    let waited: Vec<i64> = reconnected_at.windows(2).map(|pair| (pair[1] - pair[0] + 500) / 1_000).collect();
+    assert_eq!(waited, [20, 40, 80, 160, 160]);
 }
 
 #[test]
