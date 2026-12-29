@@ -76,12 +76,16 @@ export function PageRail({ page }: { page: PageId }) {
   const pageLink = (entry: RailNavPage) =>
     entry.id === "workspace" && page === "workspace" ? <WorkspaceRailButton key={entry.id} /> : <RailPageLink key={entry.id} page={entry} current={page === entry.id} />;
 
+  const pageGroup = (group: readonly RailNavPage[]) => <div key={group[0]!.id} className="page-rail-group">{group.map(pageLink)}</div>;
+  const isOpsGroup = (group: readonly RailNavPage[]) => group[0]!.id === "ops";
+
   return (
     <nav ref={box} aria-label="옆 막대" className="page-rail ui-island phone:hidden">
       <span ref={plate} className="page-rail-plate" aria-hidden="true" />
       <div className="page-rail-pages" data-group="pages">
-        {work.map((group) => <div key={group[0]!.id} className="page-rail-group">{group.map(pageLink)}</div>)}
+        {work.filter((group) => !isOpsGroup(group)).map(pageGroup)}
         {(page === "workspace" || page === "backtest") && <div className="page-rail-group"><CodeRailButton page={page} /></div>}
+        {work.filter(isOpsGroup).map(pageGroup)}
       </div>
 
       <div className="page-rail-group page-rail-common" data-group="common">

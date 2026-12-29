@@ -27,6 +27,7 @@ test("더블클릭이 그 가격에 지정가 신규를 내고 실시간 호가�
 
   await cellAt(page, "buy", 70_000).hover();
   await expect(cellAt(page, "buy", 70_000).locator(".od-preview")).toHaveText("매수 10");
+  await expect(cellAt(page, "buy", 70_000)).toHaveCSS("box-shadow", "none");
 
   await cellAt(page, "buy", 70_000).dblclick();
   await pollSaved(() => writesTo(api, "place")).toHaveLength(1);
@@ -1125,4 +1126,52 @@ test("가격이 빈 단이 낀 0D 프레임이 와도 호가주문 사다리의 
   const blanked = ["12", "24", "25"];
   await expect(quantities).toHaveText(shown.filter((text) => !blanked.includes(text)));
   expect((await quantities.allTextContents()).every((text) => text.trim() !== "")).toBe(true);
+});
+
+for (const height of [1500, 560]) test(`창 높이 ${height}에서 호가가 밀려도 주문 미리 보기는 멈춘 포인터 아래에서 벗어나지 않는다`, async ({ page, scenario }) => {
+  ordersOn(scenario);
+  tradingApi(scenario);
+  await openOrderWindow(page, scenario);
+  await page.setViewportSize({ width: 1440, height });
+  let sub = "";
+  await pollSaved(() => {
+    const message = scenario.live.messages.find((m) => m.type === "subscribe_feed" && m.kind === "book" && m.symbol === CODE);
+    sub = message?.type === "subscribe_feed" ? message.sub : "";
+    return sub;
+  }).not.toBe("");
+  const bookAt = (ask: number, t: number): FeedBook => ({
+    t,
+    asks: Array.from({ length: 10 }, (_, i) => ({ price: ask + 100 * i, qty: 10 + i })),
+    bids: Array.from({ length: 10 }, (_, i) => ({ price: ask - 100 - 100 * i, qty: 10 + i })),
+    totalAskQty: 145,
+    totalBidQty: 145,
+    expected: null,
+  });
+  scenario.live.emit({ type: "feed_book", sub, book: bookAt(70_100, MORNING + 1) });
+  const start = cellAt(page, "buy", 69_800);
+  await start.hover();
+  await expect(start.getByTestId("order-preview")).toBeVisible();
+  const point = await center(start);
+  await page.evaluate(({ x, y }) => {
+    const seen = { prices: [] as string[], strayed: 0 };
+    Object.assign(window, { previewSeen: seen });
+    const look = () => {
+      const under = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-order-cell]") ?? null;
+      const shown = document.querySelector('[data-testid="order-preview"]');
+      if (under?.dataset.price !== undefined && !seen.prices.includes(under.dataset.price)) seen.prices.push(under.dataset.price);
+      const box = shown?.getBoundingClientRect();
+      if (box === undefined || y < box.top || y > box.bottom || shown?.closest("[data-order-cell]") !== under) seen.strayed += 1;
+      requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  }, point);
+  const seen = () => page.evaluate(() => (window as unknown as { previewSeen: { prices: string[]; strayed: number } }).previewSeen);
+  const shifts = [70_300, 70_000, 70_400, 70_200];
+  for (const [index, ask] of shifts.entries()) {
+    scenario.live.emit({ type: "feed_book", sub, book: bookAt(ask, MORNING + 2 + index) });
+    await expect(page.locator(`.mw-lr:has([data-order-cell][data-price="${ask + 900}"])`)).toHaveCount(1);
+    await expect(page.locator(`.mw-lr:has([data-order-cell][data-price="${ask + 1_000}"])`)).toHaveCount(0);
+  }
+  expect((await seen()).prices.length).toBeGreaterThan(1);
+  expect((await seen()).strayed).toBe(0);
 });

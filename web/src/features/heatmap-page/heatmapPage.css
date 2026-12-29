@@ -49,7 +49,7 @@
 .hm-auto-status { display: inline-flex; align-items: center; gap: var(--s1); height: var(--ctl-s); padding: 0 var(--s2); border-radius: var(--r-s); background: var(--hover); color: var(--text-2); font-size: var(--fs-xs); white-space: nowrap; transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .hm-auto-status:hover, .hm-auto-status[aria-expanded="true"] { background: var(--raised); color: var(--text); }
 .hm-auto-status[data-failed="true"] { color: var(--warning); }
-.hm-toolbar[data-drop] { flex-wrap: nowrap; gap: 0; min-height: 0; margin-left: auto; padding: var(--s1); border-radius: 21px; background: var(--menu-drop-bg); box-shadow: 0 0 0 1px var(--menu-drop-edge); color: var(--text); font-size: var(--fs-b); font-weight: 500; }
+.hm-toolbar[data-drop] { flex-wrap: nowrap; gap: 0; min-height: 0; padding: 0; background: none; color: var(--text); font-size: var(--fs-b); font-weight: 500; }
 .hm-toolbar[data-drop] .hm-toolbar-end { flex-wrap: nowrap; gap: 0; margin-left: 0; }
 .hm-toolbar[data-drop] .hm-tabs { position: relative; gap: 0; height: 34px; padding: 0; border: 0; background: none; box-shadow: none; }
 .hm-toolbar[data-drop] .hm-tabs .drop-plate { bottom: 0; height: 100%; border-radius: 17px; }
@@ -511,7 +511,15 @@ p.hm-cat-count { flex: none; margin: 0; padding: var(--s1) calc(var(--menu-drop-
   :is(.hm-theme-cols, .hm-list-row[data-variant="table"]) { grid-template-columns: var(--hm-table-cols) var(--touch-min); }
 }
 
+@media not ((width < 48rem) or ((height < 30rem) and (pointer: coarse))) {
+  [data-page-drop]:has(.hm-pinned-scope) { --page-float-room: calc(var(--s6) * 2 + var(--s3)); }
+  [data-page-drop]:has(.hm-pinned-scope:not([data-zoomed], [data-paned])) { height: auto; }
+}
+@media (48rem <= width < 56rem) { [data-page-drop]:has(.hm-pinned-scope) { height: auto; } .hm-toolbar[data-drop] { flex-wrap: wrap; justify-content: center; } }
 @media (width >= 56rem) {
+  [data-page-drop]:has(> .page-frame-body > .hm-pinned-scope[data-paned]) > .page-frame-body.page-frame-body { padding-bottom: 0; }
+  .hm-pinned-scope[data-paned] :is(.hm-theme-nav, .hm-theme-table) { scroll-padding-bottom: var(--page-float-room); }
+  .hm-pinned-scope[data-paned] :is(.hm-theme-nav, .hm-theme-table)::after { content: ""; display: block; height: var(--page-float-room); }
   .hm-pinned-scope:is([data-zoomed], [data-paned]) { flex-shrink: 1; min-height: 0; }
   .hm-theme-browser { flex: 1; grid-template-rows: minmax(0, 1fr); min-height: 0; }
   .hm-theme-nav, .hm-theme-table { overflow-y: auto; overscroll-behavior: contain; }

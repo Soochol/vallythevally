@@ -1,0 +1,42 @@
+.dock-tab-close > svg { transition:rotate var(--dur-drop-open) var(--ease-drop-open); }
+.dock-tab-close[aria-expanded=true]:not(:disabled) { border-radius:50%; background:var(--menu-danger-bg); color:var(--menu-danger-ink); opacity:1; }
+.dock-tab-close[aria-expanded=true] > svg { rotate:90deg; }
+.dock-tab-group[data-leaving] { overflow:clip; pointer-events:none; animation:tab-leave calc(var(--dur-drop-lead) * 2) var(--ease-drop-lead) forwards; }
+@keyframes tab-leave { from { width:var(--leaving-w); } to { width:0; opacity:0; } }
+
+.ui-popover.tab-close-drop[data-drop] { --drip:calc(var(--dur-drop-open) * 1.5); width:max-content; min-width:0; padding:0; overflow:visible; border-radius:21px; transform-origin:center top; animation:tab-close-drip var(--drip) var(--ease) backwards; }
+.ui-popover.tab-close-drop[data-drop] > .pop-frame { overflow:visible; animation:context-hold var(--drip); }
+.ui-popover.tab-close-drop[data-drop] > .pop-frame > .pop-frame-body { position:relative; padding:var(--menu-drop-pad); overflow:visible; }
+.tab-close-go { position:relative; height:32px; padding:0 var(--s4); border-radius:16px; background:var(--menu-danger-bg); color:var(--menu-danger-ink); font-size:var(--fs-s); font-weight:500; white-space:nowrap; animation:tab-close-form var(--drip) var(--ease) backwards; }
+.tab-close-go:hover { background:color-mix(in srgb, var(--menu-danger-bg) 88%, var(--menu-danger-ink)); }
+.tab-close-go::after { content:""; position:absolute; inset:0; border-radius:inherit; pointer-events:none; animation:tab-close-ripple calc(var(--dur-drop-open) * 2) var(--ease) calc(var(--drip) * 0.55) backwards; }
+@keyframes tab-close-drip {
+  0% { opacity:0; transform:translateY(-20px) scale(0.08, 0.2); border-radius:50%; pointer-events:none; }
+  22% { opacity:1; transform:translateY(-18px) scale(0.12, 0.42); border-radius:50%; }
+  46% { transform:translateY(-6px) scale(0.2, 0.74); border-radius:50%; }
+  66% { transform:translateY(3px) scale(1.1, 0.7); border-radius:30px; pointer-events:none; }
+  83% { transform:translateY(-1px) scale(0.97, 1.07); }
+  100% { transform:none; }
+}
+@keyframes tab-close-form { 0%, 46% { border-radius:50%; color:transparent; } 66% { border-radius:16px; color:transparent; } }
+@keyframes tab-close-ripple { from { box-shadow:0 0 0 0 color-mix(in srgb, var(--menu-danger-bg) 60%, transparent); } to { box-shadow:0 0 0 16px transparent; } }
+
+.ui-popover.tab-close-drop[data-leaving] { background:none; box-shadow:none; backdrop-filter:none; pointer-events:none; animation:none; }
+.tab-close-drop[data-leaving] .tab-close-go { animation:tab-close-burst calc(var(--dur-drop-lead) * 2) var(--ease) forwards; }
+@keyframes tab-close-burst { 30% { transform:scale(1.12, 0.84); opacity:1; } to { transform:scale(1.35, 0.5); opacity:0; } }
+.tab-close-splash { position:absolute; top:50%; left:50%; pointer-events:none; }
+.tab-close-splash > i { --size:6px; position:absolute; width:var(--size); height:var(--size); border-radius:50%; background:var(--menu-danger-bg); animation:tab-close-splash calc(var(--dur-drop-lead) * 2) var(--ease-drop-lead) both; }
+.tab-close-splash > i:nth-child(1) { --to-x:-52px; --to-y:-6px; --size:7px; }
+.tab-close-splash > i:nth-child(2) { --to-x:-36px; --to-y:-25px; --size:5px; }
+.tab-close-splash > i:nth-child(3) { --to-x:-10px; --to-y:-32px; }
+.tab-close-splash > i:nth-child(4) { --to-x:20px; --to-y:-28px; --size:4px; }
+.tab-close-splash > i:nth-child(5) { --to-x:46px; --to-y:-14px; --size:7px; }
+.tab-close-splash > i:nth-child(6) { --to-x:36px; --to-y:20px; --size:5px; }
+.tab-close-splash > i:nth-child(7) { --to-x:-30px; --to-y:22px; --size:5px; }
+@keyframes tab-close-splash { from { opacity:1; transform:translate(-50%, -50%); } 70% { opacity:1; } to { opacity:0; transform:translate(calc(-50% + var(--to-x)), calc(-50% + var(--to-y))) scale(0.4); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .dock-tab-close > svg { transition:none; }
+  .dock-tab-group[data-leaving], .ui-popover.tab-close-drop[data-drop], .ui-popover.tab-close-drop[data-drop] > .pop-frame, .tab-close-drop .tab-close-go, .tab-close-go::after, .tab-close-splash > i { animation:none; }
+  .tab-close-splash { display:none; }
+}

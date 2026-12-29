@@ -1,17 +1,16 @@
 import { type DragEvent as ReactDragEvent, type KeyboardEvent, type RefObject, useLayoutEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { WINDOW_KINDS, type WindowId } from "../../layout/kinds";
-import { useCell, useLayoutStore, useWindowName, type WindowState } from "../../stores/layout";
+import { useCell, useLayoutStore, type WindowState } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { applySymbolDrop, canDropDraggedSymbol, isSymbolDropKind, readDraggedSymbol, useSymbolDragStore } from "../../stores/symbolDrag";
-import { ChevronIcon, CloseIcon } from "../../ui/icons";
+import { ChevronIcon } from "../../ui/icons";
 import { Menu, type MenuItem } from "../menu/Menu";
+import { CloseTab } from "./CloseTab";
 import type { DockInteraction } from "./dockInteraction";
 import { focusWithoutActivation, revealTab } from "./focus";
-import { closeWindow } from "./manage";
 import { windowTabLabel } from "./tabLabel";
 import { hostSelector, type StripHost } from "./tabStripDom";
-import { useCloseAvailability } from "./windowHead";
 
 export const tabId = (window: WindowId) => `window-tab-${window}`;
 
@@ -54,17 +53,6 @@ function OtherTabLabel({ window }: { window: WindowState }) {
 
 function TabLabel({ window }: { window: WindowState }) {
   return window.kind === "chart" ? <ChartTabLabel window={window} /> : <OtherTabLabel window={window} />;
-}
-
-function CloseTab({ window, selected, onClosed }: { window: WindowState; selected: boolean; onClosed(): void }) {
-  const name = useWindowName(window);
-  const closing = useCloseAvailability(window);
-  return (
-    <button type="button" className="dock-tab-close" data-icon-tooltips="" aria-label={`${name} 닫기`} title={closing.reason ?? "닫기"} disabled={!closing.canClose} tabIndex={selected ? 0 : -1}
-      onClick={() => { if (closeWindow(window.id, name)) onClosed(); }}>
-      <CloseIcon size={12} />
-    </button>
-  );
 }
 
 export function useStripOverflow(scroller: RefObject<HTMLDivElement | null>, tabs: string): StripOverflow {
