@@ -13,7 +13,7 @@ use axum::routing::get;
 use domain::{KstDate, StockCode, Symbol, Venue};
 use shared_data::SharedData;
 use shared_data::file_stamp::{FileStamp, read_path_stamp};
-use shared_data::move_reasons::{MoveDirection, MoveReasonEvent, ReasonDetail, ReasonKind, ThemeSource, events_path, read_events};
+use shared_data::move_reasons::{MoveDirection, MoveReasonEvent, NewsSourceKind, ReasonDetail, ReasonKind, ThemeSource, events_path, read_events};
 
 use crate::api;
 use crate::collected_host::CollectedHost;
@@ -21,7 +21,7 @@ use crate::http::{ApiFailure, AppState};
 use crate::symbols::Directory;
 
 const DEFAULT_LIST_LIMIT: usize = 20;
-const MAX_LIST_LIMIT: usize = 100;
+const MAX_LIST_LIMIT: usize = 300;
 
 pub fn routes() -> Router<Arc<AppState>> {
     routes_for()
@@ -86,6 +86,7 @@ struct SnapshotQuote {
 struct MoveReasonListQuery {
     direction: MoveDirection,
     limit: usize,
+    news_only: bool,
 }
 
 impl MoveReasonListQuery {
@@ -102,7 +103,12 @@ impl MoveReasonListQuery {
                 _ => return Err(ApiFailure::bad_request(format!("limit은 1에서 {MAX_LIST_LIMIT} 사이 정수여야 합니다"))),
             },
         };
-        Ok(Self { direction, limit })
+        let news_only = match query.get("kind").map(String::as_str) {
+            None => false,
+            Some("news") => true,
+            Some(_) => return Err(ApiFailure::bad_request("kind는 news여야 합니다")),
+        };
+        Ok(Self { direction, limit, news_only })
     }
 }
 
@@ -198,11 +204,12 @@ impl DayReasons {
         api::MoveReasons { symbol, direction: Some(direction_view(active.direction)), items }
     }
 
-    pub fn list_view(&self, direction: MoveDirection, limit: usize, today: KstDate, shared: &SharedData, directory: Option<&Directory>) -> api::MoveReasonList {
+    fn list_view(&self, query: MoveReasonListQuery, today: KstDate, shared: &SharedData, directory: Option<&Directory>) -> api::MoveReasonList {
+        let MoveReasonListQuery { direction, limit, news_only } = query;
         let candidates: Vec<(&StockCode, &StockDay, &ActiveMove)> = self
             .stocks
             .iter()
-            .filter_map(|(stock, day)| day.active.as_ref().filter(|active| active.direction == direction).map(|active| (stock, day, active)))
+            .filter_map(|(stock, day)| day.active.as_ref().filter(|active| active.direction == direction && (!news_only || active.reasons.contains_key(&ReasonKind::News))).map(|active| (stock, day, active)))
             .collect();
         if candidates.is_empty() {
             return api::MoveReasonList { direction: direction_view(direction), items: Vec::new() };
@@ -302,11 +309,12 @@ fn theme_source_view(source: ThemeSource) -> api::MoveReasonThemeSource {
 fn primary_view(detail: &ReasonDetail) -> api::MoveReasonPrimary {
     match detail {
         ReasonDetail::News(news) => api::MoveReasonPrimary::News {
-            reason: news.reason.clone(),
+            reason: history::title_in_place_of_fragment(news).unwrap_or_else(|| news.reason.clone()),
             press: news.press.clone(),
             article_time: news.article_time.clone(),
             article_date: news.article_date().map(api::KstDate),
             theme_name: news.theme_name.clone(),
+            disclosure: news.source_kind == NewsSourceKind::ExchangeDisclosure,
         },
         ReasonDetail::Theme(theme) => api::MoveReasonPrimary::Theme {
             source: theme_source_view(theme.source),
@@ -411,7 +419,7 @@ async fn move_reasons_list<H: CollectedHost>(
         let today = st.clock().now().kst_date();
         let reasons = load_today_reasons(st.as_ref(), today).await?;
         let directory = st.listing();
-        Ok(reasons.list_view(parsed.direction, parsed.limit, today, st.services().shared_data, directory.as_deref()))
+        Ok(reasons.list_view(parsed, today, st.services().shared_data, directory.as_deref()))
     })
     .await
     .map(Json)

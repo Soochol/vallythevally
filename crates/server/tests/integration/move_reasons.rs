@@ -381,7 +381,8 @@ async fn missing_empty_and_unconfigured_shared_dir_return_empty_items_and_bad_qu
         "/api/move-reasons?direction=up&limit=0",
         "/api/move-reasons?direction=up&limit=-1",
         "/api/move-reasons?direction=up&limit=abc",
-        "/api/move-reasons?direction=up&limit=101",
+        "/api/move-reasons?direction=up&limit=301",
+        "/api/move-reasons?direction=up&kind=theme",
     ] {
         let (status, err) = h.get(bad_path).await;
         assert_eq!(status, 400, "{bad_path}: {err}");
@@ -435,6 +436,30 @@ async fn news_reason_carries_article_date_and_theme_name_when_recorded() {
         assert_eq!(news["articleDate"], "2026-11-20", "{news}");
         assert_eq!(news["themeName"], "조선", "{news}");
     }
+}
+
+#[tokio::test]
+async fn news_only_list_leaves_out_theme_reasons_marks_disclosures_and_replaces_cut_off_phrases() {
+    let h = Harness::start(true, &[]).await;
+    let mut disclosure = news_opened(at_sec(9, 12, 0), ("000660", "SK하이닉스"), "up", 6.0, "단일판매ㆍ공급계약체결", "코스피공시", "09:11:00");
+    disclosure["detail"]["source_kind"] = json!("exchange_disclosure");
+    let mut cut_off = news_opened(at_sec(9, 13, 0), ("035420", "NAVER"), "up", 5.0, "8거래일만", "연합뉴스", "09:12:00");
+    cut_off["detail"]["article_title"] = json!("NAVER, 8거래일만에 상승");
+    let mut bare = news_opened(at_sec(9, 14, 0), ("035720", "카카오"), "up", 4.0, "상장", "이투데이", "09:13:00");
+    bare["detail"]["article_title"] = json!("카카오, 상장 사흘째 상승세");
+    h.write_events(&[theme_opened(at_sec(9, 10, 0), ("005930", "삼성전자"), "up", "recommended", "반도체", 10, 9.0), disclosure, cut_off, bare]);
+
+    let (status, body) = h.get("/api/move-reasons?direction=up&kind=news&limit=300").await;
+    assert_eq!(status, 200, "{body}");
+    let primaries: Vec<&Value> = body["items"].as_array().unwrap().iter().map(|item| &item["primary"]).collect();
+    assert_eq!(
+        primaries,
+        [
+            &json!({"kind": "news", "reason": "단일판매ㆍ공급계약체결", "press": "코스피공시", "articleTime": "09:11:00", "disclosure": true}),
+            &json!({"kind": "news", "reason": "NAVER, 8거래일만에 상승", "press": "연합뉴스", "articleTime": "09:12:00"}),
+            &json!({"kind": "news", "reason": "카카오, 상장 사흘째 상승세", "press": "이투데이", "articleTime": "09:13:00"}),
+        ]
+    );
 }
 
 fn stored_news(article_id: &str, reason: &str, title: &str, source_kind: &str) -> Value {

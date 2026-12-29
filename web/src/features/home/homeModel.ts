@@ -87,6 +87,11 @@ export function buildHomeMoveReasonRows(
 
 export type ThemeDirection = "up" | "down";
 
+export interface ThemeReason {
+  readonly code: SymbolCode;
+  readonly text: string;
+}
+
 export interface HomeThemeRow {
   readonly id: string;
   readonly name: string;
@@ -118,12 +123,43 @@ export function buildHomeThemeRows(
     }));
 }
 
-export function buildThemeTitle(rows: readonly HomeThemeRow[], direction: ThemeDirection): string | null {
+const BRACKETED_HEAD = /^(?:\[[^\]]*\]\s*)+/;
+
+function reasonBesideName(text: string, name: string): string {
+  const body = text.replace(BRACKETED_HEAD, "");
+  if (!body.startsWith(name)) return body;
+  const rest = body.slice(name.length);
+  return /^,\s*\S/.test(rest) ? rest.slice(1).trimStart() : body;
+}
+
+export function pickThemeReason(
+  stocks: readonly HomeStock[],
+  reasons: ReadonlyMap<SymbolCode, MoveReasonListEntry>,
+  direction: ThemeDirection,
+): ThemeReason | null {
+  const sign = direction === "up" ? 1 : -1;
+  const found = stocks.flatMap((stock) => {
+    const primary = reasons.get(stock.code)?.primary;
+    return primary?.kind === "news" && Math.sign(stock.rate) === sign ? [{ stock, primary }] : [];
+  });
+  const picked = found.find(({ primary }) => primary.disclosure !== true) ?? found[0];
+  return picked === undefined ? null : { code: picked.stock.code, text: reasonBesideName(picked.primary.reason, picked.stock.name) };
+}
+
+function themeMove(rows: readonly HomeThemeRow[]): string | null {
   const top = rows[0];
   if (top === undefined) return null;
   const readable = readableThemeName(top.name);
   const name = readable.endsWith("테마") ? readable : `${readable} 테마`;
-  return `${name}가 ${Math.abs(top.rate).toFixed(1)}%로 가장 많이 ${direction === "up" ? "올랐습니다" : "내렸습니다"}`;
+  return `${name}가 ${Math.abs(top.rate).toFixed(1)}%로 가장 많이`;
+}
+
+export function buildThemeTitle(rising: readonly HomeThemeRow[], falling: readonly HomeThemeRow[]): string | null {
+  const up = themeMove(rising);
+  const down = themeMove(falling);
+  if (up !== null && down !== null) return `${up} 올랐고, ${down} 내렸습니다`;
+  if (up !== null) return `${up} 올랐습니다`;
+  return down === null ? null : `${down} 내렸습니다`;
 }
 
 export const THEME_ROW_HEIGHT = 72;
@@ -135,6 +171,8 @@ const THEME_LABEL_GAP_PX = 15;
 const THEME_LABEL_SPACE_PX = 10;
 const THEME_LETTER_PX = 13;
 const THEME_LABEL_MIN_WIDTH_PX = 420;
+const THEME_REASON_LETTER_PX = 14;
+const THEME_REASON_MIN_LETTERS = 6;
 const WIDE_THEME_TICKS: readonly number[] = [-30, -10, -3, 0, 3, 10, 30];
 const NARROW_THEME_TICKS: readonly number[] = [-30, 0, 30];
 
@@ -154,19 +192,39 @@ export interface ThemeLabel {
   readonly y: number;
 }
 
+export interface ThemeReasonLine extends ThemeLabel {
+  readonly anchor: "start" | "end";
+}
+
 export interface ThemeStrip {
   readonly dots: readonly ThemeDot[];
   readonly labels: readonly ThemeLabel[];
+  readonly reason: ThemeReasonLine | null;
 }
 
-export function layoutThemeStrip(stocks: readonly HomeStock[], width: number, direction: ThemeDirection): ThemeStrip {
+function placeReason(text: string, label: ThemeLabel, half: number, width: number, direction: ThemeDirection): { readonly line: ThemeReasonLine; readonly from: number; readonly to: number } | null {
+  const left = label.x - half - THEME_LABEL_SPACE_PX;
+  const right = width - label.x - half - THEME_LABEL_SPACE_PX;
+  const wanted = text.length * THEME_REASON_LETTER_PX;
+  const [near, far] = direction === "up" ? [left, right] : [right, left];
+  const onLeft = (near >= wanted || near >= far) === (direction === "up");
+  const letters = Math.floor((onLeft ? left : right) / THEME_REASON_LETTER_PX);
+  if (letters < THEME_REASON_MIN_LETTERS) return null;
+  const shown = text.length <= letters ? text : `${text.slice(0, letters - 1).trimEnd()}…`;
+  const length = shown.length * THEME_REASON_LETTER_PX;
+  return onLeft
+    ? { line: { text: shown, x: left, y: label.y, anchor: "end" }, from: left - length, to: label.x + half }
+    : { line: { text: shown, x: width - right, y: label.y, anchor: "start" }, from: label.x - half, to: width - right + length };
+}
+
+export function layoutThemeStrip(stocks: readonly HomeStock[], width: number, direction: ThemeDirection, themeReason: ThemeReason | null = null): ThemeStrip {
   const dots = stocks.map((stock) => ({
     stock,
     x: themeRateX(stock.rate, width),
     r: clamp(THEME_DOT_MIN_PX, Math.sqrt(stock.amountWon / WON_PER_EOK) * 0.5, THEME_DOT_MAX_PX),
   }));
   const lead = dots[0];
-  if (lead === undefined) return { dots, labels: [] };
+  if (lead === undefined) return { dots, labels: [], reason: null };
   const mover = dots.reduce((far, dot) => ((direction === "up" ? dot.stock.rate > far.stock.rate : dot.stock.rate < far.stock.rate) ? dot : far), lead);
   const y = THEME_MIDDLE_Y + Math.max(...dots.map((dot) => dot.r)) + THEME_LABEL_GAP_PX;
   const halfOf = (dot: ThemeDot) => (dot.stock.name.length * THEME_LETTER_PX) / 2;
@@ -174,7 +232,16 @@ export function layoutThemeStrip(stocks: readonly HomeStock[], width: number, di
   const leadLabel = labelOf(lead);
   const moverLabel = labelOf(mover);
   const apart = Math.abs(moverLabel.x - leadLabel.x) >= halfOf(mover) + halfOf(lead) + THEME_LABEL_SPACE_PX;
-  return { dots, labels: mover !== lead && apart ? [leadLabel, moverLabel] : [leadLabel] };
+  const labels = mover !== lead && apart ? [{ dot: lead, label: leadLabel }, { dot: mover, label: moverLabel }] : [{ dot: lead, label: leadLabel }];
+  const reasonDot = width < THEME_LABEL_MIN_WIDTH_PX ? undefined : dots.find((dot) => dot.stock.code === themeReason?.code);
+  if (reasonDot === undefined || themeReason === null) return { dots, labels: labels.map(({ label }) => label), reason: null };
+  const reasonLabel = labelOf(reasonDot);
+  const placed = placeReason(themeReason.text, reasonLabel, halfOf(reasonDot), width, direction);
+  if (placed === null) return { dots, labels: labels.map(({ label }) => label), reason: null };
+  const clear = labels.filter(
+    ({ dot, label }) => dot !== reasonDot && (label.x + halfOf(dot) + THEME_LABEL_SPACE_PX <= placed.from || label.x - halfOf(dot) - THEME_LABEL_SPACE_PX >= placed.to),
+  );
+  return { dots, labels: [reasonLabel, ...clear.map(({ label }) => label)], reason: placed.line };
 }
 
 export interface HomeEtfRow {

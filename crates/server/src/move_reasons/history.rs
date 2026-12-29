@@ -91,7 +91,7 @@ fn item_view(mut reason: HistoryReason) -> api::MoveReasonHistoryItem {
     api::MoveReasonHistoryItem { since: api::UnixSeconds(reason.first_at), held_secs: reason.held_secs, detail: detail_view(&reason.detail) }
 }
 
-fn title_in_place_of_fragment(news: &NewsReason) -> Option<String> {
+pub(super) fn title_in_place_of_fragment(news: &NewsReason) -> Option<String> {
     let title_is_generic = matches!(news.source_kind, NewsSourceKind::InfostockFeatured | NewsSourceKind::InfostockTheme);
     (!title_is_generic && !news.article_title.is_empty() && !is_whole_phrase(&news.reason)).then(|| news.article_title.clone())
 }
@@ -99,7 +99,8 @@ fn title_in_place_of_fragment(news: &NewsReason) -> Option<String> {
 const LIST_WORDS: [&str; 3] = ["등", "및", "속"];
 const FILLER_WORDS: [&str; 11] = ["장", "장중", "초", "초반", "장초반", "후반", "장후반", "한때", "오전", "오후", "현재"];
 const DANGLING_WORDS: [&str; 7] = ["대비", "후", "뒤", "연", "속", "등", "및"];
-const DANGLING_ENDINGS: [&str; 4] = ["에", "에서", "마켓서", "장서"];
+const DANGLING_ENDINGS: [&str; 5] = ["에", "에서", "마켓서", "장서", "거래일만"];
+const BARE_WORD_MAX_CHARS: usize = 2;
 const MOVEMENT_WORDS: [&str; 12] = ["상한가", "하한가", "급등", "급락", "강세", "약세", "상승", "하락", "폭등", "폭락", "신고가", "신저가"];
 const JOINERS: [char; 4] = ['ㆍ', '·', '?', '…'];
 
@@ -108,7 +109,8 @@ fn is_whole_phrase(reason: &str) -> bool {
     let (Some(first), Some(last)) = (words.first(), words.last()) else {
         return false;
     };
-    !(LIST_WORDS.contains(first)
+    !(words.len() == 1 && first.chars().count() <= BARE_WORD_MAX_CHARS
+        || LIST_WORDS.contains(first)
         || words.iter().all(|word| FILLER_WORDS.contains(word))
         || DANGLING_WORDS.contains(last)
         || DANGLING_ENDINGS.iter().any(|ending| last.ends_with(ending))
@@ -159,6 +161,8 @@ mod tests {
             "상장 첫날 공모가 대비",
             "5거래일간 23% 급등 후",
             "비트코인 전량 매각에 3거래일 연",
+            "상장",
+            "8거래일만",
         ] {
             assert!(!is_whole_phrase(fragment), "{fragment}");
         }
@@ -170,6 +174,7 @@ mod tests {
             "[투자주의]투자경고종목 지정예고",
             "인도네시아 가스전 지분 인수·실적 성장 기대",
             "코스닥 상장 첫날",
+            "실적우려",
             "최대주주 312억 매도 소식",
             "자기 전환사채 만기전 취득 결정(제11회차)",
         ] {
