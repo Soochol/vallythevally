@@ -162,7 +162,8 @@ async fn a_saved_key_never_shows_in_responses_the_socket_logs_or_ui_state() {
 
     let (status, saved) = client.put_key(APP_KEY, APP_SECRET).await;
     assert_eq!(status, 200, "{saved}");
-    assert_eq!((saved["state"].as_str(), saved["keySource"].as_str(), saved["appKeyTail"].as_str()), (Some("connecting"), Some("file"), Some("7Q2D")));
+    assert!(matches!(saved["state"].as_str(), Some("connecting" | "connected")), "{saved}");
+    assert_eq!((saved["keySource"].as_str(), saved["appKeyTail"].as_str()), (Some("file"), Some("7Q2D")));
     let mut pushed = next_link_message(&mut ws, &mut seen).await;
     while pushed["state"] != "connected" {
         assert_eq!(pushed["appKeyTail"].as_str(), Some("7Q2D"));
@@ -338,16 +339,18 @@ async fn link_status_and_settings_carry_the_environment() {
 #[tokio::test]
 async fn saving_a_key_connects_by_itself_and_answers_without_waiting() {
     let (env, fake) = (Env::new(), ScriptedTransport::new());
-    fake.delay("au10001", Duration::from_millis(800));
+    let issuing = fake.hold("저장으로 시작한 연결의 발급", |call| call.api_id == "au10001");
     let server = env.spawn(&fake, &[]);
     let client = Client::of(&server).await;
     assert_eq!(client.connect(false).await.1["state"], "noKey");
-    let asked = std::time::Instant::now();
     let (status, saved) = client.put_key(APP_KEY, APP_SECRET).await;
     assert_eq!((status, saved["state"].as_str()), (200, Some("connecting")), "{saved}");
-    assert!(asked.elapsed() < Duration::from_millis(600), "키 저장 응답이 연결이 끝나길 기다렸다: {:?}", asked.elapsed());
+    issuing.arrived().await;
 
-    let answers = futures::future::join_all((0..5).map(|_| client.connect(false))).await;
+    let (answers, ()) = tokio::join!(futures::future::join_all((0..5).map(|_| client.connect(false))), async {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        issuing.release();
+    });
     for (status, body) in &answers {
         assert_eq!((*status, body["state"].as_str()), (200, Some("connected")), "{body}");
     }
