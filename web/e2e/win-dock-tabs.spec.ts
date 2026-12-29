@@ -58,6 +58,18 @@ const preview = (page: Page) => page.locator("[data-dock-preview]");
 const landingStatus = (page: Page) => page.locator(".workspace > [role=status]");
 const ghost = (page: Page) => page.locator("[data-dock-ghost]");
 const menu = (page: Page) => page.getByRole("menu", { name: "창 배치" });
+const closeDrop = (page: Page) => page.getByRole("dialog", { name: /닫기 확인$/ });
+
+async function pressTabClose(page: Page, id: string) {
+  await tabSlot(page, id).hover();
+  await tabSlot(page, id).locator(".dock-tab-close").click();
+}
+
+async function closeTab(page: Page, id: string) {
+  await pressTabClose(page, id);
+  await closeDrop(page).getByRole("button").click();
+  await expect(tabSlot(page, id)).toHaveCount(0);
+}
 const tabOrder = (page: Page, id: string) => dockGroup(page, id).locator("[role=tab]").evaluateAll((tabs) => tabs.map((tab) => (tab as HTMLElement).dataset.windowId));
 const floatTabOrder = (frame: Locator) => frame.locator("[role=tab]").evaluateAll((tabs) => tabs.map((tab) => (tab as HTMLElement).dataset.windowId));
 
@@ -481,8 +493,7 @@ test.describe("떠 있는 창 머리", () => {
     await saveLayout(page);
     await pollSaved(() => savedFloatTabs(scenario)).toEqual([["cell-1", "screener", "cell-2"], ["cell-3"]]);
 
-    await tabSlot(page, "cell-2").hover();
-    await tabSlot(page, "cell-2").locator(".dock-tab-close").click();
+    await closeTab(page, "cell-2");
     await saveLayout(page);
     await pollSaved(() => savedFloatTabs(scenario)).toEqual([["cell-1", "screener"], ["cell-3"]]);
 
@@ -606,14 +617,48 @@ test.describe("떠 있는 창 머리", () => {
     await expect(floatFrameById(page, "f2")).toHaveCSS("z-index", "2");
 
     await floatTabGrip(page, "screener");
-    await tabSlot(page, "screener").hover();
-    await tabSlot(page, "screener").locator(".dock-tab-close").click();
+    await closeTab(page, "screener");
     await expect(floatFrameById(page, "f2")).toHaveCount(0);
     await expect(page.locator('[role="tab"][aria-selected="true"]:focus')).toHaveCount(1);
   });
 });
 
 test.describe("탭 줄", () => {
+  test("탭의 ×는 아래 물방울에서 한 번 더 눌러야 닫히고 두 번 누르기·Esc·바깥 누르기로는 닫히지 않는다", async ({ page, scenario }) => {
+    seed(scenario, [...CHARTS, ...SIDE], TWO_GROUPS);
+    await open(page);
+    const close = tabSlot(page, "screener").locator(".dock-tab-close");
+
+    await tabSlot(page, "screener").hover();
+    await close.dblclick();
+    await expect(closeDrop(page)).toBeVisible();
+    await expect(tabSlot(page, "screener")).toHaveCount(1);
+    const confirm = closeDrop(page).getByRole("button", { name: "조건검색 닫기", exact: true });
+    await expect(confirm).toBeFocused();
+    await expect.poll(async () => {
+      const mark = await boxOf(close);
+      const drop = await boxOf(closeDrop(page));
+      return drop.y >= mark.y + mark.height && Math.abs(centerOf(drop).x - centerOf(mark).x) <= 1;
+    }).toBe(true);
+
+    await page.keyboard.press("Escape");
+    await expect(closeDrop(page)).toHaveCount(0);
+    await expect(close).toBeFocused();
+
+    await close.press("Enter");
+    await expect(confirm).toBeFocused();
+    await tabButton(page, "cell-0").click();
+    await expect(closeDrop(page)).toHaveCount(0);
+    await expect(tabSlot(page, "screener")).toHaveCount(1);
+
+    await pressTabClose(page, "screener");
+    await expect(confirm).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(tabSlot(page, "screener")).toHaveCount(0);
+    await expect(closeDrop(page)).toHaveCount(0);
+    await expect(tabButton(page, "watchlist")).toBeFocused();
+  });
+
   test("자기 줄에서 끌면 끄는 탭이 포인터를 따라가고 넘은 탭이 비켜서며 빈자리를 보이고 놓으면 순서가 저장되어 새로고침 뒤에도 남는다", async ({ page, scenario }, info) => {
     seed(scenario, [...CHARTS, ...SIDE], TWO_GROUPS);
     await open(page);
