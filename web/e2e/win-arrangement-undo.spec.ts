@@ -82,7 +82,7 @@ test("캔버스 창 크기를 바꾼 뒤 Ctrl+Z로 크기가 돌아온다", asyn
   await expect.poll(async () => (await boxOf(frame)).width).toBeGreaterThan(before.width + 20);
   await page.keyboard.press("Control+z");
   await expect(notice(page, "배치를 되돌렸습니다")).toBeVisible();
-  expect(await boxOf(frame)).toEqual(before);
+  await expect.poll(() => boxOf(frame)).toEqual(before);
 });
 
 test("차트 칸 안의 Ctrl+Z는 드로잉만 지우고 배치는 그대로다", async ({ page, scenario }) => {

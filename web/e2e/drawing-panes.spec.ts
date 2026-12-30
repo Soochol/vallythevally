@@ -407,7 +407,7 @@ test("자석 강으로 RSI 패널에 수평선을 놓으면 그 봉의 RSI 값�
 const indicatorRow = (page: Page, id: string, n = 1) => cell(page, n).locator(`[data-indicator-row="${id}"]`);
 
 async function openObjectTree(page: Page, n = 1) {
-  await cell(page, n).click({ position: { x: 4, y: 4 } });
+  await cell(page, n).click({ position: { x: 12, y: 4 } });
   const rail = await expandDock(page);
   await rail.getByRole("button", { name: "드로잉 목록", exact: true }).click();
   const tree = cell(page, n).getByRole("complementary", { name: "드로잉 목록", exact: true });

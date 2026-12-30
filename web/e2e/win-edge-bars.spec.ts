@@ -61,7 +61,7 @@ test("경계를 지나가기만 하면 조용하고, 잠깐 머물면 바뀔 창
   await page.mouse.up();
   await expect.poll(() => parts(page)).toEqual(still);
 
-  await page.mouse.move(edge - 12, y);
+  await page.mouse.move(edge - 8, y);
   await expect(handle).toHaveCSS("cursor", "ew-resize");
   await expect(bars(page)).toHaveAttribute("data-edge-bars", "window");
   await expect.poll(() => barCenters(page)).toEqual([Math.round(edge - 1), Math.round(edge - 1)]);
@@ -147,6 +147,30 @@ test("관심종목의 스크롤 막대 손잡이 위에서는 창 크기 대신 
   await expect.poll(() => under(probe.y)).toBe("probe-thumb");
   await page.mouse.move(probe.x, probe.below);
   await expect.poll(() => under(probe.below)).toBe("e");
+});
+
+test("창 가장자리에 붙은 단추는 창 크기보다 먼저 눌리고, 벗어나면 다시 가장자리를 잡는다", async ({ page, scenario }) => {
+  await openCanvas(page, scenario);
+  const frame = canvasWindow(page, "watchlist");
+  const probe = await frame.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    const button = document.createElement("button");
+    button.onclick = () => { button.dataset.pressed = ""; };
+    button.dataset.testid = "probe-button";
+    Object.assign(button.style, { position: "absolute", left: "60px", bottom: "0", width: "60px", height: "24px", zIndex: "5" });
+    element.querySelector(".window-surface")!.append(button);
+    return { x: box.left + 90, y: box.bottom - 5, beside: box.left + 200 };
+  });
+  const handle = frame.locator('[data-resize-handle="s"]');
+  await page.mouse.move(probe.beside, probe.y);
+  await expect(handle.and(page.locator(":hover"))).toHaveCount(1);
+  await page.mouse.move(probe.x, probe.y);
+  await page.mouse.click(probe.x, probe.y);
+  await expect(page.getByTestId("probe-button")).toHaveAttribute("data-pressed", "");
+  await expect(bars(page)).not.toHaveAttribute("data-edge-bars");
+  await page.mouse.move(probe.beside, probe.y);
+  await page.mouse.move(probe.beside + 1, probe.y);
+  await expect(handle.and(page.locator(":hover"))).toHaveCount(1);
 });
 
 test("동작 줄이기에서는 두 줄이 제자리에 바로 뜨고 바로 사라진다", async ({ page, scenario }) => {

@@ -42,7 +42,7 @@ test("창 머리의 항상 위·크게 보기·닫기와 끈 연동 점은 지�
   await canvasWindow(page, "cell-0").hover({ position: { x: 300, y: 200 } });
   for (const hidden of [pin, maximize, close, linkDot, tools]) await expect(hidden).toHaveCSS("opacity", "0");
 
-  await head.hover({ position: { x: 4, y: 36 } });
+  await head.hover({ position: { x: 12, y: 36 } });
   for (const shown of [pin, maximize, close, linkDot, tools]) await expect(shown).toHaveCSS("opacity", "1");
   await expect(settings).toBeVisible();
 

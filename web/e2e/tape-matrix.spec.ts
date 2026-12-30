@@ -207,11 +207,11 @@ test("창의 빈 곳에 놓으면 첫 빈 칸에 들어가고 빈 칸이 없으�
   await expect(watchRow(page, "086520")).toBeVisible();
 
   const panel = page.locator(`[data-canvas-window="${TAPE_ID}"] .window-panel`);
-  await watchRow(page, "086520").dragTo(panel, { targetPosition: { x: 4, y: 4 } });
+  await watchRow(page, "086520").dragTo(panel, { targetPosition: { x: 12, y: 4 } });
   await saveLayout(page);
   await expect.poll(() => savedCells(scenario)()).toEqual([{ symbol: "005930" }, { symbol: "086520" }]);
 
-  await watchRow(page, "005935").dragTo(panel, { targetPosition: { x: 4, y: 4 } });
+  await watchRow(page, "005935").dragTo(panel, { targetPosition: { x: 12, y: 4 } });
   await expect(page.getByText("빈 칸이 없습니다")).toBeVisible();
   expect(await savedCells(scenario)()).toEqual([{ symbol: "005930" }, { symbol: "086520" }]);
 });

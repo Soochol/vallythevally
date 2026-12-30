@@ -14,7 +14,7 @@ import { useSelectionStore } from "../../stores/selection";
 import { visibleWindows } from "../../layout/tucked";
 import { landedCanvas, landingPreview, moveLanding, resizeOnCanvas, type LandingPreview, type MoveDrag } from "./canvasDrag";
 import { cornerBar, meetingPoint, type CornerBar, type EdgeGrip } from "./edgeBars";
-import { yieldToScrollThumb } from "./scrollThumb";
+import { yieldToContent } from "./edgeYield";
 import type { JunctionHover } from "./CanvasJunctionHandle";
 import type { LightLine } from "./FlowingLight";
 import { glideFrames } from "./moveLight";
@@ -372,7 +372,7 @@ export function useCanvasInteraction(canvas: CanvasPlacement, windows: readonly 
     const at = pointOnStage(event);
     if (!at) return;
     const zone = zoneUnder(window, handle, at);
-    if (zone === "window" && handle === "e" && yieldToScrollThumb(event.currentTarget, event)) { setEdgeHover(null); return; }
+    if (zone === "window" && yieldToContent(event.currentTarget, event)) { setEdgeHover(null); return; }
     setEdgeHover({ window, handle, at, zone, alone: event.altKey || zone === "window" });
   };
   const pressEdge = (event: ReactPointerEvent<HTMLDivElement>, window: WindowState, handle: ResizeHandle) => {
