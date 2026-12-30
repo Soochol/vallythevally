@@ -4,12 +4,11 @@ import type { Offset } from "../../layout/canvas/snap";
 
 export type JunctionHover = { key: string; grab: JunctionGrab; alone: boolean };
 
-export function CanvasJunctionHandle({ junction, shift, layer, hovered, dragging, onHover, onPress, onLostCapture }: {
+export function CanvasJunctionHandle({ junction, shift, layer, hovered, onHover, onPress, onLostCapture }: {
   junction: CanvasJunction;
   shift: Offset;
   layer: number;
   hovered: boolean;
-  dragging: boolean;
   onHover(hover: JunctionHover | null): void;
   onPress(event: ReactPointerEvent<HTMLDivElement>, grab: JunctionGrab): void;
   onLostCapture(): void;
@@ -42,7 +41,6 @@ export function CanvasJunctionHandle({ junction, shift, layer, hovered, dragging
     <div
       data-chart-control=""
       data-canvas-junction={key}
-      data-lit={hovered || dragging ? "" : undefined}
       className="canvas-junction"
       aria-hidden="true"
       style={{ left: center.x + shift.x - size.w / 2, top: center.y + shift.y - size.h / 2, width: size.w, height: size.h, zIndex: layer }}

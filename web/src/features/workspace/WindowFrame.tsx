@@ -18,9 +18,11 @@ export type FrameBindings = {
   leaveResize?(): void;
 };
 
+export type ResizePart = "raised" | "together" | "aside";
+
 const HANDLES: readonly ResizeHandle[] = ["n", "s", "e", "w", "ne", "nw", "se", "sw"];
 
-export function WindowFrame({ id, name, rect, insetBottom = 0, headInsetRight = 0, layer, panelId, overflow, header, bindings, maximized, active, front = false, alwaysOnTop = false, edged = false, surface = "canvas", activeResizeHandle = null, edgeZone = null, floatId, leaving = false, dragging = false, resizable = true, carried, nearby = null }: {
+export function WindowFrame({ id, name, rect, insetBottom = 0, headInsetRight = 0, layer, panelId, overflow, header, bindings, maximized, active, front = false, alwaysOnTop = false, edged = false, surface = "canvas", activeResizeHandle = null, edgeZone = null, floatId, leaving = false, dragging = false, resizePart = null, resizable = true, carried, nearby = null }: {
   surface?: "canvas" | "dock-float";
   id: WindowId;
   name: string;
@@ -42,6 +44,7 @@ export function WindowFrame({ id, name, rect, insetBottom = 0, headInsetRight = 
   floatId?: string;
   leaving?: boolean;
   dragging?: boolean;
+  resizePart?: ResizePart | null;
   resizable?: boolean;
   carried?: { w: number; h: number; inset: number };
   nearby?: NearbyEdgeLight | null;
@@ -92,13 +95,13 @@ export function WindowFrame({ id, name, rect, insetBottom = 0, headInsetRight = 
     };
   }, [id, kind, canDrop]);
   return (
-    <section ref={frame} data-canvas-window={surface === "canvas" ? id : undefined} data-dock-float={surface === "dock-float" ? id : undefined} data-dock-float-id={floatId} data-leaving={leaving ? "" : undefined} data-dragging={dragging ? "" : undefined} data-carried={carried ? "" : undefined} data-kind={kind ?? undefined} data-active-cell={active ? "" : undefined} data-front={front ? "" : undefined} data-active-window={activeWindow ? "" : undefined} data-edged={edged ? "" : undefined} data-always-on-top={alwaysOnTop ? "" : undefined} data-maximized={maximized ? "" : undefined} data-chart-escape-owner={maximized ? "" : undefined} data-symbol-drop-active={dropActive ? "" : undefined} aria-label={`${name} 창`} className="window-frame" style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h, zIndex: layer, ...(carried && { "--carried-w": `${carried.w}px`, "--carried-h": `${carried.h}px`, "--carried-x": `${carried.inset}px` }) } as CSSProperties}>
+    <section ref={frame} data-canvas-window={surface === "canvas" ? id : undefined} data-dock-float={surface === "dock-float" ? id : undefined} data-dock-float-id={floatId} data-leaving={leaving ? "" : undefined} data-dragging={dragging ? "" : undefined} data-resize-part={resizePart ?? undefined} data-carried={carried ? "" : undefined} data-kind={kind ?? undefined} data-active-cell={active ? "" : undefined} data-front={front ? "" : undefined} data-active-window={activeWindow ? "" : undefined} data-edged={edged ? "" : undefined} data-always-on-top={alwaysOnTop ? "" : undefined} data-maximized={maximized ? "" : undefined} data-chart-escape-owner={maximized ? "" : undefined} data-symbol-drop-active={dropActive ? "" : undefined} aria-label={`${name} 창`} className="window-frame" style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h, zIndex: layer, ...(carried && { "--carried-w": `${carried.w}px`, "--carried-h": `${carried.h}px`, "--carried-x": `${carried.inset}px` }) } as CSSProperties}>
       <div className="window-surface">
         <div tabIndex={0} role="group" aria-label={`${name} 창 머리`} data-window-header={id} data-chart-control="" className="window-head" style={headInsetRight > 0 ? { marginRight: headInsetRight } : undefined} {...bindings.header}>{header}</div>
         <div id={panelId} className={`window-panel overflow-${overflow}`} style={insetBottom > 0 ? { paddingBottom: insetBottom } : undefined} />
         {dropActive && dragPayload && kind && <SymbolDropOverlay kind={kind} payload={dragPayload} />}
       </div>
-      {resizable && !maximized && <EdgeLight host={frame} reach={surface === "canvas" ? "deep-edges" : "edges"} activeHandle={activeResizeHandle} moving={dragging} nearby={nearby} />}
+      {resizable && !maximized && <EdgeLight host={frame} reach={surface === "canvas" ? "none" : "edges"} activeHandle={activeResizeHandle} moving={dragging} nearby={nearby} />}
       {resizable && !maximized && HANDLES.map((handle) => <div key={handle} data-chart-control="" data-resize-handle={handle} data-active-handle={activeResizeHandle === handle ? "" : undefined} data-edge-zone={edgeZone?.handle === handle ? edgeZone.zone : undefined} aria-label={`${name} 창 크기 ${handle}`} className={`window-resize window-resize-${handle}`} onPointerDown={bindings.resize(handle)} onPointerMove={bindings.hoverResize?.(handle)} onPointerLeave={bindings.leaveResize} onLostPointerCapture={bindings.header.onLostPointerCapture} />)}
     </section>
   );

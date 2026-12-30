@@ -273,7 +273,7 @@ test("창 조작은 활성 창이어도 머리에 포인터·키보드 초점이
   await expect(chartTools).toHaveCSS("opacity", "0");
 });
 
-test("창 가장자리의 빛은 잡을 수 있는 자리에 올리거나 크기를 바꾸는 동안에만 켜진다", async ({ page }) => {
+test("캔버스 창의 모서리에 머물거나 크기를 바꾸는 동안 꺾인 줄이 서고, 테두리 빛은 켜지지 않는다", async ({ page }) => {
   await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const light = edgeLight(page, "cell-0");
@@ -282,19 +282,21 @@ test("창 가장자리의 빛은 잡을 수 있는 자리에 올리거나 크기
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await expect(light).toHaveCSS("opacity", "0");
   await page.mouse.move(box.x + 1, box.y + box.height / 2);
-  await expect(light).toHaveCSS("opacity", "0.8");
-  await page.mouse.move(box.x + 8, box.y + box.height / 2);
+  await expect(canvasWindow(page, "cell-0").locator('[data-resize-handle="w"]')).toHaveCSS("cursor", "ew-resize");
   await expect(light).toHaveCSS("opacity", "0");
+  const bars = page.locator(".corner-bars");
+  await expect(bars).toHaveCSS("opacity", "0");
   await page.mouse.move(box.x + 2, box.y + box.height - 2);
-  await expect(light).toHaveCSS("opacity", "1");
+  await expect(bars).toHaveCSS("opacity", "0.6");
+  await expect(bars.locator('[data-corner-bar="cell-0"]')).toHaveAttribute("d", /Q/);
+  await expect(light).toHaveCSS("opacity", "0");
   await page.mouse.down();
   await page.mouse.move(box.x + 42, box.y + box.height - 42, { steps: 4 });
-  await expect(light).toHaveAttribute("data-resizing", "");
-  await expect(light).toHaveCSS("opacity", "1");
-  await page.mouse.up();
-  await expect(light).not.toHaveAttribute("data-resizing");
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(bars).toHaveAttribute("data-shown", "");
   await expect(light).toHaveCSS("opacity", "0");
+  await page.mouse.up();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(bars).toHaveCSS("opacity", "0");
 });
 
 test.describe("터치 화면", () => {

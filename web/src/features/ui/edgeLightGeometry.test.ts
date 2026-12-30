@@ -13,6 +13,11 @@ describe("edgeLightStrength", () => {
     for (const x of [2, 398]) for (const y of [2, 298]) expect(edgeLightStrength({ x, y }, size, "edges")).toBe(1);
   });
 
+  it("가리켜도 켜지 않는 창은 변과 모서리 모두 꺼진다", () => {
+    expect(edgeLightStrength({ x: 399, y: 150 }, size, "none")).toBe(0);
+    expect(edgeLightStrength({ x: 398, y: 298 }, size, "none")).toBe(0);
+  });
+
   it("모서리로만 크기를 바꾸는 창은 변 가운데에서 켜지지 않는다", () => {
     expect(edgeLightStrength({ x: 399, y: 150 }, size, "corners")).toBe(0);
     expect(edgeLightStrength({ x: 398, y: 298 }, size, "corners")).toBe(1);
