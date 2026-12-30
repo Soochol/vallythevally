@@ -7,6 +7,7 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest import mock
+from urllib import error
 
 import retrading_theme as review
 
@@ -451,6 +452,57 @@ class PublishFlowTest(unittest.TestCase):
         self.assertEqual(server.catalog["version"], 2)
         self.assertEqual(len(reason_paths), 2)
         self.assertFalse(reason_paths[1].exists())
+
+
+class NewsTest(unittest.TestCase):
+    FEED = "<rss><channel><item><title>가나금속 원전주 강세 - 가나일보</title><pubDate>Fri, 18 Dec 2026 01:00:00 GMT</pubDate><source>가나일보</source><link>https://news.example/1</link></item></channel></rss>"
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.partial = Path(folder.name) / "news-partial.json"
+        sleeping = mock.patch.object(review.time, "sleep")
+        self.sleep = sleeping.start()
+        self.addCleanup(sleeping.stop)
+
+    def reply(self, read):
+        opened = mock.MagicMock()
+        opened.__enter__.return_value.read.side_effect = [read]
+        return opened
+
+    def fetch(self, names, *replies):
+        with mock.patch.object(review.request, "urlopen", side_effect=replies) as urlopen:
+            try:
+                return review.fetch_news(names, 28, self.partial), urlopen.call_count
+            except review.Refused as refused:
+                return str(refused), urlopen.call_count
+
+    def test_a_slow_or_busy_reply_is_asked_again(self):
+        busy = error.HTTPError("https://news.example", 503, "busy", {}, None)
+        self.addCleanup(busy.close)
+        found, asked = self.fetch(["가나금속"], self.reply(TimeoutError("read timed out")), busy, self.reply(self.FEED))
+        self.assertEqual([held["title"] for held in found["가나금속"]], ["가나금속 원전주 강세"])
+        self.assertEqual(asked, 3)
+
+    def test_a_refused_request_is_not_repeated(self):
+        refused = error.HTTPError("https://news.example", 403, "forbidden", {}, None)
+        self.addCleanup(refused.close)
+        message, asked = self.fetch(["가나금속"], refused)
+        self.assertIn("0/1종목", message)
+        self.assertEqual(asked, 1)
+
+    def test_the_next_run_asks_only_for_what_is_missing(self):
+        slow = [TimeoutError("read timed out")] * (len(review.NEWS_BACKOFF_SECS) + 1)
+        message, _ = self.fetch(["가나금속", "다라봇"], self.reply(self.FEED), *slow)
+        self.assertIn("1/2종목", message)
+        found, asked = self.fetch(["가나금속", "다라봇"], self.reply(self.FEED))
+        self.assertEqual((len(found["가나금속"]), found["다라봇"], asked), (1, [], 1))
+
+    def test_news_received_over_an_hour_ago_is_asked_again(self):
+        self.fetch(["가나금속"], self.reply(self.FEED))
+        old = self.partial.stat().st_mtime - review.NEWS_RESUME_SECS - 1
+        os.utime(self.partial, (old, old))
+        self.assertEqual(self.fetch(["가나금속"], self.reply(self.FEED))[1], 1)
 
 
 class QuietTest(unittest.TestCase):
