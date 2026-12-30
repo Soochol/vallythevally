@@ -46,7 +46,7 @@ test("패널은 조건 요약 줄 없이 머리만 보이고 편집 창은 패�
   expect(windowBox.y + windowBox.height).toBeLessThanOrEqual(900);
   if (process.env.VALLY_E2E_SCREENSHOTS === "1") await page.screenshot({ path: info.outputPath("editor-window.png") });
 
-  await panel(page).click({ position: { x: 4, y: 4 } });
+  await panel(page).click({ position: { x: 14, y: 4 } });
   await expect(editorWindow(page)).toHaveCount(0);
   await editButton(page).click();
   await expect(editorWindow(page)).toBeVisible();
