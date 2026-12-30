@@ -4,6 +4,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 import hashlib
+from http.client import HTTPException
 import ipaddress
 import json
 import os
@@ -36,7 +37,8 @@ ACTIONS = CHANGES + ("keep", "hold", "skip")
 NEWS_URL = "https://news.google.com/rss/search"
 NEWS_WORDS = "(특징주 OR 관련주)"
 NEWS_GAP_SECS = 0.7
-NEWS_BACKOFF_SECS = (20, 60)
+NEWS_BACKOFF_SECS = (20, 40, 60)
+NEWS_RESUME_SECS = 3600
 NEWS_DAYS = 28
 WIDE_NEWS_DAYS = 90
 ENOUGH_ARTICLES = 2
@@ -329,8 +331,9 @@ def news_feed(name, days):
         try:
             with request.urlopen(f"{NEWS_URL}?{query}", timeout=15) as reply:
                 return ElementTree.fromstring(reply.read())
-        except error.HTTPError as failure:
-            if failure.code != 429 or wait is None:
+        except (OSError, HTTPException) as failure:
+            refused = isinstance(failure, error.HTTPError) and failure.code != 429 and failure.code < 500
+            if refused or wait is None:
                 raise
             time.sleep(wait)
 
@@ -345,15 +348,25 @@ def headlines(name, days):
     return sorted(found.values(), key=lambda item: item["at"], reverse=True)
 
 
-def fetch_news(names, days):
-    found = {}
+def partial_news(path):
+    if not path.exists() or time.time() - path.stat().st_mtime > NEWS_RESUME_SECS:
+        return {}
+    return json.loads(path.read_text())
+
+
+def fetch_news(names, days, partial):
+    found = partial_news(partial)
     try:
         for name in names:
-            found[name] = headlines(name, days)
-            time.sleep(NEWS_GAP_SECS)
-    except (error.URLError, TimeoutError, ElementTree.ParseError) as failure:
-        raise Refused(f"뉴스를 받지 못했습니다({len(found)}/{len(names)}종목까지 받음): {failure}") from failure
-    return found
+            if name not in found:
+                found[name] = headlines(name, days)
+                time.sleep(NEWS_GAP_SECS)
+    except (OSError, HTTPException, ElementTree.ParseError) as failure:
+        received = sum(name in found for name in names)
+        raise Refused(f"뉴스를 받지 못했습니다({received}/{len(names)}종목까지 받음). 한 시간 안에 다시 실행하면 이어서 받습니다: {failure}") from failure
+    finally:
+        write_json(partial, found)
+    return {name: found[name] for name in names}
 
 
 def word_index(theme_words):
@@ -504,11 +517,14 @@ def run_prepare(args):
     else:
         review = collect(date)
         write_json(folder / "candidates.json", review)
-        articles = fetch_news([stock["name"] for stock in review["candidates"]], NEWS_DAYS)
+        partial, wide_partial = folder / "news-partial.json", folder / "news-wide-partial.json"
+        articles = fetch_news([stock["name"] for stock in review["candidates"]], NEWS_DAYS, partial)
         thin = [stock["name"] for stock in review["candidates"] if not stock["themes"] and len(articles[stock["name"]]) < ENOUGH_ARTICLES]
-        articles |= fetch_news(thin, WIDE_NEWS_DAYS)
+        articles |= fetch_news(thin, WIDE_NEWS_DAYS, wide_partial)
         news = {"freshFrom": (datetime.strptime(date, "%Y%m%d") - timedelta(days=NEWS_DAYS)).strftime("%Y-%m-%d"), "articles": articles}
         write_json(folder / "news.json", news)
+        partial.unlink()
+        wide_partial.unlink()
     print(brief(review, news, theme_words))
     print_quiet_stocks(date)
     if stale_is_due(date):
@@ -993,7 +1009,9 @@ def run_dedupe(args):
     news_path = folder / "dedupe-news.json"
     if not args.saved:
         since = (datetime.strptime(date, "%Y%m%d") - timedelta(days=NEWS_DAYS)).strftime("%Y-%m-%d")
-        write_json(news_path, {"freshFrom": since, "articles": fetch_news([names[code] for code in held], NEWS_DAYS)})
+        partial = folder / "dedupe-news-partial.json"
+        write_json(news_path, {"freshFrom": since, "articles": fetch_news([names[code] for code in held], NEWS_DAYS, partial)})
+        partial.unlink()
     news, index = json.loads(news_path.read_text()), word_index(parse_words(read_words()["text"]))
     items, unclear = [], []
     lines = ["| # | 종목 | 남길 테마 | 뺄 테마 | 근거 |", "|---|---|---|---|---|"]
