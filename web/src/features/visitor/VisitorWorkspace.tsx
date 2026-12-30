@@ -7,6 +7,7 @@ import { LazyHotkeySheet } from "../hotkey-sheet/lazyHotkeySheet";
 import { MomentHelpHost } from "../moment-help/MomentHelpHost";
 import { ConfirmHost } from "../overlay/Confirm";
 import { TooltipHost } from "../overlay/Tooltip";
+import { SymbolCardHost } from "../symbol-card/SymbolCardHost";
 import { Toast } from "../toast/Toast";
 
 export function VisitorWorkspace({ children, overlaysEnabled }: { readonly children: ReactNode; readonly overlaysEnabled: boolean }) {
@@ -28,6 +29,7 @@ export function VisitorWorkspace({ children, overlaysEnabled }: { readonly child
           <Toast />
           <ConfirmHost />
           <TooltipHost />
+          <SymbolCardHost />
         </>
       )}
     </>

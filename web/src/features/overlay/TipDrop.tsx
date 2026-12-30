@@ -49,11 +49,12 @@ interface TipDropProps {
   readonly role?: "tooltip" | "status" | "presentation";
   readonly id?: string;
   readonly testId?: string;
+  readonly card?: boolean;
   readonly ref?: Ref<TipDropHandle>;
   readonly children: ReactNode;
 }
 
-export function TipDrop({ anchor, within, placement = "bottom", contentKey, follows = false, role = "presentation", id, testId, ref, children }: TipDropProps) {
+export function TipDrop({ anchor, within, placement = "bottom", contentKey, follows = false, role = "presentation", id, testId, card = false, ref, children }: TipDropProps) {
   const panel = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const spot = useRef({ anchor, within, placement });
@@ -92,7 +93,7 @@ export function TipDrop({ anchor, within, placement = "bottom", contentKey, foll
 
   return createPortal(
     <div ref={panel} popover="manual" className="tip-drop" role={role} id={id} data-testid={testId} data-follows={follows ? "" : undefined}>
-      <div key={contentKey} ref={body} className="tip-body">{children}</div>
+      <div key={contentKey} ref={body} className="tip-body" data-card={card ? "" : undefined}>{children}</div>
     </div>,
     document.body,
   );
