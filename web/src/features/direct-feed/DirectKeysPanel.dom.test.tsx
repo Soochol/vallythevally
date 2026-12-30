@@ -3,6 +3,9 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { beforeEach, expect, test, vi } from "vitest";
 import { installDirectControls, type DirectControls } from "../../feed/direct/controls";
 import { BROKER_GUIDE } from "../../lib/brokerGuides";
+import { keepLateMinute, QUOTE_LATE_KEY } from "../../persist/quoteLateToday";
+import { keepReconnect, RECONNECTS_KEY } from "../../persist/reconnectsToday";
+import { formatKstClock } from "../../lib/time";
 import { useKeyPresenceStore } from "../../stores/keyPresence";
 import { useSelectionStore } from "../../stores/selection";
 import { renderWithProviders, stubFetch } from "../../test/domHarness";
@@ -479,4 +482,23 @@ test("meta가 꺼져 있으면 아무것도 그리지 않고, 증권사 제목·
   unmount();
   enabled.value = false;
   expect(renderTab().container.textContent).toBe("");
+});
+
+test("실시간 시세에 오늘 가장 늦은 호가와 다시 연결한 횟수를 보인다", () => {
+  localStorage.removeItem(QUOTE_LATE_KEY);
+  localStorage.removeItem(RECONNECTS_KEY);
+  const empty = renderTab();
+  expect(screen.getByTestId("quote-late-today").textContent).toBe("5초 이상 늦은 적 없음");
+  expect(screen.getByTestId("reconnects-today").textContent).toBe("없음");
+  empty.unmount();
+
+  const nowMs = Date.now();
+  const clock = formatKstClock(Math.floor(nowMs / 60_000) * 60);
+  keepLateMinute(nowMs, 12);
+  keepReconnect(nowMs);
+  renderTab();
+  expect(screen.getByTestId("quote-late-today").textContent).toBe(`${clock} · 최대 12초 늦음`);
+  expect(screen.getByTestId("reconnects-today").textContent).toBe(`1번 · 마지막 ${clock}`);
+  localStorage.removeItem(QUOTE_LATE_KEY);
+  localStorage.removeItem(RECONNECTS_KEY);
 });

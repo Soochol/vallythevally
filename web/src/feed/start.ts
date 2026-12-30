@@ -4,7 +4,9 @@ import { browserTransportDeps, EngineCaller, EngineTransport, installEngineCalle
 import { browserLedgerAudit, installLedgerWatch, watchLedger } from "../orders/unresolvedWatch";
 import { useAppUpdateStore } from "../stores/appUpdate";
 import { useRelayLimitsStore } from "../stores/relayLimits";
-import { directKiwoomUsable, directUsable, liveDirectSeats, seatDirectLive, tossDirectOnly, useKeyPresenceStore } from "../stores/keyPresence";
+import { directKiwoomUsable, directUsable, liveDirectSeats, seatDirectLive, startsKiwoomReconnect, tossDirectOnly, useKeyPresenceStore } from "../stores/keyPresence";
+import { wallNow } from "../api/serverClock";
+import { keepReconnect } from "../persist/reconnectsToday";
 import type { VaultLocation } from "../vault-client/config";
 import { accountLink, browserAccountLinkDeps } from "./accountLink";
 import { HubFeed, browserPageLife, type HiddenRelease, type WorkerLink } from "./client";
@@ -135,7 +137,11 @@ export function startEnginePort(vault: VaultLocation, now: () => number = Date.n
       presence.getState().receiveKeys(keys, appOnly);
       owner.keys(keys);
     },
-    event: (event) => presence.getState().receiveEvent(event),
+    event: (event) => {
+      const reconnecting = startsKiwoomReconnect(presence.getState(), event);
+      if (reconnecting) keepReconnect(wallNow());
+      presence.getState().receiveEvent(event);
+    },
     locked: () => owner.keys([]),
     keysRemoved: () => presence.getState().noteKeyRemoval(),
     market: (data) => feed.receiveMarket(data),

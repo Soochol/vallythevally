@@ -1,3 +1,7 @@
+import { wallNow } from "../../api/serverClock";
+import { formatKstClock } from "../../lib/time";
+import { worstLateMinuteToday } from "../../persist/quoteLateToday";
+import { reconnectsToday } from "../../persist/reconnectsToday";
 import { useKeyPresenceStore, kiwoomSeatReadyCount, tossSeatReadyCount } from "../../stores/keyPresence";
 import {
   IP_CHECK_ACTION,
@@ -9,6 +13,7 @@ import {
   seatTotal,
   TOSS_SEAT_LIMIT,
 } from "../../vault-client/directFeedCopy";
+import { SHOWN_LATE_SECS } from "../../feed/quoteLag";
 import { usePublicQuoteLink } from "../account-menu/publicQuoteLink";
 import { SettingsGroup } from "../system-settings/SettingsGroup";
 import { useClipboardCopy } from "../ui/IpCopyChip";
@@ -16,7 +21,13 @@ import { useIpCheck } from "./useIpCheck";
 
 const METER_TICKS = 32;
 
-function useSeatUsage(): { used: number; total: number } | null {
+interface SeatUsage {
+  readonly broker: "kiwoom" | "toss";
+  readonly used: number;
+  readonly total: number;
+}
+
+function useSeatUsage(): SeatUsage | null {
   const seats = useKeyPresenceStore((state) => state.seats);
   const keys = useKeyPresenceStore((state) => state.keys);
   const kiwoom = useKeyPresenceStore(kiwoomSeatReadyCount);
@@ -25,10 +36,37 @@ function useSeatUsage(): { used: number; total: number } | null {
   if (broker === null) return null;
   const ids = new Set(keys.filter((key) => key.broker === broker).map((key) => key.id));
   const used = [...seats.values()].filter((keyId) => ids.has(keyId)).length;
-  return { used, total: broker === "kiwoom" ? seatTotal(kiwoom) : TOSS_SEAT_LIMIT };
+  return { broker, used, total: broker === "kiwoom" ? seatTotal(kiwoom) : TOSS_SEAT_LIMIT };
 }
 
-function SeatCard({ used, total }: { used: number; total: number }) {
+function lateQuoteText(nowMs: number): string {
+  const worst = worstLateMinuteToday(nowMs);
+  return worst === null ? `${SHOWN_LATE_SECS}초 이상 늦은 적 없음` : `${formatKstClock(worst.minute * 60)} · 최대 ${worst.secs}초 늦음`;
+}
+
+function reconnectText(nowMs: number): string {
+  const today = reconnectsToday(nowMs);
+  return today === null ? "없음" : `${today.count}번 · 마지막 ${formatKstClock(Math.floor(today.lastAtMs / 1000))}`;
+}
+
+function KiwoomFeedToday() {
+  useKeyPresenceStore((state) => state.sessions);
+  const nowMs = wallNow();
+  return (
+    <dl className="sys-facts">
+      <div>
+        <dt>오늘 늦은 호가</dt>
+        <dd data-testid="quote-late-today">{lateQuoteText(nowMs)}</dd>
+      </div>
+      <div>
+        <dt>오늘 다시 연결</dt>
+        <dd data-testid="reconnects-today">{reconnectText(nowMs)}</dd>
+      </div>
+    </dl>
+  );
+}
+
+function SeatCard({ broker, used, total }: SeatUsage) {
   const quote = usePublicQuoteLink();
   const filled = used === 0 ? 0 : Math.max(1, Math.round((used / total) * METER_TICKS));
   return (
@@ -44,6 +82,7 @@ function SeatCard({ used, total }: { used: number; total: number }) {
           ))}
         </div>
         <p className="bk-note">차트·호가·체결 시세를 받는 자리입니다</p>
+        {broker === "kiwoom" && <KiwoomFeedToday />}
       </SettingsGroup>
     </section>
   );
