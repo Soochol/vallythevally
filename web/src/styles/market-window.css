@@ -76,6 +76,9 @@ button.mw-strip-clock[aria-pressed=true] { background:var(--raised); color:var(-
 .mw-px-tag[data-kind=close] { background:var(--raised); color:var(--text); font-weight:600; border-radius:var(--r-s); }
 .mw-px-num { grid-column:2; position:relative; justify-self:end; padding-right:var(--s0); }
 .mw-px small { grid-column:3; padding-left:var(--s1); font-size:var(--mw-card-fs, var(--fs-row-sub)); font-weight:400; white-space:nowrap; }
+.mw-px-bell { grid-area:1 / 1; display:grid; justify-self:start; color:var(--warning); pointer-events:none; }
+.mw-px-bell + .mw-px-tag { grid-row:1; margin-left:calc(var(--s2) + var(--s0)); }
+.mw-px-mark + .mw-px-bell { margin-left:var(--s1); }
 .mw-px-mark + .mw-px-tag { margin-left:var(--s1); }
 .mw-px-mark { position:absolute; top:50%; left:var(--s0); width:5px; height:5px; transform:translateY(-50%); border-radius:50%; background:var(--up); pointer-events:none; }
 .mw-lr:not([data-empty]) .mw-px { height:100%; background:var(--down-soft); }
@@ -209,6 +212,7 @@ button.mw-card-row:hover { background:var(--hover); }
   .bk:where(:not([data-rate-hidden])) .mw-px { grid-template-columns:auto minmax(0, 1fr) 46px; padding:0 var(--s0); }
   .bk:where(:not([data-rate-hidden])) .mw-px small { padding-left:var(--s0); }
   .bk:where(:not([data-rate-hidden])) .mw-px-mark { left:1px; }
+  .bk:not([data-rate-hidden]) .mw-px-bell + .mw-px-tag { display:none; }
   .bk:where(:not([data-rate-hidden])) .mw-ladder[data-long-price] { --mw-price-col:calc(var(--mw-long-num) + 75px); }
 }
 @container book (width < 360px) {

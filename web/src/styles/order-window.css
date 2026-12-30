@@ -197,6 +197,7 @@
   .od:where(:not([data-rate-hidden])) .mw-px { grid-template-columns:auto minmax(0, 1fr) 46px; padding:0 var(--s0); }
   .od:where(:not([data-rate-hidden])) .mw-px small { padding-left:var(--s0); }
   .od:where(:not([data-rate-hidden])) .mw-px-mark { left:1px; }
+  .od:not([data-rate-hidden]) .mw-px-bell + .mw-px-tag { display:none; }
   .od:where(:not([data-rate-hidden])) .mw-ladder[data-long-price] { --mw-price-col:calc(var(--mw-long-num) + 75px); }
   .od-qty { gap:var(--s0); padding:0 var(--s0) 0 var(--win-pad-x); }
   .od-qty-field { max-width:var(--size-72); }

@@ -1,6 +1,8 @@
 import { type CSSProperties, isValidElement, memo, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { direction, type Direction, formatPrice, formatUnsignedPercent } from "../../lib/format";
 import { PULSE_MS } from "../../lib/motion";
+import { BellIcon } from "../../ui/icons";
+import type { Rect } from "../../ui/position";
 import { formatQuantity, withSign } from "./format";
 import type { LadderBounds } from "./ladderMarket";
 import { type BookLevel, type LadderRow, repeatedPrices, ROWS_ABOVE_BASE } from "./ladder";
@@ -93,6 +95,10 @@ export function limitSideOf(rows: readonly LadderRow[], limits: LadderBounds | n
   return limitOfPrice(rows.find((row) => row.current)?.price, limits);
 }
 
+export type PriceMenuOpener = (price: number, anchor: Rect) => void;
+
+const NO_ALERTS: ReadonlySet<number> = new Set();
+
 interface Props {
   readonly rows: readonly LadderRow[];
   readonly previousClose: number | null;
@@ -108,6 +114,8 @@ interface Props {
   readonly onRowPointerEnter?: (price: number) => void;
   readonly onRowPointerLeave?: (price: number) => void;
   readonly onPriceClick?: (price: number) => void;
+  readonly onPriceMenu?: PriceMenuOpener;
+  readonly alertPrices?: ReadonlySet<number>;
 }
 
 const TONE = { up: "mw-up", down: "mw-down", flat: "" } as const;
@@ -163,7 +171,7 @@ const sameProps = (a: object, b: object): boolean => {
 const sameNode = (a: ReactNode, b: ReactNode): boolean =>
   Object.is(a, b) || (isValidElement(a) && isValidElement(b) && a.type === b.type && a.key === b.key && sameProps(a.props as object, b.props as object));
 
-function Price({ row, previousClose, rateShown, markTitle, dayTag, limit, onPriceClick }: { row: LadderRow; previousClose: number | null; rateShown: boolean; markTitle: string | null; dayTag: string; limit: LimitSide | null; onPriceClick?: (price: number) => void }) {
+function Price({ row, previousClose, rateShown, markTitle, alerted, dayTag, limit, onPriceClick, onPriceMenu }: Pick<LineProps, "row" | "previousClose" | "rateShown" | "markTitle" | "alerted" | "dayTag" | "limit" | "onPriceClick" | "onPriceMenu">) {
   if (row.price === null) return <div className="mw-px" />;
   const price = row.price;
   const tone = priceTone(price, previousClose);
@@ -174,8 +182,14 @@ function Price({ row, previousClose, rateShown, markTitle, dayTag, limit, onPric
       data-limit={limit ?? undefined}
       data-clickable={onPriceClick ? "" : undefined}
       onClick={onPriceClick ? () => onPriceClick(price) : undefined}
+      onContextMenu={onPriceMenu ? (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        onPriceMenu(price, event.currentTarget.getBoundingClientRect());
+      } : undefined}
     >
       {markTitle !== null && <i className="mw-px-mark" data-private="omit" data-testid="ladder-mark" title={markTitle} />}
+      {alerted && <i className="mw-px-bell" role="img" aria-label="걸어 둔 알림" data-testid="ladder-alert"><BellIcon size={10} /></i>}
       {tagKind !== null && (
         <i key={tagKind} className="mw-px-tag" data-kind={tagKind} data-renew={dayTag.endsWith(RENEW_MARK) ? "" : undefined} data-testid={`ladder-day-tag-${tagKind}`}>{DAY_TAG_TEXT[tagKind]}</i>
       )}
@@ -192,6 +206,7 @@ interface LineProps {
   readonly previousClose: number | null;
   readonly rateShown: boolean;
   readonly markTitle: string | null;
+  readonly alerted: boolean;
   readonly dayTag: string;
   readonly limit: LimitSide | null;
   readonly expected: boolean;
@@ -204,10 +219,11 @@ interface LineProps {
   readonly onRowPointerEnter?: (price: number) => void;
   readonly onRowPointerLeave?: (price: number) => void;
   readonly onPriceClick?: (price: number) => void;
+  readonly onPriceMenu?: PriceMenuOpener;
 }
 
 const sameLine = (a: LineProps, b: LineProps): boolean =>
-  sameRow(a.row, b.row) && a.side === b.side && a.columns === b.columns && a.previousClose === b.previousClose && a.rateShown === b.rateShown && a.markTitle === b.markTitle && a.dayTag === b.dayTag && a.limit === b.limit && a.expected === b.expected && sameFillCell(a.fillBuy, b.fillBuy) && sameFillCell(a.fillSell, b.fillSell) && a.fillNote === b.fillNote && a.fillZone === b.fillZone && a.onRowPointerEnter === b.onRowPointerEnter && a.onRowPointerLeave === b.onRowPointerLeave && a.onPriceClick === b.onPriceClick && sameNode(a.left, b.left) && sameNode(a.right, b.right);
+  sameRow(a.row, b.row) && a.side === b.side && a.columns === b.columns && a.previousClose === b.previousClose && a.rateShown === b.rateShown && a.markTitle === b.markTitle && a.alerted === b.alerted && a.dayTag === b.dayTag && a.limit === b.limit && a.expected === b.expected && sameFillCell(a.fillBuy, b.fillBuy) && sameFillCell(a.fillSell, b.fillSell) && a.fillNote === b.fillNote && a.fillZone === b.fillZone && a.onRowPointerEnter === b.onRowPointerEnter && a.onRowPointerLeave === b.onRowPointerLeave && a.onPriceClick === b.onPriceClick && a.onPriceMenu === b.onPriceMenu && sameNode(a.left, b.left) && sameNode(a.right, b.right);
 
 function EmptyQuantity({ side, unreceived, mark }: { side: "ask" | "bid"; unreceived: boolean; mark: ReactNode }) {
   const dash = unreceived ? <span className="mw-qty-unreceived" aria-label="미수신">-</span> : null;
@@ -228,7 +244,7 @@ function EmptyQuantity({ side, unreceived, mark }: { side: "ask" | "bid"; unrece
   );
 }
 
-const LadderLine = memo(function LadderLine({ row, side, columns, previousClose, rateShown, markTitle, dayTag, limit, expected, left, right, fillBuy, fillSell, fillNote, fillZone, onRowPointerEnter, onRowPointerLeave, onPriceClick }: LineProps) {
+const LadderLine = memo(function LadderLine({ row, side, columns, previousClose, rateShown, markTitle, alerted, dayTag, limit, expected, left, right, fillBuy, fillSell, fillNote, fillZone, onRowPointerEnter, onRowPointerLeave, onPriceClick, onPriceMenu }: LineProps) {
   const price = row.price;
   const linked = usePriceLinked(price);
   const markOf = (side: "buy" | "sell", cell: FillCell | null) => (price !== null && cell !== null ? <FillMark key="fill" side={side} price={price} quantity={cell.quantity} opacity={cell.opacity} note={fillNote} /> : null);
@@ -252,7 +268,7 @@ const LadderLine = memo(function LadderLine({ row, side, columns, previousClose,
       {row.ask
         ? <Quantity side="ask" quantity={row.ask.quantity} change={row.ask.change} ratio={row.askRatio} mark={markOf("sell", fillSell)} />
         : <EmptyQuantity side="ask" unreceived={row.askUnreceived} mark={markOf("sell", fillSell)} />}
-      <Price row={row} previousClose={previousClose} rateShown={rateShown} markTitle={markTitle} dayTag={dayTag} limit={limit} onPriceClick={onPriceClick} />
+      <Price row={row} previousClose={previousClose} rateShown={rateShown} markTitle={markTitle} alerted={alerted} dayTag={dayTag} limit={limit} onPriceClick={onPriceClick} onPriceMenu={onPriceMenu} />
       {row.bid
         ? <Quantity side="bid" quantity={row.bid.quantity} change={row.bid.change} ratio={row.bidRatio} mark={markOf("buy", fillBuy)} />
         : <EmptyQuantity side="bid" unreceived={row.bidUnreceived} mark={markOf("buy", fillBuy)} />}
@@ -264,7 +280,7 @@ const LadderLine = memo(function LadderLine({ row, side, columns, previousClose,
 export const ladderColumns = (hasLeft: boolean, hasRight: boolean): string =>
   `${hasLeft ? "var(--od-cell-w, 64px) " : ""}minmax(0, 1fr) var(--mw-price-col, calc(84px + 48px)) minmax(0, 1fr)${hasRight ? " var(--od-cell-w, 64px)" : ""}`;
 
-export function PriceLadder({ rows, previousClose, slots, rowSlots, mark, dayPrices = null, limits = null, expectedPrice = null, firstBidIndex = ROWS_ABOVE_BASE, rateShown = true, fills = null, onRowPointerEnter, onRowPointerLeave, onPriceClick }: Props) {
+export function PriceLadder({ rows, previousClose, slots, rowSlots, mark, dayPrices = null, limits = null, expectedPrice = null, firstBidIndex = ROWS_ABOVE_BASE, rateShown = true, fills = null, onRowPointerEnter, onRowPointerLeave, onPriceClick, onPriceMenu, alertPrices = NO_ALERTS }: Props) {
   const columns = ladderColumns(slots?.left !== undefined, slots?.right !== undefined);
   const priceLinkSource = usePriceLinkSource();
   const boxStart = tradeBoxStart(rows, firstBidIndex);
@@ -293,11 +309,12 @@ export function PriceLadder({ rows, previousClose, slots, rowSlots, mark, dayPri
       {rows.map((row, index) => (
         <LadderLine key={row.key} row={row} side={index < firstBidIndex ? "ask" : "bid"} columns={columns} previousClose={previousClose} rateShown={rateShown}
           markTitle={mark !== undefined && mark.price === row.price && row.price !== null && !row.repeat ? mark.label : null}
+          alerted={row.price !== null && !row.repeat && alertPrices.has(row.price)}
           dayTag={dayTagKey(row.price, row.repeat, dayPrices, renewed)}
           limit={row.current ? limit : null}
           expected={expectedPrice !== null && row.price === expectedPrice && !row.repeat} left={slots?.left?.(row)} right={slots?.right?.(row)}
           fillBuy={lineFills?.[index]?.buy ?? null} fillSell={lineFills?.[index]?.sell ?? null} fillNote={fillNote} fillZone={zoneOf(index)}
-          onRowPointerEnter={onRowPointerEnter} onRowPointerLeave={onRowPointerLeave} onPriceClick={onPriceClick} />
+          onRowPointerEnter={onRowPointerEnter} onRowPointerLeave={onRowPointerLeave} onPriceClick={onPriceClick} onPriceMenu={onPriceMenu} />
       ))}
       {currentIndex >= 0 && (
         <div className="mw-current-layer" data-testid="ladder-current-box" data-tone={currentTone} data-jump={jumped ? "" : undefined} style={{ ["--current-index" as string]: currentIndex, gridTemplateColumns: columns }}>

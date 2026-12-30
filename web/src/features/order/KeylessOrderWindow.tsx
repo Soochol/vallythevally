@@ -1,4 +1,4 @@
-import { type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { WindowId } from "../../layout/kinds";
 import { ladderRowHeightPx } from "../../layout/windows/orderSettings";
@@ -14,6 +14,9 @@ import { ReplayNoneEmpty } from "../market-window/ReplayHead";
 import { type InfoPager, useLadderMarket } from "../market-window/useLadderMarket";
 import { useLadderView } from "../market-window/useLadderView";
 import { EmptyState, ErrorState } from "../overlay/State";
+import { useWaitingAlertPrices } from "../price-alerts/useWaitingAlerts";
+import { LadderPriceMenu } from "../price-order/LadderPriceMenu";
+import { useLadderPriceMenu } from "../price-order/useLadderPriceMenu";
 import { WindowHeadSlot } from "../workspace/windowHeadSlot";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { KeyGate } from "./KeyGate";
@@ -43,11 +46,6 @@ function useNudge(): { readonly nudged: boolean; readonly nudge: () => void } {
 }
 
 const isOrderCell = (target: EventTarget): boolean => target instanceof Element && target.closest("[data-order-cell]") !== null;
-
-const swallowContextMenu = (event: MouseEvent): void => {
-  event.preventDefault();
-  event.stopPropagation();
-};
 
 export type OrderBlock = "key_missing" | "orders_off";
 
@@ -79,6 +77,8 @@ export function KeylessOrderWindow({ id, code, infoPager, block }: { readonly id
   const lateSecs = useQuoteLateSecs(code);
   const density = useLadderDensity();
   const live = replay.kind === "live";
+  const priceMenu = useLadderPriceMenu(live && !market.replayLocked);
+  const alertPrices = useWaitingAlertPrices(code);
 
   return (
     <div className="od" data-testid="order-window" data-symbol={code} data-venue={venue} data-quote-venue={market.venue} data-keyless="" data-rate-hidden={settings.rate ? undefined : ""} data-ladder-density={density} data-replay={live ? undefined : replay.kind}>
@@ -86,17 +86,18 @@ export function KeylessOrderWindow({ id, code, infoPager, block }: { readonly id
         <OrderSettingsPopover settings={settings} venue={venue} routes={supportedRoutes(capabilities)} mock={mock} nxtNotTraded={venue === "nxt" && symbolInfo?.nxtEnabled === false} onChange={setSettings} />
       </WindowHeadSlot>
       {block === "key_missing" ? <KeyGate nudged={nudged} /> : <OrdersOffNotice nudged={nudged} />}
-      <div className="bk-ladder od-ladder-wrap" data-state={body.kind === "past" || body.kind === "live" ? undefined : ""} onClick={(event) => { if (isOrderCell(event.target)) nudge(); }} onContextMenuCapture={swallowContextMenu}>
+      <div className="bk-ladder od-ladder-wrap" data-state={body.kind === "past" || body.kind === "live" ? undefined : ""} onClick={(event) => { if (isOrderCell(event.target)) nudge(); }} onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); }}>
         {body.kind === "replayNone" ? (
           <ReplayNoneEmpty replay={body.replay} actions={replayActions} />
         ) : body.kind === "past" || body.kind === "live" ? (
-          <OrderLadder windowId={id} sessionScope={`${code}:${market.venue}`} lastPrice={live ? feed.lastPrice : null} lastPriceAt={live ? feed.lastPriceAt : null} rows={body.ladder.rows} previousClose={body.ladder.previousClose} groups={NO_ORDERS} writable={false} replaying={!live} previewQuantity={0} buying={null} checkPriced={null} hover={hover} averagePrice={null} dayPrices={body.ladder.dayPrices} limits={body.ladder.limits} divider={settings.divider} rateShown={settings.rate} rowHeightPx={ladderRowHeightPx(density)} ladder={ladder} drag={drag} expectedPrice={body.ladder.expectedPrice} viState={expected.viState} auctionState={expected.auctionState} rowSlots={body.ladder.rowSlots} actions={NO_ACTIONS} onPriceClick={body.ladder.onPriceClick} />
+          <OrderLadder windowId={id} sessionScope={`${code}:${market.venue}`} lastPrice={live ? feed.lastPrice : null} lastPriceAt={live ? feed.lastPriceAt : null} rows={body.ladder.rows} previousClose={body.ladder.previousClose} groups={NO_ORDERS} writable={false} replaying={!live} previewQuantity={0} buying={null} checkPriced={null} hover={hover} averagePrice={null} dayPrices={body.ladder.dayPrices} limits={body.ladder.limits} divider={settings.divider} rateShown={settings.rate} rowHeightPx={ladderRowHeightPx(density)} ladder={ladder} drag={drag} expectedPrice={body.ladder.expectedPrice} viState={expected.viState} auctionState={expected.auctionState} rowSlots={body.ladder.rowSlots} actions={NO_ACTIONS} onPriceClick={body.ladder.onPriceClick} onPriceMenu={priceMenu.onPriceMenu} alertPrices={live ? alertPrices : undefined} />
         ) : body.failed ? (
           <ErrorState message="호가를 불러오지 못했습니다" retry={body.retry} />
         ) : (
           <EmptyState kind="waiting" title="호가를 기다리는 중입니다" />
         )}
       </div>
+      {priceMenu.request !== null && <LadderPriceMenu key={priceMenu.request.seq} code={code} name={symbolInfo?.name ?? code} request={priceMenu.request} last={feed.lastPrice} onClose={priceMenu.close} />}
       <LadderFooter
         className="od-footer"
         testId="order-totals"

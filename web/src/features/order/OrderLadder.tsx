@@ -8,7 +8,7 @@ import type { ViViewState } from "../../stores/viSession";
 import { ColHead } from "../ui/ColHead";
 import { chipVisible, type LadderRow, repeatedPrices } from "../market-window/ladder";
 import type { LadderBounds } from "../market-window/ladderMarket";
-import { type DayPrices, type LadderRowSlots, PriceLadder } from "../market-window/PriceLadder";
+import { type DayPrices, type LadderRowSlots, PriceLadder, type PriceMenuOpener } from "../market-window/PriceLadder";
 import { useLadderCenterScroll } from "../market-window/useLadderCenterScroll";
 import { formatShares } from "../market-window/format";
 import { ExpectedDockedPanel, ExpectedMiniPanelAnchor } from "../expected-history/ExpectedPanelView";
@@ -79,6 +79,8 @@ interface Props {
   readonly viState: ViViewState;
   readonly auctionState: CallAuctionViewState;
   readonly onPriceClick?: (price: number) => void;
+  readonly onPriceMenu?: PriceMenuOpener;
+  readonly alertPrices?: ReadonlySet<number>;
   readonly onStopNear?: (near: boolean) => void;
 }
 
@@ -377,7 +379,7 @@ const OrderCell = memo(function OrderCell({ rowKey, side, price, group, stop, wr
   );
 });
 
-export function OrderLadder({ windowId = "order", sessionScope = "order", lastPrice = null, lastPriceAt = null, rows, previousClose, groups, stops = EMPTY_GROUPS, replayGroups = null, replayGhosts = null, writable, replayLocked = false, onReplayBlocked, replaying = false, previewQuantity, buyRatio = null, buying, checkPriced, hover, hoveredPrice, actions, averagePrice, averageLabel = "평단가", fills = null, dayPrices = null, limits = null, divider, rateShown, rowHeightPx = LADDER_ROW_HEIGHT_PX, ladder, drag, rowSlots, expectedPrice, viState, auctionState, onPriceClick, onStopNear }: Props) {
+export function OrderLadder({ windowId = "order", sessionScope = "order", lastPrice = null, lastPriceAt = null, rows, previousClose, groups, stops = EMPTY_GROUPS, replayGroups = null, replayGhosts = null, writable, replayLocked = false, onReplayBlocked, replaying = false, previewQuantity, buyRatio = null, buying, checkPriced, hover, hoveredPrice, actions, averagePrice, averageLabel = "평단가", fills = null, dayPrices = null, limits = null, divider, rateShown, rowHeightPx = LADDER_ROW_HEIGHT_PX, ladder, drag, rowSlots, expectedPrice, viState, auctionState, onPriceClick, onPriceMenu, alertPrices, onStopNear }: Props) {
   const [menu, setMenu] = useState<MenuState | null>(null);
   const dragging = useStoreValue(drag.views, (view) => view !== null);
   const canEdit = writable && !replayLocked;
@@ -505,7 +507,7 @@ export function OrderLadder({ windowId = "order", sessionScope = "order", lastPr
         onClose={expectedPanel.onClosePanel}
       />
       <div className="xh-stage">
-        <PriceLadder rows={rows} previousClose={previousClose} rateShown={rateShown} slots={slots} rowSlots={rowSlots} mark={{ price: averagePrice, label: averageLabel }} dayPrices={dayPrices} limits={limits} expectedPrice={expectedPrice} onRowPointerEnter={hoveredPrice ? handleRowEnter : undefined} onRowPointerLeave={hoveredPrice ? handleRowLeave : undefined} onPriceClick={onPriceClick} />
+        <PriceLadder rows={rows} previousClose={previousClose} rateShown={rateShown} slots={slots} rowSlots={rowSlots} mark={{ price: averagePrice, label: averageLabel }} dayPrices={dayPrices} limits={limits} expectedPrice={expectedPrice} onRowPointerEnter={hoveredPrice ? handleRowEnter : undefined} onRowPointerLeave={hoveredPrice ? handleRowLeave : undefined} onPriceClick={onPriceClick} onPriceMenu={onPriceMenu} alertPrices={alertPrices} />
         <ExpectedDockedPanel
           view={expectedPanel.view}
           previousClose={previousClose}

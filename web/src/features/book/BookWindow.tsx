@@ -28,6 +28,9 @@ import { useWindowReplayActions } from "../book-replay/useWindowReplayActions";
 import { useOtherLinkTickReplay } from "../tick-replay/scope";
 import { useSymbolRowCollapsed } from "../market-window/useSymbolRowCollapsed";
 import { useWindowVisible } from "../workspace/windowVisibility";
+import { useWaitingAlertPrices } from "../price-alerts/useWaitingAlerts";
+import { LadderPriceMenu } from "../price-order/LadderPriceMenu";
+import { useLadderPriceMenu } from "../price-order/useLadderPriceMenu";
 import { BookSettingsPopover } from "./BookSettingsPopover";
 import { useLadderCenterScroll } from "../market-window/useLadderCenterScroll";
 
@@ -71,13 +74,15 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
     () => <BookSettingsPopover settings={settings} onChange={setSettings} />,
     [settings, setSettings],
   );
+  const priceMenu = useLadderPriceMenu(body.kind === "live" && !market.replayLocked);
+  const alertPrices = useWaitingAlertPrices(code);
   const rejection = useShownRejection(feed.rejected, market.feedClosed);
   const lateSecs = useQuoteLateSecs(code);
 
   const ladder =
     body.kind === "replayNone" ? <ReplayNoneEmpty replay={body.replay} actions={replayActions} />
     : body.kind === "past" ? <PastPriceLadder id={id} code={code} market={market} ladder={body.ladder} rateShown={rate} />
-    : body.kind === "live" ? <PriceLadder {...body.ladder} rateShown={rate} />
+    : body.kind === "live" ? <PriceLadder {...body.ladder} rateShown={rate} onPriceMenu={priceMenu.onPriceMenu} alertPrices={alertPrices} />
     : body.failed ? <ErrorState message="호가를 불러오지 못했습니다" retry={body.retry} />
     : <Skeleton label="호가 불러오는 중" shape="line" rows={10} />;
 
@@ -117,6 +122,7 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
           previousClose={market.headPreviousClose}
         />
       </div>
+      {priceMenu.request !== null && <LadderPriceMenu key={priceMenu.request.seq} code={code} name={market.symbolInfo?.name ?? code} request={priceMenu.request} last={feed.lastPrice} onClose={priceMenu.close} />}
       <LadderFooter
         className="mw-strip"
         testId="book-totals"

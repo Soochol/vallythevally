@@ -60,6 +60,24 @@ test("키가 없으면 호가를 보이고 주문은 보내지 않으며 키를 
   }
 });
 
+test("키가 없어도 호가 가격을 우클릭해 알림을 걸 수 있고 주문 칸은 나오지 않는다", async () => {
+  setupOrderEnv();
+  useServerModeStore.setState({ kind: "public" });
+  const cleanupDirect = installDirectMeta();
+  try {
+    const { client } = renderWithProviders(<OrderWindow id={windowId("order")} />);
+    const ladder = await screen.findByTestId("price-ladder");
+    fireEvent.contextMenu(ladder.querySelector(`.mw-lr[data-price="${BASE}"] .mw-px`)!);
+    const menu = screen.getByRole("dialog", { name: "호가 가격 메뉴" });
+    expect(menu.textContent).toContain("알림 걸기");
+    expect(menu.querySelector(".cpo-side")).toBeNull();
+    act(() => client.clear());
+  } finally {
+    cleanupDirect();
+    useServerModeStore.setState({ kind: "local" });
+  }
+});
+
 test("키가 연결되기 전에 창이 떠 있어도 저장한 주문 계좌를 지우지 않는다", async () => {
   setupOrderEnv();
   useServerModeStore.setState({ kind: "public" });

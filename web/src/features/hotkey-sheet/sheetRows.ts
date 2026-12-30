@@ -99,6 +99,7 @@ const FIXED_ROWS: Readonly<Record<HotkeySheetGroup, readonly SheetRow[]>> = {
   order: [
     mouse("주문 정정", [null, "호가창의 주문 칸이나 가격축의 주문 끌기"]),
     mouse("한 건씩 취소", [null, "주문 칸 우클릭"]),
+    mouse("그 가격에 알림 · 시그널 주문", [null, "호가 가격 우클릭"]),
     keyless("주문 내기", "돈이 나가는 동작입니다"),
     keyless("주문 취소", "돈이 걸린 동작입니다"),
   ],
