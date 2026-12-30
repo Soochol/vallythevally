@@ -24,7 +24,7 @@ async fn source_http_preserves_all_record_fields_and_nested_tags_from_a_read_onl
     let report = json!({
         "business_year": 2024, "report_code": "11011", "statement_request": null,
         "statement": {
-            "data": { "basis": "CFS", "source_failure": "source_unavailable", "accounts": [{
+            "data": { "basis": "CFS", "source_failure": "source_unavailable", "source_revision": 1, "accounts": [{
                 "fields": { "rcept_no": "20250331000001", "thstrm_amount": "100" },
                 "current_period": { "status": "verified", "detail": {
                     "period": { "kind": "instant", "date": "2024-12-31" },

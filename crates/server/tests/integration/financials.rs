@@ -284,6 +284,14 @@ fn period_of(account: &server::financials::model::Account) -> &FactPeriod {
 }
 
 #[test]
+fn https_taxonomy_addresses_verify_like_http_ones() {
+    let contexts = context("q", "2015-07-01", "2015-09-30", "ConsolidatedMember");
+    let xml = instance(&contexts, r#"<ifrs:Revenue contextRef="q" unitRef="krw">100</ifrs:Revenue>"#).replace("http://xbrl.ifrs.org/", "https://xbrl.ifrs.org/");
+    let result = xbrl::accounts(vec![account("IS", "ifrs-full_Revenue", "100")], Basis::CFS, CORP, RECEIPT, &[("report.xbrl".into(), xml)], Some("2015-09")).unwrap();
+    assert_eq!(period_of(&result[0]), &FactPeriod::Duration { start: "2015-07-01".into(), end: "2015-09-30".into() });
+}
+
+#[test]
 fn verifies_actual_non_december_periods_and_distinguishes_is_cf_and_instants() {
     for (start, end, cumulative_start) in [("2015-07-01","2015-09-30","2015-01-01"),("2015-04-01","2015-06-30","2014-10-01")] {
         let contexts = format!("{}{}{}", context("q",start,end,"ConsolidatedMember"), context("cum",cumulative_start,end,"ConsolidatedMember"), context("instant","",end,"ConsolidatedMember"));

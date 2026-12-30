@@ -8,6 +8,8 @@ use super::model::{Account, Basis, FactPeriod, Failure, Verification};
 
 const INSTANCE: &str = "http://www.xbrl.org/2003/instance";
 const DIMENSIONS: &str = "http://xbrl.org/2006/xbrldi";
+pub const HTTPS_TAXONOMY_REVISION: u32 = 1;
+pub const FIRST_HTTPS_TAXONOMY_RECEIPT_DATE: &str = "20260601";
 
 pub fn accounts(rows: Vec<Row>, basis: Basis, corp: &str, receipt: &str, files: &[(String, String)], reporting_month: Option<&str>) -> Result<Vec<Account>, Failure> {
     let documents: Vec<_> = files.iter().filter_map(|(name, xml)| Document::parse(xml).ok().map(|doc| (name.as_str(), doc))).collect();
@@ -62,10 +64,14 @@ fn is_dart(node: Node<'_, '_>) -> bool {
 fn concept_namespace(node: Node<'_, '_>, prefix: &str) -> bool {
     let namespace = node.tag_name().namespace().unwrap_or_default();
     match prefix {
-        "ifrs" | "ifrs-full" => namespace.starts_with("http://xbrl.ifrs.org/taxonomy/") && namespace.ends_with("/ifrs-full"),
+        "ifrs" | "ifrs-full" => ifrs_namespace(namespace),
         "dart" => is_dart(node),
         _ => false,
     }
+}
+
+fn ifrs_namespace(namespace: &str) -> bool {
+    ["http://xbrl.ifrs.org/taxonomy/", "https://xbrl.ifrs.org/taxonomy/"].iter().any(|base| namespace.starts_with(base)) && namespace.ends_with("/ifrs-full")
 }
 
 fn entity_matches(context: Node<'_, '_>, corp: &str) -> bool {
@@ -89,7 +95,7 @@ fn context_basis(context: Node<'_, '_>) -> Option<Basis> {
 }
 
 fn basis_namespace(namespace: &str) -> bool {
-    (namespace.starts_with("http://xbrl.ifrs.org/taxonomy/") && namespace.ends_with("/ifrs-full")) || namespace.starts_with("http://dart.fss.or.kr/")
+    ifrs_namespace(namespace) || namespace.starts_with("http://dart.fss.or.kr/")
 }
 
 fn unit_matches(doc: &Document<'_>, fact: Node<'_, '_>, currency: &str) -> bool {

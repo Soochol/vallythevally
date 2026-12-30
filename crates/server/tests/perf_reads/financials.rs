@@ -93,7 +93,7 @@ fn report(year: i32, quarter: usize, code: &str, receipt: &str) -> Report {
     } else {
         Fetch::default()
     };
-    Report { business_year: year, report_code: code.into(), statement: fetched(Statement { basis: Basis::CFS, accounts, source_failure: None }), statement_request: None, dividends }
+    Report { business_year: year, report_code: code.into(), statement: fetched(Statement { basis: Basis::CFS, accounts, source_failure: None, source_revision: 0 }), statement_request: None, dividends }
 }
 
 pub fn arm(seed: &Path, read: &Read, launch: &mut Launch) {

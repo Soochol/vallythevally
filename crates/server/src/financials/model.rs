@@ -58,6 +58,8 @@ pub struct Statement {
     pub basis: Basis,
     pub accounts: Vec<Account>,
     pub source_failure: Option<Failure>,
+    #[serde(default)]
+    pub source_revision: u32,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
