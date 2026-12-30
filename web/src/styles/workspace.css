@@ -210,12 +210,13 @@ html.dock-dragging[data-dock-cursor="nesw-resize"], html.dock-dragging[data-dock
 .window-resize-e,.window-resize-w { bottom:var(--size-12); width:var(--size-6); cursor:ew-resize; }
 .window-resize-e { top:var(--size-8); right:calc(-1 * var(--size-3)); }
 .window-resize-w { top:var(--size-12); left:calc(-1 * var(--size-3)); }
-.canvas-stage .window-resize:is(.window-resize-n,.window-resize-s,.window-resize-e,.window-resize-w) { --beyond:calc(var(--s2) - 1px); --deep-grip:calc(var(--beyond) + 13px); }
+.canvas-stage .window-resize:is(.window-resize-n,.window-resize-s,.window-resize-e,.window-resize-w) { --beyond:calc(var(--s2) - 1px); --deep-grip:var(--s4); }
 .canvas-stage .window-resize-n { top:calc(-1 * var(--beyond)); height:var(--s3); }
 .canvas-stage .window-resize-s { bottom:calc(-1 * var(--beyond)); height:var(--deep-grip); }
 .canvas-stage :is(.window-resize-e,.window-resize-w) { --beside-head:calc(var(--ctl-m) - var(--s2)); --head-grip:calc(var(--beyond) + 3px); width:var(--deep-grip); }
 .canvas-stage .window-resize-e { right:calc(-1 * var(--beyond)); clip-path:polygon(calc(100% - var(--head-grip)) 0, 100% 0, 100% 100%, 0 100%, 0 var(--beside-head), calc(100% - var(--head-grip)) var(--beside-head)); }
 .canvas-stage .window-resize-w { --beside-head:calc(var(--ctl-m) - var(--s3)); left:calc(-1 * var(--beyond)); clip-path:polygon(0 0, var(--head-grip) 0, var(--head-grip) var(--beside-head), 100% var(--beside-head), 100% 100%, 0 100%); }
+@media (hover:none), (pointer:coarse) { .canvas-stage .window-resize:is(.window-resize-s,.window-resize-e,.window-resize-w) { --deep-grip:calc(var(--beyond) + 3px); } }
 .window-resize:is(.window-resize-e,.window-resize-w)[data-edge-zone=shared] { cursor:col-resize; }
 .window-resize:is(.window-resize-n,.window-resize-s)[data-edge-zone=shared] { cursor:row-resize; }
 .window-resize-nw,.window-resize-ne,.window-resize-se,.window-resize-sw { z-index:52; }

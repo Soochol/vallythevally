@@ -122,7 +122,7 @@ test("아래 가장자리의 줄에서 열어도 메뉴가 화면 안에 있다"
   const target = rowOf(page, last.symbol);
   await target.scrollIntoViewIfNeeded();
   const box = (await target.boundingBox())!;
-  await page.mouse.click(Math.min(box.x + box.width - 16, 1008), box.y + box.height - 5, { button: "right" });
+  await page.mouse.click(Math.min(box.x + box.width - 16, 1008), box.y + box.height - 12, { button: "right" });
   await expect(menu(page)).toBeVisible();
   const inside = await menu(page).evaluate((el) => { const r = el.getBoundingClientRect(); return r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; });
   expect(inside).toBe(true);

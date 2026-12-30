@@ -127,7 +127,7 @@ for (const window of SIDE_WINDOWS) {
     await frame.hover({ position: { x: 150, y: 200 } });
     await expect(pin).toHaveCSS("opacity", "0");
     expect(await words()).toEqual(resting);
-    await head.hover({ position: { x: 4, y: 36 } });
+    await head.hover({ position: { x: 12, y: 36 } });
     for (const control of controls) await expect(control).toHaveCSS("opacity", "1");
     expect(await words()).toEqual(resting);
     await info.attach("head", { body: await head.screenshot({ path: info.outputPath("head.png") }), contentType: "image/png" });

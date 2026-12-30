@@ -88,7 +88,7 @@ test("목록 popover가 단추에 붙어 사다리를 밀지 않고 Esc·바깥 
   await expect(page.getByTestId("account-fill")).toContainText("09:30:15");
   await expect(page.getByTestId("account-holding")).toHaveCount(0);
 
-  await page.getByTestId("order-account").click({ position: { x: 4, y: 4 } });
+  await page.getByTestId("order-account").click({ position: { x: 12, y: 4 } });
   await expect(panel).toHaveCount(0);
 });
 
