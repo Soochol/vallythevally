@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { type ReactNode, useLayoutEffect } from "react";
+import type { ReactNode } from "react";
 import { useEtfFund } from "../../api/etf";
 import { useFinancials } from "../../api/financials";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
@@ -27,7 +27,6 @@ const BPS_PER_PERCENT = 100;
 
 interface SymbolCardProps {
   readonly code: SymbolCode;
-  readonly onRendered: () => void;
 }
 
 const Section = ({ name, value, children }: { readonly name?: string; readonly value?: string; readonly children?: ReactNode }) => (
@@ -112,13 +111,12 @@ function FundFacts({ code, marketCap }: { readonly code: SymbolCode; readonly ma
   );
 }
 
-export function SymbolCard({ code, onRendered }: SymbolCardProps) {
+export function SymbolCard({ code }: SymbolCardProps) {
   const info = useSymbolInfo(code).data;
   const members = useIndexMembers().data;
   const { price, rate } = useNewestPrice(code, info?.nxtEnabled ? "combined" : "krx", info !== undefined);
   const facts = useFundamentals(code).data;
   const investors = useRecentInvestorDays(code).data;
-  useLayoutEffect(onRendered);
 
   const range = yearRange(price, facts);
   const buying = netBuying(investors?.days ?? []);

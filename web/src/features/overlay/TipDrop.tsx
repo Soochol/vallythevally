@@ -91,6 +91,13 @@ export function TipDrop({ anchor, within, placement = "bottom", contentKey, foll
 
   useLayoutEffect(place);
 
+  useLayoutEffect(() => {
+    if (!card) return;
+    const contentResize = new ResizeObserver(place);
+    contentResize.observe(body.current!);
+    return () => contentResize.disconnect();
+  }, [card, contentKey, place]);
+
   return createPortal(
     <div ref={panel} popover="manual" className="tip-drop" role={role} id={id} data-testid={testId} data-follows={follows ? "" : undefined}>
       <div key={contentKey} ref={body} className="tip-body" data-card={card ? "" : undefined}>{children}</div>
