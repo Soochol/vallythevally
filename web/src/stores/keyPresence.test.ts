@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "vitest";
 import type { EngineAppEvent, EngineKeyView } from "../vault/engine/types";
-import { accountSignatureOf, countsAsSeatKey, directFeedIpBlocked, directFeedLive, directKiwoomUsable, directUsable, hasDirectAccount, ipRegistrationNeeded, isKeyIpBlocked, kiwoomSeatReadyCount, liveDirectSeats, presenceAccountsSettling, presenceHasAccount, seatDirectLive, tossDirectOnly, tossSeatReadyCount, usableDirectKeyCount, useKeyPresenceStore, watchlistSymbolCap } from "./keyPresence";
+import { accountSignatureOf, countsAsSeatKey, directFeedIpBlocked, directFeedLive, directKiwoomUsable, directUsable, hasDirectAccount, ipRegistrationNeeded, isKeyIpBlocked, kiwoomSeatReadyCount, liveDirectSeats, presenceAccountsSettling, presenceHasAccount, seatDirectLive, startsKiwoomReconnect, tossDirectOnly, tossSeatReadyCount, usableDirectKeyCount, useKeyPresenceStore, watchlistSymbolCap } from "./keyPresence";
 
 const A = "A".repeat(43);
 const B = "B".repeat(43);
@@ -512,4 +512,22 @@ describe("키 보유 스토어", () => {
     expect(isKeyIpBlocked(state().keys[1]!)).toBe(false);
     expect(ipRegistrationNeeded(state())).toBe(false);
   });
+});
+
+test("이어져 있던 키움 연결이 끊길 때만 다시 연결로 세고 연결을 다시 시도하는 동안과 토스는 세지 않는다", () => {
+  state().setEngine("off");
+  state().setEngine("ready");
+  state().receiveKeys([
+    { id: A, broker: "kiwoom", alias: "키움" },
+    { id: B, broker: "toss", alias: "토스" },
+  ]);
+  const session = (key: string, to: "connected" | "reconnecting"): EngineAppEvent => ({ type: "session", key, state: to });
+  expect(startsKiwoomReconnect(state(), session(A, "reconnecting"))).toBe(false);
+  state().receiveEvent(session(A, "connected"));
+  state().receiveEvent(session(B, "connected"));
+  expect(startsKiwoomReconnect(state(), session(A, "connected"))).toBe(false);
+  expect(startsKiwoomReconnect(state(), session(B, "reconnecting"))).toBe(false);
+  expect(startsKiwoomReconnect(state(), session(A, "reconnecting"))).toBe(true);
+  state().receiveEvent(session(A, "reconnecting"));
+  expect(startsKiwoomReconnect(state(), session(A, "reconnecting"))).toBe(false);
 });

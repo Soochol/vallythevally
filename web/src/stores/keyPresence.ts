@@ -194,6 +194,12 @@ const keyDirectReady = (
 
 const sessionLive = (session: BrokerSessionState | undefined): boolean => session === undefined || session === "connected";
 
+export const startsKiwoomReconnect = (state: Pick<KeyPresenceState, "listings" | "sessions">, event: EngineAppEvent): boolean =>
+  event.type === "session" &&
+  event.state === "reconnecting" &&
+  state.sessions[event.key] === "connected" &&
+  state.listings.some((listing) => listing.id === event.key && listing.broker === "kiwoom");
+
 export const kiwoomSeatReadyCount = (state: Pick<KeyPresenceState, "engine" | "pool" | "keys">): number =>
   isPoolRunning(state) ? state.keys.filter((key) => key.broker === "kiwoom" && isOwnedReadyKey(key)).length : 0;
 
