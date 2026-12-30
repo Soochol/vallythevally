@@ -53,7 +53,7 @@ export function renderSignedRate(row: ScreenerRow) {
 export function renderNameContent(row: ScreenerRow, showNewBadge: boolean) {
   return (
     <span className="flex min-w-0 items-center gap-1">
-      <SymbolName name={row.name} />
+      <SymbolName name={row.name} code={row.symbol} />
       {showNewBadge && <span data-new-badge className="scr-new-badge">신규</span>}
     </span>
   );

@@ -308,6 +308,8 @@ export function InlineSymbolInput({
   const changeTitle = displayText ? `${displayText} · 눌러서 종목 변경` : "종목 입력";
   const hintTitle = hint !== undefined && nameCut ? `${displayText}\n${hint}` : hint;
 
+  const hasCard = isStockCode(code);
+
   const trigger = (
     <button
       ref={triggerRef}
@@ -317,6 +319,8 @@ export function InlineSymbolInput({
       data-inline-symbol-trigger={windowId}
       data-chart-control=""
       data-window-grab=""
+      data-symbol-card={hasCard ? code : undefined}
+      data-own-tooltip={hasCard ? "" : undefined}
       aria-expanded={editing}
       title={hintTitle ?? changeTitle}
       data-hover-tooltip={hint === undefined ? undefined : ""}

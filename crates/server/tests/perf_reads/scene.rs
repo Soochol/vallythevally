@@ -3,12 +3,21 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
+use server::kis::feed::KisFeedParts;
+use server::kis::transport::Transport;
+
 use crate::common::ScriptedTransport;
 use crate::table::Read;
-use crate::{broker_feeds, broker_tape, collected, collector, documents, etf, financials, intraday, investors, live_day, logos, market, micro_summaries, overview, reasons, replay_day, shared_boards, stored_days};
+use crate::{broker_feeds, broker_tape, collected, collector, documents, etf, financials, index_members, intraday, investors, live_day, logos, market, micro_summaries, overview, reasons, replay_day, shared_boards, stored_days};
+
+pub struct Kis {
+    pub transport: Arc<dyn Transport>,
+    pub feed: KisFeedParts,
+}
 
 pub struct Launch {
     pub transport: ScriptedTransport,
+    pub kis: Option<Kis>,
     pub run_dir: PathBuf,
     pub overrides: Vec<(&'static str, OsString)>,
     pub ready: Vec<Arc<AtomicBool>>,
@@ -24,6 +33,7 @@ pub const SCENES: &[Scene] = &[
     Scene { build: documents::build, arm: documents::arm },
     Scene { build: intraday::build, arm: intraday::arm },
     Scene { build: logos::build, arm: logos::arm },
+    Scene { build: index_members::build, arm: index_members::arm },
     Scene { build: collected::build, arm: collected::arm },
     Scene { build: collector::build, arm: collector::arm },
     Scene { build: shared_boards::build, arm: shared_boards::arm },

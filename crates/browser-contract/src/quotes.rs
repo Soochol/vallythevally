@@ -352,6 +352,12 @@ pub struct Fundamentals {
     /// 주.
     #[ts(type = "number | null")]
     pub listed_shares: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub floating_shares: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub floating_rate: Option<f64>,
     /// 배.
     pub per: Option<f64>,
     /// 배.

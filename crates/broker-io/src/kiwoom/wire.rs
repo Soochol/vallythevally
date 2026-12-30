@@ -2117,6 +2117,8 @@ mod tests {
             StockFundamentals {
                 market_cap_won: Some(1_093_838_700_000_000),
                 listed_shares: Some(5_846_279_000),
+                floating_shares: Some(4_383_314_000),
+                floating_pct: Some(75.0),
                 per: Some(28.51),
                 pbr: Some(2.92),
                 roe_pct: Some(10.9),

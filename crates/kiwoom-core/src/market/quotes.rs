@@ -226,6 +226,10 @@ pub struct BasicInfoRow {
     for_exh_rt: String,
     #[serde(default)]
     crd_rt: Value,
+    #[serde(default)]
+    dstr_stk: Value,
+    #[serde(default)]
+    dstr_rt: Value,
     #[serde(rename = "250hgst")]
     high_250: String,
     #[serde(rename = "250lwst")]
@@ -238,6 +242,8 @@ pub struct BasicInfoRow {
 pub struct StockFundamentals {
     pub market_cap_won: Option<u64>,
     pub listed_shares: Option<u64>,
+    pub floating_shares: Option<u64>,
+    pub floating_pct: Option<f64>,
     pub per: Option<f64>,
     pub pbr: Option<f64>,
     pub roe_pct: Option<f64>,
@@ -257,6 +263,8 @@ impl StockFundamentals {
             symbol: browser_contract::SymbolCode(Symbol::Stock(code).as_wire()),
             market_cap: self.market_cap_won,
             listed_shares: self.listed_shares,
+            floating_shares: self.floating_shares,
+            floating_rate: self.floating_pct,
             per: self.per,
             pbr: self.pbr,
             roe: self.roe_pct,
@@ -281,6 +289,7 @@ pub enum StockBasicInfoResponse {
 
 const WON_PER_EOK: u64 = 100_000_000;
 const SHARES_PER_FLO_STK_UNIT: u64 = 1_000;
+const SHARES_PER_DSTR_STK_UNIT: u64 = 1_000;
 
 impl TryFrom<BasicInfoRow> for StockBasicInfoResponse {
     type Error = WireError;
@@ -295,6 +304,8 @@ impl TryFrom<BasicInfoRow> for StockBasicInfoResponse {
         let fundamentals = StockFundamentals {
             market_cap_won: scaled(&r.mac, WON_PER_EOK)?,
             listed_shares: scaled(&r.flo_stk, SHARES_PER_FLO_STK_UNIT)?,
+            floating_shares: r.dstr_stk.as_str().and_then(|s| optional(s, unsigned).ok().flatten()).and_then(|n| n.checked_mul(SHARES_PER_DSTR_STK_UNIT)),
+            floating_pct: r.dstr_rt.as_str().and_then(|s| optional(s, decimal).ok().flatten()),
             per: optional(&r.per, decimal)?,
             pbr: optional(&r.pbr, decimal)?,
             roe_pct: optional(&r.roe, decimal)?,

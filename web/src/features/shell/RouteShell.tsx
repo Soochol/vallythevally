@@ -8,6 +8,7 @@ import { KeyOwnerDialog } from "../direct-feed/KeyOwnerDialog";
 import { MomentHelpHost } from "../moment-help/MomentHelpHost";
 import { ConfirmHost } from "../overlay/Confirm";
 import { TooltipHost } from "../overlay/Tooltip";
+import { SymbolCardHost } from "../symbol-card/SymbolCardHost";
 import { useLoginReturn } from "../../stores/loginReturn";
 import { SunsetNotice } from "../sunset/SunsetNotice";
 import { lazyDialog } from "./lazyDialog";
@@ -91,6 +92,7 @@ export function RouteShell({ children, signedOutRedirect = false, overlaysEnable
           <Toast />
           <ConfirmHost />
           <TooltipHost />
+          <SymbolCardHost />
         </>
       )}
     </>

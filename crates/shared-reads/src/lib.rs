@@ -97,6 +97,7 @@ pub struct Reads {
     etf: Option<Arc<EtfReads>>,
     market: Option<Arc<MarketReads>>,
     quotes: Arc<MarketReads>,
+    index_members: Arc<server::index_members::IndexMembersBook>,
     collected: Arc<CollectedReads>,
     collector_paths: CollectorPaths,
     shared_dir: PathBuf,
@@ -203,7 +204,8 @@ impl Reads {
         let quote_minutes = collected.new_quote_cache();
         let overview = MarketOverview::default();
         overview.set_financial_db_path(config.financial_db.clone());
-        Ok(Arc::new(Reads { shared, symbols, loaded_symbols: Mutex::new(None), financials, catalog, screener, screener_db: config.screener_db.clone(), pattern: Arc::new(server::pattern_run::PatternService::default()), etf, market, quotes, collected, collector_paths: paths, shared_dir: config.shared_dir.clone(), quote_minutes, clock, overview, overview_snapshots: MemorySnapshots::default(), query, backtest }))
+        let index_members = server::index_members::IndexMembersBook::from_env(clock.clone());
+        Ok(Arc::new(Reads { shared, symbols, index_members, loaded_symbols: Mutex::new(None), financials, catalog, screener, screener_db: config.screener_db.clone(), pattern: Arc::new(server::pattern_run::PatternService::default()), etf, market, quotes, collected, collector_paths: paths, shared_dir: config.shared_dir.clone(), quote_minutes, clock, overview, overview_snapshots: MemorySnapshots::default(), query, backtest }))
     }
 
     pub fn start(self: &Arc<Self>, config: &ReadsConfig) -> Vec<tokio::task::JoinHandle<()>> {
@@ -326,6 +328,7 @@ impl Reads {
             .route(RANKINGS_PATH, post(rankings).layer(DefaultBodyLimit::disable()))
             .route("/api/symbols/{code}/quote-totals", get(|State(r): State<Arc<Reads>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>| async move { server::quote_minutes::totals_from(&r.quote_sources(), &r.quote_minutes, &code, &q).await.map(Json) }))
             .route("/api/symbols/{code}/quote-depth", get(|State(r): State<Arc<Reads>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>| async move { server::quote_minutes::depth_from(&r.quote_sources(), &r.quote_minutes, &code, &q).await.map(Json) }))
+            .merge(server::index_members::routes(self.index_members.clone()))
             .merge(reads::overview_routes::<Reads>())
             .with_state(self.clone());
         match &self.query {

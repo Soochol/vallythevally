@@ -237,7 +237,7 @@ export const TapeCell = memo(function TapeCell({
       {...dragProps}
     >
       <header className="tm-card-head">
-        <span className="tm-card-title" title={name}>{name}</span>
+        <span className="tm-card-title" data-symbol-card={code} title={name}>{name}</span>
         <button
           type="button"
           className="tm-venue"

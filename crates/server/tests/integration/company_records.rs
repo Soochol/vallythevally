@@ -8,7 +8,7 @@ fn disclosure(receipt: &str, title: &str) -> std::collections::BTreeMap<String, 
 }
 
 fn statement(receipt: &str) -> Statement {
-    Statement { basis: Basis::CFS, source_failure: None, accounts: vec![Account {
+    Statement { basis: Basis::CFS, source_failure: None, source_revision: 0, accounts: vec![Account {
         fields: [("rcept_no".into(), receipt.into())].into_iter().collect(),
         current_period: Verification::Unverified("synthetic".into()),
         cumulative_period: Verification::Unverified("synthetic".into()),
@@ -350,4 +350,34 @@ fn report_failure_takes_priority_over_empty_published_reports_without_top_level_
     assert_eq!(snapshot.failure, None);
     assert!(snapshot.collection.reports.is_empty());
     assert!(snapshot.collection.staged_reports.is_some());
+}
+
+fn unread_report(receipt: &str) -> Report {
+    let mut report = published_report("11012", receipt);
+    for account in &mut report.statement.data.as_mut().unwrap().accounts {
+        account.current_period = Verification::Unverified("matching_context_missing".into());
+    }
+    report
+}
+
+fn stored_with(report: Report) -> CompanyRecord {
+    CompanyRecord::new(Collection { reports: [("2024/11012".into(), report)].into_iter().collect(), refresh_version: 1, disclosure_version: 1, last_checked_at: Some(100), ..Default::default() })
+}
+
+#[test]
+fn reports_misread_for_https_taxonomies_ask_for_their_source_once() {
+    let mut record = stored_with(unread_report("20260814000001"));
+    let mut report = record.report(2024, "11012", false).unwrap();
+    assert!(report.needs_statement());
+    assert!(matches!(report.pending_statement(), Some(StatementRequest::Xbrl { basis: Basis::CFS, rows }) if rows[0]["rcept_no"] == "20260814000001"));
+    let mut still_unverified = unread_report("20260814000001").statement.data.unwrap();
+    still_unverified.source_revision = server::financials::xbrl::HTTPS_TAXONOMY_REVISION;
+    report.complete_statement(Ok(Some(still_unverified)), 200);
+    report.finish();
+    assert!(!record.report(2024, "11012", false).unwrap().needs_statement());
+}
+
+#[test]
+fn unverified_reports_from_before_https_taxonomies_are_left_alone() {
+    assert!(!stored_with(unread_report("20180814000001")).report(2024, "11012", false).unwrap().needs_statement());
 }

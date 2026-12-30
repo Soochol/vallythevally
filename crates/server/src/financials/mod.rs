@@ -200,7 +200,7 @@ impl Financials {
                 }
             }
         }
-        Ok(StatementStep::Done(Some(Statement { basis, accounts, source_failure })))
+        Ok(StatementStep::Done(Some(Statement { basis, accounts, source_failure, source_revision: xbrl::HTTPS_TAXONOMY_REVISION })))
     }
 }
 

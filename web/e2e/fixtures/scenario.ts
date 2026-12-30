@@ -5,6 +5,8 @@ import type { BrowserContext, Request, Route, WebSocketRoute } from "@playwright
 import type { Bar } from "../../src/api/generated/Bar";
 import type { BarsPage } from "../../src/api/generated/BarsPage";
 import type { ClientMessage } from "../../src/api/generated/ClientMessage";
+import type { IndexMembers } from "../../src/api/generated/IndexMembers";
+import type { InvestorDayHistory } from "../../src/api/generated/InvestorDayHistory";
 import type { CollectorAccess } from "../../src/api/generated/CollectorAccess";
 import type { ConnectionStatus } from "../../src/api/generated/ConnectionStatus";
 import type { FinancialsPage } from "../../src/api/generated/FinancialsPage";
@@ -445,6 +447,9 @@ export class Scenario {
       return { body: { direction, items: [] } satisfies MoveReasonList };
     }
     if (path === "/api/symbol-logos" && method === "GET") return { body: [] };
+    const investorDays = /^\/api\/symbols\/([^/]+)\/investor-days$/.exec(path);
+    if (investorDays && method === "GET") return { body: { unit: url.searchParams.get("unit") === "shares" ? "shares" : "amount", symbol: decodeURIComponent(investorDays[1]!), from: url.searchParams.get("from") ?? "", to: url.searchParams.get("to") ?? "", coverage: { kind: "whole_range" }, days: [], source: "kiwoom", skippedDays: [], undatedRows: [] } satisfies InvestorDayHistory };
+    if (path === "/api/index-members" && method === "GET") return { body: { kospi200: [], kosdaq150: [], krx300: [] } satisfies IndexMembers };
     if (path === "/api/news" && method === "GET") return { body: { items: [], nextCursor: null } };
     const indexBars = indexMinuteBarsBaseline(url, method, this.now);
     if (indexBars) return indexBars;

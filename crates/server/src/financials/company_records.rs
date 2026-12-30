@@ -3,7 +3,8 @@ use std::collections::BTreeMap;
 use domain::KstTime;
 
 use super::client::{Row, field};
-use super::model::{Collection, Dividend, Failure, Fetch, Report, Security, Statement, StatementRequest};
+use super::model::{Collection, Dividend, Failure, Fetch, Report, Security, Statement, StatementRequest, Verification};
+use super::xbrl::{FIRST_HTTPS_TAXONOMY_RECEIPT_DATE, HTTPS_TAXONOMY_REVISION};
 
 #[derive(Clone, Copy)]
 pub enum AttemptKind { Recent, ResumedRecent, Continue }
@@ -67,6 +68,7 @@ impl CompanyRecord {
                 && report.statement.data.as_ref().is_none_or(|statement| statement.source_failure.is_none())
         }) { return None; }
         let mut report = collection.working_reports().get(&key).cloned().unwrap_or_else(|| Report { statement_request: None, business_year: year, report_code: code.into(), statement: Default::default(), dividends: Default::default() });
+        if report.statement_request.is_none() && !statement_outdated(&report, &collection.disclosures) { report.statement_request = https_taxonomy_reread(&report); }
         let outdated = statement_outdated(&report, &collection.disclosures) || dividends_outdated(&report, &collection.disclosures);
         let retry_source = report.statement.data.as_ref().is_some_and(|s| s.source_failure.is_some());
         let statement_due = report.statement_request.is_some() || statement_outdated(&report, &collection.disclosures) || report.statement.checked_at.is_none() || report.statement.failure.is_some() || retry_source || (report.statement.absent && (outdated || report.statement.snapshot_version() < collection.unpublished_check_version));
@@ -222,6 +224,15 @@ fn unmatched_disclosures(collection: &Collection, disclosures: &[Row]) -> bool {
             receipts.contains(field(known, "rcept_no")) && filing_title(field(known, "report_nm")) == filing_title(field(row, "report_nm"))
         })
     })
+}
+
+fn https_taxonomy_reread(report: &Report) -> Option<StatementRequest> {
+    let statement = report.statement.data.as_ref()?;
+    let misread = statement.source_revision < HTTPS_TAXONOMY_REVISION
+        && statement.accounts.iter().all(|account| field(&account.fields, "rcept_no") >= FIRST_HTTPS_TAXONOMY_RECEIPT_DATE)
+        && statement.accounts.iter().all(|account| [&account.current_period, &account.cumulative_period].into_iter().all(|period| matches!(period, Verification::Unverified(_))))
+        && statement.accounts.iter().any(|account| matches!(&account.current_period, Verification::Unverified(reason) if reason == "matching_context_missing"));
+    misread.then(|| StatementRequest::Xbrl { basis: statement.basis, rows: statement.accounts.iter().map(|account| account.fields.clone()).collect() })
 }
 
 fn statement_outdated(report: &Report, disclosures: &[Row]) -> bool {

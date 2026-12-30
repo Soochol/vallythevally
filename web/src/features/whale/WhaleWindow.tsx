@@ -137,7 +137,7 @@ const RankRow = memo(function RankRow({
   return (
     <SymbolRow {...row}>
       <td className="wh-sub">{rank}</td>
-      <td className="wh-name">{row.name ?? "—"}</td>
+      <td className="wh-name"><span data-symbol-card={row.symbol}>{row.name ?? "—"}</span></td>
       <DayRateCell symbol={row.symbol} />
       {barPct !== null && (
         <td aria-hidden="true">
@@ -171,7 +171,7 @@ const TradeRow = memo(function TradeRow({
   return (
     <SymbolRow {...row}>
       <td className="wh-sub">{formatWhaleTime(at, compactTime)}</td>
-      <td className="wh-name">{row.name ?? "—"}</td>
+      <td className="wh-name"><span data-symbol-card={row.symbol}>{row.name ?? "—"}</span></td>
       <DayRateCell symbol={row.symbol} />
       <td className={`wh-num ${side === "buy" ? "wh-up" : "wh-down"}`}>{formatWonShort(side === "buy" ? amountWon : -amountWon, true)}</td>
       {showNet && <td className={`wh-num wh-net ${signTone(netWon ?? 0)}`} data-testid="whale-net">{netWon === null ? "—" : formatWonShort(netWon, true)}</td>}

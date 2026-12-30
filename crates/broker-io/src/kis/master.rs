@@ -2,7 +2,7 @@ use std::fmt;
 use std::io::{Cursor, Read};
 use std::time::Duration;
 
-use domain::{Listing, ListingRow, SymbolInfo, classify};
+use domain::{Listing, ListingRow, StockCode, SymbolInfo, classify};
 use futures::future::BoxFuture;
 
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(60);
@@ -16,16 +16,25 @@ const SPAC_CLASS_NAME: &str = "스팩";
 const FLAG_YES: &str = "Y";
 const SHRINK_DENOMINATOR: usize = 2;
 
-const KOSPI_TAIL_WIDTHS: [usize; 69] = [
-    2, 1, 4, 4, 4, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 9, 5, 5, 1, 1, 1, 2, 1, 1, 1, 2, 2, 2, 3, 1, 3, 12, 12, 8, 15, 21, 2, 7, 1, 1, 1, 1, 9, 9, 9, 5, 9, 8, 9, 3, 1, 1, 1,
+const KOSPI_TAIL_WIDTHS: [usize; 70] = [
+    2, 1, 4, 4, 4, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 9, 5, 5, 1, 1, 1, 2, 1, 1, 1, 2, 2, 2, 3, 1, 3, 12, 12, 8, 15, 21, 2, 7, 1, 1, 1, 1, 1, 9, 9, 9, 5, 9, 8, 9, 3, 1, 1, 1,
 ];
-const KOSDAQ_TAIL_WIDTHS: [usize; 62] =
-    [2, 1, 4, 4, 4, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 9, 5, 5, 1, 1, 1, 2, 1, 1, 1, 2, 2, 2, 3, 1, 3, 12, 12, 8, 15, 21, 2, 7, 1, 1, 1, 1, 9, 9, 9, 5, 9, 8, 9, 3, 1, 1];
+const KOSDAQ_TAIL_WIDTHS: [usize; 64] =
+    [2, 1, 4, 4, 4, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 9, 5, 5, 1, 1, 1, 2, 1, 1, 1, 2, 2, 2, 3, 1, 3, 12, 12, 8, 15, 21, 2, 7, 1, 1, 1, 1, 9, 9, 9, 5, 9, 8, 9, 3, 1, 1, 1];
 const KOSPI_TAIL_CHARS: usize = 227;
 const KOSDAQ_TAIL_CHARS: usize = 221;
 const GROUP_FIELD: usize = 0;
 const KOSPI_SPAC_FIELD: usize = 19;
 const KOSDAQ_SPAC_FIELD: usize = 14;
+const KOSPI200_SECTOR_FIELD: usize = 8;
+const KOSPI_KRX300_FIELD: usize = 57;
+const KOSDAQ150_FIELD: usize = 25;
+const KOSDAQ_KRX300_FIELD: usize = 52;
+const NO_KOSPI200_SECTOR: [&str; 3] = ["", "0", "N"];
+const KOSPI200_SIZE: usize = 200;
+const KOSDAQ150_SIZE: usize = 150;
+const KRX300_SIZE: usize = 300;
+const INDEX_SIZE_TOLERANCE: usize = 20;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MasterMarket {
@@ -99,6 +108,7 @@ pub enum MasterError {
     Columns { market: MasterMarket, line: usize },
     Empty(MasterMarket),
     Shrunk { market: MasterMarket, previous: usize, now: usize },
+    IndexSize { index: &'static str, expected: usize, found: usize },
 }
 
 impl fmt::Display for MasterError {
@@ -110,6 +120,7 @@ impl fmt::Display for MasterError {
             MasterError::Columns { market, line } => write!(f, "한투 {} 종목 마스터 {line}번째 줄에 열이 모자랍니다", market.label()),
             MasterError::Empty(market) => write!(f, "한투 {} 종목 마스터에 종목이 없습니다", market.label()),
             MasterError::Shrunk { market, previous, now } => write!(f, "한투 {} 종목 마스터의 종목 수가 {previous}개에서 {now}개로 절반 넘게 줄었습니다", market.label()),
+            MasterError::IndexSize { index, expected, found } => write!(f, "한투 종목 마스터의 {index} 종목 수가 {expected}개 안팎이어야 하는데 {found}개입니다"),
         }
     }
 }
@@ -219,11 +230,7 @@ pub async fn load_master(download: &dyn MasterDownload, previous: Option<MasterC
     let (kospi, kosdaq) = futures::future::join(download.download(MasterMarket::Kospi), download.download(MasterMarket::Kosdaq)).await;
     let mut listing = MasterListing { stocks: Vec::new(), counts: MasterCounts::default(), unrecognized: Vec::new() };
     for (market, archive) in [(MasterMarket::Kospi, kospi?), (MasterMarket::Kosdaq, kosdaq?)] {
-        let text = unpack_mst_archive(&archive).map_err(|err| match err {
-            UnpackError::Archive => MasterError::Archive(market),
-            UnpackError::Encoding => MasterError::Encoding(market),
-        })?;
-        let rows = parse_master(market, &text)?;
+        let rows = parse_master(market, &unpack_master(market, &archive)?)?;
         for row in rows {
             match classify(&row) {
                 Listing::Include(info) => {
@@ -240,9 +247,68 @@ pub async fn load_master(download: &dyn MasterDownload, previous: Option<MasterC
     Ok(listing)
 }
 
-pub fn parse_master(market: MasterMarket, text: &str) -> Result<Vec<ListingRow>, MasterError> {
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct IndexMembers {
+    pub kospi200: Vec<StockCode>,
+    pub kosdaq150: Vec<StockCode>,
+    pub krx300: Vec<StockCode>,
+}
+
+impl IndexMembers {
+    fn checked(self) -> Result<IndexMembers, MasterError> {
+        for (index, expected, found) in [("코스피200", KOSPI200_SIZE, self.kospi200.len()), ("코스닥150", KOSDAQ150_SIZE, self.kosdaq150.len()), ("KRX300", KRX300_SIZE, self.krx300.len())] {
+            if found.abs_diff(expected) > INDEX_SIZE_TOLERANCE {
+                return Err(MasterError::IndexSize { index, expected, found });
+            }
+        }
+        Ok(self)
+    }
+}
+
+pub async fn load_index_members(download: &dyn MasterDownload) -> Result<IndexMembers, MasterError> {
+    let (kospi, kosdaq) = futures::future::join(download.download(MasterMarket::Kospi), download.download(MasterMarket::Kosdaq)).await;
+    let mut members = IndexMembers::default();
+    for (market, archive) in [(MasterMarket::Kospi, kospi?), (MasterMarket::Kosdaq, kosdaq?)] {
+        for line in master_lines(market, &unpack_master(market, &archive)?)? {
+            let Ok(code) = StockCode::parse(&line.code) else { continue };
+            let (own_index, in_own_index, krx300_field) = match market {
+                MasterMarket::Kospi => (&mut members.kospi200, !NO_KOSPI200_SECTOR.contains(&line.field(KOSPI200_SECTOR_FIELD).as_str()), KOSPI_KRX300_FIELD),
+                MasterMarket::Kosdaq => (&mut members.kosdaq150, line.field(KOSDAQ150_FIELD) == FLAG_YES, KOSDAQ_KRX300_FIELD),
+            };
+            if in_own_index {
+                own_index.push(code);
+            }
+            if line.field(krx300_field) == FLAG_YES {
+                members.krx300.push(code);
+            }
+        }
+    }
+    members.checked()
+}
+
+fn unpack_master(market: MasterMarket, archive: &[u8]) -> Result<String, MasterError> {
+    unpack_mst_archive(archive).map_err(|err| match err {
+        UnpackError::Archive => MasterError::Archive(market),
+        UnpackError::Encoding => MasterError::Encoding(market),
+    })
+}
+
+struct MasterLine {
+    market: MasterMarket,
+    code: String,
+    name: String,
+    tail: Vec<char>,
+}
+
+impl MasterLine {
+    fn field(&self, field: usize) -> String {
+        tail_field(self.market, &self.tail, field)
+    }
+}
+
+fn master_lines(market: MasterMarket, text: &str) -> Result<Vec<MasterLine>, MasterError> {
     let tail_chars = market.tail_chars();
-    let mut rows = Vec::new();
+    let mut lines = Vec::new();
     for (index, line) in text.lines().enumerate().filter(|(_, line)| !line.trim().is_empty()) {
         let chars: Vec<char> = line.chars().collect();
         if chars.len() < NAME_START + tail_chars {
@@ -250,14 +316,19 @@ pub fn parse_master(market: MasterMarket, text: &str) -> Result<Vec<ListingRow>,
         }
         let head_end = chars.len() - tail_chars;
         let text_of = |range: std::ops::Range<usize>| chars[range].iter().collect::<String>();
-        let tail = |field: usize| tail_field(market, &chars[head_end..], field);
-        let Some(market_code) = market.market_code_of_group(tail(GROUP_FIELD).as_str()) else {
+        lines.push(MasterLine { market, code: normalized_code(text_of(0..SHORT_CODE_WIDTH).trim()), name: text_of(NAME_START..head_end).trim().to_owned(), tail: chars[head_end..].to_vec() });
+    }
+    Ok(lines)
+}
+
+pub fn parse_master(market: MasterMarket, text: &str) -> Result<Vec<ListingRow>, MasterError> {
+    let mut rows = Vec::new();
+    for line in master_lines(market, text)? {
+        let Some(market_code) = market.market_code_of_group(line.field(GROUP_FIELD).as_str()) else {
             continue;
         };
-        let code = normalized_code(text_of(0..SHORT_CODE_WIDTH).trim());
-        let name = text_of((NAME_START).min(head_end)..head_end).trim().to_owned();
-        let company_class_name = if tail(market.spac_field()) == FLAG_YES { SPAC_CLASS_NAME } else { "" };
-        rows.push(ListingRow { code, name, market_code: market_code.into(), company_class_name: company_class_name.into(), ..ListingRow::default() });
+        let company_class_name = if line.field(market.spac_field()) == FLAG_YES { SPAC_CLASS_NAME } else { "" };
+        rows.push(ListingRow { code: line.code, name: line.name, market_code: market_code.into(), company_class_name: company_class_name.into(), ..ListingRow::default() });
     }
     if rows.is_empty() {
         return Err(MasterError::Empty(market));
@@ -323,5 +394,62 @@ mod tests {
         let text = format!("{}\n005930 짧은 줄", line(MasterMarket::Kospi, "005930", "삼성전자", "ST", false));
         assert_eq!(parse_master(MasterMarket::Kospi, &text), Err(MasterError::Columns { market: MasterMarket::Kospi, line: 2 }));
         assert_eq!(parse_master(MasterMarket::Kospi, "\n \n"), Err(MasterError::Empty(MasterMarket::Kospi)));
+    }
+
+    #[test]
+    fn the_column_widths_fill_the_whole_tail() {
+        for market in MasterMarket::ALL {
+            assert_eq!(market.tail_widths().iter().sum::<usize>(), market.tail_chars(), "{market:?}");
+        }
+    }
+
+    struct Files {
+        kospi: String,
+        kosdaq: String,
+    }
+
+    impl MasterDownload for Files {
+        fn download(&self, market: MasterMarket) -> BoxFuture<'static, Result<Vec<u8>, MasterError>> {
+            use std::io::Write;
+            let text = match market {
+                MasterMarket::Kospi => &self.kospi,
+                MasterMarket::Kosdaq => &self.kosdaq,
+            };
+            let mut archive = Cursor::new(Vec::new());
+            let mut writer = zip::ZipWriter::new(&mut archive);
+            writer.start_file("code.mst", zip::write::SimpleFileOptions::default()).unwrap();
+            writer.write_all(&encoding_rs::EUC_KR.encode(text).0).unwrap();
+            writer.finish().unwrap();
+            Box::pin(async move { Ok(archive.into_inner()) })
+        }
+    }
+
+    fn member_line(market: MasterMarket, code: usize, flags: &[(usize, char)]) -> String {
+        let mut chars: Vec<char> = line(market, &format!("{code:06}"), "가상", "ST", false).chars().collect();
+        let tail_start = chars.len() - market.tail_chars();
+        for (field, flag) in flags {
+            let offset: usize = market.tail_widths()[..*field].iter().sum();
+            chars[tail_start + offset] = *flag;
+        }
+        chars.into_iter().collect()
+    }
+
+    fn files(kospi200: usize) -> Files {
+        let kospi = (0..400).map(|n| member_line(MasterMarket::Kospi, 1_000 + n, &[(KOSPI200_SECTOR_FIELD, if n < kospi200 { 'A' } else { '0' }), (KOSPI_KRX300_FIELD, if n < 220 { 'Y' } else { 'N' })]));
+        let kosdaq = (0..300).map(|n| member_line(MasterMarket::Kosdaq, 5_000 + n, &[(KOSDAQ150_FIELD, if n < 150 { 'Y' } else { 'N' }), (KOSDAQ_KRX300_FIELD, if n < 80 { 'Y' } else { 'N' })]));
+        Files { kospi: kospi.collect::<Vec<_>>().join("\n"), kosdaq: kosdaq.collect::<Vec<_>>().join("\n") }
+    }
+
+    #[tokio::test]
+    async fn index_members_are_read_from_their_own_columns_of_both_markets() {
+        let members = load_index_members(&files(200)).await.unwrap();
+        assert_eq!((members.kospi200.len(), members.kosdaq150.len(), members.krx300.len()), (200, 150, 300));
+        assert_eq!((members.kospi200[0].as_str(), members.kosdaq150[149].as_str()), ("001000", "005149"));
+        assert_eq!((members.krx300[219].as_str(), members.krx300[220].as_str()), ("001219", "005000"));
+    }
+
+    #[tokio::test]
+    async fn a_member_count_far_from_the_index_size_rejects_the_file() {
+        assert_eq!(load_index_members(&files(0)).await, Err(MasterError::IndexSize { index: "코스피200", expected: 200, found: 0 }));
     }
 }

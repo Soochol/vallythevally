@@ -392,6 +392,8 @@ impl MarketSource for KisMarket {
             Ok(Some(StockFundamentals {
                 market_cap_won: whole(&row.hts_avls).and_then(|eok| eok.checked_mul(WON_PER_EOK)),
                 listed_shares: whole(&row.lstn_stcn),
+                floating_shares: None,
+                floating_pct: None,
                 per: float(&row.per),
                 pbr: float(&row.pbr),
                 roe_pct: None,
