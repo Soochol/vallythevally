@@ -74,7 +74,7 @@ function RankingTableRowFrame({ windowId, row, line, parts, activeRow, onChoose,
       {parts.includes("rank") && <td className="rk-rank">{row.rank}</td>}
       {parts.includes("mark") && <td><SymbolMark code={row.code} name={row.name} /></td>}
       <td className="rk-name">
-        <b data-symbol-card={row.code} title={[row.name, ...untold.map((c) => `${c.label} ${c.cell(row).text}`)].join("\n")}>{row.name}</b>
+        <b title={[row.name, ...untold.map((c) => `${c.label} ${c.cell(row).text}`)].join("\n")}>{row.name}</b>
         <small><Figure column={line.price} row={row} /></small>
       </td>
       {withQuote && (

@@ -126,7 +126,7 @@ const PastResultRow = memo(function PastResultRow({
               className="block w-full min-w-0 text-left"
             >
               <span className="flex min-w-0 items-center gap-1">
-                <SymbolName name={row.name} code={row.symbol} />
+                <SymbolName name={row.name} />
               </span>
             </button>
           )}

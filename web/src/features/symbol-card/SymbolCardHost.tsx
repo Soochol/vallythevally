@@ -6,8 +6,7 @@ import { TipDrop } from "../overlay/TipDrop";
 
 const SymbolCard = lazy(() => import("./SymbolCard").then((module) => ({ default: module.SymbolCard })));
 
-const HEAD_DELAY_MS = 300;
-const LIST_DELAY_MS = 600;
+const HOVER_DELAY_MS = 300;
 const NEIGHBOR_WINDOW_MS = 300;
 const CARD_ROOM = 350 + 2 * OVERLAY_GAP;
 
@@ -50,7 +49,7 @@ function useHoveredSymbol(): ShownCard | null {
       if (target === null || event.pointerType === "touch" || event.buttons !== 0) return;
       const code = target.dataset.symbolCard!;
       const isNeighbor = performance.now() - closedAt < NEIGHBOR_WINDOW_MS;
-      const delay = isNeighbor ? 0 : target.hasAttribute("data-window-grab") ? HEAD_DELAY_MS : LIST_DELAY_MS;
+      const delay = isNeighbor ? 0 : HOVER_DELAY_MS;
       timer = setTimeout(() => {
         if (!target.isConnected || target.getAttribute("aria-expanded") === "true") return;
         isOpen = true;

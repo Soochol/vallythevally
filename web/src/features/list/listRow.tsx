@@ -26,8 +26,8 @@ const RATE_MARK: Record<ChangeDirection, string> = { up: "▲", down: "▼", fla
 
 export const listRowFill = (active: boolean) => (active ? "bg-accent-soft" : "hover:bg-[var(--hover)]");
 
-export function SymbolName({ name, id, code }: { name: string; id?: string; code?: string }) {
-  return <b id={id} title={name} data-symbol-card={code} className="block min-w-0 truncate text-row font-[500] tracking-[-0.01em] text-text">{name}</b>;
+export function SymbolName({ name, id }: { name: string; id?: string }) {
+  return <b id={id} title={name} className="block min-w-0 truncate text-row font-[500] tracking-[-0.01em] text-text">{name}</b>;
 }
 
 export function PriceText({ children, direction, id }: { children: ReactNode; direction?: ChangeDirection; id?: string }) {
