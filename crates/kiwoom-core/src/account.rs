@@ -156,7 +156,8 @@ pub fn kiwoom_open_orders(pages: &[KiwoomOpenOrdersPage], account: &BrokerAccoun
         let waiting = is_stop_limit_label(&row.trde_tp) && trigger > 0 && limit > 0 && filled == 0;
         let price = if waiting { OrderPrice::StopLimit { trigger, limit } } else { price_from_label(&row.trde_tp, limit) };
         let credit = row.io_tp_nm.contains("신용");
-        out.push(OpenOrder { order_no: order_no(&row.ord_no)?, symbol: stock_code(&row.stk_cd)?, side: side_from_labels(&[&row.io_tp_nm, &row.trde_tp])?, price, quantity: small(quantity)?, remaining_quantity: small(remaining)?, placed_at_ms: clock_ms_on_day_of(&row.tm, now_ms)?, credit });
+        let route = kiwoom_route(row).and_then(|route| fill_venue(&[route])).ok();
+        out.push(OpenOrder { order_no: order_no(&row.ord_no)?, symbol: stock_code(&row.stk_cd)?, side: side_from_labels(&[&row.io_tp_nm, &row.trde_tp])?, price, quantity: small(quantity)?, remaining_quantity: small(remaining)?, placed_at_ms: clock_ms_on_day_of(&row.tm, now_ms)?, credit, route });
     }
     Ok(out)
 }
@@ -464,12 +465,13 @@ mod tests {
         let page: KiwoomOpenOrdersPage = serde_json::from_value(json!({
             "oso": [
                 {"ord_no": "0001", "stk_cd": "005930", "ord_qty": "5", "ord_pric": "70000", "oso_qty": "5", "io_tp_nm": "+현금매수", "trde_tp": "보통", "tm": "093000", "stex_tp": "1"},
-                {"ord_no": "0002", "stk_cd": "000660", "ord_qty": "2", "ord_pric": "180000", "oso_qty": "2", "io_tp_nm": "+신용매수", "trde_tp": "보통", "tm": "093100", "stex_tp": "1"}
+                {"ord_no": "0002", "stk_cd": "000660", "ord_qty": "2", "ord_pric": "180000", "oso_qty": "2", "io_tp_nm": "+신용매수", "trde_tp": "보통", "tm": "093100", "stex_tp": ""}
             ]
         })).unwrap();
         let account = BrokerAccountNo::parse("12345678").unwrap();
         let open = kiwoom_open_orders(&[page], &account, 1_764_460_800_000).unwrap();
         assert_eq!((open[0].credit, open[1].credit), (false, true));
+        assert_eq!((open[0].route, open[1].route), (Some(contract::gateway::OrderVenue::Krx), None));
 
         let page2: KiwoomOpenOrdersPage = serde_json::from_value(json!({
             "oso": [

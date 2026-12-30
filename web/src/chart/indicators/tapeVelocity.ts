@@ -2,6 +2,7 @@ import type { FeedTrade } from "../../api/generated/FeedTrade";
 import type { Period } from "../../api/generated/Period";
 import type { TapeVelocityPoint } from "../../api/generated/TapeVelocityPoint";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
+import { feedTradeSide } from "../../feed/tradeSide";
 import { minutePeriodMinutes } from "../../lib/symbol";
 import { formatMillionWonValue } from "./flowSeries";
 import { bucketStartSec } from "./microSeries";
@@ -47,8 +48,10 @@ export function applyLiveTradeToTape(
   const tickTurnoverMillionWon = (tick.price * Math.abs(tick.qty)) / 1_000_000;
   bucket.tickCount += 1;
   bucket.turnoverMillionWon += tickTurnoverMillionWon;
-  if (tick.qty > 0) bucket.buyTurnoverMillionWon += tickTurnoverMillionWon;
-  else bucket.sellTurnoverMillionWon += tickTurnoverMillionWon;
+  const side = feedTradeSide(tick);
+  const buyShare = side === "none" ? 0.5 : side === "buy" ? 1 : 0;
+  bucket.buyTurnoverMillionWon += tickTurnoverMillionWon * buyShare;
+  bucket.sellTurnoverMillionWon += tickTurnoverMillionWon * (1 - buyShare);
   if (tick.strength !== null && Number.isFinite(tick.strength)) {
     bucket.strength = tick.strength;
   }

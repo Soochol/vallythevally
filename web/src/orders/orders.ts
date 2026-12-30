@@ -6,7 +6,7 @@ import type { OrderFunding } from "../api/generated/contract/OrderFunding";
 import type { TradingCreditOrderable } from "../api/generated/TradingCreditOrderable";
 import { cashMarginLimit } from "./order/funds";
 import type { NotedCommand } from "./order/notedCommand";
-import { canAmend, capabilitiesOf, orderVenueOf, priceKindSupported, routeSupported } from "./order/orderCapabilities";
+import { canAmend, capabilitiesOf, orderVenueOf, priceKindSupported, routeOfOrderVenue, routeSupported } from "./order/orderCapabilities";
 import { isBroker } from "../lib/brokers";
 import { KST_OFFSET_SECONDS } from "../lib/kst";
 import { isAccountCall } from "../vault/accountQuery";
@@ -497,7 +497,7 @@ export class DirectOrders {
       status: "접수",
       orderedAt: kstClock(order.placedAtMs),
       originalOrderNo: null,
-      venue: "krx",
+      venue: routeOfOrderVenue(order.route ?? "krx"),
       credit: order.credit,
       ...(order.price.kind === "after_hours_close" ? { afterHours: order.price.session } : {}),
       ...(order.price.kind === "stop_limit" ? { stopPrice: order.price.trigger } : {}),
@@ -559,7 +559,7 @@ export class DirectOrders {
   }
 
   private async executionRow({ orderNo, symbol, side, quantity, price, filledAtMs, venue, cost }: Fill): Promise<TradingExecution> {
-    return { orderNo, code: symbol, name: await this.deps.nameOf(symbol), side, quantity, price, time: kstClock(filledAtMs), venue: venue === "sor" ? "combined" : venue, ...(cost && { cost }) };
+    return { orderNo, code: symbol, name: await this.deps.nameOf(symbol), side, quantity, price, time: kstClock(filledAtMs), venue: routeOfOrderVenue(venue), ...(cost && { cost }) };
   }
 
   async executions(account: string | null): Promise<TradingExecutions> {

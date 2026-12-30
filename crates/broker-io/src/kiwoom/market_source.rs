@@ -358,8 +358,4 @@ impl<S: KiwoomSource> MarketSource for S {
     fn program_trades_page(&self, code: StockCode, today: KstDate, cursor: Option<Cursor>, priority: Priority) -> BoxFuture<'_, Result<TapePage<api::ProgramTradePoint>, SourceError>> {
         Box::pin(program_trades_page(self, code, today, cursor, priority))
     }
-
-    fn supports_past_program_trades(&self) -> bool {
-        true
-    }
 }

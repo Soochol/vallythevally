@@ -6,6 +6,7 @@ import type { TradeTape } from "../api/generated/TradeTape";
 import type { TradeTapeOlder } from "../api/generated/TradeTapeOlder";
 import type { Venue } from "../api/generated/Venue";
 import { appendStrengths, replaceStrengthRange, type StrengthPoint } from "./strengthTrend";
+import { feedTradeSide, tradeSide, type TradeSide } from "./tradeSide";
 
 export const MAX_TAPE_ROWS = 500;
 export const MAX_HELD_ROWS = 5_000;
@@ -31,7 +32,7 @@ export const isMinAmountKey = (x: unknown): x is MinAmountKey => MIN_AMOUNT_OPTI
 
 export const minAmountWon = (key: MinAmountKey): number => MIN_AMOUNT_OPTIONS.find((o) => o.value === key)!.won;
 
-export type TradeSide = "buy" | "sell" | "none";
+export type { TradeSide };
 export type TradeOrigin = "history" | "live";
 
 export interface TradeRow {
@@ -183,8 +184,6 @@ export function joinCollectedOpening(tape: TradeTape, collected: CollectedOpenin
   if (complete.length === 0 || collected.newestSecond <= incompleteSecond) return { tape, restart: true };
   return { tape: { ...tape, trades: complete }, restart: false };
 }
-
-const sideOf = (signedQuantity: number): TradeSide => (signedQuantity > 0 ? "buy" : signedQuantity < 0 ? "sell" : "none");
 
 export const entrySecond = (entry: TapeEntry): number => (entry.kind === "trade" ? entry.secondOfDay : entry.fromSecond);
 
@@ -513,7 +512,7 @@ function tradePrintRows(trades: readonly TradePrint[], startKey: number): TradeR
   trades.forEach((print: TradePrint, index) => {
     const second = parseClockSecond(print.time);
     if (second === null) return;
-    rows.push({ kind: "trade", key: `h${startKey + index}`, origin: "history", secondOfDay: second, price: print.price, quantity: Math.abs(print.quantity), side: sideOf(print.quantity), venue: print.exchange, receivedAt: 0 });
+    rows.push({ kind: "trade", key: `h${startKey + index}`, origin: "history", secondOfDay: second, price: print.price, quantity: Math.abs(print.quantity), side: tradeSide(print.quantity, print.unsided), venue: print.exchange, receivedAt: 0 });
   });
   return rows;
 }
@@ -591,7 +590,7 @@ function liveTrades(state: TapeState, trades: readonly FeedTrade[], receivedAt: 
     secondOfDay: secondOfDay(trade.t),
     price: trade.price,
     quantity: Math.abs(trade.qty),
-    side: sideOf(trade.qty),
+    side: feedTradeSide(trade),
     venue: trade.venue,
     receivedAt,
   }));

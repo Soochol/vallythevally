@@ -185,8 +185,12 @@ fn websocket_message_json_shape() {
         (ServerMessage::SubError { sub: "c0".into(), code: SubErrorCode::RealtimeLimit }, json!({"type": "sub_error", "sub": "c0", "code": "realtime_limit"})),
         (ServerMessage::FeedSubscribed { sub: "f0".into(), kind: FeedKind::Brokers }, json!({"type": "feed_subscribed", "sub": "f0", "kind": "brokers"})),
         (
-            ServerMessage::FeedTrades { sub: "f0".into(), seq: 3, trades: vec![FeedTrade { t: UnixSeconds(5), price: 71_100.0, qty: -7, venue: Some(Venue::Nxt), strength: None, same_time_ratio: None }] },
+            ServerMessage::FeedTrades { sub: "f0".into(), seq: 3, trades: vec![FeedTrade { t: UnixSeconds(5), price: 71_100.0, qty: -7, venue: Some(Venue::Nxt), strength: None, same_time_ratio: None, unsided: false }] },
             json!({"type": "feed_trades", "sub": "f0", "seq": 3, "trades": [{"t": 5, "price": 71100.0, "qty": -7, "venue": "nxt", "strength": null}]}),
+        ),
+        (
+            ServerMessage::FeedTrades { sub: "f0".into(), seq: 4, trades: vec![FeedTrade { t: UnixSeconds(6), price: 71_100.0, qty: 9, venue: Some(Venue::Krx), strength: None, same_time_ratio: None, unsided: true }] },
+            json!({"type": "feed_trades", "sub": "f0", "seq": 4, "trades": [{"t": 6, "price": 71100.0, "qty": 9, "venue": "krx", "strength": null, "unsided": true}]}),
         ),
         (ServerMessage::FeedLink { sub: "f0".into(), live: false, at: UnixSeconds(9) }, json!({"type": "feed_link", "sub": "f0", "live": false, "at": 9})),
         (

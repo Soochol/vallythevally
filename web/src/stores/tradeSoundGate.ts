@@ -1,4 +1,5 @@
 import type { FeedTrade } from "../api/generated/FeedTrade";
+import { feedTradeSide } from "../feed/tradeSide";
 import type { ToneStep } from "../lib/sound/tonePlayer";
 import { isTradeHighlighted } from "../layout/windows/tradeHighlight";
 
@@ -40,9 +41,9 @@ export function audibleTradeSides(
   return trades
     .filter(
       (trade) =>
-        trade.qty !== 0 &&
         nowMs - trade.t * 1_000 <= MAX_TRADE_AGE_MS &&
         isTradeHighlighted({ price: trade.price, quantity: Math.abs(trade.qty) }, thresholdWon),
     )
-    .map((trade) => (trade.qty > 0 ? "buy" : "sell"));
+    .map(feedTradeSide)
+    .filter((side) => side !== "none");
 }

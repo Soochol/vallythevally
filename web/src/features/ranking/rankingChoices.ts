@@ -94,7 +94,7 @@ const MIN_TRADE_AMOUNT = options({ any: "전체", atLeast100Million: "1억 이�
 const EXPECTED_SORT = options({ gainers: "상승률", losers: "하락률" });
 const INVESTOR = options({ foreign: "외국인", foreignFirm: "외국계", financialInvestment: "금융투자", investmentTrust: "투신", otherFinancial: "기타금융", bank: "은행", insurance: "보험", pensionFund: "연기금", state: "국가", otherCorporation: "기타법인", institution: "기관계" });
 const UNIT = options({ amount: "금액", quantity: "수량" });
-const BALANCE_SORT = options({ netBuyRemaining: "순매수잔량", netSellRemaining: "순매도잔량", buyRatio: "매수비율", sellRatio: "매도비율" });
+const BALANCE_SORT = options({ netBuyRemaining: "순매수잔량", netSellRemaining: "순매도잔량", buyRatio: "매도 대비 매수", sellRatio: "매수 대비 매도" });
 const SPAN = options({ seconds30: "30초", minute1: "1분", minutes10: "10분", hour1: "1시간", today: "당일 누적" });
 
 const directionOptions = (kind: RankingKind): readonly Option[] => {

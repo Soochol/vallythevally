@@ -2,6 +2,7 @@
 import type { OrderNo } from "./OrderNo";
 import type { OrderPrice } from "./OrderPrice";
 import type { OrderSide } from "./OrderSide";
+import type { OrderVenue } from "./OrderVenue";
 import type { SymbolCode } from "./SymbolCode";
 
-export type OpenOrder = { orderNo: OrderNo, symbol: SymbolCode, side: OrderSide, price: OrderPrice, quantity: number, remainingQuantity: number, placedAtMs: number, credit: boolean, };
+export type OpenOrder = { orderNo: OrderNo, symbol: SymbolCode, side: OrderSide, price: OrderPrice, quantity: number, remainingQuantity: number, placedAtMs: number, credit: boolean, route?: OrderVenue, };

@@ -155,6 +155,7 @@ fn parse_trade_row(r: &TradeRow) -> Result<browser_contract::TradePrint, WireErr
         quantity: signed(&r.cntr_trde_qty)?,
         exchange,
         strength: trade_strength(&r.cntr_str),
+        unsided: !r.cntr_trde_qty.trim().starts_with(['+', '-']),
     })
 }
 

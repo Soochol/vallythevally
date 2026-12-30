@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use broker_core::account::*;
-use contract::gateway::{OrderChange, OrderEvent, OrderNo};
+use contract::gateway::{Fill, OrderChange, OrderEvent, OrderNo};
 use serde::Deserialize;
 
 pub fn kiwoom_order_rows_body(day: &str) -> String {
@@ -118,6 +118,23 @@ fn timed_fills(pages: &[KiwoomDayFillsPage], day_ms: i64) -> Result<HashMap<Stri
     Ok(by_order)
 }
 
+pub fn fills_at_their_last_dated_time(mut fills: Vec<Fill>, dated: &[KiwoomDayFillsPage], day_ms: i64) -> Vec<Fill> {
+    let timed = timed_fills(dated, day_ms).unwrap_or_default();
+    let mut filled: HashMap<String, u64> = HashMap::new();
+    for fill in &fills {
+        *filled.entry(fill.order_no.as_str().to_owned()).or_default() += fill.quantity;
+    }
+    for fill in &mut fills {
+        let order_no = fill.order_no.as_str();
+        if let Some(parts) = timed.get(order_no).filter(|parts| Some(&parts.iter().map(|part| part.quantity).sum()) == filled.get(order_no))
+            && let Some(last) = parts.iter().map(|part| part.at_ms).max()
+        {
+            fill.filled_at_ms = last;
+        }
+    }
+    fills
+}
+
 pub fn kiwoom_order_events(orders: &[KiwoomOrderRowsPage], fills: &[KiwoomDayFillsPage], day_ms: i64) -> Result<Vec<OrderEvent>, Unreadable> {
     let timed = timed_fills(fills, day_ms).unwrap_or_default();
     let mut events = Vec::new();
@@ -162,6 +179,8 @@ pub fn kiwoom_order_events(orders: &[KiwoomOrderRowsPage], fills: &[KiwoomDayFil
 mod tests {
     use contract::gateway::OrderSide;
     use serde_json::{Value, json};
+
+    use crate::account::{KiwoomFillsPage, kiwoom_fills};
 
     use super::*;
 
@@ -249,6 +268,25 @@ mod tests {
             let events = kiwoom_order_events(&orders, &fills, DAY_MS).unwrap();
             assert_eq!(told(&events)[1], ("0000401", clock("130200"), OrderChange::Filled { price: 49_900, quantity: 4 }));
         }
+    }
+
+    #[test]
+    fn a_fill_moves_to_its_last_dated_time_only_when_the_quantities_agree() {
+        let page: KiwoomFillsPage = serde_json::from_value(json!({"acnt_ord_cntr_prps_dtl": [
+            {"ord_no": "0000701", "stk_cd": "A328130", "io_tp_nm": "현금매수", "cntr_qty": "10", "cntr_uv": "50000", "ord_tm": "09:10:00", "cnfm_tm": "", "dmst_stex_tp": "KRX"},
+            {"ord_no": "0000702", "stk_cd": "A328130", "io_tp_nm": "현금매수", "cntr_qty": "3", "cntr_uv": "50000", "ord_tm": "09:11:00", "cnfm_tm": "", "dmst_stex_tp": "KRX"},
+            {"ord_no": "0000702", "stk_cd": "A328130", "io_tp_nm": "현금매수", "cntr_qty": "2", "cntr_uv": "49950", "ord_tm": "09:11:00", "cnfm_tm": "", "dmst_stex_tp": "NXT"},
+            {"ord_no": "0000703", "stk_cd": "A328130", "io_tp_nm": "현금매수", "cntr_qty": "4", "cntr_uv": "50000", "ord_tm": "09:12:00", "cnfm_tm": "", "dmst_stex_tp": "KRX"}
+        ]})).unwrap();
+        let dated = fill_rows(json!([
+            {"ord_no": "0000701", "cntr_qty": "6", "cntr_uv": "50000", "cntr_tm": "09:25:00"},
+            {"ord_no": "0000701", "cntr_qty": "4", "cntr_uv": "50000", "cntr_tm": "09:20:00"},
+            {"ord_no": "0000702", "cntr_qty": "5", "cntr_uv": "49980", "cntr_tm": "09:30:00"},
+            {"ord_no": "0000703", "cntr_qty": "1", "cntr_uv": "50000", "cntr_tm": "09:40:00"}
+        ]));
+        let fills = fills_at_their_last_dated_time(kiwoom_fills(&[page], DAY_MS).unwrap(), &dated, DAY_MS);
+        let times: Vec<i64> = fills.iter().map(|fill| fill.filled_at_ms).collect();
+        assert_eq!(times, vec![clock("092500"), clock("093000"), clock("093000"), clock("091200")]);
     }
 
     #[test]

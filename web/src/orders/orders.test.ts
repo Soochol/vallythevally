@@ -171,6 +171,14 @@ describe("게이트웨이 주문 어댑터", () => {
     await expect(unsent.orders.place(place)).rejects.toBeInstanceOf(OrderNotSent);
   });
 
+  test("미체결은 증권사가 알린 주문 경로로 보이고 경로를 모르면 KRX로 둔다", async () => {
+    const row = { symbol: "005930", side: "buy", price: { kind: "limit", price: 70000 }, quantity: 10, remainingQuantity: 4, placedAtMs: 0, credit: false } as const;
+    const open: GatewayReply = { type: "open_orders", items: [{ ...row, orderNo: "0000551", route: "sor" }, { ...row, orderNo: "0000552", route: "nxt" }, { ...row, orderNo: "0000553", route: "krx" }, { ...row, orderNo: "0000554" }] };
+    const { orders } = harness((call) => ok(call.type === "open_orders" ? open : ACCOUNTS));
+    const listed = await orders.openOrders(KIWOOM_REF);
+    expect(listed.orders.map((order) => order.venue)).toEqual(["combined", "nxt", "krx", "krx"]);
+  });
+
   test("정정·취소는 미체결의 종목과 남은 수량으로 원주문을 가리킨다", async () => {
     const open: GatewayReply = { type: "open_orders", items: [{ orderNo: "0000555", symbol: "005930", side: "buy", price: { kind: "limit", price: 70000 }, quantity: 10, remainingQuantity: 4, placedAtMs: Date.UTC(2026, 11, 1, 0, 5, 9), credit: true }] };
     const { orders, sentOrders } = harness((call) => (call.type === "open_orders" ? ok(open) : call.type === "buying_power" ? ok(cash(10_000_000)) : ok({ type: "order_accepted", orderNo: "0000556", duplicate: false })));

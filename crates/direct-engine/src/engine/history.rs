@@ -6,7 +6,7 @@ use domain::{KstDate, KstTime};
 use kis_core::account::{KisFillsPage, kis_fill_days};
 use kiwoom_core::account::{KiwoomFillsPage, kiwoom_fills};
 use kiwoom_core::error::{Category, Failure};
-use kiwoom_core::order_events::{KiwoomDayFillsPage, KiwoomOrderRowsPage, kiwoom_order_events};
+use kiwoom_core::order_events::{KiwoomDayFillsPage, KiwoomOrderRowsPage, fills_at_their_last_dated_time, kiwoom_order_events};
 use kiwoom_core::realized::{KiwoomRealizedPage, kiwoom_realized_sales};
 use toss_core::account::parse_closed_orders as toss_parse_closed_orders;
 
@@ -72,10 +72,34 @@ pub(super) fn kiwoom_day_without_rows(failure: &Failure, day: KstDate, now_ms: i
     Some(GatewayOutcome::Ok { reply: fills_reply(Vec::new(), unserved) })
 }
 
-pub(super) fn kiwoom_history(bodies: &[String], day: KstDate) -> Option<GatewayReply> {
-    let items = kiwoom_fills(&pages::<KiwoomFillsPage>(bodies)?, kst_noon_ms(day)).ok()?;
-    let days = if items.is_empty() { Vec::new() } else { vec![FillDay { day: day.yyyymmdd(), items }] };
-    Some(fills_reply(days, None))
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum FillsScope {
+    Today,
+    Range,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(super) struct DayFillsQuery {
+    pub(super) request: u64,
+    pub(super) day: KstDate,
+    pub(super) scope: FillsScope,
+}
+
+impl DayFillsQuery {
+    pub(super) fn fills(self, rows: &[String], dated: &[String]) -> Option<Vec<Fill>> {
+        let day_ms = kst_noon_ms(self.day);
+        let fills = kiwoom_fills(&pages::<KiwoomFillsPage>(rows)?, day_ms).ok()?;
+        Some(fills_at_their_last_dated_time(fills, &pages::<KiwoomDayFillsPage>(dated).unwrap_or_default(), day_ms))
+    }
+
+    pub(super) fn reply(self, rows: &[String], dated: &[String]) -> Option<GatewayReply> {
+        let items = self.fills(rows, dated)?;
+        Some(match self.scope {
+            FillsScope::Today => GatewayReply::Fills { items },
+            FillsScope::Range if items.is_empty() => fills_reply(Vec::new(), None),
+            FillsScope::Range => fills_reply(vec![FillDay { day: self.day.yyyymmdd(), items }], None),
+        })
+    }
 }
 
 pub(super) fn kiwoom_order_events_reply(rows: &[String], fills: &[String], day: KstDate) -> Option<GatewayReply> {

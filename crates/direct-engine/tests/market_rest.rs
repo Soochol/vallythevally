@@ -269,23 +269,10 @@ fn today_queries_return_valid_browser_contract_dtos() {
     assert_eq!(today_call.api_id, "ka90008");
     assert!(today_call.body.expose().contains("\"date\":\"20261109\""));
     let empty_prog = r#"{"return_code":0,"return_msg":"","stk_tm_prm_trde_trnsn":[]}"#;
-    let out_prev = rig.reply(today_call.id, answer(empty_prog));
-    let friday_call = http_calls(&out_prev).pop().unwrap();
-    assert!(friday_call.body.expose().contains("\"date\":\"20261106\""));
-    let friday_prog = serde_json::json!({
-        "return_code": 0,
-        "return_msg": "",
-        "stk_tm_prm_trde_trnsn": [
-            { "tm": "153000", "cur_prc": "+70500", "prm_sell_qty": "100", "prm_buy_qty": "300", "prm_netprps_qty": "+200", "prm_sell_amt": "7", "prm_buy_amt": "21", "prm_netprps_amt": "+14" }
-        ]
-    })
-    .to_string();
-    let res = rig.reply(friday_call.id, answer(&friday_prog));
+    let res = rig.reply(today_call.id, answer(empty_prog));
+    assert!(http_calls(&res).is_empty());
     let timeline: ProgramTradeTimeline = ok_dto(&res, 6);
-    assert_eq!(timeline.symbol.0, "005930");
-    assert_eq!(timeline.date.as_deref(), Some("20261106"));
-    assert_eq!(timeline.points.len(), 1);
-    assert_eq!(timeline.points[0].net_amount, 14_000_000);
+    assert_eq!((timeline.symbol.0.as_str(), timeline.date.as_deref(), timeline.points.len()), ("005930", None, 0));
 }
 
 #[test]

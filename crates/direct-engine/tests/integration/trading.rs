@@ -989,14 +989,54 @@ fn a_past_day_query_asks_that_day_and_stamps_the_fills_on_it() {
     assert!(call.body.expose().contains(r#""ord_dt":"20261113""#), "{}", call.body.expose());
     let first = rig.reply_then_wait(call.id, answer_with_next(r#"{"acnt_ord_cntr_prps_dtl":[{"ord_no":"0000101","stk_cd":"A005930","io_tp_nm":"현금매수","cntr_qty":"3","cntr_uv":"70000","cnfm_tm":"09:05:00","ord_tm":"09:04:00","dmst_stex_tp":"KRX"}],"return_code":0,"return_msg":"정상"}"#, "P2"));
     assert_eq!(calls(&first)[0].continue_key.as_deref(), Some("P2"));
-    let done = rig.reply(calls(&first)[0].id, answer(NO_FILLS));
+    let times = rig.reply(calls(&first)[0].id, answer(NO_FILLS));
+    assert!(query_result(&times, 1).is_empty());
+    let times = calls(&times)[0];
+    assert_eq!(times.api_id, "kt00009");
+    assert!(times.body.expose().contains(r#""ord_dt":"20261113""#), "{}", times.body.expose());
+    let done = rig.reply(times.id, answer(r#"{"acnt_ord_cntr_prst_array":[{"ord_no":"0000101","cntr_qty":"3","cntr_uv":"70000","cntr_tm":"09:07:00"}],"return_code":0,"return_msg":"정상"}"#));
     match &query_result(&done, 1)[..] {
         [GatewayOutcome::Ok { reply: GatewayReply::FillsRange { days, unserved: None } }] => {
             assert_eq!((days.len(), days[0].day.as_str(), days[0].items.len()), (1, "20261113", 1));
-            assert_eq!(days[0].items[0].filled_at_ms, 1_794_528_300_000);
+            assert_eq!(days[0].items[0].filled_at_ms, FILLED_AT_MS + 120_000);
         }
         other => panic!("{other:?}"),
     }
+}
+
+const PLAIN_FILL: &str = r#"{"acnt_ord_cntr_prps_dtl":[{"ord_no":"0000101","stk_cd":"A005930","io_tp_nm":"현금매수","cntr_qty":"3","cntr_uv":"70000","cnfm_tm":"","ord_tm":"09:04:00","dmst_stex_tp":"KRX"}],"return_code":0,"return_msg":"정상"}"#;
+const FIVE_DAYS_MS: i64 = 5 * 86_400_000;
+
+fn fill_times_today(outputs: &[Output], request: u64) -> Vec<i64> {
+    match &query_result(outputs, request)[..] {
+        [GatewayOutcome::Ok { reply: GatewayReply::Fills { items } }] => items.iter().map(|fill| fill.filled_at_ms).collect(),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn todays_fills_take_the_dated_time_and_keep_the_order_time_when_it_cannot_be_read() {
+    let lost = || HttpResult::Failed { stage: FailStage::Connect, timed_out: false };
+    for (dated, expected) in [(answer(DATED_FILLS), FILLED_AT_MS), (answer(&business(501724)), ORDERED_AT_MS), (lost(), ORDERED_AT_MS)] {
+        let mut rig = history_rig();
+        let asked = rig.command(Command::QueryAccount { request: 1, target: target(), query: AccountQuery::Fills });
+        let next = rig.reply(calls(&asked)[0].id, answer(PLAIN_FILL));
+        assert!(query_result(&next, 1).is_empty());
+        let times = calls(&next)[0];
+        assert_eq!(times.api_id, "kt00009");
+        assert!(times.body.expose().contains(r#""ord_dt":"20261118""#), "{}", times.body.expose());
+        let done = rig.reply(times.id, dated);
+        assert_eq!(fill_times_today(&done, 1), vec![expected + FIVE_DAYS_MS]);
+    }
+}
+
+#[test]
+fn a_past_day_whose_fill_times_are_lost_fails_instead_of_answering_order_times() {
+    let mut rig = history_rig();
+    let asked = rig.command(fills_on(1, "20261113", "20261113"));
+    let next = rig.reply(calls(&asked)[0].id, answer(PLAIN_FILL));
+    let lost = rig.reply(calls(&next)[0].id, HttpResult::Failed { stage: FailStage::Connect, timed_out: false });
+    assert_eq!(query_result(&lost, 1), vec![refused(GatewayErrorCode::BrokerUnavailable)]);
 }
 
 #[test]

@@ -90,7 +90,7 @@ mod tests {
     }
 
     fn open(order_no: &str, price: OrderPrice, quantity: u32, placed_at_ms: i64) -> OpenOrder {
-        OpenOrder { order_no: OrderNo::parse(order_no).unwrap(), symbol: SymbolCode::parse("005930").unwrap(), side: OrderSide::Buy, price, quantity, remaining_quantity: quantity, placed_at_ms, credit: false }
+        OpenOrder { order_no: OrderNo::parse(order_no).unwrap(), symbol: SymbolCode::parse("005930").unwrap(), side: OrderSide::Buy, price, quantity, remaining_quantity: quantity, placed_at_ms, credit: false, route: None }
     }
 
     fn fill(order_no: &str, quantity: u64, price: u32, venue: OrderVenue, filled_at_ms: i64) -> Fill {

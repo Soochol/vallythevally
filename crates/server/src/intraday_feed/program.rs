@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use axum::extract::{Path, Query, State};
 use axum::response::Json;
-use domain::{KstDate, KstTime, StockCode, Symbol, Weekday};
+use domain::{KstDate, KstTime, StockCode, Symbol};
 
 use crate::api;
 use crate::collected::kind::CollectedProgramRow;
@@ -20,7 +20,6 @@ pub const DEFAULT_PROGRAM_LIMIT: usize = 300;
 pub const DEFAULT_PROGRAM_MAX_PAGES: usize = 3;
 const FIRST_PROGRAM_PAGES: usize = 1;
 pub const PROGRAM_CACHE_TTL_SECS: i64 = 15;
-const MAX_PAST_PROGRAM_DAYS: usize = 5;
 
 #[derive(Clone)]
 struct CachedProgramTrades {
@@ -210,19 +209,6 @@ pub(super) async fn program_trades<H: CollectedHost>(State(st): State<Arc<H>>, P
                 next_cursor: None,
             }));
         }
-        if st.source_budget().walks_past_days()
-            && st.source_reads().source.supports_past_program_trades()
-            && let Some((resolved_date, fallback_walk)) = past_program_trades_fallback(st.source_reads().source, stock, today, max_pages, target_rows).await
-        {
-            return Ok(Json(api::ProgramTradeTimeline {
-                symbol: symbol_code(stock),
-                points: fallback_walk.points,
-                skipped_rows: fallback_walk.skipped_rows,
-                date: Some(resolved_date.yyyymmdd()),
-                truncated: fallback_walk.truncated.then_some(true),
-                next_cursor: fallback_walk.next.and_then(|next| next_program_cursor(resolved_date, next)),
-            }));
-        }
         Ok(Json(api::ProgramTradeTimeline {
             symbol: symbol_code(stock),
             points: walk.points,
@@ -288,38 +274,6 @@ async fn walk_program_trades(
         }
     }
     Ok(ProgramWalk { points, skipped_rows, truncated, next: next_page })
-}
-
-async fn past_program_trades_fallback(
-    source: &dyn MarketSource,
-    stock: StockCode,
-    today: KstDate,
-    max_pages: usize,
-    target_rows: Option<usize>,
-) -> Option<(KstDate, ProgramWalk)> {
-    let mut candidate = today;
-    let mut checked = 0usize;
-    while checked < MAX_PAST_PROGRAM_DAYS {
-        candidate = candidate.add_days(-1);
-        if matches!(candidate.weekday(), Weekday::Sat | Weekday::Sun) {
-            continue;
-        }
-        checked += 1;
-        match walk_program_trades(source, stock, candidate, max_pages, target_rows, None).await {
-            Ok(walk) if !walk.points.is_empty() => return Some((candidate, walk)),
-            Ok(_) => {}
-            Err(reason) => {
-                tracing::warn!(
-                    code = stock.as_str(),
-                    date = %candidate.yyyymmdd(),
-                    reason = %reason,
-                    "직전 거래일 프로그램매매 REST 폴백을 읽지 못했습니다"
-                );
-                break;
-            }
-        }
-    }
-    None
 }
 
 async fn collected_today_program<H: CollectedHost>(

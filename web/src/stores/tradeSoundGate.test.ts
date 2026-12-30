@@ -44,6 +44,10 @@ describe("audibleTradeSides 순수 규칙", () => {
     expect(audibleTradeSides(batch, now, BASE_THRESHOLD, NO_ORDER_SOUND)).toEqual(["buy", "sell", "buy", "buy"]);
   });
 
+  test("방향이 없는 단일가 체결은 울리지 않는다", () => {
+    expect(audibleTradeSides([{ ...feedTrade(100_000, 5_000, now), unsided: true }], now, BASE_THRESHOLD, NO_ORDER_SOUND)).toEqual([]);
+  });
+
   test("기준이 null이면 울리지 않는다", () => {
     expect(audibleTradeSides([feedTrade(100_000, 5_000, now)], now, null, NO_ORDER_SOUND)).toEqual([]);
   });

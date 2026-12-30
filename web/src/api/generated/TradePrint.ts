@@ -2,7 +2,7 @@
 import type { Venue } from "./Venue";
 
 /**
- * 체결 한 건. 수량의 부호가 방향이다(+ 매수 체결, - 매도 체결).
+ * 체결 한 건. 수량의 부호가 방향이다(+ 매수 체결, - 매도 체결). `unsided`면 단일가처럼 방향이 없는 체결이다.
  */
 export type TradePrint = { 
 /**
@@ -12,4 +12,4 @@ time: string, price: number, quantity: number,
 /**
  * 그 체결이 난 거래소. 키움이 행에 적지 않았으면 null.
  */
-exchange: Venue | null, strength?: number, };
+exchange: Venue | null, strength?: number, unsided?: boolean, };

@@ -129,6 +129,13 @@ describe("live bar parity", () => {
     expect(sameBar?.whaleNetMillionWon).toBeCloseTo(270, 6);
     expect(sameBar?.retailNetMillionWon).toBeCloseTo(-20, 6);
 
+    const auction = applyLiveTradeToPoints(
+      map,
+      { t: day1Open + 40, price: 100_000, qty: 50_000, venue: "krx", strength: null, unsided: true },
+      "1m",
+    );
+    expect(auction?.whaleNetMillionWon).toBeCloseTo(270, 6);
+
     const nextMinute = applyLiveTradeToPoints(
       map,
       { t: day1Open + 70, price: 10_000, qty: -300, venue: "krx", strength: null },

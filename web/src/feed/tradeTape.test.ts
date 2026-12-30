@@ -57,6 +57,13 @@ test("head가 500줄을 넘으면 넘친 줄이 floor 0 구간으로 밀려 구�
   expect(visibleEntries(run({ type: "history", tape: history }, { type: "live", trades: [live("10:00:00", 9, 1)], receivedAt: 0 }), "combined", 0).entries).toHaveLength(MAX_TAPE_ROWS + 1);
 });
 
+test("방향이 없는 단일가 체결은 조회와 실시간 모두 매수도 매도도 아니다", () => {
+  const history = tapeOf([{ ...print("15:30:00", 101, 7), unsided: true }]);
+  const state = run({ type: "history", tape: history }, { type: "live", trades: [{ ...live("15:40:00", 102, 9), unsided: true }, live("15:40:01", 103, 2), live("15:40:02", 104, -2)], receivedAt: 0 });
+  const rows = visibleEntries(state, "combined", 0).entries.flatMap((entry) => (entry.kind === "trade" ? [[entry.price, entry.quantity, entry.side]] : []));
+  expect(rows).toEqual([[104, 2, "sell"], [103, 2, "buy"], [102, 9, "none"], [101, 7, "none"]]);
+});
+
 test("최소 금액 필터는 가격×수량 기준이다", () => {
   const state = run({ type: "live", trades: [live("10:00:00", 70_000, 400), live("10:00:01", 70_000, 500), live("10:00:02", 1_000, 100_000)], receivedAt: 0 });
   expect(times(state, "combined", minAmountWon("30m"))).toEqual(["l1000", "l70000"]);

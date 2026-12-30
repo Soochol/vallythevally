@@ -184,7 +184,9 @@ fn intraday_codecs_parse_order_book_trades_and_program_points() {
     ]})).unwrap();
     let parsed_trades = trades.trades();
     assert_eq!(parsed_trades.skipped, 1);
-    assert_eq!(parsed_trades.rows, vec![TradePrint { time: "15:30:00".into(), price: 70_100, quantity: 10, exchange: Some(ApiVenue::Krx), strength: Some(112.34) }]);
+    assert_eq!(parsed_trades.rows, vec![TradePrint { time: "15:30:00".into(), price: 70_100, quantity: 10, exchange: Some(ApiVenue::Krx), strength: Some(112.34), unsided: false }]);
+    let auction: StockTradesResponse = serde_json::from_value(json!({"cntr_infr": [{"tm": "153000", "cur_prc": "+70100", "cntr_trde_qty": "5000", "cntr_str": "112.34", "stex_tp": "KRX"}]})).unwrap();
+    assert_eq!((auction.trades().rows[0].quantity, auction.trades().rows[0].unsided), (5_000, true));
 
     let programs: StockProgramTradesResponse = serde_json::from_value(json!({"stk_tm_prm_trde_trnsn": [
         {"tm": "153000", "cur_prc": "70100", "prm_sell_qty": "15", "prm_buy_qty": "20", "prm_netprps_qty": "+5", "prm_sell_amt": "-10", "prm_buy_amt": "+15", "prm_netprps_amt": "+5"},

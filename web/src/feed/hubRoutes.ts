@@ -55,6 +55,7 @@ export function legacyTrade(print: TradePrint, venue: StreamRef["venue"]): FeedT
     venue: known ?? (venue === "combined" ? null : venue),
     strength,
     ...(print.sameTimeRatioCenti !== undefined ? { sameTimeRatio: print.sameTimeRatioCenti / 100 } : {}),
+    ...(print.side === "unknown" ? { unsided: true } : {}),
   };
 }
 
