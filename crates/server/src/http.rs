@@ -37,6 +37,7 @@ pub struct AppState {
     pub static_dir: PathBuf,
     pub hub: HubHandle,
     pub screener: Arc<Screener>,
+    pub index_members: Arc<crate::index_members::IndexMembersBook>,
     pub backtest: Arc<crate::backtest_run::BacktestService>,
     pub pattern: Arc<crate::pattern_run::PatternService>,
     pub assist: Arc<crate::script_assist::AssistSlot>,
@@ -180,6 +181,7 @@ pub(crate) fn base_router(state: Arc<AppState>) -> Router {
         .merge(crate::market_overview::routes::<AppState>())
         .merge(crate::etf::routes())
         .merge(crate::symbol_logos::routes())
+        .merge(crate::index_members::routes(state.index_members.clone()))
         .merge(crate::heatmap_board::routes(state.heatmap_quotes.clone()))
         .merge(crate::kiwoom_themes::routes())
         .merge(crate::news::routes())
@@ -1310,7 +1312,7 @@ mod tests {
         assert_eq!(s, StatusCode::OK, "{v}");
         assert_eq!(
             v,
-            json!({"symbol": "005930", "marketCap": 1_093_838_700_000_000u64, "listedShares": 5_846_279_000u64, "per": 28.51, "pbr": 2.92, "roe": 10.9,
+            json!({"symbol": "005930", "marketCap": 1_093_838_700_000_000u64, "listedShares": 5_846_279_000u64, "floatingShares": 4_383_314_000u64, "floatingRate": 75.0, "per": 28.51, "pbr": 2.92, "roe": 10.9,
                    "eps": 6564, "bps": 63997, "foreignExhaustionRate": 45.93, "creditRate": 0.32, "high52w": 380_000, "low52w": 93_500, "upperLimit": 245_000, "lowerLimit": 132_100})
         );
         let bodies: Vec<String> = f.fake.market_sent().into_iter().filter(|s| s.api_id == ApiId::Ka10001).map(|s| s.body).collect();

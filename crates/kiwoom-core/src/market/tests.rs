@@ -113,7 +113,7 @@ fn quotes_day_summary_and_fundamentals_parse_into_browser_contract_types() {
     let found: StockBasicInfoResponse = serde_json::from_value(json!({
         "stk_cd": "005930_AL", "stk_nm": "삼성전자", "mac": "100", "flo_stk": "200",
         "per": "12.5", "pbr": "1.2", "roe": "10.0", "eps": "-100", "bps": "50000",
-        "for_exh_rt": "45.5", "crd_rt": "0.32", "250hgst": "+80000", "250lwst": "-50000",
+        "for_exh_rt": "45.5", "crd_rt": "0.32", "dstr_stk": "150", "dstr_rt": "75.0", "250hgst": "+80000", "250lwst": "-50000",
         "upl_pric": "+90000", "lst_pric": "-45000"
     })).unwrap();
     assert!(req.answers(&found));
@@ -122,6 +122,8 @@ fn quotes_day_summary_and_fundamentals_parse_into_browser_contract_types() {
         symbol: SymbolCode("005930".into()),
         market_cap: Some(10_000_000_000),
         listed_shares: Some(200_000),
+        floating_shares: Some(150_000),
+        floating_rate: Some(75.0),
         per: Some(12.5),
         pbr: Some(1.2),
         roe: Some(10.0),

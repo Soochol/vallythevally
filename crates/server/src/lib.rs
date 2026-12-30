@@ -31,6 +31,7 @@ pub mod heatmap_flow;
 pub mod history;
 pub mod hoga_archive;
 pub mod kiwoom_themes;
+pub mod index_members;
 pub mod intraday_feed;
 pub mod financials;
 pub mod http;

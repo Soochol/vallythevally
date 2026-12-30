@@ -163,6 +163,7 @@ pub fn application_with_source(inputs: ApplicationInputs, startup: impl Into<Sys
     let link = Link::new(rest.clone(), symbols.clone(), screener.clone(), clock.clone(), screener_update_on_connect);
     let market_lane = Lane::market(rest.clone(), link.clone(), account_feed.clone());
     let kis_feed = kis_factory.as_ref().and_then(|factory| factory.feed.clone());
+    let index_members = crate::index_members::IndexMembersBook::new(kis_feed.as_ref().map(|feed| feed.master.clone()), clock.clone());
     let keys = Arc::new(match key_setup {
         Some(setup) => KeyRing::with_kis(setup, kis_factory, market_lane),
         None => KeyRing::unconfigured(market_lane),
@@ -221,6 +222,7 @@ pub fn application_with_source(inputs: ApplicationInputs, startup: impl Into<Sys
         collector_paths,
         book_replay: crate::book_replay::BookReplay::new(collected_store.clone()),
         collected,
+        index_members,
         quote_minutes: Arc::new(crate::quote_minutes::QuoteCache::with_store(collected_store.clone())),
         fresh_walls: crate::fresh_walls::FreshWallService::new(collected_store.clone()),
         micro_events: crate::micro_events::MicroEventService::new(collected_store),

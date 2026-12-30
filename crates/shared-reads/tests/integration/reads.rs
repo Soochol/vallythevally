@@ -534,6 +534,8 @@ impl broker_io::market_source::MarketSource for FakeBroker {
         let fundamentals = broker_io::market_source::StockFundamentals {
             market_cap_won: Some(400_000_000_000_000),
             listed_shares: Some(5_969_782_550),
+            floating_shares: None,
+            floating_pct: None,
             per: None,
             pbr: None,
             roe_pct: None,

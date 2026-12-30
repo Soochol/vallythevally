@@ -13,7 +13,7 @@ marketCap: number | null,
 /**
  * 주.
  */
-listedShares: number | null, 
+listedShares: number | null, floatingShares?: number, floatingRate?: number, 
 /**
  * 배.
  */

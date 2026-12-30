@@ -11,6 +11,8 @@ pub async fn fundamentals(source: &dyn MarketSource, code: StockCode) -> Result<
         symbol: api::SymbolCode(Symbol::Stock(code).as_wire()),
         market_cap: f.market_cap_won,
         listed_shares: f.listed_shares,
+        floating_shares: f.floating_shares,
+        floating_rate: f.floating_pct,
         per: f.per,
         pbr: f.pbr,
         roe: f.roe_pct,
