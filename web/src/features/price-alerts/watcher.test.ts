@@ -4,7 +4,7 @@ import type { PriceAlert, RungAlert } from "../../stores/priceAlerts";
 import { createAlertWatcher } from "./watcher";
 
 const ARMED = 1_000_000;
-const alert = (change: Partial<PriceAlert> = {}): PriceAlert => ({ id: "a", code: "005930", name: "삼성전자", price: 70_700, side: "up", armedAtMs: ARMED, ring: null, ...change });
+const alert = (change: Partial<PriceAlert> = {}): PriceAlert => ({ id: "a", code: "005930", name: "삼성전자", price: 70_700, side: "up", armedAtMs: ARMED, leaving: false, ring: null, ...change });
 const trade = (t: number, price: number): FeedTrade => ({ t, price, qty: 1, venue: null, strength: null });
 
 function setUp() {
@@ -17,6 +17,7 @@ function setUp() {
       feeds.set(code, onTrades);
       return () => stopped.push(code);
     },
+    armOnLeave: (id, left) => alert({ id, side: left.price > 70_700 ? "down" : "up", armedAtMs: left.atMs }),
     claim: async (id, ring) => {
       if (claimed.has(id)) return null;
       claimed.add(id);
@@ -57,6 +58,26 @@ describe("가격 알림 지켜보기", () => {
     feeds.get("005930")!([trade(1_002, 69_400)]);
     await settle();
     expect(onRing).toHaveBeenCalledTimes(1);
+  });
+
+  it("벗어나기를 기다리는 알림은 벗어난 뒤 다시 닿아야 울린다", async () => {
+    const { feeds, watcher, onRing } = setUp();
+    watcher.sync([alert({ leaving: true })]);
+    feeds.get("005930")!([trade(1_001, 70_700)]);
+    feeds.get("005930")!([trade(1_002, 70_800)]);
+    await settle();
+    expect(onRing).not.toHaveBeenCalled();
+    feeds.get("005930")!([trade(1_003, 70_700)]);
+    await settle();
+    expect(onRing).toHaveBeenCalledTimes(1);
+  });
+
+  it("벗어남과 다시 닿음이 한 묶음으로 와도 울린다", async () => {
+    const { feeds, watcher, onRing } = setUp();
+    watcher.sync([alert({ leaving: true })]);
+    feeds.get("005930")!([trade(1_001, 70_700), trade(1_002, 70_600), trade(1_003, 70_700)]);
+    await settle();
+    expect(onRing.mock.calls[0]![0].ring.atMs).toBe(1_003_000);
   });
 
   it("같은 종목은 한 번만 구독하고, 기다리는 알림이 없어지면 끊는다", () => {

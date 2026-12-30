@@ -11,6 +11,8 @@ export const REFUSAL_TEXT: Readonly<Record<AlertRefusal, string>> = {
   full: `알림은 ${MAX_WAITING_ALERTS}개까지 걸 수 있습니다. 걸어 둔 가격에서 지운 뒤 다시 거세요`,
 };
 
+export const LEAVING_TEXT = "벗어나면 걸림";
+
 export const NO_PRICE_TEXT = "현재가를 받으면 알림을 걸 수 있습니다";
 
 export const rungHeadline = ({ name, price, side }: Pick<PriceAlert, "name" | "price" | "side">): string => `${name} ${formatPrice(price, false)}원 ${RUNG_TEXT[side]}`;

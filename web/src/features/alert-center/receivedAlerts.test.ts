@@ -7,7 +7,7 @@ import { receivedAlerts, unseenCount } from "./receivedAlerts";
 const note = (id: string, createdAtMs: number, change: Partial<InboxNotificationItem> = {}): InboxNotificationItem => ({ id, kind: "reply", title: "내 글", body: `${id} 본문`, refId: "p1", readAtMs: null, createdAtMs, ...change });
 const broadcast = (id: string, createdAtMs: number, change: Partial<BroadcastItem> = {}): BroadcastItem => ({ id, kind: "broadcast", severity: "normal", title: id, body: "본문", visibleUntilMs: createdAtMs + 1, createdAtMs, ...change });
 const inbox = (notifications: readonly InboxNotificationItem[], broadcasts: readonly BroadcastItem[] = []): InboxResponse => ({ notifications, broadcasts, importantBanner: null, unreadCount: 0 });
-const price = (id: string, ringAtMs: number | null): PriceAlert => ({ id, code: "005930", name: "삼성전자", price: 70_000, side: "up", armedAtMs: 1, ring: ringAtMs === null ? null : { atMs: ringAtMs, price: 70_000, seen: false } });
+const price = (id: string, ringAtMs: number | null): PriceAlert => ({ id, code: "005930", name: "삼성전자", price: 70_000, side: "up", armedAtMs: 1, leaving: false, ring: ringAtMs === null ? null : { atMs: ringAtMs, price: 70_000, seen: false } });
 const ringsOf = (ring: Record<string, unknown>) => parseEtfAlerts(JSON.stringify({ rules: [], rungKeys: [], rings: [{ id: "e1", day: "2026-12-23", code: "000660", name: "SK하이닉스", kind: "added", fundCount: 1, fundName: "KODEX 가", ...ring }] })).rings;
 
 test("여섯 갈래를 최신순 한 목록으로 섞고 기다리는 가격과 거둔 방송은 뺀다", () => {

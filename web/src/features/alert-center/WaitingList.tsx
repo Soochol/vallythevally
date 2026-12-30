@@ -4,6 +4,7 @@ import { useAlertCenterStore } from "../../stores/alertCenter";
 import { type AlertSide, type PriceAlert, removePriceAlert } from "../../stores/priceAlerts";
 import { CloseIcon } from "../../ui/icons";
 import { useSendSymbol } from "../pages/sendSymbol";
+import { LEAVING_TEXT } from "../price-alerts/alertText";
 import { useCurrentPrice } from "../price-alerts/currentPrice";
 import { remainingTo } from "./nearestFirst";
 
@@ -22,7 +23,7 @@ function WaitingRow({ alert, slim }: { readonly alert: PriceAlert; readonly slim
   const close = useAlertCenterStore((s) => s.close);
   const last = useCurrentPrice(alert.code);
   const remaining = remainingTo(alert, last);
-  const distance = remaining === null ? null : `${formatUnsignedPercent(remaining)} ${remaining < 0 ? "지남" : DIRECTION_TEXT[alert.side]}`;
+  const distance = alert.leaving ? LEAVING_TEXT : remaining === null ? null : `${formatUnsignedPercent(remaining)} ${remaining < 0 ? "지남" : DIRECTION_TEXT[alert.side]}`;
   const price = formatPrice(alert.price, false);
   const open = () => {
     close();

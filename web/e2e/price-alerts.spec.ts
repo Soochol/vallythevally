@@ -80,6 +80,27 @@ test("+ 메뉴로 건 알림은 선으로 남고, 새로 넘을 때 한 번 울�
   await expect(banner(page)).toHaveCount(0);
 });
 
+test("울린 선에서 다시 걸면 벗어났다가 다시 닿을 때 울린다", async ({ page, scenario }) => {
+  const rung = { id: "rung", code: CODE, name: "삼성전자", price: BASE, side: "up", armedAtMs: scenario.now - 120_000, ring: { atMs: scenario.now - 60_000, price: BASE, seen: false } };
+  await page.addInitScript((text) => localStorage.setItem("vally.priceAlerts", text), JSON.stringify([rung]));
+  await openChart(page);
+  await expect(line(page)).toHaveAttribute("data-state", "rung");
+  await line(page).hover({ position: { x: 200, y: 6 } });
+  await expect(line(page).getByText(/^울림/)).toBeVisible();
+  await line(page).getByRole("button", { name: "다시 걸기" }).click();
+  await expect(line(page)).toHaveAttribute("data-state", "waiting");
+  await expect(line(page).getByText("벗어나면 걸림")).toBeVisible();
+  await expect(bell(page)).not.toHaveAccessibleName(/안 본 알림/);
+
+  await trade(scenario, 1, BASE);
+  await trade(scenario, 2, BASE - 100);
+  await expect(line(page).getByText("벗어나면 걸림")).toHaveCount(0);
+  await expect(banner(page)).toHaveCount(0);
+  await trade(scenario, 3, BASE);
+  await expect(banner(page).getByRole("alert")).toContainText("70,000원 넘음");
+  await expect(line(page)).toHaveAttribute("data-state", "lit");
+});
+
 test("시장 화면에서 새로 열어도 걸어 둔 가격 알림이 울린다", async ({ page, scenario }) => {
   await openChart(page);
   await addAlert(page, BASE + 500);

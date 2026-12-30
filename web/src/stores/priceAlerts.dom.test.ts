@@ -1,10 +1,16 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { addPriceAlert, claimRing, followPriceAlertsInOtherTabs, isUnseen, markAlertsSeen, MAX_WAITING_ALERTS, movePriceAlert, parsePriceAlerts, PRICE_ALERTS_STORAGE_KEY, usePriceAlertsStore } from "./priceAlerts";
+import { addPriceAlert, armOnLeave, claimRing, followPriceAlertsInOtherTabs, isRung, isUnseen, markAlertsSeen, MAX_WAITING_ALERTS, movePriceAlert, parsePriceAlerts, PRICE_ALERTS_STORAGE_KEY, rearmPriceAlert, type RungAlert, usePriceAlertsStore } from "./priceAlerts";
 
 const samsung = { code: "005930", name: "삼성전자" } as const;
 const NOW = Date.parse("2026-12-24T10:00:00+09:00");
 const only = () => usePriceAlertsStore.getState().alerts[0]!;
+
+async function ringAt(price: number): Promise<RungAlert> {
+  addPriceAlert({ ...samsung, price, last: price - 100 });
+  const waiting = usePriceAlertsStore.getState().alerts.find((alert) => alert.price === price && !isRung(alert))!;
+  return (await claimRing(waiting.id, { atMs: NOW + 1_000, price }))!;
+}
 
 describe("가격 알림 저장", () => {
   beforeEach(() => {
@@ -39,6 +45,45 @@ describe("가격 알림 저장", () => {
     expect(isUnseen(only())).toBe(false);
     movePriceAlert(id, 70_700, 71_000);
     expect(only()).toMatchObject({ side: "down", ring: null });
+  });
+
+  it("현재가가 알림 가격과 같을 때 다시 걸면 벗어난 체결에서 방향을 정한다", async () => {
+    const rung = await ringAt(70_700);
+    vi.setSystemTime(NOW + 5_000);
+    expect(rearmPriceAlert(rung, 70_700)).toBeNull();
+    expect(only()).toMatchObject({ leaving: true, ring: null });
+    expect(parsePriceAlerts(localStorage.getItem(PRICE_ALERTS_STORAGE_KEY))[0]).toMatchObject({ leaving: true });
+    expect(await claimRing(rung.id, { atMs: NOW + 6_000, price: 70_700 })).toBeNull();
+    expect(armOnLeave(rung.id, { atMs: NOW + 4_000, price: 70_600 })).toBeNull();
+    expect(armOnLeave(rung.id, { atMs: NOW + 6_000, price: 70_700 })).toBeNull();
+    expect(armOnLeave(rung.id, { atMs: NOW + 7_000, price: 70_800 })).toMatchObject({ side: "down", leaving: false });
+    expect(armOnLeave(rung.id, { atMs: NOW + 8_000, price: 70_600 })).toBeNull();
+    expect(await claimRing(rung.id, { atMs: NOW + 9_000, price: 70_700 })).not.toBeNull();
+  });
+
+  it("이미 벗어난 가격에서 다시 걸면 바로 그 반대로 기다린다", async () => {
+    const rung = await ringAt(70_700);
+    expect(rearmPriceAlert(rung, 70_800)).toBeNull();
+    expect(only()).toMatchObject({ side: "down", leaving: false, ring: null });
+  });
+
+  it("같은 가격에 기다리는 알림이 있거나 한도가 차면 다시 걸지 않는다", async () => {
+    const rung = await ringAt(70_700);
+    addPriceAlert({ ...samsung, price: 70_700, last: 70_100 });
+    expect(rearmPriceAlert(rung, 70_800)).toBe("already");
+    const other = await ringAt(70_900);
+    for (let i = 1; i < MAX_WAITING_ALERTS; i++) addPriceAlert({ ...samsung, price: 80_000 + i * 100, last: 70_100 });
+    expect(rearmPriceAlert(other, 70_800)).toBe("full");
+    expect(usePriceAlertsStore.getState().alerts.filter(isRung)).toHaveLength(2);
+  });
+
+  it("저장하지 못하면 울린 채로 둔다", async () => {
+    const rung = await ringAt(70_700);
+    vi.stubGlobal("localStorage", { getItem: () => JSON.stringify([rung]), setItem: () => { throw new DOMException("full", "QuotaExceededError"); } });
+    expect(rearmPriceAlert(rung, 70_800)).toBe("not-saved");
+    expect(only()).toEqual(rung);
+    vi.unstubAllGlobals();
+    movePriceAlert(rung.id, 70_700, 70_800);
   });
 
   it("걸기 전에 난 체결로는 울리지 않는다", async () => {
