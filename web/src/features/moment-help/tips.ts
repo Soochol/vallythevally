@@ -20,7 +20,7 @@ export const TIPS = [
   { id: "back-to-live", group: "차트", when: "차트를 과거로 멀리 옮긴 뒤", say: [{ action: "jumpLive" }, "누르면 지금으로 돌아옵니다"] },
   { id: "pick-date", group: "차트", when: "날짜를 찾느라 차트를 여러 번 끈 뒤", say: [{ action: "jumpCalendar" }, "누르면 달력에서 고릅니다"] },
   { id: "undo-close", group: "창", when: "창을 처음 닫은 뒤", say: ["닫은 창은", { press: "Ctrl Z" }, "누르면 돌아옵니다"] },
-  { id: "resize-alone", group: "창", when: "맞닿은 창의 경계를 처음 끈 뒤", say: [{ press: "Alt" }, "누르고 끌면 잡은 창만 바뀝니다"] },
+  { id: "resize-alone", group: "창", when: "맞닿은 창을 처음 함께 조절한 뒤", say: ["창 안쪽 가장자리를 끌면 그 창만 바뀝니다"] },
   { id: "tuck-window", group: "창", when: "닫은 창을 곧바로 다시 더한 뒤", say: ["창을 화면 아래 끝에 놓으면 잠깐 넣어 둡니다"] },
   { id: "swap-windows", group: "창", when: "두 창을 차례로 옮긴 뒤", say: ["다른 창의 머리에 놓으면 서로 자리를 바꿉니다"] },
   { id: "open-overview", group: "창", when: "레이아웃을 세 번 바꾼 뒤", say: [{ action: "overview" }, "누르면 레이아웃이 한눈에 펼쳐집니다"] },

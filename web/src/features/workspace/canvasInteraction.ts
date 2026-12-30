@@ -1,6 +1,7 @@
 import { type KeyboardEvent, type PointerEvent as ReactPointerEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { bringToFront, rectsForArea, toggleAlwaysOnTop as toggleCanvasAlwaysOnTop, windowLayers } from "../../layout/canvas/arrange";
-import { toRatio, type Area } from "../../layout/canvas/geometry";
+import { SNAP_DISTANCE, spanOf, acrossOf, toRatio, type Area } from "../../layout/canvas/geometry";
+import { edgeZoneAt, singleSide, type EdgeZone } from "../../layout/canvas/grabZone";
 import { cornerPoint, findCanvasJunctions, linkedHandles, type JunctionGrab } from "../../layout/canvas/junction";
 import { sharedEdge, sharedLines, type SharedEdges } from "../../layout/canvas/sharedEdge";
 import { HANDLE_SIDES, moveRect, type Guides, type ResizeHandle } from "../../layout/canvas/snap";
@@ -12,6 +13,8 @@ import { useUiStore } from "../../stores/ui";
 import { useSelectionStore } from "../../stores/selection";
 import { visibleWindows } from "../../layout/tucked";
 import { landedCanvas, landingPreview, moveLanding, resizeOnCanvas, type LandingPreview, type MoveDrag } from "./canvasDrag";
+import type { EdgeGrips, GrippedEdge } from "./edgeDropMotion";
+import { yieldToScrollThumb } from "./scrollThumb";
 import type { JunctionHover } from "./CanvasJunctionHandle";
 import type { LightLine } from "./FlowingLight";
 import { glideFrames } from "./moveLight";
@@ -39,14 +42,17 @@ import {
   windowGrabButton,
 } from "./windowGesture";
 
-type Operation = { kind: "move" } | { kind: "resize"; handle: ResizeHandle; junction?: { key: string; grab: JunctionGrab } };
+type Operation = { kind: "move" } | { kind: "resize"; handle: ResizeHandle; zone: EdgeZone; junction?: { key: string; grab: JunctionGrab } };
 type ActiveDrag = { window: WindowId; operation: Operation; alone: boolean };
 type Start = { pointer: number; window: WindowState; operation: Operation; point: Point; rect: Rect; area: Area; expected: CanvasPlacement; session: number; topology: string; capture: HTMLElement; stage: HTMLElement; origin: Point };
 type Outcome = { next: CanvasPlacement; draft: CanvasPlacement; guides: Guides; limitedBy: WindowId | null; preview: LandingPreview | null; tuck: boolean };
-type EdgeHover = { window: WindowId; handle: ResizeHandle; at: Point; alone: boolean };
+type EdgeHover = { window: WindowId; handle: ResizeHandle; at: Point; zone: EdgeZone; alone: boolean };
+type Lighting = { lit: ReadonlyMap<WindowId, ResizeHandle>; lines: readonly LightLine[]; grips: EdgeGrips | null; edgeZone: { window: WindowId; handle: ResizeHandle; zone: EdgeZone } | null };
 type Maximization = { window: WindowId; base: CanvasPlacement };
 const NOTHING_LIT: ReadonlyMap<WindowId, ResizeHandle> = new Map();
 const AXES = ["x", "y"] as const;
+const SHARED_CURSOR = { x: "col-resize", y: "row-resize" } as const;
+const resizesAlone = (operation: Operation, alt: boolean): boolean => alt || (operation.kind === "resize" && operation.zone === "window");
 export const canvasPanelId = (id: WindowId) => `canvas-panel-${id}`;
 
 export function useCanvasInteraction(canvas: CanvasPlacement, windows: readonly WindowState[], refs: readonly WindowRef[], area: Area) {
@@ -61,12 +67,8 @@ export function useCanvasInteraction(canvas: CanvasPlacement, windows: readonly 
   const [stopped, setStopped] = useState<WindowId | null>(null);
   const [edgeHover, setEdgeHover] = useState<EdgeHover | null>(null);
   const [maximization, setMaximization] = useState<Maximization | null>(null);
+  const [parted, setParted] = useState(false);
   const dragging = activeDrag !== null;
-  const dragCursor: GestureCursor | null = activeDrag
-    ? activeDrag.operation.kind === "move"
-      ? "grabbing"
-      : activeDrag.operation.junction ? "move" : RESIZE_CURSOR[activeDrag.operation.handle]
-    : null;
   const [junctionHover, setJunctionHover] = useState<JunctionHover | null>(null);
   const activeResize = activeDrag?.operation.kind === "resize" ? { window: activeDrag.window, handle: activeDrag.operation.handle } : null;
   const grabbedJunction = activeDrag?.operation.kind === "resize" ? activeDrag.operation.junction ?? null : null;
@@ -83,8 +85,8 @@ export function useCanvasInteraction(canvas: CanvasPlacement, windows: readonly 
     const now = cornerPoint(rectsForArea(draft, refs, area)[window]!, handle);
     return { x: now.x - from.x, y: now.y - from.y };
   };
-  const lighting = (): { lit: ReadonlyMap<WindowId, ResizeHandle>; lines: readonly LightLine[] } => {
-    const dark = { lit: NOTHING_LIT, lines: [] };
+  const lighting = (): Lighting => {
+    const dark: Lighting = { lit: NOTHING_LIT, lines: [], grips: null, edgeZone: null };
     if (maximized || movingWindow) return dark;
     const boxes = draft ? rectsForArea(draft, refs, area) : settledBoxes;
     const rects = new Map(windows.map((window) => [window.id, boxes[window.id]!]));
@@ -97,17 +99,42 @@ export function useCanvasInteraction(canvas: CanvasPlacement, windows: readonly 
     const junction = grabbedJunction ?? hoveredJunction;
     if (junction) {
       const { corner, near } = junction.grab;
-      if (grabbedJunction ? activeDrag!.alone : hoveredJunction!.alone) return { lit: new Map([[near.window, near.handle]]), lines: [] };
-      return { lit: stoppedLight(corner.edges), lines: linesAlong(corner.edges, cornerPoint(rects.get(corner.window)!, corner.handle)) };
+      if (grabbedJunction ? activeDrag!.alone : hoveredJunction!.alone) return { ...dark, lit: new Map([[near.window, near.handle]]) };
+      return { ...dark, lit: stoppedLight(corner.edges), lines: linesAlong(corner.edges, cornerPoint(rects.get(corner.window)!, corner.handle)) };
     }
     const edge = activeResize ? { ...activeResize, at: dragPoint, alone: activeDrag!.alone } : dragging ? null : edgeHover;
     if (!edge || !settledRects.has(edge.window)) return dark;
     const own = activeResize ? new Map([[edge.window, edge.handle]]) : NOTHING_LIT;
-    if (edge.alone) return { lit: own, lines: [] };
-    const edges = sharedEdge(settledRects, edge.window, edge.handle);
+    const single = singleSide(edge.handle);
+    const settledEdges = sharedEdge(settledRects, edge.window, edge.handle);
+    const rejoined = edge.alone && parted && single !== null && guides[single.axis] !== null ? sharedEdge(rects, edge.window, edge.handle) : null;
+    const edges = edge.alone ? rejoined : settledEdges;
+    const gripped = (window: WindowId, side: GrippedEdge["side"]): GrippedEdge => {
+      const rect = rects.get(window)!;
+      const { start, size } = spanOf(rect, single!.axis);
+      const across = spanOf(rect, acrossOf(single!.axis));
+      return { window, side, edge: side === "start" ? start : start + size, start: across.start, length: across.size };
+    };
+    const linked = single && edges?.[single.axis];
+    const grips: EdgeGrips | null = single && {
+      axis: single.axis,
+      at: single.axis === "x" ? edge.at.y : edge.at.x,
+      edges: linked ? [...linked.before.map((id) => gripped(id, "end")), ...linked.after.map((id) => gripped(id, "start"))] : [gripped(edge.window, single.side)],
+    };
+    const edgeZone: Lighting["edgeZone"] = single && settledEdges[single.axis] ? { window: edge.window, handle: edge.handle, zone: edge.alone ? "window" : "shared" } : null;
+    if (!edges || (rejoined && !linked)) return { lit: own, lines: [], grips, edgeZone };
     const allShared = AXES.every((axis) => HANDLE_SIDES[edge.handle][axis] === null || edges[axis] !== null);
-    return { lit: allShared ? stoppedLight(edges) : own, lines: linesAlong(edges, edge.at) };
+    return { lit: allShared ? stoppedLight(edges) : own, lines: linesAlong(edges, edge.at), grips, edgeZone };
   };
+  const light = lighting();
+  const dragCursor = ((): GestureCursor | null => {
+    if (!activeDrag) return null;
+    const { operation } = activeDrag;
+    if (operation.kind === "move") return "grabbing";
+    if (operation.junction) return "move";
+    const single = singleSide(operation.handle);
+    return single && light.edgeZone?.zone === "shared" ? SHARED_CURSOR[single.axis] : RESIZE_CURSOR[operation.handle];
+  })();
   const visible = useWindowVisible();
   const session = useLayoutStore((s) => s.session);
   const topology = topologyOf(windows);
@@ -141,7 +168,7 @@ export function useCanvasInteraction(canvas: CanvasPlacement, windows: readonly 
     const front = bringToFront(expected, dragged);
     if (operation.kind === "resize") {
       const rects = new Map(latest.current.windows.map((window) => [window.id, boxes[window.id]!]));
-      const resized = resizeOnCanvas({ rects, grabbed: dragged, handle: lone?.handle ?? operation.handle, offset, minSizeOf: (id) => minSizeOf(id, area), area }, alt);
+      const resized = resizeOnCanvas({ rects, grabbed: dragged, handle: lone?.handle ?? operation.handle, offset, minSizeOf: (id) => minSizeOf(id, area), area }, resizesAlone(operation, alt));
       const next = { ...front, rects: { ...front.rects, ...Object.fromEntries([...resized.rects].map(([id, rect]) => [id, toRatio(rect, area)])) } };
       return { next, draft: next, guides: resized.guides, limitedBy: resized.limitedBy, preview: null, tuck: false };
     }
@@ -177,13 +204,16 @@ export function useCanvasInteraction(canvas: CanvasPlacement, windows: readonly 
       setPreview(outcome.preview);
       setStopped(outcome.limitedBy);
       setDragPoint({ x: point.x - start.origin.x, y: point.y - start.origin.y });
-      setActiveDrag((now) => (now?.window === start.window.id && now.operation === start.operation && now.alone === modifiers.alt ? now : { window: start.window.id, operation: start.operation, alone: modifiers.alt }));
+      setParted((now) => now || Math.hypot(point.x - start.point.x, point.y - start.point.y) > SNAP_DISTANCE);
+      const alone = resizesAlone(start.operation, modifiers.alt);
+      setActiveDrag((now) => (now?.window === start.window.id && now.operation === start.operation && now.alone === alone ? now : { window: start.window.id, operation: start.operation, alone }));
     },
     onFinish(_start, reason) {
       setDraft(null);
       setGuides(NO_GUIDES);
       setPreview(null);
       setStopped(null);
+      setParted(false);
       setEdgeHover(null);
       setActiveDrag(null);
       if (reason === "cancel") pendingRef.current = null;
@@ -286,11 +316,24 @@ export function useCanvasInteraction(canvas: CanvasPlacement, windows: readonly 
     if (result.atMinimum) minimumWindowNotice(window, area, minSize);
   };
   const pressJunction = (key: string) => (event: ReactPointerEvent<HTMLDivElement>, grab: JunctionGrab) =>
-    press(event, windowOf(grab.corner.window), { kind: "resize", handle: grab.corner.handle, junction: { key, grab } });
+    press(event, windowOf(grab.corner.window), { kind: "resize", handle: grab.corner.handle, zone: "shared", junction: { key, grab } });
+  const pointOnStage = (event: ReactPointerEvent<HTMLDivElement>): Point | null => {
+    const stage = event.currentTarget.closest("[data-canvas-stage]")?.getBoundingClientRect();
+    return stage ? { x: event.clientX - stage.left, y: event.clientY - stage.top } : null;
+  };
+  const zoneUnder = (window: WindowId, handle: ResizeHandle, at: Point): EdgeZone =>
+    edgeZoneAt(settledBoxes[window]!, handle, at, edgeHover?.window === window && edgeHover.handle === handle ? edgeHover.zone : null);
   const hoverEdge = (event: ReactPointerEvent<HTMLDivElement>, window: WindowId, handle: ResizeHandle) => {
     if (event.pointerType === "touch" || event.buttons !== 0) return;
-    const stage = event.currentTarget.closest("[data-canvas-stage]")?.getBoundingClientRect();
-    if (stage) setEdgeHover({ window, handle, at: { x: event.clientX - stage.left, y: event.clientY - stage.top }, alone: event.altKey });
+    const at = pointOnStage(event);
+    if (!at) return;
+    const zone = zoneUnder(window, handle, at);
+    if (zone === "window" && handle === "e" && yieldToScrollThumb(event.currentTarget, event)) { setEdgeHover(null); return; }
+    setEdgeHover({ window, handle, at, zone, alone: event.altKey || zone === "window" });
+  };
+  const pressEdge = (event: ReactPointerEvent<HTMLDivElement>, window: WindowState, handle: ResizeHandle) => {
+    const at = event.pointerType === "touch" ? null : pointOnStage(event);
+    press(event, window, { kind: "resize", handle, zone: at ? zoneUnder(window.id, handle, at) : "shared" });
   };
   const bindings = (window: WindowState): FrameBindings => ({
     activate: (event) => {
@@ -317,9 +360,9 @@ export function useCanvasInteraction(canvas: CanvasPlacement, windows: readonly 
       onKeyDown: (event) => keyHeader(event, window),
       onLostPointerCapture: () => gesture.cancel(),
     },
-    resize: (handle) => (event) => press(event, window, { kind: "resize", handle }),
+    resize: (handle) => (event) => pressEdge(event, window, handle),
     hoverResize: (handle) => (event) => hoverEdge(event, window.id, handle),
     leaveResize: () => setEdgeHover(null),
   });
-  return { shown: draft ?? canvas, preview, dragging, dragCursor, ...lighting(), junctions, grabbedJunction: grabbedJunction?.key ?? null, hoveredJunction: hoveredJunction?.key ?? null, junctionShift: junctionShift(), hoverJunction: setJunctionHover, pressJunction, cancelGesture: () => gesture.cancel(), movingWindow, maximized, toggleMaximize, toggleAlwaysOnTop, bindings };
+  return { shown: draft ?? canvas, preview, dragging, dragCursor, ...light, junctions, grabbedJunction: grabbedJunction?.key ?? null, hoveredJunction: hoveredJunction?.key ?? null, junctionShift: junctionShift(), hoverJunction: setJunctionHover, pressJunction, cancelGesture: () => gesture.cancel(), movingWindow, maximized, toggleMaximize, toggleAlwaysOnTop, bindings };
 }
