@@ -6,12 +6,12 @@ import { periodBarLabel } from "../../lib/symbol";
 import { useAlertCenterStore } from "../../stores/alertCenter";
 import { removeEtfRing } from "../../stores/etfAlerts";
 import { removeIndicatorRing } from "../../stores/indicatorAlerts";
-import { movePriceAlert, removePriceAlert, type AlertSide, type RungAlert } from "../../stores/priceAlerts";
+import { removePriceAlert, type AlertSide } from "../../stores/priceAlerts";
 import { BellIcon, ChatIcon, CloseIcon, MailIcon, MegaphoneIcon, StarIcon } from "../../ui/icons";
 import { ErrorState, Skeleton } from "../overlay/State";
 import { useSendSymbol } from "../pages/sendSymbol";
 import { fundsText, RING_SUMMARY, ringDay } from "../price-alerts/etfAlertText";
-import { useCurrentPrice } from "../price-alerts/currentPrice";
+import { RearmButton } from "../price-alerts/RearmButton";
 import { useReadAlerts } from "./readAlerts";
 import { broadcastKey, type ReceivedAlert } from "./receivedAlerts";
 
@@ -49,20 +49,11 @@ function pathOf(entry: ReceivedAlert): string | null {
   return `/${page}/${encodeURIComponent(entry.item.refId)}`;
 }
 
-function RearmButton({ alert }: { readonly alert: RungAlert }) {
-  const last = useCurrentPrice(alert.code);
-  return (
-    <button type="button" className="btn btn-sm" disabled={last === null || last === alert.price} onClick={() => { if (last !== null) movePriceAlert(alert.id, alert.price, last); }}>
-      다시 걸기
-    </button>
-  );
-}
-
 function RowActions({ entry }: { readonly entry: ReceivedAlert }) {
   if (entry.kind === "price") {
     return (
       <div className="al-row-actions">
-        <RearmButton alert={entry.alert} />
+        <RearmButton alert={entry.alert} className="btn btn-sm" />
         <button type="button" className="icon-btn al-remove" aria-label={`${entry.alert.name} ${formatPrice(entry.alert.price, false)}원 알림 지우기`} onClick={() => removePriceAlert(entry.alert.id)}>
           <CloseIcon size={12} />
         </button>

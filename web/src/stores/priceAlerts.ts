@@ -23,6 +23,7 @@ export interface PriceAlert {
   readonly price: number;
   readonly side: AlertSide;
   readonly armedAtMs: number;
+  readonly leaving: boolean;
   readonly ring: AlertRing | null;
 }
 
@@ -52,7 +53,7 @@ function parseAlert(raw: unknown): PriceAlert | null {
   const { id, code, name, price, side, armedAtMs } = raw;
   if (typeof id !== "string" || typeof code !== "string" || typeof name !== "string" || !isPrice(price) || !isPrice(armedAtMs)) return null;
   if (side !== "up" && side !== "down") return null;
-  return { id, code, name, price, side, armedAtMs, ring: parseRing(raw.ring) };
+  return { id, code, name, price, side, armedAtMs, leaving: raw.leaving === true, ring: parseRing(raw.ring) };
 }
 
 export function parsePriceAlerts(text: string | null): readonly PriceAlert[] {
@@ -115,14 +116,34 @@ export function addPriceAlert({ code, name, price, last }: { readonly code: Symb
   if (waiting.some((alert) => alert.code === code && alert.price === price)) return "already";
   if (waiting.length >= MAX_WAITING_ALERTS) return "full";
   const id = crypto.randomUUID();
-  if (change((alerts) => [...alerts, { id, code, name, price, side, armedAtMs: tradeSecondNowMs(), ring: null }])) return null;
+  if (change((alerts) => [...alerts, { id, code, name, price, side, armedAtMs: tradeSecondNowMs(), leaving: false, ring: null }])) return null;
   change((alerts) => alerts.filter((alert) => alert.id !== id));
   return "not-saved";
 }
 
 export function movePriceAlert(id: string, price: number, last: number): void {
   const side = sideFrom(price, last);
-  if (side !== null) changeOne(id, (alert) => ({ ...alert, price, side, armedAtMs: tradeSecondNowMs(), ring: null }));
+  if (side !== null) changeOne(id, (alert) => ({ ...alert, price, side, armedAtMs: tradeSecondNowMs(), leaving: false, ring: null }));
+}
+
+export function rearmPriceAlert(rung: RungAlert, last: number): AlertRefusal | null {
+  const waiting = currentAlerts().filter(isWaiting);
+  if (waiting.some((alert) => alert.code === rung.code && alert.price === rung.price)) return "already";
+  if (waiting.length >= MAX_WAITING_ALERTS) return "full";
+  const side = sideFrom(rung.price, last);
+  if (changeOne(rung.id, (alert) => ({ ...alert, side: side ?? alert.side, armedAtMs: tradeSecondNowMs(), leaving: side === null, ring: null }))) return null;
+  changeOne(rung.id, () => rung);
+  return "not-saved";
+}
+
+export function armOnLeave(id: string, trade: Omit<AlertRing, "seen">): PriceAlert | null {
+  const alert = currentAlerts().find((entry) => entry.id === id);
+  if (alert === undefined || !isWaiting(alert) || !alert.leaving || trade.atMs < alert.armedAtMs) return null;
+  const side = sideFrom(alert.price, trade.price);
+  if (side === null) return null;
+  const armed: PriceAlert = { ...alert, side, armedAtMs: trade.atMs, leaving: false };
+  changeOne(id, () => armed);
+  return armed;
 }
 
 export const removePriceAlert = (id: string): boolean => change((alerts) => alerts.filter((alert) => alert.id !== id));
@@ -134,7 +155,7 @@ export const markAlertsSeen = (ids?: ReadonlySet<string>): void => {
 
 function claimStored(id: string, ring: Omit<AlertRing, "seen">): RungAlert | null {
   const alert = currentAlerts().find((entry) => entry.id === id);
-  if (alert === undefined || alert.ring !== null || !reaches(alert, ring.price) || ring.atMs < alert.armedAtMs) return null;
+  if (alert === undefined || alert.ring !== null || alert.leaving || !reaches(alert, ring.price) || ring.atMs < alert.armedAtMs) return null;
   const rung: RungAlert = { ...alert, ring: { ...ring, seen: false } };
   changeOne(id, () => rung);
   return rung;

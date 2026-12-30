@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { soundAlert } from "../../stores/alertSound";
-import { claimRing, isUnseen, markAlertsSeen, type RungAlert, usePriceAlertsStore } from "../../stores/priceAlerts";
+import { armOnLeave, claimRing, isUnseen, markAlertsSeen, type RungAlert, usePriceAlertsStore } from "../../stores/priceAlerts";
 import { marketSocket } from "../../stores/realtime";
 import { useVenue } from "../../stores/ui";
 import { useSendSymbol } from "../pages/sendSymbol";
@@ -39,6 +39,7 @@ export function PriceAlertHost() {
         marketSocket.subscribeFeed({ symbol: code, kind: "trades", venue }, (event) => {
           if (event.type === "feed_trades") onTrades(event.trades);
         }),
+      armOnLeave,
       claim: claimAfterVisibleTabs,
       onRing: (alert, trail) =>
         announce({
