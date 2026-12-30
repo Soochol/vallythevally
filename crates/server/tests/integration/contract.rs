@@ -670,6 +670,7 @@ fn generated_typescript_matches_the_committed_files() {
         generated::<LiveCadence>(),
         generated::<ScreenerLiveRequest>(),
         generated::<ScreenerLive>(),
+        generated::<browser_contract::index_members::IndexMembers>(),
         generated::<IndexSeries>(),
         generated::<IndexSpan>(),
         generated::<IndexScale>(),
