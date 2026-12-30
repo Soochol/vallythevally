@@ -118,10 +118,6 @@
 @keyframes flowing-light-spread { from { --light-reach:150px; opacity:1; } to { --light-reach:900px; opacity:0; } }
 @keyframes flowing-light-fade { to { opacity:0; } }
 @media (prefers-reduced-motion:reduce) { .flowing-light[data-leaving] { animation-duration:1ms; } }
-.edge-drops { position:absolute; left:0; top:0; pointer-events:none; }
-.edge-drops[hidden] { display:none; }
-.edge-drop { position:absolute; left:0; top:0; border-radius:var(--r-pill); background:var(--accent); }
-.edge-drops-merge { position:absolute; width:0; height:0; }
 html.dock-resizing-col, html.dock-resizing-col * { cursor:col-resize !important; user-select:none !important; }
 html.dock-resizing-row, html.dock-resizing-row * { cursor:row-resize !important; user-select:none !important; }
 .dock-junction { position:absolute; display:grid; place-items:center; z-index:var(--z-dock-junction); touch-action:none; cursor:move; border-radius:var(--r-s); }
@@ -214,10 +210,10 @@ html.dock-dragging[data-dock-cursor="nesw-resize"], html.dock-dragging[data-dock
 .window-resize-e,.window-resize-w { bottom:var(--size-12); width:var(--size-6); cursor:ew-resize; }
 .window-resize-e { top:var(--size-8); right:calc(-1 * var(--size-3)); }
 .window-resize-w { top:var(--size-12); left:calc(-1 * var(--size-3)); }
-.canvas-stage .window-resize:is(.window-resize-n,.window-resize-s,.window-resize-e,.window-resize-w) { --beyond:calc(var(--s2) - 1px); }
+.canvas-stage .window-resize:is(.window-resize-n,.window-resize-s,.window-resize-e,.window-resize-w) { --beyond:calc(var(--s2) - 1px); --deep-grip:calc(var(--beyond) + 13px); }
 .canvas-stage .window-resize-n { top:calc(-1 * var(--beyond)); height:var(--s3); }
-.canvas-stage .window-resize-s { bottom:calc(-1 * var(--beyond)); height:var(--s4); }
-.canvas-stage :is(.window-resize-e,.window-resize-w) { --beside-head:calc(var(--ctl-m) - var(--s2)); --head-grip:calc(var(--beyond) + 3px); width:var(--s4); }
+.canvas-stage .window-resize-s { bottom:calc(-1 * var(--beyond)); height:var(--deep-grip); }
+.canvas-stage :is(.window-resize-e,.window-resize-w) { --beside-head:calc(var(--ctl-m) - var(--s2)); --head-grip:calc(var(--beyond) + 3px); width:var(--deep-grip); }
 .canvas-stage .window-resize-e { right:calc(-1 * var(--beyond)); clip-path:polygon(calc(100% - var(--head-grip)) 0, 100% 0, 100% 100%, 0 100%, 0 var(--beside-head), calc(100% - var(--head-grip)) var(--beside-head)); }
 .canvas-stage .window-resize-w { --beside-head:calc(var(--ctl-m) - var(--s3)); left:calc(-1 * var(--beyond)); clip-path:polygon(0 0, var(--head-grip) 0, var(--head-grip) var(--beside-head), 100% var(--beside-head), 100% 100%, 0 100%); }
 .window-resize:is(.window-resize-e,.window-resize-w)[data-edge-zone=shared] { cursor:col-resize; }
@@ -246,8 +242,7 @@ html.canvas-gesturing[data-canvas-cursor="nesw-resize"], html.canvas-gesturing[d
 .canvas-input-shield[data-cursor="move"], html.canvas-gesturing[data-canvas-cursor="move"], html.canvas-gesturing[data-canvas-cursor="move"] * { cursor:move !important; }
 .canvas-junction { position:absolute; display:grid; place-items:center; touch-action:none; cursor:move; }
 :is(.canvas-junction, .dock-junction)::after { content:""; flex:none; width:var(--s2); height:var(--s2); border-radius:var(--r-round); background:var(--accent); box-shadow:0 0 var(--s4) var(--s1) color-mix(in srgb, var(--accent) 50%, transparent); opacity:0; transition:opacity var(--dur-fast) var(--ease); }
-.canvas-junction[data-lit]::after, .dock-junction:hover::after, .dock-junction[data-dragging]::after { opacity:1; }
-.canvas-stage[data-flowing] .edge-light:not([data-resizing]) { opacity:0; }
+.dock-junction:hover::after, .dock-junction[data-dragging]::after { opacity:1; }
 @media (hover:none), (pointer:coarse) { .canvas-junction::after { opacity:0.45; } }
 .symbol-drag-chip { position:fixed; left:0; top:0; z-index:var(--z-dock-drag); display:inline-flex; align-items:center; gap:var(--s1); padding:var(--size-4) var(--size-10); border:var(--size-1) solid var(--accent); border-radius:var(--r-pill); background:var(--overlay); box-shadow:var(--shadow-s); color:var(--text); font-size:var(--fs-s); font-weight:500; white-space:nowrap; pointer-events:none; will-change:transform; }
 .symbol-drag-chip-code { color:var(--text-2); font-size:var(--fs-xs); font-weight:500; font-variant-numeric:tabular-nums; }

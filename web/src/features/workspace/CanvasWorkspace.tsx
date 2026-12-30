@@ -8,11 +8,11 @@ import { useSelectionStore } from "../../stores/selection";
 import { CanvasJunctionHandle } from "./CanvasJunctionHandle";
 import { canvasPanelId, useCanvasInteraction } from "./canvasInteraction";
 import { EdgeGlow } from "../ui/EdgeLight";
-import { EdgeDrops } from "./EdgeDrops";
-import { FlowingLight } from "./FlowingLight";
+import { CornerBars } from "./CornerBars";
+import { EdgeBars } from "./EdgeBars";
 import { nearbyLight } from "./moveLight";
 import { WINDOW_KIND_VIEWS } from "./windowKindViews";
-import { WindowFrame } from "./WindowFrame";
+import { type ResizePart, WindowFrame } from "./WindowFrame";
 import { WindowHeader } from "./WindowHeader";
 import { framesWithoutGap } from "./frameEdges";
 
@@ -29,9 +29,14 @@ export function CanvasWorkspace({ canvas, windows, roster, refs, area }: { canva
   const carried = preview && movingWindow ? { id: movingWindow, rect: preview.carried } : null;
   const approaching = movingWindow && !preview ? drawn.get(movingWindow) : undefined;
   const edged = framesWithoutGap(new Map([...drawn].filter(([id]) => id !== carried?.id)), layers);
+  const resizePart = (id: WindowId): ResizePart | null => {
+    if (!interaction.changing) return null;
+    if (!interaction.changing.has(id)) return "aside";
+    return interaction.raised ? "raised" : "together";
+  };
   return (
     <div className="canvas-workspace">
-      <div className="canvas-stage" data-canvas-stage="" data-canvas-dragging={interaction.dragging ? "" : undefined} data-flowing={interaction.lines.length > 0 ? "" : undefined}>
+      <div className="canvas-stage" data-canvas-stage="" data-canvas-dragging={interaction.dragging ? "" : undefined}>
         {windows.map((window) => {
           const alwaysOnTop = isAlwaysOnTop(interaction.shown, window.id);
           const box = drawn.get(window.id)!;
@@ -57,6 +62,7 @@ export function CanvasWorkspace({ canvas, windows, roster, refs, area }: { canva
               alwaysOnTop={alwaysOnTop}
               edged={edged.has(window.id)}
               dragging={interaction.movingWindow === window.id}
+              resizePart={resizePart(window.id)}
               active={window.kind === "chart" && active === window.id}
               activeResizeHandle={interaction.lit.get(window.id) ?? null}
               edgeZone={interaction.edgeZone?.window === window.id ? interaction.edgeZone : null}
@@ -72,9 +78,8 @@ export function CanvasWorkspace({ canvas, windows, roster, refs, area }: { canva
             />
           );
         })}
-        <FlowingLight lines={interaction.lines} dragging={interaction.dragging} layer={roster.length + 1} />
-        <EdgeDrops axis="x" grips={interaction.grips} dragging={interaction.dragging} layer={roster.length + 1} />
-        <EdgeDrops axis="y" grips={interaction.grips} dragging={interaction.dragging} layer={roster.length + 1} />
+        <EdgeBars grip={interaction.grip} held={interaction.changing !== null} raised={interaction.raised} joined={interaction.joined} layer={roster.length + 1} />
+        <CornerBars bars={interaction.cornerBars} held={interaction.changing !== null} raised={interaction.raised} layer={roster.length + 1} />
         {interaction.junctions.map((junction) => (
           <CanvasJunctionHandle
             key={junction.key}
@@ -82,7 +87,6 @@ export function CanvasWorkspace({ canvas, windows, roster, refs, area }: { canva
             shift={interaction.grabbedJunction === junction.key ? interaction.junctionShift : { x: 0, y: 0 }}
             layer={roster.length + 1}
             hovered={interaction.hoveredJunction === junction.key}
-            dragging={interaction.grabbedJunction === junction.key}
             onHover={interaction.hoverJunction}
             onPress={interaction.pressJunction(junction.key)}
             onLostCapture={interaction.cancelGesture}

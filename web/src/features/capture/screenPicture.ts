@@ -5,7 +5,7 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 const XHTML_NS = "http://www.w3.org/1999/xhtml";
 const MAX_PIXEL_RATIO = 2;
 const FRAMES = ".window-frame, .dock-group";
-const LEFT_OUT = ".comm-chat-window, [popover], script, .overlay-scrollbar, .edge-light, .edge-drops, .window-resize";
+const LEFT_OUT = ".comm-chat-window, [popover], script, .overlay-scrollbar, .edge-light, .edge-bars, .corner-bars, .edge-join, .window-resize";
 const PRIVATE_PARTS = "[data-private], [data-fill-marks]";
 const STILL = "*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}";
 

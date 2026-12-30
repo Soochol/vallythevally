@@ -1,4 +1,4 @@
-export type EdgeReach = "edges" | "deep-edges" | "corners";
+export type EdgeReach = "edges" | "corners" | "none";
 
 export interface EdgeLightPoint {
   readonly x: number;
@@ -12,21 +12,15 @@ export interface EdgeLightSize {
 
 const REACH_PX = 64;
 const EDGE_GRIP_PX = 3;
-const DEEP_GRIP_PX = 9;
-const DEEP_TOP_GRIP_PX = 5;
 const CORNER_PX = 14;
 const EDGE_STRENGTH = 0.8;
 
 export function edgeLightStrength(point: EdgeLightPoint, size: EdgeLightSize, reach: EdgeReach): number {
+  if (reach === "none") return 0;
   const toSide = Math.min(Math.abs(point.x), Math.abs(size.width - point.x));
   const toEnd = Math.min(Math.abs(point.y), Math.abs(size.height - point.y));
   if (toSide < CORNER_PX && toEnd < CORNER_PX) return 1;
   if (reach === "edges") return Math.min(toSide, toEnd) <= EDGE_GRIP_PX ? EDGE_STRENGTH : 0;
-  if (reach === "deep-edges") {
-    const besideHead = point.y < CORNER_PX * 2;
-    const held = toSide <= (besideHead ? EDGE_GRIP_PX : DEEP_GRIP_PX) || point.y <= DEEP_TOP_GRIP_PX || size.height - point.y <= DEEP_GRIP_PX;
-    return held ? EDGE_STRENGTH : 0;
-  }
   return Math.max(0, 1 - Math.hypot(toSide, toEnd) / REACH_PX) * EDGE_STRENGTH;
 }
 

@@ -1,0 +1,30 @@
+.edge-bars { position:absolute; opacity:0; pointer-events:none; }
+.edge-bars[data-edge-bars], .corner-bars[data-shown] { opacity:0.6; }
+:is(.edge-bars[data-edge-bars], .corner-bars[data-shown])[data-held] { opacity:0.9; }
+.edge-bars[data-raised] { translate:0 -5px; }
+.edge-bars > i { position:absolute; left:calc(var(--s0) / -2); top:calc(var(--bar-length) / -2); width:var(--s0); height:var(--bar-length); background:linear-gradient(transparent, var(--accent) 37%, var(--accent) 63%, transparent); scale:1 0.5; }
+.edge-bars[data-axis=y] > i { left:calc(var(--bar-length) / -2); top:calc(var(--s0) / -2); width:var(--bar-length); height:var(--s0); background:linear-gradient(to right, transparent, var(--accent) 37%, var(--accent) 63%, transparent); scale:0.5 1; }
+.edge-bars[data-edge-bars] > i { scale:1; }
+.edge-bars > i + i { translate:var(--bars-apart) 0; }
+.edge-bars[data-axis=y] > i + i { translate:0 var(--bars-apart); }
+.corner-bars { position:absolute; left:0; top:0; width:1px; height:1px; overflow:visible; opacity:0; pointer-events:none; }
+.corner-bars[data-raised] { translate:0 -5px; }
+.corner-bars path { fill:none; stroke-width:2; }
+.corner-bars stop { stop-color:var(--accent); }
+.edge-join { position:absolute; width:var(--s0); height:var(--s0); border-radius:var(--r-round); background:var(--accent); box-shadow:0 0 var(--s4) var(--s1) color-mix(in srgb, var(--accent) 50%, transparent); translate:-50% 0; opacity:0.35; pointer-events:none; }
+.edge-join[data-edge-join=y] { translate:0 -50%; }
+.canvas-stage .window-frame::after { content:""; position:absolute; inset:0; z-index:var(--z-dock-overlay); border-radius:inherit; background:var(--bg); opacity:0; pointer-events:none; }
+.canvas-stage .window-frame[data-resize-part=aside]::after { opacity:0.3; }
+.canvas-stage .window-frame[data-resize-part=raised] { translate:0 -5px; box-shadow:var(--shadow-drag); }
+@media (prefers-reduced-motion:no-preference) {
+  :is(.edge-bars, .corner-bars) { transition:opacity var(--dur) var(--ease), translate var(--dur) var(--ease); }
+  .edge-bars > i { transition:scale var(--dur-overview) var(--ease-drop-open), translate var(--dur-overview) var(--ease); }
+  .edge-join { animation:edge-join var(--dur-glyph) var(--ease); }
+  .canvas-stage .window-frame { transition:box-shadow var(--dur) var(--ease), translate var(--dur) var(--ease); }
+  .canvas-stage .window-frame::after { transition:opacity var(--dur) var(--ease); }
+}
+@keyframes edge-join {
+  0% { opacity:0; scale:0.2; }
+  30% { opacity:1; scale:1; }
+  100% { opacity:0.35; }
+}

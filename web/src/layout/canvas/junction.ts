@@ -68,10 +68,11 @@ export function findCanvasJunctions(rects: ReadonlyMap<WindowId, Rect>): CanvasJ
   }));
 }
 
+export const distanceTo = (rect: Rect, at: Offset): number =>
+  Math.hypot(Math.max(rect.x - at.x, 0, at.x - rect.x - rect.w), Math.max(rect.y - at.y, 0, at.y - rect.y - rect.h));
+
 export function grabJunction({ corners, members }: CanvasJunction, at: Offset): JunctionGrab {
-  const distance = ({ rect }: JunctionMember) =>
-    Math.hypot(Math.max(rect.x - at.x, 0, at.x - rect.x - rect.w), Math.max(rect.y - at.y, 0, at.y - rect.y - rect.h));
-  const near = members.reduce((best, member) => (distance(member) < distance(best) ? member : best));
+  const near = members.reduce((best, member) => (distanceTo(member.rect, at) < distanceTo(best.rect, at) ? member : best));
   return { corner: corners.find(({ window }) => window === near.window) ?? corners[0], near };
 }
 

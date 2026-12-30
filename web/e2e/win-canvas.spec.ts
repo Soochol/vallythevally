@@ -29,6 +29,11 @@ async function boxOf(locator: Locator) {
   return box;
 }
 
+async function restingBoxOf(locator: Locator) {
+  await locator.evaluate((element) => Promise.allSettled(element.getAnimations().map(({ finished }) => finished)));
+  return boxOf(locator);
+}
+
 async function screenshot(page: Page, name: string) {
   if (process.env.VALLY_E2E_SCREENSHOTS !== "1") return;
   await mkdir(SCREENS, { recursive: true });
@@ -113,7 +118,7 @@ test("기존 도킹 레이아웃과 옛 layoutMode 도킹 설정을 열면 캔�
 
   await drag(page, header(page, "cell-0"), 100, 50);
   await drag(page, frame(page, "cell-0").locator('[data-resize-handle="ne"]'), -80, 40);
-  const moved = await boxOf(frame(page, "cell-0"));
+  const moved = await restingBoxOf(frame(page, "cell-0"));
   await page.keyboard.press("Control+s");
   const rectOf = () => saved(scenario).canvas?.rects[windowId("cell-0")];
   await pollSaved(() => { const rect = rectOf(); return rect ? Math.max(Math.abs(rect.w - moved.width / area.width), Math.abs(rect.h - moved.height / area.height)) : Infinity; }).toBeLessThan(.01);
@@ -341,7 +346,7 @@ test("실제 머리 끌기는 가장자리에 붙고 크기 조작은 최소 크
   await page.mouse.down();
   await page.mouse.move(corner.x - 800, corner.y - 800, { steps: 8 });
   await page.mouse.up();
-  const minimum = await boxOf(frame(page, "cell-1"));
+  const minimum = await restingBoxOf(frame(page, "cell-1"));
   expect(minimum.width).toBe(280);
   expect(minimum.height).toBe(188);
   expect(minimum.width).toBeLessThan(previous.width);
@@ -349,7 +354,7 @@ test("실제 머리 끌기는 가장자리에 붙고 크기 조작은 최소 크
   const east = await boxOf(frame(page, "cell-1").locator('[data-resize-handle="e"]'));
   await page.mouse.move(east.x + east.width / 2, east.y + east.height / 2);
   await page.mouse.down();
-  await page.mouse.move(east.x + 70, east.y + east.height / 2, { steps: 6 });
+  await page.mouse.move(east.x + 80, east.y + east.height / 2, { steps: 6 });
   await page.mouse.up();
   expect((await boxOf(frame(page, "cell-1"))).width).toBeGreaterThan(340);
   await runCommand(page, "배치 되돌리기");
@@ -661,10 +666,11 @@ test("네 대각선 모서리 모두 가로·세로를 동시에 조절하고 �
     await page.mouse.move(hit.x + hit.width / 2 + spec.dx, hit.y + hit.height / 2 + spec.dy, { steps: 6 });
     await expect(page.locator("html")).toHaveAttribute("data-canvas-cursor", spec.cursor);
     await expect(page.locator(".canvas-input-shield")).toHaveCSS("cursor", spec.cursor);
-    await expect(handle).toHaveAttribute("data-active-handle", "");
+    await expect(page.locator('.corner-bars[data-shown] [data-corner-bar="cell-0"]')).toHaveCount(1);
+    await expect(frame(page, "cell-0")).toHaveAttribute("data-resize-part", "raised");
     await page.mouse.up();
     await expect(page.locator("html")).not.toHaveAttribute("data-canvas-cursor");
-    const after = await boxOf(frame(page, "cell-0"));
+    const after = await restingBoxOf(frame(page, "cell-0"));
     expect(Math.abs(after.width - (before.width + spec.dw))).toBeLessThanOrEqual(2);
     expect(Math.abs(after.height - (before.height + spec.dh))).toBeLessThanOrEqual(2);
     if (spec.keepRight) expect(Math.abs((after.x + after.width) - (before.x + before.width))).toBeLessThanOrEqual(2);
@@ -681,7 +687,7 @@ test("네 대각선 모서리 모두 가로·세로를 동시에 조절하고 �
   await page.mouse.down();
   await page.mouse.move(nwHandle.x + nwHandle.width / 2 + snapDx, nwHandle.y + nwHandle.height / 2, { steps: 6 });
   await page.mouse.up();
-  const snapped = await boxOf(frame(page, "cell-0"));
+  const snapped = await restingBoxOf(frame(page, "cell-0"));
   expect(Math.abs(snapped.x - (neighbor.x + neighbor.width + 8))).toBeLessThanOrEqual(1);
 
   const nwMin = await boxOf(frame(page, "cell-0").locator('[data-resize-handle="nw"]'));
@@ -689,7 +695,7 @@ test("네 대각선 모서리 모두 가로·세로를 동시에 조절하고 �
   await page.mouse.down();
   await page.mouse.move(nwMin.x + 900, nwMin.y + 900, { steps: 8 });
   await page.mouse.up();
-  const minimum = await boxOf(frame(page, "cell-0"));
+  const minimum = await restingBoxOf(frame(page, "cell-0"));
   expect(minimum.width).toBe(280);
   expect(minimum.height).toBe(188);
   expect(Math.abs((minimum.x + minimum.width) - (snapped.x + snapped.width))).toBeLessThanOrEqual(2);
