@@ -8,6 +8,7 @@ mod collector;
 mod documents;
 mod etf;
 mod financials;
+mod index_members;
 mod intraday;
 mod investors;
 mod live_day;

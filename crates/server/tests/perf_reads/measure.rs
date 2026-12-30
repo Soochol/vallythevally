@@ -34,13 +34,14 @@ pub async fn measure(seed: &Path, read: &Read, logs: &Logs) -> Result<Sample, St
     let run_dir = seed.join("run");
     let _ = std::fs::remove_dir_all(&run_dir);
     std::fs::DirBuilder::new().mode(0o700).create(&run_dir).unwrap();
-    let mut launch = Launch { transport: ScriptedTransport::new(), run_dir, overrides: service_settings(), ready: Vec::new() };
+    let mut launch = Launch { transport: ScriptedTransport::new(), kis: None, run_dir, overrides: service_settings(), ready: Vec::new() };
     for scene in SCENES {
         (scene.arm)(seed, read, &mut launch);
     }
     logs.clear();
     let overrides: Vec<(&str, &std::ffi::OsStr)> = launch.overrides.iter().map(|(key, value)| (*key, value.as_os_str())).collect();
-    let server = Server::spawn_with(&launch.transport, &launch.run_dir.join("server.lock"), &launch.run_dir, &overrides);
+    let (kis, kis_feed) = launch.kis.take().map(|kis| (kis.transport, kis.feed)).unzip();
+    let server = Server::spawn_with_kis_feed(&launch.transport, kis, kis_feed, &launch.run_dir.join("server.lock"), &launch.run_dir, &overrides);
     let address = server.addr().await;
     ready(&server, &launch, logs).await?;
     if let Some(after) = &read.after {

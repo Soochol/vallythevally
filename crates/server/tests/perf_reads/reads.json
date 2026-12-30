@@ -60,6 +60,12 @@
       "request": "/api/symbol-logos?symbols={codes:100}",
       "data": "/99"
     },
+    "index-members": {
+      "route": "/api/index-members",
+      "label": "지수 편입 종목",
+      "request": "/api/index-members",
+      "data": "/krx300/299"
+    },
     "server-mode": {
       "route": "/api/server-mode",
       "label": "서버 상태",
