@@ -44,10 +44,6 @@ impl SourceBudget {
         self == SourceBudget::Owner
     }
 
-    pub fn walks_past_days(self) -> bool {
-        self == SourceBudget::Owner
-    }
-
     pub fn earliest_history(self, today: domain::KstDate) -> Option<domain::KstDate> {
         match self {
             SourceBudget::Owner => None,
@@ -183,7 +179,7 @@ mod tests {
         assert_eq!((SourceBudget::Owner.collected_days(31), SourceBudget::Shared.collected_days(31), SourceBudget::Shared.collected_days(3)), (31, SHARED_COLLECTED_DAYS, 3));
         assert_eq!((SourceBudget::Owner.watch_symbols(200), SourceBudget::Shared.watch_symbols(200)), (200, SHARED_WATCH_SYMBOLS));
         assert_eq!((SourceBudget::Owner.micro_series_points(), SourceBudget::Shared.micro_series_points()), (MAX_MICRO_SERIES_POINTS, MAX_MICRO_SERIES_POINTS));
-        assert!(SourceBudget::Owner.takes_custom_pages() && SourceBudget::Owner.walks_past_days() && !SourceBudget::Owner.caches_empty_program_days());
-        assert!(!SourceBudget::Shared.takes_custom_pages() && !SourceBudget::Shared.walks_past_days() && SourceBudget::Shared.caches_empty_program_days());
+        assert!(SourceBudget::Owner.takes_custom_pages() && !SourceBudget::Owner.caches_empty_program_days());
+        assert!(!SourceBudget::Shared.takes_custom_pages() && SourceBudget::Shared.caches_empty_program_days());
     }
 }

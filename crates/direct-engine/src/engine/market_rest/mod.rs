@@ -90,7 +90,6 @@ impl JobState {
     fn on_kiwoom_error(&mut self, now_ms: i64, category: Category, cache: &mut BarsCache) -> JobStep {
         match self {
             JobState::Bars(job) => job.on_kiwoom_error(now_ms, category, cache),
-            JobState::ProgramTrades(job) => JobStep::Done(job.on_day_error(map_category_error(category))),
             _ => JobStep::Done(Err(map_category_error(category))),
         }
     }
@@ -500,11 +499,7 @@ impl Engine {
                 if job.cancelled {
                     return;
                 }
-                let res = match &mut job.state {
-                    JobState::ProgramTrades(prog) => prog.on_day_error(MarketQueryError::BrokerUnavailable),
-                    _ => Err(MarketQueryError::BrokerUnavailable),
-                };
-                self.finish_market_job(now_ms, job, res, out);
+                self.finish_market_job(now_ms, job, Err(MarketQueryError::BrokerUnavailable), out);
                 return;
             }
             HttpResult::Answered { status, body, next_key, continues_without_key } => (status, body, next_key, continues_without_key),

@@ -181,7 +181,7 @@ async fn the_pool_answers_every_market_source_call_the_same_as_a_single_key_sour
         assert_eq!((&a.rows, a.skipped, a.next.is_some()), (&b.rows, b.skipped, b.next.is_some()), "프로그램매매 {page}쪽");
         cursors = [a.next, b.next];
     }
-    assert!(pool.supports_past_program_trades() && pool.outage().is_none());
+    assert!(pool.outage().is_none());
 }
 
 fn cursor_lane(token: &str) -> usize {

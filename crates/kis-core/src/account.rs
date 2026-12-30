@@ -151,7 +151,7 @@ pub fn kis_open_orders(pages: &[KisOpenOrdersPage], now_ms: i64) -> Result<Vec<O
         }
         let limit = won(&row.ord_unpr)?;
         let price = if row.ord_dvsn_cd.trim() == KIS_MARKET_ORDER || limit == 0 { OrderPrice::Market } else { OrderPrice::Limit { price: limit } };
-        out.push(OpenOrder { order_no: order_no(&row.odno)?, symbol: stock_code(&row.pdno)?, side: kis_side(&row.sll_buy_dvsn_cd)?, price, quantity: small(quantity)?, remaining_quantity: small(remaining)?, placed_at_ms: clock_ms_on_day_of(&row.ord_tmd, now_ms)?, credit: false });
+        out.push(OpenOrder { order_no: order_no(&row.odno)?, symbol: stock_code(&row.pdno)?, side: kis_side(&row.sll_buy_dvsn_cd)?, price, quantity: small(quantity)?, remaining_quantity: small(remaining)?, placed_at_ms: clock_ms_on_day_of(&row.ord_tmd, now_ms)?, credit: false, route: None });
     }
     Ok(out)
 }

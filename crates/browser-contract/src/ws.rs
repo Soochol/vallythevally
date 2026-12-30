@@ -212,6 +212,9 @@ pub struct FeedTrade {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub same_time_ratio: Option<f64>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<bool>")]
+    pub unsided: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]

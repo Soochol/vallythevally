@@ -301,6 +301,7 @@ pub fn parse_open_orders(body: &str) -> Result<(Vec<OpenOrder>, Option<String>),
             remaining_quantity,
             placed_at_ms,
             credit: false,
+            route: None,
         });
     }
     let next_cursor = if envelope.result.has_next { envelope.result.next_cursor.filter(|cursor| !cursor.is_empty()) } else { None };

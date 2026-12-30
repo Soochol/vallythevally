@@ -21,7 +21,7 @@ use server::kiwoom::rest::{Access, KiwoomRest};
 use server::kiwoom::stream::KiwoomStream;
 use server::shared_data::{CollectorPaths, FlowDescription, FlowRow, FlowWriter, flow_links_path, flow_path};
 use server::symbols::{Directory, SymbolDirectory};
-use support::{ScriptedReply, ScriptedTransport, fixture};
+use support::{ScriptedTransport, fixture};
 use tower::ServiceExt;
 
 struct Fixture {
@@ -688,30 +688,13 @@ async fn program_trades_fall_back_to_latest_collected_closed_day_when_today_is_e
 }
 
 #[tokio::test]
-async fn program_trades_fall_back_to_previous_trading_day_via_kiwoom_when_collector_is_absent() {
+async fn an_empty_program_day_without_stored_days_asks_kiwoom_once_and_stays_empty() {
     let f = Fixture::start_with_collector(true, false).await;
-    f.fake.script(
-        "ka90008",
-        vec![
-            ScriptedReply {
-                status: 200,
-                body: json!({"return_code": 0, "return_msg": "ok", "stk_tm_prm_trde_trnsn": []}),
-                delay: Duration::ZERO,
-            },
-            ScriptedReply {
-                status: 200,
-                body: fixture("ka90008_005930_AL_p2"),
-                delay: Duration::ZERO,
-            },
-        ],
-    );
+    f.fake.respond_with("ka90008", 200, json!({"return_code": 0, "return_msg": "ok", "stk_tm_prm_trde_trnsn": []}));
     let (status, body) = f.get("/api/symbols/005930/program-trades").await;
     assert_eq!(status, 200, "{body}");
-    assert_eq!(body["date"], json!("20261106"));
-    assert_eq!(body["points"].as_array().unwrap().len(), 1);
-    let calls = f.calls("ka90008");
-    let dates: Vec<&str> = calls.iter().map(|c| c.body["date"].as_str().unwrap()).collect();
-    assert_eq!(dates, ["20261109", "20261106"]);
+    assert_eq!((&body["date"], &body["points"]), (&Value::Null, &json!([])));
+    assert_eq!(f.calls("ka90008").len(), 1);
 }
 
 #[tokio::test]

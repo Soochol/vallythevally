@@ -607,7 +607,7 @@ impl broker_io::market_source::MarketSource for FakeBroker {
     fn trades_page(&self, code: domain::StockCode, _: domain::Venue, cursor: Option<broker_io::market_source::Cursor>, _: broker_io::market_source::Priority) -> futures::future::BoxFuture<'_, Result<broker_io::market_source::TapePage<browser_contract::TradePrint>, broker_io::market_source::SourceError>> {
         let page: u32 = cursor.as_ref().map_or(0, |cursor| cursor.as_str().parse().unwrap());
         self.calls.lock().unwrap().push((domain::Period::Day, format!("trades {} {page}", code.as_str()), None));
-        let row = browser_contract::TradePrint { time: format!("09:{:02}:00", 59 - page), price: 71_000, quantity: 5, exchange: None, strength: None };
+        let row = browser_contract::TradePrint { time: format!("09:{:02}:00", 59 - page), price: 71_000, quantity: 5, exchange: None, strength: None, unsided: false };
         Box::pin(async move { Ok(broker_io::market_source::TapePage { rows: vec![row], skipped: 0, next: Some(broker_io::market_source::Cursor::new((page + 1).to_string())) }) })
     }
 

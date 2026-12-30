@@ -1354,6 +1354,7 @@ impl MarketHub {
             }),
             strength: tick.strength_centi.map(|centi| centi as f64 / 100.0),
             same_time_ratio: tick.same_time_ratio_centi.map(|centi| centi as f64 / 100.0),
+            unsided: tick.side.is_none(),
         };
         for (conn, sub) in self.feed_targets(tick.symbol, FeedKind::Trades) {
             let Some(c) = self.conns.get(&conn) else {
@@ -4315,6 +4316,7 @@ mod tests {
         assert_eq!(feed_trades(&msgs, "t"), [(1, vec![(5, krx), (-7, krx), (2, krx), (9, krx)])], "한 묶음에 네 건이 순서대로 간다");
         let ServerMessage::FeedTrades { trades, .. } = &msgs[0] else { panic!("{msgs:?}") };
         assert_eq!((trades[0].price, trades[0].strength, trades[0].same_time_ratio), (100.0, Some(112.34), Some(93.95)));
+        assert_eq!(trades.iter().map(|trade| trade.unsided).collect::<Vec<_>>(), [false, false, false, true]);
         h.events.send(trade(&h, (9, 0, 51), 100, 1, Some(Exchange::Krx))).await.unwrap();
         let next_msgs = take(&out).await;
         assert_eq!(feed_trades(&next_msgs, "t"), [(2, vec![(1, krx)])]);

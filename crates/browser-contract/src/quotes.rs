@@ -421,7 +421,7 @@ pub struct OrderBook {
     pub expected: Option<FeedExpected>,
 }
 
-/// 체결 한 건. 수량의 부호가 방향이다(+ 매수 체결, - 매도 체결).
+/// 체결 한 건. 수량의 부호가 방향이다(+ 매수 체결, - 매도 체결). `unsided`면 단일가처럼 방향이 없는 체결이다.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -437,6 +437,9 @@ pub struct TradePrint {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub strength: Option<f64>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<bool>")]
+    pub unsided: bool,
 }
 
 /// `GET /api/symbols/:code/trades?venue=&limit=` → 당일 체결(ka10003), 최근부터. 지수는 400 `bad_request`.

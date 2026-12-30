@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use base64::Engine as _;
 use broker_core::limit::Priority;
 use broker_core::seats::KeyId;
-use domain::{KstDate, KstTime, StockCode, Symbol, Venue, Weekday};
+use domain::{KstDate, KstTime, StockCode, Symbol, Venue};
 use kiwoom_core::market::MarketRequest;
 use kiwoom_core::market::bars::{RegularDailyChart, RegularDailyChartResponse, parse_regular_close};
 use kiwoom_core::market::intraday::{ProgramTradesCursor, StockOrderBook, StockOrderBookResponse, StockProgramTrades, StockProgramTradesResponse, StockTrades, StockTradesResponse};
@@ -20,7 +20,6 @@ const MAX_TRADE_PAGES: usize = 30;
 const DEFAULT_PROGRAM_LIMIT: usize = 300;
 const DEFAULT_PROGRAM_MAX_PAGES: usize = 3;
 const FIRST_PROGRAM_PAGES: usize = 1;
-const MAX_PAST_PROGRAM_DAYS: usize = 5;
 
 pub(super) struct OrderBookJob {
     stock: StockCode,
@@ -289,9 +288,6 @@ pub(super) struct ProgramTradesJob {
     stock: StockCode,
     today: KstDate,
     active_date: KstDate,
-    walks_past_days: bool,
-    past_checked: usize,
-    today_skipped: u32,
     max_pages: usize,
     target_rows: Option<usize>,
     body: String,
@@ -326,9 +322,6 @@ impl ProgramTradesJob {
             stock,
             today,
             active_date,
-            walks_past_days: cursor.is_none(),
-            past_checked: 0,
-            today_skipped: 0,
             max_pages,
             target_rows,
             body,
@@ -344,7 +337,7 @@ impl ProgramTradesJob {
 
     pub(super) fn on_answer(&mut self, answer: MarketAnswer) -> JobStep {
         let Ok(response) = serde_json::from_str::<StockProgramTradesResponse>(&answer.body) else {
-            return JobStep::Done(self.on_day_error(MarketQueryError::BrokerUnavailable));
+            return JobStep::Done(Err(MarketQueryError::BrokerUnavailable));
         };
         let parsed = response.points();
         self.points.extend(parsed.rows);
@@ -367,17 +360,10 @@ impl ProgramTradesJob {
             }
             Some(_) => {
                 self.truncated = true;
-                self.finish_day()
+                self.finish()
             }
-            None => self.finish_day(),
+            None => self.finish(),
         }
-    }
-
-    pub(super) fn on_day_error(&mut self, error: MarketQueryError) -> Result<String, MarketQueryError> {
-        if self.past_checked > 0 {
-            return self.finish_empty_today();
-        }
-        Err(error)
     }
 
     fn finish_with_more(&mut self, more: Option<(KeyId, String)>) -> JobStep {
@@ -385,70 +371,19 @@ impl ProgramTradesJob {
         self.next_cursor = more
             .filter(|(_, next_key)| !next_key.is_empty())
             .map(|(key, next_key)| ProgramTradesCursor { date: self.active_date, pin: Some(key.to_base64url()), next_key }.encode());
-        self.finish_day()
+        self.finish()
     }
 
-    fn timeline(&mut self) -> browser_contract::ProgramTradeTimeline {
-        browser_contract::ProgramTradeTimeline {
+    fn finish(&mut self) -> JobStep {
+        let timeline = browser_contract::ProgramTradeTimeline {
             symbol: browser_contract::SymbolCode(Symbol::Stock(self.stock).as_wire()),
             points: std::mem::take(&mut self.points),
             skipped_rows: self.skipped_rows,
             date: (self.active_date != self.today).then(|| self.active_date.yyyymmdd()),
             truncated: self.truncated.then_some(true),
             next_cursor: self.next_cursor.take(),
-        }
-    }
-
-    fn finish_day(&mut self) -> JobStep {
-        if !self.points.is_empty() || !self.walks_past_days {
-            let timeline = self.timeline();
-            return JobStep::Done(encode_json(&timeline));
-        }
-        if self.past_checked == 0 {
-            self.today_skipped = self.skipped_rows;
-        }
-        if self.past_checked >= MAX_PAST_PROGRAM_DAYS {
-            return JobStep::Done(self.finish_empty_today());
-        }
-        let mut candidate = self.active_date;
-        loop {
-            candidate = candidate.add_days(-1);
-            if !matches!(candidate.weekday(), Weekday::Sat | Weekday::Sun) {
-                break;
-            }
-        }
-        self.past_checked += 1;
-        self.active_date = candidate;
-        self.page_index = 0;
-        self.seen_keys.clear();
-        self.points.clear();
-        self.skipped_rows = 0;
-        self.truncated = false;
-        self.next_cursor = None;
-        let Ok(body) = serde_json::to_string(&StockProgramTrades::new(self.stock, candidate)) else {
-            return JobStep::Done(self.finish_empty_today());
         };
-        self.body = body.clone();
-        let spec = MarketHttpSpec {
-            api: StockProgramTrades::API_ID,
-            body,
-            continue_key: None,
-            priority: Priority::Screen,
-            pin_key: None,
-        };
-        JobStep::Call(spec)
-    }
-
-    fn finish_empty_today(&mut self) -> Result<String, MarketQueryError> {
-        let timeline = browser_contract::ProgramTradeTimeline {
-            symbol: browser_contract::SymbolCode(Symbol::Stock(self.stock).as_wire()),
-            points: Vec::new(),
-            skipped_rows: self.today_skipped,
-            date: None,
-            truncated: None,
-            next_cursor: None,
-        };
-        encode_json(&timeline)
+        JobStep::Done(encode_json(&timeline))
     }
 }
 

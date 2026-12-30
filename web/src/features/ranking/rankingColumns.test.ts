@@ -28,7 +28,7 @@ test("순위 종류마다 플랜 표의 열 이름을 그 차례로 보인다", 
   expect(labels("investorNetBuy")).toEqual(["현재가", "등락률", "순매수", "매수", "매도"]);
   expect(labels("foreignStreak")).toEqual(["현재가", "D-1", "D-2", "D-3", "합계", "한도소진율"]);
   expect(labels("program")).toEqual(["현재가", "등락률", "순매수", "매수", "매도"]);
-  expect(labels("bidAskBalance")).toEqual(["현재가", "총매도잔량", "총매수잔량", "순매수잔량", "매수비율"]);
+  expect(labels("bidAskBalance")).toEqual(["현재가", "총매도잔량", "총매수잔량", "순매수잔량", "매도 대비 매수"]);
   expect(labels("creditRatio")).toEqual(["현재가", "등락률", "신용비율", "거래량"]);
   expect(labels("mostViewed")).toEqual(["기준 시점 가격", "기준가 대비"]);
 });

@@ -57,7 +57,7 @@ describe("기존 창으로 넘기는 모양", () => {
       sameTimeRatio: 93.95,
     });
     expect(legacyTrade(print(70_100, "buy"), "combined")).toMatchObject({ qty: 4, venue: null, strength: null });
-    expect(legacyTrade(print(70_100, "unknown"), "nxt")).toMatchObject({ qty: 4, venue: "nxt" });
+    expect(legacyTrade(print(70_100, "unknown"), "nxt")).toMatchObject({ qty: 4, venue: "nxt", unsided: true });
     expect(legacyTrade(print(70_100, "buy", "nxt"), "combined")).toMatchObject({ venue: "nxt" });
     expect(legacyTrade(print(70_100, "buy", "krx"), "combined")).toMatchObject({ venue: "krx" });
   });

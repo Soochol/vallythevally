@@ -95,7 +95,7 @@ export function columnsFor(ranking: Ranking): readonly Column[] {
         figure("bidAskBalance", "totalSellRemaining", "총매도잔량", (f) => sharesCell(f.totalSellRemaining)),
         figure("bidAskBalance", "totalBuyRemaining", "총매수잔량", (f) => sharesCell(f.totalBuyRemaining)),
         figure("bidAskBalance", "netBuyRemaining", "순매수잔량", (f) => signedSharesCell(f.netBuyRemaining)),
-        figure("bidAskBalance", "buyRatio", "매수비율", (f) => percentCell(f.buyRatio)),
+        figure("bidAskBalance", "buyRatio", "매도 대비 매수", (f) => percentCell(f.buyRatio)),
       ];
     case "creditRatio":
       return [PRICE, RATE, figure("creditRatio", "creditRatio", "신용비율", (f) => percentCell(f.creditRatio)), figure("creditRatio", "volume", "거래량", (f) => sharesCell(f.volume))];

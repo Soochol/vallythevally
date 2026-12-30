@@ -23,6 +23,7 @@ import {
 import { useServerCalendarStore } from "../../api/serverMode";
 import { type TradingHoursByDate, tradingHoursForTime } from "../../lib/marketSession";
 import { DAY_SECONDS, KST_OFFSET_SECONDS, kstDay } from "../../lib/kst";
+import { feedTradeSide } from "../../feed/tradeSide";
 import { isIndexCode, minutePeriodMinutes } from "../../lib/symbol";
 import { HISTORY_EDGE_TITLE } from "../../lib/historyEdge";
 import { kstDateOf } from "../barJump";
@@ -146,7 +147,7 @@ export function applyLiveTradeToPoints(
   const bucketT = bucketStartSec(tick.t, period);
   if (bucketT === null || tick.qty === 0 || tick.price <= 0) return null;
   const valueWon = Math.abs(tick.price * tick.qty);
-  const deltaMillionWon = (tick.price * tick.qty) / 1_000_000;
+  const deltaMillionWon = feedTradeSide(tick) === "none" ? 0 : (tick.price * tick.qty) / 1_000_000;
   const tier = classifyTickTier(valueWon);
   const dayIdx = kstDay(bucketT);
   const dayStart = dayIdx * DAY_SECONDS - KST_OFFSET_SECONDS;

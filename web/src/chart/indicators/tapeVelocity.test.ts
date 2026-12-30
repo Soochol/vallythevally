@@ -10,6 +10,12 @@ import {
 } from "./tapeVelocity";
 
 describe("tapeVelocity", () => {
+  it("splits a trade without a side evenly between buy and sell", () => {
+    const at = Math.floor(Date.parse("2026-11-27T15:30:00+09:00") / 1000);
+    const point = applyLiveTradeToTape(new Map(), new Map(), { t: at, price: 10000, qty: 100, venue: "krx", strength: null, unsided: true }, "1m");
+    expect(point).toMatchObject({ turnoverMillionWon: 1, buyRatioPct: 50 });
+  });
+
   it("accumulates live trades into 1m TPS, turnover, buy ratio, and strength", () => {
     const buckets = new Map<number, LiveTapeBucket>();
     const points = new Map<number, TapeVelocityPoint>();

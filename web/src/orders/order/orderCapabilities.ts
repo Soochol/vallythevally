@@ -16,6 +16,8 @@ export const capabilitiesOf = (broker: Broker): TradingCapabilities => BROKERS[b
 
 export const orderVenueOf = (route: Venue): OrderVenue => ORDER_VENUE_OF_ROUTE[route];
 
+export const routeOfOrderVenue = (venue: OrderVenue): Venue => (venue === "sor" ? "combined" : venue);
+
 export const routeSupported = (capabilities: TradingCapabilities, route: Venue): boolean => capabilities.venues.includes(ORDER_VENUE_OF_ROUTE[route]);
 
 export const supportedRoutes = (capabilities: TradingCapabilities): readonly Venue[] => ORDER_ROUTES.map((route) => route.value).filter((route) => routeSupported(capabilities, route));

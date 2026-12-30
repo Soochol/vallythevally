@@ -346,10 +346,6 @@ impl crate::market_source::MarketSource for CollectedFirst {
     fn program_trades_page(&self, code: domain::StockCode, today: domain::KstDate, cursor: Option<crate::market_source::Cursor>, priority: crate::market_source::Priority) -> futures::future::BoxFuture<'_, Result<crate::market_source::TapePage<crate::api::ProgramTradePoint>, crate::market_source::SourceError>> {
         self.inner.program_trades_page(code, today, cursor, priority)
     }
-
-    fn supports_past_program_trades(&self) -> bool {
-        self.inner.supports_past_program_trades()
-    }
 }
 
 pub use crate::bars::BarService;

@@ -535,6 +535,9 @@ pub struct OpenOrder {
     pub placed_at_ms: i64,
     #[serde(default)]
     pub credit: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub route: Option<OrderVenue>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

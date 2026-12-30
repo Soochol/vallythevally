@@ -29,7 +29,7 @@ use crate::command::AccountQuery;
 use crate::event::EngineEvent;
 
 use super::credit_sell::CreditSellRequest;
-use super::history::{DaySpan, MAX_HISTORY_PAGES, fills_reply, kis_history, kis_oldest_served, kiwoom_day_without_rows, kiwoom_history, kiwoom_order_events_reply, kiwoom_realized_reply, kst_iso_date, kst_today, served_from, toss_history};
+use super::history::{DayFillsQuery, DaySpan, FillsScope, MAX_HISTORY_PAGES, fills_reply, kis_history, kis_oldest_served, kiwoom_day_without_rows, kiwoom_order_events_reply, kiwoom_realized_reply, kst_iso_date, kst_today, served_from, toss_history};
 use super::key::{AccountPhase, BuyingPowerState, Entry, KeyPhase, SocketPhase};
 use super::lifecycle::Rejection;
 use super::orders::{CREDIT_INELIGIBLE_TEXT, CashLimitCheckRequest};
@@ -96,6 +96,7 @@ pub(super) enum Purpose {
     Account,
     Query { request: u64, query: AccountQuery, broker: Broker, account: BrokerAccountNo, changed_meanwhile: Vec<Option<OrderNo>> },
     History { request: u64, span: DaySpan },
+    FillTimes { query: DayFillsQuery, rows: Vec<String> },
     OrderRows { request: u64, day: KstDate },
     OrderFills { request: u64, day: KstDate, rows: Vec<String> },
     RealizedSales { request: u64, span: DaySpan },
@@ -123,7 +124,7 @@ impl Read {
     }
 
     pub(super) fn reads_past(&self) -> bool {
-        matches!(self.purpose, Purpose::History { .. } | Purpose::OrderRows { .. } | Purpose::OrderFills { .. } | Purpose::RealizedSales { .. })
+        matches!(self.purpose, Purpose::History { .. } | Purpose::FillTimes { query: DayFillsQuery { scope: FillsScope::Range, .. }, .. } | Purpose::OrderRows { .. } | Purpose::OrderFills { .. } | Purpose::RealizedSales { .. })
     }
 
     pub(super) fn kiwoom(key: KeyId, api: TradingApiId, body: String, purpose: Purpose) -> Read {
@@ -314,7 +315,7 @@ impl Engine {
                             Some(_) => self.read_failed(now_ms, read, GatewayErrorCode::Unknown, None, out),
                         }
                     }
-                    Err(failure) if failure.policy().stop.waits_for_second_answer() && !read.confirming && matches!(read.purpose, Purpose::Query { .. } | Purpose::History { .. } | Purpose::OrderRows { .. } | Purpose::OrderFills { .. } | Purpose::RealizedSales { .. } | Purpose::CreditPower { .. } | Purpose::CreditEligible { .. }) => {
+                    Err(failure) if failure.policy().stop.waits_for_second_answer() && !read.confirming && matches!(read.purpose, Purpose::Query { .. } | Purpose::History { .. } | Purpose::FillTimes { .. } | Purpose::OrderRows { .. } | Purpose::OrderFills { .. } | Purpose::RealizedSales { .. } | Purpose::CreditPower { .. } | Purpose::CreditEligible { .. }) => {
                         read.confirming = true;
                         self.queued_reads.push((now_ms + CONFIRM_DELAY.as_millis() as i64, read));
                     }
@@ -405,7 +406,7 @@ impl Engine {
             && let Some(outcome) = kiwoom_day_without_rows(failure, span.from, now_ms)
         {
             out.push(Output::Event(EngineEvent::AccountQueryResult { request, outcome, text: None }));
-        } else if matches!(read.purpose, Purpose::OrderFills { .. }) && category == Category::BusinessRejected {
+        } else if matches!(read.purpose, Purpose::OrderFills { .. } | Purpose::FillTimes { .. }) && category == Category::BusinessRejected {
             self.read_done(now_ms, read, out);
         } else {
             let text = failure.business_message().map(str::to_owned);
@@ -516,8 +517,10 @@ impl Engine {
     pub(super) fn read_failed(&mut self, now_ms: i64, read: Read, code: GatewayErrorCode, text: Option<String>, out: &mut Vec<Output>) {
         match read.purpose {
             Purpose::Account => self.set_account_phase(read.key, AccountPhase::Backoff { until: now_ms + self.retry_ms }),
+            Purpose::FillTimes { query, rows } if query.scope == FillsScope::Today => answer_query(query.request, query.reply(&rows, &[]), out),
             Purpose::Query { request, .. }
             | Purpose::History { request, .. }
+            | Purpose::FillTimes { query: DayFillsQuery { request, .. }, .. }
             | Purpose::OrderRows { request, .. }
             | Purpose::OrderFills { request, .. }
             | Purpose::RealizedSales { request, .. }
@@ -543,10 +546,20 @@ impl Engine {
         }
     }
 
+    fn fill_rows_read(&mut self, now_ms: i64, key: KeyId, revoked: bool, query: DayFillsQuery, rows: Vec<String>, out: &mut Vec<Output>) {
+        if query.fills(&rows, &[]).is_none_or(|fills| fills.is_empty()) {
+            return answer_query(query.request, query.reply(&rows, &[]), out);
+        }
+        let mut times = Read::kiwoom(key, TradingApiId::Kt00009, kiwoom_day_fills_body(&query.day.yyyymmdd()), Purpose::FillTimes { query, rows });
+        times.revoked = revoked;
+        self.send_read(now_ms, times, out);
+    }
+
     fn read_done(&mut self, now_ms: i64, read: Read, out: &mut Vec<Output>) {
         let Read { key, spec, bodies, purpose, revoked, sent_seq, .. } = read;
         match purpose {
             Purpose::Account => self.account_found(now_ms, key, &bodies, out),
+            Purpose::Query { request, query: AccountQuery::Fills, broker: Broker::Kiwoom, .. } => self.fill_rows_read(now_ms, key, revoked, DayFillsQuery { request, day: kst_today(now_ms), scope: FillsScope::Today }, bodies, out),
             Purpose::Query { request, query, broker, account, changed_meanwhile } => {
                 let mut reply = account_reply(broker, &query, &account, &bodies, now_ms);
                 if matches!(query, AccountQuery::OpenOrders) && reply.is_some() && !revoked {
@@ -587,12 +600,13 @@ impl Engine {
             }
             Purpose::History { request, span } => {
                 let reply = match spec {
-                    ReadSpec::Kiwoom { .. } => kiwoom_history(&bodies, span.from),
+                    ReadSpec::Kiwoom { .. } => return self.fill_rows_read(now_ms, key, revoked, DayFillsQuery { request, day: span.from, scope: FillsScope::Range }, bodies, out),
                     ReadSpec::Kis { .. } => kis_history(&bodies, span, now_ms),
                     ReadSpec::Toss { .. } => toss_history(&bodies),
                 };
                 answer_query(request, reply, out);
             }
+            Purpose::FillTimes { query, rows } => answer_query(query.request, query.reply(&rows, &bodies), out),
             Purpose::OrderRows { request, day } => {
                 if revoked {
                     return out.push(Output::Event(EngineEvent::AccountQueryResult { request, outcome: failed(GatewayErrorCode::NotConnected), text: None }));
@@ -711,10 +725,9 @@ fn account_reply(broker: Broker, query: &AccountQuery, account: &BrokerAccountNo
             AccountQuery::Balance => Some(GatewayReply::Balance { balance: kiwoom_balance(&pages::<KiwoomBalancePage>(bodies)?).ok()? }),
             AccountQuery::Holdings => Some(GatewayReply::Holdings { items: kiwoom_holdings(&pages::<KiwoomBalancePage>(bodies)?).ok()? }),
             AccountQuery::OpenOrders => Some(GatewayReply::OpenOrders { items: kiwoom_open_orders(&pages::<KiwoomOpenOrdersPage>(bodies)?, account, now_ms).ok()? }),
-            AccountQuery::Fills => Some(GatewayReply::Fills { items: kiwoom_fills(&pages::<KiwoomFillsPage>(bodies)?, now_ms).ok()? }),
             AccountQuery::BuyingPower { .. } => Some(GatewayReply::BuyingPower { power: kiwoom_buying_power(pages::<KiwoomBuyingPage>(bodies)?.first()?).ok()? }),
             AccountQuery::Funds => Some(GatewayReply::Funds { funds: kiwoom_funds(pages::<KiwoomFundsPage>(bodies)?.first()?).ok()? }),
-            AccountQuery::FillsRange { .. } | AccountQuery::CreditBuyingPower { .. } | AccountQuery::OrderEvents { .. } | AccountQuery::RealizedSales { .. } => None,
+            AccountQuery::Fills | AccountQuery::FillsRange { .. } | AccountQuery::CreditBuyingPower { .. } | AccountQuery::OrderEvents { .. } | AccountQuery::RealizedSales { .. } => None,
         },
         Broker::Kis => match query {
             AccountQuery::Balance => Some(GatewayReply::Balance { balance: kis_balance(&pages::<KisBalancePage>(bodies)?).ok()? }),
