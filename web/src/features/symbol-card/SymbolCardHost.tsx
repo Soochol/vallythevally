@@ -1,8 +1,8 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { OVERLAY_GAP, type Rect } from "../../ui/position";
-import { TipDrop, type TipDropHandle } from "../overlay/TipDrop";
+import { TipDrop } from "../overlay/TipDrop";
 
 const SymbolCard = lazy(() => import("./SymbolCard").then((module) => ({ default: module.SymbolCard })));
 
@@ -78,13 +78,12 @@ function useHoveredSymbol(): ShownCard | null {
 
 function DesktopSymbolCardHost() {
   const shown = useHoveredSymbol();
-  const tip = useRef<TipDropHandle>(null);
   if (shown === null) return null;
   const { anchor, placement } = cardSpot(shown.target);
   return (
     <Suspense fallback={null}>
-      <TipDrop ref={tip} anchor={() => anchor} placement={placement} contentKey={shown.code} role="tooltip" card>
-        <SymbolCard code={shown.code} onRendered={() => tip.current?.place()} />
+      <TipDrop anchor={() => anchor} placement={placement} contentKey={shown.code} role="tooltip" card>
+        <SymbolCard code={shown.code} />
       </TipDrop>
     </Suspense>
   );

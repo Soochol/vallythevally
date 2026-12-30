@@ -4,6 +4,7 @@ import type { Fundamentals } from "../src/api/generated/Fundamentals";
 import type { IndexMembers } from "../src/api/generated/IndexMembers";
 import type { InvestorDay } from "../src/api/generated/InvestorDay";
 import type { MoveReasons } from "../src/api/generated/MoveReasons";
+import type { FixtureReply } from "./fixtures/scenario";
 import { type Scenario, expect, test } from "./harness";
 import { addWindows, chartReady, seedWatchlist, serveMarketData, useLook } from "./ui-audit-data";
 import { headSymbol } from "./window-grab";
@@ -36,6 +37,20 @@ const quarter = (reportCode: string, amount: number, cumulative: number): Financ
   inputs: [{ businessYear: 2026, reportCode, usage: "value", status: "available", reason: null, role: "thstrm_amount", amount: String(amount), period: null, verificationReason: "matching_context_missing", basis: "CFS", currency: "KRW", receipt: null, disclosedAt: null, contextId: null, sourceFile: null, fields: { thstrm_add_amount: String(cumulative) }, checkedAt: null, lastSuccessAt: null, failure: null, refreshVersion: 0 }],
 });
 
+const financials = (quarterly: boolean): FixtureReply => ({
+  body: {
+    symbol: CODE, period: quarterly ? "Q" : "Y", status: "ready", reason: null, failure: null, corpCode: null, fiscalMonth: 12, shareClass: null, shareClassReason: null, lastCheckedAt: null, lastAttemptAt: null, disclosureFailure: null, refreshVersion: 0, disclosureVersion: 0, latestCorrections: false,
+    progress: { total: 0, completed: 0, failed: 0, pending: 0 },
+    series: quarterly ? [
+      { metric: "revenue", points: [quarter("11013", 133e12, 133e12), quarter("11012", 171e12, 304e12), quarter("11014", 195e12, 499e12)] },
+      { metric: "operating_income", points: [quarter("11013", 57e12, 57e12), quarter("11012", 89e12, 146e12), quarter("11014", 107e12, 253e12)] },
+    ] : [
+      { metric: "revenue", points: [point(2022, 302e12), point(2023, 259e12), point(2024, 301e12), point(2025, 334e12)] },
+      { metric: "operating_income", points: [point(2022, 43.4e12), point(2023, -6.6e12), point(2024, 32.7e12), point(2025, 43.6e12)] },
+    ],
+  },
+});
+
 function serveCard(scenario: Scenario): void {
   scenario.on((url) => url.pathname === `/api/symbols/${CODE}/day-summary`, (request) => {
     const venue = new URL(request.url()).searchParams.get("venue") ?? "combined";
@@ -45,19 +60,7 @@ function serveCard(scenario: Scenario): void {
   scenario.reply("/api/index-members", { body: { kospi200: [CODE], kosdaq150: [], krx300: [CODE] } satisfies IndexMembers });
   scenario.on((url) => /\/investor-days$/.test(url.pathname), () => ({ body: { unit: "amount", symbol: CODE, from: "2026-10-20", to: "2026-11-09", coverage: { kind: "whole_range" }, days: [0, 1, 2, 3, 4].map(investorDay), source: "kiwoom", skippedDays: [], undatedRows: [] } }));
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/move-reason`, { body: { symbol: CODE, direction: "up", items: [{ since: NEWS_AT, detail: { kind: "news", reason: "HBM 공급 계약", press: "이데일리", articleTime: "09:00:00", title: "HBM" } }] } satisfies MoveReasons });
-  scenario.on((url) => url.pathname === `/api/symbols/${CODE}/financials`, (request) => ({
-    body: {
-      symbol: CODE, period: isQuarterly(request.url()) ? "Q" : "Y", status: "ready", reason: null, failure: null, corpCode: null, fiscalMonth: 12, shareClass: null, shareClassReason: null, lastCheckedAt: null, lastAttemptAt: null, disclosureFailure: null, refreshVersion: 0, disclosureVersion: 0, latestCorrections: false,
-      progress: { total: 0, completed: 0, failed: 0, pending: 0 },
-      series: isQuarterly(request.url()) ? [
-        { metric: "revenue", points: [quarter("11013", 133e12, 133e12), quarter("11012", 171e12, 304e12), quarter("11014", 195e12, 499e12)] },
-        { metric: "operating_income", points: [quarter("11013", 57e12, 57e12), quarter("11012", 89e12, 146e12), quarter("11014", 107e12, 253e12)] },
-      ] : [
-        { metric: "revenue", points: [point(2022, 302e12), point(2023, 259e12), point(2024, 301e12), point(2025, 334e12)] },
-        { metric: "operating_income", points: [point(2022, 43.4e12), point(2023, -6.6e12), point(2024, 32.7e12), point(2025, 43.6e12)] },
-      ],
-    },
-  }));
+  scenario.on((url) => url.pathname === `/api/symbols/${CODE}/financials`, (request) => financials(isQuarterly(request.url())));
 }
 
 async function openCards(page: Page, scenario: Scenario, theme?: string): Promise<void> {
@@ -96,6 +99,19 @@ for (const theme of ["editorial-dark", "editorial-light"]) {
     expect(drop.y + drop.height).toBeLessThanOrEqual(900);
   });
 }
+
+test("실적이 다른 값보다 늦게 와도 카드가 내용만큼 커진다", async ({ page, scenario }) => {
+  await openCards(page, scenario);
+  const annual = scenario.hold((url) => url.pathname === `/api/symbols/${CODE}/financials` && !isQuarterly(url.href));
+  await linger(page, bookName(page), 400);
+  await expect(card(page)).toContainText("45.9%");
+  await annual.received;
+  await expect(card(page)).not.toContainText("43.4조");
+  annual.reply(financials(false));
+  await expect(card(page)).toContainText("43.4조");
+  const clippedHeight = () => page.locator(".tip-drop", { has: card(page) }).evaluate((drop) => drop.firstElementChild!.getBoundingClientRect().bottom - drop.getBoundingClientRect().bottom);
+  await expect.poll(clippedHeight).toBeLessThanOrEqual(1);
+});
 
 test("벗어나거나 누르면 사라지고, 종목 입력을 연 동안에는 뜨지 않는다", async ({ page, scenario }) => {
   await openCards(page, scenario);
