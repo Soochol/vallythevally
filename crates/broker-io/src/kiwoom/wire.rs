@@ -1213,12 +1213,14 @@ pub struct MostViewedColumns {
 }
 
 fn rank_change(magnitude: &str, sign: &str) -> Result<i32, WireError> {
-    let Some(places) = rank_position(magnitude)? else { return Ok(0) };
-    let places = i32::try_from(places).map_err(|_| WireError(format!("순위 변동이 너무 큽니다: {magnitude:?}")))?;
+    let change = optional(magnitude, signed)?.unwrap_or(0);
+    let change = i32::try_from(change).ok().filter(|change| *change != i32::MIN).ok_or_else(|| WireError(format!("순위 변동이 너무 큽니다: {magnitude:?}")))?;
     match sign.trim() {
-        "-" => Ok(-places),
-        "+" | "" => Ok(places),
-        other => Err(WireError(format!("순위 변동 부호가 아닙니다: {other:?}"))),
+        _ if change == 0 => Ok(0),
+        "-" => Ok(-change.abs()),
+        "+" => Ok(change.abs()),
+        "" => Ok(change),
+        other => Err(WireError(format!("순위 변동 부호가 아닙니다: {other:?}, 순위 등락 {magnitude:?}"))),
     }
 }
 
@@ -1850,6 +1852,15 @@ mod rank_tests {
         assert_eq!(parsed.rows[1].columns.rank_change, -2);
         assert_eq!(parsed.rows[1].code, code("000660"));
         assert_eq!(parsed.rows[2].columns.rank_change, 0);
+    }
+
+    #[test]
+    fn most_viewed_rows_keep_a_falling_stock_whose_change_already_carries_the_minus() {
+        let row = |code: &str, change: &str, sign: &str| json!({"stk_cd": code, "stk_nm": "", "rank_chg": change, "rank_chg_sign": sign, "past_curr_prc": "1", "base_comp_chgr": "0"});
+        let r: MostViewedRankingResponse = parse(json!({"item_inq_rank": [row("005930", "-2", "-"), row("000660", "0", "N"), row("035720", "+4", "+"), row("035420", "-3", ""), row("005380", "5", "N")]}));
+        let parsed = r.rows();
+        assert_eq!(parsed.rows.iter().map(|row| row.columns.rank_change).collect::<Vec<_>>(), [-2, 0, 4, -3]);
+        assert_eq!(parsed.skipped, 1);
     }
 
     #[test]

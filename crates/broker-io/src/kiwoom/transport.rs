@@ -1,5 +1,6 @@
 //! HTTP 한 번 보내기. 대기열(`rest`)은 이 trait만 안다. 테스트는 가짜 전송을 쓴다.
 
+use std::time::Duration;
 
 use futures::future::BoxFuture;
 
@@ -41,9 +42,11 @@ pub struct ReqwestTransport {
     base_url: String,
 }
 
+const IDLE_CONNECTION_KEPT: Duration = Duration::from_secs(20);
+
 impl ReqwestTransport {
     pub fn new(base_url: String) -> Result<Self, reqwest::Error> {
-        let client = reqwest::Client::builder().tls_backend_rustls().timeout(SEND_TIMEOUT).build().map_err(reqwest::Error::without_url)?;
+        let client = reqwest::Client::builder().tls_backend_rustls().timeout(SEND_TIMEOUT).pool_idle_timeout(IDLE_CONNECTION_KEPT).build().map_err(reqwest::Error::without_url)?;
         Ok(ReqwestTransport { client, base_url })
     }
 }
