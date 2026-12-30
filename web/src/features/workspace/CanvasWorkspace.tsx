@@ -8,6 +8,7 @@ import { useSelectionStore } from "../../stores/selection";
 import { CanvasJunctionHandle } from "./CanvasJunctionHandle";
 import { canvasPanelId, useCanvasInteraction } from "./canvasInteraction";
 import { EdgeGlow } from "../ui/EdgeLight";
+import { EdgeDrops } from "./EdgeDrops";
 import { FlowingLight } from "./FlowingLight";
 import { nearbyLight } from "./moveLight";
 import { WINDOW_KIND_VIEWS } from "./windowKindViews";
@@ -58,6 +59,7 @@ export function CanvasWorkspace({ canvas, windows, roster, refs, area }: { canva
               dragging={interaction.movingWindow === window.id}
               active={window.kind === "chart" && active === window.id}
               activeResizeHandle={interaction.lit.get(window.id) ?? null}
+              edgeZone={interaction.edgeZone?.window === window.id ? interaction.edgeZone : null}
               header={
                 <WindowHeader
                   window={window}
@@ -71,6 +73,8 @@ export function CanvasWorkspace({ canvas, windows, roster, refs, area }: { canva
           );
         })}
         <FlowingLight lines={interaction.lines} dragging={interaction.dragging} layer={roster.length + 1} />
+        <EdgeDrops axis="x" grips={interaction.grips} dragging={interaction.dragging} layer={roster.length + 1} />
+        <EdgeDrops axis="y" grips={interaction.grips} dragging={interaction.dragging} layer={roster.length + 1} />
         {interaction.junctions.map((junction) => (
           <CanvasJunctionHandle
             key={junction.key}

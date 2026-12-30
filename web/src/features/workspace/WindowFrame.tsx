@@ -1,4 +1,5 @@
 import { type CSSProperties, type HTMLAttributes, type ReactNode, useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
+import type { EdgeZone } from "../../layout/canvas/grabZone";
 import type { ResizeHandle } from "../../layout/canvas/snap";
 import type { WindowId } from "../../layout/kinds";
 import type { Rect } from "../../layout/placement";
@@ -19,7 +20,7 @@ export type FrameBindings = {
 
 const HANDLES: readonly ResizeHandle[] = ["n", "s", "e", "w", "ne", "nw", "se", "sw"];
 
-export function WindowFrame({ id, name, rect, insetBottom = 0, headInsetRight = 0, layer, panelId, overflow, header, bindings, maximized, active, front = false, alwaysOnTop = false, edged = false, surface = "canvas", activeResizeHandle = null, floatId, leaving = false, dragging = false, resizable = true, carried, nearby = null }: {
+export function WindowFrame({ id, name, rect, insetBottom = 0, headInsetRight = 0, layer, panelId, overflow, header, bindings, maximized, active, front = false, alwaysOnTop = false, edged = false, surface = "canvas", activeResizeHandle = null, edgeZone = null, floatId, leaving = false, dragging = false, resizable = true, carried, nearby = null }: {
   surface?: "canvas" | "dock-float";
   id: WindowId;
   name: string;
@@ -37,6 +38,7 @@ export function WindowFrame({ id, name, rect, insetBottom = 0, headInsetRight = 
   alwaysOnTop?: boolean;
   edged?: boolean;
   activeResizeHandle?: ResizeHandle | null;
+  edgeZone?: { handle: ResizeHandle; zone: EdgeZone } | null;
   floatId?: string;
   leaving?: boolean;
   dragging?: boolean;
@@ -96,8 +98,8 @@ export function WindowFrame({ id, name, rect, insetBottom = 0, headInsetRight = 
         <div id={panelId} className={`window-panel overflow-${overflow}`} style={insetBottom > 0 ? { paddingBottom: insetBottom } : undefined} />
         {dropActive && dragPayload && kind && <SymbolDropOverlay kind={kind} payload={dragPayload} />}
       </div>
-      {resizable && !maximized && <EdgeLight host={frame} activeHandle={activeResizeHandle} moving={dragging} nearby={nearby} />}
-      {resizable && !maximized && HANDLES.map((handle) => <div key={handle} data-chart-control="" data-resize-handle={handle} data-active-handle={activeResizeHandle === handle ? "" : undefined} aria-label={`${name} 창 크기 ${handle}`} className={`window-resize window-resize-${handle}`} onPointerDown={bindings.resize(handle)} onPointerMove={bindings.hoverResize?.(handle)} onPointerLeave={bindings.leaveResize} onLostPointerCapture={bindings.header.onLostPointerCapture} />)}
+      {resizable && !maximized && <EdgeLight host={frame} reach={surface === "canvas" ? "deep-edges" : "edges"} activeHandle={activeResizeHandle} moving={dragging} nearby={nearby} />}
+      {resizable && !maximized && HANDLES.map((handle) => <div key={handle} data-chart-control="" data-resize-handle={handle} data-active-handle={activeResizeHandle === handle ? "" : undefined} data-edge-zone={edgeZone?.handle === handle ? edgeZone.zone : undefined} aria-label={`${name} 창 크기 ${handle}`} className={`window-resize window-resize-${handle}`} onPointerDown={bindings.resize(handle)} onPointerMove={bindings.hoverResize?.(handle)} onPointerLeave={bindings.leaveResize} onLostPointerCapture={bindings.header.onLostPointerCapture} />)}
     </section>
   );
 }

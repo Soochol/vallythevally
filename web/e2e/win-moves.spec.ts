@@ -30,7 +30,6 @@ const NO_FLUSH = { "cell-0": rect(0, 0, 0.45, 0.6), "cell-1": rect(0.45 + GX, 0,
 
 const stage = (page: Page) => page.locator("[data-canvas-stage]");
 const landing = (page: Page) => page.locator("[data-canvas-landing]");
-const handle = (page: Page, id: string, side: string) => canvasWindow(page, id).locator(`[data-resize-handle="${side}"]`);
 const saved = (scenario: Scenario) => parsePlacement(scenario.documents.layout(DEFAULT_LAYOUT_ID).placement);
 
 async function boxOf(locator: Locator) {
@@ -41,7 +40,6 @@ async function boxOf(locator: Locator) {
 
 type Box = Awaited<ReturnType<typeof boxOf>>;
 
-const centre = (box: Box) => ({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
 const overlapping = (a: Box, b: Box) => Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x) > 0.5 && Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) > 0.5;
 
 async function boxes(page: Page) {
@@ -81,7 +79,8 @@ async function hold(page: Page, from: { x: number; y: number }, to: { x: number;
 }
 
 async function holdEdge(page: Page, id: string, dx: number) {
-  const from = centre(await boxOf(handle(page, id, "e")));
+  const frame = await boxOf(canvasWindow(page, id));
+  const from = { x: frame.x + frame.width + 3, y: frame.y + frame.height / 2 };
   await hold(page, from, { x: from.x + dx, y: from.y });
 }
 

@@ -9,7 +9,7 @@ import { ladderDensity } from "../../stores/ui";
 import { watchPointerCapture } from "./pointerCapture";
 
 export type Point = { x: number; y: number };
-export type GestureCursor = "grabbing" | "move" | "ns-resize" | "ew-resize" | "nwse-resize" | "nesw-resize";
+export type GestureCursor = "grabbing" | "move" | "ns-resize" | "ew-resize" | "nwse-resize" | "nesw-resize" | "col-resize" | "row-resize";
 
 export const RESIZE_CURSOR: Readonly<Record<ResizeHandle, GestureCursor>> = {
   n: "ns-resize",

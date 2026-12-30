@@ -37,7 +37,7 @@ const MOUSE_BUTTONS: readonly { readonly tip: TipId; readonly button: string }[]
   { tip: "next-trade", button: "[data-testid=journal-next-trade]" },
 ];
 const TIMES = 3;
-const EDGES = ".dock-divider, .dock-junction, .canvas-junction, [data-resize-handle]";
+const EDGES = ".canvas-junction, [data-resize-handle]";
 
 const boxAt = (x: number, y: number): Box => ({ left: x, top: y, right: x, bottom: y });
 const windowElement = (id: WindowId) => document.querySelector(`[data-canvas-window="${id}"], [data-dock-window="${id}"], [data-dock-float="${id}"]`);
@@ -57,7 +57,7 @@ export function watchMoments({ noticed, learned }: MomentListener): () => void {
   const stops: (() => void)[] = [];
   const timers = new Set<number>();
   const tally = new Map<string, number>();
-  let press: { readonly target: Element; readonly x: number; readonly y: number; readonly layout: EditableLayout } | null = null;
+  let press: { readonly target: Element; readonly x: number; readonly y: number; readonly layout: EditableLayout; readonly alone: boolean } | null = null;
   let pointer = { x: 0, y: 0, at: 0 };
 
   const listen = <K extends keyof WindowEventMap>(type: K, handler: (event: WindowEventMap[K]) => void) => {
@@ -122,7 +122,7 @@ export function watchMoments({ noticed, learned }: MomentListener): () => void {
     if (target.closest("[data-value-scrub]")) return learned("legend-drag");
     if (useDrawingSession.getState().tool === "trendline" && event.shiftKey) return learned("straight-line");
     if (target.closest(EDGES)) {
-      if (event.altKey) return learned("resize-alone");
+      if (event.altKey || from.alone) return learned("resize-alone");
       later(() => {
         const before = from.layout.placement.canvas?.rects ?? {};
         const after = useLayoutStore.getState().layout.placement.canvas?.rects ?? {};
@@ -158,7 +158,7 @@ export function watchMoments({ noticed, learned }: MomentListener): () => void {
   };
 
   listen("pointerdown", (event) => {
-    press = event.button === 0 && event.target instanceof Element ? { target: event.target, x: event.clientX, y: event.clientY, layout: useLayoutStore.getState().layout } : null;
+    press = event.button === 0 && event.target instanceof Element ? { target: event.target, x: event.clientX, y: event.clientY, layout: useLayoutStore.getState().layout, alone: event.target.matches("[data-edge-zone=window]") } : null;
     pointer = { x: event.clientX, y: event.clientY, at: Date.now() };
   });
   listen("pointerup", (event) => {
