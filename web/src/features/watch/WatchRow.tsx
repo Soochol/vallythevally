@@ -117,7 +117,7 @@ function WatchRowFrame({ list, code, groupId, index, columns, withChange, templa
 
   const title = (
     <>
-      <SymbolName id={ids.name} name={name} code={code} />
+      <SymbolName id={ids.name} name={name} />
       <WatchViBadge id={ids.kvi} code={code} market="krx" />
       <WatchViBadge id={ids.nvi} code={code} market="nxt" />
     </>

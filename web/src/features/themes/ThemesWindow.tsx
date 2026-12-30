@@ -72,7 +72,7 @@ function ThemeMembersPanel({ code, leaders, polling, windowId }: { code: string;
             onClick={() => void openResult(queryClient, member.symbol, windowId)}
           >
             <span className="thm-member-name">
-              <span className="thm-name" data-symbol-card={member.symbol}>{member.name}</span>
+              <span className="thm-name">{member.name}</span>
               {isThemeLeader(member, leaders) && <span className="win-tag thm-leader">주도</span>}
             </span>
             <span className="thm-num">{member.price.toLocaleString("ko-KR")}</span>

@@ -16,7 +16,7 @@ const SUMMARY_AT = Date.parse("2026-11-09T10:05:00+09:00") / 1000;
 
 const card = (page: Page): Locator => page.getByTestId("symbol-card");
 const bookName = (page: Page): Locator => headSymbol(page, "book");
-const listName = (page: Page, code: string): Locator => page.getByRole("complementary", { name: "관심종목" }).locator(`li[data-code="${code}"] [data-symbol-card]`);
+const listName = (page: Page, code: string): Locator => page.getByRole("complementary", { name: "관심종목" }).locator(`li[data-code="${code}"] b`);
 
 const facts = (symbol: string): Fundamentals => ({
   symbol, marketCap: 418_500_000_000_000, listedShares: 5_846_279_000, floatingShares: 4_383_314_000, floatingRate: 75, per: 28.51, pbr: 2.92, roe: 10.9, eps: 2_500, bps: 24_000,
@@ -130,25 +130,23 @@ test("벗어나거나 누르면 사라지고, 종목 입력을 연 동안에는 
   await expect(card(page)).toHaveCount(0);
 });
 
-test("목록은 더 오래 머물러야 뜨고 다음 줄은 바로 바뀐다", async ({ page, scenario }) => {
+test("관심종목 목록의 종목명에는 오래 머물러도 뜨지 않는다", async ({ page, scenario }) => {
   await openCards(page, scenario);
-  const names = page.getByRole("complementary", { name: "관심종목" }).locator("[data-symbol-card]");
-  const codes = await names.evaluateAll((nodes) => nodes.map((node) => (node as HTMLElement).dataset.symbolCard!).filter((code) => !code.startsWith("IDX:")));
-  await linger(page, listName(page, codes[0]!).first(), 400);
+  await linger(page, listName(page, CODE).first(), 2_000);
   await expect(card(page)).toHaveCount(0);
-  await page.clock.fastForward(300);
+  await linger(page, bookName(page), 400);
   await expect(card(page)).toBeVisible();
-  await linger(page, listName(page, codes[1]!).first(), 20);
-  await expect(card(page).locator("b").first()).toHaveText(await listName(page, codes[1]!).first().innerText());
+  await linger(page, listName(page, CODE).first(), 2_000);
+  await expect(card(page)).toHaveCount(0);
 });
 
-test("아래에 자리가 없는 목록 줄에서는 종목명을 가리지 않게 창 옆에 뜬다", async ({ page, scenario }) => {
+test("아래에 자리가 없으면 종목명을 가리지 않게 창 옆에 뜬다", async ({ page, scenario }) => {
+  await page.setViewportSize({ width: 1440, height: 600 });
   await openCards(page, scenario);
-  const name = listName(page, "068270").first();
-  await linger(page, name, 700);
+  await linger(page, bookName(page), 400);
   await expect(card(page)).toBeVisible();
-  const row = (await name.boundingBox())!;
+  const name = (await bookName(page).boundingBox())!;
   const drop = (await card(page).boundingBox())!;
-  expect(drop.x >= row.x + row.width || drop.x + drop.width <= row.x).toBe(true);
-  expect(drop.y + drop.height).toBeLessThanOrEqual(900);
+  expect(drop.x >= name.x + name.width || drop.x + drop.width <= name.x).toBe(true);
+  expect(drop.y + drop.height).toBeLessThanOrEqual(600);
 });
