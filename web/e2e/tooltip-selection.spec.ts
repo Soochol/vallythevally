@@ -11,6 +11,8 @@ test.use({ viewport: { width: 1440, height: 900 } });
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
 const LONG_NAME = "KODEX 미국배당다우존스타겟커버드콜액티브";
 const tip = (page: Page) => page.getByRole("tooltip");
+const symbolCard = (page: Page) => page.locator("[data-card]");
+const textTip = (page: Page) => tip(page).filter({ hasNot: symbolCard(page) });
 const watchlist = (page: Page) => page.getByRole("complementary", { name: "관심종목" });
 const watchName = (page: Page, code: string) => watchlist(page).locator(`li[data-code="${code}"] b`);
 const rankRow = (page: Page) => page.getByTestId("ranking-row").first();
@@ -88,18 +90,21 @@ test("보이는 글자와 같은 안내는 호버에서 뜨지 않고 초점에�
   await expect(tip(page)).toHaveText("보이는 글자와 같은 안내");
 });
 
-test("잘린 관심종목 이름에 마우스를 올려도 커스텀·기본 툴팁이 모두 뜨지 않고 떠나면 title이 복원된다", async ({ page, scenario }) => {
+test("잘린 관심종목 이름에 마우스를 올리면 종목 카드만 뜨고 이름을 되풀이하는 툴팁은 없으며 떠나면 title이 복원된다", async ({ page, scenario }) => {
   seedWatchlist(scenario);
   await open(page);
   await expect(watchName(page, "0000D0")).toHaveText(LONG_NAME);
   expect(await watchName(page, "0000D0").evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
   await pauseClock(page);
   await hoverPastDelay(page, watchName(page, "005930"));
-  await expect(tip(page)).toHaveCount(0);
+  await expect(symbolCard(page)).toBeVisible();
+  await expect(textTip(page)).toHaveCount(0);
   await hoverPastDelay(page, watchName(page, "0000D0"));
-  await expect(tip(page)).toHaveCount(0);
+  await expect(symbolCard(page)).toContainText(LONG_NAME);
+  await expect(textTip(page)).toHaveCount(0);
   await expect(watchName(page, "0000D0")).not.toHaveAttribute("title");
   await page.mouse.move(700, 450);
+  await expect(tip(page)).toHaveCount(0);
   await expect(watchName(page, "0000D0")).toHaveAttribute("title", LONG_NAME);
 });
 
