@@ -54,6 +54,11 @@ class = "front-door"
 where = "crates/shared-reads"
 
 [[route]]
+path = "/api/watch/day"
+class = "front-door"
+where = "crates/shared-reads"
+
+[[route]]
 path = "/api/move-reasons"
 class = "front-door"
 where = "crates/shared-reads"
