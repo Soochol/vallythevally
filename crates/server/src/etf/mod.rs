@@ -5,9 +5,9 @@ mod collect;
 mod daily_moves;
 mod history;
 mod ma;
-mod map;
+mod ownership;
+mod river;
 mod shares;
-mod stock_flows;
 mod universe;
 
 use std::collections::HashMap;
@@ -29,13 +29,13 @@ pub use collect::{
     AFTER_CLOSE_COLLECT_AT, CALL_SPACING as PDF_CALL_SPACING, COLLECT_AT, DEFAULT_NAVER_BASE_URL, EtfBook, NaverClient, PdfCollectHost, PdfDayOutcome, PdfSchedule, PdfSource, StandalonePdfHost,
     collect_day as collect_pdf_day, run_loop as run_pdf_loop, start as start_collection,
 };
-pub use daily_moves::{EtfMoveExample, EtfMoveOutcome, EtfMoveScore, EtfMoveScores, EtfStockNews, EtfStockNewsItem};
-pub use map::{EtfMap, EtfMapFund, EtfMapNeighbor};
-pub use stock_flows::{EtfStockFlowFund, EtfStockFlowRow, EtfStockFlows};
+pub use daily_moves::{EtfStockNews, EtfStockNewsItem};
+pub use ownership::{EtfOwnership, EtfOwnershipCause, EtfStockOwnership};
+pub use river::{EtfRiver, EtfRiverFund, EtfRiverHolding, EtfRiverStock};
 pub use catalog::{Catalog, Fund, Holding, Loaded, MAX_WEIGHT_SUM_BPS, Rejection};
 pub use shares::{
     CALL_SPACING as SHARES_CALL_SPACING, DEFAULT_BACKFILL_DAYS, DEFAULT_KRX_BASE_URL, EtfFlowDirection, EtfFlowRankRow, EtfFlowRanking, EtfFlowScope, EtfFlowSort, EtfFlowSummary,
-    EtfLeverage, EtfLeverageExposure, EtfLeverageFund, EtfLeverageRow, EtfLeverageTarget, EtfPremiumRow, EtfPremiums, EtfSharesBook, EtfSharesLatest, EtfSharesPoint, EtfSharesSeries, EtfSharesState, EtfSharesStatus, FetchError as SharesFetchError, KrxClient, MAX_BACKFILL_DAYS, SharesCollectHost,
+    EtfLeverage, EtfLeverageExposure, EtfLeverageFund, EtfLeverageRow, EtfLeverageTarget, EtfSharesBook, EtfSharesLatest, EtfSharesPoint, EtfSharesSeries, EtfSharesState, EtfSharesStatus, FetchError as SharesFetchError, KrxClient, MAX_BACKFILL_DAYS, SharesCollectHost,
     SharesSchedule, SharesSource, StandaloneSharesHost, StoredSharesRow, run_loop as run_shares_loop,
     start as start_shares_collection,
 };
@@ -375,16 +375,14 @@ pub fn routes_for<H: EtfHost>() -> Router<Arc<H>> {
         .route("/api/etf/funds/{code}/changes", get(changes::<H>))
         .route("/api/etf/funds/{code}/shares", get(fund_shares::<H>))
         .route("/api/etf/stocks/{code}", get(stock::<H>))
+        .route("/api/etf/stocks/{code}/ownership", get(ownership_of::<H>))
         .route("/api/etf/accumulation", get(accumulation::<H>))
         .route("/api/etf/flows", get(flows::<H>))
-        .route("/api/etf/stock-flows", get(stock_flows_of::<H>))
+        .route("/api/etf/river", get(money_river::<H>))
         .route("/api/etf/stock-news", get(stock_news::<H>))
-        .route("/api/etf/move-scores", get(move_scores::<H>))
         .route("/api/etf/leverage", get(leverage::<H>))
-        .route("/api/etf/premiums", get(premiums::<H>))
-        .route("/api/etf/map", get(fund_map::<H>))
         .layer(Extension(Arc::new(daily_moves::DailyMovesCache::default())))
-        .layer(Extension(Arc::new(map::MapCache::default())))
+        .layer(Extension(Arc::new(ownership::OwnershipCache::default())))
         .layer(Extension(Arc::new(MaCache::default())))
         .layer(Extension(Arc::new(accumulation::AccumulationCache::default())))
         .layer(Extension(Arc::new(activity::RecentActivityCache::default())))
@@ -486,7 +484,7 @@ async fn stock<H: EtfHost>(
         .into_iter()
         .map(|(fund, weight_bps)| EtfStockHolder { fund: summary(&st, fund, activity.get(&fund.code).copied()), weight_bps })
         .collect();
-    Ok(Json(EtfStockHolders { code: stock.as_str().into(), name: stock_name(&st, &catalog, stock), ma: ma.states(stock), ma_as_of: ma.as_of.map(KstDate), flow_5d_won: stock_flows::flow_into(&*st, &catalog, stock, 5), holders }))
+    Ok(Json(EtfStockHolders { code: stock.as_str().into(), name: stock_name(&st, &catalog, stock), ma: ma.states(stock), ma_as_of: ma.as_of.map(KstDate), flow_5d_won: river::flow_into(&*st, stock, 5), holders }))
 }
 
 fn listed_fund<H: EtfHost>(st: &H, code: &str) -> Result<StockCode, ApiFailure> {
@@ -540,22 +538,10 @@ async fn accumulation<H: EtfHost>(
     }
 }
 
-async fn move_scores<H: EtfHost>(State(st): State<Arc<H>>, Extension(cache): Extension<Arc<daily_moves::DailyMovesCache>>, Query(query): Query<HashMap<String, String>>) -> Result<Json<EtfMoveScores>, ApiFailure> {
-    daily_moves::scores(&*st, &cache, daily_moves::parse_horizon(&query)?).await.map(Json)
-}
-
 async fn stock_news<H: EtfHost>(State(st): State<Arc<H>>, Extension(cache): Extension<Arc<daily_moves::DailyMovesCache>>, Query(query): Query<HashMap<String, String>>) -> Result<Json<EtfStockNews>, ApiFailure> {
     let codes = daily_moves::parse_codes(&query)?;
     let since = query.contains_key("since").then(|| day_in(&query, "since")).transpose()?;
     Ok(Json(daily_moves::stock_news(&*st, &cache, &codes, since).await))
-}
-
-async fn stock_flows_of<H: EtfHost>(State(st): State<Arc<H>>, Query(query): Query<HashMap<String, String>>) -> Result<Json<EtfStockFlows>, ApiFailure> {
-    Ok(Json(stock_flows::stock_flows(&*st, stock_flows::parse_window(&query)?).await))
-}
-
-async fn premiums<H: EtfHost>(State(st): State<Arc<H>>) -> Json<EtfPremiums> {
-    Json(st.etf().shares().premiums())
 }
 
 async fn leverage<H: EtfHost>(State(st): State<Arc<H>>) -> Json<EtfLeverage> {
@@ -572,8 +558,12 @@ async fn leverage<H: EtfHost>(State(st): State<Arc<H>>) -> Json<EtfLeverage> {
     Json(st.etf().shares().leverage(&closes, &trading_days))
 }
 
-async fn fund_map<H: EtfHost>(State(st): State<Arc<H>>, Extension(cache): Extension<Arc<map::MapCache>>) -> Json<EtfMap> {
-    Json((*cache.get(&*st).await).clone())
+async fn money_river<H: EtfHost>(State(st): State<Arc<H>>) -> Json<EtfRiver> {
+    Json(river::river(&*st).await)
+}
+
+async fn ownership_of<H: EtfHost>(State(st): State<Arc<H>>, Extension(cache): Extension<Arc<ownership::OwnershipCache>>, Path(code): Path<String>) -> Result<Json<EtfStockOwnership>, ApiFailure> {
+    ownership::stock_ownership(&*st, &cache, code_in(&code)?).await.map(Json)
 }
 
 async fn flows<H: EtfHost>(

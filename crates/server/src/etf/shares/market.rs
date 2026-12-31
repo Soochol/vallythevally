@@ -1,34 +1,8 @@
 use super::*;
 
-const MIN_PREMIUM_CAP_WON: u64 = 10_000_000_000;
-const MAX_BELIEVABLE_PREMIUM_BPS: u32 = 1_000;
 const USUAL_DAYS: usize = 20;
 const MIN_USUAL_DAYS: usize = 5;
 const SHOWN_EXPOSURES: usize = 2;
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub struct EtfPremiumRow {
-    pub code: String,
-    pub name: String,
-    #[ts(type = "number")]
-    pub market_cap_won: u64,
-    #[ts(type = "number")]
-    pub close_price: u64,
-    pub nav: f64,
-    pub premium_bps: i32,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub struct EtfPremiums {
-    pub date: Option<ApiKstDate>,
-    #[ts(type = "number")]
-    pub min_market_cap_won: u64,
-    pub rows: Vec<EtfPremiumRow>,
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
@@ -145,10 +119,21 @@ fn dated_net_flow(steps: &[DailyFlowStep], from: KstDate, to: KstDate) -> Option
     is_current.then(|| steps.iter().skip(1).filter(|step| step.date > from).fold(0i64, |sum, step| sum.saturating_add(step.net_flow_won)))
 }
 
-pub(in crate::etf) struct FundFlows {
-    pub(in crate::etf) from_date: Option<KstDate>,
-    pub(in crate::etf) to_date: Option<KstDate>,
-    pub(in crate::etf) won_by_fund: HashMap<StockCode, i64>,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::etf) struct FundDay {
+    pub(in crate::etf) market_cap_won: u64,
+    pub(in crate::etf) net_flow_won: i64,
+}
+
+pub(in crate::etf) struct FundDailyFlow {
+    pub(in crate::etf) code: StockCode,
+    pub(in crate::etf) name: String,
+    pub(in crate::etf) daily_won: Vec<i64>,
+}
+
+pub(in crate::etf) struct DailyFundFlows {
+    pub(in crate::etf) dates: Vec<KstDate>,
+    pub(in crate::etf) funds: Vec<FundDailyFlow>,
 }
 
 impl EtfSharesBook {
@@ -156,36 +141,55 @@ impl EtfSharesBook {
         self.inner.read().expect("ETF 좌수 잠금").days.keys().next_back().copied()
     }
 
-    pub(in crate::etf) fn market_caps(&self) -> HashMap<StockCode, u64> {
-        let store = self.inner.read().expect("ETF 좌수 잠금");
-        store.days.values().next_back().into_iter().flatten().map(|(code, row)| (*code, row.market_cap_won)).collect()
-    }
-
-    pub(in crate::etf) fn fund_flows(&self, codes: impl Iterator<Item = StockCode>, window: u32) -> FundFlows {
+    pub(in crate::etf) fn fund_flows(&self, codes: impl Iterator<Item = StockCode>, window: u32) -> HashMap<StockCode, i64> {
         let store = self.inner.read().expect("ETF 좌수 잠금");
         let dates: Vec<KstDate> = store.days.keys().copied().collect();
-        let from_date = dates.get(dates.len().saturating_sub(1 + window as usize)).copied();
-        let to_date = dates.last().copied();
-        let won_by_fund = codes.filter_map(|code| dated_net_flow(&compute_steps(&store.days, code), from_date?, to_date?).map(|won| (code, won))).collect();
-        FundFlows { from_date, to_date, won_by_fund }
+        let (Some(&from), Some(&to)) = (dates.get(dates.len().saturating_sub(1 + window as usize)), dates.last()) else {
+            return HashMap::new();
+        };
+        codes.filter_map(|code| dated_net_flow(&compute_steps(&store.days, code), from, to).map(|won| (code, won))).collect()
     }
 
-    pub(in crate::etf) fn premiums(&self) -> EtfPremiums {
+    pub(in crate::etf) fn daily_fund_flows(&self, day_count: usize) -> DailyFundFlows {
         let store = self.inner.read().expect("ETF 좌수 잠금");
-        let mut rows: Vec<EtfPremiumRow> = store
+        let with_flow: Vec<KstDate> = store.days.keys().skip(1).copied().collect();
+        let dates = with_flow[with_flow.len().saturating_sub(day_count)..].to_vec();
+        let mut funds: Vec<FundDailyFlow> = store
             .days
             .values()
             .next_back()
             .into_iter()
             .flatten()
-            .filter(|(_, row)| row.market_cap_won >= MIN_PREMIUM_CAP_WON)
-            .filter_map(|(code, row)| {
-                let premium_bps = premium_bps_of(row.close_price, row.nav).filter(|bps| bps.unsigned_abs() < MAX_BELIEVABLE_PREMIUM_BPS)?;
-                Some(EtfPremiumRow { code: code.as_str().into(), name: row.name.clone(), market_cap_won: row.market_cap_won, close_price: row.close_price, nav: row.nav, premium_bps })
+            .map(|(&code, row)| {
+                let won_by_day: HashMap<KstDate, i64> = compute_steps(&store.days, code).into_iter().map(|step| (step.date, step.net_flow_won)).collect();
+                FundDailyFlow { code, name: row.name.clone(), daily_won: dates.iter().map(|day| won_by_day.get(day).copied().unwrap_or(0)).collect() }
             })
             .collect();
-        rows.sort_by(|a, b| b.market_cap_won.cmp(&a.market_cap_won).then_with(|| a.code.cmp(&b.code)));
-        EtfPremiums { date: store.days.keys().next_back().copied().map(ApiKstDate), min_market_cap_won: MIN_PREMIUM_CAP_WON, rows }
+        funds.sort_by_key(|fund| fund.code);
+        DailyFundFlows { dates, funds }
+    }
+
+    pub(in crate::etf) fn fund_days(&self, days: &[KstDate]) -> HashMap<StockCode, Vec<Option<FundDay>>> {
+        let store = self.inner.read().expect("ETF 좌수 잠금");
+        let Some(&first_stored) = store.days.keys().next() else {
+            return HashMap::new();
+        };
+        let codes = store.days.values().next_back().into_iter().flatten().map(|(code, _)| *code);
+        codes
+            .map(|code| {
+                let steps = compute_steps(&store.days, code);
+                let listed_on = steps.first().map(|step| step.date).filter(|day| *day > first_stored);
+                let by_day: HashMap<KstDate, FundDay> = steps
+                    .iter()
+                    .map(|step| {
+                        let opening = listed_on == Some(step.date);
+                        let net_flow_won = if opening { i64::try_from(step.market_cap_won).unwrap_or(i64::MAX) } else { step.net_flow_won };
+                        (step.date, FundDay { market_cap_won: step.market_cap_won, net_flow_won })
+                    })
+                    .collect();
+                (code, days.iter().map(|day| by_day.get(day).copied()).collect())
+            })
+            .collect()
     }
 
     pub(in crate::etf) fn leverage(&self, stock_closes: &HashMap<StockCode, DatedCloses>, trading_days: &[KstDate]) -> EtfLeverage {

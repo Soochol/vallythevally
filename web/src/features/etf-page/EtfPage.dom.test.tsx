@@ -6,12 +6,10 @@ import type { EtfFlowRanking } from "../../api/generated/EtfFlowRanking";
 import type { EtfFundDetail } from "../../api/generated/EtfFundDetail";
 import type { EtfFundSummary } from "../../api/generated/EtfFundSummary";
 import type { EtfLeverage } from "../../api/generated/EtfLeverage";
-import type { EtfMap } from "../../api/generated/EtfMap";
-import type { EtfMoveScores } from "../../api/generated/EtfMoveScores";
-import type { EtfPremiums } from "../../api/generated/EtfPremiums";
+import type { EtfRiver } from "../../api/generated/EtfRiver";
 import type { EtfSharesSeries } from "../../api/generated/EtfSharesSeries";
-import type { EtfStockFlows } from "../../api/generated/EtfStockFlows";
 import type { EtfStockHolders } from "../../api/generated/EtfStockHolders";
+import type { EtfStockOwnership } from "../../api/generated/EtfStockOwnership";
 import { errorResponse, renderWithProviders, stubFetch } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { EtfPage } from "./EtfPage";
@@ -111,11 +109,7 @@ const SHARES_ONLY: EtfSharesSeries = {
 const HOLDERS: EtfStockHolders = { code: "000660", name: "SK하이닉스", ma: NO_MA, maAsOf: null, flow5dWon: null, holders: [{ fund: FUND_444200, weightBps: 6000 }] };
 
 const NO_MARKET: Readonly<Record<string, unknown>> = {
-  "/api/etf/move-scores": { horizonDays: 1, firstDay: null, lastDay: null, measuredDays: 0, comparedDays: 0, rows: [] } satisfies EtfMoveScores,
-  "/api/etf/stock-flows": { window: 5, fromDate: null, toDate: null, fundCount: 0, inflows: [], outflows: [] } satisfies EtfStockFlows,
   "/api/etf/leverage": { rows: [] } satisfies EtfLeverage,
-  "/api/etf/premiums": { date: null, minMarketCapWon: 0, rows: [] } satisfies EtfPremiums,
-  "/api/etf/map": { width: 0, height: 0, funds: [] } satisfies EtfMap,
   "/api/bars": { bars: [], current: null },
 };
 
@@ -140,6 +134,8 @@ function renderEtf(route: string, { collectedDays = 6, server = { sellFails: fal
       if (direction === "sell" && server.sellFails) return errorResponse("실패", { code: "internal", status: 503 });
       return { body: accumulationOf(url.searchParams.get("window") === "20" ? 20 : 5, direction === "sell" ? "sell" : "buy", collectedDays) };
     }
+    if (pathname === "/api/etf/river") return { body: { status: flowStatus, dates: ["2026-11-13"], funds: [], stocks: [] } satisfies EtfRiver };
+    if (pathname.endsWith("/ownership")) return { body: { code: "000660", ownership: { since: "2026-10-16", asOf: "2026-11-13", heldPct: 4.1, changePoints: 0.3, cause: "managers" } } satisfies EtfStockOwnership };
     const nothing = NO_MARKET[pathname];
     if (nothing !== undefined) return { body: nothing };
     if (pathname === "/api/quotes") return { body: [] };
@@ -177,6 +173,12 @@ test("고른 종목 판은 담은 ETF의 전후 비중과 지금 비중을 보�
   await waitFor(() =>
     expect(within(panel).getAllByRole("button", { name: /KODEX AI반도체/ }).map((row) => row.textContent)).toEqual(["KODEX AI반도체50 → 60%", "KODEX AI반도체60%"]),
   );
+  client.clear();
+});
+
+test("고른 종목 판은 ETF 전체가 쥔 몫과 바뀐 까닭을 문장으로 말한다", async () => {
+  const { client } = renderEtf("/etf");
+  expect(await screen.findByText(/ETF 전체가 쥔 몫은 4\.1%이고, 10월 16일보다 0\.3%p 늘었습니다\. 가장 큰 원인은 운용역이 더 담은 것입니다\./)).toBeTruthy();
   client.clear();
 });
 
@@ -235,7 +237,7 @@ test("ETF 하나의 자금을 못 받으면 알리고 다시 시도할 수 있�
   const { client } = renderEtf("/etf?code=444200", { sharesFail: true });
   expect(await screen.findByText("들고 난 돈을 받지 못했습니다")).toBeTruthy();
   expect(screen.getByRole("button", { name: "다시 시도" })).toBeTruthy();
-  expect(screen.getAllByText("받지 못함")).toHaveLength(3);
+  expect(screen.getAllByText("받지 못함")).toHaveLength(4);
   client.clear();
 });
 
@@ -250,7 +252,6 @@ test("자금 자료가 하루치면 두 화면 모두 0원이나 없음 대신 �
   const oneDay = { ...STATUS, collectedDays: 1 };
   const overview = renderEtf("/etf", { flowStatus: oneDay });
   expect(await screen.findByText("자금을 셈할 이틀치 자료를 기다리는 중입니다")).toBeTruthy();
-  expect(screen.queryByText(/모두 더하면/)).toBeNull();
   overview.unmount();
   overview.client.clear();
 

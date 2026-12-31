@@ -636,15 +636,9 @@ async fn a_change_across_a_missed_day_is_reported_on_the_next_received_day() {
 #[tokio::test]
 async fn new_reads_answer_empty_instead_of_failing_before_any_data_arrives() {
     let rig = Rig::start().await;
-    let scores = rig.ok("/api/etf/move-scores?horizon=5").await;
-    assert_eq!((scores["horizonDays"].as_u64(), scores["measuredDays"].as_u64(), &scores["rows"]), (Some(5), Some(0), &json!([])));
-    assert_eq!(rig.ok("/api/etf/premiums").await["rows"], json!([]));
-    assert_eq!(rig.ok("/api/etf/stock-flows?window=1").await["inflows"], json!([]));
+    let river = rig.ok("/api/etf/river").await;
+    assert_eq!((&river["dates"], &river["funds"]), (&json!([]), &json!([])));
+    assert_eq!(rig.ok("/api/etf/stocks/005930/ownership").await, json!({"code": "005930", "ownership": null}));
     assert_eq!(rig.ok("/api/etf/leverage").await["rows"].as_array().unwrap().len(), 4);
-    let map = rig.ok("/api/etf/map").await;
-    assert!(map["funds"].as_array().unwrap().len() > 50);
-    assert!(map["width"].as_f64().unwrap() > map["height"].as_f64().unwrap());
-    assert_eq!(rig.get("/api/etf/move-scores?horizon=3").await.0, 400);
-    assert_eq!(rig.get("/api/etf/stock-flows?window=60").await.0, 400);
     rig.stop().await;
 }

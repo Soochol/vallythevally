@@ -286,8 +286,37 @@ async fn a_day_krx_has_not_published_yet_is_asked_again_and_old_guesses_are_forg
     let flows = rig.get("/api/etf/flows?window=1&direction=all").await;
     assert_eq!(flows["dailyDates"], json!(["2026-11-19"]));
     assert_eq!(flows["rows"][0]["sparklineFlow"], json!([100_000i64 * 40_000]));
-    let touched = rig.get("/api/etf/stock-flows?window=1").await;
-    assert_eq!((touched["toDate"].as_str(), touched["fundCount"].as_u64()), (Some("2026-11-19"), Some(1)));
-    assert!(touched["inflows"][0]["flowWon"].as_i64().unwrap() > 0);
-    assert_eq!(touched["inflows"][0]["funds"][0]["code"], SEMI_ETF);
+    let river = rig.get("/api/etf/river").await;
+    assert_eq!(river["dates"], json!(["2026-11-19"]));
+    assert_eq!((river["funds"][0]["code"].as_str(), &river["funds"][0]["dailyWon"]), (Some(SEMI_ETF), &json!([100_000i64 * 40_000])));
+    assert_eq!(river["stocks"][0]["usualTradedWon"], Value::Null);
+    let heaviest = river["funds"][0]["holdings"][0]["stock"].as_u64().unwrap() as usize;
+    assert!(river["stocks"][heaviest]["name"].as_str().is_some_and(|name| !name.is_empty()));
+}
+
+#[tokio::test]
+async fn a_market_holiday_with_unpriced_rows_is_not_a_trading_day() {
+    let mut rig = SharesRig::new().await;
+    rig.krx.set_rows("20261118", vec![krx_row("20261118", SEMI_ETF, "KODEX 반도체", 10_000_000, 40_000, 40_000)]);
+    rig.krx.set_rows("20261119", vec![krx_row("20261119", SEMI_ETF, "KODEX 반도체", 10_000_000, 0, 0)]);
+    rig.krx.set_rows("20261120", vec![krx_row("20261120", SEMI_ETF, "KODEX 반도체", 10_100_000, 40_000, 40_000)]);
+    rig.start("20261120193000", Some(SECRET_KEY), "2").await;
+    rig.until("휴장일을 건너뛰고 이틀치를 받음", || async {
+        let status = rig.get("/api/etf/flows?window=1&direction=all").await["status"].clone();
+        status["state"] == "ready" && status["collectedDays"] == 2
+    })
+    .await;
+    assert!(!rig.day_file("20261119").exists());
+    let flows = rig.get("/api/etf/flows?window=1&direction=all").await;
+    assert_eq!((flows["fromDate"].as_str(), flows["toDate"].as_str()), (Some("2026-11-18"), Some("2026-11-20")));
+
+    rig.stop().await;
+    let mut closed: Value = serde_json::from_slice(&std::fs::read(rig.day_file("20261120")).unwrap()).unwrap();
+    closed["date"] = json!("2026-11-19");
+    closed["rows"][0]["nav"] = json!(0.0);
+    closed["rows"][0]["closePrice"] = json!(0);
+    std::fs::write(rig.day_file("20261119"), closed.to_string()).unwrap();
+    rig.start("20261120200000", Some(SECRET_KEY), "2").await;
+    rig.until("저장된 휴장일 파일을 싣지 않음", || async { rig.get("/api/etf/flows?window=1&direction=all").await["status"]["collectedDays"] == 2 }).await;
+    assert_eq!(rig.get("/api/etf/river").await["dates"], json!(["2026-11-20"]));
 }

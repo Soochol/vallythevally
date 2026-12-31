@@ -10,6 +10,12 @@ const MEGA = etfDetailOf("444200");
 
 const region = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
 const controls = (page: Page, name: string) => page.getByRole("group", { name: `${name} 보기`, exact: true });
+async function settledWallControls(page: Page): Promise<Locator> {
+  const bar = controls(page, "담은 종목과 덜어낸 종목");
+  await expect(wall(page)).toBeVisible();
+  await bar.evaluate((actions) => Promise.all(actions.parentElement!.getAnimations().map((animation) => animation.finished)));
+  return bar;
+}
 const wall = (page: Page) => page.getByRole("group", { name: "종목마다 담은 ETF와 덜어낸 ETF" });
 const wallStock = (page: Page, name: string) => wall(page).getByRole("button", { name: new RegExp(`^${name},`) });
 const stockPanel = (page: Page, name: string) => page.getByRole("group", { name: `${name} 자세히` });
@@ -219,7 +225,7 @@ test.describe("1440×900", () => {
 
   test("기간을 바꾸고 ETF에 들어갔다 나오면 같은 조건과 같은 자리로 돌아온다", async ({ page }) => {
     await page.goto("/etf");
-    await page.getByRole("group", { name: "구성 비교 기간" }).getByRole("button", { name: "20일" }).click();
+    await (await settledWallControls(page)).getByRole("group", { name: "구성 비교 기간" }).getByRole("button", { name: "20일" }).click();
     await expect(wallStock(page, "NAVER")).toBeVisible();
     await foundFunds(page).filter({ hasText: "KODEX 반도체" }).scrollIntoViewIfNeeded();
     const before = await scrollTop(page);
@@ -230,7 +236,7 @@ test.describe("1440×900", () => {
 
     await page.getByRole("button", { name: "ETF 전체", exact: true }).click();
     await expect(page).toHaveURL(/\/etf\?win=20$/);
-    await expect(page.getByRole("group", { name: "구성 비교 기간" }).getByRole("button", { name: "20일" })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("group", { name: "구성 비교 기간", includeHidden: true }).getByRole("button", { name: "20일", includeHidden: true })).toHaveAttribute("aria-pressed", "true");
     await expect.poll(() => scrollTop(page)).toBe(before);
   });
 
@@ -284,7 +290,7 @@ test.describe("1440×900", () => {
 
   test("표로 보기는 종목마다 담은 ETF와 덜어낸 ETF 수를 보이고 Escape로 닫힌다", async ({ page }) => {
     await page.goto("/etf");
-    await controls(page, "담은 종목과 덜어낸 종목").getByRole("button", { name: "표로 보기" }).click();
+    await (await settledWallControls(page)).getByRole("button", { name: "표로 보기" }).click();
     const dialog = page.getByRole("dialog", { name: "종목마다 담은 ETF와 덜어낸 ETF" });
     await expect(dialog.getByRole("row", { name: /^SK하이닉스/ }).getByRole("cell")).toHaveText(["2", "1", "0", "0"]);
     await expect(dialog.getByRole("row", { name: /^에코프로/ }).getByRole("cell")).toHaveText(["0", "0", "2", "1"]);
@@ -292,15 +298,68 @@ test.describe("1440×900", () => {
     await expect(dialog).toHaveCount(0);
   });
 
-  test("자금 흐름은 들어온 돈과 나간 돈을 갈래로 나누고 구성이 있는 ETF만 연다", async ({ page }) => {
+  test("자금 흐름은 강물로 이어지고 묶음을 누르면 그 묶음만 펼친다", async ({ page }) => {
     await page.goto("/etf?tab=flows");
-    const section = region(page, "ETF 자금 흐름");
-    await expect(section).toBeInViewport();
-    await expect(section).toContainText("5일 사이 국내 지수에서 320억원이 빠지고 국내 업종과 테마에 730억원이 들어왔습니다");
-    await expect(section.getByRole("img", { name: "KODEX 200, 나간 돈 320억원" })).toBeVisible();
-    await expectReadable(page, section.locator(".eb-flow-segment:not(:empty)"));
-    await section.getByRole("button", { name: "KODEX 반도체, 들어온 돈 520억원" }).click();
+    const flows = region(page, "ETF 자금 흐름");
+    await expect(flows).toBeInViewport();
+    await expect(flows).toContainText("11월 16일부터 11월 20일까지 들고 난 돈을 합치면 반도체에 가장 많은 520억원이 들어왔고, 자동차에서 가장 많은 230억원이 나갔습니다");
+    await expect(controls(page, "담은 종목과 덜어낸 종목")).toBeHidden();
+    await expect(flows.locator(".eb-river-node", { hasText: "KODEX 200" })).toHaveCount(0);
+    await flows.getByRole("button", { name: "반도체, 들어온 돈 520억원, 평소의 10배 이상, 이 묶음만 보기" }).click();
+    await expect(flows).toContainText("KODEX 반도체에 가장 많은 520억원이 들어왔습니다");
+    await expect(flows.locator('.eb-river-node[data-side="out"]')).toHaveCount(0);
+    await page.reload();
+    await flows.getByRole("button", { name: "반도체 닫기" }).click();
+    await expect(flows.locator('.eb-river-node[data-side="out"]').first()).toBeVisible();
+    await flows.getByRole("button", { name: "모든 ETF" }).click();
+    await expect(flows.locator(".eb-river-node", { hasText: "KODEX 200" })).toBeVisible();
+  });
+
+  test("강물은 평소와 견준 배수와 거래대금 대비 비율을 보인다", async ({ page }) => {
+    await page.goto("/etf?tab=flows");
+    const flows = region(page, "ETF 자금 흐름");
+    await expect(flows).toContainText("평소보다 가장 많이 늘어난 곳은 반도체입니다. 들어온 돈이 평소 5일의 10배 이상입니다.");
+    await expect(flows.locator(".eb-river-unit small")).toHaveText(["하루 거래대금의", "ETF 돈 5일치"]);
+    const stock = flows.getByRole("button", { name: /^SK스퀘어, 들어온 돈 203억원, 평소 하루 거래대금의 8\.1%/ });
+    await stock.hover();
+    await expect(page.locator(".tip-drop")).toContainText(/하루 거래대금의\s*8\.1%/);
+    await expect(page.locator(".tip-drop .eb-tip-days rect")).not.toHaveCount(0);
+  });
+
+  test("물길에 올리면 이어진 마디만 남고 ETF와 종목으로 이어진다", async ({ page }) => {
+    await page.goto("/etf");
+    const flows = region(page, "ETF 자금 흐름");
+    const car = flows.getByRole("button", { name: /^현대차, 나간 돈/ });
+    await car.hover();
+    await expect(flows.locator('.eb-river-node[data-side="in"][data-dimmed="false"]')).toHaveCount(0);
+    await expect(car).toHaveAttribute("data-dimmed", "false");
+    await expect(page.locator(".tip-drop")).toContainText("KODEX 자동차");
+    await flows.getByRole("button", { name: /^삼성전자, 들어온 돈/ }).click();
+    await expect(stockPanel(page, "삼성전자")).toBeInViewport();
+    await expect(stockPanel(page, "삼성전자")).toContainText("ETF 전체가 쥔 몫은 3.2%이고, 10월 23일보다 0.4%p 늘었습니다. 가장 큰 원인은 ETF에 투자자 돈이 들어온 것입니다.");
+    await flows.getByRole("button", { name: /^KODEX 반도체, 들어온 돈/ }).click();
     await expect(fundHeading(page, "KODEX 반도체")).toBeVisible();
+    await expect(page.getByText("0.13% 비쌈")).toBeVisible();
+  });
+
+  test("날짜 줄은 방향키와 끌기로 옮기고 재생은 마지막 날에 멈춘다", async ({ page }) => {
+    await page.goto("/etf?flow=1");
+    const flows = region(page, "ETF 자금 흐름");
+    const days = flows.getByRole("slider", { name: "자금을 볼 마지막 날" });
+    await expect(days).toHaveAttribute("aria-valuetext", "11월 20일, 들어온 돈 180억원, 나간 돈 50.0억원");
+    await days.press("ArrowLeft");
+    await expect(flows).toContainText("11월 19일에는 들고 난 돈을 합치면 반도체에 가장 많은 180억원이 들어왔고");
+    await days.scrollIntoViewIfNeeded();
+    const box = (await days.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + 30);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.88, box.y + 30);
+    await page.mouse.up();
+    await expect(days).toHaveAttribute("aria-valuenow", "17");
+    await flows.getByRole("button", { name: "20일 재생" }).click();
+    await expect(flows.getByRole("button", { name: "멈추기" })).toBeVisible();
+    await expect(flows.getByRole("button", { name: "20일 재생" })).toBeVisible();
+    await expect(days).toHaveAttribute("aria-valuenow", "19");
   });
 
   test("ETF 찾기는 이름으로 거르고 종목 이름을 넣으면 그 종목이 큰 순서로 보인다", async ({ page }) => {
@@ -388,7 +447,7 @@ test.describe("1440×900", () => {
     });
     await page.goto("/etf");
     const section = region(page, "담은 종목과 덜어낸 종목");
-    await controls(page, "담은 종목과 덜어낸 종목").getByRole("group", { name: "벽의 단위" }).getByRole("button", { name: "금액" }).click();
+    await (await settledWallControls(page)).getByRole("group", { name: "벽의 단위" }).getByRole("button", { name: "금액" }).click();
     await expect(section).toContainText(/약 [\d,]+억원/);
     const days = controls(page, "담은 종목과 덜어낸 종목").getByRole("group", { name: "비교할 날짜" });
     await expect(days).toContainText("11월 11일~18일");
@@ -421,55 +480,6 @@ test.describe("1440×900", () => {
     scenario.reply("/api/etf/stock-news", { body: { latestDay: "2026-11-18", items: [{ day: "2026-11-18", code: "000660", name: "SK하이닉스", addedFunds: ["KODEX 반도체"], removedFunds: [], buyingEtfCount: 1, sellingEtfCount: 0 }] } });
     await page.goto("/etf");
     await expect(page.getByText("KODEX 반도체가 SK하이닉스를 새로 담았습니다")).toBeVisible();
-  });
-
-  test("담은 뒤 성적과 마감 주문은 날짜와 어림임을 밝힌다", async ({ page }) => {
-    await page.goto("/etf");
-    const scores = region(page, "담은 뒤 성적");
-    await expect(scores).toContainText("담은 종목은 다음 날 평균 +2.4%, 덜어낸 종목은 −1.1%였습니다");
-    await expect(scores).toContainText("아직 4거래일치라 우연일 수 있습니다");
-    const leverage = region(page, "레버리지 ETF 마감 주문");
-    await leverage.getByRole("slider", { name: "코스피200 등락률" }).fill("2");
-    await expect(leverage.getByRole("group", { name: "코스피200, 약 1,000억원 사야 함" })).toContainText("평소의 2.0배");
-    await leverage.getByRole("button", { name: "지금 등락률로" }).click();
-    await expect(leverage.getByRole("group", { name: "코스피200, 약 1,000억원 사야 함" })).toHaveCount(0);
-  });
-
-  test("자금은 날마다 보는 막대로 시작하고 돈이 닿은 종목을 누르면 종목 판으로 간다", async ({ page }) => {
-    await page.goto("/etf");
-    const flows = region(page, "ETF 자금 흐름");
-    await expect(flows.getByRole("group", { name: "국내 지수, 5일 합계 −320억" })).toBeVisible();
-    await expect(flows.getByRole("img", { name: "11월 20일 나간 돈 80.0억원" })).toBeVisible();
-    await region(page, "ETF 돈이 닿은 종목").getByRole("button", { name: /^삼성전자/ }).click();
-    await expect(stockPanel(page, "삼성전자")).toBeInViewport();
-    await expect(stockPanel(page, "삼성전자")).toContainText("5일 동안 이 종목에 약");
-  });
-
-  test("지도에서 ETF를 고르면 겹치는 ETF만 켜지고 종목 이름으로도 찾는다", async ({ page }) => {
-    await page.goto("/etf");
-    const map = region(page, "ETF 지도");
-    await expect(map).toContainText("시가총액이 큰 3개를 보여 줍니다. 나머지 1개는 찾으면 나옵니다.");
-    await expect(map.locator('[data-code="069500"]')).toHaveCount(0);
-    await map.getByRole("button", { name: "KODEX 반도체" }).click();
-    await expect(map.locator('[data-code="069500"]')).toHaveAttribute("data-lit", "true");
-    await expect(map).toContainText("KODEX 반도체와 가장 많이 겹치는 ETF");
-    await expect(map.locator('[data-code="444200"]')).toHaveAttribute("data-lit", "true");
-    await expect(map.locator('[data-code="426030"]')).toHaveAttribute("data-lit", "false");
-    await map.getByRole("searchbox").fill("삼성전자");
-    await expect(map).toContainText("삼성전자를 담고 있는 ETF 2개");
-  });
-
-  test("뜯어보기는 넣은 ETF를 종목으로 나누고 새로 고침해도 남는다", async ({ page }) => {
-    await page.goto("/etf");
-    const bundle = region(page, "내 ETF 뜯어보기");
-    for (const name of ["KODEX 반도체", "SOL 코리아메가테크액티브"]) {
-      await bundle.getByRole("button", { name: "ETF 더하기" }).click();
-      await page.getByRole("dialog", { name: "뜯어볼 ETF" }).getByRole("textbox", { name: "뜯어볼 ETF 찾기" }).fill(name);
-      await page.keyboard.press("Enter");
-    }
-    await expect(bundle).toContainText("200만원 가운데 53만원이 삼성전자입니다");
-    await page.reload();
-    await expect(bundle).toContainText("200만원 가운데 53만원이 삼성전자입니다");
   });
 
   test("ETF 화면은 같은 날 KODEX 200에 넣은 돈과 견준다", async ({ page }) => {

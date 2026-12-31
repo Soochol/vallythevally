@@ -101,7 +101,7 @@ struct FundMeta {
 #[derive(Debug, Clone)]
 pub(super) struct FundSnapshot {
     pub(super) holdings: Vec<Held>,
-    weights: HashMap<String, u32>,
+    pub(super) weights: HashMap<String, u32>,
 }
 
 #[derive(Debug, Clone)]

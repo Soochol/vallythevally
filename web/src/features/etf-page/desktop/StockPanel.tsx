@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useEtfStock } from "../../../api/etf";
+import { useEtfOwnership, useEtfStock } from "../../../api/etf";
 import type { EtfFundSummary } from "../../../api/generated/EtfFundSummary";
 import { SymbolMark } from "../../list/SymbolMark";
 import { ErrorState, Skeleton } from "../../overlay/State";
 import { useSendSymbol } from "../../pages/sendSymbol";
 import { aboutWon, signedText, toneOf, weightText } from "./etfText";
 import { type MarketCaps, moveWon } from "./moveAmounts";
+import { ownershipStory } from "./ownershipStory";
 import { StockAlertButton } from "./StockAlertButton";
 import type { FundMove, MoveSide } from "./stockMoves";
 import { useDayRates } from "./useDayRates";
@@ -67,6 +68,7 @@ export function StockPanel({
 }) {
   const panel = useRef<HTMLDivElement>(null);
   const stock = useEtfStock(code);
+  const ownership = useEtfOwnership(code).data?.ownership ?? null;
   const { rates, dayName } = useDayRates(useMemo(() => [code], [code]));
   const send = useSendSymbol();
   const catalog = useMemo(() => new Set(funds.map((fund) => fund.code)), [funds]);
@@ -93,6 +95,7 @@ export function StockPanel({
             ? `${spanText(wallMoves)} 비중을 바꾼 액티브 ETF가 없습니다.`
             : `${spanText(wallMoves)} 액티브 ETF ${moves.bought.length}개가 담고 ${moves.sold.length}개가 덜어냈습니다.`)}
           {stock.data !== undefined && ` 지금은 ETF ${funds.length}개 가운데 ${holders.length}개에 들어 있습니다.`}
+          {ownership !== null && ` ${ownershipStory(ownership)}`}
           {touchedWon !== 0 && <> ETF에 들고 난 돈을 비중대로 나누면 5일 동안 이 종목{touchedWon > 0 ? "에" : "에서"} <span data-tone={toneOf(touchedWon)}>약 {aboutWon(touchedWon)}이 {touchedWon > 0 ? "들어온" : "나간"}</span> 셈입니다.</>}
         </p>
         <div className="eb-actions">

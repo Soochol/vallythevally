@@ -27,7 +27,8 @@ use collect::*;
 use flow::*;
 pub use collect::{FetchError, KrxClient, SharesCollectHost, SharesSchedule, SharesSource, StandaloneSharesHost, run_loop, start};
 pub(super) use collect::start_with_spacing;
-pub use market::{EtfLeverage, EtfLeverageExposure, EtfLeverageFund, EtfLeverageRow, EtfLeverageTarget, EtfPremiumRow, EtfPremiums};
+pub use market::{EtfLeverage, EtfLeverageExposure, EtfLeverageFund, EtfLeverageRow, EtfLeverageTarget};
+pub(super) use market::FundDay;
 pub(super) use query::{parse_days, parse_direction, parse_limit, parse_scope, parse_sort, parse_window};
 
 pub const DEFAULT_KRX_BASE_URL: &str = "https://data-dbg.krx.co.kr";
@@ -614,7 +615,7 @@ impl EtfSharesBook {
         self.finished_backfills.subscribe()
     }
 
-    fn has_day(&self, day: KstDate) -> bool {
+    pub(super) fn has_day(&self, day: KstDate) -> bool {
         self.inner.read().expect("ETF 좌수 잠금").days.contains_key(&day)
     }
 

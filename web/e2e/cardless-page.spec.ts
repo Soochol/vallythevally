@@ -110,7 +110,7 @@ const CARDLESS_VIEWS: readonly CardlessView[] = [
     dividers: 0,
     hiddenTitle: true,
   },
-  { name: "ETF 전체", open: openPage("/etf", ".eb-column"), boxes: ".eb-stage, .eb-flow, .eb-funds", titles: ["page-frame-title", "page-section-title", "page-part-title"], dividers: 0 },
+  { name: "ETF 전체", open: openPage("/etf", ".eb-column"), boxes: ".eb-stage, .eb-river, .eb-funds", titles: ["page-frame-title", "page-section-title", "page-part-title"], dividers: 0 },
   { name: "ETF 하나", open: openPage("/etf?code=444200", ".eb-compare"), boxes: ".eb-duo > :first-child, .eb-two, .eb-cash, .eb-similar", titles: ["page-frame-title", "page-section-title", "page-part-title"], dividers: 0 },
   { name: "게시판 목록", open: openPage("/board", ".bl-row", serveBoard), boxes: ".bl-list", titles: ["page-frame-title"], dividers: 0 },
   { name: "게시판 글", open: openPage("/board/post-1", ".board-comment-item", serveBoard), boxes: ".board-detail-card, .bl-read", titles: ["page-frame-title", "page-section-title", "page-part-title"], dividers: 1 },
