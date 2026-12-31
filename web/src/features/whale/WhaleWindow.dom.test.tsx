@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
+import type { WhaleFlowPage } from "../../api/generated/WhaleFlowPage";
 import type { WhaleSocketEvent } from "../../feed/marketSocket";
 import { createWhaleLossGate } from "../../feed/lossGate";
 import type { WindowId } from "../../layout/kinds";
@@ -15,6 +16,7 @@ const hoisted = vi.hoisted(() => ({
   emitWhale: null as ((event: WhaleSocketEvent) => void) | null,
   requestedInfoBatches: [] as (readonly string[])[],
   feedLink: null as KiwoomLinkStatus | null,
+  flow: { earlierDays: [], stocks: [] } as WhaleFlowPage,
 }));
 
 vi.mock("../../stores/realtime", async () => {
@@ -33,6 +35,11 @@ vi.mock("../../stores/realtime", async () => {
     }),
   };
 });
+
+vi.mock("../../api/whales", () => ({
+  fetchWhaleFlow: () => Promise.resolve(hoisted.flow),
+  fetchWhaleLines: () => new Promise(() => {}),
+}));
 
 vi.mock("../../stores/kiwoomLink", () => ({
   useFeedLink: () => hoisted.feedLink,
@@ -66,6 +73,7 @@ beforeEach(() => {
   resetActiveWindow();
   hoisted.requestedInfoBatches = [];
   hoisted.feedLink = null;
+  hoisted.flow = { earlierDays: [], stocks: [] };
   useUiStore.getState().setWhaleMinWon(50_000_000);
 });
 
@@ -118,8 +126,8 @@ test("종목명을 모르면 코드 대신 줄표를 보이고 행을 누르거�
     ...whaleSampleOf({ "005930": [{ at: AT, signedWon: 90_000_000 }], "999001": [{ at: AT, signedWon: 60_000_000 }] }),
   });
   const rows = screen.getByTestId("whale-table").querySelectorAll("tbody tr");
-  expect(rows[0]!.querySelectorAll("td")[1]!.textContent).toBe("삼성전자");
-  expect(rows[1]!.querySelectorAll("td")[1]!.textContent).toBe("—");
+  expect(rows[0]!.querySelector(".wh-name")!.textContent).toBe("삼성전자");
+  expect(rows[1]!.querySelector(".wh-name")!.textContent).toBe("—");
 
   fireEvent.click(rows[0]!);
   expect(selectedSymbols()).toEqual(["005930"]);
@@ -219,6 +227,37 @@ test("공용·복원 데이터가 있으면 개인 키움 미연결 상태에서
   emit({ type: "whale_snapshot", watchedCount: 1_900, ...whaleSampleOf({ "005930": [{ at: AT, signedWon: 156_800_000 }] }) });
 
   expect(screen.getByTestId("whale-table").querySelectorAll("tbody tr")).toHaveLength(1);
+});
+
+test("기간을 고르면 최근에 산 순서로 서고 이어진 종목만 남길 수 있다", async () => {
+  hoisted.flow = {
+    earlierDays: ["2025-11-25", "2025-11-26"],
+    stocks: [
+      { symbol: "000660", earlierNetWon: [10_000_000, 90_000_000], hourNetWon: 20_000_000, tenMinutesNetWon: -70_000_000 },
+      { symbol: "005930", earlierNetWon: [-10_000_000, 90_000_000], hourNetWon: 50_000_000, tenMinutesNetWon: 0 },
+      { symbol: "035420", earlierNetWon: [0, 0], hourNetWon: 80_000_000, tenMinutesNetWon: 60_000_000 },
+    ],
+  };
+  renderWindows("whale-period");
+  emit({
+    type: "whale_snapshot",
+    watchedCount: 5,
+    ...whaleSampleOf({ "000660": [{ at: AT, signedWon: 300_000_000 }], "005930": [{ at: AT, signedWon: 200_000_000 }], "035420": [{ at: AT, signedWon: -90_000_000 }] }),
+  });
+  const notes = () => screen.getAllByTestId("whale-note").map((note) => note.textContent);
+  await vi.waitFor(() => expect(notes()).toEqual(["3일째", "1건"]));
+
+  fireEvent.click(screen.getByRole("radio", { name: "1시간" }));
+  expect(rowSymbols()).toEqual(["035420", "005930", "000660"]);
+  expect(notes()).toEqual(["하루 −9,000만", "하루 +2.0억", "하루 +3.0억"]);
+  expect(screen.getAllByTestId("whale-note")[0]!.title).toBe("하루로는 순매도인데 최근에는 반대입니다");
+
+  fireEvent.click(screen.getByRole("button", { name: "이어진 종목" }));
+  expect(rowSymbols()).toEqual(["000660"]);
+  fireEvent.click(screen.getByRole("radio", { name: "순매도" }));
+  expect(screen.getByText("3일 이상 이어진 종목이 없습니다")).toBeTruthy();
+  fireEvent.click(screen.getByRole("radio", { name: "체결" }));
+  expect(screen.queryByRole("radio", { name: "1시간" })).toBeNull();
 });
 
 test("종목이 500개여도 화면에 보이는 종목의 이름만 조회한다", () => {

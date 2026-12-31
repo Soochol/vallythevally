@@ -10,7 +10,7 @@ import { WHALE_THRESHOLDS, isWhaleMinWon, type WhaleMinWon, whaleThresholdLabel 
 import { WINDOW_WIDTH_STEPS } from "../../layout/windowSteps";
 import { formatPercent } from "../../lib/format";
 import { formatWonShort } from "../../lib/won";
-import { listRowHeightPx } from "../../persist/density";
+import { listRowHeightPx, pairRowHeightPx } from "../../persist/density";
 import { touchWindow } from "../../stores/activeWindow";
 import { useFeedLink } from "../../stores/kiwoomLink";
 import { isFollowsWindow, useLayoutStore, watchedSymbol } from "../../stores/layout";
@@ -22,6 +22,8 @@ import { useUiStore, useWhaleMinWon } from "../../stores/ui";
 import { useWatchQuote } from "../../stores/watchQuote";
 import type { WhaleBookSnapshot } from "../../stores/whaleBook";
 import { type ListRowAction, listRowAction, useListKeyNav } from "../list/listKeys";
+import { SymbolMark } from "../list/SymbolMark";
+import { useRowGlide } from "../list/useRowGlide";
 import { FeedConnectGate } from "../market-window/MarketWindowGate";
 import { useWindowedRows } from "../market-window/useWindowedRows";
 import { EmptyState, Skeleton } from "../overlay/State";
@@ -33,18 +35,26 @@ import { TextButton, WindowToolbar } from "../ui/WindowRows";
 import { RadioMenu } from "../menu/RadioMenu";
 import { ChevronIcon, CloseIcon } from "../../ui/icons";
 import { useLiveGate, useWindowVisible } from "../workspace/windowVisibility";
+import { useWhaleFlow, useWhaleLines } from "./useWhaleFlow";
+import { WhaleDayBars } from "./WhaleDayBars";
+import { WhaleDayLine } from "./WhaleDayLine";
+import { daysInARow, LASTING_DAYS, PERIOD_MINUTES, recentWonOf, type WhaleFlow, type WhalePeriod } from "./whaleFlow";
+import type { WhaleLines } from "./whaleLine";
 import { nextWhaleRow, useOrderHold, type WhaleRowRef, whaleRowIndex } from "./whaleKeys";
-import { formatWhaleTime, rankWhales, type WhaleRankRow, whaleRankRow, whaleRowsInOrder, type WhaleRankSort } from "./whaleModel";
+import { formatWhaleTime, rankWhales, type WhaleRankLens, type WhaleRankRow, type WhaleRankSide, whaleRankRow, whaleRowsInOrder, type WhaleRankSort } from "./whaleModel";
 import { WhaleRowMenu, type WhaleMenuState } from "./WhaleRowMenu";
 import { useWhaleQuoteLease } from "./whaleQuoteLease";
 import "./whale.css";
 
 const NOOP_SUBSCRIBE = () => () => {};
 const subscribeWhaleBook = (onStoreChange: () => void) => whaleBook.subscribe(onStoreChange);
-const RANK_BAR_MIN_WIDTH_PX = 440;
+const LASTING_BUTTON_MIN_WIDTH_PX = 340;
 const TRADE_NET_MIN_WIDTH_PX = 420;
 const NO_RANKS: readonly WhaleRankRow[] = [];
 const NO_SYMBOLS: readonly SymbolCode[] = [];
+const WHALE_DAYS = 7;
+const NO_DAYS: WhaleFlow["earlierDays"] = [];
+const NO_WONS: readonly number[] = [];
 const KEY_SHORTCUTS = "ArrowUp ArrowDown Home End Shift+F10";
 
 const THRESHOLD_OPTIONS = WHALE_THRESHOLDS.map((threshold) => ({ value: String(threshold.minWon), label: `${threshold.label} 이상` }));
@@ -55,6 +65,12 @@ const TAB_OPTIONS: readonly SegmentedOption<WhaleTab>[] = [
   { value: "buy", label: "순매수" },
   { value: "sell", label: "순매도" },
   { value: "trades", label: "체결" },
+];
+
+const PERIOD_OPTIONS: readonly SegmentedOption<WhalePeriod>[] = [
+  { value: "day", label: "하루" },
+  { value: "hour", label: "1시간" },
+  { value: "tenMinutes", label: "10분" },
 ];
 
 const signTone = (value: number): string => (value > 0 ? "wh-up" : value < 0 ? "wh-down" : "");
@@ -114,39 +130,76 @@ function SymbolRow({ symbol, eventId, name, mark, menuOpen, dimmed, windowId, on
   );
 }
 
-function DayRateCell({ symbol }: { symbol: SymbolCode }) {
+function DayRate({ symbol, cell: Cell }: { symbol: SymbolCode; cell: "td" | "small" }) {
   const rate = tradedQuoteOf(useWatchQuote(symbol))?.changeRate;
   const known = rate !== undefined && Number.isFinite(rate);
-  return <td className={`wh-num ${known ? signTone(rate) : "wh-sub"}`} data-testid="whale-rate">{known ? formatPercent(rate) : "—"}</td>;
+  return <Cell className={`wh-num ${known ? signTone(rate) : "wh-sub"}`} data-testid="whale-rate">{known ? formatPercent(rate) : "—"}</Cell>;
+}
+
+function RankNote({ side, period, netWon, dayWon, buyCount, sellCount, inARow, dayCount }: {
+  side: WhaleRankSide;
+  period: WhalePeriod;
+  netWon: number;
+  dayWon: number;
+  buyCount: number;
+  sellCount: number;
+  inARow: number;
+  dayCount: number;
+}) {
+  if (period !== "day") {
+    const turned = netWon * dayWon < 0;
+    const hint = turned ? `하루로는 ${dayWon > 0 ? "순매수" : "순매도"}인데 최근에는 반대입니다` : undefined;
+    return <small className={turned ? signTone(dayWon) : undefined} data-testid="whale-note" title={hint} data-hover-tooltip={hint && ""}>하루 {formatWonShort(dayWon, true)}</small>;
+  }
+  const lasting = inARow >= LASTING_DAYS;
+  return (
+    <small className={lasting ? "wh-lasting" : undefined} data-side={side} data-testid="whale-note" title={`매수 ${buyCount.toLocaleString("ko-KR")}건 · 매도 ${sellCount.toLocaleString("ko-KR")}건`} data-hover-tooltip="">
+      {lasting ? (inARow === dayCount && dayCount === WHALE_DAYS ? `${inARow}일 내내` : `${inARow}일째`) : `${(buyCount + sellCount).toLocaleString("ko-KR")}건`}
+    </small>
+  );
 }
 
 const RankRow = memo(function RankRow({
-  rank,
+  side,
+  period,
   netWon,
+  dayWon,
   buyCount,
   sellCount,
-  barPct,
+  countsOnly,
+  days,
+  earlierNetWon,
+  lines,
+  showDays,
+  showLine,
   ...row
 }: RowProps & {
-  rank: number;
+  side: WhaleRankSide;
+  period: WhalePeriod;
   netWon: number;
+  dayWon: number;
   buyCount: number;
   sellCount: number;
-  barPct: number | null;
+  countsOnly: boolean;
+  days: WhaleFlow["earlierDays"];
+  earlierNetWon: readonly number[] | undefined;
+  lines: WhaleLines | null;
+  showDays: boolean;
+  showLine: boolean;
 }) {
+  const inARow = countsOnly || earlierNetWon === undefined ? 0 : daysInARow(earlierNetWon, dayWon, side);
   return (
     <SymbolRow {...row}>
-      <td className="wh-sub">{rank}</td>
-      <td className="wh-name">{row.name ?? "—"}</td>
-      <DayRateCell symbol={row.symbol} />
-      {barPct !== null && (
-        <td aria-hidden="true">
-          <div className="wh-bar" data-side={netWon > 0 ? "buy" : "sell"} style={{ width: `${barPct}%` }} />
-        </td>
-      )}
-      <td className={`wh-num wh-net ${signTone(netWon)}`} data-testid="whale-net">{formatWonShort(netWon, true)}</td>
-      <td className="wh-num wh-count" data-testid="whale-count">
-        <span className="wh-up">{buyCount}</span>/<span className="wh-down">{sellCount}</span>
+      <td className="wh-mark"><SymbolMark code={row.symbol} name={row.name ?? row.symbol} /></td>
+      <td className="wh-stock">
+        <b className="wh-name">{row.name ?? "—"}</b>
+        <DayRate symbol={row.symbol} cell="small" />
+      </td>
+      {showDays && <td className="wh-picture"><WhaleDayBars days={days} earlierNetWon={earlierNetWon} todayWon={dayWon} /></td>}
+      {showLine && <td className="wh-picture"><WhaleDayLine lines={lines} netWon={lines?.bySymbol.get(row.symbol)} liveWon={dayWon} recentMinutes={period === "day" ? null : PERIOD_MINUTES[period]} /></td>}
+      <td className="wh-num wh-amount" colSpan={2}>
+        <b className={`wh-net ${signTone(netWon)}`} data-testid="whale-net">{formatWonShort(netWon, true)}</b>
+        <RankNote side={side} period={period} netWon={netWon} dayWon={dayWon} buyCount={buyCount} sellCount={sellCount} inARow={inARow} dayCount={days.length + 1} />
       </td>
     </SymbolRow>
   );
@@ -172,14 +225,15 @@ const TradeRow = memo(function TradeRow({
     <SymbolRow {...row}>
       <td className="wh-sub">{formatWhaleTime(at, compactTime)}</td>
       <td className="wh-name">{row.name ?? "—"}</td>
-      <DayRateCell symbol={row.symbol} />
+      <DayRate symbol={row.symbol} cell="td" />
       <td className={`wh-num ${side === "buy" ? "wh-up" : "wh-down"}`}>{formatWonShort(side === "buy" ? amountWon : -amountWon, true)}</td>
       {showNet && <td className={`wh-num wh-net ${signTone(netWon ?? 0)}`} data-testid="whale-net">{netWon === null ? "—" : formatWonShort(netWon, true)}</td>}
     </SymbolRow>
   );
 });
 
-function emptyRowsTitle(tab: WhaleTab, minWon: WhaleMinWon): string {
+function emptyRowsTitle(tab: WhaleTab, minWon: WhaleMinWon, lastingOnly: boolean): string {
+  if (tab !== "trades" && lastingOnly) return `${LASTING_DAYS}일 이상 이어진 종목이 없습니다`;
   if (tab === "buy") return "순매수 종목이 없습니다";
   if (tab === "sell") return "순매도 종목이 없습니다";
   return `${whaleThresholdLabel(minWon)} 이상 체결이 없습니다`;
@@ -219,6 +273,8 @@ export function WhaleWindow({ id }: { id: WindowId }) {
   const setWhaleMinWon = useUiStore((s) => s.setWhaleMinWon);
   const [tab, setTab] = useState<WhaleTab>("buy");
   const [sort, setSort] = useState<WhaleRankSort>("net");
+  const [period, setPeriod] = useState<WhalePeriod>("day");
+  const [lastingOnly, setLastingOnly] = useState(false);
   const [picked, setPicked] = useState<WhaleRowRef | null>(null);
   const [preview, setPreview] = useState<WhaleRowRef | null>(null);
   const awaitingRowFocus = useRef(false);
@@ -232,14 +288,22 @@ export function WhaleWindow({ id }: { id: WindowId }) {
   const loadedNames = useRef<Map<SymbolCode, string>>(new Map());
 
   const { events, summaries, epoch, availability } = snapshot;
-  const view = `${tab}:${sort}:${minWon}:${epoch}:${onlySymbol ?? ""}`;
+  const ranked = tab !== "trades";
+  const view = `${tab}:${sort}:${period}:${lastingOnly}:${minWon}:${epoch}:${onlySymbol ?? ""}`;
+  const live = useLiveGate();
+  const readable = live && ranked && snapshot.initialized && (availability === "ready" || availability === "interrupted");
+  const { flow, failed: flowFailed } = useWhaleFlow(minWon, period !== "day", readable);
+  const needsFlow = ranked && (period !== "day" || lastingOnly);
+  const lens = useMemo<WhaleRankLens>(() => ({
+    wonOf: period === "day" || flow === null ? undefined : (symbol) => recentWonOf(flow, period, symbol),
+    keeps: lastingOnly && tab !== "trades" ? (row) => daysInARow(flow?.stocks.get(row.symbol)?.earlierNetWon ?? [], row.dayWon, tab) >= LASTING_DAYS : undefined,
+  }), [flow, period, lastingOnly, tab]);
   const { symbols: heldSymbols, holdForPointer, releasePointer, holdForKeys, holdForMenu, releaseMenu } = useOrderHold(view);
   const ranks = useMemo(() => {
-    if (tab === "trades") return NO_RANKS;
-    return heldSymbols === null ? rankWhales(summaries, minWon, tab, sort) : whaleRowsInOrder(summaries, minWon, heldSymbols);
-  }, [summaries, minWon, tab, sort, heldSymbols]);
+    if (tab === "trades" || (needsFlow && flow === null)) return NO_RANKS;
+    return heldSymbols === null ? rankWhales(summaries, minWon, tab, sort, lens) : whaleRowsInOrder(summaries, minWon, heldSymbols, lens.wonOf);
+  }, [summaries, minWon, tab, sort, heldSymbols, lens, needsFlow, flow]);
   const trades = useMemo(() => (tab === "trades" ? events.filter((ev) => ev.amountWon >= minWon && (onlySymbol === null || ev.symbol === onlySymbol)) : []), [events, minWon, tab, onlySymbol]);
-  const maxNetWon = useMemo(() => ranks.reduce((max, row) => Math.max(max, Math.abs(row.netWon)), 1), [ranks]);
 
   const rows = useMemo<readonly WhaleRowRef[]>(
     () => (tab === "trades"
@@ -252,13 +316,17 @@ export function WhaleWindow({ id }: { id: WindowId }) {
   const selectedIndex = whaleRowIndex(rows, preview ?? picked, selectedSymbol);
 
   const rowCount = rows.length;
-  const windowed = useWindowedRows(rowCount, listRowHeightPx);
+  const windowed = useWindowedRows(rowCount, ranked ? pairRowHeightPx : listRowHeightPx);
   const { start, end } = windowed.range;
   const visibleRanks = ranks.slice(start, end);
   const visibleTrades = trades.slice(start, end);
-  const live = useLiveGate();
   useWhaleQuoteLease(live ? rows.slice(start, end).map((row) => row.symbol) : NO_SYMBOLS);
-  const showBar = windowed.width >= RANK_BAR_MIN_WIDTH_PX;
+  const showDays = windowed.width >= WINDOW_WIDTH_STEPS.W2;
+  const showLine = windowed.width >= WINDOW_WIDTH_STEPS.W1;
+  const visibleSymbols = visibleRanks.map((row) => row.symbol);
+  const lines = useWhaleLines(minWon, visibleSymbols, readable && showLine);
+  const table = useRef<HTMLTableElement>(null);
+  useRowGlide(table, visibleSymbols, start, view);
   const compactTime = windowed.width < WINDOW_WIDTH_STEPS.W2;
   const showTradeNet = windowed.width >= TRADE_NET_MIN_WIDTH_PX;
 
@@ -267,7 +335,7 @@ export function WhaleWindow({ id }: { id: WindowId }) {
   useLayoutEffect(() => {
     if (scroller.current) scroller.current.scrollTop = 0;
     onScroll();
-  }, [tab, sort, minWon, onlySymbol, empty, scroller, onScroll]);
+  }, [tab, sort, period, lastingOnly, minWon, onlySymbol, empty, scroller, onScroll]);
 
   const symbolInfos = useSymbolInfos([...new Set([...visibleRanks, ...visibleTrades].map((row) => row.symbol))]);
   const nameByCode = useMemo(() => {
@@ -395,7 +463,9 @@ export function WhaleWindow({ id }: { id: WindowId }) {
     return summary === undefined ? null : (whaleRankRow(summary, minWon)?.netWon ?? null);
   };
 
-  const columnCount = tab === "trades" ? (showTradeNet ? 5 : 4) : showBar ? 6 : 5;
+  const columnCount = ranked ? 4 + Number(showDays) + Number(showLine) : showTradeNet ? 5 : 4;
+  const sideLabel = tab === "sell" ? "순매도" : "순매수";
+  const reading = needsFlow && flow === null && snapshot.summaries.size > 0;
   const spacer = (height: number) => height > 0 && (
     <tr className="wh-spacer-row" aria-hidden="true">
       <td colSpan={columnCount} style={{ height }} />
@@ -462,6 +532,34 @@ export function WhaleWindow({ id }: { id: WindowId }) {
             <Badge tone="danger" size="xs" dot>자료 끊김</Badge>
           </span>
         )}
+        {ranked && (
+          <>
+            {(lastingOnly || windowed.width >= LASTING_BUTTON_MIN_WIDTH_PX) && (
+              <TextButton
+                pressed={lastingOnly}
+                className="wh-lasting-only"
+                title={`${LASTING_DAYS}일 이상 계속 ${sideLabel}인 종목만`}
+                data-hover-tooltip=""
+                onClick={() => setLastingOnly((only) => !only)}
+              >
+                <span>이어진 종목</span>
+              </TextButton>
+            )}
+            <Segmented<WhalePeriod>
+              label="기간"
+              className="wh-period"
+              variant="plain"
+              size="sm"
+              arrowKeys="horizontal"
+              options={PERIOD_OPTIONS}
+              value={period}
+              onChange={(next) => {
+                setPeriod(next);
+                setSort("net");
+              }}
+            />
+          </>
+        )}
       </WindowToolbar>
 
       <div
@@ -472,9 +570,12 @@ export function WhaleWindow({ id }: { id: WindowId }) {
         onKeyDown={onRowMenuKey}
         {...(empty ? {} : { tabIndex: 0, role: "region", "aria-label": "고래 체결 목록", "aria-keyshortcuts": KEY_SHORTCUTS, "data-chart-control": "" })}
       >
-        {empty ? <WhaleEmptyState snapshot={snapshot} rowsTitle={emptyRowsTitle(tab, minWon)} /> : (
+        {empty ? (
+          reading ? (flowFailed ? <EmptyState title="고래 체결 기록을 받지 못했습니다" /> : <Skeleton label="고래 체결 기록을 불러오는 중" rows={6} />)
+            : <WhaleEmptyState snapshot={snapshot} rowsTitle={emptyRowsTitle(tab, minWon, lastingOnly)} />
+        ) : (
           <div ref={windowed.list}>
-            <table className="wh-table" data-testid="whale-table" data-view={tab === "trades" ? "trades" : "rank"}>
+            <table ref={table} className="wh-table" data-testid="whale-table" data-view={tab === "trades" ? "trades" : "rank"}>
               {tab === "trades" ? (
                 <>
                   <colgroup>
@@ -513,24 +614,24 @@ export function WhaleWindow({ id }: { id: WindowId }) {
               ) : (
                 <>
                   <colgroup>
-                    <col className="wh-col-rank" />
+                    <col className="wh-col-mark" />
                     <col />
-                    <col className="wh-col-rate" />
-                    {showBar && <col className="wh-col-bar" />}
-                    <col className="wh-col-net" />
+                    {showDays && <col className="wh-col-days" />}
+                    {showLine && <col />}
                     <col className="wh-col-count" />
+                    <col className="wh-col-net" />
                   </colgroup>
                   <TableHead>
                     <tr>
-                      <th scope="col" aria-label="순위">#</th>
-                      <th scope="col">종목</th>
-                      <th scope="col" className="wh-num">당일 등락률</th>
-                      <SortHead className="wh-num" align="end" colSpan={showBar ? 2 : 1} direction={sort === "net" ? "descending" : null} onSort={() => setSort("net")}>
-                        {tab === "buy" ? "순매수" : "순매도"}
-                      </SortHead>
-                      <SortHead className="wh-num" align="end" direction={sort === "count" ? "descending" : null} onSort={() => setSort("count")}>
-                        체결 건수
-                      </SortHead>
+                      <th scope="col" colSpan={2}>종목</th>
+                      {showDays && <th scope="col">7일</th>}
+                      {showLine && <th scope="col">오늘</th>}
+                      {period === "day" ? (
+                        <>
+                          <SortHead className="wh-num" align="end" direction={sort === "count" ? "descending" : null} onSort={() => setSort("count")}>건수</SortHead>
+                          <SortHead className="wh-num" align="end" direction={sort === "net" ? "descending" : null} onSort={() => setSort("net")}>{sideLabel}</SortHead>
+                        </>
+                      ) : <th scope="col" className="wh-num" colSpan={2}>{sideLabel}</th>}
                     </tr>
                   </TableHead>
                   <tbody
@@ -544,11 +645,18 @@ export function WhaleWindow({ id }: { id: WindowId }) {
                       <RankRow
                         key={row.symbol}
                         {...rowProps(start + index)}
-                        rank={start + index + 1}
+                        side={tab === "sell" ? "sell" : "buy"}
+                        period={period}
                         netWon={row.netWon}
+                        dayWon={row.dayWon}
                         buyCount={row.buyCount}
                         sellCount={row.sellCount}
-                        barPct={showBar ? Math.round((Math.abs(row.netWon) / maxNetWon) * 100) : null}
+                        countsOnly={sort === "count"}
+                        days={flow?.earlierDays ?? NO_DAYS}
+                        earlierNetWon={flow === null ? undefined : (flow.stocks.get(row.symbol)?.earlierNetWon ?? NO_WONS)}
+                        lines={lines}
+                        showDays={showDays}
+                        showLine={showLine}
                       />
                     ))}
                     {spacer(windowed.spacing.paddingBottom)}

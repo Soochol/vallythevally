@@ -224,6 +224,14 @@ export const test = base.extend<{ scenario: Scenario; clockStart: string | null;
       () => ({ body: { date: null, cellMinutes: 5, lines: [] } }),
     );
     scenario.on(
+      (url) => url.pathname === "/api/whales/flow",
+      () => ({ body: { earlierDays: [], stocks: [] } }),
+    );
+    scenario.on(
+      (url) => url.pathname === "/api/whales/lines",
+      () => ({ body: { startMinute: 0, endMinute: 0, cellMinutes: 5, lines: [] } }),
+    );
+    scenario.on(
       (url) => url.pathname === "/api/rankings/flow",
       () => ({ body: { date: null, startMinute: 0, cellMinutes: 5, top: 30, lines: [] } }),
     );

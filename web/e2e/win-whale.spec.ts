@@ -1,5 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
+import type { WhaleFlowPage } from "../src/api/generated/WhaleFlowPage";
+import type { WhaleLinesPage } from "../src/api/generated/WhaleLinesPage";
 import { type SampleWhaleTrade, whaleEventOf, whaleSampleOf, whaleSummaryOf } from "../src/test/whaleSummary";
 import { cell, DEFAULT_LAYOUT_ID, expect, expectMenuOpened, openChart, pauseClock, pollSaved, type Scenario, test } from "./harness";
 
@@ -25,6 +27,7 @@ async function chooseThreshold(page: Page, win: Locator, label: string) {
 }
 const rows = (win: Locator) => win.locator("tbody tr[data-symbol]");
 const symbols = (win: Locator) => rows(win).evaluateAll((list) => list.map((row) => row.getAttribute("data-symbol")));
+const ranks = (win: Locator) => rows(win).evaluateAll((list) => list.map((row) => [".wh-name", "[data-testid=whale-net]", "[data-testid=whale-note]"].map((part) => row.querySelector(part)?.textContent)));
 const texts = (win: Locator) => rows(win).evaluateAll((list) => list.map((row) => [...row.querySelectorAll("td:not([aria-hidden], [data-testid=whale-rate])")].map((td) => td.textContent)));
 
 async function openWhales(page: Page, scenario: Scenario, whaleIds: readonly string[] = ["whale"], link: "a" | null = "a") {
@@ -64,13 +67,13 @@ test("처음에는 5천만원 순매수 순위이고 기준 금액이 세 탭의
   await expect(menu.locator("[data-menu-icon] svg")).toHaveCount(1);
   await page.keyboard.press("Escape");
   await expect(menu).toHaveCount(0);
-  await expect.poll(() => texts(win)).toEqual([
-    ["1", "SK하이닉스", "+3.1억", "2/1"],
-    ["2", "삼성전자", "+2.0억", "4/0"],
+  await expect.poll(() => ranks(win)).toEqual([
+    ["SK하이닉스", "+3.1억", "3건"],
+    ["삼성전자", "+2.0억", "4건"],
   ]);
 
   await tab(win, "순매도").click();
-  await expect.poll(() => texts(win)).toEqual([["1", "NAVER", "−1.8억", "0/2"]]);
+  await expect.poll(() => ranks(win)).toEqual([["NAVER", "−1.8억", "2건"]]);
 
   await tab(win, "체결").click();
   await expect.poll(() => symbols(win)).toEqual(["000660", "005930", "005930", "005930", "005930", "035420", "000660", "035420", "000660"]);
@@ -82,30 +85,30 @@ test("처음에는 5천만원 순매수 순위이고 기준 금액이 세 탭의
     ["10:10:00", "SK하이닉스", "+3.0억", "+3.0억"],
   ]);
   await tab(win, "순매수").click();
-  await expect.poll(() => texts(win)).toEqual([["1", "SK하이닉스", "+3.0억", "1/0"]]);
+  await expect.poll(() => ranks(win)).toEqual([["SK하이닉스", "+3.0억", "1건"]]);
   await tab(win, "순매도").click();
-  await expect.poll(() => texts(win)).toEqual([["1", "NAVER", "−1.2억", "0/1"]]);
+  await expect.poll(() => ranks(win)).toEqual([["NAVER", "−1.2억", "1건"]]);
 
   await chooseThreshold(page, win, "1천만원 이상");
-  await expect.poll(() => texts(win)).toEqual([["1", "NAVER", "−1.5억", "1/2"]]);
+  await expect.poll(() => ranks(win)).toEqual([["NAVER", "−1.5억", "3건"]]);
   await tab(win, "순매수").click();
   await expect.poll(() => symbols(win)).toEqual(["000660", "005930", "005380"]);
   await tab(win, "체결").click();
   await expect(rows(win)).toHaveCount(14);
 });
 
-test("순위 탭의 열은 종목·당일 등락률·순매수·체결 건수이고 등락률은 실시간 시세를 따른다", async ({ page, scenario }) => {
+test("순위 탭의 열은 종목·7일·오늘·건수·순매수이고 종목 아래 당일 등락률은 실시간 시세를 따른다", async ({ page, scenario }) => {
   await openWhales(page, scenario);
   emitDay(scenario);
   const win = whaleWindows(page);
-  await expect(win.getByRole("columnheader")).toHaveText(["#", "종목", "당일 등락률", "순매수", "체결 건수"]);
+  await expect(win.getByRole("columnheader")).toHaveText(["종목", "7일", "오늘", "건수", "순매수"]);
   const rate = win.locator('tr[data-symbol="000660"]').getByTestId("whale-rate");
   await expect(rate).toHaveText(/%$/);
   scenario.live.emit({ type: "quotes", venue: "combined", quotes: [{ symbol: "000660", price: 103_210, change: 3_210, changeRate: 3.21, volume: 1_000, t: Math.floor(scenario.now / 1000), source: "realtime", venue: "combined" }] });
   await expect(rate).toHaveText("+3.21%");
   await expect(rate).toHaveClass(/wh-up/);
   await tab(win, "순매도").click();
-  await expect(win.getByRole("columnheader")).toHaveText(["#", "종목", "당일 등락률", "순매도", "체결 건수"]);
+  await expect(win.getByRole("columnheader")).toHaveText(["종목", "7일", "오늘", "건수", "순매도"]);
   await expect(win.locator('tr[data-symbol="035420"]').getByTestId("whale-rate")).toHaveText(/%$/);
 });
 
@@ -165,7 +168,7 @@ test("선택한 줄은 창 가장자리에서 4px 들어간 12px 둥근 면 하�
   expect(Math.round(look.textRight), note).toBe(12);
 });
 
-test("종목명과 순매수 금액은 관심종목과 같은 보통 굵기이고 고른 줄의 종목명만 굵다", async ({ page, scenario }) => {
+test("종목명과 순매수 금액은 고른 줄에서도 순위 창과 같은 굵기다", async ({ page, scenario }) => {
   await openWhales(page, scenario);
   emitDay(scenario);
   const win = whaleWindows(page);
@@ -174,25 +177,22 @@ test("종목명과 순매수 금액은 관심종목과 같은 보통 굵기이�
   await expect(rows(win).first()).toHaveAttribute("data-selected", "");
   const name = (index: number) => rows(win).nth(index).locator(".wh-name");
   const net = (index: number) => rows(win).nth(index).getByTestId("whale-net");
-  await expect(name(0)).toHaveCSS("font-weight", "600");
-  await expect(name(1)).toHaveCSS("font-weight", "400");
-  await expect(net(0)).toHaveCSS("font-weight", "400");
-  await expect(net(1)).toHaveCSS("font-weight", "400");
+  for (const part of [name(0), name(1), net(0), net(1)]) await expect(part).toHaveCSS("font-weight", "500");
 });
 
-test("체결 건수 열을 누르면 횟수로 순위를 다시 매기고 탭을 바꾸면 금액 순위로 돌아오며 행은 차트를 바꾼다", async ({ page, scenario }) => {
+test("건수 열을 누르면 횟수로 순위를 다시 매기고 탭을 바꾸면 금액 순위로 돌아오며 행은 차트를 바꾼다", async ({ page, scenario }) => {
   await openWhales(page, scenario);
   emitDay(scenario);
   const win = whaleWindows(page);
   await expect.poll(() => symbols(win)).toEqual(["000660", "005930"]);
 
-  await win.getByRole("button", { name: "체결 건수" }).click();
-  await expect(win.getByRole("columnheader", { name: "체결 건수" })).toHaveAttribute("aria-sort", "descending");
-  await expect.poll(async () => (await texts(win)).map((row) => row.slice(0, 2))).toEqual([["1", "삼성전자"], ["2", "SK하이닉스"]]);
+  await win.getByRole("button", { name: "건수" }).click();
+  await expect(win.getByRole("columnheader", { name: "건수" })).toHaveAttribute("aria-sort", "descending");
+  await expect.poll(async () => (await ranks(win)).map((row) => row[0])).toEqual(["삼성전자", "SK하이닉스"]);
   await win.getByRole("button", { name: "순매수" }).click();
   await expect.poll(() => symbols(win)).toEqual(["000660", "005930"]);
 
-  await win.getByRole("button", { name: "체결 건수" }).click();
+  await win.getByRole("button", { name: "건수" }).click();
   await tab(win, "순매도").click();
   await tab(win, "순매수").click();
   await expect(win.getByRole("columnheader", { name: "순매수" })).toHaveAttribute("aria-sort", "descending");
@@ -219,7 +219,7 @@ test("순위에 마우스를 올린 동안 값만 바뀌고 마우스를 떼면 
     summary: whaleSummaryOf("005930", [...DAY["005930"]!, trade]),
   });
   await expect(samsung.getByTestId("whale-net")).toHaveText("+4.0억");
-  await expect(samsung.getByTestId("whale-count")).toHaveText("5/0");
+  await expect(samsung.getByTestId("whale-note")).toHaveText("5건");
   expect(await symbols(win)).toEqual(["000660", "005930"]);
 
   await win.getByRole("columnheader", { name: "종목" }).hover();
@@ -243,32 +243,30 @@ test("기준 금액은 열린 모든 고래 창에 함께 적용되고 새로고
   await expect(threshold(second)).toHaveText("3억 이상");
 });
 
-test("툴팁·검색·모아보기·직접 입력·일시정지·비우기·감시 수·합계·체결가가 없다", async ({ page, scenario }) => {
+test("검색·모아보기·직접 입력·일시정지·비우기·감시 수·합계·체결가가 없다", async ({ page, scenario }) => {
   await openWhales(page, scenario);
   emitDay(scenario);
   const win = whaleWindows(page);
   for (const name of ["순매수", "순매도", "체결"]) {
     await tab(win, name).click();
     await expect(rows(win).first()).toBeVisible();
-    await rows(win).first().getByTestId("whale-net").hover();
-    await expect(page.getByRole("tooltip")).toHaveCount(0);
-    await expect(win.locator("[title]")).toHaveCount(0);
     await expect(win.getByRole("textbox")).toHaveCount(0);
     await expect(win.locator("tbody button")).toHaveCount(0);
     await expect(win).not.toContainText(/일시정지|비우기|감시|합계|체결가/);
   }
 });
 
-test("폭 340px부터 480px까지 넘치지 않으며 좁으면 순위의 크기 막대와 체결의 당일 순매수를 숨긴다", async ({ page, scenario }) => {
+test("폭 290px부터 480px까지 넘치지 않으며 좁으면 순위의 7일 막대, 다음으로 오늘의 선과 체결의 당일 순매수를 숨긴다", async ({ page, scenario }) => {
   await openWhales(page, scenario);
   emitDay(scenario, { ...DAY, "000660": [...DAY["000660"]!, ...Array.from({ length: 999 }, (_, index) => at(41, index % 2 === 0 ? 260_000_000 : -60_000_000))] });
   const win = whaleWindows(page);
-  for (const width of [480, 420, 360, 340]) {
+  for (const width of [480, 420, 360, 340, 320, 290]) {
     await win.evaluate((element, px) => {
       (element as HTMLElement).style.width = `${px}px`;
     }, width);
     await tab(win, "순매수").click();
-    await expect(win.locator("tbody .wh-bar")).toHaveCount(width === 480 ? 2 : 0);
+    await expect(win.locator("tbody .wh-days")).toHaveCount(width >= 360 ? 2 : 0);
+    await expect(win.locator("tbody .wh-line")).toHaveCount(width >= 300 ? 2 : 0);
     for (const name of ["순매수", "순매도", "체결"]) {
       await tab(win, name).click();
       await expect(rows(win).first()).toBeVisible();
@@ -304,6 +302,67 @@ test("스크롤한 뒤 탭이나 기준 금액을 바꾸면 맨 위부터 보인
   await scrollDown();
   await chooseThreshold(page, win, "1억 이상");
   await expectTop();
+});
+
+function serveFlow(scenario: Scenario) {
+  const flow: WhaleFlowPage = {
+    earlierDays: ["2025-11-24", "2025-11-25", "2025-11-26"],
+    stocks: [
+      { symbol: "000660", earlierNetWon: [-200_000_000, 100_000_000, 400_000_000], hourNetWon: -90_000_000, tenMinutesNetWon: 0 },
+      { symbol: "005930", earlierNetWon: [100_000_000, 100_000_000, -100_000_000], hourNetWon: 150_000_000, tenMinutesNetWon: 60_000_000 },
+      { symbol: "035420", earlierNetWon: [0, 0, 0], hourNetWon: 250_000_000, tenMinutesNetWon: 0 },
+    ],
+  };
+  const lines: WhaleLinesPage = {
+    startMinute: 540,
+    endMinute: 660,
+    cellMinutes: 60,
+    lines: [{ symbol: "000660", netWon: [-100_000_000, 310_000_000] }, { symbol: "005930", netWon: [50_000_000, 200_000_000] }],
+  };
+  scenario.on((url) => url.pathname === "/api/whales/flow", () => ({ body: flow }));
+  scenario.on((url) => url.pathname === "/api/whales/lines", () => ({ body: lines }));
+}
+
+test("1시간을 고르면 최근에 산 순서로 서고 하루와 방향이 반대인 종목을 알리며 이어진 종목만 남길 수 있다", async ({ page, scenario }) => {
+  serveFlow(scenario);
+  await openWhales(page, scenario);
+  emitDay(scenario);
+  const win = whaleWindows(page);
+  await expect.poll(() => ranks(win)).toEqual([["SK하이닉스", "+3.1억", "3일째"], ["삼성전자", "+2.0억", "4건"]]);
+  const line = rows(win).first().getByTestId("whale-line");
+  await expect(line.locator("[data-tone=down]")).toHaveCount(1);
+  await expect(line.locator("[data-tone=up]")).toHaveCount(1);
+  await expect(line.locator("[data-faded]")).toHaveCount(0);
+
+  await win.getByRole("radio", { name: "1시간", exact: true }).click();
+  await expect.poll(() => ranks(win)).toEqual([["NAVER", "+2.5억", "하루 −1.8억"], ["삼성전자", "+1.5억", "하루 +2.0억"]]);
+  await expect(rows(win).first().getByTestId("whale-note")).toHaveClass(/wh-down/);
+  await expect(rows(win).nth(1).getByTestId("whale-line").locator("[data-faded]")).toHaveCount(1);
+  await expect(win.getByRole("columnheader", { name: "건수" })).toHaveCount(0);
+
+  await win.getByRole("radio", { name: "하루", exact: true }).click();
+  await win.getByRole("button", { name: "이어진 종목" }).click();
+  await expect.poll(() => symbols(win)).toEqual(["000660"]);
+  await tab(win, "순매도").click();
+  await expect(win).toContainText("3일 이상 이어진 종목이 없습니다");
+  await tab(win, "체결").click();
+  await expect(win.getByRole("radio", { name: "1시간", exact: true })).toHaveCount(0);
+  await expect(rows(win)).toHaveCount(9);
+});
+
+test("오늘의 선과 7일 막대를 가리키면 그때까지의 금액과 그날의 금액을 말한다", async ({ page, scenario }) => {
+  serveFlow(scenario);
+  await openWhales(page, scenario);
+  emitDay(scenario);
+  const win = whaleWindows(page);
+  await expect(rows(win).first().getByTestId("whale-line")).toBeVisible();
+  const line = (await rows(win).first().getByTestId("whale-line").boundingBox())!;
+  await page.mouse.move(line.x + line.width / 2, line.y + line.height / 2);
+  await expect(page.locator(".tip-drop")).toHaveText("10:00까지 −1.0억");
+  await rows(win).first().getByTestId("whale-days").locator("> span").nth(2).hover();
+  await expect(page.locator(".tip-drop")).toHaveText("11월 26일 +4.0억");
+  await rows(win).first().getByTestId("whale-note").hover();
+  await expect(page.locator(".tip-drop")).toHaveText("매수 2건 · 매도 1건");
 });
 
 const KEY_DAY: Readonly<Record<string, readonly SampleWhaleTrade[]>> = {

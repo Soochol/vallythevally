@@ -9,17 +9,25 @@ export type WhaleRankSort = "net" | "count";
 export interface WhaleRankRow {
   readonly symbol: SymbolCode;
   readonly netWon: number;
+  readonly dayWon: number;
   readonly buyCount: number;
   readonly sellCount: number;
   readonly lastAt: number;
 }
 
-export function whaleRankRow(summary: WhaleStockSummary, minWon: WhaleMinWon): WhaleRankRow | null {
+export interface WhaleRankLens {
+  readonly wonOf?: (symbol: SymbolCode) => number;
+  readonly keeps?: (row: WhaleRankRow) => boolean;
+}
+
+export function whaleRankRow(summary: WhaleStockSummary, minWon: WhaleMinWon, wonOf?: WhaleRankLens["wonOf"]): WhaleRankRow | null {
   const totals = minWon === RECORDED_WHALE_MIN_WON ? summary : summary.tiers.find((tier) => tier.minWon === minWon);
   if (totals === undefined || totals.buyCount + totals.sellCount === 0) return null;
+  const dayWon = totals.buyWon - totals.sellWon;
   return {
     symbol: summary.symbol,
-    netWon: totals.buyWon - totals.sellWon,
+    netWon: wonOf === undefined ? dayWon : wonOf(summary.symbol),
+    dayWon,
     buyCount: totals.buyCount,
     sellCount: totals.sellCount,
     lastAt: totals.lastAt,
@@ -31,12 +39,13 @@ export function rankWhales(
   minWon: WhaleMinWon,
   side: WhaleRankSide,
   sort: WhaleRankSort,
+  { wonOf, keeps }: WhaleRankLens = {},
 ): readonly WhaleRankRow[] {
   const direction = side === "buy" ? 1 : -1;
   const rows: WhaleRankRow[] = [];
   for (const summary of summaries.values()) {
-    const row = whaleRankRow(summary, minWon);
-    if (row !== null && row.netWon * direction > 0) rows.push(row);
+    const row = whaleRankRow(summary, minWon, wonOf);
+    if (row !== null && row.netWon * direction > 0 && (keeps === undefined || keeps(row))) rows.push(row);
   }
   const byNet = (a: WhaleRankRow, b: WhaleRankRow) => (b.netWon - a.netWon) * direction || b.lastAt - a.lastAt || a.symbol.localeCompare(b.symbol);
   const byCount = (a: WhaleRankRow, b: WhaleRankRow) => b.buyCount + b.sellCount - a.buyCount - a.sellCount || byNet(a, b);
@@ -47,10 +56,11 @@ export function whaleRowsInOrder(
   summaries: ReadonlyMap<SymbolCode, WhaleStockSummary>,
   minWon: WhaleMinWon,
   order: readonly SymbolCode[],
+  wonOf?: WhaleRankLens["wonOf"],
 ): readonly WhaleRankRow[] {
   return order.flatMap((symbol) => {
     const summary = summaries.get(symbol);
-    const row = summary === undefined ? null : whaleRankRow(summary, minWon);
+    const row = summary === undefined ? null : whaleRankRow(summary, minWon, wonOf);
     return row === null ? [] : [row];
   });
 }
