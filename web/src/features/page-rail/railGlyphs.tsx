@@ -49,9 +49,8 @@ export const HeatmapGlyph = railGlyph(
   { line: roundedBox(3, 14, 5, 7, 2) + roundedBox(11, 14, 10, 7, 2.2) },
 );
 export const BriefGlyph = railGlyph(
-  { line: `${roundedBox(4, 3, 16, 18, 3)}M8 8h8` },
-  { line: "M8 12.5h8", move: "right" },
-  { line: "M8 17h5", move: "right", turn: 1 },
+  { line: `M17 8h2a2.5 2.5 0 0 1 2.5 2.5V18a2.5 2.5 0 0 1-5 0V6a2.5 2.5 0 0 0-2.5-2.5H5A2.5 2.5 0 0 0 2.5 6v12A2.5 2.5 0 0 0 5 20.5h14${roundedBox(6, 7.2, 7, 4.6, 1)}` },
+  { line: "M6 15.8h7", move: "right" },
 );
 export const EtfGlyph = railGlyph(
   { line: "M10 5a8 8 0 1 0 9 9h-7a2 2 0 0 1-2-2z" },
