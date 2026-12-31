@@ -48,6 +48,8 @@ pub(crate) fn is_public_home_read(method: &Method, path: &str, query: Option<&st
     match *method {
         Method::GET => match path {
             "/api/market-overview/index"
+            | "/api/market-overview/breadth"
+            | "/api/market-overview/fear-greed"
             | "/api/market-overview/flow"
             | "/api/market-overview/sectors"
             | "/api/market-overview/us-index-futures"
@@ -72,6 +74,8 @@ mod tests {
     fn allows_closed_set_of_public_home_reads() {
         for (method, path, query) in [
             (Method::GET, "/api/market-overview/index", None),
+            (Method::GET, "/api/market-overview/breadth", None),
+            (Method::GET, "/api/market-overview/fear-greed", None),
             (Method::GET, "/api/market-overview/index", Some("market=kospi")),
             (Method::GET, "/api/market-overview/flow", Some("market=kospi")),
             (Method::GET, "/api/market-overview/sectors", Some("market=kosdaq")),

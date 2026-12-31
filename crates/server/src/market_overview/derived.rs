@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::num::NonZeroU64;
 use std::sync::{Arc, Mutex};
 
 use axum::extract::{Query, State};
@@ -48,6 +49,7 @@ pub struct StockCatalog {
     pub markets: HashMap<StockCode, Market>,
     pub names: HashMap<StockCode, String>,
     pub excluded: HashSet<StockCode>,
+    pub listed_shares: HashMap<StockCode, NonZeroU64>,
 }
 
 impl StockCatalog {
@@ -56,10 +58,14 @@ impl StockCatalog {
             markets: HashMap::with_capacity(listed.len()),
             names: HashMap::with_capacity(listed.len()),
             excluded: HashSet::new(),
+            listed_shares: HashMap::with_capacity(listed.len()),
         };
         for item in listed {
             catalog.markets.insert(item.code, item.market);
             catalog.names.insert(item.code, item.name.clone());
+            if let Some(shares) = item.listed_shares {
+                catalog.listed_shares.insert(item.code, shares);
+            }
             if item.is_etf_etn {
                 catalog.excluded.insert(item.code);
             }

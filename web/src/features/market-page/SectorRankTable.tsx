@@ -29,12 +29,10 @@ const FLOW_COLUMNS = [
   { id: "individual", label: "개인", key: "individualEok" },
 ] as const;
 
-function SectorRow({ sector, flow, onPick }: { sector: MarketOverviewSector; flow: MarketOverviewSectorFlow | undefined; onPick: (code: string) => void }) {
+function SectorRow({ sector, flow }: { sector: MarketOverviewSector; flow: MarketOverviewSectorFlow | undefined }) {
   return (
     <tr data-code={sector.code}>
-      <th scope="row">
-        <button type="button" className="mk-table-pick" onClick={() => onPick(sector.code)}>{sector.name}</button>
-      </th>
+      <th scope="row">{sector.name}</th>
       <td className="mk-num" data-tone={toneOf(sector.changeRate)}>{signedRate(sector.changeRate)}</td>
       <td className="mk-num">{formatEok(sector.tradeValueEok)}</td>
       {FLOW_COLUMNS.map(({ id, key }) => {
@@ -45,7 +43,7 @@ function SectorRow({ sector, flow, onPick }: { sector: MarketOverviewSector; flo
   );
 }
 
-function MarketRankTable({ market, onPick, enabled }: { market: Market; onPick: (code: string) => void; enabled: boolean }) {
+function MarketRankTable({ market, enabled }: { market: Market; enabled: boolean }) {
   const query = useMarketSectors(market, { enabled });
   const [expanded, setExpanded] = useState(false);
   const flows = query.data?.flows.status === "ok" ? query.data.flows.value : [];
@@ -60,7 +58,7 @@ function MarketRankTable({ market, onPick, enabled }: { market: Market; onPick: 
               const ranked = rankSectors(sectors).items;
               if (ranked.length === 0) return <EmptyNote>표시할 업종이 없습니다</EmptyNote>;
               const window = rankWindowOf(ranked, expanded);
-              const row = (sector: MarketOverviewSector) => <SectorRow key={sector.code} sector={sector} flow={flowByCode.get(sector.code)} onPick={onPick} />;
+              const row = (sector: MarketOverviewSector) => <SectorRow key={sector.code} sector={sector} flow={flowByCode.get(sector.code)} />;
               return (
                 <table className="mk-table" aria-label={`${market === "kospi" ? "코스피" : "코스닥"} 업종 순위`} data-expanded={expanded}>
                   <thead>
@@ -92,11 +90,11 @@ function MarketRankTable({ market, onPick, enabled }: { market: Market; onPick: 
   );
 }
 
-export function SectorRankTable({ onPick, enabled }: { onPick: (code: string) => void; enabled: boolean }) {
+export function SectorRankTable({ enabled }: { enabled: boolean }) {
   const on = useOverviewOn("sectors");
   return (
     <CardShell title="업종 순위" card="sector-rank" basis="등락률순 · 순매수 억원">
-      {!on ? <FeedUnavailable /> : <MarketColumns>{(market) => <MarketRankTable market={market} onPick={onPick} enabled={enabled} />}</MarketColumns>}
+      {!on ? <FeedUnavailable /> : <MarketColumns>{(market) => <MarketRankTable market={market} enabled={enabled} />}</MarketColumns>}
     </CardShell>
   );
 }

@@ -27,6 +27,8 @@ export function isPublicHomeRead(method: string, url: URL): boolean {
   if (method === "GET") {
     if (
       pathname === "/api/market-overview/index"
+      || pathname === "/api/market-overview/breadth"
+      || pathname === "/api/market-overview/fear-greed"
       || pathname === "/api/market-overview/flow"
       || pathname === "/api/market-overview/sectors"
       || pathname === "/api/market-overview/us-index-futures"

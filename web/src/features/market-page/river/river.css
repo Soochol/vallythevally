@@ -18,6 +18,10 @@
 .rv-light:not([data-tone]) { opacity: 0; }
 [data-theme="light"] .rv-light { opacity: 0.2; }
 [data-theme="light"] .rv-light:not([data-tone]) { opacity: 0; }
+.rv-stage { display: grid; }
+.rv-stage > * { grid-area: 1 / 1; min-width: 0; }
+.rv-stage[data-mood] > .rv-river, [data-arriving] .rv-stage > .fg-detail { visibility: hidden; }
+[data-arriving] .rv-stage > .rv-river { visibility: visible; }
 .rv-body { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s2) var(--s4); align-items: center; }
 .rv-plot { --river-drop: var(--tile-ink-strong); position: relative; grid-column: 1 / -1; height: var(--rv-height); user-select: none; }
 [data-theme="light"] .rv-plot { --river-drop: var(--surface); }

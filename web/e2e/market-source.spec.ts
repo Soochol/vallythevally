@@ -65,7 +65,6 @@ test("시세 공급원이 한투이고 시장 개요를 키움에서 받으면 �
     main(page).locator('article.mk-mcol[data-market-col="kospi"]').getByTestId("feed-source-mark"),
   ).toHaveText("증권사 1");
   await expect((await revealCard(page, "거래대금 추이")).getByTestId("feed-source-mark")).toHaveText("증권사 1");
-  await expect(section(page, "sectors").getByTestId("feed-source-mark")).toHaveText(["증권사 1", "증권사 1"]);
   await expect(section(page, "river").getByTestId("feed-source-mark")).toHaveText("증권사 1");
 
   scenario.live.source(KIWOOM_MARKET_SOURCE);

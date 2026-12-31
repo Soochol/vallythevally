@@ -1,9 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
-import { type KeyboardEvent, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { usePublicMode } from "../../api/serverMode";
 import type { MoveReasonListEntry } from "../../api/generated/MoveReasonListEntry";
-import { scrollBehavior } from "../../lib/motion";
 import { leadingSectorsQuery } from "../../session/leadingSectors";
 import { newsReasonListQuery } from "../../session/moveReasons";
 import { useAccountStore } from "../../stores/account";
@@ -11,12 +10,12 @@ import { useVenue } from "../../stores/ui";
 import { signedRate, readableThemeName, toneOf } from "../market-page/marketFormat";
 import { MarketSection } from "../market-page/MarketSection";
 import { sectionOf } from "../market-page/marketSections";
-import { SlidingPlate } from "../overlay/PagePlate";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { useWatchDay } from "../watch/useWatchDay";
 import { buildHomeThemeRows, type ThemeDirection } from "./homeModel";
 import type { HomeStock } from "./homeStocks";
 import { EXTENDED_CLOSE_MINUTE, REGULAR_CLOSE_MINUTE } from "./storyLine";
+import { StoryIndex, type StoryIndexItem } from "./StoryIndex";
 import { ThemeStage } from "./ThemeStage";
 import { buildThemeAgenda, type ThemeAgenda, type ThemeStory } from "./themeStories";
 import type { HomeThemeBoard } from "./useHomeThemeBoard";
@@ -33,25 +32,20 @@ function useNewsReasons(direction: ThemeDirection, enabled: boolean) {
   return { items: enabled ? (data?.items ?? NO_REASONS) : NO_REASONS, waiting: enabled && isPending };
 }
 
-function StoryButton({ story, chosen, onChoose }: { readonly story: ThemeStory; readonly chosen: boolean; readonly onChoose: () => void }) {
+function indexItemOf(story: ThemeStory): StoryIndexItem {
   const lead = story.stocks[0]?.name ?? "";
   const others = story.stocks.length > 1 ? `${lead} 외 ${story.stocks.length - 1}` : lead;
-  return (
-    <button type="button" className="home-story-pick" data-story-pick={story.id} aria-current={chosen} onClick={onChoose}>
-      <span>
-        <strong>{story.name ?? story.reason}</strong>
-        <small>{story.name === null ? others : (story.reason ?? others)}</small>
-      </span>
-      <b className="num" data-tone={toneOf(story.rate)}>
-        {signedRate(story.rate)}
-      </b>
-    </button>
-  );
+  return {
+    id: story.id,
+    title: story.name ?? story.reason ?? "",
+    note: story.name === null ? others : (story.reason ?? others),
+    value: signedRate(story.rate),
+    tone: toneOf(story.rate),
+  };
 }
 
 function ThemeStories({ agenda, linesShown }: { readonly agenda: ThemeAgenda; readonly linesShown: boolean }) {
   const stage = useRef<HTMLDivElement>(null);
-  const index = useRef<HTMLElement>(null);
   const [chosenId, setChosenId] = useState<string | null>(null);
   const stories = useMemo(() => agenda.groups.flatMap((group) => group.stories), [agenda]);
   const story = stories.find(({ id }) => id === chosenId) ?? stories[0]!;
@@ -59,21 +53,7 @@ function ThemeStories({ agenda, linesShown }: { readonly agenda: ThemeAgenda; re
   const day = useWatchDay(codes, linesShown);
   const closeMinute = useVenue() === "krx" ? REGULAR_CLOSE_MINUTE : EXTENDED_CLOSE_MINUTE;
 
-  const choose = (id: string) => {
-    setChosenId(id);
-    const top = stage.current?.getBoundingClientRect().top ?? 0;
-    const below = index.current?.getBoundingClientRect().top ?? 0;
-    if (below > top) stage.current?.scrollIntoView({ block: "start", behavior: scrollBehavior() });
-  };
-
-  const step = (event: KeyboardEvent<HTMLElement>) => {
-    const by = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
-    if (by === 0) return;
-    event.preventDefault();
-    const next = stories[(stories.indexOf(story) + by + stories.length) % stories.length]!;
-    setChosenId(next.id);
-    index.current?.querySelector<HTMLElement>(`[data-story-pick="${CSS.escape(next.id)}"]`)?.focus();
-  };
+  const groups = useMemo(() => agenda.groups.map((group) => ({ title: group.title, items: group.stories.map(indexItemOf) })), [agenda]);
 
   return (
     <>
@@ -81,21 +61,7 @@ function ThemeStories({ agenda, linesShown }: { readonly agenda: ThemeAgenda; re
         <div ref={stage} className="home-story-stage">
           <ThemeStage key={story.id} story={story} day={day} closeMinute={closeMinute} />
         </div>
-        <nav ref={index} className="home-story-index" aria-label="테마 목차" onKeyDown={step}>
-          <SlidingPlate soft />
-          {agenda.groups.map((group) => (
-            <section key={group.title} aria-label={group.title}>
-              <h4>{group.title}</h4>
-              <ul>
-                {group.stories.map((each) => (
-                  <li key={each.id}>
-                    <StoryButton story={each} chosen={each === story} onChoose={() => choose(each.id)} />
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ))}
-        </nav>
+        <StoryIndex label="테마 목차" groups={groups} chosenId={story.id} stage={stage} onChoose={setChosenId} />
       </div>
       {agenda.rest.length > 0 && (
         <p className="home-story-rest">

@@ -12,6 +12,7 @@ pub mod krx_minutes;
 pub mod leading_sectors;
 mod live_prices;
 mod market_calendar;
+mod market_breadth;
 mod market_lists;
 mod micro_live;
 pub mod micro_minutes;
@@ -45,6 +46,7 @@ pub use format::{Broker, DataKind, FORMAT_VERSION, Header, Loaded, Probe, ProbeB
 pub use global_indices::GlobalIndicesBody;
 pub use us_index_futures::UsIndexFuturesBody;
 pub use market_calendar::{MarketCalendarBody, MarketCalendarFeed, MarketCalendarFeedId};
+pub use market_breadth::{MarketBreadthBody, breadth_minute, count_rates, day_rate};
 pub use market_lists::{MarketFeaturedBody, MarketNetLeadersBody};
 pub use micro_live::{
     DAILY_MICRO_LIVE_FOLDER, DailyMicroLive, DailyMicroStamp, MICRO_LIVE_FORMAT_VERSION, MicroLiveCache, MicroLiveRow, MicroLiveSnapshot, MicroLiveVersion, daily_micro_dir_fingerprint,
@@ -205,6 +207,7 @@ pub struct SharedData {
     pub market_overview: Board<OverviewBody>,
     pub market_net_leaders: Board<MarketNetLeadersBody>,
     pub market_featured: Board<MarketFeaturedBody>,
+    pub market_breadth: Board<MarketBreadthBody>,
     pub global_indices: Board<GlobalIndicesBody>,
     pub us_index_futures: Board<UsIndexFuturesBody>,
     pub us_spot_indices: Board<GlobalIndicesBody>,
@@ -250,6 +253,7 @@ impl SharedData {
             market_overview: Board::new(DataKind::MarketOverview),
             market_net_leaders: Board::new(DataKind::MarketNetLeaders),
             market_featured: Board::new(DataKind::MarketFeatured),
+            market_breadth: Board::new(DataKind::MarketBreadth),
             global_indices: Board::new(DataKind::GlobalIndices),
             us_index_futures: Board::new(DataKind::UsIndexFutures),
             us_spot_indices: Board::new(DataKind::UsSpotIndices),
@@ -288,6 +292,7 @@ impl SharedData {
             DataKind::MarketOverview => self.market_overview.current().is_some(),
             DataKind::MarketNetLeaders => self.market_net_leaders.current().is_some(),
             DataKind::MarketFeatured => self.market_featured.current().is_some(),
+            DataKind::MarketBreadth => self.market_breadth.current().is_some(),
             DataKind::GlobalIndices => self.global_indices.current().is_some(),
             DataKind::UsIndexFutures => self.us_index_futures.current().is_some(),
             DataKind::UsSpotIndices => self.us_spot_indices.current().is_some(),
@@ -413,6 +418,7 @@ impl SharedData {
             DataKind::MarketOverview => self.market_overview.poll(dir),
             DataKind::MarketNetLeaders => self.market_net_leaders.poll(dir),
             DataKind::MarketFeatured => self.market_featured.poll(dir),
+            DataKind::MarketBreadth => self.market_breadth.poll(dir),
             DataKind::GlobalIndices => self.global_indices.poll(dir),
             DataKind::UsIndexFutures => self.us_index_futures.poll(dir),
             DataKind::UsSpotIndices => self.us_spot_indices.poll(dir),
@@ -439,6 +445,7 @@ impl SharedData {
             DataKind::MarketOverview => self.market_overview.errors(),
             DataKind::MarketNetLeaders => self.market_net_leaders.errors(),
             DataKind::MarketFeatured => self.market_featured.errors(),
+            DataKind::MarketBreadth => self.market_breadth.errors(),
             DataKind::GlobalIndices => self.global_indices.errors(),
             DataKind::UsIndexFutures => self.us_index_futures.errors(),
             DataKind::UsSpotIndices => self.us_spot_indices.errors(),
@@ -466,6 +473,7 @@ impl SharedData {
             DataKind::MarketOverview => self.market_overview.age_secs(now),
             DataKind::MarketNetLeaders => self.market_net_leaders.age_secs(now),
             DataKind::MarketFeatured => self.market_featured.age_secs(now),
+            DataKind::MarketBreadth => self.market_breadth.age_secs(now),
             DataKind::GlobalIndices => self.global_indices.age_secs(now),
             DataKind::UsIndexFutures => self.us_index_futures.age_secs(now),
             DataKind::UsSpotIndices => self.us_spot_indices.age_secs(now),

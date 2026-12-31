@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { PHONE } from "./phone";
 import { marketOverviewBaseline, serveMarketRankings } from "./fixtures/market-data";
-import { featuredRows, main, marketCol, periodGroup, revealCard, rotationMap, section } from "./fixtures/market-page";
+import { breadthPick, breadthStocks, main, marketCol, periodGroup, revealCard, section } from "./fixtures/market-page";
 import { cell, expect, test } from "./harness";
 
 const MARKET_COLS = ["kospi", "kosdaq", "futures"] as const;
@@ -52,31 +52,6 @@ async function expectStrokeEquals(locator: Locator, expected: string, label: str
   }
 }
 
-function proWithSinglePointTheme(): Record<string, unknown> {
-  const reply = marketOverviewBaseline(new URL("http://host/api/market-overview/pro?scope=all"), "GET");
-  if (reply === null || !isRecord(reply.body) || !isRecord(reply.body.rrg) || !isRecord(reply.body.rrg.value)) {
-    throw new Error("pro baseline missing rrg value");
-  }
-  const themes = reply.body.rrg.value.themes;
-  if (!Array.isArray(themes)) {
-    throw new Error("pro baseline missing rrg themes");
-  }
-  return {
-    ...reply.body,
-    rrg: {
-      ...reply.body.rrg,
-      value: {
-        ...reply.body.rrg.value,
-        themes: themes.map((item) =>
-          isRecord(item) && item.code === "304" && Array.isArray(item.points)
-            ? { ...item, points: item.points.slice(-1) }
-            : item,
-        ),
-      },
-    },
-  };
-}
-
 function partialFuturesFlow60(): Record<string, unknown> {
   const reply = marketOverviewBaseline(new URL("http://host/api/market-overview/flow?market=kospi&period=60"), "GET");
   if (reply === null || !isRecord(reply.body)) {
@@ -105,26 +80,27 @@ function partialFuturesFlow60(): Record<string, unknown> {
   };
 }
 
-test("등락 구획은 9구간 종목 수와 비율, 이동평균선 위 비율, KRX·NXT 거래대금 비중을 보인다", async ({ page }) => {
+test("등락 분포는 고른 줄에 따라 하루 띠, 지수를 움직인 종목, 최근 40일을 차례로 보인다", async ({ page }) => {
   await page.goto("/");
   const breadth = section(page, "breadth");
-  await expect(breadth.locator(".wl-buckets li")).toHaveCount(9);
-  await expect(breadth.locator(".wl-total")).toHaveText("전체 2,200종목");
-  const bucket = breadth.locator('.wl-buckets li[data-bucket="+0.5~+2%"]');
-  await expect(bucket.locator("b")).toHaveText("560");
-  await expect(bucket.locator("small")).toHaveText("25.5%");
-  for (const [ma, share] of [["ma5", "62.4%"], ["ma20", "58.6%"], ["ma60", "54.1%"], ["ma200", "49.8%"]] as const) {
-    await expect(breadth.locator(`.wl-averages li[data-ma="${ma}"] b`)).toHaveText(share);
-  }
-  await expect(breadth.getByTestId("venue-share")).toContainText("82.1%");
-  await expect(breadth.getByTestId("venue-share")).toContainText("17.9%");
+  await expect(breadth.getByTestId("breadth-day")).toBeVisible();
+  await expect(breadthPick(page, /^종목의 하루/).locator("b")).toHaveText("62%");
+
+  await breadthPick(page, /^코스피를 움직인 종목/).click();
+  await expect(breadth.getByTestId("breadth-movers")).toBeVisible();
+  await expect(breadthStocks(page).first()).toContainText("삼성전자");
+
+  await breadthPick(page, /^최근 40일/).click();
+  await expect(breadth.getByTestId("breadth-days")).toBeVisible();
+  await expect(breadthPick(page, /^최근 40일/).locator("b")).toHaveText("46%");
 });
 
 test("특징 종목을 누르면 차트가 그 종목으로 바뀐다", async ({ page }) => {
   await page.goto("/");
   await section(page, "breadth").scrollIntoViewIfNeeded();
-  const first = featuredRows(page).first();
-  const code = await first.getAttribute("data-code");
+  await breadthPick(page, /^상한가/).click();
+  const first = breadthStocks(page).first();
+  const code = await first.getAttribute("data-home-symbol");
   await first.click();
   await expect(page).toHaveURL(/\/chart$/);
   await expect(cell(page, 1)).toHaveAttribute("aria-label", new RegExp(`^칸 1: ${code}`));
@@ -168,8 +144,7 @@ test("주요 공시는 공시 원문 새 탭 링크를 두고 유형을 거른 �
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: 알테오젠/);
 });
 
-test("다크와 라이트에서 카드 면이 없고 안쪽 면·점 테두리가 페이지 바탕색과 같으며 가로 넘침이 없다", async ({ page, scenario }) => {
-  scenario.reply((url) => url.pathname === "/api/market-overview/pro", { body: proWithSinglePointTheme() });
+test("다크와 라이트에서 카드 면이 없고 안쪽 면·점 테두리가 페이지 바탕색과 같으며 가로 넘침이 없다", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   for (const [theme, mode] of [["editorial-dark", "dark"], ["editorial-light", "light"]] as const) {
@@ -205,20 +180,12 @@ test("다크와 라이트에서 카드 면이 없고 안쪽 면·점 테두리�
     await expect(credit, `${theme} credit card`).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     await expectSurfaceOrTransparent(credit.locator(".mk-lines-plot"), pageSurface, `${theme} credit plot`);
 
-    const rotation = rotationMap(page);
-    await rotation.scrollIntoViewIfNeeded();
-    await expect(rotation.locator(".rt-mark[data-code]")).toHaveCount(4);
-    await expectSurfaceOrTransparent(rotation, pageSurface, `${theme} rotation`);
-    await expectStrokeEquals(rotation.locator(".rt-head"), pageSurface, `${theme} rotation head`);
-    await expectStrokeEquals(rotation.locator(".rt-label"), pageSurface, `${theme} rotation label`);
-
     const breadth = section(page, "breadth");
     await breadth.scrollIntoViewIfNeeded();
-    await expect(featuredRows(page).first()).toBeVisible();
+    await breadthPick(page, /^코스피를 움직인 종목/).click();
+    await expect(breadthStocks(page).first()).toBeVisible();
     await page.mouse.move(0, 0);
-    await expectSurfaceOrTransparent(breadth.locator(".wl-buckets li, .wl-featured, .wl-stock"), pageSurface, `${theme} breadth`);
-    await featuredRows(page).first().hover();
-    await expect(featuredRows(page).first()).toHaveCSS("background-color", tokens.hover);
+    await expectSurfaceOrTransparent(breadth.locator(".home-story"), pageSurface, `${theme} breadth`);
     await expectSurfaceOrTransparent(section(page, "leaders").locator("section.iv-market"), pageSurface, `${theme} leaders`);
     await expect(section(page, "leaders").getByRole("button", { name: /^기관 전체/ })).toHaveCSS("background-color", TRANSPARENT);
     await page.mouse.move(0, 0);
@@ -249,7 +216,7 @@ test("선물 기간 보기의 수집 전 공백 띠는 다크와 라이트에서
   }
 });
 
-test("시장 카드 그래프 간격, 종목 분포와 구간 숫자의 같은 축, 1440·1024·390 가로 폭을 지킨다", async ({ page, scenario }) => {
+test("시장 카드 그래프 간격과 1440·1024·390 가로 폭을 지킨다", async ({ page, scenario }) => {
   serveMarketRankings(scenario);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
@@ -267,12 +234,9 @@ test("시장 카드 그래프 간격, 종목 분포와 구간 숫자의 같은 �
 
   const breadth = section(page, "breadth");
   await breadth.scrollIntoViewIfNeeded();
-  const wall = breadth.locator("canvas.home-swarm");
+  const wall = breadth.getByTestId("breadth-day");
   await expect(wall).toBeVisible();
-  const [wallBox, countBox, averageBox] = [(await wall.boundingBox())!, (await breadth.locator('.wl-buckets li[data-bucket="-0.5~+0.5%"]').boundingBox())!, (await breadth.locator(".wl-averages b").first().boundingBox())!];
-  expect(wallBox.height).toBeGreaterThan(64);
-  expect(Math.abs(countBox.x + countBox.width / 2 - (wallBox.x + wallBox.width / 2))).toBeLessThanOrEqual(1);
-  expect(Math.abs(averageBox.x - wallBox.x)).toBeLessThanOrEqual(1);
+  expect((await wall.boundingBox())!.height).toBeGreaterThan(64);
 
   const desktopOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(desktopOverflow).toBeLessThanOrEqual(0);

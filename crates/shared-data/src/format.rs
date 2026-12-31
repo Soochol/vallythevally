@@ -28,6 +28,7 @@ pub enum DataKind {
     QuoteCellLive,
     MarketNetLeaders,
     MarketFeatured,
+    MarketBreadth,
     GlobalIndices,
     UsIndexFutures,
     UsSpotIndices,
@@ -36,7 +37,7 @@ pub enum DataKind {
 }
 
 impl DataKind {
-    pub const ALL: [DataKind; 22] = [
+    pub const ALL: [DataKind; 23] = [
         DataKind::Probe,
         DataKind::KiwoomThemes,
         DataKind::IntradayThemes,
@@ -54,6 +55,7 @@ impl DataKind {
         DataKind::QuoteCellLive,
         DataKind::MarketNetLeaders,
         DataKind::MarketFeatured,
+        DataKind::MarketBreadth,
         DataKind::GlobalIndices,
         DataKind::UsIndexFutures,
         DataKind::UsSpotIndices,
@@ -80,6 +82,7 @@ impl DataKind {
             DataKind::QuoteCellLive => "quote-cell-live",
             DataKind::MarketNetLeaders => "market-net-leaders",
             DataKind::MarketFeatured => "market-featured",
+            DataKind::MarketBreadth => "market-breadth",
             DataKind::GlobalIndices => "global-indices",
             DataKind::UsIndexFutures => "us-index-futures",
             DataKind::UsSpotIndices => "us-spot-indices",

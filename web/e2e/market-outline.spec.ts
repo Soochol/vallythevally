@@ -27,9 +27,9 @@ test.describe("2560×1310", () => {
 
   test("이름을 누르면 그 구획으로 가고, 맨 아래로 내리면 마지막 구획이 지금 자리가 된다", async ({ page }) => {
     await open(page);
-    await outline(page).getByRole("button", { name: "업종과 테마" }).click();
-    await expect(current(page)).toHaveText("업종과 테마");
-    await expect.poll(() => topOf(page, "sectors")).toBeLessThan(80);
+    await outline(page).getByRole("button", { name: "등락 분포" }).click();
+    await expect(current(page)).toHaveText("등락 분포");
+    await expect.poll(() => topOf(page, "breadth")).toBeLessThan(80);
     await expect(outline(page)).toBeInViewport({ ratio: 1 });
 
     await page.mouse.move(1280, 600);

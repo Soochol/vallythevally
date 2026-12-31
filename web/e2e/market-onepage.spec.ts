@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { marketOverviewBaseline } from "./fixtures/market-data";
-import { card, detailAmount, detailButton, featuredPick, featuredRows, leaderRows, lineEnd, main, marketCol, periodGroup, rotationMap, section, unitGroup } from "./fixtures/market-page";
+import { card, detailAmount, detailButton, breadthPick, breadthStocks, breadthTitle, leaderRows, lineEnd, main, marketCol, periodGroup, section, unitGroup } from "./fixtures/market-page";
 import { expect, test } from "./harness";
 
 const GAP_PX = 32;
@@ -8,12 +8,11 @@ const TITLE_PX = 24;
 const MAX_RATIO = 7;
 const MAX_CARD_HEIGHT_PX = 540;
 
-const SECTION_IDS = ["river", "top", "leaders", "breadth", "sectors", "themes", "ranking", "disclosures", "turnoverCredit", "funds"] as const;
+const SECTION_IDS = ["river", "top", "leaders", "breadth", "themes", "ranking", "disclosures", "turnoverCredit", "funds"] as const;
 const SECTION_TITLES = [
   "투자자별 순매수",
   "주체별 매매 종목",
   "등락 분포",
-  "업종과 테마",
   "오늘의 테마",
   "종목 순위",
   "주요 공시",
@@ -23,8 +22,6 @@ const SECTION_TITLES = [
 const SECTION_STORIES = [
   ["top", "외국인이 코스피에서 210억 원어치를 팔았습니다"],
   ["leaders", "외국인은 코스피에서 210억 원어치를 팔았습니다"],
-  ["breadth", "오른 종목이 내린 종목보다 110개 많습니다"],
-  ["sectors", "HBM·AI반도체가 테마를 이끌고 있습니다"],
 ] as const;
 const MARKET_COLS = ["kospi", "kosdaq", "futures"] as const;
 const INVESTOR_COLORS = [
@@ -58,10 +55,8 @@ async function loaded(page: Page) {
   await section(page, "leaders").scrollIntoViewIfNeeded();
   await expect(page.getByTestId("institution-detail")).toBeVisible();
   await expect(leaderRows(page).first()).toBeVisible();
-  await expect(rotationMap(page).locator(".rt-mark").first()).toBeVisible();
-  await expect(section(page, "sectors").locator(".mk-tile").first()).toBeVisible();
   await section(page, "breadth").scrollIntoViewIfNeeded();
-  await expect(featuredRows(page).first()).toBeVisible();
+  await expect(breadthPick(page, /^상한가/)).toBeVisible();
   await expect(section(page, "disclosures").locator(".mk-disc-item").first()).toBeVisible();
   await section(page, "turnoverCredit").scrollIntoViewIfNeeded();
   await expect(card(page, "신용융자 잔고").locator(".mk-lines-plot").first()).toBeVisible();
@@ -133,10 +128,10 @@ test.describe("1440×900 한 장 구성", () => {
     await expect(topbarIndex(page)).toHaveCount(0);
   });
 
-  for (const [value, id] of [["flow", "river"], ["time", "top"], ["investors", "leaders"], ["rotation", "sectors"], ["breadth", "breadth"], ["ranking", "ranking"], ["disclosures", "disclosures"], ["money", "turnoverCredit"], ["nothing", "river"]] as const) {
+  for (const [value, id] of [["flow", "river"], ["time", "top"], ["investors", "leaders"], ["rotation", "themes"], ["breadth", "breadth"], ["ranking", "ranking"], ["disclosures", "disclosures"], ["money", "turnoverCredit"], ["nothing", "river"]] as const) {
     test(`?view=${value}로 열면 ${id} 구획에서 시작한다`, async ({ page }) => {
       await page.goto(`/?view=${value}`);
-      await expect(rotationMap(page).locator(".rt-mark").first()).toBeVisible();
+      await expect(section(page, "breadth").getByTestId("breadth-day")).toBeVisible();
       if (id === "river") {
         await expect.poll(() => scroller(page).evaluate((element) => element.scrollTop)).toBe(0);
       } else {
@@ -403,46 +398,26 @@ test.describe("1440×900 한 장 구성", () => {
   test("특징 종목은 등락 구획이 화면 가까이 올 때까지 요청하지 않는다", async ({ page, scenario }) => {
     await page.goto("/");
     await expect(marketCol(page, "kospi")).toBeVisible();
-    await expect(rotationMap(page).locator(".rt-mark").first()).toBeVisible();
+    await expect(section(page, "breadth").getByTestId("breadth-day")).toBeVisible();
     const paths = () => scenario.requests.map((request) => new URL(request.url()).pathname);
     expect(paths()).not.toContain("/api/market-overview/featured");
     await section(page, "breadth").scrollIntoViewIfNeeded();
-    await expect(featuredRows(page).first()).toBeVisible();
+    await expect(breadthPick(page, /^상한가/)).toBeVisible();
     expect(paths()).toContain("/api/market-overview/featured");
   });
 
-  test("업종과 테마: 업종 지도의 색 기준을 바꾸면 칸 숫자가 그 주체의 순매수로 바뀌고, 업종을 누르면 순환 지도가 업종으로 바뀌어 그 업종만 강조된다", async ({ page }) => {
+  test("등락: 목차에 특징 종목 수가 붙고 고른 줄의 이야기와 종목만 보인다. 공시는 유형별 개수와 두 열 목록이다", async ({ page }) => {
     await loaded(page);
-    const sectors = section(page, "sectors");
-    const kospi = sectors.getByRole("group", { name: "코스피 업종 지도" });
-    const finance = kospi.locator(".mk-tile").filter({ hasText: "금융업" });
-    await expect(finance.locator(".mk-tile-rate")).toHaveText("−0.80%");
-    await sectors.getByRole("group", { name: "색 기준" }).getByRole("button", { name: "외국인", exact: true }).click();
-    await expect(finance.locator(".mk-tile-rate")).toHaveText("−200억");
-    await expect(finance).toHaveAccessibleName("금융업 −0.80%, 거래대금 1.2조, 외국인 −200억, 기관 −100억, 개인 +300억");
-
-    await finance.click();
-    await expect(page).toHaveURL(/rrg=sectors/);
-    await expect(sectors.getByRole("group", { name: "테마·업종" }).getByRole("button", { name: "업종", exact: true })).toHaveAttribute("aria-pressed", "true");
-    const pinned = rotationMap(page).getByRole("button", { name: /^금융업/ });
-    await expect(pinned).toHaveAttribute("aria-pressed", "true");
-    await page.mouse.move(0, 0);
-    await expect(rotationMap(page).locator('.rt-mark[data-code][data-hot="true"]')).toHaveCount(1);
-    await expect(page.getByTestId("rotation-tip")).toContainText("금융업");
-  });
-
-  test("등락: 특징 종목을 고르는 단추에 종목 수가 붙고 고른 목록만 보인다. 공시는 유형별 개수와 두 열 목록이다", async ({ page }) => {
-    await loaded(page);
-    const picks = section(page, "breadth").getByRole("group", { name: "특징 종목 고르기" }).getByRole("button");
-    expect(await picks.allTextContents()).toEqual(["상한가 13", "하한가 9", "신고가 13", "신저가 10", "거래량 급증 13", "VI 발동 13"]);
-    const featured = section(page, "breadth").getByTestId("featured");
-    await expect(featured.getByRole("heading", { name: "상한가" })).toBeVisible();
-    await expect(featuredRows(page)).not.toHaveCount(0);
-    await featuredPick(page, /^하한가/).click();
-    await expect(featured.getByRole("heading", { name: "하한가" })).toBeVisible();
-    await expect(featuredRows(page)).toHaveCount(2);
-    await featuredPick(page, /^신저가/).click();
-    await expect(featured.getByRole("heading", { name: "신저가" })).toBeVisible();
+    await expect(breadthTitle(page)).toHaveText("코스피는 내렸지만 절반 넘는 종목은 올랐습니다");
+    for (const [name, count] of [[/^상한가/, "13"], [/^신고가/, "13"], [/^신저가/, "10"]] as const) {
+      await expect(breadthPick(page, name).locator("b")).toHaveText(count);
+    }
+    await breadthPick(page, /^신저가/).click();
+    await expect(breadthPick(page, /^신저가/)).toHaveAttribute("aria-current", "true");
+    await expect(breadthTitle(page)).toContainText("신저가");
+    await expect(breadthStocks(page)).toHaveCount(3);
+    await page.keyboard.press("ArrowDown");
+    await expect(breadthPick(page, /^신저가/)).toHaveAttribute("aria-current", "false");
 
     const disclosures = section(page, "disclosures");
     const pills = await disclosures.getByRole("group", { name: "공시 유형 필터" }).getByRole("button").allInnerTexts();

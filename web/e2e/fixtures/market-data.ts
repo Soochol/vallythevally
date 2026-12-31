@@ -1,5 +1,8 @@
 import type { Market } from "../../src/api/generated/Market";
+import type { MarketBreadthCard } from "../../src/api/generated/MarketBreadthCard";
+import type { MarketFearGreedCard } from "../../src/api/generated/MarketFearGreedCard";
 import type { MarketFeatured } from "../../src/api/generated/MarketFeatured";
+import type { MarketIndexMover } from "../../src/api/generated/MarketIndexMover";
 import type { MarketFeaturedList } from "../../src/api/generated/MarketFeaturedList";
 import type { MarketNetLeaders } from "../../src/api/generated/MarketNetLeaders";
 import type { MarketOverviewCreditCard } from "../../src/api/generated/MarketOverviewCreditCard";
@@ -507,6 +510,60 @@ const featured = (): Wire<MarketFeatured> => ({
   vi: part(featuredStocks(6, (at) => ({ kind: "vi", viKind: at % 2 === 0 ? "static" : "dynamic", at: at === 3 ? null : RECEIVED_AT - at * 60, count: at + 1 }), "6")),
 });
 
+const mover = (code: string, name: string, changeRate: number, indexPointsPct: number): Wire<MarketIndexMover> => ({ code, name, changeRate, indexPointsPct });
+
+const HALF_PERCENT_STEPS = 121;
+
+export const breadthCard = (): Wire<MarketBreadthCard> => ({
+  phase: "regular",
+  receivedAt: RECEIVED_AT,
+  above20Pct: 46.2,
+  today: {
+    date: "2026-11-09",
+    counts: [18, 64, 210, 420, 150, 960, 310, 112, 26],
+    halfPercentCounts: Array.from({ length: HALF_PERCENT_STEPS }, (_, step) => Math.round(300 * Math.exp(-(((step - 62) / 8) ** 2)))),
+    samples: Array.from({ length: 13 }, (_, at) => ({ minute: 540 + at * 5, counts: [18, 64, 210, 720 - at * 25, 150, 660 + at * 25, 310, 112, 26] })),
+    kospi: {
+      changeRate: -1.1,
+      rising: [mover("105560", "KB금융", 2.1, 0.06), mover("028260", "삼성물산", 1.4, 0.04)],
+      falling: [mover("005930", "삼성전자", -2.4, -0.61), mover("000660", "SK하이닉스", -2.9, -0.32), mover("051910", "LG화학", -3.1, -0.05)],
+    },
+    kosdaq: {
+      changeRate: 1.6,
+      rising: [mover("247540", "에코프로비엠", 5.2, 0.31), mover("086520", "에코프로", 4.1, 0.22), mover("196170", "알테오젠", 1.9, 0.12)],
+      falling: [mover("058470", "리노공업", -1.2, -0.03)],
+    },
+  },
+  days: Array.from({ length: 40 }, (_, at) => {
+    const median = at < 38 ? Math.sin(at) * 0.8 - 0.1 : 0.4;
+    return { date: new Date(Date.UTC(2026, 10, 9 - (39 - at))).toISOString().slice(0, 10), p10: median - 3, p25: median - 1.2, median, p75: median + 1.3, p90: median + 3.4, risingPct: 50 + median * 12, kospiRate: at === 0 ? null : at === 39 ? -1.1 : Math.cos(at) * 0.9, kosdaqRate: at === 0 ? null : Math.sin(at + 1) };
+  }),
+});
+
+const FEAR_GREED_DAYS = 366;
+
+export const fearGreedCard = (): Wire<MarketFearGreedCard> => ({
+  days: Array.from({ length: FEAR_GREED_DAYS }, (_, at) => {
+    const back = FEAR_GREED_DAYS - 1 - at;
+    const score = back === 0 ? 54 : back < 20 ? 48 : back < 60 ? 23 : 80;
+    const reading = (value: number) => ({ score, value });
+    return {
+      date: new Date(Date.UTC(2026, 10, 9 - back)).toISOString().slice(0, 10),
+      score,
+      kospi: 2_600 + Math.sin(at / 30) * 200,
+      readings: {
+        trendPct: { score: back === 0 ? 20 : score, value: -16 },
+        newExtremes: { score, highs: 17.2, lows: 25.8 },
+        risingMoneyPct: reading(57.1),
+        volatilityPct: { score: back === 0 ? 80 : score, value: 38.4 },
+        leverageTimes: reading(2.5),
+        overTreasuryPct: reading(-3.4),
+        creditGrowthPct: reading(7.2),
+      },
+    };
+  }),
+});
+
 const BUILDERS: Record<string, (market: Market, period: MarketOverviewPeriod) => unknown> = { index, sectors, flow, "flow/intraday": intraday, turnover, credit, streaks };
 
 const parseScope = (raw: string | null): MarketOverviewScope | null => {
@@ -527,6 +584,8 @@ export function marketOverviewBaseline(url: URL, method: string): FixtureReply |
   if (route === "calendar") return { body: { updatedAt: null, events: [] } };
   if (route === "themes") return { body: themes() };
   if (route === "featured") return { body: featured() };
+  if (route === "breadth") return { body: breadthCard() };
+  if (route === "fear-greed") return { body: fearGreedCard() };
   if (route === "net-leaders") {
     const investor = url.searchParams.get("investor") ?? "foreign";
     const period = url.searchParams.get("period") ?? "1";

@@ -30,6 +30,9 @@ pub const STREAK_ROWS: usize = 100;
 pub const DISCLOSURES_PER_DAY: usize = 300;
 pub const HISTORY_DAYS: usize = 120;
 pub const INVESTOR_DAYS: usize = 250;
+pub const MOOD_DAYS: usize = 620;
+pub const MOOD_STOCKS: usize = 200;
+const MOOD_ETFS: [&str; 3] = ["122630", "252670", "148070"];
 const CARD_PERIODS: [MarketOverviewPeriod; 4] = [MarketOverviewPeriod::Days5, MarketOverviewPeriod::Days10, MarketOverviewPeriod::Days20, MarketOverviewPeriod::Days60];
 const MARKETS: [Market; 2] = [Market::Kospi, Market::Kosdaq];
 const FINANCIAL_DB: &str = "financials.db";
@@ -222,20 +225,30 @@ fn write_world(shared: &Path) {
     write_snapshot(shared, shared_boards::header(DataKind::MarketCalendar), MarketCalendarBody { feeds, us_earnings_asked_at: None }).unwrap();
 }
 
+async fn put_daily(writer: &HistoryWriter, feed: Feed, series: usize, dates: &[KstDate]) {
+    let bars: Vec<DailyBar> = dates
+        .iter()
+        .enumerate()
+        .map(|(index, &day)| {
+            let price = Price::from_centi(100_000 + (series as u64 * 1_300 + index as u64 * 97) % 20_000).unwrap();
+            DailyBar { day, ohlcv: Ohlcv::try_new(price, price, price, price, Volume(1_000)).unwrap(), traded_won: None }
+        })
+        .collect();
+    writer.put_daily_bars_and_extend(feed, &bars, FillBound { filled_from: dates[0], earliest: None }).await.unwrap();
+}
+
 async fn write_history(shared: &Path) {
     let writer = HistoryWriter::open(&shared.join("history").join("history.db")).await.unwrap();
-    let dates = days(HISTORY_DAYS);
+    let mood_dates = days(MOOD_DAYS);
+    let dates = &mood_dates[MOOD_DAYS - HISTORY_DAYS..];
     let codes = ["001", "101"].into_iter().chain(MARKETS.into_iter().flat_map(server::sector_taxonomy::tracked_sector_codes));
     for (series, code) in codes.enumerate() {
-        let bars: Vec<DailyBar> = dates
-            .iter()
-            .enumerate()
-            .map(|(index, &day)| {
-                let price = Price::from_centi(100_000 + (series as u64 * 1_300 + index as u64 * 97) % 20_000).unwrap();
-                DailyBar { day, ohlcv: Ohlcv::try_new(price, price, price, price, Volume(1_000)).unwrap(), traded_won: None }
-            })
-            .collect();
-        writer.put_daily_bars_and_extend(Feed::Index(IndexCode::parse(code).unwrap()), &bars, FillBound { filled_from: dates[0], earliest: None }).await.unwrap();
+        let index = IndexCode::parse(code).unwrap();
+        put_daily(&writer, Feed::Index(index), series, if index == IndexCode::KOSPI { &mood_dates } else { dates }).await;
+    }
+    let stocks = market::codes();
+    for (series, code) in stocks.iter().take(MOOD_STOCKS).map(String::as_str).chain(MOOD_ETFS).enumerate() {
+        put_daily(&writer, Feed::Stock(StockCode::parse(code).unwrap(), Venue::Krx), series, &mood_dates).await;
     }
     writer.advance_seal(HistoryDataKind::Daily, shared_boards::today()).await.unwrap();
     let investor_dates = days(INVESTOR_DAYS);

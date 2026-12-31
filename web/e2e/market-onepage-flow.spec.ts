@@ -1,5 +1,5 @@
-import { indexCardWithInvestors, indexCardWithoutBreadth, marketOverviewBaseline } from "./fixtures/market-data";
-import { featuredPick, featuredRows, leaderRows, main, marketCol, revealCard, section } from "./fixtures/market-page";
+import { breadthCard, indexCardWithInvestors, indexCardWithoutBreadth, marketOverviewBaseline } from "./fixtures/market-data";
+import { breadthPick, breadthStocks, leaderRows, main, marketCol, revealCard, section } from "./fixtures/market-page";
 import type { PublicSession } from "./fixtures/public-mode-data";
 import { expect, test } from "./harness";
 
@@ -152,12 +152,10 @@ test("지수 종목 수가 없어도 지수와 거래대금은 정상이고 오�
 });
 
 test("직전 영업일 스냅샷 응답은 카드 머리·누적 그래프·등락 구획에 MM/DD 마감 기준 배지를 보이고 실시간에는 숨긴다", async ({ page, scenario }) => {
-  const derivedBase = marketOverviewBaseline(new URL("http://host/api/market-overview/derived?scope=all"), "GET")!.body as { venueShare: { status: "ok"; value: Record<string, unknown> } };
+  const settled = { ...breadthCard(), phase: "closed", today: { ...breadthCard().today!, date: "2026-11-06" } };
   const intradayBase = (market: "kospi" | "kosdaq") =>
     marketOverviewBaseline(new URL(`http://host/api/market-overview/flow/intraday?market=${market}`), "GET")!.body as Record<string, unknown>;
-  scenario.reply((url) => url.pathname === "/api/market-overview/derived", {
-    body: { ...derivedBase, phase: "closed", venueShare: { status: "ok", value: { ...derivedBase.venueShare.value, snapshotDay: "2026-11-06" } } },
-  });
+  scenario.reply((url) => url.pathname === "/api/market-overview/breadth", { body: settled });
   for (const market of ["kospi", "kosdaq"] as const) {
     scenario.reply(
       (url) => url.pathname === "/api/market-overview/flow/intraday" && url.searchParams.get("market") === market,
@@ -174,7 +172,7 @@ test("직전 영업일 스냅샷 응답은 카드 머리·누적 그래프·등�
   await expect(breadthBadge.locator(".ui-badge")).toHaveText("11/06 마감 기준");
   await expect(breadthBadge.locator(".ui-badge")).toHaveAttribute("data-tone", "warning");
 
-  scenario.reply((url) => url.pathname === "/api/market-overview/derived", { body: derivedBase });
+  scenario.reply((url) => url.pathname === "/api/market-overview/breadth", { body: breadthCard() });
   for (const market of ["kospi", "kosdaq"] as const) {
     scenario.reply(
       (url) => url.pathname === "/api/market-overview/flow/intraday" && url.searchParams.get("market") === market,
@@ -184,7 +182,7 @@ test("직전 영업일 스냅샷 응답은 카드 머리·누적 그래프·등�
   await page.reload();
   await expect(kospi.getByRole("img", { name: "코스피 오늘 누적 순매수" })).toBeVisible();
   await expect(section(page, "top").getByTestId("snapshot-fallback-badge")).toHaveCount(0);
-  await expect(section(page, "breadth").getByTestId("venue-share")).toContainText("82.1%");
+  await expect(section(page, "breadth").getByTestId("breadth-day")).toBeVisible();
   await expect(section(page, "breadth").getByTestId("snapshot-fallback-badge")).toHaveCount(0);
 });
 
@@ -223,6 +221,8 @@ test("장전(08:00~09:00)에는 지수 카드·등락 구획·거래대금에 NX
     },
   });
 
+  scenario.reply((url) => url.pathname === "/api/market-overview/breadth", { body: { ...breadthCard(), phase: "preMarket", today: null } });
+
   await page.goto("/");
   const kospi = marketCol(page, "kospi");
   await expect(kospi.locator(".mk-premarket-tag")).toHaveText("NXT 장전");
@@ -233,9 +233,8 @@ test("장전(08:00~09:00)에는 지수 카드·등락 구획·거래대금에 NX
   await expect(marketCol(page, "futures")).toContainText("코스피200 선물 주간 시세·수급은 08:45 개시 후 집계합니다");
 
   const breadth = section(page, "breadth");
-  await expect(breadth.locator(".mk-section-meta")).toHaveText("NXT 장전");
-  await expect(breadth.locator(".mk-section-lead")).toContainText("NXT 장전 거래 종목만 셉니다");
-  await expect(breadth.locator(".wl-buckets li")).toHaveCount(9);
+  await expect(breadth.getByRole("navigation", { name: "등락 분포 목차" }).getByRole("button")).toHaveCount(1);
+  await expect(breadthPick(page, /^최근 40일/)).toHaveAttribute("aria-current", "true");
 
   const turnover = await revealCard(page, "거래대금 추이");
   for (const market of ["코스피", "코스닥"]) {
@@ -379,9 +378,9 @@ test("공개 서버에서도 순매수 상위·특징 종목을 받아 그리고
 
   const featuredSection = section(page, "breadth");
   await featuredSection.scrollIntoViewIfNeeded();
-  for (const kind of [/^상한가/, /^신고가/, /^거래량 급증/, /^VI 발동/]) {
-    await featuredPick(page, kind).click();
-    await expect(featuredRows(page).first()).toBeVisible();
+  for (const kind of [/^상한가/, /^신고가/, /^VI 발동/]) {
+    await breadthPick(page, kind).click();
+    await expect(breadthStocks(page).first()).toBeVisible();
   }
   await expect(featuredSection.getByTestId("public-unsupported")).toHaveCount(0);
   await expect(featuredSection.getByTestId("feed-unavailable")).toHaveCount(0);
@@ -394,7 +393,7 @@ test("공개 서버에서도 순매수 상위·특징 종목을 받아 그리고
   expect(paths).toContain("/api/market-overview/featured");
 });
 
-test("공개 서버에서 순매수 상위·특징 종목이 not_prepared(404)면 대기 중만 보이고 나머지는 유지한다", async ({ page, scenario }) => {
+test("공개 서버에서 순매수 상위가 not_prepared(404)면 대기 중만 보이고, 특징 종목이 없으면 목차에서 그 줄만 빠진다", async ({ page, scenario }) => {
   scenario.publicMode.enable(PUBLIC_SESSION);
   scenario.on(
     (url) => url.pathname === "/api/market-overview/net-leaders",
@@ -408,11 +407,12 @@ test("공개 서버에서 순매수 상위·특징 종목이 not_prepared(404)�
   await page.goto("/");
   await expect(marketCol(page, "kospi")).toBeVisible();
 
-  for (const id of ["leaders", "breadth"] as const) {
-    const target = section(page, id);
-    await target.scrollIntoViewIfNeeded();
-    await expect(target.locator('[data-kind="not-prepared"]')).toHaveText("대기 중");
-    await expect(target.getByRole("button", { name: "다시 확인" })).toHaveCount(0);
-  }
+  const leaders = section(page, "leaders");
+  await leaders.scrollIntoViewIfNeeded();
+  await expect(leaders.locator('[data-kind="not-prepared"]')).toHaveText("대기 중");
+  await expect(leaders.getByRole("button", { name: "다시 확인" })).toHaveCount(0);
+  await section(page, "breadth").scrollIntoViewIfNeeded();
+  await expect(breadthPick(page, /^종목의 하루/)).toBeVisible();
+  await expect(breadthPick(page, /^상한가/)).toHaveCount(0);
   await expect(main(page).getByRole("alert")).toHaveCount(0);
 });

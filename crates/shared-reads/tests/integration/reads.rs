@@ -2303,6 +2303,59 @@ async fn a_snapshot_day_summary_leaves_untraded_fields_empty_like_kiwoom() {
 }
 
 #[tokio::test]
+async fn breadth_counts_the_krx_snapshot_without_exchange_traded_products_and_says_which_stocks_moved_the_index() {
+    let copy_of = |dir: &Path| {
+        let operator = server::shared_reads::ScreenerStore::open(&dir.join("operator.duckdb")).unwrap();
+        let listing = |code: &str, name: &str, shares| broker_io::kiwoom::wire::ScreenerListing {
+            code: domain::StockCode::parse(code).unwrap(),
+            name: name.into(),
+            listed_on: None,
+            excludable_as: vec![],
+            market: browser_contract::Market::Kospi,
+            listed_shares: std::num::NonZeroU64::new(shares),
+        };
+        operator.replace_listing(&[listing("005930", "삼성전자", 300), listing("000660", "SK하이닉스", 100)]).unwrap();
+        let copy = dir.join("screener-copy.duckdb");
+        operator.export_copy(&copy).unwrap();
+        copy
+    };
+    let h = Harness::with(|dir| ReadsConfig { screener_db: Some(copy_of(dir)), ..config(dir) }, None);
+    write_symbols(h.shared());
+    h.refresh().await;
+    assert!(not_prepared(&h.get("/api/market-overview/breadth").await));
+
+    let now = clock().now().unix();
+    let row = |code: &str, current_won| shared_data::SnapshotRow {
+        code: code.into(),
+        day: DAY.into(),
+        current_won,
+        base_won: 100,
+        open_won: 100,
+        high_won: 120,
+        low_won: 90,
+        volume: 1,
+        traded_million_won: 1,
+        traded_at: Some(now),
+    };
+    let kospi = shared_data::IndexRow { code: "001".into(), name: "종합".into(), level: 2_650.0, change_rate: 1.8, trade_million_won: 1 };
+    let body = shared_data::SnapshotBody { closing: false, requested: 3, missing: 0, stocks: vec![row("005930", 99), row("000660", 110), row("069500", 120)], indices: vec![kospi] };
+    write_snapshot_at(data_path(h.shared(), DataKind::SnapshotKrx, DAY, "json"), Header::new(DataKind::SnapshotKrx, KstDate::parse_yyyymmdd(DAY).unwrap(), now, now, Vec::new()), body).unwrap();
+    let sample = browser_contract::market_overview::MarketBreadthSample { minute: 540, counts: [0, 0, 0, 1, 1, 0, 0, 0, 0] };
+    let samples = shared_data::MarketBreadthBody { samples: vec![sample] };
+    write_snapshot_at(data_path(h.shared(), DataKind::MarketBreadth, DAY, "json"), Header::new(DataKind::MarketBreadth, KstDate::parse_yyyymmdd(DAY).unwrap(), now, now, Vec::new()), samples).unwrap();
+    h.refresh().await;
+
+    let (status, card) = h.get("/api/market-overview/breadth").await;
+    assert_eq!(status, 200, "{card}");
+    assert_eq!(card["today"]["counts"], json!([0, 0, 0, 1, 0, 0, 0, 0, 1]));
+    assert_eq!(card["today"]["samples"], json!([{"minute": 540, "counts": [0, 0, 0, 1, 1, 0, 0, 0, 0]}]));
+    assert_eq!(card["today"]["kospi"]["changeRate"], json!(1.8));
+    assert_eq!((&card["today"]["kospi"]["rising"][0]["name"], &card["today"]["kospi"]["falling"][0]["name"]), (&json!("SK하이닉스"), &json!("삼성전자")));
+    assert_eq!(card["today"]["kosdaq"], Value::Null);
+    assert_eq!((card["days"].as_array().unwrap().len(), &card["days"][0]["risingPct"]), (1, &json!(50.0)));
+}
+
+#[tokio::test]
 async fn shared_screener_overlays_intraday_live_micro_and_refreshes_cache_on_update() {
     let setup_copy = |dir: &Path| {
         let operator = server::shared_reads::ScreenerStore::open(&dir.join("operator.duckdb")).unwrap();
