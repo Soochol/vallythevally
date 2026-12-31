@@ -603,6 +603,19 @@
       "request": "/api/market-overview/themes",
       "data": "/themes/value"
     },
+    "overview-breadth": {
+      "route": "/api/market-overview/breadth",
+      "label": "등락 분포",
+      "request": "/api/market-overview/breadth",
+      "data": "/days"
+    },
+    "overview-fear-greed": {
+      "route": "/api/market-overview/fear-greed",
+      "label": "공포와 탐욕",
+      "request": "/api/market-overview/fear-greed",
+      "data": "/days",
+      "scansMarket": true
+    },
     "overview-net-leaders": {
       "route": "/api/market-overview/net-leaders",
       "label": "순매수 상위",

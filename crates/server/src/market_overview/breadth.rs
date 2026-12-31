@@ -24,21 +24,24 @@ struct DayRates {
     sorted: Vec<f64>,
 }
 
+struct HeldDays {
+    store: Arc<DerivedStoreSnapshot>,
+    days: Arc<Vec<DayRates>>,
+}
+
 #[derive(Default)]
 pub(crate) struct BreadthDaysCache {
-    entry: Mutex<Option<(Arc<DerivedStoreSnapshot>, Arc<Vec<DayRates>>)>>,
+    entry: Mutex<Option<HeldDays>>,
 }
 
 impl BreadthDaysCache {
     fn of(&self, store: &Arc<DerivedStoreSnapshot>) -> Arc<Vec<DayRates>> {
         let mut entry = self.entry.lock().expect("등락 분포 지난날 캐시 잠금");
-        if let Some((held, days)) = entry.as_ref()
-            && Arc::ptr_eq(held, store)
-        {
-            return days.clone();
+        if let Some(held) = entry.as_ref().filter(|held| Arc::ptr_eq(&held.store, store)) {
+            return held.days.clone();
         }
         let days = Arc::new(day_rates(store));
-        *entry = Some((store.clone(), days.clone()));
+        *entry = Some(HeldDays { store: store.clone(), days: days.clone() });
         days
     }
 }
