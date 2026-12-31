@@ -51,12 +51,16 @@ pub struct EtfRiverFund {
 #[ts(export)]
 pub struct EtfRiver {
     pub status: EtfSharesStatus,
+    pub list_ready: bool,
     pub dates: Vec<api::KstDate>,
     pub funds: Vec<EtfRiverFund>,
     pub stocks: Vec<EtfRiverStock>,
 }
 
 pub(super) async fn river<H: EtfHost>(st: &H) -> EtfRiver {
+    if !st.etf().lists_every_fund() {
+        return EtfRiver { status: st.etf().shares().status(), list_ready: false, dates: Vec::new(), funds: Vec::new(), stocks: Vec::new() };
+    }
     let catalog = st.etf().catalog();
     let flows = st.etf().shares().daily_fund_flows(RIVER_DAYS);
     let mut codes: Vec<StockCode> = Vec::new();
@@ -95,7 +99,7 @@ pub(super) async fn river<H: EtfHost>(st: &H) -> EtfRiver {
             usual_traded_won: traded.get(&code).map(|traded| traded.0 * WON_PER_MILLION).filter(|won| *won > 0),
         })
         .collect();
-    EtfRiver { status: st.etf().shares().status(), dates: flows.dates.into_iter().map(api::KstDate).collect(), funds, stocks }
+    EtfRiver { status: st.etf().shares().status(), list_ready: true, dates: flows.dates.into_iter().map(api::KstDate).collect(), funds, stocks }
 }
 
 fn to_flow_step(won: i64) -> i64 {

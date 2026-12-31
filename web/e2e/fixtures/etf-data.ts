@@ -34,7 +34,7 @@ const TOUCHED_WON: Readonly<Record<string, number>> = { "402340": 20_280_000_000
 
 const onLastDays = (...lastDays: number[]): number[] => [...Array<number>(RIVER_DATES.length - lastDays.length).fill(1e9), ...lastDays];
 
-const RIVER: Omit<EtfRiver, "status"> = {
+const RIVER: Omit<EtfRiver, "status" | "listReady"> = {
   dates: RIVER_DATES,
   stocks: [{ code: "005930", name: "삼성전자", usualTradedWon: 2e12 }, { code: "402340", name: "SK스퀘어", usualTradedWon: 5e10 }, { code: "005380", name: "현대차", usualTradedWon: null }],
   funds: [
@@ -601,7 +601,7 @@ export function etfBaseline(path: string, method: string, query: URLSearchParams
     if (direction === "outflow") rows = rows.filter((r) => r.netFlowWon < 0);
     return { body: { ...FLOWS_5D_ALL, window, direction, scope, sort, rows } };
   }
-  if (path === "/api/etf/river") return { body: { status: READY_SHARES_STATUS, ...RIVER } };
+  if (path === "/api/etf/river") return { body: { status: READY_SHARES_STATUS, ...RIVER, listReady: true } };
   if (path === "/api/etf/leverage") return { body: LEVERAGE };
   if (path === "/api/etf/stock-news") return { body: { latestDay: "2026-11-18", items: [] } satisfies EtfStockNews };
   const shares = /^\/api\/etf\/funds\/([^/]+)\/shares$/.exec(path);
