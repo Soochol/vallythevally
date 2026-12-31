@@ -197,6 +197,7 @@ export function WallSection({
       headline={stocks === null ? null : measure === "won" ? wonHeadline(stocks, caps) : wallHeadline(stocks)}
       lead={moves.state === "ready" && moves.stocks.length > 0 ? wallLead(moves.stocks, moves.period) : undefined}
       floats
+      hidesFloatWhenPast
       actions={
         <>
           <Segmented label="벽의 단위" mode="pressed" options={MEASURE_OPTIONS} value={measure} onChange={(next) => setMeasure(next)} />

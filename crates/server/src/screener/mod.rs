@@ -27,7 +27,7 @@ pub mod update;
 pub mod writer;
 mod writing;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
@@ -501,6 +501,10 @@ impl Screener {
 
     pub async fn recent_dated_closes(&self, codes: Vec<domain::StockCode>, count: usize) -> Result<store::RecentDatedCloses, StoreError> {
         self.with_store(move |store| store.recent_dated_closes(&codes, count)).await
+    }
+
+    pub async fn average_traded(&self, codes: Vec<domain::StockCode>, count: usize) -> Result<HashMap<domain::StockCode, crate::kiwoom::wire::MillionWon>, StoreError> {
+        self.with_store(move |store| store.average_traded(&codes, count)).await
     }
 
     pub async fn listed_meta(&self) -> Result<Vec<store::ListedMeta>, StoreError> {

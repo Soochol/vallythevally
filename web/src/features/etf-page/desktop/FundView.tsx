@@ -33,6 +33,16 @@ function MoneyFigure({ name, won, missing, signed }: { name: string; won: number
   );
 }
 
+function PremiumFigure({ premiumBps, missing }: { premiumBps: number | null; missing: string }) {
+  const gap = premiumBps === 0 ? "같음" : `${(Math.abs(premiumBps ?? 0) / 100).toFixed(2)}% ${(premiumBps ?? 0) > 0 ? "비쌈" : "쌈"}`;
+  return (
+    <div>
+      <dt>순자산가치보다</dt>
+      <dd>{premiumBps === null ? missing : gap}</dd>
+    </div>
+  );
+}
+
 function FundHead({ name, lead, latest, missing, onBack, onPickOther }: { name: string; lead: string; latest: EtfSharesLatest | null; missing: string; onBack: () => void; onPickOther: () => void }) {
   return (
     <header className="eb-fund-head">
@@ -44,6 +54,7 @@ function FundHead({ name, lead, latest, missing, onBack, onPickOther }: { name: 
         </div>
         <dl className="eb-money">
           <MoneyFigure name="시가총액" won={latest?.marketCapWon ?? null} missing={missing} signed={false} />
+          <PremiumFigure premiumBps={latest?.premiumBps ?? null} missing={missing} />
           <MoneyFigure name="5일 자금" won={latest?.netFlow5dWon ?? null} missing={missing} signed />
           <MoneyFigure name="20일 자금" won={latest?.netFlow20dWon ?? null} missing={missing} signed />
         </dl>

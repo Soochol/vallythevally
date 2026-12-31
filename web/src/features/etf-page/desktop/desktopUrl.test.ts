@@ -9,13 +9,13 @@ test("처음 주소는 기본 조건의 ETF 전체다", () => {
 });
 
 test("고른 조건은 주소로 쓰고 다시 읽어도 같다", () => {
-  const state: OverviewState = { window: "20", stock: "005930", flowWindow: "1", query: "반도체", kind: "passive", sort: "cap" };
+  const state: OverviewState = { window: "20", stock: "005930", flowWindow: "1", flowScope: "all", flowTheme: "채권", query: "반도체", kind: "passive", sort: "cap" };
   expect(parse(overviewParams(state).toString())).toEqual({ page: "overview", state, startAt: null });
   expect(parse(fundParams("444200", "091160").toString())).toEqual({ page: "fund", code: "444200", compareWith: "091160", startAt: null });
 });
 
 test("알 수 없는 값은 기본값으로 읽는다", () => {
-  expect(parse("win=7&flow=3&style=x&sort=top5")).toEqual({ page: "overview", state: DEFAULT_OVERVIEW, startAt: null });
+  expect(parse("win=7&flow=daily&scope=x&theme=&style=x&sort=top5")).toEqual({ page: "overview", state: DEFAULT_OVERVIEW, startAt: null });
 });
 
 test.each([

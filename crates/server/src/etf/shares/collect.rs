@@ -248,6 +248,7 @@ pub(super) async fn load_from_disk(dir: &Path) -> (BTreeMap<KstDate, HashMap<Sto
         let Some(day) = KstDate::parse_yyyymmdd(stem) else { continue };
         let Ok(bytes) = tokio::fs::read(entry.path()).await else { continue };
         match decode_day_file(&bytes, day) {
+            Ok(map) if is_closed_day(&map) => {}
             Ok(map) => {
                 days.insert(day, map);
             }
@@ -283,6 +284,11 @@ pub(super) fn to_record_map(rows: &[StoredSharesRow]) -> HashMap<StockCode, DayR
         );
     }
     map
+}
+
+pub(super) fn is_closed_day(rows: &HashMap<StockCode, DayRecord>) -> bool {
+    let unpriced = rows.values().filter(|row| row.close_price == 0 && row.nav <= 0.0).count();
+    unpriced * 2 > rows.len()
 }
 
 pub(super) fn is_weekday(day: KstDate) -> bool {
@@ -443,7 +449,7 @@ pub(super) enum StepOutcome {
 pub(super) async fn persist_day_outcome<H: SharesCollectHost>(host: &H, dir: &Path, day: KstDate, permanent_empty: bool, fetched: Result<Vec<StoredSharesRow>, FetchError>) -> StepOutcome {
     let at = UnixSeconds(host.clock().now().unix());
     match fetched {
-        Ok(rows) if rows.is_empty() => {
+        Ok(rows) if rows.is_empty() || is_closed_day(&to_record_map(&rows)) => {
             let state = host.shares().record_empty(day, permanent_empty, at);
             if let Err(e) = save_state(dir, &state).await {
                 tracing::warn!(error = %e, "ETF 상장좌수 상태를 저장하지 못했습니다");

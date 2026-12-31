@@ -1,5 +1,7 @@
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { PageFloat } from "../../pages/PageDrop";
+
+const BELOW_TOP_EDGE = "-20% 0px 0px 0px";
 
 export function PageBlock({
   name,
@@ -7,6 +9,7 @@ export function PageBlock({
   lead,
   actions,
   floats = false,
+  hidesFloatWhenPast = false,
   startHere = false,
   children,
 }: {
@@ -15,6 +18,7 @@ export function PageBlock({
   lead?: ReactNode;
   actions?: ReactNode;
   floats?: boolean;
+  hidesFloatWhenPast?: boolean;
   startHere?: boolean;
   children: ReactNode;
 }) {
@@ -22,7 +26,17 @@ export function PageBlock({
   useEffect(() => {
     if (startHere) section.current?.scrollIntoView({ block: "start" });
   }, [startHere]);
-  const controls = actions === undefined ? null : <div className="eb-actions" role={floats ? "group" : undefined} aria-label={floats ? `${name} 보기` : undefined}>{actions}</div>;
+  const [scrolledPast, setScrolledPast] = useState(false);
+  useEffect(() => {
+    if (!hidesFloatWhenPast || section.current === null || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver((entries) => {
+      const latest = entries.at(-1);
+      if (latest !== undefined) setScrolledPast(!latest.isIntersecting && latest.boundingClientRect.top < 0);
+    }, { rootMargin: BELOW_TOP_EDGE });
+    observer.observe(section.current);
+    return () => observer.disconnect();
+  }, [hidesFloatWhenPast]);
+  const controls = actions === undefined ? null : <div className="eb-actions" hidden={scrolledPast} role={floats ? "group" : undefined} aria-label={floats ? `${name} 보기` : undefined}>{actions}</div>;
   return (
     <section ref={section} className="eb-block page-section" aria-label={name}>
       <header className="eb-head">

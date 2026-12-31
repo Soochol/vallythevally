@@ -439,7 +439,10 @@
       "label": "키움 요청 사용량",
       "request": "/api/system/kiwoom/usage",
       "data": "/trs/0",
-      "after": { "request": "/api/symbols/005930/fundamentals", "data": "/marketCap" }
+      "after": {
+        "request": "/api/symbols/005930/fundamentals",
+        "data": "/marketCap"
+      }
     },
     "kiwoom-keys": {
       "route": "/api/system/kiwoom/keys",
@@ -585,8 +588,8 @@
       "request": "/api/etf/funds",
       "data": "/funds/0/latestAumWon",
       "after": {
-        "request": "/api/etf/premiums",
-        "data": "/rows/0"
+        "request": "/api/etf/funds/091160/shares?days=20",
+        "data": "/points"
       }
     },
     "etf-fund": {
@@ -595,8 +598,8 @@
       "request": "/api/etf/funds/091160",
       "data": "/holdings/0/ma",
       "after": {
-        "request": "/api/etf/premiums",
-        "data": "/rows/0"
+        "request": "/api/etf/funds/091160/shares?days=20",
+        "data": "/points"
       }
     },
     "etf-similar": {
@@ -605,8 +608,8 @@
       "request": "/api/etf/funds/091160/similar",
       "data": "/items/0",
       "after": {
-        "request": "/api/etf/premiums",
-        "data": "/rows/0"
+        "request": "/api/etf/funds/091160/shares?days=20",
+        "data": "/points"
       }
     },
     "etf-history": {
@@ -615,8 +618,8 @@
       "request": "/api/etf/funds/091160/history",
       "data": "/pairs",
       "after": {
-        "request": "/api/etf/premiums",
-        "data": "/rows/0"
+        "request": "/api/etf/funds/091160/shares?days=20",
+        "data": "/points"
       }
     },
     "etf-changes": {
@@ -625,8 +628,8 @@
       "request": "/api/etf/funds/091160/changes?before=2026-11-05&after=2026-11-06",
       "data": "/rows",
       "after": {
-        "request": "/api/etf/premiums",
-        "data": "/rows/0"
+        "request": "/api/etf/funds/091160/shares?days=20",
+        "data": "/points"
       }
     },
     "etf-shares": {
@@ -635,8 +638,8 @@
       "request": "/api/etf/funds/091160/shares?days=250",
       "data": "/points",
       "after": {
-        "request": "/api/etf/premiums",
-        "data": "/rows/0"
+        "request": "/api/etf/funds/091160/shares?days=20",
+        "data": "/points"
       }
     },
     "etf-stock": {
@@ -645,8 +648,18 @@
       "request": "/api/etf/stocks/005930",
       "data": "/holders",
       "after": {
-        "request": "/api/etf/premiums",
-        "data": "/rows/0"
+        "request": "/api/etf/funds/091160/shares?days=20",
+        "data": "/points"
+      }
+    },
+    "etf-stock-ownership": {
+      "route": "/api/etf/stocks/{code}/ownership",
+      "label": "종목마다 ETF가 쥔 몫",
+      "request": "/api/etf/stocks/005930/ownership",
+      "data": "/ownership",
+      "after": {
+        "request": "/api/etf/funds/091160/shares?days=20",
+        "data": "/points"
       }
     },
     "etf-accumulation": {
@@ -655,8 +668,8 @@
       "request": "/api/etf/accumulation?window=20&style=all&direction=buy",
       "data": "/rows",
       "after": {
-        "request": "/api/etf/premiums",
-        "data": "/rows/0"
+        "request": "/api/etf/funds/091160/shares?days=20",
+        "data": "/points"
       }
     },
     "etf-flows": {
@@ -665,18 +678,18 @@
       "request": "/api/etf/flows?window=20",
       "data": "/rows",
       "after": {
-        "request": "/api/etf/premiums",
-        "data": "/rows/0"
+        "request": "/api/etf/funds/091160/shares?days=20",
+        "data": "/points"
       }
     },
-    "etf-stock-flows": {
-      "route": "/api/etf/stock-flows",
-      "label": "ETF 자금이 드나든 종목",
-      "request": "/api/etf/stock-flows?window=20",
-      "data": "/inflows",
+    "etf-river": {
+      "route": "/api/etf/river",
+      "label": "ETF 자금 물길",
+      "request": "/api/etf/river",
+      "data": "/funds",
       "after": {
-        "request": "/api/etf/premiums",
-        "data": "/rows/0"
+        "request": "/api/etf/funds/091160/shares?days=20",
+        "data": "/points"
       }
     },
     "etf-stock-news": {
@@ -685,18 +698,8 @@
       "request": "/api/etf/stock-news?codes={codes:50}&since=2026-10-30",
       "data": "/items",
       "after": {
-        "request": "/api/etf/premiums",
-        "data": "/rows/0"
-      }
-    },
-    "etf-move-scores": {
-      "route": "/api/etf/move-scores",
-      "label": "ETF 매매 뒤 성적",
-      "request": "/api/etf/move-scores?horizon=5",
-      "data": "/rows",
-      "after": {
-        "request": "/api/etf/premiums",
-        "data": "/rows/0"
+        "request": "/api/etf/funds/091160/shares?days=20",
+        "data": "/points"
       }
     },
     "etf-leverage": {
@@ -705,28 +708,8 @@
       "request": "/api/etf/leverage",
       "data": "/rows/0/exposures/0/funds",
       "after": {
-        "request": "/api/etf/premiums",
-        "data": "/rows/0"
-      }
-    },
-    "etf-premiums": {
-      "route": "/api/etf/premiums",
-      "label": "ETF 괴리율",
-      "request": "/api/etf/premiums",
-      "data": "/rows",
-      "after": {
         "request": "/api/etf/funds/091160/shares?days=20",
         "data": "/points"
-      }
-    },
-    "etf-map": {
-      "route": "/api/etf/map",
-      "label": "ETF 지도",
-      "request": "/api/etf/map",
-      "data": "/funds",
-      "after": {
-        "request": "/api/etf/premiums",
-        "data": "/rows/0"
       }
     },
     "heatmap-board": {

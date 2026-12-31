@@ -143,6 +143,23 @@ impl Store {
         self.fetch_recent_dated_closes(codes, count, false)
     }
 
+    pub fn average_traded(&self, codes: &[StockCode], count: usize) -> Result<HashMap<StockCode, MillionWon>, StoreError> {
+        let conn = self.read_conn()?;
+        let Some(latest_day) = anchored_latest_day(&conn)?.filter(|_| !codes.is_empty() && count > 0) else {
+            return Ok(HashMap::new());
+        };
+        let code_list = sql_code_list(&unique_code_list(codes));
+        let mut stmt = conn.prepare(&format!(
+            "SELECT code, CAST(round(avg(traded_million_won)) AS UBIGINT) FROM daily WHERE code IN ({code_list}) AND day IN (SELECT DISTINCT day FROM daily WHERE day <= ? ORDER BY day DESC LIMIT ?) GROUP BY code"
+        ))?;
+        let rows = stmt.query_map(params![date_value(latest_day), count as u64], |row| Ok((row.get::<_, String>(0)?, row.get::<_, u64>(1)?)))?;
+        rows.map(|row| {
+            let (code, traded) = row?;
+            Ok((stock_code(&code)?, MillionWon(traded)))
+        })
+        .collect()
+    }
+
     fn fetch_recent_dated_closes(
         &self,
         codes: &[StockCode],

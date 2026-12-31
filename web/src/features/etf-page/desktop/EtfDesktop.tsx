@@ -1,23 +1,18 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useSearchParams } from "react-router";
-import { useEtfFlows, useEtfFunds, useEtfLeverage, useEtfMoveScores } from "../../../api/etf";
+import { useEtfFlows, useEtfFunds } from "../../../api/etf";
 import { formatKstClock } from "../../../lib/time";
 import { useElementSize } from "../../heatmap-page/useElementSize";
 import { ErrorState, Skeleton } from "../../overlay/State";
 import { PageFrame } from "../../pages/PageFrame";
 import { catalogFreshness, fundFreshness, type HoldingsFreshness } from "../holdingsFreshness";
-import { BundleSection } from "./BundleSection";
+import { ClosingOrders } from "./ClosingOrders";
 import { type OverviewState, DEFAULT_OVERVIEW, fundParams, overviewParams, parseDesktopView } from "./desktopUrl";
 import { dayText } from "./etfText";
 import { FinderSection } from "./FinderSection";
 import { FlowSection } from "./FlowSection";
 import type { Figures, FundFigures } from "./fundSearch";
 import { FundView } from "./FundView";
-import { LeverageSection } from "./LeverageSection";
-import { MapSection } from "./MapSection";
-import { MoveScoreSection } from "./MoveScoreSection";
-import { PremiumSection } from "./PremiumSection";
-import { StockFlowSection } from "./StockFlowSection";
 import { type FundActivity, fundActivityOf } from "./stockMoves";
 import { useStockMoves } from "./useStockMoves";
 import { WallSection } from "./WallSection";
@@ -42,10 +37,7 @@ interface CatalogFigures extends FundFigures {
 
 function useFundFigures(): CatalogFigures {
   const moves = useStockMoves(5, "all");
-  const wallPending = useStockMoves(5, "active").state === "pending";
-  const scoresPending = useEtfMoveScores(1).isPending;
-  const leveragePending = useEtfLeverage().isPending;
-  const aboveFlowsSettled = !wallPending && !scoresPending && !leveragePending;
+  const aboveFlowsSettled = useStockMoves(5, "active").state !== "pending";
   const { data: flows, isError: flowsFailed, refetch: refetchFlows } = useEtfFlows(5, "all", "catalog", "amount", EVERY_FUND);
   return useMemo(() => {
     const activity: Figures<FundActivity> = moves.state === "ready" ? { state: "ready", byFund: fundActivityOf(moves.stocks) } : moves;
@@ -101,7 +93,7 @@ export function EtfDesktop() {
   const returnParams = () => new URLSearchParams(readReturn(location.state)?.search ?? "");
   const openOverview = () => setParams(returnParams());
   const openStock = (code: string) => {
-    const query = returnParams();
+    const query = view.page === "overview" ? overviewParams({ ...view.state, stock: null }) : returnParams();
     query.set("tab", "reverse");
     query.set("stock", code);
     setParams(query);
@@ -129,6 +121,7 @@ export function EtfDesktop() {
     const { state, startAt } = view;
     return (
       <div className="eb-page page-sections">
+        <ClosingOrders />
         <WallSection
           pageWidth={pageWidth}
           funds={list}
@@ -142,12 +135,14 @@ export function EtfDesktop() {
           onSelectStock={(stock) => changeOverview({ stock })}
           onOpenFund={openFund}
         />
-        <MoveScoreSection onOpenFund={openFund} />
-        <LeverageSection />
-        <FlowSection pageWidth={pageWidth} window={state.flowWindow} holdingsDate={holdings?.asOf ?? null} startHere={startAt === "flows" && figures.aboveFlowsSettled} onWindow={(flowWindow) => changeOverview({ flowWindow })} onOpenFund={openFund} />
-        <StockFlowSection onOpenStock={openStock} />
-        <PremiumSection pageWidth={pageWidth} onOpenFund={openFund} />
-        <MapSection pageWidth={pageWidth} funds={list} onOpenFund={openFund} />
+        <FlowSection
+          choice={{ window: state.flowWindow, scope: state.flowScope, theme: state.flowTheme }}
+          holdingsDate={holdings?.asOf ?? null}
+          startHere={startAt === "flows" && figures.aboveFlowsSettled}
+          onChoice={({ window = state.flowWindow, scope = state.flowScope, theme = state.flowTheme }) => changeOverview({ flowWindow: window, flowScope: scope, flowTheme: theme })}
+          onOpenFund={openFund}
+          onOpenStock={openStock}
+        />
         <FinderSection
           funds={list}
           figures={figures}
@@ -161,7 +156,6 @@ export function EtfDesktop() {
           onSort={(sort) => changeOverview({ sort })}
           onOpenFund={openFund}
         />
-        <BundleSection funds={list} figures={figures} />
       </div>
     );
   })();

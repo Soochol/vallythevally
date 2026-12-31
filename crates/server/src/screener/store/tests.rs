@@ -868,6 +868,8 @@ mod read_only_copy_tests {
                 (days[5], Price::from_centi(30500).unwrap()),
             ]
         );
+        assert_eq!(store.average_traded(&requested, 3).unwrap().keys().collect::<HashSet<_>>(), HashSet::from([&liquid, &gapped]));
+        assert!(store.average_traded(&[], 3).unwrap().is_empty());
         assert!(store.recent_closes(&requested, 0).unwrap().closes.is_empty());
         assert!(store.recent_dated_closes(&[], 3).unwrap().closes.is_empty());
     }
