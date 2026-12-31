@@ -37,6 +37,7 @@ const PAGES: Record<StagePageId, LazyPage> = {
   journal: lazyPage(() => import("../journal-page/JournalPage"), "JournalPage"),
   backtest: lazyPage(() => import("../backtest-page/BacktestPage"), "BacktestPage"),
   ops: lazyPage(() => import("../ops/OpsPage"), "OpsPage"),
+  stock: lazyPage(() => import("../stock-page/StockPage"), "StockPage"),
 };
 
 export const preloadPage = (page: StagePageId): Promise<void> => PAGES[page].preload();

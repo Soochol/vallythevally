@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { ALL_PAGES, isCardlessPage, isContentPage, isPageShown, labelOfPage, pageOfPath, pathOfPage, railPagesFor, RAIL_PAGES, usesPageBackground } from "./pages";
+import { ALL_PAGES, isCardlessPage, isContentPage, isPageShown, labelOfPage, pageOfPath, pathOfPage, railPagesFor, RAIL_PAGES, stockPagePath, usesPageBackground } from "./pages";
 
 test("주소가 페이지로 풀리고 끝의 빗금과 query는 무시한다", () => {
   expect(pageOfPath("/chart")).toBe("workspace");
@@ -18,6 +18,9 @@ test("주소가 페이지로 풀리고 끝의 빗금과 query는 무시한다", 
   expect(pageOfPath("/journal/rules")).toBe("journal");
   expect(pageOfPath("/ops")).toBe("ops");
   expect(pageOfPath("/ops/")).toBe("ops");
+  expect(pageOfPath(stockPagePath("005930"))).toBe("stock");
+  expect(pageOfPath("/stock/005930/")).toBe("stock");
+  expect(isContentPage("stock")).toBe(true);
   expect(isContentPage("board")).toBe(true);
   expect(isContentPage("requests")).toBe(true);
   expect(isContentPage("ops")).toBe(true);
@@ -28,11 +31,13 @@ test("모르는 주소와 시세 수신 현황 주소는 페이지가 아니다"
   expect(pageOfPath("/replay")).toBeNull();
   expect(pageOfPath("/market/x")).toBeNull();
   expect(pageOfPath("/nope")).toBeNull();
+  expect(pageOfPath("/stock")).toBeNull();
+  expect(pageOfPath("/stock/005930/x")).toBeNull();
   expect(pageOfPath("/accumulate")).toBeNull();
 });
 
 test("카드 없는 모양은 차트 작업 화면과 홈을 뺀 모든 페이지에 켠다", () => {
-  expect(new Set(ALL_PAGES.map((page) => page.id).filter(isCardlessPage))).toEqual(new Set(["home", "market", "heatmap", "etf", "board", "requests", "journal", "backtest", "ops"]));
+  expect(new Set(ALL_PAGES.map((page) => page.id).filter(isCardlessPage))).toEqual(new Set(["home", "market", "heatmap", "etf", "board", "requests", "journal", "backtest", "ops", "stock"]));
 });
 
 test("페이지 바탕은 차트 작업 화면과 카드 없는 페이지가 함께 쓴다", () => {

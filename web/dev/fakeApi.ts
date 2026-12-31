@@ -173,6 +173,7 @@ export function fakeApi(screenerScenario: string | undefined): Plugin {
           if (venue !== "combined" && venue !== "krx" && venue !== "nxt") return fail(res, 400, "bad_request", "거래소는 combined, krx, nxt 중 하나입니다");
           return send(res, 200, { available: true, venue, days: [], points: [] });
         }
+        if (/^\/symbols\/[^/]+\/story$/.test(path)) return send(res, 200, { story: null });
         if (path.startsWith("/symbols/")) {
           const code = decodeURIComponent(path.slice("/symbols/".length));
           const s = findSymbol(code);

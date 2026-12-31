@@ -1,7 +1,7 @@
 import type { VisitorAccess } from "../../api/generated/contract/VisitorAccess";
 import { isPageShown, pathOfPage, type PageId, type PageVisibility } from "./pages";
 
-export type RailNavPageId = Exclude<PageId, "market">;
+export type RailNavPageId = Exclude<PageId, "market" | "stock">;
 
 export interface RailNavPage {
   readonly id: RailNavPageId;

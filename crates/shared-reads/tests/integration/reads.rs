@@ -18,6 +18,8 @@ use contract::ticket::AccountId;
 use shared_reads::{AccountDocuments, DocumentFuture, EtfFolders, ReadAccount, Reads, ReadsConfig};
 use tower::ServiceExt;
 
+use crate::story_writer::publish_stories;
+
 const DAY: &str = "20261109";
 const RECEIVED_AT: i64 = 1_792_000_000;
 const KEEP_ALL: Excludes = Excludes { etf_etn: false, preferred: false };
@@ -428,6 +430,33 @@ async fn leading_sectors_show_current_quotes_only_on_the_day_they_were_written_f
 
     std::fs::write(folder.join(format!("{DAY}.json")), "{").unwrap();
     assert_eq!(h.get("/api/heatmap/leading-sectors").await.0, 503);
+}
+
+fn stock_story(code: &str) -> Value {
+    json!({
+        "code": code, "name": "삼성전자", "date": "2026-11-09", "type": "숫자가 받쳐 주는 상승", "title": "이익이 늘었습니다", "lead": "3분기 이익이 늘었습니다.",
+        "up": [{"title": "이익", "text": "이익이 늘었습니다.", "status": "확인됨", "sources": ["N1"]}], "down": [],
+        "events": [{"date": "2026-11-02", "text": "실적을 냈습니다.", "direction": "none", "sources": ["N1"]}],
+        "watch": [{"when": "1월", "title": "4분기 실적", "text": "이익을 봅니다.", "sources": []}], "breaks": ["이익이 줄 때"],
+        "sources": [{"id": "N1", "kind": "article", "label": "이익 늘어", "date": "2026-11-02", "press": "가나일보", "article": {"date": "2026-11-02", "seq": "1", "pressCode": "01", "categoryCode": "02"}}],
+    })
+}
+
+#[tokio::test]
+async fn a_stock_story_is_read_from_the_shared_database_and_a_broken_one_is_an_error() {
+    let h = Harness::start();
+    assert_eq!(h.get("/api/symbols/005930/story").await, (200, json!({"story": null})));
+    let mut written = stock_story("005930");
+    written["model"] = json!("시험");
+    publish_stories(h.shared(), &[written]);
+    assert_eq!(h.get("/api/symbols/005930/story").await, (200, json!({"story": stock_story("005930")})));
+    assert_eq!(h.get("/api/symbols/000660/story").await, (200, json!({"story": null})));
+
+    std::fs::write(h.shared().join("stock-stories/stories.db"), "{").unwrap();
+    assert_eq!(h.get("/api/symbols/005930/story").await.0, 503);
+    for refused in ["/api/symbols/IDX:001/story", "/api/symbols/..%2F005930/story"] {
+        assert_eq!(h.get(refused).await.0, 400, "{refused}");
+    }
 }
 
 #[tokio::test]

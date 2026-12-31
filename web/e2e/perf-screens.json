@@ -24,6 +24,7 @@
     "page-heatmap": { "label": "히트맵 페이지", "openTarget": 332, "page": "/heatmap", "noScroll": "지도를 화면 크기에 맞춰 모두 그린다. 목록은 page-heatmap-list가 잰다" },
     "page-heatmap-list": { "label": "히트맵 페이지의 리스트", "openTarget": 343, "page": "/heatmap" },
     "page-etf": { "label": "ETF 페이지", "openTarget": 368, "page": "/etf" },
+    "page-stock": { "label": "종목 분석 페이지", "openTarget": 380, "page": "/stock/:code" },
     "page-board": { "label": "게시판 페이지", "openTarget": 355, "page": "/board" },
     "page-board-post": { "label": "게시판 글 페이지", "openTarget": 341, "page": "/board/:postId" },
     "page-requests": { "label": "요청사항 페이지", "openTarget": 338, "page": "/requests" },

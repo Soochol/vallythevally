@@ -1,5 +1,6 @@
 import argparse
 import json
+import shlex
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -8,15 +9,20 @@ from pathlib import Path
 
 import facts
 import writer
+from stored_story import NotPublishable, stored_story
 
 HERE = Path(__file__).resolve().parent
 KEPT = Path.home() / ".local/state/vallythevally/stories"
 KST = timezone(timedelta(hours=9))
 DEPLOY_CONFIG = Path.home() / ".config/vally/deploy.json"
 PREVIEW_PORT = 8082
+SERVED_SHARED_DIR = "vally-data/hoga/shared"
 NEWS_DAYS = 60
 MODEL = "claude-sonnet-5-6"
 WRITERS = 4
+BATCH = 10
+FAILURES_TO_STOP = 6
+RANKINGS = {"상위": "top", "시가총액": "largest"}
 
 
 def folder(day):
@@ -42,10 +48,14 @@ def server_host():
     return json.loads(DEPLOY_CONFIG.read_text())["host"]
 
 
+def ssh(*words):
+    return ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "ServerAliveInterval=30", server_host(), *words]
+
+
 def server_command(request):
     program = (HERE / "selection.py").read_text() + (HERE / "remote_reader.py").read_text()
     quoted = "'" + json.dumps(request, ensure_ascii=False).replace("'", "'\\''") + "'"
-    return ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", server_host(), "python3", "-I", "-c", '"$(cat)"', quoted], program
+    return ssh("python3", "-I", "-c", '"$(cat)"', quoted), program
 
 
 def server_lines(request):
@@ -65,8 +75,8 @@ def since(day):
 
 def wanted(args):
     request = {"port": PREVIEW_PORT, "today": args.date, "since": since(args.date)}
-    if len(args.stocks) == 2 and args.stocks[0] == "상위":
-        request["top"] = int(args.stocks[1])
+    if len(args.stocks) == 2 and args.stocks[0] in RANKINGS:
+        request[RANKINGS[args.stocks[0]]] = int(args.stocks[1])
     else:
         request["stocks"] = args.stocks
     found = next(server_lines({**request, "list": True}))
@@ -78,7 +88,11 @@ def wanted(args):
 
 def prepare(args):
     request, found = wanted(args)
-    missing = [stock["code"] for stock in found if args.again or not source_path(args.date, stock["code"]).exists()]
+    return gather(args, request, [stock["code"] for stock in found])
+
+
+def gather(args, request, codes):
+    missing = [code for code in codes if args.again or not source_path(args.date, code).exists()]
     if missing:
         for source in server_lines({"port": request["port"], "today": request["today"], "since": request["since"], "stocks": missing}):
             if source.get("failed"):
@@ -86,7 +100,7 @@ def prepare(args):
                 continue
             save(source_path(args.date, source["code"]), source)
             print(f"{source['name']}: 해설 기사 {source['counts']['explaining']}건에서 {len(source['articles'])}건, 공시 {source['counts']['filings']}건에서 {len(source['filings'])}건, {facts.story_type(source)}", flush=True)
-    return [stock["code"] for stock in found if source_path(args.date, stock["code"]).exists()]
+    return [code for code in codes if source_path(args.date, code).exists()]
 
 
 def write_one(day, code, model, again):
@@ -99,7 +113,7 @@ def write_one(day, code, model, again):
     try:
         result = writer.write_story(source, model)
     except (writer.WriterFailed, subprocess.TimeoutExpired) as failure:
-        return {"name": source["name"], "skipped": f"문장을 받지 못했습니다: {failure}"}
+        return {"name": source["name"], "skipped": f"문장을 받지 못했습니다: {failure}", "failed": True}
     save(path, result)
     return result
 
@@ -114,10 +128,17 @@ def result_line(result):
 
 
 def propose(args):
-    codes = prepare(args)
+    request, found = wanted(args)
+    codes = [stock["code"] for stock in found]
+    failures = 0
     with ThreadPoolExecutor(WRITERS) as pool:
-        for result in pool.map(lambda code: write_one(args.date, code, args.model, args.again), codes):
-            print(result_line(result), flush=True)
+        for start in range(0, len(codes), BATCH):
+            ready = gather(args, request, codes[start:start + BATCH])
+            for result in pool.map(lambda code: write_one(args.date, code, args.model, args.again), ready):
+                print(result_line(result), flush=True)
+                failures = failures + 1 if result.get("failed") else 0
+            if failures >= FAILURES_TO_STOP:
+                raise SystemExit("문장을 잇달아 받지 못해 멈췄습니다. 같은 명령을 다시 실행하면 이어서 합니다")
     print(f"저장한 곳: {folder(args.date)}")
 
 
@@ -140,15 +161,53 @@ def show(args):
         print()
 
 
+def publishable(day, codes, model):
+    ready, left_out = [], []
+    for code in codes:
+        path = story_path(day, code, model)
+        if not path.exists():
+            left_out.append((code, "쓴 이야기가 없습니다"))
+            continue
+        try:
+            ready.append(stored_story(json.loads(path.read_text()), json.loads(source_path(day, code).read_text())))
+        except NotPublishable as reason:
+            left_out.append((code, str(reason)))
+    return ready, left_out
+
+
+def send(stories):
+    program = shlex.quote((HERE / "remote_writer.py").read_text())
+    done = subprocess.run(ssh("python3", "-I", "-c", program, SERVED_SHARED_DIR), input=json.dumps(stories, ensure_ascii=False), capture_output=True, text=True)
+    if done.returncode:
+        raise SystemExit(f"서버에 쓰지 못했습니다: {done.stderr.strip()[-300:]}")
+    return json.loads(done.stdout)
+
+
+def publish(args):
+    _, found = wanted(args)
+    names = {stock["code"]: stock["name"] for stock in found}
+    ready, left_out = publishable(args.date, list(names), args.model)
+    for code, reason in left_out:
+        print(f"{names[code]}: 올리지 않습니다. {reason}")
+    if args.dry_run or not ready:
+        print(f"올릴 종목 {len(ready)}개")
+        if ready:
+            print(json.dumps(ready[0], ensure_ascii=False, indent=1))
+        return
+    print(f"올린 종목 {send(ready)['written']}개")
+
+
 def parser():
     top = argparse.ArgumentParser(prog="retrading_story.py")
     commands = top.add_subparsers(dest="command", required=True)
-    for name, run in (("prepare", prepare), ("propose", propose), ("show", show)):
+    for name, run in (("prepare", prepare), ("propose", propose), ("show", show), ("publish", publish)):
         command = commands.add_parser(name)
         command.add_argument("stocks", nargs="+")
         command.add_argument("--date", default=datetime.now(KST).date().isoformat())
         command.add_argument("--model", default=MODEL)
         command.add_argument("--again", action="store_true")
+        if run is publish:
+            command.add_argument("--dry-run", action="store_true")
         command.set_defaults(run=run)
     return top
 

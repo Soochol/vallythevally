@@ -1,4 +1,4 @@
-export type PageId = "workspace" | "home" | "market" | "heatmap" | "etf" | "board" | "requests" | "journal" | "backtest" | "ops";
+export type PageId = "workspace" | "home" | "market" | "heatmap" | "etf" | "board" | "requests" | "journal" | "backtest" | "ops" | "stock";
 
 export interface PageEntry {
   id: PageId;
@@ -20,7 +20,10 @@ export const RAIL_PAGES = [
 
 export const HOME_PAGE = { id: "home", path: "/", label: "시장" } as const satisfies PageEntry;
 
-export const ALL_PAGES: readonly PageEntry[] = [...RAIL_PAGES, HOME_PAGE];
+export const STOCK_PATH = "/stock/:code";
+export const STOCK_PAGE = { id: "stock", path: STOCK_PATH, label: "종목 분석" } as const satisfies PageEntry;
+
+export const ALL_PAGES: readonly PageEntry[] = [...RAIL_PAGES, HOME_PAGE, STOCK_PAGE];
 
 type RailPage = (typeof RAIL_PAGES)[number];
 
@@ -50,14 +53,17 @@ export function pageOfPath(pathname: string): PageId | null {
   if (path === JOURNAL_ANALYTICS_PATH || path === JOURNAL_REVIEW_PATH) return "journal";
   if (path === "/board" || path.startsWith("/board/")) return "board";
   if (path === "/requests" || path.startsWith("/requests/")) return "requests";
+  if (/^\/stock\/[^/]+$/.test(path)) return "stock";
   return ALL_PAGES.find((page) => page.path === path)?.id ?? null;
 }
 
 export const pathOfPage = (id: PageId): string => ALL_PAGES.find((page) => page.id === id)!.path;
 
+export const stockPagePath = (code: string): string => STOCK_PATH.replace(":code", encodeURIComponent(code));
+
 export const labelOfPage = (id: PageId): string => ALL_PAGES.find((page) => page.id === id)!.label;
 
-const CARDLESS_PAGES: ReadonlySet<PageId> = new Set<PageId>(["home", "market", "heatmap", "etf", "board", "requests", "journal", "backtest", "ops"]);
+const CARDLESS_PAGES: ReadonlySet<PageId> = new Set<PageId>(["home", "market", "heatmap", "etf", "board", "requests", "journal", "backtest", "ops", "stock"]);
 
 export const isCardlessPage = (id: PageId): boolean => CARDLESS_PAGES.has(id);
 
@@ -65,7 +71,7 @@ export const usesPageBackground = (id: PageId): boolean => id === "workspace" ||
 
 export type NonWorkspacePageId = Exclude<PageId, "workspace">;
 
-export type ContentPageId = "market" | "heatmap" | "etf" | "board" | "requests" | "journal" | "backtest" | "ops";
+export type ContentPageId = "market" | "heatmap" | "etf" | "board" | "requests" | "journal" | "backtest" | "ops" | "stock";
 
 export const isContentPage = (id: PageId): id is ContentPageId =>
   id === "market" ||
@@ -75,4 +81,5 @@ export const isContentPage = (id: PageId): id is ContentPageId =>
   id === "requests" ||
   id === "journal" ||
   id === "backtest" ||
-  id === "ops";
+  id === "ops" ||
+  id === "stock";

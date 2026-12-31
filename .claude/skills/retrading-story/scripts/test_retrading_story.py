@@ -1,9 +1,18 @@
+import contextlib
 import copy
+import json
+import sqlite3
+import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 
 import checks
 import facts
+import remote_writer
+import retrading_story
 import selection
+import stored_story
 import writer
 
 
@@ -122,6 +131,76 @@ class Writer(unittest.TestCase):
     def test_headline_that_stays_wrong_is_held(self):
         wrong = {**STORY, "lead": "영업이익이 210조원입니다."}
         self.assertTrue(writer.write_story(SOURCE, "시험", lambda model, prompt: (wrong, {"usd": 0.1}))["held"])
+
+
+class Publishing(unittest.TestCase):
+    def source(self):
+        coded = {"seq": "00012", "pressCode": "06", "categoryCode": "02"}
+        return {**SOURCE, "articles": [{**item, **coded} for item in SOURCE["articles"]], "filings": [{**news("가나전자(주) 유상증자결정", "코스피공시"), **coded}]}
+
+    def result(self, **changes):
+        story = {**STORY, "events": [
+            {"date": "2026-12-04", "text": "증자를 정했습니다.", "direction": "down", "sources": ["D1"]},
+            {"date": "2026-12-02", "text": "실적을 냈습니다.", "direction": "up", "sources": ["N1", "F1"]},
+        ]}
+        return {"code": "000001", "name": "가나전자", "date": "2026-12-30", "type": "숫자가 받쳐 주는 상승", "model": "시험", "held": False, "story": story, "facts": [{"id": "F1", "name": "주가", "text": "올랐다"}, {"id": "F2", "name": "수급", "text": "샀다"}], **changes}
+
+    def test_story_keeps_only_cited_sources_and_orders_events(self):
+        stored = stored_story.stored_story(self.result(), self.source())
+        self.assertEqual([event["date"] for event in stored["events"]], ["2026-12-02", "2026-12-04"])
+        self.assertEqual([(item["id"], item["kind"], item["label"]) for item in stored["sources"]], [("F1", "fact", "주가"), ("N1", "article", "가나전자 3분기 영업이익 107조원"), ("D1", "filing", "가나전자(주) 유상증자결정")])
+        self.assertIsNone(stored["sources"][0]["article"])
+        self.assertEqual(stored["sources"][1]["article"], {"date": "2026-12-02", "seq": "00012", "pressCode": "06", "categoryCode": "02"})
+        self.assertEqual(set(stored), {"code", "name", "date", "type", "model", "title", "lead", "up", "down", "events", "watch", "breaks", "sources"})
+
+    def test_held_missing_and_unknown_source_stories_are_left_out(self):
+        unknown = self.result()
+        unknown["story"]["events"][0]["sources"] = ["N99"]
+        saved = {"000001": self.result(), "000002": self.result(held=True), "000003": unknown}
+        with tempfile.TemporaryDirectory() as kept, mock.patch.object(retrading_story, "KEPT", Path(kept)):
+            for code, result in saved.items():
+                retrading_story.save(retrading_story.story_path("2026-12-30", code, "m"), {**result, "code": code})
+                retrading_story.save(retrading_story.source_path("2026-12-30", code), {**self.source(), "code": code})
+            ready, left_out = retrading_story.publishable("2026-12-30", [*saved, "000004"], "m")
+        self.assertEqual([story["code"] for story in ready], ["000001"])
+        self.assertEqual([code for code, _ in left_out], ["000002", "000003", "000004"])
+
+    def stored(self, code, date="2026-12-30", **changes):
+        return {**stored_story.stored_story(self.result(), self.source()), "code": code, "date": date, **changes}
+
+    def rows(self, shared, columns="code, date, title"):
+        with contextlib.closing(sqlite3.connect(Path(shared) / "stock-stories" / "stories.db")) as database:
+            return database.execute(f"SELECT {columns} FROM stories ORDER BY code, date").fetchall()
+
+    def test_server_keeps_every_date_and_replaces_the_same_date(self):
+        with tempfile.TemporaryDirectory() as shared:
+            self.assertEqual(remote_writer.store(shared, [self.stored("000001"), self.stored("000002")]), {"written": 2})
+            remote_writer.store(shared, [self.stored("000001", title="고친 글"), self.stored("000001", "2026-12-29", title="지난 글")])
+            self.assertEqual(self.rows(shared), [("000001", "2026-12-29", "지난 글"), ("000001", "2026-12-30", "고친 글"), ("000002", "2026-12-30", "이익은 늘었습니다")])
+            kind, model, body = self.rows(shared, "type, model, body")[0]
+            self.assertEqual((kind, model), ("숫자가 받쳐 주는 상승", "시험"))
+            self.assertEqual(set(json.loads(body)), {"name", "lead", "up", "down", "events", "watch", "breaks", "sources"})
+            self.assertEqual([path.name for path in (Path(shared) / "stock-stories").iterdir()], ["stories.db"])
+
+    def test_one_refused_story_leaves_the_server_as_it_was(self):
+        mixed = [self.stored("000002"), self.stored("000003", "20261230")]
+        with tempfile.TemporaryDirectory() as shared:
+            with self.assertRaises(sqlite3.IntegrityError):
+                remote_writer.store(shared, mixed)
+            self.assertFalse((Path(shared) / "stock-stories" / "stories.db").exists())
+            remote_writer.store(shared, [self.stored("000001")])
+            with self.assertRaises(sqlite3.IntegrityError):
+                remote_writer.store(shared, mixed)
+            self.assertEqual([code for code, _, _ in self.rows(shared)], ["000001"])
+
+    def test_another_schema_version_is_not_written(self):
+        with tempfile.TemporaryDirectory() as shared:
+            remote_writer.store(shared, [self.stored("000001")])
+            with contextlib.closing(sqlite3.connect(Path(shared) / "stock-stories" / "stories.db")) as database:
+                database.execute("PRAGMA user_version = 2")
+            with self.assertRaises(SystemExit):
+                remote_writer.store(shared, [self.stored("000002")])
+            self.assertEqual(len(self.rows(shared)), 1)
 
 
 if __name__ == "__main__":

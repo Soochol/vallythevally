@@ -23,6 +23,8 @@ mod replay_day;
 mod scene;
 mod shared_boards;
 mod stored_days;
+#[path = "../support/story_writer.rs"]
+mod story_writer;
 mod table;
 
 use std::panic::AssertUnwindSafe;

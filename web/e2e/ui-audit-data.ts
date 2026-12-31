@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import type { Fundamentals } from "../src/api/generated/Fundamentals";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { DEFAULT_LAYOUT_ID, cell, expect, type Scenario } from "./harness";
 
@@ -29,7 +30,7 @@ export const marketWindows = (...kinds: LayoutWindow["kind"][]): LayoutWindow[] 
 
 export function serveMarketData(scenario: Scenario): void {
   scenario.reply((url) => url.pathname === "/api/symbols/005930/fundamentals", {
-    body: { symbol: "005930", upperLimit: 91_000, lowerLimit: 49_000, marketCap: 82_400_000_000, listedShares: null, per: 14.21, pbr: 1.1, roe: null, eps: null, bps: null, foreignExhaustionRate: 54.12, high52w: 88_000, low52w: 51_000 },
+    body: { symbol: "005930", upperLimit: 91_000, lowerLimit: 49_000, marketCap: 82_400_000_000, listedShares: null, per: 14.21, pbr: 1.1, roe: null, eps: null, bps: null, foreignExhaustionRate: 54.12, creditRate: 0.32, high52w: 88_000, low52w: 51_000 } satisfies Fundamentals,
   });
   scenario.reply((url) => url.pathname === "/api/symbols/005930/trades", {
     body: {
