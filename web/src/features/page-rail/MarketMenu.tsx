@@ -1,5 +1,5 @@
 import { entryOfView, MARKET_VIEWS, sectionDomId, sectionOf } from "../market-page/marketSections";
-import { scrollBehavior, scrollToView } from "../market-page/useMarketScroll";
+import { goToView } from "../market-page/useMarketScroll";
 import { NavMenu } from "./NavMenu";
 import { NavPageItem } from "./NavPageItem";
 import type { RailNavPage } from "./railModel";
@@ -21,7 +21,7 @@ export function MarketMenu({ pages }: { readonly pages: readonly RailNavPage[] }
             {views.length > 0 && (
               <div role="group" aria-label="시장 구획" className="market-menu-views">
                 {views.map((view) => (
-                  <button key={view} type="button" role="menuitem" className="site-nav-pop-item" onClick={() => { close(); scrollToView(view, scrollBehavior()); }}>
+                  <button key={view} type="button" role="menuitem" className="site-nav-pop-item" onClick={() => { close(); goToView(view); }}>
                     {sectionOf(entryOfView(view)).title}
                   </button>
                 ))}

@@ -24,6 +24,24 @@ export function scrollToView(view: MarketView, behavior: ScrollBehavior): void {
   target.scrollIntoView({ behavior, block: "start" });
 }
 
+let leaveView: AbortController | null = null;
+
+export function goToView(view: MarketView): void {
+  leaveView?.abort();
+  const target = document.getElementById(sectionDomId(entryOfView(view)));
+  if (target === null) return;
+  const leave = new AbortController();
+  leaveView = leave;
+  const settle = () => {
+    leave.abort();
+    scrollToView(view, "instant");
+  };
+  findScrollRoot(target)?.addEventListener("scrollend", settle, { signal: leave.signal });
+  window.setTimeout(() => leave.abort(), SETTLE_MS);
+  for (const name of USER_INPUT_EVENTS) window.addEventListener(name, () => leave.abort(), { capture: true, passive: true, signal: leave.signal });
+  scrollToView(view, scrollBehavior());
+}
+
 export function useScrolledPast(anchorRef: RefObject<HTMLElement | null>): boolean {
   const [past, setPast] = useState(false);
   useEffect(() => {
