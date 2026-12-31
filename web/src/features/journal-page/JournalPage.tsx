@@ -40,7 +40,7 @@ import { buildPatternReadings, patternIndexOf, type PatternStatus } from "./jour
 import { useJournalStore } from "./journalStore";
 import type { JournalTrade } from "./journalTypes";
 import { openSales, salesMatchingFilters, summaryWithSales, withRealizedCosts, type OpenSale, type SaleStatus } from "./realizedTrades";
-import { isReviewed, matchesQuick } from "./review";
+import { matchesQuick } from "./review";
 import { type JournalTab, journalTabOf, JournalTabs } from "./JournalTabs";
 import { JournalStudioView } from "./JournalStudioView";
 import { PhoneJournalView } from "./PhoneJournalView";
@@ -433,13 +433,13 @@ function JournalContent({ tab, publicMode, desktop }: ContentProps) {
 
   const visibleList = useMemo(
     () =>
-      filteredTrades.filter((t) => matchesQuick(t, quick, (trade) => isReviewed(trade, notes[trade.id]))),
-    [filteredTrades, quick, notes],
+      filteredTrades.filter((t) => matchesQuick(t, quick)),
+    [filteredTrades, quick],
   );
 
   const visibleHeld = useMemo(
-    () => filteredHeld.filter((t) => matchesQuick(t, quick, (trade) => isReviewed(trade, notes[trade.id]))),
-    [filteredHeld, quick, notes],
+    () => filteredHeld.filter((t) => matchesQuick(t, quick)),
+    [filteredHeld, quick],
   );
 
   const summary = useMemo(

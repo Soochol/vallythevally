@@ -55,9 +55,8 @@ test("사기만 한 종목은 산 주에 보유 중으로 열리고 메모를 �
   await expect(page.getByTestId("journal-summary-net")).toContainText("0원");
   await expect(page.getByText("12.10 11:12 매수 · 90주 보유")).toBeVisible();
   await expect(page.getByTestId("journal-detail-pnl")).toContainText("평가손익");
-  await expect(page.getByTestId("journal-review-progress")).toContainText("복기 0/1");
   await page.getByTestId("journal-memo-input").fill("눌림에서 샀다");
-  await expect(page.getByTestId("journal-review-progress")).toContainText("복기 1/1");
+  await expect(page.getByTestId("journal-memo-input")).toHaveValue("눌림에서 샀다");
 
   await page.getByRole("button", { name: "이전 기간", exact: true }).click();
   await expect(held).toHaveCount(0);

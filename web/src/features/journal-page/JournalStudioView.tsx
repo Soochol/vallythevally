@@ -230,8 +230,6 @@ export function JournalStudioView({
 
   const selectedNote = selectedTrade ? resolveNote(selectedTrade, notes) : null;
   const reviewed = useCallback((trade: JournalTrade) => isReviewed(trade, notes[trade.id]), [notes]);
-  const reviewable = useMemo(() => [...filteredTrades, ...held.filtered], [filteredTrades, held.filtered]);
-  const reviewedCount = useMemo(() => reviewable.filter(reviewed).length, [reviewable, reviewed]);
   const ordered = useMemo(() => rows.flatMap((row) => row.trades), [rows]);
   const upcoming = nextUnreviewed(ordered, selectedTrade?.id ?? "", reviewed);
 
@@ -351,8 +349,6 @@ export function JournalStudioView({
         symbols={periodSymbols}
         tokens={extraTokens}
         summary={summary}
-        reviewedCount={reviewedCount}
-        tradeCount={reviewable.length}
         isSyncingHistory={isSyncingHistory}
         pendingDays={pendingDays}
         fillRequest={fillRequest}
@@ -382,12 +378,10 @@ export function JournalStudioView({
               rows={soldRows}
               saleStatusOf={saleStatusOf}
               sort={sort}
-              quick={quick}
               activeKey={activeRow?.key ?? null}
               filtered={tokens.length > 0 || quick !== "all"}
               syncing={isSyncingHistory}
               demoOffered={!hasRealTrades && !demoMode}
-              reviewed={reviewed}
               onSort={setSort}
               onSelect={pickRow}
               onClear={() => clearFilter("*")}

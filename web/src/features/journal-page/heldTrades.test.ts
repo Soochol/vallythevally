@@ -79,7 +79,7 @@ describe("보유 중인 거래", () => {
   test("당일·스윙과 판 뒤에야 정해지는 조건에는 걸리지 않는다", () => {
     const [held] = heldOf([day(TODAY, execution("buy", "1", "11:12:00", 80, 1_000))], 80);
     const matches = (filters: Partial<typeof EMPTY_FILTERS>) => matchesHeldFilter(held!, { ...EMPTY_FILTERS, ...filters }, {}, true, new Map());
-    expect(["all", "intraday", "swing", "unreviewed"].map((quick) => matchesQuick(held!, quick as "all", () => false))).toEqual([true, false, false, true]);
+    expect((["all", "intraday", "swing"] as const).map((quick) => matchesQuick(held!, quick))).toEqual([true, false, false]);
     expect([matches({}), matches({ sym: "005930" }), matches({ ret: 0 }), matches({ hold: 0 })]).toEqual([true, true, false, false]);
   });
 

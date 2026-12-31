@@ -9,7 +9,7 @@ export type PeriodOptionalColumn = "cost" | "cum" | "rr" | "avg" | "mdd";
 export type PeriodSortKey = "time" | "n" | "win" | "buy" | "sell" | "cost" | "pnl" | "ret" | "cum" | "rr" | "avg" | "mdd";
 export type JournalDistMode = "hold" | "ret";
 export type JournalSort = "time" | "pnl" | "ret";
-export type JournalQuickFilter = "all" | "intraday" | "swing" | "scaled" | "unreviewed";
+export type JournalQuickFilter = "all" | "intraday" | "swing" | "scaled";
 export type JournalTf = "1" | "3" | "5" | "10" | "D";
 
 export const JOURNAL_TFS: readonly { readonly tf: JournalTf; readonly label: string }[] = [
