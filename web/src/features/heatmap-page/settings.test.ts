@@ -85,7 +85,7 @@ describe("기본값과 주소 파싱", () => {
       zoom: null,
     });
     expect(defaultSettingsFor("board")).toEqual(DEFAULT_SETTINGS);
-    expect(HEATMAP_VIEWS).toEqual(["list", "board", "leading"]);
+    expect(HEATMAP_VIEWS).toEqual(["leading", "board", "list"]);
     expect(MAP_LAYOUTS).toEqual(["all", "themes"]);
     expect(parseSettings(new URLSearchParams(""))).toEqual(DEFAULT_SETTINGS);
     expect(

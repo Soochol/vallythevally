@@ -16,11 +16,11 @@ const row = (page: Page, code: string) => main(page).locator(`.hm-list-row[data-
 const table = (): HeatmapTable => structuredClone(HEATMAP_TABLE);
 const watched = (scenario: Scenario, code: string) => scenario.live.messages.some((m) => m.type === "watch" && m.symbols.includes(code));
 
-test("보기 탭은 리스트·히트맵·주도섹터 순서이고 히트맵이 기본이며 흐름 비교와 테마 편집 버튼은 없다", async ({ page, scenario }) => {
+test("보기 탭은 주도섹터·히트맵·리스트 순서이고 히트맵이 기본이며 흐름 비교와 테마 편집 버튼은 없다", async ({ page, scenario }) => {
   seedHeatmapThemes(scenario, table());
   await page.goto("/heatmap?source=kiwoom");
   const tabs = main(page).getByRole("tablist", { name: "보기" }).getByRole("tab");
-  await expect(tabs).toHaveText(["리스트", "히트맵", "주도섹터"]);
+  await expect(tabs).toHaveText(["주도섹터", "히트맵", "리스트"]);
   await expect(main(page).getByRole("tab", { name: "히트맵" })).toHaveAttribute("aria-selected", "true");
   await expect(main(page).getByRole("tab", { name: "흐름 비교" })).toHaveCount(0);
   await expect(main(page).getByRole("button", { name: "테마 편집" })).toHaveCount(0);
