@@ -296,18 +296,30 @@ fn is_holiday_in_dirs(guard: &mut CalendarFileCache, dirs: &[PathBuf], date: Kst
     dirs.iter().any(|dir| guard.holiday_for(&dir.join(format!("holidays-{year}.json")), year, target))
 }
 
-fn is_closed_in_dirs(guard: &mut CalendarFileCache, dirs: &[PathBuf], date: KstDate) -> Option<bool> {
+fn override_in_dirs(guard: &mut CalendarFileCache, dirs: &[PathBuf], date: KstDate) -> Option<DayOverride> {
     let target = date_yyyymmdd_u32(date);
-    for dir in dirs {
-        let path = dir.join("overrides.json");
-        if let Some(ov) = guard.override_for(&path, target) {
-            return Some(ov.closed);
-        }
+    dirs.iter().find_map(|dir| guard.override_for(&dir.join("overrides.json"), target))
+}
+
+fn is_closed_in_dirs(guard: &mut CalendarFileCache, dirs: &[PathBuf], date: KstDate) -> Option<bool> {
+    if let Some(ov) = override_in_dirs(guard, dirs, date) {
+        return Some(ov.closed);
     }
-    if is_holiday_in_dirs(guard, dirs, date) {
+    if is_holiday_in_dirs(guard, dirs, date) || is_year_end_closure_in_dirs(guard, dirs, date) {
         return Some(true);
     }
     None
+}
+
+fn is_year_end_closure_in_dirs(guard: &mut CalendarFileCache, dirs: &[PathBuf], date: KstDate) -> bool {
+    if date.month() != 12 {
+        return false;
+    }
+    let jan1_in_holidays = KstDate::new(date.year(), 1, 1).is_some_and(|jan1| is_holiday_in_dirs(guard, dirs, jan1));
+    year_end_closure(date.year(), jan1_in_holidays, |day| match day {
+        ClosureCheck::Holiday(day) => is_holiday_in_dirs(guard, dirs, day),
+        ClosureCheck::ClosedOverride(day) => override_in_dirs(guard, dirs, day).is_some_and(|ov| ov.closed),
+    }) == Some(date)
 }
 
 fn is_trading_day_in_dirs(guard: &mut CalendarFileCache, dirs: &[PathBuf], date: KstDate) -> bool {
@@ -315,6 +327,21 @@ fn is_trading_day_in_dirs(guard: &mut CalendarFileCache, dirs: &[PathBuf], date:
         Some(closed) => !closed,
         None => is_weekday(date),
     }
+}
+
+enum ClosureCheck {
+    Holiday(KstDate),
+    ClosedOverride(KstDate),
+}
+
+fn year_end_closure(year: i32, jan1_in_holidays: bool, mut is_closed: impl FnMut(ClosureCheck) -> bool) -> Option<KstDate> {
+    if !jan1_in_holidays {
+        return None;
+    }
+    let year_end = KstDate::new(year, 12, 31)?;
+    (1..=31).rev().filter_map(|day| KstDate::new(year, 12, day)).find(|&day| {
+        is_weekday(day) && !is_closed(ClosureCheck::Holiday(day)) && (day == year_end || !is_closed(ClosureCheck::ClosedOverride(day)))
+    })
 }
 
 fn first_trading_day_of_january(year: i32, jan1_in_holidays: bool, mut is_trading_day: impl FnMut(KstDate) -> bool) -> Option<KstDate> {
@@ -416,6 +443,17 @@ impl TradingDayCalendar {
                 holidays.extend(dates.iter().copied());
             }
         }
+        let year_end_closures: Vec<u32> = new_year_holiday_years
+            .iter()
+            .filter_map(|&year| {
+                year_end_closure(year, true, |check| match check {
+                    ClosureCheck::Holiday(day) => holidays.contains(&date_yyyymmdd_u32(day)),
+                    ClosureCheck::ClosedOverride(day) => overrides.get(&date_yyyymmdd_u32(day)).is_some_and(|ov: &DayOverride| ov.closed),
+                })
+            })
+            .map(date_yyyymmdd_u32)
+            .collect();
+        holidays.extend(year_end_closures);
         Self { overrides, holidays, new_year_holiday_years }
     }
 
@@ -589,6 +627,48 @@ mod tests {
         assert!(is_trading_day(&paths, day(2026, 12, 25)));
         assert_eq!(is_closed_by_calendar_files(&paths, day(2026, 12, 31)), Some(true));
         assert!(!is_trading_day(&paths, day(2026, 12, 31)));
+    }
+
+    #[tokio::test]
+    async fn krx_year_end_closure_is_december_31_or_the_last_trading_day_before_it() {
+        let cases: [(i32, &str, &str, KstDate, KstDate); 6] = [
+            (2026, "", "", day(2026, 12, 31), day(2026, 12, 30)),
+            (2022, "", "", day(2022, 12, 30), day(2022, 12, 29)),
+            (2023, "", "", day(2023, 12, 29), day(2023, 12, 28)),
+            (2024, r#",{"date":20241231}"#, "", day(2024, 12, 30), day(2024, 12, 27)),
+            (2022, "", r#"{"kind":"closed","date":20221230}"#, day(2022, 12, 29), day(2022, 12, 28)),
+            (2026, "", r#"{"kind":"closed","date":20261231}"#, day(2026, 12, 31), day(2026, 12, 30)),
+        ];
+        for (year, more_holidays, overrides, closure, trading_day) in cases {
+            let dir = tempfile::tempdir().unwrap();
+            let cal = dir.path().join("calendar");
+            std::fs::create_dir_all(&cal).unwrap();
+            std::fs::write(cal.join(format!("holidays-{year}.json")), format!(r#"{{"version":1,"year":{year},"holidays":[{{"date":{year}0101}}{more_holidays}]}}"#)).unwrap();
+            std::fs::write(cal.join("overrides.json"), format!(r#"{{"version":1,"days":[{overrides}]}}"#)).unwrap();
+            let paths = CollectorPaths::shared_only(dir.path().to_path_buf());
+
+            assert!(!is_trading_day(&paths, closure), "{closure:?}");
+            assert!(is_trading_day(&paths, trading_day), "{trading_day:?}");
+            let calendar = TradingDayCalendar::load(&paths, [year]);
+            assert!(!calendar.is_trading_day(closure), "{closure:?}");
+            assert!(calendar.is_trading_day(trading_day), "{trading_day:?}");
+            let snapshot = CalendarSnapshot::load_async(paths, closure).await;
+            assert!(snapshot.market_closed_today, "{closure:?}");
+            assert!(snapshot.closed_days.unwrap().contains(&format!("{:08}", date_yyyymmdd_u32(closure))), "{closure:?}");
+        }
+    }
+
+    #[test]
+    fn an_open_override_wins_over_the_year_end_closure() {
+        let dir = tempfile::tempdir().unwrap();
+        let cal = dir.path().join("calendar");
+        std::fs::create_dir_all(&cal).unwrap();
+        std::fs::write(cal.join("holidays-2026.json"), r#"{"version":1,"year":2026,"holidays":[{"date":20260101}]}"#).unwrap();
+        std::fs::write(cal.join("overrides.json"), r#"{"version":1,"days":[{"kind":"open","date":20261231}]}"#).unwrap();
+        let paths = CollectorPaths::shared_only(dir.path().to_path_buf());
+
+        assert!(is_trading_day(&paths, day(2026, 12, 31)));
+        assert!(TradingDayCalendar::load(&paths, [2026]).is_trading_day(day(2026, 12, 31)));
     }
 
     #[test]
