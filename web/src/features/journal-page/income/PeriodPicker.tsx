@@ -1,8 +1,8 @@
-import { type RefObject, useMemo, useState } from "react";
+import { type RefObject, useState } from "react";
 import type { DayRange } from "../../../journal/realizedSales";
 import { Popover } from "../../../ui/Popover";
 import { PopoverFrame } from "../../overlay/PopoverFrame";
-import { monthCells, monthRange, periodPresets, rangeText } from "./incomeModel";
+import { monthCells, monthRange, periodPresets, rangeText, yearPage } from "./incomeModel";
 
 interface Props {
   readonly anchor: RefObject<HTMLElement | null>;
@@ -10,8 +10,6 @@ interface Props {
   readonly shown: DayRange;
   readonly first: string;
   readonly today: string;
-  readonly pnlByDay: ReadonlyMap<string, number>;
-  readonly onYear: (year: number) => void;
   readonly onPick: (range: DayRange) => void;
   readonly onClose: () => void;
 }
@@ -21,29 +19,20 @@ const MONTHS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const;
 const ordered = (left: string, right: string): DayRange => (left <= right ? [left, right] : [right, left]);
 const sameRange = (left: DayRange | null, right: DayRange): boolean => left !== null && left[0] === right[0] && left[1] === right[1];
 
-function PnlDot({ pnl }: { readonly pnl: number | undefined }) {
-  return pnl === undefined ? null : <i aria-hidden="true" className={pnl < 0 ? "jrn-bg-dn" : "jrn-bg-up"} />;
-}
-
-export function PeriodPicker({ anchor, picked, shown, first, today, pnlByDay, onYear, onPick, onClose }: Props) {
+export function PeriodPicker({ anchor, picked, shown, first, today, onPick, onClose }: Props) {
   const [year, setYear] = useState(() => Number(shown[1].slice(0, 4)));
   const [month, setMonth] = useState(() => Number(shown[1].slice(5, 7)));
   const [start, setStart] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
-  const firstYear = Number(first.slice(0, 4));
-  const years = Array.from({ length: Number(today.slice(0, 4)) - firstYear + 1 }, (_, index) => firstYear + index);
+  const years = yearPage(year, first, today);
+  const olderYear = years[0]! - 1;
+  const newerYear = years.at(-1)! + 1;
   const cells = monthCells(year, month, first, today);
   const marked = start === null ? (picked ?? shown) : ordered(start, over ?? start);
-  const pnlByMonth = useMemo(() => {
-    const months = new Map<string, number>();
-    for (const [day, pnl] of pnlByDay) months.set(day.slice(0, 7), (months.get(day.slice(0, 7)) ?? 0) + pnl);
-    return months;
-  }, [pnlByDay]);
   const showYear = (next: number) => {
     const openMonths = MONTHS.filter((each) => monthOpen(next, each));
     setYear(next);
     setMonth((current) => (openMonths.includes(current as (typeof MONTHS)[number]) ? current : (openMonths.at(-1) ?? current)));
-    onYear(next);
   };
   const monthOpen = (inYear: number, each: number): boolean => {
     const [from, to] = monthRange(inYear, each, first, today);
@@ -68,11 +57,17 @@ export function PeriodPicker({ anchor, picked, shown, first, today, pnlByDay, on
         </div>
         <div>
           <div className="jrn-period-years" role="group" aria-label="연도">
+            <button type="button" className="jrn-period-turn" aria-label="더 이전 연도" disabled={olderYear < Number(first.slice(0, 4))} onClick={() => showYear(olderYear)}>
+              ‹
+            </button>
             {years.map((each) => (
               <button key={each} type="button" aria-pressed={each === year} onClick={() => showYear(each)}>
                 {each}
               </button>
             ))}
+            <button type="button" className="jrn-period-turn" aria-label="더 최근 연도" disabled={newerYear > Number(today.slice(0, 4))} onClick={() => showYear(newerYear)}>
+              ›
+            </button>
             <button type="button" className="jrn-period-whole" onClick={() => onPick(monthRange(year, month, first, today))}>
               {`${month}월 전체`}
             </button>
@@ -84,7 +79,6 @@ export function PeriodPicker({ anchor, picked, shown, first, today, pnlByDay, on
               return (
                 <button key={each} type="button" aria-label={`${year}년 ${each}월`} aria-pressed={each === month} data-inside={inside ? "" : undefined} disabled={!monthOpen(year, each)} onClick={() => setMonth(each)}>
                   {`${each}월`}
-                  <PnlDot pnl={pnlByMonth.get(name)} />
                 </button>
               );
             })}
@@ -107,7 +101,6 @@ export function PeriodPicker({ anchor, picked, shown, first, today, pnlByDay, on
                   onClick={() => press(cell.day)}
                 >
                   {cell.date}
-                  <PnlDot pnl={pnlByDay.get(cell.day)} />
                 </button>
               ),
             )}

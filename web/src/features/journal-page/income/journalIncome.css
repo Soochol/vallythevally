@@ -58,7 +58,7 @@
 
 .ui-popover.jrn-period { --context-max-w: none; --context-pad: var(--s3); border-radius: 24px; font-size: var(--fs-b); }
 .jrn-period .pop-frame-body { display: grid; grid-template-columns: 116px 348px; gap: var(--s3); }
-.jrn-period button { position: relative; background: none; color: var(--text); font-size: inherit; }
+.jrn-period button { background: none; color: var(--text); font-size: inherit; }
 .jrn-period button:hover:not(:disabled) { background: var(--accent-soft); }
 .jrn-period button:disabled { color: var(--text-off); }
 .jrn-period-presets { display: flex; flex-direction: column; gap: var(--s0); padding-right: var(--s2); border-right: 1px solid var(--line); }
@@ -67,9 +67,10 @@
 .jrn-period-years { display: flex; gap: var(--s1); }
 .jrn-period-years button { height: 32px; padding: 0 var(--s3); border-radius: 16px; color: var(--text-3); font-weight: 600; }
 .jrn-period-years button[aria-pressed="true"] { background: var(--accent-soft); color: var(--text); }
+.jrn-period-years .jrn-period-turn { padding: 0 var(--s2); }
 .jrn-period-years .jrn-period-whole { margin-left: auto; color: var(--text); font-size: var(--fs-s); }
 .jrn-period-months { display: grid; grid-template-columns: repeat(6, 1fr); gap: var(--s0); margin: var(--s2) 0; padding-bottom: var(--s2); border-bottom: 1px solid var(--line); }
-.jrn-period-months button { height: 36px; padding-bottom: var(--s1); border-radius: 12px; }
+.jrn-period-months button { height: 36px; border-radius: 12px; }
 .jrn-period-months button[data-inside] { background: var(--accent-soft); }
 .jrn-period-months button[aria-pressed="true"], .jrn-period-months button[aria-pressed="true"]:hover:not(:disabled) { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
 .jrn-period-days { display: grid; grid-template-columns: repeat(7, 1fr); grid-auto-rows: 36px; grid-template-rows: 24px; align-content: start; height: 240px; text-align: center; }
@@ -77,7 +78,6 @@
 .jrn-period-days button:hover:not(:disabled) { border-radius: 12px; }
 .jrn-period-days button[data-mark="inside"] { background: var(--accent-soft); }
 .jrn-period-days button[data-mark="edge"], .jrn-period-days button[data-mark="edge"]:hover:not(:disabled) { border-radius: 12px; background: var(--accent); color: var(--accent-ink); }
-.jrn-period button > i { position: absolute; bottom: var(--s1); left: calc(50% - 2px); width: 4px; height: 4px; border-radius: var(--r-round); }
 .jrn-period p { margin: var(--s1) 0 0; color: var(--text-2); font-size: var(--fs-s); text-align: center; }
 
 @media (width < 77.5rem) {

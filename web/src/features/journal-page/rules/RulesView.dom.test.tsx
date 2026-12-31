@@ -57,16 +57,14 @@ function renderView(trades: readonly JournalTrade[], demo = true) {
     <QueryClientProvider client={new QueryClient()}>
       <MemoryRouter>
         <RulesView
-          accountRef={null}
-          connected={false}
           allTrades={trades}
           held={[]}
           trades={trades}
-          sales={[]}
           notes={{}}
           patterns={new Map()}
           range={["2026-05-01", "2026-07-31"]}
           first="2025-01-01"
+          cutFrom={null}
           today="2026-07-31"
           gap={null}
           gapText=""

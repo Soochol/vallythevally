@@ -133,3 +133,27 @@ test("수익 현황은 체결을 받기 전에 실현손익으로 손익과 월�
   await expect(page.getByTestId("journal-all-fills")).toBeVisible();
   expect(fillDaysAsked(kiwoom).filter((day) => day < "20261001")).toEqual([]);
 });
+
+test("키움 계좌는 오래된 기간의 손익도 묻는다", async ({ page, context, scenario, kiwoom, gateway }) => {
+  await page.clock.setSystemTime(TRADING_DAY_MORNING);
+  gateway.engineClockRate = HISTORY_CLOCK_RATE;
+  await showDirectMeta(context, gateway);
+  const sample = createJournalSampleDay(TRADING_DAY_MORNING.getTime());
+  setupOperatorJournalRoutes(scenario, sample);
+  await page.setViewportSize({ width: 1600, height: 900 });
+  const soldDays = [{ ...sample.fillDays[0]!, day: "20190514" }];
+  const fills = kiwoomFillsOf(soldDays);
+  const realized = kiwoomRealizedOf(soldDays, COST);
+  kiwoom.apiAnswer = (request) => realized(request) ?? fills(request);
+  await openDirectJournal(page, kiwoom);
+  await page.getByTestId("journal-go-analytics").click();
+  await page.getByTestId("income-period").click();
+  const picker = page.getByRole("dialog", { name: "기간 고르기" });
+  await picker.getByRole("button", { name: "더 이전 연도" }).click();
+  await picker.getByRole("button", { name: "더 이전 연도" }).click();
+  await picker.getByRole("button", { name: "2019", exact: true }).click();
+  await picker.getByRole("button", { name: "2019년 5월" }).click();
+  await picker.getByRole("button", { name: "5월 전체" }).click();
+  await expect(page.getByTestId("income-row-2019-05-14")).toBeVisible();
+  await expect(page.getByTestId("income-total")).not.toHaveText("—");
+});

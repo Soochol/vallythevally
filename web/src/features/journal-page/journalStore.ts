@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { isHeldId } from "./heldTrades";
 import { defaultPeriodGrain, nextDrillGrain, stepPeriodAnchor, todayKstIso } from "./journalEngine";
-import { openingIncomePeriod, type IncomePeriod } from "./income/incomeModel";
+import { demoIncomePeriod, openingIncomePeriod, type IncomePeriod } from "./income/incomeModel";
 import type { DayRange } from "../../journal/realizedSales";
 import { followNotesOfOtherTabs, loadJournalNotes, saveJournalNotes } from "./journalNotes";
 import {
@@ -289,7 +289,7 @@ export const useJournalStore = create<JournalStoreState>((set) => ({
     saveJournalTf(tf);
     set({ tf });
   },
-  setDemoMode: (demoMode) => set({ demoMode, selection: null }),
+  setDemoMode: (demoMode) => set({ demoMode, selection: null, income: (demoMode ? demoIncomePeriod : openingIncomePeriod)(todayKstIso()) }),
 
   requestPatterns: () => set((s) => (s.patternRequested ? s : { patternRequested: true })),
 

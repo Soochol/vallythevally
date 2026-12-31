@@ -54,7 +54,8 @@ export interface PeriodPreset {
 
 const WEEKDAY = ["일", "월", "화", "수", "목", "금", "토"] as const;
 const PRESET_MONTHS = [1, 3, 6, 9, 12, 24] as const;
-const YEARS_BACK = 2;
+const DEMO_YEARS_BACK = 2;
+const DEMO_THIN_DAYS = 10;
 const NO_SUMS: IncomeSums = { buy: 0, sell: 0, cost: 0, pnl: 0 };
 
 const yearOf = (day: string): number => Number(day.slice(0, 4));
@@ -70,9 +71,16 @@ export const monthRange = (year: number, month: number, first: string, today: st
   earlier(monthLast(year, month), today),
 ];
 
-export const firstIncomeDay = (today: string): string => `${yearOf(today) - YEARS_BACK}-01-01`;
+export const OLDEST_PICKABLE_DAY = "2000-01-01";
+
+export const firstDemoDay = (today: string): string => `${yearOf(today) - DEMO_YEARS_BACK}-01-01`;
 
 export const openingIncomePeriod = (today: string): IncomePeriod => ({ grain: "day", year: yearOf(today), month: monthOf(today), picked: null });
+
+export const demoIncomePeriod = (today: string): IncomePeriod => {
+  const opening = openingIncomePeriod(today);
+  return dateOf(today) > DEMO_THIN_DAYS ? opening : { ...opening, picked: recentMonths(1, OLDEST_PICKABLE_DAY, today) };
+};
 
 export function incomeRange({ grain, year, month, picked }: IncomePeriod, first: string, today: string): DayRange {
   if (picked !== null) return picked;
@@ -81,11 +89,11 @@ export function incomeRange({ grain, year, month, picked }: IncomePeriod, first:
   return [later(`${year}-01-01`, first), earlier(`${year}-12-31`, today)];
 }
 
-export function reachableIncome(period: IncomePeriod, first: string, today: string): IncomePeriod {
-  const [from, to] = incomeRange(period, first, today);
-  if (from > to || to < first) return { ...openingIncomePeriod(today), grain: period.grain };
-  return period.picked !== null && from < first ? { ...period, picked: [first, to] } : period;
-}
+export type Coverage = "whole" | "part" | "none";
+
+export const cutText = (from: string, today: string): string => `체결은 ${rangeText([from, from], today)}부터 있습니다`;
+
+export const coverageFrom = (first: string, [from, to]: DayRange): Coverage => (from >= first ? "whole" : to >= first ? "part" : "none");
 
 export const daysIn = ([from, to]: DayRange): number => Math.round((parseDayUtcMs(to) - parseDayUtcMs(from)) / 864e5) + 1;
 
@@ -250,7 +258,7 @@ const spanText = (from: string, to: string, baseMonth: number): string => {
   return from === to ? `${head}일` : `${head} – ${monthOf(to) === monthOf(from) ? "" : `${monthOf(to)}월 `}${dateOf(to)}일`;
 };
 
-function cutText({ start, end }: IncomeUnit, picked: DayRange, today: string, withMonth: boolean): string {
+function partText({ start, end }: IncomeUnit, picked: DayRange, today: string, withMonth: boolean): string {
   const from = later(start, picked[0]);
   const to = earlier(end, picked[1]);
   const text = (day: string) => `${withMonth ? `${monthOf(day)}월 ` : ""}${dateOf(day)}일`;
@@ -297,7 +305,7 @@ export function unitLabel(unit: IncomeUnit, { grain, year: shownYear, picked }: 
   }
   if (grain === "month") {
     const quarter = Math.ceil(month / 3);
-    const cut = picked === null ? "" : cutText(unit, picked, today, false);
+    const cut = picked === null ? "" : partText(unit, picked, today, false);
     return {
       group: `${year}-${quarter}`,
       groupText: `${shortYear(start)}${quarter}분기`,
@@ -307,7 +315,7 @@ export function unitLabel(unit: IncomeUnit, { grain, year: shownYear, picked }: 
       full: `${longYear}${month}월`,
     };
   }
-  const cut = picked === null ? "" : cutText(unit, picked, today, true);
+  const cut = picked === null ? "" : partText(unit, picked, today, true);
   return { group: String(year), groupText: `${year}년`, main: "", note: cut === "" && year === yearOf(today) ? "올해" : cut, axis: `${year}년`, full: `${year}년` };
 }
 
@@ -319,6 +327,13 @@ export function openedUnit(unit: IncomeUnit, period: IncomePeriod): IncomePeriod
 }
 
 export type CalendarCell = { readonly day: string; readonly date: number; readonly disabled: boolean } | null;
+
+const YEARS_SHOWN = 3;
+
+export function yearPage(year: number, first: string, today: string): readonly number[] {
+  const last = yearOf(today) - Math.floor((yearOf(today) - year) / YEARS_SHOWN) * YEARS_SHOWN;
+  return Array.from({ length: YEARS_SHOWN }, (_, index) => last - YEARS_SHOWN + 1 + index).filter((each) => each >= yearOf(first));
+}
 
 export function monthCells(year: number, month: number, first: string, today: string): readonly CalendarCell[] {
   const start = monthFirst(year, month);
