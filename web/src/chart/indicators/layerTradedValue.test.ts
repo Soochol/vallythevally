@@ -1,6 +1,7 @@
 import type { IChartApi } from "lightweight-charts";
 import { beforeAll, describe, expect, test } from "vitest";
 import type { Bar } from "../../api/generated/Bar";
+import type { HexColor } from "../../lib/colors";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import init, * as wasm from "../../wasm/indicators/indicators.js";
 import type { History } from "../barFeed";
@@ -139,6 +140,20 @@ describe("거래대금 지표", () => {
     const f = drawn("D", false, [{ ...carrying(0), c: 110 }, { ...carrying(1), c: 90 }]);
     expect(f.series.map((series) => series.pane)).toEqual([1, 1]);
     expect(f.series[0]!.data.map((row) => row.color)).toEqual(["rgba(248, 75, 84, 0.38)", "rgba(54, 137, 247, 0.38)"]);
+  });
+
+  test("거래대금 증감으로 나누면 직전 봉보다 준 봉만 줄어든 색이고, 한 색으로 바꾸거나 되돌리면 다시 칠한다", () => {
+    const sign = { up: "#00FF00" as HexColor, down: "#FF00FF" as HexColor, basis: "change" } as const;
+    const f = drawn("D", false, [carrying(0, 200), carrying(1, 100), carrying(2, 300)], [{ ...TRADED, style: { ...TRADED.style, sign } }]);
+    const colors = () => f.series[0]!.data.map((row) => row.color);
+    const [more, less] = ["rgba(0, 255, 0, 0.38)", "rgba(255, 0, 255, 0.38)"];
+    expect(colors()).toEqual([more, less, more]);
+    f.layer.setConfigs([{ ...TRADED, style: { ...TRADED.style, sign: { up: "#00FF00" as HexColor, basis: "single" } } }], TRADED_PANELS);
+    f.layer.flush();
+    expect(colors()).toEqual([more, more, more]);
+    f.layer.setConfigs([TRADED], TRADED_PANELS);
+    f.layer.flush();
+    expect(new Set(colors())).toEqual(new Set(["rgba(248, 75, 84, 0.38)"]));
   });
 
   test("주식 일봉은 실린 거래대금을 그리고 범례와 축은 억으로 읽는다", () => {

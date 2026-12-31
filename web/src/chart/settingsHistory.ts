@@ -1,6 +1,7 @@
 import type { Period } from "../api/generated/Period";
 import type { SymbolCode } from "../api/generated/SymbolCode";
 import { DAY_LEVEL_KEYS, sameDayLevels, type DayLevelColor, type DayLevelKey } from "./dayLevels";
+import { sameSign } from "./indicators/signLook";
 import { samePriceLine } from "./priceLine";
 import {
   applyPeriodSettings,
@@ -149,6 +150,7 @@ function singleColorDiff(
     || a.regularHoursOnly !== b.regularHoursOnly
     || a.candlesOnTop !== b.candlesOnTop
     || a.scalePriceOnly !== b.scalePriceOnly
+    || !sameSign(a.candleColors, b.candleColors)
     || !sameJsonValue(a.panels, b.panels)
   ) {
     return null;

@@ -2,7 +2,7 @@ import type { Bar } from "../../api/generated/Bar";
 import type { Period } from "../../api/generated/Period";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { IndicatorConfig } from "../settings";
-import type { ThemeTokens } from "../theme";
+import { signedTokens, type ThemeTokens } from "../theme";
 import { tradedWonOf } from "../tradedWonOf";
 import { VolumeFormingGhost } from "../tickReplayOverlay";
 import { type AnchoredVwapPoint, computeAnchoredVwap, resolveQuickAnchor } from "./anchoredVwap";
@@ -18,6 +18,7 @@ import {
   type PlotLineId,
 } from "./kinds";
 import { type ChartMaterial, type MaterialColumns, materialsIn, materialsUsedBy, readCodes } from "./materials";
+import { pointBefore, type SignLook, tradeBarRises } from "./signLook";
 import type { Columns, EngineRequest, Frames, FromWorker, OutputId, Point } from "./protocol";
 
 export interface ReplayFutureIndicatorState {
@@ -31,6 +32,7 @@ export interface ReplayFutureLine {
   readonly id: PlotLineId;
   shift: number;
   readonly overlay: boolean;
+  readonly sign?: SignLook;
   readonly series: {
     attachPrimitive?(primitive: VolumeFormingGhost): void;
     detachPrimitive?(primitive: VolumeFormingGhost): void;
@@ -336,8 +338,16 @@ export class ReplayFutureIndicators<
     line.series.attachPrimitive(ghost);
     line.volumeGhost = ghost;
     if (this.current?.hasFormingCurrent && visible) {
-      ghost.setState(this.ghostPoint(line.id, this.current.formingFull), this.host.tokens());
+      this.showGhost(line, this.current.formingFull);
     }
+  }
+
+  private showGhost(line: TLine, bar: Bar | null): void {
+    const point = this.ghostPoint(line.id, bar);
+    line.volumeGhost?.setState(
+      point && { ...point, up: tradeBarRises(line.sign, point, pointBefore(line.points, point.t)) },
+      signedTokens(this.host.tokens(), line.sign),
+    );
   }
 
   private ghostPoint(line: PlotLineId, bar: Bar | null): Point | null {
@@ -353,11 +363,8 @@ export class ReplayFutureIndicators<
 
   syncVolumeGhosts(): void {
     const ghost = this.current?.hasFormingCurrent ? this.current.formingFull : null;
-    const tokens = this.host.tokens();
     for (const s of this.host.shownEntries()) {
-      for (const line of s.lines) {
-        line.volumeGhost?.setState(s.config.visible ? this.ghostPoint(line.id, ghost) : null, tokens);
-      }
+      for (const line of s.lines) this.showGhost(line, s.config.visible ? ghost : null);
     }
   }
 

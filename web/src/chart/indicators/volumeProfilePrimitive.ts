@@ -12,7 +12,7 @@ import type {
 import type { Bar } from "../../api/generated/Bar";
 import type { Period } from "../../api/generated/Period";
 import type { IndicatorConfig } from "../settings";
-import { resolvePartColor, type ThemeTokens } from "../theme";
+import { resolvePartColor, signedTokens, type ThemeTokens } from "../theme";
 import { toChartTime } from "../../lib/time";
 import type { VolumeProfileSpec } from "./kinds";
 import {
@@ -356,10 +356,11 @@ export class VolumeProfileOverlay implements ISeriesPrimitive<Time> {
     if (placements.length === 0) return;
 
     const tokens = this.host.tokens();
+    const side = signedTokens(tokens, layer.style.sign);
     const palette: VolumeProfilePalette = {
       pocColor: resolvePartColor(layer, "vpPoc", tokens),
-      buyColor: tokens.up,
-      sellColor: tokens.down,
+      buyColor: side.up,
+      sellColor: side.down,
       showDelta: layer.spec.showDelta,
       preview: layer.preview,
     };

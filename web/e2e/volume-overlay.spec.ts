@@ -2,8 +2,8 @@ import type { Page } from "@playwright/test";
 import type { Layout } from "../src/api/generated/Layout";
 import { parseChartSettings } from "../src/chart/settings";
 import { installChartProbe } from "./chart-probe";
-import { openChartSettings } from "./chart-settings-menu";
-import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, expect, test, firstChart, withFirstChart, pollSaved } from "./harness";
+import { closeChartSettings, openChartSettings } from "./chart-settings-menu";
+import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, expect, test, firstChart, withFirstChart, pollSaved, reloadChart } from "./harness";
 import { detailRegion, openSettingsFromLegend, closeGear } from "./indicator-ui";
 
 const VOLUME = { id: "volume", spec: { kind: "volume", maPeriod: null }, panel: "p-volume", visible: true, style: { colors: ["ind-1"], width: 1 } };
@@ -264,4 +264,33 @@ test("1024×768 창에서 범례 팝오버의 거래량 조작이 창 안에 있
     expect(box.x + box.width).toBeLessThanOrEqual(1024);
     expect(box.y + box.height).toBeLessThanOrEqual(768);
   }
+});
+
+test("거래량 막대는 캔들 색을 따르다가 고른 색으로 바뀌고 새로고침해도 그대로다", async ({ page, scenario }) => {
+  await open(page, scenario);
+  const colors = () => page.evaluate(() => {
+    const series = window.chartProbe.chart.panes().flatMap((pane) => pane.getSeries()).find((item) => item.seriesType() === "Histogram");
+    return [...new Set((series?.data() ?? []).map((datum) => (datum as { color?: string }).color))];
+  });
+  const [teal, yellow] = ["rgba(0, 169, 147, 0.38)", /^rgba\(\d+, \d+, \d+, 0\.38\)$/];
+  const settings = await openChartSettings(page);
+  for (const side of ["양봉", "음봉"]) {
+    await settings.getByRole("button", { name: new RegExp(`^${side} 색`) }).click();
+    await page.getByRole("dialog", { name: new RegExp(`^${side} 색`) }).getByRole("button", { name: /^청록 / }).click();
+    await page.keyboard.press("Escape");
+  }
+  await expect.poll(colors).toEqual([teal]);
+  await closeChartSettings(page);
+
+  await openPopover(page);
+  await popover(page).getByRole("button", { name: "한 색", exact: true }).click();
+  await popover(page).getByRole("button", { name: /^막대 색/ }).click();
+  await page.getByRole("dialog", { name: /^막대 색/ }).getByRole("button", { name: /^노랑 / }).click();
+  await expect.poll(colors).toEqual([expect.stringMatching(yellow)]);
+  expect(await colors()).not.toEqual([teal]);
+  const picked = await colors();
+  await page.keyboard.press("Control+s");
+  await pollSaved(() => savedVolume(scenario)?.style.sign).toEqual({ basis: "single", up: "pal-yellow-base" });
+  await reloadChart(page);
+  await expect.poll(colors).toEqual(picked);
 });

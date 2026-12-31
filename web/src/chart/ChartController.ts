@@ -87,7 +87,8 @@ import { expectedPriceOverride, lastDataOf, type LastPriceOverride } from "./las
 import { addMainSeries, applyMainColors, type BarColors, type MainSeries, priceFormat, repainted, setMainData, updateMainBar } from "./series";
 import { type PriceScale, shownScale } from "./settings";
 import { composeSnapshot, snapshotFileName } from "./snapshot";
-import type { ThemeTokens } from "./theme";
+import { sameSign } from "./indicators/signLook";
+import { type ThemeTokens, withCandleColors } from "./theme";
 import { tradingHoursForTime } from "../lib/marketSession";
 import { fromChartTime, isIntraday, isRegularHoursBar, toChartTime } from "../lib/time";
 import type { ChartExtension, ExtensionFactory } from "./extensions";
@@ -170,6 +171,7 @@ export class ChartController {
   private rawFinancials: { readonly page: FinancialsPage | null; readonly message?: string } | null = null;
   private readonly fineBars: FineBars;
   private readonly onStatus: (s: CellStatus) => void;
+  private theme: ThemeTokens;
   private tokens: ThemeTokens;
   private view: CellView | null = null;
   private readonly shown = new ShownBars();
@@ -204,6 +206,7 @@ export class ChartController {
     this.el = el;
     this.el.dataset.chartHover = "false";
     this.onCorner = deps.onCorner;
+    this.theme = deps.tokens;
     this.tokens = deps.tokens;
     this.onStatus = (status) => deps.onStatus(status.kind === "ready" ? { ...status, pastView: this.timeTravel.isPastView() } : status);
     this.elVisible = crosshairVisible(el);
@@ -641,6 +644,7 @@ export class ChartController {
   apply(next: CellView): void {
     const prev = this.view;
     this.view = next;
+    if (!sameSign(prev?.settings.candleColors, next.settings.candleColors)) this.setTheme(this.theme);
     if (prev?.symbol !== next.symbol) {
       this.lastSubError = null;
       this.matchedDayCoordinator.clearState();
@@ -1072,21 +1076,22 @@ export class ChartController {
     this.reportCorner();
     this.compare.flush(this.shown.bars);
     this.indicators.flush();
-    this.tokens = tokens;
+    this.theme = tokens;
+    this.tokens = withCandleColors(tokens, this.view?.settings.candleColors);
     invalidateAxisMeasureCache();
     this.indicatorLegend.invalidatePanelLayout();
     this.legendScheduler.markPaneLayoutDirty();
     this.chart.applyOptions(this.axisSizer.chartOptions(false));
-    applyMainColors(this.main, tokens);
+    applyMainColors(this.main, this.tokens);
     if (this.tickReplay.isActive()) {
       setMainData(this.main, this.shown.bars, this.tokens, this.tickReplay.dimAfterT());
       this.tickReplay.syncOverlay();
     }
     this.indicators.setTheme();
     this.compare.setTheme();
-    this.dayLevels.setTheme(tokens);
+    this.dayLevels.setTheme(this.tokens);
     this.daySeparators.sync();
-    this.matchedDayCoordinator.setTheme(tokens);
+    this.matchedDayCoordinator.setTheme(this.tokens);
     this.priceAlertLines.sync(this.main.api, this.tokens.accent, this.el);
     this.legendScheduler.requestLegendSources("indicators", "compare");
     this.legendScheduler.renderLegend();

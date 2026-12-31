@@ -4,8 +4,9 @@ import { beforeEach, expect, test, vi } from "vitest";
 import { hasLineLooks } from "../../chart/indicators/lineLook";
 import { ichimokuPalette } from "../../chart/indicators/ichimokuCloud";
 import { colorLine, editablePartsOf, initialColorsFor, isBarLine, isFinancial, isFinancialBar, isQuoteTotals, KIND_ORDER, KINDS, placementOf, specLines, type IndicatorSpec } from "../../chart/indicators/kinds";
+import { signRowsOf } from "../../chart/indicators/signLook";
 import { DEFAULT_ICHIMOKU_STYLE, ichimokuStyleOf, type IndicatorConfig } from "../../chart/settings";
-import { resolvePartColor, type ThemeTokens } from "../../chart/theme";
+import { resolvePartColor, signedTokens, type ThemeTokens } from "../../chart/theme";
 import { PALETTE_HEX } from "../../lib/colors";
 import { chartWindows, DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
@@ -117,6 +118,11 @@ function visibleResolvedColors(config: IndicatorConfig, tokens: ThemeTokens): Re
   }
   return out;
 }
+
+const paintedColors = (config: IndicatorConfig) => {
+  const { up, down } = signedTokens(TEST_TOKENS, config.style.sign);
+  return { ...visibleResolvedColors(config, TEST_TOKENS), up, down };
+};
 
 const firstCellId = () => chartWindows(DEFAULT_LAYOUT)[0]!.id;
 const indicatorOf = (id: string) =>
@@ -404,6 +410,7 @@ const COLOR_PARTS = / 색$/;
 const paintedPartsOf = (spec: IndicatorSpec): string[] => hasLineLooks(spec.kind) ? [] : [
   ...(colorLine(spec) === null ? [] : ["선"]),
   ...editablePartsOf(spec).map((part) => part.label.replace(COLOR_PARTS, "")),
+  ...signRowsOf(spec).map((row) => row.label),
 ];
 
 function openSettings(entry: ColorInvariantCase) {
@@ -430,7 +437,7 @@ test.each(COLOR_INVARIANT_CASES)("색을 고르는 부품($name): 화면의 단�
   openSettings(entry);
   await Promise.resolve();
   const parts = paintedPartsOf(entry.spec);
-  const shown = screen.queryAllByRole("button", { name: / 색(·|$)/ }).map((button) => button.getAttribute("aria-label")!.replace(/ 색.*$/, ""));
+  const shown = screen.queryAllByRole("button", { name: / 색(·|$)/ }).flatMap((button) => button.getAttribute("aria-label")?.replace(/ 색.*$/, "") ?? []);
   if (!hasLineLooks(entry.spec.kind)) expect(shown).toEqual(parts);
   for (const part of parts) expect(openPart(part).querySelectorAll(".color-cell")).toHaveLength(40);
 });
@@ -440,9 +447,9 @@ test.each(COLOR_INVARIANT_CASES.flatMap((entry) => paintedPartsOf(entry.spec).ma
   await Promise.resolve();
   for (const button of openPart(part).querySelectorAll<HTMLButtonElement>("button")) {
     const wasPressed = button.getAttribute("aria-pressed") === "true";
-    const before = visibleResolvedColors(indicatorOf(id)!, TEST_TOKENS);
+    const before = paintedColors(indicatorOf(id)!);
     fireEvent.click(button);
     expect(button.getAttribute("aria-pressed"), `${entry.name} ${button.getAttribute("aria-label")}`).toBe("true");
-    if (!wasPressed) expect(visibleResolvedColors(indicatorOf(id)!, TEST_TOKENS), `${entry.name} ${button.getAttribute("aria-label")}`).not.toEqual(before);
+    if (!wasPressed) expect(paintedColors(indicatorOf(id)!), `${entry.name} ${button.getAttribute("aria-label")}`).not.toEqual(before);
   }
 });

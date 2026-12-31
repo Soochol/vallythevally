@@ -18,7 +18,7 @@ import type { IndicatorLayer } from "./indicators/layer";
 import type { PanelLegendExtent } from "./indicators/legendRows";
 import type { ChartViewport } from "./chartViewport";
 import { effectiveRightOffset, RIGHT_OFFSET_DEFAULT } from "./rightOffset";
-import { lastPriceColor, type LastPriceHost, type LastPriceOverride } from "./lastPriceTag";
+import { type LastPriceHost, type LastPriceOverride } from "./lastPriceTag";
 import { BAR_COLOR_LINE, DEFAULT_PRICE_LINE, renderedPriceLine } from "./priceLine";
 import type { MainSeries } from "./series";
 import { shownScale } from "./settings";
@@ -99,7 +99,7 @@ export class AxisSizer {
       return this.host.main().api.priceFormatter().format(price);
     },
     textColor: () => this.host.tokens().onData,
-    color: (seriesColor) => lastPriceColor(seriesColor, this.host.tokens()),
+    color: (seriesColor) => seriesColor,
     hidden: () => this.host.savedModeActive(),
     override: () => this.host.lastPriceOverride?.() ?? null,
     glow: () => this.host.lastPriceGlow ?? false,

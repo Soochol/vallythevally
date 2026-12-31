@@ -33,7 +33,7 @@ import {
 } from "../quotes/freshWalls";
 import { QuoteDepthHeatmap, type QuoteDepthLayer } from "../quotes/heatmap";
 import type { IndicatorConfig } from "../settings";
-import { resolvePartColor, type ThemeTokens } from "../theme";
+import { resolvePartColor, signedTokens, type ThemeTokens } from "../theme";
 import { isIntraday } from "../../lib/time";
 import { alertsOn } from "./alertJudge";
 import { FRESH_WALL_WINDOW_MAX, isFreshWall, isQuoteDepth, isQuoteRatio, isQuoteTotals, specName, usesQuoteTotalsFeed, type QuoteTotalsSpec } from "./kinds";
@@ -461,21 +461,22 @@ export class QuoteIndicatorController {
     tokens: ThemeTokens,
     panel: IndicatorRow["panel"],
   ): IndicatorRow {
-    if (!config.visible || !isQuoteTotals(config.spec)) return { id: config.id, name: specName(config.spec), color: tokens.down, values: [], state: "hidden", panel };
+    const side = signedTokens(tokens, config.style.sign);
+    if (!config.visible || !isQuoteTotals(config.spec)) return { id: config.id, name: specName(config.spec), color: side.down, values: [], state: "hidden", panel };
     const view = this.totalsView();
     const pt = time !== null && view ? view.at(time) : undefined;
     const qState = view?.state ?? "loading";
-    if (qState === "loading" && !pt) return { id: config.id, name: specName(config.spec), color: tokens.down, values: [], state: "pending", panel };
+    if (qState === "loading" && !pt) return { id: config.id, name: specName(config.spec), color: side.down, values: [], state: "pending", panel };
     const statusText = quoteStateMessage(qState);
     let values: LegendValue[];
     if (statusText !== null) {
-      values = [{ text: statusText, color: tokens.text2 }];
+      values = [{ text: statusText, color: side.text2 }];
     } else if (pt) {
-      values = config.spec.view !== "split" ? netTotalsLegend(config.spec, pt, tokens) : splitTotalsLegend(config.spec, pt, tokens);
+      values = config.spec.view !== "split" ? netTotalsLegend(config.spec, pt, side) : splitTotalsLegend(config.spec, pt, side);
     } else {
-      values = [{ text: "—", color: tokens.text2 }];
+      values = [{ text: "—", color: side.text2 }];
     }
-    return { id: config.id, name: specName(config.spec), color: tokens.down, values, state: "ok", panel };
+    return { id: config.id, name: specName(config.spec), color: side.down, values, state: "ok", panel };
   }
 
   ratioRow(

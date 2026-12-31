@@ -30,6 +30,7 @@ export function useIndicatorEditor(cellId: WindowId, initial: IndicatorConfig) {
   const { draft, setDraft, validator, check, color, revert } = useLiveIndicatorDraft(cellId, initial);
   const live = useLayoutStore((s) => chartWindows(s.layout).find((cell) => cell.id === cellId)?.chartSettings.indicators.find((i) => i.id === initial.id)) ?? initial;
   const startBase = useLayoutStore((s) => nextColor(chartWindows(s.layout).find((cell) => cell.id === cellId)?.chartSettings.indicators.filter((i) => i.id !== initial.id) ?? []));
+  const candle = useLayoutStore((s) => chartWindows(s.layout).find((cell) => cell.id === cellId)?.chartSettings.candleColors);
   const [placed, setPlaced] = useState(false);
   const modified = placed || !sameSetup(live, initial);
 
@@ -64,7 +65,7 @@ export function useIndicatorEditor(cellId: WindowId, initial: IndicatorConfig) {
     syncFromStore();
   };
 
-  return { draft, startBase, change, peek, check, color, validator, live, modified, backToStart, undoKeys, syncFromStore };
+  return { draft, startBase, candle, change, peek, check, color, validator, live, modified, backToStart, undoKeys, syncFromStore };
 }
 
 export type IndicatorEditorState = ReturnType<typeof useIndicatorEditor>;
@@ -79,7 +80,7 @@ export function IndicatorEditorBody({ cellId, editor, onClose, rearrange = false
   return (
     <>
       <div role="group" aria-label="설정값" className="flex flex-col gap-3">
-        <IndicatorSettingsForm draft={draft} errors={check.errors} onChange={change} onPeek={peek} startBase={editor.startBase} />
+        <IndicatorSettingsForm draft={draft} errors={check.errors} onChange={change} onPeek={peek} startBase={editor.startBase} candle={editor.candle} />
         <EditorErrors editor={editor} />
       </div>
       {live.panel !== "price" && <PanelPlace cellId={cellId} config={live} onClose={onClose} rearrange={rearrange} />}

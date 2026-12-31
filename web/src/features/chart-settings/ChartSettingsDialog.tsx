@@ -1,6 +1,8 @@
 import type { CrosshairScope } from "../../api/generated/CrosshairScope";
 import type { Period } from "../../api/generated/Period";
 import { DAY_LEVEL_META } from "../../chart/dayLevels";
+import { type IndicatorColor, indicatorCssColor } from "../../chart/indicators/kinds";
+import { sameSign, type SignSide, withSign } from "../../chart/indicators/signLook";
 import { samePriceLine } from "../../chart/priceLine";
 import { clampRightOffset, resolveRightOffset, RIGHT_OFFSET_DEFAULT, RIGHT_OFFSET_PRESETS, type RightOffsetResolution } from "../../chart/rightOffset";
 import { CHART_STYLE_LABEL, type ChartSettings, type ChartStyle, clampVisibleBars, DEFAULT_SHOW_OHLC_CHANGE, defaultPeriodSettings, type ExtremeBasis, PERIOD_PROFILE_LABEL, type PeriodChartSettings, periodProfileOf, type PriceScale, shownScale } from "../../chart/settings";
@@ -17,7 +19,8 @@ import type { SegmentedOption } from "../ui/Segmented";
 import { TextButton } from "../ui/WindowRows";
 import { applyPeriodSettingsToAllWithUndo } from "./applyAll";
 import { DayLevelsSection } from "./DayLevelsSection";
-import { LinePill } from "./LineStyleButton";
+import { indicatorQuickColors } from "../color/quickColors";
+import { LinePill, LineStyleButton } from "./LineStyleButton";
 
 type ExtremeChoice = "off" | ExtremeBasis;
 type CrosshairChoice = "off" | CrosshairScope;
@@ -44,6 +47,16 @@ const CROSSHAIR_CHOICES = [
   { value: "symbol", label: "같은 종목" },
   { value: "link", label: "같은 그룹", title: "같은 연동 그룹" },
 ] as const satisfies readonly SegmentedOption<CrosshairChoice>[];
+
+const CANDLE_SIDES = [
+  { side: "up", label: "양봉" },
+  { side: "down", label: "음봉" },
+] as const satisfies readonly { side: SignSide; label: string }[];
+
+const withCandleColor = (settings: ChartSettings, side: SignSide, color: IndicatorColor | undefined): ChartSettings => ({
+  ...settings,
+  candleColors: withSign(settings.candleColors, { [side]: color === side ? undefined : color }),
+});
 
 type PeekedFlag = "showLegend" | "showOhlcChange" | "candlesOnTop" | "showHorzGrid" | "showVertGrid" | "showDaySeparators";
 
@@ -78,6 +91,7 @@ function changedCount(settings: ChartSettings, defaults: PeriodChartSettings, pe
     : [];
   return [
     settings.style !== defaults.style,
+    !sameSign(settings.candleColors, defaults.candleColors),
     settings.candlesOnTop !== defaults.candlesOnTop,
     !samePriceLine(settings.priceLine, defaults.priceLine),
     settings.showLegend !== defaults.showLegend,
@@ -139,6 +153,7 @@ export function ChartSettingsSections({ cellId }: { cellId: WindowId }) {
       scalePriceOnly: defaults.scalePriceOnly,
       dayLevels: defaults.dayLevels,
       priceLine: defaults.priceLine,
+      candleColors: defaults.candleColors,
     });
   };
 
@@ -154,6 +169,28 @@ export function ChartSettingsSections({ cellId }: { cellId: WindowId }) {
         <DropRow label="봉">
           <DropChoice label="봉 모양" options={STYLE_OPTIONS} value={settings.style} onPeek={(style) => peek(style && ((saved) => ({ ...saved, style })))} onChange={(style) => setStyle(cellId, style)} />
         </DropRow>
+        {(settings.style === "candle" || settings.style === "bar") && (
+          <DropRow label="봉 색" name="봉 색" title="색을 따로 고르지 않은 거래량·거래대금 막대도 함께 바뀜">
+            <DropPills>
+              {CANDLE_SIDES.map(({ side, label }) => {
+                const color = settings.candleColors?.[side] ?? side;
+                return (
+                  <span key={side} className="drop-pill cs-candle" data-on="">
+                    <span aria-hidden="true">{label}</span>
+                    <LineStyleButton<IndicatorColor>
+                      label={label}
+                      line={{ color }}
+                      css={indicatorCssColor(color)}
+                      quick={indicatorQuickColors(side)}
+                      onPeek={(patch) => peek(patch && ((saved) => withCandleColor(saved, side, patch.color)))}
+                      onChange={(patch) => setChartSettings(cellId, withCandleColor(settings, side, patch.color))}
+                    />
+                  </span>
+                );
+              })}
+            </DropPills>
+          </DropRow>
+        )}
         <DropRow label="가격 축" note={locked && <p className="drop-note">{AXIS_LOCKED}</p>}>
           <DropChoice
             label="가격 축"

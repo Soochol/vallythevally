@@ -20,12 +20,6 @@ const GLOW_DOT_RADIUS = 3.5;
 const GLOW_HALO_RADIUS = 11;
 const GLOW_HALO_OPACITY = 0.28;
 
-export function lastPriceColor(seriesColor: string, tokens: Pick<ThemeTokens, "up" | "down" | "candleUp" | "candleDown">): string {
-  if (seriesColor === tokens.candleUp) return tokens.up;
-  if (seriesColor === tokens.candleDown) return tokens.down;
-  return seriesColor;
-}
-
 export interface LastPriceOverride {
   readonly price: number;
   readonly color: string;
