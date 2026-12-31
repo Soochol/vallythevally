@@ -116,6 +116,7 @@ describe("directMarketRoute", () => {
       ["GET", "/api/symbols/005930/program-series?period=1m", "micro_indicator"],
       ["GET", "/api/watch/micro?symbols=005930", "micro_indicator"],
       ["GET", "/api/watch/day?symbols=005930&venue=combined", "micro_indicator"],
+      ["GET", "/api/whales/flow?minWon=50000000", "micro_indicator"],
       ["GET", "/api/symbols/005930/tape-velocity?period=1m", "micro_indicator"],
       ["GET", "/api/symbols/005930/foreign-broker-series?period=1m", "micro_indicator"],
       ["GET", "/api/symbols/005930/volume-profile", "micro_indicator"],

@@ -7,7 +7,8 @@ use server::api::{BalanceSort, Excludes, KiwoomTheme, Market, NetDirection, Perc
 use server::market_source::rankings::condition_key;
 use server::shared_data::{
     Broker, ConditionEntry, ConditionState, DataKind, FeedWriter, Header, IndexRow, IntradayThemesBody, MinuteBar, MinuteInstrument, MinuteVenue, RankingsPartBody, ReceivedRanking, SharedRankingRow,
-    SnapshotBody, SnapshotRow, SourceKey, ThemeEntry, ThemesBody, leading_sectors, minute_path, part_path, write_snapshot, write_snapshot_at,
+    SnapshotBody, SnapshotRow, SourceKey, ThemeEntry, ThemesBody, WHALE_RETENTION_DAYS, WhaleLogRecord, WhaleLogSide, WhaleLogVenue, WhaleLogWriter, leading_sectors, minute_path, part_path, whale_log_path,
+    write_snapshot, write_snapshot_at,
 };
 
 use crate::market;
@@ -26,7 +27,9 @@ pub const KEY_NAME: &str = "collect-01";
 const OPENING_HOUR: u32 = 9;
 const NOW_HOUR: u32 = 14;
 const CLOCK_START: &str = "20261106140000";
-const ROUTE_PREFIXES: [&str; 6] = ["/api/market-overview", "/api/heatmap/board", "/api/heatmap/flow", "/api/heatmap/leading-sectors", "/api/move-reasons", "/api/symbols/{code}/move-reason"];
+const WHALE_STOCKS: usize = 400;
+const WHALES_PER_DAY: usize = 40_000;
+const ROUTE_PREFIXES: [&str; 7] = ["/api/market-overview", "/api/whales", "/api/heatmap/board", "/api/heatmap/flow", "/api/heatmap/leading-sectors", "/api/move-reasons", "/api/symbols/{code}/move-reason"];
 
 pub struct StockQuote {
     pub code: String,
@@ -77,6 +80,7 @@ pub fn build(dir: &Path) {
     write_themes(&dir, &quotes);
     write_rankings(&dir, &quotes);
     write_leading_sectors(&dir, &quotes);
+    write_whales(&dir, &quotes);
 }
 
 pub fn arm(seed: &Path, read: &Read, launch: &mut Launch) {
@@ -128,6 +132,33 @@ fn write_minutes(dir: &Path, quotes: &[StockQuote]) {
             })
             .collect();
         writer.append_batch(&bars).unwrap();
+    }
+}
+
+fn write_whales(dir: &Path, quotes: &[StockQuote]) {
+    let first_sec = OPENING_HOUR * 3600;
+    let open_secs = (NOW_HOUR - OPENING_HOUR) * 3600;
+    for day in market::weekdays_through(today(), WHALE_RETENTION_DAYS) {
+        let mut writer = WhaleLogWriter::open(&whale_log_path(dir, &day.yyyymmdd(), KEY_NAME)).unwrap();
+        let mut records: Vec<WhaleLogRecord> = (0..WHALES_PER_DAY)
+            .map(|trade| {
+                let quote = &quotes[trade * 7 % WHALE_STOCKS];
+                let sec = first_sec + (trade as u64 * u64::from(open_secs) / WHALES_PER_DAY as u64) as u32;
+                let amount_won = 10_000_000 * (1 + (trade % 60) as i64);
+                WhaleLogRecord {
+                    seq: 0,
+                    at_ms: kst(day, 0, 0, 0).unix() * 1_000 + i64::from(sec) * 1_000,
+                    sec,
+                    symbol: quote.code.clone(),
+                    side: if trade % 5 < 3 { WhaleLogSide::Buy } else { WhaleLogSide::Sell },
+                    price_won: quote.current_won as i64,
+                    qty: amount_won as u64 / quote.current_won,
+                    amount_won,
+                    venue: WhaleLogVenue::Krx,
+                }
+            })
+            .collect();
+        writer.append_next_batch(&mut records).unwrap();
     }
 }
 

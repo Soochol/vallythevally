@@ -68,7 +68,7 @@ pub(crate) fn is_shown_day(day: KstDate, now: KstTime, trades_today: bool) -> bo
     day == today || (day < today && (!trades_today || now.unix() < crate::clock::kst(today, 0, 0, 0).unix() + i64::from(FIRST_TRADE_MINUTE) * 60))
 }
 
-fn parse_stocks(q: &HashMap<String, String>) -> Result<Vec<StockCode>, ApiFailure> {
+pub(crate) fn parse_stocks(q: &HashMap<String, String>) -> Result<Vec<StockCode>, ApiFailure> {
     let mut seen = HashSet::new();
     let mut stocks = Vec::new();
     for item in q.get("symbols").map_or("", String::as_str).split(',').filter(|item| !item.is_empty()) {

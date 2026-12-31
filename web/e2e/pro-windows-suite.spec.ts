@@ -175,8 +175,8 @@ test("순위·테마·고래·미니그리드 창의 머리·열 머리·줄 높
   const whaleRow = page.getByTestId("whale-table").locator("tbody tr").first();
   expect((await measure(whaleWin.locator(".win-toolbar"))).height).toBe(32);
   expect((await measure(whaleWin.locator(".wh-table thead th").first())).height).toBe(26);
-  expect(await measure(whaleRow)).toEqual({ height: 32, fontSize: 14 });
-  await expect(whaleRow.locator("td").nth(1)).toHaveText("삼성전자");
+  expect(await measure(whaleRow)).toEqual({ height: 52, fontSize: 14 });
+  await expect(whaleRow.locator(".wh-name")).toHaveText("삼성전자");
   await expect(whaleRow.getByTestId("whale-net")).toContainText("+5.1억");
 
   await activateWindowById(page, "tape_matrix");
@@ -199,7 +199,7 @@ test("순위·테마·고래·미니그리드 창의 머리·열 머리·줄 높
   await activateWindowById(page, "whale");
   expect((await measure(whaleWin.locator(".win-toolbar"))).height).toBe(32);
   expect((await measure(whaleWin.locator(".wh-table thead th").first())).height).toBe(22);
-  expect(await measure(whaleRow)).toEqual({ height: 26, fontSize: 14 });
+  expect(await measure(whaleRow)).toEqual({ height: 46, fontSize: 14 });
 
   await activateWindowById(page, "tape_matrix");
   expect((await measure(page.getByTestId("tape-matrix-toolbar"))).height).toBe(24);

@@ -42,8 +42,8 @@ const DAY = book({
 });
 
 test("고른 기준 금액의 합계만 쓰고 그 금액에 닿은 체결이 없는 종목은 값이 없다", () => {
-  expect(whaleRankRow(DAY.get("000660")!, 10_000_000)).toEqual({ symbol: "000660", netWon: 310_000_000, buyCount: 2, sellCount: 1, lastAt: 40 });
-  expect(whaleRankRow(DAY.get("000660")!, 100_000_000)).toEqual({ symbol: "000660", netWon: 300_000_000, buyCount: 1, sellCount: 0, lastAt: 10 });
+  expect(whaleRankRow(DAY.get("000660")!, 10_000_000)).toEqual({ symbol: "000660", netWon: 310_000_000, dayWon: 310_000_000, buyCount: 2, sellCount: 1, lastAt: 40 });
+  expect(whaleRankRow(DAY.get("000660")!, 100_000_000)).toEqual({ symbol: "000660", netWon: 300_000_000, dayWon: 300_000_000, buyCount: 1, sellCount: 0, lastAt: 10 });
   expect(whaleRankRow(DAY.get("000660")!, 500_000_000)).toBeNull();
   expect(whaleRankRow(DAY.get("005380")!, 50_000_000)).toBeNull();
 });
@@ -56,6 +56,14 @@ test("순매수는 큰 순매수부터, 순매도는 큰 순매도부터 세우�
   expect(symbols(DAY, 100_000_000, "buy", "net")).toEqual(["000660"]);
   expect(symbols(DAY, 50_000_000, "sell", "net")).toEqual(["035420"]);
   expect(symbols(DAY, 500_000_000, "sell", "net")).toEqual([]);
+});
+
+test("최근 금액으로 세우면 하루 부호와 상관없이 최근에 산 종목이 순매수에 오르고 거른 종목은 빠진다", () => {
+  const recent: Readonly<Record<string, number>> = { "035420": 70_000_000, "000660": -10_000_000, "005930": 20_000_000 };
+  const wonOf = (symbol: SymbolCode) => recent[symbol] ?? 0;
+  const rows = rankWhales(DAY, 50_000_000, "buy", "net", { wonOf });
+  expect(rows.map((row) => [row.symbol, row.netWon, row.dayWon])).toEqual([["035420", 70_000_000, -180_000_000], ["005930", 20_000_000, 200_000_000]]);
+  expect(rankWhales(DAY, 50_000_000, "buy", "net", { wonOf, keeps: (row) => row.dayWon > 0 }).map((row) => row.symbol)).toEqual(["005930"]);
 });
 
 test("잡아 둔 순서는 값과 부호가 바뀌어도 그대로이고 합계가 사라진 종목만 빠진다", () => {
