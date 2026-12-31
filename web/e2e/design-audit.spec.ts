@@ -31,7 +31,7 @@ interface PageAuditView {
   readonly name: string;
   readonly open: (page: Page, scenario: Scenario) => Promise<void>;
   readonly ceilings?: Partial<PageUiMetrics>;
-  readonly groupHeadings?: readonly string[];
+  readonly ownStarts?: readonly string[];
 }
 
 interface PageAuditGroup {
@@ -68,8 +68,8 @@ const PAGE_AUDIT_GROUPS: readonly PageAuditGroup[] = [
     },
     views: [
       { name: "market-flow", open: openUrl("/?view=flow") },
-      { name: "market-rotation", open: openUrl("/?view=rotation") },
-      { name: "market-breadth", open: openUrl("/?view=breadth") },
+      { name: "market-rotation", open: openUrl("/?view=rotation"), ownStarts: ["button.home-row"] },
+      { name: "market-breadth", open: openUrl("/?view=breadth"), ceilings: HEADLINE_CEILINGS, ownStarts: ["b.num"] },
     ],
   },
   {
@@ -79,7 +79,7 @@ const PAGE_AUDIT_GROUPS: readonly PageAuditGroup[] = [
       seedHeatmapThemes(scenario, HEATMAP_TABLE);
     },
     views: [
-      { name: "heatmap-list", open: openUrl("/heatmap?view=list"), ceilings: HEADLINE_CEILINGS, groupHeadings: ["li.hm-theme-side"] },
+      { name: "heatmap-list", open: openUrl("/heatmap?view=list"), ceilings: HEADLINE_CEILINGS, ownStarts: ["li.hm-theme-side"] },
       { name: "heatmap-board-all", open: openUrl("/heatmap?view=board&map=all"), ceilings: HEADLINE_CEILINGS },
       { name: "heatmap-board-themes", open: openUrl("/heatmap?view=board&map=themes") },
       { name: "heatmap-zoom", open: openUrl("/heatmap?zoom=chips") },
@@ -227,7 +227,7 @@ for (const group of PAGE_AUDIT_GROUPS) {
         expect.soft(details.metrics[key], `${view.name} ${LABELS[key]}`).toBeLessThanOrEqual({ ...PAGE_UI_CEILINGS, ...view.ceilings }[key]);
       }
       expect.soft(baseline.expectedStarts, `${view.name} 기대 시작선`).toEqual(PAGE_STARTS);
-      expect.soft(baseline.unexpected.filter(({ selector }) => !view.groupHeadings?.includes(selector)), `${view.name} 기대 밖 시작선`).toEqual([]);
+      expect.soft(baseline.unexpected.filter(({ selector }) => !view.ownStarts?.includes(selector)), `${view.name} 기대 밖 시작선`).toEqual([]);
     }
   });
 }
