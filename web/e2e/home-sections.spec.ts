@@ -23,20 +23,21 @@ const asked = (scenario: Scenario, pathname: string): number =>
 const askedThemes = (scenario: Scenario) => asked(scenario, "/api/heatmap/board");
 const askedEtf = (scenario: Scenario) => asked(scenario, "/api/etf/flows");
 
-test("오늘의 테마는 가중 등락률 높은 순으로 테마 줄과 종목 점을 보이고 누르면 히트맵으로 간다", async ({ page, scenario }) => {
+test("이유가 없는 날의 오늘의 테마는 가중 등락률 높은 순으로 테마를 놓고, 고른 테마의 종목을 누르면 차트로 간다", async ({ page, scenario }) => {
   seedSections(scenario);
   const home = await openHome(page);
   const themes = homeSection(home, "themes");
   await themes.scrollIntoViewIfNeeded();
-  const cards = themes.locator("[data-home-theme]");
-  await expect(cards).toHaveCount(2);
-  await expect(cards.nth(0)).toHaveAttribute("data-home-theme", "holding");
-  await expect(cards.nth(0)).toContainText("지주");
-  await expect(cards.nth(0).locator(".home-theme-rate")).toHaveAttribute("data-tone", "up");
-  await expect(cards.nth(0).locator("[data-theme-dot]").first()).toBeAttached();
-  await expect(cards.nth(1)).toContainText("반도체");
-  await cards.nth(0).click();
-  await expect(page).toHaveURL(/\/heatmap$/);
+  const picks = themes.locator("[data-story-pick]");
+  await expect(picks).toHaveCount(2);
+  await expect(picks.nth(0)).toHaveAttribute("data-story-pick", "theme:holding");
+  await expect(picks.nth(0)).toContainText("지주");
+  await expect(picks.nth(0).locator("b")).toHaveAttribute("data-tone", "up");
+  await expect(themes.getByRole("heading", { level: 3 })).toHaveText("지주");
+  await picks.nth(1).click();
+  await expect(themes.getByRole("heading", { level: 3 })).toHaveText("반도체");
+  await themes.locator("[data-home-symbol='000660']").click();
+  await expect(page).toHaveURL(/\/chart$/);
 });
 
 test("ETF 자금 유입은 5일 순유입이 많은 ETF를 순유입 금액과 함께 보이고 누르면 그 ETF 화면으로 간다", async ({ page, scenario }) => {
@@ -63,7 +64,7 @@ test("ETF 조회는 그 구획이 화면에 들어오기 전에는 나가지 않
   expect(askedEtf(scenario)).toBe(0);
 
   await homeSection(home, "themes").scrollIntoViewIfNeeded();
-  await expect(home.locator("[data-home-theme]").first()).toBeVisible();
+  await expect(home.locator("[data-story-pick]").first()).toBeVisible();
 
   await homeSection(home, "funds").scrollIntoViewIfNeeded();
   await expect(home.locator("[data-home-etf]").first()).toBeVisible();
@@ -127,9 +128,9 @@ test("공개 모드 로그아웃 홈은 키움 테마·ETF 유입을 로그인 �
   for (const section of ["themes", "funds"] as const) await homeSection(home, section).scrollIntoViewIfNeeded();
 
   const themes = homeSection(home, "themes");
-  const themeCards = themes.locator("[data-home-theme]");
+  const themeCards = themes.locator("[data-story-pick^='theme:']");
   await expect(themeCards.first()).toBeVisible();
-  const themeIds = await themeCards.evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-home-theme") ?? ""));
+  const themeIds = await themeCards.evaluateAll((nodes) => nodes.map((node) => (node.getAttribute("data-story-pick") ?? "").slice("theme:".length)));
   expect(themeIds.length).toBeGreaterThan(0);
   expect(themeIds.every((id) => id.startsWith("kiwoom-"))).toBe(true);
   await expect(themes).not.toContainText("로그인하면");
@@ -162,9 +163,9 @@ test("공개 모드 로그인 홈은 오늘의 테마에 키움 카탈로그 대
   const themes = homeSection(home, "themes");
   await themes.scrollIntoViewIfNeeded();
 
-  const themeCards = themes.locator("[data-home-theme]");
+  const themeCards = themes.locator("[data-story-pick^='theme:']");
   await expect(themeCards).toHaveCount(2);
-  const themeIds = await themeCards.evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-home-theme") ?? ""));
+  const themeIds = await themeCards.evaluateAll((nodes) => nodes.map((node) => (node.getAttribute("data-story-pick") ?? "").slice("theme:".length)));
   expect(new Set(themeIds)).toEqual(new Set(["holding", "chips"]));
   expect(themeIds.every((id) => !id.startsWith("kiwoom-"))).toBe(true);
 

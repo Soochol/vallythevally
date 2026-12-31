@@ -405,7 +405,7 @@ fn leading_sector_day(date: &str) -> Value {
 #[tokio::test]
 async fn leading_sectors_show_current_quotes_only_on_the_day_they_were_written_for() {
     let h = Harness::start();
-    assert_eq!(h.get("/api/heatmap/leading-sectors").await, (200, json!({"isToday": false, "latest": null})));
+    assert_eq!(h.get("/api/heatmap/leading-sectors").await, (200, json!({"isToday": false, "isShownDay": false, "latest": null})));
     let folder = h.shared().join("leading-sectors");
     std::fs::create_dir_all(&folder).unwrap();
     write_symbols(h.shared());
@@ -415,12 +415,12 @@ async fn leading_sectors_show_current_quotes_only_on_the_day_they_were_written_f
     let past = leading_sector_day("2026-01-05");
     std::fs::write(folder.join("20260105.json"), past.to_string()).unwrap();
     let (status, body) = h.get("/api/heatmap/leading-sectors").await;
-    assert_eq!((status, &body["isToday"], &body["latest"]), (200, &json!(false), &past), "{body}");
+    assert_eq!((status, &body["isToday"], &body["isShownDay"], &body["latest"]), (200, &json!(false), &json!(false), &past), "{body}");
 
     let date = KstDate::parse_yyyymmdd(DAY).unwrap().to_string();
     std::fs::write(folder.join(format!("{DAY}.json")), leading_sector_day(&date).to_string()).unwrap();
     let (status, body) = h.get("/api/heatmap/leading-sectors").await;
-    assert_eq!((status, &body["isToday"]), (200, &json!(true)), "{body}");
+    assert_eq!((status, &body["isToday"], &body["isShownDay"]), (200, &json!(true), &json!(true)), "{body}");
     let members = &body["latest"]["sectors"][0]["members"];
     assert_eq!(members[0]["price"], 71_000.0, "{body}");
     assert!((members[0]["changeRate"].as_f64().unwrap() - 100.0 / 70.0).abs() < 1e-9, "{body}");
@@ -1780,8 +1780,8 @@ async fn keyless_users_read_the_open_move_reasons_of_today_from_the_shared_folde
     assert_eq!(
         list,
         json!({"direction": "up", "items": [
-            {"symbol": "005930", "name": "삼성전자", "direction": "up", "changePct": 5.4, "changePctAt": theme_at, "since": news_at,
-                "primary": {"kind": "news", "reason": "HBM 공급 계약", "press": "이데일리", "articleTime": "09:40:00"}},
+            {"symbol": "005930", "name": "삼성전자", "direction": "up", "changePct": 5.4, "changePctAt": theme_at, "since": news_at, "tradedMillionWon": 2600,
+                "primary": {"kind": "news", "reason": "HBM 공급 계약", "press": "이데일리", "articleTime": "09:40:00", "articleTitle": "[특징주] 삼성전자, HBM 공급 계약에 5% 강세"}},
         ]})
     );
 

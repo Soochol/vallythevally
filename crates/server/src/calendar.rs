@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::SystemTime;
 
-use domain::{KstDate, SESSION_CLOSE, SESSION_OPEN, TimeOfDay, Weekday};
+use domain::{KstDate, KstTime, SESSION_CLOSE, SESSION_OPEN, TimeOfDay, Weekday};
 use serde::Deserialize;
 
 use crate::shared_data::CollectorPaths;
@@ -542,10 +542,20 @@ pub fn is_trading_day(paths: &CollectorPaths, date: KstDate) -> bool {
 }
 
 const RECENT_DAYS_LOOKBACK: i64 = 60;
+const FIRST_TRADES_AT: TimeOfDay = match TimeOfDay::hms(8, 0, 0) {
+    Some(time) => time,
+    None => panic!("08:00:00은 올바른 시각이다"),
+};
 
 pub async fn recent_trading_days_async(paths: CollectorPaths, until: KstDate, count: usize) -> Vec<KstDate> {
     let weekdays = move |open: &dyn Fn(KstDate) -> bool| (0..RECENT_DAYS_LOOKBACK).map(|back| until.add_days(-back)).filter(|&day| open(day)).take(count).collect::<Vec<_>>();
     tokio::task::spawn_blocking(move || weekdays(&|day| is_trading_day(&paths, day))).await.unwrap_or_else(|_| weekdays(&is_weekday))
+}
+
+pub async fn shown_trading_day(paths: CollectorPaths, now: KstTime) -> KstDate {
+    let today = now.kst_date();
+    let until = if now.kst_time_of_day() < FIRST_TRADES_AT { today.add_days(-1) } else { today };
+    recent_trading_days_async(paths, until, 1).await.first().copied().unwrap_or(today)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -610,6 +620,16 @@ pub async fn is_trading_day_async(paths: CollectorPaths, date: KstDate) -> bool 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn the_last_trading_day_is_shown_until_trading_begins_again() {
+        let shown = |date: KstDate, hour, minute| shown_trading_day(CollectorPaths::default(), crate::clock::kst(date, hour, minute, 0));
+        let (friday, saturday, monday) = (day(2026, 11, 27), day(2026, 11, 28), day(2026, 11, 30));
+        assert_eq!(shown(friday, 8, 0).await, friday);
+        assert_eq!(shown(saturday, 14, 0).await, friday);
+        assert_eq!(shown(monday, 7, 59).await, friday);
+        assert_eq!(shown(monday, 8, 0).await, monday);
+    }
 
     fn day(y: i32, m: u8, d: u8) -> KstDate {
         KstDate::new(y, m, d).unwrap()

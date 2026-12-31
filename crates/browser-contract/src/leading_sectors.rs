@@ -69,5 +69,6 @@ pub struct LeadingSectorsDay {
 #[ts(export)]
 pub struct LeadingSectors {
     pub is_today: bool,
+    pub is_shown_day: bool,
     pub latest: Option<LeadingSectorsDay>,
 }

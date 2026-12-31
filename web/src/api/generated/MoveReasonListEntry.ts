@@ -4,4 +4,4 @@ import type { MoveReasonPrimary } from "./MoveReasonPrimary";
 import type { SymbolCode } from "./SymbolCode";
 import type { UnixSeconds } from "./UnixSeconds";
 
-export type MoveReasonListEntry = { symbol: SymbolCode, name: string, direction: MoveReasonDirection, changePct: number, changePctAt: UnixSeconds, since: UnixSeconds, primary: MoveReasonPrimary, };
+export type MoveReasonListEntry = { symbol: SymbolCode, name: string, direction: MoveReasonDirection, changePct: number, changePctAt: UnixSeconds, since: UnixSeconds, tradedMillionWon: number, primary: MoveReasonPrimary, };

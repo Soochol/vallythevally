@@ -86,6 +86,7 @@ const NON_COPY_TEXT_HELPER_ALLOWLIST: Readonly<Record<string, string>> = {
   "/src/features/backtest-page/failureText.ts": "rate_limit_retry_formatter",
   "/src/features/backtest-page/report/wonText.ts": "won_amount_formatter",
   "/src/features/etf-page/desktop/etfText.ts": "etf_number_and_date_formatter",
+  "/src/features/home/reasonText.ts": "news_reason_phrase_cleaner",
 };
 
 const ALL_BROKERS: readonly Broker[] = ["kiwoom", "kis"];

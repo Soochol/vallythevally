@@ -2,4 +2,4 @@
 import type { KstDate } from "./KstDate";
 import type { MoveReasonThemeSource } from "./MoveReasonThemeSource";
 
-export type MoveReasonPrimary = { "kind": "news", reason: string, press: string, articleTime: string, articleDate?: KstDate, themeName?: string, disclosure?: boolean, } | { "kind": "theme", source: MoveReasonThemeSource, themeName: string, sameDirectionCount: number, };
+export type MoveReasonPrimary = { "kind": "news", reason: string, press: string, articleTime: string, articleDate?: KstDate, themeName?: string, disclosure?: boolean, articleTitle?: string, } | { "kind": "theme", source: MoveReasonThemeSource, themeName: string, sameDirectionCount: number, };

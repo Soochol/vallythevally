@@ -240,6 +240,7 @@ async fn list_endpoint_returns_open_items_sorted_deduplicated_truncated_and_with
             "changePct": 9.4,
             "changePctAt": t2,
             "since": t2,
+            "tradedMillionWon": 1800,
             "primary": {"kind": "theme", "source": "kiwoom", "themeName": "AI 반도체", "sameDirectionCount": 8},
         })
     );
@@ -252,7 +253,8 @@ async fn list_endpoint_returns_open_items_sorted_deduplicated_truncated_and_with
             "changePct": 6.2,
             "changePctAt": t4,
             "since": t1,
-            "primary": {"kind": "news", "reason": "HBM 공급 계약", "press": "이데일리", "articleTime": "09:11:00"},
+            "tradedMillionWon": 3000,
+            "primary": {"kind": "news", "reason": "HBM 공급 계약", "press": "이데일리", "articleTime": "09:11:00", "articleTitle": "[특징주] 삼성전자, HBM 공급 계약"},
         })
     );
     assert_eq!(up_items[3]["name"], "NAVER");
@@ -270,7 +272,7 @@ async fn list_endpoint_returns_open_items_sorted_deduplicated_truncated_and_with
     );
     assert_eq!(
         down_items[1]["primary"],
-        json!({"kind": "news", "reason": "실적 부진", "press": "연합뉴스", "articleTime": "09:08:00"})
+        json!({"kind": "news", "reason": "실적 부진", "press": "연합뉴스", "articleTime": "09:08:00", "articleTitle": "[특징주] 카카오, 실적 부진"})
     );
 }
 
@@ -456,10 +458,24 @@ async fn news_only_list_leaves_out_theme_reasons_marks_disclosures_and_replaces_
         primaries,
         [
             &json!({"kind": "news", "reason": "단일판매ㆍ공급계약체결", "press": "코스피공시", "articleTime": "09:11:00", "disclosure": true}),
-            &json!({"kind": "news", "reason": "NAVER, 8거래일만에 상승", "press": "연합뉴스", "articleTime": "09:12:00"}),
-            &json!({"kind": "news", "reason": "카카오, 상장 사흘째 상승세", "press": "이투데이", "articleTime": "09:13:00"}),
+            &json!({"kind": "news", "reason": "NAVER, 8거래일만에 상승", "press": "연합뉴스", "articleTime": "09:12:00", "articleTitle": "NAVER, 8거래일만에 상승"}),
+            &json!({"kind": "news", "reason": "카카오, 상장 사흘째 상승세", "press": "이투데이", "articleTime": "09:13:00", "articleTitle": "카카오, 상장 사흘째 상승세"}),
         ]
     );
+}
+
+#[tokio::test]
+async fn the_latest_day_list_keeps_the_last_trading_day_before_the_next_one_opens() {
+    let h = Harness::start(true, &[]).await;
+    h.write_events(&[news_opened(at_sec(9, 10, 0), ("005930", "삼성전자"), "up", 5.0, "수주 기대", "이데일리", "09:09:00")]);
+    let count = async |path: &str| h.get(path).await.1["items"].as_array().unwrap().len();
+
+    h.state.clock.jump(21 * 3600);
+    assert_eq!(count("/api/move-reasons?direction=up&day=latest").await, 1);
+    assert_eq!(count("/api/move-reasons?direction=up").await, 0, "날짜를 고르지 않으면 오늘만 본다");
+    h.state.clock.jump(30 * 60);
+    assert_eq!(count("/api/move-reasons?direction=up&day=latest").await, 0);
+    assert_eq!(h.get("/api/move-reasons?direction=up&day=nope").await.0, 400);
 }
 
 fn stored_news(article_id: &str, reason: &str, title: &str, source_kind: &str) -> Value {

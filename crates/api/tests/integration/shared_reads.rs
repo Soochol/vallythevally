@@ -78,11 +78,13 @@ async fn shared_reads_answer_only_a_signed_in_session_and_keep_the_legacy_error_
                 "changePct": 5.2,
                 "changePctAt": opened_at,
                 "since": opened_at,
+                "tradedMillionWon": 2500,
                 "primary": {
                     "kind": "news",
                     "reason": "HBM 공급 계약",
                     "press": "이데일리",
                     "articleTime": "09:29:00",
+                    "articleTitle": "[특징주] 삼성전자, HBM 공급 계약",
                 },
             }],
         })
