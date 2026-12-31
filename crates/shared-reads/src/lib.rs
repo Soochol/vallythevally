@@ -372,6 +372,7 @@ impl Reads {
         let backtest_vi = Router::new().route("/api/backtest/vi", get(backtest_vi)).with_state(self.collected.clone());
         router = router.merge(backtest_vi);
         router = router.merge(Router::new().route("/api/watch/day", get(watch_day)).with_state(self.clone()));
+        router = router.merge(Router::new().route("/api/symbols/{code}/investor-sides", get(investor_sides)).layer(Extension(Arc::new(reads::InvestorSidesBook::default()))).with_state(self.clone()));
         router = router.merge(Router::new().route("/api/rankings/flow", post(ranking_flow)).layer(Extension(Arc::new(reads::RankingFlowBook::default()))).with_state(self.clone()));
         router = router.merge(
             Router::new()
@@ -719,6 +720,13 @@ async fn watch_day(State(reads): State<Arc<Reads>>, Query(q): Query<HashMap<Stri
     let now = reads.clock.now();
     match reads::watch_day(&reads.shared, now, reads.is_trading_day(now.kst_date()), &q) {
         Ok(page) => Json(page).into_response(),
+        Err(failure) => failure.into_response(),
+    }
+}
+
+async fn investor_sides(State(r): State<Arc<Reads>>, Extension(book): Extension<Arc<reads::InvestorSidesBook>>, Path(code): Path<String>) -> Response {
+    match reads::investor_sides(&book, Some(r.shared_dir.clone()), r.clock.now(), &code).await {
+        Ok(sides) => Json(sides).into_response(),
         Err(failure) => failure.into_response(),
     }
 }

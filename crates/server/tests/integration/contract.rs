@@ -31,6 +31,7 @@ use server::etf::*;
 use server::heatmap_board::{HeatmapBoard, HeatmapBoardMember, HeatmapBoardTheme, HeatmapSource, HeatmapThemeOrder, HeatmapThemeSummary, KiwoomCatalogInfo, KiwoomCatalogState};
 use server::heatmap_flow::{HeatmapFlowPoint, HeatmapFlowSeries};
 use server::watch_day::{WatchDayLine, WatchDayPage};
+use server::investor_sides::{InvestorSides, InvestorSidesDay, InvestorTraded};
 use server::whale_flow::{WhaleDayLine, WhaleFlowPage, WhaleFlowStock, WhaleLinesPage};
 use server::rankings::flow::{RankingFlowLine, RankingFlowPage, RankingFlowRequest};
 use server::investor_days::{InvestorDay, InvestorDayHistory, InvestorUnit};
@@ -261,6 +262,9 @@ fn generated_typescript_matches_the_committed_files() {
         generated::<HeatmapFlowSeries>(),
         generated::<WatchDayLine>(),
         generated::<WatchDayPage>(),
+        generated::<InvestorSides>(),
+        generated::<InvestorSidesDay>(),
+        generated::<InvestorTraded>(),
         generated::<WhaleDayLine>(),
         generated::<WhaleFlowPage>(),
         generated::<WhaleFlowStock>(),
@@ -698,7 +702,7 @@ fn generated_typescript_matches_the_committed_files() {
         generated::<IndexSeriesStyle>(),
         generated::<IndexIntradayView>(),
         generated::<InvestorPeriod>(),
-        generated::<InvestorPreset>(),
+        generated::<InvestorParty>(),
         generated::<InvestorView>(),
         generated::<InvestorViewUnit>(),
         generated::<TapeMatrixCell>(),

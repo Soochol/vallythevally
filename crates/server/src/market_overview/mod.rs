@@ -2,7 +2,6 @@ pub mod broker_book;
 mod cards;
 mod credit;
 pub mod derived;
-mod db_stamp;
 pub mod disclosures;
 use crate::api::market_overview as dto;
 mod events;

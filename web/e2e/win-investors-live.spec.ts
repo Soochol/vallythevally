@@ -62,7 +62,7 @@ function setupInvestorsLayout(scenario: Scenario, extraWindows: readonly { id: s
   });
 }
 
-test("장중 보이는 창은 60초마다 당일 묶음만 폴링해 오늘 행을 덮어쓰고 잠정 점과 연속 강조를 보인다", async ({ page, scenario }) => {
+test("장중 보이는 창은 60초마다 당일 묶음만 폴링해 오늘 행을 덮어쓰고 며칠째인지 보인다", async ({ page, scenario }) => {
   const requests: Array<{ from: string; to: string; unit: string }> = [];
   let todayForeign = 300;
 
@@ -102,11 +102,10 @@ test("장중 보이는 창은 60초마다 당일 묶음만 폴링해 오늘 행�
   const todayRow = win.locator('[data-testid="investors-row"][data-day="2026-11-09"]');
   await expect(todayRow).toBeVisible();
   await expect(todayRow).toHaveAttribute("data-estimated", "true");
-  await expect(todayRow.getByTestId("investors-estimated-dot")).toBeVisible();
-  await expect(todayRow.locator('[data-col="foreign"]')).toHaveText("+3.0");
-  await expect(todayRow.locator('[data-col="foreign"]')).toHaveAttribute("data-streak", "buy");
-  await expect(win.getByTestId("investors-streak-foreign")).toContainText("연속 순매수");
-  await expect(win.getByTestId("investors-streak-individual")).toContainText("연속 순매도");
+  await expect(todayRow.locator('[data-col="day"]')).toHaveAttribute("title", "2026-11-09 (장중 잠정)");
+  await expect(todayRow.locator('[data-col="foreign"]')).toHaveText("+3.0억");
+  await expect(win.getByTestId("investors-streak-foreign")).toHaveText(/^\d+일째$/);
+  await expect(win.getByTestId("investors-streak-individual")).toHaveText(/^\d+일째$/);
   expect(requests).toHaveLength(1);
 
   todayForeign = 900;
@@ -114,7 +113,7 @@ test("장중 보이는 창은 60초마다 당일 묶음만 폴링해 오늘 행�
 
   await expect.poll(() => requests.length).toBe(2);
   expect(requests[1]).toEqual({ from: "2026-11-09", to: "2026-11-09", unit: "amount" });
-  await expect(todayRow.locator('[data-col="foreign"]')).toHaveText("+9.0");
+  await expect(todayRow.locator('[data-col="foreign"]')).toHaveText("+9.0억");
 });
 
 test("숨은 일별 투자자 창은 60초가 지나도 당일 폴링 요청을 보내지 않는다", async ({ page, scenario }) => {

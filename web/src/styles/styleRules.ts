@@ -485,7 +485,6 @@ export const TITLE_HEAD_CLASSES: readonly string[] = [
   "hm-theme-head",
   "hm-skeleton-head",
   "hm-sticky-head",
-  "inv-head",
   "mk-card-head",
   "mk-ma-spark-head",
   "phone-flow-stream-head",

@@ -166,6 +166,7 @@ pub(crate) fn base_router(state: Arc<AppState>) -> Router {
         .merge(crate::pattern_run::routes())
         .merge(crate::script_assist::routes())
         .merge(crate::investors::routes())
+        .merge(crate::investor_sides::routes())
         .merge(crate::intraday_feed::routes())
         .merge(crate::book_replay::routes())
         .merge(crate::brokers::routes())

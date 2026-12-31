@@ -300,10 +300,12 @@ fn investors_view_round_trips_and_omits_defaults() {
     };
 
     for unit in [api::InvestorViewUnit::Eok, api::InvestorViewUnit::Million, api::InvestorViewUnit::Shares] {
-        for preset in [api::InvestorPreset::Auto, api::InvestorPreset::Summary, api::InvestorPreset::Major, api::InvestorPreset::All] {
-            for period in [api::InvestorPeriod::D5, api::InvestorPeriod::D20, api::InvestorPeriod::D60] {
-                let view = api::InvestorView { unit, preset, period };
-                assert!(check_layout("L1", &make_layout(WindowContent::Investors { view: Some(view) })).is_ok());
+        for party in [api::InvestorParty::All, api::InvestorParty::Individual, api::InvestorParty::Foreign, api::InvestorParty::Institution] {
+            for period in [api::InvestorPeriod::D5, api::InvestorPeriod::D20, api::InvestorPeriod::D60, api::InvestorPeriod::Y1] {
+                for graph in [false, true] {
+                    let view = api::InvestorView { unit, period, party, graph };
+                    assert!(check_layout("L1", &make_layout(WindowContent::Investors { view: Some(view) })).is_ok());
+                }
             }
         }
     }
@@ -321,14 +323,15 @@ fn investors_view_round_trips_and_omits_defaults() {
         WindowContent::Investors {
             view: Some(api::InvestorView {
                 unit: api::InvestorViewUnit::Shares,
-                preset: api::InvestorPreset::Major,
                 period: api::InvestorPeriod::D60,
+                party: api::InvestorParty::All,
+                graph: false,
             }),
         }
     );
     assert_eq!(
         serde_json::to_value(&custom_win).unwrap(),
-        serde_json::json!({"id": "inv1", "link": null, "kind": "investors", "view": {"unit": "shares", "preset": "major", "period": "d60"}})
+        serde_json::json!({"id": "inv1", "link": null, "kind": "investors", "view": {"unit": "shares", "period": "d60", "party": "all", "graph": false}})
     );
 
     let explicit_default = api::LayoutWindow {
@@ -339,9 +342,9 @@ fn investors_view_round_trips_and_omits_defaults() {
     assert_eq!(serde_json::to_value(&explicit_default).unwrap(), serde_json::json!({"id": "inv1", "link": null, "kind": "investors"}));
 
     for bad in [
-        serde_json::json!({"unit": "won", "preset": "auto", "period": "d20"}),
-        serde_json::json!({"unit": "eok", "preset": "wide", "period": "d20"}),
-        serde_json::json!({"unit": "eok", "preset": "auto", "period": "d10"}),
+        serde_json::json!({"unit": "won", "period": "d20"}),
+        serde_json::json!({"unit": "eok", "period": "d20", "party": "bank"}),
+        serde_json::json!({"unit": "eok", "period": "d10"}),
         serde_json::json!({"unit": "eok"}),
         serde_json::json!({}),
     ] {

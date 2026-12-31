@@ -135,7 +135,7 @@ pub(crate) const REALTIME_READS: [&str; 14] = [
     "/api/symbols/005930/book-replay/program?date=20261106",
 ];
 
-const ALWAYS_CLOSED: [(&str, &str); 44] = [
+const ALWAYS_CLOSED: [(&str, &str); 45] = [
     ("GET", "/api/book-replay/catalog"),
     ("GET", "/api/symbols/005930/book-replay/trades"),
     ("GET", "/api/premarket/snapshot"),
@@ -144,6 +144,7 @@ const ALWAYS_CLOSED: [(&str, &str); 44] = [
     ("GET", "/api/symbols/005930/brokers"),
     ("GET", "/api/symbols/005930/brokers/days"),
     ("GET", "/api/symbols/005930/investor-days"),
+    ("GET", "/api/symbols/005930/investor-sides"),
     ("GET", "/api/symbols/005930/foreign-holdings"),
     ("GET", "/api/symbols/005930/micro-events"),
     ("GET", "/api/symbols/005930/volume-profile"),

@@ -31,7 +31,7 @@ const NOW_HOUR: u32 = 14;
 const CLOCK_START: &str = "20261106140000";
 const WHALE_STOCKS: usize = 400;
 const WHALES_PER_DAY: usize = 40_000;
-const ROUTE_PREFIXES: [&str; 8] = ["/api/market-overview", "/api/whales", "/api/heatmap/board", "/api/heatmap/flow", "/api/heatmap/leading-sectors", "/api/move-reasons", "/api/symbols/{code}/move-reason", "/api/symbols/{code}/story"];
+const ROUTE_PREFIXES: [&str; 9] = ["/api/market-overview", "/api/whales", "/api/heatmap/board", "/api/heatmap/flow", "/api/heatmap/leading-sectors", "/api/move-reasons", "/api/symbols/{code}/move-reason", "/api/symbols/{code}/story", "/api/symbols/{code}/investor-sides"];
 
 pub struct StockQuote {
     pub code: String,

@@ -34,7 +34,7 @@ pub(crate) fn every_kind_windows() -> Vec<Value> {
                "filters": {"align": false, "pos": true, "dtw": true, "vol": "spike", "slope": "same", "slope60": true, "barPosition": true, "dir": "most", "period": "1y", "scope": "market"}}),
         json!({"id": "w-index-intraday", "link": "h", "kind": "index_intraday", "series": ["kosdaq", "kospi200Futures"],
                "view": {"span": "extended", "scale": "tight", "arrangement": "grid", "styles": {"kosdaq": {"color": "ind-7", "width": 3}}}}),
-        json!({"id": "w-investors", "link": null, "kind": "investors", "view": {"unit": "shares", "preset": "major", "period": "d60"}}),
+        json!({"id": "w-investors", "link": null, "kind": "investors", "view": {"unit": "shares", "period": "d60", "party": "all", "graph": false}}),
         json!({"id": "w-news", "link": "i", "kind": "news", "scope": "all"}),
     ]
 }

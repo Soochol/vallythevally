@@ -34,7 +34,7 @@ const SAMPLES: { readonly [K in WindowKind]: WireWindow<K> } = {
     filters: { align: true, pos: false, dtw: false, vol: "off", slope: "off", slope60: false, barPosition: false, dir: "all", period: "5y", scope: "all" },
   },
   index_intraday: { id: "w-index", link: null, kind: "index_intraday", series: ["kosdaq", "kospi200Futures"] },
-  investors: { id: "w-investors", link: "a", kind: "investors", view: { unit: "shares", preset: "all", period: "d60" } },
+  investors: { id: "w-investors", link: "a", kind: "investors", view: { unit: "shares", period: "d60", party: "foreign", graph: true } },
   news: { id: "w-news", link: "a", kind: "news", scope: "all" },
 };
 

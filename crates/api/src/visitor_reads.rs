@@ -66,6 +66,7 @@ mod tests {
             (Method::GET, "/api/symbols/005930/brokers"),
             (Method::GET, "/api/symbols/005930/brokers/days"),
             (Method::GET, "/api/symbols/005930/investor-days"),
+            (Method::GET, "/api/symbols/005930/investor-sides"),
             (Method::GET, "/api/symbols/005930/foreign-holdings"),
             (Method::GET, "/api/symbols/005930/micro-events"),
             (Method::GET, "/api/symbols/005930/volume-profile"),

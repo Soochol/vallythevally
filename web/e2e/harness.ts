@@ -224,6 +224,10 @@ export const test = base.extend<{ scenario: Scenario; clockStart: string | null;
       () => ({ body: { date: null, cellMinutes: 5, lines: [] } }),
     );
     scenario.on(
+      (url) => /^\/api\/symbols\/[^/]+\/investor-sides$/.test(url.pathname),
+      (request) => ({ body: { symbol: new URL(request.url()).pathname.split("/")[3]!, days: [] } }),
+    );
+    scenario.on(
       (url) => url.pathname === "/api/whales/flow",
       () => ({ body: { earlierDays: [], stocks: [] } }),
     );

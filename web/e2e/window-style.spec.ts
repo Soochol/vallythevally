@@ -171,8 +171,8 @@ const STYLE: Record<string, WindowStyle> = {
     popovers: [{ name: "지수 당일 설정", open: '[aria-label="지수 당일 설정"]' }],
   },
   "일별 투자자": {
-    toolbar: rows(1, TOOLBAR_HEIGHT), summary: NONE, colhead: rows(1, COLHEAD_HEIGHT), pressed: 3,
-    popovers: [],
+    toolbar: rows(1, TOOLBAR_HEIGHT), summary: rows(1, SUMMARY_HEIGHT), colhead: rows(1, COLHEAD_HEIGHT), pressed: 2,
+    popovers: [{ name: "일별 투자자 설정", open: "[data-testid=investors-settings-button]" }],
   },
 };
 

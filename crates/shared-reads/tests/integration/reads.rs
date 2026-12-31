@@ -391,6 +391,28 @@ async fn the_whale_reads_add_up_the_recorded_trades_and_ask_for_a_known_minimum(
     assert_eq!(h.get("/api/whales/lines?symbols=005930").await.0, 400);
 }
 
+#[tokio::test]
+async fn the_investor_sides_read_joins_the_stored_buys_sells_and_foreign_weight() {
+    use domain::{StockCode, Venue};
+    use server::history::{BasisPoints, DataKind as HistoryKind, FillBound, ForeignHoldingDay, HistoryWriter, InvestorDay, InvestorFlows, InvestorSide, InvestorUnit};
+    let h = Harness::with(config, None);
+    assert_eq!(h.get("/api/symbols/005930/investor-sides").await, (200, json!({"symbol": "005930", "days": []})));
+    let day = KstDate::parse_yyyymmdd("20261106").unwrap();
+    let stock = StockCode::parse("005930").unwrap();
+    let bound = FillBound { filled_from: day, earliest: None };
+    let writer = HistoryWriter::open(&h.shared().join("history").join("history.db")).await.unwrap();
+    let rows = [(InvestorSide::Buy, InvestorUnit::Amount, 900), (InvestorSide::Buy, InvestorUnit::Quantity, 9), (InvestorSide::Sell, InvestorUnit::Amount, 400), (InvestorSide::Sell, InvestorUnit::Quantity, 5)]
+        .map(|(side, unit, foreign)| InvestorDay { day, side, unit, flows: InvestorFlows { foreign: Some(foreign), ..InvestorFlows::default() } });
+    writer.put_investor_days_and_extend(stock, Venue::Krx, &rows, bound).await.unwrap();
+    writer.put_foreign_days_and_extend(stock, &[ForeignHoldingDay { day, shares: 1, weight: BasisPoints::new(4_550).unwrap() }], bound).await.unwrap();
+    writer.advance_seal(HistoryKind::Investor, day).await.unwrap();
+    writer.advance_seal(HistoryKind::ForeignHolding, day).await.unwrap();
+    let (status, sides) = h.get("/api/symbols/005930/investor-sides").await;
+    assert_eq!(status, 200, "{sides}");
+    assert_eq!(sides["days"], json!([{"day": "2026-11-06", "individual": null, "foreign": {"boughtWon": 900, "boughtShares": 9, "soldWon": 400, "soldShares": 5}, "foreignWeightBp": 4550}]));
+    assert_eq!(h.get("/api/symbols/IDX:001/investor-sides").await.0, 400);
+}
+
 fn leading_sector_day(date: &str) -> Value {
     let star = |met: bool| json!({"met": met, "reason": "이유"});
     let member = |symbol: &str, name: &str| json!({"symbol": symbol, "name": name, "price": 50_000.0, "changeRate": 4.0, "highRate": 9.0, "tradedMillionWon": 1_200});

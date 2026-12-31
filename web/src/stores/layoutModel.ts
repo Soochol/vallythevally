@@ -1,7 +1,7 @@
 import type { IndexIntradayView } from "../api/generated/IndexIntradayView";
 import type { IndexSeries } from "../api/generated/IndexSeries";
+import type { InvestorParty } from "../api/generated/InvestorParty";
 import type { InvestorPeriod } from "../api/generated/InvestorPeriod";
-import type { InvestorPreset } from "../api/generated/InvestorPreset";
 import type { InvestorView } from "../api/generated/InvestorView";
 import type { InvestorViewUnit } from "../api/generated/InvestorViewUnit";
 import type { LayoutSync } from "../api/generated/LayoutSync";
@@ -96,7 +96,7 @@ export type { BrokerBoardScope, BrokerCards, BrokerView };
 export type PinnableWindowState = WindowStateOf<PinnedSymbolKind>;
 export type SimilarWindowState = WindowStateOf<"similar">;
 export type IndexIntradayWindowState = WindowStateOf<"index_intraday">;
-export type { InvestorPeriod, InvestorPreset, InvestorView, InvestorViewUnit, NewsScope };
+export type { InvestorParty, InvestorPeriod, InvestorView, InvestorViewUnit, NewsScope };
 
 export function isNewsScope(value: unknown): value is NewsScope {
   return value === "symbol" || value === "all";
@@ -106,28 +106,29 @@ export function normalizeNewsScope(scope: NewsScope | null | undefined): NewsSco
   return scope === "all" ? "all" : undefined;
 }
 
-export const DEFAULT_INVESTOR_VIEW: InvestorView = { unit: "eok", preset: "auto", period: "d20" };
+export const DEFAULT_INVESTOR_VIEW: InvestorView = { unit: "eok", period: "d20", party: "all", graph: false };
 
 export function isInvestorView(value: unknown): value is InvestorView {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
-  if (!("unit" in value) || !("preset" in value) || !("period" in value)) return false;
+  if (!("unit" in value) || !("period" in value) || !("party" in value) || !("graph" in value)) return false;
   const validUnit = value.unit === "eok" || value.unit === "million" || value.unit === "shares";
-  const validPreset = value.preset === "auto" || value.preset === "summary" || value.preset === "major" || value.preset === "all";
-  const validPeriod = value.period === "d5" || value.period === "d20" || value.period === "d60";
-  return validUnit && validPreset && validPeriod;
+  const validPeriod = value.period === "d5" || value.period === "d20" || value.period === "d60" || value.period === "y1";
+  const validParty = value.party === "all" || value.party === "individual" || value.party === "foreign" || value.party === "institution";
+  return validUnit && validPeriod && validParty && typeof value.graph === "boolean";
 }
 
 export function isDefaultInvestorView(view: InvestorView): boolean {
   return (
     view.unit === DEFAULT_INVESTOR_VIEW.unit &&
-    view.preset === DEFAULT_INVESTOR_VIEW.preset &&
-    view.period === DEFAULT_INVESTOR_VIEW.period
+    view.period === DEFAULT_INVESTOR_VIEW.period &&
+    view.party === DEFAULT_INVESTOR_VIEW.party &&
+    view.graph === DEFAULT_INVESTOR_VIEW.graph
   );
 }
 
 export function normalizeInvestorView(view: InvestorView | null | undefined): InvestorView | undefined {
   if (view === null || view === undefined || isDefaultInvestorView(view)) return undefined;
-  return { unit: view.unit, preset: view.preset, period: view.period };
+  return { unit: view.unit, period: view.period, party: view.party, graph: view.graph };
 }
 
 export const DEFAULT_ORDER_VENUE: Venue = "krx";

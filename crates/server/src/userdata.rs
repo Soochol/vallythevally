@@ -1856,22 +1856,24 @@ mod tests {
         }
         let db = AppDb::open(&path).await.unwrap();
 
-        let million_major_60 = InvestorView {
+        let million_foreign_60 = InvestorView {
             unit: crate::api::InvestorViewUnit::Million,
-            preset: crate::api::InvestorPreset::Major,
             period: crate::api::InvestorPeriod::D60,
+            party: crate::api::InvestorParty::Foreign,
+            graph: true,
         };
-        let shares_all_5 = InvestorView {
+        let shares_institution_year = InvestorView {
             unit: crate::api::InvestorViewUnit::Shares,
-            preset: crate::api::InvestorPreset::All,
-            period: crate::api::InvestorPeriod::D5,
+            period: crate::api::InvestorPeriod::Y1,
+            party: crate::api::InvestorParty::Institution,
+            graph: false,
         };
         let updated = vec![
             chart("c", "005930", Some(Venue::Krx)),
             LayoutWindow { id: window_id("inv-none"), link: Some(LinkColor::A), content: WindowContent::Investors { view: None } },
             LayoutWindow { id: window_id("inv-default"), link: None, content: WindowContent::Investors { view: Some(InvestorView::DEFAULT) } },
-            LayoutWindow { id: window_id("inv-custom1"), link: Some(LinkColor::B), content: WindowContent::Investors { view: Some(million_major_60) } },
-            LayoutWindow { id: window_id("inv-custom2"), link: None, content: WindowContent::Investors { view: Some(shares_all_5) } },
+            LayoutWindow { id: window_id("inv-custom1"), link: Some(LinkColor::B), content: WindowContent::Investors { view: Some(million_foreign_60) } },
+            LayoutWindow { id: window_id("inv-custom2"), link: None, content: WindowContent::Investors { view: Some(shares_institution_year) } },
         ];
         assert!(crate::setup_documents::check_layout("L9", &layout_at("L9", "투자자", updated.clone(), 2)).is_ok());
         put_layout(&db, &layout_at("L9", "투자자", updated.clone(), 2), UnixSeconds(100)).await.unwrap();
@@ -1881,15 +1883,15 @@ mod tests {
         assert_eq!(get_layout(&db, "L9").await.unwrap().windows, expected);
 
         assert_eq!((stored_state(&db, "L9", "inv-none").await, stored_state(&db, "L9", "inv-default").await), (json!({}), json!({})));
-        assert_eq!(stored_state(&db, "L9", "inv-custom1").await, json!({"view": {"unit": "million", "preset": "major", "period": "d60"}}));
+        assert_eq!(stored_state(&db, "L9", "inv-custom1").await, json!({"view": {"unit": "million", "period": "d60", "party": "foreign", "graph": true}}));
 
         overwrite_state(&db, "L9", "inv-none", r#"{"view":{"unit":"eok","preset":"auto","period":"d20"}}"#).await;
         assert_eq!(get_layout(&db, "L9").await.unwrap().windows[1].content, WindowContent::Investors { view: None });
 
         for corrupt_json in [
-            r#"{"unit":"won","preset":"auto","period":"d20"}"#,
-            r#"{"unit":"eok","preset":"full","period":"d20"}"#,
-            r#"{"unit":"eok","preset":"auto","period":"d10"}"#,
+            r#"{"unit":"won","period":"d20"}"#,
+            r#"{"unit":"eok","period":"d20","party":"bank"}"#,
+            r#"{"unit":"eok","period":"d10"}"#,
             r#"{}"#,
         ] {
             overwrite_state(&db, "L9", "inv-none", &format!(r#"{{"view":{corrupt_json}}}"#)).await;

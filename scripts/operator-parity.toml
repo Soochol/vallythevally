@@ -139,6 +139,11 @@ class = "front-door"
 where = "crates/shared-reads"
 
 [[route]]
+path = "/api/symbols/{code}/investor-sides"
+class = "front-door"
+where = "crates/shared-reads"
+
+[[route]]
 path = "/api/symbols/{code}/financial-source"
 class = "front-door"
 where = "crates/shared-reads"
