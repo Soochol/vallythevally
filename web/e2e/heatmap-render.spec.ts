@@ -126,7 +126,7 @@ test("테마 여덟 개·종목 일흔두 개 보드에서 한 종목의 시세 
   const table = wideTable();
   seedWideBoard(scenario, table);
   await countTileRenders(page);
-  await page.goto("/heatmap?view=board");
+  await page.goto("/heatmap?view=board&map=themes");
   await expect(main(page).locator(".hm-tile")).toHaveCount(72);
   const target = CODES[10]!;
   await pollSaved(() => scenario.live.messages.some((m) => m.type === "watch" && m.symbols.includes(target))).toBe(true);
@@ -143,20 +143,20 @@ test("테마 여덟 개·종목 일흔두 개 보드에서 한 종목의 시세 
   expect(counts[target]).toBe(1);
 });
 
-test("1440×900에서 첫 타일의 위 끝은 y=240 이하이고 390×844에서는 y=300 이하다", async ({ page, scenario }) => {
+test("1440×900에서 첫 테마 칸의 위 끝은 y=240 이하이고 390×844에서는 첫 타일이 y=300 이하다", async ({ page, scenario }) => {
   seedWideBoard(scenario, wideTable());
   await page.goto("/heatmap?view=board");
-  await expect(tile(page, CODES[0]!)).toBeVisible();
-  const top = async () => Math.min(...(await main(page).locator(".hm-tile").evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().y))));
-  expect(await top()).toBeLessThanOrEqual(240);
+  const top = async (cells: string) => Math.min(...(await main(page).locator(cells).evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().y))));
+  await expect(main(page).locator(".hm-theme-cell")).toHaveCount(THEME_NAMES.length);
+  expect(await top(".hm-theme-cell")).toBeLessThanOrEqual(240);
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(tile(page, CODES[0]!)).toBeVisible();
-  expect(await top()).toBeLessThanOrEqual(300);
+  expect(await top(".hm-tile")).toBeLessThanOrEqual(300);
 });
 
 test("글자가 붙은 타일 가운데 이름이 말줄임된 것은 10% 이하다", async ({ page, scenario }) => {
   seedWideBoard(scenario, wideTable());
-  await page.goto("/heatmap?view=board");
+  await page.goto("/heatmap?view=board&map=themes");
   await expect(main(page).locator(".hm-tile")).toHaveCount(72);
   const result = await main(page).locator(".hm-tile-name").evaluateAll((nodes) => ({
     labelled: nodes.length,
@@ -166,9 +166,9 @@ test("글자가 붙은 타일 가운데 이름이 말줄임된 것은 10% 이하
   expect(result.clipped / result.labelled).toBeLessThanOrEqual(0.1);
 });
 
-test("1440 통합 지도에서 같은 테마 가로 이웃 타일 간격은 1px 이하이고 다른 테마 이웃 간격은 3px 이상이며 이름은 칸 가운데에 있고 등락률보다 작지 않다", async ({ page, scenario }) => {
+test("1440 테마별 지도에서 같은 테마 가로 이웃 타일 간격은 1px 이하이고 이름은 칸 가운데에 있고 등락률보다 작지 않다", async ({ page, scenario }) => {
   seedWideBoard(scenario, wideTable());
-  await page.goto("/heatmap?view=board");
+  await page.goto("/heatmap?view=board&map=themes");
   await expect(main(page).locator(".hm-tile")).toHaveCount(72);
 
   const metrics = await main(page).locator(".hm-tile").evaluateAll((nodes) => {
@@ -186,7 +186,6 @@ test("1440 통합 지도에서 같은 테마 가로 이웃 타일 간격은 1px 
       };
     });
     const sameTheme: number[] = [];
-    const crossTheme: number[] = [];
     for (const a of rects) {
       let nearest: { gap: number; theme: string } | null = null;
       for (const b of rects) {
@@ -199,7 +198,6 @@ test("1440 통합 지도에서 같은 테마 가로 이웃 타일 간격은 1px 
       }
       if (nearest === null || nearest.gap > 10) continue;
       if (nearest.theme === a.theme) sameTheme.push(nearest.gap);
-      else crossTheme.push(nearest.gap);
     }
     const labels = nodes.flatMap((node) => {
       const name = node.querySelector(".hm-tile-name");
@@ -219,15 +217,12 @@ test("1440 통합 지도에서 같은 테마 가로 이웃 타일 간격은 1px 
     });
     return {
       sameTheme,
-      crossTheme,
       labels,
     };
   });
 
   expect(metrics.sameTheme.length).toBeGreaterThan(0);
-  expect(metrics.crossTheme.length).toBeGreaterThan(0);
   for (const gap of metrics.sameTheme) expect(gap).toBeLessThanOrEqual(1.05);
-  for (const gap of metrics.crossTheme) expect(gap).toBeGreaterThanOrEqual(2.95);
   expect(metrics.labels.length).toBe(72);
   for (const label of metrics.labels) {
     expect(label.nameSize).toBeGreaterThanOrEqual(9);
@@ -241,7 +236,7 @@ test("1440 통합 지도에서 같은 테마 가로 이웃 타일 간격은 1px 
 
 test("등락률순 배치에서 가로세로 비 4:1을 넘는 타일은 72개 중 4개 이하다", async ({ page, scenario }) => {
   seedWideBoard(scenario, wideTable());
-  await page.goto("/heatmap?view=board&sort=rate");
+  await page.goto("/heatmap?view=board&map=themes&sort=rate");
   await expect(main(page).locator(".hm-tile")).toHaveCount(72);
   const stretched = await main(page).locator(".hm-tile").evaluateAll((nodes) => nodes.filter((node) => {
     const box = node.getBoundingClientRect();
@@ -250,14 +245,14 @@ test("등락률순 배치에서 가로세로 비 4:1을 넘는 타일은 72개 �
   expect(stretched).toBeLessThanOrEqual(4);
 });
 
-test("리스트 탭은 여덟 테마를 왼쪽에 두고 고른 테마의 종목만 34px 줄로 보인다", async ({ page, scenario }) => {
+test("리스트 탭은 여덟 테마를 왼쪽에 두고 고른 테마의 종목만 42px 줄로 보인다", async ({ page, scenario }) => {
   seedWideBoard(scenario, wideTable());
   await page.goto("/heatmap?view=list");
   await expect(main(page).locator(".hm-theme-item")).toHaveCount(8);
   await expect(main(page).locator(".hm-list-row")).toHaveCount(9);
   const rowBox = (await main(page).locator(".hm-list-row").first().boundingBox())!;
   const itemBox = (await main(page).locator(".hm-theme-item").first().boundingBox())!;
-  expect(rowBox.height).toBe(34);
+  expect(rowBox.height).toBe(42);
   expect(itemBox.height).toBe(34);
   expect(itemBox.x + itemBox.width).toBeLessThan(rowBox.x);
   const clipped = await main(page).locator(".hm-theme-name, .hm-list-name").evaluateAll((nodes) => nodes.filter((node) => node.scrollWidth > node.clientWidth).map((node) => node.textContent));
@@ -268,7 +263,7 @@ test("2560×1440에서 본문이 스테이지 폭을 채우고 통합 지도와 
   await page.setViewportSize({ width: 2560, height: 1440 });
   seedWideBoard(scenario, wideTable());
   await page.goto("/heatmap?view=board");
-  await expect(main(page).locator(".hm-tile")).toHaveCount(72);
+  await expect(main(page).locator(".hm-theme-cell")).toHaveCount(THEME_NAMES.length);
 
   const stageBox = (await main(page).boundingBox())!;
   const frameBodyBox = (await main(page).locator(".page-frame-body").boundingBox())!;
@@ -281,7 +276,7 @@ test("2560×1440에서 본문이 스테이지 폭을 채우고 통합 지도와 
   expect(gapAboveBar(atlasBox)).toBeGreaterThanOrEqual(4);
   expect(gapAboveBar(atlasBox)).toBeLessThanOrEqual(16);
 
-  await main(page).locator(".hm-atlas-head").first().click();
+  await main(page).locator(".hm-cell-open").first().click();
   await expect(main(page).locator(".hm-zoom-map-wrap .hm-tile").first()).toBeVisible();
   const zoomMapBox = (await main(page).locator(".hm-zoom-map-wrap").boundingBox())!;
   expect(gapAboveBar(zoomMapBox)).toBeGreaterThanOrEqual(4);

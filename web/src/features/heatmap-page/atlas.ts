@@ -1,7 +1,7 @@
 import { arrange, tileWeights, type Arrangement, type SnapshotRow } from "./arrange";
 import type { SizeMode, SortMode } from "./settings";
 import type { TileRect } from "./treemap";
-import { layoutWaterline, type RateBand, type ZeroLine } from "./waterline";
+import { layoutWaterline, type ZeroLine } from "./waterline";
 
 export const ATLAS_TILE_CAP = 600;
 export const ATLAS_HEAD_HEIGHT = 20;
@@ -38,7 +38,6 @@ export type AtlasCell = ExpandedAtlasCell | CollapsedAtlasCell;
 
 export interface AtlasLayout {
   cells: AtlasCell[];
-  bands: RateBand[];
   zeroLine: ZeroLine | null;
   emptyThemeIds: string[];
   tileCount: number;
@@ -69,11 +68,11 @@ export function arrangeAtlas(
   }
 
   if (populated.length === 0 || width <= 0 || height <= 0) {
-    return { cells: [], bands: [], zeroLine: null, emptyThemeIds, tileCount: 0 };
+    return { cells: [], zeroLine: null, emptyThemeIds, tileCount: 0 };
   }
 
   const byId = new Map(populated.map((entry) => [entry.theme.id, entry.theme]));
-  const { rects: outerRects, bands, zeroLine } = layoutWaterline(
+  const { rects: outerRects, zeroLine } = layoutWaterline(
     populated.map(({ theme, weight }) => ({ key: theme.id, weight, rate: theme.rate })),
     width,
     height,
@@ -124,5 +123,5 @@ export function arrangeAtlas(
     };
   });
 
-  return { cells, bands, zeroLine, emptyThemeIds, tileCount };
+  return { cells, zeroLine, emptyThemeIds, tileCount };
 }

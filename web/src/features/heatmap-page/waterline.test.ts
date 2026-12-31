@@ -42,14 +42,8 @@ test("오른 테마와 내린 테마가 다 있어야 0% 선이 생긴다", () =
   expect(lineOf(null, null)).toBeNull();
 });
 
-test("시세가 없는 테마는 눈금에 0%로 적지 않는다", () => {
-  const unknown = layoutWaterline(Array.from({ length: 12 }, (_, index) => ({ key: String(index), weight: 1, rate: null })), 1000, 600);
-  expect(unknown.bands.length).toBeGreaterThan(1);
-  expect(unknown.bands.every((band) => band.topRate === null)).toBe(true);
-});
-
 test("크기가 없거나 테마가 없으면 빈 배치를 돌려준다", () => {
-  const empty = { rects: [], bands: [], zeroLine: null };
+  const empty = { rects: [], zeroLine: null };
   expect(layoutWaterline([], 800, 400)).toEqual(empty);
   expect(layoutWaterline(tiles(2, () => 1), 0, 400)).toEqual(empty);
 });

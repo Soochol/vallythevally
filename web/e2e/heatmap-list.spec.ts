@@ -27,7 +27,7 @@ test("보기 탭은 리스트·히트맵·주도섹터 순서이고 히트맵이
   await expect(main(page).getByRole("tablist", { name: "테마 출처" })).toHaveCount(0);
   await expect(main(page).getByRole("region", { name: "통합 지도" })).toBeVisible();
   await main(page).getByRole("tab", { name: "리스트" }).click();
-  await expect(listGroup(page, "반도체")).toBeVisible();
+  await expect(listGroup(page, "지주")).toBeVisible();
 });
 
 test("리스트와 히트맵을 오가도 조작 줄의 탭과 단추는 제자리에 있고 보기 설정은 히트맵에서만 열린다", async ({ page, scenario }) => {
@@ -43,12 +43,12 @@ test("리스트와 히트맵을 오가도 조작 줄의 탭과 단추는 제자�
   await floatBarSettled(page);
   const onMap = await places();
   await main(page).getByRole("tab", { name: "리스트" }).click();
-  await expect(listGroup(page, "반도체")).toBeVisible();
+  await expect(listGroup(page, "지주")).toBeVisible();
   await expect(view).toBeDisabled();
   expect(await places()).toEqual(onMap);
 });
 
-test("리스트 탭은 왼쪽에서 고른 테마의 종목 표를 오른쪽에 보이고 화살표 키로 테마를 옮긴다", async ({ page, scenario }) => {
+test("리스트 탭은 왼쪽에서 고른 테마의 종목을 오른쪽에 보이고 화살표 키로 테마를 옮긴다", async ({ page, scenario }) => {
   seedHeatmapThemes(scenario, {
     "005930": { rate: 4.2, traded: 300_000 },
     "000660": { rate: 3.1, traded: 100_000 },
@@ -62,7 +62,6 @@ test("리스트 탭은 왼쪽에서 고른 테마의 종목 표를 오른쪽에 
   await expect(row(page, "005930")).toContainText("삼성전자");
   await expect(row(page, "005930")).toContainText("+4.20%");
   await expect(row(page, "005930").locator(".hm-list-traded")).toHaveText("3,000억");
-  await expect(row(page, "005930").locator(".hm-traded-share")).toHaveText("75%");
   await expect(themeItem(page, "반도체")).toContainText("4,000억");
 
   await themeItem(page, "반도체").getByRole("button").focus();
@@ -83,7 +82,7 @@ test("리스트 뷰에서 검색·정렬과 실시간 시세 갱신이 동작한
   const rows = table();
   rows["000660"] = { rate: -1, traded: 500_000 };
   seedHeatmapThemes(scenario, rows);
-  await page.goto("/heatmap?view=list");
+  await page.goto("/heatmap?view=list&order=custom&sort=custom");
   await expect(row(page, "005930")).toBeVisible();
   await pollSaved(() => watched(scenario, "000660")).toBe(true);
 
@@ -100,7 +99,7 @@ test("리스트 뷰에서 검색·정렬과 실시간 시세 갱신이 동작한
 
   await (await valueGroup(page, "종목 정렬")).getByRole("button", { name: "내 순서" }).click();
   await page.keyboard.press("Escape");
-  await expect(page).not.toHaveURL(/[?&]sort=/);
+  await expect(page).toHaveURL(/[?&]sort=custom(&|$)/);
   await expect.poll(orderOf).toEqual(["005930", "000660"]);
 
   scenario.live.emit({ type: "quotes", venue: "combined", quotes: [{ ...heatmapQuote("000660", { rate: 6.5, traded: 500_000 }, "realtime"), price: 215_000 }] });
@@ -147,7 +146,7 @@ test("리스트 뷰에서 검색·정렬과 실시간 시세 갱신이 동작한
 test("현재가 요청이 끝나기 전에도 행은 보드의 현재가를 보이고 실시간 시세가 오면 그 값으로 바뀐다", async ({ page, scenario }) => {
   seedHeatmapThemes(scenario, table());
   const quotes = scenario.hold("/api/quotes");
-  await page.goto("/heatmap?view=list");
+  await page.goto("/heatmap?view=list&order=custom&sort=custom");
   await quotes.received;
   const boardPrices = { "005930": "102,000", "000660": "99,000" };
   for (const [code, price] of Object.entries(boardPrices)) await expect(row(page, code).locator(".hm-list-price")).toHaveText(price);
@@ -207,7 +206,7 @@ test("리스트 행을 누르면 마지막 선택 연동 그룹 차트에 종목
 
 test("시스템 설정에서 목록 밀도를 바꾸면 히트맵 리스트 행 높이와 글자 크기가 바로 따라간다", async ({ page, scenario }) => {
   seedHeatmapThemes(scenario, table());
-  await page.goto("/heatmap?view=list");
+  await page.goto("/heatmap?view=list&order=custom&sort=custom");
   const target = row(page, "005930");
   await expect(target).toBeVisible();
 
@@ -219,7 +218,7 @@ test("시스템 설정에서 목록 밀도를 바꾸면 히트맵 리스트 행 
     traded: parseFloat(getComputedStyle(el.querySelector(".hm-list-traded")!).fontSize),
   }));
 
-  await expect.poll(measure).toEqual({ height: 34, name: 14, price: 14, rate: 14, traded: 12 });
+  await expect.poll(measure).toEqual({ height: 42, name: 14, price: 14, rate: 14, traded: 12 });
 
   await openSystemSettings(page);
   const settings = page.getByRole("dialog", { name: "시스템 설정", exact: true });
@@ -227,10 +226,10 @@ test("시스템 설정에서 목록 밀도를 바꾸면 히트맵 리스트 행 
   const slider = settings.getByRole("slider", { name: "목록 밀도", exact: true });
 
   await slider.fill(String(densityStep("normal")));
-  await expect.poll(measure).toEqual({ height: 40, name: 14, price: 14, rate: 14, traded: 12 });
+  await expect.poll(measure).toEqual({ height: 48, name: 14, price: 14, rate: 14, traded: 12 });
 
   await slider.fill(String(densityStep("spacious")));
-  await expect.poll(measure).toEqual({ height: 44, name: 15, price: 15, rate: 15, traded: 13 });
+  await expect.poll(measure).toEqual({ height: 52, name: 15, price: 15, rate: 15, traded: 13 });
 });
 
 test("등락률 순서에서 종목을 넣어 테마 순서가 바뀌어도 보던 테마와 입력 중인 검색어가 남는다", async ({ page, scenario }) => {
@@ -320,20 +319,49 @@ test("리스트 탭은 목록 머리에서 테마 순서와 종목 정렬을 한
   await page.goto("/heatmap?view=list");
   await expect(main(page).getByRole("button", { name: "보기", exact: true })).toBeDisabled();
   const themeNames = () => main(page).locator(".hm-theme-name").allTextContents();
-  await expect.poll(themeNames).toEqual(["반도체", "지주"]);
+  await expect.poll(themeNames).toEqual(["지주", "반도체"]);
+  await expect(main(page).locator(".hm-theme-side")).toHaveText(["오른 테마 2"]);
 
   const order = main(page).getByRole("group", { name: "테마 순서", exact: true });
-  await order.getByRole("button", { name: "가중 평균 등락률" }).click();
-  await expect.poll(themeNames).toEqual(["지주", "반도체"]);
-  await expect(page).toHaveURL(/[?&]order=rate(&|$)/);
   await order.getByRole("button", { name: "내 순서" }).click();
   await expect.poll(themeNames).toEqual(["반도체", "지주"]);
+  await expect(page).toHaveURL(/[?&]order=custom(&|$)/);
+  await expect(main(page).locator(".hm-theme-side")).toHaveCount(0);
+  await order.getByRole("button", { name: "가중 평균 등락률" }).click();
+  await expect.poll(themeNames).toEqual(["지주", "반도체"]);
 
   const sort = main(page).getByRole("group", { name: "종목 정렬", exact: true });
-  await sort.getByRole("button", { name: "등락률" }).click();
   await expect(sort.getByRole("button", { name: "등락률" })).toHaveAttribute("aria-pressed", "true");
-  await expect(page).toHaveURL(/[?&]sort=rate(&|$)/);
+  await sort.getByRole("button", { name: "이름" }).click();
+  await expect(sort.getByRole("button", { name: "이름" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page).toHaveURL(/[?&]sort=name(&|$)/);
 
   await main(page).getByRole("tab", { name: "히트맵" }).click();
   await expect(main(page).getByRole("button", { name: "보기", exact: true })).toBeEnabled();
+});
+
+test("고른 테마의 오른 종목은 가운데 선 오른쪽에, 내린 종목은 왼쪽에 막대로 마주 보고 보합은 그 아래에 놓인다", async ({ page, scenario }) => {
+  seedHeatmapThemes(scenario, {
+    "005930": { rate: 8, traded: 300_000 },
+    "000660": { rate: 4, traded: 200_000 },
+    "028260": { rate: -4, traded: 50_000 },
+    "086520": { rate: 0, traded: 10_000 },
+  }, { revision: 100, themes: [{ id: "chips", name: "반도체", symbols: ["000660", "086520", "005930", "028260"] }] });
+  await page.goto("/heatmap?view=list");
+  await expect(main(page).locator(".hm-wing-heads > span")).toHaveText(["내린 종목 1", "오른 종목 2"]);
+  const place = (code: string) => row(page, code).evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    const bar = el.querySelector(".hm-wing-bar")!.getBoundingClientRect();
+    return { left: box.left, right: box.right, top: box.top, barLeft: bar.left, barRight: bar.right, bar: bar.width };
+  });
+  await page.evaluate(() => Promise.all(document.getAnimations().map((animation) => animation.finished)));
+  const [most, less, fell, still] = [await place("005930"), await place("000660"), await place("028260"), await place("086520")];
+  expect(fell.right).toBeLessThanOrEqual(most.left + 1);
+  expect(most.barLeft - most.left).toBeLessThan(6);
+  expect(fell.right - fell.barRight).toBeLessThan(6);
+  expect(most.top).toBe(fell.top);
+  expect(less.top).toBeGreaterThan(most.top);
+  expect(still.top).toBeGreaterThan(less.top);
+  expect(most.bar / less.bar).toBeCloseTo(2, 1);
+  expect(less.bar).toBeCloseTo(fell.bar, 0);
 });

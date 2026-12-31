@@ -31,13 +31,13 @@ import { Notice } from "../ui/Notice";
 import { boardRows, tradedState } from "./arrange";
 import { CatalogImportDialog } from "./CatalogImportDialog";
 import { CatalogPublishDialog } from "./CatalogPublishDialog";
-import { HeatmapAtlas } from "./HeatmapAtlas";
 import { FirstUseEmpty } from "./HeatmapEmpty";
 import { HeatmapGroup } from "./HeatmapGroup";
 import { HeatmapOverview } from "./HeatmapOverview";
 import { HeatmapToolbar } from "./HeatmapToolbar";
 import { HeatmapZoom } from "./HeatmapZoom";
 import { LeadingSectors } from "./LeadingSectors";
+import { LeadingSectorsOverview } from "./LeadingSectorsBoard";
 import { PhoneHeatmapView } from "./PhoneHeatmapView";
 import { filterThemeRows, normalizeSearchQuery } from "./search";
 import {
@@ -55,10 +55,12 @@ import {
   type ViewSortPrefs,
 } from "./settings";
 import { themesFromBoard } from "./themeInlineEdit";
+import { ThemeBoard } from "./ThemeBoard";
 import { ThemeBrowser } from "./ThemeBrowser";
 import { type ThemeChoice } from "./themeQuickEdit";
 import { useThemeSelection } from "./themeSelection";
 import { useHeatmapAutoUpdate } from "./useHeatmapAutoUpdate";
+import { useEscapeKey } from "./useEscapeKey";
 import { type SaveIndicatorState, useHeatmapInlineEdit } from "./useHeatmapInlineEdit";
 import { PriceTableTimeContext } from "./useLiveQuote";
 import "./heatmapPage.css";
@@ -156,7 +158,14 @@ export function HeatmapPage() {
   const patchSettings = useCallback((patch: HeatmapSettingsPatch) => {
     if (patch.view !== undefined) {
       if (patch.view === settings.view) {
-        if (settings.zoom !== null) setZoom(null, false);
+        if (settings.zoom !== null || settings.view === "leading") {
+          setParamsRef.current((current) => {
+            const out = new URLSearchParams(current);
+            out.delete("zoom");
+            out.delete("sector");
+            return out;
+          }, { replace: true });
+        }
         return;
       }
       const switched = switchViewPrefs(prefsRef.current, settings, patch.view);
@@ -172,7 +181,7 @@ export function HeatmapPage() {
       if (!desktop && hadView) out.set("view", next.view);
       return out;
     }, { replace: true });
-  }, [settings, commitPrefs, setZoom, desktop]);
+  }, [settings, commitPrefs, desktop]);
 
   const selectPhoneView = useCallback((nextView: PhoneHeatmapTabId) => {
     setHeatmapTab(nextView);
@@ -300,17 +309,7 @@ export function HeatmapPage() {
     setZoom(themeId, false);
   }, [settings.zoom, setZoom]);
 
-  useEffect(() => {
-    if (zoomedSection === null) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
-      if (ownsChartKeyboard(event) || useSelectionStore.getState().dialog !== null || isTypingTarget(event.target)) return;
-      event.preventDefault();
-      exitZoom();
-    };
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [zoomedSection, exitZoom]);
+  useEscapeKey(zoomedSection !== null, exitZoom);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -400,7 +399,7 @@ export function HeatmapPage() {
   }, [markCatalogSeen]);
 
   const leadingBody = leadingShown ? (
-    <LeadingSectors answer={leading.data} failed={leading.isError} themeIds={themeIds} onRetry={() => void leading.refetch()} onZoom={openZoom} />
+    <LeadingSectors board={desktop} answer={leading.data} failed={leading.isError} themeIds={themeIds} onRetry={() => void leading.refetch()} onZoom={openZoom} />
   ) : undefined;
   const leadingTime = leading.data?.isToday ? leading.data.latest?.asOf ?? null : null;
 
@@ -436,7 +435,7 @@ export function HeatmapPage() {
   ) : settings.view === "list" ? (
     <ThemeBrowser orderSettled={displayBoard.order === settings.order} sections={sections} settings={settings} names={nameOf} themes={choices} query={query} edit={actions} onZoom={openZoom} onChange={patchSettings} />
   ) : settings.map === "all" ? (
-    <HeatmapAtlas sections={sections} settings={settings} names={nameOf} themes={choices} query={query} edit={actions} onZoom={openZoom} />
+    <ThemeBoard sections={sections} settings={settings} names={nameOf} themes={choices} query={query} edit={actions} onZoom={openZoom} />
   ) : (
     <div className="hm-groups">
       {sections.map((section) => (
@@ -541,6 +540,7 @@ export function HeatmapPage() {
       <PriceTableTimeContext value={priceTableTime}>
         <div ref={scopeRef} className="hm-pinned-scope" data-heat-look={settings.look} data-zoomed={zoomedSection !== null ? "" : undefined} data-paned={settled && !noThemes && zoomedSection === null && settings.view === "list" ? "" : undefined}>
           <div className="hm-sticky-head">
+            {leadingShown && leading.data && <LeadingSectorsOverview answer={leading.data} />}
             {settled && !leadingShown && !noThemes && (
               <HeatmapOverview
                 themes={displayBoard.themes}

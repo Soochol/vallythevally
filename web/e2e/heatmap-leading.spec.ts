@@ -73,15 +73,38 @@ test("별을 가리키면 다섯 질문의 이유가 열리고 떠나면 닫힌�
   await expect(why).toHaveCount(0);
 });
 
-test("섹터 이름을 누르면 그 테마를 크게 보고, 돌아오면 주도섹터 탭이다", async ({ page, scenario }) => {
+test("섹터를 누르면 별의 이유와 모든 종목이 크게 보이고, 돌아오면 누른 섹터에 초점이 간다", async ({ page, scenario }) => {
   seed(scenario, answerOf(true));
   await page.goto("/heatmap?view=leading");
-  await main(page).getByRole("button", { name: "반도체 크게 보기" }).click();
-  await expect(page).toHaveURL(/zoom=chips/);
-  await expect(main(page).getByRole("region", { name: "반도체 확대", exact: true })).toBeVisible();
+  const opener = main(page).getByRole("button", { name: "반도체 크게 보기" });
+  const detail = main(page).getByRole("region", { name: "반도체 크게 보기" });
+  await opener.click();
+  await expect(page).toHaveURL(/[?&]sector=/);
+  await expect(detail.getByRole("list", { name: "호재의 별" }).getByRole("listitem")).toHaveText(["새 소식반도체 이유 1", "확정반도체 이유 2", "직접반도체 이유 3", "돈반도체 이유 4", "새 시장반도체 이유 5"]);
+  const tiles = detail.getByRole("list", { name: "종목" });
+  await expect(tiles.getByRole("listitem")).toHaveCount(4);
+  await expect(main(page).getByRole("region", { name: "지주", exact: true })).toHaveCount(0);
+  const emptyRight = async () => {
+    const box = (await tiles.boundingBox())!;
+    const rights = await tiles.locator(".hm-lead-tile").evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().right));
+    return Math.abs(box.x + box.width - Math.max(...rights));
+  };
+  await expect.poll(emptyRight).toBeLessThanOrEqual(1);
+
   await page.keyboard.press("Escape");
-  await expect(main(page).getByRole("region", { name: "오늘 나온 소식", exact: true })).toBeVisible();
-  await expect(main(page).getByRole("button", { name: "의료AI/미용 크게 보기" })).toHaveCount(0);
+  await expect(page).not.toHaveURL(/[?&]sector=/);
+  await expect(opener).toBeFocused();
+  await opener.click();
+  await detail.getByRole("button", { name: "전체 보기" }).click();
+  await expect(detail).toHaveCount(0);
+  await opener.click();
+  await expect(detail).toBeVisible();
+  await tab(page).click();
+  await expect(detail).toHaveCount(0);
+
+  await opener.click();
+  await tiles.getByRole("button", { name: "SK하이닉스 +9.00%" }).click();
+  await expect(page).toHaveURL(/\/chart$/);
 });
 
 test("지난 날짜의 분석은 날짜를 밝히고 오늘 소식이라고 부르지 않는다", async ({ page, scenario }) => {

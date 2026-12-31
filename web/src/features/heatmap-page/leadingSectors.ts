@@ -41,6 +41,24 @@ export function sectorsByNews(day: LeadingSectorsDay): { readonly sameDay: Leadi
   };
 }
 
+export interface NewsGroup {
+  readonly label: string;
+  readonly sectors: readonly LeadingSector[];
+}
+
+export function newsGroups(day: LeadingSectorsDay, isToday: boolean): NewsGroup[] {
+  const { sameDay, earlier } = sectorsByNews(day);
+  return [
+    { label: isToday ? "오늘 나온 소식" : "당일 나온 소식", sectors: sameDay },
+    { label: "3주 안에 나온 소식", sectors: earlier },
+  ].filter((group) => group.sectors.length > 0);
+}
+
+export function cardsPerRow(count: number, width: number, narrowest: number, gap: number): number {
+  const most = Math.max(1, Math.floor((width + gap) / (narrowest + gap)));
+  return Math.ceil(count / Math.ceil(count / most));
+}
+
 export function koreanMonthDay(date: string): string {
   const [, month, day] = date.split("-");
   return `${Number(month)}월 ${Number(day)}일`;

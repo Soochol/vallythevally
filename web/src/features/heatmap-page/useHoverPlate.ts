@@ -27,8 +27,11 @@ export function useHoverPlate(rowSelector: string): HoverPlate {
         const box = row.getBoundingClientRect();
         const appearing = slide.dataset.shown === undefined;
         if (appearing) slide.style.transition = "none";
+        const frame = event.currentTarget.getBoundingClientRect();
         slide.style.height = `${box.height}px`;
-        slide.style.transform = `translateY(${box.top - event.currentTarget.getBoundingClientRect().top}px)`;
+        slide.style.left = `${box.left - frame.left}px`;
+        slide.style.right = `${frame.right - box.right}px`;
+        slide.style.transform = `translateY(${box.top - frame.top}px)`;
         if (appearing) {
           slide.getBoundingClientRect();
           slide.style.transition = "";
