@@ -178,6 +178,7 @@ impl Rig {
             ],
         );
         self.base = format!("http://{}", server.addr().await);
+        server.wait_for_symbol_list().await;
         self.server = Some(server);
     }
 
