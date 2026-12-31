@@ -61,3 +61,25 @@ test("그래프와 표는 같은 기간을 함께 짚고 그래프를 눌러도 
   await chart.click({ position: june });
   await expect(page.getByTestId("income-period")).toHaveText("2026년 6월");
 });
+
+async function pickMonthOf2019(page: Page, periodId: string): Promise<void> {
+  await page.getByTestId(periodId).click();
+  const turn = picker(page).getByRole("button", { name: "더 이전 연도" });
+  await turn.click();
+  await turn.click();
+  await picker(page).getByRole("button", { name: "2019", exact: true }).click();
+  await picker(page).getByRole("button", { name: "2019년 5월" }).click();
+  await picker(page).getByRole("button", { name: "5월 전체" }).click();
+  await expect(page.getByTestId(periodId)).toHaveText("2019.5.1 – 5.31");
+}
+
+test("자료보다 앞선 해도 고를 수 있고, 자료가 없으면 0원 대신 없다고 보인다", async ({ page }) => {
+  await openIncome(page);
+  await pickMonthOf2019(page, "income-period");
+  await expect(page.getByTestId("income-total")).toHaveText("—");
+  await expect(page.getByTestId("income-view")).toContainText("이 기간의 매매 자료가 없습니다");
+
+  await page.getByTestId("journal-go-review").click();
+  await pickMonthOf2019(page, "rules-period");
+  await expect(page.getByTestId("journal-review")).toContainText("이 기간의 체결은 받을 수 없습니다");
+});

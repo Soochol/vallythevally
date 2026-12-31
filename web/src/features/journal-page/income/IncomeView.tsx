@@ -13,10 +13,9 @@ import { useJournalStore } from "../journalStore";
 import type { JournalTrade } from "../journalTypes";
 import { DEMO_HOLDINGS } from "./demoHoldings";
 import { IncomeChart } from "./IncomeChart";
-import { heldUnits, incomePeriodText, incomeUnits, mergedHeld, openedUnit, reachesToday, steppedIncome, sumIncome, unitLabel, type IncomeGrain, type IncomePeriod, type IncomeUnit } from "./incomeModel";
+import { cutText, heldUnits, incomeDays, incomePeriodText, incomeUnits, mergedHeld, openedUnit, reachesToday, steppedIncome, sumIncome, unitLabel, type Coverage, type IncomeGrain, type IncomePeriod, type IncomeUnit } from "./incomeModel";
 import { IncomeTable } from "./IncomeTable";
 import { PeriodStep } from "./PeriodStep";
-import { usePickerPnl } from "./usePickerPnl";
 
 interface Props extends HistoryStatusProps {
   readonly accountRef: string | null;
@@ -27,6 +26,8 @@ interface Props extends HistoryStatusProps {
   readonly range: DayRange;
   readonly first: string;
   readonly today: string;
+  readonly coverage: Coverage;
+  readonly cutFrom: string | null;
   readonly counted: boolean;
   readonly gap: HistoryGap | null;
   readonly gapText: string;
@@ -40,7 +41,7 @@ const GRAINS: readonly { readonly value: IncomeGrain; readonly label: string }[]
 ];
 const NO_UNITS: readonly IncomeUnit[] = [];
 
-export function IncomeView({ accountRef, connected, trades, sales, period, range, first, today, counted, gap, gapText, ...status }: Props) {
+export function IncomeView({ accountRef, connected, trades, sales, period, range, first, today, coverage, cutFrom, counted, gap, gapText, ...status }: Props) {
   const navigate = useNavigate();
   const heldWanted = useJournalStore((s) => s.incomeHeld);
   const demoMode = useJournalStore((s) => s.demoMode);
@@ -53,7 +54,7 @@ export function IncomeView({ accountRef, connected, trades, sales, period, range
   const holdable = reachesToday(range, today);
   const withHeld = heldWanted && holdable;
   const balance = useAccountBalance(accountRef, withHeld && connected);
-  const { days, pnlByDay, setYear } = usePickerPnl(accountRef, connected, trades, sales, today);
+  const days = useMemo(() => incomeDays(trades, sales), [trades, sales]);
   const sold = useMemo(() => incomeUnits(days, period.grain, range), [days, period.grain, range]);
   const held = useMemo(() => (withHeld ? heldUnits(demoMode ? DEMO_HOLDINGS : balance.data, today) : NO_UNITS), [withHeld, demoMode, balance.data, today]);
   const units = useMemo(() => [...sold, ...held], [sold, held]);
@@ -68,12 +69,14 @@ export function IncomeView({ accountRef, connected, trades, sales, period, range
   const count = sold.reduce((sum, unit) => sum + unit.count, 0);
   const tone = toneClass(total.pnl);
   const heldText = held.length > 0 ? ` · 보유 ${held.length}종목` : "";
+  const unknown = units.length === 0 && coverage !== "whole";
+  const won = (value: number, signed: boolean) => (unknown ? "—" : `${formatWon(value, signed)}원`);
   const facts: readonly (readonly [string, string])[] = [
-    ["매수 금액", `${formatWon(total.buy, false)}원`],
-    ["매도 금액", `${formatWon(buyTotal.sell, false)}원`],
+    ["매수 금액", won(total.buy, false)],
+    ["매도 금액", won(buyTotal.sell, false)],
     ...(held.length > 0 ? [["보유 평가 금액", `${formatWon(heldTotal.sell, false)}원`] as const] : []),
-    ["수수료와 세금", `${costEstimated ? "약 " : ""}${formatWon(total.cost, false)}원`],
-    ["거래", `${counted ? `${count}건` : "—"}${heldText}`],
+    ["수수료와 세금", `${costEstimated ? "약 " : ""}${won(total.cost, false)}`],
+    ["거래", `${counted && !unknown ? `${count}건` : "—"}${heldText}`],
   ];
 
   const change = (next: typeof period) => {
@@ -105,13 +108,11 @@ export function IncomeView({ accountRef, connected, trades, sales, period, range
             shown={range}
             first={first}
             today={today}
-            pnlByDay={pnlByDay}
             hasPrevious={steppedIncome(period, -1, first, today) !== null}
             hasNext={steppedIncome(period, 1, first, today) !== null}
             testId="income-period"
             onStep={step}
             onPick={(picked) => change({ ...period, picked })}
-            onYear={setYear}
           />
           <Segmented
             label="셀 범위"
@@ -141,7 +142,7 @@ export function IncomeView({ accountRef, connected, trades, sales, period, range
             <section className="jrn-income-sum" aria-label="수익 금액">
               <h2>수익 금액</h2>
               <div className="jrn-income-total" data-testid="income-total">
-                <b className={tone === "" ? undefined : `jrn-${tone}`}>{`${formatWon(total.pnl)}원`}</b>
+                <b className={tone === "" ? undefined : `jrn-${tone}`}>{won(total.pnl, true)}</b>
                 {total.buy > 0 && <small className={tone === "" ? undefined : `jrn-${tone}`}>{formatPct((total.pnl / total.buy) * 100)}</small>}
               </div>
               <dl>
@@ -152,6 +153,7 @@ export function IncomeView({ accountRef, connected, trades, sales, period, range
                   </div>
                 ))}
               </dl>
+              {cutFrom !== null && units.length > 0 && <p>{cutText(cutFrom, today)}</p>}
               {withHeld && !demoMode && balance.isError && balance.data === null && (
                 <p role="status">
                   잔고를 받지 못했습니다
@@ -163,7 +165,7 @@ export function IncomeView({ accountRef, connected, trades, sales, period, range
           </div>
           <div className="jrn-income-rows">
             <IncomeTable {...shared} units={units} labels={labelsOf(units)} soldCount={sold.length} grain={period.grain} counted={counted} />
-            {units.length === 0 && <p className="jrn-income-none">이 기간에 판 종목이 없습니다</p>}
+            {units.length === 0 && <p className="jrn-income-none">{unknown ? "이 기간의 매매 자료가 없습니다" : "이 기간에 판 종목이 없습니다"}</p>}
           </div>
         </div>
       )}

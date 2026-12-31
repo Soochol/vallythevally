@@ -1053,15 +1053,67 @@ const DEMO_SYMS: readonly [string, string, number, number, number][] = [
   ["247540", "에코프로비엠", 154000, -0.62, 2.0],
   ["003230", "삼양식품", 602000, 0.16, 1.5],
   ["034020", "두산에너빌리티", 22400, -0.25, 1.6],
+  ["277810", "레인보우로보틱스", 268000, 0.35, 1.8],
+  ["079550", "LIG넥스원", 246000, 0.4, 1.7],
+  ["329180", "HD현대중공업", 318000, 0.38, 1.8],
+  ["042660", "한화오션", 61200, 0.3, 2],
+  ["035720", "카카오", 47800, -0.35, 1.6],
+  ["035420", "NAVER", 214000, 0.1, 1.7],
+  ["006400", "삼성SDI", 238000, -0.4, 1.5],
+  ["373220", "LG에너지솔루션", 362000, -0.3, 1.4],
+  ["068270", "셀트리온", 178000, -0.1, 1.5],
+  ["207940", "삼성바이오로직스", 982000, 0.2, 1],
+  ["005380", "현대차", 228000, 0.15, 1.6],
+  ["000270", "기아", 102000, 0.1, 1.6],
+  ["028300", "HLB", 61400, -0.5, 1.7],
+  ["086520", "에코프로", 71200, -0.55, 1.8],
+  ["403870", "HPSP", 33200, 0.2, 1.5],
+  ["058470", "리노공업", 194000, 0.18, 1.4],
+  ["357780", "솔브레인", 236000, -0.2, 1.2],
+  ["240810", "원익IPS", 31800, 0.25, 1.5],
+  ["095340", "ISC", 68400, 0.3, 1.5],
+  ["039030", "이오테크닉스", 158000, 0.22, 1.4],
+  ["010120", "LS ELECTRIC", 187000, 0.45, 1.7],
+  ["298040", "효성중공업", 412000, 0.5, 1.6],
+  ["006260", "LS", 121000, 0.3, 1.5],
+  ["103140", "풍산", 64200, 0.12, 1.4],
+  ["047810", "한국항공우주", 73600, 0.28, 1.5],
+  ["272210", "한화시스템", 28400, 0.36, 1.7],
+  ["010140", "삼성중공업", 11240, 0.24, 1.6],
+  ["012330", "현대모비스", 246000, 0.05, 1.2],
+  ["352820", "하이브", 214000, -0.25, 1.4],
+  ["041510", "에스엠", 92400, 0.16, 1.4],
+  ["035900", "JYP Ent.", 74800, -0.3, 1.4],
+  ["259960", "크래프톤", 312000, 0.14, 1.3],
+  ["036570", "엔씨소프트", 196000, -0.45, 1.2],
+  ["090430", "아모레퍼시픽", 124000, -0.2, 1.4],
+  ["278470", "에이피알", 57600, 0.42, 1.6],
+  ["257720", "실리콘투", 36800, 0.33, 1.7],
+  ["145020", "휴젤", 248000, 0.2, 1.2],
+  ["214150", "클래시스", 56400, 0.26, 1.4],
+  ["005490", "POSCO홀딩스", 312000, -0.28, 1.3],
+  ["003670", "포스코퓨처엠", 168000, -0.42, 1.4],
 ];
 
-export function generateDemoTrades(anchorToday: string): readonly JournalTrade[] {
+const DEMO_MONTH_BIAS: readonly number[] = [-0.3, -2.2, -0.5, 0.1, -2.5, -0.2, -0.7, -1.9, 0.3, -1.3, -0.1];
+const DEMO_CLOSED_DAYS: ReadonlySet<string> = new Set(["01-01", "03-01", "05-01", "05-05", "06-06", "08-15", "10-03", "10-09", "12-25", "12-31"]);
+const DEMO_RECENT_DAYS = 45;
+const DEMO_ACTIVE_SPAN = 0.22;
+
+function demoSymbolWeights(progress: number): number[] {
+  return DEMO_SYMS.map(([, , , , weight], index) => {
+    const peak = 1 - index / (DEMO_SYMS.length - 1);
+    return weight * Math.max(0, 1 - Math.abs(progress - peak) / DEMO_ACTIVE_SPAN);
+  });
+}
+
+export function generateDemoTrades(anchorToday: string, firstDay: string): readonly JournalTrade[] {
   const tradingDays: string[] = [];
   const endMs = parseDayUtcMs(anchorToday);
-  const startMs = endMs - 365 * 864e5;
-  for (let ms = startMs; ms <= endMs; ms += 864e5) {
+  for (let ms = parseDayUtcMs(firstDay); ms <= endMs; ms += 864e5) {
     const dow = new Date(ms).getUTCDay();
-    if (dow >= 1 && dow <= 5) tradingDays.push(formatUtcMsToDay(ms));
+    const day = formatUtcMsToDay(ms);
+    if (dow >= 1 && dow <= 5 && !DEMO_CLOSED_DAYS.has(day.slice(5))) tradingDays.push(day);
   }
   const todayIdx = tradingDays.length - 1;
   if (todayIdx < 5) return [];
@@ -1089,19 +1141,19 @@ export function generateDemoTrades(anchorToday: string): readonly JournalTrade[]
   ];
 
   const trades: JournalTrade[] = [];
-  const recentMonth = anchorToday.slice(0, 7);
 
   for (let di = 0; di <= todayIdx; di += 1) {
     const day = tradingDays[di]!;
-    const isRecent = day.startsWith(recentMonth);
+    const isRecent = di > todayIdx - DEMO_RECENT_DAYS;
+    const monthBias = DEMO_MONTH_BIAS[(Number(day.slice(0, 4)) * 12 + Number(day.slice(5, 7))) % DEMO_MONTH_BIAS.length]!;
     const u = R();
     let count: number;
     if (di === todayIdx) count = 5;
     else if (di === todayIdx - 1) count = 3;
-    else if (isRecent) count = u < 0.16 ? 0 : u < 0.45 ? 1 : u < 0.78 ? 2 : 3;
-    else count = u < 0.65 ? 0 : u < 0.9 ? 1 : 2;
+    else if (isRecent) count = u < 0.08 ? 0 : u < 0.3 ? 1 : u < 0.6 ? 2 : u < 0.85 ? 3 : 4;
+    else count = u < 0.3 ? 0 : u < 0.62 ? 1 : u < 0.86 ? 2 : 3;
 
-    const symWeights = DEMO_SYMS.map((s) => s[4]);
+    const symWeights = demoSymbolWeights(di / todayIdx);
     for (let j = 0; j < count; j += 1) {
       const si = pickW(symWeights);
       symWeights[si] = 0;
@@ -1122,8 +1174,8 @@ export function generateDemoTrades(anchorToday: string): readonly JournalTrade[]
             : Math.min(929, em + 4 + Math.floor(R() * (R() < 0.55 ? 25 : 95)));
 
       const basePx = snapTick(sym[2] * (0.88 + R() * 0.24));
-      const bias = (sessBias[sIdx]! + sym[3] + (swing ? 2.1 : 0)) / 100;
-      const noise = (R() + R() - 1) * 0.028;
+      const bias = (sessBias[sIdx]! + sym[3] + monthBias + (swing ? 2.1 : 0)) / 100;
+      const noise = (R() + R() - 1) * 0.055;
       const retMove = bias + noise;
       const exitPx = snapTick(basePx * (1 + retMove));
       const scaleBuy = R() < 0.34;

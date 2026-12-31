@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
-import type { RealizedDaySale } from "../../../api/realizedSales";
 import type { DayRange } from "../../../journal/realizedSales";
 import { retryFailedSaves } from "../../../persist/autosave";
 import { usePersistStore } from "../../../stores/persist";
@@ -9,9 +8,8 @@ import { PageFloat } from "../../pages/PageDrop";
 import { FillsNeeded } from "../AllFillsRequest";
 import { HistoryGapState, type HistoryGap } from "../HistoryGapState";
 import { HistoryStatus, type HistoryStatusProps } from "../HistoryStatus";
-import { pickedRangeText, steppedRange } from "../income/incomeModel";
+import { cutText, pickedRangeText, steppedRange } from "../income/incomeModel";
 import { PeriodStep } from "../income/PeriodStep";
-import { usePickerPnl } from "../income/usePickerPnl";
 import { formatWon } from "../journalEngine";
 import type { PatternIndex } from "../journalPatternConditions";
 import { useJournalStore } from "../journalStore";
@@ -31,16 +29,14 @@ import { useRuleSimulation, type RuleRun } from "./useRuleSimulation";
 import "./rules.css";
 
 interface Props extends HistoryStatusProps {
-  readonly accountRef: string | null;
-  readonly connected: boolean;
   readonly allTrades: readonly JournalTrade[];
   readonly held: readonly JournalTrade[];
   readonly trades: readonly JournalTrade[];
-  readonly sales: readonly RealizedDaySale[];
   readonly notes: Readonly<Record<string, JournalNote>>;
   readonly patterns: PatternIndex;
   readonly range: DayRange;
   readonly first: string;
+  readonly cutFrom: string | null;
   readonly today: string;
   readonly gap: HistoryGap | null;
   readonly gapText: string;
@@ -66,7 +62,7 @@ function RuleRow({ rule, name, result, choices, onChange, onRemove }: {
   );
 }
 
-export function RulesView({ accountRef, connected, allTrades, held, trades, sales, notes, patterns, range, first, today, gap, gapText, ...status }: Props) {
+export function RulesView({ allTrades, held, trades, notes, patterns, range, first, cutFrom, today, gap, gapText, ...status }: Props) {
   const navigate = useNavigate();
   const afterCost = useJournalStore((s) => s.afterCost);
   const demo = useJournalStore((s) => s.demoMode);
@@ -84,7 +80,6 @@ export function RulesView({ accountRef, connected, allTrades, held, trades, sale
   const bars = useRuleMinuteBars(trades, ready, demo, today);
   const { run, tagsOf, actual, context } = useRuleSimulation({ trades, notes, patterns, afterCost, barsOf: bars.barsOf, held });
   const found = useRuleFinder(trades, context, ready && !bars.loading);
-  const { pnlByDay, setYear } = usePickerPnl(accountRef, connected, allTrades, sales, today);
   const saveFailed = usePersistStore((s) => s.saves.ui.kind === "failed") && !demo;
   const names = useMemo(() => new Map(allTrades.map((trade) => [trade.code, trade.name])), [allTrades]);
   const symbolName = useCallback((code: string) => names.get(code) ?? code, [names]);
@@ -136,13 +131,11 @@ export function RulesView({ accountRef, connected, allTrades, held, trades, sale
             shown={range}
             first={first}
             today={today}
-            pnlByDay={pnlByDay}
             hasPrevious={step(-1) !== null}
             hasNext={step(1) !== null}
             testId="rules-period"
             onStep={(dir) => setRulesRange(step(dir) ?? range)}
             onPick={setRulesRange}
-            onYear={setYear}
           />
           {ready && withRules && (
             <button type="button" className="btn jrn-rules-pill" aria-label={`규칙 ${rules.length}개 ${effectText(combined.difference)}, 위로 가기`} onClick={showTop}>
@@ -173,6 +166,7 @@ export function RulesView({ accountRef, connected, allTrades, held, trades, sale
                   </>
                 ) : "지난 매매를 그 규칙대로 다시 계산합니다"}
               </p>
+              {cutFrom !== null && <p className="jrn-rule-note">{cutText(cutFrom, today)}</p>}
               {rules.length > 0 && (
                 <ul ref={list} className="jrn-rule-list">
                   {rules.map((rule) => (

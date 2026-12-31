@@ -8,29 +8,23 @@ interface Props {
   readonly shown: DayRange;
   readonly first: string;
   readonly today: string;
-  readonly pnlByDay: ReadonlyMap<string, number>;
   readonly hasPrevious: boolean;
   readonly hasNext: boolean;
   readonly testId: string;
   readonly onStep: (dir: -1 | 1) => void;
   readonly onPick: (range: DayRange) => void;
-  readonly onYear?: (year: number | null) => void;
 }
 
-export function PeriodStep({ text, picked, shown, first, today, pnlByDay, hasPrevious, hasNext, testId, onStep, onPick, onYear }: Props) {
+export function PeriodStep({ text, picked, shown, first, today, hasPrevious, hasNext, testId, onStep, onPick }: Props) {
   const anchor = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
-  const show = (next: boolean) => {
-    setOpen(next);
-    onYear?.(next ? Number(shown[1].slice(0, 4)) : null);
-  };
   return (
     <>
       <div className="jrn-step">
         <button type="button" className="jrn-icon-btn" aria-label="이전 기간" disabled={!hasPrevious} onClick={() => onStep(-1)}>
           ‹
         </button>
-        <button ref={anchor} type="button" className="jrn-income-pick" data-testid={testId} aria-haspopup="dialog" aria-expanded={open} onClick={() => show(!open)}>
+        <button ref={anchor} type="button" className="jrn-income-pick" data-testid={testId} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>
           {text}
         </button>
         <button type="button" className="jrn-icon-btn" aria-label="다음 기간" disabled={!hasNext} onClick={() => onStep(1)}>
@@ -44,13 +38,11 @@ export function PeriodStep({ text, picked, shown, first, today, pnlByDay, hasPre
           shown={shown}
           first={first}
           today={today}
-          pnlByDay={pnlByDay}
-          onYear={(year) => onYear?.(year)}
           onPick={(range) => {
-            show(false);
+            setOpen(false);
             onPick(range);
           }}
-          onClose={() => show(false)}
+          onClose={() => setOpen(false)}
         />
       )}
     </>

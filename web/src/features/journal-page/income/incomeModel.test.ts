@@ -3,7 +3,7 @@ import type { TradingHolding } from "../../../api/generated/TradingHolding";
 import type { RealizedDaySale } from "../../../api/realizedSales";
 import { generateDemoTrades } from "../journalEngine";
 import type { JournalTrade } from "../journalTypes";
-import { heldUnits, incomeDays, incomePeriodText, incomeRange, incomeUnits, mergedHeld, monthCells, openedUnit, openingIncomePeriod, periodPresets, reachableIncome, steppedIncome, steppedRange, sumIncome, unitLabel, type IncomeDay, type IncomePeriod } from "./incomeModel";
+import { coverageFrom, demoIncomePeriod, heldUnits, incomeDays, incomePeriodText, incomeRange, incomeUnits, mergedHeld, monthCells, openedUnit, openingIncomePeriod, periodPresets, steppedIncome, steppedRange, sumIncome, unitLabel, type IncomeDay, type IncomePeriod, yearPage } from "./incomeModel";
 
 const TODAY = "2026-12-31";
 const FIRST = "2024-01-01";
@@ -51,14 +51,20 @@ describe("기간", () => {
     expect(incomeRange(at({ grain: "year" }), first, TODAY)).toEqual([first, TODAY]);
   });
 
-  test("볼 수 있는 처음 날보다 앞선 기간은 처음 날부터로 줄이고, 다 앞서면 이달로 돌아간다", () => {
+  test("기간이 체결이 있는 처음 날에 걸치는지 가른다", () => {
     const first = "2025-11-27";
-    expect(reachableIncome(at({ year: 2025, month: 3 }), first, TODAY)).toEqual(base);
-    expect(reachableIncome(at({ grain: "month", year: 2024 }), first, TODAY)).toEqual(at({ grain: "month" }));
-    expect(reachableIncome(at({ picked: ["2025-01-01", TODAY] }), first, TODAY).picked).toEqual([first, TODAY]);
-    expect(reachableIncome(at({ picked: ["2025-01-01", "2025-02-01"] }), first, TODAY)).toEqual(base);
-    expect(reachableIncome(base, first, TODAY)).toBe(base);
-    expect(periodPresets(first, TODAY).map(({ label }) => label)).not.toContain("최근 2년");
+    expect(coverageFrom(first, [first, TODAY])).toBe("whole");
+    expect(coverageFrom(first, ["2025-01-01", first])).toBe("part");
+    expect(coverageFrom(first, ["2025-01-01", "2025-11-26"])).toBe("none");
+  });
+
+  test("연도는 올해로 끝나는 세 해씩 넘기고 처음 해 앞은 비운다", () => {
+    const oldest = "2000-01-01";
+    expect(yearPage(2026, oldest, TODAY)).toEqual([2024, 2025, 2026]);
+    expect(yearPage(2024, oldest, TODAY)).toEqual([2024, 2025, 2026]);
+    expect(yearPage(2023, oldest, TODAY)).toEqual([2021, 2022, 2023]);
+    expect(yearPage(2000, oldest, TODAY)).toEqual([2000, 2001, 2002]);
+    expect(yearPage(2000, oldest, "2027-01-01")).toEqual([2000]);
   });
 
   test("프리셋은 오늘로 끝나고 짧은 달의 끝을 넘기지 않는다", () => {
@@ -88,7 +94,7 @@ describe("기간", () => {
 
 describe("금액", () => {
   test("실현손익이 있는 날은 그 값을 쓰고 체결로 묶인 거래를 두 번 더하지 않는다", () => {
-    const trade = generateDemoTrades(TODAY).find(({ swing }) => !swing)!;
+    const trade = generateDemoTrades(TODAY, FIRST).find(({ swing }) => !swing)!;
     const sold = sale(trade.exitDay, trade.code, { qty: trade.qty, buyAmt: trade.buyAmt, sellAmt: trade.sellAmt, fee: 7, tax: 5 });
     expect(incomeDays([trade], [sold])).toEqual([
       { day: trade.exitDay, buy: trade.buyAmt, sell: trade.sellAmt, cost: 12, pnl: trade.sellAmt - trade.buyAmt - 12, count: 1, costEstimated: false },
@@ -96,13 +102,13 @@ describe("금액", () => {
   });
 
   test("체결을 받기 전에도 받은 뒤와 금액이 같다", () => {
-    const trade = generateDemoTrades(TODAY)[0]!;
+    const trade = generateDemoTrades(TODAY, FIRST)[0]!;
     const sold = sale(trade.exitDay, trade.code, { qty: trade.qty, buyAmt: trade.buyAmt, sellAmt: trade.sellAmt });
     expect(sumIncome(incomeDays([], [sold]))).toEqual(sumIncome(incomeDays([trade], [sold])));
   });
 
   test("여러 날에 나눠 판 거래는 판 날마다 금액을 나누고 마지막 날에 한 건으로 센다", () => {
-    const seed = generateDemoTrades(TODAY)[0]!;
+    const seed = generateDemoTrades(TODAY, FIRST)[0]!;
     const sellOn = (day: string, qty: number) => ({ ...seed.sells[0]!, day, qty, price: 120 });
     const trade: JournalTrade = { ...seed, avgBuy: 100, qty: 10, buyAmt: 1_000, sellAmt: 1_200, cost: 12, costEstimated: true, exitDay: "2026-12-03", sells: [sellOn("2026-12-01", 4), sellOn("2026-12-03", 6)] };
     const days = incomeDays([trade], []);
@@ -162,4 +168,19 @@ test("달력은 월요일에서 시작하고 처음 날 앞과 오늘 뒤는 누
   expect(cells[0]).toBeNull();
   expect(cells[1]).toEqual({ day: "2026-12-01", date: 1, disabled: false });
   expect(cells.filter((cell) => cell?.disabled)).toHaveLength(21);
+});
+
+describe("예시 데이터", () => {
+  test("수익 현황이 닿는 첫 해부터 달마다 판 매매가 있고, 버는 달과 잃는 달이 섞인다", () => {
+    const trades = generateDemoTrades(TODAY, FIRST);
+    const months = incomeUnits(incomeDays(trades, []), "month", [FIRST, TODAY]);
+    expect(months).toHaveLength(36);
+    expect(months.filter(({ pnl }) => pnl < 0).length).toBeGreaterThan(6);
+    expect(new Set(trades.map(({ id }) => id)).size).toBe(trades.length);
+  });
+
+  test("달이 막 바뀌었으면 최근 한 달로 연다", () => {
+    expect(demoIncomePeriod("2027-01-01").picked).toEqual(["2026-12-02", "2027-01-01"]);
+    expect(demoIncomePeriod("2026-12-31").picked).toBeNull();
+  });
 });
