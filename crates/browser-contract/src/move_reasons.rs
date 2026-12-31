@@ -122,6 +122,9 @@ pub enum MoveReasonPrimary {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         #[ts(optional, as = "Option<bool>")]
         disclosure: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        article_title: Option<String>,
     },
     Theme {
         source: MoveReasonThemeSource,
@@ -140,6 +143,9 @@ pub struct MoveReasonListEntry {
     pub change_pct: f64,
     pub change_pct_at: UnixSeconds,
     pub since: UnixSeconds,
+    #[serde(default)]
+    #[ts(type = "number")]
+    pub traded_million_won: u64,
     pub primary: MoveReasonPrimary,
 }
 

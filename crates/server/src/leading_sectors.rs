@@ -12,6 +12,7 @@ use shared_data::file_stamp::{FileStamp, read_path_stamp};
 use shared_data::leading_sectors::{latest_day_path, read_day};
 
 use crate::api::{ApiErrorCode, LeadingSectorMember, LeadingSectors, LeadingSectorsDay, Quote};
+use crate::calendar::shown_trading_day;
 use crate::collected_host::CollectedHost;
 use crate::heatmap_board::shared::quotes;
 use crate::http::{ApiFailure, AppState, venue_param};
@@ -64,23 +65,25 @@ async fn leading_sectors<H: CollectedHost>(
 ) -> Result<Json<LeadingSectors>, H::Failure> {
     st.answer(async {
         let venue = venue_param(&query)?.unwrap_or(Venue::Combined);
-        let today = st.clock().now().kst_date();
+        let now = st.clock().now();
+        let today = now.kst_date();
         let Some(shared_dir) = st.collector_paths().shared_dir().map(Path::to_path_buf) else {
-            return Ok(LeadingSectors { is_today: false, latest: None });
+            return Ok(LeadingSectors { is_today: false, is_shown_day: false, latest: None });
         };
         let day = tokio::task::spawn_blocking(move || cache.latest(&shared_dir, today))
             .await
             .map_err(|error| unreadable(error.to_string()))?
             .map_err(unreadable)?;
         let Some(day) = day else {
-            return Ok(LeadingSectors { is_today: false, latest: None });
+            return Ok(LeadingSectors { is_today: false, is_shown_day: false, latest: None });
         };
         let mut day = LeadingSectorsDay::clone(&day);
         let is_today = day.date.0 == today;
         if is_today {
             show_current_quotes(&mut day, st.services().shared_data, venue, st.listing().as_deref());
         }
-        Ok(LeadingSectors { is_today, latest: Some(day) })
+        let is_shown_day = day.date.0 == shown_trading_day(st.collector_paths(), now).await;
+        Ok(LeadingSectors { is_today, is_shown_day, latest: Some(day) })
     })
     .await
     .map(Json)

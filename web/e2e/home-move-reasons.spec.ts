@@ -33,6 +33,7 @@ const entry = (
   changePct,
   changePctAt: since,
   since,
+  tradedMillionWon: 2_500,
   primary,
 });
 

@@ -42,7 +42,7 @@ function seed(scenario: Scenario, answer: LeadingSectors) {
   scenario.on("/api/heatmap/leading-sectors", () => ({ body: answer }));
 }
 
-const answerOf = (isToday: boolean): LeadingSectors => ({ isToday, latest: { date: TODAY, asOf: Date.parse(`${TODAY}T10:00:00+09:00`) / 1000, sectors: SECTORS } });
+const answerOf = (isToday: boolean): LeadingSectors => ({ isToday, isShownDay: isToday, latest: { date: TODAY, asOf: Date.parse(`${TODAY}T10:00:00+09:00`) / 1000, sectors: SECTORS } });
 
 test("주도섹터 탭은 오늘 소식과 지난 소식을 나누고 별이 많은 섹터부터 보인다", async ({ page, scenario }) => {
   seed(scenario, answerOf(true));
@@ -116,7 +116,7 @@ test("지난 날짜의 분석은 날짜를 밝히고 오늘 소식이라고 부�
 });
 
 test("분석이 없으면 없다고 알리고, 받지 못하면 다시 시도할 수 있다", async ({ page, scenario }) => {
-  seed(scenario, { isToday: false, latest: null });
+  seed(scenario, { isToday: false, isShownDay: false, latest: null });
   await page.goto("/heatmap?view=leading");
   await expect(main(page).getByText("주도섹터 분석이 아직 없습니다")).toBeVisible();
   scenario.on("/api/heatmap/leading-sectors", () => ({ status: 503, body: { error: { code: "internal", message: "주도섹터를 읽지 못했습니다", reason: null, retryAt: null, manualActionRequired: false } } }));

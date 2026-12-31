@@ -577,7 +577,7 @@ for (const viewport of [
       for (const section of ["breadth", "themes", "funds", "community"] as const) {
         await homeSection(home, section).scrollIntoViewIfNeeded();
       }
-      if (!signedIn) await expect(home.locator("[data-home-theme]").first()).toBeVisible();
+      if (!signedIn) await expect(home.locator("[data-story-pick]").first()).toBeVisible();
       await expect(home.locator("[data-home-etf]").first()).toBeVisible();
       expect(await pageFitsWidth(page)).toBe(true);
       await page.evaluate(() => document.querySelector(".page-stage")?.scrollTo(0, 0));
