@@ -1031,6 +1031,31 @@ impl InvestorNetRankingResponse {
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
+struct InvestorPeriodWireRow {
+    stk_cd: String,
+    stk_nm: String,
+    netslmt_amt: String,
+}
+
+#[derive(Debug, PartialEq, Deserialize)]
+pub struct InvestorPeriodRankingResponse {
+    #[serde(default)]
+    invsr_daly_trde_stk: Vec<InvestorPeriodWireRow>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct InvestorPeriodColumns {
+    pub net_million_won: i64,
+}
+
+impl InvestorPeriodRankingResponse {
+    pub fn rows(&self) -> ParsedRows<RankRow<InvestorPeriodColumns>> {
+        rank_rows(&self.invsr_daly_trde_stk, |r| (&r.stk_cd, &r.stk_nm), |r| Ok(InvestorPeriodColumns { net_million_won: rank_signed(&r.netslmt_amt)? }), "ka10058")
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
 struct ForeignStreakWireRow {
     stk_cd: String,
     stk_nm: String,
@@ -1585,6 +1610,16 @@ mod market_overview_tests {
         let row = &rows.rows[0];
         assert_eq!((row.code.as_str(), row.level, row.change_rate), ("001", 6613.59, -0.67));
         assert_eq!((row.rising, row.flat, row.falling, row.upper_limit, row.lower_limit, row.trade_million_won), (410, 52, 498, 3, 0, 13_485_976));
+    }
+
+    #[test]
+    fn investor_period_rows_read_the_net_amount_in_million_won() {
+        let body: InvestorPeriodRankingResponse = parse(json!({"invsr_daly_trde_stk": [
+            {"stk_cd": "005930_AL", "stk_nm": "삼성전자", "netslmt_qty": "+654000", "netslmt_amt": "+65400", "prsm_avg_pric": "100000"},
+            {"stk_cd": "000660", "stk_nm": "SK하이닉스", "netslmt_qty": "-46", "netslmt_amt": "--75", "prsm_avg_pric": "16320"}
+        ]}));
+        let read: Vec<_> = body.rows().rows.into_iter().map(|row| (row.code.as_str().to_owned(), row.columns.net_million_won)).collect();
+        assert_eq!(read, [("005930".to_owned(), 65_400), ("000660".to_owned(), -75)]);
     }
 
     #[test]

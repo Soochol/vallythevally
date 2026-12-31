@@ -1,5 +1,6 @@
 //! 시세 API만 허용(backend.md §4.4). 이 enum에 없는 api-id와 경로는 보낼 수 없다.
 
+use browser_contract::market_overview::NetLeaderInvestor;
 use domain::{IndexCode, KstDate, StockCode, Venue};
 use serde::Serialize;
 
@@ -482,6 +483,40 @@ impl InvestorNetRanking {
 }
 
 market_request!(InvestorNetRanking, Ka10065, wire::InvestorNetRankingResponse);
+
+#[derive(Serialize)]
+pub struct InvestorPeriodRanking {
+    strt_dt: String,
+    end_dt: String,
+    trde_tp: &'static str,
+    mrkt_tp: &'static str,
+    invsr_tp: &'static str,
+    stex_tp: &'static str,
+}
+
+impl InvestorPeriodRanking {
+    pub fn new(investor: NetLeaderInvestor, side: NetSide, market: ListedMarket, from: KstDate, to: KstDate) -> Self {
+        let invsr_tp = match investor {
+            NetLeaderInvestor::Foreign => "9000",
+            NetLeaderInvestor::Institution => "9999",
+            NetLeaderInvestor::FinancialInvestment => "1000",
+            NetLeaderInvestor::InvestmentTrust => "3000",
+            NetLeaderInvestor::PrivateFund => "3100",
+            NetLeaderInvestor::PensionFund => "6000",
+            NetLeaderInvestor::Insurance => "2000",
+            NetLeaderInvestor::Bank => "4000",
+            NetLeaderInvestor::OtherFinancial => "5000",
+            NetLeaderInvestor::State => "7000",
+        };
+        let trde_tp = match side {
+            NetSide::Buying => "2",
+            NetSide::Selling => "1",
+        };
+        InvestorPeriodRanking { strt_dt: from.yyyymmdd(), end_dt: to.yyyymmdd(), trde_tp, mrkt_tp: market.order_book_code(), invsr_tp, stex_tp: exchange_code(Venue::Combined) }
+    }
+}
+
+market_request!(InvestorPeriodRanking, Ka10058, wire::InvestorPeriodRankingResponse);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum StreakSide {
@@ -1071,6 +1106,19 @@ mod tests {
         assert_eq!(<TradeValueRanking as MarketRequest>::API_ID, ApiId::Ka10032);
         assert_eq!(<MostViewedRanking as MarketRequest>::API_ID, ApiId::Ka00198);
         assert_eq!(<ProgramNetRanking as MarketRequest>::API_ID, ApiId::Ka90003);
+    }
+
+    #[test]
+    fn investor_period_ranking_sends_the_date_range_and_the_opposite_side_codes_of_ka10065() {
+        let from = KstDate::new(2026, 11, 3).unwrap();
+        assert_eq!(<InvestorPeriodRanking as MarketRequest>::API_ID.path(), "/api/dostk/stkinfo");
+        assert_eq!(
+            body(InvestorPeriodRanking::new(NetLeaderInvestor::PrivateFund, NetSide::Buying, ListedMarket::Kosdaq, from, today())),
+            json!({"strt_dt": "20261103", "end_dt": "20261109", "trde_tp": "2", "mrkt_tp": "101", "invsr_tp": "3100", "stex_tp": "3"})
+        );
+        assert_eq!(body(InvestorPeriodRanking::new(NetLeaderInvestor::Institution, NetSide::Selling, ListedMarket::Kospi, from, today()))["trde_tp"], "1");
+        let codes = NetLeaderInvestor::ALL.map(|investor| body(InvestorPeriodRanking::new(investor, NetSide::Buying, ListedMarket::Kospi, from, today()))["invsr_tp"].as_str().unwrap().to_owned());
+        assert_eq!(codes, ["9000", "9999", "1000", "3000", "3100", "6000", "2000", "4000", "5000", "7000"]);
     }
 
     #[test]

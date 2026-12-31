@@ -52,7 +52,7 @@ pub use dto::*;
 pub use featured::{FetchedFeatured, fetch_featured};
 pub use futures_days::{FUTURES_DAYS_FILE, FUTURES_DAYS_FOLDER, FuturesDayRecord, MAX_RETAINED_DAYS, confirm_futures_day, ledger_path, parse_records, read_records, record_day};
 pub use kiwoom_overview::KiwoomOverview;
-pub use net_leaders::fetch_net_leaders;
+pub use net_leaders::{NetLeaderAsk, fetch_net_leaders, net_leader_range};
 pub use sampler::{futures as futures_sample, investors as investor_sample, next_snapshot_save_at, program as program_sample, run_snapshot_saver_step, start};
 pub use samples::{Sample, SampleBook, SampleValue};
 pub use sector_taxonomy::filter_sectors_card;

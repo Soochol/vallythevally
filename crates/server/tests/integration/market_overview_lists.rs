@@ -108,7 +108,7 @@ impl Harness {
         let rest = KiwoomRest::new(Arc::new(SharedFake(fake.clone())), auth, clock.clone());
         let symbols = Arc::new(SymbolDirectory::default());
         let listed = |code: &str, name: &str| SymbolInfo { symbol: Symbol::parse(code).unwrap(), name: name.into(), kind: SymbolKind::Common, market: Market::Kospi, nxt_enabled: true };
-        symbols.replace(Directory::build(vec![listed("005930", "삼성전자"), listed("000660", "SK하이닉스")]));
+        symbols.replace(Directory::build(vec![listed("005930", "삼성전자"), listed("000660", "SK하이닉스"), SymbolInfo { kind: SymbolKind::Etf, ..listed("069500", "KODEX 200") }]));
         let tmp = tempfile::tempdir().unwrap();
         let db = crate::support::template_db::open_app_db(&tmp.path().join("db.sqlite")).await;
         let (stream, _desired) = KiwoomStream::detached();
@@ -164,7 +164,13 @@ fn net_rows(rows: &[(&str, &str, &str)]) -> Value {
     json!({"opmr_invsr_trde_upper": rows, "return_code": 0, "return_msg": "정상적으로 처리되었습니다"})
 }
 
+fn period_rows(rows: &[(&str, &str, &str)]) -> Value {
+    let rows: Vec<Value> = rows.iter().map(|(code, name, amount)| json!({"stk_cd": code, "stk_nm": name, "netslmt_amt": amount})).collect();
+    json!({"invsr_daly_trde_stk": rows, "return_code": 0, "return_msg": "정상적으로 처리되었습니다"})
+}
+
 fn script_net_leaders(fake: &FakeKiwoom) {
+    fake.reply("ka10058", &[("strt_dt", "20261109"), ("end_dt", "20261109")], period_rows(&[]));
     fake.reply(
         "ka10065",
         &[("mrkt_tp", "001"), ("trde_tp", "1")],
@@ -184,7 +190,7 @@ fn script_net_leaders(fake: &FakeKiwoom) {
 }
 
 #[tokio::test]
-async fn net_leaders_ask_ka10065_once_per_market_and_side_and_keep_five_rows_with_rates_from_the_server_quotes() {
+async fn net_leaders_of_one_day_fall_back_to_ka10065_while_the_confirmed_list_is_empty_and_keep_five_rows_with_rates_from_the_server_quotes() {
     let h = Harness::start().await;
     script_net_leaders(&h.fake);
     h.publish_quotes(&[("005930", 70_000, 68_000), ("000660", 190_000, 200_000)]).await;
@@ -211,7 +217,8 @@ async fn net_leaders_ask_ka10065_once_per_market_and_side_and_keep_five_rows_wit
     combos.sort();
     assert_eq!(combos, [("001".to_owned(), "1".to_owned()), ("001".to_owned(), "2".to_owned()), ("101".to_owned(), "1".to_owned()), ("101".to_owned(), "2".to_owned())]);
     assert!(sent.iter().all(|call| call.body["orgn_tp"] == "9000" && call.body["amt_qty_tp"] == "1" && call.next_key.is_none()));
-    assert!(h.fake.market_api_ids().iter().all(|id| id == "ka10065"), "ka10065 말고 키움을 부르지 않는다: {:?}", h.fake.market_api_ids());
+    assert_eq!(h.fake.sent_to("ka10058").len(), 4);
+    assert_eq!(h.fake.market_api_ids().len(), 8, "두 목록 말고 키움을 부르지 않는다: {:?}", h.fake.market_api_ids());
 }
 
 #[tokio::test]
@@ -239,13 +246,48 @@ async fn net_leaders_have_null_rates_without_server_quotes_and_answer_from_cache
 }
 
 #[tokio::test]
-async fn net_leaders_refuse_a_missing_or_unknown_investor_and_the_private_fund_ka10065_cannot_pick() {
+async fn net_leaders_refuse_a_missing_or_unknown_investor_and_period() {
     let h = Harness::start().await;
-    for path in ["/api/market-overview/net-leaders", "/api/market-overview/net-leaders?investor=privateFund", "/api/market-overview/net-leaders?investor=bogus"] {
+    for path in ["/api/market-overview/net-leaders", "/api/market-overview/net-leaders?investor=foreignFirm", "/api/market-overview/net-leaders?investor=bogus", "/api/market-overview/net-leaders?investor=foreign&period=7"] {
         let (status, body) = h.get(path).await;
         assert_eq!((status, body["error"]["code"].as_str()), (400, Some("bad_request")), "{path}: {body}");
     }
     assert!(h.fake.market_api_ids().is_empty());
+}
+
+#[tokio::test]
+async fn net_leaders_of_several_trading_days_ask_ka10058_for_the_range_and_leave_out_etfs() {
+    let h = Harness::start().await;
+    h.fake.reply("ka10058", &[("mrkt_tp", "001"), ("trde_tp", "2")], period_rows(&[("069500", "KODEX 200", "+90000"), ("005930_AL", "삼성전자", "+65400"), ("000660", "SK하이닉스", "+14000")]));
+    h.fake.reply("ka10058", &[("mrkt_tp", "001"), ("trde_tp", "1")], period_rows(&[("000660", "SK하이닉스", "-233603")]));
+    h.fake.reply("ka10058", &[("mrkt_tp", "101")], period_rows(&[]));
+    let body = h.ok("/api/market-overview/net-leaders?investor=privateFund&period=5").await;
+    assert_eq!((body["investor"].as_str(), body["period"].as_str()), (Some("privateFund"), Some("5")));
+    let bought: Vec<_> = body["kospi"]["netBuy"].as_array().unwrap().iter().map(|row| (row["name"].as_str().unwrap(), row["netEok"].as_f64().unwrap())).collect();
+    assert_eq!(bought, [("삼성전자", 654.0), ("SK하이닉스", 140.0)]);
+    assert_eq!(body["kospi"]["netSell"][0]["netEok"].as_f64(), Some(-2336.03));
+    let sent = h.fake.sent_to("ka10058");
+    assert_eq!(sent.len(), 4);
+    assert!(sent.iter().all(|call| call.body["strt_dt"] == "20261103" && call.body["end_dt"] == "20261109" && call.body["invsr_tp"] == "3100" && call.body["stex_tp"] == "3"), "{sent:?}");
+    assert!(h.fake.sent_to("ka10065").is_empty());
+}
+
+#[tokio::test]
+async fn net_leaders_of_one_day_use_the_confirmed_list_when_it_has_rows() {
+    let h = Harness::start().await;
+    h.fake.reply("ka10058", &[], period_rows(&[("005930", "삼성전자", "+278300")]));
+    let body = h.ok("/api/market-overview/net-leaders?investor=foreign").await;
+    assert_eq!(body["kospi"]["netBuy"][0]["netEok"].as_f64(), Some(2783.0));
+    assert!(h.fake.sent_to("ka10065").is_empty());
+}
+
+#[tokio::test]
+async fn net_leaders_before_the_open_end_at_the_previous_trading_day() {
+    let h = Harness::start().await;
+    h.clock.jump(-2 * 60 * 60);
+    h.fake.reply("ka10058", &[], period_rows(&[("005930", "삼성전자", "+100")]));
+    h.ok("/api/market-overview/net-leaders?investor=foreign&period=3").await;
+    assert!(h.fake.sent_to("ka10058").iter().all(|call| call.body["strt_dt"] == "20261104" && call.body["end_dt"] == "20261106"));
 }
 
 fn limit_rows(rows: &[(&str, &str, &str, &str, &str)]) -> Value {

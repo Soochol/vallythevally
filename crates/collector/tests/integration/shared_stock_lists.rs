@@ -7,8 +7,7 @@ use std::time::Duration;
 use broker_io::kiwoom::auth::KiwoomAuth;
 use broker_io::kiwoom::rest::{Access, KiwoomRest};
 use broker_io::kiwoom::transport::{HttpRequest, HttpResponse, Transport, TransportError};
-use browser_contract::market_overview::MarketOverviewPart;
-use browser_contract::rankings::RankingInvestor;
+use browser_contract::market_overview::{MarketOverviewPart, NetLeaderInvestor, NetLeaderPeriod};
 use collector::protocol::KeyName;
 use collector::shared::{JobLoop, JobName, LoopStats, Market, Slice};
 use domain::KstDate;
@@ -16,7 +15,7 @@ use futures::future::BoxFuture;
 use market_time::{Clock, kst};
 use serde_json::{Value, json};
 use server::config::Secret;
-use shared_data::{DataKind, NET_LEADER_INVESTORS, SharedData};
+use shared_data::{DataKind, SharedData};
 use tokio::time::sleep;
 
 fn today() -> KstDate {
@@ -35,6 +34,7 @@ fn kiwoom_refused() -> Value {
 #[derive(Default)]
 struct FakeStockLists {
     net_calls: AtomicUsize,
+    period_asks: Mutex<Vec<(String, String, String)>>,
     limit_calls: AtomicUsize,
     extreme_calls: AtomicUsize,
     surge_calls: AtomicUsize,
@@ -73,6 +73,18 @@ impl Transport for StockListsWire {
                     "return_code": 0,
                     "return_msg": "정상"
                 }))
+            }
+            "ka10058" => {
+                let ask = |field: &str| body[field].as_str().unwrap_or_default().to_owned();
+                self.0.period_asks.lock().unwrap().push((ask("strt_dt"), ask("end_dt"), ask("invsr_tp")));
+                if self.0.fail_all_net.load(Ordering::SeqCst) {
+                    return respond(kiwoom_refused());
+                }
+                let rows = match ask("strt_dt") == ask("end_dt") {
+                    true => json!([]),
+                    false => json!([{"stk_cd": "000660", "stk_nm": "SK하이닉스", "netslmt_amt": "+7700"}]),
+                };
+                respond(json!({"invsr_daly_trde_stk": rows, "return_code": 0, "return_msg": "정상"}))
             }
             "ka10017" => {
                 self.0.limit_calls.fetch_add(1, Ordering::SeqCst);
@@ -186,8 +198,11 @@ async fn net_leaders_job_publishes_all_investors_preserves_last_good_skips_write
     sleep(Duration::from_secs(90)).await;
     assert_eq!(fake.net_calls.load(Ordering::SeqCst), 0);
 
-    sleep(Duration::from_secs(70)).await;
-    assert_eq!(fake.net_calls.load(Ordering::SeqCst), 36);
+    sleep(Duration::from_secs(80)).await;
+    assert_eq!(fake.net_calls.load(Ordering::SeqCst), 24, "확정 목록이 비면 잠정 목록이 있는 여섯 주체만 다시 묻는다");
+    let ranges: HashSet<(String, String)> = fake.period_asks.lock().unwrap().iter().map(|(from, to, _)| (from.clone(), to.clone())).collect();
+    let until_today = ["20261123", "20261119", "20261117", "20261110", "20261027"].map(|from| (from.to_owned(), "20261123".to_owned()));
+    assert_eq!(ranges, HashSet::from(until_today));
     assert_eq!(primary_stats.runs(), 1);
     assert_eq!(primary_stats.last_error(), None);
 
@@ -196,30 +211,32 @@ async fn net_leaders_job_publishes_all_investors_preserves_last_good_skips_write
     let first = shared.market_net_leaders.current().expect("net leaders board");
     assert_eq!(first.header.kind, DataKind::MarketNetLeaders);
     assert_eq!(first.header.observation_date, "20261123");
-    let investors: Vec<RankingInvestor> = first.body.boards.iter().map(|board| board.investor).collect();
-    assert_eq!(investors, NET_LEADER_INVESTORS);
-    assert_eq!(first.body.find(RankingInvestor::Foreign).unwrap().kospi.net_buy[0].net_eok, 1.0);
-    assert_eq!(first.body.find(RankingInvestor::Institution).unwrap().kospi.net_buy[0].net_eok, 1.0);
+    let lists: Vec<(NetLeaderInvestor, NetLeaderPeriod)> = first.body.boards.iter().map(|board| (board.investor, board.period)).collect();
+    let every_list: Vec<_> = NetLeaderPeriod::ALL.into_iter().flat_map(|period| NetLeaderInvestor::ALL.map(|investor| (investor, period))).collect();
+    assert_eq!(lists, every_list);
+    assert_eq!(first.body.find(NetLeaderInvestor::PrivateFund, NetLeaderPeriod::Days20).unwrap().kospi.net_buy[0].net_eok, 77.0);
+    assert_eq!(first.body.find(NetLeaderInvestor::Foreign, NetLeaderPeriod::Days1).unwrap().kospi.net_buy[0].net_eok, 1.0);
+    assert_eq!(first.body.find(NetLeaderInvestor::Institution, NetLeaderPeriod::Days1).unwrap().kospi.net_buy[0].net_eok, 1.0);
     assert_eq!(shared.error_count(DataKind::MarketNetLeaders), 0);
 
     fake.net_round.store(2, Ordering::SeqCst);
     fake.failing_orgns.lock().unwrap().insert("9000".to_owned());
     sleep(Duration::from_secs(120)).await;
     assert_eq!(primary_stats.runs(), 2);
-    assert!(primary_stats.last_error().as_deref().is_some_and(|message| message.contains("1개 주체")));
+    assert!(primary_stats.last_error().as_deref().is_some_and(|message| message.contains("1개 목록")));
 
     shared.poll_once(&shared_dir).await;
     let second = shared.market_net_leaders.current().unwrap();
-    assert_eq!(second.body.boards.len(), 9);
-    assert_eq!(second.body.find(RankingInvestor::Foreign).unwrap().kospi.net_buy[0].net_eok, 1.0);
-    assert_eq!(second.body.find(RankingInvestor::Institution).unwrap().kospi.net_buy[0].net_eok, 2.0);
+    assert_eq!(second.body.boards.len(), 50);
+    assert_eq!(second.body.find(NetLeaderInvestor::Foreign, NetLeaderPeriod::Days1).unwrap().kospi.net_buy[0].net_eok, 1.0);
+    assert_eq!(second.body.find(NetLeaderInvestor::Institution, NetLeaderPeriod::Days1).unwrap().kospi.net_buy[0].net_eok, 2.0);
     assert!(second.header.written_at > first.header.written_at);
 
     fake.net_round.store(3, Ordering::SeqCst);
     fake.fail_all_net.store(true, Ordering::SeqCst);
     sleep(Duration::from_secs(120)).await;
     assert_eq!(primary_stats.runs(), 3);
-    assert!(primary_stats.last_error().as_deref().is_some_and(|message| message.contains("9개 주체")));
+    assert!(primary_stats.last_error().as_deref().is_some_and(|message| message.contains("20개 목록")));
 
     shared.poll_once(&shared_dir).await;
     let after_total_failure = shared.market_net_leaders.current().unwrap();
@@ -234,13 +251,13 @@ async fn net_leaders_job_publishes_all_investors_preserves_last_good_skips_write
     let (restarted, restarted_stats) = spawn_stock_list_job(JobName::NetLeaders, &fake, &clock, &shared_dir, Duration::from_secs(120), Slice::WHOLE);
     sleep(Duration::from_secs(60)).await;
     assert_eq!(restarted_stats.runs(), 1);
-    assert!(restarted_stats.last_error().as_deref().is_some_and(|message| message.contains("1개 주체")));
+    assert!(restarted_stats.last_error().as_deref().is_some_and(|message| message.contains("1개 목록")));
 
     shared.poll_once(&shared_dir).await;
     let resumed = shared.market_net_leaders.current().unwrap();
-    assert_eq!(resumed.body.boards.len(), 9);
-    assert_eq!(resumed.body.find(RankingInvestor::Foreign).unwrap().kospi.net_buy[0].net_eok, 1.0);
-    assert_eq!(resumed.body.find(RankingInvestor::Institution).unwrap().kospi.net_buy[0].net_eok, 4.0);
+    assert_eq!(resumed.body.boards.len(), 50);
+    assert_eq!(resumed.body.find(NetLeaderInvestor::Foreign, NetLeaderPeriod::Days1).unwrap().kospi.net_buy[0].net_eok, 1.0);
+    assert_eq!(resumed.body.find(NetLeaderInvestor::Institution, NetLeaderPeriod::Days1).unwrap().kospi.net_buy[0].net_eok, 4.0);
 
     restarted.abort();
 }
@@ -319,8 +336,9 @@ async fn stock_list_jobs_stop_after_window_end() {
     let shared_dir = tmp.path().join("shared");
     let fake = Arc::new(FakeStockLists::default());
     let clock = Clock::fake(kst(today(), 15, 34, 40));
+    let evening_clock = Clock::fake(kst(today(), 19, 59, 40));
 
-    let (net_task, net_stats) = spawn_stock_list_job(JobName::NetLeaders, &fake, &clock, &shared_dir, Duration::from_secs(60), Slice::WHOLE);
+    let (net_task, net_stats) = spawn_stock_list_job(JobName::NetLeaders, &fake, &evening_clock, &shared_dir, Duration::from_secs(60), Slice::WHOLE);
     let (featured_task, featured_stats) = spawn_stock_list_job(JobName::Featured, &fake, &clock, &shared_dir, Duration::from_secs(60), Slice::WHOLE);
 
     sleep(Duration::from_secs(90)).await;

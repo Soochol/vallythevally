@@ -22,7 +22,7 @@ const SECTION_TITLES = [
 ];
 const SECTION_STORIES = [
   ["top", "외국인이 코스피에서 210억 원어치를 팔았습니다"],
-  ["leaders", "코스피 기관 안에서는 국가와 기타금융이 사고 금융투자와 투신이 팔았습니다"],
+  ["leaders", "외국인은 코스피에서 210억 원어치를 팔았습니다"],
   ["breadth", "오른 종목이 내린 종목보다 110개 많습니다"],
   ["sectors", "HBM·AI반도체가 테마를 이끌고 있습니다"],
 ] as const;
@@ -278,7 +278,7 @@ test.describe("1440×900 한 장 구성", () => {
     }
   });
 
-  test("주체별 매매 종목: 세부 주체를 켜면 코스피·코스닥 그래프에 선과 값이 붙고 선물에는 없으며 누른 자리가 흔들리지 않는다. 기간과 단위는 전체 구획에 함께 적용된다", async ({ page, scenario }) => {
+  test("투자자별 순매수: 세부 주체를 켜면 코스피·코스닥 그래프에 선과 값이 붙고 선물에는 없으며 누른 자리가 흔들리지 않는다. 기간과 단위는 전체 구획에 함께 적용된다", async ({ page, scenario }) => {
     await loaded(page);
     const detail = page.getByTestId("institution-detail");
     expect(await detail.locator(".iv-detail-name").allTextContents()).toEqual(["금융투자", "투신", "연기금등", "사모펀드", "보험", "은행", "기타금융", "국가", "기타법인", "차익", "비차익"]);
@@ -309,8 +309,8 @@ test.describe("1440×900 한 장 구성", () => {
 
     await periodGroup(page).getByRole("button", { name: "60일", exact: true }).click();
     await expect(periodGroup(page).getByRole("button", { name: "60일", exact: true })).toHaveAttribute("aria-pressed", "true");
-    await expect(section(page, "leaders").locator(".mk-section-meta")).toContainText("막대는 최근 3일 합계(세부 주체는 3/60일만 있음)");
-    await expect(section(page, "leaders").getByTestId("institution-detail-coverage")).toHaveText("3/60일");
+    await expect(section(page, "top").locator(".mk-section-meta")).toContainText("세부 주체는 3/60일만 있음");
+    await expect(section(page, "top").getByTestId("institution-detail-coverage")).toHaveText("3/60일");
     await expect(detailAmount(page, "kospi", "financialInvestment")).toHaveText("−240억");
     await expect(detailAmount(page, "kospi", "arbitrage")).toHaveText("−10억");
     await expect(detailAmount(page, "kospi", "nonArbitrage")).toHaveText("+140억");
@@ -376,40 +376,26 @@ test.describe("1440×900 한 장 구성", () => {
     expect(textBox.y + textBox.height).toBeLessThanOrEqual(plot.y);
   });
 
-  test("주체별 매매 종목: 외국인·기관 전체·세부 주체를 고르면 시장마다 판 종목과 산 종목 다섯 줄이 이름·등락률·금액으로 보인다", async ({ page, scenario }) => {
+  test("주체별 매매 종목: 외국인·기관 전체·기관 세부 주체를 한 줄에서 고르고, 새 주체를 기다리는 동안 이전 종목을 보이지 않는다", async ({ page, scenario }) => {
     await loaded(page);
-    const wholes = section(page, "leaders").getByRole("group", { name: "외국인·기관 고르기" });
-    await expect(wholes.getByRole("button", { name: /^외국인/ })).toHaveAttribute("aria-pressed", "true");
+    const leaders = section(page, "leaders");
+    const picks = leaders.getByRole("group", { name: "주체 고르기" });
+    await expect(picks.locator(".iv-whole-name")).toHaveText(["외국인", "기관 전체", "금융투자", "투신", "사모펀드", "연기금등", "보험", "은행", "기타금융", "국가"]);
+    await expect(picks.locator('[data-line="financialInvestment"] b')).toHaveText("−240억");
+
     await expect(leaderRows(page)).toHaveCount(20);
-    for (const name of ["코스피 순매수 상위", "코스닥 순매수 상위"]) {
-      const market = section(page, "leaders").getByRole("region", { name, exact: true });
-      for (const side of ["sell", "buy"]) {
-        const rows = market.locator(`button.iv-leader[data-side="${side}"]`);
-        await expect(rows).toHaveCount(5);
-        await expect(rows.first().locator(".iv-leader-name b")).not.toHaveText("");
-        await expect(rows.first().locator(".iv-leader-name small")).toHaveText(/%$/);
-        await expect(rows.first().locator(".iv-leader-amount")).toHaveText(/억$/);
-        await expect(rows.first().locator("svg, img, .symbol-mark").first()).toBeVisible();
-      }
+    for (const name of ["코스피 매매 종목", "코스닥 매매 종목"]) {
+      const market = leaders.getByRole("region", { name, exact: true });
+      await expect(market.locator(".iv-side-name")).toHaveText(["산 종목", "판 종목"]);
+      for (const side of ["buy", "sell"]) await expect(market.locator(`button.iv-leader[data-side="${side}"]`)).toHaveCount(5);
     }
 
-    await wholes.getByRole("button", { name: /^기관 전체/ }).click();
-    await expect(wholes.getByRole("button", { name: /^기관 전체/ })).toHaveAttribute("aria-pressed", "true");
-    await expect.poll(() => scenario.requests.filter((request) => request.url().includes("/net-leaders?investor=institution")).length).toBeGreaterThan(0);
-    await detailButton(page, "pensionFund").click();
-    await expect(page.getByTestId("net-leaders").locator(".iv-leaders-who")).toContainText("연기금등은");
-    await expect.poll(() => scenario.requests.filter((request) => request.url().includes("/net-leaders?investor=pensionFund")).length).toBeGreaterThan(0);
-  });
-
-  test("주체별 매매 종목: 새 주체의 응답을 기다리는 동안 이전 주체의 종목을 보이지 않고 골격을 보인다", async ({ page, scenario }) => {
-    await loaded(page);
-    await expect(leaderRows(page)).toHaveCount(20);
-    const held = scenario.hold((url) => url.pathname === "/api/market-overview/net-leaders" && url.searchParams.get("investor") === "institution");
-    await section(page, "leaders").getByRole("button", { name: /^기관 전체/ }).click();
+    const held = scenario.hold((url) => url.pathname === "/api/market-overview/net-leaders" && url.searchParams.get("investor") === "bank");
+    await picks.getByRole("button", { name: /^은행/ }).click();
     await held.received;
-    await expect(section(page, "leaders").getByRole("status", { name: "순매수 상위 종목을 받는 중" })).toBeVisible();
+    await expect(leaders.getByRole("status", { name: "순매수 상위 종목을 받는 중" })).toBeVisible();
     await expect(leaderRows(page)).toHaveCount(0);
-    held.reply({ body: marketOverviewBaseline(new URL("http://host/api/market-overview/net-leaders?investor=institution"), "GET")!.body });
+    held.reply({ body: marketOverviewBaseline(new URL("http://host/api/market-overview/net-leaders?investor=bank"), "GET")!.body });
     await expect(leaderRows(page)).toHaveCount(20);
   });
 

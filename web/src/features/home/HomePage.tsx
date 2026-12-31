@@ -104,7 +104,7 @@ function HomeSections({ signedOut, freshness }: { readonly signedOut: boolean; r
         {!signedOut && (
           <>
             <TopSection selection={selection} picker={picker} enabled />
-            <InvestorsSection selection={selection} period={period} enabled />
+            <InvestorsSection enabled />
           </>
         )}
         <BreadthSection sectionRef={breadthRef} stocks={stocks} signedOut={signedOut} enabled />
@@ -153,7 +153,7 @@ export function HomePage() {
   const freshness: FreshnessSource = (nowSec, serverClosed) => buildMarketFreshness(resolved, nowSec, serverClosed, tradingHoursForTime(nowSec, tradingHours), calendar);
 
   return (
-    <PageFrame title="시장" titleDisplay="sr-only">
+    <PageFrame title="시장" titleDisplay="sr-only" drop>
       {connected ? (
         <PageBasisDayProvider value={basisDay}>
           <HomeSections signedOut={signedOut} freshness={freshness} />

@@ -183,7 +183,7 @@ test("기간을 5일·10일·20일·60일·120일·1년·3년·5년으로 바꾸
   );
 
   await page.goto("/");
-  const detailSection = section(page, "leaders");
+  const detailSection = section(page, "top");
 
   for (const [label, expectedFin] of [["5일", "+50억"], ["10일", "+100억"]] as const) {
     await periodGroup(page).getByRole("button", { name: label, exact: true }).click();

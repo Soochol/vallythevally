@@ -4,9 +4,10 @@ use domain::{KstDate, KstTime, StockCode, Symbol, Venue};
 use futures::future::BoxFuture;
 
 use crate::api::{self, Market};
+use browser_contract::market_overview::NetLeaderInvestor;
 use crate::investor_days::{InvestorDay, InvestorUnit};
 use crate::kiwoom::api::{
-    AllIndices, ExtremeSide, IndexDailyChart, InstitutionForeignStreak, InvestorNetRanking, LimitPriceSide, LimitPriceStocks, ListedMarket, ManagedIssues, MarketRequest, NetSide, NewHighLowStocks, ProgramTrendByDay,
+    AllIndices, ExtremeSide, IndexDailyChart, InstitutionForeignStreak, InvestorNetRanking, InvestorPeriodRanking, LimitPriceSide, LimitPriceStocks, ListedMarket, ManagedIssues, MarketRequest, NetSide, NewHighLowStocks, ProgramTrendByDay,
     ProgramTrendByMinute, RankMarket, SectorInvestorNet, StockForeignHoldings, StockInvestorDays, StockProgramDaily, SurgeBaseline, SurgeOrder, ViTriggeredStocks, VolumeSurgeRanking,
 };
 use crate::kiwoom::market_source::KiwoomPages;
@@ -32,6 +33,13 @@ fn rank_market(market: Market) -> RankMarket {
     match market {
         Market::Kospi => RankMarket::Kospi,
         Market::Kosdaq => RankMarket::Kosdaq,
+    }
+}
+
+fn net_side(side: NetLeaderSide) -> NetSide {
+    match side {
+        NetLeaderSide::Buying => NetSide::Buying,
+        NetLeaderSide::Selling => NetSide::Selling,
     }
 }
 
@@ -312,13 +320,17 @@ impl<P: KiwoomPages + 'static> OverviewSource for KiwoomOverview<P> {
 
     fn net_leaders(&self, investor: api::RankingInvestor, market: Market, side: NetLeaderSide, priority: Priority) -> BoxFuture<'_, Result<Vec<NetLeader>, SourceError>> {
         Box::pin(async move {
-            let side = match side {
-                NetLeaderSide::Buying => NetSide::Buying,
-                NetLeaderSide::Selling => NetSide::Selling,
-            };
+            let side = net_side(side);
             let unit = crate::kiwoom::api::InvestorUnit::Amount;
             let body = self.ask(&InvestorNetRanking::new(crate::rankings::investor_group(investor), side, unit, rank_market(market)), priority).await?;
             Ok(body.rows(unit).rows.into_iter().map(|row| NetLeader { code: row.code, name: row.name, net_eok: row.columns.net as f64 / WON_PER_EOK }).collect())
+        })
+    }
+
+    fn net_leaders_between(&self, investor: NetLeaderInvestor, market: Market, side: NetLeaderSide, range: DayRange, priority: Priority) -> BoxFuture<'_, Result<Vec<NetLeader>, SourceError>> {
+        Box::pin(async move {
+            let body = self.ask(&InvestorPeriodRanking::new(investor, net_side(side), listed(market), range.from(), range.to()), priority).await?;
+            Ok(body.rows().rows.into_iter().map(|row| NetLeader { code: row.code, name: row.name, net_eok: eok(row.columns.net_million_won) }).collect())
         })
     }
 

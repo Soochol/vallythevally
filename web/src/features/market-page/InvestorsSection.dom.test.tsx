@@ -6,7 +6,7 @@ import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { MarketNetLeaderRow } from "../../api/generated/MarketNetLeaderRow";
 import type { MarketNetLeaders } from "../../api/generated/MarketNetLeaders";
-import type { RankingInvestor } from "../../api/generated/RankingInvestor";
+import type { NetLeaderInvestor } from "../../api/generated/NetLeaderInvestor";
 import { useServerClock } from "../../api/serverClock";
 import { useServerCalendarStore, useServerModeStore } from "../../api/serverMode";
 import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
@@ -15,10 +15,11 @@ import { createTestQueryClient, stubFetch } from "../../test/domHarness";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { InvestorsSection } from "./InvestorsSection";
 import { NET_LEADERS_WAITING_TITLE } from "./netLeadersView";
-import { useTopSelection } from "./topSelection";
+
+const MARKET_COUNT = 2;
 
 function Investors() {
-  return <InvestorsSection selection={useTopSelection()} period="today" enabled />;
+  return <InvestorsSection enabled />;
 }
 
 function makeRow(index: number, prefix: string): MarketNetLeaderRow {
@@ -30,9 +31,10 @@ function makeRow(index: number, prefix: string): MarketNetLeaderRow {
   };
 }
 
-function emptyLeaders(investor: RankingInvestor = "foreign"): MarketNetLeaders {
+function emptyLeaders(investor: NetLeaderInvestor = "foreign"): MarketNetLeaders {
   return {
     investor,
+    period: "1",
     receivedAt: Math.floor(Date.now() / 1000),
     source: "kiwoom",
     kospi: { netBuy: [], netSell: [] },
@@ -40,9 +42,10 @@ function emptyLeaders(investor: RankingInvestor = "foreign"): MarketNetLeaders {
   };
 }
 
-function populatedLeaders(investor: RankingInvestor = "foreign", count = 5): MarketNetLeaders {
+function populatedLeaders(investor: NetLeaderInvestor = "foreign", count = 5): MarketNetLeaders {
   return {
     investor,
+    period: "1",
     receivedAt: Math.floor(Date.now() / 1000),
     source: "kiwoom",
     kospi: {
@@ -68,10 +71,10 @@ function renderSection(ui: ReactNode) {
   return { ...view, client };
 }
 
-function stubNetLeaders(resolver: (investor: RankingInvestor) => MarketNetLeaders) {
+function stubNetLeaders(resolver: (investor: NetLeaderInvestor) => MarketNetLeaders) {
   stubFetch((call) => {
     if (call.pathname === "/api/market-overview/net-leaders") {
-      const investor = (call.url.searchParams.get("investor") ?? "foreign") as RankingInvestor;
+      const investor = (call.url.searchParams.get("investor") ?? "foreign") as NetLeaderInvestor;
       return { body: resolver(investor) };
     }
     return { status: 503, body: {} };
@@ -87,7 +90,7 @@ async function flushQueries() {
 function expectEmptyMarkets(container: HTMLElement) {
   expect(container.querySelector('.ui-state[data-kind="waiting"]')).toBeNull();
   const cols = container.querySelectorAll("section.iv-market");
-  expect(cols).toHaveLength(2);
+  expect(cols).toHaveLength(MARKET_COUNT);
   for (const col of cols) {
     const empty = col.querySelector('.ui-state[data-kind="none"]');
     expect(empty).not.toBeNull();
@@ -221,10 +224,11 @@ describe("InvestorsSection", () => {
       const container = screen.getByTestId("net-leaders");
       expect(container.querySelector('.ui-state[data-kind="waiting"]')).toBeNull();
       const cols = container.querySelectorAll("section.iv-market");
-      expect(cols).toHaveLength(2);
+      expect(cols).toHaveLength(MARKET_COUNT);
       expect(cols[0]?.querySelectorAll('button.iv-leader[data-side="buy"]')).toHaveLength(1);
       expect(cols[0]?.querySelectorAll('button.iv-leader[data-side="sell"]')).toHaveLength(0);
       expect(cols[0]?.textContent).toContain("종목005-1");
+      expect(cols[0]?.querySelector('[aria-label="판 종목"]')?.textContent).toContain("종목이 없습니다");
       expect(cols[1]?.querySelector('.ui-state[data-kind="none"]')?.textContent).toContain("종목이 없습니다");
     } finally {
       client.clear();

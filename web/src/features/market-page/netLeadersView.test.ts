@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import type { MarketNetLeaderRow } from "../../api/generated/MarketNetLeaderRow";
 import type { MarketNetLeaders } from "../../api/generated/MarketNetLeaders";
 import type { MarketSession } from "../../lib/marketSession";
-import { isNetLeadersWaiting } from "./netLeadersView";
+import { isNetLeadersWaiting, leaderSides } from "./netLeadersView";
 
 const SAMPLE_ROW: MarketNetLeaderRow = {
   code: "005930",
@@ -21,6 +21,7 @@ function makeCard(
 ): MarketNetLeaders {
   return {
     investor: "foreign",
+    period: "1",
     receivedAt: 1_797_898_020,
     source: "kiwoom",
     kospi: {
@@ -69,4 +70,20 @@ describe("isNetLeadersWaiting", () => {
       expect(isNetLeadersWaiting(card, session)).toBe(false);
     }
   });
+});
+
+const row = (code: string, netEok: number): MarketNetLeaderRow => ({ code, name: `종목${code}`, netEok, changeRate: 1 });
+const codes = (rows: readonly { readonly code: string }[]) => rows.map((entry) => entry.code);
+
+describe("leaderSides", () => {
+  test("고른 시장에서 금액이 큰 다섯 종목만 남긴다", () => {
+    const card = makeCard({ kospiNetBuy: [row("X", 999)], kosdaqNetBuy: [row("A", 10), row("B", 90), row("C", 50), row("D", 70), row("E", 40), row("F", 5)], kosdaqNetSell: [row("G", -5), row("H", -80)] });
+    expect(codes(leaderSides(card, "kosdaq").bought)).toEqual(["B", "D", "C", "E", "A"]);
+    expect(codes(leaderSides(card, "kosdaq").sold)).toEqual(["H", "G"]);
+  });
+});
+
+test("여러 날 목록은 장중에 비어 있어도 기다리는 상태가 아니다", () => {
+  expect(isNetLeadersWaiting(makeCard(), "regular")).toBe(true);
+  expect(isNetLeadersWaiting({ ...makeCard(), period: "5" }, "regular")).toBe(false);
 });

@@ -503,6 +503,8 @@ fn generated_typescript_matches_the_committed_files() {
         generated::<MarketNetLeaderRow>(),
         generated::<MarketNetLeaderSides>(),
         generated::<MarketNetLeaders>(),
+        generated::<NetLeaderInvestor>(),
+        generated::<NetLeaderPeriod>(),
         generated::<MarketViKind>(),
         generated::<MarketOverviewBasis>(),
         generated::<MarketOverviewBreadth>(),

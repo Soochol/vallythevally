@@ -6,6 +6,8 @@ import { useOverviewOn } from "../status/marketFeed";
 import { intradayChart, type MarketHover } from "./cumulativeLines";
 import { isShortOf, PERIOD_LABEL, type FlowPeriod } from "./flowPeriod";
 import { intradayHeadline, periodHeadline } from "./flowStory";
+import { DetailLinePicker } from "./DetailLinePicker";
+import type { DetailCoverage } from "./flowFigures";
 import { FuturesMarketCard, SpotMarketCard } from "./MarketCard";
 import { MarketSection } from "./MarketSection";
 import { sectionOf } from "./marketSections";
@@ -24,6 +26,13 @@ function sameMarketHover(a: MarketHover, b: MarketHover): boolean {
 
 const missingDaysNotice = (period: FlowPeriod, receivedDays: number | null): string | undefined =>
   period !== "today" && isShortOf(period, receivedDays) ? `${PERIOD_LABEL[period]} 가운데 ${receivedDays}일치 자료만 있습니다` : undefined;
+
+function coverageTextOf(kospi: DetailCoverage | null, kosdaq: DetailCoverage | null): string | null {
+  const shown = [["코스피", kospi], ["코스닥", kosdaq]] as const;
+  const texts = shown.flatMap(([label, coverage]) => (coverage === null ? [] : [{ label, days: `${coverage.days}/${coverage.total}일` }]));
+  if (texts.length === 0) return null;
+  return texts.length === 2 && texts[0]!.days === texts[1]!.days ? texts[0]!.days : texts.map(({ label, days }) => `${label} ${days}`).join(", ");
+}
 
 function useTopStory(period: FlowPeriod, enabled: boolean): { readonly headline: string | null; readonly notice: string | undefined } {
   const today = period === "today";
@@ -50,6 +59,9 @@ export function TopSection({
 }) {
   const { period, unit } = picker;
   const { headline, notice } = useTopStory(period, enabled);
+  const kospi = useFlowFigures("kospi", period, enabled);
+  const kosdaq = useFlowFigures("kosdaq", period, enabled);
+  const coverage = coverageTextOf(kospi.detailCoverage, kosdaq.detailCoverage);
   const scopeKey = `${period}|${unit}`;
   const [hovered, setHovered] = useState<{ scope: string; hover: MarketHover } | null>(null);
   const hover = hovered !== null && hovered.scope === scopeKey ? hovered.hover : null;
@@ -70,7 +82,9 @@ export function TopSection({
       headline={headline}
       notice={notice}
       actions={<PeriodPicker {...picker} />}
+      meta={coverage === null ? undefined : <>세부 주체는 <span className="mk-num" data-testid="institution-detail-coverage">{coverage}</span>만 있음</>}
     >
+      <DetailLinePicker figures={{ kospi: kospi.figures, kosdaq: kosdaq.figures }} selection={selection} />
       <div
         className="mk-three"
         data-testid="market-three-up"
