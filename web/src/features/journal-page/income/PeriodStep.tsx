@@ -38,10 +38,7 @@ export function PeriodStep({ text, picked, shown, first, today, hasPrevious, has
           shown={shown}
           first={first}
           today={today}
-          onPick={(range) => {
-            setOpen(false);
-            onPick(range);
-          }}
+          onChange={onPick}
           onClose={() => setOpen(false)}
         />
       )}

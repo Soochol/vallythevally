@@ -5,10 +5,15 @@ import { Select } from "../menu/Select";
 import { formatWon, toneClass } from "./journalEngine";
 import { useBandHidden } from "./useBandHidden";
 import { useJournalStore } from "./journalStore";
+import { OLDEST_PICKABLE_DAY } from "./income/incomeModel";
+import { PeriodStep } from "./income/PeriodStep";
+import { periodOfRange } from "./pickedPeriod";
+import type { DayRange } from "../../journal/realizedSales";
 import { DEFAULT_TAGS, type JournalFilterKey, type JournalSummary } from "./journalTypes";
 
 interface Props extends HistoryStatusProps {
   readonly periodLabel: string;
+  readonly range: DayRange;
   readonly atToday: boolean;
   readonly today: string;
   readonly symbols: readonly (readonly [string, string])[];
@@ -18,6 +23,7 @@ interface Props extends HistoryStatusProps {
 
 export function JournalTopBar({
   periodLabel,
+  range,
   atToday,
   today,
   symbols,
@@ -27,11 +33,13 @@ export function JournalTopBar({
 }: Props) {
   const period = useJournalStore((s) => s.period);
   const filters = useJournalStore((s) => s.filters);
+  const setPeriod = useJournalStore((s) => s.setPeriod);
   const setPeriodType = useJournalStore((s) => s.setPeriodType);
   const stepPeriod = useJournalStore((s) => s.stepPeriod);
   const jumpToday = useJournalStore((s) => s.jumpToday);
   const setFilter = useJournalStore((s) => s.setFilter);
   const clearFilter = useJournalStore((s) => s.clearFilter);
+  const shown: DayRange = [range[0] < today ? range[0] : today, range[1] < today ? range[1] : today];
   const tone = toneClass(summary.net);
   const { header, bandHidden } = useBandHidden();
   return (
@@ -42,7 +50,7 @@ export function JournalTopBar({
             label="기간 단위"
             mode="pressed"
             size="sm"
-            value={period.type}
+            value={period.type === "range" ? null : period.type}
             options={[
               { value: "day", label: "일" },
               { value: "week", label: "주" },
@@ -52,18 +60,21 @@ export function JournalTopBar({
             ]}
             onChange={(p) => setPeriodType(p)}
           />
-          <div className="jrn-step">
-            <button type="button" className="jrn-icon-btn" aria-label="이전 기간" disabled={period.type === "all"} onClick={() => stepPeriod(-1, today)}>
-              ‹
-            </button>
-            <span className="jrn-step-label" data-testid="journal-period-label">{periodLabel}</span>
-            <button type="button" className="jrn-icon-btn" aria-label="다음 기간" disabled={period.type === "all" || atToday} onClick={() => stepPeriod(1, today)}>
-              ›
-            </button>
-            {!atToday && (
-              <button type="button" className="jrn-txt-btn" onClick={() => jumpToday(today)}>오늘</button>
-            )}
-          </div>
+          <PeriodStep
+            text={periodLabel}
+            picked={shown}
+            shown={shown}
+            first={OLDEST_PICKABLE_DAY}
+            today={today}
+            hasPrevious={period.type !== "all"}
+            hasNext={period.type !== "all" && !atToday}
+            testId="journal-period-label"
+            onStep={(dir) => stepPeriod(dir, today)}
+            onPick={(picked) => setPeriod(periodOfRange(picked, today))}
+          />
+          {!atToday && (
+            <button type="button" className="jrn-txt-btn" onClick={() => jumpToday(today)}>오늘</button>
+          )}
           <Select
             label="종목 거르기"
             className="jrn-select"

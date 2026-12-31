@@ -15,13 +15,13 @@ import {
   activeFilterTokens,
   autoTfForTrades,
   clamp,
-  formatPeriodLabel,
   isPeriodAtToday,
   resolveNote,
   tradePnl,
   tradeRetPct,
 } from "./journalEngine";
 import { useJournalStore } from "./journalStore";
+import { periodLabel as periodLabelOf } from "./pickedPeriod";
 import type { JournalBar, JournalFill, JournalNote, JournalSummary, JournalTf, JournalTrade } from "./journalTypes";
 import { HistoryGapState, type HistoryGap } from "./HistoryGapState";
 import { BookRun } from "./replay/BookRun";
@@ -220,7 +220,7 @@ export function JournalStudioView({
     setHighlightKey(null);
   }, [selectionIdentity]);
 
-  const periodLabel = formatPeriodLabel(period, range);
+  const periodLabel = periodLabelOf(period, range, today);
   const totals = useMemo(() => {
     if (selectedTrade !== null && (pickedTrade !== null || activeRow?.sales.length === 0)) {
       return { net: tradePnl(selectedTrade, afterCost), retPct: tradeRetPct(selectedTrade, afterCost), basis: selectedTrade.held === undefined ? null : "평가손익" };
@@ -344,6 +344,7 @@ export function JournalStudioView({
     <div className="jrn-shell">
       <JournalTopBar
         periodLabel={periodLabel}
+        range={range}
         atToday={isPeriodAtToday(period, range, today)}
         today={today}
         symbols={periodSymbols}

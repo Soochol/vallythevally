@@ -9,12 +9,12 @@ import {
   computePeriodRange,
   formatCompactWon,
   formatPct,
-  formatPeriodLabel,
   formatWon,
   toneClass,
 } from "./journalEngine";
 import type { OpenSale } from "./realizedTrades";
 import { useJournalStore } from "./journalStore";
+import { periodLabel } from "./pickedPeriod";
 import type {
   JournalPeriod,
   JournalPeriodGrain,
@@ -383,13 +383,13 @@ export function PeriodPnlSection({
                   data-testid={`period-pnl-crumb-${idx}`}
                   onClick={() => popPeriodDrillTo(idx)}
                 >
-                  {formatPeriodLabel(entry.period, entryRange)}
+                  {periodLabel(entry.period, entryRange, today)}
                 </button>
                 <span aria-hidden="true">›</span>
               </span>
             );
           })}
-          <b>{formatPeriodLabel(period, range)}</b>
+          <b>{periodLabel(period, range, today)}</b>
           {periodDrillStack.length > 0 && (
             <button
               type="button"

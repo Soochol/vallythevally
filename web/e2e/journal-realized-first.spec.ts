@@ -149,11 +149,31 @@ test("키움 계좌는 오래된 기간의 손익도 묻는다", async ({ page, 
   await page.getByTestId("journal-go-analytics").click();
   await page.getByTestId("income-period").click();
   const picker = page.getByRole("dialog", { name: "기간 고르기" });
-  await picker.getByRole("button", { name: "더 이전 연도" }).click();
-  await picker.getByRole("button", { name: "더 이전 연도" }).click();
-  await picker.getByRole("button", { name: "2019", exact: true }).click();
+  for (let year = 2026; year > 2019; year -= 1) await picker.getByRole("button", { name: "이전 해" }).click();
   await picker.getByRole("button", { name: "2019년 5월" }).click();
-  await picker.getByRole("button", { name: "5월 전체" }).click();
   await expect(page.getByTestId("income-row-2019-05-14")).toBeVisible();
   await expect(page.getByTestId("income-total")).not.toHaveText("—");
+});
+
+test("매매복기에서 고른 긴 기간은 실현손익부터 보이고 체결은 묻지 않는다", async ({ page, context, scenario, kiwoom, gateway }) => {
+  await page.clock.setSystemTime(TRADING_DAY_MORNING);
+  gateway.engineClockRate = HISTORY_CLOCK_RATE;
+  await showDirectMeta(context, gateway);
+  const sample = createJournalSampleDay(TRADING_DAY_MORNING.getTime());
+  setupOperatorJournalRoutes(scenario, sample);
+  await page.setViewportSize({ width: 1600, height: 900 });
+  const soldDays = [{ ...sample.fillDays[0]!, day: "20240514" }];
+  const fills = kiwoomFillsOf(soldDays);
+  const realized = kiwoomRealizedOf(soldDays, COST);
+  kiwoom.apiAnswer = (request) => realized(request) ?? fills(request);
+  await openDirectJournal(page, kiwoom);
+  await page.getByTestId("journal-period-label").click();
+  const picker = page.getByRole("dialog", { name: "기간 고르기" });
+  await picker.getByRole("textbox", { name: "시작 날짜" }).fill("240301");
+  await page.keyboard.press("Enter");
+  await picker.getByRole("textbox", { name: "끝 날짜" }).fill("260630");
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("journal-period-label")).toHaveText("2024.3.1 – 2026.6.30");
+  await expect(page.getByRole("listbox", { name: "매매 목록" }).getByRole("option", { name: /삼성전자.*체결 내역 없음/ })).toBeVisible();
+  expect(fillDaysAsked(kiwoom).filter((day) => day < "20260101")).toEqual([]);
 });

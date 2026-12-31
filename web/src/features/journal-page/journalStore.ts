@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { isHeldId } from "./heldTrades";
-import { defaultPeriodGrain, nextDrillGrain, stepPeriodAnchor, todayKstIso } from "./journalEngine";
+import { defaultPeriodGrain, nextDrillGrain, todayKstIso } from "./journalEngine";
+import { openingGrain, periodAtToday, periodStepped, unitAnchorOf } from "./pickedPeriod";
 import { demoIncomePeriod, openingIncomePeriod, type IncomePeriod } from "./income/incomeModel";
 import type { DayRange } from "../../journal/realizedSales";
 import { followNotesOfOtherTabs, loadJournalNotes, saveJournalNotes } from "./journalNotes";
@@ -140,7 +141,7 @@ export const useJournalStore = create<JournalStoreState>((set) => ({
   setPeriodType: (type) =>
     set((s) => ({
       selection: withoutHeld(s.selection),
-      period: { type, anchor: s.period.anchor },
+      period: { type, anchor: unitAnchorOf(s.period) },
       periodPicked: true,
       filters: { ...s.filters, day: null },
       periodGrain: defaultPeriodGrain(type),
@@ -163,13 +164,13 @@ export const useJournalStore = create<JournalStoreState>((set) => ({
       period,
       anchorTouched: true,
       periodPicked: true,
-      periodGrain: defaultPeriodGrain(period.type),
+      periodGrain: openingGrain(period),
       periodDrillStack: [],
     })),
 
   syncInitialAnchor: (day) =>
     set((s) =>
-      s.anchorTouched || day === "" || s.period.anchor === day
+      s.anchorTouched || day === "" || s.period.type === "range" || s.period.anchor === day
         ? s
         : { period: { type: s.period.type, anchor: day } },
     ),
@@ -177,7 +178,7 @@ export const useJournalStore = create<JournalStoreState>((set) => ({
   stepPeriod: (dir, today) =>
     set((s) => ({
       selection: withoutHeld(s.selection),
-      period: { type: s.period.type, anchor: stepPeriodAnchor(s.period, dir, today) },
+      period: periodStepped(s.period, dir, today),
       filters: { ...s.filters, day: null },
       anchorTouched: true,
       periodPicked: true,
@@ -187,7 +188,7 @@ export const useJournalStore = create<JournalStoreState>((set) => ({
   jumpToday: (today) =>
     set((s) => ({
       selection: withoutHeld(s.selection),
-      period: { type: s.period.type, anchor: today },
+      period: periodAtToday(s.period, today),
       filters: { ...s.filters, day: null },
       anchorTouched: true,
       periodPicked: true,

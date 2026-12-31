@@ -14,7 +14,6 @@ import {
   formatCompactWon,
   formatMinutes,
   formatPct,
-  formatPeriodLabel,
   formatWon,
   isPeriodAtToday,
   resolveNote,
@@ -26,6 +25,7 @@ import { SALE_STATUS_TEXT, salePnl, saleRetPct, salesMatchingFilters, type OpenS
 import type { JournalPatternData } from "./journalPatternModel";
 import { PhoneJournalPatternSection } from "./PhoneJournalPatternSection";
 import { useJournalStore } from "./journalStore";
+import { periodLabel as periodLabelOf } from "./pickedPeriod";
 import {
   DEFAULT_TAGS,
   STYLE_SHORT,
@@ -219,7 +219,7 @@ export function PhoneJournalView({
   const saveMemoStore = useJournalStore((s) => s.saveMemo);
   const toggleTradeTagStore = useJournalStore((s) => s.toggleTradeTag);
 
-  const periodLabel = useMemo(() => formatPeriodLabel(period, range), [period, range]);
+  const periodLabel = useMemo(() => periodLabelOf(period, range, today), [period, range, today]);
   const isAtToday = isPeriodAtToday(period, range, today);
 
   const heroSummary = useMemo(

@@ -20,6 +20,7 @@ import {
   type JournalSummary,
   type JournalTf,
   type JournalTrade,
+  type JournalUnitPeriod,
   type PeriodRowFlag,
   type PeriodSortKey,
   type PeriodTableRow,
@@ -506,6 +507,7 @@ export function computePeriodRange(
   today: string,
 ): readonly [string, string] {
   const anchor = period.anchor || today;
+  if (period.type === "range") return [period.anchor, period.end];
   if (period.type === "day") return [anchor, anchor];
   if (period.type === "all") {
     const first = allTrades[0]?.exitDay ?? anchor;
@@ -565,6 +567,7 @@ export function computeHistoryQueryRange(
   today: string,
 ): readonly [string, string] | null {
   if (period.type === "all") return null;
+  if (period.type === "range") return [shiftIsoDay(period.anchor, -SWING_LOOKBACK_DAYS), period.end];
   const anchor = period.anchor || today;
   const ms = parseDayUtcMs(anchor);
   const dt = new Date(ms);
@@ -582,7 +585,7 @@ export function computeHistoryQueryRange(
   return [shiftIsoDay(monthFirst, -SWING_LOOKBACK_DAYS), monthLast];
 }
 
-export function stepPeriodAnchor(period: JournalPeriod, dir: -1 | 1, today: string): string {
+export function stepPeriodAnchor(period: JournalUnitPeriod, dir: -1 | 1, today: string): string {
   const ms = parseDayUtcMs(period.anchor || today);
   const dt = new Date(ms);
   if (period.type === "day") {
@@ -605,7 +608,7 @@ export function stepPeriodAnchor(period: JournalPeriod, dir: -1 | 1, today: stri
   return day > today ? today : day;
 }
 
-export function formatPeriodLabel(period: JournalPeriod, range: readonly [string, string]): string {
+export function formatPeriodLabel(period: JournalUnitPeriod, range: readonly [string, string]): string {
   const [start, end] = range;
   const [sy, sm, sd] = start.split("-").map(Number);
   const [ey, em, ed] = end.split("-").map(Number);
@@ -749,12 +752,13 @@ export function aggregateSummary(trades: readonly JournalTrade[], afterCost: boo
   };
 }
 
-const ALLOWED_PERIOD_GRAINS: Record<JournalPeriodType, readonly JournalPeriodGrain[]> = {
+const ALLOWED_PERIOD_GRAINS: Record<JournalPeriod["type"], readonly JournalPeriodGrain[]> = {
   day: ["day"],
   week: ["day"],
   month: ["day", "week"],
   year: ["day", "week", "month"],
   all: ["day", "week", "month", "year"],
+  range: ["day", "week", "month", "year"],
 };
 
 const NEXT_DRILL_GRAIN: Record<JournalPeriodGrain, JournalPeriodGrain | null> = {
@@ -764,7 +768,7 @@ const NEXT_DRILL_GRAIN: Record<JournalPeriodGrain, JournalPeriodGrain | null> = 
   day: null,
 };
 
-export function allowedPeriodGrains(periodType: JournalPeriodType): readonly JournalPeriodGrain[] {
+export function allowedPeriodGrains(periodType: JournalPeriod["type"]): readonly JournalPeriodGrain[] {
   return ALLOWED_PERIOD_GRAINS[periodType];
 }
 
@@ -931,7 +935,7 @@ const PERIOD_SORT_ACCESSOR: Record<PeriodSortKey, (row: PeriodTableRow) => numbe
 export interface BuildPeriodPnlRowsInput {
   readonly trades: readonly JournalTrade[];
   readonly sales?: readonly OpenSale[];
-  readonly periodType: JournalPeriodType;
+  readonly periodType: JournalPeriod["type"];
   readonly grain: JournalPeriodGrain;
   readonly range: readonly [string, string];
   readonly today: string;
@@ -990,7 +994,7 @@ export function buildPeriodPnlRows({
     cumPnl += summary.net;
     const endDay = bucketEndOf(grain, startDay);
     const isLive = grain !== "day" && startDay <= today && endDay >= today;
-    const isPartial = grain === "week" && periodType !== "all" && (startDay < range[0] || endDay > range[1]);
+    const isPartial = grain !== "day" && periodType !== "all" && (startDay < range[0] || endDay > range[1]);
     const flag: PeriodRowFlag | null = isLive ? "live" : isPartial ? "partial" : null;
     const spark = buildPeriodSparkline(list, grain, afterCost, bucketSales);
     return {

@@ -20,10 +20,18 @@ export const JOURNAL_TFS: readonly { readonly tf: JournalTf; readonly label: str
   { tf: "D", label: "일봉" },
 ];
 
-export interface JournalPeriod {
+export interface JournalUnitPeriod {
   readonly type: JournalPeriodType;
   readonly anchor: string;
 }
+
+export interface JournalPickedPeriod {
+  readonly type: "range";
+  readonly anchor: string;
+  readonly end: string;
+}
+
+export type JournalPeriod = JournalUnitPeriod | JournalPickedPeriod;
 
 export interface PeriodDrillEntry {
   readonly period: JournalPeriod;
