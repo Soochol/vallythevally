@@ -124,7 +124,7 @@ const STYLE: Record<string, WindowStyle> = {
     popovers: [],
   },
   "고래 체결": {
-    toolbar: rows(1, TOOLBAR_HEIGHT), summary: NONE, colhead: rows(1, COLHEAD_HEIGHT), pressed: 1,
+    toolbar: rows(1, TOOLBAR_HEIGHT), summary: NONE, colhead: rows(1, COLHEAD_HEIGHT), pressed: 2,
     popovers: [{ name: "고래 기준 금액", open: "[data-testid=whale-threshold]" }],
   },
   "거래원 입체": {

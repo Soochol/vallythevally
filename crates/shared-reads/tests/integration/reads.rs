@@ -354,6 +354,41 @@ async fn the_ranking_flow_ranks_the_shared_minutes_and_keeps_out_what_the_rankin
     assert_eq!(h.send(Request::post("/api/rankings/flow").body(Body::from("{")).unwrap()).await.0, 400);
 }
 
+#[tokio::test]
+async fn the_whale_reads_add_up_the_recorded_trades_and_ask_for_a_known_minimum() {
+    let h = Harness::with(config, None);
+    let write = |day: &str, trades: &[(u32, &str, i64)]| {
+        let mut records: Vec<_> = trades
+            .iter()
+            .map(|&(sec, symbol, signed_won)| shared_data::WhaleLogRecord {
+                seq: 0,
+                at_ms: 0,
+                sec,
+                symbol: symbol.to_owned(),
+                side: if signed_won > 0 { shared_data::WhaleLogSide::Buy } else { shared_data::WhaleLogSide::Sell },
+                price_won: 1_000,
+                qty: signed_won.unsigned_abs() / 1_000,
+                amount_won: signed_won.abs(),
+                venue: shared_data::WhaleLogVenue::Krx,
+            })
+            .collect();
+        shared_data::WhaleLogWriter::open(&shared_data::whale_log_path(h.shared(), day, "collect-01")).unwrap().append_next_batch(&mut records).unwrap();
+    };
+    write("20261106", &[(36_000, "005930", -70_000_000)]);
+    write(DAY, &[(32_400, "005930", 60_000_000), (32_760, "005930", 20_000_000), (32_820, "000660", -90_000_000)]);
+    let (status, page) = h.get("/api/whales/flow?minWon=50000000").await;
+    assert_eq!(status, 200, "{page}");
+    assert_eq!(page, json!({"earlierDays": ["2026-11-06"], "stocks": [
+        {"symbol": "000660", "earlierNetWon": [0], "hourNetWon": -90_000_000, "tenMinutesNetWon": -90_000_000},
+        {"symbol": "005930", "earlierNetWon": [-70_000_000], "hourNetWon": 60_000_000, "tenMinutesNetWon": 60_000_000},
+    ]}));
+    let (status, lines) = h.get("/api/whales/lines?minWon=10000000&symbols=005930").await;
+    assert_eq!(status, 200, "{lines}");
+    assert_eq!(lines, json!({"startMinute": 540, "endMinute": 548, "cellMinutes": 5, "lines": [{"symbol": "005930", "netWon": [60_000_000, 80_000_000]}]}));
+    assert_eq!(h.get("/api/whales/flow?minWon=7").await.0, 400);
+    assert_eq!(h.get("/api/whales/lines?symbols=005930").await.0, 400);
+}
+
 fn leading_sector_day(date: &str) -> Value {
     let star = |met: bool| json!({"met": met, "reason": "이유"});
     let member = |symbol: &str, name: &str| json!({"symbol": symbol, "name": name, "price": 50_000.0, "changeRate": 4.0, "highRate": 9.0, "tradedMillionWon": 1_200});

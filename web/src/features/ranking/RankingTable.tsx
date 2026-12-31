@@ -14,7 +14,7 @@ import { findRankingRowElement, type RankingActiveRowStore } from "./rankingKeys
 import { RANKING_NAME } from "../../layout/windows/rankingKinds";
 import { RankingRowMenu, type RankingMenuState } from "./RankingRowMenu";
 import { symbolDragProps } from "../../stores/symbolDrag";
-import { useRowGlide } from "./useRowGlide";
+import { useRowGlide } from "../list/useRowGlide";
 
 interface Props {
   windowId?: WindowId | null;
@@ -113,7 +113,7 @@ export function RankingTable({ windowId = null, ranking, rows, activeRow, lined,
   const withLine = parts.includes("line");
   const extra = parts.includes("extra") ? extraColumn(line) : null;
   const table = useRef<HTMLTableElement>(null);
-  useRowGlide(table, rows);
+  useRowGlide(table, rows.map((row) => row.code));
   const menuFocusRef = useRef<HTMLElement | null>(null);
   const [menu, setMenu] = useState<RankingMenuState | null>(null);
   const menuRow = menu && rows.find((row) => row.code === menu.code);

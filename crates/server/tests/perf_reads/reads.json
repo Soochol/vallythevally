@@ -1105,6 +1105,18 @@
       "request": "/api/watch/day?venue=combined&symbols={codes:200}",
       "data": "/lines/0"
     },
+    "whale-flow": {
+      "route": "/api/whales/flow",
+      "label": "고래 체결 최근 7일과 1시간·10분",
+      "request": "/api/whales/flow?minWon=50000000",
+      "data": "/stocks/0"
+    },
+    "whale-lines": {
+      "route": "/api/whales/lines",
+      "label": "고래 체결 오늘의 선 200종목",
+      "request": "/api/whales/lines?minWon=50000000&symbols={codes:200}",
+      "data": "/lines/0"
+    },
     "watch-micro": {
       "route": "/api/watch/micro",
       "label": "관심종목 수급 200종목",
