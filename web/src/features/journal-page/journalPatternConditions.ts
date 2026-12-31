@@ -238,6 +238,11 @@ export function matchesTerms(tradeId: string, terms: readonly PatternTerm[], ind
   return bins !== undefined && terms.every((term) => bins.get(term.condition.id) === term.bin);
 }
 
+export function knowsPattern(tradeId: string, key: string, index: PatternIndex): boolean {
+  const bins = index.get(tradeId);
+  return bins !== undefined && (parsePatternFilter(key) ?? []).every((term) => bins.has(term.condition.id));
+}
+
 export function matchesPattern(tradeId: string, key: string, index: PatternIndex): boolean {
   const terms = parsePatternFilter(key);
   return terms !== null && matchesTerms(tradeId, terms, index);

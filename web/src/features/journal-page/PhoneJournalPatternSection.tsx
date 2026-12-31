@@ -26,7 +26,7 @@ import { aggregateWhere, formatWhereWon, formatWinRate } from "./journalWhereMod
 import { ConclusionText } from "./ConclusionText";
 import { ConditionBlock, Strip, coverageText } from "./JournalPatternAxis";
 import { JournalPatternCrossCard } from "./JournalPatternCross";
-import type { JournalPatternData } from "./JournalPatternSection";
+import type { JournalPatternData } from "./journalPatternModel";
 import "./phonePatternSection.css";
 
 interface Props {

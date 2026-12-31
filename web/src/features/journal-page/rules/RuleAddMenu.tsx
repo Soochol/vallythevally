@@ -1,45 +1,50 @@
 import { useRef, useState } from "react";
 import { Menu, type MenuItem } from "../../menu/Menu";
-import { toneClass } from "../journalEngine";
-import type { RuleSpec } from "./ruleModel";
-import { effectText, ruleSentence } from "./ruleText";
-import type { RuleSuggestionGroup } from "./ruleSuggestions";
-import type { RuleRun } from "./useRuleSimulation";
+import type { FoundRules, RuleFinding } from "./ruleFinder";
+import { RULE_GROUPS, type JournalRule, type RuleSpec } from "./ruleModel";
+import { effectText, ruleValue, type SymbolName } from "./ruleText";
 
 interface Props {
-  readonly groups: readonly RuleSuggestionGroup[];
-  readonly run: (specs: readonly RuleSpec[]) => RuleRun;
-  readonly symbolName: (code: string) => string;
-  readonly open: boolean;
+  readonly rules: readonly JournalRule[];
+  readonly found: FoundRules | null;
+  readonly symbolName: SymbolName;
   readonly disabled: boolean;
-  readonly onOpenChange: (open: boolean) => void;
   readonly onAdd: (spec: RuleSpec) => void;
 }
 
-function Preview({ result }: { result: RuleRun }) {
-  if (result.pendingCount > 0) return <span className="jrn-rule-preview">계산 중</span>;
-  return <b className={`jrn-rule-preview jrn-${toneClass(result.difference) || "flat"}`}>{effectText(result.difference)}</b>;
+function FoundValue({ finding, symbolName }: { finding: RuleFinding; symbolName: SymbolName }) {
+  const { spec, difference } = finding.trials[finding.best]!;
+  return (
+    <span className="jrn-rule-preview">
+      {ruleValue(spec, symbolName)}
+      <b className="jrn-up">{effectText(difference)}</b>
+    </span>
+  );
 }
 
-export function RuleAddMenu({ groups, run, symbolName, open, disabled, onOpenChange, onAdd }: Props) {
+export function RuleAddMenu({ rules, found, symbolName, disabled, onAdd }: Props) {
   const root = useRef<HTMLSpanElement>(null);
+  const [open, setOpen] = useState(false);
   const [picked, setPicked] = useState(false);
-  const items: MenuItem[] = !open
-    ? []
-    : groups.map((group) => ({
-        kind: "group",
-        label: group.label,
-        labelShown: true,
-        items: group.specs.map((spec) => ({
-          kind: "action",
-          label: ruleSentence(spec, symbolName),
-          meta: <Preview result={run([spec])} />,
-          onSelect: () => {
-            setPicked(true);
-            onAdd(spec);
-          },
-        })),
-      }));
+  const items: readonly MenuItem[] = RULE_GROUPS.map((group) => ({
+    kind: "group",
+    label: group.label,
+    labelShown: true,
+    items: group.kinds.map(({ kind, label, start }) => {
+      const added = kind !== "hours" && rules.some((rule) => rule.kind === kind);
+      const finding = found?.findings.find((each) => each.kind === kind && each.clear);
+      return {
+        kind: "action",
+        label,
+        disabled: added,
+        meta: added ? <span className="jrn-rule-preview">추가함</span> : finding && <FoundValue finding={finding} symbolName={symbolName} />,
+        onSelect: () => {
+          setPicked(true);
+          onAdd(finding === undefined ? start : finding.trials[finding.best]!.spec);
+        },
+      };
+    }),
+  }));
   return (
     <span ref={root} className="jrn-rule-add">
       <button
@@ -51,10 +56,10 @@ export function RuleAddMenu({ groups, run, symbolName, open, disabled, onOpenCha
         disabled={disabled}
         onClick={() => {
           setPicked(false);
-          onOpenChange(!open);
+          setOpen(!open);
         }}
       >
-        규칙 추가
+        ＋ 규칙 추가
       </button>
       {open && (
         <Menu
@@ -62,9 +67,9 @@ export function RuleAddMenu({ groups, run, symbolName, open, disabled, onOpenCha
           root={root}
           items={items}
           restoreFocus={!picked}
-          frame={{ title: "넣을 규칙", aside: "이 기간 손익이 달라지는 금액" }}
+          frame={{ title: "넣을 규칙", aside: found === null ? "맞는 값 찾는 중" : "이 기간에 맞는 값" }}
           className="jrn-rule-menu"
-          onClose={() => onOpenChange(false)}
+          onClose={() => setOpen(false)}
         />
       )}
     </span>

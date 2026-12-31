@@ -143,6 +143,13 @@ export function rangeText([from, to]: DayRange, today: string): string {
   return `${dotted(from, withYear)} – ${dotted(to, yearOf(from) !== yearOf(to))}`;
 }
 
+export const recentMonths = (months: number, first: string, today: string): DayRange => [later(addDays(monthsBefore(today, months), 1), first), today];
+
+export function pickedRangeText(range: DayRange, first: string, today: string): string {
+  const preset = periodPresets(first, today).find((each) => each.range[0] === range[0] && each.range[1] === range[1]);
+  return preset?.label ?? rangeText(range, today);
+}
+
 export function incomePeriodText(period: IncomePeriod, today: string): string {
   if (period.picked !== null) return rangeText(period.picked, today);
   if (period.grain === "year") return `${yearOf(today) - 1}년 – ${yearOf(today)}년`;

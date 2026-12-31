@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { DEFAULT_TAGS, type JournalNote } from "./journalTypes";
 import type { NoteSaveState } from "./usePublicJournalNotes";
 
@@ -6,6 +7,7 @@ interface Props {
   readonly saveState: NoteSaveState | undefined;
   readonly savedFlash: boolean;
   readonly held: boolean;
+  readonly children?: ReactNode;
   readonly onToggleTag: (tag: string) => void;
   readonly onMemo: (memo: string) => void;
   readonly onFlush: () => void;
@@ -20,7 +22,7 @@ function SaveIndicator({ saveState, savedFlash }: Pick<Props, "saveState" | "sav
 }
 
 export function MemoPanel(props: Props) {
-  const { note, saveState, held, onToggleTag, onMemo, onFlush } = props;
+  const { note, saveState, held, children, onToggleTag, onMemo, onFlush } = props;
   const failed = saveState?.status === "error" ? saveState.error : null;
   return (
     <div className="jrn-memo-area">
@@ -31,6 +33,7 @@ export function MemoPanel(props: Props) {
       {failed !== null && (
         <p className="jrn-memo-error" role="alert" data-testid="journal-memo-error">{failed}</p>
       )}
+      {children}
       <div className="jrn-memo-tags">
         {DEFAULT_TAGS.map((tag) => (
           <button

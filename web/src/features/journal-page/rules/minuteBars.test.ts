@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { ApiRequestError } from "../../../api/http";
 import type { Bar } from "../../../api/generated/Bar";
 import type { JournalTrade } from "../journalTypes";
-import { barsUnavailable, fetchTradeBars, planBarRequests, runBarQueue, type BarPorts, type BarRequest } from "./minuteBars";
+import { PATH_BEFORE_MINUTES, barsUnavailable, fetchTradeBars, planBarRequests, runBarQueue, type BarPorts, type BarRequest } from "./minuteBars";
 import { minuteStamp } from "./ruleEngine";
 
 const trade = (code: string, entryDay: string, exitDay: string, entryMin = 540, exitMin = 930) =>
@@ -21,9 +21,9 @@ const serverPage = (held: readonly Bar[]) => vi.fn(async (query: { limit?: numbe
 });
 
 describe("봉 받기 계획", () => {
-  it("같은 종목의 같은 날 매매는 한 번만 받고, 가장 이른 산 시각까지 받는다", () => {
+  it("같은 종목의 같은 날 매매는 한 번만 받고, 가장 이른 산 시각의 조금 앞까지 받는다", () => {
     const plan = planBarRequests([trade("005930", "2026-07-20", "2026-07-20", 600), trade("005930", "2026-07-20", "2026-07-20", 540)]);
-    expect(plan.requests.map((item) => item.from)).toEqual([minuteStamp("2026-07-20", 540)]);
+    expect(plan.requests.map((item) => item.from)).toEqual([minuteStamp("2026-07-20", 540) - PATH_BEFORE_MINUTES]);
   });
 
   it("상한을 넘으면 최근 매매부터 남기고 빠진 매매를 센다", () => {

@@ -30,6 +30,8 @@ import { ReplayTransport } from "./replay/ReplayTransport";
 import { StudioChart } from "./replay/StudioChart";
 import { useStudioReplay } from "./replay/useStudioReplay";
 import { isReviewed, nextUnreviewed } from "./review";
+import { BrokenRules } from "./rules/BrokenRules";
+import type { PatternIndex } from "./journalPatternConditions";
 import { salesMatchingFilters, type OpenSale, type SaleStatus } from "./realizedTrades";
 import { SaleDetail } from "./SaleDetail";
 import { symbolNamesOf, symbolOptionsOf } from "./symbolOptions";
@@ -61,6 +63,7 @@ interface Props {
   readonly historyError: string | null;
   readonly historyGap: HistoryGap | null;
   readonly onRetryHistory: () => void;
+  readonly patterns: PatternIndex;
   readonly notesOverride?: Record<string, JournalNote>;
   readonly noteSaveStateOf?: (tradeId: string) => NoteSaveState;
   readonly onSaveMemo?: (trade: JournalTrade, memo: string, fallbackTags: readonly string[]) => void;
@@ -106,6 +109,7 @@ export function JournalStudioView({
   historyError,
   historyGap,
   onRetryHistory,
+  patterns,
   notesOverride,
   noteSaveStateOf,
   onSaveMemo,
@@ -445,7 +449,11 @@ export function JournalStudioView({
                         onToggleTag={toggleTag}
                         onMemo={writeMemo}
                         onFlush={() => onFlushMemo?.()}
-                      />
+                      >
+                        {selectedHeld === null && (
+                          <BrokenRules trade={selectedTrade} allTrades={allTrades} held={holdings} notes={notes} patterns={patterns} afterCost={afterCost} demo={demoMode} today={today} />
+                        )}
+                      </MemoPanel>
                     ) : (
                       <SymbolMemos trades={activeTrades} notes={notes} afterCost={afterCost} onPick={pickTrade} />
                     )}

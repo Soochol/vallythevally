@@ -1,21 +1,5 @@
-import {
-  clamp,
-  formatHoldDuration,
-  formatMinutes,
-  formatPct,
-  MINUS,
-  toneClass,
-  tradePnl,
-  tradeRetPct,
-} from "./journalEngine";
+import { MINUS, tradePnl, tradeRetPct } from "./journalEngine";
 import type { JournalTrade } from "./journalTypes";
-
-export type WhereTimeTab = "ribbon" | "matrix";
-export type WhereStyleTab = "quad" | "strip";
-export type WhereHoldTab = "mirror" | "scatter";
-export type WhereTone = "up" | "dn" | "";
-
-export const STYLE_QUAD_MIN_TRADES = 8;
 
 export interface WhereSessionDef {
   readonly idx: number;
@@ -30,13 +14,6 @@ export interface WhereStyleDef {
   readonly idx: 0 | 1 | 2;
   readonly name: string;
   readonly sub: string;
-}
-
-export interface WhereHoldDef {
-  readonly idx: number;
-  readonly name: string;
-  readonly lo: number;
-  readonly hi: number;
 }
 
 export const WHERE_SESSIONS: readonly WhereSessionDef[] = [
@@ -54,15 +31,6 @@ export const WHERE_STYLES: readonly [WhereStyleDef, WhereStyleDef, WhereStyleDef
   { idx: 0, name: "단발", sub: "한 번에 진입" },
   { idx: 1, name: "불타기", sub: "오르면 추가 매수" },
   { idx: 2, name: "물타기", sub: "내리면 추가 매수" },
-];
-
-export const WHERE_HOLDS: readonly WhereHoldDef[] = [
-  { idx: 0, name: "5분 이하", lo: 1, hi: 5 },
-  { idx: 1, name: "30분 이하", lo: 5, hi: 30 },
-  { idx: 2, name: "2시간 이하", lo: 30, hi: 120 },
-  { idx: 3, name: "당일 2시간+", lo: 120, hi: 380 },
-  { idx: 4, name: "스윙 1~3일", lo: 380, hi: 1400 },
-  { idx: 5, name: "스윙 4일+", lo: 1400, hi: 2400 },
 ];
 
 export interface WhereAgg {
@@ -85,41 +53,6 @@ export interface WhereConclusionSegment {
   readonly emphasis?: "strong" | "up" | "dn";
 }
 
-export interface WhereTooltipRow {
-  readonly label: string;
-  readonly value: string;
-  readonly tone?: WhereTone;
-}
-
-export interface WhereTooltipContent {
-  readonly title: string;
-  readonly rows: readonly WhereTooltipRow[];
-  readonly foot?: string;
-}
-
-export interface NiceAxis {
-  readonly lo: number;
-  readonly hi: number;
-  readonly ticks: readonly number[];
-}
-
-export interface UniformSessionScale {
-  readonly bands: readonly (readonly [number, number])[];
-  readonly bandWidth: number;
-  readonly xOfMinute: (minutes: number, slot: number) => number;
-}
-
-export interface HoldScale {
-  readonly bands: readonly (readonly [number, number])[];
-  readonly bandWidth: number;
-  readonly xOfTrade: (trade: JournalTrade) => number;
-  readonly xOfMinutes: (minutes: number, includeSwing: boolean) => number;
-}
-
-export function resolveDefaultStyleTab(tradeCount: number): WhereStyleTab {
-  return tradeCount < STYLE_QUAD_MIN_TRADES ? "strip" : "quad";
-}
-
 export function formatWhereWon(value: number | null): string {
   if (value === null || !Number.isFinite(value)) return "—";
   const abs = Math.abs(value);
@@ -133,10 +66,6 @@ export function formatWhereWon(value: number | null): string {
 
 export function formatWinRate(wr: number | null): string {
   return wr !== null && Number.isFinite(wr) ? `${Math.round(wr)}%` : "—";
-}
-
-export function formatProfitRatio(pf: number | null): string {
-  return pf !== null && Number.isFinite(pf) ? `${pf.toFixed(2)}배` : "—";
 }
 
 export function formatHoldMinutes(minutes: number | null): string {
@@ -156,20 +85,6 @@ export function medianOf(values: readonly number[]): number | null {
   const sorted = values.slice().sort((a, b) => a - b);
   const mid = sorted.length >> 1;
   return sorted.length % 2 === 1 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
-}
-
-export function quantileOf(values: readonly number[], q: number): number | null {
-  if (values.length === 0) return null;
-  const sorted = values.slice().sort((a, b) => a - b);
-  const pos = (sorted.length - 1) * clamp(q, 0, 1);
-  const idx = Math.floor(pos);
-  const next = Math.min(idx + 1, sorted.length - 1);
-  return sorted[idx]! + (sorted[next]! - sorted[idx]!) * (pos - idx);
-}
-
-export function breakevenRatio(winRatePct: number): number | null {
-  if (!Number.isFinite(winRatePct) || winRatePct <= 0) return null;
-  return (100 - winRatePct) / winRatePct;
 }
 
 export function aggregateWhere(trades: readonly JournalTrade[], afterCost: boolean): WhereAgg {
@@ -213,211 +128,4 @@ export function aggregateWhere(trades: readonly JournalTrade[], afterCost: boole
     awr: w > 0 ? winRetSum / w : null,
     alr: l > 0 ? lossRetSum / l : null,
   };
-}
-
-export function computeNiceAxis(loInput: number, hiInput: number, targetTicks = 4): NiceAxis {
-  const hiSafe = hiInput - loInput < 1e-9 ? loInput + 1 : hiInput;
-  const raw = (hiSafe - loInput) / Math.max(1, targetTicks);
-  const pow = 10 ** Math.floor(Math.log10(raw));
-  const frac = raw / pow;
-  const mult = frac <= 1 ? 1 : frac <= 2 ? 2 : frac <= 2.5 ? 2.5 : frac <= 5 ? 5 : 10;
-  const step = mult * pow;
-  const lo = Math.floor(loInput / step + 1e-9) * step;
-  const hi = Math.ceil(hiSafe / step - 1e-9) * step;
-  const ticks: number[] = [];
-  for (let v = lo; v <= hi + step / 2; v += step) {
-    ticks.push(Math.abs(v) < step / 1e6 ? 0 : v);
-  }
-  return { lo, hi, ticks };
-}
-
-export function buildUniformSessionScale(x0: number, x1: number): UniformSessionScale {
-  const count = WHERE_SESSIONS.length;
-  const bandWidth = (x1 - x0) / count;
-  const bands: readonly (readonly [number, number])[] = WHERE_SESSIONS.map((_, idx) => [
-    x0 + idx * bandWidth,
-    x0 + (idx + 1) * bandWidth,
-  ]);
-  const xOfMinute = (minutes: number, slot: number): number => {
-    const safeSlot = clamp(slot, 0, count - 1);
-    const session = WHERE_SESSIONS[safeSlot]!;
-    const t = clamp((minutes - session.startMin) / Math.max(1, session.endMin - session.startMin), 0, 1);
-    const [start, end] = bands[safeSlot]!;
-    return start + t * (end - start);
-  };
-  return { bands, bandWidth, xOfMinute };
-}
-
-export function buildHoldScale(x0: number, x1: number): HoldScale {
-  const count = WHERE_HOLDS.length;
-  const bandWidth = (x1 - x0) / count;
-  const bands: readonly (readonly [number, number])[] = WHERE_HOLDS.map((_, idx) => [
-    x0 + idx * bandWidth,
-    x0 + (idx + 1) * bandWidth,
-  ]);
-
-  const mapInBucket = (minutes: number, bucket: number): number => {
-    const safeBucket = clamp(bucket, 0, count - 1);
-    const def = WHERE_HOLDS[safeBucket]!;
-    const safeMin = Math.max(def.lo, minutes);
-    const t = clamp(Math.log(safeMin / def.lo) / Math.log(def.hi / def.lo), 0, 1);
-    const [start] = bands[safeBucket]!;
-    return start + t * bandWidth;
-  };
-
-  const xOfTrade = (trade: JournalTrade): number => mapInBucket(trade.holdMin, trade.holdBucket);
-
-  const xOfMinutes = (minutes: number, includeSwing: boolean): number => {
-    const maxBucket = includeSwing ? count - 1 : 3;
-    let bucket = maxBucket;
-    for (let i = 0; i <= maxBucket; i += 1) {
-      if (minutes <= WHERE_HOLDS[i]!.hi) {
-        bucket = i;
-        break;
-      }
-    }
-    return mapInBucket(minutes, bucket);
-  };
-
-  return { bands, bandWidth, xOfTrade, xOfMinutes };
-}
-
-export interface BeeswarmPoint<T> {
-  readonly x: number;
-  readonly dy: number;
-  readonly item: T;
-}
-
-export function layoutBeeswarm<T>(
-  items: readonly { readonly x: number; readonly item: T }[],
-  radius: number,
-): readonly BeeswarmPoint<T>[] {
-  const diameter = radius * 2 + 1.5;
-  const minDistSq = diameter * diameter;
-  const sorted = items.slice().sort((a, b) => a.x - b.x);
-  const placed: BeeswarmPoint<T>[] = [];
-  for (const entry of sorted) {
-    let chosenDy = 0;
-    for (let k = 0; k < 11; k += 1) {
-      const dy = (k % 2 === 1 ? 1 : -1) * Math.ceil(k / 2) * diameter;
-      const fits = placed.every((prev) => (prev.x - entry.x) ** 2 + (prev.dy - dy) ** 2 >= minDistSq);
-      if (fits) {
-        chosenDy = dy;
-        break;
-      }
-    }
-    placed.push({ x: entry.x, dy: chosenDy, item: entry.item });
-  }
-  return placed;
-}
-
-export function roundedVerticalBarPath(x: number, y0: number, y1: number, width: number, radius = 4): string {
-  const dir = Math.sign(y1 - y0) || -1;
-  const r = Math.min(radius, Math.abs(y1 - y0), width / 2);
-  return `M${x.toFixed(1)},${y0.toFixed(1)}V${(y1 - dir * r).toFixed(1)}Q${x.toFixed(1)},${y1.toFixed(1)} ${(x + r).toFixed(1)},${y1.toFixed(1)}H${(x + width - r).toFixed(1)}Q${(x + width).toFixed(1)},${y1.toFixed(1)} ${(x + width).toFixed(1)},${(y1 - dir * r).toFixed(1)}V${y0.toFixed(1)}Z`;
-}
-
-export function buildAggTooltipRows(agg: WhereAgg): readonly WhereTooltipRow[] {
-  return [
-    { label: "거래", value: `${agg.n}건 (${agg.w}승 ${agg.l}패)` },
-    { label: "승률", value: formatWinRate(agg.wr) },
-    { label: "평균 수익", value: formatWhereWon(agg.aw), tone: agg.aw !== null ? "up" : "" },
-    { label: "평균 손실", value: formatWhereWon(agg.al), tone: agg.al !== null ? "dn" : "" },
-    { label: "손익비", value: formatProfitRatio(agg.pf) },
-    { label: "순손익", value: formatWhereWon(agg.net), tone: toneClass(agg.net) },
-  ];
-}
-
-export function buildTradeTooltip(trade: JournalTrade, afterCost: boolean): WhereTooltipContent {
-  const pnl = tradePnl(trade, afterCost);
-  const ret = tradeRetPct(trade, afterCost);
-  const styleDef = WHERE_STYLES[trade.styleIdx];
-  const exitPrefix = trade.swing ? `+${trade.holdDays}일 ` : "";
-  return {
-    title: trade.name,
-    rows: [
-      { label: "진입 → 청산", value: `${formatMinutes(trade.entryMin)} → ${exitPrefix}${formatMinutes(trade.exitMin)}` },
-      { label: "진입 방식", value: `${styleDef.name} · 매수 ${trade.buys.length}회` },
-      { label: "보유", value: formatHoldDuration(trade) },
-      { label: "수익률", value: formatPct(ret, 2), tone: toneClass(ret) },
-      { label: "손익", value: formatWhereWon(pnl), tone: toneClass(pnl) },
-    ],
-  };
-}
-
-const SEPARATOR: WhereConclusionSegment = { text: " · " };
-
-function pair(label: string, net: number): readonly WhereConclusionSegment[] {
-  return [{ text: label, emphasis: "strong" }, { text: " " }, { text: formatWhereWon(net), emphasis: net < 0 ? "dn" : "up" }];
-}
-
-function bestAndWorst(
-  best: { readonly label: string; readonly net: number },
-  worst: { readonly label: string; readonly net: number },
-  flat: string,
-): readonly WhereConclusionSegment[] {
-  if (best.net > 0 && worst.net < 0 && best.label !== worst.label) return [...pair(best.label, best.net), SEPARATOR, ...pair(worst.label, worst.net)];
-  if (best.net > 0) return pair(best.label, best.net);
-  if (worst.net < 0) return pair(worst.label, worst.net);
-  return [{ text: flat }];
-}
-
-export function buildTimeConclusion(
-  trades: readonly JournalTrade[],
-  afterCost: boolean,
-): readonly WhereConclusionSegment[] {
-  const bySlot = WHERE_SESSIONS.map((session) => ({
-    label: session.short,
-    net: aggregateWhere(trades.filter((t) => t.entrySlot === session.idx), afterCost),
-  })).filter((item) => item.net.n > 0).map((item) => ({ label: item.label, net: item.net.net }));
-  if (bySlot.length === 0) return [{ text: "이 기간에 청산된 거래가 없습니다." }];
-  const best = bySlot.reduce((acc, cur) => (cur.net > acc.net ? cur : acc));
-  const worst = bySlot.reduce((acc, cur) => (cur.net < acc.net ? cur : acc));
-  return bestAndWorst(best, worst, "모든 진입 시간대에서 손익이 0원입니다.");
-}
-
-export function buildStyleConclusion(
-  trades: readonly JournalTrade[],
-  afterCost: boolean,
-): readonly WhereConclusionSegment[] {
-  const byStyle = WHERE_STYLES.map((style) => ({
-    style,
-    agg: aggregateWhere(trades.filter((t) => t.styleIdx === style.idx), afterCost),
-  })).filter((item) => item.agg.n > 0);
-  if (byStyle.length === 0) return [{ text: "이 기간에 청산된 거래가 없습니다." }];
-
-  const best = byStyle.reduce((acc, cur) => (cur.agg.net > acc.agg.net ? cur : acc));
-  const worst = byStyle.reduce((acc, cur) => (cur.agg.net < acc.agg.net ? cur : acc));
-  const trap = byStyle.find((item) => item.agg.wr !== null && item.agg.wr >= 60 && item.agg.net < 0 && item.agg.n >= 3);
-
-  if (trap !== undefined) {
-    const out: WhereConclusionSegment[] = [
-      { text: trap.style.name, emphasis: "strong" },
-      { text: " 승률 " },
-      { text: formatWinRate(trap.agg.wr), emphasis: "strong" },
-      { text: " " },
-      { text: formatWhereWon(trap.agg.net), emphasis: "dn" },
-    ];
-    if (best.agg.net > 0 && best.style.idx !== trap.style.idx) out.push(SEPARATOR, ...pair(best.style.name, best.agg.net));
-    return out;
-  }
-  return bestAndWorst(
-    { label: best.style.name, net: best.agg.net },
-    { label: worst.style.name, net: worst.agg.net },
-    "진입 방식별 실현손익이 0원입니다.",
-  );
-}
-
-export function buildHoldConclusion(
-  trades: readonly JournalTrade[],
-  afterCost: boolean,
-): readonly WhereConclusionSegment[] {
-  if (trades.length === 0) return [{ text: "이 기간에 청산된 거래가 없습니다." }];
-  const mw = medianOf(trades.filter((t) => tradePnl(t, afterCost) > 0).map((t) => t.holdMin));
-  const ml = medianOf(trades.filter((t) => tradePnl(t, afterCost) < 0).map((t) => t.holdMin));
-  const out: WhereConclusionSegment[] = [];
-  if (mw !== null) out.push({ text: "수익 " }, { text: formatHoldMinutes(mw), emphasis: "strong" });
-  if (mw !== null && ml !== null) out.push(SEPARATOR);
-  if (ml !== null) out.push({ text: "손실 " }, { text: formatHoldMinutes(ml), emphasis: "strong" });
-  return out.length > 0 ? out : [{ text: "손익이 0원인 거래만 있습니다." }];
 }

@@ -2,8 +2,7 @@ import { useMemo } from "react";
 import { create } from "zustand";
 import { NO_JOURNAL_RULES, type StoredJournalRule, type StoredJournalRules } from "../../../persist/journalRules";
 import { useUiStore } from "../../../stores/ui";
-import { MAX_JOURNAL_RULES, readRules, sameSpec, type JournalRule, type RuleSpec } from "./ruleModel";
-
+import { covers, MAX_JOURNAL_RULES, merged, readRules, sameSpec, without, type JournalRule, type RuleSpec } from "./ruleModel";
 const useDemoRules = create<{ rules: StoredJournalRules }>()(() => ({ rules: NO_JOURNAL_RULES }));
 
 export const resetDemoRules = (): void => useDemoRules.setState({ rules: NO_JOURNAL_RULES });
@@ -18,36 +17,51 @@ export interface JournalRules {
   readonly full: boolean;
   readonly add: (spec: RuleSpec) => string | null;
   readonly change: (id: string, spec: RuleSpec) => void;
-  readonly setOn: (id: string, on: boolean) => void;
+  readonly place: (spec: RuleSpec) => void;
+  readonly withdraw: (spec: RuleSpec) => RemovedRule | null;
   readonly remove: (id: string) => RemovedRule | null;
   readonly restore: (removed: RemovedRule) => void;
 }
 
+const isFull = (stored: StoredJournalRules): boolean => stored.filter(({ on }) => on).length >= MAX_JOURNAL_RULES;
+
 const newRuleId = () => `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
 function ruleActions(read: () => StoredJournalRules, write: (rules: StoredJournalRules) => void) {
-  const patch = (id: string, fields: Readonly<Record<string, unknown>>) =>
-    write(read().map((entry) => (entry.id === id ? { ...entry, ...fields } : entry)));
+  const add = (spec: RuleSpec): string | null => {
+    const same = readRules(read()).find((rule) => sameSpec(rule, spec));
+    if (same !== undefined) return same.id;
+    if (isFull(read())) return null;
+    const id = newRuleId();
+    write([...read(), { ...spec, id, on: true }]);
+    return id;
+  };
+  const change = (id: string, spec: RuleSpec) => write(read().map((entry) => (entry.id === id ? { ...spec, id, on: true } : entry)));
+  const remove = (id: string): RemovedRule | null => {
+    const index = read().findIndex((entry) => entry.id === id);
+    const entry = read()[index];
+    if (entry === undefined) return null;
+    write(read().filter((other) => other.id !== id));
+    return { entry, index };
+  };
   return {
-    add(spec: RuleSpec): string | null {
-      const same = readRules(read()).find((rule) => sameSpec(rule, spec));
-      if (same !== undefined) {
-        patch(same.id, { on: true });
-        return same.id;
-      }
-      if (read().length >= MAX_JOURNAL_RULES) return null;
-      const id = newRuleId();
-      write([...read(), { ...spec, id, on: true }]);
-      return id;
+    add,
+    change,
+    remove,
+    place(spec: RuleSpec): void {
+      const rules = readRules(read());
+      if (rules.some((rule) => covers(rule, spec))) return;
+      const held = spec.kind === "hours" ? undefined : rules.find(({ kind }) => kind === spec.kind);
+      if (held === undefined) add(spec);
+      else change(held.id, merged(held, spec));
     },
-    change: (id: string, spec: RuleSpec) => patch(id, { ...spec, on: true }),
-    setOn: (id: string, on: boolean) => patch(id, { on }),
-    remove(id: string): RemovedRule | null {
-      const index = read().findIndex((entry) => entry.id === id);
-      const entry = read()[index];
-      if (entry === undefined) return null;
-      write(read().filter((other) => other.id !== id));
-      return { entry, index };
+    withdraw(spec: RuleSpec): RemovedRule | null {
+      const held = readRules(read()).find((rule) => covers(rule, spec));
+      if (held === undefined) return null;
+      const rest = without(held, spec);
+      if (rest === null) return remove(held.id);
+      change(held.id, rest);
+      return null;
     },
     restore({ entry, index }: RemovedRule) {
       if (read().some((other) => other.id === entry.id)) return;
@@ -71,5 +85,5 @@ export function useJournalRules(demo: boolean): JournalRules {
   const sample = useDemoRules((s) => s.rules);
   const stored = demo ? sample : saved;
   const rules = useMemo(() => readRules(stored), [stored]);
-  return { rules, full: stored.length >= MAX_JOURNAL_RULES, ...(demo ? demoActions : accountActions) };
+  return { rules, full: isFull(stored), ...(demo ? demoActions : accountActions) };
 }

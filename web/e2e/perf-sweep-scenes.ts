@@ -83,7 +83,7 @@ export const SCENES: { readonly [Id in ScreenId]: SceneOf<Id> } = {
   "page-requests": { url: "/requests", prepare: serveRequests, ready: ".rq-list", text: "합성 요청 3의", scroll: ".rq-list" },
   "page-request": { url: "/requests/request-1", prepare: serveRequests, ready: ".rq-pane", text: "합성 요청 1의 2번째", scroll: ".rq-list" },
   "page-journal": { url: "/journal", prepare: () => undefined, clicks: ["[data-testid=journal-enable-demo]"], ready: ".jrn-row", scroll: ".jrn-rows" },
-  "page-journal-rules": { url: "/journal", prepare: () => undefined, clicks: ["[data-testid=journal-enable-demo]", "[data-testid=journal-go-review]"], ready: "[data-testid=journal-where-section]" , scroll: ".page-stage" },
+  "page-journal-rules": { url: "/journal", prepare: () => undefined, clicks: ["[data-testid=journal-enable-demo]", "[data-testid=journal-go-review]"], ready: "[data-testid=journal-rule-proposals][aria-busy=false]", scroll: ".page-stage" },
   "page-journal-analytics": { url: "/journal", prepare: () => undefined, clicks: ["[data-testid=journal-enable-demo]", "[data-testid=journal-go-analytics]"], ready: ".jrn-income-table", scroll: ".jrn-income-rows" },
   "page-backtest": { url: "/backtest", prepare: (scenario) => { serveBacktest(scenario); }, ready: ".bt-results .page-section-title", scroll: ".bt-report" },
   "page-ops": { url: "/ops", prepare: (scenario) => setupPublicOpsSession(scenario, { roles: ["operator"] }), ready: ".ops-row", scroll: ".page-stage" },
