@@ -14,8 +14,6 @@ interface Props extends HistoryStatusProps {
   readonly symbols: readonly (readonly [string, string])[];
   readonly tokens: readonly { readonly key: JournalFilterKey; readonly label: string }[];
   readonly summary: JournalSummary;
-  readonly reviewedCount: number;
-  readonly tradeCount: number;
 }
 
 export function JournalTopBar({
@@ -25,21 +23,16 @@ export function JournalTopBar({
   symbols,
   tokens,
   summary,
-  reviewedCount,
-  tradeCount,
   ...status
 }: Props) {
   const period = useJournalStore((s) => s.period);
   const filters = useJournalStore((s) => s.filters);
-  const quick = useJournalStore((s) => s.quick);
   const setPeriodType = useJournalStore((s) => s.setPeriodType);
   const stepPeriod = useJournalStore((s) => s.stepPeriod);
   const jumpToday = useJournalStore((s) => s.jumpToday);
   const setFilter = useJournalStore((s) => s.setFilter);
   const clearFilter = useJournalStore((s) => s.clearFilter);
-  const setQuick = useJournalStore((s) => s.setQuick);
   const tone = toneClass(summary.net);
-  const left = tradeCount - reviewedCount;
   const { header, bandHidden } = useBandHidden();
   return (
     <header ref={header} className="jrn-top">
@@ -101,19 +94,6 @@ export function JournalTopBar({
           {bandHidden && (
             <div className="jrn-quiet-summary" data-testid="journal-quiet-summary">
               <b className={tone ? `jrn-${tone}` : ""}>{`${formatWon(summary.net)}원`}</b>
-            </div>
-          )}
-          {tradeCount > 0 && (
-            <div className="jrn-progress" data-testid="journal-review-progress">
-              <span>{`복기 ${reviewedCount}/${tradeCount}`}</span>
-              <progress max={tradeCount} value={reviewedCount} aria-label="복기한 매매" />
-              {left > 0 ? (
-                <button type="button" className="jrn-txt-btn" aria-pressed={quick === "unreviewed"} onClick={() => setQuick(quick === "unreviewed" ? "all" : "unreviewed")}>
-                  남은 것만
-                </button>
-              ) : (
-                <span className="jrn-mute">모두 마침</span>
-              )}
             </div>
           )}
         </div>

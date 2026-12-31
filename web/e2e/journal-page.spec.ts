@@ -489,20 +489,6 @@ test("여러 날 매매한 종목은 한 줄로 묶고 기간과 상관없이 �
   await expect(chart).toHaveAttribute("data-trade-count", "3");
 });
 
-test("남은 것만 볼 때 메모를 쓰면 목록에서 빠져도 쓰던 매매에 끝까지 남는다", async ({ page, context, scenario, kiwoom, gateway }) => {
-  await setupDirectJournal(page, context, scenario, kiwoom, gateway);
-  await expect(page.getByTestId("journal-list-count")).toHaveText("2종목");
-  await page.getByRole("button", { name: "남은 것만", exact: true }).click();
-  await page.getByTestId("journal-trade-row-005930").click();
-  const memo = page.getByTestId("journal-memo-input");
-  await memo.pressSequentially("눌림에서 샀다");
-  await expect(memo).toHaveValue("눌림에서 샀다");
-  await expect(page.getByTestId("journal-detail-name")).toHaveText("삼성전자");
-  await expect(page.getByTestId("journal-trade-row-005930")).toHaveCount(0);
-  await page.getByTestId("journal-trade-row-000660").click();
-  await expect(memo).not.toHaveValue(/눌림/);
-});
-
 test("같은 날 KRX+NXT 로 나눠 매매한 종목은 combined 거래소로 봉을 조회하고 매매 하나를 골라도 봉을 다시 받지 않는다", async ({ page, context, scenario, kiwoom, gateway }) => {
   const mixedDays: readonly HistoryDayFixture[] = [
     {

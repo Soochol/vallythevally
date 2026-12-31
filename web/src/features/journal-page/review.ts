@@ -5,12 +5,11 @@ export function isReviewed(trade: JournalTrade, saved: JournalNote | undefined):
   return saved.memo.trim() !== "" || saved.tags.some((tag) => !trade.defaultTags.includes(tag));
 }
 
-export function matchesQuick(trade: JournalTrade, quick: JournalQuickFilter, reviewed: (trade: JournalTrade) => boolean): boolean {
+export function matchesQuick(trade: JournalTrade, quick: JournalQuickFilter): boolean {
   if (trade.held !== undefined && (quick === "intraday" || quick === "swing")) return false;
   if (quick === "intraday") return !trade.swing;
   if (quick === "swing") return trade.swing;
   if (quick === "scaled") return trade.styleIdx !== 0;
-  if (quick === "unreviewed") return !reviewed(trade);
   return true;
 }
 

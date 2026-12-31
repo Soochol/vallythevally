@@ -3,7 +3,7 @@ import { SymbolMark } from "../list/SymbolMark";
 import { SlidingPlate } from "../overlay/PagePlate";
 import { Segmented } from "../ui/Segmented";
 import { formatPct, formatWon, toneClass } from "./journalEngine";
-import type { JournalQuickFilter, JournalSort, JournalTrade } from "./journalTypes";
+import type { JournalSort } from "./journalTypes";
 import { SALE_STATUS_TEXT, type OpenSale, type SaleStatus } from "./realizedTrades";
 import { openStatus, type SymbolRow } from "./symbolRows";
 
@@ -14,12 +14,10 @@ interface Props {
   readonly rows: readonly SymbolRow[];
   readonly saleStatusOf: (sale: OpenSale) => SaleStatus;
   readonly sort: JournalSort;
-  readonly quick: JournalQuickFilter;
   readonly activeKey: string | null;
   readonly filtered: boolean;
   readonly syncing: boolean;
   readonly demoOffered: boolean;
-  readonly reviewed: (trade: JournalTrade) => boolean;
   readonly onSort: (sort: JournalSort) => void;
   readonly onSelect: (row: SymbolRow) => void;
   readonly onClear: () => void;
@@ -42,11 +40,10 @@ function SectionHead({ title, note, rows }: { readonly title: string; readonly n
   );
 }
 
-function SymbolRowButton({ row, active, status, reviewed, onSelect }: {
+function SymbolRowButton({ row, active, status, onSelect }: {
   readonly row: SymbolRow;
   readonly active: boolean;
   readonly status: SaleStatus | null;
-  readonly reviewed: (trade: JournalTrade) => boolean;
   readonly onSelect: (row: SymbolRow) => void;
 }) {
   const { trades, sales, held } = row;
@@ -65,7 +62,6 @@ function SymbolRowButton({ row, active, status, reviewed, onSelect }: {
       data-testid={`journal-${kind}-row-${row.code}`}
       data-group-key={row.key}
       data-group-count={trades.length}
-      data-unreviewed={trades.some((trade) => !reviewed(trade)) ? "" : undefined}
       onClick={() => onSelect(row)}
     >
       <span className="jrn-r-mark">
@@ -91,12 +87,10 @@ export function TradeList({
   rows,
   saleStatusOf,
   sort,
-  quick,
   activeKey,
   filtered,
   syncing,
   demoOffered,
-  reviewed,
   onSort,
   onSelect,
   onClear,
@@ -108,7 +102,6 @@ export function TradeList({
       row={row}
       active={activeKey === row.key}
       status={openStatus(row.sales.map(saleStatusOf))}
-      reviewed={reviewed}
       onSelect={onSelect}
     />
   );
@@ -143,11 +136,9 @@ export function TradeList({
             <p>
               {syncing
                 ? "체결 내역을 불러오는 중입니다"
-                : quick === "unreviewed"
-                  ? "이 기간의 매매는 모두 복기했습니다"
-                  : filtered
-                    ? "조건에 맞는 거래가 없습니다"
-                    : "이 기간에는 매매한 거래가 없습니다"}
+                : filtered
+                  ? "조건에 맞는 거래가 없습니다"
+                  : "이 기간에는 매매한 거래가 없습니다"}
             </p>
             <div className="jrn-empty-actions">
               {filtered ? (

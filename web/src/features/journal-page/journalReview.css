@@ -3,13 +3,6 @@
 .jrn-tabs button:hover { color: var(--text-2); }
 .jrn-tabs button[aria-current="page"] { background: var(--raised); color: var(--text); font-weight: 600; }
 
-.jrn-progress { display: inline-flex; align-items: center; gap: var(--s2); font-size: var(--fs-s); color: var(--text-2); white-space: nowrap; flex: none; }
-.jrn-progress progress { width: 6em; height: var(--s1); border: 0; border-radius: var(--r-s); background: var(--raised); overflow: hidden; appearance: none; }
-.jrn-progress progress::-webkit-progress-bar { background: var(--raised); }
-.jrn-progress progress::-webkit-progress-value { background: var(--text); }
-.jrn-progress progress::-moz-progress-bar { background: var(--text); }
-.jrn-progress [aria-pressed="true"] { background: var(--raised); color: var(--text); }
-
 .jrn-list-held { margin-right: auto; font-size: var(--fs-xs); color: var(--text-3); }
 .jrn-held-failed { margin: var(--s2) 0; font-size: var(--fs-xs); color: var(--text-3); }
 
