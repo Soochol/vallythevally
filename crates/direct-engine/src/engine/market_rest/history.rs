@@ -199,10 +199,9 @@ pub(super) struct InvestorHistoryJob {
     from: KstDate,
     to: KstDate,
     today: KstDate,
-    anchor: KstDate,
     unit: InvestorUnit,
     kind: InvestorKind,
-    retried_today: bool,
+    retries: std::vec::IntoIter<StockInvestorDays>,
     walk: Option<DayHistoryWalk<StockInvestorDays>>,
 }
 
@@ -214,12 +213,13 @@ impl InvestorHistoryJob {
         if from > today {
             let empty = empty_day_history::<InvestorDay>(stock, from, to);
             let encoded = encode_investor(empty, unit, kind);
-            let job = InvestorHistoryJob { stock, from, to, today, anchor: today, unit, kind, retried_today: false, walk: None };
+            let job = InvestorHistoryJob { stock, from, to, today, unit, kind, retries: Vec::new().into_iter(), walk: None };
             return Ok((job, JobStep::Done(encoded)));
         }
-        let anchor = to.min(today);
-        let (walk, spec) = DayHistoryWalk::start(stock, from, to, &StockInvestorDays::new(stock, anchor, unit))?;
-        let job = InvestorHistoryJob { stock, from, to, today, anchor, unit, kind, retried_today: false, walk: Some(walk) };
+        let mut retries = StockInvestorDays::attempts(stock, to.min(today), today, unit).into_iter();
+        let first = retries.next().ok_or(MarketQueryError::InvalidRequest)?;
+        let (walk, spec) = DayHistoryWalk::start(stock, from, to, &first)?;
+        let job = InvestorHistoryJob { stock, from, to, today, unit, kind, retries, walk: Some(walk) };
         Ok((job, JobStep::Call(spec)))
     }
 
@@ -236,10 +236,11 @@ impl InvestorHistoryJob {
                 }
                 JobStep::Done(encode_investor(history, self.unit, self.kind))
             }
-            WalkOutcome::UnknownSymbol if self.anchor < self.today && !self.retried_today => {
-                self.retried_today = true;
-                self.anchor = self.today;
-                match DayHistoryWalk::start(self.stock, self.from, self.to, &StockInvestorDays::new(self.stock, self.today, self.unit)) {
+            WalkOutcome::UnknownSymbol => {
+                let Some(request) = self.retries.next() else {
+                    return JobStep::Done(Err(MarketQueryError::UnknownSymbol));
+                };
+                match DayHistoryWalk::start(self.stock, self.from, self.to, &request) {
                     Ok((next_walk, spec)) => {
                         self.walk = Some(next_walk);
                         JobStep::Call(spec)
@@ -247,7 +248,6 @@ impl InvestorHistoryJob {
                     Err(error) => JobStep::Done(Err(error)),
                 }
             }
-            WalkOutcome::UnknownSymbol => JobStep::Done(Err(MarketQueryError::UnknownSymbol)),
             WalkOutcome::Error(error) => JobStep::Done(Err(error)),
         }
     }

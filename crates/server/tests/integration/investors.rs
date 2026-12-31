@@ -399,7 +399,9 @@ async fn kiwooms_empty_answer_is_an_unknown_stock_and_does_not_stop_the_path() {
         api.fake.respond_with(api_id(endpoint), 200, empty_answer(endpoint));
         let (status, body) = api.history(endpoint, krx::COMMON, day(2026, 1, 2), today()).await;
         assert_eq!((status, &body["error"]["code"]), (404, &json!("unknown_symbol")), "{endpoint}: {body}");
-        assert_eq!(api.chain(endpoint), [None], "{endpoint}: 첫 페이지만 보낸다");
+        let asked: Vec<Value> = api.fake.calls().into_iter().filter(|call| call.api_id == api_id(endpoint)).map(|call| call.body["stk_cd"].clone()).collect();
+        let venues = if endpoint == FOREIGN { vec![json!(krx::COMMON)] } else { vec![json!(format!("{}_AL", krx::COMMON)), json!(krx::COMMON)] };
+        assert_eq!(asked, venues, "{endpoint}: 통합이 비면 KRX로 한 번만 더 묻는다");
         api.fake.reset();
         let (status, body) = api.history(endpoint, krx::COMMON, day(2026, 1, 2), today()).await;
         assert_eq!((status, &body["coverage"]["kind"]), (200, &json!("whole_range")), "{endpoint}: {body}");

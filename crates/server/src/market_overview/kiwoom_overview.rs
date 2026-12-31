@@ -364,10 +364,14 @@ impl<P: KiwoomPages + 'static> OverviewSource for KiwoomOverview<P> {
                 });
             }
             let anchor = range.to().min(today);
-            match self.walk(&StockInvestorDays::new(code, anchor, unit), code, range, priority).await {
-                Err(SourceError::UnknownSymbol) if anchor < today => self.walk(&StockInvestorDays::new(code, today, unit), code, range, priority.continuation()).await,
-                result => result,
+            let mut answer = Err(SourceError::UnknownSymbol);
+            for (index, request) in StockInvestorDays::attempts(code, anchor, today, unit).iter().enumerate() {
+                answer = self.walk(request, code, range, if index == 0 { priority } else { priority.continuation() }).await;
+                if !matches!(answer, Err(SourceError::UnknownSymbol)) {
+                    break;
+                }
             }
+            answer
         })
     }
 

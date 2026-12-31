@@ -201,7 +201,18 @@ fn intraday_codecs_parse_order_book_trades_and_program_points() {
 fn investor_and_theme_codecs_convert_days_sessions_and_limits() {
     let code = stock("005930");
     assert_eq!(serde_json::to_value(StockForeignHoldings::new(code)).unwrap(), json!({"stk_cd": "005930"}));
-    assert_eq!(serde_json::to_value(StockInvestorDays::new(code, day(2026, 11, 9), InvestorUnit::Shares)).unwrap(), json!({"dt": "20261109", "stk_cd": "005930", "amt_qty_tp": "2", "trde_tp": "0", "unit_tp": "1"}));
+    assert_eq!(serde_json::to_value(StockInvestorDays::new(code, Venue::Combined, day(2026, 11, 9), InvestorUnit::Shares)).unwrap(), json!({"dt": "20261109", "stk_cd": "005930_AL", "amt_qty_tp": "2", "trde_tp": "0", "unit_tp": "1"}));
+
+    let asked = |anchor| -> Vec<(String, String)> {
+        StockInvestorDays::attempts(code, anchor, day(2026, 11, 9), InvestorUnit::Shares)
+            .iter()
+            .map(|request| serde_json::to_value(request).unwrap())
+            .map(|body| (body["stk_cd"].as_str().unwrap().to_owned(), body["dt"].as_str().unwrap().to_owned()))
+            .collect()
+    };
+    let pair = |code: &str, day: &str| (code.to_owned(), day.to_owned());
+    assert_eq!(asked(day(2026, 11, 9)), [pair("005930_AL", "20261109"), pair("005930", "20261109")]);
+    assert_eq!(asked(day(2026, 11, 6)), [pair("005930_AL", "20261106"), pair("005930_AL", "20261109"), pair("005930", "20261106"), pair("005930", "20261109")]);
 
     let foreign: StockForeignHoldingsResponse = serde_json::from_value(json!({"stk_frgnr": [
         {"dt": "20261106", "poss_stkcnt": "+1000", "wght": "51.25"},
@@ -246,8 +257,8 @@ fn investor_and_theme_codecs_convert_days_sessions_and_limits() {
     }]);
     let _unused: InvestorDay = iday;
 
-    assert!(is_intraday_session(kst(day(2026, 11, 9), 9, 0, 0)));
-    assert!(!is_intraday_session(kst(day(2026, 11, 9), 15, 30, 0)));
+    assert!(is_intraday_session(kst(day(2026, 11, 9), 8, 0, 0)));
+    assert!(!is_intraday_session(kst(day(2026, 11, 9), 20, 0, 0)));
     assert!(!is_intraday_session(kst(day(2026, 11, 8), 10, 0, 0)));
 
     assert!(THEME_PERIOD_DAYS.contains(&1) && THEME_PERIOD_DAYS.contains(&99));

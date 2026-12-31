@@ -79,6 +79,7 @@ pub(crate) fn answer(market: &KrxMarket, api_id: &str, body: &Value, next_key: O
     let Some(code) = body["stk_cd"].as_str() else {
         return Some(unsupported(format!("{api_id}에 stk_cd가 없습니다")));
     };
+    let code = code.strip_suffix("_AL").unwrap_or(code);
     let Some(stock) = market.stocks.iter().find(|s| s.code == code) else {
         let fields = if api_id == "ka10008" { FOREIGN_FIELDS.to_vec() } else { [PRICE_FIELDS.as_slice(), INVESTOR_FIELDS.as_slice()].concat() };
         let empty_row: Map<String, Value> = fields.iter().map(|f| (f.to_string(), json!(""))).collect();

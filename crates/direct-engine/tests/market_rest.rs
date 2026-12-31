@@ -696,7 +696,7 @@ fn foreign_holdings_investor_days_and_net_shares_walk_and_mark_intraday_estimate
     assert_eq!(net_shares.days[1].foreign, 300);
     assert_eq!(net_shares.estimated_days, None);
 
-    rig.now_ms = kst_ms(2026, 11, 9, 16, 0, 0);
+    rig.now_ms = kst_ms(2026, 11, 9, 20, 0, 0);
     let out_after = rig.query(4, MarketQuery::InvestorDays { symbol: "005930".into(), from: "2026-11-06".into(), to: "2026-11-09".into(), unit: InvestorUnit::Shares });
     let after_call = http_calls(&out_after).pop().unwrap();
     let after_days: InvestorDayHistory = ok_dto(&rig.reply(after_call.id, answer(&inv_body)), 4);

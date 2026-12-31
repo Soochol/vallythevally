@@ -13,11 +13,11 @@ const QUANTITY: &str = "2";
 const NET_BUYING: &str = "0";
 const SINGLE_SHARES: &str = "1";
 
-const SESSION_OPEN_AT: TimeOfDay = match TimeOfDay::hms(9, 0, 0) {
+const SESSION_OPEN_AT: TimeOfDay = match TimeOfDay::hms(8, 0, 0) {
     Some(t) => t,
     None => unreachable!(),
 };
-const SESSION_CLOSE_AT: TimeOfDay = match TimeOfDay::hms(15, 30, 0) {
+const SESSION_CLOSE_AT: TimeOfDay = match TimeOfDay::hms(20, 0, 0) {
     Some(t) => t,
     None => unreachable!(),
 };
@@ -95,12 +95,17 @@ pub struct StockInvestorDays {
 }
 
 impl StockInvestorDays {
-    pub fn new(code: StockCode, anchor: KstDate, unit: InvestorUnit) -> Self {
+    pub fn attempts(code: StockCode, anchor: KstDate, today: KstDate, unit: InvestorUnit) -> Vec<Self> {
+        let anchors = if anchor < today { vec![anchor, today] } else { vec![anchor] };
+        [Venue::Combined, Venue::Krx].into_iter().flat_map(|venue| anchors.iter().map(move |&day| StockInvestorDays::new(code, venue, day, unit)).collect::<Vec<_>>()).collect()
+    }
+
+    pub fn new(code: StockCode, venue: Venue, anchor: KstDate, unit: InvestorUnit) -> Self {
         let amt_qty_tp = match unit {
             InvestorUnit::Amount => AMOUNT,
             InvestorUnit::Shares => QUANTITY,
         };
-        StockInvestorDays { dt: anchor.yyyymmdd(), stk_cd: kiwoom_stock_code(code, Venue::Krx), amt_qty_tp, trde_tp: NET_BUYING, unit_tp: SINGLE_SHARES }
+        StockInvestorDays { dt: anchor.yyyymmdd(), stk_cd: kiwoom_stock_code(code, venue), amt_qty_tp, trde_tp: NET_BUYING, unit_tp: SINGLE_SHARES }
     }
 }
 

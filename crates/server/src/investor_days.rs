@@ -20,7 +20,7 @@ const SESSION_CLOSE_AT: TimeOfDay = match TimeOfDay::hms(15, 30, 0) {
     Some(t) => t,
     None => unreachable!(),
 };
-const SETTLED_AT: TimeOfDay = match TimeOfDay::hms(18, 30, 0) {
+const SETTLED_AT: TimeOfDay = match TimeOfDay::hms(20, 30, 0) {
     Some(t) => t,
     None => unreachable!(),
 };
@@ -481,9 +481,9 @@ mod tests {
             history(code, range(today, today), api::RangeCoverage::WholeRange, vec![sample_day(today, 90)]),
             t_before_settled,
         );
-        assert_eq!(cache.snapshot(code, InvestorUnit::Amount, req, kst(today, 18, 30, 0)).missing, vec![range(today, today)]);
+        assert_eq!(cache.snapshot(code, InvestorUnit::Amount, req, kst(today, 20, 30, 0)).missing, vec![range(today, today)]);
 
-        let t_settled = kst(today, 18, 30, 0);
+        let t_settled = kst(today, 20, 30, 0);
         cache.insert_history(
             cache.ticket(),
             code,
