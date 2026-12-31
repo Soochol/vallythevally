@@ -106,7 +106,7 @@ export function JournalPatternSection({ periodTrades, pattern, filteredListCount
         <span className="jrn-grow" />
         {Object.values(filters).some((v) => v !== null) && (
           <button type="button" className="jrn-route-btn" data-testid="journal-pattern-jump-top" onClick={onScrollTop}>
-            {`↑ ${filteredListCount}건 보기`}
+            {`목록에서 ${filteredListCount}건 보기`}
           </button>
         )}
       </div>

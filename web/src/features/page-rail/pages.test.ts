@@ -15,6 +15,7 @@ test("주소가 페이지로 풀리고 끝의 빗금과 query는 무시한다", 
   expect(pageOfPath("/requests/req-1")).toBe("requests");
   expect(pageOfPath("/journal")).toBe("journal");
   expect(pageOfPath("/journal/analytics")).toBe("journal");
+  expect(pageOfPath("/journal/rules")).toBe("journal");
   expect(pageOfPath("/ops")).toBe("ops");
   expect(pageOfPath("/ops/")).toBe("ops");
   expect(isContentPage("board")).toBe(true);

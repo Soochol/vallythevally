@@ -1,8 +1,8 @@
 @media (width < 77.5rem) {
-  .jrn-root .jrn-list-col { contain: none; min-height: 0; }
-  .jrn-studio { grid-template-columns: minmax(0, 1fr); row-gap: var(--s5); }
-  .jrn-studio::before { display: none; }
-  .jrn-detail-col { padding-top: var(--s5); border-top: 1px solid var(--line); }
+  .jrn-studio, .jrn-studio[data-side] { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; row-gap: var(--s5); }
+  .jrn-studio::before, .jrn-studio[data-side]::after { display: none; }
+  .jrn-detail-col, .jrn-side-col { padding-top: var(--s5); border-top: 1px solid var(--line); }
+  .jrn-fills, .jrn-group-memos { max-height: 144px; }
   .jrn-where { padding: var(--s6) var(--s5) calc(var(--s6) + var(--s5)); }
   .jrn-rows { max-height: 340px; }
   .jrn-chart-box { flex: none; height: 400px; }
@@ -25,7 +25,7 @@
   .jrn-pt-pv i { display: none; }
   .jrn-an-page { padding: 0 0 calc(var(--s6) + var(--s4)); }
   .jrn-h-net { font-size: var(--fs-xl); }
-  .jrn-d-foot { grid-template-columns: 1fr; gap: var(--s5); }
+  .jrn-d-foot { grid-template-columns: minmax(0, 1fr); gap: var(--s5); }
   .jrn-cal-months { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .jrn-cal-dow { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .jrn-cal-dow span:last-child, .jrn-cal-wk { display: none; }
@@ -51,13 +51,12 @@
   .jrn-d-head-right .ui-seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
   .jrn-fills, .jrn-group-memos { max-height: none; overflow-y: visible; }
   .jrn-chart-box { flex: none; height: min(56dvh, 400px); }
-  .jrn-row { grid-template-columns: auto minmax(0, 1fr) 64px 72px; min-height: 54px; padding: var(--s2); }
+  .jrn-row { grid-template-columns: auto minmax(0, 1fr) auto; min-height: 54px; padding: var(--s2); }
   .jrn-icon-btn,
   .jrn-txt-btn,
   .jrn-select,
   .jrn-route-btn,
   .jrn-tok,
-  .jrn-quick-links button,
   .jrn-rt-tab,
   .jrn-row-jump,
   .jrn-v2-card .ui-seg-item,
@@ -71,7 +70,6 @@
   .jrn-psec-jump,
   .jrn-pt-row,
   .jrn-pt-sum-row,
-  .jrn-ec-tag,
   .jrn-pt-mx-ctl .page-select { min-height: var(--touch-min); min-width: var(--touch-min); }
   .jrn-ledger-row { min-height: var(--touch-min); height: auto; }
   .jrn-psec-card { min-height: var(--touch-min); }
@@ -80,7 +78,6 @@
   .jrn-memo-area textarea, .jrn-select, .jrn-pt-mx-ctl .page-select { font-size: var(--fs-l); }
   .jrn-row-jump { display: inline-flex; align-items: center; justify-content: center; padding: 0 var(--s2); opacity: 1; }
   .jrn-cal-c { min-height: var(--touch-min); }
-  .jrn-ec-tag { align-items: center; }
 }
 
 .jrn-forensics {

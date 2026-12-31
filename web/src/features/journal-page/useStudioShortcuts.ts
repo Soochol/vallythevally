@@ -12,20 +12,22 @@ export interface StudioShortcutActions {
   readonly openShortcuts: () => void;
   readonly replayToggle: (() => void) | null;
   readonly replayStep: ((delta: 1 | -1) => void) | null;
+  readonly replayFill: ((delta: 1 | -1) => void) | null;
 }
 
 export const STUDIO_KEYS: readonly { readonly name: string; readonly keys: readonly string[] }[] = [
   { name: "다음 종목", keys: ["J", "↓"] },
   { name: "이전 종목", keys: ["K", "↑"] },
-  { name: "같은 종목의 앞뒤 회차, 다시 보는 중에는 한 봉씩", keys: ["←", "→"] },
-  { name: "다시 보기 재생 · 멈춤", keys: ["Space"] },
+  { name: "같은 종목의 앞뒤 회차, 복기를 움직인 뒤에는 한 봉씩", keys: ["←", "→"] },
+  { name: "복기 재생 · 멈춤", keys: ["Space"] },
+  { name: "앞뒤 체결로 이동", keys: ["Shift+←", "Shift+→"] },
   { name: "1분", keys: ["1"] },
   { name: "3분", keys: ["2"] },
   { name: "5분", keys: ["3"] },
   { name: "일봉", keys: ["D"] },
   { name: "차트를 처음 위치로", keys: ["0"] },
   { name: "메모 쓰기", keys: ["M"] },
-  { name: "저장하고 다음 매매", keys: ["Ctrl+Enter"] },
+  { name: "복기 안 한 다음 매매", keys: ["Ctrl+Enter"] },
 ];
 
 type StudioTf = "1" | "3" | "5" | "D";
@@ -60,7 +62,8 @@ export function useStudioShortcuts(actions: StudioShortcutActions): void {
       } else if (horizontal !== null) {
         if (target instanceof HTMLInputElement) return;
         event.preventDefault();
-        (act.replayStep ?? act.moveRound)(horizontal);
+        if (event.shiftKey) act.replayFill?.(horizontal);
+        else (act.replayStep ?? act.moveRound)(horizontal);
       } else if (event.key === " " && act.replayToggle !== null && !(target instanceof Element && target.closest("button, a, [role=option]"))) {
         event.preventDefault();
         act.replayToggle();

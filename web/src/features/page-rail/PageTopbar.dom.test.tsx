@@ -56,7 +56,7 @@ describe("PageTopbar", () => {
       const nav = within(screen.getByRole("navigation", { name: "상단 메뉴" }));
       expect([...nav.getAllByRole("button"), ...nav.getAllByRole("link")].map((item) => item.textContent)).toEqual(["시장", "매매", "커뮤니티", "차트"]);
       fireEvent.click(nav.getByRole("button", { name: "매매" }));
-      expect(within(screen.getByRole("menu", { name: "매매" })).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["매매 복기", "수익 분석", "백테스트"]);
+      expect(within(screen.getByRole("menu", { name: "매매" })).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["매매 복기", "복기 분석", "수익 분석", "백테스트"]);
     } finally {
       client.clear();
     }

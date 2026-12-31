@@ -22,6 +22,16 @@ function paddedRange(lo: number, hi: number, tf: JournalTf): FocusRange {
   return { from: mid - 30, to: mid + 30 };
 }
 
+const MAX_BARS_FROM_OPEN = 200;
+
+export function withDayOpen(range: FocusRange, bars: readonly JournalBar[], trades: readonly JournalTrade[], tf: JournalTf): FocusRange {
+  if (tf === "D") return range;
+  const firstDay = trades.reduce((day, trade) => (trade.entryDay < day ? trade.entryDay : day), trades[0]?.entryDay ?? "");
+  const open = bars.findIndex((bar) => bar.day === firstDay);
+  if (open < 0 || range.to - open > MAX_BARS_FROM_OPEN) return range;
+  return { from: Math.min(range.from, open - LEFT_EDGE_BARS), to: range.to };
+}
+
 export function computeTradeFocusRange(
   bars: readonly JournalBar[],
   trades: readonly JournalTrade[],

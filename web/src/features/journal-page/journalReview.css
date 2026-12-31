@@ -1,6 +1,3 @@
-.jrn-root .jrn-list-col { contain: size; min-height: 44em; }
-.jrn-root .jrn-studio .jrn-chart-box { flex: none; height: clamp(22em, 46vh, 36em); }
-
 .jrn-tabs { display: inline-flex; align-items: center; gap: var(--s1); margin-left: var(--s2); }
 .jrn-tabs button { min-height: var(--ctl-s); padding: 0 var(--s3); border: 0; border-radius: var(--r-m); background: none; color: var(--text-3); font-size: var(--fs-m); font-weight: 500; cursor: pointer; }
 .jrn-tabs button:hover { color: var(--text-2); }
@@ -13,29 +10,16 @@
 .jrn-progress progress::-moz-progress-bar { background: var(--text); }
 .jrn-progress [aria-pressed="true"] { background: var(--raised); color: var(--text); }
 
-.jrn-g-run { stroke-width: 3; }
-.jrn-g-run[data-held] { stroke-dasharray: 3 3; }
-.jrn-g-now { fill: var(--page-bg); stroke-width: 2; }
 .jrn-list-held { margin-right: auto; font-size: var(--fs-xs); color: var(--text-3); }
 .jrn-held-failed { margin: var(--s2) 0; font-size: var(--fs-xs); color: var(--text-3); }
 .jrn-s-up { stroke: var(--up); }
 .jrn-s-dn { stroke: var(--down); }
 .jrn-s-flat { stroke: var(--text-2); }
 
-.jrn-replay { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s2); padding-top: var(--s2); font-size: var(--fs-s); }
-.jrn-replay-range { flex: 1 1 10em; min-width: 8em; accent-color: var(--text); }
-.jrn-replay-status b, .jrn-hit b { font-weight: 600; }
-.jrn-replay-status { min-width: 14em; margin-left: auto; text-align: right; font-variant-numeric: tabular-nums; }
+.jrn-replay-range { accent-color: var(--text); }
+.jrn-hit b { font-weight: 600; }
 
-.jrn-memo-foot { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s2); font-size: var(--fs-s); }
-.jrn-observations { margin-top: var(--s4); }
-.jrn-observations ul { margin: 0; padding: 0; list-style: none; }
-.jrn-observations li { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); padding: var(--s1) 0; font-size: var(--fs-s); line-height: 1.5; }
-.jrn-observations li button { flex: none; font-size: var(--fs-m); }
-.jrn-observations li + li { border-top: 1px solid var(--line); }
 
-.jrn-ec-record { display: block; font-size: var(--fs-xs); font-weight: 400; color: var(--text-3); }
-.jrn-ec-record b { font-weight: 500; }
 
 .jrn-hit { position: sticky; bottom: 0; z-index: var(--z-chrome); padding: var(--s2) 0 var(--s3); border-top: 1px solid var(--line-strong); background: var(--page-bg); }
 .jrn-hit-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s2) var(--s3); }

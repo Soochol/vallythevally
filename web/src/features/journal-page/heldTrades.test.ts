@@ -4,7 +4,6 @@ import type { TradingBalance } from "../../api/generated/TradingBalance";
 import { gapToToday, heldTrades, holdingsNow, latestTradedDay, matchesHeldFilter, openingDay, runUpToToday, soldAfterHeld, soldAlongside, withHeldNotes } from "./heldTrades";
 import { autoTfOf, buildDaySymbolGroups, matchFills } from "./journalEngine";
 import { computeTradeFocusRange } from "./journalFocusRange";
-import { replayKnowledge, replayStatus, replayWindow, tradeAsOf } from "./replay/replayModel";
 import { matchesQuick } from "./review";
 import { useJournalStore } from "./journalStore";
 import { EMPTY_FILTERS, type JournalBar, type StoredDayExecutions, type StoredExecutionRecord } from "./journalTypes";
@@ -92,13 +91,9 @@ describe("보유 중인 거래", () => {
     expect(soldAfterHeld(held!.id, sold)).toBe(sold[0]);
   });
 
-  test("다시 보기와 차트 범위는 마지막 봉까지 이어지고 그 전에는 결과를 모른다", () => {
+  test("보유 중인 매매의 차트 범위는 마지막 봉까지 이어진다", () => {
     const [held] = heldOf([day(TODAY, execution("buy", "1", "09:03:00", 10, 1_000))], 10);
     const bars: JournalBar[] = [0, 3, 6, 9].map((minute) => ({ t: minute * 60, day: TODAY, minutes: 540 + minute, o: 1_000, h: 1_100, l: 990, c: 1_050, v: 1 }));
-    expect(replayWindow(held!, bars, "3")).toEqual({ entry: 1, exit: 3, end: 3 });
-    expect(replayKnowledge(held!, bars, "3", 2).sold).toBe(false);
-    expect(tradeAsOf(held!, bars, "3", 2)?.held).toBeUndefined();
-    expect(replayStatus(held!, bars, "3", 3)).toMatchObject({ lead: "지금", won: 1_000 });
     expect(computeTradeFocusRange(bars, [held!], "3", true).to).toBeGreaterThan(3);
   });
 });

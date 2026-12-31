@@ -104,7 +104,7 @@ export function buildBarFillClusters(
   return out;
 }
 
-interface OverlayPalette {
+export interface OverlayPalette {
   readonly up: string;
   readonly down: string;
   readonly upSoft: string;
@@ -118,7 +118,7 @@ interface OverlayPalette {
   readonly fontFamily: string;
 }
 
-function readOverlayPalette(): OverlayPalette {
+export function readOverlayPalette(): OverlayPalette {
   const styles = getComputedStyle(document.documentElement);
   const cssVar = (name: string) => styles.getPropertyValue(name).trim();
   return {
@@ -136,7 +136,7 @@ function readOverlayPalette(): OverlayPalette {
   };
 }
 
-function fillRoundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
+export function fillRoundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
   const radius = Math.min(r, w / 2, h / 2);
   ctx.beginPath();
   ctx.moveTo(x + radius, y);

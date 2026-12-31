@@ -28,6 +28,7 @@ const BROKER_SPECS = [
   "**/journal-public.spec.ts",
   "**/journal-tabs.spec.ts",
   "**/journal-realized-first.spec.ts",
+  "**/journal-replay.spec.ts",
   "**/krx-only-opening.spec.ts",
   "**/ladder-follows-density.spec.ts",
   "**/multi-broker-order-capabilities.spec.ts",
