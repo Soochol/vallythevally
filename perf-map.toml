@@ -91,10 +91,11 @@ try = "바로 재는 호출을 빼고, 크기 관찰이 처음 알려 줄 때 �
 name = "시장 열기"
 area = "screen"
 feel = "high"
-covers = ["페이지:/", "페이지:/market", "페이지:/stock/:code"]
+covers = ["페이지:/", "페이지:/market", "페이지:/stock/:code", "페이지:/brief"]
 paths = [
   "web/src/features/market-page/**",
   "web/src/features/stock-page/**",
+  "web/src/features/brief-page/**",
   "web/src/features/home/**",
   "web/src/features/landing/**",
   "web/src/features/move-reason/**",
@@ -1069,7 +1070,7 @@ try = "화면에 나갈 종목코드를 먼저 모아 그 종목의 시세만 �
 name = "종목 상세 조회"
 area = "read"
 feel = "medium"
-covers = ["서버 경로:/api/news*", "서버 경로:/api/premarket/*", "서버 경로:/api/symbols/{code}/after-hours", "서버 경로:/api/symbols/{code}/day-summary", "서버 경로:/api/symbols/{code}/expected-history", "서버 경로:/api/symbols/{code}/financial*", "서버 경로:/api/symbols/{code}/foreign-*", "서버 경로:/api/symbols/{code}/brokers*", "서버 경로:/api/symbols/{code}/fundamentals", "서버 경로:/api/symbols/{code}/investor-*", "서버 경로:/api/symbols/{code}/krx-close", "서버 경로:/api/symbols/{code}/move-reason", "서버 경로:/api/symbols/{code}/move-reasons/history", "서버 경로:/api/symbols/{code}/premarket/*", "서버 경로:/api/symbols/{code}/story"]
+covers = ["서버 경로:/api/market-briefs", "서버 경로:/api/news*", "서버 경로:/api/premarket/*", "서버 경로:/api/symbols/{code}/after-hours", "서버 경로:/api/symbols/{code}/day-summary", "서버 경로:/api/symbols/{code}/expected-history", "서버 경로:/api/symbols/{code}/financial*", "서버 경로:/api/symbols/{code}/foreign-*", "서버 경로:/api/symbols/{code}/brokers*", "서버 경로:/api/symbols/{code}/fundamentals", "서버 경로:/api/symbols/{code}/investor-*", "서버 경로:/api/symbols/{code}/krx-close", "서버 경로:/api/symbols/{code}/move-reason", "서버 경로:/api/symbols/{code}/move-reasons/history", "서버 경로:/api/symbols/{code}/premarket/*", "서버 경로:/api/symbols/{code}/story"]
 paths = [
   "crates/server/src/news.rs",
   "crates/server/src/premarket/**",
@@ -1081,6 +1082,7 @@ paths = [
   "crates/server/src/expected_history/**",
   "crates/server/src/move_reasons/**",
   "crates/server/src/stock_stories.rs",
+  "crates/server/src/market_briefs.rs",
 ]
 
 [[zone.symbol-reads.measure]]

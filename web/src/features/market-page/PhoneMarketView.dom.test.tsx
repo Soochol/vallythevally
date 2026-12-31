@@ -295,8 +295,8 @@ test("휴대폰 셸은 시장 여섯 보기를 이름 줄로 그리고 상단 .m
 
   const row = screen.getByRole("tablist", { name: "시장 보기" });
   const tabs = within(row).getAllByRole("tab");
-  expect(tabs.map((tab) => tab.textContent)).toEqual(["오늘", "히트맵", "수급", "업종", "등락", "ETF"]);
-  expect(tabs[2]!.getAttribute("aria-selected")).toBe("true");
+  expect(tabs.map((tab) => tab.textContent)).toEqual(["오늘", "시황", "히트맵", "수급", "업종", "등락", "ETF"]);
+  expect(tabs[3]!.getAttribute("aria-selected")).toBe("true");
 });
 
 test("이름 줄로 보기를 바꾸면 지금 칸에는 그 보기의 구획만 있고 스토어에 저장된다", async () => {

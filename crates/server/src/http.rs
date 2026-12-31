@@ -174,6 +174,7 @@ pub(crate) fn base_router(state: Arc<AppState>) -> Router {
         .merge(crate::move_reasons::routes())
         .merge(crate::leading_sectors::routes())
         .merge(crate::stock_stories::routes())
+        .merge(crate::market_briefs::routes())
         .merge(crate::micro_events::routes())
         .merge(crate::fresh_walls::routes())
         .merge(crate::micro_series::routes())

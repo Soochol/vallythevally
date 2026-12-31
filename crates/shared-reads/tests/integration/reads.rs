@@ -18,6 +18,7 @@ use contract::ticket::AccountId;
 use shared_reads::{AccountDocuments, DocumentFuture, EtfFolders, ReadAccount, Reads, ReadsConfig};
 use tower::ServiceExt;
 
+use crate::brief_writer::{evening_brief, publish_brief};
 use crate::story_writer::publish_stories;
 
 const DAY: &str = "20261109";
@@ -479,6 +480,28 @@ async fn a_stock_story_is_read_from_the_shared_database_and_a_broken_one_is_an_e
     for refused in ["/api/symbols/IDX:001/story", "/api/symbols/..%2F005930/story"] {
         assert_eq!(h.get(refused).await.0, 400, "{refused}");
     }
+}
+
+#[tokio::test]
+async fn market_briefs_are_read_by_day_and_a_broken_one_is_an_error() {
+    let h = Harness::start();
+    let nothing = json!({"date": null, "previous": null, "next": null, "briefs": []});
+    assert_eq!(h.get("/api/market-briefs").await, (200, nothing));
+
+    let (friday, monday) = (evening_brief("2026-11-06", "금요일"), evening_brief("2026-11-09", "월요일"));
+    for brief in [&friday, &monday, &evening_brief("2026-11-10", "내일")] {
+        publish_brief(h.shared(), brief);
+    }
+    std::fs::write(h.shared().join("market-briefs/20261109-16.next"), "{").unwrap();
+    assert_eq!(h.get("/api/market-briefs").await, (200, json!({"date": "2026-11-09", "previous": "2026-11-06", "next": null, "briefs": [monday]})));
+    assert_eq!(h.get("/api/market-briefs?date=2026-11-06").await, (200, json!({"date": "2026-11-06", "previous": null, "next": "2026-11-09", "briefs": [friday]})));
+    assert_eq!(h.get("/api/market-briefs?date=2026-11-07").await, (200, json!({"date": "2026-11-07", "previous": "2026-11-06", "next": "2026-11-09", "briefs": []})));
+    assert_eq!(h.get("/api/market-briefs?date=20261106").await.0, 400);
+
+    std::fs::rename(h.shared().join("market-briefs/20261109-20.json"), h.shared().join("market-briefs/20261109-16.json")).unwrap();
+    assert_eq!(h.get("/api/market-briefs").await.0, 503);
+    std::fs::write(h.shared().join("market-briefs/20261109-16.json"), "{").unwrap();
+    assert_eq!(h.get("/api/market-briefs").await.0, 503);
 }
 
 #[tokio::test]

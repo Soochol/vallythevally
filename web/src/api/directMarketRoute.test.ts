@@ -146,6 +146,7 @@ describe("directMarketRoute", () => {
       ["GET", "/api/heatmap/themes", "shared_heatmap"],
       ["GET", "/v1/heatmap/catalog", "shared_heatmap"],
       ["GET", "/api/news?date=2026-11-09", "shared_news"],
+      ["GET", "/api/market-briefs?date=2026-11-09", "shared_news"],
       ["GET", "/api/move-reasons?direction=up&limit=5", "shared_news"],
       ["GET", "/api/symbols/005930/move-reason", "shared_news"],
       ["GET", "/api/symbols/005930/move-reasons/history?limit=30", "shared_news"],

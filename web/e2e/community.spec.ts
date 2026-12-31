@@ -68,9 +68,9 @@ test("데스크톱 공통 옆 막대 3묶음·페이지 위 막대, 운영자/�
   const pagesGroup = rail.locator('[data-group="pages"]');
   const commonGroup = rail.locator('[data-group="common"]');
   const settingsGroup = rail.locator('[data-group="settings"]');
-  await expect(pagesGroup.getByRole("link")).toHaveCount(6);
+  await expect(pagesGroup.getByRole("link")).toHaveCount(7);
   await expect(layoutTrigger(page)).toBeVisible();
-  for (const label of ["시장", "히트맵", "ETF", "매매 복기", "백테스트", "운영"]) {
+  for (const label of ["시장", "시황", "히트맵", "ETF", "매매 복기", "백테스트", "운영"]) {
     await expect(pagesGroup.getByRole("link", { name: label, exact: true })).toBeVisible();
   }
   await expect(pagesGroup.getByRole("button", { name: "지표 코드", exact: true })).toBeVisible();

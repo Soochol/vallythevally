@@ -15,7 +15,7 @@ export function SiteNav() {
   if (pages.length < 2) return null;
   return (
     <nav aria-label="상단 메뉴" className="site-nav">
-      <MarketMenu pages={pick("home", "heatmap", "etf")} />
+      <MarketMenu pages={pick("home", "brief", "heatmap", "etf")} />
       {chart && <Link to={chart.path} className="site-nav-item" data-opens-chart="hover">{chart.label}</Link>}
       {trading.length > 0 && <TradingMenu pages={trading} />}
       {community.length > 0 && <CommunityMenu pages={community} />}

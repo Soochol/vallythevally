@@ -620,6 +620,7 @@ export const PAGE_TEXT_TIER_FEATURES: readonly string[] = [
   "market-page",
   "heatmap-page",
   "etf-page",
+  "brief-page",
   "journal-page",
   "backtest-page",
 ];

@@ -12,6 +12,7 @@ export interface RailNavPage {
 const RAIL_NAV_LABELS: Readonly<Record<RailNavPageId, string>> = {
   home: "시장",
   workspace: "차트",
+  brief: "시황",
   heatmap: "히트맵",
   etf: "ETF",
   journal: "매매 복기",
@@ -23,7 +24,7 @@ const RAIL_NAV_LABELS: Readonly<Record<RailNavPageId, string>> = {
 
 const navPage = (id: RailNavPageId): RailNavPage => ({ id, path: pathOfPage(id), label: RAIL_NAV_LABELS[id] });
 
-const WORK_GROUPS = [["home", "workspace"], ["heatmap", "etf"], ["journal", "backtest"], ["ops"]] as const satisfies readonly (readonly RailNavPageId[])[];
+const WORK_GROUPS = [["home", "workspace"], ["brief", "heatmap", "etf"], ["journal", "backtest"], ["ops"]] as const satisfies readonly (readonly RailNavPageId[])[];
 const COMMUNITY_GROUP = ["board", "requests"] as const satisfies readonly RailNavPageId[];
 
 export interface NavVisibility extends PageVisibility {

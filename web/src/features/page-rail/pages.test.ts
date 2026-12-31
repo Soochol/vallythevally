@@ -5,6 +5,7 @@ test("주소가 페이지로 풀리고 끝의 빗금과 query는 무시한다", 
   expect(pageOfPath("/chart")).toBe("workspace");
   expect(pageOfPath("/")).toBe("home");
   expect(pageOfPath("/market")).toBe("market");
+  expect(pageOfPath("/brief")).toBe("brief");
   expect(pageOfPath("/heatmap/")).toBe("heatmap");
   expect(pageOfPath("/etf")).toBe("etf");
   expect(pageOfPath("/board")).toBe("board");
@@ -21,6 +22,7 @@ test("주소가 페이지로 풀리고 끝의 빗금과 query는 무시한다", 
   expect(pageOfPath(stockPagePath("005930"))).toBe("stock");
   expect(pageOfPath("/stock/005930/")).toBe("stock");
   expect(isContentPage("stock")).toBe(true);
+  expect(isContentPage("brief")).toBe(true);
   expect(isContentPage("board")).toBe(true);
   expect(isContentPage("requests")).toBe(true);
   expect(isContentPage("ops")).toBe(true);
@@ -37,7 +39,7 @@ test("모르는 주소와 시세 수신 현황 주소는 페이지가 아니다"
 });
 
 test("카드 없는 모양은 차트 작업 화면과 홈을 뺀 모든 페이지에 켠다", () => {
-  expect(new Set(ALL_PAGES.map((page) => page.id).filter(isCardlessPage))).toEqual(new Set(["home", "market", "heatmap", "etf", "board", "requests", "journal", "backtest", "ops", "stock"]));
+  expect(new Set(ALL_PAGES.map((page) => page.id).filter(isCardlessPage))).toEqual(new Set(["home", "market", "brief", "heatmap", "etf", "board", "requests", "journal", "backtest", "ops", "stock"]));
 });
 
 test("페이지 바탕은 차트 작업 화면과 카드 없는 페이지가 함께 쓴다", () => {
