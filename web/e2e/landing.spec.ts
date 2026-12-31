@@ -32,7 +32,7 @@ test.describe("1440×900", () => {
     await expect(loginButton(page)).toHaveCount(0);
     await expect(pageShortcuts(page)).toHaveCount(0);
     await expect(page.getByRole("link", { name: "작업 영역 열기", exact: true })).toHaveCount(0);
-    for (const section of ["river", "top", "leaders", "breadth", "sectors", "themes", "ranking", "disclosures", "turnoverCredit", "funds"]) {
+    for (const section of ["river", "top", "leaders", "breadth", "themes", "ranking", "disclosures", "turnoverCredit", "funds"]) {
       await expect(page.locator(`[data-section='${section}']`)).toBeVisible();
     }
     await expect(page.locator("[data-section='community']")).toHaveCount(0);

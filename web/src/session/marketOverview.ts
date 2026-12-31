@@ -1,5 +1,7 @@
 import { keepPreviousData, queryOptions, useQuery } from "@tanstack/react-query";
 import type { Market } from "../api/generated/Market";
+import type { MarketBreadthCard } from "../api/generated/MarketBreadthCard";
+import type { MarketFearGreedCard } from "../api/generated/MarketFearGreedCard";
 import type { MarketFeatured } from "../api/generated/MarketFeatured";
 import type { MarketNetLeaders } from "../api/generated/MarketNetLeaders";
 import type { MarketOverviewCreditCard } from "../api/generated/MarketOverviewCreditCard";
@@ -129,6 +131,12 @@ export const marketNetLeadersQuery = (investor: NetLeaderInvestor, period: NetLe
     placeholderData: (previous) => (previous !== undefined && previous.investor === investor && previous.period === period ? previous : undefined),
   });
 
+export const marketBreadthQuery = () =>
+  queryOptions({ queryKey: ["market-overview", "breadth"], queryFn: ({ signal }) => getCard<MarketBreadthCard>("/api/market-overview/breadth", signal), ...refreshing });
+
+export const marketFearGreedQuery = () =>
+  queryOptions({ queryKey: ["market-overview", "fear-greed"], queryFn: ({ signal }) => getCard<MarketFearGreedCard>("/api/market-overview/fear-greed", signal), ...refreshing });
+
 export const marketFeaturedQuery = () =>
   queryOptions({ queryKey: ["market-overview", "featured"], queryFn: ({ signal }) => getCard<MarketFeatured>("/api/market-overview/featured", signal), ...refreshing });
 
@@ -144,5 +152,7 @@ export const useMarketCredit = (market: Market, period: MarketOverviewPeriod, { 
 export const useMarketStreaks = (market: Market, { enabled }: Gate) => useQuery({ ...marketStreaksQuery(market), enabled });
 export const useMarketDerived = (scope: MarketOverviewScope, { enabled }: Gate) => useQuery({ ...marketDerivedQuery(scope), enabled });
 export const useMarketNetLeaders = (investor: NetLeaderInvestor, period: NetLeaderPeriod, { enabled }: Gate) => useQuery({ ...marketNetLeadersQuery(investor, period), enabled });
+export const useMarketBreadth = ({ enabled }: Gate) => useQuery({ ...marketBreadthQuery(), enabled });
+export const useMarketFearGreed = ({ enabled }: Gate) => useQuery({ ...marketFearGreedQuery(), enabled });
 export const useMarketFeatured = ({ enabled }: Gate) => useQuery({ ...marketFeaturedQuery(), enabled });
 export const useMarketPro = (scope: MarketOverviewScope, { enabled }: Gate) => useQuery({ ...marketProQuery(scope), enabled });

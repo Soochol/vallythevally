@@ -195,6 +195,12 @@ async fn run_for(job_loop: &JobLoop, rest: &KiwoomRest, key: &str, shared: &Path
     }
 }
 
+fn breadth_of(shared: &Path) -> shared_data::MarketBreadthBody {
+    let data = SharedData::new();
+    data.market_breadth.poll(shared);
+    data.market_breadth.current().expect("쓴 파일을 서버 읽기 함수가 읽는다").body.clone()
+}
+
 fn board_of(shared: &Path, venue: Venue) -> Arc<shared_data::Loaded<shared_data::SnapshotBody>> {
     let data = SharedData::new();
     data.snapshot(venue).poll(shared);
@@ -237,6 +243,19 @@ async fn at_ten_the_three_venues_and_two_indices_are_fetched_every_thirty_second
     assert_eq!((kospi.name.as_str(), kospi.level, kospi.change_rate, kospi.trade_million_won), ("종합001", 2650.12, -0.67, 13_485_976));
     let nxt = board_of(&folder.shared(), Venue::Nxt);
     assert!(nxt.body.stocks.iter().all(|row| (row.code.parse::<usize>().unwrap() - 100_000) % 2 == 0));
+}
+
+#[tokio::test(start_paused = true)]
+async fn regular_hours_leave_one_count_of_rising_and_falling_stocks_per_five_minutes_without_exchange_traded_products() {
+    let folder = Folder::with_listing(&[20261118]);
+    let stocks = (0..STOCKS).map(|index| ListedStock { code: code_of(index), nxt_enabled: false, exchange_traded: index >= 240 }).collect();
+    write_listing(folder.root.path(), &ListingFile { format_version: LISTING_FORMAT_VERSION, date: 20261118, fetched_at: "2026-11-18T07:20:00+09:00".into(), stocks }).unwrap();
+    let clock = Clock::fake(at(20261118, 10, 3, 0));
+    let fake = FakeKiwoom::new();
+    let (job, stats) = (Arc::new(SnapshotJob::default()), LoopStats::default());
+    run_for(&job_loop(&job, 20261118, Slice::WHOLE, Value::Null), &rest_of(&fake, &clock), "rest-01", &folder.shared(), &clock, &stats, 155).await;
+    let counted = breadth_of(&folder.shared()).samples.iter().map(|sample| (sample.minute, sample.counts)).collect::<Vec<_>>();
+    assert_eq!(counted, [(600, [0, 0, 0, 0, 1, 199, 40, 0, 0]), (605, [0, 0, 0, 0, 1, 199, 40, 0, 0])]);
 }
 
 #[tokio::test(start_paused = true)]

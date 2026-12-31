@@ -84,13 +84,13 @@ function focusOfElement(target: EventTarget): RiverFocus | null {
   return { investor: button.dataset.investor as RiverBank["investor"], side: button.dataset.side as RiverBank["side"] };
 }
 
-export function RiverPlot({ label, sectors, total, leadRef }: { label: string; sectors: readonly RiverSector[]; total: InvestorAmounts; leadRef?: LeadRef }) {
+export function RiverPlot({ label, sectors, total, leadRef, paused = false }: { label: string; sectors: readonly RiverSector[]; total: InvestorAmounts; leadRef?: LeadRef; paused?: boolean }) {
   const plotRef = useRef<HTMLDivElement>(null);
   const flowRef = useRef<HTMLDivElement>(null);
   const streamCanvas = useRef<HTMLCanvasElement>(null);
   const dropCanvas = useRef<HTMLCanvasElement>(null);
   const { w, h } = useElementSize(plotRef);
-  const visible = useInView(flowRef, { rootMargin: "0px" });
+  const visible = useInView(flowRef, { rootMargin: "0px" }) && !paused;
   const theme = useThemeName();
   const [hovered, setHovered] = useState<RiverFocus | null>(null);
   const [pinned, setPinned] = useState<RiverFocus | null>(null);

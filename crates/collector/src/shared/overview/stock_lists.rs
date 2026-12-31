@@ -187,7 +187,12 @@ impl SharedJob for FeaturedJob {
             if !call.slice.owns(0) {
                 return Ok(());
             }
-            let fetched = fetch_featured(source.as_ref(), ApiBroker::Kiwoom, Priority::Background, call.clock).await;
+            let hidden = exchange_traded_codes(call.shared_dir, call.observation_date).unwrap_or_else(|error| {
+                tracing::warn!(detail = %error.message, "특징 종목에서 ETF·ETN을 가리지 못했습니다");
+                HashSet::new()
+            });
+            let hidden = hidden.iter().filter_map(|code| StockCode::parse(code).ok()).collect();
+            let fetched = fetch_featured(source.as_ref(), ApiBroker::Kiwoom, Priority::Background, call.clock, &hidden).await;
             if fetched.ok_count == 0 {
                 return Err(JobError("특징 종목 목록 6건을 모두 받지 못했습니다".to_owned()));
             }

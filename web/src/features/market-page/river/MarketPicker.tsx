@@ -31,12 +31,12 @@ function MarketButton({ market, selected, onSelect, enabled }: { market: Market;
   );
 }
 
-export function MarketPicker({ market, onSelect, groupRef, enabled }: { market: Market; onSelect: (market: Market) => void; groupRef: Ref<HTMLElement>; enabled: boolean }) {
+export function MarketPicker({ market, onSelect, groupRef, enabled, lit }: { market: Market; onSelect: (market: Market) => void; groupRef: Ref<HTMLElement>; enabled: boolean; lit: boolean }) {
   const indexOn = useOverviewOn("index") && enabled;
   return (
     <section ref={groupRef} className="rv-markets" aria-label="시장 고르기">
       {MARKETS.map((id) => <MarketButton key={id} market={id} selected={id === market} onSelect={onSelect} enabled={indexOn} />)}
-      <MarketLight market={market} enabled={indexOn} />
+      {lit && <MarketLight market={market} enabled={indexOn} />}
     </section>
   );
 }

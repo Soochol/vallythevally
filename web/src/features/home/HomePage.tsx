@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useRef } from "react";
 import { useSearchParams } from "react-router";
 import type { RankingRow } from "../../api/generated/RankingRow";
 import { useMarketSessionSeconds } from "../../api/serverClock";
@@ -9,7 +9,7 @@ import { useAccountStore } from "../../stores/account";
 import { useFeedLink } from "../../stores/kiwoomLink";
 import { useServerMarketClosed } from "../../stores/marketClosed";
 import { useSelectionStore } from "../../stores/selection";
-import { BreadthSection } from "../market-page/BreadthSection";
+import { BreadthSection } from "../market-page/breadth/BreadthSection";
 import { CalendarSection } from "../market-page/calendar/CalendarSection";
 import { DisclosuresSection } from "../market-page/DisclosuresSection";
 import { InvestorsSection } from "../market-page/InvestorsSection";
@@ -18,7 +18,6 @@ import { buildMarketFreshness, closedBasisDayOf, resolveFreshness } from "../mar
 import { applyMarketUrlPatch, type MarketUrlPatch, parseMarketUrlState } from "../market-page/marketUrlState";
 import { PageBasisDayProvider } from "../market-page/pageBasisDay";
 import { RiverSection } from "../market-page/river/RiverSection";
-import { SectorsSection } from "../market-page/SectorsSection";
 import { TopSection } from "../market-page/TopSection";
 import { useTopSelection } from "../market-page/topSelection";
 import { TurnoverCreditSection } from "../market-page/TurnoverCreditSection";
@@ -47,17 +46,15 @@ import "./homePage.css";
 
 function HomeSections({ signedOut, freshness }: { readonly signedOut: boolean; readonly freshness: FreshnessSource }) {
   const [params, setParams] = useSearchParams();
-  const { view, period, unit, rrg } = parseMarketUrlState(params);
+  const { view, period, unit } = parseMarketUrlState(params);
   const selection = useTopSelection();
   const leadRef = useRef<HTMLElement>(null);
   const marketsRef = useRef<HTMLElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const sectionsRef = useRef<HTMLDivElement>(null);
   const rankingRef = useRef<HTMLElement>(null);
-  const breadthRef = useRef<HTMLElement>(null);
   const rankingInView = useInView(rankingRef);
-  const breadthInView = useInView(breadthRef);
-  const stocks = useHomeStocks(rankingInView || breadthInView);
+  const stocks = useHomeStocks(rankingInView);
   const sendSymbol = useSendSymbol();
 
   const change = useCallback(
@@ -67,17 +64,11 @@ function HomeSections({ signedOut, freshness }: { readonly signedOut: boolean; r
     [setParams],
   );
 
-  const [rotationPin, setRotationPin] = useState<string | null>(null);
   const picker = {
     period,
     unit,
     onPeriodChange: (next: typeof period) => change({ period: next }),
     onUnitChange: (next: typeof unit) => change({ unit: next }),
-  };
-  const pickSector = (code: string) => {
-    setRotationPin(code);
-    change({ rrg: "sectors" });
-    goToView("rotation");
   };
 
   const indexPassed = useScrolledPast(marketsRef);
@@ -100,22 +91,14 @@ function HomeSections({ signedOut, freshness }: { readonly signedOut: boolean; r
       <TopbarIndex shown={indexPassed} />
       <div className="page-sections" ref={sectionsRef}>
         <MarketOutline sectionsRef={sectionsRef} />
-        <RiverSection key={signedOut ? "lead" : "plain"} marketsRef={marketsRef} freshness={freshness} leadRef={signedOut ? leadRef : undefined} onPickSector={pickSector} enabled />
+        <RiverSection key={signedOut ? "lead" : "plain"} marketsRef={marketsRef} freshness={freshness} leadRef={signedOut ? leadRef : undefined} enabled />
         {!signedOut && (
           <>
             <TopSection selection={selection} picker={picker} enabled />
             <InvestorsSection enabled />
           </>
         )}
-        <BreadthSection sectionRef={breadthRef} stocks={stocks} signedOut={signedOut} enabled />
-        <SectorsSection
-          rotationShown={!signedOut}
-          rrgMode={rrg}
-          onRrgModeChange={(next) => change({ rrg: next })}
-          pin={{ pinned: rotationPin, onPin: setRotationPin }}
-          onPickSector={pickSector}
-          enabled
-        />
+        <BreadthSection signedOut={signedOut} enabled />
         <HomeThemes board={stocks.themeBoard} stocks={stocks.byCode} signedIn={!signedOut} />
         <HomeRankingBoard sectionRef={rankingRef} stocks={stocks} onPickRow={onPickRow}>
           {!signedOut && <HomeMoveReasons onPickSymbol={sendSymbol} />}

@@ -380,7 +380,7 @@ async fn featured_asks_each_tr_with_the_krx_all_market_body_and_reads_every_card
 
     assert_eq!(body["newHigh"]["status"], "ok");
     assert_eq!(body["newHigh"]["value"]["total"], 7);
-    assert_eq!(body["newHigh"]["value"]["stocks"].as_array().unwrap().len(), 5, "카드에는 다섯 줄만 싣는다");
+    assert_eq!(body["newHigh"]["value"]["stocks"].as_array().unwrap().len(), 7, "서른 줄까지 싣는다");
     assert_eq!(body["newHigh"]["value"]["stocks"][0]["note"], json!({"kind": "newExtreme", "days": 250}));
     assert_eq!(body["newLow"], json!({"status": "ok", "value": {"total": 0, "truncated": false, "stocks": []}}));
 

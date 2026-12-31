@@ -13,7 +13,6 @@ export const MARKET_SECTIONS = [
   { id: "top", title: "투자자별 순매수", group: "time" },
   { id: "leaders", title: "주체별 매매 종목", group: "investors" },
   { id: "breadth", title: "등락 분포", group: "breadth" },
-  { id: "sectors", title: "업종과 테마", group: "rotation" },
   { id: "themes", title: "오늘의 테마", group: "rotation" },
   { id: "ranking", title: "종목 순위", group: "ranking" },
   { id: "disclosures", title: "주요 공시", group: "disclosures" },

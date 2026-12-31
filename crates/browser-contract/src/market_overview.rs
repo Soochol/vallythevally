@@ -743,6 +743,118 @@ pub struct MarketNetLeaders {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
+pub struct MarketBreadthSample {
+    pub minute: u16,
+    pub counts: [u32; 9],
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MarketIndexMover {
+    pub code: SymbolCode,
+    pub name: String,
+    pub change_rate: f64,
+    pub index_points_pct: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MarketIndexMovers {
+    pub change_rate: f64,
+    pub rising: Vec<MarketIndexMover>,
+    pub falling: Vec<MarketIndexMover>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MarketBreadthToday {
+    pub date: KstDate,
+    pub counts: [u32; 9],
+    pub half_percent_counts: Vec<u32>,
+    pub samples: Vec<MarketBreadthSample>,
+    pub kospi: Option<MarketIndexMovers>,
+    pub kosdaq: Option<MarketIndexMovers>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MarketBreadthDay {
+    pub date: KstDate,
+    pub p10: f64,
+    pub p25: f64,
+    pub median: f64,
+    pub p75: f64,
+    pub p90: f64,
+    pub rising_pct: f64,
+    pub kospi_rate: Option<f64>,
+    pub kosdaq_rate: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MarketBreadthCard {
+    pub phase: MarketOverviewPhase,
+    pub received_at: Option<UnixSeconds>,
+    pub today: Option<MarketBreadthToday>,
+    pub days: Vec<MarketBreadthDay>,
+    pub above20_pct: Option<f64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MarketFearGreedReading {
+    pub score: f64,
+    pub value: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MarketFearGreedExtremes {
+    pub score: f64,
+    pub highs: f64,
+    pub lows: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MarketFearGreedReadings {
+    pub trend_pct: MarketFearGreedReading,
+    pub new_extremes: MarketFearGreedExtremes,
+    pub rising_money_pct: MarketFearGreedReading,
+    pub volatility_pct: MarketFearGreedReading,
+    pub leverage_times: MarketFearGreedReading,
+    pub over_treasury_pct: MarketFearGreedReading,
+    pub credit_growth_pct: MarketFearGreedReading,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MarketFearGreedDay {
+    pub date: KstDate,
+    pub score: f64,
+    pub kospi: f64,
+    pub readings: MarketFearGreedReadings,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MarketFearGreedCard {
+    pub days: Vec<MarketFearGreedDay>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub enum MarketViKind {
     Static,
     Dynamic,

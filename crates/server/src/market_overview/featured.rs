@@ -1,9 +1,11 @@
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use axum::extract::State;
 use axum::response::Json;
 use domain::{KstTime, StockCode, Symbol};
 
+use super::derived::StockCatalog;
 use super::dto::{MarketFeatured, MarketFeaturedList, MarketFeaturedNote, MarketFeaturedStock, MarketOverviewPart};
 use super::list_cache::ListCache;
 use super::shared::{self, Answer, shared_or_broker};
@@ -16,7 +18,7 @@ use crate::http::{ApiFailure, Lookup};
 use crate::market_source::{FeaturedKind, FeaturedList, FeaturedNote, OverviewSource, Priority, SourceError};
 use crate::shared_data::DataKind;
 
-const FEATURED_SHOWN: usize = 5;
+const FEATURED_SHOWN: usize = 30;
 
 pub(crate) type FeaturedCache = ListCache<(Broker, FeaturedKind), FeaturedList>;
 
@@ -35,9 +37,9 @@ fn present_note(note: &FeaturedNote, today: KstTime) -> MarketFeaturedNote {
     }
 }
 
-fn present_list(list: &FeaturedList, fetched_at: KstTime) -> MarketFeaturedList {
-    let shown = list
-        .stocks
+fn present_list(list: &FeaturedList, fetched_at: KstTime, hidden: &HashSet<StockCode>) -> MarketFeaturedList {
+    let stocks: Vec<_> = list.stocks.iter().filter(|stock| !hidden.contains(&stock.code)).collect();
+    let shown = stocks
         .iter()
         .take(FEATURED_SHOWN)
         .map(|stock| MarketFeaturedStock {
@@ -48,7 +50,7 @@ fn present_list(list: &FeaturedList, fetched_at: KstTime) -> MarketFeaturedList 
             note: present_note(&stock.note, fetched_at),
         })
         .collect();
-    MarketFeaturedList { total: u32::try_from(list.stocks.len()).unwrap_or(u32::MAX), truncated: list.truncated, stocks: shown }
+    MarketFeaturedList { total: u32::try_from(stocks.len()).unwrap_or(u32::MAX), truncated: list.truncated, stocks: shown }
 }
 
 fn fill_quotes(card: &mut MarketFeatured, quotes: &StockQuotes) {
@@ -74,7 +76,7 @@ fn sanitize_failed_parts(card: &mut MarketFeatured, now: KstTime) {
     }
 }
 
-fn build_featured_card(parts: [Result<(KstTime, FeaturedList), SourceError>; 6], broker: Broker, now: KstTime) -> FetchedFeatured {
+fn build_featured_card(parts: [Result<(KstTime, FeaturedList), SourceError>; 6], broker: Broker, now: KstTime, hidden: &HashSet<StockCode>) -> FetchedFeatured {
     let received_at = parts
         .iter()
         .filter_map(|result| result.as_ref().ok().map(|(fetched_at, _)| fetched_at.unix()))
@@ -86,7 +88,7 @@ fn build_featured_card(parts: [Result<(KstTime, FeaturedList), SourceError>; 6],
     let mut present_part = |result: Result<(KstTime, FeaturedList), SourceError>| match result {
         Ok((fetched_at, list)) => {
             ok_count += 1;
-            MarketOverviewPart::Ok { value: present_list(&list, fetched_at) }
+            MarketOverviewPart::Ok { value: present_list(&list, fetched_at, hidden) }
         }
         Err(error) => {
             failed_count += 1;
@@ -106,7 +108,7 @@ fn build_featured_card(parts: [Result<(KstTime, FeaturedList), SourceError>; 6],
     FetchedFeatured { card, ok_count, failed_count }
 }
 
-pub async fn fetch_featured(source: &dyn OverviewSource, broker: Broker, priority: Priority, clock: &Clock) -> FetchedFeatured {
+pub async fn fetch_featured(source: &dyn OverviewSource, broker: Broker, priority: Priority, clock: &Clock, hidden: &HashSet<StockCode>) -> FetchedFeatured {
     let ask = |kind: FeaturedKind| async move {
         let result = source.featured_list(kind, priority).await;
         let at = clock.now();
@@ -120,7 +122,7 @@ pub async fn fetch_featured(source: &dyn OverviewSource, broker: Broker, priorit
         ask(FeaturedKind::VolumeSurge),
         ask(FeaturedKind::Vi),
     );
-    build_featured_card([limit_up, limit_down, new_high, new_low, volume_surge, vi], broker, clock.now())
+    build_featured_card([limit_up, limit_down, new_high, new_low, volume_surge, vi], broker, clock.now(), hidden)
 }
 
 async fn shared_featured_card<H: OverviewHost + ?Sized>(host: &H) -> Option<MarketFeatured> {
@@ -160,7 +162,8 @@ pub async fn featured<H: OverviewHost>(State(host): State<Arc<H>>) -> Result<Jso
         return Err(Lookup::MarketOverview.failure(BarError::from(first.unwrap_err()), st.clock.now()));
     }
     let now = st.clock.now();
-    let mut card = build_featured_card(parts, picked.broker, now).card;
+    let hidden = st.symbols.updates().borrow().as_deref().map(StockCatalog::from_directory).unwrap_or_default().excluded;
+    let mut card = build_featured_card(parts, picked.broker, now, &hidden).card;
     let quotes = StockQuotes::read(st, now).await;
     fill_quotes(&mut card, &quotes);
     Ok(Json(card))

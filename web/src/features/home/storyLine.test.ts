@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { watchDayOf } from "../watch/dayLine";
-import { rateAtMinute, rateTicks, storyLine } from "./storyLine";
+import { rateAtMinute, rateTickLabel, rateTicks, storyLine } from "./storyLine";
 
 const CLOSE = 20 * 60;
 const day = watchDayOf(
@@ -16,6 +16,10 @@ const stocks = [
 ];
 
 describe("이유의 하루 선", () => {
+  test("가격제한폭은 상한가와 하한가로 적는다", () => {
+    expect([-30, -5, 0, 10, 30].map(rateTickLabel)).toEqual(["하한가", "−5%", "0%", "+10%", "상한가"]);
+  });
+
   test("9시부터 거래대금으로 무게를 준 등락률을 잇고, 조용한 종목은 마지막 값을 유지하며, 끝은 지금 등락률이다", () => {
     expect(storyLine(stocks, day, CLOSE, 3.5)).toEqual([
       { minute: 540, rate: 1 },

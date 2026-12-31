@@ -1,16 +1,19 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
 use domain::{KstDate, KstTime};
-use shared_data::{Broker, DataKind, Header, SnapshotBody, SnapshotRow, SourceKey, write_snapshot};
+use browser_contract::market_overview::MarketBreadthSample;
+use shared_data::{
+    Broker, DataKind, Header, MarketBreadthBody, SNAPSHOT_EXTENSION, SnapshotBody, SnapshotRow, SourceKey, breadth_minute, count_rates, data_path, day_rate, read_snapshot, write_snapshot,
+};
 
 use super::VenueName;
 use super::fetch::Part;
 
 const PARTS_FOLDER: &str = "snapshot-parts";
-const KINDS: [DataKind; 3] = [DataKind::SnapshotKrx, DataKind::SnapshotCombined, DataKind::SnapshotNxt];
+const KINDS: [DataKind; 4] = [DataKind::SnapshotKrx, DataKind::SnapshotCombined, DataKind::SnapshotNxt, DataKind::MarketBreadth];
 
 fn parts_dir(shared_dir: &Path) -> PathBuf {
     shared_dir.join(PARTS_FOLDER)
@@ -20,7 +23,7 @@ fn part_path(shared_dir: &Path, date: &str, tick: i64, index: u32, count: u32) -
     parts_dir(shared_dir).join(format!("{date}.{tick}.{index}-{count}.json"))
 }
 
-pub(super) fn publish(shared_dir: &Path, observation_date: KstDate, part: Part, now: KstTime) -> io::Result<()> {
+pub(super) fn publish(shared_dir: &Path, observation_date: KstDate, part: Part, exchange_traded: &HashSet<&str>, now: KstTime) -> io::Result<()> {
     let date = observation_date.yyyymmdd();
     let tick = part.tick;
     let complete = match part.slice_count {
@@ -33,7 +36,7 @@ pub(super) fn publish(shared_dir: &Path, observation_date: KstDate, part: Part, 
             }
         }
     };
-    write_boards(shared_dir, observation_date, complete, now)?;
+    write_boards(shared_dir, observation_date, complete, exchange_traded, now)?;
     prune(shared_dir, &date, tick);
     Ok(())
 }
@@ -65,7 +68,7 @@ fn read_all(shared_dir: &Path, date: &str, mine: Part, count: u32) -> io::Result
     Ok(Some(all))
 }
 
-fn write_boards(shared_dir: &Path, observation_date: KstDate, parts: Vec<Part>, now: KstTime) -> io::Result<()> {
+fn write_boards(shared_dir: &Path, observation_date: KstDate, parts: Vec<Part>, exchange_traded: &HashSet<&str>, now: KstTime) -> io::Result<()> {
     let mut by_venue: BTreeMap<VenueName, (u32, Vec<SnapshotRow>)> = BTreeMap::new();
     let mut indices = Vec::new();
     let mut sources: Vec<SourceKey> = Vec::new();
@@ -91,10 +94,28 @@ fn write_boards(shared_dir: &Path, observation_date: KstDate, parts: Vec<Part>, 
     for (venue, (requested, mut stocks)) in by_venue {
         stocks.sort_by(|a, b| a.code.cmp(&b.code));
         let missing = requested.saturating_sub(stocks.len() as u32);
+        if venue == VenueName::Krx
+            && let Err(error) = record_breadth(shared_dir, Header::new(DataKind::MarketBreadth, observation_date, as_of, now.unix(), sources.clone()), &stocks, exchange_traded)
+        {
+            tracing::warn!(%error, "오르고 내린 종목 수를 남기지 못했습니다");
+        }
         let header = Header::new(venue.kind(), observation_date, as_of, now.unix(), sources.clone());
         write_snapshot(shared_dir, header, SnapshotBody { closing, requested, missing, stocks, indices: indices.clone() })?;
     }
     Ok(())
+}
+
+fn record_breadth(shared_dir: &Path, header: Header, stocks: &[SnapshotRow], exchange_traded: &HashSet<&str>) -> io::Result<()> {
+    let at = KstTime::from_unix(header.as_of);
+    let Some(minute) = u16::try_from(at.kst_time_of_day().secs() / 60).ok().and_then(breadth_minute).filter(|_| at.kst_date().yyyymmdd() == header.observation_date) else { return Ok(()) };
+    let path = data_path(shared_dir, DataKind::MarketBreadth, &header.observation_date, SNAPSHOT_EXTENSION);
+    let mut body = match path.exists() {
+        true => read_snapshot::<MarketBreadthBody>(&path, DataKind::MarketBreadth).map_err(io::Error::other)?.body,
+        false => MarketBreadthBody::default(),
+    };
+    let counts = count_rates(stocks.iter().filter(|row| !exchange_traded.contains(row.code.as_str())).filter_map(day_rate));
+    body.put(MarketBreadthSample { minute, counts });
+    write_snapshot(shared_dir, header, body).map(|_| ())
 }
 
 fn prune(shared_dir: &Path, date: &str, tick: i64) {

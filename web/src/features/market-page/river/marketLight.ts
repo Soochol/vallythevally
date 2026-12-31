@@ -14,11 +14,17 @@ function edgePoint(topPercent: number, column: string, progress: number): string
   return `calc(${rounded(topPercent * (1 - across))}% + (${column}) * ${rounded(across)}) ${rounded(down * 100)}%`;
 }
 
+function lightShape(from: number, to: number, leftColumn: string, rightColumn: string): string {
+  const steps = Array.from({ length: STEPS + 1 }, (_, index) => index / STEPS);
+  const left = steps.map((progress) => edgePoint(from, leftColumn, progress));
+  const right = steps.map((progress) => edgePoint(to, rightColumn, progress));
+  return `polygon(${[...left, ...right.reverse()].join(", ")})`;
+}
+
 export function marketLightShape(market: Market): string {
   const center = BUTTON_CENTER[market];
   const half = HALF_BEAM_SHARE / HALF_PICKER_IN_BUTTONS;
-  const steps = Array.from({ length: STEPS + 1 }, (_, index) => index / STEPS);
-  const left = steps.map((progress) => edgePoint(center - half, "50% - var(--rv-column) / 2", progress));
-  const right = steps.map((progress) => edgePoint(center + half, "50% + var(--rv-column) / 2", progress));
-  return `polygon(${[...left, ...right.reverse()].join(", ")})`;
+  return lightShape(center - half, center + half, "50% - var(--rv-column) / 2", "50% + var(--rv-column) / 2");
 }
+
+export const MOOD_LIGHT_SHAPE = lightShape(35, 65, "0%", "100%");

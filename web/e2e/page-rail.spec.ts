@@ -415,7 +415,7 @@ test("retrading 로고를 누르면 로그인 홈으로 가고, 홈 구역이 �
   await expect(page.getByRole("button", { name: "로그인", exact: true })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "작업 영역 열기", exact: true })).toHaveCount(0);
   await expect(page.getByRole("region", { name: "페이지 바로가기" })).toHaveCount(0);
-  for (const section of ["river", "top", "leaders", "breadth", "sectors", "themes", "ranking", "funds"]) {
+  for (const section of ["river", "top", "leaders", "breadth", "themes", "ranking", "funds"]) {
     await expect(loggedInHome(page).locator(`[data-section='${section}']`)).toBeVisible();
   }
 

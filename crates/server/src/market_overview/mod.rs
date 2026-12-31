@@ -1,3 +1,4 @@
+mod breadth;
 pub mod broker_book;
 mod cards;
 mod credit;
@@ -5,6 +6,7 @@ pub mod derived;
 pub mod disclosures;
 use crate::api::market_overview as dto;
 mod events;
+mod fear_greed;
 mod featured;
 pub mod futures_days;
 mod global_indices;
@@ -178,6 +180,8 @@ pub fn routes<H: OverviewHost>() -> Router<Arc<H>> {
         .route("/api/market-overview/turnover", get(cards::turnover::<H>))
         .route("/api/market-overview/credit", get(credit::credit::<H>))
         .route("/api/market-overview/streaks", get(cards::streaks::<H>))
+        .route("/api/market-overview/breadth", get(breadth::breadth::<H>))
+        .route("/api/market-overview/fear-greed", get(fear_greed::fear_greed::<H>))
         .route("/api/market-overview/derived", get(derived::derived::<H>))
         .route("/api/market-overview/pro", get(pro::pro::<H>))
         .route("/api/market-overview/themes", get(events::themes::<H>))
@@ -208,6 +212,8 @@ pub struct MarketOverview {
     local_futures_days: Arc<FuturesDaysBoard>,
     generation: SourceGeneration,
     pub(crate) derived_ma_cache: derived::DerivedMaCache,
+    breadth_days_cache: breadth::BreadthDaysCache,
+    fear_greed_cache: fear_greed::FearGreedCache,
     sector_daily_cache: sector_rrg::SectorDailyCache,
     financial_db_path: Mutex<Option<PathBuf>>,
     disclosure_cache: disclosures::DisclosureCache,
@@ -322,6 +328,8 @@ impl MarketOverview {
             local_futures_days: Arc::new(FuturesDaysBoard::new()),
             generation,
             derived_ma_cache: derived::DerivedMaCache::default(),
+            breadth_days_cache: breadth::BreadthDaysCache::default(),
+            fear_greed_cache: fear_greed::FearGreedCache::default(),
             sector_daily_cache: sector_rrg::SectorDailyCache::default(),
             financial_db_path: Mutex::default(),
             disclosure_cache: disclosures::DisclosureCache::default(),

@@ -82,7 +82,7 @@ test("코스닥을 고르면 강이 코스닥으로 바뀐다", async ({ page, s
   await expect.poll(() => scenario.requests.some((request) => request.url().includes("/api/market-overview/sectors?market=kosdaq"))).toBe(true);
 });
 
-test("표로 보기를 누르면 두 시장의 업종 순위 표가 열리고 업종을 누르면 순환 지도에서 그 업종이 강조된다", async ({ page }) => {
+test("표로 보기를 누르면 두 시장의 업종 순위 표가 열리고 다시 누르면 접힌다", async ({ page }) => {
   await page.goto("/");
   const toggle = river(page).getByRole("button", { name: "표로 보기" });
   await toggle.click();
@@ -92,10 +92,6 @@ test("표로 보기를 누르면 두 시장의 업종 순위 표가 열리고 �
   await expect(kospi.locator("tbody tr")).toHaveCount(11);
   await kospi.getByRole("button", { name: /더 보기/ }).click();
   await expect(kospi.locator("tbody tr")).toHaveCount(14);
-
-  await kospi.getByRole("button", { name: "금융업", exact: true }).click();
-  await expect(page).toHaveURL(/rrg=sectors/);
-  await expect(section(page, "sectors").getByRole("button", { name: /^금융업 (주도|강해지는 중|힘 빠지는 중|소외)/ })).toHaveAttribute("aria-pressed", "true");
 
   await river(page).getByRole("button", { name: "표 접기" }).click();
   await expect(kospi).toHaveCount(0);

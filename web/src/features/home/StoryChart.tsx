@@ -2,8 +2,7 @@ import { useId, useMemo, useRef } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { useElementSize } from "../heatmap-page/useElementSize";
 import { toneOf } from "../market-page/marketFormat";
-import { clockLabel, DAY_FROM_MINUTE, rateAtMinute, rateTicks, REGULAR_CLOSE_MINUTE, type StoryLine } from "./storyLine";
-import { rateTickLabel } from "./swarmLayout";
+import { clockLabel, DAY_FROM_MINUTE, rateAtMinute, rateTickLabel, rateTicks, REGULAR_CLOSE_MINUTE, type StoryLine } from "./storyLine";
 import type { StoryStock } from "./themeStories";
 
 const TOP_ROOM = 12;

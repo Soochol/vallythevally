@@ -3,9 +3,9 @@ import { entryOfView, MARKET_SECTIONS, MARKET_VIEWS, sectionOf, viewOf } from ".
 
 describe("MARKET_SECTIONS", () => {
   it("구획 순서", () => {
-    expect(MARKET_SECTIONS.map((section) => section.id)).toEqual(["river", "top", "leaders", "breadth", "sectors", "themes", "ranking", "disclosures", "turnoverCredit", "funds", "community", "workspace", "calendar"]);
+    expect(MARKET_SECTIONS.map((section) => section.id)).toEqual(["river", "top", "leaders", "breadth", "themes", "ranking", "disclosures", "turnoverCredit", "funds", "community", "workspace", "calendar"]);
     expect(sectionOf("top").group).toBe("time");
-    expect(sectionOf("sectors").title).toBe("업종과 테마");
+    expect(sectionOf("themes").title).toBe("오늘의 테마");
     expect(sectionOf("breadth").group).toBe("breadth");
   });
 
@@ -15,7 +15,7 @@ describe("MARKET_SECTIONS", () => {
       ["time", "top"],
       ["investors", "leaders"],
       ["breadth", "breadth"],
-      ["rotation", "sectors"],
+      ["rotation", "themes"],
       ["ranking", "ranking"],
       ["disclosures", "disclosures"],
       ["money", "turnoverCredit"],
@@ -28,6 +28,6 @@ describe("MARKET_SECTIONS", () => {
     expect(viewOf("pulse")).toBeNull();
     expect(viewOf("stocks")).toBeNull();
     expect(viewOf(null)).toBeNull();
-    expect(entryOfView("rotation")).toBe("sectors");
+    expect(entryOfView("rotation")).toBe("themes");
   });
 });

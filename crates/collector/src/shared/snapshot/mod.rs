@@ -142,7 +142,8 @@ impl SnapshotJob {
         let listed = self.listed_on(call.shared_dir, call.observation_date)?;
         let units = fetch::units_of(&listed, &options.venues);
         let part = fetch::fetch_slice(kiwoom, &units, &options.venues, call.slice, tick, call.key, call.clock).await.map_err(JobError)?;
-        parts::publish(call.shared_dir, call.observation_date, part, call.clock.now()).map_err(|error| JobError(format!("공용 자료를 쓰지 못했습니다: {error}")))
+        let exchange_traded = listed.iter().filter(|stock| stock.exchange_traded).map(|stock| stock.code.as_str()).collect();
+        parts::publish(call.shared_dir, call.observation_date, part, &exchange_traded, call.clock.now()).map_err(|error| JobError(format!("공용 자료를 쓰지 못했습니다: {error}")))
     }
 }
 

@@ -585,24 +585,12 @@ test("로그아웃 시장의 등락 분포에서 누른 종목의 차트가 열�
   await page.setViewportSize({ width: 1920, height: 1080 });
   await page.goto("/");
   await page.locator("[data-section='breadth']").scrollIntoViewIfNeeded();
-  const canvas = page.locator("canvas.home-swarm");
-  await expect(canvas).toHaveAttribute("data-settled", "true", { timeout: 15_000 });
-  const box = (await canvas.boundingBox())!;
-  let picked = "";
-  search: for (let y = 6; y < box.height; y += 8) {
-    for (let x = 6; x < box.width; x += 10) {
-      await page.mouse.move(box.x + x, box.y + y);
-      if ((await canvas.getAttribute("data-hot")) !== "true") continue;
-      picked = await page.locator(".tip-drop").innerText();
-      if (picked.includes("삼성전자")) continue;
-      await page.mouse.click(box.x + x, box.y + y);
-      break search;
-    }
-  }
+  const breadth = page.locator("[data-section='breadth']");
+  await breadth.getByRole("button", { name: /^코스피를 움직인 종목/ }).click();
+  await breadth.getByRole("button", { name: /^SK하이닉스/ }).click();
 
   await expect(page).toHaveURL(/\/chart/);
   await expect(page.getByTestId("ranking-row").first()).toBeVisible();
-  expect(picked).not.toBe("");
   await expect(chartSymbol(page, 1)).toContainText("분포 ");
 });
 

@@ -1,10 +1,20 @@
 import type { SymbolCode } from "../../api/generated/SymbolCode";
+import { MINUS } from "../../lib/format";
 import type { DayShape, WatchDay } from "../watch/dayLine";
 import type { StoryStock } from "./themeStories";
 
 export const DAY_FROM_MINUTE = 9 * 60;
 export const REGULAR_CLOSE_MINUTE = 15 * 60 + 30;
 export const EXTENDED_CLOSE_MINUTE = 20 * 60;
+
+const LIMIT_RATE = 30;
+
+export function rateTickLabel(rate: number): string {
+  if (rate <= -LIMIT_RATE) return "하한가";
+  if (rate >= LIMIT_RATE) return "상한가";
+  if (rate === 0) return "0%";
+  return `${rate > 0 ? "+" : MINUS}${Math.abs(rate)}%`;
+}
 
 export interface LinePoint {
   readonly minute: number;
