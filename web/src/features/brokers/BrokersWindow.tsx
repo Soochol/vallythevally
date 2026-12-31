@@ -5,9 +5,9 @@ import type { BookReplayCoverage } from "../../api/generated/BookReplayCoverage"
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { WindowId } from "../../layout/kinds";
-import { formatPrice, MINUS } from "../../lib/format";
+import { formatPrice } from "../../lib/format";
 import { tradingHoursForDate, tradingHoursForTime } from "../../lib/marketSession";
-import { type BrokerBoardScope, type BrokerCards, type BrokerView, useLayoutStore } from "../../stores/layout";
+import { type BrokerCards, type BrokerView, useLayoutStore } from "../../stores/layout";
 import { serverNow, useServerClock } from "../../api/serverClock";
 import { useServerCalendarStore } from "../../api/serverMode";
 import type { TickReplayLoadState } from "../../stores/replay";
@@ -20,39 +20,35 @@ import { useTickReplayMatch } from "../tick-replay/scope";
 import { MarketSymbolName } from "../market-window/MarketHead";
 import { MarketWindowGate } from "../market-window/MarketWindowGate";
 import { useSymbolRowCollapsed } from "../market-window/useSymbolRowCollapsed";
-import { formatClock, formatQuantity, withSign } from "../market-window/format";
+import { formatClock } from "../market-window/format";
 import { Segmented, type SegmentOption } from "../market-window/parts";
-import { Figure, TextButton, WindowSummary, WindowToolbar } from "../ui/WindowRows";
+import { WindowToolbar } from "../ui/WindowRows";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { useLiveGate } from "../workspace/windowVisibility";
 import { BoardView } from "./BoardView";
 import { ListView } from "./ListView";
 import { TableView } from "./TableView";
 import { TransferView } from "./TransferView";
-import { boardAxis, brokerTracks, foreignSum, formatBrokerShare, TOP_BROKER_LIMIT, topBrokers, trackRuns, type BrokerTrack, type TrackRun } from "./board";
+import { boardAxis, brokerTracks, TOP_BROKER_LIMIT, topBrokers, trackRuns, type TrackRun } from "./board";
 import { formatMonthDay, gapContaining, kstDateOf, priceAt } from "./history";
 import { type BrokerDayResult, useBrokerDay, useBrokerMinuteBars } from "./useBrokerDay";
 import "./brokers.css";
 
 const VIEW_OPTIONS: readonly SegmentOption<BrokerView>[] = [
   { value: "board", label: "입체" },
-  { value: "list", label: "거래원" },
+  { value: "list", label: "흐름" },
   { value: "table", label: "기본" },
   { value: "transfer", label: "이동" },
 ];
 
 const CARD_OPTIONS: readonly SegmentOption<BrokerCards>[] = [
   { value: "bars", label: "막대" },
-  { value: "both", label: "복합" },
   { value: "numbers", label: "숫자" },
 ];
 
 const EMPTY_RUNS: ReadonlyMap<string, readonly TrackRun[]> = new Map();
-const EMPTY_TRACKS: readonly BrokerTrack[] = [];
 const CLOCK_TICK_MS = 60_000;
 const WAITING_SNAPSHOT_REASON = "거래원 스냅샷을 기다리는 중입니다";
-const signedQuantity = (value: number) => withSign(value, formatQuantity(Math.abs(value)).replace("-", MINUS));
-const figureTone = (value: number) => (value > 0 ? "up" : value < 0 ? "down" : undefined);
 
 type BrokerBodyState =
   | { readonly kind: "history_edge"; readonly edge: HistoryEdge }
@@ -244,15 +240,10 @@ function BrokersBody({ id, code }: { id: WindowId; code: SymbolCode }) {
   });
   const cards = useLayoutStore((s) => {
     const win = s.layout.windows.find((w) => w.id === id);
-    return win?.kind === "brokers" ? (win.cards ?? "both") : "both";
-  });
-  const boardScope = useLayoutStore((s): BrokerBoardScope => {
-    const win = s.layout.windows.find((w) => w.id === id);
-    return win?.kind === "brokers" ? (win.boardScope ?? "top") : "top";
+    return win?.kind === "brokers" ? (win.cards ?? "bars") : "bars";
   });
   const setBrokersView = useLayoutStore((s) => s.setBrokersView);
   const setBrokersCards = useLayoutStore((s) => s.setBrokersCards);
-  const setBrokersBoardScope = useLayoutStore((s) => s.setBrokersBoardScope);
 
   const day = useBrokerDay(code, activeDate, isToday, brokerDayActive, allowFallback, allowLiveFallback, brokerDayEnabled);
   const brokerDaysQuery = useBrokerDays(code, replayPointed && tickLoadOverride === null);
@@ -268,9 +259,7 @@ function BrokersBody({ id, code }: { id: WindowId; code: SymbolCode }) {
     && (
       !replayPointed
       || localCursor !== null
-      || view === "transfer"
-      || (view === "board" && cards === "both" && !replayLoading && day.source !== "none")
-    );
+      || view === "transfer"    );
   const bars = useBrokerMinuteBars(code, displayDate, displayIsToday, brokerDayActive && day.source !== "store", minuteBarsEnabled);
   const displayCursor = staleDay ? null : effectiveCursor;
   const gaps = day.gaps;
@@ -308,13 +297,6 @@ function BrokersBody({ id, code }: { id: WindowId; code: SymbolCode }) {
   );
   const tracks = useMemo(() => brokerTracks(grid), [grid]);
   const top = useMemo(() => topBrokers(tracks, TOP_BROKER_LIMIT), [tracks]);
-  const { totalAbs, topConcentration } = useMemo(() => {
-    const shownAbs = top.shown.reduce((sum, track) => sum + Math.abs(track.cumulative ?? 0), 0);
-    const total = shownAbs + top.rest.absTotal;
-    return { totalAbs: total, topConcentration: total > 0 ? shownAbs / total : 0 };
-  }, [top]);
-  const topNet = useMemo(() => top.shown.reduce((sum, track) => sum + (track.cumulative ?? 0), 0), [top]);
-  const foreignNet = useMemo(() => foreignSum(top.shown, null), [top]);
   const runsByCode = useMemo(() => (view === "list" ? trackRuns(grid) : EMPTY_RUNS), [grid, view]);
   const axis = useMemo(
     () =>
@@ -365,11 +347,6 @@ function BrokersBody({ id, code }: { id: WindowId; code: SymbolCode }) {
     setBrokersCards(id, next);
   };
 
-  const toggleBoardScope = () => {
-    setLocalCursor(null);
-    setBrokersBoardScope(id, boardScope === "all" ? "top" : "all");
-  };
-
   const retry = day.retry;
   const { body } = viewState;
   const showContent = body.kind === "content";
@@ -416,10 +393,7 @@ function BrokersBody({ id, code }: { id: WindowId; code: SymbolCode }) {
       {showContent && view === "board" && (
         <>
           <BoardView
-            tracks={top.shown}
-            overflow={boardScope === "all" ? top.overflow : EMPTY_TRACKS}
-            totalAbs={totalAbs}
-            bars={bars}
+            tracks={top}
             axis={axis}
             gaps={gaps}
             mode={cards}
@@ -427,33 +401,6 @@ function BrokersBody({ id, code }: { id: WindowId; code: SymbolCode }) {
             dimFuture={replayPointed}
             onCursor={setLocalCursor}
           />
-          <WindowSummary className="br-foot">
-            <Figure label={`상위 ${TOP_BROKER_LIMIT} 순매수`} tone={figureTone(topNet)} data-testid="broker-top-net">{signedQuantity(topNet)}</Figure>
-            {top.rest.count > 0 && (
-              <>
-                <span
-                  className="br-foot-group"
-                  data-testid="broker-rest-summary"
-                  title={`기타 ${top.rest.count}곳 · 순 ${signedQuantity(top.rest.net)} · 매수 ${top.rest.buyers} · 매도 ${top.rest.sellers}`}
-                >
-                  <Figure label={`기타 ${top.rest.count}곳`} tone={figureTone(top.rest.net)}>순 {signedQuantity(top.rest.net)}</Figure>
-                  <span className="br-foot-rest-muted">매수 {top.rest.buyers} · 매도 {top.rest.sellers}</span>
-                </span>
-                <Figure className="br-foot-top" label={`상위 ${TOP_BROKER_LIMIT} 집중`} data-testid="broker-top-share">{formatBrokerShare(topConcentration)}</Figure>
-                <TextButton
-                  className="br-scope-toggle"
-                  data-testid="broker-scope-toggle"
-                  pressed={boardScope === "all"}
-                  onClick={toggleBoardScope}
-                >
-                  {boardScope === "all" ? `상위 ${TOP_BROKER_LIMIT}만` : `전체 ${tracks.length}곳`}
-                </TextButton>
-              </>
-            )}
-            {foreignNet !== null && (
-              <Figure className="br-foot-foreign" label="외국계 합계" tone={figureTone(foreignNet)} data-testid="broker-foreign-net">{signedQuantity(foreignNet)}</Figure>
-            )}
-          </WindowSummary>
         </>
       )}
       {showContent && view === "list" && (

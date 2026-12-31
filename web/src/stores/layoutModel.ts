@@ -31,7 +31,7 @@ import {
   type PeriodSettingsMap,
   samePeriodSettings,
 } from "../chart/settings";
-import type { BrokerBoardScope, BrokerCards, BrokerView } from "../layout/windows/brokerPrefs";
+import type { BrokerCards, BrokerView } from "../layout/windows/brokerPrefs";
 import type { ProgramNetUnit, TradesFigure } from "../layout/windows/summaryFigures";
 import { withDefaultChartSettings } from "../layout/chartDefaults";
 import type { DockOrigins } from "../layout/dock/floats";
@@ -75,7 +75,7 @@ interface OtherWindowFields {
   trades: PinnedSymbol & { figure?: TradesFigure };
   book: PinnedSymbol;
   program: PinnedSymbol & { unit?: ProgramNetUnit };
-  brokers: PinnedSymbol & { view?: BrokerView; cards?: BrokerCards; boardScope?: BrokerBoardScope };
+  brokers: PinnedSymbol & { view?: BrokerView; cards?: BrokerCards };
   order: PinnedSymbol & { venue: Venue };
   normal_order: NoFields;
   ranking: { ranking: Ranking };
@@ -92,7 +92,7 @@ interface OtherWindowFields {
 export type OtherWindowState = { [K in OtherWindowKind]: { id: WindowId; link: LinkColor | null; kind: K } & OtherWindowFields[K] }[OtherWindowKind];
 export type WindowStateOf<K extends WindowKind> = Extract<WindowState, { kind: K }>;
 
-export type { BrokerBoardScope, BrokerCards, BrokerView };
+export type { BrokerCards, BrokerView };
 export type PinnableWindowState = WindowStateOf<PinnedSymbolKind>;
 export type SimilarWindowState = WindowStateOf<"similar">;
 export type IndexIntradayWindowState = WindowStateOf<"index_intraday">;

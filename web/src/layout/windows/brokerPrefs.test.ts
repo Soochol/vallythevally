@@ -18,7 +18,7 @@ describe("거래원 분석 옵션 영속화", () => {
       transferShowOther: false,
       transferRangePreset: "last10",
       replayView: "board",
-      replayCards: "both",
+      replayCards: "bars",
     };
     expect(parseBrokerPrefs(custom)).toEqual(custom);
     const { prefs, extra } = parseUiState({ lastLayoutId: null, theme: "dark", brokers: custom });
@@ -27,7 +27,7 @@ describe("거래원 분석 옵션 영속화", () => {
     expect(parseUiState(toUiState(prefs, extra)).prefs.brokers).toEqual(custom);
   });
 
-  test("예전 저장 데이터에 남은 transferLevel과 chartSync 키는 경고 없이 무시하고 다시 저장하지 않는다", () => {
+  test("예전 저장 데이터에 남은 transferLevel과 chartSync 키는 경고 없이 무시하고 복합 카드는 막대로 읽는다", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const legacy = {
       transferLevel: "group",
@@ -44,7 +44,7 @@ describe("거래원 분석 옵션 영속화", () => {
       transferShowOther: false,
       transferRangePreset: "last10",
       replayView: "board",
-      replayCards: "both",
+      replayCards: "bars",
     };
     expect(parseBrokerPrefs(legacy)).toEqual(expected);
     const { prefs, extra } = parseUiState({ lastLayoutId: null, theme: "dark", brokers: legacy });

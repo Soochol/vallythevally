@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { FeedBrokers } from "../../api/generated/FeedBrokers";
-import { EMPTY_BROKER_STATE, MAX_LIVE_BROKER_COLUMNS, cumulativeAt, halfHourTicks, lineSegments, reduceBrokerEvents, reduceBrokers, snapshotAtOrBefore, sortedRows, startedAt, type BrokerEvent, type BrokerState } from "./model";
+import { EMPTY_BROKER_STATE, MAX_LIVE_BROKER_COLUMNS, cumulativeAt, halfHourTicks, lineSegments, reduceBrokerEvents, reduceBrokers, snapshotAtOrBefore, sortedRows, startedAt, type BrokerEvent, type BrokerState, compactBrokerGrid } from "./model";
 
 const member = (code: string, qty: number) => ({ code, name: `사${code}`, qty, qtyChange: 0 });
 const snapshot = (t: number, buys: [string, number][], sells: [string, number][]): BrokerEvent => ({
@@ -14,11 +14,11 @@ describe("거래원 구간 순매수", () => {
   const state = run([
     snapshot(60, [["a", 100]], [["b", 30]]),
     snapshot(120, [["a", 150]], [["b", 80]]),
-    snapshot(180, [["a", 130]], [["b", 120]]),
+    snapshot(180, [["a", 170]], [["b", 120]]),
   ]);
 
   it("당일 누적의 구간 차이로 계산한다", () => {
-    expect(row(state, "a").cells.map((c) => c.net)).toEqual([100, 50, -20]);
+    expect(row(state, "a").cells.map((c) => c.net)).toEqual([100, 50, 20]);
     expect(row(state, "b").cells.map((c) => c.net)).toEqual([-30, -50, -40]);
   });
 
@@ -48,8 +48,30 @@ describe("상위 5 밖 구간", () => {
     expect(row(state, "b").cells.map((c) => c.present)).toEqual([false, true, false]);
   });
 
-  it("다시 든 칸의 순매수는 마지막으로 알던 누적에서 잰다", () => {
-    expect(row(state, "a").cells[2]?.net).toBe(60);
+  it("오래 밖이던 동안의 수량은 누적에만 더하고 다시 든 순간의 매매로 세지 않는다", () => {
+    expect(row(state, "a").cells[2]).toMatchObject({ cumulative: 160, net: 0 });
+  });
+
+  it("1분 안에 다시 들면 그동안의 수량을 매매로 센다", () => {
+    const brief = run([snapshot(60, [["a", 100]], []), snapshot(90, [], [["b", 10]]), snapshot(120, [["a", 160]], [])]);
+    expect(row(brief, "a").cells[2]).toMatchObject({ cumulative: 160, net: 60 });
+  });
+
+  it("한쪽만 5위 밖으로 밀려나도 그쪽은 마지막으로 알던 수량을 뺀다", () => {
+    const oneSide = run([snapshot(60, [["a", 900]], [["a", 400]]), snapshot(120, [["a", 950]], [["b", 500]])]);
+    expect(row(oneSide, "a").cells[1]).toMatchObject({ cumulative: 550, net: 50 });
+  });
+
+  it("하루 누적이 줄어든 값으로 와도 알던 수량을 지킨다", () => {
+    const shrunk = run([snapshot(60, [["a", 900]], [["a", 700]]), snapshot(120, [["a", 910]], [["a", 360]])]);
+    expect(row(shrunk, "a").cells[1]).toMatchObject({ cumulative: 210, net: 10 });
+  });
+
+  it("같은 분으로 합쳐도 오래 밖이던 동안의 수량은 매매로 세지 않는다", () => {
+    const times = Array.from({ length: MAX_LIVE_BROKER_COLUMNS + 10 }, (_, i) => i * 30);
+    const grid = run(times.map((t) => snapshot(t, t > 0 && t < 600 ? [] : [["a", 100 + t]], [["b", 1]]))).grid;
+    const cells = compactBrokerGrid(grid).rows.find((r) => r.code === "a")!.cells.filter((c) => c.present);
+    expect(cells[1]).toMatchObject({ cumulative: 730, net: 30 });
   });
 });
 

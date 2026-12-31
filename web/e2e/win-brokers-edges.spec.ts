@@ -153,7 +153,7 @@ test("과거일을 보고 돌아온 실시간 궤적은 끊긴다", async ({ pag
   scenario.live.emit({ type: "feed_brokers", sub: secondSub.sub, brokers: kiwoom(at("09:32:00"), 400) });
   await expect(card(page, "키움").getByTestId("broker-cumulative")).toHaveText("+400");
 
-  await window_(page).getByRole("group", { name: "보기" }).getByRole("button", { name: "거래원" }).click();
+  await window_(page).getByRole("group", { name: "보기" }).getByRole("button", { name: "흐름" }).click();
   const kiwoomRow = window_(page).getByTestId("broker-row").filter({ hasText: "키움" });
   await expect(kiwoomRow.locator("svg line[stroke-dasharray]")).toHaveCount(1);
 });

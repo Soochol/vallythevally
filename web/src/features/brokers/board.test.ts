@@ -6,12 +6,9 @@ import {
   bigTradeThreshold,
   BOARD_COLUMNS,
   boardAxis,
-  boardAxisLabels,
   boardHourTicks,
   brokerTracks,
-  eventCountUntil,
   eventsUntil,
-  formatBrokerShare,
   isBigTrade,
   isForeignBroker,
   listOrder,
@@ -31,7 +28,7 @@ describe("거래원 카드 자료", () => {
     const a = tracks.find((t) => t.code === "a")!;
     const b = tracks.find((t) => t.code === "b")!;
     expect(a.events.map((e) => [e.t, e.net, e.cumulative, e.first, e.gap])).toEqual([[60, 100, 100, true, false], [120, 50, 150, false, false]]);
-    expect(b.events.map((e) => [e.t, e.net, e.cumulative, e.first, e.gap])).toEqual([[60, -30, -30, true, false], [180, -50, -80, false, true]]);
+    expect(b.events.map((e) => [e.t, e.net, e.cumulative, e.first, e.gap])).toEqual([[60, -30, -30, true, false], [180, 0, -80, false, true]]);
     expect(tracks.map((t) => [t.code, t.cumulative])).toEqual([["a", 150], ["b", -80]]);
   });
 
@@ -45,9 +42,6 @@ describe("거래원 카드 자료", () => {
     const t = track("a", 3, [[10, 1], [20, 1], [30, 1]]);
     expect(eventsUntil(t, 25, 5).map((e) => e.t)).toEqual([20, 10]);
     expect(eventsUntil(t, null, 2).map((e) => e.t)).toEqual([30, 20]);
-    expect(eventCountUntil(t, null)).toBe(3);
-    expect(eventCountUntil(t, 25)).toBe(2);
-    expect(eventCountUntil(t, 5)).toBe(0);
   });
 
   it("축은 09:00부터 지금까지이고 마감 뒤는 15:30, 시간외 자료가 있으면 20:00까지다", () => {
@@ -93,7 +87,7 @@ describe("거래원 카드 자료", () => {
   });
 
   it("외국계 이름을 알아본다", () => {
-    expect(["JP모간서울", "골드만", "모건스탠리", "키움증권", "신한투자"].map(isForeignBroker)).toEqual([true, true, true, false, false]);
+    expect(["JP모간서울", "골드만", "모건스탠리", "C.L.S.A", "키움증권", "신한투자"].map(isForeignBroker)).toEqual([true, true, true, true, false, false]);
   });
 
   it("topBrokers는 절댓값 상위 N곳을 뽑고 동률은 코드 오름차순으로 정한다", () => {
@@ -105,20 +99,16 @@ describe("거래원 카드 자료", () => {
       track("400", 100),
     ];
     const result = topBrokers(input, 3);
-    expect(result.shown.map((t) => t.code)).toEqual(["300", "100", "150"]);
-    expect(result.overflow.map((t) => t.code)).toEqual(["200", "400"]);
-    expect(result.rest).toEqual({ count: 2, net: 600, buyers: 2, sellers: 0, absTotal: 600 });
+    expect(result.map((t) => t.code)).toEqual(["300", "100", "150"]);
   });
 
-  it("topBrokers는 10곳 이하이면 모두 보이고 기타는 비운다", () => {
+  it("topBrokers는 10곳 이하이면 모두 보인다", () => {
     const input = Array.from({ length: 10 }, (_, i) => track(String(100 + i), (i + 1) * 10));
     const result = topBrokers(input, 10);
-    expect(result.shown).toHaveLength(10);
-    expect(result.overflow).toEqual([]);
-    expect(result.rest).toEqual({ count: 0, net: 0, buyers: 0, sellers: 0, absTotal: 0 });
+    expect(result).toHaveLength(10);
   });
 
-  it("topBrokers는 null 누적을 0보다 뒤로 보내고 기타 합계와 매수·매도 수를 센다", () => {
+  it("topBrokers는 null 누적을 0보다 뒤로 보낸다", () => {
     const input = [
       track("001", 900),
       track("002", -700),
@@ -129,16 +119,14 @@ describe("거래원 카드 자료", () => {
       track("007", 50),
     ];
     const result = topBrokers(input, 3);
-    expect(result.shown.map((t) => t.code)).toEqual(["001", "002", "005"]);
-    expect(result.overflow.map((t) => t.code)).toEqual(["006", "007", "003", "004"]);
-    expect(result.rest).toEqual({ count: 4, net: -150, buyers: 1, sellers: 1, absTotal: 250 });
+    expect(result.map((t) => t.code)).toEqual(["001", "002", "005"]);
   });
 
   it("카드 그리드는 5열 고정이다", () => {
     expect(BOARD_COLUMNS).toBe(5);
   });
 
-  it("정각 눈금과 시간축 라벨과 비중 문자열을 계산한다", () => {
+  it("정각 눈금을 계산한다", () => {
     expect(boardHourTicks({ from: kst("09:00"), to: kst("14:30") })).toEqual([
       kst("10:00"),
       kst("11:00"),
@@ -149,14 +137,6 @@ describe("거래원 카드 자료", () => {
     expect(boardHourTicks({ from: kst("09:00"), to: kst("09:32") })).toEqual([]);
     expect(boardHourTicks({ from: kst("08:10"), to: kst("09:30") })).toEqual([kst("09:00")]);
 
-    expect(boardAxisLabels({ from: kst("09:00"), to: kst("14:30") })).toEqual(["09:00", "11:00", "13:00", "14:30"]);
-    expect(boardAxisLabels({ from: kst("09:00"), to: kst("15:30") })).toEqual(["09:00", "11:00", "13:00", "15:30"]);
-    expect(boardAxisLabels({ from: kst("09:00"), to: kst("09:32") })).toEqual(["09:00", "09:32"]);
-    expect(boardAxisLabels({ from: kst("09:00"), to: kst("20:00") })).toEqual(["09:00", "12:00", "15:00", "18:00", "20:00"]);
-
-    expect(formatBrokerShare(0)).toBe("0%");
-    expect(formatBrokerShare(0.045)).toBe("4.5%");
-    expect(formatBrokerShare(0.246)).toBe("25%");
   });
 
   it("큰 건 강조 기준은 0이 아닌 순간 절댓값 상위 10%이고 최소 1건을 잡는다", () => {

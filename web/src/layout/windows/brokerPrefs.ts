@@ -5,11 +5,8 @@ export type TransferRangePreset = (typeof TRANSFER_RANGE_PRESETS)[number];
 export const BROKER_VIEWS = ["board", "list", "table", "transfer"] as const;
 export type BrokerView = (typeof BROKER_VIEWS)[number];
 
-export const BROKER_CARDS = ["bars", "both", "numbers"] as const;
+export const BROKER_CARDS = ["bars", "numbers"] as const;
 export type BrokerCards = (typeof BROKER_CARDS)[number];
-
-export const BROKER_BOARD_SCOPES = ["top", "all"] as const;
-export type BrokerBoardScope = (typeof BROKER_BOARD_SCOPES)[number];
 
 export interface BrokerPrefs {
   readonly transferMode: TransferMode;
@@ -34,10 +31,7 @@ export const isBrokerView = (value: unknown): value is BrokerView =>
   value === "board" || value === "list" || value === "table" || value === "transfer";
 
 export const isBrokerCards = (value: unknown): value is BrokerCards =>
-  value === "bars" || value === "both" || value === "numbers";
-
-export const isBrokerBoardScope = (value: unknown): value is BrokerBoardScope =>
-  value === "top" || value === "all";
+  value === "bars" || value === "numbers";
 
 const isTransferMode = (value: unknown): value is TransferMode =>
   value === "net" || value === "gross";
@@ -53,7 +47,7 @@ export function parseBrokerPrefs(raw: unknown): BrokerPrefs {
     transferShowOther: flag(raw.transferShowOther, DEFAULT_BROKER_PREFS.transferShowOther),
     transferRangePreset: isTransferRangePreset(raw.transferRangePreset) ? raw.transferRangePreset : DEFAULT_BROKER_PREFS.transferRangePreset,
     replayView: isBrokerView(raw.replayView) ? raw.replayView : DEFAULT_BROKER_PREFS.replayView,
-    replayCards: isBrokerCards(raw.replayCards) ? raw.replayCards : DEFAULT_BROKER_PREFS.replayCards,
+    replayCards: raw.replayCards === "both" ? "bars" : isBrokerCards(raw.replayCards) ? raw.replayCards : DEFAULT_BROKER_PREFS.replayCards,
   };
 }
 

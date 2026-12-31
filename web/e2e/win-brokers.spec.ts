@@ -129,14 +129,14 @@ async function openWithThree(page: Page, scenario: Scenario) {
   await expect(window_(page).getByTestId("broker-card")).toHaveCount(4);
 }
 
-test("입체는 거래원마다 카드이고 막대와 숫자를 함께 보인다", async ({ page, scenario }) => {
+test("입체는 거래원마다 순위·이름·순매수·막대만 있는 카드다", async ({ page, scenario }) => {
   await openWithThree(page, scenario);
   await expect.poll(() => cardNames(page)).toEqual(["키움", "한투", "삼성", "미래"]);
   await expect(card(page, "키움").getByTestId("broker-cumulative")).toHaveText("+700");
   await expect(card(page, "한투").getByTestId("broker-cumulative")).toHaveText("−500");
   await expect(window_(page).getByTestId("broker-bars")).toHaveCount(4);
-  await expect(window_(page).getByTestId("broker-numbers")).toHaveCount(4);
-  await expect(card(page, "키움").getByTestId("broker-event-count")).toHaveText("3");
+  await expect(card(page, "키움")).toHaveText("1키움+700");
+  await expect(window_(page).getByRole("group", { name: "카드 모양" }).getByRole("button")).toHaveText(["막대", "숫자"]);
   await expect(window_(page).getByRole("group", { name: "보기" }).getByRole("button", { name: "입체" })).toHaveAttribute("aria-pressed", "true");
 });
 
@@ -171,25 +171,22 @@ test("한 카드 막대 위의 시각이 모든 카드의 커서와 누적을 �
   await expect(card(page, "키움").getByTestId("broker-cumulative")).toHaveText("+700");
 });
 
-test("거래원 보기는 순매수 순 궤적과 외국계 합계를 보이고 창마다 기억한다", async ({ page, scenario }) => {
+test("흐름 보기는 순매수 순 궤적을 보이고 창마다 기억한다", async ({ page, scenario }) => {
   await openWithThree(page, scenario);
-  await window_(page).getByRole("group", { name: "보기" }).getByRole("button", { name: "거래원" }).click();
+  await window_(page).getByRole("group", { name: "보기" }).getByRole("button", { name: "흐름" }).click();
   await expect(window_(page).getByTestId("broker-name")).toHaveText(["키움", "미래", "삼성", "한투"]);
   await expect(window_(page).getByTestId("broker-cumulative")).toHaveText(["+700", "+60", "−130", "−500"]);
   await expect(window_(page).getByTestId("broker-sell-divider")).toHaveCount(1);
-  await expect(window_(page).getByTestId("broker-foreign-sum")).toHaveText("-");
-  send(scenario, FOREIGN);
-  await expect(window_(page).getByTestId("broker-foreign-sum")).toHaveText("+250");
   await expect(window_(page).getByTestId("broker-card")).toHaveCount(0);
   await saveLayout(page);
   await pollSaved(() => savedBrokers(scenario)).toMatchObject({ kind: "brokers", view: "list" });
 });
 
-test("기본 보기는 매도·매수 상위 5개 표와 외국계 순매수를 보이고 새로고침 뒤에도 기억한다", async ({ page, scenario }) => {
+test("기본 보기는 매도·매수 상위 5개 표를 보이고 새로고침 뒤에도 기억한다", async ({ page, scenario }) => {
   await openWithThree(page, scenario);
   send(scenario, FOREIGN);
   const viewGroup = window_(page).getByRole("group", { name: "보기" });
-  await expect(viewGroup.getByRole("button")).toHaveText(["입체", "거래원", "기본", "이동"]);
+  await expect(viewGroup.getByRole("button")).toHaveText(["입체", "흐름", "기본", "이동"]);
   await viewGroup.getByRole("button", { name: "기본", exact: true }).click();
 
   await expect(window_(page).getByTestId("broker-table")).toBeVisible();
@@ -202,7 +199,6 @@ test("기본 보기는 매도·매수 상위 5개 표와 외국계 순매수를 
   await expect(window_(page).getByTestId("broker-buy-qty").first()).toHaveText("700");
   await expect(window_(page).getByTestId("broker-table-totals")).toContainText("630");
   await expect(window_(page).getByTestId("broker-table-totals")).toContainText("950");
-  await expect(window_(page).getByTestId("broker-table-foreign")).toContainText("+250");
   await expect(page.getByTestId("brokers-time")).toContainText("09:33");
   await expect(window_(page).getByTestId("broker-table-stamp")).toHaveCount(0);
 
@@ -353,7 +349,7 @@ test("이동 하위 옵션은 탭 전환·종목 변경·새로고침 뒤에도 
 
   await viewGroup.getByRole("button", { name: "입체", exact: true }).click();
   await expect(win.getByTestId("broker-card").first()).toBeVisible();
-  await viewGroup.getByRole("button", { name: "거래원", exact: true }).click();
+  await viewGroup.getByRole("button", { name: "흐름", exact: true }).click();
   await expect(win.getByTestId("broker-row").first()).toBeVisible();
   await viewGroup.getByRole("button", { name: "기본", exact: true }).click();
   await expect(win.getByTestId("broker-table")).toBeVisible();

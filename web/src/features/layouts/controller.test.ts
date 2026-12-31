@@ -4,7 +4,6 @@ import type { LayoutInput } from "../../api/generated/LayoutInput";
 import { ApiRequestError } from "../../api/http";
 import * as userData from "../../api/userData";
 import { type Autosave, startAutosave } from "../../persist/autosave";
-import { brokerBoardScopesKey, readBrokerBoardScopes } from "../../persist/brokerBoardScopes";
 import { groupSymbolsKey, readGroupSymbols } from "../../persist/groupSymbols";
 import { toWireWindow } from "../../persist/windowStates";
 import { restoreLayout } from "../../persist/restore";
@@ -388,74 +387,6 @@ test("다른 이름으로 저장 중 원본 레이아웃이 바뀌어도 저장 
     expect(useLayoutStore.getState().layout.id).toBe("copy");
     expect(useLayoutStore.getState().groupSymbols.c).toBe("005930");
     expect(readGroupSymbols(useLayoutStore.getState().layout)).toEqual({ c: "005930" });
-  } finally {
-    vi.unstubAllGlobals();
-  }
-});
-
-test("다른 이름으로 저장은 거래원 전체 보기 범위를 새 레이아웃 ID로 이어 쓰고 삭제는 지운 레이아웃의 저장 키를 정리한다", async () => {
-  const memory = new Map<string, string>();
-  vi.stubGlobal("localStorage", {
-    getItem: (key: string) => memory.get(key) ?? null,
-    setItem: (key: string, value: string) => { memory.set(key, value); },
-    removeItem: (key: string) => { memory.delete(key); },
-  });
-  try {
-    const brokersId = useLayoutStore.getState().openWindow("brokers")!;
-    useLayoutStore.getState().setBrokersBoardScope(brokersId, "all");
-    expect(memory.has(brokerBoardScopesKey(DEFAULT_LAYOUT.id))).toBe(true);
-
-    const stripBoardScope = (layout: Layout): Layout => ({
-      ...layout,
-      windows: layout.windows.map((w) => (
-        w.kind === "brokers"
-          ? {
-              id: w.id,
-              link: w.link,
-              kind: w.kind,
-              ...(w.symbol !== undefined ? { symbol: w.symbol } : {}),
-              ...(w.view !== undefined ? { view: w.view } : {}),
-              ...(w.cards !== undefined ? { cards: w.cards } : {}),
-            }
-          : w
-      )),
-    });
-    const originalSaved = stripBoardScope({
-      ...useLayoutStore.getState().layout,
-      windows: useLayoutStore.getState().layout.windows.map(toWireWindow),
-      revision: 11,
-      updatedAt: 0,
-    });
-
-    const putDeferred = deferred<Layout>();
-    let capturedBody: LayoutInput | null = null;
-    const commands = setup({
-      get: async (id) => (id === DEFAULT_LAYOUT.id ? originalSaved : stored(id)),
-      put: (body) => {
-        capturedBody = body;
-        return putDeferred.promise;
-      },
-      install: (next) => {
-        useLayoutStore.getState().load(next.layout, { savedLayout: next.savedLayout, dirty: next.dirty, hasDraft: next.hasDraft });
-        autosave.replaceLayout(next.layout, { baseRevision: next.baseRevision, serverRevision: next.serverRevision, savedAt: next.savedAt, serverCharts: next.serverCharts });
-      },
-    });
-
-    const saving = commands.saveAs("사본");
-    await vi.advanceTimersByTimeAsync(0);
-    useLayoutStore.getState().setBrokersBoardScope(brokersId, "top");
-    putDeferred.resolve(stripBoardScope({ ...capturedBody!, updatedAt: 0 }));
-    await saving;
-
-    const copied = useLayoutStore.getState().layout;
-    expect(copied.id).toBe("copy");
-    expect(readBrokerBoardScopes(copied).get(brokersId)).toBe("all");
-    expect(copied.windows.find((w) => w.id === brokersId)).toMatchObject({ kind: "brokers", boardScope: "all" });
-    expect(memory.has(brokerBoardScopesKey("copy"))).toBe(true);
-
-    await commands.delete();
-    expect(memory.has(brokerBoardScopesKey("copy"))).toBe(false);
-    expect(useLayoutStore.getState().layout.id).toBe(DEFAULT_LAYOUT.id);
   } finally {
     vi.unstubAllGlobals();
   }

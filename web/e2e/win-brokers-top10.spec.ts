@@ -1,10 +1,8 @@
 import type { Locator, Page } from "@playwright/test";
-import type { Bar } from "../src/api/generated/Bar";
-import type { BarsPage } from "../src/api/generated/BarsPage";
 import type { BrokerDay } from "../src/api/generated/BrokerDay";
 import type { FeedBrokers } from "../src/api/generated/FeedBrokers";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
-import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test, windowHeader, saveLayout } from "./harness";
+import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, test, windowHeader } from "./harness";
 import { maximizeWindow } from "./window-grab";
 import { sizeWindow } from "./window-probes";
 import { addWindow } from "./workspace-overview";
@@ -64,15 +62,8 @@ const TWELVE_BROKERS_SNAPSHOTS: readonly FeedBrokers[] = [
   },
 ];
 
-const FOUR_BROKERS_SNAPSHOT: FeedBrokers = {
-  t: at("09:30:00"),
-  buys: [entry("151", "키움", 700), entry("152", "미래", 60)],
-  sells: [entry("143", "한투", 500), entry("141", "삼성", 130)],
-};
-
 const window_ = (page: Page) => page.getByTestId("brokers-window");
 const card = (page: Page, name: string) => window_(page).getByTestId("broker-card").and(page.locator(`[data-broker="${name}"]`));
-const savedBrokers = (scenario: Scenario) => scenario.documents.layout(DEFAULT_LAYOUT_ID).windows.find((w) => w.kind === "brokers");
 
 async function openBrokersWithSnapshots(page: Page, scenario: Scenario, snapshots: readonly FeedBrokers[]) {
   scenario.on((url) => url.pathname === "/api/symbols/005930/brokers", (request) => {
@@ -99,55 +90,12 @@ test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
 });
 
-test("12곳 자료에서 상위 10장만 보이고 기타 합계·전체 보기·새로고침 기억이 동작한다", async ({ page, scenario }) => {
+test("12곳 자료에서도 순매수 규모가 큰 상위 10장만 보인다", async ({ page, scenario }) => {
   await openBrokersWithSnapshots(page, scenario, TWELVE_BROKERS_SNAPSHOTS);
-  const win = window_(page);
 
-  await expect(win.getByTestId("broker-card")).toHaveCount(10);
-  await expect(win.getByTestId("broker-outside-divider")).toHaveCount(0);
-  await expect(win.getByTestId("broker-rest-summary")).toContainText("기타 2곳");
-  await expect(win.getByTestId("broker-rest-summary")).toContainText("순 +100");
-  await expect(win.getByTestId("broker-rest-summary")).toContainText("매수 1 · 매도 1");
-  await expect(win.getByTestId("broker-top-share")).toContainText("상위 10 집중");
-  await expect(win.getByTestId("broker-top-share")).toContainText("96%");
-
-  const toggle = win.getByTestId("broker-scope-toggle");
-  await expect(toggle).toHaveText("전체 12곳");
-  await expect(toggle).toHaveAttribute("aria-pressed", "false");
-
-  await toggle.click();
-  await expect(win.getByTestId("broker-card")).toHaveCount(12);
-  await expect(win.getByTestId("broker-outside-divider")).toHaveCount(1);
-  await expect(win.getByTestId("broker-outside-divider")).toHaveText("상위 10 밖 · 2곳");
-  await expect(card(page, "대신")).toHaveAttribute("data-outside", "");
-  await expect(card(page, "하나")).toHaveAttribute("data-outside", "");
-  await expect(toggle).toHaveText("상위 10만");
-  await expect(toggle).toHaveAttribute("aria-pressed", "true");
-
-  await toggle.click();
-  await expect(win.getByTestId("broker-card")).toHaveCount(10);
-  await expect(win.getByTestId("broker-outside-divider")).toHaveCount(0);
-  await toggle.click();
-  await expect(win.getByTestId("broker-card")).toHaveCount(12);
-  await saveLayout(page);
-  await pollSaved(() => savedBrokers(scenario)).toMatchObject({ kind: "brokers", boardScope: "all" });
-
-  await page.reload();
-  await expect(win.getByTestId("broker-card")).toHaveCount(12);
-  await expect(win.getByTestId("broker-outside-divider")).toHaveText("상위 10 밖 · 2곳");
-  await expect(win.getByTestId("broker-scope-toggle")).toHaveAttribute("aria-pressed", "true");
-  await expect(win.getByTestId("broker-scope-toggle")).toHaveText("상위 10만");
-});
-
-test("10곳 이하 자료에서는 기타 합계와 전체 보기 토글을 그리지 않는다", async ({ page, scenario }) => {
-  await openBrokersWithSnapshots(page, scenario, [FOUR_BROKERS_SNAPSHOT]);
-  const win = window_(page);
-
-  await expect(win.getByTestId("broker-card")).toHaveCount(4);
-  await expect(win.getByTestId("broker-rest-summary")).toHaveCount(0);
-  await expect(win.getByTestId("broker-top-share")).toHaveCount(0);
-  await expect(win.getByTestId("broker-scope-toggle")).toHaveCount(0);
-  await expect(win.getByTestId("broker-outside-divider")).toHaveCount(0);
+  await expect(window_(page).getByTestId("broker-card")).toHaveCount(10);
+  await expect(card(page, "대신")).toHaveCount(0);
+  await expect(card(page, "하나")).toHaveCount(0);
 });
 
 const cardRowOrigins = (cards: Locator) =>
@@ -167,7 +115,7 @@ async function expectFiveByTwo(cards: Locator) {
   expect(secondRow.map((o) => o.x)).toEqual(firstRow.map((o) => o.x));
 }
 
-test("막대 레이아웃은 1440px과 480px 모두 5열 2행 행우선이고 넘침 없이 순위·규모·축척·아랫줄 시간축을 보인다", async ({ page, scenario }) => {
+test("막대 레이아웃은 1440px과 480px 모두 5열 2행 행우선이고 넘침 없이 순위를 보인다", async ({ page, scenario }) => {
   await openBrokersWithSnapshots(page, scenario, TWELVE_BROKERS_SNAPSHOTS);
   const win = window_(page);
   await win.getByRole("group", { name: "카드 모양" }).getByRole("button", { name: "막대", exact: true }).click();
@@ -182,63 +130,6 @@ test("막대 레이아웃은 1440px과 480px 모두 5열 2행 행우선이고 �
     await expect(win.getByTestId("broker-rank").nth(index)).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     await expect(win.getByTestId("broker-rank").nth(index)).toHaveCSS("border-top-width", "0px");
   }
-  await expect(win.getByTestId("broker-magnitude")).toHaveCount(10);
-  await expect(win.getByTestId("broker-bar-scale")).toHaveCount(10);
-  await expect(win.getByTestId("broker-time-axis")).toHaveCount(10);
-  await expect(cards.nth(0).getByTestId("broker-time-axis")).toHaveText("09:00");
-  await expect(cards.nth(5).getByTestId("broker-time-axis")).toHaveText("09:00");
-  await expect(cards.nth(5).getByTestId("broker-bar-scale")).toHaveText(/^최대 [\d,]+$/);
-
-  const wideOverflow = await win.locator(".br-body").evaluate((el) => el.scrollWidth - el.clientWidth);
-  expect(wideOverflow).toBeLessThanOrEqual(1);
-
-  await sizeWindow(win, 480);
-  await expectFiveByTwo(cards);
-  const narrowOverflow = await win.locator(".br-body").evaluate((el) => el.scrollWidth - el.clientWidth);
-  expect(narrowOverflow).toBeLessThanOrEqual(1);
-
-  await win.getByTestId("broker-scope-toggle").click();
-  await expect(win.locator(".br-cards")).toHaveAttribute("data-all", "");
-  await expect(cards).toHaveCount(12);
-  await expect(win.getByTestId("broker-outside-divider")).toBeVisible();
-  const allNarrowOverflow = await win.locator(".br-body").evaluate((el) => el.scrollWidth - el.clientWidth);
-  expect(allNarrowOverflow).toBeLessThanOrEqual(1);
-});
-
-test("복합 모드는 건수·추정가를 카드 한 줄에 보이고 옆 레일과 최근 건 목록이 없으며 480px에서도 넘치지 않는다", async ({ page, scenario }) => {
-  const minuteBars: readonly Bar[] = [
-    { t: at("09:30:00"), o: 71_000, h: 71_200, l: 70_900, c: 71_000, v: 100 },
-    { t: at("09:31:00"), o: 71_200, h: 71_600, l: 71_100, c: 71_500, v: 120 },
-  ];
-  scenario.on((url) => url.pathname === "/api/bars" && url.searchParams.get("period") === "1m", () => ({
-    body: {
-      symbol: "005930",
-      venue: "combined",
-      period: "1m",
-      bars: [...minuteBars],
-      current: null,
-      nextBefore: null,
-      seq: null,
-    } satisfies BarsPage,
-  }));
-
-  await openBrokersWithSnapshots(page, scenario, TWELVE_BROKERS_SNAPSHOTS);
-  const win = window_(page);
-  const cards = win.getByTestId("broker-card");
-  await expect(cards).toHaveCount(10);
-  await expectFiveByTwo(cards);
-
-  const kiwoom = card(page, "키움");
-  const mirae = card(page, "미래");
-  const lineBox = (await kiwoom.getByTestId("broker-numbers").boundingBox())!;
-  const barsBox = (await kiwoom.getByTestId("broker-bars").boundingBox())!;
-  expect(lineBox.y + lineBox.height).toBeLessThanOrEqual(barsBox.y + 2);
-  await expect(kiwoom.getByTestId("broker-est-price")).toHaveText("71,000");
-  await expect(kiwoom.getByTestId("broker-est-price")).toHaveAttribute("title", "추정매수가");
-  await expect(kiwoom.getByTestId("broker-event-count")).toHaveText("1");
-  await expect(mirae.getByTestId("broker-est-price")).toHaveAttribute("title", "추정매도가");
-  await expect(win.getByTestId("broker-rail-recent")).toHaveCount(0);
-  await expect(win.getByTestId("broker-number-row")).toHaveCount(0);
 
   const wideOverflow = await win.locator(".br-body").evaluate((el) => el.scrollWidth - el.clientWidth);
   expect(wideOverflow).toBeLessThanOrEqual(1);

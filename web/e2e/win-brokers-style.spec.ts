@@ -56,7 +56,7 @@ async function openBrokers(page: Page, scenario: Scenario) {
   await expect(window_(page).getByTestId("broker-card")).toHaveCount(8);
 }
 
-const pickView = (win: Locator, label: "입체" | "거래원" | "기본" | "이동") =>
+const pickView = (win: Locator, label: "입체" | "흐름" | "기본" | "이동") =>
   win.getByRole("group", { name: "보기" }).getByRole("button", { name: label, exact: true }).click();
 
 const rowProblems = (win: Locator) =>
@@ -85,9 +85,7 @@ const rowProblems = (win: Locator) =>
     return problems;
   });
 
-const minus = (text: string) => Number(text.replace("−", "-").replace(/,/g, "").replace("+", ""));
-
-test("입체 보기는 카드 사이 회색 줄과 빈 칸 회색 면이 없고 순위는 작은 숫자, 외국계는 이름표로 보인다", async ({ page, scenario }) => {
+test("입체 보기는 카드 사이 회색 줄과 빈 칸 회색 면이 없고 순위는 작은 숫자이며 이름표가 없다", async ({ page, scenario }) => {
   await openBrokers(page, scenario);
   const win = window_(page);
   await sizeWindow(win, WIDE_WIDTH, 560);
@@ -112,8 +110,6 @@ test("입체 보기는 카드 사이 회색 줄과 빈 칸 회색 면이 없고 
       gap: second.left - first.right,
       ranks: [...root.querySelectorAll<HTMLElement>('[data-testid="broker-rank"]')].map((el) => ({ text: el.textContent, size: getComputedStyle(el).fontSize, background: getComputedStyle(el).backgroundColor, border: getComputedStyle(el).borderTopWidth })),
       tags: cards.map((card) => card.querySelector(".win-tag")?.textContent ?? null),
-      names: cards.map((card) => card.dataset.broker),
-      loneForeignMark: [...root.querySelectorAll("*")].some((el) => el.children.length === 0 && el.textContent === "외"),
     };
   });
   expect(look.gridBackground).toBe("rgba(0, 0, 0, 0)");
@@ -124,73 +120,7 @@ test("입체 보기는 카드 사이 회색 줄과 빈 칸 회색 면이 없고 
   expect(look.gap).toBeGreaterThanOrEqual(8);
   expect(look.ranks.map((rank) => rank.text)).toEqual(["1", "2", "3", "4", "5", "6", "7", "8"]);
   for (const rank of look.ranks) expect(rank).toMatchObject({ size: "12px", background: "rgba(0, 0, 0, 0)", border: "0px" });
-  expect(look.tags.filter((tag) => tag !== null)).toEqual(["외국계"]);
-  expect(look.tags[look.names.indexOf("JP모간")]).toBe("외국계");
-  expect(look.loneForeignMark).toBe(false);
-});
-
-test("입체 보기 아래 줄은 상위 순매수와 외국계 합계를 카드 값과 같게 보인다", async ({ page, scenario }) => {
-  await openBrokers(page, scenario);
-  const win = window_(page);
-  await sizeWindow(win, WIDE_WIDTH, 560);
-
-  const cards = await win.getByTestId("broker-card").evaluateAll((nodes) =>
-    nodes.map((node) => ({ name: (node as HTMLElement).dataset.broker!, value: node.querySelector('[data-testid="broker-cumulative"]')!.textContent! })),
-  );
-  const total = cards.reduce((sum, card) => sum + minus(card.value), 0);
-  const foreign = cards.filter((card) => card.name === "JP모간").reduce((sum, card) => sum + minus(card.value), 0);
-  const topNet = win.getByTestId("broker-top-net");
-  const foreignNet = win.getByTestId("broker-foreign-net");
-  await expect(topNet).toContainText("상위 10 순매수");
-  await expect(foreignNet).toContainText("외국계 합계");
-  expect(minus((await topNet.locator(".win-figure-value").innerText()).trim())).toBe(total);
-  expect(minus((await foreignNet.locator(".win-figure-value").innerText()).trim())).toBe(foreign);
-  const footer = await win.locator(".br-foot").boundingBox();
-  const bar = await win.locator(".br-bar").boundingBox();
-  expect(footer!.height).toBe(28);
-  expect(bar!.height).toBe(32);
-});
-
-test("입체 보기 카드는 평균 라벨이 값 앞에 오고 시작 시각은 차트 아래 왼쪽, 최대 규모는 오른쪽이며 외국계 합계는 아래 줄 오른쪽 끝에 있다", async ({ page, scenario }) => {
-  await openBrokers(page, scenario);
-  const win = window_(page);
-  await sizeWindow(win, WIDE_WIDTH, 560);
-  await expect(win.locator(".br-scale")).toHaveCount(0);
-  const look = await win.evaluate((root) => {
-    const box = root.getBoundingClientRect();
-    const cards = [...root.querySelectorAll("[data-testid=broker-card]")].map((card) => {
-      const bars = card.querySelector("[data-testid=broker-bars]")!.getBoundingClientRect();
-      const start = card.querySelector("[data-testid=broker-time-axis]")!.getBoundingClientRect();
-      const peak = card.querySelector("[data-testid=broker-bar-scale]")!;
-      const peakBox = peak.getBoundingClientRect();
-      const avg = card.querySelector(".br-both-avg")!;
-      return {
-        startLeft: start.left - bars.left,
-        peakRight: bars.right - peakBox.right,
-        peakBelow: peakBox.top >= bars.bottom - 1,
-        peakText: peak.textContent,
-        avgLabel: avg.firstElementChild!.textContent,
-        avgOrder: avg.children.length === 2 && avg.firstElementChild!.matches(".br-both-avg-label") && avg.lastElementChild!.matches("[data-testid=broker-est-price]"),
-      };
-    });
-    const foot = root.querySelector(".br-foot")!.getBoundingClientRect();
-    const top = root.querySelector("[data-testid=broker-top-net]")!.getBoundingClientRect();
-    const foreign = root.querySelector("[data-testid=broker-foreign-net]")!.getBoundingClientRect();
-    return { cards, topLeft: top.left - box.left, foreignRight: box.right - foreign.right, foreignAfterTop: foreign.left > top.right, footRight: box.right - foot.right };
-  });
-  const note = JSON.stringify(look);
-  expect(look.cards.length, note).toBeGreaterThan(0);
-  for (const card of look.cards) {
-    expect(card.startLeft, note).toBeCloseTo(0, 0);
-    expect(card.peakRight, note).toBeCloseTo(0, 0);
-    expect(card.peakBelow, note).toBe(true);
-    expect(card.peakText, note).toMatch(/^최대 [\d,]+$/);
-    expect(card.avgLabel, note).toBe("평균");
-    expect(card.avgOrder, note).toBe(true);
-  }
-  expect(look.topLeft, note).toBe(12);
-  expect(look.foreignRight - look.footRight, note).toBe(12);
-  expect(look.foreignAfterTop, note).toBe(true);
+  expect(look.tags.every((tag) => tag === null)).toBe(true);
 });
 
 test("네 보기의 도구 줄·요약 줄은 최소 폭과 모든 밀도에서 겹치거나 잘리지 않고 높이가 같다", async ({ page, scenario }) => {
@@ -198,9 +128,9 @@ test("네 보기의 도구 줄·요약 줄은 최소 폭과 모든 밀도에서 
   const win = window_(page);
   await sizeWindow(win, MIN_WIDTH, 420);
 
-  for (const view of ["입체", "거래원", "기본", "이동"] as const) {
+  for (const view of ["입체", "흐름", "기본", "이동"] as const) {
     await pickView(win, view);
-    await expect(win.locator(view === "입체" ? ".br-cards" : view === "거래원" ? ".br-list" : view === "기본" ? ".br-tbl" : ".br-tr")).toBeVisible();
+    await expect(win.locator(view === "입체" ? ".br-cards" : view === "흐름" ? ".br-list" : view === "기본" ? ".br-tbl" : ".br-tr")).toBeVisible();
     for (const density of ALL_DENSITIES) {
       await applyDensity(page, density);
       expect(await rowProblems(win), `${view} ${density} ${MIN_WIDTH}px`).toEqual([]);
@@ -217,23 +147,21 @@ test("네 보기의 도구 줄·요약 줄은 최소 폭과 모든 밀도에서 
   }
 });
 
-test("거래원 보기는 열 이름 줄이 있고 구분선 없이 외국계 이름표와 합계를 보인다", async ({ page, scenario }) => {
+test("흐름 보기는 열 이름 줄이 있고 구분선 없이 거래원을 잇는다", async ({ page, scenario }) => {
   await openBrokers(page, scenario);
   const win = window_(page);
   await sizeWindow(win, WIDE_WIDTH, 560);
-  await pickView(win, "거래원");
+  await pickView(win, "흐름");
 
   await expect(win.locator(".br-list-head")).toHaveText(/거래원.*순매수 흐름.*순매수/);
   expect((await win.locator(".br-list-head").boundingBox())!.height).toBe(22);
   const divider = win.getByTestId("broker-sell-divider");
   await expect(divider).toHaveCount(1);
   expect(await divider.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgba(0, 0, 0, 0)");
-  await expect(win.getByTestId("broker-row").filter({ hasText: "JP모간" }).locator(".win-tag")).toHaveText("외국계");
-  await expect(win.getByTestId("broker-foreign-sum")).not.toHaveText("-");
-  await expect(win.locator(".br-foot")).toContainText("외국계 합계");
+  await expect(win.getByTestId("broker-row").locator(".win-tag")).toHaveCount(0);
 });
 
-test("기본 보기는 가운데 세로줄 없이 양쪽 표 사이를 간격으로 나누고 아래 줄에 상위 순매수와 외국계 합계를 보인다", async ({ page, scenario }) => {
+test("기본 보기는 가운데 세로줄 없이 양쪽 표 사이를 간격으로 나눈다", async ({ page, scenario }) => {
   await openBrokers(page, scenario);
   const win = window_(page);
   await sizeWindow(win, WIDE_WIDTH, 560);
@@ -246,9 +174,6 @@ test("기본 보기는 가운데 세로줄 없이 양쪽 표 사이를 간격으
     return cells[3]!.left - cells[2]!.right;
   });
   expect(gutter).toBeGreaterThanOrEqual(12);
-  await expect(win.locator(".br-foot")).toContainText("상위 5 순매수");
-  await expect(win.locator(".br-foot")).toContainText("외국계 합계");
-  await expect(win.getByTestId("broker-table-foreign")).toContainText(/[+−]\d/);
 });
 
 test("이동 보기는 매도 파랑·매수 빨강 두 색뿐이고 범례 없이 피크·확인 비율이 남는다", async ({ page, scenario }) => {
@@ -295,25 +220,6 @@ test("기본 보기는 열 이름 줄·표 줄·합계 줄의 첫 글자가 창 
   expect(look.rows.every((x) => x === 12), note).toBe(true);
   expect(look.totals, note).toBe(12);
 });
-
-for (const view of ["거래원", "기본"] as const) {
-  test(`${view} 보기의 외국계 합계는 입체 보기처럼 아래 줄 오른쪽 끝(안쪽 여백 12px)에 놓인다`, async ({ page, scenario }) => {
-    await openBrokers(page, scenario);
-    const win = window_(page);
-    await sizeWindow(win, WIDE_WIDTH, 560);
-    await pickView(win, view);
-    const look = await win.evaluate((root) => {
-      const box = root.getBoundingClientRect();
-      const foreign = [...root.querySelectorAll(".br-foot .win-figure")].find((figure) => figure.textContent?.startsWith("외국계 합계"))!;
-      const rect = foreign.getBoundingClientRect();
-      const first = root.querySelector(".br-foot > :first-child")!.getBoundingClientRect();
-      return { right: box.right - rect.right, left: first.left - box.left, siblings: root.querySelectorAll(".br-foot > *").length };
-    });
-    expect(look.right, JSON.stringify(look)).toBe(12);
-    expect(look.left, JSON.stringify(look)).toBe(12);
-    expect(look.siblings, JSON.stringify(look)).toBeGreaterThanOrEqual(2);
-  });
-}
 
 test("이동 보기의 띠는 매도색 한 가지의 옅은 면이고 시간 범위는 plain Segmented 하나로 묶인다", async ({ page, scenario }) => {
   await openBrokers(page, scenario);
@@ -429,7 +335,6 @@ test("기본 보기는 두 쪽 모두 오른쪽 끝에서 왼쪽으로 자라는
       stamps: root.querySelectorAll("[data-testid=broker-table-stamp]").length,
       up: colorOf("--up"),
       down: colorOf("--down"),
-      tagGaps: [...root.querySelectorAll(".br-tbl-name .win-tag")].map((tag) => Math.round((tag.getBoundingClientRect().left - tag.previousElementSibling!.getBoundingClientRect().right) * 10) / 10),
     };
   });
   const note = JSON.stringify(look);
@@ -442,24 +347,19 @@ test("기본 보기는 두 쪽 모두 오른쪽 끝에서 왼쪽으로 자라는
   expect([look.totals[1]!.weight, look.totals[3]!.weight], note).toEqual(["500", "500"]);
   expect([look.totals[1]!.color, look.totals[3]!.color], note).toEqual([look.down, look.up]);
   expect(look.stamps, note).toBe(0);
-  expect(look.tagGaps.length, note).toBeGreaterThan(0);
-  for (const gap of look.tagGaps) expect(gap, note).toBe(4);
 });
 
-test("거래원 보기는 줄마다 깔린 회색 기준선이 없고 외국계 표지와 이름 사이가 4px이다", async ({ page, scenario }) => {
+test("흐름 보기는 줄마다 깔린 회색 기준선이 없다", async ({ page, scenario }) => {
   await openBrokers(page, scenario);
   const win = window_(page);
   await sizeWindow(win, WIDE_WIDTH, 560);
-  await pickView(win, "거래원");
+  await pickView(win, "흐름");
   await expect(win.getByTestId("broker-row").first()).toBeVisible();
   const look = await win.evaluate((root) => ({
     lines: root.querySelectorAll(".br-spark svg line").length,
     plots: root.querySelectorAll(".br-spark svg").length,
-    tagGaps: [...root.querySelectorAll(".br-row-label .win-tag")].map((tag) => Math.round((tag.getBoundingClientRect().left - tag.previousElementSibling!.getBoundingClientRect().right) * 10) / 10),
   }));
   const note = JSON.stringify(look);
   expect(look.plots, note).toBeGreaterThan(0);
   expect(look.lines, note).toBe(0);
-  expect(look.tagGaps.length, note).toBeGreaterThan(0);
-  for (const gap of look.tagGaps) expect(gap, note).toBe(4);
 });
