@@ -30,15 +30,13 @@ export function ReplayTransport({ replay }: { readonly replay: StudioReplay }) {
   if (!replay.open) {
     return (
       <div className="jrn-run" data-testid="journal-replay">
-        <button type="button" className="btn" data-testid="journal-replay-open" onClick={replay.show}>▶ 호가 복기</button>
+        <button type="button" className="btn" data-testid="journal-replay-open" disabled={replay.day === null} onClick={replay.show}>{replay.day === null ? "▶ 호가 복기" : `▶ ${dayShortLabel(replay.day)} 호가 복기`}</button>
       </div>
     );
   }
   const shownAt = at ?? range?.from ?? null;
   const ready = source !== "waiting" && range !== null;
   const byBars = source === "bars" || source === "failed";
-  const inBook = source === "book" && range !== null;
-  const manyDays = fills[0]?.day !== fills[fills.length - 1]?.day;
   const clock = shownAt === null ? "" : byBars ? formatKstClockSeconds(shownAt).slice(0, 5) : formatKstClockSeconds(shownAt);
   const hasFill = (step: -1 | 1) => shownAt !== null && neighbourFill(fills, shownAt, step) !== null;
   return (
@@ -46,7 +44,7 @@ export function ReplayTransport({ replay }: { readonly replay: StudioReplay }) {
       <button type="button" className="btn jrn-run-play" data-testid="journal-replay-play" disabled={!ready} onClick={replay.toggle}>
         {replay.playing ? "❚❚ 멈춤" : byBars ? "▶ 다시 보기" : "▶ 재생"}
       </button>
-      <button type="button" className="jrn-icon-btn" aria-label="이전 체결" disabled={!ready || !hasFill(-1)} onClick={() => replay.stepFill(-1)}>‹</button>
+      <button type="button" className="jrn-icon-btn" aria-label="이전 체결" disabled={source === "waiting" || !hasFill(-1)} onClick={() => replay.stepFill(-1)}>‹</button>
       <div className="jrn-run-track">
         <input
           type="range"
@@ -62,18 +60,18 @@ export function ReplayTransport({ replay }: { readonly replay: StudioReplay }) {
           onPointerUp={replay.land}
           onKeyUp={replay.land}
         />
-        {ready && (inBook || !manyDays) && fills.map((fill, index) => <FillMark key={index} fill={fill} range={range} onPick={replay.seekFill} />)}
+        {ready && fills.map((fill, index) => <FillMark key={index} fill={fill} range={range} onPick={replay.seekFill} />)}
       </div>
-      <button type="button" className="jrn-icon-btn" aria-label="다음 체결" disabled={!ready || !hasFill(1)} onClick={() => replay.stepFill(1)}>›</button>
-      <span className="jrn-run-clock" data-testid="journal-replay-clock">{shownAt !== null && manyDays ? `${dayShortLabel(dayOfMoment(shownAt))} ${clock}` : clock}</span>
+      <button type="button" className="jrn-icon-btn" aria-label="다음 체결" disabled={source === "waiting" || !hasFill(1)} onClick={() => replay.stepFill(1)}>›</button>
+      <span className="jrn-run-clock" data-testid="journal-replay-clock">{shownAt === null ? "" : `${dayShortLabel(dayOfMoment(shownAt))} ${clock}`}</span>
       <button type="button" className="jrn-txt-btn" aria-label={`배속 ${replay.speed}배`} data-testid="journal-replay-speed" onClick={replay.cycleSpeed}>{`${replay.speed}x`}</button>
-      {byBars
-        ? <>
-            <span className="jrn-mute" data-testid="journal-replay-note">{range === null ? "분봉에서 다시 볼 수 있습니다" : source === "failed" ? "호가를 불러오지 못했습니다" : "이날 호가 자료 없음"}</span>
-            {source === "failed" && <button type="button" className="jrn-txt-btn" onClick={() => replay.run?.retry()}>다시 시도</button>}
-            {replay.barAt !== null && <button type="button" className="jrn-txt-btn" onClick={replay.rewind}>닫기</button>}
-          </>
-        : <button type="button" className="jrn-txt-btn" data-testid="journal-replay-close" onClick={replay.close}>닫기</button>}
+      {byBars && (
+        <>
+          <span className="jrn-mute" data-testid="journal-replay-note">{replay.needsMinutes ? "분봉에서 다시 볼 수 있습니다" : source === "failed" ? "호가를 불러오지 못했습니다" : "이날 호가 자료 없음"}</span>
+          {source === "failed" && <button type="button" className="jrn-txt-btn" onClick={() => replay.run?.retry()}>다시 시도</button>}
+        </>
+      )}
+      <button type="button" className="jrn-txt-btn" data-testid="journal-replay-close" onClick={replay.close}>닫기</button>
     </div>
   );
 }

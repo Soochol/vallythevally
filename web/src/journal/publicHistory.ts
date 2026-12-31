@@ -14,10 +14,10 @@ const KST_OFFSET_MS = 9 * 3_600_000;
 const ALL_LOOKBACK_DAYS = MAX_CACHED_DAYS_PER_ACCOUNT;
 const WEEKDAYS_PER_VISIT = 20;
 
-export type AskedDays = "all" | readonly [from: string, to: string] | null;
+export type AskedDays = "all" | readonly (readonly [from: string, to: string])[] | null;
 
 const touches = ([from, to]: readonly [string, string], asked: AskedDays): boolean =>
-  asked === "all" || (asked !== null && from <= asked[1] && to >= asked[0]);
+  asked === "all" || (asked !== null && asked.some(([first, last]) => from <= last && to >= first));
 
 export interface KnownCut {
   readonly today: string;

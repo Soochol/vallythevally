@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { isHeldId } from "./heldTrades";
 import { defaultPeriodGrain, nextDrillGrain, stepPeriodAnchor, todayKstIso } from "./journalEngine";
+import { openingIncomePeriod, type IncomePeriod } from "./income/incomeModel";
 import { followNotesOfOtherTabs, loadJournalNotes, saveJournalNotes } from "./journalNotes";
 import {
   DEFAULT_PERIOD_OPTIONAL_COLS,
@@ -50,7 +51,8 @@ interface JournalStoreState {
   periodPicked: boolean;
   afterCost: boolean;
   filters: JournalFilters;
-  view: "flow" | "cal" | "table";
+  income: IncomePeriod;
+  incomeHeld: boolean;
   periodGrain: JournalPeriodGrain;
   periodDrillStack: readonly PeriodDrillEntry[];
   periodSortKey: PeriodSortKey;
@@ -79,7 +81,8 @@ interface JournalStoreState {
   toggleFilter: <K extends JournalFilterKey>(key: K, value: NonNullable<JournalFilters[K]>) => void;
   setFilter: <K extends JournalFilterKey>(key: K, value: JournalFilters[K]) => void;
   clearFilter: (key: JournalFilterKey | "*") => void;
-  setView: (view: "flow" | "cal" | "table") => void;
+  setIncome: (income: IncomePeriod) => void;
+  setIncomeHeld: (held: boolean) => void;
   setPeriodGrain: (grain: JournalPeriodGrain) => void;
   drillPeriodRow: (anchorDay: string) => void;
   popPeriodDrillTo: (index: number) => void;
@@ -94,6 +97,7 @@ interface JournalStoreState {
   setQuick: (quick: JournalQuickFilter) => void;
   selectTrade: (id: string | null) => void;
   selectGroup: (key: string) => void;
+  selectSymbol: (code: string, held: boolean) => void;
   setTf: (tf: JournalTf | null) => void;
   setDemoMode: (on: boolean) => void;
   requestPatterns: () => void;
@@ -102,7 +106,7 @@ interface JournalStoreState {
 }
 
 const withoutHeld = (selection: JournalStoreState["selection"]): JournalStoreState["selection"] =>
-  selection?.kind === "trade" && isHeldId(selection.id) ? null : selection;
+  (selection?.kind === "trade" && isHeldId(selection.id)) || (selection?.kind === "symbol" && selection.held) ? null : selection;
 
 export const useJournalStore = create<JournalStoreState>((set) => ({
   period: { type: "week", anchor: todayKstIso() },
@@ -110,7 +114,8 @@ export const useJournalStore = create<JournalStoreState>((set) => ({
   periodPicked: false,
   afterCost: true,
   filters: EMPTY_FILTERS,
-  view: "flow",
+  income: openingIncomePeriod(todayKstIso()),
+  incomeHeld: false,
   periodGrain: "day",
   periodDrillStack: [],
   periodSortKey: "time",
@@ -204,7 +209,8 @@ export const useJournalStore = create<JournalStoreState>((set) => ({
         : { filters: { ...s.filters, [key]: null } },
     ),
 
-  setView: (view) => set({ view }),
+  setIncome: (income) => set({ income }),
+  setIncomeHeld: (incomeHeld) => set({ incomeHeld }),
   setPeriodGrain: (periodGrain) => set({ periodGrain }),
 
   drillPeriodRow: (anchorDay) =>
@@ -273,6 +279,7 @@ export const useJournalStore = create<JournalStoreState>((set) => ({
   setQuick: (quick) => set({ quick }),
   selectTrade: (id) => set({ selection: id === null ? null : { kind: "trade", id } }),
   selectGroup: (key) => set({ selection: { kind: "group", key } }),
+  selectSymbol: (code, held) => set({ selection: { kind: "symbol", code, held } }),
   setTf: (tf) => {
     saveJournalTf(tf);
     set({ tf });

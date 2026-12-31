@@ -1,5 +1,6 @@
 import type { BrowserContext, Page } from "@playwright/test";
 import type { Fill } from "../src/api/generated/contract/Fill";
+import type { FillDay } from "../src/api/generated/contract/FillDay";
 import { showDirectMeta, test } from "./fixtures/direct-app";
 import { HISTORY_CLOCK_RATE, kiwoomFillsOf, openDirectJournal } from "./fixtures/journal-direct";
 import type { SyntheticKiwoom } from "./fixtures/kiwoom-direct/synthetic";
@@ -25,7 +26,7 @@ interface Rig {
   readonly gateway: SyntheticGateway;
 }
 
-async function openReplay({ page, context, scenario, kiwoom, gateway }: Rig, stored: boolean): Promise<void> {
+async function openReplay({ page, context, scenario, kiwoom, gateway }: Rig, stored: boolean, earlier: readonly FillDay[] = []): Promise<void> {
   await page.setViewportSize({ width: 1600, height: 1000 });
   await page.clock.setSystemTime(NOW);
   gateway.engineClockRate = HISTORY_CLOCK_RATE;
@@ -33,9 +34,11 @@ async function openReplay({ page, context, scenario, kiwoom, gateway }: Rig, sto
   setupOperatorJournalRoutes(scenario, createJournalSampleDay(NOW.getTime()));
   seedReplayScenario(scenario);
   if (!stored) scenario.reply(`/api/symbols/${CODE}/book-replay/days`, { body: { symbol: CODE, days: [] } });
-  kiwoom.apiAnswer = kiwoomFillsOf([{ day: DATE, items: FILLS }]);
+  kiwoom.apiAnswer = kiwoomFillsOf([...earlier, { day: DATE, items: FILLS }]);
   await openDirectJournal(page, kiwoom);
   await expect(page.getByTestId("journal-detail-name")).toHaveText("삼성전자");
+  await expect(page.getByTestId("journal-replay-column")).toHaveCount(0);
+  await page.getByTestId("journal-replay-open").click();
 }
 
 const clock = (page: Page) => page.getByTestId("journal-replay-clock");
@@ -55,31 +58,31 @@ async function clickFillPill(page: Page, side: "buy" | "sell"): Promise<void> {
   throw new Error("차트에 체결 점이 없습니다");
 }
 
-test("산 날 장 시작에 멈춘 호가가 바로 보이고, 매수점을 누르면 산 때로 옮긴다", async ({ page, context, scenario, kiwoom, gateway }) => {
+test("호가 복기를 누르면 산 날 장 시작에 멈춘 호가가 보이고, 매수점을 누르면 산 때로 옮긴다", async ({ page, context, scenario, kiwoom, gateway }) => {
   await openReplay({ page, context, scenario, kiwoom, gateway }, true);
   const column = page.getByTestId("journal-replay-column");
   await expect(column).toHaveAttribute("data-state", "book");
-  await expect(clock(page)).toHaveText("09:00:00");
+  await expect(clock(page)).toHaveText("11.25 09:00:00");
   await expect(chart(page)).toHaveAttribute("data-replay-at", String(OPEN));
   await expect(column.getByTestId("journal-replay-book")).toBeVisible();
   await expect(page.getByTestId("journal-replay-holding")).toHaveText("보유 없음");
 
   await clickFillPill(page, "buy");
-  await expect(clock(page)).toHaveText("09:00:12");
+  await expect(clock(page)).toHaveText("11.25 09:00:12");
   await page.getByRole("button", { name: "다음 체결" }).click();
-  await expect(clock(page)).toHaveText("09:02:07");
+  await expect(clock(page)).toHaveText("11.25 09:02:07");
   await expect(page.getByTestId("journal-replay-holding")).toContainText("100주");
   await page.getByRole("button", { name: "이전 체결" }).click();
-  await expect(clock(page)).toHaveText("09:00:12");
+  await expect(clock(page)).toHaveText("11.25 09:00:12");
 
   await page.locator(".jrn-fills tbody tr").filter({ hasText: "매도" }).click();
-  await expect(clock(page)).toHaveText("09:02:07");
+  await expect(clock(page)).toHaveText("11.25 09:02:07");
   await expect(page.getByTestId("journal-detail-pnl")).toBeVisible();
 });
 
-test("재생과 배속, 되감기와 닫기가 한 줄에서 되고 닫은 것은 다음에도 닫혀 있다", async ({ page, context, scenario, kiwoom, gateway }) => {
+test("재생과 배속, 되감기와 닫기가 한 줄에서 되고 배속은 다음에도 남는다", async ({ page, context, scenario, kiwoom, gateway }) => {
   await openReplay({ page, context, scenario, kiwoom, gateway }, true);
-  await expect(clock(page)).toHaveText("09:00:00");
+  await expect(clock(page)).toHaveText("11.25 09:00:00");
   const speed = page.getByTestId("journal-replay-speed");
   await expect(speed).toHaveText("5x");
   await speed.click();
@@ -87,17 +90,17 @@ test("재생과 배속, 되감기와 닫기가 한 줄에서 되고 닫은 것�
   const play = page.getByTestId("journal-replay-play");
   await play.click();
   await expect(play).toHaveText("❚❚ 멈춤");
-  await expect(clock(page)).not.toHaveText("09:00:00");
+  await expect(clock(page)).not.toHaveText("11.25 09:00:00");
   await play.click();
   await expect(play).toHaveText("▶ 재생");
   await page.keyboard.press("Escape");
-  await expect(clock(page)).toHaveText("09:00:00");
+  await expect(clock(page)).toHaveText("11.25 09:00:00");
 
   await page.getByTestId("journal-replay-close").click();
   await expect(page.getByTestId("journal-replay-column")).toHaveCount(0);
   await page.reload();
   await page.getByTestId("journal-replay-open").click();
-  await expect(clock(page)).toHaveText("09:00:00");
+  await expect(clock(page)).toHaveText("11.25 09:00:00");
   await expect(speed).toHaveText("20x");
 });
 
@@ -110,6 +113,22 @@ test("호가 자료가 없는 날은 호가 자리 없이 봉으로 다시 본�
   await expect(play).toHaveText("▶ 다시 보기");
   await page.getByRole("button", { name: "다음 체결" }).click();
   await expect(chart(page)).toHaveAttribute("data-replay-at", String(at(9, 0, 15)));
-  await page.getByRole("button", { name: "닫기", exact: true }).click();
+  await page.getByTestId("journal-replay-close").click();
   await expect(chart(page)).not.toHaveAttribute("data-replay-at", /./);
+  await expect(page.getByTestId("journal-replay-open")).toBeVisible();
+});
+
+test("앞뒤 체결로 옮기면 날을 넘어가고, 호가 자료가 없는 날에서 있는 날로 돌아온다", async ({ page, context, scenario, kiwoom, gateway }) => {
+  const dayBefore = { day: "20261124", items: [fill("B0", "buy", 70_500, at(10, 0) - 86_400), fill("S0", "sell", 70_900, at(10, 30) - 86_400)] };
+  await openReplay({ page, context, scenario, kiwoom, gateway }, true, [dayBefore]);
+  await expect(page.getByTestId("journal-detail-when")).toHaveText("지금까지 2번 매매");
+  await expect(clock(page)).toHaveText("11.25 09:00:00");
+
+  await page.getByRole("button", { name: "이전 체결" }).click();
+  await expect(page.getByTestId("journal-replay-note")).toHaveText("이날 호가 자료 없음");
+  await expect(page.getByTestId("journal-replay-column")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "다음 체결" }).click();
+  await expect(page.getByTestId("journal-replay-column")).toHaveAttribute("data-state", "book");
+  await expect(clock(page)).toHaveText("11.25 09:00:12");
 });

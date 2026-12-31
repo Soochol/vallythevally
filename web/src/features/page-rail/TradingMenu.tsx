@@ -7,7 +7,7 @@ import type { RailNavPage } from "./railModel";
 
 const JOURNAL_PLACES = [
   { path: JOURNAL_REVIEW_PATH, label: "복기 분석" },
-  { path: JOURNAL_ANALYTICS_PATH, label: "수익 분석" },
+  { path: JOURNAL_ANALYTICS_PATH, label: "수익 현황" },
 ] as const;
 
 export function TradingMenu({ pages }: { readonly pages: readonly RailNavPage[] }) {

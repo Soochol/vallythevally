@@ -1,5 +1,5 @@
 import { findBarIndexForFill } from "./journalChartOverlay";
-import type { JournalBar, JournalTf, JournalTrade } from "./journalTypes";
+import type { JournalBar, JournalFill, JournalTf, JournalTrade } from "./journalTypes";
 
 export const RIGHT_OFFSET_BARS = 12;
 const LEFT_EDGE_BARS = 1;
@@ -30,6 +30,17 @@ export function withDayOpen(range: FocusRange, bars: readonly JournalBar[], trad
   const open = bars.findIndex((bar) => bar.day === firstDay);
   if (open < 0 || range.to - open > MAX_BARS_FROM_OPEN) return range;
   return { from: Math.min(range.from, open - LEFT_EDGE_BARS), to: range.to };
+}
+
+const BARS_AFTER_FILL = 20;
+const MIN_DAY_BARS = 60;
+
+export function dayFocusRange(bars: readonly JournalBar[], fills: readonly JournalFill[], day: string, tf: JournalTf): FocusRange | null {
+  const open = bars.findIndex((bar) => bar.day === day);
+  if (open < 0) return null;
+  const close = bars.findLastIndex((bar) => bar.day === day);
+  const lastFill = Math.max(open, ...fills.filter((fill) => fill.day === day).map((fill) => findBarIndexForFill(bars, fill, tf)));
+  return { from: open - LEFT_EDGE_BARS, to: Math.min(close, Math.max(lastFill + BARS_AFTER_FILL, open + MIN_DAY_BARS)) + 1 };
 }
 
 export function computeTradeFocusRange(

@@ -49,10 +49,9 @@ test("사기만 한 종목은 산 주에 보유 중으로 열리고 메모를 �
 
   await expect(page.getByTestId("journal-period-label")).toHaveText("12월 7일 – 11일");
   const held = page.getByTestId("journal-held-row-005930");
-  await expect(held).toContainText("11:12 매수");
-  await expect(held).toHaveAttribute("title", /90주/);
-  await expect(page.getByTestId("journal-list-count")).toHaveText("거래 0건");
-  await expect(page.getByTestId("journal-held-count")).toHaveText("보유 중 1건");
+  await expect(held).toContainText("90주 보유");
+  await expect(page.getByTestId("journal-list-count")).toHaveText("0종목");
+  await expect(page.getByTestId("journal-held-count")).toHaveText("보유 중 1종목");
   await expect(page.getByTestId("journal-summary-net")).toContainText("0원");
   await expect(page.getByText("12.10 11:12 매수 · 90주 보유")).toBeVisible();
   await expect(page.getByTestId("journal-detail-pnl")).toContainText("평가손익");
@@ -68,14 +67,24 @@ test("일부만 판 종목은 판 수량과 남은 수량이 따로 보이고 �
   await page.setViewportSize({ width: 1600, height: 900 });
   await openWith({ page, scenario, kiwoom, gateway }, [BOUGHT, PART_SOLD], 80);
 
-  await expect(page.getByTestId("journal-held-row-005930")).toHaveAttribute("title", /80주/);
+  await expect(page.getByTestId("journal-held-row-005930")).toContainText("80주 보유");
   await expect(page.getByTestId("journal-trade-row-005930")).toBeVisible();
-  await expect(page.getByTestId("journal-list-count")).toHaveText("거래 1건");
+  await expect(page.getByTestId("journal-list-count")).toHaveText("1종목");
   await expect(page.getByTestId("journal-summary-net")).toContainText("+8,480원");
   await expect(page.getByText("80주 보유 · 10주 매도")).toBeVisible();
 
   await page.getByTestId("journal-go-analytics").click();
-  await expect(page.getByTestId("analytics-period-label")).toContainText("2026년 12월");
+  await expect(page.getByTestId("income-period")).toHaveText("2026년 12월");
+  await expect(page.getByTestId("income-total")).toContainText("+8,480원");
+  await page.getByRole("button", { name: "보유 포함", exact: true }).click();
+  const heldRow = page.getByTestId("income-row-held:005930");
+  await expect(heldRow).toContainText("평가5,760,000");
+  await expect(heldRow).toContainText("5,600,000");
+  await expect(page.getByTestId("income-total")).not.toContainText("+8,480원");
+  await page.getByRole("button", { name: "이전 기간", exact: true }).click();
+  await expect(page.getByTestId("income-period")).toHaveText("2026년 11월");
+  await expect(page.getByRole("button", { name: "보유 포함", exact: true })).toBeDisabled();
+  await expect(heldRow).toHaveCount(0);
   await page.getByTestId("journal-back-btn").click();
   await expect(page.getByTestId("journal-period-label")).toHaveText("12월 7일 – 11일");
 });
@@ -93,7 +102,7 @@ test("지난달에 사서 들고 있는 종목은 그 달을 열어도 그 뒤�
   await expect(page).toHaveURL(/\/heatmap$/);
   await rail.getByRole("link", { name: "매매 복기", exact: true }).click();
   await expect(page.getByTestId("journal-period-label")).toContainText("2026년 11월");
-  await expect(page.getByTestId("journal-held-row-005930")).toHaveAttribute("title", /90주/);
+  await expect(page.getByTestId("journal-held-row-005930")).toContainText("90주 보유");
 });
 
 test("잔고에 없는 종목은 보유 중으로 보이지 않는다", async ({ page, scenario, kiwoom, gateway }) => {

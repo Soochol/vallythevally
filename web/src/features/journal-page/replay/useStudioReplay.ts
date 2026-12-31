@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { ReplayEngine } from "../../../replay/replayEngine";
 import type { JournalBar, JournalFill, JournalTf, JournalTrade } from "../journalTypes";
 import type { BookRunState } from "./BookRun";
 import {
   barWindowOf,
+  barWindowOfDay,
   compactDay,
   cutIndexAt,
   dayOfMoment,
@@ -13,9 +14,9 @@ import {
   neighbourFill,
   openSecondOf,
   secondOfMoment,
-  withinTrades,
+  withinAnyTrade,
 } from "./moments";
-import { loadReplayPrefs, nextSpeed, type ReplaySpeed, saveReplayPrefs } from "./replayPrefs";
+import { loadReplaySpeed, nextSpeed, type ReplaySpeed, saveReplaySpeed } from "./replayPrefs";
 import { tfStepMinutes } from "../journalEngine";
 
 const SETTLE_MS = 250;
@@ -36,6 +37,7 @@ export interface MomentRange {
 
 export interface StudioReplay {
   readonly open: boolean;
+  readonly day: string | null;
   readonly source: ReplaySource;
   readonly target: BookTarget | null;
   readonly run: BookRunState | null;
@@ -44,6 +46,7 @@ export interface StudioReplay {
   readonly fills: readonly JournalFill[];
   readonly barAt: number | null;
   readonly range: MomentRange | null;
+  readonly needsMinutes: boolean;
   readonly started: boolean;
   readonly playing: boolean;
   readonly speed: ReplaySpeed;
@@ -82,31 +85,50 @@ function useSettled(value: string): boolean {
   return settled === value;
 }
 
-export function useStudioReplay(identity: string, trades: readonly JournalTrade[], bars: readonly JournalBar[], tf: JournalTf): StudioReplay {
-  const [prefs, setPrefs] = useState(loadReplayPrefs);
+export interface ReplaySubject {
+  readonly identity: string;
+  readonly trades: readonly JournalTrade[];
+  readonly openingDay: string | null;
+  readonly bars: readonly JournalBar[];
+  readonly tf: JournalTf;
+  readonly opened: boolean;
+  readonly onOpened: (opened: boolean) => void;
+  readonly onFill: (fill: JournalFill) => void;
+}
+
+export function useStudioReplay({ identity, trades, openingDay, bars, tf, opened, onOpened, onFill }: ReplaySubject): StudioReplay {
+  const [speed, setSpeed] = useState(loadReplaySpeed);
   const [picked, setPicked] = useState<Picked | null>(null);
   const [barRun, setBarRun] = useState<BarRun | null>(null);
   const [run, setRun] = useState<BookRunState | null>(null);
   const [startedOn, setStartedOn] = useState<string | null>(null);
 
+  useEffect(() => {
+    setPicked(null);
+    setBarRun(null);
+    setStartedOn(null);
+  }, [identity]);
+
   const fills = useMemo(() => fillsInOrder(trades), [trades]);
-  const first = fills[0];
   const code = trades[0]?.code;
   const demo = trades.some((trade) => trade.demoSeed !== null);
   const chosen = picked?.identity === identity ? picked : null;
-  const day = chosen?.day ?? first?.day ?? null;
+  const day = chosen?.day ?? openingDay;
   const settled = useSettled(`${identity}|${day}`);
   const startSecond = chosen?.second ?? (day === null ? 0 : openSecondOf(fills, day));
   const target = useMemo<BookTarget | null>(
-    () => (!prefs.open || !settled || demo || code === undefined || day === null ? null : { code, date: compactDay(day), startSecond }),
-    [prefs.open, settled, demo, code, day, startSecond],
+    () => (!opened || !settled || demo || code === undefined || day === null ? null : { code, date: compactDay(day), startSecond }),
+    [opened, settled, demo, code, day, startSecond],
   );
   const current = target !== null && run?.active.target.date === target.date ? run : null;
   const load = current?.active.load.kind ?? "loading";
   const engine = current?.active.engine ?? null;
-  const source: ReplaySource = demo || !prefs.open ? "bars" : engine !== null ? "book" : target === null || load === "loading" || load === "ready" ? "waiting" : load === "error" ? "failed" : "bars";
+  const source: ReplaySource = demo || !opened ? "bars" : engine !== null ? "book" : target === null || load === "loading" || load === "ready" ? "waiting" : load === "error" ? "failed" : "bars";
 
-  const window = useMemo(() => barWindowOf(trades, bars, tf), [trades, bars, tf]);
+  const window = useMemo(() => {
+    if (day === null) return null;
+    return tf === "D" ? barWindowOf(trades.filter((trade) => withinAnyTrade([trade], day)), bars, tf) : barWindowOfDay(bars, day);
+  }, [trades, bars, tf, day]);
   const currentBar = barRun?.identity === identity && source !== "book" ? barRun : null;
   const barAt = currentBar?.at ?? null;
   const lastBarAt = window === null ? null : (bars[window.to]?.t ?? null);
@@ -123,35 +145,27 @@ export function useStudioReplay(identity: string, trades: readonly JournalTrade[
     if (!barPlaying || barAt === null) return;
     const next = bars[cutIndexAt(bars, barAt, tf) + 1]?.t;
     if (next === undefined) return;
-    const timer = setTimeout(() => setBarRun({ identity, at: next, playing: true }), BAR_STEP_MS[prefs.speed]);
+    const timer = setTimeout(() => setBarRun({ identity, at: next, playing: true }), BAR_STEP_MS[speed]);
     return () => clearTimeout(timer);
-  }, [barPlaying, barAt, bars, tf, identity, prefs.speed]);
-
-  const remember = useCallback((change: Partial<typeof prefs>) => {
-    setPrefs((held) => {
-      const next = { ...held, ...change };
-      saveReplayPrefs(next);
-      return next;
-    });
-  }, []);
+  }, [barPlaying, barAt, bars, tf, identity, speed]);
 
   const now = (): number | null => {
     if (engine !== null && session !== null) return session.dayStartUnix + engine.getFrame().cursorMs / 1000;
     return barAt ?? range?.from ?? null;
   };
 
-  const held = trades.some((trade) => trade.held !== undefined);
-  const seek = (at: number) => {
+  const moveTo = (at: number, bookLead: number) => {
     const nextDay = dayOfMoment(at);
-    if (!prefs.open || !withinTrades(fills, held, nextDay)) return;
+    if (!opened || !withinAnyTrade(trades, nextDay)) return;
     setStartedOn(identity);
     if (source === "book" && engine !== null && nextDay === day) {
-      engine.seekSec(secondOfMoment(at));
+      engine.seekSec(secondOfMoment(at) - bookLead);
       return;
     }
-    if (nextDay !== day || source === "waiting") setPicked({ identity, day: nextDay, second: secondOfMoment(at) });
-    if (window !== null) setBarRun({ identity, at, playing: false });
+    if (nextDay !== day || source === "waiting") setPicked({ identity, day: nextDay, second: secondOfMoment(at) - bookLead });
+    if (window !== null || tf !== "D") setBarRun({ identity, at, playing: false });
   };
+  const seek = (at: number) => moveTo(at, 0);
   const scrub = (at: number) => {
     if (source === "book") seek(at);
     else {
@@ -159,10 +173,15 @@ export function useStudioReplay(identity: string, trades: readonly JournalTrade[
       setBarRun({ identity, at, playing: false });
     }
   };
-  const seekFill = (fill: JournalFill) => seek(source === "book" || source === "waiting" ? momentOf(fill) - FILL_LEAD_SECONDS : momentOf(fill));
+  const seekFill = (fill: JournalFill) => {
+    if (!opened) return;
+    onFill(fill);
+    moveTo(momentOf(fill), FILL_LEAD_SECONDS);
+  };
 
   return {
-    open: prefs.open,
+    open: opened,
+    day,
     source,
     target,
     run: current,
@@ -171,11 +190,12 @@ export function useStudioReplay(identity: string, trades: readonly JournalTrade[
     fills,
     barAt,
     range,
+    needsMinutes: tf === "D" && range === null,
     started: startedOn === identity,
     playing: source === "book" ? current?.active.control.playing === true : barPlaying,
-    speed: prefs.speed,
+    speed,
     toggle: () => {
-      if (!prefs.open) return;
+      if (!opened) return;
       setStartedOn(identity);
       if (engine !== null) {
         engine.togglePlay();
@@ -205,21 +225,26 @@ export function useStudioReplay(identity: string, trades: readonly JournalTrade[
         if (next !== undefined && next >= range.from && next <= range.to) seek(next);
       }
     },
-    cycleSpeed: () => remember({ speed: nextSpeed(prefs.speed) }),
+    cycleSpeed: () => {
+      const next = nextSpeed(speed);
+      setSpeed(next);
+      saveReplaySpeed(next);
+    },
     rewind: () => {
       setStartedOn(null);
       setBarRun(null);
       setPicked(null);
-      if (engine !== null && first !== undefined && first.day === day) {
+      if (engine !== null && day !== null && openingDay === day) {
         engine.setPlaying(false);
-        engine.seekSec(openSecondOf(fills, first.day));
+        engine.seekSec(openSecondOf(fills, day));
       }
     },
-    show: () => remember({ open: true }),
+    show: () => onOpened(true),
     close: () => {
       setStartedOn(null);
       setBarRun(null);
-      if (source !== "bars") remember({ open: false });
+      setPicked(null);
+      onOpened(false);
     },
   };
 }

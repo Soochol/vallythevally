@@ -138,6 +138,14 @@ export interface BarWindow {
   readonly to: number;
 }
 
+export const withinAnyTrade = (trades: readonly JournalTrade[], day: string): boolean =>
+  trades.some((trade) => withinTrades(fillsInOrder([trade]), trade.held !== undefined, day));
+
+export function barWindowOfDay(bars: readonly JournalBar[], day: string): BarWindow | null {
+  const from = bars.findIndex((bar) => bar.day === day);
+  return from < 0 ? null : { from, to: bars.findLastIndex((bar) => bar.day === day) };
+}
+
 const TAIL_BARS = 15;
 
 export function barWindowOf(trades: readonly JournalTrade[], bars: readonly JournalBar[], tf: JournalTf): BarWindow | null {

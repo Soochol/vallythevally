@@ -1,19 +1,25 @@
+import { useEffect, useRef } from "react";
 import { TableHead } from "../ui/ColHead";
 import { dayShortLabel, formatWon } from "./journalEngine";
-import { keyedFills } from "./journalFills";
+import type { KeyedFill } from "./journalFills";
 import type { JournalFill, JournalTrade } from "./journalTypes";
 
 interface Props {
-  readonly trades: readonly JournalTrade[];
-  readonly grouped: boolean;
-  readonly day: string;
+  readonly fills: readonly KeyedFill[];
+  readonly picked: JournalTrade | null;
+  readonly pickedKey: string | null;
   readonly withAmount: boolean;
   readonly highlightKey: string | null;
   readonly onHighlight: (key: string | null) => void;
   readonly onPick: (fill: JournalFill) => void;
 }
 
-export function FillsTable({ trades, grouped, day, withAmount, highlightKey, onHighlight, onPick }: Props) {
+export function FillsTable({ fills, picked, pickedKey, withAmount, highlightKey, onHighlight, onPick }: Props) {
+  const pickedRow = useRef<HTMLTableRowElement | null>(null);
+  useEffect(() => {
+    if (pickedKey !== null) pickedRow.current?.scrollIntoView?.({ block: "nearest" });
+  }, [pickedKey]);
+  const inPicked = (fill: JournalFill) => picked === null || picked.buys.includes(fill) || picked.sells.includes(fill);
   return (
     <div className="jrn-fills-area">
       <h3>
@@ -31,22 +37,20 @@ export function FillsTable({ trades, grouped, day, withAmount, highlightKey, onH
             </tr>
           </TableHead>
           <tbody>
-            {keyedFills(trades).map(({ key, fill, seq, multi, rtIdx }) => (
+            {[...fills].reverse().map(({ key, fill }) => (
               <tr
-                key={`${rtIdx}-${fill.side}-${fill.orderNo}-${seq}`}
-                data-fill-highlighted={highlightKey === key ? "true" : undefined}
+                key={key}
+                ref={key === pickedKey ? pickedRow : undefined}
+                data-fill-highlighted={highlightKey === key || pickedKey === key ? "true" : undefined}
+                data-other={inPicked(fill) ? undefined : ""}
                 onMouseEnter={() => onHighlight(key)}
                 onClick={() => onPick(fill)}
               >
                 <td>
-                  <span className={fill.side === "sell" ? "jrn-dn" : "jrn-up"}>
-                    {`${grouped ? `${rtIdx}회 ` : ""}${fill.side === "sell" ? "▼ 매도" : "▲ 매수"}${multi ? seq : ""}`}
-                  </span>
+                  <span className={fill.side === "sell" ? "jrn-dn" : "jrn-up"}>{fill.side === "sell" ? "매도" : "매수"}</span>
                 </td>
                 <td>
-                  <button type="button" className="jrn-fill-at" title="이 시각으로 이동" data-hover-tooltip="">
-                    {fill.day !== day ? `${dayShortLabel(fill.day)} ${fill.timeLabel}` : fill.timeLabel}
-                  </button>
+                  <button type="button" className="jrn-fill-at">{`${dayShortLabel(fill.day)} ${fill.timeLabel}`}</button>
                 </td>
                 <td>{formatWon(fill.price, false)}</td>
                 <td>{fill.qty.toLocaleString("ko-KR")}</td>

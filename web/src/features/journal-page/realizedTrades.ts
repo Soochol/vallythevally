@@ -1,5 +1,5 @@
 import type { RealizedDaySale } from "../../api/realizedSales";
-import type { JournalFill, JournalFilters, JournalQuickFilter, JournalSort, JournalSummary, JournalSymbolGroup, JournalTrade } from "./journalTypes";
+import type { JournalFill, JournalFilters, JournalQuickFilter, JournalSummary, JournalTrade } from "./journalTypes";
 
 export interface OpenSale extends RealizedDaySale {
   readonly key: string;
@@ -13,10 +13,6 @@ export const SALE_STATUS_TEXT: Record<SaleStatus, string> = {
   unasked: "체결 내역 받기 전",
   unmatched: "산 기록 없음",
 };
-
-export type JournalListRow =
-  | { readonly kind: "group"; readonly key: string; readonly day: string; readonly net: number; readonly group: JournalSymbolGroup }
-  | { readonly kind: "sale"; readonly key: string; readonly day: string; readonly net: number; readonly sale: OpenSale };
 
 export const saleKey = (day: string, code: string): string => `${day}|${code}`;
 
@@ -104,23 +100,4 @@ export function summaryWithSales(summary: JournalSummary, sales: readonly OpenSa
     net,
     retPct: buyAmt > 0 ? (net / buyAmt) * 100 : 0,
   };
-}
-
-export function listRows(
-  groups: readonly JournalSymbolGroup[],
-  sales: readonly OpenSale[],
-  sort: JournalSort,
-  sortDir: 1 | -1,
-  afterCost: boolean,
-): readonly JournalListRow[] {
-  const groupRows = groups.map((group) => ({ kind: "group", key: group.key, day: group.day, net: group.net, group }) as const);
-  if (sales.length === 0) return groupRows;
-  const saleRows = sales.map((sale) => ({ kind: "sale", key: sale.key, day: sale.day, net: salePnl(sale, afterCost), sale }) as const);
-  const retOf = (row: JournalListRow) => (row.kind === "group" ? row.group.retPct : saleRetPct(row.sale, afterCost));
-  const compare = (left: JournalListRow, right: JournalListRow): number => {
-    if (sort === "pnl") return left.net - right.net;
-    if (sort === "ret") return retOf(left) - retOf(right);
-    return left.day.localeCompare(right.day);
-  };
-  return [...groupRows, ...saleRows].sort((left, right) => compare(left, right) * sortDir);
 }

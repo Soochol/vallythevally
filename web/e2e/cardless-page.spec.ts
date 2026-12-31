@@ -56,7 +56,7 @@ const openReview: CardlessView["open"] = async (page, scenario) => {
 const openAnalytics: CardlessView["open"] = async (page, scenario) => {
   await openJournal(page, scenario);
   await page.getByTestId("journal-go-analytics").click();
-  await expect(page.locator(".jrn-an-hero")).toBeVisible();
+  await expect(page.locator(".jrn-income-table")).toBeVisible();
 };
 
 const openBacktest = (part: "결과" | "매매 표"): CardlessView["open"] => async (page, scenario) => {
@@ -73,7 +73,7 @@ const WORK_VIEWS: readonly CardlessView[] = [
   { name: "히트맵 테마 크게", open: openHeatmap("zoom=chips", ".hm-zoom-side"), boxes: ".hm-zoom-side", titles: ["page-frame-title", "page-section-title"], dividers: 0 },
   { name: "매매 복기", open: openJournal, boxes: ".jrn-list-col, .jrn-detail-col", titles: ["page-section-title", "page-part-title"], dividers: 1, hiddenTitle: true },
   { name: "매매 복기 분석", open: openReview, boxes: ".jrn-band-head", titles: ["page-section-title", "page-part-title"], dividers: 0, hiddenTitle: true },
-  { name: "매매 복기 수익 분석", open: openAnalytics, boxes: ".jrn-an-hero", titles: ["page-section-title"], dividers: 0, hiddenTitle: true },
+  { name: "매매 복기 수익 현황", open: openAnalytics, boxes: ".jrn-income-sum", titles: [], dividers: 0, hiddenTitle: true },
   ...(["결과", "매매 표"] as const).map((part): CardlessView => ({
     name: `백테스트 ${part}`,
     open: openBacktest(part),
@@ -259,13 +259,10 @@ test("히트맵 테마 크게 보기의 요약 줄은 옆 칸 높이만큼 늘�
 });
 
 for (const theme of THEMES) {
-  test(`${theme}: 매매 복기와 백테스트에 남는 면은 옅은 면이다`, async ({ page, scenario }) => {
+  test(`${theme}: 백테스트에 남는 면은 옅은 면이다`, async ({ page, scenario }) => {
     await useLook(page, theme);
-    await openAnalytics(page, scenario);
-    await page.getByRole("group", { name: "기간별 보기" }).getByRole("button", { name: "달력", exact: true }).click();
-    const well = await tokenColor(page, "--page-well");
-    await expectSurfaces(page, ["button.jrn-cal-c:not(.jrn-cal-up, .jrn-cal-dn, .jrn-cal-empty, .jrn-cal-out)"], well);
     await openBacktest("결과")(page, scenario);
+    const well = await tokenColor(page, "--page-well");
     await expectSurfaces(page, [".bt-speech-input"], well);
   });
 }

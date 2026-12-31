@@ -63,7 +63,7 @@ export function tradingExecutionHistoryQuery(
   asked: AskedDays = "all",
 ) {
   return queryOptions({
-    queryKey: [...TRADING_EXECUTION_HISTORY_QUERY_KEY, accountRef ?? "", range?.[0] ?? "all", range?.[1] ?? "all", asked === "all" ? "all" : (asked?.join("~") ?? "saved")],
+    queryKey: [...TRADING_EXECUTION_HISTORY_QUERY_KEY, accountRef ?? "", range?.[0] ?? "all", range?.[1] ?? "all", asked === "all" ? "all" : (asked?.map((range) => range.join("~")).join(",") ?? "saved")],
     queryFn: ({ signal }) => fetchTradingExecutionHistory(accountRef, range, signal, undefined, undefined, asked),
     ...HISTORY_READ_RETRY,
     enabled,

@@ -671,13 +671,15 @@ describe("받은 만큼 보이는 매매 복기", () => {
       ["휴대폰", true],
     ] as const)("자료가 새 객체로 다시 만들어져도 표와 차트의 강조가 남는다(%s)", async (_layout, phone) => {
       const { highlighted, charted, point, receiveAgain } = await openSamsung(phone);
-      point(1);
-      expect(highlighted()).toEqual([false, true]);
+      const sold = phone ? 1 : 0;
+      const onlySold = phone ? [false, true] : [true, false];
+      point(sold);
+      expect(highlighted()).toEqual(onlySold);
       expect(charted()).toBe("S1");
 
       await receiveAgain(MORE);
 
-      expect(highlighted()).toEqual([false, true]);
+      expect(highlighted()).toEqual(onlySold);
       expect(charted()).toBe("S1");
     });
 

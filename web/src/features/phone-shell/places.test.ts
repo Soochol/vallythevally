@@ -136,7 +136,7 @@ describe("휴대폰 자리 표", () => {
     ["menu", "/", "내 것"],
     ["chat", "/", "채팅"],
     ["journal", "/journal", "매매 복기"],
-    ["journal", "/journal/analytics", "수익 분석"],
+    ["journal", "/journal/analytics", "수익 현황"],
     ["backtest", "/backtest", "백테스트"],
     ["board", "/board", "게시판"],
     ["requests", "/requests", "요청사항"],

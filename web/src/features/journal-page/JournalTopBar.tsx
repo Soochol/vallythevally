@@ -1,4 +1,4 @@
-import { AllFillsButton, type FillRequest } from "./AllFillsRequest";
+import { HistoryStatus, type HistoryStatusProps } from "./HistoryStatus";
 import { PageFloat } from "../pages/PageDrop";
 import { Segmented } from "../ui/Segmented";
 import { Select } from "../menu/Select";
@@ -7,8 +7,7 @@ import { useBandHidden } from "./useBandHidden";
 import { useJournalStore } from "./journalStore";
 import { DEFAULT_TAGS, type JournalFilterKey, type JournalSummary } from "./journalTypes";
 
-interface Props {
-  readonly fillRequest: FillRequest | null;
+interface Props extends HistoryStatusProps {
   readonly periodLabel: string;
   readonly atToday: boolean;
   readonly today: string;
@@ -17,14 +16,9 @@ interface Props {
   readonly summary: JournalSummary;
   readonly reviewedCount: number;
   readonly tradeCount: number;
-  readonly isSyncingHistory: boolean;
-  readonly pendingDays: number;
-  readonly historyError: string | null;
-  readonly onRetryHistory: () => void;
 }
 
 export function JournalTopBar({
-  fillRequest,
   periodLabel,
   atToday,
   today,
@@ -33,22 +27,17 @@ export function JournalTopBar({
   summary,
   reviewedCount,
   tradeCount,
-  isSyncingHistory,
-  pendingDays,
-  historyError,
-  onRetryHistory,
+  ...status
 }: Props) {
   const period = useJournalStore((s) => s.period);
   const filters = useJournalStore((s) => s.filters);
   const quick = useJournalStore((s) => s.quick);
-  const demoMode = useJournalStore((s) => s.demoMode);
   const setPeriodType = useJournalStore((s) => s.setPeriodType);
   const stepPeriod = useJournalStore((s) => s.stepPeriod);
   const jumpToday = useJournalStore((s) => s.jumpToday);
   const setFilter = useJournalStore((s) => s.setFilter);
   const clearFilter = useJournalStore((s) => s.clearFilter);
   const setQuick = useJournalStore((s) => s.setQuick);
-  const setDemoMode = useJournalStore((s) => s.setDemoMode);
   const tone = toneClass(summary.net);
   const left = tradeCount - reviewedCount;
   const { header, bandHidden } = useBandHidden();
@@ -108,20 +97,7 @@ export function JournalTopBar({
             )}
           </div>
           <span className="jrn-grow" />
-          {isSyncingHistory && (
-            <span className="jrn-mute jrn-fs-xs" data-testid="journal-sync-status">
-              {pendingDays > 0 ? `동기화 중 (${pendingDays}일)` : "불러오는 중…"}
-            </span>
-          )}
-          {fillRequest !== null && <AllFillsButton request={fillRequest} />}
-          {historyError !== null && (
-            <button type="button" className="jrn-txt-btn" data-testid="journal-retry-history" onClick={onRetryHistory}>
-              {`${historyError} · 다시 시도`}
-            </button>
-          )}
-          {demoMode && (
-            <button type="button" className="jrn-txt-btn" onClick={() => setDemoMode(false)}>예시 닫기</button>
-          )}
+          <HistoryStatus {...status} />
           {bandHidden && (
             <div className="jrn-quiet-summary" data-testid="journal-quiet-summary">
               <b className={tone ? `jrn-${tone}` : ""}>{`${formatWon(summary.net)}원`}</b>
