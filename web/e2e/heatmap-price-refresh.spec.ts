@@ -127,7 +127,7 @@ const everSubscribed = (hub: FakeFeedHub) =>
 
 test("453종목 테마의 전체 히트맵은 다음 조회에서 바뀐 모든 칸이 바뀌고 허브의 주식 시세를 구독하지 않는다", async ({ page, scenario, hub }) => {
   const market = openMarket(scenario, themesOf(SYMBOL_COUNT));
-  await open(page, scenario, "/heatmap?view=board&size=equal&order=custom");
+  await open(page, scenario, "/heatmap?view=board&map=themes&size=equal&order=custom");
   await expect(main(page).locator(".hm-tile")).toHaveCount(SYMBOL_COUNT);
   await expect.poll(() => tileLabels(page)).toEqual(expectedLabels(market));
   await expect(freshness(page)).toContainText("자리는 5초마다 바꿈");
@@ -147,7 +147,7 @@ test("테마를 확대하면 그 테마 종목만 허브 실시간으로 받고,
   const market = openMarket(scenario, themes);
   const zoomed = themes[1]!;
   const code = zoomed.symbols[0]!;
-  await open(page, scenario, "/heatmap?view=board&size=equal&order=custom");
+  await open(page, scenario, "/heatmap?view=board&map=themes&size=equal&order=custom");
   await expect(tile(page, code)).toHaveAccessibleName(`${nameOf(code)} ${percent(market.rates.get(code)!)}`);
   await nextRefresh(page, market);
   expect(everSubscribed(hub)).toEqual([]);
@@ -182,7 +182,7 @@ for (const venue of ["combined", "nxt"] as const) {
     const code = themes[1]!.symbols[0]!;
     const boardLabel = () => `${nameOf(code)} ${percent(market.rates.get(code)!)}`;
     scenario.documents.saveUiState({ ...scenario.documents.uiState(), venue });
-    await open(page, scenario, "/heatmap?view=board&size=equal&order=custom");
+    await open(page, scenario, "/heatmap?view=board&map=themes&size=equal&order=custom");
     market.raise(3);
     await nextRefresh(page, market);
     await expect(tile(page, code)).toHaveAccessibleName(boardLabel());
@@ -200,7 +200,7 @@ test("다시 확대했을 때 허브가 들고 있던 옛 체결이 새 보드 �
   const themes = themesOf(18);
   const market = openMarket(scenario, themes);
   const code = themes[1]!.symbols[0]!;
-  await open(page, scenario, "/heatmap?view=board&size=equal&order=custom");
+  await open(page, scenario, "/heatmap?view=board&map=themes&size=equal&order=custom");
   await zoomIn(page, hub, themes[1]!);
   hubTrade(hub, code, { atMs: scenario.now + 1_000, price: 109_000, previousClose: 100_000 });
   await expect(tile(page, code)).toHaveAccessibleName(`${nameOf(code)} +9.00%`);

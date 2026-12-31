@@ -1,9 +1,9 @@
 import { shownPriceOf } from "../../lib/expectedQuote";
 import { copyKeyHeld } from "../../lib/copyKey";
-import { type DragEvent, memo, type RefObject, useCallback, useMemo, useRef, useState } from "react";
+import { type CSSProperties, type DragEvent, memo, type RefObject, useCallback, useMemo, useRef, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { formatKrwCompact, formatPercent, formatPrice } from "../../lib/format";
-import { rateSide } from "../../lib/heat/colors";
+import { type ColorRange, DEFAULT_COLOR_RANGE, rateFill, rateSide } from "../../lib/heat/colors";
 import { GripIcon, MoreIcon } from "../../ui/icons";
 import { useSendSymbol } from "../pages/sendSymbol";
 import { boardRows, sortRows, type SnapshotRow } from "./arrange";
@@ -15,11 +15,11 @@ import type { SortMode } from "./settings";
 import type { ThemeChoice } from "./themeQuickEdit";
 import { TileMenu, type TileMenuState } from "./TileMenu";
 import type { InlineEditActions } from "./useHeatmapInlineEdit";
+import type { Wings, WingSeat } from "./wings";
 
 export const MIN_STOCK_RATE_SCALE = 5;
-const TRADED_SHARE_BAR_PX = 64;
 
-export type RowVariant = "plain" | "table";
+export type RowVariant = "plain" | "wings";
 
 export type ListDrag =
   | { kind: "group"; themeId: string }
@@ -45,32 +45,18 @@ export function useVisibleThemes(
   }), [sections, names, sort, needle]);
 }
 
-export function RateBar({ rate, scale }: { rate: number | null; scale: number }) {
+function WingBar({ rate, scale, range }: { rate: number | null; scale: number; range: ColorRange }) {
   const share = rate === null ? 0 : Math.min(Math.abs(rate) / scale, 1);
-  return (
-    <span className="hm-rate-bar" data-side={rate === null ? "none" : rateSide(rate)} aria-hidden="true">
-      <i style={{ width: `${share * 50}%` }} />
-    </span>
-  );
-}
-
-function TradedShare({ traded, themeTraded }: { traded: number | null; themeTraded: number }) {
-  if (traded === null || themeTraded <= 0) return <span className="hm-traded-share" />;
-  const share = Math.min(traded / themeTraded, 1);
-  return (
-    <span className="hm-traded-share">
-      <i style={{ width: share * TRADED_SHARE_BAR_PX }} aria-hidden="true" />
-      {Math.round(share * 100)}%
-    </span>
-  );
+  return <i className="hm-wing-bar" aria-hidden="true" style={{ "--wing-share": share, backgroundColor: rate === null ? "var(--raised)" : rateFill(rate, range) } as CSSProperties} />;
 }
 
 interface RowProps {
   themeId: string;
   row: SnapshotRow;
   variant?: RowVariant;
-  themeTraded?: number;
+  seat?: WingSeat;
   rateScale?: number;
+  range?: ColorRange;
   desktop?: boolean;
   showMore?: boolean;
   dndEnabled: boolean;
@@ -101,8 +87,9 @@ export const ListRow = memo(function ListRow({
   themeId,
   row,
   variant = "plain",
-  themeTraded = 0,
+  seat,
   rateScale = MIN_STOCK_RATE_SCALE,
+  range = DEFAULT_COLOR_RANGE,
   desktop = true,
   showMore = !desktop,
   dndEnabled,
@@ -217,7 +204,7 @@ export const ListRow = memo(function ListRow({
   );
 
   return (
-    <li className="hm-list-item" data-drop-row={dropMark}>
+    <li className="hm-list-item" data-drop-row={dropMark} data-wing={seat?.side} style={seat && ({ "--wing-line": seat.line } as CSSProperties)}>
       <div
         role="button"
         tabIndex={0}
@@ -257,12 +244,11 @@ export const ListRow = memo(function ListRow({
         <span className="hm-list-row-grip" aria-hidden="true">
           <GripIcon size={11} />
         </span>
+        {variant === "wings" && <WingBar rate={rate} scale={rateScale} range={range} />}
         <span className="hm-list-name">{row.name}</span>
         {priceMarks}
         {rateMarks}
-        {variant === "table" && <RateBar rate={rate} scale={rateScale} />}
         <span className="hm-list-traded">{traded}</span>
-        {variant === "table" && <TradedShare traded={row.tradedMillionWon} themeTraded={themeTraded} />}
         {showMore && (
           <button
             type="button"
@@ -287,7 +273,9 @@ interface ThemeRowsProps {
   section: HeatmapSection;
   rows: readonly SnapshotRow[];
   variant?: RowVariant;
+  wings?: Wings;
   rateScale?: number;
+  range?: ColorRange;
   names: ReadonlyMap<SymbolCode, string>;
   themes: readonly ThemeChoice[];
   desktop: boolean;
@@ -305,7 +293,9 @@ export function ThemeRows({
   section,
   rows,
   variant,
+  wings,
   rateScale,
+  range,
   names,
   themes,
   desktop,
@@ -357,8 +347,9 @@ export function ThemeRows({
             themeId={section.key}
             row={row}
             variant={variant}
-            themeTraded={section.theme.summary?.tradedMillionWon}
+            seat={wings?.seats.get(row.code)}
             rateScale={rateScale}
+            range={range}
             desktop={desktop}
             showMore={showRowMore}
             dndEnabled={dndEnabled}
@@ -375,6 +366,7 @@ export function ThemeRows({
             onStockDragChange={onStockDragChange}
           />
         ))}
+        {wings?.still && <li className="hm-wing-still" aria-hidden="true" style={{ "--wing-line": wings.stillLine } as CSSProperties}>{wings.still}</li>}
       </ul>
       {menu && (
         <TileMenu

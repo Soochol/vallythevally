@@ -128,7 +128,7 @@ test("사용 중 화면에서 골라 담기 add-new와 replace 확인·되돌리
       { id: "mine-hold", name: "지주", symbols: ["028260"] },
     ],
   });
-  await page.goto("/heatmap?view=list");
+  await page.goto("/heatmap?view=list&order=custom");
 
   await expect(main(page).getByRole("region", { name: "반도체 목록" })).toBeVisible();
   await main(page).getByRole("button", { name: /^테마 추가$/ }).click();

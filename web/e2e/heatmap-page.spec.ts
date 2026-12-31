@@ -39,7 +39,7 @@ test("테마마다 타일 지도가 보이고 칸 색이 등락률 부호를 따
 
 test("색 범위를 ±3으로 바꾸면 범례와 칸 색이 바뀌고 주소에 남는다", async ({ page, scenario }) => {
   seedHeatmapThemes(scenario, table());
-  await page.goto("/heatmap?view=board");
+  await page.goto("/heatmap?view=board&map=themes");
   await expect(tile(page, "005930")).toBeVisible();
   const before = await fill(tile(page, "005930"));
   await (await valueGroup(page, "색 범위")).getByRole("button", { name: "±3%" }).click();
@@ -55,7 +55,7 @@ test("색 범위를 ±3으로 바꾸면 범례와 칸 색이 바뀌고 주소에
 
 test("크기 기준과 종목 정렬은 주소에 남고 툴바에서 바로 바뀐다", async ({ page, scenario }) => {
   seedHeatmapThemes(scenario, table());
-  await page.goto("/heatmap?view=board&size=equal&sort=name");
+  await page.goto("/heatmap?view=board&map=themes&size=equal&sort=name");
   await expect(tile(page, "005930")).toBeVisible();
   const a = (await tile(page, "005930").boundingBox())!;
   const b = (await tile(page, "000660").boundingBox())!;
@@ -78,7 +78,7 @@ test("실시간 프레임은 칸 색을 바로 바꾸지만 자리는 1분마다
   const rows = table();
   const asked = seedHeatmapThemes(scenario, rows);
   await page.clock.install({ time: scenario.now });
-  await page.goto("/heatmap?view=board&size=equal&order=custom");
+  await page.goto("/heatmap?view=board&map=themes&size=equal&order=custom");
   await expect(tile(page, "000660")).toHaveAttribute("data-side", "down");
   await pollSaved(() => watched(scenario, "000660")).toBe(true);
   const fetched = asked.length;
@@ -107,7 +107,7 @@ test("칸을 누르면 마지막 선택 연동 그룹 차트에 그 종목이 �
   scenario.documents.saveLayout({ ...layout, revision: layout.revision + 1, windows: [...withFirstChart(layout, { link: "a", symbol: "005930", venue: "combined" }), second] });
   await page.goto("/chart");
   await cell(page, 2).click();
-  await page.goto("/heatmap?view=board");
+  await page.goto("/heatmap?view=board&map=themes");
   await expect(page.getByRole("button", { name: /^보낼 연동 그룹/ })).toHaveCount(0);
   await tile(page, "028260").click();
   await expect(page).toHaveURL(/\/chart$/);
@@ -194,7 +194,7 @@ test("테마가 없으면 테마를 만들라고 안내한다", async ({ page, s
 
 test("히트맵 보기에서 검색하면 맞지 않는 칸이 흐려지고 자리는 그대로이며 보기를 바꿔도 검색어가 남는다", async ({ page, scenario }) => {
   seedHeatmapThemes(scenario, table());
-  await page.goto("/heatmap?view=board");
+  await page.goto("/heatmap?view=board&map=themes");
   await expect(tile(page, "005930")).toBeVisible();
 
   const positions = async () => main(page).locator(".hm-tile").evaluateAll((nodes) =>
@@ -236,7 +236,7 @@ test("히트맵 보기에서 검색하면 맞지 않는 칸이 흐려지고 자�
 
 test("/ 단축키로 검색창에 바로 포커스해 필터링하고 다시 / 를 누르면 기존 검색어가 선택된다", async ({ page, scenario }) => {
   seedHeatmapThemes(scenario, table());
-  await page.goto("/heatmap?view=board");
+  await page.goto("/heatmap?view=board&map=themes");
   await expect(tile(page, "005930")).toBeVisible();
 
   const search = main(page).getByRole("searchbox", { name: "종목·테마 검색" });

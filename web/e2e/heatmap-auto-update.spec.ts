@@ -314,7 +314,7 @@ test("켜진 상태에서는 5분 주기로 확인해 변경분을 합치고 내
     autoUpdatePref: { enabled: true, appliedVersion: 1, lastPoppedVersion: 1 },
   });
 
-  await page.goto("/heatmap?view=list");
+  await page.goto("/heatmap?view=list&order=custom");
   await expect(main(page).getByRole("region", { name: "반도체 목록" })).toBeVisible();
   await pollSaved(() => env.state.catalogGets).toBeGreaterThanOrEqual(1);
   expect(env.state.themePuts).toBe(0);
@@ -518,7 +518,7 @@ test("되돌리기는 업데이트 변경만 취소하고 스위치는 켜짐을
     autoUpdatePref: { enabled: true, appliedVersion: 1, lastPoppedVersion: 1 },
   });
 
-  await page.goto("/heatmap?view=list");
+  await page.goto("/heatmap?view=list&order=custom");
   const dialog = page.getByRole("dialog", { name: "추천 테마 업데이트" });
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "되돌리기" }).click();

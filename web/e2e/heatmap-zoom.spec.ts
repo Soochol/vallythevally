@@ -53,7 +53,7 @@ test("요약 줄이 상승·하락 수와 가장 많이 움직인 테마를 보�
   const rows = table();
   seedHeatmapThemes(scenario, rows);
   await countOverviewRenders(page);
-  await page.goto("/heatmap?view=board");
+  await page.goto("/heatmap?view=board&map=themes");
   await expect(overview(page)).toBeVisible();
   await expect(overview(page)).toContainText("▲2");
   await expect(overview(page)).toContainText("▼2");
@@ -146,7 +146,7 @@ test("확대 중 30초 보드가 다시 와도 확대 화면이 유지된다", a
 test("현재가 요청이 끝나기 전에도 한 줄 표시는 보드의 현재가를 보인다", async ({ page, scenario }) => {
   seedHeatmapThemes(scenario, table());
   const quotes = scenario.hold("/api/quotes");
-  await page.goto("/heatmap?view=board&order=custom&size=equal");
+  await page.goto("/heatmap?view=board&map=themes&order=custom&size=equal");
   await quotes.received;
   await tile(page, "005930").focus();
   await expect(readout(page)).toContainText("102,000");
@@ -157,7 +157,7 @@ test("현재가 요청이 끝나기 전에도 한 줄 표시는 보드의 현재
 test("지도에서 방향키로 초점이 옮겨 가고 Shift+F10과 터치 길게 누르기로 메뉴가 열린다", async ({ page, scenario }) => {
   seedHeatmapThemes(scenario, table());
   await page.clock.install({ time: scenario.now });
-  await page.goto("/heatmap?view=board&order=custom&size=equal");
+  await page.goto("/heatmap?view=board&map=themes&order=custom&size=equal");
   const first = tile(page, "005930");
   const second = tile(page, "000660");
   await expect(first).toBeVisible();

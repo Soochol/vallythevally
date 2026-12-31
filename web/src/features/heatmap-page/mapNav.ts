@@ -2,6 +2,13 @@ import type { TileRect } from "./treemap";
 
 export type NavDirection = "up" | "down" | "left" | "right";
 
+export const ARROW_TO_DIRECTION: Readonly<Record<string, NavDirection>> = {
+  ArrowUp: "up",
+  ArrowDown: "down",
+  ArrowLeft: "left",
+  ArrowRight: "right",
+};
+
 const DIRECTION_VECTOR: Record<NavDirection, readonly [number, number]> = {
   left: [-1, 0],
   right: [1, 0],

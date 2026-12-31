@@ -70,14 +70,14 @@ describe("기본값과 주소 파싱", () => {
       zoom: null,
     });
     expect(VIEW_DEFAULTS).toEqual({
-      list: { sort: "custom", order: "custom" },
+      list: { sort: "rate", order: "rate" },
       board: { sort: "rate", order: "rate" },
       leading: { sort: "rate", order: "rate" },
     });
     expect(defaultSettingsFor("list")).toEqual({
       view: "list",
-      sort: "custom",
-      order: "custom",
+      sort: "rate",
+      order: "rate",
       map: "all",
       size: "even",
       range: 8,
@@ -186,20 +186,20 @@ describe("기본값과 주소 파싱", () => {
     });
 
     const listDefaults = withSettings(
-      new URLSearchParams("sort=rate&order=rate"),
+      new URLSearchParams("sort=custom&order=custom&sector=chips"),
       defaultSettingsFor("list"),
     );
     expect(listDefaults.toString()).toBe("view=list");
     expect(parseSettings(listDefaults)).toEqual(defaultSettingsFor("list"));
 
-    const listRate = withSettings(
+    const listCustom = withSettings(
       new URLSearchParams(""),
-      { ...defaultSettingsFor("list"), sort: "rate", order: "rate" },
+      { ...defaultSettingsFor("list"), sort: "custom", order: "custom" },
     );
-    expect(listRate.get("view")).toBe("list");
-    expect(listRate.get("sort")).toBe("rate");
-    expect(listRate.get("order")).toBe("rate");
-    expect(parseSettings(listRate)).toEqual({ ...defaultSettingsFor("list"), sort: "rate", order: "rate" });
+    expect(listCustom.get("view")).toBe("list");
+    expect(listCustom.get("sort")).toBe("custom");
+    expect(listCustom.get("order")).toBe("custom");
+    expect(parseSettings(listCustom)).toEqual({ ...defaultSettingsFor("list"), sort: "custom", order: "custom" });
 
     const cleared = withSettings(boardZoomed, DEFAULT_SETTINGS);
     expect(cleared.toString()).toBe("code=1");
@@ -263,7 +263,7 @@ describe("저장 설정 파싱과 스토리지 입출력", () => {
     expect(partial).toEqual({
       view: "board",
       byView: {
-        list: { sort: "traded", order: "custom" },
+        list: { sort: "traded", order: "rate" },
         board: { sort: "rate", order: "custom" },
         leading: { sort: "rate", order: "rate" },
       },
@@ -319,7 +319,7 @@ describe("보기별 정렬·순서 독립 전환", () => {
     expect(boardChanged).toEqual({
       view: "board",
       byView: {
-        list: { sort: "custom", order: "custom" },
+        list: { sort: "rate", order: "rate" },
         board: { sort: "traded", order: "custom" },
         leading: { sort: "rate", order: "rate" },
       },
@@ -336,8 +336,8 @@ describe("보기별 정렬·순서 독립 전환", () => {
     );
     expect(toList.settings).toEqual({
       view: "list",
-      sort: "custom",
-      order: "custom",
+      sort: "rate",
+      order: "rate",
       map: "themes",
       size: "equal",
       range: 15,
@@ -404,11 +404,11 @@ describe("보기별 정렬·순서 독립 전환", () => {
       },
     });
 
-    const params = withViewSort(new URLSearchParams("view=list&sort=rate&range=3&zoom=chips"), "list", { sort: "custom" });
+    const params = withViewSort(new URLSearchParams("view=list&sort=custom&range=3&zoom=chips"), "list", { sort: "rate" });
     expect(params.toString()).toBe("view=list&range=3&zoom=chips");
 
-    const restored = withViewSort(params, "list", { sort: "rate", order: "traded" });
-    expect(restored.get("sort")).toBe("rate");
+    const restored = withViewSort(params, "list", { sort: "custom", order: "traded" });
+    expect(restored.get("sort")).toBe("custom");
     expect(restored.get("order")).toBe("traded");
     expect(restored.get("range")).toBe("3");
     expect(restored.get("zoom")).toBe("chips");

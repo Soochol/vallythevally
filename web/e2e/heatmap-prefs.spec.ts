@@ -13,7 +13,7 @@ const table = (): HeatmapTable => structuredClone(HEATMAP_TABLE);
 const rowCodes = (page: Page, themeName: string) =>
   listGroup(page, themeName).locator(".hm-list-row").evaluateAll((nodes) => nodes.map((node) => (node as HTMLElement).dataset.code));
 
-test("처음 여는 히트맵은 보드 보기·등락률 기본이고 리스트로 전환하면 내 순서가 기본이다", async ({ page, scenario }) => {
+test("처음 여는 히트맵은 보드 보기·등락률 기본이고 리스트로 전환해도 등락률이 기본이다", async ({ page, scenario }) => {
   seedHeatmapThemes(scenario, table());
   await page.goto("/heatmap");
 
@@ -32,9 +32,8 @@ test("처음 여는 히트맵은 보드 보기·등락률 기본이고 리스트
   await main(page).getByRole("tab", { name: "리스트" }).click();
   await expect(main(page).getByRole("group", { name: "종목 정렬", exact: true })).toBeVisible();
   await expect(main(page).getByRole("tab", { name: "리스트" })).toHaveAttribute("aria-selected", "true");
-  await expectChosen(page, "종목 정렬", "내 순서");
-  await expect((await valueGroup(page, "테마 순서")).getByRole("button", { name: "내 순서" })).toHaveAttribute("aria-pressed", "true");
-  await expect((await valueGroup(page, "종목 정렬")).getByRole("button", { name: "내 순서" })).toHaveAttribute("aria-pressed", "true");
+  await expectChosen(page, "종목 정렬", "등락률");
+  await expect((await valueGroup(page, "테마 순서")).getByRole("button", { name: "가중 평균 등락률" })).toHaveAttribute("aria-pressed", "true");
 });
 
 test("보기별 테마 순서와 종목 정렬이 독립이고 리스트에서 행을 끌어 내 순서로 바뀌어도 히트맵 정렬은 유지된다", async ({ page, scenario }) => {
@@ -55,10 +54,7 @@ test("보기별 테마 순서와 종목 정렬이 독립이고 리스트에서 �
 
   await main(page).getByRole("tab", { name: "리스트" }).click();
   await expect(main(page).getByRole("group", { name: "종목 정렬", exact: true })).toBeVisible();
-  await expectChosen(page, "종목 정렬", "내 순서");
-  await (await valueGroup(page, "테마 순서")).getByRole("button", { name: "가중 평균 등락률" }).click();
-  await (await valueGroup(page, "종목 정렬")).getByRole("button", { name: "등락률" }).click();
-  await page.keyboard.press("Escape");
+  await expectChosen(page, "종목 정렬", "등락률");
   await expect.poll(() => rowCodes(page, "반도체")).toEqual(["028260", "005930", "000660"]);
 
   await main(page).getByRole("tab", { name: "히트맵" }).click();

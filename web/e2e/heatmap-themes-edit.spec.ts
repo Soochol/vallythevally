@@ -19,7 +19,7 @@ test("테마 줄을 위·아래 절반에 끌어 놓으면 앞·뒤로 옮겨지
   await page.goto("/heatmap?view=list&order=rate");
   await expect.poll(() => groupNames(page)).toEqual(["지주", "반도체"]);
   await themeItem(page, "반도체").dragTo(themeItem(page, "지주"), { targetPosition: { x: 10, y: 4 } });
-  await expect(page).not.toHaveURL(/[?&]order=/);
+  await expect(page).toHaveURL(/[?&]order=custom(&|$)/);
   await expect.poll(() => groupNames(page)).toEqual(["반도체", "지주"]);
   await pollSaved(() => storedShape(scenario).map(([name]) => name)).toEqual(["반도체", "지주"]);
 
@@ -57,7 +57,7 @@ test("종목을 같은 그룹 안에서 끌어 순서를 바꾸면 내 순서로
   await expect.poll(() => rowCodes(page, "반도체")).toEqual(["028260", "005930", "000660"]);
 
   await rowOf("000660").dragTo(rowOf("028260"), { targetPosition: { x: 40, y: 2 } });
-  await expect(page).not.toHaveURL(/[?&]sort=/);
+  await expect(page).toHaveURL(/[?&]sort=custom(&|$)/);
   await expectChosen(page, "종목 정렬", "내 순서");
   await expect.poll(() => rowCodes(page, "반도체")).toEqual(["000660", "028260", "005930"]);
   await pollSaved(() => storedShape(scenario)).toEqual([["반도체", ["000660", "028260", "005930"]]]);
@@ -78,7 +78,7 @@ test("종목을 같은 그룹 안에서 끌어 순서를 바꾸면 내 순서로
 
 test("종목을 왼쪽 테마로 끌면 이동하고 Ctrl+드래그하면 복제된다", async ({ page, scenario }) => {
   seedHeatmapThemes(scenario, table());
-  await page.goto("/heatmap?view=list");
+  await page.goto("/heatmap?view=list&order=custom&sort=custom");
   const rowIn = (themeName: string, code: string) => listGroup(page, themeName).locator(`.hm-list-row[data-code="${code}"]`);
 
   await rowIn("반도체", "000660").dragTo(themeItem(page, "지주"));

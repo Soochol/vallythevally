@@ -75,7 +75,7 @@ export const SCENES: { readonly [Id in ScreenId]: SceneOf<Id> } = {
   "page-home": { url: "/", prepare: serveMarketRankings, ready: "[data-testid=logged-in-home] .rv-plot", scroll: ".page-stage" },
   "page-workspace": { url: `/chart?symbol=${CODE}`, prepare: (scenario) => { serveWatchlist(scenario); serveMarketData(scenario); }, ready: '[data-bar-count]:not([data-bar-count="0"])', scroll: ".overflow-y-auto:has(li[data-code])" },
   "page-market": { url: "/market", prepare: serveMarketRankings, ready: "[data-testid=logged-in-home] .rv-plot", scroll: ".page-stage" },
-  "page-heatmap": { url: "/heatmap", prepare: serveHeatmap, ready: ".hm-tile" },
+  "page-heatmap": { url: "/heatmap", prepare: serveHeatmap, ready: ".hm-theme-cell" },
   "page-heatmap-list": { url: "/heatmap?view=list", prepare: serveHeatmap, ready: ".hm-theme-detail", scroll: ".hm-theme-nav" },
   "page-etf": { url: "/etf", prepare: () => undefined, ready: ".eb-block-fill", scroll: ".page-stage" },
   "page-board": { url: "/board", prepare: serveBoard, ready: ".bl-row", scroll: ".page-stage" },

@@ -10,7 +10,7 @@ import { DialogFrame } from "../../ui/DialogParts";
 import { CloseIcon } from "../../ui/icons";
 import { useSendSymbol } from "../pages/sendSymbol";
 import type { Arrangement, SnapshotRow } from "./arrange";
-import { type NavDirection, nearestInDirection } from "./mapNav";
+import { ARROW_TO_DIRECTION, type NavDirection, nearestInDirection } from "./mapNav";
 import type { HeatmapSettings } from "./settings";
 import { TileMenu, type TileMenuState } from "./TileMenu";
 import { pointAtTile } from "./tileReadout";
@@ -27,13 +27,6 @@ export const MAP_HEIGHT = 90;
 
 const LONG_PRESS_MS = 500;
 const LONG_PRESS_MOVE_PX = 8;
-
-const ARROW_TO_DIRECTION: Record<string, NavDirection> = {
-  ArrowUp: "up",
-  ArrowDown: "down",
-  ArrowLeft: "left",
-  ArrowRight: "right",
-};
 
 interface TileProps {
   themeId: string;
@@ -265,6 +258,7 @@ export interface ThemeMapProps {
   measuredSize?: Size;
   fill?: boolean;
   edit?: InlineEditActions;
+  onMenuChange?(open: boolean): void;
 }
 
 export const ThemeMap = memo(function ThemeMap({
@@ -280,6 +274,7 @@ export const ThemeMap = memo(function ThemeMap({
   measuredSize,
   fill = false,
   edit,
+  onMenuChange,
 }: ThemeMapProps) {
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const client = useQueryClient();
@@ -292,6 +287,13 @@ export const ThemeMap = memo(function ThemeMap({
   const [pointedCode, setPointedCode] = useState<SymbolCode | null>(null);
   const [sheetCode, setSheetCode] = useState<SymbolCode | null>(null);
   const [activeCode, setActiveCode] = useState<SymbolCode | null>(null);
+
+  const menuOpen = menu !== null;
+  useEffect(() => {
+    if (!menuOpen) return;
+    onMenuChange?.(true);
+    return () => onMenuChange?.(false);
+  }, [menuOpen, onMenuChange]);
 
   const pressTimer = useRef<number | null>(null);
   const pressOrigin = useRef<{ x: number; y: number } | null>(null);

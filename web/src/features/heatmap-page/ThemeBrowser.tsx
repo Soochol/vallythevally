@@ -1,7 +1,7 @@
-import { type DragEvent, type KeyboardEvent, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
+import { type DragEvent, Fragment, type KeyboardEvent, type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { COPY_KEY_NAME, copyKeyHeld } from "../../lib/copyKey";
 import { formatKrwCompact, formatPercent } from "../../lib/format";
-import { rateSide } from "../../lib/heat/colors";
+import { needsStrongInk, rateFill, rateSide } from "../../lib/heat/colors";
 import { TOUCH_QUERY, useMediaQuery } from "../../lib/media";
 import { SortIcon } from "../../ui/icons";
 import { ColHead } from "../ui/ColHead";
@@ -12,20 +12,33 @@ import type { HeatmapSection } from "./HeatmapPage";
 import { normalizeSearchQuery } from "./search";
 import { type HeatmapSettings, type HeatmapSettingsPatch, ORDER_LABEL, SORT_LABEL, type SortMode } from "./settings";
 import { useThemeSelection } from "./themeSelection";
-import { type ListDrag, MIN_STOCK_RATE_SCALE, RateBar, ThemeRows, useVisibleThemes, type VisibleTheme } from "./ThemeRows";
+import { type ListDrag, MIN_STOCK_RATE_SCALE, ThemeRows, useVisibleThemes, type VisibleTheme } from "./ThemeRows";
 import type { InlineEditActions } from "./useHeatmapInlineEdit";
 import { useHoverPlate } from "./useHoverPlate";
-import { useNumberColumnStyle } from "./widestNumbers";
-
-const MIN_THEME_RATE_SCALE = 3;
+import { stillLabel, widestRate, wingsOf } from "./wings";
 
 type ThemePanel = { kind: "adding" | "renaming" | "deleting"; themeId: string };
-
-const widestRate = (rates: readonly (number | null)[], floor: number) => Math.max(floor, ...rates.map((rate) => Math.abs(rate ?? 0)));
 
 function weightedOf(section: HeatmapSection) {
   const rate = section.theme.summary?.weightedRate ?? null;
   return { rate, text: rate === null ? "–" : formatPercent(rate), side: rate === null ? "none" : rateSide(rate) };
+}
+
+type ThemeSide = "up" | "still" | "down";
+
+function sideLabel(side: ThemeSide, themes: readonly VisibleTheme[]): string | null {
+  if (side === "up") return `오른 테마 ${themes.length}`;
+  if (side === "down") return `내린 테마 ${themes.length}`;
+  const unquoted = themes.filter(({ section }) => weightedOf(section).rate === null).length;
+  return stillLabel(themes.length - unquoted, unquoted);
+}
+
+function themesBySide(themes: readonly VisibleTheme[]): { side: ThemeSide; themes: VisibleTheme[] }[] {
+  const sideOf = ({ section }: VisibleTheme): ThemeSide => {
+    const { side } = weightedOf(section);
+    return side === "up" || side === "down" ? side : "still";
+  };
+  return (["up", "still", "down"] as const).map((side) => ({ side, themes: themes.filter((theme) => sideOf(theme) === side) })).filter((group) => group.themes.length > 0);
 }
 
 interface SortPickProps<T extends string> {
@@ -73,7 +86,7 @@ function StockPlates({ children }: { children: ReactNode }) {
 interface ThemeItemProps {
   section: HeatmapSection;
   selected: boolean;
-  rateScale: number;
+  range: HeatmapSettings["range"];
   dndEnabled: boolean;
   dragRef: RefObject<ListDrag | null>;
   edit: InlineEditActions;
@@ -82,7 +95,7 @@ interface ThemeItemProps {
   onStockDragChange(dragging: boolean): void;
 }
 
-function ThemeItem({ section, selected, rateScale, dndEnabled, dragRef, edit, onSelect, onStep, onStockDragChange }: ThemeItemProps) {
+function ThemeItem({ section, selected, range, dndEnabled, dragRef, edit, onSelect, onStep, onStockDragChange }: ThemeItemProps) {
   const root = useRef<HTMLLIElement>(null);
   const [dragging, setDragging] = useState(false);
   const [themeDrop, setThemeDrop] = useState<"before" | "after" | null>(null);
@@ -166,13 +179,19 @@ function ThemeItem({ section, selected, rateScale, dndEnabled, dragRef, edit, on
         }}
       >
         <span className="hm-theme-name">{section.title}</span>
-        <RateBar rate={weighted.rate} scale={rateScale} />
-        <span className="hm-theme-rate" data-side={weighted.side}>{weighted.text}</span>
         {stockDrop ? (
           <span className="hm-list-drop-pill" data-mode={stockDrop}>{stockDrop === "copy" ? "+ 복제" : "이동"}</span>
         ) : (
           <span className="hm-theme-traded">{summary ? formatKrwCompact(summary.tradedMillionWon, "short") : "–"}</span>
         )}
+        <span
+          className="hm-theme-chip"
+          data-side={weighted.side}
+          data-strong={weighted.rate !== null && needsStrongInk(weighted.rate, range)}
+          style={{ backgroundColor: weighted.rate === null ? "var(--raised)" : rateFill(weighted.rate, range) }}
+        >
+          {weighted.text}
+        </span>
       </div>
     </li>
   );
@@ -191,7 +210,7 @@ interface ThemeDetailProps extends Pick<ListProps, "settings" | "names" | "theme
 
 function ThemeDetail({ theme: { section, rows }, settings, names, themes, searching, panel, dragRef, edit, onZoom, onPanel, onDelete, onChange, onStockDragChange }: ThemeDetailProps) {
   const touch = useMediaQuery(TOUCH_QUERY);
-  const numberColumnStyle = useNumberColumnStyle(rows);
+  const wings = useMemo(() => wingsOf(rows), [rows]);
   const weighted = weightedOf(section);
   const summary = section.theme.summary;
   const { title } = section;
@@ -250,27 +269,30 @@ function ThemeDetail({ theme: { section, rows }, settings, names, themes, search
           <button type="button" onClick={() => onPanel("adding")}>+ 종목 추가</button>
         </div>
       ) : (
-        <div key={section.key} className="hm-theme-table" style={numberColumnStyle}>
+        <div key={section.key} className="hm-theme-table">
           <ColHead data-surface="page" className="hm-theme-colhead" role="group" aria-label="종목 정렬">
             <div className="hm-theme-cols">
               <span className="hm-sort-lead">
                 <b className="hm-sort-count">종목 {rows.length}</b>
                 <SortPick value="custom" current={settings.sort} label={SORT_LABEL.custom} onPick={sortBy} />
                 <SortPick value="name" current={settings.sort} label={SORT_LABEL.name} onPick={sortBy} />
+                <SortPick value="rate" current={settings.sort} label={SORT_LABEL.rate} onPick={sortBy} />
+                <SortPick value="traded" current={settings.sort} label={SORT_LABEL.traded} onPick={sortBy} />
               </span>
-              <span>현재가</span>
-              <span data-align="end"><SortPick value="rate" current={settings.sort} label={SORT_LABEL.rate} onPick={sortBy} /></span>
-              <span />
-              <span data-align="end"><SortPick value="traded" current={settings.sort} label={SORT_LABEL.traded} onPick={sortBy} /></span>
-              <span>테마 안 비중</span>
             </div>
           </ColHead>
+          <div className="hm-wing-heads">
+            <span data-side="down">내린 종목 {wings.down}</span>
+            <span data-side="up">오른 종목 {wings.up}</span>
+          </div>
           <StockPlates>
             <ThemeRows
               section={section}
               rows={rows}
-              variant="table"
-              rateScale={widestRate(rows.map((row) => row.changeRate), MIN_STOCK_RATE_SCALE)}
+              variant="wings"
+              wings={wings}
+              rateScale={widestRate(rows, MIN_STOCK_RATE_SCALE)}
+              range={settings.range}
               names={names}
               themes={themes}
               desktop
@@ -300,7 +322,9 @@ export function ThemeBrowser({ orderSettled, sections, settings, names, themes, 
   const [draggingStock, setDraggingStock] = useState(false);
   const dragRef = useRef<ListDrag | null>(null);
   const searching = normalizeSearchQuery(query) !== "";
-  const visible = useVisibleThemes(sections, names, settings.sort, query);
+  const found = useVisibleThemes(sections, names, settings.sort, query);
+  const sides = useMemo(() => (settings.order === "rate" ? themesBySide(found) : null), [settings.order, found]);
+  const visible = useMemo(() => sides?.flatMap((group) => group.themes) ?? found, [sides, found]);
   const shown = visible.find(({ section }) => section.key === selectedId) ?? visible[0];
   const firstId = sections[0]?.key;
   const selectionMissing = !sections.some((section) => section.key === selectedId);
@@ -319,7 +343,6 @@ export function ThemeBrowser({ orderSettled, sections, settings, names, themes, 
   if (!shown) return <EmptyState title="조건에 맞는 종목이 없습니다" />;
 
   const shownId = shown.section.key;
-  const rateScale = widestRate(visible.map(({ section }) => weightedOf(section).rate), MIN_THEME_RATE_SCALE);
   const step = (event: KeyboardEvent<HTMLElement>, by: 1 | -1) => {
     const items = [...event.currentTarget.closest("ul")!.querySelectorAll<HTMLElement>(".hm-theme-pick")];
     const index = items.indexOf(event.currentTarget) + by;
@@ -347,24 +370,29 @@ export function ThemeBrowser({ orderSettled, sections, settings, names, themes, 
               <b className="hm-sort-count">테마 {visible.length}</b>
               <SortPick value="custom" current={settings.order} label={ORDER_LABEL.custom} onPick={orderBy} />
             </span>
-            <span data-align="end"><SortPick value="rate" current={settings.order} label={ORDER_LABEL.rate} text="등락률" onPick={orderBy} /></span>
             <span data-align="end"><SortPick value="traded" current={settings.order} label={ORDER_LABEL.traded} onPick={orderBy} /></span>
+            <span data-align="end"><SortPick value="rate" current={settings.order} label={ORDER_LABEL.rate} text="등락률" onPick={orderBy} /></span>
           </div>
         </ColHead>
         <ThemeList>
-          {visible.map(({ section }) => (
-            <ThemeItem
-              key={section.key}
-              section={section}
-              selected={section.key === shownId}
-              rateScale={rateScale}
-              dndEnabled={!searching}
-              dragRef={dragRef}
-              edit={edit}
-              onSelect={select}
-              onStep={step}
-              onStockDragChange={setDraggingStock}
-            />
+          {(sides ?? [{ side: null, themes: visible }]).map((group) => (
+            <Fragment key={group.side}>
+              {group.side && <li className="hm-theme-side" data-side={group.side} aria-hidden="true">{sideLabel(group.side, group.themes)}</li>}
+              {group.themes.map(({ section }) => (
+                <ThemeItem
+                  key={section.key}
+                  section={section}
+                  selected={section.key === shownId}
+                  range={settings.range}
+                  dndEnabled={!searching}
+                  dragRef={dragRef}
+                  edit={edit}
+                  onSelect={select}
+                  onStep={step}
+                  onStockDragChange={setDraggingStock}
+                />
+              ))}
+            </Fragment>
           ))}
         </ThemeList>
       </div>

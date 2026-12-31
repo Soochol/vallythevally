@@ -49,7 +49,7 @@ export interface HeatmapSettings {
 export type HeatmapSettingsPatch = Partial<Omit<HeatmapSettings, "zoom">>;
 
 export const VIEW_DEFAULTS: Readonly<Record<HeatmapView, ViewSortPrefs>> = {
-  list: { sort: "custom", order: "custom" },
+  list: { sort: "rate", order: "rate" },
   board: { sort: "rate", order: "rate" },
   leading: { sort: "rate", order: "rate" },
 };
@@ -182,6 +182,7 @@ export function withSettings(params: URLSearchParams, next: HeatmapSettings): UR
   const out = new URLSearchParams(params);
   out.delete("source");
   out.delete("theme");
+  out.delete("sector");
   const defaults = defaultSettingsFor(next.view);
   setOrDelete(out, "view", next.view, DEFAULT_PREFS.view);
   setOrDelete(out, "sort", next.sort, defaults.sort);
