@@ -6,6 +6,7 @@ const STATUS_SENTENCE: Record<SaleStatus, string> = {
   receiving: "체결 내역을 불러오는 중입니다",
   unasked: "체결 내역을 받으면 차트에 산 자리와 판 자리가 보입니다",
   failed: "체결 내역을 불러오지 못했습니다",
+  unavailable: "오래되어 체결 내역을 받을 수 없습니다. 손익은 증권사가 준 값입니다",
   unmatched: "받은 체결에 산 기록이 없어 거래로 묶지 않았습니다. 손익은 증권사가 준 값입니다",
 };
 

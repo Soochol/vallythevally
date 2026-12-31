@@ -1,0 +1,62 @@
+import { beforeEach, describe, expect, test } from "vitest";
+import { buildPeriodPnlRows, computeHistoryQueryRange } from "./journalEngine";
+import { useJournalStore } from "./journalStore";
+import { periodLabel, periodOfRange } from "./pickedPeriod";
+
+const TODAY = "2026-12-11";
+const opening = useJournalStore.getState();
+
+describe("매매복기의 직접 고른 기간", () => {
+  beforeEach(() => useJournalStore.setState(opening, true));
+
+  test.each([
+    [["2026-12-03", "2026-12-03"], { type: "day", anchor: "2026-12-03" }],
+    [["2026-08-01", "2026-08-31"], { type: "month", anchor: "2026-08-31" }],
+    [["2026-12-01", TODAY], { type: "month", anchor: TODAY }],
+    [["2025-01-01", "2025-12-31"], { type: "year", anchor: "2025-12-31" }],
+    [["2026-08-03", "2026-10-07"], { type: "range", anchor: "2026-08-03", end: "2026-10-07" }],
+  ] as const)("%s", (range, period) => {
+    expect(periodOfRange(range, TODAY)).toEqual(period);
+  });
+
+  test("같은 길이만큼 옮기고 오늘로 돌아온다", () => {
+    const store = useJournalStore.getState();
+    store.setPeriod(periodOfRange(["2026-11-02", "2026-11-11"], TODAY));
+    store.stepPeriod(-1, TODAY);
+    expect(useJournalStore.getState().period).toEqual({ type: "range", anchor: "2026-10-23", end: "2026-11-01" });
+    store.jumpToday(TODAY);
+    expect(useJournalStore.getState().period).toEqual({ type: "range", anchor: "2026-12-02", end: TODAY });
+    store.stepPeriod(1, TODAY);
+    expect(useJournalStore.getState().period).toEqual({ type: "range", anchor: "2026-12-02", end: TODAY });
+  });
+
+  test("단위를 누르면 고른 기간의 끝 날이 든 단위로 간다", () => {
+    const store = useJournalStore.getState();
+    store.setPeriod(periodOfRange(["2026-08-03", "2026-10-07"], TODAY));
+    store.setPeriodType("month");
+    expect(useJournalStore.getState().period).toEqual({ type: "month", anchor: "2026-10-07" });
+  });
+
+  test("긴 기간의 손익 표는 달마다 묶어 연다", () => {
+    const store = useJournalStore.getState();
+    store.setPeriod(periodOfRange(["2026-11-02", "2026-11-11"], TODAY));
+    expect(useJournalStore.getState().periodGrain).toBe("day");
+    store.setPeriod(periodOfRange(["2024-12-12", TODAY], TODAY));
+    expect(useJournalStore.getState().periodGrain).toBe("month");
+  });
+
+  test("이름은 다른 탭과 같고 체결은 산 날을 찾을 만큼 앞에서부터 묻는다", () => {
+    const period = periodOfRange(["2026-08-03", "2026-10-07"], TODAY);
+    expect(periodLabel(period, ["2026-08-03", "2026-10-07"], TODAY)).toBe("8.3 – 10.7");
+    expect(periodLabel(period, ["2026-09-12", TODAY], TODAY)).toBe("최근 3개월");
+    expect(computeHistoryQueryRange(period, TODAY)).toEqual(["2026-07-20", "2026-10-07"]);
+  });
+
+  test("앞뒤가 잘린 달은 일부라고 표시한다", () => {
+    const rows = buildPeriodPnlRows({
+      trades: [], periodType: "range", grain: "month", range: ["2026-08-20", "2026-10-31"], today: TODAY,
+      afterCost: true, showEmpty: true, sortKey: "time", sortDir: 1,
+    });
+    expect(rows.map(({ startDay, flag }) => [startDay, flag])).toEqual([["2026-08-01", "partial"], ["2026-09-01", null], ["2026-10-01", null]]);
+  });
+});

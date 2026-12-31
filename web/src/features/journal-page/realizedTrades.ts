@@ -5,12 +5,13 @@ export interface OpenSale extends RealizedDaySale {
   readonly key: string;
 }
 
-export type SaleStatus = "receiving" | "unasked" | "failed" | "unmatched";
+export type SaleStatus = "receiving" | "unasked" | "failed" | "unavailable" | "unmatched";
 
 export const SALE_STATUS_TEXT: Record<SaleStatus, string> = {
   receiving: "체결 내역 받는 중",
   failed: "체결 내역 받지 못함",
   unasked: "체결 내역 받기 전",
+  unavailable: "체결 내역 없음",
   unmatched: "산 기록 없음",
 };
 

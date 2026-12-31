@@ -48,12 +48,18 @@ export interface UnitLabel {
 }
 
 export interface PeriodPreset {
-  readonly label: string;
+  readonly name: string;
   readonly range: DayRange;
 }
 
 const WEEKDAY = ["일", "월", "화", "수", "목", "금", "토"] as const;
-const PRESET_MONTHS = [1, 3, 6, 9, 12, 24] as const;
+const PRESET_MONTHS = [
+  ["1개월", 1],
+  ["3개월", 3],
+  ["6개월", 6],
+  ["1년", 12],
+  ["2년", 24],
+] as const;
 const DEMO_YEARS_BACK = 2;
 const DEMO_THIN_DAYS = 10;
 const NO_SUMS: IncomeSums = { buy: 0, sell: 0, cost: 0, pnl: 0 };
@@ -99,12 +105,17 @@ export const daysIn = ([from, to]: DayRange): number => Math.round((parseDayUtcM
 
 export const reachesToday = (range: DayRange, today: string): boolean => range[1] >= today;
 
-function shiftedMonth([from, to]: DayRange, dir: -1 | 1, first: string, today: string): DayRange | null | "not-month" {
-  const year = yearOf(from);
-  const month = monthOf(from);
-  const whole = dateOf(from) === 1 && from.slice(0, 7) === to.slice(0, 7) && (to === monthLast(year, month) || to === today);
-  if (!whole) return "not-month";
-  const start = monthFirst(year, month + dir);
+export const yearRange = (year: number, first: string, today: string): DayRange => [later(`${year}-01-01`, first), earlier(`${year}-12-31`, today)];
+
+export const isWholeYear = ([from, to]: DayRange, today: string): boolean =>
+  from.endsWith("-01-01") && yearOf(from) === yearOf(to) && (to.endsWith("-12-31") || to === today);
+
+export const isWholeMonth = ([from, to]: DayRange, today: string): boolean =>
+  dateOf(from) === 1 && from.slice(0, 7) === to.slice(0, 7) && (to === monthLast(yearOf(from), monthOf(from)) || to === today);
+
+function shiftedMonth(range: DayRange, dir: -1 | 1, first: string, today: string): DayRange | null | "not-month" {
+  if (!isWholeMonth(range, today)) return "not-month";
+  const start = monthFirst(yearOf(range[0]), monthOf(range[0]) + dir);
   const next = monthRange(yearOf(start), monthOf(start), first, today);
   return next[0] > next[1] ? null : next;
 }
@@ -112,6 +123,10 @@ function shiftedMonth([from, to]: DayRange, dir: -1 | 1, first: string, today: s
 export function steppedRange(range: DayRange, dir: -1 | 1, first: string, today: string): DayRange | null {
   const month = shiftedMonth(range, dir, first, today);
   if (month !== "not-month") return month;
+  if (isWholeYear(range, today)) {
+    const next = yearRange(yearOf(range[0]) + dir, first, today);
+    return next[0] > next[1] ? null : next;
+  }
   const span = daysIn(range) * dir;
   const from = addDays(range[0], span);
   const to = addDays(range[1], span);
@@ -137,10 +152,10 @@ function monthsBefore(day: string, months: number): string {
 }
 
 export const periodPresets = (first: string, today: string): readonly PeriodPreset[] =>
-  PRESET_MONTHS.map((months) => ({
-    label: months === 24 ? "최근 2년" : `최근 ${months}개월`,
-    range: [addDays(monthsBefore(today, months), 1), today] as const,
-  })).filter(({ range }) => range[0] >= first);
+  [
+    { name: "1주", range: [addDays(today, -6), today] as const },
+    ...PRESET_MONTHS.map(([name, months]) => ({ name, range: [addDays(monthsBefore(today, months), 1), today] as const })),
+  ].filter(({ range }) => range[0] >= first);
 
 const dotted = (day: string, withYear: boolean): string => `${withYear ? `${yearOf(day)}.` : ""}${monthOf(day)}.${dateOf(day)}`;
 
@@ -155,11 +170,13 @@ export const recentMonths = (months: number, first: string, today: string): DayR
 
 export function pickedRangeText(range: DayRange, first: string, today: string): string {
   const preset = periodPresets(first, today).find((each) => each.range[0] === range[0] && each.range[1] === range[1]);
-  return preset?.label ?? rangeText(range, today);
+  if (preset !== undefined) return `최근 ${preset.name}`;
+  if (isWholeMonth(range, today)) return `${yearOf(range[0])}년 ${monthOf(range[0])}월`;
+  return isWholeYear(range, today) ? `${yearOf(range[0])}년` : rangeText(range, today);
 }
 
 export function incomePeriodText(period: IncomePeriod, today: string): string {
-  if (period.picked !== null) return rangeText(period.picked, today);
+  if (period.picked !== null) return pickedRangeText(period.picked, OLDEST_PICKABLE_DAY, today);
   if (period.grain === "year") return `${yearOf(today) - 1}년 – ${yearOf(today)}년`;
   return period.grain === "day" ? `${period.year}년 ${period.month}월` : `${period.year}년`;
 }
@@ -328,12 +345,19 @@ export function openedUnit(unit: IncomeUnit, period: IncomePeriod): IncomePeriod
 
 export type CalendarCell = { readonly day: string; readonly date: number; readonly disabled: boolean } | null;
 
-const YEARS_SHOWN = 3;
+export const dayText = (day: string): string => dotted(day, true);
 
-export function yearPage(year: number, first: string, today: string): readonly number[] {
-  const last = yearOf(today) - Math.floor((yearOf(today) - year) / YEARS_SHOWN) * YEARS_SHOWN;
-  return Array.from({ length: YEARS_SHOWN }, (_, index) => last - YEARS_SHOWN + 1 + index).filter((each) => each >= yearOf(first));
+export function parseDayText(text: string, first: string, today: string): string | null {
+  const parts = text.match(/\d+/g) ?? [];
+  const [whole = ""] = parts;
+  const [year, month, date] = parts.length === 1 && (whole.length === 6 || whole.length === 8) ? [whole.slice(0, -4), whole.slice(-4, -2), whole.slice(-2)] : parts;
+  if (year === undefined || month === undefined || date === undefined || parts.length > 3) return null;
+  const day = `${year.length === 2 ? `20${year}` : year}-${month.padStart(2, "0")}-${date.padStart(2, "0")}`;
+  const time = Date.parse(`${day}T00:00:00Z`);
+  return Number.isNaN(time) || formatUtcMsToDay(time) !== day || day < first || day > today ? null : day;
 }
+
+export const middleYear = ([from, to]: DayRange): number => yearOf(addDays(from, Math.floor((daysIn([from, to]) - 1) / 2)));
 
 export function monthCells(year: number, month: number, first: string, today: string): readonly CalendarCell[] {
   const start = monthFirst(year, month);

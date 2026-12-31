@@ -56,29 +56,33 @@
 .jrn-income-pick:is(:hover, [aria-expanded="true"]) { background: var(--accent-soft); }
 .jrn-income-pick::after { content: ""; display: inline-block; margin-left: var(--s2); border: 4px solid transparent; border-top-color: var(--text-3); border-bottom: 0; vertical-align: middle; }
 
-.ui-popover.jrn-period { --context-max-w: none; --context-pad: var(--s3); border-radius: 24px; font-size: var(--fs-b); }
-.jrn-period .pop-frame-body { display: grid; grid-template-columns: 116px 348px; gap: var(--s3); }
+.ui-popover.jrn-period { --context-max-w: none; --context-pad: var(--s4); width: 332px; border-radius: 24px; font-size: var(--fs-b); }
 .jrn-period button { background: none; color: var(--text); font-size: inherit; }
-.jrn-period button:hover:not(:disabled) { background: var(--accent-soft); }
+.jrn-period button:hover:not(:disabled) { border-radius: 14px; background: var(--hover); }
 .jrn-period button:disabled { color: var(--text-off); }
-.jrn-period-presets { display: flex; flex-direction: column; gap: var(--s0); padding-right: var(--s2); border-right: 1px solid var(--line); }
-.jrn-period-presets button { height: 32px; padding: 0 var(--s3); border-radius: 16px; text-align: left; }
-.jrn-period-presets button[aria-pressed="true"] { background: var(--accent-soft); font-weight: 600; }
-.jrn-period-years { display: flex; gap: var(--s1); }
-.jrn-period-years button { height: 32px; padding: 0 var(--s3); border-radius: 16px; color: var(--text-3); font-weight: 600; }
-.jrn-period-years button[aria-pressed="true"] { background: var(--accent-soft); color: var(--text); }
-.jrn-period-years .jrn-period-turn { padding: 0 var(--s2); }
-.jrn-period-years .jrn-period-whole { margin-left: auto; color: var(--text); font-size: var(--fs-s); }
-.jrn-period-months { display: grid; grid-template-columns: repeat(6, 1fr); gap: var(--s0); margin: var(--s2) 0; padding-bottom: var(--s2); border-bottom: 1px solid var(--line); }
-.jrn-period-months button { height: 36px; border-radius: 12px; }
-.jrn-period-months button[data-inside] { background: var(--accent-soft); }
-.jrn-period-months button[aria-pressed="true"], .jrn-period-months button[aria-pressed="true"]:hover:not(:disabled) { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
-.jrn-period-days { display: grid; grid-template-columns: repeat(7, 1fr); grid-auto-rows: 36px; grid-template-rows: 24px; align-content: start; height: 240px; text-align: center; }
+.jrn-period-dates { display: flex; align-items: center; justify-content: center; gap: var(--s2); color: var(--text-3); }
+.jrn-period-dates input { width: 124px; height: var(--ctl-l); padding: 0; border: 0; border-radius: 14px; background: none; color: var(--text); font-size: var(--fs-l); font-weight: 600; text-align: center; }
+.jrn-period-dates input:hover { background: var(--hover); }
+.jrn-period-dates input[data-on] { background: var(--accent-soft); }
+.jrn-period-dates input[aria-invalid="true"] { color: var(--danger); }
+.jrn-period .jrn-period-ask { margin: var(--s1) 0 0; color: var(--text-3); font-size: var(--fs-s); text-align: center; }
+.jrn-period-turn .jrn-period-name:disabled { color: var(--text); }
+.jrn-period-turn { display: flex; align-items: center; justify-content: center; gap: var(--s1); margin: var(--s2) 0; }
+.jrn-period-turn button { min-width: 32px; height: 32px; }
+.jrn-period-turn .jrn-period-name { min-width: 112px; font-weight: 600; }
+.jrn-period-months { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--s1) 0; height: 208px; touch-action: none; user-select: none; }
+.jrn-period-months button { font-size: var(--fs-m); }
+.jrn-period-days { display: grid; grid-template-columns: repeat(7, 1fr); grid-template-rows: 24px; grid-auto-rows: 28px; gap: var(--s0) 0; height: 208px; text-align: center; }
 .jrn-period-days small { color: var(--text-3); font-size: var(--fs-xs); line-height: 24px; }
-.jrn-period-days button:hover:not(:disabled) { border-radius: 12px; }
-.jrn-period-days button[data-mark="inside"] { background: var(--accent-soft); }
-.jrn-period-days button[data-mark="edge"], .jrn-period-days button[data-mark="edge"]:hover:not(:disabled) { border-radius: 12px; background: var(--accent); color: var(--accent-ink); }
-.jrn-period p { margin: var(--s1) 0 0; color: var(--text-2); font-size: var(--fs-s); text-align: center; }
+.jrn-period-days button { font-size: var(--fs-s); }
+.jrn-period button[data-mark="inside"], .jrn-period button[data-mark="inside"]:hover:not(:disabled) { border-radius: 0; background: var(--accent-soft); }
+.jrn-period button:is([data-mark="start"], [data-mark="end"], [data-mark="only"]), .jrn-period button:is([data-mark="start"], [data-mark="end"], [data-mark="only"]):hover:not(:disabled) { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.jrn-period button[data-mark="start"], .jrn-period button[data-mark="start"]:hover:not(:disabled) { border-radius: 14px 0 0 14px; }
+.jrn-period button[data-mark="end"], .jrn-period button[data-mark="end"]:hover:not(:disabled) { border-radius: 0 14px 14px 0; }
+.jrn-period button[data-mark="only"] { border-radius: 14px; }
+.jrn-period-presets { display: flex; justify-content: space-between; margin-top: var(--s3); padding-top: var(--s3); border-top: 1px solid var(--line); }
+.jrn-period-presets button { height: 32px; padding: 0 var(--s2); border-radius: 16px; font-size: var(--fs-s); }
+.jrn-period-presets button[aria-pressed="true"], .jrn-period-presets button[aria-pressed="true"]:hover:not(:disabled) { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
 
 @media (width < 77.5rem) {
   .jrn-income-top { height: auto; }

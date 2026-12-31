@@ -3,7 +3,7 @@ import type { TradingHolding } from "../../../api/generated/TradingHolding";
 import type { RealizedDaySale } from "../../../api/realizedSales";
 import { generateDemoTrades } from "../journalEngine";
 import type { JournalTrade } from "../journalTypes";
-import { coverageFrom, demoIncomePeriod, heldUnits, incomeDays, incomePeriodText, incomeRange, incomeUnits, mergedHeld, monthCells, openedUnit, openingIncomePeriod, periodPresets, steppedIncome, steppedRange, sumIncome, unitLabel, type IncomeDay, type IncomePeriod, yearPage } from "./incomeModel";
+import { coverageFrom, demoIncomePeriod, heldUnits, incomeDays, incomePeriodText, incomeRange, incomeUnits, mergedHeld, middleYear, monthCells, openedUnit, openingIncomePeriod, parseDayText, periodPresets, steppedIncome, steppedRange, sumIncome, unitLabel, type IncomeDay, type IncomePeriod } from "./incomeModel";
 
 const TODAY = "2026-12-31";
 const FIRST = "2024-01-01";
@@ -58,32 +58,51 @@ describe("기간", () => {
     expect(coverageFrom(first, ["2025-01-01", "2025-11-26"])).toBe("none");
   });
 
-  test("연도는 올해로 끝나는 세 해씩 넘기고 처음 해 앞은 비운다", () => {
-    const oldest = "2000-01-01";
-    expect(yearPage(2026, oldest, TODAY)).toEqual([2024, 2025, 2026]);
-    expect(yearPage(2024, oldest, TODAY)).toEqual([2024, 2025, 2026]);
-    expect(yearPage(2023, oldest, TODAY)).toEqual([2021, 2022, 2023]);
-    expect(yearPage(2000, oldest, TODAY)).toEqual([2000, 2001, 2002]);
-    expect(yearPage(2000, oldest, "2027-01-01")).toEqual([2000]);
+  test("한 해 전체는 해 단위로 옮긴다", () => {
+    expect(steppedRange(["2026-01-01", TODAY], -1, FIRST, TODAY)).toEqual(["2025-01-01", "2025-12-31"]);
+    expect(steppedRange(["2025-01-01", "2025-12-31"], -1, FIRST, TODAY)).toEqual(["2024-01-01", "2024-12-31"]);
+    expect(steppedRange(["2026-01-01", TODAY], 1, FIRST, TODAY)).toBeNull();
+    expect(steppedRange(["2024-01-01", "2024-12-31"], -1, FIRST, TODAY)).toBeNull();
+  });
+
+  test.each([
+    ["260105", "2026-01-05"],
+    ["20260105", "2026-01-05"],
+    ["2026.1.5", "2026-01-05"],
+    ["26-1-5", "2026-01-05"],
+    ["2026.2.30", null],
+    ["2027.1.1", null],
+    ["2023.12.31", null],
+    ["1.5", null],
+    ["", null],
+  ])("친 날짜 %s", (text, day) => {
+    expect(parseDayText(text, FIRST, TODAY)).toBe(day);
+  });
+
+  test("달력은 고른 기간의 가운데가 든 해로 연다", () => {
+    expect(middleYear(["2026-01-02", "2027-01-01"])).toBe(2026);
+    expect(middleYear(["2027-01-01", "2027-01-01"])).toBe(2027);
   });
 
   test("프리셋은 오늘로 끝나고 짧은 달의 끝을 넘기지 않는다", () => {
-    expect(periodPresets(FIRST, "2026-03-31").map(({ label, range }) => [label, range[0]])).toEqual([
-      ["최근 1개월", "2026-03-01"],
-      ["최근 3개월", "2026-01-01"],
-      ["최근 6개월", "2025-10-01"],
-      ["최근 9개월", "2025-07-01"],
-      ["최근 12개월", "2025-04-01"],
-      ["최근 2년", "2024-04-01"],
+    expect(periodPresets(FIRST, "2026-03-31").map(({ name, range }) => [name, range[0]])).toEqual([
+      ["1주", "2026-03-25"],
+      ["1개월", "2026-03-01"],
+      ["3개월", "2026-01-01"],
+      ["6개월", "2025-10-01"],
+      ["1년", "2025-04-01"],
+      ["2년", "2024-04-01"],
     ]);
-    expect(periodPresets(FIRST, "2026-08-15")[0]!.range).toEqual(["2026-07-16", "2026-08-15"]);
+    expect(periodPresets(FIRST, "2026-08-15")[1]!.range).toEqual(["2026-07-16", "2026-08-15"]);
   });
 
   test.each([
     [at({}), "2026년 12월"],
     [at({ grain: "week" }), "2026년"],
     [at({ grain: "year" }), "2025년 – 2026년"],
-    [at({ picked: ["2026-12-01", TODAY] }), "12.1 – 12.31"],
+    [at({ picked: ["2026-12-01", TODAY] }), "최근 1개월"],
+    [at({ picked: ["2026-08-01", "2026-08-31"] }), "2026년 8월"],
+    [at({ picked: ["2025-01-01", "2025-12-31"] }), "2025년"],
     [at({ picked: ["2025-11-03", "2026-01-09"] }), "2025.11.3 – 2026.1.9"],
     [at({ picked: ["2025-11-03", "2025-11-09"] }), "2025.11.3 – 11.9"],
     [at({ picked: ["2026-12-03", "2026-12-03"] }), "12.3"],

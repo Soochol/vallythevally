@@ -54,7 +54,7 @@ export function symbolRows(
   return rows.sort((left, right) => (valueOf(left) - valueOf(right)) * sortDir || (left.latest - right.latest) * sortDir || left.key.localeCompare(right.key));
 }
 
-const STATUS_ORDER: readonly SaleStatus[] = ["receiving", "failed", "unasked", "unmatched"];
+const STATUS_ORDER: readonly SaleStatus[] = ["receiving", "failed", "unasked", "unavailable", "unmatched"];
 
 export const openStatus = (statuses: readonly SaleStatus[]): SaleStatus | null => STATUS_ORDER.find((status) => statuses.includes(status)) ?? null;
 
