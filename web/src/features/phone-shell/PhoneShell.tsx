@@ -197,7 +197,7 @@ export function PhoneShell({
   const section = phoneLocation.kind === "place" ? phoneLocation.section : null;
   const tab: PhoneTabId | null = place?.tab ?? null;
   const keptScreen = place ? (SCREEN_OF_PLACE[place.id] ?? null) : null;
-  const contentPage = !landing && isContentPage(viewPage) && place !== null && place.tab === "me" ? viewPage : null;
+  const contentPage = !landing && isContentPage(viewPage) && place !== null && (place.tab === "me" || place.id === "stock") ? viewPage : null;
 
   const [forcePortrait, setForcePortrait] = useState(false);
   const [memory, setMemory] = useState<TabMemory>({ market: "today", rank: null, find: "search" });
@@ -207,7 +207,7 @@ export function PhoneShell({
     { me: null, find: null, flow: "index" },
   );
 
-  if (place !== null && (place.tab === "market" || place.tab === "rank" || place.tab === "find") && memory[place.tab] !== place.id) {
+  if (place !== null && place.unlisted !== true && (place.tab === "market" || place.tab === "rank" || place.tab === "find") && memory[place.tab] !== place.id) {
     setMemory({ ...memory, [place.tab]: place.id });
   }
   if (tab !== null && !visitedTabs.has(tab)) setVisitedTabs(new Set([...visitedTabs, tab]));
@@ -468,7 +468,7 @@ export function PhoneShell({
   const { registered, register } = usePhoneViewRegistry();
 
   const tableViews = useMemo<PhoneViews | null>(() => {
-    if (place === null || (place.tab !== "market" && place.tab !== "rank" && place.tab !== "find")) return null;
+    if (place === null || place.unlisted === true || (place.tab !== "market" && place.tab !== "rank" && place.tab !== "find")) return null;
     return {
       label: `${PHONE_TABS.find((item) => item.id === place.tab)!.label} 보기`,
       items: placesOfTab(place.tab, false),
@@ -485,6 +485,10 @@ export function PhoneShell({
     if (next === tab) {
       if (next === "me" && place?.id !== "menu") {
         openPlace("menu");
+        return;
+      }
+      if (place?.unlisted === true) {
+        go(hrefOfPlace(memory.find));
         return;
       }
       for (const element of bodyRef.current?.querySelectorAll<HTMLElement>("*") ?? []) {

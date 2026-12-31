@@ -10,14 +10,13 @@ import { serverNow, useServerClock } from "../../api/serverClock";
 import { kstDateOf } from "../../chart/barJump";
 import { formatPercent, formatPrice, formatSignedMillionWonCompact } from "../../lib/format";
 import { shiftDays } from "../../lib/kstDate";
-import { isExpectedQuote } from "../../lib/expectedQuote";
 import { isEtfOrEtn } from "../../lib/symbol";
 import { isVisitor } from "../../stores/persist";
-import { useWatchQuote } from "../../stores/watchQuote";
-import { useDayQuote } from "../market-window/MarketHead";
 import { toneOf } from "../market-page/marketFormat";
 import { useShownReasons } from "../move-reason/useShownReasons";
 import { cardBadges, formatShareCount, formatSignedWon, netBuying, stockFigures, yearRange, yearResults } from "./symbolCardModel";
+import { StockPageLink } from "../page-rail/StockPageLink";
+import { useNewestPrice } from "./useNewestPrice";
 import "./symbol-card.css";
 
 const INVESTOR_SPAN_DAYS = 20;
@@ -27,6 +26,7 @@ const BPS_PER_PERCENT = 100;
 
 interface SymbolCardProps {
   readonly code: SymbolCode;
+  readonly onOpenPage: () => void;
 }
 
 const Section = ({ name, value, children }: { readonly name?: string; readonly value?: string; readonly children?: ReactNode }) => (
@@ -46,13 +46,6 @@ function useRecentInvestorDays(code: SymbolCode) {
     enabled: !isVisitor(),
     retry: false,
   });
-}
-
-function useNewestPrice(code: SymbolCode, venue: "combined" | "krx", enabled: boolean): { readonly price: number | null; readonly rate: number | null } {
-  const day = useDayQuote(code, venue, enabled);
-  const { quote } = useWatchQuote(code);
-  if (quote !== undefined && !isExpectedQuote(quote) && quote.t > (day.tradedAt ?? 0)) return { price: quote.price, rate: quote.changeRate };
-  return { price: day.price, rate: day.price !== null && day.previousClose ? (day.price / day.previousClose - 1) * 100 : null };
 }
 
 function Reason({ code }: { readonly code: SymbolCode }) {
@@ -111,7 +104,7 @@ function FundFacts({ code, marketCap }: { readonly code: SymbolCode; readonly ma
   );
 }
 
-export function SymbolCard({ code }: SymbolCardProps) {
+export function SymbolCard({ code, onOpenPage }: SymbolCardProps) {
   const info = useSymbolInfo(code).data;
   const members = useIndexMembers().data;
   const { price, rate } = useNewestPrice(code, info?.nxtEnabled ? "combined" : "krx", info !== undefined);
@@ -158,6 +151,7 @@ export function SymbolCard({ code }: SymbolCardProps) {
         <section className="sc-section sc-figures">{stockFigures(facts).map(([name, value]) => <div key={name}>{name}<b>{value}</b></div>)}</section>
       )}
       {info && !isFund && <YearResults code={code} />}
+      {info && !isFund && <StockPageLink code={code} className="sc-open" onOpen={onOpenPage} />}
     </div>
   );
 }

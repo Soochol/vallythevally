@@ -78,6 +78,7 @@ export const SCENES: { readonly [Id in ScreenId]: SceneOf<Id> } = {
   "page-heatmap": { url: "/heatmap", prepare: serveHeatmap, ready: ".hm-theme-cell" },
   "page-heatmap-list": { url: "/heatmap?view=list", prepare: serveHeatmap, ready: ".hm-theme-detail", scroll: ".hm-theme-nav" },
   "page-etf": { url: "/etf", prepare: () => undefined, ready: ".eb-block-fill", scroll: ".page-stage" },
+  "page-stock": { url: "/stock/005930", prepare: () => undefined, ready: "[data-testid=stock-price-plot]", scroll: ".page-stage" },
   "page-board": { url: "/board", prepare: serveBoard, ready: ".bl-row", scroll: ".page-stage" },
   "page-board-post": { url: "/board/post-2", prepare: serveBoard, ready: "[data-testid=board-read-pane]", text: "외국인 순매수가", scroll: "[data-testid=board-list]" },
   "page-requests": { url: "/requests", prepare: serveRequests, ready: ".rq-list", text: "합성 요청 3의", scroll: ".rq-list" },

@@ -513,7 +513,7 @@ function SearchDialogBody({ variant, inline }: { variant: SearchDialogState; inl
       </div>
       {offline ? offlineNode : <div className="flex min-h-0 flex-1">
         {resultsNode}
-        {desktop && (selected?.kind === "symbol" ? <SearchPreview key={selected.info.code} info={selected.info} quote={bySymbol.get(selected.info.code)} />
+        {desktop && (selected?.kind === "symbol" ? <SearchPreview key={selected.info.code} info={selected.info} quote={bySymbol.get(selected.info.code)} onOpenPage={close} />
           : selected?.kind === "window" ? <WindowPreview kind={selected.windowKind} openCount={openCountOf(selected.windowKind)} blocked={windowBlocked(selected.windowKind)} />
           : commandMode ? null
           : <aside className="w-[280px] flex-none space-y-3 border-l border-line p-4 text-text-2 phone:hidden"><h3 className="font-medium text-text">{tapeTarget !== null ? "종목 찾기" : offersWindows ? "종목·창·명령 찾기" : "종목·명령 찾기"}</h3><p className="text-s">종목을 고르면 현재가와 60일 추세를 볼 수 있습니다</p>{tapeTarget === null && <p className="text-xs text-text-3">&gt;로 시작하면 명령만 찾습니다</p>}</aside>)}

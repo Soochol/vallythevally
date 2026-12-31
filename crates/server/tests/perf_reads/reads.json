@@ -811,6 +811,12 @@
       "request": "/api/symbols/005930/move-reasons/history",
       "data": "/days"
     },
+    "stock-story": {
+      "route": "/api/symbols/{code}/story",
+      "label": "종목 이야기",
+      "request": "/api/symbols/005930/story",
+      "data": "/story/sources"
+    },
     "news": {
       "route": "/api/news",
       "label": "뉴스 목록",

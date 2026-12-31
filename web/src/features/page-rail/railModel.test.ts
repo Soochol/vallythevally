@@ -11,7 +11,7 @@ test("페이지는 시장과 차트·히트맵과 ETF·매매·운영과 소통 
   const operator = { operator: true, signedIn: true };
   expect(ids(true, operator)).toEqual({ work: [["home", "workspace"], ["heatmap", "etf"], ["journal", "backtest"], ["ops"]], community: ["board", "requests"] });
   expect(navPagesOf(railNavFor(true, operator)).map((page) => page.id).sort()).toEqual(
-    ALL_PAGES.map((page) => page.id).filter((id) => id !== "market").sort(),
+    ALL_PAGES.map((page) => page.id).filter((id) => id !== "market" && id !== "stock").sort(),
   );
 });
 

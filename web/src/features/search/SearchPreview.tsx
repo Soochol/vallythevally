@@ -5,10 +5,11 @@ import type { Quote } from "../../api/generated/Quote";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import { getJson } from "../../api/http";
 import { formatPercent } from "../../lib/format";
-import { KIND_LABEL, MARKET_LABEL } from "../../lib/symbol";
+import { isEtfOrEtn, isStockCode, KIND_LABEL, MARKET_LABEL } from "../../lib/symbol";
 import { shownVenue } from "../../lib/venue";
 import { useVenue } from "../../stores/ui";
 import { CompanyMark } from "../list/SymbolMark";
+import { StockPageLink } from "../page-rail/StockPageLink";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 
 export function QuoteValue({ quote, large = false }: { quote: Quote | undefined; large?: boolean }) {
@@ -30,7 +31,9 @@ function useSettled(target: string, delayMs: number): boolean {
   return settled === target;
 }
 
-export function SearchPreview({ info, quote }: { info: SymbolInfo; quote: Quote | undefined }) {
+export const hasStockPage = (info: SymbolInfo): boolean => isStockCode(info.code) && !isEtfOrEtn(info.kind);
+
+export function SearchPreview({ info, quote, onOpenPage }: { info: SymbolInfo; quote: Quote | undefined; onOpenPage: () => void }) {
   const venue = shownVenue(info.code, useVenue(), info);
   const settled = useSettled(`${info.code}|${venue}`, PREVIEW_BARS_DELAY_MS);
   const trend = useQuery({
@@ -50,5 +53,6 @@ export function SearchPreview({ info, quote }: { info: SymbolInfo; quote: Quote 
     <div><p className="mb-2 text-xs text-text-3">60일 추세</p>
       {trend.isPending ? <Skeleton label="추세 불러오는 중" /> : trend.isError ? <ErrorState message="추세를 받지 못했습니다" retry={() => void trend.refetch()} /> : values.length === 0 ? <EmptyState title="일봉이 없습니다">다른 종목을 골라 보세요.</EmptyState> : <svg role="img" aria-label={`${info.name} 60일 추세`} viewBox="0 0 260 100" className={`w-full ${values.at(-1)! > values[0]! ? "text-up" : values.at(-1)! < values[0]! ? "text-down" : "text-text-2"}`}><polyline points={points} fill="none" stroke="currentColor" strokeWidth="1.5" /></svg>}
     </div>
+    {hasStockPage(info) && <StockPageLink code={info.code} className="btn w-full" onOpen={onOpenPage} />}
   </aside>;
 }

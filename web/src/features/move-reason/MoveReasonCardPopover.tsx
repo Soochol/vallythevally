@@ -10,6 +10,7 @@ import type { WindowId } from "../../layout/kinds";
 import { moveReasonDayQuery } from "../../session/moveReasons";
 import { Popover } from "../../ui/Popover";
 import { PopoverFrame } from "../overlay/PopoverFrame";
+import { StockPageLink } from "../page-rail/StockPageLink";
 import { formatDayMove, MOVE_REASON_NAME, shownDayLabel, type ShownReasons } from "./moveReasonModel";
 import { MoveReasonHistoryList } from "./MoveReasonHistoryList";
 import { MoveReasonRows } from "./MoveReasonRows";
@@ -87,6 +88,7 @@ export function MoveReasonCardPopover({ cellId, symbol, period, pastDate, open, 
     >
       <PopoverFrame
         className="move-reason-frame"
+        footer={<StockPageLink code={symbol} className="win-text-btn" onOpen={onClose} />}
         head={{
           title: MOVE_REASON_NAME,
           aside: shown.kind === "found" ? <span className={shown.card.direction === "up" ? "text-up" : "text-down"}>{formatDayMove(dayLabel, shown.card.direction)}</span> : undefined,

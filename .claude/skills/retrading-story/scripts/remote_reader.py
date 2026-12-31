@@ -87,6 +87,14 @@ def top_codes(db, stocks, count, day):
     return sorted(codes, key=lambda code: -(amounts.get(code) or 0))[:count]
 
 
+def largest_codes(db, stocks, count, day):
+    listing = json.loads(sorted((SHARED / "symbols").glob("*.json"))[-1].read_text())["body"]["rows"]
+    shares = {row["code"]: int(row["listCount"]) for row in listing}
+    closes = dict(db.execute("select symbol, close from daily_bars where venue=0 and day=(select max(day) from daily_bars where venue=0 and day<=?)", (day,)))
+    codes = [stock["code"] for stock in stocks]
+    return sorted(codes, key=lambda code: -shares.get(code, 0) * closes.get(code, 0))[:count]
+
+
 def collect(db, port, stock, stocks, themes, start, today):
     code, name, day = stock["code"], stock["name"], int(today.replace("-", ""))
     bars = db.execute("select day, close/100.0, traded_won from daily_bars where symbol=? and venue=0 and day<=? order by day desc limit 250", (code, day)).fetchall()[::-1]
@@ -132,7 +140,10 @@ def main():
     stocks = universe()
     by_key = {key: stock for stock in stocks for key in (stock["code"], stock["name"])}
     day = int(request["today"].replace("-", ""))
-    wanted = top_codes(db, stocks, request["top"], day) if request.get("top") else request["stocks"]
+    if request.get("largest"):
+        wanted = largest_codes(db, stocks, request["largest"], day)
+    else:
+        wanted = top_codes(db, stocks, request["top"], day) if request.get("top") else request["stocks"]
     if request.get("list"):
         print(json.dumps([{"code": by_key[key]["code"], "name": by_key[key]["name"]} if key in by_key else {"missing": key} for key in wanted], ensure_ascii=False))
         return

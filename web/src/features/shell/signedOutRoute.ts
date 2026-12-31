@@ -14,6 +14,6 @@ export function resolveSignedOutView(input: {
 }): SignedOutView {
   const page = input.signedOutRedirect ? null : pageOfPath(input.pathname);
   if (page === "home") return { kind: "home" };
-  if (page === "workspace" && input.desktop && input.visitorAccess !== "closed") return { kind: "workspace" };
+  if ((page === "workspace" || page === "stock") && input.desktop && input.visitorAccess !== "closed") return { kind: "workspace" };
   return { kind: "redirect", to: "/" };
 }

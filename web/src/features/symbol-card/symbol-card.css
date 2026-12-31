@@ -1,5 +1,8 @@
 .tip-body[data-card] { width:350px; max-width:calc(100vw - var(--s4)); padding:calc(var(--s4) + var(--s0)); }
 .tip-drop:has(> .tip-body[data-card]) { border-radius:21px; }
+.tip-drop:has(> .tip-body[data-card]) { pointer-events:auto; }
+.sc-open { display:grid; place-items:center; height:34px; margin-top:var(--s4); border-radius:17px; background:var(--accent-soft); color:var(--text); font-size:var(--fs-s); font-weight:500; }
+.sc-open:hover { background:var(--accent); color:var(--accent-ink); }
 .sc { display:block; color:var(--text); font-size:var(--fs-s); line-height:1.5; }
 .sc-top { display:flex; align-items:baseline; justify-content:space-between; gap:var(--s3); }
 .sc-top > b { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:var(--fs-l); font-weight:600; }

@@ -13,6 +13,7 @@ use server::shared_data::{
 
 use crate::market;
 use crate::scene::Launch;
+use crate::story_writer::publish_stories;
 use crate::table::Read;
 
 pub const NXT_STOCKS: usize = 800;
@@ -22,6 +23,7 @@ pub const THEMES: usize = 200;
 pub const THEME_MEMBERS: usize = 50;
 pub const RANKING_ROWS: usize = 100;
 pub const LEADING_SECTORS: usize = 15;
+pub const STORY_SOURCES: usize = 60;
 pub const SHARED_DIR: &str = "market-shared";
 pub const KEY_NAME: &str = "collect-01";
 const OPENING_HOUR: u32 = 9;
@@ -29,7 +31,7 @@ const NOW_HOUR: u32 = 14;
 const CLOCK_START: &str = "20261106140000";
 const WHALE_STOCKS: usize = 400;
 const WHALES_PER_DAY: usize = 40_000;
-const ROUTE_PREFIXES: [&str; 7] = ["/api/market-overview", "/api/whales", "/api/heatmap/board", "/api/heatmap/flow", "/api/heatmap/leading-sectors", "/api/move-reasons", "/api/symbols/{code}/move-reason"];
+const ROUTE_PREFIXES: [&str; 8] = ["/api/market-overview", "/api/whales", "/api/heatmap/board", "/api/heatmap/flow", "/api/heatmap/leading-sectors", "/api/move-reasons", "/api/symbols/{code}/move-reason", "/api/symbols/{code}/story"];
 
 pub struct StockQuote {
     pub code: String,
@@ -81,6 +83,7 @@ pub fn build(dir: &Path) {
     write_rankings(&dir, &quotes);
     write_leading_sectors(&dir, &quotes);
     write_whales(&dir, &quotes);
+    write_stock_story(&dir);
 }
 
 pub fn arm(seed: &Path, read: &Read, launch: &mut Launch) {
@@ -204,6 +207,21 @@ fn write_leading_sectors(dir: &Path, quotes: &[StockQuote]) {
     let path = leading_sectors::day_path(dir, today());
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(path, json!({"date": date, "asOf": now_unix(), "sectors": sectors}).to_string()).unwrap();
+}
+
+fn write_stock_story(dir: &Path) {
+    let date = today().to_string();
+    let point = json!({"title": "가상 이익", "text": "가상 이익이 늘었습니다.", "status": "확인됨", "sources": ["N1"]});
+    let event = json!({"date": date, "text": "가상 실적을 냈습니다.", "direction": "up", "sources": ["N1"]});
+    let sources: Vec<serde_json::Value> = (1..=STORY_SOURCES)
+        .map(|index| json!({"id": format!("N{index}"), "kind": "article", "label": "가상 기사", "date": date, "press": "가상일보", "article": {"date": date, "seq": index.to_string(), "pressCode": "01", "categoryCode": "01"}}))
+        .collect();
+    let story = json!({
+        "code": "005930", "name": "가상전자", "date": date, "type": "숫자가 받쳐 주는 상승", "model": "가상", "title": "가상 제목", "lead": "가상 설명",
+        "up": vec![point.clone(); 4], "down": vec![point; 4], "events": vec![event; 8],
+        "watch": [{"when": "1월", "title": "가상 일정", "text": "가상 확인", "sources": ["N1"]}], "breaks": ["가상 조건"], "sources": sources,
+    });
+    publish_stories(dir, &[story]);
 }
 
 fn write_rankings(dir: &Path, quotes: &[StockQuote]) {

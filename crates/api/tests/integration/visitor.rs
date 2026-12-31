@@ -95,7 +95,7 @@ impl Stranger {
     }
 }
 
-pub(crate) const CHART_READS: [&str; 19] = [
+pub(crate) const CHART_READS: [&str; 20] = [
     "/api/symbols?q=%EC%82%BC%EC%84%B1",
     "/api/symbols/005930",
     "/api/bars?symbol=005930&period=D",
@@ -114,6 +114,7 @@ pub(crate) const CHART_READS: [&str; 19] = [
     "/api/symbols/005930/investor-net-shares?from=20261102&to=20261109",
     "/api/symbols/005930/move-reason",
     "/api/symbols/005930/move-reasons/history",
+    "/api/symbols/005930/story",
     "/api/symbols/IDX:001",
 ];
 

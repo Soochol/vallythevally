@@ -4,6 +4,7 @@ import {
   isPageShown,
   JOURNAL_ANALYTICS_PATH,
   pageOfPath,
+  STOCK_PAGE,
   type PageVisibility,
 } from "../page-rail/pages";
 import {
@@ -42,7 +43,8 @@ export type PhonePlaceId =
   | "board"
   | "requests"
   | "ops"
-  | "settings";
+  | "settings"
+  | "stock";
 
 export interface PhonePlace {
   readonly id: PhonePlaceId;
@@ -50,6 +52,7 @@ export interface PhonePlace {
   readonly label: string;
   readonly href: string;
   readonly page?: ContentPageId;
+  readonly unlisted?: true;
 }
 
 export const PHONE_PLACES: readonly PhonePlace[] = [
@@ -75,6 +78,7 @@ export const PHONE_PLACES: readonly PhonePlace[] = [
   { id: "requests", tab: "me", label: "요청사항", href: "/requests", page: "requests" },
   { id: "ops", tab: "me", label: "운영", href: "/ops", page: "ops" },
   { id: "settings", tab: "me", label: "설정", href: "/?screen=me&section=settings" },
+  { id: "stock", tab: "find", label: STOCK_PAGE.label, href: STOCK_PAGE.path, page: "stock", unlisted: true },
 ];
 
 export const PHONE_FLOW_VIEWS = [
@@ -99,7 +103,7 @@ export function placesOfTab(
   publicMode: boolean,
   visibility: PageVisibility = {},
 ): readonly PhonePlace[] {
-  return PHONE_PLACES.filter((place) => place.tab === tab && isPlaceShown(place, publicMode, visibility));
+  return PHONE_PLACES.filter((place) => place.tab === tab && place.unlisted !== true && isPlaceShown(place, publicMode, visibility));
 }
 
 const TITLE_OF_PLACE: Partial<Record<PhonePlaceId, string>> = {
@@ -114,6 +118,7 @@ const TITLE_OF_PLACE: Partial<Record<PhonePlaceId, string>> = {
   requests: "요청사항",
   ops: "운영",
   settings: "설정",
+  stock: STOCK_PAGE.label,
 };
 
 export function phoneHeaderTitle(place: PhonePlace, pathname: string): string | undefined {

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { OVERLAY_GAP, type Rect } from "../../ui/position";
@@ -8,6 +8,7 @@ const SymbolCard = lazy(() => import("./SymbolCard").then((module) => ({ default
 
 const HOVER_DELAY_MS = 300;
 const NEIGHBOR_WINDOW_MS = 300;
+const LEAVE_GRACE_MS = 120;
 const CARD_ROOM = 350 + 2 * OVERLAY_GAP;
 
 interface ShownCard {
@@ -16,6 +17,8 @@ interface ShownCard {
 }
 
 const cardTargetOf = (node: EventTarget | null): HTMLElement | null => (node instanceof Element ? node.closest<HTMLElement>("[data-symbol-card]") : null);
+
+const isInCard = (node: EventTarget | null): boolean => node instanceof Element && node.closest(".tip-body[data-card]") !== null;
 
 const cardHeight = (): number => (window.innerHeight > 700 ? 660 : window.innerHeight > 560 ? 530 : 420);
 
@@ -27,23 +30,40 @@ function cardSpot(target: HTMLElement): { readonly anchor: Rect; readonly placem
   return { anchor: { left: frame.left, right: frame.right, top: name.top, bottom: name.bottom }, placement: "right" };
 }
 
-function useHoveredSymbol(): ShownCard | null {
+function useHoveredSymbol(): { readonly shown: ShownCard | null; readonly close: () => void } {
   const [shown, setShown] = useState<ShownCard | null>(null);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let leaving: ReturnType<typeof setTimeout> | undefined;
     let hovered: HTMLElement | null = null;
     let isOpen = false;
     let closedAt = -Infinity;
 
     const hide = () => {
       clearTimeout(timer);
+      clearTimeout(leaving);
       if (isOpen) closedAt = performance.now();
       isOpen = false;
       setShown(null);
     };
     const onPointerOver = (event: PointerEvent) => {
+      if (isOpen && isInCard(event.target)) {
+        clearTimeout(leaving);
+        return;
+      }
       const target = cardTargetOf(event.target);
-      if (target === hovered) return;
+      if (target === hovered) {
+        clearTimeout(leaving);
+        return;
+      }
+      if (isOpen && target === null) {
+        clearTimeout(leaving);
+        leaving = setTimeout(() => {
+          hide();
+          hovered = null;
+        }, LEAVE_GRACE_MS);
+        return;
+      }
       hide();
       hovered = target;
       if (target === null || event.pointerType === "touch" || event.buttons !== 0) return;
@@ -61,28 +81,32 @@ function useHoveredSymbol(): ShownCard | null {
       hide();
       hovered = null;
     };
+    const onInterruption = (event: Event) => {
+      if (!isInCard(event.target)) hide();
+    };
     const interruptions = ["pointerdown", "contextmenu", "dragstart", "wheel", "keydown"] as const;
     document.addEventListener("pointerover", onPointerOver, true);
     document.addEventListener("pointerout", onLeavePage, true);
-    for (const name of interruptions) document.addEventListener(name, hide, { capture: true, passive: true });
+    for (const name of interruptions) document.addEventListener(name, onInterruption, { capture: true, passive: true });
     return () => {
       clearTimeout(timer);
+      clearTimeout(leaving);
       document.removeEventListener("pointerover", onPointerOver, true);
       document.removeEventListener("pointerout", onLeavePage, true);
-      for (const name of interruptions) document.removeEventListener(name, hide, true);
+      for (const name of interruptions) document.removeEventListener(name, onInterruption, true);
     };
   }, []);
-  return shown;
+  return { shown, close: useCallback(() => setShown(null), []) };
 }
 
 function DesktopSymbolCardHost() {
-  const shown = useHoveredSymbol();
+  const { shown, close } = useHoveredSymbol();
   if (shown === null) return null;
   const { anchor, placement } = cardSpot(shown.target);
   return (
     <Suspense fallback={null}>
-      <TipDrop anchor={() => anchor} placement={placement} contentKey={shown.code} role="tooltip" card>
-        <SymbolCard code={shown.code} />
+      <TipDrop anchor={() => anchor} placement={placement} contentKey={shown.code} card>
+        <SymbolCard code={shown.code} onOpenPage={close} />
       </TipDrop>
     </Suspense>
   );

@@ -10,16 +10,16 @@ describe("resolveSignedOutView", () => {
     expect(resolveSignedOutView({ ...closed, pathname: "/" })).toEqual({ kind: "home" });
   });
 
-  test.each(["/chart", ...OTHER_PAGES])("등급이 닫혔으면 %s는 /로 보낸다", (pathname) => {
+  test.each(["/chart", "/stock/005930", ...OTHER_PAGES])("등급이 닫혔으면 %s는 /로 보낸다", (pathname) => {
     expect(resolveSignedOutView({ ...closed, pathname })).toEqual({ kind: "redirect", to: "/" });
   });
 
-  test.each(["charts", "realtime"] as const)("등급이 %s인 데스크톱의 /chart는 작업 화면이다", (visitorAccess) => {
-    expect(resolveSignedOutView({ ...closed, visitorAccess, pathname: "/chart" })).toEqual({ kind: "workspace" });
+  test.each(["charts", "realtime"] as const)("등급이 %s인 데스크톱의 /chart와 종목 분석은 작업 화면 틀로 연다", (visitorAccess) => {
+    for (const pathname of ["/chart", "/stock/005930"]) expect(resolveSignedOutView({ ...closed, visitorAccess, pathname })).toEqual({ kind: "workspace" });
   });
 
-  test("휴대폰 폭에서는 등급이 열려 있어도 /chart를 /로 보낸다", () => {
-    expect(resolveSignedOutView({ ...closed, desktop: false, visitorAccess: "realtime", pathname: "/chart" })).toEqual({ kind: "redirect", to: "/" });
+  test.each(["/chart", "/stock/005930"])("휴대폰 폭에서는 등급이 열려 있어도 %s를 /로 보낸다", (pathname) => {
+    expect(resolveSignedOutView({ ...closed, desktop: false, visitorAccess: "realtime", pathname })).toEqual({ kind: "redirect", to: "/" });
   });
 
   test.each(OTHER_PAGES)("등급이 열려 있어도 %s는 /로 보낸다", (pathname) => {

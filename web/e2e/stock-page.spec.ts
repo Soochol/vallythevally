@@ -1,0 +1,176 @@
+import type { Page } from "@playwright/test";
+import type { MoveReasons } from "../src/api/generated/MoveReasons";
+import { chartHead, chartSymbol } from "./chart-head";
+import { serveStockPage, STOCK, STORY } from "./fixtures/stock-page-data";
+import { chartReady, serveMarketData } from "./ui-audit-data";
+import { expect, openChart, SEARCH_BUTTON_TITLE, test } from "./harness";
+import { expectNoHorizontalScroll, PHONE } from "./phone";
+
+const ADDRESS = `/stock/${STOCK}`;
+const ENTRY = "open-stock-page";
+
+const plot = (page: Page) => page.getByTestId("stock-price-plot");
+const events = (page: Page) => page.getByTestId("stock-event");
+const sections = (page: Page) => page.getByTestId("stock-page").locator("section").evaluateAll((found) => found.map((section) => section.getAttribute("aria-label")));
+
+test("이야기가 있는 종목은 이야기부터 테마까지 차례로 보이고 5년 주가에 해마다 영업이익이 붙는다", async ({ page, scenario }) => {
+  serveStockPage(scenario, STORY);
+  await page.goto(ADDRESS);
+
+  await expect(page.getByTestId("stock-story")).toContainText(["숫자가 받쳐 주는 상승", STORY.title, STORY.lead].join(""));
+  await expect(page.getByRole("region", { name: "같은 테마 종목" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "누가 사고 있나" })).toBeVisible();
+  await expect(plot(page).locator("[data-year='2023']")).toContainText("−6.6조");
+  await expect(plot(page).locator("[data-year='2026']")).toContainText("254조");
+  await expect(events(page)).toHaveCount(0);
+  await expect(page.getByRole("img", { name: /^분기 영업이익/ }).locator("[data-recent]")).toHaveCount(4);
+  expect(await sections(page)).toEqual(["주가", "받쳐 주는 점과 걸리는 점", "누가 사고 있나", "실적과 가치", "같은 테마 종목", "다음에 확인할 것"]);
+  await expect(page.getByTestId("stock-page")).toContainText("기사와 공시를 바탕으로 쓴 글입니다. 투자 권유가 아닙니다. 2026년 11월 9일 기준입니다.");
+});
+
+test("점을 누르면 3개월로 바뀌고 같은 출처의 사건만 또렷하다", async ({ page, scenario }) => {
+  serveStockPage(scenario, STORY);
+  await page.goto(ADDRESS);
+  const contract = page.getByRole("button", { name: /HBM 공급 계약을 맺었다/ });
+  await contract.click();
+
+  await expect(contract).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("radio", { name: "3개월" })).toBeChecked();
+  await expect(events(page)).toHaveCount(2);
+  await expect(page.locator("[data-testid=stock-event][data-lit=true]")).toHaveAttribute("data-direction", "up");
+  await expect(plot(page)).toBeInViewport();
+  await expect(page.getByRole("button", { name: /분기 이익이 늘었다/ })).toHaveCount(0);
+});
+
+test("사건이 없는 날의 기사는 다음 거래일에 새 점으로 찍고 제목을 보인다", async ({ page, scenario }) => {
+  serveStockPage(scenario, STORY);
+  await page.goto(ADDRESS);
+  await page.getByRole("button", { name: /경쟁사가 공장을 늘린다/ }).click();
+
+  const article = page.getByTestId("stock-article-mark");
+  await expect(article).toHaveCount(1);
+  await expect(page.locator("[data-testid=stock-event][data-lit=false]")).toHaveCount(2);
+  await article.hover({ force: true });
+  await expect(page.locator(".tip-drop")).toContainText("2026년 11월 2일");
+  await expect(page.locator(".tip-drop")).toContainText("경쟁사, 메모리 공장 증설합성신문 10월 31일");
+});
+
+test("주가가 내린 유형이면 걸리는 점이 먼저 나온다", async ({ page, scenario }) => {
+  serveStockPage(scenario, { ...STORY, type: "이익은 느는데 외면받음" });
+  await page.goto(ADDRESS);
+  await expect(page.getByRole("region", { name: "걸리는 점과 받쳐 주는 점" }).getByRole("heading", { level: 2 })).toHaveText(["걸리는 점", "받쳐 주는 점"]);
+});
+
+test("출처를 누르면 기사가 앱 안에서 열린다", async ({ page, scenario }) => {
+  serveStockPage(scenario, STORY);
+  scenario.reply((url) => url.pathname === "/api/news/article", { body: { id: "a", pressName: "합성일보", title: "제목", bodyHtml: "<p>공급 계약 본문입니다.</p>" } });
+  await page.goto(ADDRESS);
+  await page.getByRole("button", { name: "합성일보 11월 5일 삼성전자, HBM 공급 계약 체결" }).first().click();
+  await expect(page.getByRole("dialog", { name: "삼성전자, HBM 공급 계약 체결" })).toContainText("공급 계약 본문입니다.");
+});
+
+test("이야기가 없는 종목은 이유를 짐작하지 않고 숫자만 보인다", async ({ page, scenario }) => {
+  serveStockPage(scenario, null);
+  await page.goto(ADDRESS);
+
+  const story = page.getByTestId("stock-story");
+  await expect(story).toContainText("아직 쓴 이야기가 없습니다");
+  await expect(story).toContainText("현재가는 52주 범위의 아래에서 43% 자리에 있습니다. 3분기 영업이익은 107조로 1년 전 12.2조보다 많습니다.");
+  await expect(plot(page)).toHaveAttribute("data-tone", "flat");
+  await expect(page.getByRole("region", { name: "같은 테마 종목" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "누가 사고 있나" })).toBeVisible();
+  expect(await sections(page)).toEqual(["주가", "누가 사고 있나", "실적과 가치", "같은 테마 종목"]);
+});
+
+test("이야기를 읽지 못하면 없다고 하지 않고 다시 시도하게 한다", async ({ page, scenario }) => {
+  serveStockPage(scenario, null);
+  scenario.reply((url) => url.pathname === `/api/symbols/${STOCK}/story`, { status: 400, body: { error: { code: "bad_request", message: "합성 실패" } } });
+  await page.goto(ADDRESS);
+  await expect(page.getByText("이야기를 불러오지 못했습니다")).toBeVisible();
+  await expect(plot(page)).toBeVisible();
+  await expect(page.getByText("아직 쓴 이야기가 없습니다")).toHaveCount(0);
+});
+
+test("차트에서 보기는 그 종목을 차트에 연다", async ({ page, scenario }) => {
+  serveStockPage(scenario, null);
+  await page.goto(ADDRESS);
+  await page.getByRole("button", { name: "차트에서 보기" }).click();
+  await expect(page).toHaveURL(/\/chart/);
+  await expect(chartSymbol(page)).toContainText("삼성전자");
+});
+
+test("종목 한눈에 보기에서 카드로 옮겨 가 종목 분석을 연다", async ({ page, scenario }) => {
+  serveStockPage(scenario, STORY);
+  serveMarketData(scenario);
+  await page.goto(`/chart?symbol=${STOCK}`);
+  await chartReady(page);
+  await chartSymbol(page).hover();
+  await page.clock.fastForward(400);
+  const entry = page.getByTestId("symbol-card").getByTestId(ENTRY);
+  await entry.hover();
+  await page.clock.fastForward(1_000);
+  await entry.click();
+  await expect(page).toHaveURL(new RegExp(`${ADDRESS}$`));
+  await expect(page.getByTestId("symbol-card")).toHaveCount(0);
+  await expect(page.getByTestId("stock-story")).toBeVisible();
+});
+
+test("왜 움직였지 카드에서 종목 분석을 연다", async ({ page, scenario }) => {
+  serveStockPage(scenario, STORY);
+  scenario.reply((url) => url.pathname === `/api/symbols/${STOCK}/move-reason`, { body: { symbol: STOCK, direction: null, items: [] } satisfies MoveReasons });
+  await openChart(page, `/chart?symbol=${STOCK}`);
+  await chartHead(page).getByTestId("move-reason-badge").click();
+  await page.getByRole("dialog", { name: "왜 움직였지?" }).getByTestId(ENTRY).click();
+  await expect(page).toHaveURL(new RegExp(`${ADDRESS}$`));
+  await expect(page.getByTestId("stock-story")).toBeVisible();
+});
+
+test("종목 찾기 미리보기에서 종목 분석을 연다", async ({ page, scenario }) => {
+  serveStockPage(scenario, STORY);
+  await openChart(page, "/chart");
+  await page.getByTitle(SEARCH_BUTTON_TITLE).click();
+  const dialog = page.getByRole("dialog", { name: "종목 검색" });
+  await dialog.getByRole("combobox", { name: "종목 검색" }).fill("삼성전자");
+  await dialog.getByTestId(ENTRY).click();
+  await expect(page).toHaveURL(new RegExp(`${ADDRESS}$`));
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByTestId("stock-story")).toBeVisible();
+});
+
+test("로그인하지 않은 방문자는 막힌 자료를 묻지 않고 본다", async ({ page, scenario }) => {
+  serveStockPage(scenario, STORY);
+  scenario.publicMode.visitorAccess = "charts";
+  scenario.publicMode.enable(null);
+  await page.goto(ADDRESS);
+  await expect(page.getByTestId("stock-story")).toContainText(STORY.title);
+  await expect(page.getByRole("region", { name: "누가 사고 있나" })).toContainText("만주");
+  await expect(page.getByRole("region", { name: "같은 테마 종목" })).toHaveCount(0);
+  const asked = scenario.requests.map((request) => new URL(request.url()).pathname);
+  expect(asked.filter((path) => path === "/api/heatmap/board" || path.endsWith("/investor-days"))).toEqual([]);
+});
+
+test.describe("휴대폰", () => {
+  test.use(PHONE);
+
+  for (const [name, story] of [["있는", STORY], ["없는", null]] as const) {
+    test(`이야기가 ${name} 종목이 가로로 넘치지 않는다`, async ({ page, scenario }) => {
+      serveStockPage(scenario, story);
+      await page.goto(ADDRESS);
+      await expect(page.getByTestId("phone-header-title").filter({ visible: true })).toHaveText("종목 분석");
+      await expect(plot(page)).toBeVisible();
+      await expect(page.getByRole("region", { name: "같은 테마 종목" })).toBeVisible();
+      await expectNoHorizontalScroll(page);
+    });
+  }
+
+  test("차트에서 보기는 종목 화면을 위에 열고 닫으면 종목 분석이 남아 있다", async ({ page, scenario }) => {
+    serveStockPage(scenario, STORY);
+    await page.goto(ADDRESS);
+    await page.getByRole("button", { name: "차트에서 보기" }).click();
+    await expect(page).toHaveURL(new RegExp(`screen=stock.*code=${STOCK}`));
+    await expect(page.getByTestId("stock-story")).toBeAttached();
+    await page.goBack();
+    await expect(page).toHaveURL(new RegExp(`${ADDRESS}$`));
+    await expect(page.getByTestId("stock-story")).toBeVisible();
+  });
+});

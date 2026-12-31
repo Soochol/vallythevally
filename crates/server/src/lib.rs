@@ -72,6 +72,7 @@ pub mod symbols;
 pub mod system_routes;
 pub mod setup_documents;
 pub mod similar_patterns;
+pub mod stock_stories;
 pub mod strategies;
 pub mod user_routes;
 pub mod userdata;
