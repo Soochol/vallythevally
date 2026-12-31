@@ -487,6 +487,13 @@ export const NOTE_LABELS: Readonly<Record<CoverageNote, string>> = {
 
 export type PatternStatus = "loading" | "error" | "ready" | "demo";
 
+export interface JournalPatternData {
+  readonly readings: ReadonlyMap<string, PatternReading>;
+  readonly index: PatternIndex;
+  readonly status: PatternStatus;
+  readonly retry: () => void;
+}
+
 export interface AxisCoverage {
   readonly total: number;
   readonly measured: number;

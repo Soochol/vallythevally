@@ -1,7 +1,7 @@
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 import type { RealizedDaySale } from "../../../api/realizedSales";
-import { realizedWindows, type DayRange } from "../../../journal/realizedSales";
+import type { DayRange } from "../../../journal/realizedSales";
 import { useAccountBalance } from "../../order/useAccountBalance";
 import { JOURNAL_PATH } from "../../page-rail/pages";
 import { PageFloat } from "../../pages/PageDrop";
@@ -11,12 +11,12 @@ import { HistoryStatus, type HistoryStatusProps } from "../HistoryStatus";
 import { formatPct, formatWon, toneClass } from "../journalEngine";
 import { useJournalStore } from "../journalStore";
 import type { JournalTrade } from "../journalTypes";
-import { useRealizedSales } from "../useRealizedSales";
 import { DEMO_HOLDINGS } from "./demoHoldings";
 import { IncomeChart } from "./IncomeChart";
-import { heldUnits, incomeDays, incomePeriodText, incomeUnits, mergedHeld, openedUnit, reachesToday, steppedIncome, sumIncome, unitLabel, type IncomeGrain, type IncomePeriod, type IncomeUnit } from "./incomeModel";
+import { heldUnits, incomePeriodText, incomeUnits, mergedHeld, openedUnit, reachesToday, steppedIncome, sumIncome, unitLabel, type IncomeGrain, type IncomePeriod, type IncomeUnit } from "./incomeModel";
 import { IncomeTable } from "./IncomeTable";
-import { PeriodPicker } from "./PeriodPicker";
+import { PeriodStep } from "./PeriodStep";
+import { usePickerPnl } from "./usePickerPnl";
 
 interface Props extends HistoryStatusProps {
   readonly accountRef: string | null;
@@ -48,28 +48,18 @@ export function IncomeView({ accountRef, connected, trades, sales, period, range
   const setIncomeHeld = useJournalStore((s) => s.setIncomeHeld);
   const setPeriod = useJournalStore((s) => s.setPeriod);
   const clearFilter = useJournalStore((s) => s.clearFilter);
-  const pick = useRef<HTMLButtonElement>(null);
-  const [pickerYear, setPickerYear] = useState<number | null>(null);
   const [hovered, setHovered] = useState<number | null>(null);
 
   const holdable = reachesToday(range, today);
   const withHeld = heldWanted && holdable;
   const balance = useAccountBalance(accountRef, withHeld && connected);
-  const days = useMemo(() => incomeDays(trades, sales), [trades, sales]);
+  const { days, pnlByDay, setYear } = usePickerPnl(accountRef, connected, trades, sales, today);
   const sold = useMemo(() => incomeUnits(days, period.grain, range), [days, period.grain, range]);
   const held = useMemo(() => (withHeld ? heldUnits(demoMode ? DEMO_HOLDINGS : balance.data, today) : NO_UNITS), [withHeld, demoMode, balance.data, today]);
   const units = useMemo(() => [...sold, ...held], [sold, held]);
   const drawn = useMemo(() => [...sold, ...mergedHeld(held)], [sold, held]);
   const labelsOf = (shown: readonly IncomeUnit[]) => shown.map((unit) => unitLabel(unit, period, today));
   const pointed = hovered !== null && hovered < drawn.length ? hovered : null;
-
-  const yearRange = useMemo<DayRange | null>(() => (pickerYear === null ? null : [`${pickerYear}-01-01`, `${pickerYear}-12-31`]), [pickerYear]);
-  const yearWindows = useMemo(() => (yearRange === null ? [] : realizedWindows(accountRef, yearRange, today)), [accountRef, yearRange, today]);
-  const { data: yearSales } = useRealizedSales(accountRef, yearWindows, connected && yearRange !== null, today);
-  const pnlByDay = useMemo(() => {
-    const known = yearSales === undefined || demoMode ? days : incomeDays(trades, yearSales);
-    return new Map(known.map(({ day, pnl }) => [day, pnl]));
-  }, [yearSales, demoMode, days, trades]);
 
   const total = sumIncome(units);
   const buyTotal = sumIncome(sold);
@@ -109,25 +99,20 @@ export function IncomeView({ accountRef, connected, trades, sales, period, range
       <PageFloat>
         <div className="jrn-top-inner" data-private="">
           <Segmented label="묶는 단위" mode="pressed" size="sm" value={period.grain} options={GRAINS} onChange={(grain) => change({ ...period, grain })} />
-          <div className="jrn-step">
-            <button type="button" className="jrn-icon-btn" aria-label="이전 기간" disabled={steppedIncome(period, -1, first, today) === null} onClick={() => step(-1)}>
-              ‹
-            </button>
-            <button
-              ref={pick}
-              type="button"
-              className="jrn-income-pick"
-              data-testid="income-period"
-              aria-haspopup="dialog"
-              aria-expanded={pickerYear !== null}
-              onClick={() => setPickerYear((year) => (year === null ? Number(range[1].slice(0, 4)) : null))}
-            >
-              {incomePeriodText(period, today)}
-            </button>
-            <button type="button" className="jrn-icon-btn" aria-label="다음 기간" disabled={steppedIncome(period, 1, first, today) === null} onClick={() => step(1)}>
-              ›
-            </button>
-          </div>
+          <PeriodStep
+            text={incomePeriodText(period, today)}
+            picked={period.picked}
+            shown={range}
+            first={first}
+            today={today}
+            pnlByDay={pnlByDay}
+            hasPrevious={steppedIncome(period, -1, first, today) !== null}
+            hasNext={steppedIncome(period, 1, first, today) !== null}
+            testId="income-period"
+            onStep={step}
+            onPick={(picked) => change({ ...period, picked })}
+            onYear={setYear}
+          />
           <Segmented
             label="셀 범위"
             mode="pressed"
@@ -146,22 +131,6 @@ export function IncomeView({ accountRef, connected, trades, sales, period, range
           <HistoryStatus {...status} />
         </div>
       </PageFloat>
-      {pickerYear !== null && (
-        <PeriodPicker
-          anchor={pick}
-          picked={period.picked}
-          shown={range}
-          first={first}
-          today={today}
-          pnlByDay={pnlByDay}
-          onYear={setPickerYear}
-          onPick={(picked) => {
-            setPickerYear(null);
-            change({ ...period, picked });
-          }}
-          onClose={() => setPickerYear(null)}
-        />
-      )}
       {gap !== null ? (
         <div className="jrn-state-wrap">
           <HistoryGapState gap={gap} errorText={gapText} onRetry={status.onRetryHistory} />

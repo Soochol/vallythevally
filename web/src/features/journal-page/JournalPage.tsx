@@ -22,7 +22,7 @@ import { latestTradedDay, matchesHeldFilter, openingDay, withHeldNotes } from ".
 import { useHeldTrades } from "./useHeldTrades";
 import { REALIZED_SALES_QUERY_KEY, useRealizedSales } from "./useRealizedSales";
 import type { HistoryGap } from "./HistoryGapState";
-import { daysIn, firstIncomeDay, incomeRange, reachableIncome } from "./income/incomeModel";
+import { daysIn, firstIncomeDay, incomeRange, reachableIncome, recentMonths } from "./income/incomeModel";
 import { IncomeView } from "./income/IncomeView";
 import {
   aggregateSummary,
@@ -42,7 +42,6 @@ import type { JournalTrade } from "./journalTypes";
 import { openSales, salesMatchingFilters, summaryWithSales, withRealizedCosts, type OpenSale, type SaleStatus } from "./realizedTrades";
 import { isReviewed, matchesQuick } from "./review";
 import { type JournalTab, journalTabOf, JournalTabs } from "./JournalTabs";
-import { JournalReviewView } from "./JournalReviewView";
 import { JournalStudioView } from "./JournalStudioView";
 import { PhoneJournalView } from "./PhoneJournalView";
 import {
@@ -53,6 +52,8 @@ import {
   PastUnavailableNotice,
 } from "./TodayOnlyNotice";
 import { usePendingDaysBackfill } from "./usePendingDaysBackfill";
+import { RulesView } from "./rules/RulesView";
+import { useJournalRules } from "./rules/useJournalRules";
 import { usePublicJournalNotes } from "./usePublicJournalNotes";
 import { useSymbolHistory } from "./useSymbolHistory";
 import "./journalPage.css";
@@ -61,7 +62,8 @@ import "./journalReview.css";
 const NO_SALES: readonly OpenSale[] = [];
 const NO_TRADES: readonly JournalTrade[] = [];
 const BUY_LOOKBACK_DAYS = 14;
-const AUTO_FILL_DAYS = 45;
+const AUTO_FILL_DAYS = { income: 45, rules: 100 } as const;
+const RULES_MONTHS = 3;
 const PAGE_TITLE: Readonly<Record<JournalTab, string>> = { studio: "매매 복기", review: "복기 분석", analytics: "수익 현황" };
 
 function daysAround(picked: string | null): readonly DayRange[] | null {
@@ -153,10 +155,18 @@ function JournalContent({ tab, publicMode, desktop }: ContentProps) {
   const firstDay = demoMode || realizedWindows(accountRef, null, fallbackToday).length > 0 ? firstIncomeDay(fallbackToday) : firstFillDay;
   const incomePeriod = useMemo(() => reachableIncome(storedIncome, firstDay, fallbackToday), [storedIncome, firstDay, fallbackToday]);
   const income = useMemo(() => (showsIncome ? incomeRange(incomePeriod, firstDay, fallbackToday) : null), [showsIncome, incomePeriod, firstDay, fallbackToday]);
+  const rulesRange = useJournalStore((s) => s.rulesRange);
+  const firstRulesDay = demoMode ? firstDay : firstFillDay;
+  const ruled = useMemo<DayRange | null>(() => {
+    if (tab !== "review" || !desktop) return null;
+    if (rulesRange === null || rulesRange[1] < firstRulesDay) return recentMonths(RULES_MONTHS, firstRulesDay, fallbackToday);
+    return rulesRange[0] < firstRulesDay ? [firstRulesDay, rulesRange[1]] : rulesRange;
+  }, [tab, desktop, rulesRange, firstRulesDay, fallbackToday]);
+  const ownRange = income ?? ruled;
   const historyRange = useMemo<readonly [string, string] | null>(() => {
-    if (income !== null) {
-      const from = addDays(income[0], -BUY_LOOKBACK_DAYS);
-      return [from > firstFillDay ? from : firstFillDay, income[1] > firstFillDay ? income[1] : firstFillDay];
+    if (ownRange !== null) {
+      const from = addDays(ownRange[0], -BUY_LOOKBACK_DAYS);
+      return [from > firstFillDay ? from : firstFillDay, ownRange[1] > firstFillDay ? ownRange[1] : firstFillDay];
     }
     const opensOnLastTrade = period.type === "day" || period.type === "week";
     const untouched = !anchorTouched && !periodPicked && opensOnLastTrade;
@@ -169,7 +179,7 @@ function JournalContent({ tab, publicMode, desktop }: ContentProps) {
     }
     const wanted = computeHistoryQueryRange(opening, fallbackToday);
     return wanted === null || !opensOnLastTrade ? wanted : [wanted[0], throughToday(wanted[1])];
-  }, [income, firstFillDay, publicMode, period, anchorTouched, periodPicked, openedDayFor, fallbackToday]);
+  }, [ownRange, firstFillDay, publicMode, period, anchorTouched, periodPicked, openedDayFor, fallbackToday]);
   const historyEnabled = !demoMode && engineConnected && accountReady;
   const pickedDay = selection?.kind === "group" ? selection.key.slice(0, 10) : filters.day?.length === 10 ? filters.day : null;
   const pickedDayRef = useRef(pickedDay);
@@ -180,7 +190,7 @@ function JournalContent({ tab, publicMode, desktop }: ContentProps) {
   const [accumulated, setAccumulated] = useState<AccumulatedHistory>(() => emptyHistory(accountKey));
   const [shownCode, setShownCode] = useState<string | null>(null);
   const [allFillsScope, setAllFillsScope] = useState<string | null>(null);
-  const windows = useMemo(() => realizedWindows(accountRef, income ?? historyRange, fallbackToday), [accountRef, income, historyRange, fallbackToday]);
+  const windows = useMemo(() => realizedWindows(accountRef, ownRange ?? historyRange, fallbackToday), [accountRef, ownRange, historyRange, fallbackToday]);
   const { data: realizedSales, failed: realizedFailed } = useRealizedSales(accountRef, windows, historyEnabled, fallbackToday);
   const realizedIncomplete = useMemo(
     () => realizedSales !== undefined && accumulated.accountKey === accountKey && missesSoldDay(realizedSales, accumulated.days, windows, fallbackToday),
@@ -195,12 +205,14 @@ function JournalContent({ tab, publicMode, desktop }: ContentProps) {
   useEffect(() => {
     pickedDayRef.current = pickedDay ?? pickedSoldDay;
   }, [pickedDay, pickedSoldDay]);
-  const spansLong = income === null ? period.type === "year" || period.type === "all" : daysIn(income) > AUTO_FILL_DAYS;
+  const spansLong = ownRange === null
+    ? period.type === "year" || period.type === "all"
+    : daysIn(ownRange) > (income === null ? AUTO_FILL_DAYS.rules : AUTO_FILL_DAYS.income);
   const fillsOnDemand =
     !demoMode && spansLong && windows.length > 0 && !realizedFailed && !realizedIncomplete && allFillsScope !== fillScopeKey;
   const viewed = pickedDay ?? filters.day;
   const viewedDays = useMemo(() => daysAround(viewed), [viewed]);
-  const askedDays = fillsOnDemand ? (income === null ? viewedDays : null) : "all";
+  const askedDays = fillsOnDemand ? (ownRange === null ? viewedDays : null) : "all";
   const historyQuery = useTradingExecutionHistory(accountRef, historyRange, historyEnabled && (income === null || income[1] >= firstFillDay), wantedDay, askedDays);
   const { data: historyResult, dataUpdatedAt: historyUpdatedAt, isFetching: historyFetching, isError: historyHasError, isPending: historyPending, refetch: refetchHistory } = historyQuery;
   const historyData = historyResult?.history;
@@ -277,7 +289,7 @@ function JournalContent({ tab, publicMode, desktop }: ContentProps) {
   const forensicsDate = publicMode ? publicSelectedDay : dayForensicsDate;
   const forensicsDayIso = forensicsDate !== undefined ? normalizeDayString(forensicsDate) : "";
   const publicForensicsExecutions = publicMode && forensicsDayIso !== "" ? daysForAccount.get(forensicsDayIso) : undefined;
-  const forensicsEnabled = income !== null ? false : publicMode
+  const forensicsEnabled = ownRange !== null ? false : publicMode
     ? historyEnabled && forensicsDate !== undefined && publicForensicsExecutions !== undefined && publicForensicsExecutions.length > 0
     : historyEnabled;
 
@@ -298,7 +310,7 @@ function JournalContent({ tab, publicMode, desktop }: ContentProps) {
   const demoTrades = useMemo(() => (demoMode ? generateDemoTrades(today) : NO_TRADES), [demoMode, today]);
   const historySettled = demoMode || (historyResult !== undefined && !historyFetching && pendingFromServer === 0);
   useEffect(() => {
-    if (anchorTouched || income !== null) return;
+    if (anchorTouched || ownRange !== null) return;
     if (periodPicked) {
       if (serverToday !== "" && period.anchor === fallbackToday) syncInitialAnchor(serverToday);
       return;
@@ -317,7 +329,7 @@ function JournalContent({ tab, publicMode, desktop }: ContentProps) {
     if (open === null) return;
     if (open.final) setOpenedDayFor(opening);
     syncInitialAnchor(open.day);
-  }, [income, anchorTouched, periodPicked, openedDayFor, period.type, period.anchor, fallbackToday, serverToday, demoMode, accountKey, historySettled, selection, demoTrades, realizedSales, historyData, received, today, syncInitialAnchor]);
+  }, [ownRange, anchorTouched, periodPicked, openedDayFor, period.type, period.anchor, fallbackToday, serverToday, demoMode, accountKey, historySettled, selection, demoTrades, realizedSales, historyData, received, today, syncInitialAnchor]);
 
   const mergedHistory = useMemo(
     () =>
@@ -336,7 +348,7 @@ function JournalContent({ tab, publicMode, desktop }: ContentProps) {
   const allTrades = demoMode ? demoTrades : realTrades;
   const held = useHeldTrades({
     accountRef,
-    enabled: historyEnabled && income === null,
+    enabled: historyEnabled && ownRange === null,
     history: mergedHistory,
     received,
     viewed: historyRange,
@@ -348,11 +360,12 @@ function JournalContent({ tab, publicMode, desktop }: ContentProps) {
 
   const allSales = useMemo(() => (demoMode || realizedSales === undefined ? NO_SALES : openSales(realTrades, realizedSales)), [demoMode, realizedSales, realTrades]);
   const range = useMemo(() => {
+    if (ruled !== null) return ruled;
     const [from, to] = computePeriodRange(period, allTrades, today);
     if (period.type !== "all") return [from, to] as const;
     const days = allSales.map((sale) => sale.day);
     return [days.reduce((first, day) => (day < first ? day : first), from), days.reduce((last, day) => (day > last ? day : last), to)] as const;
-  }, [period, allTrades, allSales, today]);
+  }, [ruled, period, allTrades, allSales, today]);
 
   const periodSales = useMemo(() => allSales.filter((sale) => sale.day >= range[0] && sale.day <= range[1]), [allSales, range]);
   const filteredSales = useMemo(() => salesMatchingFilters(periodSales, filters, "all"), [periodSales, filters]);
@@ -366,6 +379,13 @@ function JournalContent({ tab, publicMode, desktop }: ContentProps) {
     [allTrades, range],
   );
   const periodHeld = useMemo(() => heldNow.filter((t) => t.exitDay >= range[0] && t.exitDay <= range[1]), [heldNow, range]);
+
+  const { rules } = useJournalRules(demoMode);
+  const requestPatterns = useJournalStore((s) => s.requestPatterns);
+  const rulesReadPatterns = desktop && rules.some(({ kind }) => kind === "pattern");
+  useEffect(() => {
+    if (rulesReadPatterns) requestPatterns();
+  }, [rulesReadPatterns, requestPatterns]);
 
   const contextsQuery = useEntryContexts(
     accountRef,
@@ -458,6 +478,11 @@ function JournalContent({ tab, publicMode, desktop }: ContentProps) {
       : !fillsReachable || (historyBroken && realTrades.length === 0)
         ? "failed"
         : realTrades.length === 0 && (historyPending || pendingDays > 0) ? "receiving" : null;
+  const rulesGap: HistoryGap | null = demoMode || !historyEnabled || fillRequest !== null
+    ? null
+    : historyBroken
+      ? periodTrades.length === 0 ? "failed" : null
+      : historyPending || realizedPending || pendingDays > 0 ? "receiving" : null;
   const saleStatusOf = (sale: OpenSale): SaleStatus => {
     const asked = askedDays === "all" || (askedDays !== null && askedDays.some(([from, to]) => sale.day >= from && sale.day <= to));
     if (!received.has(sale.day) && !asked) {
@@ -469,6 +494,12 @@ function JournalContent({ tab, publicMode, desktop }: ContentProps) {
   };
   const setPeriod = useJournalStore((s) => s.setPeriod);
   const setIncome = useJournalStore((s) => s.setIncome);
+  const setRulesRange = useJournalStore((s) => s.setRulesRange);
+  const showToday = () => {
+    if (income !== null) setIncome({ ...incomePeriod, picked: [today, today] });
+    else if (ruled !== null) setRulesRange([today, today]);
+    else setPeriod({ type: "day", anchor: today });
+  };
   const retryHistory = () => {
     void refetchHistory();
     symbolHistory.retry();
@@ -526,7 +557,7 @@ function JournalContent({ tab, publicMode, desktop }: ContentProps) {
       <div className="jrn-root" data-fill={tab === "review" ? undefined : ""} data-private="" data-testid="journal-page">
         {pastCut !== null && <PastUnavailableNotice before={pastCut.before} />}
         {todayOnly ? (
-          <TodayOnlyNotice onToday={() => (income === null ? setPeriod({ type: "day", anchor: today }) : setIncome({ ...incomePeriod, picked: [today, today] }))} />
+          <TodayOnlyNotice onToday={showToday} />
         ) : income !== null ? (
           <IncomeView
             accountRef={accountRef}
@@ -546,6 +577,27 @@ function JournalContent({ tab, publicMode, desktop }: ContentProps) {
             historyError={incomeGap === "failed" ? null : historyError}
             onRetryHistory={retryHistory}
           />
+        ) : ruled !== null ? (
+          <RulesView
+            accountRef={accountRef}
+            connected={historyEnabled}
+            allTrades={allTrades}
+            held={heldNow}
+            trades={periodTrades}
+            sales={demoMode ? NO_SALES : (realizedSales ?? NO_SALES)}
+            notes={notes}
+            patterns={patternIndex}
+            range={ruled}
+            first={firstRulesDay}
+            today={fallbackToday}
+            gap={rulesGap}
+            gapText={initialErrorText}
+            fillRequest={fillRequest}
+            isSyncingHistory={isSyncingHistory}
+            pendingDays={pendingDays}
+            historyError={rulesGap === "failed" ? null : historyError}
+            onRetryHistory={retryHistory}
+          />
         ) : isInitialLoading ? (
           <div className="jrn-state-wrap">
             <Skeleton label="매매 복기 데이터를 불러오는 중" rows={8} />
@@ -554,26 +606,6 @@ function JournalContent({ tab, publicMode, desktop }: ContentProps) {
           <div className="jrn-state-wrap">
             <ErrorState message={initialErrorText} retry={retryHistory} />
           </div>
-        ) : tab === "review" ? (
-          <JournalReviewView
-            allTrades={allTrades}
-            periodTrades={periodTrades}
-            filteredTrades={filteredTrades}
-            visibleList={visibleList}
-            held={{ period: periodHeld, filtered: filteredHeld, visible: visibleHeld, notice: null }}
-            sales={periodSales}
-            fillRequest={fillRequest}
-            summary={summary}
-            range={range}
-            today={today}
-            isSyncingHistory={isSyncingHistory}
-            pendingDays={pendingDays}
-            historyError={historyError}
-            historyGap={historyGap}
-            onRetryHistory={retryHistory}
-            pattern={{ readings: patternReadings, index: patternIndex, status: patternStatus, retry: () => void contextsQuery.refetch() }}
-            notes={notes}
-          />
         ) : (
           <JournalStudioView
             allTrades={allTrades}
@@ -597,6 +629,7 @@ function JournalContent({ tab, publicMode, desktop }: ContentProps) {
             historyError={historyError}
             historyGap={historyGap}
             onRetryHistory={retryHistory}
+            patterns={patternIndex}
             notesOverride={notes}
             noteSaveStateOf={publicMode && !demoMode ? publicNotes.saveStateOf : undefined}
             onSaveMemo={publicMode && !demoMode ? publicNotes.saveMemo : undefined}

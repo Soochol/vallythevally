@@ -14,10 +14,7 @@
   .jrn-where { padding: var(--s5) var(--s4) calc(var(--s6) + var(--s4)); }
   .jrn-v2-card-hd { padding: var(--s4) var(--s4) var(--s3); }
   .jrn-v2-card-body { padding: var(--s3) var(--s4) var(--s4); }
-  .jrn-wt-head, .jrn-wt-row { grid-template-columns: minmax(0, 1fr) 2.5em 3em 5em; }
-  .jrn-wt-head > span:nth-child(4), .jrn-wt-row > :nth-child(4) { display: none; }
-  .jrn-pt-sum-cols, .jrn-pt-sum-row { grid-template-columns: minmax(0, 1fr) 2.5em 3em 5.5em; }
-  .jrn-pt-sum-cols span:nth-child(4), .jrn-pt-sum-row .jrn-sbar { display: none; }
+  .jrn-pt-sum-row { grid-template-columns: minmax(0, 1fr) 2.5em 3em 5.5em; }
   .jrn-pt-conds { grid-template-columns: minmax(0, 1fr); }
   .jrn-pt-cols, .jrn-pt-row { grid-template-columns: minmax(0, 1.2fr) minmax(40px, 0.8fr) 24px 36px minmax(60px, 1fr); gap: var(--s1); }
   .jrn-pt-pv i { display: none; }
@@ -46,9 +43,6 @@
   .jrn-route-btn,
   .jrn-tok,
   .jrn-v2-card .ui-seg-item,
-  .jrn-pt-tabs .ui-seg-item,
-  .jrn-part .ui-seg-item,
-  .jrn-wt-row,
   .jrn-m-tag,
   .jrn-root .ui-switch,
   .jrn-psec-crumb-btn,

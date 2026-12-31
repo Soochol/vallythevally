@@ -35,6 +35,7 @@ const context = (bars: Record<string, readonly JournalBar[]> = {}, extra: Partia
   afterCost: false,
   tagsOf: (item) => item.defaultTags,
   patterns: new Map(),
+  held: [],
   barsOf: (item): TradeBars => {
     const found = bars[item.id];
     return found ? { kind: "loaded", bars: found } : { kind: "missing" };
@@ -49,20 +50,31 @@ describe("사지 않기 규칙", () => {
   const morning = simple("a", at(9, 30), 1100, { defaultTags: ["돌파매매"] });
   const late = simple("b", at(14, 0), 900, { code: "000660", defaultTags: ["추격매수"] });
 
-  it("정한 시각부터와 그 전을 서로 겹치지 않게 뺀다", () => {
-    const after = simulateRules([morning, late], [{ kind: "time", minute: at(14, 0), side: "after" }], context());
-    const before = simulateRules([morning, late], [{ kind: "time", minute: at(14, 0), side: "before" }], context());
+  it("같은 시간의 사지 않기와 그때에만 사기는 서로 겹치지 않게 뺀다", () => {
+    const after = simulateRules([morning, late], [{ kind: "hours", from: at(14, 0), to: at(20, 0), mode: "never" }], context());
+    const before = simulateRules([morning, late], [{ kind: "hours", from: at(14, 0), to: at(20, 0), mode: "only" }], context());
     expect([after.total, after.changedCount]).toEqual([1000, 1]);
     expect([before.total, before.changedCount]).toEqual([-1000, 1]);
   });
 
+  it("그때에만 사기를 둘 두면 어느 한쪽에 든 매매를 남긴다", () => {
+    const noon = simple("n", at(12, 0), 900);
+    const rules = [{ kind: "hours", from: at(9, 0), to: at(10, 0), mode: "only" }, { kind: "hours", from: at(14, 0), to: at(15, 0), mode: "only" }] as const;
+    expect(simulateRules([morning, noon, late], rules, context()).trades.map((item) => item.skipped)).toEqual([false, true, false]);
+  });
+
+  it("산 자리를 모르는 매매는 지킨 것으로 치지 않고 센다", () => {
+    const result = simulateRules([morning], [{ kind: "pattern", key: "x" }], context());
+    expect([result.total, result.unmeasuredCount]).toEqual([1000, 1]);
+  });
+
   it("태그와 종목으로 뺀다", () => {
-    expect(simulateRules([morning, late], [{ kind: "tag", tag: "추격매수" }], context()).total).toBe(1000);
-    expect(simulateRules([morning, late], [{ kind: "symbol", code: "005930" }], context()).total).toBe(-1000);
+    expect(simulateRules([morning, late], [{ kind: "tags", tags: ["추격매수"] }], context()).total).toBe(1000);
+    expect(simulateRules([morning, late], [{ kind: "symbols", codes: ["005930"] }], context()).total).toBe(-1000);
   });
 
   it("같은 매매에 겹치는 규칙은 한 번만 뺀다", () => {
-    const rules = [{ kind: "tag", tag: "추격매수" }, { kind: "symbol", code: "000660" }] as const;
+    const rules = [{ kind: "tags", tags: ["추격매수"] }, { kind: "symbols", codes: ["000660"] }] as const;
     const combined = simulateRules([morning, late], rules, context());
     expect([combined.total, combined.changedCount]).toEqual([1000, 1]);
   });
@@ -74,12 +86,51 @@ describe("사지 않기 규칙", () => {
       [fill("sell", at(9, 30), 900, 40)],
       { styleIdx: 2, cost: 400 },
     );
-    const gross = simulateRules([averaged], [{ kind: "no_add_down" }], context());
-    const net = simulateRules([averaged], [{ kind: "no_add_down" }], context({}, { afterCost: true }));
+    const gross = simulateRules([averaged], [{ kind: "add", when: "down" }], context());
+    const net = simulateRules([averaged], [{ kind: "add", when: "down" }], context({}, { afterCost: true }));
     expect(gross.total).toBe(-1000);
     expect(net.total).toBe(-1100);
     expect(gross.trades[0]).toMatchObject({ skipped: false, changed: true });
-    expect(simulateRules([averaged], [{ kind: "no_add_up" }], context()).total).toBe(averaged.gross);
+    expect(simulateRules([averaged], [{ kind: "add", when: "up" }], context()).total).toBe(averaged.gross);
+  });
+});
+
+describe("급히 오를 때 사지 않기", () => {
+  const rule = [{ kind: "chase", percent: 3 }] as const;
+  const bought = simple("a", at(10, 0), 900);
+  const rising = (before: number) => [bar(at(9, 54), 900, 900, 900, 900), bar(at(9, 55), 960, 970, 950, before), bar(at(9, 58), 990, 990, 990, 990), bar(at(10, 0), 1000, 1000, 1000, 1000), bar(at(10, 10), 900, 900, 900, 900)];
+
+  it("산 때 5분 전의 종가보다 정한 만큼 올라 있으면 뺀다", () => {
+    expect(simulateRules([bought], rule, context({ a: rising(970) })).trades[0]!.skipped).toBe(true);
+    expect(simulateRules([bought], rule, context({ a: rising(980) })).trades[0]!.skipped).toBe(false);
+  });
+
+  it("장이 열리고 5분이 안 됐으면 그날 첫 시가에 견준다", () => {
+    const early = simple("a", at(9, 2), 900);
+    const bars = [bar(at(15, 20), 500, 500, 500, 500, "2026-07-17"), bar(at(9, 0), 960, 990, 960, 990), bar(at(9, 2), 1000, 1000, 1000, 1000), bar(at(9, 12), 900, 900, 900, 900)];
+    expect(simulateRules([early], rule, context({ a: bars })).trades[0]!.skipped).toBe(true);
+  });
+
+  it("봉이 없으면 실제 손익으로 두고 센다", () => {
+    const result = simulateRules([bought], rule, context());
+    expect([result.total, result.missingCount]).toEqual([bought.gross, 1]);
+  });
+});
+
+describe("잃은 뒤 쉬기", () => {
+  const loss = simple("loss", at(9, 0), 900);
+  const again = simple("again", at(9, 30), 900);
+  const third = simple("third", at(9, 55), 1100);
+
+  it("잃고 끝난 뒤 정한 시간 안에 산 매매를 빼고, 뺀 매매의 손실은 세지 않는다", () => {
+    const result = simulateRules([loss, again, third], [{ kind: "cool", minutes: 20 }], context());
+    expect(result.trades.map((item) => item.skipped)).toEqual([false, true, false]);
+  });
+
+  it("다음 날로는 넘기지 않는다", () => {
+    const late = trade("late", [fill("buy", at(19, 50), 1000, 10)], [fill("sell", at(19, 59), 900, 10)]);
+    const morning = trade("morning", [fill("buy", at(9, 0), 1000, 10, NEXT_DAY)], [fill("sell", at(9, 10), 1100, 10, NEXT_DAY)]);
+    expect(simulateRules([late, morning], [{ kind: "cool", minutes: 720 }], context()).changedCount).toBe(0);
   });
 });
 
@@ -89,6 +140,14 @@ describe("하루 한도", () => {
     const next = trade("d", [fill("buy", at(9, 0), 1000, 10, NEXT_DAY)], [fill("sell", at(9, 10), 900, 10, NEXT_DAY)]);
     const result = simulateRules([...trades, next], [{ kind: "daily_count", count: 1 }], context());
     expect(result.trades.filter((item) => !item.skipped).map((item) => item.trade.id)).toEqual(["a", "d"]);
+  });
+
+  it("아직 들고 있는 매수도 그날 산 횟수에 센다", () => {
+    const holding = simple("h", at(9, 0), 1000);
+    const later = [simple("x", at(9, 30), 900), simple("y", at(10, 0), 900)];
+    const skipped = (held: readonly JournalTrade[]) =>
+      simulateRules(later, [{ kind: "daily_count", count: 2 }], context({}, { held })).trades.map((item) => item.skipped);
+    expect([skipped([]), skipped([holding])]).toEqual([[false, false], [false, true]]);
   });
 
   it("그날 먼저 끝난 매매의 손실이 한도에 닿은 뒤부터 뺀다", () => {
@@ -121,13 +180,23 @@ describe("팔기 규칙", () => {
     expect(simulateRules([held], [{ kind: "stop", percent: 3 }], context({ a: gap })).total).toBe(-1000);
   });
 
+  it("규칙이 닿은 봉에서 바로 판 매매는 지킨 것이다", () => {
+    const stopped = simple("a", at(9, 0), 979);
+    const falling = [bars[0]!, bar(at(9, 10), 990, 990, 975, 979)];
+    const kept = [{ kind: "stop", percent: 2 }, { kind: "hold", minutes: 10 }] as const;
+    for (const rule of kept) {
+      const result = simulateRules([stopped], [rule], context({ a: falling }));
+      expect([result.changedCount, result.total]).toEqual([0, -210]);
+    }
+  });
+
   it("마지막 봉에서는 실제로 판 가격을 넘는 값은 보지 않는다", () => {
     expect(simulateRules([held], [{ kind: "take", percent: 11 }], context({ a: bars })).total).toBe(held.gross);
   });
 
   it("정한 시간이 지난 첫 봉의 시작가에 판다", () => {
     const result = simulateRules([held], [{ kind: "hold", minutes: 2 }], context({ a: bars }));
-    expect([result.total, result.changedCount, result.sellJudgedCount]).toEqual([0, 1, 1]);
+    expect([result.total, result.changedCount, result.trades[0]!.exit]).toEqual([0, 1, { rule: "hold", value: 2, price: 1000 }]);
   });
 
   it("나눠 판 수량은 그대로 두고 남은 수량에만 규칙을 적용한다", () => {
@@ -146,7 +215,7 @@ describe("팔기 규칙", () => {
     const adjusted = bars.map((item) => ({ ...item, o: item.o / 5, h: item.h / 5, l: item.l / 5, c: item.c / 5 }));
     for (const candidate of [context(), context({ a: adjusted }), context({ a: bars.slice(1) })]) {
       const result = simulateRules([held], [{ kind: "stop", percent: 3 }], candidate);
-      expect([result.total, result.missingCount, result.sellJudgedCount]).toEqual([held.gross, 1, 0]);
+      expect([result.total, result.missingCount, result.changedCount]).toEqual([held.gross, 1, 0]);
     }
   });
 
@@ -168,7 +237,7 @@ describe("주식을 갖고 있지 않던 때의 값은 쓰지 않는다", () => 
   it("산 분에 다 판 매매는 팔기 규칙이 바꾸지 않는다", () => {
     const scalp = trade("s", [fill("buy", at(9, 0), 1000, 10)], [fill("sell", at(9, 0), 1030, 10)]);
     const result = simulateRules([scalp], [{ kind: "stop", percent: 1 }], context({ s: [bar(at(9, 0), 1000, 1035, 975, 980)] }));
-    expect([result.total, result.changedCount, result.sellJudgedCount]).toEqual([300, 0, 1]);
+    expect([result.total, result.changedCount, result.missingCount]).toEqual([300, 0, 0]);
   });
 
   it("더 산 봉에서는 종가만 본다", () => {
@@ -231,7 +300,7 @@ describe("실제 손익으로 둔 매매를 까닭마다 한 번만 센다", () 
   it("다른 규칙이 뺀 매매는 세지 않고, 상한과 실패를 따로 센다", () => {
     const stop = { kind: "stop", percent: 1 } as const;
     const kinds = (kind: "capped" | "failed" | "missing") =>
-      simulateRules([old, kept], [{ kind: "tag", tag: "x" }, stop], context({}, { barsOf: () => ({ kind }) }));
+      simulateRules([old, kept], [{ kind: "tags", tags: ["x"] }, stop], context({}, { barsOf: () => ({ kind }) }));
     expect([kinds("capped").cappedCount, kinds("capped").missingCount]).toEqual([1, 0]);
     expect([kinds("failed").failedCount, kinds("failed").pendingCount]).toEqual([1, 0]);
     expect(kinds("missing").missingCount).toBe(1);
@@ -239,7 +308,7 @@ describe("실제 손익으로 둔 매매를 까닭마다 한 번만 센다", () 
 
   it("처음 산 수량만 남긴 매매는 실제 손익으로 둔 것이 아니다", () => {
     const averaged = trade("c", [fill("buy", at(9, 0), 1000, 10), fill("buy", at(9, 5), 800, 10)], [fill("sell", at(9, 30), 900, 20)], { styleIdx: 2 });
-    const result = simulateRules([averaged], [{ kind: "no_add_down" }, { kind: "stop", percent: 1 }], context());
+    const result = simulateRules([averaged], [{ kind: "add", when: "down" }, { kind: "stop", percent: 1 }], context());
     expect([result.missingCount, result.total]).toEqual([0, -1000]);
   });
 });

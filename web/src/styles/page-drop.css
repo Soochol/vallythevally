@@ -57,7 +57,7 @@
   [data-page-drop] .eb-notes[data-floating=true] .eb-busy { row-gap:var(--s1); }
   [data-page-drop] .eb-column { border-radius:21px; }
   [data-page-drop] .eb-block-fill { border-radius:8px; }
-  [data-page-drop] :is(.eb-row, .eb-score, .eb-fund, .eb-similar-row, .ops-row, .ops-lim, .ops-requests .rq-row, .jrn-row, .jrn-wt-row, .jrn-pt-row, .jrn-pt-sum-row, .fd-row) { border-radius:16px; }
+  [data-page-drop] :is(.eb-row, .eb-score, .eb-fund, .eb-similar-row, .ops-row, .ops-lim, .ops-requests .rq-row, .jrn-row, .jrn-pt-row, .jrn-pt-sum-row, .fd-row) { border-radius:16px; }
   [data-page-drop] .ops-lim-value { min-width:44px; min-height:var(--ctl-m); padding-inline:var(--s3); border-radius:14px; background:var(--accent-soft); text-align:center; }
 
   .page-float { position:sticky; bottom:var(--s3); z-index:var(--z-float); display:flex; flex:none; align-items:flex-end; justify-content:center; height:0; margin-top:calc(-1 * var(--s4)); pointer-events:none; }

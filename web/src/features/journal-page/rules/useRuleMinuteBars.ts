@@ -2,7 +2,7 @@ import { synthesizeDemoBars } from "../demoBars";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { JournalBar, JournalTrade } from "../journalTypes";
 import type { TradeBars } from "./ruleEngine";
-import { barKeyOf, barsUnavailable, fetchTradeBars, planBarRequests, runBarQueue, type BarRequest } from "./minuteBars";
+import { barKeyOf, barSpanOf, barsUnavailable, fetchTradeBars, planBarRequests, runBarQueue, type BarRequest } from "./minuteBars";
 
 const MAX_CACHED_GROUPS = 600;
 
@@ -23,7 +23,7 @@ export interface RuleMinuteBars {
   readonly retry: () => void;
 }
 
-const held = (request: BarRequest): boolean => {
+const held = (request: Pick<BarRequest, "key" | "from" | "to">): boolean => {
   const found = cache.get(request.key);
   return found !== undefined && found.from <= request.from && found.to >= request.to;
 };
@@ -78,7 +78,7 @@ export function useRuleMinuteBars(trades: readonly JournalTrade[], wanted: boole
         return bars === undefined ? { kind: "missing" } : { kind: "loaded", bars };
       }
       const found = cache.get(barKeyOf(trade));
-      if (found !== undefined) return found.bars.length === 0 ? { kind: "missing" } : { kind: "loaded", bars: found.bars };
+      if (found !== undefined && held({ key: barKeyOf(trade), ...barSpanOf(trade) })) return found.bars.length === 0 ? { kind: "missing" } : { kind: "loaded", bars: found.bars };
       if (failedKeys.has(barKeyOf(trade))) return { kind: "failed" };
       return planned.has(barKeyOf(trade)) ? { kind: "pending" } : { kind: "capped" };
     },

@@ -4,8 +4,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { EntryContext } from "../../api/generated/EntryContext";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { buildRoundTrips } from "./journalEngine";
-import { buildPatternReadings, patternIndexOf } from "./journalPatternModel";
-import { JournalPatternSection, type JournalPatternData } from "./JournalPatternSection";
+import { buildPatternReadings, patternIndexOf, type JournalPatternData } from "./journalPatternModel";
+import { PhoneJournalPatternSection } from "./PhoneJournalPatternSection";
 import { useJournalStore } from "./journalStore";
 import { EMPTY_FILTERS } from "./journalTypes";
 
@@ -56,20 +56,14 @@ beforeEach(() => {
 
 resetDomAfterEach();
 
-describe("JournalPatternSection", () => {
+describe("PhoneJournalPatternSection", () => {
   it("잰 매매가 없는 축은 비었다고 적고, 구간 줄을 누르면 거르기에 조건 구간을 건다", () => {
-    render(<JournalPatternSection periodTrades={TRADES} pattern={data("ready")} filteredListCount={2} onScrollTop={vi.fn()} />);
-    const openAxis = (id: string) => fireEvent.click(screen.getByTestId(`journal-pattern-tab-${id}`));
+    render(<PhoneJournalPatternSection periodTrades={TRADES} pattern={data("ready")} filteredListCount={2} onScrollTop={vi.fn()} />);
     expect(screen.getByTestId("journal-pattern-coverage-daily").textContent).toContain("측정 0 / 2건");
     expect(screen.getByTestId("journal-pattern-axis-daily").textContent).toContain("이 기간에 잰 매매가 없습니다");
-    openAxis("intra");
-    expect(screen.queryByTestId("journal-pattern-axis-daily")).toBeNull();
     expect(screen.getByTestId("journal-pattern-coverage-intra").textContent).toContain("분봉 보관 기간 밖 2건");
-    openAxis("flow");
     expect(screen.getByTestId("journal-pattern-coverage-flow").textContent).toContain("자료 받기 전 2건");
-    openAxis("book");
     expect(screen.getByTestId("journal-pattern-coverage-book").textContent).toContain("자료 받는 대상 아님 2건");
-    openAxis("size");
     fireEvent.click(screen.getByTestId("journal-pattern-row-board-1"));
     expect(useJournalStore.getState().filters.pattern).toBe("board|코스닥");
     expect(screen.getByTestId("journal-pattern-hint").textContent).toContain("시장 구분 코스닥 · 1매매");
@@ -77,8 +71,7 @@ describe("JournalPatternSection", () => {
   });
 
   it("분포의 점에 올리면 그 매매의 진입일·값·손익이 뜬다", () => {
-    render(<JournalPatternSection periodTrades={TRADES} pattern={data("ready")} filteredListCount={2} onScrollTop={vi.fn()} />);
-    fireEvent.click(screen.getByTestId("journal-pattern-tab-size"));
+    render(<PhoneJournalPatternSection periodTrades={TRADES} pattern={data("ready")} filteredListCount={2} onScrollTop={vi.fn()} />);
     const dot = screen.getByTestId("journal-pattern-strip-size").querySelector("circle")!;
     fireEvent.pointerMove(dot);
     const tip = document.querySelector(".tip-drop")!;
@@ -90,7 +83,7 @@ describe("JournalPatternSection", () => {
   });
 
   it("두 조건 겹쳐 보기의 칸을 누르면 두 구간을 함께 걸고, 고른 조건이 겹치면 서로 바꾼다", () => {
-    render(<JournalPatternSection periodTrades={TRADES} pattern={data("ready")} filteredListCount={2} onScrollTop={vi.fn()} />);
+    render(<PhoneJournalPatternSection periodTrades={TRADES} pattern={data("ready")} filteredListCount={2} onScrollTop={vi.fn()} />);
     pickCondition("세로 조건", "시장 구분");
     pickCondition("가로 조건", "시가총액");
     expect(screen.getByTestId("journal-pattern-cross-measured").textContent).toContain("함께 측정된 2매매");
@@ -109,10 +102,10 @@ describe("JournalPatternSection", () => {
   });
 
   it("데모·불러오는 중에는 표 대신 상태를 적는다", () => {
-    const { rerender } = render(<JournalPatternSection periodTrades={TRADES} pattern={data("demo")} filteredListCount={2} onScrollTop={vi.fn()} />);
-    expect(screen.getByTestId("journal-pattern-state").textContent).toContain("예시 매매에는 진입 자리 자료가 없습니다");
-    rerender(<JournalPatternSection periodTrades={TRADES} pattern={data("loading")} filteredListCount={2} onScrollTop={vi.fn()} />);
-    expect(screen.getByTestId("journal-pattern-state").textContent).toBe("계산 중");
+    const { rerender } = render(<PhoneJournalPatternSection periodTrades={TRADES} pattern={data("demo")} filteredListCount={2} onScrollTop={vi.fn()} />);
+    expect(screen.getByTestId("journal-pattern-state").textContent).toContain("데모 매매에는 진입 자리 자료가 없습니다");
+    rerender(<PhoneJournalPatternSection periodTrades={TRADES} pattern={data("loading")} filteredListCount={2} onScrollTop={vi.fn()} />);
+    expect(screen.getByTestId("journal-pattern-state").textContent).toBe("진입 자리를 계산하는 중입니다.");
     expect(screen.queryByTestId("journal-pattern-summary")).toBeNull();
   });
 });

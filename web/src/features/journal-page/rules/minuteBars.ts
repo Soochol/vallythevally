@@ -26,14 +26,21 @@ export interface BarPlan {
   readonly cappedTradeCount: number;
 }
 
+export const PATH_BEFORE_MINUTES = 10;
+export const PATH_AFTER_MINUTES = 30;
+
 export const barKeyOf = (trade: JournalTrade): string => `${trade.code}|${trade.venue}|${trade.exitDay}`;
+
+export function barSpanOf(trade: JournalTrade): { readonly from: number; readonly to: number } {
+  const entry = minuteStamp(trade.entryDay, trade.entryMin);
+  return { from: entry - PATH_BEFORE_MINUTES, to: Math.max(entry + PATH_AFTER_MINUTES, minuteStamp(trade.exitDay, trade.exitMin)) };
+}
 
 export function planBarRequests(trades: readonly JournalTrade[], maxGroups: number = MAX_BAR_GROUPS): BarPlan {
   const groups = new Map<string, BarRequest & { count: number }>();
   for (const trade of trades) {
     const key = barKeyOf(trade);
-    const from = minuteStamp(trade.entryDay, trade.entryMin);
-    const to = minuteStamp(trade.exitDay, trade.exitMin);
+    const { from, to } = barSpanOf(trade);
     const held = groups.get(key);
     groups.set(key, {
       key,

@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { isHeldId } from "./heldTrades";
 import { defaultPeriodGrain, nextDrillGrain, stepPeriodAnchor, todayKstIso } from "./journalEngine";
 import { openingIncomePeriod, type IncomePeriod } from "./income/incomeModel";
+import type { DayRange } from "../../journal/realizedSales";
 import { followNotesOfOtherTabs, loadJournalNotes, saveJournalNotes } from "./journalNotes";
 import {
   DEFAULT_PERIOD_OPTIONAL_COLS,
@@ -53,6 +54,7 @@ interface JournalStoreState {
   filters: JournalFilters;
   income: IncomePeriod;
   incomeHeld: boolean;
+  rulesRange: DayRange | null;
   periodGrain: JournalPeriodGrain;
   periodDrillStack: readonly PeriodDrillEntry[];
   periodSortKey: PeriodSortKey;
@@ -83,6 +85,7 @@ interface JournalStoreState {
   clearFilter: (key: JournalFilterKey | "*") => void;
   setIncome: (income: IncomePeriod) => void;
   setIncomeHeld: (held: boolean) => void;
+  setRulesRange: (range: DayRange) => void;
   setPeriodGrain: (grain: JournalPeriodGrain) => void;
   drillPeriodRow: (anchorDay: string) => void;
   popPeriodDrillTo: (index: number) => void;
@@ -116,6 +119,7 @@ export const useJournalStore = create<JournalStoreState>((set) => ({
   filters: EMPTY_FILTERS,
   income: openingIncomePeriod(todayKstIso()),
   incomeHeld: false,
+  rulesRange: null,
   periodGrain: "day",
   periodDrillStack: [],
   periodSortKey: "time",
@@ -211,6 +215,7 @@ export const useJournalStore = create<JournalStoreState>((set) => ({
 
   setIncome: (income) => set({ income }),
   setIncomeHeld: (incomeHeld) => set({ incomeHeld }),
+  setRulesRange: (rulesRange) => set({ rulesRange }),
   setPeriodGrain: (periodGrain) => set({ periodGrain }),
 
   drillPeriodRow: (anchorDay) =>

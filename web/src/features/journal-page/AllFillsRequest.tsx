@@ -20,7 +20,7 @@ export function AllFillsButton({ request, className = "jrn-txt-btn" }: { readonl
 export function FillsNeeded() {
   return (
     <div className="jrn-detail-empty" data-testid="journal-fills-needed" role="status">
-      시간대·매매 방식·규칙 분석은 체결을 모두 받으면 보입니다
+      규칙은 체결을 모두 받으면 계산합니다
     </div>
   );
 }

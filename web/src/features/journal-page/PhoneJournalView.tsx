@@ -23,7 +23,7 @@ import {
   tradeRetPct,
 } from "./journalEngine";
 import { SALE_STATUS_TEXT, salePnl, saleRetPct, salesMatchingFilters, type OpenSale, type SaleStatus } from "./realizedTrades";
-import type { JournalPatternData } from "./JournalPatternSection";
+import type { JournalPatternData } from "./journalPatternModel";
 import { PhoneJournalPatternSection } from "./PhoneJournalPatternSection";
 import { useJournalStore } from "./journalStore";
 import {

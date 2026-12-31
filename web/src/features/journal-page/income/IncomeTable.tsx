@@ -1,6 +1,7 @@
 import { Fragment } from "react";
 import { TableHead } from "../../ui/ColHead";
-import { formatPct, formatWon, toneClass } from "../journalEngine";
+import { formatPct, formatWon } from "../journalEngine";
+import { pnlTone } from "../pnlTone";
 import type { IncomeGrain, IncomeUnit, UnitLabel } from "./incomeModel";
 
 interface Props {
@@ -17,10 +18,6 @@ interface Props {
 
 const FIRST_HEAD: Readonly<Record<IncomeGrain, string>> = { day: "날짜", week: "주", month: "월", year: "연도" };
 const amount = (value: number): string => formatWon(value, false);
-const toneOf = (value: number): string | undefined => {
-  const tone = toneClass(value);
-  return tone === "" ? undefined : `jrn-${tone}`;
-};
 
 export function IncomeTable({ grain, units, labels, soldCount, counted, hovered, onHover, canOpen, onOpen }: Props) {
   const strongest = Math.max(1, ...units.map(({ pnl }) => Math.abs(pnl)));
@@ -78,11 +75,11 @@ export function IncomeTable({ grain, units, labels, soldCount, counted, hovered,
                 {amount(unit.sell)}
               </td>
               <td>{`${unit.costEstimated ? "약 " : ""}${amount(unit.cost)}`}</td>
-              <td className={toneOf(unit.pnl)}>{formatWon(unit.pnl)}</td>
+              <td className={pnlTone(unit.pnl)}>{formatWon(unit.pnl)}</td>
               <td aria-hidden="true">
                 <i className={unit.pnl < 0 ? "jrn-bg-dn" : "jrn-bg-up"} style={{ width: `${width}%`, left: `${unit.pnl < 0 ? 50 - width : 50}%` }} />
               </td>
-              <td className={toneOf(unit.pnl)}>{unit.buy > 0 ? formatPct((unit.pnl / unit.buy) * 100) : "—"}</td>
+              <td className={pnlTone(unit.pnl)}>{unit.buy > 0 ? formatPct((unit.pnl / unit.buy) * 100) : "—"}</td>
             </tr>
           );
         })}
