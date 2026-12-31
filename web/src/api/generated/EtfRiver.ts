@@ -4,4 +4,4 @@ import type { EtfRiverStock } from "./EtfRiverStock";
 import type { EtfSharesStatus } from "./EtfSharesStatus";
 import type { KstDate } from "./KstDate";
 
-export type EtfRiver = { status: EtfSharesStatus, dates: Array<KstDate>, funds: Array<EtfRiverFund>, stocks: Array<EtfRiverStock>, };
+export type EtfRiver = { status: EtfSharesStatus, listReady: boolean, dates: Array<KstDate>, funds: Array<EtfRiverFund>, stocks: Array<EtfRiverStock>, };

@@ -117,7 +117,7 @@ resetDomAfterEach();
 
 interface EtfServer {
   readonly collectedDays?: number;
-  readonly server?: { sellFails: boolean };
+  readonly server?: { sellFails: boolean; listReady?: boolean };
   readonly funds?: readonly EtfFundSummary[];
   readonly flowStatus?: EtfFlowRanking["status"];
   readonly sharesFail?: boolean;
@@ -134,7 +134,7 @@ function renderEtf(route: string, { collectedDays = 6, server = { sellFails: fal
       if (direction === "sell" && server.sellFails) return errorResponse("실패", { code: "internal", status: 503 });
       return { body: accumulationOf(url.searchParams.get("window") === "20" ? 20 : 5, direction === "sell" ? "sell" : "buy", collectedDays) };
     }
-    if (pathname === "/api/etf/river") return { body: { status: flowStatus, dates: ["2026-11-13"], funds: [], stocks: [] } satisfies EtfRiver };
+    if (pathname === "/api/etf/river") return { body: { status: flowStatus, listReady: server.listReady !== false, dates: server.listReady === false ? [] : ["2026-11-13"], funds: [], stocks: [] } satisfies EtfRiver };
     if (pathname.endsWith("/ownership")) return { body: { code: "000660", ownership: { since: "2026-10-16", asOf: "2026-11-13", heldPct: 4.1, changePoints: 0.3, cause: "managers" } } satisfies EtfStockOwnership };
     const nothing = NO_MARKET[pathname];
     if (nothing !== undefined) return { body: nothing };
@@ -230,6 +230,20 @@ test("자금 자료를 모으지 않으면 들고 난 돈이 없다고 말하지
   const { client } = renderEtf("/etf", { flowStatus: { ...STATUS, state: "not_configured", configured: false, collectedDays: 0 } });
   expect(await screen.findByText("자금 자료를 아직 모으지 않습니다")).toBeTruthy();
   expect(screen.queryByText("이 기간에 들고 난 돈이 없습니다")).toBeNull();
+  client.clear();
+});
+
+test("ETF 목록이 덜 들어왔으면 기다린다고 알리고, 들어오면 저절로 자금과 다른 ETF 자료를 다시 받는다", async () => {
+  const server = { sellFails: false, listReady: false };
+  const { client, fetched } = renderEtf("/etf", { server });
+  expect(await screen.findByText("ETF 목록을 불러오는 중입니다")).toBeTruthy();
+  expect(screen.queryByText("이 기간에 들고 난 돈이 없습니다")).toBeNull();
+  const fundCalls = () => fetched.callsTo("GET", "/api/etf/funds").length;
+  const before = fundCalls();
+  server.listReady = true;
+  await client.refetchQueries({ queryKey: ["etf", "river"] });
+  expect(await screen.findByText("이 기간에 들고 난 돈이 없습니다")).toBeTruthy();
+  await waitFor(() => expect(fundCalls()).toBeGreaterThan(before));
   client.clear();
 });
 

@@ -2,6 +2,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::Duration;
 
@@ -47,6 +48,7 @@ pub struct EtfBook {
     base: Arc<Catalog>,
     current: RwLock<Published>,
     listing: Option<watch::Receiver<Listing>>,
+    holdings_read: AtomicBool,
     state: Mutex<Collected>,
     pdf_dir: OnceLock<PathBuf>,
     revision: watch::Sender<u64>,
@@ -83,7 +85,7 @@ fn same_listing(a: &Listing, b: &Listing) -> bool {
 impl Default for EtfBook {
     fn default() -> Self {
         let base = Catalog::embedded();
-        EtfBook { current: RwLock::new(Published { catalog: base.clone(), listing: None }), base, listing: None, state: Mutex::default(), pdf_dir: OnceLock::new(), revision: watch::Sender::default(), shares: super::shares::EtfSharesBook::default(), folder_reads: watch::Sender::default() }
+        EtfBook { current: RwLock::new(Published { catalog: base.clone(), listing: None }), base, listing: None, holdings_read: AtomicBool::default(), state: Mutex::default(), pdf_dir: OnceLock::new(), revision: watch::Sender::default(), shares: super::shares::EtfSharesBook::default(), folder_reads: watch::Sender::default() }
     }
 }
 
@@ -105,6 +107,10 @@ impl EtfBook {
 
     fn listing(&self) -> Listing {
         self.listing.as_ref().and_then(|listing| listing.borrow().clone())
+    }
+
+    pub(super) fn lists_every_fund(&self) -> bool {
+        self.holdings_read.load(Ordering::Acquire) && (self.listing.is_none() || self.listing().is_some())
     }
 
     pub fn shares(&self) -> &super::shares::EtfSharesBook {
@@ -177,6 +183,7 @@ impl EtfBook {
 
     fn restore(&self, loaded: Collected) {
         *self.state.lock().expect("ETF 자료 잠금") = loaded;
+        self.holdings_read.store(true, Ordering::Release);
     }
 }
 

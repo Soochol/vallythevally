@@ -1,4 +1,5 @@
-import { useCallback, useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useEtfRiver } from "../../../api/etf";
 import type { EtfRiver } from "../../../api/generated/EtfRiver";
 import { EmptyState, ErrorState, Skeleton } from "../../overlay/State";
@@ -35,6 +36,17 @@ export interface FlowChoice {
   readonly theme: string | null;
 }
 
+function useRefreshOnceListed(listReady: boolean | undefined) {
+  const client = useQueryClient();
+  const waited = useRef(false);
+  useEffect(() => {
+    if (listReady === false) waited.current = true;
+    if (listReady !== true || !waited.current) return;
+    waited.current = false;
+    void client.invalidateQueries({ queryKey: ["etf"], predicate: ({ queryKey }) => queryKey[1] !== "river" });
+  }, [client, listReady]);
+}
+
 export function FlowSection({ choice, holdingsDate, startHere, onChoice, onOpenFund, onOpenStock }: { choice: FlowChoice; holdingsDate: string | null; startHere: boolean; onChoice: (patch: Partial<FlowChoice>) => void; onOpenFund: (code: string) => void; onOpenStock: (code: string) => void }) {
   const { window, scope, theme } = choice;
   const river = useEtfRiver();
@@ -54,6 +66,8 @@ export function FlowSection({ choice, holdingsDate, startHere, onChoice, onOpenF
   const selectDay = useCallback((index: number) => setPickedDate(dates[firstShown + index] ?? null), [dates, firstShown]);
   const latest = dates.at(-1);
   const status = river.data?.status;
+  const listReady = river.data?.listReady;
+  useRefreshOnceListed(listReady);
 
   const lead = latest === undefined ? [] : [
     busiestSentence(branches, usual, theme !== null, spanDays),
@@ -86,6 +100,8 @@ export function FlowSection({ choice, holdingsDate, startHere, onChoice, onOpenF
           : <Skeleton label="ETF 자금 흐름을 불러오는 중" shape="chart" minHeight={FLOW_SKELETON_HEIGHT} />
       ) : status.state === "not_configured" ? (
         <EmptyState title="자금 자료를 아직 모으지 않습니다" />
+      ) : !listReady ? (
+        <EmptyState kind="waiting" title="ETF 목록을 불러오는 중입니다">목록이 모두 들어오면 저절로 보입니다</EmptyState>
       ) : status.collectedDays < MIN_COLLECTED_DAYS || latest === undefined ? (
         <EmptyState kind="waiting" title="자금을 셈할 이틀치 자료를 기다리는 중입니다" />
       ) : (

@@ -20,6 +20,7 @@ import type { EtfStockOwnership } from "./generated/EtfStockOwnership";
 import { getJson } from "./http";
 
 const STALE_MS = 60_000;
+const LIST_WAIT_MS = 5_000;
 
 export type EtfAccumulationWindow = 5 | 20;
 export type EtfFlowWindow = 1 | 5 | 20 | 60;
@@ -138,7 +139,7 @@ export const useEtfLeverage = () =>
   useQuery({ queryKey: ["etf", "leverage"], queryFn: ({ signal }) => getJson<EtfLeverage>("/api/etf/leverage", signal), staleTime: STALE_MS });
 
 export const useEtfRiver = () =>
-  useQuery({ queryKey: ["etf", "river"], queryFn: ({ signal }) => getJson<EtfRiver>("/api/etf/river", signal), staleTime: STALE_MS });
+  useQuery({ queryKey: ["etf", "river"], queryFn: ({ signal }) => getJson<EtfRiver>("/api/etf/river", signal), staleTime: STALE_MS, refetchInterval: ({ state }) => (state.data?.listReady === false ? LIST_WAIT_MS : false) });
 
 export const useEtfOwnership = (code: string) =>
   useQuery({

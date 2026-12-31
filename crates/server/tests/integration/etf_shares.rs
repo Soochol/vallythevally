@@ -286,12 +286,6 @@ async fn a_day_krx_has_not_published_yet_is_asked_again_and_old_guesses_are_forg
     let flows = rig.get("/api/etf/flows?window=1&direction=all").await;
     assert_eq!(flows["dailyDates"], json!(["2026-11-19"]));
     assert_eq!(flows["rows"][0]["sparklineFlow"], json!([100_000i64 * 40_000]));
-    let river = rig.get("/api/etf/river").await;
-    assert_eq!(river["dates"], json!(["2026-11-19"]));
-    assert_eq!((river["funds"][0]["code"].as_str(), &river["funds"][0]["dailyWon"]), (Some(SEMI_ETF), &json!([100_000i64 * 40_000])));
-    assert_eq!(river["stocks"][0]["usualTradedWon"], Value::Null);
-    let heaviest = river["funds"][0]["holdings"][0]["stock"].as_u64().unwrap() as usize;
-    assert!(river["stocks"][heaviest]["name"].as_str().is_some_and(|name| !name.is_empty()));
 }
 
 #[tokio::test]
@@ -318,5 +312,28 @@ async fn a_market_holiday_with_unpriced_rows_is_not_a_trading_day() {
     std::fs::write(rig.day_file("20261119"), closed.to_string()).unwrap();
     rig.start("20261120200000", Some(SECRET_KEY), "2").await;
     rig.until("저장된 휴장일 파일을 싣지 않음", || async { rig.get("/api/etf/flows?window=1&direction=all").await["status"]["collectedDays"] == 2 }).await;
+    rig.server.as_ref().unwrap().wait_for_symbol_list().await;
     assert_eq!(rig.get("/api/etf/river").await["dates"], json!(["2026-11-20"]));
+}
+
+#[tokio::test]
+async fn the_river_stays_empty_until_the_list_of_every_etf_arrives() {
+    let mut rig = SharesRig::new().await;
+    rig.krx.set_rows("20261119", vec![krx_row("20261119", SEMI_ETF, "KODEX 반도체", 10_000_000, 40_000, 40_000)]);
+    rig.krx.set_rows("20261120", vec![krx_row("20261120", SEMI_ETF, "KODEX 반도체", 10_100_000, 40_000, 40_000)]);
+    let held = rig.kiwoom.hold("종목 목록 대기", |call| call.api_id == "ka10099");
+    rig.start("20261120193000", Some(SECRET_KEY), "2").await;
+    rig.until("이틀치 자금을 받음", || async { rig.get("/api/etf/flows?window=1&direction=all").await["status"]["collectedDays"] == 2 }).await;
+    let waiting = rig.get("/api/etf/river").await;
+    assert_eq!((&waiting["listReady"], &waiting["dates"], &waiting["funds"]), (&json!(false), &json!([]), &json!([])));
+    assert_eq!(waiting["status"]["collectedDays"], 2);
+
+    held.release();
+    rig.server.as_ref().unwrap().wait_for_symbol_list().await;
+    let river = rig.get("/api/etf/river").await;
+    assert_eq!((&river["listReady"], &river["dates"]), (&json!(true), &json!(["2026-11-20"])));
+    assert_eq!((river["funds"][0]["code"].as_str(), &river["funds"][0]["dailyWon"]), (Some(SEMI_ETF), &json!([100_000i64 * 40_000])));
+    assert_eq!(river["stocks"][0]["usualTradedWon"], Value::Null);
+    let heaviest = river["funds"][0]["holdings"][0]["stock"].as_u64().unwrap() as usize;
+    assert!(river["stocks"][heaviest]["name"].as_str().is_some_and(|name| !name.is_empty()));
 }
