@@ -1,18 +1,5 @@
-use browser_contract::market_overview::{MarketFeatured, MarketNetLeaders};
-use browser_contract::rankings::RankingInvestor;
+use browser_contract::market_overview::{MarketFeatured, MarketNetLeaders, NetLeaderInvestor, NetLeaderPeriod};
 use serde::{Deserialize, Serialize};
-
-pub const NET_LEADER_INVESTORS: [RankingInvestor; 9] = [
-    RankingInvestor::Foreign,
-    RankingInvestor::Institution,
-    RankingInvestor::FinancialInvestment,
-    RankingInvestor::InvestmentTrust,
-    RankingInvestor::PensionFund,
-    RankingInvestor::Insurance,
-    RankingInvestor::Bank,
-    RankingInvestor::OtherFinancial,
-    RankingInvestor::State,
-];
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -21,8 +8,8 @@ pub struct MarketNetLeadersBody {
 }
 
 impl MarketNetLeadersBody {
-    pub fn find(&self, investor: RankingInvestor) -> Option<&MarketNetLeaders> {
-        self.boards.iter().find(|board| board.investor == investor)
+    pub fn find(&self, investor: NetLeaderInvestor, period: NetLeaderPeriod) -> Option<&MarketNetLeaders> {
+        self.boards.iter().find(|board| board.investor == investor && board.period == period)
     }
 }
 
@@ -40,9 +27,10 @@ mod tests {
     use browser_contract::{Broker, SymbolCode, UnixSeconds};
     use domain::{KstDate, KstTime};
 
-    fn sample_net_leaders(investor: RankingInvestor) -> MarketNetLeaders {
+    fn sample_net_leaders(investor: NetLeaderInvestor) -> MarketNetLeaders {
         MarketNetLeaders {
             investor,
+            period: NetLeaderPeriod::Days1,
             received_at: UnixSeconds(1_792_000_000),
             source: Broker::Kiwoom,
             kospi: MarketNetLeaderSides {
@@ -93,11 +81,16 @@ mod tests {
 
     #[test]
     fn net_leaders_body_find_and_json_roundtrip() {
-        let body = MarketNetLeadersBody { boards: vec![sample_net_leaders(RankingInvestor::Foreign), sample_net_leaders(RankingInvestor::PensionFund)] };
-        assert_eq!(NET_LEADER_INVESTORS.len(), 9);
-        assert_eq!(body.find(RankingInvestor::Foreign).map(|b| b.investor), Some(RankingInvestor::Foreign));
-        assert_eq!(body.find(RankingInvestor::PensionFund).map(|b| b.investor), Some(RankingInvestor::PensionFund));
-        assert_eq!(body.find(RankingInvestor::Institution), None);
+        let body = MarketNetLeadersBody { boards: vec![sample_net_leaders(NetLeaderInvestor::Foreign), sample_net_leaders(NetLeaderInvestor::PensionFund)] };
+        assert_eq!(body.find(NetLeaderInvestor::Foreign, NetLeaderPeriod::Days1).map(|b| b.investor), Some(NetLeaderInvestor::Foreign));
+        assert_eq!(body.find(NetLeaderInvestor::PensionFund, NetLeaderPeriod::Days1).map(|b| b.investor), Some(NetLeaderInvestor::PensionFund));
+        assert_eq!(body.find(NetLeaderInvestor::Institution, NetLeaderPeriod::Days1), None);
+
+        assert_eq!(body.find(NetLeaderInvestor::Foreign, NetLeaderPeriod::Days5), None);
+
+        let mut without_period = serde_json::to_value(&body).unwrap();
+        without_period["boards"][0].as_object_mut().unwrap().remove("period");
+        assert_eq!(serde_json::from_value::<MarketNetLeadersBody>(without_period).unwrap(), body);
 
         let encoded = serde_json::to_string(&body).unwrap();
         let decoded: MarketNetLeadersBody = serde_json::from_str(&encoded).unwrap();
@@ -129,7 +122,7 @@ mod tests {
         assert_eq!(data.age_secs(DataKind::MarketNetLeaders, now), None);
         assert_eq!(data.age_secs(DataKind::MarketFeatured, now), None);
 
-        let net_body = MarketNetLeadersBody { boards: vec![sample_net_leaders(RankingInvestor::Foreign)] };
+        let net_body = MarketNetLeadersBody { boards: vec![sample_net_leaders(NetLeaderInvestor::Foreign)] };
         let featured_body = MarketFeaturedBody { card: sample_featured() };
         write_snapshot(tmp.path(), Header::new(DataKind::MarketNetLeaders, day, as_of, as_of, Vec::new()), net_body.clone()).unwrap();
         write_snapshot(tmp.path(), Header::new(DataKind::MarketFeatured, day, as_of, as_of, Vec::new()), featured_body.clone()).unwrap();

@@ -130,22 +130,28 @@ test("특징 종목을 누르면 차트가 그 종목으로 바뀐다", async ({
   await expect(cell(page, 1)).toHaveAttribute("aria-label", new RegExp(`^칸 1: ${code}`));
 });
 
-test("주체별 매매 종목의 며칠째 보기는 3일 이상 이어서 사고판 종목만 남기고, 세부 주체를 고르면 오늘로 돌아간다", async ({ page }) => {
+test("주체별 매매 종목의 기간을 바꾸면 그 기간의 합계 목록과 주체 금액으로 바뀌고, 하루치 등락률은 1일에만 보인다", async ({ page, scenario }) => {
   await page.goto("/");
   const leaders = section(page, "leaders");
   await leaders.scrollIntoViewIfNeeded();
   const span = leaders.getByRole("group", { name: "매매 기간" });
-  await span.getByRole("button", { name: "며칠째" }).click();
-  const kospi = leaders.locator('.iv-market[data-market="kospi"]');
-  await expect(kospi.locator('.iv-leader[data-side="buy"][data-code]')).toContainText(["삼성물산5일째"]);
-  await expect(kospi.locator('.iv-leader[data-side="sell"][data-code]')).toContainText(["LG화학4일째"]);
+  expect(await span.getByRole("button").allTextContents()).toEqual(["1일", "3일", "5일", "10일", "20일"]);
+  const firstBought = leaders.locator('.iv-market[data-market="kospi"] .iv-leader[data-side="buy"]').first();
+  await expect(firstBought).toContainText("1,200억");
+  await expect(firstBought.locator(".iv-leader-rate")).toHaveCount(1);
+  const oneDayAmount = await leaders.locator('.iv-whole[data-line="foreign"] b').innerText();
 
-  await leaders.locator('.iv-whole[data-line="institution"]').click();
-  await expect(kospi.locator('.iv-leader[data-side="buy"][data-code]')).toContainText(["SK하이닉스3일째"]);
-  await expect(kospi.locator('.iv-leader[data-side="sell"][data-code]')).toHaveCount(0);
+  await span.getByRole("button", { name: "3일", exact: true }).click();
+  await expect(firstBought).toContainText("3,600억");
+  await expect(leaders.locator(".iv-leader-rate")).toHaveCount(0);
+  await expect(leaders.locator('.iv-whole[data-line="foreign"] b')).not.toHaveText(oneDayAmount);
+  await expect(leaders.locator(".mk-section-lead")).toContainText("최근 3거래일 동안");
 
-  await leaders.locator('.iv-detail[data-line="pensionFund"]').click();
-  await expect(span.getByRole("button", { name: "오늘" })).toHaveAttribute("aria-pressed", "true");
+  await leaders.locator('.iv-whole[data-line="privateFund"]').click();
+  await expect
+    .poll(() => scenario.requests.some((request) => request.url().includes("/api/market-overview/net-leaders?investor=privateFund&period=3")))
+    .toBe(true);
+  await expect(span.getByRole("button", { name: "3일", exact: true })).toHaveAttribute("aria-pressed", "true");
 });
 
 test("주요 공시는 공시 원문 새 탭 링크를 두고 유형을 거른 뒤 종목을 누르면 차트가 그 종목으로 바뀐다", async ({ page }) => {
@@ -191,7 +197,8 @@ test("다크와 라이트에서 카드 면이 없고 안쪽 면·점 테두리�
 
     const futuresSession = marketCol(page, "futures").locator(".mk-futures-session");
     await expect(futuresSession).toBeVisible();
-    await expect(futuresSession).toHaveCSS("background-color", pageSurface);
+    await expect(futuresSession).toHaveCSS("border-top-width", "0px");
+    await expect(futuresSession.locator(".page-plate")).toBeVisible();
 
     const credit = await revealCard(page, "신용융자 잔고");
     await expect(credit.locator(".mk-lines-plot").first()).toBeVisible();
@@ -212,7 +219,7 @@ test("다크와 라이트에서 카드 면이 없고 안쪽 면·점 테두리�
     await expectSurfaceOrTransparent(breadth.locator(".wl-buckets li, .wl-featured, .wl-stock"), pageSurface, `${theme} breadth`);
     await featuredRows(page).first().hover();
     await expect(featuredRows(page).first()).toHaveCSS("background-color", tokens.hover);
-    await expectSurfaceOrTransparent(section(page, "leaders").locator("section.iv-market, .iv-who"), pageSurface, `${theme} leaders`);
+    await expectSurfaceOrTransparent(section(page, "leaders").locator("section.iv-market"), pageSurface, `${theme} leaders`);
     await expect(section(page, "leaders").getByRole("button", { name: /^기관 전체/ })).toHaveCSS("background-color", TRANSPARENT);
     await page.mouse.move(0, 0);
 

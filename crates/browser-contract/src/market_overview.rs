@@ -1,7 +1,6 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::rankings::RankingInvestor;
 use crate::{ApiErrorBody, Broker, IndexFutures, KiwoomTheme, KstDate, Market, SymbolCode, UnixSeconds};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
@@ -662,11 +661,79 @@ pub struct MarketNetLeaderSides {
     pub net_sell: Vec<MarketNetLeaderRow>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum NetLeaderInvestor {
+    Foreign,
+    Institution,
+    FinancialInvestment,
+    InvestmentTrust,
+    PrivateFund,
+    PensionFund,
+    Insurance,
+    Bank,
+    OtherFinancial,
+    State,
+}
+
+impl NetLeaderInvestor {
+    pub const ALL: [NetLeaderInvestor; 10] = [
+        NetLeaderInvestor::Foreign,
+        NetLeaderInvestor::Institution,
+        NetLeaderInvestor::FinancialInvestment,
+        NetLeaderInvestor::InvestmentTrust,
+        NetLeaderInvestor::PrivateFund,
+        NetLeaderInvestor::PensionFund,
+        NetLeaderInvestor::Insurance,
+        NetLeaderInvestor::Bank,
+        NetLeaderInvestor::OtherFinancial,
+        NetLeaderInvestor::State,
+    ];
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub enum NetLeaderPeriod {
+    #[default]
+    #[serde(rename = "1")]
+    #[ts(rename = "1")]
+    Days1,
+    #[serde(rename = "3")]
+    #[ts(rename = "3")]
+    Days3,
+    #[serde(rename = "5")]
+    #[ts(rename = "5")]
+    Days5,
+    #[serde(rename = "10")]
+    #[ts(rename = "10")]
+    Days10,
+    #[serde(rename = "20")]
+    #[ts(rename = "20")]
+    Days20,
+}
+
+impl NetLeaderPeriod {
+    pub const ALL: [NetLeaderPeriod; 5] = [NetLeaderPeriod::Days1, NetLeaderPeriod::Days3, NetLeaderPeriod::Days5, NetLeaderPeriod::Days10, NetLeaderPeriod::Days20];
+
+    pub const fn days(self) -> usize {
+        match self {
+            NetLeaderPeriod::Days1 => 1,
+            NetLeaderPeriod::Days3 => 3,
+            NetLeaderPeriod::Days5 => 5,
+            NetLeaderPeriod::Days10 => 10,
+            NetLeaderPeriod::Days20 => 20,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct MarketNetLeaders {
-    pub investor: RankingInvestor,
+    pub investor: NetLeaderInvestor,
+    #[serde(default)]
+    pub period: NetLeaderPeriod,
     pub received_at: UnixSeconds,
     pub source: Broker,
     pub kospi: MarketNetLeaderSides,

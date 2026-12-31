@@ -3,7 +3,7 @@ use futures::future::BoxFuture;
 
 use super::{Priority, SourceError, SourceFailure};
 pub use browser_contract::OverviewFeature;
-use browser_contract::market_overview::MarketViKind;
+use browser_contract::market_overview::{MarketViKind, NetLeaderInvestor};
 use browser_contract::{self as api, ApiErrorCode, ApiErrorReason, InvestorDay, InvestorUnit, Market};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -227,6 +227,10 @@ pub trait OverviewSource: Send + Sync + 'static {
 
     fn net_leaders(&self, _investor: api::RankingInvestor, _market: Market, _side: NetLeaderSide, _priority: Priority) -> BoxFuture<'_, Result<Vec<NetLeader>, SourceError>> {
         Box::pin(async { Err(unsupported_board("투자자별 순매수 상위 종목")) })
+    }
+
+    fn net_leaders_between(&self, _investor: NetLeaderInvestor, _market: Market, _side: NetLeaderSide, _range: DayRange, _priority: Priority) -> BoxFuture<'_, Result<Vec<NetLeader>, SourceError>> {
+        Box::pin(async { Err(unsupported_board("기간별 순매수 상위 종목")) })
     }
 
     fn featured_list(&self, _kind: FeaturedKind, _priority: Priority) -> BoxFuture<'_, Result<FeaturedList, SourceError>> {

@@ -13,7 +13,8 @@ import type { MarketOverviewScope } from "../api/generated/MarketOverviewScope";
 import type { MarketOverviewSectorsCard } from "../api/generated/MarketOverviewSectorsCard";
 import type { MarketOverviewStreaksCard } from "../api/generated/MarketOverviewStreaksCard";
 import type { MarketOverviewTurnoverCard } from "../api/generated/MarketOverviewTurnoverCard";
-import type { RankingInvestor } from "../api/generated/RankingInvestor";
+import type { NetLeaderInvestor } from "../api/generated/NetLeaderInvestor";
+import type { NetLeaderPeriod } from "../api/generated/NetLeaderPeriod";
 import { serverMarketClosedNow } from "../stores/marketClosed";
 import { useServerCalendarStore } from "../api/serverMode";
 import { isFuturesNightPollWindowKst, isPollWindowKst, pollIntervalMs } from "../lib/marketSession";
@@ -120,12 +121,12 @@ export const marketProQuery = (scope: MarketOverviewScope) =>
     placeholderData: (previous) => (previous !== undefined && previous.scope === scope ? previous : undefined),
   });
 
-export const marketNetLeadersQuery = (investor: RankingInvestor) =>
+export const marketNetLeadersQuery = (investor: NetLeaderInvestor, period: NetLeaderPeriod) =>
   queryOptions({
-    queryKey: ["market-overview", "net-leaders", investor],
-    queryFn: ({ signal }) => getCard<MarketNetLeaders>(`/api/market-overview/net-leaders?investor=${investor}`, signal),
+    queryKey: ["market-overview", "net-leaders", investor, period],
+    queryFn: ({ signal }) => getCard<MarketNetLeaders>(`/api/market-overview/net-leaders?investor=${investor}&period=${period}`, signal),
     ...refreshingBase,
-    placeholderData: (previous) => (previous !== undefined && previous.investor === investor ? previous : undefined),
+    placeholderData: (previous) => (previous !== undefined && previous.investor === investor && previous.period === period ? previous : undefined),
   });
 
 export const marketFeaturedQuery = () =>
@@ -142,6 +143,6 @@ export const useMarketTurnover = (market: Market, period: MarketOverviewPeriod, 
 export const useMarketCredit = (market: Market, period: MarketOverviewPeriod, { enabled }: Gate) => useQuery({ ...marketCreditQuery(market, period), enabled });
 export const useMarketStreaks = (market: Market, { enabled }: Gate) => useQuery({ ...marketStreaksQuery(market), enabled });
 export const useMarketDerived = (scope: MarketOverviewScope, { enabled }: Gate) => useQuery({ ...marketDerivedQuery(scope), enabled });
-export const useMarketNetLeaders = (investor: RankingInvestor, { enabled }: Gate) => useQuery({ ...marketNetLeadersQuery(investor), enabled });
+export const useMarketNetLeaders = (investor: NetLeaderInvestor, period: NetLeaderPeriod, { enabled }: Gate) => useQuery({ ...marketNetLeadersQuery(investor, period), enabled });
 export const useMarketFeatured = ({ enabled }: Gate) => useQuery({ ...marketFeaturedQuery(), enabled });
 export const useMarketPro = (scope: MarketOverviewScope, { enabled }: Gate) => useQuery({ ...marketProQuery(scope), enabled });

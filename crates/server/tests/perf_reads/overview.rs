@@ -3,7 +3,7 @@ use std::path::Path;
 use domain::{Feed, IndexCode, KstDate, Ohlcv, Price, Volume};
 use market_time::kst;
 use server::api::market_overview::*;
-use server::api::{Broker as ApiBroker, IndexFutures, KstDate as ApiDate, Market, RankingInvestor, SymbolCode, UnixSeconds};
+use server::api::{Broker as ApiBroker, IndexFutures, KstDate as ApiDate, Market, SymbolCode, UnixSeconds};
 use server::financials::store::{MARKET_DISCLOSURE_RETENTION_DAYS, MarketDisclosure, Store};
 use server::history::{DailyBar, DataKind as HistoryDataKind, FillBound, HistoryWriter};
 use server::market_overview::{FuturesDayRecord, Sample, SampleValue};
@@ -11,7 +11,7 @@ use server::shared_data::credit_days::{self, CreditDayRecord};
 use server::shared_data::flow_days::{self, FlowDayRecord, FlowDetail, FlowInvestors, FlowProgram};
 use server::shared_data::futures_days;
 use server::shared_data::{
-    DataKind, GlobalIndicesBody, MarketCalendarBody, MarketCalendarFeed, MarketCalendarFeedId, MarketCards, MarketFeaturedBody, MarketNetLeadersBody, NET_LEADER_INVESTORS, OverviewBody, SAMPLES_FOLDER,
+    DataKind, GlobalIndicesBody, MarketCalendarBody, MarketCalendarFeed, MarketCalendarFeedId, MarketCards, MarketFeaturedBody, MarketNetLeadersBody, OverviewBody, SAMPLES_FOLDER,
     UsIndexFuturesBody, write_snapshot,
 };
 
@@ -188,7 +188,7 @@ fn write_lists(shared: &Path, quotes: &[StockQuote]) {
     let now = UnixSeconds(shared_boards::now_unix());
     let leaders: Vec<MarketNetLeaderRow> = quotes.iter().take(NET_LEADER_ROWS).map(|quote| MarketNetLeaderRow { code: SymbolCode(quote.code.clone()), name: quote.name.clone(), net_eok: 320.5, change_rate: Some(quote.change_pct()) }).collect();
     let sides = MarketNetLeaderSides { net_buy: leaders.clone(), net_sell: leaders };
-    let boards = NET_LEADER_INVESTORS.into_iter().map(|investor: RankingInvestor| MarketNetLeaders { investor, received_at: now, source: ApiBroker::Kiwoom, kospi: sides.clone(), kosdaq: sides.clone() }).collect();
+    let boards = NetLeaderPeriod::ALL.into_iter().flat_map(|period| NetLeaderInvestor::ALL.map(|investor| (investor, period))).map(|(investor, period)| MarketNetLeaders { investor, period, received_at: now, source: ApiBroker::Kiwoom, kospi: sides.clone(), kosdaq: sides.clone() }).collect();
     write_snapshot(shared, shared_boards::header(DataKind::MarketNetLeaders), MarketNetLeadersBody { boards }).unwrap();
     let list = |note: MarketFeaturedNote| {
         ok(MarketFeaturedList { total: FEATURED_ROWS as u32, truncated: false, stocks: quotes.iter().take(FEATURED_ROWS).map(|quote| MarketFeaturedStock { code: SymbolCode(quote.code.clone()), name: quote.name.clone(), price: Some(quote.current_won as i64), change_rate: Some(quote.change_pct()), note: note.clone() }).collect() })

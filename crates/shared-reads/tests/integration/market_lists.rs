@@ -100,12 +100,12 @@ fn net_leader_row(code: &str, name: &str, net_eok: f64) -> browser_contract::mar
 }
 
 fn sample_net_leaders_body(received_at: i64) -> shared_data::MarketNetLeadersBody {
-    use browser_contract::market_overview::{MarketNetLeaderSides, MarketNetLeaders};
-    use browser_contract::rankings::RankingInvestor;
+    use browser_contract::market_overview::{MarketNetLeaderSides, MarketNetLeaders, NetLeaderInvestor, NetLeaderPeriod};
     shared_data::MarketNetLeadersBody {
         boards: vec![
             MarketNetLeaders {
-                investor: RankingInvestor::Foreign,
+                investor: NetLeaderInvestor::Foreign,
+                period: NetLeaderPeriod::Days1,
                 received_at: browser_contract::UnixSeconds(received_at),
                 source: browser_contract::Broker::Kiwoom,
                 kospi: MarketNetLeaderSides {
@@ -118,7 +118,8 @@ fn sample_net_leaders_body(received_at: i64) -> shared_data::MarketNetLeadersBod
                 },
             },
             MarketNetLeaders {
-                investor: RankingInvestor::PensionFund,
+                investor: NetLeaderInvestor::PensionFund,
+                period: NetLeaderPeriod::Days1,
                 received_at: browser_contract::UnixSeconds(received_at),
                 source: browser_contract::Broker::Kiwoom,
                 kospi: MarketNetLeaderSides { net_buy: vec![net_leader_row("005930", "삼성전자", 80.0)], net_sell: Vec::new() },
@@ -247,7 +248,8 @@ async fn net_leaders_reads_shared_board_enriches_rates_and_respects_trading_day_
     for path in [
         "/api/market-overview/net-leaders",
         "/api/market-overview/net-leaders?investor=unknown",
-        "/api/market-overview/net-leaders?investor=privateFund",
+        "/api/market-overview/net-leaders?investor=foreignFirm",
+        "/api/market-overview/net-leaders?investor=foreign&period=7",
     ] {
         let (status, body) = h.get(path).await;
         assert_eq!((status, body["error"]["code"].as_str()), (400, Some("bad_request")), "{path}: {body}");
@@ -288,7 +290,7 @@ async fn net_leaders_reads_shared_board_enriches_rates_and_respects_trading_day_
         "{before_snap}"
     );
 
-    assert!(not_prepared(&h.get("/api/market-overview/net-leaders?investor=foreignFirm").await));
+    assert!(not_prepared(&h.get("/api/market-overview/net-leaders?investor=foreign&period=5").await));
     assert!(not_prepared(&h.get("/api/market-overview/net-leaders?investor=institution").await));
 
     write_snapshot_on(
@@ -563,7 +565,7 @@ async fn net_leaders_and_featured_never_call_operator_market_overview_or_query_f
         let (nl_status, nl) = h.get("/api/market-overview/net-leaders?investor=foreign").await;
         assert_eq!(nl_status, 200, "with_query={with_query}: {nl}");
         assert_eq!(nl["kospi"]["netBuy"][0]["changeRate"], 10.0, "with_query={with_query}: {nl}");
-        assert!(not_prepared(&h.get("/api/market-overview/net-leaders?investor=foreignFirm").await));
+        assert!(not_prepared(&h.get("/api/market-overview/net-leaders?investor=foreign&period=5").await));
 
         let (feat_status, feat) = h.get("/api/market-overview/featured").await;
         assert_eq!(feat_status, 200, "with_query={with_query}: {feat}");

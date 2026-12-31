@@ -108,6 +108,7 @@ fn write_featured(dir: &Path, day: &str, as_of: i64, body: Value) {
 }
 
 fn script_live_net_leaders(fake: &ScriptedTransport) {
+    fake.respond_with("ka10058", 200, json!({"invsr_daly_trde_stk": [], "return_code": 0, "return_msg": "정상적으로 처리되었습니다"}));
     fake.respond_with(
         "ka10065",
         200,
@@ -136,7 +137,7 @@ async fn shared_net_leaders_serve_with_zero_kiwoom_calls_enrich_rates_and_fall_b
     h.poll().await;
 
     for app in [&h.operator, &h.public] {
-        for bad in ["/api/market-overview/net-leaders", "/api/market-overview/net-leaders?investor=privateFund", "/api/market-overview/net-leaders?investor=bogus"] {
+        for bad in ["/api/market-overview/net-leaders", "/api/market-overview/net-leaders?investor=foreignFirm", "/api/market-overview/net-leaders?investor=bogus"] {
             let (status, body) = h.get(app, bad).await;
             assert_eq!((status, body["error"]["code"].as_str()), (400, Some("bad_request")), "{bad}: {body}");
         }
@@ -182,7 +183,7 @@ async fn shared_net_leaders_serve_with_zero_kiwoom_calls_enrich_rates_and_fall_b
         assert!((body["kospi"]["netBuy"][0]["changeRate"].as_f64().unwrap() - (70_000.0 - 68_000.0) / 68_000.0 * 100.0).abs() < 1e-9);
         assert_eq!(body["kospi"]["netBuy"][1]["changeRate"], Value::Null);
         assert!((body["kospi"]["netSell"][0]["changeRate"].as_f64().unwrap() - -5.0).abs() < 1e-9);
-        let (bad_status, bad_body) = h.get(app, "/api/market-overview/net-leaders?investor=privateFund").await;
+        let (bad_status, bad_body) = h.get(app, "/api/market-overview/net-leaders?investor=foreignFirm").await;
         assert_eq!((bad_status, bad_body["error"]["code"].as_str()), (400, Some("bad_request")), "{bad_body}");
     }
     assert_eq!(h.kiwoom_calls(), Vec::<String>::new());
@@ -195,7 +196,7 @@ async fn shared_net_leaders_serve_with_zero_kiwoom_calls_enrich_rates_and_fall_b
     let (status, fallback) = h.get(&h.operator, "/api/market-overview/net-leaders?investor=pensionFund").await;
     assert_eq!(status, 200, "{fallback}");
     assert_eq!(fallback["investor"], "pensionFund");
-    assert_eq!(h.kiwoom_calls(), vec!["ka10065", "ka10065", "ka10065", "ka10065"]);
+    assert_eq!(h.kiwoom_calls(), ["ka10058"; 4].into_iter().chain(["ka10065"; 4]).collect::<Vec<_>>());
 }
 
 #[tokio::test]

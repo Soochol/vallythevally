@@ -128,6 +128,7 @@ pub enum ApiId {
     Ka10023,
     Ka10027,
     Ka10029,
+    Ka10058,
     Ka10065,
     Ka10035,
     Ka10020,
@@ -154,7 +155,7 @@ pub enum ApiId {
 }
 
 impl ApiId {
-    pub const ALL: [ApiId; 55] = [ApiId::Au10001, ApiId::Au10002, ApiId::Ka10099, ApiId::Ka10100, ApiId::Ka10101, ApiId::Ka10095, ApiId::Ka10001, ApiId::Ka10080, ApiId::Ka11080, ApiId::Ka10081, ApiId::Ka11081, ApiId::Ka10082, ApiId::Ka11082, ApiId::Ka10083, ApiId::Ka11083, ApiId::Ka10094, ApiId::Ka11094, ApiId::Ka20005, ApiId::Ka20006, ApiId::Ka20007, ApiId::Ka20008, ApiId::Ka20019, ApiId::Ka10008, ApiId::Ka10059, ApiId::Ka10004, ApiId::Ka10003, ApiId::Ka90008, ApiId::Ka10032, ApiId::Ka10030, ApiId::Ka10023, ApiId::Ka10027, ApiId::Ka10029, ApiId::Ka10065, ApiId::Ka10035, ApiId::Ka10020, ApiId::Ka10033, ApiId::Ka90003, ApiId::Ka00198, ApiId::Ka20003, ApiId::Ka10051, ApiId::Ka90005, ApiId::Ka90010, ApiId::Ka10131, ApiId::Ka90001, ApiId::Ka90002, ApiId::Ka10054, ApiId::Ka10016, ApiId::Ka10017, ApiId::Ka90013, ApiId::Ka10060, ApiId::Ka10066, ApiId::Ka10086, ApiId::Ka90004, ApiId::Ka07020, ApiId::Ka07021];
+    pub const ALL: [ApiId; 56] = [ApiId::Au10001, ApiId::Au10002, ApiId::Ka10099, ApiId::Ka10100, ApiId::Ka10101, ApiId::Ka10095, ApiId::Ka10001, ApiId::Ka10080, ApiId::Ka11080, ApiId::Ka10081, ApiId::Ka11081, ApiId::Ka10082, ApiId::Ka11082, ApiId::Ka10083, ApiId::Ka11083, ApiId::Ka10094, ApiId::Ka11094, ApiId::Ka20005, ApiId::Ka20006, ApiId::Ka20007, ApiId::Ka20008, ApiId::Ka20019, ApiId::Ka10008, ApiId::Ka10059, ApiId::Ka10004, ApiId::Ka10003, ApiId::Ka90008, ApiId::Ka10032, ApiId::Ka10030, ApiId::Ka10023, ApiId::Ka10027, ApiId::Ka10029, ApiId::Ka10058, ApiId::Ka10065, ApiId::Ka10035, ApiId::Ka10020, ApiId::Ka10033, ApiId::Ka90003, ApiId::Ka00198, ApiId::Ka20003, ApiId::Ka10051, ApiId::Ka90005, ApiId::Ka90010, ApiId::Ka10131, ApiId::Ka90001, ApiId::Ka90002, ApiId::Ka10054, ApiId::Ka10016, ApiId::Ka10017, ApiId::Ka90013, ApiId::Ka10060, ApiId::Ka10066, ApiId::Ka10086, ApiId::Ka90004, ApiId::Ka07020, ApiId::Ka07021];
 
     pub fn is_token_api(self) -> bool {
         matches!(self, ApiId::Au10001 | ApiId::Au10002)
@@ -173,6 +174,7 @@ impl ApiId {
             | ApiId::Ka10101
             | ApiId::Ka10095
             | ApiId::Ka10001
+            | ApiId::Ka10058
             | ApiId::Ka10059
             | ApiId::Ka10003
             | ApiId::Ka90003
@@ -248,6 +250,7 @@ impl ApiId {
             ApiId::Ka10023 => "ka10023",
             ApiId::Ka10027 => "ka10027",
             ApiId::Ka10029 => "ka10029",
+            ApiId::Ka10058 => "ka10058",
             ApiId::Ka10065 => "ka10065",
             ApiId::Ka10035 => "ka10035",
             ApiId::Ka10020 => "ka10020",

@@ -12,10 +12,11 @@ use serde::de::{self, DeserializeOwned, DeserializeSeed, Deserializer, IntoDeser
 use serde_json::{Value, json};
 use market_time::Clock;
 use server::config::Secret;
+use server::api::market_overview::NetLeaderInvestor;
 use server::investor_days::InvestorUnit as DayUnit;
 use server::kiwoom::api::{
     AfterCloseInvestorTrade, AllIndices, ApiId, BalanceOrder, CreditRatioRanking, DailyChart, DailyStockPrice, ExpectedExecutionRanking, ExpectedOrder, ExtremeSide, ForeignStreakRanking, IndexDailyChart,
-    IndexMinuteChart, IndexMonthlyChart, IndexWeeklyChart, IndexYearlyChart, InstitutionForeignStreak, InvestorGroup, InvestorNetRanking, InvestorTradeSide, InvestorUnit, LimitMoves, LimitPriceSide, LimitPriceStocks, ListedMarket, ManagedIssues,
+    IndexMinuteChart, IndexMonthlyChart, IndexWeeklyChart, IndexYearlyChart, InstitutionForeignStreak, InvestorGroup, InvestorNetRanking, InvestorPeriodRanking, InvestorTradeSide, InvestorUnit, LimitMoves, LimitPriceSide, LimitPriceStocks, ListedMarket, ManagedIssues,
     MarketRequest, MinimumTradeValue, MinuteChart, MonthlyChart, MostViewedRanking, NetSide, NewHighLowStocks, NewsArticleRequest, NewsListRequest, OrderBookBalanceRanking, PriceChangeRanking, PriceDirection, ProgramNetRanking, ProgramSide,
     ProgramTrendByDay, ProgramTrendByMinute, RankMarket, RegularDailyChart, RegularMinuteChart, RegularMonthlyChart, RegularWeeklyChart, RegularYearlyChart, SectorCodeList, SectorInvestorNet, StockBasicInfo, StockForeignHoldings, StockInvestorChart, StockInvestorDays, StockList, StockOrderBook,
     StockProgramDaily, StockProgramStatus, StockProgramTrades, StockQuotes, StockTrades, StreakSide, SurgeBaseline, SurgeOrder, ThemeGroups, ThemeMembers, TradeValueRanking, TradingSession,
@@ -398,6 +399,7 @@ fn market_samples() -> Vec<Sample> {
         sample(PriceChangeRanking::new(PriceDirection::Rising, RankMarket::All, Venue::Combined, LimitMoves::Include, MinimumTradeValue::Any, ManagedIssues::Include)),
         sample(ExpectedExecutionRanking::new(ExpectedOrder::Rising, RankMarket::All, Venue::Combined, ManagedIssues::Include)),
         sample(InvestorNetRanking::new(InvestorGroup::Foreigner, NetSide::Buying, InvestorUnit::Amount, RankMarket::All)),
+        sample(InvestorPeriodRanking::new(NetLeaderInvestor::Foreign, NetSide::Buying, ListedMarket::Kospi, today, today)),
         sample(ForeignStreakRanking::new(StreakSide::Buying, RankMarket::All, Venue::Combined)),
         sample(ProgramNetRanking::new(ProgramSide::NetBuying, ListedMarket::Kospi, Venue::Combined)),
         sample(OrderBookBalanceRanking::new(BalanceOrder::NetBuyBalance, ListedMarket::Kospi, Venue::Combined, ManagedIssues::Include)),

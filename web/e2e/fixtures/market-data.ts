@@ -15,7 +15,8 @@ import type { MarketOverviewStreak } from "../../src/api/generated/MarketOvervie
 import type { MarketOverviewStreaksCard } from "../../src/api/generated/MarketOverviewStreaksCard";
 import type { MarketOverviewThemesCard } from "../../src/api/generated/MarketOverviewThemesCard";
 import type { MarketOverviewTurnoverCard } from "../../src/api/generated/MarketOverviewTurnoverCard";
-import type { RankingInvestor } from "../../src/api/generated/RankingInvestor";
+import type { NetLeaderInvestor } from "../../src/api/generated/NetLeaderInvestor";
+import type { NetLeaderPeriod } from "../../src/api/generated/NetLeaderPeriod";
 import type { RankingPage } from "../../src/api/generated/RankingPage";
 import type { RankingRequest } from "../../src/api/generated/RankingRequest";
 import type { RankingRow } from "../../src/api/generated/RankingRow";
@@ -221,10 +222,11 @@ const streak = (code: string, name: string, days: number): Wire<MarketOverviewSt
 
 const streaks = (market: Market): Wire<MarketOverviewStreaksCard> => {
   const [buyF, buyI, sellF, sellI] = market === "kospi" ? ["삼성물산", "SK하이닉스", "LG화학", "기아"] : ["에코프로", "알테오젠", "리노공업", "HPSP"];
+  const [buyFCode, buyICode, sellFCode, sellICode] = market === "kospi" ? ["028260", "000660", "051910", "000270"] : ["086520", "196170", "058470", "403870"];
   return {
     context: context(market),
-    buying: part({ foreign: [streak("028260", buyF!, 5)], institution: [streak("000660", buyI!, 3)] }),
-    selling: part({ foreign: [streak("051910", sellF!, -4)], institution: [streak("000270", sellI!, -2)] }),
+    buying: part({ foreign: [streak(buyFCode!, buyF!, 5)], institution: [streak(buyICode!, buyI!, 3)] }),
+    selling: part({ foreign: [streak(sellFCode!, sellF!, -4)], institution: [streak(sellICode!, sellI!, -2)] }),
   };
 };
 
@@ -475,13 +477,18 @@ const LEADER_NAMES: Record<Market, readonly string[]> = {
 const leaderRows = (market: Market, sign: 1 | -1, scale: number): MarketNetLeaders["kospi"]["netBuy"] =>
   LEADER_NAMES[market].slice(0, 5).map((name, at) => ({ code: `${market === "kospi" ? "00" : "09"}${sign === 1 ? 1 : 2}${String(at).padStart(3, "0")}`, name, netEok: sign * Math.round((1_200 - at * 170) * scale), changeRate: at === 4 ? null : sign * (3.2 - at * 0.7) }));
 
-const netLeaders = (investor: RankingInvestor): Wire<MarketNetLeaders> => ({
-  investor,
-  receivedAt: RECEIVED_AT,
-  source: "kiwoom",
-  kospi: { netBuy: leaderRows("kospi", 1, investor === "foreign" ? 1 : 0.6), netSell: leaderRows("kospi", -1, investor === "foreign" ? 1 : 0.6) },
-  kosdaq: { netBuy: leaderRows("kosdaq", 1, 0.4), netSell: leaderRows("kosdaq", -1, 0.4) },
-});
+const netLeaders = (investor: NetLeaderInvestor, period: NetLeaderPeriod): Wire<MarketNetLeaders> => {
+  const days = Number(period);
+  const kospiScale = days * (investor === "foreign" ? 1 : 0.6);
+  return {
+    investor,
+    period,
+    receivedAt: RECEIVED_AT,
+    source: "kiwoom",
+    kospi: { netBuy: leaderRows("kospi", 1, kospiScale), netSell: leaderRows("kospi", -1, kospiScale) },
+    kosdaq: { netBuy: leaderRows("kosdaq", 1, days * 0.4), netSell: leaderRows("kosdaq", -1, days * 0.4) },
+  };
+};
 
 const featuredStocks = (count: number, note: (at: number) => Wire<MarketFeaturedList>["stocks"][number]["note"], prefix: string, truncated = false): Wire<MarketFeaturedList> => ({
   total: count + 7,
@@ -522,7 +529,8 @@ export function marketOverviewBaseline(url: URL, method: string): FixtureReply |
   if (route === "featured") return { body: featured() };
   if (route === "net-leaders") {
     const investor = url.searchParams.get("investor") ?? "foreign";
-    return { body: netLeaders(investor as RankingInvestor) };
+    const period = url.searchParams.get("period") ?? "1";
+    return { body: netLeaders(investor as NetLeaderInvestor, period as NetLeaderPeriod) };
   }
   if (route === "derived") {
     const scope = parseScope(url.searchParams.get("scope"));

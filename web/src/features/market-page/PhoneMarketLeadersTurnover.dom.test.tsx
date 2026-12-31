@@ -4,7 +4,7 @@ import { act, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { MarketNetLeaders } from "../../api/generated/MarketNetLeaders";
-import type { RankingInvestor } from "../../api/generated/RankingInvestor";
+import type { NetLeaderInvestor } from "../../api/generated/NetLeaderInvestor";
 import { useServerClock } from "../../api/serverClock";
 import { useServerCalendarStore, useServerModeStore } from "../../api/serverMode";
 import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
@@ -14,9 +14,10 @@ import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { NET_LEADERS_WAITING_TITLE } from "./netLeadersView";
 import { PhoneLeadersBlock } from "./PhoneMarketLeadersTurnover";
 
-function emptyLeaders(investor: RankingInvestor = "foreign"): MarketNetLeaders {
+function emptyLeaders(investor: NetLeaderInvestor = "foreign"): MarketNetLeaders {
   return {
     investor,
+    period: "1",
     receivedAt: Math.floor(Date.now() / 1000),
     source: "kiwoom",
     kospi: { netBuy: [], netSell: [] },
@@ -24,11 +25,11 @@ function emptyLeaders(investor: RankingInvestor = "foreign"): MarketNetLeaders {
   };
 }
 
-function renderPhoneLeaders(resolver: (investor: RankingInvestor) => MarketNetLeaders) {
+function renderPhoneLeaders(resolver: (investor: NetLeaderInvestor) => MarketNetLeaders) {
   installDomShims();
   stubFetch((call) => {
     if (call.pathname === "/api/market-overview/net-leaders") {
-      const investor = (call.url.searchParams.get("investor") ?? "foreign") as RankingInvestor;
+      const investor = (call.url.searchParams.get("investor") ?? "foreign") as NetLeaderInvestor;
       return { body: resolver(investor) };
     }
     return { body: {} };

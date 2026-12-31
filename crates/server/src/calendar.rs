@@ -541,6 +541,13 @@ pub fn is_trading_day(paths: &CollectorPaths, date: KstDate) -> bool {
     }
 }
 
+const RECENT_DAYS_LOOKBACK: i64 = 60;
+
+pub async fn recent_trading_days_async(paths: CollectorPaths, until: KstDate, count: usize) -> Vec<KstDate> {
+    let weekdays = move |open: &dyn Fn(KstDate) -> bool| (0..RECENT_DAYS_LOOKBACK).map(|back| until.add_days(-back)).filter(|&day| open(day)).take(count).collect::<Vec<_>>();
+    tokio::task::spawn_blocking(move || weekdays(&|day| is_trading_day(&paths, day))).await.unwrap_or_else(|_| weekdays(&is_weekday))
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CalendarSnapshot {
     pub market_closed_today: bool,
