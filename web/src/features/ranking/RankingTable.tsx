@@ -8,18 +8,22 @@ import { useDensity } from "../../stores/ui";
 import { LIST_COLUMN_GAP, LIST_MARK_WIDTH } from "../list/listRow";
 import { SymbolMark } from "../list/SymbolMark";
 import { useFitted } from "../list/useFitted";
-import { type Column, RANK_WIDTH, type RankingLine, type RankingPart, RANKING_QUOTE_WIDTH, fitRankingParts, rankingLine } from "./rankingColumns";
+import { RankDayBackdrop, RankDayLine } from "./RankDayLine";
+import { type Column, extraColumn, RANK_WIDTH, type RankingLine, type RankingPart, RANKING_EXTRA_WIDTH, RANKING_QUOTE_WIDTH, fitRankingParts, rankingLine } from "./rankingColumns";
 import { findRankingRowElement, type RankingActiveRowStore } from "./rankingKeys";
 import { RANKING_NAME } from "../../layout/windows/rankingKinds";
 import { RankingRowMenu, type RankingMenuState } from "./RankingRowMenu";
 import { symbolDragProps } from "../../stores/symbolDrag";
+import { useRowGlide } from "./useRowGlide";
 
 interface Props {
   windowId?: WindowId | null;
   ranking: Ranking;
   rows: readonly RankingRow[];
   activeRow: RankingActiveRowStore;
+  lined: boolean;
   onChoose(row: RankingRow): void;
+  onShowFlow?(code: SymbolCode): void;
   onNearEnd(): void;
   scroller: React.RefObject<HTMLDivElement | null>;
 }
@@ -29,7 +33,9 @@ const KEY_SHORTCUTS = "ArrowUp ArrowDown Home End Enter Shift+F10";
 
 const ROW_INSET_PX = 4;
 
-const PARTS: readonly RankingPart[] = ["rank", "mark", "quote"];
+const PARTS: readonly RankingPart[] = ["rank", "mark", "extra", "quote"];
+const LINED_PARTS: readonly RankingPart[] = ["rank", "mark", "line", "extra", "quote"];
+const NAME_WIDTH_BESIDE_LINE = "clamp(92px, calc(40cqw - 76px), 150px)";
 
 function Figure({ column, row }: { column: Column; row: RankingRow }) {
   const cell = column.cell(row);
@@ -46,17 +52,19 @@ interface RowProps {
   row: RankingRow;
   line: RankingLine;
   parts: readonly RankingPart[];
+  lined: boolean;
   activeRow: RankingActiveRowStore;
   onChoose(row: RankingRow): void;
   onOpenMenu(code: SymbolCode, x: number, y: number): void;
 }
 
-function RankingTableRowFrame({ windowId, row, line, parts, activeRow, onChoose, onOpenMenu }: RowProps) {
+function RankingTableRowFrame({ windowId, row, line, parts, lined, activeRow, onChoose, onOpenMenu }: RowProps) {
   const active = useIsActiveRankingRow(activeRow, row.code);
   const withQuote = parts.includes("quote");
+  const extra = parts.includes("extra") ? extraColumn(line) : null;
   const untold = [
     ...(withQuote ? [] : [line.basis, line.support]),
-    ...line.rest,
+    ...line.rest.filter((column) => column !== extra),
   ].flatMap((column) => column ?? []);
   return (
     <tr
@@ -74,9 +82,12 @@ function RankingTableRowFrame({ windowId, row, line, parts, activeRow, onChoose,
       {parts.includes("rank") && <td className="rk-rank">{row.rank}</td>}
       {parts.includes("mark") && <td><SymbolMark code={row.code} name={row.name} /></td>}
       <td className="rk-name">
+        {lined && !parts.includes("line") && <RankDayBackdrop row={row} />}
         <b title={[row.name, ...untold.map((c) => `${c.label} ${c.cell(row).text}`)].join("\n")}>{row.name}</b>
         <small><Figure column={line.price} row={row} /></small>
       </td>
+      {parts.includes("line") && <td className="rk-day-cell"><RankDayLine row={row} /></td>}
+      {parts.includes("extra") && <td className="rk-extra">{extra && <Figure column={extra} row={row} />}</td>}
       {withQuote && (
         <td className="rk-quote">
           <Figure column={line.basis} row={row} />
@@ -89,17 +100,20 @@ function RankingTableRowFrame({ windowId, row, line, parts, activeRow, onChoose,
 
 const RankingTableRow = memo(RankingTableRowFrame);
 
-export function RankingTable({ windowId = null, ranking, rows, activeRow, onChoose, onNearEnd, scroller }: Props) {
+export function RankingTable({ windowId = null, ranking, rows, activeRow, lined, onChoose, onShowFlow, onNearEnd, scroller }: Props) {
   const density = useDensity();
   const { winPadXPx } = densitySpec(density);
   const rowPadPx = winPadXPx - ROW_INSET_PX;
   const line = useMemo(() => rankingLine(ranking), [ranking]);
   const fit = useCallback((chosen: readonly RankingPart[], width: number) => fitRankingParts(chosen, width, winPadXPx), [winPadXPx]);
-  const { shown: parts } = useFitted(scroller, PARTS, fit);
+  const { shown: parts } = useFitted(scroller, lined ? LINED_PARTS : PARTS, fit);
   const withMark = parts.includes("mark");
   const withRank = parts.includes("rank");
   const withQuote = parts.includes("quote");
+  const withLine = parts.includes("line");
+  const extra = parts.includes("extra") ? extraColumn(line) : null;
   const table = useRef<HTMLTableElement>(null);
+  useRowGlide(table, rows);
   const menuFocusRef = useRef<HTMLElement | null>(null);
   const [menu, setMenu] = useState<RankingMenuState | null>(null);
   const menuRow = menu && rows.find((row) => row.code === menu.code);
@@ -157,13 +171,17 @@ export function RankingTable({ windowId = null, ranking, rows, activeRow, onChoo
         <colgroup>
           {withRank && <col style={{ width: rowPadPx + RANK_WIDTH }} />}
           {withMark && <col style={{ width: (withRank ? LIST_COLUMN_GAP : rowPadPx) + LIST_MARK_WIDTH }} />}
-          <col />
+          <col style={withLine ? { width: NAME_WIDTH_BESIDE_LINE } : undefined} />
+          {withLine && <col />}
+          {parts.includes("extra") && <col style={{ width: LIST_COLUMN_GAP + RANKING_EXTRA_WIDTH }} />}
           {withQuote && <col style={{ width: LIST_COLUMN_GAP + RANKING_QUOTE_WIDTH + rowPadPx }} />}
         </colgroup>
         <thead className="sr-only">
           <tr>
             {withRank && <th scope="col">순위</th>}
             <th scope="col" colSpan={withMark ? 2 : 1}>{`종목 · ${line.price.label}`}</th>
+            {withLine && <th scope="col">오늘의 선</th>}
+            {parts.includes("extra") && <th scope="col">{extra?.label}</th>}
             {withQuote && <th scope="col">{[line.basis, line.support].flatMap((c) => c?.label ?? []).join(" · ")}</th>}
           </tr>
         </thead>
@@ -175,6 +193,7 @@ export function RankingTable({ windowId = null, ranking, rows, activeRow, onChoo
               row={row}
               line={line}
               parts={parts}
+              lined={lined}
               activeRow={activeRow}
               onChoose={onChoose}
               onOpenMenu={openMenu}
@@ -188,6 +207,7 @@ export function RankingTable({ windowId = null, ranking, rows, activeRow, onChoo
           menu={menu}
           root={table}
           focusTarget={menuFocusRef}
+          onShowFlow={onShowFlow && (() => onShowFlow(menuRow.code))}
           onClose={() => setMenu((current) => current === menu ? null : current)}
         />
       )}

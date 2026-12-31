@@ -336,14 +336,11 @@ test("일별 투자자·체결·순위 창의 본문 줄·글자·여백·표 �
   const rkWin = page.getByTestId("ranking-window");
   await expect(rkWin.getByTestId("ranking-row").first()).toBeVisible();
   const rkRowH: number[] = [];
-  const rkKindH: number[] = [];
   for (const density of ALL_DENSITIES) {
     await applyDensity(page, density);
     rkRowH.push((await metricsOf(rkWin.getByTestId("ranking-row").first())).height);
-    rkKindH.push((await metricsOf(rkWin.locator(".rk-kind").first())).height);
   }
   expect(rkRowH).toEqual([36, 40, 44, 46, 52, 56]);
-  expect(rkKindH).toEqual([24, 24, 24, 24, 24, 24]);
 
   const rkLastContentWidth: number[] = [];
   for (const density of SAMPLE_DENSITIES) {

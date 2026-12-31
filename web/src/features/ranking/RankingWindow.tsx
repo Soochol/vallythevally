@@ -3,18 +3,30 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Ranking } from "../../api/generated/Ranking";
 import type { RankingRow } from "../../api/generated/RankingRow";
+import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { WindowId } from "../../layout/kinds";
 import { touchWindow } from "../../stores/activeWindow";
 import { useFeedLink, useMarketSource } from "../../stores/kiwoomLink";
 import { useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
-import { LiveStatus } from "../ui/LiveStatus";
+import { LivePauseButton, LiveStatus } from "../ui/LiveStatus";
 import { adaptRanking, FEED_UNAVAILABLE_TEXT, feedMarkOf, rankingKindOn } from "../status/marketFeed";
 import { neutralBrokerName } from "../../lib/brokers";
 import { openSystemSettings } from "../system-settings/open";
 import { useLiveGate, useWindowVisible } from "../workspace/windowVisibility";
-import { RankingHead } from "./RankingConditions";
+import { useIsVisitor } from "../../stores/persist";
+import { IndexIntradayIcon } from "../../ui/icons";
+import { useElementSize } from "../heatmap-page/useElementSize";
+import { Segmented } from "../ui/Segmented";
+import { WatchDayContext } from "../watch/dayContext";
+import { useWatchDay } from "../watch/useWatchDay";
+import { RankingFlowContext } from "./rankingContext";
+import { hasRankingFlow } from "./rankingFlow";
+import { RankingFlowView } from "./RankingFlowView";
+import { RankingPicker } from "./RankingPicker";
+import { type RankingView, useRankingView, useRankingViewStore } from "./rankingView";
+import { useRankingFlow } from "./useRankingFlow";
 import { RankingTable } from "./RankingTable";
 import { choiceLabel, VENUE_LABEL } from "./rankingChoices";
 import { createRankingActiveRowStore, useRankingKeys } from "./rankingKeys";
@@ -33,6 +45,30 @@ function useWindowRanking(id: WindowId): Ranking | null {
     const window = s.layout.windows.find((w) => w.id === id);
     return window?.kind === "ranking" ? window.ranking : null;
   });
+}
+
+const VIEW_WORDS_WIDTH = 340;
+const VIEW_OPTIONS = [
+  { value: "list", label: "목록" },
+  { value: "flow", label: "순위 흐름" },
+] as const satisfies readonly { value: RankingView["mode"]; label: string }[];
+
+function RankingViewSwitch({ id, mode, narrow }: { readonly id: WindowId; readonly mode: RankingView["mode"]; readonly narrow: boolean }) {
+  const show = useRankingViewStore((s) => s.show);
+  if (!narrow) return <Segmented label="순위 보기" options={VIEW_OPTIONS} value={mode} size="xs" onChange={(next) => show(id, next)} />;
+  const flowing = mode === "flow";
+  return (
+    <button
+      type="button"
+      className={`btn-ghost btn-sm h-[var(--ctl-s)] flex-none rounded-m ${flowing ? "bg-accent-soft text-text" : ""}`}
+      title="순위 흐름"
+      aria-label="순위 흐름"
+      aria-pressed={flowing}
+      onClick={() => show(id, flowing ? "list" : "flow")}
+    >
+      <IndexIntradayIcon size={14} />
+    </button>
+  );
 }
 
 const EMPTY_FOOT_TEXT = "받은 순위가 없습니다";
@@ -62,8 +98,18 @@ function RankingBody({ id, ranking }: { id: WindowId; ranking: Ranking }) {
     if (scroller.current) scroller.current.scrollTop = 0;
   });
   const rows = feedActive ? (feed.page?.rows ?? EMPTY_ROWS) : EMPTY_ROWS;
+  const body = useRef<HTMLDivElement>(null);
+  const { w } = useElementSize(body);
+  const view = useRankingView(id);
+  const lined = !useIsVisitor();
+  const flowable = lined && hasRankingFlow(ranking);
+  const flowing = flowable && view.mode === "flow";
+  const codes = useMemo(() => rows.flatMap((row) => (row.listed ? row.code : [])), [rows]);
+  const day = useWatchDay(codes, lined && live, "venue" in ranking ? ranking.venue : "combined");
+  const flow = useRankingFlow(ranking, lined && live && rows.length > 0);
+  const showFlow = useCallback((code: SymbolCode) => useRankingViewStore.getState().show(id, "flow", code), [id]);
   useRankingKeys({
-    enabled: windowVisible,
+    enabled: windowVisible && !flowing,
     sender: id,
     rows,
     scroller,
@@ -79,7 +125,7 @@ function RankingBody({ id, ranking }: { id: WindowId; ranking: Ranking }) {
     useLayoutStore.getState().setWindowRanking(id, adapted.ranking);
     useSelectionStore.getState().showToast(`지금 시세에서는 고를 수 없는 값이라 ${adapted.changes.join(", ")}`);
   }, [source, ranking, kindOn, id]);
-  const choose = useCallback((row: RankingRow) => {
+  const choose = useCallback((row: Pick<RankingRow, "code" | "name" | "listed">) => {
     activeRow.commit(queryClient, row, UNLISTED_NOTICE);
   }, [queryClient, activeRow]);
   const { page } = feed;
@@ -87,10 +133,9 @@ function RankingBody({ id, ranking }: { id: WindowId; ranking: Ranking }) {
   const sourceLabel = [mark === null ? null : neutralBrokerName(mark), "venue" in ranking ? VENUE_LABEL[ranking.venue] : null].filter((part) => part !== null).join(" · ");
   return (
     <div className="rk-window" data-testid="ranking-window" data-ranking={ranking.kind} onFocusCapture={() => touchWindow(id)}>
-      <RankingHead
-        ranking={ranking}
-        onChange={change}
-        status={<WindowHeadOr windowId={id} slot="info">
+      <div className="rk-bar">
+        <WindowHeadOr windowId={id} slot="title"><RankingPicker ranking={ranking} onChange={change} /></WindowHeadOr>
+        <WindowHeadOr windowId={id} slot="info">
           {mark !== null && <span className="rk-mark" data-testid="ranking-source-mark" title={`이 순위는 ${neutralBrokerName(mark)}에서 받았습니다`}>{neutralBrokerName(mark)}</span>}
           <LiveStatus
             fetchedAt={page?.fetchedAt ?? null}
@@ -103,11 +148,14 @@ function RankingBody({ id, ranking }: { id: WindowId; ranking: Ranking }) {
             statusTestId="ranking-status"
             dotTestId="ranking-live"
             quiet
-            onToggle={() => setStopped(!stopped)}
           />
-        </WindowHeadOr>}
-      />
-      <div className="rk-body">
+        </WindowHeadOr>
+        <WindowHeadOr windowId={id} slot="inline">
+          <LivePauseButton stopped={stopped} onToggle={() => setStopped(!stopped)} />
+          {flowable && <RankingViewSwitch id={id} mode={view.mode} narrow={w > 0 && w < VIEW_WORDS_WIDTH} />}
+        </WindowHeadOr>
+      </div>
+      <div ref={body} className="rk-body">
         {!connected ? (
           <FeedConnectGate message={linkUserText(link)} />
         ) : !kindOn ? (
@@ -123,8 +171,14 @@ function RankingBody({ id, ranking }: { id: WindowId; ranking: Ranking }) {
           <Skeleton label="순위를 받는 중" rows={8} />
         ) : page.rows.length === 0 ? (
           <EmptyState title="순위가 비어 있습니다" />
+        ) : flowing ? (
+          flow === null ? <EmptyState title="오늘의 순위 흐름이 아직 없습니다" /> : <RankingFlowView ranking={ranking} rows={page.rows} flow={flow} spotlight={view.spotlight} activeRow={activeRow} onChoose={choose} />
         ) : (
-          <RankingTable windowId={id} ranking={ranking} rows={page.rows} activeRow={activeRow} onChoose={choose} onNearEnd={feed.more} scroller={scroller} />
+          <WatchDayContext value={day}>
+            <RankingFlowContext value={flow}>
+              <RankingTable windowId={id} ranking={ranking} rows={page.rows} activeRow={activeRow} lined={lined} onChoose={choose} onShowFlow={flowable ? showFlow : undefined} onNearEnd={feed.more} scroller={scroller} />
+            </RankingFlowContext>
+          </WatchDayContext>
         )}
       </div>
       {feedActive && page !== null && (

@@ -159,6 +159,7 @@ function RankingTableKeysHarness({
       ranking={ranking}
       rows={rows}
       activeRow={activeRow}
+      lined={false}
       onChoose={choose}
       onNearEnd={() => {}}
       scroller={scroller}

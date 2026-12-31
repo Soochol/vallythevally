@@ -9,6 +9,7 @@ import { readyStatus } from "./fixtures/screener";
 import { chartPeriods, DEFAULT_LAYOUT_ID, expect, pollSaved, test, type Scenario, saveLayout } from "./harness";
 import { openDataStorageSettings, openScreener, panel as screenerPanel, results, rows as resultRows, storageSection, rerun } from "./screener-page";
 import { test as screenerTest } from "./screener-harness";
+import { openRankingPicker, pickRankingKind, rankingChoice, rankingPick } from "./fixtures/ranking-picker";
 import { accountMenuButton, accountPopover } from "./system-menu";
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
@@ -32,10 +33,6 @@ const savedRanking = (scenario: Scenario) => {
 
 const dialog = (page: Page) => page.getByRole("dialog", { name: "시스템 설정", exact: true });
 const rankingWindow = (page: Page) => page.getByTestId("ranking-window");
-const field = (page: Page, label: string) => page.getByRole("combobox", { name: `순위 ${label}` });
-const openConditions = async (page: Page) => {
-  if (!(await page.getByRole("dialog", { name: "순위 조건" }).isVisible())) await page.getByRole("button", { name: "조건", exact: true }).click();
-};
 const main = (page: Page) => page.getByRole("main", { name: "시장", exact: true });
 
 const BROKER_NAMES = /키움|한투|한국투자|점검/;
@@ -84,7 +81,7 @@ test("한투로만 받을 때 외국인 연속 순매수 순위 자리에 안내
   await expect(notice).toContainText("지금 연결로는 받을 수 없습니다. 다른 증권사 키를 더하면 보입니다");
   await expect(page.getByTestId("ranking-row")).toHaveCount(0);
   expect(rankingCalls(scenario)).toEqual([]);
-  await expect(page.getByRole("tab", { name: "외국인 연속", selected: true })).toBeVisible();
+  await expect(rankingPick(page)).toHaveAccessibleName("순위 고르기: 외국인 연속");
   await expect(rankingWindow(page)).toBeVisible();
 
   await notice.getByRole("button", { name: "시스템 설정 이어가기" }).click();
@@ -92,8 +89,7 @@ test("한투로만 받을 때 외국인 연속 순매수 순위 자리에 안내
   await dialog(page).getByRole("button", { name: "닫기" }).click();
   await expect(rankingWindow(page)).toBeVisible();
 
-  await page.getByRole("tab", { name: "거래", exact: true }).click();
-  await expect(page.getByRole("tab", { name: "거래대금", selected: true })).toBeVisible();
+  await pickRankingKind(page, "거래대금");
   await expect(page.getByTestId("ranking-row").first()).toBeVisible();
   await expect(page.getByTestId("ranking-unavailable")).toHaveCount(0);
   await expect(page.getByTestId("ranking-source-mark")).toHaveCount(0);
@@ -104,28 +100,19 @@ test("한투로 받을 때 많이 본 종목의 30초 기간과 투자자 순매
   serveRankings(scenario, { source: "kis" });
   openLayout(scenario, INVESTOR);
   await openRanking(page);
-  await openConditions(page);
-  await field(page, "투자자").click();
-  const investorMenu = page.getByRole("menu", { name: "순위 투자자", exact: true });
-  const trust = investorMenu.locator('[data-option-value="investmentTrust"]');
-  await expect(trust).toBeDisabled();
-  await expect(trust).toHaveAttribute("title", "지금 시세에서는 고를 수 없습니다");
-  await expect(investorMenu.locator('[data-option-value="foreign"]')).toBeEnabled();
-  await expect(investorMenu.locator('[data-option-value="institution"]')).toBeEnabled();
+  await openRankingPicker(page);
+  await expect(rankingChoice(page, "투자자", "투신")).toBeDisabled();
+  await expect(rankingChoice(page, "투자자", "투신")).toHaveAttribute("title", "지금 시세에서는 고를 수 없습니다");
+  await expect(rankingChoice(page, "투자자", "외국인")).toBeEnabled();
+  await expect(rankingChoice(page, "투자자", "기관계")).toBeEnabled();
 
-  await page.keyboard.press("Escape");
-  await page.keyboard.press("Escape");
-  await page.getByRole("tab", { name: "기타", exact: true }).click();
-  await page.getByRole("tab", { name: "많이 본 종목" }).click();
-  await openConditions(page);
-  await field(page, "구간").click();
-  const spanMenu = page.getByRole("menu", { name: "순위 구간", exact: true });
-  await expect(spanMenu.locator('[data-option-value="seconds30"]')).toBeDisabled();
-  await expect(spanMenu.locator('[data-option-value="seconds30"]')).toHaveAttribute("title", "지금 시세에서는 고를 수 없습니다");
-  await expect(spanMenu.locator('[data-option-value="today"]')).toBeEnabled();
+  await rankingChoice(page, "종류", "많이 본 종목").click();
+  await expect(rankingChoice(page, "구간", "30초")).toBeDisabled();
+  await expect(rankingChoice(page, "구간", "30초")).toHaveAttribute("title", "지금 시세에서는 고를 수 없습니다");
+  await expect(rankingChoice(page, "구간", "당일 누적")).toBeEnabled();
 
   scenario.live.source(KIWOOM_MARKET_SOURCE);
-  await expect(spanMenu.locator('[data-option-value="seconds30"]')).toBeEnabled();
+  await expect(rankingChoice(page, "구간", "30초")).toBeEnabled();
 });
 
 test("이미 고른 값을 한투가 받지 않으면 첫 받는 값으로 바꾸고 바꿨다고 알린다", async ({ page, scenario }) => {
@@ -133,8 +120,8 @@ test("이미 고른 값을 한투가 받지 않으면 첫 받는 값으로 바�
   serveRankings(scenario, { source: "kis" });
   openLayout(scenario, MOST_VIEWED_MINUTE);
   await openRanking(page);
-  await openConditions(page);
-  await expect(field(page, "구간")).toHaveAttribute("data-value", "today");
+  await openRankingPicker(page);
+  await expect(rankingChoice(page, "구간", "당일 누적")).toBeChecked();
   await expect(page.getByRole("status").filter({ hasText: "조회 기간을 ‘당일 누적’으로 바꿨습니다" })).toBeVisible();
   await page.keyboard.press("Escape");
   await saveLayout(page);

@@ -370,6 +370,7 @@ impl Reads {
         let backtest_vi = Router::new().route("/api/backtest/vi", get(backtest_vi)).with_state(self.collected.clone());
         router = router.merge(backtest_vi);
         router = router.merge(Router::new().route("/api/watch/day", get(watch_day)).with_state(self.clone()));
+        router = router.merge(Router::new().route("/api/rankings/flow", post(ranking_flow)).layer(Extension(Arc::new(reads::RankingFlowBook::default()))).with_state(self.clone()));
         if let Some(screener) = &self.screener {
             let state = BacktestState { screener: screener.clone(), service: self.backtest.clone() };
             router = router.merge(
@@ -670,6 +671,18 @@ async fn watch_day(State(reads): State<Arc<Reads>>, Query(q): Query<HashMap<Stri
     let now = reads.clock.now();
     match reads::watch_day(&reads.shared, now, reads.is_trading_day(now.kst_date()), &q) {
         Ok(page) => Json(page).into_response(),
+        Err(failure) => failure.into_response(),
+    }
+}
+
+async fn ranking_flow(State(r): State<Arc<Reads>>, Extension(book): Extension<Arc<reads::RankingFlowBook>>, body: Body) -> Response {
+    let request = match reads::ranking_flow_request(body).await {
+        Ok(request) => request,
+        Err(failure) => return failure.into_response(),
+    };
+    let now = r.clock.now();
+    match r.directory() {
+        Ok(directory) => Json(reads::ranking_flow(&book, &r.shared, &directory, now, r.is_trading_day(now.kst_date()), &request)).into_response(),
         Err(failure) => failure.into_response(),
     }
 }

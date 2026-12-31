@@ -22,7 +22,7 @@ export interface RankingActiveRowStore {
   setPreview(code: SymbolCode | null): void;
   clearPreview(): void;
   reset(): void;
-  commit(queryClient: QueryClient, row: RankingRow, unlistedNotice: string): void;
+  commit(queryClient: QueryClient, row: Pick<RankingRow, "code" | "name" | "listed">, unlistedNotice: string): void;
   connect(): () => void;
 }
 
@@ -78,7 +78,7 @@ export function createRankingActiveRowStore(sender: WindowId): RankingActiveRowS
     recompute();
   };
 
-  const commit = (queryClient: QueryClient, row: RankingRow, unlistedNotice: string) => {
+  const commit = (queryClient: QueryClient, row: Pick<RankingRow, "code" | "name" | "listed">, unlistedNotice: string) => {
     const layoutStore = useLayoutStore.getState();
     const external = readExternalState(sender);
     if (!row.listed) {

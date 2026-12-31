@@ -27,7 +27,6 @@ const BODY_SELECTORS: readonly string[] = [
   "[data-testid=theme-row-319]",
   ".mw-lr",
   ".news-row",
-  ".rk-row",
   "[data-testid=whale-table] tbody tr",
   ".br-tbl-row",
   ".pm-day-row",
@@ -91,7 +90,7 @@ const EXTRA_SCENES: readonly WindowScene[] = [
     ready: async (page) => {
       const ranking = page.getByTestId("ranking-window");
       await expect(ranking).toBeVisible();
-      await expect(ranking.locator(".rk-row").first()).toBeVisible();
+      await expect(ranking.getByTestId("ranking-row").first()).toBeVisible();
     },
   },
   {

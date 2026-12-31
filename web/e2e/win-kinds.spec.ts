@@ -82,9 +82,8 @@ test("순위 창은 창 더하기에서 열리고 고른 순위와 연동 그룹
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   await addWindow(page, "순위");
-  await expect(headOf(page, "ranking").locator(".window-title")).toHaveText("순위");
+  await expect(headOf(page, "ranking").locator(".rk-pick")).toHaveText("거래대금");
   await expect(page.getByTestId("ranking-window")).toBeVisible();
-  await expect(page.getByTestId("ranking-window")).toContainText("거래대금");
   await expect(dotOf(page, "ranking")).toHaveAccessibleName("연동 그룹: 1");
   await saveLayout(page);
   await pollSaved(() => savedWindows(scenario).filter((w) => w.kind === "ranking")).toEqual([{ id: "ranking", link: "a", kind: "ranking", ranking: defaultRanking }]);
@@ -98,8 +97,8 @@ test("순위 창은 창 더하기에서 열리고 고른 순위와 연동 그룹
   await addWindow(page, "순위");
   await expect(windowHeader(page, "순위 1")).toHaveCount(1);
   await expect(windowHeader(page, "순위 2")).toHaveCount(1);
-  await expect(headOf(page, "ranking").locator(".window-title")).toHaveText("순위");
-  await expect(headOf(page, "ranking-2").locator(".window-title")).toHaveText("순위");
+  await expect(headOf(page, "ranking").locator(".rk-pick")).toHaveText("거래대금");
+  await expect(headOf(page, "ranking-2").locator(".rk-pick")).toHaveText("거래대금");
   await expect(dotOf(page, "ranking-2")).toHaveAccessibleName("연동 그룹: 2");
   await saveLayout(page);
   await pollSaved(() => savedWindows(scenario).filter((w) => w.kind === "ranking").map((w) => [w.id, w.link, "ranking" in w ? w.ranking : null])).toEqual([["ranking", "b", defaultRanking], ["ranking-2", "b", defaultRanking]]);

@@ -139,6 +139,7 @@ pub struct MinuteCell {
     pub start_minute: u16,
     pub close: f64,
     pub traded_won: u64,
+    pub volume: u64,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -153,12 +154,14 @@ impl MinuteCells {
         for (minute, bar) in minutes {
             let start_minute = minute - minute % CELL_MINUTES;
             let traded_won = u64::try_from(bar.value).unwrap_or(0);
+            let volume = u64::try_from(bar.volume).unwrap_or(0);
             match cells.last_mut() {
                 Some(cell) if cell.start_minute == start_minute => {
                     cell.close = bar.close;
                     cell.traded_won += traded_won;
+                    cell.volume += volume;
                 }
-                _ => cells.push(MinuteCell { start_minute, close: bar.close, traded_won }),
+                _ => cells.push(MinuteCell { start_minute, close: bar.close, traded_won, volume }),
             }
         }
         MinuteCells { cells, last_sec: minutes.values().map(|bar| bar.last_sec).max().unwrap_or(0) }
@@ -230,6 +233,19 @@ impl MinuteBook {
             return None;
         }
         published.cells.get(series).cloned()
+    }
+
+    pub fn stock_cells(&self, day: KstDate, venue: MinuteVenue) -> Vec<(StockCode, Arc<MinuteCells>)> {
+        let published = self.published.read().unwrap_or_else(|e| e.into_inner());
+        if published.day != Some(day) {
+            return Vec::new();
+        }
+        published
+            .cells
+            .iter()
+            .filter(|(series, _)| series.instrument == MinuteInstrument::Stock && series.venue == Some(venue))
+            .filter_map(|(series, cells)| Some((StockCode::parse(&series.symbol).ok()?, cells.clone())))
+            .collect()
     }
 
     pub fn bars_unless_busy(&self, day: KstDate, series: &MinuteSeries) -> Option<Vec<MinuteBar>> {
@@ -555,14 +571,14 @@ mod tests {
         write_file(tmp.path(), "k1", &[trade_bar(540, 100.0, 10, 5), trade_bar(540, 110.0, 25, 9)]);
         book.poll(tmp.path());
         let cells = book.cells(today, &series()).unwrap();
-        assert_eq!(cells.cells, vec![MinuteCell { start_minute: 540, close: 110.0, traded_won: 25 }]);
+        assert_eq!(cells.cells, vec![MinuteCell { start_minute: 540, close: 110.0, traded_won: 25, volume: 1 }]);
         assert_eq!(cells.last_sec, 9);
 
         let path = minute_path(tmp.path(), "20261123", "k1");
         std::fs::remove_file(&path).unwrap();
         write_file(tmp.path(), "k1", &[trade_bar(541, 90.0, 7, 3)]);
         book.poll(tmp.path());
-        assert_eq!(book.cells(today, &series()).unwrap().cells, vec![MinuteCell { start_minute: 540, close: 90.0, traded_won: 7 }]);
+        assert_eq!(book.cells(today, &series()).unwrap().cells, vec![MinuteCell { start_minute: 540, close: 90.0, traded_won: 7, volume: 1 }]);
         assert_eq!(book.cells(KstDate::new(2026, 11, 24).unwrap(), &series()), None);
     }
 
@@ -574,7 +590,7 @@ mod tests {
     fn a_cell_takes_the_close_of_its_latest_minute_and_sums_the_values_of_its_minutes() {
         let minutes: BTreeMap<u16, MinuteBar> = [trade_bar(541, 101.0, 4, 1), trade_bar(544, 104.0, 6, 2), trade_bar(545, 105.0, 8, 3)].into_iter().map(|bar| (bar.minute, bar)).collect();
         let cells = MinuteCells::of_minutes(&minutes);
-        assert_eq!(cells.cells, vec![MinuteCell { start_minute: 540, close: 104.0, traded_won: 10 }, MinuteCell { start_minute: 545, close: 105.0, traded_won: 8 }]);
+        assert_eq!(cells.cells, vec![MinuteCell { start_minute: 540, close: 104.0, traded_won: 10, volume: 2 }, MinuteCell { start_minute: 545, close: 105.0, traded_won: 8, volume: 1 }]);
     }
 
     #[test]

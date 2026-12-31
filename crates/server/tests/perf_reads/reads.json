@@ -320,6 +320,24 @@
       },
       "data": "/rows"
     },
+    "ranking-flow": {
+      "route": "/api/rankings/flow",
+      "label": "거래대금 순위 흐름",
+      "request": "/api/rankings/flow",
+      "body": {
+        "ranking": {
+          "kind": "tradeAmount",
+          "market": "all",
+          "venue": "combined",
+          "excludes": {
+            "etfEtn": true,
+            "preferred": false
+          },
+          "excludeManaged": false
+        }
+      },
+      "data": "/lines/0"
+    },
     "drawings": {
       "route": "/api/drawings",
       "label": "드로잉 목록",

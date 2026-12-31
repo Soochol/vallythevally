@@ -18,8 +18,6 @@ export const RANKING_CATEGORIES: readonly RankingCategory[] = Object.freeze([
   { id: "other", name: "기타", kinds: ["creditRatio", "mostViewed"] },
 ]);
 
-export const categoryOf = (kind: RankingKind): RankingCategory => RANKING_CATEGORIES.find((c) => c.kinds.includes(kind)) ?? RANKING_CATEGORIES[0]!;
-
 export const VENUE_LABEL: Readonly<Record<Venue, string>> = Object.freeze({ combined: "통합", krx: "KRX", nxt: "NXT" });
 
 const MARKET_LABEL: Readonly<Record<RankingMarket, string>> = Object.freeze({ all: "전체", kospi: "코스피", kosdaq: "코스닥" });
@@ -141,24 +139,26 @@ const CHOICE_LABELS: Readonly<Record<string, Readonly<Record<string, string>>>> 
 
 export const choiceLabel = (field: string, value: string): string => CHOICE_LABELS[field]?.[value] ?? value;
 
-export interface AppliedCondition {
-  id: string;
-  text: string;
-}
-
 const defaultRankingFor = (ranking: Ranking): Ranking => startRanking(ranking.kind, { market: "all", venue: "combined", excludes: { etfEtn: true, preferred: false }, excludeManaged: false });
 
-export function appliedConditions(ranking: Ranking): readonly AppliedCondition[] {
+const COMMON_CONDITIONS: ReadonlySet<string> = new Set(["market", "venue", "etfEtn", "preferred", "excludeManaged"]);
+const OWN_CHOICES: ReadonlySet<string> = new Set(["baseline", "sort", "investor", "direction", "unit", "span"]);
+
+export const isOwnCondition = (condition: Condition): boolean => !COMMON_CONDITIONS.has(condition.id);
+
+export const needsOwnChoice = (ranking: Ranking): boolean => conditionsOf(ranking).some((condition) => OWN_CHOICES.has(condition.id));
+
+const TURNED_OFF_TEXT: Readonly<Record<string, string>> = Object.freeze({ includeLimit: "상·하한가 제외", etfEtn: "ETF·ETN 포함" });
+
+export function headConditions(ranking: Ranking): readonly string[] {
   const defaults = new Map(conditionsOf(defaultRankingFor(ranking)).map((c) => [c.id, c]));
-  const applied: AppliedCondition[] = [];
-  for (const condition of conditionsOf(ranking)) {
+  return conditionsOf(ranking).flatMap((condition) => {
+    const base = defaults.get(condition.id);
     if (condition.type === "choice") {
-      const base = defaults.get(condition.id);
-      if (base?.type === "choice" && base.value === condition.value) continue;
-      applied.push({ id: condition.id, text: `${condition.label} ${condition.options.find((o) => o.value === condition.value)?.label ?? condition.value}` });
-    } else if (condition.on) {
-      applied.push({ id: condition.id, text: condition.label });
+      const kept = base?.type === "choice" && base.value === condition.value;
+      return kept && condition.id !== "investor" ? [] : [condition.options.find((o) => o.value === condition.value)?.label ?? condition.value];
     }
-  }
-  return applied;
+    if (base?.type === "toggle" && base.on === condition.on) return [];
+    return [condition.on ? condition.label : (TURNED_OFF_TEXT[condition.id] ?? condition.label)];
+  });
 }
