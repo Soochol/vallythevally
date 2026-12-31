@@ -10,7 +10,7 @@ export type SortMode = (typeof SORT_MODES)[number];
 
 export const THEME_ORDERS = ["rate", "custom", "traded"] as const satisfies readonly HeatmapThemeOrder[];
 
-export const HEATMAP_VIEWS = ["list", "board", "leading"] as const;
+export const HEATMAP_VIEWS = ["leading", "board", "list"] as const;
 export type HeatmapView = (typeof HEATMAP_VIEWS)[number];
 
 export const MAP_LAYOUTS = ["all", "themes"] as const;
