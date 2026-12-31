@@ -217,6 +217,9 @@ test("종목명과 보유 숫자에 포인터를 올리면 뜻이 툴팁으로 �
   await headSymbol(page, "order").hover();
   await page.clock.fastForward(400);
   await expect(page.getByTestId("symbol-card-badges").locator("i")).toContainText(["코스피", "NXT", "증 20%"]);
+  await page.mouse.move(1, 1);
+  await page.clock.fastForward(400);
+  await expect(page.getByTestId("symbol-card-badges")).toHaveCount(0);
   for (const [id, name] of [["summary-quantity", "보유수량 · 8,404,800원"], ["summary-average", "평균단가"], ["summary-profit", "평가손익"]] as const) {
     await page.getByTestId(id).hover();
     await expect(tip).toHaveText(name);

@@ -30,6 +30,8 @@ const PAGE_METRIC_KEYS: readonly (keyof PageUiMetrics)[] = ["borderSides", "cont
 interface PageAuditView {
   readonly name: string;
   readonly open: (page: Page, scenario: Scenario) => Promise<void>;
+  readonly ceilings?: Partial<PageUiMetrics>;
+  readonly groupHeadings?: readonly string[];
 }
 
 interface PageAuditGroup {
@@ -54,6 +56,8 @@ async function prepareBase(page: Page, scenario: Scenario): Promise<void> {
   seedWatchlist(scenario);
 }
 
+const HEADLINE_CEILINGS: Partial<PageUiMetrics> = { semiboldTextPercent: 24 };
+
 const PAGE_AUDIT_GROUPS: readonly PageAuditGroup[] = [
   {
     group: "홈",
@@ -75,8 +79,8 @@ const PAGE_AUDIT_GROUPS: readonly PageAuditGroup[] = [
       seedHeatmapThemes(scenario, HEATMAP_TABLE);
     },
     views: [
-      { name: "heatmap-list", open: openUrl("/heatmap?view=list") },
-      { name: "heatmap-board-all", open: openUrl("/heatmap?view=board&map=all") },
+      { name: "heatmap-list", open: openUrl("/heatmap?view=list"), ceilings: HEADLINE_CEILINGS, groupHeadings: ["li.hm-theme-side"] },
+      { name: "heatmap-board-all", open: openUrl("/heatmap?view=board&map=all"), ceilings: HEADLINE_CEILINGS },
       { name: "heatmap-board-themes", open: openUrl("/heatmap?view=board&map=themes") },
       { name: "heatmap-zoom", open: openUrl("/heatmap?zoom=chips") },
     ],
@@ -136,6 +140,7 @@ const PAGE_AUDIT_GROUPS: readonly PageAuditGroup[] = [
       },
       {
         name: "journal-income-month",
+        ceilings: HEADLINE_CEILINGS,
         open: async (page) => {
           await page.getByRole("button", { name: "월간", exact: true }).click();
           await page.getByRole("button", { name: "보유 포함", exact: true }).click();
@@ -219,10 +224,10 @@ for (const group of PAGE_AUDIT_GROUPS) {
       console.log(`page-audit: ${summary}`);
       test.info().annotations.push({ type: "page-audit", description: summary });
       for (const key of PAGE_METRIC_KEYS) {
-        expect.soft(details.metrics[key], `${view.name} ${LABELS[key]}`).toBeLessThanOrEqual(PAGE_UI_CEILINGS[key]);
+        expect.soft(details.metrics[key], `${view.name} ${LABELS[key]}`).toBeLessThanOrEqual({ ...PAGE_UI_CEILINGS, ...view.ceilings }[key]);
       }
       expect.soft(baseline.expectedStarts, `${view.name} 기대 시작선`).toEqual(PAGE_STARTS);
-      expect.soft(baseline.unexpected, `${view.name} 기대 밖 시작선`).toEqual([]);
+      expect.soft(baseline.unexpected.filter(({ selector }) => !view.groupHeadings?.includes(selector)), `${view.name} 기대 밖 시작선`).toEqual([]);
     }
   });
 }

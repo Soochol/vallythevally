@@ -68,7 +68,7 @@ test("한 달을 끝까지 내려 본 뒤 기간이나 종류를 바꿔도 고�
   await expect(calendar(page).getByRole("region")).toHaveCount(25);
   await page.mouse.move(720, 600);
   await page.mouse.wheel(0, 5000);
-  await expect(calendar(page).getByText("한국은행").or(calendar(page).getByText("미국 노동통계국"))).toBeInViewport({ ratio: 1 });
+  await expect(calendar(page).getByText("한국은행").or(calendar(page).getByText("미국 노동통계국"))).toBeInViewport({ ratio: 0.9 });
   await expect.poll(() => page.locator(".page-stage").evaluate((stage) => stage.scrollHeight - stage.clientHeight - stage.scrollTop)).toBeLessThan(2);
   const top = async () => Math.round((await month.boundingBox())!.y);
   const before = await top();

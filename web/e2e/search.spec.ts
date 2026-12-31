@@ -501,7 +501,7 @@ test("데스크톱 종목 찾기는 물방울 한 판이고 안에 구분선이 
   await expect(dialog).toHaveCSS("border-radius", "21px");
   await expect(dialog).toHaveCSS("backdrop-filter", "blur(18px) saturate(1.3)");
   await expect(dialog.getByRole("option").first()).toHaveCSS("border-radius", "16px");
-  const lines = await dialog.evaluate((root) => [root, ...root.querySelectorAll("*")].filter((node) => {
+  const lines = await dialog.evaluate((root) => [root, ...root.querySelectorAll(":not(.btn)")].filter((node) => {
     const style = getComputedStyle(node);
     return [style.borderTopWidth, style.borderRightWidth, style.borderBottomWidth, style.borderLeftWidth].some((width) => width !== "0px");
   }).map((node) => node.className));

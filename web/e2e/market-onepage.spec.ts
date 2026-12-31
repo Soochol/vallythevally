@@ -348,6 +348,7 @@ test.describe("1440×900 한 장 구성", () => {
     expect(mobileOverflow).toBeLessThanOrEqual(0);
     await expect(page.getByTestId("phone-view-row").getByRole("tab")).toHaveText([
       "오늘",
+      "시황",
       "히트맵",
       "수급",
       "업종",
