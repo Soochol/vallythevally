@@ -6,6 +6,7 @@ import { fitWatchRow, type WatchFit } from "./columns";
 export interface MeasuredWatchFit extends WatchFit {
   readonly hidden: readonly WatchExtraColumn[];
   readonly scrollbarPx: number;
+  readonly width: number;
 }
 
 interface ScrollerSize {
@@ -31,7 +32,7 @@ export function useWatchFit(scroller: RefObject<HTMLElement | null>, chosen: rea
 
   const { width, scrollbarPx } = size;
   return useMemo(() => {
-    const fit = width > 0 ? fitWatchRow(chosen, width, rowFontPx, winPadXPx) : { shown: chosen, withChange: false };
-    return { ...fit, hidden: chosen.filter((column) => !fit.shown.includes(column)), scrollbarPx };
+    const fit = width > 0 ? fitWatchRow(chosen, width, rowFontPx, winPadXPx) : { shown: chosen, line: "column" as const };
+    return { ...fit, hidden: chosen.filter((column) => !fit.shown.includes(column)), scrollbarPx, width };
   }, [chosen, width, scrollbarPx, rowFontPx, winPadXPx]);
 }

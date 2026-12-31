@@ -196,7 +196,7 @@ test("실시간 자리를 받지 못한 관심종목 줄도 배지·점 없이 �
     stale: true,
   });
   useRelayLimitsStore.setState({ reasons: { "069500": "not_collected" } });
-  const { container } = renderWithProviders(<QuoteCells code="069500" columns={[]} withChange={false} ids={quoteCellIds("row-069500")} />);
+  const { container } = renderWithProviders(<QuoteCells code="069500" columns={[]} ids={quoteCellIds("row-069500")} />);
   expect(container.textContent).toContain("35,400");
   expect(container.textContent).not.toContain("실시간");
   expect(container.querySelector(".bg-warning")).toBeNull();

@@ -12,7 +12,7 @@ import { resetDomAfterEach } from "../../test/domSetup";
 import { NameCell, QuoteCells, quoteCellIds } from "./QuoteCells";
 
 const CODE = "069500";
-const CELLS: readonly WatchColumn[] = ["price", "change", "changeRate", "tradedValue"];
+const CELLS: readonly WatchColumn[] = ["price", "changeRate", "tradedValue"];
 const YESTERDAY_CLOSE = Date.parse("2026-11-26T15:30:00+09:00") / 1000;
 
 resetDomAfterEach();
@@ -43,15 +43,15 @@ async function openRow(clock: string, { kind = "etf", nxtEnabled = false, closed
   client.setQueryData(symbolInfoQuery(CODE).queryKey, { code: CODE, name: "시험 종목", kind, market: "kospi", nxtEnabled });
   quoteBook.lease([CODE]);
   const ids = quoteCellIds("row");
-  renderWithProviders(<><NameCell code={CODE} ids={ids}>시험 종목</NameCell><QuoteCells code={CODE} columns={[]} withChange ids={ids} /></>, { client });
+  renderWithProviders(<><NameCell code={CODE} ids={ids}>시험 종목</NameCell><QuoteCells code={CODE} columns={[]} ids={ids} /></>, { client });
   await waitFor(() => expect(quoteBook.get(CODE).quote?.price).toBe(35_400));
   await act(async () => {});
 }
 
 const cells = (): (string | undefined)[] => CELLS.map((column) => document.getElementById(`row-${column}`)?.textContent ?? undefined);
 
-const FILLED = ["35,400", "+400", "+1.14%", "885억"];
-const BLANK = [undefined, undefined, undefined, undefined];
+const FILLED = ["35,400", "+1.14%", "885억"];
+const BLANK = [undefined, undefined, undefined];
 
 test.each<SymbolKind>(["common", "etf", "etn"])("KRX 전용 %s는 08:37에 가격·등락·거래대금을 줄표 없이 비운다", async (kind) => {
   await openRow("08:37:00", { kind });

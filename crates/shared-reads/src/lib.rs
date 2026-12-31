@@ -369,6 +369,7 @@ impl Reads {
         }
         let backtest_vi = Router::new().route("/api/backtest/vi", get(backtest_vi)).with_state(self.collected.clone());
         router = router.merge(backtest_vi);
+        router = router.merge(Router::new().route("/api/watch/day", get(watch_day)).with_state(self.clone()));
         if let Some(screener) = &self.screener {
             let state = BacktestState { screener: screener.clone(), service: self.backtest.clone() };
             router = router.merge(
@@ -661,6 +662,14 @@ async fn heatmap_board(State(state): State<HeatmapState>, account: Option<Extens
     let directory = state.reads.symbols.updates().borrow().clone();
     match reads::heatmap_board(&state.reads.shared, &state.reads.catalog, directory, &q, themes) {
         Ok(board) => Json(board).into_response(),
+        Err(failure) => failure.into_response(),
+    }
+}
+
+async fn watch_day(State(reads): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>) -> Response {
+    let now = reads.clock.now();
+    match reads::watch_day(&reads.shared, now, reads.is_trading_day(now.kst_date()), &q) {
+        Ok(page) => Json(page).into_response(),
         Err(failure) => failure.into_response(),
     }
 }

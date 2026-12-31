@@ -14,6 +14,7 @@ import {
   type DropResult,
   type DropTarget,
   editMemo,
+  foldBlankMemos,
   type MemoContent,
   moveGroupBefore,
   moveSymbol,
@@ -49,6 +50,8 @@ interface WatchlistState {
   lists: readonly Watchlist[];
   revision: number;
   loadedRevision: number | null;
+  draftMemoId: string | null;
+  setDraftMemo(id: string | null): void;
   load(lists: readonly Watchlist[], revision?: number): void;
   addAll(list: string, codes: readonly SymbolCode[]): { added: number; blocked: number; cap: number | null };
   remove(list: string, code: SymbolCode): void;
@@ -75,17 +78,18 @@ export const useWatchlistStore = create<WatchlistState>()((set, get) => {
       const lists = f(s.lists);
       return lists === s.lists ? s : { lists, revision: s.revision + 1 };
     });
+  const folded = (before: Watchlist | undefined, after: Watchlist): Watchlist => (after === before ? after : foldBlankMemos(after, get().draftMemoId));
   const editList = (id: string, f: (list: Watchlist) => Watchlist) =>
     edit((lists) => {
       const i = lists.findIndex((l) => l.id === id);
-      const next = i < 0 ? undefined : f(lists[i]!);
+      const next = i < 0 ? undefined : folded(lists[i], f(lists[i]!));
       if (next === undefined || next === lists[i]) return lists;
       return lists.map((l, j) => (j === i ? next : l));
     });
   const editWithUndo = (list: string, transform: (list: Watchlist) => Watchlist): WatchlistRemoval | null => {
     const source = get().lists.find((l) => l.id === list);
     if (!source) return null;
-    const after = transform(source);
+    const after = folded(source, transform(source));
     if (after === source) return null;
     editList(list, () => after);
     const revision = get().revision;
@@ -104,7 +108,7 @@ export const useWatchlistStore = create<WatchlistState>()((set, get) => {
   };
   const editListsWithUndo = (transform: (lists: readonly Watchlist[]) => readonly Watchlist[] | null): WatchlistRemoval | null => {
     const before = get().lists;
-    const after = transform(before);
+    const after = transform(before)?.map((list) => folded(before.find((l) => l.id === list.id), list)) ?? null;
     if (after === null || after === before || sameWatchlists(before, after)) return null;
     edit(() => after);
     const revision = get().revision;
@@ -123,8 +127,10 @@ export const useWatchlistStore = create<WatchlistState>()((set, get) => {
     lists: DEFAULT_WATCHLISTS,
     revision: 0,
     loadedRevision: null,
+    draftMemoId: null,
+    setDraftMemo: (id) => set({ draftMemoId: id }),
     load: (lists, revision) => set((s) => {
-      const normalized = normalizeWatchlists(lists).lists;
+      const normalized = normalizeWatchlists(lists, undefined, s.draftMemoId).lists;
       const next = normalized.map((incoming) => {
         const current = s.lists.find((l) => l.id === incoming.id);
         return current && sameWatchlist(current, incoming) ? current : incoming;

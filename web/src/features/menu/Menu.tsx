@@ -18,7 +18,18 @@ export type MenuItem =
   | { kind: "action"; label: string; shownLabel?: ReactNode; rest?: boolean; icon?: ReactNode; glyph?: MenuGlyphName; meta?: ReactNode; hint?: string; shortcut?: string; title?: string; disabled?: boolean; disabledReason?: string; describedBy?: string; danger?: boolean; mark?: string; keepOpen?: boolean | ((event: MenuSelectEvent) => boolean); submenu?(slot: SubmenuSlot): ReactNode; onSelect(event?: MenuSelectEvent): void }
   | { kind: "heading"; label: string }
   | { kind: "group"; label: string; labelShown: boolean; items: readonly Focusable[] }
+  | { kind: "choices"; label: string; labelShown?: boolean; glyph?: MenuGlyphName; options: readonly MenuChoice[] }
   | { kind: "separator" };
+
+export interface MenuChoice {
+  readonly label: string;
+  readonly swatch?: string | null;
+  readonly checked?: boolean;
+  readonly mark?: string;
+  readonly disabled?: boolean;
+  readonly keepOpen?: boolean;
+  onSelect(): void;
+}
 
 type Focusable = Extract<MenuItem, { kind: "radio" | "check" | "action" }>;
 
@@ -38,6 +49,7 @@ function itemKey(item: MenuItem, nextKey: (base: string) => string): string {
   if (item.kind === "separator") return nextKey("sep");
   if (item.kind === "heading") return nextKey(`head:${item.label}`);
   if (item.kind === "group") return nextKey(`group:${item.label}`);
+  if (item.kind === "choices") return nextKey(`choices:${item.label}`);
   const id = item.kind === "action" ? item.label : (item.value ?? item.label);
   return nextKey(`${item.kind}:${id}`);
 }
@@ -260,6 +272,10 @@ export function Menu({ id, label, items, onClose, root, focusTarget: explicitFoc
         </div>
       );
     }
+    if (item.kind === "choices") {
+      const registers = item.options.map(() => registerTopLevel());
+      return <MenuChoices key={key} item={item} glyphShown={drop && item.glyph !== undefined} onClose={onClose} onAfterKeepOpen={afterKeepOpen} registers={registers} />;
+    }
     if (item.kind === "group") {
       currentRunRow = null;
       currentRunCol = 0;
@@ -344,6 +360,39 @@ function MenuGroup({ item, drop, columns, framed, hasLeadingIcon, onClose, onAft
           {entries}
         </div>
       ) : entries}
+    </div>
+  );
+}
+
+function MenuChoices({ item, glyphShown, onClose, onAfterKeepOpen, registers }: { item: Extract<MenuItem, { kind: "choices" }>; glyphShown: boolean; onClose: Props["onClose"]; onAfterKeepOpen(el: HTMLButtonElement): void; registers: readonly ((el: HTMLButtonElement | null) => void)[] }) {
+  return (
+    <div role="group" aria-label={item.label} className="ui-menu-choices">
+      {glyphShown && item.glyph && <span data-menu-icon="" className="grid w-4 place-items-center"><MenuGlyph name={item.glyph} /></span>}
+      {item.labelShown !== false && <span className="ui-menu-choices-label" aria-hidden="true">{item.label}</span>}
+      {item.options.map((option, index) => (
+        <button
+          key={option.label}
+          ref={registers[index]}
+          type="button"
+          role={option.checked === undefined ? "menuitem" : "menuitemradio"}
+          aria-checked={option.checked}
+          aria-label={option.swatch === undefined ? `${item.label} ${option.label}` : option.label}
+          title={option.swatch === undefined ? undefined : option.label}
+          data-menu-item=""
+          data-menu-mark={option.mark}
+          data-swatch={option.swatch === undefined ? undefined : option.swatch === null ? "none" : "color"}
+          disabled={option.disabled}
+          className="ui-menu-choice"
+          onClick={(event) => {
+            const button = event.currentTarget;
+            option.onSelect();
+            if (option.keepOpen) onAfterKeepOpen(button);
+            else onClose(true);
+          }}
+        >
+          {option.swatch === undefined ? <span data-menu-label="">{option.label}</span> : <i style={option.swatch === null ? undefined : { background: option.swatch }} />}
+        </button>
+      ))}
     </div>
   );
 }

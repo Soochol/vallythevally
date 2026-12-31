@@ -1047,6 +1047,12 @@
       "request": "/api/symbols/005930/program-series?period=D",
       "data": "/points/0"
     },
+    "watch-day": {
+      "route": "/api/watch/day",
+      "label": "관심종목 오늘의 선 200종목",
+      "request": "/api/watch/day?venue=combined&symbols={codes:200}",
+      "data": "/lines/0"
+    },
     "watch-micro": {
       "route": "/api/watch/micro",
       "label": "관심종목 수급 200종목",

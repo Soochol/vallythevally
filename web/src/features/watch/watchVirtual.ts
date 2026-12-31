@@ -7,28 +7,24 @@ export const WATCH_LEASE_OVERSCAN_ROWS = 0;
 export const WATCH_VIRTUAL_THRESHOLD = 60;
 export const WATCH_DEFAULT_ROW_HEIGHT = 32;
 export const WATCH_PHONE_MEMO_HEIGHT = 44;
-export const WATCH_PHONE_BLANK_HEIGHT = 24;
 export const WATCH_FIRST_PAINT_HEIGHT = 600;
+const MEMO_TO_ROW = 30 / 46;
 
-export type MemoHead = "none" | "blank" | "memo";
+export const watchMemoHeight = (rowHeight: number): number => Math.round(rowHeight * MEMO_TO_ROW);
 
-export function memoHeadOf(group: WatchGroup, leading: boolean, editing: boolean): MemoHead {
-  if (!isBlankMemo(group)) return "memo";
-  if (!leading || group.color !== undefined) return "blank";
-  return editing ? "memo" : "none";
-}
+export type MemoHead = "none" | "memo";
+
+export const memoHeadOf = (group: WatchGroup, editing: boolean): MemoHead => (editing || !isBlankMemo(group) ? "memo" : "none");
 
 export const memoHeadsOf = (sections: readonly WatchSection[], editing: string | null): readonly MemoHead[] =>
-  sections.map(({ group }, index) => memoHeadOf(group, index === 0, group.id === editing));
+  sections.map(({ group }) => memoHeadOf(group, group.id === editing));
 
 export interface WatchVirtualMetrics {
   readonly rowHeight: number;
   readonly memoHeight: number;
-  readonly blankHeight: number;
 }
 
-export const memoHeadHeight = (head: MemoHead, { memoHeight, blankHeight }: Pick<WatchVirtualMetrics, "memoHeight" | "blankHeight">): number =>
-  head === "none" ? 0 : head === "blank" ? blankHeight : memoHeight;
+export const memoHeadHeight = (head: MemoHead, { memoHeight }: Pick<WatchVirtualMetrics, "memoHeight">): number => (head === "none" ? 0 : memoHeight);
 
 export interface WatchViewport extends WatchVirtualMetrics {
   readonly top: number;

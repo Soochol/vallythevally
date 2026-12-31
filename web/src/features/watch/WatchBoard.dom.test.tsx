@@ -6,7 +6,6 @@ import type { Watchlists } from "../../api/generated/Watchlists";
 import { sendJson } from "../../api/http";
 import { windowId } from "../../layout/kinds";
 import type { WatchGrid } from "../../layout/windows/watchGrid";
-import { MAX_WATCHLIST_NAME } from "../../lib/watchlist";
 import { type Autosave, startAutosave } from "../../persist/autosave";
 import { createLayoutReceipt } from "../../persist/layoutReceipt";
 import { DEFAULT_UI_PREFS } from "../../persist/uiState";
@@ -18,8 +17,9 @@ import { useUiStore } from "../../stores/ui";
 import { useWatchlistStore } from "../../stores/watchlist";
 import { renderWithProviders } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
-import { searchAtEnd } from "./watchlistEdits";
 import { WatchPanel } from "./Watchlist";
+import { useWatchViewStore } from "./watchView";
+import { MEMO_LAST_STORAGE_KEY } from "../../lib/memoStyle";
 import "./memoIconCatalog";
 
 const WINDOW = windowId("watchlist");
@@ -120,10 +120,12 @@ function dragTo(source: HTMLElement, target: HTMLElement, patch: { ctrlKey?: boo
 }
 
 beforeEach(() => {
+  localStorage.removeItem(MEMO_LAST_STORAGE_KEY);
   useLayoutStore.getState().load(structuredClone(DEFAULT_LAYOUT));
   vi.stubGlobal("fetch", vi.fn<typeof fetch>(async (input, init) => {
     const url = String(input);
     if (url.startsWith("/api/quotes")) return Response.json([]);
+    if (url.startsWith("/api/watch/day")) return Response.json({ date: null, cellMinutes: 5, lines: [] });
     if (url.includes("watchlists") && init?.method === "PUT") {
       server = structuredClone(JSON.parse(String(init.body ?? "{}")) as Watchlists);
       return Response.json(structuredClone(server));
@@ -434,47 +436,86 @@ test("색이 있는 메모를 지우면 색도 지워지고, 되돌리기를 누
   });
 });
 
-test("칸 맨 위 빈칸에 색만 골라 닫아도 빈칸 높이의 색 띠로 남고, 접기 단추와 가로 선은 없다", () => {
+test("빈칸은 없어지고 그 아래 종목은 순서 그대로 위 묶음에 붙는다", () => {
   seed(null, [
     {
       ...SINGLE_LIST,
       groups: [
-        { id: "top", name: "", symbols: [] },
+        { id: "top", name: "", color: "#007061", symbols: ["035420"] },
         { id: "chip", name: "반도체", symbols: ["005930"] },
+        { id: "gap", name: "", symbols: ["000660"] },
+        { id: "strip", name: "", color: "#6D4EBF", symbols: ["086520", "005930"] },
       ],
     },
   ]);
   renderWithProviders(<WatchPanel id={WINDOW} />);
-  expect(document.querySelectorAll(".watch-memo-fold, .watch-memo-line")).toHaveLength(0);
-  act(() => {
-    useWatchlistStore.getState().editMemo("L", "top", { name: "", icon: undefined, color: "#007061" });
-  });
-  const topButton = screen.getByRole("button", { name: "빈칸, 기본 청록 배경" });
-  expect(topButton.closest("[data-memo-row]")?.getAttribute("data-memo-row")).toBe("blank");
-  expect(topButton.closest("[data-memo-row]")?.getAttribute("data-memo-color")).toBe("#007061");
+  expect(memosByCell()).toEqual([["035420", "메모 반도체", "005930", "000660", "086520"]]);
+  expect(useWatchlistStore.getState().lists[0]!.groups[0]).toEqual({ id: "top", name: "", symbols: ["035420"] });
 });
 
-test("원래 있던 빈칸에서 종목 찾기를 열었다가 닫아도 빈칸은 남는다", () => {
+test("글자를 쓰지 않고 닫은 메모는 남지 않고 종목은 제자리에 있다", () => {
   seed(null);
-  useWatchlistStore.setState((s) => ({ ...s, lists: s.lists.map((l) => ({ ...l, groups: [...l.groups, { id: "gap", name: "", symbols: [] }] })) }));
   renderWithProviders(<WatchPanel id={WINDOW} />);
-  const list = useWatchlistStore.getState().lists[0]!;
-  act(() => { searchAtEnd(list); });
-  expect(useSelectionStore.getState().dialog).not.toBeNull();
-  act(() => { useSelectionStore.setState({ dialog: null }); });
-  expect(useWatchlistStore.getState().lists[0]!.groups.map((g) => g.id)).toEqual(["chip", "cell", "net", "gap"]);
+  const before = structuredClone(useWatchlistStore.getState().lists[0]!.groups);
+  const row = cellAt(0).querySelector<HTMLElement>('li[data-code="000660"] [data-main]')!;
+  fireEvent.contextMenu(row);
+  fireEvent.click(screen.getByRole("menuitem", { name: "위에 넣기 메모" }));
+  fireEvent.click(screen.getByRole("button", { name: "기본 보라" }));
+  expect(useWatchlistStore.getState().lists[0]!.groups).toHaveLength(before.length + 1);
+  fireEvent.keyDown(screen.getByRole("textbox", { name: "메모 글자" }), { key: "Enter" });
+  expect(useWatchlistStore.getState().lists[0]!.groups).toEqual(before);
 });
 
-test("종목 메뉴의 메모 추가는 그 줄 위에 빈칸을 넣고 글자 칸을 열며, 쓴 글자는 곧바로 메모가 된다", async () => {
+test("메모를 고치다 Escape를 누르면 글자와 색이 고치기 전으로 돌아간다", () => {
+  seed(null);
+  renderWithProviders(<WatchPanel id={WINDOW} />);
+  fireEvent.contextMenu(memo("2차전지"));
+  fireEvent.click(screen.getByRole("menuitem", { name: /^고치기/ }));
+  const input = screen.getByRole("textbox", { name: "메모 글자" });
+  expect(input.closest("[data-memo-row]")).not.toBeNull();
+  fireEvent.change(input, { target: { value: "배터리" } });
+  fireEvent.click(screen.getByRole("button", { name: "기본 보라" }));
+  expect(useWatchlistStore.getState().lists[0]!.groups[1]).toMatchObject({ name: "배터리", color: "#6D4EBF" });
+  fireEvent.keyDown(window, { key: "Escape" });
+  expect(screen.queryByRole("textbox", { name: "메모 글자" })).toBeNull();
+  expect(useWatchlistStore.getState().lists[0]!.groups[1]).toEqual({ id: "cell", name: "2차전지", symbols: ["086520"] });
+});
+
+test("메모 메뉴에서 색을 고르고 묶음째 맨 위로 올린다", () => {
+  seed(null);
+  renderWithProviders(<WatchPanel id={WINDOW} />);
+  fireEvent.contextMenu(memo("반도체"));
+  expect(screen.queryByRole("menuitem", { name: "묶음째 맨 위로" })).toBeNull();
+  fireEvent.keyDown(document.activeElement!, { key: "Escape", code: "Escape" });
+  fireEvent.contextMenu(memo("인터넷"));
+  fireEvent.click(screen.getByRole("menuitemradio", { name: "기본 청록" }));
+  expect(useWatchlistStore.getState().lists[0]!.groups[2]).toMatchObject({ id: "net", color: "#007061" });
+  fireEvent.click(screen.getByRole("menuitem", { name: "묶음째 맨 위로" }));
+  expect(useWatchlistStore.getState().lists[0]!.groups.map((g) => g.id)).toEqual(["net", "chip", "cell"]);
+  expect(useSelectionStore.getState().toast?.undo?.available()).toBe(true);
+});
+
+test("이 묶음만 겹쳐 보기는 겹쳐 보기로 바꾸고 그 묶음을 고른다", () => {
+  seed(null);
+  renderWithProviders(<WatchPanel id={WINDOW} />);
+  fireEvent.contextMenu(memo("인터넷"));
+  fireEvent.click(screen.getByRole("menuitem", { name: "이 묶음만 겹쳐 보기" }));
+  expect(within(screen.getByRole("group", { name: "겹쳐 볼 묶음" })).getByRole("button", { name: "인터넷" }).getAttribute("aria-pressed")).toBe("true");
+  expect(document.querySelectorAll("li[data-code]")).toHaveLength(0);
+  act(() => useWatchViewStore.setState({ views: {} }));
+  expect(document.querySelectorAll("li[data-code]").length).toBeGreaterThan(0);
+});
+
+test("종목 메뉴의 위에 넣기는 그 줄 위에 글자 칸을 열고, 쓴 글자는 곧바로 메모가 된다", async () => {
   seed(null);
   renderWithProviders(<WatchPanel id={WINDOW} />);
   fireEvent.contextMenu(cellAt(0).querySelector<HTMLElement>('li[data-code="000660"] [data-main]')!);
-  fireEvent.click(screen.getByRole("menuitem", { name: "메모 추가" }));
-  expect(memosByCell()[0]!.slice(0, 4)).toEqual(["메모 반도체", "005930", "빈칸", "000660"]);
+  fireEvent.click(screen.getByRole("menuitem", { name: "위에 넣기 메모" }));
 
   const input = screen.getByRole("textbox", { name: "메모 글자" });
   expect(document.activeElement).toBe(input);
   fireEvent.change(input, { target: { value: "관찰" } });
+  fireEvent.click(screen.getByRole("button", { name: "아이콘" }));
   const starButton = await screen.findByRole("button", { name: "별" });
   fireEvent.click(starButton);
   fireEvent.keyDown(input, { key: "Enter" });
@@ -483,19 +524,17 @@ test("종목 메뉴의 메모 추가는 그 줄 위에 빈칸을 넣고 글자 �
   expect(useWatchlistStore.getState().lists[0]!.groups[1]).toMatchObject({ name: "관찰", icon: "star", symbols: ["000660"] });
 });
 
-test("종목 줄에서 Ctrl+Space를 누르면 그 줄 위에 빈칸만 넣고 포커스는 그 종목에 남는다", () => {
+test("종목 줄에서 Ctrl+Space를 누르면 그 줄 위에서 메모 글자를 바로 쓴다", () => {
   seed(null);
   renderWithProviders(<WatchPanel id={WINDOW} />);
   const row = cellAt(0).querySelector<HTMLElement>('li[data-code="000660"] [data-main]')!;
   row.focus();
   fireEvent.keyDown(row, { key: " ", code: "Space", ctrlKey: true });
-  expect(memosByCell()[0]!.slice(0, 4)).toEqual(["메모 반도체", "005930", "빈칸", "000660"]);
-  expect(screen.queryByRole("textbox", { name: "메모 글자" })).toBeNull();
-  expect(useSelectionStore.getState().toast).toMatchObject({ text: "빈칸을 넣었습니다" });
-  expect(document.activeElement?.closest("li")?.dataset.code).toBe("000660");
-
-  fireEvent.keyDown(document.activeElement!, { key: " ", code: "Space" });
-  expect(memosByCell()[0]!.slice(0, 4)).toEqual(["메모 반도체", "005930", "빈칸", "000660"]);
+  const input = screen.getByRole("textbox", { name: "메모 글자" });
+  expect(document.activeElement).toBe(input);
+  fireEvent.change(input, { target: { value: "관찰" } });
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(memosByCell()[0]!.slice(0, 4)).toEqual(["메모 반도체", "005930", "메모 관찰", "000660"]);
 });
 
 test("관심종목 줄 키는 단축키 설정에서 바꾼 키를 따른다", () => {
@@ -510,7 +549,7 @@ test("관심종목 줄 키는 단축키 설정에서 바꾼 키를 따른다", (
   expect(memosByCell()[0]!.slice(0, 3)).toEqual(["메모 반도체", "005930", "000660"]);
 
   fireEvent.keyDown(row(), { key: "b", code: "KeyB", altKey: true });
-  expect(memosByCell()[0]!.slice(0, 4)).toEqual(["메모 반도체", "005930", "빈칸", "000660"]);
+  fireEvent.keyDown(screen.getByRole("textbox", { name: "메모 글자" }), { key: "Enter" });
 
   fireEvent.contextMenu(row());
   expect(screen.getByRole("menuitem", { name: /^빼기/ }).textContent).toContain("X");
@@ -524,7 +563,7 @@ test("메모를 지우면 아래 종목은 위에 붙고 되돌릴 수 있다", 
   seed(null);
   renderWithProviders(<WatchPanel id={WINDOW} />);
   fireEvent.contextMenu(memo("2차전지"));
-  fireEvent.click(screen.getByRole("menuitem", { name: /^빈칸\/메모 지우기/ }));
+  fireEvent.click(screen.getByRole("menuitem", { name: /^지우기/ }));
   expect(memosByCell()).toEqual([["메모 반도체", "005930", "000660", "086520", "메모 인터넷", "035420"]]);
   expect(useSelectionStore.getState().toast).toMatchObject({ text: "지웠습니다. 종목은 그대로입니다" });
   expect(useSelectionStore.getState().toast?.undo?.available()).toBe(true);
@@ -534,130 +573,67 @@ test("위에 종목 추가는 고른 줄 앞을 넣을 곳으로 종목 찾기�
   seed({ cols: 2, rows: 1, slots: ["L1", "L2"] }, MULTI_LISTS);
   renderWithProviders(<WatchPanel id={WINDOW} />);
   fireEvent.contextMenu(cellAt(0).querySelector<HTMLElement>('li[data-code="000660"] [data-main]')!);
-  fireEvent.click(screen.getByRole("menuitem", { name: "종목 추가" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "위에 넣기 종목" }));
   expect(useSelectionStore.getState().putTarget).toMatchObject({ listId: "L1", groupId: "chip", before: "000660" });
   act(() => { useSelectionStore.setState({ dialog: null }); });
 
   fireEvent.contextMenu(memo("인터넷"));
-  fireEvent.click(screen.getByRole("menuitem", { name: "위에 종목 추가…" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "위에 넣기 종목" }));
   expect(useSelectionStore.getState().putTarget).toEqual({ listId: "L2", groupId: "cell", above: "인터넷" });
 });
 
-test("빈 바닥의 메뉴는 그 칸 목록 맨 아래에 빈칸/메모를 넣는다", () => {
+test("빈 바닥의 메뉴는 그 칸 목록 맨 아래에 메모를 넣는다", () => {
   seed({ cols: 2, rows: 1, slots: ["L1", "L2"] }, MULTI_LISTS);
   renderWithProviders(<WatchPanel id={WINDOW} />);
   fireEvent.contextMenu(cellAt(1).querySelector<HTMLElement>("[data-watch-cell-tail]")!);
-  fireEvent.click(screen.getByRole("menuitem", { name: "빈칸/메모 추가" }));
-  expect(memosByCell()).toEqual([["메모 반도체", "005930", "000660"], ["메모 2차전지", "086520", "메모 인터넷", "035420", "빈칸"]]);
+  fireEvent.click(screen.getByRole("menuitem", { name: "맨 아래에 넣기 메모" }));
+  const input = screen.getByRole("textbox", { name: "메모 글자" });
+  fireEvent.change(input, { target: { value: "내일" } });
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(memosByCell()).toEqual([["메모 반도체", "005930", "000660"], ["메모 2차전지", "086520", "메모 인터넷", "035420", "메모 내일"]]);
 });
 
-test("종목 메뉴에서 다른 목록으로 옮기기와 복사가 옆 목록을 열고 Escape·이동·복사·되돌리기가 동작한다", async () => {
+test("옮기기 옆 목록에서 이 목록의 메모와 다른 목록으로 옮기거나 복사하고 되돌린다", async () => {
   const lists: Watchlist[] = [
     {
       id: "L1",
       name: "반도체",
       symbols: ["005930", "000660"],
-      groups: [{ id: "chip", name: "반도체", symbols: ["005930", "000660"] }],
+      groups: [{ id: "chip", name: "반도체", symbols: ["005930"] }, { id: "later", name: "나중에", symbols: ["000660"] }],
     },
-    {
-      id: "L2",
-      name: "2차전지",
-      symbols: ["005930", "086520"],
-      groups: [
-        { id: "cell", name: "2차전지", symbols: ["086520"] },
-        { id: "dup", name: "중복묶음", symbols: ["005930"] },
-      ],
-    },
-    {
-      id: "L3",
-      name: "내일 볼 것",
-      symbols: ["035720"],
-      groups: [{ id: "watch", name: "", symbols: ["035720"] }],
-    },
+    { id: "L2", name: "2차전지", symbols: ["005930"], groups: [{ id: "cell", name: "", symbols: ["005930"] }] },
+    { id: "L3", name: "내일 볼 것", symbols: ["035720"], groups: [{ id: "watch", name: "", symbols: ["035720"] }] },
   ];
-  seed({ cols: 2, rows: 1, slots: ["L2", "L1"] }, lists);
+  seed({ cols: 1, rows: 1, slots: ["L1"] }, lists);
   renderWithProviders(<WatchPanel id={WINDOW} />);
+  const openMove = () => {
+    fireEvent.contextMenu(cellAt(0).querySelector<HTMLElement>('li[data-code="005930"] [data-main]')!);
+    fireEvent.click(screen.getByRole("menuitem", { name: /^옮기기/ }));
+    return screen.getByRole("menu", { name: /옮기기$/ });
+  };
 
-  fireEvent.contextMenu(cellAt(1).querySelector<HTMLElement>('li[data-code="005930"] [data-main]')!);
-  const rowMenu = screen.getByRole("menu", { name: /행 동작$/ });
-  const rowItems = within(rowMenu).getAllByRole("menuitem").map((el) => el.textContent);
-  expect(rowItems.slice(0, 6)).toEqual([
-    "종목 추가",
-    "메모 추가",
-    expect.stringContaining("맨 위로"),
-    "목록으로 옮기기▸",
-    "목록에 복사▸",
-    "코드 복사005930",
+  const menu = openMove();
+  expect(within(menu).getAllByRole("menuitem").map((el) => el.getAttribute("aria-label") ?? el.textContent)).toEqual([
+    "나중에", "2차전지 옮기기", "2차전지 복사", "내일 볼 것 옮기기", "내일 볼 것 복사", "새 목록으로 옮기기",
   ]);
-
-  fireEvent.click(within(rowMenu).getByRole("menuitem", { name: /^목록으로 옮기기/ }));
-  const moveMenu = screen.getByRole("menu", { name: /다른 목록으로 옮기기$/ });
-  expect(rowMenu.isConnected).toBe(true);
-
-  const moveItems = within(moveMenu).getAllByRole("menuitem");
-  expect(moveItems.map((el) => el.textContent)).toEqual([
-    "반도체지금 목록",
-    "2차전지이미 있음 · 여기서 빠짐",
-    "내일 볼 것1",
-    "새 목록으로 옮기기",
-  ]);
-  expect(moveItems[0]!.hasAttribute("disabled")).toBe(true);
-  expect(moveItems[1]!.hasAttribute("disabled")).toBe(false);
-  expect(moveItems[2]!.hasAttribute("disabled")).toBe(false);
-
+  expect(within(menu).getByRole("menuitem", { name: "2차전지 복사" }).hasAttribute("disabled")).toBe(true);
   fireEvent.keyDown(window, { key: "Escape" });
-  expect(screen.queryByRole("menu", { name: /다른 목록으로 옮기기$/ })).toBeNull();
-  expect(screen.getByRole("menu", { name: /행 동작$/ })).toBeTruthy();
+  expect(screen.queryByRole("menu", { name: /옮기기$/ })).toBeNull();
+  fireEvent.click(screen.getByRole("menuitem", { name: /^옮기기/ }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "나중에" }));
+  expect(symbolsOf("L1", "later")).toEqual(["000660", "005930"]);
+  undoLast();
+  await waitFor(() => expect(symbolsOf("L1", "chip")).toEqual(["005930"]));
 
-  fireEvent.click(screen.getByRole("menuitem", { name: /^목록으로 옮기기/ }));
-  fireEvent.click(screen.getByRole("menuitem", { name: /^내일 볼 것/ }));
-  expect(screen.queryByRole("menu")).toBeNull();
-  expect(symbolsOf("L1", "chip")).toEqual(["000660"]);
+  fireEvent.click(within(openMove()).getByRole("menuitem", { name: "내일 볼 것 복사" }));
+  expect(symbolsOf("L1", "chip")).toEqual(["005930"]);
   expect(symbolsOf("L3", "watch")).toEqual(["035720", "005930"]);
-  expect(useSelectionStore.getState().toast?.text).toContain("내일 볼 것으로 옮겼습니다");
   undoLast();
-  await waitFor(() => {
-    expect(symbolsOf("L1", "chip")).toEqual(["005930", "000660"]);
-    expect(symbolsOf("L3", "watch")).toEqual(["035720"]);
-  });
+  await waitFor(() => expect(symbolsOf("L3", "watch")).toEqual(["035720"]));
 
-  fireEvent.contextMenu(cellAt(1).querySelector<HTMLElement>('li[data-code="005930"] [data-main]')!);
-  fireEvent.click(screen.getByRole("menuitem", { name: /^목록으로 옮기기/ }));
-  fireEvent.click(screen.getByRole("menuitem", { name: /^2차전지/ }));
-  expect(symbolsOf("L1", "chip")).toEqual(["000660"]);
-  expect(symbolsOf("L2", "cell")).toEqual(["086520"]);
-  expect(symbolsOf("L2", "dup")).toEqual(["005930"]);
-  undoLast();
-  await waitFor(() => {
-    expect(symbolsOf("L1", "chip")).toEqual(["005930", "000660"]);
-  });
-
-  fireEvent.contextMenu(cellAt(1).querySelector<HTMLElement>('li[data-code="005930"] [data-main]')!);
-  fireEvent.click(screen.getByRole("menuitem", { name: /^목록에 복사/ }));
-  const copyMenu = screen.getByRole("menu", { name: /다른 목록에 복사$/ });
-  const copyItems = within(copyMenu).getAllByRole("menuitem");
-  expect(copyItems.map((el) => el.textContent)).toEqual([
-    "반도체지금 목록",
-    "2차전지이미 있음",
-    "내일 볼 것1",
-    "새 목록에 복사",
-  ]);
-  expect(copyItems[0]!.hasAttribute("disabled")).toBe(true);
-  expect(copyItems[1]!.hasAttribute("disabled")).toBe(true);
-  expect(copyItems[2]!.hasAttribute("disabled")).toBe(false);
-
-  fireEvent.click(within(copyMenu).getByRole("menuitem", { name: "새 목록에 복사" }));
-  const naming = within(copyMenu).getByRole("textbox", { name: "새 목록 이름" });
-  fireEvent.change(naming, { target: { value: "가".repeat(MAX_WATCHLIST_NAME + 1) } });
-  expect(within(copyMenu).getByRole("alert").textContent).toBe(`목록 이름은 ${MAX_WATCHLIST_NAME}자까지입니다`);
-  fireEvent.keyDown(naming, { key: "Enter" });
-  expect(useWatchlistStore.getState().lists).toHaveLength(3);
-
-  fireEvent.change(naming, { target: { value: "새 후보" } });
-  fireEvent.keyDown(naming, { key: "Enter" });
-  expect(within(copyMenu).getByRole("menuitem", { name: /^새 후보/ }).hasAttribute("disabled")).toBe(true);
-  expect(symbolsOf("L1", "chip")).toEqual(["005930", "000660"]);
-  expect(useWatchlistStore.getState().lists.at(-1)).toMatchObject({ name: "새 후보", symbols: ["005930"] });
+  fireEvent.click(within(openMove()).getByRole("menuitem", { name: "내일 볼 것 옮기기" }));
+  expect(symbolsOf("L1", "chip")).toEqual([]);
+  expect(symbolsOf("L3", "watch")).toEqual(["035720", "005930"]);
 });
 
 test("옮기기 옆 목록에서 새 목록 이름을 입력해 바로 만들고 옮길 수 있다", () => {
@@ -665,7 +641,7 @@ test("옮기기 옆 목록에서 새 목록 이름을 입력해 바로 만들고
   renderWithProviders(<WatchPanel id={WINDOW} />);
 
   fireEvent.contextMenu(cellAt(0).querySelector<HTMLElement>('li[data-code="005930"] [data-main]')!);
-  fireEvent.click(screen.getByRole("menuitem", { name: /^목록으로 옮기기/ }));
+  fireEvent.click(screen.getByRole("menuitem", { name: /^옮기기/ }));
   fireEvent.click(screen.getByRole("menuitem", { name: "새 목록으로 옮기기" }));
   const naming = screen.getByRole("textbox", { name: "새 목록 이름" });
   fireEvent.change(naming, { target: { value: "방산" } });
@@ -697,9 +673,9 @@ test("종목 메뉴에서 줄을 가리키면 넣을 자리나 빠질 줄을 목
   const menu = screen.getByRole("menu", { name: /행 동작$/ });
   const point = (name: RegExp) => fireEvent.pointerOver(within(menu).getByRole("menuitem", { name }));
 
-  point(/^종목 추가/);
+  point(/^위에 넣기 종목/);
   expect(within(row("000660")).getByTestId("watch-gap").textContent).toBe("여기에 종목");
-  point(/^메모 추가/);
+  point(/^위에 넣기 메모/);
   expect(within(row("000660")).getByTestId("watch-gap").textContent).toBe("여기에 메모");
   point(/^빼기/);
   expect(row("000660").hasAttribute("data-leaving")).toBe(true);

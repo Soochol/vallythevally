@@ -956,6 +956,7 @@ fn memo_style_validators_effects_and_legacy_migrations() {
         (MemoEffect::Chip, "chip"),
         (MemoEffect::Sheen, "sheen"),
         (MemoEffect::Hatch, "hatch"),
+        (MemoEffect::Quiet, "quiet"),
     ] {
         assert_eq!(serde_json::to_value(variant).unwrap(), json!(wire));
         assert_eq!(serde_json::from_value::<MemoEffect>(json!(wire)).unwrap(), variant);

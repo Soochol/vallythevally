@@ -56,7 +56,7 @@ describe("관심종목 줄 키", () => {
     expect(row(key("ArrowUp", { altKey: true }))).toBe("moveUp");
     expect(row(key("ArrowDown", { altKey: true }))).toBe("moveDown");
     expect(row(key("Home", { altKey: true }))).toBe("moveTop");
-    expect(row(key("Space", { ctrlKey: true }))).toBe("blankAbove");
+    expect(row(key("Space", { ctrlKey: true }))).toBe("memoAbove");
     expect(row(key("Delete"))).toBe("remove");
     expect(row(key("Enter", { shiftKey: true }))).toBe("compare");
     expect(row(key("ArrowUp"))).toBeNull();
@@ -67,7 +67,7 @@ describe("관심종목 줄 키", () => {
 
   test("바꾼 키를 따르고 원래 키는 더 이상 동작하지 않는다", () => {
     const keys = actualKeys({ watchBlankAbove: ["Alt+KeyB"], watchRemove: ["Backspace"] });
-    expect(matchWatchRowHotkey(key("KeyB", { altKey: true }), keys)).toBe("blankAbove");
+    expect(matchWatchRowHotkey(key("KeyB", { altKey: true }), keys)).toBe("memoAbove");
     expect(matchWatchRowHotkey(key("Space", { ctrlKey: true }), keys)).toBeNull();
     expect(matchWatchRowHotkey(key("Backspace"), keys)).toBe("remove");
     expect(matchWatchRowHotkey(key("Delete"), keys)).toBeNull();

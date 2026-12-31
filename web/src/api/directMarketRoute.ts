@@ -165,7 +165,7 @@ export function classifyMarketRequest(method: string, path: string, nowSec: numb
     return direct({ type: "kiwoom_theme_members", code, periodDays: themeDaysParam(searchParams), venue: venueParam(searchParams) });
   }
   if (startsWithSegment(pathname, "/api/book-replay")) return frontDoor("book_replay");
-  if (startsWithSegment(pathname, "/api/watch/micro")) return frontDoor("micro_indicator");
+  if (startsWithSegment(pathname, "/api/watch/micro") || pathname === "/api/watch/day") return frontDoor("micro_indicator");
   if (startsWithSegment(pathname, "/api/premarket")) return frontDoor("event_history");
   if (startsWithSegment(pathname, "/api/financials")) return frontDoor("financials");
   if (startsWithSegment(pathname, "/api/etf") || startsWithSegment(pathname, "/api/etfs")) return frontDoor("etf");

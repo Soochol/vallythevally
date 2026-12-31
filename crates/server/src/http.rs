@@ -186,6 +186,7 @@ pub(crate) fn base_router(state: Arc<AppState>) -> Router {
         .merge(crate::kiwoom_themes::routes())
         .merge(crate::news::routes())
         .merge(crate::heatmap_flow::routes(state.heatmap_flow.clone()))
+        .merge(crate::watch_day::routes())
         .merge(crate::quote_minutes::routes(state.quote_minutes.clone()))
         .merge(crate::system_routes::routes(state.clone()))
         .merge(crate::kiwoom::operations::routes())

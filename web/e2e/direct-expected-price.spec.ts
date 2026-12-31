@@ -18,23 +18,23 @@ test.describe("장 시작 동시호가의 NXT 거래 종목", () => {
 
   test("08:55 직결 호가의 예상체결가가 관심종목 현재가·전일대비·등락률을 움직이고 다음 예상체결가로 다시 바뀐다", async ({ page, scenario, kiwoom, hub }) => {
     const app = await openOpening({ page, scenario, kiwoom, hub }, NXT_STOCK);
-    await expectPriceCells(app, { price: "35,400", change: "+400", changeRate: "+1.14%" });
+    await expectPriceCells(app, { price: "35,400", changeRate: "+1.14%" });
     sendBook(app, "08:55:01", 35_700, 35_700);
     await expectFilledLadders(app, 35_705, 35_700);
     await captureOpening(app, "nxt-opening-book");
-    await expectPriceCells(app, { price: "35,700*", change: "+700", changeRate: "+2.00%" });
+    await expectPriceCells(app, { price: "35,700*", changeRate: "+2.00%" });
     await captureOpening(app, "nxt-opening-0855");
     sendBook(app, "08:55:02", 35_350, 35_350);
-    await expectPriceCells(app, { price: "35,350*", change: "+350", changeRate: "+1.00%" });
+    await expectPriceCells(app, { price: "35,350*", changeRate: "+1.00%" });
   });
 
   test("전날 NXT 19:59 체결 뒤 당일 체결이 없는 종목도 예상체결가와 *로 바뀌고 KRX 전일 종가 기준 등락률을 보인다", async ({ page, scenario, kiwoom, hub }) => {
     const app = await openOpening({ page, scenario, kiwoom, hub }, UNTRADED_TODAY);
-    await expectPriceCells(app, { price: "35,400", change: "+400", changeRate: "+1.14%" });
+    await expectPriceCells(app, { price: "35,400", changeRate: "+1.14%" });
     sendBook(app, "08:55:01", 35_700, 35_700, ETF, KRX_PREVIOUS_CLOSE);
     await expectFilledLadders(app, 35_705, 35_700);
     await captureOpening(app, "nxt-untraded-book");
-    await expectPriceCells(app, { price: "35,700*", change: "+500", changeRate: "+1.42%" });
+    await expectPriceCells(app, { price: "35,700*", changeRate: "+1.42%" });
     await captureOpening(app, "nxt-untraded-0855");
   });
 
@@ -52,13 +52,13 @@ test.describe("장 시작 동시호가의 NXT 거래 종목", () => {
     await page.clock.install({ time: scenario.now });
     const app = await openOpening({ page, scenario, kiwoom, hub }, NXT_STOCK);
     sendBook(app, "08:59:58", 35_700, 35_700);
-    await expectPriceCells(app, { price: "35,700*", change: "+700", changeRate: "+2.00%" });
+    await expectPriceCells(app, { price: "35,700*", changeRate: "+2.00%" });
     await page.clock.fastForward(tradingMs("09:00:15") - scenario.now);
     await expect(app.book).not.toContainText("장전동시");
-    await expectPriceCells(app, { price: "35,700*", change: "+700", changeRate: "+2.00%" });
+    await expectPriceCells(app, { price: "35,700*", changeRate: "+2.00%" });
     await captureOpening(app, "nxt-opening-0900-before-trade");
     sendTrade(app, "09:00:20", 35_650, 50_000, PREVIOUS_CLOSE);
-    await expectPriceCells(app, { price: "35,650", change: "+650", changeRate: "+1.86%" });
+    await expectPriceCells(app, { price: "35,650", changeRate: "+1.86%" });
     await captureOpening(app, "nxt-opening-0900-first-trade");
   });
 
@@ -90,15 +90,15 @@ test.describe("장 시작 동시호가의 NXT 거래 종목", () => {
     const app = await openOpening({ page, scenario, kiwoom, hub }, { ...NXT_STOCK, venue: "nxt" });
     sendBook(app, "08:55:01", 35_700, 35_700);
     sendTrade(app, "08:50:00", 35_450, 2_500_100, { ...PREVIOUS_CLOSE, exchange: "NXT" });
-    await expectPriceCells(app, { price: "35,450", change: "+450", changeRate: "+1.29%" });
+    await expectPriceCells(app, { price: "35,450", changeRate: "+1.29%" });
   });
 
   test("동시호가 중 키움 직결이 끊기면 관심종목은 마지막 체결가로 돌아간다", async ({ page, scenario, kiwoom, hub }) => {
     const app = await openOpening({ page, scenario, kiwoom, hub }, NXT_STOCK);
     sendBook(app, "08:55:01", 35_700, 35_700);
-    await expectPriceCells(app, { price: "35,700*", change: "+700", changeRate: "+2.00%" });
+    await expectPriceCells(app, { price: "35,700*", changeRate: "+2.00%" });
     for (const socket of kiwoom.liveSockets()) socket.close();
-    await expectPriceCells(app, { price: "35,400", change: "+400", changeRate: "+1.14%" });
+    await expectPriceCells(app, { price: "35,400", changeRate: "+1.14%" });
   });
 
   test("호가 미니 그리드 머리의 현재가와 등락률이 예상체결가와 *로 바뀐다", async ({ page, scenario, kiwoom, hub }) => {
@@ -129,12 +129,12 @@ test.describe("장 마감 동시호가", () => {
     await page.clock.install({ time: scenario.now });
     const app = await openOpening({ page, scenario, kiwoom, hub }, { nxtEnabled: true, lastTradeMs: tradingMs("15:19:59") });
     sendBook(app, "15:25:01", 35_700, 35_700);
-    await expectPriceCells(app, { price: "35,700*", change: "+700", changeRate: "+2.00%" });
+    await expectPriceCells(app, { price: "35,700*", changeRate: "+2.00%" });
     await captureOpening(app, "closing-1525");
     await page.clock.fastForward(tradingMs("15:30:10") - scenario.now);
-    await expectPriceCells(app, { price: "35,700*", change: "+700", changeRate: "+2.00%" });
+    await expectPriceCells(app, { price: "35,700*", changeRate: "+2.00%" });
     sendTrade(app, "15:30:12", 35_650, 2_600_000, PREVIOUS_CLOSE);
-    await expectPriceCells(app, { price: "35,650", change: "+650", changeRate: "+1.86%" });
+    await expectPriceCells(app, { price: "35,650", changeRate: "+1.86%" });
   });
 });
 
@@ -143,11 +143,11 @@ test.describe("정규장 중 VI", () => {
 
   test("체결과 예상체결가가 번갈아 와도 관심종목은 체결가만 보인다", async ({ page, scenario, kiwoom, hub }) => {
     const app = await openOpening({ page, scenario, kiwoom, hub }, { nxtEnabled: true, lastTradeMs: tradingMs("09:59:59") });
-    for (const { second, bid, price, change, changeRate } of [
-      { second: 1, bid: 36_000, price: 35_450, change: "+450", changeRate: "+1.29%" },
-      { second: 3, bid: 36_100, price: 35_500, change: "+500", changeRate: "+1.43%" },
+    for (const { second, bid, price, changeRate } of [
+      { second: 1, bid: 36_000, price: 35_450, changeRate: "+1.29%" },
+      { second: 3, bid: 36_100, price: 35_500, changeRate: "+1.43%" },
     ]) {
-      const cells = { price: price.toLocaleString("ko-KR"), change, changeRate };
+      const cells = { price: price.toLocaleString("ko-KR"), changeRate };
       sendTrade(app, `10:00:0${second}`, price, 2_600_000 + second, PREVIOUS_CLOSE);
       await expectPriceCells(app, cells);
       sendBook(app, `10:00:0${second + 1}`, bid, bid);

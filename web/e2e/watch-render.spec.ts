@@ -227,8 +227,9 @@ test("줄이 넘쳐 스크롤이 생긴 목록에서 열 머리 칸과 첫 줄 �
 
   await panel(page).evaluate((aside) => {
     const target = aside as HTMLElement;
-    target.style.width = "340px";
-    target.style.maxWidth = "340px";
+    target.style.flex = "none";
+    target.style.width = "520px";
+    target.style.maxWidth = "520px";
   });
   await expect(panel(page).locator("[data-list-head]")).toBeVisible();
 

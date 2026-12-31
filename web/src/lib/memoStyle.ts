@@ -76,13 +76,14 @@ export const DEFAULT_MEMO_EFFECT: MemoEffect = "fade";
 export const PREVIEW_FALLBACK_HEX: HexColor = PALETTE_HEX.light["pal-gray-6"];
 
 export const MEMO_EFFECTS: readonly MemoEffectSpec[] = [
+  { id: "quiet", label: "조용히", description: "면을 칠하지 않고 아이콘에만 색을 넣음" },
   { id: "flat", label: "평면", description: "고른 농도로 줄 전체를 고르게 칠함" },
   { id: "fade", label: "흐려짐", description: "왼쪽은 진하고 오른쪽으로 갈수록 사라짐" },
   { id: "edge", label: "왼쪽 막대", description: "왼쪽 3px 진한 막대 + 옅은 면" },
   { id: "line", label: "밑줄", description: "아래 2px 선 + 위로 옅어지는 면. 묶음 머리처럼 보임" },
   { id: "chip", label: "꼬리표", description: "줄은 비우고 아이콘·글자만 둥근 꼬리표로 감쌈" },
   { id: "sheen", label: "광택", description: "위쪽 1px 밝은 선과 아래로 살짝 짙어지는 면" },
-  { id: "hatch", label: "빗금", description: "옅은 면 위에 가는 사선 무늬. 빈칸 구분용으로 좋음" },
+  { id: "hatch", label: "빗금", description: "옅은 면 위에 가는 사선 무늬" },
 ];
 
 const MEMO_EFFECT_SET: ReadonlySet<string> = new Set(MEMO_EFFECTS.map((effect) => effect.id));
@@ -249,6 +250,8 @@ export function computeMemoRowPaint(input: MemoRowPaintInput): MemoRowPaint {
   let iconBgRgb: Rgb = flat.bgRgb;
 
   switch (effect) {
+    case "quiet":
+      return { color, opacity, effect, rowStyle: undefined, chipStyle: undefined, iconColor: readableIconColor(color, surf), iconBgRgb: surf };
     case "fade": {
       const fadeFg = flat.fg;
       const surfaceHex = SURFACE_HEX[input.mode];
@@ -360,12 +363,16 @@ export function computeEffectPreviewPaint(
   };
 }
 
-export const MEMO_LAST_STORAGE_KEY = "vv.memo-last.v1";
+export const QUICK_MEMO_COLORS: readonly HexColor[] = ["yellow", "orange", "green", "teal", "purple", "pink", "gray"].map((name) => LEGACY_MEMO_COLORS[name]!);
+
+export const memoDotColor = (hex: HexColor, mode: ThemeMode): HexColor => readableIconColor(hex, surfaceRgb(mode));
+
+export const MEMO_LAST_STORAGE_KEY = "vv.memo-last.v2";
 
 export const DEFAULT_LAST_MEMO_STYLE: LastMemoStyle = {
   color: null,
   opacity: DEFAULT_MEMO_OPACITY,
-  effect: DEFAULT_MEMO_EFFECT,
+  effect: "quiet",
 };
 
 export function readLastMemoStyle(): LastMemoStyle {

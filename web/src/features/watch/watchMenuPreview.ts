@@ -1,7 +1,9 @@
 import type { Watchlist } from "../../api/generated/Watchlist";
 import type { WatchRowRef } from "../../lib/watchlist";
 
-export type WatchMenuMark = "symbol" | "memo" | "top" | "removeHere" | "remove";
+export type WatchMenuMark = "symbol" | "memo" | "top" | "removeHere" | "remove" | `group:${string}`;
+
+export type WatchSpotMark = "symbol" | "memo" | "groupTop" | "erase";
 
 export type WatchRowHint = "leaving" | { readonly gap: string };
 
@@ -19,6 +21,8 @@ export function gapHintOf({ mark, name }: WatchMenuPreview): WatchRowHint {
   if (mark === "symbol") return SYMBOL_GAP;
   return mark === "memo" ? MEMO_GAP : { gap: name };
 }
+
+export const spotGapText = (mark: WatchSpotMark): string | null => (mark === "symbol" ? "여기에 종목" : mark === "memo" ? "여기에 메모" : null);
 
 export function rowHintOf(preview: WatchMenuPreview | null, gap: WatchRowHint | null, listId: string, { code, groupId }: WatchRowRef): WatchRowHint | null {
   if (preview === null || preview.list.id !== listId) return null;

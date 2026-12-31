@@ -316,6 +316,18 @@ async fn the_heatmap_board_uses_the_accounts_theme_document_and_the_shared_snaps
     assert_eq!(flow["notInThemes"], json!(["035720"]));
 }
 
+#[tokio::test]
+async fn the_watch_day_lines_follow_the_shared_minutes_against_the_previous_close() {
+    let h = Harness::with(config, None);
+    write_symbols(h.shared());
+    write_snapshot(h.shared(), vec![snapshot_row("005930", 702, 700)]);
+    write_minutes(h.shared(), &[collected(540, 690.0, 700.0, 680.0, 693.0, 9), collected(551, 700.0, 710.0, 690.0, 707.0, 3)]);
+    h.refresh().await;
+    let (status, page) = h.get("/api/watch/day?symbols=005930,000660").await;
+    assert_eq!(status, 200, "{page}");
+    assert_eq!(page["lines"], json!([{"symbol": "005930", "startMinute": 540, "rates": [-1.0, -1.0, 1.0]}]), "{page}");
+}
+
 fn leading_sector_day(date: &str) -> Value {
     let star = |met: bool| json!({"met": met, "reason": "이유"});
     let member = |symbol: &str, name: &str| json!({"symbol": symbol, "name": name, "price": 50_000.0, "changeRate": 4.0, "highRate": 9.0, "tradedMillionWon": 1_200});

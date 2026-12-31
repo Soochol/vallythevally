@@ -20,10 +20,10 @@ const subscribed = (hub: FakeFeedHub, channel: "quote" | "expected", symbol: str
   hub.messages().some((message) => message.type === "subscribe" && message.channel === channel && message.symbol === symbol);
 
 const KEYLESS: OpeningOptions = { keyless: true, collected: true, nxtEnabled: true };
-const LAST = { price: 35_400, change: "+400", changeRate: "+1.14%" };
-const LAST_CELLS = { price: "35,400", change: LAST.change, changeRate: LAST.changeRate };
-const EXPECTED_CELLS = { price: "35,700*", change: "+700", changeRate: "+2.00%" };
-const TRADED_CELLS = { price: "35,650", change: "+650", changeRate: "+1.86%" };
+const LAST = { price: 35_400, changeRate: "+1.14%" };
+const LAST_CELLS = { price: "35,400", changeRate: LAST.changeRate };
+const EXPECTED_CELLS = { price: "35,700*", changeRate: "+2.00%" };
+const TRADED_CELLS = { price: "35,650", changeRate: "+1.86%" };
 
 openingTest.describe("키 없는 사용자의 장 시작 동시호가", () => {
   openingTest.use({ clockStart: tradingStamp("08:55:00") });
@@ -61,7 +61,7 @@ openingTest.describe("키 없는 사용자의 장 시작 동시호가", () => {
     await expectPriceCells(app, LAST_CELLS);
     hubExpected(hub, ETF, tradingMs("08:55:02"), 35_800, 35_000);
     hubTrade(hub, ETF, { atMs: tradingMs("08:55:03"), price: 35_450, previousClose: 35_000, venue: "nxt" });
-    await expectPriceCells(app, { price: "35,450", change: "+450", changeRate: "+1.29%" });
+    await expectPriceCells(app, { price: "35,450", changeRate: "+1.29%" });
   });
 });
 

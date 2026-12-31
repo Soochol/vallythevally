@@ -133,9 +133,9 @@ describe("MEMO_PALETTE와 WCAG 대비", () => {
     }
   });
 
-  test("7종 효과 모두 애니메이션·blur·번지는 그림자 없이 유효한 스타일을 만들고 아이콘 색 대비가 4.5:1 이상이다", () => {
+  test("8종 모양 모두 애니메이션·blur·번지는 그림자 없이 유효한 스타일을 만들고 아이콘 색 대비가 4.5:1 이상이다", () => {
     const sampleHex = MEMO_PALETTE[1]!.swatches[7]!.hex;
-    expect(MEMO_EFFECTS).toHaveLength(7);
+    expect(MEMO_EFFECTS).toHaveLength(8);
 
     for (const mode of ["dark", "light"] as const) {
       for (const spec of MEMO_EFFECTS) {

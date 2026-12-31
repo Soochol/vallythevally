@@ -23,6 +23,7 @@ beforeEach(() => {
   putMode = "ok";
   vi.stubGlobal("fetch", vi.fn<typeof fetch>(async (input, init) => {
     if (String(input).startsWith("/api/quotes")) return Response.json([]);
+    if (String(input).startsWith("/api/watch/day")) return Response.json({ date: null, cellMinutes: 5, lines: [] });
     if (init?.method === "PUT") {
       if (putMode === "fail") {
         return Response.json({ error: { code: "internal", message: "저장 실패" } }, { status: 500 });

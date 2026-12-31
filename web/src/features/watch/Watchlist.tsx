@@ -19,8 +19,11 @@ import { WatchBoard } from "./WatchBoard";
 import { watchBoardMetrics } from "./watchBoardLayout";
 import { WatchColumnPicker } from "./WatchColumnPicker";
 import { useWatchGrid } from "./watchGridActions";
+import { WatchViewSwitch } from "./WatchViewSwitch";
 import { WatchListPicker, type WatchListPickerHandle } from "./WatchListPicker";
 
+const VIEW_WORDS_WIDTH = 460;
+const BUTTON_WORDS_WIDTH = 380;
 const ADD_BUTTON = "btn-ghost btn-sm h-[var(--ctl-s)] flex-none gap-1 text-[length:var(--ctrl-fs-s)] phone:h-11 phone:px-3";
 
 export function WatchPanel({ id }: { id: WindowId }) {
@@ -33,6 +36,7 @@ export function WatchPanel({ id }: { id: WindowId }) {
   const spec = densitySpec(useDensity());
   const cap = useWatchlistSymbolCap();
   const fit = useWatchFit(probe, chosen, spec);
+  const wordless = fit.width > 0 && fit.width < BUTTON_WORDS_WIDTH;
   const metrics = watchBoardMetrics(spec, fit.scrollbarPx, chosen.length > 0);
   const pickers = useRef(new Map<number, WatchListPickerHandle>());
   const registerPicker = useCallback((cell: number, handle: WatchListPickerHandle | null) => {
@@ -75,10 +79,12 @@ export function WatchPanel({ id }: { id: WindowId }) {
         picker={framed ? null : renderPicker(0, true)}
         shownSymbolCount={shownSymbolCount}
         totalSymbolCount={totalSymbolCount}
+        wordless={wordless}
         onAdd={() => { if (addTarget) openWatchSearch(addTarget); }}
       >
+        <WatchViewSwitch window={id} narrow={fit.width < VIEW_WORDS_WIDTH} />
         <WatchArrayControls window={id} knownIds={knownIds} grid={grid} metrics={metrics} board={board} />
-        <WatchColumnPicker hidden={fit.hidden} />
+        <WatchColumnPicker hidden={fit.hidden} wordless={wordless} />
       </WatchHead>
       {cap !== null && totalSymbolCount > cap && (
         <div role="status" data-testid="watchlist-over-cap" className="flex-none border-b border-line-subtle bg-[var(--warning-soft)] px-[var(--win-pad-x)] py-1 text-xs text-warning">
@@ -107,11 +113,12 @@ interface WatchHeadProps {
   readonly picker: ReactNode;
   readonly shownSymbolCount: number;
   readonly totalSymbolCount: number;
+  readonly wordless: boolean;
   readonly onAdd: () => void;
   readonly children: ReactNode;
 }
 
-function WatchHead({ windowId, picker, shownSymbolCount, totalSymbolCount, onAdd, children }: WatchHeadProps) {
+function WatchHead({ windowId, picker, shownSymbolCount, totalSymbolCount, wordless, onAdd, children }: WatchHeadProps) {
   const titledByHead = useWindowHeadSlot(windowId, "inline") !== null;
   const offline = useBeforeConnect() !== null;
   const cap = useWatchlistSymbolCap();
@@ -133,7 +140,7 @@ function WatchHead({ windowId, picker, shownSymbolCount, totalSymbolCount, onAdd
       {children}
       <button type="button" className={ADD_BUTTON} title="관심종목에 넣기 (종목 검색)" aria-label="관심종목에 넣기" aria-haspopup="dialog" onClick={onAdd}>
         <span className="text-text"><PlusIcon size={14} /></span>
-        종목
+        {!wordless && "종목"}
       </button>
     </>
   );

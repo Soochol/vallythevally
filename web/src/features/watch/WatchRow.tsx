@@ -12,14 +12,17 @@ import { useSelectionStore } from "../../stores/selection";
 import { emptyDragImage, SYMBOL_DRAG_MIME, useSymbolDragStore } from "../../stores/symbolDrag";
 import { currentActionKeys, useActionKeys } from "../../stores/ui";
 import { useWatchlistStore } from "../../stores/watchlist";
-import { ArrowIcon, CloseIcon, PlusIcon } from "../../ui/icons";
+import { ArrowIcon, CloseIcon } from "../../ui/icons";
 import { symbolMenuHead } from "../list/symbolMenuHead";
 import { addRowToCompare, symbolRowMenuItems } from "../list/symbolRowMenu";
 import { LIST_PAIR_ROW_HEIGHT, PairCell, SymbolName, listRowFill } from "../list/listRow";
 import { SymbolMark } from "../list/SymbolMark";
 import { Menu, type MenuItem } from "../menu/Menu";
 import { insertMemoAboveRow, searchAboveRow } from "./watchlistEdits";
-import { watchRowTransferSubmenuItems } from "./WatchRowTransferMenu";
+import { watchRowMoveItem } from "./WatchRowTransferMenu";
+import type { DayLinePlace } from "./columns";
+import { DayLineBackdrop, DayLineCell } from "./DayLine";
+import { openWatchSymbol } from "./openWatchSymbol";
 import { NameCell, QuoteCells, quoteCellIds } from "./QuoteCells";
 import { type WatchMenuMark, type WatchRowHint } from "./watchMenuPreview";
 import { ViOnsetMark } from "../ui/ViOnsetMark";
@@ -47,7 +50,7 @@ interface RowProps {
   groupId: string;
   index: number;
   columns: readonly WatchExtraColumn[];
-  withChange: boolean;
+  line: DayLinePlace;
   template: React.CSSProperties;
   sender: WindowId | null;
   activeRow: ActiveRowStore;
@@ -58,7 +61,7 @@ interface RowProps {
   dragging: boolean;
   onMoveRow(listId: string, row: WatchRowRef, step: RowStep): void;
   onRemoveRow(listId: string, row: WatchRowRef, name: string, wholeList?: boolean): void;
-  onInsertBlankAbove(listId: string, row: WatchRowRef): void;
+  onInsertMemoAbove(listId: string, row: WatchRowRef): void;
   onOpenMenu(listId: string, row: WatchRowRef, name: string, x: number, y: number, trigger: HTMLElement | null): void;
   drag: RowDrag;
 }
@@ -89,7 +92,7 @@ function compareWatchSymbol(code: SymbolCode, name: string) {
   addRowToCompare(cellId, chartWindow(useLayoutStore.getState().layout, cellId), code, name);
 }
 
-function WatchRowFrame({ list, code, groupId, index, columns, withChange, template, sender, activeRow, selection, menuOpen, hint, dropBefore, dragging, onMoveRow, onRemoveRow, onInsertBlankAbove, onOpenMenu, drag }: RowProps) {
+function WatchRowFrame({ list, code, groupId, index, columns, line, template, sender, activeRow, selection, menuOpen, hint, dropBefore, dragging, onMoveRow, onRemoveRow, onInsertMemoAbove, onOpenMenu, drag }: RowProps) {
   const row: WatchRowRef = { code, groupId };
   const key = rowKey(row);
   const active = useIsActiveRow(activeRow, code, key);
@@ -104,12 +107,7 @@ function WatchRowFrame({ list, code, groupId, index, columns, withChange, templa
   const keyShortcuts = `${ariaShortcutsOf(useActionKeys(), WATCH_ROW_ACTION_IDS)} Shift+F10`.trim();
 
   const open = () => {
-    const layoutStore = useLayoutStore.getState();
-    const senderWindow = sender === null ? undefined : layoutStore.layout.windows.find((w) => w.id === sender);
-    if (senderWindow && senderWindow.link === null) selection.set(key);
-    const cellId = useSelectionStore.getState().activeCell;
-    const { notice } = layoutStore.sendSymbol(sender, cellId, info ?? { code });
-    if (notice) useSelectionStore.getState().showToast(notice);
+    openWatchSymbol(sender, row, info ?? { code }, selection);
   };
   const remove = (wholeList = false) => onRemoveRow(list.id, row, name, wholeList);
   const compare = () => compareWatchSymbol(code, name);
@@ -158,6 +156,7 @@ function WatchRowFrame({ list, code, groupId, index, columns, withChange, templa
       }`}
     >
       {hint !== null && hint !== "leaving" && <span className="watch-gap" data-testid="watch-gap" aria-hidden="true">{hint.gap}</span>}
+      {line === "backdrop" && !unknown && <DayLineBackdrop code={code} />}
       <ViOnsetMark code={code} />
       <button
         ref={button}
@@ -185,7 +184,7 @@ function WatchRowFrame({ list, code, groupId, index, columns, withChange, templa
           else if (act === "compare") compare();
           else if (e.repeat) return;
           else if (act === "remove") remove();
-          else onInsertBlankAbove(list.id, row);
+          else onInsertMemoAbove(list.id, row);
         }}
         style={template}
         className={`grid gap-x-2 ${LIST_PAIR_ROW_HEIGHT} w-full items-center px-[var(--win-pad-x)] text-left`}
@@ -195,11 +194,14 @@ function WatchRowFrame({ list, code, groupId, index, columns, withChange, templa
           {unknown ? <PairCell top={title} /> : <NameCell code={code} ids={ids}>{title}</NameCell>}
         </span>
         {unknown ? (
-          <span id={unknownId} className="text-right text-row-sub text-text-3" style={{ gridColumn: `span ${columns.length + 1}` }}>
+          <span id={unknownId} className="text-right text-row-sub text-text-3" style={{ gridColumn: `span ${columns.length + (line === "column" ? 2 : 1)}` }}>
             찾을 수 없음
           </span>
         ) : (
-          <QuoteCells code={code} columns={columns} withChange={withChange} ids={ids} />
+          <>
+            {line === "column" && <DayLineCell code={code} />}
+            <QuoteCells code={code} columns={columns} ids={ids} />
+          </>
         )}
       </button>
     </li>
@@ -239,11 +241,18 @@ export function WatchRowMenu({ list, menu, root, focusTarget, onMoveRow, onRemov
       onMark={(mark) => onMark(mark as WatchMenuMark | null)}
       items={[
         common.heading,
-        { kind: "action", label: "종목 추가", glyph: "plus", mark: "symbol", icon: <PlusIcon />, onSelect: () => searchAboveRow(list, row, name) },
-        { kind: "action", label: "메모 추가", glyph: "noteAdd", mark: "memo", onSelect: () => onEditMemo(insertMemoAboveRow(list, row)) },
+        {
+          kind: "choices",
+          label: "위에 넣기",
+          glyph: "plus",
+          options: [
+            { label: "종목", mark: "symbol", onSelect: () => searchAboveRow(list, row, name) },
+            { label: "메모", mark: "memo", onSelect: () => onEditMemo(insertMemoAboveRow(list, row)) },
+          ],
+        },
         { kind: "separator" },
         { kind: "action", label: "맨 위로", glyph: "toTop", mark: "top", icon: <ArrowIcon dir="up" />, hint: shortcutOf(keys, "watchMoveTop"), disabled: onTop, onSelect: () => onMoveRow(list.id, row, "top") },
-        ...watchRowTransferSubmenuItems({ fromListId: list.id, row, name }),
+        watchRowMoveItem({ fromListId: list.id, row, name, onMark }),
         common.copyCode,
         { kind: "separator" },
         ...(multiMembership ? [{ kind: "action", label: "여기서만 빼기", glyph: "close", mark: "removeHere", icon: <CloseIcon />, hint: removeKey, onSelect: () => remove() } satisfies MenuItem] : []),

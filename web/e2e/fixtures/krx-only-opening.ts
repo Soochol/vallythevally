@@ -206,17 +206,14 @@ export async function openOpening(rig: OpeningRig, options: OpeningOptions = {})
 
 const ladders = (app: OpeningApp): Locator[] => [app.book, app.order].map((window) => window.getByTestId("price-ladder"));
 
-export async function expectPriceCells(app: OpeningApp, cells: { readonly price: string; readonly change: string | null; readonly changeRate: string }): Promise<void> {
+export async function expectPriceCells(app: OpeningApp, cells: { readonly price: string; readonly changeRate: string }): Promise<void> {
   await expect(app.row.locator('[data-cell="price"]')).toHaveText(cells.price);
-  const change = app.row.locator('[data-cell="change"]');
-  if (cells.change === null) await expect(change).toHaveCount(0);
-  else await expect(change).toHaveText(cells.change);
   await expect(app.row.locator('[data-cell="changeRate"]')).toContainText(cells.changeRate);
 }
 
 export async function expectBlankPriceCells(app: OpeningApp): Promise<void> {
   await expect(app.row.locator('[data-cell="price"]')).toHaveText("");
-  for (const column of ["change", "changeRate", "tradedValue"]) await expect(app.row.locator(`[data-cell="${column}"]`)).toHaveCount(0);
+  for (const column of ["changeRate", "tradedValue"]) await expect(app.row.locator(`[data-cell="${column}"]`)).toHaveCount(0);
 }
 
 export interface DayPrices {

@@ -170,7 +170,6 @@ describe("PhoneWatchMemoRow DOM", () => {
       <QueryClientProvider client={makeClient(["005930", "000660"])}>
         <PhoneWatchMemoRow
           group={{ id: "g", name: "반도체", symbols: ["005930", "000660"] }}
-          head="memo"
           editing={false}
           onEdit={noop}
           onMenu={noop}

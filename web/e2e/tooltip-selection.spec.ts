@@ -108,6 +108,8 @@ test("마우스 호버에서는 창 머리와 그리기 도구의 아이콘 단�
   const ui = scenario.documents.uiState();
   scenario.documents.saveUiState({ ...ui, watchColumns: ["price", "changeRate", "program"], revision: ui.revision + 1 });
   await open(page);
+  await watchlist(page).evaluate((el) => { el.style.flex = "none"; el.style.width = "520px"; });
+  await expect(watchlist(page).locator("[data-list-head]")).toBeVisible();
   await pauseClock(page);
   await hoverPastDelay(page, watchlist(page).locator("[data-list-head]"));
   await expect(tip(page)).toHaveCount(0);

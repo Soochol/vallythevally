@@ -23,6 +23,8 @@ import {
   dropRowAcrossLists,
   type DropTarget,
   editMemo as editWatchMemo,
+  foldBlankMemos,
+  isBlankMemo,
   isPlainBlankMemo,
   MAX_WATCH_GROUPS,
   MAX_WATCHLISTS,
@@ -31,6 +33,7 @@ import {
   type MemoPlace,
   type MemoSpot,
   memoSpotBy,
+  moveGroupBefore,
   moveMemo,
   moveMemoAcrossLists,
   moveRowInCell,
@@ -64,7 +67,7 @@ export type WatchlistNameRefusal = "empty" | "too_long" | "duplicate";
 
 const UNDO_CONFLICT = "다른 곳에서 바뀌어 되돌리지 못했습니다";
 const UNDO_UNREAD = "관심종목을 확인하지 못해 되돌리지 않았습니다. 다시 불러와 주세요";
-const MEMO_LIMIT = `빈칸/메모는 ${MAX_WATCH_GROUPS}개까지입니다`;
+const MEMO_LIMIT = `메모는 ${MAX_WATCH_GROUPS}개까지입니다`;
 
 const watchlists = () => useWatchlistStore.getState();
 
@@ -319,12 +322,14 @@ export function sendWatchRowToNewList(fromListId: string, row: WatchRowRef, list
 }
 
 const memoPlaceName = (group: Pick<WatchGroup, "name" | "icon">): string =>
-  group.name !== "" ? group.name : group.icon === undefined ? "빈칸" : "메모";
+  group.name !== "" ? group.name : "메모";
 
 function insertMemo(list: Watchlist, transform: (list: Watchlist, id: string) => Watchlist): { id: string; undo: ToastUndo | null } | null {
   const id = crypto.randomUUID();
+  watchlists().setDraftMemo(id);
   const edit = watchlists().editWithUndo(list.id, (l) => transform(l, id));
   if (edit !== null) return { id, undo: undoOf(edit) };
+  watchlists().setDraftMemo(null);
   if (list.groups.length >= MAX_WATCH_GROUPS) toast(MEMO_LIMIT);
   return null;
 }
@@ -346,6 +351,7 @@ export function insertMemoAboveRow(list: Watchlist, row: WatchRowRef): string | 
   const initial = initialMemoStyleFromLast();
   const group = list.groups.find((g) => g.id === row.groupId);
   if (group !== undefined && list.groups[0]?.id === group.id && isPlainBlankMemo(group) && group.symbols[0] === row.code) {
+    watchlists().setDraftMemo(group.id);
     if (initial.color !== undefined) {
       watchlists().editWithUndo(list.id, (l) =>
         editWatchMemo(l, group.id, {
@@ -361,21 +367,17 @@ export function insertMemoAboveRow(list: Watchlist, row: WatchRowRef): string | 
     return group.id;
   }
   const added = insertMemo(list, (l, id) => addMemoAboveRow(l, row, id, initial));
-  if (added === null) return null;
-  toast("빈칸을 넣었습니다", added.undo);
-  return added.id;
+  return added?.id ?? null;
 }
 
 export function insertMemoAboveMemo(list: Watchlist, memoId: string): string | null {
   const added = insertEmptyMemo(list, { before: memoId }, initialMemoStyleFromLast());
-  if (added !== null) toast("빈칸을 넣었습니다", added.undo);
   return added?.id ?? null;
 }
 
 export function insertMemoAtEnd(list: Watchlist): string | null {
   const last = list.groups.at(-1)?.id;
   const added = insertEmptyMemo(list, last === undefined ? null : { after: last }, initialMemoStyleFromLast());
-  if (added !== null) toast("빈칸을 넣었습니다", added.undo);
   return added?.id ?? null;
 }
 
@@ -408,6 +410,7 @@ export function searchAboveMemo(list: Watchlist, memo: WatchGroup): void {
   }
   const added = insertEmptyMemo(list, { before: memo.id });
   if (added === null) return;
+  watchlists().setDraftMemo(null);
   openSearchInto(list.id, added.id, memoPlaceName(memo));
   dropUnusedMemoAfterSearch(list.id, added.id);
 }
@@ -420,6 +423,7 @@ export function searchAtEnd(list: Watchlist): void {
   }
   const added = insertEmptyMemo(list, null);
   if (added === null) return;
+  watchlists().setDraftMemo(null);
   openSearchInto(list.id, added.id);
   dropUnusedMemoAfterSearch(list.id, added.id);
 }
@@ -431,9 +435,30 @@ export function eraseMemo(list: Watchlist, memo: WatchGroup): void {
 }
 
 export function dropVacantMemo(list: Watchlist, memoId: string): void {
-  const memo = list.groups.find((g) => g.id === memoId);
-  if (memo === undefined || list.groups[0]?.id !== memoId || list.groups.length < 2 || memo.symbols.length > 0 || !isPlainBlankMemo(memo)) return;
-  watchlists().deleteGroup(list.id, memoId);
+  const { lists, setDraftMemo } = watchlists();
+  setDraftMemo(null);
+  const current = listById(lists, list.id);
+  const at = current?.groups.findIndex((g) => g.id === memoId) ?? -1;
+  const memo = current?.groups[at];
+  if (current === undefined || memo === undefined || !isBlankMemo(memo)) return;
+  if (at === 0 && memo.symbols.length === 0 && current.groups.length > 1) watchlists().deleteGroup(list.id, memoId);
+  else watchlists().editWithUndo(list.id, (l) => foldBlankMemos(l));
+}
+
+export function moveMemoGroupToTop(list: Watchlist, memo: WatchGroup): void {
+  const top = topMemoOf(list);
+  if (top === undefined || top.id === memo.id) return;
+  const undo = undoOf(watchlists().editWithUndo(list.id, (l) => moveGroupBefore(l, memo.id, top.id)));
+  if (undo) toast("묶음을 맨 위로 옮겼습니다", undo);
+}
+
+export const topMemoOf = (list: Watchlist): WatchGroup | undefined => list.groups.find((group) => !isBlankMemo(group));
+
+export function moveWatchRowToMemo(listId: string, row: WatchRowRef, memo: WatchGroup, name: string): boolean {
+  const undo = undoOf(watchlists().dropRow(listId, row, { groupId: memo.id, before: null }, "move-merging"));
+  if (undo === null) return false;
+  toast(`${name} · ${toward(memoPlaceName(memo))} 옮겼습니다`, undo);
+  return true;
 }
 
 export function moveMemoRow(list: Watchlist, memoId: string, before: MemoSpot): boolean {

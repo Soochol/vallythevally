@@ -14,6 +14,7 @@ pub enum MemoEffect {
     Chip,
     Sheen,
     Hatch,
+    Quiet,
 }
 
 pub const MEMO_OPACITY_MIN: u8 = 10;

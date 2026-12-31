@@ -4,7 +4,6 @@ import type { Quote } from "../../api/generated/Quote";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import {
   direction,
-  formatChange,
   formatMillionWonCompact,
   formatPercent,
   formatPrice,
@@ -30,14 +29,12 @@ export const quoteCellIds = (base: string) => ({
 const tradedValueText = (quote: Quote | undefined): string | null =>
   quote?.tradedMillionWon !== undefined && Number.isFinite(quote.tradedMillionWon) ? formatMillionWonCompact(quote.tradedMillionWon) : null;
 
-type ShownCell = Exclude<WatchColumn, "volume" | "tradedValue">;
+type ShownCell = Exclude<WatchColumn, "volume" | "tradedValue" | "change">;
 
 function cellText(column: ShownCell, quote: Quote | undefined, micro: WatchMicroEntry, isIndex: boolean): string | null {
   switch (column) {
     case "price":
       return quote && Number.isFinite(quote.price) ? formatPrice(quote.price, isIndex) : null;
-    case "change":
-      return quote && Number.isFinite(quote.change) ? formatChange(quote.change, isIndex) : null;
     case "changeRate":
       return quote && Number.isFinite(quote.changeRate) ? formatPercent(quote.changeRate) : null;
     case "program":
@@ -89,11 +86,10 @@ export function NameCell({ code, ids, children }: { code: SymbolCode; ids: Quote
 interface QuoteCellsProps {
   code: SymbolCode;
   columns: readonly WatchExtraColumn[];
-  withChange: boolean;
   ids: QuoteCellIds;
 }
 
-export function QuoteCells({ code, columns, withChange, ids }: QuoteCellsProps) {
+export function QuoteCells({ code, columns, ids }: QuoteCellsProps) {
   const { quote } = useWatchQuote(code);
   const { priced, awaitsPrice, awaitsTrade } = useOpeningQuote(code, quote);
   const micro = useWatchMicro(code, columns.length > 0);
@@ -101,7 +97,6 @@ export function QuoteCells({ code, columns, withChange, ids }: QuoteCellsProps) 
   const isExpected = isExpectedQuote(priced);
   const rowDirection = priced ? direction(priced.change) : "flat";
   const priceTick = useTickFlash(code, priced?.price);
-  const change = cellText("change", priced, micro, isIndex);
   const changeRate = cellText("changeRate", priced, micro, isIndex);
 
   return (
@@ -128,10 +123,7 @@ export function QuoteCells({ code, columns, withChange, ids }: QuoteCellsProps) 
         bottom={changeRate === null ? (
           <span data-cell="changeRate"><span id={ids.column("changeRate")}>{MISSING}</span></span>
         ) : (
-          <>
-            {withChange && change !== null && <SignedText id={ids.column("change")} cell="change" direction={rowDirection}>{change}</SignedText>}
-            <SignedText id={ids.column("changeRate")} cell="changeRate" direction={rowDirection}>{changeRate}</SignedText>
-          </>
+          <SignedText id={ids.column("changeRate")} cell="changeRate" direction={rowDirection}>{changeRate}</SignedText>
         )}
       />}
       <span id={ids.expected} className="sr-only">{isExpected ? "예상체결" : ""}</span>
