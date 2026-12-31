@@ -705,6 +705,17 @@ async fn intraday_flow_resets_at_0600_on_trading_days_and_falls_back_before_0600
     let saturday = h.ok("/api/market-overview/flow/intraday?market=kospi").await;
     assert_eq!((&saturday["day"], &saturday["snapshotDay"]), (&json!("2026-11-10"), &json!("2026-11-10")));
     assert_eq!(saturday["points"][0]["foreignEok"], 125);
+
+    let year_end = KstDate::new(2026, 12, 31).unwrap();
+    let last_trading_close = KstTime::from_kst_civil(year_end.add_days(-1), TimeOfDay::hms(15, 30, 0).unwrap());
+    std::fs::write(cal.join("holidays-2026.json"), r#"{"version":1,"year":2026,"holidays":[{"date":20260101}]}"#).unwrap();
+    write_day(shared.path(), "20261230", &[investor_sample(last_trading_close, 700)]);
+    h.clock.jump(KstTime::from_kst_civil(year_end, TimeOfDay::hms(13, 0, 0).unwrap()).unix() - h.clock.now().unix());
+    h.state.shared_data.poll_once(shared.path()).await;
+    let krx_closed = h.ok("/api/market-overview/flow/intraday?market=kospi").await;
+    assert_eq!(krx_closed["context"]["phase"], "closed");
+    assert_eq!((&krx_closed["day"], &krx_closed["snapshotDay"]), (&json!("2026-12-30"), &json!("2026-12-30")));
+    assert_eq!(krx_closed["points"][0]["foreignEok"], 700);
 }
 
 #[tokio::test]
