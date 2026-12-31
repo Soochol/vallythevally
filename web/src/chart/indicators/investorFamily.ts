@@ -12,7 +12,7 @@ import { kstDateOf } from "../barJump";
 import { earliestHistoryDay } from "../../session/sharedLimits";
 import { type DateRange, expandRange, mergeRanges, missingUnchunked } from "../quotes/coverage";
 import type { IndicatorConfig } from "../settings";
-import { type ThemeTokens } from "../theme";
+import { signedTokens, type ThemeTokens } from "../theme";
 import { isIntraday } from "../../lib/time";
 import {
   bucketInclusiveEndDate,
@@ -225,9 +225,10 @@ export class InvestorFlowController {
     if (this.state === "loading" && !entry) {
       return { id: config.id, name: specName(spec), color: primary, values: [], state: "pending", panel };
     }
+    const side = signedTokens(tokens, config.style.sign);
     const values: LegendValue[] = lines.map((lineId) => {
       const val = !entry ? null : lineId === "flowBar" ? entry.bar : entry.cum;
-      const color = val === null || val === 0 ? tokens.text2 : val > 0 ? tokens.up : tokens.down;
+      const color = val === null || val === 0 ? tokens.text2 : val > 0 ? side.up : side.down;
       return { text: `${LINE_LABEL[lineId]} ${val === null ? "—" : formatFlowValue(val, spec.unit)}`, color };
     });
     if (entry?.estimated) {

@@ -105,6 +105,8 @@
 .ind-form-lines { display:flex; flex-direction:column; }
 .ind-form-line { display:grid; grid-template-columns:minmax(0, 1fr) 40px; align-items:center; gap:var(--ctrl-gap); min-height:var(--ctl-m); font-size:var(--ctrl-fs-s); }
 .ind-form-line .drop-bud-open { justify-self:end; }
+.ind-form-signs { gap:var(--s1); }
+.ind-form-sign-reset { align-self:flex-end; }
 .ind-form-line[data-all] { color:var(--text-3); }
 
 @media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {

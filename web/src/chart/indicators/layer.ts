@@ -29,7 +29,7 @@ import { copyDisplayBars, displayBarAt, displayLength, type History } from "../b
 import { TrackedValues } from "../legendShapes";
 import type { QuoteView } from "../quotes/feed";
 import { barOpacityOf, ichimokuStyleOf, overlayHeightOf, volumeOverlayMargins, type IndicatorConfig, type Panel } from "../settings";
-import { INDICATOR_DIM_MIX, indicatorColorValue, mixOpaqueHex, resolvePartColor, SERIES_DIM_MIX, type ThemeTokens, withAlpha } from "../theme";
+import { INDICATOR_DIM_MIX, indicatorColorValue, mixOpaqueHex, resolvePartColor, SERIES_DIM_MIX, signedTokens, type ThemeTokens, withAlpha } from "../theme";
 import type { VolumeFormingGhost } from "../tickReplayOverlay";
 import { tradedWonOf } from "../tradedWonOf";
 import { isIntraday, toChartTime } from "../../lib/time";
@@ -53,6 +53,7 @@ import type { SeriesKey } from "../../api/bars";
 import { cloudLineIds, CUSTOM_AREA_ALPHA, CUSTOM_PRICE_PANE_MARGINS, customAxisUnit, customBarColor, customLegendColor, customPaint, customScaleId, customStroke, formatCustom, customZeroPair, drawsBySign, hasOwnScale, isInCustomZeroPair, offPriceScale, samePaint, shapeKey, toneColor, type CustomPaint } from "./customDraw";
 import { lineShape } from "./customResolve";
 import { isLineHidden, lineDashOf, lineWidthOf } from "./lineLook";
+import { pointBefore, sameSign, type SignLook, tradeBarRises } from "./signLook";
 import { baselineLineWidth, effectiveBarOpacity, isLineOscillator, THIN_TOTALS_LINE_WIDTH } from "./flowLook";
 import { VolumeProfileOverlay, type VolumeProfileLayer } from "./volumeProfilePrimitive";
 import { InvestorFlowController, type InvestorFamilyDeps, type InvestorTarget } from "./investorFamily";
@@ -109,6 +110,7 @@ type Line = Plot & {
   paint?: CustomPaint;
   shift: number;
   barOpacity: number;
+  sign?: SignLook;
   points: Point[];
   futurePoints: Point[];
   volumeGhost?: VolumeFormingGhost;
@@ -847,7 +849,7 @@ export class IndicatorLayer {
         }
       }
       if (prev.spec !== config.spec || prev.style !== config.style || prev.visible !== config.visible) this.styleLines(s);
-      if (barOpacityOf(prev.style, prev.spec.kind) !== barOpacityOf(config.style, config.spec.kind)) this.redrawBars(s);
+      if (barOpacityOf(prev.style, prev.spec.kind) !== barOpacityOf(config.style, config.spec.kind) || !sameSign(prev.style.sign, config.style.sign)) this.redrawBars(s);
       if (isTradeBarOverPrice(prev) && isTradeBarOverPrice(config) && overlayHeightOf(prev.style) !== overlayHeightOf(config.style)) {
         this.applyVolumeOverlayMargins(s);
       }
@@ -1861,6 +1863,7 @@ export class IndicatorLayer {
         paint: customPaint(config, id),
         shift: same?.shift ?? 0,
         barOpacity: effectiveBarOpacity(config),
+        sign: config.style.sign,
         points: same?.points ?? [],
         futurePoints: same?.futurePoints ?? [],
         drawnLastT: null,
@@ -2091,7 +2094,7 @@ export class IndicatorLayer {
       title: "",
     };
     if (isQuoteTotals(config.spec)) {
-      const color = resolvePartColor(config, id, tokens);
+      const color = resolvePartColor(config, id, signedTokens(tokens, config.style.sign));
       return { ...common, ...this.toned(config, color), lineWidth: THIN_TOTALS_LINE_WIDTH, crosshairMarkerVisible: false, autoscaleInfoProvider: autoscaleFromZero };
     }
     const autoscaleInfoProvider = this.host.scalePriceOnly?.() ? EXCLUDE_AUTOSCALE : undefined;
@@ -2148,13 +2151,14 @@ export class IndicatorLayer {
     const signed = drawsBySign(config, id);
     const own = paint !== undefined && !signed ? indicatorColorValue(tokens, paint.color) : null;
     const net = !isQuoteRatio(config.spec);
+    const side = signedTokens(tokens, config.style.sign);
     const [topColor, bottomColor] = isQuoteRatio(config.spec)
       ? [resolvePartColor(config, "ask", tokens), resolvePartColor(config, "bid", tokens)]
       : isQuoteTotals(config.spec)
-        ? [tokens.down, tokens.up]
+        ? [side.down, side.up]
         : own !== null
           ? [own, own]
-          : [tokens.up, tokens.down];
+          : [side.up, side.down];
     const dimTopColor = mixOpaqueHex(topColor, tokens.chartBg, INDICATOR_DIM_MIX);
     const dimBottomColor = mixOpaqueHex(bottomColor, tokens.chartBg, INDICATOR_DIM_MIX);
     const faded = this.fades(config);
@@ -2305,11 +2309,12 @@ export class IndicatorLayer {
     if (!isFinancial(s.config.spec) || !s.config.visible) return;
     const period = this.host.period();
     const points = this.financialStore.availablePoints(s.config.spec.kind);
+    const side = signedTokens(this.host.tokens(), s.config.style.sign);
     for (const line of s.lines) {
       line.points = points;
       line.series.applyOptions({ priceFormat: this.priceFormat(s.config) });
       if (line.overlay) line.series.setData(points.map((p, i) => ({ time: toChartTime(p.t), value: p.v, base: p.v, connect: i > 0 && this.financialStore.adjacent(points[i - 1]!.t, p.t, period) })));
-      else line.series.setData(points.map((p) => ({ time: toChartTime(p.t), value: p.v, color: p.v >= 0 ? this.host.tokens().upVol : this.host.tokens().downVol })));
+      else line.series.setData(points.map((p) => ({ time: toChartTime(p.t), value: p.v, color: p.v >= 0 ? side.upVol : side.downVol })));
       line.drawnLastT = points.at(-1)?.t ?? null;
     }
   }
@@ -2624,13 +2629,14 @@ export class IndicatorLayer {
     if (line.overlay) {
       line.series.setData(line.priceOverlay ? this.overlayRows(rendered, line.paint) : rendered.map((pt) => this.toOverlayPoint(pt, line)));
     } else {
-      line.series.setData(rendered.map((pt) => this.toChart(line, pt)));
+      line.series.setData(rendered.map((pt, i) => this.toChart(line, pt, rendered[i - 1])));
     }
     line.drawnLastT = rendered.at(-1)?.t ?? null;
   }
 
   private put(line: Line, pt: Point): void {
     if (line.paint?.tone === "none" && !line.paint.chosen && !line.paint.signed && !line.overlay && pt.v < 0) return this.draw(line, line.points);
+    if (line.sign?.basis === "change" && line.drawnLastT !== null && pt.t < line.drawnLastT) return this.draw(line, line.points);
     if (line.overlay) {
       const row = line.priceOverlay ? this.overlayPoint(pt, line.paint) : this.toOverlayPoint(pt, line);
       if (line.drawnLastT !== null && pt.t < line.drawnLastT) {
@@ -2640,7 +2646,7 @@ export class IndicatorLayer {
         if (line.drawnLastT === null || pt.t > line.drawnLastT) line.drawnLastT = pt.t;
       }
     } else {
-      const row = this.toChart(line, pt);
+      const row = this.toChart(line, pt, line.sign?.basis === "change" ? pointBefore(line.points, pt.t) : undefined);
       if (line.drawnLastT !== null && pt.t < line.drawnLastT) {
         line.series.update(row, true);
       } else {
@@ -2675,6 +2681,7 @@ export class IndicatorLayer {
   private redrawBars(s: Shown): void {
     for (const line of s.lines) {
       line.barOpacity = effectiveBarOpacity(s.config);
+      line.sign = s.config.style.sign;
       if (line.shape === "bar" && line.points.length) {
         this.queue.forget(line);
         this.draw(line, line.points);
@@ -2712,17 +2719,18 @@ export class IndicatorLayer {
     }
   }
 
-  private toChart(line: Line, pt: Point) {
+  private toChart(line: Line, pt: Point, before: Point | undefined) {
     const time = toChartTime(pt.t);
     if (line.shape !== "bar") return { time, value: pt.v };
-    const t = this.host.tokens();
+    const t = signedTokens(this.host.tokens(), line.sign);
+    const rises = isTradeBarLine(line.id) && tradeBarRises(line.sign, pt, before);
     if (line.paint) return { time, value: pt.v, color: customBarColor(line.paint, pt, t, line.barOpacity) };
     if (pt.dim) {
-      if (isTradeBarLine(line.id)) return { time, value: pt.v, color: pt.up !== false ? t.candleUpVolDim : t.candleDownVolDim };
+      if (isTradeBarLine(line.id)) return { time, value: pt.v, color: rises ? t.candleUpVolDim : t.candleDownVolDim };
       if (line.id === "tapeBar") return { time, value: pt.v, color: mixOpaqueHex(pt.up !== false ? t.up : t.down, t.chartBg, SERIES_DIM_MIX) };
       return { time, value: pt.v, color: mixOpaqueHex(pt.v >= 0 ? t.up : t.down, t.chartBg, SERIES_DIM_MIX) };
     }
-    if (isTradeBarLine(line.id)) return { time, value: pt.v, color: withAlpha(pt.up !== false ? t.candleUp : t.candleDown, line.barOpacity) };
+    if (isTradeBarLine(line.id)) return { time, value: pt.v, color: withAlpha(rises ? t.candleUp : t.candleDown, line.barOpacity) };
     if (line.id === "tapeBar") return { time, value: pt.v, color: withAlpha(pt.up !== false ? t.up : t.down, line.barOpacity) };
     if (line.id === "flowBar" || line.id === "foreignBrokerBar") return { time, value: pt.v, color: withAlpha(pt.v >= 0 ? t.up : t.down, line.barOpacity) };
     return { time, value: pt.v, color: pt.v >= 0 ? t.upVol : t.downVol };

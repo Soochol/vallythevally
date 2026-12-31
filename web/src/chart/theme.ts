@@ -1,5 +1,6 @@
 import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import { partColor, type ColorPartId, type IndicatorColor, type IndicatorSpec, type IndicatorToken } from "./indicators/kinds";
+import type { CandleColors, SignLook } from "./indicators/signLook";
 import { isHexColor, isPaletteColorToken, normalizeHex, PALETTE_TOKENS, type PaletteColorToken } from "../lib/colors";
 import { adaptHexForBackground, INDICATOR_MIN_CONTRAST } from "../lib/colorContrast";
 
@@ -144,6 +145,41 @@ export const resolvePartColor = (
   tokens: ThemeTokens,
   alpha = 1,
 ): string => indicatorColorValue(tokens, partColor(config.spec, config.style.colors, partId), alpha);
+
+const HISTOGRAM_OPACITY = 0.32;
+const VOLUME_DIM_MIX = 0.14;
+
+function candleTokens(tokens: ThemeTokens, look: CandleColors): Partial<ThemeTokens> {
+  const up = look.up && indicatorColorValue(tokens, look.up);
+  const down = look.down && indicatorColorValue(tokens, look.down);
+  const { chartBg } = tokens;
+  return {
+    ...(up && { candleUp: up, candleUpDim: mixOpaqueHex(up, chartBg, SERIES_DIM_MIX), candleUpVol: withAlpha(up, HISTOGRAM_OPACITY), candleUpVolDim: mixOpaqueHex(up, chartBg, VOLUME_DIM_MIX) }),
+    ...(down && { candleDown: down, candleDownDim: mixOpaqueHex(down, chartBg, SERIES_DIM_MIX), candleDownVol: withAlpha(down, HISTOGRAM_OPACITY), candleDownVolDim: mixOpaqueHex(down, chartBg, VOLUME_DIM_MIX) }),
+  };
+}
+
+export const withCandleColors = (tokens: ThemeTokens, look: CandleColors | undefined): ThemeTokens =>
+  look ? { ...tokens, ...candleTokens(tokens, look) } : tokens;
+
+const signed = new WeakMap<ThemeTokens, WeakMap<CandleColors, ThemeTokens>>();
+
+export function signedTokens(tokens: ThemeTokens, look: SignLook | undefined): ThemeTokens {
+  if (look?.up === undefined && look?.down === undefined) return tokens;
+  const held = signed.get(tokens) ?? new WeakMap<CandleColors, ThemeTokens>();
+  signed.set(tokens, held);
+  const known = held.get(look);
+  if (known) return known;
+  const candle = candleTokens(tokens, look);
+  const next: ThemeTokens = {
+    ...tokens,
+    ...candle,
+    ...(candle.candleUp && { up: candle.candleUp, upVol: candle.candleUpVol }),
+    ...(candle.candleDown && { down: candle.candleDown, downVol: candle.candleDownVol }),
+  };
+  held.set(look, next);
+  return next;
+}
 
 const RGB_FUNC = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i;
 

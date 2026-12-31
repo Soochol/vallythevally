@@ -7,6 +7,7 @@ import { defaultSlotColor, FRESH_WALL_WINDOW_MAX, FRESH_WALL_WINDOW_MIN, isIndic
 import { scaleDomainOf } from "./indicators/scales";
 import { CUSTOM_VIEWS, isPlotWidth, savedPlotDash, storedSpec, type CustomPlotStyle, type CustomPlotStyles } from "./indicators/custom";
 import { DEFAULT_DAY_LEVELS, isDayLevelDash, readDayLevels, sameDayLevels, type DayLevelsSettings } from "./dayLevels";
+import { type CandleColors, readCandleColors, readSign, sameSign, type SignLook } from "./indicators/signLook";
 import { styledLinesOf, withLineLook, type LineLooks } from "./indicators/lineLook";
 import { DEFAULT_PRICE_LINE, type PriceLineSettings, readPriceLine, samePriceLine } from "./priceLine";
 import { isRightOffset, RIGHT_OFFSET_DEFAULT } from "./rightOffset";
@@ -66,7 +67,7 @@ export interface IndicatorConfig {
   panel: "price" | Panel["id"];
   visible: boolean;
   alertsOff?: true;
-  style: { colors: IndicatorColor[]; width: LineWidth; barOpacity?: number; overlayHeight?: number; ichimoku?: IchimokuStyle; plots?: CustomPlotStyles; lines?: LineLooks };
+  style: { colors: IndicatorColor[]; width: LineWidth; barOpacity?: number; overlayHeight?: number; ichimoku?: IchimokuStyle; plots?: CustomPlotStyles; lines?: LineLooks; sign?: SignLook };
   axis?: IndicatorAxis;
 }
 
@@ -102,6 +103,7 @@ function normalizeIndicatorStyle(kind: IndicatorKind, style: IndicatorConfig["st
     ...(kind === "ichimoku" ? { ichimoku: ichimokuStyleOf(style) } : {}),
     ...(kind === "custom" ? { plots: style.plots ?? {} } : {}),
     lines: style.lines ?? {},
+    sign: style.sign ?? {},
   };
 }
 export function sameIndicatorStyle(
@@ -169,6 +171,7 @@ export interface ChartSettings {
   scalePriceOnly: boolean;
   dayLevels: DayLevelsSettings;
   priceLine: PriceLineSettings;
+  candleColors?: CandleColors;
 }
 
 export const VISIBLE_BARS_MIN = 10;
@@ -364,6 +367,7 @@ export function samePeriodSettings(a: PeriodChartSettings, b: PeriodChartSetting
     && a.scalePriceOnly === b.scalePriceOnly
     && sameDayLevels(a.dayLevels, b.dayLevels)
     && samePriceLine(a.priceLine, b.priceLine)
+    && sameSign(a.candleColors, b.candleColors)
     && sameJsonValue(a.panels, b.panels)
     && sameJsonValue(a.indicators, b.indicators);
 }
@@ -425,7 +429,9 @@ function readPeriodScalarSettings(raw: Record<string, unknown>): PeriodScalarSet
   const dayLevels = raw.dayLevels === undefined ? DEFAULT_DAY_LEVELS : readDayLevels(raw.dayLevels);
   if (dayLevels === null) return null;
   const priceLine = readPriceLine(raw.priceLine) ?? DEFAULT_PRICE_LINE;
+  const candleColors = readCandleColors(raw.candleColors);
   return {
+    ...(candleColors ? { candleColors } : {}),
     style,
     scale,
     visibleBars,
@@ -498,6 +504,8 @@ export function sanitizeChartSettings(raw: unknown): ChartSettings {
   const showOhlcChange = typeof raw.showOhlcChange === "boolean" ? raw.showOhlcChange : SAVED_CHART_BASE_SETTINGS.showOhlcChange;
   const dayLevels = readDayLevels(raw.dayLevels) ?? DEFAULT_DAY_LEVELS;
   const priceLine = readPriceLine(raw.priceLine) ?? DEFAULT_PRICE_LINE;
+  const candleColors = readCandleColors(raw.candleColors);
+  const painted = candleColors ? { candleColors } : {};
   const compare = isCompareList(raw.compare) ? raw.compare : [];
   const rawPanels = Array.isArray(raw.panels) ? raw.panels : [];
   const validPanels: Panel[] = [];
@@ -511,7 +519,7 @@ export function sanitizeChartSettings(raw: unknown): ChartSettings {
   }
   const rawIndicators = Array.isArray(raw.indicators) ? raw.indicators : null;
   if (rawIndicators === null) {
-    return { ...SAVED_CHART_BASE_SETTINGS, style, scale, visibleBars, rightOffset, showLegend, showOhlcChange, dayLevels, priceLine, compare };
+    return { ...SAVED_CHART_BASE_SETTINGS, ...painted, style, scale, visibleBars, rightOffset, showLegend, showOhlcChange, dayLevels, priceLine, compare };
   }
   const validIndicators: IndicatorConfig[] = [];
   const indicatorIds = new Set<string>();
@@ -525,6 +533,7 @@ export function sanitizeChartSettings(raw: unknown): ChartSettings {
   const panels = prunePanels(validPanels, validIndicators);
   return {
     ...SAVED_CHART_BASE_SETTINGS,
+    ...painted,
     style,
     scale,
     visibleBars,
@@ -667,6 +676,7 @@ function readIndicator(raw: unknown): IndicatorConfig | null {
   const plots = spec.kind !== "custom" || style.plots === undefined ? undefined : readPlotStyles(style.plots);
   if (plots === null) return null;
   const lines = readLineLooks(spec, style.lines);
+  const sign = readSign(spec.kind, style.sign);
   if (spec.kind === "ichimoku" && isRecord(style.ichimoku)) {
     if (isIndicatorColor(style.ichimoku.spanAColor)) colors = setPartColor(spec, colors, "spanA", style.ichimoku.spanAColor);
     if (isIndicatorColor(style.ichimoku.spanBColor)) colors = setPartColor(spec, colors, "spanB", style.ichimoku.spanBColor);
@@ -692,6 +702,7 @@ function readIndicator(raw: unknown): IndicatorConfig | null {
       ...(ichimoku === undefined || ichimoku === null ? {} : { ichimoku }),
       ...(plots === undefined ? {} : { plots }),
       ...(Object.keys(lines).length === 0 ? {} : { lines }),
+      ...(sign ? { sign } : {}),
     },
     ...(axis === undefined || axis === "auto" ? {} : { axis }),
   };

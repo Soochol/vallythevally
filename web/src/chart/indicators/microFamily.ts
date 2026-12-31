@@ -30,7 +30,7 @@ import { kstDateOf } from "../barJump";
 import { microRangeDays } from "../../session/sharedLimits";
 import { type DateRange, dateInRange, missingFromRanges, missingUnchunked } from "../quotes/coverage";
 import type { IndicatorConfig } from "../settings";
-import { indicatorColorValue, type ThemeTokens } from "../theme";
+import { indicatorColorValue, signedTokens, type ThemeTokens } from "../theme";
 import { isIntraday, isRegularTradeTime } from "../../lib/time";
 import {
   bucketInclusiveEndDate,
@@ -767,9 +767,10 @@ export class MicroIndicatorController {
     if (statusText !== null) {
       return { id: config.id, name: specName(spec), color: primary, values: [{ text: statusText, color: tokens.text2 }], state: "ok", panel };
     }
+    const side = signedTokens(tokens, config.style.sign);
     const signed = (value: number | undefined, label = ""): LegendValue => ({
       text: `${label}${value === undefined ? "—" : formatFlowValue(value, spec.unit)}`,
-      color: value === undefined || value === 0 ? tokens.text2 : value > 0 ? tokens.up : tokens.down,
+      color: value === undefined || value === 0 ? tokens.text2 : value > 0 ? side.up : side.down,
     });
     const values: LegendValue[] = [];
     if (lines.includes("flowCum")) values.push(signed(entry?.cum));
@@ -801,12 +802,13 @@ export class MicroIndicatorController {
     if (statusText !== null) {
       return { id: config.id, name: specName(spec), color: primary, values: [{ text: statusText, color: tokens.text2 }], state: "ok", panel };
     }
+    const side = signedTokens(tokens, config.style.sign);
     const values: LegendValue[] = lines.map((lineId, i) => {
       if (lineId === "tapeStrength") {
         const color = indicatorColorValue(tokens, lineColor(spec, config.style.colors, i));
         return { text: `${LINE_LABEL.tapeStrength} ${pt ? formatTapeStrength(pt.strength) : "—"}`, color };
       }
-      const color = !pt ? tokens.text2 : pt.buyRatioPct > 50 ? tokens.up : pt.buyRatioPct < 50 ? tokens.down : tokens.text2;
+      const color = !pt ? tokens.text2 : pt.buyRatioPct > 50 ? side.up : pt.buyRatioPct < 50 ? side.down : tokens.text2;
       const text = `${tapeMetricLabel(spec.metric)} ${pt ? formatTapeMetric(tapeMetricValue(pt, spec.metric), spec.metric) : "—"}`;
       return { text, color };
     });
@@ -866,9 +868,10 @@ export class MicroIndicatorController {
     if (statusText !== null) {
       return { id: config.id, name: specName(spec), color: primary, values: [{ text: statusText, color: tokens.text2 }], state: "ok", panel };
     }
+    const side = signedTokens(tokens, config.style.sign);
     const values: LegendValue[] = lines.map((lineId) => {
       const val = !entry ? null : lineId === "foreignBrokerBar" ? entry.bar : entry.cum;
-      const color = val === null || val === 0 ? tokens.text2 : val > 0 ? tokens.up : tokens.down;
+      const color = val === null || val === 0 ? tokens.text2 : val > 0 ? side.up : side.down;
       return { text: `${LINE_LABEL[lineId]} ${val === null ? "—" : formatFlowValue(val, "shares")}`, color };
     });
     return { id: config.id, name: specName(spec), color: primary, values, state: "ok", panel };

@@ -13,7 +13,9 @@ import { Segmented } from "../ui/Segmented";
 import { Switch } from "../ui/Switch";
 import { DASH_PATTERN } from "../chart-settings/LineSample";
 import { canOverlayPrice, draftSpecShape, hasBarOpacity, hasOverlayHeight, indicatorPeriodNotice, placeErrors, type Draft, type FieldError, type Validate } from "./indicatorForm";
+import { type CandleColors, signRowsOf } from "../../chart/indicators/signLook";
 import { LineRows } from "./LineRows";
+import { SignRows } from "./SignRows";
 import { isLineSwitchField, mainLookOf } from "./lineRows";
 
 const METHODS = [
@@ -62,12 +64,13 @@ export interface NumberFieldRow {
   setText(value: string): void;
 }
 
-export function IndicatorSettingsForm({ draft, errors, onChange, lineSample = true, startBase = INDICATOR_COLORS[0], only, onPeek = () => {}, renderNumber }: {
+export function IndicatorSettingsForm({ draft, errors, onChange, lineSample = true, startBase = INDICATOR_COLORS[0], candle, only, onPeek = () => {}, renderNumber }: {
   draft: Draft;
   errors: readonly FieldError[];
   onChange(draft: Draft): void;
   lineSample?: boolean;
   startBase?: IndicatorColor;
+  candle?: CandleColors;
   only?: "values" | "line";
   onPeek?: (draft: Draft | null) => void;
   renderNumber?: (row: NumberFieldRow) => ReactNode;
@@ -87,7 +90,7 @@ export function IndicatorSettingsForm({ draft, errors, onChange, lineSample = tr
   const fields = KINDS[kind].fields.filter((field) => !byLine || !isLineSwitchField(field.key));
   const showValues = only !== "line" && (!byLine || fields.length > 0);
   const showLine = only !== "values" && lined && !byLine;
-  const showColors = only !== "values" && (showWidth || partControls.length > 0);
+  const showColors = only !== "values" && (showWidth || partControls.length > 0 || signRowsOf(spec).length > 0);
   const notice = showValues ? indicatorPeriodNotice(kind) : null;
   const chartBg = themeKey ? readChartBackgroundHex() : "";
   const css = indicatorCssColor(color, chartBg);
@@ -311,7 +314,8 @@ export function IndicatorSettingsForm({ draft, errors, onChange, lineSample = tr
       {showColors && (
         <section aria-labelledby={`${ids}-line`} className="ind-form-sec">
           <h4 id={`${ids}-line`} className="ind-form-heading">{byLine || showWidth ? "선" : "색"}</h4>
-          <LineRows draft={draft} chartBg={chartBg} startBase={startBase} onPeek={onPeek} onChange={onChange} />
+          {(showWidth || partControls.length > 0) && <LineRows draft={draft} chartBg={chartBg} startBase={startBase} onPeek={onPeek} onChange={onChange} />}
+          <SignRows draft={draft} candle={candle} chartBg={chartBg} onPeek={onPeek} onChange={onChange} />
         </section>
       )}
     </div>

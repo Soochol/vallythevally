@@ -50,7 +50,7 @@ export function customBarColor(paint: CustomPaint, point: Point, tokens: ThemeTo
   const candle = !paint.chosen && paint.tone === "candle";
   const rising = candle ? point.up !== false : point.v >= 0;
   if (point.dim) {
-    const base = candle || followsSign(paint) ? (rising ? tokens.up : tokens.down) : indicatorColorValue(tokens, paint.color);
+    const base = candle ? (rising ? tokens.candleUp : tokens.candleDown) : followsSign(paint) ? (rising ? tokens.up : tokens.down) : indicatorColorValue(tokens, paint.color);
     return mixOpaqueHex(base, tokens.chartBg, SERIES_DIM_MIX);
   }
   if (candle) return withAlpha(rising ? tokens.candleUp : tokens.candleDown, opacity);

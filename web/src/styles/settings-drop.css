@@ -59,6 +59,7 @@
 .drop-pills { display:flex; flex-wrap:wrap; gap:3px; padding:var(--s0) 0; }
 .drop-pill { display:inline-flex; align-items:center; border-radius:15px; transition:background-color var(--dur) var(--ease); }
 .drop-pill[data-on] { background:var(--accent-soft); }
+.cs-candle > span:first-child { padding-left:var(--s3); font-size:var(--fs-s); font-weight:500; }
 .ui-popover[data-drop] .pop-toggle { width:auto; height:var(--drop-pill); padding:0 11px; gap:7px; border-radius:15px; background:none; color:var(--text-3); font-weight:500; white-space:nowrap; }
 .ui-popover[data-drop] .pop-toggle > svg { display:none; }
 .ui-popover[data-drop] .pop-toggle:hover:not(:disabled) { color:var(--text); }

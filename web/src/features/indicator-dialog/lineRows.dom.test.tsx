@@ -119,3 +119,16 @@ test("모두 한 번에는 고른 값만 모든 선에 넣고 나머지는 선�
   expect(lineRowsOf(wide).map((row) => row.paint!.dash)).toEqual(["solid", "dotted", "solid", "solid", "dashed"]);
   expect(lineRowsOf(paintAllLines(wide, { color: "pal-teal-base" })).map((row) => row.paint!.color)).toEqual(Array(5).fill("pal-teal-base"));
 });
+
+test("거래량은 기준을 바꾸면 줄 이름이 바뀌고, 고른 색은 되돌리기로 지운다", async () => {
+  const id = open(KINDS.volume.defaults);
+  expect(screen.queryByRole("button", { name: "되돌리기" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "거래량 증감" }));
+  fireEvent.click(screen.getByRole("button", { name: /^늘어난 봉 색/ }));
+  fireEvent.click(screen.getByRole("button", { name: "청록 #00A993" }));
+  await waitFor(() => expect(saved(id).style.sign).toEqual({ basis: "change", up: "pal-teal-base" }));
+  fireEvent.click(screen.getByRole("button", { name: "한 색" }));
+  expect(screen.getByRole("button", { name: /^막대 색/ })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "되돌리기" }));
+  await waitFor(() => expect(saved(id).style).not.toHaveProperty("sign"));
+});
