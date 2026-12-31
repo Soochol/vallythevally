@@ -1,3 +1,4 @@
+import { openTheme } from "./fixtures/heatmap-view";
 import { toasts } from "./fixtures/toasts";
 import { readFile } from "node:fs/promises";
 import { SUPPORTED_KIND_SPECS, type SupportedDocumentKind } from "../src/features/setup-bundle/types";
@@ -91,8 +92,7 @@ test("히트맵: 테마에 종목 추가·저장 뒤 서버 공용 카탈로그 
   await page.goto("/heatmap?view=list");
 
   const main = page.getByRole("main", { name: "히트맵", exact: true });
-  const semiGroup = main.getByRole("region", { name: "반도체 목록" });
-  await expect(semiGroup).toBeVisible();
+  const semiGroup = await openTheme(page, "반도체");
 
   await semiGroup.getByRole("button", { name: "반도체 종목 추가" }).click();
   const searchBox = semiGroup.getByRole("searchbox", { name: "반도체 종목 검색" });

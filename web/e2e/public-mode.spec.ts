@@ -48,7 +48,7 @@ test("로그인 뒤 차트·순위 창·히트맵이 금지 경로 호출 없이
   expect(scenario.requests.map(pathOf)).toContain("/api/bars");
   await expect(page.getByTestId("key-gate")).toHaveCount(0);
   seedHeatmapThemes(scenario, structuredClone(HEATMAP_TABLE));
-  await page.goto("/heatmap");
+  await page.goto("/heatmap?map=themes");
   await expect(page.getByRole("main", { name: "히트맵", exact: true }).locator('.hm-tile[data-code="005930"]')).toHaveAccessibleName("삼성전자 +2.00%");
   listenerOnlyForbidden(scenario);
 });
@@ -229,7 +229,7 @@ test("공개 모드에서 관심종목 현재가는 60초가 지나도 한 번�
   await expect(row).toContainText("50,000");
 
   seedHeatmapThemes(scenario, structuredClone(HEATMAP_TABLE));
-  await page.goto("/heatmap");
+  await page.goto("/heatmap?map=themes");
   await expect(page.getByRole("main", { name: "히트맵", exact: true }).locator('.hm-tile[data-code="005930"]')).toHaveAccessibleName("삼성전자 +2.00%");
   const boardCalls = () => scenario.requests.map(pathOf).filter((p) => p === "/api/heatmap/board").length;
   expect(boardCalls()).toBe(1);

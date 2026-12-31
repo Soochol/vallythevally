@@ -174,6 +174,7 @@ test("특징 종목 목록이 연속 조회 상한으로 잘리면 고르는 단
 
 const emptyNetLeadersReply = (investor: string, receivedAt: number) => ({
   investor,
+  period: "1",
   receivedAt,
   source: "kiwoom",
   kospi: { netBuy: [], netSell: [] },
@@ -264,6 +265,7 @@ test.describe("390px", () => {
     await expect(phoneScreen).toBeVisible();
     await expect(page.getByTestId("phone-view-row").getByRole("tab")).toHaveText([
       "오늘",
+      "시황",
       "히트맵",
       "수급",
       "업종",

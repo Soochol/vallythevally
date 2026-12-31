@@ -235,6 +235,7 @@ test("AC1: 여섯 화면의 이름 줄과 보기 고르기를 확인하고 중�
   await page.goto("/market");
   await expect(page.getByTestId("phone-view-row").getByRole("tab")).toHaveText([
       "오늘",
+      "시황",
       "히트맵",
       "수급",
       "업종",
