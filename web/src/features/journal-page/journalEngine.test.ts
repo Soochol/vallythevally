@@ -1,4 +1,5 @@
 import { synthesizeDemoBars } from "./demoBars";
+import { symbolRows } from "./symbolRows";
 import { describe, expect, it, vi } from "vitest";
 import { buildBarFillClusters, findBarIndexForFill } from "./journalChartOverlay";
 import {
@@ -6,12 +7,9 @@ import {
   allowedPeriodGrains,
   autoTfForTrades,
   autoTfOf,
-  buildCalendarWeeks,
-  buildDaySymbolGroups,
   buildPeriodPnlRows,
   buildPeriodSparkline,
   buildRoundTrips, compactWonAmount,
-  buildSymbolTableRows,
   computeHistoryQueryRange,
   computePeriodRange,
   defaultPeriodGrain,
@@ -159,23 +157,6 @@ describe("journalEngine", () => {
 
     const exceptSym = trades.filter((t) => matchTradeFilter(t, { ...EMPTY_FILTERS, sym: "042700" }, {}, true, new Map(), "sym"));
     expect(exceptSym).toHaveLength(2);
-  });
-
-  it("달력 주간 합계와 표(일별·종목별) 집계가 기간 범위와 일치한다", () => {
-    const trades = buildRoundTrips(SAMPLE_HISTORY);
-    const range = computePeriodRange({ type: "month", anchor: "2026-11-27" }, trades, "2026-11-27");
-    expect(range).toEqual(["2026-11-01", "2026-11-30"]);
-
-    const cal = buildCalendarWeeks("2026-11-27", range, trades, false);
-    const totalWeekCount = cal.weeks.reduce((s, w) => s + w.weekCount, 0);
-    const totalWeekPnl = cal.weeks.reduce((s, w) => s + w.weekPnl, 0);
-    expect(totalWeekCount).toBe(2);
-    expect(totalWeekPnl).toBe(100_000);
-
-    const bySym = buildSymbolTableRows(trades, false);
-    expect(bySym.map((r) => r.code)).toEqual(["042700", "000660"]);
-    expect(bySym[0]!.summary.net).toBe(160_000);
-    expect(bySym[1]!.summary.net).toBe(-60_000);
   });
 
   it("기간별 이력 조회 범위를 계산하고 월 경계 스윙·주간·전체 기간을 빠짐없이 포함한다", () => {
@@ -377,24 +358,12 @@ describe("journalEngine", () => {
       },
     ]);
 
-    const byTime = buildDaySymbolGroups(trades, "time", -1, false);
-    expect(byTime.map((g) => g.key)).toEqual(["2026-11-27|328130", "2026-11-27|005930", "2026-11-26|328130"]);
-
-    const lunit27 = byTime[0]!;
-    expect(lunit27.trades).toHaveLength(2);
-    expect(lunit27.hasSwing).toBe(true);
-    expect(lunit27.wins).toBe(1);
-    expect(lunit27.losses).toBe(1);
-    expect(lunit27.net).toBe(20_000);
-    expect(autoTfForTrades(lunit27.trades)).toBe("D");
-
-    const byPnl = buildDaySymbolGroups(trades, "pnl", -1, false);
-    expect(byPnl.map((g) => g.key)).toEqual(["2026-11-27|005930", "2026-11-27|328130", "2026-11-26|328130"]);
-
-    const byRet = buildDaySymbolGroups(trades, "ret", -1, false);
-    expect(byRet[0]!.key).toBe("2026-11-27|005930");
-    expect(byRet[0]!.trades).toHaveLength(1);
-    expect(byRet.find((g) => g.key === "2026-11-27|328130")?.trades).toHaveLength(2);
+    const byTime = symbolRows(trades, [], "time", -1, false);
+    expect(byTime.map((row) => [row.code, row.trades.length])).toEqual([["328130", 3], ["005930", 1]]);
+    expect(byTime[0]!.net).toBe(trades.filter((trade) => trade.code === "328130").reduce((sum, trade) => sum + trade.gross, 0));
+    expect(autoTfForTrades(byTime[0]!.trades)).toBe("D");
+    expect(symbolRows(trades, [], "pnl", 1, false).map((row) => row.net)).toEqual(byTime.map((row) => row.net).sort((left, right) => left - right));
+    expect(symbolRows(trades, [], "ret", -1, false)[0]!.code).toBe("005930");
   });
 
   it("봉별 체결 클러스터는 같은 봉의 분할 체결을 건수·총수량·VWAP으로 합산하고 분봉 변경 시 재합산한다", () => {

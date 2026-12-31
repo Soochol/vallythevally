@@ -84,7 +84,7 @@ export const SCENES: { readonly [Id in ScreenId]: SceneOf<Id> } = {
   "page-request": { url: "/requests/request-1", prepare: serveRequests, ready: ".rq-pane", text: "합성 요청 1의 2번째", scroll: ".rq-list" },
   "page-journal": { url: "/journal", prepare: () => undefined, clicks: ["[data-testid=journal-enable-demo]"], ready: ".jrn-row", scroll: ".jrn-rows" },
   "page-journal-rules": { url: "/journal", prepare: () => undefined, clicks: ["[data-testid=journal-enable-demo]", "[data-testid=journal-go-review]"], ready: "[data-testid=journal-where-section]" , scroll: ".page-stage" },
-  "page-journal-analytics": { url: "/journal", prepare: () => undefined, clicks: ["[data-testid=journal-enable-demo]", "[data-testid=journal-go-analytics]"], ready: ".jrn-an-hero", scroll: ".page-stage" },
+  "page-journal-analytics": { url: "/journal", prepare: () => undefined, clicks: ["[data-testid=journal-enable-demo]", "[data-testid=journal-go-analytics]"], ready: ".jrn-income-table", scroll: ".jrn-income-rows" },
   "page-backtest": { url: "/backtest", prepare: (scenario) => { serveBacktest(scenario); }, ready: ".bt-results .page-section-title", scroll: ".bt-report" },
   "page-ops": { url: "/ops", prepare: (scenario) => setupPublicOpsSession(scenario, { roles: ["operator"] }), ready: ".ops-row", scroll: ".page-stage" },
   "page-login": { url: "/login", prepare: (scenario) => { scenario.publicMode.enable(null); scenario.reply("/v1/login-link", { body: { id: "synthetic-offer", verified: "email", email: "synthetic@example.test", candidates: ["google"] } }); }, ready: "main", text: "synthetic@example.test" },

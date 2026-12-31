@@ -91,7 +91,7 @@ for (const [layout, phone] of [["데스크톱", false], ["휴대폰", true]] as 
     const shownNet = `+${net.toLocaleString("ko-KR")}원`;
     await expect(total).toContainText(shownNet);
     const sales = page.getByTestId(phone ? "phone-journal-sale-row" : "journal-sale-row-005930");
-    await expect(sales).toHaveCount(2);
+    await expect(sales).toHaveCount(phone ? 2 : 1);
     const askAll = page.getByTestId("journal-all-fills");
     await expect(askAll).toBeVisible();
     const askedBefore = (day: string) => fillDaysAsked(kiwoom).filter((asked) => asked < day);
@@ -99,19 +99,20 @@ for (const [layout, phone] of [["데스크톱", false], ["휴대폰", true]] as 
 
     await sales.first().click();
     await expect(page.getByTestId(phone ? "phone-journal-trade-row" : "journal-trade-row-005930")).toBeVisible();
-    await expect(sales).toHaveCount(1);
+    await expect(sales).toHaveCount(phone ? 1 : 0);
     await expect(total).toContainText(shownNet);
-    await expect.poll(() => askedBefore("20261001").length).toBe(11);
-    expect(askedBefore("20260521")).toEqual([]);
+    await expect.poll(() => askedBefore("20261001").length).toBe(phone ? 11 : 22);
+    expect(askedBefore("20260521").length).toBe(phone ? 0 : 11);
+    if (!phone) await expect(page.getByTestId("journal-candle-chart")).toHaveAttribute("data-trade-count", "2");
 
     await askAll.click();
-    await expect.poll(() => askedBefore("20261001").length).toBeGreaterThan(11);
+    await expect.poll(() => askedBefore("20261001").length).toBeGreaterThan(22);
     await expect(askAll).toHaveCount(0);
     await expect(total).toContainText(shownNet);
   });
 }
 
-test("수익 분석은 체결을 받기 전에 실현손익으로 손익과 월별 달력을 그리고 건수는 비운다", async ({ page, context, scenario, kiwoom, gateway }) => {
+test("수익 현황은 체결을 받기 전에 실현손익으로 손익과 월별 표를 그리고 건수는 비운다", async ({ page, context, scenario, kiwoom, gateway }) => {
   await page.clock.setSystemTime(TRADING_DAY_MORNING);
   gateway.engineClockRate = HISTORY_CLOCK_RATE;
   await showDirectMeta(context, gateway);
@@ -124,11 +125,11 @@ test("수익 분석은 체결을 받기 전에 실현손익으로 손익과 월�
   kiwoom.apiAnswer = (request) => realized(request) ?? fills(request);
   await openDirectJournal(page, kiwoom);
   await page.goto("/journal/analytics");
-  await page.getByRole("radio", { name: "년", exact: true }).or(page.getByRole("button", { name: "년", exact: true })).first().click();
+  await page.getByRole("button", { name: "월간", exact: true }).click();
   const net = 20 * 2_000 - COST.fee - COST.tax;
-  await expect(page.getByTestId("analytics-net-pnl")).toContainText(`+${net.toLocaleString("ko-KR")}`);
-  await expect(page.getByTestId("period-pnl-total")).toContainText(net.toLocaleString("ko-KR"));
-  await expect(page.getByTestId("period-pnl-total")).toContainText("—");
+  await expect(page.getByTestId("income-total")).toContainText(`+${net.toLocaleString("ko-KR")}원`);
+  await expect(page.getByTestId("income-row-2026-06-01")).toContainText(net.toLocaleString("ko-KR"));
+  await expect(page.getByTestId("income-row-2026-06-01")).toContainText("—");
   await expect(page.getByTestId("journal-all-fills")).toBeVisible();
   expect(fillDaysAsked(kiwoom).filter((day) => day < "20261001")).toEqual([]);
 });

@@ -187,7 +187,7 @@ test("복기 분석의 어디서 벌고 잃었나로 거르면 매매복기 목�
   await setupDirectJournal(page, context, scenario, kiwoom, gateway);
 
   await expect(page.getByTestId("journal-page")).toBeVisible();
-  await expect(page.getByTestId("journal-list-count")).toHaveText("거래 2건");
+  await expect(page.getByTestId("journal-list-count")).toHaveText("2종목");
   await expect(page.getByTestId("journal-candle-chart")).toBeVisible();
   await expect(page.getByTestId("journal-where-section")).toHaveCount(0);
 
@@ -217,9 +217,9 @@ test("복기 분석의 어디서 벌고 잃었나로 거르면 매매복기 목�
   await expect(page.getByTestId("journal-token-matrixCell")).toBeVisible();
   await matched(page).click();
   await expect(page).toHaveURL(/\/journal$/);
-  await expect(page.getByTestId("journal-list-count")).toHaveText("거래 1건");
+  await expect(page.getByTestId("journal-list-count")).toHaveText("1종목");
   await page.keyboard.press("Escape");
-  await expect(page.getByTestId("journal-list-count")).toHaveText("거래 2건");
+  await expect(page.getByTestId("journal-list-count")).toHaveText("2종목");
 
   await page.getByTestId("journal-memo-input").fill("시초 거래대금 돌파 확인");
   await expect(page.getByTestId("journal-memo-input")).toHaveValue("시초 거래대금 돌파 확인");
@@ -231,7 +231,7 @@ test("복기 분석의 어디서 벌고 잃었나로 거르면 매매복기 목�
 test("어디서 벌고 잃었나는 표본이 8건 이상이면 기대값 지도를 기본 표시하고 방식·보유 카드 필터를 연동한다", async ({ page, context, scenario, kiwoom, gateway }) => {
   await setupDirectJournal(page, context, scenario, kiwoom, gateway, RICH_DAYS);
 
-  await expect(page.getByTestId("journal-list-count")).toHaveText("거래 8건");
+  await expect(page.getByTestId("journal-list-count")).toHaveText("8종목");
   await openReview(page);
   await expect(page.getByTestId("journal-chart-quad")).toBeVisible();
   await expect(page.getByTestId("journal-where-style-auto-note")).toHaveCount(0);
@@ -258,73 +258,53 @@ test("어디서 벌고 잃었나는 표본이 8건 이상이면 기대값 지도
   await expect(page.getByTestId("journal-token-hold")).toBeVisible();
 });
 
-test("/journal과 /journal/analytics 2페이지가 분리되어 오가며 날짜·행 클릭 시 복기로 점프한다", async ({ page, context, scenario, kiwoom, gateway }) => {
-  await setupDirectJournal(page, context, scenario, kiwoom, gateway);
+test("수익 현황에서 연간 → 월간 → 일간으로 좁히고 날을 누르면 매매복기가 그날로 열린다", async ({ page, context, scenario, kiwoom, gateway }) => {
+  await setupDirectJournal(page, context, scenario, kiwoom, gateway, MULTI_PERIOD_DAYS, MULTI_PERIOD_NOW, MULTI_PERIOD_OLDEST);
 
   await page.getByTestId("journal-go-analytics").click();
   await expect(page).toHaveURL(/\/journal\/analytics$/);
-  await expect(page.getByTestId("journal-analytics-view")).toBeVisible();
-  await expect(page.getByTestId("journal-where-section")).toHaveCount(0);
+  const period = page.getByTestId("income-period");
+  await expect(period).toHaveText("2026년 3월");
+  await expect(page.getByTestId("income-row-2026-03-05")).toContainText("1건");
 
-  const afterCostText = await page.getByTestId("analytics-net-pnl").innerText();
-  await page.getByTestId("analytics-cost-switch").click();
-  await expect(page.getByTestId("analytics-net-pnl")).not.toHaveText(afterCostText);
-  await page.getByTestId("analytics-cost-switch").click();
+  await page.getByRole("group", { name: "묶는 단위" }).getByRole("button", { name: "연간", exact: true }).click();
+  await expect(period).toHaveText("2025년 – 2026년");
+  await expect(page.getByTestId("income-row-2025-01-01")).toBeVisible({ timeout: 30_000 });
+  await page.getByTestId("income-row-2026-01-01").click();
+  await expect(period).toHaveText("2026년");
+  await expect(page.getByTestId("income-row-2026-01-01")).toBeVisible();
 
-  await page.getByRole("group", { name: "기간별 보기" }).getByRole("button", { name: "달력", exact: true }).click();
-  await page.getByTestId("analytics-cal-day-2026-11-02").click();
+  await page.getByTestId("income-row-2026-02-01").click();
+  await expect(period).toHaveText("2026년 2월");
+  await page.getByRole("button", { name: "2월 12일 목 열기" }).click();
   await expect(page).toHaveURL(/\/journal$/);
-  await expect(page.getByTestId("journal-period-label")).toContainText("2026.11.02");
-
-  await page.getByTestId("journal-go-analytics").click();
-  await page.getByRole("group", { name: "기간 단위" }).getByRole("button", { name: "월", exact: true }).click();
-  await page.getByRole("group", { name: "기간별 보기" }).getByRole("button", { name: "종목별 표", exact: true }).click();
-  await page.getByTestId("analytics-table-row-005930").click();
-  await expect(page).toHaveURL(/\/journal$/);
-  await expect(page.getByTestId("journal-list-count")).toHaveText("거래 1건");
-  await expect(page.getByTestId("journal-detail-name")).toHaveText("삼성전자");
+  await expect(page.getByTestId("journal-period-label")).toContainText("2026.02.12");
+  await expect(page.getByTestId("journal-list-count")).toHaveText("1종목");
+  await expect(page.getByTestId("journal-detail-name")).toHaveText("한미반도체");
 });
 
-test("/journal과 /journal/analytics에서 과거 기간(주·월·이전월·년·전체) 체결이 모두 조회된다", async ({ page, context, scenario, kiwoom, gateway }) => {
+test("/journal에서 과거 기간(주·월·이전월·전체) 체결이 모두 조회된다", async ({ page, context, scenario, kiwoom, gateway }) => {
   await setupDirectJournal(page, context, scenario, kiwoom, gateway, MULTI_PERIOD_DAYS, MULTI_PERIOD_NOW, MULTI_PERIOD_OLDEST);
   await page.getByRole("group", { name: "기간 단위" }).getByRole("button", { name: "월", exact: true }).click();
 
-  await expect(page.getByTestId("journal-list-count")).toHaveText("거래 4건");
+  await expect(page.getByTestId("journal-list-count")).toHaveText("4종목");
   await expect(page.getByTestId("journal-trade-row-064350")).toBeVisible();
   await expect(page.getByTestId("journal-trade-row-012450")).toBeVisible();
 
   await page.getByRole("group", { name: "기간 단위" }).getByRole("button", { name: "주", exact: true }).click();
-  await expect(page.getByTestId("journal-list-count")).toHaveText("거래 3건");
+  await expect(page.getByTestId("journal-list-count")).toHaveText("3종목");
   await expect(page.getByTestId("journal-trade-row-012450")).toBeVisible();
 
   await page.getByRole("group", { name: "기간 단위" }).getByRole("button", { name: "월", exact: true }).click();
   await page.getByRole("button", { name: "이전 기간", exact: true }).click();
   await expect(page.getByTestId("journal-period-label")).toContainText("2026년 2월");
-  await expect(page.getByTestId("journal-list-count")).toHaveText("거래 1건");
+  await expect(page.getByTestId("journal-list-count")).toHaveText("1종목");
   await expect(page.getByTestId("journal-trade-row-042700")).toBeVisible();
   expect(fillDaysAsked(kiwoom)).toContain("20260212");
 
-  await page.getByTestId("journal-go-analytics").click();
-  await expect(page).toHaveURL(/\/journal\/analytics$/);
-  await expect(page.getByTestId("analytics-period-label")).toContainText("2026년 2월");
-
-  await page.getByRole("group", { name: "기간별 보기" }).getByRole("button", { name: "달력", exact: true }).click();
-  await expect(page.getByTestId("analytics-cal-day-2026-02-12")).toContainText("1건");
-
-  await page.getByRole("group", { name: "기간 단위" }).getByRole("button", { name: "년", exact: true }).click();
-  await expect(page.getByTestId("analytics-period-label")).toContainText("2026년");
-  await expect(page.getByTestId("period-pnl-row-2026-01")).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByTestId("period-pnl-row-2026-02")).toBeVisible();
-  await expect(page.getByTestId("period-pnl-row-2026-03")).toBeVisible();
-
   await page.getByRole("group", { name: "기간 단위" }).getByRole("button", { name: "전체", exact: true }).click();
-  await expect(page.getByTestId("period-pnl-row-2025-12")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("journal-trade-row-035420")).toBeVisible({ timeout: 30_000 });
   expect(fillDaysAsked(kiwoom)).toContain("20251231");
-
-  await page.getByTestId("period-pnl-jump-2025-12").click();
-  await expect(page).toHaveURL(/\/journal$/);
-  await expect(page.getByTestId("journal-period-label")).toContainText("2025년 12월");
-  await expect(page.getByTestId("journal-trade-row-035420")).toBeVisible();
 });
 
 test("/journal 상단 요약 띠가 기간 단위마다 그 기간의 실현손익과 전체 기간 안내를 보인다", async ({ page, context, scenario, kiwoom, gateway }) => {
@@ -336,96 +316,34 @@ test("/journal 상단 요약 띠가 기간 단위마다 그 기간의 실현손�
   await expect(band).not.toContainText("대비");
   await expect(band).not.toContainText("최근 365일 + 저장분");
   const listCount = page.getByTestId("journal-list-count");
-  await expect(listCount).toHaveText("거래 4건");
+  await expect(listCount).toHaveText("4종목");
   await expect(page.getByTestId("journal-summary-net")).toHaveAttribute("title", /실현손익, 비용/);
 
   const monthNet = await page.getByTestId("journal-summary-net").innerText();
 
   await page.getByRole("group", { name: "기간 단위" }).getByRole("button", { name: "일", exact: true }).click();
-  await expect(listCount).toHaveText("거래 2건");
+  await expect(listCount).toHaveText("2종목");
   await expect(page.getByTestId("journal-summary-net")).not.toHaveText(monthNet);
 
   await page.getByRole("group", { name: "기간 단위" }).getByRole("button", { name: "주", exact: true }).click();
-  await expect(listCount).toHaveText("거래 3건");
+  await expect(listCount).toHaveText("3종목");
 
   await page.getByRole("group", { name: "기간 단위" }).getByRole("button", { name: "년", exact: true }).click();
-  await expect(listCount).toHaveText("거래 6건", { timeout: 30_000 });
+  await expect(listCount).toHaveText("6종목", { timeout: 30_000 });
 
   await page.getByRole("group", { name: "기간 단위" }).getByRole("button", { name: "전체", exact: true }).click();
-  await expect(listCount).toHaveText("거래 7건", { timeout: 30_000 });
+  await expect(listCount).toHaveText("7종목", { timeout: 30_000 });
   await expect(band).toContainText("최근 365일 + 저장분");
-
-  await page.getByTestId("journal-go-analytics").click();
-  await expect(page).toHaveURL(/\/journal\/analytics$/);
-  await expect(page.getByTestId("period-pnl-section")).toBeVisible();
-});
-
-test("/journal/analytics 기간별 손익 표가 년→월→주→일→/journal 드릴다운·빵부스러기·정렬·빈 기간·접기를 지원한다", async ({ page, context, scenario, kiwoom, gateway }) => {
-  await setupDirectJournal(page, context, scenario, kiwoom, gateway, MULTI_PERIOD_DAYS, MULTI_PERIOD_NOW, MULTI_PERIOD_OLDEST);
-  await page.getByTestId("journal-go-analytics").click();
-
-  const section = page.getByTestId("period-pnl-section");
-  await expect(section).toBeVisible();
-
-  await page.getByRole("group", { name: "기간 단위" }).getByRole("button", { name: "전체", exact: true }).click();
-  await expect(section).toContainText("최근 365일 + 저장분");
-
-  await page.getByRole("group", { name: "기간 묶음 단위" }).getByRole("button", { name: "년별", exact: true }).click();
-  await expect(page.getByTestId("period-pnl-row-2026")).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByTestId("period-pnl-row-2025")).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByTestId("period-pnl-total")).toContainText("7건", { timeout: 30_000 });
-  await expect(page.getByTestId("period-pnl-avg")).toContainText("행 평균 (2개 기간)");
-
-  await page.getByTestId("period-pnl-sort-pnl").click();
-  await page.getByTestId("period-pnl-col-rr").click();
-  await expect(section.locator("thead")).toContainText("손익비");
-
-  await page.getByTestId("period-pnl-row-2026").click();
-  await expect(page.getByTestId("period-pnl-crumbs")).toContainText("2026년");
-  await expect(page.getByTestId("period-pnl-row-2026-03")).toBeVisible();
-
-  await page.getByTestId("period-pnl-row-2026-03").click();
-  await expect(page.getByTestId("period-pnl-crumbs")).toContainText("2026년 3월");
-  await expect(page.getByTestId("period-pnl-row-2026-03-16")).toContainText("진행 중");
-  await expect(page.getByTestId("period-pnl-row-2026-03-02")).toBeVisible();
-  await expect(page.getByTestId("period-pnl-row-2026-03-09")).toHaveCount(0);
-
-  await page.getByTestId("period-pnl-empty-toggle").click();
-  await expect(page.getByTestId("period-pnl-row-2026-03-09")).toBeVisible();
-  await page.getByTestId("period-pnl-empty-toggle").click();
-  await expect(page.getByTestId("period-pnl-row-2026-03-09")).toHaveCount(0);
-
-  await page.getByTestId("period-pnl-row-2026-03-16").click();
-  await expect(page.getByTestId("period-pnl-row-2026-03-17")).toBeVisible();
-  await expect(page.getByTestId("period-pnl-row-2026-03-16")).toBeVisible();
-
-  await page.keyboard.press("Backspace");
-  await expect(page.getByTestId("period-pnl-row-2026-03-16")).toBeVisible();
-
-  await page.getByTestId("period-pnl-crumb-0").click();
-  await expect(page.getByTestId("period-pnl-row-2025")).toBeVisible();
-
-  await page.getByTestId("period-pnl-collapse").click();
-  await expect(page.getByTestId("period-pnl-row-2025")).toHaveCount(0);
-  await page.getByTestId("period-pnl-collapse").click();
-  await expect(page.getByTestId("period-pnl-row-2025")).toBeVisible();
-
-  await page.getByTestId("period-pnl-row-2026").click();
-  await page.getByTestId("period-pnl-row-2026-03").click();
-  await page.getByTestId("period-pnl-row-2026-03-16").click();
-  await page.getByTestId("period-pnl-row-2026-03-17").click();
-  await expect(page).toHaveURL(/\/journal$/);
-  await expect(page.getByTestId("journal-period-label")).toContainText("2026.03.17");
 });
 
 test("장기 과거 기간이 나눠 동기화되면 자동으로 이어 받아 과거 거래를 채운다", async ({ page, context, scenario, kiwoom, gateway }) => {
   await setupDirectJournal(page, context, scenario, kiwoom, gateway, MULTI_PERIOD_DAYS, MULTI_PERIOD_NOW, MULTI_PERIOD_OLDEST);
   await page.getByRole("group", { name: "기간 단위" }).getByRole("button", { name: "월", exact: true }).click();
-  await expect(page.getByTestId("journal-list-count")).toHaveText("거래 4건");
+  await expect(page.getByTestId("journal-list-count")).toHaveText("4종목");
   const beforeYear = fillDaysAsked(kiwoom).length;
 
   await page.getByRole("group", { name: "기간 단위" }).getByRole("button", { name: "년", exact: true }).click();
-  await expect(page.getByTestId("journal-list-count")).toHaveText("거래 6건", { timeout: 30_000 });
+  await expect(page.getByTestId("journal-list-count")).toHaveText("6종목", { timeout: 30_000 });
   await expect(page.getByTestId("journal-trade-row-005380")).toBeVisible();
   expect(fillDaysAsked(kiwoom).length - beforeYear).toBeGreaterThan(20);
 });
@@ -560,7 +478,7 @@ test("과거일 분봉 점프가 비어 있으면 당일 봉이나 합성 봉을
   );
 
   await setupDirectJournal(page, context, scenario, kiwoom, gateway, crossMonthDays, new Date("2026-11-03T10:30:00+09:00"));
-  await expect(page.getByTestId("journal-list-count")).toHaveText("거래 1건");
+  await expect(page.getByTestId("journal-list-count")).toHaveText("1종목");
   await expect(page.getByTestId("journal-trade-row-035420")).toBeVisible();
 
   await page.getByRole("group", { name: "봉 주기" }).getByRole("button", { name: "1분", exact: true }).click();
@@ -569,7 +487,7 @@ test("과거일 분봉 점프가 비어 있으면 당일 봉이나 합성 봉을
   await expect(page.getByTestId("journal-candle-chart")).toHaveAttribute("data-bar-count", "0");
 });
 
-test("같은 날 같은 종목 다회 거래를 좌측 슬림 카드로 묶고 우측 회차 탭과 체결 행 스포트라이트로 복기한다", async ({ page, context, scenario, kiwoom, gateway }) => {
+test("여러 날 매매한 종목은 한 줄로 묶고 기간과 상관없이 모든 매매를 차트와 체결 내역에 보인다", async ({ page, context, scenario, kiwoom, gateway }) => {
   const groupedDays: readonly HistoryDayFixture[] = [
     {
       day: "2026-11-02",
@@ -596,41 +514,58 @@ test("같은 날 같은 종목 다회 거래를 좌측 슬림 카드로 묶고 �
   await setupDirectJournal(page, context, scenario, kiwoom, gateway, groupedDays, new Date("2026-11-03T10:30:00+09:00"));
   await page.getByRole("group", { name: "기간 단위" }).getByRole("button", { name: "월", exact: true }).click();
 
-  await expect(page.getByTestId("journal-list-count")).toHaveText("거래 4건");
-  const lunitRows = page.getByTestId("journal-trade-row-328130");
-  await expect(lunitRows).toHaveCount(2);
+  await expect(page.getByTestId("journal-list-count")).toHaveText("2종목");
+  const lunit = page.getByTestId("journal-trade-row-328130");
+  await expect(lunit).toHaveCount(1);
+  await expect(lunit).toHaveAttribute("data-group-count", "3");
+  await expect(lunit).toContainText("3번 매매");
+  await expect(lunit).toHaveAttribute("aria-selected", "true");
 
-  const lunitTodayRow = page.locator('[data-group-key="2026-11-03|328130"]');
-  await expect(lunitTodayRow).toHaveAttribute("data-group-count", "2");
-  await expect(lunitTodayRow).toContainText("2건");
-  await expect(lunitTodayRow).toHaveAttribute("aria-selected", "true");
+  const chart = page.getByTestId("journal-candle-chart");
+  await expect(chart).toHaveAttribute("data-trade-count", "3");
+  await expect(chart).toHaveAttribute("data-tf", "D");
+  await expect(page.getByTestId("journal-detail-when")).toHaveText("지금까지 3번 매매");
+  await expect(page.getByTestId("journal-replay-open")).toHaveText("▶ 11.03 호가 복기");
+  const memos = page.getByTestId("journal-symbol-memos");
+  await expect(memos.getByRole("button")).toHaveCount(3);
 
-  await expect(page.getByTestId("journal-rt-tabs")).toBeVisible();
-  await expect(page.getByTestId("journal-rt-tab-all")).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByTestId("journal-candle-chart")).toHaveAttribute("data-trade-count", "2");
-  await expect(page.getByTestId("journal-group-memos")).toBeVisible();
-
-  await page.getByTestId("journal-rt-tab-1").click();
-  await expect(page.getByTestId("journal-rt-tab-1")).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByTestId("journal-candle-chart")).toHaveAttribute("data-trade-count", "1");
-  await page.getByTestId("journal-memo-input").fill("09:06 3분할 돌파 진입");
-  await expect(page.getByTestId("journal-memo-input")).toHaveValue("09:06 3분할 돌파 진입");
+  const fills = page.locator(".jrn-fills tbody tr");
+  const oldest = fills.last();
+  await oldest.hover();
+  await expect(oldest).toHaveAttribute("data-fill-highlighted", "true");
+  await oldest.click();
+  await expect(page.getByTestId("journal-replay-open")).toHaveText("▶ 11.02 호가 복기");
+  await expect(chart).toHaveAttribute("data-trade-count", "3");
+  await expect(fills.first()).toHaveAttribute("data-other", "");
+  await expect(oldest).not.toHaveAttribute("data-other", /.*/);
+  await page.getByTestId("journal-memo-input").fill("첫날 돌파 진입");
+  await expect(page.getByTestId("journal-memo-input")).toHaveValue("첫날 돌파 진입");
   await page.getByTestId("journal-memo-input").blur();
 
-  const firstFillRow = page.locator(".jrn-fills tbody tr").first();
-  await firstFillRow.hover();
-  await expect(firstFillRow).toHaveAttribute("data-fill-highlighted", "true");
+  await page.getByTestId("journal-show-all").click();
+  await expect(memos).toContainText("첫날 돌파 진입");
+  await expect(page.getByTestId("journal-show-all")).toHaveCount(0);
 
-  await page.getByTestId("journal-rt-tab-all").click();
-  await expect(page.getByTestId("journal-group-memos")).toContainText("09:06 3분할 돌파 진입");
-
-  await page.getByRole("group", { name: "정렬" }).getByRole("button", { name: "손익", exact: true }).click();
-  await expect(page.locator('[data-group-key="2026-11-03|328130"]')).toHaveAttribute("data-group-count", "2");
-  await page.getByRole("group", { name: "정렬" }).getByRole("button", { name: "수익률", exact: true }).click();
-  await expect(page.locator('[data-group-key="2026-11-03|328130"]')).toHaveAttribute("data-group-count", "2");
+  await page.getByRole("group", { name: "기간 단위" }).getByRole("button", { name: "일", exact: true }).click();
+  await expect(lunit).toHaveAttribute("data-group-count", "2");
+  await expect(chart).toHaveAttribute("data-trade-count", "3");
 });
 
-test("같은 날 KRX+NXT 혼합 거래 그룹을 선택하면 combined 거래소로 봉을 조회하고 단일 거래 탭에서는 해당 거래소를 조회한다", async ({ page, context, scenario, kiwoom, gateway }) => {
+test("남은 것만 볼 때 메모를 쓰면 목록에서 빠져도 쓰던 매매에 끝까지 남는다", async ({ page, context, scenario, kiwoom, gateway }) => {
+  await setupDirectJournal(page, context, scenario, kiwoom, gateway);
+  await expect(page.getByTestId("journal-list-count")).toHaveText("2종목");
+  await page.getByRole("button", { name: "남은 것만", exact: true }).click();
+  await page.getByTestId("journal-trade-row-005930").click();
+  const memo = page.getByTestId("journal-memo-input");
+  await memo.pressSequentially("눌림에서 샀다");
+  await expect(memo).toHaveValue("눌림에서 샀다");
+  await expect(page.getByTestId("journal-detail-name")).toHaveText("삼성전자");
+  await expect(page.getByTestId("journal-trade-row-005930")).toHaveCount(0);
+  await page.getByTestId("journal-trade-row-000660").click();
+  await expect(memo).not.toHaveValue(/눌림/);
+});
+
+test("같은 날 KRX+NXT 로 나눠 매매한 종목은 combined 거래소로 봉을 조회하고 매매 하나를 골라도 봉을 다시 받지 않는다", async ({ page, context, scenario, kiwoom, gateway }) => {
   const mixedDays: readonly HistoryDayFixture[] = [
     {
       day: "2026-11-02",
@@ -654,13 +589,10 @@ test("같은 날 KRX+NXT 혼합 거래 그룹을 선택하면 combined 거래소
   await expect(page.getByTestId("journal-candle-chart")).toHaveAttribute("data-trade-count", "2");
   await expect.poll(() => requestedVenues.includes("combined")).toBe(true);
 
-  await page.getByTestId("journal-rt-tab-1").click();
-  await expect(page.getByTestId("journal-candle-chart")).toHaveAttribute("data-trade-count", "1");
-  await expect.poll(() => requestedVenues.includes("krx")).toBe(true);
-
-  await page.getByTestId("journal-rt-tab-2").click();
-  await expect(page.getByTestId("journal-candle-chart")).toHaveAttribute("data-trade-count", "1");
-  await expect.poll(() => requestedVenues.includes("nxt")).toBe(true);
+  await page.getByTestId("journal-symbol-memos").getByRole("button").first().click();
+  await expect(page.getByTestId("journal-show-all")).toBeVisible();
+  await expect(page.getByTestId("journal-candle-chart")).toHaveAttribute("data-trade-count", "2");
+  expect(new Set(requestedVenues)).toEqual(new Set(["combined"]));
 });
 
 test("선택한 봉 주기가 다른 거래 선택, 다른 페이지 왕복, 새로고침 뒤에도 유지된다", async ({ page, context, scenario, kiwoom, gateway }) => {
@@ -698,7 +630,7 @@ test("선택한 봉 주기가 다른 거래 선택, 다른 페이지 왕복, 새
 
   await page.getByTestId("journal-go-analytics").click();
   await expect(page).toHaveURL(/\/journal\/analytics$/);
-  await expect(page.getByTestId("journal-analytics-view")).toBeVisible();
+  await expect(page.getByTestId("income-view")).toBeVisible();
 
   requestedBars.length = 0;
   await page.getByTestId("journal-back-btn").click();
@@ -894,7 +826,7 @@ const journalDocumentFailure = { status: 500, body: { code: "internal", message:
 
 test("직결 일지의 매매패턴 분석은 화면에 들어올 때 일지 문서에서 진입 자리를 받아 축 카드를 그린다", async ({ page, context, scenario, kiwoom, gateway }) => {
   await setupDirectJournal(page, context, scenario, kiwoom, gateway, RICH_DAYS);
-  await expect(page.getByTestId("journal-list-count")).toHaveText("거래 8건");
+  await expect(page.getByTestId("journal-list-count")).toHaveText("8종목");
 
   await openReview(page);
   const section = page.getByTestId("journal-pattern-section");
@@ -934,7 +866,7 @@ test("직결 일지의 진입 자리를 받지 못하면 섹션에 다시 시도
     () => (failing ? journalDocumentFailure : { status: 404, body: { code: "document_not_found", message: "문서가 없습니다" } }),
   );
   await setupDirectJournal(page, context, scenario, kiwoom, gateway);
-  await expect(page.getByTestId("journal-list-count")).toHaveText("거래 2건");
+  await expect(page.getByTestId("journal-list-count")).toHaveText("2종목");
   await openReview(page);
   await page.getByTestId("journal-pattern-section").scrollIntoViewIfNeeded();
   await expect(page.getByTestId("journal-pattern-state")).toContainText("진입 자리를 불러오지 못했습니다");
@@ -1001,7 +933,7 @@ test("이렇게 했다면은 규칙의 효과를 다시 계산해 저장하고, 
     if (symbol !== null) receivedBars.add(symbol);
   });
   await setupDirectJournal(page, context, scenario, kiwoom, gateway, RICH_DAYS, new Date("2026-11-02T20:00:00+09:00"));
-  await expect(page.getByTestId("journal-list-count")).toHaveText("거래 8건");
+  await expect(page.getByTestId("journal-list-count")).toHaveText("8종목");
   await expect(page.getByTestId("journal-sync-status")).toHaveCount(0);
 
   await openReview(page);
@@ -1038,6 +970,7 @@ test("단축키는 매매를 오가고 복기를 재생하며 메모로 옮긴�
   await setupDirectJournal(page, context, scenario, kiwoom, gateway, RICH_DAYS, new Date("2026-11-02T20:00:00+09:00"));
   const rows = page.locator("[data-group-key]");
   const picked = (index: number) => expect(rows.nth(index)).toHaveAttribute("aria-selected", "true");
+  await page.getByTestId("journal-replay-open").click();
   await expect(page.getByTestId("journal-replay-play")).toBeEnabled();
   await picked(0);
   await page.keyboard.press("j");
@@ -1056,7 +989,7 @@ test("단축키는 매매를 오가고 복기를 재생하며 메모로 옮긴�
   await expect(replayPlay).toHaveText("❚❚ 멈춤");
   await page.keyboard.press(" ");
   await page.keyboard.press("Escape");
-  await expect(page.getByTestId("journal-replay").getByRole("button", { name: "닫기" })).toHaveCount(0);
+  await expect(page.getByTestId("journal-candle-chart")).not.toHaveAttribute("data-replay-at", /./);
 
   const dialog = page.getByRole("dialog", { name: "단축키", exact: true });
   await page.keyboard.press("?");
@@ -1076,7 +1009,7 @@ test("종목 이름이 아주 길고 움직임 줄이기를 켜도 화면이 옆
   const longName = "아주긴이름의합성상장지수펀드커버드콜액티브월배당플러스(합성)".repeat(2);
   const days = RICH_DAYS.map((day) => ({ ...day, executions: day.executions.map((fill) => (fill.code === "005930" ? { ...fill, name: longName } : fill)) }));
   await setupDirectJournal(page, context, scenario, kiwoom, gateway, days);
-  await expect(page.getByTestId("journal-list-count")).toHaveText("거래 8건");
+  await expect(page.getByTestId("journal-list-count")).toHaveText("8종목");
   const expectFits = async () => {
     for (const width of [1024, 1280, 1440]) {
       await page.setViewportSize({ width, height: 900 });
@@ -1155,14 +1088,15 @@ test("아래에 떠 있는 매매 복기 조작 줄은 캡처에서 가려지고
 });
 
 for (const width of [1920, 1100]) {
-  test(`${width}px에서 복기와 수익 분석을 오가도 떠 있는 조작 줄의 단추가 움직이지 않는다`, async ({ page, context, scenario, kiwoom, gateway }) => {
+  test(`${width}px에서 복기와 수익 현황을 오가도 떠 있는 조작 줄의 단추가 움직이지 않는다`, async ({ page, context, scenario, kiwoom, gateway }) => {
     await page.setViewportSize({ width, height: 900 });
     await setupDirectJournal(page, context, scenario, kiwoom, gateway, [], JOURNAL_NOW);
     await page.getByTestId("journal-enable-demo").click();
     const bar = page.locator(".page-float-bar");
     const month = bar.getByRole("group", { name: "기간 단위" }).getByRole("button", { name: "월", exact: true });
-    const places = async () => {
-      const boxes = await Promise.all([bar, page.getByTestId("journal-back-btn"), page.getByTestId("journal-go-analytics"), month].map((item) => item.boundingBox()));
+    const tabs = [bar, page.getByTestId("journal-back-btn"), page.getByTestId("journal-go-analytics")];
+    const places = async (items = [...tabs, month]) => {
+      const boxes = await Promise.all(items.map((item) => item.boundingBox()));
       return boxes.map((box) => [Math.round(box!.x), Math.round(box!.y + box!.height)]);
     };
     await month.click();
@@ -1171,8 +1105,8 @@ for (const width of [1920, 1100]) {
     await openReview(page);
     expect(await places()).toEqual(studio);
     await page.getByTestId("journal-go-analytics").click();
-    await expect(bar.getByTestId("analytics-cost-switch")).toBeVisible();
-    expect(await places()).toEqual(studio);
+    await expect(bar.getByTestId("income-period")).toBeVisible();
+    expect(await places(tabs)).toEqual(studio.slice(0, tabs.length));
     await page.getByTestId("journal-back-btn").click();
     await expect(bar.getByRole("combobox", { name: "종목 거르기" })).toBeVisible();
     expect(await places()).toEqual(studio);

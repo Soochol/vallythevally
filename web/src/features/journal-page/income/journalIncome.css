@@ -1,0 +1,92 @@
+.jrn-income { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.jrn-income-top { display: grid; flex: none; grid-template-columns: 320px minmax(0, 1fr); gap: var(--s6); box-sizing: border-box; height: 42%; min-height: 264px; padding-bottom: var(--s3); border-bottom: 1px solid var(--line); }
+.jrn-income-sum h2 { margin: 0; color: var(--text-2); font-size: var(--fs-b); font-weight: 500; }
+.jrn-income-total { display: flex; align-items: baseline; gap: var(--s2); white-space: nowrap; }
+.jrn-income-total b { font-size: var(--fs-title); font-weight: 600; letter-spacing: -0.03em; line-height: 1.2; }
+.jrn-income-total small { font-size: var(--fs-m); font-weight: 500; }
+.jrn-income-sum dl { margin: var(--s3) 0 0; padding-top: var(--s2); border-top: 1px solid var(--line); }
+.jrn-income-sum dl > div { display: flex; align-items: center; justify-content: space-between; min-height: var(--ctl-m); }
+.jrn-income-sum dt { color: var(--text-2); }
+.jrn-income-sum dd { margin: 0; font-weight: 600; }
+.jrn-income-sum p { margin: var(--s1) 0 0; color: var(--text-2); font-size: var(--fs-s); }
+
+.jrn-income-chart { position: relative; min-width: 0; min-height: 240px; }
+.jrn-income-chart[data-opens] { cursor: pointer; }
+.jrn-income-chart svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.jrn-income-chart text { font-size: var(--fs-xs); }
+.jrn-income-chart text:not(.jrn-income-amount) { fill: var(--text-3); }
+.jrn-income-amount { font-weight: 500; }
+.jrn-income-chart text.jrn-income-end { fill: var(--text); font-size: var(--fs-s); font-weight: 600; }
+.jrn-income-zero { stroke: var(--line); }
+.jrn-income-line { fill: none; stroke-width: 2.25; stroke-linecap: round; stroke-linejoin: round; }
+.jrn-income-line[data-held] { stroke-dasharray: 1 6; }
+.jrn-income-focus rect { fill: var(--page-bg); opacity: 0.66; }
+.jrn-income-focus line { stroke: var(--text-3); stroke-opacity: 0.5; }
+.jrn-income-reveal { transform-origin: 0 0; animation: jrn-income-reveal 700ms cubic-bezier(0.22, 0.8, 0.3, 1); }
+.jrn-income-late { animation: jrn-income-late 350ms 450ms both; }
+.jrn-income-point { white-space: nowrap; }
+.jrn-income-point b { display: block; font-size: var(--fs-m); font-weight: 600; }
+.jrn-income-point span { display: block; color: var(--text-2); }
+@keyframes jrn-income-reveal { from { transform: scaleX(0); } }
+@keyframes jrn-income-late { from { opacity: 0; } }
+
+.jrn-income-rows { flex: 1; min-height: 0; margin-inline: calc(-1 * var(--s2)); overflow: auto; scrollbar-width: none; }
+.jrn-income-none { margin: 0; padding: var(--s6) 0; color: var(--text-3); text-align: center; }
+.jrn-income-table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; text-align: right; white-space: nowrap; }
+.jrn-income-table thead th { position: sticky; top: 0; z-index: var(--z-sticky); padding: var(--s2); }
+.jrn-income-table :is(th, td):first-child { width: 20%; text-align: left; }
+.jrn-income-table :is(th, td):nth-child(2) { width: 7%; }
+.jrn-income-table tbody :is(th, td) { height: 40px; padding: 0 var(--s2); font-weight: 400; }
+.jrn-income-table tbody :is(th, td):first-child { border-radius: 14px 0 0 14px; }
+.jrn-income-table tbody :is(th, td):last-child { border-radius: 0 14px 14px 0; }
+.jrn-income-table tbody tr[data-heads]:not(:first-child) :is(th, td) { background-image: linear-gradient(var(--line), var(--line)); background-repeat: no-repeat; background-size: 100% 1px; }
+.jrn-income-table tbody tr[data-on]:is([data-opens], [data-held]) :is(th, td) { background-color: var(--accent-soft); }
+.jrn-income-table tbody tr[data-opens] { cursor: pointer; }
+.jrn-income-table tbody th > :is(button, div) { display: flex; align-items: baseline; width: 100%; padding: 0; background: none; color: inherit; font: inherit; text-align: left; }
+.jrn-income-table tbody th em { flex: none; width: 96px; font-style: normal; font-weight: 600; }
+.jrn-income-table tbody th span { flex: none; min-width: 58px; font-weight: 500; }
+.jrn-income-table tbody small { color: var(--text-3); font-size: var(--fs-s); }
+.jrn-income-table tbody td small { margin-right: var(--s1); font-size: var(--fs-xs); }
+.jrn-income-table tbody td:nth-child(6) { font-weight: 600; }
+.jrn-income-table tbody td:nth-child(7) { position: relative; }
+.jrn-income-table tbody td:nth-child(7)::before { content: ""; position: absolute; top: 13px; bottom: 13px; left: 50%; width: 1px; background: var(--line); }
+.jrn-income-table tbody td i { position: absolute; top: 16px; height: 8px; border-radius: 2px; }
+
+.jrn-income-pick { height: var(--ctl-m); min-width: 132px; padding: 0 var(--s3); border-radius: 16px; background: none; color: var(--text); font-size: var(--fs-s); font-weight: 600; white-space: nowrap; }
+.jrn-income-pick:is(:hover, [aria-expanded="true"]) { background: var(--accent-soft); }
+.jrn-income-pick::after { content: ""; display: inline-block; margin-left: var(--s2); border: 4px solid transparent; border-top-color: var(--text-3); border-bottom: 0; vertical-align: middle; }
+
+.ui-popover.jrn-period { --context-max-w: none; --context-pad: var(--s3); border-radius: 24px; font-size: var(--fs-b); }
+.jrn-period .pop-frame-body { display: grid; grid-template-columns: 116px 348px; gap: var(--s3); }
+.jrn-period button { position: relative; background: none; color: var(--text); font-size: inherit; }
+.jrn-period button:hover:not(:disabled) { background: var(--accent-soft); }
+.jrn-period button:disabled { color: var(--text-off); }
+.jrn-period-presets { display: flex; flex-direction: column; gap: var(--s0); padding-right: var(--s2); border-right: 1px solid var(--line); }
+.jrn-period-presets button { height: 32px; padding: 0 var(--s3); border-radius: 16px; text-align: left; }
+.jrn-period-presets button[aria-pressed="true"] { background: var(--accent-soft); font-weight: 600; }
+.jrn-period-years { display: flex; gap: var(--s1); }
+.jrn-period-years button { height: 32px; padding: 0 var(--s3); border-radius: 16px; color: var(--text-3); font-weight: 600; }
+.jrn-period-years button[aria-pressed="true"] { background: var(--accent-soft); color: var(--text); }
+.jrn-period-years .jrn-period-whole { margin-left: auto; color: var(--text); font-size: var(--fs-s); }
+.jrn-period-months { display: grid; grid-template-columns: repeat(6, 1fr); gap: var(--s0); margin: var(--s2) 0; padding-bottom: var(--s2); border-bottom: 1px solid var(--line); }
+.jrn-period-months button { height: 36px; padding-bottom: var(--s1); border-radius: 12px; }
+.jrn-period-months button[data-inside] { background: var(--accent-soft); }
+.jrn-period-months button[aria-pressed="true"], .jrn-period-months button[aria-pressed="true"]:hover:not(:disabled) { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.jrn-period-days { display: grid; grid-template-columns: repeat(7, 1fr); grid-auto-rows: 36px; grid-template-rows: 24px; align-content: start; height: 240px; text-align: center; }
+.jrn-period-days small { color: var(--text-3); font-size: var(--fs-xs); line-height: 24px; }
+.jrn-period-days button:hover:not(:disabled) { border-radius: 12px; }
+.jrn-period-days button[data-mark="inside"] { background: var(--accent-soft); }
+.jrn-period-days button[data-mark="edge"], .jrn-period-days button[data-mark="edge"]:hover:not(:disabled) { border-radius: 12px; background: var(--accent); color: var(--accent-ink); }
+.jrn-period button > i { position: absolute; bottom: var(--s1); left: calc(50% - 2px); width: 4px; height: 4px; border-radius: var(--r-round); }
+.jrn-period p { margin: var(--s1) 0 0; color: var(--text-2); font-size: var(--fs-s); text-align: center; }
+
+@media (width < 77.5rem) {
+  .jrn-income-top { height: auto; }
+  .jrn-income-rows { flex: none; overflow: visible; }
+}
+@media (width < 64rem) {
+  .jrn-income-top { grid-template-columns: minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .jrn-income-reveal, .jrn-income-late { animation: none; }
+}

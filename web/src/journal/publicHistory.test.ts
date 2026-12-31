@@ -98,7 +98,7 @@ describe("받는 중인 체결 내역 건네기", () => {
 
   test("물을 구간을 좁히면 그 구간의 평일만 묻고 받지 않은 평일을 알려 준다", async () => {
     const { deps, log } = rig();
-    const answer = await fetchPublicExecutionHistoryWith(deps, ACCOUNT, ["2026-12-14", "2026-12-24"], undefined, undefined, undefined, ["2026-12-15", "2026-12-16"]);
+    const answer = await fetchPublicExecutionHistoryWith(deps, ACCOUNT, ["2026-12-14", "2026-12-24"], undefined, undefined, undefined, [["2026-12-15", "2026-12-16"]]);
     expect(log).toEqual(["ask 2026-12-16", "ask 2026-12-15"]);
     expect(answer.history.pendingDays).toBe(0);
     expect(answer.missingDays).toEqual(["2026-12-14", "2026-12-17", "2026-12-18", "2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24"]);

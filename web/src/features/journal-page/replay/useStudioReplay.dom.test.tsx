@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
 import { act, renderHook } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { JournalBar, JournalFill, JournalTf, JournalTrade } from "../journalTypes";
 import type { BookRunState } from "./BookRun";
 import { compactDay, dayOfMoment, dayStartOf, momentOf } from "./moments";
-import { saveReplayPrefs } from "./replayPrefs";
 import { useStudioReplay } from "./useStudioReplay";
 
 const DAYS = ["2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31"];
@@ -16,8 +16,17 @@ const BARS: JournalBar[] = DAYS.map((day) => ({ t: dayStartOf(day) + 32_400, day
 
 const noBook = (day: string) => ({ active: { target: { date: compactDay(day) }, load: { kind: "empty" }, engine: null, session: null, control: { playing: false } }, retry: () => undefined }) as unknown as BookRunState;
 
+const LATER = [{ id: "b", code: "005930", demoSeed: null, buys: [fill("buy", DAYS[3]!)], sells: [] }] as unknown as JournalTrade[];
+
+const closed = (tf: JournalTf, trades = TRADES, onFill: (fill: JournalFill) => void = () => undefined) =>
+  renderHook(() => {
+    const [opened, onOpened] = useState(false);
+    return useStudioReplay({ identity: "005930", trades, openingDay: DAYS[1]!, bars: BARS, tf, opened, onOpened, onFill });
+  });
+
 function open(tf: JournalTf) {
-  const hook = renderHook(() => useStudioReplay("a", TRADES, BARS, tf));
+  const hook = closed(tf);
+  act(() => hook.result.current.show());
   act(() => hook.result.current.onRun(noBook(DAYS[1]!)));
   return hook;
 }
@@ -42,9 +51,10 @@ test("일봉에서 호가 없는 날도 앞뒤 체결로 오간다", () => {
   expect(result.current.barAt).toBe(momentOf(BUY));
 });
 
-test("닫아 둔 동안에는 차트를 누르거나 재생 키를 눌러도 시작하지 않는다", () => {
-  saveReplayPrefs({ open: false, speed: 5 });
-  const { result } = open("D");
+test("처음에는 닫혀 있고, 닫혀 있는 동안에는 차트를 누르거나 재생 키를 눌러도 시작하지 않는다", () => {
+  const { result } = closed("D");
+  expect(result.current.open).toBe(false);
+  expect(result.current.target).toBeNull();
   act(() => result.current.seekFill(SELL));
   act(() => result.current.toggle());
   act(() => result.current.stepFill(1));
@@ -68,4 +78,32 @@ test("매매와 상관없는 날의 봉을 누르면 옮기지 않는다", () =>
   act(() => result.current.seek(BARS[3]!.t));
   expect(result.current.barAt).toBeNull();
   expect(dayOfMoment(result.current.range!.from)).toBe(DAYS[1]);
+});
+
+test("같은 종목의 다른 날 체결을 고르면 그날로 옮기고 고른 체결을 알린다", () => {
+  const onFill = vi.fn();
+  const { result } = closed("1", [...TRADES, ...LATER], onFill);
+  expect(result.current.day).toBe(DAYS[1]);
+  act(() => result.current.show());
+  act(() => result.current.onRun(noBook(DAYS[1]!)));
+  act(() => result.current.seekFill(LATER[0]!.buys[0]!));
+  expect(onFill).toHaveBeenCalledWith(LATER[0]!.buys[0]);
+  expect(result.current.day).toBe(DAYS[3]);
+  act(() => { vi.advanceTimersByTime(300); });
+  expect(result.current.target?.date).toBe(compactDay(DAYS[3]!));
+  act(() => result.current.close());
+  expect(result.current.open).toBe(false);
+  expect(result.current.day).toBe(DAYS[1]);
+});
+
+test("종목이나 기간이 바뀌면 옮겨 간 날을 잊고 새로 열 날부터 보인다", () => {
+  const { result, rerender } = renderHook(
+    ({ identity, openingDay }) => useStudioReplay({ identity, trades: [...TRADES, ...LATER], openingDay, bars: BARS, tf: "1", opened: true, onOpened: () => undefined, onFill: () => undefined }),
+    { initialProps: { identity: "a", openingDay: DAYS[1]! } },
+  );
+  act(() => result.current.seekFill(LATER[0]!.buys[0]!));
+  expect(result.current.day).toBe(DAYS[3]);
+  rerender({ identity: "b", openingDay: DAYS[1]! });
+  rerender({ identity: "a", openingDay: DAYS[1]! });
+  expect(result.current.day).toBe(DAYS[1]);
 });

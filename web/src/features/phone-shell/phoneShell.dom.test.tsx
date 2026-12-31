@@ -459,7 +459,7 @@ describe("PhoneShell 사이트 헤더 · 아래 다섯 칸 · 구독 수 상한"
     ["/board", "board", "게시판", true],
     ["/board/post-1", "board", "게시판", false],
     ["/journal", "journal", "매매 복기", true],
-    ["/journal/analytics", "journal", "수익 분석", true],
+    ["/journal/analytics", "journal", "수익 현황", true],
   ])("%s는 틀이 머리를 그리고 검색 단추는 글 읽기에서만 뺀다", (address, page, title, searchShown) => {
     renderWithQuery([address], <PhoneShell page={page} registry={createScreenRegistry({})} />);
     const header = screen.getByTestId("phone-site-header");

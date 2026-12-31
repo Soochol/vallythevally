@@ -1,5 +1,5 @@
-import { computeTradeFocusRange, RIGHT_OFFSET_BARS, withDayOpen } from "./journalFocusRange";
-import { cutIndexAt, dayStartOf } from "./replay/moments";
+import { computeTradeFocusRange, dayFocusRange, RIGHT_OFFSET_BARS, withDayOpen } from "./journalFocusRange";
+import { cutIndexAt, dayStartOf, fillsInOrder } from "./replay/moments";
 import { StudioTradeOverlay } from "./studioOverlay";
 import { synthesizeDemoBars } from "./demoBars";
 import {
@@ -60,6 +60,11 @@ export interface ChartStudio {
   readonly moment: ChartMoment | null;
   readonly onSeek: (at: number) => void;
   readonly onSeekFill: (fill: JournalFill) => void;
+  readonly focus: readonly JournalTrade[];
+  readonly days: readonly [from: string, to: string];
+  readonly replayDay: string | null;
+  readonly picked: JournalTrade | null;
+  readonly pickedFill: JournalFill | null;
 }
 
 interface Props {
@@ -103,6 +108,7 @@ function buildLegendState(
   tf: JournalTf,
   bars: readonly JournalBar[],
   idx: number,
+  picked: JournalTrade | null,
 ): LegendState {
   const chgPct = bar.o > 0 ? ((bar.c - bar.o) / bar.o) * 100 : 0;
   const dateLabel = tf === "D" ? dayShortLabel(bar.day) : `${dayShortLabel(bar.day)} ${formatMinutes(bar.minutes)}`;
@@ -116,7 +122,7 @@ function buildLegendState(
       notes.push(`${arrow} ${cl.count}건 · ${cl.totalQty}주 (${formatWon(cl.vwap, false)})`);
     }
   }
-  const average = trades.length === 1 ? trades[0]!.avgBuy : 0;
+  const average = picked?.avgBuy ?? (trades.length === 1 ? trades[0]!.avgBuy : 0);
   return {
     dateLabel,
     o: bar.o,
@@ -225,15 +231,21 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
   const [chartNotice, setChartNotice] = useState<ChartNotice | null>(null);
   const [olderError, setOlderError] = useState(false);
   const [reloadTick, setReloadTick] = useState(0);
+  const jumpedToRef = useRef<string | null>(null);
+  const reachEntryRef = useRef<(() => void) | null>(null);
 
   const primaryTrade = trades[0]!;
   const tradesKey = trades.map((t) => t.id).join("|");
-  const minEntryDay = trades.reduce((min, t) => (t.entryDay < min ? t.entryDay : min), primaryTrade.entryDay);
+  const minuteDays = studio !== undefined && tf !== "D" ? studio.days : null;
+  const minEntryDay = minuteDays?.[0] ?? trades.reduce((min, t) => (t.entryDay < min ? t.entryDay : min), primaryTrade.entryDay);
   const lastDayOf = (trade: JournalTrade) => (trade.held === undefined ? trade.exitDay : today);
-  const maxExitDay = trades.reduce((max, t) => (lastDayOf(t) > max ? lastDayOf(t) : max), lastDayOf(primaryTrade));
+  const maxExitDay = minuteDays?.[1] ?? trades.reduce((max, t) => (lastDayOf(t) > max ? lastDayOf(t) : max), lastDayOf(primaryTrade));
   const period = TF_TO_PERIOD[tf];
   const venueParam: Venue = resolveTradesVenue(trades);
   const isDemo = trades.some((t) => t.demoSeed !== null);
+  const openKey = !inStudio ? `${tradesKey}|${minEntryDay}|${maxExitDay}` : isDemo ? tradesKey : "";
+  const wantedRef = useRef({ from: minEntryDay, to: maxExitDay });
+  wantedRef.current = { from: minEntryDay, to: maxExitDay };
 
   const updateLegendForIndex = (idx: number) => {
     const bars = barsRef.current;
@@ -242,7 +254,7 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
     const clamped = Math.max(0, Math.min(bars.length - 1, idx));
     const growing = now !== null && clamped === cutIndexAt(bars, now.at, curTf) ? now.growing : null;
     const bar = growing ?? bars[clamped]!;
-    setLegend(buildLegendState(bar, curTrades, curTf, bars, clamped));
+    setLegend(buildLegendState(bar, curTrades, curTf, bars, clamped, propsRef.current.studio?.picked ?? null));
   };
 
   const cutOf = (bars: readonly JournalBar[]): number | null => {
@@ -302,7 +314,16 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
   const syncOverlay = (bars: readonly JournalBar[]) => {
     const { trades: curTrades, tf: curTf, afterCost: curAfterCost, highlightFill: curHighlight, moment: now } = propsRef.current;
     overlayRef.current?.setState({ trades: curTrades, tf: curTf, bars, afterCost: curAfterCost, highlightFill: curHighlight });
-    studioOverlayRef.current?.setState({ trades: curTrades, tf: curTf, bars, at: now?.at ?? null, highlightFill: curHighlight });
+    studioOverlayRef.current?.setState({
+      trades: curTrades,
+      tf: curTf,
+      bars,
+      at: now?.at ?? null,
+      highlightFill: curHighlight,
+      picked: propsRef.current.studio?.picked ?? null,
+      pickedFill: propsRef.current.studio?.pickedFill ?? null,
+      replaying: (propsRef.current.studio?.replayDay ?? null) !== null,
+    });
   };
 
   const ensureOlderCover = () => {
@@ -330,8 +351,12 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
     const chart = chartRef.current;
     if (!chart || barsRef.current.length === 0) return;
     const { trades: curTrades, tf: curTf, studio: curStudio } = propsRef.current;
-    const range = computeTradeFocusRange(barsRef.current, curTrades, curTf, hasOlderRef.current);
-    chart.timeScale().setVisibleLogicalRange(curStudio === undefined ? range : withDayOpen(range, barsRef.current, curTrades, curTf));
+    const bars = barsRef.current;
+    const replayDay = curTf === "D" ? null : (curStudio?.replayDay ?? null);
+    const dayRange = replayDay === null ? null : dayFocusRange(bars, fillsInOrder(curTrades), replayDay, curTf);
+    const focus = curStudio === undefined || curTf === "D" ? curTrades : curStudio.focus;
+    const range = dayRange ?? computeTradeFocusRange(bars, focus, curTf, hasOlderRef.current);
+    chart.timeScale().setVisibleLogicalRange(curStudio === undefined || dayRange !== null ? range : withDayOpen(range, bars, focus, curTf));
   };
 
   const clearChartData = () => {
@@ -556,6 +581,8 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
     setChartNotice(null);
     setOlderError(false);
     reachingEntryRef.current = false;
+    jumpedToRef.current = null;
+    reachEntryRef.current = null;
 
     if (isDemo) {
       applyBars(synthesizeDemoBars(propsRef.current.trades, tf), null);
@@ -572,7 +599,7 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
         const list = displayBars(h);
         if (list.length === 0 || initialPages >= MAX_INITIAL_OLDER_PAGES) return true;
         const firstDay = toJournalBars([list[0]!])[0]!.day;
-        return firstDay <= minEntryDay;
+        return firstDay <= wantedRef.current.from;
       }).then(() => {
         if (disposed) return;
         reachingEntryRef.current = false;
@@ -586,15 +613,17 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
     };
 
     const jumpToExitDay = (feed: JumpableFeed) => {
-      void feed.enterMode(maxExitDay).then((outcome) => {
+      const exitDay = wantedRef.current.to;
+      jumpedToRef.current = exitDay;
+      void feed.enterMode(exitDay).then((outcome) => {
         if (disposed || outcome === "entered" || outcome === "cancelled") return;
         clearChartData();
         setChartNotice({
           kind: outcome === "failed" ? "error" : "empty",
           message:
             outcome === "failed"
-              ? `${maxExitDay} 분봉을 불러오지 못했습니다`
-              : `${maxExitDay} 분봉 데이터가 없습니다`,
+              ? `${exitDay} 분봉을 불러오지 못했습니다`
+              : `${exitDay} 분봉 데이터가 없습니다`,
         });
       });
     };
@@ -602,9 +631,10 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
     const handleHistory = (history: History, mode: "reset" | "prepended" | "jump", added = 0) => {
       if (disposed) return;
       hasOlderRef.current = history.nextBefore !== null;
+      const { from: entryDay, to: exitDay } = wantedRef.current;
       const raw = displayBars(history);
       if (raw.length === 0) {
-        if (mode === "reset" && tf !== "D" && maxExitDay < today) {
+        if (mode === "reset" && tf !== "D" && exitDay < today) {
           jumpToExitDay(feed);
           return;
         }
@@ -612,7 +642,7 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
           clearChartData();
           setChartNotice({
             kind: "empty",
-            message: mode === "jump" ? `${maxExitDay} 분봉 데이터가 없습니다` : "봉 데이터가 없습니다",
+            message: mode === "jump" ? `${exitDay} 분봉 데이터가 없습니다` : "봉 데이터가 없습니다",
           });
         }
         return;
@@ -624,14 +654,14 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
         return;
       }
       const earliestDay = converted[0]!.day;
-      if (mode === "reset" && tf !== "D" && maxExitDay < earliestDay && maxExitDay < today) {
+      if (mode === "reset" && tf !== "D" && exitDay < earliestDay && exitDay < today) {
         jumpToExitDay(feed);
         return;
       }
       setChartNotice(null);
       applyBars(converted, null);
 
-      if (minEntryDay < earliestDay && history.nextBefore !== null) {
+      if (entryDay < earliestDay && history.nextBefore !== null) {
         loadOlderToEntry(feed);
       }
     };
@@ -658,6 +688,7 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
       },
     );
     feedRef.current = feed;
+    reachEntryRef.current = () => loadOlderToEntry(feed);
     feed.open({ symbol: primaryTrade.code, venue: venueParam, period });
 
     return () => {
@@ -665,7 +696,23 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
       feed.dispose();
       if (feedRef.current === feed) feedRef.current = null;
     };
-  }, [tradesKey, primaryTrade.code, maxExitDay, minEntryDay, venueParam, period, tf, isDemo, today, reloadTick]);
+  }, [openKey, primaryTrade.code, venueParam, period, tf, isDemo, today, reloadTick]);
+
+  useEffect(() => {
+    const bars = barsRef.current;
+    const first = bars[0];
+    const last = bars[bars.length - 1];
+    if (!inStudio) return;
+    if (first === undefined || last === undefined || barsTfRef.current !== tf) {
+      if (jumpedToRef.current !== null && jumpedToRef.current !== maxExitDay) setReloadTick((tick) => tick + 1);
+      return;
+    }
+    const reachesExit = jumpedToRef.current === null || last.day >= maxExitDay;
+    const reachesEntry = first.day <= minEntryDay || !hasOlderRef.current;
+    if (isDemo || (reachesExit && reachesEntry)) focusTrades();
+    else if (reachesExit && tf === "D") reachEntryRef.current?.();
+    else setReloadTick((tick) => tick + 1);
+  }, [inStudio, minEntryDay, maxExitDay]);
 
   useEffect(() => {
     const chart = chartRef.current;
@@ -721,7 +768,7 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
 
   useEffect(() => {
     if (barsRef.current.length > 0 && barsTfRef.current === tf) syncOverlay(barsRef.current);
-  }, [trades, tf, afterCost, highlightFill]);
+  }, [trades, tf, afterCost, highlightFill, studio?.picked, studio?.pickedFill, studio?.replayDay]);
 
   useEffect(() => {
     const bars = barsRef.current;

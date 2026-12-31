@@ -119,7 +119,7 @@ const TITLE_OF_PLACE: Partial<Record<PhonePlaceId, string>> = {
 export function phoneHeaderTitle(place: PhonePlace, pathname: string): string | undefined {
   if (place.tab === "market") return undefined;
   if (place.tab === "rank") return "순위";
-  if (place.id === "journal" && pathname.replace(/\/+$/, "") === JOURNAL_ANALYTICS_PATH) return "수익 분석";
+  if (place.id === "journal" && pathname.replace(/\/+$/, "") === JOURNAL_ANALYTICS_PATH) return "수익 현황";
   return TITLE_OF_PLACE[place.id];
 }
 

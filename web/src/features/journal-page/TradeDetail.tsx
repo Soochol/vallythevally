@@ -1,17 +1,25 @@
 import { SymbolMark } from "../list/SymbolMark";
 import { Segmented } from "../ui/Segmented";
 import { dayShortLabel, formatMinutes, formatPct, formatWon, toneClass } from "./journalEngine";
-import { JOURNAL_TFS, type JournalSymbolGroup, type JournalTf, type JournalTrade } from "./journalTypes";
+import { JOURNAL_TFS, type JournalTf, type JournalTrade } from "./journalTypes";
+import type { SymbolRow } from "./symbolRows";
+import type { SymbolHistoryStatus } from "./useSymbolHistory";
 
 export interface DetailTotals {
   readonly net: number;
   readonly retPct: number;
+  readonly basis: string | null;
 }
 
 const toned = (value: number): string => (toneClass(value) === "" ? "" : `jrn-${toneClass(value)}`);
 
-function timeline(trade: JournalTrade | null, group: JournalSymbolGroup, soldAlongside: number): string {
-  if (trade === null) return `${dayShortLabel(group.day)} · ${group.trades.length}번 매매`;
+const HISTORY_NOTE: Readonly<Record<SymbolHistoryStatus, string>> = {
+  whole: "",
+  receiving: " · 지난 체결 받는 중",
+  failed: " · 지난 체결을 다 받지 못했습니다",
+};
+
+function timeline(trade: JournalTrade, soldAlongside: number): string {
   const bought = `${dayShortLabel(trade.entryDay)} ${formatMinutes(trade.entryMin)}`;
   const quantity = `${trade.qty.toLocaleString("ko-KR")}주`;
   if (trade.held !== undefined) {
@@ -22,29 +30,37 @@ function timeline(trade: JournalTrade | null, group: JournalSymbolGroup, soldAlo
   return `${bought} → ${sold} · ${quantity}`;
 }
 
-export function TradeDetailHead({ group, trade, totals, tf, onTf, soldAlongside }: {
-  readonly group: JournalSymbolGroup;
+export function TradeDetailHead({ row, trade, tradeCount, history, totals, tf, onTf, soldAlongside, onShowAll }: {
+  readonly row: SymbolRow;
   readonly trade: JournalTrade | null;
+  readonly tradeCount: number;
+  readonly history: SymbolHistoryStatus;
   readonly totals: DetailTotals;
   readonly tf: JournalTf;
   readonly onTf: (tf: JournalTf) => void;
   readonly soldAlongside: number;
+  readonly onShowAll: (() => void) | null;
 }) {
-  const nxt = trade === null ? group.hasNxt : trade.venue === "nxt";
+  const told = trade ?? (row.held ? (row.trades[0] ?? null) : null);
+  const nxt = (trade === null ? row.trades : [trade]).some(({ venue }) => venue === "nxt");
   return (
     <div className="jrn-d-head">
       <div className="jrn-d-symbol">
-        <SymbolMark code={group.code} name={group.name} />
+        <SymbolMark code={row.code} name={row.name} />
         <div>
           <div className="jrn-d-title">
-            <b className="page-section-title" data-testid="journal-detail-name" title={nxt ? `${group.code} NXT` : group.code} data-hover-tooltip="">{group.name}</b>
+            <b className="page-section-title" data-testid="journal-detail-name" title={nxt ? `${row.code} NXT` : row.code} data-hover-tooltip="">{row.name}</b>
           </div>
-          <p className="jrn-d-sentence" data-testid="journal-detail-when">{timeline(trade, group, soldAlongside)}</p>
+          <p className="jrn-d-sentence" data-testid="journal-detail-when">
+            {told === null ? `지금까지 ${tradeCount}번 매매` : timeline(told, soldAlongside)}
+            {HISTORY_NOTE[history]}
+          </p>
         </div>
       </div>
       <div className="jrn-d-head-right">
+        {onShowAll !== null && <button type="button" className="jrn-txt-btn" data-testid="journal-show-all" onClick={onShowAll}>전체 보기</button>}
         <div className="jrn-d-pnl-pair" data-testid="journal-detail-pnl">
-          {trade?.held !== undefined && <small className="jrn-mute">평가손익</small>}
+          {totals.basis !== null && <small className="jrn-mute">{totals.basis}</small>}
           <b className={toned(totals.net)}>{`${formatWon(totals.net)}원`}</b>
           <span className={toned(totals.retPct)}>{formatPct(totals.retPct)}</span>
         </div>

@@ -8,7 +8,7 @@ export type JournalTab = "studio" | "review" | "analytics";
 const TABS: readonly { readonly tab: JournalTab; readonly label: string; readonly path: string; readonly testId: string }[] = [
   { tab: "studio", label: "매매복기", path: JOURNAL_PATH, testId: "journal-back-btn" },
   { tab: "review", label: "복기 분석", path: JOURNAL_REVIEW_PATH, testId: "journal-go-review" },
-  { tab: "analytics", label: "수익 분석", path: JOURNAL_ANALYTICS_PATH, testId: "journal-go-analytics" },
+  { tab: "analytics", label: "수익 현황", path: JOURNAL_ANALYTICS_PATH, testId: "journal-go-analytics" },
 ];
 
 export const journalTabOf = (pathname: string): JournalTab => TABS.find(({ path }) => path === pathname.replace(/\/+$/, ""))?.tab ?? "studio";

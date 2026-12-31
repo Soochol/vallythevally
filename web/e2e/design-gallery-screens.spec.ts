@@ -209,7 +209,7 @@ async function openPage(page: Page, scenario: Scenario, name: string, url: strin
     await expect(enableDemo).toBeHidden();
     if (name === "journal-analytics") {
       await page.getByTestId("journal-go-analytics").click();
-      await expect(page.getByTestId("journal-analytics-view")).toBeVisible();
+      await expect(page.getByTestId("income-view")).toBeVisible();
     }
   } else {
     await page.goto(url);

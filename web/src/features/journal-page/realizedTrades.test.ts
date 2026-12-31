@@ -1,8 +1,9 @@
 import { describe, expect, test } from "vitest";
 import type { RealizedDaySale } from "../../api/realizedSales";
-import { aggregateSummary, buildDaySymbolGroups, buildRoundTrips } from "./journalEngine";
+import { aggregateSummary, buildRoundTrips } from "./journalEngine";
 import { EMPTY_FILTERS, type StoredExecutionRecord } from "./journalTypes";
-import { listRows, openSales, salesMatchingFilters, summaryWithSales, withRealizedCosts } from "./realizedTrades";
+import { mergedSale, symbolRows } from "./symbolRows";
+import { openSales, salePnl, salesMatchingFilters, summaryWithSales, withRealizedCosts } from "./realizedTrades";
 
 const fill = (orderNo: string, side: "buy" | "sell", quantity: number, price: number, time: string): StoredExecutionRecord => ({
   orderNo, code: "005930", name: "삼성전자", side, quantity, price, time, venue: "krx", mfePct: null, maePct: null, fillAt: null,
@@ -58,11 +59,13 @@ describe("키움 실현손익과 체결로 만든 거래 합치기", () => {
     expect(daysOf({}, "swing")).toEqual([]);
   });
 
-  test("목록은 거래와 매도를 날짜 순서로 함께 보인다", () => {
+  test("같은 종목의 거래와 아직 묶지 못한 매도는 한 줄로 합친다", () => {
     const sales = [sale("2026-12-09", 1), sale("2026-12-10", 1), sale("2026-12-11", 1)];
     const trades = withRealizedCosts(buildRoundTrips([{ day: "2026-12-10", executions: [fill("B1", "buy", 1, 70_000, "09:05:00"), fill("S1", "sell", 1, 72_000, "10:00:00")] }]), sales);
     const open = openSales(trades, sales);
-    const rows = listRows(buildDaySymbolGroups(trades, "time", -1, true), open, "time", -1, true);
-    expect(rows.map(({ kind, day }) => [kind, day])).toEqual([["sale", "2026-12-11"], ["group", "2026-12-10"], ["sale", "2026-12-09"]]);
+    const rows = symbolRows(trades, open, "time", -1, true);
+    expect(rows.map(({ code, trades: own, sales: waiting }) => [code, own.length, waiting.map(({ day }) => day)])).toEqual([[trades[0]!.code, 1, ["2026-12-09", "2026-12-11"]]]);
+    expect(rows[0]!.net).toBe(trades[0]!.net + open.reduce((sum, each) => sum + salePnl(each, true), 0));
+    expect(mergedSale(open)).toMatchObject({ day: "2026-12-11", qty: 2 });
   });
 });

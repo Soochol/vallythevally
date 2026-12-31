@@ -1,6 +1,7 @@
 @import "./journalFrame.css";
 @import "./journalStudio.css";
 @import "./journalAnalytics.css";
+@import "./income/journalIncome.css";
 @import "./journalSections.css";
 @import "./journalResponsive.css";
 @import "./phoneJournal.css";

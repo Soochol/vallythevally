@@ -30,7 +30,7 @@
     "page-request": { "label": "요청사항 글 페이지", "openTarget": 332, "page": "/requests/:requestId" },
     "page-journal": { "label": "매매 복기 페이지", "openTarget": 411, "page": "/journal" },
     "page-journal-rules": { "label": "복기 분석 페이지", "openTarget": 443, "page": "/journal/rules" },
-    "page-journal-analytics": { "label": "수익 분석 페이지", "openTarget": 443, "page": "/journal/analytics" },
+    "page-journal-analytics": { "label": "수익 현황 페이지", "openTarget": 443, "page": "/journal/analytics" },
     "page-backtest": { "label": "백테스트 페이지", "openTarget": 588, "page": "/backtest" },
     "page-ops": { "label": "운영 페이지", "openTarget": 372, "page": "/ops" },
     "page-login": { "label": "로그인 페이지", "openTarget": 305, "page": "/login", "noScroll": "단추 몇 개뿐이다" },

@@ -18,7 +18,7 @@ export interface StudioShortcutActions {
 export const STUDIO_KEYS: readonly { readonly name: string; readonly keys: readonly string[] }[] = [
   { name: "다음 종목", keys: ["J", "↓"] },
   { name: "이전 종목", keys: ["K", "↑"] },
-  { name: "같은 종목의 앞뒤 회차, 복기를 움직인 뒤에는 한 봉씩", keys: ["←", "→"] },
+  { name: "같은 종목의 앞뒤 매매, 복기를 움직인 뒤에는 한 봉씩", keys: ["←", "→"] },
   { name: "복기 재생 · 멈춤", keys: ["Space"] },
   { name: "앞뒤 체결로 이동", keys: ["Shift+←", "Shift+→"] },
   { name: "1분", keys: ["1"] },

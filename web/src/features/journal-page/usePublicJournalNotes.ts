@@ -52,10 +52,10 @@ function findTradeEntry(trade: JournalTrade, remoteByOrder: ReadonlyMap<string, 
   return entries.find(hasNoteContent) ?? entries[0];
 }
 
-function noteMonths(range: readonly [string, string], trades: readonly JournalTrade[]): readonly string[] {
+function noteMonths(range: readonly [string, string], trades: readonly JournalTrade[], shownCode: string | null): readonly string[] {
   const [from, to] = range;
   const buyMonths = trades
-    .filter((trade) => trade.exitDay >= from && trade.exitDay <= to)
+    .filter((trade) => trade.code === shownCode || (trade.exitDay >= from && trade.exitDay <= to))
     .flatMap((trade) => [...(trade.held?.orders ?? []), ...trade.buys].map((buy) => buy.day.slice(0, 7)));
   return [...new Set([...monthsInRange(from, to), ...buyMonths])].sort();
 }
@@ -65,6 +65,7 @@ export function usePublicJournalNotes(
   accountRef: string | null,
   range: readonly [string, string],
   trades: readonly JournalTrade[],
+  shownCode: string | null = null,
 ) {
   const queryClient = useQueryClient();
   const [resolvedAccount, setResolvedAccount] = useState<ResolvedAccount | null>(null);
@@ -107,7 +108,7 @@ export function usePublicJournalNotes(
     seqRef.current.clear();
   }, [accountRef]);
 
-  const months = useMemo(() => (enabled ? noteMonths(range, trades) : []), [enabled, range, trades]);
+  const months = useMemo(() => (enabled ? noteMonths(range, trades, shownCode) : []), [enabled, range, trades, shownCode]);
   const accountMatches = resolvedAccount !== null && resolvedAccount.raw === accountRef;
   const monthDocs = useQueries({
     queries: accountMatches ? months.map((month) => journalMonthQuery(month)) : [],

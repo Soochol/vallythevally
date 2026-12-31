@@ -38,11 +38,11 @@ test("시장 메뉴의 구획을 누르면 그 구획으로 내려간다", async
   await expect(page).toHaveURL((url) => url.pathname === "/");
 });
 
-test("매매 메뉴에서 수익 분석을 바로 연다", async ({ page }) => {
+test("매매 메뉴에서 수익 현황을 바로 연다", async ({ page }) => {
   await page.goto("/");
   await menuButton(page, "매매").click();
-  await expect(menu(page, "매매").getByRole("menuitem")).toHaveText(["매매 복기", "수익 분석", "백테스트"]);
-  await menu(page, "매매").getByRole("menuitem", { name: "수익 분석" }).click();
+  await expect(menu(page, "매매").getByRole("menuitem")).toHaveText(["매매 복기", "복기 분석", "수익 현황", "백테스트"]);
+  await menu(page, "매매").getByRole("menuitem", { name: "수익 현황" }).click();
   await expect(page).toHaveURL(/\/journal\/analytics$/);
 });
 

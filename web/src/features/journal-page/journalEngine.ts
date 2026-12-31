@@ -17,16 +17,13 @@ import {
   type JournalPeriod,
   type JournalPeriodGrain,
   type JournalPeriodType,
-  type JournalSort,
   type JournalSummary,
-  type JournalSymbolGroup,
   type JournalTf,
   type JournalTrade,
   type PeriodRowFlag,
   type PeriodSortKey,
   type PeriodTableRow,
   type StoredDayExecutions,
-  type SymbolTableRow,
 } from "./journalTypes";
 
 import { salePnl, summaryWithSales, type OpenSale } from "./realizedTrades";
@@ -193,91 +190,6 @@ export function autoTfForTrades(trades: readonly JournalTrade[]): JournalTf {
   if (span <= 40) return "3";
   if (span <= 120) return "5";
   return "10";
-}
-
-export function buildDaySymbolGroups(
-  trades: readonly JournalTrade[],
-  sort: JournalSort,
-  sortDir: 1 | -1,
-  afterCost: boolean,
-): readonly JournalSymbolGroup[] {
-  const byKey = new Map<string, JournalTrade[]>();
-  for (const trade of trades) {
-    const key = `${trade.exitDay}|${trade.code}${trade.held === undefined ? "" : "|held"}`;
-    const list = byKey.get(key);
-    if (list !== undefined) list.push(trade);
-    else byKey.set(key, [trade]);
-  }
-
-  const groups: JournalSymbolGroup[] = [];
-  for (const [key, list] of byKey.entries()) {
-    const ordered = list.slice().sort((a, b) => a.entryOrd - b.entryOrd || a.exitOrd - b.exitOrd);
-    const first = ordered[0]!;
-    let net = 0;
-    let buyAmt = 0;
-    let sellAmt = 0;
-    let cost = 0;
-    let qty = 0;
-    let wins = 0;
-    let losses = 0;
-    let latestExitOrd = -Infinity;
-    let earliestEntryMin = Infinity;
-    let latestExitMin = -Infinity;
-    let hasSwing = false;
-    let hasNxt = false;
-
-    for (const t of ordered) {
-      const p = tradePnl(t, afterCost);
-      net += p;
-      buyAmt += t.buyAmt;
-      sellAmt += t.sellAmt;
-      cost += t.cost;
-      qty += t.qty;
-      if (p > 0) wins += 1;
-      else if (p < 0) losses += 1;
-      if (t.exitOrd > latestExitOrd) latestExitOrd = t.exitOrd;
-      if (t.entryMin < earliestEntryMin) earliestEntryMin = t.entryMin;
-      if (t.exitMin > latestExitMin) latestExitMin = t.exitMin;
-      if (t.swing) hasSwing = true;
-      if (t.venue === "nxt") hasNxt = true;
-    }
-
-    groups.push({
-      key,
-      day: first.exitDay,
-      code: first.code,
-      name: first.name,
-      trades: ordered,
-      net,
-      buyAmt,
-      sellAmt,
-      cost,
-      qty,
-      retPct: buyAmt > 0 ? (net / buyAmt) * 100 : 0,
-      wins,
-      losses,
-      latestExitOrd,
-      earliestEntryMin,
-      latestExitMin,
-      hasSwing,
-      hasNxt,
-    });
-  }
-
-  const keyVal =
-    sort === "time"
-      ? (g: JournalSymbolGroup) => g.latestExitOrd
-      : sort === "pnl"
-        ? (g: JournalSymbolGroup) => g.net
-        : (g: JournalSymbolGroup) => g.retPct;
-
-  groups.sort(
-    (a, b) =>
-      (keyVal(a) - keyVal(b)) * sortDir ||
-      (a.latestExitOrd - b.latestExitOrd) * sortDir ||
-      a.key.localeCompare(b.key),
-  );
-  return groups;
 }
 
 export function formatHoldDuration(trade: JournalTrade): string {
@@ -1103,107 +1015,6 @@ export function buildPeriodPnlRows({
   });
 
   return rows;
-}
-
-export function buildSymbolTableRows(
-  trades: readonly JournalTrade[],
-  afterCost: boolean,
-  sales: readonly OpenSale[] = [],
-): readonly SymbolTableRow[] {
-  const byCode = new Map<string, { name: string; list: JournalTrade[] }>();
-  for (const sale of sales) byCode.set(sale.code, { name: sale.name, list: [] });
-  for (const t of trades) {
-    const existing = byCode.get(t.code);
-    if (existing !== undefined) existing.list.push(t);
-    else byCode.set(t.code, { name: t.name, list: [t] });
-  }
-  const rows: SymbolTableRow[] = [...byCode.entries()].map(([code, g]) => ({
-    code,
-    name: g.name,
-    summary: summaryWithSales(aggregateSummary(g.list, afterCost), sales.filter((sale) => sale.code === code), afterCost),
-  }));
-  rows.sort((a, b) => b.summary.net - a.summary.net || a.code.localeCompare(b.code));
-  return rows;
-}
-
-export interface CalendarCell {
-  readonly day: string;
-  readonly dayNum: number;
-  readonly pnl: number;
-  readonly count: number;
-  readonly sold: boolean;
-  readonly inRange: boolean;
-}
-
-export interface CalendarWeekRow {
-  readonly cells: readonly (CalendarCell | null)[];
-  readonly weekPnl: number;
-  readonly weekCount: number;
-  readonly weekSold: boolean;
-}
-
-export function buildCalendarWeeks(
-  anchorDay: string,
-  range: readonly [string, string],
-  trades: readonly JournalTrade[],
-  afterCost: boolean,
-  sales: readonly OpenSale[] = [],
-): { readonly year: number; readonly month: number; readonly weeks: readonly CalendarWeekRow[]; readonly maxAbs: number; readonly winDays: number; readonly lossDays: number } {
-  const [yStr, mStr] = anchorDay.split("-");
-  const year = Number(yStr) || 2026;
-  const month = Number(mStr) || 11;
-  const prefix = `${year}-${pad2(month)}-`;
-
-  const byDay = new Map<string, { pnl: number; count: number }>();
-  for (const t of trades) {
-    if (!t.exitDay.startsWith(prefix)) continue;
-    const cur = byDay.get(t.exitDay) ?? { pnl: 0, count: 0 };
-    cur.pnl += tradePnl(t, afterCost);
-    cur.count += 1;
-    byDay.set(t.exitDay, cur);
-  }
-  for (const sale of sales) {
-    if (!sale.day.startsWith(prefix)) continue;
-    const cur = byDay.get(sale.day) ?? { pnl: 0, count: 0 };
-    byDay.set(sale.day, { pnl: cur.pnl + salePnl(sale, afterCost), count: cur.count });
-  }
-
-  const vals = [...byDay.values()];
-  const maxAbs = Math.max(1, ...vals.map((x) => Math.abs(x.pnl)));
-  const winDays = vals.filter((x) => x.pnl > 0).length;
-  const lossDays = vals.filter((x) => x.pnl < 0).length;
-
-  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
-  const rawWeeks: (CalendarCell | null)[][] = [];
-  for (let d = 1; d <= daysInMonth; d += 1) {
-    const iso = `${year}-${pad2(month)}-${pad2(d)}`;
-    const dow = dayOfWeek(iso);
-    if (dow < 1 || dow > 5) continue;
-    if (rawWeeks.length === 0 || dow === 1) rawWeeks.push([null, null, null, null, null]);
-    const info = byDay.get(iso);
-    rawWeeks[rawWeeks.length - 1]![dow - 1] = {
-      day: iso,
-      dayNum: d,
-      pnl: info?.pnl ?? 0,
-      count: info?.count ?? 0,
-      sold: info !== undefined,
-      inRange: iso >= range[0] && iso <= range[1],
-    };
-  }
-
-  const weeks: CalendarWeekRow[] = rawWeeks.map((cells) => {
-    let weekPnl = 0;
-    let weekCount = 0;
-    for (const c of cells) {
-      if (c !== null && c.sold) {
-        weekPnl += c.pnl;
-        weekCount += c.count;
-      }
-    }
-    return { cells, weekPnl, weekCount, weekSold: cells.some((cell) => cell !== null && cell.sold) };
-  });
-
-  return { year, month, weeks, maxAbs, winDays, lossDays };
 }
 
 export function seededRng(seed: number): () => number {

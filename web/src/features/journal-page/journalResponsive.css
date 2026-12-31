@@ -2,12 +2,10 @@
   .jrn-studio, .jrn-studio[data-side] { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; row-gap: var(--s5); }
   .jrn-studio::before, .jrn-studio[data-side]::after { display: none; }
   .jrn-detail-col, .jrn-side-col { padding-top: var(--s5); border-top: 1px solid var(--line); }
-  .jrn-fills, .jrn-group-memos { max-height: 144px; }
+  .jrn-fills, .jrn-symbol-memos { max-height: 144px; }
   .jrn-where { padding: var(--s6) var(--s5) calc(var(--s6) + var(--s5)); }
   .jrn-rows { max-height: 340px; }
   .jrn-chart-box { flex: none; height: 400px; }
-  .jrn-an-hero { grid-template-columns: 1fr; gap: var(--s6); }
-  .jrn-tl-body { height: 380px; }
 }
 
 @media (width < 52rem) {
@@ -23,25 +21,15 @@
   .jrn-pt-conds { grid-template-columns: minmax(0, 1fr); }
   .jrn-pt-cols, .jrn-pt-row { grid-template-columns: minmax(0, 1.2fr) minmax(40px, 0.8fr) 24px 36px minmax(60px, 1fr); gap: var(--s1); }
   .jrn-pt-pv i { display: none; }
-  .jrn-an-page { padding: 0 0 calc(var(--s6) + var(--s4)); }
-  .jrn-h-net { font-size: var(--fs-xl); }
   .jrn-d-foot { grid-template-columns: minmax(0, 1fr); gap: var(--s5); }
-  .jrn-cal-months { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .jrn-cal-dow { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-  .jrn-cal-dow span:last-child, .jrn-cal-wk { display: none; }
-  .jrn-cal-week-row { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .jrn-step-label { min-width: 0; }
   .jrn-psec-tbl { display: none; }
   .jrn-psec-cards { display: block; }
   .jrn-psec-hint { display: none; }
 }
 
-@media (width < 30rem) {
-  .jrn-cal-months { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-
 @media (hover: none) {
-  .jrn-row-jump, .jrn-psec-jump { opacity: 1; }
+  .jrn-psec-jump { opacity: 1; }
 }
 
 @media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {
@@ -49,7 +37,7 @@
   .jrn-rows { max-height: none; overflow-y: visible; margin: 0; }
   .jrn-d-head-right { flex-wrap: wrap; gap: var(--s2); min-width: 0; max-width: 100%; }
   .jrn-d-head-right .ui-seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
-  .jrn-fills, .jrn-group-memos { max-height: none; overflow-y: visible; }
+  .jrn-fills, .jrn-symbol-memos { max-height: none; overflow-y: visible; }
   .jrn-chart-box { flex: none; height: min(56dvh, 400px); }
   .jrn-row { grid-template-columns: auto minmax(0, 1fr) auto; min-height: 54px; padding: var(--s2); }
   .jrn-icon-btn,
@@ -57,8 +45,6 @@
   .jrn-select,
   .jrn-route-btn,
   .jrn-tok,
-  .jrn-rt-tab,
-  .jrn-row-jump,
   .jrn-v2-card .ui-seg-item,
   .jrn-pt-tabs .ui-seg-item,
   .jrn-part .ui-seg-item,
@@ -71,13 +57,10 @@
   .jrn-pt-row,
   .jrn-pt-sum-row,
   .jrn-pt-mx-ctl .page-select { min-height: var(--touch-min); min-width: var(--touch-min); }
-  .jrn-ledger-row { min-height: var(--touch-min); height: auto; }
   .jrn-psec-card { min-height: var(--touch-min); }
   .jrn-icon-btn { width: var(--touch-min); height: var(--touch-min); }
-  .jrn-txt-btn, .jrn-select, .jrn-route-btn, .jrn-tok, .jrn-rt-tab { height: var(--touch-min); padding: 0 var(--s2); }
+  .jrn-txt-btn, .jrn-select, .jrn-route-btn, .jrn-tok { height: var(--touch-min); padding: 0 var(--s2); }
   .jrn-memo-area textarea, .jrn-select, .jrn-pt-mx-ctl .page-select { font-size: var(--fs-l); }
-  .jrn-row-jump { display: inline-flex; align-items: center; justify-content: center; padding: 0 var(--s2); opacity: 1; }
-  .jrn-cal-c { min-height: var(--touch-min); }
 }
 
 .jrn-forensics {

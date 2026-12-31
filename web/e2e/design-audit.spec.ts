@@ -127,28 +127,19 @@ const PAGE_AUDIT_GROUPS: readonly PageAuditGroup[] = [
         },
       },
       {
-        name: "journal-analytics-flow",
+        name: "journal-income-day",
         open: async (page) => {
           await page.getByTestId("journal-go-analytics").click();
-          await expect(page.getByTestId("journal-analytics-view")).toBeVisible();
+          await expect(page.getByTestId("income-table")).toBeVisible();
           await waitPageReady(page);
         },
       },
       {
-        name: "journal-analytics-cal",
+        name: "journal-income-month",
         open: async (page) => {
-          const button = page.getByRole("group", { name: "기간별 보기" }).getByRole("button", { name: "달력", exact: true });
-          await button.click();
-          await expect(button).toHaveAttribute("aria-pressed", "true");
-          await waitPageReady(page);
-        },
-      },
-      {
-        name: "journal-analytics-table",
-        open: async (page) => {
-          const button = page.getByRole("group", { name: "기간별 보기" }).getByRole("button", { name: "종목별 표", exact: true });
-          await button.click();
-          await expect(button).toHaveAttribute("aria-pressed", "true");
+          await page.getByRole("button", { name: "월간", exact: true }).click();
+          await page.getByRole("button", { name: "보유 포함", exact: true }).click();
+          await expect(page.getByTestId("income-table")).toContainText("보유");
           await waitPageReady(page);
         },
       },

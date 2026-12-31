@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import type { ReplayEngineFrame } from "../../../replay/replayEngine";
 import { useTickReplayFrame } from "../../tick-replay/scope";
-import { type ChartMoment, JournalCandleChart } from "../JournalCandleChart";
+import { type ChartMoment, type ChartStudio, JournalCandleChart } from "../JournalCandleChart";
 import type { JournalBar, JournalFill, JournalTf, JournalTrade } from "../journalTypes";
 import { awaitsFirstTrade, cutIndexAt, growingBar } from "./moments";
 import type { StudioReplay } from "./useStudioReplay";
@@ -19,9 +19,12 @@ interface Props {
   readonly highlightFill: JournalFill | null;
   readonly resetTick: number;
   readonly onBars: (bars: readonly JournalBar[]) => void;
+  readonly view: Pick<ChartStudio, "focus" | "days" | "picked" | "pickedFill">;
+  readonly onFill: (fill: JournalFill) => void;
+  readonly onBlank: () => void;
 }
 
-export function StudioChart({ replay, bars, tf, ...chart }: Props) {
+export function StudioChart({ replay, bars, tf, view, onFill, onBlank, ...chart }: Props) {
   const frame = useTickReplayFrame(replay.engine, sameChartFrame);
   const session = replay.run?.active.session ?? null;
   const moment = useMemo<ChartMoment | null>(() => {
@@ -33,5 +36,5 @@ export function StudioChart({ replay, bars, tf, ...chart }: Props) {
     const growing = bar === undefined || frame.buffering ? null : growingBar(bar, tf, at, session.minutes, frame.formingBar, running);
     return { at, growing, unborn: bar !== undefined && awaitsFirstTrade(bar, tf, at, growing) };
   }, [replay.engine, replay.barAt, frame, session, bars, tf]);
-  return <JournalCandleChart {...chart} tf={tf} studio={{ moment, onSeek: replay.seek, onSeekFill: replay.seekFill }} />;
+  return <JournalCandleChart {...chart} tf={tf} studio={{ ...view, moment, replayDay: replay.open ? replay.day : null, onSeek: replay.open ? replay.seek : onBlank, onSeekFill: onFill }} />;
 }

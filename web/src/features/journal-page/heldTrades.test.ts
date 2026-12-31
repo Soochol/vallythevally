@@ -2,7 +2,8 @@ import { describe, expect, test } from "vitest";
 import type { TradingHolding } from "../../api/generated/TradingHolding";
 import type { TradingBalance } from "../../api/generated/TradingBalance";
 import { gapToToday, heldTrades, holdingsNow, latestTradedDay, matchesHeldFilter, openingDay, runUpToToday, soldAfterHeld, soldAlongside, withHeldNotes } from "./heldTrades";
-import { autoTfOf, buildDaySymbolGroups, matchFills } from "./journalEngine";
+import { autoTfOf, matchFills } from "./journalEngine";
+import { symbolRows } from "./symbolRows";
 import { computeTradeFocusRange } from "./journalFocusRange";
 import { matchesQuick } from "./review";
 import { useJournalStore } from "./journalStore";
@@ -35,7 +36,7 @@ describe("보유 중인 거래", () => {
     expect(trades.map((trade) => trade.qty)).toEqual([10]);
     expect(held?.qty).toBe(80);
     expect(soldAlongside(held!, trades)).toBe(10);
-    expect(buildDaySymbolGroups([...trades, held!], "time", -1, true)).toHaveLength(2);
+    expect(symbolRows([...trades, held!], [], "time", -1, true)).toHaveLength(2);
   });
 
   test("모두 팔면 보유 거래가 없다", () => {
