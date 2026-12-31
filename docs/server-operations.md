@@ -199,8 +199,9 @@ systemctl --user enable --now vally-recommended-themes.timer
 | `~/vally-data/tikk-api/api.db` | 계정·문서·감사·주문 장부([백업과 복구](multiuser-deploy.md#api-db-백업과-복구)) | `tikk-api` |
 | `~/vally-data/tikk-web/` | 공개 웹 파일 | `deploy/multiuser-install` |
 | `~/vally-data/tikk-caddy/` | 입구 인증서와 설정 | Caddy |
-| `~/vally-data/hoga/` | 수집 원본, 공용 자료(`shared/`), 배정(`plan/`) | `vally-collector`, `vally-history`, `vally-logo`(`shared/symbol-logos/`), `vally-us-futures`(`shared/us-index-futures/`, `shared/us-spot-indices/`), `vally-market-calendar`(`shared/market-calendar/`), `vally-recommended-themes`(`shared/recommended-themes.json`), `retrading-theme` 스킬(`shared/leading-sectors/`), `retrading-story` 스킬(`shared/stock-stories/`) |
+| `~/vally-data/hoga/` | 수집 원본, 공용 자료(`shared/`), 배정(`plan/`) | `vally-collector`, `vally-history`, `vally-logo`(`shared/symbol-logos/`), `vally-us-futures`(`shared/us-index-futures/`, `shared/us-spot-indices/`), `vally-market-calendar`(`shared/market-calendar/`), `vally-recommended-themes`(`shared/recommended-themes.json`), `retrading-theme` 스킬(`shared/leading-sectors/`), `retrading-story` 스킬(`shared/stock-stories/`), `retrading-brief` 스킬(`shared/market-briefs/`) |
 | `~/vally-data/hoga/shared/stock-stories/stories.db` | 종목 분석 이야기. 종목과 기준일마다 한 행. `deploy/backup`이 백업하지 않는다. 이야기를 쓴 PC의 `~/.local/state/vallythevally/stories/`에 원본이 남아 있으면 날짜마다 다시 올려 되살린다. 원본이 없으면 지난 이야기는 되살릴 수 없다 | `retrading-story` 스킬의 `publish` 명령 |
+| `~/vally-data/hoga/shared/market-briefs/` | 시황. 날짜와 시각마다 파일 하나(`20261230-16.json`). `deploy/backup`이 백업하지 않는다. 시황을 쓴 PC의 `~/.local/state/vallythevally/briefs/`에 원본이 남아 있으면 다시 올려 되살린다 | `retrading-brief` 스킬의 `publish` 명령 |
 | `~/vally-data/server/screener.duckdb`, `screener-copy.duckdb` | 조건검색 저장소와 읽기 전용 사본 | `vally-screener` |
 | `~/vally-data/server/financials.db` | 재무 DB. 수십 GB | `vally-financials` |
 | `~/vally-data/server/etf-pdf/`, `etf-shares/` | ETF 원자료 | `vally-etf` |

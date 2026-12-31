@@ -269,6 +269,11 @@ class = "front-door"
 where = "crates/shared-reads"
 
 [[route]]
+path = "/api/market-briefs"
+class = "front-door"
+where = "crates/shared-reads"
+
+[[route]]
 path = "/api/heatmap/leading-sectors"
 class = "front-door"
 where = "crates/shared-reads"

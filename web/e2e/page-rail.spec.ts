@@ -9,7 +9,7 @@ import { openSettingsTab, openSystemSettings } from "./system-menu";
 import { layoutTrigger } from "./workspace-overview";
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] } as const;
-const PAGES = [["히트맵", "/heatmap"], ["ETF", "/etf"], ["매매 복기", "/journal"]] as const;
+const PAGES = [["시황", "/brief"], ["히트맵", "/heatmap"], ["ETF", "/etf"], ["매매 복기", "/journal"]] as const;
 
 const rail = (page: Page) => page.getByRole("navigation", { name: "옆 막대" });
 const railLink = (page: Page, name: string) => rail(page).getByRole("link", { name, exact: true });
@@ -113,6 +113,7 @@ test("1440×900에서 모든 데스크톱 페이지에 옆 막대가 보인다",
   const targets = [
     ["시장", "/", "시장"],
     ["차트", "/chart", "작업 영역"],
+    ["시황", "/brief", "시황"],
     ["히트맵", "/heatmap", "히트맵"],
     ["ETF", "/etf", "ETF"],
     ["매매 복기", "/journal", "매매 복기"],
@@ -174,6 +175,7 @@ test("비운영자 옆 막대 항목은 정해진 순서대로 위에서 아래�
   expect(await railItemLabelsInOrder(page)).toEqual([
     "시장",
     "레이아웃: 기본",
+    "시황",
     "히트맵",
     "ETF",
     "매매 복기",
@@ -194,6 +196,7 @@ test("운영자 옆 막대 항목은 백테스트 뒤에 운영이 붙는다", a
   expect(await railItemLabelsInOrder(page)).toEqual([
     "시장",
     "레이아웃: 기본",
+    "시황",
     "히트맵",
     "ETF",
     "매매 복기",

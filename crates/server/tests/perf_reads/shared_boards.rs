@@ -11,6 +11,7 @@ use server::shared_data::{
     write_snapshot, write_snapshot_at,
 };
 
+use crate::brief_writer::{evening_brief, publish_brief};
 use crate::market;
 use crate::scene::Launch;
 use crate::story_writer::publish_stories;
@@ -31,7 +32,7 @@ const NOW_HOUR: u32 = 14;
 const CLOCK_START: &str = "20261106140000";
 const WHALE_STOCKS: usize = 400;
 const WHALES_PER_DAY: usize = 40_000;
-const ROUTE_PREFIXES: [&str; 9] = ["/api/market-overview", "/api/whales", "/api/heatmap/board", "/api/heatmap/flow", "/api/heatmap/leading-sectors", "/api/move-reasons", "/api/symbols/{code}/move-reason", "/api/symbols/{code}/story", "/api/symbols/{code}/investor-sides"];
+const ROUTE_PREFIXES: [&str; 10] = ["/api/market-briefs", "/api/market-overview", "/api/whales", "/api/heatmap/board", "/api/heatmap/flow", "/api/heatmap/leading-sectors", "/api/move-reasons", "/api/symbols/{code}/move-reason", "/api/symbols/{code}/story", "/api/symbols/{code}/investor-sides"];
 
 pub struct StockQuote {
     pub code: String,
@@ -84,6 +85,7 @@ pub fn build(dir: &Path) {
     write_leading_sectors(&dir, &quotes);
     write_whales(&dir, &quotes);
     write_stock_story(&dir);
+    publish_brief(&dir, &evening_brief(&today().to_string(), "가상 제목"));
 }
 
 pub fn arm(seed: &Path, read: &Read, launch: &mut Launch) {

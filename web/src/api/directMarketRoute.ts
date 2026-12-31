@@ -149,6 +149,7 @@ export function classifyMarketRequest(method: string, path: string, nowSec: numb
   if (verb !== "GET") return frontDoor("other");
   if (pathname === "/api/bars") return classifyBars(searchParams, nowSec);
   if (pathname === "/api/bars/jump") return frontDoor("jump_bars");
+  if (pathname === "/api/market-briefs") return frontDoor("shared_news");
   if (pathname === "/api/move-reasons") return frontDoor("shared_news");
   if (startsWithSegment(pathname, "/api/news")) return frontDoor("shared_news");
   if (pathname === "/api/symbols") return frontDoor("shared_symbol_directory");

@@ -80,7 +80,6 @@
 .stock-breaks { margin-top: var(--s4); }
 .stock-page .stock-breaks ul { margin-top: var(--s2); padding-left: var(--s4); color: var(--text-2); font-size: var(--fs-m); line-height: 1.7; list-style: disc; }
 .stock-foot { padding-block: var(--s4) var(--s5); color: var(--text-3); font-size: var(--fs-s); }
-.stock-article { display: flex; flex-direction: column; gap: var(--s3); min-height: 0; padding: var(--s4); overflow-y: auto; }
 @media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {
   .stock-page { gap: var(--s5); padding: var(--s3) var(--s2) var(--s5); }
   .stock-two, .stock-two[data-numbers], .stock-watch { grid-template-columns: minmax(0, 1fr); }

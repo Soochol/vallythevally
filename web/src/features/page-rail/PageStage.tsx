@@ -30,6 +30,7 @@ export type StagePageId = ContentPageId | "home";
 const PAGES: Record<StagePageId, LazyPage> = {
   home: lazyPage(() => import("../home/HomePage"), "HomePage"),
   market: lazyPage(() => import("../market-page/MarketPage"), "MarketPage"),
+  brief: lazyPage(() => import("../brief-page/BriefPage"), "BriefPage"),
   heatmap: lazyPage(() => import("../heatmap-page/HeatmapPage"), "HeatmapPage"),
   etf: lazyPage(() => import("../etf-page/EtfPage"), "EtfPage"),
   board: lazyPage(() => import("../board/BoardPage"), "BoardPage"),

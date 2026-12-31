@@ -36,15 +36,15 @@ _Avoid_: 해외 지수, 글로벌 지수
 _Avoid_: 경제 캘린더, 증시 캘린더
 
 **페이지**:
-작업 영역 밖에 자기 주소를 가진 화면. 시장(`/`, 코드와 설계 문서에서는 홈), 휴대폰 시장의 자세한 칸(`/market`), 히트맵(`/heatmap`), ETF(`/etf`), 게시판(`/board`), 요청사항(`/requests`), 매매 복기(`/journal`), 백테스트(`/backtest`), 운영(`/ops`), 종목 분석(`/stock/:code`)이 있다. 레이아웃에 두는 **창**이 아니어서 도킹·캔버스 배치와 저장 대상이 아니다. 작업 영역(`/chart`)은 페이지에 가 있는 동안에도 숨겨 두기만 한다([ADR 0113](docs/adr/0113-two-layer-navigation-communication-panel-and-community-moderation.md)).
+작업 영역 밖에 자기 주소를 가진 화면. 시장(`/`, 코드와 설계 문서에서는 홈), 휴대폰 시장의 자세한 칸(`/market`), 시황(`/brief`), 히트맵(`/heatmap`), ETF(`/etf`), 게시판(`/board`), 요청사항(`/requests`), 매매 복기(`/journal`), 백테스트(`/backtest`), 운영(`/ops`), 종목 분석(`/stock/:code`)이 있다. 레이아웃에 두는 **창**이 아니어서 도킹·캔버스 배치와 저장 대상이 아니다. 작업 영역(`/chart`)은 페이지에 가 있는 동안에도 숨겨 두기만 한다([ADR 0113](docs/adr/0113-two-layer-navigation-communication-panel-and-community-moderation.md)).
 _Avoid_: 창(레이아웃의 창과 헷갈린다), 탭
 
 **사이트 메뉴**:
-데스크톱 페이지 층(`/`, `/market`, `/heatmap`, `/etf`, `/board`, `/requests`, `/journal`, `/backtest`, `/ops`) 위쪽에 가로로 놓는 상단 막대(`PageTopbar`). 왼쪽에 `retrading` 로고(`/` 링크)와 지금 페이지 이름, 오른쪽에 종목 찾기·시계·경고·**알림과 계정 팝오버**를 여는 계정 아바타를 두고 페이지 이동은 **옆 막대**가 맡는다([ADR 0113](docs/adr/0113-two-layer-navigation-communication-panel-and-community-moderation.md)). 시장(`/`)에는 로고 옆에 `시장 ▾`·`차트`·`매매 ▾`·`커뮤니티 ▾` 메뉴도 둔다([ADR 0139](docs/adr/0139-market-page-shows-the-rail-and-a-grouped-top-menu.md)).
+데스크톱 페이지 층(`/`, `/market`, `/brief`, `/heatmap`, `/etf`, `/board`, `/requests`, `/journal`, `/backtest`, `/ops`) 위쪽에 가로로 놓는 상단 막대(`PageTopbar`). 왼쪽에 `retrading` 로고(`/` 링크)와 지금 페이지 이름, 오른쪽에 종목 찾기·시계·경고·**알림과 계정 팝오버**를 여는 계정 아바타를 두고 페이지 이동은 **옆 막대**가 맡는다([ADR 0113](docs/adr/0113-two-layer-navigation-communication-panel-and-community-moderation.md)). 시장(`/`)에는 로고 옆에 `시장 ▾`·`차트`·`매매 ▾`·`커뮤니티 ▾` 메뉴도 둔다([ADR 0139](docs/adr/0139-market-page-shows-the-rail-and-a-grouped-top-menu.md)).
 _Avoid_: 헤더 네비, 상단 탭
 
 **옆 막대**:
-데스크톱 모든 페이지 오른쪽 가장자리에 두는 세로 막대(`PageRail`). 위에서부터 페이지 이동(시장·차트·히트맵·ETF·매매 복기·백테스트·운영자에게만 운영·차트 페이지의 지표 코드와 백테스트의 전략 코드), 빈 칸, 공통(게시판·로그인한 사용자에게만 요청사항·채팅), 설정(거래소·라이트·다크) 순서로 놓인다. 로그인 전에는 페이지 가운데 시장과 차트만 있고 공통은 없다. 공통과 설정의 세로 위치는 페이지를 옮겨도 같다. 작업 영역 왼쪽의 **드로잉 도구 막대**와 다르다.
+데스크톱 모든 페이지 오른쪽 가장자리에 두는 세로 막대(`PageRail`). 위에서부터 페이지 이동(시장·차트·시황·히트맵·ETF·매매 복기·백테스트·운영자에게만 운영·차트 페이지의 지표 코드와 백테스트의 전략 코드), 빈 칸, 공통(게시판·로그인한 사용자에게만 요청사항·채팅), 설정(거래소·라이트·다크) 순서로 놓인다. 로그인 전에는 페이지 가운데 시장과 차트만 있고 공통은 없다. 공통과 설정의 세로 위치는 페이지를 옮겨도 같다. 작업 영역 왼쪽의 **드로잉 도구 막대**와 다르다.
 _Avoid_: 세로 메뉴(예전 이름), 사이드바, 도킹 막대
 
 **요청사항**:
@@ -114,6 +114,10 @@ _Avoid_: 트레이딩뷰, 클론
 **주도 사례 리포트**:
 주도 사례 하나를 탄생 전부터 소멸 뒤까지 실적·재무·상대강도·섹터·수급·시장환경·사건으로 풀어 쓴 문서. 판정을 쓰지 않는다.
 _Avoid_: 주도주 리포트, 사례 연구, 종목 분석 리포트
+
+**시황**:
+하루 세 번(06:00 장전, 16:00 정규장 마감, 20:00 하루 마감) 그때까지 있었던 일을 한 장으로 정리해 보여 주는 페이지(`/brief`)와 그 글. 이미 일어난 일과 정해진 일정만 적고 예상·방향·매매 의견을 내지 않는다([ADR 0162](docs/adr/0162-market-brief-is-written-three-times-a-day-and-states-only-facts.md)).
+_Avoid_: 장세, 시장환경, 전망, 브리핑
 
 **종목 분석 리포트**:
 한 종목의 가격·거래대금·상대강도·실적·시장환경을 하나의 날짜축에 겹쳐 놓고 판정과 생애 구간을 보여 주는 화면.

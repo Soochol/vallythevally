@@ -60,7 +60,7 @@
 
 ## 카드 없는 페이지
 
-[`pages.ts`](../../web/src/features/page-rail/pages.ts)의 `CARDLESS_PAGES`에 있는 페이지는 구획을 카드 상자에 담지 않고 바탕에 바로 놓는다([ADR 0125](../adr/0125-cardless-pages-sit-on-the-page-background-with-large-titles.md)). 차트 작업 화면을 뺀 모든 페이지(홈, 히트맵, ETF, 게시판, 요청사항, 매매 복기, 백테스트, 운영, 종목 분석)가 켜져 있다. 데스크톱에서 이 페이지가 열리면 `App.tsx`가 `.app-shell`에 `data-cardless`를 붙이고 아래 공통 규칙이 켜진다. 휴대폰 화면에는 붙지 않는다.
+[`pages.ts`](../../web/src/features/page-rail/pages.ts)의 `CARDLESS_PAGES`에 있는 페이지는 구획을 카드 상자에 담지 않고 바탕에 바로 놓는다([ADR 0125](../adr/0125-cardless-pages-sit-on-the-page-background-with-large-titles.md)). 차트 작업 화면을 뺀 모든 페이지(홈, 시황, 히트맵, ETF, 게시판, 요청사항, 매매 복기, 백테스트, 운영, 종목 분석)가 켜져 있다. 데스크톱에서 이 페이지가 열리면 `App.tsx`가 `.app-shell`에 `data-cardless`를 붙이고 아래 공통 규칙이 켜진다. 휴대폰 화면에는 붙지 않는다.
 
 | 항목 | 규칙 |
 | --- | --- |

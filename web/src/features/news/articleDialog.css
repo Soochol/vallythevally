@@ -1,0 +1,2 @@
+.news-article-dialog { display: flex; flex-direction: column; gap: var(--s3); min-height: 0; padding: var(--s4); overflow-y: auto; }
+.news-article-from { margin: 0; color: var(--text-3); font-size: var(--fs-s); }

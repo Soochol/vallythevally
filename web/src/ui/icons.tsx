@@ -390,6 +390,7 @@ export const DocumentIcon = ({ size = 16 }: P) => (
     <path d="M14 3v5h5M8 13h8M8 17h5" />
   </Icon>
 );
+export const BriefIcon = ({ size = 16 }: P) => <Icon size={size} path="M7 3h10a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3zM8 8h8M8 12.5h8M8 17h5" />;
 export const PauseIcon = ({ size = 14 }: P) => (
   <Icon size={size}>
     <path d="M9 6v12M15 6v12" />

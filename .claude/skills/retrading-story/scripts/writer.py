@@ -41,11 +41,11 @@ def brief(source, facts):
     return "\n".join(lines)
 
 
-def ask(model, prompt):
+def ask(model, prompt, instructions=None, schema=SCHEMA):
     environment = {key: value for key, value in os.environ.items() if key != "CLAUDECODE"} | {"DISABLE_PROMPT_CACHING": "1"}
     command = [
         "claude", "-p", "--safe-mode", "--strict-mcp-config", "--tools", "", "--no-session-persistence", "--model", model,
-        "--system-prompt", PROMPT_FILE.read_text(), "--output-format", "json", "--json-schema", json.dumps(SCHEMA, ensure_ascii=False),
+        "--system-prompt", instructions or PROMPT_FILE.read_text(), "--output-format", "json", "--json-schema", json.dumps(schema, ensure_ascii=False),
     ]
     with tempfile.TemporaryDirectory() as empty:
         done = subprocess.run(command, input=prompt, capture_output=True, text=True, cwd=empty, env=environment, timeout=WRITER_TIMEOUT_SECS)

@@ -1,4 +1,4 @@
-export type PageId = "workspace" | "home" | "market" | "heatmap" | "etf" | "board" | "requests" | "journal" | "backtest" | "ops" | "stock";
+export type PageId = "workspace" | "home" | "market" | "brief" | "heatmap" | "etf" | "board" | "requests" | "journal" | "backtest" | "ops" | "stock";
 
 export interface PageEntry {
   id: PageId;
@@ -9,6 +9,7 @@ export interface PageEntry {
 export const RAIL_PAGES = [
   { id: "workspace", path: "/chart", label: "작업 영역" },
   { id: "market", path: "/market", label: "시장" },
+  { id: "brief", path: "/brief", label: "시황" },
   { id: "heatmap", path: "/heatmap", label: "히트맵" },
   { id: "etf", path: "/etf", label: "ETF" },
   { id: "board", path: "/board", label: "게시판" },
@@ -63,7 +64,7 @@ export const stockPagePath = (code: string): string => STOCK_PATH.replace(":code
 
 export const labelOfPage = (id: PageId): string => ALL_PAGES.find((page) => page.id === id)!.label;
 
-const CARDLESS_PAGES: ReadonlySet<PageId> = new Set<PageId>(["home", "market", "heatmap", "etf", "board", "requests", "journal", "backtest", "ops", "stock"]);
+const CARDLESS_PAGES: ReadonlySet<PageId> = new Set<PageId>(["home", "market", "brief", "heatmap", "etf", "board", "requests", "journal", "backtest", "ops", "stock"]);
 
 export const isCardlessPage = (id: PageId): boolean => CARDLESS_PAGES.has(id);
 
@@ -71,10 +72,11 @@ export const usesPageBackground = (id: PageId): boolean => id === "workspace" ||
 
 export type NonWorkspacePageId = Exclude<PageId, "workspace">;
 
-export type ContentPageId = "market" | "heatmap" | "etf" | "board" | "requests" | "journal" | "backtest" | "ops" | "stock";
+export type ContentPageId = "market" | "brief" | "heatmap" | "etf" | "board" | "requests" | "journal" | "backtest" | "ops" | "stock";
 
 export const isContentPage = (id: PageId): id is ContentPageId =>
   id === "market" ||
+  id === "brief" ||
   id === "heatmap" ||
   id === "etf" ||
   id === "board" ||

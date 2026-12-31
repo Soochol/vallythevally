@@ -817,6 +817,12 @@
       "request": "/api/symbols/005930/story",
       "data": "/story/sources"
     },
+    "market-briefs": {
+      "route": "/api/market-briefs",
+      "label": "시황",
+      "request": "/api/market-briefs",
+      "data": "/briefs"
+    },
     "news": {
       "route": "/api/news",
       "label": "뉴스 목록",

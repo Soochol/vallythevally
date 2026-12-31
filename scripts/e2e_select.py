@@ -47,6 +47,7 @@ FEATURE_SPEC_PREFIXES = {
     "etf-page": ("etf-",),
     "expected-history": ("expected-history", "call-auction"),
     "grid": ("win-canvas", "chart-", "compare", "day-separators", "before-connect", "workspace-tick-replay", "candles-"),
+    "brief-page": ("brief-page",),
     "heatmap-page": ("heatmap-", "quote-heatmap"),
     "history-edge": ("win-bar-jump", "ten-minute"),
     "home": ("home", "community", "landing", "page-rail"),

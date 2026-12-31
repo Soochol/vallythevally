@@ -374,6 +374,7 @@ export class Scenario {
       if (method === "GET") return { body: this.documents.heatmapThemes() };
       if (method === "PUT") { const value: HeatmapThemes = request.postDataJSON(); return value.revision <= this.documents.heatmapThemes().revision ? stale() : { body: this.documents.saveHeatmapThemes(value) }; }
     }
+    if (path === "/api/market-briefs" && method === "GET") return { body: { date: null, previous: null, next: null, briefs: [] } };
     if (path === "/api/heatmap/leading-sectors" && method === "GET") return { body: { isToday: false, isShownDay: false, latest: null } };
     if (path === "/api/heatmap/board" && method === "GET") {
       const venue = url.searchParams.get("venue") ?? "combined";

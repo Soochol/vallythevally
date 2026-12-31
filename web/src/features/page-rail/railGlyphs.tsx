@@ -48,6 +48,11 @@ export const HeatmapGlyph = railGlyph(
   { line: roundedBox(16, 3, 5, 8, 2), move: "widen", pivot: [21, 7] },
   { line: roundedBox(3, 14, 5, 7, 2) + roundedBox(11, 14, 10, 7, 2.2) },
 );
+export const BriefGlyph = railGlyph(
+  { line: `${roundedBox(4, 3, 16, 18, 3)}M8 8h8` },
+  { line: "M8 12.5h8", move: "right" },
+  { line: "M8 17h5", move: "right", turn: 1 },
+);
 export const EtfGlyph = railGlyph(
   { line: "M10 5a8 8 0 1 0 9 9h-7a2 2 0 0 1-2-2z" },
   { line: "M14 3a7.5 7.5 0 0 1 7 7h-5.5A1.5 1.5 0 0 1 14 8.5z", move: "lift" },
@@ -86,6 +91,7 @@ export const ThemeGlyph = railGlyph({ line: disc(12, 12, 8.7), fill: "M12 3.3a8.
 export const NAV_GLYPHS = {
   home: MarketGlyph,
   workspace: ChartGlyph,
+  brief: BriefGlyph,
   heatmap: HeatmapGlyph,
   etf: EtfGlyph,
   journal: JournalGlyph,

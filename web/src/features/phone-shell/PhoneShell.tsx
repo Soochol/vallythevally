@@ -70,6 +70,7 @@ const PHONE_SELF_CHROME_PAGES: ReadonlySet<ContentPageId> = new Set([
   "backtest",
   "board",
   "market",
+  "brief",
   "heatmap",
   "etf",
 ]);
