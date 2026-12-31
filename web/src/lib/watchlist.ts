@@ -92,10 +92,22 @@ export const isBlankMemo = (group: Pick<WatchGroup, "name" | "icon">): boolean =
 export const isPlainBlankMemo = (group: Pick<WatchGroup, "name" | "icon" | "color">): boolean =>
   isBlankMemo(group) && group.color === undefined;
 
+export function foldBlankMemos(list: Watchlist, draftId: string | null = null): Watchlist {
+  if (!list.groups.some((group, index) => isBlankMemo(group) && group.id !== draftId && (index > 0 || group.color !== undefined))) return list;
+  const kept: WatchGroup[] = [];
+  for (const group of list.groups) {
+    const above = kept.at(-1);
+    if (!isBlankMemo(group) || group.id === draftId) kept.push(group);
+    else if (above === undefined) kept.push({ id: group.id, name: "", symbols: group.symbols });
+    else kept[kept.length - 1] = { ...above, symbols: [...addSymbols(above.symbols, group.symbols)] };
+  }
+  return { ...list, groups: kept };
+}
+
 export function watchGroupLabel(group: WatchGroup, nameOf: (code: SymbolCode) => string): string {
   if (group.name !== "") return group.name;
   const first = group.symbols[0];
-  if (first === undefined) return "빈칸";
+  if (first === undefined) return "빈 묶음";
   return group.symbols.length === 1 ? nameOf(first) : `${nameOf(first)} 외 ${group.symbols.length - 1}종목`;
 }
 
@@ -200,6 +212,7 @@ export interface NormalizedWatchlists {
 export function normalizeWatchlists(
   lists: readonly Watchlist[],
   newId: LooseGroupId = looseGroupIdOf,
+  draftId: string | null = null,
 ): NormalizedWatchlists {
   let changed = false;
   const cappedMerges: WatchlistNormalizationNotice[] = [];
@@ -221,11 +234,10 @@ export function normalizeWatchlists(
       if (migrated !== group) groupMigrated = true;
       return migrated;
     });
-    if (groupMigrated) {
-      changed = true;
-      return { ...grouped, groups: migratedGroups };
-    }
-    return grouped;
+    const migrated = groupMigrated ? { ...grouped, groups: migratedGroups } : grouped;
+    const folded = foldBlankMemos(migrated, draftId);
+    if (groupMigrated || folded !== migrated) changed = true;
+    return folded;
   });
   return { lists: changed ? next : lists, changed, cappedMerges };
 }

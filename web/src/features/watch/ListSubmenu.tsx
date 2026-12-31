@@ -12,9 +12,10 @@ interface ListSubmenuProps {
   readonly slot: SubmenuSlot;
   readonly items: readonly MenuItem[];
   readonly onCreate: (name: string) => boolean;
+  readonly onMark?: (mark: string | null) => void;
 }
 
-export function ListSubmenu({ label, newListLabel, slot, items, onCreate }: ListSubmenuProps) {
+export function ListSubmenu({ label, newListLabel, slot, items, onCreate, onMark }: ListSubmenuProps) {
   const [naming, setNaming] = useState(false);
   const wasNaming = useRef(false);
   useEffect(() => {
@@ -27,6 +28,7 @@ export function ListSubmenu({ label, newListLabel, slot, items, onCreate }: List
       root={slot.row}
       beside={slot}
       className="ui-submenu"
+      onMark={onMark}
       items={[
         ...items,
         { kind: "separator" },

@@ -535,7 +535,7 @@ test("SecretField 여백(F1)·조건검색/관심종목 열 정렬(F3·F6)을 �
   await applyDensity(page, "compact");
   await activateWindowById(page, "watchlist");
   const watchAside = page.getByRole("complementary", { name: "관심종목" });
-  await watchAside.evaluate((el) => { el.style.flex = "none"; el.style.width = "820px"; });
+  await watchAside.evaluate((el) => { el.style.flex = "none"; el.style.width = "1100px"; });
   const singleHead = watchAside.locator("[data-list-head]").first();
   await expect(singleHead).toBeVisible();
   for (const density of SAMPLE_DENSITIES) {

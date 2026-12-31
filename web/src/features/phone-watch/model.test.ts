@@ -14,7 +14,6 @@ import {
   planPhoneWatchList,
   planPhoneWatchTable,
   sortSectionSymbols,
-  summarizeGroup,
   type WatchSortSnapshot,
 } from "./model";
 
@@ -87,40 +86,6 @@ describe("sortSectionSymbols", () => {
       "035420",
       "000660",
     ]);
-  });
-});
-
-describe("summarizeGroup", () => {
-  it("computes average changeRate and direction across valid quotes", () => {
-    const quotes: Record<string, Quote | undefined> = {
-      A: makeQuote("A", { changeRate: 3.0 }),
-      B: makeQuote("B", { changeRate: -1.0 }),
-      C: undefined,
-    };
-    expect(summarizeGroup(["A", "B", "C"], (code) => quotes[code])).toEqual({
-      count: 3,
-      avgChangeRate: 1.0,
-      direction: "up",
-      expected: false,
-    });
-    expect(summarizeGroup(["C"], (code) => quotes[code])).toEqual({
-      count: 1,
-      avgChangeRate: null,
-      direction: "flat",
-      expected: false,
-    });
-  });
-
-  it("marks the average as expected when any averaged rate is an expected price", () => {
-    const quotes: Record<string, Quote | undefined> = {
-      A: makeQuote("A", { changeRate: 3.0 }),
-      B: makeQuote("B", { changeRate: -1.0, source: "expected" }),
-      C: makeQuote("C", { changeRate: Number.NaN, source: "expected" }),
-    };
-    const summary = (codes: string[]) => summarizeGroup(codes, (code) => quotes[code]);
-    expect(summary(["A", "B"]).expected).toBe(true);
-    expect(summary(["B", "A"]).expected).toBe(true);
-    expect(summary(["A", "C"]).expected).toBe(false);
   });
 });
 
@@ -228,7 +193,6 @@ describe("planPhoneWatchList", () => {
       heads: ["none"],
       rowHeight: 52,
       memoHeight: 44,
-      blankHeight: 24,
       scrollTop: 0,
       viewportHeight: 624,
     });
@@ -247,7 +211,6 @@ describe("planPhoneWatchList", () => {
       heads: ["none"],
       rowHeight: 44,
       memoHeight: 44,
-      blankHeight: 24,
       scrollTop: 44 * 80,
       viewportHeight: 1_200,
     });
@@ -264,10 +227,9 @@ describe("planPhoneWatchList", () => {
     ];
     const plan = planPhoneWatchList({
       sections,
-      heads: ["memo", "memo", "blank"],
+      heads: ["memo", "memo", "memo"],
       rowHeight: 52,
       memoHeight: 44,
-      blankHeight: 24,
       scrollTop: 0,
       viewportHeight: 624,
     });

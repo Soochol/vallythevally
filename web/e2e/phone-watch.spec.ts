@@ -253,7 +253,7 @@ test("종목 줄을 길게 누르면 종목을 열지 않고 메뉴가 떠 위�
   await expect(rowMenu).toBeVisible();
   await expect(page).not.toHaveURL(/screen=stock/);
 
-  await rowMenu.getByRole("menuitem", { name: "위에 빈칸/메모 추가" }).click();
+  await rowMenu.getByRole("menuitem", { name: "위에 메모 추가" }).click();
   const input = page.getByRole("textbox", { name: "메모 글자" });
   await input.fill("관찰");
   await input.press("Enter");

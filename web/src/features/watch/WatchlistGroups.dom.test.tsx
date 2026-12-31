@@ -30,6 +30,7 @@ beforeEach(() => {
   useLayoutStore.getState().load(DEFAULT_LAYOUT);
   vi.stubGlobal("fetch", vi.fn<typeof fetch>(async (input) => {
     if (String(input).startsWith("/api/quotes")) return Response.json([]);
+    if (String(input).startsWith("/api/watch/day")) return Response.json({ date: null, cellMinutes: 5, lines: [] });
     return Response.json({});
   }));
   useSelectionStore.setState({ dialog: null, activeCell: windowId("cell-0"), toasts: [], toast: null, putTarget: null });
@@ -37,7 +38,7 @@ beforeEach(() => {
 
 resetDomAfterEach();
 
-test("맨 위 색 없는 빈칸은 줄 없이 종목을 보이고, 글자나 색이 있는 메모는 줄로 보인다", () => {
+test("메모가 없는 묶음은 줄 없이 종목만 보이고, 글자가 있는 메모는 줄로 보인다", () => {
   seedWatchlist({
     id: "L",
     name: "기본",
@@ -56,11 +57,11 @@ test("맨 위 색 없는 빈칸은 줄 없이 종목을 보이고, 글자나 색
       symbols: ["005930", "000660"],
       groups: [
         { id: "g1", name: "반도체", symbols: ["005930"] },
-        { id: "g2", name: "", symbols: ["000660"] },
+        { id: "g2", name: "관찰", symbols: ["000660"] },
       ],
     });
   });
-  expect([...document.querySelectorAll("[data-memo]")].map((line) => line.getAttribute("aria-label"))).toEqual(["메모 반도체", "빈칸"]);
+  expect([...document.querySelectorAll("[data-memo]")].map((line) => line.getAttribute("aria-label"))).toEqual(["메모 반도체", "메모 관찰"]);
 });
 
 test("두 자리에 있는 종목은 여기서만 빼거나 모든 자리에서 뺀다", () => {

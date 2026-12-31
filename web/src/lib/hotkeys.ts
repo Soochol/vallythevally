@@ -26,7 +26,7 @@ export type HotkeyPage = "market" | "workspace" | "heatmap" | "etf" | "journal" 
 
 export type PageHotkey = { kind: "page"; page: HotkeyPage };
 
-export type WatchRowAct = "moveUp" | "moveDown" | "moveTop" | "blankAbove" | "remove" | "compare";
+export type WatchRowAct = "moveUp" | "moveDown" | "moveTop" | "memoAbove" | "remove" | "compare";
 
 export type WatchRowHotkey = { kind: "watchRow"; act: WatchRowAct };
 
@@ -171,7 +171,7 @@ export const HOTKEY_ACTIONS: readonly HotkeyActionDef[] = [
   action("watchMoveUp", "줄 위로 옮기기", "watch", ["Alt+ArrowUp"], { kind: "watchRow", act: "moveUp" }),
   action("watchMoveDown", "줄 아래로 옮기기", "watch", ["Alt+ArrowDown"], { kind: "watchRow", act: "moveDown" }),
   action("watchMoveTop", "맨 위로 옮기기", "watch", ["Alt+Home"], { kind: "watchRow", act: "moveTop" }),
-  action("watchBlankAbove", "위에 빈칸 넣기", "watch", ["Ctrl+Space"], { kind: "watchRow", act: "blankAbove" }),
+  action("watchBlankAbove", "위에 메모 넣기", "watch", ["Ctrl+Space"], { kind: "watchRow", act: "memoAbove" }),
   action("watchRemove", "줄 빼기 · 메모 지우기", "watch", ["Delete"], { kind: "watchRow", act: "remove" }),
   action("watchCompare", "비교 종목으로 추가", "watch", ["Shift+Enter"], { kind: "watchRow", act: "compare" }),
   action("select", "선택 도구", "drawing", ["KeyV"], { kind: "select" }, true),

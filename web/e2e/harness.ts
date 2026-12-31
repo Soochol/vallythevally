@@ -219,6 +219,10 @@ export const test = base.extend<{ scenario: Scenario; clockStart: string | null;
         return { body: { state: "disabled", rows: [] } };
       },
     );
+    scenario.on(
+      (url) => url.pathname === "/api/watch/day",
+      () => ({ body: { date: null, cellMinutes: 5, lines: [] } }),
+    );
     scenario.bootDelayMs = envNumberAtLeast("VALLY_E2E_BOOT_DELAY_MS", 0) ?? 0;
     const throttle = envNumberAtLeast("VALLY_E2E_CPU_THROTTLE", 1);
     if (throttle !== null) {

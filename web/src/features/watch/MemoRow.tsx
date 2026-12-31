@@ -6,18 +6,17 @@ import { currentActionKeys, useActionKeys } from "../../stores/ui";
 import { computeMemoRowPaint, memoColorLabel } from "../../lib/memoStyle";
 import { MemoIcon, memoIconLabel, useMemoIconCatalog } from "./memoIcons";
 import type { HeadDrop } from "./useWatchDrag";
-import type { MemoHead } from "./watchVirtual";
 import "./watch.css";
 
 export type MemoDragProps = Pick<React.HTMLAttributes<HTMLDivElement>, "draggable" | "onDragStart" | "onDragEnd">;
 
 interface MemoRowProps {
   readonly group: WatchGroup;
-  readonly head: Exclude<MemoHead, "none">;
   readonly editing: boolean;
   readonly drop?: HeadDrop;
   readonly dragProps?: MemoDragProps;
   readonly trailing?: ReactNode;
+  readonly field?: ReactNode;
   readonly editOnPress?: boolean;
   readonly onEdit: () => void;
   readonly onMenu: (x: number, y: number, trigger: HTMLElement) => void;
@@ -34,13 +33,13 @@ export function memoTitle(group: WatchGroup): string {
     ? `메모 ${group.name}`
     : (() => {
         const icon = group.icon === undefined ? null : memoIconLabel(group.icon);
-        return icon === null ? "빈칸" : `메모 ${icon} 아이콘`;
+        return icon === null ? "메모" : `메모 ${icon} 아이콘`;
       })();
   const color = group.color === undefined ? null : memoColorLabel(group.color);
   return color === null ? base : `${base}, ${color} 배경`;
 }
 
-export function MemoRow({ group, head, editing, drop, dragProps, trailing, editOnPress = false, onEdit, onMenu, onRemove, onStep }: MemoRowProps) {
+export function MemoRow({ group, editing, drop, dragProps, trailing, field, editOnPress = false, onEdit, onMenu, onRemove, onStep }: MemoRowProps) {
   const mode = useThemeMode();
   useMemoIconCatalog(group.icon !== undefined);
   const hasContent = group.name !== "" || group.icon !== undefined;
@@ -54,7 +53,7 @@ export function MemoRow({ group, head, editing, drop, dragProps, trailing, editO
   });
   const dropActive = drop !== undefined && drop.state !== "idle";
   const keyShortcuts = `${ariaShortcutsOf(useActionKeys(), MEMO_ROW_ACTION_IDS)} Shift+F10`.trim();
-  const main = (from: HTMLElement) => from.closest("[data-memo-row]")!.querySelector<HTMLElement>("[data-memo]")!;
+  const main = (from: HTMLElement) => from.querySelector<HTMLElement>("[data-memo]") ?? from;
   const content = (
     <>
       <MemoIcon icon={group.icon} color={paint.iconColor} />
@@ -64,8 +63,8 @@ export function MemoRow({ group, head, editing, drop, dragProps, trailing, editO
 
   return (
     <div
-      {...dragProps}
-      data-memo-row={head}
+      {...(field === undefined ? dragProps : {})}
+      data-memo-row=""
       data-memo-color={paint.color}
       data-memo-effect={paint.color === undefined ? undefined : paint.effect}
       data-memo-opacity={paint.color === undefined ? undefined : String(paint.opacity)}
@@ -79,12 +78,15 @@ export function MemoRow({ group, head, editing, drop, dragProps, trailing, editO
       onDragLeave={drop?.leave}
       onDrop={drop?.drop}
       onContextMenu={(e) => {
+        if (field !== undefined) return;
         e.preventDefault();
         e.stopPropagation();
         onMenu(e.clientX, e.clientY, main(e.currentTarget));
       }}
     >
-      <button
+      {field !== undefined ? (
+        <span className="watch-memo-main"><MemoIcon icon={group.icon} color={paint.iconColor} />{field}</span>
+      ) : <button
         type="button"
         data-memo=""
         className="watch-memo-main"
@@ -115,11 +117,11 @@ export function MemoRow({ group, head, editing, drop, dragProps, trailing, editO
         }}
       >
         {paint.chipStyle !== undefined ? (
-          <span className={hasContent ? "watch-memo-chip" : "watch-memo-chip watch-memo-chip-blank"} style={paint.chipStyle}>{content}</span>
+          <span className="watch-memo-chip" style={paint.chipStyle}>{content}</span>
         ) : (
           content
         )}
-      </button>
+      </button>}
       {drop !== undefined && drop.note !== null && <span className="watch-memo-note" data-tone={drop.note.tone}>{drop.note.text}</span>}
       {trailing}
     </div>

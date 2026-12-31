@@ -1,30 +1,30 @@
 import { type CSSProperties, type RefObject, useState } from "react";
-import type { WatchRowRef } from "../../lib/watchlist";
+import { isBlankMemo, type WatchRowRef } from "../../lib/watchlist";
 import type { Watchlist } from "../../api/generated/Watchlist";
 import { useWatchlists } from "../../stores/watchlist";
 import { ArrowIcon, CopyIcon, PlusIcon } from "../../ui/icons";
 import { Menu, type MenuItem } from "../menu/Menu";
 import type { SubmenuSlot } from "../menu/submenu";
 import { ListSubmenu } from "./ListSubmenu";
-import { sendWatchRowToList, sendWatchRowToNewList, type WatchRowDrop } from "./watchlistEdits";
+import { memoTitle } from "./MemoRow";
+import type { WatchMenuMark } from "./watchMenuPreview";
+import { moveWatchRowToMemo, sendWatchRowToList, sendWatchRowToNewList, type WatchRowDrop } from "./watchlistEdits";
 import { WatchListPickerMenu } from "./WatchGroupPickerMenu";
 
 const TRANSFER_COPY: Record<
   WatchRowDrop,
-  { readonly titleSuffix: string; readonly filterLabel: string; readonly menuLabel: string; readonly rowLabel: string; readonly createVerb: string }
+  { readonly titleSuffix: string; readonly filterLabel: string; readonly menuLabel: string; readonly createVerb: string }
 > = {
   move: {
     titleSuffix: "옮길 곳",
     filterLabel: "옮길 곳 찾기",
     menuLabel: "다른 목록으로 옮기기",
-    rowLabel: "목록으로 옮기기",
     createVerb: "옮기기",
   },
   copy: {
     titleSuffix: "복사할 곳",
     filterLabel: "복사할 곳 찾기",
     menuLabel: "다른 목록에 복사",
-    rowLabel: "목록에 복사",
     createVerb: "복사",
   },
 };
@@ -36,7 +36,7 @@ export function watchRowTransferMenuItems(onPick: (how: WatchRowDrop) => void): 
   ];
 }
 
-function transferItems(lists: readonly Watchlist[], fromListId: string, row: WatchRowRef, name: string, how: WatchRowDrop, keepOpen = false): MenuItem[] {
+function transferItems(lists: readonly Watchlist[], fromListId: string, row: WatchRowRef, name: string, how: WatchRowDrop): MenuItem[] {
   const ordered = [...lists.filter((list) => list.id === fromListId), ...lists.filter((list) => list.id !== fromListId)];
   return ordered.map((list): MenuItem => {
     const held = list.symbols.includes(row.code);
@@ -46,7 +46,6 @@ function transferItems(lists: readonly Watchlist[], fromListId: string, row: Wat
     return {
       ...item,
       hint: held ? "이미 있음 · 여기서 빠짐" : String(list.symbols.length),
-      keepOpen,
       onSelect: () => sendWatchRowToList(fromListId, row, list.id, how, name),
     };
   });
@@ -56,28 +55,39 @@ interface TransferSource {
   readonly fromListId: string;
   readonly row: WatchRowRef;
   readonly name: string;
+  readonly onMark: (mark: WatchMenuMark | null) => void;
 }
 
-export function watchRowTransferSubmenuItems(source: TransferSource): MenuItem[] {
-  const beside = (how: WatchRowDrop) => (slot: SubmenuSlot) => <WatchRowTransferSubmenu {...source} how={how} slot={slot} />;
-  return [
-    { kind: "action", label: TRANSFER_COPY.move.rowLabel, glyph: "moveOut", icon: <ArrowIcon dir="right" />, hint: "▸", submenu: beside("move"), onSelect: () => {} },
-    { kind: "action", label: TRANSFER_COPY.copy.rowLabel, glyph: "copy", icon: <CopyIcon />, hint: "▸", submenu: beside("copy"), onSelect: () => {} },
-  ];
+export function watchRowMoveItem(source: TransferSource): MenuItem {
+  return { kind: "action", label: "옮기기", glyph: "moveOut", icon: <ArrowIcon dir="right" />, hint: "▸", submenu: (slot) => <WatchRowMoveSubmenu {...source} slot={slot} />, onSelect: () => {} };
 }
 
-function WatchRowTransferSubmenu({ fromListId, row, name, how, slot }: TransferSource & { readonly how: WatchRowDrop; readonly slot: SubmenuSlot }) {
+function WatchRowMoveSubmenu({ fromListId, row, name, slot, onMark }: TransferSource & { readonly slot: SubmenuSlot }) {
   const lists = useWatchlists();
-  const copy = TRANSFER_COPY[how];
+  const memos = (lists.find((list) => list.id === fromListId)?.groups ?? []).filter((group) => !isBlankMemo(group) && group.id !== row.groupId);
+  const others = lists.filter((list) => list.id !== fromListId);
   return (
     <ListSubmenu
-      label={`${name} ${copy.menuLabel}`}
-      newListLabel={`새 목록${how === "move" ? "으로 옮기기" : "에 복사"}`}
+      label={`${name} 옮기기`}
+      newListLabel="새 목록으로 옮기기"
       slot={slot}
-      items={transferItems(lists, fromListId, row, name, how, how === "copy")}
+      onMark={(mark) => onMark(mark as WatchMenuMark | null)}
+      items={[
+        ...memos.map((memo): MenuItem => ({ kind: "action", label: memo.name || memoTitle(memo), glyph: "noteAdd", mark: `group:${memo.id}`, onSelect: () => moveWatchRowToMemo(fromListId, row, memo, name) })),
+        ...(memos.length > 0 && others.length > 0 ? [{ kind: "separator" } satisfies MenuItem] : []),
+        ...others.map((list): MenuItem => ({
+          kind: "choices",
+          label: list.name,
+          glyph: "list",
+          options: [
+            { label: "옮기기", onSelect: () => sendWatchRowToList(fromListId, row, list.id, "move", name) },
+            { label: "복사", disabled: list.symbols.includes(row.code), onSelect: () => sendWatchRowToList(fromListId, row, list.id, "copy", name) },
+          ],
+        })),
+      ]}
       onCreate={(listName) => {
-        const sent = sendWatchRowToNewList(fromListId, row, listName, how, name);
-        if (sent && how === "move") slot.onClose(true);
+        const sent = sendWatchRowToNewList(fromListId, row, listName, "move", name);
+        if (sent) slot.onClose(true);
         return sent;
       }}
     />

@@ -36,6 +36,7 @@ beforeEach(() => {
   useLayoutStore.getState().load(DEFAULT_LAYOUT);
   vi.stubGlobal("fetch", vi.fn<typeof fetch>(async (input) => {
     if (String(input).startsWith("/api/quotes")) return Response.json([]);
+    if (String(input).startsWith("/api/watch/day")) return Response.json({ date: null, cellMinutes: 5, lines: [] });
     return Response.json({});
   }));
   useSymbolDragStore.getState().end();

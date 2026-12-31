@@ -22,6 +22,7 @@ import {
   type DropTarget,
   groupLooseSymbols,
   editMemo,
+  foldBlankMemos,
   isBlankMemo,
   isPlainBlankMemo,
   listNameFrom,
@@ -252,12 +253,12 @@ test("메모를 지우면 아래 종목은 위 묶음에 붙고, 맨 위 메모�
   expect(removeMemo(addMemo(l, "D", { before: "A" }), "D", null).groups.map((g) => g.id)).toEqual(["A", "B", "C"]);
 });
 
-test("묶음의 이름은 메모 글자이고, 빈칸이면 첫 종목과 나머지 수다", () => {
+test("묶음의 이름은 메모 글자이고, 비어 있으면 첫 종목과 나머지 수다", () => {
   const nameOf = (code: string) => `종목${code}`;
   expect(watchGroupLabel({ id: "a", name: "반도체", symbols: ["1"] }, nameOf)).toBe("반도체");
   expect(watchGroupLabel({ id: "a", name: "", symbols: ["1"] }, nameOf)).toBe("종목1");
   expect(watchGroupLabel({ id: "a", name: "", symbols: ["1", "2", "3"] }, nameOf)).toBe("종목1 외 2종목");
-  expect(watchGroupLabel({ id: "a", name: "", symbols: [] }, nameOf)).toBe("빈칸");
+  expect(watchGroupLabel({ id: "a", name: "", symbols: [] }, nameOf)).toBe("빈 묶음");
 });
 
 test("종목은 칸 안에서 메모를 넘어 한 줄씩 옮기고 맨 위로도 간다", () => {
@@ -295,7 +296,7 @@ test("메모 줄만 옮기면 종목 순서와 배경색은 그대로이고 묶�
   expect(moveMemo(l, "B", { groupId: "B", code: "5" }, "spare")).toBeNull();
 });
 
-test("parseWatchlists는 색·농도·효과·아이콘 색 필드를 보존하고 normalizeWatchlists는 구형 7색·13아이콘을 옮긴다", () => {
+test("parseWatchlists는 색·농도·효과·아이콘 색 필드를 보존하고 normalizeWatchlists는 구형 7색·13아이콘을 옮기고 빈칸을 위 묶음에 합친다", () => {
   const parsed = parseWatchlists([
     {
       id: "L",
@@ -323,8 +324,7 @@ test("parseWatchlists는 색·농도·효과·아이콘 색 필드를 보존하�
   const normalized = normalizeWatchlists(parsed!);
   expect(normalized.changed).toBe(true);
   expect(normalized.lists[0]!.groups).toEqual([
-    { id: "A", name: "반도체", icon: "cpu", color: "#6D4EBF", symbols: ["005930"] },
-    { id: "B", name: "", color: "#007061", opacity: 50, effect: "hatch", iconTint: true, symbols: ["000660"] },
+    { id: "A", name: "반도체", icon: "cpu", color: "#6D4EBF", symbols: ["005930", "000660"] },
     { id: "C", name: "전력", icon: "zap", color: "#776100", symbols: ["035420"] },
   ]);
   expect(normalizeWatchlists(normalized.lists).changed).toBe(false);
@@ -954,4 +954,22 @@ test("migrateWatchlistToCellLists는 단일 목록과 창 배열을 칸별 목�
   expect(migrateWindowGrid({ list: "W", grid: { cols: 2, rows: 1, cells: [["g1"], ["g3"]] } }, migrated.lists)).toEqual({ cols: 2, rows: 1, slots: ["W", "W:cell-1"] });
   expect(migrateWindowGrid({ list: "W", view: { arrange: "flow", columns: 3 } }, migrated.lists)).toEqual({ cols: 3, rows: 1, slots: ["W"] });
   expect(migrateWindowGrid({ grid: { cols: 2, rows: 1, slots: ["W", "W:cell-1"] } }, migrated.lists)).toEqual({ cols: 2, rows: 1, slots: ["W", "W:cell-1"] });
+});
+
+test("빈칸을 없애도 종목과 순서는 그대로이고, 글자를 쓰는 중인 메모는 남긴다", () => {
+  const list: Watchlist = {
+    id: "L",
+    name: "기본",
+    symbols: ["1", "2", "3", "4"],
+    groups: [
+      { id: "top", name: "", color: "#007061", symbols: ["1"] },
+      { id: "gap", name: "", symbols: ["2", "1"] },
+      { id: "memo", name: "관찰", symbols: ["3"] },
+      { id: "draft", name: "", symbols: ["4"] },
+    ],
+  };
+  expect(foldBlankMemos(list).groups).toEqual([{ id: "top", name: "", symbols: ["1", "2"] }, { id: "memo", name: "관찰", symbols: ["3", "4"] }]);
+  expect(foldBlankMemos(list, "draft").groups.map((g) => g.id)).toEqual(["top", "memo", "draft"]);
+  const folded = foldBlankMemos(list);
+  expect(foldBlankMemos(folded)).toBe(folded);
 });

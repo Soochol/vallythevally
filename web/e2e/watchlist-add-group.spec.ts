@@ -46,14 +46,14 @@ async function put(page: Page, query: string) {
   await input(page).press("Enter");
 }
 
-test("메모 줄의 위에 종목 추가로 열면 그 메모 위에 넣고 창을 연 채 이어서 넣는다", async ({ scenario, page }) => {
+test("메모 줄의 위에 넣기로 열면 그 메모 위에 넣고 창을 연 채 이어서 넣는다", async ({ scenario, page }) => {
   seedSingle(scenario, ["005930", "086520"], [
     { id: "g1", name: "반도체", symbols: ["005930"] },
     { id: "g2", name: "2차전지", symbols: ["086520"] },
   ]);
   await page.goto("/chart?symbol=005930");
   await panel(page).getByRole("button", { name: "메모 2차전지", exact: true }).click({ button: "right" });
-  await page.getByRole("menuitem", { name: "위에 종목 추가…" }).click();
+  await page.getByRole("menuitem", { name: "위에 넣기 종목" }).click();
   await expect(pill(page, "기본 · 2차전지 위")).toBeVisible();
   await expect(input(page)).toBeFocused();
 
@@ -67,12 +67,12 @@ test("메모 줄의 위에 종목 추가로 열면 그 메모 위에 넣고 창�
   await expect(dialog(page)).toBeHidden();
 });
 
-test("종목 줄의 종목 추가는 고른 줄 바로 위에 차례로 넣는다", async ({ scenario, page }) => {
+test("종목 줄의 위에 넣기는 고른 줄 바로 위에 차례로 넣는다", async ({ scenario, page }) => {
   seedSingle(scenario, ["005930", "086520"], [{ id: "g1", name: "", symbols: ["005930", "086520"] }]);
   await page.goto("/chart?symbol=005930");
   await expect(panel(page).locator('li[data-code="086520"]')).toContainText("에코프로");
   await panel(page).locator('li[data-code="086520"] [data-main]').click({ button: "right" });
-  await page.getByRole("menuitem", { name: "종목 추가" }).click();
+  await page.getByRole("menuitem", { name: "위에 넣기 종목" }).click();
   await expect(pill(page, "기본 · 에코프로 위")).toBeVisible();
   await put(page, "000660");
   await expect(toast(page)).toContainText("SK하이닉스");
@@ -125,19 +125,18 @@ test("이미 다른 목록에 있는 종목도 고른 목록에 더하고 되돌
 test("목록만 골라 넣으면 맨 끝에 넣어 그 줄까지 스크롤하고 이미 있는 종목은 늘리지 않고 보여 준다", async ({ scenario, page }) => {
   const filler = Array.from({ length: 40 }, (_, i) => String(100000 + i));
   seedSingle(scenario, ["005930", "086520", ...filler], [
-    { id: "g1", name: "", symbols: ["005930", "086520"] },
-    { id: "g2", name: "", symbols: filler },
+    { id: "g1", name: "", symbols: ["005930", "086520", ...filler] },
   ]);
   await openWatchSearch(page);
   await put(page, "000660");
-  await pollSaved(() => servedGroups(scenario)).toEqual([["", ["005930", "086520"]], ["", [...filler, "000660"]]]);
+  await pollSaved(() => servedGroups(scenario)).toEqual([["", ["005930", "086520", ...filler, "000660"]]]);
   await expect(panel(page).locator('li[data-code="000660"]')).toBeInViewport();
   await expect(panel(page).locator('li[data-code="086520"]')).not.toBeInViewport();
 
   await put(page, "086520");
   await expect(panel(page).locator('li[data-code="086520"]')).toBeInViewport();
   await expect(panel(page).locator('li[data-code="086520"]')).toHaveCount(1);
-  expect(servedGroups(scenario)).toEqual([["", ["005930", "086520"]], ["", [...filler, "000660"]]]);
+  expect(servedGroups(scenario)).toEqual([["", ["005930", "086520", ...filler, "000660"]]]);
 });
 
 test("알약에서 없는 이름을 쳐 새 목록을 만들고 넣는다", async ({ scenario, page }) => {

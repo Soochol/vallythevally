@@ -1,13 +1,12 @@
 import { describe, expect, test } from "vitest";
 import { rowKey, type WatchSection } from "../../lib/watchlist";
-import { findWatchRowTop, memoHeadsOf, planWatchVirtual, WATCH_DEFAULT_ROW_HEIGHT } from "./watchVirtual";
+import { findWatchRowTop, memoHeadsOf, planWatchVirtual, WATCH_DEFAULT_ROW_HEIGHT, watchMemoHeight } from "./watchVirtual";
 
-const BLANK_HEIGHT = 18;
+const MEMO_HEIGHT = watchMemoHeight(WATCH_DEFAULT_ROW_HEIGHT);
 
 const METRICS = {
   rowHeight: WATCH_DEFAULT_ROW_HEIGHT,
-  memoHeight: WATCH_DEFAULT_ROW_HEIGHT,
-  blankHeight: BLANK_HEIGHT,
+  memoHeight: MEMO_HEIGHT,
 };
 
 describe("watchVirtual", () => {
@@ -52,19 +51,19 @@ describe("watchVirtual", () => {
     expect(plan.leasedSymbols).toEqual(symbols.slice(0, 10));
   });
 
-  test("메모와 빈칸의 높이를 더하고 보이는 구간만 잘라 오프셋을 정확히 계산한다", () => {
+  test("메모 높이를 더하고 보이는 구간만 잘라 오프셋을 정확히 계산한다", () => {
     const g1 = Array.from({ length: 50 }, (_, i) => String(200_000 + i));
     const g2 = Array.from({ length: 50 }, (_, i) => String(300_000 + i));
     const g3 = Array.from({ length: 50 }, (_, i) => String(400_000 + i));
     const sections: WatchSection[] = [
       { group: { id: "g1", name: "첫째", symbols: g1 }, symbols: g1 },
       { group: { id: "g2", name: "둘째", symbols: g2 }, symbols: g2 },
-      { group: { id: "g3", name: "", symbols: g3 }, symbols: g3 },
+      { group: { id: "g3", name: "셋째", symbols: g3 }, symbols: g3 },
     ];
     const heads = memoHeadsOf(sections, null);
-    expect(heads).toEqual(["memo", "memo", "blank"]);
+    expect(heads).toEqual(["memo", "memo", "memo"]);
     const topOfG3First = findWatchRowTop(sections, heads, rowKey({ code: g3[0]!, groupId: "g3" }), METRICS);
-    expect(topOfG3First).toBe(102 * WATCH_DEFAULT_ROW_HEIGHT + BLANK_HEIGHT);
+    expect(topOfG3First).toBe(100 * WATCH_DEFAULT_ROW_HEIGHT + 3 * MEMO_HEIGHT);
 
     const plan = planWatchVirtual(sections, heads, { ...METRICS, top: topOfG3First!, height: 320 }, 4);
     expect(plan.slices[1]!.start).toBe(46);
@@ -76,12 +75,14 @@ describe("watchVirtual", () => {
     expect(plan.leasedSymbols).not.toContain(g2[49]);
   });
 
-  test("칸 맨 위의 색 없는 빈칸은 줄이 없고, 색을 고르거나 글자를 쓰는 동안에는 보인다", () => {
+  test("글자도 아이콘도 없는 묶음은 줄이 없고, 글자를 쓰는 동안에만 보인다", () => {
     const sections: WatchSection[] = ["a", "b"].map((id) => ({ group: { id, name: "", symbols: [] }, symbols: [] }));
-    expect(memoHeadsOf(sections, null)).toEqual(["none", "blank"]);
-    expect(memoHeadsOf(sections, "a")).toEqual(["memo", "blank"]);
+    expect(memoHeadsOf(sections, null)).toEqual(["none", "none"]);
+    expect(memoHeadsOf(sections, "b")).toEqual(["none", "memo"]);
     expect(memoHeadsOf([{ group: { id: "c", name: "", icon: "star", symbols: [] }, symbols: [] }], null)).toEqual(["memo"]);
-    expect(memoHeadsOf([{ group: { id: "d", name: "", color: "teal", symbols: [] }, symbols: [] }], null)).toEqual(["blank"]);
-    expect(memoHeadsOf([{ group: { id: "d", name: "", color: "teal", symbols: [] }, symbols: [] }], "d")).toEqual(["blank"]);
+  });
+
+  test("메모 줄은 촘촘에서 30px이고 줄 높이를 따라 바뀐다", () => {
+    expect([36, 40, 44, 46, 52, 56].map(watchMemoHeight)).toEqual([23, 26, 29, 30, 34, 37]);
   });
 });

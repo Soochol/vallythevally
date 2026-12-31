@@ -283,7 +283,7 @@ test("우클릭 메뉴의 줄 높이와 글자는 모든 밀도에서 같다", a
   const menuByDensity: Record<string, { height: number; fontSize: number }> = {};
   for (const density of ALL_TIERS) {
     await applyDensityAttr(page, density);
-    const m = await boxMetrics(ctxMenu.locator("[data-menu-item]").first());
+    const m = await boxMetrics(ctxMenu.getByRole("menuitem", { name: /^맨 위로/ }));
     menuByDensity[density] = { height: m.height, fontSize: m.fontSize };
   }
   for (const density of ALL_TIERS) {

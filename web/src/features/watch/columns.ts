@@ -2,43 +2,42 @@ import {
   LIST_COLUMN_GAP,
   LIST_EDGE,
   LIST_MARK_WIDTH,
-  LIST_NAME_COMFORT,
   LIST_NAME_MIN,
   LIST_PRICE_WIDTH,
-  LIST_QUOTE_WIDTH,
 } from "../../layout/listMetrics";
 import { scaleWatchWidth, WATCH_BASE_ROW_FONT_PX, watchMinColumnWidth } from "../../layout/windows/watchSizing";
 import { WATCH_EXTRA_COLUMNS, type WatchExtraColumn } from "../../lib/watchlist";
 import { fitByPriority } from "../list/fitByPriority";
 
 const EXTRA_WIDTH = 64;
+const LINE_MIN = 46;
+const LINE_BESIDE_EXTRAS = 126;
 
-const quoteWidth = (withChange: boolean, rowFontPx: number) => scaleWatchWidth(withChange ? LIST_QUOTE_WIDTH : LIST_PRICE_WIDTH, rowFontPx);
+export type DayLinePlace = "column" | "backdrop";
 
 export interface WatchFit {
   readonly shown: readonly WatchExtraColumn[];
-  readonly withChange: boolean;
+  readonly line: DayLinePlace;
 }
 
-export const columnTemplate = ({ shown, withChange }: WatchFit, rowFontPx: number) =>
-  [`${LIST_MARK_WIDTH}px`, "minmax(0,1fr)", ...shown.map(() => `${scaleWatchWidth(EXTRA_WIDTH, rowFontPx)}px`), `${quoteWidth(withChange, rowFontPx)}px`].join(" ");
-
-const widthWithName = (nameWidth: number, { shown, withChange }: WatchFit, rowFontPx: number, edgePx: number) =>
-  edgePx * 2
-  + LIST_MARK_WIDTH
-  + LIST_COLUMN_GAP + nameWidth
-  + shown.length * (LIST_COLUMN_GAP + scaleWatchWidth(EXTRA_WIDTH, rowFontPx))
-  + LIST_COLUMN_GAP + quoteWidth(withChange, rowFontPx);
-
-export const fittedWidth = (shown: readonly WatchExtraColumn[], rowFontPx: number, edgePx = LIST_EDGE) =>
-  widthWithName(scaleWatchWidth(LIST_NAME_MIN, rowFontPx), { shown, withChange: false }, rowFontPx, edgePx);
-
-export const changeFittedWidth = (shown: readonly WatchExtraColumn[], rowFontPx: number, edgePx = LIST_EDGE) =>
-  widthWithName(LIST_NAME_COMFORT, { shown, withChange: true }, rowFontPx, edgePx);
+export const columnTemplate = ({ shown, line }: WatchFit, rowFontPx: number) =>
+  [
+    `${LIST_MARK_WIDTH}px`,
+    ...(line === "column" ? [`minmax(${scaleWatchWidth(LIST_NAME_MIN, rowFontPx)}px,0.7fr)`, `minmax(${LINE_MIN}px,1fr)`] : ["minmax(0,1fr)"]),
+    ...shown.map(() => `${scaleWatchWidth(EXTRA_WIDTH, rowFontPx)}px`),
+    `${scaleWatchWidth(LIST_PRICE_WIDTH, rowFontPx)}px`,
+  ].join(" ");
 
 export const WATCH_MIN_COLUMN_WIDTH = watchMinColumnWidth(WATCH_BASE_ROW_FONT_PX);
 
+export const lineFittedWidth = (rowFontPx: number, edgePx = LIST_EDGE) => watchMinColumnWidth(rowFontPx, edgePx) + LIST_COLUMN_GAP + LINE_MIN;
+
+export const fittedWidth = (shown: readonly WatchExtraColumn[], rowFontPx: number, edgePx = LIST_EDGE) =>
+  shown.length === 0
+    ? watchMinColumnWidth(rowFontPx, edgePx)
+    : watchMinColumnWidth(rowFontPx, edgePx) + LIST_COLUMN_GAP + LINE_BESIDE_EXTRAS + shown.length * (LIST_COLUMN_GAP + scaleWatchWidth(EXTRA_WIDTH, rowFontPx));
+
 export function fitWatchRow(chosen: readonly WatchExtraColumn[], width: number, rowFontPx: number, edgePx = LIST_EDGE): WatchFit {
   const shown = fitByPriority(chosen, { keepOrder: WATCH_EXTRA_COLUMNS, fits: (kept) => fittedWidth(kept, rowFontPx, edgePx) <= width });
-  return { shown, withChange: changeFittedWidth(shown, rowFontPx, edgePx) <= width };
+  return { shown, line: lineFittedWidth(rowFontPx, edgePx) <= width ? "column" : "backdrop" };
 }

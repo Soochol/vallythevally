@@ -76,12 +76,8 @@
   touch-action: pan-y;
 }
 
-.phone-watch-memo .watch-memo[data-memo-row="memo"] .watch-memo-main {
+.phone-watch-memo .watch-memo .watch-memo-main {
   min-height: var(--touch-min);
-}
-
-.phone-watch-memo .watch-memo[data-memo-row="blank"] {
-  --watch-memo-h: var(--s5);
 }
 
 .phone-shell .watch-memo-pop {

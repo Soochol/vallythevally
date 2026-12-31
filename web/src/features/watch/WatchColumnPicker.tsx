@@ -8,7 +8,7 @@ import { NarrowHiddenTag } from "../list/NarrowHidden";
 import { PopToggle } from "../overlay/PopoverFrame";
 import { DropPills, DropRow, SettingsDrop } from "../overlay/SettingsDrop";
 
-export function WatchColumnPicker({ hidden }: { hidden: readonly WatchExtraColumn[] }) {
+export function WatchColumnPicker({ hidden, wordless = false }: { readonly hidden: readonly WatchExtraColumn[]; readonly wordless?: boolean }) {
   const columns = useUiStore((s) => s.prefs.watchColumns);
   const microState = useWatchMicroState();
   const [open, setOpen] = useState(false);
@@ -34,7 +34,7 @@ export function WatchColumnPicker({ hidden }: { hidden: readonly WatchExtraColum
         onClick={() => setOpen((was) => !was)}
       >
         <SlidersIcon size={14} />
-        <span>열</span>
+        {!wordless && <span>열</span>}
       </button>
       {open && (
         <SettingsDrop anchor={trigger} label="관심종목 열 설정" size="narrow" nearOpener onClose={() => setOpen(false)}>

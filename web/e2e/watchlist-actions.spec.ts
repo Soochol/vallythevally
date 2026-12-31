@@ -163,7 +163,8 @@ test("다른 탭이 메모를 더하면 되돌리기는 눌리지 않고 더한 
   await pollSaved(() => scenario.documents.watchlists().lists[0]!.symbols).toEqual(["005930", "005935"]);
   const other = await context.newPage();
   await other.goto("/chart");
-  await action(other, "005935", "메모 추가");
+  await action(other, "005935", "위에 넣기 메모");
+  await other.getByRole("textbox", { name: "메모 글자" }).fill("관찰");
   await other.getByRole("textbox", { name: "메모 글자" }).press("Enter");
   await pollSaved(() => scenario.documents.watchlists().lists[0]!.groups.length).toBe(2);
   await page.bringToFront();
@@ -207,7 +208,7 @@ test("우클릭의 맨 위로·복사와 키보드 비교·이동·끌기를 지
   await row(page, "086520").locator("[data-main]").click({ button: "right" });
   const rowMenu = page.getByRole("menu", { name: /행 동작$/ });
   await expect(rowMenu.locator(".pop-frame-title")).toContainText("에코프로");
-  await expect(rowMenu.getByRole("menuitem")).toHaveText([/^종목 추가/, /^메모 추가/, /^맨 위로/, /^목록으로 옮기기/, /^목록에 복사/, /^코드 복사/, /^빼기/]);
+  await expect(rowMenu.getByRole("menuitem")).toHaveText([/^종목/, /^메모/, /^맨 위로/, /^옮기기/, /^코드 복사/, /^빼기/]);
   await expect(rowMenu.getByRole("menuitem", { name: /^(이 칸에 열기|비교에 추가)/ })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await row(page, "086520").locator("[data-main]").press("Shift+Enter");
@@ -325,8 +326,8 @@ test("우클릭 행 메뉴에서 다른 목록으로 옮기기·복사가 옆에
     await page.screenshot({ path: path.resolve("../target/ux-screens/2229-desktop-row-menu.png") });
   }
 
-  await rowMenu.getByRole("menuitem", { name: /^목록으로 옮기기/ }).click();
-  const moveMenu = page.getByRole("menu", { name: "삼성전자 다른 목록으로 옮기기" });
+  await rowMenu.getByRole("menuitem", { name: /^옮기기/ }).click();
+  const moveMenu = page.getByRole("menu", { name: "삼성전자 옮기기" });
   await expect(moveMenu).toBeVisible();
   await expectMenuOpened(moveMenu);
   await expect(rowMenu).toBeVisible();
@@ -335,23 +336,13 @@ test("우클릭 행 메뉴에서 다른 목록으로 옮기기·복사가 옆에
   const roomRight = page.viewportSize()!.width - rowMenuBox.x - rowMenuBox.width;
   if (roomRight < moveBox.width) expect(moveBox.x + moveBox.width).toBeLessThan(rowMenuBox.x);
   else expect(moveBox.x).toBeGreaterThan(rowMenuBox.x + rowMenuBox.width);
-  await expect(moveMenu.getByRole("menuitem", { name: /^반도체/ })).toBeDisabled();
-  await expect(moveMenu.getByRole("menuitem", { name: /^2차전지/ })).toContainText("이미 있음 · 여기서 빠짐");
+  await expect(moveMenu.getByRole("menuitem", { name: "2차전지 복사" })).toBeDisabled();
+  await expect(moveMenu.getByRole("menuitem", { name: "2차전지 옮기기" })).toBeEnabled();
   if (process.env.VALLY_E2E_SCREENSHOTS === "1") {
     await page.screenshot({ path: path.resolve("../target/ux-screens/2229-desktop-move-picker.png") });
   }
 
-  await rowMenu.getByRole("menuitem", { name: /^목록에 복사/ }).click();
-  const copyMenu = page.getByRole("menu", { name: "삼성전자 다른 목록에 복사" });
-  await expect(moveMenu).toHaveCount(0);
-  await expect(copyMenu.getByRole("menuitem", { name: /^2차전지/ })).toBeDisabled();
-  await expect(copyMenu.getByRole("menuitem", { name: /^2차전지/ })).toContainText("이미 있음");
-  if (process.env.VALLY_E2E_SCREENSHOTS === "1") {
-    await page.screenshot({ path: path.resolve("../target/ux-screens/2229-desktop-copy-picker.png") });
-  }
-
-  await rowMenu.getByRole("menuitem", { name: /^목록으로 옮기기/ }).click();
-  await moveMenu.getByRole("menuitem", { name: /^내일 볼 것/ }).click();
+  await moveMenu.getByRole("menuitem", { name: "내일 볼 것 옮기기" }).click();
   await expect(page.getByRole("status").getByText("삼성전자 · 내일 볼 것으로 옮겼습니다")).toBeVisible();
   await pollSaved(() => scenario.documents.watchlists().lists.map((l) => l.symbols)).toEqual([["000660"], ["086520", "005930"], ["035420", "005930"]]);
 

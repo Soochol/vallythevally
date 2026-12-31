@@ -90,7 +90,7 @@ export function PhoneWatchRowMenu({
         ...(canArrange
           ? [
               { kind: "action", label: "위에 종목 추가…", icon: <PlusIcon />, onSelect: () => searchAboveRow(list, row, name) },
-              { kind: "action", label: "위에 빈칸/메모 추가", onSelect: () => onEditMemo(insertMemoAboveRow(list, row)) },
+              { kind: "action", label: "위에 메모 추가", onSelect: () => onEditMemo(insertMemoAboveRow(list, row)) },
               { kind: "separator" },
               { kind: "action", label: "맨 위로", icon: <ArrowIcon dir="up" />, disabled: first, onSelect: () => onMoveRow(row, "top") },
               { kind: "action", label: "위로 옮기기", icon: <ArrowIcon dir="up" />, disabled: first, onSelect: () => onMoveRow(row, -1) },

@@ -25,7 +25,7 @@ import { useWatchlistUnread, WatchlistUnread } from "../watch/WatchlistUnread";
 import { useWatchWindowLease } from "../watch/watchLease";
 import { applyWatchPackToList, dropVacantMemo, dropWatchRow, eraseMemo, reorderWatchRow, stepMemo, stepWatchRow } from "../watch/watchlistEdits";
 import { WatchSpotMenu, type WatchSpotMenuState } from "../watch/WatchSpotMenu";
-import { memoHeadsOf, sameSymbols, WATCH_FIRST_PAINT_HEIGHT, WATCH_PHONE_BLANK_HEIGHT, WATCH_PHONE_MEMO_HEIGHT } from "../watch/watchVirtual";
+import { memoHeadsOf, sameSymbols, WATCH_FIRST_PAINT_HEIGHT, WATCH_PHONE_MEMO_HEIGHT } from "../watch/watchVirtual";
 import {
   type PhoneWatchSortState,
   planPhoneWatchList,
@@ -300,7 +300,6 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
         heads,
         rowHeight,
         memoHeight: WATCH_PHONE_MEMO_HEIGHT,
-        blankHeight: WATCH_PHONE_BLANK_HEIGHT,
         scrollTop: listViewport.top,
         viewportHeight: listViewport.height,
       }),
@@ -630,7 +629,6 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
                 {head !== "none" && (
                   <PhoneWatchMemoRow
                     group={group}
-                    head={head}
                     editing={editingMemo === group.id}
                     onEdit={() => setEditingMemo(group.id)}
                     onMenu={(x, y, trigger) => openSpotMenu(group.id, x, y, trigger)}

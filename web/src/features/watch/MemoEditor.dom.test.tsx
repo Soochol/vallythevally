@@ -7,7 +7,6 @@ import type { Watchlist } from "../../api/generated/Watchlist";
 import { contrastRatioHex } from "../../lib/colorContrast";
 import {
   computeMemoRowPaint,
-  DEFAULT_MEMO_EFFECT,
   DEFAULT_MEMO_OPACITY,
   MEMO_LAST_STORAGE_KEY,
   MEMO_PALETTE,
@@ -45,7 +44,6 @@ function renderMemoHarness(groupId: string) {
         <div data-watch-group={group.id}>
           <MemoRow
             group={group}
-            head="memo"
             editing
             onEdit={() => {}}
             onMenu={() => {}}
@@ -90,7 +88,7 @@ test("배경색 4행×10색·없음·최근이 보이고 색을 고르면 hex �
   const saved = useWatchlistStore.getState().lists[0]!.groups[0]!;
   expect(saved.color).toBe("#215FC4");
   expect(saved.opacity).toBe(DEFAULT_MEMO_OPACITY);
-  expect(saved.effect).toBe(DEFAULT_MEMO_EFFECT);
+  expect(saved.effect).toBe("quiet");
 
   const recentStored = JSON.parse(localStorage.getItem("vv.recent-colors.v1") ?? "[]") as string[];
   expect(recentStored[0]).toBe("#215FC4");
@@ -103,7 +101,7 @@ test("아이콘 피커는 묶음 탭, 32개 쪽 넘김(버튼·화살표 키), �
   seedList([{ id: "g1", name: "반도체", symbols: ["005930"] }]);
   renderMemoHarness("g1");
 
-  const dialog = screen.getByRole("dialog", { name: "빈칸/메모 고치기" });
+  const dialog = screen.getByRole("dialog", { name: "메모 고치기" });
   const iconGroup = within(dialog).getByRole("group", { name: "아이콘" });
   await waitFor(() => expect(iconGroup.querySelectorAll("[data-memo-icon]").length).toBeGreaterThan(0));
 
@@ -157,6 +155,7 @@ test("아이콘에 색은 배경색이 없으면 비활성이고 배경색이 �
 
   fireEvent.click(screen.getByRole("button", { name: "기본 파랑" }));
   expect(checkbox.disabled).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: "흐려짐" }));
   expect(rowEl.querySelector("svg")!.style.color).toBe("");
 
   fireEvent.click(checkbox);
@@ -177,14 +176,14 @@ test("아이콘에 색은 배경색이 없으면 비활성이고 배경색이 �
   expect(rowEl.querySelector("svg")!.style.color).not.toBe("");
 });
 
-test("vv.memo-last.v1은 배경색·농도·효과 세 가지만 기억하고 새 메모에만 적용하며 기존 메모와 글자·아이콘은 건드리지 않는다", async () => {
+test("마지막 모양은 배경색·농도·모양 세 가지만 기억하고 새 메모에만 적용하며 기존 메모와 글자·아이콘은 건드리지 않는다", async () => {
   seedList([
     { id: "existing", name: "기존 메모", icon: "star", color: "#00723A", opacity: 25, effect: "flat", symbols: ["005930"] },
     { id: "target", name: "편집 대상", symbols: ["000660"] },
   ]);
   const { unmount } = renderMemoHarness("target");
 
-  const dialog = screen.getByRole("dialog", { name: "빈칸/메모 고치기" });
+  const dialog = screen.getByRole("dialog", { name: "메모 고치기" });
   await waitFor(() => expect(dialog.querySelectorAll("[data-memo-icon]").length).toBeGreaterThan(0));
 
   fireEvent.change(within(dialog).getByRole("textbox", { name: "메모 글자" }), { target: { value: "안 기억할 글자" } });
@@ -236,11 +235,11 @@ test("vv.memo-last.v1은 배경색·농도·효과 세 가지만 기억하고 �
   expect(freshDefault.effect).toBeUndefined();
 
   renderMemoHarness(freshId);
-  const freshDialog = screen.getByRole("dialog", { name: "빈칸/메모 고치기" });
+  const freshDialog = screen.getByRole("dialog", { name: "메모 고치기" });
   const freshColorGroup = within(freshDialog).getByRole("group", { name: "배경색" });
   expect(within(freshColorGroup).getByRole("button", { name: "없음" }).getAttribute("aria-pressed")).toBe("true");
   expect((within(freshDialog).getByRole("slider", { name: "농도" }) as HTMLInputElement).value).toBe("35");
-  expect(within(freshDialog).getByRole("button", { name: "흐려짐" }).getAttribute("aria-pressed")).toBe("true");
+  expect(within(freshDialog).getByRole("button", { name: "조용히" }).getAttribute("aria-pressed")).toBe("true");
 });
 
 test("휴대폰 PhoneWatchMemoRow도 색·농도·효과·아이콘 색·Lucide 아이콘을 똑같이 그린다", async () => {
@@ -257,7 +256,6 @@ test("휴대폰 PhoneWatchMemoRow도 색·농도·효과·아이콘 색·Lucide 
   const { container } = renderWithProviders(
     <PhoneWatchMemoRow
       group={group}
-      head="memo"
       editing={false}
       onEdit={() => {}}
       onMenu={() => {}}

@@ -139,7 +139,7 @@ const THREE_SLOTS: WatchGrid = { cols: 3, rows: 1, slots: ["L1", "L2", "L3"] };
 
 const watchCell = (page: Page, number: number) => panel(page).getByRole("group", { name: `칸 ${number}`, exact: true });
 const memo = (page: Page, name: string) => panel(page).getByRole("button", { name: `메모 ${name}`, exact: true });
-const LOWER_HALF = { targetPosition: { x: 40, y: 36 } };
+const LOWER_HALF = { targetPosition: { x: 40, y: 24 } };
 const arrayButton = (page: Page) => page.getByTestId("watch-array-btn");
 const savedGroups = (scenario: Scenario) => scenario.documents.watchlists().lists.flatMap((list) => list.groups.map((group) => [group.name, group.symbols]));
 const savedListGroups = (scenario: Scenario) => scenario.documents.watchlists().lists.map((list) => [list.id, list.groups.map((group) => [group.name, group.symbols])]);
@@ -205,7 +205,7 @@ test.describe("관심종목 배열", () => {
     await expect(menu).toBeVisible();
     await expect(menu.getByRole("menuitem", { name: "이 창에서 숨기기" })).toHaveCount(0);
     await expect(menu.getByRole("group", { name: /칸으로 옮기기$/ })).toHaveCount(0);
-    await expect(menu.getByRole("menuitem", { name: /^빈칸\/메모 지우기/ })).toBeVisible();
+    await expect(menu.getByRole("menuitem", { name: /^지우기/ })).toBeVisible();
   });
 
   test("옛 4열 창은 묶음을 네 칸에 차례로 나눠 담아 열린다", async ({ page, scenario }) => {

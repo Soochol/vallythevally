@@ -150,13 +150,13 @@ test("메모 편집은 목록 하나만 바꾸고 편집마다 revision이 늘�
   s.createGroupWithSymbols(FIRST_WATCHLIST_ID, "G", "반도체", []);
   s.dropRow(FIRST_WATCHLIST_ID, { code: "005930", groupId: FIRST_WATCH_GROUP_ID }, { groupId: "G", before: null }, "move");
   s.editMemo(FIRST_WATCHLIST_ID, "G", { name: "칩", icon: "star", color: "#007061", opacity: 40, effect: "fade" });
-  s.createGroupWithSymbols(FIRST_WATCHLIST_ID, "H", "", []);
+  s.createGroupWithSymbols(FIRST_WATCHLIST_ID, "H", "관찰", []);
   s.moveGroupBefore(FIRST_WATCHLIST_ID, "H", "G");
   expect(useWatchlistStore.getState().revision).toBe(r0 + 5);
   const grouped = useWatchlistStore.getState().lists[0]!;
   expect(grouped.groups).toEqual([
     { id: FIRST_WATCH_GROUP_ID, name: "", symbols: ["000660"] },
-    { id: "H", name: "", symbols: [] },
+    { id: "H", name: "관찰", symbols: [] },
     { id: "G", name: "칩", icon: "star", color: "#007061", opacity: 40, effect: "fade", symbols: ["005930"] },
   ]);
   s.load(structuredClone([grouped]));
@@ -187,6 +187,8 @@ test("새 메모로 행을 옮기면 한 번에 선택한 소속만 바꾸고 �
   const before = useWatchlistStore.getState();
   const updates: unknown[] = [];
   const unsubscribe = useWatchlistStore.subscribe((state) => updates.push(state.lists[0]));
+  s.setDraftMemo("C");
+  updates.length = 0;
   s.moveToNewMemo(FIRST_WATCHLIST_ID, { code: "005930", groupId: "A" }, "C");
   unsubscribe();
   const after = useWatchlistStore.getState();

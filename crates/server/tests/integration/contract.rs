@@ -30,6 +30,7 @@ use server::market_source::IndexFutures;
 use server::etf::*;
 use server::heatmap_board::{HeatmapBoard, HeatmapBoardMember, HeatmapBoardTheme, HeatmapSource, HeatmapThemeOrder, HeatmapThemeSummary, KiwoomCatalogInfo, KiwoomCatalogState};
 use server::heatmap_flow::{HeatmapFlowPoint, HeatmapFlowSeries};
+use server::watch_day::{WatchDayLine, WatchDayPage};
 use server::investor_days::{InvestorDay, InvestorDayHistory, InvestorUnit};
 use server::kiwoom_themes::{KiwoomLimitMove, KiwoomTheme, KiwoomThemeList, KiwoomThemeMember, KiwoomThemeMembers};
 use server::micro_series::{ForeignBrokerSeriesPage, ForeignBrokerSeriesPoint, MicroSeriesState, ProgramSeriesPage, ProgramSeriesPoint, TapeVelocityPage, TapeVelocityPoint, TickCvdPage, TickCvdPoint, VolumeProfileBin, VolumeProfilePage, WatchMicroPage, WatchMicroRow};
@@ -261,6 +262,8 @@ fn generated_typescript_matches_the_committed_files() {
         generated::<TradeTapeOlderSource>(),
         generated::<HeatmapFlowPoint>(),
         generated::<HeatmapFlowSeries>(),
+        generated::<WatchDayLine>(),
+        generated::<WatchDayPage>(),
         generated::<IchimokuTest>(),
         generated::<IndicatorSpec>(),
         generated::<KeySource>(),
