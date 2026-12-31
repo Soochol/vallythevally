@@ -249,11 +249,11 @@ describe("그래프와 끌어서 합치기", () => {
 });
 
 describe("live polling helpers", () => {
-  test("isKstIntraday는 평일 09:00~15:30 KST만 참을 반환한다", () => {
-    expect(isKstIntraday(Date.parse("2026-11-09T08:59:00+09:00"))).toBe(false);
-    expect(isKstIntraday(Date.parse("2026-11-09T09:00:00+09:00"))).toBe(true);
-    expect(isKstIntraday(Date.parse("2026-11-09T15:29:00+09:00"))).toBe(true);
-    expect(isKstIntraday(Date.parse("2026-11-09T15:30:00+09:00"))).toBe(false);
+  test("isKstIntraday는 NXT까지 거래하는 평일 08:00~20:00 KST만 참을 반환한다", () => {
+    expect(isKstIntraday(Date.parse("2026-11-09T07:59:00+09:00"))).toBe(false);
+    expect(isKstIntraday(Date.parse("2026-11-09T08:00:00+09:00"))).toBe(true);
+    expect(isKstIntraday(Date.parse("2026-11-09T19:59:00+09:00"))).toBe(true);
+    expect(isKstIntraday(Date.parse("2026-11-09T20:00:00+09:00"))).toBe(false);
     expect(isKstIntraday(Date.parse("2026-11-07T10:30:00+09:00"))).toBe(false);
   });
 

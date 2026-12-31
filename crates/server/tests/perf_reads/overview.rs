@@ -251,7 +251,9 @@ async fn write_history(shared: &Path) {
         .collect();
     let holdings: Vec<ForeignHoldingDay> = investor_dates.iter().map(|&day| ForeignHoldingDay { day, shares: 3_000_000_000, weight: BasisPoints::new(4_550).unwrap() }).collect();
     let stock = StockCode::parse(market::CHART_CODE).unwrap();
-    writer.put_investor_days_and_extend(stock, Venue::Krx, &traded, bound).await.unwrap();
+    for venue in [Venue::Combined, Venue::Krx] {
+        writer.put_investor_days_and_extend(stock, venue, &traded, bound).await.unwrap();
+    }
     writer.put_foreign_days_and_extend(stock, &holdings, bound).await.unwrap();
     writer.advance_seal(HistoryDataKind::Investor, shared_boards::today()).await.unwrap();
     writer.advance_seal(HistoryDataKind::ForeignHolding, shared_boards::today()).await.unwrap();

@@ -1053,16 +1053,16 @@ mod tests {
     }
 
     #[test]
-    fn investor_bodies_ask_for_krx_net_buying_in_single_shares_from_today() {
+    fn investor_bodies_ask_for_combined_net_buying_in_single_shares_from_today() {
         let c = StockCode::parse("247540").unwrap();
         assert_eq!(serde_json::to_value(StockForeignHoldings::new(c)).unwrap(), json!({"stk_cd": "247540"}));
         assert_eq!(
-            serde_json::to_value(StockInvestorDays::new(c, today(), browser_contract::InvestorUnit::Shares)).unwrap(),
-            json!({"dt": "20261109", "stk_cd": "247540", "amt_qty_tp": "2", "trde_tp": "0", "unit_tp": "1"})
+            serde_json::to_value(StockInvestorDays::new(c, Venue::Combined, today(), browser_contract::InvestorUnit::Shares)).unwrap(),
+            json!({"dt": "20261109", "stk_cd": "247540_AL", "amt_qty_tp": "2", "trde_tp": "0", "unit_tp": "1"})
         );
         assert_eq!(
-            serde_json::to_value(StockInvestorDays::new(c, KstDate::new(2026, 6, 30).unwrap(), browser_contract::InvestorUnit::Amount)).unwrap(),
-            json!({"dt": "20260630", "stk_cd": "247540", "amt_qty_tp": "1", "trde_tp": "0", "unit_tp": "1"})
+            serde_json::to_value(StockInvestorDays::new(c, Venue::Combined, KstDate::new(2026, 6, 30).unwrap(), browser_contract::InvestorUnit::Amount)).unwrap(),
+            json!({"dt": "20260630", "stk_cd": "247540_AL", "amt_qty_tp": "1", "trde_tp": "0", "unit_tp": "1"})
         );
         assert_eq!((<StockForeignHoldings as MarketRequest>::API_ID.as_str(), ApiId::Ka10008.path()), ("ka10008", "/api/dostk/frgnistt"));
         assert_eq!((<StockInvestorDays as MarketRequest>::API_ID.as_str(), ApiId::Ka10059.path()), ("ka10059", "/api/dostk/stkinfo"));

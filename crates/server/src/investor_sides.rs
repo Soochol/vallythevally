@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -12,7 +12,7 @@ use ts_rs::TS;
 
 use crate::api::{self, SymbolCode};
 use crate::collected_host::{CollectedHost, SHARED_HISTORY_DAYS};
-use crate::history::{self, HistoryError, InvestorFlows, InvestorSide, InvestorUnit, ReusedReader, SeriesRead};
+use crate::history::{self, HistoryError, InvestorDay, InvestorFlows, InvestorSide, InvestorUnit, ReusedReader, SeriesRead};
 use crate::http::{ApiFailure, AppState};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -72,22 +72,34 @@ impl DayParts {
     }
 }
 
+fn rows_of(read: SeriesRead<Vec<InvestorDay>>) -> Vec<InvestorDay> {
+    match read {
+        SeriesRead::History { rows, .. } => rows,
+        _ => Vec::new(),
+    }
+}
+
 impl InvestorSidesBook {
     async fn days(&self, shared_dir: &std::path::Path, stock: StockCode, from: KstDate, through: KstDate) -> Result<Vec<InvestorSidesDay>, HistoryError> {
         let Some(reader) = self.reader.at(&history::shared_history_path(shared_dir)).await? else { return Ok(Vec::new()) };
-        let (flows, holdings) = tokio::try_join!(reader.investor_days(stock, Venue::Krx, from, through), reader.foreign_days(stock, from, through))?;
+        let (combined, krx, holdings) = tokio::try_join!(
+            reader.investor_days(stock, Venue::Combined, from, through),
+            reader.investor_days(stock, Venue::Krx, from, through),
+            reader.foreign_days(stock, from, through)
+        )?;
+        let combined = rows_of(combined);
+        let combined_days: BTreeSet<KstDate> = combined.iter().map(|row| row.day).collect();
+        let krx_only = rows_of(krx).into_iter().filter(|row| !combined_days.contains(&row.day));
         let mut by_day: BTreeMap<KstDate, DayParts> = BTreeMap::new();
-        if let SeriesRead::History { rows, .. } = flows {
-            for row in rows {
-                let parts = by_day.entry(row.day).or_default();
-                let part = match (row.side, row.unit) {
-                    (InvestorSide::Buy, InvestorUnit::Amount) => &mut parts.bought_won,
-                    (InvestorSide::Buy, InvestorUnit::Quantity) => &mut parts.bought_shares,
-                    (InvestorSide::Sell, InvestorUnit::Amount) => &mut parts.sold_won,
-                    (InvestorSide::Sell, InvestorUnit::Quantity) => &mut parts.sold_shares,
-                };
-                *part = Some(row.flows);
-            }
+        for row in combined.into_iter().chain(krx_only) {
+            let parts = by_day.entry(row.day).or_default();
+            let part = match (row.side, row.unit) {
+                (InvestorSide::Buy, InvestorUnit::Amount) => &mut parts.bought_won,
+                (InvestorSide::Buy, InvestorUnit::Quantity) => &mut parts.bought_shares,
+                (InvestorSide::Sell, InvestorUnit::Amount) => &mut parts.sold_won,
+                (InvestorSide::Sell, InvestorUnit::Quantity) => &mut parts.sold_shares,
+            };
+            *part = Some(row.flows);
         }
         if let SeriesRead::History { rows, .. } = holdings {
             for row in rows {
@@ -125,7 +137,7 @@ pub async fn sides_from(book: &InvestorSidesBook, shared_dir: Option<PathBuf>, n
 mod tests {
     use super::*;
     use crate::clock::kst;
-    use crate::history::{BasisPoints, DataKind, FillBound, ForeignHoldingDay, HistoryWriter, InvestorDay};
+    use crate::history::{BasisPoints, DataKind, FillBound, ForeignHoldingDay, HistoryWriter};
 
     fn day(date: u8) -> KstDate {
         KstDate::new(2026, 11, date).unwrap()
@@ -161,6 +173,25 @@ mod tests {
                 InvestorSidesDay { day: api::KstDate(day(6)), individual: None, foreign: None, foreign_weight_bp: Some(4_560) },
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn combined_records_come_first_and_a_day_without_one_uses_the_krx_record() {
+        let dir = tempfile::tempdir().unwrap();
+        let stock = StockCode::parse("005930").unwrap();
+        let writer = HistoryWriter::open(&history::shared_history_path(dir.path())).await.unwrap();
+        let bound = FillBound { filled_from: day(5), earliest: None };
+        let whole_day = |date: u8, shares: u64| {
+            [(InvestorSide::Buy, InvestorUnit::Amount), (InvestorSide::Buy, InvestorUnit::Quantity), (InvestorSide::Sell, InvestorUnit::Amount), (InvestorSide::Sell, InvestorUnit::Quantity)]
+                .map(|(side, unit)| row(date, side, unit, shares, Some(shares)))
+        };
+        writer.put_investor_days_and_extend(stock, Venue::Krx, &[whole_day(5, 10), whole_day(6, 20)].concat(), bound).await.unwrap();
+        writer.put_investor_days_and_extend(stock, Venue::Combined, &whole_day(6, 33), bound).await.unwrap();
+        writer.advance_seal(DataKind::Investor, day(6)).await.unwrap();
+
+        let sides = sides_from(&InvestorSidesBook::default(), Some(dir.path().to_owned()), kst(day(9), 10, 0, 0), "005930").await.unwrap();
+        let bought: Vec<_> = sides.days.iter().map(|side| (side.day, side.foreign.unwrap().bought_shares)).collect();
+        assert_eq!(bought, [(api::KstDate(day(5)), 10), (api::KstDate(day(6)), 33)]);
     }
 
     #[tokio::test]

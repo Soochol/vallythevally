@@ -41,7 +41,7 @@ export function isKstIntraday(nowMs: number): boolean {
   const dow = kst.getUTCDay();
   if (dow === 0 || dow === 6) return false;
   const minutes = kst.getUTCHours() * 60 + kst.getUTCMinutes();
-  return minutes >= 9 * 60 && minutes < 15 * 60 + 30;
+  return minutes >= 8 * 60 && minutes < 20 * 60;
 }
 
 export function clampFromDate(from: KstDate, earliestDay: KstDate | null): KstDate {
