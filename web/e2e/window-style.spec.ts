@@ -128,15 +128,15 @@ const STYLE: Record<string, WindowStyle> = {
     popovers: [{ name: "고래 기준 금액", open: "[data-testid=whale-threshold]" }],
   },
   "거래원 입체": {
-    toolbar: rows(1, TOOLBAR_HEIGHT), summary: rows(1, SUMMARY_HEIGHT), colhead: NONE, pressed: 2,
+    toolbar: rows(1, TOOLBAR_HEIGHT), summary: NONE, colhead: NONE, pressed: 2,
     popovers: [],
   },
-  "거래원 거래원": {
-    toolbar: rows(1, TOOLBAR_HEIGHT), summary: rows(1, SUMMARY_HEIGHT), colhead: rows(1, COLHEAD_HEIGHT), pressed: 1,
+  "거래원 흐름": {
+    toolbar: rows(1, TOOLBAR_HEIGHT), summary: NONE, colhead: rows(1, COLHEAD_HEIGHT), pressed: 1,
     popovers: [],
   },
   "거래원 기본": {
-    toolbar: rows(1, TOOLBAR_HEIGHT), summary: rows(1, SUMMARY_HEIGHT), colhead: rows(1, COLHEAD_HEIGHT), pressed: 1,
+    toolbar: rows(1, TOOLBAR_HEIGHT), summary: NONE, colhead: rows(1, COLHEAD_HEIGHT), pressed: 1,
     popovers: [],
   },
   "거래원 이동": {

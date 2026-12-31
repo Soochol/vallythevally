@@ -239,26 +239,20 @@ test("거래원 입체분석 창의 숫자 줄·칩·글자·조작 단추·표 
   const numRowFs: number[] = [];
   const cardNameFs: number[] = [];
   const rankFs: number[] = [];
-  const scopeBtnH: number[] = [];
   for (const density of ALL_DENSITIES) {
     await applyDensity(page, density);
     const numRow = await metricsOf(win.getByTestId("broker-number-row").first());
     const cardName = await metricsOf(win.locator(".br-card-name").first());
     const rank = await metricsOf(win.locator(".br-rank").first());
-    const scopeBtn = await metricsOf(win.locator(".br-scope-toggle").first());
-    const foot = await metricsOf(win.locator(".br-foot").first());
     numRowH.push(numRow.height);
     numRowFs.push(numRow.fontSize);
     cardNameFs.push(cardName.fontSize);
     rankFs.push(rank.fontSize);
-    scopeBtnH.push(scopeBtn.height);
-    expect(foot.height, `${density} .br-foot`).toBeGreaterThanOrEqual(scopeBtn.height + 1);
   }
   expect(numRowH).toEqual([14, 14, 15, 16, 18, 20]);
   expect(rankFs).toEqual([12, 12, 12, 12, 12, 12]);
   expect(numRowFs).toEqual([11, 11, 12, 12, 12, 13]);
   expect(cardNameFs).toEqual([12, 12, 12, 13, 14, 14]);
-  expect(scopeBtnH).toEqual([24, 24, 24, 24, 24, 24]);
 
   await applyDensity(page, "compact");
   await win.getByRole("button", { name: "기본", exact: true }).click();

@@ -1,7 +1,6 @@
 import { type CSSProperties, memo, type PointerEvent, type UIEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Bar } from "../../api/generated/Bar";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
-import { formatPrice, formatVolume, MINUS } from "../../lib/format";
+import { formatVolume, MINUS } from "../../lib/format";
 import { densitySpec } from "../../persist/density";
 import { readDensityCssPx } from "../../styles/cssDensity";
 import type { BrokerCards } from "../../stores/layout";
@@ -13,21 +12,17 @@ import {
   barBinSeconds,
   barPeakWithoutFirst,
   bigTradeThreshold,
-  boardAxisLabels,
   boardHourTicks,
   type BoardAxis,
   type BrokerTrack,
   type BrokerTrackEvent,
   cumulativeUntil,
   BOARD_COLUMNS,
-  eventCountUntil,
   eventsUntil,
-  formatBrokerShare,
   isBigTrade,
-  isForeignBroker,
   TOP_BROKER_LIMIT,
 } from "./board";
-import { axisGapRanges, estimatedAvgPrice, type AxisGapRange } from "./history";
+import { axisGapRanges, type AxisGapRange } from "./history";
 
 const signed = (value: number) => withSign(value, formatQuantity(Math.abs(value)).replace("-", MINUS));
 const COMPACT_FROM = 100_000;
@@ -39,8 +34,6 @@ const CARD_GRID_STYLE = { "--br-cols": BOARD_COLUMNS, "--br-rows": Math.ceil(TOP
 const NUMBER_ROW_OVERSCAN = 16;
 const NUMBER_VISIBLE_ROWS = 5;
 const CURSOR_STEP_SECONDS = 60;
-const EMPTY_OVERFLOW: readonly BrokerTrack[] = [];
-const EMPTY_BARS: readonly Bar[] = [];
 
 export function quantizeCursorTime(axis: BoardAxis, ratio: number, stepSeconds: number): UnixSeconds {
   const span = axis.to - axis.from;
@@ -200,36 +193,26 @@ const BrokerNumberRows = memo(function BrokerNumberRows({
 const BrokerCard = memo(function BrokerCard({
   track,
   rank,
-  maxAbs,
-  totalAbs,
-  bars,
   axis,
   hourTicks,
-  axisStartLabel,
   gapRanges,
   mode,
   binSeconds,
   cursor,
   showCursor,
   dimFuture,
-  outside = false,
   onHoverRatio,
 }: {
   track: BrokerTrack;
   rank: number;
-  maxAbs: number;
-  totalAbs: number;
-  bars: readonly Bar[];
   axis: BoardAxis;
   hourTicks: readonly UnixSeconds[];
-  axisStartLabel: string;
   gapRanges: readonly AxisGapRange[];
   mode: BrokerCards;
   binSeconds: number;
   cursor: UnixSeconds | null;
   showCursor: boolean;
   dimFuture: boolean;
-  outside?: boolean;
   onHoverRatio(ratio: number | null): void;
 }) {
   const { bins, peak } = useMemo(
@@ -238,26 +221,13 @@ const BrokerCard = memo(function BrokerCard({
   );
   const cumulative = cumulativeUntil(track, cursor);
   const rows = useMemo(
-    () => (mode === "numbers" ? eventsUntil(track, cursor, track.events.length) : []),
+    () => (mode === "numbers" ? eventsUntil(track, cursor, track.events.length).filter((event) => event.net !== 0) : []),
     [track, cursor, mode],
-  );
-  const eventCount = useMemo(
-    () => (mode === "both" ? eventCountUntil(track, cursor) : 0),
-    [mode, track, cursor],
-  );
-  const avgPrice = useMemo(
-    () => (mode === "both" ? estimatedAvgPrice(track, bars, cursor) : null),
-    [mode, track, bars, cursor],
   );
   const bigThreshold = useMemo(
     () => (mode === "numbers" ? bigTradeThreshold(rows) : Infinity),
     [mode, rows],
   );
-  const foreign = isForeignBroker(track.name);
-  const latestCumulative = track.cumulative ?? 0;
-  const absLatest = Math.abs(latestCumulative);
-  const magWidth = maxAbs > 0 ? Math.min(100, (absLatest / maxAbs) * 100) : 0;
-  const share = totalAbs > 0 ? absLatest / totalAbs : 0;
 
   const handleMove = (event: PointerEvent<HTMLSpanElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -278,42 +248,20 @@ const BrokerCard = memo(function BrokerCard({
         {dimFuture && showCursor && <span className="br-future" data-testid="broker-future-shade" aria-hidden />}
         {showCursor && <span className="br-cursor" data-testid="broker-cursor" />}
       </span>
-      <span className="br-axis">
-        <span className="br-axis-start"><span data-testid="broker-time-axis">{axisStartLabel}</span></span>
-        <span className="br-axis-peak" data-testid="broker-bar-scale">최대 {formatQuantity(peak)}</span>
-      </span>
     </span>
   );
 
   return (
-    <div className="br-card win-card" data-testid="broker-card" data-broker={track.name} data-outside={outside ? "" : undefined} title={mode === "numbers" ? `${track.name} · ${formatQuantity(rows.length)}건` : undefined}>
+    <div className="br-card win-card" data-testid="broker-card" data-broker={track.name} title={mode === "numbers" ? `${track.name} · ${formatQuantity(rows.length)}건` : undefined}>
       <span className="br-card-name">
         <span className="br-rank" data-testid="broker-rank">{rank}</span>
         <b title={track.name}>{track.name}</b>
-        {foreign && <span className="win-tag">외국계</span>}
       </span>
       <div className="br-card-head">
         <span className="br-card-cum" data-testid="broker-cumulative" data-tone={cumulative === null ? "none" : signedTone(cumulative)} title={cumulative === null ? undefined : signed(cumulative)}>
           {cumulative === null ? "-" : signedCompact(cumulative)}
         </span>
       </div>
-      <span className="br-mag" data-testid="broker-magnitude" title="상위 10 중 최대 대비 규모 · 관측 전체 대비 비중">
-        <span className="br-mag-track">
-          <span className="br-mag-fill" data-tone={signedTone(latestCumulative)} style={{ width: `${magWidth.toFixed(1)}%` }} />
-        </span>
-        <span className="br-mag-pct">{formatBrokerShare(share)}</span>
-      </span>
-      {mode === "both" && (
-        <span className="br-both-line" data-testid="broker-numbers" data-mode="both">
-          <span><b data-testid="broker-event-count">{formatQuantity(eventCount)}</b>건</span>
-          <span className="br-both-avg">
-            <span className="br-both-avg-label">평균</span>
-            <span title={(cumulative ?? latestCumulative) < 0 ? "추정매도가" : "추정매수가"} data-testid="broker-est-price">
-              {avgPrice === null ? "-" : formatPrice(avgPrice, false)}
-            </span>
-          </span>
-        </span>
-      )}
       {mode !== "numbers" && plot}
       {mode === "numbers" && <BrokerNumberRows rows={rows} bigThreshold={bigThreshold} />}
     </div>
@@ -322,9 +270,6 @@ const BrokerCard = memo(function BrokerCard({
 
 export function BoardView({
   tracks,
-  overflow = EMPTY_OVERFLOW,
-  totalAbs,
-  bars = EMPTY_BARS,
   axis,
   gaps,
   mode,
@@ -333,9 +278,6 @@ export function BoardView({
   onCursor,
 }: {
   tracks: readonly BrokerTrack[];
-  overflow?: readonly BrokerTrack[];
-  totalAbs?: number;
-  bars?: readonly Bar[];
   axis: BoardAxis;
   gaps: readonly (readonly [UnixSeconds, UnixSeconds])[];
   mode: BrokerCards;
@@ -370,14 +312,7 @@ export function BoardView({
   const plotWidth = Math.max(1, width / BOARD_COLUMNS);
   const binSeconds = barBinSeconds(plotWidth);
   const stepSeconds = Math.min(binSeconds, CURSOR_STEP_SECONDS);
-  const hasOverflow = overflow.length > 0;
-  const maxAbs = useMemo(() => Math.max(0, ...tracks.map((track) => Math.abs(track.cumulative ?? 0))), [tracks]);
-  const effectiveTotalAbs = useMemo(
-    () => totalAbs ?? [...tracks, ...overflow].reduce((sum, track) => sum + Math.abs(track.cumulative ?? 0), 0),
-    [totalAbs, tracks, overflow],
-  );
   const hourTicks = useMemo(() => boardHourTicks(axis), [axis]);
-  const axisStartLabel = useMemo(() => boardAxisLabels(axis)[0]!, [axis]);
   const gapRanges = useMemo(() => axisGapRanges(gaps, axis), [gaps, axis]);
   const span = axis.to - axis.from;
   const cursorRatio = cursor !== null && span > 0 && cursor >= axis.from && cursor <= axis.to ? (cursor - axis.from) / span : null;
@@ -418,18 +353,14 @@ export function BoardView({
 
   return (
     <div ref={containerRef} className="br-body" style={cursorStyle} onPointerLeave={() => handleHoverRatio(null)}>
-      <div className="br-cards" data-mode={mode} data-all={hasOverflow ? "" : undefined} style={CARD_GRID_STYLE}>
+      <div className="br-cards" data-mode={mode} style={CARD_GRID_STYLE}>
         {tracks.map((track, index) => (
           <BrokerCard
             key={track.code}
             track={track}
             rank={index + 1}
-            maxAbs={maxAbs}
-            totalAbs={effectiveTotalAbs}
-            bars={bars}
             axis={axis}
             hourTicks={hourTicks}
-            axisStartLabel={axisStartLabel}
             gapRanges={gapRanges}
             mode={mode}
             binSeconds={binSeconds}
@@ -439,34 +370,6 @@ export function BoardView({
             onHoverRatio={handleHoverRatio}
           />
         ))}
-        {hasOverflow && (
-          <>
-            <div className="br-outside-divider" data-testid="broker-outside-divider">
-              상위 {TOP_BROKER_LIMIT} 밖 · {overflow.length}곳
-            </div>
-            {overflow.map((track, index) => (
-              <BrokerCard
-                key={track.code}
-                track={track}
-                rank={tracks.length + index + 1}
-                maxAbs={maxAbs}
-                totalAbs={effectiveTotalAbs}
-                bars={bars}
-                axis={axis}
-                hourTicks={hourTicks}
-                axisStartLabel={axisStartLabel}
-                gapRanges={gapRanges}
-                mode={mode}
-                binSeconds={binSeconds}
-                cursor={cursor}
-                showCursor={cursorRatio !== null}
-                dimFuture={dimFuture}
-                outside
-                onHoverRatio={handleHoverRatio}
-              />
-            ))}
-          </>
-        )}
       </div>
     </div>
   );

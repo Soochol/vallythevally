@@ -12,7 +12,6 @@ import type { Size } from "../../layout/canvas/geometry";
 import { windowWorkspaceSize } from "../../layout/windowWorkspaceSize";
 import { layoutFromPreset, presetById, type LayoutPresetId } from "../../layout/presets";
 import { layoutAutosave, type LayoutSaveResult } from "../../persist/autosave";
-import { clearBrokerBoardScopes, hydrateBrokerBoardScopes, writeBrokerBoardScopes } from "../../persist/brokerBoardScopes";
 import { clearGroupSymbols, readGroupSymbols, writeGroupSymbols } from "../../persist/groupSymbols";
 import { restoreLayout, type RestoredLayout } from "../../persist/restore";
 import { useWatchlistStore } from "../../stores/watchlist";
@@ -105,7 +104,6 @@ export function createLayoutCommands(deps: LayoutCommandsDeps) {
     pendingDelete = null;
     clearLayoutDraft(pending.id);
     clearGroupSymbols(pending.id);
-    clearBrokerBoardScopes(pending.id);
     clearSimilarMirror(pending.id);
     if (pending.next) deps.install(pending.next);
     await afterMutation();
@@ -196,7 +194,6 @@ export function createLayoutCommands(deps: LayoutCommandsDeps) {
         const next = await deps.restore(saved, { ignoreDraft: true });
         layoutAutosave().savers.layout.discardDraft(originalSaved);
         writeGroupSymbols(next.layout, snapshotGroupSymbols);
-        writeBrokerBoardScopes({ ...snapshot, id: next.layout.id });
         deps.install(next);
       } finally { await afterMutation(); }
     }),
@@ -208,7 +205,6 @@ export function createLayoutCommands(deps: LayoutCommandsDeps) {
         const { layout } = await deps.restore(saved, { ignoreDraft: true });
         const original = { ...layout, id };
         writeGroupSymbols(layout, readGroupSymbols(original));
-        writeBrokerBoardScopes({ ...hydrateBrokerBoardScopes(original), id: layout.id });
       } finally { await afterMutation(); }
     }),
     createFromPreset: (presetId: LayoutPresetId) => run(async () => {

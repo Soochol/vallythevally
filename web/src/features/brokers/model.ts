@@ -6,6 +6,13 @@ export interface BrokerCell {
   readonly cumulative: number | null;
   readonly net: number | null;
   readonly first: boolean;
+  readonly buy: SeenSide;
+  readonly sell: SeenSide;
+}
+
+export interface SeenSide {
+  readonly qty: number;
+  readonly seenAt: UnixSeconds | null;
 }
 
 export interface BrokerRow {
@@ -33,28 +40,62 @@ export type BrokerEvent =
 
 export const EMPTY_BROKER_STATE: BrokerState = { grid: { times: [], gapBefore: [], rows: [], snapshots: [] }, gapPending: false };
 
-const ABSENT: BrokerCell = { present: false, cumulative: null, net: null, first: false };
+const UNSEEN_SIDE: SeenSide = { qty: 0, seenAt: null };
+const ABSENT: BrokerCell = { present: false, cumulative: null, net: null, first: false, buy: UNSEEN_SIDE, sell: UNSEEN_SIDE };
+const BRIEF_ABSENCE_SECONDS = 60;
 
-function netBySnapshot(brokers: FeedBrokers): Map<string, { name: string; net: number }> {
-  const members = new Map<string, { name: string; net: number }>();
-  for (const buy of brokers.buys) members.set(buy.code, { name: buy.name, net: buy.qty });
+interface SnapshotMember {
+  readonly name: string;
+  readonly buy: number | null;
+  readonly sell: number | null;
+}
+
+function membersOf(brokers: FeedBrokers): Map<string, SnapshotMember> {
+  const members = new Map<string, SnapshotMember>();
+  for (const buy of brokers.buys) members.set(buy.code, { name: buy.name, buy: buy.qty, sell: null });
   for (const sell of brokers.sells) {
     const known = members.get(sell.code);
-    members.set(sell.code, { name: known?.name ?? sell.name, net: (known?.net ?? 0) - sell.qty });
+    members.set(sell.code, { name: known?.name ?? sell.name, buy: known?.buy ?? null, sell: sell.qty });
   }
   return members;
 }
 
-function lastKnownCumulativeBefore(cells: readonly BrokerCell[], limit: number): number | null {
+function advanceSide(
+  last: SeenSide,
+  qty: number | null,
+  t: UnixSeconds,
+  previousTime: UnixSeconds | undefined,
+): { readonly side: SeenSide; readonly traded: number } {
+  if (qty === null) return { side: last, traded: 0 };
+  const side: SeenSide = { qty: Math.max(last.qty, qty), seenAt: t };
+  const stayedInTopFive = last.seenAt !== null && (last.seenAt === previousTime || t - last.seenAt <= BRIEF_ABSENCE_SECONDS);
+  return { side, traded: stayedInTopFive ? side.qty - last.qty : 0 };
+}
+
+function nextCell(last: BrokerCell | null, member: SnapshotMember, t: UnixSeconds, previousTime: UnixSeconds | undefined): BrokerCell {
+  const buy = advanceSide(last?.buy ?? UNSEEN_SIDE, member.buy, t, previousTime);
+  const sell = advanceSide(last?.sell ?? UNSEEN_SIDE, member.sell, t, previousTime);
+  const cumulative = buy.side.qty - sell.side.qty;
+  return {
+    present: true,
+    cumulative,
+    net: last === null ? cumulative : buy.traded - sell.traded,
+    first: last === null,
+    buy: buy.side,
+    sell: sell.side,
+  };
+}
+
+function lastPresentCellBefore(cells: readonly BrokerCell[], limit: number): BrokerCell | null {
   for (let i = Math.min(limit, cells.length) - 1; i >= 0; i--) {
-    const cumulative = cells[i]?.cumulative ?? null;
-    if (cumulative !== null) return cumulative;
+    const cell = cells[i];
+    if (cell?.present) return cell;
   }
   return null;
 }
 
 function lastKnownCumulative(row: BrokerRow): number | null {
-  return lastKnownCumulativeBefore(row.cells, row.cells.length);
+  return lastPresentCellBefore(row.cells, row.cells.length)?.cumulative ?? null;
 }
 
 function hasGapBetween(gaps: readonly (readonly [UnixSeconds, UnixSeconds])[], prevTime: UnixSeconds, currTime: UnixSeconds): boolean {
@@ -116,42 +157,39 @@ export function appendSnapshots(
 
   const mutableRows = new Map<
     string,
-    { code: string; name: string; cells: BrokerCell[]; lastCumulative: number | null; hasPresent: boolean }
+    { code: string; name: string; cells: BrokerCell[]; last: BrokerCell | null }
   >();
   for (const row of grid.rows) {
     const cells = new Array<BrokerCell>(totalCols);
     for (let i = 0; i < baseCols; i++) cells[i] = row.cells[i]!;
     for (let i = baseCols; i < totalCols; i++) cells[i] = ABSENT;
-    const lastCumulative = lastKnownCumulativeBefore(row.cells, baseCols);
     mutableRows.set(row.code, {
       code: row.code,
       name: row.name,
       cells,
-      lastCumulative,
-      hasPresent: lastCumulative !== null,
+      last: lastPresentCellBefore(row.cells, baseCols),
     });
   }
 
   for (let k = 0; k < effective.length; k++) {
     const col = baseCols + k;
-    const members = netBySnapshot(effective[k]!);
+    const members = membersOf(effective[k]!);
     for (const [code, member] of members) {
       let entry = mutableRows.get(code);
       if (entry === undefined) {
-        entry = { code, name: member.name, cells: new Array<BrokerCell>(totalCols).fill(ABSENT), lastCumulative: null, hasPresent: false };
+        entry = { code, name: member.name, cells: new Array<BrokerCell>(totalCols).fill(ABSENT), last: null };
         mutableRows.set(code, entry);
       }
-      const previous = entry.lastCumulative;
-      entry.cells[col] = { present: true, cumulative: member.net, net: member.net - (previous ?? 0), first: previous === null };
-      entry.lastCumulative = member.net;
+      const cell = nextCell(entry.last, member, times[col]!, times[col - 1]);
+      entry.cells[col] = cell;
+      entry.last = cell;
       entry.name = member.name;
-      entry.hasPresent = true;
     }
   }
 
   const rows: BrokerRow[] = [];
   for (const entry of mutableRows.values()) {
-    if (entry.hasPresent) rows.push({ code: entry.code, name: entry.name, cells: entry.cells });
+    if (entry.last !== null) rows.push({ code: entry.code, name: entry.name, cells: entry.cells });
   }
   const gapPending = totalCols > oldCols ? false : state.gapPending;
   return { grid: { times, gapBefore, rows, snapshots: nextSnapshots }, gapPending };
@@ -178,24 +216,13 @@ export function compactBrokerGrid(grid: BrokerGrid): BrokerGrid {
   const snapshots = groups.map((group) => grid.snapshots[group.end]!);
   const rows: BrokerRow[] = grid.rows.map((row) => {
     const cells = new Array<BrokerCell>(groups.length);
-    let previousCumulative: number | null = null;
     for (let g = 0; g < groups.length; g++) {
       const { start, end } = groups[g]!;
-      let latestPresent: BrokerCell | null = null;
-      for (let i = end; i >= start; i--) {
-        const cell = row.cells[i]!;
-        if (cell.present && cell.cumulative !== null) {
-          latestPresent = cell;
-          break;
-        }
-      }
-      if (latestPresent === null || latestPresent.cumulative === null) {
-        cells[g] = ABSENT;
-      } else {
-        const cumulative = latestPresent.cumulative;
-        cells[g] = { present: true, cumulative, net: cumulative - (previousCumulative ?? 0), first: previousCumulative === null };
-        previousCumulative = cumulative;
-      }
+      const present = row.cells.slice(start, end + 1).filter((cell) => cell.present);
+      const latest = present[present.length - 1];
+      cells[g] = latest === undefined
+        ? ABSENT
+        : { ...latest, net: present.reduce((sum, cell) => sum + (cell.net ?? 0), 0), first: present[0]!.first };
     }
     return { code: row.code, name: row.name, cells };
   });

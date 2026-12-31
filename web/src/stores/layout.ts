@@ -46,11 +46,10 @@ import { fitTucked, isTucked, tuckInDock, tuckOnCanvas, tuckRefusal, untuck, vis
 import { canCreateWindow, MAX_WINDOWS, windowId, WINDOW_KINDS, type WindowId, type WindowIdentity } from "../layout/kinds";
 import type { CanvasPlacement, DockPlacement, Placement } from "../layout/placement";
 import { isIndexCode } from "../lib/symbol";
-import type { BrokerBoardScope, BrokerCards, BrokerView } from "../layout/windows/brokerPrefs";
+import type { BrokerCards, BrokerView } from "../layout/windows/brokerPrefs";
 import type { ProgramNetUnit, TradesFigure } from "../layout/windows/summaryFigures";
 import { addSymbolToTapeMatrixFields, patchTapeMatrixFields, type TapeMatrixAddResult, type TapeMatrixWindowPatch } from "../layout/windows/tapeMatrixConfig";
 import type { WatchGrid } from "../layout/windows/watchGrid";
-import { hydrateBrokerBoardScopes, writeBrokerBoardScopes } from "../persist/brokerBoardScopes";
 import { readDockOrigins, writeDockOrigins } from "../persist/dockOrigins";
 import { writeGroupSymbols, type GroupSymbols } from "../persist/groupSymbols";
 import { onWindowTouch, setListOwnerPreserver } from "./activeWindow";
@@ -195,7 +194,6 @@ interface LayoutState {
   setBrokersCards(window: WindowId, cards: BrokerCards): void;
   setTradesFigure(window: WindowId, figure: TradesFigure): void;
   setProgramNetUnit(window: WindowId, unit: ProgramNetUnit): void;
-  setBrokersBoardScope(window: WindowId, scope: BrokerBoardScope): void;
   pinSymbol(window: WindowId, code: SymbolCode | null): void;
   setPeriod(cellId: WindowId, p: Period): void;
   setStyle(cellId: WindowId, s: ChartStyle): void;
@@ -401,9 +399,8 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       arrangeCanvas(state.layout.windows, next, sameRects && sameAlwaysOnTop ? "quiet" : "dirty");
       return true;
     },
-    load: (rawLayout, options) => set((s) => {
-      const layout = hydrateBrokerBoardScopes(rawLayout);
-      const savedLayout = options?.savedLayout ? hydrateBrokerBoardScopes(options.savedLayout) : layout;
+    load: (layout, options) => set((s) => {
+      const savedLayout = options?.savedLayout ?? layout;
       const dirty = options?.dirty ?? false;
       const hasDraft = options?.hasDraft ?? dirty;
       const switching = s.session > 0 && layout.id !== s.layout.id;
@@ -823,10 +820,9 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       return "added";
     },
     setBrokersView: (id, view) => patchWindows((w) => (w.id === id && w.kind === "brokers" ? withOptional(w, "view", view === "board" ? null : view) : w)),
-    setBrokersCards: (id, cards) => patchWindows((w) => (w.id === id && w.kind === "brokers" ? withOptional(w, "cards", cards === "both" ? null : cards) : w)),
+    setBrokersCards: (id, cards) => patchWindows((w) => (w.id === id && w.kind === "brokers" ? withOptional(w, "cards", cards === "bars" ? null : cards) : w)),
     setTradesFigure: (id, figure) => patchWindows((w) => (w.id === id && w.kind === "trades" ? withOptional(w, "figure", figure === "strength" ? null : figure) : w)),
     setProgramNetUnit: (id, unit) => patchWindows((w) => (w.id === id && w.kind === "program" ? withOptional(w, "unit", unit === "qty" ? null : unit) : w)),
-    setBrokersBoardScope: (id, scope) => patchWindows((w) => (w.id === id && w.kind === "brokers" ? withOptional(w, "boardScope", scope === "top" ? null : scope) : w)),
     pinSymbol: (id, code) => {
       const win = get().layout.windows.find((w) => w.id === id);
       if (!win || !isPinnableWindow(win) || (code !== null && isIndexCode(code))) return;
@@ -944,9 +940,6 @@ useLayoutStore.subscribe((state, previous) => {
   if (state.layout !== previous.layout || state.dockOrigins !== previous.dockOrigins) writeDockOrigins(state.layout, state.dockOrigins);
   if ((state.layout !== previous.layout || state.groupSymbols !== previous.groupSymbols) && usePersistStore.getState().phase.kind !== "offline") {
     writeGroupSymbols(state.layout, state.groupSymbols);
-  }
-  if (state.layout !== previous.layout && usePersistStore.getState().phase.kind !== "offline") {
-    writeBrokerBoardScopes(state.layout);
   }
   if (state.lastUsedLink !== previous.lastUsedLink || state.session !== previous.session) {
     if (state.lastUsedLink !== null) writeLastLink(state.lastUsedLink);

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { FeedBrokers } from "../../api/generated/FeedBrokers";
 import { EMPTY_BROKER_STATE, reduceBrokers, type BrokerEvent } from "./model";
-import { brokerTracks, foreignSum, trackRuns } from "./board";
+import { brokerTracks, trackRuns } from "./board";
 
 const entry = (code: string, name: string, qty: number) => ({ code, name, qty, qtyChange: 0 });
 const snap = (t: number, buys: [string, string, number][], sells: [string, string, number][] = []): BrokerEvent => ({
@@ -10,7 +10,7 @@ const snap = (t: number, buys: [string, string, number][], sells: [string, strin
 });
 const gridOf = (...events: BrokerEvent[]) => events.reduce(reduceBrokers, EMPTY_BROKER_STATE).grid;
 
-describe("거래원 궤적과 외국계 합계", () => {
+describe("거래원 궤적", () => {
   it("변화 없는 관측도 궤적의 이어진 구간에 남고 이탈이나 끊김에서만 나뉜다", () => {
     const split = gridOf(
       snap(60, [["a", "키움", 100]]),
@@ -58,14 +58,5 @@ describe("거래원 궤적과 외국계 합계", () => {
     );
     const disconnectedTrack = brokerTracks(disconnected).find((t) => t.code === "a")!;
     expect(disconnectedTrack.events.find((e) => e.t === 240)?.gap).toBe(true);
-  });
-
-  it("외국계가 관측되기 전 커서에서 외국계 합계는 없음이다", () => {
-    const tracks = brokerTracks(gridOf(
-      snap(100, [["k", "키움", 700]]),
-      snap(200, [["k", "키움", 700], ["j", "JP모간", 250]]),
-    ));
-    expect(foreignSum(tracks, 150)).toBeNull();
-    expect(foreignSum(tracks, null)).toBe(250);
   });
 });

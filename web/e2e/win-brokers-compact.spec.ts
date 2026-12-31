@@ -60,7 +60,7 @@ async function openBrokers(page: Page, scenario: Scenario) {
   await expect(window_(page).getByTestId("broker-card")).toHaveCount(10);
 }
 
-const pickMode = (win: Locator, label: "막대" | "복합" | "숫자") =>
+const pickMode = (win: Locator, label: "막대" | "숫자") =>
   win.getByRole("group", { name: "카드 모양" }).getByRole("button", { name: label, exact: true }).click();
 
 interface Measure {
@@ -170,9 +170,8 @@ const SIZES = [
   { width: 960, height: 520 },
 ] as const;
 
-const MIN_VISIBLE: Record<"막대" | "복합" | "숫자", Record<number, number>> = {
+const MIN_VISIBLE: Record<"막대" | "숫자", Record<number, number>> = {
   막대: { 480: 10, 600: 10, 720: 10, 960: 10 },
-  복합: { 480: 10, 600: 10, 720: 10, 960: 10 },
   숫자: { 480: 5, 600: 5, 720: 10, 960: 10 },
 };
 
@@ -180,7 +179,7 @@ test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
 });
 
-for (const mode of ["막대", "복합", "숫자"] as const) {
+for (const mode of ["막대", "숫자"] as const) {
   test(`${mode} 모드는 480~960px 창에서 5열 2행 고정이고 카드 안이 넘치거나 겹치지 않는다`, async ({ page, scenario }) => {
     await openBrokers(page, scenario);
     const win = window_(page);
@@ -225,7 +224,7 @@ test("숫자 모드 카드는 표 머리가 없고 시간대별 숫자가 스크
   await expect(win.getByTestId("broker-card").first()).toHaveAttribute("title", /\d+건/);
 });
 
-test("막대·복합·숫자 모두 다크·라이트에서 카드 글자 대비가 4.5:1 이상이다(라이트 등락색 글자는 뺀다)", async ({ page, scenario }) => {
+test("막대·숫자 모두 다크·라이트에서 카드 글자 대비가 4.5:1 이상이다(라이트 등락색 글자는 뺀다)", async ({ page, scenario }) => {
   await openBrokers(page, scenario);
   const win = window_(page);
   await sizeWindow(win, 720, 460);
@@ -234,7 +233,7 @@ test("막대·복합·숫자 모두 다크·라이트에서 카드 글자 대비
     await page.evaluate((t) => {
       document.documentElement.dataset.theme = t;
     }, theme);
-    for (const mode of ["막대", "복합", "숫자"] as const) {
+    for (const mode of ["막대", "숫자"] as const) {
       await pickMode(win, mode);
       const worst = await win.evaluate((root, t) => {
         const parse = (color: string): [number, number, number] => {
@@ -263,7 +262,7 @@ test("막대·복합·숫자 모두 다크·라이트에서 카드 글자 대비
         const surface = parse(getComputedStyle(root).getPropertyValue("--surface"));
         const bg = lum(over(getComputedStyle(card).backgroundColor, surface));
         const direction = new Set(["--up", "--down"].map((name) => parse(getComputedStyle(root).getPropertyValue(name)).join(",")));
-        const selectors = [".br-card-name b", ".br-card-cum", ".br-mag-pct", ".br-rank", ".br-axis", ".br-both-line", ".br-num-row i", ".br-num-row em"];
+        const selectors = [".br-card-name b", ".br-card-cum", ".br-rank", ".br-num-row i", ".br-num-row em"];
         let min = Infinity;
         for (const selector of selectors) {
           const el = card.querySelector<HTMLElement>(selector);

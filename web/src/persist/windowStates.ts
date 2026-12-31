@@ -2,7 +2,7 @@ import type { LayoutWindow } from "../api/generated/LayoutWindow";
 import type { Watchlist } from "../api/generated/Watchlist";
 import { parseChartSettingsBundle, serializeChartSettingsBundle } from "../chart/settings";
 import { carriesPinnedSymbol, windowId, type WindowKind } from "../layout/kinds";
-import { isBrokerBoardScope, isBrokerCards, isBrokerView } from "../layout/windows/brokerPrefs";
+import { isBrokerCards, isBrokerView } from "../layout/windows/brokerPrefs";
 import { isIndexIntradayView, normalizeIndexIntradayView, normalizeIndexSeries } from "../layout/windows/indexSeries";
 import { isRanking } from "../layout/windows/rankingShape";
 import { isProgramNetUnit, isTradesFigure } from "../layout/windows/summaryFigures";
@@ -93,19 +93,14 @@ const WINDOW_STATES: { readonly [K in WindowKind]: WindowStateCodec<K> } = {
   },
   brokers: {
     accepts: (w) => (absent(w.view) || isBrokerView(w.view))
-      && (absent(w.cards) || isBrokerCards(w.cards))
-      && (absent(w.boardScope) || isBrokerBoardScope(w.boardScope)),
-    restore: (wire) => {
-      const boardScope = "boardScope" in wire && isBrokerBoardScope(wire.boardScope) && wire.boardScope !== "top" ? wire.boardScope : undefined;
-      return {
-        ...base(wire),
-        kind: wire.kind,
-        ...optional("symbol", wire.symbol),
-        ...(wire.view && wire.view !== "board" ? { view: wire.view } : {}),
-        ...(wire.cards && wire.cards !== "both" ? { cards: wire.cards } : {}),
-        ...(boardScope !== undefined ? { boardScope } : {}),
-      };
-    },
+      && (absent(w.cards) || w.cards === "both" || isBrokerCards(w.cards)),
+    restore: (wire) => ({
+      ...base(wire),
+      kind: wire.kind,
+      ...optional("symbol", wire.symbol),
+      ...(wire.view && wire.view !== "board" ? { view: wire.view } : {}),
+      ...(wire.cards === "numbers" ? { cards: wire.cards } : {}),
+    }),
     toWire: (state) => state,
   },
   order: {

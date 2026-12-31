@@ -3,8 +3,7 @@ import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { MINUS } from "../../lib/format";
 import { formatQuantity, withSign } from "../market-window/format";
 import { ColHead } from "../ui/ColHead";
-import { Figure, WindowSummary } from "../ui/WindowRows";
-import { cumulativeUntil, foreignSum, isForeignBroker, listOrder, TOP_BROKER_LIMIT, type BoardAxis, type BrokerTrack, type TrackRun } from "./board";
+import { cumulativeUntil, listOrder, type BoardAxis, type BrokerTrack, type TrackRun } from "./board";
 import { quantizeCursorTime } from "./BoardView";
 
 const signed = (value: number) => withSign(value, formatQuantity(Math.abs(value)).replace("-", MINUS));
@@ -96,15 +95,7 @@ export function ListView({
   const span = axis.to - axis.from;
   const cursorRatio = cursor !== null && span > 0 && cursor >= axis.from && cursor <= axis.to ? (cursor - axis.from) / span : null;
 
-  const { nets, foreignTotal, topNet } = useMemo(() => {
-    const netsAtCursor = rows.map((row) => cumulativeUntil(row, cursor));
-    const topNetSum = netsAtCursor
-      .map((net) => net ?? 0)
-      .sort((a, b) => Math.abs(b) - Math.abs(a))
-      .slice(0, TOP_BROKER_LIMIT)
-      .reduce((sum, net) => sum + net, 0);
-    return { nets: netsAtCursor, foreignTotal: foreignSum(rows, cursor), topNet: topNetSum };
-  }, [rows, cursor]);
+  const nets = useMemo(() => rows.map((row) => cumulativeUntil(row, cursor)), [rows, cursor]);
 
   const setHoverRatio = useCallback(
     (ratio: number | null) => {
@@ -162,7 +153,6 @@ export function ListView({
         <div className="br-list">
           {rows.map((row, index) => {
             const net = nets[index] ?? null;
-            const foreign = isForeignBroker(row.name);
             const tone = net === null || net === 0 ? "none" : net > 0 ? "up" : "down";
             return (
               <Fragment key={row.code}>
@@ -170,7 +160,6 @@ export function ListView({
                 <div className="br-row" data-testid="broker-row">
                   <span className="br-row-label">
                     <span data-testid="broker-name">{row.name}</span>
-                    {foreign && <span className="win-tag">외국계</span>}
                   </span>
                   <span className="br-spark" onPointerMove={handleMove} onPointerLeave={() => setHoverRatio(null)}>
                     <TrajectoryPlot runs={runsByCode.get(row.code) ?? EMPTY_RUNS} cumulative={row.cumulative} axis={axis} />
@@ -185,12 +174,6 @@ export function ListView({
           })}
         </div>
       </div>
-      <WindowSummary className="br-foot">
-        <Figure label={`상위 ${TOP_BROKER_LIMIT} 순매수`} tone={topNet > 0 ? "up" : topNet < 0 ? "down" : undefined} data-testid="broker-top-net">{signed(topNet)}</Figure>
-        <Figure className="br-foot-foreign" label="외국계 합계" tone={foreignTotal === null || foreignTotal === 0 ? undefined : foreignTotal > 0 ? "up" : "down"}>
-          <span data-testid="broker-foreign-sum">{foreignTotal === null ? "-" : signed(foreignTotal)}</span>
-        </Figure>
-      </WindowSummary>
     </>
   );
 }

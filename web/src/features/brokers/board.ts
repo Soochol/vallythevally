@@ -32,11 +32,8 @@ export interface TrackRun {
   readonly points: readonly TrackRunPoint[];
 }
 
-const KST_OFFSET_SECONDS = 9 * 3600;
 const HOUR_SECONDS = 3600;
-const DAY_SECONDS = 24 * 3600;
 const EXTENDED_CLOSE_SECONDS = 20 * 3600;
-const AXIS_LABEL_MIN_END_GAP_SECONDS = 45 * 60;
 
 export const BOARD_COLUMNS = 5;
 
@@ -52,6 +49,7 @@ const FOREIGN_HINTS: readonly string[] = [
   "다이와",
   "메릴린치",
   "CLSA",
+  "C.L.S.A",
   "HSBC",
   "BNP",
   "도이치",
@@ -59,20 +57,6 @@ const FOREIGN_HINTS: readonly string[] = [
 ];
 
 export const TOP_BROKER_LIMIT = 10;
-
-export interface TopBrokersRest {
-  readonly count: number;
-  readonly net: number;
-  readonly buyers: number;
-  readonly sellers: number;
-  readonly absTotal: number;
-}
-
-export interface TopBrokersResult {
-  readonly shown: readonly BrokerTrack[];
-  readonly overflow: readonly BrokerTrack[];
-  readonly rest: TopBrokersRest;
-}
 
 function compareTrackMagnitude(a: BrokerTrack, b: BrokerTrack): number {
   const aNull = a.cumulative === null;
@@ -96,7 +80,7 @@ export function brokerTracks(grid: BrokerGrid): readonly BrokerTrack[] {
         continue;
       }
       seenAny = true;
-      if (!cell.first && cell.net === 0) continue;
+      if (!cell.first && cell.net === 0 && cell.cumulative === events[events.length - 1]?.cumulative) continue;
       const gap = !cell.first && gapSinceLastEvent;
       events.push({ t: grid.times[i]!, net: cell.net, cumulative: cell.cumulative, first: cell.first, gap });
       gapSinceLastEvent = false;
@@ -107,27 +91,8 @@ export function brokerTracks(grid: BrokerGrid): readonly BrokerTrack[] {
   return tracks.sort(compareTrackMagnitude);
 }
 
-export function topBrokers(tracks: readonly BrokerTrack[], limit = TOP_BROKER_LIMIT): TopBrokersResult {
-  const cap = Math.max(0, limit);
-  const sorted = [...tracks].sort(compareTrackMagnitude);
-  const shown = sorted.slice(0, cap);
-  const overflow = sorted.slice(cap);
-  let net = 0;
-  let buyers = 0;
-  let sellers = 0;
-  let absTotal = 0;
-  for (const track of overflow) {
-    const value = track.cumulative ?? 0;
-    net += value;
-    absTotal += Math.abs(value);
-    if (value > 0) buyers += 1;
-    else if (value < 0) sellers += 1;
-  }
-  return {
-    shown,
-    overflow,
-    rest: { count: overflow.length, net, buyers, sellers, absTotal },
-  };
+export function topBrokers(tracks: readonly BrokerTrack[], limit = TOP_BROKER_LIMIT): readonly BrokerTrack[] {
+  return [...tracks].sort(compareTrackMagnitude).slice(0, Math.max(0, limit));
 }
 
 function compressRun(raw: readonly TrackRunPoint[]): TrackRun {
@@ -249,11 +214,6 @@ export function eventsUntil(track: BrokerTrack, t: UnixSeconds | null, limit: nu
   return result;
 }
 
-export function eventCountUntil(track: BrokerTrack, t: UnixSeconds | null): number {
-  if (t === null) return track.events.length;
-  return lastIndexAtOrBefore(track.events, t) + 1;
-}
-
 export function cumulativeUntil(track: BrokerTrack, t: UnixSeconds | null): number | null {
   if (t === null) return track.cumulative;
   const index = lastIndexAtOrBefore(track.events, t);
@@ -271,19 +231,6 @@ export function isForeignBroker(name: string): boolean {
   return FOREIGN_HINTS.some((hint) => upper.includes(hint));
 }
 
-export function foreignSum(tracks: readonly BrokerTrack[], t: UnixSeconds | null): number | null {
-  let observed = false;
-  let total = 0;
-  for (const track of tracks) {
-    if (!isForeignBroker(track.name)) continue;
-    const value = cumulativeUntil(track, t);
-    if (value === null) continue;
-    observed = true;
-    total += value;
-  }
-  return observed ? total : null;
-}
-
 export function barBinSeconds(cardWidth: number): number {
   if (cardWidth < 140) return 600;
   if (cardWidth < 220) return 300;
@@ -296,35 +243,6 @@ export function boardHourTicks(axis: BoardAxis): readonly UnixSeconds[] {
   const ticks: UnixSeconds[] = [];
   for (let t = first; t < axis.to; t += HOUR_SECONDS) ticks.push(t);
   return ticks;
-}
-
-function kstHourMinute(t: UnixSeconds): string {
-  const shifted = Math.floor(t + KST_OFFSET_SECONDS);
-  const secondsOfDay = ((shifted % DAY_SECONDS) + DAY_SECONDS) % DAY_SECONDS;
-  const hours = Math.floor(secondsOfDay / HOUR_SECONDS);
-  const minutes = Math.floor((secondsOfDay % HOUR_SECONDS) / 60);
-  return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
-}
-
-export function boardAxisLabels(axis: BoardAxis): readonly string[] {
-  const startLabel = kstHourMinute(axis.from);
-  const span = axis.to - axis.from;
-  if (span <= 0) return [startLabel];
-  const stepHours = span >= 8 * HOUR_SECONDS ? 3 : span >= 3 * HOUR_SECONDS ? 2 : 1;
-  const step = stepHours * HOUR_SECONDS;
-  const first = Math.ceil((axis.from + step) / HOUR_SECONDS) * HOUR_SECONDS;
-  const labels: string[] = [startLabel];
-  for (let t = first; t <= axis.to - AXIS_LABEL_MIN_END_GAP_SECONDS; t += step) {
-    labels.push(kstHourMinute(t));
-  }
-  const endLabel = kstHourMinute(axis.to);
-  if (labels[labels.length - 1] !== endLabel) labels.push(endLabel);
-  return labels;
-}
-
-export function formatBrokerShare(ratio: number): string {
-  if (ratio <= 0 || !Number.isFinite(ratio)) return "0%";
-  return ratio < 0.1 ? `${(ratio * 100).toFixed(1)}%` : `${Math.round(ratio * 100)}%`;
 }
 
 export function bigTradeThreshold(events: readonly BrokerTrackEvent[]): number {

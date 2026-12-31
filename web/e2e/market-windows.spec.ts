@@ -135,7 +135,7 @@ test("네 시세 창 모두 머리에 종목 이름을 보이고 기본 촘촘 �
   await expect(brokers.getByTestId("market-symbol-name")).toHaveCount(0);
   scenario.live.emit({ type: "feed_brokers", sub: await subOf(scenario, "brokers"), brokers: BROKERS });
   await expect(brokers.getByTestId("broker-card")).toHaveCount(2);
-  await brokers.getByRole("group", { name: "보기" }).getByRole("button", { name: "거래원" }).click();
+  await brokers.getByRole("group", { name: "보기" }).getByRole("button", { name: "흐름" }).click();
   await expect(brokers.getByTestId("broker-row")).toHaveCount(2);
   await expectRows(brokers.getByTestId("broker-row"), "[data-testid='broker-name']", 26);
   await expectRows(brokers.getByTestId("broker-row"), "[data-testid='broker-cumulative']", 26);

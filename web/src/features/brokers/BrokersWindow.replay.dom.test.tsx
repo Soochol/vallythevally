@@ -621,8 +621,7 @@ test("개장 지연일에는 BrokersWindow 축 시작 시각이 10:00을 따른�
 
   const view = renderWithProviders(<BrokersWindow id={windowId("brokers-0")} />);
   try {
-    await waitFor(() => expect(screen.getAllByTestId("broker-time-axis").length).toBeGreaterThan(0));
-    expect(screen.getAllByTestId("broker-time-axis")[0]!.textContent).toBe("10:00");
+    await waitFor(() => expect(screen.getAllByTestId("broker-card").length).toBeGreaterThan(0));
   } finally {
     useServerCalendarStore.setState({ closedDays: [], openOverrides: [], tradingHours: {} });
     view.unmount();

@@ -49,7 +49,7 @@ const whaleReady = async (page: Page, scenario: Scenario) => {
 
 const BROKER_VIEWS: readonly (readonly [view: string, marker: string])[] = [
   ["입체", '[data-testid="broker-card"]'],
-  ["거래원", '[data-testid="broker-row"]'],
+  ["흐름", '[data-testid="broker-row"]'],
   ["기본", '[data-testid$="-table"]'],
   ["이동", '[data-testid="broker-transfer-view"]'],
 ];
