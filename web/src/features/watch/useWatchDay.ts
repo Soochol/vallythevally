@@ -1,6 +1,7 @@
 import { useQueries, type UseQueryResult } from "@tanstack/react-query";
 import { useMemo } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
+import type { Venue } from "../../api/generated/Venue";
 import type { WatchDayPage } from "../../api/generated/WatchDayPage";
 import { fetchWatchDay, WATCH_DAY_CHUNK } from "../../api/watchDay";
 import { isIndexCode } from "../../lib/symbol";
@@ -16,8 +17,9 @@ function joinPages(results: readonly UseQueryResult<WatchDayPage>[]): WatchDay {
   return current.length === 0 ? NO_WATCH_DAY : watchDayOf(current.flatMap((page) => page.lines), current[0]!.cellMinutes);
 }
 
-export function useWatchDay(symbols: readonly SymbolCode[], enabled: boolean): WatchDay {
-  const venue = useUiStore((s) => s.prefs.venue);
+export function useWatchDay(symbols: readonly SymbolCode[], enabled: boolean, only?: Venue): WatchDay {
+  const preferred = useUiStore((s) => s.prefs.venue);
+  const venue = only ?? preferred;
   const pages = useMemo(() => {
     const codes = [...new Set(symbols)].filter((code) => !isIndexCode(code)).sort();
     return Array.from({ length: Math.ceil(codes.length / WATCH_DAY_CHUNK) }, (_, at) => codes.slice(at * WATCH_DAY_CHUNK, (at + 1) * WATCH_DAY_CHUNK));

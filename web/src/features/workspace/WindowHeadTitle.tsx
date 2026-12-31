@@ -20,7 +20,7 @@ const SYMBOL_KIND_LABEL: Partial<Record<WindowKind, string>> = {
 
 const TAGGED: ReadonlySet<WindowKind> = new Set<WindowKind>(["book", "order", "normal_order"]);
 
-export const BODY_TITLED: ReadonlySet<WindowKind> = new Set<WindowKind>(["chart", "watchlist", "screener"]);
+export const BODY_TITLED: ReadonlySet<WindowKind> = new Set<WindowKind>(["chart", "watchlist", "screener", "ranking"]);
 
 function SymbolTitle({ window, label }: { readonly window: WindowState; readonly label: string | null }) {
   const code = useLinkedSymbol(window.id);

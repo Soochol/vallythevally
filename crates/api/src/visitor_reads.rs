@@ -70,6 +70,7 @@ mod tests {
             (Method::GET, "/api/symbols/005930/volume-profile"),
             (Method::GET, "/api/watch/micro"),
             (Method::GET, "/api/watch/day"),
+            (Method::POST, "/api/rankings/flow"),
             (Method::GET, "/api/screener/status"),
             (Method::POST, "/api/screener/run"),
             (Method::POST, "/api/backtest/run"),

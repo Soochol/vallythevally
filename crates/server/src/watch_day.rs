@@ -63,7 +63,7 @@ pub fn page_from(data: &SharedData, now: KstTime, trades_today: bool, q: &HashMa
     Ok(WatchDayPage { date: Some(api::KstDate(day)), lines, ..empty })
 }
 
-fn is_shown_day(day: KstDate, now: KstTime, trades_today: bool) -> bool {
+pub(crate) fn is_shown_day(day: KstDate, now: KstTime, trades_today: bool) -> bool {
     let today = now.kst_date();
     day == today || (day < today && (!trades_today || now.unix() < crate::clock::kst(today, 0, 0, 0).unix() + i64::from(FIRST_TRADE_MINUTE) * 60))
 }
@@ -85,7 +85,7 @@ fn parse_stocks(q: &HashMap<String, String>) -> Result<Vec<StockCode>, ApiFailur
     Ok(stocks)
 }
 
-fn minute_venue(venue: Venue) -> MinuteVenue {
+pub(crate) fn minute_venue(venue: Venue) -> MinuteVenue {
     match venue {
         Venue::Krx => MinuteVenue::Krx,
         Venue::Nxt => MinuteVenue::Nxt,
@@ -122,7 +122,7 @@ mod tests {
     use crate::clock::kst;
 
     fn cell(start_minute: u16, close: f64) -> MinuteCell {
-        MinuteCell { start_minute, close, traded_won: 1 }
+        MinuteCell { start_minute, close, traded_won: 1, volume: 1 }
     }
 
     fn day(d: u8) -> KstDate {

@@ -17,7 +17,16 @@ export interface LiveStatusProps {
   dotTestId?: string;
   className?: string;
   quiet?: boolean;
-  onToggle(): void;
+  onToggle?(): void;
+}
+
+export function LivePauseButton({ stopped, onToggle }: { readonly stopped: boolean; onToggle(): void }) {
+  const label = stopped ? "이어 받기" : "멈추기";
+  return (
+    <button type="button" className="icon-btn ui-live-pause" aria-label={label} title={label} onClick={onToggle}>
+      {stopped ? <PlayIcon size={12} /> : <PauseIcon size={14} />}
+    </button>
+  );
 }
 
 export function LiveStatus({
@@ -36,7 +45,6 @@ export function LiveStatus({
 }: LiveStatusProps) {
   const state: LiveStatusState = failure !== null ? "failed" : loading ? "loading" : live ? "live" : "idle";
   const title = failure !== null ? `받지 못했습니다 · ${failure}` : loading ? loadingLabel : stopped ? "멈춤" : undefined;
-  const toggleLabel = stopped ? "이어 받기" : "멈추기";
   return (
     <span className={className ? `ui-live-status ${className}` : "ui-live-status"} data-quiet={quiet && state === "live" ? "" : undefined} data-testid={statusTestId}>
       <span className="ui-live-dot" data-testid={dotTestId} data-state={state} title={title} aria-hidden="true" />
@@ -49,9 +57,7 @@ export function LiveStatus({
           {cadence !== undefined && <DataAgeNote recordedAt={fetchedAt} cadence={cadence} />}
         </>
       )}
-      <button type="button" className="icon-btn ui-live-pause" aria-label={toggleLabel} title={toggleLabel} onClick={onToggle}>
-        {stopped ? <PlayIcon size={12} /> : <PauseIcon size={14} />}
-      </button>
+      {onToggle !== undefined && <LivePauseButton stopped={stopped} onToggle={onToggle} />}
     </span>
   );
 }

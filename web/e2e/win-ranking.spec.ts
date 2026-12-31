@@ -11,6 +11,7 @@ import { type Scenario, activateWindow, canvasWindow, cell, DEFAULT_LAYOUT_ID, e
 import { serveEmptyTrades } from "./fixtures/empty-trades";
 import { CONNECTED_KIWOOM } from "./fixtures/scenario";
 import { isRankingRequest, rankingCalls, rankingRows, serveRankings, tradeAmountRow, UNLISTED_CODE } from "./fixtures/ranking-data";
+import { closeRankingPicker, openRankingPicker, pickRankingKind, rankingChoice, rankingChoices, rankingPick, rankingPicker } from "./fixtures/ranking-picker";
 import { DENSITY_STORAGE_KEY } from "../src/persist/density";
 
 test.beforeEach(async ({ page }) => {
@@ -37,16 +38,7 @@ const savedRanking = (scenario: Scenario) => {
 const rows = (page: Page) => page.getByTestId("ranking-row");
 const rowOf = (page: Page, code: string) => page.locator(`[data-testid=ranking-row][data-code="${code}"]`);
 const scroller = (page: Page) => page.getByTestId("ranking-scroll");
-const conditions = (page: Page) => page.getByRole("dialog", { name: "순위 조건" });
-const field = (page: Page, label: string) => page.getByRole("combobox", { name: `순위 ${label}` });
-const openConditions = async (page: Page) => {
-  if (!(await conditions(page).isVisible())) await page.getByRole("button", { name: "조건", exact: true }).click();
-};
-const closeConditions = (page: Page) => page.keyboard.press("Escape");
-const pickChoice = async (page: Page, label: string, value: string) => {
-  await field(page, label).click();
-  await page.getByRole("menu", { name: `순위 ${label}`, exact: true }).locator(`[data-option-value="${value}"]`).click();
-};
+const headConditions = (page: Page) => page.getByTestId("ranking-conditions");
 const toast = (page: Page, text: string) => page.getByRole("status").filter({ hasText: text });
 const more = (page: Page) => page.getByTestId("ranking-more");
 const stop = (page: Page) => page.getByRole("button", { name: /^(멈추기|이어 받기)$/ });
@@ -72,81 +64,149 @@ async function toBottom(box: Locator) {
   await box.evaluate((el) => { el.scrollTop = el.scrollHeight; });
 }
 
-test("분류와 순위를 고르면 그 순위의 조건만 보이고 고른 순위·조건이 저장돼 새로고침 뒤에도 같다", async ({ page, scenario }) => {
+test("순위 이름을 누르면 열리는 한 장에서 종류와 조건을 고르고, 그 순위의 조건만 보이며 새로고침 뒤에도 같다", async ({ page, scenario }) => {
   serveRankings(scenario);
   openLayout(scenario, null);
   await open(page);
-  await expect(page.getByRole("tab", { name: "거래대금", selected: true })).toBeVisible();
-  await openConditions(page);
-  await expect(field(page, "거래소")).toHaveAttribute("data-value", "combined");
-  await expect(page.getByRole("switch", { name: "관리종목 빼기" })).toHaveAttribute("aria-checked", "false");
-  await closeConditions(page);
+  await expect(rankingPick(page)).toHaveAccessibleName("순위 고르기: 거래대금");
+  await expect(headConditions(page)).toHaveCount(0);
+  await openRankingPicker(page);
+  await expect(rankingChoices(page, "종류").getByRole("radio")).toHaveCount(13);
+  await expect(rankingChoice(page, "거래소", "통합")).toBeChecked();
+  await expect(page.getByRole("switch", { name: "관리종목 빼기" })).not.toBeChecked();
+  await rankingChoice(page, "종류", "상승률").click();
+  await expect(rankingPicker(page)).toHaveCount(0);
 
-  await page.getByRole("tab", { name: "등락", exact: true }).click();
-  await expect(page.getByRole("tab", { name: "상승률", selected: true })).toBeVisible();
-  await openConditions(page);
-  await expect(page.getByRole("switch", { name: "상·하한가 포함" })).toHaveAttribute("aria-checked", "true");
-  await expect(field(page, "거래대금")).toHaveAttribute("data-value", "any");
-  await pickChoice(page, "시장", "kosdaq");
-  await pickChoice(page, "거래소", "krx");
+  await openRankingPicker(page);
+  await expect(page.getByRole("switch", { name: "상·하한가 포함" })).toBeChecked();
+  await expect(rankingChoice(page, "거래대금", "전체")).toBeChecked();
+  await rankingChoice(page, "시장", "코스닥").click();
+  await rankingChoice(page, "거래소", "KRX").click();
   await page.getByRole("switch", { name: "관리종목 빼기" }).click();
   await page.getByRole("switch", { name: "상·하한가 포함" }).click();
-  await closeConditions(page);
-  await expect(page.getByTestId("ranking-conditions").locator(".rk-mini")).toHaveText(["시장 코스닥", "거래소 KRX", "ETF·ETN 빼기", "관리종목 빼기"]);
-  const cutBadges = await page.getByTestId("ranking-conditions").evaluate((row) => {
-    const room = row.getBoundingClientRect();
-    const start = row.querySelector(".rk-changed")!.getBoundingClientRect().left;
-    return [...row.querySelectorAll(".rk-mini")].filter((badge) => { const { left, top, bottom } = badge.getBoundingClientRect(); return left < start - 0.5 || top < room.top - 0.5 || bottom > room.bottom + 0.5; }).map((badge) => badge.textContent);
-  });
-  expect(cutBadges).toEqual([]);
-  await page.getByRole("tab", { name: "하락률" }).click();
-  await openConditions(page);
-  await expect(field(page, "시장")).toHaveAttribute("data-value", "kosdaq");
-  await expect(field(page, "거래소")).toHaveAttribute("data-value", "krx");
-  await expect(page.getByRole("switch", { name: "관리종목 빼기" })).toHaveAttribute("aria-checked", "true");
-  await expect(page.getByRole("switch", { name: "상·하한가 포함" })).toHaveAttribute("aria-checked", "true");
-  await closeConditions(page);
+  await expect(headConditions(page)).toHaveText("코스닥 · KRX · 상·하한가 제외 · 관리종목 빼기");
+  await rankingChoice(page, "종류", "하락률").click();
+  await openRankingPicker(page);
+  await expect(rankingChoice(page, "시장", "코스닥")).toBeChecked();
+  await expect(rankingChoice(page, "거래소", "KRX")).toBeChecked();
+  await expect(page.getByRole("switch", { name: "관리종목 빼기" })).toBeChecked();
+  await expect(page.getByRole("switch", { name: "상·하한가 포함" })).toBeChecked();
 
-  await page.getByRole("tab", { name: "호가", exact: true }).click();
-  await expect(page.getByRole("tab", { name: "호가잔량", selected: true })).toBeVisible();
-  await openConditions(page);
-  await field(page, "시장").click();
-  await expect(page.getByRole("menu", { name: "순위 시장", exact: true }).getByRole("menuitemradio")).toHaveText(["코스피", "코스닥"]);
-  await page.keyboard.press("Escape");
-  await expect(field(page, "시장")).toHaveAttribute("data-value", "kosdaq");
+  await rankingChoice(page, "종류", "호가잔량").click();
+  await expect(rankingPicker(page)).toBeVisible();
+  await expect(rankingChoices(page, "시장").getByRole("radio")).toHaveText(["코스피", "코스닥"]);
+  await expect(rankingChoice(page, "시장", "코스닥")).toBeChecked();
   await expect(page.getByRole("switch", { name: "상·하한가 포함" })).toHaveCount(0);
-  await closeConditions(page);
 
-  await page.getByRole("tab", { name: "수급", exact: true }).click();
-  await expect(page.getByRole("tab", { name: "투자자별 순매수", selected: true })).toBeVisible();
-  await openConditions(page);
-  await expect(field(page, "거래소")).toHaveCount(0);
+  await rankingChoice(page, "종류", "투자자별 순매수").click();
+  await expect(rankingChoices(page, "거래소")).toHaveCount(0);
   await expect(page.getByRole("switch", { name: "관리종목 빼기" })).toHaveCount(0);
-  await pickChoice(page, "투자자", "foreignFirm");
-  await closeConditions(page);
-  await page.getByRole("tab", { name: "프로그램" }).click();
-  await openConditions(page);
-  await field(page, "시장").click();
-  await expect(page.getByRole("menu", { name: "순위 시장", exact: true }).getByRole("menuitemradio")).toHaveText(["코스피", "코스닥"]);
-  await page.keyboard.press("Escape");
-  await expect(field(page, "거래소")).toHaveAttribute("data-value", "combined");
-  await closeConditions(page);
+  await rankingChoice(page, "투자자", "외국계").click();
+  await expect(headConditions(page)).toHaveText("코스닥 · 외국계");
 
-  await page.getByRole("tab", { name: "기타", exact: true }).click();
-  await page.getByRole("tab", { name: "많이 본 종목" }).click();
-  await openConditions(page);
-  await expect(field(page, "시장")).toHaveCount(0);
-  await pickChoice(page, "구간", "hour1");
+  await rankingChoice(page, "종류", "프로그램").click();
+  await expect(rankingChoices(page, "시장").getByRole("radio")).toHaveText(["코스피", "코스닥"]);
+  await expect(rankingChoice(page, "거래소", "통합")).toBeChecked();
+
+  await rankingChoice(page, "종류", "많이 본 종목").click();
+  await expect(rankingChoices(page, "시장")).toHaveCount(0);
+  await rankingChoice(page, "구간", "1시간").click();
   const expected: Ranking = { kind: "mostViewed", span: "hour1", excludes: { etfEtn: true, preferred: false } };
-  await closeConditions(page);
+  await closeRankingPicker(page);
   await saveLayout(page);
   await pollSaved(() => savedRanking(scenario)).toEqual(expected);
 
   await page.reload();
-  await expect(page.getByRole("tab", { name: "많이 본 종목", selected: true })).toBeVisible();
-  await openConditions(page);
-  await expect(field(page, "구간")).toHaveAttribute("data-value", "hour1");
+  await expect(rankingPick(page)).toHaveAccessibleName("순위 고르기: 많이 본 종목");
+  await openRankingPicker(page);
+  await expect(rankingChoice(page, "구간", "1시간")).toBeChecked();
   expect(savedRanking(scenario)).toEqual(expected);
+});
+
+const LINE_CELLS = 24;
+const FLOW_RANKS: Readonly<Record<string, readonly number[]>> = {
+  "005930": Array.from({ length: LINE_CELLS }, () => 1),
+  "000660": Array.from({ length: LINE_CELLS }, (_, at) => (at < 16 ? 0 : 2)),
+  "999990": Array.from({ length: LINE_CELLS }, (_, at) => (at < 18 ? 3 : 0)),
+};
+
+function serveDay(scenario: Scenario) {
+  scenario.on(
+    (url) => url.pathname === "/api/watch/day",
+    () => ({ body: { date: "2026-11-09", cellMinutes: 5, lines: ["005930", "000660"].map((symbol) => ({ symbol, startMinute: 540, rates: Array.from({ length: LINE_CELLS }, (_, at) => at / 4) })) } }),
+  );
+  scenario.on(
+    (url, request) => url.pathname === "/api/rankings/flow" && request.method() === "POST",
+    () => ({ body: { date: "2026-11-09", startMinute: 540, cellMinutes: 5, top: 30, lines: Object.entries(FLOW_RANKS).map(([symbol, ranks]) => ({ symbol, name: symbol === "999990" ? "나간종목" : symbol, changeRate: -3, ranks, values: ranks.map(() => 1e11) })) } }),
+  );
+}
+
+test("줄마다 오늘의 선이 있고 30위 안에 든 때부터만 짙으며, 좁은 창에서는 글자 뒤로 간다", async ({ page, scenario }, info) => {
+  serveRankings(scenario, { rows: () => rankingRows(8) });
+  serveDay(scenario);
+  openLayout(scenario);
+  await open(page);
+  await shapeWindow(page, { width: 420 });
+  const steady = rowOf(page, "005930").locator("[data-day-line]");
+  const fresh = rowOf(page, "000660").locator("[data-day-line]");
+  await expect(fresh.locator(".rk-day-before")).toHaveCount(1);
+  await expect(fresh.locator(".rk-day-since")).toHaveCount(1);
+  await expect(steady.locator(".rk-day-before")).toHaveCount(0);
+  await expect(steady.locator(".rk-day-since")).toHaveCount(1);
+  await info.attach("list", { body: await page.screenshot(), contentType: "image/png" });
+
+  await shapeWindow(page, { width: 300 });
+  await expect(page.locator("[data-day-line]")).toHaveCount(0);
+  await expect(rowOf(page, "000660").locator("[data-day-backdrop]")).toHaveCount(1);
+  await expect.poll(() => overflow(page)).toBeLessThanOrEqual(0);
+
+  await shapeWindow(page, { width: 520 });
+  await expect(rowOf(page, "005930").locator('[data-col="volume"]')).toBeVisible();
+  await expect.poll(() => overflow(page)).toBeLessThanOrEqual(0);
+});
+
+test("순위 흐름은 지금 순위의 길을 모으고 새로 든 종목과 밀려난 종목을 따로 보이며, 선을 가리키면 그때 순위를 읽는다", async ({ page, scenario }, info) => {
+  serveRankings(scenario, { rows: () => rankingRows(8) });
+  serveDay(scenario);
+  openLayout(scenario, "a");
+  await open(page);
+  await expect(rows(page)).toHaveCount(8);
+  await rowOf(page, "000660").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "순위 흐름에서 보기" }).click();
+  const flow = page.getByTestId("ranking-flow");
+  const names = flow.locator(".rk-flow-name");
+  await expect(names).toHaveCount(8);
+  await expect(names.first()).toContainText("삼성전자");
+  await expect(flow.getByRole("button", { name: "새로 든 종목 1" })).toBeVisible();
+  await expect(flow.getByRole("button", { name: "밀려난 종목 1" })).toBeVisible();
+
+  const first = (await names.first().boundingBox())!;
+  const plot = (await flow.locator(".rk-flow-plot").boundingBox())!;
+  await page.mouse.move(plot.x + (first.x - plot.x) / 2, first.y + first.height / 2);
+  await expect(flow.locator(".rk-flow-readout")).toHaveText(/^\d\d:\d\d · 삼성전자 1위 · 1,000억$/);
+  await info.attach("flow", { body: await page.screenshot(), contentType: "image/png" });
+
+  await flow.getByRole("button", { name: "밀려난 종목 1" }).click();
+  await expect(flow.locator(".rk-flow-exit")).toHaveText("나간종목");
+  await names.nth(1).click();
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: SK하이닉스 /);
+
+  await page.getByRole("radiogroup", { name: "순위 보기" }).or(page.getByRole("group", { name: "순위 보기" })).getByText("목록", { exact: true }).click();
+  await expect(rows(page)).toHaveCount(8);
+});
+
+test("지난 순위를 계산하지 않는 종류에서는 순위 흐름이 없다", async ({ page, scenario }) => {
+  serveByKind(scenario);
+  serveDay(scenario);
+  openLayout(scenario);
+  await open(page);
+  await expect(rows(page).first()).toBeVisible();
+  await expect(page.getByText("순위 흐름", { exact: true })).toBeVisible();
+  await pickRankingKind(page, "회전율");
+  await expect(rows(page).first()).toBeVisible();
+  await expect(page.getByText("순위 흐름", { exact: true })).toHaveCount(0);
+  await rows(page).first().click({ button: "right" });
+  await expect(page.getByRole("menuitem", { name: "순위 흐름에서 보기" })).toHaveCount(0);
 });
 
 test("줄을 누르거나 방향키·Home·End를 누르면 같은 연동 그룹의 차트가 즉시 바뀌고 연동 차트가 없으면 바꾸지 않는다", async ({ page, scenario }) => {
@@ -383,7 +443,7 @@ test("조건을 바꾸면 pages 1 요청이 나가고 표가 맨 위로 간다",
   await toBottom(scroller(page));
   await expect(rows(page)).toHaveCount(200);
   await expect.poll(() => scroller(page).evaluate((el) => el.scrollTop)).toBeGreaterThan(1000);
-  await openConditions(page);
+  await openRankingPicker(page);
   await page.getByRole("switch", { name: "우선주 빼기" }).click();
   await expect.poll(() => server.calls().length).toBe(3);
   expect(server.calls()[2]).toEqual({ ranking: { ...TRADE_AMOUNT, excludes: { etfEtn: true, preferred: true } }, pages: 1, trigger: "user" });
@@ -416,7 +476,7 @@ test("서버 오류는 오류 상태와 다시 시도를 보이고 빈 목록은
   await expect(rows(page)).toHaveCount(100);
 
   serveRankings(scenario, { rows: () => [] });
-  await openConditions(page);
+  await openRankingPicker(page);
   await page.getByRole("switch", { name: "우선주 빼기" }).click();
   await expect(window.getByText("순위가 비어 있습니다")).toBeVisible();
   await expect(rows(page)).toHaveCount(0);
@@ -529,9 +589,8 @@ for (const category of RANKING_CATEGORIES) {
     openLayout(scenario);
     await open(page);
     await shapeWindow(page, window358);
-    await page.getByRole("tab", { name: category.name, exact: true }).click();
     for (const kind of category.kinds) {
-      await page.getByRole("tab", { name: RANKING_NAME[kind], exact: true }).click();
+      await pickRankingKind(page, RANKING_NAME[kind]);
       await expect(page.getByTestId("ranking-window")).toHaveAttribute("data-ranking", kind);
       await expect(rows(page)).toHaveCount(30);
       await expect.poll(() => scroller(page).evaluate((el) => el.clientWidth)).toBe(358);
@@ -555,15 +614,15 @@ test("줄은 52px 두 줄이고 종목코드 글자가 없으며 754px 높이 �
   await expect.poll(() => visibleRows(page)).toBeGreaterThanOrEqual(11);
 });
 
-test("시장을 공용 콤보박스로 바꾸면 저장된 순위 설정이 바뀐다", async ({ page, scenario }) => {
+test("시장을 바꾸면 저장된 순위 설정이 바뀐다", async ({ page, scenario }) => {
   serveRankings(scenario);
   openLayout(scenario);
   await open(page);
-  await openConditions(page);
-  await expect(field(page, "시장")).toHaveAttribute("data-value", "all");
-  await pickChoice(page, "시장", "kosdaq");
-  await expect(field(page, "시장")).toHaveAttribute("data-value", "kosdaq");
-  await closeConditions(page);
+  await openRankingPicker(page);
+  await expect(rankingChoice(page, "시장", "전체")).toBeChecked();
+  await rankingChoice(page, "시장", "코스닥").click();
+  await expect(rankingChoice(page, "시장", "코스닥")).toBeChecked();
+  await closeRankingPicker(page);
   await saveLayout(page);
   await pollSaved(() => savedRanking(scenario)).toEqual({ ...TRADE_AMOUNT, market: "kosdaq" });
 });
@@ -583,7 +642,7 @@ test("줄을 우클릭하면 넣을 곳 체크리스트에서 목록만 보이�
 
   await rowOf(page, "005930").click({ button: "right" });
   const menu = page.getByRole("menu", { name: "삼성전자 행 동작" });
-  await expect(menu.getByRole("menuitem")).toHaveText([/^관심종목에 넣기/, /^코드 복사/]);
+  await expect(menu.getByRole("menuitem")).toHaveText([/^관심종목에 넣기/, "순위 흐름에서 보기", /^코드 복사/]);
   await expect(menu.getByRole("menuitem", { name: /관심종목에 넣기/ })).toContainText("반도체");
   await menu.getByRole("menuitem", { name: /관심종목에 넣기/ }).click();
 
@@ -652,7 +711,7 @@ test("10초 갱신 응답에서 값의 자릿수가 바뀌어도 열의 x 좌표
   await shapeWindow(page, { width: 520 });
   await expect(rows(page)).toHaveCount(30);
   const columns = () => rowOf(page, "005930").locator("td").evaluateAll((cells) => cells.map((c) => { const box = c.getBoundingClientRect(); return [box.left, box.right]; }));
-  await expect.poll(async () => (await columns()).length).toBe(4);
+  await expect.poll(async () => (await columns()).length).toBe(6);
   const before = await columns();
   const amount = await amountOf(page, "005930").innerText();
   await page.clock.runFor(10_000);
@@ -666,7 +725,7 @@ test("순위 머리나 탭을 누른 뒤 방향키는 관심종목과 같은 활
   await open(page);
   await expect(rows(page)).toHaveCount(4);
 
-  await page.getByRole("tab", { name: "거래대금", exact: true }).click();
+  await pickRankingKind(page, "거래대금");
   await page.keyboard.press("ArrowDown");
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: SK하이닉스 /);
   await expect(rowOf(page, "000660")).toHaveAttribute("aria-current", "true");
@@ -768,7 +827,7 @@ test("방향키를 누르고 있는 동안 줄 표시만 따라가고 떼거나 
   await open(page);
   await expect(rows(page)).toHaveCount(5);
 
-  await page.getByRole("tab", { name: "거래대금", exact: true }).click();
+  await pickRankingKind(page, "거래대금");
   await pauseClock(page);
 
   await page.keyboard.down("ArrowDown");
@@ -803,7 +862,7 @@ test("미연결 순위 창에서는 방향키가 차트를 바꾸지 않고 선�
   await open(page);
   await expect(rows(page)).toHaveCount(4);
 
-  await page.getByRole("tab", { name: "거래대금", exact: true }).click();
+  await pickRankingKind(page, "거래대금");
   await page.keyboard.press("ArrowDown");
   await expect(rowOf(page, "005930")).toHaveAttribute("aria-current", "true");
   await expect(rowOf(page, "005930")).toHaveAttribute("data-active", "true");
@@ -864,7 +923,7 @@ test("다른 창이나 관심종목으로 옮기면 방향키 소유권이 전�
   const watchPanel = page.getByRole("complementary", { name: "관심종목" });
   await expect(watchPanel.locator('li[data-code="086520"]')).toContainText("에코프로");
 
-  await page.getByRole("tab", { name: "거래대금", exact: true }).click();
+  await pickRankingKind(page, "거래대금");
   await page.keyboard.press("ArrowDown");
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: SK하이닉스 /);
 
@@ -888,14 +947,14 @@ test("다른 창이나 관심종목으로 옮기면 방향키 소유권이 전�
   await page.keyboard.press("ArrowDown");
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: SK하이닉스 /);
 
-  await openConditions(page);
-  await expect(conditions(page)).toBeVisible();
-  await conditions(page).getByText("거래소", { exact: true }).click();
+  await openRankingPicker(page);
+  await expect(rankingPicker(page)).toBeVisible();
+  await rankingPicker(page).getByText("거래소", { exact: true }).click();
   await page.keyboard.press("ArrowDown");
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: SK하이닉스 /);
   await expect(rowOf(page, "000660")).toHaveAttribute("aria-current", "true");
-  await closeConditions(page);
-  await expect(conditions(page)).toHaveCount(0);
+  await closeRankingPicker(page);
+  await expect(rankingPicker(page)).toHaveCount(0);
 
   await rowOf(page, "000660").click({ button: "right" });
   await expect(page.getByRole("menu", { name: "SK하이닉스 행 동작" })).toBeVisible();
@@ -948,7 +1007,7 @@ test("이미 활성인 창에서 순위 리스트 위 마우스 이동·클릭·
       };
     });
 
-  await page.locator("[data-canvas-window]").filter({ has: scroller(page) }).locator("[data-window-header] .window-title").click();
+  await page.locator("[data-canvas-window]").filter({ has: scroller(page) }).locator("[data-window-header]").click({ position: { x: 180, y: 20 } });
   const baseline = await readBorderState();
   expect(baseline.scrollShadow).toBe("none");
   expect(baseline.scrollOutline).toBe("none");

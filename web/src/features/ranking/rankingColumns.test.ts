@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { RankingFigures } from "../../api/generated/RankingFigures";
 import type { RankingRow } from "../../api/generated/RankingRow";
-import { columnsFor, rankingLine, fitRankingParts, type RankingPart } from "./rankingColumns";
+import { columnsFor, extraColumn, rankingLine, fitRankingParts, type RankingPart } from "./rankingColumns";
 import { startRanking } from "./rankingChoices";
 import { RANKING_KINDS } from "../../layout/windows/rankingKinds";
 
@@ -96,6 +96,15 @@ test("순위 행은 좁아질수록 글자 원, 순위 번호, 기준값 차례�
   expect(fitRankingParts(ALL_PARTS, 208)).toEqual(["rank", "quote"]);
   expect(fitRankingParts(ALL_PARTS, 207)).toEqual(["quote"]);
   expect(fitRankingParts(ALL_PARTS, 171)).toEqual([]);
+});
+
+test("오늘의 선은 340px, 더할 열은 480px부터 나온다", () => {
+  const lined: readonly RankingPart[] = ["rank", "mark", "line", "extra", "quote"];
+  expect(fitRankingParts(lined, 339)).toEqual(["rank", "mark", "quote"]);
+  expect(fitRankingParts(lined, 340)).toEqual(["rank", "mark", "line", "quote"]);
+  expect(fitRankingParts(lined, 480)).toEqual(lined);
+  expect(extraColumn(rankingLine(startRanking("tradeAmount", common)))?.label).toBe("거래량");
+  expect(extraColumn(rankingLine(startRanking("tradeVolume", common)))?.label).toBe("전일비");
 });
 
 test("밀도의 좌우 여백이 넓으면 그만큼 일찍 뺀다", () => {

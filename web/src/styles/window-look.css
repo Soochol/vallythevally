@@ -104,7 +104,7 @@
     .ui-seg .ui-seg-item:is([aria-haspopup], :not([aria-checked=true], [aria-pressed=true], [aria-selected=true])):not(:disabled, [aria-disabled=true]):hover { background-color:var(--hover); color:var(--text); }
     .ui-seg + .ui-seg { position:relative; margin-left:var(--s2); }
     .ui-seg + .ui-seg::before { content:""; position:absolute; top:calc(50% - var(--s2)); left:calc(var(--s0) * -3); width:1px; height:var(--s4); background:var(--line); }
-    .win-toolbar > .ui-seg:first-child, .rk-cats { margin-left:calc(var(--s0) * -3); }
+    .win-toolbar > .ui-seg:first-child { margin-left:calc(var(--s0) * -3); }
     .win-toolbar > .ui-seg:first-child > .ui-seg-item:first-child { min-width:0; }
     .win-text-btn:not(:hover) { background:none; box-shadow:none; color:var(--text-3); font-weight:400; }
     .win-text-btn:is([aria-pressed=true], [aria-expanded=true]) { background:none; color:var(--text); font-weight:600; }
@@ -119,7 +119,7 @@
   :root:root :scope {
     .win-card { background:none; }
     .ui-colhead { border-color:transparent; background:var(--strip-cover); box-shadow:none; }
-    :is(.win-toolbar, .win-summary, .mw-footer, .mw-strip, .bk-ladder, .od-qty, .rk-head, .rk-foot, .news-item, .news-day, .thm-row, .inv-tr, .pm-day-row, .pm-side, .br-tbl-row, .sim-top-section, .sim-results-bar, .sim-toolbar, section, td, tr) { border-color:transparent; }
+    :is(.win-toolbar, .win-summary, .mw-footer, .mw-strip, .bk-ladder, .od-qty, .rk-foot, .news-item, .news-day, .thm-row, .inv-tr, .pm-day-row, .pm-side, .br-tbl-row, .sim-top-section, .sim-results-bar, .sim-toolbar, section, td, tr) { border-color:transparent; }
     .win-toolbar:not(:has(> :not(.win-toolbar-trailing))):has(> .win-toolbar-trailing:empty) { display:none; }
 
     .od-preset-mode { display:inline-flex; gap:var(--s2); }
@@ -166,9 +166,6 @@
     .no-num-box { border-color:transparent; background:var(--hover); }
     .no-step-btn:not(:hover) { border-color:transparent; background:none; }
 
-    .rk-kind, .rk-kind[aria-selected=true] { padding-inline:0 var(--s3); border:0; background:none; box-shadow:none; }
-    .rk-kind:not([aria-selected=true]) { color:var(--text-3); font-weight:400; }
-    .rk-kind[aria-selected=true] { color:var(--text); font-weight:600; }
     .br-cards { column-gap:var(--s5); }
     @container (width < 600px) { .br-cards { column-gap:var(--s2); } }
     :is(.br-card, .inv-summary-item) { padding-inline:0; }

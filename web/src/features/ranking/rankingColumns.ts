@@ -140,23 +140,30 @@ export function rankingLine(ranking: Ranking): RankingLine {
 }
 
 export const RANKING_QUOTE_WIDTH = LIST_PRICE_WIDTH;
+export const RANKING_EXTRA_WIDTH = LIST_PRICE_WIDTH;
 
-export type RankingPart = "rank" | "mark" | "quote";
+export type RankingPart = "rank" | "mark" | "line" | "extra" | "quote";
 
 const NAME_FLOOR = 64;
-const DROP_ORDER: readonly RankingPart[] = ["mark", "rank", "quote"];
+const DAY_LINE_FLOOR = 40;
+const SHOWN_FROM: Readonly<Partial<Record<RankingPart, number>>> = Object.freeze({ line: 340, extra: 480 });
+const DROP_ORDER: readonly RankingPart[] = ["extra", "line", "mark", "rank", "quote"];
+
+export const extraColumn = ({ rest }: RankingLine): Column | null => rest.find((column) => column.key === "volume") ?? rest[0] ?? null;
 
 function rankingRowWidth(parts: readonly RankingPart[], edgePx: number): number {
   const sides = [
     ...(parts.includes("mark") ? [LIST_MARK_WIDTH] : []),
     ...(parts.includes("rank") ? [RANK_WIDTH] : []),
+    ...(parts.includes("line") ? [DAY_LINE_FLOOR] : []),
+    ...(parts.includes("extra") ? [RANKING_EXTRA_WIDTH] : []),
     ...(parts.includes("quote") ? [RANKING_QUOTE_WIDTH] : []),
   ];
   return edgePx * 2 + NAME_FLOOR + sides.reduce((sum, width) => sum + width + LIST_COLUMN_GAP, 0);
 }
 
 export function fitRankingParts(chosen: readonly RankingPart[], width: number, edgePx = LIST_EDGE): readonly RankingPart[] {
-  let kept = chosen;
+  let kept = chosen.filter((part) => width >= (SHOWN_FROM[part] ?? 0));
   for (const part of DROP_ORDER) {
     if (rankingRowWidth(kept, edgePx) <= width) return kept;
     kept = kept.filter((candidate) => candidate !== part);

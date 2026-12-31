@@ -328,6 +328,32 @@ async fn the_watch_day_lines_follow_the_shared_minutes_against_the_previous_clos
     assert_eq!(page["lines"], json!([{"symbol": "005930", "startMinute": 540, "rates": [-1.0, -1.0, 1.0]}]), "{page}");
 }
 
+#[tokio::test]
+async fn the_ranking_flow_ranks_the_shared_minutes_and_keeps_out_what_the_ranking_leaves_out() {
+    let h = Harness::with(config, None);
+    write_symbols(h.shared());
+    write_snapshot(h.shared(), vec![snapshot_row("005930", 707, 700), snapshot_row("000660", 990, 900), snapshot_row("069500", 500, 500)]);
+    let bar = |symbol: &str, minute: u16, close: f64, volume: i64| {
+        let mut bar = collected(minute, close, close, close, close, volume);
+        bar["symbol"] = json!(symbol);
+        bar
+    };
+    write_minutes(h.shared(), &[bar("005930", 540, 707.0, 50), bar("000660", 547, 990.0, 80), bar("069500", 540, 500.0, 900)]);
+    h.refresh().await;
+    let ask = |ranking: Value| Request::post("/api/rankings/flow").header("content-type", "application/json").body(Body::from(json!({"ranking": ranking}).to_string())).unwrap();
+    let volume = json!({"kind": "tradeVolume", "market": "all", "venue": "combined", "session": "all", "excludes": {"etfEtn": true, "preferred": false}, "excludeManaged": false});
+    let (status, page) = h.send(ask(volume)).await;
+    assert_eq!(status, 200, "{page}");
+    assert_eq!((page["startMinute"].as_u64(), page["cellMinutes"].as_u64()), (Some(540), Some(5)));
+    assert_eq!(page["lines"], json!([
+        {"symbol": "000660", "name": "SK하이닉스", "changeRate": 10.0, "ranks": [0, 1], "values": [0.0, 80.0]},
+        {"symbol": "005930", "name": "삼성전자", "changeRate": 1.0, "ranks": [1, 2], "values": [50.0, 50.0]},
+    ]), "{page}");
+    let (status, page) = h.send(ask(json!({"kind": "mostViewed", "span": "minute1", "excludes": {"etfEtn": true, "preferred": false}}))).await;
+    assert_eq!((status, page["date"].is_null()), (200, true), "지난 순위가 없는 종류: {page}");
+    assert_eq!(h.send(Request::post("/api/rankings/flow").body(Body::from("{")).unwrap()).await.0, 400);
+}
+
 fn leading_sector_day(date: &str) -> Value {
     let star = |met: bool| json!({"met": met, "reason": "이유"});
     let member = |symbol: &str, name: &str| json!({"symbol": symbol, "name": name, "price": 50_000.0, "changeRate": 4.0, "highRate": 9.0, "tradedMillionWon": 1_200});

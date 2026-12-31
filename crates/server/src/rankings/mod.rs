@@ -1,4 +1,5 @@
 mod cache;
+pub mod flow;
 mod kiwoom;
 
 use std::collections::HashSet;
@@ -29,7 +30,7 @@ use cache::{Served, WalkError};
 const REQUEST_LIMIT: usize = 4 * 1024;
 
 pub fn routes() -> Router<Arc<AppState>> {
-    Router::new().route("/api/rankings", post(rankings))
+    Router::new().route("/api/rankings", post(rankings)).merge(flow::routes())
 }
 
 async fn rankings(State(st): State<Arc<AppState>>, body: Body) -> Result<Json<api::RankingPage>, ApiFailure> {

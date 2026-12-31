@@ -157,7 +157,7 @@ test("순위·테마·고래·미니그리드 창의 머리·열 머리·줄 높
   await page.goto("/chart");
 
   await activateWindowById(page, "ranking");
-  expect((await measure(page.getByTestId("ranking-window").locator(".rk-row").first())).height).toBe(28);
+  expect((await measure(page.locator(".rk-pick"))).height).toBe(28);
   expect(await measure(page.getByTestId("ranking-row").first().locator("td.rk-name"))).toEqual({ height: 52, fontSize: 14 });
 
   await activateWindowById(page, "themes");
@@ -189,7 +189,7 @@ test("순위·테마·고래·미니그리드 창의 머리·열 머리·줄 높
   await expect(page.locator("html")).toHaveAttribute("data-density", "compact");
 
   await activateWindowById(page, "ranking");
-  expect((await measure(page.getByTestId("ranking-window").locator(".rk-row").first())).height).toBe(28);
+  expect((await measure(page.locator(".rk-pick"))).height).toBe(28);
   expect(await measure(page.getByTestId("ranking-row").first().locator("td.rk-name"))).toEqual({ height: 46, fontSize: 14 });
 
   await activateWindowById(page, "themes");

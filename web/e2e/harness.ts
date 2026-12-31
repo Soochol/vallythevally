@@ -223,6 +223,10 @@ export const test = base.extend<{ scenario: Scenario; clockStart: string | null;
       (url) => url.pathname === "/api/watch/day",
       () => ({ body: { date: null, cellMinutes: 5, lines: [] } }),
     );
+    scenario.on(
+      (url) => url.pathname === "/api/rankings/flow",
+      () => ({ body: { date: null, startMinute: 0, cellMinutes: 5, top: 30, lines: [] } }),
+    );
     scenario.bootDelayMs = envNumberAtLeast("VALLY_E2E_BOOT_DELAY_MS", 0) ?? 0;
     const throttle = envNumberAtLeast("VALLY_E2E_CPU_THROTTLE", 1);
     if (throttle !== null) {

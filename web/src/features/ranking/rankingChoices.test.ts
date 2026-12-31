@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Ranking } from "../../api/generated/Ranking";
-import { RANKING_CATEGORIES, changeRankingKind, appliedConditions, conditionsOf, marketOptions, startRanking } from "./rankingChoices";
+import { RANKING_CATEGORIES, changeRankingKind, conditionsOf, headConditions, isOwnCondition, marketOptions, needsOwnChoice, startRanking } from "./rankingChoices";
 import { RANKING_KINDS } from "../../layout/windows/rankingKinds";
 
 const common = { market: "all", venue: "combined", excludes: { etfEtn: true, preferred: false }, excludeManaged: false } as const;
@@ -64,10 +64,16 @@ test("조건을 바꾸면 그 필드만 바뀐 새 순위를 만든다", () => {
   expect(etf?.type === "toggle" && etf.set(false)).toEqual({ ...ranking, excludes: { etfEtn: false, preferred: false } });
 });
 
-test("켜진 조건은 기본값이어도 요약하고 꺼진 조건은 뺀다", () => {
+test("창 머리에는 기본값과 다른 조건만 적고 투자자는 늘 적는다", () => {
   const base = startRanking("tradeAmount", common);
-  expect(appliedConditions(base).map((c) => c.text)).toEqual(["ETF·ETN 빼기"]);
+  expect(headConditions(base)).toEqual([]);
   const changed: Ranking = { ...base, market: "kosdaq", venue: "krx", excludes: { etfEtn: false, preferred: true }, excludeManaged: true } as Ranking;
-  expect(appliedConditions(changed).map((c) => c.text)).toEqual(["시장 코스닥", "거래소 KRX", "우선주 빼기", "관리종목 빼기"]);
-  expect(appliedConditions({ ...base, venue: "nxt" } as Ranking).map((c) => c.text)).toEqual(["거래소 NXT", "ETF·ETN 빼기"]);
+  expect(headConditions(changed)).toEqual(["코스닥", "KRX", "ETF·ETN 포함", "우선주 빼기", "관리종목 빼기"]);
+  expect(headConditions({ ...startRanking("gainers", common), includeLimit: false } as Ranking)).toEqual(["상·하한가 제외"]);
+  expect(headConditions(startRanking("investorNetBuy", common))).toEqual(["외국인"]);
+});
+
+test("투자자·방향·정렬을 골라야 하는 순위만 고른 뒤에도 판을 열어 둔다", () => {
+  expect(RANKING_KINDS.filter((kind) => needsOwnChoice(startRanking(kind, common))).toSorted()).toEqual(["bidAskBalance", "expected", "foreignStreak", "investorNetBuy", "mostViewed", "program", "volumeSurge"]);
+  expect(conditionsOf(startRanking("gainers", common)).filter(isOwnCondition).map((c) => c.id)).toEqual(["minTradeAmount", "includeLimit"]);
 });
