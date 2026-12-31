@@ -1,17 +1,11 @@
-import { scrollBehavior } from "../../lib/motion";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { FillsNeeded, type FillRequest } from "./AllFillsRequest";
-import { FilteredResults } from "./FilteredResults";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { FillRequest } from "./AllFillsRequest";
 import { isHeldId, soldAfterHeld, soldAlongside, type HeldInPeriod } from "./heldTrades";
-import { hitHostOf } from "./hitHost";
 import { FillsTable } from "./FillsTable";
 import { fillOfKey, keyedFills } from "./journalFills";
-import { JournalCandleChart } from "./JournalCandleChart";
-import { JournalEntryCard } from "./JournalEntryCard";
 import { JournalSummaryBand } from "./JournalSummaryBand";
 import { JournalTopBar } from "./JournalTopBar";
 import { MEMO_INPUT_ID, MemoPanel } from "./MemoPanel";
-import { Observations } from "./Observations";
 import {
   activeFilterTokens,
   autoTfForTrades,
@@ -35,16 +29,17 @@ import {
   type JournalSymbolGroup,
   type JournalTrade,
 } from "./journalTypes";
-import { JournalPatternSection, type JournalPatternData } from "./JournalPatternSection";
 import { HistoryGapState, type HistoryGap } from "./HistoryGapState";
-import { JournalWhereSection } from "./JournalWhereSection";
-import { ReplayBar } from "./replay/ReplayBar";
-import { useReplay } from "./replay/useReplay";
-import { isReviewed, matchesQuick, nextUnreviewed, observations } from "./review";
+import { BookRun } from "./replay/BookRun";
+import { ReplayColumn } from "./replay/ReplayColumn";
+import { ReplayTransport } from "./replay/ReplayTransport";
+import { StudioChart } from "./replay/StudioChart";
+import { useStudioReplay } from "./replay/useStudioReplay";
+import { isReviewed, nextUnreviewed } from "./review";
 import { listRows, salesMatchingFilters, type OpenSale, type SaleStatus } from "./realizedTrades";
-import { JournalRulesSection } from "./rules/JournalRulesSection";
 import { SaleDetail } from "./SaleDetail";
-import { TradeDetailHead, TradeFacts } from "./TradeDetail";
+import { symbolNamesOf, symbolOptionsOf } from "./symbolOptions";
+import { TradeDetailHead } from "./TradeDetail";
 import { TradeList } from "./TradeList";
 import type { NoteSaveState } from "./usePublicJournalNotes";
 import { useSelectionStore } from "../../stores/selection";
@@ -69,7 +64,6 @@ interface Props {
   readonly historyError: string | null;
   readonly historyGap: HistoryGap | null;
   readonly onRetryHistory: () => void;
-  readonly pattern: JournalPatternData;
   readonly notesOverride?: Record<string, JournalNote>;
   readonly noteSaveStateOf?: (tradeId: string) => NoteSaveState;
   readonly onSaveMemo?: (trade: JournalTrade, memo: string, fallbackTags: readonly string[]) => void;
@@ -100,18 +94,12 @@ export function JournalStudioView({
   historyError,
   historyGap,
   onRetryHistory,
-  pattern,
   notesOverride,
   noteSaveStateOf,
   onSaveMemo,
   onToggleTradeTag,
   onFlushMemo,
 }: Props) {
-  const rootRef = useRef<HTMLDivElement | null>(null);
-  const scrollTop = () => {
-    rootRef.current?.closest(".page-stage")?.scrollTo({ top: 0, behavior: scrollBehavior() });
-  };
-
   const period = useJournalStore((s) => s.period);
   const afterCost = useJournalStore((s) => s.afterCost);
   const filters = useJournalStore((s) => s.filters);
@@ -126,38 +114,23 @@ export function JournalStudioView({
 
   const clearFilter = useJournalStore((s) => s.clearFilter);
   const setSort = useJournalStore((s) => s.setSort);
-  const setQuick = useJournalStore((s) => s.setQuick);
   const selectTrade = useJournalStore((s) => s.selectTrade);
   const selectGroup = useJournalStore((s) => s.selectGroup);
   const setTf = useJournalStore((s) => s.setTf);
   const setDemoMode = useJournalStore((s) => s.setDemoMode);
   const saveMemo = useJournalStore((s) => s.saveMemo);
   const toggleTradeTag = useJournalStore((s) => s.toggleTradeTag);
-  const toggleFilter = useJournalStore((s) => s.toggleFilter);
-  const patternRequested = useJournalStore((s) => s.patternRequested);
-  const requestPatterns = useJournalStore((s) => s.requestPatterns);
 
   const [highlightKey, setHighlightKey] = useState<string | null>(null);
   const [resetTick, setResetTick] = useState(0);
   const [savedFlash, setSavedFlash] = useState(false);
   const [bars, setBars] = useState<readonly JournalBar[]>([]);
 
-  const symbolNames = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const sale of sales) map.set(sale.code, sale.name);
-    for (const t of [...allTrades, ...held.period]) map.set(t.code, t.name);
-    return map;
-  }, [allTrades, held.period, sales]);
-
-  const periodSymbols = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const sale of sales) map.set(sale.code, sale.name);
-    for (const t of [...periodTrades, ...held.period]) map.set(t.code, t.name);
-    if (filters.sym !== null && !map.has(filters.sym)) {
-      map.set(filters.sym, symbolNames.get(filters.sym) ?? filters.sym);
-    }
-    return [...map.entries()].sort((a, b) => a[1].localeCompare(b[1], "ko"));
-  }, [periodTrades, held.period, sales, filters.sym, symbolNames]);
+  const symbolNames = useMemo(() => symbolNamesOf(allTrades, held, sales), [allTrades, held.period, sales]);
+  const periodSymbols = useMemo(
+    () => symbolOptionsOf(symbolNamesOf(periodTrades, held, sales), symbolNames, filters.sym),
+    [periodTrades, held.period, sales, symbolNames, filters.sym],
+  );
 
   const soldGroups = useMemo(
     () => buildDaySymbolGroups(visibleList, sort, sortDir, afterCost),
@@ -218,13 +191,6 @@ export function JournalStudioView({
   );
   const activeTf = activeTrades.length > 0 ? tfOverride ?? autoTfForTrades(activeTrades) : "1";
 
-  const glyphCap = useMemo(() => {
-    const shown = [...visibleList, ...held.visible];
-    if (shown.length === 0) return 5;
-    const reaches = shown.map((t) => Math.max(t.afterBuy?.high ?? 0, -(t.afterBuy?.low ?? 0), Math.abs(t.exitRet))).sort((a, b) => a - b);
-    return Math.max(1.2, reaches[Math.floor((reaches.length - 1) * 0.9)] ?? 5);
-  }, [visibleList, held.visible]);
-
   const showDayHeaders = sort === "time" && range[0] !== range[1];
   const tokens = useMemo(() => activeFilterTokens(filters, symbolNames), [filters, symbolNames]);
   const extraTokens = useMemo(() => tokens.filter((t) => t.key !== "sym" && t.key !== "tag"), [tokens]);
@@ -235,34 +201,9 @@ export function JournalStudioView({
   }, [selectionIdentity]);
 
   const activeTotals = useMemo(() => {
-    let net = 0;
-    let buyAmt = 0;
-    let sellAmt = 0;
-    let cost = 0;
-    let qty = 0;
-    let buyCount = 0;
-    let sellCount = 0;
-    for (const t of activeTrades) {
-      net += tradePnl(t, afterCost);
-      buyAmt += t.buyAmt;
-      sellAmt += t.sellAmt;
-      cost += t.cost;
-      qty += t.qty;
-      buyCount += t.buys.length;
-      sellCount += t.sells.length;
-    }
-    return {
-      net,
-      buyAmt,
-      sellAmt,
-      cost,
-      qty,
-      buyCount,
-      sellCount,
-      avgBuy: qty > 0 ? buyAmt / qty : 0,
-      avgSell: qty > 0 ? sellAmt / qty : 0,
-      retPct: buyAmt > 0 ? (net / buyAmt) * 100 : 0,
-    };
+    const net = activeTrades.reduce((sum, trade) => sum + tradePnl(trade, afterCost), 0);
+    const buyAmt = activeTrades.reduce((sum, trade) => sum + trade.buyAmt, 0);
+    return { net, retPct: buyAmt > 0 ? (net / buyAmt) * 100 : 0 };
   }, [activeTrades, afterCost]);
 
   const selectedNote = selectedTrade ? resolveNote(selectedTrade, notes) : null;
@@ -272,16 +213,10 @@ export function JournalStudioView({
   const reviewedCount = useMemo(() => reviewable.filter(reviewed).length, [reviewable, reviewed]);
   const ordered = useMemo(() => groups.flatMap((g) => g.trades), [groups]);
   const upcoming = selectedTrade === null ? null : nextUnreviewed(ordered, selectedTrade.id, reviewed);
-  const replay = useReplay(selectedTrade, bars, activeTf);
-  const unsold = replay.known.sold ? null : replay.shownTrade;
+  const replay = useStudioReplay(selectionIdentity, activeTrades, bars, activeTf);
+  const columnShown = replay.open && (replay.source === "book" || replay.source === "waiting") && activeTrades.length > 0;
   const selectedHeld = selectedTrade?.held === undefined ? null : selectedTrade;
-  const highlightFill = useMemo(() => fillOfKey(keyedFills(unsold === null ? activeTrades : [unsold]), highlightKey), [unsold, activeTrades, highlightKey]);
-  const observed = useMemo(() => {
-    if (selectedTrade === null || !replay.known.sold) return [];
-    const seenBars = replay.cutTime === null ? bars : bars.filter((bar) => bar.t <= replay.cutTime!);
-    const seenTrade = replay.known.afterBuy ? selectedTrade : { ...selectedTrade, afterBuy: null };
-    return observations(seenTrade, periodTrades, seenBars, activeTf, periodLabel, afterCost);
-  }, [selectedTrade, replay.known.sold, replay.known.afterBuy, replay.cutTime, periodTrades, bars, activeTf, periodLabel, afterCost]);
+  const highlightFill = useMemo(() => fillOfKey(keyedFills(activeTrades), highlightKey), [activeTrades, highlightKey]);
 
   const triggerFlash = () => {
     setSavedFlash(true);
@@ -337,38 +272,17 @@ export function JournalStudioView({
     },
     chooseTf: setTf,
     resetView: () => setResetTick((value) => value + 1),
-    escape: () => (replay.active ? replay.close() : clearFilter("*")),
+    escape: () => (replay.started ? replay.rewind() : clearFilter("*")),
     nextTrade: goNext,
     focusMemo: () => document.getElementById(MEMO_INPUT_ID)?.focus(),
     openShortcuts: () => useSelectionStore.getState().openHotkeySheet("replay"),
-    replayToggle: replay.available ? replay.toggle : null,
-    replayStep: replay.active ? replay.step : null,
+    replayToggle: activeTrades.length > 0 ? replay.toggle : null,
+    replayStep: replay.started ? replay.stepBar : null,
+    replayFill: activeTrades.length > 0 ? replay.stepFill : null,
   });
 
-  const positionIndex = ordered.findIndex((trade) => trade.id === selectedTrade?.id);
-  const position = positionIndex < 0 || ordered.length < 2
-    ? null
-    : { index: positionIndex, count: ordered.length, onStep: (step: -1 | 1) => selectTrade(ordered[positionIndex + step]!.id) };
-
-  const hitHost = hitHostOf(filters);
-  const filteredResults = (
-    <FilteredResults
-      periodTrades={periodTrades}
-      filteredTrades={filteredTrades}
-      notes={notes}
-      patterns={pattern.index}
-      afterCost={afterCost}
-      demo={demoMode}
-      onPick={(trade) => {
-        selectTrade(trade.id);
-        scrollTop();
-      }}
-      onShowList={scrollTop}
-    />
-  );
-
   return (
-    <div ref={rootRef} className="jrn-shell">
+    <div className="jrn-shell">
       <JournalTopBar
         periodLabel={periodLabel}
         atToday={isPeriodAtToday(period, range, today)}
@@ -390,16 +304,18 @@ export function JournalStudioView({
           <HistoryGapState gap={historyGap} errorText={historyError} onRetry={onRetryHistory} />
         </div>
       ) : (
-        <div className="jrn-studio-page">
-          <JournalSummaryBand
-            periodLabel={periodLabel}
-            allPeriod={period.type === "all"}
-            afterCost={afterCost}
-            summary={summary}
-          />
-
-          <section className="jrn-studio page-split" aria-label="타점 복기 스튜디오">
+        <>
+          {replay.target !== null && <BookRun key={`${replay.target.code}|${replay.target.date}`} {...replay.target} speed={replay.speed} onChange={replay.onRun} />}
+          <section className="jrn-studio page-split" data-side={columnShown ? "" : undefined} aria-label="매매복기">
             <TradeList
+              summary={
+                <JournalSummaryBand
+                  periodLabel={periodLabel}
+                  allPeriod={period.type === "all"}
+                  afterCost={afterCost}
+                  summary={summary}
+                />
+              }
               heldRows={heldRows}
               heldNotice={held.notice}
               rows={soldRows}
@@ -408,32 +324,36 @@ export function JournalStudioView({
               count={visibleList.length}
               sort={sort}
               quick={quick}
-              quickCount={(value) => reviewable.filter((trade) => matchesQuick(trade, value, reviewed)).length}
               activeKey={activeRowKey}
               showDayHeaders={showDayHeaders}
               singleDay={range[0] === range[1]}
               afterCost={afterCost}
-              glyphCap={glyphCap}
               filtered={tokens.length > 0 || quick !== "all"}
               syncing={isSyncingHistory}
               demoOffered={!hasRealTrades && !demoMode}
               reviewed={reviewed}
               onSort={setSort}
-              onQuick={setQuick}
               onSelect={(group) => (group.trades.length > 1 ? selectGroup(group.key) : selectTrade(group.trades[0]!.id))}
               onSelectSale={selectGroup}
               onClear={() => clearFilter("*")}
               onDemo={() => setDemoMode(true)}
             />
 
-            <section className="jrn-detail-col" aria-label="개별 거래 타점 복기">
+            <section className="jrn-detail-col" aria-label="고른 매매">
               {activeSale !== null ? (
                 <SaleDetail sale={activeSale} status={saleStatusOf(activeSale)} afterCost={afterCost} onAsk={selectGroup} />
               ) : resolved === null || activeGroup === null ? (
                 <div className="jrn-detail-empty">거래를 선택하면 차트와 체결 내역이 표시됩니다</div>
               ) : (
                 <>
-                  <TradeDetailHead group={activeGroup} trade={selectedTrade} totals={activeTotals} tf={activeTf} onTf={setTf} position={position} sold={unsold === null} soldAlongside={selectedHeld === null ? 0 : soldAlongside(selectedHeld, allTrades)} singleDay={range[0] === range[1]} />
+                  <TradeDetailHead
+                    group={activeGroup}
+                    trade={selectedTrade}
+                    totals={activeTotals}
+                    tf={activeTf}
+                    onTf={setTf}
+                    soldAlongside={selectedHeld === null ? 0 : soldAlongside(selectedHeld, allTrades)}
+                  />
 
                   {activeGroup.trades.length > 1 && (
                     <div className="jrn-rt-tabs" role="group" aria-label="회차 선택" data-testid="journal-rt-tabs">
@@ -445,17 +365,14 @@ export function JournalStudioView({
                         onClick={() => selectGroup(activeGroup.key)}
                       >
                         <span>{`전체 ${activeGroup.trades.length}건`}</span>
-                        {unsold === null && (
-                          <span className={toneClass(activeGroup.net) ? `jrn-${toneClass(activeGroup.net)}` : ""}>
-                            {formatWon(activeGroup.net)}
-                          </span>
-                        )}
+                        <span className={toneClass(activeGroup.net) ? `jrn-${toneClass(activeGroup.net)}` : ""}>
+                          {formatWon(activeGroup.net)}
+                        </span>
                       </button>
                       {activeGroup.trades.map((t, idx) => {
                         const tp = tradePnl(t, afterCost);
                         const tr = tradeRetPct(t, afterCost);
-                        const hidden = unsold !== null && selectedTrade?.id === t.id;
-                        const dotTone = hidden ? "flat" : tp > 0 ? "up" : tp < 0 ? "dn" : "flat";
+                        const dotTone = tp > 0 ? "up" : tp < 0 ? "dn" : "flat";
                         const label = t.swing
                           ? `${idx + 1}회 스윙`
                           : `${idx + 1}회 ${formatMinutes(t.entryMin)}–${formatMinutes(t.exitMin)}`;
@@ -470,43 +387,46 @@ export function JournalStudioView({
                           >
                             <span className={`jrn-wl-dot jrn-wl-dot-${dotTone}`} aria-hidden="true" />
                             <span>{label}</span>
-                            {!hidden && <span className={toneClass(tr) ? `jrn-${toneClass(tr)}` : ""}>{formatPct(tr)}</span>}
+                            <span className={toneClass(tr) ? `jrn-${toneClass(tr)}` : ""}>{formatPct(tr)}</span>
                           </button>
                         );
                       })}
                     </div>
                   )}
 
-                  <TradeFacts group={activeGroup} trade={selectedTrade} totals={activeTotals} unsold={unsold} afterBuySeen={replay.known.afterBuy} />
-
-                  <JournalCandleChart
+                  <StudioChart
+                    replay={replay}
                     trades={activeTrades}
+                    bars={bars}
                     tf={activeTf}
                     today={today}
                     afterCost={afterCost}
                     highlightFill={highlightFill}
                     resetTick={resetTick}
-                    replayCutTime={replay.cutTime}
-                    replayTrade={replay.shownTrade}
                     onBars={setBars}
                   />
 
-                  {selectedTrade !== null && <ReplayBar replay={replay} />}
+                  <ReplayTransport replay={replay} />
 
                   <div className="jrn-d-foot">
+                    <FillsTable
+                      trades={activeTrades}
+                      grouped={resolved.kind === "group"}
+                      day={activeGroup.day}
+                      withAmount={!columnShown}
+                      highlightKey={highlightKey}
+                      onHighlight={setHighlightKey}
+                      onPick={replay.seekFill}
+                    />
                     {selectedTrade !== null && selectedNote !== null ? (
                       <MemoPanel
                         note={selectedNote}
                         saveState={noteSaveStateOf?.(selectedTrade.id)}
                         savedFlash={savedFlash}
                         held={selectedHeld !== null}
-                        reviewed={reviewed(selectedTrade!)}
-                        hasNext={upcoming !== null}
                         onToggleTag={toggleTag}
                         onMemo={writeMemo}
                         onFlush={() => onFlushMemo?.()}
-                        onNext={goNext}
-                        onShortcuts={() => useSelectionStore.getState().openHotkeySheet("replay")}
                       />
                     ) : (
                       <div className="jrn-memo-area">
@@ -532,71 +452,13 @@ export function JournalStudioView({
                         </div>
                       </div>
                     )}
-                    <div className="jrn-d-side">
-                      {selectedNote !== null && <Observations lines={observed} memo={selectedNote.memo} onMemo={writeMemo} />}
-                      <FillsTable
-                        trades={unsold === null ? activeTrades : [unsold]}
-                        grouped={resolved.kind === "group"}
-                        day={activeGroup.day}
-                        highlightKey={highlightKey}
-                        onHighlight={setHighlightKey}
-                      />
-                    </div>
                   </div>
                 </>
               )}
             </section>
+            {columnShown && activeGroup !== null && <ReplayColumn code={activeGroup.code} today={today} replay={replay} />}
           </section>
-
-          {selectedTrade !== null && (
-            <JournalEntryCard
-              sold={unsold === null}
-              reading={pattern.readings.get(selectedTrade.id)}
-              status={pattern.status}
-              requested={patternRequested}
-              afterCost={afterCost}
-              activeKey={filters.pattern}
-              periodTrades={periodTrades}
-              patternIndex={pattern.index}
-              onRequest={requestPatterns}
-              onRetry={pattern.retry}
-              onToggle={(key) => toggleFilter("pattern", key)}
-            />
-          )}
-
-          {fillRequest !== null ? (
-            <FillsNeeded />
-          ) : (
-            <>
-              <JournalWhereSection
-                periodTrades={periodTrades}
-                patternIndex={pattern.index}
-                filteredListCount={visibleList.length}
-                onScrollTop={scrollTop}
-                hitHost={hitHost}
-                hits={filteredResults}
-                receiving={pendingDays > 0}
-              />
-              <JournalRulesSection
-                trades={filteredTrades}
-                periodTradeCount={periodTrades.length}
-                notes={notes}
-                patterns={pattern.index}
-                afterCost={afterCost}
-                demo={demoMode}
-                today={today}
-                onClearFilters={() => clearFilter("*")}
-              />
-              <JournalPatternSection
-                periodTrades={periodTrades}
-                pattern={pattern}
-                filteredListCount={visibleList.length}
-                onScrollTop={scrollTop}
-              />
-            </>
-          )}
-          {hitHost === "outside" && filteredResults}
-        </div>
+        </>
       )}
     </div>
   );

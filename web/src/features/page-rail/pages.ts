@@ -39,13 +39,15 @@ export const railPagesFor = (publicMode: boolean, visibility?: PageVisibility): 
   RAIL_PAGES.filter((page) => isPageShown(page.id, publicMode, visibility));
 
 export const FORMER_HOME_PATH = "/home";
+export const JOURNAL_PATH = "/journal";
+export const JOURNAL_REVIEW_PATH = "/journal/rules";
 export const JOURNAL_ANALYTICS_PATH = "/journal/analytics";
 export const BOARD_DETAIL_PATH = "/board/:postId";
 export const REQUESTS_DETAIL_PATH = "/requests/:requestId";
 
 export function pageOfPath(pathname: string): PageId | null {
   const path = pathname.replace(/\/+$/, "") || "/";
-  if (path === JOURNAL_ANALYTICS_PATH) return "journal";
+  if (path === JOURNAL_ANALYTICS_PATH || path === JOURNAL_REVIEW_PATH) return "journal";
   if (path === "/board" || path.startsWith("/board/")) return "board";
   if (path === "/requests" || path.startsWith("/requests/")) return "requests";
   return ALL_PAGES.find((page) => page.path === path)?.id ?? null;

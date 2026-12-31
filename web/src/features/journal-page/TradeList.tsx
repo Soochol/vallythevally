@@ -1,7 +1,7 @@
+import type { ReactNode } from "react";
 import { SlidingPlate } from "../overlay/PagePlate";
 import { Segmented } from "../ui/Segmented";
 import {
-  clamp,
   DOW_KO,
   dayOfWeek,
   dayShortLabel,
@@ -10,13 +10,13 @@ import {
   formatPct,
   formatWon,
   toneClass,
-  tradePnl,
 } from "./journalEngine";
 import { SymbolMark } from "../list/SymbolMark";
 import { SALE_STATUS_TEXT, salePnl, saleRetPct, type JournalListRow, type OpenSale, type SaleStatus } from "./realizedTrades";
 import { STYLE_SHORT, type JournalQuickFilter, type JournalSort, type JournalSymbolGroup, type JournalTrade } from "./journalTypes";
 
 interface Props {
+  readonly summary: ReactNode;
   readonly heldRows: readonly JournalListRow[];
   readonly heldNotice: string | null;
   readonly rows: readonly JournalListRow[];
@@ -25,49 +25,22 @@ interface Props {
   readonly count: number;
   readonly sort: JournalSort;
   readonly quick: JournalQuickFilter;
-  readonly quickCount: (quick: JournalQuickFilter) => number;
   readonly activeKey: string | null;
   readonly showDayHeaders: boolean;
   readonly singleDay: boolean;
   readonly afterCost: boolean;
-  readonly glyphCap: number;
   readonly filtered: boolean;
   readonly syncing: boolean;
   readonly demoOffered: boolean;
   readonly reviewed: (trade: JournalTrade) => boolean;
   readonly onSort: (sort: JournalSort) => void;
-  readonly onQuick: (quick: JournalQuickFilter) => void;
   readonly onSelect: (group: JournalSymbolGroup) => void;
   readonly onSelectSale: (key: string) => void;
   readonly onClear: () => void;
   readonly onDemo: () => void;
 }
 
-const QUICK_LABELS: readonly (readonly [JournalQuickFilter, string])[] = [
-  ["all", "전체"],
-  ["intraday", "당일"],
-  ["swing", "스윙"],
-  ["scaled", "분할"],
-  ["unreviewed", "복기 안 함"],
-];
-
 const toned = (value: number): string => (toneClass(value) === "" ? "" : `jrn-${toneClass(value)}`);
-
-const GLYPH_WIDTH = 104;
-const GLYPH_HALF = 46;
-
-function TradeGlyph({ trade, cap }: { trade: JournalTrade; cap: number }) {
-  const x = (value: number) => (GLYPH_WIDTH / 2 + clamp(value, -cap, cap) * (GLYPH_HALF / cap)).toFixed(1);
-  const tone = trade.exitRet > 0 ? "up" : trade.exitRet < 0 ? "dn" : "flat";
-  return (
-    <svg width={GLYPH_WIDTH} height="20" aria-hidden="true">
-      {trade.afterBuy !== null && <line className="jrn-g-line" x1={x(trade.afterBuy.low)} x2={x(trade.afterBuy.high)} y1="10" y2="10" />}
-      <line className="jrn-g-tick" x1={GLYPH_WIDTH / 2} x2={GLYPH_WIDTH / 2} y1="4" y2="16" />
-      <line className={`jrn-g-run jrn-s-${tone}`} data-held={trade.held === undefined ? undefined : ""} x1={GLYPH_WIDTH / 2} x2={x(trade.exitRet)} y1="10" y2="10" />
-      <circle className={trade.held === undefined ? `jrn-f-${tone}` : `jrn-g-now jrn-s-${tone}`} cx={x(trade.exitRet)} cy="10" r="3.5" />
-    </svg>
-  );
-}
 
 function DayHeader({ day, pnl }: { readonly day: string; readonly pnl: number }) {
   const [, month, date] = day.split("-").map(Number);
@@ -127,12 +100,10 @@ function SectionHead({ title, note, pnl }: { readonly title: string; readonly no
   );
 }
 
-function GroupRow({ group: g, dayShown, active, afterCost, glyphCap, reviewed, onSelect }: {
+function GroupRow({ group: g, dayShown, active, reviewed, onSelect }: {
   readonly group: JournalSymbolGroup;
   readonly dayShown: boolean;
   readonly active: boolean;
-  readonly afterCost: boolean;
-  readonly glyphCap: number;
   readonly reviewed: (trade: JournalTrade) => boolean;
   readonly onSelect: (group: JournalSymbolGroup) => void;
 }) {
@@ -151,12 +122,12 @@ function GroupRow({ group: g, dayShown, active, afterCost, glyphCap, reviewed, o
       ? ([g.earliestEntryMin, g.latestExitMin] as const)
       : ([single.entryMin, single.exitMin] as const);
   const when = held
-    ? `${single.entryDay === single.exitDay ? prefixDay : `${dayShortLabel(single.entryDay)} `}${formatMinutes(single.entryMin)}${single.entryDay === single.exitDay ? "에" : "부터"} 삼`
+    ? `${single.entryDay === single.exitDay ? prefixDay : `${dayShortLabel(single.entryDay)} `}${formatMinutes(single.entryMin)} 매수`
     : span === null
-      ? `${dayShortLabel(single.entryDay)}→${dayShortLabel(single.exitDay)}`
-      : `${prefixDay}${formatMinutes(span[0])}`;
+      ? `${dayShortLabel(single.entryDay)} → ${dayShortLabel(single.exitDay)}`
+      : `${prefixDay}${formatMinutes(span[0])} → ${formatMinutes(span[1])}`;
   const more = held ? `${single.qty.toLocaleString("ko-KR")}주` : isMulti ? `${g.wins}승 ${g.losses}패` : formatHoldDuration(single);
-  const whole = [g.name, span === null ? when : `${when}–${formatMinutes(span[1])}`, more, badge].filter((part) => part !== "").join(" · ");
+  const whole = [g.name, when, more, badge].filter((part) => part !== "").join(" · ");
   const unreviewed = g.trades.some((trade) => !reviewed(trade));
   return (
     <button
@@ -179,18 +150,6 @@ function GroupRow({ group: g, dayShown, active, afterCost, glyphCap, reviewed, o
         <span className="jrn-r-name">{g.name}</span>
         {isMulti && <span className="ui-badge jrn-cnt-pill" data-tone="accent">{`${g.trades.length}건`}</span>}
       </span>
-      <span className="jrn-r-glyph" title={isMulti ? undefined : held ? "산 뒤 5분 최저·최고와 지금 가격" : "산 뒤 5분 최저·최고와 판 값"} data-hover-tooltip={isMulti ? undefined : ""}>
-        {isMulti ? (
-          <span className="jrn-wl-dots" aria-hidden="true">
-            {g.trades.map((t) => {
-              const tp = tradePnl(t, afterCost);
-              return <span key={t.id} className={`jrn-wl-dot jrn-wl-dot-${tp > 0 ? "up" : tp < 0 ? "dn" : "flat"}`} />;
-            })}
-          </span>
-        ) : (
-          <TradeGlyph trade={single} cap={glyphCap} />
-        )}
-      </span>
       <span className={`jrn-r-pnl ${toned(g.net)}`}>{formatWon(g.net)}</span>
       <span className="jrn-r-meta">{when}</span>
       <span className={`jrn-r-ret ${toned(g.retPct)}`}>{formatPct(g.retPct)}</span>
@@ -199,6 +158,7 @@ function GroupRow({ group: g, dayShown, active, afterCost, glyphCap, reviewed, o
 }
 
 export function TradeList({
+  summary,
   heldRows,
   heldNotice,
   rows,
@@ -207,18 +167,15 @@ export function TradeList({
   count,
   sort,
   quick,
-  quickCount,
   activeKey,
   showDayHeaders,
   singleDay,
   afterCost,
-  glyphCap,
   filtered,
   syncing,
   demoOffered,
   reviewed,
   onSort,
-  onQuick,
   onSelect,
   onSelectSale,
   onClear,
@@ -230,8 +187,9 @@ export function TradeList({
   const soldNet = rows.reduce((sum, row) => sum + row.net, 0);
   return (
     <aside className="jrn-list-col">
+      {summary}
       <div className="jrn-list-top">
-        <span className="jrn-list-count page-section-title" data-testid="journal-list-count">{counting ? "거래" : `거래 ${count}건`}</span>
+        <span className="jrn-list-count" data-testid="journal-list-count">{counting ? "거래" : `거래 ${count}건`}</span>
         {heldRows.length > 0 && <span className="jrn-list-held" data-testid="journal-held-count">{`보유 중 ${heldRows.length}건`}</span>}
         <Segmented
           label="정렬"
@@ -246,22 +204,13 @@ export function TradeList({
           onChange={onSort}
         />
       </div>
-      <div className="jrn-quick-links" role="group" aria-label="거래 형태 빠른 거르기">
-        <SlidingPlate />
-        {QUICK_LABELS.map(([value, label]) => (
-          <button key={value} type="button" aria-pressed={quick === value} title={counting ? undefined : `${label} ${quickCount(value)}건`} data-hover-tooltip="" onClick={() => onQuick(value)}>
-            {label}
-          </button>
-        ))}
-      </div>
-
-      <div className="jrn-rows" role="listbox" aria-label="라운드트립 거래 목록">
+      <div className="jrn-rows" role="listbox" aria-label="매매 목록">
         <SlidingPlate soft />
         {heldNotice !== null && <p className="jrn-held-failed" role="status">{heldNotice}</p>}
         {heldRows.map((row, idx) => row.kind === "group" && (
           <div key={row.key}>
             {idx === 0 && <SectionHead title={`보유 중 ${heldRows.length}건`} note="평가손익" pnl={heldNet} />}
-            <GroupRow group={row.group} dayShown={!singleDay} active={activeKey === row.key} {...{ afterCost, glyphCap, reviewed, onSelect }} />
+            <GroupRow group={row.group} dayShown={!singleDay} active={activeKey === row.key} {...{ reviewed, onSelect }} />
           </div>
         ))}
         {heldRows.length > 0 && rows.length > 0 && !showDayHeaders && (
@@ -313,7 +262,7 @@ export function TradeList({
             return (
               <div key={row.key}>
                 {dayHeader}
-                <GroupRow group={row.group} dayShown={!showDayHeaders && !singleDay} active={activeKey === row.key} {...{ afterCost, glyphCap, reviewed, onSelect }} />
+                <GroupRow group={row.group} dayShown={!showDayHeaders && !singleDay} active={activeKey === row.key} {...{ reviewed, onSelect }} />
               </div>
             );
           })

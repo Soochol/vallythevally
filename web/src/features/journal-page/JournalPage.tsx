@@ -15,7 +15,6 @@ import { ordersRuntime } from "../../orders/start";
 import { useOrderAccount } from "../order/useOrderAccount";
 import { ErrorState, Skeleton } from "../overlay/State";
 import { PageFrame } from "../pages/PageFrame";
-import { JOURNAL_ANALYTICS_PATH } from "../page-rail/pages";
 import type { FillRequest } from "./AllFillsRequest";
 import { fillRuns } from "./fillRuns";
 import { latestTradedDay, matchesHeldFilter, openingDay, withHeldNotes } from "./heldTrades";
@@ -40,7 +39,8 @@ import { useJournalStore } from "./journalStore";
 import type { JournalTrade } from "./journalTypes";
 import { openSales, salesMatchingFilters, summaryWithSales, withRealizedCosts, type OpenSale, type SaleStatus } from "./realizedTrades";
 import { isReviewed, matchesQuick } from "./review";
-import { JournalTabs } from "./JournalTabs";
+import { type JournalTab, journalTabOf, JournalTabs } from "./JournalTabs";
+import { JournalReviewView } from "./JournalReviewView";
 import { JournalStudioView } from "./JournalStudioView";
 import { PhoneJournalView } from "./PhoneJournalView";
 import {
@@ -58,6 +58,7 @@ import "./journalReview.css";
 const NO_SALES: readonly OpenSale[] = [];
 const NO_TRADES: readonly JournalTrade[] = [];
 const BUY_LOOKBACK_DAYS = 14;
+const PAGE_TITLE: Readonly<Record<JournalTab, string>> = { studio: "매매 복기", review: "복기 분석", analytics: "수익 분석" };
 
 function daysAround(picked: string | null): DayRange | null {
   if (picked === null) return null;
@@ -73,7 +74,7 @@ interface AccumulatedHistory {
 }
 
 interface ContentProps {
-  readonly isAnalytics: boolean;
+  readonly tab: JournalTab;
   readonly publicMode: boolean;
   readonly desktop: boolean;
 }
@@ -91,8 +92,8 @@ function PhoneJournalNoKey() {
 export function JournalPage() {
   const { pathname } = useLocation();
   const desktop = useMediaQuery(DESKTOP_QUERY);
-  const isAnalytics = pathname.replace(/\/+$/, "") === JOURNAL_ANALYTICS_PATH;
-  const pageTitle = isAnalytics ? "수익 분석" : "매매 복기";
+  const tab = journalTabOf(pathname);
+  const pageTitle = PAGE_TITLE[tab];
   const publicMode = usePublicMode();
   const demoMode = useJournalStore((s) => s.demoMode);
   const keyConnected = useHasOrderableAccount();
@@ -112,14 +113,15 @@ export function JournalPage() {
 
   return (
     <JournalContent
-      isAnalytics={isAnalytics}
+      tab={tab}
       publicMode={publicMode}
       desktop={desktop}
     />
   );
 }
 
-function JournalContent({ isAnalytics, publicMode, desktop }: ContentProps) {
+function JournalContent({ tab, publicMode, desktop }: ContentProps) {
+  const isAnalytics = tab === "analytics";
   const ordersStatus = useOrdersStatus();
   const orderAccount = useOrderAccount();
   const engineConnected = ordersRuntime() !== null;
@@ -501,8 +503,8 @@ function JournalContent({ isAnalytics, publicMode, desktop }: ContentProps) {
 
   return (
     <PageFrame title="매매 복기" titleDisplay="sr-only" fullWidth drop>
-      <JournalTabs analytics={isAnalytics} />
-      <div className="jrn-root" data-private="" data-testid="journal-page">
+      <JournalTabs current={tab} />
+      <div className="jrn-root" data-fill={tab === "studio" ? "" : undefined} data-private="" data-testid="journal-page">
         {pastCut !== null && <PastUnavailableNotice before={pastCut.before} />}
         {todayOnly ? (
           <TodayOnlyNotice onToday={() => setPeriod({ type: "day", anchor: today })} />
@@ -533,6 +535,26 @@ function JournalContent({ isAnalytics, publicMode, desktop }: ContentProps) {
             historyGap={historyGap}
             onRetryHistory={retryHistory}
           />
+        ) : tab === "review" ? (
+          <JournalReviewView
+            allTrades={allTrades}
+            periodTrades={periodTrades}
+            filteredTrades={filteredTrades}
+            visibleList={visibleList}
+            held={{ period: periodHeld, filtered: filteredHeld, visible: visibleHeld, notice: null }}
+            sales={periodSales}
+            fillRequest={fillRequest}
+            summary={summary}
+            range={range}
+            today={today}
+            isSyncingHistory={isSyncingHistory}
+            pendingDays={pendingDays}
+            historyError={historyError}
+            historyGap={historyGap}
+            onRetryHistory={retryHistory}
+            pattern={{ readings: patternReadings, index: patternIndex, status: patternStatus, retry: () => void contextsQuery.refetch() }}
+            notes={notes}
+          />
         ) : (
           <JournalStudioView
             allTrades={allTrades}
@@ -553,7 +575,6 @@ function JournalContent({ isAnalytics, publicMode, desktop }: ContentProps) {
             historyError={historyError}
             historyGap={historyGap}
             onRetryHistory={retryHistory}
-            pattern={{ readings: patternReadings, index: patternIndex, status: patternStatus, retry: () => void contextsQuery.refetch() }}
             notesOverride={notes}
             noteSaveStateOf={publicMode && !demoMode ? publicNotes.saveStateOf : undefined}
             onSaveMemo={publicMode && !demoMode ? publicNotes.saveMemo : undefined}

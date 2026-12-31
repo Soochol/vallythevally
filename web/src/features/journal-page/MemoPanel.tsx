@@ -1,4 +1,3 @@
-import { Kbd } from "../ui/Kbd";
 import { DEFAULT_TAGS, type JournalNote } from "./journalTypes";
 import type { NoteSaveState } from "./usePublicJournalNotes";
 
@@ -7,13 +6,9 @@ interface Props {
   readonly saveState: NoteSaveState | undefined;
   readonly savedFlash: boolean;
   readonly held: boolean;
-  readonly reviewed: boolean;
-  readonly hasNext: boolean;
   readonly onToggleTag: (tag: string) => void;
   readonly onMemo: (memo: string) => void;
   readonly onFlush: () => void;
-  readonly onNext: () => void;
-  readonly onShortcuts: () => void;
 }
 
 export const MEMO_INPUT_ID = "journal-memo-input";
@@ -25,7 +20,7 @@ function SaveIndicator({ saveState, savedFlash }: Pick<Props, "saveState" | "sav
 }
 
 export function MemoPanel(props: Props) {
-  const { note, saveState, held, reviewed, hasNext, onToggleTag, onMemo, onFlush, onNext, onShortcuts } = props;
+  const { note, saveState, held, onToggleTag, onMemo, onFlush } = props;
   const failed = saveState?.status === "error" ? saveState.error : null;
   return (
     <div className="jrn-memo-area">
@@ -58,14 +53,6 @@ export function MemoPanel(props: Props) {
         onChange={(event) => onMemo(event.target.value)}
         onBlur={onFlush}
       />
-      <div className="jrn-memo-foot">
-        <button type="button" className="btn" data-testid="journal-next-trade" disabled={!hasNext} onClick={onNext}>
-          {reviewed ? "저장하고 다음 매매" : "다음 매매"} <Kbd aria-hidden="true">Ctrl Enter</Kbd>
-        </button>
-        <span className="jrn-mute">{reviewed ? (hasNext ? "" : "모두 복기함") : "복기 전"}</span>
-        <span className="jrn-grow" />
-        <button type="button" className="jrn-txt-btn" data-testid="journal-shortcuts" onClick={onShortcuts}>단축키</button>
-      </div>
     </div>
   );
 }

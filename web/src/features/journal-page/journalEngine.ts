@@ -42,6 +42,7 @@ const SELL_TAX_RATES: readonly (readonly [from: string, rate: number])[] = [
 ];
 const SELL_TAX_RATE_BEFORE_2023 = 0.0023;
 const SWING_LOOKBACK_DAYS = 14;
+const DAY_SECONDS = 86_400;
 
 export const sellTaxRateOn = (day: string): number => SELL_TAX_RATES.find(([from]) => day >= from)?.[1] ?? SELL_TAX_RATE_BEFORE_2023;
 
@@ -372,7 +373,7 @@ export function matchFills(history: readonly StoredDayExecutions[]): MatchedFill
       allFills.push({
         day: dayEntry.day,
         minutes,
-        ord: Math.floor(dayMs / 864e5) * 86400 + seconds,
+        ord: Math.floor(dayMs / 864e5) * DAY_SECONDS + seconds,
         code: ex.code,
         name: ex.name,
         side: ex.side,
@@ -511,6 +512,7 @@ export function matchFills(history: readonly StoredDayExecutions[]): MatchedFill
         side: "buy",
         day: f.day,
         minutes: f.minutes,
+        seconds: f.ord % DAY_SECONDS,
         timeLabel: formatMinutes(f.minutes),
         price: f.price,
         qty: f.qty,
@@ -546,6 +548,7 @@ export function matchFills(history: readonly StoredDayExecutions[]): MatchedFill
         side: "sell",
         day: f.day,
         minutes: f.minutes,
+        seconds: f.ord % DAY_SECONDS,
         timeLabel: formatMinutes(f.minutes),
         price: f.price,
         qty: matched,

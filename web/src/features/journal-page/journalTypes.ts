@@ -69,6 +69,7 @@ export interface JournalFill {
   readonly side: "buy" | "sell";
   readonly day: string;
   readonly minutes: number;
+  readonly seconds?: number;
   readonly timeLabel: string;
   readonly price: number;
   readonly qty: number;

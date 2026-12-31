@@ -49,13 +49,13 @@ test("사기만 한 종목은 산 주에 보유 중으로 열리고 메모를 �
 
   await expect(page.getByTestId("journal-period-label")).toHaveText("12월 7일 – 11일");
   const held = page.getByTestId("journal-held-row-005930");
-  await expect(held).toContainText("11:12에 삼");
+  await expect(held).toContainText("11:12 매수");
   await expect(held).toHaveAttribute("title", /90주/);
   await expect(page.getByTestId("journal-list-count")).toHaveText("거래 0건");
   await expect(page.getByTestId("journal-held-count")).toHaveText("보유 중 1건");
   await expect(page.getByTestId("journal-summary-net")).toContainText("0원");
-  await expect(page.getByText("12월 10일 목 11:12 매수 · 90주 보유")).toBeVisible();
-  await expect(page.getByTestId("journal-detail-facts")).toContainText("70,000→72,000");
+  await expect(page.getByText("12.10 11:12 매수 · 90주 보유")).toBeVisible();
+  await expect(page.getByTestId("journal-detail-pnl")).toContainText("평가손익");
   await expect(page.getByTestId("journal-review-progress")).toContainText("복기 0/1");
   await page.getByTestId("journal-memo-input").fill("눌림에서 샀다");
   await expect(page.getByTestId("journal-review-progress")).toContainText("복기 1/1");

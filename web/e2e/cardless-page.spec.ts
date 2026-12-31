@@ -47,6 +47,12 @@ const openJournal: CardlessView["open"] = async (page) => {
   await expect(page.locator(".jrn-row").first()).toBeVisible();
 };
 
+const openReview: CardlessView["open"] = async (page, scenario) => {
+  await openJournal(page, scenario);
+  await page.getByTestId("journal-go-review").click();
+  await expect(page.getByTestId("journal-where-section")).toBeVisible();
+};
+
 const openAnalytics: CardlessView["open"] = async (page, scenario) => {
   await openJournal(page, scenario);
   await page.getByTestId("journal-go-analytics").click();
@@ -66,6 +72,7 @@ const WORK_VIEWS: readonly CardlessView[] = [
   { name: "히트맵 테마별", open: openHeatmap("view=board&map=themes", ".hm-group"), boxes: ".hm-group", titles: ["page-frame-title", "page-part-title"], dividers: 0 },
   { name: "히트맵 테마 크게", open: openHeatmap("zoom=chips", ".hm-zoom-side"), boxes: ".hm-zoom-side", titles: ["page-frame-title", "page-section-title"], dividers: 0 },
   { name: "매매 복기", open: openJournal, boxes: ".jrn-list-col, .jrn-detail-col", titles: ["page-section-title", "page-part-title"], dividers: 1, hiddenTitle: true },
+  { name: "매매 복기 분석", open: openReview, boxes: ".jrn-band-head", titles: ["page-section-title", "page-part-title"], dividers: 0, hiddenTitle: true },
   { name: "매매 복기 수익 분석", open: openAnalytics, boxes: ".jrn-an-hero", titles: ["page-section-title"], dividers: 0, hiddenTitle: true },
   ...(["결과", "매매 표"] as const).map((part): CardlessView => ({
     name: `백테스트 ${part}`,

@@ -171,7 +171,7 @@ export function JournalWhereSection({ periodTrades, patternIndex, filteredListCo
         <span className="jrn-grow" />
         {hasAnyFilter && (
           <button type="button" className="jrn-route-btn" data-testid="journal-where-jump-top" onClick={onScrollTop}>
-            {`↑ ${filteredListCount}건 보기`}
+            {`목록에서 ${filteredListCount}건 보기`}
           </button>
         )}
       </div>
