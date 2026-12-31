@@ -23,7 +23,7 @@ import { TopSection } from "../market-page/TopSection";
 import { useTopSelection } from "../market-page/topSelection";
 import { TurnoverCreditSection } from "../market-page/TurnoverCreditSection";
 import { useInView } from "../market-page/useInView";
-import { scrollBehavior, scrollToView, useInitialScroll, useScrolledPast } from "../market-page/useMarketScroll";
+import { goToView, useInitialScroll, useScrolledPast } from "../market-page/useMarketScroll";
 import { EmptyState } from "../overlay/State";
 import type { FreshnessSource } from "../pages/Freshness";
 import { PageFrame } from "../pages/PageFrame";
@@ -77,7 +77,7 @@ function HomeSections({ signedOut, freshness }: { readonly signedOut: boolean; r
   const pickSector = (code: string) => {
     setRotationPin(code);
     change({ rrg: "sectors" });
-    scrollToView("rotation", scrollBehavior());
+    goToView("rotation");
   };
 
   const indexPassed = useScrolledPast(marketsRef);
@@ -96,7 +96,7 @@ function HomeSections({ signedOut, freshness }: { readonly signedOut: boolean; r
 
   return (
     <div className="mk-page home-page" ref={contentRef} data-testid="logged-in-home">
-      {signedOut && <HomeLead leadRef={leadRef} onLeave={() => scrollToView("flow", scrollBehavior())} />}
+      {signedOut && <HomeLead leadRef={leadRef} onLeave={() => goToView("flow")} />}
       <TopbarIndex shown={indexPassed} />
       <div className="page-sections" ref={sectionsRef}>
         <MarketOutline sectionsRef={sectionsRef} />
