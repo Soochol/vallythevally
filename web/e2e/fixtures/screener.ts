@@ -1,6 +1,11 @@
 import type { BarsPage } from "../../src/api/generated/BarsPage";
 import type { Period } from "../../src/api/generated/Period";
 import type { ApiError } from "../../src/api/generated/ApiError";
+import type { ScreenerFunnel } from "../../src/api/generated/ScreenerFunnel";
+import type { ScreenerLine } from "../../src/api/generated/ScreenerLine";
+import type { ScreenerLineRow } from "../../src/api/generated/ScreenerLineRow";
+import type { ScreenerLines } from "../../src/api/generated/ScreenerLines";
+import type { ScreenerLinesRequest } from "../../src/api/generated/ScreenerLinesRequest";
 import type { ScreenerHistoryRefused } from "../../src/api/generated/ScreenerHistoryRefused";
 import type { ScreenerHistoryRequest } from "../../src/api/generated/ScreenerHistoryRequest";
 import type { ScreenerHistoryResult } from "../../src/api/generated/ScreenerHistoryResult";
@@ -58,7 +63,16 @@ export function defaultHistoryResult(
     truncated: options.truncated ?? false,
     excluded: clone(options.excluded ?? { refused: [], noData: 0, listedTooShort: 0, historyShort: 0 }),
     skippedExcludes: clone(options.skippedExcludes ?? []),
+    ...(options.days ? { days: clone(options.days) } : {}),
   };
+}
+
+export const DAY_LINE_LEVEL = 52_000;
+
+function dayLine({ symbol, day }: ScreenerLineRow, leveled: boolean): ScreenerLine {
+  const closes = Array.from({ length: 60 }, (_, at) => 42_000 + at * 160 + Math.round(Math.sin(at / 4 + Number(symbol.slice(-2))) * 1_800));
+  const tradedMillionWon = closes.map((_, at) => 20_000 + ((at * 37) % 29) * 2_000);
+  return { symbol, day, lastDay: day, closes, tradedMillionWon, level: leveled ? DAY_LINE_LEVEL : null };
 }
 
 export function screenerScenario(
@@ -69,6 +83,7 @@ export function screenerScenario(
   let run: FixtureReply = { body: clone(options.result ?? highResult()) };
   let history: FixtureReply = { body: clone(options.history ?? defaultHistoryResult()) };
   const historyRequests: ScreenerHistoryRequest[] = [];
+  let funnel: ScreenerFunnel = { steps: [] };
   let update = readyStatus();
   let cancel = readyStatus();
   scenario.on("/api/screener/status", () => ({ body: clone(status) }));
@@ -77,6 +92,11 @@ export function screenerScenario(
     const raw = request.postData();
     if (raw) historyRequests.push(JSON.parse(raw) as ScreenerHistoryRequest);
     return clone(history);
+  });
+  scenario.on("/api/screener/funnel", () => ({ body: clone(funnel) }));
+  scenario.on("/api/screener/lines", (request) => {
+    const { rows, level } = request.postDataJSON() as ScreenerLinesRequest;
+    return { body: { lines: rows.map((row) => dayLine(row, level !== null)) } satisfies ScreenerLines };
   });
   scenario.on("/api/screener/live", () => {
     if (run.status !== undefined && run.status >= 400) return clone(run);
@@ -113,6 +133,7 @@ export function screenerScenario(
   return {
     showStatus(value: ScreenerStatus) { status = clone(value); },
     showResult(value: ScreenerResult) { run = { body: clone(value) }; },
+    showFunnel(value: ScreenerFunnel) { funnel = clone(value); },
     showHistory(value: ScreenerHistoryResult) { history = { body: clone(value) }; },
     refuseHistory(value: ScreenerHistoryRefused, httpStatus = 422) { history = { status: httpStatus, body: clone(value) }; },
     failHistory(body: ApiError, httpStatus: number) { history = { status: httpStatus, body: clone(body) }; },

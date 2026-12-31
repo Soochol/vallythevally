@@ -239,6 +239,8 @@ mod tests {
         assert_eq!(ReadClass::of("/api/patterns/similar/x"), ReadClass::Shared);
         assert_eq!(ReadClass::of("/api/screener/run"), ReadClass::Shared);
         assert_eq!(ReadClass::of("/api/screener/condition-code"), ReadClass::Shared);
+        assert_eq!(ReadClass::of("/api/screener/funnel"), ReadClass::Shared);
+        assert_eq!(ReadClass::of("/api/screener/lines"), ReadClass::Shared);
         assert_eq!(ReadClass::of("/api/screener/history"), ReadClass::Backtest);
     }
 

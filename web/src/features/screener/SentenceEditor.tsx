@@ -2,7 +2,9 @@ import { WindowHeadOr } from "../workspace/windowHeadSlot";
 import { type KeyboardEvent, type ReactNode, type Ref, type RefObject, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";
+import type { ScreenerResult } from "../../api/generated/ScreenerResult";
 import type { WindowId } from "../../layout/kinds";
+import { runOf, shownResult, useScreenerStore } from "../../stores/screener";
 import { isTypingTarget } from "../../lib/typingTarget";
 import { Popover } from "../../ui/Popover";
 import { PopoverFrame } from "../overlay/PopoverFrame";
@@ -29,6 +31,7 @@ export function EditConditionsButton({ count, expanded, onClick, ref }: { count:
 
 const BLOCKED_HINT = "자료가 준비되면 저절로 찾습니다";
 const CHOOSER = "조건식 고르기";
+const foundHint = (result: ScreenerResult | null) => (result === null ? undefined : `${result.rows.length.toLocaleString("ko-KR")}종목`);
 
 interface EditorProps {
   windowId?: WindowId | null;
@@ -39,6 +42,7 @@ interface EditorProps {
   blockedHint: boolean;
   pastMode?: boolean;
   belowHead?: ReactNode;
+  rows?(code: LineCode | undefined): ReactNode;
   panelItems: readonly MenuItem[];
   summary: ReactNode;
   tools: ReactNode;
@@ -48,7 +52,7 @@ interface EditorProps {
   onRun(): void;
 }
 
-export function SentenceEditor({ windowId, screenEditing, chosen, entries, blocked, blockedHint, pastMode = false, belowHead, panelItems, summary, tools, editing, onEditingChange, dock, onRun }: EditorProps) {
+export function SentenceEditor({ windowId, screenEditing, chosen, entries, blocked, blockedHint, pastMode = false, belowHead, rows, panelItems, summary, tools, editing, onEditingChange, dock, onRun }: EditorProps) {
   const section = useRef<HTMLElement>(null);
   const head = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
@@ -57,6 +61,7 @@ export function SentenceEditor({ windowId, screenEditing, chosen, entries, block
   const [rename, setRename] = useState<string | null>(null);
   const { draft, runnable: checked, saving: busy, canSave, nameError, alerts, flagged } = chosen;
   const { shelf } = useCustomContext(entries.some((entry) => hasCustomConditions(entry.source)) ? "used" : "none");
+  const runs = useScreenerStore((s) => s.runs);
   const code = useConditionCode(windowId ?? null, chosen.source.id);
   const navigate = useNavigate();
   const desktop = useMediaQuery(DESKTOP_QUERY);
@@ -71,7 +76,7 @@ export function SentenceEditor({ windowId, screenEditing, chosen, entries, block
     void screenEditing.save();
     if (checked.ok) return;
     onEditingChange(true);
-    requestAnimationFrame(() => section.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
+    requestAnimationFrame(() => section.current?.querySelector<HTMLElement>('[aria-invalid="true"]:not([data-row-number])')?.focus());
   };
   const screenItems: MenuItem[] = [
     { kind: "action", label: "이름 바꾸기", onSelect: () => { renameOpener.current = chooser.current?.querySelector<HTMLElement>("button") ?? null; setRename(draft.name); } },
@@ -79,7 +84,7 @@ export function SentenceEditor({ windowId, screenEditing, chosen, entries, block
     { kind: "action", label: "지우기", icon: <Icon path={DRAWING_ICONS.trash} size={14} />, danger: true, onSelect: () => void removeChosen(screenEditing, chosen) },
   ];
   const chooserItems: MenuItem[] = [
-    ...entries.map((entry): MenuItem => ({ kind: "radio", label: entry.title, checked: entry.source.id === chosen.source.id, hint: screenHold(entry.source, shelf)?.kind === "broken" ? "찾지 않음" : undefined, onSelect: () => choose(entry.source.id) })),
+    ...entries.map((entry): MenuItem => ({ kind: "radio", label: entry.title, checked: entry.source.id === chosen.source.id, hint: screenHold(entry.source, shelf)?.kind === "broken" ? "찾지 않음" : foundHint(shownResult(runOf(runs, entry.source))), onSelect: () => choose(entry.source.id) })),
     { kind: "separator" },
     { kind: "action", label: "새 조건식", icon: <PlusIcon />, onSelect: () => create() },
     { kind: "separator" },
@@ -100,6 +105,7 @@ export function SentenceEditor({ windowId, screenEditing, chosen, entries, block
       <EditConditionsButton ref={opener} count={draft.conditions.length} expanded={editing} onClick={() => onEditingChange(!editing)} />
       {tools}
     </div>
+    {rows?.(code)}
     {belowHead}
     {rename !== null && <Popover anchor={head} focusTarget={renameOpener} role="dialog" aria-label="조건식 이름 바꾸기" onClose={() => setRename(null)}>
       <PopoverFrame head={{ title: "조건식 이름 바꾸기" }}>

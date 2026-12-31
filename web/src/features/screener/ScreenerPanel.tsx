@@ -1,5 +1,9 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { KstDate } from "../../api/generated/KstDate";
+import type { ScreenerFunnel } from "../../api/generated/ScreenerFunnel";
+import type { ScreenerResult } from "../../api/generated/ScreenerResult";
+import type { ScreenerSignal } from "../../api/generated/ScreenerSignal";
 import type { MinuteBarMode } from "../../api/generated/MinuteBarMode";
 import type { Screen } from "../../api/generated/Screen";
 import type { ScreenerHistoryRow } from "../../api/generated/ScreenerHistoryRow";
@@ -30,15 +34,18 @@ import { useCodeStage } from "../../stores/customIndicatorStage";
 import { useLayoutStore, watchedSymbol } from "../../stores/layout";
 import {
   type PastRun,
+  pastShownOf,
   pastShownResult,
   pastWindowKey,
   pastWindowOf,
   screenKey,
+  type ScreenRun,
+  searchOf,
   shownResult,
   useScreenerStore,
 } from "../../stores/screener";
 import { useSelectionStore } from "../../stores/selection";
-import { ChevronIcon, SpinnerIcon } from "../../ui/icons";
+import { ChevronIcon, ClockIcon, SpinnerIcon } from "../../ui/icons";
 import { Menu, type MenuItem } from "../menu/Menu";
 import { ownsChartKeyboard } from "../../ui/topLayer";
 import { draftMinuteBars, draftOf, setMinuteBars } from "../screen-dialog/screenForm";
@@ -56,6 +63,12 @@ import {
   sortPastRows,
   todayKstDate,
 } from "./pastEligibility";
+import { dayLineKey, levelOf, useDayLineStore } from "./dayLines";
+import { DeferredConditionRows } from "./DeferredSentenceFields";
+import { NearMisses } from "./NearMisses";
+import { useActiveScreen } from "./offConditions";
+import { groupsByDay } from "./pastDays";
+import { useFunnel } from "./useFunnel";
 import { PastPeriodBar } from "./PastPeriodBar";
 import { type PastKeyboardFocusRequest, PastResults } from "./PastResultTable";
 import type { PhoneScreenerViewProps } from "./PhoneScreenerView";
@@ -80,6 +93,16 @@ import { STATUS_POLL_MS, useStoreStatus } from "./useScreenerStatusHooks";
 
 const RAIL_POLL_MS = 10_000;
 const NO_CONDITIONS: Screen["conditions"] = [];
+const TODAY_SETTLE_MS = 250;
+const PAST_SETTLE_MS = 450;
+
+interface KeptResult {
+  readonly screen: Screen;
+  readonly result: ScreenerResult;
+}
+
+const passedLevel = (screen: Screen, symbol: SymbolCode, day: KstDate): number | undefined =>
+  useDayLineStore.getState().lines[dayLineKey(symbol, day, levelOf(screen))]?.level ?? undefined;
 
 const mountedWindows: WindowId[] = [];
 let lastTouchedWindow: WindowId | null = null;
@@ -159,13 +182,13 @@ export function ScreenerPanel({
   const { editing: screenEditing, view, query: screens } = useScreenEditing(id);
   const desktopMedia = useMediaQuery(DESKTOP_QUERY);
   const desktop = surface === undefined && desktopMedia;
-  const { chosen } = view;
+  const windowKey = pastWindowKey(id);
+  const { chosen, offKeys } = useActiveScreen(view.chosen, windowKey);
   const screen = chosen?.screen ?? null;
   const run = chosen?.run ?? null;
   const statusQuery = useStoreStatus(STATUS_POLL_MS);
   const status = statusQuery.data;
   const block = status ? runBlock(status) : null;
-  const windowKey = pastWindowKey(id);
   const pastWindow = useScreenerStore((s) => pastWindowOf(s.pastWindows, windowKey));
   const setWindowMode = useScreenerStore((s) => s.setWindowMode);
   const setPastRange = useScreenerStore((s) => s.setPastRange);
@@ -185,18 +208,24 @@ export function ScreenerPanel({
     [pastWindow.range, maxPastDay],
   );
   const currentScreenKey = useMemo(() => (screen ? screenKey(screen) : null), [screen]);
-  const pastRunForScreen: PastRun =
-    pastWindow.run.kind !== "idle" && currentScreenKey !== null && screenKey(pastWindow.run.screen) === currentScreenKey && pastWindow.run.stamp === stamp
-      ? pastWindow.run
-      : { kind: "idle" };
+  const [editing, setEditing] = useState(false);
+  const pastEligibility = useMemo(
+    () => (isPast && chosen ? checkPastDraft({ ...chosen.draft, conditions: chosen.draft.conditions.filter((line) => !offKeys.includes(line.key)) }) : null),
+    [isPast, chosen, offKeys],
+  );
+  const pastRunForScreen = useMemo<PastRun>(() => {
+    const { run: held } = pastWindow;
+    if (held.kind === "idle" || currentScreenKey === null) return { kind: "idle" };
+    if (held.stamp !== stamp) return { kind: "idle" };
+    if (screenKey(held.screen) === currentScreenKey) return held;
+    const keeps = held.screen.id === screen?.id && !editing && (pastEligibility?.blocks.length ?? 0) === 0;
+    const shown = keeps ? pastShownOf(held) : null;
+    return shown === null ? { kind: "idle" } : { ...searchOf(held), kind: "running", shown };
+  }, [pastWindow, currentScreenKey, stamp, screen, editing, pastEligibility]);
   const pastResult = pastShownResult(pastRunForScreen);
   const pastRows = useMemo(
     () => (pastResult ? sortPastRows(pastResult.rows, pastWindow.sort) : []),
     [pastResult, pastWindow.sort],
-  );
-  const pastEligibility = useMemo(
-    () => (isPast && chosen ? checkPastDraft(chosen.draft) : null),
-    [isPast, chosen],
   );
   const activePastBlocks = useMemo(() => {
     if (!isPast) return [];
@@ -205,11 +234,17 @@ export function ScreenerPanel({
     return [];
   }, [isPast, pastEligibility, pastRunForScreen, screen]);
   const sort = useScreenerStore((s) => s.sort);
-  const result = shownResult(run);
+  const kept = useRef<KeptResult | null>(null);
+  const ownResult = shownResult(run);
+  if (screen && ownResult) kept.current = { screen, result: ownResult };
+  const carried = desktop && ownResult === null && run?.kind !== "failed" && screen !== null && !editing && !held && block === null && kept.current?.screen.id === screen.id ? kept.current : null;
+  const result = ownResult ?? carried?.result ?? null;
+  const shownScreen = carried?.screen ?? screen;
+  const shownRun: ScreenRun | null = carried ? { kind: "running", screen: carried.screen, key: screenKey(carried.screen), shown: { result: carried.result } } : run;
   const [liveSession, setLiveSession] = useState(0);
   const diffScopeKey = useMemo(
-    () => (screen ? `${liveSession}:${screen.id}:${screen.minuteBars ?? "confirmed"}:${JSON.stringify(screen.conditions)}:${screen.markets.join(",")}:${screen.exclude.join(",")}:${screen.orWithPrevious?.join(",") ?? ""}` : null),
-    [liveSession, screen],
+    () => (shownScreen ? `${liveSession}:${shownScreen.id}:${shownScreen.minuteBars ?? "confirmed"}:${JSON.stringify(shownScreen.conditions)}:${shownScreen.markets.join(",")}:${shownScreen.exclude.join(",")}:${shownScreen.orWithPrevious?.join(",") ?? ""}` : null),
+    [liveSession, shownScreen],
   );
   const diffInputRows = result && !(result.rows.length === 0 && result.missingSummary > 0) ? result.rows : null;
   const resultDiff = useResultDiff({
@@ -238,7 +273,6 @@ export function ScreenerPanel({
     setPastSelected(windowKey, null);
     cancelAutoRerun();
   }, [screenId, windowKey, setPastSelected, cancelAutoRerun]);
-  const [editing, setEditing] = useState(false);
   const dialogOpen = useSelectionStore((s) => s.dialog?.kind === "screen");
   const dock = useEditorDock(id);
   useEffect(() => {
@@ -278,9 +312,10 @@ export function ScreenerPanel({
     return { period, jumpDate: null, venue, quoteTotalsShares, quoteRatio };
   }, [screen, result]);
   const openOptionsFor = useCallback((code: SymbolCode) => {
-    const marked = result?.rows.find((row) => row.symbol === code)?.signals;
-    return { minuteSync: minuteSyncFor(code), signals: marked && result ? { list: marked, asOf: result.asOf } : undefined };
-  }, [result, minuteSyncFor]);
+    if (!result) return { minuteSync: minuteSyncFor(code) };
+    const marked = result.rows.find((row) => row.symbol === code)?.signals;
+    return { minuteSync: minuteSyncFor(code), signals: { list: marked ?? [], asOf: result.asOf, level: shownScreen ? passedLevel(shownScreen, code, result.asOf) : undefined } };
+  }, [result, shownScreen, minuteSyncFor]);
   const onOpenStock = surface?.onOpenStock;
   const select = useCallback((code: SymbolCode) => {
     if (onOpenStock) {
@@ -307,8 +342,9 @@ export function ScreenerPanel({
   }, [onOpenStock, filteredRows, queryClient, id, unlinked, openOptionsFor]);
   const openPastRow = useCallback((row: ScreenerHistoryRow) => {
     setPastSelected(windowKey, { symbol: row.symbol, day: row.day });
-    void openResult(queryClient, row.symbol, id, { pastDay: row.day, signals: row.signals && { list: row.signals, asOf: row.day } });
-  }, [windowKey, setPastSelected, queryClient, id]);
+    const matched = pastRows.filter((held) => held.symbol === row.symbol).flatMap((held): readonly ScreenerSignal[] => held.signals ?? [{ name: "", period: "D", date: held.day }]);
+    void openResult(queryClient, row.symbol, id, { pastDay: row.day, signals: { list: matched, asOf: row.day, level: screen ? passedLevel(screen, row.symbol, row.day) : undefined } });
+  }, [windowKey, setPastSelected, queryClient, id, pastRows, screen]);
   const selectPastByKey = useCallback((row: ScreenerHistoryRow) => {
     const key = pastRowKey(row);
     setPastKeyboardFocus((previous) => ({ key, seq: (previous?.seq ?? 0) + 1 }));
@@ -370,7 +406,6 @@ export function ScreenerPanel({
   }, [isPast, runPast, startLive]);
   const searching = !held && (run?.kind === "running" || (runRequested && livePolling));
   const runBlocked = !status || block !== null;
-  const pastSearchDisabled = !chosen || chosen.saving || held || activePastBlocks.length > 0;
   const followMinutePeriod = useScreenerStore((s) => s.followMinutePeriod);
   const setFollowMinutePeriod = useScreenerStore((s) => s.setFollowMinutePeriod);
   const minute = screen !== null && hasMinuteConditions(screen);
@@ -441,16 +476,61 @@ export function ScreenerPanel({
   const follows = live.follows;
   const chosenScreen = useRef(screen);
   chosenScreen.current = screen;
+  const typing = desktop && !editing && (isDirty || offKeys.length > 0);
+  const settleMs = typing && kept.current?.screen.id === screenId ? TODAY_SETTLE_MS : 0;
+  const settle = useRef(settleMs);
+  settle.current = settleMs;
   useEffect(() => {
     if (isPast || autoRunKey === null || chosenScreen.current === null) return;
-    if (!follows(chosenScreen.current) && !autoRun.current()) return;
-    if (searchOwed) useConditionLink.setState({ owedSearch: null });
+    const search = () => {
+      if (chosenScreen.current === null || (!follows(chosenScreen.current) && !autoRun.current())) return;
+      if (searchOwed) useConditionLink.setState({ owedSearch: null });
+    };
+    if (settle.current === 0 || searchOwed) return search();
+    const timer = setTimeout(search, settle.current);
+    return () => clearTimeout(timer);
   }, [isPast, autoRunKey, follows, searchOwed]);
+  const pastReady = isPast && windowVisible && !searchOwed && !held && chosen !== null && !chosen.saving && chosen.runnable.ok && (status !== undefined || statusQuery.isError)
+    && (pastEligibility?.blocks.length ?? 0) === 0 && !(draftOpen && isDirty && !openedLineBeside);
+  const pastSearchKey = pastReady ? `${currentScreenKey}\n${stamp}\n${pastRange.from}\n${pastRange.to}` : null;
+  const searchPast = useRef(runPast);
+  searchPast.current = runPast;
+  useEffect(() => {
+    if (pastSearchKey === null) return;
+    const { run: last } = pastWindowOf(useScreenerStore.getState().pastWindows, windowKey);
+    if (last.kind !== "idle" && `${screenKey(last.screen)}\n${last.stamp}\n${last.from}\n${last.to}` === pastSearchKey) return;
+    if (last.kind === "idle") return searchPast.current();
+    const timer = setTimeout(() => searchPast.current(), PAST_SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [pastSearchKey, windowKey]);
   useEffect(() => {
     if (!searchOwed || !isPast || held || !chosen || chosen.saving || !chosen.runnable.ok) return;
     useConditionLink.setState({ owedSearch: null });
     runPast();
   }, [searchOwed, isPast, held, chosen, runPast]);
+  const [sought, setSought] = useState<SymbolCode | null>(null);
+  useEffect(() => {
+    if (sought === null || !isPast || pastRunForScreen.kind === "running" || pastRunForScreen.kind === "idle") return;
+    setSought(null);
+    const found = pastRows.find((row) => row.symbol === sought);
+    if (found) selectPastByKey(found);
+    else toast("이 기간에 걸린 날이 없습니다");
+  }, [sought, isPast, pastRunForScreen, pastRows, selectPastByKey]);
+  const pastRefused = useMemo(() => screen !== null && checkPastScreen(screen).blocks.length > 0, [screen]);
+  const menuOf = useCallback((code: SymbolCode): readonly MenuItem[] => [
+    { kind: "action", label: "이 종목이 걸린 날 보기", icon: <ClockIcon />, disabled: pastRefused, disabledReason: pastRefused ? "과거를 볼 수 없는 조건이 있습니다" : undefined, onSelect: () => { setWindowMode(windowKey, "past"); setSought(code); } },
+  ], [pastRefused, setWindowMode, windowKey]);
+  const { funnel, settling: funnelSettling } = useFunnel({
+    screen,
+    stamp,
+    past: isPast ? pastRange : null,
+    ready: desktop && windowVisible && !held && (isPast ? pastRunForScreen.kind === "done" : run?.kind === "done"),
+    refreshing: live.active && live.phase.kind !== "closed",
+  });
+  const settling = funnelSettling || (isPast ? pastRunForScreen.kind === "running" : carried !== null);
+  const nearFrom = useRef<{ readonly funnel: ScreenerFunnel; readonly screen: Screen } | null>(null);
+  if (!isPast && funnel && screen && !settling) nearFrom.current = { funnel, screen };
+  const near = !isPast && funnel !== null && nearFrom.current?.screen.id === screenId ? nearFrom.current : null;
   const createInPanel = () => {
     screenEditing.create();
     setEditing(true);
@@ -493,12 +573,10 @@ export function ScreenerPanel({
       range={pastRange}
       maxDay={maxPastDay}
       searching={pastRunForScreen.kind === "running"}
-      disabled={pastSearchDisabled}
       customOpen={customPeriodOpen}
       customFocusTarget={customPeriodFocus}
       onCloseCustom={() => setCustomPeriodOpen(false)}
       onChange={(next) => setPastRange(windowKey, next)}
-      onSearch={runPast}
     />
   ) : null;
   const onPointerDownCapture = () => { lastTouchedWindow = id; };
@@ -570,7 +648,7 @@ export function ScreenerPanel({
           {!(chosen && desktop) && id !== null && <WindowHeadSlot windowId={id} slot="title"><span className="window-title">조건검색</span></WindowHeadSlot>}
           {!isPast && band && <UpdateBand status={status} />}
           {chosen && desktop ? (
-            <SentenceEditor windowId={id} screenEditing={screenEditing} chosen={chosen} entries={view.entries} blocked={runBlocked} blockedHint={notice === null} pastMode={isPast} belowHead={periodBar} panelItems={panelItems} summary={summary} tools={tools} editing={editing} onEditingChange={setEditing} dock={dock.docked ? dock.slot : undefined} onRun={runNow} />
+            <SentenceEditor windowId={id} screenEditing={screenEditing} chosen={chosen} entries={view.entries} blocked={runBlocked} blockedHint={notice === null} pastMode={isPast} rows={(code) => <DeferredConditionRows key={chosen.source.id} windowKey={windowKey} screenId={chosen.source.id} draft={chosen.draft} offKeys={offKeys} funnel={funnel} total={isPast ? pastResult?.total ?? null : result?.rows.length ?? null} settling={settling} past={isPast} locked={chosen.saving} code={code} onChange={(change) => screenEditing.edit(change)} />} belowHead={periodBar} panelItems={panelItems} summary={summary} tools={tools} editing={editing} onEditingChange={setEditing} dock={dock.docked ? dock.slot : undefined} onRun={runNow} />
           ) : chosen ? (
             <ScreenHeader windowId={id} screenEditing={screenEditing} chosen={chosen} entries={view.entries} block={isPast ? null : block} belowHead={periodBar} panelItems={panelItems} summary={summary} tools={tools} />
           ) : desktop && id !== null ? (
@@ -598,19 +676,22 @@ export function ScreenerPanel({
                 blocks={activePastBlocks}
                 selectedKey={pastSelectedKey}
                 keyboardFocus={pastKeyboardFocus}
+                grouped={desktop && groupsByDay(pastWindow.sort)}
                 onSearch={runPast}
                 onEdit={desktop ? () => setEditing(true) : () => openDialog(id)}
                 onSelect={openPastRow}
               />
             ) : (
               <Results
+                after={near && result && <NearMisses funnel={near.funnel} screen={near.screen} asOf={result.asOf} level={levelOf(near.screen)} selected={active} onSelect={select} menuOf={menuOf} />}
+                menuOf={menuOf}
                 hold={hold}
                 windowId={id}
                 fittedExtra={columns.shown}
-                screen={screen}
+                screen={shownScreen ?? screen}
                 draftMinuteMode={draftMinuteMode}
                 onMinuteModeChange={toggleMinuteMode}
-                run={run}
+                run={shownRun}
                 searching={searching}
                 livePhase={live.phase}
                 rows={rows}

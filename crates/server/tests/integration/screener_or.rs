@@ -823,3 +823,82 @@ async fn a_past_run_refuses_a_grouped_condition_it_cannot_judge() {
     let targets: Vec<u64> = refused["refused"].as_array().unwrap().iter().map(|r| r["target"]["index"].as_u64().unwrap()).collect();
     assert_eq!(targets, [1, 2]);
 }
+
+fn funnel_request(conditions: &[Value], or_with_previous: &[u32], past: Option<(KstDate, KstDate)>) -> server::api::ScreenerFunnelRequest {
+    let past = past.map(|(from, to)| json!({"from": from.to_string(), "to": to.to_string()}));
+    serde_json::from_value(json!({"screen": screen_of(conditions, or_with_previous), "past": past})).unwrap()
+}
+
+async fn funnel(rig: &Rig, conditions: &[Value], or_with_previous: &[u32], past: Option<(KstDate, KstDate)>) -> server::api::ScreenerFunnel {
+    match rig.screener.funnel(&funnel_request(conditions, or_with_previous, past), mine(), "operator", true).await {
+        Ok(funnel) => funnel,
+        Err(_) => panic!("조건별 종목 수 실행 실패"),
+    }
+}
+
+#[tokio::test]
+async fn the_funnel_counts_what_is_left_after_each_clause_and_what_one_clause_keeps_out() {
+    let rig = rig().await;
+    let conditions = [value_close("D", 9_800, None), new_high_close(20, 1), up_on("D"), cap(9_000_000_000)];
+    let joined = [2];
+    let found = funnel(&rig, &conditions, &joined, None).await;
+    let all = codes(&run(&rig, &conditions, &joined).await);
+    let first = codes(&run(&rig, &conditions[..1], &[]).await);
+    let two = codes(&run(&rig, &conditions[..3], &joined).await);
+    let without_first = codes(&run(&rig, &conditions[1..], &[1]).await);
+    let without_group = codes(&run(&rig, &[conditions[0].clone(), conditions[3].clone()], &[]).await);
+    let shape: Vec<_> = found.steps.iter().map(|step| (step.first, step.last, step.count, step.without)).collect();
+    let size = |codes: &BTreeSet<String>| Some(codes.len() as u32);
+    assert_eq!(shape, [(0, 0, size(&first), size(&without_first)), (1, 2, size(&two), size(&without_group)), (3, 3, size(&all), size(&two))]);
+    for (step, without) in found.steps.iter().zip([&without_first, &without_group, &two]) {
+        let near: BTreeSet<String> = step.near.iter().map(|row| row.symbol.0.clone()).collect();
+        assert_eq!(near, without.difference(&all).cloned().collect());
+    }
+    assert!(first.len() > two.len() && without_first.len() > all.len(), "조건마다 걸러지는 종목이 있어야 한다");
+}
+
+#[tokio::test]
+async fn a_past_funnel_counts_matched_days_without_near_stocks() {
+    let rig = rig().await;
+    let span = (rig.days[10], rig.days[TODAY]);
+    let conditions = [Past::CloseAtLeast(9_800), Past::NewHigh(5)];
+    let values: Vec<Value> = conditions.iter().map(|c| c.value()).collect();
+    let found = funnel(&rig, &values, &[], Some(span)).await;
+    let total = async |chosen: &[Past]| Some(history(&rig, chosen, &[], 10).await.rows.len() as u32);
+    let shape: Vec<_> = found.steps.iter().map(|step| (step.count, step.without)).collect();
+    assert_eq!(shape, [(total(&conditions[..1]).await, total(&conditions[1..]).await), (total(&conditions).await, total(&conditions[..1]).await)]);
+    assert!(found.steps.iter().all(|step| step.near.is_empty()));
+    let request = serde_json::from_value(json!({"screen": screen_of(&values, &[]), "from": span.0.to_string(), "to": span.1.to_string(), "limit": 50_000})).unwrap();
+    let past = rig.screener.run_history_screen(request, mine(), "operator").await.unwrap_or_else(|_| panic!("과거 실행 실패"));
+    let per_day: Vec<_> = past.days.iter().filter(|day| day.count > 0).map(|day| (day.day, day.count)).collect();
+    let mut counted = std::collections::BTreeMap::new();
+    for row in &past.rows {
+        *counted.entry(row.day).or_insert(0u32) += 1;
+    }
+    assert_eq!(per_day, counted.into_iter().collect::<Vec<_>>());
+    assert_eq!(past.days.len(), TODAY - 10, "확정된 거래일은 건수가 없어도 0으로 든다");
+    let lone = funnel(&rig, &values[..1], &[], Some(span)).await;
+    assert_eq!(lone.steps[0].without, None);
+}
+
+#[tokio::test]
+async fn day_lines_end_on_the_asked_day_with_the_highest_price_before_it() {
+    let rig = rig().await;
+    run(&rig, &[always_daily()], &[]).await;
+    let day = rig.days[TODAY - 3];
+    let code = rig.stocks[0].code.clone();
+    let ask = async |level: Value| {
+        let request = serde_json::from_value(json!({"rows": [{"symbol": code, "day": day.to_string()}, {"symbol": "999999", "day": day.to_string()}], "level": level})).unwrap();
+        rig.screener.day_lines(request).await.unwrap_or_else(|_| panic!("종가 선 실패")).lines
+    };
+    let lines = ask(json!({"field": "close", "n": 5})).await;
+    assert_eq!(lines.len(), 1, "모르는 종목은 뺀다");
+    let line = &lines[0];
+    assert!(line.last_day.0 <= day && line.closes.len() == line.traded_million_won.len());
+    let end = if line.last_day.0 == day { line.closes.len() - 1 } else { line.closes.len() };
+    let highest = line.closes[end.saturating_sub(4)..end].iter().copied().fold(f64::MIN, f64::max);
+    assert_eq!(line.level, Some(highest));
+    assert_eq!(ask(json!({"field": "volume", "n": 5})).await[0].level, None);
+    let crowd: Vec<Value> = (0..101).map(|_| json!({"symbol": code, "day": day.to_string()})).collect();
+    assert!(rig.screener.day_lines(serde_json::from_value(json!({"rows": crowd})).unwrap()).await.is_err());
+}

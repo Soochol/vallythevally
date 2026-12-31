@@ -14,6 +14,10 @@ import type { ScreenerLiveRequest } from "./generated/ScreenerLiveRequest";
 import type { ScreenerResult } from "./generated/ScreenerResult";
 import type { ScreenerStatus } from "./generated/ScreenerStatus";
 import type { ScreenerUpdateRequest } from "./generated/ScreenerUpdateRequest";
+import type { ScreenerFunnel } from "./generated/ScreenerFunnel";
+import type { ScreenerFunnelRequest } from "./generated/ScreenerFunnelRequest";
+import type { ScreenerLines } from "./generated/ScreenerLines";
+import type { ScreenerLinesRequest } from "./generated/ScreenerLinesRequest";
 import type { Screens } from "./generated/Screens";
 import { ApiRequestError, getJson, putJson, responseError, sendJson } from "./http";
 import { withReadableUpdateError } from "./readableErrorBodies";
@@ -79,6 +83,11 @@ export async function runScreenHistory(req: ScreenerHistoryRequest, signal?: Abo
   if (!res.ok) throw await responseError(res);
   return (await res.json()) as ScreenerHistoryResult;
 }
+
+export const fetchFunnel = (request: ScreenerFunnelRequest, signal?: AbortSignal) => sendJson<ScreenerFunnel>("POST", "/api/screener/funnel", JSON.stringify(request), { signal });
+
+export const DAY_LINE_CHUNK = 100;
+export const fetchDayLines = (request: ScreenerLinesRequest) => sendJson<ScreenerLines>("POST", "/api/screener/lines", JSON.stringify(request));
 
 export const pollScreenLive = (screen: Screen, known: LiveToken | null, signal?: AbortSignal) =>
   sendJson<ScreenerLive>("POST", "/api/screener/live", JSON.stringify({ screen, known } satisfies ScreenerLiveRequest), { signal });

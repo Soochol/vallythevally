@@ -95,6 +95,8 @@ function setupPhoneScreener(initialScreens: Screen[] = [SCREEN_A, SCREEN_B]) {
 
   stubFetch(({ method, pathname, json }) => {
     if (pathname === "/api/quotes") return { body: [] };
+    if (pathname === "/api/screener/funnel") return { body: { steps: [] } };
+    if (pathname === "/api/screener/lines") return { body: { lines: [] } };
     if (pathname === "/api/screener/status") return { body: STATUS };
     if (pathname === "/api/screens") {
       if (method === "PUT") {

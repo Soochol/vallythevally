@@ -12,7 +12,7 @@ use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::response::{IntoResponse, Json, Response};
 use axum::routing::{get, post};
 use contract::ticket::AccountId;
-use browser_contract::{Broker, HeatmapThemes, RankingRequest, Revision, Screen, ScreenerHistoryRequest, ScreenerLiveRequest};
+use browser_contract::{Broker, HeatmapThemes, RankingRequest, Revision, Screen, ScreenerFunnelRequest, ScreenerHistoryRequest, ScreenerLinesRequest, ScreenerLiveRequest};
 use market_time::Clock;
 use server::financials::Financials;
 use shared_data::{CollectorPaths, DEFAULT_PAGES, Loaded, SharedData, SharedDataSettings, SymbolsBody};
@@ -358,6 +358,8 @@ impl Reads {
                     .route("/api/screener/run", post(run_screen).layer(DefaultBodyLimit::disable()))
                     .route("/api/screener/live", post(live_screen).layer(DefaultBodyLimit::disable()))
                     .route("/api/screener/history", post(history_screen).layer(DefaultBodyLimit::disable()))
+                    .route("/api/screener/funnel", post(screen_funnel).layer(DefaultBodyLimit::disable()))
+                    .route("/api/screener/lines", post(screen_lines).layer(DefaultBodyLimit::disable()))
                     .route("/api/screener/condition-code", post(reads::screener_condition_code).layer(DefaultBodyLimit::disable()))
                     .with_state(ScreenState { screener: screener.clone(), documents: documents.clone() }),
             );
@@ -600,16 +602,55 @@ async fn history_screen(
         Ok(request) => request,
         Err(error) => return reads::invalid(format!("과거 실행 본문을 읽지 못했습니다: {error}")).into_response(),
     };
-    let owner = match &account {
-        Some(Extension(account)) => format!("account:{}", account.0.to_base64url()),
-        None => "operator".to_owned(),
-    };
+    let owner = screen_owner(&account);
     let indicators = match state.indicators(account, &request.screen).await {
         Ok(indicators) => indicators,
         Err(failure) => return failure.into_response(),
     };
     match state.screener.run_history_screen(request, indicators, &owner).await {
         Ok(result) => Json(result).into_response(),
+        Err(failure) => failure.into_response(),
+    }
+}
+
+fn screen_owner(account: &Option<Extension<ReadAccount>>) -> String {
+    match account {
+        Some(Extension(account)) => format!("account:{}", account.0.to_base64url()),
+        None => "operator".to_owned(),
+    }
+}
+
+async fn screen_funnel(State(state): State<ScreenState>, account: Option<Extension<ReadAccount>>, body: Body) -> Response {
+    let body = match to_bytes(body, SCREEN_BODY_LIMIT).await {
+        Ok(body) => body,
+        Err(_) => return reads::too_large(SCREEN_BODY_LIMIT).into_response(),
+    };
+    let request: ScreenerFunnelRequest = match serde_json::from_slice(&body) {
+        Ok(request) => request,
+        Err(error) => return reads::invalid(format!("조건별 종목 수 본문을 읽지 못했습니다: {error}")).into_response(),
+    };
+    let owner = screen_owner(&account);
+    let indicators = match state.indicators(account, &request.screen).await {
+        Ok(indicators) => indicators,
+        Err(failure) => return failure.into_response(),
+    };
+    match state.screener.funnel(&request, indicators, &owner, true).await {
+        Ok(funnel) => Json(funnel).into_response(),
+        Err(failure) => failure.into_response(),
+    }
+}
+
+async fn screen_lines(State(state): State<ScreenState>, body: Body) -> Response {
+    let body = match to_bytes(body, SCREEN_BODY_LIMIT).await {
+        Ok(body) => body,
+        Err(_) => return reads::too_large(SCREEN_BODY_LIMIT).into_response(),
+    };
+    let request: ScreenerLinesRequest = match serde_json::from_slice(&body) {
+        Ok(request) => request,
+        Err(error) => return reads::invalid(format!("종가 선 본문을 읽지 못했습니다: {error}")).into_response(),
+    };
+    match state.screener.day_lines(request).await {
+        Ok(lines) => Json(lines).into_response(),
         Err(failure) => failure.into_response(),
     }
 }

@@ -822,6 +822,17 @@ pub struct ScreenerHistoryResult {
     pub excluded: ScreenerHistoryExcluded,
     #[serde(default)]
     pub skipped_excludes: Vec<ExcludeKind>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<ScreenerHistoryDay>>", optional)]
+    pub days: Vec<ScreenerHistoryDay>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ScreenerHistoryDay {
+    pub day: KstDate,
+    pub count: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -830,4 +841,98 @@ pub struct ScreenerHistoryResult {
 pub struct ScreenerHistoryRefused {
     pub error: ApiErrorBody,
     pub refused: Vec<ScreenerHistoryRefusal>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ScreenerFunnelRange {
+    pub from: KstDate,
+    pub to: KstDate,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ScreenerFunnelRequest {
+    pub screen: Screen,
+    #[serde(default)]
+    pub past: Option<ScreenerFunnelRange>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ScreenerNearRow {
+    pub symbol: SymbolCode,
+    pub name: String,
+    pub close: f64,
+    pub change_rate: Option<f64>,
+    pub latest_bar_date: KstDate,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(type = "number", optional)]
+    pub traded_million_won: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ScreenerFunnelStep {
+    pub first: u32,
+    pub last: u32,
+    pub count: Option<u32>,
+    pub without: Option<u32>,
+    pub near: Vec<ScreenerNearRow>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ScreenerFunnel {
+    pub steps: Vec<ScreenerFunnelStep>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ScreenerLineRow {
+    pub symbol: SymbolCode,
+    pub day: KstDate,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ScreenerLineLevel {
+    pub field: BarField,
+    pub n: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ScreenerLinesRequest {
+    pub rows: Vec<ScreenerLineRow>,
+    #[serde(default)]
+    pub level: Option<ScreenerLineLevel>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ScreenerLine {
+    pub symbol: SymbolCode,
+    pub day: KstDate,
+    pub last_day: KstDate,
+    pub closes: Vec<f64>,
+    #[ts(type = "Array<number>")]
+    pub traded_million_won: Vec<u64>,
+    pub level: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ScreenerLines {
+    pub lines: Vec<ScreenerLine>,
 }

@@ -201,7 +201,6 @@ const PAST_SIGNALS: ScreenerHistoryResult = defaultHistoryResult(
 
 const pastTab = (page: Page) => page.getByRole("radiogroup", { name: "조건검색 기준" }).getByRole("radio", { name: "과거" });
 const pastResults = (page: Page) => panel(page).getByRole("region", { name: "과거 결과" });
-const pastSearch = (page: Page) => panel(page).locator('[data-slot="period"]').getByRole("button", { name: "검색", exact: true });
 
 async function switchTheme(page: Page, theme: "dark" | "light") {
   await openSystemSettings(page);
@@ -233,12 +232,11 @@ test("과거 탭에서 내 지표 조건으로 찾고, 고른 행의 종목과 �
   screener.showHistory(PAST_SIGNALS);
   await openChart(page);
   await pastTab(page).click();
-  await pastSearch(page).click();
 
   const first = pastResults(page).locator('tr[data-row-key="110010@2026-10-14"]');
   await expect(first).toContainText("가상전자");
   await expect(first.locator('[data-cell="tradedMillionWon"]')).toContainText("억");
-  await expect(first.locator('[data-cell="day"]')).toHaveText("10-14");
+  await expect(pastResults(page).locator("[data-past-day]").first()).toHaveText("10월 14일 (수)1종목");
   await expect(first.locator('[data-cell="close"]')).toContainText("64,000");
   await expect(first.locator('[data-cell="changeRate"]')).toContainText("4.1");
   expect(screener.historyRequests()[0]!.screen.conditions).toMatchObject([
@@ -273,7 +271,6 @@ test("분봉 내 지표 조건은 과거 탭에서 이유를 보이고 검색하
   await pastTab(page).click();
 
   await expect(panel(page).getByRole("alert", { name: "과거 실행 불가" })).toContainText("분봉 조건은 지난 날짜에는 실행할 수 없습니다");
-  await expect(pastSearch(page)).toBeDisabled();
   await page.keyboard.press("Control+Enter");
   expect(screener.historyRequests()).toEqual([]);
 });
@@ -294,7 +291,6 @@ for (const { title, held, message } of HELD_PAST) {
 
     await expect(pastResults(page).getByText("찾지 않았습니다")).toBeVisible();
     await expect(pastResults(page).getByText(message)).toBeVisible();
-    await expect(pastSearch(page)).toBeDisabled();
     await page.keyboard.press("Control+Enter");
     expect(screener.historyRequests()).toEqual([]);
   });
@@ -309,11 +305,10 @@ test("내 지표 과거 검색이 시간 한도를 넘으면 서버의 이유를
   screener.failHistory({ error: { code: "bad_request", message, reason: null, retryAt: null, manualActionRequired: false } }, 400);
   await openChart(page);
   await pastTab(page).click();
-  await pastSearch(page).click();
   await expect(pastResults(page)).toContainText(message);
 
   screener.showHistory(PAST_SIGNALS);
-  await pastSearch(page).click();
+  await page.keyboard.press("Control+Enter");
   await expect(pastResults(page).locator("tr[data-row-key]")).toHaveCount(2);
   await expect(pastResults(page)).not.toContainText(message);
 });

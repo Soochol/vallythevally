@@ -1,4 +1,4 @@
-import { memo, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, memo, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Screen } from "../../api/generated/Screen";
 import type { ScreenerResult } from "../../api/generated/ScreenerResult";
 import type { ScreenerRow } from "../../api/generated/ScreenerRow";
@@ -35,6 +35,11 @@ import {
   PairCell,
 } from "../list/listRow";
 import { SymbolMark } from "../list/SymbolMark";
+import type { MenuItem } from "../menu/Menu";
+import type { ScreenerLineLevel } from "../../api/generated/ScreenerLineLevel";
+import { levelOf, useDayLines } from "./dayLines";
+import { DayPicture } from "./DayPicture";
+import { pictureNameWidth } from "./pictureWidth";
 import {
   type ColumnMaxes,
   computeColumnMaxes,
@@ -71,6 +76,8 @@ interface ResultRowProps {
   readonly asOf: ScreenerResult["asOf"];
   readonly activeExtra: readonly ScreenerExtraColumn[];
   readonly matchedTotal: number;
+  readonly pictured: boolean;
+  readonly level: ScreenerLineLevel | null;
   readonly showBars: boolean;
   readonly maxes: ColumnMaxes;
   readonly diffKind: RowDiffStatus["kind"];
@@ -93,6 +100,8 @@ const ResultRow = memo(function ResultRow({
   asOf,
   activeExtra,
   matchedTotal,
+  pictured,
+  level,
   showBars,
   maxes,
   diffKind,
@@ -147,6 +156,7 @@ const ResultRow = memo(function ResultRow({
         </button>
         )} />
       </td>
+      {pictured && <td aria-hidden="true" className="overflow-visible pl-3 pr-1"><DayPicture row={{ ...row, day: asOf }} level={level} /></td>}
       {activeExtra.map((col) => {
         const pad = CELL_AFTER_FIRST;
         if (col === "programNetMillionWon") {
@@ -216,6 +226,7 @@ interface Props {
   diff?: ResultTableDiff | null;
   onPurgeExited?(): void;
   onSelect(code: SymbolCode): void;
+  menuOf?(code: SymbolCode, name: string): readonly MenuItem[];
 }
 
 export const ResultTable = memo(function ResultTable({
@@ -231,6 +242,7 @@ export const ResultTable = memo(function ResultTable({
   diff = null,
   onPurgeExited,
   onSelect,
+  menuOf,
 }: Props) {
   const table = useRef<HTMLTableElement>(null);
   const menuFocusRef = useRef<HTMLElement | null>(null);
@@ -260,6 +272,7 @@ export const ResultTable = memo(function ResultTable({
     top: 0,
     height: FIRST_PAINT_HEIGHT,
     rowHeight: desktop ? desktopRowHeight : PHONE_ROW_HEIGHT,
+    width: 0,
   }));
 
   const resolveScroller = useCallback((): HTMLElement | null => {
@@ -277,7 +290,8 @@ export const ResultTable = memo(function ResultTable({
     }
     const top = Math.floor(Math.max(0, scroller.scrollTop) / rowHeight) * rowHeight;
     const height = scroller.clientHeight > 0 ? scroller.clientHeight : FIRST_PAINT_HEIGHT;
-    setViewport((prev) => (prev.top === top && prev.height === height && prev.rowHeight === rowHeight ? prev : { top, height, rowHeight }));
+    const width = scroller.clientWidth;
+    setViewport((prev) => (prev.top === top && prev.height === height && prev.rowHeight === rowHeight && prev.width === width ? prev : { top, height, rowHeight, width }));
   }, [desktop, desktopRowHeight, resolveScroller]);
 
   useLayoutEffect(() => {
@@ -431,7 +445,13 @@ export const ResultTable = memo(function ResultTable({
     ],
     [activeExtra, isMinuteResult],
   );
-  const cellCount = columns.length + (matchedTotal > 0 ? 2 : 1);
+  const priceColumnPx = LIST_COLUMN_GAP + LIST_PRICE_WIDTH + (matchedTotal === 0 ? edgePx : 0);
+  const matchedPx = matchedTotal > 0 ? LIST_COLUMN_GAP + matchedColumnPx(matchedTotal) + edgePx : 0;
+  const extraPx = activeExtra.map((column) => screenerColumnWidth(column, matched, rowFontPx) + LIST_COLUMN_GAP);
+  const nameWidth = desktop ? pictureNameWidth(viewport.width, edgePx + LIST_MARK_WIDTH + LIST_COLUMN_GAP + extraPx.reduce((sum, width) => sum + width, 0) + priceColumnPx + matchedPx) : null;
+  const pictured = nameWidth !== null;
+  const level = useMemo(() => levelOf(screen), [screen]);
+  const cellCount = columns.length + (matchedTotal > 0 ? 2 : 1) + (pictured ? 1 : 0);
   const maxes = useMemo<ColumnMaxes>(() => computeColumnMaxes(rows), [rows]);
 
   const showExitedBar = Boolean(diff && diff.exitedCount > 0 && onPurgeExited);
@@ -439,7 +459,9 @@ export const ResultTable = memo(function ResultTable({
   const range = visibleRowRange(viewport.top, viewport.height, rows.length, viewport.rowHeight, VIRTUAL_OVERSCAN);
   const topSpacerHeight = range.start * viewport.rowHeight;
   const bottomSpacerHeight = (rows.length - range.end) * viewport.rowHeight;
-  const visibleRows = rows.slice(range.start, range.end);
+  const visibleRows = useMemo(() => rows.slice(range.start, range.end), [rows, range.start, range.end]);
+  const lineRows = useMemo(() => visibleRows.map((row) => ({ symbol: row.symbol, day: asOf })), [visibleRows, asOf]);
+  useDayLines(lineRows, level, pictured);
 
   return <>
   {diff?.announcement !== undefined && (
@@ -468,19 +490,20 @@ export const ResultTable = memo(function ResultTable({
   >
     <colgroup>
       <col style={{ width: edgePx + LIST_MARK_WIDTH }} />
-      <col />
-      {activeExtra.map((col) => (
-        <col key={col} style={{ width: screenerColumnWidth(col, matched, rowFontPx) + LIST_COLUMN_GAP }} />
+      <col style={pictured ? { width: LIST_COLUMN_GAP + nameWidth } : undefined} />
+      {pictured && <col />}
+      {activeExtra.map((col, at) => (
+        <col key={col} style={{ width: extraPx[at] }} />
       ))}
-      <col style={{ width: LIST_COLUMN_GAP + LIST_PRICE_WIDTH + (matchedTotal === 0 ? edgePx : 0) }} />
-      {matchedTotal > 0 && <col style={{ width: LIST_COLUMN_GAP + matchedColumnPx(matchedTotal) + edgePx }} />}
+      <col style={{ width: priceColumnPx }} />
+      {matchedTotal > 0 && <col style={{ width: matchedPx }} />}
     </colgroup>
     <TableHead className="sticky top-0 z-[var(--z-sticky)]">
       <tr className={activeExtra.length === 0 && matchedTotal === 0 ? "sr-only" : undefined}>
         <td aria-hidden="true" />
         {columns.map(({ key, label }, index) => (
+          <Fragment key={key}>
           <th
-            key={key}
             scope="col"
             data-align={index === 0 ? "start" : "end"}
             aria-sort={sort.key !== key ? undefined : sort.descending ? "descending" : "ascending"}
@@ -488,6 +511,8 @@ export const ResultTable = memo(function ResultTable({
           >
             {label}
           </th>
+          {index === 0 && pictured && <td aria-hidden="true" />}
+          </Fragment>
         ))}
         {matchedTotal > 0 && <th scope="col" data-align="end" className={`${CELL_AFTER_FIRST} pr-[var(--win-pad-x)]`}>{MATCHED_LABEL}</th>}
       </tr>
@@ -548,6 +573,8 @@ export const ResultTable = memo(function ResultTable({
             asOf={asOf}
             activeExtra={activeExtra}
             matchedTotal={matchedTotal}
+            pictured={pictured}
+            level={level}
             showBars={showBars}
             maxes={maxes}
             diffKind={diffKind}
@@ -564,7 +591,7 @@ export const ResultTable = memo(function ResultTable({
       {bottomSpacerHeight > 0 && <tr aria-hidden="true" style={{ height: bottomSpacerHeight }}><td colSpan={cellCount} className="p-0" /></tr>}
     </tbody>
   </table>
-  {menu && menuRow && <SymbolRowMenu symbol={{ code: menuRow.symbol, name: menuRow.name }} place={menu} root={table} focusTarget={menuFocusRef}
+  {menu && menuRow && <SymbolRowMenu symbol={{ code: menuRow.symbol, name: menuRow.name }} place={menu} root={table} focusTarget={menuFocusRef} extra={menuOf?.(menuRow.symbol, menuRow.name)}
     onClose={() => setMenu((current) => current === menu ? null : current)} />}
   </>;
 });

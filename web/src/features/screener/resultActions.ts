@@ -27,6 +27,7 @@ export interface MinuteOpenSync {
 export interface ResultSignals {
   readonly list: readonly ScreenerSignal[];
   readonly asOf: KstDate;
+  readonly level?: number;
 }
 
 export interface ResultOpenOptions {
@@ -119,8 +120,8 @@ export async function openResult(
   options?: MinuteOpenSync | ResultOpenOptions,
 ): Promise<void> {
   const { minuteSync, pastDay, signals } = resolveOpenOptions(options);
-  const marked = signals && signals.list.length > 0 ? signals : null;
-  const showSignals = (chartId: WindowId, anchored: boolean) => useScreenerSignalsStore.getState().show(chartId, marked && { symbol: code, signals: marked.list, anchored });
+  const marked = signals && (signals.list.length > 0 || signals.level !== undefined) ? signals : null;
+  const showSignals = (chartId: WindowId, anchored: boolean) => useScreenerSignalsStore.getState().show(chartId, marked && { symbol: code, signals: marked.list, anchored, ...(marked.level === undefined ? {} : { level: marked.level }) });
   const { activeCell: cellId } = useSelectionStore.getState();
   const layoutState = useLayoutStore.getState();
   const senderWindow = sender === null ? undefined : layoutState.layout.windows.find((w) => w.id === sender);
@@ -169,7 +170,7 @@ export async function openResult(
       scheduleAfterOpen(seq, () => showSignals(chartId, false));
     }
   } else {
-    const day = marked?.list.reduce((latest, signal) => (signal.date > latest ? signal.date : latest), marked.list[0]!.date);
+    const day = marked?.list.reduce<KstDate | undefined>((latest, signal) => (latest === undefined || signal.date > latest ? signal.date : latest), undefined);
     for (const chart of targetCharts(sender, cellId)) {
       const chartId = chart.id;
       const intraday = isIntraday(chart.period);
@@ -179,7 +180,7 @@ export async function openResult(
           clearCellMatchedDay(chartId, { returnToLatest: false });
           if (day !== undefined && day < marked!.asOf) void jumpCellToDate(chartId, day);
         }
-        showSignals(chartId, !intraday);
+        showSignals(chartId, day !== undefined && !intraday);
       });
     }
   }

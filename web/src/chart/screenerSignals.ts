@@ -13,6 +13,7 @@ const ARROW = 5;
 const GAP = 4;
 const LINE = 14;
 const PAD = 3;
+const LEVEL_DASH = [4, 4];
 
 export interface PlacedSignals {
   readonly index: number;
@@ -49,11 +50,11 @@ class SignalPrimitive implements ISeriesPrimitive<Time> {
   private readonly views: readonly IPrimitivePaneView[] = [{
     zOrder: () => "top",
     renderer: () => ({
-      draw: (target) => target.useMediaCoordinateSpace(({ context, mediaSize }) => this.draw(context, mediaSize.height)),
+      draw: (target) => target.useMediaCoordinateSpace(({ context, mediaSize }) => this.draw(context, mediaSize.width, mediaSize.height)),
     }),
   }];
 
-  constructor(private readonly host: ChartHost, private readonly signals: readonly ScreenerSignal[]) {}
+  constructor(private readonly host: ChartHost, private readonly signals: readonly ScreenerSignal[], private readonly level: number | null) {}
 
   attached(parameter: SeriesAttachedParameter<Time>): void {
     this.attachedTo = parameter;
@@ -74,7 +75,7 @@ class SignalPrimitive implements ISeriesPrimitive<Time> {
     return this.tokens.value;
   }
 
-  private draw(context: CanvasRenderingContext2D, height: number): void {
+  private draw(context: CanvasRenderingContext2D, width: number, height: number): void {
     const attached = this.attachedTo;
     const period = this.host.view()?.period;
     if (!attached || !period) return;
@@ -87,6 +88,7 @@ class SignalPrimitive implements ISeriesPrimitive<Time> {
     context.font = `600 ${tokens.fontSize}px ${tokens.fontFamily}`;
     context.textAlign = "center";
     context.textBaseline = "middle";
+    this.drawLevel(context, attached, tokens, width);
     for (const { index, names } of placed) {
       const bar = bars[index]!;
       const x = attached.chart.timeScale().timeToCoordinate(toChartTime(bar.t));
@@ -102,14 +104,29 @@ class SignalPrimitive implements ISeriesPrimitive<Time> {
       context.lineTo(x - ARROW, base);
       context.lineTo(x + ARROW, base);
       context.fill();
-      const label = names.join(" · ");
-      const width = context.measureText(label).width + PAD * 2;
+      const label = names.filter((name) => name !== "").join(" · ");
+      if (label === "") continue;
+      const labelWidth = context.measureText(label).width + PAD * 2;
       const middle = below ? base + LINE / 2 : base - LINE / 2;
       context.fillStyle = tokens.chartBg;
-      context.fillRect(x - width / 2, middle - LINE / 2, width, LINE);
+      context.fillRect(x - labelWidth / 2, middle - LINE / 2, labelWidth, LINE);
       context.fillStyle = tokens.text;
       context.fillText(label, x, middle);
     }
+    context.restore();
+  }
+
+  private drawLevel(context: CanvasRenderingContext2D, { series }: SeriesAttachedParameter<Time>, tokens: ThemeTokens, width: number): void {
+    const y = this.level === null ? null : series.priceToCoordinate(this.level);
+    if (y === null) return;
+    context.save();
+    context.strokeStyle = tokens.accent;
+    context.lineWidth = 1;
+    context.setLineDash(LEVEL_DASH);
+    context.beginPath();
+    context.moveTo(0, Math.round(y) + 0.5);
+    context.lineTo(width, Math.round(y) + 0.5);
+    context.stroke();
     context.restore();
   }
 }
@@ -118,8 +135,8 @@ class ScreenerSignalsExtension implements ChartExtension {
   private readonly primitive: SignalPrimitive;
   private series: ReturnType<ChartHost["series"]>;
 
-  constructor(private readonly host: ChartHost, signals: readonly ScreenerSignal[]) {
-    this.primitive = new SignalPrimitive(host, signals);
+  constructor(private readonly host: ChartHost, signals: readonly ScreenerSignal[], level: number | null) {
+    this.primitive = new SignalPrimitive(host, signals, level);
     this.series = host.series();
     this.series.attachPrimitive(this.primitive);
   }
@@ -135,4 +152,4 @@ class ScreenerSignalsExtension implements ChartExtension {
   }
 }
 
-export const screenerSignalsExtension = (signals: readonly ScreenerSignal[]): ExtensionFactory => (host) => new ScreenerSignalsExtension(host, signals);
+export const screenerSignalsExtension = (signals: readonly ScreenerSignal[], level: number | null = null): ExtensionFactory => (host) => new ScreenerSignalsExtension(host, signals, level);

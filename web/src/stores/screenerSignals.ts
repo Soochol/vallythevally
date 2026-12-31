@@ -8,6 +8,7 @@ export interface CellSignals {
   readonly symbol: SymbolCode;
   readonly signals: readonly ScreenerSignal[];
   readonly anchored: boolean;
+  readonly level?: number;
 }
 
 interface ScreenerSignalsState {

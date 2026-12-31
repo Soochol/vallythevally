@@ -16,3 +16,14 @@
   background: var(--hover);
   color: var(--text);
 }
+
+.past-strip { position:relative; flex:none; height:40px; margin:var(--s1) var(--win-pad-x) 0; cursor:pointer; touch-action:none; outline:none; }
+.past-strip > svg { display:block; width:100%; height:30px; }
+.past-strip path { fill:var(--text-3); opacity:.6; }
+.past-strip-now, .past-strip-aim { position:absolute; top:0; width:1px; height:30px; background:var(--accent); pointer-events:none; }
+.past-strip-aim { background:var(--text-3); }
+.past-strip-dot { position:absolute; top:33px; width:4px; height:4px; border-radius:50%; background:var(--accent); transform:translateX(-50%); pointer-events:none; }
+.past-day, .past-day-now > span { height:32px; padding:0 var(--win-pad-x); color:var(--text-2); font-size:var(--ctrl-fs-s); font-weight:600; line-height:32px; text-align:left; white-space:nowrap; }
+:is(.past-day, .past-day-now) small { margin-left:var(--s1); color:var(--text-3); font-size:var(--fs-xs); font-weight:400; font-variant-numeric:tabular-nums; }
+.past-day-now { position:sticky; z-index:var(--z-sticky); height:0; }
+.past-day-now > span { display:block; background:var(--surface); }

@@ -91,7 +91,7 @@ async function maybeShot(page: Page, name: string) {
   await panel(page).screenshot({ path: join(dir, name) });
 }
 
-test("보통 폭(약 520px) 과거 탭: 라벨 정리·직접 고르기·매칭일 열·숨긴 열 머리·행별 선택을 확인한다", async ({ scenario, screener, page }) => {
+test("보통 폭(약 520px) 과거 탭: 들어가면 바로 찾고, 날짜별로 묶고, 기간을 바꾸면 다시 찾고, 다른 정렬은 매칭일 열이 있는 한 목록이다", async ({ scenario, screener, page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   seedLayout(scenario, 0.62);
   scenario.documents.saveScreens({ screens: [DAILY_SCREEN], revision: 1 });
@@ -122,7 +122,7 @@ test("보통 폭(약 520px) 과거 탭: 라벨 정리·직접 고르기·매칭�
   await expect(presets.getByRole("radio", { name: "6개월" })).toHaveAttribute("aria-checked", "false");
   await expect(presets.getByRole("radio", { name: "1년" })).toHaveAttribute("aria-checked", "true");
   await expect(presets.getByRole("radio", { name: "2년" })).toHaveAttribute("aria-checked", "false");
-  await expect(periodBar.getByRole("button", { name: "검색", exact: true })).toBeVisible();
+  await expect(periodBar.getByRole("button", { name: "검색", exact: true })).toHaveCount(0);
   await expect(periodBar).not.toContainText("기간");
   await expect(periodBar).not.toContainText("~");
   await expect(periodBar).not.toContainText("2025-11-19");
@@ -143,11 +143,10 @@ test("보통 폭(약 520px) 과거 탭: 라벨 정리·직접 고르기·매칭�
   await expect(presets.getByRole("radio", { name: "6개월" })).toHaveAttribute("aria-checked", "false");
   await expect(presets.getByRole("radio", { name: "1년" })).toHaveAttribute("aria-checked", "false");
   await expect(presets.getByRole("radio", { name: "2년" })).toHaveAttribute("aria-checked", "false");
-  expect(screener.historyRequests()).toHaveLength(0);
-
-  await periodBar.getByRole("button", { name: "검색", exact: true }).click();
-  await pollSaved(() => screener.historyRequests().length).toBe(1);
-  expect(screener.historyRequests()[0]).toMatchObject({
+  await pollSaved(() => screener.historyRequests().at(-1)?.from).toBe("2025-06-19");
+  expect(screener.historyRequests()[0]).toMatchObject({ from: "2025-11-19", to: "2026-11-18" });
+  const searched = screener.historyRequests().length;
+  expect(screener.historyRequests().at(-1)).toMatchObject({
     from: "2025-06-19",
     to: "2026-06-18",
     sort: "day_desc",
@@ -166,20 +165,16 @@ test("보통 폭(약 520px) 과거 탭: 라벨 정리·직접 고르기·매칭�
   await expect(headerSection).not.toContainText("2025-11-19");
   await expect(headerSection).not.toContainText("2026-11-18");
   await expect(headerSection).not.toContainText("같은 종목은 처음 든 날만");
-  await expect(headerSection).not.toContainText("7,485건");
+  await expect(headerSection.getByTitle("이 조건까지 검색된 건수")).toHaveText("7,485건");
   await expect(headerSection).not.toContainText("2,358종목");
   await expect(resultSummary(page)).toHaveCount(0);
-  await expect(pastResults.locator("tr.scr-day")).toHaveCount(0);
+  await expect(pastResults.locator("[data-past-day]")).toHaveText(["11월 18일 (수)3종목", "10월 14일 (수)1종목", "2025년 12월 22일 (월)1종목"]);
   await expect(pastResults.locator("[data-past-truncated]")).toHaveCount(0);
 
-  await expect(novSame.locator('[data-cell="day"]')).toHaveText("11-18");
-  await expect(otherYear.locator('[data-cell="day"]')).toHaveText("2025-12-22");
-  const dayBox = await novSame.locator('[data-cell="day"]').boundingBox();
-  const priceBox = await novSame.locator('[data-cell="close"]').boundingBox();
-  expect(dayBox && priceBox && dayBox.x + dayBox.width <= priceBox.x).toBe(true);
+  await expect(pastResults.locator('[data-cell="day"]')).toHaveCount(0);
   const headRow = pastResults.locator("thead tr");
   await expect(headRow).toHaveClass(/\bsr-only\b/);
-  await expect(headRow.locator('th[scope="col"]')).toHaveText(["종목", "매칭일", "종가"]);
+  await expect(headRow.locator('th[scope="col"]')).toHaveText(["종목", "종가"]);
   await expect(panel(page).getByRole("button", { name: "정렬: 매칭일 내림차순" })).toBeVisible();
 
   await octSame.click();
@@ -193,22 +188,25 @@ test("보통 폭(약 520px) 과거 탭: 라벨 정리·직접 고르기·매칭�
   await panel(page).getByRole("button", { name: "정렬: 매칭일 내림차순" }).click();
   await page.getByRole("menu", { name: "과거 결과 정렬", exact: true }).getByRole("menuitemradio", { name: "등락률" }).click();
   await expect(headRow).toHaveClass(/\bsr-only\b/);
-  await expect(pastResults.locator('tr[data-row-key="110030@2026-11-18"] [data-cell="day"]')).toHaveText("11-18");
+  await expect(pastResults.locator("[data-past-day]")).toHaveCount(0);
+  const dated = pastResults.locator('tr[data-row-key="110030@2026-11-18"]');
+  await expect(dated.locator('[data-cell="day"]')).toHaveText("11-18");
+  await expect(otherYear.locator('[data-cell="day"]')).toHaveText("2025-12-22");
+  const dayBox = await dated.locator('[data-cell="day"]').boundingBox();
+  const priceBox = await dated.locator('[data-cell="close"]').boundingBox();
+  expect(dayBox && priceBox && dayBox.x + dayBox.width <= priceBox.x).toBe(true);
 
   await presets.getByRole("radio", { name: "6개월" }).click();
   await expect(presets.getByRole("radio", { name: "6개월" })).toHaveAttribute("aria-checked", "true");
-  expect(screener.historyRequests()).toHaveLength(1);
-
-  await page.keyboard.press("Control+Enter");
-  await pollSaved(() => screener.historyRequests().length).toBe(2);
-  expect(screener.historyRequests()[1]).toMatchObject({
+  await pollSaved(() => screener.historyRequests().length).toBe(searched + 1);
+  expect(screener.historyRequests().at(-1)).toMatchObject({
     from: "2026-05-19",
     to: "2026-11-18",
     sort: "change_rate_desc",
   });
 });
 
-test("좁은 조건검색 창(약 360px)에서도 6개월·1년·2년과 검색이 바로 보이고 최근 관측일 기준으로 고른다", async ({ scenario, screener, page }) => {
+test("좁은 조건검색 창(약 360px)에서도 6개월·1년·2년이 바로 보이고 최근 관측일 기준으로 다시 찾는다", async ({ scenario, screener, page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   seedLayout(scenario, 0.74);
   scenario.documents.saveScreens({ screens: [DAILY_SCREEN], revision: 1 });
@@ -230,7 +228,7 @@ test("좁은 조건검색 창(약 360px)에서도 6개월·1년·2년과 검색�
   await expect(presets.getByRole("radio", { name: "6개월" })).toBeVisible();
   await expect(presets.getByRole("radio", { name: "1년" })).toHaveAttribute("aria-checked", "true");
   await expect(presets.getByRole("radio", { name: "2년" })).toBeVisible();
-  await expect(periodBar.getByRole("button", { name: "검색", exact: true })).toBeVisible();
+  await expect(periodBar.getByRole("button", { name: "검색", exact: true })).toHaveCount(0);
   await expect(periodBar).not.toContainText("기간");
   await expect(periodBar).not.toContainText("~");
   await expect(periodBar).not.toContainText("같은 종목은 처음 든 날만");
@@ -249,11 +247,8 @@ test("좁은 조건검색 창(약 360px)에서도 6개월·1년·2년과 검색�
 
   await presets.getByRole("radio", { name: "2년" }).click();
   await expect(presets.getByRole("radio", { name: "2년" })).toHaveAttribute("aria-checked", "true");
-  expect(screener.historyRequests()).toHaveLength(0);
-
-  await periodBar.getByRole("button", { name: "검색", exact: true }).click();
-  await pollSaved(() => screener.historyRequests().length).toBe(1);
-  expect(screener.historyRequests()[0]).toMatchObject({
+  await pollSaved(() => screener.historyRequests().at(-1)?.from).toBe("2024-11-19");
+  expect(screener.historyRequests().at(-1)).toMatchObject({
     from: "2024-11-19",
     to: "2026-11-18",
   });
@@ -264,7 +259,7 @@ test("좁은 조건검색 창(약 360px)에서도 6개월·1년·2년과 검색�
   await expect(headerSection).not.toContainText("기간");
   await expect(headerSection).not.toContainText("~");
   await expect(headerSection).not.toContainText("같은 종목은 처음 든 날만");
-  await expect(headerSection).not.toContainText("7,485건");
+  await expect(headerSection.getByTitle("이 조건까지 검색된 건수")).toHaveText("7,485건");
   await expect(headerSection).not.toContainText("2,358종목");
 
   await maybeShot(page, "past-360.png");
@@ -282,8 +277,6 @@ test("잘린 결과는 목록 맨 끝에 건수 안내를 보이고 잘리지 �
   await expect(screenChooser(page)).toContainText("일봉 돌파");
 
   await page.getByRole("radiogroup", { name: "조건검색 기준" }).getByRole("radio", { name: "과거" }).click();
-  const searchBtn = panel(page).locator('[data-slot="period"]').getByRole("button", { name: "검색", exact: true });
-  await searchBtn.click();
   await pollSaved(() => screener.historyRequests().length).toBe(1);
 
   const pastResults = panel(page).getByRole("region", { name: "과거 결과" });
@@ -298,7 +291,7 @@ test("잘린 결과는 목록 맨 끝에 건수 안내를 보이고 잘리지 �
   expect(isAfterTable).toBe(true);
 
   screener.showHistory({ ...NOV_HISTORY, truncated: false });
-  await searchBtn.click();
+  await page.keyboard.press("Control+Enter");
   await pollSaved(() => screener.historyRequests().length).toBe(2);
   await expect(pastResults.locator("[data-past-truncated]")).toHaveCount(0);
 });
@@ -315,7 +308,6 @@ test("과거 결과 행 클릭 시 일봉 차트는 실시간을 유지하며 �
   await expect(screenChooser(page)).toContainText("일봉 돌파");
 
   await page.getByRole("radiogroup", { name: "조건검색 기준" }).getByRole("radio", { name: "과거" }).click();
-  await panel(page).locator('[data-slot="period"]').getByRole("button", { name: "검색", exact: true }).click();
   const pastResults = panel(page).getByRole("region", { name: "과거 결과" });
   const firstRow = pastResults.locator('tr[data-row-key="110010@2026-10-14"]');
   const secondRow = pastResults.locator('tr[data-row-key="110030@2026-10-08"]');
@@ -374,7 +366,7 @@ test("과거 불가 조건·시가총액 근사 안내와 거래량 기준봉 �
   await expect(alertBand).toBeVisible();
   await expect(alertBand).not.toContainText("오늘 지정 상태라");
   await expect(alertBand).toContainText("순위 조건은 지난 날짜에는 실행할 수 없습니다");
-  await expect(panel(page).locator('[data-slot="period"]').getByRole("button", { name: "검색", exact: true })).toBeDisabled();
+  expect(screener.historyRequests()).toHaveLength(0);
 
   await alertBand.getByRole("button", { name: "조건 고치기", exact: true }).click();
   const dialog = editorWindow(page);
@@ -454,9 +446,6 @@ test("상태 제외가 있는 일봉 조건식은 과거 실행이 열려 있고
   await page.getByRole("radiogroup", { name: "조건검색 기준" }).getByRole("radio", { name: "과거" }).click();
   await expect(panel(page).getByRole("alert", { name: "과거 실행 불가" })).toHaveCount(0);
 
-  const searchBtn = panel(page).locator('[data-slot="period"]').getByRole("button", { name: "검색", exact: true });
-  await expect(searchBtn).toBeEnabled();
-  await searchBtn.click();
   await pollSaved(() => screener.historyRequests().length).toBe(1);
 
   const pastResults = panel(page).getByRole("region", { name: "과거 결과" });
@@ -488,13 +477,9 @@ test("과거 모드에서 주봉·월봉 조건식은 편집기 불가 배지 �
   await expect(dialog.getByText("과거 실행 불가")).toHaveCount(0);
   await closeEditorWindow(page);
 
-  const searchButton = panel(page).locator('[data-slot="period"]').getByRole("button", { name: "검색", exact: true });
-  await expect(searchButton).toBeEnabled();
-  await searchButton.click();
-
   await pollSaved(() => screener.historyRequests().length).toBe(1);
   expect(screener.historyRequests()[0]?.screen.conditions).toEqual(WEEKLY_MONTHLY_SCREEN.conditions);
 
   const pastResults = panel(page).getByRole("region", { name: "과거 결과" });
-  await expect(pastResults.locator('tr[data-row-key="110010@2026-11-18"] [data-cell="day"]')).toHaveText("11-18");
+  await expect(pastResults.locator('tr[data-row-key="110010@2026-11-18"]')).toBeVisible();
 });

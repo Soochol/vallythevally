@@ -238,7 +238,7 @@ const INDICATOR_PRESETS: { [K in KindChoice]?: Partial<Record<FieldKey, readonly
 const BAR_COUNT_FIELDS: ReadonlySet<FieldKey> = new Set(["n", "back"]);
 const MA_FIELDS: ReadonlySet<KindChoice> = new Set(["ma_position", "ma_alignment", "ma_cross"]);
 
-function presetsOf(kind: KindChoice, field: FieldKey): { values: (period: ScreenPeriod) => readonly string[]; periodic: boolean } {
+export function presetsOf(kind: KindChoice, field: FieldKey): { values: (period: ScreenPeriod) => readonly string[]; periodic: boolean } {
   if (field === "recentBars") return { values: (period) => RECENT_BARS[period], periodic: true };
   if (BAR_COUNT_FIELDS.has(field) || (MA_FIELDS.has(kind) && (isLengthKey(field) || field === "length" || field === "fast" || field === "slow"))) return { values: (period) => BAR_COUNTS[period], periodic: true };
   const values = INDICATOR_PRESETS[kind]?.[field] ?? [];

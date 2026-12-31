@@ -277,7 +277,7 @@ const wholeRowsShown = (page: Page) => rows(page).evaluateAll((list) => list.fil
   return box.height > 0 && box.top >= top - 0.5 && box.bottom <= bottom + 0.5;
 }).length);
 
-test("조건검색 창이 754px이면 결과가 14종목 이상 보이고, 패널이 274px이면 두 종목 이상 보인다", async ({ scenario, screener, page }) => {
+test("조건검색 창이 754px이면 결과가 13종목 이상 보이고, 패널이 274px이면 두 종목 이상 보인다", async ({ scenario, screener, page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await runReady(page, scenario, screener);
   const frame = page.locator('[data-canvas-window="screener"]');
@@ -287,7 +287,7 @@ test("조건검색 창이 754px이면 결과가 14종목 이상 보이고, 패�
   });
   await frame.evaluate((el, h) => { el.style.top = "0px"; el.style.height = `${h}px`; }, 754 + chromeHeight);
   await expect.poll(() => panel(page).evaluate((el) => Math.round(el.getBoundingClientRect().height))).toBe(754);
-  expect(await wholeRowsShown(page)).toBeGreaterThanOrEqual(14);
+  expect(await wholeRowsShown(page)).toBeGreaterThanOrEqual(13);
   await frame.evaluate((el, h) => { el.style.height = `${h}px`; }, 274 + chromeHeight);
   await expect.poll(() => panel(page).evaluate((el) => Math.round(el.getBoundingClientRect().height))).toBe(274);
   expect(await wholeRowsShown(page)).toBeGreaterThanOrEqual(2);
@@ -308,9 +308,9 @@ test("최소 창 높이(내용 206px)에서도 결과 줄이 1줄 이상 온전�
 test("머리 한 줄에 조건식 이름·종목 수·조건 고치기·정렬·열이 있고 나머지 일은 이름 메뉴에 담으며, 저장은 바뀐 것이 있을 때만 보인다", async ({ scenario, screener, page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await runReady(page, scenario, screener);
-  await expect(sentenceEditor(page).getByRole("button")).toHaveCount(3);
-  await expect(resultSummary(page)).toBeVisible();
   const head = sentenceEditor(page);
+  await expect(head.locator("[data-chart-control]").first().getByRole("button")).toHaveCount(3);
+  await expect(resultSummary(page)).toBeVisible();
   await expect(head.getByRole("button", { name: "저장", exact: true })).toHaveCount(0);
   await screenChooser(page).click();
   const menu = page.getByRole("menu", { name: "조건식 고르기", exact: true });
