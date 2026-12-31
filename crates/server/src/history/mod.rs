@@ -4,6 +4,7 @@ mod kiwoom_rows;
 mod open;
 mod read;
 mod rebuild;
+mod reuse;
 mod schema;
 mod types;
 mod write;
@@ -20,6 +21,7 @@ pub use kiwoom_rows::{
 };
 pub use open::{HistoryReader, HistoryWriter};
 pub use read::{IndexDailyBarSummary, IndexDailyFingerprint, IndexDailyLoad};
+pub(crate) use reuse::{ReusedReader, shared_history_path};
 pub use types::{
     AdjustmentRatio, AdjustmentState, BasisPoints, CreditDay, DailyBar, DataKind, FillBound, ForeignHoldingDay,
     HistoryError, InvestorDay, InvestorFlows, InvestorSide, InvestorUnit, MinuteBar, MinuteDay, MinuteOfDay,

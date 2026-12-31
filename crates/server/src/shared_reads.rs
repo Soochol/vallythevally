@@ -142,6 +142,7 @@ pub use crate::symbol_logos::shown_logos;
 pub use crate::heatmap_board::board_from as heatmap_board;
 pub use crate::heatmap_flow::flow_from as heatmap_flow;
 pub use crate::watch_day::page_from as watch_day;
+pub use crate::investor_sides::{InvestorSidesBook, sides_from as investor_sides};
 pub use crate::whale_flow::{WhaleFlowBook, flow_from as whale_flow, lines_from as whale_lines};
 pub use crate::rankings::flow::{RankingFlowBook, flow_from as ranking_flow, flow_request as ranking_flow_request};
 pub use crate::kiwoom_themes::CatalogStore;

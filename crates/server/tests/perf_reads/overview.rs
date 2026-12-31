@@ -1,11 +1,11 @@
 use std::path::Path;
 
-use domain::{Feed, IndexCode, KstDate, Ohlcv, Price, Volume};
+use domain::{Feed, IndexCode, KstDate, Ohlcv, Price, StockCode, Venue, Volume};
 use market_time::kst;
 use server::api::market_overview::*;
 use server::api::{Broker as ApiBroker, IndexFutures, KstDate as ApiDate, Market, SymbolCode, UnixSeconds};
 use server::financials::store::{MARKET_DISCLOSURE_RETENTION_DAYS, MarketDisclosure, Store};
-use server::history::{DailyBar, DataKind as HistoryDataKind, FillBound, HistoryWriter};
+use server::history::{BasisPoints, DailyBar, DataKind as HistoryDataKind, FillBound, ForeignHoldingDay, HistoryWriter, InvestorDay, InvestorFlows, InvestorSide, InvestorUnit};
 use server::market_overview::{FuturesDayRecord, Sample, SampleValue};
 use server::shared_data::credit_days::{self, CreditDayRecord};
 use server::shared_data::flow_days::{self, FlowDayRecord, FlowDetail, FlowInvestors, FlowProgram};
@@ -29,6 +29,7 @@ pub const CALENDAR_EVENTS: usize = 200;
 pub const STREAK_ROWS: usize = 100;
 pub const DISCLOSURES_PER_DAY: usize = 300;
 pub const HISTORY_DAYS: usize = 120;
+pub const INVESTOR_DAYS: usize = 250;
 const CARD_PERIODS: [MarketOverviewPeriod; 4] = [MarketOverviewPeriod::Days5, MarketOverviewPeriod::Days10, MarketOverviewPeriod::Days20, MarketOverviewPeriod::Days60];
 const MARKETS: [Market; 2] = [Market::Kospi, Market::Kosdaq];
 const FINANCIAL_DB: &str = "financials.db";
@@ -237,6 +238,23 @@ async fn write_history(shared: &Path) {
         writer.put_daily_bars_and_extend(Feed::Index(IndexCode::parse(code).unwrap()), &bars, FillBound { filled_from: dates[0], earliest: None }).await.unwrap();
     }
     writer.advance_seal(HistoryDataKind::Daily, shared_boards::today()).await.unwrap();
+    let investor_dates = days(INVESTOR_DAYS);
+    let bound = FillBound { filled_from: investor_dates[0], earliest: None };
+    let traded: Vec<InvestorDay> = investor_dates
+        .iter()
+        .enumerate()
+        .flat_map(|(index, &day)| {
+            let shares = 1_000_000 + index as u64 * 1_300;
+            [(InvestorSide::Buy, InvestorUnit::Amount, shares * 60_000), (InvestorSide::Buy, InvestorUnit::Quantity, shares), (InvestorSide::Sell, InvestorUnit::Amount, shares * 61_000), (InvestorSide::Sell, InvestorUnit::Quantity, shares)]
+                .map(|(side, unit, value)| InvestorDay { day, side, unit, flows: InvestorFlows { individual: Some(value), foreign: Some(value), ..InvestorFlows::default() } })
+        })
+        .collect();
+    let holdings: Vec<ForeignHoldingDay> = investor_dates.iter().map(|&day| ForeignHoldingDay { day, shares: 3_000_000_000, weight: BasisPoints::new(4_550).unwrap() }).collect();
+    let stock = StockCode::parse(market::CHART_CODE).unwrap();
+    writer.put_investor_days_and_extend(stock, Venue::Krx, &traded, bound).await.unwrap();
+    writer.put_foreign_days_and_extend(stock, &holdings, bound).await.unwrap();
+    writer.advance_seal(HistoryDataKind::Investor, shared_boards::today()).await.unwrap();
+    writer.advance_seal(HistoryDataKind::ForeignHolding, shared_boards::today()).await.unwrap();
 }
 
 async fn write_disclosures(path: &Path, quotes: &[StockQuote]) {

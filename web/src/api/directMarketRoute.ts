@@ -37,6 +37,7 @@ const MICRO_SYMBOL_SUBPATHS: ReadonlySet<string> = new Set([
   "micro-events",
   "fresh-walls",
   "quote-totals",
+  "investor-sides",
   "quote-depth",
 ]);
 

@@ -1184,6 +1184,12 @@
       "request": "/api/symbols/005930/investor-days?from=2026-08-10&to=2026-11-06&unit=shares",
       "data": "/days/0"
     },
+    "investor-sides": {
+      "route": "/api/symbols/{code}/investor-sides",
+      "label": "개인·외국인이 산 금액과 판 금액 1년",
+      "request": "/api/symbols/005930/investor-sides",
+      "data": "/days/0/foreign/boughtWon"
+    },
     "financial-source": {
       "route": "/api/symbols/{code}/financial-source",
       "label": "재무 원자료",

@@ -1,15 +1,15 @@
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use domain::{IndexCode, KstDate};
 
-use super::db_stamp::{DbStamp, db_stamp};
+use crate::file_stamp::{DbStamp, db_stamp};
 use super::dto::{MarketOverviewPart, MarketOverviewRrgSeries, MarketOverviewScope, MarketOverviewSector};
 use super::rrg::{MAX_SERIES_DAYS, classify_quadrant, rrg_trajectory_of, sort_series};
 use crate::api::Market;
-use crate::history::{HistoryReader, IndexDailyFingerprint, IndexDailyLoad};
+use crate::history::{HistoryReader, IndexDailyFingerprint, IndexDailyLoad, ReusedReader, shared_history_path};
 use crate::sector_taxonomy::{is_tracked_sector, sector_name, tracked_sector_codes};
 use crate::shared_data::{Loaded, OverviewBody};
 
@@ -204,15 +204,9 @@ struct CachedSectorCloses {
     closes: Arc<SectorDailyCloses>,
 }
 
-struct OpenReader {
-    path: PathBuf,
-    main_identity: u64,
-    reader: HistoryReader,
-}
-
 pub(crate) struct SectorDailyCache {
     cached: Mutex<Option<CachedSectorCloses>>,
-    reader: Mutex<Option<OpenReader>>,
+    reader: ReusedReader,
     reload_lock: tokio::sync::Mutex<()>,
     warehouse_reads: AtomicU64,
     empty: Arc<SectorDailyCloses>,
@@ -222,16 +216,12 @@ impl Default for SectorDailyCache {
     fn default() -> Self {
         Self {
             cached: Mutex::new(None),
-            reader: Mutex::new(None),
+            reader: ReusedReader::default(),
             reload_lock: tokio::sync::Mutex::new(()),
             warehouse_reads: AtomicU64::new(0),
             empty: Arc::new(SectorDailyCloses::default()),
         }
     }
-}
-
-fn history_db_path(shared_dir: &Path) -> PathBuf {
-    shared_dir.join("history").join("history.db")
 }
 
 fn all_rrg_index_codes() -> Vec<IndexCode> {
@@ -264,31 +254,15 @@ impl SectorDailyCache {
         None
     }
 
-    async fn open_or_reuse_reader(&self, path: &Path, main_identity: u64) -> Option<HistoryReader> {
-        if let Some(open) = self.reader.lock().expect("창고 리더 잠금").as_ref()
-            && open.path == path
-            && open.main_identity == main_identity
-        {
-            return Some(open.reader.clone());
-        }
-        let reader = match HistoryReader::open(path).await {
-            Ok(Some(reader)) => reader,
-            Ok(None) => return None,
-            Err(error) => {
-                tracing::warn!(path = %path.display(), ?error, "업종 RRG용 시세 창고를 열지 못했습니다");
-                return None;
-            }
-        };
-        *self.reader.lock().expect("창고 리더 잠금") = Some(OpenReader {
-            path: path.to_owned(),
-            main_identity,
-            reader: reader.clone(),
-        });
-        Some(reader)
+    async fn open_reader(&self, path: &Path) -> Option<HistoryReader> {
+        self.reader.at(path).await.unwrap_or_else(|error| {
+            tracing::warn!(path = %path.display(), ?error, "업종 RRG용 시세 창고를 열지 못했습니다");
+            None
+        })
     }
 
     pub(crate) async fn load(&self, shared_dir: &Path) -> Arc<SectorDailyCloses> {
-        let path = history_db_path(shared_dir);
+        let path = shared_history_path(shared_dir);
         let Some(initial_stamp) = db_stamp(&path).await else {
             return self.empty();
         };
@@ -302,7 +276,7 @@ impl SectorDailyCache {
         if let Some(closes) = self.fast_hit(&stamp) {
             return closes;
         }
-        let Some(reader) = self.open_or_reuse_reader(&path, stamp.main.identity).await else {
+        let Some(reader) = self.open_reader(&path).await else {
             return self.empty();
         };
         let previous_fingerprint = {

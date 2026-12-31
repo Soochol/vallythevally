@@ -176,8 +176,9 @@ export function patchInvestorsWindow(w: WindowState, view: InvestorView | null):
     (w.view !== undefined &&
       nextView !== undefined &&
       w.view.unit === nextView.unit &&
-      w.view.preset === nextView.preset &&
-      w.view.period === nextView.period);
+      w.view.period === nextView.period &&
+      w.view.party === nextView.party &&
+      w.view.graph === nextView.graph);
   if (same) return w;
   const { view: _old, ...rest } = w;
   return nextView === undefined ? rest : { ...rest, view: nextView };

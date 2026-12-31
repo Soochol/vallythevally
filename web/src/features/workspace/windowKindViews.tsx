@@ -67,6 +67,6 @@ export const WINDOW_KIND_VIEWS: { readonly [K in WindowKind]: WindowKindView } =
   whale: { Icon: WINDOW_KIND_ICONS.whale, content: lazyWindow(() => import("../whale/WhaleWindow"), "WhaleWindow") },
   similar: { Icon: WINDOW_KIND_ICONS.similar, content: lazyWindow(() => import("../similar/SimilarWindow"), "SimilarWindow") },
   index_intraday: { Icon: WINDOW_KIND_ICONS.index_intraday, content: lazyWindow(() => import("../index-intraday/IndexIntradayWindow"), "IndexIntradayWindow"), head: { tools: IndexTools } },
-  investors: { Icon: WINDOW_KIND_ICONS.investors, content: lazyWindow(() => import("../investors/InvestorsWindow"), "InvestorsWindow") },
+  investors: { Icon: WINDOW_KIND_ICONS.investors, content: lazyWindow(() => import("../investors/InvestorsWindow"), "InvestorsWindow"), head: { tools: BodyTools } },
   news: { Icon: WINDOW_KIND_ICONS.news, content: lazyWindow(() => import("../news/NewsWindow"), "NewsWindow") },
 };

@@ -8,6 +8,12 @@ import { ALL_DENSITIES, applyDensity } from "./window-probes";
 test.use({ clockStart: "20261109103000" });
 
 const choose = (win: Locator, group: string, name: string) => win.page().getByRole("radiogroup", { name: group }).getByRole("radio", { name, exact: true }).click();
+const chooseUnit = async (page: Page, name: string) => {
+  await page.getByTestId("investors-settings-button").click();
+  await page.getByTestId("investors-settings").getByRole("button", { name, exact: true }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("investors-settings")).toHaveCount(0);
+};
 const topbar = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" });
 
 function shiftIso(iso: string, delta: number): string {
@@ -167,28 +173,32 @@ test("보기 설정을 바꾸면 레이아웃에 저장되고 새로고침 뒤�
   const win = page.getByTestId("investors-window");
   await expect(win).toBeVisible();
   await expect(win).toHaveAttribute("data-unit", "eok");
-  await expect(win).toHaveAttribute("data-preset", "auto");
+  await expect(win).toHaveAttribute("data-party", "all");
   await expect(win).toHaveAttribute("data-period", "d20");
+  await expect(win.getByTestId("investors-graph")).toHaveCount(0);
 
-  await choose(win, "단위", "주");
-  await choose(win, "열 구성", "주요");
-  await choose(win, "누적 기간", "60일");
+  await chooseUnit(page, "주");
+  await choose(win, "투자자", "외국인");
+  await choose(win, "기간", "60일");
+  await win.getByTestId("investors-graph-toggle").click();
 
   await saveLayout(page);
   await pollSaved(() => {
     const saved = scenario.documents.layout(DEFAULT_LAYOUT_ID).windows.find((w) => w.kind === "investors");
     return saved?.kind === "investors" ? saved.view : undefined;
-  }).toEqual({ unit: "shares", preset: "major", period: "d60" });
+  }).toEqual({ unit: "shares", period: "d60", party: "foreign", graph: true });
 
   await page.reload();
   await expect(win).toBeVisible();
   await expect(win).toHaveAttribute("data-unit", "shares");
-  await expect(win).toHaveAttribute("data-preset", "major");
+  await expect(win).toHaveAttribute("data-party", "foreign");
   await expect(win).toHaveAttribute("data-period", "d60");
+  await expect(win.getByTestId("investors-graph")).toBeVisible();
 
-  await choose(win, "단위", "억");
-  await choose(win, "열 구성", "자동");
-  await choose(win, "누적 기간", "20일");
+  await chooseUnit(page, "억");
+  await choose(win, "투자자", "모두");
+  await choose(win, "기간", "20일");
+  await win.getByTestId("investors-graph-toggle").click();
 
   await saveLayout(page);
   await pollSaved(() => {
@@ -197,7 +207,7 @@ test("보기 설정을 바꾸면 레이아웃에 저장되고 새로고침 뒤�
   }).toBeNull();
 });
 
-test("창 폭 340·640·980에서 자동 프리셋 열 수가 5·10·16으로 전환된다", async ({ page, scenario }) => {
+test("창 폭이 넓어지면 종가 열이 더해지고 그보다 넓어도 열은 늘지 않는다", async ({ page, scenario }) => {
   registerInvestorDays(scenario);
   const base = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const chart = base.windows.find((w) => w.kind === "chart");
@@ -235,8 +245,8 @@ test("창 폭 340·640·980에서 자동 프리셋 열 수가 5·10·16으로 �
 
   for (const [targetWidth, expectedCols] of [
     [340, "5"],
-    [640, "10"],
-    [980, "16"],
+    [640, "6"],
+    [980, "6"],
   ] as const) {
     const cur = scenario.documents.layout(DEFAULT_LAYOUT_ID);
     scenario.documents.saveLayout({
@@ -269,7 +279,7 @@ test("창 폭 340·640·980에서 자동 프리셋 열 수가 5·10·16으로 �
   }
 });
 
-test("단위 전환(억·백만·주), 누적 요약 바 합계, 바닥 스크롤 이전 90일 페이징이 동작한다", async ({ page, scenario }) => {
+test("단위 전환(억·백만·주), 기간 합계 줄, 바닥 스크롤 이전 90일 페이징이 동작한다", async ({ page, scenario }) => {
   const requests: Array<{ symbol: string; from: string; to: string; unit: string }> = [];
   registerInvestorDays(scenario, requests);
 
@@ -288,22 +298,22 @@ test("단위 전환(억·백만·주), 누적 요약 바 합계, 바닥 스크�
   await page.goto("/chart");
   const win = page.getByTestId("investors-window");
   const summary = win.getByTestId("investors-summary");
+  const foreignTotal = summary.locator('[data-col="foreign"] b');
   await expect(win.getByTestId("investors-table")).toBeVisible();
 
   await expect.poll(() => requests.length).toBe(1);
   expect(requests[0]?.unit).toBe("amount");
   expect(requests[0]?.to).toBe("2026-11-09");
 
-  await expect(summary.locator('[data-summary-actor="foreign"]')).toHaveAttribute("data-summary-total", "6000");
-  await expect(summary.locator('[data-summary-actor="foreign"]')).toContainText("+60억");
+  await expect(foreignTotal).toHaveText("+60.0억");
 
-  await choose(win, "단위", "백만");
-  await expect(summary.locator('[data-summary-actor="foreign"]')).toContainText("+6,000백만");
+  await chooseUnit(page, "백만");
+  await expect(foreignTotal).toHaveText("+6,000");
   expect(requests).toHaveLength(1);
 
-  await choose(win, "누적 기간", "5일");
-  await expect(summary.locator('[data-summary-actor="foreign"]')).toHaveAttribute("data-summary-total", "1500");
-  await expect(summary.locator('[data-summary-actor="foreign"]')).toContainText("+1,500백만");
+  await choose(win, "기간", "5일");
+  await expect(summary).toHaveAttribute("data-days", "5");
+  await expect(foreignTotal).toHaveText("+1,500");
 
   const scroller = win.getByTestId("investors-scroller");
   await scroller.evaluate((el) => {
@@ -312,7 +322,7 @@ test("단위 전환(억·백만·주), 누적 요약 바 합계, 바닥 스크�
 
   const [frameColor, headColor] = await Promise.all([
     win.evaluate((el) => getComputedStyle(el.closest(".dock-group, .window-frame")!).backgroundColor),
-    scroller.locator(".inv-th").evaluate((el) => getComputedStyle(el).backgroundColor),
+    scroller.locator(".inv-top").evaluate((el) => getComputedStyle(el).backgroundColor),
   ]);
   expect(headColor).toBe(frameColor);
 
@@ -320,9 +330,9 @@ test("단위 전환(억·백만·주), 누적 요약 바 합계, 바닥 스크�
   expect(requests[1]?.unit).toBe("amount");
   expect(requests[1]!.to < requests[0]!.from).toBe(true);
 
-  await choose(win, "단위", "주");
+  await chooseUnit(page, "주");
   await expect.poll(() => requests.filter((r) => r.unit === "shares").length).toBe(1);
-  await expect(summary.locator('[data-summary-actor="foreign"]')).toContainText("+15,000주");
+  await expect(foreignTotal).toHaveText("+15,000");
 });
 
 test("투자자 이력 끝과 빈 종목은 공급원 이름 없이 MM/DD부터 있습니다와 통일된 빈 상태를 보인다", async ({ page, scenario }) => {
@@ -423,27 +433,60 @@ async function openInvestorsAt(page: Page, scenario: Scenario, targetWidth: numb
   expect(Math.abs((box?.width ?? 0) - targetWidth)).toBeLessThanOrEqual(2);
 }
 
-test("요약은 개인·외국인·기관계 세 칸으로 이름·금액·연속 일수가 따로 보이고 표 가운데 세로줄이 없다", async ({ page, scenario }) => {
-  await openInvestorsAt(page, scenario, 640);
+test("그래프는 켤 때만 보이고, 그래프를 끌면 고른 날의 합계로 바뀌었다가 Esc로 돌아온다", async ({ page, scenario }) => {
+  await openInvestorsAt(page, scenario, 480);
   const win = page.getByTestId("investors-window");
-  const cards = win.getByTestId("investors-summary").locator("[data-summary-actor]");
-  await expect(cards).toHaveCount(3);
-  await expect(cards.locator(".inv-summary-label")).toHaveText(["개인", "외국인", "기관계"]);
-  await expect(cards.locator(".inv-summary-val")).toHaveText(["−40억", "+60억", "−20억"]);
-  await expect(cards.locator(".inv-summary-note")).toHaveText(["65일 연속 순매도", "65일 연속 순매수", "65일 연속 순매도"]);
-  await expect(cards.first()).toHaveClass(/win-card/);
+  await expect(win.getByTestId("investors-summary")).toBeVisible();
+  await win.getByTestId("investors-graph-toggle").click();
+  const graph = win.getByTestId("investors-graph");
+  await expect(graph).toBeVisible();
+  await expect(win.getByTestId("investors-summary")).toHaveCount(0);
+  await expect(graph.locator("[data-line-end] b")).toHaveText(["−40.0억", "+60.0억", "−20.0억"]);
 
-  const lines = await win.evaluate((root) => {
-    const cells = [...root.querySelectorAll<HTMLElement>(".inv-cell")];
-    return {
-      count: cells.length,
-      verticalLines: cells.filter((cell) => parseFloat(getComputedStyle(cell).borderLeftWidth) > 0 || parseFloat(getComputedStyle(cell).borderRightWidth) > 0).length,
-      groupEdges: root.querySelectorAll("[data-group-edge]").length,
-    };
-  });
-  expect(lines.count).toBeGreaterThan(0);
-  expect(lines.verticalLines).toBe(0);
-  expect(lines.groupEdges).toBe(0);
+  const box = (await graph.boundingBox())!;
+  await page.mouse.move(box.x + 100, box.y + 80);
+  await expect(graph.getByTestId("investors-graph-aim")).toBeVisible();
+  await expect(win.locator('[data-testid="investors-row"][data-aimed]')).toHaveCount(1);
+  await page.mouse.move(box.x + 100, box.y - 40);
+  await expect(graph.getByTestId("investors-graph-aim")).toHaveCount(0);
+  await page.mouse.move(box.x + 100, box.y + 80);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 200, box.y + 80, { steps: 4 });
+  await page.mouse.up();
+  await expect(win.getByTestId("investors-clear")).toBeVisible();
+  const picked = await win.locator('[data-testid="investors-row"][data-picked="in"]').count();
+  expect(picked).toBeGreaterThan(1);
+  await expect(win.getByTestId("investors-info")).toContainText(`${picked}일`);
+  await expect(graph.locator('[data-line-end="foreign"] b')).toHaveText(`+${(picked * 3).toFixed(1)}억`);
+  await page.keyboard.press("Escape");
+  await expect(win.getByTestId("investors-clear")).toHaveCount(0);
+  await page.mouse.move(box.x + 100, box.y - 40);
+  await expect(graph.locator('[data-line-end="foreign"] b')).toHaveText("+60.0억");
+});
+
+test("외국인을 고르면 산 금액과 판 금액, 평균가와 보유율을 보인다", async ({ page, scenario }) => {
+  scenario.on(
+    (url) => url.pathname === "/api/symbols/005930/investor-sides",
+    () => ({
+      body: {
+        symbol: "005930",
+        days: [
+          { day: "2026-11-05", individual: null, foreign: { boughtWon: 6_000_000_000, boughtShares: 100_000, soldWon: 5_000_000_000, soldShares: 80_000 }, foreignWeightBp: 4_500 },
+          { day: "2026-11-06", individual: null, foreign: { boughtWon: 6_000_000_000, boughtShares: 100_000, soldWon: 5_000_000_000, soldShares: 80_000 }, foreignWeightBp: 4_550 },
+        ],
+      },
+    }),
+  );
+  await openInvestorsAt(page, scenario, 480);
+  const win = page.getByTestId("investors-window");
+  await choose(win, "투자자", "외국인");
+  const row = win.locator('[data-testid="investors-row"][data-day="2026-11-06"]');
+  await expect(row.locator('[data-col="bought"]')).toHaveText("60.0억");
+  await expect(row.locator('[data-col="sold"]')).toHaveText("50.0억");
+  await expect(win.locator('[data-testid="investors-row"][data-day="2026-11-09"] [data-col="bought"]')).toHaveText("—");
+  await expect(win.locator("[data-figure=bought-average]")).toContainText("60,000");
+  await expect(win.locator("[data-figure=sold-average]")).toContainText("62,500");
+  await expect(win.locator("[data-figure=foreign-weight]")).toContainText("45.50%");
 });
 
 test("일별 투자자 창 머리의 종목 이름은 굵기 600이고 고른 보기 항목은 본문색이다", async ({ page, scenario }) => {
@@ -490,19 +533,14 @@ test("일별 투자자의 줄과 단추는 최소 폭과 모든 밀도에서 겹
     const outside = items.filter((item) => item.box.left < rootBox.left - 0.5 || item.box.right > rootBox.right + 0.5 || item.box.width === 0).map((item) => item.name);
     const firstCell = root.querySelector<HTMLElement>(".inv-th > .inv-cell")!;
     const firstDataCell = root.querySelector<HTMLElement>("[data-testid=investors-row] > .inv-cell")!;
-    const summaryCards = [...root.querySelectorAll<HTMLElement>(".inv-summary-item")].map((card) => card.getBoundingClientRect());
-    const cardOverlap = summaryCards.some((card, index) => index > 0 && card.left < summaryCards[index - 1]!.right - 0.5);
-    const cardOutside = summaryCards.some((card) => card.left < rootBox.left - 0.5 || card.right > rootBox.right + 0.5);
-    const clipped = [...root.querySelectorAll<HTMLElement>(".inv-summary-label, .inv-summary-val")].filter((node) => node.scrollWidth > node.clientWidth + 1).map((node) => node.textContent);
+    const clipped = [...root.querySelectorAll<HTMLElement>(".inv-sum > .inv-cell, .inv-info")].filter((node) => node.scrollWidth > node.clientWidth + 1).map((node) => node.textContent);
     return {
       toolbarHeights: rows.map((row) => Math.round(row.height)),
       overlaps,
       outside,
       buttonsOutside: buttons.some((box) => box.left < rootBox.left - 0.5 || box.right > rootBox.right + 0.5),
       headLeft: Math.round(firstCell.getBoundingClientRect().left - rootBox.left + parseFloat(getComputedStyle(firstCell).paddingLeft)),
-      dayPadding: parseFloat(getComputedStyle(firstDataCell).paddingLeft),
-      cardOverlap,
-      cardOutside,
+      dayLeft: Math.round(firstDataCell.getBoundingClientRect().left - rootBox.left),
       clipped,
     };
   });
@@ -519,18 +557,16 @@ test("일별 투자자의 줄과 단추는 최소 폭과 모든 밀도에서 겹
       expect(fit.overlaps, note).toEqual([]);
       expect(fit.outside, note).toEqual([]);
       expect(fit.buttonsOutside, note).toBe(false);
-      expect(fit.cardOverlap, note).toBe(false);
-      expect(fit.cardOutside, note).toBe(false);
       expect(fit.clipped, note).toEqual([]);
       if (density === "compact" || density === "normal") {
         expect(fit.headLeft, note).toBe(12);
-        expect(fit.dayPadding, note).toBe(12);
+        expect(fit.dayLeft, note).toBe(12);
       }
     }
   }
 });
 
-test("일별 투자자는 최소 폭 300px의 모든 밀도에서 개인·외국인·기관계 세 열이 값이 잘리지 않은 채 창 안에 들어온다", async ({ page, scenario }) => {
+test("일별 투자자는 최소 폭 300px의 모든 밀도에서 개인·외국인·기관 세 열이 값이 잘리지 않은 채 창 안에 들어온다", async ({ page, scenario }) => {
   await openInvestorsAt(page, scenario, 300);
   const win = page.getByTestId("investors-window");
   for (const density of ALL_DENSITIES) {
@@ -538,7 +574,7 @@ test("일별 투자자는 최소 폭 300px의 모든 밀도에서 개인·외국
     const fit = await win.evaluate((root) => {
       const rootBox = root.getBoundingClientRect();
       const scroller = root.querySelector<HTMLElement>("[data-testid=investors-scroller]")!;
-      const rows = [root.querySelector(".inv-th")!, ...[...root.querySelectorAll("[data-testid=investors-row]")].slice(0, 3)];
+      const rows = [root.querySelector(".inv-th")!, root.querySelector(".inv-sum")!, ...[...root.querySelectorAll("[data-testid=investors-row]")].slice(0, 3)];
       const cells = rows.flatMap((row) => ["individual", "foreign", "institution"].map((key) => row.querySelector<HTMLElement>(`[data-col=${key}]`)));
       const textOf = (cell: HTMLElement) => {
         const range = document.createRange();
@@ -546,7 +582,6 @@ test("일별 투자자는 최소 폭 300px의 모든 밀도에서 개인·외국
         return range.getBoundingClientRect();
       };
       return {
-        preset: root.querySelector("[data-testid=investors-table]")!.getAttribute("data-resolved-preset"),
         missing: cells.filter((cell) => cell === null).length,
         outside: cells.filter((cell) => cell !== null && (textOf(cell).right > rootBox.right + 0.5 || textOf(cell).left < rootBox.left - 0.5)).map((cell) => cell!.textContent),
         clipped: cells.filter((cell) => cell !== null && cell.scrollWidth > cell.clientWidth + 1).map((cell) => cell!.textContent),
@@ -554,7 +589,6 @@ test("일별 투자자는 최소 폭 300px의 모든 밀도에서 개인·외국
       };
     });
     const note = `${density} ${JSON.stringify(fit)}`;
-    expect(fit.preset, note).toBe("summary-narrow");
     expect(fit.missing, note).toBe(0);
     expect(fit.outside, note).toEqual([]);
     expect(fit.clipped, note).toEqual([]);

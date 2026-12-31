@@ -693,12 +693,12 @@ pub enum InvestorViewUnit {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, TS)]
 #[serde(rename_all = "lowercase")]
 #[ts(export)]
-pub enum InvestorPreset {
+pub enum InvestorParty {
     #[default]
-    Auto,
-    Summary,
-    Major,
     All,
+    Individual,
+    Foreign,
+    Institution,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, TS)]
@@ -709,6 +709,7 @@ pub enum InvestorPeriod {
     #[default]
     D20,
     D60,
+    Y1,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
@@ -716,15 +717,19 @@ pub enum InvestorPeriod {
 #[ts(export)]
 pub struct InvestorView {
     pub unit: InvestorViewUnit,
-    pub preset: InvestorPreset,
     pub period: InvestorPeriod,
+    #[serde(default)]
+    pub party: InvestorParty,
+    #[serde(default)]
+    pub graph: bool,
 }
 
 impl InvestorView {
     pub const DEFAULT: Self = Self {
         unit: InvestorViewUnit::Eok,
-        preset: InvestorPreset::Auto,
         period: InvestorPeriod::D20,
+        party: InvestorParty::All,
+        graph: false,
     };
 
     pub const fn is_default(self) -> bool {
@@ -732,8 +737,9 @@ impl InvestorView {
             self,
             Self {
                 unit: InvestorViewUnit::Eok,
-                preset: InvestorPreset::Auto,
                 period: InvestorPeriod::D20,
+                party: InvestorParty::All,
+                graph: false,
             }
         )
     }
