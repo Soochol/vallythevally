@@ -39,7 +39,7 @@ export const PERIOD_SELECT_OPTIONS: readonly SelectOption<ScreenPeriod>[] = [
 
 const DISPLAY_NUMBER = /^([+\-−]?)(0|[1-9]\d*|[1-9]\d{0,2}(?:,\d{3})+)(?:\.(\d+))?$/;
 
-function formatNumberDisplay(raw: string): string {
+export function formatNumberDisplay(raw: string): string {
   const match = DISPLAY_NUMBER.exec(raw.trim());
   if (!match) return raw;
   const [, sign = "", whole = "", fraction] = match;

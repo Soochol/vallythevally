@@ -205,10 +205,9 @@ test("과거 탭에서 코드로 만든 조건도 바로 찾는다", async ({ sc
   await page.getByRole("radiogroup", { name: "조건검색 기준" }).getByRole("radio", { name: "과거" }).click();
   await expandEditor(page);
   await createFromCode(page);
-  expect(screener.historyRequests()).toEqual([]);
+  expect(screener.historyRequests().map((request) => request.screen.conditions.length)).toEqual([1]);
   await source(page).fill(SIGNALS);
-  await expect.poll(() => screener.historyRequests().length).toBe(1);
-  expect(screener.historyRequests()[0]!.screen.conditions).toHaveLength(2);
+  await expect.poll(() => screener.historyRequests().at(-1)?.screen.conditions.length).toBe(2);
 });
 
 test("쓰다 만 코드가 있는 채로 닫으면 줄은 사라지고 이어 쓰기로 그 코드를 다시 열어 조건을 만든다", async ({ scenario, screener, page }) => {

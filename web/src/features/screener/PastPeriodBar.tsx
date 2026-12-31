@@ -1,6 +1,7 @@
 import { type RefObject, useCallback, useRef, useState } from "react";
 import type { KstDate } from "../../api/generated/KstDate";
 import { parseKstDate } from "../../chart/jumpDate";
+import { SpinnerIcon } from "../../ui/icons";
 import { Popover } from "../../ui/Popover";
 import { PopoverFrame } from "../overlay/PopoverFrame";
 import { Segmented, type SegmentedOption } from "../ui/Segmented";
@@ -112,24 +113,20 @@ export interface PastPeriodBarProps {
   readonly range: PastDateRange;
   readonly maxDay: KstDate;
   readonly searching: boolean;
-  readonly disabled: boolean;
   readonly customOpen: boolean;
   readonly customFocusTarget: RefObject<HTMLElement | null>;
   readonly onCloseCustom: () => void;
   readonly onChange: (range: PastDateRange) => void;
-  readonly onSearch: () => void;
 }
 
 export function PastPeriodBar({
   range,
   maxDay,
   searching,
-  disabled,
   customOpen,
   customFocusTarget,
   onCloseCustom,
   onChange,
-  onSearch,
 }: PastPeriodBarProps) {
   const root = useRef<HTMLDivElement>(null);
   const activePreset = detectPastPreset(range.from, range.to, maxDay);
@@ -142,8 +139,6 @@ export function PastPeriodBar({
     onChange(next);
     onCloseCustom();
   }, [onChange, onCloseCustom]);
-
-  const searchDisabled = disabled || searching;
 
   return (
     <div
@@ -162,16 +157,7 @@ export function PastPeriodBar({
         onChange={applyPreset}
       />
       <span className="flex min-w-0 flex-1" />
-      <button
-        type="button"
-        className="btn-primary btn-sm flex-none disabled:text-[var(--text-off)]"
-        disabled={searchDisabled}
-        title="검색 (Ctrl+Enter)"
-        aria-keyshortcuts="Control+Enter"
-        onClick={onSearch}
-      >
-        {searching ? "검색 중" : "검색"}
-      </button>
+      {searching && <span role="status" className="flex items-center gap-1 text-xs text-text-3"><SpinnerIcon size={10} />찾는 중</span>}
       {customOpen && (
         <CustomPeriodPopover
           anchor={root}

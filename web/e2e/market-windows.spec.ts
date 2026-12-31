@@ -389,7 +389,7 @@ test("창 머리는 40px이고 시세 창끼리 종목명 글자 크기가 같�
   };
 
   await activateWindow(page, "관심종목");
-  await page.locator('aside[aria-label="관심종목"]').evaluate((el) => { el.style.flex = "none"; el.style.width = "420px"; });
+  await page.locator('aside[aria-label="관심종목"]').evaluate((el) => { el.style.flex = "none"; el.style.width = "520px"; el.style.maxWidth = "520px"; });
   expect(await heightOf(windowHeaderById(page, "watchlist"))).toBe(40);
   expect(await heightOf(page.locator('aside[aria-label="관심종목"] [data-list-head]'))).toBe(22);
 

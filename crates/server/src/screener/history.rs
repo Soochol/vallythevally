@@ -2,7 +2,7 @@
 mod eval;
 
 use std::cmp::Ordering;
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::ops::Range;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering as AtomicOrdering};
 use std::time::{Duration, Instant};
@@ -22,7 +22,7 @@ use super::period::CalendarPeriod;
 use super::rules::{Invalid, RunnableScreen};
 use super::store::{MicroSums, StoreError, exclusion_mask, price_of};
 use crate::api::{
-    self, BarField, Condition, ExcludeKind, Screen, ScreenPeriod, ScreenerHistoryExcluded, ScreenerHistoryRefusal,
+    self, BarField, Condition, ExcludeKind, Screen, ScreenPeriod, ScreenerHistoryDay, ScreenerHistoryExcluded, ScreenerHistoryRefusal,
     ScreenerHistoryRefusalTarget, ScreenerHistoryResult, ScreenerHistoryRow, ScreenerHistorySort, ScreenerSignal, SymbolCode,
 };
 use crate::compute_gate::Stop;
@@ -999,6 +999,7 @@ pub(crate) fn run_history(
     }
 
     let total = all_rows.len() as u32;
+    let days = days_with_counts(edition, &all_rows, from, to);
     sort_rows(&mut all_rows, sort);
     let truncated = all_rows.len() > limit as usize;
     all_rows.truncate(limit as usize);
@@ -1012,7 +1013,16 @@ pub(crate) fn run_history(
         truncated,
         excluded,
         skipped_excludes,
+        days,
     })
+}
+
+fn days_with_counts(edition: &Edition, rows: &[ScreenerHistoryRow], from: KstDate, to: KstDate) -> Vec<ScreenerHistoryDay> {
+    let mut counts: BTreeMap<KstDate, u32> = edition.calendar().iter().copied().filter(|day| (from..=to).contains(day)).map(|day| (day, 0)).collect();
+    for row in rows {
+        *counts.entry(row.day.0).or_default() += 1;
+    }
+    counts.into_iter().map(|(day, count)| ScreenerHistoryDay { day: api::KstDate(day), count }).collect()
 }
 
 #[cfg(test)]

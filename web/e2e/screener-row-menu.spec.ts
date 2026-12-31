@@ -42,13 +42,13 @@ test.beforeEach(async ({ scenario, screener, page }) => {
 
 const openMenu = (page: Page, code: string) => rowOf(page, code).getByRole("button").click({ button: "right" });
 
-test("우클릭은 머리와 두 항목의 메뉴를 열고 칸의 종목을 바꾸지 않으며, 관심종목에 넣기는 메뉴를 둔 채 옆에 목록을 연다", async ({ scenario, page }) => {
+test("우클릭은 머리와 세 항목의 메뉴를 열고 칸의 종목을 바꾸지 않으며, 관심종목에 넣기는 메뉴를 둔 채 옆에 목록을 연다", async ({ scenario, page }) => {
   const label = await cell(page).getAttribute("aria-label");
   await openMenu(page, second!.symbol);
   await expect(menu(page)).toBeVisible();
   await expect(menu(page).locator(".pop-frame-title")).toContainText(second!.name);
   await expect(menu(page).locator(".pop-frame-aside")).toHaveText(second!.symbol);
-  await expect(menu(page).getByRole("menuitem")).toHaveText([/^관심종목에 넣기/, /^코드 복사/]);
+  await expect(menu(page).getByRole("menuitem")).toHaveText([/^관심종목에 넣기/, "이 종목이 걸린 날 보기", /^코드 복사/]);
   expect(await cell(page).getAttribute("aria-label")).toBe(label);
   await expect(rowOf(page, second!.symbol).getByRole("button")).not.toHaveAttribute("aria-current", "true");
   await page.keyboard.press("Escape");

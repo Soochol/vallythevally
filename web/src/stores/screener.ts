@@ -72,6 +72,8 @@ export function pastShownOf(run: PastRun): PastShown | null {
   return run.shown;
 }
 
+export const searchOf = ({ screen, stamp, from, to, sort }: PastSearch): PastSearch => ({ screen, stamp, from, to, sort });
+
 export const pastShownResult = (run: PastRun): ScreenerHistoryResult | null => pastShownOf(run)?.result ?? null;
 
 interface CompletedRun {

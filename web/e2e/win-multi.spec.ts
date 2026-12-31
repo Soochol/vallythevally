@@ -1,6 +1,8 @@
 import { toasts } from "./fixtures/toasts";
 import type { Locator, Page } from "@playwright/test";
 import type { LinkColor } from "../src/api/generated/LinkColor";
+import type { ScreenerFunnel } from "../src/api/generated/ScreenerFunnel";
+import type { ScreenerLines } from "../src/api/generated/ScreenerLines";
 import type { FeedBook } from "../src/api/generated/FeedBook";
 import type { Quote } from "../src/api/generated/Quote";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
@@ -353,6 +355,8 @@ function seedScreenerWindows(scenario: Scenario, windows: LayoutWindow[] = SCREE
   const ran: string[] = [];
   scenario.documents.saveScreens({ screens: [SCREEN_A, SCREEN_B], revision: 1 });
   scenario.on("/api/screener/status", () => ({ body: readyStatus() }));
+  scenario.on("/api/screener/funnel", () => ({ body: { steps: [] } satisfies ScreenerFunnel }));
+  scenario.on("/api/screener/lines", () => ({ body: { lines: [] } satisfies ScreenerLines }));
   scenario.on("/api/screener/live", (request) => {
     const id: string = request.postDataJSON().screen.id;
     ran.push(id);

@@ -73,6 +73,8 @@ mod tests {
             (Method::POST, "/api/rankings/flow"),
             (Method::GET, "/api/screener/status"),
             (Method::POST, "/api/screener/run"),
+            (Method::POST, "/api/screener/funnel"),
+            (Method::POST, "/api/screener/lines"),
             (Method::POST, "/api/backtest/run"),
             (Method::POST, "/api/patterns/similar"),
             (Method::GET, "/api/news"),

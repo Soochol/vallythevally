@@ -68,6 +68,8 @@ function setupServer(initial: Screen, found: Partial<ScreenerRow> = {}) {
   const answered = async (body: unknown) => ((await answering) ? { body } : errorResponse("합성 실패", { code: "internal", status: 500 }));
   stubFetch(({ method, pathname, json }) => {
     if (pathname === "/api/quotes") return { body: [] };
+    if (pathname === "/api/screener/funnel") return { body: { steps: [] } };
+    if (pathname === "/api/screener/lines") return { body: { lines: [] } };
     if (pathname === "/api/screener/status") return { body: STATUS };
     if (pathname === "/api/screens") {
       if (method === "PUT") doc = { revision: doc.revision + 1, screens: (json() as Screens).screens };
@@ -158,7 +160,6 @@ test("과거 탭 결과에도 맞은 조건 열이 있고 열 머리가 보인�
   await resultRow();
 
   fireEvent.click(screen.getByRole("radio", { name: "과거" }));
-  fireEvent.click(await screen.findByRole("button", { name: "검색" }));
   await waitFor(() => expect(server.historyRuns()).toBe(1));
   await waitFor(() => expect(document.querySelector('tr[data-row-key="005930@2026-11-18"]')).toBeTruthy());
 
@@ -168,12 +169,11 @@ test("과거 탭 결과에도 맞은 조건 열이 있고 열 머리가 보인�
 
 const PAST_ROW = 'tr[data-row-key="005930@2026-11-18"]';
 const matchedColumn = () => screen.queryByRole("columnheader", { name: "맞은 조건" });
-const pressSearch = () => fireEvent.click(screen.getByRole("button", { name: "검색" }));
+const searchAgain = () => fireEvent.keyDown(window, { key: "Enter", ctrlKey: true });
 
 async function searchPast() {
   await resultRow();
   fireEvent.click(screen.getByRole("radio", { name: "과거" }));
-  fireEvent.click(await screen.findByRole("button", { name: "검색" }));
   await waitFor(() => expect(document.querySelector(PAST_ROW)).toBeTruthy());
 }
 
@@ -190,10 +190,8 @@ test("과거 탭은 조건 순서를 바꾸면 다시 찾는 동안과 실패한
   renderPanel();
   await searchPast();
   expect(matchedColumn()).toBeTruthy();
-  await moveFirstConditionDown();
-
   const release = server.hold();
-  pressSearch();
+  await moveFirstConditionDown();
   await waitFor(() => expect(server.historyRuns()).toBe(2));
   expect(document.querySelector(PAST_ROW)).toBeTruthy();
   expect(matchedColumn()).toBeNull();
@@ -206,7 +204,7 @@ test("과거 탭은 조건 순서를 바꾸면 다시 찾는 동안과 실패한
   expect(document.querySelector("[data-matched-conditions]")).toBeNull();
 
   server.answer(true);
-  pressSearch();
+  searchAgain();
   await waitFor(() => expect(matchedColumn()).toBeTruthy());
 });
 
@@ -216,7 +214,7 @@ test("과거 탭은 조건식이 그대로면 다시 찾지 못해도 맞은 조
   await searchPast();
 
   server.answer(false);
-  pressSearch();
+  searchAgain();
 
   await screen.findByText(/검색하지 못했습니다/);
   expect(marksOf(document.querySelector(PAST_ROW)!)).toEqual([["1", "true"], ["2", "false"], ["3", "true"]]);
@@ -276,7 +274,6 @@ test("과거에 쓸 수 없는 조건이 또는 묶음 안에 있어도 이유�
 
   const alert = await screen.findByRole("alert", { name: "과거 실행 불가" });
   expect(alert.textContent).toContain("순위 조건은 지난 날짜에는 실행할 수 없습니다");
-  expect(screen.getByRole<HTMLButtonElement>("button", { name: "검색" }).disabled).toBe(true);
   expect(server.historyRuns()).toBe(0);
 });
 

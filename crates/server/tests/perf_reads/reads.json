@@ -175,6 +175,57 @@
       "data": "/rows",
       "scansMarket": true
     },
+    "screener-funnel": {
+      "route": "/api/screener/funnel",
+      "label": "조건별 종목 수",
+      "request": "/api/screener/funnel",
+      "body": {
+        "screen": {
+          "id": "S1",
+          "name": "신고가 거래대금",
+          "markets": [],
+          "exclude": [],
+          "conditions": [
+            {
+              "kind": "new_high",
+              "period": "D",
+              "field": "high",
+              "n": 20,
+              "recentBars": 1
+            },
+            {
+              "kind": "value_range",
+              "period": "D",
+              "recentBars": 1,
+              "field": "traded_value",
+              "min": 1000000000,
+              "max": null
+            }
+          ]
+        },
+        "past": null
+      },
+      "data": "/steps/0/near",
+      "scansMarket": true
+    },
+    "screener-lines": {
+      "route": "/api/screener/lines",
+      "label": "조건검색 종가 선",
+      "request": "/api/screener/lines",
+      "body": {
+        "rows": [
+          {
+            "symbol": "005930",
+            "day": "2026-11-06"
+          }
+        ],
+        "level": {
+          "field": "high",
+          "n": 20
+        }
+      },
+      "data": "/lines/0/closes"
+    },
     "backtest-run": {
       "route": "/api/backtest/run",
       "label": "백테스트 실행",

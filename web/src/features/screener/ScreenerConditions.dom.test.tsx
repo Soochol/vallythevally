@@ -49,6 +49,8 @@ function setupScreener(initial: Screen[] = [WEEKLY_HIGH]) {
   const runBodies: Screen[] = [];
   const api = stubFetch(({ method, pathname, json }) => {
     if (pathname === "/api/quotes") return { body: [] };
+    if (pathname === "/api/screener/funnel") return { body: { steps: [] } };
+    if (pathname === "/api/screener/lines") return { body: { lines: [] } };
     if (pathname === "/api/screener/status") return { body: STATUS };
     if (pathname === "/api/screens") {
       if (method === "PUT") {

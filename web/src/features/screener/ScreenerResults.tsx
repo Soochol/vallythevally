@@ -26,6 +26,7 @@ import { type ScreenRun, shownResult, useScreenerStore } from "../../stores/scre
 import { PenIcon, SpinnerIcon } from "../../ui/icons";
 import { useFeedBeforeConnect } from "../status/beforeConnect";
 import { SCREENER_REFRESH_TOOLTIP, useScreenerRefreshNeedsKiwoom } from "../status/marketFeed";
+import type { MenuItem } from "../menu/Menu";
 import { OverlayScrollbar } from "../ui/OverlayScrollbar";
 import type { ResultTableDiff } from "./resultDiff";
 import { matchedConditionTotal } from "./MatchedConditions";
@@ -60,9 +61,12 @@ export interface ScreenerTableSlotProps {
   readonly onPurgeExited: () => void;
   readonly onSort: (sort: ResultSort) => void;
   readonly onSelect: (code: SymbolCode) => void;
+  readonly menuOf?: (code: SymbolCode, name: string) => readonly MenuItem[];
 }
 
 export interface ResultsProps {
+  after?: ReactNode;
+  menuOf?: (code: SymbolCode, name: string) => readonly MenuItem[];
   windowId: WindowId | null;
   fittedExtra: readonly ScreenerExtraColumn[];
   renderTable?: (props: ScreenerTableSlotProps) => ReactNode;
@@ -88,6 +92,8 @@ export interface ResultsProps {
 }
 
 export function Results({
+  after,
+  menuOf,
   windowId,
   fittedExtra,
   renderTable,
@@ -208,6 +214,8 @@ export function Results({
     <>
       {renderFailureBanner()}
       <ResultList
+        after={after}
+        menuOf={menuOf}
         windowId={windowId}
         fittedExtra={fittedExtra}
         renderTable={renderTable}
@@ -332,6 +340,8 @@ interface ResultListProps extends Omit<ResultsProps, "run" | "block" | "onRun" |
 }
 
 function ResultList({
+  after,
+  menuOf,
   windowId,
   fittedExtra,
   renderTable,
@@ -381,6 +391,7 @@ function ResultList({
     onPurgeExited,
     onSort: setSort,
     onSelect,
+    menuOf,
   };
 
   return (
@@ -448,6 +459,7 @@ function ResultList({
             {left > 0 && ` 상장 기간이나 이력이 짧아 ${count(left)}종목이 빠졌습니다.`}
             {minuteUncovered > 0 && ` 분봉이 없는 ${count(minuteUncovered)}종목은 판정에서 빠졌습니다.`}
           </StatePanel>
+          {after}
         </div>
       ) : filteredRows.length === 0 ? (
         <div className="min-h-0 flex-1 overflow-y-auto">
@@ -469,7 +481,7 @@ function ResultList({
                 : "min-h-0 flex-1 overflow-y-auto overflow-x-hidden [scrollbar-width:none]"
             }
           >
-            {renderTable ? renderTable(tableProps) : <ResultTable {...tableProps} />}
+            {renderTable ? renderTable(tableProps) : <><ResultTable {...tableProps} />{after}</>}
           </div>
           {!renderTable && <OverlayScrollbar scroller={scrollRef} />}
         </>

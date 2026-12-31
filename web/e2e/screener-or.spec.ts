@@ -154,7 +154,6 @@ test("과거 탭 결과에도 맞은 조건 열이 보인다", async ({ scenario
   await page.goto("/chart");
   await openScreener(page);
   await page.getByRole("radiogroup", { name: "조건검색 기준" }).getByRole("radio", { name: "과거" }).click();
-  await panel(page).getByRole("button", { name: "검색", exact: true }).click();
 
   await expect(results(page).getByRole("columnheader", { name: "맞은 조건" })).toBeVisible();
   await expect(results(page).getByText("맞은 조건 1, 3")).toHaveCount(1);
@@ -177,8 +176,9 @@ async function searchPastAt(page: Page, screener: ScreenerScenario, width: numbe
     frame.style.left = "0px";
     frame.style.width = `${px}px`;
   }, width);
-  await panel(page).getByRole("button", { name: "검색", exact: true }).click();
   await expect(results(page).locator("tbody tr[data-row-key]")).toHaveCount(PAST_ROWS.length);
+  await panel(page).getByRole("button", { name: "정렬: 매칭일 내림차순" }).click();
+  await page.getByRole("menu", { name: "과거 결과 정렬", exact: true }).getByRole("menuitemradio", { name: "등락률" }).click();
 }
 
 const pastLayout = (page: Page) =>
@@ -218,7 +218,7 @@ for (const count of [2, 10]) {
   }
 }
 
-test("과거 탭의 넓은 창과 또는 없는 조건식은 매칭일 열과 거래대금을 그대로 둔다", async ({ scenario, screener, page }) => {
+test("과거 탭에서 등락률로 정렬한 또는 없는 조건식은 매칭일 열과 거래대금을 그대로 둔다", async ({ scenario, screener, page }) => {
   seed(scenario, screenOf([20, 60]));
   await searchPastAt(page, screener, 280);
 

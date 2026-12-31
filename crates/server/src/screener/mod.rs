@@ -5,6 +5,7 @@ mod engine;
 mod exact;
 pub mod feed;
 pub mod follow;
+pub mod funnel;
 mod history;
 mod indicator;
 mod line;
@@ -41,7 +42,7 @@ use axum::response::{IntoResponse, Json, Response};
 use axum::routing::{get, post};
 use domain::{KstDate, KstTime, Period, StockCode, TimeOfDay, Weekday};
 
-use crate::api::{self, ApiErrorBody, ApiErrorReason, FullHistory, LiveToken, RefetchMismatch, RefetchStatus, Screen, ScreenerHistoryRefused, ScreenerHistoryRequest, ScreenerHistoryResult, ScreenerLive, ScreenerLiveRequest, ScreenerResult, ScreenerStatus, ScreenerUpdate, ScreenerUpdateRequest, SymbolCode, UpdateOrigin, UpdatePhase};
+use crate::api::{self, ApiErrorBody, ApiErrorReason, FullHistory, LiveToken, RefetchMismatch, RefetchStatus, Screen, ScreenerHistoryRefused, ScreenerHistoryRequest, ScreenerFunnel, ScreenerFunnelRequest, ScreenerHistoryResult, ScreenerLines, ScreenerLinesRequest, ScreenerLive, ScreenerLiveRequest, ScreenerResult, ScreenerStatus, ScreenerUpdate, ScreenerUpdateRequest, SymbolCode, UpdateOrigin, UpdatePhase};
 use crate::bars::{BarError, BarService};
 use crate::clock::Clock;
 use crate::compute_gate::{MAX_IDLE_LANES, OPERATOR_LANE, OwnerLanes, Stop};
@@ -1648,6 +1649,8 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/api/screener/run", post(run_screen))
         .route("/api/screener/live", post(live_screen))
         .route("/api/screener/history", post(history_screen))
+        .route("/api/screener/funnel", post(funnel_of_screen))
+        .route("/api/screener/lines", post(day_lines))
         .route("/api/screener/condition-code", post(condition_code::condition_code_from))
 }
 
@@ -1760,6 +1763,17 @@ async fn history_screen(State(st): State<Arc<AppState>>, body: Body) -> Response
         Ok(result) => Json(result).into_response(),
         Err(failure) => failure.into_response(),
     }
+}
+
+async fn funnel_of_screen(State(st): State<Arc<AppState>>, body: Body) -> Result<Json<ScreenerFunnel>, HistoryFailure> {
+    let request: ScreenerFunnelRequest = read_json(body, JSON_LIMIT, "조건별 종목 수 본문").await?;
+    let sources = operator_indicators(&st, custom_indicator_ids(&request.screen)?).await?;
+    Ok(Json(st.screener.funnel(&request, sources, OPERATOR_LANE, false).await?))
+}
+
+async fn day_lines(State(st): State<Arc<AppState>>, body: Body) -> Result<Json<ScreenerLines>, ApiFailure> {
+    let request: ScreenerLinesRequest = read_json(body, JSON_LIMIT, "종가 선 본문").await?;
+    Ok(Json(st.screener.day_lines(request).await?))
 }
 
 pub enum HistoryFailure {

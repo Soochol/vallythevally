@@ -111,7 +111,7 @@ test("업데이트 상태와 조건식 결과를 표시하고 종목을 칸의 �
       ["110040", "가상정지"],
       ["110050", "가상관리"],
     ]);
-    await expect(panel(page)).not.toContainText("4종목");
+    await expect(panel(page).getByTitle("이 조건까지 검색된 종목 수")).toHaveText("4종목");
   });
 
   await test.step("지수 칸에서 행을 누르면 그 종목을 통합으로 연다", async () => {
@@ -830,9 +830,9 @@ test("순위 조건을 메뉴에서 더하고 숫자를 바꿔 실행하면 순�
     await expect(rows(page)).toHaveCount(4);
     expect(sentConditions.at(-1)).toEqual([{ kind: "rank", by: "traded_value", within: 20 }]);
     await expect(results(page).getByRole("columnheader")).toHaveText(["종목", "거래대금 순위", "현재가"]);
-    await expect(rows(page).nth(0).locator("td").nth(2)).toHaveText("3위");
-    await expect(rows(page).nth(1).locator("td").nth(2)).toHaveText("1위");
-    await expect(rows(page).nth(3).locator("td").nth(2)).toHaveText("—");
+    await expect(rows(page).nth(0).locator("td").nth(3)).toHaveText("3위");
+    await expect(rows(page).nth(1).locator("td").nth(3)).toHaveText("1위");
+    await expect(rows(page).nth(3).locator("td").nth(3)).toHaveText("—");
   });
 
   await test.step("정렬 메뉴에서 순위를 고르면 작은 순으로 정렬되고 순위가 없는 줄은 끝에 두며, 다시 고르면 큰 순이다", async () => {

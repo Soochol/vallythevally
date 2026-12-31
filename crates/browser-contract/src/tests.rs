@@ -652,6 +652,7 @@ fn screener_history_dtos_json_shape() {
             history_short: 5,
         },
         skipped_excludes: vec![],
+        days: vec![ScreenerHistoryDay { day: day(2026, 5, 4), count: 1 }],
     };
     let result_json = serde_json::to_value(&result).unwrap();
     assert_eq!(
@@ -676,7 +677,8 @@ fn screener_history_dtos_json_shape() {
                 "listedTooShort": 4,
                 "historyShort": 5
             },
-            "skippedExcludes": []
+            "skippedExcludes": [],
+            "days": [{"day": "2026-05-04", "count": 1}]
         })
     );
     assert_eq!(serde_json::from_value::<ScreenerHistoryResult>(result_json.clone()).unwrap(), result);

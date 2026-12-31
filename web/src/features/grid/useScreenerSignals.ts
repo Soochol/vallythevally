@@ -12,16 +12,17 @@ export function useScreenerSignals(ctl: RefObject<ChartController | null>, cellI
     if (stale) useScreenerSignalsStore.getState().show(cellId, null);
   }, [stale, cellId]);
   const signals = held !== null && !stale ? held.signals : null;
+  const level = held !== null && !stale ? held.level ?? null : null;
   useEffect(() => {
     if (signals === null) return;
     let detach: (() => void) | undefined;
     let left = false;
     loadScreenPart(() => import("../../chart/screenerSignals")).then(({ screenerSignalsExtension }) => {
-      if (!left) detach = ctl.current?.attach(screenerSignalsExtension(signals));
+      if (!left) detach = ctl.current?.attach(screenerSignalsExtension(signals, level));
     }, () => undefined);
     return () => {
       left = true;
       detach?.();
     };
-  }, [ctl, signals]);
+  }, [ctl, signals, level]);
 }
