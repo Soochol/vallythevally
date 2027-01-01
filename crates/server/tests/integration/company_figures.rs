@@ -76,8 +76,7 @@ fn a_payment_with_no_row_is_zero_but_an_unrecognised_row_is_unknown() {
 #[test]
 fn a_corrected_report_keeps_the_day_it_was_first_disclosed() {
     let filed = |receipt: &str, day: &str, title: &str| [("rcept_no".into(), receipt.into()), ("rcept_dt".into(), day.into()), ("report_nm".into(), title.into())].into_iter().collect();
-    let mut collection = Collection::default();
-    collection.disclosures = vec![filed(RECEIPT, "20250331", "[기재정정]분기보고서 (2024.03)"), filed("20240515000001", "20240515", "분기보고서 (2024.03)"), filed("20240101000001", "20240101", "분기보고서 (2023.09)")];
+    let mut collection = Collection { disclosures: vec![filed(RECEIPT, "20250331", "[기재정정]분기보고서 (2024.03)"), filed("20240515000001", "20240515", "분기보고서 (2024.03)"), filed("20240101000001", "20240101", "분기보고서 (2023.09)")], ..Default::default() };
     collection.reports.insert("2024/11013".into(), first_quarter(vec![]));
     let page = company_figures("005930", &ReadSnapshot { state: ReadState::Ready, security: None, collection, failure: None, reason: None });
     assert_eq!(page.quarters[0].disclosed_at.map(|day| day.0.to_string()).as_deref(), Some("2024-05-15"));

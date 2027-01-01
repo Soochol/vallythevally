@@ -154,6 +154,11 @@ class = "front-door"
 where = "crates/shared-reads"
 
 [[route]]
+path = "/api/symbols/{code}/company-figures"
+class = "front-door"
+where = "crates/shared-reads"
+
+[[route]]
 path = "/api/symbols/{code}/quote-totals"
 class = "front-door"
 where = "crates/shared-reads"
