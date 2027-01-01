@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { type ReactNode, useCallback } from "react";
 import { MemoryRouter, useLocation, useNavigate } from "react-router";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useServerModeStore } from "../../api/serverMode";
 import { applyTheme } from "../../persist/theme";
 import { DEFAULT_UI_PREFS } from "../../persist/uiState";
@@ -39,6 +39,8 @@ function setDocumentVisibility(state: DocumentVisibilityState): void {
 const findScreen = async () => import("../phone-find/screen");
 const meScreen = async () => import("../phone-me/screen");
 
+await Promise.all([findScreen(), meScreen(), ...(["heatmap", "market", "etf", "journal", "board"] as const).map(preloadPage)]);
+
 const tapTab = (label: string) =>
   fireEvent.click(within(screen.getByTestId("phone-tab-bar")).getByRole("button", { name: label }));
 const tapView = (label: string) =>
@@ -68,10 +70,6 @@ function renderWithQuery(initialEntries: string[], ui: ReactNode) {
     </QueryClientProvider>,
   );
 }
-
-beforeAll(async () => {
-  await Promise.all([findScreen(), meScreen(), ...(["heatmap", "market", "etf", "journal", "board"] as const).map(preloadPage)]);
-}, 30_000);
 
 beforeEach(() => {
   originalVisibilityState = Object.getOwnPropertyDescriptor(document, "visibilityState");

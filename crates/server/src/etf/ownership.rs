@@ -169,9 +169,9 @@ fn owned(dir: &Path, funds: &[ComparedFund], days: &[KstDate], caps: &StockCaps)
         .collect()
 }
 
-async fn stock_caps<H: EtfHost>(st: &H) -> Result<StockCaps, ApiFailure> {
+async fn stock_caps<H: EtfHost>(st: &H, codes: Vec<StockCode>) -> Result<StockCaps, ApiFailure> {
     let screener = st.etf_screener();
-    let (listed, recent) = match (screener.listed_meta().await, screener.recent_dated_closes(st.etf().catalog().stock_codes(), CLOSE_DAYS).await) {
+    let (listed, recent) = match (screener.listed_meta().await, screener.recent_dated_closes(codes, CLOSE_DAYS).await) {
         (Ok(listed), Ok(recent)) => (listed, recent),
         (Err(error), _) | (_, Err(error)) => {
             tracing::warn!(%error, "ETF가 쥔 몫을 셈할 주식 수와 일봉을 읽지 못했습니다");
@@ -196,14 +196,14 @@ impl OwnershipCache {
         };
         let mut entry = self.entry.lock().await;
         let last_close = st.etf_screener().recent_trading_days(1).await.ok().and_then(|days| days.last().copied());
-        let stamp = (st.etf().revision(), st.etf().shares().latest_day(), last_close);
+        let (revision, catalog) = st.etf().versioned_catalog();
+        let stamp = (revision, st.etf().shares().latest_day(), last_close);
         if let Some((known, owned)) = entry.as_ref()
             && *known == stamp
         {
             return Ok(owned.clone());
         }
-        let caps = stock_caps(st).await?;
-        let catalog = st.etf().catalog();
+        let caps = stock_caps(st, catalog.stock_codes()).await?;
         let shares = st.etf().shares();
         let found = {
             let dir = dir.clone();

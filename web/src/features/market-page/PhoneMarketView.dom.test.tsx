@@ -3,7 +3,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { MemoryRouter, useLocation } from "react-router";
-import { beforeAll, beforeEach, expect, test, vi } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 import { useServerModeStore } from "../../api/serverMode";
 import { createTestQueryClient, stubFetch } from "../../test/domHarness";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
@@ -12,6 +12,8 @@ import { preloadPage } from "../page-rail/PageStage";
 import { phoneScreenRegistry } from "../phone-shell/registry";
 import { MarketPage } from "./MarketPage";
 import { PhoneShell } from "../phone-shell/PhoneShell";
+
+await Promise.all([phoneScreenRegistry.preload("flow"), ...(["heatmap", "market", "etf"] as const).map(preloadPage)]);
 
 const HISTOGRAM_BUCKETS = [
   { label: "≤-10%", count: 18, sharePct: 0.7 },
@@ -272,8 +274,6 @@ function renderViewport(ui: ReactNode, { desktop, route = "/market" }: { desktop
     </QueryClientProvider>,
   );
 }
-
-beforeAll(() => Promise.all([phoneScreenRegistry.preload("flow"), ...(["heatmap", "market", "etf"] as const).map(preloadPage)]));
 
 beforeEach(() => {
   localStorage.removeItem(PHONE_STATE_STORAGE_KEY);

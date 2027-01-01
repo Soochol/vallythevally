@@ -9,7 +9,9 @@ import type { CustomDefinition } from "../lib/customDefinition";
 import { minutePeriodMinutes } from "../lib/symbol";
 import { useCustomIndicators } from "../stores/customIndicators";
 import * as script from "../wasm/script/script.js";
+import scriptWasm from "../wasm/script/script_bg.wasm?url&inline";
 import initIndicators, * as indicators from "../wasm/indicators/indicators.js";
+import indicatorsWasm from "../wasm/indicators/indicators_bg.wasm?url&inline";
 import type { CellView, ChartController, ControllerDeps } from "./ChartController";
 import { createChartControllerHarness, kst, pageOf } from "./chartControllerTestHarness";
 import type { IndicatorAlertHit } from "./indicators/alertJudge";
@@ -22,10 +24,6 @@ import type { ChartSettings, IndicatorConfig } from "./settings";
 const inlinedBytes = (url: string) => Uint8Array.from(atob(url.slice(url.indexOf(",") + 1)), (character) => character.charCodeAt(0));
 
 export async function loadAlertWasm(): Promise<void> {
-  const [{ default: indicatorsWasm }, { default: scriptWasm }] = await Promise.all([
-    import("../wasm/indicators/indicators_bg.wasm?url&inline"),
-    import("../wasm/script/script_bg.wasm?url&inline"),
-  ]);
   await initIndicators({ module_or_path: inlinedBytes(indicatorsWasm) });
   await script.default({ module_or_path: inlinedBytes(scriptWasm) });
 }

@@ -370,7 +370,7 @@ mod tests {
         let naver = NaverClient::new(base.clone()).unwrap();
         let (_keep_collecting, mut collecting) = watch::channel(false);
         assert_eq!(collect_pdf_day(&pdf_host, &server_pdf, &naver, &dir, now.kst_date(), Duration::from_millis(1), &mut collecting).await, PdfDayOutcome::default());
-        assert_eq!(pdf_host.book().revision(), 0, "독립 수신 프로세스는 아무도 읽지 않는 목록 겹침을 만들지 않는다");
+        assert_eq!(*pdf_host.book().watch_revision().borrow(), 0, "독립 수신 프로세스는 아무도 읽지 않는 목록 겹침을 만들지 않는다");
 
         let shares_host = Arc::new(StandaloneSharesHost::new(server_clock));
         let mut finished_backfills = shares_host.shares().watch_finished_backfills();
