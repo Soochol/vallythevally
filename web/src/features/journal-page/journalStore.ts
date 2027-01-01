@@ -87,6 +87,7 @@ interface JournalStoreState {
   clearFilter: (key: JournalFilterKey | "*") => void;
   setIncome: (income: IncomePeriod) => void;
   openIncomeMonth: (day: string) => void;
+  returnIncomeToThisMonth: () => void;
   setIncomeHeld: (held: boolean) => void;
   setRulesRange: (range: DayRange) => void;
   setPeriodGrain: (grain: JournalPeriodGrain) => void;
@@ -219,6 +220,7 @@ export const useJournalStore = create<JournalStoreState>((set) => ({
 
   setIncome: (income) => set({ income, incomePicked: true }),
   openIncomeMonth: (day) => set((s) => (s.incomePicked ? s : { income: openingIncomePeriod(day) })),
+  returnIncomeToThisMonth: () => set((s) => (s.incomePicked ? s : { income: openingIncomePeriod(todayKstIso()) })),
   setIncomeHeld: (incomeHeld) => set({ incomeHeld }),
   setRulesRange: (rulesRange) => set({ rulesRange }),
   setPeriodGrain: (periodGrain) => set({ periodGrain }),

@@ -5,7 +5,7 @@ import type { TradingExecution } from "../../api/generated/TradingExecution";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { useOrdersStatus } from "../../session/system";
 import { useQueryClient } from "@tanstack/react-query";
-import { addDays, MAX_CACHED_DAYS_PER_ACCOUNT } from "../../journal/historyPlan";
+import { addDays, isWeekday, MAX_CACHED_DAYS_PER_ACCOUNT } from "../../journal/historyPlan";
 import { missesSoldDay, realizedWindows, type DayRange } from "../../journal/realizedSales";
 import { useEntryContexts, useTradingExecutionHistory } from "../../journal/journalQueries";
 import { useExecutionForensics } from "../../journal/tradingApi";
@@ -157,6 +157,12 @@ function JournalContent({ tab, publicMode, desktop }: ContentProps) {
   const openIncomeMonth = useJournalStore((s) => s.openIncomeMonth);
   const seeksSoldMonth = showsIncome && !demoMode && !incomePicked;
   const [soldMonthFar, setSoldMonthFar] = useState(false);
+  const returnIncomeToThisMonth = useJournalStore((s) => s.returnIncomeToThisMonth);
+  useLayoutEffect(() => {
+    if (!showsIncome || demoMode) return;
+    setSoldMonthFar(false);
+    returnIncomeToThisMonth();
+  }, [showsIncome, demoMode, accountKey, returnIncomeToThisMonth]);
   const { removedKeys } = useJournalTags();
   const firstFillDay = addDays(fallbackToday, 1 - MAX_CACHED_DAYS_PER_ACCOUNT);
   const fillsFrom = demoMode ? firstDemoDay(fallbackToday) : firstFillDay;
@@ -363,10 +369,14 @@ function JournalContent({ tab, publicMode, desktop }: ContentProps) {
     if (!seeksSoldMonth || income === null || realizedSales === undefined) return;
     const [from, to] = income;
     if (realizedSales.some(({ day }) => day >= from && day <= to) || realTrades.some(({ exitDay }) => exitDay >= from && exitDay <= to)) return;
+    if (to >= fallbackToday && isWeekday(fallbackToday)) {
+      if (accumulated.accountKey !== accountKey || !accumulated.received.has(fallbackToday)) return;
+      if (accumulated.days.get(fallbackToday)?.some(({ side }) => side === "sell") === true) return;
+    }
     const lastSold = realizedSales.map(({ day }) => day).filter((day) => day < from).sort().at(-1);
     if (lastSold !== undefined) openIncomeMonth(lastSold);
     else setSoldMonthFar(true);
-  }, [seeksSoldMonth, income, realizedSales, realTrades, openIncomeMonth]);
+  }, [seeksSoldMonth, income, realizedSales, realTrades, accumulated, accountKey, fallbackToday, openIncomeMonth]);
   const allTrades = demoMode ? demoTrades : realTrades;
   const held = useHeldTrades({
     accountRef,

@@ -117,6 +117,22 @@ test("이번 달에 판 종목이 없으면 수익 현황은 마지막으로 판
   await expect(page.getByTestId("income-period")).toHaveText("2026년 11월");
 });
 
+test("이번 달 매도가 오늘뿐이고 실현손익에 아직 없어도 수익 현황은 이번 달에 머문다", async ({ page, scenario, kiwoom, gateway }) => {
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.clock.setSystemTime(NOW);
+  gateway.engineClockRate = HISTORY_CLOCK_RATE;
+  await showDirectMeta(page.context(), gateway);
+  setupOperatorJournalRoutes(scenario, createJournalSampleDay(NOW.getTime()));
+  const earlier = { day: "20261020", items: [BOUGHT, PART_SOLD] };
+  const fills = kiwoomFillsOf([earlier, { day: "20261211", items: [BOUGHT, PART_SOLD] }]);
+  const realized = kiwoomRealizedOf([earlier], { fee: 100, tax: 1_420 });
+  kiwoom.apiAnswer = (request) => (request.apiId === "kt00018" ? { body: balanceOf(0, 72_000) } : (realized(request) ?? fills(request)));
+  await openDirectJournal(page, kiwoom);
+  await page.goto("/journal/analytics");
+  await expect(page.getByTestId("income-row-2026-12-11")).toBeVisible();
+  await expect(page.getByTestId("income-period")).toHaveText("2026년 12월");
+});
+
 test("잔고에 없는 종목은 보유 중으로 보이지 않는다", async ({ page, scenario, kiwoom, gateway }) => {
   await page.setViewportSize({ width: 1600, height: 900 });
   await openWith({ page, scenario, kiwoom, gateway }, [BOUGHT], 0);

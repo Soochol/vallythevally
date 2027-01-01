@@ -19,7 +19,7 @@ import {
   tradeRetPct,
 } from "./journalEngine";
 import { fillOfKey, keyedFills } from "./journalFills";
-import { useJournalTags } from "./journalTags";
+import { MAX_TAGS_ON_TRADE, useJournalTags } from "./journalTags";
 import {
   JOURNAL_TFS,
   type JournalFilters,
@@ -517,6 +517,7 @@ export function PhoneJournalTradeSheet({
                     type="button"
                     className="phone-jrn-opt-btn"
                     aria-pressed={active}
+                    disabled={!active && (note?.tags.length ?? 0) >= MAX_TAGS_ON_TRADE}
                     onClick={() => onToggleTag(trade, tg)}
                   >
                     {`#${nameOf(tg)}`}

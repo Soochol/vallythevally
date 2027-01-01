@@ -1,6 +1,8 @@
 import { expect, test } from "vitest";
 import type { StoredJournalTags } from "../../persist/journalTags";
-import { MAX_SHOWN_TAGS, nameInTags, withAddedTag, withoutRemovedTags, withRemovedTag, withRenamedTag } from "./journalTags";
+import { addTag, MAX_SHOWN_TAGS, nameInTags, removeTag, renameTag, tagName, withAddedTag, withoutRemovedTags, withRemovedTag, withRenamedTag } from "./journalTags";
+import { useUiStore } from "../../stores/ui";
+import { useJournalStore } from "./journalStore";
 import type { JournalTrade } from "./journalTypes";
 
 const TAGS: StoredJournalTags = [
@@ -54,4 +56,16 @@ test("지운 태그는 앱이 처음부터 붙이는 태그에서도 빠지고 �
   const shown = withoutRemovedTags([swing, plain], new Set(["스윙"]));
   expect(shown[0]!.defaultTags).toEqual(["돌파매매"]);
   expect(shown[1]).toBe(plain);
+});
+
+test("예시 화면에서 고친 태그는 계정 설정에 저장하지 않는다", () => {
+  const before = useUiStore.getState().prefs.journalTags;
+  useJournalStore.setState({ demoMode: true });
+  const key = addTag("예시 태그")!;
+  renameTag(key, "예시 이름");
+  removeTag("스윙");
+  expect(tagName(key)).toBe("예시 이름");
+  useJournalStore.setState({ demoMode: false });
+  expect(tagName(key)).toBe(key);
+  expect(useUiStore.getState().prefs.journalTags).toBe(before);
 });

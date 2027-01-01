@@ -1,6 +1,8 @@
 import { useMemo } from "react";
+import { create } from "zustand";
 import type { StoredJournalTag, StoredJournalTags } from "../../persist/journalTags";
 import { useUiStore } from "../../stores/ui";
+import { useJournalStore } from "./journalStore";
 import { DEFAULT_TAGS, type JournalTrade } from "./journalTypes";
 
 export const MAX_TAG_NAME_CHARS = 20;
@@ -50,11 +52,15 @@ export const withRemovedTag = (tags: StoredJournalTags, key: string): StoredJour
 
 export const nameInTags = (tags: StoredJournalTags, key: string): string => tags.find((tag) => tag.key === key)?.name ?? key;
 
-const savedTags = (): StoredJournalTags => useUiStore.getState().prefs.journalTags ?? FIRST_TAGS;
+const useDemoTags = create<{ tags: StoredJournalTags }>()(() => ({ tags: FIRST_TAGS }));
+
+const inDemo = (): boolean => useJournalStore.getState().demoMode;
+
+const savedTags = (): StoredJournalTags => (inDemo() ? useDemoTags.getState().tags : (useUiStore.getState().prefs.journalTags ?? FIRST_TAGS));
 
 export const tagName = (key: string): string => nameInTags(savedTags(), key);
 
-const save = (tags: StoredJournalTags): void => useUiStore.getState().setJournalTags(tags);
+const save = (tags: StoredJournalTags): void => (inDemo() ? useDemoTags.setState({ tags }) : useUiStore.getState().setJournalTags(tags));
 
 export function addTag(rawName: string): string | null {
   const added = withAddedTag(savedTags(), rawName);
@@ -80,7 +86,10 @@ export interface JournalTags {
 }
 
 export function useJournalTags(): JournalTags {
-  const tags = useUiStore((s) => s.prefs.journalTags) ?? FIRST_TAGS;
+  const demo = useJournalStore((s) => s.demoMode);
+  const sample = useDemoTags((s) => s.tags);
+  const saved = useUiStore((s) => s.prefs.journalTags) ?? FIRST_TAGS;
+  const tags = demo ? sample : saved;
   return useMemo(() => {
     const shown = tags.filter(({ removed }) => !removed);
     return {
