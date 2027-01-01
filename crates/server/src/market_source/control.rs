@@ -416,6 +416,14 @@ mod tests {
         assert!(updates.has_changed().unwrap_or(false));
     }
 
+    fn until_asleep(thread: &std::path::Path) {
+        let limit = std::time::Instant::now() + Duration::from_secs(30);
+        while !std::fs::read_to_string(thread.join("status")).unwrap().contains("State:\tS") {
+            assert!(std::time::Instant::now() < limit, "앞선 publish가 잠금을 기다리지 않았다");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
     #[tokio::test]
     async fn a_slower_publish_does_not_overwrite_a_newer_market_source_status() {
         let (rig, follow) = control_rig_with_follow(|_| ok(serde_json::json!({"return_code": 0, "return_msg": "정상"}), None));
@@ -423,11 +431,15 @@ mod tests {
         let _ = follow.await;
         let status = rig.control.subscribe();
         let held = status.borrow();
+        let (started, thread_path) = std::sync::mpsc::channel();
         let older = std::thread::spawn({
             let control = rig.control.clone();
-            move || control.publish()
+            move || {
+                started.send(std::fs::read_link("/proc/thread-self").unwrap()).unwrap();
+                control.publish();
+            }
         });
-        std::thread::sleep(Duration::from_millis(200));
+        until_asleep(&std::path::Path::new("/proc").join(thread_path.recv().unwrap()));
         rig.keys.add_async(MIGRATED_KEY_ALIAS.to_owned(), credentials("APPKEY-1111")).await.unwrap();
         rig.control.switch.sync().await;
         drop(held);
