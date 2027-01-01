@@ -10,6 +10,7 @@ from unittest import mock
 
 import checks
 import facts
+import remote_reader
 import remote_writer
 import retrading_story
 import selection
@@ -32,12 +33,18 @@ SOURCE = {
     "flows": [], "foreign": [], "peers": [], "reasons": [], "fundamentals": {"marketCap": 1.2e12, "per": 8.1, "pbr": 0.9},
     "quarters": {"series": [{"metric": "operating_income", "points": [quarter(2025, "11014", "12166062000000"), quarter(2026, "11014", "107440482000000")]}]},
     "years": {"series": []},
-    "articles": [news("가나전자 3분기 영업이익 107조원", date="2026-12-02"), news("가나전자 수주 9,262억원"), news("가나전자 목표가 35만원")], "filings": [],
+    "market": "kospi", "index": [[20261201, 4000], [20261228, 4400]], "past": [],
+    "longBars": [[20261201 + index, 10000 + index * 200] for index in range(28)],
+    "articles": [news("가나전자 3분기 영업이익 107조원", date="2026-12-02"), news("가나전자 수주 9,262억원", date="2026-12-15"), news("가나전자 목표가 35만원")], "filings": [],
 }
+SCENES = [
+    {"from": "2026-12-01", "name": "이익 확인", "title": "이익이 크게 늘었습니다", "happened": "3분기 영업이익이 107조원으로 나왔습니다.", "thought": "많이 벌었다", "sources": ["N1"]},
+    {"from": "2026-12-14", "name": "수주", "title": "이어서 수주가 나와 주가가 올랐습니다", "happened": "9,262억원을 수주했습니다.", "thought": "일감이 늘었다", "sources": ["N2"]},
+]
 STORY = {
-    "title": "이익은 늘었습니다", "lead": "3분기 영업이익은 107조원으로 1년 전의 8.8배입니다.", "headlineSources": ["F2"],
-    "up": [{"title": "이익이 늘었다", "text": "3분기 영업이익이 107조원입니다.", "status": "확인됨", "sources": ["N1"]}],
-    "down": [], "events": [{"date": "2026-12-02", "text": "실적을 냈습니다.", "direction": "up", "sources": ["N1"]}], "watch": [], "breaks": ["이익이 줄 때"],
+    "title": "이익은 늘었습니다", "lead": "3분기 영업이익은 107조원으로 1년 전의 8.8배입니다.", "why": "이익과 주가가 함께 늘었습니다.", "headlineSources": ["F2"],
+    "yearScenes": SCENES, "fiveYearScenes": [],
+    "questions": [{"title": "4분기 이익", "when": "날짜 미정", "known": "3분기 영업이익은 107조원입니다.", "unknown": "4분기 실적은 아직 나오지 않았습니다.", "sources": ["N1"]}],
 }
 
 
@@ -68,7 +75,26 @@ class Selection(unittest.TestCase):
         self.assertEqual(len(picked), 1)
 
 
+    def test_turning_points_keep_the_ends_and_the_big_swings(self):
+        self.assertEqual(selection.turning_points([100, 130, 128, 90, 95, 140], 0.1, 9), [0, 1, 3, 5])
+        self.assertEqual(selection.turning_points([100, 130, 90, 140, 100, 101], 0.1, 3), [0, 2, 5])
+        self.assertEqual(selection.turning_points([100, 101], 0.1, 9), [0, 1])
+
+    def test_past_news_prefers_the_stock_over_the_market_and_skips_repeats(self):
+        found = [news("코스피 급락, 가나전자 3% 내려"), news("가나전자, 9천억 수주에 급등"), news("[특징주] 가나전자, 9천억 수주에 급등", "연합뉴스")]
+        self.assertEqual([item["title"] for item in selection.pick_past(found, "가나전자", [], [], set(), 1)], ["가나전자, 9천억 수주에 급등"])
+        self.assertEqual(len(selection.pick_past(found[1:], "가나전자", [], [], set(), 2)), 1)
+
+    def test_writer_gets_every_near_month_and_one_item_a_quarter_before(self):
+        months = {month: [{**news(f"{month} {score}", date=f"{month}-03"), "score": score} for score in scores] for month, scores in {"2025-01": [5], "2025-02": [8], "2025-04": [6], "2026-01": [7, 5]}.items()}
+        self.assertEqual([item["title"] for item in selection.past_for_writer(months, "2026-01")], ["2025-02 8", "2025-04 6", "2026-01 7", "2026-01 5"])
+
+
 class Facts(unittest.TestCase):
+    def test_turns_are_set_beside_the_market(self):
+        self.assertEqual(facts.turns_fact(SOURCE, SOURCE["longBars"], facts.YEAR_TURNS), "2026년 12월 1일 10,000원 → 2026년 12월 28일 15,400원(+54.0%, 같은 기간 코스피 +10.0%)")
+        self.assertEqual(facts.five_year_window(SOURCE), [])
+
     def test_losses_are_named_instead_of_divided(self):
         self.assertEqual(facts.compared(10, -5), "흑자 전환")
         self.assertEqual(facts.compared(-10, -5), "적자 확대")
@@ -113,13 +139,38 @@ class Checks(unittest.TestCase):
     def test_good_story_has_no_problem(self):
         self.assertEqual(checks.story_problems(STORY, SOURCE, facts.build(SOURCE)), [])
 
-    def test_wrong_source_advice_and_closed_day_are_caught(self):
+    def problems(self, **changes):
+        scenes = [dict(scene) for scene in SCENES]
+        scenes[1].update(changes)
+        story = {**STORY, "yearScenes": scenes}
+        return story, checks.story_problems(story, SOURCE, facts.build(SOURCE))
+
+    def test_one_wrong_scene_takes_the_whole_flow_away(self):
+        for changes in ({"from": "2026-12-31"}, {"from": "2026-12-03"}, {"title": "주가가 내렸습니다"}, {"happened": "9,999억원을 수주했습니다."}, {"sources": ["F1"]}):
+            story, problems = self.problems(**changes)
+            self.assertEqual({group for group, _, _ in problems}, {"yearScenes"}, changes)
+            self.assertEqual(checks.without_failed(story, problems)["yearScenes"], [])
+
+    def test_scene_change_starts_from_the_close_before_it(self):
+        peak = [100, 110, 120, 130, 140, 150, 164, 200, 195, 190, 188, 186, 184, 182, 180]
+        window = [[20261201 + index, close] for index, close in enumerate(peak)]
+        scenes = [{**SCENES[0], "title": "처음입니다"}, {**SCENES[1], "from": "2026-12-08", "title": "주가가 떨어졌습니다"}]
+        told = lambda: checks.scene_problems("yearScenes", scenes, window, checks.source_texts(SOURCE, []), checks.source_dates(SOURCE))
+        self.assertEqual([index for _, index, text in told() if "방향" in text], [1])
+        scenes[1]["title"] = "주가가 뛰었습니다"
+        self.assertEqual([index for _, index, text in told() if "방향" in text], [])
+
+    def test_wrong_question_is_left_out_alone(self):
         story = copy.deepcopy(STORY)
-        story["up"][0].update(text="지금이 매수 기회입니다.", sources=["N9"])
-        story["events"][0]["date"] = "2026-12-31"
+        story["questions"].append({**story["questions"][0], "unknown": "지금이 매수 기회입니다.", "sources": ["N9"]})
         problems = checks.story_problems(story, SOURCE, facts.build(SOURCE))
-        self.assertEqual({(group, index) for group, index, _ in problems}, {("up", 0), ("events", 0)})
-        self.assertEqual(checks.without_failed(story, problems)["up"], [])
+        self.assertEqual({(group, index) for group, index, _ in problems}, {("questions", 1)})
+        kept = checks.without_failed(story, problems)
+        self.assertEqual((len(kept["questions"]), len(kept["yearScenes"])), (1, 2))
+
+    def test_first_scene_opens_on_the_first_trading_day(self):
+        started = checks.with_window_starts({**STORY, "yearScenes": [{**SCENES[0], "from": "2026-11-20"}, SCENES[1]], "fiveYearScenes": SCENES}, SOURCE)
+        self.assertEqual(([scene["from"] for scene in started["yearScenes"]], started["fiveYearScenes"]), (["2026-12-01", "2026-12-14"], []))
 
 
     def test_halted_stock_must_say_so_in_the_headline(self):
@@ -132,7 +183,7 @@ class Checks(unittest.TestCase):
 class Writer(unittest.TestCase):
     def test_failed_story_is_written_once_more(self):
         wrong = copy.deepcopy(STORY)
-        wrong["up"][0]["text"] = "영업이익이 210조원입니다."
+        wrong["yearScenes"][0]["happened"] = "영업이익이 210조원입니다."
         replies, prompts = [wrong, STORY], []
 
         def asking(model, prompt):
@@ -146,6 +197,36 @@ class Writer(unittest.TestCase):
     def test_headline_that_stays_wrong_is_held(self):
         wrong = {**STORY, "lead": "영업이익이 210조원입니다."}
         self.assertTrue(writer.write_story(SOURCE, "시험", lambda model, prompt: (wrong, {"usd": 0.1}))["held"])
+
+
+class Past(unittest.TestCase):
+    def past_with_lost_bodies(self, lost):
+        bars = [[20260100 + day, 100 + day] for day in range(1, 29)] + [[20260200 + day, 100 + day] for day in range(1, 29)]
+        pages = lambda port, code, day, start, most: ([{**news(f"가나전자 {word} 수주", date=day), "id": f"{day}{word}"} for word in ("반도체 장비", "조선 기자재")], True)
+        bodies = iter([None] * lost + ["본문"] * 100)
+        borrowed = {name: value for name, value in vars(selection).items() if not name.startswith("_")}
+        with mock.patch.multiple(remote_reader, create=True, **borrowed), mock.patch.object(remote_reader, "news_pages", pages), mock.patch.object(remote_reader, "body", lambda *_: next(bodies)):
+            return remote_reader.past_news(8082, {"code": "000001", "name": "가나전자"}, bars, [], [], "2026-01", "2026-03-01", "2026-03-30")
+
+    def test_many_lost_bodies_fail_the_stock_instead_of_being_kept_as_no_news(self):
+        self.assertIsNone(self.past_with_lost_bodies(3))
+        self.assertEqual(sorted(self.past_with_lost_bodies(1)), ["2026-01", "2026-02"])
+
+    def test_story_written_in_the_old_shape_is_written_again(self):
+        with tempfile.TemporaryDirectory() as kept:
+            path = Path(kept) / "story.json"
+            retrading_story.save(path, {"story": {"up": []}})
+            self.assertIsNone(retrading_story.written(path))
+        with self.assertRaises(stored_story.NotPublishable):
+            stored_story.stored_story({"held": False, "code": "000001", "story": {"up": []}}, SOURCE)
+
+    def test_kept_months_are_reused_and_old_ones_are_dropped(self):
+        item = {**news("가나전자 수주", date="2026-11-03"), "score": 5}
+        with tempfile.TemporaryDirectory() as kept, mock.patch.object(retrading_story, "KEPT", Path(kept)):
+            retrading_story.save(retrading_story.past_path("000001"), {"through": "2026-10", "months": {"2021-11": [item], "2026-09": [{**item, "title": "지난 글"}]}})
+            source = retrading_story.with_past({**SOURCE, "since": "2026-11-01", "past": {"2026-11": [item]}})
+            self.assertEqual([found["title"] for found in source["past"]], ["지난 글", "가나전자 수주"])
+            self.assertEqual((sorted(retrading_story.known_past("000001")["months"]), retrading_story.known_past("000001")["through"]), (["2026-09", "2026-11"], "2026-11"))
 
 
 class Weekly(unittest.TestCase):
@@ -191,26 +272,22 @@ class Weekly(unittest.TestCase):
 class Publishing(unittest.TestCase):
     def source(self):
         coded = {"seq": "00012", "pressCode": "06", "categoryCode": "02"}
-        return {**SOURCE, "articles": [{**item, **coded} for item in SOURCE["articles"]], "filings": [{**news("가나전자(주) 유상증자결정", "코스피공시"), **coded}]}
+        return {**SOURCE, "articles": [{**item, **coded} for item in SOURCE["articles"]], "filings": [{**news("가나전자(주) 유상증자결정", "코스피공시"), **coded}], "past": [{**news("가나전자 공장 증설", date="2026-03-02"), **coded}]}
 
     def result(self, **changes):
-        story = {**STORY, "events": [
-            {"date": "2026-12-04", "text": "증자를 정했습니다.", "direction": "down", "sources": ["D1"]},
-            {"date": "2026-12-02", "text": "실적을 냈습니다.", "direction": "up", "sources": ["N1", "F1"]},
-        ]}
+        story = {**STORY, "yearScenes": [{**SCENES[0], "sources": ["P1", "N1"]}, {**SCENES[1], "sources": ["D1", "F1"]}], "questions": []}
         return {"code": "000001", "name": "가나전자", "date": "2026-12-30", "type": "숫자가 받쳐 주는 상승", "model": "시험", "held": False, "story": story, "facts": [{"id": "F1", "name": "주가", "text": "올랐다"}, {"id": "F2", "name": "수급", "text": "샀다"}], **changes}
 
-    def test_story_keeps_only_cited_sources_and_orders_events(self):
+    def test_story_keeps_only_cited_sources(self):
         stored = stored_story.stored_story(self.result(), self.source())
-        self.assertEqual([event["date"] for event in stored["events"]], ["2026-12-02", "2026-12-04"])
-        self.assertEqual([(item["id"], item["kind"], item["label"]) for item in stored["sources"]], [("F1", "fact", "주가"), ("N1", "article", "가나전자 3분기 영업이익 107조원"), ("D1", "filing", "가나전자(주) 유상증자결정")])
+        self.assertEqual([(item["id"], item["kind"], item["label"]) for item in stored["sources"]], [("F1", "fact", "주가"), ("N1", "article", "가나전자 3분기 영업이익 107조원"), ("D1", "filing", "가나전자(주) 유상증자결정"), ("P1", "article", "가나전자 공장 증설")])
         self.assertIsNone(stored["sources"][0]["article"])
         self.assertEqual(stored["sources"][1]["article"], {"date": "2026-12-02", "seq": "00012", "pressCode": "06", "categoryCode": "02"})
-        self.assertEqual(set(stored), {"code", "name", "date", "type", "model", "title", "lead", "up", "down", "events", "watch", "breaks", "sources"})
+        self.assertEqual(set(stored), {"code", "name", "date", "type", "model", "title", "lead", "why", "yearScenes", "fiveYearScenes", "questions", "sources"})
 
     def test_held_missing_and_unknown_source_stories_are_left_out(self):
         unknown = self.result()
-        unknown["story"]["events"][0]["sources"] = ["N99"]
+        unknown["story"]["yearScenes"][0]["sources"] = ["N99"]
         saved = {"000001": self.result(), "000002": self.result(held=True), "000003": unknown}
         with tempfile.TemporaryDirectory() as kept, mock.patch.object(retrading_story, "KEPT", Path(kept)):
             for code, result in saved.items():
@@ -234,7 +311,7 @@ class Publishing(unittest.TestCase):
             self.assertEqual(self.rows(shared), [("000001", "2026-12-29", "지난 글"), ("000001", "2026-12-30", "고친 글"), ("000002", "2026-12-30", "이익은 늘었습니다")])
             kind, model, body = self.rows(shared, "type, model, body")[0]
             self.assertEqual((kind, model), ("숫자가 받쳐 주는 상승", "시험"))
-            self.assertEqual(set(json.loads(body)), {"name", "lead", "up", "down", "events", "watch", "breaks", "sources"})
+            self.assertEqual(set(json.loads(body)), {"name", "lead", "why", "yearScenes", "fiveYearScenes", "questions", "sources"})
             self.assertEqual([path.name for path in (Path(shared) / "stock-stories").iterdir()], ["stories.db"])
 
     def test_one_refused_story_leaves_the_server_as_it_was(self):

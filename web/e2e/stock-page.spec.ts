@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import type { MoveReasons } from "../src/api/generated/MoveReasons";
 import { chartHead, chartSymbol } from "./chart-head";
-import { OLDER_STORIES, serveStockPage, STOCK, STORY } from "./fixtures/stock-page-data";
+import { OLDER_STORIES, serveStockPage, SCENED_STORY, STOCK, STORY } from "./fixtures/stock-page-data";
 import { chartReady, serveMarketData } from "./ui-audit-data";
 import { expect, openChart, SEARCH_BUTTON_TITLE, test } from "./harness";
 import { expectNoHorizontalScroll, PHONE } from "./phone";
@@ -26,6 +26,38 @@ test("이야기가 있는 종목은 내러티브, 기본적 지표, 가격과 �
   await expect(page.getByRole("navigation", { name: "이야기 날짜" })).toHaveCount(0);
   expect(await sections(page)).toEqual(["주가", "받쳐 주는 점과 걸리는 점", "다음에 확인할 것", "기본적 지표", "가격과 수급"]);
   await expect(page.getByTestId("stock-page")).toContainText("기사와 공시를 바탕으로 쓴 글입니다. 투자 권유가 아닙니다. 2026년 11월 9일 기준입니다.");
+});
+
+test("장면이 있는 이야기는 그래프에서 장면을 넘겨 보고 까닭과 아직 모르는 것을 읽는다", async ({ page, scenario }) => {
+  serveStockPage(scenario, SCENED_STORY);
+  await page.goto(ADDRESS);
+  const flow = page.getByRole("region", { name: "지나온 흐름" });
+  const scene = page.getByTestId("stock-scene");
+  await expect(flow.getByRole("heading", { level: 2 })).toHaveText("1년 동안 무슨 일이 있었나");
+  await expect(scene).toContainText("1. 11월 10일부터 3월 31일까지");
+  await expect(scene).toContainText("새 메모리로 더 벌겠다");
+  await expect(flow.getByRole("button", { name: "이전" })).toBeDisabled();
+
+  await flow.getByRole("button", { name: "다음" }).click();
+  await expect(scene).toContainText(SCENED_STORY.yearScenes[1]!.title);
+  await expect(scene).toContainText("4월 1일부터 7월 31일까지");
+  await expect(scene).toContainText("2026년 2분기, 1년 전 4.7조");
+  const box = (await page.getByTestId("stock-scene-plot").boundingBox())!;
+  await page.mouse.click(box.x + box.width * 0.95, box.y + 100);
+  await expect(scene).toContainText(SCENED_STORY.yearScenes[2]!.title);
+  await expect(flow.getByRole("button", { name: "다음" })).toBeDisabled();
+
+  await flow.getByRole("radio", { name: "5년" }).click();
+  await expect(flow.getByRole("heading", { level: 2 })).toHaveText("5년 동안 무슨 일이 있었나");
+  await expect(scene).toContainText("1. 2022년 1월부터 2024년 1월까지");
+  await expect(scene).toContainText("6,000억 → 2.8조");
+
+  await expect(page.getByRole("region", { name: "지금은 왜 이런가" })).toContainText(SCENED_STORY.why!);
+  await expect(page.getByRole("region", { name: "지금은 왜 이런가" })).toContainText("8.8배");
+  await expect(page.getByRole("region", { name: "지금은 왜 이런가" }).getByRole("img")).toHaveCount(2);
+  await expect(page.getByRole("region", { name: "아직 정해지지 않은 것" }).getByRole("listitem")).toHaveCount(2);
+  expect(await sections(page)).toEqual(["지나온 흐름", "지금은 왜 이런가", "아직 정해지지 않은 것", "기본적 지표", "가격과 수급"]);
+  await expect(plot(page)).toHaveCount(0);
 });
 
 test("지난 이야기로 넘기면 이유와 사건도 그때 글로 바뀌고 목록에서 골라 돌아온다", async ({ page, scenario }) => {

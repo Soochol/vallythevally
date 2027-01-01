@@ -105,3 +105,68 @@ def pick_filings(items):
     ranked = sorted(newest.values(), key=lambda item: item["date"], reverse=True)
     ranked.sort(key=lambda item: WEIGHT_ORDER[item["weight"]])
     return sorted(ranked[:MAX_FILINGS], key=lambda item: (item["date"], item["time"]))
+
+
+MARKET_WRAP = re.compile(r"마감체크|마켓뷰|마감시황|개장시황|코스피(?! 이전)|코스닥 (?:상승|하락)|ETF")
+MARKET_WRAP_COST = 4
+PAST_PER_NEAR_MONTH = 2
+PAST_PER_FAR_MONTH = 1
+PAST_FILING_SCORE = {"severe": 8, "bad": 5}
+
+
+def turning_points(closes, smallest, most):
+    threshold = smallest
+    while True:
+        found = zigzag(closes, threshold)
+        if len(found) <= most:
+            return found
+        threshold *= 1.15
+
+
+def zigzag(closes, threshold):
+    found, high, low, rising = [], 0, 0, None
+    for index, close in enumerate(closes):
+        high = index if close > closes[high] else high
+        low = index if close < closes[low] else low
+        if rising is not False and close <= closes[high] / (1 + threshold):
+            found.append(high)
+            rising, low = False, index
+            high = index
+        elif rising is not True and close >= closes[low] * (1 + threshold):
+            found.append(low)
+            rising, high = True, index
+            low = index
+    return sorted({0, *found, len(closes) - 1})
+
+
+def past_score(item, name, move_days):
+    kind = filing_kind(item["title"]) if is_filing(item) else None
+    if kind:
+        return PAST_FILING_SCORE.get(kind[1], 0)
+    return article_score(item, name, move_days) - (MARKET_WRAP_COST if MARKET_WRAP.search(item["title"]) else 0)
+
+
+def pick_past(items, name, aliases, longer_names, move_days, most):
+    useful = [item for item in items if explains(item, name, aliases, longer_names) or (is_filing(item) and not ROUTINE.search(item["title"]))]
+    ranked = sorted(useful, key=lambda item: (past_score(item, name, move_days), item["date"], item["time"]), reverse=True)
+    picked = []
+    for item in ranked:
+        if len(picked) == most or past_score(item, name, move_days) <= 0:
+            break
+        if not any(same_story(item["title"], other["title"]) for other in picked):
+            picked.append({**item, "score": past_score(item, name, move_days)})
+    return sorted(picked, key=lambda item: (item["date"], item["time"]))
+
+
+def quarter_of(item):
+    return item["date"][:4], (int(item["date"][5:7]) - 1) // 3
+
+
+def past_for_writer(months, near_month):
+    items = [item for month in sorted(months) for item in months[month]]
+    near = [item for item in items if item["date"][:7] >= near_month]
+    far = {}
+    for item in items:
+        if item["date"][:7] < near_month and item["score"] > far.get(quarter_of(item), {"score": 0})["score"]:
+            far[quarter_of(item)] = item
+    return sorted([*far.values(), *near], key=lambda item: (item["date"], item["time"]))

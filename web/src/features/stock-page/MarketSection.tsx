@@ -8,7 +8,7 @@ import { readableThemeName, toneOf } from "../market-page/marketFormat";
 import { TipRow, TipTitle } from "../overlay/TipContent";
 import { usePointerTip } from "../overlay/usePointerTip";
 import { Segmented } from "../ui/Segmented";
-import { averageReturns, COMPARE_RANGES, compareHeadline, compareLead, dateTicks, returnsOn } from "./marketModel";
+import { averageReturns, COMPARE_RANGES, compareHeadline, compareLead, dateTicks, INDEX_CODE, returnsOn } from "./marketModel";
 import { SectionHead } from "./SectionHead";
 import { type DayClose, datedName, daysInRange, periodText, type PriceRangeId, type ThemePeers } from "./stockPageModel";
 import { useIndexCloses, useMemberCloses } from "./useStockPageData";
@@ -19,7 +19,6 @@ const BOTTOM_ROOM = 36;
 const RIGHT_ROOM = 72;
 const LABEL_GAP = 8;
 const LABEL_DISTANCE = 17;
-const INDEX_CODE: Readonly<Record<Market, string>> = { kospi: "IDX:001", kosdaq: "IDX:101" };
 const LONG_RANGES: ReadonlySet<PriceRangeId> = new Set<PriceRangeId>(["3y", "5y"]);
 
 interface Line {

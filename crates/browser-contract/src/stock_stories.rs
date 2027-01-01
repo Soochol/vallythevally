@@ -76,6 +76,29 @@ pub struct StockStoryWatch {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[ts(export)]
+pub struct StockStoryScene {
+    pub from: KstDate,
+    pub name: String,
+    pub title: String,
+    pub happened: String,
+    pub thought: String,
+    pub sources: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export)]
+pub struct StockStoryQuestion {
+    pub title: String,
+    pub when: String,
+    pub known: String,
+    pub unknown: String,
+    pub sources: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export)]
 pub struct StockStory {
     pub code: SymbolCode,
     pub name: String,
@@ -84,10 +107,23 @@ pub struct StockStory {
     pub story_type: String,
     pub title: String,
     pub lead: String,
+    #[serde(default)]
+    pub why: Option<String>,
+    #[serde(default)]
+    pub year_scenes: Vec<StockStoryScene>,
+    #[serde(default)]
+    pub five_year_scenes: Vec<StockStoryScene>,
+    #[serde(default)]
+    pub questions: Vec<StockStoryQuestion>,
+    #[serde(default)]
     pub up: Vec<StockStoryPoint>,
+    #[serde(default)]
     pub down: Vec<StockStoryPoint>,
+    #[serde(default)]
     pub events: Vec<StockStoryEvent>,
+    #[serde(default)]
     pub watch: Vec<StockStoryWatch>,
+    #[serde(default)]
     pub breaks: Vec<String>,
     pub sources: Vec<StockStorySource>,
 }

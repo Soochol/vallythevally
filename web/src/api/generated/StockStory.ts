@@ -2,8 +2,10 @@
 import type { KstDate } from "./KstDate";
 import type { StockStoryEvent } from "./StockStoryEvent";
 import type { StockStoryPoint } from "./StockStoryPoint";
+import type { StockStoryQuestion } from "./StockStoryQuestion";
+import type { StockStoryScene } from "./StockStoryScene";
 import type { StockStorySource } from "./StockStorySource";
 import type { StockStoryWatch } from "./StockStoryWatch";
 import type { SymbolCode } from "./SymbolCode";
 
-export type StockStory = { code: SymbolCode, name: string, date: KstDate, type: string, title: string, lead: string, up: Array<StockStoryPoint>, down: Array<StockStoryPoint>, events: Array<StockStoryEvent>, watch: Array<StockStoryWatch>, breaks: Array<string>, sources: Array<StockStorySource>, };
+export type StockStory = { code: SymbolCode, name: string, date: KstDate, type: string, title: string, lead: string, why: string | null, yearScenes: Array<StockStoryScene>, fiveYearScenes: Array<StockStoryScene>, questions: Array<StockStoryQuestion>, up: Array<StockStoryPoint>, down: Array<StockStoryPoint>, events: Array<StockStoryEvent>, watch: Array<StockStoryWatch>, breaks: Array<string>, sources: Array<StockStorySource>, };

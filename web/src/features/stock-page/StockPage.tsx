@@ -21,8 +21,11 @@ import { BandSection } from "./BandSection";
 import { companyBook, perShareSteps } from "./figuresModel";
 import { FiguresSection } from "./FiguresSection";
 import { CompareSection } from "./MarketSection";
+import { NowSection, OpenQuestions } from "./NowSection";
 import { PriceSection } from "./PriceSection";
-import { type DayClose, datedName, datedSources, EVENT_RANGE, plainLead, type PriceRangeId, quarterProfits, showsEvents, sourceName, sourcesOf, storyDirection, yearProfits } from "./stockPageModel";
+import { quartersKnownOn } from "./sceneModel";
+import { SceneSection } from "./SceneSection";
+import { type DayClose, datedName, datedSources, EVENT_RANGE, plainLead, type PriceRangeId, quarterProfits, quarterValues, showsEvents, sourceName, sourcesOf, storyDirection, yearProfits } from "./stockPageModel";
 import { StoryEditions } from "./StoryEditions";
 import { StoryNext, StoryReasons } from "./StoryParts";
 import { useFiveYearCloses, useForeignWeights, useInvestorYear, useThemePeers } from "./useStockPageData";
@@ -36,6 +39,7 @@ const PARTS = [
 const NO_EVENTS: readonly StockStoryEvent[] = [];
 const NO_DAYS: readonly DayClose[] = [];
 const PAST_STORY_NOTE = "지난 이야기입니다. 주가와 실적은 지금 값입니다.";
+const PAST_SCENES_NOTE = "지난 이야기입니다. 기본적 지표와 가격은 지금 값입니다.";
 
 function StockBody({ info }: { readonly info: SymbolInfo }) {
   const { code, name } = info;
@@ -60,12 +64,18 @@ function StockBody({ info }: { readonly info: SymbolInfo }) {
   const editions = answer.data?.editions ?? [];
   const isPast = story !== null && editions[0] !== undefined && story.date < editions[0].date;
   const quarters = quarterProfits(quarterly);
+  const everyQuarter = useMemo(() => quarterValues(quarterly, "operating_income"), [quarterly]);
   const profits = useMemo(() => yearProfits(annual, quarterly), [annual, quarterly]);
   const book = useMemo(() => companyBook(quarterly, annual, figures), [quarterly, annual, figures]);
   const steps = useMemo(() => perShareSteps(figures), [figures]);
   const days = closes.data ?? NO_DAYS;
   const place = yearRange(price, facts);
+  const scened = story !== null && story.yearScenes.length + story.fiveYearScenes.length > 0 ? story : null;
+  const told = useFiveYearCloses(code, "krx", scened !== null || (story !== null && story.why !== null));
   const tone = story === null ? "flat" : storyDirection(story.type);
+
+  const toldQuarters = useMemo(() => (story === null ? everyQuarter : quartersKnownOn(story.date, everyQuarter, figures)), [story, everyQuarter, figures]);
+  const shownCloses = scened === null ? closes : told;
 
   const showEdition = (date: KstDate) => {
     setPicked(null);
@@ -100,7 +110,7 @@ function StockBody({ info }: { readonly info: SymbolInfo }) {
               <div className="stock-story-head">
                 <p className="stock-type">{story.type}</p>
                 <StoryEditions editions={editions} shown={story.date} onShow={showEdition} />
-                {isPast && <p className="stock-note">{PAST_STORY_NOTE}</p>}
+                {isPast && <p className="stock-note">{scened === null ? PAST_STORY_NOTE : PAST_SCENES_NOTE}</p>}
               </div>
             )}
             <h2 className="page-frame-title">{story?.title ?? "아직 쓴 이야기가 없습니다"}</h2>
@@ -108,10 +118,10 @@ function StockBody({ info }: { readonly info: SymbolInfo }) {
           </div>
         )}
 
-        {closes.isPending ? <Skeleton label="주가를 불러오는 중" shape="chart" minHeight={300} /> : closes.isError ? <ErrorState message="주가를 불러오지 못했습니다" retry={() => void closes.refetch()} /> : closes.data.length > 1 && (
+        {shownCloses.isPending ? <Skeleton label="주가를 불러오는 중" shape="chart" minHeight={300} /> : shownCloses.isError ? <ErrorState message="주가를 불러오지 못했습니다" retry={() => void shownCloses.refetch()} /> : shownCloses.data.length > 1 && (scened !== null ? <SceneSection key={scened.date} story={scened} market={info.market} days={shownCloses.data} profits={toldQuarters} /> : (
           <PriceSection
             name={name}
-            days={closes.data}
+            days={shownCloses.data}
             events={story?.events ?? NO_EVENTS}
             picked={story === null || picked === null ? null : { point: picked, sources: datedSources(story, picked) }}
             profits={profits}
@@ -119,12 +129,14 @@ function StockBody({ info }: { readonly info: SymbolInfo }) {
             range={range}
             onRange={setRange}
             section={priceSection}
-            sourceNames={(event) => (story === null ? "" : sourcesOf(story, event.sources).map(sourceName).join(" · "))}
+            sourceNames={(event) => (story === null ? "" : sourcesOf(story, event.sources).map((source) => sourceName(source)).join(" · "))}
           />
-        )}
+        ))}
 
         {story !== null && (
           <div className="page-sections">
+            <NowSection story={story} days={told.data ?? NO_DAYS} profits={toldQuarters} />
+            <OpenQuestions story={story} />
             <StoryReasons story={story} picked={picked} onPick={pick} />
             <StoryNext story={story} />
           </div>

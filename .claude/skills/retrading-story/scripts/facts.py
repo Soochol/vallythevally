@@ -1,9 +1,16 @@
+from selection import turning_points
+
 QUARTERS = {"11013": 1, "11012": 2, "11014": 3, "11011": 4}
 TREND_PERCENT = 15
 TREND_DAYS = 60
 MOVE_DAYS = 45
 MOVE_PERCENT = 4
 STORY_ARTICLES = 3
+YEAR_TURNS = (0.1, 9)
+FIVE_YEAR_TURNS = (0.2, 9)
+FIVE_YEARS_OF_QUARTERS = 20
+SHORTEST_LONG_HISTORY = 400
+INDEX_NAMES = {"kospi": "코스피", "kosdaq": "코스닥"}
 
 
 def won(amount):
@@ -97,6 +104,37 @@ def price_fact(bars):
     return ". ".join(parts)
 
 
+def year_window(source):
+    day = source["date"].replace("-", "")
+    first = int(day) - 10000
+    return [bar for bar in source["longBars"] if bar[0] >= first]
+
+
+def five_year_window(source):
+    return source["longBars"] if len(source["longBars"]) >= SHORTEST_LONG_HISTORY else []
+
+
+def close_on(bars, day):
+    return next((bar[1] for bar in reversed(bars) if bar[0] <= day), None)
+
+
+def turns_fact(source, window, turns):
+    if len(window) < 2:
+        return ""
+    found = [window[index] for index in turning_points([bar[1] for bar in window], *turns)]
+    texts = [f"{day_text(found[0][0])} {found[0][1]:,.0f}원"]
+    for before, after in zip(found, found[1:]):
+        index = [close_on(source["index"], bar[0]) for bar in (before, after)]
+        market = f", 같은 기간 {INDEX_NAMES[source['market']]} {percent(index[1], index[0]):+.1f}%" if all(index) else ""
+        texts.append(f"{day_text(after[0])} {after[1]:,.0f}원({percent(after[1], before[1]):+.1f}%{market})")
+    return " → ".join(texts)
+
+
+def long_quarters_fact(series):
+    texts = [f"{quarter_name(point)} {won(float(point['value']))}" for point in points(series, "operating_income")[-FIVE_YEARS_OF_QUARTERS:]]
+    return ", ".join(texts)
+
+
 def moves_fact(bars):
     window = bars[-MOVE_DAYS:]
     moves = [(after[0], percent(after[1], before[1])) for before, after in zip(window, window[1:])]
@@ -184,6 +222,9 @@ def build(source):
         "주가": price_fact(source["bars"]), "크게 움직인 날": moves_fact(source["bars"]), "수급": flows_fact(source["flows"]),
         "영업이익": quarters_fact(source["quarters"], "operating_income", "영업이익"), "매출": quarters_fact(source["quarters"], "revenue", "매출"),
         "연간 이익": years_fact(source["years"], "operating_income", "영업이익"), "가치와 재무": value_fact(source),
+        "지난 1년 주가의 굴곡": turns_fact(source, year_window(source), YEAR_TURNS),
+        "지난 5년 주가의 굴곡": turns_fact(source, five_year_window(source), FIVE_YEAR_TURNS),
+        "지난 5년 분기 영업이익": long_quarters_fact(source["quarters"]),
         "같은 테마": peers_fact(source["peers"], source["name"]), "그날의 이유": reasons_fact(source["reasons"]),
     }
     return [{"id": f"F{index}", "name": name, "text": text} for index, (name, text) in enumerate(((name, text) for name, text in named.items() if text), 1)]

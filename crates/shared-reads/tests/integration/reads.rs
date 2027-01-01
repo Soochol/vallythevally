@@ -473,7 +473,12 @@ async fn a_stock_story_is_read_from_the_shared_database_and_a_broken_one_is_an_e
     written["model"] = json!("시험");
     publish_stories(h.shared(), &[written]);
     let editions = json!([{"date": "2026-11-09", "title": "이익이 늘었습니다"}]);
-    assert_eq!(h.get("/api/symbols/005930/story").await, (200, json!({"story": stock_story("005930"), "editions": editions})));
+    let mut without_scenes = stock_story("005930");
+    without_scenes["why"] = Value::Null;
+    for list in ["yearScenes", "fiveYearScenes", "questions"] {
+        without_scenes[list] = json!([]);
+    }
+    assert_eq!(h.get("/api/symbols/005930/story").await, (200, json!({"story": without_scenes, "editions": editions})));
     assert_eq!(h.get("/api/symbols/005930/story?date=2026-11-08").await, (200, json!({"story": null, "editions": editions})));
     assert_eq!(h.get("/api/symbols/005930/story?date=20261109").await.0, 400);
     assert_eq!(h.get("/api/symbols/000660/story").await, (200, json!({"story": null, "editions": []})));

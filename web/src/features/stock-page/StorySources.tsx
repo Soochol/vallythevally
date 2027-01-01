@@ -12,7 +12,7 @@ export function StorySources({ story, ids }: { readonly story: StockStory; reado
     <p className="stock-sources">
       {sources.map((source) => {
         const { article } = source;
-        const name = sourceName(source);
+        const name = sourceName(source, story.date);
         return article === null ? <span key={source.id}>{name}</span> : (
           <button key={source.id} type="button" aria-label={`${name} ${source.label}`} onClick={() => { if (passVisitorGate("community")) setOpen({ title: source.label, from: name, article }); }}>{name}</button>
         );

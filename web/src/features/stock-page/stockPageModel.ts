@@ -230,6 +230,13 @@ export function sourcesOf(story: StockStory, ids: readonly string[]): readonly S
   return ids.flatMap((id) => story.sources.find((source) => source.id === id) ?? []);
 }
 
-export const sourceName = (source: StockStorySource): string => (source.press === null ? source.label : [source.press, source.date && dayName(source.date)].filter(Boolean).join(" "));
+const YEAR_MONTHS = 12;
+
+export function sourceName({ press, label, date }: StockStorySource, told?: KstDate): string {
+  if (press === null) return label;
+  if (date === null) return press;
+  const isOld = told !== undefined && date < shiftCalendarMonths(told, -YEAR_MONTHS);
+  return `${press} ${isOld ? datedName(date) : dayName(date)}`;
+}
 
 export const datedSources = (story: StockStory, point: StockStoryPoint): readonly StockStorySource[] => sourcesOf(story, point.sources).filter(({ date }) => date !== null);
