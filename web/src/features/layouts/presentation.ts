@@ -1,15 +1,15 @@
 import { flushSync } from "react-dom";
 import { create } from "zustand";
-import type { Layout } from "../../api/generated/Layout";
 import type { LayoutPresetId } from "../../layout/presets";
-import type { LayoutSaveResult } from "../../persist/autosave";
+import { layoutAutosave, type LayoutSaveResult } from "../../persist/autosave";
 import { useLayoutStore } from "../../stores/layout";
 import { usePersistStore } from "../../stores/persist";
 import { useSelectionStore } from "../../stores/selection";
 import { passVisitorGate } from "../../stores/visitorGate";
-import { confirmAction, confirmChoice } from "../overlay/Confirm";
+import { confirmAction } from "../overlay/Confirm";
 import { releaseMaximization } from "../workspace/canvasRelease";
 import { layoutCommands, layoutNameProblem, showLayoutError, useLayoutsStore } from "./controller";
+import { dismissLayoutServerNotice, showLayoutServerNotice } from "./serverNotice";
 
 type LayoutTarget = { readonly id: string; readonly name: string };
 export type LayoutNaming = { operation: "saveAs" | "copy" | "rename"; target: LayoutTarget; value: string; error: string | null };
@@ -44,52 +44,30 @@ function rejectName(naming: LayoutNaming, error: unknown) {
   focus({ kind: "menu", naming: { ...naming, error: error instanceof Error ? error.message : String(error) } }, "name");
 }
 
-async function resolveConflict(server: Layout, afterForceSaved?: () => Promise<void>): Promise<void> {
-  const choice = await confirmChoice({
-    title: "다른 곳에서 먼저 저장한 레이아웃이 있습니다",
-    detail: ["이 브라우저의 초안으로 덮어쓰거나, 서버에 저장된 최신 판을 열 수 있습니다."],
-    choices: [
-      { id: "cancel", label: "취소", tone: "default" },
-      { id: "server", label: "서버 판 열기", tone: "default" },
-      { id: "overwrite", label: "덮어쓰기", tone: "primary" },
-    ],
-    cancelId: "cancel",
-  });
-  if (choice === "overwrite") {
-    const forced = await layoutCommands.save({ force: true });
-    if (forced.kind === "failed") {
-      showLayoutError(forced.message);
-      return;
-    }
-    if ((forced.kind === "saved" || forced.kind === "noop") && afterForceSaved) {
-      await afterForceSaved();
-    }
-  } else if (choice === "server") {
-    await layoutCommands.loadServerVersion(server);
-  }
+const showProblem = (text: string) => showLayoutServerNotice({ kind: "problem", text });
+
+function refocusOpenMenu() {
+  if (useLayoutMenuPresentation.getState().surface.kind === "menu") focus({ kind: "menu", naming: null }, "menu");
 }
 
-async function handleSaveProblem(
-  result: Exclude<LayoutSaveResult, { readonly kind: "saved" | "noop" }>,
-  options?: { readonly afterForceSaved?: () => Promise<void>; readonly manageSurface?: boolean },
-): Promise<void> {
-  if (result.kind === "failed") {
-    showLayoutError(result.message);
-    return;
-  }
-  if (!options?.manageSurface) {
-    await resolveConflict(result.server, options?.afterForceSaved);
-    return;
-  }
+async function confirmOverwrite(): Promise<boolean> {
   const menuOpen = useLayoutMenuPresentation.getState().surface.kind === "menu";
   if (menuOpen) handoff();
   useLayoutMenuPresentation.setState({ surface: { kind: "confirming" }, focus: null });
   try {
-    await resolveConflict(result.server, options?.afterForceSaved);
+    return await confirmAction("다른 PC에서 저장한 배치를 덮어쓸까요?", { action: "덮어쓰기" });
   } finally {
-    if (menuOpen) close();
+    if (menuOpen) focus({ kind: "menu", naming: null }, "menu");
     else useLayoutMenuPresentation.setState({ surface: { kind: "closed" }, focus: null });
   }
+}
+
+function announceSaved({ layout, previous }: Extract<LayoutSaveResult, { kind: "saved" }>) {
+  const undo = previous && (() => {
+    layoutCommands.undoSave(layout, previous).catch((error: unknown) => showProblem(error instanceof Error ? error.message : String(error)));
+  });
+  showLayoutServerNotice({ kind: "saved", undo });
+  refocusOpenMenu();
 }
 
 export function acknowledgeLayoutMenuFocus(revision: number) {
@@ -103,7 +81,9 @@ export const layoutMenu = {
     if (surface.kind !== "closed" || usePersistStore.getState().phase.kind === "restoring" || !passVisitorGate("layout")) return;
     releaseMaximization();
     useLayoutMenuPresentation.setState({ surface: { kind: "menu", naming: null }, focus: null });
-    if (available()) layoutCommands.refresh().catch(showLayoutError);
+    if (!available()) return;
+    layoutCommands.refresh().catch(showLayoutError);
+    layoutCommands.readServerCopy().catch(() => {});
   },
   dismissMenu() {
     if (canLeaveMenu()) useLayoutMenuPresentation.setState({ surface: { kind: "closed" }, focus: null });
@@ -120,69 +100,39 @@ export const layoutMenu = {
       return;
     }
     try {
-      const result = await layoutCommands.save();
-      if (result.kind === "saved") {
-        if (useLayoutMenuPresentation.getState().surface.kind === "menu") {
-          focus({ kind: "menu", naming: null }, "menu");
-        }
-      } else if (result.kind !== "noop") {
-        await handleSaveProblem(result, { manageSurface: true });
-      }
+      let result = await layoutCommands.save();
+      if (result.kind === "conflict" && await confirmOverwrite()) result = await layoutCommands.save({ force: true });
+      if (result.kind === "saved") announceSaved(result);
+      else if (result.kind === "failed") showLayoutError(result.message);
     } catch (error) {
       showLayoutError(error);
     }
   },
-  revert() {
+  async loadFromServer() {
     if (!available()) return;
-    layoutCommands.revert();
-    if (useLayoutMenuPresentation.getState().surface.kind === "menu") {
-      focus({ kind: "menu", naming: null }, "menu");
+    try {
+      const undo = await layoutCommands.loadFromServer();
+      if (undo) showLayoutServerNotice({ kind: "loaded", undo });
+    } catch {
+      showProblem("서버에서 불러오지 못했습니다");
     }
+    refocusOpenMenu();
   },
   async select(id: string) {
     if (!available()) return;
-    const current = useLayoutStore.getState();
-    if (current.layout.id === id) {
+    const { layout, dirty } = useLayoutStore.getState();
+    if (layout.id === id) {
       close();
       return;
     }
-    if (!current.dirty) {
-      try {
-        await layoutCommands.open(id);
-        close();
-      } catch (error) { showLayoutError(error); }
+    if (dirty && !layoutAutosave().savers.layout.recordDraft(layout, dirty)) {
+      showProblem("이 PC에 저장하지 못했습니다. 서버에 저장한 뒤 바꾸세요");
       return;
     }
-    const targetName = useLayoutsStore.getState().layouts.find((entry) => entry.id === id)?.name ?? "다른 레이아웃";
-    handoff();
-    useLayoutMenuPresentation.setState({ surface: { kind: "confirming" }, focus: null });
     try {
-      const choice = await confirmChoice({
-        title: "저장하지 않은 변경이 있습니다",
-        detail: [`“${current.layout.name}”에 저장하지 않은 변경이 있습니다. “${targetName}” 레이아웃으로 바꾸기 전에 어떻게 할까요?`],
-        choices: [
-          { id: "cancel", label: "취소", tone: "default" },
-          { id: "discard", label: "저장 안 하고 바꾸기", tone: "default" },
-          { id: "save", label: "저장하고 바꾸기", tone: "primary" },
-        ],
-        cancelId: "cancel",
-      });
-      if (choice === "cancel") return;
-      if (choice === "discard") {
-        await layoutCommands.open(id, { discardDraft: true });
-        return;
-      }
-      const result = await layoutCommands.save();
-      if (result.kind === "saved" || result.kind === "noop") {
-        await layoutCommands.open(id);
-      } else {
-        await handleSaveProblem(result, { afterForceSaved: () => layoutCommands.open(id) });
-      }
-    } catch (error) {
-      showLayoutError(error);
-    } finally {
+      await layoutCommands.open(id);
       close();
-    }
+    } catch (error) { showLayoutError(error); }
   },
   async createFromPreset(presetId: LayoutPresetId) {
     if (!available()) return;
@@ -194,6 +144,7 @@ export const layoutMenu = {
   startNaming(operation: LayoutNaming["operation"], { id, name }: LayoutTarget) {
     const { surface } = useLayoutMenuPresentation.getState();
     if (surface.kind !== "menu" || !available()) return;
+    dismissLayoutServerNotice();
     focus({ kind: "menu", naming: { operation, target: { id, name }, value: operation === "rename" ? name : `${name.slice(0, 17)} 사본`, error: null } }, "name");
   },
   changeName(value: string) {

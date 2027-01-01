@@ -1,6 +1,6 @@
 # 알림은 화면에 띄우지 않고 되돌리기는 Ctrl+Z로 한다
 
-> 지표를 넣은 일, 복사본을 만든 일, 불러오기 목록에서 내 지표를 지운 일은 [ADR 0150](0150-indicators-are-added-in-one-window-set-on-the-legend-and-coded-beside-the-chart.md)에 따라 그 창과 판 안에 보인다. 사용법 도움말은 [ADR 0157](0157-usage-tips-appear-once-the-user-has-taken-the-long-way.md)에 따라 화면에 띄운다.
+> 지표를 넣은 일, 복사본을 만든 일, 불러오기 목록에서 내 지표를 지운 일은 [ADR 0150](0150-indicators-are-added-in-one-window-set-on-the-legend-and-coded-beside-the-chart.md)에 따라 그 창과 판 안에 보인다. 사용법 도움말은 [ADR 0157](0157-usage-tips-appear-once-the-user-has-taken-the-long-way.md)에 따라 화면에 띄운다. 레이아웃을 서버에 저장하거나 서버에서 불러온 결과는 [ADR 0119](0119-layouts-are-saved-manually-with-per-layout-browser-drafts.md)에 따라 누른 자리나 차트 단추 옆에 취소 단추와 함께 잠깐 보인다.
 
 화면 아래 가운데에 쌓이던 알림 토스트를 띄우지 않는다. 되돌리기·이동 버튼이 붙은 것도 모두 해당한다. 작업 화면을 가리는 팝오버 없이 쓰기 위해서다.
 

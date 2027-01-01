@@ -24,7 +24,7 @@ test.each([true, false])("다음 레이아웃의 수동 저장은 새 경로와 
     },
     toast: () => {},
     revisions: { layout: 1, ui: 1, watchlist: 1 },
-    layoutDraft: { write: (d) => drafts.push(d.layoutId), clear: (id) => drafts.push(`clear:${id}`) },
+    layoutDraft: { write: (d) => { drafts.push(d.layoutId); return true; }, clear: (id) => drafts.push(`clear:${id}`) },
   });
   const cell = chartWindows(DEFAULT_LAYOUT)[0]!.id;
   useLayoutStore.getState().setStyle(cell, "line");

@@ -160,7 +160,7 @@ test("getLayout을 기다리는 동안 들어온 편집은 PUT이 끝나도 dirt
     revisions: { layout: 10, ui: 0, watchlist: 0 },
     layoutMeta: { baseRevision: 10, serverRevision: 10, savedAt: 1000, serverCharts: [CELL] },
     layoutDraft: {
-      write: (draft) => drafts.set(draft.layoutId, draft),
+      write: (draft) => { drafts.set(draft.layoutId, draft); return true; },
       clear: (layoutId) => drafts.delete(layoutId),
     },
     receipt,

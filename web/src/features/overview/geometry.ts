@@ -25,7 +25,7 @@ const NAMES_SHARE = 0.27;
 const NARROWEST_NAMES = 240;
 const WIDEST_NAMES = 380;
 const NAMES_GAP = 24;
-const CAPTION_ROOM = 48;
+const CAPTION_ROOM = 100;
 const EDGE_ROOM = 16;
 
 export function overviewGeometry(stage: StageSize): OverviewGeometry {

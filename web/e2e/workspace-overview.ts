@@ -53,7 +53,7 @@ export async function createLayout(page: Page) {
   await workspaceSettled(page);
 }
 
-export async function layoutAction(page: Page, name: "이름 바꾸기" | "다른 이름으로 저장" | "지우기" | "저장" | "다시 저장" | "되돌리기") {
+export async function layoutAction(page: Page, name: "이름 바꾸기" | "다른 이름으로 저장" | "지우기" | "서버에 저장" | "서버에서 불러오기") {
   await openOverview(page);
   await overview(page).getByRole("button", { name, exact: true }).click();
 }

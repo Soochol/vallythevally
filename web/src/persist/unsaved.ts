@@ -88,10 +88,12 @@ export function readLayoutDraft(layoutId: string): LayoutDraft | null {
   }
 }
 
-export function writeLayoutDraft(draft: LayoutDraft): void {
+export function writeLayoutDraft(draft: LayoutDraft): boolean {
   try {
     accountDrafts.setItem(layoutDraftKey(draft.layoutId), JSON.stringify(draft));
+    return true;
   } catch {
+    return false;
   }
 }
 

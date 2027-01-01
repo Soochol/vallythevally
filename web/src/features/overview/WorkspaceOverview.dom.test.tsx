@@ -119,12 +119,23 @@ test("지금 레이아웃 이름을 누르면 펼쳐 보기만 닫힌다", () =>
   expect(document.activeElement).toBe(screen.getByRole("button", { name: "레이아웃: 기본" }));
 });
 
-test("저장하지 않은 변경이 있을 때만 되돌리기와 저장이 보인다", () => {
+test("서버와 다를 때만 서버에서 불러오기와 서버에 저장이 보인다", () => {
   const overview = open();
-  expect(overview.queryByRole("button", { name: "저장" })).toBeNull();
+  expect(overview.queryByRole("button", { name: "서버에 저장" })).toBeNull();
+  expect(overview.getByText("이 PC와 서버에 모두 저장됨")).toBeTruthy();
   act(() => useLayoutStore.setState({ dirty: true }));
-  expect(overview.getByRole("button", { name: "저장" })).toBeTruthy();
-  expect(overview.getByRole("button", { name: "되돌리기" })).toBeTruthy();
+  expect(overview.getByRole("button", { name: "서버에 저장" })).toBeTruthy();
+  expect(overview.getByRole("button", { name: "서버에서 불러오기" })).toBeTruthy();
+  expect(overview.getByText("이 PC에는 자동으로 저장됩니다")).toBeTruthy();
+  expect(overview.getByRole("img", { name: "이 PC에만 저장됨" })).toBeTruthy();
+});
+
+test("서버와 다르면 차트 단추 말풍선이 이 PC에만 저장됐다고 말한다", () => {
+  renderWithProviders(<WorkspaceRailButton />);
+  const button = screen.getByRole("button", { name: "레이아웃: 기본" });
+  expect(button.title).toMatch(/^기본 · 작업 화면 펼쳐 보기/);
+  act(() => useLayoutStore.setState({ dirty: true }));
+  expect(button.title).toMatch(/^기본 · 이 PC에만 저장됨/);
 });
 
 test("이름 바꾸기 중 Esc는 이름 칸만 닫고 하나뿐인 레이아웃은 지우지 못한다", async () => {

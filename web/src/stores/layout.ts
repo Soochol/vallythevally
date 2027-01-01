@@ -158,7 +158,7 @@ interface LayoutState {
   applyServerRename(name: string): void;
   markSaved(savedLayout?: EditableLayout): void;
   noteSavedBaseline(savedLayout: EditableLayout): void;
-  revert(): EditableLayout;
+  markServerDiffers(savedLayout: EditableLayout): void;
   arrange(next: Arrangement): void;
   undoArrangement(): void;
   redoArrangement(): void;
@@ -422,15 +422,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     }),
     markSaved: (savedLayout) => set((s) => ({ savedLayout: savedLayout ?? s.layout, dirty: false, hasDraft: false })),
     noteSavedBaseline: (savedLayout) => set({ savedLayout, hasDraft: true }),
-    revert: () => {
-      const saved = get().savedLayout;
-      set((s) => ({
-        ...sessionStateFor(s.savedLayout, s.lastUsedLink, s.session),
-        dirty: false,
-        hasDraft: false,
-      }));
-      return saved;
-    },
+    markServerDiffers: (savedLayout) => set({ savedLayout, dirty: true, hasDraft: true }),
     arrange: (next) => arrange(next, "dirty"),
     undoArrangement: () => {
       const step = get().steps.at(-1);
