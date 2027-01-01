@@ -15,6 +15,12 @@ pub(crate) enum NoteChange {
     Published,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FirstState {
+    Draft,
+    Published,
+}
+
 pub(crate) struct Marks {
     pub(crate) read_through_ms: i64,
     pub(crate) popup_through_ms: i64,
@@ -98,16 +104,19 @@ pub(crate) async fn save(store: &Store, version: ReleaseVersion, big: bool, item
         .await
 }
 
-pub(crate) async fn add_draft(store: &Store, version: ReleaseVersion, items: Vec<ReleaseItem>, now_ms: i64) -> Result<bool, sqlx::Error> {
+pub(crate) async fn add(store: &Store, version: ReleaseVersion, big: bool, items: Vec<ReleaseItem>, first: FirstState, now_ms: i64) -> Result<bool, sqlx::Error> {
     let items = serde_json::to_string(&items).map_err(encode_error)?;
+    let published_at_ms = (first == FirstState::Published).then_some(now_ms);
     store
         .synced(move |connection| {
             Box::pin(async move {
-                let added = sqlx::query("INSERT INTO release_notes (version, version_order, big, items, created_at_ms, updated_at_ms) VALUES ($1, $2, 0, $3, $4, $4) ON CONFLICT (version) DO NOTHING")
+                let added = sqlx::query("INSERT INTO release_notes (version, version_order, big, items, created_at_ms, updated_at_ms, published_at_ms) VALUES ($1, $2, $3, $4, $5, $5, $6) ON CONFLICT (version) DO NOTHING")
                     .bind(&version.text)
                     .bind(version.order)
+                    .bind(i64::from(big))
                     .bind(&items)
                     .bind(now_ms)
+                    .bind(published_at_ms)
                     .execute(&mut *connection)
                     .await?
                     .rows_affected();

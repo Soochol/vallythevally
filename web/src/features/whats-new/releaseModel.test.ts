@@ -19,7 +19,7 @@ describe("업데이트 글", () => {
     expect(popupRelease({ releases, readThroughMs: 500, popupThroughMs: 0 })).toBeNull();
   });
 
-  it("거래일에는 20시부터, 휴일에는 언제나 가운데에 띄울 수 있다", () => {
+  it("거래일에는 20시부터, 휴일에는 언제나 띄울 수 있다", () => {
     expect(mayPopUp(at("2027-01-04T19:59:00+09:00"), false)).toBe(false);
     expect(mayPopUp(at("2027-01-04T20:00:00+09:00"), false)).toBe(true);
     expect(mayPopUp(at("2027-01-05T07:30:00+09:00"), false)).toBe(false);

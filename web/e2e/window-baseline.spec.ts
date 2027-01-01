@@ -1,16 +1,11 @@
 import type { Locator, Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
-import type { Screen } from "../src/api/generated/Screen";
 import { WINDOW_KIND_LIST, type WindowKind } from "../src/layout/kinds";
-import { serveRankings } from "./fixtures/ranking-data";
-import { allResult, readyStatus, screenerScenario } from "./fixtures/screener";
 import { activateWindowById, canvasWindow, DEFAULT_LAYOUT_ID, expect, test, type Scenario } from "./harness";
 import { test as orderTest } from "./order-window";
 import { chartReady, CLOCK, openTradingWorkspace, seedWatchlist, serveMarketData, useLook } from "./ui-audit-data";
-import { CHART_WINDOW, DEFAULT_CLOCK, orderPrepare, SCENES, type Size, type WindowScene } from "./window-style-scenes";
+import { CHART_WINDOW, clockMs, DEFAULT_CLOCK, EXTRA_SCENES, placeOnCanvas, SCENES, STAGE_VIEWPORT as VIEWPORT, type Size, type WindowScene } from "./window-style-scenes";
 
-const VIEWPORT = { width: 1600, height: 1000 };
-const STAGE = { w: VIEWPORT.width - 122, h: VIEWPORT.height - 86 };
 const PAD_X = 12;
 const TOLERANCE = 0.5;
 const CELL_ALIGNED_KINDS: readonly WindowKind[] = ["book", "order", "themes"];
@@ -35,86 +30,6 @@ const BODY_SELECTORS: readonly string[] = [
   ".tm-card",
   ".idx-legend",
   ".no-hint",
-];
-
-const BASELINE_SCREEN: Screen = {
-  id: "baseline-check",
-  name: "기준선 시험",
-  markets: [],
-  exclude: [],
-  conditions: [{ kind: "new_high", period: "D", field: "close", n: 1, recentBars: 1 }],
-};
-
-const EXTRA_SCENES: readonly WindowScene[] = [
-  {
-    name: "관심종목",
-    kind: "watchlist",
-    size: { w: 300, h: 520 },
-    window: { id: "watchlist", link: "a", kind: "watchlist" },
-    prepare: (_page, scenario) => {
-      seedWatchlist(scenario);
-      serveMarketData(scenario);
-    },
-    ready: async (page) => {
-      await expect(page.getByRole("complementary", { name: "관심종목" }).locator("li[data-code]").first()).toBeVisible();
-    },
-  },
-  {
-    name: "조건검색",
-    kind: "screener",
-    size: { w: 360, h: 520 },
-    window: { id: "screener", link: "a", kind: "screener" },
-    prepare: (_page, scenario) => {
-      serveMarketData(scenario);
-      scenario.documents.saveScreens({ screens: [BASELINE_SCREEN], revision: 1 });
-      screenerScenario(scenario, { status: readyStatus(), result: allResult() });
-    },
-    ready: async (page) => {
-      await expect(page.locator("aside[aria-label='조건검색'] tbody tr[data-code]").first()).toBeVisible();
-    },
-  },
-  {
-    name: "순위",
-    kind: "ranking",
-    size: { w: 380, h: 520 },
-    window: {
-      id: "ranking",
-      link: "a",
-      kind: "ranking",
-      ranking: { kind: "tradeAmount", market: "all", venue: "combined", excludes: { etfEtn: true, preferred: false }, excludeManaged: false },
-    },
-    prepare: (_page, scenario) => {
-      serveMarketData(scenario);
-      serveRankings(scenario);
-    },
-    ready: async (page) => {
-      const ranking = page.getByTestId("ranking-window");
-      await expect(ranking).toBeVisible();
-      await expect(ranking.getByTestId("ranking-row").first()).toBeVisible();
-    },
-  },
-  {
-    name: "뉴스",
-    kind: "news",
-    size: { w: 380, h: 520 },
-    window: { id: "news", link: "a", kind: "news" },
-    prepare: (_page, scenario) => serveMarketData(scenario),
-    ready: async (page) => {
-      await expect(page.locator(".news-window [data-testid='news-toolbar']")).toBeVisible();
-    },
-  },
-  {
-    name: "일반주문",
-    kind: "normal_order",
-    size: { w: 360, h: 640 },
-    window: { id: "normal_order", link: "a", kind: "normal_order" },
-    prepare: orderPrepare,
-    ready: async (page) => {
-      const normalOrder = page.getByTestId("normal-order-window");
-      await expect(normalOrder).toBeVisible();
-      await expect(normalOrder.locator(".no-hint").first()).toBeVisible();
-    },
-  },
 ];
 
 function collectRepresentativeScenes(): readonly WindowScene[] {
@@ -160,28 +75,7 @@ interface RectBox {
   readonly bottom: number;
 }
 
-const clockMs = (clock: string): number =>
-  Date.parse(`${clock.slice(0, 4)}-${clock.slice(4, 6)}-${clock.slice(6, 8)}T${clock.slice(8, 10)}:${clock.slice(10, 12)}:${clock.slice(12, 14)}+09:00`);
-
 const round1 = (value: number): number => Math.round(value * 10) / 10;
-
-function placeOnCanvas(scenario: Scenario, windows: LayoutWindow[], target: string, size: Size): void {
-  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
-  const rects: Record<string, { x: number; y: number; w: number; h: number }> = {};
-  for (const window of windows) {
-    rects[window.id] = window.id === target
-      ? { x: 0, y: 0, w: size.w / STAGE.w, h: size.h / STAGE.h }
-      : { x: 0.62, y: 0.02, w: 0.36, h: 0.4 };
-  }
-  scenario.documents.saveLayout({
-    ...layout,
-    windows,
-    placement: { v: 1, dock: null, canvas: { rects, order: Object.keys(rects) } },
-    revision: layout.revision + 1,
-  });
-  const state = scenario.documents.uiState();
-  scenario.documents.saveUiState({ ...state, placementMode: "canvas", revision: state.revision + 1 });
-}
 
 async function openScene(page: Page, scenario: Scenario, scene: WindowScene, size: Size): Promise<Locator> {
   await useLook(page, "editorial-light", "compact");

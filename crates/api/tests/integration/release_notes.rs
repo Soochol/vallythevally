@@ -1,4 +1,5 @@
 use crate::common;
+use crate::community::sample_jpeg_with_exif;
 
 use common::{Browser, CATALOG_TOKEN, Harness, Options};
 use reqwest::Method;
@@ -22,8 +23,12 @@ fn note(titles: &[&str]) -> Value {
 }
 
 async fn draft(base: &str, version: &str, token: &str, body: Value) -> u16 {
+    from_deploy(base, version, "draft", token, body).await
+}
+
+async fn from_deploy(base: &str, version: &str, action: &str, token: &str, body: Value) -> u16 {
     reqwest::Client::new()
-        .put(format!("{base}/internal/v1/release-notes/{version}/draft"))
+        .put(format!("{base}/internal/v1/release-notes/{version}/{action}"))
         .bearer_auth(token)
         .header("content-type", "application/json")
         .body(body.to_string())
@@ -32,6 +37,17 @@ async fn draft(base: &str, version: &str, token: &str, body: Value) -> u16 {
         .unwrap()
         .status()
         .as_u16()
+}
+
+async fn send_picture(base: &str, token: &str) -> reqwest::Response {
+    reqwest::Client::new()
+        .post(format!("{base}/internal/v1/release-notes/images"))
+        .bearer_auth(token)
+        .header("content-type", "image/jpeg")
+        .body(sample_jpeg_with_exif())
+        .send()
+        .await
+        .unwrap()
 }
 
 struct Room {
@@ -77,6 +93,37 @@ async fn members_see_a_note_only_after_the_operator_publishes_it() {
     assert_eq!(send(&mut operator, Method::POST, &format!("{OPS}/2027.1.2/retract"), json!({})).await, 204);
     assert_eq!(read(&mut member, NOTES).await["releases"], json!([]));
     assert_eq!(send(&mut operator, Method::DELETE, &format!("{OPS}/2027.1.2"), json!({})).await, 204);
+}
+
+#[tokio::test]
+async fn a_deploy_publishes_its_note_at_once_and_never_replaces_one_already_there() {
+    let Room { harness: _harness, base, mut operator, mut member } = room().await;
+    assert_eq!(from_deploy(&base, "2027.1.2", "publish", "wrong-token-wrong-token-wrong-token", note(&["글"])).await, 401);
+    assert_eq!(from_deploy(&base, "2027.1.2", "publish", CATALOG_TOKEN, note(&[])).await, 400);
+    assert_eq!(from_deploy(&base, "2027.1.2", "publish", CATALOG_TOKEN, note(&["배포가 쓴 글"])).await, 201);
+    let seen = read(&mut member, NOTES).await;
+    assert_eq!(seen["releases"][0]["big"], json!(true));
+    assert!(seen["releases"][0]["publishedAtMs"].as_i64() > seen["popupThroughMs"].as_i64());
+
+    assert_eq!(send(&mut operator, Method::POST, &format!("{OPS}/2027.1.2/retract"), json!({})).await, 204);
+    assert_eq!(from_deploy(&base, "2027.1.2", "publish", CATALOG_TOKEN, note(&["다시 온 글"])).await, 200);
+    assert_eq!(read(&mut member, NOTES).await["releases"], json!([]));
+}
+
+#[tokio::test]
+async fn a_picture_sent_by_a_deploy_is_read_by_members_in_the_published_note() {
+    let Room { harness: _harness, base, operator: _operator, mut member } = room().await;
+    assert_eq!(send_picture(&base, "wrong-token-wrong-token-wrong-token").await.status(), 401);
+    let sent = send_picture(&base, CATALOG_TOKEN).await;
+    assert_eq!(sent.status(), 201);
+    let id = sent.json::<Value>().await.unwrap()["id"].as_str().unwrap().to_owned();
+    let mut pictured = note(&["그림이 있는 글"]);
+    pictured["items"][0]["imageId"] = json!(id);
+    assert_eq!(from_deploy(&base, "2027.1.2", "publish", CATALOG_TOKEN, pictured).await, 201);
+    assert_eq!(read(&mut member, NOTES).await["releases"][0]["items"][0]["imageId"], json!(id));
+    let url = format!("{}/v1/release-notes/images/{id}", member.base);
+    let picture = member.get(&url).await;
+    assert_eq!((picture.status().as_u16(), picture.headers()["content-type"].to_str().unwrap()), (200, "image/jpeg"));
 }
 
 #[tokio::test]

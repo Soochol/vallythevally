@@ -1,7 +1,7 @@
 use super::model::{
     OpsReleaseNotesResponse, ReleaseImageResponse, ReleaseMarkRequest, ReleaseNoteWrite, ReleaseNotesResponse, ReleaseVersion, clean_items,
 };
-use super::store::{self, NoteChange};
+use super::store::{self, FirstState, NoteChange};
 use crate::app::{AppState, Shared, parse_body};
 use crate::community::image::{ImageError, ImageFormat, sanitize_image};
 use crate::error::ApiError;
@@ -21,7 +21,10 @@ const JSON_BODY_LIMIT: usize = 64 * 1024;
 const X_CONTENT_TYPE_OPTIONS: HeaderName = HeaderName::from_static("x-content-type-options");
 
 pub(crate) fn routes() -> Router<Arc<AppState>> {
-    let images = Router::new().route("/v1/ops/release-notes/images", post(upload_image)).layer(DefaultBodyLimit::max(IMAGE_BODY_LIMIT));
+    let images = Router::new()
+        .route("/v1/ops/release-notes/images", post(upload_image))
+        .route("/internal/v1/release-notes/images", post(add_image))
+        .layer(DefaultBodyLimit::max(IMAGE_BODY_LIMIT));
     Router::new()
         .route("/v1/release-notes", get(list))
         .route("/v1/release-notes/marks", post(mark))
@@ -31,6 +34,7 @@ pub(crate) fn routes() -> Router<Arc<AppState>> {
         .route("/v1/ops/release-notes/{version}/publish", post(ops_publish))
         .route("/v1/ops/release-notes/{version}/retract", post(ops_retract))
         .route("/internal/v1/release-notes/{version}/draft", put(add_draft))
+        .route("/internal/v1/release-notes/{version}/publish", put(add_published))
         .layer(DefaultBodyLimit::max(JSON_BODY_LIMIT))
         .merge(images)
 }
@@ -125,12 +129,21 @@ async fn ops_retract(State(state): Shared, Path(version): Path<String>, headers:
 async fn upload_image(State(state): Shared, headers: HeaderMap, body: Bytes) -> Result<(StatusCode, Json<ReleaseImageResponse>), ApiError> {
     operator(&state, &headers).await?;
     state.require_same_origin(&headers)?;
+    keep_image(&state, &headers, &body).await
+}
+
+async fn add_image(State(state): Shared, headers: HeaderMap, body: Bytes) -> Result<(StatusCode, Json<ReleaseImageResponse>), ApiError> {
+    require_catalog_token(&state, &headers)?;
+    keep_image(&state, &headers, &body).await
+}
+
+async fn keep_image(state: &AppState, headers: &HeaderMap, body: &Bytes) -> Result<(StatusCode, Json<ReleaseImageResponse>), ApiError> {
     let format = headers
         .get(CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
         .and_then(ImageFormat::from_content_type)
         .ok_or_else(ApiError::unsupported_image_type)?;
-    let clean = sanitize_image(format, &body).map_err(|error| match error {
+    let clean = sanitize_image(format, body).map_err(|error| match error {
         ImageError::TooLarge => ApiError::payload_too_large("이미지는 5MiB 이하여야 합니다"),
         ImageError::Invalid(reason) => ApiError::invalid_request(reason),
     })?;
@@ -139,10 +152,21 @@ async fn upload_image(State(state): Shared, headers: HeaderMap, body: Bytes) -> 
 }
 
 async fn add_draft(State(state): Shared, Path(version): Path<String>, headers: HeaderMap, body: Bytes) -> Result<StatusCode, ApiError> {
-    require_catalog_token(&state, &headers)?;
-    let version = version_of(&version)?;
-    let request: ReleaseNoteWrite = parse_body(&body)?;
+    add_from_deploy(&state, &version, &headers, &body, FirstState::Draft).await
+}
+
+async fn add_published(State(state): Shared, Path(version): Path<String>, headers: HeaderMap, body: Bytes) -> Result<StatusCode, ApiError> {
+    add_from_deploy(&state, &version, &headers, &body, FirstState::Published).await
+}
+
+async fn add_from_deploy(state: &AppState, version: &str, headers: &HeaderMap, body: &Bytes, first: FirstState) -> Result<StatusCode, ApiError> {
+    require_catalog_token(state, headers)?;
+    let version = version_of(version)?;
+    let request: ReleaseNoteWrite = parse_body(body)?;
     let items = clean_items(request.items).map_err(ApiError::invalid_request)?;
-    let added = store::add_draft(&state.store, version, items, state.clock.now_ms()).await?;
+    if first == FirstState::Published && items.is_empty() {
+        return answer(NoteChange::Empty);
+    }
+    let added = store::add(&state.store, version, request.big, items, first, state.clock.now_ms()).await?;
     Ok(if added { StatusCode::CREATED } else { StatusCode::OK })
 }

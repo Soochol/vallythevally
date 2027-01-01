@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 import argparse
 import datetime
+import html
 import json
 import shlex
+import shutil
 import subprocess
 import re
 import sys
@@ -16,12 +18,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import e2e_select
+import release_notes
 
 ROOT = Path(__file__).resolve().parent.parent
 REPO = "Soochol/vallythevally"
 CONFIG_PATH = Path.home() / ".config/vally/deploy.json"
 E2E_RUNS = ROOT / "target/web-runs"
 LOGS = ROOT / "target/deploy-logs"
+NOTES = ROOT / "target/release-notes"
 SUBSET_FLAGS = ("--quick", "--changed", "--grep", "-g", "--shard", "--last-failed", "--only-changed")
 VALUE_OPTIONS = ("--workers", "-j")
 CATALOG_TOKEN_FILE = Path.home() / ".config/vally/catalog-token"
@@ -31,8 +35,11 @@ VERSION_TAG = re.compile(r"^([0-9a-f]{40})\trefs/tags/v(2\d{3}\.\d{1,2}\.\d{1,2}
 SHOWN_CHANGE = re.compile(r"^(feat|fix|perf)(?:\([^)]*\))?!?:\s*(.+)$")
 CHANGE_KINDS = {"feat": "new", "fix": "fixed", "perf": "changed"}
 MERGED_PULL = "Merge pull request "
+PULL_NUMBER = re.compile(r"^Merge pull request #(\d+) ", re.MULTILINE)
 MAX_NOTE_ITEMS = 40
 MAX_NOTE_TITLE = 60
+PICTURED_ITEMS = 3
+SENT_FIELDS = ("kind", "title", "body", "place")
 E2E_FOLDER = "web/e2e/"
 SPEC_ARGUMENT = re.compile(r"^e2e/[^:/]+\.spec\.ts$")
 FULL_SHA = re.compile(r"^[0-9a-f]{40}$")
@@ -125,11 +132,16 @@ def release_version(today, tags, sha):
     return f"{base}.{max(builds) + 1}" if builds else base
 
 
-def version_for(sha, runner):
+def version_tags(runner):
     listed = runner(["git", "-C", str(ROOT), "ls-remote", "--tags", "origin", "v*"], 60)
     if listed.code != 0:
         raise DeployStopped(f"버전 태그를 읽지 못했습니다: {listed.err.strip()}")
-    return release_version(datetime.datetime.now(KST).date(), VERSION_TAG.findall(listed.out), sha)
+    return VERSION_TAG.findall(listed.out)
+
+
+def last_released(tags, sha, current):
+    earlier = [(tuple(map(int, version.split("."))), commit) for commit, version, _ in tags if commit != sha]
+    return max(earlier)[1] if earlier else current
 
 
 def release_items(log):
@@ -151,41 +163,139 @@ def tag_release(version, sha, runner, say):
         say(f"주의: 버전 태그 v{version}을 올리지 못했습니다: {pushed.err.strip()}")
 
 
-def draft_request(version, items, token):
+def note_request(version, action, note, token):
     fields = {
-        "url": f"http://127.0.0.1:{API_PORT}/internal/v1/release-notes/{version}/draft",
+        "url": f"http://127.0.0.1:{API_PORT}/internal/v1/release-notes/{version}/{action}",
         "request": "PUT",
         "header": "Content-Type: application/json",
-        "data": json.dumps({"big": False, "items": items}, ensure_ascii=False),
+        "data": json.dumps(note, ensure_ascii=False),
     }
     lines = [f"{name} = {json.dumps(value, ensure_ascii=False)}" for name, value in fields.items()]
     return "\n".join([*lines, f"header = {json.dumps(f'Authorization: Bearer {token}')}"])
 
 
-def send_draft(config, version, items):
+def send_note(config, version, action, note):
     token = CATALOG_TOKEN_FILE.read_text(encoding="utf-8").strip()
     command = "curl --silent --show-error --max-time 20 --output /dev/null --write-out '%{http_code}' --config -"
     try:
-        sent = subprocess.run(ssh_argv(config, command), input=draft_request(version, items, token), capture_output=True, text=True, timeout=60)
+        sent = subprocess.run(ssh_argv(config, command), input=note_request(version, action, note, token), capture_output=True, text=True, timeout=60)
     except subprocess.TimeoutExpired:
         return "응답 없음"
     return sent.stdout.strip() or sent.stderr.strip()
 
 
-def draft_notes(config, version, current, sha, runner, say, send=send_draft):
-    log = runner(["git", "-C", str(ROOT), "log", "--first-parent", "--format=%s%x1f%b%x1e", f"{current}..{sha}"], 30)
-    items = release_items(log.out)
-    if not items:
-        say("업데이트 글 초안: 사용자에게 보일 변경이 없어 만들지 않았습니다")
-        return
+def picture_command():
+    options = "--silent --show-error --fail --max-time 30 --request POST --header 'Content-Type: image/jpeg'"
+    url = f"http://127.0.0.1:{API_PORT}/internal/v1/release-notes/images"
+    return "sh -c " + shlex.quote(f'IFS= read -r auth; curl {options} --config /dev/fd/3 --data-binary @- {url} 3<<EOF\n$auth\nEOF')
+
+
+def picture_request(picture, token):
+    return f"header = {json.dumps(f'Authorization: Bearer {token}')}\n".encode() + picture
+
+
+def send_picture(config, path):
+    token = CATALOG_TOKEN_FILE.read_text(encoding="utf-8").strip()
+    sent = subprocess.run(ssh_argv(config, picture_command()), input=picture_request(path.read_bytes(), token), capture_output=True, timeout=60)
+    if sent.returncode != 0:
+        raise OSError(sent.stderr.decode(errors="replace").strip() or f"종료 코드 {sent.returncode}")
+    return json.loads(sent.stdout)["id"]
+
+
+def merged_pulls(base, sha, runner):
+    log = runner(["git", "-C", str(ROOT), "log", "--first-parent", "--format=%s", f"{base}..{sha}"], 30)
+    pulls = []
+    for number in PULL_NUMBER.findall(log.out):
+        seen = runner(["gh", "pr", "view", number, "--repo", REPO, "--json", "number,title,body"], 30)
+        if seen.code != 0:
+            raise release_notes.WriterFailed(f"PR {number}을 읽지 못했습니다")
+        pulls.append(json.loads(seen.out))
+    return pulls
+
+
+def taken_picture(runs, scene):
+    name = f"release-scene-{scene.replace(':', '-')}.jpg"
+    return next((path for run in runs for path in sorted((run / "results").rglob(name))), None)
+
+
+def keep_pictures(note, runs, folder):
+    for item in note["items"][:PICTURED_ITEMS]:
+        if not item.get("scene"):
+            continue
+        kept = folder / f"{item['scene'].replace(':', '-')}.jpg"
+        taken = None if kept.exists() else taken_picture(runs, item["scene"])
+        if taken is not None:
+            shutil.copyfile(taken, kept)
+        if kept.exists():
+            yield item["title"], kept
+
+
+def preview_page(note, pictures):
+    cards = []
+    for index, item in enumerate(note["items"]):
+        picture = pictures.get(item["title"]) if index < PICTURED_ITEMS else None
+        image = f'<img src="{html.escape(picture.name)}" alt="">' if picture else ""
+        where = "차트 창" if index < PICTURED_ITEMS else "지난 업데이트에만"
+        cards.append(f"<article>{image}<small>{where}</small><h2>{html.escape(item['title'])}</h2><p>{html.escape(item['body'])}</p></article>")
+    style = "body{margin:32px auto;max-width:520px;background:#0d1113;color:#eee;font:15px/1.6 sans-serif}article{margin:0 0 24px;padding:12px;border-radius:20px;background:#20262b}img{width:100%;border-radius:14px}h2{margin:4px 0;font-size:18px}p{margin:0;color:#aab}small{color:#889}"
+    return f'<!doctype html><html lang="ko"><meta charset="utf-8"><title>업데이트 글</title><style>{style}</style>{"".join(cards)}</html>'
+
+
+def prepare_note(base, sha, runs, runner, say, write=release_notes.write, folder=None):
+    home = (folder or NOTES) / f"{base[:12]}-{sha[:12]}"
+    kept = home / "note.json"
     try:
-        status = send(config, version, items)
+        if kept.exists():
+            note = json.loads(kept.read_text(encoding="utf-8"))
+        else:
+            note = write(merged_pulls(base, sha, runner))
+            home.mkdir(parents=True, exist_ok=True)
+            kept.write_text(json.dumps(note, ensure_ascii=False, indent=1), encoding="utf-8")
+        pictures = dict(keep_pictures(note, runs, home))
+        (home / "preview.html").write_text(preview_page(note, pictures), encoding="utf-8")
+    except (release_notes.WriterFailed, OSError, ValueError) as failure:
+        say(f"주의: 업데이트 글을 쓰지 못했습니다({failure}). 배포 뒤 PR 제목으로 초안만 남깁니다")
+        return None
+    say(f"업데이트 글 {len(note['items'])}개(고치려면 {kept}):")
+    for line in release_notes.shown(note):
+        say(line)
+    say(f"그림 {len(pictures)}장과 함께 보기: {(home / 'preview.html').as_uri()}")
+    return {**note, "items": [{**item, "picture": pictures.get(item["title"])} for item in note["items"]]}
+
+
+def with_pictures(config, items, say, upload):
+    for item in items:
+        image = None
+        if item.get("picture"):
+            try:
+                image = upload(config, item["picture"])
+            except (OSError, ValueError, KeyError, subprocess.TimeoutExpired) as failure:
+                say(f"주의: \"{item['title']}\"의 그림을 올리지 못해 글만 보냅니다({failure})")
+        yield {**{name: item[name] for name in SENT_FIELDS}, "imageId": image}
+
+
+def announce(config, version, base, sha, note, runner, say, send=send_note, upload=send_picture):
+    action = "publish"
+    if note is None:
+        log = runner(["git", "-C", str(ROOT), "log", "--first-parent", "--format=%s%x1f%b%x1e", f"{base}..{sha}"], 30)
+        action, note = "draft", {"big": False, "items": release_items(log.out)}
+    if not note["items"]:
+        say("업데이트 글: 사용자에게 보일 변경이 없어 올리지 않았습니다")
+        return
+    note = {**note, "items": list(with_pictures(config, note["items"], say, upload))}
+    try:
+        status = send(config, version, action, note)
     except OSError as error:
         status = str(error)
-    if status in ("200", "201"):
-        say(f"업데이트 글 초안 {len(items)}개: 운영 화면의 공지·메시지 > 업데이트에서 고쳐 올립니다")
+    desk = "운영 화면의 공지·메시지 > 업데이트"
+    if status == "200":
+        say(f"업데이트 글: {version} 글이 이미 있어 그대로 두었습니다({desk})")
+    elif status != "201":
+        say(f"주의: 업데이트 글을 보내지 못했습니다({status}). {desk}에서 {version}으로 직접 씁니다")
+    elif action == "draft":
+        say(f"업데이트 글 초안 {len(note['items'])}개: {desk}에서 고쳐 올립니다")
     else:
-        say(f"주의: 업데이트 글 초안을 만들지 못했습니다({status}). 운영 화면의 공지·메시지 > 업데이트에서 {version}으로 직접 씁니다")
+        say(f"업데이트 글 {len(note['items'])}개를 올렸습니다. {desk}에서 고치거나 거둡니다")
 
 
 def step_environment(config, sha, version):
@@ -332,13 +442,13 @@ def confirm_e2e(runs_dir, sha, repo, say):
     full = full_e2e_pass(runs_dir, sha)
     if full is not None:
         say(f"확인: 전체 e2e 통과 ({full.parent.name})")
-        return
+        return [full.parent]
     reruns = spec_reruns(runs_dir, sha, repo)
     for rerun in reruns:
         passed = spec_run_pass(runs_dir, sha, rerun.specs)
         if passed is not None:
             say(f"확인: {rerun.base[:9]}의 전체 e2e({rerun.run}) 뒤로 시험 코드만 바뀌었고, 다시 볼 spec {len(rerun.specs)}개가 통과했습니다 ({passed.parent.name})")
-            return
+            return [passed.parent, runs_dir / rerun.run]
     if reruns:
         rerun = reruns[0]
         raise DeployStopped(f"{rerun.base[:9]}의 전체 e2e({rerun.run}) 뒤로 시험 코드만 바뀌어 전체를 다시 돌리지 않아도 됩니다. 깨끗한 checkout을 {sha[:9]}에 두고 실패했거나 바뀐 spec만 돌리세요: python3 scripts/web.py e2e {' '.join(rerun.specs)}")
@@ -466,10 +576,11 @@ def changed_commits(current, sha):
     return [line for line in ran.out.splitlines() if line.strip()]
 
 
-def deploy(arguments, say, runner=run_captured, stream=stream_step, resolve=target_sha, check_runs=ci_check_runs, repo=ROOT, send=send_draft):
+def deploy(arguments, say, runner=run_captured, stream=stream_step, resolve=target_sha, check_runs=ci_check_runs, repo=ROOT, send=send_note, prepare=prepare_note):
     config = load_config(arguments.config)
     sha = resolve()
-    version = version_for(sha, runner)
+    tags = version_tags(runner)
+    version = release_version(datetime.datetime.now(KST).date(), tags, sha)
     say(f"배포 대상: origin/main {sha[:9]}, 버전 {version}")
     if arguments.prebuild:
         check_server(config, sha, runner, say)
@@ -479,7 +590,7 @@ def deploy(arguments, say, runner=run_captured, stream=stream_step, resolve=targ
     if not ci_ok_passed(check_runs(sha)):
         raise DeployStopped(f"{sha[:9]}의 CI(ci-ok)가 초록이 아닙니다. CI가 통과한 커밋만 배포합니다")
     say("확인: CI(ci-ok) 초록")
-    confirm_e2e(arguments.e2e_runs, sha, repo, say)
+    runs = confirm_e2e(arguments.e2e_runs, sha, repo, say)
     current = check_server(config, sha, runner, say)
     commits = changed_commits(current, sha)
     say(f"바뀌는 커밋(main 기준 {len(commits)}건):")
@@ -495,16 +606,18 @@ def deploy(arguments, say, runner=run_captured, stream=stream_step, resolve=targ
         f"서버 checkout을 {sha[:9]}로 맞춤 (main 앞으로만)",
         *map(describe, release_steps()),
         f"상태 확인: {config.check_url} 가 200",
-        f"태그 v{version}을 올리고 업데이트 글 초안을 만듦",
+        f"태그 v{version}을 올리고 업데이트 글을 공개함",
     ]
     for number, line in enumerate(todo, start=1):
         say(f"  {number}. {line}")
     say("건너뜀: vally-server(퇴역, VALLY_DEPLOY_OPERATOR_SERVER=off)")
+    if not arguments.dry_run and not confirmed(arguments.confirm, sha):
+        raise DeployStopped(f"실제 배포는 --confirm에 대상 커밋 앞 7자 이상({sha[:9]})을 줘야 합니다. 먼저 --dry-run으로 확인하세요")
+    base = last_released(tags, sha, current)
+    note = prepare(base, sha, runs, runner, say)
     if arguments.dry_run:
         say("미리보기라 아무것도 바꾸지 않았습니다. 실제 배포: python3 scripts/deploy.py --confirm " + sha[:9])
         return 0
-    if not confirmed(arguments.confirm, sha):
-        raise DeployStopped(f"실제 배포는 --confirm에 대상 커밋 앞 7자 이상({sha[:9]})을 줘야 합니다. 먼저 --dry-run으로 확인하세요")
     build_release(config, sha, version, runner, stream, say)
     align_server(config, sha, runner)
     say(f"서버 checkout: {sha[:9]}")
@@ -515,7 +628,7 @@ def deploy(arguments, say, runner=run_captured, stream=stream_step, resolve=targ
         raise DeployStopped(f"{config.check_url}이 {CHECK_WAIT_SECONDS}초 안에 200을 내지 않았습니다(마지막: {status})")
     say(f"상태 확인: {config.check_url} 200")
     tag_release(version, sha, runner, say)
-    draft_notes(config, version, current, sha, runner, say, send)
+    announce(config, version, base, sha, note, runner, say, send)
     say(f"배포 끝: {sha[:9]}, 버전 {version}")
     return 0
 

@@ -167,7 +167,7 @@ function ReleaseEditor({ note, taken, onSaved }: EditorProps) {
         </div>
       )}
       <Switch checked={big} label="크게 알리기" onChange={setBig} />
-      <p className="ops-note">켜면 거래일 20:00 뒤와 휴일에 위에서 {SHOWN_ITEMS}개를 가운데에 한 번 보여 줍니다</p>
+      <p className="ops-note">켜면 거래일 20:00 뒤와 휴일에 위에서 {SHOWN_ITEMS}개를 차트 창에 한 번 보여 줍니다</p>
       <ol className="ops-release-items" aria-label="내용">
         {items.map((item, index) => (
           <ItemEditor
@@ -232,7 +232,7 @@ export function ReleaseNotesDesk({ filter }: { readonly filter: ReactNode }) {
       ) : notes.isError ? (
         <ErrorState message="업데이트 글을 불러오지 못했습니다" retry={() => void notes.refetch()} />
       ) : releases.length === 0 ? (
-        <p className="ops-none">업데이트 글이 없습니다. 배포하면 초안이 생깁니다</p>
+        <p className="ops-none">업데이트 글이 없습니다. 배포하면 글이 올라옵니다</p>
       ) : (
         <ul className="ops-rows" aria-label="업데이트 글">
           <SlidingPlate as="li" soft />
