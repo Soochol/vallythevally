@@ -59,6 +59,17 @@ test("창이 넓으면 선이 제 칸을 갖는다", async ({ page, scenario }) 
   await expect(lines(page)).toHaveCount(CODES.length);
 });
 
+test("선은 270px 창에도 종목명, 가격과 겹치지 않고 들어간다", async ({ page, scenario }, info) => {
+  await open(page, scenario, 280);
+  expect((await panel(page).boundingBox())!.width).toBeLessThanOrEqual(270);
+  await expect(lines(page)).toHaveCount(CODES.length);
+  const row = panel(page).locator('li[data-code="329180"]');
+  const line = (await row.locator("[data-day-line]").boundingBox())!;
+  expect(line.width).toBeGreaterThanOrEqual(44);
+  expect((await row.locator('[data-cell="price"]').boundingBox())!.x).toBeGreaterThanOrEqual(line.x + line.width);
+  await info.attach("narrow", { body: await page.screenshot(), contentType: "image/png" });
+});
+
 test("선은 창이 넓어도 64×24로 남는다", async ({ page, scenario }, info) => {
   await open(page, scenario, 640);
   await expect.poll(() => lines(page).first().boundingBox()).toMatchObject({ width: 64, height: 24 });

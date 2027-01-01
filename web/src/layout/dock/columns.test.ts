@@ -6,7 +6,7 @@ import { drawDock, layoutDock } from "./geometry";
 
 const AREA = { w: 1606, h: 1500 };
 const GAP = 6;
-const kinds: Record<string, WindowKind> = { chart: "chart", chart2: "chart", order: "order", book: "book", watch: "watchlist", ranking: "ranking" };
+const kinds: Record<string, WindowKind> = { chart: "chart", chart2: "chart", order: "order", book: "book", watch: "watchlist", tape_matrix: "tape_matrix" };
 const refs: WindowRef[] = Object.entries(kinds).map(([id, kind]) => ({ id: windowId(id), kind }));
 const group = (...tabs: string[]): DockNode => ({ kind: "group", id: tabs.join("+"), tabs: tabs.map(windowId), active: windowId(tabs[0]!) });
 const row = (ratio: number, first: DockNode, second: DockNode): DockNode => ({ kind: "split", dir: "row", ratio, first, second });
@@ -53,9 +53,9 @@ test("열 번 끄고 켜도 폭이 새지 않는다", () => {
 });
 
 test("함께 있는 다른 창의 최소 폭에서 멈춘다", () => {
-  const start = dockOf(row(0.78, group("chart"), group("book", "ranking")));
-  expect(widths(start)["book+ranking"]).toBeLessThan(368);
-  expect(widths(shift(start, false))["book+ranking"]).toBe(320);
+  const start = dockOf(row(0.78, group("chart"), group("book", "tape_matrix")));
+  expect(widths(start)["book+tape_matrix"]).toBeLessThan(408);
+  expect(widths(shift(start, false))["book+tape_matrix"]).toBe(360);
 });
 
 test("사다리 창이 없으면 같은 배치를 돌려준다", () => {

@@ -72,13 +72,13 @@ test("그림의 끝점은 지금 가격이고 새 날이면 하루를 밀어 넣
   expect(dayShape({ ...line, closes: [100], tradedMillionWon: [1] }, row)).toBeNull();
 });
 
-test("창이 290px보다 좁으면 그림을 넣지 않는다", () => {
-  expect(pictureColumnWidth(289, 120)).toBeNull();
-  expect(pictureColumnWidth(300, 220)).toBeNull();
+test("조건검색 그림은 최소 너비 창에도 들어가고 종목명 66px이 남지 않으면 빠진다", () => {
+  expect(pictureColumnWidth(274, 146)).toBe(61);
+  expect(pictureColumnWidth(272, 146)).toBe(60);
+  expect(pictureColumnWidth(271, 146)).toBeNull();
 });
 
-test("그림 칸은 창을 넓혀도 80px에서 멈추고 좁으면 먼저 줄어든다", () => {
-  expect(pictureColumnWidth(300, 160)).toBe(59);
-  expect(pictureColumnWidth(360, 150)).toBe(80);
-  expect(pictureColumnWidth(900, 150)).toBe(80);
+test("그림 칸은 창을 넓혀도 80px에서 멈춘다", () => {
+  expect(pictureColumnWidth(312, 146)).toBe(80);
+  expect(pictureColumnWidth(900, 146)).toBe(80);
 });

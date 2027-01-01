@@ -1,15 +1,9 @@
-import { LIST_LINE_WIDTH } from "../../layout/listMetrics";
+import { LIST_LINE_MIN, LIST_LINE_WIDTH } from "../../layout/listMetrics";
 
 const PICTURE_PADDING_PX = 16;
-const PICTURE_MIN_PX = 48;
-const NAME_MIN_PX = 78;
-const NAME_MAX_PX = 150;
-const NAME_SHARE = 0.27;
-const HIDE_BELOW_PX = 290;
+const NAME_MIN_PX = 66;
 
 export function pictureColumnWidth(windowPx: number, otherColumnsPx: number): number | null {
-  if (windowPx < HIDE_BELOW_PX) return null;
-  const name = Math.round(Math.min(NAME_MAX_PX, Math.max(NAME_MIN_PX, windowPx * NAME_SHARE)));
-  const room = windowPx - otherColumnsPx - name;
-  return room >= PICTURE_MIN_PX ? Math.min(room, PICTURE_PADDING_PX + LIST_LINE_WIDTH) : null;
+  const spare = windowPx - otherColumnsPx - NAME_MIN_PX - PICTURE_PADDING_PX - LIST_LINE_MIN;
+  return spare < 0 ? null : PICTURE_PADDING_PX + Math.min(LIST_LINE_WIDTH, LIST_LINE_MIN + Math.floor(spare / 2));
 }

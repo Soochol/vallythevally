@@ -90,24 +90,26 @@ test("13종 순위 모두 행에 못 싣는 값은 빠짐없이 나머지로 남
 
 const ALL_PARTS: readonly RankingPart[] = ["rank", "mark", "quote"];
 
-test("순위 행은 좁아질수록 글자 원, 순위 번호, 기준값 차례로 빼고 종목명 64px을 지킨다", () => {
-  expect(fitRankingParts(ALL_PARTS, 246)).toEqual(["rank", "mark", "quote"]);
-  expect(fitRankingParts(ALL_PARTS, 245)).toEqual(["rank", "quote"]);
-  expect(fitRankingParts(ALL_PARTS, 208)).toEqual(["rank", "quote"]);
-  expect(fitRankingParts(ALL_PARTS, 207)).toEqual(["quote"]);
-  expect(fitRankingParts(ALL_PARTS, 171)).toEqual([]);
+test("순위 행은 좁아질수록 글자 원, 순위 번호, 기준값 차례로 빼고 종목명 56px을 지킨다", () => {
+  expect(fitRankingParts(ALL_PARTS, 222)).toEqual(["rank", "mark", "quote"]);
+  expect(fitRankingParts(ALL_PARTS, 221)).toEqual(["rank", "quote"]);
+  expect(fitRankingParts(ALL_PARTS, 186)).toEqual(["rank", "quote"]);
+  expect(fitRankingParts(ALL_PARTS, 185)).toEqual(["quote"]);
+  expect(fitRankingParts(ALL_PARTS, 155)).toEqual([]);
 });
 
-test("오늘의 선은 340px, 더할 열은 480px부터 나온다", () => {
+test("오늘의 선은 글자 원보다 오래 남아 232px까지 보이고, 더할 열은 480px부터 나온다", () => {
   const lined: readonly RankingPart[] = ["rank", "mark", "line", "extra", "quote"];
-  expect(fitRankingParts(lined, 339)).toEqual(["rank", "mark", "quote"]);
-  expect(fitRankingParts(lined, 340)).toEqual(["rank", "mark", "line", "quote"]);
+  expect(fitRankingParts(lined, 231)).toEqual(["rank", "quote"]);
+  expect(fitRankingParts(lined, 232)).toEqual(["rank", "line", "quote"]);
+  expect(fitRankingParts(lined, 267)).toEqual(["rank", "line", "quote"]);
+  expect(fitRankingParts(lined, 268)).toEqual(["rank", "mark", "line", "quote"]);
   expect(fitRankingParts(lined, 480)).toEqual(lined);
   expect(extraColumn(rankingLine(startRanking("tradeAmount", common)))?.label).toBe("거래량");
   expect(extraColumn(rankingLine(startRanking("tradeVolume", common)))?.label).toBe("전일비");
 });
 
 test("밀도의 좌우 여백이 넓으면 그만큼 일찍 뺀다", () => {
-  expect(fitRankingParts(ALL_PARTS, 257, 18)).toEqual(["rank", "quote"]);
-  expect(fitRankingParts(ALL_PARTS, 258, 18)).toEqual(["rank", "mark", "quote"]);
+  expect(fitRankingParts(ALL_PARTS, 233, 18)).toEqual(["rank", "quote"]);
+  expect(fitRankingParts(ALL_PARTS, 234, 18)).toEqual(["rank", "mark", "quote"]);
 });

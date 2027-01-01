@@ -37,6 +37,7 @@ import { ChevronIcon, CloseIcon } from "../../ui/icons";
 import { useLiveGate, useWindowVisible } from "../workspace/windowVisibility";
 import { useWhaleFlow, useWhaleLines } from "./useWhaleFlow";
 import { WhaleDayBars } from "./WhaleDayBars";
+import { LIST_COLUMN_GAP, LIST_LINE_MIN, LIST_LINE_WIDTH } from "../../layout/listMetrics";
 import { WhaleDayLine } from "./WhaleDayLine";
 import { daysInARow, LASTING_DAYS, PERIOD_MINUTES, recentWonOf, type WhaleFlow, type WhalePeriod } from "./whaleFlow";
 import type { WhaleLines } from "./whaleLine";
@@ -49,6 +50,8 @@ import "./whale.css";
 const NOOP_SUBSCRIBE = () => () => {};
 const subscribeWhaleBook = (onStoreChange: () => void) => whaleBook.subscribe(onStoreChange);
 const LASTING_BUTTON_MIN_WIDTH_PX = 340;
+const LINE_SHOWN_FROM_PX = 280;
+const LINE_TIGHT_PX = 294;
 const TRADE_NET_MIN_WIDTH_PX = 420;
 const NO_RANKS: readonly WhaleRankRow[] = [];
 const NO_SYMBOLS: readonly SymbolCode[] = [];
@@ -322,7 +325,8 @@ export function WhaleWindow({ id }: { id: WindowId }) {
   const visibleTrades = trades.slice(start, end);
   useWhaleQuoteLease(live ? rows.slice(start, end).map((row) => row.symbol) : NO_SYMBOLS);
   const showDays = windowed.width >= WINDOW_WIDTH_STEPS.W2;
-  const showLine = windowed.width >= WINDOW_WIDTH_STEPS.W1;
+  const showLine = windowed.width >= LINE_SHOWN_FROM_PX;
+  const lineWidth = Math.max(LIST_LINE_MIN, Math.min(LIST_LINE_WIDTH, LIST_LINE_MIN + (windowed.width - LINE_TIGHT_PX) / 2));
   const visibleSymbols = visibleRanks.map((row) => row.symbol);
   const lines = useWhaleLines(minWon, visibleSymbols, readable && showLine);
   const table = useRef<HTMLTableElement>(null);
@@ -617,7 +621,7 @@ export function WhaleWindow({ id }: { id: WindowId }) {
                     <col className="wh-col-mark" />
                     <col />
                     {showDays && <col className="wh-col-days" />}
-                    {showLine && <col className="wh-col-line" />}
+                    {showLine && <col style={{ width: LIST_COLUMN_GAP + lineWidth }} />}
                     <col className="wh-col-count" />
                     <col className="wh-col-net" />
                   </colgroup>

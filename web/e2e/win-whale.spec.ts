@@ -256,17 +256,18 @@ test("검색·모아보기·직접 입력·일시정지·비우기·감시 수·
   }
 });
 
-test("폭 290px부터 480px까지 넘치지 않으며 좁으면 순위의 7일 막대, 다음으로 오늘의 선과 체결의 당일 순매수를 숨긴다", async ({ page, scenario }) => {
+test("폭 290px부터 480px까지 넘치지 않으며 좁으면 순위의 7일 막대와 체결의 당일 순매수를 숨기고 오늘의 선은 남긴다", async ({ page, scenario }, info) => {
   await openWhales(page, scenario);
   emitDay(scenario, { ...DAY, "000660": [...DAY["000660"]!, ...Array.from({ length: 999 }, (_, index) => at(41, index % 2 === 0 ? 260_000_000 : -60_000_000))] });
   const win = whaleWindows(page);
-  for (const width of [480, 420, 360, 340, 320, 290]) {
+  for (const width of [480, 420, 360, 340, 320, 298, 290]) {
     await win.evaluate((element, px) => {
       (element as HTMLElement).style.width = `${px}px`;
     }, width);
     await tab(win, "순매수").click();
     await expect(win.locator("tbody .wh-days")).toHaveCount(width >= 360 ? 2 : 0);
-    await expect(win.locator("tbody .wh-line")).toHaveCount(width >= 300 ? 2 : 0);
+    await expect(win.locator("tbody .wh-line")).toHaveCount(2);
+    await info.attach(`${width}px`, { body: await win.screenshot(), contentType: "image/png" });
     for (const name of ["순매수", "순매도", "체결"]) {
       await tab(win, name).click();
       await expect(rows(win).first()).toBeVisible();

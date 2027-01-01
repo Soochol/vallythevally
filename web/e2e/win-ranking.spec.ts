@@ -146,7 +146,7 @@ function serveDay(scenario: Scenario) {
   );
 }
 
-test("줄마다 오늘의 선이 있고 30위 안에 든 때부터만 짙으며, 좁은 창에서는 빠진다", async ({ page, scenario }, info) => {
+test("줄마다 오늘의 선이 있고 30위 안에 든 때부터만 짙으며, 아주 좁은 칸에서는 빠진다", async ({ page, scenario }, info) => {
   serveRankings(scenario, { rows: () => rankingRows(8) });
   serveDay(scenario);
   openLayout(scenario);
@@ -161,7 +161,11 @@ test("줄마다 오늘의 선이 있고 30위 안에 든 때부터만 짙으며,
   await expect.poll(() => steady.boundingBox()).toMatchObject({ width: 64, height: 24 });
   await info.attach("list", { body: await page.screenshot(), contentType: "image/png" });
 
-  await shapeWindow(page, { width: 300 });
+  await shapeWindow(page, { width: 314 });
+  await expect.poll(() => steady.boundingBox()).toMatchObject({ width: 64, height: 24 });
+  await expect(rowOf(page, "005930").locator(".symbol-mark")).toBeVisible();
+
+  await shapeWindow(page, { width: 220 });
   await expect(page.locator("[data-day-line]")).toHaveCount(0);
   await expect(page.locator(".rk-line svg[data-tone]")).toHaveCount(0);
   await expect.poll(() => overflow(page)).toBeLessThanOrEqual(0);
@@ -512,6 +516,11 @@ const shapeWindow = (page: Page, size: { width?: number; height?: number }) => p
   if (next.height !== undefined) el.style.height = `${next.height}px`;
 }, size);
 const overflow = (page: Page) => scroller(page).evaluate((el) => el.scrollWidth - el.clientWidth);
+const cutFigures = (page: Page) => rows(page).first().locator("td").evaluateAll((cells) => cells.flatMap((cell) => [...cell.querySelectorAll<HTMLElement>("[data-col]")].filter((figure) => {
+  const text = figure.getBoundingClientRect();
+  const box = cell.getBoundingClientRect();
+  return text.left < box.left - 0.5 || text.right > box.right + 0.5;
+}).map((figure) => figure.textContent)));
 const visibleRows = (page: Page) => scroller(page).evaluate((el) => {
   const box = el.getBoundingClientRect();
   return [...el.querySelectorAll("[data-testid=ranking-row]")].filter((line) => { const at = line.getBoundingClientRect(); return at.top >= box.top - 0.5 && at.bottom <= box.bottom + 0.5; }).length;
@@ -573,7 +582,7 @@ test("창 안쪽 폭 234px에서는 글자 원을 빼고 거래대금과 등락�
   await expect.poll(() => page.getByTestId("ranking-foot").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
 });
 
-for (const { width, rank, basis } of [{ width: 160, rank: 0, basis: 0 }, { width: 200, rank: 0, basis: 1 }, { width: 220, rank: 1, basis: 1 }]) {
+for (const { width, rank, basis } of [{ width: 150, rank: 0, basis: 0 }, { width: 180, rank: 0, basis: 1 }, { width: 210, rank: 1, basis: 1 }]) {
   test(`창 안쪽 폭 ${width}px에서는 글자 원, 순위 번호, 기준값 차례로 빼서 이름 칸이 64px 아래로 줄지 않고 넘치지도 않는다`, async ({ page, scenario }) => {
     serveRankings(scenario);
     openLayout(scenario);
@@ -591,7 +600,7 @@ for (const { width, rank, basis } of [{ width: 160, rank: 0, basis: 0 }, { width
 }
 
 for (const category of RANKING_CATEGORIES) {
-  test(`순위 종류 ${category.name} 묶음은 358px에서 모두 가로로 넘치지 않는다`, async ({ page, scenario }) => {
+  test(`순위 종류 ${category.name} 묶음은 358px과 가장 좁은 234px에서 모두 넘치거나 잘리지 않는다`, async ({ page, scenario }) => {
     serveByKind(scenario);
     openLayout(scenario);
     await open(page);
@@ -603,9 +612,33 @@ for (const category of RANKING_CATEGORIES) {
       await expect.poll(() => scroller(page).evaluate((el) => el.clientWidth)).toBe(358);
       await expect.poll(() => overflow(page), { message: `${kind} 가로 넘침` }).toBeLessThanOrEqual(0);
       await expect.poll(() => rows(page).first().locator("[data-col]").count(), { message: `${kind} 값 열` }).toBeGreaterThan(0);
+      await shapeWindow(page, { width: 234 });
+      await expect.poll(() => scroller(page).evaluate((el) => el.clientWidth)).toBe(234);
+      await expect.poll(() => cutFigures(page), { message: `${kind} 잘린 숫자` }).toEqual([]);
+      await shapeWindow(page, window358);
     }
   });
 }
+
+test("가장 좁은 창은 240px이고 순위 번호, 종목명, 오늘의 선, 거래대금이 모두 보인다", async ({ page, scenario }, info) => {
+  serveRankings(scenario, { rows: () => rankingRows(30) });
+  serveDay(scenario);
+  openLayout(scenario);
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  scenario.documents.saveLayout({ ...layout, revision: layout.revision + 1, windows: layout.windows.filter(({ id }) => id === "cell-0" || id === "ranking"),
+    placement: { v: 1, dock: null, canvas: { rects: { "cell-0": { x: 0.4, y: 0.02, w: 0.5, h: 0.9 }, ranking: { x: 0.02, y: 0.02, w: 0.05, h: 0.9 } }, order: ["cell-0", "ranking"] } } });
+  scenario.documents.saveUiState({ ...scenario.documents.uiState(), placementMode: "canvas" });
+  await open(page);
+  await expect.poll(async () => (await page.getByTestId("ranking-window").boundingBox())!.width).toBeGreaterThanOrEqual(238);
+  expect((await page.getByTestId("ranking-window").boundingBox())!.width).toBeLessThanOrEqual(240);
+  const line = rowOf(page, "005930").locator("[data-day-line]");
+  await expect.poll(async () => (await line.boundingBox())?.width).toBeGreaterThanOrEqual(40);
+  await expect(rowOf(page, "005930").locator(".rk-rank")).toBeVisible();
+  await expect(rowOf(page, "005930").locator(".symbol-mark")).toHaveCount(0);
+  expect(await cutFigures(page)).toEqual([]);
+  await expect.poll(() => overflow(page)).toBeLessThanOrEqual(0);
+  await info.attach("min", { body: await page.screenshot(), contentType: "image/png" });
+});
 
 test("줄은 52px 두 줄이고 종목코드 글자가 없으며 754px 높이 창에서 11종목 이상 보인다", async ({ page, scenario }) => {
   serveRankings(scenario);
