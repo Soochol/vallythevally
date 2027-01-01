@@ -136,6 +136,7 @@ export class ChartController {
   private readonly el: HTMLElement;
   private readonly chart: IChartApi;
   private readonly axisLabels: AxisLabelCache;
+  private readonly axisCovers = new Map<symbol, readonly number[]>();
   private coveredAxisTops: readonly number[] = [];
   private axisFrame = 0;
   private main: MainSeries;
@@ -1165,6 +1166,13 @@ export class ChartController {
   }
 
   attach(factory: ExtensionFactory): () => void {
+    const cover = Symbol("axisCover");
+    const coverAxis = (tops: readonly number[]) => {
+      if (tops.length === 0) this.axisCovers.delete(cover);
+      else this.axisCovers.set(cover, tops);
+      this.coveredAxisTops = [...this.axisCovers.values()].flat();
+      this.legendScheduler.scheduleFrame();
+    };
     const ext = factory({
       el: this.el,
       chart: this.chart,
@@ -1174,13 +1182,15 @@ export class ChartController {
       fineBars: this.fineBars,
       drawingTargets: () => this.drawingTargets(),
       onDrawingTargets: (listener) => this.onDrawingTargets(listener),
-      coverAxis: (tops) => {
-        this.coveredAxisTops = tops;
-        this.legendScheduler.scheduleFrame();
-      },
+      coverAxis,
+      lastPricePlace: () => this.main.lastTag?.place() ?? null,
     });
     this.extensions.add(ext);
-    return () => { if (this.extensions.delete(ext)) ext.dispose(); };
+    return () => {
+      if (!this.extensions.delete(ext)) return;
+      ext.dispose();
+      if (this.axisCovers.has(cover)) coverAxis([]);
+    };
   }
 
   private notifyDrawingTargets(): void {

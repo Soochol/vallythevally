@@ -75,7 +75,7 @@ export interface AccountBalanceState {
   readonly refetch: () => void;
 }
 
-export function useAccountBalance(account: string | null, enabled: boolean, funding: OrderFunding = "cash"): AccountBalanceState {
+export function useAccountBalance(account: string | null, enabled: boolean, funding: OrderFunding = "cash", leaseQuotes = true): AccountBalanceState {
   const client = useQueryClient();
   const live = useLiveGate(enabled);
   const pollMs = useOutagePausedInterval(BALANCE_POLL_MS);
@@ -99,7 +99,7 @@ export function useAccountBalance(account: string | null, enabled: boolean, fund
   }, [client, enabled, account]);
 
   const activeHoldings = holdingsForFunding(balance.data ?? null, funding);
-  const codesKey = live ? activeHoldings.map((holding) => holding.code).join("\0") : "";
+  const codesKey = live && leaseQuotes ? activeHoldings.map((holding) => holding.code).join("\0") : "";
   useEffect(() => {
     if (codesKey === "") return;
     return quoteBook.lease(codesKey.split("\0"), { front: true });

@@ -1,0 +1,6 @@
+.own-trading { position: absolute; inset: 0; z-index: var(--z-chart-hud); overflow: hidden; pointer-events: none; }
+.own-average-line { position: absolute; left: 0; }
+.own-average-price { position: absolute; right: 0; transform: translateY(-50%); font-size: var(--fs-s); }
+.own-countdown { position: absolute; z-index: var(--z-chart-hud); display: grid; padding-right: var(--s1); color: var(--on-data); font-size: var(--fs-s); line-height: 1; pointer-events: none; }
+.own-countdown > * { grid-area: 1 / 1; }
+.own-countdown-price { visibility: hidden; }

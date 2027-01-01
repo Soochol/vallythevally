@@ -22,7 +22,7 @@ export type MainSeries = (
   | { style: "bar"; api: ISeriesApi<"Bar"> }
   | { style: "line"; api: ISeriesApi<"Line"> }
   | { style: "area"; api: ISeriesApi<"Area"> }
-) & { painted?: BarColors };
+) & { painted?: BarColors; lastTag?: LastPriceTag };
 
 export function priceFormat(isIndex: boolean, geometry?: AxisGeometry): PriceFormat {
   return axisPriceFormat(isIndex ? "index" : "price", isIndex ? 0.01 : 1, geometry);
@@ -55,7 +55,8 @@ export function addMainSeries(chart: IChartApi, style: ChartStyle, t: ThemeToken
         return { style, api: chart.addSeries(AreaSeries, { ...common, ...colors(style, t), lineWidth: 2 }) };
     }
   })();
-  main.api.attachPrimitive(new LastPriceTag(lastPrice));
+  main.lastTag = new LastPriceTag(lastPrice);
+  main.api.attachPrimitive(main.lastTag);
   return main;
 }
 

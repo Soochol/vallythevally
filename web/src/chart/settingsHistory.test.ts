@@ -170,9 +170,9 @@ test("당일·전일 가격선 직접 색 미리보기 트랜잭션은 700ms를 
   expect(undoChartSettings({ kind: "open" })).toBe(false);
 });
 
-test("현재가 선 직접 색 미리보기는 확정하면 이력 하나, 취소하면 0건을 남긴다", () => {
-  const priceLine = () => chartWindows(useLayoutStore.getState().layout).find((cell) => cell.id === CELL)!.chartSettings.priceLine;
-  const setColor = (color: ReturnType<typeof priceLine>["color"]) => useLayoutStore.getState().setPriceLine(CELL, { ...priceLine(), color });
+test.each([["현재가 선", "priceLine", "setPriceLine", "pal-gray-5"], ["내 평단 선", "averageLine", "setAverageLine", "pal-yellow-strong"]] as const)("%s 직접 색 미리보기는 확정하면 이력 하나, 취소하면 0건을 남긴다", (_name, line, setter, first) => {
+  const priceLine = () => chartWindows(useLayoutStore.getState().layout).find((cell) => cell.id === CELL)!.chartSettings[line];
+  const setColor = (color: ReturnType<typeof priceLine>["color"]) => useLayoutStore.getState()[setter](CELL, { ...priceLine(), color });
   const preview = () => {
     setColor(normalizeHex("#112233")!);
     clock.now += SETTINGS_COALESCE_MS + 100;
@@ -181,7 +181,7 @@ test("현재가 선 직접 색 미리보기는 확정하면 이력 하나, 취�
 
   const cancelTx = beginSettingsTransaction();
   preview();
-  setColor("pal-gray-5");
+  setColor(first);
   cancelTx.settle("cancel");
   cancelTx.flush();
   expect(undoChartSettings({ kind: "open" })).toBe(false);
@@ -191,6 +191,6 @@ test("현재가 선 직접 색 미리보기는 확정하면 이력 하나, 취�
   commitTx.settle("commit");
   commitTx.flush();
   expect(undoChartSettings({ kind: "open" })).toBe(true);
-  expect(priceLine().color).toBe("pal-gray-5");
+  expect(priceLine().color).toBe(first);
   expect(undoChartSettings({ kind: "open" })).toBe(false);
 });

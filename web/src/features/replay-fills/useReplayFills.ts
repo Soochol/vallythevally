@@ -61,7 +61,7 @@ function useAskable(code: SymbolCode, account: FillAccount | null): boolean {
   return !phone && account !== null && ordersRuntime() !== null && !isIndexCode(code);
 }
 
-function useTodayKst(): string {
+export function useTodayKst(): string {
   const origin = useServerClock((state) => state.serverTimeOrigin);
   return kstDateOf(Math.floor(serverNow(origin) / 1000));
 }

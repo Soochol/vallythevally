@@ -7,6 +7,7 @@ const BROKER_SPECS = [
   "**/after-hours-order.spec.ts",
   "**/after-hours-totals.spec.ts",
   "**/book-replay-order.spec.ts",
+  "**/chart-own-trading.spec.ts",
   "**/call-auction-closing-tail.spec.ts",
   "**/call-auction-head.spec.ts",
   "**/chart-mode-spin.spec.ts",

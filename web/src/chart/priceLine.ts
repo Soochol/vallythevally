@@ -17,6 +17,7 @@ export interface RenderedPriceLine {
 }
 
 export const DEFAULT_PRICE_LINE: PriceLineSettings = { on: true, color: "pal-gray-5", width: 1, dash: "solid" };
+export const DEFAULT_AVERAGE_LINE: PriceLineSettings = { on: false, color: "pal-yellow-strong", width: 1, dash: "dashed" };
 export const BAR_COLOR_LINE: RenderedPriceLine = { color: null, width: 1, dash: "solid" };
 
 const isRecord = (x: unknown): x is Record<string, unknown> =>

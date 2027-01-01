@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { normalizeHex } from "../lib/colors";
 import { DEFAULT_DAY_LEVELS } from "./dayLevels";
-import { DEFAULT_PRICE_LINE } from "./priceLine";
+import { DEFAULT_AVERAGE_LINE, DEFAULT_PRICE_LINE } from "./priceLine";
 import { INDICATOR_COLORS, SEMANTIC_COLORS, type IndicatorColor } from "./indicators/kinds";
 import {
   addCompare,
@@ -84,7 +84,7 @@ const rsi: ChartSettings = {
   candlesOnTop: true,
   scalePriceOnly: true,
   dayLevels: DEFAULT_DAY_LEVELS,
-  priceLine: DEFAULT_PRICE_LINE,
+  priceLine: DEFAULT_PRICE_LINE, averageLine: DEFAULT_AVERAGE_LINE, showOwnTrades: false, showBarCountdown: false,
 };
 
 test("맞는 v2 모양은 그대로 읽는다", () => {
@@ -1127,4 +1127,17 @@ test("지표 알림을 끈 것은 저장하고 다시 읽어도 남고, 다시 �
   const on = updateIndicator(reloaded, id, { alertsOff: undefined });
   expect(on.indicators[0]).not.toHaveProperty("alertsOff");
   expect(parseChartSettings(JSON.parse(JSON.stringify(on))).indicators[0]).not.toHaveProperty("alertsOff");
+});
+
+test("내 평단 선·내 매매·봉 남은 시간은 새 차트에서도 저장된 차트에서도 처음에는 꺼져 있다", () => {
+  const off = { averageLine: { on: false }, showOwnTrades: false, showBarCountdown: false };
+  for (const period of ["5m", "D"] as const) expect(defaultChartSettings(period)).toMatchObject(off);
+  const { averageLine: _line, showOwnTrades: _trades, showBarCountdown: _left, ...older } = rsi;
+  expect(parseChartSettings(older)).toMatchObject(off);
+  expect(parseChartSettings({ ...rsi, averageLine: 1, showOwnTrades: "true" })).toEqual(rsi);
+});
+
+test("켠 내 평단 선·내 매매·봉 남은 시간을 그대로 읽는다", () => {
+  const on = { ...rsi, averageLine: { ...DEFAULT_AVERAGE_LINE, on: true, width: 2 as const }, showOwnTrades: true, showBarCountdown: true };
+  expect(parseChartSettings(on)).toEqual(on);
 });
