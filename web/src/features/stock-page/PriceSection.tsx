@@ -8,6 +8,7 @@ import { TipNote, TipRow, TipText, TipTitle } from "../overlay/TipContent";
 import { usePointerTip } from "../overlay/usePointerTip";
 import { formatSignedWon } from "../symbol-card/symbolCardModel";
 import { Segmented } from "../ui/Segmented";
+import { dateTicks } from "./marketModel";
 import { type DayClose, datedName, daysInRange, type PickedPoint, PRICE_RANGES, type PriceRangeId, showsEvents, sourceName, storyMarks, yearBands, type YearProfits } from "./stockPageModel";
 
 const NARROW_WIDTH = 600;
@@ -23,7 +24,6 @@ const TEXT_HALF = 32;
 const MARK_HIT = 14;
 const MARK_RADIUS = 6;
 const PICKED_RADIUS = 8;
-const FEWEST_MONTH_GAP = 44;
 const NARROWEST_NAMED_BAND = 40;
 
 interface PlotProps {
@@ -47,17 +47,6 @@ function MarkTip({ text, note }: { readonly text: string; readonly note: string 
 }
 
 const articleTip = (source: StockStorySource) => <MarkTip key={source.id} text={source.label} note={sourceName(source)} />;
-
-function monthTicks(days: readonly DayClose[], xOf: (index: number) => number, end: number): readonly { readonly index: number; readonly label: string }[] {
-  const starts = days.flatMap(({ date }, index) => (index > 0 && days[index - 1]!.date.slice(0, 7) !== date.slice(0, 7) ? [{ index, label: `${Number(date.slice(5, 7))}월` }] : []));
-  let last = -Infinity;
-  return starts.filter(({ index }) => {
-    const x = xOf(index);
-    if (x - last < FEWEST_MONTH_GAP || x > end) return false;
-    last = x;
-    return true;
-  });
-}
 
 function PricePlot({ name, days, events, picked, profits, tone, width, sourceNames }: PlotProps) {
   const fade = useId();
@@ -122,7 +111,7 @@ function PricePlot({ name, days, events, picked, profits, tone, width, sourceNam
             </g>
           );
         })}
-        {profits === null && monthTicks(days, xOf, right - TEXT_HALF).map(({ index, label }) => <text key={index} x={xOf(index)} y={height - 4}>{label}</text>)}
+        {profits === null && dateTicks(days.map(({ date }) => date), "month", xOf, right - TEXT_HALF).map(({ index, label }) => <text key={index} x={xOf(index)} y={height - 4}>{label}</text>)}
         <path d={`${line}L${xOf(lastIndex)} ${floor}L${xOf(0)} ${floor}Z`} fill={`url(#${fade})`} />
         <path data-line="" d={line} />
         {highIndex !== lastIndex && <text x={nearText(xOf(highIndex))} y={yOf(highest) - 8} textAnchor="middle">{formatPrice(highest, false)}</text>}

@@ -4,7 +4,7 @@ use axum::{Json, Router, extract::{Path, Query, State}, routing::get};
 use domain::{Symbol, SymbolKind};
 use serde::Deserialize;
 
-use crate::{api::{ApiErrorCode, FinancialPeriod, FinancialsPage}, http::ApiFailure, symbols::SymbolDirectory};
+use crate::{api::{ApiErrorCode, CompanyFiguresPage, FinancialPeriod, FinancialsPage}, http::ApiFailure, symbols::SymbolDirectory};
 use super::{Financials, company_records::ReadSnapshot, response::FinancialSourceResponse};
 
 #[derive(Clone)]
@@ -19,7 +19,7 @@ pub fn routes(service: Arc<Financials>, symbols: Arc<SymbolDirectory>) -> Router
 }
 
 pub fn routes_with(service: Arc<Financials>, symbols: Arc<SymbolDirectory>, missing_directory: fn() -> ApiFailure) -> Router {
-    Router::new().route("/api/symbols/{code}/financial-source", get(open)).route("/api/symbols/{code}/financials", get(indicators)).method_not_allowed_fallback(|| async { ApiFailure::new(ApiErrorCode::MethodNotAllowed, "지원하지 않는 요청 방식입니다") }).with_state(RouteState { service, symbols, missing_directory })
+    Router::new().route("/api/symbols/{code}/financial-source", get(open)).route("/api/symbols/{code}/financials", get(indicators)).route("/api/symbols/{code}/company-figures", get(company_figures)).method_not_allowed_fallback(|| async { ApiFailure::new(ApiErrorCode::MethodNotAllowed, "지원하지 않는 요청 방식입니다") }).with_state(RouteState { service, symbols, missing_directory })
 }
 
 async fn open(State(state): State<RouteState>, Path(code): Path<String>) -> Result<Json<FinancialSourceResponse>, ApiFailure> {
@@ -34,6 +34,11 @@ async fn snapshot(state: RouteState, code: String) -> Result<ReadSnapshot, ApiFa
         return Ok(ReadSnapshot::unsupported_product());
     }
     Ok(state.service.read(&code).await)
+}
+
+async fn company_figures(State(state): State<RouteState>, Path(code): Path<String>) -> Result<Json<CompanyFiguresPage>, ApiFailure> {
+    let source = snapshot(state, code.clone()).await?;
+    Ok(Json(super::figures::company_figures(&code, &source)))
 }
 
 #[derive(Deserialize)]

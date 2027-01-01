@@ -1,6 +1,7 @@
 pub mod client;
 pub mod calculate;
 pub mod company_records;
+pub mod figures;
 mod control;
 pub mod market_disclosures;
 pub mod model;

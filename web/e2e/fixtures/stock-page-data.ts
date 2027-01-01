@@ -1,4 +1,6 @@
 import type { Bar } from "../../src/api/generated/Bar";
+import type { CompanyFigures } from "../../src/api/generated/CompanyFigures";
+import type { CompanyFiguresPage } from "../../src/api/generated/CompanyFiguresPage";
 import type { FinancialPoint } from "../../src/api/generated/FinancialPoint";
 import type { Fundamentals } from "../../src/api/generated/Fundamentals";
 import type { InvestorDay } from "../../src/api/generated/InvestorDay";
@@ -18,7 +20,7 @@ const isWeekday = (t: number): boolean => ![0, 6].includes(new Date((t + 9 * 3_6
 const WEEKDAYS: readonly number[] = Array.from({ length: Math.ceil((FIVE_YEARS_OF_WEEKDAYS * 7) / 5) }, (_, back) => LAST_DAY - back * DAY_SECONDS).filter(isWeekday).slice(0, FIVE_YEARS_OF_WEEKDAYS).toReversed();
 
 function dailyBars(symbol: string): readonly Bar[] {
-  const slope = (Number(symbol) % 7) - 2;
+  const slope = (Number(symbol.replace(/\D/g, "")) % 7) - 2;
   return WEEKDAYS.map((t, index) => {
     const c = Math.round(60_000 + 12_000 * Math.sin(index / 130) + 2_500 * Math.sin(index / 9) + (index * slope * 6));
     return { t, o: c, h: c + 500, l: c - 500, c, v: 1_000_000 + index };
@@ -71,9 +73,22 @@ const point = (businessYear: number, quarter: number, value: number): FinancialP
 const QUARTER_PROFITS = [0.6, 0.7, 2.4, 2.8, 6.6, 10.4, 9.2, 6.5, 6.7, 4.7, 12.2, 20.1, 57.2, 89.5, 107.4];
 const YEAR_PROFITS = [[2021, 51.6], [2022, 43.4], [2023, -6.6], [2024, 32.7], [2025, 43.6]] as const;
 
-const investorNet = (index: number) => ({ individual: 90_000 - index * 9_000, foreign: index * 7_000 - 120_000, institution: 30_000 + index * 2_000 });
+const DISCLOSED = ["05-15", "08-14", "11-05"] as const;
+
+const figuresOf = (year: number, quarter: number | null, profit: number): CompanyFigures => ({
+  year, quarter,
+  disclosedAt: quarter === null || quarter === 4 ? `${year + 1}-03-12` : `${year}-${DISCLOSED[quarter - 1]!}`,
+  operatingCashFlow: (profit + 8) * 1e12,
+  capitalSpending: 12e12,
+  dividendsPaid: 2.5e12,
+  treasuryPurchases: year === 2026 ? 3e12 : 0,
+  ownerProfit: profit * 0.8e12,
+  ownerEquity: (350 + year - 2023) * 1e12,
+});
+
+const investorNet = (index: number) => ({ individual: 400_000 - index * 3_000, foreign: index * 2_500 - 420_000, institution: 30_000 + index * 2_000 });
 const REST = { financialInvestment: 0, insurance: 0, investmentTrust: 0, otherFinancial: 0, bank: 0, pensionFund: 0, privateFund: 0, government: 0, otherCorporation: 0 };
-const INVESTOR_DATES = WEEKDAYS.slice(-60).map((t) => new Date((t + 9 * 3_600) * 1000).toISOString().slice(0, 10));
+const INVESTOR_DATES = WEEKDAYS.slice(-245).map((t) => new Date((t + 9 * 3_600) * 1000).toISOString().slice(0, 10));
 
 const symbolRead = (name: string) => (url: URL): boolean => url.pathname === `/api/symbols/${STOCK}/${name}`;
 
@@ -105,12 +120,21 @@ export function serveStockPage(scenario: Scenario, story: StockStory | null, old
       body: {
         symbol: STOCK, period: quarterly ? "Q" : "Y", status: "ready", reason: null, failure: null, corpCode: null, fiscalMonth: 12, shareClass: null, shareClassReason: null, lastCheckedAt: null, lastAttemptAt: null, disclosureFailure: null, refreshVersion: 0, disclosureVersion: 0, latestCorrections: false,
         progress: { total: 0, completed: 0, failed: 0, pending: 0 },
-        series: [{ metric: "operating_income", points: profits }, { metric: "debt_ratio", points: quarterly ? [point(2026, 3, 27.4)] : [] }],
+        series: [{ metric: "operating_income", points: profits }, { metric: "revenue", points: profits.map((profit) => ({ ...profit, value: 80e12 })) }, { metric: "debt_ratio", points: quarterly ? [point(2026, 3, 27.4)] : [] }],
       },
     };
+  });
+  scenario.reply(symbolRead("company-figures"), {
+    body: {
+      symbol: STOCK,
+      earningShares: 5_846_279_000,
+      quarters: QUARTER_PROFITS.map((profit, index) => figuresOf(2023 + Math.floor(index / 4), (index % 4) + 1, profit)),
+      years: YEAR_PROFITS.map(([year, profit]) => figuresOf(year, null, profit)),
+    } satisfies CompanyFiguresPage,
   });
   const history = { symbol: STOCK, from: INVESTOR_DATES[0]!, to: "2026-11-09", coverage: { kind: "whole_range" }, source: "kiwoom", skippedDays: [], undatedRows: [] };
   scenario.reply(symbolRead("investor-days"), { body: { ...history, unit: "amount", days: INVESTOR_DATES.map((day, index): InvestorDay => ({ day, closeWon: 70_000, changeRateBp: 0, volume: 1, turnoverMillionWon: 1, domesticForeign: 0, ...REST, ...investorNet(index) })) } });
   scenario.reply(symbolRead("investor-net-shares"), { body: { ...history, days: INVESTOR_DATES.map((day, index): InvestorNetSharesDay => ({ day, ...REST, ...investorNet(index) })) } });
+  scenario.reply(symbolRead("foreign-holdings"), { body: { ...history, days: INVESTOR_DATES.map((day, index) => ({ day, shares: 1_000, weightPct: 50 + index / 100 })) } });
   seedHeatmapThemes(scenario, { [STOCK]: { rate: 2, traded: 900_000 }, "000660": { rate: 3, traded: 800_000 } });
 }

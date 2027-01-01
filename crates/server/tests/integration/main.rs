@@ -13,6 +13,7 @@ mod collected_brokers;
 mod collected_edges;
 mod collected_flows;
 mod collector_board;
+mod company_figures;
 mod company_records;
 mod contract;
 mod copy_words;

@@ -11,10 +11,10 @@ use FinancialValueStatus as Status;
 const METRICS: [FinancialMetric; 6] = [FinancialMetric::Revenue, FinancialMetric::OperatingIncome, FinancialMetric::OwnerRoe, FinancialMetric::InvestingCashFlow, FinancialMetric::Dps, FinancialMetric::DebtRatio];
 
 #[derive(Clone, Copy)]
-enum Concept { Revenue, OperatingIncome, OwnerProfit, InvestingCashFlow, Liabilities, Equity, OwnerEquity }
+pub(super) enum Concept { Revenue, OperatingIncome, OwnerProfit, Profit, InvestingCashFlow, Liabilities, Equity, OwnerEquity, OperatingCashFlow, CapitalSpending, DividendsPaid, TreasuryPurchases, EarningsPerShare }
 
 impl Concept {
-    fn matches(self, account: &Account) -> bool {
+    pub(super) fn matches(self, account: &Account) -> bool {
         let id = field(&account.fields, "account_id");
         let section = field(&account.fields, "sj_div");
         let concept = id.strip_prefix("ifrs-full_").or_else(|| id.strip_prefix("ifrs_"));
@@ -22,7 +22,13 @@ impl Concept {
             Self::Revenue => matches!(section, "IS" | "CIS") && concept == Some("Revenue"),
             Self::OperatingIncome => matches!(section, "IS" | "CIS") && (id == "dart_OperatingIncomeLoss" || concept == Some("ProfitLossFromOperatingActivities")),
             Self::OwnerProfit => matches!(section, "IS" | "CIS") && concept == Some("ProfitLossAttributableToOwnersOfParent"),
+            Self::Profit => matches!(section, "IS" | "CIS") && concept == Some("ProfitLoss"),
             Self::InvestingCashFlow => section == "CF" && concept == Some("CashFlowsFromUsedInInvestingActivities"),
+            Self::OperatingCashFlow => section == "CF" && concept == Some("CashFlowsFromUsedInOperatingActivities"),
+            Self::CapitalSpending => section == "CF" && matches!(concept, Some("PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities" | "PurchaseOfPropertyPlantAndEquipment")),
+            Self::DividendsPaid => section == "CF" && matches!(concept, Some("DividendsPaidClassifiedAsFinancingActivities" | "DividendsPaidToEquityHoldersOfParentClassifiedAsFinancingActivities" | "DividendsPaidClassifiedAsOperatingActivities" | "DividendsPaid")),
+            Self::TreasuryPurchases => section == "CF" && (id == "dart_AcquisitionOfTreasuryShares" || matches!(concept, Some("PurchaseOfTreasuryShares" | "PaymentsToAcquireOrRedeemEntitysShares"))),
+            Self::EarningsPerShare => matches!(section, "IS" | "CIS") && concept == Some("BasicEarningsLossPerShare"),
             Self::Liabilities => section == "BS" && concept == Some("Liabilities"),
             Self::Equity => section == "BS" && concept == Some("Equity"),
             Self::OwnerEquity => section == "BS" && concept == Some("EquityAttributableToOwnersOfParent"),
@@ -31,19 +37,19 @@ impl Concept {
 }
 
 #[derive(Clone)]
-struct Amount {
-    value: f64,
-    period: FactPeriod,
-    basis: Basis,
-    currency: String,
+pub(super) struct Amount {
+    pub(super) value: f64,
+    pub(super) period: FactPeriod,
+    pub(super) basis: Basis,
+    pub(super) currency: String,
     inputs: Vec<FinancialInput>,
     snapshot_version: u64,
 }
 
 #[derive(Clone)]
-struct Gap { status: Status, reason: Option<Reason>, period: Option<FactPeriod>, inputs: Vec<FinancialInput> }
+pub(super) struct Gap { pub(super) status: Status, reason: Option<Reason>, period: Option<FactPeriod>, inputs: Vec<FinancialInput> }
 
-type Calculation = Result<Amount, Gap>;
+pub(super) type Calculation = Result<Amount, Gap>;
 
 fn gap(reason: Reason, inputs: Vec<FinancialInput>) -> Gap { Gap { status: Status::NotCalculable, reason: Some(reason), period: None, inputs } }
 fn failure(value: Option<Failure>) -> Option<String> { value.map(|v| serde_json::to_value(v).unwrap().as_str().unwrap().to_owned()) }
@@ -55,8 +61,8 @@ fn period(value: &FactPeriod) -> FinancialReportingPeriod {
     }
 }
 fn date(value: &str) -> Option<KstDate> { KstDate::parse_yyyymmdd(&value.replace('-', "")).filter(|d| d.to_string() == value) }
-fn end(value: &FactPeriod) -> &str { match value { FactPeriod::Instant { date } => date, FactPeriod::Duration { end, .. } => end } }
-fn months(start: &str, end: &str, expected: i32) -> bool {
+pub(super) fn end(value: &FactPeriod) -> &str { match value { FactPeriod::Instant { date } => date, FactPeriod::Duration { end, .. } => end } }
+pub(super) fn months(start: &str, end: &str, expected: i32) -> bool {
     let (Some(start), Some(end)) = (date(start), date(end)) else { return false; };
     let next = end.add_days(1);
     (next.year() - start.year()) * 12 + i32::from(next.month()) - i32::from(start.month()) == expected && next.day() == start.day()
@@ -67,7 +73,7 @@ fn duration_reason(start: &str, end: &str, expected: i32) -> Reason {
     let count = (next.year() - start.year()) * 12 + i32::from(next.month()) - i32::from(start.month());
     if count < expected { Reason::ShortPeriod } else { Reason::PeriodMismatch }
 }
-fn number(value: &str) -> Option<f64> { value.trim().replace(',', "").parse::<f64>().ok().filter(|v| v.is_finite()) }
+pub(super) fn number(value: &str) -> Option<f64> { value.trim().replace(',', "").parse::<f64>().ok().filter(|v| v.is_finite()) }
 fn disclosed(collection: &Collection, receipt: &str) -> Option<String> {
     collection.disclosures.iter().find(|row| field(row, "rcept_no") == receipt).and_then(|row| KstDate::parse_yyyymmdd(field(row, "rcept_dt"))).map(|d| d.to_string())
 }
@@ -103,7 +109,7 @@ fn statement(report: &Report) -> Result<&Statement, Gap> {
     report.statement.data.as_ref().ok_or_else(|| Gap { status: if report.statement.failure.is_some() { Status::Failed } else if report.statement.absent { Status::Unpublished } else { Status::Pending }, reason: None, period: None, inputs: vec![statement_source(report, "statement")] })
 }
 
-fn amount(report: &Report, collection: &Collection, concept: Concept, cumulative: bool) -> Calculation {
+pub(super) fn amount(report: &Report, collection: &Collection, concept: Concept, cumulative: bool) -> Calculation {
     let statement = statement(report)?;
     let accounts: Vec<_> = statement.accounts.iter().filter(|a| concept.matches(a)).collect();
     if accounts.is_empty() {
@@ -154,7 +160,7 @@ fn comparison_gap(current: &Amount, previous: &Report, mut error: Gap) -> Gap {
     gap(Reason::MissingComparison, [current.inputs.clone(), error.inputs].concat())
 }
 
-fn quarter(report: &Report, collection: &Collection, concept: Concept) -> Calculation {
+pub(super) fn quarter(report: &Report, collection: &Collection, concept: Concept) -> Calculation {
     let current = amount(report, collection, concept, false)?;
     let FactPeriod::Duration { start, end } = &current.period else { return Err(gap(Reason::PeriodMismatch, current.inputs)); };
     let expected = match report.report_code.as_str() { "11013" => 3, "11012" => 6, "11014" => 9, "11011" => 12, _ => return Err(gap(Reason::PeriodMismatch, current.inputs)) };
@@ -169,7 +175,7 @@ fn quarter(report: &Report, collection: &Collection, concept: Concept) -> Calcul
         return Err(gap(Reason::MissingComparison, [current.inputs, vec![input]].concat()));
     };
     let mut prior = amount(previous, collection, concept, true).or_else(|error| {
-        if matches!(concept, Concept::InvestingCashFlow) { amount(previous, collection, concept, false) } else { Err(error) }
+        if matches!(concept, Concept::InvestingCashFlow | Concept::OperatingCashFlow) { amount(previous, collection, concept, false) } else { Err(error) }
     }).map_err(|e| comparison_gap(&current, previous, e))?;
     for input in &mut prior.inputs { input.usage = FinancialInputUsage::Comparison; }
     let mut inputs = current.inputs.clone();
@@ -182,7 +188,7 @@ fn quarter(report: &Report, collection: &Collection, concept: Concept) -> Calcul
     Ok(Amount { value: current.value - prior.value, period: FactPeriod::Duration { start: quarter_start, end: end.clone() }, inputs, ..current })
 }
 
-fn annual(report: &Report, collection: &Collection, concept: Concept) -> Calculation {
+pub(super) fn annual(report: &Report, collection: &Collection, concept: Concept) -> Calculation {
     let value = amount(report, collection, concept, false)?;
     match &value.period {
         FactPeriod::Duration { start, end } if months(start, end, 12) => Ok(value),

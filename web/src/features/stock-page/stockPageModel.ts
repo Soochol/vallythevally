@@ -4,7 +4,6 @@ import type { FinancialPoint } from "../../api/generated/FinancialPoint";
 import type { FinancialsPage } from "../../api/generated/FinancialsPage";
 import type { HeatmapBoardMember } from "../../api/generated/HeatmapBoardMember";
 import type { HeatmapBoardTheme } from "../../api/generated/HeatmapBoardTheme";
-import type { InvestorNetSharesDay } from "../../api/generated/InvestorNetSharesDay";
 import type { KstDate } from "../../api/generated/KstDate";
 import type { StockStory } from "../../api/generated/StockStory";
 import type { StockStoryEvent } from "../../api/generated/StockStoryEvent";
@@ -12,8 +11,8 @@ import type { StockStoryPoint } from "../../api/generated/StockStoryPoint";
 import type { StockStorySource } from "../../api/generated/StockStorySource";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { Direction } from "../../lib/format";
-import { object, partner, subject, topic, toward } from "../../lib/josa";
-import { kstIsoDate } from "../../lib/kst";
+import { partner, toward } from "../../lib/josa";
+import { addKstDays, kstIsoDate } from "../../lib/kst";
 import { parseKstDate, shiftCalendarMonths } from "../../lib/kstDate";
 import { formatSignedWon, type YearRange } from "../symbol-card/symbolCardModel";
 
@@ -26,9 +25,11 @@ export interface DayClose {
   readonly date: KstDate;
   readonly close: number;
   readonly volume: number;
+  readonly high: number;
+  readonly low: number;
 }
 
-export const dayCloses = (bars: readonly Bar[]): readonly DayClose[] => bars.map((bar) => ({ date: kstIsoDate(bar.t), close: bar.c, volume: bar.v }));
+export const dayCloses = (bars: readonly Bar[]): readonly DayClose[] => bars.map((bar) => ({ date: kstIsoDate(bar.t), close: bar.c, volume: bar.v, high: bar.h, low: bar.l }));
 
 export const PRICE_RANGES = [
   { id: "3m", label: "3개월", months: 3 },
@@ -48,11 +49,21 @@ const monthsOf = (id: PriceRangeId): number => PRICE_RANGES.find((range) => rang
 
 export const showsEvents = (id: PriceRangeId): boolean => monthsOf(id) <= EVENT_MONTHS;
 
-export function daysInRange(days: readonly DayClose[], id: PriceRangeId): readonly DayClose[] {
+export function daysInRange<Day extends Pick<DayClose, "date">>(days: readonly Day[], id: PriceRangeId): readonly Day[] {
   const last = days.at(-1);
   if (last === undefined) return [];
   const from = shiftCalendarMonths(last.date, -monthsOf(id));
   return days.filter(({ date }) => date >= from);
+}
+
+const LATE_START_DAYS = 14;
+
+export function periodText(days: readonly Pick<DayClose, "date">[], id: PriceRangeId): string {
+  const [first, last] = [days[0], days.at(-1)];
+  const label = PRICE_RANGES.find((range) => range.id === id)!.label;
+  if (first === undefined || last === undefined) return `${label} 동안`;
+  const latestStart = addKstDays(shiftCalendarMonths(last.date, -monthsOf(id)), LATE_START_DAYS);
+  return first.date <= latestStart ? `${label} 동안` : `${Number(first.date.slice(0, 4))}년 ${Number(first.date.slice(5, 7))}월부터`;
 }
 
 interface EventMark {
@@ -127,7 +138,7 @@ export interface QuarterValue {
 const SHOWN_QUARTERS = 12;
 export const RECENT_QUARTERS = 4;
 
-function quarterValues(page: FinancialsPage | undefined, metric: FinancialMetric): readonly QuarterValue[] {
+export function quarterValues(page: FinancialsPage | undefined, metric: FinancialMetric): readonly QuarterValue[] {
   return pointsOf(page, metric)
     .flatMap((point) => {
       const quarter = QUARTER_BY_REPORT[point.reportCode];
@@ -137,8 +148,6 @@ function quarterValues(page: FinancialsPage | undefined, metric: FinancialMetric
 }
 
 export const quarterProfits = (page: FinancialsPage | undefined): readonly QuarterValue[] => quarterValues(page, "operating_income").slice(-SHOWN_QUARTERS);
-
-export const latestDebtRatio = (page: FinancialsPage | undefined): QuarterValue | null => quarterValues(page, "debt_ratio").at(-1) ?? null;
 
 export const quarterName = ({ year, quarter }: QuarterValue): string => `${year}년 ${quarter}분기`;
 
@@ -189,38 +198,11 @@ export function yearBands(days: readonly DayClose[], profits: ReadonlyMap<number
   return bands.filter(({ from, to }) => to - from >= FEWEST_BAND_DAYS).map((band) => ({ ...band, profit: profits.get(band.year) ?? null }));
 }
 
-export type InvestorKey = "foreign" | "institution" | "individual";
-
-export const INVESTORS: readonly { readonly key: InvestorKey; readonly name: string }[] = [
-  { key: "institution", name: "기관" },
-  { key: "foreign", name: "외국인" },
-  { key: "individual", name: "개인" },
-];
-
-export type InvestorNet = Pick<InvestorNetSharesDay, "day" | InvestorKey>;
-
-export function cumulativeNet(days: readonly InvestorNet[]): readonly InvestorNet[] {
-  const total = { foreign: 0, institution: 0, individual: 0 };
-  return days.toSorted((a, b) => a.day.localeCompare(b.day)).map((net) => {
-    for (const { key } of INVESTORS) total[key] += net[key];
-    return { day: net.day, ...total };
-  });
-}
-
-export function investorHeadline(last: InvestorNet, format: (amount: number) => string): string {
-  const ranked = INVESTORS.map(({ key, name }) => ({ name, amount: last[key] })).toSorted((a, b) => b.amount - a.amount);
-  const [buyer, seller] = [ranked[0]!, ranked.at(-1)!];
-  if (buyer.amount <= 0) return `${subject(seller.name)} ${object(format(-seller.amount))} 가장 많이 팔았습니다`;
-  if (seller.amount >= 0) return `${subject(buyer.name)} ${object(format(buyer.amount))} 가장 많이 샀습니다`;
-  return `${subject(buyer.name)} ${object(format(buyer.amount))} 사고 ${subject(seller.name)} ${object(format(-seller.amount))} 팔았습니다`;
-}
-
-const MOST_PEERS = 11;
+const MOST_PEERS = 5;
 
 export interface ThemePeers {
   readonly theme: string;
   readonly members: readonly Pick<HeatmapBoardMember, "symbol" | "name">[];
-  readonly omitted: number;
 }
 
 export function themePeers(themes: readonly HeatmapBoardTheme[], code: SymbolCode): ThemePeers | null {
@@ -228,26 +210,7 @@ export function themePeers(themes: readonly HeatmapBoardTheme[], code: SymbolCod
   if (theme === undefined) return null;
   const own = theme.members.find(({ symbol }) => symbol === code)!;
   const others = theme.members.filter(({ symbol }) => symbol !== code).toSorted((a, b) => (b.tradedMillionWon ?? 0) - (a.tradedMillionWon ?? 0));
-  return { theme: theme.name, members: [own, ...others.slice(0, MOST_PEERS)], omitted: Math.max(0, others.length - MOST_PEERS) };
-}
-
-export const PEER_DAYS = 20;
-
-export function rateOverDays(closes: readonly number[]): number | null {
-  const recent = closes.slice(-(PEER_DAYS + 1));
-  const [first, last] = [recent[0], recent.at(-1)];
-  return recent.length <= PEER_DAYS || !first || last === undefined ? null : (last / first - 1) * 100;
-}
-
-export interface PeerRate {
-  readonly code: SymbolCode;
-  readonly name: string;
-  readonly rate: number;
-}
-
-export function peerHeadline(rates: readonly PeerRate[], code: SymbolCode): string | null {
-  const place = rates.findIndex((peer) => peer.code === code);
-  return place === -1 ? null : `${topic(rates[place]!.name)} ${rates.length}종목 가운데 ${place + 1}번째입니다`;
+  return { theme: theme.name, members: [own, ...others.slice(0, MOST_PEERS)] };
 }
 
 export function plainLead(range: YearRange | null, quarters: readonly QuarterValue[]): string {
