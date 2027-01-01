@@ -3,17 +3,17 @@ import re
 import statistics
 
 import brief_facts
+import brief_flow
 from us_market import FIXED_SECTORS
 
 KST = datetime.timezone(datetime.timedelta(hours=9))
 GAUGES = [
-    ("S&P500", "S&P500", "index"), ("나스닥", "나스닥", "index"), ("다우", "다우", "index"), ("필라델피아 반도체지수", "반도체지수", "index"),
-    ("미국 10년 금리", "미국 10년 금리", "yield"), ("원/달러", "원/달러", "won"), ("WTI", "유가(WTI)", "dollar"),
+    ("S&P500", "S&P500", "index"), ("나스닥", "나스닥", "index"), ("다우", "다우", "index"), ("러셀2000", "러셀2000", "index"), ("필라델피아 반도체지수", "반도체지수", "index"),
+    ("미국 10년 금리", "미국 10년 금리", "yield"), ("원/달러", "원/달러", "won"), ("달러 인덱스", "달러 인덱스", "index"), ("WTI", "유가(WTI)", "dollar"), ("금", "금", "dollar"),
 ]
 CLOSURE = re.compile(r"휴장 \((.+)\)")
 STREAK_THEMES = 6
-TURNED_THEMES = 4
-STREAK_DAYS = 10
+TURNED_THEMES = 5
 BUYING_STOCKS = 5
 
 
@@ -31,10 +31,6 @@ def cited(result, identifiers):
 
 def sentence(result, item):
     return {"text": item["text"], "sources": cited(result, item["sources"])}
-
-
-def news(result, items):
-    return [{"text": item["text"], "theme": item.get("theme"), "source": item["source"]} for item in items]
 
 
 def sources(result):
@@ -55,8 +51,8 @@ def time_text(timing):
 
 def schedule(source):
     today = datetime.date.fromisoformat(source["date"])
-    first = today - datetime.timedelta(days=today.weekday())
-    last = first + datetime.timedelta(days=13)
+    first = today + datetime.timedelta(days=source["slot"] == "20")
+    last = today + datetime.timedelta(days=13 - today.weekday())
     found = {}
     for event in sorted(source["calendar"], key=lambda event: (event["day"], event["timing"].get("at", 0))):
         if first.isoformat() <= event["day"] <= last.isoformat() and event["region"] in brief_facts.REGIONS:
@@ -68,76 +64,88 @@ def schedule(source):
     return sorted(rows, key=lambda row: (row["day"], row["time"] != "휴장", not row["time"][0].isdigit(), row["time"]))
 
 
-def stock(prices, code, percent):
-    return {"code": code, "name": prices.names[code], "percent": rounded(percent)}
+def stocks(prices, names):
+    codes, day = {name: code for code, name in prices.names.items()}, prices.days[-1]
+    return [{"code": codes[name], "name": name, "percent": rounded(prices.change(codes[name], day))} for name in names if name in codes]
+
+
+def themes(prices, names):
+    found = {entry["name"]: entry["median"] for entry in prices.ranked_themes(prices.days[-1])}
+    return [{"name": name, "percent": rounded(found[name])} for name in names if name in found]
+
+
+def us_moves(us, names):
+    found = {name: percent for listed in us["sectors"].values() for name, percent in listed.items()}
+    return [{"name": name, "percent": rounded(found[name])} for name in names if name in found]
+
+
+def titled(result, item):
+    return {"title": item["title"], **sentence(result, item)}
+
+
+def issues(result, prices):
+    return [{**titled(result, item), "themes": themes(prices, item.get("themes", [])), "stocks": stocks(prices, item["stocks"])} for item in result["brief"]["issues"]]
+
+
+def rest(result, prices):
+    companies = set(prices.names.values())
+    return [{**titled(result, item), "themes": [] if item["title"] in companies else themes(prices, item.get("themes", []))} for item in result["brief"]["rest"]]
+
+
+def flow(result, source):
+    opened, paths = brief_flow.session(source)
+    order = {brief_flow.moment(opened, minute): minute for minute in range(brief_flow.DAY_MINUTES)}
+    return {
+        "opened": opened,
+        "lines": [{"name": name, "percent": rounded(points[-1][1]), "path": [[minute, rounded(value)] for minute, value in points]} for name, points in paths.items()],
+        "beats": [{"time": item["time"], **sentence(result, item)} for item in sorted(result["brief"]["beats"], key=lambda item: order[item["time"]])],
+    }
 
 
 def us_sector(us, name):
-    stocks = us["sectors"][name]
-    return {"name": name, "percent": rounded(statistics.median(stocks.values())), "stocks": [{"name": stock_name, "percent": rounded(percent)} for stock_name, percent in stocks.items()]}
+    listed = us["sectors"][name]
+    return {"name": name, "percent": rounded(statistics.median(listed.values())), "stocks": [{"name": stock_name, "percent": rounded(percent)} for stock_name, percent in listed.items()]}
 
 
 def morning(result, source, prices):
-    us, brief, day = source["us"], result["brief"], prices.days[-1]
-    codes = {name: code for code, name in prices.names.items()}
-    us_percents = {name: percent for stocks in us["sectors"].values() for name, percent in stocks.items()}
+    us, brief = source["us"], result["brief"]
     return {
-        "session": us["session"], "overnight": us["overnight"], "us": sentence(result, brief["us"]),
+        "session": us["session"], "overnight": us["overnight"], "priced": datetime.datetime.strptime(str(prices.days[-1]), "%Y%m%d").date().isoformat(),
         "gauges": [{"name": shown, "unit": unit, "value": rounded(us["gauges"][name]["value"]), "change": rounded(us["gauges"][name]["difference" if unit == "yield" else "percent"])} for name, shown, unit in GAUGES],
+        "why": [{**titled(result, item), "us": us_moves(us, item["us"])} for item in brief["why"]],
+        "linked": [{**titled(result, item), "us": us_moves(us, item["us"]), "stocks": stocks(prices, item["stocks"])} for item in brief["korea"]],
+        "flow": flow(result, source),
         "sectors": [us_sector(us, name) for name in FIXED_SECTORS if us["sectors"][name]], "standouts": [us_sector(us, sector["name"]) for sector in us["standouts"]],
-        "movers": [{"name": item["name"], "percent": rounded(us_percents.get(item["name"])), **sentence(result, item)} for item in brief["usStocks"]],
-        "news": news(result, brief["news"]),
-        "linked": [
-            {"title": item["title"], "news": item["news"], "also": item["also"], "stocks": [stock(prices, codes[name], prices.change(codes[name], day)) for name in item["stocks"]], "sources": cited(result, item["sources"])}
-            for item in brief["linked"]
-        ],
-        "schedule": schedule(source),
+        "voices": [{"name": item["name"], "firm": item["firm"], **sentence(result, item)} for item in brief["voices"]],
+        "rest": rest(result, prices), "schedule": schedule(source),
     }
 
 
 def market_day(source, market):
-    index = source["overview"]["today"][market]["index"]
-    base = source["overview"]["previous"][market]["index"]["level"]
-    path = brief_facts.closed_path(source["indexPath"][market], index["level"]) if source["indexPath"][market] else []
-    breadth = index["breadth"]
+    today = source["overview"]["today"][market]
+    index, breadth = today["index"], today["index"]["breadth"]
     return {
         "level": index["level"], "percent": rounded(index["changeRate"]), "rising": breadth["rising"], "falling": breadth["falling"], "upperLimit": breadth["upperLimit"],
-        "path": [[minute, rounded((level / base - 1) * 100)] for minute, level in path],
+        **{field: today["investors"][field] for field in ("individualEok", "foreignEok", "institutionEok")},
     }
 
 
-def investor_points(samples):
-    points = [{"minute": minute_of(clock), "foreignEok": foreign, "institutionEok": institution} for clock, foreign, institution, _ in samples]
-    return [*(point for point in points if point["minute"] < brief_facts.CLOSING_MINUTE), *({**point, "minute": brief_facts.CLOSING_MINUTE} for point in points[-1:])]
-
-
-def minute_of(clock):
-    hours, minutes = clock.split(":")
-    return int(hours) * 60 + int(minutes)
+def surges(result, prices):
+    told = {item["name"]: item for item in result["brief"]["surges"]}
+    found = []
+    for code, percent in brief_facts.surged_stocks(prices, prices.days[-1]):
+        name = prices.names[code]
+        said = sentence(result, told[name]) if name in told else {"text": None, "sources": []}
+        found.append({"code": code, "name": name, "percent": rounded(percent), **said})
+    return found
 
 
 def closing_bell(result, source, prices):
-    brief, day = result["brief"], prices.days[-1]
-    themes = {theme["name"]: theme for theme in source["themes"]}
-    reasons = []
-    for item in brief["reasons"]:
-        entry = prices.theme_day(themes[item["theme"]], day)
-        if entry is None:
-            raise NotPublishable(f"테마 {item['theme']}의 등락률이 없습니다")
-        reasons.append({"theme": item["theme"], "percent": rounded(entry["median"]), "rising": entry["rising"], "falling": entry["falling"], "total": len(entry["members"]), **sentence(result, item)})
     return {
-        "kospi": market_day(source, "kospi"), "kosdaq": market_day(source, "kosdaq"), "flow": sentence(result, brief["flow"]),
-        "investors": investor_points(source["investorPath"]["kospi"]),
-        "events": [{"time": item["time"], **sentence(result, item)} for item in sorted(brief["events"], key=lambda item: item["time"])],
-        "reasons": reasons, "cooled": sentence(result, brief["cooled"]),
-        "cooledStocks": [{"code": code, "name": prices.names[code], "high": rounded(high), "close": rounded(close)} for code, high, close in brief_facts.cooled_stocks(prices, day)],
+        "kospi": market_day(source, "kospi"), "kosdaq": market_day(source, "kosdaq"), "flow": flow(result, source),
+        "issues": issues(result, prices), "rest": rest(result, prices), "surges": surges(result, prices),
+        "cooledStocks": [{"code": code, "name": prices.names[code], "high": rounded(high), "close": rounded(close)} for code, high, close in brief_facts.cooled_stocks(prices, prices.days[-1])],
     }
-
-
-def theme_days(prices, name, day):
-    theme = next(theme for theme in prices.themes if theme["name"] == name)
-    entries = [prices.theme_day(theme, past) for past in prices.days[1:prices.days.index(day) + 1][-STREAK_DAYS:]]
-    return [rounded(entry["median"]) if entry else None for entry in entries]
 
 
 def buying(today, investor):
@@ -146,17 +154,15 @@ def buying(today, investor):
 
 
 def evening(result, source, prices):
-    brief, day, today = result["brief"], prices.days[-1], source["overview"]["today"]
-    rising, falling = brief_facts.streaks(prices, day)
-    longest = sorted([*rising, *falling], key=lambda entry: (-abs(entry[1]), -abs(entry[2])))[:STREAK_THEMES]
+    day, today = prices.days[-1], source["overview"]["today"]
+    rising, _ = brief_facts.streaks(prices, day)
     return {
-        "streak": sentence(result, brief["streak"]), "evening": sentence(result, brief["evening"]), "flows": sentence(result, brief["flows"]), "next": sentence(result, brief["next"]),
-        "streaks": [{"theme": name, "days": count, "percent": rounded(grown), "daily": theme_days(prices, name, day)} for name, count, grown in longest],
-        "turned": [{"theme": name, "before": rounded(before), "now": rounded(now), "daily": theme_days(prices, name, day)} for name, before, now in brief_facts.turned_themes(prices, day)[:TURNED_THEMES]],
-        "eveningStocks": [{"code": code, "name": prices.names[code], "close": rounded(close), "evening": rounded(later)} for code, close, later, _ in brief_facts.evening_moves(prices, day)],
-        "totals": [{"market": market, **{field: today[market]["investors"][field] for field in ("individualEok", "foreignEok", "institutionEok")}} for market in brief_facts.MARKETS],
+        "issues": issues(result, prices), "rest": rest(result, prices),
+        "streaks": [{"theme": name, "days": count, "percent": rounded(grown)} for name, count, grown in rising[:STREAK_THEMES]],
+        "turned": [{"theme": name, "before": rounded(before), "now": rounded(now)} for name, before, now in brief_facts.turned_themes(prices, day)[:TURNED_THEMES]],
         "foreignBuying": buying(today, "foreign"), "institutionBuying": buying(today, "institution"),
-        "filings": news(result, brief["filings"]), "news": news(result, brief["news"]), "schedule": schedule(source),
+        "eveningStocks": [{"code": code, "name": prices.names[code], "close": rounded(close), "evening": rounded(later)} for code, close, later, _ in brief_facts.evening_moves(prices, day)],
+        "schedule": schedule(source),
     }
 
 
@@ -170,6 +176,6 @@ def stored_brief(result, source):
         raise NotPublishable("시황과 자료의 날짜나 시각이 다릅니다")
     slot, brief = result["slot"], result["brief"]
     return {
-        "date": result["date"], "headline": brief["headline"]["text"], "lines": [sentence(result, line) for line in brief["lines"]],
+        "date": result["date"], "headline": brief["headline"]["text"], "summary": sentence(result, brief["summary"]),
         "board": {"slot": slot, **BOARDS[slot](result, source, brief_facts.Prices(source))}, "sources": sources(result),
     }

@@ -6,7 +6,13 @@ LEADING_INVESTORS = {"foreign": "외국인", "institution": "기관"}
 LARGE_STOCKS = ("005930", "000660", "373220", "207940", "005380", "068270", "035420", "035720", "012450", "329180", "006400", "247540")
 EVENING_ALWAYS = ("005930", "000660")
 EVENING_FROM = 1170
+REGULAR_OPEN = 540
 CLOSING_MINUTE = 930
+SURGE_PERCENT = 20
+MOVED_THEME_PERCENT = 2
+RISEN_THEMES = 5
+FALLEN_THEMES = 3
+UNTHEMED = ("신규상장",)
 LIMIT_PERCENT = 30.5
 STREAK_MIN_EOK = 80
 WEEKDAYS = "월화수목금토일"
@@ -118,6 +124,7 @@ def us_facts(us):
     return [
         f"{when} 미국 마감: " + ", ".join(f"{name} {gauges[name]['value']:,.2f} {percent_text(gauges[name]['percent'])}" for name in ("S&P500", "나스닥", "다우", "필라델피아 반도체지수", "VIX")),
         f"미국 10년 금리 {rate['value']:.2f}% ({rate['difference']:+.2f}%p), 원/달러 {gauges['원/달러']['value']:,.2f}원 {percent_text(gauges['원/달러']['percent'])}, WTI {gauges['WTI']['value']:,.2f}달러 {percent_text(gauges['WTI']['percent'])}",
+        ", ".join(f"{name} {gauges[name]['value']:,.2f} {percent_text(gauges[name]['percent'])}" for name in ("러셀2000", "달러 인덱스", "금")),
         "미국 업종별 종목 마감 등락률\n" + "\n".join(f"{name}: {moved(stocks.items())}" for name, stocks in us["sectors"].items() if stocks),
         "평소보다 크게 움직인 미국 업종: " + ", ".join(f"{sector['name']} {percent_text(sector['percent'])}" for sector in us["standouts"]),
     ]
@@ -177,6 +184,26 @@ def cooled_stocks(prices, day):
     return sorted(entries, key=lambda entry: entry[2] - entry[1])[:8]
 
 
+def surged_stocks(prices, day):
+    found = [(code, change) for code in prices.rows if (change := prices.change(code, day)) is not None and change >= SURGE_PERCENT]
+    return sorted(found, key=lambda entry: -entry[1])
+
+
+def moved_themes(prices, day):
+    ranked = [entry for entry in prices.ranked_themes(day) if entry["name"] not in UNTHEMED]
+    risen = [entry for entry in ranked if entry["median"] >= MOVED_THEME_PERCENT][:RISEN_THEMES]
+    fallen = [entry for entry in reversed(ranked) if entry["median"] <= -MOVED_THEME_PERCENT][:FALLEN_THEMES]
+    return risen + fallen
+
+
+def moved_themes_fact(prices, day):
+    return "크게 움직인 테마: " + (moved((entry["name"], entry["median"]) for entry in moved_themes(prices, day)) or "없음")
+
+
+def surged_fact(prices, day):
+    return f"크게 오른 종목({SURGE_PERCENT}% 이상): " + (moved((prices.names[code], change) for code, change in surged_stocks(prices, day)) or "없음")
+
+
 def cooled_fact(prices, day):
     return "장중 높이 올랐다가 식은 종목(최고 → 종가): " + ", ".join(f"{prices.names[code]} {percent_text(high)} → {percent_text(close)}" for code, high, close in cooled_stocks(prices, day))
 
@@ -195,7 +222,7 @@ def closing_bell_facts(source, prices):
         *facts, *leader_facts(source["leaders"]),
         "오른 테마\n" + "\n".join(theme_text(entry) for entry in ranked[:12] if entry["median"] > 0),
         "내린 테마\n" + "\n".join(theme_text(entry) for entry in ranked[-10:] if entry["median"] < 0),
-        "대형주: " + moved(entry for entry in large if entry[1] is not None), cooled_fact(prices, day), calendar_fact(source),
+        "대형주: " + moved(entry for entry in large if entry[1] is not None), surged_fact(prices, day), cooled_fact(prices, day), moved_themes_fact(prices, day), calendar_fact(source),
     ]
 
 

@@ -12,13 +12,14 @@ sys.path.append(str(Path(__file__).resolve().parents[2] / "retrading-story/scrip
 
 import brief_checks
 import brief_facts
+import brief_flow
 import brief_shape
 import brief_writer
 import remote_brief_reader
 import remote_brief_writer
 import retrading_brief
 import us_market
-from stored_brief import NotPublishable, stored_brief
+from stored_brief import NotPublishable, schedule, stored_brief
 
 DAYS = [20261224, 20261228, 20261229, 20261230]
 THEMES = [{"name": "가나테마", "symbols": ["000001", "000002", "000003"]}, {"name": "다라테마", "symbols": ["000004"]}]
@@ -63,12 +64,14 @@ def sentence(text, *sources):
     return {"text": text, "sources": list(sources)}
 
 
+def titled(title, text, *sources, **linked):
+    return {"title": title, "text": text, "sources": list(sources), **linked}
+
+
 BRIEF = {
-    "headline": sentence("가나전자가 마감 뒤 공급계약을 알렸다", "N1"),
-    "lines": [sentence("가나테마가 3일째 올랐습니다.", "F3"), sentence("외국인이 가나전자를 5일째 샀습니다.", "F6"), sentence("새해 첫 거래일이 다가옵니다.", "F9")],
-    "streak": sentence("가나테마는 3일째 올랐습니다.", "F3"), "evening": sentence("나다전자가 저녁에 더 올랐습니다.", "F8"),
-    "flows": sentence("개인은 1조 2,345억원을 순매수했습니다.", "F1"),
-    "filings": [{"source": "N1", "text": "가나전자, 2,738억원 공급계약", "theme": "가나테마"}], "news": [], "next": sentence("1월 4일에 수출입이 나옵니다.", "F9"),
+    "headline": sentence("가나전자가 마감 뒤 공급계약을 알렸다", "N1"), "summary": sentence("가나전자가 2,738억원 공급계약을 맺었습니다.", "N1"),
+    "issues": [titled("가나전자 계약", "상대는 밝히지 않았습니다.", "N1", stocks=["가나전자"]), titled("가나테마", "3일째 올랐습니다.", "F3", stocks=[]), titled("외국인", "가나전자를 5일째 샀습니다.", "F6", stocks=[])],
+    "rest": [titled("수출입", "1월 4일 발표 예정", "F8")],
 }
 
 
@@ -162,20 +165,79 @@ class Facts(unittest.TestCase):
             self.assertIn(expected, text)
 
 
+class Flow(unittest.TestCase):
+    def test_words_follow_the_turns(self):
+        text = brief_flow.told("지수", [[0, -0.1], [60, -0.6], [120, -0.25], [180, -1.0], [390, -0.9]], 1410)
+        self.assertIn("23:30 -0.10%로 출발 → 00:30 -0.60%: 그때까지 가장 낮은 값으로 밀림 → 01:30 -0.25%: 직전에 밀린 폭의 절반 넘게 되찾음 → 02:30 -1.00%: 앞선 저점 아래로 더 내려감", text)
+
+    def test_recovery_below_the_previous_close_says_so(self):
+        text = brief_flow.told("지수", [[0, -1.0], [60, -1.5], [390, -0.5]], 540)
+        self.assertIn("직전에 밀린 만큼 되찾음, 아직 전일 종가보다 낮음", text)
+
+    def test_only_session_times_are_inside(self):
+        source = {"slot": "06", "us": {"intraday": {"opened": 1410, "paths": {"나스닥": [[0, 0.1], [390, 0.2]]}}}}
+        self.assertEqual([brief_flow.inside(source, clock) for clock in ("21:16", "23:30", "04:25", "06:00", "06:23")], [False, True, True, True, False])
+
+    def test_path_is_measured_from_the_previous_close(self):
+        chart = {"timestamp": [1000, 1300, 1000 + us_market.SESSION_SECS], "indicators": {"quote": [{"close": [99.0, 98.0, 50.0]}]}}
+        path = us_market.session_path(chart, 1000, {"value": 97.0, "difference": -3.0, "percent": -3.0})
+        self.assertEqual([[minute, round(value, 2)] for minute, value in path], [[0, -1.0], [5, -2.0], [10, -3.0]])
+
+
+def texts():
+    return {**brief_writer.fact_texts(SOURCE), **brief_writer.article_texts(SOURCE["articles"])}
+
+
 class Checks(unittest.TestCase):
     def found(self, **changes):
-        texts = {**brief_facts.build(SOURCE), **brief_writer.article_texts(SOURCE["articles"])}
-        return brief_checks.problems({**BRIEF, **changes}, texts, set(NAMES.values()))
+        return [label for label, _ in brief_checks.problems({**BRIEF, **changes}, texts(), SOURCE)]
 
     def test_good_brief_passes_with_rounded_amount(self):
-        self.assertEqual(self.found(), [])
+        self.assertEqual((self.found(), brief_checks.style(BRIEF)), ([], []))
 
-    def test_forecast_unknown_number_stock_and_time_are_caught(self):
-        self.assertEqual([label for label, _ in self.found(next=sentence("수출이 늘어날 전망입니다.", "F9"))], ["next"])
-        self.assertEqual([label for label, _ in self.found(filings=[{"source": "N1", "text": "9,999억원 계약", "theme": "가나테마"}])], ["filings 1"])
-        self.assertEqual([label for label, _ in self.found(linked=[{"title": "묶음", "news": "계약", "also": "공시", "stocks": ["없는종목"], "sources": ["N1"]}])], ["linked 1"])
-        self.assertEqual([label for label, _ in self.found(events=[{"time": "09:17", "text": "계약 공시", "sources": ["N1"]}])], ["events 1"])
-        self.assertEqual(self.found(events=[{"time": "17:00", "text": "계약 공시", "sources": ["N1"]}]), [])
+    def test_forecast_unknown_number_stock_time_and_surge_are_caught(self):
+        self.assertEqual(self.found(summary=sentence("수출이 늘어날 전망입니다.", "F8")), ["summary"])
+        self.assertEqual(self.found(rest=[titled("가나전자", "9,999억원 계약", "N1")]), ["rest 1"])
+        self.assertEqual(self.found(korea=[titled("묶음", "계약 공시", "N1", us=["없는회사"], stocks=["없는종목"])]), ["korea 1", "korea 1"])
+        self.assertEqual(self.found(beats=[{"time": "09:17", "text": "계약 공시", "sources": ["N1"]}]), ["beats 1"])
+        self.assertEqual(self.found(surges=[{"name": "가나전자", "text": "공급계약", "sources": ["N1"]}]), ["surges 1"])
+
+    def test_long_and_repeated_words_are_style(self):
+        beats = [{"time": "17:00", "text": "1.50% 내렸습니다.", "sources": ["N1"]}, {"time": "17:00", "text": "1.50%로 마쳤습니다.", "sources": ["N1"]}]
+        found = brief_checks.style({**BRIEF, "summary": sentence("가" * 151, "N1"), "rest": [titled("가나전자", "계약", "N1")], "beats": beats})
+        self.assertEqual([label for label, _ in found], ["summary", "rest 1", "beats 2"])
+
+    def test_plain_endings_are_style(self):
+        found = brief_checks.style({**BRIEF, "summary": sentence("계약을 맺었다. 상대는 밝히지 않았습니다.", "N1")})
+        self.assertEqual([label for label, _ in found], ["summary"])
+
+    def test_names_without_prices_are_removed_before_checking(self):
+        brief = {**BRIEF, "korea": [titled("묶음", "계약 공시", "N1", us=["없는회사"], stocks=["가나전자", "없는종목"]), titled("묶음", "계약 공시", "N1", us=[], stocks=["없는종목"])]}
+        kept = brief_checks.with_known_names(brief, SOURCE)
+        self.assertEqual([(item["us"], item["stocks"]) for item in kept["korea"]], [([], ["가나전자"]), ([], [])])
+        self.assertEqual([label for label, _ in brief_checks.problems(kept, texts(), SOURCE)], ["korea 2"])
+
+    def test_large_tech_move_with_an_article_must_be_told(self):
+        source = {"slot": "06", "us": {"sectors": {"대형 기술주": {"알파벳": -1.59, "메타": -0.97, "테슬라": 3.0}}}}
+        articles = {"N1": "구글 코드 유출", "N2": "메타 소식"}
+        brief = {"why": [titled("금리", "금리가 올랐습니다.", "N1")]}
+        self.assertEqual([gap.split(":")[0] for gap in brief_checks.unsaid_large_tech(brief, source, articles)], ["알파벳 -1.59%"])
+        self.assertEqual(brief_checks.unsaid_large_tech({"why": [titled("구글 해킹", "코드가 나갔습니다.", "N1")]}, source, articles), [])
+
+    def test_large_theme_move_must_be_told(self):
+        source = {**SOURCE, "slot": "16", "themes": [*THEMES, {"name": "신규상장", "symbols": ["000002"]}]}
+        brief = {"issues": [], "rest": []}
+        found = brief_checks.unsaid_themes(brief, source, {"N1": "가나전자 계약"})
+        self.assertEqual([gap.split(":")[0] for gap in found], ["가나테마 +2.88%", "다라테마 -5.45%"])
+        self.assertEqual(["기사 N1에" in found[0], "기사가 없으니" in found[1]], [True, True])
+        told = {"issues": [titled("묶음", "계약", "N1", themes=["가나테마"])], "rest": [titled("묶음", "약세", "F1", themes=["다라테마"])]}
+        self.assertEqual(brief_checks.unsaid_themes(told, source, {}), [])
+        self.assertEqual(brief_checks.unsaid_themes(brief, SOURCE, {}), [])
+
+    def test_small_theme_move_needs_an_article(self):
+        source = {**SOURCE, "slot": "16", "themes": [*THEMES, {"name": "마바테마", "symbols": ["000005"]}], "names": {**NAMES, "000005": "마바전자"}, "series": {**SERIES, "000005": rows([100, 100, 100, 101])}}
+        rest = [titled("큰", "약세", "F1", themes=["다라테마"]), titled("작은", "강세", "F1", themes=["마바테마"]), titled("계약", "강세", "N1", themes=["마바테마"])]
+        self.assertEqual([item["title"] for item in brief_checks.without_idle_themes({"rest": rest}, source)["rest"]], ["큰", "계약"])
 
     def test_record_high_is_allowed_only_when_said_so(self):
         self.assertIsNone(brief_checks.FORECAST.search("사상 최고치를 넘었습니다"))
@@ -188,23 +250,36 @@ class Writing(unittest.TestCase):
 
         def ask(model, prompt, instructions, schema):
             prompts.append(prompt)
-            return ({"problems": verdicts.pop(0)} if "problems" in schema["properties"] else copy.deepcopy(briefs.pop(0))), {"usd": 0.1}
+            if "problems" in schema["properties"]:
+                return {"missed": [], "problems": [], **verdicts.pop(0)}, {"usd": 0.1}
+            return copy.deepcopy(briefs.pop(0)), {"usd": 0.1}
 
         return brief_writer.write_brief(SOURCE, ask=ask), prompts
 
     def test_checked_brief_is_written_once(self):
-        result, prompts = self.write([BRIEF], [[]])
+        result, prompts = self.write([BRIEF], [{}])
         self.assertEqual((result["held"], len(prompts), result["brief"]), (False, 2, BRIEF))
 
-    def test_problem_is_fixed_once_and_leftover_item_is_dropped(self):
-        wrong = {**BRIEF, "filings": [{"source": "N1", "text": "9,999억원 계약", "theme": "가나테마"}]}
-        result, prompts = self.write([wrong, wrong], [[], []])
-        self.assertIn("9,999억", prompts[2].split("[고칠 것]")[1])
-        self.assertEqual((result["held"], result["brief"]["filings"], len(result["problems"]["final"])), (False, [], 1))
+    def test_missed_news_is_asked_for(self):
+        result, prompts = self.write([BRIEF, BRIEF], [{"missed": [{"source": "N1", "why": "큰 계약"}, {"source": "N99", "why": "없는 기사"}]}, {}])
+        fixing = prompts[2].split("[고칠 것]")[1]
+        self.assertEqual(("빠진 큰 소식 N1: 큰 계약" in fixing, "N99" in fixing, result["problems"]["missed"]), (True, False, []))
 
-    def test_headline_that_stays_wrong_is_held(self):
-        verdict = [{"where": "headline", "quote": "알렸다", "problem": "자료에 없음"}]
-        self.assertTrue(self.write([BRIEF, BRIEF], [verdict, verdict])[0]["held"])
+    def test_leftover_item_is_dropped_after_three_rewrites(self):
+        wrong = {**BRIEF, "rest": [titled("가나전자", "9,999억원 공급계약", "N1")]}
+        result, prompts = self.write([wrong] * 4, [{}] * 4)
+        self.assertEqual((len(prompts), result["held"], result["brief"]["rest"], len(result["problems"]["final"])), (8, False, [], 1))
+
+    def test_best_attempt_is_kept(self):
+        wrong = {**BRIEF, "headline": sentence("9,999억원 계약을 알렸다", "N1")}
+        longer = {**BRIEF, "summary": sentence("가" * 151, "N1")}
+        result, _ = self.write([wrong, longer, wrong, wrong], [{}] * 4)
+        self.assertEqual((result["held"], result["brief"], len(result["problems"]["style"])), (False, longer, 1))
+
+    def test_headline_or_most_issues_that_stay_wrong_are_held(self):
+        for labels in (["headline"], ["issues 1", "issues 2"]):
+            verdict = {"problems": [{"where": label, "quote": "알렸다", "problem": "자료에 없음"} for label in labels]}
+            self.assertTrue(self.write([BRIEF] * 4, [verdict] * 4)[0]["held"])
 
     def test_long_break_titles_are_picked_in_rounds(self):
         news = [{"date": "2026-12-30", "time": "20:00:00", "pressName": "시험", "title": f"소식 {number}"} for number in range(5)] + [{"date": "2026-12-30", "time": "20:00:00", "pressName": "시험", "title": "오늘의 운세"}]
@@ -220,9 +295,46 @@ class Writing(unittest.TestCase):
 
     def test_guides_keep_only_their_own_slot(self):
         text = brief_writer.guide("writer.md", "16")
-        self.assertIn("- flow:", text)
-        self.assertNotIn("- linked:", text)
-        self.assertNotIn("- filings:", text)
+        self.assertIn("- surges:", text)
+        self.assertIn("- beats:", text)
+        self.assertNotIn("- korea:", text)
+
+
+class Picking(unittest.TestCase):
+    def item(self, number, title="소식"):
+        return {"date": "2026-12-30", "time": "10:00:00", "seq": str(number), "pressCode": "01", "categoryCode": "01", "pressName": "시험", "title": title}
+
+    def test_empty_articles_are_replaced(self):
+        news = [self.item(number) for number in range(30)]
+        bodies = lambda request: {"bodies": ["" if int(item["seq"]) < 10 else "가" * 200 for item in request["articles"]]}
+        asked = []
+
+        def ask(model, prompt, instructions, schema):
+            count = schema["properties"]["picks"]["maxItems"]
+            asked.append(count)
+            return {"picks": list(range(1, count + 1))}, {"usd": 0.1}
+
+        with mock.patch.object(retrading_brief, "from_server", bodies), mock.patch.object(retrading_brief.writer, "ask", ask):
+            articles, spent = retrading_brief.read_articles(news, "20", "2026-12-30", "모델", {})
+        self.assertEqual((asked, len(articles), len({item["seq"] for item in articles}), len(spent)), ([18, 10], 18, 18, 2))
+
+    def test_explained_moves_are_joined_to_listed_news(self):
+        explained = [{**self.item(1), "moves": {"가나전자": 21.0}}, {**self.item(9), "moves": {"다라전자": 8.0}}]
+        joined = remote_brief_reader.with_moves([self.item(1), self.item(2)], explained)
+        self.assertEqual([(item["seq"], item["moves"]) for item in joined], [("1", {"가나전자": 21.0}), ("2", {}), ("9", {"다라전자": 8.0})])
+
+    def test_unexplained_surges_are_searched_by_name(self):
+        series = {**SERIES, "000001": rows([100, 101, 100, 125]), "000002": rows([100, 102, 100, 122])}
+        source = {**SOURCE, "slot": "16", "series": series, "articles": [{**self.item(1, "나다전자 수주"), "body": "본문"}]}
+        requests = []
+
+        def server(request):
+            requests.append(request)
+            return {"bodies": ["나" * 200]} if "articles" in request else {"bySymbol": {"000001": [self.item(1), self.item(5, "가나전자 허가")]}}
+
+        with mock.patch.object(retrading_brief, "from_server", server), mock.patch.object(retrading_brief.writer, "ask", lambda *_: ({"picks": [1]}, {"usd": 0.1})):
+            found, _ = retrading_brief.explain_surges(source, "모델")
+        self.assertEqual((requests[0]["symbols"], [item["title"] for item in found]), (["000001"], ["가나전자 허가"]))
 
 
 def written(source, brief, **changes):
@@ -234,33 +346,47 @@ class Publishing(unittest.TestCase):
     def test_evening_board_adds_numbers_and_keeps_only_article_sources(self):
         stored = stored_brief(written(SOURCE, BRIEF), SOURCE)
         board = stored["board"]
-        self.assertEqual((board["slot"], board["streak"]["sources"], stored["sources"][0]["time"]), ("20", [], "17:00"))
-        self.assertEqual(board["streaks"][0], {"theme": "가나테마", "days": 3, "percent": 5.95, "daily": [1.0, 1.96, 2.88]})
-        self.assertEqual([entry["theme"] for entry in board["turned"]], ["다라테마"])
+        self.assertEqual((board["slot"], stored["summary"]["sources"], board["issues"][1]["sources"], stored["sources"][0]["time"]), ("20", ["N1"], [], "17:00"))
+        self.assertEqual(board["issues"][0]["stocks"], [{"code": "000001", "name": "가나전자", "percent": 2.91}])
+        self.assertEqual((board["streaks"][0], board["rest"][0]["themes"]), ({"theme": "가나테마", "days": 3, "percent": 5.95}, []))
+        self.assertEqual(board["turned"], [{"theme": "다라테마", "before": 4.76, "now": -5.45}])
         self.assertIn({"code": "000002", "name": "나다전자", "close": 2.88, "evening": 5.77}, board["eveningStocks"])
         self.assertEqual([(event["time"], event["name"]) for event in board["schedule"]], [("휴장", "연말"), ("미정", "수출입")])
 
-    def test_closing_board_ends_lines_at_the_bell(self):
-        source = {**SOURCE, "slot": "16", "indexPath": {"kospi": [(540, 5010.0), (932, 5049.0)], "kosdaq": []}, "investorPath": {"kospi": [["09:00", 10, -5, 3], ["15:59", -900, 20, 5]], "kosdaq": []}}
-        said = sentence("문장입니다.", "N1")
-        brief = {"headline": said, "lines": [said], "flow": said, "cooled": said, "events": [{"time": "17:00", **said}, {"time": "09:00", **said}], "reasons": [{"theme": "가나테마", **said}]}
-        board = stored_brief(written(source, brief), source)["board"]
-        self.assertEqual(board["kospi"]["path"], [[540, 0.2], [930, 1.0]])
-        self.assertEqual(board["investors"][-1], {"minute": 930, "foreignEok": -900, "institutionEok": 20})
-        self.assertEqual([moment["time"] for moment in board["events"]], ["09:00", "17:00"])
-        self.assertEqual((board["reasons"][0]["percent"], board["reasons"][0]["rising"], board["reasons"][0]["total"]), (2.88, 2, 3))
+    def test_evening_schedule_starts_the_next_day(self):
+        today = {"day": "2026-12-30", "timing": {"kind": "all_day"}, "region": "korea", "kind": "indicator", "importance": "normal", "name": "오늘 일정"}
+        calendar = [today, *SOURCE["calendar"]]
+        listed = {slot: [event["name"] for event in schedule({**SOURCE, "slot": slot, "calendar": calendar})] for slot in ("06", "20")}
+        self.assertEqual(listed, {"06": ["오늘 일정", "연말", "수출입"], "20": ["연말", "수출입"]})
 
-    def test_morning_board_carries_us_moves_and_linked_stocks(self):
-        source = {**SOURCE, "slot": "06", "us": UsMarket().summary("2026-12-30")}
+    def test_closing_board_ends_lines_at_the_bell_and_keeps_unexplained_surges(self):
+        series = {**SERIES, "000001": rows([100, 101, 100, 125]), "000002": rows([100, 102, 100, 121])}
+        source = {**SOURCE, "slot": "16", "series": series, "indexPath": {"kospi": [(540, 5010.0), (932, 5049.0)], "kosdaq": []}}
         said = sentence("문장입니다.", "N1")
         brief = {
-            "headline": said, "lines": [said], "us": said, "usStocks": [{"name": "모더나", **said}, {"name": "없는회사", **said}], "news": [{"source": "N1", "text": "소식", "theme": "가나테마"}],
-            "linked": [{"title": "묶음", "news": "소식", "also": "사실", "stocks": ["가나전자"], "sources": ["N1", "F1"]}],
+            "headline": said, "summary": said, "beats": [{"time": "15:30", **said}, {"time": "09:00", **said}],
+            "issues": [titled("묶음", "문장입니다.", "N1", themes=["가나테마"], stocks=["가나전자"])], "rest": [titled("묶음", "약세", "F1", themes=["다라테마"])], "surges": [{"name": "가나전자", **said}],
         }
         board = stored_brief(written(source, brief), source)["board"]
-        self.assertEqual([mover["percent"] for mover in board["movers"]], [0.1, None])
-        self.assertEqual(board["linked"][0]["stocks"], [{"code": "000001", "name": "가나전자", "percent": 2.91}])
-        self.assertEqual((board["linked"][0]["sources"], [sector["name"] for sector in board["sectors"]]), (["N1"], ["반도체", "대형 기술주"]))
+        self.assertEqual(board["flow"]["lines"], [{"name": "코스피", "percent": 1.0, "path": [[0, 0.2], [390, 1.0]]}])
+        self.assertEqual((board["flow"]["opened"], [moment["time"] for moment in board["flow"]["beats"]]), (540, ["09:00", "15:30"]))
+        self.assertEqual((board["issues"][0]["themes"], board["rest"][0]["themes"]), ([{"name": "가나테마", "percent": 21.0}], [{"name": "다라테마", "percent": -5.45}]))
+        self.assertEqual([(surge["name"], surge["percent"], surge["text"]) for surge in board["surges"]], [("가나전자", 25.0, "문장입니다."), ("나다전자", 21.0, None)])
+        self.assertEqual((board["kospi"]["individualEok"], board["kospi"]["upperLimit"]), (12345, 1))
+
+    def test_morning_board_crosses_midnight_and_drops_unknown_names(self):
+        us = {**UsMarket().summary("2026-12-30"), "intraday": {"opened": 1410, "paths": {"나스닥": [[0, 0.123], [390, -0.5]]}}}
+        source = {**SOURCE, "slot": "06", "us": us}
+        said = sentence("문장입니다.", "N1")
+        brief = {
+            "headline": said, "summary": said, "beats": [{"time": "00:30", **said}, {"time": "23:30", **said}], "voices": [{"name": "홍길동", "firm": "가상증권", **said}], "rest": [],
+            "why": [titled("묶음", "문장입니다.", "N1", us=["모더나", "없는회사"])], "korea": [titled("묶음", "문장입니다.", "N1", "F1", us=[], stocks=["가나전자", "없는전자"])],
+        }
+        board = stored_brief(written(source, brief), source)["board"]
+        self.assertEqual((board["why"][0]["us"], board["priced"]), ([{"name": "모더나", "percent": 0.1}], "2026-12-30"))
+        self.assertEqual((board["linked"][0]["stocks"], board["linked"][0]["sources"]), ([{"code": "000001", "name": "가나전자", "percent": 2.91}], ["N1"]))
+        self.assertEqual([moment["time"] for moment in board["flow"]["beats"]], ["23:30", "00:30"])
+        self.assertEqual((len(board["gauges"]), [sector["name"] for sector in board["sectors"]]), (10, ["반도체", "대형 기술주"]))
 
     def test_held_or_mismatched_brief_is_not_published(self):
         with self.assertRaises(NotPublishable):
@@ -283,12 +409,13 @@ class Running(unittest.TestCase):
         self.assertEqual([retrading_brief.too_early(date, slot, now) for date, slot in (("2027-01-04", "06"), ("2027-01-04", "16"), ("2027-01-05", "06"))], [False, True, True])
 
     def test_show_prints_saved_brief(self):
-        result = {"date": "2026-12-30", "slot": "20", "held": False, "brief": BRIEF, "problems": {"final": []}}
+        result = {"date": "2026-12-30", "slot": "20", "held": False, "brief": BRIEF, "problems": {"final": [], "missed": ["빠진 큰 소식 N1: 계약"], "style": []}}
         with tempfile.TemporaryDirectory() as folder, mock.patch.object(retrading_brief, "KEPT", Path(folder)), redirect_stdout(io.StringIO()) as printed:
             args = retrading_brief.parser().parse_args(["show", "20", "--date", "2026-12-30"])
             retrading_brief.save(retrading_brief.kept(args, "brief.json"), result)
             args.run(args)
-        self.assertIn("가나테마: 가나전자, 2,738억원 공급계약 [N1]", printed.getvalue())
+        self.assertIn("가나전자 계약 상대는 밝히지 않았습니다. · 가나전자 [N1]", printed.getvalue())
+        self.assertIn("빠진 큰 소식 N1: 계약", printed.getvalue())
 
 
 if __name__ == "__main__":

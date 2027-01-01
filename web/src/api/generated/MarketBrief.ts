@@ -4,4 +4,4 @@ import type { MarketBriefBoard } from "./MarketBriefBoard";
 import type { MarketBriefSentence } from "./MarketBriefSentence";
 import type { MarketBriefSource } from "./MarketBriefSource";
 
-export type MarketBrief = { date: KstDate, headline: string, lines: Array<MarketBriefSentence>, board: MarketBriefBoard, sources: Array<MarketBriefSource>, };
+export type MarketBrief = { date: KstDate, headline: string, summary: MarketBriefSentence, board: MarketBriefBoard, sources: Array<MarketBriefSource>, };

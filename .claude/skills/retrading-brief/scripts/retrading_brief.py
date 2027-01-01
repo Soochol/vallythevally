@@ -9,6 +9,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.append(str(HERE.parents[1] / "retrading-story/scripts"))
 
+import brief_facts
 import brief_shape
 import brief_writer
 import us_market
@@ -17,13 +18,13 @@ from retrading_story import KST, PREVIEW_PORT, SERVED_SHARED_DIR, save, ssh
 from stored_brief import NotPublishable, stored_brief
 
 KEPT = Path.home() / ".local/state/vallythevally/briefs"
-LAST_NEWS = {"06": "06:05", "16": "15:55", "20": "19:58"}
-READY_FROM = {"06": "06:06", "16": "16:01", "20": "20:01"}
+READY_FROM = {"06": "06:51", "16": "16:01", "20": "20:01"}
+EMPTY_BODY = 150
+SYMBOL_NEWS = 12
 SLOT_NAMES = {"06": "장전", "16": "정규장 마감", "20": "하루 마감"}
 HEADINGS = {
-    "lines": "핵심", "us": "간밤의 미국장", "usStocks": "뉴스와 함께 움직인 종목", "news": "새 소식", "linked": "밤사이 소식과 이어진 국내 종목",
-    "flow": "하루의 흐름", "events": "시각별", "reasons": "오른 까닭, 내린 까닭", "cooled": "올랐다가 식은 종목",
-    "streak": "며칠째 이어지는 것", "evening": "저녁에 더 움직인 종목", "flows": "하루 최종 수급", "filings": "마감 뒤 나온 공시", "next": "다음 장까지",
+    "summary": "요약", "why": "왜 이렇게 움직였나", "korea": "간밤 소식과 이어진 국내 종목", "beats": "장중 흐름", "voices": "월가의 풀이",
+    "issues": "핵심 셋", "rest": "그 밖의 소식", "surges": "크게 오른 종목",
 }
 
 
@@ -49,32 +50,73 @@ def too_early(date, slot, now):
     return (date, READY_FROM[slot]) > (now.date().isoformat(), now.strftime("%H:%M"))
 
 
+def with_bodies(items):
+    bodies = from_server({"port": PREVIEW_PORT, "articles": items})["bodies"] if items else []
+    return [{**item, "body": body} for item, body in zip(items, bodies)]
+
+
+def key_of(item):
+    return item["date"], item["seq"], item["pressCode"]
+
+
+def read_articles(news, slot, date, model, moved):
+    most, kept_items, spent, left = brief_writer.MOST_PICKS[slot], [], [], news
+    for _ in range(2):
+        picked, cost = brief_writer.pick(left, slot, date, writer.ask, most - len(kept_items), moved, model)
+        spent += cost
+        kept_items += [item for item in with_bodies(picked) if len(item["body"]) > EMPTY_BODY]
+        seen = {key_of(item) for item in picked}
+        left = [item for item in left if key_of(item) not in seen]
+        if len(picked) == 0 or len(kept_items) >= most - 4:
+            break
+    return kept_items, spent
+
+
+def explain_surges(source, model):
+    prices = brief_facts.Prices(source)
+    codes = {code: prices.names[code] for code, _ in brief_facts.surged_stocks(prices, prices.days[-1])}
+    told = " ".join(f"{item['title']} {item['body']}" for item in source["articles"])
+    unsaid = {code: name for code, name in codes.items() if name not in told}
+    if not unsaid:
+        return [], []
+    found = from_server({"port": PREVIEW_PORT, "date": source["date"], "last": brief_writer.LAST_NEWS[source["slot"]], "symbols": list(unsaid)})["bySymbol"]
+    read = {key_of(item) for item in source["articles"]}
+    listed = list({key_of(item): {**item, "symbolName": unsaid[code]} for code, items in found.items() for item in items[:SYMBOL_NEWS] if key_of(item) not in read}.values())
+    picked, spent = brief_writer.pick_reasons(listed, source["date"], writer.ask, list(unsaid.values()), model)
+    return [item for item in with_bodies(picked) if len(item["body"]) > EMPTY_BODY], spent
+
+
 def prepare(args):
     if too_early(args.date, args.slot, datetime.now(KST)):
         raise SystemExit(f"{args.date} {args.slot}:00 시황은 {READY_FROM[args.slot]}부터 쓸 수 있습니다")
     path = kept(args, "sources.json")
     if path.exists() and not args.again:
         return json.loads(path.read_text())
-    source = from_server({"port": PREVIEW_PORT, "date": args.date, "slot": args.slot, "last": LAST_NEWS[args.slot]})
+    source = from_server({"port": PREVIEW_PORT, "date": args.date, "slot": args.slot, "last": brief_writer.LAST_NEWS[args.slot]})
     if args.slot == "06":
         try:
             source["us"] = us_market.read(args.date)
         except us_market.UsMarketFailed as failure:
             raise SystemExit(str(failure)) from failure
     news = source.pop("news")
-    picked, spent = brief_writer.pick(news, args.slot, args.date, writer.ask)
-    bodies = from_server({"port": PREVIEW_PORT, "articles": picked})["bodies"] if picked else []
-    source["articles"] = [{**item, "body": body} for item, body in zip(picked, bodies)]
-    source["picking"] = spent
+    prices = brief_facts.Prices(source)
+    surged = [prices.names[code] for code, _ in brief_facts.surged_stocks(prices, prices.days[-1])] if args.slot == "16" else []
+    themes = [f"{theme['name']} {brief_facts.percent_text(theme['median'])}" for theme in brief_facts.moved_themes(prices, prices.days[-1])] if args.slot == "16" else []
+    source["articles"], source["picking"] = read_articles(news, args.slot, args.date, args.model, {"크게 오른 종목": surged, "크게 움직인 테마": themes})
+    if surged:
+        more, spent = explain_surges(source, args.model)
+        source["articles"] += more
+        source["picking"] += spent
+    source["articles"].sort(key=lambda item: (item["date"], item["time"]))
     save(path, source)
-    print(f"기사와 공시 {len(news)}건에서 {len(picked)}건을 골랐습니다. 본문이 빈 기사 {sum(not body for body in bodies)}건")
+    print(f"기사와 공시 {len(news)}건에서 본문이 있는 {len(source['articles'])}건을 골랐습니다")
     return source
 
 
 def result_line(result, picking):
-    first, final = len(result["problems"]["first"]), len(result["problems"]["final"])
+    problems = result["problems"]
     cost = sum(attempt["usd"] for attempt in [*picking, *result["attempts"]])
-    return f"{result['date']} {result['slot']}:00 {'보류' if result['held'] else '통과'}, 처음 걸린 곳 {first}, 고친 뒤 {final}, {cost:.2f}달러"
+    return f"{result['date']} {result['slot']} {SLOT_NAMES[result['slot']]} {'보류' if result['held'] else '통과'}, 쓴 횟수 {len(problems['rounds'])}, 남은 사실 문제 {len(problems['final'])}, 빠진 소식 {len(problems['missed'])}, 글 다듬기 {len(problems['style'])}, {cost:.2f}달러"
 
 
 def propose(args):
@@ -91,7 +133,7 @@ def propose(args):
 
 def shown(result):
     brief = result["brief"]
-    lines = [f"## {result['date']} {result['slot']}:00 {SLOT_NAMES[result['slot']]}{' · 보류' if result['held'] else ''}", f"**{brief['headline']['text']}**"]
+    lines = [f"## {result['date']} {SLOT_NAMES[result['slot']]}{' · 보류' if result['held'] else ''}", f"**{brief['headline']['text']}**"]
     heading = None
     for entry in brief_shape.entries(brief):
         if entry["field"] == "headline":
@@ -100,11 +142,14 @@ def shown(result):
             heading = entry["field"]
             lines += ["", HEADINGS[heading]]
         item = entry["item"]
-        before = " ".join(filter(None, (item.get("time"), item.get("theme"))))
-        after = f" · {', '.join(item['stocks'])}" if item.get("stocks") else ""
+        before = item.get("time", "")
+        linked = brief_shape.linked_names(item)
+        after = f" · {', '.join(linked)}" if linked else ""
         lines.append(f"- {before + ': ' if before else ''}{entry['text']}{after} [{', '.join(entry['sources'])}]")
-    if result["problems"]["final"]:
-        lines += ["", "남은 문제"] + [f"- {label}: {problem}" for label, problem in result["problems"]["final"]]
+    left = result["problems"]
+    remaining = [f"- {label}: {problem}" for label, problem in left["final"] + left["style"]] + [f"- {problem}" for problem in left["missed"]]
+    if remaining:
+        lines += ["", "남은 문제"] + remaining
     return "\n".join(lines)
 
 

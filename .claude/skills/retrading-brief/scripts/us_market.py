@@ -4,12 +4,16 @@ import statistics
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from zoneinfo import ZoneInfo
 
 CHART = "https://query1.finance.yahoo.com/v8/finance/chart/"
 USUAL_DAYS = 60
 STANDOUTS = 4
 FIXED_SECTORS = ("반도체", "대형 기술주")
-GAUGES = {"S&P500": "^GSPC", "나스닥": "^IXIC", "다우": "^DJI", "필라델피아 반도체지수": "^SOX", "VIX": "^VIX", "미국 10년 금리": "^TNX", "원/달러": "KRW=X", "WTI": "CL=F"}
+GAUGES = {"S&P500": "^GSPC", "나스닥": "^IXIC", "다우": "^DJI", "필라델피아 반도체지수": "^SOX", "VIX": "^VIX", "미국 10년 금리": "^TNX", "원/달러": "KRW=X", "WTI": "CL=F", "러셀2000": "^RUT", "달러 인덱스": "DX-Y.NYB", "금": "GC=F"}
+INTRADAY = ("S&P500", "나스닥", "필라델피아 반도체지수")
+SESSION_SECS = 390 * 60
+FIVE_MINUTES = 5
 SECTORS = {
     "반도체": {"마이크론": "MU", "엔비디아": "NVDA", "브로드컴": "AVGO", "램리서치": "LRCX", "AMD": "AMD", "샌디스크": "SNDK"},
     "대형 기술주": {"애플": "AAPL", "마이크로소프트": "MSFT", "알파벳": "GOOGL", "아마존": "AMZN", "메타": "META", "테슬라": "TSLA"},
@@ -35,12 +39,18 @@ class UsMarketFailed(Exception):
     pass
 
 
-def daily_closes(ticker):
-    url = f"{CHART}{urllib.parse.quote(ticker)}?range=6mo&interval=1d"
+def chart_of(ticker, query):
+    url = f"{CHART}{urllib.parse.quote(ticker)}?{query}"
     try:
         with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=20) as reply:
-            chart = json.loads(reply.read())["chart"]["result"][0]
+            return json.loads(reply.read())["chart"]["result"][0]
     except (OSError, KeyError, TypeError, ValueError):
+        return None
+
+
+def daily_closes(ticker):
+    chart = chart_of(ticker, "range=6mo&interval=1d")
+    if chart is None:
         return ticker, []
     offset = chart["meta"]["gmtoffset"]
     closes = {}
@@ -94,7 +104,26 @@ def summarized(closes, brief_date):
     }
 
 
+def session_path(chart, opened, measured):
+    base = measured["value"] - measured["difference"]
+    bars = zip(chart.get("timestamp", []), chart["indicators"]["quote"][0].get("close", []))
+    points = [[(moment - opened) // 60, (close / base - 1) * 100] for moment, close in bars if close and opened <= moment < opened + SESSION_SECS]
+    return [*points, [points[-1][0] + FIVE_MINUTES, measured["percent"]]] if points else []
+
+
+def intraday(session, gauges):
+    opening = datetime.datetime.combine(datetime.date.fromisoformat(session), datetime.time(9, 30), ZoneInfo("America/New_York"))
+    opened, korean = int(opening.timestamp()), opening.astimezone(ZoneInfo("Asia/Seoul"))
+    paths = {}
+    for name in INTRADAY:
+        chart = chart_of(GAUGES[name], f"interval=5m&period1={opened}&period2={opened + SESSION_SECS}")
+        if chart and (path := session_path(chart, opened, gauges[name])):
+            paths[name] = path
+    return {"opened": korean.hour * 60 + korean.minute, "paths": paths}
+
+
 def read(brief_date):
     tickers = [*GAUGES.values(), *(ticker for stocks in SECTORS.values() for ticker in stocks.values())]
     with ThreadPoolExecutor(4) as pool:
-        return summarized(dict(pool.map(daily_closes, tickers)), brief_date)
+        found = summarized(dict(pool.map(daily_closes, tickers)), brief_date)
+    return {**found, "intraday": intraday(found["session"], found["gauges"])}
