@@ -80,11 +80,11 @@ test("관심종목은 W0 폭에서 낮은 순위 열을 숨기고 열 설정과 
   const template = () => watch.locator('li[data-code] [style*="grid-template-columns"], li[data-code][style*="grid-template-columns"]').first().evaluate((el) => (el as HTMLElement).style.gridTemplateColumns);
 
   await setFrameWidth(page, "watchlist", 420);
-  await expect.poll(template).toBe("30px minmax(104px, 0.7fr) minmax(46px, 1fr) 82px");
+  await expect.poll(template).toBe("30px minmax(63px, 1fr) minmax(44px, 64px) 82px");
   await shot(page, info, "watchlist", "watchlist-W2");
 
   await setFrameWidth(page, "watchlist", 350);
-  await expect.poll(template).toBe("30px minmax(104px, 0.7fr) minmax(46px, 1fr) 82px");
+  await expect.poll(template).toBe("30px minmax(63px, 1fr) minmax(44px, 64px) 82px");
 
   await setFrameWidth(page, "watchlist", 260);
   await expect(watch.locator("[data-list-head]")).toHaveCount(0);
