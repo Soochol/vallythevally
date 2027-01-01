@@ -25,6 +25,9 @@ def manifest(folder, head=SHA, status="passed", dirty=False, command=("web.py", 
     (run / "manifest.json").write_text(json.dumps({"kind": "e2e", "status": status, "command": list(command), "source": source, "source_after": after or source}))
 
 
+NOTE = {"big": True, "items": [{"kind": "new", "title": "차트에 내 평단을 표시할 수 있습니다", "body": "", "place": "window:chart", "imageId": None}]}
+
+
 class Recorder:
     def __init__(self, answers=None):
         self.calls = []
@@ -75,14 +78,49 @@ class Versions(unittest.TestCase):
         self.assertEqual([(item["kind"], item["title"]) for item in deploy.release_items(MERGES)], [("new", "첫째"), ("fixed", "둘째")])
 
     def test_the_token_travels_in_the_request_body_of_ssh_not_in_its_arguments(self):
-        request = deploy.draft_request("2027.1.2", deploy.release_items(MERGES), "synthetic-token")
+        request = deploy.note_request("2027.1.2", "publish", NOTE, "synthetic-token")
         self.assertIn('header = "Authorization: Bearer synthetic-token"', request)
         self.assertEqual(len(request.splitlines()), 5)
+        self.assertIn("/internal/v1/release-notes/2027.1.2/publish", request)
 
-    def test_a_failed_tag_or_draft_only_warns(self):
+    def announced(self, note, status="201"):
+        sent, lines = [], []
+        deploy.announce(CONFIG, "2027.1.2", OTHER, SHA, note, lambda argv, timeout: deploy.Ran(0, MERGES, ""), lines.append, send=lambda config, version, action, given: sent.append((action, given)) or status)
+        return sent, lines
+
+    def test_a_written_note_is_published_and_a_missing_one_leaves_a_draft(self):
+        self.assertEqual(self.announced(NOTE)[0], [("publish", NOTE)])
+        [(action, draft)], _ = self.announced(None)
+        self.assertEqual((action, draft["big"], len(draft["items"])), ("draft", False, 2))
+
+    def test_nothing_is_sent_when_no_change_is_visible(self):
+        self.assertEqual(self.announced({"big": False, "items": []})[0], [])
+
+    def test_a_note_covers_everything_since_the_last_released_version(self):
+        tags = [(OTHER, "2027.1.9", ""), ("c" * 40, "2027.1.10", ""), (SHA, "2027.1.11", "")]
+        self.assertEqual(deploy.last_released(tags, SHA, SHA), "c" * 40)
+        self.assertEqual(deploy.last_released([], SHA, OTHER), OTHER)
+
+    def test_a_note_is_written_once_and_an_edited_file_is_used(self):
+        runner = Recorder({"--first-parent": deploy.Ran(0, "Merge pull request #7 from a/b\n", ""), "gh pr view": deploy.Ran(0, json.dumps({"number": 7, "title": "t", "body": "b"}), "")})
+        asked = []
+        with tempfile.TemporaryDirectory() as folder:
+            first = deploy.prepare_note(OTHER, SHA, runner, lambda line: None, write=lambda pulls: asked.append(pulls) or NOTE, folder=Path(folder))
+            [kept] = Path(folder).iterdir()
+            kept.write_text(json.dumps({**NOTE, "big": False}))
+            second = deploy.prepare_note(OTHER, SHA, runner, lambda line: None, write=lambda pulls: self.fail("다시 쓰지 않는다"), folder=Path(folder))
+        self.assertEqual((first["big"], second["big"], [pull["number"] for pull in asked[0]]), (True, False, [7]))
+
+    def test_a_writer_that_fails_does_not_stop_the_deploy(self):
+        def broken(pulls):
+            raise deploy.release_notes.WriterFailed("답 없음")
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertIsNone(deploy.prepare_note(OTHER, SHA, Recorder(), lambda line: None, write=broken, folder=Path(folder)))
+
+    def test_a_failed_tag_or_note_only_warns(self):
         lines = []
         deploy.tag_release("2027.1.2", SHA, lambda argv, timeout: deploy.Ran(1, "", "거절"), lines.append)
-        deploy.draft_notes(CONFIG, "2027.1.2", OTHER, SHA, lambda argv, timeout: deploy.Ran(0, MERGES, ""), lines.append, send=lambda *given: "401")
+        lines += self.announced(NOTE, "401")[1]
         self.assertEqual([line.startswith("주의") for line in lines], [True, True])
 
 
@@ -323,8 +361,9 @@ class Orchestration(unittest.TestCase):
         self.config = folder / "deploy.json"
         self.config.write_text(json.dumps({"host": CONFIG.host, "cwd": CONFIG.cwd, "env": CONFIG.env, "check_url": CONFIG.check_url}))
         self.streamed = []
-        self.drafts = []
-        self.send = lambda config, version, items: self.drafts.append((version, items)) or "201"
+        self.sent = []
+        self.send = lambda config, version, action, note: self.sent.append((action, note)) or "201"
+        self.prepare = lambda base, sha, runner, say: NOTE
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -334,13 +373,13 @@ class Orchestration(unittest.TestCase):
         runner = Recorder({"rev-parse HEAD": deploy.Ran(0, OTHER + "\n", ""), "--first-parent --format": deploy.Ran(0, MERGES, "")})
         stream = lambda argv, timeout, say: self.streamed.append(argv) or 0
         lines = []
-        code = deploy.deploy(arguments, lines.append, runner=runner, stream=stream, resolve=lambda: SHA, check_runs=lambda sha: [{"name": "ci-ok", "conclusion": "success"}], send=self.send)
+        code = deploy.deploy(arguments, lines.append, runner=runner, stream=stream, resolve=lambda: SHA, check_runs=lambda sha: [{"name": "ci-ok", "conclusion": "success"}], send=self.send, prepare=self.prepare)
         return code, runner, lines
 
     def test_dry_run_never_aligns_the_checkout_or_runs_a_step(self):
         code, runner, lines = self.run_deploy("--dry-run")
         self.assertEqual(code, 0)
-        self.assertEqual((self.streamed, self.drafts), ([], []))
+        self.assertEqual((self.streamed, self.sent), ([], []))
         self.assertFalse(any("push" in call for call in runner.calls))
         self.assertFalse(any("merge --quiet --ff-only" in " ".join(call) for call in runner.calls))
         self.assertTrue(any("multiuser-install" in line for line in lines))
@@ -360,7 +399,7 @@ class Orchestration(unittest.TestCase):
         runner = Recorder({"rev-parse HEAD": deploy.Ran(0, OTHER + "\n", "")})
         arguments = deploy.parser().parse_args(["--config", str(self.config), "--e2e-runs", str(self.runs), "--confirm", SHA[:9]])
         with self.assertRaisesRegex(deploy.DeployStopped, "실서버는 바꾸지 않았습니다"):
-            deploy.deploy(arguments, lambda line: None, runner=runner, stream=lambda argv, timeout, say: 1, resolve=lambda: SHA, check_runs=lambda sha: [{"name": "ci-ok", "conclusion": "success"}], send=self.send)
+            deploy.deploy(arguments, lambda line: None, runner=runner, stream=lambda argv, timeout, say: 1, resolve=lambda: SHA, check_runs=lambda sha: [{"name": "ci-ok", "conclusion": "success"}], send=self.send, prepare=self.prepare)
         self.assertFalse(any("merge --quiet --ff-only" in " ".join(call) for call in runner.calls))
 
     def test_a_real_run_needs_the_target_named_in_confirm(self):
@@ -377,7 +416,7 @@ class Orchestration(unittest.TestCase):
         self.assertTrue(any("merge --quiet --ff-only" in " ".join(call) for call in runner.calls))
         ran = [next(step.name for step in deploy.plan_steps() if step.argv[0] in argv[-1]) for argv in self.streamed]
         self.assertEqual(ran, [step.name for step in deploy.plan_steps()])
-        self.assertEqual(self.drafts[0][1][0]["title"], "첫째")
+        self.assertEqual(self.sent, [("publish", NOTE)])
         self.assertTrue(any("refs/tags/v" in " ".join(call) and "push" in call for call in runner.calls))
         folders = [argv[-1].split(" && ")[0] for argv in self.streamed]
         self.assertEqual(folders, [f"cd {CONFIG.build_cwd}"] * len(deploy.build_steps()) + [f"cd {CONFIG.cwd}"] * len(deploy.release_steps()))

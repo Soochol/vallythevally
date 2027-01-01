@@ -22,8 +22,12 @@ fn note(titles: &[&str]) -> Value {
 }
 
 async fn draft(base: &str, version: &str, token: &str, body: Value) -> u16 {
+    from_deploy(base, version, "draft", token, body).await
+}
+
+async fn from_deploy(base: &str, version: &str, action: &str, token: &str, body: Value) -> u16 {
     reqwest::Client::new()
-        .put(format!("{base}/internal/v1/release-notes/{version}/draft"))
+        .put(format!("{base}/internal/v1/release-notes/{version}/{action}"))
         .bearer_auth(token)
         .header("content-type", "application/json")
         .body(body.to_string())
@@ -77,6 +81,21 @@ async fn members_see_a_note_only_after_the_operator_publishes_it() {
     assert_eq!(send(&mut operator, Method::POST, &format!("{OPS}/2027.1.2/retract"), json!({})).await, 204);
     assert_eq!(read(&mut member, NOTES).await["releases"], json!([]));
     assert_eq!(send(&mut operator, Method::DELETE, &format!("{OPS}/2027.1.2"), json!({})).await, 204);
+}
+
+#[tokio::test]
+async fn a_deploy_publishes_its_note_at_once_and_never_replaces_one_already_there() {
+    let Room { harness: _harness, base, mut operator, mut member } = room().await;
+    assert_eq!(from_deploy(&base, "2027.1.2", "publish", "wrong-token-wrong-token-wrong-token", note(&["글"])).await, 401);
+    assert_eq!(from_deploy(&base, "2027.1.2", "publish", CATALOG_TOKEN, note(&[])).await, 400);
+    assert_eq!(from_deploy(&base, "2027.1.2", "publish", CATALOG_TOKEN, note(&["배포가 쓴 글"])).await, 201);
+    let seen = read(&mut member, NOTES).await;
+    assert_eq!(seen["releases"][0]["big"], json!(true));
+    assert!(seen["releases"][0]["publishedAtMs"].as_i64() > seen["popupThroughMs"].as_i64());
+
+    assert_eq!(send(&mut operator, Method::POST, &format!("{OPS}/2027.1.2/retract"), json!({})).await, 204);
+    assert_eq!(from_deploy(&base, "2027.1.2", "publish", CATALOG_TOKEN, note(&["다시 온 글"])).await, 200);
+    assert_eq!(read(&mut member, NOTES).await["releases"], json!([]));
 }
 
 #[tokio::test]
