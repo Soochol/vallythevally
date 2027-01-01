@@ -4,6 +4,7 @@ import json
 import sqlite3
 import tempfile
 import unittest
+from datetime import date, datetime
 from pathlib import Path
 from unittest import mock
 
@@ -13,6 +14,7 @@ import remote_writer
 import retrading_story
 import selection
 import stored_story
+import weekly
 import writer
 
 
@@ -120,6 +122,13 @@ class Checks(unittest.TestCase):
         self.assertEqual(checks.without_failed(story, problems)["up"], [])
 
 
+    def test_halted_stock_must_say_so_in_the_headline(self):
+        halted = {**SOURCE, "status": ["거래정지"]}
+        said = {**STORY, "lead": f"거래가 멈춰 있습니다. {STORY['lead']}"}
+        self.assertEqual([group for group, _, _ in checks.story_problems(STORY, halted, facts.build(SOURCE))], ["headline"])
+        self.assertEqual(checks.story_problems(said, halted, facts.build(SOURCE)), [])
+
+
 class Writer(unittest.TestCase):
     def test_failed_story_is_written_once_more(self):
         wrong = copy.deepcopy(STORY)
@@ -137,6 +146,46 @@ class Writer(unittest.TestCase):
     def test_headline_that_stays_wrong_is_held(self):
         wrong = {**STORY, "lead": "영업이익이 210조원입니다."}
         self.assertTrue(writer.write_story(SOURCE, "시험", lambda model, prompt: (wrong, {"usd": 0.1}))["held"])
+
+
+class Weekly(unittest.TestCase):
+    def test_first_saturday_writes_every_stock_and_late_start_keeps_the_same_week(self):
+        self.assertEqual([weekly.stock_count(date(2027, 2, day)) for day in (6, 13)], [1000, 300])
+        self.assertEqual([weekly.saturday_of(date(2027, 1, day)) for day in (9, 10, 15)], [date(2027, 1, 9)] * 3)
+
+    def test_writing_stops_on_sunday_night(self):
+        started = datetime(2027, 1, 9, 8, 0, tzinfo=retrading_story.KST)
+        self.assertEqual(weekly.deadline_of(date(2027, 1, 9), started), datetime(2027, 1, 10, 23, 0, tzinfo=retrading_story.KST))
+
+    def attempt(self, last_day, run):
+        with tempfile.TemporaryDirectory() as kept, mock.patch.object(retrading_story, "KEPT", Path(kept)), mock.patch.object(weekly, "run", run), mock.patch.object(weekly.subprocess, "run"):
+            retrading_story.save(retrading_story.source_path("2000-01-01", "000001"), SOURCE)
+            day = weekly.saturday_of(datetime.now(retrading_story.KST).date()).isoformat()
+            retrading_story.save(retrading_story.source_path(day, weekly.PROBE), {**SOURCE, "bars": [[last_day, 1, 1]]})
+            for code in range(1, 1001):
+                retrading_story.save(retrading_story.source_path(day, f"{code:06}"), SOURCE)
+            retrading_story.save(retrading_story.story_path(day, "000001", retrading_story.MODEL), {"held": False, "attempts": [{"usd": 0.1}]})
+            weekly.main()
+            weekly.main()
+            return (retrading_story.folder(day) / "weekly.json").exists()
+
+    def test_week_without_a_new_trading_day_is_skipped(self):
+        run = mock.Mock(return_value=True)
+        self.assertFalse(self.attempt(SOURCE["bars"][-1][0], run))
+        self.assertEqual({call.args[1] for call in run.call_args_list}, {"prepare"})
+
+    def test_finished_week_is_published_once(self):
+        run = mock.Mock(return_value=True)
+        self.assertTrue(self.attempt(SOURCE["bars"][-1][0] + 1, run))
+        self.assertEqual([call.args[1] for call in run.call_args_list], ["prepare", "propose", "propose", "publish"])
+
+
+    def test_stopped_writing_is_told_once_and_goes_on(self):
+        step = mock.Mock(side_effect=[False, False, True])
+        later = datetime(2999, 1, 1, tzinfo=retrading_story.KST)
+        with mock.patch.object(weekly, "notify") as notify, mock.patch.object(weekly.time, "sleep") as rest:
+            self.assertTrue(weekly.until(later, step))
+        self.assertEqual((notify.call_count, rest.call_count), (1, 2))
 
 
 class Publishing(unittest.TestCase):

@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import { useParams } from "react-router";
 import { useFinancials } from "../../api/financials";
+import type { KstDate } from "../../api/generated/KstDate";
 import type { StockStoryEvent } from "../../api/generated/StockStoryEvent";
 import type { StockStoryPoint } from "../../api/generated/StockStoryPoint";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
@@ -20,18 +21,21 @@ import { NumbersSection } from "./NumbersSection";
 import { PeerSection } from "./PeerSection";
 import { PriceSection } from "./PriceSection";
 import { datedName, datedSources, EVENT_RANGE, latestDebtRatio, plainLead, type PriceRangeId, quarterProfits, showsEvents, sourceName, sourcesOf, storyDirection, yearProfits } from "./stockPageModel";
+import { StoryEditions } from "./StoryEditions";
 import { StoryNext, StoryReasons } from "./StoryParts";
 import { useFiveYearCloses, useInvestorTotals, useThemePeers } from "./useStockPageData";
 import "./stockPage.css";
 
 const NO_EVENTS: readonly StockStoryEvent[] = [];
+const PAST_STORY_NOTE = "지난 이야기입니다. 주가와 실적은 지금 값입니다.";
 
 function StockBody({ info }: { readonly info: SymbolInfo }) {
   const { code, name } = info;
   const venue = info.nxtEnabled ? "combined" : "krx";
   const sendSymbol = useSendSymbol();
   const { price, rate } = useNewestPrice(code, venue, true);
-  const answer = useStockStory(code, true);
+  const [edition, setEdition] = useState<KstDate | null>(null);
+  const answer = useStockStory(code, edition, true);
   const closes = useFiveYearCloses(code, venue, true);
   const facts = useFundamentals(code).data;
   const quarterly = useFinancials(code, "Q", true).data;
@@ -43,10 +47,17 @@ function StockBody({ info }: { readonly info: SymbolInfo }) {
   const priceSection = useRef<HTMLElement>(null);
 
   const story = answer.data?.story ?? null;
+  const editions = answer.data?.editions ?? [];
+  const isPast = story !== null && editions[0] !== undefined && story.date < editions[0].date;
   const quarters = quarterProfits(quarterly);
   const profits = useMemo(() => yearProfits(annual, quarterly), [annual, quarterly]);
   const place = yearRange(price, facts);
   const tone = story === null ? "flat" : storyDirection(story.type);
+
+  const showEdition = (date: KstDate) => {
+    setPicked(null);
+    setEdition(date);
+  };
 
   const pick = (point: StockStoryPoint) => {
     if (picked === point) {
@@ -69,7 +80,13 @@ function StockBody({ info }: { readonly info: SymbolInfo }) {
 
       {answer.isPending ? <Skeleton label="이야기를 불러오는 중" rows={3} /> : answer.isError ? <ErrorState message="이야기를 불러오지 못했습니다" retry={() => void answer.refetch()} /> : (
         <div className="stock-story" data-testid="stock-story" data-tone={tone}>
-          {story !== null && <p className="stock-type">{story.type}</p>}
+          {story !== null && (
+            <div className="stock-story-head">
+              <p className="stock-type">{story.type}</p>
+              <StoryEditions editions={editions} shown={story.date} onShow={showEdition} />
+              {isPast && <p className="stock-note">{PAST_STORY_NOTE}</p>}
+            </div>
+          )}
           <h2 className="page-frame-title">{story?.title ?? "아직 쓴 이야기가 없습니다"}</h2>
           <p className="stock-lead">{story?.lead ?? plainLead(place, quarters)}</p>
         </div>

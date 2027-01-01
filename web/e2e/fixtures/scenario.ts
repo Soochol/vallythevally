@@ -443,7 +443,7 @@ export class Scenario {
     if (moveReason && method === "GET") return { body: { symbol: decodeURIComponent(moveReason[1]!), direction: null, items: [] } satisfies MoveReasons };
     const moveReasonHistory = /^\/api\/symbols\/([^/]+)\/move-reasons\/history$/.exec(path);
     if (moveReasonHistory && method === "GET") return { body: { symbol: decodeURIComponent(moveReasonHistory[1]!), days: [] } satisfies MoveReasonHistory };
-    if (/^\/api\/symbols\/[^/]+\/story$/.test(path) && method === "GET") return { body: { story: null } satisfies StockStoryAnswer };
+    if (/^\/api\/symbols\/[^/]+\/story$/.test(path) && method === "GET") return { body: { story: null, editions: [] } satisfies StockStoryAnswer };
     if (path === "/api/move-reasons" && method === "GET") {
       const direction = url.searchParams.get("direction");
       if (direction !== "up" && direction !== "down") return error(400, "bad_request", "Invalid direction");

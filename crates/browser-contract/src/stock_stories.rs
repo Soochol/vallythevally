@@ -95,6 +95,15 @@ pub struct StockStory {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[ts(export)]
+pub struct StockStoryEdition {
+    pub date: KstDate,
+    pub title: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export)]
 pub struct StockStoryAnswer {
     pub story: Option<StockStory>,
+    pub editions: Vec<StockStoryEdition>,
 }

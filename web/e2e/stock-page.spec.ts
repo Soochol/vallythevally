@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import type { MoveReasons } from "../src/api/generated/MoveReasons";
 import { chartHead, chartSymbol } from "./chart-head";
-import { serveStockPage, STOCK, STORY } from "./fixtures/stock-page-data";
+import { OLDER_STORIES, serveStockPage, STOCK, STORY } from "./fixtures/stock-page-data";
 import { chartReady, serveMarketData } from "./ui-audit-data";
 import { expect, openChart, SEARCH_BUTTON_TITLE, test } from "./harness";
 import { expectNoHorizontalScroll, PHONE } from "./phone";
@@ -24,8 +24,38 @@ test("이야기가 있는 종목은 이야기부터 테마까지 차례로 보�
   await expect(plot(page).locator("[data-year='2026']")).toContainText("254조");
   await expect(events(page)).toHaveCount(0);
   await expect(page.getByRole("img", { name: /^분기 영업이익/ }).locator("[data-recent]")).toHaveCount(4);
+  await expect(page.getByRole("navigation", { name: "이야기 날짜" })).toHaveCount(0);
   expect(await sections(page)).toEqual(["주가", "받쳐 주는 점과 걸리는 점", "누가 사고 있나", "실적과 가치", "같은 테마 종목", "다음에 확인할 것"]);
   await expect(page.getByTestId("stock-page")).toContainText("기사와 공시를 바탕으로 쓴 글입니다. 투자 권유가 아닙니다. 2026년 11월 9일 기준입니다.");
+});
+
+test("지난 이야기로 넘기면 이유와 사건도 그때 글로 바뀌고 목록에서 골라 돌아온다", async ({ page, scenario }) => {
+  serveStockPage(scenario, STORY, OLDER_STORIES);
+  await page.goto(ADDRESS);
+  const story = page.getByTestId("stock-story");
+  const dates = page.getByRole("navigation", { name: "이야기 날짜" });
+  await expect(dates).toContainText("2026년 11월 9일");
+  await expect(dates.getByRole("button", { name: "다음 이야기" })).toBeDisabled();
+  await expect(story).not.toContainText("지난 이야기입니다");
+  await page.getByRole("button", { name: /HBM 공급 계약을 맺었다/ }).click();
+  await expect(events(page)).toHaveCount(2);
+
+  await dates.getByRole("button", { name: "이전 이야기" }).click();
+  await expect(story).toContainText(OLDER_STORIES[0]!.title);
+  await expect(story).toContainText("지난 이야기입니다. 주가와 실적은 지금 값입니다.");
+  await expect(page.getByRole("region", { name: "걸리는 점과 받쳐 주는 점" })).toBeVisible();
+  await expect(events(page)).toHaveCount(1);
+  await expect(page.getByRole("button", { name: /HBM 공급 계약을 맺었다/ })).toHaveAttribute("aria-pressed", "false");
+  await dates.getByRole("button", { name: "이전 이야기" }).click();
+  await expect(story).toContainText(OLDER_STORIES[1]!.title);
+  await expect(dates.getByRole("button", { name: "이전 이야기" })).toBeDisabled();
+
+  await dates.getByRole("button", { name: "2026년 10월 26일" }).click();
+  const list = page.getByRole("menu", { name: "이야기 목록" });
+  await expect(list.getByRole("menuitemradio")).toHaveCount(3);
+  await list.getByRole("menuitemradio", { name: new RegExp(STORY.title) }).click();
+  await expect(list).toHaveCount(0);
+  await expect(story).toContainText(STORY.title);
 });
 
 test("점을 누르면 3개월로 바뀌고 같은 출처의 사건만 또렷하다", async ({ page, scenario }) => {
@@ -154,7 +184,7 @@ test.describe("휴대폰", () => {
 
   for (const [name, story] of [["있는", STORY], ["없는", null]] as const) {
     test(`이야기가 ${name} 종목이 가로로 넘치지 않는다`, async ({ page, scenario }) => {
-      serveStockPage(scenario, story);
+      serveStockPage(scenario, story, OLDER_STORIES);
       await page.goto(ADDRESS);
       await expect(page.getByTestId("phone-header-title").filter({ visible: true })).toHaveText("종목 분석");
       await expect(plot(page)).toBeVisible();

@@ -1,9 +1,10 @@
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Router;
-use axum::extract::{Path as AxumPath, State};
+use axum::extract::{Path as AxumPath, Query, State};
 use axum::response::Json;
 use axum::routing::get;
 use domain::{KstDate, StockCode, Symbol};
@@ -11,7 +12,7 @@ use serde_json::{Map, Value};
 use sqlx::sqlite::SqliteConnectOptions;
 use sqlx::{Connection, SqliteConnection};
 
-use crate::api::{ApiErrorCode, StockStory, StockStoryAnswer};
+use crate::api::{ApiErrorCode, KstDate as WireDate, StockStoryAnswer, StockStoryEdition};
 use crate::collected_host::CollectedHost;
 use crate::http::{ApiFailure, AppState};
 
@@ -26,15 +27,15 @@ pub fn routes_for<H: CollectedHost>() -> Router<Arc<H>> {
     Router::new().route("/api/symbols/{code}/story", get(stock_story::<H>))
 }
 
-async fn stock_story<H: CollectedHost>(State(st): State<Arc<H>>, AxumPath(code): AxumPath<String>) -> Result<Json<StockStoryAnswer>, H::Failure> {
+async fn stock_story<H: CollectedHost>(State(st): State<Arc<H>>, AxumPath(code): AxumPath<String>, Query(query): Query<HashMap<String, String>>) -> Result<Json<StockStoryAnswer>, H::Failure> {
     st.answer(async {
         let stock = requested_stock(&code)?;
+        let wanted = query.get("date").map(|date| date.parse::<WireDate>()).transpose().map_err(ApiFailure::bad_request)?;
         let Some(shared_dir) = st.collector_paths().shared_dir().map(Path::to_path_buf) else {
-            return Ok(StockStoryAnswer { story: None });
+            return Ok(no_story());
         };
         let today = st.clock().now().kst_date();
-        let story = latest_story(&shared_dir, &stock, today).await.map_err(|detail| unreadable(&code, detail))?;
-        Ok(StockStoryAnswer { story })
+        story_by_day(&shared_dir, &stock, wanted.map(|date| date.0), today).await.map_err(|detail| unreadable(&code, detail))
     })
     .await
     .map(Json)
@@ -44,10 +45,14 @@ fn database_path(shared_dir: &Path) -> PathBuf {
     shared_dir.join("stock-stories").join("stories.db")
 }
 
-async fn latest_story(shared_dir: &Path, stock: &StockCode, today: KstDate) -> Result<Option<StockStory>, String> {
+fn no_story() -> StockStoryAnswer {
+    StockStoryAnswer { story: None, editions: Vec::new() }
+}
+
+async fn story_by_day(shared_dir: &Path, stock: &StockCode, wanted: Option<KstDate>, today: KstDate) -> Result<StockStoryAnswer, String> {
     let path = database_path(shared_dir);
     if !tokio::fs::try_exists(&path).await.map_err(|error| error.to_string())? {
-        return Ok(None);
+        return Ok(no_story());
     }
     let options = SqliteConnectOptions::new().filename(&path).read_only(true).create_if_missing(false).busy_timeout(BUSY_TIMEOUT);
     let mut database = SqliteConnection::connect_with(&options).await.map_err(|error| error.to_string())?;
@@ -55,13 +60,20 @@ async fn latest_story(shared_dir: &Path, stock: &StockCode, today: KstDate) -> R
     if version != SCHEMA_VERSION {
         return Err(format!("스키마 버전이 {version}입니다. {SCHEMA_VERSION}이어야 합니다"));
     }
-    let row: Option<(String, String, String, String)> = sqlx::query_as("SELECT date, type, title, body FROM stories WHERE code = ? AND date <= ? ORDER BY date DESC LIMIT 1")
+    let editions: Vec<(String, String)> = sqlx::query_as("SELECT date, title FROM stories WHERE code = ? AND date <= ? ORDER BY date DESC")
         .bind(stock.as_str())
         .bind(today.to_string())
+        .fetch_all(&mut database)
+        .await
+        .map_err(|error| error.to_string())?;
+    let row: Option<(String, String, String, String)> = sqlx::query_as("SELECT date, type, title, body FROM stories WHERE code = ? AND date <= ? ORDER BY date DESC LIMIT 1")
+        .bind(stock.as_str())
+        .bind(wanted.map_or(today, |day| day.min(today)).to_string())
         .fetch_optional(&mut database)
         .await
         .map_err(|error| error.to_string())?;
-    row.map(|(date, story_type, title, body)| {
+    let editions = editions.into_iter().map(|(date, title)| Ok(StockStoryEdition { date: date.parse()?, title })).collect::<Result<_, String>>()?;
+    let story = row.map(|(date, story_type, title, body)| {
         let mut story: Map<String, Value> = serde_json::from_str(&body)?;
         for (name, value) in [("code", stock.as_str().to_owned()), ("date", date), ("type", story_type), ("title", title)] {
             story.insert(name.to_owned(), Value::String(value));
@@ -69,7 +81,8 @@ async fn latest_story(shared_dir: &Path, stock: &StockCode, today: KstDate) -> R
         serde_json::from_value(Value::Object(story))
     })
     .transpose()
-    .map_err(|error: serde_json::Error| error.to_string())
+    .map_err(|error: serde_json::Error| error.to_string())?;
+    Ok(StockStoryAnswer { story, editions })
 }
 
 fn requested_stock(code: &str) -> Result<StockCode, ApiFailure> {
@@ -106,7 +119,7 @@ mod tests {
 
     async fn title_on(shared_dir: &Path, today: &str) -> Result<Option<String>, String> {
         let stock = StockCode::parse("005930").unwrap();
-        latest_story(shared_dir, &stock, KstDate::parse_yyyymmdd(today).unwrap()).await.map(|story| story.map(|story| story.title))
+        story_by_day(shared_dir, &stock, None, KstDate::parse_yyyymmdd(today).unwrap()).await.map(|answer| answer.story.map(|story| story.title))
     }
 
     async fn change(shared_dir: &Path, statement: &'static str) {
@@ -133,6 +146,25 @@ mod tests {
         let read_only = title_on(dir.path(), "20261230").await;
         set_mode(&folder, 0o755);
         assert_eq!(read_only, Ok(Some("오늘".to_owned())));
+    }
+
+    #[tokio::test]
+    async fn an_earlier_story_is_read_with_every_date_written_up_to_today() {
+        let dir = tempfile::tempdir().unwrap();
+        publish_stories(dir.path(), &[written("2026-12-18", "첫 글"), written("2026-12-25", "둘째 글"), written("2027-01-01", "셋째 글"), written("2027-01-08", "내일 글")]);
+        let stock = StockCode::parse("005930").unwrap();
+        let day = |text| KstDate::parse_yyyymmdd(text).unwrap();
+        let read = async |wanted| {
+            let answer = story_by_day(dir.path(), &stock, Some(day(wanted)), day("20270107")).await.unwrap();
+            let dates: Vec<String> = answer.editions.iter().map(|edition| edition.date.0.to_string()).collect();
+            assert_eq!(dates, ["2027-01-01", "2026-12-25", "2026-12-18"]);
+            assert_eq!(answer.editions[1].title, "둘째 글");
+            answer.story.map(|story| story.title)
+        };
+        assert_eq!(read("20261225").await.as_deref(), Some("둘째 글"));
+        assert_eq!(read("20261228").await.as_deref(), Some("둘째 글"));
+        assert_eq!(read("20270108").await.as_deref(), Some("셋째 글"));
+        assert_eq!(read("20261217").await, None);
     }
 
     #[tokio::test]
