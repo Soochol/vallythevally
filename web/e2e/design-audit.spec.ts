@@ -69,7 +69,7 @@ const PAGE_AUDIT_GROUPS: readonly PageAuditGroup[] = [
     views: [
       { name: "market-flow", open: openUrl("/?view=flow") },
       { name: "market-rotation", open: openUrl("/?view=rotation"), ownStarts: ["button.home-row"] },
-      { name: "market-breadth", open: openUrl("/?view=breadth"), ceilings: HEADLINE_CEILINGS, ownStarts: ["b.num"] },
+      { name: "market-breadth", open: openUrl("/?view=breadth"), ceilings: { semiboldTextPercent: 25 }, ownStarts: ["b.num"] },
     ],
   },
   {
