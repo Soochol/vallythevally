@@ -134,7 +134,7 @@ export function RequestComposer({ onCreated, textareaRef }: RequestComposerProps
             }}
           />
         </div>
-        <p className="rq-lead">보낸 내용은 운영자만 봅니다. 답변이 오면 알림으로 알려 드립니다.</p>
+        <p className="rq-lead">보낸 내용은 운영자만 봅니다. 답변이 오면 알림으로 알려 드립니다. 종목·매매 상담에는 답하지 않습니다.</p>
       </div>
 
       <div className="rq-box">
