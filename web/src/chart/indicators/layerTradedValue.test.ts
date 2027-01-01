@@ -4,6 +4,7 @@ import type { Bar } from "../../api/generated/Bar";
 import type { HexColor } from "../../lib/colors";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import init, * as wasm from "../../wasm/indicators/indicators.js";
+import indicatorsWasm from "../../wasm/indicators/indicators_bg.wasm?url&inline";
 import type { History } from "../barFeed";
 import type { IndicatorConfig, Panel } from "../settings";
 import type { ThemeTokens } from "../theme";
@@ -81,8 +82,7 @@ const history = (bars: Bar[], current: Bar | null = null): History => ({ bars, c
 const VOLUME: IndicatorConfig = { id: "volume", spec: { kind: "volume", maPeriod: null }, panel: "t", visible: true, style: { colors: ["ind-1"], width: 1 } };
 
 beforeAll(async () => {
-  const { default: url } = await import("../../wasm/indicators/indicators_bg.wasm?url&inline");
-  await init({ module_or_path: Uint8Array.from(atob(url.slice(url.indexOf(",") + 1)), (character) => character.charCodeAt(0)) });
+  await init({ module_or_path: Uint8Array.from(atob(indicatorsWasm.slice(indicatorsWasm.indexOf(",") + 1)), (character) => character.charCodeAt(0)) });
 });
 
 function open(period: "1m" | "D", isIndex: boolean, configs: IndicatorConfig[], panels: Panel[]) {

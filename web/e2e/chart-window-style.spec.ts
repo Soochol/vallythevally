@@ -7,6 +7,7 @@ import { chartPriceRow } from "./chart-head";
 import { chartReplayBar, chartReplayToggle } from "./book-replay-seed";
 import { addDialog, detailRegion, openAdd, rightPanel, openSettingsFromLegend } from "./indicator-ui";
 import { tokenColor } from "./window-probes";
+import { contrastOf, inkAndFill } from "./contrast";
 
 test.use({ clockStart: "20261109100000", viewport: { width: 1000, height: 800 } });
 
@@ -583,6 +584,21 @@ test.describe("차트 창 popover는 공용 틀의 머리와 줄 모양을 따�
     const other = menu.locator('[aria-checked="false"]').first();
     expect(await styleOf(other)).toMatchObject({ background: "rgba(0, 0, 0, 0)", weight: "500" });
   });
+
+  for (const theme of ["light", "dark"] as const) {
+    test(`분봉 목록에서 고른 줄의 단축키 숫자가 ${theme} 화면에서 또렷하고 동그라미가 남는다`, async ({ page, scenario }) => {
+      await openSeededReplayChart(page, scenario, 720);
+      await page.evaluate((value) => { document.documentElement.dataset.theme = value; }, theme);
+      await chartPeriods(page).getByRole("button", { name: "분봉", exact: true }).click();
+      const menu = page.getByRole("menu", { name: "분봉", exact: true });
+      await expectMenuOpened(menu);
+      const shortcut = menu.locator('[aria-checked="true"] .ui-kbd');
+      await expect(shortcut).toHaveCount(1);
+      const accent = await tokenColor(page, "--accent");
+      await expect.poll(async () => (await contrastOf(page, await inkAndFill(shortcut), accent))[0]).toBeGreaterThanOrEqual(7);
+      await expect(shortcut).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    });
+  }
 
   test("봉 주기 목록은 '봉 주기' 머리 아래 분 묶음과 일~년 묶음이 같은 다섯 칸 격자에 놓이고 고른 칸만 강조면이다", async ({ page, scenario }) => {
     await openSeededReplayChart(page, scenario, 400);

@@ -17,6 +17,7 @@
   .ui-popover:where(:has(> .pop-frame):not([data-context-menu], [data-drop])) .pop-item:is(:hover, :focus-visible):not(:disabled, [aria-disabled=true]) { background:var(--accent-soft); }
   .ui-popover:where(:has(> .pop-frame):not([data-context-menu], [data-drop])) .pop-item[data-selected]:not(:disabled) { background:var(--accent); color:var(--accent-ink); font-weight:500; }
   .ui-popover:where(:has(> .pop-frame):not([data-context-menu], [data-drop])) .pop-item[data-selected]:not(:disabled) :is(.pop-item-meta, .pop-item-meta *, .inline-sym-mark, .od-funds-card-tag) { color:inherit; }
+  .ui-popover:where(:has(> .pop-frame):not([data-context-menu], [data-drop])) .pop-item[data-selected]:not(:disabled) .ui-kbd { background:color-mix(in srgb, var(--accent-ink) 20%, transparent); }
   .ui-popover:where(:has(> .pop-frame):not([data-context-menu], [data-drop])) .ui-seg { padding:0; border-radius:16px; background:var(--accent-soft); }
   .ui-popover:where(:has(> .pop-frame):not([data-context-menu], [data-drop])) .ui-seg-item { padding-inline:var(--s2); border-radius:14px; }
   .ui-popover:where(:has(> .pop-frame):not([data-context-menu], [data-drop])) .ui-seg-item:is([aria-checked=true], [aria-pressed=true], [aria-selected=true]):not([data-tone=up], [data-tone=down]) { background-color:var(--accent); box-shadow:none; color:var(--accent-ink); font-weight:500; }

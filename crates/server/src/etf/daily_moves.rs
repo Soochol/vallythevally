@@ -120,8 +120,8 @@ impl DailyMovesCache {
             return Arc::default();
         };
         let mut entry = self.entry.lock().await;
-        let catalog_revision = st.etf().revision();
-        let funds = st.etf().catalog().funds().iter().filter(|fund| fund.picks_stocks()).map(|fund| TrackedFund { code: fund.code, name: fund.name.clone() }).collect();
+        let (catalog_revision, catalog) = st.etf().versioned_catalog();
+        let funds = catalog.funds().iter().filter(|fund| fund.picks_stocks()).map(|fund| TrackedFund { code: fund.code, name: fund.name.clone() }).collect();
         let known = entry.clone();
         let loaded = tokio::task::spawn_blocking(move || match known {
             Some(known) if known.catalog_revision == catalog_revision && known.dir_watch.is_fresh(&dir) => known,

@@ -23,6 +23,8 @@ const KODEX: SymbolInfo = { code: "069500", name: "KODEX 200", market: "kospi", 
 const KOSPI: SymbolInfo = { code: "IDX:001", name: "코스피", market: "kospi", kind: "index", nxtEnabled: false };
 const CATALOG: readonly SymbolInfo[] = [SAMSUNG, HYNIX, NAVER, KODEX, KOSPI];
 
+const HELD_CLOCK = { interval: 0 } as const;
+
 function createClient() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: Infinity } },
@@ -93,6 +95,7 @@ resetDomAfterEach();
 afterEach(() => {
   useSymbolDragStore.getState().end();
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 describe("InlineSymbolInput", () => {
@@ -266,6 +269,7 @@ describe("InlineSymbolInput", () => {
   });
 
   it("500 오류 시 검색 폴백을 시도하지 않고, 조회 중 중복 Enter와 Tab 동기 언마운트를 막는다", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const requested: string[] = [];
     let resolveSlow: ((response: Response) => void) | null = null;
     mockSymbolFetch((url) => {
@@ -296,15 +300,15 @@ describe("InlineSymbolInput", () => {
     const input = screen.getByTestId("chart-sym-input");
     fireEvent.change(input, { target: { value: "999999" } });
     fireEvent.keyDown(input, { key: "Enter" });
-    await waitFor(() => {
+    await vi.waitFor(() => {
       expect(screen.getByTestId("inline-symbol-error").textContent).toBe("종목을 찾지 못했습니다");
-    });
+    }, HELD_CLOCK);
     expect(requested.filter((path) => path.startsWith("/api/symbols?q=999999"))).toHaveLength(0);
 
     fireEvent.change(input, { target: { value: "000660" } });
     fireEvent.keyDown(input, { key: "Enter" });
     fireEvent.keyDown(input, { key: "Enter" });
-    await waitFor(() => expect(resolveSlow).not.toBeNull());
+    await vi.waitFor(() => expect(resolveSlow).not.toBeNull(), HELD_CLOCK);
     expect(requested.filter((path) => path === "/api/symbols/000660")).toHaveLength(1);
 
     fireEvent.keyDown(input, { key: "Tab" });
