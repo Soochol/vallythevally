@@ -22,7 +22,6 @@ export const REGION_LABEL: Readonly<Record<MarketCalendarRegion, string>> = { ko
 
 const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"] as const;
 const FIVE_DAYS = 5;
-const MONTH_WEEKS = 5;
 
 const weekdayOf = (day: KstDate): number => parseKstDate(day)?.dow ?? 0;
 const dayOfMonth = (day: KstDate): number => parseKstDate(day)?.day ?? 0;
@@ -38,7 +37,7 @@ export function weekdayColumn(day: KstDate): KstDate {
   return day;
 }
 
-function nextWeekday(day: KstDate): KstDate {
+export function nextWeekday(day: KstDate): KstDate {
   const dow = weekdayOf(day);
   if (dow === 6) return addKstDays(day, 2);
   if (dow === 0) return addKstDays(day, 1);
@@ -50,15 +49,6 @@ export function fiveDays(today: KstDate): KstDate[] {
   while (days.length < FIVE_DAYS) days.push(nextWeekday(addKstDays(days.at(-1)!, 1)));
   return days;
 }
-
-export function monthDays(today: KstDate): KstDate[] {
-  const start = nextWeekday(today);
-  const monday = addKstDays(start, 1 - weekdayOf(start));
-  return Array.from({ length: MONTH_WEEKS * FIVE_DAYS }, (_, index) => addKstDays(monday, Math.floor(index / FIVE_DAYS) * 7 + (index % FIVE_DAYS)));
-}
-
-export const monthCellLabel = (day: KstDate, previous: KstDate | undefined): string =>
-  previous === undefined || monthOf(previous) !== monthOf(day) ? `${monthOf(day)}월 ${dayOfMonth(day)}일` : String(dayOfMonth(day));
 
 export const eventKey = (event: MarketCalendarEvent): string => `${event.day}-${event.region}-${event.name}`;
 

@@ -21,7 +21,7 @@ test("시장에는 네 묶음의 상단 메뉴와 옆 막대가 함께 있고 �
   await expect(nav(page).locator(".site-nav-item")).toHaveText(["시장", "차트", "매매", "커뮤니티"]);
   await expect(rail(page)).toBeVisible();
   await menuButton(page, "시장").click();
-  await expect(menu(page, "시장").getByRole("group", { name: "페이지" }).getByRole("menuitem")).toHaveText(["시장", "시황", "히트맵", "ETF"]);
+  await expect(menu(page, "시장").getByRole("group", { name: "페이지" }).getByRole("menuitem")).toHaveText(["시장", "시황", "캘린더", "히트맵", "ETF"]);
   await menu(page, "시장").getByRole("menuitem", { name: "히트맵" }).click();
   await expect(page).toHaveURL(/\/heatmap$/);
   await expect(rail(page)).toBeVisible();
@@ -127,21 +127,21 @@ test.describe("로그인 전", () => {
     scenario.publicMode.enable(null);
   });
 
-  test("차트가 열린 서버에서는 시장과 차트만 보이고 시장 메뉴에는 보이는 구획만 있다", async ({ page, scenario }) => {
+  test("차트가 열린 서버에서는 시장·차트·캘린더만 보이고 시장 메뉴에는 보이는 구획만 있다", async ({ page, scenario }) => {
     scenario.publicMode.visitorAccess = "charts";
     await page.goto("/");
     await expect(nav(page).locator(".site-nav-item")).toHaveText(["시장", "차트"]);
-    await expect(rail(page).getByRole("link")).toHaveText(["시장", "차트"]);
+    await expect(rail(page).getByRole("link")).toHaveText(["시장", "차트", "캘린더"]);
     await expect(rail(page).getByRole("button", { name: /^채팅/ })).toHaveCount(0);
     await expect(page.locator("[data-section='funds']")).toBeAttached();
     await menuButton(page, "시장").click();
-    await expect(menu(page, "시장").getByRole("menuitem")).toHaveText(["돈의 흐름", "등락과 순위", "오늘의 테마", "ETF 자금과 고래 체결"]);
+    await expect(menu(page, "시장").getByRole("menuitem")).toHaveText(["시장", "캘린더", "돈의 흐름", "등락과 순위", "오늘의 테마", "ETF 자금과 고래 체결"]);
   });
 
-  test("차트가 닫힌 서버에서는 상단 메뉴가 없고 옆 막대에 시장만 있다", async ({ page }) => {
+  test("차트가 닫힌 서버에서는 상단 메뉴에 시장만, 옆 막대에 시장과 캘린더만 있다", async ({ page }) => {
     await page.goto("/");
-    await expect(rail(page).getByRole("link")).toHaveText(["시장"]);
-    await expect(nav(page)).toHaveCount(0);
+    await expect(rail(page).getByRole("link")).toHaveText(["시장", "캘린더"]);
+    await expect(nav(page).locator(".site-nav-item")).toHaveText(["시장"]);
   });
 
   test("맨 아래로 한 번에 건너뛰어도 작은 지수가 나타나고 맨 위로 돌아오면 사라진다", async ({ page }) => {

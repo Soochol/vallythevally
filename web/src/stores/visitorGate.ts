@@ -8,7 +8,7 @@ export type MemberFeature = "layout" | "watchlist" | "drawing" | "community" | "
 export type GatedAction = MemberFeature | "realtime" | "replay" | { readonly window: WindowKind } | { readonly page: string };
 
 const VISITOR_WINDOWS: ReadonlySet<WindowKind> = new Set<WindowKind>(["chart", "book", "trades", "program", "ranking"]);
-const VISITOR_PAGES: ReadonlySet<string> = new Set(["workspace", "home", "stock"]);
+const VISITOR_PAGES: ReadonlySet<string> = new Set(["workspace", "home", "calendar", "stock"]);
 
 const REALTIME_WINDOWS: ReadonlySet<WindowKind> = new Set<WindowKind>(["book", "trades", "program"]);
 

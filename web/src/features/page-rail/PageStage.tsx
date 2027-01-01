@@ -31,6 +31,7 @@ const PAGES: Record<StagePageId, LazyPage> = {
   home: lazyPage(() => import("../home/HomePage"), "HomePage"),
   market: lazyPage(() => import("../market-page/MarketPage"), "MarketPage"),
   brief: lazyPage(() => import("../brief-page/BriefPage"), "BriefPage"),
+  calendar: lazyPage(() => import("../calendar-page/CalendarPage"), "CalendarPage"),
   heatmap: lazyPage(() => import("../heatmap-page/HeatmapPage"), "HeatmapPage"),
   etf: lazyPage(() => import("../etf-page/EtfPage"), "EtfPage"),
   board: lazyPage(() => import("../board/BoardPage"), "BoardPage"),

@@ -7,17 +7,19 @@ import { LoginPromptProvider } from "../landing/loginPrompt";
 import { BrandLink } from "../page-rail/BrandLink";
 import { PageRail } from "../page-rail/PageRail";
 import { SiteNav } from "../page-rail/SiteNav";
+import { labelOfPage } from "../page-rail/pages";
 import { TopbarSlot } from "../page-rail/TopbarSlot";
 import { PageStage } from "../page-rail/PageStage";
 import { MockBadge } from "../topbar/MockBadge";
 import { TopbarClock } from "../topbar/TopbarClock";
+import type { FrontPageId } from "./signedOutRoute";
 
 interface OpenedLogin {
   readonly by: HTMLElement;
   readonly path: string | null;
 }
 
-export function SignedOutHomeShell() {
+export function SignedOutHomeShell({ page }: { readonly page: FrontPageId }) {
   const [failure] = useState(() => useAccountStore.getState().loginFailure);
   useEffect(() => useAccountStore.getState().showLoginFailure(null), []);
   const loginRef = useRef<HTMLButtonElement>(null);
@@ -49,7 +51,7 @@ export function SignedOutHomeShell() {
         role="toolbar"
         aria-label="사이트 메뉴"
         data-signed-out=""
-        data-nav={desktop ? "" : undefined}
+        data-nav={desktop && page === "home" ? "" : undefined}
         className="desktop-topbar page-topbar ui-island relative z-[var(--z-rail)] mx-[var(--island-gap)] mt-[var(--island-gap)] h-[var(--island-h)] flex-none rounded-l"
       >
         <div className="page-topbar-start">
@@ -57,7 +59,7 @@ export function SignedOutHomeShell() {
             <BrandLink />
             <MockBadge />
           </div>
-          {desktop && <SiteNav />}
+          {page === "home" ? desktop && <SiteNav /> : <span className="page-topbar-title">{labelOfPage(page)}</span>}
         </div>
         <div className="page-topbar-end">
           <TopbarSlot />
@@ -76,10 +78,10 @@ export function SignedOutHomeShell() {
       <div className="flex min-h-0 min-w-0 flex-1">
         <div className="signed-out-stage relative flex min-h-0 min-w-0 flex-1">
           <LoginPromptProvider value={prompt}>
-            <PageStage page="home" />
+            <PageStage page={page} />
           </LoginPromptProvider>
         </div>
-        {desktop && <PageRail page="home" />}
+        {desktop && <PageRail page={page} />}
       </div>
       {openedBy !== null && (
         <LoginPanel

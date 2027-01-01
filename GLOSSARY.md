@@ -32,19 +32,19 @@ _Avoid_: 해외 지수, 글로벌 지수
 미국 지수와 지수선물의 등락률을 재는 값. 거래일마다 하나이며 Yahoo가 주는 직전 거래일의 종가다. 장이 닫혀 있는 동안에는 열려 있을 때 저장한 값을 쓴다. 선물의 거래일은 뉴욕 18시에 바뀌고 일요일 저녁은 월요일 거래일이다([ADR 0121](docs/adr/0121-us-index-futures-come-from-yahoo-delayed-quotes-as-shared-data.md)).
 
 **시장 일정**:
-시장 화면의 "다가오는 일정"에 나오는 국내외 경제지표 발표, 금리 결정, 공모주 청약과 신규상장, 상장사 실적 발표, 휴장과 만기. 실적 발표는 미리 공시한 국내 회사와 정한 미국 대형주만 나온다. 공식 발표가 아니라 규칙으로 계산했거나, 회사가 예정으로 적었거나, 출처가 추정이라고 한 날짜에는 「예상」을 붙인다([ADR 0146](docs/adr/0146-the-market-calendar-merges-official-schedules-filings-and-rules.md)).
+시장 화면의 "다가오는 일정"(오늘부터 평일 다섯 날)과 캘린더 페이지(`/calendar`, 한 달과 한 주)에 나오는 국내외 경제지표 발표, 금리 결정, 공모주 청약과 신규상장, 상장사 실적 발표, 휴장과 만기. 실적 발표는 미리 공시한 국내 회사와 정한 미국 대형주만 나온다. 공식 발표가 아니라 규칙으로 계산했거나, 회사가 예정으로 적었거나, 출처가 추정이라고 한 날짜에는 「예상」을 붙인다([ADR 0146](docs/adr/0146-the-market-calendar-merges-official-schedules-filings-and-rules.md)).
 _Avoid_: 경제 캘린더, 증시 캘린더
 
 **페이지**:
-작업 영역 밖에 자기 주소를 가진 화면. 시장(`/`, 코드와 설계 문서에서는 홈), 휴대폰 시장의 자세한 칸(`/market`), 시황(`/brief`), 히트맵(`/heatmap`), ETF(`/etf`), 게시판(`/board`), 요청사항(`/requests`), 매매 복기(`/journal`), 백테스트(`/backtest`), 운영(`/ops`), 종목 분석(`/stock/:code`)이 있다. 레이아웃에 두는 **창**이 아니어서 도킹·캔버스 배치와 저장 대상이 아니다. 작업 영역(`/chart`)은 페이지에 가 있는 동안에도 숨겨 두기만 한다([ADR 0113](docs/adr/0113-two-layer-navigation-communication-panel-and-community-moderation.md)).
+작업 영역 밖에 자기 주소를 가진 화면. 시장(`/`, 코드와 설계 문서에서는 홈), 휴대폰 시장의 자세한 칸(`/market`), 시황(`/brief`), 캘린더(`/calendar`), 히트맵(`/heatmap`), ETF(`/etf`), 게시판(`/board`), 요청사항(`/requests`), 매매 복기(`/journal`), 백테스트(`/backtest`), 운영(`/ops`), 종목 분석(`/stock/:code`)이 있다. 레이아웃에 두는 **창**이 아니어서 도킹·캔버스 배치와 저장 대상이 아니다. 작업 영역(`/chart`)은 페이지에 가 있는 동안에도 숨겨 두기만 한다([ADR 0113](docs/adr/0113-two-layer-navigation-communication-panel-and-community-moderation.md)).
 _Avoid_: 창(레이아웃의 창과 헷갈린다), 탭
 
 **사이트 메뉴**:
-데스크톱 페이지 층(`/`, `/market`, `/brief`, `/heatmap`, `/etf`, `/board`, `/requests`, `/journal`, `/backtest`, `/ops`) 위쪽에 가로로 놓는 상단 막대(`PageTopbar`). 왼쪽에 `retrading` 로고(`/` 링크)와 지금 페이지 이름, 오른쪽에 종목 찾기·시계·경고·**알림과 계정 팝오버**를 여는 계정 아바타를 두고 페이지 이동은 **옆 막대**가 맡는다([ADR 0113](docs/adr/0113-two-layer-navigation-communication-panel-and-community-moderation.md)). 시장(`/`)에는 로고 옆에 `시장 ▾`·`차트`·`매매 ▾`·`커뮤니티 ▾` 메뉴도 둔다([ADR 0139](docs/adr/0139-market-page-shows-the-rail-and-a-grouped-top-menu.md)).
+데스크톱 페이지 층(`/`, `/market`, `/brief`, `/calendar`, `/heatmap`, `/etf`, `/board`, `/requests`, `/journal`, `/backtest`, `/ops`) 위쪽에 가로로 놓는 상단 막대(`PageTopbar`). 왼쪽에 `retrading` 로고(`/` 링크)와 지금 페이지 이름, 오른쪽에 종목 찾기·시계·경고·**알림과 계정 팝오버**를 여는 계정 아바타를 두고 페이지 이동은 **옆 막대**가 맡는다([ADR 0113](docs/adr/0113-two-layer-navigation-communication-panel-and-community-moderation.md)). 시장(`/`)에는 로고 옆에 `시장 ▾`·`차트`·`매매 ▾`·`커뮤니티 ▾` 메뉴도 둔다([ADR 0139](docs/adr/0139-market-page-shows-the-rail-and-a-grouped-top-menu.md)).
 _Avoid_: 헤더 네비, 상단 탭
 
 **옆 막대**:
-데스크톱 모든 페이지 오른쪽 가장자리에 두는 세로 막대(`PageRail`). 위에서부터 페이지 이동(시장·차트·시황·히트맵·ETF·매매 복기·백테스트·운영자에게만 운영·차트 페이지의 지표 코드와 백테스트의 전략 코드), 빈 칸, 공통(게시판·로그인한 사용자에게만 요청사항·채팅), 설정(거래소·라이트·다크) 순서로 놓인다. 로그인 전에는 페이지 가운데 시장과 차트만 있고 공통은 없다. 공통과 설정의 세로 위치는 페이지를 옮겨도 같다. 작업 영역 왼쪽의 **드로잉 도구 막대**와 다르다.
+데스크톱 모든 페이지 오른쪽 가장자리에 두는 세로 막대(`PageRail`). 위에서부터 페이지 이동(시장·차트·시황·캘린더·히트맵·ETF·매매 복기·백테스트·운영자에게만 운영·차트 페이지의 지표 코드와 백테스트의 전략 코드), 빈 칸, 공통(게시판·로그인한 사용자에게만 요청사항·채팅), 설정(거래소·라이트·다크) 순서로 놓인다. 로그인 전에는 페이지 가운데 시장·차트·캘린더만 있고 공통은 없다. 공통과 설정의 세로 위치는 페이지를 옮겨도 같다. 작업 영역 왼쪽의 **드로잉 도구 막대**와 다르다.
 _Avoid_: 세로 메뉴(예전 이름), 사이드바, 도킹 막대
 
 **요청사항**:

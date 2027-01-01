@@ -52,6 +52,10 @@ export const BriefGlyph = railGlyph(
   { line: `M17 8h2a2.5 2.5 0 0 1 2.5 2.5V18a2.5 2.5 0 0 1-5 0V6a2.5 2.5 0 0 0-2.5-2.5H5A2.5 2.5 0 0 0 2.5 6v12A2.5 2.5 0 0 0 5 20.5h14${roundedBox(6, 7.2, 7, 4.6, 1)}` },
   { line: "M6 15.8h7", move: "right" },
 );
+export const CalendarGlyph = railGlyph(
+  { line: `${roundedBox(3, 4.5, 18, 16.5, 4)}M8 2.5v4M16 2.5v4` },
+  { fill: "M12 9.2c1.9 2.2 3 3.7 3 5.2a3 3 0 0 1-6 0c0-1.5 1.1-3 3-5.2z", move: "sink" },
+);
 export const EtfGlyph = railGlyph(
   { line: "M10 5a8 8 0 1 0 9 9h-7a2 2 0 0 1-2-2z" },
   { line: "M14 3a7.5 7.5 0 0 1 7 7h-5.5A1.5 1.5 0 0 1 14 8.5z", move: "lift" },
@@ -91,6 +95,7 @@ export const NAV_GLYPHS = {
   home: MarketGlyph,
   workspace: ChartGlyph,
   brief: BriefGlyph,
+  calendar: CalendarGlyph,
   heatmap: HeatmapGlyph,
   etf: EtfGlyph,
   journal: JournalGlyph,

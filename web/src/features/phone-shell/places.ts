@@ -30,6 +30,7 @@ export type PhoneTabId = (typeof PHONE_TABS)[number]["id"];
 export type PhonePlaceId =
   | "today"
   | "brief"
+  | "calendar"
   | "heatmap"
   | PhoneMarketTabId
   | "etf"
@@ -59,6 +60,7 @@ export interface PhonePlace {
 export const PHONE_PLACES: readonly PhonePlace[] = [
   { id: "today", tab: "market", label: "오늘", href: "/?screen=home" },
   { id: "brief", tab: "market", label: "시황", href: "/brief", page: "brief" },
+  { id: "calendar", tab: "market", label: "캘린더", href: "/calendar", page: "calendar" },
   { id: "heatmap", tab: "market", label: "히트맵", href: "/heatmap", page: "heatmap" },
   { id: "flow", tab: "market", label: "수급", href: "/market?view=flow", page: "market" },
   { id: "rotation", tab: "market", label: "업종", href: "/market?view=rotation", page: "market" },
