@@ -26,13 +26,13 @@ async function expectInsideWidth(locator: Locator, width: number) {
 test.describe("1440×900", () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
-  test("로컬 모드 데스크톱 첫 주소에서는 돈의 흐름부터 ETF·고래까지 구획이 보이고 커뮤니티와 옛 바로가기는 없다", async ({ page }) => {
+  test("로컬 모드 데스크톱 첫 주소에서는 돈의 흐름부터 ETF까지 구획이 보이고 커뮤니티와 옛 바로가기는 없다", async ({ page }) => {
     await page.goto("/");
     await expect(page.getByTestId("logged-in-home")).toBeVisible();
     await expect(loginButton(page)).toHaveCount(0);
     await expect(pageShortcuts(page)).toHaveCount(0);
     await expect(page.getByRole("link", { name: "작업 영역 열기", exact: true })).toHaveCount(0);
-    for (const section of ["river", "top", "leaders", "breadth", "themes", "ranking", "disclosures", "turnoverCredit", "funds"]) {
+    for (const section of ["river", "top", "leaders", "breadth", "themes", "turnoverCredit", "funds", "disclosures"]) {
       await expect(page.locator(`[data-section='${section}']`)).toBeVisible();
     }
     await expect(page.locator("[data-section='community']")).toHaveCount(0);

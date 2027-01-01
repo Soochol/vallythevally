@@ -47,7 +47,7 @@ function useRefreshOnceListed(listReady: boolean | undefined) {
   }, [client, listReady]);
 }
 
-export function FlowSection({ choice, holdingsDate, startHere, onChoice, onOpenFund, onOpenStock }: { choice: FlowChoice; holdingsDate: string | null; startHere: boolean; onChoice: (patch: Partial<FlowChoice>) => void; onOpenFund: (code: string) => void; onOpenStock: (code: string) => void }) {
+export function FlowSection({ choice, holdingsDate, startHere, nested = false, onChoice, onOpenFund, onOpenStock }: { choice: FlowChoice; holdingsDate: string | null; startHere: boolean; nested?: boolean; onChoice: (patch: Partial<FlowChoice>) => void; onOpenFund: (code: string) => void; onOpenStock: (code: string) => void }) {
   const { window, scope, theme } = choice;
   const river = useEtfRiver();
   const [pickedDate, setPickedDate] = useState<string | null>(null);
@@ -86,6 +86,7 @@ export function FlowSection({ choice, holdingsDate, startHere, onChoice, onOpenF
       headline={latest === undefined ? null : riverHeadline(funds, span, dates, theme)}
       lead={lead.length === 0 ? undefined : lead.join(" ")}
       startHere={startHere}
+      nested={nested}
       actions={
         <>
           {theme !== null && <button type="button" className="btn" onClick={() => onChoice({ theme: null })}>{theme} 닫기</button>}

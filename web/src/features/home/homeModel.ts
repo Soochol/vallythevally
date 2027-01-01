@@ -1,4 +1,3 @@
-import type { EtfAccumulationRow } from "../../api/generated/EtfAccumulationRow";
 import type { EtfFlowRankRow } from "../../api/generated/EtfFlowRankRow";
 import type { HeatmapBoardTheme } from "../../api/generated/HeatmapBoardTheme";
 import type { RankingRow } from "../../api/generated/RankingRow";
@@ -22,7 +21,6 @@ export const HOME_COMMUNITY_TABS: readonly HomeCommunityTabSpec[] = Object.freez
 ]);
 
 export const HOME_ETF_LIMIT = 6;
-export const HOME_WHALE_LIMIT = 6;
 export const HOME_COMMUNITY_LIMIT = 4;
 
 export type HomeRankingListKind = "tradeAmount" | "gainers" | "losers";
@@ -82,31 +80,6 @@ export function buildHomeEtfRows(rows: readonly EtfFlowRankRow[], limit = HOME_E
     .filter((row) => Number.isFinite(row.flowWon) && row.flowWon > 0)
     .toSorted((a, b) => b.flowWon - a.flowWon)
     .slice(0, limit);
-}
-
-export interface HomeEtfPickRow {
-  readonly code: SymbolCode;
-  readonly name: string;
-  readonly etfCount: number;
-  readonly funds: string;
-}
-
-const MIN_SHARED_ETFS = 2;
-
-export function buildHomeEtfPickRows(rows: readonly EtfAccumulationRow[], limit = HOME_ETF_LIMIT): readonly HomeEtfPickRow[] {
-  return rows
-    .filter((row) => row.buyingEtfCount >= MIN_SHARED_ETFS)
-    .toSorted((a, b) => b.buyingEtfCount - a.buyingEtfCount)
-    .slice(0, limit)
-    .map((row) => {
-      const first = row.contributors.find(({ kind }) => kind === "added" || kind === "increased");
-      return {
-        code: row.code,
-        name: row.name,
-        etfCount: row.buyingEtfCount,
-        funds: first === undefined ? "" : `${first.fundName} 외 ${row.buyingEtfCount - 1}개`,
-      };
-    });
 }
 
 export function formatFlowBasis(toDate: string | null, days: number): string {

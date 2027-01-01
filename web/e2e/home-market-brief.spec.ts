@@ -562,7 +562,7 @@ for (const viewport of [
         await homeSection(home, section).scrollIntoViewIfNeeded();
       }
       if (!signedIn) await expect(home.locator("[data-story-pick]").first()).toBeVisible();
-      await expect(home.locator("[data-home-etf]").first()).toBeVisible();
+      await expect(homeSection(home, "funds").locator(signedIn ? ".eb-river-node" : "[data-home-etf]").first()).toBeVisible();
       expect(await pageFitsWidth(page)).toBe(true);
       await page.evaluate(() => document.querySelector(".page-stage")?.scrollTo(0, 0));
       await saveShot(page, `home-${viewport.width}-${signedIn ? "signed-in" : "signed-out"}.png`);

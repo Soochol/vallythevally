@@ -32,6 +32,7 @@ import { linkUserText } from "../status/linkText";
 import { useOverviewOn } from "../status/marketFeed";
 import { openSystemSettings } from "../system-settings/open";
 import { HomeCommunity } from "./HomeCommunity";
+import { HomeEtfRiver } from "./HomeEtfRiver";
 import { HomeFunds } from "./HomeFunds";
 import { HomeLead } from "./HomeLead";
 import { HomeLegal } from "./HomeLegal";
@@ -100,13 +101,13 @@ function HomeSections({ signedOut, freshness }: { readonly signedOut: boolean; r
         <HomeThemes board={stocks.themeBoard} stocks={stocks.byCode} signedIn={!signedOut} />
         {!signedOut && (
           <>
-            <DisclosuresSection enabled />
             <TurnoverCreditSection picker={picker} enabled />
           </>
         )}
-        <HomeFunds signedIn={!signedOut} onPickSymbol={sendSymbol} />
+        {signedOut ? <HomeFunds /> : <HomeEtfRiver onPickStock={(code) => sendSymbol({ code })} />}
         <HomeCommunity />
         {signedOut && <HomeWorkspacePreview rows={stocks.tradeAmount.rows} onPickRow={onPickRow} />}
+        {!signedOut && <DisclosuresSection enabled />}
         <CalendarSection />
       </div>
       {signedOut && <HomeLegal />}

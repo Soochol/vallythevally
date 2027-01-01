@@ -135,7 +135,7 @@ test.describe("로그인 전", () => {
     await expect(rail(page).getByRole("button", { name: /^채팅/ })).toHaveCount(0);
     await expect(page.locator("[data-section='funds']")).toBeAttached();
     await menuButton(page, "시장").click();
-    await expect(menu(page, "시장").getByRole("menuitem")).toHaveText(["시장", "캘린더", "돈의 흐름", "등락과 순위", "오늘의 테마", "ETF 자금과 고래 체결"]);
+    await expect(menu(page, "시장").getByRole("menuitem")).toHaveText(["시장", "캘린더", "돈의 흐름", "등락과 순위", "오늘의 테마", "ETF 자금 흐름"]);
   });
 
   test("차트가 닫힌 서버에서는 상단 메뉴에 시장만, 옆 막대에 시장과 캘린더만 있다", async ({ page }) => {

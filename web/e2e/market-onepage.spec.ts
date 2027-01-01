@@ -8,15 +8,15 @@ const TITLE_PX = 24;
 const MAX_RATIO = 7;
 const MAX_CARD_HEIGHT_PX = 540;
 
-const SECTION_IDS = ["river", "top", "leaders", "breadth", "themes", "disclosures", "turnoverCredit", "funds"] as const;
+const SECTION_IDS = ["river", "top", "leaders", "breadth", "themes", "turnoverCredit", "funds", "disclosures"] as const;
 const SECTION_TITLES = [
   "투자자별 순매수",
   "주체별 매매 종목",
   "등락과 순위",
   "오늘의 테마",
-  "주요 공시",
   "거래대금과 신용융자",
-  "ETF에 들어온 자금",
+  "ETF 자금 흐름",
+  "주요 공시",
 ];
 const SECTION_STORIES = [
   ["top", "외국인이 코스피에서 210억 원어치를 팔았습니다"],
@@ -79,10 +79,10 @@ test.describe("1440×900 한 장 구성", () => {
     await loaded(page);
     await expect(main(page).getByRole("tab")).toHaveCount(0);
     await expect(main(page).locator(".mk-section").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-section")))).resolves.toEqual([...SECTION_IDS]);
-    const titles = await main(page).locator(".mk-section-head h2").allTextContents();
+    const titles = await main(page).locator(".mk-section .page-section-title").allTextContents();
     expect(titles).toEqual(SECTION_TITLES);
     for (const [id, story] of SECTION_STORIES) await expect(section(page, id).locator(".mk-section-lead")).toHaveText(story);
-    const sizes = await main(page).locator(".mk-section-head h2").evaluateAll((nodes) => nodes.map((node) => getComputedStyle(node).fontSize));
+    const sizes = await main(page).locator(".mk-section .page-section-title").evaluateAll((nodes) => nodes.map((node) => getComputedStyle(node).fontSize));
     expect(new Set(sizes)).toEqual(new Set([`${TITLE_PX}px`]));
 
     const boxes = await main(page).locator(".mk-section").evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect()).map((box) => ({ top: box.top, bottom: box.bottom })));
@@ -343,6 +343,7 @@ test.describe("1440×900 한 장 구성", () => {
     await expect(page.getByTestId("phone-view-row").getByRole("tab")).toHaveText([
       "오늘",
       "시황",
+      "캘린더",
       "히트맵",
       "수급",
       "업종",

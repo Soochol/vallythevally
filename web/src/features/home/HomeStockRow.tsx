@@ -7,14 +7,12 @@ export function HomeStockRow({
   name,
   detail,
   value,
-  children,
   onPick,
 }: {
   readonly code: SymbolCode;
   readonly name: string;
   readonly detail: ReactNode;
   readonly value: ReactNode;
-  readonly children?: ReactNode;
   readonly onPick: () => void;
 }) {
   return (
@@ -25,7 +23,6 @@ export function HomeStockRow({
         <span className="home-row-detail num">{detail}</span>
       </span>
       <span className="home-row-value num">{value}</span>
-      {children}
     </button>
   );
 }

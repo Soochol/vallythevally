@@ -1,4 +1,4 @@
-export const MARKET_VIEWS = ["flow", "time", "investors", "breadth", "rotation", "disclosures", "money", "funds"] as const;
+export const MARKET_VIEWS = ["flow", "time", "investors", "breadth", "rotation", "money", "funds", "disclosures"] as const;
 export type MarketView = (typeof MARKET_VIEWS)[number];
 
 interface SectionDef {
@@ -14,11 +14,11 @@ export const MARKET_SECTIONS = [
   { id: "leaders", title: "주체별 매매 종목", group: "investors" },
   { id: "breadth", title: "등락과 순위", group: "breadth" },
   { id: "themes", title: "오늘의 테마", group: "rotation" },
-  { id: "disclosures", title: "주요 공시", group: "disclosures" },
   { id: "turnoverCredit", title: "거래대금과 신용융자", group: "money" },
-  { id: "funds", title: "ETF 자금과 고래 체결", group: "funds" },
+  { id: "funds", title: "ETF 자금 흐름", group: "funds" },
   { id: "community", title: "커뮤니티", group: "funds" },
   { id: "workspace", title: "보던 시세에서 바로 차트로", group: "funds" },
+  { id: "disclosures", title: "주요 공시", group: "disclosures" },
   { id: "calendar", title: "다가오는 일정", group: "funds" },
 ] as const satisfies readonly SectionDef[];
 
