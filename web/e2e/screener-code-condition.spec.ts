@@ -8,6 +8,7 @@ import { DEFAULT_LAYOUT_ID, fixedWait, pickChartPeriod, withFirstChart } from ".
 import { expect, type Scenario, test } from "./screener-harness";
 import { editor, openScreener, panel, rows, savedTo } from "./screener-page";
 import { editorWindow, expandEditor } from "./sentence-editor";
+import { fillCode } from "./code-editor";
 
 const code = (page: Page) => page.getByRole("complementary", { name: "지표 코드 판" });
 const source = (page: Page) => code(page).getByRole("textbox", { name: "지표 코드" });
@@ -148,12 +149,12 @@ test("맞다·아니다 변수가 있는 코드가 되면 내 지표로 저장�
   const seen = watch(page);
   await createFromCode(page);
 
-  await source(page).fill("폭 = high - low");
+  await fillCode(source(page), "폭 = high - low");
   await expect(code(page).getByText("맞다·아니다 변수가 있어야 조건이 됩니다. 예: 신호 = close > open")).toBeVisible();
   await expect(pendingLine(page)).toHaveCount(1);
   expect(seen.searches).toEqual([]);
 
-  await source(page).fill(SIGNALS);
+  await fillCode(source(page), SIGNALS);
   await expect(pendingLine(page)).toHaveCount(0);
   const value = conditionEditor(page).getByRole("combobox", { name: "조건 2 값" });
   await expect(value).toHaveAttribute("data-value", "variable:돌파");
@@ -190,7 +191,7 @@ test("저장을 기다리는 사이에 코드 판을 닫아도 조건이 되고 
   await openWithBreakoutScreen(scenario, screener, page);
   const seen = watch(page);
   await createFromCode(page);
-  await source(page).fill(SIGNALS);
+  await fillCode(source(page), SIGNALS);
   await closeCode(page);
 
   await expect(editor(page, "내 지표 검색").getByRole("combobox", { name: "조건 2 값" })).toHaveAttribute("data-value", "variable:돌파");
@@ -206,7 +207,7 @@ test("과거 탭에서 코드로 만든 조건도 바로 찾는다", async ({ sc
   await expandEditor(page);
   await createFromCode(page);
   expect(screener.historyRequests().map((request) => request.screen.conditions.length)).toEqual([1]);
-  await source(page).fill(SIGNALS);
+  await fillCode(source(page), SIGNALS);
   await expect.poll(() => screener.historyRequests().at(-1)?.screen.conditions.length).toBe(2);
 });
 
@@ -214,7 +215,7 @@ test("쓰다 만 코드가 있는 채로 닫으면 줄은 사라지고 이어 �
   indicatorLibrary(scenario, BREAKOUT);
   await openWithBreakoutScreen(scenario, screener, page);
   await createFromCode(page);
-  await source(page).fill("돌파 = close >");
+  await fillCode(source(page), "돌파 = close >");
   await closeCode(page);
 
   await expect(page.locator("[data-code-pending]")).toHaveCount(0);
@@ -224,7 +225,7 @@ test("쓰다 만 코드가 있는 채로 닫으면 줄은 사라지고 이어 �
   await expect(pendingLine(page)).toHaveCount(1);
   await expect(page.getByText("쓰던 코드를 내 지표에 남겼습니다")).toHaveCount(0);
 
-  await source(page).fill("돌파 = close > open");
+  await fillCode(source(page), "돌파 = close > open");
   await expect(conditionLines(page)).toHaveCount(2);
   await expect(conditionEditor(page).getByRole("combobox", { name: "조건 2 값" })).toHaveAttribute("data-value", "variable:돌파");
 });
@@ -234,11 +235,11 @@ test("조건이 된 코드를 틀리게 고치면 고치기 전 코드로 찾는
   await openWithBreakoutScreen(scenario, screener, page);
   await page.getByRole("button", { name: "조건 1 지표 코드 보기" }).click();
   await expect(code(page).getByText("고치기 전 코드로 찾는 중입니다")).toHaveCount(0);
-  await source(page).fill(`${BREAKOUT_SOURCE}\n덜 = close >`);
+  await fillCode(source(page), `${BREAKOUT_SOURCE}\n덜 = close >`);
   await expect(code(page).getByText("고치기 전 코드로 찾는 중입니다")).toBeVisible();
   await expect(rows(page)).toHaveCount(1);
   expect(held.get(BREAKOUT.id)!.source).toBe(BREAKOUT_SOURCE);
-  await source(page).fill(BREAKOUT_SOURCE);
+  await fillCode(source(page), BREAKOUT_SOURCE);
   await expect(code(page).getByText("고치기 전 코드로 찾는 중입니다")).toHaveCount(0);
 });
 
@@ -288,7 +289,7 @@ test("이어 쓰기를 둔 조건 편집은 그 순간에만 열리고, 탭을 �
   await expect(rows(page)).toHaveCount(1);
   await expandEditor(page);
   await createFromCode(page);
-  await source(page).fill("돌파 = close >");
+  await fillCode(source(page), "돌파 = close >");
   await conditionEditor(page).getByRole("button", { name: "닫기", exact: true }).click();
   await expect(conditionEditor(page)).toHaveCount(0);
   await closeCode(page);

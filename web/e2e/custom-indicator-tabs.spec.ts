@@ -3,6 +3,7 @@ import type { CustomIndicator } from "../src/api/generated/CustomIndicator";
 import { setVisibility } from "./fixtures/tab-return";
 import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved, type Scenario, test, withFirstChart } from "./harness";
 import { closeAdd, openAdd, openGearDetail } from "./indicator-ui";
+import { fillCode } from "./code-editor";
 
 const LIBRARY_PATH = "/api/setup/custom-indicators";
 const MEAN: CustomIndicator = { id: "mean", name: "내 평균선", source: 'plot(sma(close, 10), "평균")', look: { place: null, plots: [] }, revision: 1, updatedAt: 1 };
@@ -61,7 +62,7 @@ test("다른 탭에서 고치고 지우고 되살린 내 지표가 돌아온 탭
   const detail = await openGearDetail(other, MEAN.name);
   await detail.getByRole("button", { name: "코드 열기" }).click();
   const panel = other.getByRole("complementary", { name: "지표 코드 판" });
-  await panel.getByRole("textbox", { name: "지표 코드" }).fill('plot(sma(close, 10), "고친 선")');
+  await fillCode(panel.getByRole("textbox", { name: "지표 코드" }), 'plot(sma(close, 10), "고친 선")');
   await pollSaved(() => held.get(MEAN.id)?.source).toContain("고친 선");
   await panel.getByRole("button", { name: "닫기", exact: true }).click();
   await expect(drawn(page)).not.toContainText("고친 선");
@@ -90,7 +91,7 @@ test("두 탭이 함께 보이면 고친 코드가 저장되는 대로 다른 �
   const other = await context.newPage();
   await open(other);
   await (await openGearDetail(other, MEAN.name)).getByRole("button", { name: "코드 열기" }).click();
-  await other.getByRole("complementary", { name: "지표 코드 판" }).getByRole("textbox", { name: "지표 코드" }).fill('plot(sma(close, 10), "고친 선")');
+  await fillCode(other.getByRole("complementary", { name: "지표 코드 판" }).getByRole("textbox", { name: "지표 코드" }), 'plot(sma(close, 10), "고친 선")');
   await expect(drawn(page)).toContainText("고친 선");
 });
 

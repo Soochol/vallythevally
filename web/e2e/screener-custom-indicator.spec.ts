@@ -10,6 +10,7 @@ import { cell, expect, type Scenario, test } from "./screener-harness";
 import { editor, openScreener, panel, results, rows, savedTo } from "./screener-page";
 import { openSystemSettings } from "./system-menu";
 import { addCondition, expandEditor, fillNumber, numberToken, renameScreen, savedEditor } from "./sentence-editor";
+import { fillCode } from "./code-editor";
 
 const code = (page: Page) => page.getByRole("complementary", { name: "지표 코드 판" });
 const source = (page: Page) => code(page).getByRole("textbox", { name: "지표 코드" });
@@ -130,11 +131,11 @@ test("코드 판은 쓰는 줄을 알리고 이름을 바꾸면 조건식이 따
   await page.getByRole("button", { name: "조건 1 지표 코드 보기" }).click();
   await expect(source(page).locator(".cm-line").filter({ hasText: "매수신호 = " })).toContainText("조건검색에서 사용 중");
 
-  await source(page).fill(BREAKOUT_SOURCE.replace("매수신호", "진입"));
+  await fillCode(source(page), BREAKOUT_SOURCE.replace("매수신호", "진입"));
   await expect.poll(() => scenario.documents.screens().screens[0]!.conditions[0]).toMatchObject({ output: { name: "진입" } });
   await expect(code(page).getByText("이름을 따라 조건식을 바꿨습니다: ‘매수신호’를 ‘진입’으로")).toBeVisible();
 
-  await source(page).fill(BREAKOUT_SOURCE.replace("매수신호 = close > 평균", "하락 = close < 평균"));
+  await fillCode(source(page), BREAKOUT_SOURCE.replace("매수신호 = close > 평균", "하락 = close < 평균"));
   await expect.poll(() => held.get(BREAKOUT.id)?.source).toContain("하락");
   await expect(code(page).getByRole("alert")).toContainText("‘내 지표 검색’ 조건 1: 지표 코드에 ‘진입’ 변수가 없습니다.");
   await expect(results(page).or(panel(page)).getByText("찾지 않았습니다")).toBeVisible();
@@ -163,7 +164,7 @@ test("시장이 닫혀 있어도 지표 코드를 고치면 코드를 저장한 
   await page.getByRole("button", { name: "조건 1 지표 코드 보기" }).click();
   expect(sent).toEqual(["search"]);
 
-  await source(page).fill(BREAKOUT_SOURCE.replace("close > 평균", "close < 평균"));
+  await fillCode(source(page), BREAKOUT_SOURCE.replace("close > 평균", "close < 평균"));
   await expect.poll(() => sent).toEqual(["search", "save", "search"]);
   expect(scenario.documents.screens().screens[0]).toEqual(breakoutScreen());
 });
