@@ -1,12 +1,11 @@
 .page-rail {
-  position: relative; display: flex; flex: none; flex-direction: column; align-items: center; gap: var(--s4);
+  position: relative; display: flex; flex: none; flex-direction: column; align-items: center; gap: var(--s2);
   width: var(--page-rail-w); margin: var(--island-gap) var(--island-gap) var(--island-gap) 0; padding: var(--s1) 0;
   border-radius: 0; overflow-y: auto; scrollbar-width: none;
 }
 .page-rail-group {
-  display: flex; flex: none; flex-direction: column; align-items: center; gap: var(--s0); width: 100%;
+  display: flex; flex: none; flex-direction: column; align-items: center; gap: var(--s2); width: 100%;
 }
-.page-rail-pages { display: flex; flex: none; flex-direction: column; gap: var(--s4); width: 100%; }
 .page-rail-common { margin-top: auto; }
 .page-rail-item {
   position: relative;

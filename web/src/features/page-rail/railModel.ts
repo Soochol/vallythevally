@@ -25,15 +25,15 @@ const RAIL_NAV_LABELS: Readonly<Record<RailNavPageId, string>> = {
 
 const navPage = (id: RailNavPageId): RailNavPage => ({ id, path: pathOfPage(id), label: RAIL_NAV_LABELS[id] });
 
-const WORK_GROUPS = [["home", "workspace"], ["heatmap", "etf"], ["brief", "calendar"], ["journal", "backtest"]] as const satisfies readonly (readonly RailNavPageId[])[];
-const COMMON_GROUP = ["ops", "board", "requests"] as const satisfies readonly RailNavPageId[];
+const WORK_PAGES = ["home", "workspace", "heatmap", "etf", "brief", "calendar", "journal", "backtest"] as const satisfies readonly RailNavPageId[];
+const COMMON_PAGES = ["ops", "board", "requests"] as const satisfies readonly RailNavPageId[];
 
 export interface NavVisibility extends PageVisibility {
   readonly visitorAccess?: VisitorAccess;
 }
 
 export interface RailNav {
-  readonly work: readonly (readonly RailNavPage[])[];
+  readonly work: readonly RailNavPage[];
   readonly common: readonly RailNavPage[];
 }
 
@@ -42,7 +42,7 @@ const opensForVisitor = (id: RailNavPageId, access: VisitorAccess): boolean => i
 export function railNavFor(publicMode: boolean, { visitorAccess, ...visibility }: NavVisibility = {}): RailNav {
   const shown = (ids: readonly RailNavPageId[]): readonly RailNavPage[] =>
     ids.filter((id) => isPageShown(id, publicMode, visibility) && (visitorAccess === undefined || opensForVisitor(id, visitorAccess))).map(navPage);
-  return { work: WORK_GROUPS.map(shown).filter((group) => group.length > 0), common: shown(COMMON_GROUP) };
+  return { work: shown(WORK_PAGES), common: shown(COMMON_PAGES) };
 }
 
-export const navPagesOf = ({ work, common }: RailNav): readonly RailNavPage[] => [...work.flat(), ...common];
+export const navPagesOf = ({ work, common }: RailNav): readonly RailNavPage[] => [...work, ...common];
