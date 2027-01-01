@@ -9,11 +9,11 @@ import { useCustomIndicators, type LibraryEntry } from "../../stores/customIndic
 import { useIndicatorFollow } from "../../stores/indicatorFollow";
 import { useSelectionStore, visibleToasts } from "../../stores/selection";
 import * as script from "../../wasm/script/script.js";
+import scriptWasm from "../../wasm/script/script_bg.wasm?url&inline";
 import { indicatorFollowFor, screenEditingFor } from "./useScreenEditing";
 
-beforeAll(async () => {
-  const { default: inlined } = await import("../../wasm/script/script_bg.wasm?url&inline");
-  script.initSync({ module: Uint8Array.from(atob(inlined.slice(inlined.indexOf(",") + 1)), (char) => char.charCodeAt(0)) });
+beforeAll(() => {
+  script.initSync({ module: Uint8Array.from(atob(scriptWasm.slice(scriptWasm.indexOf(",") + 1)), (char) => char.charCodeAt(0)) });
 });
 
 const SOURCE = "signal = close > open\nother = close < open";
@@ -33,7 +33,17 @@ const outputs = (screen: Screen) => screen.conditions.map((condition) => `${(con
 
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const refusal = (code: string, status: number) => reply({ error: { code, message: code } }, status);
-const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
+const followed = () => vi.waitFor(() => expect(useIndicatorFollow.getState().pending).toEqual({}));
+const publish = async (client: QueryClient, list: Screens) => {
+  const delivered = new Promise<void>((resolve) => {
+    const stop = client.getQueryCache().subscribe(() => {
+      stop();
+      resolve();
+    });
+  });
+  client.setQueryData(screensQuery.queryKey, list);
+  await delivered;
+};
 
 let sent: Screens[];
 let answer: (body: Screens) => Response;
@@ -75,20 +85,20 @@ describe("이름을 따라 고친 조건식 저장이 실패하면", () => {
     const client = await opened(id, screenOf(conditionOf(id, "signal")));
     answer = refuse;
     recode(id, RENAMED);
-    await settle();
-    client.setQueryData(screensQuery.queryKey, { ...latest });
+    await followed();
+    await publish(client, { ...latest });
     useCustomIndicators.setState((state) => ({ entries: [...state.entries] }));
-    await settle();
+    await followed();
     expect([sent.length, toasts()]).toEqual([requests, ["지표를 따라 조건식을 고쳐 저장하지 못했습니다"]]);
     expect(useIndicatorFollow.getState().notes[id]).toBeUndefined();
 
     latest = { revision: 2, screens: [screenOf(conditionOf(id, "signal"))] };
-    client.setQueryData(screensQuery.queryKey, latest);
-    await settle();
+    await publish(client, latest);
+    await followed();
     expect(sent.length).toBe(requests * 2);
 
     recode(id, RENAMED_AGAIN);
-    await settle();
+    await followed();
     expect(sent.length).toBe(requests * 3);
   });
 });
@@ -105,7 +115,7 @@ describe("충돌 뒤에 바꿔 고를 때", () => {
       return refusal("stale_revision", 409);
     };
     (await indicatorFollowFor(client)).replace("s", 0, { kind: "output" }, "variable:signal");
-    await settle();
+    await followed();
     return client.getQueryData(screensQuery.queryKey)!.screens[0]!;
   }
 
@@ -129,7 +139,7 @@ describe("이름 없는 숫자 설정이 자리를 옮길 때", () => {
     const client = await opened(id, screenOf({ ...conditionOf(id, "signal"), params: { "#0": 7 } }));
     answer = reply;
     recode(id, sourceOf(5));
-    await settle();
+    await followed();
     return () => client.getQueryData(screensQuery.queryKey)!.screens[0]!.conditions.map((condition) => (condition as CustomCondition).params);
   }
 
@@ -137,7 +147,7 @@ describe("이름 없는 숫자 설정이 자리를 옮길 때", () => {
     const saved = await counting("twice");
     recode("twice", sourceOf(9, 5));
     recode("twice", sourceOf(8, 9, 5));
-    await settle();
+    await followed();
     expect(saved()).toEqual([{ "#2": 7 }]);
   });
 
@@ -145,10 +155,10 @@ describe("이름 없는 숫자 설정이 자리를 옮길 때", () => {
     const saved = await counting("retried");
     answer = (body) => (sent.length > 1 ? reply(body) : refusal("internal", 500));
     recode("retried", sourceOf(9, 5));
-    await settle();
+    await followed();
     expect(saved()).toEqual([{ "#0": 7 }]);
     recode("retried", sourceOf(8, 9, 5));
-    await settle();
+    await followed();
     expect(saved()).toEqual([{ "#2": 7 }]);
   });
 });

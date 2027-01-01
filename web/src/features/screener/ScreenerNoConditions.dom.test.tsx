@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { beforeAll, afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { MemoryRouter } from "react-router";
 import type { Screen } from "../../api/generated/Screen";
 import type { ScreenerResult } from "../../api/generated/ScreenerResult";
@@ -16,7 +16,7 @@ import { Toast } from "../toast/Toast";
 import { ScreenerPanel } from "./ScreenerPanel";
 import { preloadSentenceFields } from "./DeferredSentenceFields";
 
-beforeAll(preloadSentenceFields);
+await preloadSentenceFields();
 
 const NO_CONDITIONS = "조건 없음 · 대상 종목 전체";
 const SCREEN_NAME = "조건 없는 대상 종목";

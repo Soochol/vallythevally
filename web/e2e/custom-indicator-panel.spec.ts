@@ -4,6 +4,7 @@ import type { Locator, Page } from "@playwright/test";
 import type { CustomIndicator } from "../src/api/generated/CustomIndicator";
 import { cell, DEFAULT_LAYOUT_ID, expect, reloadChart, test, type Scenario } from "./harness";
 import { addDialog, closeAdd, openAdd, openGearDetail, switchOn } from "./indicator-ui";
+import { fillCode } from "./code-editor";
 
 const stored = (id: string, name: string, source: string): CustomIndicator => ({ id, name, source, look: { place: null, plots: [] }, revision: 1, updatedAt: 1 });
 const GAP = stored("gap", "이격", 'n = param(20, 2, 200, label="기간")\nplot(close - sma(close, n), "이격")');
@@ -124,7 +125,7 @@ test("좁은 창에서는 함수 사전을 접은 채 열고, 켜면 코드 아�
   await expect(dictionary(page)).toBeVisible();
   await expect(separator(page, "코드와 함수 사전 경계")).toHaveCount(0);
   const line = 'plot(sma(close, 20), "평균")';
-  await code(page).fill(line);
+  await fillCode(code(page), line);
   await expect(code(page)).toHaveText(line);
   const written = panel(page).locator(".cm-line").first();
   await expect.poll(async () => (await boxOf(written)).height).toBeLessThanOrEqual(48);
@@ -195,7 +196,7 @@ test("줄을 옮겨도 코드가 밀리지 않고, 줄의 그래프를 눌러 �
   await open(page);
   await startNew(page);
   await openDictionary(page);
-  await code(page).fill('plot(sma(close, 5), "빠름")\nplot(sma(close, 20), "느림")\nplot(sma(close, 60), "아주 느림")');
+  await fillCode(code(page), 'plot(sma(close, 5), "빠름")\nplot(sma(close, 20), "느림")\nplot(sma(close, 60), "아주 느림")');
   const line = (index: number) => code(page).locator(".cm-line").nth(index);
   const lookButton = (name: string) => panel(page).getByRole("button", { name: `${name} 색과 모양`, exact: true });
   const dialog = page.getByRole("dialog", { name: "느림 색과 모양", exact: true });
@@ -234,7 +235,7 @@ test("Esc는 열린 것부터 하나씩 닫고, 남은 것이 없으면 코드 �
   await open(page);
   const before = await boxOf(cell(page));
   await startNew(page);
-  await code(page).fill('plot(sma(close, 5), "빠름")');
+  await fillCode(code(page), 'plot(sma(close, 5), "빠름")');
   await expect.poll(names(held)).toEqual(["새 지표"]);
 
   const search = dictionary(page).getByRole("searchbox");
@@ -339,7 +340,7 @@ test("코드를 고치면 선과 조절 막대가 따라오고, 틀린 코드는
   await open(page);
   await startNew(page);
 
-  await code(page).fill('k = param(2, 1, 5, label="배수")\nplot(close * k, "곱")');
+  await fillCode(code(page), 'k = param(2, 1, 5, label="배수")\nplot(close * k, "곱")');
   const row = legend(page).filter({ hasText: "곱" });
   await expect(row).toContainText(/곱 [\d,]+/);
   const doubled = await row.innerText();
@@ -349,7 +350,7 @@ test("코드를 고치면 선과 조절 막대가 따라오고, 틀린 코드는
   const tripled = await row.innerText();
   await expect.poll(names(held)).toEqual(["새 지표"]);
 
-  await code(page).fill('plot(clos, "곱")');
+  await fillCode(code(page), 'plot(clos, "곱")');
   await expect(status(page)).toHaveText("저장 안 됨");
   await expect(panel(page).getByRole("button", { name: /^1줄: / })).toBeVisible();
   await expect(row).toHaveText(tripled, { useInnerText: true });
@@ -406,7 +407,7 @@ test("기본 지표의 코드는 고치기 전에는 아무것도 바꾸지 않�
   await expect(builtin).toHaveCount(1);
   expect(held.size).toBe(0);
 
-  await code(page).fill('plot(sma(close, 7), "7")');
+  await fillCode(code(page), 'plot(sma(close, 7), "7")');
   await expect(cell(page)).toContainText("이동평균 2");
   await expect(builtin).toHaveCount(0);
   await expect.poll(names(held)).toEqual(["이동평균 2"]);
@@ -424,7 +425,7 @@ test("복사본은 판을 닫았다 열어도 처음 코드로 되돌릴 수 있
   await pickMore(page, "복사본 만들기");
   await expect(status(page)).toContainText("복사본을 만들었습니다");
   await expect.poll(names(held)).toEqual(["이동평균 2"]);
-  await code(page).fill('plot(sma(close, 7), "7")');
+  await fillCode(code(page), 'plot(sma(close, 7), "7")');
   await expect.poll(() => [...held.values()][0]!.source).toContain('plot(sma(close, 7), "7")');
   await close(page);
 
@@ -505,7 +506,7 @@ test("판이 좁아도 머리의 이름과 단추가 겹치거나 넘치지 않�
   const about = panel(page).getByRole("textbox", { name: "지표 설명" });
   expect((await boxOf(about)).y).toBeGreaterThanOrEqual(actions.y + actions.height);
   const codeTop = (await boxOf(code(page))).y;
-  await code(page).fill("plot(clos");
+  await fillCode(code(page), "plot(clos");
   await expect(status(page)).toHaveText("저장 안 됨");
   expect((await boxOf(code(page))).y).toBe(codeTop);
   expect(await panel(page).locator(".ci-head-line").evaluate((line) => line.scrollWidth <= line.clientWidth)).toBe(true);
@@ -516,7 +517,7 @@ test("기본 지표를 고친 뒤 봉 주기를 바꾸고 되돌려도 고친 �
   await open(page);
   const builtin = cell(page).getByRole("button", { name: "이동평균 5 설정 열기" });
   await (await openGearDetail(page, "이동평균")).getByRole("button", { name: "코드 열기" }).click();
-  await code(page).fill('plot(sma(close, 7), "7")');
+  await fillCode(code(page), 'plot(sma(close, 7), "7")');
   await expect.poll(names(held)).toEqual(["이동평균 2"]);
 
   const periods = page.locator("[data-code-stage]").getByRole("group", { name: "봉 주기", exact: true });
@@ -567,7 +568,7 @@ test("숫자를 바꾸면 그 차트만, 코드를 바꾸면 그 지표를 쓰�
   await expect(legend(page, 2).filter({ hasText: "이격 20" })).toHaveCount(1);
 
   await detail.getByRole("button", { name: "코드 열기" }).click();
-  await code(page).fill(`${GAP.source}\nplot(close, "종가")`);
+  await fillCode(code(page), `${GAP.source}\nplot(close, "종가")`);
   for (const chart of [1, 2]) await expect(legend(page, chart).filter({ hasText: "이격" })).toContainText("종가");
 });
 
@@ -579,9 +580,9 @@ test("로그인 전에도 만들어 그리고, 저장을 누르면 로그인을 
   scenario.on((url) => /^\/api\/symbols\/[^/]+\/program-trades$/.test(url.pathname), () => ({ body: { symbol: "005930", points: [], skippedRows: 0 } }));
   await open(page);
   await startNew(page);
-  await code(page).fill('plot(close * 2, "두 배")');
+  await fillCode(code(page), 'plot(close * 2, "두 배")');
   await expect(legend(page).filter({ hasText: "두 배" })).toHaveCount(1);
-  await code(page).fill('plot(close * 2, "두 배")\nplot(clos, "틀림")');
+  await fillCode(code(page), 'plot(close * 2, "두 배")\nplot(clos, "틀림")');
 
   await panel(page).getByRole("button", { name: "로그인하고 저장" }).click();
   const dialog = page.getByRole("dialog", { name: "로그인" });
@@ -670,7 +671,7 @@ test("프로그램 수급과 기준점 VWAP도 코드로 열리고, 고치면 �
   await openFrom("program");
   await expect(code(page)).toContainText('plot(program_net, "순매수", own_scale=True)');
   await expect(code(page)).toContainText('plot(program_day, "누적")');
-  await code(page).fill('plot(program_net, "순매수", own_scale=True)\nplot(program_day, "당일 누적")\nplot(program_share, "비중", own_scale=True)');
+  await fillCode(code(page), 'plot(program_net, "순매수", own_scale=True)\nplot(program_day, "당일 누적")\nplot(program_share, "비중", own_scale=True)');
   const copy = legend(page).filter({ hasText: "프로그램 수급 2" });
   await expect(copy).toContainText(/당일 누적 [−\d]/);
   await expect(copy).toContainText(/비중 [\d.]+/);
@@ -729,7 +730,7 @@ test("짧은 표기로 적은 지표가 선을 그리고, 이름을 뺀 선은 �
   await open(page);
   await startNew(page);
 
-  await code(page).fill(SHORT_NOTATION);
+  await fillCode(code(page), SHORT_NOTATION);
   for (const name of ["fast", "몸통", "가운데", "추세", "반전", "score"]) await expect(legend(page).filter({ hasText: name }), name).toHaveCount(1);
   await expect(panel(page).getByRole("button", { name: /^\d+줄: / })).toHaveCount(0);
   await expect.poll(names(held)).toEqual(["새 지표"]);
@@ -754,11 +755,11 @@ test("짧은 표기의 틀린 코드는 맞는 줄과 자리에 이유를 보인
   const problem = panel(page).getByRole("button", { name: /^\d+줄: / });
   const marked = code(page).locator(".cm-lintRange-error");
 
-  await code(page).fill('fast = close\nif close > open:\n    plot(fast)\nplot(fast)');
+  await fillCode(code(page), 'fast = close\nif close > open:\n    plot(fast)\nplot(fast)');
   await expect(problem).toHaveAccessibleName(/^3줄: /);
-  await code(page).fill("line, signal = macd(close)\nplot(line)");
+  await fillCode(code(page), "line, signal = macd(close)\nplot(line)");
   await expect(problem).toHaveAccessibleName(/^1줄: /);
-  await code(page).fill("x = close[-1]\nplot(x)");
+  await fillCode(code(page), "x = close[-1]\nplot(x)");
   await expect(problem).toHaveAccessibleName(/^1줄: /);
   await expect(marked).toHaveText("-1");
 });
@@ -776,7 +777,7 @@ test("새 이름은 자동 완성과 함수 사전으로 넣고, 같은 이름�
   await page.keyboard.press("Enter");
   await expect.poll(codeText(page)).toBe("x = close[1] + supertrend(");
 
-  await code(page).fill("");
+  await fillCode(code(page), "");
   const search = dictionary(page).getByRole("searchbox");
   await search.fill("볼린저 밴드 세 선");
   await dictionary(page).getByRole("button", { name: "볼린저 밴드 세 선 넣기" }).click();
@@ -787,9 +788,9 @@ test("새 이름은 자동 완성과 함수 사전으로 넣고, 같은 이름�
   await expect.poll(codeText(page)).toContain('plot(close[1], "1봉 전 종가")');
 
   const builtins = code(page).locator(".bt-tok-builtin");
-  await code(page).fill("plot(hl2)");
+  await fillCode(code(page), "plot(hl2)");
   await expect(builtins).toHaveText(["hl2"]);
-  await code(page).fill("hl2 = close\nplot(hl2)");
+  await fillCode(code(page), "hl2 = close\nplot(hl2)");
   await expect(builtins).toHaveText(["close"]);
 });
 
@@ -801,13 +802,13 @@ test("다른 종목·긴 분봉·칠하기 함수를 자동 완성과 함수 사
 
   const list = page.getByRole("listbox", { name: "자동 완성" });
   for (const [typed, name] of [["symb", "symbol"], ["backg", "background"], ["bar_c", "bar_color"], ["numb", "number"]] as const) {
-    await code(page).fill("");
+    await fillCode(code(page), "");
     await code(page).pressSequentially(typed);
     await expect(list.getByRole("option", { name: new RegExp(`^${name}`) }), name).toBeVisible();
   }
   await mkdir(EVIDENCE_DIR, { recursive: true });
   await page.screenshot({ path: path.join(EVIDENCE_DIR, "custom-indicator-autocomplete.png") });
-  await code(page).fill("");
+  await fillCode(code(page), "");
   const search = dictionary(page).getByRole("searchbox");
   for (const name of ["symbol", "background", "bar_color", "number"]) {
     await search.fill(name);
@@ -839,7 +840,7 @@ test("앞 봉의 결과를 잇는 반복은 색과 한국어 요약이 있고 �
   await startNew(page);
   const problem = panel(page).getByRole("button", { name: /^\d+줄: / });
 
-  await code(page).fill(SUPERTREND);
+  await fillCode(code(page), SUPERTREND);
   await expect(legend(page).filter({ hasText: "추세" })).toContainText(/추세 [\d,]+/);
   await expect(panel(page).locator('.ci-value[data-line="15"] path').first()).toHaveAttribute("d", /^M/);
   await expect(problem).toHaveCount(0);
@@ -849,7 +850,7 @@ test("앞 봉의 결과를 잇는 반복은 색과 한국어 요약이 있고 �
   await mkdir(EVIDENCE_DIR, { recursive: true });
   await page.screenshot({ path: path.join(EVIDENCE_DIR, "bar-loop-editor-supertrend.png") });
 
-  await code(page).fill(SUPERTREND.replace("            위 = 가운데 + 폭", "            위 = sma(아래, 3)"));
+  await fillCode(code(page), SUPERTREND.replace("            위 = 가운데 + 폭", "            위 = sma(아래, 3)"));
   await expect(problem).toHaveAccessibleName(/^11줄: `?sma/);
   await expect(code(page).locator(".cm-line.bt-line-error")).toHaveText(/위 = sma\(아래, 3\)/);
   await page.screenshot({ path: path.join(EVIDENCE_DIR, "bar-loop-editor-loop-error.png") });
@@ -870,7 +871,7 @@ test("반복은 함수 사전과 자동 완성으로 넣고, 콜론 뒤 새 줄�
   await search.fill("슈퍼트렌드를 코드로");
   await page.screenshot({ path: path.join(EVIDENCE_DIR, "bar-loop-dictionary-supertrend.png") });
 
-  await code(page).fill("");
+  await fillCode(code(page), "");
   await code(page).pressSequentially("s = 0");
   await page.keyboard.press("Enter");
   await code(page).pressSequentially("for");
