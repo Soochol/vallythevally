@@ -5,12 +5,10 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { WindowId } from "../../layout/kinds";
 import { densitySpec } from "../../persist/density";
 import { useDensity } from "../../stores/ui";
-import { LIST_COLUMN_GAP, LIST_MARK_WIDTH } from "../list/listRow";
-import { LIST_LINE_WIDTH } from "../../layout/listMetrics";
 import { SymbolMark } from "../list/SymbolMark";
 import { useFitted } from "../list/useFitted";
 import { RankDayLine } from "./RankDayLine";
-import { type Column, extraColumn, RANK_WIDTH, type RankingLine, type RankingPart, RANKING_EXTRA_WIDTH, RANKING_QUOTE_WIDTH, fitRankingParts, rankingLine } from "./rankingColumns";
+import { type Column, extraColumn, RANKING_COLUMN, RANKING_GAP, type RankingLine, type RankingPart, fitRankingParts, rankingLine } from "./rankingColumns";
 import { findRankingRowElement, type RankingActiveRowStore } from "./rankingKeys";
 import { RANKING_NAME } from "../../layout/windows/rankingKinds";
 import { RankingRowMenu, type RankingMenuState } from "./RankingRowMenu";
@@ -165,14 +163,14 @@ export function RankingTable({ windowId = null, ranking, rows, activeRow, lined,
         if (box.scrollHeight - box.scrollTop - box.clientHeight < NEAR_END_PX) onNearEnd();
       }}
     >
-      <table ref={table} className="rk-table" aria-label={`${RANKING_NAME[ranking.kind]} 순위`}>
+      <table ref={table} className="rk-table" style={{ "--rk-gap": RANKING_GAP } as React.CSSProperties} aria-label={`${RANKING_NAME[ranking.kind]} 순위`}>
         <colgroup>
-          {withRank && <col style={{ width: rowPadPx + RANK_WIDTH }} />}
-          {withMark && <col style={{ width: (withRank ? LIST_COLUMN_GAP : rowPadPx) + LIST_MARK_WIDTH }} />}
+          {withRank && <col style={{ width: `calc(${rowPadPx}px + ${RANKING_COLUMN.rank})` }} />}
+          {withMark && <col style={{ width: `calc(${withRank ? RANKING_GAP : `${rowPadPx}px`} + ${RANKING_COLUMN.mark})` }} />}
           <col />
-          {withLine && <col style={{ width: LIST_COLUMN_GAP + LIST_LINE_WIDTH }} />}
-          {parts.includes("extra") && <col style={{ width: LIST_COLUMN_GAP + RANKING_EXTRA_WIDTH }} />}
-          {withQuote && <col style={{ width: LIST_COLUMN_GAP + RANKING_QUOTE_WIDTH + rowPadPx }} />}
+          {withLine && <col style={{ width: `calc(${RANKING_GAP} + ${RANKING_COLUMN.line})` }} />}
+          {parts.includes("extra") && <col style={{ width: `calc(${RANKING_GAP} + ${RANKING_COLUMN.extra})` }} />}
+          {withQuote && <col style={{ width: `calc(${RANKING_GAP} + ${RANKING_COLUMN.quote} + ${rowPadPx}px)` }} />}
         </colgroup>
         <thead className="sr-only">
           <tr>

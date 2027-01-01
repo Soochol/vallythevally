@@ -7,6 +7,7 @@
 .thm-member { grid-template-columns:30px minmax(0, 1fr) 68px; padding-left:calc(var(--win-pad-x) + var(--s3)); }
 [data-lined] .thm-row { grid-template-columns:var(--s3) minmax(0, 1fr) var(--thm-line) 68px; }
 [data-lined] .thm-member { grid-template-columns:30px minmax(0, 1fr) var(--thm-line) 68px; }
+@container thm (width < 290px) { [data-lined] .thm-member { grid-template-columns:minmax(0, 1fr) var(--thm-line) 68px; } [data-lined] .thm-member > .symbol-mark { display:none; } }
 :is(.thm-row, .thm-member):is(:hover, :focus-visible), .thm-row[aria-expanded="true"] { background:var(--hover); outline:none; }
 .thm-chevron { display:flex; color:var(--text-3); transform:rotate(-90deg); transition:transform var(--dur-fast); }
 .thm-row[aria-expanded="true"] > .thm-chevron { transform:none; }

@@ -5,7 +5,7 @@ import { boardTheme, themeBoardOf } from "./fixtures/heatmap-data";
 import { activateWindowById, DEFAULT_LAYOUT_ID, expect, type Scenario, test } from "./harness";
 import { ALL_DENSITIES, applyDensity, sizeWindow } from "./window-probes";
 
-const MIN_WIDTH = 300;
+const MIN_WIDTH = 254;
 const WIDE_WIDTH = 480;
 
 const SHIPS: readonly HeatmapBoardMember[] = [
@@ -58,6 +58,8 @@ const layoutProblems = (win: Locator) =>
       });
       const figures = row.querySelector<HTMLElement>(".thm-figures")!;
       if (figures.scrollWidth > figures.clientWidth + 1) problems.push(`${name} 숫자 잘림`);
+      const price = row.matches(".thm-member") ? row.querySelector<HTMLElement>(".thm-words small") : null;
+      if (price !== null && price.scrollWidth > price.clientWidth) problems.push(`${name} 현재가 잘림`);
     }
     return problems;
   });
@@ -92,13 +94,14 @@ test("테마를 누르면 종목이 등락률 순서로 펼쳐지고, 다시 누
   await expect(win.locator(".thm-member")).toHaveCount(0);
 });
 
-test("테마 창은 최소 너비와 모든 밀도에서 도구 줄·테마 줄·펼친 종목이 겹치거나 잘리지 않는다", async ({ page, scenario }) => {
+test("테마 창은 최소 너비와 모든 밀도에서 도구 줄·테마 줄·펼친 종목이 겹치거나 잘리지 않는다", async ({ page, scenario }, info) => {
   serveBoard(scenario);
   const win = await openThemes(page, scenario);
   await win.getByTestId("theme-row-ships").click();
   await expect(win.getByTestId("theme-member-042660")).toBeVisible();
-  for (const width of [MIN_WIDTH, WIDE_WIDTH]) {
+  for (const width of [MIN_WIDTH, 290, WIDE_WIDTH]) {
     await sizeWindow(win, width);
+    await info.attach(`${width}px`, { body: await win.screenshot(), contentType: "image/png" });
     for (const density of ALL_DENSITIES) {
       await applyDensity(page, density);
       expect(await layoutProblems(win), `${density} ${width}px`).toEqual([]);

@@ -66,6 +66,12 @@ test("조건 줄은 남는 종목 수를 적고, 숫자를 치면 저장하지 �
   await expect(counts(page)).toHaveText(["214종목", "31종목", "3종목"]);
   await expect(panel(page).locator("[data-day-picture]")).toHaveCount(3);
   await expect.poll(() => panel(page).locator("[data-day-picture]").first().boundingBox()).toMatchObject({ width: 64, height: 32 });
+  await panel(page).evaluate((element) => { element.style.width = "274px"; });
+  await expect(panel(page).locator("[data-day-picture]")).toHaveCount(3);
+  await expect.poll(async () => (await panel(page).locator("[data-day-picture]").first().boundingBox())!.width).toBeLessThan(64);
+  expect((await panel(page).locator("[data-day-picture]").first().boundingBox())!.width).toBeGreaterThanOrEqual(44);
+  await shot(page, "rows-narrow");
+  await panel(page).evaluate((element) => { element.style.width = ""; });
   await shot(page, "rows-today");
 
   const days = number(page, "1번 조건 신고가 기간");
