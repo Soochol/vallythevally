@@ -552,7 +552,7 @@ li[data-leaving] > [data-main] {
 .watch-day {
   position: relative;
   display: block;
-  align-self: stretch;
+  height: var(--s5);
   min-width: 0;
 }
 .watch-day > svg {
@@ -573,7 +573,7 @@ li[data-leaving] > [data-main] {
 .watch-day-stroke {
   fill: none;
   stroke-linejoin: round;
-  stroke-width: 1.4px;
+  stroke-width: 1.25px;
 }
 .watch-day-stroke[data-tone] {
   stroke: var(--text-3);
@@ -588,8 +588,8 @@ li[data-leaving] > [data-main] {
 }
 .watch-day-dot {
   position: absolute;
-  width: 5px;
-  height: 5px;
+  width: var(--s1);
+  height: var(--s1);
   border-radius: 50%;
   background: var(--text-3);
   transform: translate(-50%, -50%);

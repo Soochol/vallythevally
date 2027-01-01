@@ -1,6 +1,7 @@
 import {
   LIST_COLUMN_GAP,
   LIST_EDGE,
+  LIST_LINE_WIDTH,
   LIST_MARK_WIDTH,
   LIST_NAME_MIN,
   LIST_PRICE_WIDTH,
@@ -23,7 +24,7 @@ export interface WatchFit {
 export const columnTemplate = ({ shown, line }: WatchFit, rowFontPx: number) =>
   [
     `${LIST_MARK_WIDTH}px`,
-    ...(line === "column" ? [`minmax(${scaleWatchWidth(LIST_NAME_MIN, rowFontPx)}px,0.7fr)`, `minmax(${LINE_MIN}px,1fr)`] : ["minmax(0,1fr)"]),
+    ...(line === "column" ? [`minmax(${scaleWatchWidth(LIST_NAME_MIN, rowFontPx)}px,1fr)`, `minmax(${LINE_MIN}px,${LIST_LINE_WIDTH}px)`] : ["minmax(0,1fr)"]),
     ...shown.map(() => `${scaleWatchWidth(EXTRA_WIDTH, rowFontPx)}px`),
     `${scaleWatchWidth(LIST_PRICE_WIDTH, rowFontPx)}px`,
   ].join(" ");

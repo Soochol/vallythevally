@@ -323,13 +323,15 @@ function serveFlow(scenario: Scenario) {
   scenario.on((url) => url.pathname === "/api/whales/lines", () => ({ body: lines }));
 }
 
-test("1시간을 고르면 최근에 산 순서로 서고 하루와 방향이 반대인 종목을 알리며 이어진 종목만 남길 수 있다", async ({ page, scenario }) => {
+test("1시간을 고르면 최근에 산 순서로 서고 하루와 방향이 반대인 종목을 알리며 이어진 종목만 남길 수 있다", async ({ page, scenario }, info) => {
   serveFlow(scenario);
   await openWhales(page, scenario);
   emitDay(scenario);
   const win = whaleWindows(page);
   await expect.poll(() => ranks(win)).toEqual([["SK하이닉스", "+3.1억", "3일째"], ["삼성전자", "+2.0억", "4건"]]);
   const line = rows(win).first().getByTestId("whale-line");
+  await expect.poll(() => line.boundingBox()).toMatchObject({ width: 64, height: 24 });
+  await info.attach("rank", { body: await page.screenshot(), contentType: "image/png" });
   await expect(line.locator("[data-tone=down]")).toHaveCount(1);
   await expect(line.locator("[data-tone=up]")).toHaveCount(1);
   await expect(line.locator("[data-faded]")).toHaveCount(0);

@@ -4,14 +4,14 @@
 .near-toggle > b { color:var(--text); font-weight:600; font-variant-numeric:tabular-nums; }
 .near-toggle > svg { transition:rotate var(--dur) var(--ease); }
 .near[data-open] > .near-toggle > svg { rotate:180deg; }
-.near-row { display:grid; grid-template-columns:var(--list-mark) clamp(78px, 27cqw, 150px) minmax(0, 1fr) minmax(78px, auto); align-items:center; gap:var(--s2); width:100%; height:var(--row-pair-h); padding:0 var(--win-pad-x); text-align:left; }
+.near-row { display:grid; grid-template-columns:var(--list-mark) minmax(78px, 1fr) minmax(40px, 64px) minmax(78px, auto); align-items:center; gap:var(--s2); width:100%; height:var(--row-pair-h); padding:0 var(--win-pad-x); text-align:left; }
 .near-row:hover { background:var(--hover); }
 .near-row[data-active] { background:var(--accent-soft); }
 .near-value { display:flex; flex-direction:column; align-items:flex-end; gap:var(--s0); min-width:0; max-width:132px; font-variant-numeric:tabular-nums; line-height:1.25; }
 .near-value > b { color:var(--text); font-size:var(--fs-row); font-weight:500; }
 .near-value > small { overflow:hidden; max-width:100%; color:var(--text-3); font-size:var(--fs-row-sub); text-overflow:ellipsis; white-space:nowrap; }
 @container (width < 290px) { .near-row { grid-template-columns:var(--list-mark) minmax(0, 1fr) auto; } .near-row > .scr-picture { display:none; } }
-.scr-picture { position:relative; display:block; height:calc(var(--row-pair-h) - var(--s1)); }
+.scr-picture { position:relative; display:block; height:var(--s6); }
 .scr-picture > svg { display:block; width:100%; height:100%; overflow:visible; }
 .scr-picture path { fill:none; stroke:var(--text-3); stroke-width:1.25px; stroke-linejoin:round; vector-effect:non-scaling-stroke; }
 .scr-picture .scr-picture-line { opacity:.7; }
@@ -19,7 +19,7 @@
 .scr-picture .scr-picture-last { stroke-width:1.75px; }
 .scr-picture :is(.scr-picture-bars, .scr-picture-bar) { fill:var(--text-3); stroke:none; opacity:.35; }
 .scr-picture .scr-picture-bar { opacity:.85; }
-.scr-picture > i { position:absolute; left:100%; width:5px; height:5px; border-radius:50%; background:var(--text-3); transform:translate(-50%, -50%); }
+.scr-picture > i { position:absolute; left:100%; width:var(--s1); height:var(--s1); border-radius:50%; background:var(--text-3); transform:translate(-50%, -50%); }
 .scr-picture[data-tone="up"] .scr-picture-last { stroke:var(--up); }
 .scr-picture[data-tone="up"] .scr-picture-bar { fill:var(--up); }
 .scr-picture[data-tone="up"] > i { background:var(--up); }

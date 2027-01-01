@@ -2,6 +2,7 @@ import type { Ranking } from "../../api/generated/Ranking";
 import type { RankingFigures } from "../../api/generated/RankingFigures";
 import type { RankingRow } from "../../api/generated/RankingRow";
 import { LIST_COLUMN_GAP, LIST_EDGE, LIST_MARK_WIDTH, LIST_PRICE_WIDTH } from "../list/listRow";
+import { LIST_LINE_WIDTH } from "../../layout/listMetrics";
 import {
   type Cell,
   DASH,
@@ -145,7 +146,6 @@ export const RANKING_EXTRA_WIDTH = LIST_PRICE_WIDTH;
 export type RankingPart = "rank" | "mark" | "line" | "extra" | "quote";
 
 const NAME_FLOOR = 64;
-const DAY_LINE_FLOOR = 40;
 const SHOWN_FROM: Readonly<Partial<Record<RankingPart, number>>> = Object.freeze({ line: 340, extra: 480 });
 const DROP_ORDER: readonly RankingPart[] = ["extra", "line", "mark", "rank", "quote"];
 
@@ -155,7 +155,7 @@ function rankingRowWidth(parts: readonly RankingPart[], edgePx: number): number 
   const sides = [
     ...(parts.includes("mark") ? [LIST_MARK_WIDTH] : []),
     ...(parts.includes("rank") ? [RANK_WIDTH] : []),
-    ...(parts.includes("line") ? [DAY_LINE_FLOOR] : []),
+    ...(parts.includes("line") ? [LIST_LINE_WIDTH] : []),
     ...(parts.includes("extra") ? [RANKING_EXTRA_WIDTH] : []),
     ...(parts.includes("quote") ? [RANKING_QUOTE_WIDTH] : []),
   ];

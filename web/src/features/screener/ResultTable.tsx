@@ -39,7 +39,7 @@ import type { MenuItem } from "../menu/Menu";
 import type { ScreenerLineLevel } from "../../api/generated/ScreenerLineLevel";
 import { levelOf, useDayLines } from "./dayLines";
 import { DayPicture } from "./DayPicture";
-import { pictureNameWidth } from "./pictureWidth";
+import { pictureColumnWidth } from "./pictureWidth";
 import {
   type ColumnMaxes,
   computeColumnMaxes,
@@ -448,8 +448,8 @@ export const ResultTable = memo(function ResultTable({
   const priceColumnPx = LIST_COLUMN_GAP + LIST_PRICE_WIDTH + (matchedTotal === 0 ? edgePx : 0);
   const matchedPx = matchedTotal > 0 ? LIST_COLUMN_GAP + matchedColumnPx(matchedTotal) + edgePx : 0;
   const extraPx = activeExtra.map((column) => screenerColumnWidth(column, matched, rowFontPx) + LIST_COLUMN_GAP);
-  const nameWidth = desktop ? pictureNameWidth(viewport.width, edgePx + LIST_MARK_WIDTH + LIST_COLUMN_GAP + extraPx.reduce((sum, width) => sum + width, 0) + priceColumnPx + matchedPx) : null;
-  const pictured = nameWidth !== null;
+  const pictureWidth = desktop ? pictureColumnWidth(viewport.width, edgePx + LIST_MARK_WIDTH + LIST_COLUMN_GAP + extraPx.reduce((sum, width) => sum + width, 0) + priceColumnPx + matchedPx) : null;
+  const pictured = pictureWidth !== null;
   const level = useMemo(() => levelOf(screen), [screen]);
   const cellCount = columns.length + (matchedTotal > 0 ? 2 : 1) + (pictured ? 1 : 0);
   const maxes = useMemo<ColumnMaxes>(() => computeColumnMaxes(rows), [rows]);
@@ -490,8 +490,8 @@ export const ResultTable = memo(function ResultTable({
   >
     <colgroup>
       <col style={{ width: edgePx + LIST_MARK_WIDTH }} />
-      <col style={pictured ? { width: LIST_COLUMN_GAP + nameWidth } : undefined} />
-      {pictured && <col />}
+      <col />
+      {pictured && <col style={{ width: pictureWidth }} />}
       {activeExtra.map((col, at) => (
         <col key={col} style={{ width: extraPx[at] }} />
       ))}
