@@ -47,7 +47,6 @@ vi.mock("./useReplayFills", () => ({
 function resetCase() {
   resetReplayStores();
   vi.useRealTimers();
-  vi.unstubAllGlobals();
   replay.fills = [];
   replay.events = null;
   replay.holding = null;

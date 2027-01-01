@@ -102,7 +102,6 @@ afterEach(() => {
   } else {
     delete (document as { visibilityState?: unknown }).visibilityState;
   }
-  vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 
