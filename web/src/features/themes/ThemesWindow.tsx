@@ -1,89 +1,105 @@
-import { WindowHeadOr } from "../workspace/windowHeadSlot";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useKiwoomThemeMembers, useKiwoomThemes } from "../../api/kiwoomThemes";
+import type { HeatmapBoardMember } from "../../api/generated/HeatmapBoardMember";
+import type { HeatmapSource } from "../../api/generated/HeatmapSource";
+import type { SymbolCode } from "../../api/generated/SymbolCode";
+import { usePublicMode } from "../../api/serverMode";
 import type { WindowId } from "../../layout/kinds";
-import { formatPercent } from "../../lib/format";
+import { assessDataAge } from "../../lib/dataAge";
+import { direction, formatKrwCompact, formatPercent, formatPrice } from "../../lib/format";
+import { heatmapBoardQuery } from "../../session/heatmapBoard";
 import { useFeedLink } from "../../stores/kiwoomLink";
+import { useMarketDayState } from "../../stores/marketClosed";
+import { useIsVisitor } from "../../stores/persist";
+import { symbolDragProps } from "../../stores/symbolDrag";
+import { useVenue } from "../../stores/ui";
 import { ChevronIcon } from "../../ui/icons";
+import { DataAgeNote } from "../data-age/DataAgeNote";
+import { SymbolMark } from "../list/SymbolMark";
 import { FeedConnectGate } from "../market-window/MarketWindowGate";
+import { Segmented } from "../market-window/parts";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { dropPendingOpen, openResult } from "../screener/resultActions";
-import { assessDataAge } from "../../lib/dataAge";
-import { useMarketDayState } from "../../stores/marketClosed";
-import { DataAgeNote } from "../data-age/DataAgeNote";
+import { linkUserText } from "../status/linkText";
 import { useServerTime } from "../status/useServerTime";
-import { ColHead } from "../ui/ColHead";
 import { LiveStatus } from "../ui/LiveStatus";
 import { WindowSummary, WindowToolbar } from "../ui/WindowRows";
-import { Segmented } from "../market-window/parts";
-import { useWindowVisible } from "../workspace/windowVisibility";
-import { symbolDragProps } from "../../stores/symbolDrag";
+import { WatchDayContext } from "../watch/dayContext";
 import { useSymbolRowMenu } from "../watch/SymbolRowMenu";
-import { isThemeLeader } from "./themeRole";
+import { useWatchDay } from "../watch/useWatchDay";
+import { WindowHeadOr } from "../workspace/windowHeadSlot";
+import { useWindowVisible } from "../workspace/windowVisibility";
+import { MemberLine, ThemeLine } from "./ThemeLine";
+import { type ThemeRow, themeRowsOf, type ThemeSort } from "./themeBoard";
 import "./themes.css";
-import { linkUserText } from "../status/linkText";
-
-type SortKey = "rate" | "breadth" | "count";
 
 const SORT_OPTIONS = [
   { value: "rate", label: "등락률순" },
-  { value: "breadth", label: "상승비율순" },
-  { value: "count", label: "종목수순" },
+  { value: "traded", label: "거래대금순" },
 ] as const;
 
-function ThemeMembersPanel({ code, leaders, polling, windowId }: { code: string; leaders: readonly string[]; polling: boolean; windowId: WindowId }) {
+const NO_CODES: readonly SymbolCode[] = [];
+
+function Figures({ rate, tradedMillionWon }: { readonly rate: number | null; readonly tradedMillionWon: number | undefined }) {
+  return (
+    <span className="thm-figures">
+      <span data-tone={rate === null ? undefined : direction(rate)}>{rate === null ? "–" : formatPercent(rate)}</span>
+      <small>{tradedMillionWon === undefined ? "–" : formatKrwCompact(tradedMillionWon, "short")}</small>
+    </span>
+  );
+}
+
+function ThemeMembers({ members, lined, windowId }: { readonly members: readonly HeatmapBoardMember[]; readonly lined: boolean; readonly windowId: WindowId }) {
   const queryClient = useQueryClient();
-  const query = useKiwoomThemeMembers(code, true, 1, polling);
   const list = useRef<HTMLDivElement>(null);
   const { rowMenuOf, rowMenu } = useSymbolRowMenu(list);
-
-  if (query.isPending && query.data === undefined) {
-    return <div className="thm-members"><span className="thm-meta">구성 종목을 불러오는 중…</span></div>;
-  }
-  if (query.isError && query.data === undefined) {
-    return (
-      <div className="thm-members">
-        <ErrorState message="구성 종목을 불러오지 못했습니다" retry={() => void query.refetch()} />
-      </div>
-    );
-  }
-  const members = [...(query.data?.members ?? [])].sort((a, b) => b.changeRate - a.changeRate);
-  if (members.length === 0) {
-    return <div className="thm-members"><span className="thm-meta">구성 종목이 없습니다</span></div>;
-  }
   return (
     <div ref={list} className="thm-members">
-      {query.isError && (
-        <div className="thm-members-stale" role="status">
-          <span>받지 못했습니다</span>
-          <button type="button" className="btn btn-sm" onClick={() => void query.refetch()}>다시 시도</button>
-        </div>
-      )}
-      {members.map((member) => {
-        return (
-          <button
-            key={member.symbol}
-            type="button"
-            className="thm-member"
-            data-testid={`theme-member-${member.symbol}`}
-            {...symbolDragProps({ code: member.symbol, name: member.name, sourceWindow: windowId })}
-            {...rowMenuOf({ code: member.symbol, name: member.name })}
-            onClick={() => void openResult(queryClient, member.symbol, windowId)}
-          >
-            <span className="thm-member-name">
-              <span className="thm-name">{member.name}</span>
-              {isThemeLeader(member, leaders) && <span className="win-tag thm-leader">주도</span>}
-            </span>
-            <span className="thm-num">{member.price.toLocaleString("ko-KR")}</span>
-            <span className={`thm-num ${member.changeRate > 0 ? "thm-up" : member.changeRate < 0 ? "thm-down" : ""}`}>
-              {formatPercent(member.changeRate)}
-            </span>
-            <span className="thm-num thm-meta">{member.volume.toLocaleString("ko-KR")}</span>
-          </button>
-        );
-      })}
+      {members.map((member) => (
+        <button
+          key={member.symbol}
+          type="button"
+          className="thm-member"
+          data-testid={`theme-member-${member.symbol}`}
+          {...symbolDragProps({ code: member.symbol, name: member.name, sourceWindow: windowId })}
+          {...rowMenuOf({ code: member.symbol, name: member.name })}
+          onClick={() => void openResult(queryClient, member.symbol, windowId)}
+        >
+          <SymbolMark code={member.symbol} name={member.name} />
+          <span className="thm-words">
+            <b>{member.name}</b>
+            <small>{formatPrice(member.price, false)}</small>
+          </span>
+          {lined && <MemberLine member={member} />}
+          <Figures rate={member.changeRate} tradedMillionWon={member.tradedMillionWon} />
+        </button>
+      ))}
       {rowMenu}
+    </div>
+  );
+}
+
+interface ThemeGroupProps {
+  readonly theme: ThemeRow;
+  readonly open: boolean;
+  readonly lined: boolean;
+  readonly windowId: WindowId;
+  onToggle(): void;
+}
+
+function ThemeGroup({ theme, open, lined, windowId, onToggle }: ThemeGroupProps) {
+  return (
+    <div className="thm-group">
+      <button type="button" className="thm-row" data-testid={`theme-row-${theme.id}`} aria-expanded={open} onClick={onToggle}>
+        <span className="thm-chevron"><ChevronIcon size={12} /></span>
+        <span className="thm-words">
+          <b>{theme.name}</b>
+          <small>{theme.leaders}</small>
+        </span>
+        {lined && <ThemeLine members={theme.members} rate={theme.rate} />}
+        <Figures rate={theme.rate} tradedMillionWon={theme.tradedMillionWon} />
+      </button>
+      {open && <ThemeMembers members={theme.members} lined={lined} windowId={windowId} />}
     </div>
   );
 }
@@ -92,41 +108,41 @@ export function ThemesWindow({ id }: { id: WindowId }) {
   const link = useFeedLink();
   const connected = link === null || link.state === "connected";
   const windowVisible = useWindowVisible();
-  const [sort, setSort] = useState<SortKey>("rate");
+  const visitor = useIsVisitor();
+  const venue = useVenue();
+  const publicMode = usePublicMode();
+  const [sort, setSort] = useState<ThemeSort>("rate");
   const [expanded, setExpanded] = useState<string | null>(null);
   const [stopped, setStopped] = useState(false);
   const polling = connected && windowVisible && !stopped;
-  const query = useKiwoomThemes(1, connected, polling);
+  const source: HeatmapSource = visitor ? "kiwoom" : "mine";
+  const query = useQuery({
+    ...heatmapBoardQuery(venue, "rate", publicMode, source),
+    ...(!polling && { refetchInterval: false, refetchOnWindowFocus: false }),
+    enabled: connected,
+  });
 
   const now = useServerTime();
   const { openNow } = useMarketDayState(now);
-  const fetchedAt = query.data?.fetchedAt ?? null;
-  const dataAgeShown = assessDataAge(fetchedAt, now, "themes", openNow).label !== null;
-  const noticeShown = dataAgeShown || query.data?.complete === false || (query.isError && query.data !== undefined);
+  const asOf = query.data?.asOf ?? null;
+  const failedRefresh = query.isError && query.data !== undefined;
+  const noticeShown = failedRefresh || assessDataAge(asOf, now, "heatmapBoard", openNow).label !== null;
 
   useEffect(() => dropPendingOpen, []);
 
-  const themes = useMemo(() => {
-    const list = query.data?.themes ?? [];
-    return [...list].sort((a, b) => {
-      if (sort === "count") return b.stockCount - a.stockCount;
-      if (sort === "breadth") {
-        const ra = a.stockCount > 0 ? a.rising / a.stockCount : 0;
-        const rb = b.stockCount > 0 ? b.rising / b.stockCount : 0;
-        return rb - ra;
-      }
-      return b.changeRate - a.changeRate;
-    });
-  }, [query.data, sort]);
+  const themes = useMemo(() => themeRowsOf(query.data?.themes ?? [], sort), [query.data, sort]);
+  const lined = !visitor;
+  const codes = useMemo(() => (lined ? themes.flatMap((theme) => theme.members.map((member) => member.symbol)) : NO_CODES), [themes, lined]);
+  const day = useWatchDay(codes, lined && polling);
 
   return (
-    <div className="thm-window" data-testid="themes-window">
+    <div className="thm-window" data-testid="themes-window" data-lined={lined || undefined}>
       <WindowToolbar
         className="thm-bar"
         trailing={
           connected ? (
             <WindowHeadOr windowId={id} slot="info"><LiveStatus
-              fetchedAt={fetchedAt}
+              fetchedAt={asOf}
               failure={query.isError ? "테마 목록을 받지 못했습니다" : null}
               loading={query.isFetching && query.data === undefined}
               live={polling}
@@ -138,68 +154,36 @@ export function ThemesWindow({ id }: { id: WindowId }) {
           ) : undefined
         }
       >
-        <Segmented<SortKey> label="테마 정렬" value={sort} options={SORT_OPTIONS} onChange={setSort} />
+        <Segmented<ThemeSort> label="테마 정렬" value={sort} options={SORT_OPTIONS} onChange={setSort} />
       </WindowToolbar>
       {noticeShown && (
         <WindowSummary className="thm-notice">
-          {fetchedAt !== null && <DataAgeNote recordedAt={fetchedAt} cadence="themes" />}
-          {query.data?.complete === false && <span className="win-tag thm-incomplete">{`일부만 받음 · ${query.data.skipped}개 빠짐`}</span>}
-          {query.isError && query.data !== undefined && (
-            <span className="thm-stale" role="status" data-testid="themes-stale">받지 못했습니다</span>
-          )}
+          {asOf !== null && <DataAgeNote recordedAt={asOf} cadence="heatmapBoard" />}
+          {failedRefresh && <span className="thm-stale" role="status" data-testid="themes-stale">받지 못했습니다</span>}
         </WindowSummary>
-      )}
-      {connected && themes.length > 0 && (
-        <ColHead className="thm-colhead thm-cols">
-          <span />
-          <span>{`테마 ${themes.length}개`}</span>
-          <span className="thm-col-end">등락률</span>
-          <span className="thm-col-breadth">
-            <span className="thm-ratio-full">오른 종목</span>
-            <span className="thm-ratio-compact">오른</span>
-          </span>
-        </ColHead>
       )}
       <div className="thm-body">
         {!connected ? (
           <FeedConnectGate message={linkUserText(link)} />
-        ) : query.isPending && query.data === undefined ? (
+        ) : query.isPending ? (
           <Skeleton label="테마 리더보드를 불러오는 중" rows={8} />
         ) : query.isError && query.data === undefined ? (
           <ErrorState message="테마 목록을 불러오지 못했습니다" retry={() => void query.refetch()} />
         ) : themes.length === 0 ? (
-          <EmptyState title="표시할 테마가 없습니다" />
+          <EmptyState title={visitor ? "표시할 테마가 없습니다" : "히트맵에 테마를 만들면 여기에 보입니다"} />
         ) : (
-          themes.map((theme) => {
-            const total = Math.max(theme.stockCount, 1);
-            const upPct = Math.round((theme.rising / total) * 100);
-            const isOpen = expanded === theme.code;
-            return (
-              <div key={theme.code} className="thm-group">
-                <button
-                  type="button"
-                  className="thm-row thm-cols"
-                  data-testid={`theme-row-${theme.code}`}
-                  aria-expanded={isOpen}
-                  title={`상승 ${theme.rising} / 전체 ${theme.stockCount} (${upPct}%)`}
-                  onClick={() => setExpanded(isOpen ? null : theme.code)}
-                >
-                  <span className={`thm-meta inline-flex h-4 w-4 items-center justify-center transition-transform duration-[var(--dur-fast)] ${isOpen ? "" : "-rotate-90"}`}><ChevronIcon size={12} /></span>
-                  <span className="thm-name">{theme.name}</span>
-                  <span className={`thm-num ${theme.changeRate > 0 ? "thm-up" : theme.changeRate < 0 ? "thm-down" : ""}`}>
-                    {formatPercent(theme.changeRate)}
-                  </span>
-                  <div className="thm-bar-track" aria-label={`상승 ${upPct}%`}>
-                    <div className="thm-bar-up" style={{ width: `${upPct}%` }} />
-                  </div>
-                  <span className="thm-num thm-meta thm-ratio">
-                    {theme.rising}/{theme.stockCount}
-                  </span>
-                </button>
-                {isOpen && <ThemeMembersPanel code={theme.code} leaders={theme.leaders ?? []} polling={polling} windowId={id} />}
-              </div>
-            );
-          })
+          <WatchDayContext value={day}>
+            {themes.map((theme) => (
+              <ThemeGroup
+                key={theme.id}
+                theme={theme}
+                open={expanded === theme.id}
+                lined={lined}
+                windowId={id}
+                onToggle={() => setExpanded((current) => (current === theme.id ? null : theme.id))}
+              />
+            ))}
+          </WatchDayContext>
         )}
       </div>
     </div>

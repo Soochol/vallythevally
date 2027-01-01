@@ -6,7 +6,6 @@ import { afterEach, expect, test, vi } from "vitest";
 import { useBookReplayAccess } from "./bookReplay";
 import { financialsQuery } from "./financials";
 import { heatmapCatalogQuery } from "./heatmapCatalog";
-import { kiwoomThemeMembersQuery, kiwoomThemesQuery } from "./kiwoomThemes";
 import { usePreMarketDays } from "./premarket";
 import { askUntilSettled } from "./received";
 import { retryDelay, shouldRetry } from "./retry";
@@ -15,6 +14,7 @@ import { krxDayOpenQuery, krxReleaseBarsQuery } from "./userData";
 import { krxCloseDailyQuery } from "../features/market-window/useKrxClose";
 import { useDayStrength } from "../features/trades/useDayStrength";
 import { tradingExecutionHistoryQuery, tradingExecutionsQuery } from "../journal/tradingApi";
+import { heatmapBoardQuery } from "../session/heatmapBoard";
 import { marketIndexQuery } from "../session/marketOverview";
 import type { BookReplayAccess } from "./generated/BookReplayAccess";
 
@@ -52,8 +52,7 @@ afterEach(() => {
 
 test("대표 queryOptions 팩토리는 retry: false를 고정하지 않는다", () => {
   const optionsList = [
-    kiwoomThemesQuery(1),
-    kiwoomThemeMembersQuery("319", true, 1),
+    heatmapBoardQuery("combined", "rate"),
     financialsQuery({ symbol: "005930", period: "Y" }),
     heatmapCatalogQuery(true),
     krxDayOpenQuery("005930", "2026-12-18"),

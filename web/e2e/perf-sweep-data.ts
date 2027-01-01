@@ -7,7 +7,7 @@ import type { ServerMessage } from "../src/api/generated/ServerMessage";
 import { kindSpec } from "../src/layout/kinds";
 import { whaleSummaryOf } from "../src/test/whaleSummary";
 import { CommunityFixture, makeSamplePost } from "./fixtures/community";
-import { HEATMAP_THEMES, type HeatmapTable, seedHeatmapThemes } from "./fixtures/heatmap-data";
+import { boardTheme, HEATMAP_THEMES, type HeatmapTable, seedHeatmapThemes, themeBoardOf } from "./fixtures/heatmap-data";
 import { SAMPLE_COLLECTOR_COVERAGE, SAMPLE_COLLECTOR_DISK, SAMPLE_COLLECTOR_STATUS_PAGE } from "./fixtures/operator/opsData";
 import { RequestsFixture } from "./fixtures/requests";
 import { allResult, readyStatus, screenerScenario } from "./fixtures/screener";
@@ -94,9 +94,7 @@ export function serveProgram(scenario: Scenario): void {
 }
 
 export function serveThemes(scenario: Scenario): void {
-  scenario.reply("/api/kiwoom-themes", {
-    body: { periodDays: 1, fetchedAt: secondsBefore(scenario, 0), pages: 1, complete: true, skipped: 0, themes: listOf(100, (index) => ({ code: String(300 + index), name: `합성 테마 ${index + 1}`, stockCount: 12, changeRate: 5 - index * 0.1, periodReturn: 5 - index * 0.1, rising: 8, falling: 4, leaders: ["SK하이닉스", "삼성전자"] })) },
-  });
+  scenario.reply("/api/heatmap/board", { body: themeBoardOf(listOf(100, (index) => boardTheme(String(300 + index), `합성 테마 ${index + 1}`, 5 - index * 0.1)), secondsBefore(scenario, 0)) });
 }
 
 const tradingDays = (count: number): string[] => {

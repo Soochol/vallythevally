@@ -153,17 +153,6 @@ function registerPublicMarketFixtures(scenario: Scenario) {
       return { body };
     },
   );
-
-  scenario.on("/api/kiwoom-themes", () => ({
-    body: {
-      periodDays: 1,
-      fetchedAt: 1_764_200_000,
-      themes: [{ code: "100", name: "반도체", changeRate: 3.1, stockCount: 10, rising: 8, falling: 2 }],
-      pages: 1,
-      complete: true,
-      skipped: 0,
-    },
-  }));
 }
 
 test("펼쳐 보기에서 틀로 새 레이아웃을 만들면 목록이 2개가 되고 기본은 그대로다", async ({ page, scenario }) => {

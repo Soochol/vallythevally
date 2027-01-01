@@ -148,7 +148,7 @@ const STYLE: Record<string, WindowStyle> = {
     popovers: [{ name: "장전 도움말", open: "[data-testid=premarket-help-btn]" }],
   },
   "테마": {
-    toolbar: rows(1, TOOLBAR_HEIGHT), summary: rows(1, SUMMARY_HEIGHT), colhead: rows(1, COLHEAD_HEIGHT), colheadLeading: "cell", pressed: 1,
+    toolbar: rows(1, TOOLBAR_HEIGHT), summary: NONE, colhead: NONE, pressed: 1,
     popovers: [],
   },
   "호가 미니 그리드": {

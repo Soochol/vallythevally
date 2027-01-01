@@ -400,12 +400,12 @@ test("과거 분봉·일주월봉·투자자·외국인·키움 테마는 직결
   await expect(investorsWin.getByTestId("investors-table")).toBeVisible();
   await expect.poll(() => kiwoom.apiRequests.some((r) => r.apiId === "ka10059" && r.body.amt_qty_tp === "1")).toBe(true);
 
-  await addWindow(page, /^테마 리더보드/);
-  const themesWin = page.getByTestId("themes-window");
-  const themeRow = themesWin.getByTestId("theme-row-101");
-  await expect(themeRow).toContainText("직결반도체");
-  await themeRow.click();
-  await expect(themesWin.getByTestId("theme-member-000660")).toBeVisible();
+  const themesOutcome = (await runDirectMarketQuery(page, 900_003, { type: "kiwoom_themes", periodDays: 1, venue: "combined" })) as { status: string; json?: string };
+  expect(themesOutcome.status).toBe("ok");
+  expect(JSON.parse(themesOutcome.json!).themes[0]).toMatchObject({ code: "101", name: "직결반도체" });
+  const themeMembersOutcome = (await runDirectMarketQuery(page, 900_004, { type: "kiwoom_theme_members", code: "101", periodDays: 1, venue: "combined" })) as { status: string; json?: string };
+  expect(themeMembersOutcome.status).toBe("ok");
+  expect(JSON.parse(themeMembersOutcome.json!).members.map((member: { symbol: string }) => member.symbol)).toContain("000660");
 
   const pastMinuteOutcome = (await runDirectMarketQuery(page, 900_001, {
     type: "bars",
@@ -438,7 +438,6 @@ test("직결 키움 오류(502·연결 끊김·8050)가 나면 프론트도어�
   await showDirectMeta(context, gateway);
   kiwoom.apiAnswer = (request) => {
     if (request.apiId === "ka10081") return { status: 502, body: "{}" };
-    if (request.apiId === "ka90001") return "reset";
     if (request.apiId === "ka10004") return { status: 200, body: IP_REJECTED };
     return makeSyntheticMarketAnswer(request);
   };
@@ -456,19 +455,6 @@ test("직결 키움 오류(502·연결 끊김·8050)가 나면 프론트도어�
         current: null,
         nextBefore: null,
         seq: null,
-      },
-    };
-  });
-  scenario.on((url) => url.pathname === "/api/kiwoom-themes", () => {
-    fallbackServed.push("themes");
-    return {
-      body: {
-        periodDays: 1,
-        fetchedAt: Date.parse("2026-11-09T10:05:00+09:00") / 1000,
-        themes: [{ code: "777", name: "폴백테마", stockCount: 10, changeRate: 2.5, periodReturn: 4.1, rising: 8, falling: 2, leaders: ["SK하이닉스"] }],
-        pages: 1,
-        complete: true,
-        skipped: 0,
       },
     };
   });
@@ -505,13 +491,10 @@ test("직결 키움 오류(502·연결 끊김·8050)가 나면 프론트도어�
   await switchSymbol(page, OTHER);
   await expect(cell(page).locator("[data-bar-count]")).toHaveAttribute("data-last-close", "199000");
 
-  await addWindow(page, /^테마 리더보드/);
-  await expect(page.getByTestId("themes-window").getByTestId("theme-row-777")).toContainText("폴백테마");
-
   await addWindow(page, /^10호가/);
   await expect(page.getByTestId("book-total-ask")).toHaveText("4,321");
 
-  expect(new Set(fallbackServed)).toEqual(new Set(["bars", "themes", "order-book"]));
+  expect(new Set(fallbackServed)).toEqual(new Set(["bars", "order-book"]));
 });
 
 test.describe("정규장 마감 뒤 직결 KRX종가", () => {

@@ -29,6 +29,7 @@ test("마우스가 가리킨 시각의 등락률은 앞뒤 값을 이어 읽고,
 test("묶음의 평균 선은 그 시각에 값이 있는 종목만 고르게 더한다", () => {
   expect(averageShape(DAY, ["005930", "000660", "없음"])).toEqual({ startMinute: 540, rates: [1, 2, 1, 0.5] });
   expect(averageShape(DAY, [])).toBeNull();
+  expect(averageShape(DAY, ["005930", "000660"], (code) => (code === "005930" ? 1 : 0))).toEqual(averageShape(DAY, ["005930"]));
 });
 
 test("30%를 넘어도 줄 밖으로 나가지 않는다", () => {
