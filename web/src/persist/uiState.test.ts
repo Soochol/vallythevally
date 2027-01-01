@@ -41,12 +41,12 @@ test("옛 라이트 설정은 다크로 옮기고 다른 설정과 모르는 키
     whaleMinWon: 50_000_000,
     keepDateOnPeriodChange: false,
     crosshairSync: DEFAULT_UI_PREFS.crosshairSync,
-    helpTips: true, journalRules: [],
+    helpTips: true, journalRules: [], journalTags: null,
     sounds: DEFAULT_UI_PREFS.sounds,
   });
   const { mergedWatchLists: _retired, collapsedWatchGroups: _retiredCollapsed, ...keptRaw } = raw;
   expect(extra).toEqual({ phone: { symbol: "000660" } });
-  expect(toUiState(prefs, extra)).toEqual({ ...keptRaw, theme: "dark", placementMode: "canvas", orderSettings: DEFAULT_UI_PREFS.orderSettings, orderEntries: {}, hotkeys: {}, bookReplay: false, replayFutureBars: "dim", brokers: DEFAULT_UI_PREFS.brokers, chartPeriodTemplates: {}, tradeHighlight: DEFAULT_UI_PREFS.tradeHighlight, tradesMinWon: 0, whaleMinWon: 50_000_000, keepDateOnPeriodChange: false, crosshairSync: DEFAULT_UI_PREFS.crosshairSync, journalRules: [], helpTips: true, sounds: DEFAULT_UI_PREFS.sounds });
+  expect(toUiState(prefs, extra)).toEqual({ ...keptRaw, theme: "dark", placementMode: "canvas", orderSettings: DEFAULT_UI_PREFS.orderSettings, orderEntries: {}, hotkeys: {}, bookReplay: false, replayFutureBars: "dim", brokers: DEFAULT_UI_PREFS.brokers, chartPeriodTemplates: {}, tradeHighlight: DEFAULT_UI_PREFS.tradeHighlight, tradesMinWon: 0, whaleMinWon: 50_000_000, keepDateOnPeriodChange: false, crosshairSync: DEFAULT_UI_PREFS.crosshairSync, journalRules: [], journalTags: null, helpTips: true, sounds: DEFAULT_UI_PREFS.sounds });
 });
 
 test("옛 문서에 남은 profile은 화면 설정으로 읽지 않고 경고 없이 그대로 되돌려 쓴다", () => {

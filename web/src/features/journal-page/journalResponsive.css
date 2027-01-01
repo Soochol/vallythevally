@@ -2,7 +2,8 @@
   .jrn-studio, .jrn-studio[data-side] { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; row-gap: var(--s5); }
   .jrn-studio::before, .jrn-studio[data-side]::after { display: none; }
   .jrn-detail-col, .jrn-side-col { padding-top: var(--s5); border-top: 1px solid var(--line); }
-  .jrn-fills, .jrn-symbol-memos { max-height: 144px; }
+  .jrn-rounds-area { height: auto; }
+  .jrn-rounds { flex: none; max-height: 420px; }
   .jrn-where { padding: var(--s6) var(--s5) calc(var(--s6) + var(--s5)); }
   .jrn-rows { max-height: 340px; }
   .jrn-chart-box { flex: none; height: 400px; }
@@ -18,7 +19,6 @@
   .jrn-pt-conds { grid-template-columns: minmax(0, 1fr); }
   .jrn-pt-cols, .jrn-pt-row { grid-template-columns: minmax(0, 1.2fr) minmax(40px, 0.8fr) 24px 36px minmax(60px, 1fr); gap: var(--s1); }
   .jrn-pt-pv i { display: none; }
-  .jrn-d-foot { grid-template-columns: minmax(0, 1fr); gap: var(--s5); }
   .jrn-step-label { min-width: 0; }
   .jrn-psec-tbl { display: none; }
   .jrn-psec-cards { display: block; }
@@ -34,7 +34,7 @@
   .jrn-rows { max-height: none; overflow-y: visible; margin: 0; }
   .jrn-d-head-right { flex-wrap: wrap; gap: var(--s2); min-width: 0; max-width: 100%; }
   .jrn-d-head-right .ui-seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
-  .jrn-fills, .jrn-symbol-memos { max-height: none; overflow-y: visible; }
+  .jrn-rounds, .jrn-fills { max-height: none; overflow-y: visible; }
   .jrn-chart-box { flex: none; height: min(56dvh, 400px); }
   .jrn-row { grid-template-columns: auto minmax(0, 1fr) auto; min-height: 54px; padding: var(--s2); }
   .jrn-icon-btn,

@@ -3,7 +3,6 @@
 .jrn-tabs button:hover { color: var(--text-2); }
 .jrn-tabs button[aria-current="page"] { background: var(--raised); color: var(--text); font-weight: 600; }
 
-.jrn-list-held { margin-right: auto; font-size: var(--fs-xs); color: var(--text-3); }
 .jrn-held-failed { margin: var(--s2) 0; font-size: var(--fs-xs); color: var(--text-3); }
 
 .jrn-replay-range { accent-color: var(--text); }

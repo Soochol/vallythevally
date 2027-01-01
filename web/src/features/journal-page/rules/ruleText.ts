@@ -1,4 +1,5 @@
 import { formatCompactWon, formatMinutes, formatWon } from "../journalEngine";
+import { tagName } from "../journalTags";
 import { parsePatternFilter, patternFilterLabel } from "../journalPatternConditions";
 import type { SimulatedTrade } from "./ruleEngine";
 import { DAY_END, DAY_START, type RuleSpec } from "./ruleModel";
@@ -28,7 +29,7 @@ export function ruleName(spec: RuleSpec, symbolName: SymbolName): string {
     case "cool":
       return `잃으면 ${spec.minutes}분 쉬기`;
     case "tags":
-      return spec.tags.length === 0 ? "태그 사지 않기" : `${spec.tags.map((tag) => `#${tag}`).join(", ")} 사지 않기`;
+      return spec.tags.length === 0 ? "태그 사지 않기" : `${spec.tags.map((tag) => `#${tagName(tag)}`).join(", ")} 사지 않기`;
     case "symbols":
       return spec.codes.length === 0 ? "종목 사지 않기" : `${spec.codes.map(symbolName).join(", ")} 사지 않기`;
     case "pattern":
@@ -62,7 +63,7 @@ export function ruleValue(spec: RuleSpec, symbolName: SymbolName): string {
     case "hold":
       return `${spec.minutes}분`;
     case "tags":
-      return spec.tags.join(", ");
+      return spec.tags.map(tagName).join(", ");
     case "symbols":
       return spec.codes.map(symbolName).join(", ");
     case "pattern":

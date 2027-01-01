@@ -13,7 +13,8 @@ import { PeriodStep } from "../income/PeriodStep";
 import { formatWon } from "../journalEngine";
 import type { PatternIndex } from "../journalPatternConditions";
 import { useJournalStore } from "../journalStore";
-import { DEFAULT_TAGS, type JournalNote, type JournalTrade } from "../journalTypes";
+import { useJournalTags } from "../journalTags";
+import type { JournalNote, JournalTrade } from "../journalTypes";
 import { pnlTone } from "../pnlTone";
 import { ChangedTrades } from "./ChangedTrades";
 import { RuleAddMenu } from "./RuleAddMenu";
@@ -83,12 +84,13 @@ export function RulesView({ allTrades, held, trades, notes, patterns, range, fir
   const saveFailed = usePersistStore((s) => s.saves.ui.kind === "failed") && !demo;
   const names = useMemo(() => new Map(allTrades.map((trade) => [trade.code, trade.name])), [allTrades]);
   const symbolName = useCallback((code: string) => names.get(code) ?? code, [names]);
+  const { shownKeys } = useJournalTags();
   const choices = useMemo<RuleChoices>(
     () => ({
-      tags: [...new Set([...DEFAULT_TAGS, ...trades.flatMap((trade) => tagsOf(trade))])],
+      tags: [...new Set([...shownKeys, ...trades.flatMap((trade) => tagsOf(trade))])],
       symbols: [...names].sort((a, b) => a[1].localeCompare(b[1], "ko")),
     }),
-    [trades, tagsOf, names],
+    [shownKeys, trades, tagsOf, names],
   );
   const combined = useMemo(() => run(rules), [run, rules]);
   const results = useMemo(() => [...combined.trades].sort((a, b) => a.trade.exitOrd - b.trade.exitOrd), [combined]);

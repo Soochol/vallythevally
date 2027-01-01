@@ -125,13 +125,15 @@ test("수익 현황은 체결을 받기 전에 실현손익으로 손익과 월�
   kiwoom.apiAnswer = (request) => realized(request) ?? fills(request);
   await openDirectJournal(page, kiwoom);
   await page.goto("/journal/analytics");
+  await expect(page.getByTestId("income-period")).toHaveText("2026년 6월");
   await page.getByRole("button", { name: "월간", exact: true }).click();
   const net = 20 * 2_000 - COST.fee - COST.tax;
   await expect(page.getByTestId("income-total")).toContainText(`+${net.toLocaleString("ko-KR")}원`);
   await expect(page.getByTestId("income-row-2026-06-01")).toContainText(net.toLocaleString("ko-KR"));
   await expect(page.getByTestId("income-row-2026-06-01")).toContainText("—");
   await expect(page.getByTestId("journal-all-fills")).toBeVisible();
-  expect(fillDaysAsked(kiwoom).filter((day) => day < "20261001")).toEqual([]);
+  const openedMonthAndBuys = (day: string) => day >= "20260501" && day < "20260701";
+  expect(fillDaysAsked(kiwoom).filter((day) => day < "20261001" && !openedMonthAndBuys(day))).toEqual([]);
 });
 
 test("키움 계좌는 오래된 기간의 손익도 묻는다", async ({ page, context, scenario, kiwoom, gateway }) => {

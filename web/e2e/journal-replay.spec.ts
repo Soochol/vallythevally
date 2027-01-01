@@ -44,21 +44,21 @@ async function openReplay({ page, context, scenario, kiwoom, gateway }: Rig, sto
 const clock = (page: Page) => page.getByTestId("journal-replay-clock");
 const chart = (page: Page) => page.getByTestId("journal-candle-chart");
 
-async function clickFillPill(page: Page, side: "buy" | "sell"): Promise<void> {
+async function clickFillMark(page: Page, side: "buy" | "sell"): Promise<void> {
   const box = (await chart(page).boundingBox())!;
   const rows = Array.from({ length: Math.floor(box.height / 12) }, (_, index) => box.y + index * 12 + 6);
   for (const y of side === "buy" ? rows.reverse() : rows) {
-    for (let x = box.x + 40; x < box.x + box.width - 80; x += 50) {
+    for (let x = box.x + 8; x < box.x + box.width - 80; x += 16) {
       await page.mouse.move(x, y);
       if ((await chart(page).locator("[data-over-fill=true]").count()) === 0) continue;
       await page.mouse.click(x, y);
       return;
     }
   }
-  throw new Error("차트에 체결 점이 없습니다");
+  throw new Error("차트에 체결 세모가 없습니다");
 }
 
-test("호가 복기를 누르면 산 날 장 시작에 멈춘 호가가 보이고, 매수점을 누르면 산 때로 옮긴다", async ({ page, context, scenario, kiwoom, gateway }) => {
+test("호가 복기를 누르면 산 날 장 시작에 멈춘 호가가 보이고, 매수 세모를 누르면 산 때로 옮긴다", async ({ page, context, scenario, kiwoom, gateway }) => {
   await openReplay({ page, context, scenario, kiwoom, gateway }, true);
   const column = page.getByTestId("journal-replay-column");
   await expect(column).toHaveAttribute("data-state", "book");
@@ -67,7 +67,7 @@ test("호가 복기를 누르면 산 날 장 시작에 멈춘 호가가 보이�
   await expect(column.getByTestId("journal-replay-book")).toBeVisible();
   await expect(page.getByTestId("journal-replay-holding")).toHaveText("보유 없음");
 
-  await clickFillPill(page, "buy");
+  await clickFillMark(page, "buy");
   await expect(clock(page)).toHaveText("11.25 09:00:12");
   await page.getByRole("button", { name: "다음 체결" }).click();
   await expect(clock(page)).toHaveText("11.25 09:02:07");

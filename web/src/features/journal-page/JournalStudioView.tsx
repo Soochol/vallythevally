@@ -6,7 +6,6 @@ import { FillsTable } from "./FillsTable";
 import { fillOfKey, keyedFills } from "./journalFills";
 import { codeOfSelection, openingBuyDay } from "./symbolHistory";
 import { mergedSale, openStatus, symbolRows, type SymbolRow } from "./symbolRows";
-import { SymbolMemos } from "./SymbolMemos";
 import type { SymbolHistoryStatus } from "./useSymbolHistory";
 import { JournalSummaryBand } from "./JournalSummaryBand";
 import { JournalTopBar } from "./JournalTopBar";
@@ -21,7 +20,7 @@ import {
   tradeRetPct,
 } from "./journalEngine";
 import { useJournalStore } from "./journalStore";
-import { periodLabel as periodLabelOf } from "./pickedPeriod";
+import { periodLabel as periodLabelOf, periodName } from "./pickedPeriod";
 import type { JournalBar, JournalFill, JournalNote, JournalSummary, JournalTf, JournalTrade } from "./journalTypes";
 import { HistoryGapState, type HistoryGap } from "./HistoryGapState";
 import { BookRun } from "./replay/BookRun";
@@ -37,6 +36,7 @@ import { SaleDetail } from "./SaleDetail";
 import { symbolNamesOf, symbolOptionsOf } from "./symbolOptions";
 import { TradeDetailHead } from "./TradeDetail";
 import { TradeList } from "./TradeList";
+import { TradeRounds } from "./TradeRounds";
 import type { NoteSaveState } from "./usePublicJournalNotes";
 import { useSelectionStore } from "../../stores/selection";
 import { useStudioShortcuts } from "./useStudioShortcuts";
@@ -79,6 +79,7 @@ interface FillPick {
 interface TfPick {
   readonly code: string;
   readonly replaying: boolean;
+  readonly onePicked: boolean;
   readonly tf: JournalTf;
 }
 
@@ -138,6 +139,7 @@ export function JournalStudioView({
   const toggleTradeTag = useJournalStore((s) => s.toggleTradeTag);
 
   const [highlightKey, setHighlightKey] = useState<string | null>(null);
+  const [pointed, setPointed] = useState<JournalTrade | null>(null);
   const [resetTick, setResetTick] = useState(0);
   const [savedFlash, setSavedFlash] = useState(false);
   const [bars, setBars] = useState<readonly JournalBar[]>([]);
@@ -195,20 +197,16 @@ export function JournalStudioView({
   const nearTrade = pickedTrade ?? latestTrade;
   const focus = useMemo(() => (nearTrade === null ? NO_TRADES : [nearTrade]), [nearTrade]);
   const manyDays = symbolSoldDays > 1 || new Set(activeTrades.map((trade) => trade.exitDay)).size > 1;
-  const minuteTf = (trades: readonly JournalTrade[]): JournalTf => {
-    const wanted = tfOverride ?? autoTfForTrades(trades);
-    return wanted === "D" ? "1" : wanted;
+  const minuteTf = (trades: readonly JournalTrade[], forLong: JournalTf): JournalTf => {
+    const wanted = tfOverride === null || tfOverride === "D" ? autoTfForTrades(trades) : tfOverride;
+    return wanted === "D" ? forLong : wanted;
   };
-  const activeTf: JournalTf =
-    tfPick !== null && tfPick.code === code && tfPick.replaying === replaying
-      ? tfPick.tf
-      : replaying
-        ? minuteTf(focus)
-        : manyDays
-          ? "D"
-          : (tfOverride ?? autoTfForTrades(activeTrades));
+  const onePicked = pickedTrade !== null && activeTrades.length > 1;
+  const wholeTf: JournalTf = manyDays ? "D" : (tfOverride ?? autoTfForTrades(activeTrades));
+  const chosenTf = tfPick !== null && tfPick.code === code && tfPick.replaying === replaying && tfPick.onePicked === onePicked ? tfPick.tf : null;
+  const activeTf: JournalTf = chosenTf ?? (replaying ? minuteTf(focus, "1") : onePicked && wholeTf === "D" ? minuteTf(focus, "10") : wholeTf);
   const chooseTf = (tf: JournalTf) => {
-    if (code !== null) setTfPick({ code, replaying, tf });
+    if (code !== null) setTfPick({ code, replaying, onePicked, tf });
     setTf(tf);
   };
 
@@ -218,6 +216,7 @@ export function JournalStudioView({
   const selectionIdentity = selectedTrade?.id ?? code ?? "";
   useEffect(() => {
     setHighlightKey(null);
+    setPointed(null);
   }, [selectionIdentity]);
 
   const periodLabel = periodLabelOf(period, range, today);
@@ -249,7 +248,7 @@ export function JournalStudioView({
   };
   const pickFill = (fill: JournalFill) => {
     if (replay.open) replay.seekFill(fill);
-    else if (pickedFill === fill) showAll();
+    else if (pickedFill === fill) setFillPick(null);
     else keepFill(fill);
   };
   const pickTrade = (trade: JournalTrade) => {
@@ -257,6 +256,10 @@ export function JournalStudioView({
     selectTrade(trade.id);
     const first = trade.buys[0];
     if (replay.open && first !== undefined) replay.seekFill(first);
+  };
+  const toggleTrade = (trade: JournalTrade) => {
+    if (onePicked && pickedTrade?.id === trade.id) showAll();
+    else pickTrade(trade);
   };
   const pickRow = (row: SymbolRow) => {
     setFillPick(null);
@@ -267,13 +270,21 @@ export function JournalStudioView({
     if (nearTrade === null) return [today, today];
     return [nearTrade.entryDay, nearTrade.held === undefined ? nearTrade.exitDay : today];
   }, [replaying, replay.day, nearTrade, today]);
+  const highlighted = useMemo<readonly JournalFill[] | null>(() => {
+    const fill = fillOfKey(fills, highlightKey);
+    if (fill !== null) return [fill];
+    return pointed === null ? null : [...pointed.buys, ...pointed.sells];
+  }, [fills, highlightKey, pointed]);
   const chartView = useMemo(
-    () => ({ focus, days: minuteDays, picked: activeTrades.length > 1 ? pickedTrade : null, pickedFill }),
-    [focus, minuteDays, activeTrades.length, pickedTrade, pickedFill],
+    () => ({ focus, days: minuteDays, picked: activeTrades.length > 1 ? pickedTrade : null, pickedFill, highlighted }),
+    [focus, minuteDays, activeTrades.length, pickedTrade, pickedFill, highlighted],
+  );
+  const openedFills = useMemo(
+    () => (selectedTrade === null ? [] : fills.filter(({ fill }) => selectedTrade.buys.includes(fill) || selectedTrade.sells.includes(fill))),
+    [fills, selectedTrade],
   );
   const selectedHeld = selectedTrade?.held === undefined ? null : selectedTrade;
   const shownHeld = selectedHeld ?? (selectedTrade === null && activeRow?.held === true ? (activeRow.trades[0] ?? null) : null);
-  const highlightFill = useMemo(() => fillOfKey(fills, highlightKey), [fills, highlightKey]);
 
   const triggerFlash = () => {
     setSavedFlash(true);
@@ -329,7 +340,7 @@ export function JournalStudioView({
     resetView: () => setResetTick((value) => value + 1),
     escape: () => {
       if (replay.started) replay.rewind();
-      else if (pickedTrade !== null && activeTrades.length > 1) showAll();
+      else if (onePicked) showAll();
       else clearFilter("*");
     },
     nextTrade: goNext,
@@ -377,6 +388,7 @@ export function JournalStudioView({
               heldRows={heldRows}
               heldNotice={held.notice}
               rows={soldRows}
+              soldPeriod={periodName(period, range, today)}
               saleStatusOf={saleStatusOf}
               sort={sort}
               activeKey={activeRow?.key ?? null}
@@ -405,7 +417,8 @@ export function JournalStudioView({
                     tf={activeTf}
                     onTf={chooseTf}
                     soldAlongside={shownHeld === null ? 0 : soldAlongside(shownHeld, allTrades)}
-                    onShowAll={pickedTrade !== null && activeTrades.length > 1 ? showAll : null}
+                    onShowAll={onePicked ? showAll : null}
+                    replay={replay}
                   />
 
                   <StudioChart
@@ -415,44 +428,34 @@ export function JournalStudioView({
                     tf={activeTf}
                     today={today}
                     afterCost={afterCost}
-                    highlightFill={highlightFill}
                     resetTick={resetTick}
                     onBars={setBars}
                     view={chartView}
                     onFill={pickFill}
-                    onBlank={showAll}
                   />
 
                   <ReplayTransport replay={replay} />
 
-                  <div className="jrn-d-foot">
-                    <FillsTable
-                      fills={fills}
-                      picked={pickedTrade}
-                      pickedKey={pickedKey}
-                      withAmount={!columnShown}
-                      highlightKey={highlightKey}
-                      onHighlight={setHighlightKey}
-                      onPick={pickFill}
-                    />
-                    {selectedTrade !== null && selectedNote !== null ? (
-                      <MemoPanel
-                        note={selectedNote}
-                        saveState={noteSaveStateOf?.(selectedTrade.id)}
-                        savedFlash={savedFlash}
-                        held={selectedHeld !== null}
-                        onToggleTag={toggleTag}
-                        onMemo={writeMemo}
-                        onFlush={() => onFlushMemo?.()}
-                      >
-                        {selectedHeld === null && (
-                          <BrokenRules trade={selectedTrade} allTrades={allTrades} held={holdings} notes={notes} patterns={patterns} afterCost={afterCost} demo={demoMode} today={today} />
-                        )}
-                      </MemoPanel>
-                    ) : (
-                      <SymbolMemos trades={activeTrades} notes={notes} afterCost={afterCost} onPick={pickTrade} />
+                  <TradeRounds trades={activeTrades} notes={notes} afterCost={afterCost} opened={selectedTrade} picked={pickedTrade} onToggle={toggleTrade} onPoint={setPointed}>
+                    {selectedTrade !== null && selectedNote !== null && (
+                      <>
+                        <FillsTable fills={openedFills} pickedKey={pickedKey} withAmount={!columnShown} highlightKey={highlightKey} onHighlight={setHighlightKey} onPick={pickFill} />
+                        <MemoPanel
+                          note={selectedNote}
+                          saveState={noteSaveStateOf?.(selectedTrade.id)}
+                          savedFlash={savedFlash}
+                          held={selectedHeld !== null}
+                          onToggleTag={toggleTag}
+                          onMemo={writeMemo}
+                          onFlush={() => onFlushMemo?.()}
+                        >
+                          {selectedHeld === null && (
+                            <BrokenRules trade={selectedTrade} allTrades={allTrades} held={holdings} notes={notes} patterns={patterns} afterCost={afterCost} demo={demoMode} today={today} />
+                          )}
+                        </MemoPanel>
+                      </>
                     )}
-                  </div>
+                  </TradeRounds>
                 </>
               )}
             </section>

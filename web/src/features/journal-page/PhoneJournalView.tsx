@@ -25,9 +25,9 @@ import { SALE_STATUS_TEXT, salePnl, saleRetPct, salesMatchingFilters, type OpenS
 import type { JournalPatternData } from "./journalPatternModel";
 import { PhoneJournalPatternSection } from "./PhoneJournalPatternSection";
 import { useJournalStore } from "./journalStore";
+import { useJournalTags } from "./journalTags";
 import { periodLabel as periodLabelOf } from "./pickedPeriod";
 import {
-  DEFAULT_TAGS,
   STYLE_SHORT,
   type JournalNote,
   type JournalPeriod,
@@ -252,14 +252,15 @@ export function PhoneJournalView({
     return [...map.entries()].sort((a, b) => a[1].localeCompare(b[1], "ko"));
   }, [periodTrades, held.period, filters.sym, symbolNames]);
 
+  const { shownKeys, nameOf } = useJournalTags();
   const availableTags = useMemo(() => {
-    const set = new Set<string>(DEFAULT_TAGS);
+    const set = new Set<string>(shownKeys);
     for (const trade of [...periodTrades, ...held.period]) {
       for (const tg of resolveNote(trade, notes).tags) set.add(tg);
     }
     if (filters.tag !== null) set.add(filters.tag);
     return [...set];
-  }, [periodTrades, held.period, notes, filters.tag]);
+  }, [shownKeys, periodTrades, held.period, notes, filters.tag]);
 
   const allFilteredSales = useMemo(() => salesMatchingFilters(sales, filters, "all"), [sales, filters]);
   const shownSales = useMemo(() => salesMatchingFilters(sales, filters, quick), [sales, filters, quick]);
@@ -591,7 +592,7 @@ export function PhoneJournalView({
                             <span className="phone-jrn-trade-left">
                               <span className="phone-jrn-trade-name">{trade.name}</span>
                               <span className="phone-jrn-trade-sub">
-                                {`${boughtDay}${formatMinutes(trade.entryMin)}${trade.entryDay === trade.exitDay ? "에" : "부터"} 삼 · ${trade.qty.toLocaleString("ko-KR")}주${firstTag === undefined ? "" : ` · #${firstTag}`}`}
+                                {`${boughtDay}${formatMinutes(trade.entryMin)}${trade.entryDay === trade.exitDay ? "에" : "부터"} 삼 · ${trade.qty.toLocaleString("ko-KR")}주${firstTag === undefined ? "" : ` · #${nameOf(firstTag)}`}`}
                               </span>
                             </span>
                             <span className={`phone-jrn-trade-right ${toneCssClass(pnl)}`}>
@@ -694,7 +695,7 @@ export function PhoneJournalView({
                       const note = resolveNote(trade, notes);
                       const firstTag = note.tags[0];
                       const subParts = [timeText, STYLE_SHORT[trade.styleIdx]];
-                      if (firstTag !== undefined) subParts.push(`#${firstTag}`);
+                      if (firstTag !== undefined) subParts.push(`#${nameOf(firstTag)}`);
                       return (
                         <button
                           key={trade.id}

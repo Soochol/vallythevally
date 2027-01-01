@@ -12,6 +12,7 @@ interface Props {
   readonly heldRows: readonly SymbolRow[];
   readonly heldNotice: string | null;
   readonly rows: readonly SymbolRow[];
+  readonly soldPeriod: string;
   readonly saleStatusOf: (sale: OpenSale) => SaleStatus;
   readonly sort: JournalSort;
   readonly activeKey: string | null;
@@ -27,14 +28,13 @@ interface Props {
 const toned = (value: number): string => (toneClass(value) === "" ? "" : `jrn-${toneClass(value)}`);
 const shares = (quantity: number): string => `${quantity.toLocaleString("ko-KR")}주`;
 
-function SectionHead({ title, note, rows }: { readonly title: string; readonly note: string; readonly rows: readonly SymbolRow[] }) {
-  const pnl = rows.reduce((sum, row) => sum + row.net, 0);
+function SectionHead({ title, basis, total }: { readonly title: string; readonly basis: string; readonly total: number | null }) {
   return (
     <div className="jrn-grp" role="presentation">
       <span>{title}</span>
       <span>
-        {`${note} `}
-        <span className={toned(pnl)}>{`${formatWon(pnl)}원`}</span>
+        {basis}
+        {total !== null && <span className={toned(total)}>{` ${formatWon(total)}원`}</span>}
       </span>
     </div>
   );
@@ -85,6 +85,7 @@ export function TradeList({
   heldRows,
   heldNotice,
   rows,
+  soldPeriod,
   saleStatusOf,
   sort,
   activeKey,
@@ -110,7 +111,6 @@ export function TradeList({
       {summary}
       <div className="jrn-list-top">
         <span className="jrn-list-count" data-testid="journal-list-count">{`${rows.length}종목`}</span>
-        {heldRows.length > 0 && <span className="jrn-list-held" data-testid="journal-held-count">{`보유 중 ${heldRows.length}종목`}</span>}
         <Segmented
           label="정렬"
           mode="pressed"
@@ -127,9 +127,9 @@ export function TradeList({
       <div className="jrn-rows" role="listbox" aria-label="매매 목록">
         <SlidingPlate soft />
         {heldNotice !== null && <p className="jrn-held-failed" role="status">{heldNotice}</p>}
-        {heldRows.length > 0 && <SectionHead title="보유 중" note="평가손익" rows={heldRows} />}
+        {heldRows.length > 0 && <SectionHead title="보유 중" basis="지금 평가손익" total={heldRows.length > 1 ? heldRows.reduce((sum, row) => sum + row.net, 0) : null} />}
         {heldRows.map(rowButton)}
-        {heldRows.length > 0 && rows.length > 0 && <SectionHead title="판 종목" note="실현손익" rows={rows} />}
+        {rows.length > 0 && <SectionHead title="판 종목" basis={`${soldPeriod} 실현손익`} total={null} />}
         {rows.map(rowButton)}
         {rows.length === 0 && heldRows.length === 0 && (heldNotice === null || filtered || syncing) && (
           <div className="jrn-empty" data-testid="journal-empty-state">

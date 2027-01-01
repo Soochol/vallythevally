@@ -2,11 +2,10 @@ import { useEffect, useRef } from "react";
 import { TableHead } from "../ui/ColHead";
 import { dayShortLabel, formatWon } from "./journalEngine";
 import type { KeyedFill } from "./journalFills";
-import type { JournalFill, JournalTrade } from "./journalTypes";
+import type { JournalFill } from "./journalTypes";
 
 interface Props {
   readonly fills: readonly KeyedFill[];
-  readonly picked: JournalTrade | null;
   readonly pickedKey: string | null;
   readonly withAmount: boolean;
   readonly highlightKey: string | null;
@@ -14,12 +13,11 @@ interface Props {
   readonly onPick: (fill: JournalFill) => void;
 }
 
-export function FillsTable({ fills, picked, pickedKey, withAmount, highlightKey, onHighlight, onPick }: Props) {
+export function FillsTable({ fills, pickedKey, withAmount, highlightKey, onHighlight, onPick }: Props) {
   const pickedRow = useRef<HTMLTableRowElement | null>(null);
   useEffect(() => {
     if (pickedKey !== null) pickedRow.current?.scrollIntoView?.({ block: "nearest" });
   }, [pickedKey]);
-  const inPicked = (fill: JournalFill) => picked === null || picked.buys.includes(fill) || picked.sells.includes(fill);
   return (
     <div className="jrn-fills-area">
       <h3>
@@ -42,7 +40,6 @@ export function FillsTable({ fills, picked, pickedKey, withAmount, highlightKey,
                 key={key}
                 ref={key === pickedKey ? pickedRow : undefined}
                 data-fill-highlighted={highlightKey === key || pickedKey === key ? "true" : undefined}
-                data-other={inPicked(fill) ? undefined : ""}
                 onMouseEnter={() => onHighlight(key)}
                 onClick={() => onPick(fill)}
               >

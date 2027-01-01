@@ -54,6 +54,7 @@ interface JournalStoreState {
   afterCost: boolean;
   filters: JournalFilters;
   income: IncomePeriod;
+  incomePicked: boolean;
   incomeHeld: boolean;
   rulesRange: DayRange | null;
   periodGrain: JournalPeriodGrain;
@@ -85,6 +86,7 @@ interface JournalStoreState {
   setFilter: <K extends JournalFilterKey>(key: K, value: JournalFilters[K]) => void;
   clearFilter: (key: JournalFilterKey | "*") => void;
   setIncome: (income: IncomePeriod) => void;
+  openIncomeMonth: (day: string) => void;
   setIncomeHeld: (held: boolean) => void;
   setRulesRange: (range: DayRange) => void;
   setPeriodGrain: (grain: JournalPeriodGrain) => void;
@@ -119,6 +121,7 @@ export const useJournalStore = create<JournalStoreState>((set) => ({
   afterCost: true,
   filters: EMPTY_FILTERS,
   income: openingIncomePeriod(todayKstIso()),
+  incomePicked: false,
   incomeHeld: false,
   rulesRange: null,
   periodGrain: "day",
@@ -214,7 +217,8 @@ export const useJournalStore = create<JournalStoreState>((set) => ({
         : { filters: { ...s.filters, [key]: null } },
     ),
 
-  setIncome: (income) => set({ income }),
+  setIncome: (income) => set({ income, incomePicked: true }),
+  openIncomeMonth: (day) => set((s) => (s.incomePicked ? s : { income: openingIncomePeriod(day) })),
   setIncomeHeld: (incomeHeld) => set({ incomeHeld }),
   setRulesRange: (rulesRange) => set({ rulesRange }),
   setPeriodGrain: (periodGrain) => set({ periodGrain }),
@@ -290,7 +294,7 @@ export const useJournalStore = create<JournalStoreState>((set) => ({
     saveJournalTf(tf);
     set({ tf });
   },
-  setDemoMode: (demoMode) => set({ demoMode, selection: null, income: (demoMode ? demoIncomePeriod : openingIncomePeriod)(todayKstIso()) }),
+  setDemoMode: (demoMode) => set({ demoMode, selection: null, incomePicked: false, income: (demoMode ? demoIncomePeriod : openingIncomePeriod)(todayKstIso()) }),
 
   requestPatterns: () => set((s) => (s.patternRequested ? s : { patternRequested: true })),
 

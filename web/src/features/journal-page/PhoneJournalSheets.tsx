@@ -19,8 +19,8 @@ import {
   tradeRetPct,
 } from "./journalEngine";
 import { fillOfKey, keyedFills } from "./journalFills";
+import { useJournalTags } from "./journalTags";
 import {
-  DEFAULT_TAGS,
   JOURNAL_TFS,
   type JournalFilters,
   type JournalNote,
@@ -187,6 +187,7 @@ export function PhoneJournalFilterSheet({
   onSetSort,
   onResetAll,
 }: PhoneJournalFilterSheetProps) {
+  const { nameOf } = useJournalTags();
   return (
     <PhoneBottomSheet
       open={open}
@@ -239,7 +240,7 @@ export function PhoneJournalFilterSheet({
               aria-pressed={filters.tag === tg}
               onClick={() => onSetTag(filters.tag === tg ? null : tg)}
             >
-              {`#${tg}`}
+              {`#${nameOf(tg)}`}
             </button>
           ))}
         </div>
@@ -334,6 +335,7 @@ export function PhoneJournalTradeSheet({
     setHighlightKey(null);
   }, [trade?.id]);
 
+  const { shownKeys, nameOf } = useJournalTags();
   const chartTrades = useMemo(() => (trade ? [trade] : []), [trade]);
   const noteSaveState = trade === null ? undefined : noteSaveStateOf?.(trade.id);
 
@@ -507,7 +509,7 @@ export function PhoneJournalTradeSheet({
               </p>
             )}
             <div className="phone-jrn-chip-wrap" role="group" aria-label="복기 태그">
-              {DEFAULT_TAGS.map((tg) => {
+              {shownKeys.map((tg) => {
                 const active = note?.tags.includes(tg) ?? false;
                 return (
                   <button
@@ -517,7 +519,7 @@ export function PhoneJournalTradeSheet({
                     aria-pressed={active}
                     onClick={() => onToggleTag(trade, tg)}
                   >
-                    {`#${tg}`}
+                    {`#${nameOf(tg)}`}
                   </button>
                 );
               })}

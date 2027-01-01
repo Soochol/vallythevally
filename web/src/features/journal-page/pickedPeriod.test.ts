@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from "vitest";
 import { buildPeriodPnlRows, computeHistoryQueryRange } from "./journalEngine";
 import { useJournalStore } from "./journalStore";
-import { periodLabel, periodOfRange } from "./pickedPeriod";
+import { periodLabel, periodOfRange, periodName } from "./pickedPeriod";
 
 const TODAY = "2026-12-11";
 const opening = useJournalStore.getState();
@@ -59,4 +59,14 @@ describe("매매복기의 직접 고른 기간", () => {
     });
     expect(rows.map(({ startDay, flag }) => [startDay, flag])).toEqual([["2026-08-01", "partial"], ["2026-09-01", null], ["2026-10-01", null]]);
   });
+});
+
+test("손익 기준에 적는 기간 이름은 오늘이 든 날과 주를 따로 부르고 지난 기간은 날짜로 적는다", () => {
+  const today = "2026-12-11";
+  expect(periodName({ type: "day", anchor: today }, [today, today], today)).toBe("오늘");
+  expect(periodName({ type: "week", anchor: today }, ["2026-12-07", "2026-12-11"], today)).toBe("이번 주");
+  expect(periodName({ type: "week", anchor: "2026-12-04" }, ["2026-11-30", "2026-12-04"], today)).not.toBe("이번 주");
+  expect(periodName({ type: "month", anchor: "2026-10-31" }, ["2026-10-01", "2026-10-31"], today)).toBe("10월");
+  expect(periodName({ type: "month", anchor: "2025-10-31" }, ["2025-10-01", "2025-10-31"], today)).toContain("2025");
+  expect(periodName({ type: "all", anchor: today }, ["2016-01-01", today], today)).toBe("전체");
 });

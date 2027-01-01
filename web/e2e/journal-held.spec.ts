@@ -51,7 +51,7 @@ test("사기만 한 종목은 산 주에 보유 중으로 열리고 메모를 �
   const held = page.getByTestId("journal-held-row-005930");
   await expect(held).toContainText("90주 보유");
   await expect(page.getByTestId("journal-list-count")).toHaveText("0종목");
-  await expect(page.getByTestId("journal-held-count")).toHaveText("보유 중 1종목");
+  await expect(page.getByRole("listbox", { name: "매매 목록" })).toContainText("보유 중지금 평가손익");
   await expect(page.getByTestId("journal-summary-net")).toContainText("0원");
   await expect(page.getByText("12.10 11:12 매수 · 90주 보유")).toBeVisible();
   await expect(page.getByTestId("journal-detail-pnl")).toContainText("평가손익");
@@ -71,6 +71,7 @@ test("일부만 판 종목은 판 수량과 남은 수량이 따로 보이고 �
   await expect(page.getByTestId("journal-list-count")).toHaveText("1종목");
   await expect(page.getByTestId("journal-summary-net")).toContainText("+8,480원");
   await expect(page.getByText("80주 보유 · 10주 매도")).toBeVisible();
+  await expect(page.getByRole("listbox", { name: "매매 목록" })).toContainText("판 종목이번 주 실현손익");
 
   await page.getByTestId("journal-go-analytics").click();
   await expect(page.getByTestId("income-period")).toHaveText("2026년 12월");
@@ -102,6 +103,18 @@ test("지난달에 사서 들고 있는 종목은 그 달을 열어도 그 뒤�
   await rail.getByRole("link", { name: "매매 복기", exact: true }).click();
   await expect(page.getByTestId("journal-period-label")).toContainText("2026년 11월");
   await expect(page.getByTestId("journal-held-row-005930")).toContainText("90주 보유");
+});
+
+test("이번 달에 판 종목이 없으면 수익 현황은 마지막으로 판 달로 열고, 기간을 고른 뒤에는 그대로 둔다", async ({ page, scenario, kiwoom, gateway }) => {
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await openWith({ page, scenario, kiwoom, gateway }, [BOUGHT, PART_SOLD], 80, "20261020");
+  await page.getByTestId("journal-go-analytics").click();
+  await expect(page.getByTestId("income-period")).toHaveText("2026년 10월");
+  await expect(page.getByTestId("income-total")).toContainText("+8,480원");
+  await page.getByRole("button", { name: "다음 기간", exact: true }).click();
+  await expect(page.getByTestId("income-period")).toHaveText("2026년 11월");
+  await expect(page.getByTestId("income-total")).toContainText("0원");
+  await expect(page.getByTestId("income-period")).toHaveText("2026년 11월");
 });
 
 test("잔고에 없는 종목은 보유 중으로 보이지 않는다", async ({ page, scenario, kiwoom, gateway }) => {

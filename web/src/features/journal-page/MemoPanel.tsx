@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import { DEFAULT_TAGS, type JournalNote } from "./journalTypes";
+import type { JournalNote } from "./journalTypes";
+import { TagPicker } from "./TagPicker";
 import type { NoteSaveState } from "./usePublicJournalNotes";
 
 interface Props {
@@ -34,20 +35,7 @@ export function MemoPanel(props: Props) {
         <p className="jrn-memo-error" role="alert" data-testid="journal-memo-error">{failed}</p>
       )}
       {children}
-      <div className="jrn-memo-tags">
-        {DEFAULT_TAGS.map((tag) => (
-          <button
-            key={tag}
-            type="button"
-            className="ui-chip jrn-m-tag"
-            data-size="xs"
-            aria-pressed={note.tags.includes(tag)}
-            onClick={() => onToggleTag(tag)}
-          >
-            {`#${tag}`}
-          </button>
-        ))}
-      </div>
+      <TagPicker picked={note.tags} onToggle={onToggleTag} />
       <textarea
         id={MEMO_INPUT_ID}
         data-testid="journal-memo-input"

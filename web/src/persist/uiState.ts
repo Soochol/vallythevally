@@ -18,6 +18,7 @@ import { DEFAULT_TRADE_HIGHLIGHT, isValidThresholdWon, parseTradeHighlight, type
 import { DEFAULT_WHALE_MIN_WON, isWhaleMinWon, type WhaleMinWon } from "../layout/windows/whaleThreshold";
 import { isMinAmountKey, minAmountWon } from "../feed/tradeTape";
 import { NO_JOURNAL_RULES, parseStoredJournalRules, type StoredJournalRules } from "./journalRules";
+import { parseStoredJournalTags, type StoredJournalTags } from "./journalTags";
 
 export type Theme = UiState["theme"];
 
@@ -58,6 +59,7 @@ export interface UiPrefs {
   crosshairSync: CrosshairSyncPref;
   sounds: SoundPrefs;
   journalRules: StoredJournalRules;
+  journalTags: StoredJournalTags | null;
   helpTips: boolean;
 }
 
@@ -86,6 +88,7 @@ export const DEFAULT_UI_PREFS: UiPrefs = {
   crosshairSync: DEFAULT_CROSSHAIR_SYNC,
   sounds: DEFAULT_SOUND_PREFS,
   journalRules: NO_JOURNAL_RULES,
+  journalTags: null,
   helpTips: true,
 };
 
@@ -108,7 +111,7 @@ export function parseUiState(raw: unknown): { prefs: UiPrefs; extra: UiExtra } {
     console.warn("UiState가 객체가 아니어서 기본값으로 엽니다", raw);
     return { prefs: DEFAULT_UI_PREFS, extra: {} };
   }
-  const { rightPanel: _rightPanel, panelWidth: _panelWidth, rightPanelWidth: _rightPanelWidth, lastLayoutId, theme, watchCollapsed: _watchCollapsed, recentSymbols, activeWatchlistId: _activeWatchlistId, mergedWatchLists: _mergedWatchLists, watchColumns, drawing, lastMinute, pinnedMinutes: _pinnedMinutes, collapsedWatchGroups: _collapsedWatchGroups, indicatorWindow: _indicatorWindow, layoutMode: _layoutMode, placementMode, venue, orderSettings, orderEntries, hotkeys, pageLink: _pageLink, bookReplay, replayFutureBars, brokers, chartPeriodTemplates, tradeHighlight, tradesMinAmount, tradesMinWon, whaleMinWon, keepDateOnPeriodChange, crosshairSync, sounds, journalRules, helpTips, coach: _coach, revision: _revision, ...extra } = raw as Record<string, unknown>;
+  const { rightPanel: _rightPanel, panelWidth: _panelWidth, rightPanelWidth: _rightPanelWidth, lastLayoutId, theme, watchCollapsed: _watchCollapsed, recentSymbols, activeWatchlistId: _activeWatchlistId, mergedWatchLists: _mergedWatchLists, watchColumns, drawing, lastMinute, pinnedMinutes: _pinnedMinutes, collapsedWatchGroups: _collapsedWatchGroups, indicatorWindow: _indicatorWindow, layoutMode: _layoutMode, placementMode, venue, orderSettings, orderEntries, hotkeys, pageLink: _pageLink, bookReplay, replayFutureBars, brokers, chartPeriodTemplates, tradeHighlight, tradesMinAmount, tradesMinWon, whaleMinWon, keepDateOnPeriodChange, crosshairSync, sounds, journalRules, journalTags, helpTips, coach: _coach, revision: _revision, ...extra } = raw as Record<string, unknown>;
   const bad: string[] = [];
   const pick = <T>(key: string, value: unknown, ok: (x: unknown) => x is T, fallback: T, missingOk = false): T => {
     if (ok(value)) return value;
@@ -130,8 +133,11 @@ export function parseUiState(raw: unknown): { prefs: UiPrefs; extra: UiExtra } {
   if (!parsedChartPeriodTemplates.clean) bad.push("chartPeriodTemplates");
   const parsedJournalRules = parseStoredJournalRules(journalRules);
   if (!parsedJournalRules.clean) bad.push("journalRules");
+  const parsedJournalTags = parseStoredJournalTags(journalTags);
+  if (!parsedJournalTags.clean) bad.push("journalTags");
   const prefs: UiPrefs = {
     journalRules: parsedJournalRules.rules,
+    journalTags: parsedJournalTags.tags,
     lastLayoutId: pick("lastLayoutId", lastLayoutId, (x): x is string | null => x === null || typeof x === "string", null),
     theme: "dark",
     recentSymbols: pick("recentSymbols", recentSymbols, isStringArray, [], true).slice(0, MAX_RECENT),
