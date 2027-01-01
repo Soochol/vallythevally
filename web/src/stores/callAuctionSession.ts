@@ -6,21 +6,15 @@ import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import type { Venue } from "../api/generated/Venue";
 import { secondOfDay } from "../feed/tradeTape";
 import {
-  activeCallAuction,
-  type CallAuctionKind,
-  type CallAuctionWindow,
   DAY_SECS,
   EMPTY_EXPECTED_POINTS,
-  isKrxCloseFilledOnDay,
   KST_OFFSET_SECS,
   kstDayOf,
 } from "./expectedHistory";
 import { expectedHistoryStore } from "./realtime";
 import { serverNow, useMarketSessionSeconds, useServerClock, useServerSeconds } from "../api/serverClock";
-import { useServerCalendarStore } from "../api/serverMode";
-import { tradingHoursForTime } from "../lib/marketSession";
-
-export { activeCallAuction, type CallAuctionKind, type CallAuctionWindow };
+import { callAuctionAt, type CallAuctionWindow, notBeforeKrxClose } from "../lib/callAuction";
+import { useTradingCalendar } from "./tradingCalendar";
 
 export type CallAuctionViewState =
   | { readonly kind: "inactive" }
@@ -61,18 +55,14 @@ export function useCallAuctionSession(
   expectedAt: UnixSeconds | null = null,
 ): CallAuctionViewState {
   const serverTimeOrigin = useServerClock((s) => s.serverTimeOrigin);
-  const tradingHours = useServerCalendarStore((state) => state.tradingHours);
+  const calendar = useTradingCalendar();
   const boundarySec = useMarketSessionSeconds(enabled, false);
-  const boundaryHours = tradingHoursForTime(boundarySec, tradingHours);
   const krxClosedAt = useKrxCloseFilledAt(code, kstDayOf(boundarySec), enabled);
-  const krxClosed = isKrxCloseFilledOnDay(krxClosedAt, boundarySec, boundaryHours);
-  const inAuction = enabled && activeCallAuction(boundarySec, venue, nxtEnabled, krxClosed, boundaryHours) !== null;
+  const market = { venue, nxtEnabled, krxClosedAt, calendar };
+  const inAuction = enabled && callAuctionAt(notBeforeKrxClose(boundarySec, krxClosedAt), market) !== null;
   const fastSec = useServerSeconds(inAuction);
   const nowSec = inAuction ? fastSec : boundarySec;
-  const nowHours = tradingHoursForTime(nowSec, tradingHours);
-  const nowKrxClosed = isKrxCloseFilledOnDay(krxClosedAt, nowSec, nowHours);
-
-  const auction = enabled ? activeCallAuction(nowSec, venue, nxtEnabled, nowKrxClosed, nowHours) : null;
+  const auction = enabled ? callAuctionAt(notBeforeKrxClose(nowSec, krxClosedAt), market) : null;
   const kstDay = kstDayOf(nowSec);
   const sessionKey = auction === null ? null : `${code}:${kstDay}:${auction.kind}`;
 

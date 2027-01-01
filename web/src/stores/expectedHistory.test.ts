@@ -5,7 +5,6 @@ import type { ViState } from "../api/generated/ViState";
 import { ApiRequestError } from "../api/http";
 import { type Connect, MarketSocket, type TransportEvents } from "../feed/marketSocket";
 import {
-  activeCallAuction,
   ExpectedHistoryStore,
   kstDayOf,
   MAX_CALL_AUCTION_POINTS,
@@ -13,6 +12,8 @@ import {
   MAX_EXPECTED_SESSIONS,
   MAX_VI_POINTS,
 } from "./expectedHistory";
+import { callAuctionAt } from "../lib/callAuction";
+import { WEEKDAY_CALENDAR } from "../lib/tradingCalendar";
 import { useServerModeStore } from "../api/serverMode";
 import { usePersistStore } from "./persist";
 import { ViBook } from "./viBook";
@@ -77,16 +78,16 @@ describe("activeCallAuction", () => {
     const t0845 = kstUnix(DAY1, "08:45:00");
     const t0850 = kstUnix(DAY1, "08:50:00");
 
-    expect(activeCallAuction(t0829, "krx", true)).toBeNull();
-    expect(activeCallAuction(t0830, "krx", true)?.kind).toBe("opening");
-    expect(activeCallAuction(t0845, "krx", true)?.kind).toBe("opening");
-    expect(activeCallAuction(t0845, "combined", true)).toBeNull();
-    expect(activeCallAuction(t0845, "combined", false)).toBeNull();
-    const combinedOpening = activeCallAuction(t0850, "combined", true);
+    expect(callAuctionAt(t0829, { venue: "krx", nxtEnabled: true, krxClosedAt: null, calendar: WEEKDAY_CALENDAR })).toBeNull();
+    expect(callAuctionAt(t0830, { venue: "krx", nxtEnabled: true, krxClosedAt: null, calendar: WEEKDAY_CALENDAR })?.kind).toBe("opening");
+    expect(callAuctionAt(t0845, { venue: "krx", nxtEnabled: true, krxClosedAt: null, calendar: WEEKDAY_CALENDAR })?.kind).toBe("opening");
+    expect(callAuctionAt(t0845, { venue: "combined", nxtEnabled: true, krxClosedAt: null, calendar: WEEKDAY_CALENDAR })).toBeNull();
+    expect(callAuctionAt(t0845, { venue: "combined", nxtEnabled: false, krxClosedAt: null, calendar: WEEKDAY_CALENDAR })).toBeNull();
+    const combinedOpening = callAuctionAt(t0850, { venue: "combined", nxtEnabled: true, krxClosedAt: null, calendar: WEEKDAY_CALENDAR });
     expect(combinedOpening?.kind).toBe("opening");
     expect(combinedOpening?.startSecond).toBe(8 * 3600 + 50 * 60);
-    expect(activeCallAuction(t0830, "krx", true)?.startSecond).toBe(8 * 3600 + 30 * 60);
-    expect(activeCallAuction(t0850, "nxt", true)).toBeNull();
+    expect(callAuctionAt(t0830, { venue: "krx", nxtEnabled: true, krxClosedAt: null, calendar: WEEKDAY_CALENDAR })?.startSecond).toBe(8 * 3600 + 30 * 60);
+    expect(callAuctionAt(t0850, { venue: "nxt", nxtEnabled: true, krxClosedAt: null, calendar: WEEKDAY_CALENDAR })).toBeNull();
   });
 });
 
@@ -684,7 +685,7 @@ describe("ExpectedHistoryStore", () => {
     });
     const book = new ViBook(socket);
     const csatByDate = { "20261124": { openMinute: 600, closeMinute: 990 } };
-    const store = new ExpectedHistoryStore(socket, book, undefined, () => csatByDate);
+    const store = new ExpectedHistoryStore(socket, book, undefined, () => ({ ...WEEKDAY_CALENDAR, tradingHours: csatByDate }));
     socket.start();
     const receive = (...messages: ServerMessage[]) => {
       for (const message of messages) links.at(-1)!.message(JSON.stringify(message));

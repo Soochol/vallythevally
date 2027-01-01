@@ -452,6 +452,14 @@ test("일목 교차 조건의 필요 봉 수는 선행스팬 이동분(displacem
   ).toBe(776);
 });
 
+test("개장 지연일의 첫 분봉과 마감 봉은 그날 거래 시간으로 확정 시각을 정한다", () => {
+  const ms = (clock: string): number => Date.parse(`2026-11-19T${clock}+09:00`);
+  const csat = { openMinute: 600, closeMinute: 990 };
+  const next = (barStart: number) => nextMinuteConfirm({ session: "open", periods: [{ period: "5m", barStart, confirmed: true }] }, "2026-11-19", "confirmed", undefined, csat);
+  expect(next(Date.parse("2026-11-18T15:30:00+09:00") / 1000)).toEqual({ period: "5m", barStart: ms("10:00:00") / 1000, confirmAtMs: ms("10:05:10") });
+  expect(next(ms("16:15:00") / 1000)).toEqual({ period: "5m", barStart: ms("16:30:00") / 1000, confirmAtMs: ms("16:31:10") });
+});
+
 test("nextMinuteConfirm은 장마감 동시호가 걸쳐 있는 봉과 60분봉 종료를 서버 확정 시각 규칙과 일치시킨다", () => {
   const sec = (hm: string) => Date.parse(`2026-12-03T${hm}:00+09:00`) / 1000;
   const ms = (hms: string) => Date.parse(`2026-12-03T${hms}+09:00`);

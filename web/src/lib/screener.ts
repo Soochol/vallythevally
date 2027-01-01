@@ -35,6 +35,7 @@ import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import type { UpdatePhase } from "../api/generated/UpdatePhase";
 import { KINDS } from "../chart/indicators/kinds";
 import { customClaim, type CustomCondition } from "./customCondition";
+import { DEFAULT_TRADING_HOURS, sessionSchedule, type TradingHours } from "./marketSession";
 import { formatKstClockSeconds } from "./time";
 import { MINUS } from "./format";
 import { object, particle, subject } from "./josa";
@@ -553,16 +554,12 @@ export interface NextMinuteConfirm {
   readonly confirmAtMs: number;
 }
 
-const REGULAR_OPEN_MIN = 9 * 60;
-const CONTINUOUS_END_MIN = 15 * 60 + 20;
-const CLOSING_AUCTION_BAR_MIN = 15 * 60 + 30;
-const REGULAR_SESSION_END_MIN = 15 * 60 + 31;
 const CONFIRM_MARGIN_SEC = 10;
 
-function nextRegularMinuteStart(startMin: number, step: number): number | null {
+function nextRegularMinuteStart(startMin: number, step: number, hours: TradingHours): number | null {
   const nextMin = startMin + step;
-  if (nextMin < CONTINUOUS_END_MIN) return nextMin;
-  const closingBucket = CLOSING_AUCTION_BAR_MIN - (CLOSING_AUCTION_BAR_MIN % step);
+  if (nextMin * 60 < sessionSchedule(hours).closingAuctionStart) return nextMin;
+  const closingBucket = hours.closeMinute - (hours.closeMinute % step);
   return startMin < closingBucket ? closingBucket : null;
 }
 
@@ -571,6 +568,7 @@ export function nextMinuteConfirm(
   asOf: KstDate,
   mode: MinuteBarMode,
   collectedAtSec?: UnixSeconds,
+  hours: TradingHours = DEFAULT_TRADING_HOURS,
 ): NextMinuteConfirm | null {
   if (mode !== "confirmed") return null;
   const allowClosedPending = basis.session === "closed" && collectedAtSec !== undefined;
@@ -582,10 +580,10 @@ export function nextMinuteConfirm(
     const step = MINUTE_STEP[item.period];
     const nextMin =
       item.barStart < todayMidnightSec
-        ? REGULAR_OPEN_MIN
-        : nextRegularMinuteStart(Math.floor((item.barStart - todayMidnightSec) / 60), step);
+        ? hours.openMinute
+        : nextRegularMinuteStart(Math.floor((item.barStart - todayMidnightSec) / 60), step, hours);
     if (nextMin === null) continue;
-    const endMin = Math.min(nextMin + step, REGULAR_SESSION_END_MIN);
+    const endMin = Math.min(nextMin + step, sessionSchedule(hours).closeMinuteEnd / 60);
     const confirmSec = todayMidnightSec + endMin * 60 + CONFIRM_MARGIN_SEC;
     if (allowClosedPending && collectedAtSec >= confirmSec) continue;
     const candidate: NextMinuteConfirm = {

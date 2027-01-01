@@ -224,7 +224,7 @@ function StockBookContent({
   }, [replay.kind, lastPrice, previousClose, onLivePrice]);
   const afterHours =
     replay.kind === "live"
-      ? visibleAfterHours(feed.afterHours?.totals ?? null, moment.nowSeconds, venue, nxtEnabled, moment.hours)
+      ? visibleAfterHours(feed.afterHours?.totals ?? null, moment.nowSeconds, venue, nxtEnabled, moment.calendar)
       : null;
   const { viState, auctionState } = useExpectedSessions({ code, venue, nxtEnabled, market, tracking: liveBookEnabled });
 

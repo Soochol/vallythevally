@@ -3,7 +3,8 @@ import type { SymbolKind } from "../../api/generated/SymbolKind";
 import type { Venue } from "../../api/generated/Venue";
 import type { ViState } from "../../api/generated/ViState";
 import { type BookState, type BookView, regularStrip, type StripTotals } from "../book/bookModel";
-import { isNxtAfterAuction, isRegularSession } from "../book/sessionWindows";
+import { callAuctionAt, notBeforeKrxClose } from "../../lib/callAuction";
+import { isRegularSession } from "../book/sessionWindows";
 import { type ReplayReference, replayReference, type ReplayView } from "../book-replay/replay";
 import { buildDefaultLadder, type LadderQuotes, type LadderRow, trimSinglePriceLevels } from "./ladder";
 import { type MarketMoment, singlePriceTradingOf } from "./marketMoment";
@@ -49,16 +50,16 @@ export interface ResolvedLadderMarket {
 
 export function resolveLadderMarket(input: LadderMarketInput): ResolvedLadderMarket {
   const { book, lastPrice, previousClose, fundamentals, symbolKind, venue, nxtEnabled, replay, moment, skipSpreadGap } = input;
-  const { nowSeconds, hours } = moment;
+  const { nowSeconds, calendar, krxClosedAt } = moment;
   const liveView = book.phase === "empty" ? null : book.view;
   const bounds: LadderBounds = { lower: fundamentals?.lowerLimit ?? null, upper: fundamentals?.upperLimit ?? null };
   const replayLocked = input.replayEnabled || replay.kind !== "live";
   const replayRef = replay.kind === "past" ? replayReference(replay.at, nowSeconds, { previousClose, bounds }, replay.previousClose) : null;
   const view = replay.kind === "live" ? liveView : replay.kind === "past" ? replay.book : null;
   const tickRule = tickRuleOf(symbolKind, view ? [...view.asks, ...view.bids].map((level) => level.price) : []);
-  const regularSession = isRegularSession(nowSeconds, hours);
-  const { krxClosed, venueVi, expected: liveExpected } = singlePriceTradingOf(liveView, venue, nxtEnabled, moment);
-  const nxtAuctionDepth = replay.kind === "live" && liveView !== null && isNxtAfterAuction(nowSeconds, venue, nxtEnabled, krxClosed, hours);
+  const regularSession = isRegularSession(nowSeconds, calendar);
+  const { auctionMarket, venueVi, expected: liveExpected } = singlePriceTradingOf(liveView, venue, nxtEnabled, moment);
+  const nxtAuctionDepth = replay.kind === "live" && liveView !== null && callAuctionAt(notBeforeKrxClose(nowSeconds, krxClosedAt), auctionMarket)?.kind === "nxt_after";
   const liveQuotes: LadderQuotes | null = liveView
     ? {
         asks: nxtAuctionDepth ? trimSinglePriceLevels(liveView.asks, "ask") : liveView.asks,

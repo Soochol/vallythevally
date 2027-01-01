@@ -12,15 +12,13 @@ import type { ViMarket } from "../api/generated/ViMarket";
 import type { ViState } from "../api/generated/ViState";
 import { getJson } from "../api/http";
 import { withReadRetry } from "../api/retry";
+import { type CallAuctionKind, callAuctionAt, callAuctionMarket, viForExpected } from "../lib/callAuction";
+import type { TradingCalendar } from "../lib/tradingCalendar";
 import { useServerCalendarStore } from "../api/serverMode";
 import type { FeedEvent, FeedRequest, MarketSocket, ViEvent } from "../feed/marketSocket";
-import { isMarketOpen } from "../lib/time";
 import { secondOfDay } from "../feed/tradeTape";
 import {
-  DEFAULT_TRADING_HOURS,
   sessionSchedule,
-  type TradingHours,
-  type TradingHoursByDate,
   tradingHoursForDay,
   tradingHoursForTime,
 } from "../lib/marketSession";
@@ -35,159 +33,6 @@ export const EMPTY_EXPECTED_POINTS: readonly ExpectedPoint[] = [];
 
 export const KST_OFFSET_SECS = 9 * 3600;
 export const DAY_SECS = 86_400;
-
-export const clockSec = (hour: number, minute: number): number => hour * 3600 + minute * 60;
-
-export type CallAuctionKind = "opening" | "closing" | "nxt_after";
-
-export interface CallAuctionWindow {
-  readonly kind: CallAuctionKind;
-  readonly market: ViMarket;
-  readonly tinyLabel: string;
-  readonly shortLabel: string;
-  readonly fullLabel: string;
-  readonly startSecond: number;
-  readonly endSecond: number;
-}
-
-interface CallAuctionWindowSpec extends CallAuctionWindow {
-  readonly combinedStartSecond: number;
-}
-
-function buildAuctionWindows(hours: TradingHours): readonly CallAuctionWindowSpec[] {
-  const schedule = sessionSchedule(hours);
-  return [
-    {
-      kind: "opening",
-      market: "krx",
-      tinyLabel: "장전",
-      shortLabel: "장전동시",
-      fullLabel: "장전 동시호가 · KRX",
-      startSecond: schedule.openingAuctionStart,
-      combinedStartSecond: schedule.combinedOpeningAuctionStart,
-      endSecond: schedule.regularOpen,
-    },
-    {
-      kind: "closing",
-      market: "krx",
-      tinyLabel: "장후",
-      shortLabel: "장후동시",
-      fullLabel: "장후 동시호가 · KRX",
-      startSecond: schedule.closingAuctionStart,
-      combinedStartSecond: schedule.closingAuctionStart,
-      endSecond: schedule.regularClose,
-    },
-    {
-      kind: "nxt_after",
-      market: "nxt",
-      tinyLabel: "애프터",
-      shortLabel: "애프터동시",
-      fullLabel: "애프터 동시호가 · NXT",
-      startSecond: schedule.regularClose,
-      combinedStartSecond: schedule.regularClose,
-      endSecond: schedule.nxtAfterAuctionEnd,
-    },
-  ];
-}
-
-const DEFAULT_AUCTION_WINDOWS: readonly CallAuctionWindowSpec[] = buildAuctionWindows(DEFAULT_TRADING_HOURS);
-
-function auctionWindowsFor(hours: TradingHours = DEFAULT_TRADING_HOURS): readonly CallAuctionWindowSpec[] {
-  if (
-    hours.openMinute === DEFAULT_TRADING_HOURS.openMinute &&
-    hours.closeMinute === DEFAULT_TRADING_HOURS.closeMinute
-  ) {
-    return DEFAULT_AUCTION_WINDOWS;
-  }
-  return buildAuctionWindows(hours);
-}
-
-function auctionSpecFor(kind: CallAuctionKind, hours: TradingHours = DEFAULT_TRADING_HOURS): CallAuctionWindowSpec {
-  return auctionWindowsFor(hours).find((window) => window.kind === kind)!;
-}
-
-export function callAuctionMarket(kind: CallAuctionKind): ViMarket {
-  return kind === "nxt_after" ? "nxt" : "krx";
-}
-
-export function activeCallAuction(
-  nowSec: UnixSeconds,
-  venue: Venue,
-  nxtEnabled: boolean,
-  krxClosed = false,
-  hours: TradingHours = DEFAULT_TRADING_HOURS,
-): CallAuctionWindow | null {
-  if (!isMarketOpen(nowSec)) return null;
-  const second = secondOfDay(nowSec);
-  const closingAuctionMaxEnd = sessionSchedule(hours).closingAuctionMaxEnd;
-  for (const window of auctionWindowsFor(hours)) {
-    if (window.market === "krx") {
-      if (venue === "nxt") continue;
-      const start = venue === "combined" ? window.combinedStartSecond : window.startSecond;
-      const inWindow =
-        (second >= start && second < window.endSecond) ||
-        (window.kind === "closing" && !krxClosed && second >= window.endSecond && second < closingAuctionMaxEnd);
-      if (inWindow) {
-        return start === window.startSecond ? window : { ...window, startSecond: start };
-      }
-    } else if (nxtEnabled && venue !== "krx") {
-      if (second >= window.startSecond && second < window.endSecond) return window;
-    }
-  }
-  return null;
-}
-
-export function isNxtAfterAuctionWindow(
-  time: UnixSeconds,
-  venue: Venue = "combined",
-  nxtEnabled = false,
-  krxClosed = false,
-  hours: TradingHours = DEFAULT_TRADING_HOURS,
-): boolean {
-  return activeCallAuction(time, venue, nxtEnabled, krxClosed, hours)?.kind === "nxt_after";
-}
-
-export function isKrxCombinedCallAuction(
-  time: UnixSeconds,
-  krxClosed = false,
-  hours: TradingHours = DEFAULT_TRADING_HOURS,
-): boolean {
-  return activeCallAuction(time, "combined", false, krxClosed, hours)?.market === "krx";
-}
-
-function viEventTime(vi: ViState): number {
-  return vi.releasedAt ?? vi.triggeredAt ?? -1;
-}
-
-export function isKrxCloseFilledOnDay(
-  krxClosedAt: UnixSeconds | null,
-  at: UnixSeconds,
-  hours: TradingHours = DEFAULT_TRADING_HOURS,
-): boolean {
-  return krxClosedAt !== null && kstDayOf(krxClosedAt) === kstDayOf(at) && secondOfDay(krxClosedAt) >= sessionSchedule(hours).regularClose;
-}
-
-export function viForExpected(
-  venue: Venue,
-  krxVi: ViState | null,
-  nxtVi: ViState | null,
-  nowSeconds?: UnixSeconds,
-  frameTime?: UnixSeconds | null,
-  krxClosed = false,
-  frameKrxClosed = krxClosed,
-  hours: TradingHours = DEFAULT_TRADING_HOURS,
-): ViState | null {
-  if (venue === "nxt") return nxtVi;
-  if (venue === "krx") return krxVi;
-  if (krxVi?.active) return krxVi;
-  const krxAuction =
-    (nowSeconds !== undefined && isKrxCombinedCallAuction(nowSeconds, krxClosed, hours)) ||
-    (frameTime !== undefined && frameTime !== null && isKrxCombinedCallAuction(frameTime, frameKrxClosed, hours));
-  if (krxAuction) return krxVi;
-  if (nxtVi?.active) return nxtVi;
-  if (krxVi !== null && nxtVi !== null && viEventTime(nxtVi) > viEventTime(krxVi)) return nxtVi;
-  return krxVi ?? nxtVi;
-}
 
 export function kstDayOf(unixSeconds: UnixSeconds): number {
   return Math.floor((unixSeconds + KST_OFFSET_SECS) / DAY_SECS);
@@ -315,17 +160,17 @@ export class ExpectedHistoryStore {
   private latestKstDay: number | null = null;
   private readonly viLookup: ViStateLookup | undefined;
   private readonly fetcher: ExpectedHistoryFetcher;
-  private readonly getTradingHours: () => TradingHoursByDate;
+  private readonly calendarNow: () => TradingCalendar;
 
   constructor(
     socket?: Pick<MarketSocket, "onVi"> & Partial<Pick<MarketSocket, "onFeedTap">>,
     viLookup?: ViStateLookup,
     fetcher: ExpectedHistoryFetcher = fetchExpectedHistory,
-    getTradingHours: () => TradingHoursByDate = () => useServerCalendarStore.getState().tradingHours,
+    calendarNow: () => TradingCalendar = useServerCalendarStore.getState,
   ) {
     this.viLookup = viLookup;
     this.fetcher = fetcher;
-    this.getTradingHours = getTradingHours;
+    this.calendarNow = calendarNow;
     socket?.onVi((event) => this.onEvent(event));
     socket?.onFeedTap?.((request, event) => this.onFeedTap(request, event));
   }
@@ -349,7 +194,7 @@ export class ExpectedHistoryStore {
   krxCloseFilledAtFor(code: SymbolCode, kstDay: number): UnixSeconds | null {
     const stored = this.krxCloseFilledAt.get(code);
     if (stored === undefined || kstDayOf(stored) !== kstDay) return null;
-    const hours = tradingHoursForDay(kstDay, this.getTradingHours());
+    const hours = tradingHoursForDay(kstDay, this.calendarNow().tradingHours);
     return secondOfDay(stored) >= sessionSchedule(hours).regularClose ? stored : null;
   }
 
@@ -358,7 +203,7 @@ export class ExpectedHistoryStore {
   }
 
   private recordKrxCloseFill(code: SymbolCode, at: UnixSeconds): boolean {
-    const hours = tradingHoursForTime(at, this.getTradingHours());
+    const hours = tradingHoursForTime(at, this.calendarNow().tradingHours);
     const regularClose = sessionSchedule(hours).regularClose;
     if (secondOfDay(at) < regularClose) return false;
     const day = kstDayOf(at);
@@ -380,7 +225,7 @@ export class ExpectedHistoryStore {
     if (request.kind === "trades" && event.type === "feed_trades") {
       const requestVenue = request.venue ?? "combined";
       const nxtEnabled = this.isNxtEnabled(request.symbol, requestVenue);
-      const tradingHours = this.getTradingHours();
+      const tradingHours = this.calendarNow().tradingHours;
       let changed = false;
       for (const trade of event.trades) {
         const isKrx =
@@ -396,26 +241,25 @@ export class ExpectedHistoryStore {
     }
     if (request.kind !== "book" || event.type !== "feed_book" || event.book.expected === null) return;
     const venue = request.venue ?? "combined";
-    const hours = tradingHoursForTime(event.book.t, this.getTradingHours());
-    const krxClosedAt = this.krxCloseFilledAtFor(request.symbol, kstDayOf(event.book.t));
-    const krxClosed = isKrxCloseFilledOnDay(krxClosedAt, event.book.t, hours) && krxClosedAt !== null && event.book.t >= krxClosedAt;
+    const market = {
+      venue,
+      nxtEnabled: this.isNxtEnabled(request.symbol, venue),
+      krxClosedAt: this.krxCloseFilledAtFor(request.symbol, kstDayOf(event.book.t)),
+      calendar: this.calendarNow(),
+    };
     if (this.viLookup !== undefined) {
       const selected = viForExpected(
-        venue,
         this.viLookup.get(request.symbol, "krx"),
         this.viLookup.get(request.symbol, "nxt"),
-        event.book.t,
-        event.book.t,
-        krxClosed,
-        krxClosed,
-        hours,
+        [event.book.t],
+        market,
       );
       if (selected?.active) {
         this.record(request.symbol, selected.market, selected.triggeredAt, event.book.expected, event.book.t);
         return;
       }
     }
-    const auction = activeCallAuction(event.book.t, venue, this.isNxtEnabled(request.symbol, venue), krxClosed, hours);
+    const auction = callAuctionAt(event.book.t, market);
     if (auction !== null) {
       this.recordCallAuction(request.symbol, auction.kind, event.book.expected, event.book.t);
     }
@@ -491,13 +335,8 @@ export class ExpectedHistoryStore {
     at: UnixSeconds,
   ): void {
     if (expected === null || !(expected.price > 0) || !Number.isFinite(expected.price)) return;
-    if (!isMarketOpen(at)) return;
-    const hours = tradingHoursForTime(at, this.getTradingHours());
-    const spec = auctionSpecFor(kind, hours);
-    const sec = secondOfDay(at);
-    const hardEnd = kind === "closing" ? sessionSchedule(hours).closingAuctionMaxEnd : spec.endSecond;
-    if (sec < spec.startSecond || sec >= hardEnd) return;
     const market = callAuctionMarket(kind);
+    if (callAuctionAt(at, { venue: market, nxtEnabled: true, krxClosedAt: null, calendar: this.calendarNow() })?.kind !== kind) return;
     const day = kstDayOf(at);
     if (this.latestKstDay !== null && day < this.latestKstDay) return;
     this.advanceDay(day);
@@ -593,7 +432,7 @@ export class ExpectedHistoryStore {
     const existing = this.sessions.get(key);
     const base = existing?.points ?? EMPTY_EXPECTED_POINTS;
     const rawMerged = mergeExpectedSeries(base, valid, maxPoints);
-    const dayHours = tradingHoursForDay(day, this.getTradingHours());
+    const dayHours = tradingHoursForDay(day, this.calendarNow().tradingHours);
     const closingOutcome =
       session.kind === "closing" &&
       session.outcome !== null &&

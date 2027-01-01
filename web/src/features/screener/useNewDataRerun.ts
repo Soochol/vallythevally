@@ -2,6 +2,8 @@ import { useEffect, useReducer, useRef } from "react";
 import type { MinuteBarMode } from "../../api/generated/MinuteBarMode";
 import type { ScreenerResult } from "../../api/generated/ScreenerResult";
 import { serverNow, useServerClock } from "../../api/serverClock";
+import { useServerCalendarStore } from "../../api/serverMode";
+import { tradingHoursForDate } from "../../lib/marketSession";
 import { nextMinuteConfirm } from "../../lib/screener";
 import { useScreenerStore } from "../../stores/screener";
 import type { LivePhase } from "./useScreenerLive";
@@ -9,7 +11,8 @@ import type { LivePhase } from "./useScreenerLive";
 function useDueMinuteBar(result: ScreenerResult | null, mode: MinuteBarMode): string | null {
   const origin = useServerClock((s) => s.serverTimeOrigin);
   const [wakes, wake] = useReducer((n: number) => n + 1, 0);
-  const next = result?.minuteBasis ? nextMinuteConfirm(result.minuteBasis, result.asOf, mode, result.collectionCompletedAt) : null;
+  const tradingHours = useServerCalendarStore((state) => state.tradingHours);
+  const next = result?.minuteBasis ? nextMinuteConfirm(result.minuteBasis, result.asOf, mode, result.collectionCompletedAt, tradingHoursForDate(result.asOf.replaceAll("-", ""), tradingHours)) : null;
   const due = next !== null && serverNow(origin) >= next.confirmAtMs;
   useEffect(() => {
     if (next === null || due) return;
