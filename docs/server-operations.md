@@ -231,6 +231,7 @@ python3 scripts/deploy.py --confirm <대상 커밋 앞 7자 이상>   # 실제 �
 2. **조건**: 그 커밋의 PR CI(`ci-ok`)가 초록이고, 개발 PC의 깨끗한 checkout을 그 커밋에 두고 돌린 **전체 e2e**(`python3 scripts/web.py e2e`, 옵션은 `--workers` 정도만)가 통과했어야 한다. 기록은 `target/web-runs/e2e-*/manifest.json`의 커밋·깨끗함·상태·명령으로 판정하고, `--quick`·`--changed`·spec 지정·`--grep`·`--shard` 실행은 세지 않는다. 다른 위치의 기록은 `--e2e-runs <폴더>`로 준다. 전체 e2e를 돌린 뒤 시험 코드(`web/e2e/`)만 바뀌었으면 전체를 다시 돌리지 않는다. `--dry-run`이 알려 주는 spec(그 실행에서 실패한 것, 바뀐 것, 바뀐 fixture를 쓰는 것)을 대상 커밋의 깨끗한 checkout에서 한 번에 돌려 통과하면 된다. 시험 파일을 지우거나 이름을 바꿨을 때, 정적 호스트·보고기·Playwright 설정이 쓰는 파일이 바뀌었을 때, 앞의 전체 실행이 끝까지 돌지 않았을 때는 전체를 다시 돌린다. 판정은 `scripts/deploy.py`의 `confirm_e2e`가 하고, 이유는 [ADR 0133](adr/0133-test-only-changes-reuse-the-last-full-e2e-run.md)에 있다.
 3. **서버 확인**: ssh로 닿는지, 서버 checkout에 커밋하지 않은 변경이 없는지, 지금 HEAD에서 대상으로 앞으로만 갈 수 있는지 본다. 되돌리기는 이전 커밋을 다시 배포하지 않고 revert PR을 머지해 배포한다([여러 사용자 서비스 배포](multiuser-deploy.md#배포-되돌리기)).
 4. **단계**: 빌드 폴더(`build_cwd`)를 대상으로 맞춰 1~3을 돌리고, 서버 checkout을 대상으로 맞춘 뒤(`main`에서 앞으로만) 4~8을 돌린다. 한 단계가 실패하면 그 자리에서 멈춘다. 빌드가 실패하면 서버 checkout과 실서버는 그대로다. 끝나면 `check_url`이 200인지 본다.
+5. **버전과 업데이트 글**: 버전은 한국 날짜(`2027.1.2`, 같은 날 두 번째는 `2027.1.2.2`)이고 `VALLY_APP_VERSION`으로 화면 빌드에 넘긴다. 배포가 끝나면 대상 커밋에 `v<버전>` 태그를 올리고, 바뀐 PR 가운데 `feat`·`fix`·`perf`로 업데이트 글 초안을 만든다. 초안은 개발 PC의 `~/.config/vally/catalog-token`(권한 600)에 있는 `TIKK_API_CATALOG_TOKEN` 값으로 서버 안에서 보낸다. 둘 중 하나가 실패하면 "주의" 줄만 남기고 배포는 성공으로 끝난다. 초안은 운영 화면의 공지·메시지 > 업데이트에서 고쳐 올려야 사용자에게 보인다. 이유는 [ADR 0164](adr/0164-big-updates-are-told-once-in-the-middle-and-versions-are-deploy-dates.md)에 있다.
 
 | 순서 | 단계 | 하는 일 |
 |---|---|---|
@@ -243,7 +244,7 @@ python3 scripts/deploy.py --confirm <대상 커밋 앞 7자 이상>   # 실제 �
 | 7 | `deploy/multiuser-install` | 공개 웹 폴더 맞춤, `tikk-api`·`tikk-feed` 재시작, 입구 응답 확인 |
 | 8 | `deploy/collector-restart` | 수집 시간 밖이면 바로, 안이면 마감 뒤로 예약해 재시작 |
 
-`vally-server`는 배포하지 않는다. 모든 단계에 `VALLY_DEPLOY_OPERATOR_SERVER=off`, 대상 커밋 `VALLY_DEPLOY_SHA`, 빌드 폴더 `VALLY_DEPLOY_BUILD_DIR`을 넘긴다. `multiuser-build`와 `collector-build`는 `VALLY_DEPLOY_SHA`가 빌드 폴더 HEAD와 다르면 멈추고, `release-copy`는 빌드 폴더와 서버 checkout 가운데 하나라도 다르면 멈춘다.
+`vally-server`는 배포하지 않는다. 모든 단계에 `VALLY_DEPLOY_OPERATOR_SERVER=off`, 버전 `VALLY_APP_VERSION`, 대상 커밋 `VALLY_DEPLOY_SHA`, 빌드 폴더 `VALLY_DEPLOY_BUILD_DIR`을 넘긴다. `multiuser-build`와 `collector-build`는 `VALLY_DEPLOY_SHA`가 빌드 폴더 HEAD와 다르면 멈추고, `release-copy`는 빌드 폴더와 서버 checkout 가운데 하나라도 다르면 멈춘다.
 
 `--prebuild`는 위의 **서버 확인** 뒤에 표의 1~3단계만 돌고 끝난다. CI와 e2e 조건을 보지 않으며 서버 checkout, 실행 중인 서비스, 공개 웹 폴더를 바꾸지 않는다. 전체 e2e가 통과한 뒤 같은 커밋을 `--confirm`으로 배포하면 끝난 빌드를 다시 쓴다. e2e가 실패해 새 커밋을 배포할 때는 `--prebuild`를 다시 돌리면 바뀐 부분만 빌드한다. 빌드 폴더를 나눈 이유는 [ADR 0126](adr/0126-releases-are-built-in-a-separate-server-checkout.md)에 있다.
 

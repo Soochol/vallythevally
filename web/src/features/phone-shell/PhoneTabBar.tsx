@@ -3,6 +3,9 @@ import type { ReactNode } from "react";
 import { Icon } from "../../ui/icons";
 import { CallMark } from "../community/CallMark";
 import { useUnseenCallIds } from "../community/chatCalls";
+import { useNewBuildStore } from "../../stores/newBuild";
+import { NewsDot } from "../whats-new/ReleaseNews";
+import { useUnreadCount } from "../whats-new/useReleaseNotes";
 import { PHONE_TABS, type PhoneTabId } from "./places";
 
 const FILL = "phone-tab-icon-fill";
@@ -33,6 +36,9 @@ export function PhoneTabBar({
   readonly onSelect: (id: PhoneTabId) => void;
 }) {
   const called = useUnseenCallIds().length > 0;
+  const unreadNews = useUnreadCount();
+  const newBuild = useNewBuildStore((s) => s.version !== null);
+  const news = newBuild || unreadNews > 0;
 
   return (
     <nav className="phone-tab-bar" aria-label="아래 메뉴" data-testid="phone-tab-bar">
@@ -52,7 +58,7 @@ export function PhoneTabBar({
             </Icon>
           </span>
           <span className="phone-bottom-bar-label">{tab.label}</span>
-          {tab.id === "me" && called && <CallMark />}
+          {tab.id === "me" && (called ? <CallMark /> : news && <NewsDot />)}
         </button>
       ))}
     </nav>

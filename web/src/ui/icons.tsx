@@ -320,6 +320,7 @@ export const WarningIcon = ({ size = 16 }: P) => (
     <path d="M12 10v4.5M12 17.2h.01" />
   </Icon>
 );
+export const SparkIcon = ({ size = 16 }: P) => <Icon size={size} path="M12 3.5c.9 4.9 3.1 7.1 8 8-4.9.9-7.1 3.1-8 8-.9-4.9-3.1-7.1-8-8 4.9-.9 7.1-3.1 8-8z" />;
 export const InfoIcon = ({ size = 16 }: P) => (
   <Icon size={size}>
     <circle cx="12" cy="12" r="8.5" />

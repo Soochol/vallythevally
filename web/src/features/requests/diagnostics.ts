@@ -1,3 +1,4 @@
+import { APP_VERSION } from "../../lib/appVersion";
 import type { ScreenContext } from "../../api/requests";
 import { isDesktopApp, readShellInfo } from "../../shell";
 import { labelOfPage, pageOfPath } from "../page-rail/pages";
@@ -8,7 +9,6 @@ export {
 } from "./screenTracker";
 
 export const DEFAULT_SCREEN_LABEL = "차트";
-const FALLBACK_APP_VERSION = "0.1.0";
 
 const PHONE_SCREEN_LABELS: Readonly<Record<string, string>> = {
   home: "시장",
@@ -79,10 +79,7 @@ export function describeBrowser(userAgent: string): string {
 }
 
 export function readWebAppVersion(): string {
-  const version = typeof __APP_VERSION__ === "string" && __APP_VERSION__.trim() !== ""
-    ? __APP_VERSION__.trim()
-    : FALLBACK_APP_VERSION;
-  return `웹 ${version}`;
+  return `웹 ${APP_VERSION}`;
 }
 
 export async function resolveClientAppVersion(): Promise<string> {

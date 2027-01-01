@@ -159,7 +159,7 @@ test("상세 머리에는 이 메뉴 이름이 붙은 뒤로 단추가 있고 �
 test("메뉴는 자주 바꾸는 순서로 놓이고 PC에서는 묶음 이름과 계정 머리가 없다", () => {
   open({ at: "home" });
   renderWithProviders(<SystemSettingsDialog />);
-  expect(screen.getAllByRole("tab").map(menuLabel)).toEqual(["화면", "소리", "단축키", "증권사 · 계좌", "계정", "데이터"]);
+  expect(screen.getAllByRole("tab").map(menuLabel)).toEqual(["화면", "소리", "단축키", "증권사 · 계좌", "계정", "데이터", "정보"]);
   const nav = screen.getByRole("navigation", { name: "시스템 설정 메뉴" });
   expect(nav.querySelector(".sys-nav-label, .sys-nav-who")).toBeNull();
 });
@@ -202,6 +202,7 @@ test("휴대폰 공용 설정에서는 단축키 메뉴와 화면 배율 안내�
     "증권사 · 계좌",
     "계정",
     "데이터",
+    "정보",
   ]);
   expect(screen.queryByRole("tab", { name: "단축키" })).toBeNull();
 

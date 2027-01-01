@@ -86,7 +86,7 @@ fn check_catalog_themes(themes: &[CatalogTheme]) -> Result<(), ApiError> {
     .map_err(|refusal| ApiError::invalid_request_message(refusal.reason()))
 }
 
-fn require_catalog_token(state: &AppState, headers: &HeaderMap) -> Result<(), ApiError> {
+pub(crate) fn require_catalog_token(state: &AppState, headers: &HeaderMap) -> Result<(), ApiError> {
     let Some(expected) = state.catalog_token() else { return Err(ApiError::not_found()) };
     if !service_env::bearer_matches(headers.get(AUTHORIZATION).and_then(|value| value.to_str().ok()), expected.expose()) {
         return Err(ApiError::unauthorized());

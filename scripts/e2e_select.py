@@ -22,6 +22,7 @@ MAX_SELECTED_TESTS = 150
 BROAD_IMPORT_THRESHOLD = 20
 
 FEATURE_SPEC_PREFIXES = {
+    "whats-new": ("whats-new", "account-menu", "alert-center"),
     "account": ("account-",),
     "account-menu": ("account-menu", "account-band", "direct-logout", "level-badge"),
     "alert-center": ("alert-center", "price-alerts", "community", "requests", "page-rail"),

@@ -30,6 +30,7 @@ mod orders_user;
 mod profile;
 mod read_limit;
 mod realtime_limits;
+mod release_notes;
 mod requests;
 mod screener_custom;
 mod script_assist;

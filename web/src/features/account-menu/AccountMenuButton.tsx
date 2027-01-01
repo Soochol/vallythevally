@@ -2,11 +2,13 @@ import { lazy, Suspense, useEffect, useRef } from "react";
 import { useAlertCenterStore } from "../../stores/alertCenter";
 import { unseenCount } from "../alert-center/receivedAlerts";
 import { useReceivedAlerts } from "../alert-center/useReceivedAlerts";
+import { useNewBuildStore } from "../../stores/newBuild";
 import { formatBadgeCount } from "../community/badgeCount";
 import { loadScreenPart, ScreenPartBoundary } from "../shell/screenPart";
 import { WarningIcon } from "../../ui/icons";
 import { Popover } from "../../ui/Popover";
 import { PopoverFrame } from "../overlay/PopoverFrame";
+import { ReleaseNews } from "../whats-new/ReleaseNews";
 import { AccountAvatar } from "./AccountAvatar";
 import type { AccountMenuView } from "./accountMenuView";
 import { MeProblems } from "./MeProblems";
@@ -25,6 +27,9 @@ function MeButton({ view, disabled }: { readonly view: AccountMenuView; readonly
   const shown = problems.filter(({ level }) => level !== "note");
   const loudest = shown[0];
   const problem = problemName(shown);
+  const newBuild = useNewBuildStore((s) => s.version !== null);
+  const quiet = loudest?.level !== "named" && !problems.some(({ alert }) => alert.id === "update");
+  const news = quiet && newBuild ? "새 버전" : null;
   const open = useAlertCenterStore((s) => s.open) && !disabled;
   const toggle = useAlertCenterStore((s) => s.toggle);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -40,7 +45,7 @@ function MeButton({ view, disabled }: { readonly view: AccountMenuView; readonly
       </PopoverFrame>
     </Popover>
   );
-  const label = [view.trigger.label, problem, unseen > 0 ? `안 본 알림 ${unseen}개` : null].filter((part) => part !== null).join(", ");
+  const label = [view.trigger.label, problem, news, unseen > 0 ? `안 본 알림 ${unseen}개` : null].filter((part) => part !== null).join(", ");
   return (
     <div className="acct-menu-anchor">
       <span role="status" className="sr-only">
@@ -65,6 +70,7 @@ function MeButton({ view, disabled }: { readonly view: AccountMenuView; readonly
             <span className="acct-problem-name">{problem}</span>
           </span>
         )}
+        {news !== null && <ReleaseNews text={news} />}
         <AccountAvatar mark={view.trigger.mark} dot={loudest?.level === "dot" ? "amber" : null} size={28} />
         {unseen > 0 && <span className="acct-count num" aria-hidden="true">{formatBadgeCount(unseen)}</span>}
       </button>

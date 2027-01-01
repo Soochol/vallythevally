@@ -1,11 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { isTypingTarget } from "../../lib/typingTarget";
-import { isReplayPlaying, useReplayStore } from "../../stores/replay";
 import { useSelectionStore } from "../../stores/selection";
 import { currentActionKeys } from "../../stores/ui";
 import { CloseIcon } from "../../ui/icons";
-import { hasBlockingLayer } from "../../ui/topLayer";
+import { isScreenBusy } from "../shell/screenBusy";
 import { type Box, placeTip, type TipSpot } from "./placeTip";
 import { isWorthTelling, maySpeak, readProgress, withLearned, withShown, writeProgress } from "./progress";
 import { TipLine } from "./TipLine";
@@ -29,16 +27,7 @@ const boxOf = (near: Element | Box): Box | null => {
   return near.isConnected && box.width > 0 && box.height > 0 ? box : null;
 };
 
-function isBusy(tip: TipId): boolean {
-  const { dialog, chartPop, indicatorWindow } = useSelectionStore.getState();
-  const editingConditions = tip === "screener-or" && dialog?.kind === "screen";
-  return (!editingConditions && (dialog !== null || hasBlockingLayer()))
-    || chartPop !== null
-    || indicatorWindow !== null
-    || isTypingTarget(document.activeElement)
-    || document.visibilityState === "hidden"
-    || [...useReplayStore.getState().replays.values()].some(isReplayPlaying);
-}
+const isBusy = (tip: TipId): boolean => isScreenBusy({ ignoresDialog: tip === "screener-or" && useSelectionStore.getState().dialog?.kind === "screen" });
 
 export function MomentHelp() {
   const [tip, setTip] = useState<ShownTip | null>(null);

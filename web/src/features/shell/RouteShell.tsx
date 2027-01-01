@@ -14,6 +14,7 @@ import { SunsetNotice } from "../sunset/SunsetNotice";
 import { lazyDialog } from "./lazyDialog";
 import { resolveSignedOutView } from "./signedOutRoute";
 import { Toast } from "../toast/Toast";
+import { ReleasePopupHost } from "../whats-new/ReleasePopupHost";
 
 interface RouteShellProps {
   children: ReactNode;
@@ -82,6 +83,7 @@ export function RouteShell({ children, signedOutRedirect = false, overlaysEnable
         <>
           <LazyHotkeySheet />
           <MomentHelpHost />
+          <ReleasePopupHost />
           <SystemSettingsDialog />
           {accountDialogs && (
             <>

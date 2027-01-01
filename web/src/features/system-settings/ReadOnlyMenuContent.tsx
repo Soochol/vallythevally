@@ -1,5 +1,6 @@
 import type { SystemSettings } from "../../api/generated/SystemSettings";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
+import { APP_VERSION } from "../../lib/appVersion";
 import { useSystemSettings } from "../../session/system";
 import { Attribution } from "../status/attribution";
 import { ErrorState, Skeleton } from "../overlay/State";
@@ -38,6 +39,7 @@ const ENTRY_GROUPS: Record<"general" | "data" | "about", (s: SystemSettings) => 
   ],
   about: (s) => [
     ["서버", [
+      ["화면 버전", APP_VERSION, true],
       ["서버 버전", s.serverVersion, true],
       ["접속 대상", targetName(s.kiwoomTarget, false)],
     ]],

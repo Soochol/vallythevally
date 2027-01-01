@@ -6,6 +6,7 @@ import { MeAlerts } from "../alert-center/MeAlerts";
 import { PopoverFrame } from "../overlay/PopoverFrame";
 import { clearRinging } from "../price-alerts/ringing";
 import { openSystemSettings } from "../system-settings/open";
+import { NewBuildCard } from "../whats-new/NewBuildCard";
 import type { AccountMenuView } from "./accountMenuView";
 import { LogoutConfirm } from "./LogoutConfirm";
 import { MeHead } from "./MeHead";
@@ -24,6 +25,7 @@ export function MePopover({ anchor, view, problems }: Props) {
   const logoutBusy = useRef(false);
   const logoutButton = useRef<HTMLButtonElement>(null);
   const focusBack = useRef(false);
+
 
   useEffect(() => {
     silenceAlerts();
@@ -59,6 +61,7 @@ export function MePopover({ anchor, view, problems }: Props) {
           onLogout={() => setConfirmingLogout(true)}
         />
         {problems.length > 0 && <MeProblems problems={problems} onClose={close} />}
+        {!problems.some(({ alert }) => alert.id === "update") && <NewBuildCard />}
         <MeAlerts />
       </PopoverFrame>
       {confirmingLogout && (

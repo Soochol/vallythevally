@@ -256,6 +256,7 @@ fn router_admitting(config: ApiConfig, store: Store, signer: TicketSigner, clock
         .merge(crate::ops::routes(state.clone()))
         .merge(crate::community::routes())
         .merge(crate::requests::routes())
+        .merge(crate::release_notes::routes())
         .merge(crate::admission::signup::routes())
         .fallback(|| async { ApiError::not_found() })
         .method_not_allowed_fallback(|| async { ApiError::method_not_allowed() })
