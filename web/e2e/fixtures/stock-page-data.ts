@@ -4,6 +4,7 @@ import type { Fundamentals } from "../../src/api/generated/Fundamentals";
 import type { InvestorDay } from "../../src/api/generated/InvestorDay";
 import type { InvestorNetSharesDay } from "../../src/api/generated/InvestorNetSharesDay";
 import type { StockStory } from "../../src/api/generated/StockStory";
+import type { StockStoryAnswer } from "../../src/api/generated/StockStoryAnswer";
 import type { Scenario } from "../harness";
 import { seedHeatmapThemes } from "./heatmap-data";
 
@@ -76,8 +77,17 @@ const INVESTOR_DATES = WEEKDAYS.slice(-60).map((t) => new Date((t + 9 * 3_600) *
 
 const symbolRead = (name: string) => (url: URL): boolean => url.pathname === `/api/symbols/${STOCK}/${name}`;
 
-export function serveStockPage(scenario: Scenario, story: StockStory | null): void {
-  scenario.reply(symbolRead("story"), { body: { story } });
+export const OLDER_STORIES: readonly StockStory[] = [
+  { ...STORY, date: "2026-11-02", type: "이익은 느는데 외면받음", title: "이익은 늘었지만 외국인이 팔고 있습니다", lead: "10월 말까지 외국인 순매도가 이어졌습니다.", events: STORY.events.slice(0, 1) },
+  { ...STORY, date: "2026-10-26", type: "방향을 찾는 중", title: "3분기 실적 발표를 기다리고 있습니다", lead: "실적이 나오기 전까지 주가가 좁게 움직였습니다.", events: [] },
+];
+
+export function serveStockPage(scenario: Scenario, story: StockStory | null, older: readonly StockStory[] = []): void {
+  const stories = story === null ? [] : [story, ...older];
+  scenario.on(symbolRead("story"), (request) => {
+    const wanted = new URL(request.url()).searchParams.get("date");
+    return { body: { story: stories.find(({ date }) => wanted === null || date <= wanted) ?? null, editions: stories.map(({ date, title }) => ({ date, title })) } satisfies StockStoryAnswer };
+  });
   scenario.on((url) => url.pathname === "/api/bars" && url.searchParams.get("period") === "D", (request) => {
     const params = new URL(request.url()).searchParams;
     const symbol = params.get("symbol")!;

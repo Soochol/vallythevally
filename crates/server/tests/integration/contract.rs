@@ -741,6 +741,7 @@ fn generated_typescript_matches_the_committed_files() {
         generated::<StockStoryEvent>(),
         generated::<StockStoryWatch>(),
         generated::<StockStory>(),
+        generated::<StockStoryEdition>(),
         generated::<StockStoryAnswer>(),
         generated::<MarketBriefUnit>(),
         generated::<MarketBriefMarket>(),
