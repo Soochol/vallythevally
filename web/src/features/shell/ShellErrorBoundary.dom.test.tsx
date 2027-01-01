@@ -5,6 +5,7 @@ import { useServerModeStore } from "../../api/serverMode";
 import { takeDefaultOpenRequest } from "../../persist/defaultOpen";
 import { installAppApiSession } from "../../session/apiSession";
 import { useAccountStore } from "../../stores/account";
+import { useNewBuildStore } from "../../stores/newBuild";
 import { errorResponse, stubFetch } from "../../test/domHarness";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 
@@ -16,14 +17,16 @@ vi.mock("../../persist/boot", () => ({
   suspendSetup: persistMocks.suspendSetup,
 }));
 
-import { SHELL_ERROR_TITLE, ShellErrorBoundary, ShellErrorScreen } from "./ShellErrorBoundary";
+import { OLD_BUILD_TITLE, SHELL_ERROR_TITLE, ShellErrorBoundary, ShellErrorScreen } from "./ShellErrorBoundary";
 
 resetDomAfterEach();
 
 beforeEach(() => {
   installDomShims();
   sessionStorage.clear();
+  useNewBuildStore.setState({ version: null });
   persistMocks.suspendSetup.mockClear();
+  stubFetch(() => new Response(null, { status: 404 }));
 });
 
 afterEach(() => {
@@ -84,6 +87,26 @@ describe("오류 보내기", () => {
     submit();
     await act(async () => {});
     expect(calls.filter((call) => call.method === "POST")).toHaveLength(1);
+  });
+
+  test("서버가 새 버전이면 오류 신고 대신 새로 고침을 권한다", async () => {
+    stubFetch(() => Response.json({ version: "9999.1.1" }));
+    const reload = vi.fn();
+    render(<ShellErrorScreen error={new Error("boom")} reload={reload} />);
+
+    expect(await screen.findByRole("heading", { name: OLD_BUILD_TITLE })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "오류 보내기" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "새로 고침" }));
+    expect(reload).toHaveBeenCalledOnce();
+  });
+
+  test("신고를 쓰는 중에 새 버전을 알게 되어도 쓴 설명이 남는다", () => {
+    render(<ShellErrorScreen error={new Error("boom")} />);
+    toggle();
+    fireEvent.change(description(), { target: { value: "길게 쓴 설명" } });
+    act(() => useNewBuildStore.setState({ version: "9999.1.1" }));
+
+    expect(description().value).toBe("길게 쓴 설명");
   });
 
   test("로그인이 끝나 보내지 못해도 이유와 쓴 설명이 남는다", async () => {

@@ -1,8 +1,9 @@
-import { Component, type ErrorInfo, type ReactNode, useState } from "react";
+import { Component, type ErrorInfo, type ReactNode, useEffect, useState } from "react";
 import { usePublicMode } from "../../api/serverMode";
 import { suspendSetup } from "../../persist/boot";
 import { requestDefaultOpen } from "../../persist/defaultOpen";
 import { useAccountStore } from "../../stores/account";
+import { checkNewBuild, useNewBuildStore } from "../../stores/newBuild";
 import { BrandLogo } from "../brand";
 import { isPageShown } from "../page-rail/pages";
 import { errorText } from "../requests/errorRequest";
@@ -10,6 +11,7 @@ import { ShellErrorSend } from "./ShellErrorSend";
 import "./shellStates.css";
 
 export const SHELL_ERROR_TITLE = "화면을 그리다 문제가 생겼습니다";
+export const OLD_BUILD_TITLE = "새 버전이 나왔습니다";
 
 type CopyState = "idle" | "copied" | "failed";
 
@@ -22,6 +24,9 @@ export function ShellErrorScreen({ error, reload = () => location.reload() }: { 
   const publicMode = usePublicMode();
   const signedIn = useAccountStore((s) => s.status?.state === "signed_in");
   const canSend = sending !== "unopened" || isPageShown("requests", publicMode, { signedIn });
+  const newBuild = useNewBuildStore((s) => s.version !== null);
+  const oldBuild = newBuild && sending === "unopened";
+  useEffect(() => void checkNewBuild(), []);
   const copyReport = () => navigator.clipboard.writeText(report).then(() => setCopy("copied"), () => setCopy("failed"));
   const openDefault = () => {
     suspendSetup();
@@ -32,13 +37,15 @@ export function ShellErrorScreen({ error, reload = () => location.reload() }: { 
     <main role="alert" aria-labelledby="shell-error-title" className="shell-error">
       <div className="shell-error-card">
         <span className="shell-error-brand"><BrandLogo /></span>
-        <h1 id="shell-error-title">{SHELL_ERROR_TITLE}</h1>
-        <p>저장된 레이아웃과 관심종목은 지워지지 않았습니다. 다시 불러와도 같은 문제가 나면 기본 화면으로 열어 보세요. 기본 화면에서 바꾼 것은 저장하지 않습니다.</p>
+        <h1 id="shell-error-title">{oldBuild ? OLD_BUILD_TITLE : SHELL_ERROR_TITLE}</h1>
+        <p>{oldBuild
+          ? "이 탭은 이전 버전이라 화면을 그리지 못했습니다. 새로 고침하면 새 버전으로 열립니다. 저장된 레이아웃과 관심종목은 그대로입니다."
+          : "저장된 레이아웃과 관심종목은 지워지지 않았습니다. 다시 불러와도 같은 문제가 나면 기본 화면으로 열어 보세요. 기본 화면에서 바꾼 것은 저장하지 않습니다."}</p>
         <div className="shell-error-actions">
-          <button type="button" className="btn-primary btn-lg" onClick={reload}>다시 불러오기</button>
-          <button type="button" className="btn btn-lg" onClick={openDefault}>기본 화면으로 열기</button>
-          <button type="button" className="btn-ghost btn-lg" onClick={() => void copyReport()}>{COPY_LABEL[copy]}</button>
-          {canSend && (
+          <button type="button" className="btn-primary btn-lg" onClick={reload}>{oldBuild ? "새로 고침" : "다시 불러오기"}</button>
+          {!oldBuild && <button type="button" className="btn btn-lg" onClick={openDefault}>기본 화면으로 열기</button>}
+          {!oldBuild && <button type="button" className="btn-ghost btn-lg" onClick={() => void copyReport()}>{COPY_LABEL[copy]}</button>}
+          {!oldBuild && canSend && (
             <button type="button" className="btn-ghost btn-lg" aria-expanded={sending === "sent" ? undefined : sending === "open"} disabled={sending === "sent"} onClick={() => setSending(sending === "open" ? "folded" : "open")}>
               {sending === "sent" ? "보냈습니다" : "오류 보내기"}
             </button>
