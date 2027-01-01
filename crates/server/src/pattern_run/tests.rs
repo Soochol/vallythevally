@@ -26,6 +26,7 @@ fn bars_request(code: &str, start: KstDate, end: KstDate) -> PatternSimilarReque
             code: code.to_string(),
             start: WireDate(start),
             end: WireDate(end),
+            bar_count: None,
         },
         filters: Some(SimilarWindowFilters::default()),
         until_date: None,
@@ -189,6 +190,7 @@ async fn features_reference_supports_existing_self_exclusion_and_missing_stock()
             align: false,
             dir: SimilarDirectionFilter::Any,
             scope: SimilarScopeFilter::SelfOnly,
+            same_dates: true,
             ..SimilarWindowFilters::default()
         }),
         until_date: None,
@@ -277,7 +279,7 @@ async fn excluded_kinds_are_left_out_of_every_scope_but_the_stock_itself() {
     let request = |scope: SimilarScopeFilter, exclude: Vec<ExcludeKind>| {
         let mut request = bars_request("300000", days[100], days[104]);
         request.max_results = Some(MAX_RESULTS_LIMIT);
-        *filters_mut(&mut request) = SimilarWindowFilters { align: false, dir: SimilarDirectionFilter::Any, scope, exclude, ..SimilarWindowFilters::default() };
+        *filters_mut(&mut request) = SimilarWindowFilters { align: false, dir: SimilarDirectionFilter::Any, scope, exclude: Some(exclude), ..SimilarWindowFilters::default() };
         request
     };
     let scanned = async |scope, exclude| service.search(edition.clone(), request(scope, exclude), "op").await.unwrap();
@@ -292,11 +294,66 @@ async fn excluded_kinds_are_left_out_of_every_scope_but_the_stock_itself() {
     let same_market = scanned(SimilarScopeFilter::Market, vec![ExcludeKind::Etf, ExcludeKind::Preferred]).await;
     assert!(!same_market.matches.is_empty() && same_market.matches.iter().all(|m| ["300004", "300005"].contains(&m.code.as_str())));
 
+    let unset = async |code: &str| {
+        let mut request = bars_request(code, days[100], days[104]);
+        request.max_results = Some(MAX_RESULTS_LIMIT);
+        filters_mut(&mut request).align = false;
+        filters_mut(&mut request).dir = SimilarDirectionFilter::Any;
+        service.search(edition.clone(), request, "op").await.unwrap()
+    };
+    let from_stock = unset("300004").await;
+    assert_eq!(from_stock.exclude, [ExcludeKind::Etf, ExcludeKind::Etn]);
+    assert!(!from_stock.matches.is_empty() && from_stock.matches.iter().all(|m| !["300000", "300002"].contains(&m.code.as_str())));
+    let from_etf = unset("300000").await;
+    assert!(from_etf.exclude.is_empty());
+    assert_eq!(from_etf.scanned.total, everything.scanned.total);
+
     let itself = scanned(SimilarScopeFilter::SelfOnly, vec![ExcludeKind::Etf]).await;
     assert!(!itself.matches.is_empty() && itself.matches.iter().all(|m| m.code == "300000"));
 
     let refused = service.search(edition.clone(), request(SimilarScopeFilter::All, vec![ExcludeKind::Managed]), "op").await;
     assert!(refused.is_err());
+}
+
+#[tokio::test]
+async fn cases_sharing_dates_with_the_reference_appear_only_when_asked() {
+    let days = open_days(KstDate::new(2024, 1, 2).unwrap(), 150);
+    let (_dir, store) = walk_mixed_markets(10, &days);
+    let edition = load_edition(&store);
+    let service = PatternService::default();
+    let shares = |m: &PatternMatchItem| m.end.0 >= days[100] && m.start.0 <= days[104];
+    let found = async |same_dates| {
+        let mut request = bars_request("300000", days[100], days[104]);
+        request.until_date = Some(WireDate(days[106]));
+        request.max_results = Some(MAX_RESULTS_LIMIT);
+        let filters = filters_mut(&mut request);
+        filters.align = false;
+        filters.dir = SimilarDirectionFilter::Any;
+        filters.same_dates = same_dates;
+        service.search(edition.clone(), request, "op").await.unwrap()
+    };
+
+    let past = found(false).await;
+    assert!(!past.matches.is_empty() && !past.matches.iter().any(shares));
+    assert!(found(true).await.matches.iter().any(shares));
+}
+
+#[tokio::test]
+async fn a_reference_past_the_last_day_moves_back_to_the_latest_bars() {
+    let days = open_days(KstDate::new(2024, 1, 2).unwrap(), 150);
+    let later = open_days(days[149].add_days(1), 2);
+    let (_dir, store) = market(10, &days);
+    let edition = load_edition(&store);
+    let service = PatternService::default();
+    let mut request = bars_request("300000", days[147], later[1]);
+    assert!(service.search(edition.clone(), request.clone(), "op").await.is_err());
+
+    let PatternReferenceInput::Bars { bar_count, .. } = &mut request.reference else { unreachable!() };
+    *bar_count = Some(5);
+    let moved = service.search(edition.clone(), request, "op").await.unwrap();
+    assert_eq!(moved.reference.bar_count, 5);
+    assert_eq!(moved.reference.start, Some(WireDate(days[145])));
+    assert_eq!(moved.reference.end, Some(WireDate(days[149])));
 }
 
 #[tokio::test]

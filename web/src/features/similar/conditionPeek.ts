@@ -25,6 +25,7 @@ export function leavesUnder(patch: FilterPatch, { reference, lastDay }: PeekBasi
   if (patch.dir === "all" && match.dirMismatches > 0) return true;
   if (patch.dir === "most" && match.dirMismatches > Math.floor(reference.barCount / MOST_SAME_ALLOWS_ONE_IN)) return true;
   if (patch.scope === "self" && match.code !== reference.code) return true;
+  if (patch.sameDates === false && reference.start !== null && reference.end !== null && match.end >= reference.start && match.start <= reference.end) return true;
   if (patch.period !== undefined && lastDay !== null && match.end < yearsBefore(lastDay, Number.parseInt(patch.period, 10))) return true;
   return false;
 }

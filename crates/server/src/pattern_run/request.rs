@@ -49,6 +49,7 @@ pub(super) enum ParsedReference {
         code: StockCode,
         start: KstDate,
         end: KstDate,
+        bar_count: Option<u32>,
     },
     Features {
         code: Option<StockCode>,
@@ -87,18 +88,18 @@ pub(super) fn parse_request(request: PatternSimilarRequest) -> Result<ParsedRequ
     }
     let until_date = request.until_date.map(|d| d.0);
     let filters = request.filters.unwrap_or_default();
-    if filters.exclude.iter().any(|kind| kind.is_status()) {
+    if filters.exclude.iter().flatten().any(|kind| kind.is_status()) {
         return Err(ApiFailure::bad_request("exclude에는 종목 종류만 넣을 수 있습니다"));
     }
 
     let reference = match request.reference {
-        PatternReferenceInput::Bars { code, start, end } => {
+        PatternReferenceInput::Bars { code, start, end, bar_count } => {
             let code = StockCode::parse(&code)
                 .map_err(|_| ApiFailure::bad_request(format!("종목코드 형식이 아닙니다: {code}")))?;
             if start.0 > end.0 {
                 return Err(ApiFailure::bad_request(format!("기준 시작일({})이 종료일({})보다 늦습니다", start.0, end.0)));
             }
-            ParsedReference::Bars { code, start: start.0, end: end.0 }
+            ParsedReference::Bars { code, start: start.0, end: end.0, bar_count }
         }
         PatternReferenceInput::Features { code, name, start, end, market, exclude_self, bars, frame } => {
             let code = code

@@ -167,7 +167,7 @@ function commitSelection(
   if (!startBar || !endBar) return;
   const start = kstIsoDate(startBar.t) as KstDate;
   const end = kstIsoDate(endBar.t) as KstDate;
-  void useSimilarStore.getState().searchByBars(targetWinId, { code: expectedSymbol, start, end });
+  void useSimilarStore.getState().searchByBars(targetWinId, { code: expectedSymbol, start, end, barCount: count });
 }
 
 function draftTagFor(snap: ChartViewportSnapshot, draft: DraftSelection): DraftTag | null {

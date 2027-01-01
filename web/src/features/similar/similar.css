@@ -190,6 +190,10 @@
   opacity: 0.28;
 }
 
+.sim-row-thumb {
+  flex: none;
+}
+
 .sim-row-name {
   flex: 0 1 auto;
   min-width: 0;

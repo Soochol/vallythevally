@@ -6,4 +6,4 @@ import type { SimilarScopeFilter } from "./SimilarScopeFilter";
 import type { SimilarSlopeFilter } from "./SimilarSlopeFilter";
 import type { SimilarVolumeFilter } from "./SimilarVolumeFilter";
 
-export type SimilarWindowFilters = { align: boolean, pos: boolean, dtw: boolean, vol: SimilarVolumeFilter, slope: SimilarSlopeFilter, slope60: boolean, barPosition: boolean, dir: SimilarDirectionFilter, period: SimilarPeriodFilter, scope: SimilarScopeFilter, exclude?: Array<ExcludeKind>, };
+export type SimilarWindowFilters = { align: boolean, pos: boolean, dtw: boolean, vol: SimilarVolumeFilter, slope: SimilarSlopeFilter, slope60: boolean, barPosition: boolean, dir: SimilarDirectionFilter, period: SimilarPeriodFilter, scope: SimilarScopeFilter, sameDates?: boolean, exclude?: Array<ExcludeKind>, };

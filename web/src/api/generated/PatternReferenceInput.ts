@@ -4,4 +4,4 @@ import type { Market } from "./Market";
 import type { PatternBarFeature } from "./PatternBarFeature";
 import type { PatternTrendFrame } from "./PatternTrendFrame";
 
-export type PatternReferenceInput = { "kind": "bars", code: string, start: KstDate, end: KstDate, } | { "kind": "features", code?: string, name?: string, start?: KstDate, end?: KstDate, market?: Market, excludeSelf?: boolean, bars: Array<PatternBarFeature>, frame: PatternTrendFrame, };
+export type PatternReferenceInput = { "kind": "bars", code: string, start: KstDate, end: KstDate, barCount?: number, } | { "kind": "features", code?: string, name?: string, start?: KstDate, end?: KstDate, market?: Market, excludeSelf?: boolean, bars: Array<PatternBarFeature>, frame: PatternTrendFrame, };

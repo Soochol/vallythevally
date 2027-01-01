@@ -18,6 +18,7 @@ struct ScanContext<'a> {
     prepared: &'a PreparedQuery,
     ref_loc: Option<ReferenceLocation>,
     cell_range: Option<(u32, u32)>,
+    excluded_cells: Option<(u32, u32)>,
     sep: usize,
     max_per_stock: usize,
 }
@@ -55,6 +56,7 @@ pub fn search_with_cancel(
         prepared: &prepared,
         ref_loc: query.location(),
         cell_range: filters.cell_range,
+        excluded_cells: filters.excluded_cells,
         sep: prepared.window_len().max(scoring.min_separation_bars),
         max_per_stock: scoring.max_per_stock,
     };
@@ -280,6 +282,13 @@ fn scan_stock(
         {
             continue;
         }
+        let start_bar = end_bar + 1 - n;
+        if let Some((first, last)) = ctx.excluded_cells
+            && cells[start_bar] <= last
+            && cells[end_bar] >= first
+        {
+            continue;
+        }
         if !prepared.matches_frame(packed) {
             continue;
         }
@@ -289,7 +298,6 @@ fn scan_stock(
             continue;
         }
 
-        let start_bar = end_bar + 1 - n;
         let Some(outcome) = prepared.score_window(&features[start_bar..=end_bar], dir_windows[end_bar])
         else {
             continue;

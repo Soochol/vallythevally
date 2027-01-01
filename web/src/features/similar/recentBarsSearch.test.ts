@@ -40,7 +40,7 @@ describe("runRecentBarsSearch 429 retry", () => {
     await vi.advanceTimersByTimeAsync(3_500);
     await p1;
     expect(calls).toBe(2);
-    expect(searchByBars).toHaveBeenCalledTimes(1);
+    expect(searchByBars).toHaveBeenCalledExactlyOnceWith("s1", { code: "005930", start: "2026-11-16", end: "2026-11-20", barCount: 5 });
     expect(toast).not.toHaveBeenCalled();
 
     let failCalls = 0;

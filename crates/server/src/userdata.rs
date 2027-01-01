@@ -1620,7 +1620,8 @@ mod tests {
             dir: crate::api::SimilarDirectionFilter::Most,
             period: crate::api::SimilarPeriodFilter::OneYear,
             scope: crate::api::SimilarScopeFilter::Market,
-            exclude: vec![crate::api::ExcludeKind::Etf, crate::api::ExcludeKind::Preferred],
+            same_dates: true,
+            exclude: Some(vec![crate::api::ExcludeKind::Etf, crate::api::ExcludeKind::Preferred]),
         };
         let updated = vec![
             chart("c", "005930", Some(Venue::Krx)),
