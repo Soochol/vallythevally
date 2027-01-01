@@ -35,6 +35,7 @@ import { preservesTickReplay } from "../features/tick-replay/scope";
 import { copyDisplayBars, displayLength, type FetchPage, filterRegularHistory, type History } from "./barFeed";
 import { type JumpAnchor, type JumpOutcome } from "./barJump";
 import { ChartMatchedDay } from "./chartMatchedDay";
+import { type ChartMoment, drawsRealtime, followsMarket, hidesToday, showsNow } from "./chartMoment";
 import { ChartTickReplay } from "./chartTickReplay";
 import { ChartTimeTravel } from "./chartTimeTravel";
 import { ChartMicroFeeds } from "./microFeeds";
@@ -513,7 +514,7 @@ export class ChartController {
       fetchDaySummary: deps.fetchDaySummary ?? fetchDaySummary,
       now: deps.now ?? (() => Math.floor(serverNow(useServerClock.getState().serverTimeOrigin) / 1000)),
       regularDailyActive: (view) => this.regularDailyActiveFor(view),
-      suppressed: () => this.tickReplay.isActive() || this.timeTravel.isPastView(),
+      suppressed: () => hidesToday(this.moment()),
       tokens: this.tokens,
     });
     this.dayLevels.reattach(this.main.api);
@@ -532,7 +533,7 @@ export class ChartController {
         return view ? fetchLatest(this.seriesKey(view), signal) : Promise.reject(new ApiRequestError("internal", "열린 봉 열이 없습니다"));
       },
       replace: () => {
-        if (this.disposed || this.tickReplay.isActive() || this.feed.activeDate !== null || this.view === null) {
+        if (this.disposed || !followsMarket(this.moment()) || this.view === null) {
           this.savedMode.replaceFailed();
           return;
         }
@@ -1001,8 +1002,17 @@ export class ChartController {
     this.legendScheduler.scheduleLegendPaint();
   }
 
+  private moment(): ChartMoment {
+    return {
+      bars: this.tickReplay.isActive() ? "replay" : this.savedMode?.active ? "saved" : "live",
+      past: this.timeTravel.isPastView(),
+      cutoffHeld: this.timeTravel.isCutoffBlockingRealtime(),
+      jumped: this.feed.activeDate !== null,
+    };
+  }
+
   private showsLiveQuoteOf(symbol: SymbolCode): boolean {
-    return !this.tickReplay.isActive() && symbol === this.view?.symbol && !this.savedMode?.active && !this.timeTravel.isPastView();
+    return symbol === this.view?.symbol && showsNow(this.moment());
   }
 
   private shownExpectedQuote(): Quote | null {
@@ -1500,21 +1510,18 @@ export class ChartController {
   }
 
   private onRealtime(raw: History, bar: Bar, kind: "live" | "confirmed"): void {
-    if (!this.tickReplay.isActive() && this.savedMode.active) {
+    const moment = this.moment();
+    if (moment.bars === "saved") {
       useOutageStore.getState().noteRecovery();
       return;
     }
     this.shown.rawHistory = raw;
-    if (this.tickReplay.isActive()) {
+    if (moment.bars === "replay") {
       this.tickReplay.onRealtime(raw);
       return;
     }
     useOutageStore.getState().noteServed();
-    if (this.timeTravel.isCutoffBlockingRealtime()) {
-      this.realtimeSeen = true;
-      return;
-    }
-    if (this.outsideRegularView(bar.t)) {
+    if (!drawsRealtime(moment) || this.outsideRegularView(bar.t)) {
       this.realtimeSeen = true;
       return;
     }
@@ -1559,7 +1566,7 @@ export class ChartController {
   }
 
   private judgesBar(t: UnixSeconds): boolean {
-    return !this.savedMode.active && !this.tickReplay.isActive() && !this.timeTravel.isCutoffBlockingRealtime() && !this.outsideRegularView(t);
+    return drawsRealtime(this.moment()) && !this.outsideRegularView(t);
   }
 
   private onBarClosed(bar: Bar): void {
@@ -1761,7 +1768,7 @@ export class ChartController {
   }
 
   private syncMicroFeeds(): void {
-    const live = this.feed.activeDate === null && !this.tickReplay.isActive();
+    const live = followsMarket(this.moment());
     this.microFeeds.sync(this.view, this.microFeedsActive, live);
     const view = live ? this.view : null;
     keepSeriesLive(this, view ? seriesReadByAlerts(chartIndicators(view.settings, view.period, !isIndexCode(view.symbol)), this.seriesKey(view)) : []);
@@ -1770,7 +1777,7 @@ export class ChartController {
   private syncCompare(): void {
     const view = this.view;
     if (!view) return;
-    const shown = this.feed.activeDate === null && !this.tickReplay.isActive() ? compareEntries(view) : [];
+    const shown = followsMarket(this.moment()) ? compareEntries(view) : [];
     this.compare.setCodes(shown, { period: view.period, venueFor: (code) => compareVenue(code, view), regularHours: this.regularSeriesActiveFor(view) });
   }
 }
