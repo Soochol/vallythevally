@@ -300,6 +300,15 @@ class TestOnlyChanges(unittest.TestCase):
         deploy.confirm_e2e(self.runs, sha, self.repo, lines.append)
         return lines
 
+    def test_runs_folder_given_as_an_argument_reaches_the_reused_full_run(self):
+        self.failed_full_run()
+        sha = self.commit({"web/e2e/three.spec.ts": "2"})
+        manifest(self.runs, head=sha, command=("web.py", "e2e", "e2e/three.spec.ts"))
+        given = deploy.parser().parse_args(["--dry-run", "--e2e-runs", str(self.runs)]).e2e_runs
+        reused = deploy.confirm_e2e(given, sha, self.repo, lambda line: None)
+        self.assertEqual(len(reused), 2)
+        self.assertTrue(all(run.is_dir() for run in reused))
+
     def assert_full_run_needed(self, sha):
         with self.assertRaisesRegex(deploy.DeployStopped, "통과한 전체 e2e 기록이 없습니다"):
             self.confirm(sha)
