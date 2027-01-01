@@ -130,7 +130,7 @@ test.describe("1440×900 한 장 구성", () => {
   for (const [value, id] of [["flow", "river"], ["time", "top"], ["investors", "leaders"], ["rotation", "themes"], ["breadth", "breadth"], ["ranking", "breadth"], ["disclosures", "disclosures"], ["money", "turnoverCredit"], ["nothing", "river"]] as const) {
     test(`?view=${value}로 열면 ${id} 구획에서 시작한다`, async ({ page }) => {
       await page.goto(`/?view=${value}`);
-      await expect(section(page, "breadth").getByTestId("breadth-day")).toBeVisible();
+      await expect(section(page, "breadth").getByTestId("breadth-band")).toBeVisible();
       if (id === "river") {
         await expect.poll(() => scroller(page).evaluate((element) => element.scrollTop)).toBe(0);
       } else {
@@ -398,7 +398,7 @@ test.describe("1440×900 한 장 구성", () => {
   test("특징 종목은 등락 구획이 화면 가까이 올 때까지 요청하지 않는다", async ({ page, scenario }) => {
     await page.goto("/");
     await expect(marketCol(page, "kospi")).toBeVisible();
-    await expect(section(page, "breadth").getByTestId("breadth-day")).toBeVisible();
+    await expect(section(page, "breadth").getByTestId("breadth-band")).toBeVisible();
     const paths = () => scenario.requests.map((request) => new URL(request.url()).pathname);
     expect(paths()).not.toContain("/api/market-overview/featured");
     await section(page, "breadth").scrollIntoViewIfNeeded();
@@ -406,18 +406,17 @@ test.describe("1440×900 한 장 구성", () => {
     expect(paths()).toContain("/api/market-overview/featured");
   });
 
-  test("등락: 목차에 특징 종목 수가 붙고 고른 줄의 이야기와 종목만 보인다. 공시는 유형별 개수와 두 열 목록이다", async ({ page }) => {
+  test("등락: 고르기에 신고가·신저가 종목 수가 붙고 고른 순위의 종목만 보인다. 공시는 유형별 개수와 두 열 목록이다", async ({ page }) => {
     await loaded(page);
     await expect(breadthTitle(page)).toHaveText("코스피는 내렸지만 절반 넘는 종목은 올랐습니다");
     for (const [name, count] of [[/^신고가/, "13"], [/^신저가/, "10"]] as const) {
-      await expect(breadthPick(page, name).locator("b")).toHaveText(count);
+      await expect(breadthPick(page, name)).toContainText(count);
     }
     await breadthPick(page, /^신저가/).click();
-    await expect(breadthPick(page, /^신저가/)).toHaveAttribute("aria-current", "true");
-    await expect(breadthTitle(page)).toContainText("신저가");
+    await expect(breadthPick(page, /^신저가/)).toHaveAttribute("aria-pressed", "true");
     await expect(breadthStocks(page)).toHaveCount(3);
-    await page.keyboard.press("ArrowDown");
-    await expect(breadthPick(page, /^신저가/)).toHaveAttribute("aria-current", "false");
+    await page.keyboard.press("ArrowRight");
+    await expect(breadthPick(page, /^신저가/)).toHaveAttribute("aria-pressed", "false");
 
     const disclosures = section(page, "disclosures");
     const pills = await disclosures.getByRole("group", { name: "공시 유형 필터" }).getByRole("button").allInnerTexts();

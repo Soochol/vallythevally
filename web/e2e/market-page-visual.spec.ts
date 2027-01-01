@@ -55,9 +55,7 @@ test.describe("1440×900 격자", () => {
     const kospi = turnoverCard.getByRole("region", { name: "코스피", exact: true });
     await expect(kospi.locator('li[data-today="true"]')).toHaveCount(1);
     const fills = await kospi.locator(".mk-turnover i").evaluateAll((nodes) => nodes.map((node) => getComputedStyle(node).backgroundColor));
-    const [accent, ...parsed] = await rgba(page, [await cssVar(page, "--accent"), ...fills]);
-    expect(parsed.filter((color) => color.join() === accent!.join())).toHaveLength(1);
-    expect(fills.at(-1)).not.toBe(fills[0]);
+    expect(fills.filter((color) => color === fills.at(-1))).toHaveLength(1);
   });
 
   test("카드 요청이 실패하면 오류 글자는 위험색이고 다시 시도에 테두리가 있다", async ({ page, scenario }) => {

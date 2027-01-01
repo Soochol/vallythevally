@@ -12,7 +12,7 @@ const loadedPage = async (page: import("@playwright/test").Page) => {
 test("프로 인텔리전스 경로가 503으로 실패해도 나머지 구획은 그대로 보이고 공시만 안내를 보인다", async ({ page, scenario }) => {
   scenario.on((url) => url.pathname === "/api/market-overview/pro", () => ({ status: 503, body: { error: { code: "not_prepared", message: "프로 지표 자료가 아직 준비되지 않았습니다", reason: null, retryAt: null, manualActionRequired: false } } }));
   await loadedPage(page);
-  await expect(section(page, "breadth").getByTestId("breadth-day")).toBeVisible();
+  await expect(section(page, "breadth").getByTestId("breadth-band")).toBeVisible();
   await expect(section(page, "disclosures").locator('[data-kind="not-prepared"]')).toHaveText("대기 중");
 });
 
@@ -34,7 +34,7 @@ test("한 경로(거래대금)가 오류로 답하면 그 칸만 오류이고 �
   await expect(failures).toContainText(["잠시 뒤 다시 시도하세요", "잠시 뒤 다시 시도하세요"]);
   await expect(card(page, "거래대금 추이")).not.toContainText(/키움|한투|ka\d{5}/);
   await expect(main(page).getByRole("alert")).toHaveCount(2);
-  await expect(section(page, "breadth").getByTestId("breadth-day")).toBeVisible();
+  await expect(section(page, "breadth").getByTestId("breadth-band")).toBeVisible();
   await expect(
     section(page, "top").locator('article.mk-mcol[data-market-col="kospi"]').getByRole("img", { name: "코스피 오늘 누적 순매수" }),
   ).toBeVisible();
@@ -65,12 +65,12 @@ test("키움 연결 전이면 요청 없이 연결 안내를 보이고 연결되
   await expect(section(page, "top").locator('article.mk-mcol[data-market-col="kospi"]')).toBeVisible();
 });
 
-test("한투 단독 원천에서는 순매수 상위는 미지원 안내를 보이고 특징 종목은 목차에서 빠지며, 실시간 전환 시 즉시 바뀐다", async ({ page, scenario }) => {
+test("한투 단독 원천에서는 순매수 상위는 미지원 안내를 보이고 신고가·신저가는 고르기에서 빠지며, 실시간 전환 시 즉시 바뀐다", async ({ page, scenario }) => {
   scenario.live.marketSource = KIS_MARKET_SOURCE;
   await loadedPage(page);
   await expect(section(page, "leaders").getByTestId("feed-unavailable")).toBeVisible();
   await section(page, "breadth").scrollIntoViewIfNeeded();
-  await expect(breadthPick(page, /^종목의 하루/)).toBeVisible();
+  await expect(section(page, "breadth").getByTestId("breadth-band")).toBeVisible();
   await expect(breadthPick(page, /^신고가/)).toHaveCount(0);
   const paths = () => scenario.requests.map((request) => new URL(request.url()).pathname);
   expect(paths()).not.toContain("/api/market-overview/themes");
@@ -129,7 +129,7 @@ test("공시 유형의 개수는 필터 가능한 항목 수와 같고 유형을
   await expect(disc.locator(".mk-disc-item")).toHaveCount(0);
 });
 
-test("특징 종목 중 신고가·신저가만 실패하면 목차에서 두 줄만 빠지고 나머지는 보인다", async ({ page, scenario }) => {
+test("신고가·신저가를 받지 못하면 고르기에서 둘만 빠지고 나머지는 보인다", async ({ page, scenario }) => {
   const base = marketOverviewBaseline(new URL("http://host/api/market-overview/featured"), "GET")!.body as Record<string, unknown>;
   const failedPart = {
     status: "failed",
@@ -138,13 +138,13 @@ test("특징 종목 중 신고가·신저가만 실패하면 목차에서 두 �
   scenario.reply((url) => url.pathname === "/api/market-overview/featured", { body: { ...base, newHigh: failedPart, newLow: failedPart } });
   await loadedPage(page);
   await section(page, "breadth").scrollIntoViewIfNeeded();
-  await breadthPick(page, /^VI 발동/).click();
+  await breadthPick(page, /^시가총액/).click();
   await expect(breadthStocks(page).first()).toBeVisible();
   for (const kind of [/^신고가/, /^신저가/]) await expect(breadthPick(page, kind)).toHaveCount(0);
   await expect(section(page, "breadth").getByRole("alert")).toHaveCount(0);
 });
 
-test("상한가 목록이 연속 조회 상한으로 잘리면 상승률 줄에 N+로 보이고 잘리지 않은 신고가는 N으로 보인다", async ({ page, scenario }) => {
+test("상한가 목록이 연속 조회 상한으로 잘리면 띠의 가장 강한 구간에 N+로 적고 잘리지 않은 신고가는 N으로 적는다", async ({ page, scenario }) => {
   const base = marketOverviewBaseline(new URL("http://host/api/market-overview/featured"), "GET")!.body as Record<string, unknown>;
   serveMarketRankings(scenario);
   const limitUp = (base.limitUp as { status: "ok"; value: Record<string, unknown> }).value;
@@ -153,8 +153,11 @@ test("상한가 목록이 연속 조회 상한으로 잘리면 상승률 줄에 
   });
   await loadedPage(page);
   await section(page, "breadth").scrollIntoViewIfNeeded();
-  await expect(breadthPick(page, /^상승률/)).toContainText("상한가 120+ · SK하이닉스");
-  await expect(breadthPick(page, /^신고가/).locator("b")).toHaveText("13");
+  const strongest = section(page, "breadth").getByRole("list", { name: "등락률 구간별 종목 수" }).getByRole("listitem").last();
+  await expect(strongest).toHaveAccessibleName("10% 이상 오른 종목 26개 · 상한가 120+");
+  await strongest.hover();
+  await expect(page.getByTestId("breadth-band-tip")).toHaveText("10% 이상 오른 종목 26개 · 상한가 120+");
+  await expect(breadthPick(page, /^신고가/)).toHaveText("신고가 13");
 });
 
 const emptyNetLeadersReply = (investor: string, receivedAt: number) => ({

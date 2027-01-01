@@ -6,7 +6,7 @@ const PLAY_STEP_MS = 850;
 const TALLEST_BAR = 26;
 const STEP_OF_KEY: Readonly<Record<string, number>> = { ArrowLeft: -1, ArrowRight: 1 };
 
-const shortDay = (date: string): string => `${Number(date.slice(5, 7))}.${Number(date.slice(8))}`;
+const shortDay = (date: string): string => `${date.slice(5, 7)}.${date.slice(8)}`;
 
 export function FlowDays({ days, spanDays, selected, playing, onSelect, onPlaying }: { days: readonly DayFlow[]; spanDays: number; selected: number; playing: boolean; onSelect: (index: number) => void; onPlaying: (playing: boolean) => void }) {
   const last = days.length - 1;

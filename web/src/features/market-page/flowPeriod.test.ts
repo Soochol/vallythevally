@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canUseUnit, defaultUnitOf, FLOW_PERIODS, FLOW_UNITS, isShortOf, receivedPeriodLabel, turnoverBars, turnoverPeriodOf, type FlowPeriod, type FlowUnit } from "./flowPeriod";
+import { canUseUnit, defaultUnitOf, FLOW_PERIODS, FLOW_UNITS, indexRateOver, isShortOf, receivedPeriodLabel, turnoverBars, turnoverPeriodOf, type FlowPeriod, type FlowUnit } from "./flowPeriod";
 
 const day = (date: string, tradeValueEok: number) => ({ date, tradeValueEok });
 
@@ -62,5 +62,19 @@ describe("flowPeriod", () => {
     const monday = tuesday.slice(0, 2);
     expect(turnoverBars(monday, "week", true).at(-1)).toEqual({ from: "2026-11-09", to: "2026-11-09", averageEok: 500 });
     expect(turnoverBars(tuesday, "day", true)).toHaveLength(3);
+  });
+
+  it("막대의 지수 등락률은 그 막대 바로 앞 거래일 종가와 견준다", () => {
+    const closes = [
+      { date: "2026-11-06", close: 100 },
+      { date: "2026-11-09", close: 110 },
+      { date: "2026-11-10", close: 99 },
+    ];
+    const over = (from: string, to: string) => indexRateOver({ from, to, averageEok: 1 }, closes);
+    expect(over("2026-11-09", "2026-11-09")).toBeCloseTo(10);
+    expect(over("2026-11-10", "2026-11-10")).toBeCloseTo(-10);
+    expect(over("2026-11-09", "2026-11-10")).toBeCloseTo(-1);
+    expect(over("2026-11-06", "2026-11-06")).toBeNull();
+    expect(over("2026-11-11", "2026-11-11")).toBeNull();
   });
 });

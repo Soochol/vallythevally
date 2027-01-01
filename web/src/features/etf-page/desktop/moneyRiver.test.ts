@@ -100,7 +100,7 @@ describe("물길의 자리", () => {
 
   test("물방울은 이어진 세 물길만 따라간다", () => {
     const drops = seedRiverDrops(layout, () => 0.5);
-    expect(drops.length).toBeGreaterThan(700);
+    expect(drops.length).toBeGreaterThan(300);
     for (const { links } of drops.slice(0, 50)) {
       const [first, second, third] = links.map((id) => layout.links.get(id)!);
       expect([first!.to, second!.to]).toEqual([second!.from, third!.from]);

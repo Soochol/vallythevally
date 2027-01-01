@@ -16,19 +16,16 @@ const theme = (name: string, symbols: readonly string[]): HeatmapBoardTheme => (
 const facts = (given: Partial<StockFacts> = {}): StockFacts => ({ stocks: new Map(), largest: new Map(), reasons: new Map(), themes: new Map(), ...given });
 
 describe("순위 한 줄", () => {
-  it("줄을 세운 값이 앞에 온다", () => {
-    const [byAmount] = rankedByAmount([traded("A", 3.7 * 10_000 * EOK)], facts());
-    expect([byAmount!.lead.text, ...byAmount!.rest.map((figure) => figure.text)]).toEqual(["3.7조", "+1.00%", "1,000"]);
-    const [byRate] = rankedByRate([gainer("A", 29.9)], facts({ stocks: new Map([["A", known("A", 12 * EOK, false)]]) }));
-    expect([byRate!.lead.text, ...byRate!.rest.map((figure) => figure.text)]).toEqual(["+29.90%", "1,000", "12억"]);
-    const [bySize] = rankedBySize([large("A")], facts());
-    expect([bySize!.lead.text, ...bySize!.rest.map((figure) => figure.text)]).toEqual(["420조", "−1.20%", "70,000"]);
+  it("시가총액 순위는 시가총액을, 나머지는 거래대금을 함께 적는다", () => {
+    expect(rankedByAmount([traded("A", 3.7 * 10_000 * EOK)], facts())[0]!.measure).toBe("3.7조");
+    expect(rankedByRate([gainer("A", 29.9)], facts({ stocks: new Map([["A", known("A", 12 * EOK, false)]]) }))[0]!.measure).toBe("12억");
+    expect(rankedBySize([large("A")], facts())[0]!.measure).toBe("420조");
   });
 
   it("어림한 거래대금에는 약을 붙이고 받은 값이 있으면 그것을 쓴다", () => {
     const stocks = new Map([["A", known("A", 12 * EOK, true)]]);
-    expect(rankedByRate([gainer("A", 3)], facts({ stocks }))[0]!.rest[1].text).toBe("약 12억");
-    expect(rankedByRate([gainer("A", 3)], facts({ stocks, largest: new Map([["A", large("A")]]) }))[0]!.rest[1].text).toBe("500억");
+    expect(rankedByRate([gainer("A", 3)], facts({ stocks }))[0]!.measure).toBe("약 12억");
+    expect(rankedByRate([gainer("A", 3)], facts({ stocks, largest: new Map([["A", large("A")]]) }))[0]!.measure).toBe("500억");
   });
 
   it("움직인 쪽의 이유를 적고, 이유가 없으면 테마 이름을 적는다", () => {
@@ -43,7 +40,7 @@ describe("순위 한 줄", () => {
     const stock = { code: "A", name: "종목A", price: null, changeRate: 9, note: { kind: "newExtreme", days: 250 } } as const;
     const [row] = rankedFeatured([stock], facts({ reasons: reasonsByStock([news("A", "up", "HBM 공급 계약 확대")]) }));
     expect(row!.words).toBe("250일 기준 · HBM 공급 계약 확대");
-    expect(row!.rest[0].text).toBe("—");
+    expect(row!.measure).toBe("—");
   });
 
   it("50위까지만 담는다", () => {

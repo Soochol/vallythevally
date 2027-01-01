@@ -1,4 +1,4 @@
-import { memo, type PointerEvent, type RefObject, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, type PointerEvent, type RefObject, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { formatLevel, signedEok, toneOf } from "./marketFormat";
 import {
   buildPlotXProjection,
@@ -98,6 +98,7 @@ const Plot = memo(function Plot({
   voidUntilAt,
   stretchLinear = true,
   filled = false,
+  signed = false,
 }: {
   label: string;
   lines: readonly PlottedLine[];
@@ -111,7 +112,9 @@ const Plot = memo(function Plot({
   voidUntilAt?: number;
   stretchLinear?: boolean;
   filled?: boolean;
+  signed?: boolean;
 }) {
+  const signInk = useId();
   const svgHeight = Math.max(1, height);
   const ruleY = rule === null ? svgHeight / 2 : projectedY(range, rule.value, svgHeight, pad);
   const voidX =
@@ -124,6 +127,12 @@ const Plot = memo(function Plot({
       aria-label={label}
       preserveAspectRatio={stretchLinear && projection.kind === "linear" ? "none" : undefined}
     >
+      {signed && (
+        <linearGradient id={signInk} gradientUnits="userSpaceOnUse" x1={0} x2={0} y1={0} y2={svgHeight}>
+          <stop className="mk-sign-stop" data-tone="up" offset={ruleY / svgHeight} />
+          <stop className="mk-sign-stop" data-tone="down" offset={ruleY / svgHeight} />
+        </linearGradient>
+      )}
       {voidX > 0 && (
         <>
           <rect
@@ -179,7 +188,7 @@ const Plot = memo(function Plot({
       {filled &&
         rule !== null &&
         lines.map(({ key, segments, tone }) => (
-          <path key={key} className="mk-line-area" data-line={key} data-tone={tone} d={projectedAreaPath(segments, range, svgHeight, projection.xOf, ruleY, pad)} />
+          <path key={key} className="mk-line-area" data-line={key} data-tone={tone} style={signed ? { fill: `url(#${signInk})` } : undefined} d={projectedAreaPath(segments, range, svgHeight, projection.xOf, ruleY, pad)} />
         ))}
       {lines.map(({ key, segments, tone }) => (
         <path
@@ -187,6 +196,7 @@ const Plot = memo(function Plot({
           className="mk-line"
           data-line={key}
           data-tone={tone}
+          style={signed ? { stroke: `url(#${signInk})` } : undefined}
           d={projectedLinePath(segments, range, svgHeight, projection.xOf, pad)}
           vectorEffect="non-scaling-stroke"
         />
@@ -198,6 +208,7 @@ const Plot = memo(function Plot({
             className="mk-line-dots"
             data-line={key}
             data-tone={tone}
+            style={signed ? { stroke: `url(#${signInk})` } : undefined}
             d={projectedDotsPath(segments, range, svgHeight, projection.xOf, pad)}
             vectorEffect="non-scaling-stroke"
           />
@@ -534,11 +545,13 @@ export function FlowPlot({
   seriesLabel = "누적 순매수",
   hover,
   onHover,
+  signed = false,
 }: {
   chart: FlowChart;
   shown: readonly LineKey[];
   label: string;
   seriesLabel?: string;
+  signed?: boolean;
   hover: FlowHover | null;
   onHover: (next: FlowHover | null) => void;
 }) {
@@ -575,6 +588,8 @@ export function FlowPlot({
             projection={projection}
             height={flowHeight}
             voidUntilAt={chart.voidUntilAt}
+            filled={signed}
+            signed={signed}
           />
           <PlotPointer
             chart={chart}

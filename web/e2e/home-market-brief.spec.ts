@@ -78,17 +78,17 @@ test("데스크톱 첫 주소는 돈의 흐름·등락과 순위·커뮤니티�
   await expect(river.locator(".rv-plot")).toBeVisible();
 
   await breadth.scrollIntoViewIfNeeded();
-  await expect(breadth.getByRole("heading", { name: "코스피는 내렸지만 절반 넘는 종목은 올랐습니다" })).toBeVisible();
-  await expect(breadth.getByTestId("breadth-day")).toBeVisible();
+  await expect(breadth.getByText("코스피는 내렸지만 절반 넘는 종목은 올랐습니다")).toBeVisible();
+  await expect(breadth.getByTestId("breadth-band")).toBeVisible();
 
-  for (const [name, first, lead, tone] of [
-    [/^거래대금/, "삼성전자", "9,000억", null],
-    [/^상승률/, "SK하이닉스", "+8.20%", "up"],
-    [/^하락률/, "LG화학", "−6.10%", "down"],
+  for (const [name, first, lead, spot, tone] of [
+    [/^거래대금/, "삼성전자", "9,000억", ".bd-figure", null],
+    [/^상승률/, "SK하이닉스", "+8.20%", "b", "up"],
+    [/^하락률/, "LG화학", "−6.10%", "b", "down"],
   ] as const) {
     await breadthPick(page, name).click();
     await expect(breadthStocks(page).first()).toContainText(first);
-    const figure = breadthStocks(page).first().locator("b");
+    const figure = breadthStocks(page).first().locator(spot);
     await expect(figure).toHaveText(lead);
     if (tone !== null) await expect(figure).toHaveAttribute("data-tone", tone);
   }
@@ -238,8 +238,8 @@ test("빈 응답과 오류 응답에서도 각 섹션이 깨지지 않고 안내
   const breadth = homeSection(home, "breadth");
   await breadth.scrollIntoViewIfNeeded();
   await expect(breadth.getByRole("heading", { name: "등락과 순위" })).toBeVisible();
-  await expect(breadth.getByRole("alert")).toContainText("잠시 뒤 다시 시도하세요");
-  await expect(breadth.getByRole("button", { name: "다시 시도" })).toBeVisible();
+  await expect(breadth.getByRole("alert")).toContainText(["잠시 뒤 다시 시도하세요", "순위를 받지 못했습니다"]);
+  await expect(breadth.getByRole("button", { name: "다시 시도" })).toHaveCount(2);
 
   for (const name of [/^거래대금/, /^상승률/, /^하락률/]) {
     await breadthPick(page, name).click();
@@ -333,8 +333,7 @@ test("공개 모드 로그아웃 데스크톱 첫 주소는 구획 실자료를 
   await expect(homeSection(home, "river").getByRole("region", { name: "시장 고르기" })).toContainText("2,650.12");
   await expect(homeSection(home, "river").locator(".rv-plot")).toBeVisible();
   await breadth.scrollIntoViewIfNeeded();
-  await expect(breadth.getByTestId("breadth-day")).toBeVisible();
-  await expect(breadth.getByRole("region", { name: "흐름" })).toBeVisible();
+  await expect(breadth.getByTestId("breadth-band")).toBeVisible();
   await expect(breadthPick(page, /^신고가/)).toHaveCount(0);
   await breadthPick(page, /^거래대금/).click();
   await expect(breadthStocks(page).first()).toContainText("삼성전자");
@@ -461,7 +460,7 @@ function seedHomeBrief(scenario: Parameters<typeof serveMarketRankings>[0]): voi
   scenario.kiwoomCatalog = FAKE_KIWOOM_CATALOG;
 }
 
-test("홈 구획은 다크·라이트 테마에서 카드 면 없이 페이지 바탕에 놓이고, 가리킨 순위 줄의 배경 판은 --hover를 쓴다", async ({
+test("홈 구획은 다크·라이트 테마에서 카드 면 없이 페이지 바탕에 놓이고, 고른 순위 줄의 배경 판은 --accent-soft를 쓰고 마우스가 나가도 남는다", async ({
   page,
   scenario,
 }) => {
@@ -494,7 +493,7 @@ test("홈 구획은 다크·라이트 테마에서 카드 면 없이 페이지 �
       };
       return {
         pageBg: probeToken("--page-bg"),
-        hoverBg: probeToken("--hover"),
+        chosenBg: probeToken("--accent-soft"),
         shellBg: getComputedStyle(document.querySelector(".app-shell")!).backgroundColor,
         sectionBgs: [...new Set(Array.from(document.querySelectorAll("[data-section]"), (el) => getComputedStyle(el).backgroundColor))],
       };
@@ -503,13 +502,12 @@ test("홈 구획은 다크·라이트 테마에서 카드 면 없이 페이지 �
     expect(colors.shellBg).toBe(colors.pageBg);
     expect(colors.sectionBgs).toEqual(["rgba(0, 0, 0, 0)"]);
 
-    expect(colors.hoverBg).not.toBe("rgba(0, 0, 0, 0)");
+    expect(colors.chosenBg).not.toBe("rgba(0, 0, 0, 0)");
     await breadth.scrollIntoViewIfNeeded();
     await samsungRow.hover();
-    await expect(plate).toHaveCSS("background-color", colors.hoverBg);
-    await expect(plate).toHaveCSS("opacity", "1");
+    await expect(plate).toHaveCSS("background-color", colors.chosenBg);
     await page.mouse.move(0, 0);
-    await expect(plate).toHaveCSS("opacity", "0");
+    await expect(samsungRow).toHaveAttribute("aria-current", "true");
   }
 });
 
@@ -527,8 +525,8 @@ test("홈의 상승·하락 순위는 등락과 순위 구획이 보일 때만 �
   expect({ gainers: asked("gainers"), losers: asked("losers") }).toEqual({ gainers: 0, losers: 0 });
 
   await breadth.scrollIntoViewIfNeeded();
-  await expect(breadthPick(page, /^상승률/)).toContainText("SK하이닉스");
-  await expect(breadthPick(page, /^하락률/)).toContainText("LG화학");
+  await expect.poll(() => asked("gainers")).toBeGreaterThan(0);
+  await expect.poll(() => asked("losers")).toBeGreaterThan(0);
 
   await homeSection(home, "river").evaluate((el) => el.scrollIntoView({ block: "start" }));
   await expect(breadth).not.toBeInViewport();
@@ -578,7 +576,7 @@ test("등락 분포 그래프는 창 크기 전환 뒤 스스로 커지지 않�
 
   await page.goto("/");
   const home = page.getByTestId("logged-in-home");
-  const chart = homeSection(home, "breadth").getByTestId("breadth-day");
+  const chart = homeSection(home, "breadth").getByTestId("breadth-band");
   await homeSection(home, "breadth").scrollIntoViewIfNeeded();
   await expect(chart).toBeVisible();
   const chartHeight = (await chart.boundingBox())!.height;

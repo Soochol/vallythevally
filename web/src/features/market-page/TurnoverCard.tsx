@@ -1,16 +1,19 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { Market } from "../../api/generated/Market";
 import type { MarketOverviewPeriod } from "../../api/generated/MarketOverviewPeriod";
-import { useMarketTurnover } from "../../session/marketOverview";
+import { INDEX_BAR_LIMIT, useMarketIndexBars, useMarketTurnover } from "../../session/marketOverview";
 import { useOverviewOn } from "../status/marketFeed";
 import { TipDrop } from "../overlay/TipDrop";
 import { Badge } from "../ui/Badge";
 import { CardShell, FeedUnavailable, Loaded, PartView } from "./CardPart";
 import { MarketColumns, MarketHead } from "./MarketColumns";
-import { averageEok, crossesYear, receivedPeriodLabel, turnoverBars, turnoverPeriodOf, type FlowPeriod, type FlowUnit, type TurnoverBar } from "./flowPeriod";
-import { formatEok } from "./marketFormat";
+import { MARKET_LABEL } from "./derivedFormat";
+import { averageEok, crossesYear, type IndexClose, indexClosesOf, indexDaysOf, indexRateOver, receivedPeriodLabel, turnoverBars, turnoverPeriodOf, type FlowPeriod, type FlowUnit, type TurnoverBar } from "./flowPeriod";
+import { formatEok, signedRate, toneOf } from "./marketFormat";
 
 const TURNOVER_SKELETON = { shape: "chart", minHeight: "var(--mk-compact-total)" } as const;
+
+const NO_CLOSES: readonly IndexClose[] = [];
 
 const TURNOVER_LIST_LABEL: Record<FlowUnit, string> = { day: "일별 거래대금", week: "주별 하루 평균 거래대금", month: "월별 하루 평균 거래대금" };
 
@@ -21,20 +24,22 @@ const barLabel = (bar: TurnoverBar): string => {
   return bar.from === bar.to ? `${bar.to} ${value}` : `${bar.from} ~ ${bar.to} 하루 평균 ${value}`;
 };
 
-function TurnoverBars({ label, bars, largest, preMarketDate }: { label: string; bars: readonly TurnoverBar[]; largest: number; preMarketDate: string | undefined }) {
+function TurnoverBars({ label, index, closes, bars, largest, preMarketDate }: { label: string; index: string; closes: readonly IndexClose[]; bars: readonly TurnoverBar[]; largest: number; preMarketDate: string | undefined }) {
   const [pointed, setPointed] = useState<{ readonly bar: HTMLElement; readonly text: string } | null>(null);
   const leave = () => setPointed(null);
   return (
     <>
       <ol className="mk-turnover" aria-label={label} onPointerLeave={leave}>
-        {bars.map((bar, index) => {
-          const text = `${barLabel(bar)}${bar.to === preMarketDate ? " (NXT 장전)" : ""}`;
+        {bars.map((bar, at) => {
+          const rate = bar.to === preMarketDate ? null : indexRateOver(bar, closes);
+          const text = `${barLabel(bar)}${bar.to === preMarketDate ? " (NXT 장전)" : ""}${rate === null ? "" : ` · ${index} ${signedRate(rate)}`}`;
           return (
             <li
               key={bar.to}
               data-date={bar.to}
               data-eok={Math.round(bar.averageEok)}
-              data-today={index === bars.length - 1}
+              data-today={at === bars.length - 1}
+              data-tone={rate === null ? undefined : toneOf(rate)}
               tabIndex={0}
               aria-label={text}
               onPointerEnter={(event) => setPointed({ bar: event.currentTarget, text })}
@@ -55,6 +60,8 @@ function TurnoverBars({ label, bars, largest, preMarketDate }: { label: string; 
 
 function MarketTurnover({ market, period, unit, enabled }: { market: Market; period: MarketOverviewPeriod; unit: FlowUnit; enabled: boolean }) {
   const query = useMarketTurnover(market, period, { enabled });
+  const indexBars = useMarketIndexBars(market, "D", { enabled }, indexDaysOf(period, INDEX_BAR_LIMIT.D)).data;
+  const closes = useMemo(() => (indexBars === undefined ? NO_CLOSES : indexClosesOf(indexBars.bars, indexBars.current)), [indexBars]);
   return (
     <>
       <MarketHead market={market}>{query.data?.basis === "nxtPreMarket" && <Badge>NXT 장전</Badge>}</MarketHead>
@@ -79,6 +86,8 @@ function MarketTurnover({ market, period, unit, enabled }: { market: Market; per
                   <div className="mk-turnover-plot">
                     <TurnoverBars
                       label={TURNOVER_LIST_LABEL[unit]}
+                      index={MARKET_LABEL[market]}
+                      closes={closes}
                       bars={bars}
                       largest={largest}
                       preMarketDate={card.basis === "nxtPreMarket" ? days.at(-1)?.date : undefined}

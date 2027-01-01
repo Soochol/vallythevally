@@ -42,6 +42,7 @@ import { TopbarIndex } from "./TopbarIndex";
 import { useHomeStocks } from "./useHomeStocks";
 import "../market-page/marketPage.css";
 import "./homePage.css";
+import "./homeCalm.css";
 
 function HomeSections({ signedOut, freshness }: { readonly signedOut: boolean; readonly freshness: FreshnessSource }) {
   const [params, setParams] = useSearchParams();

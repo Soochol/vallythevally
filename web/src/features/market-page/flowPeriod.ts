@@ -1,6 +1,8 @@
+import type { Bar } from "../../api/generated/Bar";
+import type { KstDate } from "../../api/generated/KstDate";
 import type { MarketOverviewPeriod } from "../../api/generated/MarketOverviewPeriod";
 import type { MarketOverviewTurnoverDay } from "../../api/generated/MarketOverviewTurnoverDay";
-import { DAY_SECONDS } from "../../lib/kst";
+import { DAY_SECONDS, kstIsoDate } from "../../lib/kst";
 
 export const FLOW_PERIODS = ["today", "5", "10", "20", "60", "120", "1y", "3y", "5y"] as const satisfies readonly ("today" | MarketOverviewPeriod)[];
 export type FlowPeriod = (typeof FLOW_PERIODS)[number];
@@ -86,4 +88,22 @@ export function turnoverBars(received: readonly MarketOverviewTurnoverDay[], uni
     start = index + 1;
   }
   return bars;
+}
+
+export interface IndexClose {
+  readonly date: KstDate;
+  readonly close: number;
+}
+
+export function indexClosesOf(bars: readonly Bar[], current: Bar | null): readonly IndexClose[] {
+  const last = bars.at(-1);
+  const all = current !== null && (last === undefined || current.t > last.t) ? [...bars, current] : bars;
+  return all.map((bar) => ({ date: kstIsoDate(bar.t), close: bar.c }));
+}
+
+export function indexRateOver({ from, to }: TurnoverBar, closes: readonly IndexClose[]): number | null {
+  const end = closes.findLast(({ date }) => date <= to);
+  const before = closes.findLast(({ date }) => date < from);
+  if (end === undefined || before === undefined || end.date < from) return null;
+  return (end.close / before.close - 1) * 100;
 }

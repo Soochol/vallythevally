@@ -220,6 +220,8 @@
 .mk-balance [data-side="flat"] { padding: 0; background: var(--line-strong); }
 .mk-balance [data-side="down"] { border-radius: 0 var(--r-s) var(--r-s) 0; background: var(--tile-down); text-align: right; }
 .mk-line-dots { fill: none; stroke: var(--mk-line-color, var(--text-2)); stroke-width: 6; stroke-linecap: round; }
+.mk-sign-stop[data-tone="up"] { stop-color: var(--tile-up); }
+.mk-sign-stop[data-tone="down"] { stop-color: var(--tile-down); }
 .mk-line-end { fill: var(--mk-line-color, var(--text-2)); stroke: var(--mk-well); stroke-width: 1.5; pointer-events: none; }
 .mk-line[data-line="level"] { stroke-width: 1.5; }
 .mk-line[data-line="level"][data-tone="up"], .mk-line-dots[data-line="level"][data-tone="up"] { stroke: var(--up); }

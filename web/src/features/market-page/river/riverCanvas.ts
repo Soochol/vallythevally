@@ -14,10 +14,11 @@ export interface RiverInks {
 }
 
 const DPR_CAP = 2;
-const DIMMED_STREAM = 0.48;
+const DIMMED_STREAM = 0.3;
 const DIMMED_BLOCK = 0.6;
-const DIMMED_DROP = 0.4;
-const STREAM_ALPHA = 0.88;
+const LIT_DROP = 0.6;
+const DIMMED_DROP = 0.24;
+const STREAM_ALPHA = 0.6;
 const LABELLED_BLOCK_HEIGHT = 20;
 const TALL_BLOCK_HEIGHT = 90;
 const THIN_STREAM = 4;
@@ -140,7 +141,7 @@ export function drawDrops(context: CanvasRenderingContext2D, layout: RiverLayout
   }
   context.lineCap = "round";
   for (const paths of [dimmed, lit]) {
-    context.globalAlpha = paths === lit ? 1 : DIMMED_DROP;
+    context.globalAlpha = paths === lit ? LIT_DROP : DIMMED_DROP;
     context.lineWidth = 1.9;
     context.strokeStyle = inks.drop;
     context.stroke(paths.wide);
