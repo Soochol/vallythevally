@@ -202,9 +202,20 @@ const DEFAULT_MA_ID = {
   120: "01900000-0000-7000-8000-00000000a005",
 } as const;
 
-function defaultMaLine(period: keyof typeof DEFAULT_MA_ID, color: IndicatorColor, width: LineWidth = 1): IndicatorConfig {
-  return { id: DEFAULT_MA_ID[period], spec: { kind: "ma", method: "sma", period }, panel: "price", visible: true, style: { colors: [color], width } };
+function defaultMaLine(period: keyof typeof DEFAULT_MA_ID, color: IndicatorColor): IndicatorConfig {
+  return { id: DEFAULT_MA_ID[period], spec: { kind: "ma", method: "sma", period }, panel: "price", visible: true, style: { colors: [color], width: 1 } };
 }
+
+const DEFAULT_MA_COLOR = {
+  5: "pal-pink-base",
+  10: "pal-blue-base",
+  20: "pal-orange-soft",
+  60: "pal-green-base",
+  120: "pal-gray-1",
+} as const satisfies Record<keyof typeof DEFAULT_MA_ID, IndicatorColor>;
+
+const defaultMaLines = (periods: readonly (keyof typeof DEFAULT_MA_ID)[]): IndicatorConfig[] =>
+  periods.map((period) => defaultMaLine(period, DEFAULT_MA_COLOR[period]));
 
 function defaultVolume(maPeriod: number | null, style: Omit<IndicatorConfig["style"], "colors" | "width"> = {}): IndicatorConfig {
   return { id: DEFAULT_VOLUME_ID, spec: { kind: "volume", maPeriod }, panel: DEFAULT_VOLUME_PANEL, visible: true, style: { colors: ["ind-1"], width: 1, ...style } };
@@ -284,10 +295,7 @@ const DEFAULT_MINUTE_SETTINGS: PeriodChartSettings = {
   ...DEFAULT_PERIOD_VIEW,
   indicators: [
     defaultVolume(null, { barOpacity: 0.85 }),
-    defaultMaLine(5, "ind-5"),
-    defaultMaLine(20, "ind-4"),
-    defaultMaLine(60, "ind-11"),
-    defaultMaLine(120, "ind-8", 3),
+    ...defaultMaLines([5, 20, 60, 120]),
   ],
   panels: [{ id: DEFAULT_VOLUME_PANEL, stretch: DEFAULT_MINUTE_VOLUME_STRETCH }],
 };
@@ -296,11 +304,7 @@ const DEFAULT_DAILY_SETTINGS: PeriodChartSettings = {
   ...DEFAULT_PERIOD_VIEW,
   indicators: [
     defaultVolume(null, { barOpacity: 0.7, overlayHeight: 0.2 }),
-    defaultMaLine(5, "ind-10"),
-    defaultMaLine(10, "ind-12"),
-    defaultMaLine(20, "ind-4"),
-    defaultMaLine(60, "ind-11"),
-    defaultMaLine(120, "ind-8", 3),
+    ...defaultMaLines([5, 10, 20, 60, 120]),
   ],
   panels: [{ id: DEFAULT_VOLUME_PANEL, stretch: DEFAULT_PANEL_STRETCH }],
 };
