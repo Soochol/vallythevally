@@ -82,6 +82,12 @@ class Facts(unittest.TestCase):
         self.assertEqual(facts.story_type({**SOURCE, "articles": []}), "뚜렷한 이야기 없음")
 
 
+    def test_market_status_reaches_the_writer(self):
+        halted = facts.build({**SOURCE, "status": ["거래정지"]})
+        self.assertEqual((halted[0]["name"], halted[0]["text"]), ("지정 상태", "2026-12-30 기준 거래소 지정 상태: 거래정지"))
+        self.assertNotIn("지정 상태", [fact["name"] for fact in facts.build({**SOURCE, "status": ["정상"]})])
+
+
 class Checks(unittest.TestCase):
     def test_korean_amounts_are_read_as_one_number(self):
         self.assertEqual([entry["value"] for entry in checks.amounts("10조 1,102억원에서 1조 5,851억원")], [10.1102e12, 1.5851e12])
