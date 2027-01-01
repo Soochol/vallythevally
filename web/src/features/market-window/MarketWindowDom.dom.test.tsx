@@ -38,7 +38,7 @@ function WithHeadSlots({ id, children }: { readonly id: WindowId; readonly child
   );
 }
 
-test("정보란 칸 클릭·Enter·Space 뒤집기, 정보란 넘김 왕복 유지 및 거래량↔동시간비 유지", async () => {
+test("정보란 칸 클릭·Enter·Space 뒤집기, 정보란 넘김 왕복 유지 및 동시간비 유지", async () => {
   const env = setupOrderEnv();
   const { client } = renderWithProviders(<OrderWindow id={windowId("order")} />);
   await screen.findByTestId("price-ladder");
@@ -65,7 +65,6 @@ test("정보란 칸 클릭·Enter·Space 뒤집기, 정보란 넘김 왕복 유�
   fireEvent.click(infoSlotEl("시가")!);
   await waitFor(() => expect(infoSlotEl("시가")?.textContent).toContain("69,900"));
 
-  fireEvent.click(infoSlotEl("거래량")!);
   expect(infoSlotEl("동시간비")?.textContent).toContain("—");
 
   await waitFor(() => expect(env.socket.subsOf("trades", CODE).length).toBeGreaterThan(0));

@@ -116,6 +116,12 @@ interface Props {
   readonly onPriceClick?: (price: number) => void;
   readonly onPriceMenu?: PriceMenuOpener;
   readonly alertPrices?: ReadonlySet<number>;
+  readonly ownOrders?: OwnOrders | null;
+}
+
+export interface OwnOrders {
+  readonly buy: ReadonlyMap<number, number>;
+  readonly sell: ReadonlyMap<number, number>;
 }
 
 const TONE = { up: "mw-up", down: "mw-down", flat: "" } as const;
@@ -124,7 +130,13 @@ type Flash = "up" | "down";
 
 const flashOf = (change: number): Flash | undefined => (change === 0 ? undefined : change > 0 ? "up" : "down");
 
-const Quantity = memo(function Quantity({ side, quantity, change, ratio, mark }: { side: "ask" | "bid"; quantity: number; change: number; ratio: number; mark: ReactNode }) {
+function OwnQuantity({ side, quantity }: { side: "ask" | "bid"; quantity: number | null }) {
+  if (quantity === null) return null;
+  const label = `내 ${side === "ask" ? "매도" : "매수"} 주문 ${quantity.toLocaleString("ko-KR")}주`;
+  return <span className="mw-own" data-side={side} data-private="" data-testid="ladder-own-order" title={label} aria-label={label}>{formatQuantity(quantity)}</span>;
+}
+
+const Quantity = memo(function Quantity({ side, quantity, change, ratio, own, mark }: { side: "ask" | "bid"; quantity: number; change: number; ratio: number; own: number | null; mark: ReactNode }) {
   const flash = flashOf(change);
   const changeText = useRef<HTMLSpanElement>(null);
   const glow = useRef<HTMLElement>(null);
@@ -137,12 +149,13 @@ const Quantity = memo(function Quantity({ side, quantity, change, ratio, mark }:
   }, [quantity, change]);
   const value = <span key="value" className="mw-qty-value">{formatQuantity(quantity)}</span>;
   const changed = flash && <span key="change" ref={changeText} className="mw-qty-change" data-flash={flash}>{withSign(change, formatQuantity(Math.abs(change)))}</span>;
+  const ownMark = <OwnQuantity key="own" side={side} quantity={own} />;
   return (
     <div className="mw-qty" data-side={side}>
       <i ref={bar} className="mw-qty-bar" style={{ transform: `scaleX(${ratio})` }}>
         {flash && <b ref={glow} className="mw-qty-glow" data-flash={flash} />}
       </i>
-      {side === "ask" ? [mark, changed, value] : [value, changed, mark]}
+      {side === "ask" ? [ownMark, mark, changed, value] : [value, changed, mark, ownMark]}
     </div>
   );
 });
@@ -212,6 +225,7 @@ interface LineProps {
   readonly expected: boolean;
   readonly left: ReactNode;
   readonly right: ReactNode;
+  readonly own: number | null;
   readonly fillBuy: FillCell | null;
   readonly fillSell: FillCell | null;
   readonly fillNote: string | null;
@@ -223,14 +237,16 @@ interface LineProps {
 }
 
 const sameLine = (a: LineProps, b: LineProps): boolean =>
-  sameRow(a.row, b.row) && a.side === b.side && a.columns === b.columns && a.previousClose === b.previousClose && a.rateShown === b.rateShown && a.markTitle === b.markTitle && a.alerted === b.alerted && a.dayTag === b.dayTag && a.limit === b.limit && a.expected === b.expected && sameFillCell(a.fillBuy, b.fillBuy) && sameFillCell(a.fillSell, b.fillSell) && a.fillNote === b.fillNote && a.fillZone === b.fillZone && a.onRowPointerEnter === b.onRowPointerEnter && a.onRowPointerLeave === b.onRowPointerLeave && a.onPriceClick === b.onPriceClick && a.onPriceMenu === b.onPriceMenu && sameNode(a.left, b.left) && sameNode(a.right, b.right);
+  sameRow(a.row, b.row) && a.side === b.side && a.columns === b.columns && a.previousClose === b.previousClose && a.rateShown === b.rateShown && a.markTitle === b.markTitle && a.alerted === b.alerted && a.dayTag === b.dayTag && a.limit === b.limit && a.expected === b.expected && a.own === b.own && sameFillCell(a.fillBuy, b.fillBuy) && sameFillCell(a.fillSell, b.fillSell) && a.fillNote === b.fillNote && a.fillZone === b.fillZone && a.onRowPointerEnter === b.onRowPointerEnter && a.onRowPointerLeave === b.onRowPointerLeave && a.onPriceClick === b.onPriceClick && a.onPriceMenu === b.onPriceMenu && sameNode(a.left, b.left) && sameNode(a.right, b.right);
 
-function EmptyQuantity({ side, unreceived, mark }: { side: "ask" | "bid"; unreceived: boolean; mark: ReactNode }) {
+function EmptyQuantity({ side, unreceived, own, mark }: { side: "ask" | "bid"; unreceived: boolean; own: number | null; mark: ReactNode }) {
+  const ownMark = <OwnQuantity side={side} quantity={own} />;
   const dash = unreceived ? <span className="mw-qty-unreceived" aria-label="미수신">-</span> : null;
   return (
     <div className="mw-qty" data-side={side} data-unreceived={unreceived ? "" : undefined}>
       {side === "ask" ? (
         <>
+          {ownMark}
           {mark}
           {dash}
         </>
@@ -238,13 +254,14 @@ function EmptyQuantity({ side, unreceived, mark }: { side: "ask" | "bid"; unrece
         <>
           {dash}
           {mark}
+          {ownMark}
         </>
       )}
     </div>
   );
 }
 
-const LadderLine = memo(function LadderLine({ row, side, columns, previousClose, rateShown, markTitle, alerted, dayTag, limit, expected, left, right, fillBuy, fillSell, fillNote, fillZone, onRowPointerEnter, onRowPointerLeave, onPriceClick, onPriceMenu }: LineProps) {
+const LadderLine = memo(function LadderLine({ row, side, columns, previousClose, rateShown, markTitle, alerted, dayTag, limit, expected, left, right, own, fillBuy, fillSell, fillNote, fillZone, onRowPointerEnter, onRowPointerLeave, onPriceClick, onPriceMenu }: LineProps) {
   const price = row.price;
   const linked = usePriceLinked(price);
   const markOf = (side: "buy" | "sell", cell: FillCell | null) => (price !== null && cell !== null ? <FillMark key="fill" side={side} price={price} quantity={cell.quantity} opacity={cell.opacity} note={fillNote} /> : null);
@@ -266,12 +283,12 @@ const LadderLine = memo(function LadderLine({ row, side, columns, previousClose,
     >
       {left}
       {row.ask
-        ? <Quantity side="ask" quantity={row.ask.quantity} change={row.ask.change} ratio={row.askRatio} mark={markOf("sell", fillSell)} />
-        : <EmptyQuantity side="ask" unreceived={row.askUnreceived} mark={markOf("sell", fillSell)} />}
+        ? <Quantity side="ask" quantity={row.ask.quantity} change={row.ask.change} ratio={row.askRatio} own={side === "ask" ? own : null} mark={markOf("sell", fillSell)} />
+        : <EmptyQuantity side="ask" unreceived={row.askUnreceived} own={side === "ask" ? own : null} mark={markOf("sell", fillSell)} />}
       <Price row={row} previousClose={previousClose} rateShown={rateShown} markTitle={markTitle} alerted={alerted} dayTag={dayTag} limit={limit} onPriceClick={onPriceClick} onPriceMenu={onPriceMenu} />
       {row.bid
-        ? <Quantity side="bid" quantity={row.bid.quantity} change={row.bid.change} ratio={row.bidRatio} mark={markOf("buy", fillBuy)} />
-        : <EmptyQuantity side="bid" unreceived={row.bidUnreceived} mark={markOf("buy", fillBuy)} />}
+        ? <Quantity side="bid" quantity={row.bid.quantity} change={row.bid.change} ratio={row.bidRatio} own={side === "bid" ? own : null} mark={markOf("buy", fillBuy)} />
+        : <EmptyQuantity side="bid" unreceived={row.bidUnreceived} own={side === "bid" ? own : null} mark={markOf("buy", fillBuy)} />}
       {right}
     </div>
   );
@@ -280,7 +297,7 @@ const LadderLine = memo(function LadderLine({ row, side, columns, previousClose,
 export const ladderColumns = (hasLeft: boolean, hasRight: boolean): string =>
   `${hasLeft ? "var(--od-cell-w, 64px) " : ""}minmax(0, 1fr) var(--mw-price-col, calc(84px + 48px)) minmax(0, 1fr)${hasRight ? " var(--od-cell-w, 64px)" : ""}`;
 
-export function PriceLadder({ rows, previousClose, slots, rowSlots, mark, dayPrices = null, limits = null, expectedPrice = null, firstBidIndex = ROWS_ABOVE_BASE, rateShown = true, fills = null, onRowPointerEnter, onRowPointerLeave, onPriceClick, onPriceMenu, alertPrices = NO_ALERTS }: Props) {
+export function PriceLadder({ rows, previousClose, slots, rowSlots, mark, dayPrices = null, limits = null, expectedPrice = null, firstBidIndex = ROWS_ABOVE_BASE, rateShown = true, fills = null, onRowPointerEnter, onRowPointerLeave, onPriceClick, onPriceMenu, alertPrices = NO_ALERTS, ownOrders = null }: Props) {
   const columns = ladderColumns(slots?.left !== undefined, slots?.right !== undefined);
   const priceLinkSource = usePriceLinkSource();
   const boxStart = tradeBoxStart(rows, firstBidIndex);
@@ -313,6 +330,7 @@ export function PriceLadder({ rows, previousClose, slots, rowSlots, mark, dayPri
           dayTag={dayTagKey(row.price, row.repeat, dayPrices, renewed)}
           limit={row.current ? limit : null}
           expected={expectedPrice !== null && row.price === expectedPrice && !row.repeat} left={slots?.left?.(row)} right={slots?.right?.(row)}
+          own={row.price === null ? null : ownOrders?.[index < firstBidIndex ? "sell" : "buy"].get(row.price) ?? null}
           fillBuy={lineFills?.[index]?.buy ?? null} fillSell={lineFills?.[index]?.sell ?? null} fillNote={fillNote} fillZone={zoneOf(index)}
           onRowPointerEnter={onRowPointerEnter} onRowPointerLeave={onRowPointerLeave} onPriceClick={onPriceClick} onPriceMenu={onPriceMenu} />
       ))}

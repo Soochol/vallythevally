@@ -62,6 +62,7 @@ const BROKER_SPECS = [
   "**/win-ladder-min-height.spec.ts",
   "**/win-multi.spec.ts",
   "**/win-normal-order.spec.ts",
+  "**/win-book-orders.spec.ts",
   "**/win-order.spec.ts",
   "**/win-order-credit.spec.ts",
   "**/win-order-panels.spec.ts",

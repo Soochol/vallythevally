@@ -10,7 +10,7 @@ import { INFO_PAGE_LABEL, INFO_PAGES, type InfoKey, type InfoLine, type InfoPage
 import { scrollAction } from "./recentTrades";
 
 const sameLine = (a: InfoLine, b: InfoLine): boolean =>
-  a === b || (a.key === b.key && a.flipped === b.flipped && a.item.label === b.item.label && a.item.value === b.item.value && a.item.tone === b.item.tone);
+  a === b || (a.key === b.key && a.flipped === b.flipped && a.item.label === b.item.label && a.item.value === b.item.value && a.item.tone === b.item.tone && a.item.rate === b.item.rate);
 
 const sameLines = (a: readonly InfoLine[], b: readonly InfoLine[]): boolean =>
   a === b || (a.length === b.length && a.every((line, index) => sameLine(line, b[index]!)));
@@ -20,7 +20,6 @@ const SHORT_INFO_LABEL: Readonly<Record<string, string>> = {
   고가: "고",
   저가: "저",
   KRX종가: "종",
-  종가: "종",
   기준가: "기",
   평균가: "평",
   거래량: "량",
@@ -37,13 +36,19 @@ const SHORT_INFO_LABEL: Readonly<Record<string, string>> = {
   "하락VI 발동": "-VI",
   시가총액: "시총",
   상장주식: "주식",
+  유통비율: "유통",
+  유통주식: "유통",
+  "52주 최고": "52고",
+  "52주 최저": "52저",
+  외국인: "외인",
+  신용비율: "신용",
 };
 
 const InfoRow = memo(function InfoRow({ line, onToggle }: { line: InfoLine; onToggle: (key: InfoKey) => void }) {
   const { item } = line;
   const shortLabel = SHORT_INFO_LABEL[item.label] ?? item.label;
-  const tooltip = `${item.label} ${item.value}`;
-  const content = <><span data-short={shortLabel}><i>{item.label}</i></span><b data-tone={item.tone ?? undefined}>{item.value}</b></>;
+  const tooltip = `${item.label} ${item.value}${item.rate === undefined ? "" : ` ${item.rate}`}`;
+  const content = <><span data-short={shortLabel}><i>{item.label}</i></span><b data-tone={item.tone ?? undefined} data-rate={item.rate}>{item.value}</b></>;
   if (line.key === undefined) {
     return (
       <div className="mw-card-row" data-testid="ladder-info" data-label={item.label} data-warn={item.tone === "warning" ? "" : undefined} title={tooltip}>

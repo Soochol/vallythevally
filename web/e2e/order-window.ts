@@ -37,9 +37,9 @@ export const DIRECT_SECOND_ACCOUNT_REF = `kiwoom:${ENGINE_ACCOUNT.slice(0, 6)}05
 export const BASE = 70_000;
 export const FUNDAMENTAL_FIGURES = { marketCap: 82_400_000_000, listedShares: null, per: 14.21, pbr: 1.1, roe: null, eps: null, bps: null, foreignExhaustionRate: 54.12, high52w: 88_000, low52w: 51_000 };
 
-export const INFO_PAGE_1 = ["시가", "고가", "저가", "KRX종가", "기준가", "거래량", "거래대금"];
-export const INFO_PAGE_2 = ["상한가", "하한가", "상승VI", "하락VI", "시가총액"];
-export const INFO_PAGE_2_VALUES = ["91,000", "49,000", "76,900", "62,900", "824억"];
+export const INFO_PAGE_1 = ["시가", "고가", "저가", "평균가", "기준가", "거래량", "동시간비", "거래대금", "회전율"];
+export const INFO_PAGE_2 = ["상한가", "하한가", "상승VI", "하락VI", "시가총액", "유통비율", "52주 최고", "외국인", "신용비율"];
+export const INFO_PAGE_2_VALUES = ["91,000", "49,000", "76,900", "62,900", "824억", "—", "88,000", "54.12%", "—"];
 export const infoLabels = (page: Page): Locator => page.getByTestId("ladder-info").locator(":scope > span:first-child");
 export const infoValues = (page: Page): Locator => page.getByTestId("ladder-info").locator(":scope > b");
 export const infoRowTops = (page: Page): Promise<number[]> => page.getByTestId("ladder-info").evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().top));
