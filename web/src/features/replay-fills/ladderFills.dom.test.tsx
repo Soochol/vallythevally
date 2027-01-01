@@ -32,19 +32,6 @@ const replay = vi.hoisted(() => ({
   dayCalls: [] as { date: string | null; account: FillAccount | null }[],
 }));
 
-const accountReads = vi.hoisted(() => ({ count: 0 }));
-
-vi.mock("../order/useOrderAccount", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../order/useOrderAccount")>();
-  return {
-    ...actual,
-    useOrderWindowAccount: () => {
-      accountReads.count += 1;
-      return actual.useOrderWindowAccount();
-    },
-  };
-});
-
 vi.mock("./useReplayFills", () => ({
   useReplayDayOrderEvents: (_code: SymbolCode, date: string | null, account: FillAccount | null): readonly OrderEvent[] | null => (date === null || account === null ? null : replay.events),
   useReplayDayFills: (_code: SymbolCode, date: string | null, account: FillAccount | null): { fills: readonly ReplayFill[]; clock: FillClock } => {
@@ -67,7 +54,6 @@ afterEach(() => {
   replay.holding = null;
   replay.holdingCalls.length = 0;
   replay.dayCalls.length = 0;
-  accountReads.count = 0;
 });
 
 const CODE = "005930" as SymbolCode;
@@ -393,11 +379,11 @@ test("복기가 꺼진 10호가창은 지난 체결을 조회하지 않고 복�
     exitOrderLock(CODE, windowId("book"));
   });
   await waitFor(() => expect(within(bookWindow()).queryAllByTestId("ladder-fill")).toHaveLength(0));
-  const readsAfterExit = accountReads.count;
+  const readsAfterExit = replay.dayCalls.length;
   await act(async () => {
     await vi.advanceTimersByTimeAsync(2_000);
   });
-  expect(accountReads.count).toBe(readsAfterExit);
+  expect(replay.dayCalls).toHaveLength(readsAfterExit);
   view.client.clear();
 });
 
