@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { PHONE } from "./phone";
 import { marketOverviewBaseline, serveMarketRankings } from "./fixtures/market-data";
-import { breadthPick, breadthStocks, breadthTitle, main, marketCol, periodGroup, revealCard, section } from "./fixtures/market-page";
+import { breadthPick, breadthStocks, main, marketCol, periodGroup, revealCard, section } from "./fixtures/market-page";
 import { cell, expect, test } from "./harness";
 
 const MARKET_COLS = ["kospi", "kosdaq", "futures"] as const;
@@ -80,26 +80,24 @@ function partialFuturesFlow60(): Record<string, unknown> {
   };
 }
 
-test("등락과 순위는 고른 줄에 따라 하루 띠, 지수를 움직인 종목, 최근 40일을 차례로 보인다", async ({ page }) => {
+test("등락과 순위는 구간 띠 아래에서 고른 순위를 보이고, 지수를 움직인 종목은 코스피와 코스닥을 나란히 보인다", async ({ page }) => {
   await page.goto("/");
   const breadth = section(page, "breadth");
-  await expect(breadth.getByTestId("breadth-day")).toBeVisible();
-  await expect(breadthPick(page, /^종목의 하루/).locator("b")).toHaveText("62%");
+  await expect(breadth.getByTestId("breadth-band")).toContainText("62%");
+  for (const gone of [/^종목의 하루/, /^VI 발동/, /^최근 \d+일/]) await expect(breadthPick(page, gone)).toHaveCount(0);
 
-  await breadthPick(page, /^코스피를 움직인 종목/).click();
-  await expect(breadth.getByTestId("breadth-movers")).toBeVisible();
-  await expect(breadthStocks(page).first()).toContainText("삼성전자");
-
-  await breadthPick(page, /^최근 40일/).click();
-  await expect(breadth.getByTestId("breadth-days")).toBeVisible();
-  await expect(breadthPick(page, /^최근 40일/).locator("b")).toHaveText("46%");
+  await breadthPick(page, /^지수를 움직인 종목/).click();
+  const [kospi, kosdaq] = [breadth.getByRole("region", { name: "코스피를 움직인 종목" }), breadth.getByRole("region", { name: "코스닥을 움직인 종목" })];
+  await expect(kospi.getByRole("button").first()).toContainText("삼성전자");
+  const [left, right] = [(await kospi.boundingBox())!, (await kosdaq.boundingBox())!];
+  expect(right.y).toBe(left.y);
+  expect(right.x).toBeGreaterThan(left.x + left.width);
 });
 
 test("순위는 10종목으로 열리고, 더 보기를 누르면 50위까지 그 자리에서 굴려 본다", async ({ page }) => {
   await page.goto("/");
   const breadth = section(page, "breadth");
   await breadthPick(page, /^시가총액/).click();
-  await expect(breadthTitle(page)).toHaveText("삼성전자와 SK하이닉스가 코스피의 43%입니다");
   await expect(breadthStocks(page)).toHaveCount(10);
   await expect(breadthStocks(page).first()).toContainText("420조");
 
@@ -208,10 +206,10 @@ test("다크와 라이트에서 카드 면이 없고 안쪽 면·점 테두리�
 
     const breadth = section(page, "breadth");
     await breadth.scrollIntoViewIfNeeded();
-    await breadthPick(page, /^코스피를 움직인 종목/).click();
+    await breadthPick(page, /^지수를 움직인 종목/).click();
     await expect(breadthStocks(page).first()).toBeVisible();
     await page.mouse.move(0, 0);
-    await expectSurfaceOrTransparent(breadth.locator(".home-story"), pageSurface, `${theme} breadth`);
+    await expectSurfaceOrTransparent(breadth.locator(".bd-stage"), pageSurface, `${theme} breadth`);
     await expectSurfaceOrTransparent(section(page, "leaders").locator("section.iv-market"), pageSurface, `${theme} leaders`);
     await expect(section(page, "leaders").getByRole("button", { name: /^기관 전체/ })).toHaveCSS("background-color", TRANSPARENT);
     await page.mouse.move(0, 0);
@@ -260,7 +258,7 @@ test("시장 카드 그래프 간격과 1440·1024·390 가로 폭을 지킨다"
 
   const breadth = section(page, "breadth");
   await breadth.scrollIntoViewIfNeeded();
-  const wall = breadth.getByTestId("breadth-day");
+  const wall = breadth.getByTestId("breadth-band");
   await expect(wall).toBeVisible();
   expect((await wall.boundingBox())!.height).toBeGreaterThan(64);
 

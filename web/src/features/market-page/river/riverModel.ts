@@ -14,11 +14,11 @@ export const RIVER_INVESTOR_LABEL: Record<RiverInvestor, string> = {
   other: "기타법인 등",
 };
 
-export const DROP_EOK = 10;
+export const DROP_EOK = 30;
 
 const ROUNDING_NOISE_EOK = 4;
 const SMALL_SECTOR_SHARE = 0.012;
-const MAX_DROPS = 2_600;
+const MAX_DROPS = 900;
 const REST_CODE = "rest";
 
 export interface RiverSector {

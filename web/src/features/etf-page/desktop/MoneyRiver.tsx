@@ -5,6 +5,7 @@ import { prepareCanvas } from "../../market-page/river/riverCanvas";
 import { useThemeName } from "../../market-page/river/useThemeName";
 import { useInView } from "../../market-page/useInView";
 import { usePointerTip } from "../../overlay/usePointerTip";
+import { formatFlowWon } from "../etfModel";
 import { plainWon } from "./etfText";
 import { type RiverBranch, type RiverTarget, SIDE_NAME } from "./moneyRiver";
 import { eased, LABEL_ABOVE_BELOW, layoutMoneyRiver, linksThrough, mixLayouts, type PlacedNode, RIVER_HEIGHT, type RiverLayout, seedRiverDrops } from "./riverLayout";
@@ -139,7 +140,7 @@ export function MoneyRiver({ branches, usual, spanDays, source, themeOpen, onOpe
         };
         const times = node.column === 1 && busy?.has(node.id) === true ? timesText(usual.get(node.id)!.times) : null;
         const share = node.tradedShare !== null && node.tradedShare >= SMALLEST_TRADED_SHARE ? node.tradedShare : null;
-        const text = <><span>{node.name}</span>{times !== null && <em>{times}</em>}{share !== null && <em data-heavy={share >= HEAVY_TRADED_SHARE}>{shareText(share)}</em>}<b>{plainWon(node.won)}</b></>;
+        const text = <><span>{node.name}</span>{times !== null && <em>{times}</em>}{share !== null && <em data-heavy={share >= HEAVY_TRADED_SHARE}>{shareText(share)}</em>}<b>{formatFlowWon(Math.abs(node.won), false)}</b></>;
         if (target === null) return <div key={node.id} {...shared}>{text}</div>;
         const label = `${node.name}, ${SIDE_NAME[node.side]} ${plainWon(node.won)}${times === null ? "" : `, 평소의 ${times}`}${share === null ? "" : `, 평소 하루 거래대금의 ${shareText(share)}`}, ${OPENS[target.kind]}`;
         return (

@@ -182,7 +182,7 @@ test("직전 영업일 스냅샷 응답은 카드 머리·누적 그래프·등�
   await page.reload();
   await expect(kospi.getByRole("img", { name: "코스피 오늘 누적 순매수" })).toBeVisible();
   await expect(section(page, "top").getByTestId("snapshot-fallback-badge")).toHaveCount(0);
-  await expect(section(page, "breadth").getByTestId("breadth-day")).toBeVisible();
+  await expect(section(page, "breadth").getByTestId("breadth-band")).toBeVisible();
   await expect(section(page, "breadth").getByTestId("snapshot-fallback-badge")).toHaveCount(0);
 });
 
@@ -233,8 +233,8 @@ test("장전(08:00~09:00)에는 지수 카드·등락 구획·거래대금에 NX
   await expect(marketCol(page, "futures")).toContainText("코스피200 선물 주간 시세·수급은 08:45 개시 후 집계합니다");
 
   const breadth = section(page, "breadth");
-  await expect(breadth.getByRole("navigation", { name: "등락과 순위 목차" }).getByRole("button")).toHaveText([/^거래대금/, /^상승률/, /^하락률/, /^최근 40일/]);
-  await expect(breadthPick(page, /^거래대금/)).toHaveAttribute("aria-current", "true");
+  await expect(breadth.getByRole("group", { name: "순위 고르기" }).getByRole("button")).toHaveText(["거래대금", "상승률", "하락률"]);
+  await expect(breadthPick(page, /^거래대금/)).toHaveAttribute("aria-pressed", "true");
 
   const turnover = await revealCard(page, "거래대금 추이");
   for (const market of ["코스피", "코스닥"]) {
@@ -378,7 +378,7 @@ test("공개 서버에서도 순매수 상위·특징 종목을 받아 그리고
 
   const featuredSection = section(page, "breadth");
   await featuredSection.scrollIntoViewIfNeeded();
-  for (const kind of [/^신고가/, /^VI 발동/]) {
+  for (const kind of [/^신고가/, /^신저가/]) {
     await breadthPick(page, kind).click();
     await expect(breadthStocks(page).first()).toBeVisible();
   }
@@ -393,7 +393,7 @@ test("공개 서버에서도 순매수 상위·특징 종목을 받아 그리고
   expect(paths).toContain("/api/market-overview/featured");
 });
 
-test("공개 서버에서 순매수 상위가 not_prepared(404)면 대기 중만 보이고, 특징 종목이 없으면 목차에서 그 줄만 빠진다", async ({ page, scenario }) => {
+test("공개 서버에서 순매수 상위가 not_prepared(404)면 대기 중만 보이고, 특징 종목이 없으면 고르기에서 신고가·신저가만 빠진다", async ({ page, scenario }) => {
   scenario.publicMode.enable(PUBLIC_SESSION);
   scenario.on(
     (url) => url.pathname === "/api/market-overview/net-leaders",
@@ -412,7 +412,7 @@ test("공개 서버에서 순매수 상위가 not_prepared(404)면 대기 중만
   await expect(leaders.locator('[data-kind="not-prepared"]')).toHaveText("대기 중");
   await expect(leaders.getByRole("button", { name: "다시 확인" })).toHaveCount(0);
   await section(page, "breadth").scrollIntoViewIfNeeded();
-  await expect(breadthPick(page, /^종목의 하루/)).toBeVisible();
+  await expect(section(page, "breadth").getByTestId("breadth-band")).toBeVisible();
   await expect(breadthPick(page, /^신고가/)).toHaveCount(0);
   await expect(main(page).getByRole("alert")).toHaveCount(0);
 });

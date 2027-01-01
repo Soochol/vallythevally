@@ -1,6 +1,5 @@
 import type { HeatmapBoardTheme } from "../../../api/generated/HeatmapBoardTheme";
 import type { MarketFeaturedStock } from "../../../api/generated/MarketFeaturedStock";
-import type { MarketIndexMover } from "../../../api/generated/MarketIndexMover";
 import type { MarketLargeStock } from "../../../api/generated/MarketLargeStock";
 import type { MoveReasonListEntry } from "../../../api/generated/MoveReasonListEntry";
 import type { RankingRow } from "../../../api/generated/RankingRow";
@@ -8,8 +7,8 @@ import type { SymbolCode } from "../../../api/generated/SymbolCode";
 import { formatEokScale } from "../../../lib/format";
 import { estimatedAmountWon, formatAmountWon, type HomeStock } from "../../home/homeStocks";
 import { newsReasonText } from "../../home/reasonText";
-import { formatCount, readableThemeName, signedRate, toneOf } from "../marketFormat";
-import { noteText, signedPointsPct } from "./breadthStories";
+import { readableThemeName } from "../marketFormat";
+import { noteText } from "./breadthStories";
 
 const WON_PER_MILLION = 1_000_000;
 const UNKNOWN = "—";
@@ -17,19 +16,13 @@ const UNSORTED_THEMES: ReadonlySet<string> = new Set(["신규상장", "기타"])
 
 export const LISTED_LIMIT = 50;
 
-export interface Figure {
-  readonly text: string;
-  readonly tone?: "up" | "down" | "flat";
-}
-
 export interface RankedStock {
   readonly code: SymbolCode;
   readonly name: string;
   readonly listed: boolean;
   readonly rate: number | null;
   readonly amountWon: number;
-  readonly lead: Figure;
-  readonly rest: readonly [Figure, Figure];
+  readonly measure: string;
   readonly words: string;
   readonly explained: boolean;
 }
@@ -61,9 +54,6 @@ export function themesByStock(themes: readonly HeatmapBoardTheme[]): ReadonlyMap
   return names;
 }
 
-const rateFigure = (rate: number | null): Figure => (rate === null ? { text: UNKNOWN } : { text: signedRate(rate), tone: toneOf(rate) });
-const priceFigure = (price: number | null | undefined): Figure => ({ text: price === null || price === undefined ? UNKNOWN : formatCount(price) });
-
 function amountOf(code: SymbolCode, { stocks, largest }: StockFacts): { readonly won: number; readonly approximate: boolean } {
   const large = largest.get(code);
   const stock = stocks.get(code);
@@ -72,9 +62,9 @@ function amountOf(code: SymbolCode, { stocks, largest }: StockFacts): { readonly
   return { won: stock?.amountWon ?? 0, approximate: true };
 }
 
-function amountFigure(code: SymbolCode, facts: StockFacts): Figure {
+function amountText(code: SymbolCode, facts: StockFacts): string {
   const { won, approximate } = amountOf(code, facts);
-  return { text: won > 0 ? `${approximate ? "약 " : ""}${formatAmountWon(won)}` : UNKNOWN };
+  return won > 0 ? `${approximate ? "약 " : ""}${formatAmountWon(won)}` : UNKNOWN;
 }
 
 function wordsOf(code: SymbolCode, rate: number | null, { reasons, themes }: StockFacts, note?: string): Pick<RankedStock, "words" | "explained"> {
@@ -92,8 +82,7 @@ export function rankedByAmount(rows: readonly RankingRow[], facts: StockFacts): 
       listed: row.listed,
       rate: row.changeRate,
       amountWon,
-      lead: { text: formatAmountWon(amountWon) },
-      rest: [rateFigure(row.changeRate), priceFigure(row.price)],
+      measure: formatAmountWon(amountWon),
       ...wordsOf(row.code, row.changeRate, facts),
     };
   });
@@ -106,8 +95,7 @@ export function rankedByRate(rows: readonly RankingRow[], facts: StockFacts): re
     listed: row.listed,
     rate: row.changeRate,
     amountWon: amountOf(row.code, facts).won,
-    lead: rateFigure(row.changeRate),
-    rest: [priceFigure(row.price), amountFigure(row.code, facts)],
+    measure: amountText(row.code, facts),
     ...wordsOf(row.code, row.changeRate, facts),
   }));
 }
@@ -119,22 +107,8 @@ export function rankedBySize(largest: readonly MarketLargeStock[], facts: StockF
     listed: true,
     rate: stock.changeRate,
     amountWon: stock.tradedMillionWon * WON_PER_MILLION,
-    lead: { text: formatEokScale(stock.marketCapWon) },
-    rest: [rateFigure(stock.changeRate), priceFigure(stock.price)],
+    measure: formatEokScale(stock.marketCapWon),
     ...wordsOf(stock.code, stock.changeRate, facts),
-  }));
-}
-
-export function rankedMovers(movers: readonly MarketIndexMover[], facts: StockFacts): readonly RankedStock[] {
-  return movers.map((mover) => ({
-    code: mover.code,
-    name: mover.name,
-    listed: true,
-    rate: mover.changeRate,
-    amountWon: amountOf(mover.code, facts).won,
-    lead: { text: signedPointsPct(mover.indexPointsPct) },
-    rest: [rateFigure(mover.changeRate), priceFigure(facts.largest.get(mover.code)?.price ?? facts.stocks.get(mover.code)?.price)],
-    ...wordsOf(mover.code, mover.changeRate, facts),
   }));
 }
 
@@ -145,8 +119,7 @@ export function rankedFeatured(featured: readonly MarketFeaturedStock[], facts: 
     listed: true,
     rate: stock.changeRate,
     amountWon: amountOf(stock.code, facts).won,
-    lead: rateFigure(stock.changeRate),
-    rest: [priceFigure(stock.price), amountFigure(stock.code, facts)],
+    measure: amountText(stock.code, facts),
     ...wordsOf(stock.code, stock.changeRate, facts, noteText(stock.note)),
   }));
 }

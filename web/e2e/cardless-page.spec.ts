@@ -142,7 +142,7 @@ async function openHome(page: Page): Promise<void> {
   await section(page, "leaders").scrollIntoViewIfNeeded();
   await expect(section(page, "leaders").locator(".iv-market")).toHaveCount(2);
   await section(page, "breadth").scrollIntoViewIfNeeded();
-  await expect(section(page, "breadth").getByTestId("breadth-day")).toBeVisible();
+  await expect(section(page, "breadth").getByTestId("breadth-band")).toBeVisible();
   await main(page).evaluate((root) => root.scrollTo({ top: 0, behavior: "instant" }));
 }
 

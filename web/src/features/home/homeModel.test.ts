@@ -1,10 +1,8 @@
 import { describe, expect, test } from "vitest";
 import type { HeatmapBoardTheme } from "../../api/generated/HeatmapBoardTheme";
-import type { RankingRow } from "../../api/generated/RankingRow";
 import {
   buildHomeEtfRows,
   buildHomeThemeRows,
-  buildRankingTitle,
   formatFlowBasis,
   HOME_COMMUNITY_TABS,
 } from "./homeModel";
@@ -22,15 +20,7 @@ const stock = (code: string, rate: number, eok: number, name = code): HomeStock 
 const theme = (id: string, weightedRate: number | null, symbols: readonly string[] = []): HeatmapBoardTheme =>
   ({ id, name: id, summary: weightedRate === null ? null : { weightedRate }, members: symbols.map((symbol) => ({ symbol })) }) as unknown as HeatmapBoardTheme;
 
-describe("홈 순위와 테마", () => {
-  const ranked = (name: string, tradeAmount: number): RankingRow => ({ name, figures: { kind: "tradeAmount", tradeAmount } }) as unknown as RankingRow;
-
-  test("순위 제목은 받침에 맞는 조사로 두 종목을 잇는다", () => {
-    expect(buildRankingTitle([ranked("삼성전자", 3e12), ranked("SK하이닉스", 2e12), ranked("기타", 9e12)])).toBe("삼성전자와 SK하이닉스에서 5.0조원이 오갔습니다");
-    expect(buildRankingTitle([ranked("현대건설", 1e12), ranked("기아", 1e12)])).toMatch(/^현대건설과 기아에서/);
-    expect(buildRankingTitle([])).toBeNull();
-  });
-
+describe("홈 테마", () => {
   test("고른 방향의 테마만 많이 움직인 순으로 놓고 종목은 거래대금 순이다", () => {
     const themes = [theme("가", 1, ["A", "B", "없음"]), theme("나", 4), theme("다", -3), theme("라", null), theme("마", 0)];
     const stocks = new Map([stock("A", 1, 10), stock("B", 2, 90)].map((entry) => [entry.code, entry]));

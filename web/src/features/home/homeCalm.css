@@ -1,0 +1,77 @@
+html .mk-page.home-page .mk-section-head, html .mk-page.home-page .eb-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--s1) var(--s5); margin: 0; padding: 0; }
+html .mk-page.home-page .mk-section-story, html .mk-page.home-page .eb-story { display: contents; }
+html .mk-page.home-page :is(.mk-section-head, .eb-head) .page-section-title { grid-area: 1/1; margin: 0; line-height: 32px; }
+html .mk-page.home-page :is(.mk-section-lead, .eb-lead, .eb-note) { grid-column: 1/-1; max-width: none; margin: 0; color: var(--text-2); font-size: var(--fs-m); font-weight: 400; line-height: 22px; letter-spacing: 0; }
+html .mk-page.home-page :is(.mk-section-actions, .eb-actions) { grid-area: 1/2; align-self: center; display: flex; align-items: center; gap: var(--s2); margin: 0; }
+html .mk-page.home-page .mk-section-meta { grid-area: 1/2; align-self: center; }
+html .mk-page.home-page .mk-section-head:has(.mk-section-meta):has(.mk-section-actions) { grid-template-columns: minmax(0, 1fr) auto auto; }
+html .mk-page.home-page .mk-section-head:has(.mk-section-meta) .mk-section-actions { grid-area: 1/3; }
+html .mk-page.home-page :is(.mk-section, .eb-block) { gap: var(--s4); }
+html .mk-page.home-page [data-section="breadth"] { gap: var(--s1); }
+html .mk-page.home-page :is(.home-more-link, .home-story-heatmap, .rv-foot .btn) { height: 28px; padding: 0; background: none; color: var(--text-2); font-size: var(--fs-s); font-weight: 500; line-height: 28px; }
+html .mk-page.home-page .home-story-meta { align-items: center; }
+html .mk-page.home-page .home-story-heatmap { height: 20px; line-height: 20px; }
+html .mk-page.home-page [data-section="themes"] .home-story { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--s5); }
+html .mk-page.home-page [data-section="themes"] .home-story > * { grid-column: 1/-1; min-width: 0; }
+html .mk-page.home-page [data-section="themes"] .home-story > .home-story-title { grid-column: 1; margin: var(--s1) 0 var(--s4); font-size: var(--fs-h); line-height: 28px; letter-spacing: -0.02em; }
+html .mk-page.home-page [data-section="themes"] .home-story > .home-story-rate { grid-column: 2; margin: var(--s1) 0 var(--s4); font-size: var(--fs-h); line-height: 28px; }
+html .mk-page.home-page [data-section="themes"] .home-story-rate b { font-size: var(--fs-h); }
+html .mk-page.home-page .cal-day[data-today] .cal-day-date strong { font-size: var(--fs-h); line-height: inherit; }
+html .mk-page.home-page .cal-event[data-next] { border-radius: 16px; background: var(--accent-soft); }
+html .mk-page.home-page .cal-event-name { font-weight: 500; }
+html .mk-page.home-page :is(.cal-event[data-next], .cal-event[data-importance="high"]) .cal-event-name { font-size: var(--fs-m); font-weight: 600; }
+html .mk-page.home-page :is(.home-story-pick b, .home-story-stocks b, .iv-leader-rate, .mk-disc-rate) { font-size: var(--fs-b); font-weight: 500; }
+html .mk-page.home-page .mk-disc-row strong, html .mk-page.home-page .mk-disc-day { font-size: var(--fs-b); }
+html .mk-page.home-page .iv-whole-name, html .mk-page.home-page .iv-detail-name { color: var(--text-3); font-size: var(--fs-xs); font-weight: 400; line-height: 18px; }
+html .mk-page.home-page .iv-whole b, html .mk-page.home-page .iv-detail-amount { font-size: var(--fs-b); font-weight: 500; line-height: 20px; }
+html .mk-page.home-page .iv-detail-markets small { line-height: 20px; }
+html .mk-page.home-page .home-story-index > .page-plate, html .mk-page.home-page .home-story-pick { border-radius: 16px; }
+html .mk-page.home-page .home-story-pick { height: 48px; }
+html .mk-page.home-page .home-story-index section+section { margin-top: var(--s4); }
+html .mk-page.home-page .iv-whole { min-width: 96px; text-align: left; }
+html .mk-page.home-page .iv-detail { text-align: left; justify-items: start; }
+html .mk-page.home-page .iv-picks { margin-left: calc(var(--s3) * -1); margin-bottom: var(--s4); }
+html .mk-page.home-page .iv-market .page-part-title, html .mk-page.home-page .iv-side-name { padding-inline: 0; }
+html .mk-page.home-page .iv-both { gap: var(--s6); }
+html .mk-page.home-page .iv-leader { width: calc(100% + var(--s4)); margin-inline: calc(var(--s2) * -1); }
+html .mk-page.home-page .mk-turnover i { border-radius: 2px 2px 0 0; }
+html .mk-page.home-page .home-story-rest { margin-top: var(--s5); padding-top: 0; border-top: 0; }
+html .mk-page.home-page .cal-detail { padding-top: 0; border-top: 0; }
+html .mk-page.home-page .mk-section-actions .home-more-link { margin: 0 0 0 var(--s2); }
+html .mk-page.home-page .ui-seg:has( > .page-plate) { background: none; }
+html .mk-page.home-page .ui-seg > .page-plate { background: var(--accent-soft); }
+html .mk-page.home-page .ui-seg > .page-plate[aria-hidden]:not([hidden]) ~ button:is([aria-pressed="true"], [aria-checked="true"]), html .mk-page.home-page .ui-seg > .page-plate[aria-hidden]:not([hidden]) ~ button:is([aria-pressed="true"], [aria-checked="true"]):hover { color: var(--text); }
+html .mk-page.home-page .page-section + .page-section { padding-top: calc(var(--s6) + var(--s2)); border-top-color: var(--line-subtle); }
+html .mk-page.home-page :is(.iv-leader-name, .home-story-stock > span, .home-story-pick strong, .mk-disc-row strong) { font-weight: 400; }
+html .mk-page.home-page :is(.iv-detail-amount, .iv-whole b)[data-tone] { color: var(--text-2); }
+html .mk-page.home-page .iv-whole[aria-pressed="true"] b[data-tone] { color: var(--text); }
+html .mk-page.home-page .mk-balance [data-side="up"] { background: color-mix(in srgb, var(--tile-up) 45%, var(--page-bg)); }
+html .mk-page.home-page .mk-balance [data-side="down"] { background: color-mix(in srgb, var(--tile-down) 45%, var(--page-bg)); }
+html .mk-page.home-page .mk-balance [data-side="flat"] { background: var(--line); }
+html .mk-page.home-page .home-story-line { stroke-width: 2; }
+html .mk-page.home-page .home-story-line[data-tone="up"] { stroke: var(--tile-up); }
+html .mk-page.home-page .home-story-thin[data-tone="up"] { stroke: var(--tile-up); }
+html .mk-page.home-page :is(.mk-line, .mk-line-dots)[data-line="level"][data-tone="up"] { stroke: var(--tile-up); }
+html .mk-page.home-page :is(.mk-line-area, .mk-line-end)[data-line="level"][data-tone="up"] { fill: var(--tile-up); }
+html .mk-page.home-page .iv-leader[data-side="buy"] > i { background: color-mix(in srgb, var(--tile-up) 20%, var(--page-bg)); }
+html .mk-page.home-page .mk-turnover li[data-tone="up"] i { background: color-mix(in srgb, var(--tile-up) 45%, var(--page-bg)); }
+html .mk-page.home-page .mk-turnover li[data-tone="up"][data-today="true"] i { background: var(--tile-up); }
+html .mk-page.home-page .home-story-line[data-tone="down"] { stroke: var(--tile-down); }
+html .mk-page.home-page .home-story-thin[data-tone="down"] { stroke: var(--tile-down); }
+html .mk-page.home-page :is(.mk-line, .mk-line-dots)[data-line="level"][data-tone="down"] { stroke: var(--tile-down); }
+html .mk-page.home-page :is(.mk-line-area, .mk-line-end)[data-line="level"][data-tone="down"] { fill: var(--tile-down); }
+html .mk-page.home-page .iv-leader[data-side="sell"] > i { background: color-mix(in srgb, var(--tile-down) 20%, var(--page-bg)); }
+html .mk-page.home-page .mk-turnover li[data-tone="down"] i { background: color-mix(in srgb, var(--tile-down) 45%, var(--page-bg)); }
+html .mk-page.home-page .mk-turnover li[data-tone="down"][data-today="true"] i { background: var(--tile-down); }
+html .mk-page.home-page .mk-line-area { fill-opacity: 0.1; }
+html .mk-page.home-page .mk-line-area:is([data-line="level"], [data-line="credit"]) { fill-opacity: 0.22; }
+html .mk-page.home-page .mk-line[data-line="credit"] { stroke-width: 2; }
+html .mk-page.home-page .home-story-thin:not([data-faint="true"]) { opacity: 0.45; }
+html .mk-page.home-page .mk-turnover li:not([data-tone="up"], [data-tone="down"]) i { background: var(--line-strong); }
+html .mk-page.home-page .mk-turnover li[data-today="true"]:not([data-tone="up"], [data-tone="down"]) i { background: var(--text-3); }
+@container mk-page (width >= 1120px) {
+  html .mk-page.home-page .cal-days { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  html .mk-page.home-page .home-stories { grid-template-columns: minmax(0, 1fr) 400px; gap: calc(var(--s6) + var(--s5)); }
+  html .mk-page.home-page .home-story-index { margin-right: calc(var(--s3) * -1); }
+  html .mk-page.home-page .home-story-pick { padding-right: var(--s3); }
+}

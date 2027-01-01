@@ -39,21 +39,25 @@ function serveReasons(scenario: Scenario, entries: readonly MoveReasonListEntry[
 
 const reasonRequests = (scenario: Scenario): number => scenario.requests.filter((request) => new URL(request.url()).pathname === "/api/move-reasons").length;
 
-test("순위 줄 끝에 그 종목이 움직인 이유를 적고, 구획이 보이기 전에는 이유를 받지 않는다", async ({ page, scenario }) => {
+test("고른 종목의 하루 그래프 위에 움직인 이유를 적고, 구획이 보이기 전에는 이유를 받지 않는다", async ({ page, scenario }) => {
   serveMarketRankings(scenario);
   serveReasons(scenario, [HYNIX, LG]);
+  scenario.on((url) => url.pathname === "/api/watch/day", () => ({ body: { date: "2026-11-09", cellMinutes: 5, lines: [{ symbol: "000660", startMinute: 540, rates: [1, 4, 9, 6, 8.2] }] } }));
   const home = await openHome(page);
   await fixedWait(page, 400, "구획이 화면 밖일 때 등락 이유 요청이 나가지 않는지 확인");
   expect(reasonRequests(scenario)).toBe(0);
 
   await homeSection(home, "breadth").scrollIntoViewIfNeeded();
   await breadthPick(page, /^상승률/).click();
-  const hynix = breadthStocks(page).filter({ hasText: "SK하이닉스" });
-  await expect(hynix).toContainText("HBM 공급 계약 확대");
-  await expect(hynix.locator(".bd-words")).toHaveAttribute("data-explained", "true");
+  const chosen = homeSection(home, "breadth").getByRole("region", { name: "고른 종목" });
+  await breadthStocks(page).filter({ hasText: "SK하이닉스" }).hover();
+  await expect(chosen.getByRole("heading", { name: "SK하이닉스" })).toBeVisible();
+  await expect(chosen).toContainText("HBM 공급 계약 확대");
+  await expect(chosen.getByTestId("breadth-stock-plot")).toContainText("09:10 +9.00%");
 
   await breadthPick(page, /^하락률/).click();
-  await expect(breadthStocks(page).filter({ hasText: "LG화학" })).toContainText("배터리 소재 판가 하락 부담");
+  await breadthStocks(page).filter({ hasText: "LG화학" }).hover();
+  await expect(chosen).toContainText("배터리 소재 판가 하락 부담");
 });
 
 test("등락 이유를 받지 못해도 순위는 그대로 보인다", async ({ page, scenario }) => {
@@ -88,7 +92,7 @@ test("공개 모드 로그아웃 홈은 등락 이유를 그리지 않고 요청
 });
 
 for (const width of [1280, 1440, 1920] as const) {
-  test(`${width}px에서 긴 이유가 순위 줄 밖으로 넘치지 않는다`, async ({ page, scenario }) => {
+  test(`${width}px에서 긴 이유가 고른 종목 칸 밖으로 넘치지 않는다`, async ({ page, scenario }) => {
     serveMarketRankings(scenario);
     serveReasons(scenario, [LONG]);
     await page.emulateMedia({ reducedMotion: "reduce" });
@@ -96,12 +100,13 @@ for (const width of [1280, 1440, 1920] as const) {
     const home = await openHome(page);
     await homeSection(home, "breadth").scrollIntoViewIfNeeded();
     await breadthPick(page, /^상승률/).click();
-    const row = breadthStocks(page).first();
-    await expect(row).toContainText("글로벌 인공지능");
+    await breadthStocks(page).first().hover();
+    const chosen = homeSection(home, "breadth").getByRole("region", { name: "고른 종목" });
+    await expect(chosen).toContainText("글로벌 인공지능");
     expect(await pageFitsWidth(page)).toBe(true);
-    const outside = await row.evaluate((element) => {
+    const outside = await chosen.evaluate((element) => {
       const right = element.getBoundingClientRect().right;
-      return [...element.querySelectorAll("span, b, strong, small")].filter((node) => node.getBoundingClientRect().right > right + 1).map((node) => node.textContent);
+      return [...element.querySelectorAll("h3, p, b, small")].filter((node) => node.getBoundingClientRect().right > right + 1).map((node) => node.textContent);
     });
     expect(outside).toEqual([]);
   });
