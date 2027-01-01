@@ -245,9 +245,11 @@ pub async fn intraday_flow_card<H: OverviewHost + ?Sized>(host: &H, query: &Hash
             &points,
         )
         .await;
-        let previous = (params.market == Market::Kospi && obs_night.is_none())
-            .then(|| shared::previous_samples_with_broker(host, now, Market::Kospi))
-            .flatten();
+        let previous = if params.market == Market::Kospi && obs_night.is_none() {
+            shared::previous_trading_day_samples_with_broker(host, now, Market::Kospi).await
+        } else {
+            None
+        };
         return Ok(Json(MarketOverviewIntradayFlow {
             context: context(latest_received_at(today_samples), source),
             day: api::KstDate(window.day),
@@ -258,14 +260,12 @@ pub async fn intraday_flow_card<H: OverviewHost + ?Sized>(host: &H, query: &Hash
         }));
     }
 
-    let previous_raw = (window.allow_fallback || (params.market == Market::Kospi && obs_night.is_none()))
-        .then(|| shared::previous_samples_with_broker(host, now, params.market))
-        .flatten();
-    let futures_night = night_with(previous_raw.as_ref());
-    let previous_is_open = match &previous_raw {
-        Some((day, _, _)) => host_is_trading_day(host, *day).await,
-        None => false,
+    let previous_raw = if window.allow_fallback || (params.market == Market::Kospi && obs_night.is_none()) {
+        shared::previous_trading_day_samples_with_broker(host, now, params.market).await
+    } else {
+        None
     };
+    let futures_night = night_with(previous_raw.as_ref());
     let stored = load_snapshot::<Vec<MarketOverviewIntradayPoint>>(host.overview_snapshots(), SnapshotMetric::IntradayFlow, scope_key)
         .await
         .filter(|saved| !saved.value.is_empty() && (window.allow_fallback || saved.trading_day == window.day))
@@ -280,7 +280,7 @@ pub async fn intraday_flow_card<H: OverviewHost + ?Sized>(host: &H, query: &Hash
         Some(saved) if host_is_trading_day(host, saved.day).await => Some(saved),
         _ => None,
     };
-    let previous = (window.allow_fallback && previous_is_open).then_some(previous_raw).flatten().and_then(|(day, prev_samples, prev_source)| {
+    let previous = window.allow_fallback.then_some(previous_raw).flatten().and_then(|(day, prev_samples, prev_source)| {
         let prev_points = build_intraday_points(&prev_samples);
         (!prev_points.is_empty()).then(|| IntradayFallback {
             day,
