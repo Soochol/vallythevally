@@ -350,6 +350,7 @@ slow = ta.ema(close, 20)
 varip count = 0
 plot(fast, "빠름")
 plot(slow, "느림")`;
+const INDICATOR_SOURCE_BYTES = 32 * 1024;
 const QUESTION = "파인스크립트로 보입니다. 지표 코드로 바꿀까요?";
 
 async function paste(container: HTMLElement, text: string, from?: number, to = from) {
@@ -487,7 +488,8 @@ describe("파인스크립트 붙여 넣기", () => {
 
   it("바꾼 코드가 한도를 넘으면 붙여 넣은 글을 두고 알린다", async () => {
     const { container, source } = await mount("");
-    const long = ["//@version=5", "if barstate.islast", ...Array.from({ length: 300 }, (_, i) => `    table.cell(board, 0, ${i}, "항목 ${i}", text_color=color.white)`)].join("\n");
+    const long = ["//@version=5", "if barstate.islast", `    table.cell(board, 0, 0, "${"항목 ".repeat(4_660)}", text_color=color.white)`].join("\n");
+    expect(new TextEncoder().encode(long).length).toBeLessThan(INDICATOR_SOURCE_BYTES);
     await paste(container, long);
     fireEvent.click(button("바꾸기"));
     expect(source()).toBe(long);

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, expect, test } from "vitest";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import { RECONNECT_DELAYS_S } from "../../feed/marketSocket";
 import type { ClientMessage } from "../../api/generated/ClientMessage";
 import type { TradingHolding } from "../../api/generated/TradingHolding";
@@ -21,7 +21,17 @@ const NAVER_CREDIT: TradingHolding = { code: "035420", name: "NAVER", quantity: 
 const lastWatch = (sent: readonly ClientMessage[]) =>
   sent.filter((m): m is Extract<ClientMessage, { type: "watch" }> => m.type === "watch").at(-1)?.symbols;
 
+beforeAll(async () => {
+  const env = setupOrderEnv({ holdings: [SAMSUNG] });
+  const { client } = renderWithProviders(<OrderWindow id={windowId("order")} />);
+  await waitFor(() => expect(env.balanceCalls()).toBeGreaterThanOrEqual(1), { timeout: 8_000 });
+  cleanup();
+  client.clear();
+  marketSocket.stop();
+});
+
 afterEach(() => {
+  vi.useRealTimers();
   marketSocket.stop();
 });
 
@@ -66,7 +76,9 @@ test("보유종목은 실시간 구독되고 신용 종목은 제외되며 예�
   client.clear();
 });
 
-test("계좌 변경 신호·웹소켓 재연결 시 창 둘이 같은 계좌여도 잔고 조회는 한 번만 나가고 늦은 응답은 덮지 않는다", async () => {
+const elapse = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+
+function openTwoOrderWindows() {
   const env = setupOrderEnv({ holdings: [SAMSUNG] });
   useLayoutStore.setState((s) => ({
     ...s,
@@ -87,22 +99,37 @@ test("계좌 변경 신호·웹소켓 재연결 시 창 둘이 같은 계좌여�
     </>,
   );
 
-  await waitFor(() => expect(env.balanceCalls()).toBeGreaterThanOrEqual(1));
+  return { env, client };
+}
+
+test("계좌 변경 신호·웹소켓 재연결 시 창 둘이 같은 계좌여도 잔고 조회는 한 번만 나간다", async () => {
+  vi.useFakeTimers();
+  const { env, client } = openTwoOrderWindows();
+  await elapse(0);
+  expect(env.balanceCalls()).toBeGreaterThanOrEqual(1);
   const afterMount = env.balanceCalls();
 
   await act(async () => {
     env.emitAccountUpdate();
   });
-  await waitFor(() => expect(env.balanceCalls()).toBe(afterMount + 1));
-  await waitFor(() => expect(env.balanceCalls()).toBe(afterMount + 2), { timeout: ORDER_REFRESH_SPACING_MS * 3 });
+  await elapse(0);
+  expect(env.balanceCalls()).toBe(afterMount + 1);
+  await elapse(ORDER_REFRESH_SPACING_MS);
+  expect(env.balanceCalls()).toBe(afterMount + 2);
 
   const beforeReconnect = env.balanceCalls();
   await act(async () => {
     env.socket.close();
     env.socket.emit({ type: "hello", protocol: 1, serverTime: 1_794_186_010, status: { realtime: "live", since: 1_794_186_010, backfilling: false } });
   });
-  await waitFor(() => expect(env.balanceCalls()).toBeGreaterThan(beforeReconnect), { timeout: RECONNECT_DELAYS_S[0] * 3_000 });
+  await elapse(RECONNECT_DELAYS_S[0] * 1_000);
   expect(env.balanceCalls()).toBe(beforeReconnect + 1);
+  client.clear();
+});
+
+test("창 둘이 같은 계좌일 때 늦게 온 잔고 응답은 새 잔고를 덮지 않는다", async () => {
+  const { env, client } = openTwoOrderWindows();
+  await waitFor(() => expect(env.balanceCalls()).toBeGreaterThanOrEqual(1));
 
   let releaseStale!: (value: { body: unknown }) => void;
   let holdFirst = true;
