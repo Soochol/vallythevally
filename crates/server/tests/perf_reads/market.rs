@@ -17,6 +17,7 @@ const LAST_DAY: (i32, u8, u8) = (2026, 11, 6);
 const HEAD_CODES: [(&str, &str); 2] = [(CHART_CODE, "삼성전자"), ("000660", "SK하이닉스")];
 const SCREENER_FILE: &str = "screener.duckdb";
 const TRANSPORT_BARS: usize = 2;
+const ETF_MARKET_CODE: &str = "8";
 
 pub fn last_day() -> KstDate {
     KstDate::new(LAST_DAY.0, LAST_DAY.1, LAST_DAY.2).unwrap()
@@ -82,6 +83,25 @@ fn market_with(bars_per_stock: usize) -> KrxMarket {
         })
         .collect();
     KrxMarket { days, stocks }
+}
+
+pub fn listing_etfs(etfs: &[(String, String)]) -> KrxMarket {
+    let mut market = market_with(TRANSPORT_BARS);
+    let days = market.days.clone();
+    market.stocks.retain(|stock| etfs.iter().all(|(code, _)| *code != stock.code));
+    market.stocks.extend(etfs.iter().enumerate().map(|(index, (code, name))| KrxStock {
+        code: code.clone(),
+        name: name.clone(),
+        market_code: ETF_MARKET_CODE.into(),
+        company_class_name: String::new(),
+        reg_day: days[0],
+        audit_info: "정상".into(),
+        listed_shares: Some(1_000_000),
+        quoted: true,
+        daily: DailyAnswer::Bars,
+        bars: (DAILY_BAR_DAYS - TRANSPORT_BARS..DAILY_BAR_DAYS).map(|day| bar_of(STOCKS + index, day, days[day])).collect(),
+    }));
+    market
 }
 
 pub fn market_with_history(code: &str, bars_per_stock: usize) -> KrxMarket {
