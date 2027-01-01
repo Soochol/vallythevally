@@ -11,6 +11,7 @@ import { ThemeBoard } from "./ThemeBoard";
 import { ThemeDetail, type ThemePanelKind } from "./ThemeDetail";
 import { type ListDrag, useVisibleThemes } from "./ThemeRows";
 import { useThemeSelection } from "./themeSelection";
+import { useThemeWatchContextMenu } from "./ThemeWatchMenu";
 
 interface ThemeStageProps extends ListProps {
   sectors: ReadonlyMap<string, LeadingSector>;
@@ -30,6 +31,7 @@ export function ThemeStage({ sections, settings, names, themes, query, edit, sec
   const select = useThemeSelection((state) => state.select);
   const [panel, setPanel] = useState<{ kind: ThemePanelKind; themeId: string } | null>(null);
   const [draggingStock, setDraggingStock] = useState(false);
+  const map = useRef<HTMLDivElement>(null);
   const dragRef = useRef<ListDrag | null>(null);
   const found = useVisibleThemes(sections, names, settings.sort, query);
   const searching = normalizeSearchQuery(query) !== "";
@@ -58,9 +60,20 @@ export function ThemeStage({ sections, settings, names, themes, query, edit, sec
     edit.removeTheme(shownId);
   };
 
+  const watchMenu = useThemeWatchContextMenu({
+    root: map,
+    packAt: (target) => {
+      const themeId = target.closest<HTMLElement>("[data-atlas-theme]")?.dataset.atlasTheme;
+      const section = sections.find((candidate) => candidate.key === themeId);
+      if (section === undefined) return null;
+      select(section.key);
+      return { name: section.title, codes: section.symbols };
+    },
+  });
+
   return (
     <div className="hm-theme-stage">
-      <div className="hm-stage-map">
+      <div ref={map} className="hm-stage-map" onContextMenu={watchMenu.onContextMenu}>
         <ThemeBoard
           sections={sections}
           settings={settings}
@@ -74,6 +87,7 @@ export function ThemeStage({ sections, settings, names, themes, query, edit, sec
           onStockDragChange={setDraggingStock}
         />
       </div>
+      {watchMenu.menu}
       {shown ? (
         <ThemeDetail
           theme={shown}

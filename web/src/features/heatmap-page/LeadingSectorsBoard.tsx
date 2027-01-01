@@ -6,12 +6,14 @@ import type { LeadingSectors } from "../../api/generated/LeadingSectors";
 import { formatKrwCompact, formatPercent, formatPrice } from "../../lib/format";
 import { rateFill, rateSide } from "../../lib/heat/colors";
 import { fitTileText, rateSlotOf, type TextWidth, type TileTextSizes } from "../../lib/heat/tileFit";
+import type { SymbolPack } from "../../lib/watchPacks";
 import { TipRow, TipTitle } from "../overlay/TipContent";
 import { usePointerTip } from "../overlay/usePointerTip";
 import { useSendSymbol } from "../pages/sendSymbol";
 import { arrange } from "./arrange";
 import { cardRows, koreanMonthDay, type NewsGroup, sectorTraded, shownMembers, slippedFromHigh, STAR_QUESTIONS } from "./leadingSectors";
 import { SectorStars, Star } from "./SectorStars";
+import { ThemeWatchButton, useThemeWatchContextMenu } from "./ThemeWatchMenu";
 import { DEFAULT_RANGE } from "./settings";
 import type { TileRect } from "./treemap";
 import { useElementSize } from "./useElementSize";
@@ -103,7 +105,7 @@ function SectorCard({ sector, selected, onSelect }: { sector: LeadingSector; sel
     if (event.currentTarget.contains(target) && !target.closest("a, button")) onSelect(sector.name);
   };
   return (
-    <section className="hm-lead-sector" aria-label={sector.name} data-selected={selected ? "" : undefined} onClick={selectFromCard}>
+    <section className="hm-lead-sector" aria-label={sector.name} data-sector={sector.name} data-selected={selected ? "" : undefined} onClick={selectFromCard}>
       <header className="hm-lead-head">
         <h2 className="hm-lead-name page-part-title">
           <button type="button" aria-pressed={selected} onClick={() => onSelect(sector.name)}>{sector.name}</button>
@@ -119,11 +121,15 @@ function SectorCard({ sector, selected, onSelect }: { sector: LeadingSector; sel
 
 const barShare = (rate: number) => ({ "--bar-share": Math.min(Math.max(rate, 0) / DAILY_LIMIT_RATE, 1) }) as CSSProperties;
 
+const strongestFirst = (members: readonly LeadingSectorMember[]) => [...members].sort((a, b) => b.changeRate - a.changeRate);
+
+const packOf = ({ name, members }: LeadingSector): SymbolPack => ({ name, codes: strongestFirst(members).map((member) => member.symbol) });
+
 function MemberBars({ members }: { members: readonly LeadingSectorMember[] }) {
   const send = useSendSymbol();
   const { plate, track } = useHoverPlate(".hm-lead-stock");
   const { tip, showMember, hideTip } = useMemberTip(members);
-  const strongestFirst = useMemo(() => [...members].sort((a, b) => b.changeRate - a.changeRate), [members]);
+  const strongest = useMemo(() => strongestFirst(members), [members]);
   return (
     <div className="hm-theme-table">
       <div className="hm-lead-cols" aria-hidden="true">
@@ -135,7 +141,7 @@ function MemberBars({ members }: { members: readonly LeadingSectorMember[] }) {
       <div className="hm-row-plates" {...track}>
         <span ref={plate} className="hm-hover-plate" aria-hidden="true" />
         <ul aria-label="종목" onPointerMove={showMember} onPointerLeave={hideTip}>
-          {strongestFirst.map((member) => (
+          {strongest.map((member) => (
             <li key={member.symbol}>
               <button
                 type="button"
@@ -168,6 +174,7 @@ function SectorDetail({ sector }: { sector: LeadingSector }) {
         <SectorTraded sector={sector} />
       </header>
       <Summary sector={sector} />
+      <ThemeWatchButton pack={packOf(sector)} />
       <ul className="hm-lead-why-list" aria-label="호재의 별">
         {STAR_QUESTIONS.map(([key, label]) => (
           <li key={key} data-met={sector.stars[key].met ? "" : undefined}>
@@ -200,9 +207,20 @@ export function LeadingSectorsBoard({ groups }: { groups: readonly NewsGroup[] }
     }, { replace: true });
   }, [setParams]);
 
+  const watchMenu = useThemeWatchContextMenu({
+    root: board,
+    packAt: (target) => {
+      const name = target.closest<HTMLElement>("[data-sector]")?.dataset.sector;
+      const sector = sectors.find((candidate) => candidate.name === name);
+      if (sector === undefined) return null;
+      select(sector.name);
+      return packOf(sector);
+    },
+  });
+
   return (
     <div className="hm-theme-stage">
-      <div ref={board} className="hm-stage-map hm-lead-board">
+      <div ref={board} className="hm-stage-map hm-lead-board" onContextMenu={watchMenu.onContextMenu}>
         {groups.map((group, groupIndex) => {
           const rows = cardRows(group.sectors, w, NARROWEST_CARD, CARD_GAP);
           return (
@@ -217,6 +235,7 @@ export function LeadingSectorsBoard({ groups }: { groups: readonly NewsGroup[] }
           );
         })}
       </div>
+      {watchMenu.menu}
       {shown && <SectorDetail key={shown.name} sector={shown} />}
     </div>
   );

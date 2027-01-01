@@ -48,7 +48,7 @@ import {
   WATCHLIST_TITLE,
   type WatchRowRef,
 } from "../../lib/watchlist";
-import type { WatchPack } from "../../lib/watchPacks";
+import { addWatchPackResult, removeWatchPack, type SymbolPack } from "../../lib/watchPacks";
 import { commitWatchlist } from "../../persist/autosave";
 import { useLayoutStore } from "../../stores/layout";
 import { type ToastUndo, useSelectionStore } from "../../stores/selection";
@@ -216,7 +216,36 @@ export function removeWatchRow(list: Watchlist, row: WatchRowRef, name: string, 
   return true;
 }
 
-export function applyWatchPackToList(listId: string, pack: WatchPack): void {
+export function putPackInNewWatchlist(listName: string, pack: SymbolPack): boolean {
+  const listId = crypto.randomUUID();
+  const firstGroupId = crypto.randomUUID();
+  const cap = currentWatchlistSymbolCap();
+  let blocked = 0;
+  let added = 0;
+  const edit = watchlists().editListsWithUndo((current) => {
+    const created = createList(current, listId, listName, firstGroupId);
+    if (created === null) return null;
+    const put = addWatchPackResult(created.at(-1)!, pack, firstGroupId, cap, cap === null ? undefined : allWatchlistSymbols(current));
+    ({ added, blocked } = put);
+    return added === 0 ? null : [...created.slice(0, -1), put.list];
+  });
+  if (edit === null) {
+    if (blocked > 0 && cap !== null) toast(watchlistCapToast(cap));
+    return false;
+  }
+  toast(
+    blocked > 0 && cap !== null ? watchlistPartialAddToast(pack.name, added, blocked, cap) : `'${pack.name}' · '${listName}'에 넣었습니다`,
+    undoOf(edit),
+  );
+  return true;
+}
+
+export function removePackFromWatchlist(listId: string, pack: SymbolPack): void {
+  const undo = undoOf(watchlists().editWithUndo(listId, (list) => removeWatchPack(list, pack)));
+  if (undo) toast(`관심종목에서 뺐습니다: ${pack.name}`, undo);
+}
+
+export function applyWatchPackToList(listId: string, pack: SymbolPack): void {
   const list = listById(watchlists().lists, listId);
   if (!list) return;
   const existing = list.groups.some((group) => group.name === pack.name);

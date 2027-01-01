@@ -10,6 +10,7 @@ import type { HeatmapSection } from "./HeatmapPage";
 import { SectorStars, SilverFill } from "./SectorStars";
 import { type HeatmapSettingsPatch, SORT_LABEL, type SortMode } from "./settings";
 import { type ListDrag, MIN_STOCK_RATE_SCALE, ThemeRows, type VisibleTheme } from "./ThemeRows";
+import { ThemeWatchButton } from "./ThemeWatchMenu";
 import { useHoverPlate } from "./useHoverPlate";
 import { widestRate } from "./rateMarks";
 import "./leadingSectors.css";
@@ -99,6 +100,7 @@ export function ThemeDetail({ theme: { section, rows }, sector, settings, names,
           <p><a href={sector.article.url} target="_blank" rel="noopener noreferrer">{sector.summary}</a></p>
         </div>
       )}
+      <ThemeWatchButton key={`${section.key} watch`} pack={{ name: title, codes: section.symbols }} />
       <div className="hm-theme-actions">
         {panel === "deleting" ? (
           <span className="hm-list-del-confirm">

@@ -41,14 +41,17 @@ export function ListSubmenu({ label, newListLabel, slot, items, onCreate, onMark
   );
 }
 
-function NewListField({ onCreate, onDone }: { readonly onCreate: (name: string) => boolean; readonly onDone: () => void }) {
+export function NewListField({ initialName = "", onCreate, onDone }: { readonly initialName?: string; readonly onCreate: (name: string) => boolean; readonly onDone: () => void }) {
   const lists = useWatchlists();
-  const [typed, setTyped] = useState("");
+  const [typed, setTyped] = useState(initialName);
   const input = useRef<HTMLInputElement>(null);
   const trimmed = typed.trim();
   const offer = newWatchlistOffer(lists, trimmed);
   const problem = offer?.ok === false ? offer.problem : offer === null && trimmed !== "" ? watchlistNameError("duplicate") : null;
-  useEffect(() => input.current?.focus(), []);
+  useEffect(() => {
+    input.current?.focus();
+    input.current?.select();
+  }, []);
   useLayerEscape(true, onDone);
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key === "Tab") return;

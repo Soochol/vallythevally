@@ -1,13 +1,16 @@
 import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { Watchlist } from "../api/generated/Watchlist";
-import { createGroupWithSymbols, editMemo, putSymbols } from "./watchlist";
+import { createGroupWithSymbols, DEFAULT_WATCH_GROUP_NAME, editMemo, putSymbols } from "./watchlist";
 
 export type WatchPackId = "cap" | "semi" | "battery" | "defense" | "bio" | "internet";
 
-export interface WatchPack {
-  readonly id: WatchPackId;
+export interface SymbolPack {
   readonly name: string;
   readonly codes: readonly SymbolCode[];
+}
+
+export interface WatchPack extends SymbolPack {
+  readonly id: WatchPackId;
 }
 
 export const DEFAULT_WATCH_PACK: WatchPack = Object.freeze({
@@ -64,7 +67,7 @@ export interface WatchPackResult {
 
 export function addWatchPackResult(
   list: Watchlist,
-  pack: WatchPack,
+  pack: SymbolPack,
   groupId: string,
   symbolCap: number | null = null,
   usedSymbols?: ReadonlySet<SymbolCode>,
@@ -82,9 +85,30 @@ export function addWatchPackResult(
   return { list: result.list, added: result.added, blocked: result.blocked };
 }
 
+const packGroupOf = (list: Watchlist, pack: SymbolPack) =>
+  list.groups.find((group) => group.name === pack.name && group.symbols.some((code) => pack.codes.includes(code)));
+
+export function missingFromPack(list: Watchlist, pack: SymbolPack): number | null {
+  const group = packGroupOf(list, pack);
+  return group === undefined ? null : pack.codes.filter((code) => !group.symbols.includes(code)).length;
+}
+
+export function removeWatchPack(list: Watchlist, pack: SymbolPack): Watchlist {
+  const group = packGroupOf(list, pack);
+  if (group === undefined) return list;
+  const kept = group.symbols.filter((code) => !pack.codes.includes(code));
+  const groups = list.groups.flatMap((other) => {
+    if (other !== group) return [other];
+    if (kept.length > 0) return [{ ...group, symbols: kept }];
+    return list.groups.length > 1 ? [] : [{ id: group.id, name: DEFAULT_WATCH_GROUP_NAME, symbols: [] }];
+  });
+  const stillHeld = new Set(groups.flatMap((other) => other.symbols));
+  return { ...list, symbols: list.symbols.filter((code) => stillHeld.has(code) || !group.symbols.includes(code)), groups };
+}
+
 export function addWatchPack(
   list: Watchlist,
-  pack: WatchPack,
+  pack: SymbolPack,
   groupId: string,
   symbolCap: number | null = null,
   usedSymbols?: ReadonlySet<SymbolCode>,
