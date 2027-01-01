@@ -102,8 +102,8 @@
 .brief-night-plot [data-line="zero"] { stroke-width: 1; }
 .brief-night-plot > i { position: absolute; inset-block: 0; width: 1px; background: var(--text-3); pointer-events: none; }
 .brief-night-plot u { position: absolute; width: 8px; height: 8px; transform: translate(-50%, -50%); border-radius: 50%; background: var(--text); text-decoration: none; }
-.brief-night-plot u > span { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); color: var(--text-2); font-size: var(--fs-xs); line-height: 1.3; white-space: nowrap; }
-.brief-night-plot u[data-low] > span { top: 12px; bottom: auto; }
+.brief-night-plot u > span { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); color: var(--text-2); font-size: var(--fs-xs); line-height: 1.3; white-space: nowrap; paint-order: stroke fill; -webkit-text-stroke: 5px var(--page-bg); }
+.brief-night-plot u[data-below] > span { top: 12px; bottom: auto; }
 .brief-night-plot u[data-align="start"] > span { left: 0; transform: none; }
 .brief-night-plot u[data-align="end"] > span { right: 0; left: auto; transform: none; }
 .brief-story { align-self: start; display: grid; gap: var(--s1); }

@@ -46,7 +46,7 @@ export function NightChart({ gauge, gauges, moments }: NightChartProps) {
       <p>{gauge.name} <b>{gauge.unit === "yield" ? gaugeText(gauge).value : <Rate value={gauge.change} />}</b>{gauge.chart?.settled && <small>정산가 기준, 선은 1시간마다의 거래 가격</small>}</p>
       <div className="brief-night-plot">
         <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">{plot.zero !== null && <path d={`M0 ${plot.zero}H100`} data-line="zero" />}<path d={plot.line} data-line={gauge.unit === "yield" ? "1" : "0"} /></svg>
-        {plot.marks.map(({ text, left, top, align }) => <u key={text} data-align={align} data-low={top > 50 || undefined} style={{ left: `${left}%`, top: `${top}%` }}><span>{text}</span></u>)}
+        {plot.marks.map(({ text, left, top, align, below }) => <u key={text} data-align={align} data-below={below || undefined} style={{ left: `${left}%`, top: `${top}%` }}><span>{text}</span></u>)}
         {cursor}
       </div>
       {under !== null && (

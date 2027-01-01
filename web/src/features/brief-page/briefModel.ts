@@ -141,6 +141,7 @@ export interface NightMark {
   readonly left: number;
   readonly top: number;
   readonly align: "start" | "center" | "end";
+  readonly below: boolean;
 }
 
 export interface NightPlot {
@@ -152,6 +153,15 @@ export interface NightPlot {
   readonly marks: readonly NightMark[];
   readonly axis: readonly string[];
   readonly under: { readonly gauge: MarketBriefGauge; readonly path: Path; readonly line: string } | null;
+}
+
+const CROWDED_SHARE = 25;
+
+function apart(marks: readonly NightMark[]): readonly NightMark[] {
+  return marks.reduce<readonly NightMark[]>((placed, mark) => {
+    const crowded = placed.some(({ left, below }) => below === mark.below && Math.abs(left - mark.left) < CROWDED_SHARE);
+    return [...placed, crowded ? { ...mark, below: !mark.below } : mark];
+  }, []);
 }
 
 const alignAt = (left: number, inside: NightMark["align"]): NightMark["align"] => (left < 20 ? "start" : left > 75 ? "end" : inside);
@@ -171,7 +181,8 @@ export function nightPlot(gauge: MarketBriefGauge, gauges: readonly MarketBriefG
   const peak = isYield ? null : farthest(path);
   const markAt = (minute: number, text: string, inside: NightMark["align"]): NightMark => {
     const left = (minute / minutes) * 100;
-    return { text: `${clockText(opened, minute)} ${text}`, left, top: heightOf(valueNear(path, minute) ?? 0), align: alignAt(left, inside) };
+    const top = heightOf(valueNear(path, minute) ?? 0);
+    return { text: `${clockText(opened, minute)} ${text}`, left, top, align: alignAt(left, inside), below: top > 50 };
   };
   const told = (opened === gauges[0]?.chart?.opened ? moments : []).map(({ time, text }) => ({ minute: (minuteOf(time) - opened + DAY_MINUTES) % DAY_MINUTES, text })).filter(({ minute }) => minute <= minutes);
   return {
@@ -182,7 +193,7 @@ export function nightPlot(gauge: MarketBriefGauge, gauges: readonly MarketBriefG
     zero: isYield ? null : heightOf(0),
     marks: [
       ...(peak === null ? [] : [markAt(peak, signedRate(valueNear(path, peak) ?? 0), "center")]),
-      ...told.map(({ minute, text }) => markAt(minute, text, peak !== null && minute < peak ? "end" : "start")),
+      ...apart(told.map(({ minute, text }) => markAt(minute, text, peak !== null && minute < peak ? "end" : "start"))),
     ],
     axis: Array.from({ length: NIGHT_AXIS_STEPS + 1 }, (_, step) => clockText(opened, Math.round((minutes / NIGHT_AXIS_STEPS) * step))),
     under: rate === undefined || under.length === 0 ? null : { gauge: rate, path: under, line: linePath(under, minutes, heights(under.map(([, value]) => value))) },
