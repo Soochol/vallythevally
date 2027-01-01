@@ -32,7 +32,7 @@ function renderPhoneLeaders(resolver: (investor: NetLeaderInvestor) => MarketNet
       const investor = (call.url.searchParams.get("investor") ?? "foreign") as NetLeaderInvestor;
       return { body: resolver(investor) };
     }
-    return { body: {} };
+    return { status: 503, body: {} };
   });
   const client = createTestQueryClient();
   const view = render(

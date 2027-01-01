@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import type { MarketNetLeaderRow } from "../../api/generated/MarketNetLeaderRow";
 import type { MarketNetLeaders } from "../../api/generated/MarketNetLeaders";
 import type { MarketSession } from "../../lib/marketSession";
-import { isNetLeadersWaiting, leaderSides } from "./netLeadersView";
+import { emptyLeadersNote, isNetLeadersWaiting, leaderSides } from "./netLeadersView";
 
 const SAMPLE_ROW: MarketNetLeaderRow = {
   code: "005930",
@@ -81,6 +81,16 @@ describe("leaderSides", () => {
     expect(codes(leaderSides(card, "kosdaq").bought)).toEqual(["B", "D", "C", "E", "A"]);
     expect(codes(leaderSides(card, "kosdaq").sold)).toEqual(["H", "G"]);
   });
+});
+
+test.each([
+  [-10_051, "종목별 자료가 아직 없습니다"],
+  [1_170, "종목별 자료가 아직 없습니다"],
+  [0, "종목이 없습니다"],
+  [0.4, "종목이 없습니다"],
+  [null, "종목이 없습니다"],
+])("목록이 비고 순매수 금액이 %s억이면 %s를 보인다", (amount, note) => {
+  expect(emptyLeadersNote(amount)).toBe(note);
 });
 
 test("여러 날 목록은 장중에 비어 있어도 기다리는 상태가 아니다", () => {

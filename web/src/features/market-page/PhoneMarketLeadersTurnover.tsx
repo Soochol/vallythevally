@@ -13,7 +13,8 @@ import { MARKET_LABEL } from "./derivedFormat";
 import { averageEok, PERIOD_LABEL, receivedPeriodLabel, turnoverPeriodOf, type FlowPeriod, type FlowUnit } from "./flowPeriod";
 import { FlowPlot, type FlowHover } from "./FlowPlot";
 import { formatEok, signedEok, toneOf } from "./marketFormat";
-import { isNetLeadersWaiting, NET_LEADER_INVESTORS, NET_LEADERS_WAITING_TITLE } from "./netLeadersView";
+import { emptyLeadersNote, isNetLeadersWaiting, NET_LEADER_INVESTORS, NET_LEADERS_WAITING_TITLE } from "./netLeadersView";
+import { useInvestorAmounts } from "./useInvestorAmounts";
 import { useNetLeaders } from "./useNetLeaders";
 
 const MISSING = "—";
@@ -35,6 +36,7 @@ export function PhoneLeadersBlock({
   readonly enabled: boolean;
 }) {
   const { investor, setInvestor, supported, query, session } = useNetLeaders(enabled);
+  const amounts = useInvestorAmounts("1", enabled);
   const send = useSendSymbol();
 
   const renderCell = (row: MarketNetLeaderRow | undefined) => {
@@ -105,7 +107,7 @@ export function PhoneLeadersBlock({
             if (rowCount === 0) {
               return (
                 <div className="phone-mk-leaders-card">
-                  <EmptyNote>종목이 없습니다</EmptyNote>
+                  <EmptyNote>{emptyLeadersNote(amounts[spotMarket](investor))}</EmptyNote>
                 </div>
               );
             }

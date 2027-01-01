@@ -14,7 +14,7 @@ import { formatEok } from "./marketFormat";
 import { MarketSection } from "./MarketSection";
 import { sectionOf } from "./marketSections";
 import { MARKETS } from "./marketUrlState";
-import { investorLabel, isNetLeadersWaiting, type LeaderSides, leaderSides, NET_LEADER_INVESTORS, NET_LEADER_PERIODS, NET_LEADERS_WAITING_TITLE } from "./netLeadersView";
+import { emptyLeadersNote, investorLabel, isNetLeadersWaiting, type LeaderSides, leaderSides, NET_LEADER_INVESTORS, NET_LEADER_PERIODS, NET_LEADERS_WAITING_TITLE } from "./netLeadersView";
 import { type AmountOf, useInvestorAmounts } from "./useInvestorAmounts";
 import { useInView } from "./useInView";
 import { useNetLeaders } from "./useNetLeaders";
@@ -54,7 +54,7 @@ function LeaderMarket({ market, sides, amount, rated }: { market: Market; sides:
         {amount !== null && <InvestorAmount value={amount} />}
       </h3>
       {sides.bought.length + sides.sold.length === 0 ? (
-        <EmptyNote>종목이 없습니다</EmptyNote>
+        <EmptyNote>{emptyLeadersNote(amount)}</EmptyNote>
       ) : (
         <div className="iv-both">
           <LeaderList side="buy" sides={sides} reach={reach} rated={rated} />
