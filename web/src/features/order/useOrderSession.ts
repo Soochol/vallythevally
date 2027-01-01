@@ -28,6 +28,10 @@ import { pendingWrites } from "./pendingWrites";
 import { type OrderStatus, REPLAY_LOCKED_TEXT, statusOfReplayLocked } from "./statusText";
 import { useEngineHold, useEngineRoute } from "./UnresolvedOrders";
 import { type AccountBalanceState, useAccountBalance } from "./useAccountBalance";
+import { serverNow, useMarketSessionSeconds, useServerClock } from "../../api/serverClock";
+import { tradingCalendarNow, useTradingCalendar } from "../../stores/tradingCalendar";
+import { useLiveGate } from "../workspace/windowVisibility";
+import { regularOrderBlock } from "./regularOrderBlock";
 import { isNewOrderBlockText, useNewOrderBlock } from "./useNewOrderBlock";
 import { usePickableOrderAccount } from "./useOrderAccount";
 import { type OrderAccess, type OrderBoardData, sellOrderedOf, useOrderAccess, useOrderData, useOrderFunding } from "./useOrderData";
@@ -84,6 +88,7 @@ export interface OrderSession extends Omit<OrderSessionAccount, "writes"> {
   readonly sellOrdered: number;
   readonly writable: boolean;
   readonly canOrder: boolean;
+  readonly sessionBlock: string | null;
   readonly commands: BoundOrderCommands;
   readonly statusBar: OrderStatusBarProps;
   readonly say: (status: OrderStatus) => void;
@@ -114,6 +119,10 @@ export function useOrderSessionAccount(id: WindowId, code: SymbolCode): OrderSes
 
 export const referencePriceOf = (feed: OrderSessionMarket["feed"], liveQuotes: LadderQuotes | null): number | null =>
   feed.lastPrice ?? feed.previousClose ?? (liveQuotes === null ? null : basePrice(liveQuotes) ?? liveQuotes.asks[0]?.price ?? null);
+
+const NO_ORDER_TEXT = "지금은 주문할 수 없습니다";
+
+const serverSecondNow = (): number => Math.floor(serverNow(useServerClock.getState().serverTimeOrigin) / 1000);
 
 const keepBuyRatio = (): void => {};
 
@@ -169,6 +178,9 @@ export function useOrderSession(
   const engineHold = useEngineHold(accountRef);
   const writable = access.open && (engineChecks || (!data.blocked && writes.status?.unknown !== true));
   const canOrder = writable && !replayLocked;
+  const calendar = useTradingCalendar();
+  const now = useMarketSessionSeconds(useLiveGate(), false);
+  const sessionBlock = writable ? regularOrderBlock(now, symbolInfo, calendar) : access.reason ?? NO_ORDER_TEXT;
 
   const commands = useBoundCommands(
     {
@@ -243,6 +255,7 @@ export function useOrderSession(
     sellOrdered,
     writable,
     canOrder,
+    sessionBlock,
     commands,
     statusBar,
     say: writes.say,
@@ -279,6 +292,7 @@ function useBoundCommands(context: OrderCommandContext, writes: OrderWrites, cal
         readPending: () => pendingWrites.snapshot(),
         capacityNow: spendableCash.capacityNow,
         nowMs: () => Date.now(),
+        regularOrderBlockNow: (symbol) => regularOrderBlock(serverSecondNow(), symbol, tradingCalendarNow()),
         lastPriceNow: () => latest.current.callbacks.lastPriceNow(),
         krxLastNow: () => latest.current.callbacks.krxLastNow(),
         stopGateNow: stopLimitGateNow,

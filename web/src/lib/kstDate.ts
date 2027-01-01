@@ -8,7 +8,6 @@ export interface KstDateParts {
 }
 
 const DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
-const DAY_MS = 86_400_000;
 
 export function parseKstDate(date: KstDate): KstDateParts | null {
   const match = DATE_PATTERN.exec(date);
@@ -34,11 +33,4 @@ export function shiftCalendarMonths(day: KstDate, deltaMonths: number): KstDate 
   const targetMonth = ((totalMonths % 12) + 12) % 12 + 1;
   const maxDay = new Date(Date.UTC(targetYear, targetMonth, 0)).getUTCDate();
   return formatKstDate(targetYear, targetMonth, Math.min(parts.day, maxDay));
-}
-
-export function shiftDays(day: KstDate, deltaDays: number): KstDate {
-  const parts = parseKstDate(day);
-  if (!parts) return day;
-  const shifted = new Date(Date.UTC(parts.year, parts.month - 1, parts.day) + deltaDays * DAY_MS);
-  return formatKstDate(shifted.getUTCFullYear(), shifted.getUTCMonth() + 1, shifted.getUTCDate());
 }

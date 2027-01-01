@@ -8,6 +8,7 @@ import { decodeMarketBatch, joinMarketItems, skimMarketBatch } from "./marketWir
 import { encodeMarketBatch } from "./marketWireEncode.testkit";
 import { FakeClock, FakeSocket } from "./testkit";
 import type { EngineMarketData, EngineOutput } from "./types";
+import { wantedSymbols } from "../symbolDemand";
 
 initSync({ module: readFileSync(new URL("../../wasm/engine/engine_bg.wasm", import.meta.url)) });
 
@@ -168,7 +169,7 @@ describe("실제 WASM 교차·SeatWants 정합 (3-W4b)", () => {
   test("SeatWants가 내보내는 주식·지수 종목 문자열은 WASM 엔진 MarketData.symbol과 정확히 일치한다", () => {
     const sent: (readonly string[])[] = [];
     const clock = new FakeClock();
-    const wants = new SeatWants((symbols) => sent.push(symbols), { setTimer: clock.setTimer, clearTimer: clock.clearTimer });
+    const wants = new SeatWants((demand) => sent.push(wantedSymbols(demand)), { setTimer: clock.setTimer, clearTimer: clock.clearTimer });
     wants.add("005930", WANT_PRIORITY.trades);
     wants.add("IDX:001", WANT_PRIORITY.other);
     clock.advance(100);

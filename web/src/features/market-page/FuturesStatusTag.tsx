@@ -1,7 +1,6 @@
 import { useFuturesBoundarySeconds } from "../../api/serverClock";
-import { useServerCalendarStore } from "../../api/serverMode";
 import { useMarketIntraday } from "../../session/marketOverview";
-import { useServerMarketClosed } from "../../stores/marketClosed";
+import { useTradingCalendar } from "../../stores/tradingCalendar";
 import { useOverviewOn } from "../status/marketFeed";
 import {
   FUTURES_DISPLAY_STATUS_LABEL,
@@ -17,9 +16,7 @@ import { effectiveFuturesSession, type TopSelection } from "./topSelection";
 export function useFuturesIntraday(enabled: boolean, trackStatus = enabled) {
   const intradayOn = useOverviewOn("intradayFlow");
   const intraday = useMarketIntraday("kospi", { enabled: enabled && intradayOn }).data;
-  const closedDays = useServerCalendarStore((state) => state.closedDays);
-  const openOverrides = useServerCalendarStore((state) => state.openOverrides);
-  const closedToday = useServerMarketClosed();
+  const calendar = useTradingCalendar();
   const snapshotDay = intraday?.snapshotDay;
   const nowSec = useFuturesBoundarySeconds(trackStatus);
   const autoSession = resolveActiveFuturesSession(intraday);
@@ -29,11 +26,7 @@ export function useFuturesIntraday(enabled: boolean, trackStatus = enabled) {
     intraday?.futuresNight !== undefined && autoSession.kind === "night"
       ? futuresNightStatusAt(nowSec, intraday.futuresNight)
       : "nightClosed";
-  const waitingForNight = isWaitingForNightAt(nowSec, intraday, autoSession, {
-    closedDays,
-    openOverrides,
-    marketClosedToday: closedToday ?? null,
-  });
+  const waitingForNight = isWaitingForNightAt(nowSec, intraday, autoSession, calendar);
   return {
     intraday,
     intradayOn,

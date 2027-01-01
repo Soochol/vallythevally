@@ -1,18 +1,10 @@
 import { describe, expect, test } from "vitest";
 import { ApiRequestError } from "../../api/http";
-import { backoffDelaySec, classifyLiveError, kstDateOf, nextMarketOpenKstMs } from "./useScreenerLive";
+import { backoffDelaySec, classifyLiveError, kstDateOf } from "./useScreenerLive";
 
 const kstMs = (isoKst: string) => Date.parse(`${isoKst}+09:00`);
 
 describe("useScreenerLive scheduling and error classification", () => {
-  test("nextMarketOpenKstMs schedules 08:00 KST on next trading weekday", () => {
-    expect(nextMarketOpenKstMs(kstMs("2026-11-06T07:30:00"))).toBe(kstMs("2026-11-06T08:00:00"));
-    expect(nextMarketOpenKstMs(kstMs("2026-11-06T20:30:00"))).toBe(kstMs("2026-11-09T08:00:00"));
-    expect(nextMarketOpenKstMs(kstMs("2026-11-07T12:00:00"))).toBe(kstMs("2026-11-09T08:00:00"));
-    expect(nextMarketOpenKstMs(kstMs("2026-11-08T12:00:00"))).toBe(kstMs("2026-11-09T08:00:00"));
-    expect(nextMarketOpenKstMs(kstMs("2026-11-09T20:05:00"))).toBe(kstMs("2026-11-10T08:00:00"));
-  });
-
   test("kstDateOf detects KST day rollover across midnight", () => {
     expect(kstDateOf(kstMs("2026-11-06T23:59:59"))).toBe("2026-11-06");
     expect(kstDateOf(kstMs("2026-11-07T00:00:00"))).toBe("2026-11-07");

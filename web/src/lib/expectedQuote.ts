@@ -36,15 +36,17 @@ export interface ExpectedQuoteContext {
   readonly now: UnixSeconds;
 }
 
+const tradesOnlyOnKrx = ({ venue, nxtEnabled }: ExpectedQuoteContext): boolean => nxtEnabled === false || venue === "krx";
+
 const lastTradeBound = ({ t, volume, source }: Quote): UnixSeconds => (source === "polled" && volume === 0 ? kstDayStart(t) : t);
 
-function replacesLastTrade(tradedAt: UnixSeconds, expectedAt: UnixSeconds, { nxtEnabled, tradingHours }: ExpectedQuoteContext): boolean {
+function replacesLastTrade(tradedAt: UnixSeconds, expectedAt: UnixSeconds, context: ExpectedQuoteContext): boolean {
   if (expectedAt <= tradedAt) return false;
-  const schedule = sessionSchedule(tradingHoursForTime(expectedAt, tradingHours));
+  const schedule = sessionSchedule(tradingHoursForTime(expectedAt, context.tradingHours));
   const second = secondOfKstDay(expectedAt);
   const dayStart = kstDayStart(expectedAt);
   if (second >= schedule.closingAuctionStart) return second < schedule.closingAuctionMaxEnd && tradedAt < dayStart + schedule.regularClose;
-  const openingStart = nxtEnabled === false ? schedule.openingAuctionReady : schedule.combinedOpeningAuctionStart;
+  const openingStart = tradesOnlyOnKrx(context) ? schedule.openingAuctionReady : schedule.combinedOpeningAuctionStart;
   return second >= openingStart && tradedAt < dayStart + schedule.regularOpen;
 }
 
@@ -54,10 +56,10 @@ function fromPastAuction(expectedAt: UnixSeconds, { now, tradingHours }: Expecte
   return secondOfKstDay(now) >= closingAuctionStart && secondOfKstDay(expectedAt) < closingAuctionStart;
 }
 
-function previousCloseAt(traded: Quote, tradedAt: UnixSeconds, at: UnixSeconds, { venue, nxtEnabled, tradingHours }: ExpectedQuoteContext): number | null {
+function previousCloseAt(traded: Quote, tradedAt: UnixSeconds, at: UnixSeconds, context: ExpectedQuoteContext): number | null {
+  const { tradingHours } = context;
   const regularOpen = kstDayStart(at) + sessionSchedule(tradingHoursForTime(at, tradingHours)).regularOpen;
-  const tradesOnlyOnKrx = nxtEnabled === false || venue === "krx";
-  if (tradesOnlyOnKrx && tradedAt < regularOpen) return traded.price;
+  if (tradesOnlyOnKrx(context) && tradedAt < regularOpen) return traded.price;
   if (kstDay(tradedAt) === kstDay(at)) return traded.price - traded.change;
   return secondOfKstDay(tradedAt) < sessionSchedule(tradingHoursForTime(tradedAt, tradingHours)).closingAuctionMaxEnd ? traded.price : null;
 }

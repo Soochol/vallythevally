@@ -142,6 +142,7 @@ function recordingSink() {
     readPending: () => [],
     capacityNow: (capacity) => capacity,
     nowMs: () => Date.UTC(2026, 10, 25, 1, 0, 0),
+    regularOrderBlockNow: () => null,
     lastPriceNow: () => null,
     krxLastNow: () => null,
     stopGateNow: () => ({ kind: "open" }),

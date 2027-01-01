@@ -14,7 +14,7 @@ use ts_rs::TS;
 use super::{hidden_by, managed_stocks};
 use crate::api::{Excludes, KstDate, MinTradeAmount, Ranking, RankingMarket, SymbolCode, TradingSession};
 use crate::collected_host::CollectedHost;
-use crate::http::{ApiFailure, AppState, feature_symbol_list};
+use crate::http::AppState;
 use crate::market_source::rankings::condition_key;
 use crate::shared_data::{CELL_MINUTES, MinuteCells, SharedData};
 use crate::symbols::Directory;
@@ -70,22 +70,29 @@ impl RankingFlowBook {
 }
 
 pub(super) fn routes() -> Router<Arc<AppState>> {
-    Router::new().route("/api/rankings/flow", post(flow)).layer(Extension(Arc::new(RankingFlowBook::default())))
+    routes_for()
 }
 
-async fn flow(State(st): State<Arc<AppState>>, Extension(book): Extension<Arc<RankingFlowBook>>, body: Body) -> Result<Json<Arc<RankingFlowPage>>, ApiFailure> {
-    let request = flow_request(body).await?;
-    let now = st.clock.now();
-    let trades_today = crate::calendar::is_trading_day_async(st.collector_paths(), now.kst_date()).await;
-    let directory = feature_symbol_list(&st).await?;
-    Ok(Json(flow_from(&book, &st.shared_data, &directory, now, trades_today, &request)))
+pub fn routes_for<H: CollectedHost>() -> Router<Arc<H>> {
+    Router::new().route("/api/rankings/flow", post(flow::<H>)).layer(Extension(Arc::new(RankingFlowBook::default())))
 }
 
-pub async fn flow_request(body: Body) -> Result<RankingFlowRequest, ApiFailure> {
-    read_json(body, REQUEST_LIMIT, "순위 흐름 요청 본문").await
+async fn flow<H: CollectedHost>(State(st): State<Arc<H>>, Extension(book): Extension<Arc<RankingFlowBook>>, body: Body) -> Result<Json<Arc<RankingFlowPage>>, H::Failure> {
+    st.answer(async {
+        let request: RankingFlowRequest = read_json(body, REQUEST_LIMIT, "순위 흐름 요청 본문").await?;
+        let now = st.clock().now();
+        let trades_today = crate::calendar::is_trading_day_async(st.collector_paths(), now.kst_date()).await;
+        let directory = match st.listing() {
+            Some(directory) => directory,
+            None => st.source_reads().directory().await?,
+        };
+        Ok(flow_from(&book, st.services().shared_data, &directory, now, trades_today, &request))
+    })
+    .await
+    .map(Json)
 }
 
-pub fn flow_from(book: &RankingFlowBook, data: &SharedData, directory: &Directory, now: KstTime, trades_today: bool, request: &RankingFlowRequest) -> Arc<RankingFlowPage> {
+fn flow_from(book: &RankingFlowBook, data: &SharedData, directory: &Directory, now: KstTime, trades_today: bool, request: &RankingFlowRequest) -> Arc<RankingFlowPage> {
     let empty = RankingFlowPage { date: None, start_minute: 0, cell_minutes: CELL_MINUTES, top: FLOW_TOP as u8, lines: Vec::new() };
     let Some(wanted) = Wanted::of(request.ranking) else { return Arc::new(empty) };
     let Some(day) = data.minutes.day().filter(|day| is_shown_day(*day, now, trades_today)) else { return Arc::new(empty) };

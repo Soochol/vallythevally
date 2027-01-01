@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { BookState, BookView } from "../book/bookModel";
 import type { ReplayView } from "../book-replay/replay";
 import { ladderInput } from "../../test/ladderInput";
-import { viForExpected } from "../../stores/expectedHistory";
+import { viForExpected } from "../../lib/callAuction";
+import { WEEKDAY_CALENDAR } from "../../lib/tradingCalendar";
 import { resolveLadderMarket } from "./ladderMarket";
 
 const LIVE_VIEW: BookView = {
@@ -259,15 +260,15 @@ describe("resolveLadderMarket", () => {
     const krxActive = { symbol: "005930", market: "krx" as const, active: true, direction: "up" as const, triggerPrice: 77_000, base: 70_000, triggeredAt: at1000, releasedAt: null };
     const nxtActive = { symbol: "005930", market: "nxt" as const, active: true, direction: "down" as const, triggerPrice: 63_000, base: 70_000, triggeredAt: at1000, releasedAt: null };
 
-    expect(viForExpected("nxt", krxActive, nxtActive)).toBe(nxtActive);
-    expect(viForExpected("krx", krxIdle, nxtActive)).toBe(krxIdle);
-    expect(viForExpected("combined", krxIdle, nxtActive)).toBe(nxtActive);
-    expect(viForExpected("combined", krxActive, nxtActive)).toBe(krxActive);
-    expect(viForExpected("combined", krxIdle, null)).toBe(krxIdle);
+    expect(viForExpected(krxActive, nxtActive, [], { venue: "nxt", krxClosedAt: null, calendar: WEEKDAY_CALENDAR })).toBe(nxtActive);
+    expect(viForExpected(krxIdle, nxtActive, [], { venue: "krx", krxClosedAt: null, calendar: WEEKDAY_CALENDAR })).toBe(krxIdle);
+    expect(viForExpected(krxIdle, nxtActive, [], { venue: "combined", krxClosedAt: null, calendar: WEEKDAY_CALENDAR })).toBe(nxtActive);
+    expect(viForExpected(krxActive, nxtActive, [], { venue: "combined", krxClosedAt: null, calendar: WEEKDAY_CALENDAR })).toBe(krxActive);
+    expect(viForExpected(krxIdle, null, [], { venue: "combined", krxClosedAt: null, calendar: WEEKDAY_CALENDAR })).toBe(krxIdle);
 
     const krxReleasedEarly = { ...krxActive, active: false, triggeredAt: at1000 - 600, releasedAt: at1000 - 480 };
     const nxtReleasedLater = { ...nxtActive, active: false, triggeredAt: at1000, releasedAt: at1000 + 120 };
-    expect(viForExpected("combined", krxReleasedEarly, nxtReleasedLater)).toBe(nxtReleasedLater);
+    expect(viForExpected(krxReleasedEarly, nxtReleasedLater, [], { venue: "combined", krxClosedAt: null, calendar: WEEKDAY_CALENDAR })).toBe(nxtReleasedLater);
   });
 
   it("combined 보기에서 KRX 장전·장후 동시호가 중에는 활성 NXT VI가 KRX 동시호가를 가로채지 않는다", () => {

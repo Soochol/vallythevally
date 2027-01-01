@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { NO_DEMAND, type SymbolDemand } from "../symbolDemand";
 import { MarketFanout } from "./marketFanout";
 import { makeTarget, type AppPort, type AppPortState } from "./serviceTypes";
 import type { EngineCommandWire } from "./types";
@@ -9,18 +10,14 @@ function fakePort(): AppPort {
   };
 }
 
-function portState(port: AppPort, partial: Partial<AppPortState>): AppPortState {
+function portState(port: AppPort, { hidden = false, ...demand }: Partial<SymbolDemand> & { readonly hidden?: boolean }): AppPortState {
   return {
-    windows: partial.windows ?? [],
-    wants: partial.wants ?? [],
-    held: partial.held ?? [],
-    bookSymbols: partial.bookSymbols ?? [],
-    venueBooks: partial.venueBooks ?? [],
-    wantSet: partial.wantSet ?? new Set(),
-    hidden: partial.hidden ?? false,
-    measure: partial.measure ?? false,
-    tabLock: partial.tabLock ?? null,
-    cancelWatch: partial.cancelWatch ?? null,
+    demand: { ...NO_DEMAND, ...demand },
+    hidden,
+    wantSet: new Set(),
+    measure: false,
+    tabLock: null,
+    cancelWatch: null,
     target: makeTarget(port, () => false),
   };
 }
@@ -41,7 +38,7 @@ describe("MarketFanout.syncWants", () => {
     }));
     ports.set(shown, portState(shown, {
       windows: ["000003", "000001"],
-      wants: ["000004"],
+      watched: ["000004"],
       venueBooks: [
         { symbol: "000003", venue: "krx" },
         { symbol: "000001", venue: "nxt" },

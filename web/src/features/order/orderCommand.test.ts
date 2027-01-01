@@ -62,6 +62,7 @@ function makeSink() {
     readPending: () => [],
     capacityNow: (capacity) => capacity,
     nowMs: () => Date.UTC(2026, 10, 25, 1, 0, 0),
+    regularOrderBlockNow: () => null,
     lastPriceNow: () => null,
     krxLastNow: () => null,
     stopGateNow: () => ({ kind: "open" }),
@@ -127,6 +128,31 @@ describe("호가가 멈춘 동안의 주문", () => {
     confirms[0]!.run();
     expect(sink.place).not.toHaveBeenCalled();
     expect(sink.say).toHaveBeenCalledWith({ tone: "error", text: STALE_BOOK_TEXT });
+  });
+});
+
+describe("정규장 주문이 끝난 종목", () => {
+  const SHUT = "ETF·ETN은 15:30 뒤 거래되지 않습니다";
+
+  it("확인 창을 연 뒤 정규장이 끝나면 확인을 눌러도 보내지 않는다", () => {
+    const { sink: openSink, confirms } = makeSink();
+    let block: string | null = null;
+    const sink = { ...openSink, regularOrderBlockNow: () => block };
+    const commands = createOrderCommands(() => makeContext({ confirmOrders: true }), sink, NEVER_LOCKED);
+    commands.place("buy", 70_000);
+    expect(confirms).toHaveLength(1);
+    block = SHUT;
+    confirms[0]!.run();
+    expect(sink.place).not.toHaveBeenCalled();
+    expect(sink.say).toHaveBeenCalledWith({ tone: "error", text: SHUT });
+  });
+
+  it("시간외 종가 주문은 그대로 보낸다", () => {
+    const { sink: openSink } = makeSink();
+    const sink = { ...openSink, regularOrderBlockNow: () => SHUT };
+    const commands = createOrderCommands(() => makeContext({}), sink, NEVER_LOCKED);
+    commands.placeAfterHours("buy", { session: "post", closePrice: 70_000, fillsFrom: null });
+    expect(sink.place).toHaveBeenCalledTimes(1);
   });
 });
 

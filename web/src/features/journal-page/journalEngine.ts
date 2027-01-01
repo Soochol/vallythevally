@@ -1,5 +1,7 @@
 import type { FillCost } from "../../api/generated/contract/FillCost";
 import type { Venue } from "../../api/generated/Venue";
+import { addKstDays } from "../../lib/kst";
+import { type TradingCalendar, tradingDaysBetween } from "../../lib/tradingCalendar";
 import { parseTimeToSeconds } from "../../journal/timeOfDay";
 import { matchesPattern, parsePatternFilter, patternFilterLabel, type PatternIndex } from "./journalPatternConditions";
 import {
@@ -103,20 +105,6 @@ export function dayOfWeek(day: string): number {
 export function dayShortLabel(day: string): string {
   const [, m, d] = day.split("-").map(Number);
   return `${m ?? 1}.${pad2(d ?? 1)}`;
-}
-
-export function tradingDaysBetween(d0: string, d1: string): number {
-  if (d0 === d1) return 0;
-  let cur = parseDayUtcMs(d0);
-  const end = parseDayUtcMs(d1);
-  if (cur > end) return 0;
-  let count = 0;
-  while (cur < end) {
-    cur += 864e5;
-    const dow = new Date(cur).getUTCDay();
-    if (dow >= 1 && dow <= 5) count += 1;
-  }
-  return count;
 }
 
 export function formatMinutes(minutes: number): string {
@@ -256,9 +244,9 @@ export interface MatchedFills {
   readonly open: readonly OpenPosition[];
 }
 
-export const buildRoundTrips = (history: readonly StoredDayExecutions[]): readonly JournalTrade[] => matchFills(history).trades;
+export const buildRoundTrips = (history: readonly StoredDayExecutions[], calendar: TradingCalendar): readonly JournalTrade[] => matchFills(history, calendar).trades;
 
-export function matchFills(history: readonly StoredDayExecutions[]): MatchedFills {
+export function matchFills(history: readonly StoredDayExecutions[], calendar: TradingCalendar): MatchedFills {
   interface RawFill {
     day: string;
     minutes: number;
@@ -355,7 +343,7 @@ export function matchFills(history: readonly StoredDayExecutions[]): MatchedFill
     const exitRet = avgBuy > 0 ? (avgSell / avgBuy - 1) * 100 : 0;
 
     const swing = firstBuy.day !== lastSell.day;
-    const holdDays = tradingDaysBetween(firstBuy.day, lastSell.day);
+    const holdDays = tradingDaysBetween(firstBuy.day, lastSell.day, calendar);
     const holdMin = swing ? Math.max(1, holdDays) * 390 : Math.max(1, lastSell.minutes - firstBuy.minutes);
     const holdBucket = holdBucketOf(swing, holdDays, holdMin);
 
@@ -534,10 +522,6 @@ export function computePeriodRange(
   return [`${y}-01-01`, `${y}-12-31`];
 }
 
-function shiftIsoDay(day: string, deltaDays: number): string {
-  return formatUtcMsToDay(parseDayUtcMs(day) + deltaDays * 864e5);
-}
-
 function latestWeekday(day: string): string {
   let ms = parseDayUtcMs(day);
   while (new Date(ms).getUTCDay() === 0 || new Date(ms).getUTCDay() === 6) {
@@ -567,12 +551,12 @@ export function computeHistoryQueryRange(
   today: string,
 ): readonly [string, string] | null {
   if (period.type === "all") return null;
-  if (period.type === "range") return [shiftIsoDay(period.anchor, -SWING_LOOKBACK_DAYS), period.end];
+  if (period.type === "range") return [addKstDays(period.anchor, -SWING_LOOKBACK_DAYS), period.end];
   const anchor = period.anchor || today;
   const ms = parseDayUtcMs(anchor);
   const dt = new Date(ms);
   const y = dt.getUTCFullYear();
-  if (period.type === "year") return [shiftIsoDay(`${y}-01-01`, -SWING_LOOKBACK_DAYS), `${y}-12-31`];
+  if (period.type === "year") return [addKstDays(`${y}-01-01`, -SWING_LOOKBACK_DAYS), `${y}-12-31`];
   const m = dt.getUTCMonth();
   const monthFirst = formatUtcMsToDay(Date.UTC(y, m, 1));
   const monthLast = formatUtcMsToDay(Date.UTC(y, m + 1, 0));
@@ -580,9 +564,9 @@ export function computeHistoryQueryRange(
     const [weekStart, weekEnd] = computePeriodRange(period, [], today);
     const start = weekStart < monthFirst ? weekStart : monthFirst;
     const end = weekEnd > monthLast ? weekEnd : monthLast;
-    return [shiftIsoDay(start, -SWING_LOOKBACK_DAYS), end];
+    return [addKstDays(start, -SWING_LOOKBACK_DAYS), end];
   }
-  return [shiftIsoDay(monthFirst, -SWING_LOOKBACK_DAYS), monthLast];
+  return [addKstDays(monthFirst, -SWING_LOOKBACK_DAYS), monthLast];
 }
 
 export function stepPeriodAnchor(period: JournalUnitPeriod, dir: -1 | 1, today: string): string {
@@ -787,7 +771,7 @@ export function isWeekday(day: string): boolean {
 
 export function mondayOf(day: string): string {
   const dow = dayOfWeek(day);
-  return shiftIsoDay(day, dow === 0 ? -6 : 1 - dow);
+  return addKstDays(day, dow === 0 ? -6 : 1 - dow);
 }
 
 export function weekNameOf(mondayDay: string): string {
@@ -797,7 +781,7 @@ export function weekNameOf(mondayDay: string): string {
 
 function firstWeekdayAtOrAfter(day: string): string {
   let cur = day;
-  while (!isWeekday(cur)) cur = shiftIsoDay(cur, 1);
+  while (!isWeekday(cur)) cur = addKstDays(cur, 1);
   return cur;
 }
 
@@ -839,7 +823,7 @@ function bucketEndOf(grain: JournalPeriodGrain, startDay: string): string {
     case "day":
       return startDay;
     case "week":
-      return shiftIsoDay(startDay, 4);
+      return addKstDays(startDay, 4);
     case "month": {
       const y = Number(startDay.slice(0, 4));
       const m = Number(startDay.slice(5, 7));
@@ -857,12 +841,12 @@ function bucketEndOf(grain: JournalPeriodGrain, startDay: string): string {
 function nextBucketStart(grain: JournalPeriodGrain, startDay: string): string {
   switch (grain) {
     case "day": {
-      let next = shiftIsoDay(startDay, 1);
-      while (!isWeekday(next)) next = shiftIsoDay(next, 1);
+      let next = addKstDays(startDay, 1);
+      while (!isWeekday(next)) next = addKstDays(next, 1);
       return next;
     }
     case "week":
-      return shiftIsoDay(startDay, 7);
+      return addKstDays(startDay, 7);
     case "month": {
       const y = Number(startDay.slice(0, 4));
       const m = Number(startDay.slice(5, 7));
@@ -883,7 +867,7 @@ function bucketLabelOf(grain: JournalPeriodGrain, startDay: string, multiYear: b
     case "day":
       return `${multiYear ? `${y}.` : ""}${m ?? 1}월 ${d ?? 1}일 ${DOW_KO[dayOfWeek(startDay)]}`;
     case "week":
-      return `${multiYear ? `${y}년 ` : ""}${weekNameOf(startDay)} · ${dayShortLabel(startDay)}–${dayShortLabel(shiftIsoDay(startDay, 4))}`;
+      return `${multiYear ? `${y}년 ` : ""}${weekNameOf(startDay)} · ${dayShortLabel(startDay)}–${dayShortLabel(addKstDays(startDay, 4))}`;
     case "month":
       return `${y}년 ${m ?? 1}월`;
     case "year":

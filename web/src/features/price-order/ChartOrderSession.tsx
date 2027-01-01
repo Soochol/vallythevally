@@ -20,7 +20,6 @@ import { OrderLines } from "./OrderLines";
 import { buyingText, holdingText, NO_PANE_ACCOUNT, OrderPane } from "./OrderPane";
 import { PricePopover } from "./PricePopover";
 import { useChartQuote, type ChartQuote } from "./useChartQuote";
-import { useSessionBlock } from "./useSessionBlock";
 
 export interface ChartOrderProps {
   readonly cellId: WindowId;
@@ -75,7 +74,6 @@ export function ChartOrderSession({ cellId, code, name, ctl, axisWidth, request,
       onBuyRatioSpent: () => edit({ buyRatio: null }),
     },
   });
-  const sessionBlock = useSessionBlock(session, quote.info);
   const { data, commands, statusBar, holding, accountRef, accountText, funding } = session;
   const krxLast = useKrxLast(code, live && (request !== null || stopHeld || commands.confirm?.stop === true));
   const lines = useMemo(() => chartOrderLines(data.groups, data.stopGroups), [data.groups, data.stopGroups]);
@@ -130,7 +128,7 @@ export function ChartOrderSession({ cellId, code, name, ctl, axisWidth, request,
             gate={gate}
             replayLocked={replayLocked}
             account={accountRef === null ? { ...NO_PANE_ACCOUNT, aside: "" } : { present: true, text: `${accountText} · ${FUNDING_LABEL[funding]}`, aside: `${buyingText(data.capacity.buying?.amount ?? null)} · ${holdingText(holding)}` }}
-            sessionBlock={sessionBlock}
+            sessionBlock={session.sessionBlock}
             check={checkContextOf({ capacity: data.capacity, nxtNotTraded: session.nxtNotTraded, quotes: session.quotes })}
             checkPriced={session.checkPriced}
             hasHolding={holding !== null}

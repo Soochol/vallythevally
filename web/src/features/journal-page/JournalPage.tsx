@@ -11,6 +11,7 @@ import { useEntryContexts, useTradingExecutionHistory } from "../../journal/jour
 import { useExecutionForensics } from "../../journal/tradingApi";
 import { useHasOrderableAccount } from "../order/KeyGate";
 import { usePublicMode } from "../../api/serverMode";
+import { useTradingCalendar } from "../../stores/tradingCalendar";
 import { ordersRuntime } from "../../orders/start";
 import { useOrderAccount } from "../order/useOrderAccount";
 import { ErrorState, Skeleton } from "../overlay/State";
@@ -360,10 +361,11 @@ function JournalContent({ tab, publicMode, desktop }: ContentProps) {
     [daysForAccount, forensicsQuery.data?.date, forensicsQuery.data?.items],
   );
 
+  const calendar = useTradingCalendar();
   const realTrades = useMemo(() => {
-    const trades = fillRuns(mergedHistory, received).flatMap((run) => buildRoundTrips(run)).sort((left, right) => left.exitOrd - right.exitOrd);
+    const trades = fillRuns(mergedHistory, received).flatMap((run) => buildRoundTrips(run, calendar)).sort((left, right) => left.exitOrd - right.exitOrd);
     return withoutRemovedTags(withRealizedCosts(trades, [...symbolHistory.sales, ...(realizedSales ?? [])]), removedKeys);
-  }, [mergedHistory, received, realizedSales, symbolHistory.sales, removedKeys]);
+  }, [mergedHistory, received, realizedSales, symbolHistory.sales, removedKeys, calendar]);
 
   useEffect(() => {
     if (!seeksSoldMonth || income === null || realizedSales === undefined) return;

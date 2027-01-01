@@ -22,6 +22,7 @@ import type { Period } from "../../api/generated/Period";
 import type { QuoteDepthPoint } from "../../api/generated/QuoteDepthPoint";
 import type { QuoteTotalPoint } from "../../api/generated/QuoteTotalPoint";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
+import type { TapeVelocityPoint } from "../../api/generated/TapeVelocityPoint";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { plainReason } from "../../lib/customCondition";
 import { formatPrice, formatVolume } from "../../lib/format";
@@ -40,6 +41,7 @@ import { AlertJudge, type IndicatorAlertHit, type JudgedSeries } from "./alertJu
 import type { IndicatorPort, OpenPort } from "./client";
 import type { PaneBounds } from "./legendRows";
 import { applyToPoints, changesOnlyTail, DrawQueue, pointAtTime } from "./drawQueue";
+import { type FedPoints, fedLine, followFedLine } from "./fedLines";
 import { FinancialIndicatorStore } from "./financialFamily";
 import { addBaselineOverlay, type BaselineOverlaySeries } from "./baselineOverlay";
 import { addIchimokuCloud, buildIchimokuCloudPoints, ichimokuLineOpacities, ichimokuPalette, ichimokuSwatchColor, type IchimokuCloudSeries } from "./ichimokuCloud";
@@ -59,7 +61,7 @@ import { VolumeProfileOverlay, type VolumeProfileLayer } from "./volumeProfilePr
 import { InvestorFlowController, type InvestorFamilyDeps, type InvestorTarget } from "./investorFamily";
 import { type MicroFamilyDeps, MicroIndicatorController, tickCvdLineValue } from "./microFamily";
 import type { MicroTarget } from "./microSeries";
-import { tapeMetricValue } from "./tapeVelocity";
+import { tapeMetricValue, type TapeVelocityMetric } from "./tapeVelocity";
 import { signedExtent, type ZeroAlignedRanges, zeroAlignedRanges } from "./zeroAlignedRanges";
 import { GhostLines, type GhostSource } from "./ghostLines";
 import { addOverlayLine, type OverlayPoint, type OverlaySeries } from "./overlayLine";
@@ -130,13 +132,32 @@ interface Shown {
   cloud?: IchimokuCloudSeries;
 }
 
+function quotePoint(pt: QuoteTotalPoint | null | undefined, t: UnixSeconds, spec: QuoteTotalsSpec | QuoteRatioSpec, id: LineId): Point | null {
+  if (!pt) return null;
+  const v = isQuoteRatio(spec)
+    ? quoteRatioValue(pt)
+    : spec.view !== "split" ? netQuoteTotal(spec.unit, pt) : quoteTotalValue(spec.unit, id === "quoteAsk" ? "ask" : "bid", pt);
+  return v === null ? null : { t, v };
+}
+
+function tapePoint(pt: TapeVelocityPoint, t: UnixSeconds, metric: TapeVelocityMetric, id: LineId): Point | null {
+  if (id === "tapeStrength") return pt.strength === undefined ? null : { t, v: pt.strength };
+  return { t, v: tapeMetricValue(pt, metric), up: pt.buyRatioPct >= 50 };
+}
+
 type FedName = "quoteTotals" | "quoteDepth" | "tickCvd" | "program" | "investor" | "tape" | "foreignBroker";
+
+type FedLines =
+  | { readonly by: "bar"; readonly pointsFor: (spec: IndicatorSpec) => (id: LineId, t: UnixSeconds) => Point | null; readonly liveT: () => UnixSeconds | null }
+  | { readonly by: "series"; readonly seriesFor: (config: IndicatorConfig) => (id: LineId) => Point[]; readonly advancesAt: (t: UnixSeconds, closeChanged: boolean) => boolean };
+
+type FedRow = (config: IndicatorConfig, time: UnixSeconds | null, tokens: ThemeTokens, panel: IndicatorPanelInfo | null) => IndicatorRow;
 
 interface FedKind {
   readonly owns: (spec: IndicatorSpec) => boolean;
   readonly loading: (config: IndicatorConfig) => boolean;
-  readonly linePoints?: (config: IndicatorConfig) => (id: LineId) => Point[];
-  readonly follow?: (s: Shown, from: UnixSeconds | null) => void;
+  readonly row: FedRow;
+  readonly lines?: FedLines;
 }
 
 function fedStatus(config: IndicatorConfig, loading: FedKind["loading"]): Status {
@@ -557,51 +578,85 @@ export class IndicatorLayer {
       quoteTotals: {
         owns: usesQuoteTotalsFeed,
         loading: () => (this.quotes.totalsView()?.state ?? "loading") === "loading",
-        linePoints: ({ spec }) => (id) => this.buildQuotePoints(this.quotes.totalsView(), spec, id),
-        follow: (s, from) => this.syncQuoteTotals(s, from),
+        row: (config, time, tokens, panel) => (isQuoteRatio(config.spec) ? this.quotes.ratioRow(config, time, tokens, panel) : this.quotes.totalsRow(config, time, tokens, panel)),
+        lines: {
+          by: "bar",
+          pointsFor: (spec) => {
+            const view = this.quotes.totalsView();
+            return (id, t) => (usesQuoteTotalsFeed(spec) ? quotePoint(view?.at(t), t, spec, id) : null);
+          },
+          liveT: () => null,
+        },
       },
       quoteDepth: {
         owns: (spec) => isQuoteDepth(spec) || isFreshWall(spec),
         loading: (config) => (isFreshWall(config.spec) ? this.quotes.freshWallState(config) : (this.quotes.depthView(config.id)?.state ?? "loading")) === "loading",
+        row: (config, time, tokens) => (isFreshWall(config.spec) ? this.quotes.freshWallRow(config, time, tokens) : this.quotes.depthRow(config, time, tokens)),
       },
       tickCvd: {
         owns: isTickCvd,
         loading: () => this.micro.cvdState() === "loading",
-        linePoints: () => (id) => this.buildTickCvdPoints(id),
-        follow: (s, from) => this.syncTickCvd(s, from),
+        row: (...at) => this.micro.tickCvdRow(...at),
+        lines: {
+          by: "bar",
+          pointsFor: () => (id, t) => {
+            const pt = this.micro.cvdPointAt(t);
+            return pt ? { t, v: tickCvdLineValue(id, pt) } : null;
+          },
+          liveT: () => this.micro.cvdLiveLatestT(),
+        },
       },
       program: {
         owns: isProgramFlow,
         loading: () => this.micro.programState() === "loading",
-        linePoints: (config) => {
-          const data = this.micro.programSeriesFor(config);
-          return (id) => this.programLinePoints(id, data);
+        row: (...at) => this.micro.programFlowRow(...at),
+        lines: {
+          by: "series",
+          seriesFor: (config) => {
+            const { bar, cum, share } = this.micro.programSeriesFor(config);
+            return (id) => (id === "flowBar" ? bar : id === "flowCum" ? cum : id === "programShare" ? share : []);
+          },
+          advancesAt: (t) => this.micro.programPointAt(t) !== undefined,
         },
-        follow: (s) => this.syncProgramFlow(s),
       },
       investor: {
         owns: isInvestorFlow,
         loading: () => this.investors.feedState() === "loading",
-        linePoints: (config) => {
-          const data = this.investors.seriesFor(config);
-          return (id) => this.investorLinePoints(id, data);
+        row: (...at) => this.investors.row(...at),
+        lines: {
+          by: "series",
+          seriesFor: (config) => {
+            const { bar, cum } = this.investors.seriesFor(config);
+            return (id) => (id === "flowBar" ? bar : id === "flowCum" ? cum : []);
+          },
+          advancesAt: (_, closeChanged) => closeChanged,
         },
-        follow: (s) => this.syncInvestorFlow(s, false),
       },
       tape: {
         owns: isTapeVelocity,
         loading: () => this.micro.tapeState() === "loading",
-        linePoints: ({ spec }) => (id) => this.buildTapeVelocityPoints(id, spec),
-        follow: (s, from) => this.syncTapeVelocity(s, from),
+        row: (...at) => this.micro.tapeVelocityRow(...at),
+        lines: {
+          by: "bar",
+          pointsFor: (spec) => (id, t) => {
+            const pt = this.micro.tapePointAt(t);
+            return pt && isTapeVelocity(spec) ? tapePoint(pt, t, spec.metric, id) : null;
+          },
+          liveT: () => this.micro.tapeLiveLatestT(),
+        },
       },
       foreignBroker: {
         owns: isForeignBrokerFlow,
         loading: () => this.micro.foreignBrokerState() === "loading",
-        linePoints: (config) => {
-          const data = this.micro.foreignBrokerSeriesFor(config);
-          return (id) => this.foreignBrokerLinePoints(id, data);
+        row: (...at) => this.micro.foreignBrokerFlowRow(...at),
+        lines: {
+          by: "series",
+          seriesFor: (config) => {
+            const { bar, cum } = this.micro.foreignBrokerSeriesFor(config);
+            return (id) => (id === "foreignBrokerBar" ? bar : id === "foreignBrokerCum" ? cum : []);
+          },
+          advancesAt: (t) => this.micro.foreignBrokerPointAt(t) !== undefined,
         },
-        follow: (s) => this.syncForeignBrokerFlow(s),
       },
     };
     this.fedKinds = Object.values(this.fed);
@@ -1012,22 +1067,55 @@ export class IndicatorLayer {
     else if (isProPriceOverlay(s.config.spec)) this.syncProIndicator(s);
   }
 
-  private refillFed(s: Shown, { loading, linePoints }: FedKind, write: (line: Line) => void): void {
+  private refillFed(s: Shown, { loading, lines }: FedKind, write: (line: Line) => void): void {
     s.status = fedStatus(s.config, loading);
-    if (!s.config.visible || linePoints === undefined) return;
-    const pointsOf = linePoints(s.config);
+    if (!s.config.visible || lines === undefined) return;
+    const pointsOf = lines.by === "series" ? lines.seriesFor(s.config) : this.barPoints(s, lines);
     for (const line of s.lines) {
-      line.points = pointsOf(line.id);
+      const points = pointsOf(line.id);
+      line.points = Array.isArray(points) ? points : fedLine(points);
       write(line);
     }
+  }
+
+  private barPoints(s: Shown, lines: Extract<FedLines, { by: "bar" }>): (id: LineId) => FedPoints {
+    const pointOf = lines.pointsFor(s.config.spec);
+    const liveT = lines.liveT();
+    return (id) => ({ bars: this.display, at: (t) => pointOf(id, t), liveT });
   }
 
   private followFed(kind: FedKind, from: UnixSeconds | null): void {
     for (const s of this.shown.values()) if (kind.owns(s.config.spec)) {
       s.status = fedStatus(s.config, kind.loading);
-      if (s.config.visible) kind.follow?.(s, from);
+      if (s.config.visible && kind.lines) this.followLines(s, kind.lines, from);
     }
     this.host.requestFrame();
+  }
+
+  private followLines(s: Shown, lines: FedLines, from: UnixSeconds | null): void {
+    if (lines.by === "series") {
+      const seriesOf = lines.seriesFor(s.config);
+      for (const line of s.lines) this.writeFlowLine(s, line, seriesOf(line.id));
+      return;
+    }
+    const pointsOf = this.barPoints(s, lines);
+    for (const line of s.lines) {
+      if (from === null) {
+        line.points = fedLine(pointsOf(line.id));
+        this.queueLine(line);
+        continue;
+      }
+      const { points, draws } = followFedLine(line.points, pointsOf(line.id), from);
+      line.points = points;
+      for (const draw of draws) this.queue.push(line, draw);
+    }
+  }
+
+  private advanceFed(bar: Bar, closeChanged: boolean): void {
+    for (const { owns, lines } of this.fedKinds) {
+      if (lines === undefined || (lines.by === "series" && !lines.advancesAt(bar.t, closeChanged))) continue;
+      for (const s of this.shown.values()) if (s.config.visible && owns(s.config.spec)) this.followLines(s, lines, bar.t);
+    }
   }
 
   private redrawTail(line: Line, config: IndicatorConfig, next: Point[]): boolean {
@@ -1043,9 +1131,9 @@ export class IndicatorLayer {
     return true;
   }
 
-  private writeFlowLine(s: Shown, line: Line, points: Point[], tail: boolean): void {
-    if (tail && line.points === points && !this.replayFuture.isActive()) return;
-    if (tail && this.redrawTail(line, s.config, points)) return;
+  private writeFlowLine(s: Shown, line: Line, points: Point[]): void {
+    if (line.points === points && !this.replayFuture.isActive()) return;
+    if (this.redrawTail(line, s.config, points)) return;
     line.points = points;
     this.queue.push(line, { op: "set", points });
   }
@@ -1129,8 +1217,7 @@ export class IndicatorLayer {
       wrap(() => {
         this.resetNow(h, keepQuotes);
         if (keepQuotes) {
-          this.advanceQuoteTotals(bar);
-          this.advanceMicro(bar);
+          this.advanceFed(bar, false);
           this.quotes.advanceDepthLegends(this.configs, bar);
         }
       });
@@ -1151,12 +1238,7 @@ export class IndicatorLayer {
     }
     if (!this.timesDirty) this.allTimes.add(bar.t);
     if (op === "confirm") this.committedT = bar.t;
-    if (closeChanged) {
-      this.rebaseLeadingSpans(bar);
-      for (const s of this.shown.values()) {
-        if (s.config.visible && isInvestorFlow(s.config.spec)) this.syncInvestorFlow(s, true);
-      }
-    }
+    if (closeChanged) this.rebaseLeadingSpans(bar);
     const point = volumePoint(bar);
     for (const s of this.shown.values()) {
       if (!s.config.visible) continue;
@@ -1172,48 +1254,11 @@ export class IndicatorLayer {
         this.syncProIndicator(s, true);
       }
     }
-    this.advanceQuoteTotals(bar);
-    this.advanceMicro(bar);
+    this.advanceFed(bar, closeChanged);
     this.quotes.advanceDepthLegends(this.configs, bar);
     if (this.configs.some((c) => c.visible && usesWorker(c)) && !this.broken) {
       this.materialsSent = this.materialColumns(materialsUsedBy(this.configs), this.display);
       this.port.post({ type: "bar", chart: this.port.chart, kind: op, bar: tuple(bar, this.host.isIndex()), materials: lastValues(this.materialsSent) });
-    }
-  }
-
-  private advanceQuoteTotals(bar: Bar): void {
-    const view = this.quotes.totalsView();
-    const quotePt = view?.at(bar.t);
-    const lastIdx = this.display.length - 1;
-    if (lastIdx < 0 || this.display[lastIdx]!.t !== bar.t) return;
-    const prevBar = lastIdx >= 1 ? this.display[lastIdx - 1] : undefined;
-    const prevPt = prevBar ? view?.at(prevBar.t) : undefined;
-    for (const s of this.shown.values()) if (s.config.visible && usesQuoteTotalsFeed(s.config.spec)) {
-      const spec = s.config.spec;
-      if (!quotePt) {
-        for (const line of s.lines) {
-          if (line.points.at(-1)?.t === bar.t) {
-            line.points = line.points.slice(0, -1);
-            this.queue.push(line, { op: "set", points: line.points });
-          }
-        }
-        continue;
-      }
-      for (const line of s.lines) {
-        const v = this.quoteValue(quotePt, spec, line.id);
-        if (v === null) {
-          if (line.points.at(-1)?.t === bar.t) {
-            line.points = line.points.slice(0, -1);
-            this.queue.push(line, { op: "set", points: line.points });
-          }
-          continue;
-        }
-        const prevVal = prevPt ? this.quoteValue(prevPt, spec, line.id) : null;
-        const brk = prevBar !== undefined && prevVal === null;
-        const qp: Point = brk ? { t: bar.t, v, break: true } : { t: bar.t, v };
-        line.points = applyToPoints(line.points, { op: "update", point: qp });
-        this.queue.push(line, { op: "update", point: qp });
-      }
     }
   }
 
@@ -1330,33 +1375,8 @@ export class IndicatorLayer {
           ...common,
         };
       }
-      if (isQuoteTotals(config.spec)) {
-        return { ...this.quotes.totalsRow(config, time, tokens, panelInfo), ...common };
-      }
-      if (isQuoteRatio(config.spec)) {
-        return { ...this.quotes.ratioRow(config, time, tokens, panelInfo), ...common };
-      }
-      if (isQuoteDepth(config.spec)) {
-        return { ...this.quotes.depthRow(config, time, tokens), ...common };
-      }
-      if (isFreshWall(config.spec)) {
-        return { ...this.quotes.freshWallRow(config, time, tokens), ...common };
-      }
-      if (isTickCvd(config.spec)) {
-        return { ...this.micro.tickCvdRow(config, time, tokens, panelInfo), ...common };
-      }
-      if (isProgramFlow(config.spec)) {
-        return { ...this.micro.programFlowRow(config, time, tokens, panelInfo), ...common };
-      }
-      if (isTapeVelocity(config.spec)) {
-        return { ...this.micro.tapeVelocityRow(config, time, tokens, panelInfo), ...common };
-      }
-      if (isForeignBrokerFlow(config.spec)) {
-        return { ...this.micro.foreignBrokerFlowRow(config, time, tokens, panelInfo), ...common };
-      }
-      if (isInvestorFlow(config.spec)) {
-        return { ...this.investors.row(config, time, tokens, panelInfo), ...common };
-      }
+      const fed = this.fedKindOf(config);
+      if (fed !== undefined) return { ...fed.row(config, time, tokens, panelInfo), ...common };
       if (isVolumeProfile(config.spec)) {
         return { ...this.volumeProfileRow(config, time, tokens), ...common };
       }
@@ -2316,291 +2336,6 @@ export class IndicatorLayer {
       if (line.overlay) line.series.setData(points.map((p, i) => ({ time: toChartTime(p.t), value: p.v, base: p.v, connect: i > 0 && this.financialStore.adjacent(points[i - 1]!.t, p.t, period) })));
       else line.series.setData(points.map((p) => ({ time: toChartTime(p.t), value: p.v, color: p.v >= 0 ? side.upVol : side.downVol })));
       line.drawnLastT = points.at(-1)?.t ?? null;
-    }
-  }
-
-  private advanceMicro(bar: Bar): void {
-    const cvdPt = this.micro.cvdPointAt(bar.t);
-    if (cvdPt) {
-      for (const s of this.shown.values()) if (s.config.visible && isTickCvd(s.config.spec)) {
-        for (const line of s.lines) {
-          const point: Point = { t: bar.t, v: tickCvdLineValue(line.id, cvdPt) };
-          line.points = applyToPoints(line.points, { op: "update", point });
-          this.queue.push(line, { op: "update", point });
-        }
-      }
-    }
-    const programPt = this.micro.programPointAt(bar.t);
-    if (programPt) {
-      for (const s of this.shown.values()) if (s.config.visible && isProgramFlow(s.config.spec)) {
-        this.syncProgramFlow(s);
-      }
-    }
-    const tapePt = this.micro.tapePointAt(bar.t);
-    if (tapePt) {
-      for (const s of this.shown.values()) if (s.config.visible && isTapeVelocity(s.config.spec)) {
-        this.syncTapeVelocity(s, bar.t);
-      }
-    }
-    const brokerPt = this.micro.foreignBrokerPointAt(bar.t);
-    if (brokerPt) {
-      for (const s of this.shown.values()) if (s.config.visible && isForeignBrokerFlow(s.config.spec)) {
-        this.syncForeignBrokerFlow(s);
-      }
-    }
-  }
-
-  private buildTickCvdPoints(id: LineId): Point[] {
-    const out: Point[] = [];
-    let prevHad = true;
-    for (let i = 0; i < this.display.length; i++) {
-      const t = this.display[i]!.t;
-      const pt = this.micro.cvdPointAt(t);
-      if (!pt) {
-        prevHad = false;
-        continue;
-      }
-      const v = tickCvdLineValue(id, pt);
-      out.push(prevHad ? { t, v } : { t, v, break: true });
-      prevHad = true;
-    }
-    const liveT = this.micro.cvdLiveLatestT();
-    const lastBarT = this.display.at(-1)?.t ?? null;
-    if (liveT !== null && (lastBarT === null || liveT > lastBarT)) {
-      const livePt = this.micro.cvdPointAt(liveT);
-      if (livePt) out.push({ t: liveT, v: tickCvdLineValue(id, livePt) });
-    }
-    return out;
-  }
-
-  private programLinePoints(lineId: LineId, data: ReturnType<MicroIndicatorController["programSeriesFor"]>): Point[] {
-    switch (lineId) {
-      case "flowBar":
-        return data.bar;
-      case "flowCum":
-        return data.cum;
-      case "programShare":
-        return data.share;
-      default:
-        return [];
-    }
-  }
-
-  private investorLinePoints(lineId: LineId, data: ReturnType<InvestorFlowController["seriesFor"]>): Point[] {
-    switch (lineId) {
-      case "flowBar":
-        return data.bar;
-      case "flowCum":
-        return data.cum;
-      default:
-        return [];
-    }
-  }
-
-  private syncTickCvd(s: Shown, from: UnixSeconds | null): void {
-    if (from === null) {
-      for (const line of s.lines) {
-        line.points = this.buildTickCvdPoints(line.id);
-        this.queue.push(line, { op: "set", points: line.points });
-      }
-      return;
-    }
-    const pt = this.micro.cvdPointAt(from);
-    if (!pt) return;
-    for (const line of s.lines) {
-      const lastT = line.points.at(-1)?.t ?? -Infinity;
-      if (from < lastT) {
-        line.points = this.buildTickCvdPoints(line.id);
-        this.queue.push(line, { op: "set", points: line.points });
-      } else {
-        const point: Point = { t: from, v: tickCvdLineValue(line.id, pt) };
-        line.points = applyToPoints(line.points, { op: "update", point });
-        this.queue.push(line, { op: "update", point });
-      }
-    }
-  }
-
-  private syncProgramFlow(s: Shown): void {
-    const data = this.micro.programSeriesFor(s.config);
-    for (const line of s.lines) this.writeFlowLine(s, line, this.programLinePoints(line.id, data), true);
-  }
-
-  private buildTapeVelocityPoints(id: LineId, spec: IndicatorSpec): Point[] {
-    if (!isTapeVelocity(spec)) return [];
-    const out: Point[] = [];
-    let prevHad = true;
-    for (let i = 0; i < this.display.length; i++) {
-      const t = this.display[i]!.t;
-      const pt = this.micro.tapePointAt(t);
-      if (!pt) {
-        prevHad = false;
-        continue;
-      }
-      if (id === "tapeStrength") {
-        if (pt.strength === undefined) {
-          prevHad = false;
-          continue;
-        }
-        out.push(prevHad ? { t, v: pt.strength } : { t, v: pt.strength, break: true });
-      } else {
-        const v = tapeMetricValue(pt, spec.metric);
-        const up = pt.buyRatioPct >= 50;
-        out.push(prevHad ? { t, v, up } : { t, v, up, break: true });
-      }
-      prevHad = true;
-    }
-    const liveT = this.micro.tapeLiveLatestT();
-    const lastBarT = this.display.at(-1)?.t ?? null;
-    if (liveT !== null && (lastBarT === null || liveT > lastBarT)) {
-      const livePt = this.micro.tapePointAt(liveT);
-      if (livePt) {
-        if (id === "tapeStrength") {
-          if (livePt.strength !== undefined) out.push({ t: liveT, v: livePt.strength });
-        } else {
-          out.push({ t: liveT, v: tapeMetricValue(livePt, spec.metric), up: livePt.buyRatioPct >= 50 });
-        }
-      }
-    }
-    return out;
-  }
-
-  private syncTapeVelocity(s: Shown, from: UnixSeconds | null): void {
-    if (!isTapeVelocity(s.config.spec)) return;
-    const spec = s.config.spec;
-    if (from === null) {
-      for (const line of s.lines) {
-        line.points = this.buildTapeVelocityPoints(line.id, spec);
-        this.queue.push(line, { op: "set", points: line.points });
-      }
-      return;
-    }
-    const pt = this.micro.tapePointAt(from);
-    if (!pt) return;
-    for (const line of s.lines) {
-      if (line.id === "tapeStrength" && pt.strength === undefined) continue;
-      const lastT = line.points.at(-1)?.t ?? -Infinity;
-      if (from < lastT) {
-        line.points = this.buildTapeVelocityPoints(line.id, spec);
-        this.queue.push(line, { op: "set", points: line.points });
-      } else {
-        const point: Point = line.id === "tapeStrength"
-          ? { t: from, v: pt.strength! }
-          : { t: from, v: tapeMetricValue(pt, spec.metric), up: pt.buyRatioPct >= 50 };
-        line.points = applyToPoints(line.points, { op: "update", point });
-        this.queue.push(line, { op: "update", point });
-      }
-    }
-  }
-
-  private foreignBrokerLinePoints(
-    lineId: LineId,
-    data: ReturnType<MicroIndicatorController["foreignBrokerSeriesFor"]>,
-  ): Point[] {
-    if (lineId === "foreignBrokerBar") return data.bar;
-    if (lineId === "foreignBrokerCum") return data.cum;
-    return [];
-  }
-
-  private syncForeignBrokerFlow(s: Shown): void {
-    const data = this.micro.foreignBrokerSeriesFor(s.config);
-    for (const line of s.lines) this.writeFlowLine(s, line, this.foreignBrokerLinePoints(line.id, data), true);
-  }
-
-  private syncInvestorFlow(s: Shown, tail: boolean): void {
-    const data = this.investors.seriesFor(s.config);
-    for (const line of s.lines) this.writeFlowLine(s, line, this.investorLinePoints(line.id, data), tail);
-  }
-
-  private quoteValue(pt: QuoteTotalPoint, spec: QuoteTotalsSpec | QuoteRatioSpec, id: LineId): number | null {
-    if (isQuoteRatio(spec)) return quoteRatioValue(pt);
-    if (spec.view !== "split") return netQuoteTotal(spec.unit, pt);
-    return quoteTotalValue(spec.unit, id === "quoteAsk" ? "ask" : "bid", pt);
-  }
-
-  private buildQuotePoints(
-    view: QuoteView<QuoteTotalPoint> | null,
-    spec: IndicatorSpec,
-    id: LineId,
-  ): Point[] {
-    if (!view || !usesQuoteTotalsFeed(spec)) return [];
-    const out: Point[] = [];
-    let prevHad = true;
-    for (let i = 0; i < this.display.length; i++) {
-      const t = this.display[i]!.t;
-      const pt = view.at(t);
-      if (!pt) {
-        prevHad = false;
-        continue;
-      }
-      const v = this.quoteValue(pt, spec, id);
-      if (v === null) {
-        prevHad = false;
-        continue;
-      }
-      out.push(prevHad ? { t, v } : { t, v, break: true });
-      prevHad = true;
-    }
-    return out;
-  }
-
-  private syncQuoteTotals(s: Shown, from: UnixSeconds | null): void {
-    if (!usesQuoteTotalsFeed(s.config.spec)) return;
-    const spec = s.config.spec;
-    const view = this.quotes.totalsView();
-    if (!view || from === null) {
-      for (const line of s.lines) {
-        line.points = this.buildQuotePoints(view, spec, line.id);
-        this.queue.push(line, { op: "set", points: line.points });
-      }
-      return;
-    }
-    const start = firstAtOrAfter(this.display, from);
-    for (const line of s.lines) {
-      let pIdx = firstAtOrAfter(line.points, from);
-      let lastDrawnT = line.points.at(-1)?.t ?? -Infinity;
-      let needRedraw = false;
-      const updates: { index: number | null; point: Point }[] = [];
-      for (let i = start; i < this.display.length; i++) {
-        const t = this.display[i]!.t;
-        while (pIdx < line.points.length && line.points[pIdx]!.t < t) pIdx++;
-        const existing = pIdx < line.points.length && line.points[pIdx]!.t === t ? pIdx : -1;
-        const q = view.at(t);
-        const v = q ? this.quoteValue(q, spec, line.id) : null;
-        if (v === null) {
-          if (existing >= 0) {
-            needRedraw = true;
-            break;
-          }
-          continue;
-        }
-        let brk = false;
-        if (i > 0) {
-          const prevQ = view.at(this.display[i - 1]!.t);
-          brk = !prevQ || this.quoteValue(prevQ, spec, line.id) === null;
-        }
-        const point: Point = brk ? { t, v, break: true } : { t, v };
-        if (existing >= 0) {
-          updates.push({ index: existing, point });
-          pIdx++;
-        } else if (t > lastDrawnT) {
-          updates.push({ index: null, point });
-          lastDrawnT = t;
-        } else {
-          needRedraw = true;
-          break;
-        }
-      }
-      if (!needRedraw && pIdx < line.points.length) needRedraw = true;
-      if (needRedraw) {
-        line.points = this.buildQuotePoints(view, spec, line.id);
-        this.queue.push(line, { op: "set", points: line.points });
-      } else {
-        for (const u of updates) {
-          if (u.index !== null) line.points[u.index] = u.point;
-          else line.points.push(u.point);
-          this.queue.push(line, { op: "update", point: u.point });
-        }
-      }
     }
   }
 

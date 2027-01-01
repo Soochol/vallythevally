@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { WEEKDAY_CALENDAR } from "../../lib/tradingCalendar";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { EntryContext } from "../../api/generated/EntryContext";
@@ -19,7 +20,7 @@ const TRADES = buildRoundTrips([
       { orderNo: "S2", code: "247540", name: "에코프로비엠", side: "sell", quantity: 10, price: 195_000, time: "12:35:00", venue: "krx", mfePct: null, maePct: null, fillAt: null },
     ],
   },
-]);
+], WEEKDAY_CALENDAR);
 
 function pickCondition(axis: string, condition: string) {
   fireEvent.click(screen.getByRole("combobox", { name: axis }));

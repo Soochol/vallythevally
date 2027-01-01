@@ -130,6 +130,35 @@ describe("QuoteBook", () => {
     expect(fetches).toHaveLength(1);
   });
 
+  test("한 종목의 체결 줄이 끊기면 값은 남기고 실시간이 아니라고 알리며, 다시 이어지면 보이는 줄만 1초 뒤 한 번에 묻는다", async () => {
+    const { book, fetches, realtime, emit } = setup();
+    book.lease(["005930", "000660"], { front: true });
+    book.lease(["035420"]);
+    await settle();
+    realtime(quote("005930", 70_000), quote("000660", 180_000), quote("035420", 200_000));
+    for (const symbol of ["005930", "000660", "035420"]) emit({ type: "quote_link", symbol, live: false });
+    expect(book.get("005930")).toEqual({ quote: quote("005930", 70_000), limited: false, stale: true });
+
+    const before = fetches.length;
+    for (const symbol of ["005930", "000660", "035420"]) emit({ type: "quote_link", symbol, live: true });
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(fetches.slice(before).map((f) => f.symbols)).toEqual([["005930", "000660"]]);
+  });
+
+  test("다시 이어진 줄이 1초 안에 체결을 받으면 REST를 부르지 않는다", async () => {
+    const { book, fetches, realtime, emit } = setup();
+    book.lease(["005930"], { front: true });
+    await settle();
+    realtime(quote("005930", 70_000));
+    emit({ type: "quote_link", symbol: "005930", live: false });
+    emit({ type: "quote_link", symbol: "005930", live: true });
+    realtime(quote("005930", 70_100));
+    const before = fetches.length;
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(book.get("005930").stale).toBe(false);
+    expect(fetches).toHaveLength(before);
+  });
+
   test("실시간 값이 REST를 이긴다. REST가 늦게 와도 덮지 않는다", async () => {
     const { book, fetches, price, realtime } = setup();
     book.lease(["005930", "000660"]);

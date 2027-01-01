@@ -2,19 +2,13 @@ import type { ChatAuthorSanctionItem, ChatMention, ChatMessageItem, SanctionDura
 import { KST_OFFSET_SECONDS } from "../../lib/kst";
 import {
   formatClockMinute,
-  isKstIsoDateTradingDay,
-  type NightCalendar,
-  type TradingHoursByDate,
   tradingHoursForDate,
 } from "../../lib/marketSession";
+import { isTradingDate, type TradingCalendar } from "../../lib/tradingCalendar";
 
 const KST_OFFSET_MS = KST_OFFSET_SECONDS * 1000;
 const CHAT_GROUP_WINDOW_MS = 180_000;
 const KOREAN_WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"] as const;
-
-export interface ChatTimelineCalendar extends NightCalendar {
-  readonly tradingHours: TradingHoursByDate;
-}
 
 export interface ChatDividerItem {
   readonly kind: "divider";
@@ -97,8 +91,7 @@ export function sanctionAppliedMessage(authorName: string, duration: SanctionDur
 
 export function buildChatTimeline(
   messages: readonly ChatMessageItem[],
-  calendar: ChatTimelineCalendar,
-  nowSec: number,
+  calendar: TradingCalendar,
   currentAccountId: string | null = null,
 ): readonly ChatTimelineItem[] {
   if (messages.length === 0) return [];
@@ -131,7 +124,7 @@ export function buildChatTimeline(
         label: formatDateDividerKst(msg.createdAtMs),
       });
       brokeByDivider = true;
-    } else if (prevMsg !== null && isKstIsoDateTradingDay(parts.isoDate, nowSec, calendar)) {
+    } else if (prevMsg !== null && isTradingDate(parts.isoDate, calendar)) {
       const hours = tradingHoursForDate(parts.compactDate, calendar.tradingHours);
       const openMs = parts.dayStartMs + hours.openMinute * 60_000;
       const closeMs = parts.dayStartMs + hours.closeMinute * 60_000;

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BookView } from "./bookModel";
-import { WEEKDAY_CALENDAR } from "./closingSession";
+import { WEEKDAY_CALENDAR } from "../../lib/tradingCalendar";
 import { clearClosingDepthCache, flushClosingDepth, readClosingDepth, recordClosingDepth } from "./closingDepthCache";
 
 const kst = (iso: string): number => Math.floor(Date.parse(`${iso}+09:00`) / 1000);

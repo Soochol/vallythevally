@@ -35,12 +35,12 @@ function PhoneMarketStatus({
 }) {
   const nowSec = useServerTime();
   const serverClosed = useServerMarketClosed();
-  const tradingHours = useServerCalendarStore((state) => state.tradingHours);
+  const calendar = useServerCalendarStore();
 
   if (!connected) return null;
 
-  const hours = tradingHoursForTime(nowSec, tradingHours);
-  const { view } = resolveMarketFreshness(resolved, nowSec, serverClosed, hours);
+  const hours = tradingHoursForTime(nowSec, calendar.tradingHours);
+  const { view } = resolveMarketFreshness(resolved, nowSec, serverClosed, hours, calendar);
 
   if (view.kind === "empty") {
     if (!view.failed) return null;

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { ChatMessageItem } from "../../api/community";
+import type { TradingCalendar } from "../../lib/tradingCalendar";
 import {
   buildChatTimeline,
-  type ChatTimelineCalendar,
   formatBlockedDateKst,
   formatChatClockKst,
   recentSpeakers,
@@ -11,10 +11,9 @@ import {
 } from "./chatModel";
 import { stripDollarPrefix } from "./SymbolChip";
 
-const EMPTY_CALENDAR: ChatTimelineCalendar = {
+const EMPTY_CALENDAR: TradingCalendar = {
   closedDays: [],
   openOverrides: [],
-  marketClosedToday: null,
   tradingHours: {},
 };
 
@@ -43,7 +42,6 @@ function makeMsg(
 
 describe("chatModel", () => {
   it("groups adjacent messages from the same accountId within 3 minutes and splits beyond 3 minutes or for withdrawn users", () => {
-    const nowSec = Math.floor(Date.parse("2026-11-09T10:30:00+09:00") / 1000);
     const items = buildChatTimeline(
       [
         makeMsg(1, "2026-11-09T10:00:00+09:00", { accountId: "acct-a" }),
@@ -53,7 +51,6 @@ describe("chatModel", () => {
         makeMsg(5, "2026-11-09T10:08:00+09:00", { accountId: null, authorName: "탈퇴한 회원" }),
       ],
       EMPTY_CALENDAR,
-      nowSec,
     );
 
     expect(items.map((item) => (item.kind === "divider" ? `div:${item.label}` : `grp:${item.messages.map((m) => m.id).join(",")}`))).toEqual([
@@ -66,7 +63,6 @@ describe("chatModel", () => {
   });
 
   it("emits regular-market open and close dividers on trading days and breaks author groups across them", () => {
-    const nowSec = Math.floor(Date.parse("2026-11-09T16:00:00+09:00") / 1000);
     const items = buildChatTimeline(
       [
         makeMsg(1, "2026-11-09T08:59:00+09:00", { accountId: "acct-a" }),
@@ -75,7 +71,6 @@ describe("chatModel", () => {
         makeMsg(4, "2026-11-09T15:30:00+09:00", { accountId: "acct-b" }),
       ],
       EMPTY_CALENDAR,
-      nowSec,
     );
 
     expect(items.map((item) => (item.kind === "divider" ? `${item.variant}:${item.label}` : `grp:${item.messages.map((m) => m.id).join(",")}`))).toEqual([
@@ -90,11 +85,9 @@ describe("chatModel", () => {
   });
 
   it("respects custom trading hours for a date and omits regular-market dividers on weekends and holidays", () => {
-    const nowSec = Math.floor(Date.parse("2026-11-12T17:00:00+09:00") / 1000);
-    const calendar: ChatTimelineCalendar = {
+    const calendar: TradingCalendar = {
       closedDays: ["20261110"],
       openOverrides: [],
-      marketClosedToday: null,
       tradingHours: {
         "20261112": { openMinute: 10 * 60, closeMinute: 16 * 60 + 30 },
       },
@@ -111,7 +104,6 @@ describe("chatModel", () => {
         makeMsg(8, "2026-11-12T16:35:00+09:00"),
       ],
       calendar,
-      nowSec,
     );
 
     const dividers = items

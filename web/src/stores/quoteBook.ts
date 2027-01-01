@@ -76,6 +76,8 @@ interface LastTrade {
 const sameShown = (a: WatchQuote, b: WatchQuote): boolean =>
   a.stale === b.stale && a.quote?.price === b.quote?.price && a.quote?.change === b.quote?.change && a.quote?.source === b.quote?.source;
 
+const RESUMED_REFRESH_DELAY_MS = 1_000;
+
 type FetchQuotePages = (symbols: readonly SymbolCode[], venue: Venue) => readonly QuotePage[];
 
 const isLiveConnection = (connection: Connection): boolean =>
@@ -178,6 +180,8 @@ export class QuoteBook {
   private readonly lastTrades = new Map<SymbolCode, LastTrade>();
   private readonly expectedPrices = new Map<SymbolCode, ReceivedExpectedPrice>();
   private readonly shown = new Map<SymbolCode, WatchQuote>();
+  private readonly interrupted = new Set<SymbolCode>();
+  private readonly resumed = new Set<SymbolCode>();
   private readonly missingClose = new Set<SymbolCode>();
   private readonly pricedAt = new Map<SymbolCode, UnixSeconds>();
   private readonly listeners = new Map<SymbolCode, Set<() => void>>();
@@ -347,6 +351,7 @@ export class QuoteBook {
   private cancelTimers(): void {
     for (const id of this.timers) clearTimeout(id);
     this.timers.clear();
+    this.resumed.clear();
   }
 
   private async loadPrimedPage(page: QuotePage, failures: number): Promise<void> {
@@ -396,6 +401,7 @@ export class QuoteBook {
     this.entries = new Map(next.map((c) => [c, before.get(c) ?? ++this.lastEntry]));
     for (const code of before.keys()) {
       if (this.entries.has(code)) continue;
+      this.interrupted.delete(code);
       const row = this.rows.get(code);
       if (row === undefined) continue;
       if (row.quote === undefined) {
@@ -497,6 +503,7 @@ export class QuoteBook {
       }
       return;
     }
+    this.interrupted.clear();
     const toRefresh: SymbolCode[] = [];
     for (const code of this.watched) {
       if (!this.frontSymbols.has(code)) continue;
@@ -540,6 +547,10 @@ export class QuoteBook {
         if (this.entries.has(e.symbol) && this.expectedPrices.delete(e.symbol)) this.reshow(e.symbol);
         return;
       }
+      case "quote_link": {
+        this.onQuoteLink(e.symbol, e.live);
+        return;
+      }
       case "watch_limited": {
         this.serverLimited = new Set(e.symbols);
         const recovered: SymbolCode[] = [];
@@ -570,6 +581,24 @@ export class QuoteBook {
     }
   }
 
+  private onQuoteLink(code: SymbolCode, live: boolean): void {
+    if (!this.entries.has(code)) return;
+    if (!live) {
+      this.interrupted.add(code);
+      const row = this.rows.get(code);
+      if (row !== undefined && !row.stale) this.put(code, { quote: row.quote, limited: row.limited, stale: true });
+      return;
+    }
+    if (!this.interrupted.delete(code) || !this.live || !this.frontSymbols.has(code)) return;
+    this.resumed.add(code);
+    if (this.resumed.size > 1) return;
+    this.after(RESUMED_REFRESH_DELAY_MS, () => {
+      const waiting = [...this.resumed].filter((c) => this.live && this.entries.has(c) && !this.interrupted.has(c) && this.tradeRow(c).stale && !this.tradeRow(c).limited);
+      this.resumed.clear();
+      if (waiting.length > 0) this.refresh(waiting);
+    });
+  }
+
   private setLimited(code: SymbolCode, limited: boolean): void {
     const row = this.tradeRow(code);
     const stale = limited ? true : row.stale;
@@ -582,6 +611,7 @@ export class QuoteBook {
   }
 
   private drop(code: SymbolCode): void {
+    this.interrupted.delete(code);
     this.missingClose.delete(code);
     this.pricedAt.delete(code);
     this.lastTrades.delete(code);

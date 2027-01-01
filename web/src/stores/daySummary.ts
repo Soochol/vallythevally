@@ -8,6 +8,7 @@ import type { Venue } from "../api/generated/Venue";
 import { serverNow, useServerClock } from "../api/serverClock";
 import { daySummaryQueryKey, fetchDaySummary } from "../api/userData";
 import type { HubEvent, StreamRef } from "../feed/protocol";
+import { supersedes } from "../feed/symbolPrice";
 import { kstDay, kstDayStart, kstDayStartOf } from "../lib/kst";
 import { isIndexCode } from "../lib/symbol";
 
@@ -33,9 +34,6 @@ interface WatchedDay {
 const NOT_LIVE: LiveDay = { quote: null, liveSinceMs: null, caughtUp: false };
 
 const secondOf = (quote: QuoteState): UnixSeconds => Math.floor(quote.atMs / 1000);
-
-export const supersedes = (next: QuoteState, shown: QuoteState | null): boolean =>
-  next.price > 0 && (shown === null || next.atMs > shown.atMs || (next.atMs === shown.atMs && next.volume >= shown.volume));
 
 export class LiveDays {
   private readonly days = new Map<SymbolCode, WatchedDay>();

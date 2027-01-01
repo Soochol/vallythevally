@@ -4,7 +4,6 @@ import type { Venue } from "../api/generated/Venue";
 import type { IndexState } from "../api/generated/contract/IndexState";
 import type { QuoteState } from "../api/generated/contract/QuoteState";
 import type { QuoteEvent, WatchRoute } from "./marketSocket";
-import { expectedPriceOf, keptPreviousClose } from "../lib/expectedQuote";
 import { kstDay } from "../lib/kst";
 import { isIndexCode } from "../lib/symbol";
 import type { SubscribableHub } from "./client";
@@ -13,6 +12,7 @@ import type { HubEvent, QuoteTier, StreamRef } from "./protocol";
 import { reportRelayLimits } from "./relayLimitReporting";
 import { browserRouterDeps, directQuoteSource, type DirectEngine, type RouterDeps } from "./router";
 import { WANT_PRIORITY } from "./seats";
+import { afterExpectedEvent, afterTradeEvent, isDown, NO_SYMBOL_PRICE, shownExpected, type SymbolPrice, symbolPriceStreams } from "./symbolPrice";
 
 export function indexQuote(symbol: SymbolCode, state: IndexState, fallbackBaseCenti?: number): Quote | null {
   const baseCenti = indexBaseCenti(state, fallbackBaseCenti);
@@ -72,6 +72,7 @@ interface StockSlot {
   readonly code: SymbolCode;
   tier: QuoteTier;
   venue: Venue;
+  price: SymbolPrice;
   stop: (() => void) | null;
 }
 
@@ -125,7 +126,7 @@ export function publicWatchRoute({ hub, direct, deps = browserRouterDeps }: Publ
     return reportedHub === null ? null : reportedHub.subscribe(ref, handler, options);
   };
 
-  const attachSlot = (slot: WatchSlot, ref: StreamRef, onFrame: (event: Extract<HubEvent, { type: "frame" }>) => void, tier?: QuoteTier): void => {
+  const attachSlot = (slot: WatchSlot, ref: StreamRef, onEvent: (event: HubEvent) => void, tier?: QuoteTier): void => {
     let syncRejected = false;
     let inSubscribe = true;
     const stop = subscribe(
@@ -134,13 +135,10 @@ export function publicWatchRoute({ hub, direct, deps = browserRouterDeps }: Publ
         if (event.type === "rejected") {
           if (inSubscribe) syncRejected = true;
           markLimited(slot.code, true);
-          return;
-        }
-        if (event.type === "subscribed") {
+        } else if (event.type === "subscribed") {
           markLimited(slot.code, false);
-          return;
         }
-        if (event.type === "frame") onFrame(event);
+        onEvent(event);
       },
       tier,
     );
@@ -159,7 +157,7 @@ export function publicWatchRoute({ hub, direct, deps = browserRouterDeps }: Publ
     let shownAtMs = Number.NEGATIVE_INFINITY;
 
     attachSlot(slot, { channel: "index", venue: "combined", symbol: slot.code }, (event) => {
-      if (event.frame.body.channel !== "index") return;
+      if (event.type !== "frame" || event.frame.body.channel !== "index") return;
       markLimited(slot.code, false);
       const data = event.frame.body.data;
       if (data.atMs < shownAtMs) return;
@@ -178,39 +176,40 @@ export function publicWatchRoute({ hub, direct, deps = browserRouterDeps }: Publ
 
   const endExpectedPrice = (symbol: SymbolCode): void => currentEmit?.({ type: "expected_price_ended", symbol });
 
-  const watchExpectedPrice = (code: SymbolCode, venue: Venue, tier: QuoteTier): (() => void) | null =>
-    subscribe(
-      { channel: "expected", venue: "combined", symbol: code },
+  const settle = (slot: StockSlot, next: SymbolPrice): void => {
+    const { price, code, venue } = slot;
+    slot.price = next;
+    if (venue !== currentVenue) return;
+    const lost = next.tradeLink === "lost";
+    if (lost !== (price.tradeLink === "lost")) currentEmit?.({ type: "quote_link", symbol: code, live: !lost });
+    if (next.trade !== null && next.trade !== price.trade) emitQuote(stockQuote(code, next.trade, venue), venue, next.trade.previousClose <= 0);
+    const expected = shownExpected(next);
+    const expectedWentDown = next.expectedLink !== price.expectedLink && isDown(next.expectedLink);
+    if (expected === shownExpected(price) && !expectedWentDown) return;
+    if (expected === null) endExpectedPrice(code);
+    else currentEmit?.({ type: "expected_price", venue, symbol: code, ...expected });
+  };
+
+  const openStock = (slot: StockSlot): void => {
+    const { code, venue, tier } = slot;
+    const streams = symbolPriceStreams(code, venue);
+    attachSlot(
+      slot,
+      streams.trade,
       (event) => {
-        if (event.type === "rejected" || (event.type === "link" && !event.live)) return endExpectedPrice(code);
-        if (event.type !== "frame" || event.frame.body.channel !== "expected" || venue !== currentVenue) return;
-        const expected = expectedPriceOf(event.frame.body.data);
-        if (expected !== null) currentEmit?.({ type: "expected_price", venue, symbol: code, ...expected });
+        if (slot.venue !== venue) return;
+        if (event.type === "frame") markLimited(code, false);
+        settle(slot, afterTradeEvent(slot.price, event, venue));
       },
       tier,
     );
-
-  const openStock = (slot: StockSlot): void => {
-    const subscribedVenue = slot.venue;
-    let held: { readonly atMs: number; readonly previousClose: number } | null = null;
-    attachSlot(
-      slot,
-      { channel: "quote", venue: subscribedVenue, symbol: slot.code },
-      (event) => {
-        if (event.frame.body.channel !== "quote") return;
-        if (event.frame.venue !== subscribedVenue || event.frame.venue !== currentVenue) return;
-        markLimited(slot.code, false);
-        const data = event.frame.body.data;
-        held = { atMs: data.atMs, previousClose: keptPreviousClose(data, held) };
-        emitQuote(stockQuote(slot.code, { ...data, previousClose: held.previousClose }, event.frame.venue), event.frame.venue, held.previousClose <= 0);
-      },
-      slot.tier,
-    );
-    const stopQuote = slot.stop;
-    const stopExpected = subscribedVenue === "nxt" ? null : watchExpectedPrice(slot.code, subscribedVenue, slot.tier);
-    if (stopExpected === null) return endExpectedPrice(slot.code);
+    const stopTrade = slot.stop;
+    const stopExpected = streams.expected === null ? null : subscribe(streams.expected, (event) => {
+      if (slot.venue === venue) settle(slot, afterExpectedEvent(slot.price, event));
+    }, tier);
+    if (stopExpected === null) return endExpectedPrice(code);
     slot.stop = () => {
-      stopQuote?.();
+      stopTrade?.();
       stopExpected();
     };
   };
@@ -250,7 +249,7 @@ export function publicWatchRoute({ hub, direct, deps = browserRouterDeps }: Publ
                 slots.set(code, slot);
                 openIndex(slot);
               } else {
-                slot = { kind: "stock", code, tier: nextTier, venue: currentVenue, stop: null };
+                slot = { kind: "stock", code, tier: nextTier, venue: currentVenue, price: NO_SYMBOL_PRICE, stop: null };
                 slots.set(code, slot);
                 openStock(slot);
               }
@@ -261,6 +260,7 @@ export function publicWatchRoute({ hub, direct, deps = browserRouterDeps }: Publ
               const venueChanged = slot.venue !== currentVenue;
               slot.tier = nextTier;
               slot.venue = currentVenue;
+              if (venueChanged) slot.price = NO_SYMBOL_PRICE;
               if (tierChanged || venueChanged) {
                 const prevStop = slot.stop;
                 slot.stop = null;

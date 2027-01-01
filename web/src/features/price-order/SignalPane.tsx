@@ -1,6 +1,5 @@
 import { type ComponentProps, useState } from "react";
 import type { OrderSide } from "../../api/generated/OrderSide";
-import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import { SIDE_LABEL } from "../../lib/orderSide";
 import type { PriceBounds, TickRule } from "../../lib/tick";
 import { checkContextOf } from "../order/orderCommand";
@@ -10,7 +9,6 @@ import { QuantityRow } from "../order/QuantityRow";
 import type { OrderSession } from "../order/useOrderSession";
 import { useStopLimitGate } from "../order/useStopLimitGate";
 import { sideView } from "./chartOrder";
-import { useSessionBlock } from "./useSessionBlock";
 
 const PASSED_TEXT = "현재가가 이미 지난 가격";
 
@@ -22,7 +20,6 @@ interface Props extends QuantityEntry {
   readonly krxLast: number | null;
   readonly rule: TickRule;
   readonly bounds: PriceBounds;
-  readonly info: SymbolInfo | undefined;
   readonly session: OrderSession;
   readonly onPlace: (side: OrderSide, reach: ReachOrder) => void;
 }
@@ -34,10 +31,9 @@ function useOpenedSide(price: number, last: number | null): OrderSide | null {
   return opened ?? now;
 }
 
-export function SignalPane({ price, last, krxLast, rule, bounds, info, session, onPlace, ...entry }: Props) {
-  const { data, accountRef, nxtNotTraded, quotes } = session;
+export function SignalPane({ price, last, krxLast, rule, bounds, session, onPlace, ...entry }: Props) {
+  const { data, accountRef, nxtNotTraded, quotes, sessionBlock } = session;
   const gate = useStopLimitGate(session.route.capabilities);
-  const sessionBlock = useSessionBlock(session, info);
   const side = useOpenedSide(price, last);
   const check = checkContextOf({ capacity: data.capacity, nxtNotTraded, quotes });
   const view = sideView({

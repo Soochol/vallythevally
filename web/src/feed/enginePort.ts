@@ -5,9 +5,9 @@ import type { KisBridgeConfig } from "../vault/engine/kisBridge";
 import { decodeMarketBatch } from "../vault/engine/marketWire";
 import type { MarketTiming, OrderTiming } from "../vault/engine/portProtocol";
 import type { EngineAppEvent, EngineMarketData } from "../vault/engine/types";
-import { ENGINE_VERSION, type EngineAppCommand, type EngineKeyListing, type EnginePlace, type EngineUnavailableReason, type VaultStatus, type VenueBookWant } from "../vault/protocol";
+import { ENGINE_VERSION, type EngineAppCommand, type EngineKeyListing, type EnginePlace, type EngineUnavailableReason, type VaultStatus } from "../vault/protocol";
 import type { VaultLocation } from "../vault-client/config";
-import { sameSymbols, sameVenueBooks } from "./seats";
+import { demandFromTab, demandToWorker, NO_DEMAND, sameDemand, type SymbolDemand, type TabDemand, wantedSymbols } from "../vault/symbolDemand";
 
 export type EngineState = "off" | "starting" | "ready" | "unavailable";
 
@@ -27,16 +27,7 @@ export interface ShellBridgeConfig extends KisBridgeConfig {
   readonly tossTicket?: string;
 }
 
-interface SentWants {
-  readonly symbols: readonly string[];
-  readonly held: readonly string[];
-  readonly bookSymbols: readonly string[];
-  readonly venueBooks: readonly VenueBookWant[];
-  readonly windows: number;
-  readonly hidden: boolean;
-}
-
-const NO_WANTS: SentWants = { symbols: [], held: [], bookSymbols: [], venueBooks: [], windows: 0, hidden: false };
+const NO_WANTS: TabDemand = { demand: NO_DEMAND, hidden: false };
 
 const KEY_ID = /^[A-Za-z0-9_-]{43}$/;
 
@@ -151,8 +142,8 @@ export class EnginePort {
   private current: EngineState = "off";
   private nextId = 1;
   private clearKeysRequestId: number | null = null;
-  private lastWants: SentWants = NO_WANTS;
-  private lastSentWants: SentWants = NO_WANTS;
+  private lastWants: TabDemand = NO_WANTS;
+  private lastSentWants: TabDemand = NO_WANTS;
   private readyTimer: unknown = null;
   private vaultTimer: unknown = null;
   private retryTimer: unknown = null;
@@ -223,20 +214,14 @@ export class EnginePort {
     this.setState("off");
   }
 
-  setWants(
-    symbols: readonly string[],
-    held: readonly string[] = [],
-    windows = 0,
-    bookSymbols: readonly string[] = [],
-    venueBooks: readonly VenueBookWant[] = [],
-  ): void {
-    this.lastWants = { symbols, held, bookSymbols, venueBooks, windows, hidden: false };
+  setWants(demand: SymbolDemand): void {
+    this.lastWants = { demand, hidden: false };
     this.syncWants();
   }
 
   command(command: EngineAppCommand): void {
     if (command.type === "want_symbols") {
-      this.setWants(command.symbols, command.held, command.windows, command.bookSymbols, command.venueBooks);
+      this.setWants(demandFromTab(command));
       return;
     }
     if ((this.current !== "starting" && this.current !== "ready") || this.workerPort === null) return;
@@ -267,41 +252,21 @@ export class EnginePort {
     this.frame?.contentWindow?.postMessage({ ...message, id: this.nextId++ }, this.deps.vault.origin);
   }
 
-  private activeWants(): SentWants {
+  private activeWants(): TabDemand {
     return { ...this.lastWants, hidden: this.deps.visibility.hidden() };
   }
 
   private syncWants(): void {
     const next = this.activeWants();
     const sent = this.lastSentWants;
-    if (
-      sameSymbols(next.symbols, sent.symbols) &&
-      sameSymbols(next.held, sent.held) &&
-      sameSymbols(next.bookSymbols, sent.bookSymbols) &&
-      sameVenueBooks(next.venueBooks, sent.venueBooks) &&
-      next.windows === sent.windows &&
-      next.hidden === sent.hidden
-    ) return;
+    if (next.hidden === sent.hidden && sameDemand(next.demand, sent.demand)) return;
     this.postWants(next);
   }
 
-  private postWants(wants: SentWants): void {
+  private postWants(wants: TabDemand): void {
     if ((this.current !== "starting" && this.current !== "ready") || this.workerPort === null) return;
     this.lastSentWants = wants;
-    const { symbols, held, bookSymbols, venueBooks, windows, hidden } = wants;
-    this.workerPort.postMessage({
-      type: "command",
-      id: this.nextId++,
-      command: {
-        type: "want_symbols",
-        symbols,
-        ...(held.length > 0 ? { held } : {}),
-        ...(bookSymbols.length > 0 ? { bookSymbols } : {}),
-        ...(venueBooks.length > 0 ? { venueBooks } : {}),
-        ...(windows > 0 ? { windows } : {}),
-        ...(hidden ? { hidden } : {}),
-      },
-    });
+    this.workerPort.postMessage({ type: "command", id: this.nextId++, command: demandToWorker(wants) });
   }
 
   private closeWorkerPort(): void {
@@ -521,7 +486,7 @@ export class EnginePort {
     this.retryCount = 0;
     this.setState("ready");
     const active = this.activeWants();
-    if (active.symbols.length > 0 || active.held.length > 0) this.postWants(active);
+    if (wantedSymbols(active.demand).length > 0 || active.demand.held.length > 0) this.postWants(active);
   }
 
   private retryDelayFor(cause: UnavailableCause): number | null {

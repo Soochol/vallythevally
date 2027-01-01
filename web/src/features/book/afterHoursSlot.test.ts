@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { kstDay } from "../../lib/kst";
-import { type AfterHoursSlot, afterHoursValue, slotDate, shownAfterHours, type TradingCalendar } from "./afterHoursSlot";
+import { calendarWithToday, type TradingCalendar } from "../../lib/tradingCalendar";
+import { type AfterHoursSlot, afterHoursValue, slotDate, shownAfterHours } from "./afterHoursSlot";
 import type { AfterHoursState } from "./bookModel";
 
 const at = (date: string, clock: string): number => Date.parse(`${date}T${clock}+09:00`) / 1000;
 const day = (date: string): number => kstDay(at(date, "00:00:00"));
 const slot = (session: "pre" | "post", date: string): AfterHoursSlot => ({ session, day: day(date) });
-const OPEN: TradingCalendar = { closedDays: [], openOverrides: [], closedToday: undefined };
+const OPEN: TradingCalendar = { closedDays: [], openOverrides: [] };
 
 describe("shownAfterHours", () => {
   it("거래일 08:30부터 장전, 15:30부터 장후를 보이고 진행 중은 구간 안이다", () => {
@@ -28,14 +29,14 @@ describe("shownAfterHours", () => {
   });
 
   it("공휴일과 그 다음 날 아침은 휴장일을 건너뛴 직전 거래일의 장후다", () => {
-    const holiday: TradingCalendar = { closedDays: ["20261119"], openOverrides: [], closedToday: undefined };
+    const holiday: TradingCalendar = { closedDays: ["20261119"], openOverrides: [] };
     expect(shownAfterHours(at("2026-11-19", "08:35:00"), holiday)).toEqual({ slot: slot("post", "2026-11-18"), live: false });
     expect(shownAfterHours(at("2026-11-20", "08:10:00"), holiday)).toEqual({ slot: slot("post", "2026-11-18"), live: false });
     expect(shownAfterHours(at("2026-11-20", "08:35:00"), holiday)).toEqual({ slot: slot("pre", "2026-11-20"), live: true });
   });
 
   it("서버가 알린 오늘 휴장이 달력보다 앞서고 휴일 개장일은 주말이어도 거래일이다", () => {
-    expect(shownAfterHours(at("2026-11-18", "08:35:00"), { ...OPEN, closedToday: true })).toEqual({ slot: slot("post", "2026-11-17"), live: false });
+    expect(shownAfterHours(at("2026-11-18", "08:35:00"), calendarWithToday(OPEN, at("2026-11-18", "08:35:00"), true))).toEqual({ slot: slot("post", "2026-11-17"), live: false });
     expect(shownAfterHours(at("2026-11-21", "08:35:00"), { ...OPEN, openOverrides: ["20261121"] })).toEqual({ slot: slot("pre", "2026-11-21"), live: true });
   });
 

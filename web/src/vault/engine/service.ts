@@ -4,6 +4,7 @@ import { MarketQueryDesk } from "./marketQueries";
 import { EngineModuleLoader } from "./moduleLoader";
 import { parseVaultAccountId, type VaultAccountId } from "../config";
 import { type EngineAppCommand, type EnginePlace } from "../protocol";
+import { demandFromTab, NO_DEMAND } from "../symbolDemand";
 import type { EngineEndpoints } from "./endpoints";
 import { engineKeySet, setEngineKeyDisabled } from "./keys";
 import { type AnnouncedBridges, announceBridges, NO_BRIDGES, openBridges, type ShellBridges } from "./shellBridges";
@@ -197,7 +198,7 @@ export class EngineService {
     let state = this.appPorts.get(port);
     if (!state) {
       const target = makeTarget(port, () => this.appPorts.get(port)?.measure === true);
-      state = { windows: [], hidden: false, wants: [], held: [], bookSymbols: [], venueBooks: [], wantSet: new Set(), tabLock: null, measure, cancelWatch: null, target };
+      state = { demand: NO_DEMAND, hidden: false, wantSet: new Set(), tabLock: null, measure, cancelWatch: null, target };
       this.appPorts.set(port, state);
     } else if (measure) {
       state.measure = true;
@@ -349,15 +350,9 @@ export class EngineService {
     if (command.type === "want_symbols") {
       const state = this.appPorts.get(port);
       if (state) {
-        const held = command.held ?? [];
-        const watched = command.symbols.slice(command.windows ?? 0);
-        state.windows = command.symbols.slice(0, command.windows ?? 0);
+        state.demand = demandFromTab(command);
         state.hidden = command.hidden === true;
-        state.wants = state.hidden ? [] : watched;
-        state.held = state.hidden ? [...watched, ...held] : held;
-        state.bookSymbols = command.bookSymbols ?? [];
-        state.venueBooks = command.venueBooks ?? [];
-        state.wantSet = new Set([...command.symbols, ...held]);
+        state.wantSet = new Set([...command.symbols, ...state.demand.held]);
       }
       return this.reconcile();
     }

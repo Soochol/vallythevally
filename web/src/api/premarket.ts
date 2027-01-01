@@ -1,29 +1,36 @@
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
+import { kstDay } from "../lib/kst";
+import { clockSec, secondOfKstDay } from "../lib/marketSession";
 import { isIndexCode } from "../lib/symbol";
+import { calendarWithToday, isTradingDay, type TradingCalendar } from "../lib/tradingCalendar";
 import type { PreMarketCompare } from "./generated/PreMarketCompare";
 import type { PreMarketDays } from "./generated/PreMarketDays";
 import type { PreMarketSnapshot } from "./generated/PreMarketSnapshot";
 import type { SymbolCode } from "./generated/SymbolCode";
+import type { UnixSeconds } from "./generated/UnixSeconds";
 import { getJson } from "./http";
+import { serverNow, useServerClock } from "./serverClock";
+import { useServerCalendarStore, useServerModeStore } from "./serverMode";
 
 const STALE_MS = 30_000;
 const GC_TIME_MS = 5 * 60 * 1000;
 const LIVE_FLOW_POLL_MS = 5_000;
 const DAYS_BOUNDARY_POLL_MS = 20_000;
-const KST_OFFSET_MS = 9 * 3600 * 1000;
-const DAYS_POLL_START_MIN = 7 * 60 + 55;
-const DAYS_POLL_END_MIN = 9 * 60 + 5;
+const DAYS_POLL_START_SEC = clockSec(7, 55);
+const DAYS_POLL_END_SEC = clockSec(9, 5);
 
 export type { PreMarketCompare, PreMarketDays, PreMarketSnapshot };
 
-export function isKstPreMarketDaysPollWindow(nowMs = Date.now()): boolean {
-  const kst = new Date(nowMs + KST_OFFSET_MS);
-  const dow = kst.getUTCDay();
-  if (dow === 0 || dow === 6) return false;
-  const minOfDay = kst.getUTCHours() * 60 + kst.getUTCMinutes();
-  return minOfDay >= DAYS_POLL_START_MIN && minOfDay < DAYS_POLL_END_MIN;
+export function isPreMarketDaysPollWindow(now: UnixSeconds, calendar: TradingCalendar): boolean {
+  const second = secondOfKstDay(now);
+  return second >= DAYS_POLL_START_SEC && second < DAYS_POLL_END_SEC && isTradingDay(kstDay(now), calendar);
 }
+
+const pollsDaysNow = (): boolean => {
+  const now = Math.floor(serverNow(useServerClock.getState().serverTimeOrigin) / 1000);
+  return isPreMarketDaysPollWindow(now, calendarWithToday(useServerCalendarStore.getState(), now, useServerModeStore.getState().marketClosedToday ?? undefined));
+};
 
 export function fetchPreMarketDays(symbol: SymbolCode, signal?: AbortSignal): Promise<PreMarketDays> {
   return getJson<PreMarketDays>(`/api/symbols/${encodeURIComponent(symbol)}/premarket/days`, signal);
@@ -42,7 +49,7 @@ export function usePreMarketDays(symbol: SymbolCode | null, enabled = true) {
     enabled: active,
     staleTime: STALE_MS,
     gcTime: GC_TIME_MS,
-    refetchInterval: () => (active && isKstPreMarketDaysPollWindow() ? DAYS_BOUNDARY_POLL_MS : false),
+    refetchInterval: () => (active && pollsDaysNow() ? DAYS_BOUNDARY_POLL_MS : false),
   });
 }
 

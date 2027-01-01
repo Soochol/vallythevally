@@ -1,6 +1,7 @@
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { ViDirection } from "../../api/generated/ViDirection";
-import type { CallAuctionKind, CallAuctionViewState } from "../../stores/callAuctionSession";
+import type { CallAuctionKind } from "../../lib/callAuction";
+import type { CallAuctionViewState } from "../../stores/callAuctionSession";
 import { DAY_SECS, KST_OFFSET_SECS, kstDayOf } from "../../stores/expectedHistory";
 import { formatCountdown, VI_DURATION_SEC, type ViExpectedPoint, type ViTrapAlert, type ViViewState } from "../../stores/viSession";
 

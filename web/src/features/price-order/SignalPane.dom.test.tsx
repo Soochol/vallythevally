@@ -12,6 +12,7 @@ const ignore = () => {};
 const session = {
   access: { open: true, reason: null },
   writable: true,
+  sessionBlock: null,
   accountRef: "synthetic-account",
   nxtNotTraded: false,
   quotes: undefined,
@@ -22,7 +23,7 @@ const session = {
 } as unknown as OrderSession;
 
 const pane = (price: number, last: number | null, onPlace: () => void = ignore) => (
-  <SignalPane price={price} last={last} krxLast={last} rule="stock" bounds={{ lower: null, upper: null }} info={undefined} session={session}
+  <SignalPane price={price} last={last} krxLast={last} rule="stock" bounds={{ lower: null, upper: null }} session={session}
     input="10" mode="amount" buyRatio={null} amountPresets={[100]} amountPick={null} onMode={ignore} onInput={ignore} onBuyRatio={ignore} onAmountPick={ignore} onPlace={onPlace} />
 );
 const signal = () => document.querySelector<HTMLButtonElement>(".cpo-side")!;

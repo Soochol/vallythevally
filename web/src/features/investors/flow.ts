@@ -4,7 +4,7 @@ import type { InvestorPeriod } from "../../api/generated/InvestorPeriod";
 import type { InvestorSidesDay } from "../../api/generated/InvestorSidesDay";
 import type { InvestorTraded } from "../../api/generated/InvestorTraded";
 import type { KstDate } from "../../api/generated/KstDate";
-import { shiftKstDate } from "./useInvestorDays";
+import { addKstDays } from "../../lib/kst";
 
 export const STREAK_MIN_DAYS = 3;
 const YEAR_DAYS = 365;
@@ -52,14 +52,14 @@ export const inSpan = (day: KstDate, span: DaySpan): boolean => day >= span.from
 
 export function periodRowCount(rowsDesc: readonly InvestorDay[], period: InvestorPeriod, today: KstDate): number {
   if (period !== "y1") return Math.min(rowsDesc.length, PERIOD_ROWS[period]);
-  const first = shiftKstDate(today, -YEAR_DAYS);
+  const first = addKstDays(today, -YEAR_DAYS);
   const older = rowsDesc.findIndex((row) => row.day < first);
   return older < 0 ? rowsDesc.length : older;
 }
 
 export function periodCovered(rowsDesc: readonly InvestorDay[], period: InvestorPeriod, today: KstDate): boolean {
   if (period !== "y1") return rowsDesc.length >= PERIOD_ROWS[period];
-  return rowsDesc.length > 0 && rowsDesc[rowsDesc.length - 1]!.day <= shiftKstDate(today, -YEAR_DAYS);
+  return rowsDesc.length > 0 && rowsDesc[rowsDesc.length - 1]!.day <= addKstDays(today, -YEAR_DAYS);
 }
 
 export interface FlowRange {

@@ -1,6 +1,7 @@
 import type { TradingBalance } from "../../api/generated/TradingBalance";
 import { addDays } from "../../journal/historyPlan";
-import { FEE_RATE, matchFills, matchTradeFilter, parseDayUtcMs, sellTaxRateOn, slotIdxOf, tradePnl, tradingDaysBetween, type OpenLot, type OpenPosition } from "./journalEngine";
+import { type TradingCalendar, tradingDaysBetween } from "../../lib/tradingCalendar";
+import { FEE_RATE, matchFills, matchTradeFilter, parseDayUtcMs, sellTaxRateOn, slotIdxOf, tradePnl, type OpenLot, type OpenPosition } from "./journalEngine";
 import type { PatternIndex } from "./journalPatternConditions";
 import { fillRuns, joined } from "./fillRuns";
 import type { JournalFill, JournalFilters, JournalNote, JournalTrade, StoredDayExecutions } from "./journalTypes";
@@ -71,18 +72,19 @@ export function gapToToday(
   viewed: readonly [string, string] | null,
   holdings: ReadonlyMap<string, HoldingNow>,
   today: string,
+  calendar: TradingCalendar,
 ): readonly [string, string] | null {
   if (viewed === null || viewed[1] >= today) return null;
   const run = fillRuns(history, received).filter((days) => days.some(({ day }) => day >= viewed[0] && day <= viewed[1])).at(-1);
   if (run === undefined || joined(run.at(-1)!.day, addDays(today, 1), received)) return null;
-  return matchFills(run).open.some(({ code }) => holdings.has(code)) ? [addDays(viewed[1], 1), today] : null;
+  return matchFills(run, calendar).open.some(({ code }) => holdings.has(code)) ? [addDays(viewed[1], 1), today] : null;
 }
 
 const ordinalOf = (fill: JournalFill): number => Math.floor(parseDayUtcMs(fill.day) / 864e5) * 1440 + fill.minutes;
 
 const present = (value: number | null): value is number => value !== null;
 
-function heldTradeOf(position: OpenPosition, holding: HoldingNow, today: string): JournalTrade | null {
+function heldTradeOf(position: OpenPosition, holding: HoldingNow, today: string, calendar: TradingCalendar): JournalTrade | null {
   const lots = latestLots(position.lots, holding.quantity);
   const buys = buysOf(lots);
   const first = buys[0];
@@ -111,7 +113,7 @@ function heldTradeOf(position: OpenPosition, holding: HoldingNow, today: string)
     entryOrd: ordinalOf(first),
     exitOrd: ordinalOf(last),
     swing: false,
-    holdDays: tradingDaysBetween(first.day, today),
+    holdDays: tradingDaysBetween(first.day, today, calendar),
     holdMin: 0,
     holdBucket: 0,
     buys,
@@ -140,10 +142,10 @@ function heldTradeOf(position: OpenPosition, holding: HoldingNow, today: string)
   };
 }
 
-export function heldTrades(open: readonly OpenPosition[], holdings: ReadonlyMap<string, HoldingNow>, today: string): readonly JournalTrade[] {
+export function heldTrades(open: readonly OpenPosition[], holdings: ReadonlyMap<string, HoldingNow>, today: string, calendar: TradingCalendar): readonly JournalTrade[] {
   return open.flatMap((position) => {
     const holding = holdings.get(position.code);
-    return holding === undefined ? [] : (heldTradeOf(position, holding, today) ?? []);
+    return holding === undefined ? [] : (heldTradeOf(position, holding, today, calendar) ?? []);
   });
 }
 

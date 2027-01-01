@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { Quote } from "../api/generated/Quote";
+import type { Venue } from "../api/generated/Venue";
 import { type ExpectedQuoteContext, expectedPriceOf, keptPreviousClose, newerExpected, quoteAtExpected, shownPriceOf } from "./expectedQuote";
 
 const TODAY = "2026-11-27";
@@ -31,10 +32,11 @@ describe("장 시작 동시호가", () => {
   test.each([
     ["KRX 전용 종목은 08:49부터", false, [false, true, true]],
     ["NXT 거래 종목은 08:50부터", true, [false, false, true]],
+    ["NXT 거래 종목도 KRX 보기에서는 08:49부터", true, [false, true, true], "krx"],
     ["NXT 거래 여부를 모르는 종목은 08:50부터", undefined, [false, false, true]],
-  ] as const)("%s 쓴다", (_name, nxtEnabled, shown) => {
+  ] as const)("%s 쓴다", (_name, nxtEnabled, shown, venue: Venue = "combined") => {
     const traded = tradedAt(at("15:30:00", YESTERDAY));
-    expect(["08:48:59", "08:49:00", "08:50:00"].map((clock) => shownAt(traded, clock, { nxtEnabled }))).toEqual(shown);
+    expect(["08:48:59", "08:49:00", "08:50:00"].map((clock) => shownAt(traded, clock, { nxtEnabled, venue }))).toEqual(shown);
   });
 
   test("첫 정규장 체결 전이면 09:00 뒤에도 쓰고, 정규장 체결 뒤 VI의 예상체결가는 쓰지 않는다", () => {

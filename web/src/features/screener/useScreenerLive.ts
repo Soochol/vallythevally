@@ -7,14 +7,14 @@ import { ApiRequestError } from "../../api/http";
 import { pollScreenLive } from "../../api/screener";
 import { codeStamp, screenHold } from "../../lib/customCondition";
 import { hasPendingRefetch, isUpdating, runBlock } from "../../lib/screener";
+import { nextSessionStart } from "../../lib/tradingCalendar";
 import { useCustomIndicators } from "../../stores/customIndicators";
 import { screenKey, useScreenerStore } from "../../stores/screener";
+import { tradingCalendarNow } from "../../stores/tradingCalendar";
 import { serverNow, useServerClock } from "../../api/serverClock";
 import { useDocumentVisible } from "../workspace/windowVisibility";
 
 const KST_OFFSET_MS = 9 * 3_600_000;
-const DAY_MS = 86_400_000;
-const MARKET_OPEN_HOUR_KST = 8;
 const MAX_BACKOFF_SECS = 60;
 const MIN_WAIT_MS = 250;
 const MIN_POLL_INTERVAL_MS = 2_000;
@@ -52,24 +52,6 @@ export type LiveErrorAction =
 
 export function kstDateOf(ms: number): string {
   return new Date(ms + KST_OFFSET_MS).toISOString().slice(0, 10);
-}
-
-export function nextMarketOpenKstMs(nowMs: number): number {
-  const kst = new Date(nowMs + KST_OFFSET_MS);
-  const year = kst.getUTCFullYear();
-  const month = kst.getUTCMonth();
-  const day = kst.getUTCDate();
-  const todayOpenMs = Date.UTC(year, month, day, MARKET_OPEN_HOUR_KST, 0, 0) - KST_OFFSET_MS;
-  const weekday = kst.getUTCDay();
-  if (weekday >= 1 && weekday <= 5 && nowMs < todayOpenMs) {
-    return todayOpenMs;
-  }
-  let candidate = todayOpenMs + DAY_MS;
-  while (true) {
-    const wd = new Date(candidate + KST_OFFSET_MS).getUTCDay();
-    if (wd >= 1 && wd <= 5) return candidate;
-    candidate += DAY_MS;
-  }
 }
 
 export function backoffDelaySec(failures: number): number {
@@ -280,7 +262,7 @@ export function useScreenerLive({ screen, dirty, status, onStatusRefresh, window
         }
 
         if (reply.nextCheckAt === null || reply.cadence === "closed") {
-          const resumeAt = nextMarketOpenKstMs(doneMs);
+          const resumeAt = nextSessionStart(Math.floor(doneMs / 1000), tradingCalendarNow()) * 1_000;
           commitPhase({ kind: "closed", token: reply.token, lastCheckedAt: doneMs, resumeAt });
           scheduleAt(resumeAt, () => {
             if (seqRef.current !== mySeq) return;

@@ -65,6 +65,19 @@ test.describe("일반주문창 시간외 15:45", () => {
     await expect(window.getByTestId("order-status")).toContainText("장후 시간외 매수 10주 접수 · 당일 종가 69,500원 · SOR 설정이어도 KRX로 보냄");
   });
 
+  test("NXT에서 거래되지 않는 ETF는 지정가 단추가 이유를 보이며 꺼지고 시간외는 켜져 있다", async ({ page, scenario }) => {
+    ordersOn(scenario);
+    tradingApi(scenario);
+    krxClose(scenario);
+    scenario.reply(`/api/symbols/${CODE}`, { body: { code: CODE, name: "KODEX 200", kind: "etf", market: "kospi", nxtEnabled: false } });
+    const window = await openNormalOrderRig(page, scenario, false, "a", "a", true);
+    const submit = window.getByTestId("normal-order-submit");
+    await expect(submit).toHaveText("ETF·ETN은 15:30 뒤 거래되지 않습니다");
+    await expect(submit).toBeDisabled();
+    await typeCell(window, "after_hours_close").click();
+    await expect(submit).toBeEnabled();
+  });
+
   test("미체결 탭은 시간외 주문에 꼬리표와 취소만 보이고 정정은 없다", async ({ page, scenario }) => {
     ordersOn(scenario);
     const api = tradingApi(scenario, [afterHoursOrder("0000301", "sell", "post", 40), openOrder("0000302", "buy", BASE - 100, 5)]);

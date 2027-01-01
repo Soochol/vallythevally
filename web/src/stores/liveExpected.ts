@@ -9,12 +9,10 @@ import { useSymbolInfo } from "../api/queries";
 import { useMarketSessionSeconds } from "../api/serverClock";
 import { useServerCalendarStore } from "../api/serverMode";
 import { daySummaryQueryKey, fetchDaySummary } from "../api/userData";
-import type { HubEvent } from "../feed/protocol";
-import { type ExpectedPrice, expectedPriceOf, keptPreviousClose, newerExpected, quoteAtExpected } from "../lib/expectedQuote";
+import { afterExpectedEvent, afterTradeEvent, NO_SYMBOL_PRICE, shownExpected, type SymbolPrice, symbolPriceStreams } from "../feed/symbolPrice";
+import { type ExpectedPrice, quoteAtExpected } from "../lib/expectedQuote";
 import { isIndexCode } from "../lib/symbol";
-import { overlayQuote, type QuoteSource, supersedes, withoutQueryTime } from "./daySummary";
-
-type Channel = "quote" | "expected";
+import { overlayQuote, type QuoteSource, withoutQueryTime } from "./daySummary";
 
 interface LiveSymbol {
   readonly trade: QuoteState | null;
@@ -25,9 +23,7 @@ interface WatchedSymbol {
   readonly code: SymbolCode;
   readonly venue: Venue;
   state: LiveSymbol;
-  trade: QuoteState | null;
-  expected: ExpectedPrice | null;
-  readonly lost: Set<Channel>;
+  price: SymbolPrice;
   readonly listeners: Set<() => void>;
   stops: (() => void)[];
 }
@@ -54,7 +50,7 @@ export class LiveExpected {
   watch(code: SymbolCode, venue: Venue, listener: () => void): () => void {
     if (isIndexCode(code)) return () => {};
     const key = `${venue}:${code}`;
-    const watched = this.symbols.get(key) ?? { code, venue, state: NOTHING, trade: null, expected: null, lost: new Set<Channel>(), listeners: new Set<() => void>(), stops: [] };
+    const watched = this.symbols.get(key) ?? { code, venue, state: NOTHING, price: NO_SYMBOL_PRICE, listeners: new Set<() => void>(), stops: [] };
     this.symbols.set(key, watched);
     watched.listeners.add(listener);
     if (watched.listeners.size === 1) this.open(watched);
@@ -66,45 +62,23 @@ export class LiveExpected {
   private open(watched: WatchedSymbol): void {
     const { source } = this;
     if (source === null) return;
-    const { code: symbol, venue } = watched;
-    watched.stops = [source.subscribe({ channel: "quote", venue, symbol }, (event) => this.receive(watched, "quote", event))];
-    if (venue !== "nxt") watched.stops.push(source.subscribe({ channel: "expected", venue: "combined", symbol }, (event) => this.receive(watched, "expected", event)));
+    const { code, venue } = watched;
+    const streams = symbolPriceStreams(code, venue);
+    watched.stops = [source.subscribe(streams.trade, (event) => this.settle(watched, afterTradeEvent(watched.price, event, venue)))];
+    if (streams.expected !== null) watched.stops.push(source.subscribe(streams.expected, (event) => this.settle(watched, afterExpectedEvent(watched.price, event))));
   }
 
   private close(watched: WatchedSymbol): void {
     for (const stop of watched.stops) stop();
     watched.stops = [];
-    watched.lost.clear();
-    watched.expected = null;
-    this.publish(watched);
+    this.settle(watched, { ...NO_SYMBOL_PRICE, trade: watched.price.trade });
   }
 
-  private receive(watched: WatchedSymbol, channel: Channel, event: HubEvent): void {
-    if (event.type === "rejected" || (event.type === "link" && !event.live)) {
-      watched.lost.add(channel);
-      watched.expected = null;
-    } else {
-      watched.lost.delete(channel);
-      if (event.type === "frame") this.take(watched, event);
-    }
-    this.publish(watched);
-  }
-
-  private take(watched: WatchedSymbol, { frame }: Extract<HubEvent, { type: "frame" }>): void {
-    if (frame.body.channel === "quote" && frame.venue === watched.venue) {
-      const next = frame.body.data;
-      if (supersedes(next, watched.trade)) watched.trade = { ...next, previousClose: keptPreviousClose(next, watched.trade) };
-      return;
-    }
-    if (frame.body.channel !== "expected") return;
-    const next = expectedPriceOf(frame.body.data);
-    if (next !== null) watched.expected = newerExpected(next, watched.expected);
-  }
-
-  private publish(watched: WatchedSymbol): void {
-    const { state, trade } = watched;
-    const expected = watched.lost.size === 0 ? watched.expected : null;
-    if (state.trade === trade && state.expected === expected) return;
+  private settle(watched: WatchedSymbol, price: SymbolPrice): void {
+    watched.price = price;
+    const { trade } = price;
+    const expected = shownExpected(price);
+    if (watched.state.trade === trade && watched.state.expected === expected) return;
     watched.state = { trade, expected };
     for (const listener of [...watched.listeners]) listener();
   }

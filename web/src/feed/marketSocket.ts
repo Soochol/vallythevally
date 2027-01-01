@@ -27,6 +27,7 @@ export type QuoteEvent =
   | Extract<ServerMessage, { type: "watch_limited" }>
   | { readonly type: "expected_price"; readonly venue: Venue; readonly symbol: SymbolCode; readonly price: number; readonly previousClose: number; readonly t: UnixSeconds }
   | { readonly type: "expected_price_ended"; readonly symbol: SymbolCode }
+  | { readonly type: "quote_link"; readonly symbol: SymbolCode; readonly live: boolean }
   | { type: "resync" };
 
 export type FeedEvent =

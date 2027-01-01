@@ -2,7 +2,8 @@
 import { useRef } from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { activeCallAuction } from "../../stores/expectedHistory";
+import { callAuctionAt } from "../../lib/callAuction";
+import { WEEKDAY_CALENDAR } from "../../lib/tradingCalendar";
 import { expectedHistoryStore } from "../../stores/realtime";
 import { useViSession, type ViViewState } from "../../stores/viSession";
 import { installDomShims } from "../../test/domSetup";
@@ -203,7 +204,7 @@ describe("ExpectedChart 및 예상체결 패널", () => {
     expect(container.querySelector("path.xh-line")!.getAttribute("d")).toMatch(/^M0\.0,/);
 
     const t085002 = Math.floor(Date.parse("2026-11-18T08:50:02+09:00") / 1000);
-    const auction = activeCallAuction(t085002, "combined", true)!;
+    const auction = callAuctionAt(t085002, { venue: "combined", nxtEnabled: true, krxClosedAt: null, calendar: WEEKDAY_CALENDAR })!;
     const resolved = resolveActiveExpectedSession(
       { kind: "inactive", reason: "cleared" },
       {

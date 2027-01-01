@@ -6,12 +6,12 @@ import { kstDay } from "../../lib/kst";
 import {
   afterHoursWindows,
   DEFAULT_TRADING_HOURS,
-  isWeekendKst,
   sessionSchedule,
   type TradingHours,
+  tradingHoursForTime,
 } from "../../lib/marketSession";
-import { isMarketOpen } from "../../lib/time";
-import { activeCallAuction, isKrxCloseFilledOnDay, isKrxCombinedCallAuction, isNxtAfterAuctionWindow } from "../../stores/expectedHistory";
+import { type AuctionMarket, callAuctionAt, isKrxAuctionInCombined, notBeforeKrxClose } from "../../lib/callAuction";
+import { isTradingDay, isTradingNow, type TradingCalendar } from "../../lib/tradingCalendar";
 import { secondOfDay } from "../../feed/tradeTape";
 
 export interface ExpectedFill {
@@ -38,13 +38,6 @@ export function afterHoursCloseRanges(hours: TradingHours = DEFAULT_TRADING_HOUR
   };
 }
 
-function rangeIndexOf(ranges: readonly SecondRange[], time: UnixSeconds): number | null {
-  if (!isMarketOpen(time)) return null;
-  const second = secondOfDay(time);
-  const index = ranges.findIndex((range) => second >= range.from && second < range.until);
-  return index < 0 ? null : index;
-}
-
 export function afterHoursClockSession(time: UnixSeconds, hours: TradingHours = DEFAULT_TRADING_HOURS): AfterHoursSession | null {
   const second = secondOfDay(time);
   const { pre, post } = afterHoursCloseRanges(hours);
@@ -53,48 +46,33 @@ export function afterHoursClockSession(time: UnixSeconds, hours: TradingHours = 
   return null;
 }
 
-export const afterHoursSessionAt = (time: UnixSeconds, hours: TradingHours = DEFAULT_TRADING_HOURS): AfterHoursSession | null =>
-  isWeekendKst(time) ? null : afterHoursClockSession(time, hours);
+export const afterHoursSessionAt = (time: UnixSeconds, calendar: TradingCalendar): AfterHoursSession | null =>
+  isTradingDay(kstDay(time), calendar) ? afterHoursClockSession(time, tradingHoursForTime(time, calendar.tradingHours)) : null;
 
-export function isRegularSession(time: UnixSeconds, hours: TradingHours = DEFAULT_TRADING_HOURS): boolean {
-  const schedule = sessionSchedule(hours);
-  return rangeIndexOf([{ from: schedule.regularOpen, until: schedule.closingAuctionStart }], time) !== null;
-}
-
-export function isNxtAfterAuction(
-  time: UnixSeconds,
-  venue: Venue = "combined",
-  nxtEnabled = false,
-  krxClosed = false,
-  hours: TradingHours = DEFAULT_TRADING_HOURS,
-): boolean {
-  return isNxtAfterAuctionWindow(time, venue, nxtEnabled, krxClosed, hours);
+export function isRegularSession(time: UnixSeconds, calendar: TradingCalendar): boolean {
+  const schedule = sessionSchedule(tradingHoursForTime(time, calendar.tradingHours));
+  const second = secondOfDay(time);
+  return isTradingNow(time, calendar) && second >= schedule.regularOpen && second < schedule.closingAuctionStart;
 }
 
 export function visibleExpected(
   frameTime: UnixSeconds | null,
   now: UnixSeconds,
   expected: ExpectedFill | null,
-  vi?: (Pick<ViState, "active" | "triggeredAt"> & { readonly market?: ViState["market"] }) | null,
-  venue: Venue = "combined",
-  nxtEnabled = false,
-  krxClosedAt: UnixSeconds | null = null,
-  hours: TradingHours = DEFAULT_TRADING_HOURS,
+  vi: (Pick<ViState, "active" | "triggeredAt"> & { readonly market?: ViState["market"] }) | null,
+  market: AuctionMarket,
 ): ExpectedFill | null {
   if (frameTime === null || expected === null || !(expected.price > 0) || kstDay(frameTime) !== kstDay(now)) return null;
-  const nowClosed = isKrxCloseFilledOnDay(krxClosedAt, now, hours);
-  const frameClosed = nowClosed && krxClosedAt !== null && frameTime >= krxClosedAt;
+  const { venue, krxClosedAt, calendar } = market;
   if (
     vi?.active &&
     (vi.triggeredAt === null || frameTime >= vi.triggeredAt) &&
-    !(venue === "combined" && vi.market === "nxt" && isKrxCombinedCallAuction(frameTime, frameClosed, hours))
+    !(venue === "combined" && vi.market === "nxt" && isKrxAuctionInCombined(frameTime, krxClosedAt, calendar))
   ) {
     return expected;
   }
-  const frameAuction = activeCallAuction(frameTime, venue, nxtEnabled, frameClosed, hours);
-  if (frameAuction === null) return null;
-  const nowAuction = activeCallAuction(now, venue, nxtEnabled, nowClosed, hours);
-  return nowAuction !== null && frameAuction.kind === nowAuction.kind ? expected : null;
+  const frameAuction = callAuctionAt(frameTime, market);
+  return frameAuction !== null && frameAuction.kind === callAuctionAt(notBeforeKrxClose(now, krxClosedAt), market)?.kind ? expected : null;
 }
 
 export const tradesAlongsideNxt = (venue: Venue, nxtEnabled: boolean | null): boolean => venue === "nxt" || (venue === "combined" && nxtEnabled === true);
@@ -104,9 +82,9 @@ export function visibleAfterHours(
   now: UnixSeconds,
   venue: Venue,
   nxtEnabled: boolean,
-  hours: TradingHours = DEFAULT_TRADING_HOURS,
+  calendar: TradingCalendar,
 ): AfterHoursTotals | null {
   if (totals === null || tradesAlongsideNxt(venue, nxtEnabled) || kstDay(totals.t) !== kstDay(now)) return null;
-  const session = afterHoursSessionAt(totals.t, hours);
-  return session !== null && session === afterHoursSessionAt(now, hours) ? totals : null;
+  const session = afterHoursSessionAt(totals.t, calendar);
+  return session !== null && session === afterHoursSessionAt(now, calendar) ? totals : null;
 }

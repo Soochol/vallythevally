@@ -1,16 +1,13 @@
 import type { KstDate } from "../../api/generated/KstDate";
 import type { MarketOverviewIndexCard } from "../../api/generated/MarketOverviewIndexCard";
 import type { MarketOverviewPhase } from "../../api/generated/MarketOverviewPhase";
-import { DEFAULT_TRADING_HOURS, describeMarketDay, lastSessionDayAt, type MarketSession, type NightCalendar, SESSION_LABEL, type TradingHours } from "../../lib/marketSession";
+import { DEFAULT_TRADING_HOURS, describeMarketDay, type MarketSession, SESSION_LABEL, type TradingHours } from "../../lib/marketSession";
+import { calendarWithToday, lastSessionDayAt, type TradingCalendar, WEEKDAY_CALENDAR } from "../../lib/tradingCalendar";
 import { DataAgeNote } from "../data-age/DataAgeNote";
 import type { FreshnessClock, FreshnessState } from "../pages/Freshness";
 import { formatMonthDay } from "./derivedFormat";
 
 const WAIT_KEY = "market";
-
-export type ClosedDayCalendar = Pick<NightCalendar, "closedDays" | "openOverrides">;
-
-const WEEKENDS_ONLY: ClosedDayCalendar = { closedDays: [], openOverrides: [] };
 
 export interface ResolvedFreshness {
   phase: MarketOverviewPhase | null;
@@ -76,7 +73,7 @@ export function resolveMarketFreshness(
   nowSec: number,
   serverClosed: boolean | undefined,
   hours: TradingHours = DEFAULT_TRADING_HOURS,
-  calendar: ClosedDayCalendar = WEEKENDS_ONLY,
+  calendar: TradingCalendar = WEEKDAY_CALENDAR,
 ): { readonly view: MarketFreshnessView; readonly clock: FreshnessClock } {
   if (resolved.phase === null) {
     return {
@@ -86,7 +83,7 @@ export function resolveMarketFreshness(
   }
   const day = describeMarketDay(nowSec, serverClosed, hours);
   if (!day.openNow || (resolved.phase === "closed" && serverClosed !== false)) {
-    const basisDay = resolved.receivedAt === null ? null : lastSessionDayAt(resolved.receivedAt, nowSec, { ...calendar, marketClosedToday: serverClosed ?? null });
+    const basisDay = resolved.receivedAt === null ? null : lastSessionDayAt(resolved.receivedAt, calendarWithToday(calendar, nowSec, serverClosed));
     return {
       view: { kind: "closed", text: formatClosedFreshness(basisDay, day.closedToday), basisDay },
       clock: { receivedAt: resolved.receivedAt, live: false, failed: day.openNow && resolved.failed },
@@ -107,7 +104,7 @@ export function closedBasisDayOf(
   nowSec: number,
   serverClosed: boolean | undefined,
   hours: TradingHours = DEFAULT_TRADING_HOURS,
-  calendar: ClosedDayCalendar = WEEKENDS_ONLY,
+  calendar: TradingCalendar = WEEKDAY_CALENDAR,
 ): KstDate | undefined {
   const { view } = resolveMarketFreshness(resolved, nowSec, serverClosed, hours, calendar);
   return view.kind === "closed" ? (view.basisDay ?? undefined) : undefined;
@@ -118,7 +115,7 @@ export function resolveMarketFreshnessView(
   nowSec: number,
   serverClosed: boolean | undefined,
   hours: TradingHours = DEFAULT_TRADING_HOURS,
-  calendar: ClosedDayCalendar = WEEKENDS_ONLY,
+  calendar: TradingCalendar = WEEKDAY_CALENDAR,
 ): MarketFreshnessView {
   return resolveMarketFreshness(resolved, nowSec, serverClosed, hours, calendar).view;
 }
@@ -128,7 +125,7 @@ export function buildMarketFreshness(
   nowSec: number,
   serverClosed: boolean | undefined,
   hours: TradingHours = DEFAULT_TRADING_HOURS,
-  calendar: ClosedDayCalendar = WEEKENDS_ONLY,
+  calendar: TradingCalendar = WEEKDAY_CALENDAR,
 ): FreshnessState {
   const { view, clock } = resolveMarketFreshness(resolved, nowSec, serverClosed, hours, calendar);
   if (view.kind === "empty") {

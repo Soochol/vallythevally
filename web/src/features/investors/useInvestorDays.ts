@@ -9,9 +9,11 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { ApiRequestError } from "../../api/http";
 import { NETWORK_READ_RETRY } from "../../api/retry";
 import { fetchInvestorDays } from "../../api/investors";
-import { KST_OFFSET_SECONDS, kstIsoDate } from "../../lib/kst";
+import { addKstDays, kstIsoDate } from "../../lib/kst";
+import { isTradingNow } from "../../lib/tradingCalendar";
 import { earliestHistoryDay } from "../../session/sharedLimits";
 import { useMarketSourceRevision } from "../../stores/kiwoomLink";
+import { tradingCalendarNow } from "../../stores/tradingCalendar";
 import { serverNow, useServerClock } from "../../api/serverClock";
 import { apiUnitOf } from "./columns";
 
@@ -30,20 +32,6 @@ export type HistoryEndReason =
   | { readonly kind: "kiwoom_starts_later"; readonly firstDay: KstDate }
   | { readonly kind: "public_limit"; readonly earliestDay: KstDate };
 
-export function shiftKstDate(isoDate: KstDate, deltaDays: number): KstDate {
-  const [y, m, d] = isoDate.split("-").map(Number);
-  const utc = Date.UTC(y!, m! - 1, d! + deltaDays);
-  return new Date(utc).toISOString().slice(0, 10);
-}
-
-export function isKstIntraday(nowMs: number): boolean {
-  const kst = new Date(nowMs + KST_OFFSET_SECONDS * 1000);
-  const dow = kst.getUTCDay();
-  if (dow === 0 || dow === 6) return false;
-  const minutes = kst.getUTCHours() * 60 + kst.getUTCMinutes();
-  return minutes >= 8 * 60 && minutes < 20 * 60;
-}
-
 export function clampFromDate(from: KstDate, earliestDay: KstDate | null): KstDate {
   if (earliestDay !== null && from < earliestDay) return earliestDay;
   return from;
@@ -60,9 +48,9 @@ export function nextChunkParam(
     lastPage.days[0] !== undefined && lastPage.days[0].day < lastPage.from
       ? lastPage.days[0].day
       : lastPage.from;
-  const nextTo = shiftKstDate(oldestBoundary, -1);
+  const nextTo = addKstDays(oldestBoundary, -1);
   if (earliestDay !== null && nextTo < earliestDay) return undefined;
-  const nextFrom = clampFromDate(shiftKstDate(nextTo, -CHUNK_CALENDAR_DAYS), earliestDay);
+  const nextFrom = clampFromDate(addKstDays(nextTo, -CHUNK_CALENDAR_DAYS), earliestDay);
   if (nextFrom > nextTo) return undefined;
   return { from: nextFrom, to: nextTo };
 }
@@ -170,7 +158,7 @@ export function useInvestorDays(
 
   const initialParam = useMemo<DateChunkParam>(
     () => ({
-      from: clampFromDate(shiftKstDate(today, -CHUNK_CALENDAR_DAYS), earliestDay),
+      from: clampFromDate(addKstDays(today, -CHUNK_CALENDAR_DAYS), earliestDay),
       to: today,
     }),
     [today, earliestDay],
@@ -202,9 +190,8 @@ export function useInvestorDays(
     let activeController: AbortController | null = null;
     const pollToday = () => {
       if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
-      const currentNow = serverNow(useServerClock.getState().serverTimeOrigin);
-      if (!isKstIntraday(currentNow)) return;
-      if (kstIsoDate(Math.floor(currentNow / 1000)) !== today) return;
+      const nowSec = Math.floor(serverNow(useServerClock.getState().serverTimeOrigin) / 1000);
+      if (!isTradingNow(nowSec, tradingCalendarNow()) || kstIsoDate(nowSec) !== today) return;
       activeController?.abort();
       const controller = new AbortController();
       activeController = controller;
@@ -243,7 +230,7 @@ export function useInvestorDays(
     ) {
       const last = pages[pages.length - 1]!;
       const oldestDay = last.days[0]?.day ?? last.from;
-      if (shiftKstDate(oldestDay, -1) < earliestDay || last.from <= earliestDay) {
+      if (addKstDays(oldestDay, -1) < earliestDay || last.from <= earliestDay) {
         return { kind: "public_limit", earliestDay };
       }
     }
