@@ -53,7 +53,13 @@ async function saveEvidence(page: Page, name: string) {
 }
 
 const popup = (page: Page) => page.locator(".release-popup");
-const popupInChart = (page: Page) => cell(page).locator(".release-popup");
+async function expectPopupInMiddle(page: Page) {
+  const { width, height } = page.viewportSize()!;
+  await expect.poll(async () => {
+    const box = await popup(page).boundingBox();
+    return box !== null && Math.abs(box.x + box.width / 2 - width / 2) <= 1 && Math.abs(box.y + box.height / 2 - height / 2) <= 1;
+  }).toBe(true);
+}
 async function openChart(page: Page, scenario: Scenario) {
   await page.route("**/v1/release-notes/images/*", (route) => route.fulfill({ contentType: "image/svg+xml", body: PICTURE }));
   await page.clock.install({ time: scenario.now });
@@ -79,11 +85,12 @@ test("크게 알리지 않는 업데이트는 프로필에 표시하지 않고 �
   await expect(about(page)).toHaveCount(0);
 });
 
-test("큰 업데이트는 장이 끝난 뒤 차트 창 안에 그림과 함께 한 번만 뜬다", async ({ page, scenario }) => {
+test("큰 업데이트는 장이 끝난 뒤 화면 가운데에 그림과 함께 한 번만 뜬다", async ({ page, scenario }) => {
   const marks = serveReleases(scenario, { big: true });
   await openChart(page, scenario);
   await page.clock.fastForward(3_000);
-  await expect(popupInChart(page).getByRole("heading", { name: "캘린더" })).toBeVisible();
+  await expect(popup(page).getByRole("heading", { name: "캘린더" })).toBeVisible();
+  await expectPopupInMiddle(page);
   await expect(popup(page)).toContainText("업데이트2026.11.18");
   await expect(popup(page).locator("img")).toHaveJSProperty("naturalWidth", 992);
   await expect.poll(() => popup(page).evaluate((panel) => panel.getAnimations({ subtree: true }).length)).toBe(0);
@@ -91,10 +98,6 @@ test("큰 업데이트는 장이 끝난 뒤 차트 창 안에 그림과 함께 �
   await popup(page).getByRole("button", { name: "다음" }).click();
   await expect(popup(page).getByRole("heading", { name: "히트맵 테마 한 장" })).toBeVisible();
   await expect(popup(page).locator("img")).toHaveCount(0);
-  await accountMenuButton(page).click();
-  await expect(accountPopover(page)).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(accountPopover(page)).toHaveCount(0);
   await popup(page).getByRole("button", { name: "닫기" }).click();
   await expect(popup(page)).toHaveCount(0);
   expect(marks.map(({ mark }) => mark)).toEqual(["popup"]);
@@ -114,7 +117,7 @@ test("다른 페이지에서는 기다렸다가 차트 페이지로 가면 뜬�
   await page.getByRole("link", { name: "차트", exact: true }).first().click();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await page.clock.fastForward(3_000);
-  await expect(popupInChart(page)).toBeVisible();
+  await expect(popup(page)).toBeVisible();
 });
 
 test("지난 업데이트는 설정의 정보를 열고 마지막 장에는 닫기만 남는다", async ({ page, scenario }) => {
@@ -132,12 +135,13 @@ test("지난 업데이트는 설정의 정보를 열고 마지막 장에는 닫�
 test.describe("낮은 화면", () => {
   test.use({ viewport: { width: 1100, height: 500 } });
 
-  test("차트 창이 작으면 화면 가운데에 뜬다", async ({ page, scenario }) => {
+  test("화면이 낮아도 가운데에 다 보인다", async ({ page, scenario }) => {
     serveReleases(scenario, { big: true });
     await openChart(page, scenario);
     await page.clock.fastForward(20_000);
     await expect(page.getByRole("dialog", { name: "캘린더" })).toHaveAttribute("aria-modal", "true");
-    await expect(popupInChart(page)).toHaveCount(0);
+    await expectPopupInMiddle(page);
+    await expect(popup(page).getByRole("button", { name: "다음" })).toBeInViewport({ ratio: 1 });
   });
 });
 
