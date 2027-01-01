@@ -1,15 +1,12 @@
 import { describe, expect, test } from "vitest";
 import type { HeatmapBoardTheme } from "../../api/generated/HeatmapBoardTheme";
-import type { MoveReasonListEntry } from "../../api/generated/MoveReasonListEntry";
 import type { RankingRow } from "../../api/generated/RankingRow";
 import {
   buildHomeEtfRows,
-  buildHomeMoveReasonRows,
   buildHomeThemeRows,
   buildRankingTitle,
   formatFlowBasis,
   HOME_COMMUNITY_TABS,
-  HOME_MOVE_REASON_LIMIT,
 } from "./homeModel";
 import type { HomeStock } from "./homeStocks";
 
@@ -61,83 +58,5 @@ describe("홈 ETF와 커뮤니티", () => {
 
   test("커뮤니티 탭은 인기와 최신을 포함한다", () => {
     expect(HOME_COMMUNITY_TABS.map((tab) => tab.id)).toEqual(expect.arrayContaining(["popular"]));
-  });
-});
-
-describe("홈 등락 이유 모델", () => {
-  const AT_09_41 = Date.UTC(2026, 10, 9, 0, 41) / 1000;
-  const AT_09_45 = Date.UTC(2026, 10, 9, 0, 45) / 1000;
-
-  const entry = (
-    symbol: string,
-    name: string,
-    direction: "up" | "down",
-    changePct: number,
-    since: number,
-    primary: MoveReasonListEntry["primary"],
-  ): MoveReasonListEntry => ({
-    symbol,
-    name,
-    direction,
-    changePct,
-    changePctAt: since,
-    since,
-    tradedMillionWon: 2_500,
-    primary,
-  });
-
-  test("buildHomeMoveReasonRows는 등락률 절댓값 내림차순·시각 오름차순·코드 오름차순으로 상위 5개를 만든다", () => {
-    const news = (reason: string, press = "이데일리"): MoveReasonListEntry["primary"] => ({
-      kind: "news",
-      reason,
-      press,
-      articleTime: "09:40:00",
-    });
-    const theme = (themeName: string): MoveReasonListEntry["primary"] => ({
-      kind: "theme",
-      source: "kiwoom",
-      themeName,
-      sameDirectionCount: 8,
-    });
-
-    const rows = buildHomeMoveReasonRows([
-      entry("000660", "SK하이닉스", "up", 6.2, AT_09_45, news("HBM 수주 확대")),
-      entry("005930", "삼성전자", "up", 6.2, AT_09_41, news("실적 서프라이즈", "   ")),
-      entry("005380", "현대차", "up", 6.2, AT_09_41, theme("로봇")),
-      entry("035420", "NAVER", "up", 9.8, AT_09_45, news("AI 플랫폼 제휴", "한국경제")),
-      entry("035720", "카카오", "up", 3.1, AT_09_41, news("자회사 상장 기대")),
-      entry("051910", "LG화학", "up", 1.5, AT_09_41, theme("2차전지")),
-    ]);
-
-    expect(HOME_MOVE_REASON_LIMIT).toBe(5);
-    expect(rows.map((row) => row.symbol)).toEqual(["035420", "005380", "005930", "000660", "035720"]);
-    expect(rows[0]).toEqual({
-      symbol: "035420",
-      name: "NAVER",
-      direction: "up",
-      rateText: "+9.80%",
-      primary: { kind: "news", text: "AI 플랫폼 제휴", press: "한국경제" },
-      since: "09:45부터",
-    });
-    expect(rows[1]!.primary).toEqual({ kind: "theme", text: "로봇 동반 상승" });
-    expect(rows[2]!.primary).toEqual({ kind: "news", text: "실적 서프라이즈", press: null });
-
-    const falling = buildHomeMoveReasonRows(
-      [
-        entry("051910", "LG화학", "down", -4.2, AT_09_41, theme("로봇")),
-        entry("068270", "셀트리온", "down", -7.5, AT_09_45, news("가이던스 하향", "연합인포맥스")),
-      ],
-      1,
-    );
-    expect(falling).toEqual([
-      {
-        symbol: "068270",
-        name: "셀트리온",
-        direction: "down",
-        rateText: "−7.50%",
-        primary: { kind: "news", text: "가이던스 하향", press: "연합인포맥스" },
-        since: "09:45부터",
-      },
-    ]);
   });
 });

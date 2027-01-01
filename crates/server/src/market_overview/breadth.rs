@@ -16,6 +16,7 @@ use crate::shared_data::{DataKind, SnapshotBody, SnapshotRow, count_rates, day_r
 
 const DAYS_SHOWN: usize = 40;
 const MOVERS_SHOWN: usize = 7;
+const LARGEST_SHOWN: usize = 50;
 const AVERAGE_DAYS: usize = 20;
 const HALF_PERCENT_STEPS: usize = 60;
 
@@ -144,6 +145,34 @@ fn index_movers(market: Market, change_rate: f64, rows: &[(StockCode, &SnapshotR
     Some(MarketIndexMovers { change_rate, rising, falling })
 }
 
+fn largest_stocks(rows: &[(StockCode, &SnapshotRow, f64)], catalog: &StockCatalog) -> Vec<MarketLargeStock> {
+    let sized: Vec<(StockCode, Market, u64, &SnapshotRow, f64)> = rows
+        .iter()
+        .filter_map(|(code, row, rate)| Some((*code, *catalog.markets.get(code)?, catalog.listed_shares.get(code)?.get().saturating_mul(row.current_won), *row, *rate)))
+        .collect();
+    let mut wholes: HashMap<Market, f64> = HashMap::new();
+    for (_, market, size, _, _) in &sized {
+        *wholes.entry(*market).or_default() += *size as f64;
+    }
+    let mut largest: Vec<MarketLargeStock> = sized
+        .into_iter()
+        .filter(|(_, _, size, _, _)| *size > 0)
+        .map(|(code, market, size, row, rate)| MarketLargeStock {
+            code: SymbolCode(code.as_str().to_owned()),
+            name: catalog.names.get(&code).cloned().unwrap_or_else(|| code.as_str().to_owned()),
+            market,
+            price: row.current_won,
+            change_rate: rate,
+            market_cap_won: size,
+            market_share_pct: size as f64 / wholes[&market] * 100.0,
+            traded_million_won: row.traded_million_won,
+        })
+        .collect();
+    largest.sort_by(|a, b| b.market_cap_won.cmp(&a.market_cap_won).then_with(|| a.code.0.cmp(&b.code.0)));
+    largest.truncate(LARGEST_SHOWN);
+    largest
+}
+
 fn above_average_pct(store: &DerivedStoreSnapshot, today: Option<(KstDate, &HashMap<StockCode, u64>)>) -> Option<f64> {
     let (mut above, mut counted) = (0u32, 0u32);
     for (code, closes) in &store.closes {
@@ -211,6 +240,7 @@ pub async fn breadth<H: OverviewHost>(State(host): State<Arc<H>>) -> Result<Json
         samples,
         kospi: kospi_rate.and_then(|rate| index_movers(Market::Kospi, rate, &rows, catalog)),
         kosdaq: kosdaq_rate.and_then(|rate| index_movers(Market::Kosdaq, rate, &rows, catalog)),
+        largest: largest_stocks(&rows, catalog),
     };
     Ok(Json(MarketBreadthCard {
         phase,
@@ -262,6 +292,17 @@ mod tests {
         assert_eq!(movers.change_rate, 1.7);
         assert_eq!(shown(&movers.rising), vec![("000002".to_owned(), 2.5)]);
         assert_eq!(shown(&movers.falling), vec![("000001".to_owned(), -0.75)]);
+    }
+
+    #[test]
+    fn the_largest_stocks_come_first_with_their_share_of_their_own_market() {
+        let catalog = catalog(&[("000001", Market::Kospi, 300), ("000002", Market::Kospi, 100), ("000003", Market::Kosdaq, 200)]);
+        let held = [row("000002", 100, 100), row("000003", 100, 100), row("000001", 100, 80), row("000004", 900, 900)];
+        let rows: Vec<_> = held.iter().map(|row| (code(&row.code), row, day_rate(row).unwrap())).collect();
+        let largest = largest_stocks(&rows, &catalog);
+        let shown: Vec<_> = largest.iter().map(|stock| (stock.code.0.as_str(), stock.market_cap_won, stock.market_share_pct)).collect();
+        assert_eq!(shown, vec![("000001", 30_000, 75.0), ("000003", 20_000, 100.0), ("000002", 10_000, 25.0)]);
+        assert_eq!((largest[0].name.as_str(), largest[0].price, largest[0].change_rate), ("종목000001", 100, 25.0));
     }
 
     #[test]

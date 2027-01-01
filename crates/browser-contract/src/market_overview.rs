@@ -770,6 +770,23 @@ pub struct MarketIndexMovers {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
+pub struct MarketLargeStock {
+    pub code: SymbolCode,
+    pub name: String,
+    pub market: Market,
+    #[ts(type = "number")]
+    pub price: u64,
+    pub change_rate: f64,
+    #[ts(type = "number")]
+    pub market_cap_won: u64,
+    pub market_share_pct: f64,
+    #[ts(type = "number")]
+    pub traded_million_won: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct MarketBreadthToday {
     pub date: KstDate,
     pub counts: [u32; 9],
@@ -777,6 +794,8 @@ pub struct MarketBreadthToday {
     pub samples: Vec<MarketBreadthSample>,
     pub kospi: Option<MarketIndexMovers>,
     pub kosdaq: Option<MarketIndexMovers>,
+    #[serde(default)]
+    pub largest: Vec<MarketLargeStock>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]

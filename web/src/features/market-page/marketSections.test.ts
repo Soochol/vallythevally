@@ -3,7 +3,7 @@ import { entryOfView, MARKET_SECTIONS, MARKET_VIEWS, sectionOf, viewOf } from ".
 
 describe("MARKET_SECTIONS", () => {
   it("구획 순서", () => {
-    expect(MARKET_SECTIONS.map((section) => section.id)).toEqual(["river", "top", "leaders", "breadth", "themes", "ranking", "disclosures", "turnoverCredit", "funds", "community", "workspace", "calendar"]);
+    expect(MARKET_SECTIONS.map((section) => section.id)).toEqual(["river", "top", "leaders", "breadth", "themes", "disclosures", "turnoverCredit", "funds", "community", "workspace", "calendar"]);
     expect(sectionOf("top").group).toBe("time");
     expect(sectionOf("themes").title).toBe("오늘의 테마");
     expect(sectionOf("breadth").group).toBe("breadth");
@@ -16,7 +16,6 @@ describe("MARKET_SECTIONS", () => {
       ["investors", "leaders"],
       ["breadth", "breadth"],
       ["rotation", "themes"],
-      ["ranking", "ranking"],
       ["disclosures", "disclosures"],
       ["money", "turnoverCredit"],
       ["funds", "funds"],
@@ -25,6 +24,7 @@ describe("MARKET_SECTIONS", () => {
 
   it("?view 값은 정해진 보기만 구획을 가리킨다", () => {
     expect(viewOf("rotation")).toBe("rotation");
+    expect(viewOf("ranking")).toBe("breadth");
     expect(viewOf("pulse")).toBeNull();
     expect(viewOf("stocks")).toBeNull();
     expect(viewOf(null)).toBeNull();

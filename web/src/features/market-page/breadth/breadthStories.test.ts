@@ -3,7 +3,8 @@ import type { MarketBreadthDay } from "../../../api/generated/MarketBreadthDay";
 import type { MarketBreadthToday } from "../../../api/generated/MarketBreadthToday";
 import type { MarketIndexMover } from "../../../api/generated/MarketIndexMover";
 import type { MarketIndexMovers } from "../../../api/generated/MarketIndexMovers";
-import { daysTitle, dayTitle, featuredTitle, moverBars, moversTitle } from "./breadthStories";
+import type { MarketLargeStock } from "../../../api/generated/MarketLargeStock";
+import { daysTitle, dayTitle, featuredTitle, marketCapTitle, mostMovedTitle, moverBars, moversTitle } from "./breadthStories";
 
 const mover = (name: string, indexPointsPct: number): MarketIndexMover => ({ code: name, name, changeRate: indexPointsPct, indexPointsPct });
 const movers = (changeRate: number, rising: readonly number[], falling: readonly number[]): MarketIndexMovers => ({
@@ -18,6 +19,7 @@ const today = (up: number, flat: number, down: number, kospi: number): MarketBre
   samples: [],
   kospi: movers(kospi, [], []),
   kosdaq: null,
+  largest: [],
 });
 const day = (median: number, kospiRate: number): MarketBreadthDay => ({ date: "2026-12-30", p10: -2, p25: -1, median, p75: 1, p90: 2, risingPct: 50, kospiRate, kosdaqRate: null });
 
@@ -50,6 +52,17 @@ describe("등락 분포 제목", () => {
     expect(daysTitle([day(-1, 1), day(0.3, 1), day(0.4, -1.2)])).toBe("가운데 종목은 이틀째 오르고 코스피만 내렸습니다");
     expect(daysTitle([day(1, 1), day(-0.4, -1.2)])).toBe("가운데 종목이 내렸습니다");
     expect(daysTitle(Array.from({ length: 6 }, () => day(0.4, 1)))).toBe("가운데 종목이 6일째 올랐습니다");
+  });
+
+  it("가장 큰 두 종목이 같은 시장이면 그 시장에서 차지하는 몫을 적는다", () => {
+    const large = (name: string, market: MarketLargeStock["market"], marketSharePct: number): MarketLargeStock => ({ code: name, name, market, price: 1, changeRate: 0, marketCapWon: 1, marketSharePct, tradedMillionWon: 1 });
+    expect(marketCapTitle([large("삼성전자", "kospi", 24.4), large("SK하이닉스", "kospi", 18.8)])).toBe("삼성전자와 SK하이닉스가 코스피의 43%입니다");
+    expect(marketCapTitle([large("삼성전자", "kospi", 24.4), large("알테오젠", "kosdaq", 7)])).toBe("삼성전자의 시가총액이 가장 큽니다");
+  });
+
+  it("가장 많이 움직인 종목은 받침에 맞는 조사로 적는다", () => {
+    expect(mostMovedTitle("범양건영", false)).toBe("범양건영이 가장 많이 내렸습니다");
+    expect(mostMovedTitle("기아", true)).toBe("기아가 가장 많이 올랐습니다");
   });
 
   it("특징 종목이 없으면 없다고 적는다", () => {

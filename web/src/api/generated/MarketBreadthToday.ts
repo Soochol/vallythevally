@@ -2,5 +2,6 @@
 import type { KstDate } from "./KstDate";
 import type { MarketBreadthSample } from "./MarketBreadthSample";
 import type { MarketIndexMovers } from "./MarketIndexMovers";
+import type { MarketLargeStock } from "./MarketLargeStock";
 
-export type MarketBreadthToday = { date: KstDate, counts: [number, number, number, number, number, number, number, number, number], halfPercentCounts: Array<number>, samples: Array<MarketBreadthSample>, kospi: MarketIndexMovers | null, kosdaq: MarketIndexMovers | null, };
+export type MarketBreadthToday = { date: KstDate, counts: [number, number, number, number, number, number, number, number, number], halfPercentCounts: Array<number>, samples: Array<MarketBreadthSample>, kospi: MarketIndexMovers | null, kosdaq: MarketIndexMovers | null, largest: Array<MarketLargeStock>, };
