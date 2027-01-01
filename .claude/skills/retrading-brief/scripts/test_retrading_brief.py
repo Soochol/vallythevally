@@ -19,6 +19,7 @@ import remote_brief_reader
 import remote_brief_writer
 import retrading_brief
 import us_market
+import world_press
 from stored_brief import NotPublishable, schedule, stored_brief
 
 DAYS = [20261224, 20261228, 20261229, 20261230]
@@ -130,6 +131,18 @@ class UsMarket(unittest.TestCase):
         self.assertFalse(later["overnight"])
         self.assertIn("간밤에는 미국장이 열리지 않았고, 마지막으로 열린 12월 29일", brief_facts.us_facts(later)[0])
 
+    def test_hourly_path_starts_at_the_first_trade_and_stops_at_the_close(self):
+        opened = int(datetime.fromisoformat("2026-12-31T08:00+09:00").timestamp())
+        chart = {"timestamp": [opened, opened + 3600, opened + 7200], "indicators": {"quote": [{"open": [100, 110, None], "close": [110, 121, None]}]}}
+        found = us_market.hourly_path(chart, opened, opened + 5400, 100)
+        self.assertEqual((found["opened"], [[minute, round(value, 2)] for minute, value in found["path"]]), (480, [[0, 0.0], [60, 10.0], [90, 21.0]]))
+        self.assertIsNone(us_market.hourly_path(None, opened, opened, 100))
+
+    def test_currency_value_is_taken_when_the_market_closes_but_futures_keep_the_settlement(self):
+        gauges = dict.fromkeys(("원/달러", "WTI"), {"value": 102, "percent": 2, "difference": 2})
+        found = us_market.at_the_close(gauges, dict.fromkeys(gauges, {"opened": 480, "path": [[0, 0], [60, 1]]}))
+        self.assertEqual((found["원/달러"], found["WTI"]), ({"value": 101, "percent": 1, "difference": 1}, gauges["WTI"]))
+
     def test_missing_index_stops_the_brief(self):
         with self.assertRaises(us_market.UsMarketFailed):
             us_market.summarized({}, "2026-12-30")
@@ -220,9 +233,9 @@ class Checks(unittest.TestCase):
     def test_large_tech_move_with_an_article_must_be_told(self):
         source = {"slot": "06", "us": {"sectors": {"대형 기술주": {"알파벳": -1.59, "메타": -0.97, "테슬라": 3.0}}}}
         articles = {"N1": "구글 코드 유출", "N2": "메타 소식"}
-        brief = {"why": [titled("금리", "금리가 올랐습니다.", "N1")]}
+        brief = {"story": [titled("금리", "금리가 올랐습니다.", "N1")]}
         self.assertEqual([gap.split(":")[0] for gap in brief_checks.unsaid_large_tech(brief, source, articles)], ["알파벳 -1.59%"])
-        self.assertEqual(brief_checks.unsaid_large_tech({"why": [titled("구글 해킹", "코드가 나갔습니다.", "N1")]}, source, articles), [])
+        self.assertEqual(brief_checks.unsaid_large_tech({"story": [titled("구글 해킹", "코드가 나갔습니다.", "N1")]}, source, articles), [])
 
     def test_large_theme_move_must_be_told(self):
         source = {**SOURCE, "slot": "16", "themes": [*THEMES, {"name": "신규상장", "symbols": ["000002"]}]}
@@ -374,19 +387,26 @@ class Publishing(unittest.TestCase):
         self.assertEqual([(surge["name"], surge["percent"], surge["text"]) for surge in board["surges"]], [("가나전자", 25.0, "문장입니다."), ("나다전자", 21.0, None)])
         self.assertEqual((board["kospi"]["individualEok"], board["kospi"]["upperLimit"]), (12345, 1))
 
-    def test_morning_board_crosses_midnight_and_drops_unknown_names(self):
-        us = {**UsMarket().summary("2026-12-30"), "intraday": {"opened": 1410, "paths": {"나스닥": [[0, 0.123], [390, -0.5]]}}}
+    def test_morning_story_crosses_midnight_and_carries_figures_and_foreign_lines(self):
+        us = {**UsMarket().summary("2026-12-30"), "intraday": {"opened": 1410, "paths": {"S&P500": [[0, 0.123], [190, -1.514], [390, -0.5]]}, "rate": [[0, 5.1754]]}, "hourly": {"WTI": {"opened": 480, "path": [[0, 0.5]]}}}
         source = {**SOURCE, "slot": "06", "us": us}
         said = sentence("문장입니다.", "N1")
         brief = {
-            "headline": said, "summary": said, "beats": [{"time": "00:30", **said}, {"time": "23:30", **said}], "voices": [{"name": "홍길동", "firm": "가상증권", **said}], "rest": [],
-            "why": [titled("묶음", "문장입니다.", "N1", us=["모더나", "없는회사"])], "korea": [titled("묶음", "문장입니다.", "N1", "F1", us=[], stocks=["가나전자", "없는전자"])],
+            "headline": said, "summary": said, "moments": [{"time": "00:30", **said}], "rest": [], "world": [titled("금리를 봤습니다", "문장입니다.", "N2")],
+            "story": [titled("첫 줄입니다", "문장입니다.", "N1", when="23:30", figures=["S&P500 저점", "미국 10년 금리"]), titled("둘째 줄입니다", "문장입니다.", "N1", when="같은 밤", figures=["모더나"])],
+            "abroad": [{"step": 2, **sentence("드문 일이라고 짚었습니다.", "N2")}], "korea": [titled("묶음", "문장입니다.", "N1", "F1", us=["모더나"], stocks=["가나전자", "없는전자"])],
         }
-        board = stored_brief(written(source, brief), source)["board"]
-        self.assertEqual((board["why"][0]["us"], board["priced"]), ([{"name": "모더나", "percent": 0.1}], "2026-12-30"))
+        result = written(source, brief)
+        result["articles"]["N2"] = {"date": "2026-12-31", "time": "05:09", "pressName": "WSJ", "title": "Stocks Fall", "link": "https://example.com/a"}
+        stored = stored_brief(result, source)
+        board = stored["board"]
+        gauges = {gauge["name"]: gauge for gauge in board["gauges"]}
+        self.assertEqual([[(figure["name"], figure["kind"], figure["value"]) for figure in step["figures"]] for step in board["story"]], [[("S&P500 저점", "change", -1.51), ("10년 금리", "level", gauges["10년 금리"]["value"])], [("모더나", "change", 0.1)]])
+        self.assertEqual(([len(step["abroad"]) for step in board["story"]], stored["sources"][1]["article"], board["priced"]), ([0, 1], {"link": "https://example.com/a"}, "2026-12-30"))
         self.assertEqual((board["linked"][0]["stocks"], board["linked"][0]["sources"]), ([{"code": "000001", "name": "가나전자", "percent": 2.91}], ["N1"]))
-        self.assertEqual([moment["time"] for moment in board["flow"]["beats"]], ["23:30", "00:30"])
-        self.assertEqual((len(board["gauges"]), [sector["name"] for sector in board["sectors"]]), (10, ["반도체", "대형 기술주"]))
+        self.assertEqual(([moment["time"] for moment in board["moments"]], gauges["10년 금리"]["chart"]), (["00:30"], {"opened": 1410, "path": [[0, 5.175]], "settled": False}))
+        self.assertEqual((gauges["WTI"]["chart"], gauges["나스닥"]["chart"]), ({"opened": 480, "path": [[0, 0.5]], "settled": True}, None))
+        self.assertEqual((len(board["gauges"]), [gauge["name"] for gauge in board["gauges"][-2:]]), (8, ["WTI", "원/달러"]))
 
     def test_held_or_mismatched_brief_is_not_published(self):
         with self.assertRaises(NotPublishable):
@@ -401,6 +421,37 @@ class Publishing(unittest.TestCase):
             files = list((Path(shared) / "market-briefs").iterdir())
             self.assertEqual([path.name for path in files], ["20261230-20.json"])
             self.assertIn("다시", files[0].read_text())
+
+
+class Abroad(unittest.TestCase):
+    FEED = """<rss><item><title><![CDATA[Copper &amp; oil jump]]></title><link>https://example.com/a</link><description>&lt;p&gt;Tariff from January 1&lt;/p&gt;</description><pubDate>Thu, 31 Dec 2026 20:31:00 GMT</pubDate></item>
+    <item><title>Opinion | Buy now</title><link>https://example.com/b</link><description>x</description><pubDate>Thu, 31 Dec 2026 20:31:00 GMT</pubDate></item><item><title>No date</title><link>https://example.com/c</link></item></rss>"""
+
+    def test_feed_items_become_articles_with_korean_time_and_month(self):
+        self.assertEqual(world_press.entries("FT", self.FEED), [{"date": "2027-01-01", "time": "05:31", "pressName": "FT", "title": "Copper & oil jump", "body": "Tariff from January 1 (달: 1월)", "link": "https://example.com/a"}])
+
+    def test_unreadable_press_is_named_and_others_are_kept(self):
+        def feed(url):
+            if "ft.com" in url:
+                raise OSError
+            return self.FEED
+
+        with mock.patch.object(world_press, "feed_text", feed):
+            found, failed = world_press.read("2026-12-31 06:50", "2027-01-01 06:50")
+            self.assertEqual(world_press.read("2026-12-30 06:50", "2026-12-31 06:50")[0], [])
+        self.assertEqual((failed, {item["pressName"] for item in found}), (["FT"], set(world_press.FEEDS) - {"FT"}))
+
+    def test_foreign_lines_need_foreign_sources_and_real_steps(self):
+        source = {**SOURCE, "slot": "06", "us": {**UsMarket().summary("2026-12-30"), "intraday": {"opened": 1410, "paths": {}, "rate": []}}}
+        brief = {
+            "headline": BRIEF["headline"], "summary": BRIEF["summary"], "story": [titled("줄", "계약을 맺었습니다.", "N1", when="저녁", figures=[])],
+            "abroad": [{"step": 2, **sentence("계약을 전했습니다.", "N1")}],
+        }
+        self.assertEqual([label for label, _ in brief_checks.problems(brief, texts(), source)], ["story 1", "abroad 1", "abroad 1"])
+
+    def test_foreign_lines_follow_their_step_when_one_is_dropped(self):
+        brief = {"story": [{}, {}, {}], "abroad": [{"step": 1}, {"step": 2}, {"step": 3}]}
+        self.assertEqual(brief_shape.without(brief, {"story 2"})["abroad"], [{"step": 1}, {"step": 2}])
 
 
 class Running(unittest.TestCase):

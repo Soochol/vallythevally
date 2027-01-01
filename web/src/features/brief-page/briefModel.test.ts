@@ -1,6 +1,8 @@
 import { describe, expect, test } from "vitest";
+import type { MarketBriefBoard } from "../../api/generated/MarketBriefBoard";
 import type { MarketBriefEvent } from "../../api/generated/MarketBriefEvent";
-import { dateParam, dayTitle, flowPlot, gaugeText, scheduleDays, shadeOf, shortDay, sourceLabel, valueNear, wonText } from "./briefModel";
+import type { MarketBriefGauge } from "../../api/generated/MarketBriefGauge";
+import { citedCount, dateParam, dayTitle, figureText, flowPlot, gaugeText, nightPlot, scheduleDays, shortDay, sourceLabel, valueNear, wonText } from "./briefModel";
 
 const event = (day: string, name: string): MarketBriefEvent => ({ day, time: "08:00", name, region: "한국", major: false });
 
@@ -17,9 +19,9 @@ describe("시황 화면 계산", () => {
   });
 
   test("금리는 %p로, 나머지는 등락률로 적는다", () => {
-    expect(gaugeText({ name: "금리", unit: "yield", value: 5.06, change: 0.03 })).toEqual({ value: "5.06%", change: "+0.03%p" });
-    expect(gaugeText({ name: "환율", unit: "won", value: 1337.14, change: -0.2 })).toEqual({ value: "1,337.14원", change: "−0.20%" });
-    expect(gaugeText({ name: "유가", unit: "dollar", value: 78.9, change: 0 })).toEqual({ value: "$78.90", change: "0.00%" });
+    expect(gaugeText({ name: "금리", unit: "yield", value: 5.06, change: 0.03, chart: null })).toEqual({ value: "5.06%", change: "+0.03%p" });
+    expect(gaugeText({ name: "환율", unit: "won", value: 1337.14, change: -0.2, chart: null })).toEqual({ value: "1,337.14원", change: "−0.20%" });
+    expect(gaugeText({ name: "유가", unit: "dollar", value: 78.9, change: 0, chart: null })).toEqual({ value: "$78.90", change: "0.00%" });
   });
 
   test("금액은 조와 억으로 풀어 적는다", () => {
@@ -45,10 +47,34 @@ describe("시황 화면 계산", () => {
     expect(axis).toEqual(["23:30", "01:40", "03:50", "06:00"]);
   });
 
-  test("선은 0을 늘 포함한 높이에 그리고 색은 많이 움직일수록 짙다", () => {
+  test("선은 0을 늘 포함한 높이에 그린다", () => {
     expect(flowPlot(flow(540, [[0, 1], [390, -1]]))).toMatchObject({ zero: 50, paths: ["M0.00 0.00L100.00 100.00"] });
     expect(flowPlot(flow(540, [[0, 1], [390, 2]])).zero).toBe(100);
-    expect([shadeOf(0), shadeOf(-1), shadeOf(30)]).toEqual([8, 19, 70]);
+  });
+
+  test("인용한 기사는 글 어디에 몇 번 나와도 한 번만 세고 읽기만 한 기사는 세지 않는다", () => {
+    const said = (...sources: string[]) => ({ text: "글", sources });
+    const article = (id: string) => ({ id, label: "기사", date: "2026-11-09", time: "09:00", press: "합성일보", article: { link: "https://example.com" } });
+    const board = { slot: "20", issues: [{ title: "일", ...said("N2", "N1"), themes: [], stocks: [] }], rest: [], streaks: [], turned: [], foreignBuying: [], institutionBuying: [], eveningStocks: [], schedule: [] } satisfies MarketBriefBoard;
+    expect(citedCount({ summary: said("N1"), board, sources: ["N1", "N2", "N3"].map(article) })).toBe(2);
+  });
+
+  test("간밤 그래프는 가장 크게 움직인 때와 보도된 시각을 적고, 같은 때 열린 지수 아래에만 금리를 둔다", () => {
+    const index = { name: "S&P500", unit: "index", value: 7000, change: -1, chart: { opened: 1410, path: [[0, 0], [195, -2], [390, -1]], settled: false } } satisfies MarketBriefGauge;
+    const rate = { name: "10년 금리", unit: "yield", value: 5.2, change: 0.1, chart: { opened: 1410, path: [[0, 5], [195, 5.2]], settled: false } } satisfies MarketBriefGauge;
+    const copper = { name: "구리", unit: "dollar", value: 6, change: 10, chart: { opened: 480, path: [[0, 0], [240, 11], [1320, 10]], settled: true } } satisfies MarketBriefGauge;
+    const plot = (gauge: MarketBriefGauge) => nightPlot(gauge, [index, rate, copper], [{ time: "06:00", text: "마감", sources: [] }]);
+    expect(plot(index)).toMatchObject({
+      zero: 0, axis: ["23:30", "02:45", "06:00"], under: { gauge: rate, line: "M0.00 100.00L50.00 0.00" },
+      marks: [{ text: "02:45 −2.00%", left: 50, top: 100, align: "center" }, { text: "06:00 마감", left: 100, top: 50, align: "end" }],
+    });
+    expect(plot(copper)).toMatchObject({ zero: 100, under: null, axis: ["08:00", "19:00", "06:00"], marks: [{ text: "12:00 +11.00%" }] });
+    expect(plot(rate)).toMatchObject({ zero: null, under: null, marks: [] });
+    expect(plot({ ...copper, chart: null })).toBeNull();
+  });
+
+  test("금리는 값으로, 나머지는 등락률로 이야기에 붙인다", () => {
+    expect([figureText({ name: "10년 금리", kind: "level", value: 5.2 }), figureText({ name: "구리", kind: "change", value: 10.11 })]).toEqual(["5.20%", "+10.11%"]);
   });
 
   test("가리킨 시각에 가장 가까운 값을 읽는다", () => {

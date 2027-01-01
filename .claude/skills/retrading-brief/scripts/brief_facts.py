@@ -1,6 +1,8 @@
 import datetime
 import statistics
 
+from us_market import EXTRA_GAUGES
+
 MARKETS = {"kospi": "코스피", "kosdaq": "코스닥"}
 LEADING_INVESTORS = {"foreign": "외국인", "institution": "기관"}
 LARGE_STOCKS = ("005930", "000660", "373220", "207940", "005380", "068270", "035420", "035720", "012450", "329180", "006400", "247540")
@@ -116,6 +118,11 @@ def calendar_fact(source):
     return "일정: " + " | ".join(lines)
 
 
+def unusual_text(entry):
+    rare = f", 최근 {entry['days']}거래일 가운데 가장 큰 움직임" if entry["largest"] else ""
+    return f"{entry['name']} {percent_text(entry['percent'])}(평소 하루 움직임의 {entry['times']:.1f}배{rare})"
+
+
 def us_facts(us):
     gauges = us["gauges"]
     session = datetime.date.fromisoformat(us["session"])
@@ -127,6 +134,8 @@ def us_facts(us):
         ", ".join(f"{name} {gauges[name]['value']:,.2f} {percent_text(gauges[name]['percent'])}" for name in ("러셀2000", "달러 인덱스", "금")),
         "미국 업종별 종목 마감 등락률\n" + "\n".join(f"{name}: {moved(stocks.items())}" for name, stocks in us["sectors"].items() if stocks),
         "평소보다 크게 움직인 미국 업종: " + ", ".join(f"{sector['name']} {percent_text(sector['percent'])}" for sector in us["standouts"]),
+        "원자재·환율·해외 지수(그날 열린 곳만): " + ", ".join(f"{name} {gauges[name]['value']:,.2f} {percent_text(gauges[name]['percent'])}" for name in EXTRA_GAUGES if name in gauges),
+        "평소보다 크게 움직인 지표: " + (", ".join(unusual_text(entry) for entry in us["unusual"]) or "없음"),
     ]
 
 

@@ -1,16 +1,17 @@
 import datetime
 import re
-import statistics
 
 import brief_facts
 import brief_flow
-from us_market import FIXED_SECTORS
+from us_market import RATE, figure_values, gauge_chart
 
 KST = datetime.timezone(datetime.timedelta(hours=9))
-GAUGES = [
-    ("S&P500", "S&P500", "index"), ("나스닥", "나스닥", "index"), ("다우", "다우", "index"), ("러셀2000", "러셀2000", "index"), ("필라델피아 반도체지수", "반도체지수", "index"),
-    ("미국 10년 금리", "미국 10년 금리", "yield"), ("원/달러", "원/달러", "won"), ("달러 인덱스", "달러 인덱스", "index"), ("WTI", "유가(WTI)", "dollar"), ("금", "금", "dollar"),
-]
+LEADING_GAUGES = ("S&P500", "나스닥", "필라델피아 반도체지수", RATE)
+CLOSING_GAUGES = ("WTI", "원/달러")
+SPARE_GAUGES = ("금", "달러 인덱스", "다우")
+GAUGES_SHOWN = 8
+SHORT_NAMES = {"필라델피아 반도체지수": "반도체지수", RATE: "10년 금리"}
+UNITS = {RATE: "yield", "원/달러": "won", **dict.fromkeys(("WTI", "금", "은", "구리", "천연가스", "비트코인"), "dollar")}
 CLOSURE = re.compile(r"휴장 \((.+)\)")
 STREAK_THEMES = 6
 TURNED_THEMES = 5
@@ -37,7 +38,7 @@ def sources(result):
     return [
         {
             "id": identifier, "label": item["title"], "date": item["date"], "time": item["time"][:5], "press": item["pressName"],
-            "article": {"date": item["date"], "seq": item["seq"], "pressCode": item["pressCode"], "categoryCode": item["categoryCode"]},
+            "article": {"link": item["link"]} if item.get("link") else {"date": item["date"], "seq": item["seq"], "pressCode": item["pressCode"], "categoryCode": item["categoryCode"]},
         }
         for identifier, item in result["articles"].items()
     ]
@@ -74,9 +75,32 @@ def themes(prices, names):
     return [{"name": name, "percent": rounded(found[name])} for name in names if name in found]
 
 
-def us_moves(us, names):
-    found = {name: percent for listed in us["sectors"].values() for name, percent in listed.items()}
-    return [{"name": name, "percent": rounded(found[name])} for name in names if name in found]
+def figures(us, names):
+    found = figure_values(us)
+    return [{"name": SHORT_NAMES.get(name, name), "kind": found[name][0], "value": rounded(found[name][1])} for name in names if name in found]
+
+
+def shown_gauge(us, name):
+    unit, found, chart = UNITS.get(name, "index"), us["gauges"][name], gauge_chart(us, name)
+    return {
+        "name": SHORT_NAMES.get(name, name), "unit": unit, "value": rounded(found["value"]), "change": rounded(found["difference" if unit == "yield" else "percent"]),
+        "chart": chart and {**chart, "path": [[minute, round(value, 3 if unit == "yield" else 2)] for minute, value in chart["path"]]},
+    }
+
+
+def gauges(us):
+    fixed = (*LEADING_GAUGES, *CLOSING_GAUGES)
+    unusual = [entry["name"] for entry in us["unusual"] if entry["name"] not in fixed]
+    added = list(dict.fromkeys([*unusual, *SPARE_GAUGES]))[:GAUGES_SHOWN - len(fixed)]
+    return [shown_gauge(us, name) for name in (*LEADING_GAUGES, *added, *CLOSING_GAUGES)]
+
+
+def story(result, source):
+    brief = result["brief"]
+    return [
+        {"when": step["when"], **titled(result, step), "figures": figures(source["us"], step["figures"]), "abroad": [sentence(result, item) for item in brief["abroad"] if item["step"] == number]}
+        for number, step in enumerate(brief["story"], 1)
+    ]
 
 
 def titled(result, item):
@@ -102,22 +126,13 @@ def flow(result, source):
     }
 
 
-def us_sector(us, name):
-    listed = us["sectors"][name]
-    return {"name": name, "percent": rounded(statistics.median(listed.values())), "stocks": [{"name": stock_name, "percent": rounded(percent)} for stock_name, percent in listed.items()]}
-
-
 def morning(result, source, prices):
     us, brief = source["us"], result["brief"]
     return {
         "session": us["session"], "overnight": us["overnight"], "priced": datetime.datetime.strptime(str(prices.days[-1]), "%Y%m%d").date().isoformat(),
-        "gauges": [{"name": shown, "unit": unit, "value": rounded(us["gauges"][name]["value"]), "change": rounded(us["gauges"][name]["difference" if unit == "yield" else "percent"])} for name, shown, unit in GAUGES],
-        "why": [{**titled(result, item), "us": us_moves(us, item["us"])} for item in brief["why"]],
-        "linked": [{**titled(result, item), "us": us_moves(us, item["us"]), "stocks": stocks(prices, item["stocks"])} for item in brief["korea"]],
-        "flow": flow(result, source),
-        "sectors": [us_sector(us, name) for name in FIXED_SECTORS if us["sectors"][name]], "standouts": [us_sector(us, sector["name"]) for sector in us["standouts"]],
-        "voices": [{"name": item["name"], "firm": item["firm"], **sentence(result, item)} for item in brief["voices"]],
-        "rest": rest(result, prices), "schedule": schedule(source),
+        "gauges": gauges(us), "moments": [{"time": item["time"], **sentence(result, item)} for item in result["brief"]["moments"]], "story": story(result, source),
+        "linked": [{**titled(result, item), "us": figures(us, item["us"]), "stocks": stocks(prices, item["stocks"])} for item in brief["korea"]],
+        "world": [titled(result, item) for item in brief["world"]], "rest": rest(result, prices), "schedule": schedule(source),
     }
 
 
