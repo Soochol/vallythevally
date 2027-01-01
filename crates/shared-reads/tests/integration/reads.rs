@@ -2355,6 +2355,8 @@ async fn breadth_counts_the_krx_snapshot_without_exchange_traded_products_and_sa
     assert_eq!(card["today"]["kospi"]["changeRate"], json!(1.8));
     assert_eq!((&card["today"]["kospi"]["rising"][0]["name"], &card["today"]["kospi"]["falling"][0]["name"]), (&json!("SK하이닉스"), &json!("삼성전자")));
     assert_eq!(card["today"]["kosdaq"], Value::Null);
+    let largest: Vec<&str> = card["today"]["largest"].as_array().unwrap().iter().map(|stock| stock["name"].as_str().unwrap()).collect();
+    assert_eq!(largest, vec!["삼성전자", "SK하이닉스"]);
     assert_eq!((card["days"].as_array().unwrap().len(), &card["days"][0]["risingPct"]), (1, &json!(50.0)));
 }
 

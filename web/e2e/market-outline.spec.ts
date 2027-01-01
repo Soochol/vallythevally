@@ -27,8 +27,8 @@ test.describe("2560×1310", () => {
 
   test("이름을 누르면 그 구획으로 가고, 맨 아래로 내리면 마지막 구획이 지금 자리가 된다", async ({ page }) => {
     await open(page);
-    await outline(page).getByRole("button", { name: "등락 분포" }).click();
-    await expect(current(page)).toHaveText("등락 분포");
+    await outline(page).getByRole("button", { name: "등락과 순위" }).click();
+    await expect(current(page)).toHaveText("등락과 순위");
     await expect.poll(() => topOf(page, "breadth")).toBeLessThan(80);
     await expect(outline(page)).toBeInViewport({ ratio: 1 });
 
@@ -49,12 +49,12 @@ test.describe("1920×1080", () => {
 
   test("빈자리가 좁으면 줄기만 보이고 마우스를 올리면 이름이 나온다", async ({ page }) => {
     await open(page);
-    const name = outline(page).getByRole("button", { name: "등락 분포", includeHidden: true });
+    const name = outline(page).getByRole("button", { name: "등락과 순위", includeHidden: true });
     await expect(name).toBeHidden();
     await outline(page).hover();
     await expect(name).toBeVisible();
     await name.click();
-    await expect(current(page)).toHaveText("등락 분포");
+    await expect(current(page)).toHaveText("등락과 순위");
   });
 });
 

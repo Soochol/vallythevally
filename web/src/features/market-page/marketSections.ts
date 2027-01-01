@@ -1,4 +1,4 @@
-export const MARKET_VIEWS = ["flow", "time", "investors", "breadth", "rotation", "ranking", "disclosures", "money", "funds"] as const;
+export const MARKET_VIEWS = ["flow", "time", "investors", "breadth", "rotation", "disclosures", "money", "funds"] as const;
 export type MarketView = (typeof MARKET_VIEWS)[number];
 
 interface SectionDef {
@@ -12,9 +12,8 @@ export const MARKET_SECTIONS = [
   { id: "river", title: "돈의 흐름", group: "flow", heading: false },
   { id: "top", title: "투자자별 순매수", group: "time" },
   { id: "leaders", title: "주체별 매매 종목", group: "investors" },
-  { id: "breadth", title: "등락 분포", group: "breadth" },
+  { id: "breadth", title: "등락과 순위", group: "breadth" },
   { id: "themes", title: "오늘의 테마", group: "rotation" },
-  { id: "ranking", title: "종목 순위", group: "ranking" },
   { id: "disclosures", title: "주요 공시", group: "disclosures" },
   { id: "turnoverCredit", title: "거래대금과 신용융자", group: "money" },
   { id: "funds", title: "ETF 자금과 고래 체결", group: "funds" },
@@ -28,7 +27,9 @@ export type MarketSectionDef = (typeof MARKET_SECTIONS)[number];
 
 export const sectionOf = (id: MarketSectionId): MarketSectionDef => MARKET_SECTIONS.find((section) => section.id === id)!;
 
-export const viewOf = (value: string | null): MarketView | null => MARKET_VIEWS.find((view) => view === value) ?? null;
+const MERGED_VIEWS: ReadonlyMap<string | null, MarketView> = new Map([["ranking", "breadth"]]);
+
+export const viewOf = (value: string | null): MarketView | null => MARKET_VIEWS.find((view) => view === value) ?? MERGED_VIEWS.get(value) ?? null;
 
 export const entryOfView = (view: MarketView): MarketSectionId => MARKET_SECTIONS.find((section) => section.group === view)!.id;
 

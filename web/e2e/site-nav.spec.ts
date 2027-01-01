@@ -30,11 +30,11 @@ test("시장에는 네 묶음의 상단 메뉴와 옆 막대가 함께 있고 �
 
 test("시장 메뉴의 구획을 누르면 그 구획으로 내려간다", async ({ page }) => {
   await page.goto("/");
-  await expect(page.locator("[data-section='ranking']")).toBeAttached();
+  await expect(page.locator("[data-section='breadth']")).toBeAttached();
   await menuButton(page, "시장").click();
-  await menu(page, "시장").getByRole("group", { name: "시장 구획" }).getByRole("menuitem", { name: "종목 순위" }).click();
+  await menu(page, "시장").getByRole("group", { name: "시장 구획" }).getByRole("menuitem", { name: "등락과 순위" }).click();
   await expect(menu(page, "시장")).toHaveCount(0);
-  await expect(page.locator("[data-section='ranking']")).toBeInViewport();
+  await expect(page.locator("[data-section='breadth']")).toBeInViewport();
   await expect(page).toHaveURL((url) => url.pathname === "/");
 });
 
@@ -135,7 +135,7 @@ test.describe("로그인 전", () => {
     await expect(rail(page).getByRole("button", { name: /^채팅/ })).toHaveCount(0);
     await expect(page.locator("[data-section='funds']")).toBeAttached();
     await menuButton(page, "시장").click();
-    await expect(menu(page, "시장").getByRole("menuitem")).toHaveText(["시장", "캘린더", "돈의 흐름", "등락 분포", "오늘의 테마", "종목 순위", "ETF 자금과 고래 체결"]);
+    await expect(menu(page, "시장").getByRole("menuitem")).toHaveText(["시장", "캘린더", "돈의 흐름", "등락과 순위", "오늘의 테마", "ETF 자금과 고래 체결"]);
   });
 
   test("차트가 닫힌 서버에서는 상단 메뉴에 시장만, 옆 막대에 시장과 캘린더만 있다", async ({ page }) => {

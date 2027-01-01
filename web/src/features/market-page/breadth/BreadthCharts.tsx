@@ -1,10 +1,10 @@
 import { type PointerEvent, type ReactNode, useId, useRef, useState } from "react";
 import type { MarketBreadthDay } from "../../../api/generated/MarketBreadthDay";
 import type { MarketBreadthToday } from "../../../api/generated/MarketBreadthToday";
-import type { MarketFeaturedStock } from "../../../api/generated/MarketFeaturedStock";
 import type { MarketIndexMovers } from "../../../api/generated/MarketIndexMovers";
+import { MINUS } from "../../../lib/format";
 import { useElementSize } from "../../heatmap-page/useElementSize";
-import { clockLabel, DAY_FROM_MINUTE, rateTickLabel, REGULAR_CLOSE_MINUTE } from "../../home/storyLine";
+import { clockLabel, DAY_FROM_MINUTE, REGULAR_CLOSE_MINUTE } from "../../home/storyLine";
 import { formatCount, signedRate, toneOf } from "../marketFormat";
 import { dayLabel, firstTwo, moverBars, signedPointsPct, upDownOf } from "./breadthStories";
 
@@ -18,10 +18,11 @@ const LIMIT_RATE = 30;
 const HILL_AXIS_POWER = 0.55;
 const HILL_HEIGHT_POWER = 0.62;
 const HILL_TICKS = [-20, -10, -5, -2, 0, 2, 5, 10, 20] as const;
+const SMALL_HILL_TICKS = [-30, -10, 0, 10, 30] as const;
 const HILL_TOP = 30;
-const MARK_FIRST = 60;
-const MARK_STEP = 46;
-const MARKS_SHOWN = 5;
+const SMALL_HILL_TOP = 10;
+const MARK_LENGTH = 16;
+const HOT_MARK_LENGTH = 44;
 
 type Spot = readonly [number, number];
 
@@ -161,27 +162,31 @@ export function MoversChart({ index, movers }: { readonly index: string; readonl
   );
 }
 
-export function RateHill({ counts, stocks, hotCode }: { readonly counts: readonly number[]; readonly stocks: readonly MarketFeaturedStock[]; readonly hotCode: string | null }) {
+export interface HillStock {
+  readonly code: string;
+  readonly name: string;
+  readonly rate: number | null;
+}
+
+export function RateHill({ counts, stocks, hotCode, small = false }: { readonly counts: readonly number[]; readonly stocks: readonly HillStock[]; readonly hotCode: string | null; readonly small?: boolean }) {
   const { box, width, height, ready } = useChart();
   const clip = useId();
   const floor = height - AXIS_ROOM;
+  const top = small ? SMALL_HILL_TOP : HILL_TOP;
   const x = (rate: number) => width / 2 + Math.sign(rate) * (Math.min(LIMIT_RATE, Math.abs(rate)) / LIMIT_RATE) ** HILL_AXIS_POWER * (width / 2 - 14);
   const middle = (counts.length - 1) / 2;
   const rateAt = (step: number) => (step - middle) / 2;
   const density = counts.map((count, step) => count / Math.max(1, x(rateAt(step) + 0.25) - x(rateAt(step) - 0.25)));
   const smooth = density.map((each, step) => ((density[step - 1] ?? each) + 2 * each + (density[step + 1] ?? each)) / 4);
   const peak = Math.max(...smooth) || 1;
-  const ridge = smooth.map((each, step): Spot => [x(rateAt(step)), floor - (each / peak) ** HILL_HEIGHT_POWER * (floor - HILL_TOP)]);
+  const ridge = smooth.map((each, step): Spot => [x(rateAt(step)), floor - (each / peak) ** HILL_HEIGHT_POWER * (floor - top)]);
   const hill = areaOf(ridge, [
     [x(-LIMIT_RATE), floor],
     [x(LIMIT_RATE), floor],
   ]);
-  const placed = stocks.flatMap((stock) => (stock.changeRate === null ? [] : [{ ...stock, rate: stock.changeRate }]));
-  const hot = placed.find((stock) => stock.code === hotCode);
-  const named = hot === undefined ? placed.slice(0, MARKS_SHOWN) : [hot];
 
   return (
-    <svg ref={box} className="home-story-chart" aria-hidden="true" data-testid="breadth-hill">
+    <svg ref={box} className="home-story-chart" aria-hidden="true" data-testid="breadth-hill" data-small={small}>
       {ready && (
         <>
           <defs>
@@ -195,25 +200,25 @@ export function RateHill({ counts, stocks, hotCode }: { readonly counts: readonl
           <path className="bd-hill" data-tone="down" data-dim={stocks.length > 0} clipPath={`url(#${clip}-down)`} d={hill} />
           <path className="bd-hill" data-tone="up" data-dim={stocks.length > 0} clipPath={`url(#${clip}-up)`} d={hill} />
           <line className="home-story-grid" x1={0} x2={width} y1={floor} y2={floor} />
-          {HILL_TICKS.map((rate) => (
-            <text key={rate} x={x(rate)} y={height - 6} textAnchor="middle">
-              {rateTickLabel(rate)}
+          {(small ? SMALL_HILL_TICKS : HILL_TICKS).map((rate) => (
+            <text key={rate} x={x(rate)} y={height - 6} textAnchor={rate === -LIMIT_RATE ? "start" : rate === LIMIT_RATE ? "end" : "middle"}>
+              {`${rate > 0 ? "+" : rate < 0 ? MINUS : ""}${Math.abs(rate)}%`}
             </text>
           ))}
-          {placed.map((stock) => (
-            <circle key={stock.code} className="bd-dot" data-tone={toneOf(stock.rate)} cx={x(stock.rate)} cy={floor} r={3} />
-          ))}
-          {named.map((stock, at) => {
-            const tip = floor - MARK_FIRST - at * MARK_STEP;
+          {stocks.map((stock) => {
+            if (stock.rate === null) return null;
+            const hot = stock.code === hotCode;
             const spot = x(stock.rate);
-            const inward = spot > width * 0.8;
+            const tip = floor - (hot ? HOT_MARK_LENGTH : MARK_LENGTH);
+            const inward = spot > width / 2;
             return (
-              <g key={stock.code} className="bd-mark" data-tone={toneOf(stock.rate)}>
+              <g key={stock.code} className="bd-mark" data-tone={toneOf(stock.rate)} data-hot={hot}>
                 <line x1={spot} x2={spot} y1={tip} y2={floor} />
-                <circle cx={spot} cy={tip} r={5} />
-                <text className="home-story-tick" x={spot + (inward ? -11 : 11)} y={tip + 4} textAnchor={inward ? "end" : "start"}>
-                  {stock.name}
-                </text>
+                {hot && (
+                  <text className="home-story-tick" x={spot + (inward ? -9 : 9)} y={tip + 10} textAnchor={inward ? "end" : "start"}>
+                    {stock.name}
+                  </text>
+                )}
               </g>
             );
           })}

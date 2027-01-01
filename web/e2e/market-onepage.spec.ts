@@ -8,13 +8,12 @@ const TITLE_PX = 24;
 const MAX_RATIO = 7;
 const MAX_CARD_HEIGHT_PX = 540;
 
-const SECTION_IDS = ["river", "top", "leaders", "breadth", "themes", "ranking", "disclosures", "turnoverCredit", "funds"] as const;
+const SECTION_IDS = ["river", "top", "leaders", "breadth", "themes", "disclosures", "turnoverCredit", "funds"] as const;
 const SECTION_TITLES = [
   "투자자별 순매수",
   "주체별 매매 종목",
-  "등락 분포",
+  "등락과 순위",
   "오늘의 테마",
-  "종목 순위",
   "주요 공시",
   "거래대금과 신용융자",
   "ETF에 들어온 자금",
@@ -56,7 +55,7 @@ async function loaded(page: Page) {
   await expect(page.getByTestId("institution-detail")).toBeVisible();
   await expect(leaderRows(page).first()).toBeVisible();
   await section(page, "breadth").scrollIntoViewIfNeeded();
-  await expect(breadthPick(page, /^상한가/)).toBeVisible();
+  await expect(breadthPick(page, /^신고가/)).toBeVisible();
   await expect(section(page, "disclosures").locator(".mk-disc-item").first()).toBeVisible();
   await section(page, "turnoverCredit").scrollIntoViewIfNeeded();
   await expect(card(page, "신용융자 잔고").locator(".mk-lines-plot").first()).toBeVisible();
@@ -128,7 +127,7 @@ test.describe("1440×900 한 장 구성", () => {
     await expect(topbarIndex(page)).toHaveCount(0);
   });
 
-  for (const [value, id] of [["flow", "river"], ["time", "top"], ["investors", "leaders"], ["rotation", "themes"], ["breadth", "breadth"], ["ranking", "ranking"], ["disclosures", "disclosures"], ["money", "turnoverCredit"], ["nothing", "river"]] as const) {
+  for (const [value, id] of [["flow", "river"], ["time", "top"], ["investors", "leaders"], ["rotation", "themes"], ["breadth", "breadth"], ["ranking", "breadth"], ["disclosures", "disclosures"], ["money", "turnoverCredit"], ["nothing", "river"]] as const) {
     test(`?view=${value}로 열면 ${id} 구획에서 시작한다`, async ({ page }) => {
       await page.goto(`/?view=${value}`);
       await expect(section(page, "breadth").getByTestId("breadth-day")).toBeVisible();
@@ -402,14 +401,14 @@ test.describe("1440×900 한 장 구성", () => {
     const paths = () => scenario.requests.map((request) => new URL(request.url()).pathname);
     expect(paths()).not.toContain("/api/market-overview/featured");
     await section(page, "breadth").scrollIntoViewIfNeeded();
-    await expect(breadthPick(page, /^상한가/)).toBeVisible();
+    await expect(breadthPick(page, /^신고가/)).toBeVisible();
     expect(paths()).toContain("/api/market-overview/featured");
   });
 
   test("등락: 목차에 특징 종목 수가 붙고 고른 줄의 이야기와 종목만 보인다. 공시는 유형별 개수와 두 열 목록이다", async ({ page }) => {
     await loaded(page);
     await expect(breadthTitle(page)).toHaveText("코스피는 내렸지만 절반 넘는 종목은 올랐습니다");
-    for (const [name, count] of [[/^상한가/, "13"], [/^신고가/, "13"], [/^신저가/, "10"]] as const) {
+    for (const [name, count] of [[/^신고가/, "13"], [/^신저가/, "10"]] as const) {
       await expect(breadthPick(page, name).locator("b")).toHaveText(count);
     }
     await breadthPick(page, /^신저가/).click();

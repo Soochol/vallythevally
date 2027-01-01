@@ -3,7 +3,6 @@ import type { KstDate } from "../../api/generated/KstDate";
 import type { MoveReasonDirection } from "../../api/generated/MoveReasonDirection";
 import type { MoveReasonHistoryDay } from "../../api/generated/MoveReasonHistoryDay";
 import type { MoveReasonHistoryMove } from "../../api/generated/MoveReasonHistoryMove";
-import type { MoveReasonPrimary } from "../../api/generated/MoveReasonPrimary";
 import type { MoveReasons } from "../../api/generated/MoveReasons";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { formatPercent } from "../../lib/format";
@@ -38,13 +37,8 @@ export interface MoveReasonHistoryLine {
   readonly message: string;
 }
 
-export type MoveReasonPrimaryLine =
-  | { readonly kind: "news"; readonly text: string; readonly press: string | null }
-  | { readonly kind: "theme"; readonly text: string };
-
 const MOVED: Record<MoveReasonDirection, string> = { up: "상승", down: "하락" };
 export const MOVE_REASON_NAME = "왜 움직였지?";
-export const MOVE_REASON_LIST_TITLE: Readonly<Record<MoveReasonDirection, string>> = { up: "오른 이유", down: "내린 이유" };
 const WENT: Record<MoveReasonDirection, string> = { up: "오름", down: "내림" };
 const THEME_LABEL: Record<ThemeDetail["source"], string> = { recommended: "추천 테마", kiwoom: "테마" };
 
@@ -65,10 +59,6 @@ export function formatMoveReasonSince(since: UnixSeconds): string {
   return `${kstClock(since)}부터`;
 }
 
-export function formatThemeMoveLabel(themeName: string, direction: MoveReasonDirection): string {
-  return `${themeName} 동반 ${MOVED[direction]}`;
-}
-
 export function formatNewsReason(reason: string, themeName?: string): string {
   if (!themeName) return reason;
   const subject = /\(([^()]+)\)$/.exec(themeName)?.[1] ?? themeName;
@@ -80,13 +70,6 @@ export function formatArticleTime(articleTime: string, articleDate: string | und
   if (articleDate === undefined || articleDate === kstDate(since)) return time;
   const [, month, day] = articleDate.split("-");
   return `${Number(month)}/${Number(day)} ${time}`;
-}
-
-export function formatMoveReasonPrimary(primary: MoveReasonPrimary, direction: MoveReasonDirection): MoveReasonPrimaryLine {
-  if (primary.kind === "news") {
-    return { kind: "news", text: formatNewsReason(primary.reason, primary.themeName), press: primary.press.trim() || null };
-  }
-  return { kind: "theme", text: formatThemeMoveLabel(primary.themeName, direction) };
 }
 
 function row(detail: MoveReasonDetail, direction: MoveReasonDirection, since: UnixSeconds, index: number): MoveReasonRow {

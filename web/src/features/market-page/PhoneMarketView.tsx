@@ -155,7 +155,6 @@ function PhoneMarketPeriodSheet({
 
 const PHONE_TAB_OF_VIEW: Record<MarketView, PhoneMarketTabId> = {
   flow: "flow",
-  ranking: "flow",
   time: "flow",
   investors: "flow",
   money: "flow",

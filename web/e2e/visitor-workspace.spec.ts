@@ -12,6 +12,7 @@ import { chartReplayBar } from "./book-replay-seed";
 import { chartHead, chartPriceRow, chartSymbol } from "./chart-head";
 import { installChartProbe } from "./chart-probe";
 import { disableSharedWorker, FakeFeedHub, showFeedHubMeta } from "./fixtures/feed-hub";
+import { breadthPick, breadthStocks } from "./fixtures/market-page";
 import { isPublicHomeRead, isVisitorRead } from "./fixtures/public-mode-data";
 import { rankingRows, serveRankings } from "./fixtures/ranking-data";
 import { historyDay, serveMoveReasonHistory, tradingDates } from "./move-reason-data";
@@ -337,7 +338,8 @@ test("방문자는 작업 화면에서 시장으로 갔다가 순위의 종목�
   await expect(page).toHaveURL(/\/$/);
   const picked = rankingRows(3)[1]!;
 
-  await page.locator("[data-section='ranking']").getByText(picked.name, { exact: true }).click();
+  await breadthPick(page, /^거래대금/).click();
+  await breadthStocks(page).filter({ hasText: picked.name }).click();
 
   await expect(page).toHaveURL(/\/chart/);
   await expect(chartSymbol(page, 1)).toContainText(picked.name);
@@ -351,7 +353,8 @@ test("등급이 꺼진 서버의 로그아웃 시장 순위는 종목을 눌러�
   await page.goto("/");
   const picked = rankingRows(3)[1]!;
 
-  await page.locator("[data-section='ranking']").getByText(picked.name, { exact: true }).click();
+  await breadthPick(page, /^거래대금/).click();
+  await breadthStocks(page).filter({ hasText: picked.name }).click();
 
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByTestId("logged-in-home")).toBeVisible();
@@ -529,7 +532,8 @@ test("로그아웃 시장 화면의 순위에서 종목을 누르면 그 종목�
   await page.goto("/");
   const picked = rankingRows(3)[1]!;
 
-  await page.locator("[data-section='ranking']").getByText(picked.name, { exact: true }).click();
+  await breadthPick(page, /^거래대금/).click();
+  await breadthStocks(page).filter({ hasText: picked.name }).click();
 
   await expect(page).toHaveURL(/\/chart/);
   await expect(chartSymbol(page, 1)).toContainText(picked.name);
@@ -574,7 +578,7 @@ test("처음 화면을 열고 종목을 10번 바꾸는 동안 조회가 방문�
   expect(hub.open()).toHaveLength(1);
 });
 
-test("로그아웃 시장의 등락 분포에서 누른 종목의 차트가 열린다", async ({ page, scenario }) => {
+test("로그아웃 시장의 지수를 움직인 종목에서 누른 종목의 차트가 열린다", async ({ page, scenario }) => {
   scenario.publicMode.enable(null);
   scenario.publicMode.visitorAccess = "charts";
   serveMarket(scenario);
@@ -587,7 +591,7 @@ test("로그아웃 시장의 등락 분포에서 누른 종목의 차트가 열�
   await page.locator("[data-section='breadth']").scrollIntoViewIfNeeded();
   const breadth = page.locator("[data-section='breadth']");
   await breadth.getByRole("button", { name: /^코스피를 움직인 종목/ }).click();
-  await breadth.getByRole("button", { name: /^SK하이닉스/ }).click();
+  await breadthStocks(page).filter({ hasText: "SK하이닉스" }).click();
 
   await expect(page).toHaveURL(/\/chart/);
   await expect(page.getByTestId("ranking-row").first()).toBeVisible();

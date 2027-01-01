@@ -147,7 +147,6 @@ export interface PhoneLocationFallbacks {
 
 const MARKET_PLACE_OF_VIEW: Record<MarketView, PhoneMarketTabId> = {
   flow: "flow",
-  ranking: "flow",
   time: "flow",
   investors: "flow",
   money: "flow",

@@ -3,6 +3,7 @@ import type { MarketBreadthCard } from "../../src/api/generated/MarketBreadthCar
 import type { MarketFearGreedCard } from "../../src/api/generated/MarketFearGreedCard";
 import type { MarketFeatured } from "../../src/api/generated/MarketFeatured";
 import type { MarketIndexMover } from "../../src/api/generated/MarketIndexMover";
+import type { MarketLargeStock } from "../../src/api/generated/MarketLargeStock";
 import type { MarketFeaturedList } from "../../src/api/generated/MarketFeaturedList";
 import type { MarketNetLeaders } from "../../src/api/generated/MarketNetLeaders";
 import type { MarketOverviewCreditCard } from "../../src/api/generated/MarketOverviewCreditCard";
@@ -512,6 +513,8 @@ const featured = (): Wire<MarketFeatured> => ({
 
 const mover = (code: string, name: string, changeRate: number, indexPointsPct: number): Wire<MarketIndexMover> => ({ code, name, changeRate, indexPointsPct });
 
+const large = (code: string, name: string, changeRate: number, capJo: number, marketSharePct: number): Wire<MarketLargeStock> => ({ code, name, market: "kospi", price: 70_000, changeRate, marketCapWon: capJo * 1_000_000_000_000, marketSharePct, tradedMillionWon: 500_000 });
+
 const HALF_PERCENT_STEPS = 121;
 
 export const breadthCard = (): Wire<MarketBreadthCard> => ({
@@ -533,6 +536,11 @@ export const breadthCard = (): Wire<MarketBreadthCard> => ({
       rising: [mover("247540", "에코프로비엠", 5.2, 0.31), mover("086520", "에코프로", 4.1, 0.22), mover("196170", "알테오젠", 1.9, 0.12)],
       falling: [mover("058470", "리노공업", -1.2, -0.03)],
     },
+    largest: [
+      large("005930", "삼성전자", -2.4, 420, 24.4),
+      large("000660", "SK하이닉스", -2.9, 320, 18.6),
+      ...Array.from({ length: 48 }, (_, at) => large(String(400_000 + at * 10), `큰종목${at + 3}`, 1 - at * 0.1, 90 - at, 2)),
+    ],
   },
   days: Array.from({ length: 40 }, (_, at) => {
     const median = at < 38 ? Math.sin(at) * 0.8 - 0.1 : 0.4;

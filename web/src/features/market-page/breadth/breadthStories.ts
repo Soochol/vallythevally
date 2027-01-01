@@ -3,14 +3,16 @@ import type { MarketBreadthToday } from "../../../api/generated/MarketBreadthTod
 import type { MarketFeaturedNote } from "../../../api/generated/MarketFeaturedNote";
 import type { MarketIndexMover } from "../../../api/generated/MarketIndexMover";
 import type { MarketIndexMovers } from "../../../api/generated/MarketIndexMovers";
+import type { MarketLargeStock } from "../../../api/generated/MarketLargeStock";
 import { MINUS } from "../../../lib/format";
 import { partner, subject, topic } from "../../../lib/josa";
 import { formatCount } from "../marketFormat";
 
-export const FEATURED_KINDS = ["limitUp", "newHigh", "newLow", "vi"] as const;
-export type FeaturedKind = (typeof FEATURED_KINDS)[number];
+export const LISTED_KINDS = ["newHigh", "newLow", "vi"] as const;
+export type ListedKind = (typeof LISTED_KINDS)[number];
+export type FeaturedKind = ListedKind | "limitUp";
 
-export const FEATURED_LABEL: Record<FeaturedKind, string> = { limitUp: "상한가", newHigh: "신고가", newLow: "신저가", vi: "VI 발동" };
+export const LISTED_LABEL: Record<ListedKind, string> = { newHigh: "신고가", newLow: "신저가", vi: "VI 발동" };
 
 const FEATURED_SENTENCE: Record<FeaturedKind, string> = {
   limitUp: "종목이 상한가입니다",
@@ -114,6 +116,15 @@ export function featuredTitle(kind: FeaturedKind, total: number, truncated: bool
   if (total === 0) return FEATURED_NONE[kind];
   return `${formatCount(total)}${truncated ? "개가 넘는 " : ""}${FEATURED_SENTENCE[kind]}`;
 }
+
+export function marketCapTitle(largest: readonly MarketLargeStock[]): string {
+  const [first, second] = largest;
+  if (first === undefined) return "시가총액이 아직 없습니다";
+  if (second === undefined || second.market !== first.market) return `${first.name}의 시가총액이 가장 큽니다`;
+  return `${subject(`${partner(first.name)} ${second.name}`)} ${first.market === "kospi" ? "코스피" : "코스닥"}의 ${Math.round(first.marketSharePct + second.marketSharePct)}%입니다`;
+}
+
+export const mostMovedTitle = (name: string, rising: boolean): string => `${subject(name)} 가장 많이 ${rising ? "올랐습니다" : "내렸습니다"}`;
 
 export function noteText(note: MarketFeaturedNote): string {
   switch (note.kind) {

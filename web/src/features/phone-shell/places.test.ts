@@ -28,7 +28,7 @@ describe("휴대폰 자리 표", () => {
     ["/heatmap", "market", "heatmap", null],
     ["/heatmap?view=list&zoom=semiconductor", "market", "heatmap", null],
     ["/market?view=flow", "market", "flow", "index"],
-    ["/market?view=ranking", "market", "flow", "index"],
+    ["/market?view=ranking", "market", "breadth", null],
     ["/market?view=time", "market", "flow", "index"],
     ["/market?view=investors", "market", "flow", "index"],
     ["/market?view=money", "market", "flow", "index"],
