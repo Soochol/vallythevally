@@ -88,7 +88,7 @@ fn sample_png_with_exif() -> Vec<u8> {
     raw
 }
 
-fn sample_jpeg_with_exif() -> Vec<u8> {
+pub(crate) fn sample_jpeg_with_exif() -> Vec<u8> {
     let mut raw = vec![0xFF, 0xD8];
     let exif = b"Exif\0\0CanonEOSR5-GPS-37.5665N-126.9780E";
     raw.extend_from_slice(&[0xFF, 0xE1]);

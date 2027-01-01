@@ -50,6 +50,7 @@ const BROKER_SPECS = [
   "**/phone-me.spec.ts",
   "**/phone-me-journal.spec.ts",
   "**/public-mode.spec.ts",
+  "**/release-scenes.spec.ts",
   "**/rate-move.spec.ts",
   "**/rate-width.spec.ts",
   "**/shell-alert.spec.ts",

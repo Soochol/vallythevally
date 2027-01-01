@@ -48,7 +48,7 @@ function NewsGroup() {
     <SettingsGroup title="업데이트 알림">
       <section aria-label="큰 업데이트 표시" className="sys-screen-row">
         <div className="sys-screen-row-text">
-          <h4>큰 업데이트를 가운데에 표시</h4>
+          <h4>큰 업데이트를 차트 창에 표시</h4>
           <p>거래일에는 20:00 뒤에, 휴일에는 바로 한 번 보여 드립니다</p>
         </div>
         <Switch checked={on} ariaLabel="큰 업데이트 표시" onChange={setOn} />

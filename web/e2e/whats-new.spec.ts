@@ -4,11 +4,12 @@ import type { Page } from "@playwright/test";
 import type { ReleaseItem, ReleaseNote } from "../src/api/releaseNotes";
 import { CommunityFixture } from "./fixtures/community";
 import { setupPublicOpsSession } from "./fixtures/operator/opsData";
-import { expect, pollSaved, type Scenario, test } from "./harness";
+import { cell, expect, pollSaved, type Scenario, test } from "./harness";
 import { accountMenuButton, accountPopover, openSettingsTab } from "./system-menu";
 
 const EVIDENCE_DIR = path.resolve("../target/e2e-evidence");
 const HOUR = 3_600_000;
+const PICTURE = '<svg xmlns="http://www.w3.org/2000/svg" width="992" height="480"><rect width="992" height="480" fill="#456"/></svg>';
 
 test.use({ viewport: { width: 1440, height: 900 }, clockStart: "20261118203000" });
 
@@ -20,7 +21,7 @@ const sampleReleases = (now: number, big: boolean): readonly ReleaseNote[] => [
     big,
     publishedAtMs: now - HOUR,
     items: [
-      item("캘린더", { place: "page:calendar" }),
+      item("캘린더", { place: "page:calendar", imageId: "calendar-picture" }),
       item("히트맵 테마 한 장", { kind: "changed", place: "page:heatmap" }),
       item("뉴스 창", { place: "window:news" }),
       item("휴장일 수급 표시", { kind: "fixed" }),
@@ -38,6 +39,7 @@ function serveReleases(scenario: Scenario, { big = false }: { readonly big?: boo
       popupThroughMs: marks.at(-1)?.throughMs ?? 0,
     },
   }));
+  scenario.on("/v1/release-notes/images/calendar-picture", () => ({ text: PICTURE }));
   scenario.on("/v1/release-notes/marks", (request) => {
     marks.push(request.postDataJSON());
     return { status: 204 };
@@ -51,6 +53,13 @@ async function saveEvidence(page: Page, name: string) {
 }
 
 const popup = (page: Page) => page.locator(".release-popup");
+const popupInChart = (page: Page) => cell(page).locator(".release-popup");
+async function openChart(page: Page, scenario: Scenario) {
+  await page.route("**/v1/release-notes/images/*", (route) => route.fulfill({ contentType: "image/svg+xml", body: PICTURE }));
+  await page.clock.install({ time: scenario.now });
+  await Promise.all([page.waitForResponse("**/v1/release-notes"), page.goto("/chart")]);
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+}
 const about = (page: Page) => page.getByRole("dialog", { name: "시스템 설정", exact: true }).getByRole("region", { name: "정보", exact: true });
 
 test("크게 알리지 않는 업데이트는 프로필에 표시하지 않고 설정의 정보에서만 본다", async ({ page, scenario }) => {
@@ -70,29 +79,48 @@ test("크게 알리지 않는 업데이트는 프로필에 표시하지 않고 �
   await expect(about(page)).toHaveCount(0);
 });
 
-test("큰 업데이트는 장이 끝난 뒤 버전과 함께 가운데에 한 번만 뜬다", async ({ page, scenario }) => {
+test("큰 업데이트는 장이 끝난 뒤 차트 창 안에 그림과 함께 한 번만 뜬다", async ({ page, scenario }) => {
   const marks = serveReleases(scenario, { big: true });
-  await page.clock.install({ time: scenario.now });
-  await Promise.all([page.waitForResponse("**/v1/release-notes"), page.goto("/heatmap")]);
+  await openChart(page, scenario);
   await page.clock.fastForward(3_000);
-  await expect(popup(page).getByRole("heading", { name: "캘린더" })).toBeVisible();
-  await expect.poll(() => popup(page).evaluate((panel) => panel.getAnimations({ subtree: true }).length)).toBe(0);
+  await expect(popupInChart(page).getByRole("heading", { name: "캘린더" })).toBeVisible();
   await expect(popup(page)).toContainText("업데이트2026.11.18");
+  await expect(popup(page).locator("img")).toHaveJSProperty("naturalWidth", 992);
+  await expect.poll(() => popup(page).evaluate((panel) => panel.getAnimations({ subtree: true }).length)).toBe(0);
   await saveEvidence(page, "whats-new-popup.png");
   await popup(page).getByRole("button", { name: "다음" }).click();
   await expect(popup(page).getByRole("heading", { name: "히트맵 테마 한 장" })).toBeVisible();
+  await expect(popup(page).locator("img")).toHaveCount(0);
+  await accountMenuButton(page).click();
+  await expect(accountPopover(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(accountPopover(page)).toHaveCount(0);
   await popup(page).getByRole("button", { name: "닫기" }).click();
   await expect(popup(page)).toHaveCount(0);
   expect(marks.map(({ mark }) => mark)).toEqual(["popup"]);
 
   await Promise.all([page.waitForResponse("**/v1/release-notes"), page.reload()]);
-  await page.clock.fastForward(10_000);
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await page.clock.fastForward(20_000);
   await expect(popup(page)).toHaveCount(0);
 });
 
-test("가운데 장의 지난 업데이트는 설정의 정보를 열고 마지막 장에는 닫기만 남는다", async ({ page, scenario }) => {
+test("다른 페이지에서는 기다렸다가 차트 페이지로 가면 뜬다", async ({ page, scenario }) => {
   serveReleases(scenario, { big: true });
-  await page.goto("/heatmap");
+  await page.clock.install({ time: scenario.now });
+  await Promise.all([page.waitForResponse("**/v1/release-notes"), page.goto("/heatmap")]);
+  await page.clock.fastForward(20_000);
+  await expect(popup(page)).toHaveCount(0);
+  await page.getByRole("link", { name: "차트", exact: true }).first().click();
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await page.clock.fastForward(3_000);
+  await expect(popupInChart(page)).toBeVisible();
+});
+
+test("지난 업데이트는 설정의 정보를 열고 마지막 장에는 닫기만 남는다", async ({ page, scenario }) => {
+  serveReleases(scenario, { big: true });
+  await openChart(page, scenario);
+  await page.clock.fastForward(3_000);
   await popup(page).getByRole("button", { name: "다음" }).click();
   await popup(page).getByRole("button", { name: "다음" }).click();
   await expect(popup(page).getByRole("button")).toHaveText(["지난 업데이트", "닫기"]);
@@ -101,14 +129,25 @@ test("가운데 장의 지난 업데이트는 설정의 정보를 열고 마지�
   await expect(about(page)).toContainText("휴장일 수급 표시");
 });
 
+test.describe("낮은 화면", () => {
+  test.use({ viewport: { width: 1100, height: 500 } });
+
+  test("차트 창이 작으면 화면 가운데에 뜬다", async ({ page, scenario }) => {
+    serveReleases(scenario, { big: true });
+    await openChart(page, scenario);
+    await page.clock.fastForward(20_000);
+    await expect(page.getByRole("dialog", { name: "캘린더" })).toHaveAttribute("aria-modal", "true");
+    await expect(popupInChart(page)).toHaveCount(0);
+  });
+});
+
 test.describe("장중", () => {
   test.use({ clockStart: "20261118103000" });
 
-  test("거래 시간에는 큰 업데이트도 가운데에 띄우지 않는다", async ({ page, scenario }) => {
+  test("거래 시간에는 큰 업데이트도 띄우지 않는다", async ({ page, scenario }) => {
     serveReleases(scenario, { big: true });
-    await page.clock.install({ time: scenario.now });
-    await Promise.all([page.waitForResponse("**/v1/release-notes"), page.goto("/heatmap")]);
-    await page.clock.fastForward(10_000);
+    await openChart(page, scenario);
+    await page.clock.fastForward(20_000);
     await expect(popup(page)).toHaveCount(0);
   });
 });

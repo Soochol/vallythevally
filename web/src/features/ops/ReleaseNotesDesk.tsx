@@ -167,7 +167,7 @@ function ReleaseEditor({ note, taken, onSaved }: EditorProps) {
         </div>
       )}
       <Switch checked={big} label="크게 알리기" onChange={setBig} />
-      <p className="ops-note">켜면 거래일 20:00 뒤와 휴일에 위에서 {SHOWN_ITEMS}개를 가운데에 한 번 보여 줍니다</p>
+      <p className="ops-note">켜면 거래일 20:00 뒤와 휴일에 위에서 {SHOWN_ITEMS}개를 차트 창에 한 번 보여 줍니다</p>
       <ol className="ops-release-items" aria-label="내용">
         {items.map((item, index) => (
           <ItemEditor

@@ -19,6 +19,9 @@ button.release-row:hover { background: var(--hover); }
 
 .release-group h4 { margin: 0; padding: var(--s3) var(--menu-drop-row-x) var(--s1); color: var(--text-3); font-size: var(--fs-xs); font-weight: 400; }
 
+.release-in-chart { position: absolute; inset: 0; z-index: calc(var(--z-chart-state) + 2); display: grid; place-items: center; padding: var(--s4); border-radius: inherit; background: color-mix(in srgb, var(--bg) 32%, transparent); cursor: default; }
+.release-in-chart > .release-popup { display: flex; flex-direction: column; width: min(520px, 100%); max-height: 100%; overflow: auto; }
+
 .release-popup-top { display: flex; align-items: baseline; gap: var(--s2); padding: var(--s4) var(--dialog-inset) 0; font-size: var(--fs-m); }
 .release-popup-top b { font-weight: 600; }
 .release-popup-top span { color: var(--text-2); }

@@ -1,9 +1,12 @@
 import datetime
+import http.server
 import importlib.util
 import json
 import subprocess
 import tempfile
+import threading
 import unittest
+import unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -26,6 +29,7 @@ def manifest(folder, head=SHA, status="passed", dirty=False, command=("web.py", 
 
 
 NOTE = {"big": True, "items": [{"kind": "new", "title": "차트에 내 평단을 표시할 수 있습니다", "body": "", "place": "window:chart", "imageId": None}]}
+KEPT_NOTE = {"big": True, "items": [{"kind": "new", "title": "차트에 내 평단을 표시할 수 있습니다", "body": "", "place": "window:chart", "scene": "window:chart+own-trading"}]}
 
 
 class Recorder:
@@ -83,9 +87,9 @@ class Versions(unittest.TestCase):
         self.assertEqual(len(request.splitlines()), 5)
         self.assertIn("/internal/v1/release-notes/2027.1.2/publish", request)
 
-    def announced(self, note, status="201"):
+    def announced(self, note, status="201", upload=None):
         sent, lines = [], []
-        deploy.announce(CONFIG, "2027.1.2", OTHER, SHA, note, lambda argv, timeout: deploy.Ran(0, MERGES, ""), lines.append, send=lambda config, version, action, given: sent.append((action, given)) or status)
+        deploy.announce(CONFIG, "2027.1.2", OTHER, SHA, note, lambda argv, timeout: deploy.Ran(0, MERGES, ""), lines.append, send=lambda config, version, action, given: sent.append((action, given)) or status, upload=upload)
         return sent, lines
 
     def test_a_written_note_is_published_and_a_missing_one_leaves_a_draft(self):
@@ -105,17 +109,65 @@ class Versions(unittest.TestCase):
         runner = Recorder({"--first-parent": deploy.Ran(0, "Merge pull request #7 from a/b\n", ""), "gh pr view": deploy.Ran(0, json.dumps({"number": 7, "title": "t", "body": "b"}), "")})
         asked = []
         with tempfile.TemporaryDirectory() as folder:
-            first = deploy.prepare_note(OTHER, SHA, runner, lambda line: None, write=lambda pulls: asked.append(pulls) or NOTE, folder=Path(folder))
-            [kept] = Path(folder).iterdir()
+            first = deploy.prepare_note(OTHER, SHA, [], runner, lambda line: None, write=lambda pulls: asked.append(pulls) or NOTE, folder=Path(folder))
+            [kept] = Path(folder).rglob("note.json")
             kept.write_text(json.dumps({**NOTE, "big": False}))
-            second = deploy.prepare_note(OTHER, SHA, runner, lambda line: None, write=lambda pulls: self.fail("다시 쓰지 않는다"), folder=Path(folder))
+            second = deploy.prepare_note(OTHER, SHA, [], runner, lambda line: None, write=lambda pulls: self.fail("다시 쓰지 않는다"), folder=Path(folder))
         self.assertEqual((first["big"], second["big"], [pull["number"] for pull in asked[0]]), (True, False, [7]))
+
+    def test_pictures_come_from_the_e2e_run_and_a_replaced_one_is_kept(self):
+        with tempfile.TemporaryDirectory() as folder:
+            run, notes = Path(folder) / "run", Path(folder) / "notes"
+            (run / "results/one").mkdir(parents=True)
+            (run / "results/one/release-scene-window-chart+own-trading.jpg").write_bytes(b"taken")
+            prepare = lambda: deploy.prepare_note(OTHER, SHA, [run], Recorder(), lambda line: None, write=lambda pulls: KEPT_NOTE, folder=notes)
+            picture = prepare()["items"][0]["picture"]
+            self.assertEqual(picture.read_bytes(), b"taken")
+            picture.write_bytes(b"replaced")
+            self.assertEqual(prepare()["items"][0]["picture"].read_bytes(), b"replaced")
+            [preview] = notes.rglob("preview.html")
+            self.assertIn(picture.name, preview.read_text(encoding="utf-8"))
+
+    def test_a_note_goes_out_with_its_picture_or_without_one_when_the_upload_fails(self):
+        pictured = {**KEPT_NOTE, "items": [{**KEPT_NOTE["items"][0], "picture": Path("any.jpg")}]}
+        [(_, sent)], _ = self.announced(pictured, upload=lambda config, path: "picture-id")
+        self.assertEqual(sent["items"], [{**NOTE["items"][0], "imageId": "picture-id"}])
+
+        def refused(config, path):
+            raise OSError("401")
+        [(action, sent)], lines = self.announced(pictured, upload=refused)
+        self.assertEqual((action, sent), ("publish", NOTE))
+        self.assertTrue(lines[0].startswith("주의"))
+
+    def test_the_picture_command_sends_the_token_and_the_whole_picture(self):
+        got = []
+
+        class Api(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                body = self.rfile.read(int(self.headers["Content-Length"]))
+                got.append((self.path, self.headers["Authorization"], self.headers["Content-Type"], body))
+                self.send_response(201)
+                self.end_headers()
+                self.wfile.write(b'{"id":"picture-id"}')
+
+            def log_message(self, *_):
+                pass
+        server = http.server.HTTPServer(("127.0.0.1", 0), Api)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        picture = bytes(range(256)) * 400
+        with unittest.mock.patch.object(deploy, "API_PORT", server.server_port):
+            command = deploy.picture_command()
+        self.assertNotIn("synthetic-token", command)
+        ran = subprocess.run(["sh", "-c", command], input=deploy.picture_request(picture, "synthetic-token"), capture_output=True, timeout=30)
+        self.assertEqual((ran.stdout, got), (b'{"id":"picture-id"}', [("/internal/v1/release-notes/images", "Bearer synthetic-token", "image/jpeg", picture)]), ran.stderr)
 
     def test_a_writer_that_fails_does_not_stop_the_deploy(self):
         def broken(pulls):
             raise deploy.release_notes.WriterFailed("답 없음")
         with tempfile.TemporaryDirectory() as folder:
-            self.assertIsNone(deploy.prepare_note(OTHER, SHA, Recorder(), lambda line: None, write=broken, folder=Path(folder)))
+            self.assertIsNone(deploy.prepare_note(OTHER, SHA, [], Recorder(), lambda line: None, write=broken, folder=Path(folder)))
 
     def test_a_failed_tag_or_note_only_warns(self):
         lines = []
@@ -363,7 +415,7 @@ class Orchestration(unittest.TestCase):
         self.streamed = []
         self.sent = []
         self.send = lambda config, version, action, note: self.sent.append((action, note)) or "201"
-        self.prepare = lambda base, sha, runner, say: NOTE
+        self.prepare = lambda base, sha, runs, runner, say: NOTE
 
     def tearDown(self):
         self.tmp.cleanup()

@@ -1,11 +1,14 @@
 import type { Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
+import type { Screen } from "../src/api/generated/Screen";
 import { DEFAULT_ORDER_SETTINGS } from "../src/layout/windows/orderSettings";
 import type { WindowKind } from "../src/layout/kinds";
 import { whaleSummaryOf } from "../src/test/whaleSummary";
-import { expect, type Scenario } from "./harness";
+import { serveRankings } from "./fixtures/ranking-data";
+import { allResult, readyStatus, screenerScenario } from "./fixtures/screener";
+import { DEFAULT_LAYOUT_ID, expect, type Scenario } from "./harness";
 import { BASE, CODE, FUNDAMENTAL_FIGURES, HELD, openOrder, orderConnected, ordersOn, otherAccount, pinQuote, seedDirectRig, snapshot, tradingApi } from "./order-window";
-import { serveMarketData, serveWindowData } from "./ui-audit-data";
+import { seedWatchlist, serveMarketData, serveWindowData } from "./ui-audit-data";
 import { CHART_SETTINGS, serveBrokers, serveIndexBars, servePremarket, serveSimilar, serveTapeBooks, TAPE_CODES } from "./window-style-data";
 
 export interface Size { readonly w: number; readonly h: number }
@@ -21,6 +24,12 @@ export interface WindowScene {
 }
 
 export const DEFAULT_CLOCK = "20261109100000";
+export const STAGE_VIEWPORT = { width: 1600, height: 1000 };
+const STAGE = { w: STAGE_VIEWPORT.width - 122, h: STAGE_VIEWPORT.height - 86 };
+
+export const clockMs = (clock: string): number =>
+  Date.parse(`${clock.slice(0, 4)}-${clock.slice(4, 6)}-${clock.slice(6, 8)}T${clock.slice(8, 10)}:${clock.slice(10, 12)}:${clock.slice(12, 14)}+09:00`);
+
 export const CHART_WINDOW: LayoutWindow = { id: "cell-0", link: "a", kind: "chart", symbol: "005930", venue: "combined", period: "D", chartSettings: CHART_SETTINGS };
 
 const serveMarket = (scenario: Scenario) => { serveMarketData(scenario); pinQuote(scenario, "005930", 70_000); };
@@ -112,3 +121,101 @@ export const SCENES: readonly WindowScene[] = [
   { name: "지수 당일", kind: "index_intraday", size: { w: 457, h: 425 }, window: { id: "index_intraday", link: "a", kind: "index_intraday" }, prepare: (_page, scenario) => serveIndexBars(scenario), ready: async (page) => { await expect(page.locator("[data-index-intraday-window] [data-series-line]")).toHaveCount(2); } },
   { name: "일별 투자자", kind: "investors", size: { w: 549, h: 565 }, window: { id: "investors", link: "a", kind: "investors" }, prepare: (_page, scenario) => serveWindowData(scenario), ready: async (page) => { await expect(page.getByTestId("investors-row").first()).toBeVisible(); } },
 ];
+
+const BASELINE_SCREEN: Screen = {
+  id: "baseline-check",
+  name: "기준선 시험",
+  markets: [],
+  exclude: [],
+  conditions: [{ kind: "new_high", period: "D", field: "close", n: 1, recentBars: 1 }],
+};
+
+export const EXTRA_SCENES: readonly WindowScene[] = [
+  {
+    name: "관심종목",
+    kind: "watchlist",
+    size: { w: 300, h: 520 },
+    window: { id: "watchlist", link: "a", kind: "watchlist" },
+    prepare: (_page, scenario) => {
+      seedWatchlist(scenario);
+      serveMarketData(scenario);
+    },
+    ready: async (page) => {
+      await expect(page.getByRole("complementary", { name: "관심종목" }).locator("li[data-code]").first()).toBeVisible();
+    },
+  },
+  {
+    name: "조건검색",
+    kind: "screener",
+    size: { w: 360, h: 520 },
+    window: { id: "screener", link: "a", kind: "screener" },
+    prepare: (_page, scenario) => {
+      serveMarketData(scenario);
+      scenario.documents.saveScreens({ screens: [BASELINE_SCREEN], revision: 1 });
+      screenerScenario(scenario, { status: readyStatus(), result: allResult() });
+    },
+    ready: async (page) => {
+      await expect(page.locator("aside[aria-label='조건검색'] tbody tr[data-code]").first()).toBeVisible();
+    },
+  },
+  {
+    name: "순위",
+    kind: "ranking",
+    size: { w: 380, h: 520 },
+    window: {
+      id: "ranking",
+      link: "a",
+      kind: "ranking",
+      ranking: { kind: "tradeAmount", market: "all", venue: "combined", excludes: { etfEtn: true, preferred: false }, excludeManaged: false },
+    },
+    prepare: (_page, scenario) => {
+      serveMarketData(scenario);
+      serveRankings(scenario);
+    },
+    ready: async (page) => {
+      const ranking = page.getByTestId("ranking-window");
+      await expect(ranking).toBeVisible();
+      await expect(ranking.getByTestId("ranking-row").first()).toBeVisible();
+    },
+  },
+  {
+    name: "뉴스",
+    kind: "news",
+    size: { w: 380, h: 520 },
+    window: { id: "news", link: "a", kind: "news" },
+    prepare: (_page, scenario) => serveMarketData(scenario),
+    ready: async (page) => {
+      await expect(page.locator(".news-window [data-testid='news-toolbar']")).toBeVisible();
+    },
+  },
+  {
+    name: "일반주문",
+    kind: "normal_order",
+    size: { w: 360, h: 640 },
+    window: { id: "normal_order", link: "a", kind: "normal_order" },
+    prepare: orderPrepare,
+    ready: async (page) => {
+      const normalOrder = page.getByTestId("normal-order-window");
+      await expect(normalOrder).toBeVisible();
+      await expect(normalOrder.locator(".no-hint").first()).toBeVisible();
+    },
+  },
+];
+
+export function placeOnCanvas(scenario: Scenario, windows: LayoutWindow[], target: string, size: Size): void {
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  const rects: Record<string, { x: number; y: number; w: number; h: number }> = {};
+  for (const window of windows) {
+    rects[window.id] = window.id === target
+      ? { x: 0, y: 0, w: size.w / STAGE.w, h: size.h / STAGE.h }
+      : { x: 0.62, y: 0.02, w: 0.36, h: 0.4 };
+  }
+  scenario.documents.saveLayout({
+    ...layout,
+    windows,
+    placement: { v: 1, dock: null, canvas: { rects, order: Object.keys(rects) } },
+    revision: layout.revision + 1,
+  });
+  const state = scenario.documents.uiState();
+  scenario.documents.saveUiState({ ...state, placementMode: "canvas", revision: state.revision + 1 });
+}

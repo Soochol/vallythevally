@@ -8,6 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PROMPT_FILE = Path(__file__).with_name("release-notes-writer.md")
 PLACES_FILE = ROOT / "web/src/features/whats-new/releasePlaces.json"
+SCENES_FILE = ROOT / "web/e2e/release-scenes.json"
 FORBIDDEN_FILE = ROOT / "web/src/lib/forbiddenPublicCopy.json"
 MODEL = "claude-sonnet-5-6"
 WRITER_TIMEOUT_SECONDS = 300
@@ -29,9 +30,13 @@ def places():
     return json.loads(PLACES_FILE.read_text(encoding="utf-8"))
 
 
+def special_scenes():
+    return {scene: label for scene, label in json.loads(SCENES_FILE.read_text(encoding="utf-8")).items() if "+" in scene}
+
+
 def schema():
     text = {"type": "string"}
-    fields = {"kind": {"type": "string", "enum": list(KINDS)}, "title": text, "body": text, "place": {"type": "string", "enum": ["", *places()]}, "pulls": {"type": "array", "items": {"type": "integer"}}}
+    fields = {"kind": {"type": "string", "enum": list(KINDS)}, "title": text, "body": text, "place": {"type": "string", "enum": ["", *places()]}, "scene": {"type": "string", "enum": ["", *special_scenes()]}, "pulls": {"type": "array", "items": {"type": "integer"}}}
     item = {"type": "object", "properties": fields, "required": list(fields), "additionalProperties": False}
     return {"type": "object", "properties": {"items": {"type": "array", "maxItems": MAX_ITEMS, "items": item}}, "required": ["items"], "additionalProperties": False}
 
@@ -70,13 +75,15 @@ def problems(items, numbers):
             found.append(f"{index}번: 코드 표시·주소·PR 번호·줄바꿈을 쓰지 않습니다")
         if item["place"] and item["place"] not in known:
             found.append(f"{index}번: 여는 화면이 목록에 없습니다")
+        if item["scene"] and item["scene"].split("+")[0] != item["place"]:
+            found.append(f"{index}번: 장면이 여는 화면과 맞지 않습니다")
         if not item["pulls"] or not set(item["pulls"]) <= numbers:
             found.append(f"{index}번: 근거 PR 번호가 맞지 않습니다")
     return found
 
 
 def prompt_for(pulls):
-    lines = ["[여는 화면]", *(f"{place} {label}" for place, label in places().items()), "", "[머지된 PR]"]
+    lines = ["[여는 화면]", *(f"{place} {label}" for place, label in places().items()), "", "[따로 찍은 장면]", *(f"{scene} {label}" for scene, label in special_scenes().items()), "", "[머지된 PR]"]
     for pull in pulls:
         lines += [f"PR {pull['number']}: {pull['title']}", pull["body"][:MAX_PULL_BODY], "---"]
     return "\n".join(lines)
@@ -96,7 +103,7 @@ def write(pulls, asking=ask):
         raise WriterFailed("; ".join(wrong)[:300])
     return {
         "big": any(item["kind"] != "fixed" for item in items),
-        "items": [{"kind": item["kind"], "title": item["title"].strip(), "body": item["body"].strip(), "place": item["place"] or None, "imageId": None} for item in items],
+        "items": [{"kind": item["kind"], "title": item["title"].strip(), "body": item["body"].strip(), "place": item["place"] or None, "scene": item["scene"] or item["place"] or None} for item in items],
     }
 
 

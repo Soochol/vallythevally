@@ -21,7 +21,10 @@ const JSON_BODY_LIMIT: usize = 64 * 1024;
 const X_CONTENT_TYPE_OPTIONS: HeaderName = HeaderName::from_static("x-content-type-options");
 
 pub(crate) fn routes() -> Router<Arc<AppState>> {
-    let images = Router::new().route("/v1/ops/release-notes/images", post(upload_image)).layer(DefaultBodyLimit::max(IMAGE_BODY_LIMIT));
+    let images = Router::new()
+        .route("/v1/ops/release-notes/images", post(upload_image))
+        .route("/internal/v1/release-notes/images", post(add_image))
+        .layer(DefaultBodyLimit::max(IMAGE_BODY_LIMIT));
     Router::new()
         .route("/v1/release-notes", get(list))
         .route("/v1/release-notes/marks", post(mark))
@@ -126,12 +129,21 @@ async fn ops_retract(State(state): Shared, Path(version): Path<String>, headers:
 async fn upload_image(State(state): Shared, headers: HeaderMap, body: Bytes) -> Result<(StatusCode, Json<ReleaseImageResponse>), ApiError> {
     operator(&state, &headers).await?;
     state.require_same_origin(&headers)?;
+    keep_image(&state, &headers, &body).await
+}
+
+async fn add_image(State(state): Shared, headers: HeaderMap, body: Bytes) -> Result<(StatusCode, Json<ReleaseImageResponse>), ApiError> {
+    require_catalog_token(&state, &headers)?;
+    keep_image(&state, &headers, &body).await
+}
+
+async fn keep_image(state: &AppState, headers: &HeaderMap, body: &Bytes) -> Result<(StatusCode, Json<ReleaseImageResponse>), ApiError> {
     let format = headers
         .get(CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
         .and_then(ImageFormat::from_content_type)
         .ok_or_else(ApiError::unsupported_image_type)?;
-    let clean = sanitize_image(format, &body).map_err(|error| match error {
+    let clean = sanitize_image(format, body).map_err(|error| match error {
         ImageError::TooLarge => ApiError::payload_too_large("이미지는 5MiB 이하여야 합니다"),
         ImageError::Invalid(reason) => ApiError::invalid_request(reason),
     })?;
