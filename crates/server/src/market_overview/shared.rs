@@ -51,20 +51,21 @@ pub(super) fn samples_with_broker<H: OverviewHost + ?Sized>(host: &H, now: KstTi
     }
 }
 
-pub(super) fn previous_samples_with_broker<H: OverviewHost + ?Sized>(host: &H, now: KstTime, market: Market) -> Option<(KstDate, Vec<Sample>, Broker)> {
+pub(super) async fn previous_trading_day_samples_with_broker<H: OverviewHost + ?Sized>(host: &H, now: KstTime, market: Market) -> Option<(KstDate, Vec<Sample>, Broker)> {
     let today = observation_day(now);
-    let shared_prev = if host.overview_shared().is_enabled() {
-        host.overview_shared().market_samples.latest_before(today).and_then(|loaded| {
-            let filtered = loaded.samples_for(market);
-            (!filtered.is_empty()).then(|| (loaded.day, filtered, broker(host)))
-        })
-    } else {
-        None
-    };
-    let local_prev = if host.operator_sources().is_some() {
-        host.overview_book().samples.previous_samples(now, market).map(|(day, samples)| (day, samples, host.overview_broker()))
-    } else {
-        None
+    let mut shared_loaded = host.overview_shared().is_enabled().then(|| host.overview_shared().market_samples.latest_before(today)).flatten();
+    while let Some(loaded) = &shared_loaded
+        && !host_is_trading_day(host, loaded.day).await
+    {
+        shared_loaded = host.overview_shared().market_samples.latest_before(loaded.day);
+    }
+    let shared_prev = shared_loaded.and_then(|loaded| {
+        let filtered = loaded.samples_for(market);
+        (!filtered.is_empty()).then(|| (loaded.day, filtered, broker(host)))
+    });
+    let local_prev = match host.operator_sources().and_then(|_| host.overview_book().samples.previous_samples(now, market)) {
+        Some((day, samples)) if host_is_trading_day(host, day).await => Some((day, samples, host.overview_broker())),
+        _ => None,
     };
     match (shared_prev, local_prev) {
         (Some(shared), Some(local)) if local.0 > shared.0 => Some(local),

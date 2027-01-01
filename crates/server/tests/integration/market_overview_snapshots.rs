@@ -1017,6 +1017,42 @@ async fn regular_derived_http_response_filters_0859_premarket_boards_and_falls_b
 }
 
 #[tokio::test]
+async fn own_samples_dated_on_a_holiday_do_not_hide_the_shared_samples_of_the_last_trading_day() {
+    let last_trading_day = KstDate::new(2026, 12, 30).unwrap();
+    let year_end = last_trading_day.add_days(1);
+    let new_year = year_end.add_days(1);
+    let investors = |day: KstDate, foreign_eok: i64| Sample {
+        at: at(day, 13, 0, 0).unix(),
+        received_at: at(day, 13, 0, 0).unix(),
+        market: Market::Kospi,
+        value: SampleValue::Investors { individual_eok: -foreign_eok, foreign_eok, institution_eok: 0, institution_detail: None },
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let h = Harness::boot(&tmp.path().join("holiday.db"), at(new_year, 12, 0, 0), &[]).await;
+    let calendar = h.shared.join("calendar");
+    std::fs::create_dir_all(&calendar).unwrap();
+    std::fs::write(calendar.join("holidays-2026.json"), r#"{"version":1,"year":2026,"holidays":[{"date":20260101}]}"#).unwrap();
+    std::fs::write(calendar.join("holidays-2027.json"), r#"{"version":1,"year":2027,"holidays":[{"date":20270101}]}"#).unwrap();
+    h.state.collector_paths.configure(server::shared_data::CollectorPaths::shared_only(h.shared.clone()));
+    write_samples_file(&h.shared, last_trading_day, &[investors(last_trading_day, 700)]);
+    h.poll().await;
+    let own_samples = tmp.path().join("own-samples");
+    std::fs::create_dir_all(&own_samples).unwrap();
+    std::fs::write(own_samples.join("20261231.jsonl"), format!("{}\n", serde_json::to_string(&investors(year_end, 999)).unwrap())).unwrap();
+    h.state.market_overview.samples.open(own_samples, at(new_year, 12, 0, 0)).await;
+
+    let (status, flow) = h.get_operator("/api/market-overview/flow/intraday?market=kospi").await;
+    assert_eq!(status, 200, "{flow}");
+    assert_eq!((&flow["day"], &flow["snapshotDay"]), (&json!("2026-12-30"), &json!("2026-12-30")), "{flow}");
+    assert_eq!(flow["points"][0]["foreignEok"], 700, "{flow}");
+
+    write_samples_file(&h.shared, year_end, &[investors(year_end, 999)]);
+    h.poll().await;
+    let (_, flow) = h.get_operator("/api/market-overview/flow/intraday?market=kospi").await;
+    assert_eq!(flow["day"], "2026-12-30", "{flow}");
+}
+
+#[tokio::test]
 async fn holiday_intraday_flow_falls_back_to_shared_and_local_sample_files_when_sqlite_snapshot_is_empty() {
     let friday = day(2026, 11, 6);
     let saturday = day(2026, 11, 7);
