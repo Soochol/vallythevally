@@ -163,6 +163,7 @@ test("Alt+숫자로 페이지를 옮기고 다른 페이지의 ?도 단축키 �
   await open(page);
   await page.keyboard.press("Alt+Digit3");
   await expect.poll(() => new URL(page.url()).pathname).toBe("/heatmap");
+  await expect(page.getByRole("main", { name: "히트맵", exact: true })).toBeVisible();
   await page.keyboard.press("Shift+Slash");
   await expect(page.getByRole("dialog", { name: /단축키/ })).toBeVisible();
   await page.keyboard.press("Escape");
