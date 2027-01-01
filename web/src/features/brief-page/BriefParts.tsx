@@ -1,32 +1,31 @@
-import { createContext, type CSSProperties, type ReactNode, useContext, useMemo, useState } from "react";
+import { createContext, type ReactNode, useContext, useMemo, useState } from "react";
 import type { MarketBrief } from "../../api/generated/MarketBrief";
 import type { MarketBriefEvent } from "../../api/generated/MarketBriefEvent";
 import type { MarketBriefIssue } from "../../api/generated/MarketBriefIssue";
-import type { MarketBriefMove } from "../../api/generated/MarketBriefMove";
 import type { MarketBriefNote } from "../../api/generated/MarketBriefNote";
 import type { MarketBriefSource } from "../../api/generated/MarketBriefSource";
 import type { MarketBriefStock } from "../../api/generated/MarketBriefStock";
 import { signedRate, toneOf } from "../market-page/marketFormat";
-import { ArticleDialog } from "../news/ArticleDialog";
+import { ArticleDialog, type OpenArticle } from "../news/ArticleDialog";
 import { useSendSymbol } from "../pages/sendSymbol";
 import { TableHead } from "../ui/ColHead";
-import { scheduleDays, shadeOf, shortDay, sourceLabel, wonText } from "./briefModel";
+import { scheduleDays, shortDay, sourceLabel, wonText } from "./briefModel";
 
 interface Articles {
   readonly date: string;
   readonly byId: ReadonlyMap<string, MarketBriefSource>;
-  readonly open: (source: MarketBriefSource) => void;
+  readonly open: (article: OpenArticle) => void;
 }
 
 const ArticlesContext = createContext<Articles | null>(null);
 
 export function BriefArticles({ brief, children }: { readonly brief: MarketBrief; readonly children: ReactNode }) {
-  const [opened, setOpened] = useState<MarketBriefSource | null>(null);
+  const [opened, setOpened] = useState<OpenArticle | null>(null);
   const articles = useMemo(() => ({ date: brief.date, byId: new Map(brief.sources.map((source) => [source.id, source])), open: setOpened }), [brief]);
   return (
     <ArticlesContext value={articles}>
       {children}
-      {opened !== null && <ArticleDialog title={opened.label} from={sourceLabel(opened, brief.date)} article={opened.article} onClose={() => setOpened(null)} />}
+      {opened !== null && <ArticleDialog {...opened} onClose={() => setOpened(null)} />}
     </ArticlesContext>
   );
 }
@@ -43,9 +42,13 @@ export function Sources({ ids }: { readonly ids: readonly string[] }) {
   if (sources.length === 0) return null;
   return (
     <span className="brief-sources">
-      {sources.map((source) => (
-        <button key={source.id} type="button" aria-label={`${sourceLabel(source, date)} ${source.label}`} onClick={() => open(source)}>{source.press}</button>
-      ))}
+      {sources.map(({ article, ...source }) => {
+        const from = sourceLabel(source, date);
+        const label = `${from} ${source.label}`;
+        return "link" in article
+          ? <a key={source.id} href={article.link} target="_blank" rel="noreferrer" aria-label={`${label} 새 탭`}>{source.press}</a>
+          : <button key={source.id} type="button" aria-label={label} onClick={() => open({ title: source.label, from, article })}>{source.press}</button>;
+      })}
     </span>
   );
 }
@@ -75,11 +78,6 @@ export function BriefSection({ title, note, children }: SectionProps) {
       {children}
     </section>
   );
-}
-
-export function Moves({ moves }: { readonly moves: readonly MarketBriefMove[] }) {
-  if (moves.length === 0) return null;
-  return <p className="brief-moves">{moves.map(({ name, percent }) => <span key={name}>{name} <Rate value={percent} /></span>)}</p>;
 }
 
 export function StockRates({ stocks }: { readonly stocks: readonly MarketBriefStock[] }) {
@@ -132,10 +130,6 @@ export function TableSection({ title, columns: [name, ...values], rows }: TableP
     </BriefSection>
   );
 }
-
-export const Shade = ({ value, children }: { readonly value: number; readonly children?: ReactNode }) => (
-  <span className="brief-shade" data-tone={toneOf(value)} style={{ "--brief-shade": `${shadeOf(value)}%` } as CSSProperties}>{children}</span>
-);
 
 export function Schedule({ events }: { readonly events: readonly MarketBriefEvent[] }) {
   if (events.length === 0) return null;

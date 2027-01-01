@@ -25,12 +25,51 @@ test("옆 막대에서 열면 그날 가장 늦은 시황이 보이고 시각을
   await expect(brief(page)).toContainText("기관 −1조 1,266억원");
 
   await slot(page, "장전").click();
-  await expect.poll(() => sections(page)).toEqual(["왜 이렇게 움직였나", "간밤 소식과 이어진 국내 종목", "장중 흐름", "미국 업종", "월가의 풀이", "그 밖의 소식", "일정"]);
+  await expect.poll(() => sections(page)).toEqual(["이어진 국내 종목", "해외 언론이 본 간밤", "그 밖의 소식", "일정"]);
   await expect(slot(page, "장전")).toContainText("07:00");
+  const [first, last, title] = await Promise.all([slot(page, "장전"), slot(page, "하루 마감"), brief(page).locator(".page-frame-title")].map((part) => part.boundingBox()));
+  expect(last?.x).toBe(first?.x);
+  expect(last?.y).toBeGreaterThan(first?.y ?? 0);
+  expect(title?.x).toBeGreaterThan((first?.x ?? 0) + (first?.width ?? 0));
   await expect(brief(page)).toContainText("미국장이 쉬어 11월 6일 금요일에 끝난 장입니다.");
   await expect(brief(page)).toContainText("4.06%+0.03%p");
-  await expect(page.getByRole("region", { name: "간밤 소식과 이어진 국내 종목" })).toContainText("국내 등락률은 11월 6일 금 정규장 종가");
+  await expect(brief(page)).toContainText("인용한 기사와 공시 3건");
+  await expect(page.getByRole("region", { name: "이어진 국내 종목" })).toContainText("11월 6일 금 정규장 종가");
   await expect(page.getByRole("region", { name: "일정" })).toContainText("11월 17일 화미정10월 합성수출한국");
+});
+
+test("장전 이야기의 줄을 누르면 그 대목이 펼쳐지고 해외 기사는 원문으로 잇는다", async ({ page, scenario }) => {
+  serveBriefs(scenario);
+  await page.goto("/brief?slot=06");
+  const story = page.getByRole("region", { name: "간밤의 이야기" });
+  await expect(story.getByRole("img")).toContainText("02:50 −0.60%");
+  const step = story.getByRole("button", { name: /합성 금속 관세가 먼저 나왔습니다/ });
+  await expect(step).toContainText("합성금속 +10.11%");
+  await expect(story.getByText("합성 정부가 관세를 정했습니다.")).toBeHidden();
+  await step.click();
+  await expect(story.getByText("합성 정부가 관세를 정했습니다.")).toBeVisible();
+  await expect(story.getByRole("link", { name: "합성타임스 05:31 Synthetic Metals Jump 새 탭" })).toHaveAttribute("href", "https://example.com/metals");
+
+  const linked = page.getByRole("region", { name: "이어진 국내 종목" });
+  await linked.getByRole("button", { name: /전선/ }).click();
+  await expect(linked.getByText("합성 금속이 전선의 재료입니다.")).toBeVisible();
+
+  await story.getByRole("img").hover({ position: { x: 1, y: 100 } });
+  await expect(page.locator(".tip-drop")).toContainText("10년 금리 4.02%");
+});
+
+test("장전 지표를 누르면 아래 그래프가 그 지표로 바뀌고 그래프가 없는 지표는 눌리지 않는다", async ({ page, scenario }) => {
+  serveBriefs(scenario);
+  await page.goto("/brief?slot=06");
+  const gauges = page.getByRole("group", { name: "그래프로 볼 지표" });
+  await expect(gauges.getByRole("button", { name: /합성500/ })).toHaveAttribute("aria-pressed", "true");
+  const before = await page.getByRole("img", { name: "합성500, 미국 10년 금리의 간밤 흐름" }).boundingBox();
+  await gauges.getByRole("button", { name: /유가/ }).click();
+  const oil = page.getByRole("img", { name: "유가(WTI)의 간밤 흐름" });
+  await expect(oil).toContainText("12:00 +2.50%");
+  await expect(oil).toContainText("정산가 기준");
+  expect((await oil.boundingBox())?.height).toBe(before?.height);
+  await expect(gauges.getByRole("button", { name: /원\/달러/ })).toBeDisabled();
 });
 
 test("장중 흐름에서 글을 가리키면 그래프의 번호가 켜지고 그래프를 가리키면 그 시각의 값이 뜬다", async ({ page, scenario }) => {

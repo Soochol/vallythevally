@@ -10,7 +10,7 @@ import urllib.request
 from compression import zstd
 
 PAGE_GAP_SECS = 1.0
-MAX_PAGES_PER_DAY = 90
+MAX_PAGES_PER_DAY = 220
 ARTICLE_CHARS = 2600
 LONG_ARTICLE_CHARS = 5000
 LONG_PRESS = "인포스탁"
@@ -232,19 +232,20 @@ def listed_names():
     return {row["code"]: row["name"] for row in rows}
 
 
-def overnight_news(port, previous, day, last):
-    start, end = datetime.date.fromisoformat(previous), datetime.date.fromisoformat(day)
+def overnight_news(port, since, day, last):
+    first_day, first_time = since.split(" ")
+    start, end = datetime.date.fromisoformat(first_day), datetime.date.fromisoformat(day)
     found = []
     for step in range((end - start).days + 1):
         current = (start + datetime.timedelta(days=step)).isoformat()
-        found += news_between(port, current, "20:00" if current == previous else "00:00", last if current == day else "23:59")
+        found += news_between(port, current, first_time if current == first_day else "00:00", last if current == day else "23:59")
     return found
 
 
 def collect(request):
     day, slot, port, last = request["date"], request["slot"], request["port"], request["last"]
     events = calendar(day)
-    if reason := closed_reason(day, events):
+    if slot != "06" and (reason := closed_reason(day, events)):
         raise Unready(f"{day}은 거래일이 아닙니다: {reason}")
     db = sqlite3.connect(f"file:{SHARED / 'history/history.db'}?mode=ro", uri=True)
     themes = [{"name": theme["name"], "symbols": theme["symbols"]} for theme in json.loads((SHARED / "recommended-themes.json").read_text())["themes"]]
@@ -258,7 +259,7 @@ def collect(request):
         "overview": {"previous": overview(previous)},
     }
     if slot == "06":
-        source["news"] = overnight_news(port, previous, day, last)
+        source["news"] = overnight_news(port, max(f"{previous} 20:00", request.get("since", "")), day, last)
         return source
     source["overview"]["today"] = overview(day)
     if slot == "16":

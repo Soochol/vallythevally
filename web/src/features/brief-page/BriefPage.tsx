@@ -6,7 +6,7 @@ import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { labelOfPage } from "../page-rail/pages";
 import { PageFrame } from "../pages/PageFrame";
 import { BriefArticles, Sources } from "./BriefParts";
-import { BRIEF_SLOTS, dateParam, dayTitle, shownBrief } from "./briefModel";
+import { BRIEF_SLOTS, citedCount, dateParam, dayTitle, shownBrief } from "./briefModel";
 import { ClosingBoard } from "./ClosingBoard";
 import { EveningBoard } from "./EveningBoard";
 import { MorningBoard } from "./MorningBoard";
@@ -29,12 +29,14 @@ function BriefBoard({ brief: { board } }: { readonly brief: MarketBrief }) {
 function BriefBody({ brief }: { readonly brief: MarketBrief }) {
   return (
     <BriefArticles brief={brief}>
-      <header className="brief-head">
-        <h2 className="page-frame-title">{brief.headline}</h2>
-        <p>{brief.summary.text} <Sources ids={brief.summary.sources} /></p>
-      </header>
-      <BriefBoard brief={brief} />
-      <footer className="brief-note">근거 기사와 공시 {brief.sources.length}건 · 기사와 공시, 시세를 바탕으로 쓴 글입니다. 투자 권유가 아닙니다.</footer>
+      <article className="brief-body">
+        <header className="brief-head">
+          <h2 className="page-frame-title">{brief.headline}</h2>
+          <p>{brief.summary.text} <Sources ids={brief.summary.sources} /></p>
+        </header>
+        <BriefBoard brief={brief} />
+        <footer className="brief-note">인용한 기사와 공시 {citedCount(brief)}건 · 기사와 공시, 시세를 바탕으로 쓴 글입니다. 투자 권유가 아닙니다.</footer>
+      </article>
     </BriefArticles>
   );
 }
@@ -57,14 +59,16 @@ export function BriefPage() {
           <b>{dayTitle(date)}</b>
           <button type="button" className="icon-btn" aria-label="다음 시황" disabled={next === null} onClick={() => next !== null && go(next)}><ChevronRightIcon size={16} /></button>
         </nav>
-        <div className="brief-slots" role="group" aria-label="시황 시각">
-          {BRIEF_SLOTS.map(({ slot, time, name }) => (
-            <button key={slot} type="button" aria-pressed={shown?.board.slot === slot} disabled={!briefs.some((brief) => brief.board.slot === slot)} onClick={() => go(date, slot)}>
-              <time>{time}</time>{name}
-            </button>
-          ))}
+        <div className="brief-layout">
+          <div className="brief-slots" role="group" aria-label="시황 시각">
+            {BRIEF_SLOTS.map(({ slot, time, name }) => (
+              <button key={slot} type="button" aria-pressed={shown?.board.slot === slot} disabled={!briefs.some((brief) => brief.board.slot === slot)} onClick={() => go(date, slot)}>
+                <time>{time}</time>{name}
+              </button>
+            ))}
+          </div>
+          {shown === undefined ? <EmptyState title="이 날에 나온 시황이 없습니다" /> : <BriefBody key={`${shown.date}${shown.board.slot}`} brief={shown} />}
         </div>
-        {shown === undefined ? <EmptyState title="이 날에 나온 시황이 없습니다" /> : <BriefBody key={`${shown.date}${shown.board.slot}`} brief={shown} />}
       </div>
     );
   };

@@ -6,13 +6,15 @@ import brief_checks
 import brief_facts
 import brief_flow
 import brief_shape
+import us_market
 import writer
 
 GUIDES = Path(__file__).resolve().parents[1]
 WRITER_MODEL = "claude-sonnet-5-6"
 CHECKER_MODEL = "claude-opus-5-6"
 LAST_NEWS = {"06": "06:50", "16": "15:58", "20": "19:58"}
-MOST_PICKS = {"06": 18, "16": 26, "20": 18}
+MOST_PICKS = {"06": 30, "16": 26, "20": 18}
+ABROAD_PICKS = 18
 ROUND_PICKS = 40
 TITLES_AT_ONCE = 2200
 MOST_REWRITES = 3
@@ -58,6 +60,15 @@ def pick_reasons(news, date, ask, stocks, model=WRITER_MODEL):
     return [news[number - 1] for number in dict.fromkeys(reply["picks"]) if 1 <= number <= len(news)], [cost]
 
 
+def pick_abroad(news, date, ask, wanted, model=WRITER_MODEL):
+    if not news:
+        return [], []
+    asked = "".join(f"\n{name}: {', '.join(listed)}" for name, listed in wanted.items() if listed)
+    titles = "\n".join(f"{title_line(number, item)} | {item['body'][:200]}" for number, item in enumerate(news, 1))
+    reply, cost = ask(model, f"날짜: {date}{asked}\n고를 개수: 많아야 {ABROAD_PICKS}건\n\n[기사 제목과 요약]\n{titles}", (GUIDES / "abroad-picker.md").read_text(), brief_shape.picks_schema(ABROAD_PICKS))
+    return [news[number - 1] for number in dict.fromkeys(reply["picks"]) if 1 <= number <= len(news)], [cost]
+
+
 def article_texts(articles):
     return {f"N{number}": f"{item['date']} {item['time'][:5]} {item['pressName']} | {item['title']}\n{item['body']}" for number, item in enumerate(articles, 1)}
 
@@ -75,7 +86,7 @@ def material(source, facts, articles):
 def write_brief(source, model=WRITER_MODEL, checker=CHECKER_MODEL, ask=writer.ask):
     slot, facts, articles = source["slot"], fact_texts(source), article_texts(source["articles"])
     texts, given = {**facts, **articles}, material(source, facts, articles)
-    schema = brief_shape.schema(slot, [theme["name"] for theme in source["themes"]], bool(brief_flow.session(source)[1]))
+    schema = brief_shape.schema(slot, [theme["name"] for theme in source["themes"]], bool(brief_flow.session(source)[1]), list(us_market.figure_values(source["us"])) if slot == "06" else None)
     spent = []
 
     def written(prompt):
@@ -90,7 +101,7 @@ def write_brief(source, model=WRITER_MODEL, checker=CHECKER_MODEL, ask=writer.as
         spent.append({**cost, "role": "checker"})
         wrong = brief_checks.problems(brief, texts, source) + [(item["where"], f"\"{item['quote']}\": {item['problem']}") for item in reply["problems"]]
         missed = [f"빠진 큰 소식 {item['source']}: {item['why']}" for item in reply["missed"] if item["source"] in articles]
-        return {"brief": brief, "wrong": wrong, "missed": missed + brief_checks.unsaid_large_tech(brief, source, articles) + brief_checks.unsaid_themes(brief, source, articles), "style": brief_checks.style(brief)}
+        return {"brief": brief, "wrong": wrong, "missed": missed + brief_checks.unsaid_large_tech(brief, source, articles) + brief_checks.unsaid_themes(brief, source, articles) + brief_checks.unsaid_gauges(brief, source), "style": brief_checks.style(brief)}
 
     def left(attempt):
         return len(attempt["wrong"]), len(attempt["missed"]), len(attempt["style"])
@@ -105,7 +116,7 @@ def write_brief(source, model=WRITER_MODEL, checker=CHECKER_MODEL, ask=writer.as
     return {
         "date": source["date"], "slot": slot, "model": model, "checker": checker, "held": brief_shape.must_hold(best["brief"], failed),
         "brief": brief_shape.without(best["brief"], failed), "facts": facts,
-        "articles": {f"N{number}": {key: item[key] for key in ("date", "time", "pressName", "title", "seq", "pressCode", "categoryCode")} for number, item in enumerate(source["articles"], 1)},
+        "articles": {f"N{number}": {key: item[key] for key in ("date", "time", "pressName", "title", "seq", "pressCode", "categoryCode", "link") if key in item} for number, item in enumerate(source["articles"], 1)},
         "problems": {"rounds": [left(attempt) for attempt in attempts], "first": [list(problem) for problem in attempts[0]["wrong"]], "final": [list(problem) for problem in best["wrong"]], "missed": best["missed"], "style": [list(problem) for problem in best["style"]]},
         "attempts": spent,
     }

@@ -2,7 +2,9 @@ import type { MarketBrief } from "../../api/generated/MarketBrief";
 import type { MarketBriefBoard } from "../../api/generated/MarketBriefBoard";
 import type { MarketBriefEvent } from "../../api/generated/MarketBriefEvent";
 import type { MarketBriefFlow } from "../../api/generated/MarketBriefFlow";
+import type { MarketBriefFigure } from "../../api/generated/MarketBriefFigure";
 import type { MarketBriefGauge } from "../../api/generated/MarketBriefGauge";
+import type { MarketBriefMoment } from "../../api/generated/MarketBriefMoment";
 import type { MarketBriefSource } from "../../api/generated/MarketBriefSource";
 import { MINUS } from "../../lib/format";
 import { formatLevel, signedRate } from "../market-page/marketFormat";
@@ -17,6 +19,7 @@ export const BRIEF_SLOTS = [
 
 const DAY_MINUTES = 1440;
 const AXIS_STEPS = 3;
+const NIGHT_AXIS_STEPS = 2;
 const TIGHT_MINUTES = 24;
 
 const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"] as const;
@@ -35,9 +38,19 @@ export function shownBrief(briefs: readonly MarketBrief[], slot: string | null):
   return briefs.find((brief) => brief.board.slot === slot) ?? briefs.at(-1);
 }
 
-export function sourceLabel(source: MarketBriefSource, date: string): string {
+export function sourceLabel(source: Pick<MarketBriefSource, "date" | "time" | "press">, date: string): string {
   const day = source.date === date ? "" : `${Number(source.date.slice(5, 7))}/${Number(source.date.slice(8))} `;
   return `${source.press} ${day}${source.time}`;
+}
+
+function citedIds(part: unknown): readonly string[] {
+  if (typeof part !== "object" || part === null) return [];
+  return Object.entries(part).flatMap(([key, value]) => (key === "sources" && Array.isArray(value) ? value : citedIds(value)));
+}
+
+export function citedCount({ summary, board, sources }: Pick<MarketBrief, "summary" | "board" | "sources">): number {
+  const cited = new Set(citedIds([summary, board]));
+  return sources.filter(({ id }) => cited.has(id)).length;
 }
 
 export function gaugeText({ unit, value, change }: MarketBriefGauge): { readonly value: string; readonly change: string } {
@@ -52,8 +65,6 @@ export function gaugeText({ unit, value, change }: MarketBriefGauge): { readonly
       return { value: `$${formatLevel(value)}`, change: signedRate(change) };
   }
 }
-
-export const shadeOf = (percent: number): number => Math.min(70, Math.round(8 + Math.abs(percent) * 11));
 
 export interface ScheduleDay {
   readonly day: string;
@@ -108,6 +119,73 @@ export function flowPlot({ opened, lines, beats }: MarketBriefFlow): FlowPlot {
     paths: lines.map(({ path }) => path.map(([minute, value], index) => `${index === 0 ? "M" : "L"}${shareOf(minute).toFixed(2)} ${yOf(value).toFixed(2)}`).join("")),
     marks,
     axis: Array.from({ length: AXIS_STEPS + 1 }, (_, step) => clockText(opened, Math.round((minutes / AXIS_STEPS) * step))),
+  };
+}
+
+export const figureText = ({ kind, value }: MarketBriefFigure): string => (kind === "level" ? `${formatLevel(value)}%` : signedRate(value));
+
+type Path = readonly (readonly [minute: number, value: number])[];
+
+function linePath(path: Path, minutes: number, heightOf: (value: number) => number): string {
+  return path.map(([minute, value], index) => `${index === 0 ? "M" : "L"}${((minute / minutes) * 100).toFixed(2)} ${heightOf(value).toFixed(2)}`).join("");
+}
+
+function heights(values: readonly number[]): (value: number) => number {
+  const highest = Math.max(...values);
+  const span = highest - Math.min(...values) || 1;
+  return (value) => ((highest - value) / span) * 100;
+}
+
+export interface NightMark {
+  readonly text: string;
+  readonly left: number;
+  readonly top: number;
+  readonly align: "start" | "center" | "end";
+}
+
+export interface NightPlot {
+  readonly opened: number;
+  readonly minutes: number;
+  readonly path: Path;
+  readonly line: string;
+  readonly zero: number | null;
+  readonly marks: readonly NightMark[];
+  readonly axis: readonly string[];
+  readonly under: { readonly gauge: MarketBriefGauge; readonly path: Path; readonly line: string } | null;
+}
+
+const alignAt = (left: number, inside: NightMark["align"]): NightMark["align"] => (left < 20 ? "start" : left > 75 ? "end" : inside);
+
+const farthest = (path: Path): number => path.reduce((best, point) => (Math.abs(point[1]) > Math.abs(best[1]) ? point : best))[0];
+
+export function nightPlot(gauge: MarketBriefGauge, gauges: readonly MarketBriefGauge[], moments: readonly MarketBriefMoment[]): NightPlot | null {
+  const { chart, unit } = gauge;
+  if (chart === null || chart.path.length === 0) return null;
+  const { opened, path } = chart;
+  const isYield = unit === "yield";
+  const rate = isYield ? undefined : gauges.find((other) => other.unit === "yield" && other.chart?.opened === opened);
+  const under = rate?.chart?.path ?? [];
+  const minutes = Math.max(1, ...[...path, ...under].map(([minute]) => minute));
+  const values = path.map(([, value]) => value);
+  const heightOf = heights(isYield ? values : [0, ...values]);
+  const peak = isYield ? null : farthest(path);
+  const markAt = (minute: number, text: string, inside: NightMark["align"]): NightMark => {
+    const left = (minute / minutes) * 100;
+    return { text: `${clockText(opened, minute)} ${text}`, left, top: heightOf(valueNear(path, minute) ?? 0), align: alignAt(left, inside) };
+  };
+  const told = (opened === gauges[0]?.chart?.opened ? moments : []).map(({ time, text }) => ({ minute: (minuteOf(time) - opened + DAY_MINUTES) % DAY_MINUTES, text })).filter(({ minute }) => minute <= minutes);
+  return {
+    opened,
+    minutes,
+    path,
+    line: linePath(path, minutes, heightOf),
+    zero: isYield ? null : heightOf(0),
+    marks: [
+      ...(peak === null ? [] : [markAt(peak, signedRate(valueNear(path, peak) ?? 0), "center")]),
+      ...told.map(({ minute, text }) => markAt(minute, text, peak !== null && minute < peak ? "end" : "start")),
+    ],
+    axis: Array.from({ length: NIGHT_AXIS_STEPS + 1 }, (_, step) => clockText(opened, Math.round((minutes / NIGHT_AXIS_STEPS) * step))),
+    under: rate === undefined || under.length === 0 ? null : { gauge: rate, path: under, line: linePath(under, minutes, heights(under.map(([, value]) => value))) },
   };
 }
 

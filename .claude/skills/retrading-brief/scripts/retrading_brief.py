@@ -3,7 +3,7 @@ import json
 import shlex
 import subprocess
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -13,6 +13,7 @@ import brief_facts
 import brief_shape
 import brief_writer
 import us_market
+import world_press
 import writer
 from retrading_story import KST, PREVIEW_PORT, SERVED_SHARED_DIR, save, ssh
 from stored_brief import NotPublishable, stored_brief
@@ -23,7 +24,7 @@ EMPTY_BODY = 150
 SYMBOL_NEWS = 12
 SLOT_NAMES = {"06": "장전", "16": "정규장 마감", "20": "하루 마감"}
 HEADINGS = {
-    "summary": "요약", "why": "왜 이렇게 움직였나", "korea": "간밤 소식과 이어진 국내 종목", "beats": "장중 흐름", "voices": "월가의 풀이",
+    "summary": "요약", "story": "간밤의 이야기", "abroad": "이야기에 붙는 해외 언론", "moments": "그래프에 적는 시각", "korea": "이어진 국내 종목", "world": "해외 언론이 본 간밤", "beats": "장중 흐름",
     "issues": "핵심 셋", "rest": "그 밖의 소식", "surges": "크게 오른 종목",
 }
 
@@ -86,6 +87,17 @@ def explain_surges(source, model):
     return [item for item in with_bodies(picked) if len(item["body"]) > EMPTY_BODY], spent
 
 
+def read_abroad(source, model, wanted):
+    last = f"{source['date']} {brief_writer.LAST_NEWS['06']}"
+    first = (datetime.strptime(last, "%Y-%m-%d %H:%M") - timedelta(days=1)).strftime("%Y-%m-%d %H:%M")
+    listed, failed = world_press.read(first, last)
+    if failed:
+        print(f"읽지 못한 해외 언론: {', '.join(failed)}")
+    picked, spent = brief_writer.pick_abroad(listed, source["date"], writer.ask, wanted, model)
+    print(f"해외 언론 {len(listed)}건에서 {len(picked)}건을 골랐습니다")
+    return picked, spent
+
+
 def prepare(args):
     if too_early(args.date, args.slot, datetime.now(KST)):
         raise SystemExit(f"{args.date} {args.slot}:00 시황은 {READY_FROM[args.slot]}부터 쓸 수 있습니다")
@@ -102,7 +114,13 @@ def prepare(args):
     prices = brief_facts.Prices(source)
     surged = [prices.names[code] for code, _ in brief_facts.surged_stocks(prices, prices.days[-1])] if args.slot == "16" else []
     themes = [f"{theme['name']} {brief_facts.percent_text(theme['median'])}" for theme in brief_facts.moved_themes(prices, prices.days[-1])] if args.slot == "16" else []
-    source["articles"], source["picking"] = read_articles(news, args.slot, args.date, args.model, {"크게 오른 종목": surged, "크게 움직인 테마": themes})
+    unusual = [brief_facts.unusual_text(entry) for entry in source["us"]["unusual"]] if args.slot == "06" else []
+    wanted = {"크게 오른 종목": surged, "크게 움직인 테마": themes, "평소보다 크게 움직인 지표": unusual}
+    source["articles"], source["picking"] = read_articles(news, args.slot, args.date, args.model, wanted)
+    if args.slot == "06":
+        more, spent = read_abroad(source, args.model, wanted)
+        source["articles"] += more
+        source["picking"] += spent
     if surged:
         more, spent = explain_surges(source, args.model)
         source["articles"] += more
