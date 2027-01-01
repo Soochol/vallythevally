@@ -217,7 +217,7 @@ test.describe("순매수 상위 종목 장중 잠정 집계 대기 안내", () =
   test.describe("장 마감 뒤 16:00", () => {
     test.use({ clockStart: "20261222160000" });
 
-    test("장 마감 뒤 네 목록이 비어 있으면 시장마다 종목이 없습니다를 보인다", async ({ page, scenario }) => {
+    test("장 마감 뒤 금액만 있고 네 목록이 비어 있으면 시장마다 종목별 자료가 아직 없습니다를 보인다", async ({ page, scenario }) => {
       scenario.on(
         (url) => url.pathname === "/api/market-overview/net-leaders",
         (request) => {
@@ -235,7 +235,7 @@ test.describe("순매수 상위 종목 장중 잠정 집계 대기 안내", () =
       for (let i = 0; i < 2; i++) {
         const empty = box.locator("section.iv-market").nth(i).locator('.ui-state[data-kind="none"]');
         await expect(empty).toBeVisible();
-        await expect(empty).toContainText("종목이 없습니다");
+        await expect(empty).toContainText("종목별 자료가 아직 없습니다");
       }
     });
   });
@@ -251,6 +251,7 @@ test.describe("390px", () => {
     await expect(page.getByTestId("phone-view-row").getByRole("tab")).toHaveText([
       "오늘",
       "시황",
+      "캘린더",
       "히트맵",
       "수급",
       "업종",

@@ -7,6 +7,9 @@ import type { PillOption } from "./MarketSection";
 
 export const NET_LEADERS_WAITING_TITLE = "장중 잠정 집계를 기다리는 중입니다";
 
+export const emptyLeadersNote = (amountEok: number | null): string =>
+  Math.round(amountEok ?? 0) === 0 ? "종목이 없습니다" : "종목별 자료가 아직 없습니다";
+
 export const NET_LEADER_INVESTORS: readonly PillOption<NetLeaderInvestor>[] = [
   { value: "foreign", label: "외국인" },
   { value: "institution", label: "기관 전체" },
