@@ -82,9 +82,16 @@
   @media (hover:hover) and (pointer:fine) {
     :is(.window-head, .tabbed-head-line) > .window-actions { position:absolute; inset:0 0 0 auto; box-sizing:border-box; max-width:100%; margin:0; padding:0 var(--s2) 0 var(--s5); background:linear-gradient(to right, transparent, color-mix(in srgb, var(--strip-cover) calc(var(--close-shown) * 100%), transparent) var(--s5)); pointer-events:none; }
     .window-actions > :not(.window-frame-ctl, .dock-restore) { opacity:var(--close-shown); }
+    .window-actions > .head-tools:has(> [data-head-on]) { opacity:1; --tool-shown:var(--close-shown); }
+    .window-actions > .head-tools > :not([data-head-on], [popover]) { opacity:var(--tool-shown, 1); }
     .window-actions :is(button, .head-tools, .tabbed-single-tab, [popover]) { pointer-events:auto; }
     :is(.window-head, .tabbed-head-line):has(> .window-actions :is(.window-frame-ctl > [aria-pressed=true], .dock-restore)) { padding-right:calc(var(--s5) * 3 + var(--s4)); }
-    :is(.window-head, .tabbed-head-line):has(> .head-lead-tools:not(:empty)) { padding-right:0; }
+    :is(.window-head, .tabbed-head-line):has(> .window-actions [data-head-on]) { --lit-slots:1; padding-right:calc((var(--lit-slots) + var(--restore-slot, 0)) * (var(--ctl-s) + var(--s1)) + var(--s3)); }
+    .tabbed-head-line:has(> .window-actions > .dock-restore) { --restore-slot:1; }
+    .tabbed-head-line:has(> .window-actions [data-clock-spin][data-head-on]) { --lit-slots:3; }
+    .window-head:has(> .window-actions [data-head-on]) { --lit-slots:4; }
+    .window-head:has(> .window-actions [data-clock-spin][data-head-on]) { --lit-slots:6; }
+    :is(.window-head, .tabbed-head-line):has(> .head-lead-tools:not(:empty)):has(> .window-actions) { padding-right:0; }
     :is(.window-head, .tabbed-head-line):has(> .head-lead-tools:not(:empty)) > .window-actions { position:relative; inset:auto; height:100%; padding-left:0; }
     .tabbed-head-line:has(> .head-lead-tools:not(:empty)) .tabbed-single-tab { display:none; }  }
   @media (hover:none), (pointer:coarse) {

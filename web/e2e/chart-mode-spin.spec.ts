@@ -237,7 +237,7 @@ test("과거 보기 칩의 고른 면은 과거 쪽에 멈춰 있다가 분봉 �
   await expect(chartFrame(page).locator(".chart-jump-chip")).toHaveCount(0);
 });
 
-test("prefers-reduced-motion: reduce에서는 모든 회전이 멈추고 활성 복기 단추는 눌린 상태와 진한 글자색을 유지한다", async ({ page, scenario }) => {
+test("prefers-reduced-motion: reduce에서는 모든 회전이 멈추고 활성 복기 단추는 눌린 상태와 진한 면을 유지한다", async ({ page, scenario }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   seedReplayWithLinkedChartAndOrder(scenario);
   await seedDirectRig(page, scenario);
@@ -255,7 +255,8 @@ test("prefers-reduced-motion: reduce에서는 모든 회전이 멈추고 활성 
   await expectClockSpin(toggle, null);
   await expectClockSpin(page.getByTestId("order-replay-exit"), null);
   await expect(toggle).toHaveAttribute("aria-pressed", "true");
-  await expect(toggle).toHaveCSS("color", await tokenColor(page, "--text"));
+  await expect(toggle).toHaveCSS("color", await tokenColor(page, "--accent-ink"));
+  await expect(toggle).toHaveCSS("background-color", await tokenColor(page, "--accent"));
 
   await enterPastView(page, pastDate, 1);
   await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
@@ -269,6 +270,60 @@ test("prefers-reduced-motion: reduce에서는 모든 회전이 멈추고 활성 
   await expect.poll(() => plateOf(chip)).toEqual({ side: "live", flow: "none" });
   held.reply({ body: { symbol: CODE, venue: "combined", period: "1m", bars: [], current: null, nextBefore: null, seq: null } });
 });
+
+for (const mode of ["window", "dock"] as const) {
+  for (const { width, lit } of [{ width: 360, lit: "chart-head-more" }, { width: 900, lit: "chart-replay-toggle" }] as const) {
+    test(`${mode} 폭 ${width}px 차트는 호가 복기 중에 마우스가 나가도 진한 단추 하나만 남긴다`, async ({ page, scenario }) => {
+      seedReplayScenario(scenario);
+      seedSingleChart(scenario, mode, "5m", width);
+      await openChart(page);
+      await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+      const frame = chartFrame(page);
+      const button = frame.getByTestId(lit);
+      const tools = frame.locator(".head-tools");
+      const periods = tools.locator(":scope > :first-child");
+      const more = lit === "chart-head-more";
+      const leave = async () => {
+        await button.blur();
+        await page.mouse.move(700, 880);
+      };
+
+      await frame.locator(".window-head, .tabbed-head-line").hover();
+      const before = (await button.boundingBox())!;
+      await button.click();
+      if (more) {
+        await page.getByTestId("chart-replay-toggle").click();
+        await page.keyboard.press("Escape");
+      }
+      await expect(chartReplayBar(page)).toBeVisible();
+      expect((await button.boundingBox())!.x).toBeCloseTo(before.x, 0);
+
+      const [face, ink] = [await tokenColor(page, "--accent"), await tokenColor(page, "--accent-ink")];
+      await leave();
+      await expect(periods).toHaveCSS("opacity", "0");
+      await expect(tools).toHaveCSS("opacity", "1");
+      await expect(button).toHaveCSS("opacity", "1");
+      await expect(button).toHaveCSS("background-color", face);
+      await expect(button).toHaveCSS("color", ink);
+      const title = (await frame.locator('[data-head-slot="title"]').boundingBox())!;
+      expect(title.x + title.width).toBeLessThanOrEqual((await button.boundingBox())!.x);
+
+      await button.hover();
+      await expect(periods).toHaveCSS("opacity", "1");
+      await expect(button).toHaveCSS("background-color", face);
+      await expect(button).toHaveCSS("color", ink);
+
+      await button.click();
+      if (more) {
+        await page.getByTestId("chart-replay-toggle").click();
+        await page.keyboard.press("Escape");
+      }
+      await leave();
+      await expect(tools).toHaveCSS("opacity", "0");
+      await expect(button).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    });
+  }
+}
 
 for (const mode of ["window", "dock"] as const) {
   for (const width of [480, 580, 620] as const) {

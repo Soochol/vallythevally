@@ -3,6 +3,7 @@
   :where(.workspace-stage, .code-stage) :where([popover]) { --r-s:4px; --r-m:6px; }
 }
 
+.window-actions button[data-head-on][data-head-on] { background:var(--accent) !important; color:var(--accent-ink) !important; }
 @media (hover:hover) and (pointer:fine) {
   .window-actions { position:relative; isolation:isolate; }
   .window-actions::before { content:""; position:absolute; top:calc(var(--plate-y, 0px) - var(--plate-h) / 2); right:var(--plate-end, 0px); width:var(--plate-w, 0px); height:var(--plate-h); border-radius:var(--r-round); background:var(--accent-soft); opacity:0; pointer-events:none; transition:opacity var(--dur) var(--ease); --plate-h:30px; }
