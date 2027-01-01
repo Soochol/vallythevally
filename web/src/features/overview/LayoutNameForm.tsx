@@ -4,7 +4,7 @@ import { layoutMenu, type LayoutNaming } from "../layouts/presentation";
 const NAMING_COPY: Record<LayoutNaming["operation"], { readonly title: string; readonly hint: string }> = {
   rename: { title: "이름 바꾸기", hint: "1~20자" },
   saveAs: { title: "다른 이름으로 저장", hint: "지금 화면을 새 레이아웃으로 저장합니다 · 1~20자" },
-  copy: { title: "사본 만들기", hint: "저장된 배치로 사본을 만듭니다 · 1~20자" },
+  copy: { title: "사본 만들기", hint: "서버에 저장된 배치로 사본을 만듭니다 · 1~20자" },
 };
 
 export function LayoutNameForm({ naming, busy }: { readonly naming: LayoutNaming; readonly busy: boolean }) {

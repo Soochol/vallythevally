@@ -1757,22 +1757,15 @@ test("종목·봉 주기·탭 포커스는 조용한 편집(hasDraft만 켜짐)�
   expect(state().dirty).toBe(true);
 });
 
-test("revert는 savedLayout으로 되돌리고 dirty·hasDraft·steps를 비운다", () => {
-  const id = firstChart().id;
+test("markServerDiffers는 화면을 그대로 두고 저장된 배치만 바꿔 변경됨을 켠다", () => {
   state().load(structuredClone(DEFAULT_LAYOUT));
-  const savedBefore = state().savedLayout;
-  state().setLink(id, "b", id);
-  state().openWindow("trades");
+  const shown = state().layout;
+  const older = { ...structuredClone(DEFAULT_LAYOUT), windows: DEFAULT_LAYOUT.windows.slice(0, 1) };
+  state().markServerDiffers(older);
+  expect(state().layout).toBe(shown);
+  expect(state().savedLayout).toBe(older);
   expect(state().dirty).toBe(true);
-  expect(state().layout.windows.some((w) => w.kind === "trades")).toBe(true);
-
-  const restored = state().revert();
-  expect(restored).toBe(savedBefore);
-  expect(state().layout).toBe(savedBefore);
-  expect(state().dirty).toBe(false);
-  expect(state().hasDraft).toBe(false);
-  expect(state().steps).toEqual([]);
-  expect(state().redos).toEqual([]);
+  expect(state().hasDraft).toBe(true);
 });
 
 test("applyServerRename은 layout과 savedLayout의 이름만 바꾸고 dirty와 초안을 유지한다", () => {

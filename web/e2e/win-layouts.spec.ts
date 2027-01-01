@@ -1,10 +1,10 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import type { Layout } from "../src/api/generated/Layout";
 import { expectSaved, activateWindow, canvasWindow, cell, DEFAULT_LAYOUT_ID, expect, firstChart, pickChartPeriod, SEARCH_BUTTON_TITLE, test, pollSaved } from "./harness";
 import { clickWindowAction } from "./window-grab";
 import { runCommand } from "./fixtures/layout-commands";
 import { serveEmptyProgramTrades, serveEmptyTrades } from "./fixtures/empty-trades";
-import { layoutTrigger, overview, pickedLayoutName, openOverview, closeOverview, addWindow, layoutCards, layoutCard, openLayoutCard, chooseLayout, createLayout, layoutAction, saveLayoutAs } from "./workspace-overview";
+import { layoutTrigger, overview, pickedLayoutName, openOverview, closeOverview, addWindow, layoutCards, layoutCard, chooseLayout, createLayout, layoutAction, saveLayoutAs } from "./workspace-overview";
 
 test.use({ clockStart: "20261109100000" });
 const topbar = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" });
@@ -139,13 +139,13 @@ test("이 레이아웃 범위의 드로잉이 있으면 지우기를 거절하�
   expect(scenario.documents.layoutSummaries()).toHaveLength(2);
 });
 
-test("서버에 더 새 판이 있을 때 저장하면 충돌 확인창이 뜨고 덮어쓰기와 서버 판 열기가 각각 동작한다", async ({ page, scenario }) => {
+test("다른 PC에서 새로 저장한 배치가 있으면 알리고, 저장할 때만 덮어쓸지 묻고, 서버에서 불러올 수 있다", async ({ page, scenario }) => {
+  serveEmptyTrades(scenario);
+  serveEmptyProgramTrades(scenario);
   await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await addWindow(page, /^체결/);
-  await expect(canvasWindow(page, "trades")).toBeVisible();
   await expect(trigger(page)).toHaveAttribute("data-layout-dirty", "true");
-
   const serverLayout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   scenario.documents.saveLayout({
     ...serverLayout,
@@ -153,13 +153,17 @@ test("서버에 더 새 판이 있을 때 저장하면 충돌 확인창이 뜨�
     revision: Date.parse("2030-01-01"),
   });
 
-  await trigger(page).click();
-  await menu(page).getByRole("button", { name: "저장", exact: true }).click();
-  const conflictDialog = page.getByRole("alertdialog");
-  await expect(conflictDialog).toBeVisible();
-  await expect(conflictDialog).toContainText("다른 곳에서 먼저 저장한 레이아웃이 있습니다");
-  await conflictDialog.getByRole("button", { name: "서버 판 열기", exact: true }).click();
-  await expect(conflictDialog).toBeHidden();
+  await openOverview(page);
+  await expect(menu(page)).toContainText("다른 PC에서 새로 저장한 배치가 있습니다");
+  await menu(page).getByRole("button", { name: "서버에 저장", exact: true }).click();
+  const overwrite = page.getByRole("alertdialog");
+  await expect(overwrite).toContainText("다른 PC에서 저장한 배치를 덮어쓸까요?");
+  await overwrite.getByRole("button", { name: "취소", exact: true }).click();
+  expect(layoutPuts(scenario, DEFAULT_LAYOUT_ID)).toHaveLength(0);
+
+  await menu(page).getByRole("button", { name: "서버에서 불러오기", exact: true }).click();
+  await expect(menu(page)).toContainText("서버에서 불러왔습니다");
+  await closeOverview(page);
   await expect(canvasWindow(page, "program")).toBeVisible();
   await expect(canvasWindow(page, "trades")).toHaveCount(0);
   await expect(trigger(page)).not.toHaveAttribute("data-layout-dirty");
@@ -168,13 +172,11 @@ test("서버에 더 새 판이 있을 때 저장하면 충돌 확인창이 뜨�
   await expect(canvasWindow(page, "trades")).toBeVisible();
   const nextServer = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   scenario.documents.saveLayout({ ...nextServer, revision: nextServer.revision + 100 });
-
   await page.keyboard.press("Control+s");
-  await expect(conflictDialog).toBeVisible();
-  const overwriteSaved = page.waitForResponse((r) => r.request().method() === "PUT" && new URL(r.url()).pathname === `/api/layouts/${DEFAULT_LAYOUT_ID}` && r.ok());
-  await conflictDialog.getByRole("button", { name: "덮어쓰기", exact: true }).click();
-  await overwriteSaved;
-  await expect(conflictDialog).toBeHidden();
+  await expect(overwrite).toBeVisible();
+  const overwritten = page.waitForResponse((r) => r.request().method() === "PUT" && new URL(r.url()).pathname === `/api/layouts/${DEFAULT_LAYOUT_ID}` && r.ok());
+  await overwrite.getByRole("button", { name: "덮어쓰기", exact: true }).click();
+  await overwritten;
   await expect(trigger(page)).not.toHaveAttribute("data-layout-dirty");
   expect(scenario.documents.layout(DEFAULT_LAYOUT_ID).windows.some((w) => w.kind === "trades")).toBe(true);
 });
@@ -441,7 +443,7 @@ test("연결 없이 기본 화면으로 열면 펼쳐 보기에서 이름 바꾸
   await page.goto("/chart");
   await expect(page.getByRole("status").filter({ hasText: "서버에 연결하지 못해 기본 화면으로 열었습니다" }).first()).toBeVisible();
   await openOverview(page);
-  for (const name of ["이름 바꾸기", "다른 이름으로 저장", "지우기", "다시 저장"]) await expect(menu(page).getByRole("button", { name, exact: true })).toBeDisabled();
+  for (const name of ["이름 바꾸기", "다른 이름으로 저장", "지우기", "서버에 저장", "서버에서 불러오기"]) await expect(menu(page).getByRole("button", { name, exact: true })).toBeDisabled();
 });
 
 test("옆 레이아웃의 배치 그림을 한 번 받아 캐시한다", async ({ page, scenario }) => {
@@ -501,54 +503,64 @@ test("낮은 화면에서도 이름 입력과 오류 문구가 펼쳐 보기 안
   }
 });
 
-test("레이아웃 편집은 자동 저장하지 않고 변경됨을 표시하며 저장 버튼·Ctrl+S·되돌리기로 반영하거나 취소한다", async ({ page, scenario }) => {
+test("바꾼 배치는 이 PC에만 남고 서버에 저장·서버에서 불러오기와 각각의 취소로 오간다", async ({ page, scenario }) => {
+  serveEmptyTrades(scenario);
+  serveEmptyProgramTrades(scenario);
+  const serverKinds = () => scenario.documents.layout(DEFAULT_LAYOUT_ID).windows.map((w) => w.kind);
+  const undo = (scope: Locator) => scope.getByRole("status").getByRole("button", { name: "취소", exact: true });
   await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await expect(trigger(page)).not.toHaveAttribute("data-layout-dirty");
-
   await openOverview(page);
-  await expect(menu(page).getByRole("button", { name: "저장", exact: true })).toHaveCount(0);
-  await expect(menu(page).getByRole("button", { name: "되돌리기", exact: true })).toHaveCount(0);
-  await page.keyboard.press("Escape");
-
+  await expect(menu(page)).toContainText("이 PC와 서버에 모두 저장됨");
+  await expect(menu(page).getByRole("button", { name: "서버에 저장", exact: true })).toHaveCount(0);
+  await closeOverview(page);
   await page.keyboard.press("Control+s");
   await expect(page.getByRole("status").filter({ hasText: "바뀐 것이 없습니다" })).toBeVisible();
   expect(layoutPuts(scenario, DEFAULT_LAYOUT_ID)).toHaveLength(0);
 
   await addWindow(page, /^체결/);
-  await expect(canvasWindow(page, "trades")).toBeVisible();
   await expect(trigger(page)).toHaveAttribute("data-layout-dirty", "true");
+  await expect(trigger(page)).toHaveAttribute("title", /^기본 · 이 PC에만 저장됨/);
   await page.clock.fastForward(10_000);
   expect(layoutPuts(scenario, DEFAULT_LAYOUT_ID)).toHaveLength(0);
 
-  await trigger(page).click();
-  const savedByButton = page.waitForResponse((r) => r.request().method() === "PUT" && new URL(r.url()).pathname === `/api/layouts/${DEFAULT_LAYOUT_ID}` && r.ok());
-  await menu(page).getByRole("button", { name: "저장", exact: true }).click();
-  await savedByButton;
-  await expect(menu(page).getByRole("button", { name: "저장", exact: true })).toHaveCount(0);
+  await openOverview(page);
+  await expect(menu(page)).toContainText("이 PC에는 자동으로 저장됩니다");
+  await menu(page).getByRole("button", { name: "서버에 저장", exact: true }).click();
+  await expect(menu(page)).toContainText("서버에 저장했습니다");
   await expect(trigger(page)).not.toHaveAttribute("data-layout-dirty");
-  expect(layoutPuts(scenario, DEFAULT_LAYOUT_ID)).toHaveLength(1);
-  expect(scenario.documents.layout(DEFAULT_LAYOUT_ID).windows.some((w) => w.kind === "trades")).toBe(true);
-  await page.keyboard.press("Escape");
-
-  await addWindow(page, /^프로그램/);
-  await expect(canvasWindow(page, "program")).toBeVisible();
+  expect(serverKinds()).toContain("trades");
+  await undo(menu(page)).click();
   await expect(trigger(page)).toHaveAttribute("data-layout-dirty", "true");
+  expect(serverKinds()).not.toContain("trades");
 
-  await trigger(page).click();
-  await menu(page).getByRole("button", { name: "되돌리기", exact: true }).click();
-  await expect(canvasWindow(page, "program")).toHaveCount(0);
+  const load = menu(page).getByRole("button", { name: "서버에서 불러오기", exact: true });
+  await load.hover();
+  await expect(menu(page).locator('[data-layout-picture="server"]')).toHaveAttribute("data-shown", "");
+  await expect(page.locator(".workspace-plane")).toHaveAttribute("data-browsed-away", "");
+  await load.click();
+  await expect(menu(page)).toContainText("서버에서 불러왔습니다");
+  await expect(page.locator(".workspace-plane")).not.toHaveAttribute("data-browsed-away", "");
+  await expect(canvasWindow(page, "trades")).toHaveCount(0);
+  await undo(menu(page)).click();
+  await expect(page.locator(".workspace-plane")).toContainText("체결");
+  await expect(trigger(page)).toHaveAttribute("data-layout-dirty", "true");
+  await closeOverview(page);
+  await expect(canvasWindow(page, "trades")).toBeVisible();
+
+  await saveLayoutByKey(page);
+  const beside = page.getByRole("status").filter({ hasText: "서버에 저장했습니다" });
+  await expect(beside).toBeVisible();
+  const box = (await beside.boundingBox())!;
+  const button = (await trigger(page).boundingBox())!;
+  expect(box.x + box.width).toBeLessThan(button.x);
+  expect(box.y).toBeGreaterThanOrEqual(0);
+  expect(serverKinds()).toContain("trades");
+  await page.clock.fastForward(4000);
+  await expect(beside).toHaveCount(0);
+  await page.reload();
   await expect(canvasWindow(page, "trades")).toBeVisible();
   await expect(trigger(page)).not.toHaveAttribute("data-layout-dirty");
-  expect(layoutPuts(scenario, DEFAULT_LAYOUT_ID)).toHaveLength(1);
-  await page.keyboard.press("Escape");
-
-  await addWindow(page, /^프로그램/);
-  await expect(canvasWindow(page, "program")).toBeVisible();
-  await saveLayoutByKey(page);
-  await expect(trigger(page)).not.toHaveAttribute("data-layout-dirty");
-  expect(layoutPuts(scenario, DEFAULT_LAYOUT_ID)).toHaveLength(2);
-  expect(scenario.documents.layout(DEFAULT_LAYOUT_ID).windows.some((w) => w.kind === "program")).toBe(true);
 });
 
 test("종목·봉 주기만 바꾸면 변경됨이 꺼진 채 브라우저 초안으로 새로고침 뒤 복원되고 다음 저장 때 함께 남는다", async ({ page, scenario }) => {
@@ -587,42 +599,28 @@ test("저장하지 않은 변경은 새로고침 뒤에도 초안과 변경됨 �
   expect(layoutPuts(scenario, DEFAULT_LAYOUT_ID)).toHaveLength(0);
 });
 
-test("변경이 있을 때 다른 레이아웃으로 바꾸면 취소·저장 안 하고 바꾸기·저장하고 바꾸기 세 갈래가 동작한다", async ({ page, scenario }) => {
+test("다른 레이아웃으로 바꿀 때 묻지 않고, 바꾼 배치는 돌아오면 이어진다", async ({ page, scenario }) => {
+  serveEmptyTrades(scenario);
   const secondId = "01900000-0000-7000-8000-0000000000b1";
   scenario.documents.saveLayout({ ...scenario.documents.layout(), id: secondId, name: "복기", revision: 1 });
   await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-
   await addWindow(page, /^체결/);
   await expect(canvasWindow(page, "trades")).toBeVisible();
 
-  await openLayoutCard(page, "복기");
-  const dialog = page.getByRole("alertdialog");
-  await expect(dialog).toBeVisible();
-  await dialog.getByRole("button", { name: "취소", exact: true }).click();
-  await expect(dialog).toBeHidden();
-  await expect(trigger(page)).toHaveAccessibleName("레이아웃: 기본");
-  await expect(canvasWindow(page, "trades")).toBeVisible();
-  await expect(trigger(page)).toHaveAttribute("data-layout-dirty", "true");
-
-  await openLayoutCard(page, "복기");
-  await expect(dialog).toBeVisible();
-  await dialog.getByRole("button", { name: "저장 안 하고 바꾸기", exact: true }).click();
-  await expect(trigger(page)).toHaveAccessibleName("레이아웃: 복기");
-  expect(layoutPuts(scenario, DEFAULT_LAYOUT_ID)).toHaveLength(0);
-  await choose(page, "기본");
+  await choose(page, "복기");
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
   await expect(canvasWindow(page, "trades")).toHaveCount(0);
   await expect(trigger(page)).not.toHaveAttribute("data-layout-dirty");
+  expect(layoutPuts(scenario)).toHaveLength(0);
 
-  await addWindow(page, /^체결/);
+  await openOverview(page);
+  await expect(layoutCard(page, "기본").getByRole("img", { name: "이 PC에만 저장됨" })).toBeVisible();
+  await expect(layoutCard(page, "복기").getByRole("img", { name: "이 PC에만 저장됨" })).toHaveCount(0);
+  await choose(page, "기본");
   await expect(canvasWindow(page, "trades")).toBeVisible();
-  await openLayoutCard(page, "복기");
-  await expect(dialog).toBeVisible();
-  const saved = page.waitForResponse((r) => r.request().method() === "PUT" && new URL(r.url()).pathname === `/api/layouts/${DEFAULT_LAYOUT_ID}` && r.ok());
-  await dialog.getByRole("button", { name: "저장하고 바꾸기", exact: true }).click();
-  await saved;
-  await expect(trigger(page)).toHaveAccessibleName("레이아웃: 복기");
-  expect(scenario.documents.layout(DEFAULT_LAYOUT_ID).windows.some((w) => w.kind === "trades")).toBe(true);
+  await expect(trigger(page)).toHaveAttribute("data-layout-dirty", "true");
+  expect(layoutPuts(scenario)).toHaveLength(0);
 });
 
 test("이름 바꾸기·새 레이아웃·지우기는 현재 초안을 서버에 저장하지 않고 바로 반영한다", async ({ page, scenario }) => {

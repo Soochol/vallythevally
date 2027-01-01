@@ -6,7 +6,8 @@ import { useLayoutStore } from "../../stores/layout";
 import { currentActionKeys } from "../../stores/ui";
 import { PlusIcon } from "../../ui/icons";
 import { hasBlockingLayer } from "../../ui/topLayer";
-import { useLayoutsStore } from "../layouts/controller";
+import { useLayoutsStore, useServerCopy } from "../layouts/controller";
+import { layoutArrangement } from "../layouts/layoutPreviewCache";
 import { acknowledgeLayoutMenuFocus, layoutMenu, useLayoutMenuPresentation } from "../layouts/presentation";
 import { matchesLayoutSaveKey } from "../layouts/useLayoutSaveKey";
 import { useElementSize } from "../workspace/size";
@@ -14,7 +15,7 @@ import { arriveFrom } from "./arrival";
 import { overviewGeometry, planeTransform } from "./geometry";
 import { type LayoutEntry, layoutEntries } from "./layoutEntries";
 import { LayoutNames } from "./LayoutNames";
-import { LayoutCaption, LayoutPicture } from "./LayoutScreen";
+import { ArrangementPicture, LayoutCaption, LayoutPicture } from "./LayoutScreen";
 import "./overview.css";
 
 const KEYS_OUTSIDE = "[data-layout-trigger]";
@@ -33,14 +34,19 @@ export function WorkspaceOverview({ stage, plane }: { readonly stage: RefObject<
   const picked = entries.find((entry) => entry.id === pickedId) ?? entries.find((entry) => entry.id === layout.id)!;
   const at = entries.indexOf(picked);
   const away = picked.id !== layout.id;
+  const [previewsServer, setPreviewsServer] = useState(false);
+  const { copy: serverCopy } = useServerCopy();
+  const serverArrangement = useMemo(() => serverCopy && layoutArrangement(serverCopy), [serverCopy]);
+  const showsServer = previewsServer && !away && serverArrangement !== null;
+  const covered = away || showsServer;
   const geometry = useMemo(() => size && overviewGeometry(size), [size]);
 
   useLayoutEffect(() => {
     const element = plane.current;
     if (!element || !geometry) return;
     element.style.transform = planeTransform(geometry.plane);
-    element.toggleAttribute("data-browsed-away", away);
-  }, [plane, geometry, away]);
+    element.toggleAttribute("data-browsed-away", covered);
+  }, [plane, geometry, covered]);
 
   useLayoutEffect(() => {
     const element = plane.current;
@@ -68,6 +74,7 @@ export function WorkspaceOverview({ stage, plane }: { readonly stage: RefObject<
   const pick = (id: string) => {
     if (naming !== null) return;
     setPickedId(id);
+    setPreviewsServer(false);
     focusName(id);
   };
 
@@ -79,8 +86,7 @@ export function WorkspaceOverview({ stage, plane }: { readonly stage: RefObject<
     }
     if (phase === "busy") return;
     setPickedId(entry.id);
-    if (useLayoutStore.getState().dirty) void layoutMenu.select(entry.id);
-    else void arriveFrom(geometry.plane, () => layoutMenu.select(entry.id));
+    void arriveFrom(geometry.plane, () => layoutMenu.select(entry.id));
   };
 
   const onKey = useEffectEvent((event: KeyboardEvent) => {
@@ -154,7 +160,7 @@ export function WorkspaceOverview({ stage, plane }: { readonly stage: RefObject<
             type="button"
             className="ov-screen"
             tabIndex={-1}
-            data-away={away ? "" : undefined}
+            data-away={covered ? "" : undefined}
             aria-label={away ? `${picked.name} 레이아웃 열기` : "지금 화면으로 돌아가기"}
             style={{ left: geometry.plane.x, top: geometry.plane.y, width: geometry.plane.w, height: geometry.plane.h }}
             onClick={() => open(picked)}
@@ -162,9 +168,10 @@ export function WorkspaceOverview({ stage, plane }: { readonly stage: RefObject<
             {entries.map((entry, index) => entry.id !== layout.id && Math.abs(index - at) <= 1 && (
               <LayoutPicture key={entry.id} entry={entry} currentId={layout.id} shown={entry.id === picked.id} plane={geometry.plane} stage={size} />
             ))}
+            {serverArrangement && <ArrangementPicture id="server" arrangement={serverArrangement} shown={showsServer} plane={geometry.plane} stage={size} />}
           </button>
           <div className="ov-caption" style={{ left: geometry.plane.x, top: geometry.plane.y + geometry.plane.h, width: geometry.plane.w }}>
-            {naming === null && <LayoutCaption entry={picked} current={!away} />}
+            {naming === null && <LayoutCaption entry={picked} current={!away} onServerPreview={setPreviewsServer} />}
           </div>
         </>
       )}

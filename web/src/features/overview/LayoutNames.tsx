@@ -1,3 +1,5 @@
+import { useMemo } from "react";
+import { readLayoutDraft } from "../../persist/unsaved";
 import { useLayoutStore } from "../../stores/layout";
 import { usePersistStore } from "../../stores/persist";
 import { CopyIcon, PenIcon, TrashIcon } from "../../ui/icons";
@@ -32,6 +34,7 @@ export function LayoutNames({ entries, pickedId, currentId, naming, onPick, onOp
 }) {
   const dirty = useLayoutStore((s) => s.dirty);
   const busy = useLayoutsStore((s) => s.phase === "busy");
+  const draftIds = useMemo(() => new Set(entries.filter((entry) => readLayoutDraft(entry.id)?.dirty).map((entry) => entry.id)), [entries]);
   return (
     <div role="group" aria-label="레이아웃 목록" className="ov-names">
       {entries.map((entry) => {
@@ -49,9 +52,8 @@ export function LayoutNames({ entries, pickedId, currentId, naming, onPick, onOp
             {naming?.target.id === entry.id ? <LayoutNameForm naming={naming} busy={busy} /> : (
               <>
                 <button type="button" className="ov-name" title={entry.name} aria-disabled={(busy && !current) || undefined} onFocus={() => { if (!picked) onPick(entry.id); }} onClick={() => onOpen(entry)}>{entry.name}</button>
-                {current && (dirty
-                  ? <span className="ov-dirty" role="img" aria-label="저장하지 않은 변경이 있습니다" title="저장하지 않은 변경이 있습니다" />
-                  : <span className="ov-now">지금 화면</span>)}
+                {(current ? dirty : draftIds.has(entry.id)) && <span className="ov-local" role="img" aria-label="이 PC에만 저장됨" title="이 PC에만 저장됨" />}
+                {current && <span className="ov-now">지금 화면</span>}
                 {picked && <LayoutTools entry={entry} current={current} />}
               </>
             )}

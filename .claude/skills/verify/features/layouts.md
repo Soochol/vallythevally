@@ -2,6 +2,7 @@
 
 ## Sub-features
 - `layout-save-as` proves: add a chart window, save under a new name, reopen it after a reload, and leave the original unchanged.
+- `layout-save-load` proves: a window change stays local until `서버에 저장`, its `취소` puts the previous layout back on the server, and `서버에서 불러오기` and its `취소` switch the screen without touching the server. Run it before `layout-save-as`.
 - Switch, rename and delete layouts; move, dock, tab and link windows (ADR 0019).
 - Layouts persist at `/api/layouts/<id>`; the last one used is `lastLayoutId` in `/api/ui-state`.
 

@@ -11,14 +11,14 @@ import { defaultDock } from "../../layout/dock/fit";
 import type { Size } from "../../layout/canvas/geometry";
 import { windowWorkspaceSize } from "../../layout/windowWorkspaceSize";
 import { layoutFromPreset, presetById, type LayoutPresetId } from "../../layout/presets";
-import { layoutAutosave, type LayoutSaveResult } from "../../persist/autosave";
+import { layoutAutosave, type LayoutMeta, type LayoutSaver, type LayoutSaveResult, type ReplacedLayout } from "../../persist/autosave";
 import { clearGroupSymbols, readGroupSymbols, writeGroupSymbols } from "../../persist/groupSymbols";
 import { restoreLayout, type RestoredLayout } from "../../persist/restore";
 import { useWatchlistStore } from "../../stores/watchlist";
 import { clearLayoutDraft, readLayoutDraft, readUnsaved, renameLayoutDraft } from "../../persist/unsaved";
 import { useDrawingSession } from "../../stores/drawingSession";
 import { clearActiveWindow } from "../../stores/activeWindow";
-import { useLayoutStore, chartWindows, windowRefs } from "../../stores/layout";
+import { useLayoutStore, chartWindows, windowRefs, type EditableLayout } from "../../stores/layout";
 import { toWireWindow } from "../../persist/windowStates";
 import { usePersistStore } from "../../stores/persist";
 import { useSelectionStore } from "../../stores/selection";
@@ -29,9 +29,23 @@ import { useIndicatorPreview } from "../indicator-command/preview";
 interface LayoutMenuState {
   phase: "ready" | "busy";
   layouts: LayoutSummary[];
+  serverCopy: Layout | null;
 }
 
-export const useLayoutsStore = create<LayoutMenuState>()(() => ({ phase: "ready", layouts: [] }));
+export const useLayoutsStore = create<LayoutMenuState>()(() => ({ phase: "ready", layouts: [], serverCopy: null }));
+
+function noteServerCopy(server: Layout): void {
+  const known = useLayoutsStore.getState().serverCopy;
+  if (known?.id === server.id && known.revision >= server.revision) return;
+  useLayoutsStore.setState({ serverCopy: server });
+}
+
+export function useServerCopy(): { readonly copy: Layout | null; readonly ahead: boolean } {
+  const layoutId = useLayoutStore((s) => s.layout.id);
+  const serverCopy = useLayoutsStore((s) => s.serverCopy);
+  const copy = serverCopy?.id === layoutId ? serverCopy : null;
+  return { copy, ahead: copy !== null && copy.revision > layoutAutosave().savers.layout.baseRevision() };
+}
 
 export function layoutNameProblem(input: string, layouts: readonly LayoutSummary[], ownId?: string): string | null {
   const name = input.trim();
@@ -55,6 +69,19 @@ export function nextPresetLayoutName(baseName: string, layouts: readonly LayoutS
 
 export const showLayoutError = (error: unknown) => useSelectionStore.getState().showToast(error instanceof Error ? error.message : String(error));
 
+const metaOf = ({ baseRevision, serverRevision, savedAt, serverCharts }: RestoredLayout): LayoutMeta => ({ baseRevision, serverRevision, savedAt, serverCharts });
+
+function showInPlace(layout: EditableLayout, state: { readonly savedLayout: EditableLayout; readonly dirty: boolean; readonly hasDraft: boolean }, meta: LayoutMeta): LayoutSaver {
+  useLayoutStore.getState().load(layout, state);
+  const autosave = layoutAutosave();
+  autosave.replaceLayout(layout, meta);
+  const charts = chartWindows(layout);
+  if (!charts.some((chart) => chart.id === useSelectionStore.getState().activeCell)) {
+    useSelectionStore.setState({ activeCell: charts[0]!.id, hoveredCell: null });
+  }
+  return autosave.savers.layout;
+}
+
 function install(next: RestoredLayout) {
   const autosave = layoutAutosave();
   flushSync(() => usePersistStore.getState().setPhase({ kind: "restoring" }));
@@ -67,12 +94,7 @@ function install(next: RestoredLayout) {
     dirty: next.dirty,
     hasDraft: next.hasDraft,
   });
-  autosave.replaceLayout(next.layout, {
-    baseRevision: next.baseRevision,
-    serverRevision: next.serverRevision,
-    savedAt: next.savedAt,
-    serverCharts: next.serverCharts,
-  });
+  autosave.replaceLayout(next.layout, metaOf(next));
   if (next.discardedDraft) clearLayoutDraft(next.layout.id);
   useUiStore.getState().setLastLayoutId(next.layout.id);
   usePersistStore.getState().setPhase({ kind: "ready" });
@@ -153,38 +175,56 @@ export function createLayoutCommands(deps: LayoutCommandsDeps) {
               entry.id === result.layout.id ? { ...entry, name: result.layout.name, updatedAt } : entry,
             ),
           }));
-          useSelectionStore.getState().showToast(`“${result.layout.name}” 저장함`);
+          noteServerCopy(result.layout);
+        } else if (result.kind === "conflict") {
+          noteServerCopy(result.server);
         }
         return result;
       }, { kind: "noop" }),
-    revert: () => {
-      if (useLayoutsStore.getState().phase !== "ready" || usePersistStore.getState().phase.kind !== "ready") return;
-      const store = useLayoutStore.getState();
-      if (!store.dirty && !store.hasDraft) return;
-      const saved = store.revert();
-      layoutAutosave().savers.layout.discardDraft(saved);
-      const charts = chartWindows(saved);
-      const activeCell = useSelectionStore.getState().activeCell;
-      if (!charts.some((w) => w.id === activeCell)) {
-        useSelectionStore.setState({ activeCell: charts[0]!.id, hoveredCell: null });
-      }
-      useSelectionStore.getState().showToast("마지막 저장 판으로 되돌렸습니다");
+    readServerCopy: async () => {
+      noteServerCopy(await deps.get(useLayoutStore.getState().layout.id));
     },
-    loadServerVersion: (server: Layout) => run(async () => {
-      const currentSaved = useLayoutStore.getState().savedLayout;
-      clearLayoutDraft(server.id);
-      layoutAutosave().savers.layout.discardDraft(currentSaved);
-      const next = await deps.restore(server, { ignoreDraft: true });
-      deps.install(next);
+    undoSave: (saved: Layout, { layout: previous, openedRevision }: ReplacedLayout) => run(async () => {
+      if (useLayoutStore.getState().layout.id !== saved.id) return;
+      const latest = await deps.get(saved.id);
+      if (latest.revision !== saved.revision) throw new Error("그사이 새로 저장한 배치가 있어 취소하지 못했습니다");
+      layoutAutosave().savers.layout.recordDraft(useLayoutStore.getState().layout, true);
+      const returned = await deps.put({
+        id: saved.id,
+        name: latest.name,
+        sync: previous.sync,
+        windows: previous.windows,
+        placement: previous.placement,
+        revision: Math.max(Date.now(), latest.revision + 1),
+      });
+      const next = await deps.restore(returned, { ignoreDraft: true });
+      const store = useLayoutStore.getState();
+      store.markServerDiffers(next.savedLayout);
+      const autosave = layoutAutosave();
+      const replacedOtherDevice = previous.revision > openedRevision;
+      autosave.replaceLayout(store.layout, { ...metaOf(next), baseRevision: replacedOtherDevice ? openedRevision : next.baseRevision });
+      autosave.savers.layout.recordDraft(store.layout, true);
+      noteServerCopy(returned);
       await afterMutation();
     }),
-    open: (id: string, options?: { discardDraft?: boolean }) => run(async () => {
+    loadFromServer: () => run<(() => void) | null>(async () => {
+      const server = await deps.get(useLayoutStore.getState().layout.id);
+      const next = await deps.restore(server, { ignoreDraft: true });
+      const { layout, dirty, groupSymbols } = useLayoutStore.getState();
+      const baseRevision = layoutAutosave().savers.layout.baseRevision();
+      const loaded = showInPlace(next.layout, { savedLayout: next.savedLayout, dirty: false, hasDraft: false }, metaOf(next));
+      loaded.discardDraft(next.layout);
+      noteServerCopy(server);
+      return () => {
+        const now = useLayoutStore.getState();
+        if (now.layout.id !== layout.id || now.dirty) return;
+        writeGroupSymbols(layout, groupSymbols);
+        showInPlace(layout, { savedLayout: next.savedLayout, dirty, hasDraft: true }, { ...metaOf(next), baseRevision }).recordDraft(layout, dirty);
+      };
+    }, null),
+    open: (id: string) => run(async () => {
       if (useLayoutStore.getState().layout.id === id) return;
-      const next = await deps.restore(await deps.get(id));
-      if (options?.discardDraft) {
-        layoutAutosave().savers.layout.discardDraft(useLayoutStore.getState().savedLayout);
-      }
-      deps.install(next);
+      deps.install(await deps.restore(await deps.get(id)));
     }),
     saveAs: (input: string) => run(async () => {
       const nextName = name(input);
@@ -237,6 +277,7 @@ export function createLayoutCommands(deps: LayoutCommandsDeps) {
       const serverWasAhead = latest.revision > saver.baseRevision();
       saver.noteServerSaved(saved.revision, Date.now(), undefined, !serverWasAhead);
       useLayoutStore.getState().applyServerRename(nextName);
+      noteServerCopy(saved);
       const after = useLayoutStore.getState();
       if (after.hasDraft) saver.recordDraft(after.layout, after.dirty);
       await afterMutation();

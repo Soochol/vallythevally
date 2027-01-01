@@ -24,8 +24,13 @@ const DEBOUNCE_MS = 1000;
 export const RECENT_CLEARED = "최근 본 종목 기록을 지웠습니다";
 const LAYOUT_TOO_LARGE_MESSAGE = "레이아웃이 저장 한도를 넘습니다";
 
+export interface ReplacedLayout {
+  readonly layout: Layout;
+  readonly openedRevision: number;
+}
+
 export type LayoutSaveResult =
-  | { readonly kind: "saved"; readonly layout: Layout }
+  | { readonly kind: "saved"; readonly layout: Layout; readonly previous: ReplacedLayout | null }
   | { readonly kind: "conflict"; readonly server: Layout }
   | { readonly kind: "failed"; readonly reason: "too_large" | "error"; readonly message: string }
   | { readonly kind: "noop" };
@@ -38,7 +43,7 @@ export interface LayoutMeta {
 }
 
 export interface LayoutSaver {
-  recordDraft(layout: EditableLayout, dirty: boolean): void;
+  recordDraft(layout: EditableLayout, dirty: boolean): boolean;
   save(options?: { force?: boolean; allowClean?: boolean }): Promise<LayoutSaveResult>;
   discardDraft(savedLayout: EditableLayout): void;
   noteServerSaved(revision: number, savedAtMs: number | null, serverCharts?: readonly string[], advanceBase?: boolean): void;
@@ -57,7 +62,7 @@ export interface AutosaveDeps {
   receipt: LayoutReceiptRecorder;
   unsaved?: (target: SaveTarget) => SaverOptions<object>["unsaved"];
   layoutDraft?: {
-    write(draft: LayoutDraft): void;
+    write(draft: LayoutDraft): boolean;
     clear(layoutId: string): void;
   };
   otherLayoutWindows?: (excludeLayoutId: string) => Promise<readonly LayoutWindow[]>;
@@ -174,12 +179,11 @@ export function startAutosave(deps: AutosaveDeps): Autosave {
       receipt.state(state);
     };
 
-    const recordDraft = (layout: EditableLayout, dirty: boolean) => {
-      if (stopped || !owner.owned) return;
+    const recordDraft = (layout: EditableLayout, dirty: boolean): boolean => {
+      if (stopped || !owner.owned) return false;
       shown = layout;
       const wire = wireOf(layout);
-      if (exceedsServerFieldLimits(wire)) return;
-      draftStore?.write({
+      return draftStore === undefined || draftStore.write({
         layoutId: layout.id,
         baseRevision,
         body: JSON.stringify(wire),
@@ -214,16 +218,18 @@ export function startAutosave(deps: AutosaveDeps): Autosave {
       setLayoutSave({ kind: "saving" });
 
       let latestRevision = Math.max(baseRevision, serverRevision);
-      if (deps.getLayout && (force || baseRevision > 0)) {
+      let previous: ReplacedLayout | null = null;
+      if (deps.getLayout) {
         try {
           const latest = await deps.getLayout(current.id);
           if (stopped || !owner.owned) return { kind: "noop" };
           serverRevision = Math.max(serverRevision, latest.revision);
-          if (!force && baseRevision > 0 && latest.revision > baseRevision) {
+          if (!force && latest.revision > baseRevision) {
             setLayoutSave(priorState);
             return { kind: "conflict", server: latest };
           }
           latestRevision = Math.max(latestRevision, latest.revision);
+          previous = { layout: latest, openedRevision: baseRevision };
         } catch (error) {
           if (stopped || !owner.owned) return { kind: "noop" };
           if (!(error instanceof ApiRequestError && error.code === "not_found")) {
@@ -264,7 +270,7 @@ export function startAutosave(deps: AutosaveDeps): Autosave {
           draftStore?.clear(current.id);
         }
         setLayoutSave({ kind: "saved", at });
-        return { kind: "saved", layout: returnedLayout };
+        return { kind: "saved", layout: returnedLayout, previous };
       } catch (error) {
         const isStale = error instanceof ApiRequestError && error.code === "stale_revision";
         sending.unsure(isStale);

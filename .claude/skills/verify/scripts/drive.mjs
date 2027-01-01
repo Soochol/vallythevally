@@ -171,6 +171,37 @@ const journeys = {
     return { copy: copy.id, original: kept.id };
   },
 };
+journeys["layout-save-load"] = async (page, log) => {
+  await page.goto("/chart");
+  await expect(page.getByRole("region", { name: /^칸 1: / })).toHaveAttribute("aria-busy", "false");
+  const trigger = page.getByRole("navigation", { name: "옆 막대" }).getByRole("button", { name: /^레이아웃:/ });
+  const overview = page.getByRole("dialog", { name: "작업 화면 펼쳐 보기" });
+  const kinds = async () => (await currentLayout(page)).windows.map((w) => w.kind);
+  const before = await kinds();
+  if (before.includes("trades")) throw new Error("trades window already saved");
+  await page.getByTitle(SEARCH_BUTTON_TITLE).click();
+  const search = page.getByRole("dialog", { name: "종목 검색", exact: true });
+  await search.getByRole("group", { name: "시장 필터" }).getByRole("button", { name: "창", exact: true }).click();
+  await search.getByRole("option", { name: /^체결 창 더하기/ }).click();
+  await expect(trigger).toHaveAttribute("data-layout-dirty", "true");
+  await trigger.click();
+  await overview.getByRole("button", { name: "서버에 저장", exact: true }).click();
+  await expect(overview).toContainText("서버에 저장했습니다");
+  await expect.poll(kinds).toContain("trades");
+  await page.screenshot({ path: shot("01-saved.png") });
+  await overview.getByRole("status").getByRole("button", { name: "취소", exact: true }).click();
+  await expect.poll(kinds).toEqual(before);
+  await expect(trigger).toHaveAttribute("data-layout-dirty", "true");
+  await overview.getByRole("button", { name: "서버에서 불러오기", exact: true }).click();
+  await expect(overview).toContainText("서버에서 불러왔습니다");
+  await expect(trigger).not.toHaveAttribute("data-layout-dirty", "true");
+  await page.screenshot({ path: shot("02-loaded.png") });
+  await overview.getByRole("status").getByRole("button", { name: "취소", exact: true }).click();
+  await expect(trigger).toHaveAttribute("data-layout-dirty", "true");
+  const after = await kinds();
+  log("server windows", { before, after });
+  return { before, after };
+};
 if (!journeys[journey]) throw new Error(`unknown journey ${journey}; have ${Object.keys(journeys)}`);
 
 const tmp = join(root, "target/t");

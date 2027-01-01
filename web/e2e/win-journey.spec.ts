@@ -214,7 +214,7 @@ test("차트 여덟 개에 봉·실시간·십자선이 함께 작동하고 아�
   expect(charts(scenario)).toHaveLength(8);
 });
 
-test("끄는 중 저장 실패에도 배치를 지키고 다시 저장으로 마지막 배치를 저장한다", async ({ page, scenario }) => {
+test("끄는 중 저장 실패에도 배치를 지키고 서버에 저장으로 마지막 배치를 저장한다", async ({ page, scenario }) => {
   seed(scenario, 1);
   await page.goto("/chart");
   await ready(page);
@@ -241,7 +241,7 @@ test("끄는 중 저장 실패에도 배치를 지키고 다시 저장으로 마
   await expect.poll(() => page.getByRole("button", { name: "고래 체결 닫기", exact: true }).count()).toBe(0);
   await expect(layoutTrigger(page)).toHaveAttribute("data-layout-save-failed", "true");
   scenario.on((url, request) => url.pathname === `/api/layouts/${DEFAULT_LAYOUT_ID}` && request.method() === "PUT", (request) => ({ body: scenario.documents.saveLayout(request.postDataJSON()) }));
-  await layoutAction(page, "다시 저장");
+  await layoutAction(page, "서버에 저장");
   await closeOverview(page);
   await expectSaved(page);
   expect(await boxOf(frame(page, "watchlist"))).toEqual(moved);
@@ -273,7 +273,9 @@ test("다른 탭의 더 새 저장 순서는 오래된 창 편집을 덮어쓰�
   await expect(conflict).toBeVisible();
   expect(charts(scenario)).toHaveLength(2);
   expect(windows(scenario).some((w) => w.kind === "screener")).toBe(true);
-  await conflict.getByRole("button", { name: "서버 판 열기", exact: true }).click();
+  await conflict.getByRole("button", { name: "취소", exact: true }).click();
+  await layoutAction(page, "서버에서 불러오기");
+  await closeOverview(page);
   await ready(page, 2);
   await expect(frame(page, "screener")).toBeVisible();
   await second.close();

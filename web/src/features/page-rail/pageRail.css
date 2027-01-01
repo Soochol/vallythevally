@@ -30,7 +30,7 @@
 .rail-layout-glyph [data-wide] { fill: currentColor; }
 .rail-layout-dot {
   position: absolute; top: var(--s1); right: var(--s1); width: var(--s2); height: var(--s2);
-  border-radius: var(--r-round); background: var(--warning); box-shadow: 0 0 0 var(--s0) var(--accent);
+  border-radius: var(--r-round); background: var(--layout-dot); box-shadow: 0 0 0 var(--s0) var(--accent);
 }
 .rail-layout-dot[data-state="failed"] { background: var(--danger); }
 .page-rail-venue-wrap { display: flex; justify-content: center; width: 100%; }

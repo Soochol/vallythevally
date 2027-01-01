@@ -20,7 +20,7 @@ interface ConfirmOptions { action?: string; danger?: boolean; detail?: readonly 
 
 const useConfirmation = create<{ request: PendingChoice | null }>(() => ({ request: null }));
 
-export function confirmChoice<T extends string>(request: ConfirmChoiceRequest<T>): Promise<T> {
+function confirmChoice<T extends string>(request: ConfirmChoiceRequest<T>): Promise<T> {
   const previous = useConfirmation.getState().request;
   if (previous) previous.complete(previous.cancelId);
   return new Promise<T>((resolve) => {

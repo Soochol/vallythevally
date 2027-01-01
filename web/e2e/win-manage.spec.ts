@@ -208,7 +208,7 @@ test("새 차트 창에 이 칸 범위로 그린 드로잉은 레이아웃을 �
   await expect.poll(() => stagedDrawings(page)).toBeGreaterThan(0);
   expect(scenario.documents.drawings("005930")).toHaveLength(0);
 
-  await layoutAction(page, "저장");
+  await layoutAction(page, "서버에 저장");
   await pollSaved(() => scenario.documents.drawings("005930").length).toBe(1);
   const added = saved(scenario).windows.filter((w) => w.kind === "chart").at(-1)!;
   expect(scenario.documents.drawings("005930")[0]!.scope).toEqual({ kind: "cell", layoutId: DEFAULT_LAYOUT_ID, windowId: added.id });

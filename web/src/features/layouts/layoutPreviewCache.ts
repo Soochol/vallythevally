@@ -28,9 +28,8 @@ export function clearLayoutPreviewCache() {
   previewCache.clear();
 }
 
-function toPreviewEntry(updatedAt: number, layout: Layout): LayoutPreviewEntry {
+export function layoutArrangement(layout: Layout): Omit<LayoutPreviewEntry, "updatedAt"> {
   return {
-    updatedAt,
     windows: layout.windows.map((window) => ({ id: windowId(window.id), kind: window.kind })),
     placement: parsePlacement(layout.placement),
   };
@@ -62,7 +61,7 @@ export function useHoveredLayoutPreview(options: {
       void withReadRetry((s) => fetcher(targetId, s), signal).then(
         (layout) => {
           if (signal.aborted) return;
-          const entry = toPreviewEntry(targetUpdatedAt, layout);
+          const entry = { updatedAt: targetUpdatedAt, ...layoutArrangement(layout) };
           previewCache.set(targetId, entry);
           setOutcome({ key: requestKey, status: "ready" });
         },

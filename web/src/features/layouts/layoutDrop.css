@@ -1,0 +1,11 @@
+.layout-drop { display:inline-flex; flex:none; align-items:center; gap:var(--s1); min-height:calc(var(--ctl-l) + var(--s3)); padding:var(--s1) calc(var(--s1) + var(--s0)); border-radius:var(--r-round); background:var(--menu-drop-bg); box-shadow:var(--shadow-context); color:var(--text); font-size:var(--fs-b); white-space:nowrap; animation:layout-drop-in var(--dur-drop-open) var(--ease-drop-open) both; }
+.layout-drop-text { padding-inline:var(--s3); }
+.layout-drop[data-tone=failed] .layout-drop-text { color:var(--danger); }
+.layout-drop-action { flex:none; height:var(--ctl-l); padding:0 var(--s4); border-radius:var(--r-round); color:var(--text); font-size:var(--fs-b); font-weight:600; }
+.layout-drop-action:hover:not(:disabled) { background:var(--hover); }
+.layout-drop-action:disabled { color:var(--text-off); }
+.layout-drop-main, .layout-drop-main:hover:not(:disabled) { background:var(--accent); color:var(--accent-ink); }
+.layout-drop-main:disabled { background:transparent; }
+.layout-drop-beside { position:fixed; z-index:var(--z-notice); translate:-100% -50%; }
+@keyframes layout-drop-in { from { opacity:0; scale:0.94; } }
+@media (prefers-reduced-motion:reduce) { .layout-drop { animation:none; } }

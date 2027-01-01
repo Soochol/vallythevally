@@ -104,22 +104,44 @@ test("save()는 초안을 서버에 한 번 PUT하고 dirty를 끄며, 서버가
   expect(sent[1]!.revision).toBeGreaterThan(serverNewer.revision);
 });
 
-test("loadServerVersion은 로컬 초안을 버리고 서버 판을 깨끗하게 연다", async () => {
-  const serverNewer = stored(DEFAULT_LAYOUT.id, { name: "서버 판", revision: 99 });
-  const commands = setup({
-    install: (next) => {
-      useLayoutStore.getState().load(next.layout, { savedLayout: next.savedLayout, dirty: next.dirty, hasDraft: next.hasDraft });
-      autosave.replaceLayout(next.layout, { baseRevision: next.baseRevision, serverRevision: next.serverRevision, savedAt: next.savedAt, serverCharts: next.serverCharts });
-    },
-  });
+test("서버에서 불러오기는 서버에서 새로 받은 배치로 바꾸고, 취소하면 불러오기 전 화면과 초안을 되살린다", async () => {
+  const commands = setup();
+  useLayoutStore.getState().load(DEFAULT_LAYOUT);
+  const added = useLayoutStore.getState().addChart(CELL, null)!;
   useLayoutStore.getState().setStyle(CELL, "line");
-  await commands.loadServerVersion(serverNewer);
-  expect(useLayoutStore.getState().layout.name).toBe("서버 판");
+  serverLayouts.set(DEFAULT_LAYOUT.id, stored(DEFAULT_LAYOUT.id, { name: "기본", revision: 99 }));
+
+  const undo = await commands.loadFromServer();
   expect(useLayoutStore.getState().dirty).toBe(false);
-  expect(chartWindows(useLayoutStore.getState().layout)[0]!.chartSettings.style).toBe("candle");
+  expect(chartWindows(useLayoutStore.getState().layout).map((w) => [w.id, w.chartSettings.style])).toEqual([[CELL, "candle"]]);
+  expect(autosave.savers.layout.baseRevision()).toBe(99);
+
+  undo!();
+  expect(useLayoutStore.getState().dirty).toBe(true);
+  expect(chartWindows(useLayoutStore.getState().layout).map((w) => w.id)).toEqual([CELL, added]);
+  expect(chartWindows(useLayoutStore.getState().layout)[0]!.chartSettings.style).toBe("line");
+  expect(autosave.savers.layout.baseRevision()).toBe(10);
+  expect(sent).toHaveLength(0);
 });
 
-test("revert는 마지막 저장 판으로 되돌리고 서버 PUT을 보내지 않으며 receipt에 알린다", () => {
+test("서버에서 불러온 뒤 화면을 고쳤으면 취소가 고친 것을 지우지 않는다", async () => {
+  const commands = setup();
+  useLayoutStore.getState().setStyle(CELL, "line");
+  const undo = await commands.loadFromServer();
+  useLayoutStore.getState().setStyle(CELL, "bar");
+  undo!();
+  expect(chartWindows(useLayoutStore.getState().layout)[0]!.chartSettings.style).toBe("bar");
+});
+
+test("서버에서 불러오지 못하면 화면과 초안을 그대로 둔다", async () => {
+  const commands = setup({ get: async () => { throw new ApiRequestError("network", "연결 끊김"); } });
+  useLayoutStore.getState().setStyle(CELL, "line");
+  await expect(commands.loadFromServer()).rejects.toThrow("연결 끊김");
+  expect(useLayoutStore.getState().dirty).toBe(true);
+  expect(chartWindows(useLayoutStore.getState().layout)[0]!.chartSettings.style).toBe("line");
+});
+
+test("서버에서 불러오면 사라진 차트 창이 receipt에서 빠지고 저장된 것으로 알린다", async () => {
   const receipt = createLayoutReceipt();
   autosave.stop();
   autosave = startAutosave({
@@ -133,18 +155,80 @@ test("revert는 마지막 저장 판으로 되돌리고 서버 PUT을 보내지 
   const changes: string[] = [];
   receipt.subscribe((c) => changes.push(c));
   const added = useLayoutStore.getState().addChart(CELL, null)!;
-  expect(useLayoutStore.getState().dirty).toBe(true);
   expect(receipt.current()?.charts.has(added)).toBe(true);
-
-  setup().revert();
-  expect(useLayoutStore.getState().dirty).toBe(false);
-  expect(chartWindows(useLayoutStore.getState().layout).map((w) => w.id)).toEqual([CELL]);
+  await setup().loadFromServer();
   expect(receipt.current()?.charts.has(added)).toBe(false);
   expect(changes.at(-1)).toBe("saved");
   expect(sent).toHaveLength(0);
 });
 
-test("open은 현재 레이아웃을 자동 저장하지 않고, discardDraft 옵션이면 현재 초안을 비운다", async () => {
+test("저장 취소는 서버를 저장 전 배치로 돌리고 화면은 그대로 둔 채 변경됨을 켠다", async () => {
+  const puts: LayoutInput[] = [];
+  const commands = setup({ put: async (value) => { puts.push(value); return { ...value, updatedAt: 200 }; } });
+  useLayoutStore.getState().setStyle(CELL, "line");
+  const saved = await commands.save();
+  if (saved.kind !== "saved" || !saved.previous) throw new Error("저장하지 못했습니다");
+  serverLayouts.set(DEFAULT_LAYOUT.id, saved.layout);
+
+  await commands.undoSave(saved.layout, saved.previous);
+  expect(puts).toHaveLength(1);
+  expect(puts[0]!.revision).toBeGreaterThan(saved.layout.revision);
+  expect(puts[0]!.windows[0]).toMatchObject({ chartSettings: { style: "candle" } });
+  expect(chartWindows(useLayoutStore.getState().layout)[0]!.chartSettings.style).toBe("line");
+  expect(useLayoutStore.getState().dirty).toBe(true);
+  expect(autosave.savers.layout.baseRevision()).toBe(puts[0]!.revision);
+});
+
+test("덮어쓴 저장을 취소하면 다른 PC의 배치가 돌아오고 다음 저장에서 다시 묻는다", async () => {
+  const other = stored(DEFAULT_LAYOUT.id, { name: "기본", revision: Date.now() + 50_000 });
+  serverLayouts.set(DEFAULT_LAYOUT.id, other);
+  const commands = setup({ put: async (value) => {
+    const layout = { ...value, updatedAt: 200 };
+    serverLayouts.set(value.id, layout);
+    return layout;
+  } });
+  useLayoutStore.getState().setStyle(CELL, "line");
+  expect((await commands.save()).kind).toBe("conflict");
+  const forced = await commands.save({ force: true });
+  if (forced.kind !== "saved" || !forced.previous) throw new Error("저장하지 못했습니다");
+  serverLayouts.set(DEFAULT_LAYOUT.id, forced.layout);
+  await commands.undoSave(forced.layout, forced.previous);
+  expect((await commands.save()).kind).toBe("conflict");
+});
+
+test("저장 취소의 응답을 잃어도 고친 화면은 이 브라우저 초안에 남아 있다", async () => {
+  const drafts: string[] = [];
+  autosave.stop();
+  autosave = startAutosave({
+    put: async (_path, json) => ({ ...JSON.parse(json), updatedAt: 200 }),
+    getLayout: async (id) => serverLayouts.get(id) ?? stored(id),
+    toast: () => {},
+    revisions: { layout: 10, ui: 0, watchlist: 0 },
+    layoutDraft: { write: (draft) => { drafts.push(draft.body); return true; }, clear: () => { drafts.length = 0; } },
+    receipt: createLayoutReceipt(),
+  });
+  const commands = setup({ put: async () => { throw new ApiRequestError("network", "응답 끊김"); } });
+  useLayoutStore.getState().setStyle(CELL, "line");
+  const saved = await commands.save();
+  if (saved.kind !== "saved" || !saved.previous) throw new Error("저장하지 못했습니다");
+  expect(drafts).toHaveLength(0);
+  serverLayouts.set(DEFAULT_LAYOUT.id, saved.layout);
+  await expect(commands.undoSave(saved.layout, saved.previous)).rejects.toThrow("응답 끊김");
+  expect(drafts.at(-1)).toContain('"style":"line"');
+});
+
+test("저장한 뒤 다른 PC에서 새로 저장했으면 저장 취소가 그 배치를 덮어쓰지 않는다", async () => {
+  const puts: LayoutInput[] = [];
+  const commands = setup({ put: async (value) => { puts.push(value); return { ...value, updatedAt: 200 }; } });
+  useLayoutStore.getState().setStyle(CELL, "line");
+  const saved = await commands.save();
+  if (saved.kind !== "saved" || !saved.previous) throw new Error("저장하지 못했습니다");
+  serverLayouts.set(DEFAULT_LAYOUT.id, { ...saved.layout, revision: saved.layout.revision + 1 });
+  await expect(commands.undoSave(saved.layout, saved.previous)).rejects.toThrow("취소하지 못했습니다");
+  expect(puts).toHaveLength(0);
+});
+
+test("open은 현재 레이아웃을 서버에 저장하지 않고 초안을 이 브라우저에 남긴다", async () => {
   const memory = new Map<string, string>();
   vi.stubGlobal("localStorage", {
     getItem: (key: string) => memory.get(key) ?? null,
@@ -164,9 +248,9 @@ test("open은 현재 레이아웃을 자동 저장하지 않고, discardDraft �
     useLayoutStore.getState().setStyle(CELL, "line");
     expect(readLayoutDraft(DEFAULT_LAYOUT.id)).not.toBeNull();
 
-    await setup().open("next", { discardDraft: true });
+    await setup().open("next");
     expect(sent).toHaveLength(0);
-    expect(readLayoutDraft(DEFAULT_LAYOUT.id)).toBeNull();
+    expect(readLayoutDraft(DEFAULT_LAYOUT.id)).toMatchObject({ dirty: true });
     expect(install).toHaveBeenCalledOnce();
     expect(install.mock.calls[0]![0].layout.id).toBe("next");
   } finally {
