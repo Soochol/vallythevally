@@ -12,6 +12,7 @@ import { indexQuote, publicWatchRoute, stockQuote } from "./quotes";
 import { HANDOVER_MAX_MS, UPGRADE_HYSTERESIS_MS, type DirectEngine } from "./router";
 import { SeatWants, WANT_PRIORITY } from "./seats";
 import { SEATS_PER_KEY } from "../vault-client/directFeedCopy";
+import { wantedSymbols } from "../vault/symbolDemand";
 
 class FakeClock {
   now = 100_000;
@@ -61,7 +62,7 @@ function fakeDirect(initialSeats: readonly SymbolCode[] = []) {
   const sentWants: (readonly string[])[] = [];
   let timer: (() => void) | null = null;
   const wants = new SeatWants(
-    (symbols) => sentWants.push(symbols),
+    (demand) => sentWants.push(wantedSymbols(demand)),
     {
       setTimer: (run) => {
         timer = run;

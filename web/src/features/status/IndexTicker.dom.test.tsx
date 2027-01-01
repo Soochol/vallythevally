@@ -15,6 +15,7 @@ import { createTestQueryClient, renderWithProviders, stubFetch } from "../../tes
 import { resetDomAfterEach } from "../../test/domSetup";
 import { IndexTicker } from "./IndexTicker";
 import { DOMESTIC_INDEX_SYMBOLS, TICKER_ROTATE_MS, TICKER_SLIDE_MS } from "./indexTicker";
+import { wantedSymbols } from "../../vault/symbolDemand";
 
 resetDomAfterEach();
 
@@ -185,7 +186,7 @@ test("국내 지수 3종을 구독해도 직결 seats.size는 변하지 않고 �
       return () => {};
     },
   };
-  const wants = new SeatWants((symbols) => sentWants.push(symbols), browserSeatWantsDeps);
+  const wants = new SeatWants((demand) => sentWants.push(wantedSymbols(demand)), browserSeatWantsDeps);
   const presenceState = useKeyPresenceStore.getState();
   presenceState.setEngine("ready");
   presenceState.receiveEvent({ type: "seats", subscribe: [["005930", "A".repeat(43)]], release: [], overflow: [], pool: { type: "running" } });

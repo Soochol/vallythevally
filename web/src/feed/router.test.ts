@@ -10,6 +10,7 @@ import { directBarRoute, directFeedRoute, directQuoteSource, HANDOVER_MAX_MS, UP
 import type { VenueBookWant } from "../vault/protocol";
 import { SeatWants, WANT_PRIORITY } from "./seats";
 import { EngineFeed } from "./direct/engineFeed";
+import { wantedSymbols } from "../vault/symbolDemand";
 
 const BOOK: StreamRef = { channel: "book", venue: "combined", symbol: "005930" };
 const BARS: StreamRef = { channel: "bars", venue: "combined", symbol: "005930" };
@@ -73,9 +74,9 @@ function rig() {
   };
   const sentWants: (readonly string[])[] = [];
   const sentVenueBooks: (readonly VenueBookWant[])[] = [];
-  const wants = new SeatWants((symbols, _held, _windows, _books, venueBooks) => {
-    sentWants.push(symbols);
-    sentVenueBooks.push(venueBooks);
+  const wants = new SeatWants((demand) => {
+    sentWants.push(wantedSymbols(demand));
+    sentVenueBooks.push(demand.venueBooks);
   }, clock.deps);
   const engine: DirectEngine = { feed, presence, wants };
   const fallbackFeeds: (Sub<FeedEvent> & { request: FeedRequest })[] = [];

@@ -1,4 +1,5 @@
 import type { BookVenue, VenueBookWant } from "../vault/protocol";
+import { NO_DEMAND, sameDemand, type SymbolDemand, wantedSymbols } from "../vault/symbolDemand";
 
 export const WANT_DEBOUNCE_MS = 50;
 export const MAX_WANTED_SYMBOLS = 1000;
@@ -34,27 +35,15 @@ interface Want {
   readonly venueBook?: BookVenue;
 }
 
-export function sameSymbols(a: readonly string[], b: readonly string[]): boolean {
-  return a.length === b.length && a.every((symbol, index) => symbol === b[index]);
-}
-
-export function sameVenueBooks(a: readonly VenueBookWant[], b: readonly VenueBookWant[]): boolean {
-  return a.length === b.length && a.every((item, index) => item.symbol === b[index]?.symbol && item.venue === b[index]?.venue);
-}
-
 export class SeatWants {
   private readonly wants = new Set<Want>();
   private nextOrder = 0;
   private timer: unknown = null;
-  private sent: readonly string[] = [];
-  private sentWindows = 0;
-  private sentBooks: readonly string[] = [];
-  private sentVenueBooks: readonly VenueBookWant[] = [];
-  private held: readonly string[] = [];
+  private sent: SymbolDemand = NO_DEMAND;
   private workspace: WorkspaceSeats = NO_WORKSPACE_SEATS;
 
   constructor(
-    private readonly send: (symbols: readonly string[], held: readonly string[], windows: number, books: readonly string[], venueBooks: readonly VenueBookWant[]) => void,
+    private readonly send: (demand: SymbolDemand) => void,
     private readonly deps: SeatWantsDeps,
   ) {}
 
@@ -94,10 +83,11 @@ export class SeatWants {
     this.timer = this.deps.setTimer(() => {
       this.timer = null;
       const ranked = this.ranked();
-      const next = ranked.map((want) => want.symbol);
-      const windows = ranked.filter((want) => want.priority < WANT_PRIORITY.watch).length;
-      const books = ranked.filter((want) => want.priority === WANT_PRIORITY.book).map((want) => want.symbol);
-      const wanted = new Set(next);
+      const symbolsOf = (wants: readonly Want[]): string[] => wants.map((want) => want.symbol);
+      const windows = symbolsOf(ranked.filter((want) => want.priority < WANT_PRIORITY.watch));
+      const watched = symbolsOf(ranked.filter((want) => want.priority >= WANT_PRIORITY.watch));
+      const books = symbolsOf(ranked.filter((want) => want.priority === WANT_PRIORITY.book));
+      const wanted = new Set([...windows, ...watched]);
       const seenVenueBooks = new Set<string>();
       const venueBooks: VenueBookWant[] = [];
       for (const want of [...this.wants].sort((a, b) => a.order - b.order)) {
@@ -108,16 +98,13 @@ export class SeatWants {
         venueBooks.push({ symbol: want.symbol, venue: want.venueBook });
         if (venueBooks.length >= MAX_WANTED_SYMBOLS) break;
       }
-      if (windows === this.sentWindows && sameSymbols(next, this.sent) && sameSymbols(books, this.sentBooks) && sameVenueBooks(venueBooks, this.sentVenueBooks)) return;
-      const justLeft = this.sent.filter((symbol) => !wanted.has(symbol));
-      const left = [...justLeft, ...this.held.filter((symbol) => !wanted.has(symbol))];
-      const watched = new Set(this.workspace.watched);
-      this.held = [...left.filter((symbol) => watched.has(symbol)), ...left.filter((symbol) => !watched.has(symbol))].slice(0, MAX_WANTED_SYMBOLS - next.length);
-      this.sent = next;
-      this.sentWindows = windows;
-      this.sentBooks = books;
-      this.sentVenueBooks = venueBooks;
-      this.send(next, this.held, windows, books, venueBooks);
+      const next: SymbolDemand = { windows, watched, held: this.sent.held, books, venueBooks };
+      if (sameDemand(next, this.sent)) return;
+      const left = [...wantedSymbols(this.sent), ...this.sent.held].filter((symbol) => !wanted.has(symbol));
+      const inWorkspace = new Set(this.workspace.watched);
+      const held = [...left.filter((symbol) => inWorkspace.has(symbol)), ...left.filter((symbol) => !inWorkspace.has(symbol))].slice(0, MAX_WANTED_SYMBOLS - ranked.length);
+      this.sent = { ...next, held };
+      this.send(this.sent);
     }, WANT_DEBOUNCE_MS);
   }
 }

@@ -594,7 +594,7 @@ function createDirectRig() {
     },
   });
   port.subscribe({ market: (data) => feed.receiveMarket(data) });
-  const wants = new SeatWants((symbols, held, windows) => port.setWants(symbols, held, windows), {
+  const wants = new SeatWants((demand) => port.setWants(demand), {
     setTimer: (run, ms) => {
       const id = nextTimer++;
       timers.set(id, { at: now + ms, run });

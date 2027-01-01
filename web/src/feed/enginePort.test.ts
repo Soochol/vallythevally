@@ -14,6 +14,7 @@ import { appOnlyOf, ENGINE_READY_WAIT_MS, EnginePort, type FrameMessageEvent, ty
 import { startEnginePort } from "./start";
 import { ANONYMOUS_ACCOUNT_BUCKET, createMemoryHistoryStore, wireHistoryCacheLifecycle } from "../journal/historyCache";
 import { useKeyPresenceStore } from "../stores/keyPresence";
+import { NO_DEMAND } from "../vault/symbolDemand";
 
 const ORIGIN = "https://vault.synthetic.test";
 const URL = `${ORIGIN}/vault.html`;
@@ -192,7 +193,7 @@ describe("앱 쪽 엔진 포트(직통 MessagePort 브리지)", () => {
     rig.fromVault({ type: "ready", status: status(["kiwoom"]) });
     rig.handOff();
     rig.workerPort.fromWorker({ type: "ready", version: ENGINE_VERSION });
-    rig.port.setWants(["005930", "000660"], ["035420"], 1);
+    rig.port.setWants({ ...NO_DEMAND, windows: ["005930"], watched: ["000660"], held: ["035420"] });
     rig.workerPort.posted.length = 0;
 
     rig.setHidden(true);
@@ -212,8 +213,8 @@ describe("앱 쪽 엔진 포트(직통 MessagePort 브리지)", () => {
     rig.handOff();
     rig.workerPort.fromWorker({ type: "ready", version: ENGINE_VERSION });
 
-    rig.port.setWants(["005930"], [], 1, ["005930"], [{ symbol: "005930", venue: "krx" }]);
-    rig.port.setWants(["005930"], [], 1, ["005930"], [{ symbol: "005930", venue: "krx" }]);
+    rig.port.setWants({ ...NO_DEMAND, windows: ["005930"], books: ["005930"], venueBooks: [{ symbol: "005930", venue: "krx" }] });
+    rig.port.setWants({ ...NO_DEMAND, windows: ["005930"], books: ["005930"], venueBooks: [{ symbol: "005930", venue: "krx" }] });
     expect(rig.workerPort.posted).toEqual([
       {
         type: "command",
@@ -235,7 +236,7 @@ describe("앱 쪽 엔진 포트(직통 MessagePort 브리지)", () => {
       command: { type: "want_symbols", symbols: ["005930"], bookSymbols: ["005930"], venueBooks: [{ symbol: "005930", venue: "nxt" }], windows: 1 },
     });
 
-    rig.port.setWants(["005930"], [], 1, ["005930"], []);
+    rig.port.setWants({ ...NO_DEMAND, windows: ["005930"], books: ["005930"] });
     expect(rig.workerPort.posted.at(-1)).toEqual({
       type: "command",
       id: 4,

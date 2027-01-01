@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import type { VenueBookWant } from "../vault/protocol";
 import { SEATS_PER_KEY } from "../vault-client/directFeedCopy";
 import { MAX_WANTED_SYMBOLS, SeatWants, WANT_DEBOUNCE_MS, WANT_PRIORITY } from "./seats";
+import { wantedSymbols } from "../vault/symbolDemand";
 
 function rig() {
   const sent: (readonly string[])[] = [];
@@ -11,12 +12,12 @@ function rig() {
   const venueBooks: (readonly VenueBookWant[])[] = [];
   const timers: { at: number; run: () => void; live: boolean }[] = [];
   let now = 0;
-  const wants = new SeatWants((symbols, heldSymbols, windowCount, bookSymbols, venueBookWants) => {
-    sent.push(symbols);
-    held.push(heldSymbols);
-    windows.push(windowCount);
-    books.push(bookSymbols);
-    venueBooks.push(venueBookWants);
+  const wants = new SeatWants((demand) => {
+    sent.push(wantedSymbols(demand));
+    held.push(demand.held);
+    windows.push(demand.windows.length);
+    books.push(demand.books);
+    venueBooks.push(demand.venueBooks);
   }, {
     setTimer: (run, ms) => {
       const timer = { at: now + ms, run, live: true };

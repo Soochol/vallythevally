@@ -1,6 +1,7 @@
 import type { GatewayOutcome } from "../../api/generated/contract/GatewayOutcome";
 import type { VaultAccountId } from "../config";
-import type { VaultFailure, VenueBookWant } from "../protocol";
+import type { VaultFailure } from "../protocol";
+import type { SymbolDemand } from "../symbolDemand";
 import type { BatcherDeps, BatcherTiming } from "./batcher";
 import type { EngineEndpoints } from "./endpoints";
 import type { EngineDisabledKeyStore, EngineKeySource, VaultBroadcastMessage } from "./keys";
@@ -61,12 +62,8 @@ export type PortTarget = OrderTarget & QueryTarget;
 export type AppPortTarget = PortTarget & MarketQueryTarget;
 
 export interface AppPortState {
-  windows: readonly string[];
+  demand: SymbolDemand;
   hidden: boolean;
-  wants: readonly string[];
-  held: readonly string[];
-  bookSymbols: readonly string[];
-  venueBooks: readonly VenueBookWant[];
   wantSet: ReadonlySet<string>;
   tabLock: string | null;
   measure: boolean;
