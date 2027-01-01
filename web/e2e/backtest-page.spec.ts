@@ -1973,3 +1973,13 @@ test("짧은 표기의 전략은 서식을 맞추고, 새 이름을 자동 완�
   await expect(errors.getByRole("listitem")).toHaveAttribute("data-line", "1");
   await expect(page.locator(".cm-line").first()).toHaveAttribute("data-error", "");
 });
+
+test("매매 가격 차트가 뜬 뒤에도 세로로 구르는 칸은 결과 하나다", async ({ page, scenario }) => {
+  serveBacktest(scenario);
+  await page.goto("/backtest");
+  await expect(headline(page)).toBeVisible();
+  await page.getByRole("button", { name: "표로 보기" }).scrollIntoViewIfNeeded();
+  await expect(page.locator(".bt-trace-summary")).toBeAttached();
+  const spilled = await page.getByRole("main", { name: "백테스트", exact: true }).evaluate((stage) => stage.scrollHeight - stage.clientHeight);
+  expect(spilled).toBe(0);
+});
