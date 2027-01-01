@@ -1,12 +1,10 @@
-import type { QueryClient } from "@tanstack/react-query";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
-import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import type { WindowId } from "../../layout/kinds";
 import { firstEmptyCell, type TapeGrid } from "../../layout/windows/tapeMatrixConfig";
 import { activeWindowId } from "../../stores/activeWindow";
 import { useLayoutStore } from "../../stores/layout";
 import type { TapeCellTarget } from "../../stores/selection";
-import { putTapeCell, readTapeGrid } from "./tapeGridActions";
+import { readTapeGrid } from "./tapeGridActions";
 
 export function activeTapeMatrixWindow(): WindowId | null {
   const id = activeWindowId();
@@ -33,13 +31,6 @@ export function heldCellsLabel(grid: TapeGrid, code: SymbolCode): string | null 
   if (numbers.length === 0) return null;
   const rest = numbers.length - HELD_CELLS_SHOWN;
   return `${numbers.slice(0, HELD_CELLS_SHOWN).join("·")}번${rest > 0 ? ` 외 ${rest}` : ""} 칸에 있음`;
-}
-
-export function putFromTapeCellSearch(queryClient: QueryClient, target: TapeCellTarget, info: SymbolInfo): number | null {
-  const wasEmpty = !readTapeGrid(target.windowId).cells[target.index];
-  putTapeCell(queryClient, target.windowId, target.index, { code: info.code, name: info.name });
-  if (!wasEmpty) return null;
-  return firstEmptyCell(readTapeGrid(target.windowId), target.index);
 }
 
 export function focusTapeCell(target: TapeCellTarget): void {

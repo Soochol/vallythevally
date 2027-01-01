@@ -73,7 +73,7 @@ export const WINDOW_KINDS = Object.freeze({
   ranking: { name: "순위", minSize: { w: 320, h: 240 }, defaultSize: { w: 460, h: 520 }, maxCount: MAX_WINDOWS, link: "sends", home: "side" },
   premarket: { name: "장전 동시호가", minSize: { w: 420, h: 320 }, defaultSize: { w: 740, h: 480 }, maxCount: MAX_WINDOWS, link: "follows", home: "wide", pinsSymbol: true, collapsesSymbolRow: true, seat: "other" },
   themes: { name: "테마 리더보드", minSize: { w: 300, h: 240 }, defaultSize: { w: 440, h: 480 }, maxCount: MAX_WINDOWS, link: "sends", home: "side" },
-  tape_matrix: { name: "호가 미니 그리드", minSize: { w: 360, h: 260 }, defaultSize: { w: 720, h: 500 }, maxCount: MAX_WINDOWS, link: "sends", home: "wide", seat: "book" },
+  tape_matrix: { name: "호가 미니 그리드", minSize: { w: 360, h: 260 }, defaultSize: { w: 720, h: 740 }, maxCount: MAX_WINDOWS, link: "sends", home: "wide", seat: "book" },
   whale: { name: "고래 체결", minSize: { w: 340, h: 240 }, defaultSize: { w: 480, h: 480 }, maxCount: MAX_WINDOWS, link: "sends", home: "side" },
   similar: { name: "유사 패턴", minSize: { w: 300, h: 260 }, defaultSize: { w: 420, h: 520 }, maxCount: MAX_WINDOWS, link: "sends", home: "side" },
   index_intraday: { name: "지수 당일", minSize: { w: 300, h: 180 }, defaultSize: { w: 480, h: 280 }, maxCount: MAX_WINDOWS, link: "sends", home: "side" },
@@ -121,6 +121,7 @@ export interface WindowIdentity {
 export interface WindowRef extends WindowIdentity {
   ladderDensity?: Density;
   minWidth?: number;
+  outerMin?: { readonly w: number; readonly h: number };
 }
 
 export type LadderKind = SpecKinds<"minSizeByDensity">;

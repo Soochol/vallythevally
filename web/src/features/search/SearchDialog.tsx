@@ -54,9 +54,9 @@ import { WindowOption } from "./WindowOption";
 import { familyWindowRows, isWindowArrowKey, looksForSymbol, matchingWindowRows, nextWindowOption, QUICK_WINDOW_KINDS, WINDOW_ROW_LABEL, type WindowRow } from "./windowRows";
 import { useSearchQuotes } from "./useSearchQuotes";
 import "./search-drop.css";
-import { TapeCellSearchFooter } from "../tape-matrix/TapeCellSearchFooter";
 import { TapeHeldCells } from "../tape-matrix/TapeHeldCells";
-import { focusTapeCell, putFromTapeCellSearch } from "../tape-matrix/tapeCellSearch";
+import { focusTapeCell } from "../tape-matrix/tapeCellSearch";
+import { putTapeCell } from "../tape-matrix/tapeGridActions";
 
 type ResultRow = { kind: "symbol"; info: SymbolInfo; group: SearchGroup } | { kind: "command"; command: SearchCommand; group: CommandGroup } | WindowRow;
 
@@ -205,14 +205,9 @@ function SearchDialogBody({ variant, inline }: { variant: SearchDialogState; inl
     queryClient.setQueryData(["symbol", info.code], info);
     const selection = useSelectionStore.getState();
     if (action === "tape-cell" && tapeTarget !== null) {
-      const next = putFromTapeCellSearch(queryClient, tapeTarget, info);
-      if (next === null) {
-        close();
-        focusTapeCell(tapeTarget);
-        return;
-      }
-      selection.setTapeCellSearchTarget(next);
-      resetInput();
+      putTapeCell(queryClient, tapeTarget.windowId, tapeTarget.index, { code: info.code, name: info.name });
+      close();
+      focusTapeCell(tapeTarget);
       return;
     }
     if (action === "compare") {
@@ -375,6 +370,8 @@ function SearchDialogBody({ variant, inline }: { variant: SearchDialogState; inl
     ? <><Hint keys={browsingWindows ? ["↑", "↓", "←", "→"] : ["↑", "↓"]}>고르기</Hint><Hint keys={["↵"]}>창 더하기</Hint><Hint keys={["Shift+↵"]}>더하고 계속</Hint>{browsingWindows && <Hint keys={["⌫"]}>종목 검색으로</Hint>}<Hint keys={["Esc"]}>닫기</Hint></>
     : commandMode
     ? <><Hint keys={["↵"]}>실행</Hint><Hint keys={["Esc"]}>닫기</Hint></>
+    : tapeTarget !== null
+    ? <><Hint keys={["↑", "↓"]}>고르기</Hint><Hint keys={["↵"]}>넣기</Hint><Hint keys={["Esc"]}>닫기</Hint></>
     : variant.purpose === "watch"
       ? <><Hint keys={["↵"]}>넣기</Hint><Hint keys={["Tab"]}>넣을 곳</Hint><Hint keys={["Esc"]}>닫기</Hint></>
       : <><Hint keys={["↑", "↓"]}>고르기</Hint><Hint keys={["↵"]}>{variant.purpose === "page" ? "차트에 열기" : "열기"}</Hint><Hint keys={["☆", "Ctrl+↵"]} joiner="·">관심종목</Hint><Hint keys={["Shift+↵"]}>비교</Hint><Hint keys={[">"]}>명령</Hint><Hint keys={["Esc"]}>닫기</Hint></>;
@@ -518,8 +515,7 @@ function SearchDialogBody({ variant, inline }: { variant: SearchDialogState; inl
           : commandMode ? null
           : <aside className="w-[280px] flex-none space-y-3 border-l border-line p-4 text-text-2 phone:hidden"><h3 className="font-medium text-text">{tapeTarget !== null ? "종목 찾기" : offersWindows ? "종목·창·명령 찾기" : "종목·명령 찾기"}</h3><p className="text-s">종목을 고르면 현재가와 60일 추세를 볼 수 있습니다</p>{tapeTarget === null && <p className="text-xs text-text-3">&gt;로 시작하면 명령만 찾습니다</p>}</aside>)}
       </div>}
-      {tapeTarget !== null ? <TapeCellSearchFooter target={tapeTarget} hints={(filled) => <><Hint keys={["↑", "↓"]}>고르기</Hint><Hint keys={["↵"]}>{filled ? "바꾸기" : "넣고 다음 빈 칸"}</Hint><Hint keys={["Esc"]}>닫기</Hint></>} onRetarget={(index) => { useSelectionStore.getState().setTapeCellSearchTarget(index); inputRef.current?.focus(); }} />
-      : variant.purpose === "watch" && !commandMode ? <div className="find-foot flex flex-none items-center gap-3 border-t border-line px-4 py-2 text-xs text-text-3 phone:px-3">
+      {variant.purpose === "watch" && !commandMode ? <div className="find-foot flex flex-none items-center gap-3 border-t border-line px-4 py-2 text-xs text-text-3 phone:px-3">
         <PutTargetPill list={targetList} above={putAbove?.above} pillRef={pillRef} onBack={() => inputRef.current?.focus()} onType={(char) => { setInput((value) => value + char); inputRef.current?.focus(); }} />
         <span className="flex-1" />
         <div role="group" aria-label="키 안내" className="flex items-center gap-3 phone:hidden">{hints}</div>

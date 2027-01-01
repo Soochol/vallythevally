@@ -13,11 +13,9 @@
 .find-drop [data-cell=market] { padding:0; background:none; color:var(--text-3); }
 .find-drop [data-find-windows] { border-top:0; }
 .find-drop aside { border-left:0; padding:var(--s3) var(--find-inset) var(--s3) var(--s3); word-break:keep-all; }
-.find-drop :is(.find-foot, .tm-search-foot) { min-height:44px; padding:var(--s1) var(--find-inset) var(--s2); border-top:0; }
+.find-drop .find-foot { min-height:44px; padding:var(--s1) var(--find-inset) var(--s2); border-top:0; }
 .find-drop .find-foot:has(.find-target) { padding-left:var(--s2); }
 .find-drop .find-target { height:30px; background:var(--accent-soft); }
 .find-drop .find-target:is(:hover, [aria-expanded=true]) { background:color-mix(in srgb, var(--accent) 16%, transparent); }
-.find-drop :is(.find-foot, .tm-search-foot, [data-find-row]) .ui-kbd { min-width:0; padding:0; border:0; background:none; box-shadow:none; color:var(--text-2); }
-.find-drop .tm-search-map button { border:0; border-radius:8px; background:var(--accent-soft); }
-.find-drop .tm-search-map button[data-state=target] { background:var(--accent); }
+.find-drop :is(.find-foot, [data-find-row]) .ui-kbd { min-width:0; padding:0; border:0; background:none; box-shadow:none; color:var(--text-2); }
 @media (prefers-reduced-motion: reduce) { .ui-dialog.find-drop { animation:none; } }

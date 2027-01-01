@@ -1,5 +1,5 @@
 import type { WindowList } from "../layout/dock/fit";
-import { isLadderKind, type WindowRef } from "../layout/kinds";
+import { isLadderKind, type WindowId, type WindowRef } from "../layout/kinds";
 import type { WatchGrid } from "../layout/windows/watchGrid";
 import { watchWindowMinWidth } from "../layout/windows/watchSizing";
 import { browserScrollbarWidth } from "../lib/scrollbarWidth";
@@ -10,6 +10,7 @@ import { ladderDensity } from "./ui";
 export interface WindowRefOptions {
   readonly listDensity?: Density;
   readonly scrollbarPx?: number;
+  readonly outerMin?: { readonly window: WindowId; readonly size: NonNullable<WindowRef["outerMin"]> };
 }
 
 export function currentWatchMinWidth(
@@ -37,6 +38,7 @@ export function windowRefs(
       kind: window.kind,
       ladderDensity: isLadderKind(window.kind) ? density : undefined,
       ...(minWidth !== undefined ? { minWidth } : {}),
+      ...(options?.outerMin?.window === window.id ? { outerMin: options.outerMin.size } : {}),
     };
   });
   if (!first) throw new Error("창이 없는 레이아웃은 배치할 수 없습니다");

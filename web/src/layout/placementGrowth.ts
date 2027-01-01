@@ -2,9 +2,9 @@ import { clamp, keepHeadInArea, minWindowSize, toPx, toRatio, workArea, type Are
 import { alongOf, type SplitDir } from "./dock/axis";
 import { fitDock, type WindowList } from "./dock/fit";
 import { floatMinSize } from "./dock/floats";
-import { dockMinSize, leadLength, ratioForLead, wholePixels, type DockSpace } from "./dock/geometry";
+import { dockMinSize, leadLength, ratioForLead, wholePixels, windowMinSize, type DockSpace } from "./dock/geometry";
 import { groupOfWindow } from "./dock/tree";
-import { dockWindowMinSize, type WindowId, type WindowRef } from "./kinds";
+import type { WindowId, WindowRef } from "./kinds";
 import type { LayoutMode, PlacementRoom } from "./modes";
 import type { CanvasPlacement, DockNode, DockPlacement, Placement, Rect } from "./placement";
 
@@ -19,6 +19,11 @@ export interface PlacementGrowthInput {
 export interface PlacementGrowthResult {
   readonly placement: Placement;
   readonly undersized: number;
+}
+
+function canvasNeed(window: WindowRef, dir: SplitDir): number {
+  const min = alongOf(dir, minWindowSize(window.kind, window.ladderDensity, window.minWidth));
+  return window.outerMin ? Math.max(min, alongOf(dir, window.outerMin)) : min;
 }
 
 function grownRectAlong(stored: Rect, need: number, dir: SplitDir, area: Area): Rect {
@@ -51,7 +56,7 @@ function growCanvasAlong(
   for (const window of targets) {
     const stored = canvas.rects[window.id];
     if (!stored) continue;
-    const need = alongOf(dir, minWindowSize(window.kind, window.ladderDensity, window.minWidth));
+    const need = canvasNeed(window, dir);
     if (mode === "canvas" && need > extent) undersized += 1;
     const next = grownRectAlong(stored, need, dir, area);
     if (next !== stored) grown.push([window.id, next]);
@@ -85,7 +90,7 @@ function growFloatsAlong(
         0,
         ...float.tabs.flatMap((tab) => {
           const ref = windows.find((candidate) => candidate.id === tab);
-          return ref ? [alongOf(dir, minWindowSize(ref.kind, ref.ladderDensity, ref.minWidth))] : [];
+          return ref ? [canvasNeed(ref, dir)] : [];
         }),
       );
       if (unclamped > extent) undersized += 1;
@@ -147,7 +152,7 @@ function growDockAlong(
   let undersized = floated.undersized;
   if (mode === "dock" && extent > 0) {
     for (const ref of targets) {
-      if (groupOfWindow(root, ref.id) && alongOf(dir, dockWindowMinSize(ref.kind, ref.ladderDensity, ref.minWidth)) > extent) {
+      if (groupOfWindow(root, ref.id) && alongOf(dir, windowMinSize(windows, ref.id)) > extent) {
         undersized += 1;
       }
     }

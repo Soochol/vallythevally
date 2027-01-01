@@ -24,7 +24,7 @@ test.each([
   ["없는 종목", missing("000660"), "종목 000660을 찾을", missing("373222"), "종목 373222를 찾을"],
   ["종목 끌기", dropped("셀트리온", "068270"), "셀트리온(068270)으로 전환", dropped("삼성전자", "005930"), "삼성전자(005930)로 전환"],
   ["금고 저장", new VaultSyncError(503, null).message, "503으로 끝났습니다", new VaultSyncError(502, null).message, "502로 끝났습니다"],
-  ["배열 안내", arrayNote("3종목", { horizontal: true, vertical: true }), "3종목이 가려집니다", arrayNote("마지막 줄 2개", { horizontal: true, vertical: true }), "마지막 줄 2개가 가려집니다"],
+  ["배열 안내", arrayNote("3종목", { horizontal: true, vertical: true }, "grow"), "3종목이 가려집니다", arrayNote("마지막 줄 2개", { horizontal: true, vertical: true }, "grow"), "마지막 줄 2개가 가려집니다"],
   ["말로 쓰기", interpret("거래량 3배", "", "new").understood.join(), "거래량이 20일 평균의 3배", interpret("거래대금 3배", "", "new").understood.join(), "거래대금이 20일 평균의 3배"],
   ["종목 이동", goTo("LG화학"), "LG화학으로 이동", goTo("NAVER"), "NAVER로 이동"],
   ["ETF 실패", failure("ETF 목록"), "ETF 목록을 불러오지", failure("구성 비교"), "구성 비교를 불러오지"],

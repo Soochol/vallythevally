@@ -58,7 +58,8 @@ test("신규 창 2종(테마·미니그리드)을 창 더하기에서 열고 미
   await searchInput.press("Enter");
   const tapeCard = tmWin.getByTestId("tape-cell-0");
   await expect(tapeCard).toHaveAttribute("data-code", "035420");
-  await expect(searchDialog.getByTestId("tape-search-target")).toHaveText("넣을 칸 2번");
+  await expect(searchDialog).toHaveCount(0);
+  await tmWin.getByTestId("tape-cell-1").click();
   const filledBeforeInvalid = await tmWin.locator('[data-tape-cell][data-state="filled"]').count();
   await searchInput.fill("999999");
   await expect(searchDialog.getByRole("option")).toHaveCount(0);

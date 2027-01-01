@@ -36,8 +36,14 @@ export function tapeCellMinHeight(rowHeight: number, showTotals: boolean, metric
   return chrome(showTotals, metrics) + 2 * TAPE_DEPTH * rowHeight;
 }
 
+export function tapeGridMinSize(shape: ArrayShape, showTotals: boolean, metrics: TapeGridMetrics): TapeBodySize {
+  return {
+    width: shape.cols * MIN_CELL_WIDTH + metrics.gridGap * (shape.cols - 1) + 2 * metrics.gridPadX,
+    height: shape.rows * tapeCellMinHeight(MIN_ROW_HEIGHT, showTotals, metrics) + metrics.gridGap * (shape.rows - 1) + 2 * metrics.gridPadY,
+  };
+}
+
 export function tapeScrollAxes(body: TapeBodySize, shape: ArrayShape, showTotals: boolean, metrics: TapeGridMetrics): ArrayScrollAxes {
-  const width = shape.cols * MIN_CELL_WIDTH + metrics.gridGap * (shape.cols - 1) + 2 * metrics.gridPadX;
-  const height = shape.rows * tapeCellMinHeight(MIN_ROW_HEIGHT, showTotals, metrics) + metrics.gridGap * (shape.rows - 1) + 2 * metrics.gridPadY;
-  return { horizontal: width > body.width, vertical: height > body.height };
+  const min = tapeGridMinSize(shape, showTotals, metrics);
+  return { horizontal: min.width > body.width, vertical: min.height > body.height };
 }
