@@ -90,6 +90,10 @@ impl AppDb {
         self.write.begin_with("BEGIN IMMEDIATE").await
     }
 
+    pub fn is_busy(&self) -> bool {
+        [&self.read, &self.write].into_iter().any(|pool| pool.size() as usize != pool.num_idle())
+    }
+
     pub async fn close(&self) {
         self.read.close().await;
         self.write.close().await;

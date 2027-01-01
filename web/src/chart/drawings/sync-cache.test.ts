@@ -10,6 +10,7 @@ import { DrawingSync } from "./sync";
 import { completionKey } from "./journal";
 import type { Drawing, DrawingBody } from "./types";
 import type { LayoutReceipt, ReceiptChange, ReceiptLayout } from "../../persist/layoutReceipt";
+import { untilIdle } from "../../test/untilIdle";
 
 const body: DrawingBody = { id: "new", symbol: "005930", tool: "hline", points: [{ t: 1, price: 100 }], text: null, style: {}, locked: false, hidden: false, periods: null, z: 1, group: null, scope: { kind: "symbol" }, revision: 0 };
 const CELL = windowId("cell-0");
@@ -193,7 +194,7 @@ test("a cell drawing waits for the layout save to confirm its chart window and i
   }, {}, () => true, layout);
   sync.commit(CELL, [{ kind: "create", after: cellBody }]);
   await waitFor(() => expect(sync.save.kind).toBe("pending"));
-  await new Promise((done) => setTimeout(done, 20));
+  await untilIdle();
   expect(sent).toEqual([]);
   layout.state.holding.delete(WINDOW);
   layout.emit("changed");
@@ -245,7 +246,7 @@ test("acquire tracks mounted symbols by refcount and refresh skips released symb
     fetched.push(url.searchParams.get("symbol") ?? "");
     return Response.json([]);
   });
-  const settle = () => new Promise((done) => setTimeout(done, 10));
+  const settle = untilIdle;
   const releaseA1 = sync.acquire("005930");
   const releaseA2 = sync.acquire("005930");
   const releaseB = sync.acquire("000660");

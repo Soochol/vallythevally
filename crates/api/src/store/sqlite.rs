@@ -162,6 +162,10 @@ impl SqliteStore {
         self.writer.submit(Durability::Synced, Batching::Alone, work).await
     }
 
+    pub fn is_reading(&self) -> bool {
+        self.readers.size() as usize != self.readers.num_idle()
+    }
+
     pub fn stats(&self) -> StorageStats {
         self.writer.stats()
     }

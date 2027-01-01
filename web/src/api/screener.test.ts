@@ -8,6 +8,7 @@ import type { ScreenerStatus } from "./generated/ScreenerStatus";
 import type { Screens } from "./generated/Screens";
 import { ApiRequestError } from "./http";
 import { runScreenHistory, saveScreens, screenerCommands, ScreenerHistoryRefusedError, screenerStatusQuery, screensQuery } from "./screener";
+import { untilIdle } from "../test/untilIdle";
 
 const idle: ScreenerStatus = { lastDay: "2026-11-10", needDay: "2026-11-10", todayAvailable: false, fullHistory: { done: 28, total: 28 }, unconfirmed: 0, update: null, refetch: EMPTY_REFETCH_STATUS };
 const running: ScreenerStatus = { ...idle, update: { phase: "recent", done: 0, total: 28, error: null, full: false, origin: "manual" } };
@@ -58,7 +59,7 @@ test("업데이트 명령보다 먼저 떠난 상태 조회가 늦게 와도 명
   await screenerCommands(client).start(false);
   answerLate();
   await vi.waitFor(() => expect(statusReads).toBe(3));
-  await new Promise((resolve) => setTimeout(resolve, 10));
+  await untilIdle();
 
   expect(cached()?.update?.phase).toBe("recent");
   stop();
@@ -217,7 +218,7 @@ test("로그인 전이라 거절된 조건식 목록은 탭으로 돌아와도 �
   const stop = new QueryObserver(client, screensQuery).subscribe(() => {});
   await vi.waitFor(() => expect(client.getQueryState(screensQuery.queryKey)?.status).toBe("error"));
   returnToTab();
-  await new Promise((resolve) => setTimeout(resolve, 10));
+  await untilIdle();
   expect(fetch).toHaveBeenCalledTimes(1);
   stop();
 });

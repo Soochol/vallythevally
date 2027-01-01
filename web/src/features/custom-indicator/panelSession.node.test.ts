@@ -11,6 +11,7 @@ import { useSelectionStore } from "../../stores/selection";
 import initScript, * as script from "../../wasm/script/script.js";
 import { RECIPES } from "./dictionary/recipes";
 import { openPanelSession, type PanelSession } from "./panelSession";
+import { untilIdle } from "../../test/untilIdle";
 
 const CELL = chartWindows(DEFAULT_LAYOUT)[0]!.id;
 const cell = () => chartWindows(useLayoutStore.getState().layout)[0]!;
@@ -32,7 +33,7 @@ function opened(target: Parameters<typeof openPanelSession>[0]): PanelSession {
   return result.session;
 }
 
-const settled = () => new Promise((done) => setTimeout(done, 50));
+const settled = untilIdle;
 
 function arrange(indicators: IndicatorConfig[]) {
   const layout = structuredClone(DEFAULT_LAYOUT);
@@ -297,7 +298,7 @@ describe("복사본과 처음 코드", () => {
 describe("판을 연 채 차트가 달라질 때", () => {
   const recolor = { type: "look", label: "5", patch: { color: "ind-4" } } as const;
   const rsi: IndicatorConfig = { id: "rsi", spec: { kind: "rsi", period: 14, signal: null }, panel: "price", visible: true, style: { colors: ["ind-1", "ind-2"], width: 1 } };
-  const settle = () => new Promise((done) => setTimeout(done, 20));
+  const settle = untilIdle;
 
   it("이동평균 하나를 지우면 코드에서 빠지고 남은 선의 색과 숫자는 복사본 없이 바뀐다", async () => {
     const session = opened({ kind: "builtin", configId: "m5", chart: CELL, beside: CELL });

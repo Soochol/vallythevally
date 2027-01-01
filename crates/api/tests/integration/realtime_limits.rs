@@ -118,6 +118,7 @@ pub(crate) async fn staff() -> Staff {
 }
 
 struct Api {
+    store: Store,
     operator: Browser,
     stop: watch::Sender<bool>,
     task: JoinHandle<()>,
@@ -132,6 +133,7 @@ impl Api {
 
 async fn api(staff: &Staff, hub: &str, interval: Duration) -> Api {
     let store = Store::sqlite(&staff.harness.database.sqlite_path().unwrap(), common::GROUP_COMMIT).await.unwrap();
+    let reads = store.clone();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     let mut config = staff.harness.config.clone();
@@ -149,7 +151,7 @@ async fn api(staff: &Staff, hub: &str, interval: Duration) -> Api {
             .await
             .unwrap()
     });
-    Api { operator: staff.operator.on(base), stop, task }
+    Api { store: reads, operator: staff.operator.on(base), stop, task }
 }
 
 fn body(limits: OpsRealtimeLimits) -> String {
@@ -249,7 +251,7 @@ async fn nothing_is_sent_to_the_hub_until_a_limit_is_chosen() {
     let hub = Hub::start().await;
     let mut api = api(&staff, &hub.url(), Duration::from_millis(20)).await;
 
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    test_features::idle::until_idle_while(|| api.store.is_reading()).await;
 
     assert_eq!(hub.writes.load(Ordering::SeqCst), 0);
     assert_eq!(in_use(hub.addr).await, BOOT);

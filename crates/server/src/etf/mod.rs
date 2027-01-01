@@ -706,7 +706,9 @@ mod tests {
         let mut folder_reads = state.etf.watch_folder_reads();
         let read_once = folder_reads.wait_for(|reads| *reads >= 1);
         tokio::time::timeout(Duration::from_secs(30), read_once).await.expect("ETF 폴더 읽기가 끝나지 않았다").unwrap();
-        tokio::time::sleep(Duration::from_millis(200)).await;
+        let next_read = state.clock.now().plus_secs(FOLDER_READ_POLL_SECS);
+        tokio::time::timeout(Duration::from_secs(30), state.clock.until_someone_sleeps_until(next_read)).await.expect("다음 폴더 읽기 시각까지 자지 않았다");
+        test_features::idle::until_idle().await;
 
         let fund = state.etf.catalog().fund(StockCode::parse("091160").unwrap()).unwrap().clone();
         assert_eq!(fund.status.source, EtfDataSource::Collected);

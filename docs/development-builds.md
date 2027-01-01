@@ -88,15 +88,19 @@ python3 -I scripts/check-crate-layers.py
 
 `cargo metadata --no-deps`만 읽으므로 컴파일하지 않는다. PR CI의 `rust-checks` 작업에서 돈다. 지금 있는 위반은 [`scripts/crate-layer-allowlist.txt`](../scripts/crate-layer-allowlist.txt)에 `<쓰는 크레이트> -> <실행 파일 크레이트>` 한 줄씩, 중복 없이 정렬해 둔다. 목록은 줄어들기만 한다. 새 위반이 생기거나, 위반을 없앴는데 줄이 남아 있으면 실패하고 어느 줄을 고칠지 알려 준다. 의존을 끊은 PR은 그 줄을 같은 PR에서 지운다.
 
-## 횟수로 기다리는 시험 검사
+## 횟수나 정해진 시간으로 기다리는 시험 검사
 
-시험은 백그라운드 일이 끝나기를 `for _ in 0..N` 안의 `sleep`으로 기다리지 않는다. 일이 그보다 늦으면 확인이 먼저 돌아 시험이 깨진다. 대신 끝났다는 신호(`watch` 카운터, 채널, 세마포어)를 기다리고, `timeout`은 멈춘 것을 알리는 데만 쓴다.
+시험은 백그라운드 일이 끝나기를 `for _ in 0..N` 안의 `sleep`이나 `sleep(50ms)`처럼 정해진 시간으로 기다리지 않는다. 일이 그보다 늦으면 끝나야 하는 일의 시험은 깨지고, 일어나지 않아야 하는 일의 시험은 아무것도 확인하지 못한 채 통과한다. 대신 다음을 쓴다.
+
+- 끝나야 하는 일은 끝났다는 신호(`watch` 카운터, 채널, 세마포어, 상태)를 기다린다. `timeout`은 멈춘 것을 알리는 데만 쓴다.
+- 일어나지 않아야 하는 일은 할 일이 남지 않을 때까지 기다린 뒤 확인한다. Rust는 `test_features::idle`, 서버 시험은 `Server::settled`, 웹은 `web/src/test/untilIdle.ts`를 쓴다. 런타임이나 이벤트 루프 밖에서 도는 일(SQLite 스레드, WebCrypto)은 쉬는 것으로 보이므로 `until_idle_while`이나 `untilIdle`의 인수로 이름을 댄다.
+- 다음 시각까지 자는 일은 `Clock::until_someone_sleeps_until`로 그 시각까지 잠든 것을 기다린다.
 
 ```sh
 python3 -I scripts/check-counted-waits.py
 ```
 
-`crates/`의 Rust 파일을 읽기만 하므로 컴파일하지 않는다. PR CI의 `rust-checks` 작업에서 돈다. 기다림이 아닌 반복(가상 시간을 한 걸음씩 넘기기, 같은 자극 되풀이)만 [`scripts/counted-wait-allowlist.txt`](../scripts/counted-wait-allowlist.txt)에 `<파일> <함수> <개수>` 한 줄씩, 중복 없이 정렬해 둔다. 목록은 줄어들기만 한다. 새로 생기거나, 없앴는데 줄이 남아 있으면 실패하고 어느 줄을 고칠지 알려 준다. 반복을 없앤 PR은 그 줄을 같은 PR에서 고친다.
+`crates/`와 `desktop/src-tauri/src`의 Rust 파일, `web/src`의 시험 파일을 읽기만 하므로 컴파일하지 않는다. PR CI의 `rust-checks` 작업에서 돈다. 멈춘 시간에서 도는 것이 보이는 시험(`start_paused`, 같은 함수의 `time::pause()`)은 세지 않는다. `std::thread::sleep`은 멈춘 시간에서도 실제로 기다리므로 센다. 끝났는지 보며 도는 `while`·`loop` 안의 대기도 세지 않는다. 기다림이 아닌 반복(가상 시간을 한 걸음씩 넘기기, 같은 자극 되풀이)은 [`scripts/counted-wait-allowlist.txt`](../scripts/counted-wait-allowlist.txt)에, 정해진 시간이 맞는 곳(하네스가 멈춘 시간, 가짜 서버의 지연, 적어도 그만큼 지나야 하는 시간)은 [`scripts/fixed-wait-allowlist.txt`](../scripts/fixed-wait-allowlist.txt)에 `<파일> <함수> <개수>`(웹은 `<파일> <개수>`) 한 줄씩, 중복 없이 정렬해 둔다. 목록은 줄어들기만 한다. 새로 생기거나, 없앴는데 줄이 남아 있으면 실패하고 어느 줄을 고칠지 알려 준다. 없앤 PR은 그 줄을 같은 PR에서 고친다.
 
 ## 성능 시험
 

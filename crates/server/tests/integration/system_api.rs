@@ -108,6 +108,11 @@ impl Client {
         answer(self.write(reqwest::Method::POST, "/api/system/kiwoom/connect", Some(json!({"acknowledged": acknowledged}))).send().await.unwrap()).await
     }
 
+    fn connect_request(&self, acknowledged: bool) -> axum::http::Request<axum::body::Body> {
+        let request = axum::http::Request::post("/api/system/kiwoom/connect").header("host", format!("127.0.0.1:{}", self.port)).header("content-type", "application/json");
+        request.body(json!({"acknowledged": acknowledged}).to_string().into()).unwrap()
+    }
+
     fn put_request(&self, key: &str, secret: &str) -> reqwest::RequestBuilder {
         self.write(reqwest::Method::PUT, "/api/system/kiwoom/key", Some(json!({"appKey": key, "appSecret": secret})))
     }
@@ -347,12 +352,15 @@ async fn saving_a_key_connects_by_itself_and_answers_without_waiting() {
     assert_eq!((status, saved["state"].as_str()), (200, Some("connecting")), "{saved}");
     issuing.arrived().await;
 
-    let (answers, ()) = tokio::join!(futures::future::join_all((0..5).map(|_| client.connect(false))), async {
-        tokio::time::sleep(Duration::from_millis(300)).await;
-        issuing.release();
-    });
-    for (status, body) in &answers {
-        assert_eq!((*status, body["state"].as_str()), (200, Some("connected")), "{body}");
+    let mut waiting = Vec::new();
+    for _ in 0..5 {
+        waiting.push(server.ask_and_settle(client.connect_request(false)).await);
+    }
+    assert!(waiting.iter().all(|answer| !answer.is_finished()), "발급이 끝나기 전에는 답하지 않는다");
+    issuing.release();
+    for answer in waiting {
+        let (status, body) = answer.await.unwrap();
+        assert_eq!((status, body["state"].as_str()), (200, Some("connected")), "{body}");
     }
     assert_eq!(fake.issued(), 1, "저장으로 시작한 연결에 붙는다: {:?}", fake.api_ids());
     let (_, connected) = client.get("/api/system/kiwoom").await;
@@ -405,7 +413,7 @@ async fn deleting_and_saving_again_waits_out_the_issue_interval_and_then_connect
     let waiting = client.until_state("connecting").await;
     assert_eq!(waiting["step"], "issueInterval", "{waiting}");
     assert!(waiting["retryAt"].is_i64(), "{waiting}");
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    server.settled().await;
     assert_eq!(fake.issued(), 1, "{:?}", fake.api_ids());
 
     server.clock().jump(601);
@@ -445,7 +453,7 @@ async fn saving_a_new_key_after_8050_issues_nothing_without_the_acknowledgement(
     server.clock().jump(601);
     let (status, saved) = client.put_key(OTHER_APP_KEY, OTHER_APP_SECRET).await;
     assert_eq!(status, 200, "{saved}");
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    server.settled().await;
     let (_, after) = client.get("/api/system/kiwoom").await;
     assert_eq!((after["problem"].as_str(), after["needsAcknowledgement"].as_bool()), (Some("authBlocked8050"), Some(true)), "새 키를 저장해도 8050 차단은 남는다: {after}");
     assert_eq!(fake.issued(), 1, "간격이 지나도 확인 없이는 발급하지 않는다: {:?}", fake.api_ids());

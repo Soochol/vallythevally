@@ -59,7 +59,7 @@ async fn a_second_writer_on_the_same_database_neither_starts_an_update_nor_chang
     for page in [second.start_update(vec![samsung()]).await, second.resume_update(vec![samsung()]).await, second.pause_update().await] {
         assert_eq!((page.id, page.status), (done.id, FinancialUpdateStatus::Ready));
     }
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    release(second).await;
     assert_eq!((control_rows(&path).await, fake.state.lock().unwrap().calls.len()), before, "a writer that does not hold the lock leaves the job rows and OpenDART alone");
 }
 
@@ -146,10 +146,10 @@ async fn an_outside_listing_that_arrives_later_starts_the_automatic_check() {
     let fake = Fake::start().await;
     let dir = tempdir();
     let clock = Clock::fake(kst(KstDate::new(2015, 12, 31).unwrap(), 12, 0, 0));
-    let service = Financials::new(Some(fake.client()), Store::open(&dir.path().join("f.db")).await.unwrap(), clock);
+    let service = Financials::new(Some(fake.client()), Store::open(&dir.path().join("f.db")).await.unwrap(), clock.clone());
     let (sender, listings) = tokio::sync::watch::channel(None);
     let scheduler = service.start_automatic(listings);
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    until_the_next_check_is_awaited(&clock).await;
     assert!(fake.state.lock().unwrap().calls.is_empty(), "no listing means no OpenDART call");
     sender.send_replace(Some(vec![samsung()]));
     fake.wait_for_call("list.json", 1).await;

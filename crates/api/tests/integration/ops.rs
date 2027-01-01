@@ -749,7 +749,9 @@ async fn two_overlapping_coverage_reads_ask_the_daemon_once() {
     while daemon.asked().is_empty() {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    test_features::idle::until_idle_while(|| front.harness.store.is_reading()).await;
+    assert_eq!(views.len(), 2);
+    assert!(views.try_join_next().is_none(), "둘 다 붙잡힌 답을 기다린다");
     gate.add_permits(2);
     assert_eq!(views.join_all().await, vec![(200, board_reply("coverage")); 2]);
     assert_eq!(daemon.asked(), ["coverage"]);

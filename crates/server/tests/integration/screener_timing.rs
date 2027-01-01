@@ -23,7 +23,6 @@ const QUOTE_REPLY_DELAY: Duration = Duration::from_millis(12);
 const LIVE_PER_SECOND_LIMIT: usize = 5;
 const LIVE_WINDOW_WITH_MARGIN: Duration = Duration::from_millis(1_050);
 const CONCURRENT_JUDGMENTS: [usize; 4] = [1, 2, 4, 8];
-const JOIN_SETTLE: Duration = Duration::from_secs(1);
 const QUOTE_API: &str = "ka10095";
 
 fn day(y: i32, m: u8, d: u8) -> KstDate {
@@ -234,7 +233,8 @@ async fn one_screener_run_splits_into_quote_receiving_and_judging_time() {
         let held = fake.hold("수집 합류 대기", |call| call.api_id == QUOTE_API);
         let joining = async {
             held.arrived().await;
-            tokio::time::sleep(JOIN_SETTLE).await;
+            test_features::idle::until_idle().await;
+            server.settled().await;
             held.release();
         };
         let runs = futures::future::join_all((0..concurrent).map(|i| {

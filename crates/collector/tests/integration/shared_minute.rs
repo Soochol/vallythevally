@@ -133,6 +133,10 @@ impl Beacon {
         self.changed.notify_all();
     }
 
+    fn rings(&self) -> u64 {
+        self.state.lock().unwrap().0
+    }
+
     fn close(&self) {
         self.state.lock().unwrap().1 = true;
         self.changed.notify_all();
@@ -366,9 +370,13 @@ async fn only_bars_changed_since_the_last_tick_are_appended_and_a_later_line_rep
     run.push(&stock("005930", "090001", "70000", "10", "KRX"));
     run.push(&stock("000660", "090002", "200000", "1", "KRX"));
     flush(&shared, "k1", 4, &written).await;
-    flush_without_change(&shared, "k1", 4).await;
+    settle().await;
+    tokio::time::advance(FLUSH_EVERY).await;
+    settle().await;
+    let before_the_change = written.rings();
     run.push(&stock("005930", "090010", "70500", "2", "KRX"));
     flush(&shared, "k1", 6, &written).await;
+    assert_eq!((before_the_change, written.rings()), (1, 2), "바뀐 것이 없는 차례에는 쓰지 않는다");
     let lines = appended(&shared, "k1");
     assert!(lines[4..].iter().all(|bar| bar.symbol == "005930" && bar.minute == 540), "{lines:?}");
     let replaced = latest(lines);
@@ -379,14 +387,6 @@ async fn only_bars_changed_since_the_last_tick_are_appended_and_a_later_line_rep
     assert_eq!((header["kind"].as_str(), header["observationDate"].as_str(), header["formatVersion"].as_u64()), (Some("minute"), Some("20261123"), Some(1)));
     assert_eq!(header["sources"], json!([{"keyName": "k1", "broker": "kiwoom"}]));
     assert!(matches!(run.stop().await, Finish::Shutdown));
-}
-
-async fn flush_without_change(shared: &Path, key: &str, expected_lines: usize) {
-    settle().await;
-    tokio::time::advance(FLUSH_EVERY).await;
-    settle().await;
-    std::thread::sleep(Duration::from_millis(50));
-    assert_eq!(appended(shared, key).len(), expected_lines);
 }
 
 #[tokio::test(start_paused = true)]

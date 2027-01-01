@@ -18,6 +18,7 @@ import type { ControlToWorker, WorkerToApp, WorkerToControl } from "./portProtoc
 import { EngineService, type AppPort, type ControlPort, type EngineStartHooks, type RunningEngine, type VaultSignal, type WorkerStore } from "./service";
 import { FakeClock } from "./testkit";
 import type { EngineCommandWire, EngineEvent, EngineMarketData } from "./types";
+import { untilIdle } from "../../test/untilIdle";
 
 const ENDPOINTS = { restUrl: "https://rest.synthetic.test", wsUrl: "wss://ws.synthetic.test/socket" };
 const AUDIT_ORIGIN = "https://app.synthetic.test";
@@ -207,7 +208,7 @@ function rig(options: {
     storeOpens: () => storeOpens,
     vaultSignal: async (signal: VaultSignal) => {
       triggerVaultSignal(signal);
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      await untilIdle();
     },
     releaseTab: (lockName: string) => {
       const entry = tabWatchers.get(lockName);
@@ -220,7 +221,7 @@ const flushMicrotasks = async () => {
   for (let i = 0; i < 8; i += 1) await Promise.resolve();
 };
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
+const settle = untilIdle;
 
 const NOT_CONNECTED: GatewayOutcome = { status: "err", error: { code: "not_connected", manualActionRequired: false } };
 

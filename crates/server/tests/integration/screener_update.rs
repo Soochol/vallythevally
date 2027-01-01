@@ -331,9 +331,9 @@ async fn cancelling_keeps_what_was_stored_and_the_next_update_fetches_only_the_r
     let cancelled = api.cancel().await;
     held.release();
     assert_eq!((cancelled["update"].clone(), cancelled["lastDay"].clone()), (Value::Null, Value::Null), "취소하면 업데이트가 멈추고, 최근 채우기를 마치지 않았으니 마지막 관측일은 그대로다");
-    tokio::time::sleep(Duration::from_millis(40)).await;
+    server.settled().await;
     let settled = fake.calls().len();
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    server.settled().await;
     assert_eq!(fake.calls()[settled..], [], "취소한 뒤에는 키움에 더 묻지 않는다");
     assert_eq!(api.status().await["update"], Value::Null);
 
@@ -657,7 +657,7 @@ async fn a_cancelled_full_update_is_resumed_by_the_next_plain_update() {
     assert_eq!((midway["update"]["full"].as_bool(), midway["update"]["total"].as_u64()), (Some(true), Some(10)), "{midway}");
     api.cancel().await;
     held.release();
-    tokio::time::sleep(Duration::from_millis(40)).await;
+    server.settled().await;
     let refetched = midway["update"]["done"].as_u64().unwrap() as usize;
 
     fake.reset();
@@ -897,7 +897,7 @@ async fn the_server_starts_an_update_when_its_store_is_behind_the_target_day_and
     let api = Api::of(&server).await;
     server.wait_for_log("목표 관측일까지 차 있어").await;
     assert_eq!(count(&fake.calls()[seen..], "ka20006"), 1, "켤 때 코스피 일봉으로 목표 관측일을 본다");
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    server.settled().await;
     let calls = &fake.calls()[seen..];
     assert_eq!((count(calls, "ka10095"), count(calls, "ka10081")), (0, 0), "목표 관측일까지 찬 저장소는 업데이트하지 않는다. 업데이트했다면 확인 안 된 종목을 다시 확인했다");
     assert_eq!(api.status().await["update"], Value::Null);

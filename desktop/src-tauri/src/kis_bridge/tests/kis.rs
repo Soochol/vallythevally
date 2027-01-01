@@ -1,6 +1,6 @@
 use super::super::response::PRIVATE_NETWORK_HEADER;
 use super::super::*;
-use super::{spawn_fake_rest, spawn_fake_ws};
+use super::{spawn_fake_rest, spawn_fake_ws, until_logged};
 use futures_util::{SinkExt, StreamExt};
 use http::Method;
 use http::header::{ACCESS_CONTROL_ALLOW_ORIGIN, CONTENT_TYPE, HeaderValue, ORIGIN, SEC_WEBSOCKET_PROTOCOL};
@@ -253,7 +253,7 @@ fn bridge_logs_and_error_bodies_never_record_appkey_secret_token_ticket_or_body(
         ws.send(Message::Text(format!(r#"{{"approval_key":"{}"}}"#, canaries[3]).into())).await.unwrap();
         let _ = ws.next().await;
         let _ = ws.close(None).await;
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        until_logged(&logs, "[kis-bridge] ws real closed ").await;
 
         let mut dead_ws_req = format!("ws://127.0.0.1:{}/kis/mock/ws", handle.port()).into_client_request().unwrap();
         dead_ws_req.headers_mut().insert(ORIGIN, HeaderValue::from_static(DEFAULT_VAULT_ORIGIN));

@@ -109,12 +109,24 @@ fn spawn(fake: &ScriptedTransport, env: &Env, pairs: &[(&str, &str)]) -> Server 
 
 struct CountedSocket {
     url: String,
+    addr: std::net::SocketAddr,
     accepts: tokio::sync::watch::Receiver<usize>,
+    probe: Arc<tokio::sync::watch::Sender<Option<(std::net::SocketAddr, usize)>>>,
 }
 
 impl CountedSocket {
     fn accepted(&self) -> usize {
         *self.accepts.borrow()
+    }
+
+    async fn accepted_by_now(&self) -> usize {
+        let probe = tokio::net::TcpSocket::new_v4().unwrap();
+        probe.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let from = probe.local_addr().unwrap();
+        self.probe.send_replace(Some((from, usize::MAX)));
+        let _probe = probe.connect(self.addr).await.unwrap();
+        let reached = tokio::time::timeout(Duration::from_secs(30), self.probe.subscribe().wait_for(|probe| probe.is_some_and(|(_, before)| before != usize::MAX))).await.expect("가짜 WebSocket 서버가 확인용 접속을 받지 않았다").unwrap().unwrap();
+        reached.1
     }
 
     async fn accepted_more_than(&self, before: usize) {
@@ -125,15 +137,23 @@ impl CountedSocket {
 
 async fn counted_socket() -> CountedSocket {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("ws://{}/api/dostk/websocket", listener.local_addr().unwrap());
+    let addr = listener.local_addr().unwrap();
+    let url = format!("ws://{addr}/api/dostk/websocket");
     let (counter, accepts) = tokio::sync::watch::channel(0);
+    let probe = Arc::new(tokio::sync::watch::channel(None::<(std::net::SocketAddr, usize)>).0);
+    let probed = probe.clone();
     tokio::spawn(async move {
-        while let Ok((stream, _)) = listener.accept().await {
+        while let Ok((stream, from)) = listener.accept().await {
+            if probed.borrow().is_some_and(|(probe, _)| probe == from) {
+                let before = *counter.borrow();
+                probed.send_replace(Some((from, before)));
+                continue;
+            }
             counter.send_modify(|accepts| *accepts += 1);
             drop(stream);
         }
     });
-    CountedSocket { url, accepts }
+    CountedSocket { url, addr, accepts, probe }
 }
 
 const EIGHT_FIFTY: &str = "인증에 실패했습니다[8050:지정단말기 인증에 실패했습니다]";
@@ -152,7 +172,7 @@ async fn jump_until_reissued(server: &Server, fake: &ScriptedTransport, max_jump
             break;
         }
         server.clock().jump(601);
-        tokio::time::sleep(Duration::from_millis(10)).await;
+        server.settled_through(Duration::from_millis(10)).await;
     }
 }
 
@@ -173,10 +193,10 @@ async fn a_server_without_keys_starts_and_sends_nothing_across_the_daily_times()
         let server = spawn(&fake, &env, &[OFF, NO_KEY, ("VALLY_CLOCK_START", start), ("VALLY_KIWOOM_WS_URL", socket.url.as_str())]);
         server.addr().await;
         server.clock().jump(4);
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        server.settled().await;
         assert_eq!(server.link_state(), LinkState::NoKey, "{start}");
         assert_eq!(fake.requests(), 0, "{start}: {:?}", fake.api_ids());
-        assert_eq!(socket.accepted(), 0, "{start}: WebSocket에 접속하지 않는다");
+        assert_eq!(socket.accepted_by_now().await, 0, "{start}: WebSocket에 접속하지 않는다");
         server.stop().await;
     }
 }
@@ -189,10 +209,10 @@ async fn starting_with_a_key_sends_nothing_until_asked_and_then_opens_the_realti
     let server = spawn(&fake, &env, &[OFF, ("VALLY_CLOCK_START", "20261109200458"), ("VALLY_KIWOOM_WS_URL", socket.url.as_str())]);
     let base = format!("http://{}", server.addr().await);
     server.clock().jump(4);
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    server.settled().await;
     assert_eq!(server.link_state(), LinkState::Disconnected);
     assert_eq!(fake.requests(), 0, "켜기만 하면 요청 0건이다: {:?}", fake.api_ids());
-    assert_eq!(socket.accepted(), 0, "켜기만 하면 WebSocket 접속 0회다");
+    assert_eq!(socket.accepted_by_now().await, 0, "켜기만 하면 WebSocket 접속 0회다");
 
     let (mut ws, _) = tokio_tungstenite::connect_async(format!("ws://{}/api/ws", base.trim_start_matches("http://"))).await.unwrap();
     let saw_not_connected = tokio::time::timeout(Duration::from_secs(5), async {
@@ -404,9 +424,9 @@ async fn disconnecting_during_a_stream_backoff_opens_no_websocket() {
     assert_eq!(server.connect(false).await, LinkState::Connected);
     server.wait_until("첫 웹소켓 접속", || socket.accepted() >= 1).await;
     server.link().disconnect();
-    let at_disconnect = socket.accepted();
-    tokio::time::sleep(Duration::from_millis(50)).await;
-    assert_eq!(socket.accepted(), at_disconnect, "끊은 뒤에는 다시 접속하지 않는다");
+    let at_disconnect = socket.accepted_by_now().await;
+    server.settled_through(Duration::from_secs(5)).await;
+    assert_eq!(socket.accepted_by_now().await, at_disconnect, "끊은 뒤에는 다시 접속하지 않는다");
     server.stop().await;
 }
 
@@ -470,7 +490,7 @@ async fn a_disconnect_right_after_connect_starts_wins() {
     assert!(futures::poll!(connecting.as_mut()).is_pending());
     link.disconnect();
     connecting.await;
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    server.settled().await;
     assert_eq!(server.link_state(), LinkState::Disconnected);
     assert_eq!(fake.requests(), 0, "{:?}", fake.api_ids());
     server.stop().await;
@@ -507,44 +527,57 @@ async fn a_disconnect_during_a_stream_backoff_reports_not_connected_at_once() {
     server.stop().await;
 }
 
-async fn slow_upgrade_peer(hold: Duration) -> (String, Arc<AtomicUsize>, Arc<AtomicUsize>) {
+struct HeldUpgradePeer {
+    url: String,
+    tcp: Arc<AtomicUsize>,
+    logins: Arc<AtomicUsize>,
+    closed: Arc<AtomicUsize>,
+    upgrade: Arc<tokio::sync::Semaphore>,
+}
+
+async fn held_upgrade_peer() -> HeldUpgradePeer {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("ws://{}/api/dostk/websocket", listener.local_addr().unwrap());
     let tcp = Arc::new(AtomicUsize::new(0));
     let logins = Arc::new(AtomicUsize::new(0));
-    let (tcp_count, login_count) = (tcp.clone(), logins.clone());
+    let closed = Arc::new(AtomicUsize::new(0));
+    let upgrade = Arc::new(tokio::sync::Semaphore::new(0));
+    let peer = HeldUpgradePeer { url, tcp: tcp.clone(), logins: logins.clone(), closed: closed.clone(), upgrade: upgrade.clone() };
     tokio::spawn(async move {
         while let Ok((stream, _)) = listener.accept().await {
-            tcp_count.fetch_add(1, Ordering::SeqCst);
-            let login_count = login_count.clone();
+            tcp.fetch_add(1, Ordering::SeqCst);
+            let (logins, closed, upgrade) = (logins.clone(), closed.clone(), upgrade.clone());
             tokio::spawn(async move {
                 use futures::StreamExt;
-                tokio::time::sleep(hold).await;
-                let Ok(mut socket) = tokio_tungstenite::accept_async(stream).await else { return };
-                while let Some(Ok(message)) = socket.next().await {
-                    if message.to_text().unwrap_or_default().contains("LOGIN") {
-                        login_count.fetch_add(1, Ordering::SeqCst);
+                let _ = upgrade.acquire().await;
+                if let Ok(mut socket) = tokio_tungstenite::accept_async(stream).await {
+                    while let Some(Ok(message)) = socket.next().await {
+                        if message.to_text().unwrap_or_default().contains("LOGIN") {
+                            logins.fetch_add(1, Ordering::SeqCst);
+                        }
                     }
                 }
+                closed.fetch_add(1, Ordering::SeqCst);
             });
         }
     });
-    (url, tcp, logins)
+    peer
 }
 
 #[tokio::test]
 async fn a_handshake_in_flight_at_disconnect_sends_no_login() {
-    let (url, tcp, logins) = slow_upgrade_peer(Duration::from_millis(80)).await;
+    let peer = held_upgrade_peer().await;
     let fake = ScriptedTransport::new();
     let env = env();
-    let server = spawn(&fake, &env, &[OFF, ("VALLY_KIWOOM_WS_URL", url.as_str())]);
+    let server = spawn(&fake, &env, &[OFF, ("VALLY_KIWOOM_WS_URL", peer.url.as_str())]);
     server.addr().await;
     assert_eq!(server.connect(false).await, LinkState::Connected);
-    server.wait_until("핸드셰이크 중인 접속", || tcp.load(Ordering::SeqCst) > 0).await;
-    assert_eq!(tcp.load(Ordering::SeqCst), 1);
+    server.wait_until("핸드셰이크 중인 접속", || peer.tcp.load(Ordering::SeqCst) > 0).await;
+    assert_eq!(peer.tcp.load(Ordering::SeqCst), 1);
     server.link().disconnect();
-    tokio::time::sleep(Duration::from_millis(150)).await;
-    assert_eq!(logins.load(Ordering::SeqCst), 0, "끊은 뒤에는 LOGIN을 보내지 않는다");
+    peer.upgrade.close();
+    server.wait_until("핸드셰이크 중이던 접속의 끝", || peer.closed.load(Ordering::SeqCst) > 0 || peer.logins.load(Ordering::SeqCst) > 0).await;
+    assert_eq!(peer.logins.load(Ordering::SeqCst), 0, "끊은 뒤에는 LOGIN을 보내지 않는다");
     server.stop().await;
 }
 
@@ -573,8 +606,9 @@ async fn racing_connect_and_disconnect_on_threads_always_ends_disconnected() {
         if first.is_pending() {
             connecting.await;
         }
-        tokio::time::sleep(Duration::from_millis(1)).await;
-        if server.link_state() != LinkState::Disconnected {
+        let mut state = link.subscribe();
+        let left_disconnected = tokio::time::timeout(Duration::from_millis(1), state.wait_for(|state| *state != LinkState::Disconnected)).await.is_ok();
+        if left_disconnected {
             stuck.push((round, server.link_state()));
             server.link().disconnect();
         }
@@ -639,7 +673,7 @@ async fn an_8050_at_the_daily_reissue_leaves_the_link_failed_and_closed() {
     reject_issue(&fake, EIGHT_FIFTY);
     jump_until_reissued(&server, &fake, DAYS_OF_JUMPS).await;
     wait_until_failed(&server, &fake).await;
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    server.settled().await;
     assert_eq!(fake.issued(), 2, "{:?}", fake.api_ids());
     assert_eq!(failure(server.link_state()).problem, Problem::AuthBlocked8050);
     let base = format!("http://{}", server.addr().await);
@@ -669,7 +703,7 @@ async fn a_connect_that_crosses_20_05_still_gets_the_daily_reissue() {
     assert_eq!(connecting.await.unwrap(), LinkState::Connected);
     jump_until_reissued(&server, &fake, SAME_DAY_JUMPS).await;
     wait_until_failed(&server, &fake).await;
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    server.settled().await;
     assert_eq!(fake.issued(), 2, "{:?}", fake.api_ids());
     assert_eq!(failure(server.link_state()).problem, Problem::AuthBlocked8050);
     server.stop().await;
@@ -693,7 +727,7 @@ async fn a_connect_that_is_dropped_after_20_05_sends_no_reissue() {
     held.release();
     connecting.await.unwrap();
     server.clock().jump(10);
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    server.settled().await;
     assert_eq!(server.link_state(), LinkState::Disconnected);
     assert_eq!(fake.issued(), 1, "{:?}", fake.api_ids());
     server.stop().await;
@@ -718,12 +752,12 @@ async fn an_acknowledged_caller_joined_to_a_flight_does_not_reconnect_after_a_di
         let link = link.clone();
         async move { link.connect(true).await }
     });
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    server.settled().await;
     link.disconnect();
     held.release();
     plain.await.unwrap();
     let outcome = acknowledged.await.unwrap();
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    server.settled().await;
     assert_eq!(server.link_state(), LinkState::Disconnected, "outcome {outcome:?} {:?}", fake.api_ids());
     server.stop().await;
 }
@@ -828,7 +862,7 @@ async fn a_key_rejection_answered_for_the_replaced_key_does_not_block_the_new_ke
     server.link().replace_key(Secret::new("FAKE-new-key".into()), Secret::new("FAKE-new-secret".into()));
     held.release();
     connecting.await.unwrap();
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    server.settled().await;
     fake.reset();
     server.clock().jump(601);
     assert_eq!(server.connect(false).await, LinkState::Connected);
@@ -893,11 +927,7 @@ async fn a_key_rejection_while_connecting_always_leaves_the_link_failed_and_clos
         async move { link.connect(false).await }
     });
     held.arrived().await;
-    let bars = tokio::spawn({
-        let base = base.clone();
-        async move { get(&base, "/api/bars?symbol=005930&period=D").await }
-    });
-    tokio::time::sleep(Duration::from_millis(30)).await;
+    let bars = server.ask_and_settle(axum::http::Request::get("/api/bars?symbol=005930&period=D").body(axum::body::Body::empty()).unwrap()).await;
     held.release();
     connecting.await.unwrap();
     bars.await.unwrap();
@@ -964,7 +994,7 @@ async fn a_restart_inside_the_issue_interval_waits_and_then_connects_by_itself()
     server.addr().await;
     let waiting = server.wait_for_state(is_issue_interval_wait).await;
     assert_eq!(waiting, LinkState::Connecting(ConnectStep::IssueInterval(server::kiwoom::wire::parse_kst_datetime(AT_TEN).unwrap().plus_secs(-60 + 600))));
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    server.settled().await;
     assert_eq!(fake.requests(), 0, "그 시각 전에는 아무것도 보내지 않는다: {:?}", fake.api_ids());
     server.clock().jump(541);
     server.wait_for_state(is_connected).await;
@@ -986,13 +1016,13 @@ async fn a_first_automatic_issue_answered_8050_stops_blocked_and_does_not_repeat
 
     server.clock().jump(601);
     assert_eq!(failure(server.connect(false).await).problem, Problem::AuthBlocked8050);
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    server.settled().await;
     assert_eq!(fake.issued(), 1, "같은 프로세스에서 간격이 지나도 저절로 다시 보내지 않는다: {:?}", fake.api_ids());
     server.stop().await;
 
     let again = spawn(&fake, &env, &[START, ("VALLY_CLOCK_START", AT_TEN_TWENTY)]);
     again.addr().await;
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    again.settled().await;
     assert_eq!(failure(again.link_state()).problem, Problem::AuthBlocked8050);
     assert_eq!(fake.issued(), 1, "같은 파일로 다시 켜도 발급은 1회 그대로다: {:?}", fake.api_ids());
     again.stop().await;
@@ -1013,7 +1043,7 @@ async fn a_restart_after_8050_stays_blocked_and_sends_nothing() {
 
     let server = spawn(&fake, &env, &[START, ("VALLY_CLOCK_START", AT_TEN_TWENTY)]);
     server.addr().await;
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    server.settled().await;
     assert_eq!(server.link_state(), blocked, "재시작 뒤 상태가 8050 직후와 같다");
     assert!(server.link().needs_acknowledgement());
     assert_eq!(fake.requests(), 1, "켜기만 하면 요청이 없다: {:?}", fake.api_ids());
@@ -1042,7 +1072,7 @@ async fn a_restart_after_a_key_rejection_stays_blocked_until_a_new_key_is_saved(
 
     let server = spawn(&fake, &env, &[START, ("VALLY_CLOCK_START", AT_TEN_TWENTY)]);
     server.addr().await;
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    server.settled().await;
     assert_eq!(failure(server.link_state()).problem, Problem::KeyNeedsCheck);
     assert_eq!(fake.issued(), 1, "{:?}", fake.api_ids());
     assert_eq!(failure(server.connect(true).await).problem, Problem::KeyNeedsCheck, "확인 체크는 키 문제를 풀지 못한다");
@@ -1089,7 +1119,7 @@ async fn a_restart_after_the_user_disconnects_stays_disconnected() {
 
     let second = spawn(&fake, &env, &[START]);
     second.addr().await;
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    second.settled().await;
     assert_eq!(second.link_state(), LinkState::Disconnected);
     assert_eq!(fake.requests(), sent, "끊어 둔 키는 켤 때 아무것도 보내지 않는다: {:?}", fake.api_ids());
     assert_eq!(second.connect(false).await, LinkState::Connected);
@@ -1171,7 +1201,7 @@ async fn a_disconnect_during_the_issue_interval_wait_sends_nothing() {
     server.link().disconnect();
     assert_eq!(server.link_state(), LinkState::Disconnected);
     server.clock().jump(700);
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    server.settled().await;
     assert_eq!(server.link_state(), LinkState::Disconnected);
     assert_eq!(fake.requests(), 0, "{:?}", fake.api_ids());
     server.stop().await;
@@ -1195,7 +1225,7 @@ async fn an_acknowledged_connect_that_fails_before_a_token_keeps_8050_blocked_fo
     server.link().replace_key(Secret::new("FAKE-new-key".into()), Secret::new("FAKE-new-secret".into()));
     server.link().connect_in_background();
     server.clock().jump(601);
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    server.settled().await;
     assert_eq!(failure(server.link_state()).problem, Problem::AuthBlocked8050, "키 저장 때의 자동 연결은 확인 없이 발급하지 않는다");
     assert_eq!(fake.issued(), 1, "{:?}", fake.api_ids());
 
@@ -1226,7 +1256,7 @@ async fn an_acknowledged_connect_that_reuses_a_saved_token_and_is_cut_off_keeps_
 
     server.link().replace_key(Secret::new("FAKE-new-key".into()), Secret::new("FAKE-new-secret".into()));
     server.link().connect_in_background();
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    server.settled().await;
     assert_eq!(fake.issued(), 0, "{:?}", fake.api_ids());
     assert_eq!(failure(server.link_state()).problem, Problem::AuthBlocked8050);
     server.stop().await;
@@ -1275,7 +1305,7 @@ async fn a_connect_waiting_in_issue_interval_wakes_immediately_when_an_in_flight
         async move { link.connect(false).await }
     });
     assert!(is_issue_interval_wait(&server.wait_for_state(is_issue_interval_wait).await));
-    tokio::time::sleep(Duration::from_millis(20)).await;
+    server.settled().await;
 
     held.release();
     first.await.unwrap();

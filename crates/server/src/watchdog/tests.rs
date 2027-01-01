@@ -13,11 +13,29 @@ use super::report::{
     run_command_with_output,
 };
 use super::{
-    HubProbe, MAX_INTERVAL_SECS, MAX_TIMEOUT_SECS, WatchdogConfig, abort_on_hang, spawn_with_handler,
+    HubProbe, MAX_INTERVAL_SECS, MAX_TIMEOUT_SECS, WatchdogConfig, WatchdogGuard, abort_on_hang, spawn_with_handler,
 };
 
 const HANG_GUARD: Duration = Duration::from_secs(300);
 const STDERR_LOCK_CHILD_DUMP_DIR_ENV: &str = "VALLY_WATCHDOG_TEST_STDERR_LOCK_DUMP_DIR";
+
+fn until(what: &str, mut reached: impl FnMut() -> bool) {
+    let limit = Instant::now() + HANG_GUARD;
+    while !reached() {
+        assert!(Instant::now() < limit, "{what}");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+fn until_probed(runtime: &tokio::runtime::Runtime, times: u64) {
+    let parked_or_woken = || runtime.metrics().worker_park_unpark_count(0);
+    let before = parked_or_woken();
+    until("감시 확인이 이어지지 않았다", || parked_or_woken() >= before + 2 * times);
+}
+
+fn until_ended_by_itself(guard: &WatchdogGuard) {
+    until("런타임이 사라졌는데 감시가 끝나지 않았다", || guard.thread.as_ref().is_none_or(|thread| thread.is_finished()));
+}
 
 #[test]
 fn watchdog_config_validates_bounds_and_exposes_getters() {
@@ -69,7 +87,7 @@ fn healthy_runtime_probes_succeed_and_stop_exits_cleanly() {
         },
     )
     .unwrap();
-    std::thread::sleep(Duration::from_millis(60));
+    until_probed(&runtime, 3);
     guard.stop();
     assert!(!triggered.load(Ordering::SeqCst));
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
@@ -175,7 +193,7 @@ fn runtime_drop_exits_watchdog_cleanly_without_firing_hang_handler() {
     )
     .unwrap();
     drop(runtime);
-    std::thread::sleep(Duration::from_millis(60));
+    until_ended_by_itself(&guard);
     guard.stop();
     assert!(!triggered.load(Ordering::SeqCst));
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
@@ -597,9 +615,9 @@ fn closed_market_hub_triggers_hub_closed_target_while_runtime_drop_exits_cleanly
         },
     )
     .unwrap();
-    std::thread::sleep(Duration::from_millis(40));
+    until_probed(&drop_runtime, 1);
     drop(drop_runtime);
-    std::thread::sleep(Duration::from_millis(60));
+    until_ended_by_itself(&drop_guard);
     drop_guard.stop();
     assert!(!triggered.load(Ordering::SeqCst));
     assert_eq!(fs::read_dir(drop_dir.path()).unwrap().count(), 0);

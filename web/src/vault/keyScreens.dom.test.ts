@@ -6,6 +6,7 @@ import { Vault } from "./main";
 import { sealKeys } from "./sync";
 import "./syncPassword";
 import { ACCOUNT_A, ACCOUNT_B, afterSaveStore, buttonNamed, captureUnhandledRejections, deleteKey, type FakeAccountRecords, failingSaveStore, fakeVaultStore, gatedFailingSaveStore, gatedKeysStore, idOf, keyOf, nextCommandId, openGatedVault, openVault, recordsOf, removalConfirmation, sendToVault, spyOnVaultReplies, stubBroadcastChannel, submitForm, vaultConfig, view } from "./vaultFake.testkit";
+import { untilIdle, watchCryptoWork } from "../test/untilIdle";
 
 installDomShims();
 resetDomAfterEach();
@@ -1385,7 +1386,11 @@ describe("금고 화면 키 삭제 확인", () => {
     return opened;
   }
 
-  const pendingRemovalSettled = () => new Promise((resolve) => setTimeout(resolve, 30));
+  let cryptoWorks: () => boolean;
+  beforeEach(() => {
+    cryptoWorks = watchCryptoWork();
+  });
+  const pendingRemovalSettled = () => untilIdle(cryptoWorks);
 
   const twoAccounts = () =>
     new Map<string, FakeAccountRecords>([

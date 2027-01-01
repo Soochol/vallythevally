@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { relayControl } from "./controlRelay";
 import type { ReplayEngineControlState } from "./replayEngine";
+import { untilIdle } from "../test/untilIdle";
 
 const MODE = { kind: "time", speed: 10, skipIdleMs: null } as const;
 const at = (activeSecond: number, playing = true): ReplayEngineControlState => ({ playing, buffering: false, mode: MODE, activeSecond, loadedSpanCount: 1 });
@@ -17,7 +18,7 @@ function fakeEngine(initial: ReplayEngineControlState) {
   };
 }
 
-const nextTask = () => new Promise<void>((resolve) => setTimeout(resolve, 5));
+const nextTask = untilIdle;
 
 describe("relayControl", () => {
   it("재생 중 초만 바뀌면 프레임 밖에서 마지막 초를 한 번 전한다", async () => {

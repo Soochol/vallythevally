@@ -69,6 +69,7 @@ vi.mock("../../api/strategies", () => ({
 import { BacktestPage } from "./BacktestPage";
 import { PhoneFrame } from "../../test/phoneFrame";
 import { leaveTab, returnToTab } from "../../test/tabReturn";
+import { untilIdle } from "../../test/untilIdle";
 
 const SAMPLE_SOURCE = `strategy("돌파 테스트", period="1D")
 n = param(20, 10, 60, step=5, label="돌파 기간")
@@ -456,7 +457,7 @@ test("전략 시트를 연 채 돌아오면 다른 탭이 고친 목록이 한 �
   await waitFor(() => expect(screen.getByTestId("phone-bt-verdict")).toBeTruthy());
   leaveTab();
   returnToTab();
-  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+  await act(() => untilIdle());
   expect(fetchStrategiesMock).not.toHaveBeenCalled();
 
   fireEvent.click(screen.getByTestId("phone-bt-strategy-trigger"));

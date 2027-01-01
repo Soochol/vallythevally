@@ -537,6 +537,16 @@ pub(crate) mod tests {
         assert_eq!(fs::metadata(&local).unwrap().accessed().unwrap(), long_ago);
     }
 
+    async fn until_someone_awaits_the_fetch(cache: &Cache, target: &Path) {
+        let asked = cache.request_count();
+        let awaited = tokio::time::timeout(Duration::from_secs(30), async {
+            while cache.request_count() == asked && in_flight().lock().unwrap().get(target).is_none_or(|fetch| fetch.receiver_count() == 0) {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        });
+        awaited.await.expect("같은 파일을 청한 둘째 읽기가 오지 않았다");
+    }
+
     #[tokio::test]
     #[ignore]
     async fn measure_concurrent_same_path_fetches() {
@@ -544,13 +554,14 @@ pub(crate) mod tests {
         let (mut entered, release) = cache.pause_requests();
         let path_a = cache.day().join("0B/000.parquet");
         let path_b = path_a.clone();
+        let target = path_a.clone();
 
         let t1 = tokio::task::spawn_blocking(move || file_exists(&path_a));
         let first_key = entered.recv().await.unwrap();
         assert_eq!(first_key, "store/v1/20261116/0B/000.parquet");
 
         let t2 = tokio::task::spawn_blocking(move || file_exists(&path_b));
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        until_someone_awaits_the_fetch(&cache, &target).await;
         let requests_while_paused = cache.request_count();
         cache.clear_pause();
         release.release();
@@ -566,13 +577,14 @@ pub(crate) mod tests {
         let (mut entered, release) = cache.pause_requests();
         let path_a = cache.day().join("0B/000.parquet");
         let path_b = path_a.clone();
+        let target = path_a.clone();
 
         let t1 = tokio::task::spawn_blocking(move || file_exists(&path_a));
         let first_key = entered.recv().await.unwrap();
         assert_eq!(first_key, "store/v1/20261116/0B/000.parquet");
 
         let t2 = tokio::task::spawn_blocking(move || file_exists(&path_b));
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        until_someone_awaits_the_fetch(&cache, &target).await;
         assert_eq!(cache.request_count(), 1);
         cache.clear_pause();
         release.release();

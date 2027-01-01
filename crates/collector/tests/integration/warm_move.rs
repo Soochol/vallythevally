@@ -1,7 +1,6 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-use std::time::Duration;
 
 use collector::finalize::{check_manifest, fill_manifest, raw_days_without_complete, store_dir};
 use collector::fs_util::ArchiveLock;
@@ -332,7 +331,7 @@ fn a_manifest_is_not_written_while_the_day_is_being_placed_elsewhere() {
     let data = roots.data.path().to_path_buf();
 
     let filling = std::thread::spawn(move || fill_manifest(&data, OLD));
-    std::thread::sleep(Duration::from_millis(300));
+    test_features::file_lock::until_awaited(&roots.data.path().join("store/placement/.lock"), || filling.is_finished());
     assert!(!day.join("manifest.json").exists());
     assert!(!filling.is_finished());
     fs::remove_dir_all(&day).unwrap();

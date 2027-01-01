@@ -72,7 +72,7 @@ mod tests {
     use axum::response::{IntoResponse, Response};
     use axum::routing::get;
     use domain::{KstDate, KstTime, ListingRow, StockCode};
-    use market_time::kst;
+    use market_time::{kst, next_daily};
     use server::symbol_logos::{DayOutcome, StopReason, collect_day};
     use shared_data::{DataKind, Header, ListedRow, SymbolsBody, write_snapshot};
 
@@ -159,9 +159,11 @@ mod tests {
     async fn run_until_calls(base: &str, shared: &Path, now: KstTime, fake: &FakeLogos, expected: usize) -> Vec<String> {
         let config = RunConfig { shared_dir: shared.to_owned(), logo_base_url: base.to_owned(), spacing: Duration::ZERO };
         let (stop, stopped) = watch::channel(false);
-        let task = tokio::spawn(execute_with_shutdown(config, Clock::frozen(now), Duration::from_millis(5), stopped));
+        let clock = Clock::frozen(now);
+        let task = tokio::spawn(execute_with_shutdown(config, clock.clone(), Duration::from_millis(5), stopped));
         if expected == 0 {
-            tokio::time::sleep(Duration::from_millis(200)).await;
+            let waiting = clock.until_someone_sleeps_until(next_daily(now, COLLECT_AT));
+            tokio::time::timeout(Duration::from_secs(30), waiting).await.expect("다음 시각까지 자지 않았다");
         } else {
             let mut calls = fake.calls.subscribe();
             let asked = calls.wait_for(|calls| calls.len() >= expected);

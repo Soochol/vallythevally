@@ -255,10 +255,7 @@ async fn the_kiwoom_source_board_reads_the_shared_theme_file_and_the_server_does
     write_snapshot(&h.shared, Header::new(DataKind::KiwoomThemes, day(), unix(8, 31, 0), unix(8, 31, 0), sources()), themes).unwrap();
     h.poll().await;
     server::kiwoom_themes::start_collection(h.state.clone(), h.shared.join("local-catalog"));
-    for _ in 0..50 {
-        tokio::task::yield_now().await;
-    }
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    test_features::idle::until_idle_while(|| h.state.db.is_busy()).await;
 
     let board = h.ok("/api/heatmap/board?source=kiwoom&venue=krx").await;
     assert_eq!(board["catalog"], json!({"date": "2026-11-19", "collectedAt": unix(8, 31, 0), "themes": 1, "state": "ready"}));

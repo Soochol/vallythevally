@@ -73,6 +73,10 @@ impl Collector {
         (listings, self.run(async move { Some(service.start_automatic(receiver)) }).await.unwrap())
     }
 
+    pub(super) async fn until_the_next_check_is_awaited(&self) {
+        until_the_next_check_is_awaited(&self.clock).await;
+    }
+
     pub(super) async fn start(&self) -> Value {
         let (service, listing) = (self.service.clone(), self.listing.clone());
         serde_json::to_value(self.run(async move { service.start_update(listing).await }).await).unwrap()

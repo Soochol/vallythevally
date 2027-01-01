@@ -329,6 +329,29 @@ impl Server {
         self.guarded("원하는 연결 상태", wait).await.unwrap()
     }
 
+    pub async fn settled(&self) {
+        self.settled_through(test_features::idle::SETTLING).await;
+    }
+
+    pub async fn settled_through(&self, virtual_time: Duration) {
+        let control = self.control.get().expect("서버가 아직 준비되지 않았습니다");
+        let db = control.state.db.clone();
+        self.guarded("서버가 하던 일을 마칠 때까지", control.runtime.spawn(test_features::idle::until_idle_through(virtual_time, move || db.is_busy()))).await.unwrap();
+    }
+
+    pub async fn ask_and_settle(&self, request: axum::http::Request<axum::body::Body>) -> tokio::task::JoinHandle<(u16, serde_json::Value)> {
+        let control = self.control.get().expect("서버가 아직 준비되지 않았습니다");
+        let app = server::http::router(control.state.clone());
+        let answer = control.runtime.spawn(async move {
+            let response = tower::ServiceExt::oneshot(app, request).await.unwrap();
+            let status = response.status().as_u16();
+            let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            (status, serde_json::from_slice(&body).unwrap_or(serde_json::Value::Null))
+        });
+        self.settled().await;
+        answer
+    }
+
     pub fn keys(&self) -> Arc<server::kiwoom::keys::KeyRing> { self.control.get().expect("서버가 아직 준비되지 않았습니다").keys.clone() }
 
     pub fn clock(&self) -> market_time::Clock { self.control.get().expect("서버가 아직 준비되지 않았습니다").clock.clone() }

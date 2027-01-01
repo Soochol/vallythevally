@@ -12,6 +12,7 @@ use futures::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use broker_io::instance::InstanceLock;
 use broker_io::kiwoom::token_file::{Saved, SavedToken, TokenFile, credential_id};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
 use tokio::process::{Child, Command};
 use tokio::time::{sleep, timeout};
@@ -180,6 +181,33 @@ async fn until_all_gone(pids: &[u32]) {
     .unwrap_or_else(|_| panic!("자식이 남았다: {:?}", pids.iter().filter(|pid| is_running(**pid)).collect::<Vec<_>>()));
 }
 
+async fn until_the_collecting_key_receives(state: &Path) {
+    let socket = state.join(collector::supervise::SOCKET_FILE_NAME);
+    let mut last = Value::Null;
+    let receiving = timeout(WAIT, async {
+        loop {
+            if let Some(status) = daemon_status(&socket).await {
+                last = status["status"]["keys"].clone();
+                if last.as_array().is_some_and(|keys| keys.iter().any(|key| key["role"] == "collecting" && key["state"] == "receiving")) {
+                    return;
+                }
+            }
+            sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await;
+    assert!(receiving.is_ok(), "종목을 맡은 키가 받는 중이 되지 않았다: {last}");
+}
+
+async fn daemon_status(socket: &Path) -> Option<Value> {
+    let mut stream = tokio::net::UnixStream::connect(socket).await.ok()?;
+    let request = json!({"v": collector::supervise::API_VERSION, "type": "status"});
+    stream.write_all(format!("{request}\n").as_bytes()).await.ok()?;
+    let mut line = String::new();
+    BufReader::new(stream).read_line(&mut line).await.ok()?;
+    serde_json::from_str(&line).ok()
+}
+
 async fn daemon_with_two_children_online(setup: &Setup, kiwoom: &Kiwoom) -> (Child, Vec<u32>) {
     daemon_with_two_children_online_with(setup, kiwoom, None).await
 }
@@ -198,7 +226,7 @@ async fn daemon_with_two_children_online_with(setup: &Setup, kiwoom: &Kiwoom, hu
     assert!(registered_items.iter().any(|item| item["type"] == json!(["0J"]) && item["item"] == json!(["001", "101", "201"])), "{registered_items:?}");
     assert!(registered_items.iter().any(|item| item["type"] == json!(["0U"]) && item["item"] == json!(["001", "101", "201"])), "{registered_items:?}");
     assert!(registered_items.iter().any(|item| item["type"] == json!(["0s"]) && item["item"] == json!([""])), "{registered_items:?}");
-    sleep(Duration::from_secs(1)).await;
+    until_the_collecting_key_receives(&setup.state).await;
     let children = children_of(daemon_pid);
     assert_eq!(children.len(), 2, "자식은 수신 키 하나와 예비 키 하나");
     (daemon, children)

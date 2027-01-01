@@ -13,6 +13,7 @@ import { useSelectionStore } from "../../stores/selection";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { InvestorsWindow } from "./InvestorsWindow";
 import { applyTodaySnapshot, nextChunkParam } from "./useInvestorDays";
+import { untilIdle } from "../../test/untilIdle";
 
 beforeEach(installDomShims);
 resetDomAfterEach();
@@ -118,7 +119,7 @@ describe("InvestorsWindow", () => {
     mountWindow();
     await waitFor(async () => expect(await rowsShown()).toHaveLength(2));
     await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(3));
-    await act(async () => { await new Promise((done) => setTimeout(done, 20)); });
+    await act(() => untilIdle());
     expect(fetchSpy).toHaveBeenCalledTimes(3);
   });
 

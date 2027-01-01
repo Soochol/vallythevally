@@ -16,6 +16,7 @@ import { createTestQueryClient } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { executionsQueryKey } from "../order/orderQueryKeys";
 import { type FillAccount, type HeldNow, type ReplayMoment, useReplayDayFills, useReplayDayOrderEvents, useReplayHolding } from "./useReplayFills";
+import { untilIdle } from "../../test/untilIdle";
 
 resetDomAfterEach();
 
@@ -143,7 +144,7 @@ describe("useReplayDayFills", () => {
   test("이력이 영영 오지 않아도 빈 값으로 남는다", async () => {
     installWorld({ history: () => new Promise(() => undefined) });
     const { result } = renderHook(() => useReplayDayFills(CODE, DAY, ACCOUNT), { wrapper: withClient(createTestQueryClient()) });
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await untilIdle();
     expect(result.current.fills).toEqual([]);
   });
 
@@ -152,7 +153,7 @@ describe("useReplayDayFills", () => {
     installWorld({ history });
     const { result } = renderHook(() => useReplayDayFills(CODE, DAY, ACCOUNT), { wrapper: withClient(createTestQueryClient()) });
     await waitFor(() => expect(history).toHaveBeenCalled());
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await untilIdle();
     expect(result.current.fills).toEqual([]);
   });
 
@@ -170,7 +171,7 @@ describe("useReplayDayFills", () => {
     const none = renderHook(() => useReplayDayFills(CODE, null, ACCOUNT), { wrapper });
     const noAccount = renderHook(() => useReplayDayFills(CODE, DAY, null), { wrapper });
     const index = renderHook(() => useReplayDayFills("IDX:KOSPI" as SymbolCode, DAY, ACCOUNT), { wrapper });
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await untilIdle();
     expect([none, noAccount, index].map((view) => view.result.current.fills.length)).toEqual([0, 0, 0]);
     expect(world.asked).toEqual([]);
     expect(world.todayFetch).not.toHaveBeenCalled();
@@ -234,7 +235,7 @@ describe("useReplayHolding", () => {
   test("이력이 오지 않는 동안에는 loading으로 남는다", async () => {
     installWorld({ history: () => new Promise(() => undefined) });
     const { result } = renderHook(() => useReplayHolding(CODE, moment(at(10)), ACCOUNT, held(10)), { wrapper: wrapperFor(createTestQueryClient()) });
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await untilIdle();
     expect(result.current).toEqual({ kind: "loading" });
   });
 
@@ -294,7 +295,7 @@ describe("복기 중에 그 종목이 체결될 때", () => {
     const { result, rerender } = renderHook(({ now }: { now: HeldNow }) => useReplayHolding(CODE, moment(at(10)), ACCOUNT, now), { wrapper: withClient(createTestQueryClient()), initialProps: { now: held(10) } });
     await waitFor(() => expect(result.current).toMatchObject(known));
     rerender({ now: held(0, Date.now() + 1_000) });
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await untilIdle();
     expect(result.current).toMatchObject(known);
   });
 

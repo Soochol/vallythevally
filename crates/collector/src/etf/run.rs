@@ -134,9 +134,9 @@ mod tests {
     use axum::http::{HeaderMap, StatusCode};
     use axum::response::{IntoResponse, Response};
     use axum::routing::get;
-    use domain::{KstDate, ListingRow, StockCode};
+    use domain::{KstDate, KstTime, ListingRow, StockCode};
     use serde_json::{Value, json};
-    use market_time::{Clock, kst};
+    use market_time::{Clock, kst, next_daily};
     use server::etf::{
         EtfBook, EtfDataSource, KrxClient, NaverClient, PdfCollectHost, PdfDayOutcome, SharesCollectHost, SharesSchedule, StandalonePdfHost, StandaloneSharesHost, collect_pdf_day, run_shares_loop,
     };
@@ -240,6 +240,10 @@ mod tests {
         async fn shares_backfilled(&mut self) {
             Self::reached(&mut self.finished_backfills, "좌수 채우기", 1).await;
         }
+    }
+
+    async fn until_the_loop_sleeps_until(clock: &Clock, wake_at: KstTime) {
+        tokio::time::timeout(Duration::from_secs(30), clock.until_someone_sleeps_until(wake_at)).await.expect("다음 시각까지 자지 않았다");
     }
 
     fn start(config: RunConfig, clock: Clock, stopped: watch::Receiver<bool>) -> (tokio::task::JoinHandle<ExitCode>, Progress) {
@@ -454,20 +458,22 @@ mod tests {
 
         fake.set_krx_day("20261119", 10_000_000);
         let (stop_tx, stop_rx) = watch::channel(false);
-        let (run2, mut progress) = start(make_config(), Clock::frozen(now), stop_rx);
+        let clock = Clock::frozen(now);
+        let (run2, mut progress) = start(make_config(), clock.clone(), stop_rx);
         progress.folder_restored().await;
         progress.shares_backfilled().await;
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        until_the_loop_sleeps_until(&clock, next_daily(now, AFTER_CLOSE_COLLECT_AT)).await;
         let _ = stop_tx.send(true);
         assert_eq!(run2.await.unwrap(), ExitCode::SUCCESS);
         assert_eq!(fake.naver_count(), 2);
         assert_eq!(fake.krx_count(), 3);
 
         let (stop_tx, stop_rx) = watch::channel(false);
-        let (run3, mut progress) = start(make_config(), Clock::frozen(now), stop_rx);
+        let clock = Clock::frozen(now);
+        let (run3, mut progress) = start(make_config(), clock.clone(), stop_rx);
         progress.folder_restored().await;
         progress.shares_backfilled().await;
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        until_the_loop_sleeps_until(&clock, next_daily(now, AFTER_CLOSE_COLLECT_AT)).await;
         let _ = stop_tx.send(true);
         assert_eq!(run3.await.unwrap(), ExitCode::SUCCESS);
         assert_eq!(fake.naver_count(), 2);
@@ -513,7 +519,8 @@ mod tests {
         let (task, mut progress) = start(cfg, clock.clone(), stop_rx);
 
         progress.folder_restored().await;
-        tokio::time::sleep(Duration::from_millis(150)).await;
+        until_the_loop_sleeps_until(&clock, next_daily(clock.now(), AFTER_CLOSE_COLLECT_AT)).await;
+        until_the_loop_sleeps_until(&clock, kst(KstDate::new(2026, 11, 20).unwrap(), 19, 10, 0)).await;
         assert_eq!(fake.naver_count(), 0);
         assert_eq!(fake.krx_count(), 0);
 

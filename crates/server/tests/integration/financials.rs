@@ -372,6 +372,11 @@ async fn open_test_store(path: &std::path::Path) -> Store {
     server::financials::store::testing::open_without_fsync(path).await.unwrap()
 }
 
+async fn until_the_next_check_is_awaited(clock: &Clock) {
+    let next_check = market_time::next_daily(clock.now(), domain::TimeOfDay::hms(7, 0, 0).unwrap());
+    tokio::time::timeout(Duration::from_secs(30), clock.until_someone_sleeps_until(next_check)).await.expect("the scheduler waits for the next check");
+}
+
 async fn release(service: Arc<Financials>) {
     tokio::time::timeout(Duration::from_secs(5), async { while Arc::strong_count(&service) > 1 { tokio::time::sleep(Duration::from_millis(5)).await; } }).await.expect("the finished update task lets go of the service");
 }
