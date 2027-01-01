@@ -39,7 +39,7 @@ fn normalized(content: WindowContent) -> WindowContent {
             WindowContent::IndexIntraday { series: series.map(|items| api::dedup_index_series(&items)), view: view.and_then(IndexIntradayView::normalized) }
         }
         WindowContent::Investors { view } => WindowContent::Investors { view: view.and_then(InvestorView::normalized) },
-        WindowContent::News { scope } => WindowContent::News { scope: scope.and_then(NewsScope::normalized) },
+        WindowContent::News { scope, graph } => WindowContent::News { scope: scope.and_then(NewsScope::normalized), graph: graph.filter(|on| *on) },
         WindowContent::TapeMatrix(settings) => WindowContent::TapeMatrix(settings.normalized()),
         other => other,
     }

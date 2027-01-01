@@ -9,6 +9,7 @@ use crate::common::KstDate;
 pub enum NewsScope {
     #[default]
     Symbol,
+    Related,
     All,
 }
 

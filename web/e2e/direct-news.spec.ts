@@ -318,6 +318,7 @@ test("키 없는 공개 모드 사용자는 프론트도어로 오늘·전체·�
   await switchSymbol(page, OTHER);
   await expect(win).toContainText("프론트도어 하이닉스 첫 페이지 기사");
   await expect(win).not.toContainText("프론트도어 삼성전자 오늘 기사");
+  await newsScope(page).getByRole("radio", { name: "관련" }).click();
 
   const loadMore = win.getByTestId("news-load-more");
   await expect(loadMore).toBeVisible();
@@ -329,7 +330,7 @@ test("키 없는 공개 모드 사용자는 프론트도어로 오늘·전체·�
   await win.getByRole("button", { name: /프론트도어 하이닉스 첫 페이지 기사/ }).click();
   const body = win.locator(".news-body");
   await assertSanitizedBody(body);
-  await expect(win.locator(".news-meta")).toContainText("합성프론트통신");
+  await expect(win.locator(".news-item[data-open] .news-meta")).toContainText("합성프론트통신");
 
   await saveShot(win, "news-public-front-door.png");
 
@@ -499,6 +500,7 @@ test("키움 키 사용자도 뉴스를 프론트도어로 받고 직결 ka07020
 
   await switchSymbol(page, OTHER);
   await expect(win).toContainText("키움키 프론트도어 하이닉스 1쪽");
+  await newsScope(page).getByRole("radio", { name: "관련" }).click();
 
   const loadMore = win.getByTestId("news-load-more");
   await expect(loadMore).toBeVisible();
@@ -508,7 +510,7 @@ test("키움 키 사용자도 뉴스를 프론트도어로 받고 직결 ka07020
 
   await win.getByRole("button", { name: /키움키 프론트도어 하이닉스 1쪽/ }).click();
   await assertSanitizedBody(win.locator(".news-body"));
-  await expect(win.locator(".news-meta")).toContainText("합성공용통신");
+  await expect(win.locator(".news-item[data-open] .news-meta")).toContainText("합성공용통신");
 
   expect(listQueries).toContain("/api/news?date=2026-11-09&symbol=005930");
   expect(listQueries).toContain("/api/news?date=2026-11-09&symbol=000660");
@@ -685,7 +687,7 @@ test("날짜별 등락률·휴장, 1회 본문 조회와 HTML 정제, 전체 범
   const headline = win.getByRole("button", { name: /합성 기사 본문 확인/ });
   await headline.click();
   const body = win.locator(".news-body");
-  await expect(win.locator(".news-meta")).toContainText("합성통신");
+  await expect(win.locator(".news-item[data-open] .news-meta")).toContainText("합성통신");
   await assertSanitizedBody(body);
   expect(articleCalls).toBe(1);
 
@@ -1013,4 +1015,45 @@ test("오늘 날짜가 보일 때 30초마다 새 뉴스를 폴링해 위에 붙
   await expect(win).toContainText("합성 폴링 신규 기사");
   expect(calls).toBe(2);
   expect(kiwoomNewsRequests(kiwoom)).toEqual([]);
+});
+
+const makeNews = (seq: string, time: string, title: string): NewsItem => ({ id: seq, date: "2026-11-09", time, seq, pressCode: "01", categoryCode: "10", pressName: "합성언론", title, symbols: [CODE], symbolName: "삼성전자" });
+
+test("주가를 켜면 날짜 아래에 그날의 선과 기사 점이 보이고, 점을 누르면 그 기사가 열리며 켠 값은 새로고침 뒤에도 남는다", async ({ page, scenario }, info) => {
+  setupDockLayout(scenario, true);
+  const at = (time: string) => Math.floor(Date.parse(`2026-11-09T${time}:00+09:00`) / 1000);
+  scenario.on((url) => /\/api\/bars$/.test(url.pathname), (request) => {
+    const query = new URL(request.url()).searchParams;
+    const symbol = query.get("symbol") ?? CODE;
+    if (query.get("period") !== "5m") return { body: { ...dailyBarsPage(symbol, [{ dt: "20261106", close: 10_000 }, { dt: "20261109", close: 11_000 }]), period: query.get("period") } };
+    const bars = ["08:00", "08:30", "09:00", "09:30", "10:00"].map((time, index) => ({ t: at(time), o: 10_000, h: 11_000, l: 10_000, c: 10_000 + index * 250, v: 10 }));
+    return { body: { symbol, venue: "combined", period: "5m", bars, current: null, nextBefore: null, seq: null } };
+  });
+  scenario.on("/api/news", () => ({
+    body: {
+      nextCursor: null,
+      items: [
+        makeNews("3", "09:40:00", "인기검색 20종목"),
+        makeNews("2", "09:30:00", "삼성전자, 차세대 메모리 공급 계약 체결 소식"),
+        makeNews("1", "09:00:00", "삼성전자, 차세대 메모리 공급 계약 체결"),
+      ],
+    },
+  }));
+  scenario.on("/api/news/article", () => ({ body: { id: "1", pressName: null, title: null, bodyHtml: "<p>합성 본문</p>" } }));
+  await page.goto("/chart");
+  const win = newsWindow(page);
+  await expect(win.locator(".news-row-title")).toHaveText(["삼성전자, 차세대 메모리 공급 계약 체결"]);
+  await expect(win.locator(".news-meta")).toHaveText("합성언론 외 1건");
+  await expect(win.getByTestId("news-day-line")).toHaveCount(0);
+  await win.getByTestId("news-graph-btn").click();
+  await expect(win.locator(".news-line-stroke")).toHaveAttribute("data-tone", "up");
+  await expect(win.locator(".news-dot")).toHaveCount(1);
+  await win.locator(".news-dot").click();
+  await expect(win.locator(".news-body")).toHaveText("합성 본문");
+  await expect(win.locator(".news-rest .news-row-title")).toHaveText(["삼성전자, 차세대 메모리 공급 계약 체결 소식"]);
+  await info.attach("news-line", { body: await win.screenshot(), contentType: "image/png" });
+  await page.keyboard.press("Control+s");
+  await pollSaved(() => (scenario.publicMode.documents.body("layouts", DEFAULT_LAYOUT_ID) as { windows?: LayoutWindow[] } | undefined)?.windows?.find((each) => each.kind === "news")).toMatchObject({ graph: true });
+  await page.reload();
+  await expect(newsWindow(page).getByTestId("news-graph-btn")).toHaveAttribute("aria-pressed", "true");
 });

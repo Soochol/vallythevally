@@ -100,6 +100,7 @@ import {
   applyPeriodSettingsToWindow,
   patchIndexIntradayWindow,
   patchInvestorsWindow,
+  patchNewsGraph,
   patchNewsWindow,
   patchSimilarWindow,
   patchWatchGridWindow,
@@ -188,6 +189,7 @@ interface LayoutState {
   setWindowIndexIntraday(window: WindowId, patch: { series?: readonly IndexSeries[] | null; view?: IndexIntradayView | null }): void;
   setInvestorsView(window: WindowId, view: InvestorView | null): void;
   setNewsScope(window: WindowId, scope: NewsScope): void;
+  setNewsGraph(window: WindowId, graph: boolean): void;
   setWindowTapeMatrix(window: WindowId, patch: TapeMatrixWindowPatch): void;
   addTapeMatrixSymbol(window: WindowId, code: SymbolCode, venue?: Venue): TapeMatrixAddResult;
   setBrokersView(window: WindowId, view: BrokerView): void;
@@ -803,6 +805,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     setWindowIndexIntraday: (id, patch) => patchWindows((w) => (w.id === id ? patchIndexIntradayWindow(w, patch) : w)),
     setInvestorsView: (id, view) => patchWindows((w) => (w.id === id ? patchInvestorsWindow(w, view) : w)),
     setNewsScope: (id, scope) => patchWindows((w) => (w.id === id ? patchNewsWindow(w, scope) : w)),
+    setNewsGraph: (id, graph) => patchWindows((w) => (w.id === id ? patchNewsGraph(w, graph) : w)),
     setWindowTapeMatrix: (id, patch) =>
       patchWindows((w) => {
         if (w.id !== id || w.kind !== "tape_matrix") return w;

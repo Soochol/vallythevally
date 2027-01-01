@@ -86,7 +86,7 @@ interface OtherWindowFields {
   similar: { lastRef?: SimilarLastRef; filters?: SimilarWindowFilters };
   index_intraday: { series?: IndexSeries[]; view?: IndexIntradayView };
   investors: { view?: InvestorView };
-  news: { scope?: NewsScope };
+  news: { scope?: NewsScope; graph?: boolean };
 }
 
 export type OtherWindowState = { [K in OtherWindowKind]: { id: WindowId; link: LinkColor | null; kind: K } & OtherWindowFields[K] }[OtherWindowKind];
@@ -99,11 +99,11 @@ export type IndexIntradayWindowState = WindowStateOf<"index_intraday">;
 export type { InvestorParty, InvestorPeriod, InvestorView, InvestorViewUnit, NewsScope };
 
 export function isNewsScope(value: unknown): value is NewsScope {
-  return value === "symbol" || value === "all";
+  return value === "symbol" || value === "related" || value === "all";
 }
 
 export function normalizeNewsScope(scope: NewsScope | null | undefined): NewsScope | undefined {
-  return scope === "all" ? "all" : undefined;
+  return scope === null || scope === "symbol" ? undefined : scope;
 }
 
 export const DEFAULT_INVESTOR_VIEW: InvestorView = { unit: "eok", period: "d20", party: "all", graph: false };

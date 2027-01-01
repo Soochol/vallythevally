@@ -1907,22 +1907,22 @@ mod tests {
 
         let windows = vec![
             chart("c", "005930", Some(Venue::Krx)),
-            LayoutWindow { id: window_id("news-none"), link: Some(LinkColor::A), content: WindowContent::News { scope: None } },
-            LayoutWindow { id: window_id("news-symbol"), link: None, content: WindowContent::News { scope: Some(NewsScope::Symbol) } },
-            LayoutWindow { id: window_id("news-all"), link: Some(LinkColor::B), content: WindowContent::News { scope: Some(NewsScope::All) } },
+            LayoutWindow { id: window_id("news-none"), link: Some(LinkColor::A), content: WindowContent::News { scope: None, graph: None } },
+            LayoutWindow { id: window_id("news-symbol"), link: None, content: WindowContent::News { scope: Some(NewsScope::Symbol), graph: None } },
+            LayoutWindow { id: window_id("news-all"), link: Some(LinkColor::B), content: WindowContent::News { scope: Some(NewsScope::All), graph: None } },
         ];
         assert!(crate::setup_documents::check_layout("L-news", &layout_at("L-news", "뉴스", windows.clone(), 1)).is_ok());
         put_layout(&db, &layout_at("L-news", "뉴스", windows.clone(), 1), UnixSeconds(100)).await.unwrap();
 
         let mut expected = windows.clone();
-        expected[2].content = WindowContent::News { scope: None };
+        expected[2].content = WindowContent::News { scope: None, graph: None };
         assert_eq!(get_layout(&db, "L-news").await.unwrap().windows, expected);
 
         assert_eq!((stored_state(&db, "L-news", "news-none").await, stored_state(&db, "L-news", "news-symbol").await), (json!({}), json!({})));
         assert_eq!(stored_state(&db, "L-news", "news-all").await, json!({"scope": "all"}));
 
         overwrite_state(&db, "L-news", "news-none", r#"{"scope":"symbol"}"#).await;
-        assert_eq!(get_layout(&db, "L-news").await.unwrap().windows[1].content, WindowContent::News { scope: None });
+        assert_eq!(get_layout(&db, "L-news").await.unwrap().windows[1].content, WindowContent::News { scope: None, graph: None });
     }
 
     #[test]

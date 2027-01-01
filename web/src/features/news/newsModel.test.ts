@@ -12,6 +12,8 @@ import {
   groupNewsByDate,
   mergeNewsItems,
   returnTone,
+  dayPointsOf,
+  timeShare,
 } from "./newsModel";
 
 function makeItem(overrides: Partial<NewsItem> = {}): NewsItem {
@@ -101,5 +103,13 @@ describe("newsModel", () => {
     expect(barTargetDate(kstSec("2026-10-01T00:00:00"), "Q", today)).toBe("2026-12-18");
     expect(barTargetDate(kstSec("2025-01-01T00:00:00"), "Y", today)).toBe("2025-12-31");
     expect(barTargetDate(kstSec("2026-01-01T00:00:00"), "Y", today)).toBe("2026-12-18");
+  });
+
+  test("dayPointsOf는 08시부터 20시까지를 전일 종가 대비 등락률로 바꾸고 timeShare는 그 밖의 시각을 끝에 붙인다", () => {
+    const bar = (time: string, c: number) => ({ t: Date.parse(`2026-12-18T${time}:00+09:00`) / 1000, o: c, h: c, l: c, c, v: 1 });
+    const points = dayPointsOf([bar("07:55", 90), bar("08:00", 100), bar("14:00", 110), bar("20:05", 120)], 100);
+    expect(points.map(({ x }) => x)).toEqual([0, 0.5]);
+    expect(points[1]!.rate).toBeCloseTo(10);
+    expect([timeShare("07:10:00"), timeShare("14:00:00"), timeShare("22:40:00")]).toEqual([0, 0.5, 1]);
   });
 });

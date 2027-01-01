@@ -5,6 +5,7 @@ import * as barsApi from "../../api/bars";
 import { ApiRequestError, installDirectMarketRoute } from "../../api/http";
 import type { NewsArticle } from "../../api/generated/NewsArticle";
 import type { NewsItem } from "../../api/generated/NewsItem";
+import type { NewsScope } from "../../api/generated/NewsScope";
 import type { NewsPage } from "../../api/generated/NewsPage";
 import { windowId } from "../../layout/kinds";
 import { useGroupDateStore } from "../../stores/groupDate";
@@ -70,7 +71,7 @@ function setKiwoomReady(ready: boolean): void {
   });
 }
 
-function setupLayout(symbol = "005930", scope?: "symbol" | "all"): void {
+function setupLayout(symbol = "005930", scope?: NewsScope): void {
   useLayoutStore.getState().load({
     ...DEFAULT_LAYOUT,
     windows: [
@@ -135,6 +136,7 @@ describe("NewsWindow", () => {
   });
 
   test("loads list, pagination, symbol switch, and sanitized article via front door", async () => {
+    setupLayout("005930", "related");
     const seenUrls: string[] = [];
     fetchSpy.mockImplementation(async (input: RequestInfo | URL) => {
       const rawUrl = String(input);
@@ -447,5 +449,40 @@ describe("NewsWindow", () => {
     });
     expect(barCalls).toBe(2);
     expect(screen.getByText("+10.00%")).toBeTruthy();
+  });
+
+  test("종목 범위는 순위표를 빼고 같은 소식을 묶으며, 관련 범위는 받은 그대로 보인다", async () => {
+    fetchSpy.mockImplementation(async () =>
+      pageResponse([
+        makeItem("4", "코스닥 상승률 상위 50종목", "2026-12-18", "12:00:00", "0004"),
+        makeItem("3", "가람전자, 양자내성암호 웹 보안 기술 특허 등록", "2026-12-18", "11:00:00", "0003"),
+        makeItem("2", "가람전자, 배당 확대 검토", "2026-12-18", "10:00:00", "0002"),
+        makeItem("1", "가람전자, 양자내성암호 웹 암호화 기술 특허 등록", "2026-12-18", "09:00:00", "0001"),
+      ]),
+    );
+    render(<NewsWindow id={NEWS_ID} />);
+    await flush();
+    const titles = () => [...document.querySelectorAll(".news-row-title")].map((title) => title.textContent);
+    expect(titles()).toEqual(["가람전자, 배당 확대 검토", "가람전자, 양자내성암호 웹 암호화 기술 특허 등록"]);
+    expect(screen.getByText("합성언론 외 1건")).toBeTruthy();
+
+    await act(async () => {
+      useLayoutStore.getState().setNewsScope(NEWS_ID, "related");
+    });
+    expect(titles()).toHaveLength(4);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  test("걸러서 몇 줄 남지 않으면 이전 뉴스를 두 쪽까지만 더 받는다", async () => {
+    let calls = 0;
+    fetchSpy.mockImplementation(async () => {
+      calls += 1;
+      const from = calls * 100;
+      return pageResponse(Array.from({ length: 20 }, (_, index) => makeItem(String(from + index), "인기검색 20종목", "2026-12-18", "09:00:00", String(from + index))), `c:${calls}`);
+    });
+    render(<NewsWindow id={NEWS_ID} />);
+    for (let step = 0; step < 6; step += 1) await flush();
+    expect(calls).toBe(3);
+    expect(screen.getByText(/만 다룬 기사가 없습니다/)).toBeTruthy();
   });
 });

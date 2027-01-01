@@ -130,4 +130,17 @@ describe("sanitizeNewsHtml", () => {
     expect(collectText(nodes)).toContain("닫히지 않은 문단");
     expect(collectText(nodes)).toContain("셀 값");
   });
+
+  test("통신사가 줄바꿈 글자로 보낸 본문은 문단으로 나누고, 겹친 줄바꿈은 하나로 줄인다", () => {
+    const br = String.fromCharCode(7);
+    expect(sanitizeNewsHtml(`제목${br} ${br} ${br}    첫 문단이다.${br}<br>    둘째 문단이다.${br}`)).toEqual([
+      { kind: "text", text: "제목" },
+      { kind: "br" },
+      { kind: "br" },
+      { kind: "text", text: "첫 문단이다." },
+      { kind: "br" },
+      { kind: "br" },
+      { kind: "text", text: "둘째 문단이다." },
+    ]);
+  });
 });
