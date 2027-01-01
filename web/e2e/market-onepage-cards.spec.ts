@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { PHONE } from "./phone";
 import { marketOverviewBaseline, serveMarketRankings } from "./fixtures/market-data";
-import { breadthPick, breadthStocks, main, marketCol, periodGroup, revealCard, section } from "./fixtures/market-page";
+import { breadthPick, breadthStocks, breadthTitle, main, marketCol, periodGroup, revealCard, section } from "./fixtures/market-page";
 import { cell, expect, test } from "./harness";
 
 const MARKET_COLS = ["kospi", "kosdaq", "futures"] as const;
@@ -80,7 +80,7 @@ function partialFuturesFlow60(): Record<string, unknown> {
   };
 }
 
-test("등락 분포는 고른 줄에 따라 하루 띠, 지수를 움직인 종목, 최근 40일을 차례로 보인다", async ({ page }) => {
+test("등락과 순위는 고른 줄에 따라 하루 띠, 지수를 움직인 종목, 최근 40일을 차례로 보인다", async ({ page }) => {
   await page.goto("/");
   const breadth = section(page, "breadth");
   await expect(breadth.getByTestId("breadth-day")).toBeVisible();
@@ -95,10 +95,36 @@ test("등락 분포는 고른 줄에 따라 하루 띠, 지수를 움직인 종�
   await expect(breadthPick(page, /^최근 40일/).locator("b")).toHaveText("46%");
 });
 
+test("순위는 10종목으로 열리고, 더 보기를 누르면 50위까지 그 자리에서 굴려 본다", async ({ page }) => {
+  await page.goto("/");
+  const breadth = section(page, "breadth");
+  await breadthPick(page, /^시가총액/).click();
+  await expect(breadthTitle(page)).toHaveText("삼성전자와 SK하이닉스가 코스피의 43%입니다");
+  await expect(breadthStocks(page)).toHaveCount(10);
+  await expect(breadthStocks(page).first()).toContainText("420조");
+
+  await breadth.getByRole("button", { name: "더 보기" }).click();
+  await expect(breadthStocks(page)).toHaveCount(50);
+  const scroller = breadth.locator(".bd-scroll");
+  const closed = await scroller.evaluate((box) => ({ inside: box.scrollHeight > box.clientHeight, rows: Math.round(box.clientHeight / box.querySelector("li")!.clientHeight) }));
+  expect(closed).toEqual({ inside: true, rows: 14 });
+  await breadthStocks(page).last().scrollIntoViewIfNeeded();
+  await expect(breadthStocks(page).last()).toBeInViewport();
+  await expect(breadth.locator(".bd-list")).toHaveAttribute("data-more", "false");
+
+  await breadth.getByRole("button", { name: "접기" }).click();
+  await expect(breadthStocks(page)).toHaveCount(10);
+  await breadth.getByRole("button", { name: "더 보기" }).click();
+  await breadthPick(page, /^신고가/).click();
+  await expect(breadthStocks(page)).toHaveCount(6);
+  await breadthPick(page, /^시가총액/).click();
+  await expect(breadthStocks(page)).toHaveCount(10);
+});
+
 test("특징 종목을 누르면 차트가 그 종목으로 바뀐다", async ({ page }) => {
   await page.goto("/");
   await section(page, "breadth").scrollIntoViewIfNeeded();
-  await breadthPick(page, /^상한가/).click();
+  await breadthPick(page, /^신고가/).click();
   const first = breadthStocks(page).first();
   const code = await first.getAttribute("data-home-symbol");
   await first.click();

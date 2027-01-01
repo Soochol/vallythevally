@@ -35,8 +35,6 @@ import { HomeCommunity } from "./HomeCommunity";
 import { HomeFunds } from "./HomeFunds";
 import { HomeLead } from "./HomeLead";
 import { HomeLegal } from "./HomeLegal";
-import { HomeMoveReasons } from "./HomeMoveReasons";
-import { HomeRankingBoard } from "./HomeRankingBoard";
 import { HomeThemes } from "./HomeThemes";
 import { HomeWorkspacePreview } from "./HomeWorkspacePreview";
 import { TopbarIndex } from "./TopbarIndex";
@@ -52,9 +50,9 @@ function HomeSections({ signedOut, freshness }: { readonly signedOut: boolean; r
   const marketsRef = useRef<HTMLElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const sectionsRef = useRef<HTMLDivElement>(null);
-  const rankingRef = useRef<HTMLElement>(null);
-  const rankingInView = useInView(rankingRef);
-  const stocks = useHomeStocks(rankingInView);
+  const breadthRef = useRef<HTMLElement>(null);
+  const breadthInView = useInView(breadthRef);
+  const stocks = useHomeStocks(breadthInView);
   const sendSymbol = useSendSymbol();
 
   const change = useCallback(
@@ -98,11 +96,8 @@ function HomeSections({ signedOut, freshness }: { readonly signedOut: boolean; r
             <InvestorsSection enabled />
           </>
         )}
-        <BreadthSection signedOut={signedOut} enabled />
+        <BreadthSection sectionRef={breadthRef} inView={breadthInView} stocks={stocks} signedOut={signedOut} enabled />
         <HomeThemes board={stocks.themeBoard} stocks={stocks.byCode} signedIn={!signedOut} />
-        <HomeRankingBoard sectionRef={rankingRef} stocks={stocks} onPickRow={onPickRow}>
-          {!signedOut && <HomeMoveReasons onPickSymbol={sendSymbol} />}
-        </HomeRankingBoard>
         {!signedOut && (
           <>
             <DisclosuresSection enabled />

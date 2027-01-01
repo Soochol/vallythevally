@@ -1,3 +1,5 @@
+import type { MoveReasonListEntry } from "../../api/generated/MoveReasonListEntry";
+
 const BRACKETED_HEAD = /^(?:\[[^\]]*\]\s*)+/;
 const JOINED_BY_QUESTION = /(?<=[\p{L}\p{N}])\?(?=[\p{L}\p{N}'"“‘])/u;
 const HOW_MOVED = String.raw`(?:(?:연일|동반|일제히|장 초반|프리마켓서|이틀째|소폭)\s*)?(?:\d+(?:\.\d+)?%대?\s*)?(?:상승세|강세|급등|상승|약세|급락|하락|들썩)?\s*[↑↓]*(?:\(종합\))?$`;
@@ -30,6 +32,11 @@ export function tidyReason(raw: string, name: string): string | null {
   const joined = joinBrokenWords(first.replace(CUT_WORD_TAIL, ""));
   const text = withoutTail(withoutTail(joined, TAIL_MOVE), TAIL_FILLER);
   return text === "" || text.length > LONGEST_REASON || FILLER_ONLY.test(text) || UNREADABLE.test(text) || !balanced(text) ? null : text;
+}
+
+export function newsReasonText({ name, primary }: MoveReasonListEntry): string | null {
+  if (primary.kind !== "news") return null;
+  return tidyReason(primary.reason, name) ?? (primary.articleTitle === undefined ? null : tidyReason(primary.articleTitle, name));
 }
 
 const COMMON_WORDS = new Set([

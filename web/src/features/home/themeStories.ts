@@ -5,7 +5,7 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { kstDateOf } from "../../chart/barJump";
 import { readableThemeName } from "../market-page/marketFormat";
 import type { HomeThemeRow, ThemeDirection } from "./homeModel";
-import { reasonWords, sameSubject, tidyReason } from "./reasonText";
+import { newsReasonText, reasonWords, sameSubject } from "./reasonText";
 
 export interface StoryStock {
   readonly code: SymbolCode;
@@ -81,8 +81,7 @@ const biggestFirst = (stocks: readonly StoryStock[]): StoryStock[] => stocks.toS
 function reportOf(entry: MoveReasonListEntry): Report[] {
   const { primary: news } = entry;
   if (news.kind !== "news") return [];
-  const text = tidyReason(news.reason, entry.name) ?? (news.articleTitle === undefined ? null : tidyReason(news.articleTitle, entry.name));
-  return [{ stock: { code: entry.symbol, name: entry.name, rate: entry.changePct, amountWon: entry.tradedMillionWon * WON_PER_MILLION }, news, since: entry.since, text }];
+  return [{ stock: { code: entry.symbol, name: entry.name, rate: entry.changePct, amountWon: entry.tradedMillionWon * WON_PER_MILLION }, news, since: entry.since, text: newsReasonText(entry) }];
 }
 
 function minuteOf({ news, since }: Report): number | null {

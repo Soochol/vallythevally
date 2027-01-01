@@ -6,12 +6,6 @@
   --home-grid: color-mix(in srgb, var(--text) 7%, transparent);
 }
 
-.home-move-reasons {
-  margin-top: var(--s4);
-  padding-top: var(--s5);
-  border-top: 1px solid var(--line);
-}
-
 .home-more-link {
   flex: none;
   margin-right: calc(var(--s2) * -1);

@@ -1,18 +1,10 @@
 import type { EtfAccumulationRow } from "../../api/generated/EtfAccumulationRow";
 import type { EtfFlowRankRow } from "../../api/generated/EtfFlowRankRow";
 import type { HeatmapBoardTheme } from "../../api/generated/HeatmapBoardTheme";
-import type { MoveReasonDirection } from "../../api/generated/MoveReasonDirection";
-import type { MoveReasonListEntry } from "../../api/generated/MoveReasonListEntry";
 import type { RankingRow } from "../../api/generated/RankingRow";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
-import { formatPercent } from "../../lib/format";
 import { partner } from "../../lib/josa";
 import { formatEok } from "../market-page/marketFormat";
-import {
-  formatMoveReasonPrimary,
-  formatMoveReasonSince,
-  type MoveReasonPrimaryLine,
-} from "../move-reason/moveReasonModel";
 import type { HomeStock } from "./homeStocks";
 
 export type HomeCommunityTab = "popular" | "notice";
@@ -29,16 +21,13 @@ export const HOME_COMMUNITY_TABS: readonly HomeCommunityTabSpec[] = Object.freez
   { id: "notice", label: "공지", boardPath: "/board?cat=notice", emptyTitle: "등록된 공지가 없습니다" },
 ]);
 
-export const HOME_RANKING_LIMIT = 8;
 export const HOME_ETF_LIMIT = 6;
 export const HOME_WHALE_LIMIT = 6;
 export const HOME_COMMUNITY_LIMIT = 4;
-export const HOME_MOVE_REASON_LIMIT = 5;
 
 export type HomeRankingListKind = "tradeAmount" | "gainers" | "losers";
 
 const WON_PER_EOK = 100_000_000;
-
 
 export function buildRankingTitle(rows: readonly RankingRow[]): string | null {
   const top = rows.flatMap((row) => (row.figures.kind === "tradeAmount" ? [{ name: row.name, won: row.figures.tradeAmount }] : [])).slice(0, 2);
@@ -48,37 +37,6 @@ export function buildRankingTitle(rows: readonly RankingRow[]): string | null {
   const names = second === undefined ? first.name : `${partner(first.name)} ${second.name}`;
   const eok = Math.round(top.reduce((sum, { won }) => sum + won, 0) / WON_PER_EOK);
   return `${names}에서 ${formatEok(eok)}원이 오갔습니다`;
-}
-
-export interface HomeMoveReasonRow {
-  readonly symbol: SymbolCode;
-  readonly name: string;
-  readonly direction: MoveReasonDirection;
-  readonly rateText: string;
-  readonly primary: MoveReasonPrimaryLine;
-  readonly since: string;
-}
-
-export function buildHomeMoveReasonRows(
-  entries: readonly MoveReasonListEntry[],
-  limit = HOME_MOVE_REASON_LIMIT,
-): readonly HomeMoveReasonRow[] {
-  return entries
-    .toSorted(
-      (a, b) =>
-        Math.abs(b.changePct) - Math.abs(a.changePct)
-        || a.since - b.since
-        || a.symbol.localeCompare(b.symbol),
-    )
-    .slice(0, limit)
-    .map((entry) => ({
-      symbol: entry.symbol,
-      name: entry.name,
-      direction: entry.direction,
-      rateText: formatPercent(entry.changePct),
-      primary: formatMoveReasonPrimary(entry.primary, entry.direction),
-      since: formatMoveReasonSince(entry.since),
-    }));
 }
 
 export type ThemeDirection = "up" | "down";

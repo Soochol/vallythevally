@@ -27,7 +27,7 @@ export const detailAmount = (page: Page, market: "kospi" | "kosdaq", line: strin
 
 export const leaderRows = (page: Page) => page.getByTestId("net-leaders").locator("button.iv-leader");
 export const breadthTitle = (page: Page) => section(page, "breadth").locator(".home-story-title");
-export const breadthPick = (page: Page, name: RegExp) => section(page, "breadth").getByRole("navigation", { name: "등락 분포 목차" }).getByRole("button", { name });
+export const breadthPick = (page: Page, name: RegExp) => section(page, "breadth").getByRole("navigation", { name: "등락과 순위 목차" }).getByRole("button", { name });
 export const breadthStocks = (page: Page) => section(page, "breadth").getByRole("list", { name: "종목" }).getByRole("button");
 
 export async function revealCard(page: Page, name: string) {

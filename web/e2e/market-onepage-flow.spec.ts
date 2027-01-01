@@ -233,8 +233,8 @@ test("장전(08:00~09:00)에는 지수 카드·등락 구획·거래대금에 NX
   await expect(marketCol(page, "futures")).toContainText("코스피200 선물 주간 시세·수급은 08:45 개시 후 집계합니다");
 
   const breadth = section(page, "breadth");
-  await expect(breadth.getByRole("navigation", { name: "등락 분포 목차" }).getByRole("button")).toHaveCount(1);
-  await expect(breadthPick(page, /^최근 40일/)).toHaveAttribute("aria-current", "true");
+  await expect(breadth.getByRole("navigation", { name: "등락과 순위 목차" }).getByRole("button")).toHaveText([/^거래대금/, /^상승률/, /^하락률/, /^최근 40일/]);
+  await expect(breadthPick(page, /^거래대금/)).toHaveAttribute("aria-current", "true");
 
   const turnover = await revealCard(page, "거래대금 추이");
   for (const market of ["코스피", "코스닥"]) {
@@ -378,7 +378,7 @@ test("공개 서버에서도 순매수 상위·특징 종목을 받아 그리고
 
   const featuredSection = section(page, "breadth");
   await featuredSection.scrollIntoViewIfNeeded();
-  for (const kind of [/^상한가/, /^신고가/, /^VI 발동/]) {
+  for (const kind of [/^신고가/, /^VI 발동/]) {
     await breadthPick(page, kind).click();
     await expect(breadthStocks(page).first()).toBeVisible();
   }
@@ -413,6 +413,6 @@ test("공개 서버에서 순매수 상위가 not_prepared(404)면 대기 중만
   await expect(leaders.getByRole("button", { name: "다시 확인" })).toHaveCount(0);
   await section(page, "breadth").scrollIntoViewIfNeeded();
   await expect(breadthPick(page, /^종목의 하루/)).toBeVisible();
-  await expect(breadthPick(page, /^상한가/)).toHaveCount(0);
+  await expect(breadthPick(page, /^신고가/)).toHaveCount(0);
   await expect(main(page).getByRole("alert")).toHaveCount(0);
 });

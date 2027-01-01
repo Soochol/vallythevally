@@ -515,6 +515,7 @@ fn generated_typescript_matches_the_committed_files() {
         generated::<MarketFearGreedReadings>(),
         generated::<MarketIndexMover>(),
         generated::<MarketIndexMovers>(),
+        generated::<MarketLargeStock>(),
         generated::<MarketFeatured>(),
         generated::<MarketFeaturedList>(),
         generated::<MarketFeaturedNote>(),
