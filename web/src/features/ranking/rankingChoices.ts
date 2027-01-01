@@ -142,11 +142,8 @@ export const choiceLabel = (field: string, value: string): string => CHOICE_LABE
 const defaultRankingFor = (ranking: Ranking): Ranking => startRanking(ranking.kind, { market: "all", venue: "combined", excludes: { etfEtn: true, preferred: false }, excludeManaged: false });
 
 const COMMON_CONDITIONS: ReadonlySet<string> = new Set(["market", "venue", "etfEtn", "preferred", "excludeManaged"]);
-const OWN_CHOICES: ReadonlySet<string> = new Set(["baseline", "sort", "investor", "direction", "unit", "span"]);
 
 export const isOwnCondition = (condition: Condition): boolean => !COMMON_CONDITIONS.has(condition.id);
-
-export const needsOwnChoice = (ranking: Ranking): boolean => conditionsOf(ranking).some((condition) => OWN_CHOICES.has(condition.id));
 
 const TURNED_OFF_TEXT: Readonly<Record<string, string>> = Object.freeze({ includeLimit: "상·하한가 제외", etfEtn: "ETF·ETN 포함" });
 

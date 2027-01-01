@@ -6,7 +6,7 @@ import { ChevronIcon } from "../../ui/icons";
 import { Popover } from "../../ui/Popover";
 import { PopoverFrame } from "../overlay/PopoverFrame";
 import { choiceOn, FEED_CHOICE_TOOLTIP, managedExcludable } from "../status/marketFeed";
-import { changeRankingKind, type Condition, conditionsOf, headConditions, isOwnCondition, needsOwnChoice, RANKING_CATEGORIES } from "./rankingChoices";
+import { changeRankingKind, type Condition, conditionsOf, headConditions, isOwnCondition, RANKING_CATEGORIES } from "./rankingChoices";
 
 interface Props {
   readonly ranking: Ranking;
@@ -18,9 +18,8 @@ export function RankingPicker({ ranking, onChange }: Props) {
   const button = useRef<HTMLButtonElement>(null);
   const conditions = headConditions(ranking).join(" · ");
   const pick = (kind: RankingKind) => {
-    const next = changeRankingKind(ranking, kind);
-    onChange(next);
-    if (!needsOwnChoice(next)) setOpen(false);
+    onChange(changeRankingKind(ranking, kind));
+    setOpen(false);
   };
   return (
     <>

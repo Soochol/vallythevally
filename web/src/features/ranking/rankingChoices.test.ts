@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Ranking } from "../../api/generated/Ranking";
-import { RANKING_CATEGORIES, changeRankingKind, conditionsOf, headConditions, isOwnCondition, marketOptions, needsOwnChoice, startRanking } from "./rankingChoices";
+import { RANKING_CATEGORIES, changeRankingKind, conditionsOf, headConditions, isOwnCondition, marketOptions, startRanking } from "./rankingChoices";
 import { RANKING_KINDS } from "../../layout/windows/rankingKinds";
 
 const common = { market: "all", venue: "combined", excludes: { etfEtn: true, preferred: false }, excludeManaged: false } as const;
@@ -73,7 +73,6 @@ test("창 머리에는 기본값과 다른 조건만 적고 투자자는 늘 적
   expect(headConditions(startRanking("investorNetBuy", common))).toEqual(["외국인"]);
 });
 
-test("투자자·방향·정렬을 골라야 하는 순위만 고른 뒤에도 판을 열어 둔다", () => {
-  expect(RANKING_KINDS.filter((kind) => needsOwnChoice(startRanking(kind, common))).toSorted()).toEqual(["bidAskBalance", "expected", "foreignStreak", "investorNetBuy", "mostViewed", "program", "volumeSurge"]);
+test("시장·거래소·빼기가 아닌 조건을 그 순위만의 조건으로 가른다", () => {
   expect(conditionsOf(startRanking("gainers", common)).filter(isOwnCondition).map((c) => c.id)).toEqual(["minTradeAmount", "includeLimit"]);
 });
