@@ -73,6 +73,12 @@ describe("시황 화면 계산", () => {
     expect(plot({ ...copper, chart: null })).toBeNull();
   });
 
+  test("가까운 두 시각의 글자는 점의 위와 아래로 나누고 떨어진 시각은 그대로 둔다", () => {
+    const index = { name: "S&P500", unit: "index", value: 7000, change: -1, chart: { opened: 1410, path: [[0, 0], [100, -2], [390, -2]], settled: false } } satisfies MarketBriefGauge;
+    const below = (...times: string[]) => nightPlot(index, [index], times.map((time) => ({ time, text: "소식", sources: [] })))?.marks.slice(1).map((mark) => mark.below);
+    expect([below("04:41", "04:46"), below("01:30", "04:46")]).toEqual([[true, false], [true, true]]);
+  });
+
   test("금리는 값으로, 나머지는 등락률로 이야기에 붙인다", () => {
     expect([figureText({ name: "10년 금리", kind: "level", value: 5.2 }), figureText({ name: "구리", kind: "change", value: 10.11 })]).toEqual(["5.20%", "+10.11%"]);
   });
