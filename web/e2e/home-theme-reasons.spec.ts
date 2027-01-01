@@ -61,6 +61,8 @@ const LINES: WatchDayPage = {
   ],
 };
 
+const ALL_STARS = Object.fromEntries(["recent", "settled", "direct", "money", "newMarket"].map((key) => [key, { met: true, reason: "이유" }])) as never;
+
 const SECTORS: LeadingSectors = {
   isToday: true,
   isShownDay: true,
@@ -72,11 +74,18 @@ const SECTORS: LeadingSectors = {
         name: "반도체",
         summary: "새 공장을 짓기로 해, 장비 주문이 늘 수 있습니다",
         article: { press: "가나일보", url: "https://news.example/1", date: TODAY },
-        stars: Object.fromEntries(["recent", "settled", "direct", "money", "newMarket"].map((key) => [key, { met: true, reason: "이유" }])) as never,
+        stars: ALL_STARS,
         members: [
           { symbol: "005930", name: "삼성전자", price: 70_000, changeRate: 12, highRate: 13, tradedMillionWon: 900_000 },
           { symbol: "000660", name: "SK하이닉스", price: 200_000, changeRate: 24, highRate: 25, tradedMillionWon: 300_000 },
         ],
+      },
+      {
+        name: "조선",
+        summary: "LNG선을 새로 수주했습니다",
+        article: { press: "가나일보", url: "https://news.example/2", date: TODAY },
+        stars: ALL_STARS,
+        members: [{ symbol: "009540", name: "HD한국조선해양", price: 180_000, changeRate: 8, highRate: 9, tradedMillionWon: 90_000 }],
       },
     ],
   },
@@ -134,14 +143,16 @@ test("그날의 주도섹터가 올라오면 그 문장이 제목이 되고 히�
   const themes = homeSection(home, "themes");
   await themes.scrollIntoViewIfNeeded();
   await expect(themes.getByRole("heading", { level: 3 })).toHaveText("새 공장을 짓기로 해, 장비 주문이 늘 수 있습니다");
-  await expect(themes.getByRole("region", { name: "주도섹터" }).getByRole("button")).toHaveCount(1);
+  const sectors = themes.getByRole("region", { name: "주도섹터" }).getByRole("button");
+  await expect(sectors).toHaveCount(2);
   await expect(themes.getByRole("region", { name: "함께 움직인 이유" })).toHaveCount(0);
   await expect(themes.getByRole("region", { name: "내린 테마" }).getByRole("button")).toHaveCount(1);
   await mkdir(EVIDENCE_DIR, { recursive: true });
   await page.screenshot({ path: path.join(EVIDENCE_DIR, "home-theme-sectors.png") });
+  await sectors.filter({ hasText: "LNG선을 새로 수주했습니다" }).click();
   await themes.getByRole("button", { name: "히트맵에서 보기" }).click();
-  await expect(page).toHaveURL(/\/heatmap\?view=leading&sector=/);
-  await expect(page.getByRole("region", { name: "반도체 크게 보기" })).toBeVisible();
+  await expect(page).toHaveURL((url) => url.pathname === "/heatmap" && url.searchParams.get("view") === "leading" && url.searchParams.get("sector") === "조선");
+  await expect(page.getByRole("region", { name: "조선 목록" })).toBeVisible();
 });
 
 test("로그아웃 홈은 테마만 보이고 이유와 하루 선을 묻지 않는다", async ({ page, scenario }) => {
