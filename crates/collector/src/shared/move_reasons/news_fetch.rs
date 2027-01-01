@@ -10,7 +10,7 @@ use domain::{KstDate, KstTime, TimeOfDay};
 
 use super::config::MoveReasonConfig;
 use super::model::{CommonStockQuote, NewsTickStats, meets_abs_threshold};
-use super::rules::{ExtractedNews, StockNameIndex, extract_news_from_item, needs_article_body};
+use super::rules::{ExtractedNews, StockNameIndex, extract_news_from_item, is_surge_summary, needs_article_body};
 
 const MAX_BODY_ATTEMPTS: u8 = 2;
 
@@ -286,6 +286,9 @@ fn fresh_items(items: Vec<NewsItem>, ctx: &NewsPollContext<'_>) -> Vec<NewsItem>
 }
 
 fn is_fresh(item: &NewsItem, today: KstDate, fresh_since: KstTime) -> bool {
+    if is_surge_summary(&item.press_name, &item.title) {
+        return item.date.0 == today;
+    }
     match time_of_day(&item.time) {
         Some(time) => KstTime::from_kst_civil(item.date.0, time) >= fresh_since,
         None => item.date.0 == today,

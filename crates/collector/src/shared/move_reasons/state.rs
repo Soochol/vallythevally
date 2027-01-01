@@ -5,7 +5,7 @@ use super::model::{
     CommonStockQuote, EPS, EndCause, MoveDirection, MoveReasonEvent, NewsReason, NewsSourceKind,
     NewsTickStats, ReasonDetail, ReasonKind, SessionQuotes, ThemeReason, ThemeSource,
 };
-use super::rules::ExtractedNews;
+use super::rules::{ExtractedNews, is_surge_summary};
 
 const PEAK_CHANGE_DELTA_PCT: f64 = 0.1;
 const TRADED_DELTA_MILLION_WON: u64 = 100;
@@ -240,6 +240,33 @@ impl MoveReasonTracker {
         }
     }
 
+    fn surge_summary_reason(&self, code: &str, direction: MoveDirection) -> Option<NewsReason> {
+        self.news_candidates
+            .get(&(code.to_owned(), direction))?
+            .iter()
+            .find(|news| is_surge_summary(&news.press, &news.article_title))
+            .cloned()
+    }
+
+    fn open_news(&mut self, at: i64, quote: &CommonStockQuote, direction: MoveDirection, news: NewsReason) -> MoveReasonEvent {
+        let detail = ReasonDetail::News(news);
+        self.active.insert(
+            (quote.code.clone(), ReasonKind::News),
+            ActiveSpan { started_at: at, direction, detail: detail.clone() },
+        );
+        self.raise_span_peak(&quote.code, direction, quote.change_pct);
+        MoveReasonEvent::ReasonOpened {
+            at,
+            code: quote.code.clone(),
+            name: quote.name.clone(),
+            direction,
+            kind: ReasonKind::News,
+            detail,
+            change_pct: quote.change_pct,
+            traded_million_won: quote.traded_million_won,
+        }
+    }
+
     fn span_close_cause(
         &self,
         code: &str,
@@ -371,22 +398,7 @@ impl MoveReasonTracker {
                 && !self.active.contains_key(&(quote.code.clone(), ReasonKind::News))
                 && let Some(news) = self.best_news_reason(&quote.code, dir)
             {
-                let detail = ReasonDetail::News(news);
-                self.active.insert(
-                    (quote.code.clone(), ReasonKind::News),
-                    ActiveSpan { started_at: at, direction: dir, detail: detail.clone() },
-                );
-                self.raise_span_peak(&quote.code, dir, quote.change_pct);
-                events.push(MoveReasonEvent::ReasonOpened {
-                    at,
-                    code: quote.code.clone(),
-                    name: quote.name.clone(),
-                    direction: dir,
-                    kind: ReasonKind::News,
-                    detail,
-                    change_pct: quote.change_pct,
-                    traded_million_won: quote.traded_million_won,
-                });
+                events.push(self.open_news(at, quote, dir, news));
             }
 
             if let Some(dir) = MoveDirection::from_change_pct(quote.change_pct, config.min_theme_change_pct) {
@@ -414,6 +426,17 @@ impl MoveReasonTracker {
                         });
                     }
                 }
+            }
+        }
+
+        let mut stopped: Vec<&CommonStockQuote> = session.stopped.values().collect();
+        stopped.sort_by(|a, b| a.code.cmp(&b.code));
+        for quote in stopped {
+            if let Some(dir) = MoveDirection::from_change_pct(quote.change_pct, config.min_news_change_pct)
+                && !self.active.contains_key(&(quote.code.clone(), ReasonKind::News))
+                && let Some(news) = self.surge_summary_reason(&quote.code, dir)
+            {
+                events.push(self.open_news(at, quote, dir, news));
             }
         }
 
@@ -513,6 +536,34 @@ mod tests {
             }
         }
         assert_eq!(observed, [(1_120, 2.4), (1_240, 3.0)]);
+    }
+
+    #[test]
+    fn a_stock_that_stopped_trading_takes_only_the_surge_summary_as_a_new_reason() {
+        let config = MoveReasonConfig::default();
+        let mut tracker = MoveReasonTracker::new();
+        let mut summary = news_hit("005930", MoveDirection::Up, "20261125:1:11:01", NewsSourceKind::InfostockFeatured, None);
+        summary.reason.article_title = "증시요약(6) - 특징 상한가 및 급등종목".into();
+        tracker.record_news_hit(summary);
+        tracker.record_news_hit(news_hit("000660", MoveDirection::Up, "d1", NewsSourceKind::ExchangeDisclosure, None));
+        let quotes = HashMap::from([("005930".into(), quote("005930", 29.9, 9_000)), ("000660".into(), quote("000660", 5.0, 9_000))]);
+        let resting = SessionQuotes::split(quotes, 10_000, 4_000);
+        assert!(resting.live.is_empty());
+
+        let mut events = tracker.apply_minute(10_000, &resting, &HashMap::new(), &config, NewsTickStats::default());
+        events.extend(tracker.apply_minute(10_060, &resting, &HashMap::new(), &config, NewsTickStats::default()));
+
+        let opened: Vec<(&str, i64)> = events
+            .iter()
+            .filter_map(|event| match event {
+                MoveReasonEvent::ReasonOpened { code, at, .. } => Some((code.as_str(), *at)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(opened, [("005930", 10_000)]);
+        assert!(!events.iter().any(|event| matches!(event, MoveReasonEvent::ReasonClosed { .. })));
+        let days = crate::shared::move_reasons::summarize_day(domain::KstDate::new(2026, 11, 25).unwrap(), &events);
+        assert_eq!((days["005930"].moves[0].peak_change_pct, days["005930"].moves[0].reasons.len()), (29.9, 1));
     }
 
     #[test]

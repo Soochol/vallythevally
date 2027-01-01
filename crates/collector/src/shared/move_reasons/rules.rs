@@ -7,7 +7,7 @@ use super::model::{MoveDirection, NewsReason, NewsSourceKind};
 use super::text::{
     ONE_CHAR_PARTICLES, TWO_CHAR_PARTICLES, ascii_uppercase, collapse_whitespace, count_signed_percentages,
     extract_first_bold_text, extract_html_cells, extract_html_rows, extract_stock_code_from_cell,
-    find_signed_percentages, has_non_common_bracketed_code, is_hangul, non_empty_plain,
+    find_ignoring_spaces, find_signed_percentages, rfind_ignoring_spaces, has_non_common_bracketed_code, is_hangul, non_empty_plain,
     starts_with_non_word, strip_prefix_ascii_ci,
 };
 pub use super::text::{StockNameIndex, html_to_plain_text};
@@ -17,7 +17,7 @@ const NOISE_PATTERNS_UPPER: &[&str] = &[
     "상승률 상위", "하락률 상위", "등락률 상위", "거래대금 상위", "거래량 상위",
     "외국계 순매수", "외국인 순매수", "기관 순매수", "순매수 상위", "순매도 상위",
     "동시호가 특이 종목", "동시호가 특이종목", "개장 시황", "개장시황", "마감시황", "마감 시황",
-    "장중 시황", "장중시황", "증시요약(1)", "증시요약(2)", "증시요약(5)", "증시요약(6)",
+    "장중 시황", "장중시황", "증시요약(1)", "증시요약(2)", "증시요약(5)",
     "증시요약(7)", "증시요약(8)", "증시요약(9)", "증시요약(10)",
     "기술적 분석 특징주", "기술적분석 특징주", "골든크로스", "데드크로스", "이동평균",
     "볼린저", "이격도", "RSI", "MACD", "스토캐스틱", "신고가", "신저가",
@@ -103,6 +103,10 @@ pub fn is_infostock_featured(press: &str, title: &str) -> bool {
         && (title.contains("특징주★") || title.contains("특징 종목") || title.contains("특징종목"))
 }
 
+pub fn is_surge_summary(press: &str, title: &str) -> bool {
+    is_infostock_press(press) && title.contains("증시요약(6)") && title.contains("특징 상한가")
+}
+
 pub fn is_infostock_theme(press: &str, title: &str) -> bool {
     is_infostock_press(press)
         && !is_noise_headline(press, title)
@@ -125,7 +129,10 @@ pub fn needs_article_body(item: &NewsItem, stock_index: &StockNameIndex) -> bool
     if is_noise_headline(&item.press_name, &item.title) {
         return false;
     }
-    if is_infostock_featured(&item.press_name, &item.title) || is_infostock_theme(&item.press_name, &item.title) {
+    if is_infostock_featured(&item.press_name, &item.title)
+        || is_infostock_theme(&item.press_name, &item.title)
+        || is_surge_summary(&item.press_name, &item.title)
+    {
         return true;
     }
     is_featured_article(&item.press_name, &item.title)
@@ -143,6 +150,9 @@ pub fn extract_news_from_item(item: &NewsItem, body_html: Option<&str>, stock_in
     }
     if is_infostock_featured(&item.press_name, &item.title) {
         return extract_infostock_featured(item, body_html, stock_index);
+    }
+    if is_surge_summary(&item.press_name, &item.title) {
+        return extract_surge_summary(item, body_html, stock_index);
     }
     if is_exchange_disclosure(&item.press_name, &item.title) {
         return extract_exchange_disclosure(item, stock_index);
@@ -309,6 +319,53 @@ fn push_infostock_featured_hit(
             reason: make_news_reason(item, reason_text, NewsSourceKind::InfostockFeatured, None),
         });
     }
+}
+
+fn extract_surge_summary(item: &NewsItem, body_html: Option<&str>, stock_index: &StockNameIndex) -> Vec<ExtractedNews> {
+    let Some(html) = body_html else { return Vec::new() };
+    let mut seen_codes = HashSet::new();
+    extract_html_rows(html)
+        .iter()
+        .filter_map(|row| {
+            let cells = extract_html_cells(row);
+            let [stock_cell, _, cause_cell] = cells.as_slice() else { return None };
+            let code = extract_stock_code_from_cell(stock_cell, stock_index)?;
+            let (_, direction) = find_signed_percentages(&html_to_plain_text(stock_cell)).pop()?;
+            let cause = surge_cause(&html_to_plain_text(cause_cell))?;
+            seen_codes.insert(code.clone()).then(|| ExtractedNews {
+                code,
+                direction,
+                reason: make_news_reason(item, cause, NewsSourceKind::InfostockFeatured, None),
+            })
+        })
+        .collect()
+}
+
+fn surge_cause(cell_text: &str) -> Option<String> {
+    let first_clause = find_ignoring_spaces(cell_text, "상한가,").map_or(cell_text, |span| &cell_text[..span.start]);
+    let told = ["상한가", "급등"]
+        .iter()
+        .find_map(|word| rfind_ignoring_spaces(first_clause, word).filter(|span| first_clause[span.end..].trim().is_empty()))
+        .map_or(first_clause, |span| &first_clause[..span.start])
+        .trim();
+    let theme_move = ["테마상승속", "관련주상승속"]
+        .iter()
+        .filter_map(|phrase| find_ignoring_spaces(told, phrase))
+        .min_by_key(|span| span.start);
+    let cause = match theme_move {
+        Some(span) if !told[span.end..].trim().is_empty() => &told[span.end..],
+        Some(span) => rfind_ignoring_spaces(&told[..span.start], "등에").map_or(told, |since| &told[..since.start]),
+        None => told,
+    };
+    let cause = collapse_whitespace(strip_cause_particle(cause.trim()));
+    (cause.chars().count() >= 2).then_some(cause)
+}
+
+fn strip_cause_particle(text: &str) -> &str {
+    if let Some(span) = rfind_ignoring_spaces(text, "등에").filter(|span| span.end == text.len()) {
+        return text[..span.start].trim_end();
+    }
+    [" 속", "에"].iter().find_map(|particle| text.strip_suffix(particle)).unwrap_or(text).trim_end()
 }
 
 struct ThemeRowEntry {
@@ -909,6 +966,43 @@ mod tests {
 
         assert!(extract_news_from_item(&news_item("d3", "파생상품공시", "삼성전자 유상증자", &["005930"]), None, &index).is_empty());
         assert!(extract_news_from_item(&news_item("d4", "코스피공시", "삼성전자(주) 기업설명회(IR) 개최", &["005930"]), None, &index).is_empty());
+    }
+
+    #[test]
+    fn the_surge_summary_table_gives_each_stock_its_own_cause() {
+        let index = sample_index();
+        let item = news_item("i4", "인포스탁", "증시요약(6) - 특징 상한가 및 급등종목", &["005930"]);
+        let row = |code: &str, name: &str, change: &str, streak: &str, cause: &str| {
+            format!(r#"<tr><td><b><a href="https://example.test/stockitem?code={code}">{name}<br/>({code})</a><br/>1,000원<br/>(<font>{change}</font>)</b></td><td>{streak}</td><td>{cause}</td></tr>"#)
+        };
+        let html = format!(
+            "<table><tr><td><b>종 목</b></td><td><b>상한가 <br/> 일수</b></td><td><b>사유</b></td></tr><tr></tr>{}{}{}{}{}{}{}{}</table>",
+            row("005930", "삼성전자", "+29.87%", "1", "반도체 관련주 상승 속 분기 흑자 전환 모멘텀 지속에 상한가"),
+            row("000660", "SK하이닉스", "+29.91%", "1", "신제품 공개 기대감 지속 등에 반도체/ 장비 관련주 상승 속 상 한가"),
+            row("034020", "두산에너빌리티", "+27.44%", "", "원전 및 전력설비 테마 상승 속 급등"),
+            row("454910", "두산로보틱스", "+29.79%", "3", "공동개발 소식 등에 상한가, 신규 상장 4거래일째 급등"),
+            row("012450", "한화에어로스페이스", "+12.02%", "", "방산 테 마 상승속 대규모 수주 결정 등에급등"),
+            row("001740", "SK네트웍스", "+16.11%", "", "최대주주 변경 속 급등"),
+            row("000150", "두산", "+10.00%", "", "급등"),
+            row("999999", "없는종목", "+10.00%", "", "신사업 기대감에 급등"),
+        );
+
+        assert!(needs_article_body(&item, &index));
+        let hits = extract_news_from_item(&item, Some(&html), &index);
+
+        assert!(hits.iter().all(|hit| hit.direction == MoveDirection::Up && hit.reason.source_kind == NewsSourceKind::InfostockFeatured));
+        let found: Vec<(&str, &str)> = hits.iter().map(|hit| (hit.code.as_str(), hit.reason.reason.as_str())).collect();
+        assert_eq!(
+            found,
+            vec![
+                ("005930", "분기 흑자 전환 모멘텀 지속"),
+                ("000660", "신제품 공개 기대감 지속"),
+                ("034020", "원전 및 전력설비 테마 상승"),
+                ("454910", "공동개발 소식"),
+                ("012450", "대규모 수주 결정"),
+                ("001740", "최대주주 변경"),
+            ]
+        );
     }
 
     #[test]
