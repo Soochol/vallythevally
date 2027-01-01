@@ -338,7 +338,7 @@ test("키 사용자의 관심종목은 직결 0B로 갱신되고 직결이 끊�
   await expect.poll(() => registeredSymbols(kiwoom).has(CODE)).toBe(true);
   await expect.poll(() => hubStreams(hub).includes(quoteKey)).toBe(false);
 
-  sendTo(kiwoom, KEY_ONE.appKey, tradeFrame(CODE, 73_100, { "11": "+3100", "13": "1600000" }));
+  sendTo(kiwoom, KEY_ONE.appKey, tradeFrame(CODE, 73_100, { "20": "100010", "11": "+3100", "13": "1600000" }));
   await expect(row).toContainText("73,100");
   expect(
     scenario.requests.filter((r) => {
@@ -470,7 +470,7 @@ test("키움 WebSocket이 직접 끊기면 8050 없이도 관심종목이 허브
   await expect.poll(() => kiwoom.liveSockets().length > 0 && registeredSymbols(kiwoom).has(CODE)).toBe(true);
   await expect.poll(() => hubStreams(hub).includes(quoteKey)).toBe(false);
 
-  sendTo(kiwoom, KEY_ONE.appKey, tradeFrame(CODE, 73_200, { "11": "+3200", "13": "1650000" }));
+  sendTo(kiwoom, KEY_ONE.appKey, tradeFrame(CODE, 73_200, { "20": "100010", "11": "+3200", "13": "1650000" }));
   await expect(row).toContainText("73,200");
 });
 
