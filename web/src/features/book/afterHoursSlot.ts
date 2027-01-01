@@ -2,6 +2,7 @@ import type { AfterHoursSession } from "../../api/generated/AfterHoursSession";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { kstDay, kstIsoDateOf } from "../../lib/kst";
 import { secondOfKstDay, type TradingHoursByDate, tradingHoursForDay } from "../../lib/marketSession";
+import { isTradingDay, previousTradingDay, type TradingCalendar } from "../../lib/tradingCalendar";
 import { type AfterHoursState } from "./bookModel";
 import { type AfterHoursTotals, afterHoursClockSession, afterHoursCloseRanges } from "./sessionWindows";
 
@@ -14,15 +15,6 @@ export interface ShownAfterHours {
   readonly slot: AfterHoursSlot;
   readonly live: boolean;
 }
-
-export interface TradingCalendar {
-  readonly closedDays: readonly string[];
-  readonly openOverrides: readonly string[];
-  readonly tradingHours?: TradingHoursByDate;
-  readonly closedToday: boolean | undefined;
-}
-
-const LOOKBACK_DAYS = 21;
 
 export const AFTER_HOURS_SESSION_LABEL: Readonly<Record<AfterHoursSession, string>> = {
   pre: "장전 시간외",
@@ -39,29 +31,9 @@ export function slotOfTime(time: UnixSeconds, tradingHours?: TradingHoursByDate)
 
 export const sameSlot = (a: AfterHoursSlot, b: AfterHoursSlot): boolean => a.session === b.session && a.day === b.day;
 
-function isWeekendDay(day: number): boolean {
-  const weekday = new Date(day * 86_400_000).getUTCDay();
-  return weekday === 0 || weekday === 6;
-}
-
-export function isTradingDay(day: number, today: number, calendar: TradingCalendar): boolean {
-  if (day === today && calendar.closedToday !== undefined) return !calendar.closedToday;
-  const date = kstIsoDateOf(day).replaceAll("-", "");
-  if (calendar.openOverrides.includes(date)) return true;
-  if (calendar.closedDays.includes(date)) return false;
-  return !isWeekendDay(day);
-}
-
-export function previousTradingDay(today: number, calendar: TradingCalendar): number {
-  for (let day = today - 1; day >= today - LOOKBACK_DAYS; day--) {
-    if (isTradingDay(day, today, calendar)) return day;
-  }
-  return today - 1;
-}
-
 export function shownAfterHours(now: UnixSeconds, calendar: TradingCalendar): ShownAfterHours {
   const today = kstDay(now);
-  if (isTradingDay(today, today, calendar)) {
+  if (isTradingDay(today, calendar)) {
     const second = secondOfKstDay(now);
     const { pre, post } = afterHoursCloseRanges(tradingHoursForDay(today, calendar.tradingHours));
     if (second >= post.from) return { slot: { session: "post", day: today }, live: second < post.until };

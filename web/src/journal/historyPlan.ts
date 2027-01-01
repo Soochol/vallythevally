@@ -1,4 +1,4 @@
-const DAY_MS = 86_400_000;
+import { addKstDays } from "../lib/kst";
 
 export const MAX_CACHED_DAYS_PER_ACCOUNT = 400;
 
@@ -12,9 +12,7 @@ export function normalizeDay(raw: string): string {
   return digits.length === 8 ? `${digits.slice(0, 4)}-${digits.slice(4, 6)}-${digits.slice(6, 8)}` : raw;
 }
 
-export function addDays(day: string, delta: number): string {
-  return new Date(Date.parse(`${day}T00:00:00Z`) + delta * DAY_MS).toISOString().slice(0, 10);
-}
+export const addDays = addKstDays;
 
 export function enumerateDays(from: string, to: string): string[] {
   if (from === "" || to === "" || from > to) return [];

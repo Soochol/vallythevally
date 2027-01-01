@@ -18,8 +18,9 @@ import type { MarketOverviewTurnoverCard } from "../api/generated/MarketOverview
 import type { NetLeaderInvestor } from "../api/generated/NetLeaderInvestor";
 import type { NetLeaderPeriod } from "../api/generated/NetLeaderPeriod";
 import { serverMarketClosedNow } from "../stores/marketClosed";
-import { useServerCalendarStore } from "../api/serverMode";
-import { isFuturesNightPollWindowKst, isPollWindowKst, pollIntervalMs } from "../lib/marketSession";
+import { tradingCalendarNow } from "../stores/tradingCalendar";
+import { isPollWindowKst, pollIntervalMs } from "../lib/marketSession";
+import { isFuturesNightPollWindowKst } from "../lib/tradingCalendar";
 import { serverNow, useServerClock } from "../api/serverClock";
 import { fetchBarsPage } from "../api/bars";
 import type { BarsPage } from "../api/generated/BarsPage";
@@ -35,10 +36,7 @@ const refetchFuturesIntraday = (refreshMs: number) => (): number => {
   const nowSec = Math.floor(serverNow(useServerClock.getState().serverTimeOrigin) / 1000);
   const closedToday = serverMarketClosedNow();
   if (isPollWindowKst(nowSec, closedToday)) return refreshMs;
-  const { closedDays, openOverrides } = useServerCalendarStore.getState();
-  if (isFuturesNightPollWindowKst(nowSec, { closedDays, openOverrides, marketClosedToday: closedToday ?? null })) {
-    return refreshMs;
-  }
+  if (isFuturesNightPollWindowKst(nowSec, tradingCalendarNow())) return refreshMs;
   return pollIntervalMs(refreshMs, nowSec, closedToday);
 };
 

@@ -18,7 +18,7 @@ import type { LastTrade } from "../../feed/tradeTape";
 import { acceptAfterHoursLive, acceptAfterHoursSnapshot, acceptLive, acceptSnapshot, EMPTY_BOOK, keepClosingDepths, type KeptDepths, resumeAfterHours, resumeBook, type AfterHoursState, type BookState } from "./bookModel";
 import { flushClosingDepth, readClosingDepth, recordClosingDepth } from "./closingDepthCache";
 import { reachedDayPrices } from "./reachedDayPrices";
-import { tradingCalendarNow } from "./useTradingCalendar";
+import { tradingCalendarNow } from "../../stores/tradingCalendar";
 
 export interface BookFeed {
   readonly book: BookState;

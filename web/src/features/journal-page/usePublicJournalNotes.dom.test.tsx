@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { WEEKDAY_CALENDAR } from "../../lib/tradingCalendar";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
@@ -46,8 +47,8 @@ const EARLIER_DAY: StoredDayExecutions = {
   executions: [execution("B1", "buy", 10, "09:10:00")],
 };
 
-const partialTrades = buildRoundTrips([RECENT_DAY]);
-const fullTrades = buildRoundTrips([EARLIER_DAY, RECENT_DAY]);
+const partialTrades = buildRoundTrips([RECENT_DAY], WEEKDAY_CALENDAR);
+const fullTrades = buildRoundTrips([EARLIER_DAY, RECENT_DAY], WEEKDAY_CALENDAR);
 
 async function storedNote(day: string, orderNo: string, memo: string): Promise<JournalEntry> {
   return { accountRef: await opaqueAccountRef(ACCOUNT), day, orderNo, code: "005930", memo, tags: [] };
@@ -154,7 +155,7 @@ function stubMonthDocuments(entriesByMonth: Readonly<Record<string, readonly Jou
 
 test("지난달에 사서 이번 달에 판 거래는 지난달 매수에 저장한 메모가 이번 달만 봐도 보인다", async () => {
   const { requested } = stubMonthDocuments({ "2026-11": [await storedNote("2026-11-30", "N1", "지난달 매수 메모")] });
-  const trades = buildRoundTrips([NOVEMBER_BUY, DECEMBER_SELL]);
+  const trades = buildRoundTrips([NOVEMBER_BUY, DECEMBER_SELL], WEEKDAY_CALENDAR);
   const view = renderNotes(trades);
   await waitFor(() => expect(view.result.current.notes[trades[0]!.id]?.memo).toBe("지난달 매수 메모"));
   expect([...requested].sort()).toEqual(["2026-11", "2026-12"]);
@@ -165,7 +166,7 @@ test("기간에 판 거래를 모두 같은 달에 샀으면 기간의 달 문�
   const soldBeforeRange = buildRoundTrips([
     { day: "2026-10-30", executions: [execution("O1", "buy", 10, "09:10:00")] },
     { day: "2026-11-02", executions: [execution("O2", "sell", 10, "10:00:00")] },
-  ]);
+  ], WEEKDAY_CALENDAR);
   const view = renderNotes([...soldBeforeRange, ...fullTrades]);
   await waitFor(() => expect(view.result.current.notes[fullTrades[0]!.id]?.memo).toBe("이번 달 메모"));
   expect(requested).toEqual(["2026-12"]);
@@ -182,7 +183,7 @@ test("지난달 문서를 더 받는 동안 이미 보이던 이번 달 메모�
   const view = renderNotes(fullTrades);
   await waitFor(() => expect(view.result.current.notes[decemberId]?.memo).toBe("이번 달 메모"));
 
-  const [novemberTrade] = buildRoundTrips([NOVEMBER_BUY, DECEMBER_SELL]);
+  const [novemberTrade] = buildRoundTrips([NOVEMBER_BUY, DECEMBER_SELL], WEEKDAY_CALENDAR);
   view.rerender({ trades: [novemberTrade!, ...fullTrades] });
   await waitFor(() => expect(requested).toContain("2026-11"));
   expect(view.result.current.notes[decemberId]?.memo).toBe("이번 달 메모");

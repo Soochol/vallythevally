@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { PreMarketDaySeries } from "../../api/generated/PreMarketDaySeries";
-import { isKstPreMarketDaysPollWindow } from "../../api/premarket";
+import { isPreMarketDaysPollWindow } from "../../api/premarket";
+import { WEEKDAY_CALENDAR } from "../../lib/tradingCalendar";
 import {
   buildBreakoutSegments,
   buildChartGeometry,
@@ -181,12 +182,13 @@ describe("premarket logic", () => {
   });
 
   test("identifies KST weekday premarket boundary poll window", () => {
-    expect(isKstPreMarketDaysPollWindow(Date.parse("2026-11-27T07:54:59+09:00"))).toBe(false);
-    expect(isKstPreMarketDaysPollWindow(Date.parse("2026-11-27T07:55:00+09:00"))).toBe(true);
-    expect(isKstPreMarketDaysPollWindow(Date.parse("2026-11-27T08:30:00+09:00"))).toBe(true);
-    expect(isKstPreMarketDaysPollWindow(Date.parse("2026-11-27T09:04:59+09:00"))).toBe(true);
-    expect(isKstPreMarketDaysPollWindow(Date.parse("2026-11-27T09:05:00+09:00"))).toBe(false);
-    expect(isKstPreMarketDaysPollWindow(Date.parse("2026-11-28T08:15:00+09:00"))).toBe(false);
+    expect(isPreMarketDaysPollWindow(Date.parse("2026-11-27T07:54:59+09:00") / 1000, WEEKDAY_CALENDAR)).toBe(false);
+    expect(isPreMarketDaysPollWindow(Date.parse("2026-11-27T07:55:00+09:00") / 1000, WEEKDAY_CALENDAR)).toBe(true);
+    expect(isPreMarketDaysPollWindow(Date.parse("2026-11-27T08:30:00+09:00") / 1000, WEEKDAY_CALENDAR)).toBe(true);
+    expect(isPreMarketDaysPollWindow(Date.parse("2026-11-27T09:04:59+09:00") / 1000, WEEKDAY_CALENDAR)).toBe(true);
+    expect(isPreMarketDaysPollWindow(Date.parse("2026-11-27T09:05:00+09:00") / 1000, WEEKDAY_CALENDAR)).toBe(false);
+    expect(isPreMarketDaysPollWindow(Date.parse("2026-11-28T08:15:00+09:00") / 1000, WEEKDAY_CALENDAR)).toBe(false);
+    expect(isPreMarketDaysPollWindow(Date.parse("2026-12-31T08:15:00+09:00") / 1000, { closedDays: ["20261231"], openOverrides: [] })).toBe(false);
   });
 
   test("formats short dates, Korean weekdays, and compare label offset", () => {

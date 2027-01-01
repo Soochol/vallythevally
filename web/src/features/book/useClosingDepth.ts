@@ -12,7 +12,8 @@ import { fetchQuoteDepth } from "../../chart/quotes/quoteMinutes";
 import { awaitsOpeningDepth, type BookState, closingBook, lastDepthUntil, needsClosingDepth } from "./bookModel";
 import { closingBookNote, type ClosingSession, closingSessionOf } from "./closingSession";
 import type { BookFeed } from "./useBookFeed";
-import { useTradingCalendar } from "./useTradingCalendar";
+import { useServerMarketClosed } from "../../stores/marketClosed";
+import { useTradingCalendar } from "../../stores/tradingCalendar";
 
 const BOOK_READY_AFTER_SECONDS = 2 * 60;
 const GIVE_UP_AFTER_SECONDS = 30 * 60;
@@ -65,6 +66,7 @@ export function useClosingBook({
 }: ClosingBookInput): ClosingBookState {
   const nowSeconds = useMarketSessionSeconds(fetchEnabled, false);
   const calendar = useTradingCalendar();
+  const closedToday = useServerMarketClosed();
   const known = nxtEnabled !== undefined;
   const session = useMemo(() => closingSessionOf(nowSeconds, calendar, venue, nxtEnabled === true), [nowSeconds, calendar, venue, nxtEnabled]);
   const kept = feed.closingDepth[session.cut];
@@ -76,6 +78,6 @@ export function useClosingBook({
   const closingNote = showNote && known && resolvedBook.phase !== "empty" ? closingBookNote(resolvedBook.view.depthAt, nowSeconds, session) : null;
   const awaitingOpening =
     nxtEnabled === false &&
-    awaitsOpeningDepth(feed.book, resolvedBook, nowSeconds, calendar.closedToday, tradingHoursForTime(nowSeconds, calendar.tradingHours));
+    awaitsOpeningDepth(feed.book, resolvedBook, nowSeconds, closedToday, tradingHoursForTime(nowSeconds, calendar.tradingHours));
   return { book: resolvedBook, closingNote, awaitingOpening };
 }

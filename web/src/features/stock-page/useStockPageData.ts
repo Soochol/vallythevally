@@ -4,7 +4,7 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { fetchInvestorDays, fetchInvestorNetShares } from "../../api/investors";
 import { serverNow, useServerClock } from "../../api/serverClock";
 import { kstIsoDate } from "../../lib/kst";
-import { shiftDays } from "../../lib/kstDate";
+import { addKstDays } from "../../lib/kst";
 import { heatmapBoardQuery } from "../../session/heatmapBoard";
 import { useIsVisitor } from "../../stores/persist";
 import { useVenue } from "../../stores/ui";
@@ -49,7 +49,7 @@ export function useInvestorTotals(code: SymbolCode, enabled: boolean) {
   return useQuery({
     queryKey: ["stock-page", "investors", code, today, visitor],
     queryFn: async ({ signal }): Promise<InvestorTotals> => {
-      const from = shiftDays(today, -INVESTOR_SPAN_DAYS);
+      const from = addKstDays(today, -INVESTOR_SPAN_DAYS);
       const { days } = visitor ? await fetchInvestorNetShares(code, from, today, signal) : await fetchInvestorDays(code, from, today, "amount", signal);
       return { unit: visitor ? "shares" : "amount", days: cumulativeNet(days) };
     },

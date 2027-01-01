@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { kstDay } from "../../lib/kst";
-import type { TradingCalendar } from "./afterHoursSlot";
-import { closingBookNote, type ClosingCut, closingCutOf, closingDayOf, closingSessionOf, WEEKDAY_CALENDAR } from "./closingSession";
+import { calendarWithToday, type TradingCalendar, WEEKDAY_CALENDAR } from "../../lib/tradingCalendar";
+import { closingBookNote, type ClosingCut, closingCutOf, closingDayOf, closingSessionOf } from "./closingSession";
 
 const at = (stamp: string): number => Date.parse(`${stamp}+09:00`) / 1000;
 const dayOf = (date: string): number => kstDay(at(`${date}T12:00:00`));
@@ -23,7 +23,7 @@ test.each([
 
 test("평일 휴장일에는 06:00이 지나도 앞 거래일의 호가를 유지한다", () => {
   const thursday = dayOf("2026-11-19");
-  expect(closingDayOf(at("2026-11-20T10:00:00"), { ...WEEKDAY_CALENDAR, closedToday: true })).toBe(thursday);
+  expect(closingDayOf(at("2026-11-20T10:00:00"), calendarWithToday(WEEKDAY_CALENDAR, at("2026-11-20T10:00:00"), true))).toBe(thursday);
   const closedFriday: TradingCalendar = { ...WEEKDAY_CALENDAR, closedDays: ["20261120"] };
   expect(closingDayOf(at("2026-11-23T05:59:59"), closedFriday)).toBe(thursday);
   expect(closingDayOf(at("2026-11-23T06:00:00"), closedFriday)).toBe(dayOf("2026-11-23"));

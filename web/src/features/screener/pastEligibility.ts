@@ -6,7 +6,8 @@ import type { ScreenerHistoryRefusal } from "../../api/generated/ScreenerHistory
 import type { ScreenerHistoryRefusalTarget } from "../../api/generated/ScreenerHistoryRefusalTarget";
 import type { ScreenerHistoryRow } from "../../api/generated/ScreenerHistoryRow";
 import type { ScreenerHistorySort } from "../../api/generated/ScreenerHistorySort";
-import { shiftCalendarMonths, shiftDays } from "../../lib/kstDate";
+import { addKstDays } from "../../lib/kst";
+import { shiftCalendarMonths } from "../../lib/kstDate";
 import { EXCLUDE_LABEL, isBarCondition, isBarKind, isMinutePeriod, KIND_LABEL, type PastDateRange, type PastRangePreset, PERIOD_NAME, RANK_LABEL } from "../../lib/screener";
 import { isStatusExclude, type ScreenDraft } from "../screen-dialog/screenForm";
 
@@ -148,7 +149,7 @@ export function todayKstDate(nowMs = Date.now()): KstDate {
 
 export function minPastStartFor(endDay: KstDate): KstDate {
   const candidate = shiftCalendarMonths(endDay, -24);
-  return shiftCalendarMonths(candidate, 24) < endDay ? shiftDays(candidate, 1) : candidate;
+  return shiftCalendarMonths(candidate, 24) < endDay ? addKstDays(candidate, 1) : candidate;
 }
 
 export function isRangeOverTwoYears(from: KstDate, to: KstDate): boolean {
@@ -156,7 +157,7 @@ export function isRangeOverTwoYears(from: KstDate, to: KstDate): boolean {
 }
 
 export function defaultPastRange(endDay: KstDate, preset: PastRangePreset = "1y"): PastDateRange {
-  const rawFrom = shiftDays(shiftCalendarMonths(endDay, -PRESET_MONTHS[preset]), 1);
+  const rawFrom = addKstDays(shiftCalendarMonths(endDay, -PRESET_MONTHS[preset]), 1);
   const minStart = minPastStartFor(endDay);
   const clamped = rawFrom < minStart ? minStart : rawFrom > endDay ? endDay : rawFrom;
   return { from: clamped, to: endDay, preset };

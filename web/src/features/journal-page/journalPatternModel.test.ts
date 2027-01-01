@@ -1,3 +1,4 @@
+import { WEEKDAY_CALENDAR } from "../../lib/tradingCalendar";
 import { describe, expect, it } from "vitest";
 import type { EntryContext } from "../../api/generated/EntryContext";
 import { activeFilterTokens, buildRoundTrips, matchTradeFilter } from "./journalEngine";
@@ -233,7 +234,7 @@ function roundTrips(count: number, winEvery: number) {
     executions.push(fill(`B${i}`, code, "buy", 10_000, `09:${minute}:00`));
     executions.push(fill(`S${i}`, code, "sell", i % winEvery === 0 ? 10_500 : 9_800, `10:${minute}:00`));
   }
-  return buildRoundTrips([{ day: "2026-11-25", executions }]);
+  return buildRoundTrips([{ day: "2026-11-25", executions }], WEEKDAY_CALENDAR);
 }
 
 describe("집계와 거르기", () => {
@@ -289,7 +290,7 @@ describe("집계와 거르기", () => {
   it("한 주문이 두 매매로 나뉘면 진입가가 같은 매매에만 진입 자리를 붙인다", () => {
     const trades = buildRoundTrips([
       { day: "2026-11-25", executions: [fill("A", "005930", "buy", 10_000, "09:00:00"), fill("S1", "005930", "sell", 10_100, "09:01:00"), fill("A", "005930", "buy", 10_900, "09:02:00"), fill("S2", "005930", "sell", 10_800, "09:03:00")] },
-    ]);
+    ], WEEKDAY_CALENDAR);
     const readings = buildPatternReadings(trades, [context({ orderNo: "A", code: "005930", price: 10_000 })]);
     expect(trades.map((t) => [t.buys[0]!.price, readings.get(t.id)?.context.price])).toEqual([[10_000, 10_000], [10_900, undefined]]);
   });

@@ -14,7 +14,8 @@ import {
   OBSERVATION_ROLLOVER_SEC,
 } from "../../lib/intradayTimeAxis";
 import { addKstDays, DAY_SECONDS, KST_OFFSET_SECONDS, kstDayStartOfIsoDate, kstIsoDate } from "../../lib/kst";
-import { isFuturesNightOpenForStartDate, secondOfKstDay, type NightCalendar } from "../../lib/marketSession";
+import { secondOfKstDay } from "../../lib/marketSession";
+import { isFuturesNightOpenForStartDate, type TradingCalendar } from "../../lib/tradingCalendar";
 import { PERIOD_DAYS } from "./flowPeriod";
 import { formatCount } from "./marketFormat";
 
@@ -75,7 +76,7 @@ export function isWaitingForNightAt(
   nowSec: number,
   intraday: MarketOverviewIntradayFlow | undefined,
   auto: FuturesAutoSession,
-  calendar: NightCalendar,
+  calendar: TradingCalendar,
 ): boolean {
   if (auto.kind !== "day") return false;
   const tod = secondOfKstDay(nowSec);
@@ -88,7 +89,7 @@ export function isWaitingForNightAt(
   } else {
     return false;
   }
-  return isFuturesNightOpenForStartDate(startIso, nowSec, calendar) && intraday?.futuresNight?.sessionDay !== startIso;
+  return isFuturesNightOpenForStartDate(startIso, calendar) && intraday?.futuresNight?.sessionDay !== startIso;
 }
 
 export function futuresFlowStatusAt(nowSec: number, snapshotDay: KstDate | undefined): FuturesFlowStatus {

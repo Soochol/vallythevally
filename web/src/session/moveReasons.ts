@@ -8,7 +8,7 @@ import type { MoveReasonHistoryDay } from "../api/generated/MoveReasonHistoryDay
 import type { MoveReasonList } from "../api/generated/MoveReasonList";
 import type { MoveReasons } from "../api/generated/MoveReasons";
 import type { SymbolCode } from "../api/generated/SymbolCode";
-import { shiftDays } from "../lib/kstDate";
+import { addKstDays } from "../lib/kst";
 import { refetchWhileMarketOpen } from "./marketOverview";
 
 export const MOVE_REASON_REFRESH_MS = 60_000;
@@ -37,7 +37,7 @@ export const moveReasonDayQuery = (symbol: SymbolCode, date: KstDate | null) =>
       date === null
         ? skipToken
         : async ({ signal }): Promise<MoveReasonHistoryDay | null> => {
-            const { days } = await getJson<MoveReasonHistory>(historyPath(symbol, 1, shiftDays(date, 1)), signal);
+            const { days } = await getJson<MoveReasonHistory>(historyPath(symbol, 1, addKstDays(date, 1)), signal);
             return days[0]?.date === date ? days[0] : null;
           },
     staleTime: Infinity,

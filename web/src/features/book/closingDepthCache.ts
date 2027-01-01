@@ -8,9 +8,9 @@ import { kstDay } from "../../lib/kst";
 import { sessionSchedule, type TradingHoursByDate, tradingHoursForTime } from "../../lib/marketSession";
 import type { BookLevel } from "../market-window/ladder";
 import { type BookView, hasDepth, zeroChangeLevels } from "./bookModel";
-import type { TradingCalendar } from "./afterHoursSlot";
+import type { TradingCalendar } from "../../lib/tradingCalendar";
 import { closingDayOf, isWithinClosingBook } from "./closingSession";
-import { tradingCalendarNow } from "./useTradingCalendar";
+import { tradingCalendarNow } from "../../stores/tradingCalendar";
 
 const STORAGE_KEY = "tikk.closingDepth.v1";
 const MAX_ENTRIES = 32;

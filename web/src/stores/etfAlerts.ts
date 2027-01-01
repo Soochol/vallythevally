@@ -3,6 +3,7 @@ import type { EtfStockNews } from "../api/generated/EtfStockNews";
 import type { EtfStockNewsItem } from "../api/generated/EtfStockNewsItem";
 import { serverNow, useServerClock } from "../api/serverClock";
 import { deviceStorage } from "../lib/deviceStorage";
+import { addKstDays } from "../lib/kst";
 
 export const ETF_ALERTS_STORAGE_KEY = "vally.etfAlerts";
 export const MAX_ETF_ALERT_STOCKS = 50;
@@ -150,19 +151,13 @@ function freshRings(rules: readonly EtfAlertRule[], news: EtfStockNews, rungKeys
   });
 }
 
-function dayBefore(day: string, days: number): string {
-  const date = new Date(`${day}T00:00:00Z`);
-  date.setUTCDate(date.getUTCDate() - days);
-  return date.toISOString().slice(0, 10);
-}
-
 function claimStored(askedCodes: ReadonlySet<string>, news: EtfStockNews): readonly EtfAlertRing[] {
   const { latestDay } = news;
   if (latestDay === null) return [];
   const { rules, rings, rungKeys } = readStored();
   const fresh = freshRings(rules.filter((rule) => askedCodes.has(rule.code)), news, new Set(rungKeys));
   const started = rules.map((rule) => (askedCodes.has(rule.code) && rule.followedSince === null ? { ...rule, followedSince: latestDay } : rule));
-  const keptFrom = dayBefore(latestDay, KEPT_KEY_DAYS);
+  const keptFrom = addKstDays(latestDay, -KEPT_KEY_DAYS);
   const kept = {
     rules: started,
     rings: [...fresh.map(({ ring }) => ring), ...rings].toSorted((a, b) => b.day.localeCompare(a.day)).slice(0, MAX_ETF_RINGS),

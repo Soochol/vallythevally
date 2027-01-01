@@ -1,3 +1,4 @@
+import { WEEKDAY_CALENDAR } from "../../lib/tradingCalendar";
 import { synthesizeDemoBars } from "./demoBars";
 import { symbolRows } from "./symbolRows";
 import { describe, expect, it, vi } from "vitest";
@@ -119,8 +120,13 @@ const SAMPLE_HISTORY: readonly StoredDayExecutions[] = [
 ];
 
 describe("journalEngine", () => {
+  it("보유일은 휴장일을 세지 않는다", () => {
+    const [swing] = buildRoundTrips(SAMPLE_HISTORY, { closedDays: ["20261126"], openOverrides: [] });
+    expect(swing!.holdDays).toBe(1);
+  });
+
   it("FIFO 라운드트립을 묶고 스윙·불타기·물타기·세후 손익을 정확히 계산한다", () => {
-    const trades = buildRoundTrips(SAMPLE_HISTORY);
+    const trades = buildRoundTrips(SAMPLE_HISTORY, WEEKDAY_CALENDAR);
     expect(trades).toHaveLength(2);
 
     const swing = trades[0]!;
@@ -144,7 +150,7 @@ describe("journalEngine", () => {
   });
 
   it("세후·세전 요약과 단일 조건 크로스필터가 일관되게 동작한다", () => {
-    const trades = buildRoundTrips(SAMPLE_HISTORY);
+    const trades = buildRoundTrips(SAMPLE_HISTORY, WEEKDAY_CALENDAR);
     const after = aggregateSummary(trades, true);
     const before = aggregateSummary(trades, false);
     expect(before.net).toBe(100_000);
@@ -176,7 +182,7 @@ describe("journalEngine", () => {
           { orderNo: "9", code: "005930", name: "삼성전자", side: "buy", quantity: 10, price: 70_000, time: "09:05:10", venue: "krx", mfePct: null, maePct: null, fillAt: null },
         ],
       },
-    ]);
+    ], WEEKDAY_CALENDAR);
     expect(trades).toHaveLength(1);
     expect(trades[0]!.gross).toBe(10_000);
   });
@@ -266,7 +272,7 @@ describe("journalEngine", () => {
     expect(JOURNAL_TFS.map((entry) => TF_TO_PERIOD[entry.tf])).toEqual(["1m", "3m", "5m", "10m", "D"]);
     expect([tfStepMinutes("1"), tfStepMinutes("3"), tfStepMinutes("5"), tfStepMinutes("10")]).toEqual([1, 3, 5, 10]);
 
-    const trades = buildRoundTrips(SAMPLE_HISTORY);
+    const trades = buildRoundTrips(SAMPLE_HISTORY, WEEKDAY_CALENDAR);
     const intraday = trades[1]!;
     for (const tf of ["1", "3", "5", "10", "D"] as const) {
       const bars = synthesizeDemoBars([intraday], tf);
@@ -291,7 +297,7 @@ describe("journalEngine", () => {
           { orderNo: "N1S1", code: "005930", name: "삼성전자", side: "sell", quantity: 10, price: 72_200, time: "16:35:00", venue: "nxt", mfePct: null, maePct: null, fillAt: null },
         ],
       },
-    ]);
+    ], WEEKDAY_CALENDAR);
     expect(mixed).toHaveLength(2);
     expect(resolveTradesVenue([mixed[0]!])).toBe("krx");
     expect(resolveTradesVenue([mixed[1]!])).toBe("nxt");
@@ -324,7 +330,7 @@ describe("journalEngine", () => {
           { orderNo: "NS1", code: "005930", name: "삼성전자", side: "sell", quantity: 10, price: 73_000, time: "17:20:00", venue: "nxt", mfePct: null, maePct: null, fillAt: null },
         ],
       },
-    ]);
+    ], WEEKDAY_CALENDAR);
     const dailyBars = synthesizeDemoBars(swingAndIntraday, "D");
     expect(dailyBars.some((b) => b.day === "2026-11-24")).toBe(true);
     expect(dailyBars.some((b) => b.day === "2026-11-27")).toBe(true);
@@ -356,7 +362,7 @@ describe("journalEngine", () => {
           { orderNo: "S1S1", code: "005930", name: "삼성전자", side: "sell", quantity: 10, price: 74_000, time: "10:20:00", venue: "krx", mfePct: null, maePct: null, fillAt: null },
         ],
       },
-    ]);
+    ], WEEKDAY_CALENDAR);
 
     const byTime = symbolRows(trades, [], "time", -1, false);
     expect(byTime.map((row) => [row.code, row.trades.length])).toEqual([["328130", 3], ["005930", 1]]);
@@ -378,7 +384,7 @@ describe("journalEngine", () => {
           { orderNo: "S2", code: "328130", name: "루닛", side: "sell", quantity: 20, price: 56_400, time: "09:12:40", venue: "krx", mfePct: null, maePct: null, fillAt: null },
         ],
       },
-    ]);
+    ], WEEKDAY_CALENDAR);
 
     const bars1m: JournalBar[] = [546, 547, 548, 552].map((minutes, i) => ({
       t: 1_795_737_960 + i * 60,
@@ -471,7 +477,7 @@ describe("journalEngine", () => {
         ],
       },
     ];
-    const all = buildRoundTrips(crossHistory);
+    const all = buildRoundTrips(crossHistory, WEEKDAY_CALENDAR);
     expect(all.map((t) => t.exitDay)).toEqual(["2026-01-02", "2026-10-02", "2026-10-14"]);
 
     const octTrades = all.filter((t) => t.exitDay >= "2026-10-01" && t.exitDay <= "2026-10-31");
@@ -537,7 +543,7 @@ describe("journalEngine", () => {
   });
 
   it("빈 기간 채우기는 일요일 시작 월에서 이전 달 유령 주를 만들지 않고 오늘 이후를 채우지 않는다", () => {
-    const trades = buildRoundTrips(SAMPLE_HISTORY);
+    const trades = buildRoundTrips(SAMPLE_HISTORY, WEEKDAY_CALENDAR);
     const novWeeks = buildPeriodPnlRows({
       trades,
       periodType: "month",
@@ -575,7 +581,7 @@ describe("journalEngine", () => {
   });
 
   it("기간 스파크라인은 일간은 거래순, 다일간은 일자별 누적으로 계산한다", () => {
-    const trades = buildRoundTrips(SAMPLE_HISTORY);
+    const trades = buildRoundTrips(SAMPLE_HISTORY, WEEKDAY_CALENDAR);
     expect(buildPeriodSparkline(trades, "day", false)).toEqual([0, 160_000, 100_000]);
     expect(buildPeriodSparkline(trades, "month", false)).toEqual([0, 100_000]);
     expect(buildPeriodSparkline([], "month", true)).toEqual([]);
@@ -634,7 +640,7 @@ describe("시간대 필터는 처음 산 시각의 구간이다", () => {
           { orderNo: "S", code: "005930", name: "삼성전자", side: "sell", quantity: 1, price: 1_100, time: "09:40:00", venue: "krx", mfePct: null, maePct: null, fillAt: null },
         ],
       },
-    ]);
+    ], WEEKDAY_CALENDAR);
     const matches = (slot: number) => matchTradeFilter(bought!, { ...EMPTY_FILTERS, slot }, {}, false, new Map());
     expect([matches(bought!.entrySlot), matches(bought!.exitSlot)]).toEqual([true, false]);
     expect(bought!.entrySlot).not.toBe(bought!.exitSlot);
@@ -645,7 +651,7 @@ describe("산 뒤 5분 최저와 최고", () => {
   const fillOf = (orderNo: string, side: "buy" | "sell", time: string, price: number, mfePct: number | null, maePct: number | null) =>
     ({ orderNo, code: "005930", name: "삼성전자", side, quantity: 1, price, time, venue: "krx" as const, mfePct, maePct, fillAt: null });
   const roundTrip = (buy: [number | null, number | null], sell: [number | null, number | null], sellPrice = 1_000) =>
-    buildRoundTrips([{ day: "2026-11-02", executions: [fillOf("B", "buy", "09:10:00", 1_000, ...buy), fillOf("S", "sell", "09:40:00", sellPrice, ...sell)] }])[0]!;
+    buildRoundTrips([{ day: "2026-11-02", executions: [fillOf("B", "buy", "09:10:00", 1_000, ...buy), fillOf("S", "sell", "09:40:00", sellPrice, ...sell)] }], WEEKDAY_CALENDAR)[0]!;
 
   it("판 뒤에 오른 값은 최저를 바꾸지 않는다", () => {
     expect(roundTrip([2, -1], [0, -40]).afterBuy).toEqual({ low: -1, high: 2 });
@@ -666,8 +672,8 @@ describe("거래 식별자", () => {
   const dayOf = (day: string, prefix: string) => ({ day, executions: [fill(`${prefix}B`, "buy", "09:10:00"), fill(`${prefix}S`, "sell", "09:20:00")] });
 
   it("앞선 날이 더해져도 이미 있던 거래의 식별자는 그대로다", () => {
-    const later = buildRoundTrips([dayOf("2026-11-03", "b")]);
-    const both = buildRoundTrips([dayOf("2026-11-02", "a"), dayOf("2026-11-03", "b")]);
+    const later = buildRoundTrips([dayOf("2026-11-03", "b")], WEEKDAY_CALENDAR);
+    const both = buildRoundTrips([dayOf("2026-11-02", "a"), dayOf("2026-11-03", "b")], WEEKDAY_CALENDAR);
     expect(both.map((t) => t.id)).toContain(later[0]!.id);
     expect(later[0]!.id).toBe("005930:2026-11-03:bB:bS");
   });
@@ -675,12 +681,12 @@ describe("거래 식별자", () => {
   it("같은 주문 짝에서 거래가 둘 나오면 식별자가 다르다", () => {
     const trades = buildRoundTrips([
       { day: "2026-11-02", executions: [fill("B", "buy", "09:00:00"), fill("S", "sell", "09:01:00"), fill("B", "buy", "09:02:00"), fill("S", "sell", "09:03:00")] },
-    ]);
+    ], WEEKDAY_CALENDAR);
     expect(trades.map((t) => t.id)).toEqual(["005930:2026-11-02:B:S", "005930:2026-11-02:B:S:r2"]);
   });
 
   it("같은 거래에 예전 식별자가 여럿이면 메모와 태그를 모두 남긴다", () => {
-    const [trade] = buildRoundTrips([dayOf("2026-11-02", "a")]);
+    const [trade] = buildRoundTrips([dayOf("2026-11-02", "a")], WEEKDAY_CALENDAR);
     const saved = JSON.stringify({
       [`${trade!.id}:3`]: { memo: "긴 복기 메모", tags: ["돌파"] },
       [`${trade!.id}:7`]: { memo: "", tags: ["돌파", "눌림"] },
@@ -695,7 +701,7 @@ describe("거래 식별자", () => {
   });
 
   it("번호가 붙던 예전 식별자로 저장한 메모를 새 식별자로 찾는다", () => {
-    const [trade] = buildRoundTrips([dayOf("2026-11-02", "a")]);
+    const [trade] = buildRoundTrips([dayOf("2026-11-02", "a")], WEEKDAY_CALENDAR);
     const saved = JSON.stringify({ [`${trade!.id}:7`]: { memo: "눌림 매수", tags: [] } });
     vi.stubGlobal("localStorage", { getItem: () => saved });
     try {
@@ -733,7 +739,7 @@ it("증권사가 체결마다 준 수수료와 세금을 나눠 판 수량만큼
       execution("S1", "sell", 4, "09:02:00", { fee: 40, tax: 560 }),
       execution("B2", "buy", 6, "09:03:00", { fee: 60, tax: 0 }),
       execution("S2", "sell", 6, "09:04:00", tax),
-    ] }]).map(({ fee, tax, costEstimated }) => [fee, tax, costEstimated]);
+    ] }], WEEKDAY_CALENDAR).map(({ fee, tax, costEstimated }) => [fee, tax, costEstimated]);
   expect(costsOf({ fee: 61, tax: 841 })).toEqual([[80, 560, false], [121, 841, false]]);
   expect(costsOf(undefined).map(([, , estimated]) => estimated)).toEqual([false, true]);
 });

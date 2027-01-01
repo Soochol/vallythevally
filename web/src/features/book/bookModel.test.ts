@@ -3,9 +3,9 @@ import type { FeedBook } from "../../api/generated/FeedBook";
 import type { OrderBook } from "../../api/generated/OrderBook";
 import type { QuoteDepthPoint } from "../../api/generated/QuoteDepthPoint";
 import type { TradingHours } from "../../lib/marketSession";
-import type { TradingCalendar } from "./afterHoursSlot";
+import { calendarWithToday, type TradingCalendar, WEEKDAY_CALENDAR } from "../../lib/tradingCalendar";
 import { acceptAfterHoursLive, acceptAfterHoursSnapshot, acceptLive, acceptSnapshot, awaitsOpeningDepth, type BookState, type BookView, closingBook, EMPTY_BOOK, keepClosingDepth, lastDepthUntil, needsClosingDepth, resumeAfterHours, resumeBook, stripTotals } from "./bookModel";
-import { type ClosingCut, closingSessionOf, WEEKDAY_CALENDAR } from "./closingSession";
+import { type ClosingCut, closingSessionOf } from "./closingSession";
 
 const snapshot: OrderBook = { symbol: "005930", asks: [{ price: 101, quantity: 10 }], bids: [{ price: 100, quantity: 20 }], totalAskQuantity: 10, totalBidQuantity: 20, afterHoursAskQuantity: null, afterHoursBidQuantity: null, bookTime: null, expected: null };
 const live = (asks: [number, number][], bids: [number, number][]): FeedBook => ({
@@ -393,8 +393,9 @@ test("마감 호가 점은 기준 시각 이하에서 잔량이 있는 마지막
 });
 
 const at = (clock: string, date = "2026-11-09"): number => Date.parse(`${date}T${clock}+09:00`) / 1000;
-const calendarOf = (closedToday?: boolean, hours?: TradingHours): TradingCalendar => ({ ...WEEKDAY_CALENDAR, closedToday, ...(hours === undefined ? {} : { tradingHours: { "20261109": hours } }) });
-const sessionAt = (now: number, cut: ClosingCut = "regular", closedToday?: boolean, hours?: TradingHours) => closingSessionOf(now, calendarOf(closedToday, hours), "combined", cut === "nxt");
+const calendarOf = (now: number, closedToday?: boolean, hours?: TradingHours): TradingCalendar =>
+  calendarWithToday({ ...WEEKDAY_CALENDAR, ...(hours === undefined ? {} : { tradingHours: { "20261109": hours } }) }, now, closedToday);
+const sessionAt = (now: number, cut: ClosingCut = "regular", closedToday?: boolean, hours?: TradingHours) => closingSessionOf(now, calendarOf(now, closedToday, hours), "combined", cut === "nxt");
 const krxOnlyBook = (book: BookState, kept: BookView | null, served: QuoteDepthPoint | null, now: number, closedToday?: boolean, hours?: TradingHours): BookState =>
   closingBook(book, kept, served, now, sessionAt(now, "regular", closedToday, hours));
 const nxtBook = (book: BookState, kept: BookView | null, served: QuoteDepthPoint | null, now: number, closedToday?: boolean): BookState =>
@@ -562,9 +563,9 @@ test("개장 지연일(수능 10:00~16:30)은 KRX 전용 호가의 개장 대기
   expect(isBlank(krxOnlyBook(early, null, null, at("09:49:30"), false, csat))).toBe(true);
   expect(krxOnlyBook(opening, null, null, at("09:49:30"), false, csat)).toBe(opening);
 
-  const emptyAt0955 = acceptSnapshot(EMPTY_BOOK, { ...snapshot, asks: [], bids: [], totalAskQuantity: 0, totalBidQuantity: 0 }, at("09:55:00"), at("09:55:00"), calendarOf(undefined, csat));
+  const emptyAt0955 = acceptSnapshot(EMPTY_BOOK, { ...snapshot, asks: [], bids: [], totalAskQuantity: 0, totalBidQuantity: 0 }, at("09:55:00"), at("09:55:00"), calendarOf(at("10:00:00"), undefined, csat));
   expect(awaitsOpeningDepth(emptyAt0955, krxOnlyBook(emptyAt0955, null, null, at("09:55:00"), false, csat), at("09:55:00"), false, csat)).toBe(true);
-  const emptyAt1001 = acceptSnapshot(EMPTY_BOOK, { ...snapshot, asks: [], bids: [], totalAskQuantity: 0, totalBidQuantity: 0 }, at("10:01:00"), at("10:01:00"), calendarOf(undefined, csat));
+  const emptyAt1001 = acceptSnapshot(EMPTY_BOOK, { ...snapshot, asks: [], bids: [], totalAskQuantity: 0, totalBidQuantity: 0 }, at("10:01:00"), at("10:01:00"), calendarOf(at("10:00:00"), undefined, csat));
   expect(awaitsOpeningDepth(emptyAt1001, krxOnlyBook(emptyAt1001, null, null, at("10:01:00"), false, csat), at("10:01:00"), false, csat)).toBe(false);
 
   const at1535 = depthAt(at("15:35:00"));

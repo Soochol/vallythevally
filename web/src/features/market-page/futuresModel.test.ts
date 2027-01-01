@@ -3,7 +3,7 @@ import type { MarketOverviewFuturesDay } from "../../api/generated/MarketOvervie
 import type { MarketOverviewFuturesNight } from "../../api/generated/MarketOverviewFuturesNight";
 import type { MarketOverviewIntradayFlow } from "../../api/generated/MarketOverviewIntradayFlow";
 import type { MarketOverviewIntradayPoint } from "../../api/generated/MarketOverviewIntradayPoint";
-import type { NightCalendar } from "../../lib/marketSession";
+import { type TradingCalendar, WEEKDAY_CALENDAR } from "../../lib/tradingCalendar";
 import {
   formatContractMonthLabel,
   formatLedgerCoverage,
@@ -218,24 +218,23 @@ describe("futuresNightStatusAt", () => {
 });
 
 describe("isWaitingForNightAt", () => {
-  const emptyCalendar: NightCalendar = { closedDays: [], openOverrides: [], marketClosedToday: null };
   const dayPoints = [point("15:45", { futuresPrice: 563.1 })];
 
   it("월요일 18:00 야간 첫 체결 전에만 야간 대기이고 17:59·체결 후·금토일·휴장일은 거짓이다", () => {
     const dayIntraday = makeIntraday(DAY, dayPoints);
     const dayAuto = resolveActiveFuturesSession(dayIntraday);
-    expect(isWaitingForNightAt(at("17:59", DAY), dayIntraday, dayAuto, emptyCalendar)).toBe(false);
-    expect(isWaitingForNightAt(at("18:00", DAY), dayIntraday, dayAuto, emptyCalendar)).toBe(true);
+    expect(isWaitingForNightAt(at("17:59", DAY), dayIntraday, dayAuto, WEEKDAY_CALENDAR)).toBe(false);
+    expect(isWaitingForNightAt(at("18:00", DAY), dayIntraday, dayAuto, WEEKDAY_CALENDAR)).toBe(true);
 
     const nightIntraday = makeIntraday(DAY, dayPoints, makeNight(DAY, [{ at: at("18:00", DAY), price: 564.0 }]));
     const nightAuto = resolveActiveFuturesSession(nightIntraday);
-    expect(isWaitingForNightAt(at("18:01", DAY), nightIntraday, nightAuto, emptyCalendar)).toBe(false);
+    expect(isWaitingForNightAt(at("18:01", DAY), nightIntraday, nightAuto, WEEKDAY_CALENDAR)).toBe(false);
 
-    expect(isWaitingForNightAt(at("18:00", "2026-11-13"), dayIntraday, dayAuto, emptyCalendar)).toBe(false);
-    expect(isWaitingForNightAt(at("18:00", "2026-11-14"), dayIntraday, dayAuto, emptyCalendar)).toBe(false);
-    expect(isWaitingForNightAt(at("18:00", "2026-11-15"), dayIntraday, dayAuto, emptyCalendar)).toBe(false);
+    expect(isWaitingForNightAt(at("18:00", "2026-11-13"), dayIntraday, dayAuto, WEEKDAY_CALENDAR)).toBe(false);
+    expect(isWaitingForNightAt(at("18:00", "2026-11-14"), dayIntraday, dayAuto, WEEKDAY_CALENDAR)).toBe(false);
+    expect(isWaitingForNightAt(at("18:00", "2026-11-15"), dayIntraday, dayAuto, WEEKDAY_CALENDAR)).toBe(false);
 
-    const holidayCalendar: NightCalendar = { closedDays: ["20261109"], openOverrides: [], marketClosedToday: true };
+    const holidayCalendar: TradingCalendar = { closedDays: ["20261109"], openOverrides: [] };
     expect(isWaitingForNightAt(at("18:00", DAY), dayIntraday, dayAuto, holidayCalendar)).toBe(false);
   });
 });

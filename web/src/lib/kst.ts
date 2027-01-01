@@ -28,10 +28,9 @@ export const kstIsoDate = (t: UnixSeconds): string => kstIsoDateOf(kstDay(t));
 
 export const kstIsoMinute = (t: UnixSeconds): string => new Date((t + KST_OFFSET_SECONDS) * 1000).toISOString().slice(0, 16);
 
-export function addKstDays(isoDate: string, deltaDays: number): string {
-  const utcDay = Math.floor(Date.parse(`${isoDate}T00:00:00Z`) / (DAY_SECONDS * 1000));
-  return kstIsoDateOf(utcDay + deltaDays);
-}
+export const kstDayOfIsoDate = (date: KstDate): number => Math.floor(Date.parse(`${date}T00:00:00Z`) / DAY_MS);
+
+export const addKstDays = (date: KstDate, deltaDays: number): KstDate => kstIsoDateOf(kstDayOfIsoDate(date) + deltaDays);
 
 export const kstDayStartOfIsoDate = (date: KstDate): UnixSeconds =>
   Math.floor(Date.parse(`${date}T00:00:00Z`) / 1000) - KST_OFFSET_SECONDS;

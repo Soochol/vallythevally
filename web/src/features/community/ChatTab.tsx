@@ -21,12 +21,11 @@ import {
   unmuteAccount,
 } from "../../api/community";
 import { ApiRequestError } from "../../api/http";
-import { useMarketSessionSeconds } from "../../api/serverClock";
-import { useServerCalendarStore, useServerModeStore } from "../../api/serverMode";
 import { useIsOperator } from "../../session/session";
 import { useAccountStore } from "../../stores/account";
 import { noteChatView } from "../../stores/chatSound";
 import { useCommPanelStore } from "../../stores/commPanel";
+import { useTradingCalendar } from "../../stores/tradingCalendar";
 import {
   BanIcon,
   ChevronLeftIcon,
@@ -89,11 +88,7 @@ export function ChatTab({
   const removeMutedAccount = useCommPanelStore((s) => s.removeMutedAccount);
   const liveOnlineCount = useCommPanelStore((s) => s.onlineCount);
 
-  const closedDays = useServerCalendarStore((s) => s.closedDays);
-  const openOverrides = useServerCalendarStore((s) => s.openOverrides);
-  const tradingHours = useServerCalendarStore((s) => s.tradingHours);
-  const marketClosedToday = useServerModeStore((s) => s.marketClosedToday);
-  const nowSec = useMarketSessionSeconds(true, false);
+  const calendar = useTradingCalendar();
 
   const [panel, setPanel] = useState<"list" | "blocks">("list");
   const [replyTarget, setReplyTarget] = useState<ChatMessageItem | null>(null);
@@ -176,19 +171,9 @@ export function ChatTab({
     return [...visible].sort((a, b) => a.createdAtMs - b.createdAtMs || a.id - b.id);
   }, [chatQuery.data?.messages, mutedAccountIds]);
 
-  const calendar = useMemo(
-    () => ({
-      closedDays,
-      openOverrides,
-      marketClosedToday,
-      tradingHours,
-    }),
-    [closedDays, marketClosedToday, openOverrides, tradingHours],
-  );
-
   const timeline = useMemo(
-    () => buildChatTimeline(messages, calendar, nowSec, currentAccountId),
-    [calendar, currentAccountId, messages, nowSec],
+    () => buildChatTimeline(messages, calendar, currentAccountId),
+    [calendar, currentAccountId, messages],
   );
 
   const symbolQuotes = useChatSymbolQuotes(messages);

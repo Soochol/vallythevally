@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { useTradingExecutionHistory } from "../../journal/journalQueries";
 import { addDays, enumerateDays, isWeekday, normalizeDay } from "../../journal/historyPlan";
+import { useTradingCalendar } from "../../stores/tradingCalendar";
 import { useAccountBalance } from "../order/useAccountBalance";
 import { gapToToday, heldTrades, holdingsNow, runUpToToday } from "./heldTrades";
 import { matchFills } from "./journalEngine";
@@ -29,10 +30,11 @@ const NO_OPEN: ReturnType<typeof matchFills>["open"] = [];
 
 export function useHeldTrades({ accountRef, enabled, history, received, viewed, viewedSettled, today }: HeldSource): HeldTrades {
   const { data: balance, isError } = useAccountBalance(accountRef, enabled);
+  const calendar = useTradingCalendar();
   const holdings = useMemo(() => holdingsNow(balance), [balance]);
   const gap = useMemo(
-    () => (enabled && viewedSettled ? gapToToday(history, received, viewed, holdings, today) : null),
-    [enabled, viewedSettled, history, received, viewed, holdings, today],
+    () => (enabled && viewedSettled ? gapToToday(history, received, viewed, holdings, today, calendar) : null),
+    [enabled, viewedSettled, history, received, viewed, holdings, today, calendar],
   );
   const tooLong = gap !== null && gap[0] < addDays(today, -LONGEST_GAP_DAYS);
   const gapQuery = useTradingExecutionHistory(accountRef, gap, enabled && gap !== null && !tooLong);
@@ -54,8 +56,8 @@ export function useHeldTrades({ accountRef, enabled, history, received, viewed, 
     const laterReceived = enumerateDays(gap[0], gap[1]).filter((day) => isWeekday(day) && !missing.has(day));
     return runUpToToday([...history, ...later], new Set([...received, ...laterReceived]), today);
   }, [gap, gapResult, history, received, today]);
-  const open = useMemo(() => (enabled ? matchFills(run).open : NO_OPEN), [enabled, run]);
-  const trades = useMemo(() => heldTrades(open, holdings, today), [open, holdings, today]);
+  const open = useMemo(() => (enabled ? matchFills(run, calendar).open : NO_OPEN), [enabled, run, calendar]);
+  const trades = useMemo(() => heldTrades(open, holdings, today, calendar), [open, holdings, today, calendar]);
   const gapFailed = tooLong || stalled || (gapQuery.isError && gapResult === undefined);
   const gapOpen = gap !== null && run.length === 0;
   const notice =

@@ -1,5 +1,6 @@
 import type { KstDate } from "../api/generated/KstDate";
-import { formatKstDate, parseKstDate, shiftCalendarMonths, shiftDays, type KstDateParts } from "../lib/kstDate";
+import { addKstDays } from "../lib/kst";
+import { formatKstDate, parseKstDate, shiftCalendarMonths, type KstDateParts } from "../lib/kstDate";
 import { type BarInterval, barInterval } from "./crosshairSync";
 
 export { formatKstDate, parseKstDate, type KstDateParts };
@@ -32,7 +33,7 @@ export function stepTradingWeekday(date: KstDate, dir: -1 | 1): KstDate {
 const YEAR_EDGE_HOLIDAY_DAYS = 10;
 
 export function reachesIntradayYear(oldest: KstDate, today: KstDate): boolean {
-  return oldest <= shiftDays(shiftCalendarMonths(today, -12), YEAR_EDGE_HOLIDAY_DAYS);
+  return oldest <= addKstDays(shiftCalendarMonths(today, -12), YEAR_EDGE_HOLIDAY_DAYS);
 }
 
 export function dayInterval(date: KstDate): BarInterval {

@@ -9,8 +9,8 @@ import { isTradingSession, openingAuctionAt, regularOpenAt } from "../../lib/krx
 import { DEFAULT_TRADING_HOURS, secondOfKstDay, sessionSchedule, type TradingHours, tradingHoursForDay } from "../../lib/marketSession";
 import { formatQuantity } from "../market-window/format";
 import type { BookLevel } from "../market-window/ladder";
-import { previousTradingDay, type TradingCalendar } from "./afterHoursSlot";
-import { type ClosingCut, closingDayOf, type ClosingSession, isWithinClosingBook, WEEKDAY_CALENDAR } from "./closingSession";
+import { previousTradingDay, type TradingCalendar, WEEKDAY_CALENDAR } from "../../lib/tradingCalendar";
+import { type ClosingCut, closingDayOf, type ClosingSession, isWithinClosingBook } from "./closingSession";
 import type { AfterHoursTotals } from "./sessionWindows";
 
 export interface BookView {

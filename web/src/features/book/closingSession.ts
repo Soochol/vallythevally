@@ -12,7 +12,7 @@ import {
   type TradingHours,
   tradingHoursForDay,
 } from "../../lib/marketSession";
-import { isTradingDay, previousTradingDay, type TradingCalendar } from "./afterHoursSlot";
+import { isTradingDay, previousTradingDay, type TradingCalendar } from "../../lib/tradingCalendar";
 
 export type ClosingCut = "regular" | "nxt";
 
@@ -26,8 +26,6 @@ export interface ClosingSession {
   readonly closeAt: UnixSeconds;
 }
 
-export const WEEKDAY_CALENDAR: TradingCalendar = { closedDays: [], openOverrides: [], closedToday: undefined };
-
 const MINUTE_SECONDS = 60;
 
 export const closingCutOf = (venue: Venue, nxtEnabled: boolean): ClosingCut => (nxtEnabled && venue !== "krx" ? "nxt" : "regular");
@@ -36,7 +34,7 @@ const closeSecondOf = (cut: ClosingCut, hours: TradingHours): number => (cut ===
 
 export function closingDayOf(now: UnixSeconds, calendar: TradingCalendar): number {
   const today = kstDay(now);
-  return isTradingDay(today, today, calendar) && secondOfKstDay(now) >= CLOSING_BOOK_CLEAR_SECOND ? today : previousTradingDay(today, calendar);
+  return isTradingDay(today, calendar) && secondOfKstDay(now) >= CLOSING_BOOK_CLEAR_SECOND ? today : previousTradingDay(today, calendar);
 }
 
 export function closingSessionOf(now: UnixSeconds, calendar: TradingCalendar, venue: Venue, nxtEnabled: boolean): ClosingSession {

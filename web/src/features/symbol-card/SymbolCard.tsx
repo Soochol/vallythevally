@@ -9,7 +9,7 @@ import { useFundamentals, useSymbolInfo } from "../../api/queries";
 import { serverNow, useServerClock } from "../../api/serverClock";
 import { kstDateOf } from "../../chart/barJump";
 import { formatPercent, formatPrice, formatSignedMillionWonCompact } from "../../lib/format";
-import { shiftDays } from "../../lib/kstDate";
+import { addKstDays } from "../../lib/kst";
 import { isEtfOrEtn } from "../../lib/symbol";
 import { isVisitor } from "../../stores/persist";
 import { toneOf } from "../market-page/marketFormat";
@@ -41,7 +41,7 @@ function useRecentInvestorDays(code: SymbolCode) {
   const today = kstDateOf(Math.floor(serverNow(origin) / 1000));
   return useQuery({
     queryKey: ["symbol-card", "investor-days", code, today],
-    queryFn: ({ signal }) => fetchInvestorDays(code, shiftDays(today, -INVESTOR_SPAN_DAYS), today, "amount", signal),
+    queryFn: ({ signal }) => fetchInvestorDays(code, addKstDays(today, -INVESTOR_SPAN_DAYS), today, "amount", signal),
     staleTime: INVESTOR_STALE_MS,
     enabled: !isVisitor(),
     retry: false,

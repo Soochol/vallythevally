@@ -1,3 +1,4 @@
+import { WEEKDAY_CALENDAR } from "../../lib/tradingCalendar";
 import { describe, expect, test } from "vitest";
 import type { TradingHolding } from "../../api/generated/TradingHolding";
 import type { TradingBalance } from "../../api/generated/TradingBalance";
@@ -19,7 +20,7 @@ const day = (date: string, ...executions: StoredExecutionRecord[]): StoredDayExe
 
 const holding = (quantity: number, price: number) => new Map([["005930", { quantity, price }]]);
 
-const heldOf = (history: readonly StoredDayExecutions[], quantity: number, price = 1_100) => heldTrades(matchFills(history).open, holding(quantity, price), TODAY);
+const heldOf = (history: readonly StoredDayExecutions[], quantity: number, price = 1_100) => heldTrades(matchFills(history, WEEKDAY_CALENDAR).open, holding(quantity, price), TODAY, WEEKDAY_CALENDAR);
 
 describe("보유 중인 거래", () => {
   test("사기만 한 종목은 산 날의 보유 거래이고 평가손익에서 팔 때의 비용을 뺀다", () => {
@@ -31,7 +32,7 @@ describe("보유 중인 거래", () => {
 
   test("일부만 팔면 판 수량은 거래로, 남은 수량은 보유로 나뉜다", () => {
     const history = [day(TODAY, execution("buy", "1", "09:10:00", 90, 1_000), execution("sell", "2", "10:00:00", 10, 1_050))];
-    const { trades } = matchFills(history);
+    const { trades } = matchFills(history, WEEKDAY_CALENDAR);
     const [held] = heldOf(history, 80);
     expect(trades.map((trade) => trade.qty)).toEqual([10]);
     expect(held?.qty).toBe(80);
@@ -41,7 +42,7 @@ describe("보유 중인 거래", () => {
 
   test("모두 팔면 보유 거래가 없다", () => {
     const history = [day(TODAY, execution("buy", "1", "09:10:00", 10, 1_000), execution("sell", "2", "10:00:00", 10, 1_050))];
-    expect(matchFills(history).open).toEqual([]);
+    expect(matchFills(history, WEEKDAY_CALENDAR).open).toEqual([]);
   });
 
   test("여러 날 나눠 산 종목은 마지막으로 산 날에 한 줄로 보인다", () => {
@@ -52,7 +53,7 @@ describe("보유 중인 거래", () => {
 
   test("잔고에 없는 종목은 빼고, 잔고보다 많으면 나중에 산 수량만 남긴다", () => {
     const history = [day("2026-12-24", execution("buy", "1", "09:10:00", 10, 1_000)), day("2026-12-28", execution("buy", "2", "09:20:00", 10, 1_200))];
-    expect(heldTrades(matchFills(history).open, new Map(), TODAY)).toEqual([]);
+    expect(heldTrades(matchFills(history, WEEKDAY_CALENDAR).open, new Map(), TODAY, WEEKDAY_CALENDAR)).toEqual([]);
     expect(heldOf(history, 15)[0]?.buys.map(({ orderNo, qty }) => [orderNo, qty])).toEqual([["1", 5], ["2", 10]]);
   });
 
@@ -71,9 +72,9 @@ describe("보유 중인 거래", () => {
   test("지난 기간에서 산 종목을 아직 들고 있으면 그 뒤부터 오늘까지를 더 받는다", () => {
     const history = [day("2026-11-20", execution("buy", "1", "09:10:00", 10, 1_000))];
     const viewed = ["2026-11-01", "2026-11-30"] as const;
-    expect(gapToToday(history, new Set(["2026-11-20"]), viewed, holding(10, 1_100), TODAY)).toEqual(["2026-12-01", TODAY]);
-    expect(gapToToday(history, new Set(["2026-11-20"]), viewed, new Map(), TODAY)).toBeNull();
-    expect(gapToToday(history, new Set(["2026-11-20"]), ["2026-11-01", TODAY], holding(10, 1_100), TODAY)).toBeNull();
+    expect(gapToToday(history, new Set(["2026-11-20"]), viewed, holding(10, 1_100), TODAY, WEEKDAY_CALENDAR)).toEqual(["2026-12-01", TODAY]);
+    expect(gapToToday(history, new Set(["2026-11-20"]), viewed, new Map(), TODAY, WEEKDAY_CALENDAR)).toBeNull();
+    expect(gapToToday(history, new Set(["2026-11-20"]), ["2026-11-01", TODAY], holding(10, 1_100), TODAY, WEEKDAY_CALENDAR)).toBeNull();
   });
 
   test("당일·스윙과 판 뒤에야 정해지는 조건에는 걸리지 않는다", () => {
@@ -86,7 +87,7 @@ describe("보유 중인 거래", () => {
   test("보유 중에 쓴 메모는 판 뒤의 거래로 이어진다", () => {
     const bought = day("2026-12-28", execution("buy", "1", "09:10:00", 10, 1_000));
     const [held] = heldOf([bought], 10);
-    const sold = matchFills([bought, day(TODAY, execution("sell", "2", "10:00:00", 10, 1_050))]).trades;
+    const sold = matchFills([bought, day(TODAY, execution("sell", "2", "10:00:00", 10, 1_050))], WEEKDAY_CALENDAR).trades;
     const note = { memo: "눌림에서 삼", tags: [] };
     expect(withHeldNotes({ [held!.id]: note }, sold)[sold[0]!.id]).toEqual(note);
     expect(soldAfterHeld(held!.id, sold)).toBe(sold[0]);
