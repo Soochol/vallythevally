@@ -8,6 +8,7 @@ ADVICE = re.compile(r"매수 ?(?:기회|추천|하세요)|사야|담아야|유�
 THOUSANDS = re.compile(r"(\d+)천\s*(\d{1,3})(?=\s*[조억만])")
 DAY_COUNT = re.compile(r"(\d+)\s*일")
 SMALL_COUNT = 10
+STATUS_WORDS = {"거래정지": re.compile(r"정지|멈"), "관리종목": re.compile(r"관리종목")}
 
 
 def amounts(text):
@@ -65,10 +66,15 @@ def text_problems(text, cited, texts):
     return problems
 
 
+def unsaid_status(story, source):
+    headline = f"{story['title']} {story['lead']}"
+    return [f"거래소 지정 상태 '{mark}'가 설명에 없음" for mark, words in STATUS_WORDS.items() if mark in source["status"] and not words.search(headline)]
+
+
 def story_problems(story, source, facts):
     texts = source_texts(source, facts)
     days = {str(bar[0]) for bar in source["bars"]}
-    problems = [("headline", None, problem) for problem in text_problems(f"{story['title']} {story['lead']}", story["headlineSources"], texts)]
+    problems = [("headline", None, problem) for problem in text_problems(f"{story['title']} {story['lead']}", story["headlineSources"], texts) + unsaid_status(story, source)]
     for group in ("up", "down", "watch"):
         for index, item in enumerate(story[group]):
             written = " ".join(str(item.get(key, "")) for key in ("title", "text"))

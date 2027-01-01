@@ -1,0 +1,11 @@
+[Unit]
+Description=종목 이야기를 새로 써서 서버에 올리기
+
+[Service]
+Type=oneshot
+RuntimeDirectory=retrading-story
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStartPre=-git -C %h/code/vallythevally fetch -q origin main
+ExecStartPre=/bin/bash -o pipefail -c 'git -C %h/code/vallythevally archive origin/main .claude/skills/retrading-story | tar -x -C %t/retrading-story'
+ExecStart=python3 -B %t/retrading-story/.claude/skills/retrading-story/scripts/weekly.py
+ExecStopPost=/bin/bash -c '[ "$$SERVICE_RESULT" = success ] || notify-send "종목 이야기" "새로 쓰지 못했습니다. journalctl --user -u retrading-story 로 까닭을 봅니다"'
