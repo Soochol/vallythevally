@@ -9,7 +9,7 @@ import { openSettingsTab, openSystemSettings } from "./system-menu";
 import { layoutTrigger } from "./workspace-overview";
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] } as const;
-const PAGES = [["시황", "/brief"], ["히트맵", "/heatmap"], ["ETF", "/etf"], ["매매 복기", "/journal"]] as const;
+const PAGES = [["시황", "/brief"], ["캘린더", "/calendar"], ["히트맵", "/heatmap"], ["ETF", "/etf"], ["매매 복기", "/journal"]] as const;
 
 const rail = (page: Page) => page.getByRole("navigation", { name: "옆 막대" });
 const railLink = (page: Page, name: string) => rail(page).getByRole("link", { name, exact: true });
@@ -114,6 +114,7 @@ test("1440×900에서 모든 데스크톱 페이지에 옆 막대가 보인다",
     ["시장", "/", "시장"],
     ["차트", "/chart", "작업 영역"],
     ["시황", "/brief", "시황"],
+    ["캘린더", "/calendar", "캘린더"],
     ["히트맵", "/heatmap", "히트맵"],
     ["ETF", "/etf", "ETF"],
     ["매매 복기", "/journal", "매매 복기"],
@@ -176,6 +177,7 @@ test("비운영자 옆 막대 항목은 정해진 순서대로 위에서 아래�
     "시장",
     "레이아웃: 기본",
     "시황",
+    "캘린더",
     "히트맵",
     "ETF",
     "매매 복기",
@@ -197,6 +199,7 @@ test("운영자 옆 막대 항목은 백테스트 뒤에 운영이 붙는다", a
     "시장",
     "레이아웃: 기본",
     "시황",
+    "캘린더",
     "히트맵",
     "ETF",
     "매매 복기",
@@ -492,13 +495,13 @@ test("페이지의 로고도 로그인 홈으로 간다", async ({ page }) => {
   await expect(loggedInHome(page)).toBeVisible();
 });
 
-test("로그아웃 상태의 데스크톱은 어느 주소로 와도 /로 보내고 로그인 단추와 시장만 있는 옆 막대를 보인다", async ({ page, scenario }) => {
+test("로그아웃 상태의 데스크톱은 어느 주소로 와도 /로 보내고 로그인 단추와 시장·캘린더만 있는 옆 막대를 보인다", async ({ page, scenario }) => {
   scenario.publicMode.enable(null);
   await page.goto("/etf");
   await expect(page).toHaveURL(/\/$/);
   await expect(loggedInHome(page)).toBeVisible();
   await expect(page.getByRole("button", { name: "로그인", exact: true })).toBeVisible();
-  await expect(rail(page).getByRole("link")).toHaveText(["시장"]);
+  await expect(rail(page).getByRole("link")).toHaveText(["시장", "캘린더"]);
   await page.goto("/");
   await expect(page).toHaveURL(/\/$/);
   await expect(loggedInHome(page)).toBeVisible();

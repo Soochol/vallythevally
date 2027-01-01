@@ -10,7 +10,7 @@ import { createElement } from "react";
 import { MODES } from "../../chart/drawings/modes";
 import { TOOLS } from "../../chart/drawings/tools";
 import type { CommandIcon, SearchCommand } from "../commands/registry";
-import { BacktestIcon, BriefIcon, CameraIcon, ChatIcon, CopyIcon, DockIcon, DocumentIcon, EtfIcon, FunnelIcon, CogIcon, HeatmapIcon, Icon, IndicatorIcon, KeyboardIcon, ListIcon, LogScaleIcon, MailIcon, MarketIcon, MonitorIcon, PenIcon, RedoIcon, SlidersIcon, TidyIcon, TradesIcon, UndoIcon, WorkspaceIcon } from "../../ui/icons";
+import { BacktestIcon, BriefIcon, CalendarIcon, CameraIcon, ChatIcon, CopyIcon, DockIcon, DocumentIcon, EtfIcon, FunnelIcon, CogIcon, HeatmapIcon, Icon, IndicatorIcon, KeyboardIcon, ListIcon, LogScaleIcon, MailIcon, MarketIcon, MonitorIcon, PenIcon, RedoIcon, SlidersIcon, TidyIcon, TradesIcon, UndoIcon, WorkspaceIcon } from "../../ui/icons";
 import { isPublicMode } from "../../api/serverMode";
 import { isOperator } from "../../session/session";
 import { useAccountStore } from "../../stores/account";
@@ -52,7 +52,7 @@ export const screenerRunCommand = (editingOf: (client: QueryClient) => Pick<Scre
   },
 });
 
-const PAGE_ICONS = { workspace: WorkspaceIcon, market: MarketIcon, brief: BriefIcon, heatmap: HeatmapIcon, etf: EtfIcon, board: DocumentIcon, requests: MailIcon, journal: TradesIcon, backtest: BacktestIcon, ops: SlidersIcon } as const;
+const PAGE_ICONS = { workspace: WorkspaceIcon, market: MarketIcon, brief: BriefIcon, calendar: CalendarIcon, heatmap: HeatmapIcon, etf: EtfIcon, board: DocumentIcon, requests: MailIcon, journal: TradesIcon, backtest: BacktestIcon, ops: SlidersIcon } as const;
 
 const addWindowCommands = (): readonly SearchCommand[] => CREATABLE_WINDOW_KINDS.map((kind): SearchCommand => ({
   id: `add-window-${kind}`,

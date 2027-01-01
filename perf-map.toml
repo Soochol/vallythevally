@@ -91,11 +91,12 @@ try = "바로 재는 호출을 빼고, 크기 관찰이 처음 알려 줄 때 �
 name = "시장 열기"
 area = "screen"
 feel = "high"
-covers = ["페이지:/", "페이지:/market", "페이지:/stock/:code", "페이지:/brief"]
+covers = ["페이지:/", "페이지:/market", "페이지:/stock/:code", "페이지:/brief", "페이지:/calendar"]
 paths = [
   "web/src/features/market-page/**",
   "web/src/features/stock-page/**",
   "web/src/features/brief-page/**",
+  "web/src/features/calendar-page/**",
   "web/src/features/home/**",
   "web/src/features/landing/**",
   "web/src/features/move-reason/**",

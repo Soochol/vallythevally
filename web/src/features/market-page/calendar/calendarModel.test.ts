@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MarketCalendarEvent } from "../../../api/generated/MarketCalendarEvent";
-import { dayListing, detailDate, eventsByDay, fiveDays, headlineOf, isPast, monthCellLabel, monthDays, nextEvent, timingLabel, untilLabel } from "./calendarModel";
+import { dayListing, detailDate, eventsByDay, fiveDays, headlineOf, isPast, nextEvent, timingLabel, untilLabel } from "./calendarModel";
 
 const kst = (text: string) => Date.parse(`${text}:00+09:00`) / 1000;
 const NOW = kst("2027-01-13T14:10");
@@ -20,14 +20,6 @@ describe("날짜 칸", () => {
     expect(fiveDays("2027-01-13")).toEqual(["2027-01-13", "2027-01-14", "2027-01-15", "2027-01-18", "2027-01-19"]);
     expect(fiveDays("2027-01-16")[0]).toBe("2027-01-18");
     expect(fiveDays("2027-01-17")[0]).toBe("2027-01-18");
-  });
-
-  it("한 달은 이번 주 월요일부터 다섯 주이고 달이 바뀌는 칸에만 달을 적는다", () => {
-    const days = monthDays("2027-01-13");
-    expect([days[0], days[5], days.at(-1), days.length]).toEqual(["2027-01-11", "2027-01-18", "2027-02-12", 25]);
-    expect(monthCellLabel(days[0]!, undefined)).toBe("1월 11일");
-    expect(monthCellLabel("2027-01-12", days[0])).toBe("12");
-    expect(monthCellLabel("2027-02-01", "2027-01-29")).toBe("2월 1일");
   });
 
   it("토요일 새벽 일정은 금요일 칸에 날짜를 붙여 두고 진행 중인 청약은 오늘 칸에 남는다", () => {

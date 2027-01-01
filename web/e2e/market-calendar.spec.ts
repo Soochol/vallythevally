@@ -20,7 +20,7 @@ const EVENTS: MarketCalendarEvent[] = [
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
-test("다가오는 일정은 오늘부터 다섯 날을 보이고 종류와 기간을 바꾸며 고른 일정의 출처를 알려 준다", async ({ page, scenario }) => {
+test("다가오는 일정은 오늘부터 다섯 날을 보이고 종류를 고르며 고른 일정의 출처를 알려 준다", async ({ page, scenario }) => {
   scenario.reply("/api/market-overview/calendar", { body: { updatedAt: scenario.now / 1000, events: EVENTS } });
   await page.goto("/");
   await calendar(page).scrollIntoViewIfNeeded();
@@ -40,10 +40,9 @@ test("다가오는 일정은 오늘부터 다섯 날을 보이고 종류와 기�
   await expect(calendar(page).getByRole("button", { name: /가나다 청약/ })).toBeVisible();
   await expect(calendar(page).getByRole("button", { name: /소비자물가/ })).toHaveCount(0);
 
-  await calendar(page).getByRole("button", { name: "한 달", exact: true }).click();
-  await expect(days).toHaveCount(25);
-  await calendar(page).getByRole("button", { name: /라마바 신규상장/ }).click();
-  await expect(calendar(page)).toContainText("11월 20일 (금) 09:00");
+  await calendar(page).getByRole("link", { name: "캘린더 열기", exact: true }).click();
+  await expect(page).toHaveURL(/\/calendar$/);
+  await expect(page.getByRole("main", { name: "캘린더", exact: true })).toBeVisible();
 });
 
 test("받은 일정이 없으면 구획을 그리지 않고, 실패하면 다시 시도할 수 있다", async ({ page, scenario }) => {
@@ -57,33 +56,6 @@ test("받은 일정이 없으면 구획을 그리지 않고, 실패하면 다시
   scenario.reply("/api/market-overview/calendar", { body: { updatedAt: scenario.now / 1000, events: EVENTS } });
   await calendar(page).getByRole("button", { name: "다시 시도" }).click();
   await expect(calendar(page).getByRole("region")).toHaveCount(5);
-});
-
-test("한 달을 끝까지 내려 본 뒤 기간이나 종류를 바꿔도 고르던 단추가 제자리에 있다", async ({ page, scenario }) => {
-  scenario.reply("/api/market-overview/calendar", { body: { updatedAt: scenario.now / 1000, events: EVENTS } });
-  await page.goto("/");
-  await calendar(page).scrollIntoViewIfNeeded();
-  const month = calendar(page).getByRole("button", { name: "한 달", exact: true });
-  await month.click();
-  await expect(calendar(page).getByRole("region")).toHaveCount(25);
-  await page.mouse.move(720, 600);
-  await page.mouse.wheel(0, 5000);
-  await expect(calendar(page).getByText("한국은행").or(calendar(page).getByText("미국 노동통계국"))).toBeInViewport({ ratio: 0.9 });
-  await expect.poll(() => page.locator(".page-stage").evaluate((stage) => stage.scrollHeight - stage.clientHeight - stage.scrollTop)).toBeLessThan(2);
-  const top = async () => Math.round((await month.boundingBox())!.y);
-  const before = await top();
-
-  await calendar(page).getByRole("button", { name: "다섯 날", exact: true }).click();
-  await expect(calendar(page).getByRole("region")).toHaveCount(5);
-  expect(await top()).toBe(before);
-
-  await calendar(page).getByRole("button", { name: "공모·상장", exact: true }).click();
-  await expect(calendar(page).getByRole("button", { name: /소비자물가/ })).toHaveCount(0);
-  expect(await top()).toBe(before);
-
-  await month.click();
-  await expect(calendar(page).getByRole("region")).toHaveCount(25);
-  expect(await top()).toBe(before);
 });
 
 const companies = Array.from({ length: 20 }, (_, index) => `회사${String(index + 1).padStart(2, "0")}`);
@@ -113,36 +85,30 @@ test("실적을 고르면 실적만 보이고 고른 일정의 출처와 예상�
   await expect(calendar(page)).toContainText("확정 · 야후 파이낸스");
 });
 
-for (const view of [
-  { span: "다섯 날", day: "9일 월요일 일정", shown: 5, shot: "calendar-days.png" },
-  { span: "한 달", day: "11월 9일 월요일 일정", shown: 3, shot: "calendar-month.png" },
-]) {
-  test(`${view.span}에서 하루 실적 20건은 큰 회사부터 일부만 보이고 건수 단추로 펼치고 접는다`, async ({ page, scenario }) => {
-    scenario.reply("/api/market-overview/calendar", { body: { updatedAt: scenario.now / 1000, events: busyDay } });
-    await page.goto("/");
-    await calendar(page).scrollIntoViewIfNeeded();
-    await calendar(page).getByRole("button", { name: view.span, exact: true }).click();
-    const day = calendar(page).getByRole("region", { name: view.day, exact: true });
-    const earnings = day.getByRole("button", { name: /회사\d\d 실적/ });
-    const expectEvents = async (count: number) => {
-      await expect(earnings).toHaveText(companies.slice(0, count).map((company) => new RegExp(`${company} 실적`)));
-      for (const name of alwaysShown) await expect(day.getByRole("button", { name })).toBeVisible();
-    };
+test("하루 실적 20건은 큰 회사부터 일부만 보이고 건수 단추로 펼치고 접는다", async ({ page, scenario }) => {
+  scenario.reply("/api/market-overview/calendar", { body: { updatedAt: scenario.now / 1000, events: busyDay } });
+  await page.goto("/");
+  await calendar(page).scrollIntoViewIfNeeded();
+  const day = calendar(page).getByRole("region", { name: "9일 월요일 일정", exact: true });
+  const earnings = day.getByRole("button", { name: /회사\d\d 실적/ });
+  const expectEvents = async (count: number) => {
+    await expect(earnings).toHaveText(companies.slice(0, count).map((company) => new RegExp(`${company} 실적`)));
+    for (const name of alwaysShown) await expect(day.getByRole("button", { name })).toBeVisible();
+  };
 
-    await expectEvents(view.shown);
-    await calendar(page).screenshot({ path: test.info().outputPath(view.shot), animations: "disabled" });
+  await expectEvents(5);
+  await calendar(page).screenshot({ path: test.info().outputPath("calendar-days.png"), animations: "disabled" });
 
-    const more = day.getByRole("button", { name: `실적 ${20 - view.shown}건 더 보기`, exact: true });
-    await expect(more).toHaveAttribute("aria-expanded", "false");
-    await more.click();
-    await expectEvents(20);
+  const more = day.getByRole("button", { name: "실적 15건 더 보기", exact: true });
+  await expect(more).toHaveAttribute("aria-expanded", "false");
+  await more.click();
+  await expectEvents(20);
 
-    const fold = day.getByRole("button", { name: "실적 접기", exact: true });
-    await expect(fold).toHaveAttribute("aria-expanded", "true");
-    await fold.click();
-    await expectEvents(view.shown);
-  });
-}
+  const fold = day.getByRole("button", { name: "실적 접기", exact: true });
+  await expect(fold).toHaveAttribute("aria-expanded", "true");
+  await fold.click();
+  await expectEvents(5);
+});
 
 test("끝까지 내려 실적을 접어 구획이 짧아져도 누른 단추가 제자리에 있다", async ({ page, scenario }) => {
   scenario.reply("/api/market-overview/calendar", { body: { updatedAt: scenario.now / 1000, events: busyDay } });

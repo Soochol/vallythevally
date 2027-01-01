@@ -7,7 +7,11 @@ const OTHER_PAGES = ["/home", "/market", "/heatmap", "/etf", "/journal", "/journ
 
 describe("resolveSignedOutView", () => {
   test("/는 로그아웃 홈을 보여준다", () => {
-    expect(resolveSignedOutView({ ...closed, pathname: "/" })).toEqual({ kind: "home" });
+    expect(resolveSignedOutView({ ...closed, pathname: "/" })).toEqual({ kind: "page", page: "home" });
+  });
+
+  test.each([true, false])("/calendar는 등급과 화면 폭에 상관없이 로그인 없이 연다 (데스크톱 %s)", (desktop) => {
+    expect(resolveSignedOutView({ ...closed, desktop, pathname: "/calendar" })).toEqual({ kind: "page", page: "calendar" });
   });
 
   test.each(["/chart", "/stock/005930", ...OTHER_PAGES])("등급이 닫혔으면 %s는 /로 보낸다", (pathname) => {

@@ -24,6 +24,7 @@ describe("휴대폰 자리 표", () => {
     ["/?screen=home", "market", "today", null],
     ["/?tab=home", "market", "today", null],
     ["/brief", "market", "brief", null],
+    ["/calendar", "market", "calendar", null],
     ["/heatmap", "market", "heatmap", null],
     ["/heatmap?view=list&zoom=semiconductor", "market", "heatmap", null],
     ["/market?view=flow", "market", "flow", "index"],
@@ -108,7 +109,7 @@ describe("휴대폰 자리 표", () => {
 
   it("하단 다섯 칸의 순서와 이름 줄의 순서가 정해져 있다", () => {
     expect(PHONE_TABS.map((tab) => tab.label)).toEqual(["시장", "관심", "찾기", "순위", "내 것"]);
-    expect(placesOfTab("market", false).map((place) => place.label)).toEqual(["오늘", "시황", "히트맵", "수급", "업종", "등락", "ETF"]);
+    expect(placesOfTab("market", false).map((place) => place.label)).toEqual(["오늘", "시황", "캘린더", "히트맵", "수급", "업종", "등락", "ETF"]);
     expect(placesOfTab("rank", false).map((place) => place.label)).toEqual(["거래대금", "상승", "하락", "고래", "프로그램"]);
     expect(placesOfTab("find", false).map((place) => place.label)).toEqual(["종목 찾기", "조건검색"]);
   });
@@ -128,6 +129,7 @@ describe("휴대폰 자리 표", () => {
   it.each<[PhonePlaceId, string, string | undefined]>([
     ["today", "/", undefined],
     ["brief", "/brief", undefined],
+    ["calendar", "/calendar", undefined],
     ["heatmap", "/heatmap", undefined],
     ["etf", "/etf", undefined],
     ["flow", "/market", undefined],

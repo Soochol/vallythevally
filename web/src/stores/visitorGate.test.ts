@@ -31,7 +31,7 @@ describe("방문자 로그인 문", () => {
     expect(useLoginPromptStore.getState().open).toBe(true);
   });
 
-  test.each([["workspace", true], ["home", true], ["heatmap", false], ["journal", false]])("%s 페이지 통과는 %s", (page, passes) => {
+  test.each([["workspace", true], ["home", true], ["calendar", true], ["heatmap", false], ["journal", false]])("%s 페이지 통과는 %s", (page, passes) => {
     expect(passVisitorGate({ page })).toBe(passes);
   });
 

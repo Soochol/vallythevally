@@ -48,6 +48,7 @@ FEATURE_SPEC_PREFIXES = {
     "expected-history": ("expected-history", "call-auction"),
     "grid": ("win-canvas", "chart-", "compare", "day-separators", "before-connect", "workspace-tick-replay", "candles-"),
     "brief-page": ("brief-page",),
+    "calendar-page": ("calendar-page", "market-calendar"),
     "heatmap-page": ("heatmap-", "quote-heatmap"),
     "history-edge": ("win-bar-jump", "ten-minute"),
     "home": ("home", "community", "landing", "page-rail"),

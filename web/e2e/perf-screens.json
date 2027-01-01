@@ -22,6 +22,7 @@
     "page-workspace": { "label": "작업 영역 페이지", "openTarget": 267, "page": "/chart" },
     "page-market": { "label": "시장 페이지", "openTarget": 596, "page": "/market" },
     "page-brief": { "label": "시황 페이지", "openTarget": 380, "page": "/brief" },
+    "page-calendar": { "label": "캘린더 페이지", "openTarget": 380, "page": "/calendar", "noScroll": "달력을 화면 높이에 맞춰 모두 그린다" },
     "page-heatmap": { "label": "히트맵 페이지", "openTarget": 332, "page": "/heatmap", "noScroll": "지도를 화면 크기에 맞춰 모두 그린다. 목록은 page-heatmap-list가 잰다" },
     "page-heatmap-list": { "label": "히트맵 페이지의 리스트", "openTarget": 343, "page": "/heatmap" },
     "page-etf": { "label": "ETF 페이지", "openTarget": 368, "page": "/etf" },

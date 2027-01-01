@@ -151,7 +151,7 @@ test("시장은 이름 줄 여섯 보기를 오가며 하단에는 시장 칸 �
   await page.goto("/?screen=watch");
   await openPhonePlace(page, "오늘");
   const views = page.getByTestId("phone-view-row");
-  await expect(views.getByRole("tab")).toHaveText(["오늘", "시황", "히트맵", "수급", "업종", "등락", "ETF"]);
+  await expect(views.getByRole("tab")).toHaveText(["오늘", "시황", "캘린더", "히트맵", "수급", "업종", "등락", "ETF"]);
   await expect(phoneView(page, "오늘")).toHaveAttribute("aria-selected", "true");
 
   await phoneView(page, "등락").click();

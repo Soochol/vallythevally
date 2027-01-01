@@ -53,11 +53,11 @@ export function RouteShell({ children, signedOutRedirect = false, overlaysEnable
     switch (view.kind) {
       case "redirect":
         return <Navigate to={view.to} replace />;
-      case "home":
+      case "page":
         return (
           <>
             <Suspense fallback={null}>
-              <SignedOutHomeShell />
+              <SignedOutHomeShell page={view.page} />
             </Suspense>
             <Toast />
             <TooltipHost />
