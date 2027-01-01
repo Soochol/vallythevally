@@ -55,6 +55,8 @@ pub struct EtfBook {
     revision: watch::Sender<u64>,
     shares: super::shares::EtfSharesBook,
     folder_reads: watch::Sender<u64>,
+    #[cfg(test)]
+    after_merge: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 #[derive(Default)]
@@ -86,7 +88,7 @@ fn same_listing(a: &Listing, b: &Listing) -> bool {
 impl Default for EtfBook {
     fn default() -> Self {
         let base = Catalog::embedded();
-        EtfBook { current: RwLock::new(Published { catalog: base.clone(), listing: None, revision: 0 }), base, listing: None, holdings_read: AtomicBool::default(), state: Mutex::default(), pdf_dir: OnceLock::new(), revision: watch::Sender::default(), shares: super::shares::EtfSharesBook::default(), folder_reads: watch::Sender::default() }
+        EtfBook { current: RwLock::new(Published { catalog: base.clone(), listing: None, revision: 0 }), base, listing: None, holdings_read: AtomicBool::default(), state: Mutex::default(), pdf_dir: OnceLock::new(), revision: watch::Sender::default(), shares: super::shares::EtfSharesBook::default(), folder_reads: watch::Sender::default(), #[cfg(test)] after_merge: Mutex::default() }
     }
 }
 
@@ -131,16 +133,24 @@ impl EtfBook {
     }
 
     fn publish(&self) -> (u64, Arc<Catalog>) {
+        let state = self.state.lock().expect("ETF 자료 잠금");
         let listing = self.listing();
-        let merged = {
-            let state = self.state.lock().expect("ETF 자료 잠금");
-            Arc::new(self.base.overlaid(&state.funds, &state.domestic, &state.attempts, listing.as_deref()))
-        };
+        let merged = Arc::new(self.base.overlaid(&state.funds, &state.domestic, &state.attempts, listing.as_deref()));
+        #[cfg(test)]
+        self.pause_after_merge();
         let mut current = self.current.write().expect("ETF 목록 잠금");
         let revision = current.revision + 1;
         *current = Published { catalog: merged.clone(), listing, revision };
         self.revision.send_replace(revision);
         (revision, merged)
+    }
+
+    #[cfg(test)]
+    fn pause_after_merge(&self) {
+        let pause = self.after_merge.lock().expect("시험 멈춤 잠금").take();
+        if let Some(pause) = pause {
+            pause();
+        }
     }
 
     fn latest_as_of(&self, code: StockCode) -> Option<KstDate> {
@@ -641,6 +651,38 @@ async fn persist_response<H: PdfCollectHost>(host: &H, dir: &Path, code: StockCo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_slower_publish_does_not_overwrite_a_newer_catalog() {
+        let book = Arc::new(EtfBook::default());
+        let code = StockCode::parse("091160").unwrap();
+        let (merged_tx, merged_rx) = std::sync::mpsc::channel();
+        let (newer_done_tx, newer_done_rx) = std::sync::mpsc::channel::<()>();
+        *book.after_merge.lock().unwrap() = Some(Box::new(move || {
+            merged_tx.send(()).unwrap();
+            let _ = newer_done_rx.recv_timeout(Duration::from_secs(1));
+        }));
+        let older = std::thread::spawn({
+            let book = book.clone();
+            move || book.publish()
+        });
+        merged_rx.recv().unwrap();
+        let newer = std::thread::spawn({
+            let book = book.clone();
+            move || {
+                let as_of = KstDate::new(2026, 11, 19).unwrap();
+                let holdings = vec![CollectedHolding { code: StockCode::parse("005930").unwrap(), name: "삼성전자".into(), weight_bps: 6000 }];
+                let attempt = Attempt { at: UnixSeconds(1), day: as_of, failed: false, holdings_updated_at: Some(UnixSeconds(1)) };
+                book.record(code, attempt, Some(CollectedFund { as_of, holdings }));
+                book.publish();
+                let _ = newer_done_tx.send(());
+            }
+        });
+        older.join().unwrap();
+        newer.join().unwrap();
+
+        assert_eq!(book.catalog().fund(code).unwrap().status.holdings_updated_at, Some(UnixSeconds(1)));
+    }
 
     #[test]
     fn weights_become_basis_points_without_floats() {

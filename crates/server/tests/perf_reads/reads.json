@@ -652,7 +652,7 @@
       "request": "/api/etf/funds",
       "data": "/funds/0/latestAumWon",
       "after": {
-        "request": "/api/etf/funds/091160/shares?days=20",
+        "request": "/api/etf/funds/600000/shares?days=20",
         "data": "/points"
       }
     },
@@ -662,7 +662,7 @@
       "request": "/api/etf/funds/091160",
       "data": "/holdings/0/ma",
       "after": {
-        "request": "/api/etf/funds/091160/shares?days=20",
+        "request": "/api/etf/funds/600000/shares?days=20",
         "data": "/points"
       }
     },
@@ -672,7 +672,7 @@
       "request": "/api/etf/funds/091160/similar",
       "data": "/items/0",
       "after": {
-        "request": "/api/etf/funds/091160/shares?days=20",
+        "request": "/api/etf/funds/600000/shares?days=20",
         "data": "/points"
       }
     },
@@ -682,7 +682,7 @@
       "request": "/api/etf/funds/091160/history",
       "data": "/pairs",
       "after": {
-        "request": "/api/etf/funds/091160/shares?days=20",
+        "request": "/api/etf/funds/600000/shares?days=20",
         "data": "/points"
       }
     },
@@ -692,7 +692,7 @@
       "request": "/api/etf/funds/091160/changes?before=2026-11-05&after=2026-11-06",
       "data": "/rows",
       "after": {
-        "request": "/api/etf/funds/091160/shares?days=20",
+        "request": "/api/etf/funds/600000/shares?days=20",
         "data": "/points"
       }
     },
@@ -702,7 +702,7 @@
       "request": "/api/etf/funds/091160/shares?days=250",
       "data": "/points",
       "after": {
-        "request": "/api/etf/funds/091160/shares?days=20",
+        "request": "/api/etf/funds/600000/shares?days=20",
         "data": "/points"
       }
     },
@@ -712,7 +712,7 @@
       "request": "/api/etf/stocks/005930",
       "data": "/holders",
       "after": {
-        "request": "/api/etf/funds/091160/shares?days=20",
+        "request": "/api/etf/funds/600000/shares?days=20",
         "data": "/points"
       }
     },
@@ -722,7 +722,7 @@
       "request": "/api/etf/stocks/005930/ownership",
       "data": "/ownership",
       "after": {
-        "request": "/api/etf/funds/091160/shares?days=20",
+        "request": "/api/etf/funds/600000/shares?days=20",
         "data": "/points"
       }
     },
@@ -732,7 +732,7 @@
       "request": "/api/etf/accumulation?window=20&style=all&direction=buy",
       "data": "/rows",
       "after": {
-        "request": "/api/etf/funds/091160/shares?days=20",
+        "request": "/api/etf/funds/600000/shares?days=20",
         "data": "/points"
       }
     },
@@ -742,7 +742,7 @@
       "request": "/api/etf/flows?window=20",
       "data": "/rows",
       "after": {
-        "request": "/api/etf/funds/091160/shares?days=20",
+        "request": "/api/etf/funds/600000/shares?days=20",
         "data": "/points"
       }
     },
@@ -752,7 +752,7 @@
       "request": "/api/etf/river",
       "data": "/funds",
       "after": {
-        "request": "/api/etf/funds/091160/shares?days=20",
+        "request": "/api/etf/funds/600000/shares?days=20",
         "data": "/points"
       }
     },
@@ -762,7 +762,7 @@
       "request": "/api/etf/stock-news?codes={codes:50}&since=2026-10-30",
       "data": "/items",
       "after": {
-        "request": "/api/etf/funds/091160/shares?days=20",
+        "request": "/api/etf/funds/600000/shares?days=20",
         "data": "/points"
       }
     },
@@ -772,7 +772,7 @@
       "request": "/api/etf/leverage",
       "data": "/rows/0/exposures/0/funds",
       "after": {
-        "request": "/api/etf/funds/091160/shares?days=20",
+        "request": "/api/etf/funds/600000/shares?days=20",
         "data": "/points"
       }
     },

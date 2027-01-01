@@ -25,6 +25,7 @@ impl Rig {
         }
         let tmp = tempfile::tempdir().unwrap();
         let server = Server::spawn_with(&kiwoom, &tmp.path().join("run/server.lock"), tmp.path(), &[("VALLY_CLOCK_START", OsStr::new("20261119110000")), ("VALLY_NAVER_BASE_URL", OsStr::new("http://127.0.0.1:9"))]);
+        server.wait_for_etf_folder_read().await;
         let base = format!("http://{}", server.addr().await);
         Rig { tmp, server: Some(server), client: reqwest::Client::new(), base }
     }
