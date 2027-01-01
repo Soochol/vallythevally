@@ -21,7 +21,7 @@ test("시장에는 네 묶음의 상단 메뉴와 옆 막대가 함께 있고 �
   await expect(nav(page).locator(".site-nav-item")).toHaveText(["시장", "차트", "매매", "커뮤니티"]);
   await expect(rail(page)).toBeVisible();
   await menuButton(page, "시장").click();
-  await expect(menu(page, "시장").getByRole("group", { name: "페이지" }).getByRole("menuitem")).toHaveText(["시장", "시황", "캘린더", "히트맵", "ETF"]);
+  await expect(menu(page, "시장").getByRole("group", { name: "페이지" }).getByRole("menuitem")).toHaveText(["시장", "히트맵", "ETF", "시황", "캘린더"]);
   await menu(page, "시장").getByRole("menuitem", { name: "히트맵" }).click();
   await expect(page).toHaveURL(/\/heatmap$/);
   await expect(rail(page)).toBeVisible();

@@ -176,10 +176,10 @@ test("비운영자 옆 막대 항목은 정해진 순서대로 위에서 아래�
   expect(await railItemLabelsInOrder(page)).toEqual([
     "시장",
     "레이아웃: 기본",
-    "시황",
-    "캘린더",
     "히트맵",
     "ETF",
+    "시황",
+    "캘린더",
     "매매 복기",
     "백테스트",
     "지표 코드",
@@ -190,7 +190,7 @@ test("비운영자 옆 막대 항목은 정해진 순서대로 위에서 아래�
   ]);
 });
 
-test("운영자 옆 막대 항목은 백테스트 뒤에 운영이 붙는다", async ({ page, scenario }) => {
+test("운영자 옆 막대의 운영은 아래 공통 묶음 맨 위에 있다", async ({ page, scenario }) => {
   setupPublicOpsSession(scenario, { roles: ["operator"] });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/chart");
@@ -198,10 +198,10 @@ test("운영자 옆 막대 항목은 백테스트 뒤에 운영이 붙는다", a
   expect(await railItemLabelsInOrder(page)).toEqual([
     "시장",
     "레이아웃: 기본",
-    "시황",
-    "캘린더",
     "히트맵",
     "ETF",
+    "시황",
+    "캘린더",
     "매매 복기",
     "백테스트",
     "지표 코드",
@@ -281,13 +281,21 @@ test("1366×768에서 비운영자 옆 막대는 스크롤 없이 모두 들어�
   }
 });
 
-test("작업 영역과 히트맵에서 구분선 수와 하단 채팅·거래소 세로 위치가 같다", async ({ page }) => {
+test("작업 영역과 히트맵에서 운영·채팅·거래소 세로 위치가 같고 묶음 사이는 어디나 16px이다", async ({ page, scenario }) => {
+  setupPublicOpsSession(scenario, { roles: ["operator"] });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/chart");
   await expect(rail(page)).toBeVisible();
 
-  await expect(rail(page).getByRole("separator")).toHaveCount(1);
+  const groupGaps = () =>
+    rail(page).evaluate((el) => {
+      const groups = [...el.querySelectorAll(".page-rail-group")].map((group) => ({ box: group.getBoundingClientRect(), common: group.matches(".page-rail-common") }));
+      return groups.slice(1).flatMap(({ box, common }, index) => (common ? [] : [Math.round(box.top - groups[index]!.box.bottom)]));
+    });
+  expect(await groupGaps()).toEqual([16, 16, 16, 16, 16]);
 
+  const opsLink = railLink(page, "운영");
+  const workspaceOpsBox = (await opsLink.boundingBox())!;
   const chatButton = rail(page).getByRole("button", { name: /^채팅/ });
   const venueCombo = rail(page).getByRole("combobox", { name: "거래소", exact: true });
   const workspaceChatBox = (await chatButton.boundingBox())!;
@@ -297,8 +305,8 @@ test("작업 영역과 히트맵에서 구분선 수와 하단 채팅·거래소
   await expect(page).toHaveURL(/\/heatmap$/);
   await expect(page.getByRole("main", { name: "히트맵", exact: true })).toBeVisible();
 
-  await expect(rail(page).getByRole("separator")).toHaveCount(1);
-
+  expect(await groupGaps()).toEqual([16, 16, 16, 16]);
+  expect((await opsLink.boundingBox())!.y).toBe(workspaceOpsBox.y);
   const heatmapChatBox = (await chatButton.boundingBox())!;
   const heatmapVenueBox = (await venueCombo.boundingBox())!;
   expect(heatmapChatBox.y).toBe(workspaceChatBox.y);
