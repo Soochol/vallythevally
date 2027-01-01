@@ -13,6 +13,14 @@ WHOLE_NEWS_PAGES = 6
 SPACED_NEWS_DAYS = 3
 ARTICLE_CHARS = 1400
 FILING_CHARS = 1600
+PAST_CHARS = 700
+PAST_YEARS = 5
+MOST_LOST_BODIES = 2
+NEAR_DAYS = 365
+NEAR_PAGES = 3
+TURNS = ((250, 0.1, 9), (None, 0.2, 9))
+INDEX_SYMBOLS = {"kospi": "IDX:001", "kosdaq": "IDX:101"}
+INDEX_VENUE = 3
 BIG_MOVE_PERCENT = 4
 DATA = pathlib.Path.home() / "vally-data/hoga"
 SHARED = DATA / "shared"
@@ -76,6 +84,53 @@ def big_move_days(bars):
     return days
 
 
+def iso(day):
+    text = str(day)
+    return f"{text[:4]}-{text[4:6]}-{text[6:]}"
+
+
+def turning_days(bars):
+    days = set()
+    for count, smallest, most in TURNS:
+        window = bars[-count:] if count else bars
+        days |= {iso(window[index][0]) for index in turning_points([bar[1] for bar in window], smallest, most)}
+    return days
+
+
+def month_days(bars, month):
+    days = [(iso(after[0]), abs(after[1] / before[1] - 1)) for before, after in zip(bars, bars[1:]) if before[1] and iso(after[0]).startswith(month)]
+    return [day for day, _ in days], max(days, key=lambda day: day[1])[0] if days else None
+
+
+def months_since(bars, first_month, last_month):
+    return sorted({month for month in (iso(bar[0])[:7] for bar in bars) if first_month <= month <= last_month})
+
+
+def past_news(port, stock, bars, aliases, longer, first_month, start, today):
+    near = (datetime.date.fromisoformat(today) - datetime.timedelta(days=NEAR_DAYS)).isoformat()
+    turns, found, lost = turning_days(bars), {}, 0
+    for month in months_since(bars, first_month, start[:7]):
+        days, biggest = month_days(bars, month)
+        is_near = month >= near[:7]
+        asked = {biggest} | {day for day in turns if day.startswith(month)}
+        if is_near:
+            asked |= {days[len(days) * part // NEAR_PAGES - 1] for part in range(1, NEAR_PAGES + 1)}
+        items = {}
+        for day in sorted(day for day in asked if day and day < start):
+            page, _ = news_pages(port, stock["code"], day, day, 1)
+            if page is None:
+                return None
+            items |= {item["id"]: item for item in page if item["date"].startswith(month) and item["date"] < start}
+        picked = pick_past(items.values(), stock["name"], aliases, longer, turns | {biggest}, PAST_PER_NEAR_MONTH if is_near else PAST_PER_FAR_MONTH)
+        for item in picked:
+            item["body"] = body(port, item, PAST_CHARS)
+        lost += sum(item["body"] is None for item in picked)
+        if lost > MOST_LOST_BODIES:
+            return None
+        found[month] = [item for item in picked if item["body"]]
+    return found
+
+
 def universe():
     path = sorted((DATA / "universe").glob("*.json"))[-1]
     return [stock for stock in json.loads(path.read_text())["stocks"] if stock["kind"] == "common"]
@@ -95,7 +150,12 @@ def largest_codes(db, stocks, count, day):
     return sorted(codes, key=lambda code: -shares.get(code, 0) * closes.get(code, 0))[:count]
 
 
-def collect(db, port, stock, stocks, themes, start, today):
+def long_bars(db, symbol, venue, day):
+    first = day - PAST_YEARS * 10000
+    return db.execute("select day, close/100.0 from daily_bars where symbol=? and venue=? and day between ? and ? order by day", (symbol, venue, first, day)).fetchall()
+
+
+def collect(db, port, stock, stocks, themes, start, today, known_month):
     code, name, day = stock["code"], stock["name"], int(today.replace("-", ""))
     bars = db.execute("select day, close/100.0, traded_won from daily_bars where symbol=? and venue=0 and day<=? order by day desc limit 250", (code, day)).fetchall()[::-1]
     flows = db.execute("select day, side, individual, foreign_, institution from investor_days where symbol=? and venue=0 and unit=1 and day<=? order by day desc limit 122", (code, day)).fetchall()[::-1]
@@ -109,6 +169,10 @@ def collect(db, port, stock, stocks, themes, start, today):
     explaining = [item for item in news if explains(item, name, aliases, longer)]
     articles = pick_articles(explaining, name, move_days)
     filings = pick_filings([item for item in news if is_filing(item)])
+    long = long_bars(db, code, 0, day)
+    past = past_news(port, stock, long, aliases, longer, known_month or iso(long[0][0])[:7], start, today)
+    if past is None:
+        return {"code": code, "name": name, "failed": "지난 기사를 받지 못했습니다"}
     for item in articles:
         item["body"] = body(port, item, ARTICLE_CHARS)
     for item in filings:
@@ -124,6 +188,7 @@ def collect(db, port, stock, stocks, themes, start, today):
     reasons = SHARED / "move-reason-history" / f"{code}.jsonl"
     return {
         "code": code, "name": name, "market": stock["market"], "status": stock["status"], "date": today, "since": start,
+        "longBars": long, "index": long_bars(db, INDEX_SYMBOLS[stock["market"]], INDEX_VENUE, day), "past": past,
         "bars": bars, "flows": flows, "foreign": foreign, "peers": peers,
         "fundamentals": api(port, f"symbols/{code}/fundamentals"),
         "quarters": api(port, f"symbols/{code}/financials?period=Q"),
@@ -152,7 +217,8 @@ def main():
         if key not in by_key:
             print(json.dumps({"code": key, "failed": "종목을 찾지 못했습니다"}, ensure_ascii=False), flush=True)
             continue
-        print(json.dumps(collect(db, request["port"], by_key[key], stocks, themes, request["since"], request["today"]), ensure_ascii=False), flush=True)
+        print(json.dumps(collect(db, request["port"], by_key[key], stocks, themes, request["since"], request["today"], request.get("known", {}).get(key)), ensure_ascii=False), flush=True)
 
 
-main()
+if __name__ == "__main__":
+    main()

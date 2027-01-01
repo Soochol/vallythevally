@@ -1,7 +1,9 @@
 import re
 
-KIND_BY_PREFIX = {"F": "fact", "N": "article", "D": "filing"}
-LISTS_WITH_SOURCES = ("up", "down", "events", "watch")
+from selection import is_filing
+
+LISTS_WITH_SOURCES = ("yearScenes", "fiveYearScenes", "questions")
+SCENE = ("from", "name", "title", "happened", "thought", "sources")
 
 
 class NotPublishable(ValueError):
@@ -13,7 +15,7 @@ def numbered(prefix, items):
 
 
 def number_order(identifier):
-    return "FND".index(identifier[0]), int(identifier[1:])
+    return "FNDP".index(identifier[0]), int(identifier[1:])
 
 
 def fact_source(identifier, fact):
@@ -23,7 +25,7 @@ def fact_source(identifier, fact):
 def news_source(identifier, item):
     return {
         "id": identifier,
-        "kind": KIND_BY_PREFIX[identifier[0]],
+        "kind": "filing" if is_filing(item) else "article",
         "label": item["title"],
         "date": item["date"],
         "press": item["pressName"],
@@ -37,7 +39,7 @@ def cited(story):
 
 def cited_sources(result, source):
     facts = {fact["id"]: fact for fact in result["facts"]}
-    news = {**numbered("N", source["articles"]), **numbered("D", source["filings"])}
+    news = {**numbered("N", source["articles"]), **numbered("D", source["filings"]), **numbered("P", source["past"])}
     found = []
     for identifier in sorted(cited(result["story"]), key=number_order):
         if identifier in facts:
@@ -59,6 +61,8 @@ def stored_story(result, source):
     if source["code"] != result["code"] or not re.fullmatch(r"[0-9A-Z]{6}", result["code"]):
         raise NotPublishable("이야기와 자료의 종목이 다릅니다")
     story = result["story"]
+    if "yearScenes" not in story or "past" not in source:
+        raise NotPublishable("옛 형식으로 쓴 이야기입니다. --again으로 다시 씁니다")
     return {
         "code": result["code"],
         "name": result["name"],
@@ -67,10 +71,9 @@ def stored_story(result, source):
         "model": result["model"],
         "title": story["title"],
         "lead": story["lead"],
-        "up": [picked(item, ("title", "text", "status", "sources")) for item in story["up"]],
-        "down": [picked(item, ("title", "text", "status", "sources")) for item in story["down"]],
-        "events": [picked(item, ("date", "text", "direction", "sources")) for item in sorted(story["events"], key=lambda item: item["date"])],
-        "watch": [picked(item, ("when", "title", "text", "sources")) for item in story["watch"]],
-        "breaks": list(story["breaks"]),
+        "why": story["why"],
+        "yearScenes": [picked(scene, SCENE) for scene in story["yearScenes"]],
+        "fiveYearScenes": [picked(scene, SCENE) for scene in story["fiveYearScenes"]],
+        "questions": [picked(item, ("title", "when", "known", "unknown", "sources")) for item in story["questions"]],
         "sources": cited_sources(result, source),
     }

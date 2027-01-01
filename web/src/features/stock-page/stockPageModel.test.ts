@@ -3,7 +3,7 @@ import type { FinancialMetric } from "../../api/generated/FinancialMetric";
 import type { FinancialsPage } from "../../api/generated/FinancialsPage";
 import type { StockStoryEvent } from "../../api/generated/StockStoryEvent";
 import type { StockStorySource } from "../../api/generated/StockStorySource";
-import { type DayClose, daysInRange, eventMarks, periodText, plainLead, profitHeadline, quarterProfits, showsEvents, storyDirection, storyMarks, themePeers, yearBands, yearProfits } from "./stockPageModel";
+import { type DayClose, daysInRange, eventMarks, periodText, plainLead, profitHeadline, quarterProfits, showsEvents, sourceName, storyDirection, storyMarks, themePeers, yearBands, yearProfits } from "./stockPageModel";
 
 const day = (date: string, close = 100): DayClose => ({ date, close, volume: 1, high: close, low: close });
 const event = (date: string, sources: string[] = ["N1"]): StockStoryEvent => ({ date, text: date, direction: "up", sources });
@@ -51,6 +51,12 @@ describe("주가와 사건", () => {
     expect(shown).toEqual([[0, 1, [], true], [1, 1, ["N2"], true], [2, 1, [], false], [5, 0, ["N3", "N4"], true]]);
     expect(storyMarks(days, happened, null).map(({ index, lit }) => [index, lit])).toEqual([[0, true], [1, true], [2, true]]);
   });
+});
+
+test("1년이 넘은 기사에는 연도를 붙인다", () => {
+  const article = (date: string | null): StockStorySource => ({ id: "P1", kind: "article", label: "제목", date, press: "합성일보", article: null });
+  expect(["2023-05-19", "2026-05-19", null].map((date) => sourceName(article(date), "2027-01-01"))).toEqual(["합성일보 2023년 5월 19일", "합성일보 5월 19일", "합성일보"]);
+  expect(sourceName(article("2023-05-19"))).toBe("합성일보 5월 19일");
 });
 
 describe("실적", () => {

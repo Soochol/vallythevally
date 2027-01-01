@@ -82,6 +82,42 @@
 .stock-valuation-plot [data-row="times"] { stroke: var(--cmp-3); }
 .stock-valuation-plot circle { fill: var(--text); stroke: var(--page-bg); stroke-width: 1.5; }
 .stock-figure-note { min-height: 3.4em; color: var(--text-2); font-size: var(--fs-b); line-height: 1.7; }
+.stock-scene-steps { display: flex; align-items: center; gap: var(--s2); color: var(--text-3); font-size: var(--fs-s); font-variant-numeric: tabular-nums; }
+.stock-scene-plot { cursor: pointer; }
+.stock-scene-plot rect[data-here] { fill: var(--hover); transition: x var(--dur) var(--ease), width var(--dur) var(--ease); }
+.stock-plot text[data-scene] { font-size: var(--fs-s); }
+.stock-plot text[data-scene="here"] { fill: var(--text); font-weight: 600; }
+.stock-scene-plot path { fill: none; stroke: var(--text); stroke-width: 1.8; stroke-linejoin: round; }
+.stock-scene-plot path[data-rest] { stroke: var(--text-off); }
+.stock-scene-plot path[data-tone="up"] { stroke: var(--up); }
+.stock-scene-plot path[data-tone="down"] { stroke: var(--down); }
+.stock-scene-plot path[data-past] { opacity: 0.45; }
+.stock-scene-plot path[data-drawn] { stroke-width: 3; }
+.stock-scene-plot circle, .stock-now-plot circle { fill: var(--text); stroke: var(--page-bg); stroke-width: 2.5; }
+.stock-plot text[data-price] { fill: var(--text); stroke: var(--page-bg); stroke-width: 5; paint-order: stroke; font-size: var(--fs-b); font-weight: 600; }
+.stock-plot [data-bar] { fill: var(--text-off); }
+.stock-plot [data-lit="true"] [data-bar] { fill: var(--text); }
+.stock-plot [data-lit="true"] text { fill: var(--text); font-weight: 600; }
+.stock-now-plot path { fill: none; stroke: var(--stock-ink); stroke-width: 2.4; stroke-linejoin: round; }
+.stock-plot text[data-strong] { font-size: var(--fs-s); font-weight: 600; }
+.stock-now-size[data-side] { color: var(--stock-ink); }
+.stock-now-size { font-size: var(--fs-xl); font-weight: 600; font-variant-numeric: tabular-nums; }
+.stock-scene, .stock-open li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: var(--s3) var(--s6); align-items: start; }
+.stock-scene { min-height: 252px; }
+.stock-scene-title { margin: var(--s1) 0 0; font-size: var(--fs-h); font-weight: 600; line-height: 1.45; text-wrap: balance; }
+.stock-scene dl, .stock-open dl { display: grid; gap: var(--s3); }
+.stock-scene dl > div, .stock-open dl > div { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: var(--s3); align-items: baseline; }
+.stock-scene dt, .stock-open dt { color: var(--text-3); font-size: var(--fs-s); }
+.stock-scene dd, .stock-open dd { color: var(--text-2); font-size: var(--fs-m); line-height: 1.6; }
+.stock-scene dd[data-strong] { color: var(--text); font-weight: 600; }
+.stock-scene dd b { display: block; color: var(--text); font-size: var(--fs-h); font-weight: 600; font-variant-numeric: tabular-nums; }
+.stock-scene dd b[data-side]:not([data-side="flat"]) { color: var(--stock-ink); }
+.stock-scene dd small { color: var(--text-3); font-size: var(--fs-s); }
+.stock-open { display: grid; gap: var(--s5); }
+@media (prefers-reduced-motion: no-preference) {
+  .stock-scene-plot path[data-drawn] { stroke-dasharray: 1; animation: stock-scene-drawn 700ms var(--ease) both; }
+}
+@keyframes stock-scene-drawn { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 .stock-questions { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s5) var(--s6); }
 .stock-figure-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 0 var(--s3); width: calc(100% + 2 * var(--s3)); margin-inline: calc(var(--s3) * -1); padding: var(--s2) var(--s3); border-radius: var(--r-l); text-align: left; }
 .stock-figure-row:hover { background: var(--hover); }
@@ -122,6 +158,8 @@
   .stock-compare ul { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .stock-compare strong { font-size: var(--fs-l); }
   .stock-page { gap: var(--s5); padding: var(--s3) var(--s2) var(--s5); }
-  .stock-two, .stock-watch, .stock-compare, .stock-investors { grid-template-columns: minmax(0, 1fr); }
+  .stock-scene { min-height: 420px; }
+  .stock-scene dl > div, .stock-open dl > div { grid-template-columns: 84px minmax(0, 1fr); }
+  .stock-scene, .stock-open li, .stock-two, .stock-watch, .stock-compare, .stock-investors { grid-template-columns: minmax(0, 1fr); }
   .stock-page :is(.page-section-title, .page-part-title) { margin: 0; font-size: var(--fs-l); font-weight: 600; }
 }

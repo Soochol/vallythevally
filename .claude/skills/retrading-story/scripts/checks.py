@@ -1,4 +1,7 @@
 import re
+from datetime import date
+
+import facts
 
 UNITS = {"조": 1e12, "억": 1e8, "만": 1e4, "천": 1e3, "백": 1e2}
 AMOUNT = re.compile(r"(?<![A-Za-z0-9.])(\d[\d,]*(?:\.\d+)?)\s*((?:[천백])?[조억만]|천|백)?")
@@ -8,6 +11,12 @@ ADVICE = re.compile(r"매수 ?(?:기회|추천|하세요)|사야|담아야|유�
 THOUSANDS = re.compile(r"(\d+)천\s*(\d{1,3})(?=\s*[조억만])")
 DAY_COUNT = re.compile(r"(\d+)\s*일")
 SMALL_COUNT = 10
+SCENE_SETS = {"yearScenes": facts.year_window, "fiveYearScenes": facts.five_year_window}
+SCENE_WORDS = ("name", "title", "happened", "thought")
+SHORTEST_SCENE_DAYS = 5
+SCENE_SOURCE_DAYS = 10
+PRICE_ROSE = re.compile(r"주가[^.]{0,14}(?:올랐|뛰었|상승했)")
+PRICE_FELL = re.compile(r"주가[^.]{0,14}(?:내렸|떨어졌|빠졌|하락했|내려왔|내려갔)")
 STATUS_WORDS = {"거래정지": re.compile(r"정지|멈"), "관리종목": re.compile(r"관리종목")}
 
 
@@ -47,9 +56,9 @@ def missing_numbers(text, source_text):
     return missing
 
 
-def source_texts(source, facts):
-    texts = {fact["id"]: fact["text"] for fact in facts}
-    for prefix, items in (("N", source["articles"]), ("D", source["filings"])):
+def source_texts(source, built):
+    texts = {fact["id"]: fact["text"] for fact in built}
+    for prefix, items in (("N", source["articles"]), ("D", source["filings"]), ("P", source["past"])):
         for index, item in enumerate(items, 1):
             texts[f"{prefix}{index}"] = f"{item['title']} {item['body']}"
     return texts
@@ -71,33 +80,86 @@ def unsaid_status(story, source):
     return [f"거래소 지정 상태 '{mark}'가 설명에 없음" for mark, words in STATUS_WORDS.items() if mark in source["status"] and not words.search(headline)]
 
 
-def story_problems(story, source, facts):
-    texts = source_texts(source, facts)
-    days = {str(bar[0]) for bar in source["bars"]}
-    problems = [("headline", None, problem) for problem in text_problems(f"{story['title']} {story['lead']}", story["headlineSources"], texts) + unsaid_status(story, source)]
-    for group in ("up", "down", "watch"):
-        for index, item in enumerate(story[group]):
-            written = " ".join(str(item.get(key, "")) for key in ("title", "text"))
-            problems += [(group, index, problem) for problem in text_problems(written, item["sources"], texts)]
-    for index, item in enumerate(story["events"]):
-        found = text_problems(item["text"], item["sources"], texts)
-        if item["date"].replace("-", "") not in days:
-            found.append(f"거래일이 아닌 날짜 {item['date']}")
-        problems += [("events", index, problem) for problem in found]
+def dashed(day):
+    text = str(day)
+    return f"{text[:4]}-{text[4:6]}-{text[6:]}"
+
+
+def with_window_starts(story, source):
+    started = dict(story)
+    for key, window_of in SCENE_SETS.items():
+        window = window_of(source)
+        scenes = story[key] if len(window) > 1 else []
+        started[key] = [{**scene, "from": dashed(window[0][0])} if index == 0 else scene for index, scene in enumerate(scenes)]
+    return started
+
+
+def source_dates(source):
+    return {f"{prefix}{index}": item["date"] for prefix, items in (("N", source["articles"]), ("D", source["filings"]), ("P", source["past"])) for index, item in enumerate(items, 1)}
+
+
+def scene_ends(scenes, days):
+    positions = [days.index(scene["from"]) for scene in scenes]
+    return [*(position - 1 for position in positions[1:]), len(days) - 1]
+
+
+def direction_problem(scene, change):
+    words = f"{scene['title']} {scene['happened']}"
+    rose, fell = PRICE_ROSE.search(words), PRICE_FELL.search(words)
+    if rose and not fell and change < 0 or fell and not rose and change > 0:
+        return f"이 기간 주가는 {change:+.1f}%인데 글의 방향이 다름"
+    return None
+
+
+def near_source(scene, first, last, dates):
+    days = [date.fromisoformat(dates[key]) for key in scene["sources"] if key in dates]
+    start, end = date.fromisoformat(first), date.fromisoformat(last)
+    return any((start - day).days <= SCENE_SOURCE_DAYS and (day - end).days <= SCENE_SOURCE_DAYS for day in days)
+
+
+def scene_problems(key, scenes, window, texts, dates):
+    days = [dashed(bar[0]) for bar in window]
+    unknown = [(key, index, f"거래일이 아니거나 기간 밖인 날짜 {scene['from']}") for index, scene in enumerate(scenes) if scene["from"] not in days]
+    if unknown:
+        return unknown
+    problems = []
+    for index, (scene, end) in enumerate(zip(scenes, scene_ends(scenes, days))):
+        start = days.index(scene["from"])
+        found = text_problems(" ".join(scene[word] for word in SCENE_WORDS), scene["sources"], texts)
+        if end - start + 1 < SHORTEST_SCENE_DAYS:
+            found.append(f"장면이 {SHORTEST_SCENE_DAYS}거래일보다 짧거나 순서가 뒤바뀜")
+        else:
+            found += [problem for problem in [direction_problem(scene, facts.percent(window[end][1], window[max(0, start - 1)][1]))] if problem]
+            if not near_source(scene, days[start], days[end], dates):
+                found.append(f"{days[start]}부터 {days[end]}까지의 기사나 공시를 출처로 적지 않음")
+        problems += [(key, index, problem) for problem in found]
+    return problems
+
+
+def story_problems(story, source, built):
+    texts, dates = source_texts(source, built), source_dates(source)
+    headline = f"{story['title']} {story['lead']} {story['why']}"
+    problems = [("headline", None, problem) for problem in text_problems(headline, story["headlineSources"], texts) + unsaid_status(story, source)]
+    for key, window_of in SCENE_SETS.items():
+        problems += scene_problems(key, story[key], window_of(source), texts, dates)
+    for index, item in enumerate(story["questions"]):
+        written = " ".join(item[word] for word in ("title", "when", "known", "unknown"))
+        problems += [("questions", index, problem) for problem in text_problems(written, item["sources"], texts)]
     return problems
 
 
 def without_failed(story, problems):
     failed = {(group, index) for group, index, _ in problems if index is not None}
-    kept = dict(story)
-    for group in ("up", "down", "watch", "events"):
-        kept[group] = [item for index, item in enumerate(story[group]) if (group, index) not in failed]
+    broken = {group for group, _ in failed if group in SCENE_SETS}
+    kept = {**story, **{key: [] for key in broken}}
+    kept["questions"] = [item for index, item in enumerate(story["questions"]) if ("questions", index) not in failed]
     return kept
 
 
 def problem_lines(problems, story):
+    places = {"yearScenes": "지난 1년 장면", "fiveYearScenes": "지난 5년 장면", "questions": "아직 정해지지 않은 것"}
     lines = []
     for group, index, problem in problems:
-        place = "제목과 설명" if index is None else f"{group} {index + 1}번째({story[group][index].get('title') or story[group][index].get('text', '')[:30]})"
+        place = "제목과 설명" if index is None else f"{places[group]} {index + 1}번째({story[group][index]['title']})"
         lines.append(f"- {place}: {problem}")
     return "\n".join(lines)
