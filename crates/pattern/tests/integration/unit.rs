@@ -583,6 +583,15 @@ fn filters_direction_volume_ma_position_frame_cell_range_and_scope() {
     assert!(out_cell.matches.iter().all(|m| m.end_cell == end_cell));
     assert!(out_cell.matches.iter().any(|m| m.stock_index == 2 && m.end_bar == 114));
 
+    let start_cell = index.stock(2).unwrap().cells()[115 - query.len()];
+    for touched in [start_cell, end_cell] {
+        let without = SearchFilters { excluded_cells: Some((touched, touched)), ..dir_all.clone() };
+        let found = search(&index, &query, &without, &scoring).unwrap();
+        assert!(!found.matches.iter().any(|m| m.stock_index == 2 && m.end_bar == 114));
+    }
+    let beside = SearchFilters { excluded_cells: Some((end_cell + 1, end_cell + 5)), ..dir_all.clone() };
+    assert!(search(&index, &query, &beside, &scoring).unwrap().matches.iter().any(|m| m.stock_index == 2 && m.end_bar == 114));
+
     let subset_dup = SearchFilters {
         stock_scope: StockScope::Subset(vec![2, 2]),
         cell_range: Some((end_cell, end_cell)),

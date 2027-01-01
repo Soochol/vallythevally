@@ -34,6 +34,7 @@ const FILTER_FIELDS: { [K in keyof SimilarWindowFilters]-?: Check } = {
   dir,
   period,
   scope,
+  sameDates: (v) => v === undefined || isBoolean(v),
   exclude,
 };
 

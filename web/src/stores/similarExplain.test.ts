@@ -83,7 +83,10 @@ describe("similar explain", () => {
     expect(
       countNonDefaultDetailFilters({ ...DEFAULT_SIMILAR_FILTERS, vol: "spike", scope: "self", slope60: true, barPosition: true }),
     ).toBe(4);
-    expect(countNonDefaultDetailFilters({ ...DEFAULT_SIMILAR_FILTERS, exclude: ["etf", "etn"] })).toBe(1);
+    expect(countNonDefaultDetailFilters({ ...DEFAULT_SIMILAR_FILTERS, exclude: ["etf", "etn"] })).toBe(0);
+    expect(countNonDefaultDetailFilters({ ...DEFAULT_SIMILAR_FILTERS, exclude: ["etf"] })).toBe(1);
+    expect(countNonDefaultDetailFilters({ ...DEFAULT_SIMILAR_FILTERS, exclude: [] })).toBe(1);
+    expect(countNonDefaultDetailFilters({ ...DEFAULT_SIMILAR_FILTERS, sameDates: true })).toBe(1);
     const withExclude = { ...DEFAULT_SIMILAR_FILTERS, dir: "any", align: false, dtw: true, exclude: ["etf"] } as const satisfies Parameters<typeof relaxationActions>[0];
     expect(relaxationActions({ ...withExclude }).map((r) => r.id)).toEqual(["exclude-off"]);
     expect(relaxationActions({ ...withExclude, scope: "self" }).map((r) => r.id)).toEqual(["scope-all"]);

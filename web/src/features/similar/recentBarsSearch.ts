@@ -37,7 +37,7 @@ export async function runRecentBarsSearch(winId: WindowId, count: number = DEFAU
     }
     const start = kstIsoDate(bars[bars.length - count]!.t) as KstDate;
     const end = kstIsoDate(bars[bars.length - 1]!.t) as KstDate;
-    await useSimilarStore.getState().searchByBars(winId, { code: chart.symbol, start, end });
+    await useSimilarStore.getState().searchByBars(winId, { code: chart.symbol, start, end, barCount: count });
   } catch (err) {
     const msg = err instanceof Error ? err.message : `최근 ${count}봉을 불러오지 못했습니다`;
     useSelectionStore.getState().showToast(msg);

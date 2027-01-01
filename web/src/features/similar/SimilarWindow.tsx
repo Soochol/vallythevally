@@ -1,5 +1,6 @@
 import { WindowHeadOr } from "../workspace/windowHeadSlot";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import type { ExcludeKind } from "../../api/generated/ExcludeKind";
 import type { WindowId } from "../../layout/kinds";
 import { useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
@@ -22,6 +23,8 @@ import { SimilarStage } from "./SimilarStage";
 import { ChevronIcon } from "../../ui/icons";
 import { TextButton } from "../ui/WindowRows";
 import "./similar.css";
+
+const NO_KINDS: readonly ExcludeKind[] = [];
 
 export function SimilarWindow({ id }: { id: WindowId }) {
   const entry = useSimilarEntry(id);
@@ -329,7 +332,7 @@ export function SimilarWindow({ id }: { id: WindowId }) {
             >
               {session.libId !== null && !session.dirty ? "저장됨" : "저장"}
             </TextButton>
-            <SimilarFilters filters={session.filters} onPeek={setPeeked} onChange={(patch) => queueFilters(id, patch)} />
+            <SimilarFilters filters={session.filters} searchedWithout={session.excluded ?? NO_KINDS} onPeek={setPeeked} onChange={(patch) => queueFilters(id, patch)} />
           </WindowHeadOr>
         </>
       )}

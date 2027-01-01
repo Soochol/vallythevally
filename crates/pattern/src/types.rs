@@ -225,6 +225,7 @@ pub struct SearchFilters {
     pub volume: VolumeFilter,
     pub direction: DirectionMatch,
     pub cell_range: Option<(u32, u32)>,
+    pub excluded_cells: Option<(u32, u32)>,
     pub stock_scope: StockScope,
 }
 
@@ -237,6 +238,7 @@ impl Default for SearchFilters {
             volume: VolumeFilter::Off,
             direction: DirectionMatch::All,
             cell_range: None,
+            excluded_cells: None,
             stock_scope: StockScope::All,
         }
     }

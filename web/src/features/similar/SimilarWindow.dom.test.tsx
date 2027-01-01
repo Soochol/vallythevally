@@ -451,6 +451,7 @@ describe("SimilarWindow list and cards", () => {
     expect(count.getAttribute("title")).toBe("12,480곳 중 420곳 비교 · 7ms");
     const rows = screen.getAllByTestId("similar-match-row");
     expect(rows.map((row) => row.querySelector(".sim-score")!.textContent)).toEqual(["91", "88", "86"]);
+    expect(rows.every((row) => row.querySelector(".sim-row-thumb") !== null)).toBe(true);
     expect(rows[0]!.querySelector(".sim-row-date")!.textContent).toBe("26.09.07");
   });
 

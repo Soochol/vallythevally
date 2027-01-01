@@ -5,6 +5,7 @@ import type { PatternReferenceSummary } from "../api/generated/PatternReferenceS
 import type { PatternSearchStats } from "../api/generated/PatternSearchStats";
 import type { SavedMiniBar } from "../api/generated/SavedMiniBar";
 import type { SavedPatternSnapshotItem } from "../api/generated/SavedPatternSnapshotItem";
+import type { ExcludeKind } from "../api/generated/ExcludeKind";
 import type { SimilarWindowFilters } from "../api/generated/SimilarWindowFilters";
 import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import { caseKeyOf, lastBarLabelOf, toMiniBars, type CaseKey } from "./similarExplain";
@@ -33,6 +34,7 @@ export interface SearchSession {
   readonly reference: PatternReferenceSummary;
   readonly market: Market | null;
   readonly filters: SimilarWindowFilters;
+  readonly excluded?: readonly ExcludeKind[];
   readonly matches: readonly PatternMatchItem[];
   readonly scanned: PatternSearchStats;
   readonly generation: number;

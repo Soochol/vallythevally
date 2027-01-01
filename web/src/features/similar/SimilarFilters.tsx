@@ -86,18 +86,25 @@ const CONDITION_GROUPS: readonly (readonly Condition[])[] = [
         { id: "self", label: "이 종목만", patch: { scope: "self" } },
       ],
     },
+    {
+      testId: "similar-same-dates",
+      label: "같은 날짜",
+      choices: [
+        { id: "off", label: "빼기", patch: { sameDates: false } },
+        { id: "on", label: "넣기", patch: { sameDates: true } },
+      ],
+    },
   ],
 ];
 
 const holds = (filters: SimilarWindowFilters, patch: FilterPatch) =>
-  (Object.keys(patch) as (keyof SimilarWindowFilters)[]).every((key) => filters[key] === patch[key]);
+  (Object.keys(patch) as (keyof SimilarWindowFilters)[]).every((key) => (filters[key] ?? DEFAULT_SIMILAR_FILTERS[key]) === patch[key]);
 
 const STOCK_KINDS = excludesIn("kind");
 
-function toggledExclude(filters: SimilarWindowFilters, kind: ExcludeKind, on: boolean): FilterPatch {
-  const others = (filters.exclude ?? []).filter((held) => held !== kind);
-  const next = excludedInOrder(on ? [...others, kind] : others);
-  return { exclude: next.length > 0 ? next : undefined };
+function toggledExclude(excluded: readonly ExcludeKind[], kind: ExcludeKind, on: boolean): FilterPatch {
+  const others = excluded.filter((held) => held !== kind);
+  return { exclude: excludedInOrder(on ? [...others, kind] : others) };
 }
 
 function countChanged(filters: SimilarWindowFilters): number {
@@ -107,11 +114,13 @@ function countChanged(filters: SimilarWindowFilters): number {
 
 interface SimilarFiltersProps {
   readonly filters: SimilarWindowFilters;
+  readonly searchedWithout: readonly ExcludeKind[];
   readonly onPeek: (patch: FilterPatch | null) => void;
   readonly onChange: (patch: FilterPatch) => void;
 }
 
-export function SimilarFilters({ filters, onPeek, onChange }: SimilarFiltersProps) {
+export function SimilarFilters({ filters, searchedWithout, onPeek, onChange }: SimilarFiltersProps) {
+  const excluded = filters.exclude ?? searchedWithout;
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const changed = countChanged(filters);
@@ -162,9 +171,9 @@ export function SimilarFilters({ filters, onPeek, onChange }: SimilarFiltersProp
                     key={kind}
                     label={EXCLUDE_LABEL[kind]}
                     ariaLabel={`${EXCLUDE_LABEL[kind]} 제외`}
-                    checked={filters.exclude?.includes(kind) ?? false}
+                    checked={excluded.includes(kind)}
                     disabled={filters.scope === "self"}
-                    onChange={(on) => onChange(toggledExclude(filters, kind, on))}
+                    onChange={(on) => onChange(toggledExclude(excluded, kind, on))}
                   />
                 ))}
               </DropPills>

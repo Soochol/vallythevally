@@ -5,6 +5,7 @@ import type { PatternBarPosition } from "../api/generated/PatternBarPosition";
 import type { PatternMatchItem } from "../api/generated/PatternMatchItem";
 import type { PatternReferenceSummary } from "../api/generated/PatternReferenceSummary";
 import type { SavedMiniBar } from "../api/generated/SavedMiniBar";
+import type { ExcludeKind } from "../api/generated/ExcludeKind";
 import type { SimilarWindowFilters } from "../api/generated/SimilarWindowFilters";
 
 export type CaseKey = `${string}@${KstDate}`;
@@ -20,7 +21,13 @@ export const DEFAULT_SIMILAR_FILTERS: SimilarWindowFilters = Object.freeze({
   dir: "all",
   period: "5y",
   scope: "all",
+  sameDates: false,
 });
+
+const FUND_KINDS: readonly ExcludeKind[] = ["etf", "etn"];
+
+const isUsualExclude = (exclude: readonly ExcludeKind[] | undefined): boolean =>
+  exclude === undefined || (exclude.length === FUND_KINDS.length && FUND_KINDS.every((kind) => exclude.includes(kind)));
 
 export function caseKeyOf(code: string, end: KstDate): CaseKey {
   return `${code}@${end}`;
@@ -35,7 +42,8 @@ export function countNonDefaultDetailFilters(filters: SimilarWindowFilters): num
   if (filters.dir !== DEFAULT_SIMILAR_FILTERS.dir) count += 1;
   if (filters.period !== DEFAULT_SIMILAR_FILTERS.period) count += 1;
   if (filters.scope !== DEFAULT_SIMILAR_FILTERS.scope) count += 1;
-  if (filters.exclude !== undefined && filters.exclude.length > 0) count += 1;
+  if (filters.sameDates) count += 1;
+  if (!isUsualExclude(filters.exclude)) count += 1;
   return count;
 }
 
@@ -170,7 +178,7 @@ export function relaxationActions(filters: SimilarWindowFilters): RelaxationOpti
     actions.push({ id: "scope-all", label: "전 종목으로", patch: { scope: "all" } });
   }
   if (filters.scope !== "self" && filters.exclude !== undefined && filters.exclude.length > 0) {
-    actions.push({ id: "exclude-off", label: "제외한 종류도 넣어서", patch: { exclude: undefined } });
+    actions.push({ id: "exclude-off", label: "제외한 종류도 넣어서", patch: { exclude: [] } });
   }
   if (filters.period !== "5y") {
     actions.push({ id: "period-5y", label: "5년으로", patch: { period: "5y" } });

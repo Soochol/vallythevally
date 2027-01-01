@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, type UIEvent } from "react";
+import { memo, useEffect, useId, useRef, type UIEvent } from "react";
+import type { SavedMiniBar } from "../../api/generated/SavedMiniBar";
 import type { SimilarWindowFilters } from "../../api/generated/SimilarWindowFilters";
 import type { SearchSession, SimilarSort, VisibleMatchRow } from "../../stores/similar";
 import { formatShortDate, formatShortStartDate, relaxationActions, type CaseKey } from "../../stores/similarExplain";
@@ -6,6 +7,8 @@ import { StarIcon } from "../../ui/icons";
 import { useSlidingPlate } from "../overlay/slidingPlate";
 import { Segmented } from "../ui/Segmented";
 import { TextButton, WindowToolbar } from "../ui/WindowRows";
+import { MiniCandles } from "./MiniCandles";
+import { splitCandles } from "./patternCandles";
 
 interface SimilarMatchListProps {
   readonly session: SearchSession;
@@ -188,6 +191,16 @@ export function SimilarMatchList({
   );
 }
 
+interface CaseThumbProps {
+  readonly match: VisibleMatchRow["match"];
+  readonly saved: readonly SavedMiniBar[] | undefined;
+}
+
+const CaseThumb = memo(function CaseThumb({ match, saved }: CaseThumbProps) {
+  const { core } = splitCandles(match.bars, saved, match.coreStartIndex);
+  return <MiniCandles className="sim-row-thumb" miniBars={core} coreStartIndex={0} width={56} height={34} />;
+});
+
 type CaseRowsProps = Pick<SimilarMatchListProps, "rows" | "cursorIndex" | "shownKey" | "leaves" | "onSelect" | "onToggleBookmark"> & {
   readonly listId: string;
 };
@@ -221,6 +234,7 @@ function CaseRows({ listId, rows, cursorIndex, shownKey, leaves, onSelect, onTog
             className="sim-row"
             onClick={() => onSelect(row)}
           >
+            <CaseThumb match={match} saved={row.extraMeta?.miniBars} />
             <span className="sim-row-name">{match.name}</span>
             {row.isNew && <span className="win-tag" data-testid="similar-badge-new">NEW</span>}
             {row.isSavedOnly && <span className="win-tag" data-testid="similar-badge-saved">저장 당시</span>}

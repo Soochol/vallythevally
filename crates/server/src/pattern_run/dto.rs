@@ -12,7 +12,7 @@ pub use pattern::{
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::api::{self, KstDate, SimilarWindowFilters};
+use crate::api::{self, ExcludeKind, KstDate, SimilarWindowFilters};
 
 #[derive(Debug, Clone, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -22,6 +22,9 @@ pub enum PatternReferenceInput {
         code: String,
         start: KstDate,
         end: KstDate,
+        #[serde(default, rename = "barCount")]
+        #[ts(optional)]
+        bar_count: Option<u32>,
     },
     Features {
         #[serde(default)]
@@ -136,6 +139,9 @@ pub struct PatternMatchItem {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct PatternSimilarResponse {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<ExcludeKind>>", optional)]
+    pub exclude: Vec<ExcludeKind>,
     #[ts(type = "number")]
     pub generation: u64,
     pub last_day: Option<KstDate>,
@@ -147,6 +153,7 @@ pub struct PatternSimilarResponse {
 }
 
 pub(super) struct PatternSimilarResult {
+    pub exclude: Vec<ExcludeKind>,
     pub generation: u64,
     pub last_day: Option<KstDate>,
     pub reference: Arc<PatternReferenceSummary>,
@@ -158,6 +165,7 @@ pub(super) struct PatternSimilarResult {
 impl PatternSimilarResult {
     pub(super) fn to_response(&self, cached: bool) -> PatternSimilarResponse {
         PatternSimilarResponse {
+            exclude: self.exclude.clone(),
             generation: self.generation,
             last_day: self.last_day,
             reference: self.reference.clone(),

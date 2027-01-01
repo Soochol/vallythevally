@@ -13,7 +13,7 @@ use super::index::StockBarIndicators;
 use super::request::{ParsedReference, ParsedRequest};
 use super::{FIVE_YEARS_BARS, ONE_YEAR_BARS, SEARCH_MAX_THREADS, THREE_YEARS_BARS, TWO_YEARS_BARS};
 use crate::api::{
-    self, SimilarDirectionFilter, SimilarPeriodFilter, SimilarScopeFilter, SimilarSlopeFilter,
+    self, ExcludeKind, SimilarDirectionFilter, SimilarPeriodFilter, SimilarScopeFilter, SimilarSlopeFilter,
     SimilarVolumeFilter, SimilarWindowFilters,
 };
 use crate::compute_gate::{Stop, locked};
@@ -36,6 +36,28 @@ struct ResolvedReference {
     end: Option<api::KstDate>,
 }
 
+const FUNDS: [ExcludeKind; 2] = [ExcludeKind::Etf, ExcludeKind::Etn];
+
+fn applied_exclude(edition: &Edition, filters: &SimilarWindowFilters, reference_stock: Option<usize>) -> Vec<ExcludeKind> {
+    match &filters.exclude {
+        Some(kinds) => kinds.clone(),
+        None if reference_stock.is_some_and(|stock| edition.is_any_kind(stock, &FUNDS)) => Vec::new(),
+        None => FUNDS.to_vec(),
+    }
+}
+
+fn latest_bars(cells: &[u32], calendar: &[KstDate], end: KstDate, bar_count: u32) -> Option<(usize, usize)> {
+    let held = cells.partition_point(|&c| calendar[c as usize] <= end);
+    let start_bar = held.checked_sub(bar_count as usize)?;
+    Some((start_bar, held.checked_sub(1)?))
+}
+
+fn cells_between(calendar: &[KstDate], start: KstDate, end: KstDate) -> Option<(u32, u32)> {
+    let first = calendar.partition_point(|&d| d < start);
+    let last = calendar.partition_point(|&d| d <= end).checked_sub(1)?;
+    (first <= last).then_some((first as u32, last as u32))
+}
+
 fn find_bar_by_date(cells: &[u32], calendar: &[KstDate], target: KstDate) -> Option<usize> {
     cells.binary_search_by_key(&target, |&c| calendar[c as usize]).ok()
 }
@@ -47,7 +69,7 @@ fn resolve_reference(
     reference: &ParsedReference,
 ) -> Result<ResolvedReference, ApiFailure> {
     match reference {
-        ParsedReference::Bars { code, start, end } => {
+        ParsedReference::Bars { code, start, end, bar_count } => {
             let Some(stock_idx) = edition.stock_position(code) else {
                 return Err(ApiFailure::new(api::ApiErrorCode::NotFound, format!("메모리 판에 없는 종목입니다: {}", code.as_str())));
             };
@@ -57,10 +79,16 @@ fn resolve_reference(
             let Some(series) = index.stock(stock_idx) else {
                 return Err(ApiFailure::new(api::ApiErrorCode::NotFound, format!("패턴 인덱스에 없는 종목입니다: {}", code.as_str())));
             };
-            let Some(start_bar) = find_bar_by_date(series.cells(), calendar, *start) else {
+            let after_last_day = edition.last_day().is_some_and(|last| *end > last);
+            let latest = bar_count
+                .filter(|_| after_last_day)
+                .and_then(|count| latest_bars(series.cells(), calendar, *end, count))
+                .map(|(first, last)| (calendar[series.cells()[first] as usize], calendar[series.cells()[last] as usize]));
+            let (start, end) = latest.unwrap_or((*start, *end));
+            let Some(start_bar) = find_bar_by_date(series.cells(), calendar, start) else {
                 return Err(ApiFailure::new(api::ApiErrorCode::NotFound, format!("기준 시작일에 해당하는 일봉이 없습니다: {} ({start})", code.as_str())));
             };
-            let Some(end_bar) = find_bar_by_date(series.cells(), calendar, *end) else {
+            let Some(end_bar) = find_bar_by_date(series.cells(), calendar, end) else {
                 return Err(ApiFailure::new(api::ApiErrorCode::NotFound, format!("기준 종료일에 해당하는 일봉이 없습니다: {} ({end})", code.as_str())));
             };
             let pattern_ref = series
@@ -73,8 +101,8 @@ fn resolve_reference(
                 bar_range: Some((start_bar, end_bar)),
                 code: Some(code.as_str().to_string()),
                 name: Some(stock_name.to_string()),
-                start: Some(api::KstDate(*start)),
-                end: Some(api::KstDate(*end)),
+                start: Some(api::KstDate(start)),
+                end: Some(api::KstDate(end)),
             })
         }
         ParsedReference::Features { code, name, start, end, market, exclude_self, pattern_ref } => {
@@ -117,16 +145,17 @@ fn resolve_reference(
 fn resolve_scope(
     edition: &Edition,
     filters: &SimilarWindowFilters,
+    exclude: &[ExcludeKind],
     reference_stock: Option<usize>,
     reference_market: Option<api::Market>,
 ) -> Result<StockScope, ApiFailure> {
     let searched = |within: &dyn Fn(api::Market) -> bool| {
         (0..edition.stock_count())
-            .filter(|&s| edition.stock_info(s).is_some_and(|(_, _, m)| within(m)) && !edition.is_any_kind(s, &filters.exclude))
+            .filter(|&s| edition.stock_info(s).is_some_and(|(_, _, m)| within(m)) && !edition.is_any_kind(s, exclude))
             .collect()
     };
     match filters.scope {
-        SimilarScopeFilter::All if filters.exclude.is_empty() => Ok(StockScope::All),
+        SimilarScopeFilter::All if exclude.is_empty() => Ok(StockScope::All),
         SimilarScopeFilter::All => Ok(StockScope::Subset(searched(&|_| true))),
         SimilarScopeFilter::SelfOnly => {
             let Some(stock_idx) = reference_stock else {
@@ -146,6 +175,7 @@ fn resolve_scope(
 fn build_search_filters(
     filters: &SimilarWindowFilters,
     cell_range: Option<(u32, u32)>,
+    excluded_cells: Option<(u32, u32)>,
     stock_scope: StockScope,
 ) -> SearchFilters {
     SearchFilters {
@@ -168,6 +198,7 @@ fn build_search_filters(
             SimilarDirectionFilter::Any => DirectionMatch::Any,
         },
         cell_range,
+        excluded_cells,
         stock_scope,
     }
 }
@@ -176,9 +207,11 @@ fn empty_result(
     edition: &Edition,
     last_day: Option<api::KstDate>,
     reference: Arc<PatternReferenceSummary>,
+    exclude: Vec<ExcludeKind>,
     started: Instant,
 ) -> PatternSimilarResult {
     PatternSimilarResult {
+        exclude,
         generation: edition.generation(),
         last_day,
         reference,
@@ -214,7 +247,12 @@ pub(super) fn compute(
     };
 
     let resolved = resolve_reference(edition, index, calendar, &parsed.reference).map_err(ComputeError::Api)?;
-    let stock_scope = resolve_scope(edition, &parsed.filters, resolved.stock_index, resolved.market)
+    let exclude = applied_exclude(edition, &parsed.filters, resolved.stock_index);
+    let reference_cells = match (resolved.start, resolved.end) {
+        (Some(start), Some(end)) if !parsed.filters.same_dates => cells_between(calendar, start.0, end.0),
+        _ => None,
+    };
+    let stock_scope = resolve_scope(edition, &parsed.filters, &exclude, resolved.stock_index, resolved.market)
         .map_err(ComputeError::Api)?;
 
     let mut stock_indicators: HashMap<usize, StockBarIndicators> = HashMap::new();
@@ -245,7 +283,7 @@ pub(super) fn compute(
 
     let last_day = edition.last_day().map(api::KstDate);
     let Some(until_cell) = resolve_until_cell(calendar, parsed.until_date) else {
-        return Ok(empty_result(edition, last_day, reference_summary, started));
+        return Ok(empty_result(edition, last_day, reference_summary, exclude, started));
     };
 
     let min_cell = match parsed.filters.period {
@@ -254,7 +292,7 @@ pub(super) fn compute(
         SimilarPeriodFilter::ThreeYears => until_cell.saturating_sub(THREE_YEARS_BARS),
         SimilarPeriodFilter::FiveYears => until_cell.saturating_sub(FIVE_YEARS_BARS),
     };
-    let search_filters = build_search_filters(&parsed.filters, Some((min_cell as u32, until_cell as u32)), stock_scope);
+    let search_filters = build_search_filters(&parsed.filters, Some((min_cell as u32, until_cell as u32)), reference_cells, stock_scope);
     let scoring = ScoringConfig {
         min_score: parsed.min_score(),
         max_results: parsed.max_results as usize,
@@ -316,6 +354,7 @@ pub(super) fn compute(
     }
 
     Ok(PatternSimilarResult {
+        exclude,
         generation: edition.generation(),
         last_day,
         reference: reference_summary,

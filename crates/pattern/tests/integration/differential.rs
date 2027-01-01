@@ -782,6 +782,7 @@ fn fast_engine_matches_naive_reference_across_window_lengths_and_filters() {
             volume: VolumeFilter::Similar,
             direction: DirectionMatch::Any,
             cell_range: Some((580, 720)),
+            excluded_cells: None,
             stock_scope: StockScope::Subset(vec![0, 2, 4, 7, 11, 2]),
         },
         SearchFilters {

@@ -160,7 +160,7 @@ export interface SearchFeaturesOptions {
 
 interface SimilarStoreState {
   windows: Record<WindowId, SimilarWindowEntry>;
-  searchByBars(winId: WindowId, ref: { code: string; start: KstDate; end: KstDate }, opts?: SearchBarsOptions): Promise<SearchSession | null>;
+  searchByBars(winId: WindowId, ref: { code: string; start: KstDate; end: KstDate; barCount?: number }, opts?: SearchBarsOptions): Promise<SearchSession | null>;
   searchByFeatures(
     winId: WindowId,
     input: {
@@ -415,7 +415,7 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
       const keepBookmarks = opts.keepBookmarks ?? refine;
       return runSearch(
         winId,
-        { kind: "bars", code: ref.code, start: ref.start, end: ref.end },
+        { kind: "bars", code: ref.code, start: ref.start, end: ref.end, ...(ref.barCount === undefined ? {} : { barCount: ref.barCount }) },
         filters,
         (prev, res) => {
           const prior = prev.session;
@@ -432,6 +432,7 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
             lastDay: res.lastDay,
             elapsedMs: res.elapsedMs,
             cached: res.cached,
+            excluded: res.exclude ?? [],
             cursorKey: refined.cursorKey,
             scrollTop: 0,
             bookmarks: keepBookmarks && prior ? [...prior.bookmarks] : [],
@@ -513,6 +514,7 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
           lastDay: res.lastDay,
           elapsedMs: res.elapsedMs,
           cached: res.cached,
+          excluded: res.exclude ?? [],
           cursorKey: refined.cursorKey,
           scrollTop: 0,
           bookmarks,

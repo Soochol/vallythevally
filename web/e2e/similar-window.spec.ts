@@ -205,27 +205,35 @@ test("머리의 모양 이름을 끌면 목록 없이 창이 옮겨지고 누르
   await expect(page.getByTestId("similar-library-popover")).toBeVisible();
 });
 
-test("찾는 조건에서 종류를 제외하면 뺀 채로 다시 찾고, 모두 끄거나 이 종목만 보면 보내지 않는다", async ({ page, scenario }) => {
+test("처음에는 ETF와 ETN을 빼고 찾고, 종류와 같은 날짜를 조건에서 바꾸면 그대로 다시 찾는다", async ({ page, scenario }) => {
   setSamsungChart(scenario);
   const seen: PatternSimilarRequest[] = [];
   scenario.on("/api/patterns/similar", (request) => {
-    seen.push(request.postDataJSON() as PatternSimilarRequest);
-    return { body: makeSimilarResponse(MATCHES) };
+    const sent = request.postDataJSON() as PatternSimilarRequest;
+    seen.push(sent);
+    return { body: { ...makeSimilarResponse(MATCHES), exclude: sent.filters?.exclude ?? ["etf", "etn"] } };
   });
   await openWithResults(page);
+  expect(seen.at(-1)?.filters?.exclude).toBeUndefined();
+  await expect(page.getByTestId("similar-detail-badge")).toHaveCount(0);
   await page.getByTestId("similar-detail-toggle").click();
   const panel = page.getByTestId("similar-detail-panel");
   const etf = panel.getByRole("switch", { name: "ETF 제외" });
-  await expect(etf).toHaveAttribute("aria-checked", "false");
-  await panel.getByRole("switch", { name: "우선주 제외" }).click();
-  await etf.click();
+  const etn = panel.getByRole("switch", { name: "ETN 제외" });
   await expect(etf).toHaveAttribute("aria-checked", "true");
-  await expect.poll(() => seen.at(-1)?.filters?.exclude).toEqual(["etf", "preferred"]);
-  await expect(page.getByTestId("similar-detail-badge")).toHaveText("1");
-  await etf.click();
+  await expect(etn).toHaveAttribute("aria-checked", "true");
   await panel.getByRole("switch", { name: "우선주 제외" }).click();
-  await expect.poll(() => seen.at(-1)?.filters?.exclude).toBeUndefined();
+  await expect.poll(() => seen.at(-1)?.filters?.exclude).toEqual(["etf", "preferred", "etn"]);
+  await expect(page.getByTestId("similar-detail-badge")).toHaveText("1");
+  await panel.getByRole("switch", { name: "우선주 제외" }).click();
   await expect(page.getByTestId("similar-detail-badge")).toHaveCount(0);
+  await etf.click();
+  await etn.click();
+  await expect.poll(() => seen.at(-1)?.filters?.exclude).toEqual([]);
+  await expect(etf).toHaveAttribute("aria-checked", "false");
+  await panel.getByTestId("similar-same-dates-on").click();
+  await expect.poll(() => seen.at(-1)?.filters?.sameDates).toBe(true);
+  await expect(page.getByTestId("similar-detail-badge")).toHaveText("2");
   await panel.getByTestId("similar-scope-self").click();
   await expect(etf).toBeDisabled();
 });

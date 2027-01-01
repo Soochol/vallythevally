@@ -46,6 +46,7 @@ describe("leavesUnder", () => {
     ["길이", { dtw: false }, { dtwShift: 1 }],
     ["모든 봉 색", { dir: "all" }, { dirMismatches: 1 }],
     ["종목", { scope: "self" }, { code: "000660" }],
+    ["같은 날짜", { sameDates: false }, { start: "2026-11-06", end: "2026-11-12" }],
     ["기간", { period: "1y" }, { end: "2025-11-05" }],
   ])("%s 조건을 좁히면 어긋나는 사례만 빠진다", (_, patch, differing) => {
     expect(leaves(patch)).toBe(false);

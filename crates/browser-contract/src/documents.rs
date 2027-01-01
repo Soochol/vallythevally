@@ -459,9 +459,12 @@ pub struct SimilarWindowFilters {
     pub dir: SimilarDirectionFilter,
     pub period: SimilarPeriodFilter,
     pub scope: SimilarScopeFilter,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[ts(as = "Option<Vec<ExcludeKind>>", optional)]
-    pub exclude: Vec<ExcludeKind>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub same_dates: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub exclude: Option<Vec<ExcludeKind>>,
 }
 
 impl Default for SimilarWindowFilters {
@@ -477,7 +480,8 @@ impl Default for SimilarWindowFilters {
             dir: SimilarDirectionFilter::All,
             period: SimilarPeriodFilter::FiveYears,
             scope: SimilarScopeFilter::All,
-            exclude: Vec::new(),
+            same_dates: false,
+            exclude: None,
         }
     }
 }
