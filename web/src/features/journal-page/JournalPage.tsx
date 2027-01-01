@@ -5,7 +5,7 @@ import type { TradingExecution } from "../../api/generated/TradingExecution";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { useOrdersStatus } from "../../session/system";
 import { useQueryClient } from "@tanstack/react-query";
-import { addDays, MAX_CACHED_DAYS_PER_ACCOUNT } from "../../journal/historyPlan";
+import { addDays, isWeekday, MAX_CACHED_DAYS_PER_ACCOUNT } from "../../journal/historyPlan";
 import { missesSoldDay, realizedWindows, type DayRange } from "../../journal/realizedSales";
 import { useEntryContexts, useTradingExecutionHistory } from "../../journal/journalQueries";
 import { useExecutionForensics } from "../../journal/tradingApi";
@@ -38,6 +38,7 @@ import {
 import { combineDayExecutionsWithForensics, normalizeDayString } from "./journalNotes";
 import { buildPatternReadings, patternIndexOf, type PatternStatus } from "./journalPatternModel";
 import { useJournalStore } from "./journalStore";
+import { useJournalTags, withoutRemovedTags } from "./journalTags";
 import type { JournalTrade } from "./journalTypes";
 import { openSales, salesMatchingFilters, summaryWithSales, withRealizedCosts, type OpenSale, type SaleStatus } from "./realizedTrades";
 import { matchesQuick } from "./review";
@@ -64,6 +65,7 @@ const NO_TRADES: readonly JournalTrade[] = [];
 const BUY_LOOKBACK_DAYS = 14;
 const AUTO_FILL_DAYS = { income: 45, rules: 100, studio: 45 } as const;
 const RULES_MONTHS = 3;
+const INCOME_LOOKBACK_DAYS = 365;
 const PAGE_TITLE: Readonly<Record<JournalTab, string>> = { studio: "매매 복기", review: "복기 분석", analytics: "수익 현황" };
 
 function daysAround(picked: string | null): readonly DayRange[] | null {
@@ -151,6 +153,17 @@ function JournalContent({ tab, publicMode, desktop }: ContentProps) {
   const fallbackToday = useMemo(() => todayKstIso(), []);
   const [openedDayFor, setOpenedDayFor] = useState("");
   const incomePeriod = useJournalStore((s) => s.income);
+  const incomePicked = useJournalStore((s) => s.incomePicked);
+  const openIncomeMonth = useJournalStore((s) => s.openIncomeMonth);
+  const seeksSoldMonth = showsIncome && !demoMode && !incomePicked;
+  const [soldMonthFar, setSoldMonthFar] = useState(false);
+  const returnIncomeToThisMonth = useJournalStore((s) => s.returnIncomeToThisMonth);
+  useLayoutEffect(() => {
+    if (!showsIncome || demoMode) return;
+    setSoldMonthFar(false);
+    returnIncomeToThisMonth();
+  }, [showsIncome, demoMode, accountKey, returnIncomeToThisMonth]);
+  const { removedKeys } = useJournalTags();
   const firstFillDay = addDays(fallbackToday, 1 - MAX_CACHED_DAYS_PER_ACCOUNT);
   const fillsFrom = demoMode ? firstDemoDay(fallbackToday) : firstFillDay;
   const income = useMemo(() => (showsIncome ? incomeRange(incomePeriod, OLDEST_PICKABLE_DAY, fallbackToday) : null), [showsIncome, incomePeriod, fallbackToday]);
@@ -190,8 +203,11 @@ function JournalContent({ tab, publicMode, desktop }: ContentProps) {
   const [shownCode, setShownCode] = useState<string | null>(null);
   const [allFillsScope, setAllFillsScope] = useState<string | null>(null);
   const realizedRange = useMemo<DayRange | null>(
-    () => income ?? (ownRange === null && period.type === "range" ? [period.anchor, period.end] : historyRange),
-    [income, ownRange, period, historyRange],
+    () => {
+      if (income !== null) return seeksSoldMonth && soldMonthFar ? [addDays(fallbackToday, -INCOME_LOOKBACK_DAYS), income[1]] : income;
+      return ownRange === null && period.type === "range" ? [period.anchor, period.end] : historyRange;
+    },
+    [income, seeksSoldMonth, soldMonthFar, fallbackToday, ownRange, period, historyRange],
   );
   const windows = useMemo(() => realizedWindows(accountRef, realizedRange, fallbackToday), [accountRef, realizedRange, fallbackToday]);
   const { data: realizedSales, failed: realizedFailed } = useRealizedSales(accountRef, windows, historyEnabled, fallbackToday);
@@ -310,7 +326,7 @@ function JournalContent({ tab, publicMode, desktop }: ContentProps) {
     refetch: refetchHistory,
   });
 
-  const demoTrades = useMemo(() => (demoMode ? generateDemoTrades(today, firstDemoDay(today)) : NO_TRADES), [demoMode, today]);
+  const demoTrades = useMemo(() => (demoMode ? withoutRemovedTags(generateDemoTrades(today, firstDemoDay(today)), removedKeys) : NO_TRADES), [demoMode, today, removedKeys]);
   const historySettled = demoMode || (historyResult !== undefined && !historyFetching && pendingFromServer === 0);
   useEffect(() => {
     if (anchorTouched || ownRange !== null) return;
@@ -346,8 +362,21 @@ function JournalContent({ tab, publicMode, desktop }: ContentProps) {
 
   const realTrades = useMemo(() => {
     const trades = fillRuns(mergedHistory, received).flatMap((run) => buildRoundTrips(run)).sort((left, right) => left.exitOrd - right.exitOrd);
-    return withRealizedCosts(trades, [...symbolHistory.sales, ...(realizedSales ?? [])]);
-  }, [mergedHistory, received, realizedSales, symbolHistory.sales]);
+    return withoutRemovedTags(withRealizedCosts(trades, [...symbolHistory.sales, ...(realizedSales ?? [])]), removedKeys);
+  }, [mergedHistory, received, realizedSales, symbolHistory.sales, removedKeys]);
+
+  useEffect(() => {
+    if (!seeksSoldMonth || income === null || realizedSales === undefined) return;
+    const [from, to] = income;
+    if (realizedSales.some(({ day }) => day >= from && day <= to) || realTrades.some(({ exitDay }) => exitDay >= from && exitDay <= to)) return;
+    if (to >= fallbackToday && isWeekday(fallbackToday)) {
+      if (accumulated.accountKey !== accountKey || !accumulated.received.has(fallbackToday)) return;
+      if (accumulated.days.get(fallbackToday)?.some(({ side }) => side === "sell") === true) return;
+    }
+    const lastSold = realizedSales.map(({ day }) => day).filter((day) => day < from).sort().at(-1);
+    if (lastSold !== undefined) openIncomeMonth(lastSold);
+    else setSoldMonthFar(true);
+  }, [seeksSoldMonth, income, realizedSales, realTrades, accumulated, accountKey, fallbackToday, openIncomeMonth]);
   const allTrades = demoMode ? demoTrades : realTrades;
   const held = useHeldTrades({
     accountRef,
@@ -358,7 +387,7 @@ function JournalContent({ tab, publicMode, desktop }: ContentProps) {
     viewedSettled: historySettled && !fillsOnDemand,
     today,
   });
-  const heldNow = demoMode ? NO_TRADES : held.trades;
+  const heldNow = useMemo(() => (demoMode ? NO_TRADES : withoutRemovedTags(held.trades, removedKeys)), [demoMode, held.trades, removedKeys]);
   const reviewable = useMemo(() => [...realTrades, ...heldNow], [realTrades, heldNow]);
 
   const allSales = useMemo(() => (demoMode || realizedSales === undefined ? NO_SALES : openSales(realTrades, realizedSales)), [demoMode, realizedSales, realTrades]);

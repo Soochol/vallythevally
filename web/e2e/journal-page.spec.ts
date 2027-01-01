@@ -425,7 +425,7 @@ test("과거일 분봉 점프가 비어 있으면 당일 봉이나 합성 봉을
   await expect(page.getByTestId("journal-candle-chart")).toHaveAttribute("data-bar-count", "0");
 });
 
-test("여러 날 매매한 종목은 한 줄로 묶고 기간과 상관없이 모든 매매를 차트와 체결 내역에 보인다", async ({ page, context, scenario, kiwoom, gateway }) => {
+test("여러 날 매매한 종목은 한 줄로 묶고 기간과 상관없이 모든 매매를 차트와 매매 내역에 보이며, 고른 매매는 그날 분봉으로 편다", async ({ page, context, scenario, kiwoom, gateway }) => {
   const groupedDays: readonly HistoryDayFixture[] = [
     {
       day: "2026-11-02",
@@ -464,25 +464,36 @@ test("여러 날 매매한 종목은 한 줄로 묶고 기간과 상관없이 �
   await expect(chart).toHaveAttribute("data-tf", "D");
   await expect(page.getByTestId("journal-detail-when")).toHaveText("지금까지 3번 매매");
   await expect(page.getByTestId("journal-replay-open")).toHaveText("▶ 11.03 호가 복기");
-  const memos = page.getByTestId("journal-symbol-memos");
-  await expect(memos.getByRole("button")).toHaveCount(3);
-
+  const rounds = page.getByTestId("journal-round-row");
+  await expect(rounds).toHaveCount(3);
+  await expect(rounds.first()).toContainText("11.03 13:12");
+  await expect(rounds.first()).toContainText("55,600 → 54,800");
+  await expect(rounds.first()).toContainText("28분");
   const fills = page.locator(".jrn-fills tbody tr");
-  const oldest = fills.last();
-  await oldest.hover();
-  await expect(oldest).toHaveAttribute("data-fill-highlighted", "true");
-  await oldest.click();
+  await expect(fills).toHaveCount(0);
+
+  await rounds.last().click();
+  await expect(rounds.last()).toHaveAttribute("aria-expanded", "true");
+  await expect(chart).toHaveAttribute("data-tf", "3");
   await expect(page.getByTestId("journal-replay-open")).toHaveText("▶ 11.02 호가 복기");
   await expect(chart).toHaveAttribute("data-trade-count", "3");
-  await expect(fills.first()).toHaveAttribute("data-other", "");
-  await expect(oldest).not.toHaveAttribute("data-other", /.*/);
+  await expect(fills).toHaveCount(2);
+  await fills.last().hover();
+  await expect(fills.last()).toHaveAttribute("data-fill-highlighted", "true");
   await page.getByTestId("journal-memo-input").fill("첫날 돌파 진입");
   await expect(page.getByTestId("journal-memo-input")).toHaveValue("첫날 돌파 진입");
   await page.getByTestId("journal-memo-input").blur();
 
   await page.getByTestId("journal-show-all").click();
-  await expect(memos).toContainText("첫날 돌파 진입");
+  await expect(rounds.last()).toContainText("첫날 돌파 진입");
   await expect(page.getByTestId("journal-show-all")).toHaveCount(0);
+  await expect(chart).toHaveAttribute("data-tf", "D");
+
+  await rounds.first().click();
+  await expect(page.getByTestId("journal-memo-input")).toBeVisible();
+  await rounds.first().click();
+  await expect(page.getByTestId("journal-memo-input")).toHaveCount(0);
+  await expect(chart).toHaveAttribute("data-tf", "D");
 
   await page.getByRole("group", { name: "기간 단위" }).getByRole("button", { name: "일", exact: true }).click();
   await expect(lunit).toHaveAttribute("data-group-count", "2");
@@ -513,7 +524,7 @@ test("같은 날 KRX+NXT 로 나눠 매매한 종목은 combined 거래소로 �
   await expect(page.getByTestId("journal-candle-chart")).toHaveAttribute("data-trade-count", "2");
   await expect.poll(() => requestedVenues.includes("combined")).toBe(true);
 
-  await page.getByTestId("journal-symbol-memos").getByRole("button").first().click();
+  await page.getByTestId("journal-round-row").first().click();
   await expect(page.getByTestId("journal-show-all")).toBeVisible();
   await expect(page.getByTestId("journal-candle-chart")).toHaveAttribute("data-trade-count", "2");
   expect(new Set(requestedVenues)).toEqual(new Set(["combined"]));

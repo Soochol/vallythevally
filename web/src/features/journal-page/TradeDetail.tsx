@@ -2,6 +2,7 @@ import { SymbolMark } from "../list/SymbolMark";
 import { Segmented } from "../ui/Segmented";
 import { dayShortLabel, formatMinutes, formatPct, formatWon, toneClass } from "./journalEngine";
 import { JOURNAL_TFS, type JournalTf, type JournalTrade } from "./journalTypes";
+import type { StudioReplay } from "./replay/useStudioReplay";
 import type { SymbolRow } from "./symbolRows";
 import type { SymbolHistoryStatus } from "./useSymbolHistory";
 
@@ -30,7 +31,7 @@ function timeline(trade: JournalTrade, soldAlongside: number): string {
   return `${bought} → ${sold} · ${quantity}`;
 }
 
-export function TradeDetailHead({ row, trade, tradeCount, history, totals, tf, onTf, soldAlongside, onShowAll }: {
+export function TradeDetailHead({ row, trade, tradeCount, history, totals, tf, onTf, soldAlongside, onShowAll, replay }: {
   readonly row: SymbolRow;
   readonly trade: JournalTrade | null;
   readonly tradeCount: number;
@@ -40,6 +41,7 @@ export function TradeDetailHead({ row, trade, tradeCount, history, totals, tf, o
   readonly onTf: (tf: JournalTf) => void;
   readonly soldAlongside: number;
   readonly onShowAll: (() => void) | null;
+  readonly replay: Pick<StudioReplay, "open" | "day" | "show">;
 }) {
   const told = trade ?? (row.held ? (row.trades[0] ?? null) : null);
   const nxt = (trade === null ? row.trades : [trade]).some(({ venue }) => venue === "nxt");
@@ -65,6 +67,11 @@ export function TradeDetailHead({ row, trade, tradeCount, history, totals, tf, o
           <span className={toned(totals.retPct)}>{formatPct(totals.retPct)}</span>
         </div>
         <Segmented label="봉 주기" mode="pressed" size="sm" value={tf} options={JOURNAL_TFS.map(({ tf: value, label }) => ({ value, label }))} onChange={onTf} />
+        {!replay.open && (
+          <button type="button" className="btn" data-testid="journal-replay-open" disabled={replay.day === null} onClick={replay.show}>
+            {replay.day === null ? "▶ 호가 복기" : `▶ ${dayShortLabel(replay.day)} 호가 복기`}
+          </button>
+        )}
       </div>
     </div>
   );

@@ -33,7 +33,7 @@ vi.mock("./JournalCandleChart", async (importOriginal) => {
   return {
     ...actual,
     JournalCandleChart: (props: Parameters<typeof actual.JournalCandleChart>[0]) => {
-      chartHighlight.orderNo = props.highlightFill?.orderNo ?? null;
+      chartHighlight.orderNo = (props.highlightFill ?? props.studio?.highlighted?.[0])?.orderNo ?? null;
       return createElement(actual.JournalCandleChart, props);
     },
   };

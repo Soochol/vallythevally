@@ -1,6 +1,6 @@
 import { computeTradeFocusRange, dayFocusRange, RIGHT_OFFSET_BARS, withDayOpen } from "./journalFocusRange";
 import { cutIndexAt, dayStartOf, fillsInOrder } from "./replay/moments";
-import { StudioTradeOverlay } from "./studioOverlay";
+import { markText, StudioTradeOverlay } from "./studioOverlay";
 import { synthesizeDemoBars } from "./demoBars";
 import {
   CandlestickSeries,
@@ -30,6 +30,7 @@ import { formatBarTime, formatTickMark, fromChartTime, isIntraday, toChartTime }
 import { PendingScroll } from "../../chart/timeAxis";
 import { attachChartPageZoomGuard } from "../../chart/wheelZoomGuard";
 import { subscribeTheme } from "../../persist/theme";
+import { usePointerTip } from "../overlay/usePointerTip";
 import { buildBarFillClusters, findBarIndexForFill, JournalTradeOverlay } from "./journalChartOverlay";
 import {
   dayShortLabel,
@@ -45,7 +46,8 @@ import { JOURNAL_TFS, TF_TO_PERIOD, type JournalBar, type JournalFill, type Jour
 const MAX_INITIAL_OLDER_PAGES = 10;
 
 const MAX_SINGLE_UPDATES = 240;
-const STUDIO_PRICE_MARGINS = { top: 0.2, bottom: 0.24 };
+const STUDIO_PRICE_MARGINS = { top: 0.14, bottom: 0.16 };
+const STUDIO_VOLUME_MARGINS = { top: 0.88, bottom: 0 };
 const REGULAR_OPEN_SECOND = 9 * 3600;
 const CLICK_SLOP_PX = 8;
 const DOUBLE_CLICK_MS = 250;
@@ -65,6 +67,7 @@ export interface ChartStudio {
   readonly replayDay: string | null;
   readonly picked: JournalTrade | null;
   readonly pickedFill: JournalFill | null;
+  readonly highlighted: readonly JournalFill[] | null;
 }
 
 interface Props {
@@ -87,6 +90,15 @@ interface LegendState {
   readonly chgPct: number;
   readonly fillNote: string;
   readonly fromAverage: number | null;
+}
+
+function positivePriceFormat() {
+  const base = axisPriceFormat("price", 1);
+  return {
+    ...base,
+    formatter: (value: number) => (value > 0 ? base.formatter(value) : ""),
+    tickmarksFormatter: (values: number[]) => base.tickmarksFormatter(values).map((label, index) => (values[index]! > 0 ? label : "")),
+  };
 }
 
 function findBarIndexByTime(bars: readonly JournalBar[], t: number): number {
@@ -227,6 +239,7 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
   const propsRef = useRef({ trades, tf, today, afterCost, highlightFill, studio, moment, onBars });
   propsRef.current = { trades, tf, today, afterCost, highlightFill, studio, moment, onBars };
 
+  const { tip, showTip, hideTip } = usePointerTip();
   const [legend, setLegend] = useState<LegendState | null>(null);
   const [chartNotice, setChartNotice] = useState<ChartNotice | null>(null);
   const [olderError, setOlderError] = useState(false);
@@ -319,7 +332,7 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
       tf: curTf,
       bars,
       at: now?.at ?? null,
-      highlightFill: curHighlight,
+      highlighted: propsRef.current.studio?.highlighted ?? null,
       picked: propsRef.current.studio?.picked ?? null,
       pickedFill: propsRef.current.studio?.pickedFill ?? null,
       replaying: (propsRef.current.studio?.replayDay ?? null) !== null,
@@ -377,6 +390,7 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
     }
     drawnCutRef.current = null;
     syncOverlay([]);
+    hideTip();
     daySepsRef.current?.sync();
     propsRef.current.onBars?.([]);
     setLegend(null);
@@ -448,7 +462,7 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
     chartRef.current = chart;
 
     const candle = chart.addSeries(CandlestickSeries, {
-      priceFormat: axisPriceFormat("price", 1),
+      priceFormat: positivePriceFormat(),
       lastValueVisible: false,
       priceLineVisible: false,
       upColor: tokens.candleUp,
@@ -468,7 +482,7 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
     });
     chart.priceScale("volume").applyOptions({
       visible: false,
-      scaleMargins: { top: 0.82, bottom: 0 },
+      scaleMargins: propsRef.current.studio === undefined ? { top: 0.82, bottom: 0 } : STUDIO_VOLUME_MARGINS,
     });
     volumeRef.current = volume;
 
@@ -521,7 +535,13 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
       const bars = barsRef.current;
       if (bars.length === 0) return;
       const { point } = param;
-      host.dataset.overFill = point !== undefined && studioOverlayRef.current?.pillAt(point.x, point.y) != null ? "true" : "false";
+      const mark = point === undefined ? null : (studioOverlayRef.current?.markAt(point.x, point.y) ?? null);
+      host.dataset.overFill = mark === null ? "false" : "true";
+      if (mark === null || point === undefined) hideTip();
+      else {
+        const { left, top } = host.getBoundingClientRect();
+        showTip({ clientX: left + point.x, clientY: top + point.y }, `${mark.cluster.barIdx}|${mark.cluster.side}|${propsRef.current.tf}`, () => markText(mark.cluster));
+      }
       if (param.time !== undefined && typeof param.time === "number") {
         const unixT = fromChartTime(param.time as UTCTimestamp);
         const idx = findBarIndexByTime(bars, unixT);
@@ -740,9 +760,9 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
       if (curStudio === undefined || bars.length === 0 || barsTfRef.current !== curTf) return;
       const rect = element.getBoundingClientRect();
       const x = event.clientX - rect.left;
-      const pill = studioOverlayRef.current?.pillAt(x, event.clientY - rect.top) ?? null;
-      if (pill !== null) {
-        curStudio.onSeekFill(pill.cluster.fills[0]!);
+      const mark = studioOverlayRef.current?.markAt(x, event.clientY - rect.top) ?? null;
+      if (mark !== null) {
+        curStudio.onSeekFill(mark.cluster.fills[0]!);
         return;
       }
       if (doubled || x > chart.timeScale().width()) return;
@@ -768,7 +788,7 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
 
   useEffect(() => {
     if (barsRef.current.length > 0 && barsTfRef.current === tf) syncOverlay(barsRef.current);
-  }, [trades, tf, afterCost, highlightFill, studio?.picked, studio?.pickedFill, studio?.replayDay]);
+  }, [trades, tf, afterCost, highlightFill, studio?.highlighted, studio?.picked, studio?.pickedFill, studio?.replayDay]);
 
   useEffect(() => {
     const bars = barsRef.current;
@@ -802,7 +822,8 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
       data-replay-at={moment === null ? undefined : Math.floor(moment.at)}
       onDoubleClick={focusTrades}
     >
-      <div ref={hostRef} className="jrn-chart-host" />
+      <div ref={hostRef} className="jrn-chart-host" onMouseLeave={hideTip} />
+      {tip}
       {legend !== null && (
         <div className="jrn-chart-legend">
           <span>{tfName}</span>

@@ -9,7 +9,8 @@ import { OLDEST_PICKABLE_DAY } from "./income/incomeModel";
 import { PeriodStep } from "./income/PeriodStep";
 import { periodOfRange } from "./pickedPeriod";
 import type { DayRange } from "../../journal/realizedSales";
-import { DEFAULT_TAGS, type JournalFilterKey, type JournalSummary } from "./journalTypes";
+import { useJournalTags } from "./journalTags";
+import type { JournalFilterKey, JournalSummary } from "./journalTypes";
 
 interface Props extends HistoryStatusProps {
   readonly periodLabel: string;
@@ -33,6 +34,8 @@ export function JournalTopBar({
 }: Props) {
   const period = useJournalStore((s) => s.period);
   const filters = useJournalStore((s) => s.filters);
+  const { shownKeys, nameOf } = useJournalTags();
+  const tagKeys = filters.tag === null || shownKeys.includes(filters.tag) ? shownKeys : [...shownKeys, filters.tag];
   const setPeriod = useJournalStore((s) => s.setPeriod);
   const setPeriodType = useJournalStore((s) => s.setPeriodType);
   const stepPeriod = useJournalStore((s) => s.stepPeriod);
@@ -86,7 +89,7 @@ export function JournalTopBar({
             label="태그 거르기"
             className="jrn-select"
             value={filters.tag ?? ""}
-            options={[{ value: "", label: "전체 태그" }, ...DEFAULT_TAGS.map((tg) => ({ value: tg, label: `#${tg}` }))]}
+            options={[{ value: "", label: "전체 태그" }, ...tagKeys.map((key) => ({ value: key, label: `#${nameOf(key)}` }))]}
             onChange={(next) => setFilter("tag", next === "" ? null : next)}
           />
           <div className="jrn-tokens" aria-label="적용된 조건">

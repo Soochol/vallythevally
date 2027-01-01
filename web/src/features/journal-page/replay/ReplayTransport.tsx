@@ -27,13 +27,7 @@ function FillMark({ fill, range, onPick }: { readonly fill: JournalFill; readonl
 export function ReplayTransport({ replay }: { readonly replay: StudioReplay }) {
   const at = useReplayAt(replay);
   const { range, source, fills } = replay;
-  if (!replay.open) {
-    return (
-      <div className="jrn-run" data-testid="journal-replay">
-        <button type="button" className="btn" data-testid="journal-replay-open" disabled={replay.day === null} onClick={replay.show}>{replay.day === null ? "▶ 호가 복기" : `▶ ${dayShortLabel(replay.day)} 호가 복기`}</button>
-      </div>
-    );
-  }
+  if (!replay.open) return null;
   const shownAt = at ?? range?.from ?? null;
   const ready = source !== "waiting" && range !== null;
   const byBars = source === "bars" || source === "failed";

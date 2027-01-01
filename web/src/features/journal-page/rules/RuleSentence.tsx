@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Menu } from "../../menu/Menu";
 import { Select } from "../../menu/Select";
+import { tagName } from "../journalTags";
 import { formatMinutes } from "../journalEngine";
 import { numberInRange, RULE_NUMBER_RANGE, RULE_TIME_CHOICES, type AddWhen, type NumberRange, type RuleSpec } from "./ruleModel";
 import { ADD_WHEN_LABEL, patternLabel } from "./ruleText";
@@ -114,7 +115,7 @@ export function RuleSentence({ spec, choices, onChange }: { spec: RuleSpec; choi
     case "tags":
       return (
         <>
-          <PickSeveral label="태그 고르기" picked={spec.tags} options={[...new Set([...choices.tags, ...spec.tags])].map((tag) => ({ value: tag, label: `#${tag}` }))} onChange={(tags) => onChange({ ...spec, tags })} />
+          <PickSeveral label="태그 고르기" picked={spec.tags} options={[...new Set([...choices.tags, ...spec.tags])].map((tag) => ({ value: tag, label: `#${tagName(tag)}` }))} onChange={(tags) => onChange({ ...spec, tags })} />
           <span>사지 않기</span>
         </>
       );

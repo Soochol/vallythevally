@@ -33,6 +33,15 @@ export function periodLabel(period: JournalPeriod, range: DayRange, today: strin
   return period.type === "range" ? pickedRangeText(range, OLDEST_PICKABLE_DAY, today) : formatPeriodLabel(period, range);
 }
 
+export function periodName(period: JournalPeriod, range: DayRange, today: string): string {
+  const thisYear = range[0].slice(0, 4) === today.slice(0, 4);
+  if (period.type === "day" && range[0] === today) return "오늘";
+  if (period.type === "week" && range[0] <= today && addDays(range[0], 6) >= today) return "이번 주";
+  if (period.type === "month" && thisYear) return `${Number(range[0].slice(5, 7))}월`;
+  if (period.type === "all") return "전체";
+  return periodLabel(period, range, today);
+}
+
 export function openingGrain(period: JournalPeriod): JournalPeriodGrain {
   if (period.type !== "range") return defaultPeriodGrain(period.type);
   return daysIn(rangeOf(period)) > DAILY_ROWS_MAX_DAYS ? "month" : "day";

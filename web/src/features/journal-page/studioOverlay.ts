@@ -9,8 +9,8 @@ import type {
   Time,
 } from "lightweight-charts";
 import { toChartTime } from "../../lib/time";
-import { type BarFillCluster, buildBarFillClusters, fillRoundedRect, findBarIndexForFill, type OverlayPalette, readOverlayPalette } from "./journalChartOverlay";
-import { clamp, dayShortLabel, formatWon } from "./journalEngine";
+import { type BarFillCluster, buildBarFillClusters, findBarIndexForFill, type OverlayPalette, readOverlayPalette } from "./journalChartOverlay";
+import { formatWon } from "./journalEngine";
 import type { JournalBar, JournalFill, JournalTf, JournalTrade } from "./journalTypes";
 import { cutIndexAt, momentOf } from "./replay/moments";
 
@@ -21,61 +21,43 @@ export interface StudioOverlayState {
   readonly tf: JournalTf;
   readonly bars: readonly JournalBar[];
   readonly at: number | null;
-  readonly highlightFill: JournalFill | null;
+  readonly highlighted: readonly JournalFill[] | null;
   readonly picked: JournalTrade | null;
   readonly pickedFill: JournalFill | null;
   readonly replaying: boolean;
 }
 
-export interface FillPill {
+export interface FillMark {
   readonly cluster: BarFillCluster;
   readonly x: number;
   readonly y: number;
-  readonly width: number;
-  readonly height: number;
 }
 
-interface PlacedPill extends FillPill {
-  readonly label: string;
-  readonly anchorX: number;
-  readonly anchorY: number;
-}
-
-const PILL_HEIGHT = 20;
-const PILL_PADDING = 7;
-const PILL_GAP = 14;
-const PILL_STEP = 24;
-const ARROW_HALF = 5;
-const ARROW_HEIGHT = 7;
+const MARK_GAP = 4;
+const MARK_HALF = 6;
+const MARK_HEIGHT = 9;
+const HIT_HALF = 10;
 const EDGE = 4;
 const AHEAD_ALPHA = 0.5;
 const DIMMED_ALPHA = 0.3;
-const RING_GAP = 2;
-const MAX_NUDGES = 8;
-
-const overlaps = (a: FillPill, b: FillPill): boolean =>
-  a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+const AXIS_LABEL_GAP = 20;
 
 const sameFill = (left: JournalFill, right: JournalFill): boolean =>
   left.side === right.side && left.orderNo === right.orderNo && momentOf(left) === momentOf(right);
 
-export function pillLabel(cluster: BarFillCluster, tf: JournalTf): string {
-  const side = cluster.side === "buy" ? "매수" : "매도";
-  const what = tf === "D" ? dayShortLabel(cluster.fills[0]!.day) : formatWon(cluster.vwap, false);
-  return `${side} ${what}${cluster.count > 1 ? ` · ${cluster.count}건` : ""}`;
+export function markText({ side, vwap, totalQty, count }: BarFillCluster): string {
+  const what = `${side === "buy" ? "매수" : "매도"} ${formatWon(vwap, false)} · ${totalQty.toLocaleString("ko-KR")}주`;
+  return count > 1 ? `${what} · ${count}건` : what;
 }
 
-export function settlePill(pill: FillPill, placed: readonly FillPill[], direction: -1 | 1, height: number): FillPill {
-  const movedBy = (steps: number): FillPill => ({ ...pill, y: clamp(pill.y + steps * PILL_STEP, EDGE, height - pill.height - EDGE) });
-  const free = (candidate: FillPill) => !placed.some((other) => overlaps(candidate, other));
-  for (const way of [direction, -direction]) {
-    for (let nudge = 0; nudge <= MAX_NUDGES; nudge += 1) {
-      const candidate = movedBy(way * nudge);
-      if (free(candidate)) return candidate;
-    }
-  }
-  return movedBy(direction * MAX_NUDGES);
+export function spreadLabels(buyY: number, sellY: number): readonly [buy: number, sell: number] {
+  const short = AXIS_LABEL_GAP - Math.abs(buyY - sellY);
+  if (short <= 0) return [buyY, sellY];
+  const shift = (sellY <= buyY ? short : -short) / 2;
+  return [buyY + shift, sellY - shift];
 }
+
+type Side = "buy" | "sell";
 
 export class StudioTradeOverlay implements ISeriesPrimitive<Time> {
   private chart: IChartApi | null = null;
@@ -83,21 +65,12 @@ export class StudioTradeOverlay implements ISeriesPrimitive<Time> {
   private requestUpdate: (() => void) | null = null;
   private state: StudioOverlayState | null = null;
   private clusters: readonly BarFillCluster[] = [];
-  private pills: readonly FillPill[] = [];
+  private marks: readonly FillMark[] = [];
   private palette: OverlayPalette = readOverlayPalette();
   private readonly views: readonly IPrimitivePaneView[] = [
     { zOrder: () => "top", renderer: () => ({ draw: (target) => this.draw(target) }) },
   ];
-  private readonly axisViews: readonly ISeriesPrimitiveAxisView[] = [
-    {
-      coordinate: () => this.averageY() ?? -100,
-      text: () => formatWon(this.averagePrice() ?? 0, false),
-      textColor: () => this.palette.raised,
-      backColor: () => this.palette.text2,
-      visible: () => this.averageY() !== null,
-      tickVisible: () => false,
-    },
-  ];
+  private readonly axisViews: readonly ISeriesPrimitiveAxisView[] = [this.axisView("buy"), this.axisView("sell")];
 
   attached({ chart, series, requestUpdate }: SeriesAttachedParameter<Time>): void {
     this.chart = chart;
@@ -134,12 +107,19 @@ export class StudioTradeOverlay implements ISeriesPrimitive<Time> {
     this.requestUpdate?.();
   }
 
-  pillAt(x: number, y: number): FillPill | null {
-    return this.pills.find((pill) => x >= pill.x && x <= pill.x + pill.width && y >= pill.y && y <= pill.y + pill.height) ?? null;
+  markAt(x: number, y: number): FillMark | null {
+    return this.marks.find((mark) => Math.abs(x - mark.x) <= HIT_HALF && Math.abs(y - mark.y) <= HIT_HALF) ?? null;
   }
 
-  private averagePrice(): number | null {
-    return this.averaged()?.avgBuy ?? null;
+  private axisView(side: Side): ISeriesPrimitiveAxisView {
+    return {
+      coordinate: () => this.labelY(side) ?? -100,
+      text: () => formatWon(this.averagePrice(side) ?? 0, false),
+      textColor: () => this.palette.onData,
+      backColor: () => (side === "buy" ? this.palette.up : this.palette.down),
+      visible: () => this.labelY(side) !== null,
+      tickVisible: () => false,
+    };
   }
 
   private averaged(): JournalTrade | null {
@@ -148,14 +128,28 @@ export class StudioTradeOverlay implements ISeriesPrimitive<Time> {
     return picked ?? (trades.length === 1 ? trades[0]! : null);
   }
 
-  private averageY(): number | null {
-    const price = this.averagePrice();
+  private averagePrice(side: Side): number | null {
+    const trade = this.averaged();
+    if (trade === null) return null;
+    if (side === "buy") return trade.avgBuy;
+    return trade.sells.length === 0 ? null : trade.avgSell;
+  }
+
+  private averageY(side: Side): number | null {
+    const price = this.averagePrice(side);
     return price === null || this.state?.bars.length === 0 ? null : (this.series?.priceToCoordinate(price) ?? null);
+  }
+
+  private labelY(side: Side): number | null {
+    const buyY = this.averageY("buy");
+    const sellY = this.averageY("sell");
+    if (buyY === null || sellY === null) return side === "buy" ? buyY : sellY;
+    return spreadLabels(buyY, sellY)[side === "buy" ? 0 : 1];
   }
 
   private draw(target: Target): void {
     const { state, chart, series, palette } = this;
-    this.pills = [];
+    this.marks = [];
     if (state === null || chart === null || series === null || state.bars.length === 0) return;
     const { bars, tf, at } = state;
     const timeScale = chart.timeScale();
@@ -166,11 +160,8 @@ export class StudioTradeOverlay implements ISeriesPrimitive<Time> {
 
     target.useMediaCoordinateSpace(({ context: ctx, mediaSize: { width, height } }) => {
       ctx.save();
-      ctx.font = `500 12px ${palette.fontFamily}`;
-      ctx.textBaseline = "middle";
-
       const averaged = this.averaged();
-      if (averaged !== null) this.drawAverage(ctx, averaged, xOf, width);
+      if (averaged !== null) this.drawAverages(ctx, averaged, xOf, width);
       if (at !== null) {
         const x = xOf(cutIndexAt(bars, at, tf));
         if (x !== null) {
@@ -184,77 +175,60 @@ export class StudioTradeOverlay implements ISeriesPrimitive<Time> {
         }
       }
 
-      const placed: PlacedPill[] = [];
+      const marks: FillMark[] = [];
       for (const cluster of this.clusters) {
         const bar = bars[cluster.barIdx]!;
         const x = xOf(cluster.barIdx);
         const selling = cluster.side === "sell";
-        const y = series.priceToCoordinate(selling ? bar.h : bar.l);
-        if (x === null || y === null || x < -EDGE || x > width + EDGE) continue;
-        const label = pillLabel(cluster, tf);
-        const pillWidth = Math.ceil(ctx.measureText(label).width) + PILL_PADDING * 2;
-        const wanted: FillPill = {
-          cluster,
-          x: clamp(x - pillWidth / 2, EDGE, width - pillWidth - EDGE),
-          y: selling ? y - PILL_GAP - PILL_HEIGHT : y + PILL_GAP,
-          width: pillWidth,
-          height: PILL_HEIGHT,
-        };
-        placed.push({ ...settlePill(wanted, placed, selling ? -1 : 1, height), label, anchorX: x, anchorY: y });
+        const edge = series.priceToCoordinate(selling ? bar.h : bar.l);
+        if (x === null || edge === null || x < -EDGE || x > width + EDGE) continue;
+        marks.push({ cluster, x, y: edge + (selling ? -1 : 1) * (MARK_GAP + MARK_HEIGHT / 2) });
       }
-      for (const pill of placed) this.drawPill(ctx, pill, state);
-      this.pills = placed;
+      for (const mark of marks) this.drawMark(ctx, mark, state);
+      this.marks = marks;
       ctx.restore();
     });
   }
 
-  private drawAverage(ctx: CanvasRenderingContext2D, trade: JournalTrade, xOf: (index: number) => number | null, width: number): void {
-    const { state, series, palette } = this;
+  private drawAverages(ctx: CanvasRenderingContext2D, trade: JournalTrade, xOf: (index: number) => number | null, width: number): void {
+    const { state, palette } = this;
     const firstBuy = trade.buys[0];
-    const lastSell = trade.sells[trade.sells.length - 1];
-    const y = series?.priceToCoordinate(trade.avgBuy) ?? null;
-    if (state === null || y === null || firstBuy === undefined) return;
+    if (state === null || firstBuy === undefined) return;
     const from = xOf(findBarIndexForFill(state.bars, firstBuy, state.tf)) ?? 0;
-    const to = trade.held !== undefined || lastSell === undefined ? width : (xOf(findBarIndexForFill(state.bars, lastSell, state.tf)) ?? width);
-    ctx.strokeStyle = palette.text2;
     ctx.lineWidth = 1;
-    ctx.setLineDash([4, 4]);
-    ctx.beginPath();
-    ctx.moveTo(from, Math.round(y) + 0.5);
-    ctx.lineTo(Math.max(to, from), Math.round(y) + 0.5);
-    ctx.stroke();
+    ctx.setLineDash([3, 4]);
+    for (const side of ["buy", "sell"] as const) {
+      const y = this.averageY(side);
+      if (y === null || from >= width) continue;
+      ctx.strokeStyle = side === "buy" ? palette.up : palette.down;
+      ctx.beginPath();
+      ctx.moveTo(from, Math.round(y) + 0.5);
+      ctx.lineTo(width, Math.round(y) + 0.5);
+      ctx.stroke();
+    }
     ctx.setLineDash([]);
   }
 
-  private drawPill(ctx: CanvasRenderingContext2D, pill: PlacedPill, { at, highlightFill, picked, pickedFill, replaying }: StudioOverlayState): void {
+  private drawMark(ctx: CanvasRenderingContext2D, { cluster, x, y }: FillMark, { at, highlighted, picked, pickedFill, replaying }: StudioOverlayState): void {
     const { palette } = this;
-    const { cluster, label, anchorX, anchorY } = pill;
     const selling = cluster.side === "sell";
     const ahead = at !== null && cluster.fills.every((fill) => momentOf(fill) > at);
-    const pickedFills = picked === null ? [] : [...picked.buys, ...picked.sells];
-    const other = highlightFill !== null
-      ? !cluster.fills.some((fill) => sameFill(fill, highlightFill))
-      : !replaying && picked !== null && !cluster.fills.some((fill) => pickedFills.includes(fill));
-    const direction = selling ? -1 : 1;
-    const tip = anchorY + direction * 3;
-    ctx.globalAlpha = other ? DIMMED_ALPHA : ahead ? AHEAD_ALPHA : 1;
+    const bright = highlighted ?? (replaying || picked === null ? null : [...picked.buys, ...picked.sells]);
+    const dimmed = bright !== null && !cluster.fills.some((fill) => bright.some((other) => sameFill(fill, other)));
+    const tip = y + ((selling ? 1 : -1) * MARK_HEIGHT) / 2;
+    const base = y - ((selling ? 1 : -1) * MARK_HEIGHT) / 2;
+    ctx.globalAlpha = dimmed ? DIMMED_ALPHA : ahead ? AHEAD_ALPHA : 1;
     ctx.fillStyle = selling ? palette.down : palette.up;
     ctx.beginPath();
-    ctx.moveTo(anchorX, tip);
-    ctx.lineTo(anchorX - ARROW_HALF, tip + direction * ARROW_HEIGHT);
-    ctx.lineTo(anchorX + ARROW_HALF, tip + direction * ARROW_HEIGHT);
+    ctx.moveTo(x, tip);
+    ctx.lineTo(x - MARK_HALF, base);
+    ctx.lineTo(x + MARK_HALF, base);
     ctx.closePath();
     ctx.fill();
-    fillRoundedRect(ctx, pill.x, pill.y, pill.width, pill.height, PILL_HEIGHT / 2);
-    ctx.fillStyle = palette.onData;
-    ctx.textAlign = "center";
-    ctx.fillText(label, pill.x + pill.width / 2, pill.y + pill.height / 2 + 0.5);
     if (pickedFill !== null && cluster.fills.some((fill) => sameFill(fill, pickedFill))) {
       ctx.globalAlpha = 1;
       ctx.strokeStyle = palette.text;
       ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.roundRect(pill.x - RING_GAP, pill.y - RING_GAP, pill.width + RING_GAP * 2, pill.height + RING_GAP * 2, PILL_HEIGHT / 2 + RING_GAP);
       ctx.stroke();
     }
     ctx.globalAlpha = 1;

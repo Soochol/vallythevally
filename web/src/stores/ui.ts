@@ -17,6 +17,7 @@ import type { WhaleMinWon } from "../layout/windows/whaleThreshold";
 import { appliedDensity, DEFAULT_DENSITY, subscribeDensity, type Density } from "../persist/density";
 import { type CrosshairSyncPref, DEFAULT_UI_PREFS, MAX_RECENT, type ReplayFutureBarsMode, type Theme, type UiExtra, type UiPrefs } from "../persist/uiState";
 import type { StoredJournalRules } from "../persist/journalRules";
+import type { StoredJournalTags } from "../persist/journalTags";
 import { usePeeked } from "./settingsPeek";
 import { registerWindowReclaim } from "./windowReclaim";
 
@@ -52,6 +53,7 @@ interface UiStore {
   setKeepDateOnPeriodChange(enabled: boolean): void;
   setCrosshairSync(sync: CrosshairSyncPref): void;
   setJournalRules(rules: StoredJournalRules): void;
+  setJournalTags(tags: StoredJournalTags): void;
 }
 
 const withEntryAt = (entries: OrderEntries, [key, entry]: readonly [string, OrderEntry]): OrderEntries => withOrderEntry(entries, key, entry);
@@ -162,6 +164,7 @@ export const useUiStore = create<UiStore>()((set, get) => {
     setCrosshairSync: (crosshairSync) =>
       edit((p) => (p.crosshairSync.enabled === crosshairSync.enabled && p.crosshairSync.scope === crosshairSync.scope ? p : { ...p, crosshairSync })),
     setJournalRules: (journalRules) => edit((p) => (p.journalRules === journalRules ? p : { ...p, journalRules })),
+    setJournalTags: (journalTags) => edit((p) => (p.journalTags === journalTags ? p : { ...p, journalTags })),
     setVenue: (venue) => edit((p) => (p.venue === venue ? p : { ...p, venue })),
     setDrawingPrefs: (patch) => edit((p) => ({ ...p, drawing: { ...p.drawing, ...patch } })),
     toggleWatchColumn: (column) =>
