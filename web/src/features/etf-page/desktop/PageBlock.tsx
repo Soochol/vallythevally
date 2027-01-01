@@ -11,6 +11,7 @@ export function PageBlock({
   floats = false,
   hidesFloatWhenPast = false,
   startHere = false,
+  nested = false,
   children,
 }: {
   name: string;
@@ -20,9 +21,10 @@ export function PageBlock({
   floats?: boolean;
   hidesFloatWhenPast?: boolean;
   startHere?: boolean;
+  nested?: boolean;
   children: ReactNode;
 }) {
-  const section = useRef<HTMLElement>(null);
+  const section = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (startHere) section.current?.scrollIntoView({ block: "start" });
   }, [startHere]);
@@ -37,8 +39,9 @@ export function PageBlock({
     return () => observer.disconnect();
   }, [hidesFloatWhenPast]);
   const controls = actions === undefined ? null : <div className="eb-actions" hidden={scrolledPast} role={floats ? "group" : undefined} aria-label={floats ? `${name} 보기` : undefined}>{actions}</div>;
+  const Frame = nested ? "div" : "section";
   return (
-    <section ref={section} className="eb-block page-section" aria-label={name}>
+    <Frame ref={section} className={nested ? "eb-block" : "eb-block page-section"} aria-label={nested ? undefined : name}>
       <header className="eb-head">
         <div className="eb-story">
           <h2 className="page-section-title">{name}</h2>
@@ -48,6 +51,6 @@ export function PageBlock({
         {floats ? <PageFloat>{controls}</PageFloat> : controls}
       </header>
       {children}
-    </section>
+    </Frame>
   );
 }
