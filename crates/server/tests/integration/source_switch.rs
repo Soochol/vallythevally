@@ -580,7 +580,7 @@ async fn a_kiwoom_symbol_list_that_lands_after_the_switch_to_kis_does_not_replac
     client.choose_source("env-kis").await;
     until("한투 마스터 목록", || async { symbol_found(&client, "247540").await.then_some(()) }).await;
     held.release();
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    server.settled().await;
     assert!(symbol_found(&client, "247540").await, "한투 목록이 그대로다");
     assert!(!symbol_found(&client, "094800").await, "늦게 온 키움 종목 목록이 디렉터리를 덮지 않는다");
     server.stop().await;
@@ -607,7 +607,7 @@ async fn a_symbol_list_that_arrives_after_switching_away_and_back_is_requested_a
     });
     until("키움 공급원으로 되돌리는 전환이 한투 구독을 내림", || async { peer.registered().is_empty().then_some(()) }).await;
     until("되돌아온 키움 연결이 붙잡힌 종목 목록을 기다림", || async { (client.key("env").await["link"]["step"] == "symbols").then_some(()) }).await;
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    server.settled().await;
     held.release();
     switching_back.await.unwrap();
     client.until_key_state("env", "connected").await;

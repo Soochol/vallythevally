@@ -34,7 +34,7 @@ use server::screener::store::{DayBar, Store, Write as ScreenerWrite};
 use tokio::sync::watch;
 
 use super::support::{
-    wait_for_daemon, wait_for_status, SyntheticState, SyntheticTransport, TestRig, base_price_won, code, d, load_test_calendar, make_lane, spawn_answer_router, to_universe_stocks,
+    after_another_pass, wait_for_daemon, wait_for_status, SyntheticState, SyntheticTransport, TestRig, base_price_won, code, d, load_test_calendar, make_lane, spawn_answer_router, to_universe_stocks,
     write_calendar_cache, write_test_listing, write_test_turnover,
 };
 
@@ -196,7 +196,7 @@ async fn backfill_runs_shallow_stage_first_in_turnover_order_resumes_sets_earlie
                 screener_copy: None,
                 max_in_flight: 2,
             },
-            clock: limit_clock,
+            clock: limit_clock.clone(),
             poll_interval: Duration::from_millis(15),
         },
         lim_stop_rx,
@@ -204,7 +204,7 @@ async fn backfill_runs_shallow_stage_first_in_turnover_order_resumes_sets_earlie
     wait_for_status(&limit_handle, &limit_state, "writing the daily limit stop status", |st| st.phase == HistoryPhase::DailyLimitStopped).await;
     assert!(read_status(&limit_state).unwrap().unwrap().backfill.daily_limit_reached);
     let hits_at_stop = limit_hits.load(Ordering::SeqCst);
-    tokio::time::sleep(Duration::from_millis(60)).await;
+    after_another_pass(&limit_handle, &limit_state, &limit_clock).await;
     assert_eq!(limit_hits.load(Ordering::SeqCst), hits_at_stop);
     let _ = lim_stop_tx.send(true);
     assert_eq!(limit_handle.await.unwrap(), ExitCode::SUCCESS);
@@ -325,7 +325,7 @@ async fn daily_limit_stops_only_backfill_while_nightly_still_runs_when_evening_o
     wait_for_status(&handle, &state_dir, "staying stopped at the daily limit after sealing day2", |st| st.phase == HistoryPhase::DailyLimitStopped && st.backfill.daily_limit_reached).await;
 
     let calls_after_nightly = transport.call_count();
-    tokio::time::sleep(Duration::from_millis(60)).await;
+    after_another_pass(&handle, &state_dir, &clock).await;
     assert_eq!(transport.call_count(), calls_after_nightly);
 
     let _ = stop_tx.send(true);

@@ -63,6 +63,7 @@ function sampleResponse(): PatternSimilarResponse {
 }
 
 describe("SimilarWindow lastRef auto-restore retry", () => {
+  const AFTER_THE_RESTORE_RETRY_MS = 1_000;
   const simId = windowId("sim-restore");
 
   beforeEach(() => {
@@ -119,15 +120,17 @@ describe("SimilarWindow lastRef auto-restore retry", () => {
       .mockRejectedValueOnce(new ApiRequestError("conflict", "취소됨"))
       .mockImplementationOnce(() => new Promise((r) => { resolveManual = r; }));
 
+    vi.useFakeTimers();
     render(<SimilarWindow id={simId} />);
-    await waitFor(() => expect(searchSpy).toHaveBeenCalledTimes(1));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(searchSpy).toHaveBeenCalledTimes(1);
 
     const manual = useSimilarStore.getState().searchByBars(simId, {
       code: "000660",
       start: "2026-11-02",
       end: "2026-11-06",
     });
-    await new Promise((r) => setTimeout(r, 380));
+    await act(() => vi.advanceTimersByTimeAsync(AFTER_THE_RESTORE_RETRY_MS));
     expect(searchSpy).toHaveBeenCalledTimes(2);
     resolveManual(sampleResponse());
     await manual;

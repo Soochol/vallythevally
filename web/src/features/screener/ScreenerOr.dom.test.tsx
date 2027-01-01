@@ -20,6 +20,7 @@ import { preloadSentenceFields } from "./DeferredSentenceFields";
 import { PhoneResultTable } from "./PhoneResultTable";
 import { ResultTable } from "./ResultTable";
 import { ScreenerPanel } from "./ScreenerPanel";
+import { untilIdle } from "../../test/untilIdle";
 
 beforeAll(preloadSentenceFields);
 
@@ -260,7 +261,7 @@ test("묶음을 바꿨다가 되돌리면 저장하지 않은 변경이 남지 �
   fireEvent.click(within(dialog).getByRole("button", { name: "조건 1과 2 사이: 그리고" }));
   fireEvent.click(within(dialog).getByRole("button", { name: "조건 1과 2 사이: 또는" }));
   fireEvent.click(within(dialog).getByRole("button", { name: "닫기" }));
-  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)); });
+  await act(() => untilIdle());
 
   expect(screen.queryByRole("button", { name: "저장" })).toBeNull();
 });

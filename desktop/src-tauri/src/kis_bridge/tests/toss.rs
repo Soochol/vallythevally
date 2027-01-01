@@ -1,7 +1,7 @@
 use super::super::guard::extract_ws_bearer_header;
 use super::super::response::PRIVATE_NETWORK_HEADER;
 use super::super::*;
-use super::{spawn_fake_toss_rest, spawn_fake_toss_ws};
+use super::{spawn_fake_toss_rest, spawn_fake_toss_ws, until_logged};
 use futures_util::{SinkExt, StreamExt};
 use http::header::{
     ACCESS_CONTROL_ALLOW_ORIGIN, AUTHORIZATION, CACHE_CONTROL, CONTENT_TYPE, COOKIE, HeaderValue, ORIGIN, SEC_WEBSOCKET_PROTOCOL,
@@ -361,7 +361,7 @@ fn toss_bridge_logs_and_error_bodies_never_record_bearer_secret_ticket_or_bodies
         ws.send(Message::Text(format!(r#"{{"secret":"{body_canary}"}}"#).into())).await.unwrap();
         let _ = ws.next().await;
         let _ = ws.close(None).await;
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        until_logged(&logs, "[toss-bridge] ws closed ").await;
 
         let mut ws_dead_req = format!("ws://127.0.0.1:{}/toss/ws", dead_handle.port()).into_client_request().unwrap();
         ws_dead_req.headers_mut().insert(ORIGIN, HeaderValue::from_static(DEFAULT_VAULT_ORIGIN));

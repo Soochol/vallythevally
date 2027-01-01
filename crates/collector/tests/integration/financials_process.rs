@@ -275,6 +275,12 @@ async fn until(label: &str, mut check: impl AsyncFnMut() -> bool) {
     .unwrap_or_else(|_| panic!("{label}에 닿지 못했습니다"));
 }
 
+async fn after_answers(workspace: &Workspace, count: usize) {
+    for _ in 0..count {
+        status_json(workspace).await.expect("the running process answers");
+    }
+}
+
 async fn until_status(workspace: &Workspace, wanted: &str) -> Value {
     let mut last = Value::Null;
     until(wanted, async || {
@@ -336,15 +342,16 @@ async fn without_today_s_file_the_latest_one_is_used_and_without_any_file_nothin
     std::fs::create_dir_all(empty.data()).unwrap();
     let process = Running::spawn(&empty.run_arguments(&dart), empty.root.path());
     until("status answers", async || status_json(&empty).await.is_some()).await;
-    tokio::time::sleep(Duration::from_millis(150)).await;
+    after_answers(&empty, 200).await;
     let reply = status_json(&empty).await.unwrap();
     assert_eq!(reply["listing"], Value::Null);
     let (_, text, _) = financials(&["status"], &empty).await;
     assert!(text.contains("종목 목록: 없음"), "{text}");
     let (start_status, _, start_error) = financials(&["start"], &empty).await;
     assert!(!start_status.success() && start_error.contains("종목 목록이 없어"), "{start_error}");
+    let (_, output) = process.terminate().await;
+    assert!(output.contains("읽을 수 있는 종목 목록 파일이 없어"), "{output}");
     assert_eq!(dart.calls(), 0, "no listing means no OpenDART call");
-    process.terminate().await;
 }
 
 #[tokio::test]
@@ -360,13 +367,13 @@ async fn pause_stops_the_calls_and_resume_finishes_the_collection() {
     let paused = until_status(&workspace, "paused").await;
     assert_eq!(paused["page"]["stopReason"], "user");
     let calls = dart.calls();
-    tokio::time::sleep(Duration::from_millis(150)).await;
+    dart.state.delay_millis.store(0, Ordering::SeqCst);
+    after_answers(&workspace, 200).await;
     assert_eq!(dart.calls(), calls, "no request leaves while paused");
     let (_, text, _) = financials(&["status"], &workspace).await;
     assert!(text.contains("상태: paused") && text.contains("운영자 일시정지"), "{text}");
     let (status, _, _) = financials(&["resume"], &workspace).await;
     assert!(status.success());
-    dart.state.delay_millis.store(0, Ordering::SeqCst);
     let ready = until_status(&workspace, "ready").await;
     assert_eq!(ready["page"]["completedCompanies"], 2);
     process.terminate().await;
@@ -431,17 +438,17 @@ async fn an_authentication_refusal_stops_the_job_and_sends_one_telegram_message(
         "--telegram-api".to_owned(),
         telegram.url.clone(),
         "--alert-poll-millis".to_owned(),
-        "50".to_owned(),
+        "1".to_owned(),
     ]);
     let process = Running::spawn(&arguments, workspace.root.path());
     let stopped = until_status(&workspace, "stopped").await;
     assert_eq!(stopped["page"]["stopReason"], "authentication");
     until("one telegram message", async || !telegram.received.lock().unwrap().is_empty()).await;
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    after_answers(&workspace, 200).await;
+    let (_, output) = process.terminate().await;
     let received = telegram.received.lock().unwrap().clone();
     assert_eq!(received.len(), 1, "the same stop is announced once: {received:?}");
     assert!(received[0].contains("인증"), "{}", received[0]);
-    let (_, output) = process.terminate().await;
     assert!(!output.contains(KEY) && !received[0].contains(KEY));
 }
 
@@ -475,7 +482,7 @@ fn an_alert_is_sent_once_per_stop_and_again_after_the_stop_clears() {
 async fn the_listing_watcher_follows_new_and_replaced_files_and_skips_unreadable_ones() {
     let workspace = Workspace::new();
     let (feed, task) = watch_listings(workspace.data(), Clock::system(), Duration::from_millis(40));
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    test_features::idle::until_idle().await;
     assert!(feed.symbols.borrow().is_none() && feed.info.borrow().is_none());
     workspace.write_universe(today(), &three_stocks()[..1]);
     until("the first file is read", async || feed.symbols.borrow().as_ref().is_some_and(|symbols| symbols.len() == 1)).await;

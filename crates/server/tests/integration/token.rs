@@ -2,7 +2,6 @@ use crate::common;
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use common::{APP_KEY, APP_SECRET, ScriptedTransport, Server, TOKEN, token_path};
 use common::support::token_for;
@@ -141,7 +140,7 @@ async fn an_invalid_saved_token_halts_the_key_and_is_not_reissued_on_its_own() {
     server.addr().await;
     server.wait_for_state(|state| matches!(state, LinkState::Failed(_))).await;
     assert!(matches!(server.link_state(), LinkState::Failed(_)), "{:?}", server.link_state());
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    server.settled().await;
     assert_eq!(fake.issued(), 0, "{:?}", fake.api_ids());
     let logs = server.stop().await;
     assert!(!logs.contains("FAKE-TOKEN-old-0001"), "{logs}");
@@ -321,7 +320,7 @@ async fn the_block_and_disconnect_records_are_read_again_at_the_next_start() {
     let sent = fake.requests();
     let server = spawn_copy(&fake, &lock, &dist, start);
     server.addr().await;
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    server.settled().await;
     assert_eq!(server.link_state(), LinkState::Disconnected);
     assert_eq!(fake.requests(), sent, "{:?}", fake.api_ids());
     server.stop().await;

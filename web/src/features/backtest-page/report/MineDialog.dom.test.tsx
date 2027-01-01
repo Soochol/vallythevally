@@ -10,6 +10,7 @@ import { installDomShims } from "../../../test/domSetup";
 import { leaveTab, returnToTab } from "../../../test/tabReturn";
 import { MineDialog } from "./MineDialog";
 import { useStrategies } from "./useStrategies";
+import { untilIdle } from "../../../test/untilIdle";
 
 const limited = () => new ApiRequestError("rate_limited", "한도 초과", { reason: "rate_limited", retryAt: Math.ceil(Date.now() / 1000) + 1 });
 
@@ -95,7 +96,7 @@ describe("탭으로 돌아올 때", () => {
     const onOpen = vi.fn();
     render(<Harness onOpen={onOpen} />);
     expect(await screen.findByRole("button", { name: "돌파 열기" })).toBeTruthy();
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    await act(() => untilIdle());
     const opened = list.mock.calls.length;
     leaveTab();
     list.mockResolvedValue([saved("눌림")]);
@@ -115,7 +116,7 @@ describe("탭으로 돌아올 때", () => {
     leaveTab();
     returnToTab();
     await waitFor(() => expect(list.mock.calls.length).toBe(opened + 1));
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    await act(() => untilIdle());
     expect(screen.getByRole("button", { name: "돌파 열기" })).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
   });
@@ -127,7 +128,7 @@ describe("탭으로 돌아올 때", () => {
     const opened = list.mock.calls.length;
     leaveTab();
     returnToTab();
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    await act(() => untilIdle());
     expect(list.mock.calls.length).toBe(opened);
   });
 });

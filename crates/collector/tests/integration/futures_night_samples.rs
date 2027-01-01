@@ -568,6 +568,7 @@ async fn ac9_closed_nights_never_open_websocket_or_write_samples() {
             "{label}"
         );
 
+        let clock = Clock::frozen(now);
         let connector = ScriptedConnector::default();
         let connector_factory: ConnectorFactory = {
             let connector = connector.clone();
@@ -579,13 +580,13 @@ async fn ac9_closed_nights_never_open_websocket_or_write_samples() {
             Arc::new(FakeApprovalTransport),
             connector_factory,
             Arc::new(FakeMaster { archive: synthetic_master_zip() }),
-            Clock::frozen(now),
+            clock.clone(),
         );
         let (_key_tx, key_rx) = watch::channel(Some(credentials()));
         let (stop, shutdown) = watch::channel(false);
         let task = tokio::spawn(collector.run(key_rx, shutdown));
 
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        tokio::time::timeout(WAIT, clock.until_someone_sleeps_until(now.plus_secs(60))).await.expect("닫힌 밤에는 다음 확인 시각까지 자야 한다");
         let _ = stop.send(true);
         tokio::time::timeout(WAIT, task).await.expect("닫힌 밤 시세 수신 프로그램이 종료되어야 한다").unwrap();
 

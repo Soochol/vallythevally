@@ -15,6 +15,7 @@ import { resetDomAfterEach } from "../../test/domSetup";
 import { windowId } from "../../layout/kinds";
 import { ScreenerPanel } from "./ScreenerPanel";
 import { preloadSentenceFields } from "./DeferredSentenceFields";
+import { untilIdle } from "../../test/untilIdle";
 
 beforeAll(preloadSentenceFields);
 
@@ -260,7 +261,7 @@ test("실행을 누르지 않아도 열 때와 조건식을 바꿀 때 찾고, �
   fireEvent.click(screen.getByRole("button", { name: /^조건 \d+개 편집$/ }));
   const dialog = await screen.findByRole("dialog", { name: "조건 편집 창" });
   fireEvent.click(within(dialog).getByRole("button", { name: "코스닥" }));
-  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)); });
+  await act(() => untilIdle());
   expect(env.runBodies).toHaveLength(2);
 
   fireEvent.click(within(dialog).getByRole("button", { name: "닫기" }));
@@ -277,7 +278,7 @@ test("편집 창을 고치지 않고 닫으면 다시 찾지 않는다", async (
   fireEvent.click(screen.getByRole("button", { name: /^조건 \d+개 편집$/ }));
   const dialog = await screen.findByRole("dialog", { name: "조건 편집 창" });
   fireEvent.click(within(dialog).getByRole("button", { name: "닫기" }));
-  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)); });
+  await act(() => untilIdle());
   expect(env.runBodies).toHaveLength(1);
   client.clear();
 });
@@ -289,7 +290,7 @@ test("장이 닫혀 쉬는 동안 새 자료가 들어오면 저절로 한 번 �
   expect(env.runBodies).toHaveLength(1);
   act(() => useScreenerStore.getState().seeStatus({ ...STATUS, lastDay: "2026-11-09" }));
   await waitFor(() => expect(env.runBodies).toHaveLength(2));
-  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)); });
+  await act(() => untilIdle());
   expect(env.runBodies).toHaveLength(2);
   expect(screen.queryByRole("button", { name: /다시 실행/ })).toBeNull();
   client.clear();

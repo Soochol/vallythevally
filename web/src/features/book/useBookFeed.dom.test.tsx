@@ -12,6 +12,7 @@ import { marketSocket } from "../../stores/realtime";
 import { createTestQueryClient, errorResponse, installMockWebSocket, jsonResponse, stubFetch } from "../../test/domHarness";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { type BookFeed, useBookFeed } from "./useBookFeed";
+import { untilIdle } from "../../test/untilIdle";
 
 const CODE: SymbolCode = "005930";
 
@@ -651,7 +652,7 @@ test("useBookFeed는 NXT 가능 종목이면 subscribeFeed 요청에 nxtEnabled:
   seenRequests.length = 0;
   const combined = mountWithQuery(<Probe code={CODE} venue="combined" />);
   await waitFor(() => expect(seenRequests).toHaveLength(1));
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  await untilIdle();
   expect(seenRequests).toEqual([{ symbol: CODE, kind: "book", venue: "combined" }]);
   expect("nxtEnabled" in seenRequests[0]!).toBe(false);
   combined.unmount();
@@ -661,7 +662,7 @@ test("useBookFeed는 NXT 가능 종목이면 subscribeFeed 요청에 nxtEnabled:
   nxtEnabled = false;
   const second = mountWithQuery(<Probe code={CODE} venue="krx" />);
   await waitFor(() => expect(seenRequests).toHaveLength(1));
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  await untilIdle();
   expect(seenRequests).toEqual([{ symbol: CODE, kind: "book", venue: "krx" }]);
   expect("nxtEnabled" in seenRequests[0]!).toBe(false);
   second.unmount();

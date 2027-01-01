@@ -6,7 +6,7 @@ use collector::history::client::HistoryClient;
 use collector::history::nightly::{NightlyOutcome, NightlyRetryState, NightlyScope, run_nightly_pass};
 use collector::history::run::{FetchContext, HistoryRuntime, run_daemon};
 use collector::history::status::{HistoryPhase, STALE_AFTER_SECS, is_stale, read_status, render_status_text, status_age_secs};
-use domain::{Feed, Venue};
+use domain::{Feed, KstTime, Venue};
 use market_time::{Clock, kst};
 use server::history::{DataKind, HistoryWriter, SeriesRead};
 use tokio::sync::watch;
@@ -170,6 +170,11 @@ async fn status_file_has_no_secrets_or_key_names_and_second_writer_exits_with_co
     assert_eq!(first.await.unwrap(), ExitCode::SUCCESS);
 }
 
+async fn still_asleep_until(clock: &Clock, wake_at: KstTime) {
+    test_features::idle::until_idle().await;
+    tokio::time::timeout(Duration::from_secs(30), clock.until_someone_sleeps_until(wake_at)).await.expect("the daemon must sleep until its next poll");
+}
+
 #[tokio::test]
 async fn idle_daemon_does_not_busy_write_status_every_second() {
     let day = d(2026, 11, 9);
@@ -197,13 +202,14 @@ async fn idle_daemon_does_not_busy_write_status_every_second() {
     let initial = read_status(&rig.state_dir).unwrap().unwrap();
     assert_eq!(initial.phase, HistoryPhase::WaitingWindow);
 
+    still_asleep_until(&clock, start.plus_secs(15)).await;
     clock.jump(1);
-    tokio::time::sleep(Duration::from_millis(40)).await;
+    still_asleep_until(&clock, start.plus_secs(15)).await;
     let at_1s = read_status(&rig.state_dir).unwrap().unwrap();
     assert_eq!(at_1s.updated_at_unix, initial.updated_at_unix, "must not wake and rewrite at 1s");
 
     clock.jump(29);
-    tokio::time::sleep(Duration::from_millis(40)).await;
+    still_asleep_until(&clock, start.plus_secs(45)).await;
     let at_30s = read_status(&rig.state_dir).unwrap().unwrap();
     assert_eq!(at_30s.updated_at_unix, initial.updated_at_unix, "must not rewrite before 60s heartbeat");
 

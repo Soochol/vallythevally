@@ -21,6 +21,7 @@ import * as matchedDayAction from "../jump/matchedDayAction";
 import { WindowHeadSlotHost } from "../workspace/windowHeadSlot";
 import { ScreenerPanel } from "./ScreenerPanel";
 import { preloadSentenceFields } from "./DeferredSentenceFields";
+import { untilIdle } from "../../test/untilIdle";
 
 beforeAll(preloadSentenceFields);
 
@@ -442,7 +443,7 @@ test("AC #10 & #14: 누르면 매칭일로 이동 토글은 과거 모드에서�
   fireEvent.click(novRow);
   expect(novRow.getAttribute("aria-selected")).toBe("true");
   expect(octRow.getAttribute("aria-selected")).toBe("false");
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  await untilIdle();
   expect(focusSpy).not.toHaveBeenCalled();
 
   fireEvent.keyDown(window, { key: "ArrowDown" });

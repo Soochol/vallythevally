@@ -199,7 +199,7 @@ async fn shutdown_waits_for_active_websocket_drain_before_returning() {
     let drain_probe = tokio::spawn(async move {
         drain_state.wait_for_ws_drain(Duration::from_secs(10)).await;
     });
-    tokio::time::sleep(Duration::from_millis(80)).await;
+    test_features::idle::until_idle().await;
     assert!(!drain_probe.is_finished(), "wait_for_ws_drain must block while /api/ws is open");
 
     let invalid_subscribe = |idx: usize| {

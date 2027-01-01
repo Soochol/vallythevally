@@ -13,10 +13,10 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use common::support::krx::{self, KrxMarket, KrxStock};
 use common::{ScriptedTransport, Server};
-use domain::KstDate;
+use domain::{KstDate, KstTime};
+use market_time::kst;
 use serde_json::{Value, json};
 
-const COLLECTED_ONCE: Duration = Duration::from_millis(60);
 const TEST_SPACING_MILLIS: u64 = 50;
 
 const DAY_ONE: &str = "2026-11-19";
@@ -190,6 +190,18 @@ impl Rig {
         self.server.as_ref().unwrap().clock().jump(secs);
     }
 
+    async fn until_resting_until(&self, wake_at: KstTime) {
+        self.until_resting_within(wake_at, 1).await;
+    }
+
+    async fn until_resting_within(&self, earliest: KstTime, secs: i64) {
+        let server = self.server.as_ref().unwrap();
+        server.settled().await;
+        let clock = server.clock();
+        let resting = futures::future::select_all((0..secs).map(|late| Box::pin(clock.until_someone_sleeps_until(earliest.plus_secs(late)))));
+        assert!(tokio::time::timeout(Duration::from_secs(30), resting).await.is_ok(), "{earliest:?}까지 자지 않았다: {}", server.logs());
+    }
+
     fn pdf_file(&self, day: &str, name: &str) -> PathBuf {
         self.tmp.path().join("run/etf-pdf/pdf").join(day.replace('-', "")).join(name)
     }
@@ -245,12 +257,12 @@ async fn schedule_fetches_each_etf_once_spaced_and_stores_by_date() {
     }
     rig.start_with_spacing("20261119110000", TEST_SPACING_MILLIS).await;
 
-    tokio::time::sleep(COLLECTED_ONCE).await;
+    rig.until_resting_until(kst(KstDate::new(2026, 11, 19).unwrap(), 12, 10, 0)).await;
     assert_eq!(rig.naver.count(), 0, "정한 시각 전에는 부르지 않는다");
 
     rig.jump(70 * 60);
     rig.until_collected_as_of(&etfs, DAY_ONE).await;
-    tokio::time::sleep(COLLECTED_ONCE).await;
+    rig.until_resting_until(kst(KstDate::new(2026, 11, 20).unwrap(), 12, 10, 0)).await;
 
     let mut expected: Vec<String> = etfs.iter().map(|code| (*code).to_owned()).collect();
     expected.sort();
@@ -306,13 +318,13 @@ async fn a_day_is_not_fetched_twice_even_after_a_restart() {
     assert_eq!(rig.naver.count(), 2);
 
     rig.jump(60 * 60);
-    tokio::time::sleep(COLLECTED_ONCE).await;
+    rig.until_resting_until(kst(KstDate::new(2026, 11, 20).unwrap(), 12, 10, 0)).await;
     assert_eq!(rig.naver.count(), 2, "같은 날 시각이 지나도 다시 받지 않는다");
 
     rig.stop().await;
     rig.start("20261119140000").await;
     rig.until_collected_as_of(&etfs, DAY_ONE).await;
-    tokio::time::sleep(COLLECTED_ONCE).await;
+    rig.until_resting_until(kst(KstDate::new(2026, 11, 20).unwrap(), 12, 10, 0)).await;
     assert_eq!(rig.naver.count(), 2, "서버를 다시 켜도 그날을 다시 받지 않는다");
 
     for code in etfs {
@@ -335,7 +347,7 @@ async fn a_server_started_after_the_scheduled_time_collects_that_days_share_once
     }
     rig.start("20261119183000").await;
     rig.until_collected_as_of(&etfs, DAY_ONE).await;
-    tokio::time::sleep(COLLECTED_ONCE).await;
+    rig.until_resting_until(kst(KstDate::new(2026, 11, 20).unwrap(), 12, 10, 0)).await;
     assert_eq!(rig.naver.count(), 2);
 }
 
@@ -434,14 +446,14 @@ async fn an_unanswered_etf_is_fetched_once_more_the_same_day() {
 
     rig.naver.ok(AUTOMOBILE, DAY_ONE, Day::One);
     rig.naver.ok(BANK, DAY_ONE, Day::One);
-    tokio::time::sleep(COLLECTED_ONCE).await;
+    rig.until_resting_within(kst(KstDate::new(2026, 11, 19).unwrap(), 13, 30, 0), 60).await;
     assert_eq!(rig.naver.count(), 3, "곧바로 다시 부르지 않는다");
     rig.jump(31 * 60);
     rig.until_collected_as_of(&[AUTOMOBILE], DAY_ONE).await;
     assert_eq!(rig.status(AUTOMOBILE).await["refreshFailed"], false);
 
     rig.jump(31 * 60);
-    tokio::time::sleep(COLLECTED_ONCE).await;
+    rig.until_resting_until(kst(KstDate::new(2026, 11, 20).unwrap(), 12, 10, 0)).await;
     assert_eq!(rig.naver.codes_called()[3..], [AUTOMOBILE.to_owned()], "응답을 받지 못한 ETF만 한 번 더 부르고, 검증에서 걸린 ETF는 다음 날 받는다");
 }
 

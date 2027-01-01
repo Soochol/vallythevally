@@ -363,8 +363,10 @@ async fn a_day_being_uploaded_is_not_moved_until_its_upload_ends() {
     let moving = async {
         held.arrived.acquire().await.unwrap().forget();
         let (data, warm) = (site.data.path().to_path_buf(), warm.path().to_path_buf());
+        let placement = data.join("store/placement/.lock");
         let handle = tokio::task::spawn_blocking(move || move_sealed_days(&data, &warm, 1).unwrap());
-        tokio::time::sleep(Duration::from_millis(300)).await;
+        let moving = handle.abort_handle();
+        tokio::task::spawn_blocking(move || test_features::file_lock::until_awaited(&placement, || moving.is_finished())).await.unwrap();
         let finished_during_upload = handle.is_finished();
         held.release.add_permits(1);
         (finished_during_upload, handle.await.unwrap())

@@ -13,6 +13,7 @@ import { buildRoundTrips } from "./journalEngine";
 import type { StoredDayExecutions } from "./journalTypes";
 import { usePublicJournalNotes } from "./usePublicJournalNotes";
 import "../../journal/journalDocuments";
+import { untilIdle } from "../../test/untilIdle";
 
 resetDomAfterEach();
 
@@ -245,7 +246,7 @@ test("저장에 실패한 메모는 오류와 함께 남고 돌아와도 다시 
   await saveElsewhere("다른 탭 메모");
   returnToTab();
   await waitFor(() => expect(reads().length).toBe(opened + 1));
-  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+  await act(() => untilIdle());
   expect(view.result.current.notes[DECEMBER_TRADE.id]?.memo).toBe("실패한 메모");
   expect(view.result.current.saveStateOf(DECEMBER_TRADE.id).status).toBe("error");
 
@@ -274,7 +275,7 @@ test("돌아올 때 떠난 읽기가 저장보다 늦게 끝나도 저장한 메
   act(() => view.result.current.saveMemo(DECEMBER_TRADE, "방금 저장한 메모", []));
   await waitFor(() => expect(view.result.current.saveStateOf(DECEMBER_TRADE.id).status).toBe("saved"));
   release();
-  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+  await act(() => untilIdle());
   expect(view.result.current.notes[DECEMBER_TRADE.id]?.memo).toBe("방금 저장한 메모");
 });
 
@@ -282,15 +283,15 @@ test("메모를 읽지 않는 화면이나 로그인 전이라 거절된 화면�
   renderNotes(fullTrades, false);
   leaveTab();
   returnToTab();
-  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+  await act(() => untilIdle());
   expect(fetch).not.toHaveBeenCalled();
 
   vi.mocked(fetch).mockImplementation(async () => Response.json({ code: "unauthorized", message: "로그인이 필요합니다" }, { status: 401 }));
   renderNotes(fullTrades);
   await waitFor(() => expect(reads()).toHaveLength(1));
-  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+  await act(() => untilIdle());
   leaveTab();
   returnToTab();
-  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+  await act(() => untilIdle());
   expect(reads()).toHaveLength(1);
 });

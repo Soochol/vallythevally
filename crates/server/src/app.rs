@@ -809,11 +809,17 @@ mod tests {
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let (started_tx, started_rx) = std::sync::mpsc::channel();
         let (release_tx, release_rx) = std::sync::mpsc::channel();
+        let (shutting_down_tx, shutting_down_rx) = std::sync::mpsc::channel();
         let _guard = ReleaseOnDrop(Some(release_tx.clone()));
 
         let worker = std::thread::spawn(move || {
             run_with_lock(lock, runtime, SHUTDOWN_TIMEOUT, |_| {
                 Box::pin(async move {
+                    let dropped_by_shutdown = ReleaseOnDrop(Some(shutting_down_tx));
+                    tokio::spawn(async move {
+                        let _dropped_by_shutdown = dropped_by_shutdown;
+                        std::future::pending::<()>().await
+                    });
                     tokio::task::spawn_blocking(move || {
                         let _ = started_tx.send(());
                         let _ = release_rx.recv();
@@ -824,7 +830,7 @@ mod tests {
         });
 
         started_rx.recv().unwrap();
-        std::thread::sleep(Duration::from_millis(30));
+        shutting_down_rx.recv().unwrap();
         let during_blocking = InstanceLock::acquire(&lock_path);
         let _ = release_tx.send(());
         let code = worker.join().unwrap();

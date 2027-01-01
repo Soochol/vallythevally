@@ -8,6 +8,7 @@ use axum::Router;
 use collector::calendar::{CALENDAR_DIR, CachedHolidays, CachedHolidaysOnly, Calendar, Day, Holiday, cache_path};
 use collector::history::answer::router as history_router;
 use collector::history::config::RunConfig;
+use collector::history::fetch::STATUS_HEARTBEAT_SECS;
 use collector::history::run::UniverseStock;
 use collector::history::status::{HistoryStatus, read_status};
 use collector::turnover::{FORMAT_VERSION as TURNOVER_VERSION, TurnoverFile, turnover_path};
@@ -692,6 +693,14 @@ pub async fn wait_for_daemon(daemon: &JoinHandle<ExitCode>, state_dir: &Path, wh
 
 pub async fn wait_for_status(daemon: &JoinHandle<ExitCode>, state_dir: &Path, what: &str, reached: impl Fn(&HistoryStatus) -> bool) {
     wait_for_daemon(daemon, state_dir, what, async || read_status(state_dir).ok().flatten().is_some_and(|status| reached(&status))).await;
+}
+
+pub async fn after_another_pass(daemon: &JoinHandle<ExitCode>, state_dir: &Path, clock: &Clock) {
+    for _ in 0..2 {
+        let seen = read_status(state_dir).unwrap().unwrap().updated_at_unix;
+        clock.jump(STATUS_HEARTBEAT_SECS);
+        wait_for_status(daemon, state_dir, "going around once more", |status| status.updated_at_unix >= seen + STATUS_HEARTBEAT_SECS).await;
+    }
 }
 
 pub fn default_universe_spec() -> Vec<(&'static str, bool)> {

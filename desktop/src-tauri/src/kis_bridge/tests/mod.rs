@@ -28,6 +28,15 @@ struct RecordedWsHandshake {
     headers: Vec<(String, String)>,
 }
 
+async fn until_logged(logs: &Mutex<Vec<String>>, start: &str) {
+    let logged = tokio::time::timeout(Duration::from_secs(30), async {
+        while !logs.lock().unwrap().iter().any(|line| line.starts_with(start)) {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    });
+    assert!(logged.await.is_ok(), "`{start}` 로그가 남지 않았습니다: {:?}", logs.lock().unwrap());
+}
+
 async fn spawn_fake_rest() -> (String, RecordedRest) {
     let recorded = RecordedRest::default();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();

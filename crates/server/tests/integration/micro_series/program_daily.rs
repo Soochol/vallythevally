@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use axum::{body::Body, http::Request};
 use domain::KstDate;
@@ -568,10 +569,12 @@ async fn program_series_daily_midflight_clear_does_not_truncate_pan_left_respons
                     vec![ka90013_row("20261110", ("+68000", "1000"), ("20", "5", "--15"), ("200", "50", "--150"))],
                     None,
                 ),
-                delay: std::time::Duration::from_millis(60),
+                delay: std::time::Duration::ZERO,
             },
         ],
     );
+    let pages_asked = AtomicUsize::new(0);
+    let second_page = transport.hold("과거로 넘긴 조회", move |call| call.api_id == "ka90013" && pages_asked.fetch_add(1, Ordering::SeqCst) == 1);
     let h = Harness::with_kiwoom(false, transport.transport()).await;
 
     let init_from = kst(date_of(18), 0, 0, 0).unix();
@@ -590,8 +593,9 @@ async fn program_series_daily_midflight_clear_does_not_truncate_pan_left_respons
         let body: Value = serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes()).unwrap();
         (status, body)
     });
-    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    second_page.arrived().await;
     state.daily_program.clear();
+    second_page.release();
 
     let (s2, p2) = req_task.await.unwrap();
     assert_eq!(s2, 200, "{p2}");

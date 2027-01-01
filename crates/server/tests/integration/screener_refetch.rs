@@ -434,7 +434,7 @@ async fn startup_update_if_behind_resumes_refetch_checks_but_never_auto_starts_f
     let calls_before_full = daily_calls(&fake).len();
     let server = boot(&fake, dir.path(), &at(today, "1200"), &[("VALLY_SCREENER_UPDATE_ON_START", OsStr::new("on"))]);
     let api = Api::of(&server).await;
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    server.settled().await;
     let st = api.status().await;
     assert!(st["update"].is_null(), "full_refetch는 재시작 시 자동 시작하지 않는다: {st}");
     assert_eq!(st["refetch"]["fullRefetchPending"], true, "{st}");

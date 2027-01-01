@@ -241,7 +241,9 @@ async fn reverse_backfill_computes_flows_adjusts_splits_persists_across_restart_
         flows["status"]["state"] == "ready" && flows["status"]["collectedDays"] == 3
     })
     .await;
-    tokio::time::sleep(Duration::from_millis(60)).await;
+    let mut finished_backfills = rig.server.as_ref().unwrap().watch_etf_backfills();
+    let backfilled = finished_backfills.wait_for(|finished| *finished >= 1);
+    tokio::time::timeout(Duration::from_secs(30), backfilled).await.expect("재시작한 서버가 좌수 채우기를 마치지 않았다").unwrap();
     assert_eq!(rig.krx.call_count(), calls_before_restart);
 }
 

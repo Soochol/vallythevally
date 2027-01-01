@@ -458,11 +458,13 @@ async fn a_token_request_in_flight_when_the_market_key_changes_is_not_credited_t
     let client = Client::of(&server).await;
     assert_eq!(client.put_market_credentials(FIRST_KEY, FIRST_SECRET).await.0, 200);
     client.until_key_state("k1", "connected").await;
-    fake.script("au10001", vec![ScriptedReply { status: 200, body: json!({"return_code": 3, "return_msg": EIGHT_FIFTY}), delay: Duration::from_millis(150) }]);
+    fake.script("au10001", vec![ScriptedReply { status: 200, body: json!({"return_code": 3, "return_msg": EIGHT_FIFTY}), delay: Duration::ZERO }]);
+    let issuing = fake.hold("둘째 키의 발급", |call| call.api_id == "au10001");
     assert_eq!(client.add("둘째", SECOND_KEY, SECOND_SECRET).await.0, 200);
     until("둘째 키의 발급 요청", || async { (issued_for(&fake, SECOND_KEY) == 1).then_some(()) }).await;
     assert_eq!(client.set_disabled("k1", true).await.0, 200);
-    tokio::time::sleep(Duration::from_millis(250)).await;
+    issuing.release();
+    server.settled().await;
     let first = client.key("k1").await;
     assert_ne!(first["link"]["problem"], "authBlocked8050", "k1은 그 요청을 보내지 않았다: {first}");
     assert_eq!(issued_for(&fake, FIRST_KEY), 1, "k1은 토큰을 다시 받지 않는다");
@@ -477,11 +479,12 @@ async fn a_token_received_while_the_market_key_changes_is_not_saved_in_the_other
     let client = Client::of(&server).await;
     assert_eq!(client.put_market_credentials(FIRST_KEY, FIRST_SECRET).await.0, 200);
     client.until_key_state("k1", "connected").await;
-    fake.delay("au10001", Duration::from_millis(150));
+    let issuing = fake.hold("둘째 키의 발급", |call| call.api_id == "au10001");
     assert_eq!(client.add("둘째", SECOND_KEY, SECOND_SECRET).await.0, 200);
     until("둘째 키의 발급 요청", || async { (issued_for(&fake, SECOND_KEY) == 1).then_some(()) }).await;
     assert_eq!(client.set_disabled("k1", true).await.0, 200);
-    tokio::time::sleep(Duration::from_millis(250)).await;
+    issuing.release();
+    server.settled().await;
     let first_file = std::fs::read_to_string(env.lock.parent().unwrap().join("token.json")).unwrap();
     assert!(!first_file.contains(&token_for(SECOND_KEY)), "k1의 토큰 파일에 k2의 토큰이 들어갔다");
     server.stop().await;
@@ -720,7 +723,7 @@ async fn a_key_the_broker_rejected_waits_for_the_user_and_shows_when_it_can_conn
     assert!(reconnect_at > now && reconnect_at - now <= 600, "{reconnect_at} {now}");
 
     server.clock().jump(3_600);
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    server.settled().await;
     assert_eq!(issued_for(&fake, FIRST_KEY), 1, "거절된 키는 시간이 흘러도 스스로 발급하지 않는다");
     assert_eq!(client.key("k1").await["blocked"], "tokenRejected");
 

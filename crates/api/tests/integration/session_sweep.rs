@@ -23,6 +23,14 @@ async fn expired_counts(pool: &SqlitePool, now: i64) -> (i64, i64) {
     .await
 }
 
+async fn after_the_purger_had_its_turn(store: &Store) {
+    common::without_auto_advance(async {
+        tokio::task::yield_now().await;
+        store.revoke_session("no-such-session-0000000000000000000000000000").await.unwrap();
+    })
+    .await;
+}
+
 #[tokio::test]
 async fn start_login_only_submits_one_write_job_without_purging() {
     let harness = Harness::start().await;
@@ -125,7 +133,7 @@ async fn purger_sweeps_on_start_every_sixty_seconds_and_stops_on_shutdown() {
     clock.advance_ms((SESSION_ABSOLUTE_SECONDS + 1) * 1_000);
     let now_after_advance = clock.now_secs();
     tokio::time::advance(Duration::from_secs(59)).await;
-    tokio::task::spawn_blocking(|| std::thread::sleep(Duration::from_millis(10))).await.unwrap();
+    after_the_purger_had_its_turn(&store).await;
     assert_eq!(expired_counts(&pool, now_after_advance).await, (1, 1));
 
     tokio::time::advance(Duration::from_secs(1)).await;
@@ -134,7 +142,7 @@ async fn purger_sweeps_on_start_every_sixty_seconds_and_stops_on_shutdown() {
 
     stop.send(true).unwrap();
     tokio::task::yield_now().await;
-    tokio::task::spawn_blocking(|| std::thread::sleep(Duration::from_millis(10))).await.unwrap();
+    after_the_purger_had_its_turn(&store).await;
 
     let after_stop = clock.now_secs();
     common::without_auto_advance(async {
@@ -156,7 +164,7 @@ async fn purger_sweeps_on_start_every_sixty_seconds_and_stops_on_shutdown() {
     .await;
 
     tokio::time::advance(Duration::from_secs(180)).await;
-    tokio::task::spawn_blocking(|| std::thread::sleep(Duration::from_millis(10))).await.unwrap();
+    after_the_purger_had_its_turn(&store).await;
     assert_eq!(expired_counts(&pool, after_stop).await.0, 1);
 }
 

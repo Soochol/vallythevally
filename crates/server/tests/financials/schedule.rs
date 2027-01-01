@@ -125,12 +125,13 @@ async fn automatic_dates_and_restart_preserve_user_and_authentication_stops_unti
         assert_eq!(stopped["stopReason"], if user { "user" } else { "authentication" });
         let calls = fake.state.lock().unwrap().calls.len();
         clock.jump(2 * 86400);
-        tokio::time::sleep(Duration::from_millis(60)).await;
+        app.until_the_next_check_is_awaited().await;
+        assert_eq!(app.finished(&fake).await["stopReason"], stopped["stopReason"]);
         assert_eq!(fake.state.lock().unwrap().calls.len(), calls);
         app.stop().await;
         let restarted = ScheduledApp::launch(&fake, &path, Clock::fake(kst(KstDate::new(2016, 1, 3).unwrap(), 12, 0, 0))).await;
-        tokio::time::sleep(Duration::from_millis(60)).await;
-        let saved = restarted.status().await;
+        restarted.until_the_next_check_is_awaited().await;
+        let saved = restarted.finished(&fake).await;
         assert_eq!(saved["stopReason"], stopped["stopReason"]);
         assert!(saved["nextCheckAt"].is_null());
         assert_eq!(fake.state.lock().unwrap().calls.len(), calls);
@@ -163,7 +164,8 @@ async fn automatic_limit_confirmation_uses_one_request_and_waits_until_the_next_
     app.stop().await;
     let clock = Clock::fake(kst(KstDate::new(2015, 12, 31).unwrap(), 8, 0, 0));
     let restarted = ScheduledApp::launch(&fake, &path, clock.clone()).await;
-    tokio::time::sleep(Duration::from_millis(60)).await;
+    restarted.until_the_next_check_is_awaited().await;
+    assert_eq!(restarted.finished(&fake).await["stopReason"], "rate_limited");
     assert_eq!(fake.state.lock().unwrap().calls.len(), calls + 1, "restart before the saved confirmation time must not send a probe");
     fake.state.lock().unwrap().failures.clear();
     clock.jump(86400);
@@ -215,7 +217,8 @@ async fn automatic_storage_failure_keeps_progress_without_retry_loops_and_reopen
     assert_eq!(failed["historyComplete"], false);
     let calls = fake.state.lock().unwrap().calls.len();
     clock.jump(86400);
-    tokio::time::sleep(Duration::from_millis(60)).await;
+    app.until_the_next_check_is_awaited().await;
+    assert_eq!(app.finished(&fake).await["stopReason"], "storage");
     assert_eq!(fake.state.lock().unwrap().calls.len(), calls);
     app.stop().await;
     sqlx::query("DROP TRIGGER fail_auto").execute(&mut connection).await.unwrap();
@@ -263,7 +266,8 @@ async fn legacy_upgrade_uses_disclosure_confirmation_times_instead_of_the_end_of
         let calls = fake.state.lock().unwrap().calls.len();
         let app = ScheduledApp::launch(&fake, &path, Clock::fake(kst(date, 9, 0, 0))).await;
         if checked_after_seven {
-            tokio::time::sleep(Duration::from_millis(60)).await;
+            app.until_the_next_check_is_awaited().await;
+            app.finished(&fake).await;
             assert_eq!(fake.state.lock().unwrap().calls.len(), calls, "verified post-07:00 confirmations must not be repeated after upgrade");
         } else { listing_count(&fake, 2).await; }
         let done = app.finished(&fake).await;

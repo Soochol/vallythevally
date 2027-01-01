@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { BookReplayDay } from "../api/generated/BookReplayDay";
 import type { BookReplayMeta } from "../api/generated/BookReplayMeta";
 import { encodeHogaSpan } from "./hogaDecode";
@@ -423,10 +423,9 @@ describe("ReplayEngine", () => {
 
     engine.setTapeMinWon(30_000_000);
     expect(engine.getFrame().tradesBackfilling).toBe(true);
-    await new Promise((r) => setTimeout(r, 10));
+    await vi.waitFor(() => expect(engine.getFrame().tradesBackfilling).toBe(false));
 
     const frame30m = engine.getFrame();
-    expect(frame30m.tradesBackfilling).toBe(false);
     expect(frame30m.recentTrades.map((tr) => tr.recvMs)).toEqual([M545 + 20_000, M540 + 15_000]);
     expect(frame30m.recentTrades.every((tr) => tr.recvMs <= M555 + 30_000)).toBe(true);
 

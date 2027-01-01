@@ -333,7 +333,9 @@ async fn a_rejected_token_is_reported_and_a_new_token_logs_in_again() {
     child.send(&stock_registration("r1", 3)).await;
     child.send(&token_command(BAD_TOKEN, 7)).await;
     assert_eq!(child.until("token_invalid", |event| matches!(event, Event::TokenInvalid { .. })).await, Event::TokenInvalid { generation: 7 });
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    for _ in 0..4 {
+        child.until("heartbeat", |event| matches!(event, Event::Heartbeat { .. })).await;
+    }
     assert_eq!(kiwoom.requests("LOGIN").len(), 1);
 
     child.send(&token_command(NEW_TOKEN, 8)).await;
@@ -414,6 +416,7 @@ async fn the_child_ends_when_its_parent_is_killed_even_though_stdin_stays_open()
         .env("COLLECTOR", env!("CARGO_BIN_EXE_collector"))
         .env("DATA", data.path())
         .env("VALLY_COLLECTOR_WS_URL", &kiwoom.url)
+        .env("VALLY_TEST_HEARTBEAT_MS", "50")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .kill_on_drop(true)
@@ -424,7 +427,10 @@ async fn the_child_ends_when_its_parent_is_killed_even_though_stdin_stays_open()
     let hello = timeout(WAIT, lines.next_line()).await.unwrap().unwrap().unwrap();
     let Event::Hello { pid, .. } = parse_event(&hello).unwrap() else { panic!("{hello}") };
     assert_ne!(Some(pid), parent.id());
-    tokio::time::sleep(Duration::from_millis(150)).await;
+    for _ in 0..3 {
+        let beat = timeout(WAIT, lines.next_line()).await.unwrap().unwrap().expect("stdin을 열어 둔 채로 자식이 먼저 끝났다");
+        assert!(matches!(parse_event(&beat).unwrap(), Event::Heartbeat { .. }), "{beat}");
+    }
     assert!(!process_gone(pid), "stdin을 열어 둔 채로 자식이 먼저 끝났다");
 
     parent.kill().await.unwrap();

@@ -1,4 +1,4 @@
-import { describe, expect, expectTypeOf, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, expectTypeOf, test, vi } from "vitest";
 import { installEngineCaller, installedEngineCaller } from "../orders/transport";
 import { STAGE_SHOW_AFTER_MS } from "../orders/order/orderStage";
 import { linesOf, useUnresolvedStore } from "../orders/order/unresolved";
@@ -15,6 +15,7 @@ import { startEnginePort } from "./start";
 import { ANONYMOUS_ACCOUNT_BUCKET, createMemoryHistoryStore, wireHistoryCacheLifecycle } from "../journal/historyCache";
 import { useKeyPresenceStore } from "../stores/keyPresence";
 import { NO_DEMAND } from "../vault/symbolDemand";
+import { untilIdle, watchCryptoWork } from "../test/untilIdle";
 
 const ORIGIN = "https://vault.synthetic.test";
 const URL = `${ORIGIN}/vault.html`;
@@ -493,7 +494,12 @@ describe("앱 쪽 엔진 포트(직통 MessagePort 브리지)", () => {
 
   describe("금고 워커에 다시 붙을 때 저장된 체결", () => {
     const STORED: StoredKey = { broker: "kiwoom", label: "주계좌", appKey: "SYNTH-APPKEY", appSecret: "SYNTH-SECRET" };
-    const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
+    let cryptoWorks: () => boolean;
+    beforeEach(() => {
+      cryptoWorks = watchCryptoWork();
+    });
+    afterEach(() => void vi.restoreAllMocks());
+    const settle = () => untilIdle(cryptoWorks);
 
     async function reconnectAfterLock(readKeys: () => Promise<StoredKey[]>) {
       let read = () => Promise.resolve([STORED]);

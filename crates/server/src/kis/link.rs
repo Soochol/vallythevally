@@ -401,9 +401,7 @@ mod tests {
                 let reissued = issued.wait_for(|issued| *issued >= 2);
                 tokio::time::timeout(Duration::from_secs(30), reissued).await.expect("20:05에 토큰을 다시 받지 않았다").unwrap();
             } else {
-                settle().await;
-                tokio::time::sleep(Duration::from_millis(20)).await;
-                settle().await;
+                test_features::idle::until_idle().await;
             }
             assert_eq!(*transport.0.borrow(), if connected { 2 } else { 1 }, "연결된 키만 20:05에 다시 받는다(연결됨={connected})");
         }

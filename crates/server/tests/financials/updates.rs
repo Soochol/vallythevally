@@ -357,7 +357,7 @@ async fn crash_waits_for_sqlite_wal_files_to_close_before_returning() {
         .filter(|entry| entry.file_name().to_string_lossy().starts_with("financials.db"))
         .map(|entry| entry.path())
         .collect();
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    test_features::idle::until_idle().await;
     for path in entries {
         std::fs::read(&path).unwrap();
     }
@@ -562,8 +562,8 @@ async fn automatic_start_catches_up_once_and_same_day_restart_does_not_create_an
     server.crash().await;
     let restarted = collector::Collector::open(&fake, dir.path(), "20151231220000", ONE).await;
     let (_listings_restarted, _scheduler_restarted) = restarted.start_automatic().await;
-    tokio::time::sleep(Duration::from_millis(50)).await;
-    assert_eq!(restarted.status().await["id"], done["id"]);
+    restarted.until_the_next_check_is_awaited().await;
+    assert_eq!(restarted.finished(&fake).await["id"], done["id"]);
     assert_eq!(fake.state.lock().unwrap().calls.len(), calls);
     restarted.crash().await;
     let later = collector::Collector::open(&fake, dir.path(), "20160104120000", ONE).await;
