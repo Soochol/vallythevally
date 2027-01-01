@@ -654,7 +654,7 @@ def parser():
     mode.add_argument("--prebuild", action="store_true", help="서버 빌드 폴더에서 빌드만 한다. 전체 e2e와 동시에 돌리며 실서버는 바꾸지 않는다")
     mode.add_argument("--confirm", help="실제 배포할 대상 커밋 앞 7자 이상")
     top.add_argument("--config", default=str(CONFIG_PATH))
-    top.add_argument("--e2e-runs", default=str(E2E_RUNS))
+    top.add_argument("--e2e-runs", type=Path, default=E2E_RUNS)
     return top
 
 
