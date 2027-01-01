@@ -9,6 +9,7 @@ import { pathOfPage } from "../page-rail/pages";
 import { type PhonePlace, type PhonePlaceId, placesOfTab } from "../phone-shell/places";
 import type { PhoneScreenProps } from "../phone-shell/registry";
 import { ERROR_REPORT_LABEL, ERROR_REPORT_STATE } from "../requests/composeState";
+import { PhoneReleases } from "../whats-new/PhoneReleases";
 import "./phone-me.css";
 
 const COMMUNITY_LABEL = "커뮤니티";
@@ -32,6 +33,7 @@ export function PhoneMeMenu({ scrollRef, onOpenPlace }: Pick<PhoneScreenProps, "
     <div className="phone-shell-screen" data-testid="phone-me-screen" data-me-view="menu">
       <div ref={scrollRef} className="phone-shell-scroll">
         <nav aria-label="내 것" className="phone-me-menu">
+          <PhoneReleases />
           {MENU_GROUPS.map(({ title, ids }) => ({ title, shown: shownIn(ids) }))
             .filter(({ shown }) => shown.length > 0)
             .map(({ title, shown }) => (

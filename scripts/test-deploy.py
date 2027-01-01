@@ -1,3 +1,4 @@
+import datetime
 import importlib.util
 import json
 import subprocess
@@ -13,6 +14,8 @@ spec.loader.exec_module(deploy)
 SHA = "a" * 40
 OTHER = "b" * 40
 CONFIG = deploy.DeployConfig(host="user@server", cwd="/home/user/apps/vallythevally", env={"VALLY_NODE_BIN": "/opt/node/bin"}, check_url="https://example.test/", build_cwd="/home/user/apps/vallythevally-build")
+
+MERGES = "Merge pull request #2 from a/b\x1ffix(order): 둘째\n\x1e\nMerge pull request #1 from a/c\x1ffeat(news): 첫째\n\x1e\nMerge pull request #3 from a/d\x1ftest(e2e): 시험만\n\x1e\n"
 
 
 def manifest(folder, head=SHA, status="passed", dirty=False, command=("web.py", "e2e"), after=None):
@@ -43,14 +46,44 @@ class Plan(unittest.TestCase):
         self.assertNotIn("server-install", names)
 
     def test_remote_command_carries_target_and_operator_switch_and_quotes_values(self):
-        command = deploy.remote_command(CONFIG, SHA, ["deploy/multiuser-build"])
+        command = deploy.remote_command(CONFIG, SHA, "2027.1.2", ["deploy/multiuser-build"])
         self.assertIn("cd /home/user/apps/vallythevally", command)
         self.assertIn(f"VALLY_DEPLOY_SHA={SHA}", command)
+        self.assertIn("VALLY_APP_VERSION=2027.1.2", command)
         self.assertIn("VALLY_DEPLOY_OPERATOR_SERVER=off", command)
         self.assertIn("VALLY_NODE_BIN=/opt/node/bin", command)
         tricky = deploy.DeployConfig(host="h", cwd="/a b", env={"X": "it's"}, check_url="u")
-        self.assertIn("cd '/a b'", deploy.remote_command(tricky, SHA, ["true"]))
-        self.assertIn("X='it'\"'\"'s'", deploy.remote_command(tricky, SHA, ["true"]))
+        self.assertIn("cd '/a b'", deploy.remote_command(tricky, SHA, "2027.1.2", ["true"]))
+        self.assertIn("X='it'\"'\"'s'", deploy.remote_command(tricky, SHA, "2027.1.2", ["true"]))
+
+
+class Versions(unittest.TestCase):
+    DAY = datetime.date(2027, 1, 2)
+
+    def version(self, *tags, sha=SHA):
+        return deploy.release_version(self.DAY, deploy.VERSION_TAG.findall("".join(f"{commit}\trefs/tags/v{name}\n" for commit, name in tags)), sha)
+
+    def test_the_first_build_of_a_day_is_the_date_and_the_next_ones_are_counted(self):
+        self.assertEqual(self.version((OTHER, "2027.1.1"), (OTHER, "2027.1.20")), "2027.1.2")
+        self.assertEqual(self.version((OTHER, "2027.1.2")), "2027.1.2.2")
+        self.assertEqual(self.version((OTHER, "2027.1.2"), (OTHER, "2027.1.2.2")), "2027.1.2.3")
+
+    def test_deploying_the_same_commit_again_keeps_its_version(self):
+        self.assertEqual(self.version((SHA, "2027.1.1"), (OTHER, "2027.1.2")), "2027.1.1")
+
+    def test_a_draft_keeps_only_changes_people_can_see_and_puts_fixes_last(self):
+        self.assertEqual([(item["kind"], item["title"]) for item in deploy.release_items(MERGES)], [("new", "첫째"), ("fixed", "둘째")])
+
+    def test_the_token_travels_in_the_request_body_of_ssh_not_in_its_arguments(self):
+        request = deploy.draft_request("2027.1.2", deploy.release_items(MERGES), "synthetic-token")
+        self.assertIn('header = "Authorization: Bearer synthetic-token"', request)
+        self.assertEqual(len(request.splitlines()), 5)
+
+    def test_a_failed_tag_or_draft_only_warns(self):
+        lines = []
+        deploy.tag_release("2027.1.2", SHA, lambda argv, timeout: deploy.Ran(1, "", "거절"), lines.append)
+        deploy.draft_notes(CONFIG, "2027.1.2", OTHER, SHA, lambda argv, timeout: deploy.Ran(0, MERGES, ""), lines.append, send=lambda *given: "401")
+        self.assertEqual([line.startswith("주의") for line in lines], [True, True])
 
 
 class BuildFolder(unittest.TestCase):
@@ -290,22 +323,25 @@ class Orchestration(unittest.TestCase):
         self.config = folder / "deploy.json"
         self.config.write_text(json.dumps({"host": CONFIG.host, "cwd": CONFIG.cwd, "env": CONFIG.env, "check_url": CONFIG.check_url}))
         self.streamed = []
+        self.drafts = []
+        self.send = lambda config, version, items: self.drafts.append((version, items)) or "201"
 
     def tearDown(self):
         self.tmp.cleanup()
 
     def run_deploy(self, *argv):
         arguments = deploy.parser().parse_args(["--config", str(self.config), "--e2e-runs", str(self.runs), *argv])
-        runner = Recorder({"rev-parse HEAD": deploy.Ran(0, OTHER + "\n", "")})
+        runner = Recorder({"rev-parse HEAD": deploy.Ran(0, OTHER + "\n", ""), "--first-parent --format": deploy.Ran(0, MERGES, "")})
         stream = lambda argv, timeout, say: self.streamed.append(argv) or 0
         lines = []
-        code = deploy.deploy(arguments, lines.append, runner=runner, stream=stream, resolve=lambda: SHA, check_runs=lambda sha: [{"name": "ci-ok", "conclusion": "success"}])
+        code = deploy.deploy(arguments, lines.append, runner=runner, stream=stream, resolve=lambda: SHA, check_runs=lambda sha: [{"name": "ci-ok", "conclusion": "success"}], send=self.send)
         return code, runner, lines
 
     def test_dry_run_never_aligns_the_checkout_or_runs_a_step(self):
         code, runner, lines = self.run_deploy("--dry-run")
         self.assertEqual(code, 0)
-        self.assertEqual(self.streamed, [])
+        self.assertEqual((self.streamed, self.drafts), ([], []))
+        self.assertFalse(any("push" in call for call in runner.calls))
         self.assertFalse(any("merge --quiet --ff-only" in " ".join(call) for call in runner.calls))
         self.assertTrue(any("multiuser-install" in line for line in lines))
 
@@ -324,7 +360,7 @@ class Orchestration(unittest.TestCase):
         runner = Recorder({"rev-parse HEAD": deploy.Ran(0, OTHER + "\n", "")})
         arguments = deploy.parser().parse_args(["--config", str(self.config), "--e2e-runs", str(self.runs), "--confirm", SHA[:9]])
         with self.assertRaisesRegex(deploy.DeployStopped, "실서버는 바꾸지 않았습니다"):
-            deploy.deploy(arguments, lambda line: None, runner=runner, stream=lambda argv, timeout, say: 1, resolve=lambda: SHA, check_runs=lambda sha: [{"name": "ci-ok", "conclusion": "success"}])
+            deploy.deploy(arguments, lambda line: None, runner=runner, stream=lambda argv, timeout, say: 1, resolve=lambda: SHA, check_runs=lambda sha: [{"name": "ci-ok", "conclusion": "success"}], send=self.send)
         self.assertFalse(any("merge --quiet --ff-only" in " ".join(call) for call in runner.calls))
 
     def test_a_real_run_needs_the_target_named_in_confirm(self):
@@ -341,6 +377,8 @@ class Orchestration(unittest.TestCase):
         self.assertTrue(any("merge --quiet --ff-only" in " ".join(call) for call in runner.calls))
         ran = [next(step.name for step in deploy.plan_steps() if step.argv[0] in argv[-1]) for argv in self.streamed]
         self.assertEqual(ran, [step.name for step in deploy.plan_steps()])
+        self.assertEqual(self.drafts[0][1][0]["title"], "첫째")
+        self.assertTrue(any("refs/tags/v" in " ".join(call) and "push" in call for call in runner.calls))
         folders = [argv[-1].split(" && ")[0] for argv in self.streamed]
         self.assertEqual(folders, [f"cd {CONFIG.build_cwd}"] * len(deploy.build_steps()) + [f"cd {CONFIG.cwd}"] * len(deploy.release_steps()))
 

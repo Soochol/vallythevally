@@ -17,10 +17,11 @@ import { SlidingPlate } from "../overlay/PagePlate";
 import { Segmented } from "../ui/Segmented";
 import { BROADCAST_STATE_LABELS, broadcastPeriod, broadcastState, reachText } from "./communityModel";
 import { SETTING_HELP } from "./settingHelp";
+import { ReleaseNotesDesk } from "./ReleaseNotesDesk";
 import { SplitRow, SplitView } from "./SplitView";
 
 type DurationPreset = "1h" | "24h" | "7d" | "custom";
-type MessageFilter = "live" | "past";
+type MessageFilter = "live" | "past" | "releases";
 
 const KIND_OPTIONS = [
   { value: "broadcast", label: "전체 메시지" },
@@ -155,20 +156,26 @@ export function BroadcastTab() {
     setOpened(true);
   };
 
+  const filterBar = (
+    <Segmented<MessageFilter>
+      label="보기"
+      variant="plain"
+      size="sm"
+      value={filter}
+      options={[
+        { value: "live", label: `게시 중 ${live.length}` },
+        { value: "past", label: `지난 메시지 ${past.length}` },
+        { value: "releases", label: "업데이트" },
+      ]}
+      onChange={setFilter}
+    />
+  );
+  if (filter === "releases") return <ReleaseNotesDesk filter={filterBar} />;
+
   const list = (
     <>
       <div className="ops-filter">
-        <Segmented<MessageFilter>
-          label="보기"
-          variant="plain"
-          size="sm"
-          value={filter}
-          options={[
-            { value: "live", label: `게시 중 ${live.length}` },
-            { value: "past", label: `지난 메시지 ${past.length}` },
-          ]}
-          onChange={setFilter}
-        />
+        {filterBar}
         <button type="button" className="btn btn-sm" onClick={() => view(null)}>
           새 메시지
         </button>

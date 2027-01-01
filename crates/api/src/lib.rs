@@ -18,6 +18,7 @@ pub mod mail;
 pub mod ops;
 mod orders_user;
 mod public_home_reads;
+mod release_notes;
 pub(crate) mod requests;
 mod roles;
 pub mod script_assist;

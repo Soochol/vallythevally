@@ -19,6 +19,7 @@
 .acct-trigger .acct-avatar-dot { top: auto; bottom: -1px; box-shadow: 0 0 0 2px var(--page-bg); }
 .acct-problem { position: absolute; inset: calc(-1 * var(--s1)) calc(-1 * var(--s1)) calc(-1 * var(--s1)) auto; display: flex; align-items: center; gap: var(--s1); max-width: calc(14em + var(--ctl-m) + var(--s2)); padding: 0 calc(var(--ctl-m) + var(--s3)) 0 var(--s3); border-radius: var(--r-round); background: var(--danger-soft); color: var(--danger); font-size: var(--fs-s); font-weight: 500; white-space: nowrap; }
 .acct-problem svg { flex: none; }
+.acct-problem[data-news] { background: var(--raised); color: var(--text); }
 .acct-problem-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 @media (width < 80rem) {
   .acct-problem { padding: 0 calc(var(--ctl-m) + var(--s2)) 0 var(--s2); }

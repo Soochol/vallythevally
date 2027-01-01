@@ -20,7 +20,9 @@
   left: var(--s0);
 }
 
-.phone-tab-bar-item > .call-mark {
+.phone-news-dot { width: 7px; height: 7px; border-radius: var(--r-round); background: var(--accent); }
+
+.phone-tab-bar-item > :is(.call-mark, .phone-news-dot) {
   position: absolute;
   top: var(--s0);
   left: calc(50% + var(--s2));

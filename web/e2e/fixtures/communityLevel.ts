@@ -467,6 +467,9 @@ export function defaultCommunityBaselineReply(
   if (pathname === "/v1/community/inbox" && method === "GET") {
     return { body: { broadcasts: [], importantBanner: null, notifications: [], unreadCount: 0 } };
   }
+  if (pathname === "/v1/release-notes" && method === "GET") {
+    return { body: { releases: [], readThroughMs: 0, popupThroughMs: 0 } };
+  }
   if (pathname === "/v1/community/posts" && method === "GET") {
     return { body: { notices: [], posts: [], total: 0, hasMore: false } };
   }

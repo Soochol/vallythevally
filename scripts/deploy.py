@@ -24,6 +24,15 @@ E2E_RUNS = ROOT / "target/web-runs"
 LOGS = ROOT / "target/deploy-logs"
 SUBSET_FLAGS = ("--quick", "--changed", "--grep", "-g", "--shard", "--last-failed", "--only-changed")
 VALUE_OPTIONS = ("--workers", "-j")
+CATALOG_TOKEN_FILE = Path.home() / ".config/vally/catalog-token"
+API_PORT = 8790
+KST = datetime.timezone(datetime.timedelta(hours=9))
+VERSION_TAG = re.compile(r"^([0-9a-f]{40})\trefs/tags/v(2\d{3}\.\d{1,2}\.\d{1,2}(?:\.\d+)?)(\^\{\})?$", re.MULTILINE)
+SHOWN_CHANGE = re.compile(r"^(feat|fix|perf)(?:\([^)]*\))?!?:\s*(.+)$")
+CHANGE_KINDS = {"feat": "new", "fix": "fixed", "perf": "changed"}
+MERGED_PULL = "Merge pull request "
+MAX_NOTE_ITEMS = 40
+MAX_NOTE_TITLE = 60
 E2E_FOLDER = "web/e2e/"
 SPEC_ARGUMENT = re.compile(r"^e2e/[^:/]+\.spec\.ts$")
 FULL_SHA = re.compile(r"^[0-9a-f]{40}$")
@@ -107,21 +116,93 @@ def load_config(path):
     return DeployConfig(host=raw["host"], cwd=cwd, env=env, check_url=raw["check_url"], build_cwd=build_cwd)
 
 
-def step_environment(config, sha):
-    env = {**config.env, "VALLY_DEPLOY_SHA": sha, "VALLY_DEPLOY_OPERATOR_SERVER": "off", "VALLY_DEPLOY_BUILD_DIR": config.build_cwd}
+def release_version(today, tags, sha):
+    for commit, version, _ in tags:
+        if commit == sha:
+            return version
+    base = f"{today.year}.{today.month}.{today.day}"
+    builds = [int(version[len(base) + 1:] or 1) for _, version, _ in tags if version == base or version.startswith(f"{base}.")]
+    return f"{base}.{max(builds) + 1}" if builds else base
+
+
+def version_for(sha, runner):
+    listed = runner(["git", "-C", str(ROOT), "ls-remote", "--tags", "origin", "v*"], 60)
+    if listed.code != 0:
+        raise DeployStopped(f"버전 태그를 읽지 못했습니다: {listed.err.strip()}")
+    return release_version(datetime.datetime.now(KST).date(), VERSION_TAG.findall(listed.out), sha)
+
+
+def release_items(log):
+    items = []
+    for entry in log.split("\x1e"):
+        subject, _, body = entry.strip().partition("\x1f")
+        title = (body.strip().splitlines() or [""])[0] if subject.startswith(MERGED_PULL) else subject
+        found = SHOWN_CHANGE.match(title.strip())
+        if found:
+            items.append({"kind": CHANGE_KINDS[found[1]], "title": found[2][:MAX_NOTE_TITLE], "body": "", "place": None, "imageId": None})
+    return sorted(items, key=lambda item: item["kind"] == "fixed")[:MAX_NOTE_ITEMS]
+
+
+def tag_release(version, sha, runner, say):
+    pushed = runner(["git", "-C", str(ROOT), "push", "--quiet", "origin", f"{sha}:refs/tags/v{version}"], 60)
+    if pushed.code == 0:
+        say(f"버전 태그: v{version}")
+    else:
+        say(f"주의: 버전 태그 v{version}을 올리지 못했습니다: {pushed.err.strip()}")
+
+
+def draft_request(version, items, token):
+    fields = {
+        "url": f"http://127.0.0.1:{API_PORT}/internal/v1/release-notes/{version}/draft",
+        "request": "PUT",
+        "header": "Content-Type: application/json",
+        "data": json.dumps({"big": False, "items": items}, ensure_ascii=False),
+    }
+    lines = [f"{name} = {json.dumps(value, ensure_ascii=False)}" for name, value in fields.items()]
+    return "\n".join([*lines, f"header = {json.dumps(f'Authorization: Bearer {token}')}"])
+
+
+def send_draft(config, version, items):
+    token = CATALOG_TOKEN_FILE.read_text(encoding="utf-8").strip()
+    command = "curl --silent --show-error --max-time 20 --output /dev/null --write-out '%{http_code}' --config -"
+    try:
+        sent = subprocess.run(ssh_argv(config, command), input=draft_request(version, items, token), capture_output=True, text=True, timeout=60)
+    except subprocess.TimeoutExpired:
+        return "응답 없음"
+    return sent.stdout.strip() or sent.stderr.strip()
+
+
+def draft_notes(config, version, current, sha, runner, say, send=send_draft):
+    log = runner(["git", "-C", str(ROOT), "log", "--first-parent", "--format=%s%x1f%b%x1e", f"{current}..{sha}"], 30)
+    items = release_items(log.out)
+    if not items:
+        say("업데이트 글 초안: 사용자에게 보일 변경이 없어 만들지 않았습니다")
+        return
+    try:
+        status = send(config, version, items)
+    except OSError as error:
+        status = str(error)
+    if status in ("200", "201"):
+        say(f"업데이트 글 초안 {len(items)}개: 운영 화면의 공지·메시지 > 업데이트에서 고쳐 올립니다")
+    else:
+        say(f"주의: 업데이트 글 초안을 만들지 못했습니다({status}). 운영 화면의 공지·메시지 > 업데이트에서 {version}으로 직접 씁니다")
+
+
+def step_environment(config, sha, version):
+    env = {**config.env, "VALLY_APP_VERSION": version, "VALLY_DEPLOY_SHA": sha, "VALLY_DEPLOY_OPERATOR_SERVER": "off", "VALLY_DEPLOY_BUILD_DIR": config.build_cwd}
     return " ".join(f"{key}={shlex.quote(value)}" for key, value in env.items())
 
 
-def remote_command(config, sha, argv):
-    return f"cd {shlex.quote(config.cwd)} && env {step_environment(config, sha)} {shlex.join(argv)}"
+def remote_command(config, sha, version, argv):
+    return f"cd {shlex.quote(config.cwd)} && env {step_environment(config, sha, version)} {shlex.join(argv)}"
 
 
 def build_lock(config):
     return shlex.quote(f"{config.cwd}/.git/deploy-build.lock")
 
 
-def remote_build_command(config, sha, argv):
-    return f"cd {shlex.quote(config.build_cwd)} && flock {build_lock(config)} env {step_environment(config, sha)} {shlex.join(argv)}"
+def remote_build_command(config, sha, version, argv):
+    return f"cd {shlex.quote(config.build_cwd)} && flock {build_lock(config)} env {step_environment(config, sha, version)} {shlex.join(argv)}"
 
 
 def remote_build_checkout_command(config, sha):
@@ -335,13 +416,13 @@ def run_step(step, command, config, sha, stream, say):
     say(f"✔ {step.name}")
 
 
-def build_release(config, sha, runner, stream, say):
+def build_release(config, sha, version, runner, stream, say):
     ran = runner(ssh_argv(config, remote_build_checkout_command(config, sha)), 1800)
     if ran.code != 0:
         raise DeployStopped(f"서버 빌드 폴더 {config.build_cwd}를 {sha[:9]}로 맞추지 못했습니다. 커밋하지 않은 변경이 있는지 확인하세요: {ran.err.strip()}")
     say(f"서버 빌드 폴더: {sha[:9]}")
     for step in build_steps():
-        run_step(step, remote_build_command(config, sha, step.argv), config, sha, stream, say)
+        run_step(step, remote_build_command(config, sha, version, step.argv), config, sha, stream, say)
 
 
 def stream_step(argv, timeout, say):
@@ -385,13 +466,14 @@ def changed_commits(current, sha):
     return [line for line in ran.out.splitlines() if line.strip()]
 
 
-def deploy(arguments, say, runner=run_captured, stream=stream_step, resolve=target_sha, check_runs=ci_check_runs, repo=ROOT):
+def deploy(arguments, say, runner=run_captured, stream=stream_step, resolve=target_sha, check_runs=ci_check_runs, repo=ROOT, send=send_draft):
     config = load_config(arguments.config)
     sha = resolve()
-    say(f"배포 대상: origin/main {sha[:9]}")
+    version = version_for(sha, runner)
+    say(f"배포 대상: origin/main {sha[:9]}, 버전 {version}")
     if arguments.prebuild:
         check_server(config, sha, runner, say)
-        build_release(config, sha, runner, stream, say)
+        build_release(config, sha, version, runner, stream, say)
         say(f"미리 빌드 끝: {sha[:9]}. 실서버는 바꾸지 않았습니다. 전체 e2e가 통과하면: python3 scripts/deploy.py --confirm {sha[:9]}")
         return 0
     if not ci_ok_passed(check_runs(sha)):
@@ -413,6 +495,7 @@ def deploy(arguments, say, runner=run_captured, stream=stream_step, resolve=targ
         f"서버 checkout을 {sha[:9]}로 맞춤 (main 앞으로만)",
         *map(describe, release_steps()),
         f"상태 확인: {config.check_url} 가 200",
+        f"태그 v{version}을 올리고 업데이트 글 초안을 만듦",
     ]
     for number, line in enumerate(todo, start=1):
         say(f"  {number}. {line}")
@@ -422,16 +505,18 @@ def deploy(arguments, say, runner=run_captured, stream=stream_step, resolve=targ
         return 0
     if not confirmed(arguments.confirm, sha):
         raise DeployStopped(f"실제 배포는 --confirm에 대상 커밋 앞 7자 이상({sha[:9]})을 줘야 합니다. 먼저 --dry-run으로 확인하세요")
-    build_release(config, sha, runner, stream, say)
+    build_release(config, sha, version, runner, stream, say)
     align_server(config, sha, runner)
     say(f"서버 checkout: {sha[:9]}")
     for step in release_steps():
-        run_step(step, remote_command(config, sha, step.argv), config, sha, stream, say)
+        run_step(step, remote_command(config, sha, version, step.argv), config, sha, stream, say)
     reachable, status = wait_for_url(config.check_url, CHECK_WAIT_SECONDS)
     if not reachable:
         raise DeployStopped(f"{config.check_url}이 {CHECK_WAIT_SECONDS}초 안에 200을 내지 않았습니다(마지막: {status})")
     say(f"상태 확인: {config.check_url} 200")
-    say(f"배포 끝: {sha[:9]}")
+    tag_release(version, sha, runner, say)
+    draft_notes(config, version, current, sha, runner, say, send)
+    say(f"배포 끝: {sha[:9]}, 버전 {version}")
     return 0
 
 

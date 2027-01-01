@@ -2,10 +2,11 @@ import type { ReactNode } from "react";
 import { collectorAllowed, useCollectorAccess } from "../session/collectorApi";
 import { DESKTOP_QUERY, useMediaQuery } from "../lib/media";
 import { CollectorBoard } from "../features/collector-board/CollectorBoard";
-import { ChartIcon, DatabaseIcon, KeyboardIcon, MonitorIcon, SoundIcon, UserIcon, WalletIcon } from "../ui/icons";
+import { ChartIcon, DatabaseIcon, InfoIcon, KeyboardIcon, MonitorIcon, SoundIcon, UserIcon, WalletIcon } from "../ui/icons";
 import { SetupBundleSection } from "../features/setup-bundle/SetupBundleSection";
 import { SoundMenuContent, SoundResetButton } from "../features/sound-settings/SoundMenuContent";
 import { HotkeysMenuContent } from "../features/system-settings/HotkeysMenuContent";
+import { AboutMenuContent, VersionMark } from "../features/system-settings/AboutMenuContent";
 import { SettingsDetailBody } from "../features/system-settings/SettingsDetailBody";
 import { ScreenTab } from "../features/system-settings/ScreenTab";
 import { SettingsShell, type ShellMenu } from "../features/system-settings/SettingsShell";
@@ -19,7 +20,7 @@ import { AccountCountMark } from "../features/system-settings/AccountCountMark";
 import { brokerMenuAvailable, readVaultLocation, type VaultLocation } from "../vault-client/config";
 import { PublicAccountMenu } from "./PublicAccountMenu";
 
-type PublicMenuId = Extract<SystemMenuId, "general" | "hotkeys" | "sounds" | "data" | "collector" | "account" | "kiwoom">;
+type PublicMenuId = Extract<SystemMenuId, "general" | "hotkeys" | "sounds" | "data" | "collector" | "account" | "kiwoom" | "about">;
 
 const MENUS: readonly (ShellMenu & { readonly id: PublicMenuId })[] = [
   { id: "general", label: "화면", icon: <MonitorIcon />, ready: true, group: "쓰기 편하게" },
@@ -29,6 +30,7 @@ const MENUS: readonly (ShellMenu & { readonly id: PublicMenuId })[] = [
   { id: "account", label: "계정", icon: <UserIcon />, ready: true, group: "내 계정" },
   { id: "data", label: "데이터", icon: <DatabaseIcon />, ready: true, group: "자료" },
   { id: "collector", label: "시세 수신 현황판", icon: <ChartIcon size={16} />, ready: true, group: "자료" },
+  { id: "about", label: "정보", icon: <InfoIcon />, ready: true, group: "자료" },
 ];
 
 function renderMenuContent(id: SystemMenuId, vault: VaultLocation | null, desktop: boolean): ReactNode {
@@ -43,6 +45,8 @@ function renderMenuContent(id: SystemMenuId, vault: VaultLocation | null, deskto
       return <SetupBundleSection />;
     case "collector":
       return <CollectorBoard />;
+    case "about":
+      return <AboutMenuContent />;
     case "account":
       return <PublicAccountMenu />;
     case "kiwoom":
@@ -71,7 +75,7 @@ export function PublicSystemSettings({ place }: { place: SettingsPlace }) {
       place={place}
       firstMenu={shortcutMenu(true)}
       menus={menus}
-      menuMark={(id, valueId) => (id === "kiwoom" ? <AccountCountMark valueId={valueId} count={vault === null ? 0 : accountCount} tone={quoteTone} /> : null)}
+      menuMark={(id, valueId) => (id === "kiwoom" ? <AccountCountMark valueId={valueId} count={vault === null ? 0 : accountCount} tone={quoteTone} /> : id === "about" ? <VersionMark valueId={valueId} /> : null)}
       menuHeadActions={(id) => (id === "kiwoom" && vault !== null ? <DirectKeysHeadActions /> : id === "sounds" ? <SoundResetButton /> : null)}
       renderMenu={(id) => renderMenuContent(id, vault, desktop)}
       renderDetail={(detail) => <SettingsDetailBody detail={detail} vault={vault} />}

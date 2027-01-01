@@ -44,6 +44,7 @@ interface UiStore {
   setHotkeys(hotkeys: HotkeyOverrides): void;
   setBookReplay(enabled: boolean): void;
   setHelpTips(enabled: boolean): void;
+  setReleaseNews(enabled: boolean): void;
   setReplayFutureBars(mode: ReplayFutureBarsMode): void;
   setBrokerPrefs(patch: Partial<BrokerPrefs>): void;
   setChartPeriodTemplate(profile: PeriodProfile, settings: PeriodChartSettings | undefined): void;
@@ -113,6 +114,7 @@ export const useUiStore = create<UiStore>()((set, get) => {
       }),
     setHotkeys: (hotkeys) => edit((p) => (p.hotkeys === hotkeys ? p : { ...p, hotkeys })),
     setHelpTips: (helpTips) => edit((p) => (p.helpTips === helpTips ? p : { ...p, helpTips })),
+    setReleaseNews: (releaseNews) => edit((p) => (p.releaseNews === releaseNews ? p : { ...p, releaseNews })),
     setBookReplay: (bookReplay) => edit((p) => (p.bookReplay === bookReplay ? p : { ...p, bookReplay })),
     setReplayFutureBars: (replayFutureBars) => edit((p) => (p.replayFutureBars === replayFutureBars ? p : { ...p, replayFutureBars })),
     setBrokerPrefs: (patch) =>

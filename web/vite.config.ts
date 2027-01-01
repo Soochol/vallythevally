@@ -4,7 +4,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
-import { defineConfig, loadEnv } from "vite";
+import { defineConfig, loadEnv, type Plugin } from "vite";
 import { chunkReport, type FirstLoadBudget } from "./dev/chunkReport.ts";
 import { fakeApi } from "./dev/fakeApi.ts";
 import { slowModules } from "./dev/slowModules.ts";
@@ -73,6 +73,14 @@ function buildTestConfig() {
   };
 }
 
+const versionFile = (version: string): Plugin => ({
+  name: "vally-version-file",
+  apply: "build",
+  generateBundle() {
+    this.emitFile({ type: "asset", fileName: "version.json", source: JSON.stringify({ version }) });
+  },
+});
+
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), "VITE_");
   const useFakeApi = env.VITE_FAKE_API !== "0";
@@ -89,7 +97,7 @@ export default defineConfig(({ mode }) => {
     resolve: process.env.VITEST
       ? { alias: [{ find: /^zustand$/, replacement: resolve(CONFIG_DIR, "src/test/zustandTracker.ts") }] }
       : undefined,
-    plugins: [react(), tailwindcss(), useFakeApi ? fakeApi(env.VITE_FAKE_SCREENER) : null, chunkReportDir ? chunkReport(chunkReportDir, FIRST_LOAD_BUDGETS) : null, process.env.VITEST ? slowModules(process.env.VALLY_UNIT_MODULE_DELAY_MS) : null],
+    plugins: [react(), tailwindcss(), versionFile(appVersion), useFakeApi ? fakeApi(env.VITE_FAKE_SCREENER) : null, chunkReportDir ? chunkReport(chunkReportDir, FIRST_LOAD_BUDGETS) : null, process.env.VITEST ? slowModules(process.env.VALLY_UNIT_MODULE_DELAY_MS) : null],
     build: {
       sourcemap: process.env.VALLY_E2E_SOURCEMAP === "1",
       rolldownOptions: {

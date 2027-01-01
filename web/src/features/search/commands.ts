@@ -52,7 +52,7 @@ export const screenerRunCommand = (editingOf: (client: QueryClient) => Pick<Scre
   },
 });
 
-const PAGE_ICONS = { workspace: WorkspaceIcon, market: MarketIcon, brief: BriefIcon, calendar: CalendarIcon, heatmap: HeatmapIcon, etf: EtfIcon, board: DocumentIcon, requests: MailIcon, journal: TradesIcon, backtest: BacktestIcon, ops: SlidersIcon } as const;
+export const PAGE_ICONS = { workspace: WorkspaceIcon, market: MarketIcon, brief: BriefIcon, calendar: CalendarIcon, heatmap: HeatmapIcon, etf: EtfIcon, board: DocumentIcon, requests: MailIcon, journal: TradesIcon, backtest: BacktestIcon, ops: SlidersIcon } as const;
 
 const addWindowCommands = (): readonly SearchCommand[] => CREATABLE_WINDOW_KINDS.map((kind): SearchCommand => ({
   id: `add-window-${kind}`,
