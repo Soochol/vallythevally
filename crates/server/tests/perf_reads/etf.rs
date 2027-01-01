@@ -41,6 +41,8 @@ pub fn arm(seed: &Path, read: &Read, launch: &mut Launch) {
     if read.route.starts_with(ROUTE_PREFIX) {
         launch.overrides.push(("VALLY_ETF_PDF_DIR", seed.join(PDF_DIR).into_os_string()));
         launch.overrides.push(("VALLY_ETF_SHARES_DIR", seed.join(SHARES_DIR).into_os_string()));
+        let listed: Vec<(String, String)> = funds().into_iter().map(|fund| (fund.code, fund.name)).collect();
+        launch.transport.set_krx_market(market::listing_etfs(&listed));
     }
 }
 
