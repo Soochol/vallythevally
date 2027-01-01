@@ -173,8 +173,14 @@ def reasons_fact(reasons):
     return " / ".join(dict.fromkeys(texts))
 
 
+def status_fact(source):
+    marks = [mark for mark in source["status"] if mark != "정상"]
+    return f"{source['date']} 기준 거래소 지정 상태: {', '.join(marks)}" if marks else ""
+
+
 def build(source):
     named = {
+        "지정 상태": status_fact(source),
         "주가": price_fact(source["bars"]), "크게 움직인 날": moves_fact(source["bars"]), "수급": flows_fact(source["flows"]),
         "영업이익": quarters_fact(source["quarters"], "operating_income", "영업이익"), "매출": quarters_fact(source["quarters"], "revenue", "매출"),
         "연간 이익": years_fact(source["years"], "operating_income", "영업이익"), "가치와 재무": value_fact(source),
