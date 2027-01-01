@@ -4,7 +4,7 @@ import type { HeatmapTheme } from "../src/api/generated/HeatmapTheme";
 import type { HeatmapThemes } from "../src/api/generated/HeatmapThemes";
 import { PUBLIC_SESSION } from "./fixtures/direct-app";
 import { FakeFeedHub, showFeedHubMeta } from "./fixtures/feed-hub";
-import { themeItem } from "./fixtures/heatmap-view";
+import { openTheme, themeItem } from "./fixtures/heatmap-view";
 import { hubTrade } from "./fixtures/krx-only-opening";
 import { expect, pollSaved, test as base, type Scenario } from "./harness";
 
@@ -221,7 +221,7 @@ test("직접 만든 테마도 같은 주기로 갱신된다", async ({ page, sce
   const code = "200001";
   scenario.market.symbols.push({ code, name: nameOf(code), kind: "common", market: "kospi", nxtEnabled: false });
   market.rates.set(code, 1.5);
-  await open(page, scenario, "/heatmap?view=list&order=custom");
+  await open(page, scenario, "/heatmap?order=custom");
 
   await main(page).getByRole("button", { name: "테마 추가", exact: true }).click();
   const popover = page.getByRole("dialog", { name: "테마 추가" });
@@ -244,8 +244,9 @@ test("다시 받기가 실패하면 받아 둔 값을 남기고 자동으로 다
   const themes = themesOf(18);
   const market = openMarket(scenario, themes);
   const code = themes[0]!.symbols[0]!;
-  await open(page, scenario, "/heatmap?view=list&order=custom");
+  await open(page, scenario, "/heatmap?order=custom");
   const row = main(page).locator(`.hm-list-row[data-code="${code}"]`);
+  await openTheme(page, "테마1");
   await expect(row).toContainText("+1.00%");
 
   let failing = true;
@@ -266,10 +267,9 @@ test("다시 받기가 실패하면 받아 둔 값을 남기고 자동으로 다
 test("5초 재조회가 순서를 바꿔도 고치던 테마 이름과 입력 초점이 남는다", async ({ page, scenario }) => {
   const themes = themesOf(18);
   const market = openMarket(scenario, themes);
-  await open(page, scenario, "/heatmap?view=list&order=rate");
-  const names = () => main(page).locator(".hm-theme-name").allTextContents();
-  await themeItem(page, "테마3").getByRole("button").click();
-  const detail = main(page).getByRole("region", { name: "테마3 목록" });
+  await open(page, scenario, "/heatmap?order=rate");
+  const names = () => main(page).locator(".hm-cell-name").allTextContents();
+  const detail = await openTheme(page, "테마3");
   await detail.getByRole("button", { name: "이름 바꾸기" }).click();
   const input = main(page).getByRole("textbox", { name: "테마3 새 이름" });
   await input.fill("고치는 중");
@@ -289,15 +289,16 @@ test("5초 재조회가 순서를 바꿔도 고치던 테마 이름과 입력 �
 test("끄는 동안 5초 재조회가 테마 순서를 바꿔도 놓은 자리로 옮겨져 저장된다", async ({ page, scenario }) => {
   const themes = themesOf(18);
   const market = openMarket(scenario, themes);
-  await open(page, scenario, "/heatmap?view=list&order=rate");
-  const names = () => main(page).locator(".hm-theme-name").allTextContents();
-  const source = themeItem(page, "테마3").getByRole("button");
-  const target = themeItem(page, "테마1");
+  await open(page, scenario, "/heatmap?map=themes&order=rate");
+  const names = () => main(page).locator(".hm-group h2").allTextContents();
+  const groupOf = (name: string) => main(page).getByRole("region", { name: `${name} 지도` });
+  const source = groupOf("테마3").locator(".hm-group-head h2");
+  const target = groupOf("테마1");
   await source.hover();
   await page.mouse.down();
   await target.hover({ position: { x: 10, y: 4 } });
   await target.hover({ position: { x: 12, y: 4 } });
-  await expect(themeItem(page, "테마3")).toHaveAttribute("data-dragging", "");
+  await expect(target).toHaveAttribute("data-drop-theme", "before");
 
   for (const code of themes[4]!.symbols) market.rates.set(code, 20);
   await nextRefresh(page, market);
@@ -313,15 +314,14 @@ test("끄는 동안 5초 재조회가 테마 순서를 바꿔도 놓은 자리�
 
 test("저장 중에 5초 재조회가 옛 보드를 돌려줘도 고친 이름이 돌아가지 않는다", async ({ page, scenario }) => {
   const market = openMarket(scenario, themesOf(18));
-  await open(page, scenario, "/heatmap?view=list&order=custom");
+  await open(page, scenario, "/heatmap?order=custom");
   let release: () => void = () => {};
   const gate = new Promise<void>((resolve) => { release = resolve; });
   await page.route((url) => url.pathname === "/v1/documents/heatmap_themes/main", async (route) => {
     if (route.request().method() === "PUT") await gate;
     await route.fallback();
   });
-  await themeItem(page, "테마1").getByRole("button").click();
-  await main(page).getByRole("region", { name: "테마1 목록" }).getByRole("button", { name: "이름 바꾸기" }).click();
+  await (await openTheme(page, "테마1")).getByRole("button", { name: "이름 바꾸기" }).click();
   const input = main(page).getByRole("textbox", { name: "테마1 새 이름" });
   await input.fill("새 이름");
   await input.press("Enter");

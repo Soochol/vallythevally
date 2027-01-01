@@ -100,7 +100,7 @@ const storedPublicThemes = (scenario: Scenario) =>
 
 test("빈 화면에서 서버 추천 테마 전체 가져오기 후 되돌리기로 빈 화면으로 돌아간다", async ({ page, scenario }) => {
   setupPublicHeatmap(scenario, { revision: 0, themes: [] });
-  await page.goto("/heatmap?view=list");
+  await page.goto("/heatmap");
 
   const reco = main(page).getByRole("group", { name: "서버 추천 테마" });
   await expect(reco).toBeVisible();
@@ -109,7 +109,7 @@ test("빈 화면에서 서버 추천 테마 전체 가져오기 후 되돌리기
 
   await reco.getByRole("button", { name: "추천 테마 15개 모두 가져오기" }).click();
 
-  await expect(main(page).locator(".hm-theme-item")).toHaveCount(15);
+  await expect(main(page).locator(".hm-theme-cell, .hm-atlas-empty-list button")).toHaveCount(15);
   await pollSaved(() => storedPublicThemes(scenario).length).toBe(15);
   expect(storedPublicThemes(scenario).map((t) => t.id)).not.toContain("t-semi");
 
@@ -128,9 +128,9 @@ test("사용 중 화면에서 골라 담기 add-new와 replace 확인·되돌리
       { id: "mine-hold", name: "지주", symbols: ["028260"] },
     ],
   });
-  await page.goto("/heatmap?view=list&order=custom");
+  await page.goto("/heatmap?order=custom");
 
-  await expect(main(page).getByRole("region", { name: "반도체 목록" })).toBeVisible();
+  await openTheme(page, "반도체");
   await main(page).getByRole("button", { name: /^테마 추가$/ }).click();
   const pop = page.getByRole("dialog", { name: "테마 추가" });
   await pop.getByRole("button", { name: /서버에서 가져오기/ }).click();
@@ -164,18 +164,18 @@ test("사용 중 화면에서 골라 담기 add-new와 replace 확인·되돌리
   await dlg2.getByRole("button", { name: "내 테마 3개를 바꾸기" }).click();
 
   await expect(dlg2).toHaveCount(0);
-  await expect(main(page).locator(".hm-theme-item")).toHaveCount(1);
+  await expect(main(page).locator(".hm-theme-cell")).toHaveCount(1);
   await expect(main(page).getByRole("region", { name: "이차전지 목록" })).toBeVisible();
   await pollSaved(() => storedPublicThemes(scenario).map((t) => t.name)).toEqual(["이차전지"]);
 
   await undoLatestToast(page);
-  await expect(main(page).locator(".hm-theme-item")).toHaveCount(3);
+  await expect(main(page).locator(".hm-theme-cell")).toHaveCount(3);
   await pollSaved(() => storedPublicThemes(scenario).map((t) => t.name)).toEqual(["반도체", "지주", "조선"]);
 });
 
 test("카탈로그가 미게시(version 0)이거나 로컬 모드이면 추천 카드와 메뉴를 숨긴다", async ({ page, scenario }) => {
   setupPublicHeatmap(scenario, { revision: 0, themes: [] }, { version: 0, updatedAtMs: 0, themes: [] });
-  await page.goto("/heatmap?view=list");
+  await page.goto("/heatmap");
   await expect(main(page).getByText("테마가 없습니다")).toBeVisible();
   await expect(main(page).getByRole("group", { name: "서버 추천 테마" })).toHaveCount(0);
 });
@@ -202,9 +202,9 @@ test("운영자는 내 히트맵 diff를 확인하고 메모와 함께 게시할
     SMALL_CATALOG,
     { catalogEditor: true, account: "acct-op" },
   );
-  await page.goto("/heatmap?view=list");
+  await page.goto("/heatmap");
 
-  await expect(main(page).getByRole("region", { name: "반도체 목록" })).toBeVisible();
+  await openTheme(page, "반도체");
   await main(page).getByRole("button", { name: /^테마 추가$/ }).click();
   const pop = page.getByRole("dialog", { name: "테마 추가" });
   await expect(pop).toContainText("운영자");
@@ -261,7 +261,7 @@ test("운영자 게시 시 409 충돌이 나면 최신 버전으로 diff를 다�
       { id: "t-other", name: "다른운영자테마", symbols: ["028260"] },
     ],
   });
-  await page.goto("/heatmap?view=list");
+  await page.goto("/heatmap");
 
   await main(page).getByRole("button", { name: /^테마 추가$/ }).click();
   await page.getByRole("dialog", { name: "테마 추가" }).getByRole("button", { name: /서버 공용 테마로 게시/ }).click();
@@ -290,7 +290,7 @@ test("일반 사용자는 운영자 메뉴를 보지 않고, 카탈로그 갱신
     SMALL_CATALOG,
     { catalogEditor: false },
   );
-  await page.goto("/heatmap?view=list");
+  await page.goto("/heatmap");
 
   const addBtn = main(page).getByRole("button", { name: /^테마 추가$/ });
   await expect(addBtn).toHaveAttribute("data-catalog-updated", "true");

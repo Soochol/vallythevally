@@ -257,7 +257,7 @@ export async function measurePageBaseline(page: Page): Promise<PageBaseline> {
     };
 
     for (const element of body.querySelectorAll("*")) {
-      if (element.closest("svg, canvas, .mk-lines-yaxis, .mk-lines-xaxis, .eb-wall, .bt-neighbor-grid, .bt-rules li > *, .hm-theme-nav-cols") !== null) continue;
+      if (element.closest("svg, canvas, .mk-lines-yaxis, .mk-lines-xaxis, .eb-wall, .bt-neighbor-grid, .bt-rules li > *") !== null) continue;
       const group = element.closest(groupSelector);
       if (group !== null) {
         if (!visitedGroups.has(group)) {

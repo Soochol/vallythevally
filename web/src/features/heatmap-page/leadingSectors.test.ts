@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { LeadingSector } from "../../api/generated/LeadingSector";
 import type { LeadingSectorMember } from "../../api/generated/LeadingSectorMember";
-import { koreanMonthDay, sectorsByNews, shownMembers, slippedFromHigh } from "./leadingSectors";
+import { cardRows, koreanMonthDay, sectorsByNews, shownMembers, slippedFromHigh } from "./leadingSectors";
 
 const member = (name: string, changeRate: number, highRate = changeRate, tradedMillionWon = 100): LeadingSectorMember => ({ symbol: name, name, price: 1000, changeRate, highRate, tradedMillionWon });
 
@@ -43,6 +43,12 @@ test("그날 나온 소식을 먼저 나누고 별이 많은 순서, 같으면 �
   const { sameDay, earlier } = sectorsByNews(day);
   expect(names(sameDay)).toEqual(["별 넷", "큰 별 둘", "작은 별 둘"]);
   expect(names(earlier)).toEqual(["지난 별 다섯"]);
+});
+
+test("섹터 칸은 폭에 들어가는 만큼 줄마다 고르게 나눈다", () => {
+  expect(cardRows([1, 2, 3, 4, 5, 6], 1100, 250, 8).map((row) => row.length)).toEqual([3, 3]);
+  expect(cardRows([1, 2, 3, 4, 5], 790, 250, 8).map((row) => row.length)).toEqual([3, 2]);
+  expect(cardRows([1, 2], 200, 250, 8).map((row) => row.length)).toEqual([1, 1]);
 });
 
 test("날짜는 월과 일로 적는다", () => {

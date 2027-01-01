@@ -1,11 +1,15 @@
-export const COLOR_RANGES = [3, 8, 15] as const;
+export const COLOR_RANGES = [3, 8, 15, 20] as const;
 export type ColorRange = (typeof COLOR_RANGES)[number];
 export const DEFAULT_COLOR_RANGE: ColorRange = 8;
+
+const CURVED_RANGE: ColorRange = 20;
+const CURVE = 0.75;
 
 export const LEGEND_STEPS = 7;
 
 export function rateStrength(rate: number, range: ColorRange): number {
-  return Math.min(Math.abs(rate) / range, 1);
+  const share = Math.min(Math.abs(rate) / range, 1);
+  return range === CURVED_RANGE ? share ** CURVE : share;
 }
 
 export function rateSide(rate: number): "up" | "down" | "flat" {

@@ -185,7 +185,6 @@ test("d07 토스트와 없는 종목 @measure", async ({ page }) => {
 
 const PAGES: readonly (readonly [string, string])[] = [
   ["heatmap-board", "/heatmap?view=board&map=themes"],
-  ["heatmap-list", "/heatmap?view=list"],
   ["heatmap", "/heatmap"],
   ["etf", "/etf"],
   ["etf-fund", "/etf?code=444200&tab=holdings"],
@@ -235,7 +234,6 @@ test("e06 홈 화이트 @measure", async ({ page, scenario }) => {
 
 const LIGHT_PAGES: readonly (readonly [string, string])[] = [
   ["heatmap-board", "/heatmap?view=board&map=themes"],
-  ["heatmap-list", "/heatmap?view=list"],
   ["etf", "/etf"],
   ["etf-fund", "/etf?code=444200&tab=holdings"],
   ["etf-flows", "/etf?tab=flows"],

@@ -89,7 +89,7 @@ directTest("매매 복기: 직결 지난 날 체결·포렌식·메모 저장과
 test("히트맵: 테마에 종목 추가·저장 뒤 서버 공용 카탈로그 게시 성공 및 금지어 없음", async ({ page, scenario }) => {
   const env = setupOperatorHeatmap(scenario);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/heatmap?view=list");
+  await page.goto("/heatmap");
 
   const main = page.getByRole("main", { name: "히트맵", exact: true });
   const semiGroup = await openTheme(page, "반도체");

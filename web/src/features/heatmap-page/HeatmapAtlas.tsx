@@ -267,7 +267,7 @@ export const HeatmapAtlas = memo(function HeatmapAtlas({
       ) : (
         <p className="hm-group-empty">종목이 담긴 테마가 없습니다</p>
       )}
-      <EmptyThemeList sections={emptySections} onZoom={onZoom} />
+      <EmptyThemeList sections={emptySections} onOpen={onZoom} />
     </section>
   );
 });

@@ -1,28 +1,27 @@
-import { type CSSProperties, type KeyboardEvent, memo, type PointerEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, type DragEvent, type KeyboardEvent, memo, type RefObject, useMemo, useRef, useState } from "react";
+import type { LeadingSector } from "../../api/generated/LeadingSector";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
+import { copyKeyHeld } from "../../lib/copyKey";
 import { shownPriceOf } from "../../lib/expectedQuote";
 import { formatPercent } from "../../lib/format";
-import { needsStrongInk, rateFill, rateSide, rateStrength } from "../../lib/heat/colors";
+import { rateFill, rateSide, rateStrength } from "../../lib/heat/colors";
 import { rateSlotOf } from "../../lib/heat/tileFit";
-import { arrange, boardRows, type SnapshotRow } from "./arrange";
+import { boardRows, type SnapshotRow } from "./arrange";
 import { EmptyThemeList } from "./EmptyThemeList";
 import type { HeatmapSection } from "./HeatmapPage";
 import { ARROW_TO_DIRECTION, nearestInDirection } from "./mapNav";
-import { dimmedCodesForTheme, filterThemeRows, normalizeSearchQuery } from "./search";
+import { filterThemeRows, normalizeSearchQuery } from "./search";
 import type { HeatmapSettings } from "./settings";
-import { BLOOM_HEAD_HEIGHT, BLOOM_PAD, bloomRect, boardMinHeight, fitCellText, fittingMovers, layoutThemeBoard, moversOf, stripOf } from "./themeBoard";
-import { ThemeMap } from "./ThemeMap";
-import type { ThemeChoice } from "./themeQuickEdit";
+import { boardMinHeight, fitCellText, fittingMovers, layoutThemeBoard, moversOf, reasonLinesOf, stripOf } from "./themeBoard";
+import type { ListDrag } from "./ThemeRows";
 import type { TileRect } from "./treemap";
 import { useElementSize } from "./useElementSize";
 import type { InlineEditActions } from "./useHeatmapInlineEdit";
 import { useLiveQuote } from "./useLiveQuote";
 import { useTileTextWidth } from "./useTileTextWidth";
-import { stillLabel } from "./wings";
+import { stillLabel } from "./rateMarks";
 import "./themeBoard.css";
 
-const OPEN_DELAY_MS = 90;
-const MOVE_DELAY_MS = 170;
 const STRIP_LEAST_INK = 32;
 const STRIP_MORE_INK = 53;
 
@@ -30,11 +29,16 @@ interface ThemeBoardProps {
   sections: readonly HeatmapSection[];
   settings: HeatmapSettings;
   names: ReadonlyMap<SymbolCode, string>;
-  themes: readonly ThemeChoice[];
   query: string;
+  sectors: ReadonlyMap<string, LeadingSector>;
+  selectedId: string | null;
+  dragRef: RefObject<ListDrag | null>;
   edit: InlineEditActions;
-  onZoom(themeId: string): void;
+  onSelect(themeId: string): void;
+  onStockDragChange(dragging: boolean): void;
 }
+
+type DropMode = "move" | "copy";
 
 const boxOf = ({ x, y, w, h }: TileRect): CSSProperties => ({ left: x, top: y, width: w, height: h });
 const rateOf = (section: HeatmapSection) => section.theme.summary?.weightedRate ?? null;
@@ -64,10 +68,13 @@ interface ThemeCellProps {
   rect: TileRect;
   range: HeatmapSettings["range"];
   needle: string;
-  onZoom(themeId: string): void;
+  reason: string | undefined;
+  selected: boolean;
+  dropMode: DropMode | undefined;
+  onSelect(themeId: string): void;
 }
 
-const ThemeCell = memo(function ThemeCell({ section, rows, rect, range, needle, onZoom }: ThemeCellProps) {
+const ThemeCell = memo(function ThemeCell({ section, rows, rect, range, needle, reason, selected, dropMode, onSelect }: ThemeCellProps) {
   const rate = rateOf(section);
   const text = rateText(rate);
   const slot = rateSlotOf(text);
@@ -75,20 +82,26 @@ const ThemeCell = memo(function ThemeCell({ section, rows, rect, range, needle, 
   const found = useMemo(() => (needle ? filterThemeRows(section.title, rows, needle) : null), [needle, section.title, rows]);
   const foundStocks = found !== null && found.length > 0 && found.length < rows.length;
   const fitted = useMemo(() => fitCellText(section.title, slot, rect.w, rect.h, widthOf), [section.title, slot, rect.w, rect.h, widthOf]);
-  const movers = useMemo(() => fittingMovers(foundStocks ? found : moversOf(rows, rate), fitted, slot, widthOf), [foundStocks, found, rows, rate, fitted, slot, widthOf]);
+  const reasonLines = useMemo(() => (reason === undefined || foundStocks ? 0 : reasonLinesOf(reason, fitted, widthOf)), [reason, foundStocks, fitted, widthOf]);
+  const movers = useMemo(
+    () => fittingMovers(foundStocks ? found : moversOf(rows, rate), { ...fitted, moverRoom: fitted.moverRoom - reasonLines }, slot, widthOf),
+    [foundStocks, found, rows, rate, fitted, reasonLines, slot, widthOf],
+  );
   const strip = useMemo(() => stripOf(rows), [rows]);
   return (
     <div
       className="hm-atlas-cell hm-theme-cell"
       data-atlas-theme={section.key}
       data-side={sideOf(rate)}
-      data-strong={rate !== null && needsStrongInk(rate, range)}
+      data-selected={selected ? "" : undefined}
+      data-drop-stock={dropMode}
       data-dim={found !== null && found.length === 0 && !section.title.toLowerCase().includes(needle) ? "true" : undefined}
       style={{ ...boxOf(rect), backgroundColor: rate === null ? "var(--raised)" : rateFill(rate, range) }}
     >
-      <button type="button" className="hm-cell-open" data-zoom-trigger={section.key} aria-label={`${section.title} 확대, ${text}`} style={{ padding: fitted.pad }} onClick={() => onZoom(section.key)}>
+      <button type="button" className="hm-cell-open" data-zoom-trigger={section.key} aria-label={`${section.title}, ${text}`} aria-pressed={selected} style={{ padding: fitted.pad }} onClick={() => onSelect(section.key)}>
         <b className="hm-cell-name" style={{ fontSize: `${fitted.nameSize}px` }}>{fitted.nameLines.map((line, index) => <span key={index}>{line}</span>)}</b>
         <span className="hm-cell-rate" style={{ fontSize: `${fitted.rateSize}px` }}>{text}</span>
+        {reasonLines > 0 && <span className="hm-cell-reason">{reason}</span>}
         {movers.length > 0 && <span className="hm-cell-movers" style={{ width: fitted.moverWidth }}>{movers.map((row) => <Mover key={row.code} row={row} />)}</span>}
         <span className="hm-cell-strip">{strip.map((piece) => <i key={piece.code} style={{ flexGrow: piece.share, backgroundColor: pieceColor(piece.rate, rate, range) }} />)}</span>
       </button>
@@ -96,86 +109,13 @@ const ThemeCell = memo(function ThemeCell({ section, rows, rect, range, needle, 
   );
 });
 
-interface ThemeBloomProps extends Omit<ThemeBoardProps, "sections"> {
-  section: HeatmapSection;
-  rows: readonly SnapshotRow[];
-  home: TileRect;
-  rect: TileRect;
-  onMenuChange(open: boolean): void;
-}
-
-function ThemeBloom({ section, rows, home, rect, settings, names, themes, query, edit, onZoom, onMenuChange }: ThemeBloomProps) {
-  const rate = rateOf(section);
-  const current = useMemo((): ThemeChoice => ({ id: section.key, name: section.title, symbols: section.symbols }), [section.key, section.title, section.symbols]);
-  const size = useMemo(() => ({ w: rect.w - BLOOM_PAD * 2, h: rect.h - BLOOM_HEAD_HEIGHT - BLOOM_PAD }), [rect.w, rect.h]);
-  const arrangement = useMemo(() => arrange(rows, settings.size, settings.sort, size.w, size.h), [rows, settings.size, settings.sort, size]);
-  const dimmed = useMemo(() => dimmedCodesForTheme(section.title, rows, query), [section.title, rows, query]);
-  const folded = `inset(${home.y - rect.y}px ${rect.x + rect.w - home.x - home.w}px ${rect.y + rect.h - home.y - home.h}px ${home.x - rect.x}px round 14px)`;
-  return (
-    <div className="hm-bloom" data-atlas-theme={section.key} role="group" aria-label={`${section.title} 종목`} style={{ ...boxOf(rect), "--hm-folded": folded } as CSSProperties}>
-      <button type="button" className="hm-bloom-title" tabIndex={-1} style={{ height: BLOOM_HEAD_HEIGHT }} onClick={() => onZoom(section.key)}>
-        <b>{section.title}</b>
-        <span data-side={sideOf(rate)}>{rateText(rate)}</span>
-      </button>
-      <div style={{ height: size.h, margin: `0 ${BLOOM_PAD}px` }}>
-        <ThemeMap
-          theme={current}
-          arrangement={arrangement}
-          range={settings.range}
-          themeTraded={section.theme.summary?.tradedMillionWon ?? 0}
-          dimmed={dimmed}
-          themes={themes}
-          names={names}
-          mapWidth={size.w}
-          mapHeight={size.h}
-          measuredSize={size}
-          fill
-          edit={edit}
-          onMenuChange={onMenuChange}
-        />
-      </div>
-    </div>
-  );
-}
-
-function useBloom() {
-  const [themeId, setThemeId] = useState<string | null>(null);
-  const board = useRef<HTMLDivElement>(null);
-  const wanted = useRef<string | null>(null);
-  const timer = useRef<number | undefined>(undefined);
-  const menuOpen = useRef(false);
-
-  const want = useCallback((next: string | null, delay: number) => {
-    if (menuOpen.current || wanted.current === next) return;
-    wanted.current = next;
-    window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => setThemeId(next), delay);
-  }, []);
-  useEffect(() => () => window.clearTimeout(timer.current), []);
-
-  const onPointerOver = (event: PointerEvent<HTMLElement>) => {
-    const target = event.target as Element;
-    if (event.pointerType === "touch" || event.buttons !== 0 || !event.currentTarget.contains(target)) return;
-    want(target.closest<HTMLElement>("[data-atlas-theme]")?.dataset.atlasTheme ?? null, themeId === null ? OPEN_DELAY_MS : MOVE_DELAY_MS);
-  };
-  const onPointerDown = () => {
-    window.clearTimeout(timer.current);
-    wanted.current = themeId;
-  };
-  const onPointerLeave = () => want(null, 0);
-  const onMenuChange = useCallback((open: boolean) => {
-    menuOpen.current = open;
-    if (!open && !board.current?.matches(":hover")) want(null, 0);
-  }, [want]);
-  return { board, themeId, onPointerOver, onPointerDown, onPointerLeave, onMenuChange };
-}
-
 interface FilledBoardProps extends ThemeBoardProps {
   rowsById: ReadonlyMap<string, readonly SnapshotRow[]>;
 }
 
-function FilledBoard({ sections, rowsById, settings, names, themes, query, edit, onZoom }: FilledBoardProps) {
-  const { board, themeId, onPointerOver, onPointerDown, onPointerLeave, onMenuChange } = useBloom();
+function FilledBoard({ sections, rowsById, settings, query, sectors, selectedId, dragRef, edit, onSelect, onStockDragChange }: FilledBoardProps) {
+  const board = useRef<HTMLDivElement>(null);
+  const [drop, setDrop] = useState<{ themeId: string; mode: DropMode } | null>(null);
   const measured = useElementSize(board);
   const needle = normalizeSearchQuery(query);
   const sectionById = useMemo(() => new Map(sections.map((section) => [section.key, section])), [sections]);
@@ -185,8 +125,30 @@ function FilledBoard({ sections, rowsById, settings, names, themes, query, edit,
   );
   const count = (wanted: string) => sections.filter((section) => sideOf(rateOf(section)) === wanted).length;
   const still = stillLabel(count("flat"), count("none"));
-  const bloomed = themeId === null ? undefined : sectionById.get(themeId);
-  const home = cells.find((cell) => cell.key === themeId);
+
+  const dropTargetOf = (event: DragEvent<HTMLElement>) => {
+    const drag = dragRef.current;
+    const themeId = (event.target as Element).closest<HTMLElement>("[data-atlas-theme]")?.dataset.atlasTheme;
+    if (drag?.kind !== "stock" || themeId === undefined || themeId === drag.fromThemeId) return null;
+    return { drag, themeId, mode: copyKeyHeld(event) ? "copy" as const : "move" as const };
+  };
+  const onDragOver = (event: DragEvent<HTMLElement>) => {
+    const target = dropTargetOf(event);
+    if (target) event.preventDefault();
+    setDrop((current) => (current?.themeId === target?.themeId && current?.mode === target?.mode ? current : target && { themeId: target.themeId, mode: target.mode }));
+  };
+  const onDragLeave = (event: DragEvent<HTMLElement>) => {
+    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDrop(null);
+  };
+  const onDrop = (event: DragEvent<HTMLElement>) => {
+    const target = dropTargetOf(event);
+    setDrop(null);
+    if (!target) return;
+    event.preventDefault();
+    edit.transferStock(target.drag.fromThemeId, target.themeId, target.drag.code, { copy: target.mode === "copy" });
+    dragRef.current = null;
+    onStockDragChange(false);
+  };
 
   const step = (event: KeyboardEvent<HTMLElement>) => {
     const direction = ARROW_TO_DIRECTION[event.key];
@@ -202,9 +164,9 @@ function FilledBoard({ sections, rowsById, settings, names, themes, query, edit,
       ref={board}
       className="hm-atlas hm-theme-board"
       style={{ minHeight: Math.max(320, boardMinHeight(sections.map(rateOf), measured.w)) }}
-      onPointerOver={onPointerOver}
-      onPointerDown={onPointerDown}
-      onPointerLeave={onPointerLeave}
+      onDragOver={onDragOver}
+      onDragLeave={onDragLeave}
+      onDrop={onDrop}
       onKeyDown={step}
     >
       {divider && (
@@ -215,37 +177,32 @@ function FilledBoard({ sections, rowsById, settings, names, themes, query, edit,
         </p>
       )}
       {cells.map((cell) => (
-        <ThemeCell key={cell.key} section={sectionById.get(cell.key)!} rows={rowsById.get(cell.key)!} rect={cell} range={settings.range} needle={needle} onZoom={onZoom} />
-      ))}
-      {bloomed && home && (
-        <ThemeBloom
-          key={bloomed.key}
-          section={bloomed}
-          rows={rowsById.get(bloomed.key)!}
-          home={home}
-          rect={bloomRect(home, bloomed.symbols.length, measured.w, measured.h)}
-          settings={settings}
-          names={names}
-          themes={themes}
-          query={query}
-          edit={edit}
-          onZoom={onZoom}
-          onMenuChange={onMenuChange}
+        <ThemeCell
+          key={cell.key}
+          section={sectionById.get(cell.key)!}
+          rows={rowsById.get(cell.key)!}
+          rect={cell}
+          range={settings.range}
+          needle={needle}
+          reason={sectors.get(sectionById.get(cell.key)!.title)?.summary}
+          selected={cell.key === selectedId}
+          dropMode={drop?.themeId === cell.key ? drop.mode : undefined}
+          onSelect={onSelect}
         />
-      )}
+      ))}
     </div>
   );
 }
 
 export const ThemeBoard = memo(function ThemeBoard(props: ThemeBoardProps) {
-  const { sections, names, onZoom } = props;
+  const { sections, names, onSelect } = props;
   const rowsById = useMemo(() => new Map(sections.map((section) => [section.key, boardRows(section.theme, names)])), [sections, names]);
   const filled = useMemo(() => sections.filter((section) => rowsById.get(section.key)!.length > 0), [sections, rowsById]);
   const empty = useMemo(() => sections.filter((section) => rowsById.get(section.key)!.length === 0), [sections, rowsById]);
   return (
     <section className="hm-atlas-wrap" aria-label="통합 지도">
       {filled.length > 0 ? <FilledBoard {...props} sections={filled} rowsById={rowsById} /> : <p className="hm-group-empty">종목이 담긴 테마가 없습니다</p>}
-      <EmptyThemeList sections={empty} onZoom={onZoom} />
+      <EmptyThemeList sections={empty} onOpen={onSelect} />
     </section>
   );
 });

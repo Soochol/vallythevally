@@ -22,7 +22,7 @@ export async function expectChosen(page: Page, name: string, choice: string) {
 export const readout = (page: Page) => main(page).getByRole("group", { name: "가리킨 종목" });
 
 export const themeItem = (page: Page, name: string) =>
-  main(page).getByRole("list", { name: "테마", exact: true }).getByRole("listitem").filter({ has: page.getByText(name, { exact: true }) });
+  main(page).locator(".hm-theme-cell").filter({ has: page.getByRole("button", { name: new RegExp(`^${name}, `) }) });
 
 export async function openTheme(page: Page, name: string) {
   await themeItem(page, name).getByRole("button").click();

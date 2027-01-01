@@ -44,6 +44,7 @@ import {
   applySettingsToPrefs,
   applyViewSortPatch,
   loadHeatmapPrefs,
+  parseDesktopSettings,
   parseSettings,
   saveHeatmapPrefs,
   switchViewPrefs,
@@ -55,10 +56,9 @@ import {
   type ViewSortPrefs,
 } from "./settings";
 import { themesFromBoard } from "./themeInlineEdit";
-import { ThemeBoard } from "./ThemeBoard";
-import { ThemeBrowser } from "./ThemeBrowser";
 import { type ThemeChoice } from "./themeQuickEdit";
 import { useThemeSelection } from "./themeSelection";
+import { ThemeStage } from "./ThemeStage";
 import { useHeatmapAutoUpdate } from "./useHeatmapAutoUpdate";
 import { useEscapeKey } from "./useEscapeKey";
 import { type SaveIndicatorState, useHeatmapInlineEdit } from "./useHeatmapInlineEdit";
@@ -138,7 +138,7 @@ export function HeatmapPage() {
     () => (desktop ? prefs : { ...prefs, view: storedPhoneTab }),
     [desktop, prefs, storedPhoneTab],
   );
-  const settings = useMemo(() => parseSettings(params, effectivePrefs), [params, effectivePrefs]);
+  const settings = useMemo(() => (desktop ? parseDesktopSettings : parseSettings)(params, effectivePrefs), [desktop, params, effectivePrefs]);
 
   const commitPrefs = useCallback((nextPrefs: StoredHeatmapPrefs) => {
     prefsRef.current = nextPrefs;
@@ -208,10 +208,10 @@ export function HeatmapPage() {
     const nextPrefs = applyViewSortPatch(prefsRef.current, view, patch);
     commitPrefs(nextPrefs);
     setParamsRef.current((current) => {
-      if (parseSettings(current, nextPrefs).view !== view) return current;
+      if ((desktop ? parseDesktopSettings : parseSettings)(current, nextPrefs).view !== view) return current;
       return withViewSort(current, view, patch);
     }, { replace: true });
-  }, [commitPrefs]);
+  }, [commitPrefs, desktop]);
   const venue = useVenue();
   const publicMode = usePublicMode();
   const catalogEditor = useCatalogEditor();
@@ -256,7 +256,10 @@ export function HeatmapPage() {
   });
   const zoomedSection = settings.zoom === null ? null : sections.find((section) => section.key === settings.zoom) ?? null;
   const leadingShown = settings.view === "leading" && settings.zoom === null;
-  const leading = useQuery({ ...leadingSectorsQuery(venue, publicMode), enabled: leadingShown });
+  const stageShown = desktop && settings.view === "board" && settings.map === "all" && settings.zoom === null;
+  const leading = useQuery({ ...leadingSectorsQuery(venue, publicMode), enabled: leadingShown || stageShown });
+  const leadingStaged = leadingShown && (leading.data?.latest?.sectors.length ?? 0) > 0;
+  const sectors = useMemo(() => new Map((leading.data?.isShownDay ? leading.data.latest?.sectors ?? [] : []).map((sector) => [sector.name, sector])), [leading.data]);
   const themeIds = useMemo(() => new Map(sections.map((section) => [section.title, section.key])), [sections]);
   const codes = useMemo(() => [...new Set(sections.flatMap((section) => section.symbols))], [sections]);
   const leasedCodes = useMemo(
@@ -432,14 +435,12 @@ export function HeatmapPage() {
       onExit={exitZoom}
       onSelectTheme={selectZoomTheme}
     />
-  ) : settings.view === "list" ? (
-    <ThemeBrowser orderSettled={displayBoard.order === settings.order} sections={sections} settings={settings} names={nameOf} themes={choices} query={query} edit={actions} onZoom={openZoom} onChange={patchSettings} />
   ) : settings.map === "all" ? (
-    <ThemeBoard sections={sections} settings={settings} names={nameOf} themes={choices} query={query} edit={actions} onZoom={openZoom} />
+    <ThemeStage sections={sections} settings={settings} names={nameOf} themes={choices} query={query} edit={actions} sectors={sectors} onZoom={openZoom} onChange={patchSettings} />
   ) : (
     <div className="hm-groups">
       {sections.map((section) => (
-        <HeatmapGroup key={section.key} section={section} settings={settings} names={nameOf} themes={choices} query={query} onZoom={openZoom} />
+        <HeatmapGroup key={section.key} section={section} settings={settings} names={nameOf} themes={choices} query={query} onReorder={actions.reorderTheme} onZoom={openZoom} />
       ))}
     </div>
   ));
@@ -530,29 +531,26 @@ export function HeatmapPage() {
     );
   }
 
+  const overview = leadingShown
+    ? leading.data && <LeadingSectorsOverview answer={leading.data} />
+    : settled && !noThemes && <HeatmapOverview themes={displayBoard.themes} stale={failed} showsHeadline={zoomedSection === null} showsPointedTile={!stageShown} />;
+
   return (
     <PageFrame
-      title="히트맵"
+      title={leadingShown ? "주도섹터" : "히트맵"}
+      titleAside={overview}
       fullWidth
       drop
       freshness={leadingShown ? leadingFreshness : noThemes ? undefined : desktopFreshness}
     >
       <PriceTableTimeContext value={priceTableTime}>
-        <div ref={scopeRef} className="hm-pinned-scope" data-heat-look={settings.look} data-zoomed={zoomedSection !== null ? "" : undefined} data-paned={settled && !noThemes && zoomedSection === null && settings.view === "list" ? "" : undefined}>
+        <div ref={scopeRef} className="hm-pinned-scope" data-heat-look={settings.look} data-zoomed={zoomedSection !== null ? "" : undefined} data-paned={leadingStaged || (settled && !noThemes && stageShown) ? "" : undefined}>
           <div className="hm-sticky-head">
-            {leadingShown && leading.data && <LeadingSectorsOverview answer={leading.data} />}
-            {settled && !leadingShown && !noThemes && (
-              <HeatmapOverview
-                themes={displayBoard.themes}
-                stale={failed}
-                showsHeadline={zoomedSection === null}
-                showsPointedTile={settings.view === "board" || zoomedSection !== null}
-              />
-            )}
             <HeatmapToolbar
               settings={settings}
               onChange={patchSettings}
               zoomed={zoomedSection !== null}
+              tabsOnly={leadingShown}
               idle={leadingShown || noThemes}
               tradedState={settled ? traded : "known"}
               themeCount={sections.length}

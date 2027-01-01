@@ -1,7 +1,7 @@
 import { undoLatestToast } from "./fixtures/toasts";
 import type { Page } from "@playwright/test";
 import { HEATMAP_TABLE, heatmapQuote, seedHeatmapThemes, type HeatmapTable } from "./fixtures/heatmap-data";
-import { readout, valueGroup } from "./fixtures/heatmap-view";
+import { openTheme, readout, themeItem, valueGroup } from "./fixtures/heatmap-view";
 import { expect, pollSaved, test, type Scenario } from "./harness";
 
 test.use({ clockStart: "20261109100000" });
@@ -74,10 +74,11 @@ test("요약 줄이 상승·하락 수와 가장 많이 움직인 테마를 보�
   expect(renders).toBe(0);
 });
 
-test("지도의 테마 이름을 누르면 테마가 확대되고 Esc·전체 테마·뒤로 가기로 풀리며 초점이 그 테마로 돌아간다", async ({ page, scenario }) => {
+test("오른쪽의 확대를 누르면 테마가 확대되고 Esc·전체 테마·뒤로 가기로 풀리며 초점이 그 테마로 돌아간다", async ({ page, scenario }) => {
   seedHeatmapThemes(scenario, table());
   await page.goto("/heatmap?view=board");
-  const head = main(page).getByRole("button", { name: "반도체 확대" });
+  const cell = themeItem(page, "반도체").getByRole("button");
+  const head = (await openTheme(page, "반도체")).getByRole("button", { name: "반도체 확대" });
   await head.click();
   await expect(page).toHaveURL(/[?&]zoom=chips(&|$)/);
   await expect(main(page).getByRole("region", { name: "반도체 확대" })).toBeVisible();
@@ -86,20 +87,20 @@ test("지도의 테마 이름을 누르면 테마가 확대되고 Esc·전체 �
 
   await page.keyboard.press("Escape");
   await expect(page).not.toHaveURL(/[?&]zoom=/);
-  await expect(main(page).getByRole("button", { name: "반도체 확대" })).toBeFocused();
+  await expect(cell).toBeFocused();
 
   await head.click();
   await expect(page).toHaveURL(/[?&]zoom=chips(&|$)/);
   await main(page).getByRole("button", { name: "‹ 전체 테마" }).click();
   await expect(page).not.toHaveURL(/[?&]zoom=/);
-  await expect(main(page).getByRole("button", { name: "반도체 확대" })).toBeFocused();
+  await expect(cell).toBeFocused();
 
   await head.click();
   await expect(page).toHaveURL(/[?&]zoom=chips(&|$)/);
   await expect(main(page).getByRole("region", { name: "반도체 확대" })).toBeVisible();
   await page.goBack();
   await expect(page).not.toHaveURL(/[?&]zoom=/);
-  await expect(main(page).getByRole("button", { name: "반도체 확대" })).toBeFocused();
+  await expect(cell).toBeFocused();
 });
 
 test("없는 테마 id의 zoom 주소로 열면 전체 화면이 보이고 주소에서 zoom이 빠진다", async ({ page, scenario }) => {
@@ -111,7 +112,7 @@ test("없는 테마 id의 zoom 주소로 열면 전체 화면이 보이고 주�
 
 test("확대 화면 옆 목록에서 종목을 빼면 지도에서도 사라지고 되돌리기로 돌아온다", async ({ page, scenario }) => {
   seedHeatmapThemes(scenario, table());
-  await page.goto("/heatmap?view=list&zoom=chips");
+  await page.goto("/heatmap?zoom=chips");
   const zoom = main(page).getByRole("region", { name: "반도체 확대" });
   await expect(zoom.locator('.hm-tile[data-code="000660"]')).toBeVisible();
   const sideRow = zoom.locator('.hm-list-row[data-code="000660"]');

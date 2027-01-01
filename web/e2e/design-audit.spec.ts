@@ -79,7 +79,6 @@ const PAGE_AUDIT_GROUPS: readonly PageAuditGroup[] = [
       seedHeatmapThemes(scenario, HEATMAP_TABLE);
     },
     views: [
-      { name: "heatmap-list", open: openUrl("/heatmap?view=list"), ceilings: HEADLINE_CEILINGS, ownStarts: ["li.hm-theme-side"] },
       { name: "heatmap-board-all", open: openUrl("/heatmap?view=board&map=all"), ceilings: HEADLINE_CEILINGS },
       { name: "heatmap-board-themes", open: openUrl("/heatmap?view=board&map=themes") },
       { name: "heatmap-zoom", open: openUrl("/heatmap?zoom=chips") },

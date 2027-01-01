@@ -54,9 +54,14 @@ export function newsGroups(day: LeadingSectorsDay, isToday: boolean): NewsGroup[
   ].filter((group) => group.sectors.length > 0);
 }
 
-export function cardsPerRow(count: number, width: number, narrowest: number, gap: number): number {
+function cardsPerRow(count: number, width: number, narrowest: number, gap: number): number {
   const most = Math.max(1, Math.floor((width + gap) / (narrowest + gap)));
   return Math.ceil(count / Math.ceil(count / most));
+}
+
+export function cardRows<T>(cards: readonly T[], width: number, narrowest: number, gap: number): T[][] {
+  const perRow = cardsPerRow(cards.length, width, narrowest, gap);
+  return Array.from({ length: Math.ceil(cards.length / perRow) }, (_, row) => cards.slice(row * perRow, (row + 1) * perRow));
 }
 
 export function koreanMonthDay(date: string): string {

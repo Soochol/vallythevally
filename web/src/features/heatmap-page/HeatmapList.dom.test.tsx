@@ -8,7 +8,7 @@ import tokensCss from "../../styles/tokens.css?raw";
 import type { HeatmapSection } from "./HeatmapPage";
 import { HeatmapPage } from "./HeatmapPage";
 import { HeatmapList } from "./HeatmapList";
-import { ThemeBrowser } from "./ThemeBrowser";
+import { ThemeStage } from "./ThemeStage";
 import { PhoneHeatmapView } from "./PhoneHeatmapView";
 import { DEFAULT_SETTINGS, type HeatmapSettings } from "./settings";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
@@ -95,7 +95,7 @@ beforeEach(() => {
 
 resetDomAfterEach();
 
-describe("ThemeBrowser F9 태블릿 터치 메뉴 & F14 스택 순서", () => {
+describe("ThemeStage F9 태블릿 터치 메뉴 & F14 스택 순서", () => {
   test("F9: 태블릿 터치 환경(desktop=true, hover:none/pointer:coarse)에서도 행 메뉴 버튼이 노출되고 종목 빼기가 동작한다", () => {
     stubMedia((q) => q === DESKTOP_QUERY || q === TOUCH_QUERY);
     const removeSymbol = vi.fn();
@@ -103,8 +103,8 @@ describe("ThemeBrowser F9 태블릿 터치 메뉴 & F14 스택 순서", () => {
     render(
       <MemoryRouter>
         <QueryClientProvider client={client}>
-          <ThemeBrowser
-            orderSettled
+          <ThemeStage
+            sectors={new Map()}
             onChange={() => {}}
             sections={SECTIONS}
             settings={DEFAULT_SETTINGS}

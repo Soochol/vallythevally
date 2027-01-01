@@ -1,6 +1,6 @@
 import type { HeatmapThemeOrder } from "../../api/generated/HeatmapThemeOrder";
 import { deviceStorage } from "../../lib/deviceStorage";
-import { COLOR_RANGES, type ColorRange, DEFAULT_COLOR_RANGE } from "../../lib/heat/colors";
+import { COLOR_RANGES, type ColorRange } from "../../lib/heat/colors";
 
 export const SIZE_MODES = ["even", "traded", "equal"] as const;
 export type SizeMode = (typeof SIZE_MODES)[number];
@@ -13,6 +13,8 @@ export const THEME_ORDERS = ["rate", "custom", "traded"] as const satisfies read
 export const HEATMAP_VIEWS = ["leading", "board", "list"] as const;
 export type HeatmapView = (typeof HEATMAP_VIEWS)[number];
 
+export const DESKTOP_VIEWS = ["leading", "board"] as const satisfies readonly HeatmapView[];
+
 export const MAP_LAYOUTS = ["all", "themes"] as const;
 export type MapLayout = (typeof MAP_LAYOUTS)[number];
 
@@ -20,6 +22,9 @@ export const HEATMAP_LOOKS = ["calm", "led"] as const;
 export type HeatmapLook = (typeof HEATMAP_LOOKS)[number];
 
 export const HEATMAP_PREFS_STORAGE_KEY = "vally.heatmap.prefs.v1";
+
+export const DEFAULT_RANGE: ColorRange = 20;
+const FIRST_DEFAULT_RANGE: ColorRange = 8;
 
 export interface ViewSortPrefs {
   readonly sort: SortMode;
@@ -63,7 +68,7 @@ export const DEFAULT_PREFS: StoredHeatmapPrefs = {
   },
   map: "all",
   size: "even",
-  range: DEFAULT_COLOR_RANGE,
+  range: DEFAULT_RANGE,
   look: "calm",
 };
 
@@ -106,6 +111,11 @@ function parseColorRangeNumber(raw: unknown, fallback: ColorRange): ColorRange {
   return typeof raw === "number" ? (COLOR_RANGES.find((value) => value === raw) ?? fallback) : fallback;
 }
 
+function parseStoredRange(parsed: Record<string, unknown>): ColorRange {
+  const defaultWhenSaved = parseColorRangeNumber(parsed.defaultRange, FIRST_DEFAULT_RANGE);
+  return parsed.range === defaultWhenSaved ? DEFAULT_RANGE : parseColorRangeNumber(parsed.range, DEFAULT_RANGE);
+}
+
 function parseViewSortPrefs(raw: unknown, fallback: ViewSortPrefs): ViewSortPrefs {
   if (!isPlainRecord(raw)) return fallback;
   return {
@@ -133,7 +143,7 @@ export function parseStoredPrefs(raw: string | null): StoredHeatmapPrefs {
     },
     map: oneOf(MAP_LAYOUTS, parsed.map, DEFAULT_PREFS.map),
     size: oneOf(SIZE_MODES, parsed.size, DEFAULT_PREFS.size),
-    range: parseColorRangeNumber(parsed.range, DEFAULT_PREFS.range),
+    range: parseStoredRange(parsed),
     look: oneOf(HEATMAP_LOOKS, parsed.look, DEFAULT_PREFS.look),
   };
 }
@@ -150,7 +160,7 @@ export function loadHeatmapPrefs(storage: Storage | null = deviceStorage()): Sto
 export function saveHeatmapPrefs(prefs: StoredHeatmapPrefs, storage: Storage | null = deviceStorage()): void {
   if (storage === null) return;
   try {
-    storage.setItem(HEATMAP_PREFS_STORAGE_KEY, JSON.stringify(prefs));
+    storage.setItem(HEATMAP_PREFS_STORAGE_KEY, JSON.stringify({ ...prefs, defaultRange: DEFAULT_RANGE }));
   } catch {
     return;
   }
@@ -171,6 +181,15 @@ export function parseSettings(params: URLSearchParams, stored: StoredHeatmapPref
     look: oneOf(HEATMAP_LOOKS, params.get("look"), stored.look),
     zoom: rawZoom.length > 0 ? rawZoom : null,
   };
+}
+
+export function parseDesktopSettings(params: URLSearchParams, stored: StoredHeatmapPrefs = DEFAULT_PREFS): HeatmapSettings {
+  const settings = parseSettings(params, stored);
+  if (settings.view !== "list") return settings;
+  const asBoard = new URLSearchParams(params);
+  for (const key of ["sort", "order"]) asBoard.delete(key);
+  asBoard.set("view", "board");
+  return parseSettings(asBoard, stored);
 }
 
 function setOrDelete(out: URLSearchParams, key: string, value: string, defaultValue: string): void {

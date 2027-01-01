@@ -3,6 +3,7 @@ import type { LeadingSector } from "../src/api/generated/LeadingSector";
 import type { LeadingSectorMember } from "../src/api/generated/LeadingSectorMember";
 import type { LeadingSectors } from "../src/api/generated/LeadingSectors";
 import { HEATMAP_TABLE, seedHeatmapThemes } from "./fixtures/heatmap-data";
+import { floatBarSettled } from "./fixtures/heatmap-view";
 import { expect, test, type Scenario } from "./harness";
 import { phoneChoice } from "./phone";
 
@@ -56,8 +57,6 @@ test("주도섹터 탭은 오늘 소식과 지난 소식을 나누고 별이 많
   await expect(chips.getByRole("listitem")).toHaveText([/^삼성전자/, /^SK하이닉스/, /^에코프로/]);
   await expect(chips.getByRole("link")).toHaveText("반도체 공장을 짓기로 해, 주문이 늘 수 있습니다");
   await expect(chips.getByRole("link")).toHaveAttribute("href", "https://news.example/1");
-  await expect(main(page).getByText("고가에서 밀림")).toHaveCount(1);
-  await expect(page.getByRole("searchbox", { name: "종목·테마 검색" })).toBeDisabled();
 });
 
 test("별을 가리키면 다섯 질문의 이유가 열리고 떠나면 닫힌다", async ({ page, scenario }) => {
@@ -69,48 +68,52 @@ test("별을 가리키면 다섯 질문의 이유가 열리고 떠나면 닫힌�
   const why = page.getByRole("tooltip");
   await expect(why.getByRole("listitem")).toHaveText(["새 소식반도체 이유 1", "확정반도체 이유 2", "직접반도체 이유 3", "돈반도체 이유 4", "새 시장반도체 이유 5"]);
   await expect(why.locator("[data-met]")).toHaveCount(3);
-  await main(page).getByRole("heading", { name: /지주/ }).hover();
+  await main(page).getByRole("heading", { name: "지주" }).hover();
   await expect(why).toHaveCount(0);
 });
 
-test("섹터를 누르면 별의 이유와 모든 종목이 크게 보이고, 돌아오면 누른 섹터에 초점이 간다", async ({ page, scenario }) => {
+test("섹터를 누르면 바둑판은 남고 오른쪽에 별의 이유와 모든 종목이 보인다", async ({ page, scenario }) => {
   seed(scenario, answerOf(true));
   await page.goto("/heatmap?view=leading");
-  const opener = main(page).getByRole("button", { name: "반도체 크게 보기" });
-  const detail = main(page).getByRole("region", { name: "반도체 크게 보기" });
+  await expect(main(page).getByRole("region", { name: "의료AI/미용 목록" })).toBeVisible();
+  const opener = main(page).getByRole("button", { name: "반도체", exact: true });
+  const detail = main(page).getByRole("region", { name: "반도체 목록" });
   await opener.click();
+  await expect(opener).toHaveAttribute("aria-pressed", "true");
   await expect(page).toHaveURL(/[?&]sector=/);
   await expect(detail.getByRole("list", { name: "호재의 별" }).getByRole("listitem")).toHaveText(["새 소식반도체 이유 1", "확정반도체 이유 2", "직접반도체 이유 3", "돈반도체 이유 4", "새 시장반도체 이유 5"]);
-  const tiles = detail.getByRole("list", { name: "종목" });
-  await expect(tiles.getByRole("listitem")).toHaveCount(4);
-  await expect(main(page).getByRole("region", { name: "지주", exact: true })).toHaveCount(0);
-  const emptyRight = async () => {
-    const box = (await tiles.boundingBox())!;
-    const rights = await tiles.locator(".hm-lead-tile").evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().right));
-    return Math.abs(box.x + box.width - Math.max(...rights));
-  };
-  await expect.poll(emptyRight).toBeLessThanOrEqual(1);
+  await expect(detail.getByRole("list", { name: "종목" }).getByRole("listitem")).toHaveText([/^삼성전자/, /^SK하이닉스/, /^에코프로/, /^삼성물산/]);
+  await expect(main(page).getByRole("region", { name: "지주", exact: true })).toBeVisible();
+});
 
-  await page.keyboard.press("Escape");
-  await expect(page).not.toHaveURL(/[?&]sector=/);
-  await expect(opener).toBeFocused();
-  await opener.click();
-  await detail.getByRole("button", { name: "전체 보기" }).click();
-  await expect(detail).toHaveCount(0);
-  await opener.click();
-  await expect(detail).toBeVisible();
-  await tab(page).click();
-  await expect(detail).toHaveCount(0);
-
-  await opener.click();
-  await tiles.getByRole("button", { name: "SK하이닉스 +9.00%" }).click();
+test("오른쪽 종목 막대는 지금 등락률과 고가를 겹쳐 보이고, 누르면 차트로 간다", async ({ page, scenario }) => {
+  seed(scenario, answerOf(true));
+  await page.goto(`/heatmap?view=leading&sector=${encodeURIComponent("반도체")}`);
+  const row = main(page).getByRole("button", { name: "에코프로 +1.00%, 고가 +9.00%" });
+  const share = (part: string) => row.locator(`[data-part="${part}"]`).evaluate((bar) => bar.getBoundingClientRect().width / bar.parentElement!.getBoundingClientRect().width);
+  expect(await share("now")).toBeCloseTo(1 / 30, 2);
+  expect(await share("high")).toBeCloseTo(9 / 30, 2);
+  await row.click();
   await expect(page).toHaveURL(/\/chart$/);
+});
+
+test("주도섹터와 히트맵을 오가도 탭은 제자리에 있고, 쓰지 못하는 단추는 주도섹터에서 숨는다", async ({ page, scenario }) => {
+  seed(scenario, answerOf(true));
+  await page.goto("/heatmap");
+  const view = main(page).getByRole("button", { name: "보기", exact: true });
+  await expect(view).toBeVisible();
+  await floatBarSettled(page);
+  const before = await tab(page).boundingBox();
+  await tab(page).click();
+  await expect(view).toBeHidden();
+  await expect(main(page).getByRole("button", { name: "테마 추가" })).toBeHidden();
+  expect(await tab(page).boundingBox()).toEqual(before);
 });
 
 test("지난 날짜의 분석은 날짜를 밝히고 오늘 소식이라고 부르지 않는다", async ({ page, scenario }) => {
   seed(scenario, answerOf(false));
   await page.goto("/heatmap?view=leading");
-  await expect(main(page).getByText("11월 9일 분석입니다")).toBeVisible();
+  await expect(main(page).getByText("11월 9일 분석")).toBeVisible();
   await expect(main(page).getByRole("region", { name: "당일 나온 소식", exact: true })).toBeVisible();
   await expect(main(page).getByText("오늘 나온 소식")).toHaveCount(0);
 });

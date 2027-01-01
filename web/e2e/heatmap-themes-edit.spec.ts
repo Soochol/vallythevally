@@ -11,20 +11,22 @@ const listGroup = (page: Page, name: string) => main(page).getByRole("region", {
 const table = (): HeatmapTable => structuredClone(HEATMAP_TABLE);
 const stored = (scenario: Scenario) => scenario.documents.heatmapThemes();
 const storedShape = (scenario: Scenario) => stored(scenario).themes.map((theme) => [theme.name, theme.symbols]);
-const groupNames = (page: Page) => main(page).locator(".hm-theme-name").allTextContents();
+const groupNames = (page: Page) => main(page).locator(".hm-group h2").allTextContents();
+const groupOf = (page: Page, name: string) => main(page).getByRole("region", { name: `${name} 지도` });
+const dragTheme = (page: Page, name: string, target: string, x: number) => groupOf(page, name).locator("h2").dragTo(groupOf(page, target), { targetPosition: { x, y: 60 } });
 const rowCodes = (page: Page, themeName: string) => listGroup(page, themeName).locator(".hm-list-row").evaluateAll((nodes) => nodes.map((node) => (node as HTMLElement).dataset.code));
 
-test("테마 줄을 위·아래 절반에 끌어 놓으면 앞·뒤로 옮겨지고 내 순서로 저장된다", async ({ page, scenario }) => {
+test("테마 머리를 왼쪽·오른쪽 절반에 끌어 놓으면 앞·뒤로 옮겨지고 내 순서로 저장된다", async ({ page, scenario }) => {
   seedHeatmapThemes(scenario, table());
-  await page.goto("/heatmap?view=list&order=rate");
+  await page.goto("/heatmap?map=themes&order=rate");
   await expect.poll(() => groupNames(page)).toEqual(["지주", "반도체"]);
-  await themeItem(page, "반도체").dragTo(themeItem(page, "지주"), { targetPosition: { x: 10, y: 4 } });
+  await dragTheme(page, "반도체", "지주", 10);
   await expect(page).toHaveURL(/[?&]order=custom(&|$)/);
   await expect.poll(() => groupNames(page)).toEqual(["반도체", "지주"]);
   await pollSaved(() => storedShape(scenario).map(([name]) => name)).toEqual(["반도체", "지주"]);
 
-  const holdingBox = (await themeItem(page, "지주").boundingBox())!;
-  await themeItem(page, "반도체").dragTo(themeItem(page, "지주"), { targetPosition: { x: 10, y: Math.floor(holdingBox.height - 4) } });
+  const holdingBox = (await groupOf(page, "지주").boundingBox())!;
+  await dragTheme(page, "반도체", "지주", holdingBox.width - 10);
   await expect.poll(() => groupNames(page)).toEqual(["지주", "반도체"]);
   await pollSaved(() => storedShape(scenario).map(([name]) => name)).toEqual(["지주", "반도체"]);
 });
@@ -37,9 +39,9 @@ test("그룹 순서를 바꾼 저장이 내 순서 보드보다 먼저 끝나도
     await customBoardGate;
     await route.fallback();
   });
-  await page.goto("/heatmap?view=list&order=rate");
+  await page.goto("/heatmap?map=themes&order=rate");
   await expect.poll(() => groupNames(page)).toEqual(["지주", "반도체"]);
-  await themeItem(page, "반도체").dragTo(themeItem(page, "지주"), { targetPosition: { x: 10, y: 4 } });
+  await dragTheme(page, "반도체", "지주", 10);
   await expect.poll(() => groupNames(page)).toEqual(["반도체", "지주"]);
   await pollSaved(() => storedShape(scenario).map(([name]) => name)).toEqual(["반도체", "지주"]);
   await expect(page.getByRole("status", { name: "자료 신선도" }).getByRole("status").filter({ hasText: "자동 저장됨" })).toBeVisible();
@@ -52,7 +54,7 @@ test("그룹 순서를 바꾼 저장이 내 순서 보드보다 먼저 끝나도
 
 test("종목을 같은 그룹 안에서 끌어 순서를 바꾸면 내 순서로 자동 전환되고 컨텍스트 메뉴 빼기 뒤 되돌리기로 복원된다", async ({ page, scenario }) => {
   seedHeatmapThemes(scenario, table(), { revision: 100, themes: [{ id: "chips", name: "반도체", symbols: ["005930", "000660", "028260"] }] });
-  await page.goto("/heatmap?view=list&sort=rate");
+  await page.goto("/heatmap?sort=rate");
   const rowOf = (code: string) => listGroup(page, "반도체").locator(`.hm-list-row[data-code="${code}"]`);
   await expect.poll(() => rowCodes(page, "반도체")).toEqual(["028260", "005930", "000660"]);
 
@@ -76,9 +78,10 @@ test("종목을 같은 그룹 안에서 끌어 순서를 바꾸면 내 순서로
   await pollSaved(() => storedShape(scenario)).toEqual([["반도체", ["000660", "028260", "005930"]]]);
 });
 
-test("종목을 왼쪽 테마로 끌면 이동하고 Ctrl+드래그하면 복제된다", async ({ page, scenario }) => {
+test("종목을 지도의 테마로 끌면 이동하고 Ctrl+드래그하면 복제된다", async ({ page, scenario }) => {
   seedHeatmapThemes(scenario, table());
-  await page.goto("/heatmap?view=list&order=custom&sort=custom");
+  await page.goto("/heatmap?sort=custom");
+  await openTheme(page, "반도체");
   const rowIn = (themeName: string, code: string) => listGroup(page, themeName).locator(`.hm-list-row[data-code="${code}"]`);
 
   await rowIn("반도체", "000660").dragTo(themeItem(page, "지주"));

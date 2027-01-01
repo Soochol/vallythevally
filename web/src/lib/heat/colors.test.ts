@@ -11,6 +11,13 @@ test("색 세기는 범위에서 포화한다", () => {
   expect(rateStrength(10, 15)).toBeCloseTo(10 / 15);
 });
 
+test("20% 범위는 작은 움직임도 보이면서 20%까지 계속 짙어진다", () => {
+  const steps = [0, 1, 3, 5, 8, 15, 20].map((rate) => mixPercent(rate, 20));
+  expect(steps).toEqual([...new Set(steps)].sort((a, b) => a - b));
+  expect(mixPercent(3, 20)).toBeGreaterThan(mixPercent(3, 15));
+  expect(mixPercent(29, 20)).toBe(mixPercent(20, 20));
+});
+
 test("같은 등락률도 색 범위가 넓으면 옅다", () => {
   const mix = (fill: string) => Number(/ (\d+)%/.exec(fill)![1]);
   const narrow = mix(rateFill(2.4, 3));
@@ -63,6 +70,20 @@ for (const theme of THEME_KEYS) {
         const { fill, ink } = tileColorsFor(properties, step / 100, range);
         expect(contrastRatio(ink, fill), `${theme} ${step / 100}% (범위 ${range})`).toBeGreaterThanOrEqual(4.5);
       }
+    }
+  });
+}
+
+for (const theme of THEME_KEYS) {
+  test(`[${theme}] 오르내림과 같은 색조의 글자도 모든 단계에서 대비가 4.5:1 이상이다`, () => {
+    const properties = parseThemeProperties(tokensCss, theme);
+    const token = (name: string): Rgba => {
+      const value = properties.get(name)!;
+      const alias = /^var\((.+)\)$/.exec(value);
+      return alias ? token(alias[1]!) : parseColor(value);
+    };
+    for (const rate of [-20, -8, -1, 1, 8, 20]) {
+      expect(contrastRatio(token(`--tile-ink-${rateSide(rate)}`), tileColorsFor(properties, rate, 20).fill)).toBeGreaterThanOrEqual(4.5);
     }
   });
 }

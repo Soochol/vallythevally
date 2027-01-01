@@ -145,16 +145,14 @@ beforeEach(() => {
 
 resetDomAfterEach();
 
-const themeNav = () => within(screen.getByRole("list", { name: "테마" }));
-
-function openTheme(name: string) {
-  fireEvent.click(themeNav().getByText(name));
+function openTheme(id: string, name: string) {
+  act(() => useThemeSelection.getState().select(id));
   return screen.getByRole("region", { name: `${name} 목록` });
 }
 
 test("테마 추가·인라인 종목 검색·이름 바꾸기(Esc 취소)·삭제 확인 및 Ctrl+Z 되돌리기", async () => {
   const env = setupHeatmap();
-  const { client } = renderWithProviders(<HeatmapPage />, { route: "/heatmap?view=list" });
+  const { client } = renderWithProviders(<HeatmapPage />, { route: "/heatmap" });
 
   await screen.findByRole("region", { name: "반도체 목록" });
   fireEvent.click(screen.getByRole("button", { name: /^테마 추가$/ }));
@@ -169,7 +167,7 @@ test("테마 추가·인라인 종목 검색·이름 바꾸기(Esc 취소)·삭�
   fireEvent.click(await within(robotRegion).findByRole("button", { name: /에코프로/ }));
   await waitFor(() => expect(env.getDoc().themes[2]!.symbols).toEqual(["086520"]));
 
-  const chipRegion = openTheme("반도체");
+  const chipRegion = openTheme("chips", "반도체");
   fireEvent.click(within(chipRegion).getByRole("button", { name: "반도체 이름 바꾸기" }));
   const renameBox = within(chipRegion).getByRole("textbox", { name: "반도체 새 이름" });
   fireEvent.change(renameBox, { target: { value: "취소됨" } });
@@ -182,13 +180,13 @@ test("테마 추가·인라인 종목 검색·이름 바꾸기(Esc 취소)·삭�
   fireEvent.keyDown(renameBox2, { key: "Enter" });
   await screen.findByRole("region", { name: "반도체 소부장 목록" });
 
-  const holding = openTheme("지주");
+  const holding = openTheme("holding", "지주");
   fireEvent.click(within(holding).getByRole("button", { name: /^지주 지우기$/ }));
   fireEvent.click(within(holding).getByRole("button", { name: "지주 지우기 확인" }));
   await waitFor(() => expect(screen.queryByRole("region", { name: "지주 목록" })).toBeNull());
 
   fireEvent.keyDown(window, { key: "z", ctrlKey: true });
-  expect(await themeNav().findByText("지주")).toBeTruthy();
+  await waitFor(() => expect(env.getDoc().themes.map((t) => t.name)).toContain("지주"));
   client.clear();
 });
 
@@ -228,7 +226,7 @@ describe("동시호가에 편집으로 더한 종목의 테마 요약", () => {
     expect(quoteBook.get(ADDED)).toMatchObject({ quote: { price: 108_000, source: "expected" }, stale: interrupt !== keepLease });
 
     setupHeatmap({ revision: 100, themes: INITIAL_THEMES.themes.slice(0, 1) }, { holdPut: true });
-    const { client } = renderWithProviders(<HeatmapPage />, { route: "/heatmap?view=list" });
+    const { client } = renderWithProviders(<HeatmapPage />, { route: "/heatmap" });
     const chips = await screen.findByRole("region", { name: "반도체 목록" });
     fireEvent.click(within(chips).getByRole("button", { name: "반도체 종목 추가" }));
     fireEvent.change(within(chips).getByRole("searchbox", { name: "반도체 종목 검색" }), { target: { value: "에코프로" } });
@@ -264,7 +262,7 @@ describe("동시호가에 편집으로 더한 종목의 테마 요약", () => {
 
 test("종목 행에 호버 × 버튼이 렌더링되지 않고 우클릭 메뉴 빼기와 상단 고정 헤더가 동작한다", async () => {
   const env = setupHeatmap();
-  const { container, client } = renderWithProviders(<HeatmapPage />, { route: "/heatmap?view=list" });
+  const { container, client } = renderWithProviders(<HeatmapPage />, { route: "/heatmap" });
 
   const chipRegion = await screen.findByRole("region", { name: "반도체 목록" });
   const row = chipRegion.querySelector('.hm-list-row[data-code="005930"]') as HTMLElement;
@@ -274,9 +272,7 @@ test("종목 행에 호버 × 버튼이 렌더링되지 않고 우클릭 메뉴 
   expect(row.querySelector(".hm-list-rm")).toBeNull();
   expect(within(row).queryByRole("button", { name: /빼기/ })).toBeNull();
 
-  const stickyHead = container.querySelector(".hm-sticky-head");
-  expect(stickyHead).toBeTruthy();
-  expect(stickyHead!.querySelector(".hm-overview")).toBeTruthy();
+  expect(container.querySelector(".page-frame-bar .hm-overview")).toBeTruthy();
   expect(container.querySelector(".page-float-bar .hm-toolbar")).toBeTruthy();
 
   fireEvent.contextMenu(row, { clientX: 100, clientY: 100 });
@@ -292,7 +288,7 @@ test("종목 행에 호버 × 버튼이 렌더링되지 않고 우클릭 메뉴 
 test("이름 검증·60종목 상한·빈 상태 관심종목 가져오기(원본 불변)·서버 거부 롤백·충돌 리베이스", async () => {
   const fullTheme: HeatmapTheme = { id: "full", name: "가득", symbols: Array.from({ length: 60 }, (_, i) => String(100000 + i)) };
   const env = setupHeatmap({ revision: 100, themes: [fullTheme] });
-  const view1 = renderWithProviders(<HeatmapPage />, { route: "/heatmap?view=list" });
+  const view1 = renderWithProviders(<HeatmapPage />, { route: "/heatmap" });
 
   await screen.findByRole("region", { name: "가득 목록" });
   fireEvent.click(screen.getByRole("button", { name: /^테마 추가$/ }));
@@ -309,18 +305,18 @@ test("이름 검증·60종목 상한·빈 상태 관심종목 가져오기(원�
   view1.unmount();
 
   setupHeatmap(INITIAL_THEMES, { rejectPut: true });
-  const view2 = renderWithProviders(<HeatmapPage />, { route: "/heatmap?view=list" });
+  const view2 = renderWithProviders(<HeatmapPage />, { route: "/heatmap" });
   await screen.findByRole("region", { name: "반도체 목록" });
-  const holding = openTheme("지주");
+  const holding = openTheme("holding", "지주");
   fireEvent.click(within(holding).getByRole("button", { name: /^지주 지우기$/ }));
   fireEvent.click(within(holding).getByRole("button", { name: "지주 지우기 확인" }));
   await waitFor(() => expect(screen.getByText(/테마를 저장하지 못했습니다/)).toBeTruthy());
-  expect(themeNav().getByText("지주")).toBeTruthy();
+  expect(openTheme("holding", "지주")).toBeTruthy();
   view2.client.clear();
   view2.unmount();
 
   const envEmpty = setupHeatmap({ revision: 50, themes: [] });
-  const view3 = renderWithProviders(<HeatmapPage />, { route: "/heatmap?view=list" });
+  const view3 = renderWithProviders(<HeatmapPage />, { route: "/heatmap" });
   fireEvent.click(await screen.findByRole("button", { name: "테마 직접 만들기" }));
   const emptyInput = screen.getByRole("textbox", { name: "새 테마 이름" });
   fireEvent.change(emptyInput, { target: { value: "신규" } });
@@ -341,7 +337,7 @@ test("이름 검증·60종목 상한·빈 상태 관심종목 가져오기(원�
 
 test("/ 단축키로 종목·테마 검색창에 포커스·전체 선택하고, 입력창·수정자 키·다이얼로그·빈 상태에서는 무시하며 Esc로 비우거나 빠져나온다", async () => {
   setupHeatmap();
-  const { client } = renderWithProviders(<HeatmapPage />, { route: "/heatmap?view=list" });
+  const { client } = renderWithProviders(<HeatmapPage />, { route: "/heatmap" });
 
   const chipRegion = await screen.findByRole("region", { name: "반도체 목록" });
   const searchInput = screen.getByRole("searchbox", { name: "종목·테마 검색" }) as HTMLInputElement;
@@ -405,7 +401,7 @@ test("/ 단축키로 종목·테마 검색창에 포커스·전체 선택하고,
 
 test("테마가 비어 툴바 검색창을 쓸 수 없을 때 / 키를 눌러도 무시된다", async () => {
   setupHeatmap({ revision: 50, themes: [] });
-  const { client } = renderWithProviders(<HeatmapPage />, { route: "/heatmap?view=list" });
+  const { client } = renderWithProviders(<HeatmapPage />, { route: "/heatmap" });
   await screen.findByText("테마가 없습니다");
   expect(screen.getByRole<HTMLInputElement>("searchbox", { name: "종목·테마 검색" }).disabled).toBe(true);
   const ev = new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true });
@@ -438,7 +434,7 @@ test("공용 모드 빈 화면은 카탈로그가 있을 때만 추천 카드를
   useServerModeStore.setState({ kind: "public" });
   signIn("acct-reader");
   const env = setupHeatmap({ revision: 0, themes: [] }, { catalog: SAMPLE_CATALOG });
-  const view1 = renderWithProviders(<HeatmapPage />, { route: "/heatmap?view=list" });
+  const view1 = renderWithProviders(<HeatmapPage />, { route: "/heatmap" });
 
   const reco = await screen.findByRole("group", { name: "서버 추천 테마" });
   expect(within(reco).getByText(/3개 · 종목 4 · 12월 3일 갱신/)).toBeTruthy();
@@ -450,7 +446,7 @@ test("공용 모드 빈 화면은 카탈로그가 있을 때만 추천 카드를
   view1.unmount();
 
   const envV0 = setupHeatmap({ revision: 0, themes: [] }, { catalog: { version: 0, updatedAtMs: 0, themes: [] } });
-  const view2 = renderWithProviders(<HeatmapPage />, { route: "/heatmap?view=list" });
+  const view2 = renderWithProviders(<HeatmapPage />, { route: "/heatmap" });
   await screen.findByText("테마가 없습니다");
   await waitFor(() => expect(envV0.catalogHits).toHaveLength(1));
   expect(screen.queryByRole("group", { name: "서버 추천 테마" })).toBeNull();
@@ -458,7 +454,7 @@ test("공용 모드 빈 화면은 카탈로그가 있을 때만 추천 카드를
   view2.unmount();
 
   const envErr = setupHeatmap({ revision: 0, themes: [] }, { catalog: "error" });
-  const view3 = renderWithProviders(<HeatmapPage />, { route: "/heatmap?view=list" });
+  const view3 = renderWithProviders(<HeatmapPage />, { route: "/heatmap" });
   await screen.findByText("테마가 없습니다");
   await waitFor(() => expect(envErr.catalogHits).toHaveLength(1));
   expect(screen.queryByRole("group", { name: "서버 추천 테마" })).toBeNull();
@@ -468,7 +464,7 @@ test("공용 모드 빈 화면은 카탈로그가 있을 때만 추천 카드를
 test("로컬 모드에서는 서버 추천 카탈로그를 호출하지 않고 추천 카드·메뉴를 숨긴다", async () => {
   useServerModeStore.setState({ kind: "local" });
   const env = setupHeatmap({ revision: 0, themes: [] }, { catalog: SAMPLE_CATALOG });
-  const view1 = renderWithProviders(<HeatmapPage />, { route: "/heatmap?view=list" });
+  const view1 = renderWithProviders(<HeatmapPage />, { route: "/heatmap" });
   await screen.findByText("테마가 없습니다");
   expect(env.catalogHits).toEqual([]);
   expect(screen.queryByRole("group", { name: "서버 추천 테마" })).toBeNull();
@@ -476,7 +472,7 @@ test("로컬 모드에서는 서버 추천 카탈로그를 호출하지 않고 �
   view1.unmount();
 
   const envNonEmpty = setupHeatmap(INITIAL_THEMES, { catalog: SAMPLE_CATALOG });
-  const view2 = renderWithProviders(<HeatmapPage />, { route: "/heatmap?view=list" });
+  const view2 = renderWithProviders(<HeatmapPage />, { route: "/heatmap" });
   await screen.findByRole("region", { name: "반도체 목록" });
   fireEvent.click(screen.getByRole("button", { name: /^테마 추가$/ }));
   const pop = await screen.findByRole("dialog", { name: "테마 추가" });
@@ -489,7 +485,7 @@ test("공용 모드 사용 중 화면에서 테마 추가 팝오버의 서버 �
   useServerModeStore.setState({ kind: "public" });
   signIn("acct-reader");
   const env = setupHeatmap(INITIAL_THEMES, { catalog: SAMPLE_CATALOG });
-  const { client } = renderWithProviders(<HeatmapPage />, { route: "/heatmap?view=list" });
+  const { client } = renderWithProviders(<HeatmapPage />, { route: "/heatmap" });
 
   await screen.findByRole("region", { name: "반도체 목록" });
   await waitFor(() => expect(env.catalogHits).toHaveLength(1));
@@ -515,7 +511,7 @@ test("갱신 점은 catalog.version > heatmapCatalogSeen일 때 보이고 대화
   signIn("acct-op");
   useUiStore.setState((state) => ({ extra: { heatmapCatalogSeen: 10 }, revision: state.revision }));
   const env = setupHeatmap(INITIAL_THEMES, { catalog: SAMPLE_CATALOG });
-  const view1 = renderWithProviders(<HeatmapPage />, { route: "/heatmap?view=list" });
+  const view1 = renderWithProviders(<HeatmapPage />, { route: "/heatmap" });
 
   await screen.findByRole("region", { name: "반도체 목록" });
   const addBtn = screen.getByRole("button", { name: /^테마 추가$/ });
@@ -535,7 +531,7 @@ test("갱신 점은 catalog.version > heatmapCatalogSeen일 때 보이고 대화
   view1.unmount();
 
   useSessionCapabilitiesStore.setState({ catalogEditor: true, accountId: "acct-op" });
-  const view2 = renderWithProviders(<HeatmapPage />, { route: "/heatmap?view=list" });
+  const view2 = renderWithProviders(<HeatmapPage />, { route: "/heatmap" });
   await screen.findByRole("region", { name: "반도체 목록" });
   await waitFor(() => expect(env.catalogHits.length).toBeGreaterThanOrEqual(2));
 
@@ -552,7 +548,7 @@ test("히트맵 페이지는 heatmap tier로 종목을 lease하고 확대 시 �
   setupHeatmap(INITIAL_THEMES);
   const leaseSpy = vi.spyOn(quoteBook, "lease");
   try {
-    const view1 = renderWithProviders(<HeatmapPage />, { route: "/heatmap?view=list" });
+    const view1 = renderWithProviders(<HeatmapPage />, { route: "/heatmap" });
     await screen.findByRole("region", { name: "반도체 목록" });
     await waitFor(() => {
       expect(leaseSpy).toHaveBeenCalledWith(["005930", "000660", "028260", "086520"], { tier: "heatmap" });
@@ -593,7 +589,7 @@ test("관심종목 가져오기는 모든 목록의 그룹을 모으고 겹치�
     ],
     2,
   );
-  const { client } = renderWithProviders(<HeatmapPage />, { route: "/heatmap?view=list" });
+  const { client } = renderWithProviders(<HeatmapPage />, { route: "/heatmap" });
   fireEvent.click(await screen.findByRole("button", { name: "관심종목에서 가져오기" }));
   const panel = screen.getByRole("group", { name: "관심종목에서 가져오기" });
   fireEvent.click(within(panel).getByRole("button", { name: /^모두/ }));

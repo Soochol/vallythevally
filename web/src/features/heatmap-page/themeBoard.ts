@@ -4,8 +4,6 @@ import type { SizeMode } from "./settings";
 import type { TileRect } from "./treemap";
 
 export const BOARD_GAP = 6;
-export const BLOOM_HEAD_HEIGHT = 38;
-export const BLOOM_PAD = 5;
 const MOVER_LINE_HEIGHT = 20;
 
 const DIVIDER_HEIGHT = 34;
@@ -17,14 +15,13 @@ const EMPTIER_ROW_GROWTH = 0.5;
 const LOWER_ROW_SHRINK = 0.32;
 const SIDE_HEIGHT_BONUS = 0.04;
 const MIN_SIDE_SHARE = 0.2;
-const BLOOM_MIN = { w: 320, h: 216 };
-const BLOOM_AREA_PER_STOCK = 5_000;
-const BLOOM_RATIO = 1.45;
-const BLOOM_MAX_SHARE = 0.6;
 const MAX_MOVERS = 4;
 const MOVER_FONT_SIZE = 13;
 const MOVER_MAX_WIDTH = 230;
 const MOVER_GAP = 6;
+const MOST_REASON_LINES = 3;
+const NARROWEST_REASON = 150;
+const WRAP_SLACK = 1.15;
 const STRIP_ROOM = 34;
 const STRIP_LEAST_ROOM = 6;
 const RATE_LINE_HEIGHT = 1.3;
@@ -66,6 +63,7 @@ export interface CellText {
   readonly rateSize: number;
   readonly moverRoom: number;
   readonly moverWidth: number;
+  readonly lineWidth: number;
 }
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
@@ -153,19 +151,6 @@ export function layoutThemeBoard(themes: readonly BoardTheme[], size: SizeMode, 
   return { cells, divider: divided ? { y: aboveHeight - BOARD_GAP, h: DIVIDER_HEIGHT + BOARD_GAP } : null };
 }
 
-export function bloomRect(home: TileRect, stockCount: number, width: number, height: number): TileRect {
-  const wide = Math.sqrt(stockCount * BLOOM_AREA_PER_STOCK * BLOOM_RATIO);
-  const w = Math.min(width, Math.max(home.w, BLOOM_MIN.w, Math.min(wide, width * BLOOM_MAX_SHARE)));
-  const h = Math.min(height, Math.max(home.h, BLOOM_MIN.h, Math.min(wide / BLOOM_RATIO + BLOOM_HEAD_HEIGHT, height * BLOOM_MAX_SHARE)));
-  return {
-    key: home.key,
-    w,
-    h,
-    x: clamp(home.x + home.w / 2 - w / 2, 0, width - w),
-    y: clamp(home.y + home.h / 2 - h / 2, 0, height - h),
-  };
-}
-
 export function fitCellText(name: string, rateSlot: string, width: number, height: number, widthOf: TextWidth): CellText {
   const pad = width < 96 || height < 84 ? 8 : 12;
   const room = width - pad * 2;
@@ -183,6 +168,7 @@ export function fitCellText(name: string, rateSlot: string, width: number, heigh
     rateSize,
     moverRoom: clamp(Math.floor((height - used - STRIP_ROOM) / MOVER_LINE_HEIGHT), 0, MAX_MOVERS),
     moverWidth: Math.min(room, MOVER_MAX_WIDTH),
+    lineWidth: room,
   };
 }
 
@@ -192,6 +178,12 @@ export function moversOf(rows: readonly SnapshotRow[], themeRate: number | null)
     .filter((row) => (row.changeRate ?? 0) * sign > 0)
     .sort((a, b) => (b.changeRate! - a.changeRate!) * sign)
     .slice(0, MAX_MOVERS);
+}
+
+export function reasonLinesOf(reason: string, text: CellText, widthOf: TextWidth): number {
+  if (text.lineWidth < NARROWEST_REASON) return 0;
+  const lines = Math.ceil((widthOf(reason) * MOVER_FONT_SIZE * WRAP_SLACK) / text.lineWidth);
+  return lines <= MOST_REASON_LINES && lines <= text.moverRoom ? lines : 0;
 }
 
 export function fittingMovers(movers: readonly SnapshotRow[], text: CellText, rateSlot: string, widthOf: TextWidth): SnapshotRow[] {

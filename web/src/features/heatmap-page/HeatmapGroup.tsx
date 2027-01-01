@@ -1,4 +1,4 @@
-import { memo, useMemo } from "react";
+import { type DragEvent, memo, useMemo, useState } from "react";
 import type { HeatmapThemeSummary } from "../../api/generated/HeatmapThemeSummary";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { formatKrwCompact, formatPercent } from "../../lib/format";
@@ -17,8 +17,15 @@ interface GroupProps {
   names: ReadonlyMap<SymbolCode, string>;
   themes: readonly ThemeChoice[];
   query: string;
+  onReorder(themeId: string, targetId: string, after: boolean): void;
   onZoom(themeId: string): void;
 }
+
+const THEME_DRAG_TYPE = "application/x-retrading-theme";
+const rightHalf = (event: DragEvent<HTMLElement>) => {
+  const box = event.currentTarget.getBoundingClientRect();
+  return event.clientX > box.left + box.width / 2;
+};
 
 export function BreadthBar({ summary }: { summary: HeatmapThemeSummary }) {
   const total = summary.rising + summary.flat + summary.falling;
@@ -54,7 +61,8 @@ export function SummaryLine({ summary, names }: { summary: HeatmapThemeSummary; 
   );
 }
 
-export const HeatmapGroup = memo(function HeatmapGroup({ section, settings, names, themes, query, onZoom }: GroupProps) {
+export const HeatmapGroup = memo(function HeatmapGroup({ section, settings, names, themes, query, onReorder, onZoom }: GroupProps) {
+  const [dropSide, setDropSide] = useState<"before" | "after" | null>(null);
   const { theme } = section;
   const current = useMemo((): ThemeChoice => ({ id: section.key, name: section.title, symbols: section.symbols }), [section.key, section.title, section.symbols]);
   const rows = useMemo(() => boardRows(theme, names), [theme, names]);
@@ -65,8 +73,36 @@ export const HeatmapGroup = memo(function HeatmapGroup({ section, settings, name
   const themeTraded = theme.summary?.tradedMillionWon ?? 0;
 
   return (
-    <section className="hm-group" aria-label={`${section.title} 지도`} data-group={section.key}>
-      <header className="hm-group-head">
+    <section
+      className="hm-group"
+      aria-label={`${section.title} 지도`}
+      data-group={section.key}
+      data-drop-theme={dropSide ?? undefined}
+      onDragOver={(event) => {
+        if (!event.dataTransfer.types.includes(THEME_DRAG_TYPE)) return;
+        event.preventDefault();
+        setDropSide(rightHalf(event) ? "after" : "before");
+      }}
+      onDragLeave={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropSide(null);
+      }}
+      onDrop={(event) => {
+        const dragged = event.dataTransfer.getData(THEME_DRAG_TYPE);
+        setDropSide(null);
+        if (dragged === "") return;
+        event.preventDefault();
+        if (dragged !== section.key) onReorder(dragged, section.key, rightHalf(event));
+      }}
+    >
+      <header
+        className="hm-group-head"
+        draggable
+        title="끌어서 순서 바꾸기"
+        onDragStart={(event) => {
+          event.dataTransfer.effectAllowed = "move";
+          event.dataTransfer.setData(THEME_DRAG_TYPE, section.key);
+        }}
+      >
         <h2 className="page-part-title">{section.title}</h2>
         <span className="hm-group-count" aria-label={`종목 ${rows.length}`}>{rows.length}</span>
         {theme.summary && <SummaryLine summary={theme.summary} names={names} />}

@@ -135,8 +135,8 @@ heatmapTest.describe("키 없는 사용자의 히트맵", () => {
     await expectTileRate(page, "−0.50%", false);
   });
 
-  heatmapTest("PC 리스트 줄이 허브 예상체결가와 *로 바뀌고 첫 체결에 돌아온다", async ({ page, scenario, hub }) => {
-    await openHeatmap(page, scenario, hub, "/heatmap?view=list&zoom=chips");
+  heatmapTest("PC 확대 목록 줄이 허브 예상체결가와 *로 바뀌고 첫 체결에 돌아온다", async ({ page, scenario, hub }) => {
+    await openHeatmap(page, scenario, hub, "/heatmap?zoom=chips");
     const row = main(page).locator(`.hm-list-row[data-code="${HEAT}"]`);
     await expect(row).toHaveAccessibleName("SK하이닉스 99,500 −0.50%");
     announceExpected(hub);
@@ -163,7 +163,6 @@ heatmapTest.describe("홈에서 예상체결가를 받은 관심종목을 히트
     await expect(page.getByRole("complementary", { name: "관심종목" }).locator(`li[data-code="${HEAT}"] [data-cell="price"]`)).toHaveText("101,970*");
 
     await page.getByRole("navigation", { name: "옆 막대" }).getByRole("link", { name: "히트맵", exact: true }).click();
-    await main(page).getByRole("tab", { name: "리스트" }).click();
     const chips = main(page).getByRole("region", { name: "반도체 목록" });
     await expect(chips.getByLabel("상승 1 · 하락 0")).toBeVisible();
 
