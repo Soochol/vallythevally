@@ -223,8 +223,8 @@ const lines = (profile: "minute" | "D") => CODE_DEFAULT_PERIOD_SETTINGS[profile]
   [item.spec.kind, item.spec.kind === "ma" ? item.spec.period : null, item.style.colors[0], item.style.width]);
 
 test("코드 기본값은 분봉과 일봉이 다르고 주·월·분기·연봉은 일봉과 같다", () => {
-  expect(lines("minute")).toEqual([["volume", null, "ind-1", 1], ["ma", 5, "ind-5", 1], ["ma", 20, "ind-4", 1], ["ma", 60, "ind-11", 1], ["ma", 120, "ind-8", 3]]);
-  expect(lines("D")).toEqual([["volume", null, "ind-1", 1], ["ma", 5, "ind-10", 1], ["ma", 10, "ind-12", 1], ["ma", 20, "ind-4", 1], ["ma", 60, "ind-11", 1], ["ma", 120, "ind-8", 3]]);
+  expect(lines("minute")).toEqual([["volume", null, "ind-1", 1], ["ma", 5, "pal-pink-base", 1], ["ma", 20, "pal-orange-soft", 1], ["ma", 60, "pal-green-base", 1], ["ma", 120, "pal-gray-1", 1]]);
+  expect(lines("D")).toEqual([["volume", null, "ind-1", 1], ["ma", 5, "pal-pink-base", 1], ["ma", 10, "pal-blue-base", 1], ["ma", 20, "pal-orange-soft", 1], ["ma", 60, "pal-green-base", 1], ["ma", 120, "pal-gray-1", 1]]);
   expect(CODE_DEFAULT_PERIOD_SETTINGS.minute.indicators[0]).toMatchObject({ spec: { maPeriod: null }, style: { barOpacity: 0.85 } });
   expect(CODE_DEFAULT_PERIOD_SETTINGS.D.indicators[0]).toMatchObject({ spec: { maPeriod: null }, style: { barOpacity: 0.7, overlayHeight: 0.2 } });
   expect(CODE_DEFAULT_PERIOD_SETTINGS.minute.panels[0]!.stretch).toBe(DEFAULT_MINUTE_VOLUME_STRETCH);
