@@ -84,7 +84,7 @@ test("개인정보처리방침과 이용약관은 로그인 없이 CSP 위반 �
   await page.goto("/terms.html");
   await expect(page.getByRole("heading", { level: 1, name: "이용약관" })).toBeVisible();
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", "index, follow");
-  await expect(page.locator('[data-legal-field="effectiveDate"]')).toHaveText("2026-12-25");
+  await expect(page.locator('[data-legal-field="termsEffectiveDate"]')).toHaveText("2027-01-08");
   await expect(page.locator('[data-legal-field="operatorName"]')).toHaveText("박수철");
   await expect(page.locator("[data-legal-pending]")).toBeHidden();
   await expect(page.getByRole("heading", { level: 2, name: "4. 커뮤니티(게시판·채팅)" })).toBeVisible();
@@ -93,6 +93,8 @@ test("개인정보처리방침과 이용약관은 로그인 없이 CSP 위반 �
   await expect(page.getByText(/가입 후 24시간/)).toBeVisible();
   await expect(page.getByRole("heading", { level: 2, name: "7. 투자 판단과 주문의 책임" })).toBeVisible();
   await expect(page.getByText(/다른 이용자의 게시물은 참고 자료/)).toBeVisible();
+  await expect(page.getByText(/대가를 받고 특정 이용자에게 종목이나 매매 시점을 조언/)).toBeVisible();
+  await expect(page.getByText(/요청사항과 채팅에서도 종목·매매 상담에 답하지 않습니다/)).toBeVisible();
   expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   await shot(page, "legal-terms-1440.png");
 

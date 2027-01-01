@@ -52,6 +52,11 @@ test("그냥 열면 기능 요청이고, 열린 채로 오류 신고를 누르�
   expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: "내용" }).value).toBe("쓰던 글");
 });
 
+test("새 요청은 종목·매매 상담에 답하지 않는다고 미리 알린다", () => {
+  open();
+  expect(screen.getByText(/종목·매매 상담에는 답하지 않습니다/)).toBeTruthy();
+});
+
 test("다른 종류로 바꾼 뒤 다시 누르면 오류로 돌아온다", () => {
   open(ERROR_REPORT_STATE);
   fireEvent.click(screen.getByRole("radio", { name: "기타" }));
