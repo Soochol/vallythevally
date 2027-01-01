@@ -9,6 +9,7 @@ import { useCustomIndicators, type LibraryEntry } from "../../stores/customIndic
 import { DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore, visibleToasts } from "../../stores/selection";
 import * as script from "../../wasm/script/script.js";
+import scriptWasm from "../../wasm/script/script_bg.wasm?url&inline";
 import { writeDraft } from "../custom-indicator/panelDrafts";
 import { FULL_CONDITIONS, pickCondition } from "../screen-dialog/conditionPick";
 import { removeCondition } from "../screen-dialog/screenForm";
@@ -22,10 +23,9 @@ const MINE = "code-mine";
 const SIGNALS = "first = close > open\nlast = close < open\nrange = high - low";
 const NUMBERS = "range = high - low";
 
-beforeAll(async () => {
+beforeAll(() => {
   vi.resetModules();
-  const { default: inlined } = await import("../../wasm/script/script_bg.wasm?url&inline");
-  script.initSync({ module: Uint8Array.from(atob(inlined.slice(inlined.indexOf(",") + 1)), (char) => char.charCodeAt(0)) });
+  script.initSync({ module: Uint8Array.from(atob(scriptWasm.slice(scriptWasm.indexOf(",") + 1)), (char) => char.charCodeAt(0)) });
 });
 
 const entryOf = (source: string, changes: Partial<LibraryEntry> = {}): LibraryEntry => {

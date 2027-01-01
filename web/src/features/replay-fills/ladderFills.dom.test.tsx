@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import type { BookReplayDay } from "../../api/generated/BookReplayDay";
 import type { OrderChange } from "../../api/generated/contract/OrderChange";
 import type { OrderEvent } from "../../api/generated/contract/OrderEvent";
@@ -44,8 +44,7 @@ vi.mock("./useReplayFills", () => ({
   },
 }));
 
-resetDomAfterEach();
-afterEach(() => {
+function resetCase() {
   resetReplayStores();
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -54,7 +53,10 @@ afterEach(() => {
   replay.holding = null;
   replay.holdingCalls.length = 0;
   replay.dayCalls.length = 0;
-});
+}
+
+resetDomAfterEach();
+afterEach(resetCase);
 
 const CODE = "005930" as SymbolCode;
 const unixKst = (clock: string) => Date.parse(`2026-11-09T${clock}+09:00`) / 1000;
@@ -116,6 +118,12 @@ async function pointAt(clock: string, period: "1m" | "5m" = "5m") {
   });
 }
 
+async function openBothWindows() {
+  const view = renderWithProviders(<><BookWindow id={windowId("book")} /><OrderWindow id={windowId("order")} /></>);
+  await waitFor(() => expect(within(orderWindow()).getByTestId("order-ladder")).not.toBeNull());
+  return view;
+}
+
 const marksIn = (root: HTMLElement) => within(root).queryAllByTestId("ladder-fill").map((mark) => ({
   side: mark.getAttribute("data-side"),
   price: Number(mark.getAttribute("data-price")),
@@ -127,11 +135,20 @@ const marksIn = (root: HTMLElement) => within(root).queryAllByTestId("ladder-fil
 
 const sorted = <T extends { side: string | null; price: number }>(marks: T[]): T[] => [...marks].sort((a, b) => a.price - b.price || String(a.side).localeCompare(String(b.side)));
 
-test("복기 시각이 체결 잔상 창에 들면 두 창에 방향·수량이 보이고 창이 지나면 사다리에서 사라지며 머리 누적 요약은 유지된다", async () => {
+beforeAll(async function renderReplayOnce() {
   setup();
   replay.fills = FILLS;
-  const view = renderWithProviders(<><BookWindow id={windowId("book")} /><OrderWindow id={windowId("order")} /></>);
-  await waitFor(() => expect(within(orderWindow()).getByTestId("order-ladder")).not.toBeNull());
+  await openBothWindows();
+  await pointAt("09:00:00");
+  await waitFor(() => expect(marksIn(orderWindow())).toHaveLength(2));
+  cleanup();
+  resetCase();
+});
+
+test("복기 시각이 체결 잔상 창에 들면 두 창에 방향·수량과 머리 누적 요약이 보인다", async () => {
+  setup();
+  replay.fills = FILLS;
+  const view = await openBothWindows();
 
   await pointAt("09:00:00", "1m");
   await waitFor(() => {
@@ -155,6 +172,17 @@ test("복기 시각이 체결 잔상 창에 들면 두 창에 방향·수량이 
   ]);
   expect(within(orderWindow()).getByTestId("summary-then-fills-buy").textContent).toBe("매수 5주 · 1건");
   expect(within(orderWindow()).getByTestId("summary-then-fills-sell").textContent).toBe("매도 3주 · 1건");
+  view.client.clear();
+});
+
+test("체결 잔상 창이 지나면 사다리에서 사라지고 머리 누적 요약은 유지되며 체결 전으로 돌아가면 요약도 사라진다", async () => {
+  setup();
+  replay.fills = FILLS;
+  const view = await openBothWindows();
+
+  await pointAt("09:00:00");
+  await waitFor(() => expect(marksIn(bookWindow())).toHaveLength(2));
+  expect(marksIn(orderWindow())).toHaveLength(2);
 
   await pointAt("09:05:00", "1m");
   await waitFor(() => expect(marksIn(orderWindow())).toEqual([]));
@@ -181,8 +209,7 @@ test("복기 시각에 걸려 있던 내 주문은 호가주문창 가격 줄에
     orderEvent("0000201", "sell", "09:04:58", { type: "withdrawn", quantity: 3 }),
   ];
   replay.fills = [{ side: "buy", quantity: 5, price: BASE, secondOfDay: secondOf("09:04:58") }];
-  const view = renderWithProviders(<><BookWindow id={windowId("book")} /><OrderWindow id={windowId("order")} /></>);
-  await waitFor(() => expect(within(orderWindow()).getByTestId("order-ladder")).not.toBeNull());
+  const view = await openBothWindows();
 
   await pointAt("09:00:00", "1m");
   await waitFor(() => expect(sorted(chipsIn(orderWindow()))).toEqual([{ side: "buy", price: BASE, text: "5" }, { side: "sell", price: BASE + 100, text: "3" }]));
@@ -304,8 +331,7 @@ test("키움 계좌의 체결 표시에는 주문 시각 기준 설명이 없다
 test("호가 복기가 아니면 체결 이력과 당시 보유를 묻지 않는다", async () => {
   setup();
   replay.fills = FILLS;
-  const view = renderWithProviders(<><BookWindow id={windowId("book")} /><OrderWindow id={windowId("order")} /></>);
-  await waitFor(() => expect(within(orderWindow()).getByTestId("order-ladder")).not.toBeNull());
+  const view = await openBothWindows();
   expect(replay.dayCalls.every((call) => call.date === null)).toBe(true);
   expect(replay.holdingCalls.every((call) => call.moment === null)).toBe(true);
   view.client.clear();
