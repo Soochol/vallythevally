@@ -171,6 +171,7 @@ function ChartReplayToggle({ cellId, variant, slotAvailable }: { cellId: WindowI
       className={variant === "dock" ? "dock-chart-settings phone:hidden" : "window-action window-chart-settings phone:hidden"}
       data-testid="chart-replay-toggle"
       data-clock-spin={state.kind === "ready" && state.barHere ? (state.playing ? "playing" : "active") : undefined}
+      data-head-on={state.kind === "ready" && state.barHere ? "" : undefined}
       aria-label="호가 복기"
       aria-pressed={state.kind === "ready" ? state.barHere : undefined}
       aria-disabled={state.kind === "ready" ? undefined : "true"}
@@ -235,6 +236,8 @@ export function ChartHeadTools({ cellId, variant }: { cellId: WindowId; variant:
   const calendarOpen = useJumpCalendarOpen(cellId);
   const closeCalendar = useJumpBadgeStore((s) => s.closeCalendar);
   const { layout, pastView, replaySlot } = useChartHeadLayout(root, cellId, variant);
+  const { state: replay } = useReplayToggle(cellId, replaySlot);
+  const replayHere = replay.kind === "ready" && replay.barHere;
   const [open, setOpen] = useState(false);
   const folded = layout.tools !== "inline";
   const menuOpen = folded && open;
@@ -261,6 +264,7 @@ export function ChartHeadTools({ cellId, variant }: { cellId: WindowId; variant:
             className={variant === "dock" ? "dock-head-more head-more phone:hidden" : "window-action head-more phone:hidden"}
             data-testid="chart-head-more"
             data-chart-panel-more={cellId}
+            data-head-on={replayHere ? "" : undefined}
             aria-label="차트 도구"
             title="창이 좁아 접은 차트 도구"
             aria-haspopup="true"
