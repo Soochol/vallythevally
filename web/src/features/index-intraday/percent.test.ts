@@ -3,7 +3,7 @@ import type { Bar } from "../../api/generated/Bar";
 import type { BarsPage } from "../../api/generated/BarsPage";
 import type { Quote } from "../../api/generated/Quote";
 import { kstDay } from "../../lib/kst";
-import { accumulateLiveQuote, buildIntradaySeries, formatSignedPct, kstMinuteOfDay, observationDay, pickBaseClose, pointAtOrBefore } from "./percent";
+import { accumulateLiveQuote, buildFiveDaySeries, buildIntradaySeries, closesByDay, DAY_SLOT_MINUTES, formatSignedPct, inSession, kstMinuteOfDay, latestDays, observationDay, pickBaseClose, pointAtOrBefore } from "./percent";
 
 const kstSec = (iso: string): number => Math.floor(Date.parse(`${iso}+09:00`) / 1000);
 
@@ -121,4 +121,27 @@ test("시각·부호 서식과 최근 점 조회가 정확하다", () => {
   ];
   expect(pointAtOrBefore(pts, 543)?.minute).toBe(540);
   expect(pointAtOrBefore(pts, 545)?.minute).toBe(545);
+});
+
+test("5일은 다섯 거래일만 남기고 그 앞날 종가를 기준으로 날마다 한 칸씩 잇는다", () => {
+  const days = ["2026-11-27", "2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04"];
+  const closes = closesByDay(page(days.map((day, index) => bar(`${day}T09:00:00`, 1000 + index * 10))), null);
+  const shown = latestDays([closes]);
+  expect(shown).toEqual(days.slice(1).map((day) => kstDay(kstSec(`${day}T09:00:00`))));
+
+  const series = buildFiveDaySeries(closes, page(days.map((day) => bar(`${day}T00:00:00`, 1000))), shown)!;
+  expect(series.base).toBe(1000);
+  expect(series.points.map(({ minute, close }) => [minute, close])).toEqual([1010, 1020, 1030, 1040, 1050].map((close, index) => [index * DAY_SLOT_MINUTES + 4, close]));
+  expect(series.lastPct).toBeCloseTo(5);
+});
+
+test("5일의 마지막 날은 끝나지 않은 봉 대신 실시간 값을 쓰고 그 앞 봉은 남긴다", () => {
+  const quote = (iso: string, price: number): Quote => ({ symbol: "IDX:001", price, change: 0, changeRate: 0, volume: 1, t: kstSec(iso), source: "realtime", venue: null });
+  const live = accumulateLiveQuote(accumulateLiveQuote(undefined, quote("2026-12-04T09:01:00", 1001)), quote("2026-12-04T09:11:00", 1011))!;
+  const closes = closesByDay(page([bar("2026-12-04T09:00:00", 1000), bar("2026-12-04T09:05:00", 1005), bar("2026-12-04T09:10:00", 1010)]), live);
+  expect([...closes.get(live.day)!]).toEqual([[4, 1000], [9, 1005], [11, 1011]]);
+});
+
+test("정규장 시각은 09:00부터 15:30까지다", () => {
+  expect(["08:59:59", "09:00:00", "15:30:59", "15:31:00"].map((time) => inSession(kstSec(`2026-12-04T${time}`)))).toEqual([false, true, true, false]);
 });

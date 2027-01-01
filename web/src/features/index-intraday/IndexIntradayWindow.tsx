@@ -1,5 +1,5 @@
-import { useMemo, useSyncExternalStore } from "react";
-import type { IndexSeries } from "../../api/generated/IndexSeries";
+import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { useSymbolInfo } from "../../api/queries";
 import { readChartBackgroundHex } from "../../chart/theme";
 import type { WindowId } from "../../layout/kinds";
 import { appliedThemeKey, DEFAULT_THEME_KEY, subscribeTheme } from "../../persist/theme";
@@ -9,9 +9,10 @@ import { usePeeked } from "../../stores/settingsPeek";
 import { useSelectionStore } from "../../stores/selection";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import "./indexIntraday.css";
-import { useIntradaySeries } from "./intradayData";
+import { type LineId, STOCK_LINE, useIntradaySeries } from "./intradayData";
 import { IntradayPlot, type PlotSeriesEntry } from "./IntradayPlot";
-import { activeIndexSeries, INDEX_SERIES_META, resolveSeriesStyle } from "../../layout/windows/indexSeries";
+import { useLinkedStock } from "./linkedStock";
+import { activeIndexSeries, DEFAULT_INDEX_RANGE, INDEX_SERIES_META, resolveSeriesStyle } from "../../layout/windows/indexSeries";
 
 export function IndexIntradayWindow({ id }: { id: WindowId }) {
   const saved = useLayoutStore((s) => {
@@ -27,9 +28,13 @@ export function IndexIntradayWindow({ id }: { id: WindowId }) {
     [series],
   );
 
-  const feed = useIntradaySeries(selectedSeries);
+  const linkedStock = useLinkedStock(id);
+  const stock = view?.stock === true ? linkedStock : null;
+  const stockName = useSymbolInfo(stock).data?.name ?? stock;
+  const feed = useIntradaySeries(selectedSeries, stock, view?.range ?? DEFAULT_INDEX_RANGE);
 
-  const sendToLinkedChart = (seriesId: IndexSeries) => {
+  const sendToLinkedChart = (seriesId: LineId) => {
+    if (seriesId === STOCK_LINE) return;
     const meta = INDEX_SERIES_META[seriesId];
     if (!meta.symbol) return;
     const activeCell = useSelectionStore.getState().activeCell;
@@ -43,15 +48,26 @@ export function IndexIntradayWindow({ id }: { id: WindowId }) {
       const runtime = feed.series[seriesId];
       if (!runtime || (runtime.data === null && runtime.error === null)) continue;
       const style = resolveSeriesStyle(seriesId, view);
-      out.push({ id: seriesId, data: runtime.data, color: style.color, width: style.width });
+      out.push({ id: seriesId, name: INDEX_SERIES_META[seriesId].name, data: runtime.data, color: style.color, width: style.width });
+    }
+    const stockLine = feed.series[STOCK_LINE];
+    if (stockLine && stockName !== null && (stockLine.data !== null || stockLine.error !== null)) {
+      out.push({ id: STOCK_LINE, name: stockName, data: stockLine.data, color: null, width: 2 });
     }
     return out;
-  }, [selectedSeries, feed.series, view]);
+  }, [selectedSeries, feed.series, view, stockName]);
+
+  const plotted = useMemo(() => ({ entries: plotEntries, days: feed.days, priorDayLabel: feed.priorDayLabel }), [plotEntries, feed.days, feed.priorDayLabel]);
+  const lastPlotted = useRef<typeof plotted | null>(null);
+  useEffect(() => {
+    if (feed.anyLoaded) lastPlotted.current = plotted;
+  }, [feed.anyLoaded, plotted]);
+  const shown = feed.anyLoaded ? plotted : lastPlotted.current;
 
   return (
     <div className="idx-win" data-index-intraday-window={id}>
       <div className="idx-body">
-        {selectedSeries.length === 0 ? (
+        {selectedSeries.length === 0 && stock === null ? (
           <EmptyState title="보일 지수를 골라 주세요" action="설정 열기" onAction={() => useIndexSettingsPanel.getState().open(id)} />
         ) : feed.allFailed ? (
           <ErrorState
@@ -59,16 +75,15 @@ export function IndexIntradayWindow({ id }: { id: WindowId }) {
             detail={feed.firstError ?? undefined}
             retry={feed.retryAll}
           />
-        ) : feed.anyLoaded ? (
-          <>
-            <IntradayPlot
-              entries={plotEntries}
-              chartBg={chartBg}
-              priorDayLabel={feed.priorDayLabel}
-              onSendSymbol={sendToLinkedChart}
-              onRetrySeries={feed.retrySeries}
-            />
-          </>
+        ) : shown !== null ? (
+          <IntradayPlot
+            entries={shown.entries}
+            days={shown.days}
+            chartBg={chartBg}
+            priorDayLabel={shown.priorDayLabel}
+            onSendSymbol={sendToLinkedChart}
+            onRetrySeries={feed.retrySeries}
+          />
         ) : feed.initialLoading ? (
           <Skeleton shape="chart" label="지수 자료 불러오는 중" />
         ) : null}

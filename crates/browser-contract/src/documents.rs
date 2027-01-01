@@ -538,6 +538,15 @@ pub enum IndexArrangement {
     Grid,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum IndexRange {
+    #[default]
+    Today,
+    FiveDays,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -602,6 +611,12 @@ pub struct IndexIntradayView {
     #[serde(default, skip_serializing_if = "is_default_index_arrangement")]
     #[ts(optional)]
     pub arrangement: Option<IndexArrangement>,
+    #[serde(default, skip_serializing_if = "is_default_index_range")]
+    #[ts(optional)]
+    pub range: Option<IndexRange>,
+    #[serde(default, skip_serializing_if = "is_default_index_stock")]
+    #[ts(optional)]
+    pub stock: Option<bool>,
     #[serde(default, deserialize_with = "deserialize_index_styles", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub styles: Option<std::collections::BTreeMap<IndexSeries, IndexSeriesStyle>>,
@@ -616,6 +631,8 @@ impl IndexIntradayView {
         let span = self.span.filter(|s| *s != IndexSpan::Regular);
         let scale = self.scale.filter(|s| *s != IndexScale::Symmetric);
         let arrangement = self.arrangement.filter(|a| *a != IndexArrangement::Overlay);
+        let range = self.range.filter(|r| *r != IndexRange::Today);
+        let stock = self.stock.filter(|on| *on);
         let styles = self.styles.and_then(|map| {
             let cleaned: std::collections::BTreeMap<IndexSeries, IndexSeriesStyle> = map
                 .into_iter()
@@ -623,10 +640,10 @@ impl IndexIntradayView {
                 .collect();
             if cleaned.is_empty() { None } else { Some(cleaned) }
         });
-        if span.is_none() && scale.is_none() && arrangement.is_none() && styles.is_none() {
+        if span.is_none() && scale.is_none() && arrangement.is_none() && range.is_none() && stock.is_none() && styles.is_none() {
             None
         } else {
-            Some(Self { span, scale, arrangement, styles })
+            Some(Self { span, scale, arrangement, range, stock, styles })
         }
     }
 }
@@ -641,6 +658,14 @@ fn is_default_index_scale(scale: &Option<IndexScale>) -> bool {
 
 fn is_default_index_arrangement(arrangement: &Option<IndexArrangement>) -> bool {
     matches!(arrangement, None | Some(IndexArrangement::Overlay))
+}
+
+fn is_default_index_range(range: &Option<IndexRange>) -> bool {
+    matches!(range, None | Some(IndexRange::Today))
+}
+
+fn is_default_index_stock(stock: &Option<bool>) -> bool {
+    !matches!(stock, Some(true))
 }
 
 pub fn is_default_index_intraday_view(view: &Option<IndexIntradayView>) -> bool {

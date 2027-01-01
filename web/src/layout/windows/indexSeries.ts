@@ -1,5 +1,6 @@
 import type { IndexArrangement } from "../../api/generated/IndexArrangement";
 import type { IndexIntradayView } from "../../api/generated/IndexIntradayView";
+import type { IndexRange } from "../../api/generated/IndexRange";
 import type { IndexScale } from "../../api/generated/IndexScale";
 import type { IndexSeries } from "../../api/generated/IndexSeries";
 import type { IndexSeriesStyle } from "../../api/generated/IndexSeriesStyle";
@@ -30,7 +31,6 @@ export const INDEX_SERIES_ORDER: readonly IndexSeries[] = [
 export const DEFAULT_INDEX_SERIES: readonly IndexSeries[] = [
   "kospi",
   "kosdaq",
-  "kospi200",
 ];
 
 export const INDEX_LINE_WIDTHS: readonly IndexLineWidth[] = [1, 2, 3, 4];
@@ -75,6 +75,7 @@ export const SHOWN_INDEX_SERIES: readonly IndexSeries[] = INDEX_SERIES_ORDER.fil
 export const DEFAULT_INDEX_SPAN: IndexSpan = "regular";
 export const DEFAULT_INDEX_SCALE: IndexScale = "symmetric";
 export const DEFAULT_INDEX_ARRANGEMENT: IndexArrangement = "overlay";
+export const DEFAULT_INDEX_RANGE: IndexRange = "today";
 
 export function isIndexSeries(value: unknown): value is IndexSeries {
   return typeof value === "string" && Object.hasOwn(INDEX_SERIES_META, value);
@@ -90,6 +91,10 @@ export function isIndexScale(value: unknown): value is IndexScale {
 
 export function isIndexArrangement(value: unknown): value is IndexArrangement {
   return value === "overlay" || value === "grid";
+}
+
+export function isIndexRange(value: unknown): value is IndexRange {
+  return value === "today" || value === "fiveDays";
 }
 
 export function isIndexSeriesColor(value: unknown): value is IndexSeriesColor {
@@ -116,6 +121,8 @@ export function isIndexIntradayView(value: unknown): value is IndexIntradayView 
   if (value.span !== undefined && value.span !== null && !isIndexSpan(value.span)) return false;
   if (value.scale !== undefined && value.scale !== null && !isIndexScale(value.scale)) return false;
   if (value.arrangement !== undefined && value.arrangement !== null && !isIndexArrangement(value.arrangement)) return false;
+  if (value.range !== undefined && value.range !== null && !isIndexRange(value.range)) return false;
+  if (value.stock !== undefined && value.stock !== null && typeof value.stock !== "boolean") return false;
   if (value.styles !== undefined && value.styles !== null) {
     if (!isPlainRecord(value.styles)) return false;
     for (const [key, style] of Object.entries(value.styles)) {
@@ -158,6 +165,8 @@ export function normalizeIndexIntradayView(view: IndexIntradayView | null | unde
   if (view.span && view.span !== DEFAULT_INDEX_SPAN) next.span = view.span;
   if (view.scale && view.scale !== DEFAULT_INDEX_SCALE) next.scale = view.scale;
   if (view.arrangement && view.arrangement !== DEFAULT_INDEX_ARRANGEMENT) next.arrangement = view.arrangement;
+  if (view.range && view.range !== DEFAULT_INDEX_RANGE) next.range = view.range;
+  if (view.stock) next.stock = true;
   if (view.styles) {
     const cleaned: { [K in IndexSeries]?: IndexSeriesStyle } = {};
     let hasStyle = false;
@@ -170,9 +179,7 @@ export function normalizeIndexIntradayView(view: IndexIntradayView | null | unde
     }
     if (hasStyle) next.styles = cleaned;
   }
-  return next.span !== undefined || next.scale !== undefined || next.arrangement !== undefined || next.styles !== undefined
-    ? next
-    : undefined;
+  return Object.keys(next).length > 0 ? next : undefined;
 }
 
 export function resolveSeriesStyle(series: IndexSeries, view?: IndexIntradayView): {
@@ -199,7 +206,7 @@ export function sameIndexSeries(a: readonly IndexSeries[] | undefined, b: readon
 export function sameIndexIntradayView(a: IndexIntradayView | undefined, b: IndexIntradayView | undefined): boolean {
   if (a === b) return true;
   if (a === undefined || b === undefined) return false;
-  if (a.span !== b.span || a.scale !== b.scale || a.arrangement !== b.arrangement) return false;
+  if (a.span !== b.span || a.scale !== b.scale || a.arrangement !== b.arrangement || a.range !== b.range || a.stock !== b.stock) return false;
   for (const series of INDEX_SERIES_ORDER) {
     const sa = a.styles?.[series];
     const sb = b.styles?.[series];

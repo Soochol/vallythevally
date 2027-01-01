@@ -1776,6 +1776,8 @@ mod tests {
             span: Some(crate::api::IndexSpan::Extended),
             scale: Some(crate::api::IndexScale::Tight),
             arrangement: Some(crate::api::IndexArrangement::Grid),
+            range: Some(crate::api::IndexRange::FiveDays),
+            stock: Some(true),
             styles: Some(custom_styles),
         };
 
@@ -1788,6 +1790,8 @@ mod tests {
             span: Some(crate::api::IndexSpan::Regular),
             scale: Some(crate::api::IndexScale::Symmetric),
             arrangement: Some(crate::api::IndexArrangement::Overlay),
+            range: Some(crate::api::IndexRange::Today),
+            stock: Some(false),
             styles: Some(default_styles),
         };
 
@@ -1836,6 +1840,8 @@ mod tests {
                     span: Some(crate::api::IndexSpan::Extended),
                     scale: Some(crate::api::IndexScale::Tight),
                     arrangement: Some(crate::api::IndexArrangement::Grid),
+                    range: Some(crate::api::IndexRange::FiveDays),
+                    stock: Some(true),
                     styles: Some(expected_styles),
                 }),
             }

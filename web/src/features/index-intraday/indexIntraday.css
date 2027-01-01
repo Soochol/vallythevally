@@ -100,9 +100,15 @@
   height: 2px;
 }
 
-.idx-label-name,
-.idx-label-price {
+.idx-label-name {
+  overflow: hidden;
   color: var(--text-2);
+  text-overflow: ellipsis;
+}
+
+.idx-label[data-series-label="stock"] {
+  flex: 0 1 auto;
+  min-width: 0;
 }
 
 .idx-label-pct {
@@ -111,11 +117,11 @@
   color: var(--text-2);
 }
 
-.idx-label-pct[data-sign="up"] {
+.idx-label-line > [data-sign="up"] {
   color: var(--up);
 }
 
-.idx-label-pct[data-sign="down"] {
+.idx-label-line > [data-sign="down"] {
   color: var(--down);
 }
 

@@ -3,6 +3,7 @@ import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { Bar } from "../../api/generated/Bar";
 import type { BarsPage } from "../../api/generated/BarsPage";
+import type { IndexRange } from "../../api/generated/IndexRange";
 import type { IndexSeries } from "../../api/generated/IndexSeries";
 import type { Quote } from "../../api/generated/Quote";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
@@ -21,7 +22,7 @@ const kstSec = (iso: string): number => Math.floor(Date.parse(`${iso}+09:00`) / 
 
 const bar = (iso: string, c: number): Bar => ({ t: kstSec(iso), o: c, h: c, l: c, c, v: 100 });
 
-function makePage(symbol: SymbolCode, period: "1m" | "D", bars: Bar[]): BarsPage {
+function makePage(symbol: SymbolCode, period: BarsPage["period"], bars: Bar[]): BarsPage {
   return { symbol, venue: null, period, bars, current: null, nextBefore: null, seq: null };
 }
 
@@ -303,5 +304,42 @@ describe("useIntradaySeries", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  test("종목은 KRX 정규장 봉으로 받고 장 시간 밖의 시세는 선에 넣지 않으며 기간을 바꾸면 5분봉을 받는다", async () => {
+    vi.spyOn(quoteBook, "lease").mockReturnValue(() => {});
+    vi.spyOn(quoteBook, "subscribe").mockReturnValue(() => {});
+    vi.spyOn(quoteBook, "get").mockReturnValue({
+      quote: { symbol: "005930", price: 9_999, change: 1, changeRate: 0, volume: 1, t: kstSec("2026-12-04T17:00:00"), source: "realtime", venue: "combined" },
+      limited: false,
+      stale: false,
+    });
+    const latest: { current: IntradayFeedResult | null } = { current: null };
+    function StockHarness({ range }: { readonly range: IndexRange }) {
+      latest.current = useIntradaySeries([], "005930", range);
+      return null;
+    }
+    const view = (range: IndexRange) => (
+      <WindowVisibleProvider value={true}>
+        <StockHarness range={range} />
+      </WindowVisibleProvider>
+    );
+    const requested = () => fetchBarsPageMock.mock.calls.map(([query]) => query as Record<string, unknown>);
+
+    const { rerender } = render(view("today"));
+    await act(async () => { await Promise.resolve(); });
+    expect(requested()[0]).toMatchObject({ symbol: "005930", venue: "krx", period: "1m", regularHours: true });
+    expect(latest.current?.series.stock?.data?.lastPrice).toBe(2660);
+    expect(latest.current?.days).toBeNull();
+
+    fetchBarsPageMock.mockClear();
+    fetchBarsPageMock.mockImplementation((params: { symbol: SymbolCode; period: BarsPage["period"] }) =>
+      Promise.resolve(makePage(params.symbol, params.period, params.period === "D" ? [bar("2026-12-02T00:00:00", 2000)] : [bar("2026-12-03T09:00:00", 2100), bar("2026-12-04T09:00:00", 2200)])),
+    );
+    rerender(view("fiveDays"));
+    await act(async () => { await Promise.resolve(); });
+    expect(requested()[0]).toMatchObject({ symbol: "005930", period: "5m" });
+    expect(latest.current?.days).toHaveLength(2);
+    expect(latest.current?.series.stock?.data?.lastPct).toBeCloseTo(10);
   });
 });

@@ -711,6 +711,7 @@ fn generated_typescript_matches_the_committed_files() {
         generated::<IndexSpan>(),
         generated::<IndexScale>(),
         generated::<IndexArrangement>(),
+        generated::<IndexRange>(),
         generated::<IndexSeriesStyle>(),
         generated::<IndexIntradayView>(),
         generated::<InvestorPeriod>(),

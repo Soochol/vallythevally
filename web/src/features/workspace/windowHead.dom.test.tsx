@@ -143,8 +143,9 @@ describe("창 머리 도구", () => {
     dock.unmount();
   });
 
-  test("지수 당일 창은 틀과 도킹 탭에 같은 설정 단추를 보인다", () => {
-    expect(toolsInBothHosts(seedKind("index_intraday"))).toEqual({ window: ["지수 당일 설정"], dock: ["지수 당일 설정"] });
+  test("지수 당일 창은 틀과 도킹 탭에 같은 종목·기간·설정 단추를 보인다", () => {
+    const tools = ["종목", "오늘", "5일", "지수 당일 설정"];
+    expect(toolsInBothHosts(seedKind("index_intraday"))).toEqual({ window: tools, dock: tools });
   });
 
   test("머리 도구가 없는 종류는 틀과 탭 어디에도 종류 도구를 두지 않는다", () => {

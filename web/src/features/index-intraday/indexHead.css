@@ -1,0 +1,32 @@
+.idx-choices,
+.idx-range {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+}
+
+.idx-choices {
+  gap: var(--s1);
+}
+
+.idx-choices button {
+  height: var(--ctl-s);
+  padding: 0 var(--s1);
+  border-radius: var(--r-s);
+  color: var(--text-3);
+  font-size: var(--fs-s);
+  white-space: nowrap;
+}
+
+.idx-choices button:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.idx-choices button[aria-pressed="true"] {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.idx-choices button:disabled {
+  color: var(--text-off);
+}
