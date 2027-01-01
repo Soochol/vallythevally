@@ -1,16 +1,13 @@
 .page-rail {
-  position: relative; display: flex; flex: none; flex-direction: column; align-items: center; gap: var(--s1);
+  position: relative; display: flex; flex: none; flex-direction: column; align-items: center; gap: var(--s4);
   width: var(--page-rail-w); margin: var(--island-gap) var(--island-gap) var(--island-gap) 0; padding: var(--s1) 0;
   border-radius: 0; overflow-y: auto; scrollbar-width: none;
 }
 .page-rail-group {
   display: flex; flex: none; flex-direction: column; align-items: center; gap: var(--s0); width: 100%;
 }
-.page-rail-pages { display: flex; flex: none; flex-direction: column; gap: var(--s3); width: 100%; }
+.page-rail-pages { display: flex; flex: none; flex-direction: column; gap: var(--s4); width: 100%; }
 .page-rail-common { margin-top: auto; }
-.page-rail-sep {
-  flex: none; width: var(--s5); height: 1px; margin: var(--s0) 0; background: var(--line);
-}
 .page-rail-item {
   position: relative;
   display: grid; flex: none; place-items: center;

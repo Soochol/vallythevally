@@ -68,13 +68,13 @@ test("데스크톱 공통 옆 막대 3묶음·페이지 위 막대, 운영자/�
   const pagesGroup = rail.locator('[data-group="pages"]');
   const commonGroup = rail.locator('[data-group="common"]');
   const settingsGroup = rail.locator('[data-group="settings"]');
-  await expect(pagesGroup.getByRole("link")).toHaveCount(8);
+  await expect(pagesGroup.getByRole("link")).toHaveCount(7);
   await expect(layoutTrigger(page)).toBeVisible();
-  for (const label of ["시장", "시황", "캘린더", "히트맵", "ETF", "매매 복기", "백테스트", "운영"]) {
+  for (const label of ["시장", "히트맵", "ETF", "시황", "캘린더", "매매 복기", "백테스트"]) {
     await expect(pagesGroup.getByRole("link", { name: label, exact: true })).toBeVisible();
   }
   await expect(pagesGroup.getByRole("button", { name: "지표 코드", exact: true })).toBeVisible();
-  await expect(commonGroup.getByRole("link")).toHaveText(["게시판", "요청사항"]);
+  await expect(commonGroup.getByRole("link")).toHaveText([/^운영/, "게시판", "요청사항"]);
   await expect(commonGroup.getByRole("button")).toHaveCount(1);
   await expect(commonGroup.getByRole("button", { name: "채팅", exact: true })).toBeVisible();
   const venueBox = (await settingsGroup.getByRole("combobox", { name: "거래소", exact: true }).boundingBox())!;
