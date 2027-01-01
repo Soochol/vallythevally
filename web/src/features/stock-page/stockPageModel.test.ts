@@ -3,9 +3,9 @@ import type { FinancialMetric } from "../../api/generated/FinancialMetric";
 import type { FinancialsPage } from "../../api/generated/FinancialsPage";
 import type { StockStoryEvent } from "../../api/generated/StockStoryEvent";
 import type { StockStorySource } from "../../api/generated/StockStorySource";
-import { cumulativeNet, type DayClose, daysInRange, eventMarks, investorHeadline, peerHeadline, plainLead, profitHeadline, quarterProfits, rateOverDays, showsEvents, storyDirection, storyMarks, themePeers, yearBands, yearProfits } from "./stockPageModel";
+import { type DayClose, daysInRange, eventMarks, periodText, plainLead, profitHeadline, quarterProfits, showsEvents, storyDirection, storyMarks, themePeers, yearBands, yearProfits } from "./stockPageModel";
 
-const day = (date: string, close = 100): DayClose => ({ date, close, volume: 1 });
+const day = (date: string, close = 100): DayClose => ({ date, close, volume: 1, high: close, low: close });
 const event = (date: string, sources: string[] = ["N1"]): StockStoryEvent => ({ date, text: date, direction: "up", sources });
 
 const REPORTS = ["11013", "11012", "11014", "11011"];
@@ -24,6 +24,11 @@ describe("주가와 사건", () => {
     const days = [day("2026-08-08"), day("2026-08-10"), day("2026-11-09")];
     expect(daysInRange(days, "3m").map(({ date }) => date)).toEqual(["2026-08-10", "2026-11-09"]);
     expect(daysInRange([], "5y")).toEqual([]);
+  });
+
+  test("자료가 기간보다 짧으면 처음 달부터라고 말한다", () => {
+    expect(periodText([day("2021-11-10"), day("2026-11-09")], "5y")).toBe("5년 동안");
+    expect(periodText([day("2024-05-21"), day("2026-11-09")], "5y")).toBe("2024년 5월부터");
   });
 
   test("사건은 1년까지만 보인다", () => {
@@ -80,34 +85,12 @@ describe("실적", () => {
   });
 });
 
-describe("수급과 테마", () => {
-  test("순매수는 날짜순으로 쌓는다", () => {
-    const net = (date: string, foreign: number) => ({ day: date, foreign, institution: 1, individual: -foreign });
-    expect(cumulativeNet([net("2026-11-09", 5), net("2026-11-06", -2)])).toEqual([
-      { day: "2026-11-06", foreign: -2, institution: 1, individual: 2 },
-      { day: "2026-11-09", foreign: 3, institution: 2, individual: -3 },
-    ]);
-  });
-
-  test("가장 많이 산 쪽과 판 쪽을 말하고 한쪽뿐이면 그쪽만 말한다", () => {
-    const say = (institution: number, foreign: number, individual: number) => investorHeadline({ day: "2026-11-09", institution, foreign, individual }, (amount) => `${amount}억`);
-    expect(say(5, 1, -6)).toBe("기관이 5억을 사고 개인이 6억을 팔았습니다");
-    expect(say(-5, -1, -2)).toBe("기관이 5억을 가장 많이 팔았습니다");
-    expect(say(5, 1, 2)).toBe("기관이 5억을 가장 많이 샀습니다");
-  });
-
+describe("테마", () => {
   test("테마는 이 종목과 거래대금이 큰 종목만 남긴다", () => {
     const member = (index: number) => ({ symbol: String(index).padStart(6, "0"), name: `종목${index}`, price: 1, changeRate: 0, tradedMillionWon: index });
     const theme = { id: "a", name: "반도체", summary: null, members: Array.from({ length: 15 }, (_, index) => member(index)), missing: [] };
     const peers = themePeers([theme], "000000")!;
-    expect(peers.members.map(({ symbol }) => Number(symbol))).toEqual([0, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4]);
-    expect(peers.omitted).toBe(3);
+    expect(peers.members.map(({ symbol }) => Number(symbol))).toEqual([0, 14, 13, 12, 11, 10]);
     expect(themePeers([theme], "999999")).toBeNull();
-  });
-
-  test("20거래일 등락률은 21개 종가가 있어야 센다", () => {
-    expect(rateOverDays([1, 100, ...Array.from({ length: 19 }, () => 1), 110])).toBeCloseTo(10);
-    expect(rateOverDays(Array.from({ length: 20 }, () => 1))).toBeNull();
-    expect(peerHeadline([{ code: "1", name: "가", rate: 3 }, { code: "2", name: "삼성전자", rate: 1 }], "2")).toBe("삼성전자는 2종목 가운데 2번째입니다");
   });
 });

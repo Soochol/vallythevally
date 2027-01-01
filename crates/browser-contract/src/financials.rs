@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::common::{SymbolCode, UnixSeconds};
+use crate::common::{KstDate, SymbolCode, UnixSeconds};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -181,4 +181,29 @@ pub struct FinancialsPage {
     pub latest_corrections: bool,
     pub progress: FinancialProgress,
     pub series: Vec<FinancialSeries>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct CompanyFigures {
+    pub year: i32,
+    pub quarter: Option<u8>,
+    pub disclosed_at: Option<KstDate>,
+    pub operating_cash_flow: Option<f64>,
+    pub capital_spending: Option<f64>,
+    pub dividends_paid: Option<f64>,
+    pub treasury_purchases: Option<f64>,
+    pub owner_profit: Option<f64>,
+    pub owner_equity: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct CompanyFiguresPage {
+    pub symbol: SymbolCode,
+    pub quarters: Vec<CompanyFigures>,
+    pub years: Vec<CompanyFigures>,
+    pub earning_shares: Option<f64>,
 }

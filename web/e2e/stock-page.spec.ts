@@ -13,19 +13,18 @@ const plot = (page: Page) => page.getByTestId("stock-price-plot");
 const events = (page: Page) => page.getByTestId("stock-event");
 const sections = (page: Page) => page.getByTestId("stock-page").locator("section").evaluateAll((found) => found.map((section) => section.getAttribute("aria-label")));
 
-test("이야기가 있는 종목은 이야기부터 테마까지 차례로 보이고 5년 주가에 해마다 영업이익이 붙는다", async ({ page, scenario }) => {
+test("이야기가 있는 종목은 내러티브, 기본적 지표, 가격과 수급 차례로 보이고 5년 주가에 해마다 영업이익이 붙는다", async ({ page, scenario }) => {
   serveStockPage(scenario, STORY);
   await page.goto(ADDRESS);
 
   await expect(page.getByTestId("stock-story")).toContainText(["숫자가 받쳐 주는 상승", STORY.title, STORY.lead].join(""));
-  await expect(page.getByRole("region", { name: "같은 테마 종목" })).toBeVisible();
-  await expect(page.getByRole("region", { name: "누가 사고 있나" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "기본적 지표" })).toBeVisible();
+  await expect(page.getByTestId("stock-bands")).toBeVisible();
   await expect(plot(page).locator("[data-year='2023']")).toContainText("−6.6조");
   await expect(plot(page).locator("[data-year='2026']")).toContainText("254조");
   await expect(events(page)).toHaveCount(0);
-  await expect(page.getByRole("img", { name: /^분기 영업이익/ }).locator("[data-recent]")).toHaveCount(4);
   await expect(page.getByRole("navigation", { name: "이야기 날짜" })).toHaveCount(0);
-  expect(await sections(page)).toEqual(["주가", "받쳐 주는 점과 걸리는 점", "누가 사고 있나", "실적과 가치", "같은 테마 종목", "다음에 확인할 것"]);
+  expect(await sections(page)).toEqual(["주가", "받쳐 주는 점과 걸리는 점", "다음에 확인할 것", "기본적 지표", "가격과 수급"]);
   await expect(page.getByTestId("stock-page")).toContainText("기사와 공시를 바탕으로 쓴 글입니다. 투자 권유가 아닙니다. 2026년 11월 9일 기준입니다.");
 });
 
@@ -65,7 +64,7 @@ test("점을 누르면 3개월로 바뀌고 같은 출처의 사건만 또렷하
   await contract.click();
 
   await expect(contract).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByRole("radio", { name: "3개월" })).toBeChecked();
+  await expect(page.getByRole("radiogroup", { name: "주가 기간" }).getByRole("radio", { name: "3개월" })).toBeChecked();
   await expect(events(page)).toHaveCount(2);
   await expect(page.locator("[data-testid=stock-event][data-lit=true]")).toHaveAttribute("data-direction", "up");
   await expect(plot(page)).toBeInViewport();
@@ -107,9 +106,9 @@ test("이야기가 없는 종목은 이유를 짐작하지 않고 숫자만 보�
   await expect(story).toContainText("아직 쓴 이야기가 없습니다");
   await expect(story).toContainText("현재가는 52주 범위의 아래에서 43% 자리에 있습니다. 3분기 영업이익은 107조로 1년 전 12.2조보다 많습니다.");
   await expect(plot(page)).toHaveAttribute("data-tone", "flat");
-  await expect(page.getByRole("region", { name: "같은 테마 종목" })).toBeVisible();
-  await expect(page.getByRole("region", { name: "누가 사고 있나" })).toBeVisible();
-  expect(await sections(page)).toEqual(["주가", "누가 사고 있나", "실적과 가치", "같은 테마 종목"]);
+  await expect(page.getByRole("region", { name: "기본적 지표" })).toBeVisible();
+  await expect(page.getByTestId("stock-bands")).toBeVisible();
+  expect(await sections(page)).toEqual(["주가", "기본적 지표", "가격과 수급"]);
 });
 
 test("이야기를 읽지 못하면 없다고 하지 않고 다시 시도하게 한다", async ({ page, scenario }) => {
@@ -167,16 +166,51 @@ test("종목 찾기 미리보기에서 종목 분석을 연다", async ({ page, 
   await expect(page.getByTestId("stock-story")).toBeVisible();
 });
 
+test("지표를 누르면 그래프가 바뀌고 줄은 제자리에 있다", async ({ page, scenario }) => {
+  serveStockPage(scenario, STORY);
+  await page.goto(ADDRESS);
+  const figures = page.getByRole("region", { name: "기본적 지표" });
+  const rows = figures.locator("button[aria-pressed]");
+  await expect(figures.getByRole("button", { name: /^PER/ })).toBeVisible();
+  await expect(figures.getByRole("button", { name: /^영업이익/ }).first()).toHaveAttribute("aria-pressed", "true");
+  await expect(figures.getByRole("button", { name: /^영업현금흐름/ })).toContainText("115조1년 전 20.2조");
+  const placeOf = () => rows.first().evaluate((row) => row.getBoundingClientRect().top - row.closest("section")!.getBoundingClientRect().top);
+  const place = await placeOf();
+  for (const row of await rows.all()) {
+    await row.click();
+    await expect(row).toHaveAttribute("aria-pressed", "true");
+    await expect(figures.getByTestId("stock-figure-name")).toContainText((await row.locator("span").innerText()));
+    expect(await placeOf()).toBe(place);
+  }
+  await figures.getByRole("button", { name: /^PER/ }).click();
+  await expect(figures.getByRole("img", { name: /^주가와 주당순이익, PER/ })).toBeVisible();
+  await figures.getByRole("radio", { name: "테마 비교" }).click();
+  await expect(figures.getByRole("img", { name: /^테마 종목 PER/ })).toBeVisible();
+});
+
+test("기간을 바꾸면 수익률 비교와 가격대별 순매수의 문장이 따라 바뀐다", async ({ page, scenario }) => {
+  serveStockPage(scenario, STORY);
+  await page.goto(ADDRESS);
+  const market = page.getByRole("region", { name: "가격과 수급" });
+  await expect(market.getByRole("heading", { name: /^1년 동안 삼성전자는/ })).toBeVisible();
+  await expect(market.getByRole("img", { name: /^수익률 비교, 삼성전자 .*코스피 .*테마/ })).toBeVisible();
+  await market.getByRole("radiogroup", { name: "수익률 기간" }).getByRole("radio", { name: "5년" }).click();
+  await expect(market.getByRole("heading", { name: /^5년 동안 삼성전자는/ })).toBeVisible();
+  await market.getByRole("radiogroup", { name: "매물대 기간" }).getByRole("radio", { name: "3개월" }).click();
+  await expect(market.getByRole("heading", { name: /^3개월 동안 개인은/ })).toBeVisible();
+  await expect(market.getByTestId("stock-bands")).toContainText("보유율");
+});
+
 test("로그인하지 않은 방문자는 막힌 자료를 묻지 않고 본다", async ({ page, scenario }) => {
   serveStockPage(scenario, STORY);
   scenario.publicMode.visitorAccess = "charts";
   scenario.publicMode.enable(null);
   await page.goto(ADDRESS);
   await expect(page.getByTestId("stock-story")).toContainText(STORY.title);
-  await expect(page.getByRole("region", { name: "누가 사고 있나" })).toContainText("만주");
-  await expect(page.getByRole("region", { name: "같은 테마 종목" })).toHaveCount(0);
+  await expect(page.getByTestId("stock-bands")).toContainText("만주");
+  await expect(page.getByTestId("stock-bands")).not.toContainText("보유율");
   const asked = scenario.requests.map((request) => new URL(request.url()).pathname);
-  expect(asked.filter((path) => path === "/api/heatmap/board" || path.endsWith("/investor-days"))).toEqual([]);
+  expect(asked.filter((path) => path === "/api/heatmap/board" || path.endsWith("/investor-days") || path.endsWith("/foreign-holdings"))).toEqual([]);
 });
 
 test.describe("휴대폰", () => {
@@ -188,7 +222,7 @@ test.describe("휴대폰", () => {
       await page.goto(ADDRESS);
       await expect(page.getByTestId("phone-header-title").filter({ visible: true })).toHaveText("종목 분석");
       await expect(plot(page)).toBeVisible();
-      await expect(page.getByRole("region", { name: "같은 테마 종목" })).toBeVisible();
+      await expect(page.getByTestId("stock-bands")).toBeVisible();
       await expectNoHorizontalScroll(page);
     });
   }

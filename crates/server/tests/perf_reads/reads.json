@@ -1226,6 +1226,12 @@
       "label": "재무지표 연간",
       "request": "/api/symbols/005930/financials?period=Y",
       "data": "/series/0/points/0/value"
+    },
+    "company-figures": {
+      "route": "/api/symbols/{code}/company-figures",
+      "label": "종목 분석의 현금흐름과 자사주",
+      "request": "/api/symbols/005930/company-figures",
+      "data": "/years/0/ownerEquity"
     }
   },
   "excluded": {

@@ -14,7 +14,7 @@ pub const ACCOUNTS_PER_STATEMENT: usize = 200;
 const PUBLISHED_REPORTS_IN_LAST_YEAR: usize = 3;
 const DATABASE: &str = "financials.db";
 const CORP: &str = "00126380";
-const ROUTE_PREFIXES: [&str; 2] = ["/api/symbols/{code}/financials", "/api/symbols/{code}/financial-source"];
+const ROUTE_PREFIXES: [&str; 3] = ["/api/symbols/{code}/financials", "/api/symbols/{code}/company-figures", "/api/symbols/{code}/financial-source"];
 const CONCEPTS: [(&str, &str, bool); 7] = [
     ("IS", "ifrs-full_Revenue", false),
     ("IS", "dart_OperatingIncomeLoss", false),

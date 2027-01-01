@@ -198,7 +198,7 @@ fn has_pending(collection: &Collection) -> bool {
     })
 }
 
-fn filing_title(mut title: &str) -> &str {
+pub(super) fn filing_title(mut title: &str) -> &str {
     loop {
         let prefix = ["[기재정정]", "[첨부정정]", "[첨부추가]", "[정정]", "[변경등록]"].into_iter().find(|prefix| title.starts_with(prefix));
         match prefix {

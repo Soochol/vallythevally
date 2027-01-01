@@ -98,7 +98,7 @@ function classifySymbolSubpath(code: string, rest: readonly string[], params: UR
   if (head === "book-replay") return frontDoor("book_replay");
   if (head === "brokers") return frontDoor("broker_history");
   if (head === "expected-history" || head === "premarket") return frontDoor("event_history");
-  if (head === "financials") return frontDoor("financials");
+  if (head === "financials" || head === "company-figures") return frontDoor("financials");
   if (head === "move-reason" || head === "move-reasons" || head === "story") return frontDoor("shared_news");
   if (head === "etf") return frontDoor("etf");
   if (rest.length === 1 && MICRO_SYMBOL_SUBPATHS.has(head)) return frontDoor("micro_indicator");

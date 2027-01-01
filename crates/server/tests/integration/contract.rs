@@ -144,6 +144,8 @@ fn generated_typescript_matches_the_committed_files() {
         generated::<BollingerBand>(),
         generated::<BollingerTest>(),
         generated::<Bound>(),
+        generated::<CompanyFigures>(),
+        generated::<CompanyFiguresPage>(),
         generated::<Condition>(),
         generated::<ConditionCode>(),
         generated::<PriceCompareBar>(),

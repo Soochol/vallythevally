@@ -2,7 +2,7 @@ use axum::http::Method;
 use browser_contract::VisitorAccess;
 use browser_contract::VisitorAccess::{Charts, Realtime};
 
-const VISITOR_READS: [(Method, &str, VisitorAccess); 36] = [
+const VISITOR_READS: [(Method, &str, VisitorAccess); 37] = [
     (Method::GET, "/api/symbols", Charts),
     (Method::GET, "/api/symbols/{code}", Charts),
     (Method::GET, "/api/index-members", Charts),
@@ -18,6 +18,7 @@ const VISITOR_READS: [(Method, &str, VisitorAccess); 36] = [
     (Method::GET, "/api/symbols/{code}/after-hours", Charts),
     (Method::GET, "/api/symbols/{code}/fundamentals", Charts),
     (Method::GET, "/api/symbols/{code}/financials", Charts),
+    (Method::GET, "/api/symbols/{code}/company-figures", Charts),
     (Method::GET, "/api/symbols/{code}/tick-cvd", Charts),
     (Method::GET, "/api/symbols/{code}/tape-velocity", Charts),
     (Method::GET, "/api/symbols/{code}/foreign-broker-series", Charts),

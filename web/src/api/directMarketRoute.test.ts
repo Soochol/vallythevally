@@ -134,6 +134,7 @@ describe("directMarketRoute", () => {
       ["GET", "/api/screens", "screener_backtest"],
       ["POST", "/api/backtest/run", "screener_backtest"],
       ["GET", "/api/symbols/005930/financials?period=annual", "financials"],
+      ["GET", "/api/symbols/005930/company-figures", "financials"],
       ["GET", "/api/etf/funds", "etf"],
       ["GET", "/api/etf/stocks/005930", "etf"],
       ["POST", "/api/rankings", "shared_rankings"],
