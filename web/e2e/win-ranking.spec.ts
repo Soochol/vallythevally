@@ -93,22 +93,27 @@ test("순위 이름을 누르면 열리는 한 장에서 종류와 조건을 고
   await expect(page.getByRole("switch", { name: "상·하한가 포함" })).toBeChecked();
 
   await rankingChoice(page, "종류", "호가잔량").click();
-  await expect(rankingPicker(page)).toBeVisible();
+  await expect(rankingPicker(page)).toHaveCount(0);
+  await openRankingPicker(page);
   await expect(rankingChoices(page, "시장").getByRole("radio")).toHaveText(["코스피", "코스닥"]);
   await expect(rankingChoice(page, "시장", "코스닥")).toBeChecked();
   await expect(page.getByRole("switch", { name: "상·하한가 포함" })).toHaveCount(0);
 
   await rankingChoice(page, "종류", "투자자별 순매수").click();
+  await openRankingPicker(page);
   await expect(rankingChoices(page, "거래소")).toHaveCount(0);
   await expect(page.getByRole("switch", { name: "관리종목 빼기" })).toHaveCount(0);
   await rankingChoice(page, "투자자", "외국계").click();
   await expect(headConditions(page)).toHaveText("코스닥 · 외국계");
 
   await rankingChoice(page, "종류", "프로그램").click();
+  await openRankingPicker(page);
   await expect(rankingChoices(page, "시장").getByRole("radio")).toHaveText(["코스피", "코스닥"]);
   await expect(rankingChoice(page, "거래소", "통합")).toBeChecked();
 
   await rankingChoice(page, "종류", "많이 본 종목").click();
+  await expect(rankingPicker(page)).toHaveCount(0);
+  await openRankingPicker(page);
   await expect(rankingChoices(page, "시장")).toHaveCount(0);
   await rankingChoice(page, "구간", "1시간").click();
   const expected: Ranking = { kind: "mostViewed", span: "hour1", excludes: { etfEtn: true, preferred: false } };

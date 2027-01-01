@@ -106,6 +106,7 @@ test("한투로 받을 때 많이 본 종목의 30초 기간과 투자자 순매
   await expect(rankingChoice(page, "투자자", "기관계")).toBeEnabled();
 
   await rankingChoice(page, "종류", "많이 본 종목").click();
+  await openRankingPicker(page);
   await expect(rankingChoice(page, "구간", "30초")).toBeDisabled();
   await expect(rankingChoice(page, "구간", "30초")).toHaveAttribute("title", "지금 시세에서는 고를 수 없습니다");
   await expect(rankingChoice(page, "구간", "당일 누적")).toBeEnabled();
