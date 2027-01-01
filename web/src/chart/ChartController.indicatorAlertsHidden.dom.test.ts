@@ -10,6 +10,7 @@ import { type PollDeps, restBarRoute } from "../session/restFeeds";
 import { alertRig, barAt, defineIndicator, indicator, loadAlertWasm } from "./indicatorAlertTestRig";
 import { createMockLightweightCharts, setupChartControllerDomTest } from "./chartControllerTestHarness";
 import { ChartController } from "./ChartController";
+import "./indicators/materialFeeds";
 import type { IndicatorConfig } from "./settings";
 
 vi.mock("lightweight-charts", async (importOriginal) => createMockLightweightCharts(await importOriginal<typeof import("lightweight-charts")>()));
@@ -20,9 +21,7 @@ vi.mock("../stores/customIndicators", async (importOriginal) => ({
 
 setupChartControllerDomTest();
 
-beforeAll(async () => {
-  await Promise.all([loadAlertWasm(), import("./indicators/materialFeeds")]);
-});
+beforeAll(loadAlertWasm);
 
 const controllers: ChartController[] = [];
 

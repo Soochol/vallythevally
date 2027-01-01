@@ -9,11 +9,11 @@ import { useCustomIndicators, type LibraryEntry } from "../../stores/customIndic
 import { useIndicatorFollow } from "../../stores/indicatorFollow";
 import { useSelectionStore, visibleToasts } from "../../stores/selection";
 import * as script from "../../wasm/script/script.js";
+import scriptWasm from "../../wasm/script/script_bg.wasm?url&inline";
 import { indicatorFollowFor, screenEditingFor } from "./useScreenEditing";
 
-beforeAll(async () => {
-  const { default: inlined } = await import("../../wasm/script/script_bg.wasm?url&inline");
-  script.initSync({ module: Uint8Array.from(atob(inlined.slice(inlined.indexOf(",") + 1)), (char) => char.charCodeAt(0)) });
+beforeAll(() => {
+  script.initSync({ module: Uint8Array.from(atob(scriptWasm.slice(scriptWasm.indexOf(",") + 1)), (char) => char.charCodeAt(0)) });
 });
 
 const SOURCE = "signal = close > open\nother = close < open";
