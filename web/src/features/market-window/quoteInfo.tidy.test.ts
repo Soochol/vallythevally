@@ -9,15 +9,16 @@ const known = {
   sameTimeRatio: 93.95,
   fundamentals: { upperLimit: 91_000, lowerLimit: 49_000, high52w: 88_000, low52w: 51_000, marketCap: 82_400_000_000, per: 14.21, pbr: 1.1, foreignExhaustionRate: 54.12, listedShares: 50_000_000, eps: 4_926, bps: 63_636, creditRate: 0.32 },
 };
-const KEYS: readonly InfoKey[] = ["open", "high", "low", "close", "base", "volume", "value", "upper", "lower", "cap"];
+const KEYS: readonly InfoKey[] = ["open", "high", "low", "average", "base", "upper", "lower", "cap", "float", "yearRange"];
 const labels = (lines: readonly InfoLine[]) => lines.map((line) => (line.kind === "item" ? line.item.label : line.kind));
 const shown = (page: InfoPage, flipped?: ReadonlySet<InfoKey>) => labels(quoteInfoItems(page, known, flipped));
 
-test("정보란 1쪽과 2쪽에는 당일 범위·전일대비·52주 범위·PER·PBR·외국인소진율 칸이 없다", () => {
-  expect(shown(0)).toEqual(["시가", "고가", "저가", "KRX종가", "기준가", "거래량", "거래대금"]);
-  expect(shown(1)).toEqual(["상한가", "하한가", "상승VI", "하락VI", "시가총액"]);
-  expect(shown(0, new Set(KEYS))).toEqual(["시가", "고가", "저가", "종가", "평균가", "동시간비", "회전율"]);
-  expect(shown(1, new Set(KEYS))).toEqual(["상한까지", "하한까지", "상승VI", "하락VI", "상장주식"]);
+test("정보란 1쪽과 2쪽에는 당일 범위·전일대비·PER·PBR 칸이 없다", () => {
+  const today = ["시가", "고가", "저가", "평균가", "기준가", "거래량", "동시간비", "거래대금", "회전율"];
+  expect(shown(0)).toEqual(today);
+  expect(shown(0, new Set(KEYS))).toEqual(today);
+  expect(shown(1)).toEqual(["상한가", "하한가", "상승VI", "하락VI", "시가총액", "유통비율", "52주 최고", "외국인", "신용비율"]);
+  expect(shown(1, new Set(KEYS))).toEqual(["상한까지", "하한까지", "상승VI", "하락VI", "상장주식", "유통주식", "52주 최저", "외국인", "신용비율"]);
 });
 
 function rowsWithBidAt(...askRows: number[]) {

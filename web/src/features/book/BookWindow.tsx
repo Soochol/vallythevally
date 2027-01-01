@@ -32,6 +32,7 @@ import { useWaitingAlertPrices } from "../price-alerts/useWaitingAlerts";
 import { LadderPriceMenu } from "../price-order/LadderPriceMenu";
 import { useLadderPriceMenu } from "../price-order/useLadderPriceMenu";
 import { BookSettingsPopover } from "./BookSettingsPopover";
+import { useOwnOrders } from "./useOwnOrders";
 import { useLadderCenterScroll } from "../market-window/useLadderCenterScroll";
 
 function PastPriceLadder({ id, code, market, ladder, rateShown }: { id: WindowId; code: SymbolCode; market: LadderMarket; ladder: LadderRowsView; rateShown: boolean }) {
@@ -76,13 +77,14 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
   );
   const priceMenu = useLadderPriceMenu(body.kind === "live" && !market.replayLocked);
   const alertPrices = useWaitingAlertPrices(code);
+  const ownOrders = useOwnOrders(code, windowVisible && replay.kind === "live");
   const rejection = useShownRejection(feed.rejected, market.feedClosed);
   const lateSecs = useQuoteLateSecs(code);
 
   const ladder =
     body.kind === "replayNone" ? <ReplayNoneEmpty replay={body.replay} actions={replayActions} />
     : body.kind === "past" ? <PastPriceLadder id={id} code={code} market={market} ladder={body.ladder} rateShown={rate} />
-    : body.kind === "live" ? <PriceLadder {...body.ladder} rateShown={rate} onPriceMenu={priceMenu.onPriceMenu} alertPrices={alertPrices} />
+    : body.kind === "live" ? <PriceLadder {...body.ladder} rateShown={rate} onPriceMenu={priceMenu.onPriceMenu} alertPrices={alertPrices} ownOrders={ownOrders} />
     : body.failed ? <ErrorState message="호가를 불러오지 못했습니다" retry={body.retry} />
     : <Skeleton label="호가 불러오는 중" shape="line" rows={10} />;
 

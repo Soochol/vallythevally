@@ -61,7 +61,11 @@ button.mw-strip-clock[aria-pressed=true] { background:var(--raised); color:var(-
 .mw-qty[data-side=ask] .mw-qty-bar { transform-origin:right; border-radius:var(--r-s) 0 0 var(--r-s); background:color-mix(in srgb, var(--down) 24%, transparent); }
 .mw-qty[data-side=bid] .mw-qty-bar { transform-origin:left; border-radius:0 var(--r-s) var(--r-s) 0; background:color-mix(in srgb, var(--up) 24%, transparent); }
 .mw-qty-glow { position:absolute; inset:0; pointer-events:none; }
-.mw-qty-value, .mw-qty-unreceived { position:relative; z-index:1; padding:0 var(--s1); white-space:nowrap; }
+.mw-qty-value, .mw-qty-unreceived, .mw-own { position:relative; z-index:1; padding:0 var(--s1); white-space:nowrap; }
+.mw-own { flex:none; font-size:var(--mw-card-fs, var(--fs-row-sub)); font-weight:600; }
+.mw-own[data-side=ask] { margin-right:auto; color:var(--down); } .mw-own[data-side=bid] { margin-left:auto; color:var(--up); }
+.mw-qty:has(> .mw-own) > .mw-qty-change { display:none; }
+@container qty (width < 72px) { .mw-own { display:none; } }
 .mw-qty-unreceived { color:var(--text-3); }
 .mw-qty-change { position:relative; z-index:1; font-size:var(--mw-card-fs, var(--fs-row-sub)); font-weight:500; white-space:nowrap; pointer-events:none; }
 .mw-qty[data-side=ask] .mw-qty-change { margin-right:auto; padding-left:var(--s1); } .mw-qty[data-side=bid] .mw-qty-change { margin-left:auto; padding-right:var(--s1); }
@@ -125,6 +129,12 @@ button.mw-strip-clock[aria-pressed=true] { background:var(--raised); color:var(-
 @container (width < 72px) {
   .mw-card-row { grid-template-columns:max-content minmax(0, 1fr); padding:0 var(--s0); gap:0; }
   .mw-card-row > span { overflow:visible; }
+}
+@container (width >= 148px) {
+  .mw-ladder:not([data-long-price]) .mw-card-row b[data-rate]::after { content:attr(data-rate); margin-left:var(--s1); font-size:var(--fs-xs); font-weight:400; }
+}
+@container (width >= 180px) {
+  .mw-ladder[data-long-price] .mw-card-row b[data-rate]::after { content:attr(data-rate); margin-left:var(--s1); font-size:var(--fs-xs); font-weight:400; }
 }
 button.mw-card-row { width:100%; text-align:left; cursor:pointer; transition:background-color var(--dur-fast) var(--ease); }
 button.mw-card-row:hover { background:var(--hover); }

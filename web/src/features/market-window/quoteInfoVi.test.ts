@@ -13,7 +13,7 @@ const row = (lines: ReturnType<typeof page2>, at: number) => lines[at]!.item;
 
 test("종목 쪽은 하한가 바로 아래에 상승VI와 하락VI가 있고 눌러 바뀌는 칸이 아니다", () => {
   const lines = page2(VI);
-  expect(lines.map((line) => line.item.label)).toEqual(["상한가", "하한가", "상승VI", "하락VI", "시가총액"]);
+  expect(lines.map((line) => line.item.label)).toEqual(["상한가", "하한가", "상승VI", "하락VI", "시가총액", "유통비율", "52주 최고", "외국인", "신용비율"]);
   expect([row(lines, 2), row(lines, 3)]).toEqual([{ label: "상승VI", value: "77,000", tone: "up" }, { label: "하락VI", value: "63,000", tone: "down" }]);
   expect(lines.slice(2, 4).map((line) => line.key)).toEqual([undefined, undefined]);
 });

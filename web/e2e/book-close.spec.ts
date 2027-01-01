@@ -85,7 +85,7 @@ test.describe("정규장 마감 뒤", () => {
     });
 
     await expect(info(page, "KRX종가").locator("b")).toHaveText("171,700");
-    await expect(page.getByTestId("ladder-info").locator(":scope > span:first-child")).toHaveText(["시가", "고가", "저가", "KRX종가", "기준가", "거래량", "거래대금"]);
+    await expect(page.getByTestId("ladder-info").locator(":scope > span:first-child")).toHaveText(["시가", "고가", "저가", "평균가", "KRX종가", "거래량", "동시간비", "거래대금", "회전율"]);
     expect(krxMinuteBarRequests(scenario)).toHaveLength(0);
 
     let sub = "";
@@ -99,18 +99,18 @@ test.describe("정규장 마감 뒤", () => {
     await expect(info(page, "KRX종가").locator("b")).toHaveText("171,700");
 
     await info(page, "KRX종가").click();
-    await expect(info(page, "종가")).toBeVisible();
-    await expect(info(page, "시가")).toHaveAttribute("data-flipped", "");
-    await info(page, "저가").click();
+    await expect(info(page, "기준가")).toHaveAttribute("data-flipped", "");
+    await expect(info(page, "시가")).not.toHaveAttribute("data-flipped", "");
+    await info(page, "기준가").click();
     await expect(info(page, "KRX종가").locator("b")).toHaveText("171,700");
     expect(krxMinuteBarRequests(scenario)).toHaveLength(0);
   });
 
-  test("10호가창은 KRX종가를 받기 전에도 칸을 대시로 두고 받은 뒤에도 아래 줄이 밀리지 않는다", async ({ page, scenario }) => {
+  test("10호가창은 KRX종가를 받기 전에는 그 자리에 기준가를 두고 받은 뒤에도 아래 줄이 밀리지 않는다", async ({ page, scenario }) => {
     const closeDaily = scenario.hold((url) => url.pathname === `/api/symbols/${CODE}/krx-close`);
     await openBook(page, scenario);
     await closeDaily.received;
-    await expect(info(page, "KRX종가").locator("b")).toHaveText("—");
+    await expect(info(page, "KRX종가")).toHaveCount(0);
     const before = await infoRowTops(page);
 
     closeDaily.reply({ body: { symbol: CODE, date: "2026-11-09", price: 171_700 } satisfies SymbolKrxClose });

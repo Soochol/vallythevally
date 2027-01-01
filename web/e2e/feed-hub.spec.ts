@@ -124,7 +124,6 @@ test("호가 창이 허브 호가를 그린다", async ({ page, scenario, hub })
   await page.mouse.dblclick(grab.x, grab.y);
   await expect(page.getByRole("button", { name: "10호가 원래 크기로" })).toHaveAttribute("aria-pressed", "true");
   const infoCard = page.getByTestId("ladder-info-card");
-  await infoCard.getByText("거래량").click();
   await expect(infoCard.getByText("동시간비")).toBeVisible();
   await expect(infoCard.getByText("93.95%")).toBeVisible();
   expect(legacyMarketFeeds(scenario)).toEqual([]);

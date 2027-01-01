@@ -8,15 +8,15 @@ export type InfoKey =
   | "open"
   | "high"
   | "low"
-  | "close"
+  | "average"
   | "base"
-  | "volume"
-  | "value"
   | "upper"
   | "lower"
-  | "cap";
+  | "cap"
+  | "float"
+  | "yearRange";
 
-export const DAY_PRICE_KEYS: readonly InfoKey[] = ["open", "high", "low", "close"];
+export const DAY_PRICE_KEYS: readonly InfoKey[] = ["open", "high", "low", "average"];
 export const LIMIT_PRICE_KEYS: readonly InfoKey[] = ["upper", "lower"];
 const FLIP_BUNDLES: readonly (readonly InfoKey[])[] = [DAY_PRICE_KEYS, LIMIT_PRICE_KEYS];
 
@@ -35,6 +35,7 @@ export interface QuoteInfo {
   readonly label: string;
   readonly value: string;
   readonly tone: "up" | "down" | "warning" | null;
+  readonly rate?: string;
 }
 
 export interface InfoLine {
@@ -51,7 +52,7 @@ export const otherInfoPage = (page: InfoPage): InfoPage => (page === 0 ? 1 : 0);
 
 export type QuoteFundamentals =
   Pick<Fundamentals, "upperLimit" | "lowerLimit" | "marketCap">
-  & Partial<Pick<Fundamentals, "listedShares">>;
+  & Partial<Pick<Fundamentals, "listedShares" | "floatingShares" | "floatingRate" | "high52w" | "low52w" | "foreignExhaustionRate" | "creditRate">>;
 
 export interface ViInfo {
   readonly up: number | null;
@@ -72,6 +73,8 @@ export interface QuoteInfoInput {
 const orDash = (value: number | null | undefined, format: (value: number) => string): string => (value == null ? "—" : format(value));
 const won = (price: number): string => formatPrice(price, false);
 const decimalPercent = (value: number): string => `${formatDecimal(value)}%`;
+const plainPercent = (value: number): string => `${value.toLocaleString("ko-KR")}%`;
+const shares = (value: number): string => `${formatVolume(value)}주`;
 const positiveBase = (value: number | null | undefined): number | null => (value != null && value > 0 ? value : null);
 const rateOf = (value: number | null | undefined, ref: number | null): number | null => (value == null || ref === null ? null : ((value - ref) / ref) * 100);
 const rateTone = (rate: number | null): "up" | "down" | null => {
@@ -111,9 +114,13 @@ export function quoteInfoItems(page: InfoPage, { price, previousClose, summary, 
     const side = direction(value - base);
     return side === "flat" ? null : side;
   };
-  const priced = (key: InfoKey, label: string, value: number | null | undefined): InfoLine =>
-    itemLine({ label, value: orDash(value, won), tone: against(value) }, key);
-  const plain = (key: InfoKey, label: string, value: string, on?: boolean): InfoLine =>
+  const priced = (key: InfoKey, label: string, value: number | null | undefined, on?: boolean): InfoLine =>
+    itemLine({ label, value: orDash(value, won), tone: against(value) }, key, on);
+  const withRate = (line: InfoLine, value: number | null | undefined): InfoLine => {
+    const rate = rateOf(value, base);
+    return rate === null ? line : { ...line, item: { ...line.item, rate: formatPercent(rate) } };
+  };
+  const plain = (key: InfoKey | undefined, label: string, value: string, on?: boolean): InfoLine =>
     itemLine({ label, value, tone: null }, key, on);
   const signedRate = (key: InfoKey, label: string, value: number | null | undefined, ref: number | null): InfoLine => {
     const rate = rateOf(value, ref);
@@ -132,7 +139,7 @@ export function quoteInfoItems(page: InfoPage, { price, previousClose, summary, 
       });
     };
     const cap = isFlipped("cap")
-      ? plain("cap", "상장주식", orDash(fundamentals?.listedShares, (value) => `${formatVolume(value)}주`), true)
+      ? plain("cap", "상장주식", orDash(fundamentals?.listedShares, shares), true)
       : plain("cap", "시가총액", orDash(fundamentals?.marketCap, formatKoreanWon));
     return [
       priceOrRate("upper", "상한가", "상한까지", fundamentals?.upperLimit, current),
@@ -140,32 +147,41 @@ export function quoteInfoItems(page: InfoPage, { price, previousClose, summary, 
       viLine("up", "상승VI", "상승VI 발동", vi?.up ?? null),
       viLine("down", "하락VI", "하락VI 발동", vi?.down ?? null),
       cap,
+      isFlipped("float")
+        ? plain("float", "유통주식", orDash(fundamentals?.floatingShares, shares), true)
+        : plain("float", "유통비율", orDash(fundamentals?.floatingRate, plainPercent)),
+      isFlipped("yearRange")
+        ? priced("yearRange", "52주 최저", fundamentals?.low52w, true)
+        : priced("yearRange", "52주 최고", fundamentals?.high52w),
+      plain(undefined, "외국인", orDash(fundamentals?.foreignExhaustionRate, decimalPercent)),
+      plain(undefined, "신용비율", orDash(fundamentals?.creditRate, decimalPercent)),
     ];
   }
   const average = summary?.tradeValueWon != null && summary.volume != null && summary.volume > 0 ? Math.round(summary.tradeValueWon / summary.volume) : null;
-  const baseLine = isFlipped("base")
-    ? itemLine({ label: "평균가", value: orDash(average, won), tone: against(average) }, "base", true)
-    : plain("base", "기준가", orDash(previousClose, won));
-  const volumeLine = isFlipped("volume")
-    ? plain("volume", "동시간비", orDash(sameTimeRatio, decimalPercent), true)
-    : plain("volume", "거래량", orDash(summary?.volume, formatVolume));
-  const shares = positiveBase(fundamentals?.listedShares);
-  const turnover = summary?.volume != null && shares !== null ? (summary.volume / shares) * 100 : null;
-  const valueLine = isFlipped("value")
-    ? plain("value", "회전율", orDash(turnover, decimalPercent), true)
-    : plain("value", "거래대금", orDash(summary?.tradeValueWon, formatKoreanWon));
+  const dayPrice = (key: InfoKey, label: string, value: number | null | undefined): InfoLine =>
+    isFlipped(key) ? signedRate(key, label, value, base) : withRate(priced(key, label, value), value);
+  const baseText = orDash(previousClose, won);
+  const baseLine = krxClose == null
+    ? plain(undefined, "기준가", baseText)
+    : isFlipped("base")
+      ? plain("base", "기준가", baseText, true)
+      : withRate(priced("base", "KRX종가", krxClose), krxClose);
+  const listed = positiveBase(fundamentals?.listedShares);
+  const turnover = summary?.volume != null && listed !== null ? (summary.volume / listed) * 100 : null;
   return [
-    priceOrRate("open", "시가", "시가", summary?.open, base),
-    priceOrRate("high", "고가", "고가", summary?.high, base),
-    priceOrRate("low", "저가", "저가", summary?.low, base),
-    priceOrRate("close", "KRX종가", "종가", krxClose, base),
+    dayPrice("open", "시가", summary?.open),
+    dayPrice("high", "고가", summary?.high),
+    dayPrice("low", "저가", summary?.low),
+    dayPrice("average", "평균가", average),
     baseLine,
-    volumeLine,
-    valueLine,
+    plain(undefined, "거래량", orDash(summary?.volume, formatVolume)),
+    plain(undefined, "동시간비", orDash(sameTimeRatio, decimalPercent)),
+    plain(undefined, "거래대금", orDash(summary?.tradeValueWon, formatKoreanWon)),
+    plain(undefined, "회전율", orDash(turnover, decimalPercent)),
   ];
 }
 
-const REPLAY_INFO_KEYS: readonly InfoKey[] = ["open", "high", "low", "base"];
+const REPLAY_INFO_LABELS: readonly string[] = ["시가", "고가", "저가", "기준가"];
 
 export interface ReplayInfoInput {
   readonly previousClose: number | null;
@@ -173,10 +189,9 @@ export interface ReplayInfoInput {
 }
 
 export function replayInfoItems({ previousClose, dayPrices }: ReplayInfoInput, flipped?: ReadonlySet<InfoKey>): InfoLine[] {
-  const shownFlips = new Set([...(flipped ?? [])].filter((key) => key !== "base"));
   const summary = { ...dayPrices, volume: null, tradeValueWon: null };
-  return quoteInfoItems(0, { price: null, previousClose, summary, fundamentals: null }, shownFlips).filter(
-    (line) => line.key !== undefined && REPLAY_INFO_KEYS.includes(line.key),
+  return quoteInfoItems(0, { price: null, previousClose, summary, fundamentals: null }, flipped).filter(
+    (line) => REPLAY_INFO_LABELS.includes(line.item.label),
   );
 }
 

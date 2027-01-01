@@ -99,7 +99,7 @@ test.beforeEach(async ({ page }) => {
 
 const CARD_ROW_HEIGHT = 21;
 
-test("스냅샷 20행이 매도 1호가 기준 격자로 먼저 보이고 상세 정보 카드가 사다리 1~10행 자리에 있으며 시세 쪽에 시가·고가·저가·KRX종가·기준가·거래량·거래대금 값이 맞다", async ({ page, scenario }) => {
+test("스냅샷 20행이 매도 1호가 기준 격자로 먼저 보이고 상세 정보 카드가 사다리 1~10행 자리에 있으며 시세 쪽에 시가·고가·저가·평균가·기준가·거래량·동시간비·거래대금·회전율 값이 맞다", async ({ page, scenario }) => {
   await open(page, scenario, 70000);
   await expect(ladderRows(page)).toHaveCount(20);
   await expect(ladderRows(page).locator(".mw-px-num")).toHaveText([
@@ -108,9 +108,9 @@ test("스냅샷 20행이 매도 1호가 기준 격자로 먼저 보이고 상세
   ]);
   await expect(ladderRows(page).locator(".mw-qty-value")).toHaveCount(20);
   const info = page.getByTestId("ladder-info");
-  await expect(info).toHaveCount(7);
+  await expect(info).toHaveCount(9);
   await expect(infoLabels(page)).toHaveText(INFO_PAGE_1);
-  await expect(infoValues(page)).toHaveText(["69,900", "70,400", "69,400", "—", "69,000", "123만", "864억"]);
+  await expect(infoValues(page)).toHaveText(["69,900", "70,400", "69,400", "70,000", "69,000", "123만", "—", "864억", "—"]);
   await expect(info.filter({ hasText: "시가" }).locator("b")).toHaveAttribute("data-tone", "up");
   await expect(page.getByTestId("book-total-ask")).toHaveText("1,000");
 
@@ -120,7 +120,7 @@ test("스냅샷 20행이 매도 1호가 기준 격자로 먼저 보이고 상세
   expect(card.y).toBeCloseTo(rowTops[0]!, 0);
   expect(card.height).toBe(10 * CARD_ROW_HEIGHT);
   expect(card.x).toBeGreaterThanOrEqual(price.x + price.width - 1);
-  expect(await tops(info)).toEqual([0, 1, 2, 3, 4, 5, 6].map((row) => rowTops[row]));
+  expect(await tops(info)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8].map((row) => rowTops[row]));
   await expect(infoDots(page)).toHaveCount(2);
   await expect(infoDots(page).nth(0)).toHaveAttribute("data-on", "");
   await expect(infoFlip(page)).toHaveAccessibleName("종목 정보 보기");
@@ -132,16 +132,11 @@ test("정보란을 넘기면 상·하한가·시가총액이 보이고 다시 �
   await open(page, scenario, 70000);
   await expect(infoLabels(page)).toHaveText(INFO_PAGE_1);
 
-  await page.getByTestId("ladder-info").nth(4).click();
-  await expect(infoLabels(page).nth(4)).toHaveText("평균가");
-  await page.getByTestId("ladder-info").nth(4).click();
-  await expect(infoLabels(page)).toHaveText(INFO_PAGE_1);
-
   await infoFlip(page).click();
   await expect(infoLabels(page)).toHaveText(INFO_PAGE_2);
   await expect(infoValues(page)).toHaveText(INFO_PAGE_2_VALUES);
   const rowTops = await tops(ladderRows(page));
-  expect(await tops(page.getByTestId("ladder-info"))).toEqual([0, 1, 2, 3, 4].map((row) => rowTops[row]));
+  expect(await tops(page.getByTestId("ladder-info"))).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8].map((row) => rowTops[row]));
   expect((await infoCard(page).boundingBox())!.height).toBe(10 * CARD_ROW_HEIGHT);
   await expect(page.getByTestId("ladder-info").filter({ hasText: "하한가" }).locator("b")).toHaveAttribute("data-tone", "down");
 
@@ -209,9 +204,35 @@ test("정보란 넘김 단추는 초점을 지키며 Enter·Space로 바뀐다",
   await expect(infoLabels(page)).toHaveText(INFO_PAGE_1);
 });
 
+test("10호가 창이 넓으면 정보란의 가격 옆에 등락률이 함께 나오고 어느 폭에서도 이름과 값이 겹치거나 잘리지 않는다", async ({ page, scenario }) => {
+  await open(page, scenario, 70000);
+  scenario.reply((url) => url.pathname === "/api/symbols/005930/fundamentals", { body: { symbol: CODE, upperLimit: 91000, lowerLimit: 49000, ...FUNDAMENTAL_FIGURES, listedShares: 5_846_279_000, floatingShares: 4_387_413_000, floatingRate: 75.1, creditRate: 0.31 } });
+  await page.reload();
+  await showBook(page);
+  const rateOf = (row: number) => page.getByTestId("ladder-info").nth(row).locator("b").evaluate((value) => getComputedStyle(value, "::after").content);
+  const resize = (px: number) => book(page).evaluate((element, width) => { element.style.width = `${width}px`; }, px);
+  for (const target of [300, 320, 360, 420, 460, 560]) {
+    await resize(target);
+    await expect(infoCard(page)).toBeVisible();
+    for (const labels of [INFO_PAGE_1, INFO_PAGE_2]) {
+      await expect(infoLabels(page)).toHaveText(labels);
+      const problems = await page.getByTestId("ladder-info").evaluateAll((lines) => lines.flatMap((line) => {
+        const label = line.querySelector("span")!;
+        const value = line.querySelector("b")!;
+        return label.scrollWidth > label.clientWidth || value.getBoundingClientRect().left < label.getBoundingClientRect().right - 0.5 || line.scrollWidth > line.clientWidth ? [line.textContent] : [];
+      }));
+      expect(problems, `${target}px`).toEqual([]);
+      await infoFlip(page).click();
+    }
+  }
+  expect(await rateOf(0)).toBe('"+1.30%"');
+  await resize(320);
+  expect(await rateOf(0)).toBe("none");
+});
+
 test("고가·저가가 없으면 대시로 보이고 정보란 높이와 아래 점 자리는 그대로다", async ({ page, scenario }) => {
   await open(page, scenario, 70000, 1000, [], { high: null, low: null });
-  await expect(infoValues(page)).toHaveText(["69,900", "—", "—", "—", "69,000", "123만", "864억"]);
+  await expect(infoValues(page)).toHaveText(["69,900", "—", "—", "70,000", "69,000", "123만", "—", "864억", "—"]);
   const card = (await infoCard(page).boundingBox())!;
   expect(card.height).toBe(10 * CARD_ROW_HEIGHT);
   expect(Math.abs((await center(infoDots(page).nth(0))).y - (card.y + card.height - CARD_ROW_HEIGHT / 2))).toBeLessThanOrEqual(2);
@@ -330,7 +351,7 @@ test("동시호가 6호가는 매도 3단이 가운데 선 위, 매수 3단이 �
   await expect(bids).toHaveText(["3,012", "61", "57"]);
   await expect(ladderRows(page).locator(".mw-qty-value")).toHaveCount(6);
   const info = page.getByTestId("ladder-info");
-  await expect(info).toHaveCount(7);
+  await expect(info).toHaveCount(9);
   for (const label of INFO_PAGE_1) await expect(info.filter({ hasText: label })).toBeVisible();
 });
 
@@ -504,12 +525,12 @@ test("사다리 스무 행의 높이가 같고 가격 칸의 왼쪽 x가 현재�
 
 test("총잔량 띠가 사다리 아래에 있고 정보 6항목이 카드 안 사다리 1~10행 자리에 있다", async ({ page, scenario }) => {
   await open(page, scenario, 70000);
-  await expect(page.getByTestId("ladder-info")).toHaveCount(7);
+  await expect(page.getByTestId("ladder-info")).toHaveCount(9);
   const ladder = (await page.getByTestId("price-ladder").boundingBox())!;
   const strip = (await page.getByTestId("book-total-ask").boundingBox())!;
   expect(strip.y).toBeGreaterThanOrEqual(ladder.y + ladder.height);
   const rowTops = await tops(ladderRows(page));
-  expect(await tops(page.getByTestId("ladder-info"))).toEqual([0, 1, 2, 3, 4, 5, 6].map((row) => rowTops[row]));
+  expect(await tops(page.getByTestId("ladder-info"))).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8].map((row) => rowTops[row]));
 });
 
 test("첫 실시간 호가가 스냅샷을 대신하고 체결이 현재가 행을 옮기며 증감 글자가 잔량 칸 안에 보인다", async ({ page, scenario }) => {
@@ -1107,7 +1128,7 @@ test.describe("동시호가 예상체결", () => {
       scenario.live.emit({ type: "feed_book", sub: bookSub, book: frame(scenario, [[70100, 50], [70200, 40]], [[70000, 80], [69900, 60]], EXPECTED) });
       await expect(latest(page).locator("b")).toHaveText("70,000");
       await expect(latest(page).locator("small")).toHaveText("300주");
-      await expect(page.getByTestId("ladder-info")).toHaveCount(7);
+      await expect(page.getByTestId("ladder-info")).toHaveCount(9);
       await expect(infoLabels(page)).toHaveText(INFO_PAGE_1);
       await expect(page.locator(".mw-lr[data-expected]")).toHaveCount(1);
       await expect(page.locator(".mw-lr[data-expected]")).toContainText("70,000");
@@ -1131,7 +1152,7 @@ test.describe("동시호가 예상체결", () => {
     test("실시간 호가가 없고 조회 호가만 있으면 예상가가 없다", async ({ page, scenario }) => {
       await open(page, scenario, 70000);
       await expect(ladderRows(page)).toHaveCount(20);
-      await expect(page.getByTestId("ladder-info")).toHaveCount(7);
+      await expect(page.getByTestId("ladder-info")).toHaveCount(9);
       await expect(latest(page)).toHaveCount(0);
       await expect(page.locator("[data-expected]")).toHaveCount(0);
     });
@@ -1147,7 +1168,7 @@ test.describe("동시호가 예상체결", () => {
       await expect(page.getByTestId("book-total-bid")).toHaveText("140");
       await expect(latest(page)).toHaveCount(0);
       await expect(page.locator("[data-expected]")).toHaveCount(0);
-      await expect(page.getByTestId("ladder-info")).toHaveCount(7);
+      await expect(page.getByTestId("ladder-info")).toHaveCount(9);
     });
   });
 

@@ -378,19 +378,17 @@ test("보유 줄은 당시 값과 당시 표시이고 주문 쪽 값은 지금 �
   view.client.clear();
 });
 
-test("복기가 꺼진 10호가창은 주문 계좌를 구독하지 않고 복기에 들어가면 그때부터 읽는다", async () => {
+test("복기가 꺼진 10호가창은 지난 체결을 조회하지 않고 복기에 들어가면 그때부터 읽는다", async () => {
   setup();
   replay.fills = FILLS;
   const view = renderWithProviders(<BookWindow id={windowId("book")} />);
   await waitFor(() => expect(bookWindow()).not.toBeNull());
-  expect(accountReads.count).toBe(0);
   expect(replay.dayCalls).toEqual([]);
 
   await pointAt("09:00:00");
   await waitFor(() => expect(marksIn(bookWindow())).toHaveLength(2));
-  expect(accountReads.count).toBeGreaterThan(0);
+  expect(replay.dayCalls.length).toBeGreaterThan(0);
 
-  const readsInReplay = accountReads.count;
   await act(async () => {
     exitOrderLock(CODE, windowId("book"));
   });
@@ -400,7 +398,6 @@ test("복기가 꺼진 10호가창은 주문 계좌를 구독하지 않고 복�
     await vi.advanceTimersByTimeAsync(2_000);
   });
   expect(accountReads.count).toBe(readsAfterExit);
-  expect(readsAfterExit).toBeGreaterThanOrEqual(readsInReplay);
   view.client.clear();
 });
 

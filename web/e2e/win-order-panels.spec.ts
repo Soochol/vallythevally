@@ -705,7 +705,7 @@ test("구분선을 켜도 상세 정보 카드와 체결 상자 안에는 가로
   const boxLayer = page.getByTestId("ladder-box-layer").locator(".mw-box");
   const underRowTop = async (cellLocator: Locator, row: number) => ({ ...(await boxOfCell(cellLocator)), y: (await boxOfCell(ladderRows(page).nth(row))).y });
   await expect(ladderRows(page)).toHaveCount(20);
-  await expect(page.getByTestId("ladder-info")).toHaveCount(7);
+  await expect(page.getByTestId("ladder-info")).toHaveCount(9);
   await scrollLadder(page, 0);
 
   const on = await rowDividers();
@@ -995,16 +995,16 @@ test("수량 칸을 클릭하면 기존 값이 모두 선택되어 바로 덮어
   await expect(field).toHaveValue("75");
 });
 
-test("상세 정보 카드가 사다리 1~10행 자리에 있고 시세 쪽에 시가·고가·저가·KRX종가·기준가·거래량·거래대금 값이 맞다", async ({ page, scenario }) => {
+test("상세 정보 카드가 사다리 1~10행 자리에 있고 시세 쪽에 시가·고가·저가·평균가·기준가·거래량·동시간비·거래대금·회전율 값이 맞다", async ({ page, scenario }) => {
   ordersOn(scenario);
   tradingApi(scenario);
   await openOrderWindow(page, scenario);
   const info = page.getByTestId("ladder-info");
-  await expect(info).toHaveCount(7);
+  await expect(info).toHaveCount(9);
   await expect(infoLabels(page)).toHaveText(INFO_PAGE_1);
-  await expect(infoValues(page)).toHaveText(["69,900", "70,400", "69,400", "—", "70,000", "123만", "864억"]);
+  await expect(infoValues(page)).toHaveText(["69,900", "70,400", "69,400", "70,000", "70,000", "123만", "—", "864억", "—"]);
   const rowTops = await tops(ladderRows(page));
-  expect(await tops(info)).toEqual([0, 1, 2, 3, 4, 5, 6].map((row) => rowTops[row]));
+  expect(await tops(info)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8].map((row) => rowTops[row]));
   const card = (await infoCard(page).boundingBox())!;
   const price = (await ladderRows(page).first().locator(".mw-px").boundingBox())!;
   expect(card.y).toBeCloseTo(rowTops[0]!, 0);
@@ -1251,7 +1251,7 @@ test("단일가 호가에서 호가주문창은 6호가만 가운데 선 위·�
   await expect(ladderRows(page).nth(9).locator(".mw-px-num")).toHaveText("69,600");
   await expect(ladderRows(page).nth(10).locator(".mw-px-num")).toHaveText("69,500");
   await expect(ladderRows(page).nth(12).locator(".mw-px-num")).toHaveText("69,300");
-  await expect(page.getByTestId("ladder-info")).toHaveCount(7);
+  await expect(page.getByTestId("ladder-info")).toHaveCount(9);
 
   await ladderRows(page).nth(0).locator("[data-empty]").first().dblclick();
   await ladderRows(page).nth(19).locator("[data-empty]").first().dblclick();
@@ -1373,7 +1373,7 @@ test.describe("수요일 15:35 NXT 동시호가", () => {
 test.describe("정규장 마감 뒤", () => {
   test.use({ clockStart: "20261118170000" });
 
-  test("호가주문창은 KRX종가를 받기 전에도 칸을 대시로 두고 받은 뒤에도 아래 줄이 밀리지 않는다", async ({ page, scenario }) => {
+  test("호가주문창은 KRX종가를 받기 전에는 그 자리에 기준가를 두고 받은 뒤에도 아래 줄이 밀리지 않는다", async ({ page, scenario }) => {
     const closeBars = scenario.hold((url) => url.pathname === "/api/bars" && url.searchParams.get("venue") === "krx" && url.searchParams.get("period") === "1m");
     ordersOn(scenario);
     tradingApi(scenario);
@@ -1381,7 +1381,7 @@ test.describe("정규장 마감 뒤", () => {
     await closeBars.received;
     await expect(infoLabels(page)).toHaveText(INFO_PAGE_1);
     const close = page.getByTestId("ladder-info").and(page.locator('[data-label="KRX종가"]')).locator("b");
-    await expect(close).toHaveText("—");
+    await expect(close).toHaveCount(0);
     const before = await infoRowTops(page);
 
     const t = Date.parse("2026-11-18T15:30:00+09:00") / 1000;
