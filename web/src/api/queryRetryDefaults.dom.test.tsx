@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, renderHook } from "@testing-library/react";
+import { act, cleanup, renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import { useBookReplayAccess } from "./bookReplay";
@@ -42,6 +42,7 @@ function rateLimitedResponse(retryAt: number): Response {
 let activeClient: QueryClient | null = null;
 
 afterEach(() => {
+  cleanup();
   activeClient?.clear();
   activeClient = null;
   vi.useRealTimers();

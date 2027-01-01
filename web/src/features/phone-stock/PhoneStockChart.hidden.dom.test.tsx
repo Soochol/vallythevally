@@ -535,7 +535,6 @@ afterEach(() => {
     delete (document as { visibilityState?: unknown }).visibilityState;
   }
   vi.restoreAllMocks();
-  vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 

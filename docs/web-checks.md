@@ -13,6 +13,8 @@ python3 scripts/web.py check src/chart/settings.test.ts
 
 단위 시험은 모듈을 처음 읽는 시간을 시험 본문에 넣지 않는다. 부하에서는 이 시간이 시험 제한 5초나 `findBy`의 1초를 넘긴다. `vi.resetModules` 뒤 `await import`로 다시 읽는 모듈은 파일 머리에서도 가져오고(가져오는 순간 요청이나 타이머를 시작하는 모듈은 빼고 그것이 쓰는 모듈만), 열 때 받는 화면은 `beforeAll`에서 `preloadPage`나 `phoneScreenRegistry.preload`로 받아 둔다. `lazy`나 `import()`로 열 때 받는 부품과 모듈을 본문에서 기다리는 시험은 파일 머리에서 `import "./MePopover";`처럼 가져와 둔다. `vi.mock`으로 늦추는 화면은 파일 머리에서 `await vi.importActual`로 읽어 둔다. 모듈을 따로 격리하는 시험(`isolated` 프로젝트)은 본문에서 `src/` 모듈을 상한보다 많이 처음 읽으면 실패한다(`web/src/test/firstReadLimit.ts`). 다른 프로젝트는 같은 worker의 앞 파일이 무엇을 읽었는지에 따라 수가 달라져 검사하지 않는다. 확인할 때는 `src/` 모듈마다 변환을 그 밀리초만큼 늦추는 `VALLY_UNIT_MODULE_DELAY_MS`를 건다(`web/dev/slowModules.ts`). 이 값을 주면 변환 캐시(`fsModuleCache`)를 끄고 돌아 모든 모듈이 다시 변환된다.
 
+단위 시험은 실제 네트워크에 닿지 않는다. 가짜 `fetch` 없이 나간 요청과 그 밖의 소켓 연결은 보내지 않고 오류로 끝낸다(`web/dev/networkGuard.ts`). 응답이 필요한 시험은 `stubFetch`로 준다. 가짜는 화면을 뗀 뒤에 지운다. `resetDomAfterEach()`가 이 순서로 정리하므로 그것을 쓰는 파일의 `afterEach`에서 `vi.unstubAllGlobals()`를 따로 부르지 않는다.
+
 ```sh
 VALLY_UNIT_MODULE_DELAY_MS=60 pnpm --dir web exec vitest run src/persist/visitorBoot.test.ts
 ```

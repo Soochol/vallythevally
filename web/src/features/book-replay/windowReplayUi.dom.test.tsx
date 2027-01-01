@@ -20,7 +20,6 @@ resetDomAfterEach();
 afterEach(() => {
   resetReplayStores();
   vi.useRealTimers();
-  vi.unstubAllGlobals();
 });
 
 const CODE = "005930" as SymbolCode;

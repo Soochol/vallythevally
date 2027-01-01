@@ -59,7 +59,7 @@ function classifyTestFiles(rootDir: string): TestProjectFiles {
 }
 
 function buildTestConfig() {
-  const shared = { setupFiles: ["src/test/appApiSession.ts"], css: { include: [/\.css\?raw$/] } };
+  const shared = { setupFiles: ["dev/networkGuard.ts", "src/test/appApiSession.ts"], css: { include: [/\.css\?raw$/] } };
   if (!process.env.VITEST) {
     return { environment: "node", include: ["src/**/*.test.{ts,tsx}", "dev/**/*.test.ts"], ...shared };
   }
@@ -67,7 +67,7 @@ function buildTestConfig() {
   return {
     projects: [
       { extends: true, test: { ...shared, name: "node", environment: "node", isolate: false, include: groups.node } },
-      { extends: true, test: { ...shared, setupFiles: ["src/test/domAfterAll.ts", "src/test/appApiSession.ts"], name: "dom", environment: "happy-dom", isolate: false, include: groups.dom } },
+      { extends: true, test: { ...shared, setupFiles: ["dev/networkGuard.ts", "src/test/domAfterAll.ts", "src/test/appApiSession.ts"], name: "dom", environment: "happy-dom", isolate: false, include: groups.dom } },
       { extends: true, test: { ...shared, setupFiles: [...shared.setupFiles, "src/test/firstReadLimit.ts"], name: "isolated", environment: "node", isolate: true, include: groups.isolated } },
     ].filter((project) => project.test.include.length > 0),
   };
