@@ -74,12 +74,20 @@ type TransactionTarget =
       readonly beforeColor: DayLevelColor;
     }
   | {
-      readonly kind: "priceLine";
+      readonly kind: PriceLineKey;
       readonly cellId: WindowId;
       readonly period: Period;
       readonly profile: PeriodProfile;
       readonly beforeColor: DayLevelColor;
     };
+
+type PriceLineKey = "priceLine" | "averageLine";
+
+const PRICE_LINE_KEYS = ["priceLine", "averageLine"] as const satisfies readonly PriceLineKey[];
+
+const isPriceLineKey = (kind: string): kind is PriceLineKey => (PRICE_LINE_KEYS as readonly string[]).includes(kind);
+
+const isPriceLineTarget = <T extends { readonly kind: string }>(target: T): target is Extract<T, { readonly kind: PriceLineKey }> => isPriceLineKey(target.kind);
 
 interface TransactionState {
   readonly session: number;
@@ -103,7 +111,7 @@ let applying = false;
 let clockNow: () => number = () => performance.now();
 
 type SingleColorDiff =
-  | { readonly kind: "priceLine"; readonly beforeColor: DayLevelColor }
+  | { readonly kind: PriceLineKey; readonly beforeColor: DayLevelColor }
   | { readonly kind: "indicator"; readonly indicatorId: string; readonly beforeColors: readonly IndicatorColor[] }
   | { readonly kind: "dayLevel"; readonly key: DayLevelKey; readonly beforeColor: DayLevelColor };
 
@@ -150,16 +158,20 @@ function singleColorDiff(
     || a.regularHoursOnly !== b.regularHoursOnly
     || a.candlesOnTop !== b.candlesOnTop
     || a.scalePriceOnly !== b.scalePriceOnly
+    || a.showOwnTrades !== b.showOwnTrades
+    || a.showBarCountdown !== b.showBarCountdown
     || !sameSign(a.candleColors, b.candleColors)
     || !sameJsonValue(a.panels, b.panels)
   ) {
     return null;
   }
-  if (!samePriceLine(a.priceLine, b.priceLine)) {
-    const onlyColor = samePriceLine({ ...a.priceLine, color: b.priceLine.color }, b.priceLine)
+  const [changedLine, otherChangedLine] = PRICE_LINE_KEYS.filter((key) => !samePriceLine(a[key], b[key]));
+  if (changedLine !== undefined) {
+    const onlyColor = otherChangedLine === undefined
+      && samePriceLine({ ...a[changedLine], color: b[changedLine].color }, b[changedLine])
       && sameDayLevels(a.dayLevels, b.dayLevels)
       && sameJsonValue(a.indicators, b.indicators);
-    return onlyColor ? { kind: "priceLine", beforeColor: a.priceLine.color } : null;
+    return onlyColor ? { kind: changedLine, beforeColor: a[changedLine].color } : null;
   }
   if (!sameDayLevels(a.dayLevels, b.dayLevels)) {
     return singleDayLevelColorDiff(a, b);
@@ -217,8 +229,8 @@ function replaceDayLevelColor(
   };
 }
 
-const replacePriceLineColor = (period: PeriodChartSettings, color: DayLevelColor): PeriodChartSettings =>
-  period.priceLine.color === color ? period : { ...period, priceLine: { ...period.priceLine, color } };
+const replacePriceLineColor = (period: PeriodChartSettings, key: PriceLineKey, color: DayLevelColor): PeriodChartSettings =>
+  period[key].color === color ? period : { ...period, [key]: { ...period[key], color } };
 
 function normalizeAgainstActiveTransactions(cellId: WindowId, period: PeriodChartSettings): PeriodChartSettings {
   let normalized = period;
@@ -226,8 +238,8 @@ function normalizeAgainstActiveTransactions(cellId: WindowId, period: PeriodChar
     if (tx.target === null || tx.target.cellId !== cellId) continue;
     if (tx.target.kind === "indicator") {
       normalized = replaceIndicatorColors(normalized, tx.target.indicatorId, tx.target.beforeColors);
-    } else if (tx.target.kind === "priceLine") {
-      normalized = replacePriceLineColor(normalized, tx.target.beforeColor);
+    } else if (isPriceLineTarget(tx.target)) {
+      normalized = replacePriceLineColor(normalized, tx.target.kind, tx.target.beforeColor);
     } else {
       normalized = replaceDayLevelColor(normalized, tx.target.key, tx.target.beforeColor);
     }
@@ -237,7 +249,7 @@ function normalizeAgainstActiveTransactions(cellId: WindowId, period: PeriodChar
 
 function sameTransactionSlot(target: TransactionTarget, cellId: WindowId, diff: SingleColorDiff): boolean {
   if (target.cellId !== cellId || target.kind !== diff.kind) return false;
-  if (target.kind === "priceLine") return true;
+  if (isPriceLineTarget(target)) return true;
   return target.kind === "indicator"
     ? diff.kind === "indicator" && target.indicatorId === diff.indicatorId
     : diff.kind === "dayLevel" && target.key === diff.key;
@@ -255,8 +267,8 @@ function claimColorTransaction(
   }
   for (const tx of activeTransactions) {
     if (tx.target === null) {
-      tx.target = diff.kind === "priceLine"
-        ? { kind: "priceLine", cellId, period, profile: periodProfileOf(period), beforeColor: diff.beforeColor }
+      tx.target = isPriceLineTarget(diff)
+        ? { kind: diff.kind, cellId, period, profile: periodProfileOf(period), beforeColor: diff.beforeColor }
         : diff.kind === "indicator"
         ? {
             kind: "indicator",
@@ -299,9 +311,9 @@ function finalizeTransaction(tx: TransactionState): void {
     recordPeriodChange(cell.id, target.profile, beforePeriod, currentPeriod, clockNow(), false);
     return;
   }
-  if (target.kind === "priceLine") {
-    if (cell.chartSettings.priceLine.color === target.beforeColor) return;
-    recordPeriodChange(cell.id, target.profile, replacePriceLineColor(currentPeriod, target.beforeColor), currentPeriod, clockNow(), false);
+  if (isPriceLineTarget(target)) {
+    if (cell.chartSettings[target.kind].color === target.beforeColor) return;
+    recordPeriodChange(cell.id, target.profile, replacePriceLineColor(currentPeriod, target.kind, target.beforeColor), currentPeriod, clockNow(), false);
     return;
   }
   if (cell.chartSettings.dayLevels.lines[target.key].color === target.beforeColor) return;

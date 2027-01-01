@@ -10,6 +10,7 @@ import { toChartTime } from "../lib/time";
 import { subscribeTheme } from "../persist/theme";
 import type { ChartExtension, ChartHost } from "./extensions";
 import { readThemeTokens } from "./theme";
+import { type OwnTrade, placeTradeMarks } from "./tradeMarks";
 
 type DrawTarget = Parameters<IPrimitivePaneRenderer["draw"]>[0];
 
@@ -18,6 +19,13 @@ export interface FillMarkSet {
   readonly fills: readonly ReplayFill[];
   readonly note?: string | null;
 }
+
+export interface TradeMarkSet {
+  readonly trades: readonly OwnTrade[];
+  readonly note?: string | null;
+}
+
+export type MarkSet = FillMarkSet | TradeMarkSet;
 
 export interface FillMark {
   readonly index: number;
@@ -73,6 +81,9 @@ export function placeFillMarks(bars: readonly Bar[], period: Period, set: FillMa
   return [...sums.entries()].sort((a, b) => a[0] - b[0]).map(([, mark]) => mark);
 }
 
+const placeMarks = (bars: readonly Bar[], period: Period, set: MarkSet | null): readonly FillMark[] =>
+  set !== null && "trades" in set ? placeTradeMarks(bars, period, set.trades) : placeFillMarks(bars, period, set);
+
 export const labelsCollide = (beforeX: number, beforeWidth: number, afterX: number, afterWidth: number): boolean =>
   afterX - beforeX < (beforeWidth + afterWidth) / 2 + TEXT_MARGIN;
 
@@ -90,15 +101,15 @@ export function legibleLabels(items: readonly { readonly x: number; readonly wid
   return legible;
 }
 
-export class FillMarkSource {
-  private current: FillMarkSet | null = null;
+export class FillMarkSource<T extends MarkSet = FillMarkSet> {
+  private current: T | null = null;
   private readonly listeners = new Set<() => void>();
 
-  get(): FillMarkSet | null {
+  get(): T | null {
     return this.current;
   }
 
-  set(next: FillMarkSet | null): void {
+  set(next: T | null): void {
     if (next === this.current) return;
     this.current = next;
     this.listeners.forEach((listener) => listener());
@@ -195,7 +206,7 @@ class MarkPrimitive implements ISeriesPrimitive<Time> {
         context.lineTo(mark.x + ARROW_HALF_WIDTH, base);
         context.closePath();
         context.fill();
-        if (!legible[index]) return;
+        if (mark.text === "" || !legible[index]) return;
         context.textBaseline = mark.side === "buy" ? "top" : "bottom";
         const textY = base + direction * TEXT_GAP;
         context.strokeText(mark.text, mark.x, textY);
@@ -221,9 +232,9 @@ export class FillMarks implements ChartExtension {
   private readonly stopTheme: () => void;
   private series: ISeriesApi<SeriesType, Time> | null = null;
   private palette: Palette | null = null;
-  private cache: { bars: readonly Bar[]; length: number; firstT: UnixSeconds | null; lastT: UnixSeconds | null; period: Period; set: FillMarkSet | null; marks: readonly FillMark[] } | null = null;
+  private cache: { bars: readonly Bar[]; length: number; firstT: UnixSeconds | null; lastT: UnixSeconds | null; period: Period; set: MarkSet | null; marks: readonly FillMark[] } | null = null;
 
-  constructor(private readonly host: ChartHost, private readonly source: FillMarkSource) {
+  constructor(private readonly host: ChartHost, private readonly source: FillMarkSource<MarkSet>) {
     this.primitive = new MarkPrimitive(() => this.place(), () => this.note(), () => this.paletteNow());
     this.stopSource = source.subscribe(() => this.sync());
     this.stopTheme = subscribeTheme(() => {
@@ -276,7 +287,7 @@ export class FillMarks implements ChartExtension {
       cache !== null && cache.bars === bars && cache.length === length && cache.firstT === firstT && cache.lastT === lastT
       && cache.period === period && cache.set === set
     ) return cache.marks;
-    const marks = placeFillMarks(bars, period, set);
+    const marks = placeMarks(bars, period, set);
     this.cache = { bars, length, firstT, lastT, period, set, marks };
     const dataset = this.host.el.dataset;
     if (marks.length === 0) delete dataset.fillMarks;
@@ -293,7 +304,7 @@ export class FillMarks implements ChartExtension {
   }
 
   private note(): string | null {
-    const note = this.source.get()?.note ?? null;
+    const note = isMinutePeriod(this.host.view()?.period ?? "D") ? (this.source.get()?.note ?? null) : null;
     return note === null ? null : `체결 표시는 ${note}`;
   }
 
@@ -303,6 +314,8 @@ export class FillMarks implements ChartExtension {
     if (fillMarksConcealed) return NO_PLACED;
     const marks = this.marks();
     if (marks.length === 0) return [];
+    const set = this.source.get();
+    const labelled = set !== null && !("trades" in set);
     const bars = this.host.bars();
     const scale = this.host.chart.timeScale();
     const placed: Placed[] = [];
@@ -312,10 +325,10 @@ export class FillMarks implements ChartExtension {
       const x = scale.timeToCoordinate(toChartTime(bar.t));
       const y = series.priceToCoordinate(mark.side === "buy" ? bar.l : bar.h);
       if (x === null || y === null) continue;
-      placed.push({ x, y, side: mark.side, text: `${SIDE_LABEL[mark.side]} ${mark.quantity.toLocaleString("ko-KR")}` });
+      placed.push({ x, y, side: mark.side, text: labelled ? `${SIDE_LABEL[mark.side]} ${mark.quantity.toLocaleString("ko-KR")}` : "" });
     }
     return placed;
   }
 }
 
-export const fillMarksExtension = (source: FillMarkSource) => (host: ChartHost): ChartExtension => new FillMarks(host, source);
+export const fillMarksExtension = <T extends MarkSet>(source: FillMarkSource<T>) => (host: ChartHost): ChartExtension => new FillMarks(host, source as unknown as FillMarkSource<MarkSet>);

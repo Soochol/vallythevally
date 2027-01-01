@@ -3,6 +3,7 @@ import type { Bar } from "../api/generated/Bar";
 import type { CellView } from "./ChartController";
 import type { DrawingTarget } from "./drawings/panelTarget";
 import type { FineBars } from "./fineBars";
+import type { LastPricePlace } from "./lastPriceTag";
 import type { MainSeries } from "./series";
 
 export interface ChartHost {
@@ -15,6 +16,7 @@ export interface ChartHost {
   drawingTargets(): readonly DrawingTarget[];
   onDrawingTargets(listener: () => void): () => void;
   coverAxis(tops: readonly number[]): void;
+  lastPricePlace(): LastPricePlace | null;
 }
 export interface ChartExtension {
   reattach(): void;

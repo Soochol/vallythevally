@@ -265,3 +265,5 @@ export function hsvToHex({ h, s, v }: HsvColor): HexColor {
   if (!color) throw new Error("색상 범위가 올바르지 않습니다");
   return color;
 }
+
+export const lineCssColor = (color: PaletteColorToken | HexColor): string => (isPaletteColorToken(color) ? paletteCssVar(color) : color);

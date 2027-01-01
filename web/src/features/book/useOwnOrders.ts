@@ -1,14 +1,10 @@
 import { useMemo } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
-import { ordersRuntime } from "../../orders/start";
-import { accountNeedsReconnect, useKeyPresenceStore } from "../../stores/keyPresence";
-import { useKiwoomOnlyLink } from "../../stores/kiwoomLink";
 import type { OwnOrders } from "../market-window/PriceLadder";
-import { useOrderKeyMissing } from "../order/KeyGate";
 import { isAmendableOrder } from "../order/orderRules";
-import { useOrderWindowAccount } from "../order/useOrderAccount";
-import { orderAccessOf, useOpenOrders } from "../order/useOrderData";
+import { useOpenOrders } from "../order/useOrderData";
+import { useReadableOrderAccount } from "../order/useReadableOrderAccount";
 
 export function ownOrdersOf(orders: readonly TradingOpenOrder[], code: SymbolCode): OwnOrders | null {
   const buy = new Map<number, number>();
@@ -22,12 +18,7 @@ export function ownOrdersOf(orders: readonly TradingOpenOrder[], code: SymbolCod
 }
 
 export function useOwnOrders(code: SymbolCode, active: boolean): OwnOrders | null {
-  const choice = useOrderWindowAccount();
-  const link = useKiwoomOnlyLink();
-  const keyMissing = useOrderKeyMissing();
-  const accountRef = choice.current?.ref ?? null;
-  const needsReconnect = useKeyPresenceStore((state) => accountNeedsReconnect(state, accountRef));
-  const readable = active && !keyMissing && ordersRuntime() !== null && orderAccessOf(choice, link, undefined, needsReconnect).open;
-  const { data } = useOpenOrders(accountRef, readable);
-  return useMemo(() => (readable && data !== undefined ? ownOrdersOf(data.orders, code) : null), [readable, data, code]);
+  const account = useReadableOrderAccount(active);
+  const { data } = useOpenOrders(account?.ref ?? null, account !== null);
+  return useMemo(() => (account !== null && data !== undefined ? ownOrdersOf(data.orders, code) : null), [account, data, code]);
 }

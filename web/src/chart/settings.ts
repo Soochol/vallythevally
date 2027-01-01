@@ -9,7 +9,7 @@ import { CUSTOM_VIEWS, isPlotWidth, savedPlotDash, storedSpec, type CustomPlotSt
 import { DEFAULT_DAY_LEVELS, isDayLevelDash, readDayLevels, sameDayLevels, type DayLevelsSettings } from "./dayLevels";
 import { type CandleColors, readCandleColors, readSign, sameSign, type SignLook } from "./indicators/signLook";
 import { styledLinesOf, withLineLook, type LineLooks } from "./indicators/lineLook";
-import { DEFAULT_PRICE_LINE, type PriceLineSettings, readPriceLine, samePriceLine } from "./priceLine";
+import { DEFAULT_AVERAGE_LINE, DEFAULT_PRICE_LINE, type PriceLineSettings, readPriceLine, samePriceLine } from "./priceLine";
 import { isRightOffset, RIGHT_OFFSET_DEFAULT } from "./rightOffset";
 
 export const PERIOD_PROFILES = ["minute", "D", "W", "M", "Q", "Y"] as const;
@@ -171,6 +171,9 @@ export interface ChartSettings {
   scalePriceOnly: boolean;
   dayLevels: DayLevelsSettings;
   priceLine: PriceLineSettings;
+  averageLine: PriceLineSettings;
+  showOwnTrades: boolean;
+  showBarCountdown: boolean;
   candleColors?: CandleColors;
 }
 
@@ -207,6 +210,18 @@ function defaultVolume(maPeriod: number | null, style: Omit<IndicatorConfig["sty
   return { id: DEFAULT_VOLUME_ID, spec: { kind: "volume", maPeriod }, panel: DEFAULT_VOLUME_PANEL, visible: true, style: { colors: ["ind-1"], width: 1, ...style } };
 }
 
+const OWN_TRADING_OFF: Pick<ChartSettings, "averageLine" | "showOwnTrades" | "showBarCountdown"> = {
+  averageLine: DEFAULT_AVERAGE_LINE,
+  showOwnTrades: false,
+  showBarCountdown: false,
+};
+
+const readOwnTrading = (raw: Record<string, unknown>): typeof OWN_TRADING_OFF => ({
+  averageLine: readPriceLine(raw.averageLine) ?? DEFAULT_AVERAGE_LINE,
+  showOwnTrades: raw.showOwnTrades === true,
+  showBarCountdown: raw.showBarCountdown === true,
+});
+
 export const SAVED_CHART_BASE_SETTINGS: ChartSettings = {
   v: 2,
   style: "candle",
@@ -234,6 +249,7 @@ export const SAVED_CHART_BASE_SETTINGS: ChartSettings = {
   scalePriceOnly: false,
   dayLevels: DEFAULT_DAY_LEVELS,
   priceLine: DEFAULT_PRICE_LINE,
+  ...OWN_TRADING_OFF,
 };
 
 export type PeriodChartSettings = Omit<ChartSettings, "v" | "compare" | "showOhlcChange">;
@@ -261,6 +277,7 @@ const DEFAULT_PERIOD_VIEW: Omit<PeriodChartSettings, "indicators" | "panels"> = 
   scalePriceOnly: true,
   dayLevels: DEFAULT_DAY_LEVELS,
   priceLine: { ...DEFAULT_PRICE_LINE, on: false },
+  ...OWN_TRADING_OFF,
 };
 
 const DEFAULT_MINUTE_SETTINGS: PeriodChartSettings = {
@@ -367,6 +384,9 @@ export function samePeriodSettings(a: PeriodChartSettings, b: PeriodChartSetting
     && a.scalePriceOnly === b.scalePriceOnly
     && sameDayLevels(a.dayLevels, b.dayLevels)
     && samePriceLine(a.priceLine, b.priceLine)
+    && samePriceLine(a.averageLine, b.averageLine)
+    && a.showOwnTrades === b.showOwnTrades
+    && a.showBarCountdown === b.showBarCountdown
     && sameSign(a.candleColors, b.candleColors)
     && sameJsonValue(a.panels, b.panels)
     && sameJsonValue(a.indicators, b.indicators);
@@ -447,6 +467,7 @@ function readPeriodScalarSettings(raw: Record<string, unknown>): PeriodScalarSet
     scalePriceOnly,
     dayLevels,
     priceLine,
+    ...readOwnTrading(raw),
   };
 }
 
@@ -519,7 +540,7 @@ export function sanitizeChartSettings(raw: unknown): ChartSettings {
   }
   const rawIndicators = Array.isArray(raw.indicators) ? raw.indicators : null;
   if (rawIndicators === null) {
-    return { ...SAVED_CHART_BASE_SETTINGS, ...painted, style, scale, visibleBars, rightOffset, showLegend, showOhlcChange, dayLevels, priceLine, compare };
+    return { ...SAVED_CHART_BASE_SETTINGS, ...painted, style, scale, visibleBars, rightOffset, showLegend, showOhlcChange, dayLevels, priceLine, ...readOwnTrading(raw), compare };
   }
   const validIndicators: IndicatorConfig[] = [];
   const indicatorIds = new Set<string>();
@@ -542,6 +563,7 @@ export function sanitizeChartSettings(raw: unknown): ChartSettings {
     showOhlcChange,
     dayLevels,
     priceLine,
+    ...readOwnTrading(raw),
     compare,
     indicators: validIndicators,
     panels,

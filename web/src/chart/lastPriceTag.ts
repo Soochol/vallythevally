@@ -44,6 +44,12 @@ export interface LastPriceHost {
   line?(): RenderedPriceLine | null;
 }
 
+export interface LastPricePlace {
+  readonly y: number;
+  readonly text: string;
+  readonly color: string;
+}
+
 interface Placed {
   y: number;
   lastBarX: number | null;
@@ -102,6 +108,10 @@ export class LastPriceTag implements ISeriesPrimitive<Time> {
 
   updateAllViews(): void {
     this.placed = this.locate();
+  }
+
+  place(): LastPricePlace | null {
+    return this.placed;
   }
 
   priceAxisViews(): readonly ISeriesPrimitiveAxisView[] {

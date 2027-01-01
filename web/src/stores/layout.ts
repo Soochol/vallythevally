@@ -214,6 +214,9 @@ interface LayoutState {
   setScalePriceOnly(cellId: WindowId, on: boolean): void;
   setDayLevels(cellId: WindowId, dayLevels: DayLevelsSettings): void;
   setPriceLine(cellId: WindowId, priceLine: PriceLineSettings): void;
+  setAverageLine(cellId: WindowId, averageLine: PriceLineSettings): void;
+  setShowOwnTrades(cellId: WindowId, on: boolean): void;
+  setShowBarCountdown(cellId: WindowId, on: boolean): void;
   setChartSettings(cellId: WindowId, settings: ChartSettings): void;
   patchPeriodSettings(cellId: WindowId, profile: PeriodProfile, edit: (settings: PeriodChartSettings) => PeriodChartSettings): void;
   applyPeriodSettingsToAll(sourceCellId: WindowId, scope?: PeriodApplyScope): PeriodApplyAllResult | null;
@@ -321,7 +324,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     }, "quiet");
     return { changed, notice: null };
   };
-  const patchSetting = <K extends "style" | "scale" | "visibleBars" | "rightOffset" | "showExtremes" | "showLegend" | "showOhlcChange" | "extremeBasis" | "showDaySeparators" | "showHorzGrid" | "showVertGrid" | "regularHoursOnly" | "candlesOnTop" | "scalePriceOnly">(cellId: WindowId, key: K, value: ChartSettings[K]) =>
+  const patchSetting = <K extends "style" | "scale" | "visibleBars" | "rightOffset" | "showExtremes" | "showLegend" | "showOhlcChange" | "extremeBasis" | "showDaySeparators" | "showHorzGrid" | "showVertGrid" | "regularHoursOnly" | "candlesOnTop" | "scalePriceOnly" | "showOwnTrades" | "showBarCountdown">(cellId: WindowId, key: K, value: ChartSettings[K]) =>
     patchCell(cellId, (c) => (c.chartSettings[key] === value ? c : { ...c, chartSettings: { ...c.chartSettings, [key]: value } }));
   const patchSettings = (cellId: WindowId, f: (s: ChartSettings) => ChartSettings) =>
     patchCell(cellId, (c) => {
@@ -847,6 +850,10 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       patchSettings(cellId, (s) => (sameDayLevels(s.dayLevels, dayLevels) ? s : { ...s, dayLevels })),
     setPriceLine: (cellId, priceLine) =>
       patchSettings(cellId, (s) => (samePriceLine(s.priceLine, priceLine) ? s : { ...s, priceLine })),
+    setAverageLine: (cellId, averageLine) =>
+      patchSettings(cellId, (s) => (samePriceLine(s.averageLine, averageLine) ? s : { ...s, averageLine })),
+    setShowOwnTrades: (cellId, on) => patchSetting(cellId, "showOwnTrades", on),
+    setShowBarCountdown: (cellId, on) => patchSetting(cellId, "showBarCountdown", on),
     setChartSettings: (cellId, settings) => patchSettings(cellId, () => settings),
     patchPeriodSettings: (cellId, profile, update) =>
       patchCell(cellId, (c) => {

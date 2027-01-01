@@ -58,7 +58,7 @@ const withCandleColor = (settings: ChartSettings, side: SignSide, color: Indicat
   candleColors: withSign(settings.candleColors, { [side]: color === side ? undefined : color }),
 });
 
-type PeekedFlag = "showLegend" | "showOhlcChange" | "candlesOnTop" | "showHorzGrid" | "showVertGrid" | "showDaySeparators";
+type PeekedFlag = "showLegend" | "showOhlcChange" | "candlesOnTop" | "showHorzGrid" | "showVertGrid" | "showDaySeparators" | "showBarCountdown";
 
 const withExtremes = (settings: ChartSettings, choice: ExtremeChoice): ChartSettings =>
   choice === "off" ? { ...settings, showExtremes: false } : { ...settings, showExtremes: true, extremeBasis: choice };
@@ -94,6 +94,9 @@ function changedCount(settings: ChartSettings, defaults: PeriodChartSettings, pe
     !sameSign(settings.candleColors, defaults.candleColors),
     settings.candlesOnTop !== defaults.candlesOnTop,
     !samePriceLine(settings.priceLine, defaults.priceLine),
+    !samePriceLine(settings.averageLine, defaults.averageLine),
+    settings.showOwnTrades !== defaults.showOwnTrades,
+    settings.showBarCountdown !== defaults.showBarCountdown,
     settings.showLegend !== defaults.showLegend,
     settings.showOhlcChange !== DEFAULT_SHOW_OHLC_CHANGE,
     extremeChoiceOf(settings) !== extremeChoiceOf(defaults),
@@ -117,7 +120,7 @@ export function ChartSettingsSections({ cellId }: { cellId: WindowId }) {
   const cell = useCell(cellId);
   const settings = cell.chartSettings;
   const profileLabel = PERIOD_PROFILE_LABEL[periodProfileOf(cell.period)];
-  const { setChartSettings, setVisibleBars, setRightOffset, setShowLegend, setShowOhlcChange, setShowDaySeparators, setShowHorzGrid, setShowVertGrid, setRegularHoursOnly, setCandlesOnTop, setScalePriceOnly, setStyle, setScale, setPriceLine } = useLayoutStore.getState();
+  const { setChartSettings, setVisibleBars, setRightOffset, setShowLegend, setShowOhlcChange, setShowDaySeparators, setShowHorzGrid, setShowVertGrid, setRegularHoursOnly, setCandlesOnTop, setScalePriceOnly, setStyle, setScale, setPriceLine, setAverageLine, setShowOwnTrades, setShowBarCountdown } = useLayoutStore.getState();
   const keepDateOnPeriodChange = useKeepDateOnPeriodChange();
   const regularCalendarSupported = marketFeatureOn(useMarketSource(), "regularCalendarBars");
   const crosshairSync = useCrosshairSync();
@@ -153,6 +156,9 @@ export function ChartSettingsSections({ cellId }: { cellId: WindowId }) {
       scalePriceOnly: defaults.scalePriceOnly,
       dayLevels: defaults.dayLevels,
       priceLine: defaults.priceLine,
+      averageLine: defaults.averageLine,
+      showOwnTrades: defaults.showOwnTrades,
+      showBarCountdown: defaults.showBarCountdown,
       candleColors: defaults.candleColors,
     });
   };
@@ -219,6 +225,15 @@ export function ChartSettingsSections({ cellId }: { cellId: WindowId }) {
               onPeek={(patch) => peek(patch && ((saved) => ({ ...saved, priceLine: { ...saved.priceLine, ...patch } })))}
               onChange={(patch) => setPriceLine(cellId, { ...settings.priceLine, ...patch })}
             />
+            <LinePill
+              label="내 평단"
+              name="내 평단 선"
+              switchName="내 평단 선"
+              title="주문 계좌에 들고 있는 종목의 평균단가"
+              line={settings.averageLine}
+              onPeek={(patch) => peek(patch && ((saved) => ({ ...saved, averageLine: { ...saved.averageLine, ...patch } })))}
+              onChange={(patch) => setAverageLine(cellId, { ...settings.averageLine, ...patch })}
+            />
           </DropPills>
         </DropRow>
         {minute && <DayLevelsSection cellId={cellId} value={settings.dayLevels} onPeek={peek} />}
@@ -232,6 +247,8 @@ export function ChartSettingsSections({ cellId }: { cellId: WindowId }) {
           <PopToggle label="가로 격자선" title="가격 축 눈금에 맞춘 가로선" checked={settings.showHorzGrid} onPeek={peekFlag("showHorzGrid")} onChange={(on) => setShowHorzGrid(cellId, on)} />
           <PopToggle label="세로 격자선" title="시간 축 눈금에 맞춘 세로선" checked={settings.showVertGrid} onPeek={peekFlag("showVertGrid")} onChange={(on) => setShowVertGrid(cellId, on)} />
           <PopToggle label="날짜 구분선" title="분봉에서 날짜가 바뀌는 자리의 세로선" checked={settings.showDaySeparators} onPeek={peekFlag("showDaySeparators")} onChange={(on) => setShowDaySeparators(cellId, on)} />
+          <PopToggle label="내 매매" title="주문 계좌로 최근 3개월 동안 사고판 봉에 세모 표시" checked={settings.showOwnTrades} onChange={(on) => setShowOwnTrades(cellId, on)} />
+          <PopToggle label="봉 남은 시간" title="분봉에서 지금 봉이 끝날 때까지 남은 시간을 현재가 아래에 표시" checked={settings.showBarCountdown} onPeek={peekFlag("showBarCountdown")} onChange={(on) => setShowBarCountdown(cellId, on)} />
           <PopToggle label="정규장만 보기" title="통합·KRX는 09:00~15:30 봉만 표시 · NXT는 전체 시간(08:00~20:00)" checked={settings.regularHoursOnly} onChange={(on) => setRegularHoursOnly(cellId, on)} />
           </DropPills>
         </DropRow>

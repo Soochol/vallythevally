@@ -91,6 +91,7 @@ export function ChartOrderSession({ cellId, code, name, ctl, axisWidth, request,
   return (
     <>
       <OrderLines
+        cellId={cellId}
         ctl={ctl}
         root={linesRoot}
         symbol={code}

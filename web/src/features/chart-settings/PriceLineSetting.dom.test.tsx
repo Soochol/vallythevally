@@ -40,3 +40,24 @@ test.each(["1m", "D"] as const)("%s 차트에서 현재가 선의 색·굵기·�
   fireEvent.click(reset);
   expect(priceLine()).toEqual({ ...DEFAULT_PRICE_LINE, on: false });
 });
+
+test("내 평단 선·내 매매·봉 남은 시간은 꺼진 채로 열리고 켠 뒤 처음 값으로 되돌린다", () => {
+  useUiStore.getState().load(DEFAULT_UI_PREFS, {});
+  useLayoutStore.getState().load(structuredClone(DEFAULT_LAYOUT));
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { enabled: false } } })}>
+      <ChartSettingsSections cellId={CELL} />
+    </QueryClientProvider>,
+  );
+  const shown = () => {
+    const { averageLine, showOwnTrades, showBarCountdown } = chartWindow(useLayoutStore.getState().layout, CELL).chartSettings;
+    return [averageLine.on, showOwnTrades, showBarCountdown];
+  };
+  expect(shown()).toEqual([false, false, false]);
+
+  for (const name of ["내 평단 선", "내 매매", "봉 남은 시간"]) fireEvent.click(screen.getByRole("switch", { name }));
+  expect(shown()).toEqual([true, true, true]);
+
+  fireEvent.click(screen.getByRole("button", { name: "처음 값으로" }));
+  expect(shown()).toEqual([false, false, false]);
+});

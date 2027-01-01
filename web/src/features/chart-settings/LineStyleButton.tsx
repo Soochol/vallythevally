@@ -1,6 +1,6 @@
 import type { DayLevelColor, DayLevelDash } from "../../chart/dayLevels";
 import type { LineWidth } from "../../chart/settings";
-import { isPaletteColorToken, paletteCssVar } from "../../lib/colors";
+import { lineCssColor } from "../../lib/colors";
 import type { QuickColor } from "../color/quickColors";
 import { PopToggle } from "../overlay/PopoverFrame";
 import { DropBud } from "../overlay/SettingsDrop";
@@ -13,7 +13,6 @@ export interface LineStyle {
   readonly dash: DayLevelDash;
 }
 
-export const lineCssColor = (color: DayLevelColor): string => (isPaletteColorToken(color) ? paletteCssVar(color) : color);
 
 export const lineLookName = (label: string, { color, width, dash }: { readonly color?: unknown; readonly width?: unknown; readonly dash?: unknown }): string =>
   `${label} ${[color == null ? null : "색", width === undefined ? null : "굵기", dash === undefined ? null : "모양"].filter((part) => part !== null).join("·")}`;

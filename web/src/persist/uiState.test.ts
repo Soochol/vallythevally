@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { DEFAULT_DAY_LEVELS } from "../chart/dayLevels";
-import { DEFAULT_PRICE_LINE } from "../chart/priceLine";
+import { DEFAULT_AVERAGE_LINE, DEFAULT_PRICE_LINE } from "../chart/priceLine";
 import { DEFAULT_UI_PREFS, parseUiState, toUiState } from "./uiState";
 
 afterEach(() => vi.restoreAllMocks());
@@ -276,7 +276,7 @@ test("주기별 기본 템플릿은 유효한 프로필만 왕복하고 틀린 �
     candlesOnTop: true,
     scalePriceOnly: true,
     dayLevels: DEFAULT_DAY_LEVELS,
-    priceLine: DEFAULT_PRICE_LINE,
+    priceLine: DEFAULT_PRICE_LINE, averageLine: DEFAULT_AVERAGE_LINE, showOwnTrades: false, showBarCountdown: false,
   };
   const { prefs, extra } = parseUiState({
     lastLayoutId: null,

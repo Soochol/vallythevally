@@ -3,6 +3,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useSymbolInfo, useSymbolInfos } from "../../api/queries";
 import { barTargetDate, kstDateOf } from "../../chart/barJump";
 import { type CellStatus, ChartController } from "../../chart/ChartController";
+import { barSeconds } from "../../chart/fillMarks";
 import { crosshairGroupKey, crosshairSync } from "../../chart/crosshairSync";
 import { useDrawingSurface } from "../../chart/drawings/useDrawingSurface";
 import type { IndicatorCommand } from "../../chart/indicators/legendRows";
@@ -15,7 +16,7 @@ import { matchesSnapTarget, useChartPointerStore } from "../../stores/chartPoint
 import { useCodeStage } from "../../stores/customIndicatorStage";
 import { cellDrawing, useDrawingSession } from "../../stores/drawingSession";
 import { useGroupDateStore } from "../../stores/groupDate";
-import { useJumpBadgeStore } from "../../stores/jumpBadge";
+import { useJumpBadgeStore, useViewedPastDate } from "../../stores/jumpBadge";
 import { useMatchedDayStore } from "../../stores/matchedDay";
 import { chartNumber, chartWindows, useCell, useLayoutStore } from "../../stores/layout";
 import { useMarketSource } from "../../stores/kiwoomLink";
@@ -41,6 +42,7 @@ import { SimilarChartOverlay } from "../similar/SimilarChartOverlay";
 import { SimilarNavBar } from "../similar/SimilarNavBar";
 import { marketFeatureOn } from "../status/marketFeed";
 import { ChartReplayFills } from "../tick-replay/ChartReplayFills";
+import { useWindowReplayKey } from "../tick-replay/scope";
 import { useSymbolRowMenu } from "../watch/SymbolRowMenu";
 import { useWindowHeadSlot } from "../workspace/windowHeadSlot";
 import { useWindowVisible } from "../workspace/windowVisibility";
@@ -55,6 +57,8 @@ import { useScreenerSignals } from "./useScreenerSignals";
 import { useShownDayBand } from "./useShownDayBand";
 
 const PriceAlertLines = lazy(() => import("../price-alerts/PriceAlertLines").then((module) => ({ default: module.PriceAlertLines })));
+const OwnTrading = lazy(() => import("../own-trading/OwnTrading").then((module) => ({ default: module.OwnTrading })));
+const BarCountdown = lazy(() => import("../own-trading/BarCountdown").then((module) => ({ default: module.BarCountdown })));
 const MoveReasonBadge = lazy(() => import("../move-reason/MoveReasonBadge").then((module) => ({ default: module.MoveReasonBadge })));
 
 function runIndicatorCommand(cellId: WindowId, id: string, command: Exclude<IndicatorCommand, "edit">): void {
@@ -309,6 +313,9 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
   const cellNumber = useLayoutStore((s) => chartNumber(s.layout, cellId));
   const name = info?.name ?? cell.symbol;
   const isIndex = isIndexCode(cell.symbol);
+  const viewedPastDate = useViewedPastDate(cellId);
+  const live = useWindowReplayKey(cellId, cell.symbol) === null && viewedPastDate === null && status.kind === "ready";
+  const countedSeconds = chartSettings.showBarCountdown && !regularClosed ? barSeconds(cell.period) : null;
 
   return (
     <section
@@ -326,6 +333,12 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
       <DrawingOverlay cellId={cellId} />
       <ChartPriceMenu key={cell.symbol} cellId={cellId} name={name} ctl={ctl} ready={status.kind === "ready"} points={pricePoints} axisWidth={corner.width} />
       {status.kind === "ready" && hasAlerts && <Suspense fallback={null}><PriceAlertLines key={cell.symbol} ctl={ctl} symbol={cell.symbol} kind={info?.kind ?? null} axisWidth={corner.width} /></Suspense>}
+      {live && !isIndex && !visitor && (chartSettings.averageLine.on || chartSettings.showOwnTrades) && (
+        <Suspense fallback={null}><OwnTrading key={cell.symbol} cellId={cellId} ctl={ctl} symbol={cell.symbol} period={cell.period} averageLine={chartSettings.averageLine} showTrades={chartSettings.showOwnTrades} axisWidth={corner.width} /></Suspense>
+      )}
+      {live && countedSeconds !== null && (
+        <Suspense fallback={null}><BarCountdown cellId={cellId} ctl={ctl} barSeconds={countedSeconds} regularOnly={isIndex || (chartSettings.regularHoursOnly && venue !== "nxt")} axisWidth={corner.width} /></Suspense>
+      )}
       <SimilarChartOverlay cellId={cellId} controllerRef={ctl} hostRef={sectionEl} />
       <SimilarNavBar cellId={cellId} />
       {reasonAnchor && info?.kind === "common" && createPortal(

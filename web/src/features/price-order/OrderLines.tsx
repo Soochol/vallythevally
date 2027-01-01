@@ -4,10 +4,12 @@ import type { SymbolKind } from "../../api/generated/SymbolKind";
 import { type AlertLevelsHandle, alertLevelsExtension, type AlertLevelsPlace } from "../../chart/alertLevels";
 import { axisTextStart } from "../../chart/axisFormat";
 import type { ChartController } from "../../chart/ChartController";
+import type { WindowId } from "../../layout/kinds";
 import { formatPrice } from "../../lib/format";
 import { clampPrice, type PriceBounds, type TickRule } from "../../lib/tick";
 import { createValueStore, useStoreValue, type ValueStore } from "../../lib/valueStore";
 import { useDrawingSession } from "../../stores/drawingSession";
+import { useAxisNotes } from "../../stores/axisNotes";
 import { isUnseen, isWaiting, usePriceAlertsStore } from "../../stores/priceAlerts";
 import { CloseIcon } from "../../ui/icons";
 import { claimEscape } from "../../ui/topLayer";
@@ -48,6 +50,7 @@ interface OpenTag {
 }
 
 interface Props {
+  readonly cellId: WindowId;
   readonly ctl: RefObject<ChartController | null>;
   readonly root: RefObject<HTMLDivElement | null>;
   readonly symbol: SymbolCode;
@@ -67,7 +70,7 @@ interface Props {
   readonly onStopHeld: (held: boolean) => void;
 }
 
-export function OrderLines({ ctl, root, symbol, kind, axisWidth, previewTop, preview, lines, last, rule, bounds, writable, onPreview, onMove, onCancel, onDragOrder, onStopHeld }: Props) {
+export function OrderLines({ cellId, ctl, root, symbol, kind, axisWidth, previewTop, preview, lines, last, rule, bounds, writable, onPreview, onMove, onCancel, onDragOrder, onStopHeld }: Props) {
   const drawing = useDrawingSession((s) => s.tool !== null || s.mode !== null);
   const [places] = useState(() => createValueStore(NO_PLACE));
   const place = useStoreValue(places, (value) => value);
@@ -75,6 +78,7 @@ export function OrderLines({ ctl, root, symbol, kind, axisWidth, previewTop, pre
   const [open, setOpen] = useState<OpenTag | null>(null);
   const [pointedLine, setPointedLine] = useState<string | null>(null);
   const alerts = usePriceAlertsStore((s) => s.alerts);
+  const { average, countdown } = useAxisNotes(cellId);
   const alertPrices = alerts.filter((alert) => alert.code === symbol && (isWaiting(alert) || isUnseen(alert))).map((alert) => alert.price);
   const [drag, setDrag] = useState<Drag | null>(null);
   const draggedLine = drag?.target.kind === "group" ? drag.target.id : null;
@@ -172,7 +176,7 @@ export function OrderLines({ ctl, root, symbol, kind, axisWidth, previewTop, pre
   const current = axisTags(tops, {
     height: place.paneHeight,
     last: last === null ? null : obstacleAt(last, LAST_TAG_PX)[0] ?? null,
-    others: alertPrices.flatMap((price) => obstacleAt(price, ALERT_TAG_PX)),
+    others: [...alertPrices.flatMap((price) => obstacleAt(price, ALERT_TAG_PX)), ...(average ? [average] : []), ...(countdown ? [countdown] : [])],
   });
   const tags = (open?.tags ?? current).flatMap((tag) => {
     const members = tag.ids.flatMap((id) => listed.get(id) ?? []);
