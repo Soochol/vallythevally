@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { JournalEntry } from "../../api/generated/contract/JournalEntry";
 import type { JournalMonth } from "../../api/generated/contract/JournalMonth";
+import { shouldRetry } from "../../api/retry";
 import { opaqueAccountRef } from "../../journal/opaqueAccount";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { leaveTab, returnToTab } from "../../test/tabReturn";
@@ -56,7 +57,7 @@ async function storedNote(day: string, orderNo: string, memo: string): Promise<J
 }
 
 function renderNotes(initialTrades: typeof fullTrades, enabled = true) {
-  const client = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false } } });
+  const client = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false, retry: shouldRetry } } });
   const wrapper = ({ children }: { readonly children: ReactNode }) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   );
