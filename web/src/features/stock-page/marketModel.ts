@@ -1,8 +1,10 @@
 import type { InvestorNetSharesDay } from "../../api/generated/InvestorNetSharesDay";
 import type { KstDate } from "../../api/generated/KstDate";
+import type { Market } from "../../api/generated/Market";
 import { topic } from "../../lib/josa";
 import { type DayClose, PRICE_RANGES, type PriceRangeId } from "./stockPageModel";
 
+export const INDEX_CODE: Readonly<Record<Market, string>> = { kospi: "IDX:001", kosdaq: "IDX:101" };
 export const COMPARE_RANGES = PRICE_RANGES.filter(({ id }) => id !== "2y");
 export const BAND_RANGES = PRICE_RANGES.filter(({ id }) => id === "3m" || id === "6m" || id === "1y");
 

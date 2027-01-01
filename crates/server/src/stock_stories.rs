@@ -149,6 +149,21 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_story_told_in_scenes_is_read_as_the_skill_wrote_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let scene = json!({ "from": "2026-01-02", "name": "이익 확인", "title": "이익이 늘었습니다", "happened": "실적을 냈습니다.", "thought": "많이 벌었다", "sources": ["F1"] });
+        let question = json!({ "title": "4분기 이익", "when": "날짜 미정", "known": "3분기는 늘었습니다.", "unknown": "4분기는 모릅니다.", "sources": [] });
+        publish_stories(dir.path(), &[json!({
+            "code": "005930", "name": "가나전자", "date": "2026-12-30", "type": "숫자가 받쳐 주는 상승", "model": "시험", "title": "오늘", "lead": "설명", "why": "이익이 늘었습니다.",
+            "yearScenes": [scene], "fiveYearScenes": [], "questions": [question], "sources": [],
+        })]);
+        let today = KstDate::parse_yyyymmdd("20261230").unwrap();
+        let story = story_by_day(dir.path(), &StockCode::parse("005930").unwrap(), None, today).await.unwrap().story.unwrap();
+        assert_eq!((story.why.as_deref(), story.year_scenes[0].name.as_str(), story.questions[0].title.as_str()), (Some("이익이 늘었습니다."), "이익 확인", "4분기 이익"));
+        assert!(story.five_year_scenes.is_empty() && story.up.is_empty());
+    }
+
+    #[tokio::test]
     async fn an_earlier_story_is_read_with_every_date_written_up_to_today() {
         let dir = tempfile::tempdir().unwrap();
         publish_stories(dir.path(), &[written("2026-12-18", "첫 글"), written("2026-12-25", "둘째 글"), written("2027-01-01", "셋째 글"), written("2027-01-08", "내일 글")]);

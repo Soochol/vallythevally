@@ -8,6 +8,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import facts
+import selection
 import writer
 from stored_story import NotPublishable, stored_story
 
@@ -18,6 +19,9 @@ DEPLOY_CONFIG = Path.home() / ".config/vally/deploy.json"
 PREVIEW_PORT = 8082
 SERVED_SHARED_DIR = "vally-data/hoga/shared"
 NEWS_DAYS = 60
+NEAR_DAYS = 365
+PAST_YEARS = 5
+PAST_FOLDER = "past"
 MODEL = "claude-sonnet-5-6"
 WRITERS = 4
 BATCH = 10
@@ -86,32 +90,69 @@ def wanted(args):
     return request, [stock for stock in found if "code" in stock]
 
 
+def past_path(code):
+    return KEPT / PAST_FOLDER / f"{code}.json"
+
+
+def known_past(code):
+    path = past_path(code)
+    return json.loads(path.read_text()) if path.exists() else {"through": None, "months": {}}
+
+
+def with_past(source):
+    day = date.fromisoformat(source["date"])
+    oldest = f"{day.year - PAST_YEARS}-{day.month:02}"
+    months = {month: items for month, items in {**known_past(source["code"])["months"], **source["past"]}.items() if month >= oldest}
+    through = source["since"][:7]
+    save(past_path(source["code"]), {"through": through, "months": months})
+    near = (day - timedelta(days=NEAR_DAYS)).isoformat()[:7]
+    shown = {month: items for month, items in months.items() if month <= through}
+    return {**source, "past": selection.past_for_writer(shown, near)}
+
+
 def prepare(args):
     request, found = wanted(args)
     return gather(args, request, [stock["code"] for stock in found])
 
 
 def gather(args, request, codes):
-    missing = [code for code in codes if args.again or not source_path(args.date, code).exists()]
+    missing = [code for code in codes if args.again or not has(source_path(args.date, code), "past")]
     if missing:
-        for source in server_lines({"port": request["port"], "today": request["today"], "since": request["since"], "stocks": missing}):
+        known = {code: known_past(code)["through"] for code in missing}
+        for source in server_lines({"port": request["port"], "today": request["today"], "since": request["since"], "stocks": missing, "known": known}):
             if source.get("failed"):
                 print(f"{source.get('name', source['code'])}: {source['failed']}", flush=True)
                 continue
+            source = with_past(source)
             save(source_path(args.date, source["code"]), source)
-            print(f"{source['name']}: 해설 기사 {source['counts']['explaining']}건에서 {len(source['articles'])}건, 공시 {source['counts']['filings']}건에서 {len(source['filings'])}건, {facts.story_type(source)}", flush=True)
-    return [code for code in codes if source_path(args.date, code).exists()]
+            print(f"{source['name']}: 해설 기사 {source['counts']['explaining']}건에서 {len(source['articles'])}건, 공시 {source['counts']['filings']}건에서 {len(source['filings'])}건, 지난 소식 {len(source['past'])}건, {facts.story_type(source)}", flush=True)
+    return [code for code in codes if has(source_path(args.date, code), "past")]
+
+
+def has(path, key):
+    return path.exists() and key in json.loads(path.read_text())
+
+
+def written(path):
+    found = json.loads(path.read_text()) if path.exists() else None
+    return found if found and "yearScenes" in found["story"] else None
+
+
+def previous_scenes(day, code, model):
+    paths = sorted(path for path in KEPT.glob(f"????-??-??/{code}/story-{model}.json") if path.parts[-3] < day)
+    return next((found["story"] for found in map(written, reversed(paths)) if found), None)
 
 
 def write_one(day, code, model, again):
     path = story_path(day, code, model)
-    if path.exists() and not again:
-        return json.loads(path.read_text())
+    kept = written(path)
+    if kept and not again:
+        return kept
     source = json.loads(source_path(day, code).read_text())
     if len(source["articles"]) < facts.STORY_ARTICLES and not any(item["weight"] in ("severe", "bad") for item in source["filings"]):
         return {"name": source["name"], "skipped": "해설 기사와 살펴볼 공시가 적어 규칙으로만 채웁니다"}
     try:
-        result = writer.write_story(source, model)
+        result = writer.write_story(source, model, previous=previous_scenes(day, code, model))
     except (writer.WriterFailed, subprocess.TimeoutExpired) as failure:
         return {"name": source["name"], "skipped": f"문장을 받지 못했습니다: {failure}", "failed": True}
     save(path, result)
@@ -144,20 +185,22 @@ def propose(args):
 
 def shown(result):
     story = result["story"]
-    lines = [f"## {result['name']} · {result['type']}{' · 보류' if result['held'] else ''}", f"**{story['title']}**", story["lead"], ""]
-    for group, label in (("up", "받쳐 주는 점"), ("down", "걸리는 점")):
-        lines += [f"{label}"] + [f"- {item['title']} ({item['status']}) {item['text']} [{', '.join(item['sources'])}]" for item in story[group]] + [""]
-    lines += ["그날의 일"] + [f"- {item['date']} {item['text']} [{', '.join(item['sources'])}]" for item in story["events"]] + [""]
-    lines += ["다음에 확인할 것"] + [f"- {item['when']} {item['title']}. {item['text']}" for item in story["watch"]] + [""]
-    lines += ["이 이야기가 깨지는 때"] + [f"- {text}" for text in story["breaks"]]
+    lines = [f"## {result['name']} · {result['type']}{' · 보류' if result['held'] else ''}", f"**{story['title']}**", story["lead"], story["why"], ""]
+    for key, label in (("yearScenes", "지난 1년"), ("fiveYearScenes", "지난 5년")):
+        for scene in story[key]:
+            lines += [f"{label} {scene['from']} {scene['name']}: {scene['title']}", f"  생긴 일: {scene['happened']}", f"  시장의 생각: {scene['thought']} [{', '.join(scene['sources'])}]"]
+        lines.append("")
+    lines.append("아직 정해지지 않은 것")
+    for item in story["questions"]:
+        lines += [f"- {item['title']} ({item['when']})", f"  확인된 것: {item['known']}", f"  아직 모르는 것: {item['unknown']} [{', '.join(item['sources'])}]"]
     return "\n".join(lines)
 
 
 def show(args):
     _, found = wanted(args)
     for stock in found:
-        path = story_path(args.date, stock["code"], args.model)
-        print(shown(json.loads(path.read_text())) if path.exists() else f"{stock['name']}: 아직 쓴 이야기가 없습니다")
+        kept = written(story_path(args.date, stock["code"], args.model))
+        print(shown(kept) if kept else f"{stock['name']}: 아직 쓴 이야기가 없습니다")
         print()
 
 

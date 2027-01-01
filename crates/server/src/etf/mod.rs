@@ -597,12 +597,13 @@ async fn fund_shares<H: EtfHost>(
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
+    use std::num::NonZeroU64;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
 
     use axum::extract::State as AxumState;
     use axum::http::StatusCode;
-    use domain::{KstDate, Market, SymbolInfo, SymbolKind};
+    use domain::{KstDate, Market, Ohlcv, Price, SymbolInfo, SymbolKind, Volume};
     use futures::future::BoxFuture;
 
     use super::*;
@@ -614,7 +615,8 @@ mod tests {
     use crate::kiwoom::rest::KiwoomRest;
     use crate::kiwoom::stream::KiwoomStream;
     use crate::kiwoom::transport::{HttpRequest, HttpResponse, Transport, TransportError};
-    use crate::screener::store::Store;
+    use crate::kiwoom::wire::{MillionWon, ScreenerListing};
+    use crate::screener::store::{DayBar, Store, Write};
     use crate::symbols::{Directory, SymbolDirectory};
 
     struct RejectTransport;
@@ -714,5 +716,73 @@ mod tests {
         assert_eq!(hits.load(Ordering::SeqCst), 0);
 
         server_task.abort();
+    }
+
+    #[tokio::test]
+    async fn a_delisted_etf_leaves_ownership_and_stock_news_on_the_first_read() {
+        let tmp = tempfile::tempdir().unwrap();
+        let etf = StockCode::parse("444200").unwrap();
+        let held = StockCode::parse("005930").unwrap();
+        let days = [KstDate::new(2026, 11, 17).unwrap(), KstDate::new(2026, 11, 18).unwrap()];
+        let pdf_dir = tmp.path().join("etf-pdf");
+        let shares_dir = tmp.path().join("etf-shares");
+        std::fs::create_dir_all(shares_dir.join("days")).unwrap();
+        let row = |code: &str, weight_bps: u32| serde_json::json!({"code": code, "name": code, "cuQuantity": 100.0, "weightBps": weight_bps});
+        let holdings = [vec![row("000660", 10_000)], vec![row("000660", 5_000), row(held.as_str(), 5_000)]];
+        for (day, holdings) in days.into_iter().zip(holdings) {
+            let folder = pdf_dir.join("pdf").join(day.yyyymmdd());
+            std::fs::create_dir_all(&folder).unwrap();
+            let pdf = serde_json::json!({"schemaVersion": 1, "code": etf.as_str(), "asOf": day.to_string(), "holdings": holdings});
+            std::fs::write(folder.join("444200.json"), pdf.to_string()).unwrap();
+            let shares = serde_json::json!({"schemaVersion": 1, "date": day.to_string(), "rows": [{"code": etf.as_str(), "name": "시험액티브", "listedShares": 100, "aumWon": 1_000, "marketCapWon": 1_000, "nav": 10.0, "closePrice": 10, "tradingValueWon": 1}]});
+            std::fs::write(shares_dir.join("days").join(format!("{}.json", day.yyyymmdd())), shares.to_string()).unwrap();
+        }
+
+        let store_path = tmp.path().join("screener.duckdb");
+        let writer = Store::open(&store_path).unwrap();
+        writer.replace_listing(&[ScreenerListing { code: held, name: "삼성전자".into(), listed_on: Some(days[0]), excludable_as: vec![], market: crate::api::Market::Kospi, listed_shares: NonZeroU64::new(1_000) }]).unwrap();
+        writer.extend_calendar(&days).unwrap();
+        let price = Price::from_centi(1_000).unwrap();
+        let bar = |day| DayBar { day, ohlcv: Ohlcv::try_new(price, price, price, price, Volume(1)).unwrap(), traded: MillionWon(1) };
+        writer.write(&[Write::Replace { code: held, bars: days.map(bar).to_vec() }]).unwrap();
+        writer.set_last_day(days[1]).unwrap();
+        drop(writer);
+
+        let listed = |codes: &[StockCode]| {
+            Directory::build(codes.iter().map(|&code| SymbolInfo { symbol: Symbol::Stock(code), name: code.as_str().into(), kind: SymbolKind::Etf, market: Market::Kospi, nxt_enabled: false }).collect())
+        };
+        let symbols = Arc::new(SymbolDirectory::default());
+        symbols.replace(listed(&[etf]));
+        let clock = Clock::frozen(kst(KstDate::new(2026, 11, 19).unwrap(), 11, 0, 0));
+        let state = application(ApplicationInputs {
+            rest: KiwoomRest::new(Arc::new(RejectTransport), KiwoomAuth::keyless(None), clock.clone()),
+            clock,
+            symbols: symbols.clone(),
+            db: AppDb::test_at(&tmp.path().join("vally.db")).await,
+            screener_store: Store::open(&store_path).unwrap(),
+            stream: (KiwoomStream::detached().0, tokio::sync::mpsc::channel(1).1),
+            static_dir: tmp.path().to_path_buf(),
+            screener_update_on_connect: false,
+        });
+        state.etf.read_folders(Some(&pdf_dir), Some(&shares_dir)).await;
+
+        let ownership = ownership::OwnershipCache::default();
+        let moves = daily_moves::DailyMovesCache::default();
+        let codes = std::collections::HashSet::from([held]);
+        for _ in 0..2 {
+            assert!(ownership::stock_ownership(&*state, &ownership, held).await.unwrap().ownership.is_some());
+            assert_eq!(daily_moves::stock_news(&*state, &moves, &codes, Some(days[0])).await.items.len(), 1);
+        }
+
+        symbols.replace(listed(&[]));
+        let owned_after = ownership::stock_ownership(&*state, &ownership, held).await.unwrap().ownership;
+        symbols.replace(listed(&[etf]));
+        for _ in 0..2 {
+            assert_eq!(daily_moves::stock_news(&*state, &moves, &codes, Some(days[0])).await.items.len(), 1);
+        }
+        symbols.replace(listed(&[]));
+        let news_after = daily_moves::stock_news(&*state, &moves, &codes, Some(days[0])).await.items;
+
+        assert_eq!((owned_after, news_after), (None, Vec::new()));
     }
 }

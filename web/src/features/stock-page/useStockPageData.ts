@@ -42,7 +42,7 @@ function closesQuery(symbol: SymbolCode, venue: StockVenue | null, span: CloseSp
   };
 }
 
-export const useFiveYearCloses = (code: SymbolCode, venue: StockVenue) => useQuery(closesQuery(code, venue, "five-years"));
+export const useFiveYearCloses = (code: SymbolCode, venue: StockVenue, enabled = true) => useQuery({ ...closesQuery(code, venue, "five-years"), enabled });
 
 export const useIndexCloses = (symbol: SymbolCode, span: CloseSpan) => useQuery({ ...closesQuery(symbol, null, span), placeholderData: keepPreviousData });
 
@@ -75,7 +75,6 @@ export function useInvestorYear(code: SymbolCode) {
     staleTime: STALE_MS,
   });
 }
-
 export function useForeignWeights(code: SymbolCode) {
   const visitor = useIsVisitor();
   const { today, from } = useYearSpan();

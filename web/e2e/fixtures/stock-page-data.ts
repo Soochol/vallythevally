@@ -34,6 +34,10 @@ export const STORY: StockStory = {
   type: "숫자가 받쳐 주는 상승",
   title: "HBM 공급이 늘면서 분기 이익이 다시 커졌습니다",
   lead: "3분기 영업이익은 1년 전보다 늘었습니다. 다만 늘어난 이익이 내년까지 이어질지는 공급 계약에 달려 있습니다.",
+  why: null,
+  yearScenes: [],
+  fiveYearScenes: [],
+  questions: [],
   up: [
     { title: "HBM 공급 계약을 맺었다", text: "11월 5일 고객사와 공급 계약을 맺었다고 알렸습니다.", status: "확인됨", sources: ["N1", "D1"] },
     { title: "분기 이익이 늘었다", text: "3분기 영업이익이 2분기보다 늘었습니다.", status: "확인됨", sources: ["F4"] },
@@ -59,6 +63,25 @@ export const STORY: StockStory = {
     { id: "N3", kind: "article", label: "경쟁사, 메모리 공장 증설", date: "2026-10-31", press: "합성신문", article: { date: "2026-10-31", seq: "0004", pressCode: "04", categoryCode: "10" } },
     { id: "D1", kind: "filing", label: "단일판매·공급계약체결", date: "2026-11-05", press: "코스피공시", article: { date: "2026-11-05", seq: "0003", pressCode: "03", categoryCode: "20" } },
   ],
+};
+
+export const SCENED_STORY: StockStory = {
+  ...STORY,
+  why: "이익은 메모리 값이 올라 늘었고 주가도 공급 계약 소식에 함께 올랐습니다.",
+  yearScenes: [
+    { from: "2025-11-10", name: "공급 기대", title: "처음에는 공급이 늘 것이라는 기대가 컸습니다", happened: "고객사 시험을 통과했다는 보도가 나왔습니다.", thought: "새 메모리로 더 벌겠다", sources: ["N1"] },
+    { from: "2026-04-01", name: "경쟁 걱정", title: "그러다 경쟁사가 공장을 늘린다는 소식이 나왔습니다", happened: "경쟁사가 새 공장을 짓겠다고 밝혔습니다.", thought: "공급이 너무 많아지겠다", sources: ["N3"] },
+    { from: "2026-08-03", name: "계약 확인", title: "이후 공급 계약이 확인됐습니다", happened: "11월 5일 공급 계약을 공시했습니다.", thought: "기대가 숫자로 나온다", sources: ["N1", "D1"] },
+  ],
+  fiveYearScenes: [
+    { from: "2022-01-03", name: "업황 둔화", title: "메모리 값이 내리며 이익이 줄었습니다", happened: "2023년에는 한 해 적자를 냈습니다.", thought: "바닥을 알 수 없다", sources: ["N2"] },
+    { from: "2024-01-02", name: "회복", title: "이후 이익이 다시 늘었습니다", happened: "분기 영업이익이 이어서 늘었습니다.", thought: "좋은 때가 돌아왔다", sources: ["N1"] },
+  ],
+  questions: [
+    { title: "4분기 이익", when: "2027년 1월 말", known: "3분기 영업이익은 107.4조원입니다.", unknown: "4분기에도 늘었는지는 아직 발표되지 않았습니다.", sources: ["F4"] },
+    { title: "추가 공급 계약", when: "날짜 미정", known: "11월 5일 첫 계약을 맺었습니다.", unknown: "다음 계약의 규모는 알려지지 않았습니다.", sources: ["N1"] },
+  ],
+  up: [], down: [], events: [], watch: [], breaks: [],
 };
 
 const FACTS: Fundamentals = {
