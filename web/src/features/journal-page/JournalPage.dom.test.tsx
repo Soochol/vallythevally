@@ -439,9 +439,12 @@ test("증권사가 안 주는 지난 날이 있으면 빈 화면만 두지 않�
 });
 
 const HELD_ACCOUNT = "kiwoom:5000000100";
+const RANGE_ACCOUNT = "kis:12345678-01";
 const TODAY = "2026-12-24";
 const YESTERDAY = "2026-12-23";
 const OLDER = "2026-12-22";
+const SPLIT_DAY = "2026-11-30";
+const AFTER_SPLIT = "2026-12-01";
 const RECEIVING = "체결 내역을 불러오는 중";
 const NO_TRADES = /거래 없음|거래가 없습니다|청산한 거래가 없습니다|완료된 거래가 없습니다/;
 
@@ -458,7 +461,7 @@ interface Held {
   fail(): Promise<void>;
 }
 
-function installRuntime() {
+function installRuntime(account: string) {
   const waiting: Held[] = [];
   const executionHistory = (accountRef: string, [from, to]: readonly [string, string]) =>
     new Promise<BrokerExecutionHistory>((resolve, reject) => {
@@ -481,10 +484,10 @@ function installRuntime() {
     });
   const status: OrdersStatus = {
     state: "on",
-    accountRef: HELD_ACCOUNT,
-    accountTail: "00",
+    accountRef: account,
+    accountTail: account.slice(-2),
     message: "",
-    accounts: [{ keyId: "k1", broker: "kiwoom", alias: "주계좌", market: true, state: "on", accountRef: HELD_ACCOUNT, accountTail: "00" }],
+    accounts: [{ keyId: "k1", broker: account === RANGE_ACCOUNT ? "kis" : "kiwoom", alias: "주계좌", market: true, state: "on", accountRef: account, accountTail: account.slice(-2) }],
   };
   vi.spyOn(ordersStart, "ordersRuntime").mockReturnValue({
     orders: { status: async () => status, executionHistory },
@@ -538,11 +541,11 @@ describe("받은 만큼 보이는 매매 복기", () => {
     vi.restoreAllMocks();
   });
 
-  async function save(day: string, executions: readonly TradingExecution[]) {
+  async function save(day: string, executions: readonly TradingExecution[], account = HELD_ACCOUNT) {
     const { useAccountStore } = await import("../../stores/account");
     const { ANONYMOUS_ACCOUNT_BUCKET } = historyCache;
     expect(useAccountStore.getState().status).toBeNull();
-    await store.putConfirmed(ANONYMOUS_ACCOUNT_BUCKET, await opaqueAccountRef(HELD_ACCOUNT), day, TODAY, executions);
+    await store.putConfirmed(ANONYMOUS_ACCOUNT_BUCKET, await opaqueAccountRef(account), day, TODAY, executions);
   }
 
   function pastWeekdays() {
@@ -554,8 +557,13 @@ describe("받은 만큼 보이는 매매 복기", () => {
     for (const day of pastWeekdays()) if (!asked.includes(day)) await save(day, []);
   }
 
-  function open(phone = false) {
-    const runtime = installRuntime();
+  async function splitPastIntoTwoAsks() {
+    useUiStore.getState().setOrderSettings({ ...useUiStore.getState().prefs.orderSettings, account: RANGE_ACCOUNT });
+    await save(SPLIT_DAY, [], RANGE_ACCOUNT);
+  }
+
+  function open(phone = false, account = HELD_ACCOUNT) {
+    const runtime = installRuntime(account);
     const view = phone ? renderPhoneJournal() : renderWithProviders(<JournalPage />, { route: "/journal" });
     const queryKey = TRADING_EXECUTION_HISTORY_QUERY_KEY;
     const complete = () =>
@@ -617,13 +625,12 @@ describe("받은 만큼 보이는 매매 복기", () => {
     });
 
     test("받은 날을 저장하지 못해 남은 날이 줄지 않으면 받는 중에 머물지 않고 다시 시도를 보인다", async () => {
+      await splitPastIntoTwoAsks();
       store = { ...store, putConfirmed: async () => false, putConfirmedBatch: async () => 0 };
-      const { waiting, view } = open(phone);
+      const { next, view } = open(phone, RANGE_ACCOUNT);
       const settled = () => screen.queryAllByRole("button", { name: /다시 시도/ }).length > 0;
-      for (let asked = 0; asked < 40; asked += 1) {
-        await waitFor(() => expect(waiting.length).toBeGreaterThan(0), { interval: 5 });
-        await waiting.shift()!.answer();
-      }
+      await (await next(AFTER_SPLIT)).answer();
+      await (await next(AFTER_SPLIT)).answer();
       await waitFor(() => expect(view.client.isFetching({ queryKey: TRADING_EXECUTION_HISTORY_QUERY_KEY })).toBe(0));
 
       await waitFor(() => expect(settled()).toBe(true));
@@ -644,11 +651,12 @@ describe("받은 만큼 보이는 매매 복기", () => {
 
   describe("체결 행 강조", () => {
     async function openSamsung(phone: boolean) {
+      await saveEmptyWeekdaysExcept([]);
       const page = open(phone);
       await page.answerAll({ [TODAY]: SAMSUNG });
-      const findTrade = (name: string, code: string) =>
+      const findTrade = async (name: string, code: string) =>
         phone
-          ? within(screen.getByTestId("phone-journal-trade-list")).findByText(name)
+          ? within(await screen.findByTestId("phone-journal-trade-list")).findByText(name)
           : screen.findByTestId(`journal-trade-row-${code}`);
       fireEvent.click(await findTrade("삼성전자", "005930"));
       const fillRows = () => Array.from(document.querySelectorAll(phone ? ".phone-jrn-fills-table tbody tr" : ".jrn-fills tbody tr"));
@@ -714,10 +722,9 @@ describe("받은 만큼 보이는 매매 복기", () => {
     const pnlText = () => screen.getByTestId("journal-summary-band").textContent;
 
     test("한 번에 받는 20일을 넘으면 페이지가 남은 날을 이어 받아 끝낸다", async () => {
-      const asked = pastWeekdays().slice(-20);
-      const oldest = asked[0]!;
-      await saveEmptyWeekdaysExcept(asked);
-      const { answerAll, view } = open();
+      const [oldest] = computeHistoryQueryRange(useJournalStore.getState().period, TODAY)!;
+      await splitPastIntoTwoAsks();
+      const { answerAll, view } = open(false, RANGE_ACCOUNT);
       await answerAll({ [TODAY]: SAMSUNG, [oldest]: NAVER_BUY });
       await waitFor(() => expect(screen.queryByTestId("journal-sync-status")).toBeNull());
 

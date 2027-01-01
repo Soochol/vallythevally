@@ -9,6 +9,7 @@ import * as api from "../../api/customIndicators";
 import type { Condition } from "../../api/generated/Condition";
 import * as screenerApi from "../../api/screener";
 import type { IndicatorConfig } from "../../chart/settings";
+import { DEFAULT_CODE_PANEL_LAYOUT, useCodePanelLayout } from "../../persist/codePanelLayout";
 import { useCodePanel, type IndicatorCodeTarget } from "../../stores/codePanel";
 import { resetCustomIndicators } from "../../stores/customIndicatorLibrary";
 import { ensureCustomIndicators, MAX_CUSTOM_INDICATORS, saveEntry, useCustomIndicators } from "../../stores/customIndicators";
@@ -63,6 +64,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   useCodePanel.getState().close();
+  useCodePanelLayout.setState(DEFAULT_CODE_PANEL_LAYOUT);
   cleanup();
   vi.restoreAllMocks();
   usePersistStore.setState({ phase: { kind: "restoring" } });
@@ -124,6 +126,10 @@ const press = async (name: string | RegExp) => {
   await act(async () => void fireEvent.click(screen.getByRole("button", { name })));
 };
 const restore = () => act(async () => void fireEvent.click(within(screen.getByRole("dialog", { name: "지표 불러오기" })).getByRole("button", { name: "되돌리기" })));
+const pressMine = async (name: string) => {
+  const mine = screen.getByRole("region", { name: "내 지표" });
+  await act(async () => void fireEvent.click(within(mine).getByRole("button", { name })));
+};
 const names = () => useCustomIndicators.getState().entries.map((entry) => entry.name);
 
 it("불러오기에서 차트에 없던 기본 지표를 고르면 차트에 넣으면서 열고, 닫아도 남는다", async () => {
@@ -137,18 +143,25 @@ it("불러오기에서 차트에 없던 기본 지표를 고르면 차트에 넣
   expect(names()).toEqual([]);
 });
 
-it("불러오기에서 내 지표를 복사하고 지우고 되돌리며, 지금 연 지표를 지우면 빈 새 지표로 남는다", async () => {
+it("불러오기에서 내 지표를 복사하고, 복사본을 지우고 되돌린다", async () => {
   await saveEntry({ id: "mine", name: "내 것", source: SOURCE, description: "설명", look: { place: null, plots: [] } });
   await open({ kind: "mine", indicatorId: "mine", configId: null, chart: CELL, beside: CELL });
   await press("불러오기");
-  await press("내 것 복사");
+  await pressMine("내 것 복사");
   await waitFor(() => expect([...names()].sort()).toEqual(["내 것", "내 것 복사본"]));
-  await press("내 것 복사본 지우기");
+  await pressMine("내 것 복사본 지우기");
   await waitFor(() => expect(names()).toEqual(["내 것"]));
   await restore();
   await waitFor(() => expect([...names()].sort()).toEqual(["내 것", "내 것 복사본"]));
+});
 
-  await press("내 것 지우기");
+it("불러오기에서 지금 연 지표를 지우면 빈 새 지표로 남고, 되돌리면 목록에 다시 생긴다", async () => {
+  await saveEntry({ id: "mine", name: "내 것", source: SOURCE, description: "설명", look: { place: null, plots: [] } });
+  await saveEntry({ id: "copy", name: "내 것 복사본", source: SOURCE, description: "설명", look: { place: null, plots: [] } });
+  useCodePanelLayout.setState({ dictionaryOpen: false });
+  await open({ kind: "mine", indicatorId: "mine", configId: null, chart: CELL, beside: CELL });
+  await press("불러오기");
+  await pressMine("내 것 지우기");
   await waitFor(() => expect(names()).toEqual(["내 것 복사본"]));
   expect(target()).toMatchObject({ kind: "new" });
   expect((await screen.findByLabelText<HTMLInputElement>("지표 이름")).value).toBe("새 지표");
