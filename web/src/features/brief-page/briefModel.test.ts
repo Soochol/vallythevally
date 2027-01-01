@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { MarketBriefEvent } from "../../api/generated/MarketBriefEvent";
-import { dateParam, dayTitle, eventMarks, gaugeText, movedText, plotPaths, scheduleWeeks, shadeOf, sourceLabel, wonText } from "./briefModel";
+import { dateParam, dayTitle, flowPlot, gaugeText, scheduleDays, shadeOf, shortDay, sourceLabel, valueNear, wonText } from "./briefModel";
 
 const event = (day: string, name: string): MarketBriefEvent => ({ day, time: "08:00", name, region: "한국", major: false });
 
@@ -11,13 +11,9 @@ describe("시황 화면 계산", () => {
     expect(dateParam("30일")).toBeNull();
   });
 
-  test("일정은 월요일을 경계로 이번 주와 다음 주로 나누고 빈 주는 뺀다", () => {
-    const weeks = scheduleWeeks([event("2026-12-30", "가"), event("2026-12-30", "나"), event("2027-01-03", "다"), event("2027-01-04", "라")], "2027-01-03");
-    expect(weeks.map(({ name, days }) => [name, days.map(({ day, events }) => [day, events.length])])).toEqual([
-      ["이번 주", [["2026-12-30", 2], ["2027-01-03", 1]]],
-      ["다음 주", [["2027-01-04", 1]]],
-    ]);
-    expect(scheduleWeeks([event("2027-01-04", "라")], "2026-12-28").map(({ name }) => name)).toEqual(["다음 주"]);
+  test("일정은 날짜별로 묶는다", () => {
+    const days = scheduleDays([event("2026-12-30", "가"), event("2026-12-30", "나"), event("2027-01-03", "다")]);
+    expect(days.map(({ day, events }) => [shortDay(day), events.length])).toEqual([["12월 30일 수", 2], ["1월 3일 일", 1]]);
   });
 
   test("금리는 %p로, 나머지는 등락률로 적는다", () => {
@@ -30,26 +26,32 @@ describe("시황 화면 계산", () => {
     expect([wonText(16_003), wonText(-4_798), wonText(20_000), wonText(0.2)]).toEqual(["+1조 6,003억원", "−4,798억원", "+2조원", "0억원"]);
   });
 
-  test("테마는 오른 종목 수를 적고 모두 같은 방향이면 모두라고 적는다", () => {
-    const reason = { theme: "가", percent: 1, text: "", sources: [] };
-    expect(movedText({ ...reason, rising: 4, falling: 0, total: 4 })).toBe("4종목 모두 오름");
-    expect(movedText({ ...reason, rising: 0, falling: 4, total: 4 })).toBe("4종목 모두 내림");
-    expect(movedText({ ...reason, rising: 1, falling: 2, total: 4 })).toBe("4종목 중 1 오름");
-  });
-
   test("다른 날의 기사에는 날짜를 붙인다", () => {
     const source = { id: "N1", label: "제목", date: "2026-12-29", time: "20:20", press: "합성일보", article: { date: "2026-12-29", seq: "1", pressCode: "1", categoryCode: "1" } };
     expect(sourceLabel(source, "2026-12-29")).toBe("합성일보 20:20");
     expect(sourceLabel(source, "2026-12-30")).toBe("합성일보 12/29 20:20");
   });
 
+  const flow = (opened: number, path: [number, number][], ...times: string[]) => ({ opened, lines: [{ name: "가", percent: 0, path }], beats: times.map((time) => ({ time, text: time, sources: [] })) });
+
   test("장 밖의 시각은 그래프에 표시하지 않고 붙은 번호는 한 줄 내린다", () => {
-    expect(eventMarks(["08:59", "09:00", "09:29", "09:30", "15:30", "15:31"]).map(({ number, lowered }) => [number, lowered])).toEqual([[2, false], [3, false], [4, true], [5, false]]);
+    const { marks } = flowPlot(flow(540, [[0, 1], [390, -1]], "08:59", "09:00", "09:29", "09:30", "15:30", "15:31"));
+    expect(marks.map(({ number, lowered }) => [number, lowered])).toEqual([[2, false], [3, false], [4, true], [5, false]]);
+  });
+
+  test("자정을 넘기는 미국장도 시작부터 차례로 놓는다", () => {
+    const { marks, axis } = flowPlot(flow(1410, [[0, 1], [390, -1]], "23:30", "02:45", "06:00"));
+    expect(marks.map(({ share }) => share)).toEqual([0, 50, 100]);
+    expect(axis).toEqual(["23:30", "01:40", "03:50", "06:00"]);
   });
 
   test("선은 0을 늘 포함한 높이에 그리고 색은 많이 움직일수록 짙다", () => {
-    expect(plotPaths([{ points: [[540, 1], [930, -1]] }])).toEqual({ zero: 50, paths: ["M0.00 0.00L100.00 100.00"] });
-    expect(plotPaths([{ points: [[540, 1], [930, 2]] }]).zero).toBe(100);
+    expect(flowPlot(flow(540, [[0, 1], [390, -1]]))).toMatchObject({ zero: 50, paths: ["M0.00 0.00L100.00 100.00"] });
+    expect(flowPlot(flow(540, [[0, 1], [390, 2]])).zero).toBe(100);
     expect([shadeOf(0), shadeOf(-1), shadeOf(30)]).toEqual([8, 19, 70]);
+  });
+
+  test("가리킨 시각에 가장 가까운 값을 읽는다", () => {
+    expect([valueNear([[0, 1], [5, 2]], 3), valueNear([], 3)]).toEqual([2, null]);
   });
 });

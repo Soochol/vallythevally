@@ -15,29 +15,26 @@ import "./briefPage.css";
 const DATE_PARAM = "date";
 const SLOT_PARAM = "slot";
 
-function BriefBoard({ brief: { board, date } }: { readonly brief: MarketBrief }) {
+function BriefBoard({ brief: { board } }: { readonly brief: MarketBrief }) {
   switch (board.slot) {
     case "06":
-      return <MorningBoard board={board} date={date} />;
+      return <MorningBoard board={board} />;
     case "16":
       return <ClosingBoard board={board} />;
     case "20":
-      return <EveningBoard board={board} date={date} />;
+      return <EveningBoard board={board} />;
   }
 }
 
 function BriefBody({ brief }: { readonly brief: MarketBrief }) {
-  const { time, question } = BRIEF_SLOTS.find(({ slot }) => slot === brief.board.slot)!;
   return (
     <BriefArticles brief={brief}>
       <header className="brief-head">
-        <p className="brief-note">{question}</p>
         <h2 className="page-frame-title">{brief.headline}</h2>
-        <ol>{brief.lines.map((line) => <li key={line.text}>{line.text} <Sources ids={line.sources} /></li>)}</ol>
-        <p className="brief-note">{time} 기준 · 근거 기사와 공시 {brief.sources.length}건</p>
+        <p>{brief.summary.text} <Sources ids={brief.summary.sources} /></p>
       </header>
       <BriefBoard brief={brief} />
-      <footer className="brief-note">기사와 공시, 시세를 바탕으로 쓴 글입니다. 투자 권유가 아닙니다.</footer>
+      <footer className="brief-note">근거 기사와 공시 {brief.sources.length}건 · 기사와 공시, 시세를 바탕으로 쓴 글입니다. 투자 권유가 아닙니다.</footer>
     </BriefArticles>
   );
 }
@@ -51,7 +48,7 @@ export function BriefPage() {
     if (answer.isPending) return <Skeleton label="시황을 불러오는 중" rows={6} />;
     if (answer.data === undefined) return <ErrorState message="시황을 불러오지 못했습니다" retry={() => void answer.refetch()} />;
     const { date, previous, next, briefs } = answer.data;
-    if (date === null) return <EmptyState title="아직 나온 시황이 없습니다">거래일마다 06:00, 16:00, 20:00에 그날의 시황을 정리합니다.</EmptyState>;
+    if (date === null) return <EmptyState title="아직 나온 시황이 없습니다">거래일마다 07:00, 16:00, 20:00에 그날의 시황을 정리합니다.</EmptyState>;
     const shown = shownBrief(briefs, params.get(SLOT_PARAM));
     return (
       <div className="brief-page" data-testid="brief-page">

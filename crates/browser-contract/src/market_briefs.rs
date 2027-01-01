@@ -14,29 +14,12 @@ pub enum MarketBriefUnit {
     Dollar,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub enum MarketBriefMarket {
-    Kospi,
-    Kosdaq,
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[ts(export)]
 pub struct MarketBriefSentence {
     pub text: String,
     pub sources: Vec<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[ts(export)]
-pub struct MarketBriefNews {
-    pub text: String,
-    pub theme: Option<String>,
-    pub source: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -84,7 +67,7 @@ pub struct MarketBriefGauge {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[ts(export)]
-pub struct MarketBriefUsStock {
+pub struct MarketBriefMove {
     pub name: String,
     pub percent: f64,
 }
@@ -95,16 +78,16 @@ pub struct MarketBriefUsStock {
 pub struct MarketBriefUsSector {
     pub name: String,
     pub percent: f64,
-    pub stocks: Vec<MarketBriefUsStock>,
+    pub stocks: Vec<MarketBriefMove>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[ts(export)]
-pub struct MarketBriefMover {
-    pub name: String,
-    pub percent: Option<f64>,
+pub struct MarketBriefCause {
+    pub title: String,
     pub text: String,
+    pub us: Vec<MarketBriefMove>,
     pub sources: Vec<String>,
 }
 
@@ -113,8 +96,8 @@ pub struct MarketBriefMover {
 #[ts(export)]
 pub struct MarketBriefLinked {
     pub title: String,
-    pub news: String,
-    pub also: String,
+    pub text: String,
+    pub us: Vec<MarketBriefMove>,
     pub stocks: Vec<MarketBriefStock>,
     pub sources: Vec<String>,
 }
@@ -122,38 +105,32 @@ pub struct MarketBriefLinked {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[ts(export)]
-pub struct MarketBriefMorning {
-    pub session: KstDate,
-    pub overnight: bool,
-    pub us: MarketBriefSentence,
-    pub gauges: Vec<MarketBriefGauge>,
-    pub sectors: Vec<MarketBriefUsSector>,
-    pub standouts: Vec<MarketBriefUsSector>,
-    pub movers: Vec<MarketBriefMover>,
-    pub news: Vec<MarketBriefNews>,
-    pub linked: Vec<MarketBriefLinked>,
-    pub schedule: Vec<MarketBriefEvent>,
+pub struct MarketBriefIssue {
+    pub title: String,
+    pub text: String,
+    pub themes: Vec<MarketBriefMove>,
+    pub stocks: Vec<MarketBriefStock>,
+    pub sources: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[ts(export)]
-pub struct MarketBriefMarketDay {
-    pub level: f64,
-    pub percent: f64,
-    pub rising: u32,
-    pub falling: u32,
-    pub upper_limit: u32,
-    pub path: Vec<(u16, f64)>,
+pub struct MarketBriefNote {
+    pub title: String,
+    pub text: String,
+    pub themes: Vec<MarketBriefMove>,
+    pub sources: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[ts(export)]
-pub struct MarketBriefInvestorPoint {
-    pub minute: u16,
-    pub foreign_eok: f64,
-    pub institution_eok: f64,
+pub struct MarketBriefVoice {
+    pub name: String,
+    pub firm: String,
+    pub text: String,
+    pub sources: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -168,13 +145,61 @@ pub struct MarketBriefMoment {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[ts(export)]
-pub struct MarketBriefReason {
-    pub theme: String,
+pub struct MarketBriefLine {
+    pub name: String,
+    pub percent: f64,
+    pub path: Vec<(u16, f64)>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export)]
+pub struct MarketBriefFlow {
+    pub opened: u16,
+    pub lines: Vec<MarketBriefLine>,
+    pub beats: Vec<MarketBriefMoment>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export)]
+pub struct MarketBriefMorning {
+    pub session: KstDate,
+    pub overnight: bool,
+    pub priced: KstDate,
+    pub gauges: Vec<MarketBriefGauge>,
+    pub why: Vec<MarketBriefCause>,
+    pub linked: Vec<MarketBriefLinked>,
+    pub flow: MarketBriefFlow,
+    pub sectors: Vec<MarketBriefUsSector>,
+    pub standouts: Vec<MarketBriefUsSector>,
+    pub voices: Vec<MarketBriefVoice>,
+    pub rest: Vec<MarketBriefNote>,
+    pub schedule: Vec<MarketBriefEvent>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export)]
+pub struct MarketBriefMarketDay {
+    pub level: f64,
     pub percent: f64,
     pub rising: u32,
     pub falling: u32,
-    pub total: u32,
-    pub text: String,
+    pub upper_limit: u32,
+    pub individual_eok: f64,
+    pub foreign_eok: f64,
+    pub institution_eok: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export)]
+pub struct MarketBriefSurge {
+    pub code: SymbolCode,
+    pub name: String,
+    pub percent: f64,
+    pub text: Option<String>,
     pub sources: Vec<String>,
 }
 
@@ -194,11 +219,10 @@ pub struct MarketBriefCooledStock {
 pub struct MarketBriefClosingBell {
     pub kospi: MarketBriefMarketDay,
     pub kosdaq: MarketBriefMarketDay,
-    pub flow: MarketBriefSentence,
-    pub investors: Vec<MarketBriefInvestorPoint>,
-    pub events: Vec<MarketBriefMoment>,
-    pub reasons: Vec<MarketBriefReason>,
-    pub cooled: MarketBriefSentence,
+    pub flow: MarketBriefFlow,
+    pub issues: Vec<MarketBriefIssue>,
+    pub rest: Vec<MarketBriefNote>,
+    pub surges: Vec<MarketBriefSurge>,
     pub cooled_stocks: Vec<MarketBriefCooledStock>,
 }
 
@@ -207,9 +231,8 @@ pub struct MarketBriefClosingBell {
 #[ts(export)]
 pub struct MarketBriefStreak {
     pub theme: String,
-    pub days: i32,
+    pub days: u32,
     pub percent: f64,
-    pub daily: Vec<Option<f64>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -219,7 +242,6 @@ pub struct MarketBriefTurned {
     pub theme: String,
     pub before: f64,
     pub now: f64,
-    pub daily: Vec<Option<f64>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -235,16 +257,6 @@ pub struct MarketBriefEveningStock {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[ts(export)]
-pub struct MarketBriefTotals {
-    pub market: MarketBriefMarket,
-    pub individual_eok: f64,
-    pub foreign_eok: f64,
-    pub institution_eok: f64,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[ts(export)]
 pub struct MarketBriefBuying {
     pub name: String,
     pub days: u32,
@@ -255,18 +267,13 @@ pub struct MarketBriefBuying {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[ts(export)]
 pub struct MarketBriefEvening {
-    pub streak: MarketBriefSentence,
+    pub issues: Vec<MarketBriefIssue>,
+    pub rest: Vec<MarketBriefNote>,
     pub streaks: Vec<MarketBriefStreak>,
     pub turned: Vec<MarketBriefTurned>,
-    pub evening: MarketBriefSentence,
-    pub evening_stocks: Vec<MarketBriefEveningStock>,
-    pub flows: MarketBriefSentence,
-    pub totals: Vec<MarketBriefTotals>,
     pub foreign_buying: Vec<MarketBriefBuying>,
     pub institution_buying: Vec<MarketBriefBuying>,
-    pub filings: Vec<MarketBriefNews>,
-    pub news: Vec<MarketBriefNews>,
-    pub next: MarketBriefSentence,
+    pub evening_stocks: Vec<MarketBriefEveningStock>,
     pub schedule: Vec<MarketBriefEvent>,
 }
 
@@ -288,7 +295,7 @@ pub enum MarketBriefBoard {
 pub struct MarketBrief {
     pub date: KstDate,
     pub headline: String,
-    pub lines: Vec<MarketBriefSentence>,
+    pub summary: MarketBriefSentence,
     pub board: MarketBriefBoard,
     pub sources: Vec<MarketBriefSource>,
 }

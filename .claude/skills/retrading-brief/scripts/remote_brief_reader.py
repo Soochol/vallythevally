@@ -195,6 +195,21 @@ def explained_moves(day, last):
     return list(found.values())
 
 
+def with_moves(news, explained):
+    moves = {(item["seq"], item["pressCode"]): item["moves"] for item in explained}
+    listed = {(item["seq"], item["pressCode"]) for item in news}
+    return [{**item, "moves": moves.get((item["seq"], item["pressCode"]), {})} for item in news] + [item for item in explained if (item["seq"], item["pressCode"]) not in listed]
+
+
+def symbol_news(request):
+    found = {}
+    for code in request["symbols"]:
+        page = api(request["port"], "news?" + urllib.parse.urlencode({"date": request["date"], "symbol": code}))
+        found[code] = [item for item in (page or {"items": []})["items"] if item["date"] == request["date"] and item["time"][:5] <= request["last"]]
+        time.sleep(PAGE_GAP_SECS)
+    return {"bySymbol": found}
+
+
 def investor_samples(day, last):
     found = {"kospi": [], "kosdaq": []}
     for sample in shared_lines("market-samples", day):
@@ -248,7 +263,8 @@ def collect(request):
     source["overview"]["today"] = overview(day)
     if slot == "16":
         leaders = shared_file("market-net-leaders", day)
-        source.update(news=explained_moves(day, last), investorPath=investor_samples(day, "16:00"), leaders=leaders["body"]["boards"] if leaders else [])
+        news = [*news_between(port, day, "12:00", last), *news_between(port, day, "09:00", "11:59")]
+        source.update(news=with_moves(news, explained_moves(day, last)), investorPath=investor_samples(day, "16:00"), leaders=leaders["body"]["boards"] if leaders else [])
         return source
     source["news"] = news_between(port, day, "15:30", last)
     return source
@@ -268,7 +284,7 @@ def article_bodies(request):
 def main():
     request = json.loads(sys.stdin.read())
     try:
-        answer = article_bodies(request) if "articles" in request else collect(request)
+        answer = article_bodies(request) if "articles" in request else symbol_news(request) if "symbols" in request else collect(request)
     except Unready as reason:
         answer = {"failed": str(reason)}
     print(json.dumps(answer, ensure_ascii=False))

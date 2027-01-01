@@ -116,7 +116,7 @@ _Avoid_: 트레이딩뷰, 클론
 _Avoid_: 주도주 리포트, 사례 연구, 종목 분석 리포트
 
 **시황**:
-하루 세 번(06:00 장전, 16:00 정규장 마감, 20:00 하루 마감) 그때까지 있었던 일을 한 장으로 정리해 보여 주는 페이지(`/brief`)와 그 글. 이미 일어난 일과 정해진 일정만 적고 예상·방향·매매 의견을 내지 않는다([ADR 0162](docs/adr/0162-market-brief-is-written-three-times-a-day-and-states-only-facts.md)).
+하루 세 번(07:00 장전, 16:00 정규장 마감, 20:00 하루 마감) 그때까지 있었던 일을 한 장으로 정리해 보여 주는 페이지(`/brief`)와 그 글. 이미 일어난 일과 정해진 일정만 적고 예상·방향·매매 의견을 내지 않는다([ADR 0162](docs/adr/0162-market-brief-is-written-three-times-a-day-and-states-only-facts.md)).
 _Avoid_: 장세, 시장환경, 전망, 브리핑
 
 **종목 분석 리포트**:
