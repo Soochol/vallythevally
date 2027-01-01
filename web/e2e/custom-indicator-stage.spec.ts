@@ -3,6 +3,7 @@ import type { CustomIndicator } from "../src/api/generated/CustomIndicator";
 import { cell, DEFAULT_LAYOUT_ID, expect, expectSaved, openChart, saveLayout, test, type Scenario } from "./harness";
 import { addDialog, legendCard, openAdd } from "./indicator-ui";
 import { layoutTrigger } from "./workspace-overview";
+import { fillCode } from "./code-editor";
 
 const panel = (page: Page) => page.getByRole("complementary", { name: "지표 코드 판" });
 const code = (page: Page) => panel(page).getByRole("textbox", { name: "지표 코드" });
@@ -122,7 +123,7 @@ test("담기만 한 줄도 값과 그래프가 보이고, 십자선을 옮기면
   library(scenario);
   await open(page);
   await startNew(page);
-  await code(page).fill('a = sma(close, 5)\nb = close > a\nplot(close - a, "차이")\nfill(a, sma(close, 20), "띠")');
+  await fillCode(code(page), 'a = sma(close, 5)\nb = close > a\nplot(close - a, "차이")\nfill(a, sma(close, 20), "띠")');
 
   const stored = valueOf(page, 1).locator("span");
   await expect(stored).toHaveText(/\d/);
@@ -157,7 +158,7 @@ test("담기만 한 줄도 값과 그래프가 보이고, 십자선을 옮기면
   await page.setViewportSize({ width: 1280, height: 720 });
   expect(await code(page).evaluate((content) => content.scrollWidth - content.closest(".cm-scroller")!.clientWidth)).toBeLessThanOrEqual(0);
 
-  await code(page).fill('a = sma(close, 5)\nplot(clos, "차이")');
+  await fillCode(code(page), 'a = sma(close, 5)\nplot(clos, "차이")');
   await expect(valueOf(page, 1)).toHaveAttribute("data-stale", "");
   await expect(stored).toHaveText(last);
   await expect(valueOf(page, 2)).toHaveAttribute("data-empty", "");
@@ -173,7 +174,7 @@ test("옆 막대의 지표 코드 단추는 처음에는 새 지표를, 그 뒤�
   await expect(code(page)).toBeVisible();
   await expect(railCode(page)).toHaveAttribute("aria-pressed", "true");
   expect(await onTop(railCode(page))).toBe(true);
-  await code(page).fill('plot(sma(close, 7), "일곱")');
+  await fillCode(code(page), 'plot(sma(close, 7), "일곱")');
   await expect(valueOf(page, 1).locator("span")).toHaveText(/\d/);
 
   await railCode(page).click();
