@@ -8,6 +8,8 @@
 - 합성 자료로 확인할 수 없는 키움 동작은 모의투자(`mockapi.kiwoom.com`)로 손으로 확인해도 된다. 모의 키는 프리뷰 서버가 쓰므로 그 서버를 거치고, 같은 키로 토큰을 따로 받지 않는다. 결과에는 "모의에서 확인"이라고 적는다. 절차는 [`docs/kiwoom-mock-trading.md`](docs/kiwoom-mock-trading.md)를 따른다.
 - 부하·타이밍 재현은 지연 주입·가짜 시계 같은 결정적 방법이나 그 실행에만 거는 제한으로 한다. 무한 루프, `stress` 도구, 같은 시험을 여러 벌 동시에 돌리는 식으로 PC 전체에 부하를 걸지 않는다. 수단은 [`docs/e2e-tests.md`](docs/e2e-tests.md)와 [`docs/development-builds.md`](docs/development-builds.md)를 따른다.
 - 큰 빌드 출력과 임시 파일은 작업 폴더 안에 둔다.
+- 메인 폴더(`git worktree list`의 첫 줄)는 항상 `main`에 두고 읽기만 한다. 조사 전에는 `git pull --ff-only`로 맞추고, 다른 브랜치는 전환하지 않고 `git show`·`git diff`로 읽는다.
+- 메인 폴더에서 시작한 세션은 파일을 고치기 전에 `.claude/worktrees/<이름>`에 worktree를 만들어 옮긴다. `cargo clean`이 지우는 `target` 안에는 새로 만들지 않는다.
 - PR은 `queue` 라벨을 붙여 머지 큐로 머지한다. 큐는 최신 main과 합쳐 CI(`ci-ok`)를 다시 돌린 뒤 머지한다. main에 직접 push하지 않는다.
 - 저장소 문서에는 지금 코드와 운영이 그런 것만 적는다. 누가 언제 승인했는지 같은 경위와 PR·리뷰 번호는 적지 않는다. 결정의 이유는 ADR에 적는다.
 - 코드에서 읽어 낼 수 있는 경로·형식·구조 설명 문서는 만들지 않는다. `docs/`에는 작업 규칙, 운영 절차, 외부 사실, 코드가 읽는 문서만 둔다. 문서에서 동작을 가리킬 때는 코드 위치를 적는다.
