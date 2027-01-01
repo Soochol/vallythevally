@@ -42,6 +42,7 @@ type Listing = Option<Arc<Directory>>;
 struct Published {
     catalog: Arc<Catalog>,
     listing: Listing,
+    revision: u64,
 }
 
 pub struct EtfBook {
@@ -85,7 +86,7 @@ fn same_listing(a: &Listing, b: &Listing) -> bool {
 impl Default for EtfBook {
     fn default() -> Self {
         let base = Catalog::embedded();
-        EtfBook { current: RwLock::new(Published { catalog: base.clone(), listing: None }), base, listing: None, holdings_read: AtomicBool::default(), state: Mutex::default(), pdf_dir: OnceLock::new(), revision: watch::Sender::default(), shares: super::shares::EtfSharesBook::default(), folder_reads: watch::Sender::default() }
+        EtfBook { current: RwLock::new(Published { catalog: base.clone(), listing: None, revision: 0 }), base, listing: None, holdings_read: AtomicBool::default(), state: Mutex::default(), pdf_dir: OnceLock::new(), revision: watch::Sender::default(), shares: super::shares::EtfSharesBook::default(), folder_reads: watch::Sender::default() }
     }
 }
 
@@ -95,11 +96,15 @@ impl EtfBook {
     }
 
     pub fn catalog(&self) -> Arc<Catalog> {
+        self.versioned_catalog().1
+    }
+
+    pub(super) fn versioned_catalog(&self) -> (u64, Arc<Catalog>) {
         let listing = self.listing();
         {
             let current = self.current.read().expect("ETF 목록 잠금");
             if same_listing(&current.listing, &listing) {
-                return current.catalog.clone();
+                return (current.revision, current.catalog.clone());
             }
         }
         self.publish()
@@ -117,10 +122,6 @@ impl EtfBook {
         &self.shares
     }
 
-    pub fn revision(&self) -> u64 {
-        *self.revision.borrow()
-    }
-
     pub fn watch_revision(&self) -> watch::Receiver<u64> {
         self.revision.subscribe()
     }
@@ -129,15 +130,17 @@ impl EtfBook {
         self.pdf_dir.get().map(PathBuf::as_path)
     }
 
-    fn publish(&self) -> Arc<Catalog> {
+    fn publish(&self) -> (u64, Arc<Catalog>) {
         let listing = self.listing();
         let merged = {
             let state = self.state.lock().expect("ETF 자료 잠금");
             Arc::new(self.base.overlaid(&state.funds, &state.domestic, &state.attempts, listing.as_deref()))
         };
-        *self.current.write().expect("ETF 목록 잠금") = Published { catalog: merged.clone(), listing };
-        self.revision.send_modify(|revision| *revision += 1);
-        merged
+        let mut current = self.current.write().expect("ETF 목록 잠금");
+        let revision = current.revision + 1;
+        *current = Published { catalog: merged.clone(), listing, revision };
+        self.revision.send_replace(revision);
+        (revision, merged)
     }
 
     fn latest_as_of(&self, code: StockCode) -> Option<KstDate> {

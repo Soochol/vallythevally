@@ -65,8 +65,7 @@ impl RecentActivityCache {
         let Some(dir) = st.etf().pdf_dir().map(PathBuf::from) else {
             return Arc::default();
         };
-        let catalog = st.etf().catalog();
-        let catalog_revision = st.etf().revision();
+        let (catalog_revision, catalog) = st.etf().versioned_catalog();
         let cached = self
             .entry
             .lock()
