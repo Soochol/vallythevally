@@ -333,6 +333,11 @@
 .hm-theme-head .hm-theme-rate { font-size: var(--fs-xl); font-weight: 600; }
 .hm-theme-head .hm-list-rename { flex: 0 1 240px; height: 34px; padding: 0 var(--menu-drop-row-x); border: 0; border-radius: 17px; background: var(--accent-soft); font-size: var(--fs-b); }
 .hm-theme-sub { color: var(--text-2); font-size: var(--fs-s); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hm-theme-watch { display: flex; flex: none; margin: 0 var(--s2) var(--s2) var(--menu-drop-row-x); }
+.hm-theme-watch > .hm-drop-btn { flex: 0 1 auto; min-width: 0; background: var(--accent-soft); font-size: var(--fs-s); }
+.hm-theme-watch > .hm-drop-btn:is(:hover, [aria-expanded="true"]) { background: color-mix(in srgb, var(--text) 16%, transparent); }
+.hm-theme-watch > .hm-drop-btn > svg { flex: none; }
+.hm-theme-watch > .hm-drop-btn > span { overflow: hidden; text-overflow: ellipsis; }
 .hm-theme-actions { display: flex; flex: none; flex-wrap: wrap; align-items: center; margin-bottom: var(--s2); }
 .hm-theme-actions .hm-drop-btn { padding-inline: var(--s3); font-size: var(--fs-s); }
 .hm-theme-reason { flex: none; padding: 0 var(--menu-drop-row-x) var(--s2); }

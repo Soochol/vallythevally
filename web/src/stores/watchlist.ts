@@ -31,7 +31,7 @@ import {
   sameWatchlists,
   type WatchRowRef,
 } from "../lib/watchlist";
-import { addWatchPackResult, type WatchPack } from "../lib/watchPacks";
+import { addWatchPackResult, type SymbolPack } from "../lib/watchPacks";
 import { useServerModeStore } from "../api/serverMode";
 import { useKeyPresenceStore, watchlistSymbolCap } from "./keyPresence";
 import type { ToastUndo } from "./selection";
@@ -56,7 +56,7 @@ interface WatchlistState {
   addAll(list: string, codes: readonly SymbolCode[]): { added: number; blocked: number; cap: number | null };
   remove(list: string, code: SymbolCode): void;
   put(list: string, code: SymbolCode, groupId: string, before?: SymbolCode | null): { outcome: PutOutcome; undo: WatchlistRemoval | null; cap: number | null };
-  applyWatchPack(list: string, pack: WatchPack, groupId: string): { changed: boolean; groupId: string | null; added: number; blocked: number; cap: number | null; undo: WatchlistRemoval | null };
+  applyWatchPack(list: string, pack: SymbolPack, groupId: string): { changed: boolean; groupId: string | null; added: number; blocked: number; cap: number | null; undo: WatchlistRemoval | null };
   createGroupWithSymbols(list: string, id: string, name: string, codes: readonly SymbolCode[]): { created: boolean; added: number; blocked: number; cap: number | null; undo: WatchlistRemoval | null };
   removeFromListWithUndo(list: string, code: SymbolCode): WatchlistRemoval | null;
   removeRowWithUndo(list: string, row: WatchRowRef): WatchlistRemoval | null;
