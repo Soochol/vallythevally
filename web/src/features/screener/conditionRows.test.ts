@@ -9,7 +9,7 @@ import { conditionSentence, conditionWords, mainNumber, withNumber } from "./con
 import { dayShape } from "./DayPicture";
 import { nearCount, nearText } from "./NearMisses";
 import { clauseNumbers, withoutConditions } from "./offConditions";
-import { pictureNameWidth } from "./pictureWidth";
+import { pictureColumnWidth } from "./pictureWidth";
 
 const high = (n: number): Condition => ({ kind: "new_high", period: "D", recentBars: 1, field: "high", n });
 const screenOf = (conditions: Condition[], orWithPrevious?: number[]): Screen => ({ id: "s", name: "s", markets: [], exclude: [], conditions, ...(orWithPrevious ? { orWithPrevious } : {}) });
@@ -73,7 +73,12 @@ test("그림의 끝점은 지금 가격이고 새 날이면 하루를 밀어 넣
 });
 
 test("창이 290px보다 좁으면 그림을 넣지 않는다", () => {
-  expect(pictureNameWidth(289, 120)).toBeNull();
-  expect(pictureNameWidth(360, 150)).toBe(97);
-  expect(pictureNameWidth(300, 220)).toBeNull();
+  expect(pictureColumnWidth(289, 120)).toBeNull();
+  expect(pictureColumnWidth(300, 220)).toBeNull();
+});
+
+test("그림 칸은 창을 넓혀도 80px에서 멈추고 좁으면 먼저 줄어든다", () => {
+  expect(pictureColumnWidth(300, 160)).toBe(59);
+  expect(pictureColumnWidth(360, 150)).toBe(80);
+  expect(pictureColumnWidth(900, 150)).toBe(80);
 });

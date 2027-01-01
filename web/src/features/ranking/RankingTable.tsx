@@ -6,6 +6,7 @@ import type { WindowId } from "../../layout/kinds";
 import { densitySpec } from "../../persist/density";
 import { useDensity } from "../../stores/ui";
 import { LIST_COLUMN_GAP, LIST_MARK_WIDTH } from "../list/listRow";
+import { LIST_LINE_WIDTH } from "../../layout/listMetrics";
 import { SymbolMark } from "../list/SymbolMark";
 import { useFitted } from "../list/useFitted";
 import { RankDayLine } from "./RankDayLine";
@@ -35,7 +36,6 @@ const ROW_INSET_PX = 4;
 
 const PARTS: readonly RankingPart[] = ["rank", "mark", "extra", "quote"];
 const LINED_PARTS: readonly RankingPart[] = ["rank", "mark", "line", "extra", "quote"];
-const NAME_WIDTH_BESIDE_LINE = "clamp(92px, calc(40cqw - 76px), 150px)";
 
 function Figure({ column, row }: { column: Column; row: RankingRow }) {
   const cell = column.cell(row);
@@ -169,8 +169,8 @@ export function RankingTable({ windowId = null, ranking, rows, activeRow, lined,
         <colgroup>
           {withRank && <col style={{ width: rowPadPx + RANK_WIDTH }} />}
           {withMark && <col style={{ width: (withRank ? LIST_COLUMN_GAP : rowPadPx) + LIST_MARK_WIDTH }} />}
-          <col style={withLine ? { width: NAME_WIDTH_BESIDE_LINE } : undefined} />
-          {withLine && <col />}
+          <col />
+          {withLine && <col style={{ width: LIST_COLUMN_GAP + LIST_LINE_WIDTH }} />}
           {parts.includes("extra") && <col style={{ width: LIST_COLUMN_GAP + RANKING_EXTRA_WIDTH }} />}
           {withQuote && <col style={{ width: LIST_COLUMN_GAP + RANKING_QUOTE_WIDTH + rowPadPx }} />}
         </colgroup>

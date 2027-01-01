@@ -59,6 +59,13 @@ test("창이 넓으면 선이 제 칸을 갖는다", async ({ page, scenario }) 
   await expect(lines(page)).toHaveCount(CODES.length);
 });
 
+test("선은 창이 넓어도 64×24로 남는다", async ({ page, scenario }, info) => {
+  await open(page, scenario, 640);
+  await expect.poll(() => lines(page).first().boundingBox()).toMatchObject({ width: 64, height: 24 });
+  await expect.poll(() => panel(page).locator('[data-watch-group="c"] .watch-memo-lane [data-day-line]').boundingBox()).toMatchObject({ width: 64, height: 24 });
+  await info.attach("wide", { body: await page.screenshot(), contentType: "image/png" });
+});
+
 test("긴 메모 글자는 평균 선을 가리고 평균 등락률은 남긴다", async ({ page, scenario }) => {
   await open(page, scenario, 330);
   const lane = (id: string) => panel(page).locator(`[data-watch-group="${id}"] .watch-memo-lane`);

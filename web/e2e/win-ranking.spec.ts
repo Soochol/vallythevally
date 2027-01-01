@@ -158,6 +158,7 @@ test("줄마다 오늘의 선이 있고 30위 안에 든 때부터만 짙으며,
   await expect(fresh.locator(".rk-day-since")).toHaveCount(1);
   await expect(steady.locator(".rk-day-before")).toHaveCount(0);
   await expect(steady.locator(".rk-day-since")).toHaveCount(1);
+  await expect.poll(() => steady.boundingBox()).toMatchObject({ width: 64, height: 24 });
   await info.attach("list", { body: await page.screenshot(), contentType: "image/png" });
 
   await shapeWindow(page, { width: 300 });
@@ -167,6 +168,7 @@ test("줄마다 오늘의 선이 있고 30위 안에 든 때부터만 짙으며,
 
   await shapeWindow(page, { width: 520 });
   await expect(rowOf(page, "005930").locator('[data-col="volume"]')).toBeVisible();
+  await expect.poll(() => steady.boundingBox()).toMatchObject({ width: 64, height: 24 });
   await expect.poll(() => overflow(page)).toBeLessThanOrEqual(0);
 });
 

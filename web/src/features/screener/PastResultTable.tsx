@@ -35,7 +35,7 @@ import { levelOf, useDayLines } from "./dayLines";
 import { DayPicture } from "./DayPicture";
 import { DAY_HEAD_PX, dayHeadFor, itemAt, itemsHeight, type PastItem, pastDayLabel, pastDays, pastItems } from "./pastDays";
 import { PastDayStrip } from "./PastDayStrip";
-import { pictureNameWidth } from "./pictureWidth";
+import { pictureColumnWidth } from "./pictureWidth";
 import { screenerBaseWidth } from "./ScreenerColumnPicker";
 import "./screenerPast.css";
 import { HoldPanel, holdReplacesResult, RetryButton, StatePanel } from "./ScreenerStatusBands";
@@ -249,8 +249,8 @@ export const PastResultTable = memo(function PastResultTable({
   const dayColumn = !grouped && !dayInName;
   const priceColumnPx = LIST_COLUMN_GAP + LIST_PRICE_WIDTH + (matchedTotal === 0 ? edgePx : 0);
   const matchedPx = matchedTotal > 0 ? LIST_COLUMN_GAP + matchedColumnPx(matchedTotal) + edgePx : 0;
-  const nameWidth = desktop ? pictureNameWidth(viewport.width, edgePx + LIST_MARK_WIDTH + LIST_COLUMN_GAP + (dayColumn ? dayColumnWidth + LIST_COLUMN_GAP : 0) + priceColumnPx + matchedPx) : null;
-  const pictured = nameWidth !== null;
+  const pictureWidth = desktop ? pictureColumnWidth(viewport.width, edgePx + LIST_MARK_WIDTH + LIST_COLUMN_GAP + (dayColumn ? dayColumnWidth + LIST_COLUMN_GAP : 0) + priceColumnPx + matchedPx) : null;
+  const pictured = pictureWidth !== null;
   const columnCount = COL_COUNT + (matchedTotal > 0 ? 1 : 0) - (dayColumn ? 0 : 1) + (pictured ? 1 : 0);
 
   const resolveScroller = useCallback((): HTMLElement | null => {
@@ -348,8 +348,8 @@ export const PastResultTable = memo(function PastResultTable({
     >
       <colgroup>
         <col style={{ width: edgePx + LIST_MARK_WIDTH }} />
-        <col style={pictured ? { width: LIST_COLUMN_GAP + nameWidth } : undefined} />
-        {pictured && <col />}
+        <col />
+        {pictured && <col style={{ width: pictureWidth }} />}
         {dayColumn && <col style={{ width: dayColumnWidth + LIST_COLUMN_GAP }} />}
         <col style={{ width: priceColumnPx }} />
         {matchedTotal > 0 && <col style={{ width: matchedPx }} />}

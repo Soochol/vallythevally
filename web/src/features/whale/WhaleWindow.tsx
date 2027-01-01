@@ -617,7 +617,7 @@ export function WhaleWindow({ id }: { id: WindowId }) {
                     <col className="wh-col-mark" />
                     <col />
                     {showDays && <col className="wh-col-days" />}
-                    {showLine && <col />}
+                    {showLine && <col className="wh-col-line" />}
                     <col className="wh-col-count" />
                     <col className="wh-col-net" />
                   </colgroup>

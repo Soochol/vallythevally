@@ -21,7 +21,7 @@ test("폭은 13px보다 큰 행 글자에서만 늘고 로고 칸은 그대로�
   expect(fittedWidth(["program"], 14)).toBe(24 + 30 + 8 + 104 + 8 + 82 + 8 + 126 + 8 + 69);
   expect(fittedWidth(["program"], 11)).toBe(fittedWidth(["program"], 13));
   expect(columnTemplate({ shown: [], line: "none" }, 13)).toBe("30px minmax(0,1fr) 76px");
-  expect(columnTemplate({ shown: ["program"], line: "column" }, 13)).toBe("30px minmax(96px,0.7fr) minmax(46px,1fr) 64px 76px");
+  expect(columnTemplate({ shown: ["program"], line: "column" }, 13)).toBe("30px minmax(96px,1fr) minmax(46px,64px) 64px 76px");
 });
 
 test("배열 칸의 최소 폭은 242px이다", () => {

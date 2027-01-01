@@ -60,6 +60,7 @@
 
 .wh-col-mark { width: calc(var(--win-pad-x) - var(--s1) + var(--list-mark)); }
 .wh-col-days { width: calc(var(--s2) + 40px); }
+.wh-col-line { width: calc(var(--s2) + 64px); }
 .wh-col-rate { width: 68px; }
 .wh-col-count { width: 46px; }
 .wh-col-net { width: 72px; }
@@ -144,7 +145,7 @@
 .wh-line {
   display: block;
   position: relative;
-  height: calc(var(--row-pair-h) - var(--s2));
+  height: var(--s5);
 }
 
 .wh-line > svg {
