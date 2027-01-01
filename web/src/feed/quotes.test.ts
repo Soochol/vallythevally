@@ -818,6 +818,23 @@ describe("공개 모드 직결·허브 통합 관심종목 경로", () => {
     expect(useRelayLimitsStore.getState().reasons).toEqual({});
   });
 
+  test("체결 줄만 끊기면 그 종목의 줄이 끊겼다고 알리고 예상체결가를 끝내며, 늦게 온 앞선 체결은 버린다", () => {
+    const hub = fakeFeed();
+    const emitted: QuoteEvent[] = [];
+    publicWatchRoute({ hub: hub.feed, direct: null }).watch(["005930"], "combined", (event) => emitted.push(event));
+    const trade = hub.subs[0]!;
+    const tradeFrame = (atMs: number, price: number): void => trade.handler({ type: "frame", stream: trade.ref, frame: { kind: "delta", venue: "combined", symbol: 0, sequence: 1, body: { channel: "quote", data: sampleQuoteState({ atMs, price }) } } });
+    tradeFrame(1_795_000_002_000, 71_500);
+    tradeFrame(1_795_000_001_000, 71_000);
+    expectedFrame(hub.expected[0]!, 1_795_000_003_000, 71_900);
+    trade.handler({ type: "link", stream: trade.ref, live: false, atMs: 1_795_000_004_000, cause: "source_interrupted" });
+    trade.handler({ type: "link", stream: trade.ref, live: true, atMs: 1_795_000_005_000 });
+
+    expect(emitted.flatMap((event) => (event.type === "quotes" ? event.quotes.map((quote) => quote.price) : []))).toEqual([71_500]);
+    expect(emitted.flatMap((event) => (event.type === "quote_link" ? [event.live] : []))).toEqual([false, true]);
+    expect(endedSymbols(emitted)).toEqual(["005930"]);
+  });
+
   test("직결 자리를 잃으면 허브의 예상체결가를 받고 자리를 되찾으면 직결의 값을 받는다", () => {
     const hub = fakeFeed();
     const direct = fakeDirect(["005930"]);
