@@ -245,8 +245,8 @@ impl MarketControl {
     }
 
     fn publish(&self) {
-        let next = self.snapshot();
         self.status.send_if_modified(|status| {
+            let next = self.snapshot();
             if *status == next {
                 return false;
             }
@@ -414,6 +414,27 @@ mod tests {
         assert!(status.key_id.is_some());
         assert_eq!(status.alias.as_deref(), Some(MIGRATED_KEY_ALIAS));
         assert!(updates.has_changed().unwrap_or(false));
+    }
+
+    #[tokio::test]
+    async fn a_slower_publish_does_not_overwrite_a_newer_market_source_status() {
+        let (rig, follow) = control_rig_with_follow(|_| ok(serde_json::json!({"return_code": 0, "return_msg": "정상"}), None));
+        follow.abort();
+        let _ = follow.await;
+        let status = rig.control.subscribe();
+        let held = status.borrow();
+        let older = std::thread::spawn({
+            let control = rig.control.clone();
+            move || control.publish()
+        });
+        std::thread::sleep(Duration::from_millis(200));
+        rig.keys.add_async(MIGRATED_KEY_ALIAS.to_owned(), credentials("APPKEY-1111")).await.unwrap();
+        rig.control.switch.sync().await;
+        drop(held);
+        older.join().unwrap();
+
+        assert!(rig.control.snapshot().key_id.is_some());
+        assert_eq!(*status.borrow(), rig.control.snapshot());
     }
 
     #[tokio::test]
