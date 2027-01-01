@@ -111,14 +111,18 @@ impl InvestorSidesBook {
 }
 
 pub(crate) fn routes() -> Router<Arc<AppState>> {
-    Router::new().route("/api/symbols/{code}/investor-sides", get(sides)).layer(Extension(Arc::new(InvestorSidesBook::default())))
+    routes_for()
 }
 
-async fn sides(State(st): State<Arc<AppState>>, Extension(book): Extension<Arc<InvestorSidesBook>>, Path(code): Path<String>) -> Result<Json<InvestorSides>, ApiFailure> {
-    sides_from(&book, st.collector_paths().shared_dir().map(std::path::Path::to_path_buf), st.clock.now(), &code).await.map(Json)
+pub fn routes_for<H: CollectedHost>() -> Router<Arc<H>> {
+    Router::new().route("/api/symbols/{code}/investor-sides", get(sides::<H>)).layer(Extension(Arc::new(InvestorSidesBook::default())))
 }
 
-pub async fn sides_from(book: &InvestorSidesBook, shared_dir: Option<PathBuf>, now: KstTime, code: &str) -> Result<InvestorSides, ApiFailure> {
+async fn sides<H: CollectedHost>(State(st): State<Arc<H>>, Extension(book): Extension<Arc<InvestorSidesBook>>, Path(code): Path<String>) -> Result<Json<InvestorSides>, H::Failure> {
+    st.answer(sides_from(&book, st.collector_paths().shared_dir().map(std::path::Path::to_path_buf), st.clock().now(), &code)).await.map(Json)
+}
+
+async fn sides_from(book: &InvestorSidesBook, shared_dir: Option<PathBuf>, now: KstTime, code: &str) -> Result<InvestorSides, ApiFailure> {
     let Symbol::Stock(stock) = Symbol::parse(code).map_err(|e| ApiFailure::bad_request(e.to_string()))? else {
         return Err(ApiFailure::bad_request("지수에는 투자자별 자료가 없습니다"));
     };

@@ -37,16 +37,24 @@ pub struct WatchDayPage {
 }
 
 pub fn routes() -> Router<Arc<AppState>> {
-    Router::new().route("/api/watch/day", get(watch_day))
+    routes_for()
 }
 
-async fn watch_day(State(st): State<Arc<AppState>>, Query(q): Query<HashMap<String, String>>) -> Result<Json<WatchDayPage>, ApiFailure> {
-    let now = st.clock.now();
-    let trades_today = crate::calendar::is_trading_day_async(st.collector_paths(), now.kst_date()).await;
-    page_from(&st.shared_data, now, trades_today, &q).map(Json)
+pub fn routes_for<H: CollectedHost>() -> Router<Arc<H>> {
+    Router::new().route("/api/watch/day", get(watch_day::<H>))
 }
 
-pub fn page_from(data: &SharedData, now: KstTime, trades_today: bool, q: &HashMap<String, String>) -> Result<WatchDayPage, ApiFailure> {
+async fn watch_day<H: CollectedHost>(State(st): State<Arc<H>>, Query(q): Query<HashMap<String, String>>) -> Result<Json<WatchDayPage>, H::Failure> {
+    st.answer(async {
+        let now = st.clock().now();
+        let trades_today = crate::calendar::is_trading_day_async(st.collector_paths(), now.kst_date()).await;
+        page_from(st.services().shared_data, now, trades_today, &q)
+    })
+    .await
+    .map(Json)
+}
+
+fn page_from(data: &SharedData, now: KstTime, trades_today: bool, q: &HashMap<String, String>) -> Result<WatchDayPage, ApiFailure> {
     let stocks = parse_stocks(q)?;
     let venue = venue_param(q)?.unwrap_or(Venue::Combined);
     let empty = WatchDayPage { date: None, cell_minutes: CELL_MINUTES, lines: Vec::new() };

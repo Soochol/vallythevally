@@ -141,10 +141,6 @@ pub use crate::etf::{EtfBook, EtfHost, routes_for as etf_routes};
 pub use crate::symbol_logos::shown_logos;
 pub use crate::heatmap_board::board_from as heatmap_board;
 pub use crate::heatmap_flow::flow_from as heatmap_flow;
-pub use crate::watch_day::page_from as watch_day;
-pub use crate::investor_sides::{InvestorSidesBook, sides_from as investor_sides};
-pub use crate::whale_flow::{WhaleFlowBook, flow_from as whale_flow, lines_from as whale_lines};
-pub use crate::rankings::flow::{RankingFlowBook, flow_from as ranking_flow, flow_request as ranking_flow_request};
 pub use crate::kiwoom_themes::CatalogStore;
 
 pub fn check_strategy_document(id: &str, body: &serde_json::Value) -> Result<(), String> {
@@ -642,6 +638,10 @@ impl CollectedReads {
             .merge(crate::fresh_walls::routes_for())
             .merge(crate::premarket::routes_for())
             .merge(crate::expected_history::routes_for())
+            .merge(crate::watch_day::routes_for())
+            .merge(crate::investor_sides::routes_for())
+            .merge(crate::whale_flow::routes_for())
+            .merge(crate::rankings::flow::routes_for())
     }
 
     pub async fn backtest_vi(&self, query: &HashMap<String, String>) -> Result<Json<crate::backtest_vi::BacktestVi>, crate::http::SharedFailure> {

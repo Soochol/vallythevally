@@ -260,24 +260,28 @@ fn tier_of(q: &HashMap<String, String>) -> Result<usize, ApiFailure> {
 }
 
 pub(super) fn routes() -> Router<Arc<AppState>> {
-    Router::new().route("/api/whales/flow", get(flow)).route("/api/whales/lines", get(lines)).layer(Extension(Arc::new(WhaleFlowBook::default())))
+    routes_for()
 }
 
-async fn flow(State(st): State<Arc<AppState>>, Extension(book): Extension<Arc<WhaleFlowBook>>, Query(q): Query<HashMap<String, String>>) -> Result<Json<Arc<WhaleFlowPage>>, ApiFailure> {
-    flow_from(book, st.collector_paths().shared_dir().map(Path::to_path_buf), st.clock.now(), &q).await.map(Json)
+pub fn routes_for<H: CollectedHost>() -> Router<Arc<H>> {
+    Router::new().route("/api/whales/flow", get(flow::<H>)).route("/api/whales/lines", get(lines::<H>)).layer(Extension(Arc::new(WhaleFlowBook::default())))
 }
 
-async fn lines(State(st): State<Arc<AppState>>, Extension(book): Extension<Arc<WhaleFlowBook>>, Query(q): Query<HashMap<String, String>>) -> Result<Json<WhaleLinesPage>, ApiFailure> {
-    lines_from(book, st.collector_paths().shared_dir().map(Path::to_path_buf), st.clock.now(), &q).await.map(Json)
+async fn flow<H: CollectedHost>(State(st): State<Arc<H>>, Extension(book): Extension<Arc<WhaleFlowBook>>, Query(q): Query<HashMap<String, String>>) -> Result<Json<Arc<WhaleFlowPage>>, H::Failure> {
+    st.answer(flow_from(book, st.collector_paths().shared_dir().map(Path::to_path_buf), st.clock().now(), &q)).await.map(Json)
 }
 
-pub async fn flow_from(book: Arc<WhaleFlowBook>, shared_dir: Option<PathBuf>, now: KstTime, q: &HashMap<String, String>) -> Result<Arc<WhaleFlowPage>, ApiFailure> {
+async fn lines<H: CollectedHost>(State(st): State<Arc<H>>, Extension(book): Extension<Arc<WhaleFlowBook>>, Query(q): Query<HashMap<String, String>>) -> Result<Json<WhaleLinesPage>, H::Failure> {
+    st.answer(lines_from(book, st.collector_paths().shared_dir().map(Path::to_path_buf), st.clock().now(), &q)).await.map(Json)
+}
+
+async fn flow_from(book: Arc<WhaleFlowBook>, shared_dir: Option<PathBuf>, now: KstTime, q: &HashMap<String, String>) -> Result<Arc<WhaleFlowPage>, ApiFailure> {
     let tier = tier_of(q)?;
     let Some(shared_dir) = shared_dir else { return Ok(Arc::new(WhaleFlowPage { earlier_days: Vec::new(), stocks: Vec::new() })) };
     read_off_thread(move || book.with_days(&shared_dir, now, |days| days.page(tier))).await
 }
 
-pub async fn lines_from(book: Arc<WhaleFlowBook>, shared_dir: Option<PathBuf>, now: KstTime, q: &HashMap<String, String>) -> Result<WhaleLinesPage, ApiFailure> {
+async fn lines_from(book: Arc<WhaleFlowBook>, shared_dir: Option<PathBuf>, now: KstTime, q: &HashMap<String, String>) -> Result<WhaleLinesPage, ApiFailure> {
     let tier = tier_of(q)?;
     let stocks = parse_stocks(q)?;
     let Some(shared_dir) = shared_dir else { return Ok(WhaleLinesPage { start_minute: 0, end_minute: 0, cell_minutes: CELL_MINUTES, lines: Vec::new() }) };
