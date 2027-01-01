@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, configure, fireEvent, getConfig, render, screen, within } from "@testing-library/react";
+import { act, configure, fireEvent, getConfig, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import type { AccountStatus } from "../../api/accountTypes";
@@ -113,7 +113,7 @@ test("시스템 설정 청크가 늦게 와도 상세는 설정 창 하나 안�
     const title = await within(settingsDialog).findByRole("heading", { name: "다른 기기에서도 쓰기" });
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
     expect(settingsDialog.parentElement!.hasAttribute("data-nested")).toBe(false);
-    expect(document.activeElement).toBe(title);
+    await waitFor(() => expect(document.activeElement).toBe(title));
     queryClient.clear();
   } finally {
     settingsGate.wait = null;
