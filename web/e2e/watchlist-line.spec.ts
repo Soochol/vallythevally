@@ -48,16 +48,15 @@ async function showOverlay(page: Page, control: "radio" | "button") {
   await expect(overlay(page)).toBeVisible();
 }
 
-test("창이 좁으면 선은 글자 뒤에 옅게 깔린다", async ({ page, scenario }) => {
+test("창이 좁으면 선이 빠지고 줄 배경에도 그리지 않는다", async ({ page, scenario }) => {
   await open(page, scenario, 250);
-  await expect(panel(page).locator("li[data-code] [data-day-backdrop]")).toHaveCount(CODES.length);
   await expect(lines(page)).toHaveCount(0);
+  await expect(panel(page).locator("li[data-code] svg path[d][fill^=url]")).toHaveCount(0);
 });
 
 test("창이 넓으면 선이 제 칸을 갖는다", async ({ page, scenario }) => {
   await open(page, scenario, 480);
   await expect(lines(page)).toHaveCount(CODES.length);
-  await expect(panel(page).locator("[data-day-backdrop]")).toHaveCount(0);
 });
 
 test("긴 메모 글자는 평균 선을 가리고 평균 등락률은 남긴다", async ({ page, scenario }) => {
