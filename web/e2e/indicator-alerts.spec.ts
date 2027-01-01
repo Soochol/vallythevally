@@ -8,6 +8,7 @@ import { addDialog, openAdd, openGearDetail } from "./indicator-ui";
 import { pinQuote } from "./order-window";
 import { useLook } from "./ui-audit-data";
 import { accountMenuButton, accountPopover } from "./system-menu";
+import { fillCode } from "./code-editor";
 
 test.use({ clockStart: "20261224100055" });
 
@@ -161,7 +162,7 @@ test("코드 판에서 만든 alert만 든 지표가 차트에 들어가 울린�
   await openAdd(page);
   await addDialog(page).getByRole("button", { name: "새로 만들기" }).click();
   const panel = page.getByRole("complementary", { name: "지표 코드 판" });
-  await panel.getByRole("textbox", { name: "지표 코드" }).fill(`alert(close > ${BASE}, "돌파")`);
+  await fillCode(panel.getByRole("textbox", { name: "지표 코드" }), `alert(close > ${BASE}, "돌파")`);
   await expect(legend(page)).toHaveCount(1);
   await panel.getByRole("button", { name: "닫기", exact: true }).click();
   await endBar(page, scenario, 1);
