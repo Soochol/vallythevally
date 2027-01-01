@@ -264,7 +264,6 @@ describe("DrawingOverlay 에디터 해제 회귀", () => {
     surface = null;
     hostWrap?.remove();
     hostWrap = null;
-    vi.unstubAllGlobals();
   });
 
   test("DrawingSurface.reset은 열린 editor를 해제해 이후 단축키 입력을 잠그지 않는다", () => {

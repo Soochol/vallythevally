@@ -37,7 +37,6 @@ afterEach(() => {
   usePricePickStore.getState().clear();
   marketSocket.stop();
   vi.useRealTimers();
-  vi.unstubAllGlobals();
   fillDays.fills = [];
   fillDays.asked.length = 0;
 });

@@ -15,7 +15,6 @@ import { MeAccountSection } from "./MeAccountSection";
 resetDomAfterEach();
 
 afterEach(() => {
-  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 

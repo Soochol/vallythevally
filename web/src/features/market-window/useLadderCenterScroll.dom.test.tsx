@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { useRef } from "react";
 import { act, render } from "@testing-library/react";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { resetDomAfterEach } from "../../test/domSetup";
 import type { LadderRow } from "./ladder";
 import { centerRowOffset, useLadderCenterScroll } from "./useLadderCenterScroll";
@@ -155,10 +155,6 @@ function Harness({
     </div>
   );
 }
-
-afterEach(() => {
-  vi.unstubAllGlobals();
-});
 
 describe("centerRowOffset", () => {
   test("현재가 줄을 컨테이너 가운데로 맞추고 headSelector가 있으면 헤더 높이를 뺀다", () => {

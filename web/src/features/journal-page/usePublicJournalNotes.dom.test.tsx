@@ -3,7 +3,7 @@ import { WEEKDAY_CALENDAR } from "../../lib/tradingCalendar";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 import type { JournalEntry } from "../../api/generated/contract/JournalEntry";
 import type { JournalMonth } from "../../api/generated/contract/JournalMonth";
 import { opaqueAccountRef } from "../../journal/opaqueAccount";
@@ -78,10 +78,6 @@ beforeEach(() => {
       return Response.json({ id: "2026-12", version, deleted: false, body: { revision: version, entries: stored } });
     }),
   );
-});
-
-afterEach(() => {
-  vi.unstubAllGlobals();
 });
 
 test("받는 중에 쓴 메모는 앞날의 매수가 더해져 첫 매수가 바뀐 뒤에도 같은 거래에 보인다", async () => {
