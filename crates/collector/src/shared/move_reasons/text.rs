@@ -335,6 +335,30 @@ pub(super) fn find_signed_percentages(text: &str) -> Vec<(usize, MoveDirection)>
     out
 }
 
+pub(super) fn find_ignoring_spaces(text: &str, needle: &str) -> Option<Range<usize>> {
+    text.char_indices().find_map(|(start, _)| span_ignoring_spaces(text, start, needle))
+}
+
+pub(super) fn rfind_ignoring_spaces(text: &str, needle: &str) -> Option<Range<usize>> {
+    text.char_indices().rev().find_map(|(start, _)| span_ignoring_spaces(text, start, needle))
+}
+
+fn span_ignoring_spaces(text: &str, start: usize, needle: &str) -> Option<Range<usize>> {
+    let mut wanted = needle.chars().peekable();
+    for (offset, ch) in text[start..].char_indices() {
+        if offset > 0 && ch.is_whitespace() {
+            continue;
+        }
+        if wanted.next() != Some(ch) {
+            return None;
+        }
+        if wanted.peek().is_none() {
+            return Some(start..start + offset + ch.len_utf8());
+        }
+    }
+    None
+}
+
 pub(super) fn ascii_uppercase(text: &str) -> String {
     text.chars().map(|c| c.to_ascii_uppercase()).collect()
 }

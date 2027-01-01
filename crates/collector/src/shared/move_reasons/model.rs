@@ -25,19 +25,20 @@ const EVENING_QUIET_SECS: i64 = 30 * 60;
 pub struct SessionQuotes {
     pub live: HashMap<String, CommonStockQuote>,
     pub stopped_at: HashMap<String, i64>,
+    pub stopped: HashMap<String, CommonStockQuote>,
 }
 
 impl SessionQuotes {
     pub fn split(quotes: HashMap<String, CommonStockQuote>, at: i64, regular_close: i64) -> Self {
         let traded_from = regular_close + CLOSE_GRACE_SECS;
         if at < traded_from {
-            return Self { live: quotes, stopped_at: HashMap::new() };
+            return Self { live: quotes, ..Self::default() };
         }
         let evening_trade = |quote: &CommonStockQuote| quote.traded_at.filter(|traded| *traded >= traded_from);
         let (live, stopped): (HashMap<_, _>, HashMap<_, _>) =
             quotes.into_iter().partition(|(_, quote)| evening_trade(quote).is_some_and(|traded| at - traded < EVENING_QUIET_SECS));
-        let stopped_at = stopped.into_iter().map(|(code, quote)| (code, evening_trade(&quote).unwrap_or(regular_close))).collect();
-        Self { live, stopped_at }
+        let stopped_at = stopped.iter().map(|(code, quote)| (code.clone(), evening_trade(quote).unwrap_or(regular_close))).collect();
+        Self { live, stopped_at, stopped }
     }
 
     pub fn is_empty(&self) -> bool {

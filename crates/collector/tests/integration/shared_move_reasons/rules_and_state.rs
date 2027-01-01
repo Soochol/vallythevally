@@ -582,3 +582,41 @@ async fn articles_before_the_previous_trading_days_close_are_not_reasons_and_do_
         vec![("000660".to_owned(), "단일판매ㆍ공급계약체결".to_owned()), ("005930".to_owned(), "HBM 수주 기대".to_owned())]
     );
 }
+
+#[tokio::test]
+async fn the_surge_summary_explains_its_own_day_and_not_the_next_trading_day() {
+    let first_day = KstDate::new(2026, 11, 25).unwrap();
+    let next_day = KstDate::new(2026, 11, 26).unwrap();
+    let title = "증시요약(6) - 특징 상한가 및 급등종목";
+    let article_id = format!("{}:0001:11:01", first_day.yyyymmdd());
+    let mut opened_by_day = Vec::new();
+    for (day, now) in [(first_day, kst(first_day, 17, 11, 0)), (next_day, kst(next_day, 9, 15, 0))] {
+        let dir = tempfile::tempdir().unwrap();
+        let shared = dir.path();
+        write_symbols(shared, day, &[common_row("005930", "삼성전자", "0")]);
+        write_quotes(shared, day, now.unix(), vec![snapshot_row("005930", day, 29.9, 5_000)]);
+        let transport = Arc::new(ScriptedNewsTransport::default());
+        *transport.market_rows.lock().unwrap() = vec![news_row(first_day, "171000", "0001", ("11", "01"), "인포스탁", title, "005930")];
+        transport.articles.lock().unwrap().insert(
+            article_id.clone(),
+            json!({
+                "nwissr": "인포스탁",
+                "nwobj": title,
+                "nwbdy": "<table><tr><td>삼성전자(005930) (+29.90%)</td><td>1</td><td>반도체 관련주 상승 속 신제품 공개 기대감에 상한가</td></tr></table>"
+            }),
+        );
+        let clock = Clock::frozen(now);
+        let rest = make_rest(transport.clone(), &clock);
+        run_one_tick(JobName::MoveReasons.job().as_ref(), &rest, shared, day, &clock, &Value::Null).await;
+        let opened: Vec<String> = read_events(&events_path(shared, day))
+            .unwrap()
+            .into_iter()
+            .filter_map(|event| match event {
+                MoveReasonEvent::ReasonOpened { detail: ReasonDetail::News(news), .. } => Some(news.reason),
+                _ => None,
+            })
+            .collect();
+        opened_by_day.push(opened);
+    }
+    assert_eq!(opened_by_day, vec![vec!["신제품 공개 기대감".to_owned()], Vec::new()]);
+}
