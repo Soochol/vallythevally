@@ -34,7 +34,7 @@ const BODY_SELECTORS: readonly string[] = [
   ".chart-legend [data-ohlc]",
   ".tm-card",
   ".idx-legend",
-  ".no-field-label",
+  ".no-hint",
 ];
 
 const BASELINE_SCREEN: Screen = {
@@ -112,7 +112,7 @@ const EXTRA_SCENES: readonly WindowScene[] = [
     ready: async (page) => {
       const normalOrder = page.getByTestId("normal-order-window");
       await expect(normalOrder).toBeVisible();
-      await expect(normalOrder.locator(".no-field-label").first()).toBeVisible();
+      await expect(normalOrder.locator(".no-hint").first()).toBeVisible();
     },
   },
 ];

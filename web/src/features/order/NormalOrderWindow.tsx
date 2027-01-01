@@ -1,13 +1,14 @@
 import { useWindowHeadSlot, WindowHeadOr } from "../workspace/windowHeadSlot";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { OrderSide } from "../../api/generated/OrderSide";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
+import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import type { WindowId } from "../../layout/kinds";
 import { orderEntryKey } from "../../layout/windows/orderEntries";
 import { AMOUNT_UNIT_WON } from "../../layout/windows/orderSettings";
+import { stepPrice } from "../../lib/tick";
 import { formatPrice } from "../../lib/format";
 import { isIndexCode } from "../../lib/symbol";
-import { stepPrice, tickSize } from "../../lib/tick";
 import { useStableCallback } from "../../lib/useStableCallback";
 import { priceKindSupported, supportedRoutes } from "../../orders/order/orderCapabilities";
 import { ordersRuntime } from "../../orders/start";
@@ -19,6 +20,7 @@ import { InlineSymbolInput } from "../market-window/InlineSymbolInput";
 import { SymbolTags } from "../market-window/SymbolTags";
 import { StockSymbolGate, useLinkedSymbol } from "../market-window/MarketWindowGate";
 import { useInfoPager, useLadderMarket } from "../market-window/useLadderMarket";
+import { CloseIcon } from "../../ui/icons";
 import { EmptyState } from "../overlay/State";
 import { openSystemSettings } from "../system-settings/open";
 import { AccountLabel } from "./AccountPicker";
@@ -62,6 +64,25 @@ type OpenFilter = "symbol" | "all";
 const DEFAULT_ORDER_QUANTITY = 10;
 const PRICE_FLASH_MS = 280;
 
+interface EntryKeys {
+  readonly step: (direction: 1 | -1) => void;
+  readonly enter: () => void;
+}
+
+const onEntryKeys = ({ step, enter }: EntryKeys) => (event: KeyboardEvent<HTMLInputElement>): void => {
+  if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+    event.preventDefault();
+    step(event.key === "ArrowUp" ? 1 : -1);
+  } else if (event.key === "Enter") {
+    event.preventDefault();
+    if (!event.repeat) enter();
+  }
+};
+
+const ignoreHeldEnter = (event: KeyboardEvent<HTMLButtonElement>): void => {
+  if (event.key === "Enter" && event.repeat) event.preventDefault();
+};
+
 const ORDER_TYPES: readonly { readonly value: OrderEntryType; readonly label: string }[] = [
   { value: "limit", label: "지정가" },
   { value: "market", label: "시장가" },
@@ -104,6 +125,8 @@ function NormalOrderBody({
   const [editingPrice, setEditingPrice] = useState(0);
   const [profitUnit, setProfitUnit] = useState<ProfitUnit>("won");
   const [flashing, setFlashing] = useState(false);
+  const qtyInputRef = useRef<HTMLInputElement>(null);
+  const submitRef = useRef<HTMLButtonElement>(null);
   const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastPickSeq = useRef<number>(usePricePickStore.getState().lastPick?.seq ?? 0);
 
@@ -184,6 +207,25 @@ function NormalOrderBody({
     setQtyInput(safe > 0 ? String(safe) : "");
   };
 
+  const steppedPrice = (from: number, direction: 1 | -1): number =>
+    Math.max(bounds.lower ?? 1, Math.min(bounds.upper ?? Number.MAX_SAFE_INTEGER, stepPrice(from, direction, tickRule)));
+  const stepEntryPrice = (direction: 1 | -1) => {
+    if (!(price > 0)) return;
+    setPriceEdited(true);
+    setPrice(steppedPrice(price, direction));
+  };
+  const stepAmendPrice = (direction: 1 | -1) => setEditingPrice((prev) => steppedPrice(prev, direction));
+  const applyAmend = (order: TradingOpenOrder) => {
+    const next = editingPrice > 0 ? roundPriceToTick(editingPrice, bounds, tickRule) : 0;
+    if (!canOrder || next <= 0 || next === order.price) return;
+    commands.modifyOrders(order.side, order.price, [order], next);
+    setEditingOrderNo(null);
+  };
+  const focusQuantity = () => {
+    qtyInputRef.current?.focus();
+    qtyInputRef.current?.select();
+  };
+
   const submitOrder = () => {
     if (entryType !== AFTER_HOURS_CLOSE_ENTRY) {
       commands.placeTyped({ side, orderType: entryType, price: enteredPrice, quantity });
@@ -193,6 +235,7 @@ function NormalOrderBody({
     if (now.kind === "open") commands.placeAfterHours(side, { session: now.session, closePrice: closePriceOf(now.session, { previousClose: market.feed.previousClose, krxClose: market.krxClose }), fillsFrom: now.fillsFrom });
   };
 
+  const pressedChip = isLimit ? (priceChips.find((chip) => chip.key === "last" && chip.price === price) ?? priceChips.find((chip) => chip.price === price))?.key ?? null : null;
   const ratioBase = check.maxQuantity ?? 0;
 
   const filteredOpenOrders = useMemo(
@@ -262,10 +305,6 @@ function NormalOrderBody({
         {tab !== "open" ? (
           <div className="no-form">
             <div className="no-field">
-              <div className="no-field-top">
-                <span className="no-field-label">주문 유형</span>
-                <span className="no-field-meta num" data-tone={executionHint.tone} data-testid="normal-order-exec-hint">{executionHint.text}</span>
-              </div>
               <div className="no-seg" data-four="" role="group" aria-label="주문 유형">
                 {ORDER_TYPES.map((option) => (
                   <button
@@ -285,12 +324,9 @@ function NormalOrderBody({
             </div>
 
             <div className="no-field">
-              <div className="no-field-top">
-                <span className="no-field-label">{side === "buy" ? "매수 가격" : "매도 가격"}</span>
-                <span className="no-field-meta num">{afterHoursOpen !== null ? afterHoursPriceHint(afterHoursOpen.session) : isLimit && price > 0 ? `호가단위 ${tickSize(price, tickRule).toLocaleString("ko-KR")}원` : "거래소 체결가 적용"}</span>
-              </div>
               <div className="no-input-row">
                 <div className="no-num-box" data-disabled={isLimit ? undefined : ""} data-flash={flashing ? "" : undefined} data-testid="normal-order-price-box">
+                  <span className="no-field-label" aria-hidden="true">가격</span>
                   <input
                     type="text"
                     inputMode="numeric"
@@ -306,50 +342,44 @@ function NormalOrderBody({
                     onBlur={() => {
                       if (isLimit && price > 0) setPrice(roundPriceToTick(price, bounds, tickRule));
                     }}
+                    onKeyDown={onEntryKeys({ step: stepEntryPrice, enter: focusQuantity })}
                   />
                   {(isLimit || isAfterHours) && <span className="no-unit">원</span>}
                 </div>
                 <div className="no-steps">
-                  <button type="button" className="no-step-btn" aria-label="한 호가 내리기" disabled={!isLimit || !(price > 0)} onClick={() => { setPriceEdited(true); setPrice(Math.max(bounds.lower ?? 1, stepPrice(price, -1, tickRule))); }}>−</button>
-                  <button type="button" className="no-step-btn" aria-label="한 호가 올리기" disabled={!isLimit || !(price > 0)} onClick={() => { setPriceEdited(true); setPrice(Math.min(bounds.upper ?? Number.MAX_SAFE_INTEGER, stepPrice(price, 1, tickRule))); }}>+</button>
+                  <button type="button" className="no-step-btn" aria-label="한 호가 내리기" disabled={!isLimit || !(price > 0)} onClick={() => stepEntryPrice(-1)}>−</button>
+                  <button type="button" className="no-step-btn" aria-label="한 호가 올리기" disabled={!isLimit || !(price > 0)} onClick={() => stepEntryPrice(1)}>+</button>
                 </div>
               </div>
-              <div className="no-chips" role="group" aria-label="호가 바로 입력">
-                {priceChips.map((chip) => (
-                  <button
-                    key={chip.key}
-                    type="button"
-                    className="no-chip num"
-                    data-testid={`normal-order-price-chip-${chip.key}`}
-                    disabled={!isLimit}
-                    aria-pressed={isLimit && price === chip.price}
-                    title={`${chip.label} ${formatPrice(chip.price, false)}원`}
-                    onClick={() => { setPriceEdited(true); setPrice(chip.price); }}
-                  >
-                    {chip.label}
-                  </button>
-                ))}
+              <div className="no-under">
+                <span className="no-hint num" data-tone={executionHint.tone} data-testid="normal-order-exec-hint">{executionHint.text}</span>
+                {afterHoursOpen !== null ? <span className="no-field-meta num">{afterHoursPriceHint(afterHoursOpen.session)}</span> : (
+                  <div className="no-chips" role="group" aria-label="호가 바로 입력">
+                    {priceChips.map((chip) => (
+                      <button
+                        key={chip.key}
+                        type="button"
+                        className="no-chip num"
+                        data-testid={`normal-order-price-chip-${chip.key}`}
+                        disabled={!isLimit}
+                        aria-pressed={pressedChip === chip.key}
+                        title={`${chip.label} ${formatPrice(chip.price, false)}원`}
+                        onClick={() => { setPriceEdited(true); setPrice(chip.price); }}
+                      >
+                        {chip.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
 
             <div className="no-field">
-              <div className="no-field-top">
-                <span className="no-field-label">수량</span>
-                <span className="no-field-trailing">
-                  <span className="no-field-meta num" data-private="" data-testid="normal-order-qty-max">
-                    {side === "buy"
-                      ? (check.maxQuantity !== null ? `최대 ${check.maxQuantity.toLocaleString("ko-KR")}주` : "")
-                      : `매도가능 ${(sellable ?? 0).toLocaleString("ko-KR")}주`}
-                  </span>
-                  <div className="no-preset-seg" role="group" aria-label="프리셋 기준">
-                    <button type="button" aria-pressed={presetMode === "ratio"} onClick={() => setPresetMode("ratio")}>비율</button>
-                    <button type="button" aria-pressed={presetMode === "amount"} onClick={() => setPresetMode("amount")}>금액</button>
-                  </div>
-                </span>
-              </div>
               <div className="no-input-row">
                 <div className="no-num-box">
+                  <span className="no-field-label" aria-hidden="true">수량</span>
                   <input
+                    ref={qtyInputRef}
                     type="text"
                     inputMode="numeric"
                     aria-label="주문 수량"
@@ -361,6 +391,7 @@ function NormalOrderBody({
                       setActiveRatio(null);
                       setQtyInput(next > 0 ? String(next) : "");
                     }}
+                    onKeyDown={onEntryKeys({ step: (direction) => changeQty(quantity + direction), enter: () => submitRef.current?.focus() })}
                   />
                   <span className="no-unit">주</span>
                 </div>
@@ -369,6 +400,12 @@ function NormalOrderBody({
                   <button type="button" className="no-step-btn" aria-label="1주 늘리기" onClick={() => changeQty(quantity + 1)}>+</button>
                 </div>
               </div>
+              <div className="no-under">
+                <span className="no-hint num" data-private="" data-testid="normal-order-qty-max">
+                  {side === "sell"
+                    ? <><span className="no-hide-w0">매도가능 </span>{(sellable ?? 0).toLocaleString("ko-KR")}주</>
+                    : check.maxQuantity !== null && <><span className="no-hide-w0">최대 </span>{check.maxQuantity.toLocaleString("ko-KR")}주</>}
+                </span>
               <div className="no-chips" role="group" aria-label={presetMode === "ratio" ? "비율 프리셋" : "금액 프리셋"}>
                 {presetMode === "ratio"
                   ? NORMAL_RATIO_PRESETS.map((preset) => {
@@ -404,20 +441,18 @@ function NormalOrderBody({
                         </button>
                       );
                     })}
+                <button
+                  type="button"
+                  className="no-chip no-preset-switch"
+                  data-testid="normal-order-preset-switch"
+                  title={presetMode === "ratio" ? "금액 단추로 바꾸기" : "비율 단추로 바꾸기"}
+                  onClick={() => setPresetMode(presetMode === "ratio" ? "amount" : "ratio")}
+                >
+                  {presetMode === "ratio" ? "금액으로" : "비율로"}
+                </button>
+              </div>
               </div>
             </div>
-
-            <button
-              type="button"
-              className="no-cta"
-              data-side={side}
-              data-testid="normal-order-submit"
-              disabled={ctaDisabled}
-              title={afterHoursShut ? ctaText : undefined}
-              onClick={submitOrder}
-            >
-              {ctaText}
-            </button>
           </div>
         ) : (
           <div className="no-open-panel" data-private="" data-testid="normal-order-open-panel">
@@ -439,38 +474,32 @@ function NormalOrderBody({
                   const sameSymbol = order.code === code;
                   return (
                     <li key={order.orderNo} className="no-open-item num" data-testid="normal-order-open-row">
-                      <div className="no-open-row">
+                      <div className="no-open-row" title={`주문번호 ${order.orderNo}`}>
                         <span className="no-open-left">
                           <span className="no-open-side" data-side={order.side}>{orderSideLabel(order.side, order.credit)}</span>
-                          <span className="no-open-name">{order.name || order.code}</span>
+                          {openFilter === "all" && <span className="no-open-name">{order.name || order.code}</span>}
                           {order.afterHours !== undefined && <span className="win-tag">{afterHoursName(order.afterHours)}</span>}
-                          <span className="no-open-time no-hide-w0">{formatFillTime(order.orderedAt)}</span>
                         </span>
-                        <span>{order.openQuantity.toLocaleString("ko-KR")}주 · {openOrderPriceText(order)}</span>
-                      </div>
-                      <div className="no-open-row">
-                        <span className="no-open-time">{order.orderNo}</span>
-                        <span className="no-open-actions">
-                          {sameSymbol && isAmendableOrder(order) && (
+                        <span className="no-open-time no-hide-w0">{formatFillTime(order.orderedAt)}</span>
+                        <span>
+                          {order.openQuantity.toLocaleString("ko-KR")}주 · {sameSymbol && isAmendableOrder(order) ? (
                             <button
                               type="button"
-                              className="no-txt-btn"
+                              className="no-open-price num"
                               data-testid={`normal-order-amend-${order.orderNo}`}
+                              aria-label={`${openOrderPriceText(order)} 정정`}
+                              aria-expanded={editing}
                               disabled={!canOrder}
                               onClick={() => {
-                                if (editing) {
-                                  setEditingOrderNo(null);
-                                } else {
-                                  setEditingOrderNo(order.orderNo);
-                                  setEditingPrice(order.price);
-                                }
+                                setEditingOrderNo(editing ? null : order.orderNo);
+                                setEditingPrice(order.price);
                               }}
                             >
-                              {editing ? "닫기" : "정정"}
+                              {openOrderPriceText(order)}
                             </button>
-                          )}
-                          <button type="button" className="no-txt-btn" data-tone="cancel" data-testid={`normal-order-cancel-${order.orderNo}`} disabled={!canOrder} onClick={() => commands.cancelOne(order.orderNo)}>취소</button>
+                          ) : openOrderPriceText(order)}
                         </span>
+                        <button type="button" className="icon-btn" aria-label="주문 취소" title="주문 취소" data-testid={`normal-order-cancel-${order.orderNo}`} disabled={!canOrder} onClick={() => commands.cancelOne(order.orderNo)}><CloseIcon size={12} /></button>
                       </div>
                       {editing && (
                         <div className="no-inline-amend">
@@ -483,12 +512,13 @@ function NormalOrderBody({
                               value={formatPrice(editingPrice, false)}
                               onChange={(e) => setEditingPrice(parsePositiveDigits(e.target.value))}
                               onBlur={() => setEditingPrice((prev) => (prev > 0 ? roundPriceToTick(prev, bounds, tickRule) : order.price))}
+                              onKeyDown={onEntryKeys({ step: stepAmendPrice, enter: () => applyAmend(order) })}
                             />
                             <span className="no-unit">원</span>
                           </div>
                           <div className="no-steps">
-                            <button type="button" className="no-step-btn" aria-label="정정가 한 호가 내리기" onClick={() => setEditingPrice((prev) => Math.max(bounds.lower ?? 1, stepPrice(prev, -1, tickRule)))}>−</button>
-                            <button type="button" className="no-step-btn" aria-label="정정가 한 호가 올리기" onClick={() => setEditingPrice((prev) => Math.min(bounds.upper ?? Number.MAX_SAFE_INTEGER, stepPrice(prev, 1, tickRule)))}>+</button>
+                            <button type="button" className="no-step-btn" aria-label="정정가 한 호가 내리기" onClick={() => stepAmendPrice(-1)}>−</button>
+                            <button type="button" className="no-step-btn" aria-label="정정가 한 호가 올리기" onClick={() => stepAmendPrice(1)}>+</button>
                           </div>
                           {referencePrice !== null && referencePrice > 0 && (
                             <button type="button" className="no-txt-btn no-hide-w0" onClick={() => setEditingPrice(referencePrice)}>현재가</button>
@@ -499,10 +529,7 @@ function NormalOrderBody({
                             data-tone="primary"
                             data-testid="normal-order-amend-apply"
                             disabled={!(editingPrice > 0) || editingPrice === order.price}
-                            onClick={() => {
-                              commands.modifyOrders(order.side, order.price, [order], editingPrice);
-                              setEditingOrderNo(null);
-                            }}
+                            onClick={() => applyAmend(order)}
                           >
                             적용
                           </button>
@@ -517,6 +544,23 @@ function NormalOrderBody({
         )}
         <UnresolvedOrders accountRef={accountRef} />
       </div>
+      {tab !== "open" && (
+        <div className="no-foot">
+          <button
+            ref={submitRef}
+            type="button"
+            className="no-cta"
+            data-side={side}
+            data-testid="normal-order-submit"
+            disabled={ctaDisabled}
+            title={afterHoursShut ? ctaText : undefined}
+            onKeyDown={ignoreHeldEnter}
+            onClick={submitOrder}
+          >
+            {ctaText}
+          </button>
+        </div>
+      )}
       <OrderStatusBar {...session.statusBar} />
       {commands.confirm && <OrderConfirm request={commands.confirm} onClose={commands.clearConfirm} />}
     </div>

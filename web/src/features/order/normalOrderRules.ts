@@ -47,7 +47,7 @@ export function buildPriceChips({
 
 export interface ExecutionHint {
   readonly text: string;
-  readonly tone: "up" | "down" | "warn" | "flat";
+  readonly tone: "warn" | "flat";
 }
 
 export function describeExecutionHint({
@@ -65,19 +65,13 @@ export function describeExecutionHint({
   readonly ask1: number | null;
   readonly bid1: number | null;
 }): ExecutionHint {
-  if (orderType === "market") return { text: "즉시 체결 · 가격 변동 주의", tone: "warn" };
-  if (orderType === "best_limit") return { text: "상대 1호가 지정가", tone: "warn" };
+  if (orderType === "market") return { text: "바로 체결", tone: "warn" };
+  if (orderType === "best_limit") return { text: "상대 1호가", tone: "warn" };
   if (!(price > 0) || lastPrice === null || !(lastPrice > 0)) return { text: "", tone: "flat" };
-  const diffPct = ((price - lastPrice) / lastPrice) * 100;
   const immediate = side === "buy"
     ? (ask1 !== null && ask1 > 0 ? price >= ask1 : price >= lastPrice)
     : (bid1 !== null && bid1 > 0 ? price <= bid1 : price <= lastPrice);
-  const sign = diffPct > 0 ? "+" : "";
-  const tone = diffPct > 0 ? "up" : diffPct < 0 ? "down" : "flat";
-  return {
-    text: `${immediate ? "즉시 체결 예상" : "호가 대기"} · ${sign}${diffPct.toFixed(2)}%`,
-    tone,
-  };
+  return { text: immediate ? "바로 체결" : "체결 대기", tone: "flat" };
 }
 
 export function roundPriceToTick(price: number, bounds: PriceBounds, rule: TickRule = "stock"): number {

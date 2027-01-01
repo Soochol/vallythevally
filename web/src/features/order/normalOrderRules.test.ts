@@ -22,10 +22,10 @@ describe("normalOrderRules", () => {
   });
 
   test("체결 성격 힌트는 지정가/시장가/최유리에 맞게 문구를 만든다", () => {
-    expect(describeExecutionHint({ side: "buy", orderType: "market", price: 0, lastPrice: 72400, ask1: 72500, bid1: 72400 }).text).toBe("즉시 체결 · 가격 변동 주의");
-    expect(describeExecutionHint({ side: "buy", orderType: "best_limit", price: 0, lastPrice: 72400, ask1: 72500, bid1: 72400 }).text).toBe("상대 1호가 지정가");
-    expect(describeExecutionHint({ side: "buy", orderType: "limit", price: 72500, lastPrice: 72400, ask1: 72500, bid1: 72400 }).text).toContain("즉시 체결 예상");
-    expect(describeExecutionHint({ side: "buy", orderType: "limit", price: 72000, lastPrice: 72400, ask1: 72500, bid1: 72400 }).text).toContain("호가 대기");
+    expect(describeExecutionHint({ side: "buy", orderType: "market", price: 0, lastPrice: 72400, ask1: 72500, bid1: 72400 }).text).toBe("바로 체결");
+    expect(describeExecutionHint({ side: "buy", orderType: "best_limit", price: 0, lastPrice: 72400, ask1: 72500, bid1: 72400 }).text).toBe("상대 1호가");
+    expect(describeExecutionHint({ side: "buy", orderType: "limit", price: 72500, lastPrice: 72400, ask1: 72500, bid1: 72400 }).text).toBe("바로 체결");
+    expect(describeExecutionHint({ side: "buy", orderType: "limit", price: 72000, lastPrice: 72400, ask1: 72500, bid1: 72400 }).text).toBe("체결 대기");
   });
 
   test("KRX 호가단위 반올림과 금액 기반 수량 계산이 정확하다", () => {
