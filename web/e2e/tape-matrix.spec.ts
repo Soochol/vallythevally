@@ -78,6 +78,7 @@ async function sizeWindow(page: Page, width: number, height: number) {
 
 test("새 호가 미니 그리드 창은 빈 호가창 2×2로 열리고 단수·열 수·그룹·종목 추가·편집 단추가 없다", async ({ page, scenario }) => {
   stubBooks(scenario);
+  await page.setViewportSize({ width: 1600, height: 950 });
   await page.goto("/chart");
   await addWindow(page, "호가 미니 그리드");
 
@@ -89,6 +90,7 @@ test("새 호가 미니 그리드 창은 빈 호가창 2×2로 열리고 단수�
   await expect(win.getByTestId("tape-matrix-grid")).toHaveAttribute("data-cols", "2");
   await expect(win.getByTestId("tape-matrix-grid")).toHaveAttribute("data-rows", "2");
   await expect(cellAt(page, 2)).toContainText("3번");
+  await expect.poll(() => overflowOf(page)).toEqual({ x: 0, y: 0 });
 
   for (const name of ["맞춤", "5단", "10단", "관심그룹", "+ 종목", "카드 편집"]) {
     await expect(win.getByRole("button", { name, exact: false })).toHaveCount(0);
@@ -235,32 +237,24 @@ test("찬 칸을 빈 칸에 끌면 종목과 거래소가 복사되고 원래 �
   await expect.poll(() => savedCells(scenario)()).toEqual([{ symbol: "005930", venue: "krx" }, { symbol: "005930", venue: "krx" }, { symbol: "000660" }]);
 });
 
-test("빈 칸을 누르면 종목검색이 열리고 하나 넣을 때마다 다음 빈 칸으로 넘어가며 빈 칸이 없으면 닫힌다", async ({ page, scenario }) => {
+test("빈 칸을 누르면 종목검색이 열리고 그 칸에 한 종목만 넣고 닫힌다", async ({ page, scenario }) => {
   seedTape(scenario, { grid: { cols: 2, rows: 2, cells: [{ symbol: "005930" }, null, { symbol: "000660" }] } });
   await page.goto("/chart");
 
   await cellAt(page, 1).click();
   const dialog = page.getByRole("dialog");
-  const footer = dialog.getByTestId("tape-search-footer");
-  await expect(footer.getByTestId("tape-search-target")).toHaveText("넣을 칸 2번");
-  await expect(footer.getByRole("button", { name: /번 칸/ })).toHaveCount(4);
-  await expect(footer.getByTestId("tape-search-map-1")).toHaveAttribute("data-state", "target");
+  await expect(dialog.getByRole("group", { name: "키 안내" })).toContainText("넣기");
+  await expect(dialog.getByText("넣을 칸")).toHaveCount(0);
 
   const input = dialog.getByRole("combobox", { name: "종목 검색" });
   await input.fill("086520");
   const option = dialog.getByRole("option").filter({ hasText: "086520" });
   await expect(option).toHaveAttribute("aria-disabled", "false");
   await option.click();
-  await expect(footer.getByTestId("tape-search-target")).toHaveText("넣을 칸 4번");
-  await expect(dialog).toBeVisible();
-
-  await input.fill("035420");
-  const second = dialog.getByRole("option").filter({ hasText: "035420" });
-  await expect(second).toHaveAttribute("aria-disabled", "false");
-  await second.click();
   await expect(dialog).toHaveCount(0);
+  await expect(cellAt(page, 1)).toBeFocused();
   await saveLayout(page);
-  await expect.poll(() => savedCells(scenario)()).toEqual([{ symbol: "005930" }, { symbol: "086520" }, { symbol: "000660" }, { symbol: "035420" }]);
+  await expect.poll(() => savedCells(scenario)()).toEqual([{ symbol: "005930" }, { symbol: "086520" }, { symbol: "000660" }]);
 });
 
 test("찬 칸의 바꾸기 단추는 그 칸만 바꾸고 검색을 닫으며 비우기 단추는 되돌리기로 복구된다", async ({ page, scenario }) => {
@@ -269,7 +263,6 @@ test("찬 칸의 바꾸기 단추는 그 칸만 바꾸고 검색을 닫으며 �
   await cellAt(page, 0).hover();
   await cellAt(page, 0).getByTestId("tape-change-0").click();
   const dialog = page.getByRole("dialog");
-  await expect(dialog.getByTestId("tape-search-target")).toContainText("1번");
   await dialog.getByRole("combobox", { name: "종목 검색" }).fill("035720");
   const option = dialog.getByRole("option").filter({ hasText: "035720" });
   await expect(option).toHaveAttribute("aria-disabled", "false");
@@ -294,14 +287,11 @@ test("미니 그리드 창이 활성일 때 / 는 첫 빈 칸을 대상으로 �
   await activateWindowById(page, TAPE_ID);
   await page.keyboard.press("/");
   const dialog = page.getByRole("dialog");
-  await expect(dialog.getByTestId("tape-search-target")).toHaveText("넣을 칸 3번");
   const input = dialog.getByRole("combobox", { name: "종목 검색" });
   await input.fill("035420");
   const option = dialog.getByRole("option").filter({ hasText: "035420" });
   await expect(option).toHaveAttribute("aria-disabled", "false");
   await input.press("Enter");
-  await expect(dialog.getByTestId("tape-search-target")).toHaveText("넣을 칸 4번");
-  await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
   await saveLayout(page);
   await expect.poll(() => savedCells(scenario)()).toEqual([{ symbol: "005930" }, { symbol: "000660" }, { symbol: "035420" }]);
@@ -309,7 +299,7 @@ test("미니 그리드 창이 활성일 때 / 는 첫 빈 칸을 대상으로 �
   await activateWindowById(page, "chart-a");
   await page.keyboard.press("/");
   await expect(page.getByRole("dialog")).toBeVisible();
-  await expect(page.getByTestId("tape-search-footer")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "미니 그리드에 넣을 종목 검색" })).toHaveCount(0);
 });
 
 test("칸에 초점을 두고 방향키로 옮기고 Enter로 검색을 열고 Delete로 비운다", async ({ page, scenario }) => {
@@ -327,7 +317,9 @@ test("칸에 초점을 두고 방향키로 옮기고 Enter로 검색을 열고 D
   await expect.poll(() => savedCells(scenario)()).toEqual([{ symbol: "005930" }]);
   await expect(cellAt(page, 2)).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("dialog").getByTestId("tape-search-target")).toHaveText("넣을 칸 3번");
+  await expect(page.getByRole("heading", { name: "미니 그리드에 넣을 종목 검색" })).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(cellAt(page, 2)).toBeFocused();
 });
 
 test("배열을 줄였다 늘려도 종목은 돌아오고 새로 고침해도 배열과 종목이 남는다", async ({ page, scenario }) => {
@@ -567,19 +559,15 @@ test("칸의 바꾸기·비우기 단추는 가리키거나 초점이 있을 때
   await expectActions(0, false);
 });
 
-test("칸 검색을 Esc로 닫으면 초점이 넣을 칸으로 간다", async ({ page, scenario }) => {
+test("칸 검색을 Esc로 닫으면 초점이 누른 칸으로 돌아간다", async ({ page, scenario }) => {
   seedTape(scenario, { grid: { cols: 2, rows: 2, cells: [{ symbol: "005930" }] } });
   await page.goto("/chart");
   await cellAt(page, 1).click();
   const dialog = page.getByRole("dialog");
-  await dialog.getByRole("combobox", { name: "종목 검색" }).fill("086520");
-  const option = dialog.getByRole("option").filter({ hasText: "086520" });
-  await expect(option).toHaveAttribute("aria-disabled", "false");
-  await option.click();
-  await expect(dialog.getByTestId("tape-search-target")).toHaveText("넣을 칸 3번");
+  await expect(dialog.getByRole("combobox", { name: "종목 검색" })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
-  await expect(cellAt(page, 2)).toBeFocused();
+  await expect(cellAt(page, 1)).toBeFocused();
 });
 
 test("칸 머리의 비우기 단추를 눌러도 초점이 그 칸에 남는다", async ({ page, scenario }) => {
@@ -704,7 +692,7 @@ test("빈 칸의 끌어다 놓거나 눌러서 검색 안내는 호버에서는 
   await expect(page.getByRole("tooltip")).toHaveText("끌어다 놓거나 눌러서 검색");
   await empty.click();
   const dialog = page.getByRole("dialog");
-  await expect(dialog.getByTestId("tape-search-target")).toHaveText("넣을 칸 2번");
+  await expect(dialog.getByRole("heading", { name: "미니 그리드에 넣을 종목 검색" })).toHaveCount(1);
 });
 
 test("배열·표시 설정·칸 거래소 popover는 공용 틀을 쓰고 표시 설정의 켜고 끄기는 스위치다", async ({ page, scenario }) => {
@@ -783,4 +771,82 @@ test("최소 폭에서 모든 목록 밀도마다 도구 줄과 칸 머리의 �
     });
     expect(clash, density).toEqual({ toolbarOverlap: [], toolbarOutside: [], headOverlap: [], headOutside: [], cut: [] });
   }
+});
+
+test("칸 사이마다 선이 창 끝까지 이어지고 가로 넘침이 생기지 않는다", async ({ page, scenario }) => {
+  seedTape(scenario, { grid: { cols: 3, rows: 2, cells: [{ symbol: "005930" }, { symbol: "000660" }] } });
+  await page.goto("/chart");
+  await expect(cellAt(page, 0).locator(".tm-lvl")).toHaveCount(20);
+  await sizeWindow(page, 734, 540);
+  const body = page.getByTestId("tape-matrix-body");
+  const columns = body.locator('.tm-line[data-line="column"]');
+  const rows = body.locator('.tm-line[data-line="row"]');
+  await expect(columns).toHaveCount(2);
+  await expect(rows).toHaveCount(1);
+
+  const look = await body.evaluate((element) => {
+    const at = (node: Element) => node.getBoundingClientRect();
+    const cards = [...element.querySelectorAll("[data-tape-cell]")].map(at);
+    const column = at(element.querySelector('.tm-line[data-line="column"]')!);
+    const row = at(element.querySelector('.tm-line[data-line="row"]')!);
+    return {
+      betweenColumns: column.left >= cards[0]!.right && column.right <= cards[1]!.left,
+      betweenRows: row.top >= cards[0]!.bottom && row.bottom <= cards[3]!.top,
+      rowWidth: Math.round(row.width) - element.clientWidth,
+      columnHeight: Math.round(column.height) - element.scrollHeight,
+      overflowX: element.scrollWidth - element.clientWidth,
+    };
+  });
+  expect(look).toEqual({ betweenColumns: true, betweenRows: true, rowWidth: 0, columnHeight: 0, overflowX: 0 });
+
+  await sizeWindow(page, 734, 800);
+  await pickArray(page, 1, 1);
+  await expect(body.locator(".tm-line")).toHaveCount(0);
+});
+
+const overflowOf = (page: Page) =>
+  page.getByTestId("tape-matrix-body").evaluate((element) => ({ x: element.scrollWidth - element.clientWidth, y: element.scrollHeight - element.clientHeight }));
+
+test("배열을 고르면 창이 배열에 맞게 커져 스크롤 막대가 없고 배열을 줄여도 창 크기는 그대로다", async ({ page, scenario }) => {
+  seedTape(scenario, { grid: { cols: 1, rows: 1, cells: [{ symbol: "005930" }] }, rect: { x: 0.6, y: 0.5, w: 0.25, h: 0.35 } });
+  await page.setViewportSize({ width: 1600, height: 950 });
+  await page.goto("/chart");
+  await expect(cells(page)).toHaveCount(1);
+  const frame = page.locator(`[data-canvas-window="${TAPE_ID}"]`);
+
+  await page.getByTestId("tape-array-btn").click();
+  await page.getByTestId("tape-array-4x2").hover();
+  await expect(page.getByTestId("tape-array-note")).toHaveText("창이 배열에 맞게 커집니다.");
+  await page.getByTestId("tape-array-4x2").click();
+  await expect(cells(page)).toHaveCount(8);
+  await expect.poll(() => overflowOf(page)).toEqual({ x: 0, y: 0 });
+  const grown = (await frame.boundingBox())!;
+  expect(grown.x + grown.width).toBeLessThanOrEqual(1600);
+  expect(grown.y + grown.height).toBeLessThanOrEqual(950);
+
+  await pickArray(page, 2, 1);
+  await expect(cells(page)).toHaveCount(2);
+  expect(await frame.boundingBox()).toEqual(grown);
+});
+
+test("화면보다 큰 배열은 화면 높이까지만 커지고 세로로만 스크롤한다", async ({ page, scenario }) => {
+  seedTape(scenario, { grid: { cols: 2, rows: 1, cells: [{ symbol: "005930" }] }, rect: { x: 0.3, y: 0.2, w: 0.3, h: 0.4 } });
+  await page.setViewportSize({ width: 1600, height: 950 });
+  await page.goto("/chart");
+  await expect(cells(page)).toHaveCount(2);
+  await pickArray(page, 3, 4);
+  await expect(cells(page)).toHaveCount(12);
+  await expect.poll(async () => (await overflowOf(page)).x).toBe(0);
+  expect((await overflowOf(page)).y).toBeGreaterThan(0);
+});
+
+test("도킹한 창도 배열을 고르면 옆 창과의 경계를 옮겨 배열이 다 보인다", async ({ page, scenario }) => {
+  seedDockedTape(scenario, { cols: 1, rows: 1, cells: [{ symbol: "005930" }] });
+  await page.setViewportSize({ width: 1600, height: 950 });
+  await page.goto("/chart");
+  await page.getByRole("tab", { name: "호가 미니 그리드" }).click();
+  await expect(cells(page)).toHaveCount(1);
+  await pickArray(page, 6, 2);
+  await expect(cells(page)).toHaveCount(12);
+  await expect.poll(() => overflowOf(page)).toEqual({ x: 0, y: 0 });
 });

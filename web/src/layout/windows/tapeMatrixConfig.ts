@@ -166,13 +166,9 @@ function visibleCount(grid: TapeGrid): number {
   return grid.cols * grid.rows;
 }
 
-export function firstEmptyCell(grid: TapeGrid, from = 0): number | null {
+export function firstEmptyCell(grid: TapeGrid): number | null {
   const count = visibleCount(grid);
-  const start = Math.max(0, Math.trunc(from)) % count;
-  for (let step = 0; step < count; step += 1) {
-    const index = (start + step) % count;
-    if (!grid.cells[index]) return index;
-  }
+  for (let index = 0; index < count; index += 1) if (!grid.cells[index]) return index;
   return null;
 }
 

@@ -1,11 +1,12 @@
 import { tidyWindows } from "../../layout/canvas/arrange";
-import { toRatio, workArea } from "../../layout/canvas/geometry";
+import { toRatio, workArea, type Size } from "../../layout/canvas/geometry";
 import { growForLadderDensity } from "../../layout/ladderHeight";
 import { fitTucked, visibleWindows } from "../../layout/tucked";
 import { shiftForLadderRate, type DockMemory } from "../../layout/ladderRate";
 import { placementForMode, type LayoutMode, type PlacementRoom } from "../../layout/modes";
 import type { WindowId } from "../../layout/kinds";
 import type { CanvasPlacement, DockPlacement } from "../../layout/placement";
+import { growPlacementAxis } from "../../layout/placementGrowth";
 import { growForWatchWidth } from "../../layout/watchWidth";
 import { resolveLadderDensity, type LadderSpacing } from "../../layout/windows/orderSettings";
 import { appliedDensity, chooseDensity, densityStep, type Density } from "../../persist/density";
@@ -111,6 +112,18 @@ export function widenWatchWindow(id: WindowId) {
     growForWatchWidth(placement, { windows: windowRefs(windows), targetIds, mode, room }).placement,
   );
   if (undersized > 0) useSelectionStore.getState().showToast(undersizedWindowNotice(undersized));
+}
+
+export function growWindowTo(id: WindowId, size: Size) {
+  const room = workspacePlacementRoom();
+  if (!room) return;
+  const mode = useUiStore.getState().prefs.placementMode;
+  useLayoutStore.getState().reshapePlacements(({ windows, placement }) => {
+    const refs = windowRefs(windows, undefined, { outerMin: { window: id, size } });
+    const input = { targets: refs.filter((ref) => ref.id === id), windows: refs, mode, room };
+    const widened = growPlacementAxis(placement, { ...input, dir: "row" }).placement;
+    return growPlacementAxis(widened, { ...input, dir: "column" }).placement;
+  });
 }
 
 export function tidyCanvas() {

@@ -61,7 +61,6 @@ interface SelectionState {
   clearHoveredCell(cellId?: WindowId): void;
   openSearch(purpose?: SearchPurpose, putTarget?: PutTarget): void;
   openTapeCellSearch(target: TapeCellTarget): void;
-  setTapeCellSearchTarget(index: number): void;
   setPutTarget(putTarget: PutTarget | null): void;
   openChartPop(pop: ChartPop): void;
   closeChartPop(): void;
@@ -100,7 +99,6 @@ export const useSelectionStore = create<SelectionState>()((set) => ({
   )),
   openSearch: (purpose = "open", putTarget) => set({ dialog: { kind: "search", purpose }, ...(putTarget ? { putTarget } : {}) }),
   openTapeCellSearch: (target) => set({ dialog: { kind: "search", purpose: "tape-cell", target } }),
-  setTapeCellSearchTarget: (index) => set((s) => (s.dialog?.kind === "search" && s.dialog.purpose === "tape-cell" ? { dialog: { ...s.dialog, target: { ...s.dialog.target, index } } } : s)),
   setPutTarget: (putTarget) => set({ putTarget }),
   openChartPop: (chartPop) => set({ chartPop, indicatorWindow: null, activeCell: chartPop.cellId, hoveredCell: null }),
   closeChartPop: () => set((s) => (s.chartPop === null ? s : { chartPop: null })),

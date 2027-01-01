@@ -1,8 +1,8 @@
 import { WindowHeadOr } from "../workspace/windowHeadSlot";
 import { type CSSProperties, type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import type { WindowId } from "../../layout/kinds";
-import { hiddenSymbolCount, resizeGrid, resolveTapeMatrixConfig, revealHidden, type TapeMatrixShow } from "../../layout/windows/tapeMatrixConfig";
+import { DOCK_TABS_HEIGHT, type WindowId } from "../../layout/kinds";
+import { hiddenSymbolCount, resizeGrid, resolveTapeMatrixConfig, revealHidden, type TapeGrid, type TapeMatrixShow } from "../../layout/windows/tapeMatrixConfig";
 import { type Density, densitySpec } from "../../persist/density";
 import { useFeedLink } from "../../stores/kiwoomLink";
 import { useLayoutStore } from "../../stores/layout";
@@ -10,9 +10,11 @@ import { useSelectionStore } from "../../stores/selection";
 import { useDensity } from "../../stores/ui";
 import { readDensityCssPx } from "../../styles/cssDensity";
 import { FeedConnectGate } from "../market-window/MarketWindowGate";
+import { browserScrollbarWidth } from "../../lib/scrollbarWidth";
 import { dropPendingOpen } from "../screener/resultActions";
+import { growWindowTo } from "../workspace/canvasCommands";
 import { clearAllTapeCells, clearTapeCell, readTapeGrid, useTapeGrid, writeTapeGrid } from "./tapeGridActions";
-import { MIN_CELL_WIDTH, type TapeGridMetrics, tapeCellMinHeight, tapeRowHeight } from "./tapeGridLayout";
+import { MIN_CELL_WIDTH, type TapeBodySize, type TapeGridMetrics, tapeCellMinHeight, tapeGridMinSize, tapeRowHeight, tapeScrollAxes } from "./tapeGridLayout";
 import { TapeCell } from "./TapeCell";
 import { TapeEmptyCell } from "./TapeEmptyCell";
 import { TapeMatrixToolbar } from "./TapeMatrixToolbar";
@@ -31,6 +33,19 @@ function readTapeGridMetrics(density: Density): TapeGridMetrics {
     cardHeadHeight: colheadH + 4,
     cardFootHeight: colheadH - 2,
   };
+}
+
+const FRAME = "[data-canvas-window], [data-dock-float], [data-dock-group]";
+
+function frameChrome(body: HTMLElement): TapeBodySize | null {
+  const frame = body.closest<HTMLElement>(FRAME);
+  return frame && { width: Math.max(0, frame.offsetWidth - body.offsetWidth), height: Math.max(DOCK_TABS_HEIGHT, frame.offsetHeight - body.offsetHeight) };
+}
+
+function largestBodySize(body: HTMLElement | null): TapeBodySize {
+  const area = useLayoutStore.getState().workspaceArea;
+  const chrome = body && frameChrome(body);
+  return area && chrome ? { width: area.w - chrome.width, height: area.h - chrome.height } : { width: 0, height: 0 };
 }
 
 export function TapeMatrixWindow({ id }: { id: WindowId }) {
@@ -75,6 +90,25 @@ export function TapeMatrixWindow({ id }: { id: WindowId }) {
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
+
+  const growToFit = (shape: TapeGrid, totals: boolean) => {
+    const body = bodyRef.current;
+    const chrome = body && frameChrome(body);
+    if (!body || !chrome) return;
+    const now = tapeScrollAxes({ width: body.offsetWidth, height: body.offsetHeight }, shape, totals, metrics);
+    if (!now.horizontal && !now.vertical) return;
+    const need = tapeGridMinSize(shape, totals, metrics);
+    const capped = tapeScrollAxes(largestBodySize(body), shape, totals, metrics);
+    growWindowTo(id, {
+      w: need.width + chrome.width + (capped.vertical ? browserScrollbarWidth() : 0),
+      h: need.height + chrome.height + (capped.horizontal ? browserScrollbarWidth() : 0),
+    });
+  };
+
+  const applyShape = (next: TapeGrid) => {
+    writeTapeGrid(id, next);
+    growToFit(next, show.totals);
+  };
 
   const focusCell = useCallback((index: number) => {
     bodyRef.current?.querySelector<HTMLElement>(`[data-tape-cell="${index}"]`)?.focus();
@@ -126,9 +160,13 @@ export function TapeMatrixWindow({ id }: { id: WindowId }) {
         filledCells={filledCells}
         body={bodySize}
         metrics={metrics}
-        onResize={(cols, rows) => writeTapeGrid(id, resizeGrid(readTapeGrid(id), cols, rows))}
-        onRevealHidden={() => writeTapeGrid(id, revealHidden(readTapeGrid(id)))}
-        onToggleShow={(key: keyof TapeMatrixShow, checked) => useLayoutStore.getState().setWindowTapeMatrix(id, { show: { ...show, [key]: checked } })}
+        largestBody={() => largestBodySize(bodyRef.current)}
+        onResize={(cols, rows) => applyShape(resizeGrid(readTapeGrid(id), cols, rows))}
+        onRevealHidden={() => applyShape(revealHidden(readTapeGrid(id)))}
+        onToggleShow={(key: keyof TapeMatrixShow, checked) => {
+          useLayoutStore.getState().setWindowTapeMatrix(id, { show: { ...show, [key]: checked } });
+          if (key === "totals" && checked) growToFit(grid, true);
+        }}
         onClearAll={() => clearAllTapeCells(id)}
       /></WindowHeadOr>
       <div ref={bodyRef} className="tm-body" data-testid="tape-matrix-body" style={{ "--tm-grid-pad-x": `${metrics.gridPadX}px`, "--tm-grid-pad-y": `${metrics.gridPadY}px`, "--tm-grid-gap": `${metrics.gridGap}px`, "--tm-head-h": `${metrics.cardHeadHeight}px`, "--tm-foot-h": `${metrics.cardFootHeight}px` } as CSSProperties}>
@@ -148,6 +186,8 @@ export function TapeMatrixWindow({ id }: { id: WindowId }) {
             } as CSSProperties}
             onKeyDown={onGridKeyDown}
           >
+            {Array.from({ length: grid.cols - 1 }, (_, index) => <i key={`column-${index}`} className="tm-line" data-line="column" style={{ gridColumn: `${index + 1} / ${index + 2}` }} aria-hidden="true" />)}
+            {Array.from({ length: grid.rows - 1 }, (_, index) => <i key={`row-${index}`} className="tm-line" data-line="row" style={{ gridRow: `${index + 1} / ${index + 2}` }} aria-hidden="true" />)}
             {Array.from({ length: cellCount }, (_, index) => {
               const cell = grid.cells[index] ?? null;
               return cell === null ? (

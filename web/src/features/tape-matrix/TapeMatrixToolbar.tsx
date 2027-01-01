@@ -25,6 +25,7 @@ export interface TapeMatrixToolbarProps {
   readonly filledCells: number;
   readonly body: TapeBodySize;
   readonly metrics: TapeGridMetrics;
+  readonly largestBody: () => TapeBodySize;
   readonly onResize: (cols: number, rows: number) => void;
   readonly onRevealHidden: () => void;
   readonly onToggleShow: (key: keyof TapeMatrixShow, checked: boolean) => void;
@@ -40,6 +41,7 @@ export function TapeMatrixToolbar({
   filledCells,
   body,
   metrics,
+  largestBody,
   onResize,
   onRevealHidden,
   onToggleShow,
@@ -50,7 +52,9 @@ export function TapeMatrixToolbar({
   const gearRef = useRef<HTMLButtonElement>(null);
   const noteFor = (preview: ArrayShape) => {
     const hidden = hiddenSymbolCount({ ...grid, ...preview });
-    return arrayNote(hidden > 0 ? `${hidden}종목` : null, tapeScrollAxes(body, preview, show.totals, metrics));
+    const now = tapeScrollAxes(body, preview, show.totals, metrics);
+    const fits = !now.horizontal && !now.vertical;
+    return arrayNote(hidden > 0 ? `${hidden}종목` : null, fits ? now : tapeScrollAxes(largestBody(), preview, show.totals, metrics), fits ? "widen" : "grow");
   };
   const toggle = (which: Exclude<Open, null>) => setOpen((was) => (was === which ? null : which));
 

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
@@ -131,46 +131,34 @@ afterEach(() => vi.unstubAllGlobals());
 resetDomAfterEach();
 
 describe("칸 종목검색", () => {
-  it("빈 칸을 눌러 열면 그 칸에 종목을 넣고 다음 빈 칸으로 대상을 옮기며 창을 열어 둔다", async () => {
+  it("빈 칸을 눌러 열면 다른 빈 칸이 남아 있어도 그 칸에 한 종목만 넣고 닫은 뒤 그 칸에 초점을 둔다", async () => {
     seed();
     renderWithProviders(<Harness />);
     fireEvent.click(screen.getByTestId("tape-cell-1"));
     expect(tapeTarget()).toEqual({ windowId: winId, index: 1 });
-    expect(screen.getByTestId("tape-search-target").textContent).toBe("넣을 칸 2번");
 
     await searchFor("005930");
     await chooseResult("005930");
     expect(cellsOf()).toEqual([null, { symbol: "005930" }]);
-    expect(tapeTarget()).toEqual({ windowId: winId, index: 2 });
-    expect(screen.getByTestId("tape-search-target").textContent).toBe("넣을 칸 3번");
-    expect(screen.getByRole("combobox", { name: "종목 검색" })).toBeTruthy();
-    expect((screen.getByRole("combobox", { name: "종목 검색" }) as HTMLInputElement).value).toBe("");
-  });
-
-  it("남은 빈 칸이 없어지면 마지막 종목을 넣고 닫는다", async () => {
-    seed({ cols: 2, rows: 2, cells: [{ symbol: "005930" }, { symbol: "000660" }, { symbol: "035420" }] });
-    renderWithProviders(<Harness />);
-    fireEvent.click(screen.getByTestId("tape-cell-3"));
-    await searchFor("000660");
-    await chooseResult("000660");
-    expect(cellsOf()).toEqual([{ symbol: "005930" }, { symbol: "000660" }, { symbol: "035420" }, { symbol: "000660" }]);
     await waitFor(() => expect(dialog()).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("tape-cell-1")));
   });
 
-  it("비어 있는 칸 사이를 건너뛰어 다음 빈 칸으로 가고 끝에서는 앞쪽 빈 칸으로 돌아온다", async () => {
-    seed({ cols: 3, rows: 1, cells: [null, { symbol: "000660" }, null] });
+  it("바닥에는 키 안내만 있고 칸 번호와 넣을 칸 글자가 없다", async () => {
+    seed();
     renderWithProviders(<Harness />);
-    fireEvent.click(screen.getByTestId("tape-cell-2"));
-    await searchFor("005930");
-    await chooseResult("005930");
-    expect(tapeTarget()).toEqual({ windowId: winId, index: 0 });
+    fireEvent.click(screen.getByTestId("tape-cell-0"));
+    const search = await screen.findByRole("dialog");
+    expect(within(search).getByRole("group", { name: "키 안내" }).textContent).toContain("넣기");
+    expect(within(search).queryByRole("group", { name: "넣을 칸" })).toBeNull();
+    expect(search.textContent).not.toContain("넣을 칸");
   });
 
   it("찬 칸을 바꾸기로 열면 그 칸만 바꾸고 바로 닫는다", async () => {
     seed({ cols: 2, rows: 1, cells: [{ symbol: "005930", venue: "krx" }, { symbol: "000660" }] });
     renderWithProviders(<Harness />);
     fireEvent.click(screen.getByTestId("tape-change-0"));
-    await waitFor(() => expect(screen.getByTestId("tape-search-target").textContent).toBe("넣을 칸 1번 · 삼성전자 대신"));
+    expect(tapeTarget()).toEqual({ windowId: winId, index: 0 });
     await searchFor("035420");
     await chooseResult("035420");
     expect(cellsOf()).toEqual([{ symbol: "035420", venue: "krx" }, { symbol: "000660" }]);
@@ -222,32 +210,15 @@ describe("칸 종목검색", () => {
   it.each([
     ["Esc", () => fireEvent.keyDown(screen.getByRole("combobox", { name: "종목 검색" }), { key: "Escape" })],
     ["닫기 단추", () => fireEvent.click(screen.getByRole("button", { name: "검색 닫기" }))],
-  ])("칸을 채운 뒤 %s로 닫으면 넣을 칸이던 칸에 초점이 간다", async (_name, close) => {
+  ])("넣지 않고 %s로 닫으면 누른 칸에 초점이 간다", async (_name, close) => {
     seed({ cols: 3, rows: 1, cells: [] });
     renderWithProviders(<Harness />);
-    fireEvent.click(screen.getByTestId("tape-cell-0"));
-    await searchFor("005930");
-    await chooseResult("005930");
-    expect(tapeTarget()).toEqual({ windowId: winId, index: 1 });
+    fireEvent.click(screen.getByTestId("tape-cell-1"));
+    await screen.findByRole("combobox", { name: "종목 검색" });
     close();
+    expect(cellsOf()).toEqual([]);
     await waitFor(() => expect(dialog()).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("tape-cell-1")));
-  });
-
-  it("바닥에 칸 지도가 있어 칸 번호를 누르면 넣을 칸이 바뀐다", async () => {
-    seed({ cols: 3, rows: 2, cells: [{ symbol: "005930" }, null, { symbol: "000660" }] });
-    renderWithProviders(<Harness />);
-    fireEvent.click(screen.getByTestId("tape-cell-1"));
-    const footer = screen.getByTestId("tape-search-footer");
-    expect(within(footer).getAllByRole("button", { name: /번 칸/ })).toHaveLength(6);
-    expect(within(footer).getByTestId("tape-search-map-1").dataset.state).toBe("target");
-    expect(within(footer).getByTestId("tape-search-map-0").dataset.state).toBe("filled");
-    expect(within(footer).getByTestId("tape-search-map-3").dataset.state).toBe("empty");
-    fireEvent.click(within(footer).getByTestId("tape-search-map-4"));
-    expect(tapeTarget()).toEqual({ windowId: winId, index: 4 });
-    expect(screen.getByTestId("tape-search-target").textContent).toBe("넣을 칸 5번");
-    fireEvent.click(within(footer).getByTestId("tape-search-map-0"));
-    await waitFor(() => expect(screen.getByTestId("tape-search-target").textContent).toBe("넣을 칸 1번 · 삼성전자 대신"));
   });
 });
 
@@ -267,7 +238,6 @@ describe("/ 단축키", () => {
     screen.getByTestId("tape-cell-1").focus();
     pressSlash();
     expect(tapeTarget()).toEqual({ windowId: winId, index: 1 });
-    await waitFor(() => expect(screen.getByTestId("tape-search-target").textContent).toBe("넣을 칸 2번 · SK하이닉스 대신"));
   });
 
   it("빈 칸이 하나도 없고 초점도 없으면 1번 칸을 대상으로 연다", () => {
@@ -307,6 +277,9 @@ describe("/ 단축키", () => {
     pressSlash();
     await searchFor("005930");
     await chooseResult("005930");
+    await waitFor(() => expect(dialog()).toBeNull());
+    act(() => (document.activeElement as HTMLElement | null)?.blur());
+    pressSlash();
     expect(tapeTarget()).toEqual({ windowId: winId, index: 1 });
     await searchFor("000660");
     await chooseResult("000660");

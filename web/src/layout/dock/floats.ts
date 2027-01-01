@@ -32,6 +32,10 @@ export function floatMinSize(float: DockFloat, windows: readonly WindowRef[], ar
     if (min.w > w) w = min.w;
     const tabbedHeight = float.tabs.length > 1 ? Math.min(min.h + tabLineHeight(ref.kind), Math.max(min.h, area.h)) : min.h;
     if (tabbedHeight > h) h = tabbedHeight;
+    if (ref.outerMin) {
+      w = Math.max(w, Math.min(ref.outerMin.w, area.w));
+      h = Math.max(h, Math.min(ref.outerMin.h, area.h));
+    }
   }
   return { w, h };
 }

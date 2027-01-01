@@ -89,6 +89,7 @@ describe("창·차트 설정 팝오버 중복 문구 제거와 조건부 안내 
         filledCells={0}
         body={{ width: 600, height: 400 }}
         metrics={{ gridPadX: 8, gridPadY: 8, gridGap: 8, cardHeadHeight: 28, cardFootHeight: 22 }}
+        largestBody={() => ({ width: 1200, height: 800 })}
         onResize={vi.fn()}
         onRevealHidden={vi.fn()}
         onToggleShow={vi.fn()}

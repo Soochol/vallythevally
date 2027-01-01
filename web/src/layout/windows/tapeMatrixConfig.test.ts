@@ -248,17 +248,8 @@ describe("firstEmptyCell", () => {
     expect(firstEmptyCell(grid(2, 2, [{ symbol: "005930" }, null, { symbol: "000660" }]))).toBe(1);
   });
 
-  it("from부터 찾아 끝에서 처음으로 돌아간다", () => {
-    const cells = [null, { symbol: "005930" }, { symbol: "000660" }, { symbol: "035420" }];
-    expect(firstEmptyCell(grid(2, 2, cells), 2)).toBe(0);
-    expect(firstEmptyCell(grid(2, 2, [{ symbol: "005930" }, null, { symbol: "000660" }]), 2)).toBe(3);
-    expect(firstEmptyCell(grid(2, 2, [{ symbol: "005930" }, null, { symbol: "000660" }, { symbol: "035420" }]), 3)).toBe(1);
-    expect(firstEmptyCell(grid(2, 2, cells), 4)).toBe(0);
-  });
-
-  it("보이는 칸이 모두 차면 from과 상관없이 null이다", () => {
+  it("보이는 칸이 모두 차면 null이다", () => {
     expect(firstEmptyCell(grid(2, 1, [{ symbol: "005930" }, { symbol: "000660" }]))).toBeNull();
-    expect(firstEmptyCell(grid(2, 1, [{ symbol: "005930" }, { symbol: "000660" }]), 1)).toBeNull();
     expect(firstEmptyCell(grid(1, 1, [{ symbol: "005930" }, null, { symbol: "000660" }]))).toBeNull();
   });
 });
