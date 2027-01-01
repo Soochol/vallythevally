@@ -19,14 +19,14 @@ LITERALS = re.compile(
 COUNTED_LOOP = re.compile(r"\bfor\s+\w+\s+in\s+\(?[\d_]+\.\.=?[\d_]+\)?\s*\{")
 FUNCTION = re.compile(r"\bfn\s+(\w+)")
 SLEEP = re.compile(r"\bsleep\s*\(")
-LOOP = re.compile(r"\b(?:for|while|loop)\b[^;{}]*\{")
+POLLING_LOOP = re.compile(r"\b(?:while|loop)\b[^;{}]*\{")
 ATTRIBUTED_FUNCTION = re.compile(r"(?P<attributes>(?:#\[[^\]]*\]\s*)*)(?:pub(?:\([^)]*\))?\s+)?(?:const\s+)?(?:async\s+)?fn\s+(?P<name>\w+)")
 PAUSED_ATTRIBUTE = re.compile(r"start_paused\s*=\s*true")
 TOKIO_TEST = re.compile(r"#\[tokio::test\b[^\]]*\]")
-PAUSE = re.compile(r"\btime::pause\s*\(\s*\)")
+PAUSE = re.compile(r"\btime::(pause|resume)\s*\(\s*\)")
 LENGTH = r"(?:[\w:]*Duration::from_(?:secs|millis|micros|nanos)\s*\(\s*[\d_]+\s*\)|(?:\w+::)*[A-Z][A-Z\d_]+)"
-FIXED_SLEEP = re.compile(r"(?<!\w)sleep\s*\(\s*" + LENGTH + r"\s*\)(?!\s*=>)")
-TEST_MODULE = re.compile(r"#\[cfg\(test\)\]\s*mod\s+\w+\s*\{")
+FIXED_SLEEP = re.compile(r"(?<!\w)(?P<thread>thread::)?sleep\s*\(\s*" + LENGTH + r"\s*\)(?!\s*=>)")
+TEST_MODULE = re.compile(r"#\[cfg\(test\)\]\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+\w+\s*\{")
 TEST_FILE = re.compile(r"(?:^|/)tests/|(?:^|/)(?:tests|testing|\w+_tests?)\.rs$")
 WEB_LITERALS = re.compile(
     r"//[^\n]*"
@@ -96,14 +96,18 @@ def every_test_runs_on_paused_time(code):
     return bool(attributes) and all(PAUSED_ATTRIBUTE.search(attribute) for attribute in attributes)
 
 
+def is_paused(code, start, at, function):
+    switches = PAUSE.findall(code, start, at)
+    return switches[-1] == "pause" if switches else bool(PAUSED_ATTRIBUTE.search(function["attributes"]))
+
+
 def fixed_waits(source, whole_file_is_test):
     if not SLEEP.search(source):
         return []
     code = without_literals(source)
-    if every_test_runs_on_paused_time(code):
-        return []
+    all_paused = every_test_runs_on_paused_time(code)
     tests = [(0, len(code))] if whole_file_is_test else spans(code, [match.end() - 1 for match in TEST_MODULE.finditer(code)])
-    loops = spans(code, [match.end() - 1 for match in LOOP.finditer(code)])
+    loops = spans(code, [match.end() - 1 for match in (*POLLING_LOOP.finditer(code), *COUNTED_LOOP.finditer(code))])
     functions = []
     for match in ATTRIBUTED_FUNCTION.finditer(code):
         opening = code.find("{", match.end())
@@ -114,7 +118,7 @@ def fixed_waits(source, whole_file_is_test):
         if not within(wait.start(), tests) or within(wait.start(), loops):
             continue
         around = [(start, match) for start, end, match in functions if start < wait.start() < end]
-        if any(PAUSED_ATTRIBUTE.search(match["attributes"]) or PAUSE.search(code, start, wait.start()) for start, match in around):
+        if not wait["thread"] and (all_paused or any(is_paused(code, start, wait.start(), match) for start, match in around)):
             continue
         found.append(around[-1][1]["name"] if around else "?")
     return found

@@ -172,7 +172,7 @@ async fn jump_until_reissued(server: &Server, fake: &ScriptedTransport, max_jump
             break;
         }
         server.clock().jump(601);
-        tokio::time::sleep(Duration::from_millis(10)).await;
+        server.settled_through(Duration::from_millis(10)).await;
     }
 }
 
@@ -606,7 +606,9 @@ async fn racing_connect_and_disconnect_on_threads_always_ends_disconnected() {
         if first.is_pending() {
             connecting.await;
         }
-        if server.link_state() != LinkState::Disconnected {
+        let mut state = link.subscribe();
+        let left_disconnected = tokio::time::timeout(Duration::from_millis(1), state.wait_for(|state| *state != LinkState::Disconnected)).await.is_ok();
+        if left_disconnected {
             stuck.push((round, server.link_state()));
             server.link().disconnect();
         }

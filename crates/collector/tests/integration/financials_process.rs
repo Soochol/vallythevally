@@ -21,6 +21,7 @@ use server::financials::store::Store;
 use tokio::process::{Child, Command};
 use tokio::task::JoinHandle;
 
+const AT_LEAST_WATCHED: Duration = Duration::from_millis(200);
 const KEY: &str = "synthetic-dart-secret-for-process-test";
 const COMMON_CORP: &str = "00126380";
 const SPAC_CORP: &str = "00000002";
@@ -276,8 +277,11 @@ async fn until(label: &str, mut check: impl AsyncFnMut() -> bool) {
 }
 
 async fn after_answers(workspace: &Workspace, count: usize) {
-    for _ in 0..count {
+    let started = std::time::Instant::now();
+    let mut answered = 0;
+    while answered < count || started.elapsed() < AT_LEAST_WATCHED {
         status_json(workspace).await.expect("the running process answers");
+        answered += 1;
     }
 }
 

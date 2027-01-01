@@ -54,6 +54,26 @@ class FixedWaits(unittest.TestCase):
         self.assertEqual(self.found(f"{helper}\n{paused}"), [])
         self.assertEqual(self.found(f"{helper}\n{paused}\n#[tokio::test]\nasync fn b() {{ settle().await; }}"), ["settle"])
 
+    def test_a_wait_after_each_case_of_a_for_is_found(self):
+        source = "#[tokio::test]\nasync fn a() { for case in [1, 2] { act(case); sleep(Duration::from_millis(50)).await; check(); } }"
+        self.assertEqual(self.found(source), ["a"])
+
+    def test_an_impl_of_a_trait_is_not_a_loop(self):
+        source = "impl Settle for Rig { async fn settle(&self) { sleep(Duration::from_millis(50)).await; } }"
+        self.assertEqual(self.found(source), ["settle"])
+
+    def test_a_thread_sleep_is_found_even_on_paused_time(self):
+        source = "#[tokio::test(start_paused = true)]\nasync fn a() { act(); std::thread::sleep(Duration::from_millis(50)); check(); }"
+        self.assertEqual(self.found(source), ["a"])
+
+    def test_a_wait_after_time_resumes_is_found(self):
+        source = "#[tokio::test]\nasync fn a() { tokio::time::pause(); tokio::time::resume(); sleep(Duration::from_millis(50)).await; }"
+        self.assertEqual(self.found(source), ["a"])
+
+    def test_a_visible_test_module_is_read(self):
+        source = "#[cfg(test)]\npub(crate) mod tests { fn a() { thread::sleep(Duration::from_secs(1)); } }"
+        self.assertEqual(waits.fixed_waits(source, False), ["a"])
+
     def test_product_code_outside_the_test_module_is_left_alone(self):
         source = "async fn retry() { sleep(Duration::from_secs(1)).await; }\n#[cfg(test)]\nmod tests { #[test]\nfn a() { thread::sleep(Duration::from_secs(1)); } }"
         self.assertEqual(waits.fixed_waits(source, False), ["a"])

@@ -3,8 +3,10 @@ crates/broker-io/src/kiwoom/rest/tests.rs bulk_after_a_limit_response 1
 crates/broker-io/src/kiwoom/rest/tests.rs settled_rest 1
 crates/broker-io/src/kiwoom/rest/tests.rs seven_trs_with_total_limit 1
 crates/broker-io/src/kiwoom/rest/tests.rs window_after_a_limit_response 1
+crates/broker-io/src/kiwoom/stream.rs market_lane_with_a_silent_vi_reply 2
 crates/collector/src/collect/child_tests.rs scripted_raw_bytes 1
 crates/collector/src/collect/output.rs down_during_saturation_followed_by_close_and_recover_down_keep_single_gap 1
+crates/collector/src/query.rs send 2
 crates/collector/src/supervise/mod.rs stopping_the_runtime_gives_up_on_a_blocking_task_after_the_limit 1
 crates/collector/tests/integration/futures_night_samples.rs samples_after_write 1
 crates/collector/tests/integration/shared_live_price.rs a_trading_minute 3
