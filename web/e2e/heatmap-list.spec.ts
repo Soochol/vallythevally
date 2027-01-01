@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { densityStep } from "../src/persist/density";
 import type { FixtureReply } from "./fixtures/scenario";
 import { HEATMAP_TABLE, heatmapQuote, seedHeatmapThemes, type HeatmapTable } from "./fixtures/heatmap-data";
-import { floatBarSettled, openTheme, themeItem, valueGroup } from "./fixtures/heatmap-view";
+import { openTheme, themeItem, valueGroup } from "./fixtures/heatmap-view";
 import { cell, expect, pollSaved, test, withFirstChart, type Scenario } from "./harness";
 import { expectInputsReadable, expectNoHorizontalScroll, expectTouchTargets, PHONE } from "./phone";
 import { openSystemSettings } from "./system-menu";
@@ -16,74 +16,46 @@ const row = (page: Page, code: string) => main(page).locator(`.hm-list-row[data-
 const table = (): HeatmapTable => structuredClone(HEATMAP_TABLE);
 const watched = (scenario: Scenario, code: string) => scenario.live.messages.some((m) => m.type === "watch" && m.symbols.includes(code));
 
-test("보기 탭은 주도섹터·히트맵·리스트 순서이고 히트맵이 기본이며 흐름 비교와 테마 편집 버튼은 없다", async ({ page, scenario }) => {
+test("보기 탭은 주도섹터·히트맵이고 리스트 주소로 열어도 히트맵이 열린다", async ({ page, scenario }) => {
   seedHeatmapThemes(scenario, table());
-  await page.goto("/heatmap?source=kiwoom");
-  const tabs = main(page).getByRole("tablist", { name: "보기" }).getByRole("tab");
-  await expect(tabs).toHaveText(["주도섹터", "히트맵", "리스트"]);
+  await page.goto("/heatmap?view=list");
+  await expect(main(page).getByRole("tablist", { name: "보기" }).getByRole("tab")).toHaveText(["주도섹터", "히트맵"]);
   await expect(main(page).getByRole("tab", { name: "히트맵" })).toHaveAttribute("aria-selected", "true");
-  await expect(main(page).getByRole("tab", { name: "흐름 비교" })).toHaveCount(0);
-  await expect(main(page).getByRole("button", { name: "테마 편집" })).toHaveCount(0);
-  await expect(main(page).getByRole("tablist", { name: "테마 출처" })).toHaveCount(0);
   await expect(main(page).getByRole("region", { name: "통합 지도" })).toBeVisible();
-  await main(page).getByRole("tab", { name: "리스트" }).click();
-  await expect(listGroup(page, "지주")).toBeVisible();
 });
 
-test("리스트와 히트맵을 오가도 조작 줄의 탭과 단추는 제자리에 있고 보기 설정은 히트맵에서만 열린다", async ({ page, scenario }) => {
-  seedHeatmapThemes(scenario, table());
-  await page.goto("/heatmap?view=board");
-  await expect(main(page).getByRole("region", { name: "통합 지도" })).toBeVisible();
-  const view = main(page).getByRole("button", { name: "보기", exact: true });
-  const places = () => main(page).locator(".hm-toolbar, .hm-toolbar button").evaluateAll((nodes) => nodes.map((node) => {
-    const box = node.getBoundingClientRect();
-    return [box.x, box.y, box.width];
-  }));
-  await expect(view).toBeEnabled();
-  await floatBarSettled(page);
-  const onMap = await places();
-  await main(page).getByRole("tab", { name: "리스트" }).click();
-  await expect(listGroup(page, "지주")).toBeVisible();
-  await expect(view).toBeDisabled();
-  expect(await places()).toEqual(onMap);
-});
-
-test("리스트 탭은 왼쪽에서 고른 테마의 종목을 오른쪽에 보이고 화살표 키로 테마를 옮긴다", async ({ page, scenario }) => {
+test("지도에서 고른 테마의 종목을 오른쪽에 보이고 주도섹터를 다녀와도 고른 테마가 남는다", async ({ page, scenario }) => {
   seedHeatmapThemes(scenario, {
     "005930": { rate: 4.2, traded: 300_000 },
     "000660": { rate: 3.1, traded: 100_000 },
     "028260": { rate: -0.1, traded: 250_000 },
     "086520": { rate: -0.2, traded: 80 },
   });
-  await page.goto("/heatmap?view=list");
-  await expect(themeItem(page, "반도체").getByRole("button")).toHaveAttribute("aria-current", "true");
+  await page.goto("/heatmap");
+  await expect(themeItem(page, "반도체").getByRole("button")).toHaveAttribute("aria-pressed", "true");
   await expect(listGroup(page, "반도체").locator(".hm-list-row")).toHaveCount(2);
-  await expect(listGroup(page, "지주")).toHaveCount(0);
   await expect(row(page, "005930")).toContainText("삼성전자");
   await expect(row(page, "005930")).toContainText("+4.20%");
   await expect(row(page, "005930").locator(".hm-list-traded")).toHaveText("3,000억");
-  await expect(themeItem(page, "반도체")).toContainText("4,000억");
+  await expect(listGroup(page, "반도체").locator(".hm-theme-sub")).toContainText("4,000억");
 
-  await themeItem(page, "반도체").getByRole("button").focus();
-  await page.keyboard.press("ArrowDown");
-  await expect(themeItem(page, "지주").getByRole("button")).toBeFocused();
+  await openTheme(page, "지주");
+  await expect(listGroup(page, "반도체")).toHaveCount(0);
   await expect(listGroup(page, "지주").locator(".hm-list-row")).toHaveCount(2);
   await expect(row(page, "086520")).toContainText("8,000만");
-  await page.keyboard.press("ArrowDown");
-  await expect(listGroup(page, "지주")).toBeVisible();
 
-  await main(page).getByRole("tab", { name: "히트맵" }).click();
-  await expect(main(page).getByRole("region", { name: "통합 지도" })).toBeVisible();
-  await main(page).getByRole("tab", { name: "리스트" }).click();
+  await main(page).getByRole("tab", { name: "주도섹터" }).click();
+  await expect(listGroup(page, "지주")).toHaveCount(0);
+  await page.getByRole("tab", { name: "히트맵", exact: true }).click();
   await expect(listGroup(page, "지주")).toBeVisible();
 });
 
-test("리스트 뷰에서 검색·정렬과 실시간 시세 갱신이 동작한다", async ({ page, scenario }) => {
+test("오른쪽 한 장에서 검색·정렬과 실시간 시세 갱신이 동작한다", async ({ page, scenario }) => {
   const rows = table();
   rows["000660"] = { rate: -1, traded: 500_000 };
   seedHeatmapThemes(scenario, rows);
-  await page.goto("/heatmap?view=list&order=custom&sort=custom");
-  await expect(row(page, "005930")).toBeVisible();
+  await page.goto("/heatmap?sort=custom");
+  await openTheme(page, "반도체");
   await pollSaved(() => watched(scenario, "000660")).toBe(true);
 
   const orderOf = () => listGroup(page, "반도체").locator(".hm-list-row").evaluateAll((nodes) => nodes.map((node) => (node as HTMLElement).dataset.code));
@@ -109,7 +81,7 @@ test("리스트 뷰에서 검색·정렬과 실시간 시세 갱신이 동작한
   const search = main(page).getByRole("searchbox", { name: "종목·테마 검색" });
   await search.fill("삼성전자");
   await expect(listGroup(page, "반도체").locator(".hm-list-row")).toHaveCount(1);
-  await expect(themeItem(page, "지주")).toHaveCount(0);
+  await expect(themeItem(page, "지주")).toHaveAttribute("data-dim", "true");
 
   await search.fill("삼성물산");
   await expect(listGroup(page, "지주").locator(".hm-list-row")).toHaveCount(1);
@@ -117,7 +89,7 @@ test("리스트 뷰에서 검색·정렬과 실시간 시세 갱신이 동작한
   await search.fill("없는종목XYZ");
   await expect(main(page).getByText("조건에 맞는 종목이 없습니다")).toBeVisible();
   await main(page).getByRole("button", { name: "검색 지우기" }).click();
-  await expect(themeItem(page, "지주")).toHaveCount(1);
+  await expect(themeItem(page, "지주")).not.toHaveAttribute("data-dim");
   await expect(listGroup(page, "반도체").locator(".hm-list-row")).toHaveCount(2);
 
   await row(page, "005930").hover();
@@ -146,8 +118,9 @@ test("리스트 뷰에서 검색·정렬과 실시간 시세 갱신이 동작한
 test("현재가 요청이 끝나기 전에도 행은 보드의 현재가를 보이고 실시간 시세가 오면 그 값으로 바뀐다", async ({ page, scenario }) => {
   seedHeatmapThemes(scenario, table());
   const quotes = scenario.hold("/api/quotes");
-  await page.goto("/heatmap?view=list&order=custom&sort=custom");
+  await page.goto("/heatmap?order=custom&sort=custom");
   await quotes.received;
+  await openTheme(page, "반도체");
   const boardPrices = { "005930": "102,000", "000660": "99,000" };
   for (const [code, price] of Object.entries(boardPrices)) await expect(row(page, code).locator(".hm-list-price")).toHaveText(price);
   await expect(row(page, "000660")).toContainText("−1.00%");
@@ -173,7 +146,7 @@ test("200종목을 넘는 현재가는 먼저 온 청크부터 보이고 실패�
     if (symbols.length < 200 && shortPages === 1) return secondChunk;
     return { body: symbols.map((symbol) => ({ ...heatmapQuote(symbol, rows[symbol]!), price: 101_007 })) };
   });
-  await page.goto("/heatmap?view=list");
+  await page.goto("/heatmap");
   await expect.poll(() => asked.length).toBe(2);
   const themeOf = (code: string) => themes.find((theme) => theme.symbols.includes(code))!.name;
   const first = asked.find((page) => page.length === 200)!;
@@ -189,14 +162,14 @@ test("200종목을 넘는 현재가는 먼저 온 청크부터 보이고 실패�
   await expect(row(page, second[0]!).locator(".hm-list-price")).toHaveText("101,007");
 });
 
-test("리스트 행을 누르면 마지막 선택 연동 그룹 차트에 종목이 열리고 작업 영역으로 간다", async ({ page, scenario }) => {
+test("오른쪽 종목을 누르면 마지막 선택 연동 그룹 차트에 종목이 열리고 작업 영역으로 간다", async ({ page, scenario }) => {
   seedHeatmapThemes(scenario, table());
   const layout = scenario.documents.layout();
   const second = { id: "cell-1", link: "b", kind: "chart", symbol: "000660", venue: "combined", period: "D", chartSettings: SETTINGS } as const;
   scenario.documents.saveLayout({ ...layout, revision: layout.revision + 1, windows: [...withFirstChart(layout, { link: "a", symbol: "005930", venue: "combined" }), second] });
   await page.goto("/chart");
   await cell(page, 2).click();
-  await page.goto("/heatmap?view=list");
+  await page.goto("/heatmap");
   await expect(page.getByRole("button", { name: /^보낼 연동 그룹/ })).toHaveCount(0);
   await openTheme(page, "지주");
   await row(page, "028260").click();
@@ -204,9 +177,10 @@ test("리스트 행을 누르면 마지막 선택 연동 그룹 차트에 종목
   await expect(cell(page, 2)).toHaveAttribute("aria-label", /^칸 2: 삼성물산/);
 });
 
-test("시스템 설정에서 목록 밀도를 바꾸면 히트맵 리스트 행 높이와 글자 크기가 바로 따라간다", async ({ page, scenario }) => {
+test("시스템 설정에서 목록 밀도를 바꾸면 히트맵 종목 줄 높이와 글자 크기가 바로 따라간다", async ({ page, scenario }) => {
   seedHeatmapThemes(scenario, table());
-  await page.goto("/heatmap?view=list&order=custom&sort=custom");
+  await page.goto("/heatmap?order=custom&sort=custom");
+  await openTheme(page, "반도체");
   const target = row(page, "005930");
   await expect(target).toBeVisible();
 
@@ -244,8 +218,8 @@ test("등락률 순서에서 종목을 넣어 테마 순서가 바뀌어도 보�
     "028260": { rate: 2, traded: 10_000 },
     "000810": { rate: 20, traded: 900_000 },
   }, themes);
-  await page.goto("/heatmap?view=list&order=rate");
-  const names = main(page).locator(".hm-theme-name");
+  await page.goto("/heatmap?order=rate");
+  const names = main(page).locator(".hm-cell-name");
   await expect(names).toHaveText(["테마0", "테마1", "테마2"]);
   const detail = await openTheme(page, "테마2");
   await detail.getByRole("button", { name: "테마2 종목 추가" }).click();
@@ -258,9 +232,9 @@ test("등락률 순서에서 종목을 넣어 테마 순서가 바뀌어도 보�
   await expect(input).toBeFocused();
 });
 
-test("테마를 지우면 다음 테마가 열리고 되돌리면 목록에 돌아온다", async ({ page, scenario }) => {
+test("테마를 지우면 다음 테마가 열리고 되돌리면 지도에 돌아온다", async ({ page, scenario }) => {
   seedHeatmapThemes(scenario, table());
-  await page.goto("/heatmap?view=list");
+  await page.goto("/heatmap");
   const detail = await openTheme(page, "반도체");
   await detail.getByRole("button", { name: "반도체 지우기", exact: true }).click();
   await detail.getByRole("button", { name: "반도체 지우기 확인" }).click();
@@ -314,54 +288,20 @@ test.describe("휴대폰 리스트 보기", () => {
   });
 });
 
-test("리스트 탭은 목록 머리에서 테마 순서와 종목 정렬을 한 번에 바꾸고 보기 단추는 누를 수 없다", async ({ page, scenario }) => {
-  seedHeatmapThemes(scenario, table());
-  await page.goto("/heatmap?view=list");
-  await expect(main(page).getByRole("button", { name: "보기", exact: true })).toBeDisabled();
-  const themeNames = () => main(page).locator(".hm-theme-name").allTextContents();
-  await expect.poll(themeNames).toEqual(["지주", "반도체"]);
-  await expect(main(page).locator(".hm-theme-side")).toHaveText(["오른 테마 2"]);
-
-  const order = main(page).getByRole("group", { name: "테마 순서", exact: true });
-  await order.getByRole("button", { name: "내 순서" }).click();
-  await expect.poll(themeNames).toEqual(["반도체", "지주"]);
-  await expect(page).toHaveURL(/[?&]order=custom(&|$)/);
-  await expect(main(page).locator(".hm-theme-side")).toHaveCount(0);
-  await order.getByRole("button", { name: "가중 평균 등락률" }).click();
-  await expect.poll(themeNames).toEqual(["지주", "반도체"]);
-
-  const sort = main(page).getByRole("group", { name: "종목 정렬", exact: true });
-  await expect(sort.getByRole("button", { name: "등락률" })).toHaveAttribute("aria-pressed", "true");
-  await sort.getByRole("button", { name: "이름" }).click();
-  await expect(sort.getByRole("button", { name: "이름" })).toHaveAttribute("aria-pressed", "true");
-  await expect(page).toHaveURL(/[?&]sort=name(&|$)/);
-
-  await main(page).getByRole("tab", { name: "히트맵" }).click();
-  await expect(main(page).getByRole("button", { name: "보기", exact: true })).toBeEnabled();
-});
-
-test("고른 테마의 오른 종목은 가운데 선 오른쪽에, 내린 종목은 왼쪽에 막대로 마주 보고 보합은 그 아래에 놓인다", async ({ page, scenario }) => {
+test("오른쪽 종목 막대의 길이는 등락률에 비례하고 보합은 가장 짧다", async ({ page, scenario }) => {
   seedHeatmapThemes(scenario, {
     "005930": { rate: 8, traded: 300_000 },
     "000660": { rate: 4, traded: 200_000 },
     "028260": { rate: -4, traded: 50_000 },
     "086520": { rate: 0, traded: 10_000 },
   }, { revision: 100, themes: [{ id: "chips", name: "반도체", symbols: ["000660", "086520", "005930", "028260"] }] });
-  await page.goto("/heatmap?view=list");
-  await expect(main(page).locator(".hm-wing-heads > span")).toHaveText(["내린 종목 1", "오른 종목 2"]);
-  const place = (code: string) => row(page, code).evaluate((el) => {
-    const box = el.getBoundingClientRect();
-    const bar = el.querySelector(".hm-wing-bar")!.getBoundingClientRect();
-    return { left: box.left, right: box.right, top: box.top, barLeft: bar.left, barRight: bar.right, bar: bar.width };
-  });
+  await page.goto("/heatmap");
+  await expect(listGroup(page, "반도체").locator(".hm-list-row")).toHaveCount(4);
   await page.evaluate(() => Promise.all(document.getAnimations().map((animation) => animation.finished)));
-  const [most, less, fell, still] = [await place("005930"), await place("000660"), await place("028260"), await place("086520")];
-  expect(fell.right).toBeLessThanOrEqual(most.left + 1);
-  expect(most.barLeft - most.left).toBeLessThan(6);
-  expect(fell.right - fell.barRight).toBeLessThan(6);
-  expect(most.top).toBe(fell.top);
-  expect(less.top).toBeGreaterThan(most.top);
-  expect(still.top).toBeGreaterThan(less.top);
-  expect(most.bar / less.bar).toBeCloseTo(2, 1);
-  expect(less.bar).toBeCloseTo(fell.bar, 0);
+  const length = (code: string) => row(page, code).locator(".hm-rate-bar").evaluate((bar) => bar.getBoundingClientRect().width);
+  const [most, less, fell, still] = [await length("005930"), await length("000660"), await length("028260"), await length("086520")];
+  expect(most / less).toBeCloseTo(2, 1);
+  expect(less).toBeCloseTo(fell, 0);
+  expect(still).toBeLessThan(less);
 });
+

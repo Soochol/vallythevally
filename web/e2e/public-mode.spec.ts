@@ -74,7 +74,7 @@ test("관심종목 저장은 /v1/documents로 가고 새로고침 뒤에도 남�
 test("히트맵 테마는 revision이 든 HeatmapThemes 본문 그대로 heatmap_themes 문서에 저장된다", async ({ page, scenario }) => {
   scenario.publicMode.enable(SESSION);
   seedHeatmapThemes(scenario, structuredClone(HEATMAP_TABLE), { revision: 100, themes: [{ id: "chips", name: "반도체", symbols: ["005930", "000660", "028260"] }] });
-  await page.goto("/heatmap?view=list&sort=rate");
+  await page.goto("/heatmap?sort=rate");
   const list = page.getByRole("main", { name: "히트맵", exact: true }).getByRole("region", { name: "반도체 목록" });
   const rowOf = (code: string) => list.locator(`.hm-list-row[data-code="${code}"]`);
   await rowOf("000660").dragTo(rowOf("028260"), { targetPosition: { x: 40, y: 2 } });

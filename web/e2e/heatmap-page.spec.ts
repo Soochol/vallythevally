@@ -26,7 +26,7 @@ test("테마마다 타일 지도가 보이고 칸 색이 등락률 부호를 따
   await expect(tile(page, "005930")).toHaveAccessibleName("삼성전자 +2.00%");
   await expect(tile(page, "086520")).toHaveAccessibleName("에코프로 −4.00%");
   await valueGroup(page, "색 범위");
-  await expect(legend(page)).toHaveAccessibleName("색 범위 −8%에서 +8%");
+  await expect(legend(page)).toHaveAccessibleName("색 범위 −20%에서 +20%");
   await expect(page.getByRole("status", { name: "자료 신선도" })).toContainText("시세");
   await expect(legend(page)).toHaveAttribute("title", /칸 색 = 등락률/);
   await expect(legend(page)).toHaveAttribute("title", /시세 없음/);
@@ -192,7 +192,7 @@ test("테마가 없으면 테마를 만들라고 안내한다", async ({ page, s
   await expect(main(page).locator(".hm-tile")).toHaveCount(0);
 });
 
-test("히트맵 보기에서 검색하면 맞지 않는 칸이 흐려지고 자리는 그대로이며 보기를 바꿔도 검색어가 남는다", async ({ page, scenario }) => {
+test("히트맵 보기에서 검색하면 맞지 않는 칸이 흐려지고 자리는 그대로다", async ({ page, scenario }) => {
   seedHeatmapThemes(scenario, table());
   await page.goto("/heatmap?view=board&map=themes");
   await expect(tile(page, "005930")).toBeVisible();
@@ -223,12 +223,6 @@ test("히트맵 보기에서 검색하면 맞지 않는 칸이 흐려지고 자�
   await expect(tile(page, "086520")).toHaveAttribute("data-dim", "true");
   await expect(main(page).locator(".hm-search-count")).toHaveText("2건");
 
-  await main(page).getByRole("tab", { name: "리스트" }).click();
-  await expect(search).toHaveValue("반도체");
-  await expect(main(page).getByRole("region", { name: "반도체 목록" }).locator(".hm-list-row")).toHaveCount(2);
-  await expect(main(page).getByRole("region", { name: "지주 목록" })).toHaveCount(0);
-
-  await main(page).getByRole("tab", { name: "히트맵" }).click();
   await search.fill("없는종목XYZ");
   await expect(main(page).locator('.hm-tile[data-dim="true"]')).toHaveCount(4);
   await expect(main(page).locator(".hm-search-count")).toHaveText("0건");

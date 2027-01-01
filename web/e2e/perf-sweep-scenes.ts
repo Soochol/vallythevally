@@ -78,7 +78,7 @@ export const SCENES: { readonly [Id in ScreenId]: SceneOf<Id> } = {
   "page-market": { url: "/market", prepare: serveMarketRankings, ready: "[data-testid=logged-in-home] .rv-plot", scroll: ".page-stage" },
   "page-brief": { url: "/brief", prepare: serveBriefs, ready: "[data-testid=brief-page] h2", scroll: ".page-stage" },
   "page-heatmap": { url: "/heatmap", prepare: serveHeatmap, ready: ".hm-theme-cell" },
-  "page-heatmap-list": { url: "/heatmap?view=list", prepare: serveHeatmap, ready: ".hm-theme-detail", scroll: ".hm-theme-nav" },
+  "page-heatmap-list": { url: "/heatmap", prepare: serveHeatmap, ready: ".hm-theme-detail", scroll: ".hm-theme-table" },
   "page-etf": { url: "/etf", prepare: () => undefined, ready: ".eb-block-fill", scroll: ".page-stage" },
   "page-stock": { url: "/stock/005930", prepare: () => undefined, ready: "[data-testid=stock-price-plot]", scroll: ".page-stage" },
   "page-board": { url: "/board", prepare: serveBoard, ready: ".bl-row", scroll: ".page-stage" },

@@ -213,8 +213,8 @@ test("기본값은 꺼짐이고 테마 추가 왼쪽에 놓이며 새 카탈로�
     catalog: CATALOG_V2,
   });
 
-  await page.goto("/heatmap?view=list");
-  await expect(main(page).getByRole("region", { name: "반도체 목록" })).toBeVisible();
+  await page.goto("/heatmap");
+  await expect(main(page).getByRole("button", { name: /^반도체, / })).toBeVisible();
 
   const autoSwitch = main(page).getByRole("switch", { name: "자동 업데이트" });
   const addButton = main(page).getByRole("button", { name: /^테마 추가$/ });
@@ -244,7 +244,7 @@ test("처음 켤 때 닫으면 꺼짐 유지, 다음 업데이트부터는 유�
     catalog: CATALOG_V1,
   });
 
-  await page.goto("/heatmap?view=list");
+  await page.goto("/heatmap");
   const autoSwitch = main(page).getByRole("switch", { name: "자동 업데이트" });
   await expect(autoSwitch).toHaveAttribute("aria-checked", "false");
 
@@ -281,7 +281,7 @@ test("처음 켤 때 가져오고 켜기를 누르면 내 테마·종목을 지�
     catalog: CATALOG_V1,
   });
 
-  await page.goto("/heatmap?view=list");
+  await page.goto("/heatmap");
   const autoSwitch = main(page).getByRole("switch", { name: "자동 업데이트" });
   await autoSwitch.click();
 
@@ -314,8 +314,8 @@ test("켜진 상태에서는 5분 주기로 확인해 변경분을 합치고 내
     autoUpdatePref: { enabled: true, appliedVersion: 1, lastPoppedVersion: 1 },
   });
 
-  await page.goto("/heatmap?view=list&order=custom");
-  await expect(main(page).getByRole("region", { name: "반도체 목록" })).toBeVisible();
+  await page.goto("/heatmap?order=custom");
+  await expect(main(page).getByRole("button", { name: /^반도체, / })).toBeVisible();
   await pollSaved(() => env.state.catalogGets).toBeGreaterThanOrEqual(1);
   expect(env.state.themePuts).toBe(0);
 
@@ -343,14 +343,14 @@ test("두 탭 동시 적용 시 중복이 없고, 저장 실패 시 버전을 �
     failThemePutCount: 1,
   });
 
-  await page.goto("/heatmap?view=list");
+  await page.goto("/heatmap");
   await expect(main(page).getByRole("button", { name: "확인 못 함" })).toBeVisible();
   expect(env.storedPref()?.appliedVersion).toBe(1);
 
   const page2 = await context.newPage();
   await Promise.all([
     page.clock.fastForward("05:00"),
-    page2.goto("/heatmap?view=list"),
+    page2.goto("/heatmap"),
   ]);
 
   await pollSaved(() => env.storedPref()?.appliedVersion).toBe(2);
@@ -384,12 +384,12 @@ test("한 탭에서 되돌린 뒤 다른 탭의 다음 5분 확인은 같은 버
   });
 
   const page2 = await context.newPage();
-  await page2.goto("/heatmap?view=list");
-  await expect(main(page2).getByRole("region", { name: "반도체 목록" })).toBeVisible();
+  await page2.goto("/heatmap");
+  await expect(main(page2).getByRole("button", { name: /^반도체, / })).toBeVisible();
   await pollSaved(() => env.state.catalogGets).toBeGreaterThanOrEqual(2);
 
   env.state.catalog = structuredClone(CATALOG_V2);
-  await page.goto("/heatmap?view=list");
+  await page.goto("/heatmap");
 
   const dialog = page.getByRole("dialog", { name: "추천 테마 업데이트" });
   await expect(dialog).toBeVisible();
@@ -425,7 +425,7 @@ test("카탈로그 확인이 진행 중일 때 자동 업데이트를 끄면 응
     autoUpdatePref: { enabled: true, appliedVersion: 1, lastPoppedVersion: 1 },
   });
 
-  await page.goto("/heatmap?view=list");
+  await page.goto("/heatmap");
   const autoSwitch = main(page).getByRole("switch", { name: "자동 업데이트" });
   await expect(autoSwitch).toHaveAttribute("aria-checked", "true");
   await pollSaved(() => env.state.catalogGets).toBeGreaterThanOrEqual(2);
@@ -464,7 +464,7 @@ test("요약 팝오버는 버전당 한 번 자동 열리고 사유·기사 링�
     autoUpdatePref: { enabled: true, appliedVersion: 1, lastPoppedVersion: 1 },
   });
 
-  await page.goto("/heatmap?view=list");
+  await page.goto("/heatmap");
   const dialog = page.getByRole("dialog", { name: "추천 테마 업데이트" });
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText("새 테마 1개, 종목 4개");
@@ -518,7 +518,7 @@ test("되돌리기는 업데이트 변경만 취소하고 스위치는 켜짐을
     autoUpdatePref: { enabled: true, appliedVersion: 1, lastPoppedVersion: 1 },
   });
 
-  await page.goto("/heatmap?view=list&order=custom");
+  await page.goto("/heatmap?order=custom");
   const dialog = page.getByRole("dialog", { name: "추천 테마 업데이트" });
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "되돌리기" }).click();
@@ -533,7 +533,7 @@ test("되돌리기는 업데이트 변경만 취소하고 스위치는 켜짐을
   await pollSaved(() => env.storedPref()?.appliedVersion).toBe(2);
 
   await page.reload();
-  await expect(main(page).getByRole("region", { name: "반도체 목록" })).toBeVisible();
+  await expect(main(page).getByRole("button", { name: /^반도체, / })).toBeVisible();
   await expect(themeItem(page, "유전체")).toHaveCount(0);
   await expect(main(page).getByRole("switch", { name: "자동 업데이트" })).toHaveAttribute("aria-checked", "true");
   expect(env.storedThemes().map((t) => t.name)).toEqual(["반도체", "조선"]);
@@ -551,7 +551,7 @@ test("카탈로그 확인 실패 시 내 테마를 유지하고 확인 못 함�
     failCatalog: true,
   });
 
-  await page.goto("/heatmap?view=list");
+  await page.goto("/heatmap");
   const failBtn = main(page).getByRole("button", { name: "확인 못 함" });
   await expect(failBtn).toBeVisible();
   await expect(page.getByRole("dialog", { name: "추천 테마 업데이트" })).toHaveCount(0);
@@ -668,7 +668,7 @@ test("다른 계정의 localStorage v2 기록이 있어도 현재 계정은 v2 �
     autoUpdatePref: { enabled: true, appliedVersion: 1, lastPoppedVersion: 1 },
   });
 
-  await page.goto("/heatmap?view=list");
+  await page.goto("/heatmap");
 
   await pollSaved(() => env.storedThemes().map((t) => [t.name, t.symbols])).toEqual([
     ["반도체", ["005930", "304100"]],

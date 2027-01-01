@@ -17,7 +17,7 @@ import { Segmented } from "../ui/Segmented";
 import { Switch } from "../ui/Switch";
 import type { TradedState } from "./arrange";
 import { HeatmapAutoUpdatePopover } from "./HeatmapAutoUpdatePopover";
-import { HEATMAP_LOOKS, HEATMAP_VIEWS, LOOK_LABEL, MAP_LABEL, MAP_LAYOUTS, ORDER_LABEL, SIZE_LABEL, SIZE_MODES, SORT_LABEL, SORT_MODES, sizeOptionTitle, THEME_ORDERS, VIEW_LABEL, type HeatmapSettings, type HeatmapSettingsPatch } from "./settings";
+import { DESKTOP_VIEWS, HEATMAP_LOOKS, HEATMAP_VIEWS, LOOK_LABEL, MAP_LABEL, MAP_LAYOUTS, ORDER_LABEL, SIZE_LABEL, SIZE_MODES, SORT_LABEL, SORT_MODES, sizeOptionTitle, THEME_ORDERS, VIEW_LABEL, type HeatmapSettings, type HeatmapSettingsPatch } from "./settings";
 import type { AutoUpdateController } from "./useHeatmapAutoUpdate";
 import { useWatchlistImport } from "./useWatchlistImport";
 
@@ -27,6 +27,7 @@ interface Props {
   settings: HeatmapSettings;
   onChange(patch: HeatmapSettingsPatch): void;
   zoomed: boolean;
+  tabsOnly?: boolean;
   idle?: boolean;
   tradedState: TradedState;
   themeCount: number;
@@ -498,7 +499,7 @@ function ViewPopover({ disabled, children }: { disabled: boolean; children: Reac
   );
 }
 
-export function HeatmapToolbar({ settings, onChange, zoomed, idle = false, tradedState, themeCount, query, searchMatchCount, searchInputRef, onQueryChange, onCreateTheme, onImportWatchlist, catalog, catalogUpdated, onOpenCatalogImport, catalogEditor, publishCatalogVersion, onOpenCatalogPublish, autoUpdate, names }: Props) {
+export function HeatmapToolbar({ settings, onChange, zoomed, tabsOnly = false, idle = false, tradedState, themeCount, query, searchMatchCount, searchInputRef, onQueryChange, onCreateTheme, onImportWatchlist, catalog, catalogUpdated, onOpenCatalogImport, catalogEditor, publishCatalogVersion, onOpenCatalogPublish, autoUpdate, names }: Props) {
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const settingsTitleId = useId();
@@ -520,8 +521,8 @@ export function HeatmapToolbar({ settings, onChange, zoomed, idle = false, trade
   return (
     <>
       <PageFloat>
-        <div className="hm-toolbar" data-drop={desktop ? "" : undefined}>
-          <SegmentTabs label="보기" values={HEATMAP_VIEWS} labels={VIEW_LABEL} value={settings.view} bare={desktop} onSelect={(view) => onChange({ view })} />
+        <div className="hm-toolbar" data-drop={desktop ? "" : undefined} data-tabs-only={desktop && tabsOnly ? "" : undefined}>
+          <SegmentTabs label="보기" values={desktop ? DESKTOP_VIEWS : HEATMAP_VIEWS} labels={VIEW_LABEL} value={settings.view} bare={desktop} onSelect={(view) => onChange({ view })} />
           <div className="hm-list-search" data-filled={query ? "" : undefined}>
             <SearchIcon size={13} />
             <input

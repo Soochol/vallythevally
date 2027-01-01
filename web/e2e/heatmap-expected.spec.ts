@@ -110,7 +110,7 @@ for (const { view, width, touch, density } of [
         ],
       });
       await page.addInitScript((value) => localStorage.setItem("vally.density", value), density);
-      await page.goto("/heatmap?view=list&zoom=chips");
+      await page.goto("/heatmap?zoom=chips");
       await pollSaved(() => watched(scenario, PAIRS[2].code)).toBe(true);
       for (const { code } of PAIRS) await expectShortColumns(page, code, columns, tradedWidth, moreWidth);
 
@@ -130,18 +130,18 @@ for (const { view, width, touch, density } of [
 }
 
 for (const { view, width, touch, density } of [
-  { view: "리스트", width: 1280, touch: false, density: "compact" },
-  { view: "좁은 리스트", width: 800, touch: false, density: "compact" },
-  { view: "터치 리스트", width: 1920, touch: true, density: "compact" },
-  { view: "여유 밀도 리스트", width: 1280, touch: false, density: "spacious" },
+  { view: "오른쪽 한 장", width: 1280, touch: false, density: "compact" },
+  { view: "좁은 오른쪽 한 장", width: 800, touch: false, density: "compact" },
+  { view: "터치 오른쪽 한 장", width: 1920, touch: true, density: "compact" },
+  { view: "여유 밀도 오른쪽 한 장", width: 1280, touch: false, density: "spacious" },
 ] as const) {
   test.describe(view, () => {
     test.use({ viewport: { width, height: 900 }, hasTouch: touch });
 
-    test(`PC ${view}는 값이 길어도 막대·이름·현재가·등락률이 가운데 선부터 차례로 겹치지 않는다`, async ({ page, scenario }) => {
+    test(`PC ${view}는 값이 길어도 막대·이름·현재가·등락률이 차례로 겹치지 않는다`, async ({ page, scenario }) => {
       seedHeatmapThemes(scenario, structuredClone(HEATMAP_TABLE), { revision: 100, themes: [{ id: "chips", name: "반도체", symbols: [...PAIRS.map((pair) => pair.code), SHORT_THEME_CODE] }] });
       await page.addInitScript((value) => localStorage.setItem("vally.density", value), density);
-      await page.goto("/heatmap?view=list");
+      await page.goto("/heatmap");
       await pollSaved(() => watched(scenario, PAIRS[2].code)).toBe(true);
 
       for (const [source, mark] of [["realtime", ""], ["expected", "*"]] as const) {
@@ -155,16 +155,13 @@ for (const { view, width, touch, density } of [
             const inkOf = (cell: Element) => {
               const range = document.createRange();
               range.selectNodeContents(cell);
-              return edges(cell.matches(".hm-list-name, .hm-wing-bar") ? cell.getBoundingClientRect() : range.getBoundingClientRect());
+              return edges(cell.matches(".hm-list-name, .hm-rate-bar") ? cell.getBoundingClientRect() : range.getBoundingClientRect());
             };
-            return { row: edges(el.getBoundingClientRect()), parts: [...el.querySelectorAll(".hm-wing-bar, .hm-list-name, .hm-list-price, .hm-list-rate, .hm-list-traded")].map(inkOf).filter((box) => box.width > 0) };
+            return { row: edges(el.getBoundingClientRect()), parts: [...el.querySelectorAll(".hm-rate-bar, .hm-list-name, .hm-list-price, .hm-list-rate, .hm-list-traded")].map(inkOf).filter((box) => box.width > 0) };
           });
           expect(parts.length).toBeGreaterThanOrEqual(4);
           expect.soft(parts[1]!.width, `${priceText} name width`).toBeGreaterThan(30);
-          const fell = row.right - parts[0]!.right < parts[0]!.left - row.left;
-          const outward = fell ? parts.map(({ left, right }) => ({ left: -right, right: -left })) : parts;
-          const edge = fell ? -row.left : row.right;
-          outward.forEach((part, index) => expect.soft((outward[index + 1]?.left ?? edge) - part.right, `${priceText}${mark} part ${index}`).toBeGreaterThanOrEqual(0));
+          parts.forEach((part, index) => expect.soft((parts[index + 1]?.left ?? row.right) - part.right, `${priceText}${mark} part ${index}`).toBeGreaterThanOrEqual(0));
         }
       }
     });

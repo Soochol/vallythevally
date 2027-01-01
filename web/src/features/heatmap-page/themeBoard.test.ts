@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { SnapshotRow } from "./arrange";
-import { bloomRect, boardMinHeight, type BoardTheme, fitCellText, fittingMovers, layoutThemeBoard, moversOf, stripOf } from "./themeBoard";
+import { boardMinHeight, type BoardTheme, fitCellText, fittingMovers, layoutThemeBoard, moversOf, reasonLinesOf, stripOf } from "./themeBoard";
 
 const themes = (rates: readonly (number | null)[]): BoardTheme[] => rates.map((rate, i) => ({ id: `t${i}`, rate, tradedMillionWon: 1_000 * (1 + ((i * 7) % 13)) }));
 const row = (code: string, changeRate: number | null, tradedMillionWon: number | null = 100): SnapshotRow => ({ code, name: code, price: 1_000, changeRate, tradedMillionWon });
@@ -61,13 +61,14 @@ test.each([500, 800, 1192, 1592])("폭 %d에서 가장 낮은 판도 칸마다 �
   expect(Math.min(...cells.map((cell) => cell.h))).toBeGreaterThanOrEqual(65.9);
 });
 
-test("펼친 칸은 제자리를 덮고 판 밖으로 나가지 않는다", () => {
-  const home = { key: "t", x: 780, y: 560, w: 120, h: 40 };
-  const bloom = bloomRect(home, 27, 900, 600);
-  expect(bloom.x).toBeLessThanOrEqual(home.x);
-  expect(bloom.x + bloom.w).toBeCloseTo(900);
-  expect(bloom.y + bloom.h).toBeCloseTo(600);
-  expect(bloom.w).toBeGreaterThan(320);
+test("이유는 끝까지 들어가는 칸에만 적는다", () => {
+  const reason = "정부가 사이버보안 예산을 두 배로 늘린다고 발표했습니다";
+  const tall = fitCellText("반도체", "+0.00%", 240, 260, widthOf);
+  expect(reasonLinesOf(reason, tall, widthOf)).toBeGreaterThan(0);
+  expect(reasonLinesOf(reason, tall, widthOf)).toBeLessThanOrEqual(tall.moverRoom);
+  expect(reasonLinesOf(reason.repeat(4), tall, widthOf)).toBe(0);
+  expect(reasonLinesOf(reason, fitCellText("반도체", "+0.00%", 240, 110, widthOf), widthOf)).toBe(0);
+  expect(reasonLinesOf(reason, fitCellText("반도체", "+0.00%", 120, 260, widthOf), widthOf)).toBe(0);
 });
 
 test("칸에는 테마와 같은 쪽으로 많이 움직인 종목만 들어갈 만큼 적는다", () => {

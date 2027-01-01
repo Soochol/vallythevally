@@ -4,7 +4,7 @@ import { boardOf } from "../dev/fakeHeatmapBoard";
 import { ATLAS_TILE_CAP } from "../src/features/heatmap-page/atlas";
 import { MAX_THEMES, MAX_THEME_SYMBOLS } from "../src/lib/heatmapThemes";
 import { HEATMAP_TABLE, heatmapQuote, QUOTED_AT, seedHeatmapThemes, type HeatmapTable } from "./fixtures/heatmap-data";
-import { expectChosen, valueGroup } from "./fixtures/heatmap-view";
+import { expectChosen, openTheme, valueGroup } from "./fixtures/heatmap-view";
 import { expect, pollSaved, test, type Scenario } from "./harness";
 import { PHONE } from "./phone";
 
@@ -13,7 +13,7 @@ test.use({ clockStart: "20261109100000", viewport: { width: 1440, height: 900 } 
 const main = (page: Page) => page.getByRole("main", { name: "히트맵", exact: true });
 const atlas = (page: Page) => main(page).getByRole("region", { name: "통합 지도" });
 const themeCell = (page: Page, id: string) => atlas(page).locator(`.hm-theme-cell[data-atlas-theme="${id}"]`);
-const bloom = (page: Page, name: string) => atlas(page).getByRole("group", { name: `${name} 종목` });
+const detail = (page: Page, name: string) => main(page).getByRole("region", { name: `${name} 목록` });
 const watched = (scenario: Scenario, code: string) => scenario.live.messages.some((m) => m.type === "watch" && m.symbols.includes(code));
 
 async function countThemeTileRenders(page: Page): Promise<void> {
@@ -62,7 +62,7 @@ const resetCounts = (page: Page) => page.evaluate(() => {
 });
 const settled = (page: Page) => page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
 
-test("통합 지도는 테마 칸을 누르면 확대하고 빈 테마를 아래에 두며 테마 순서를 끈다", async ({ page, scenario }) => {
+test("통합 지도는 테마 칸을 누르면 오른쪽에 그 테마를 보이고 빈 테마를 아래에 두며 테마 순서를 끈다", async ({ page, scenario }) => {
   const rows: HeatmapTable = {
     ...structuredClone(HEATMAP_TABLE),
     "900001": { rate: 0, traded: 50 },
@@ -84,9 +84,11 @@ test("통합 지도는 테마 칸을 누르면 확대하고 빈 테마를 아래
   await expect((await valueGroup(page, "테마 순서")).getByRole("button", { name: "내 순서" })).toBeDisabled();
   await page.keyboard.press("Escape");
 
-  const chipsHead = themeCell(page, "chips").getByRole("button");
-  await expect(chipsHead).toBeVisible();
-  await chipsHead.click();
+  const chipsCell = themeCell(page, "chips").getByRole("button");
+  await chipsCell.click();
+  await expect(chipsCell).toHaveAttribute("aria-pressed", "true");
+  await expect(page).not.toHaveURL(/[?&]zoom=/);
+  await detail(page, "반도체").getByRole("button", { name: "반도체 확대" }).click();
   await expect(page).toHaveURL(/[?&]zoom=chips(&|$)/);
   await expect(main(page).getByRole("region", { name: "반도체 확대" })).toBeVisible();
   await expect((await valueGroup(page, "배치")).getByRole("button", { name: "테마별" })).toBeDisabled();
@@ -94,14 +96,12 @@ test("통합 지도는 테마 칸을 누르면 확대하고 빈 테마를 아래
 
   await page.keyboard.press("Escape");
   await expect(page).not.toHaveURL(/[?&]zoom=/);
-  await expect(chipsHead).toBeFocused();
+  await expect(chipsCell).toBeFocused();
 
   const emptyNote = atlas(page).locator(".hm-atlas-empty-list");
   await expect(emptyNote).toContainText("종목이 없는 테마:");
   await emptyNote.getByRole("button", { name: "빈테마" }).click();
-  await expect(page).toHaveURL(/[?&]zoom=empty(&|$)/);
-  await expect(main(page).getByText("이 테마에 종목이 없습니다").first()).toBeVisible();
-  await page.keyboard.press("Escape");
+  await expect(detail(page, "빈테마").getByText("이 테마에 종목이 없습니다")).toBeVisible();
 
   await (await valueGroup(page, "배치")).getByRole("button", { name: "테마별" }).click();
   await page.keyboard.press("Escape");
@@ -115,50 +115,27 @@ test("통합 지도는 테마 칸을 누르면 확대하고 빈 테마를 아래
   await expect(atlas(page)).toBeVisible();
 });
 
-test("오른 테마는 위에, 내린 테마는 아래에 놓이고 첫 줄이 둘을 한 문장으로 말한다", async ({ page, scenario }) => {
-  const themes: HeatmapThemes = {
+test("오른 테마는 위에, 내린 테마는 아래에 놓이고 첫 줄은 여러 종목이 함께 오른 테마를 말한다", async ({ page, scenario }) => {
+  seedHeatmapThemes(scenario, { ...structuredClone(HEATMAP_TABLE), "010140": { rate: 3, traded: 120_000 }, "009540": { rate: 1, traded: 80_000 }, "042660": { rate: 20, traded: 40_000 } }, {
     revision: 100,
     themes: [
       { id: "falling", name: "은행", symbols: ["086520"] },
-      { id: "rising", name: "반도체", symbols: ["005930"] },
+      { id: "alone", name: "로봇", symbols: ["042660"] },
+      { id: "together", name: "조선", symbols: ["010140", "009540", "005930"] },
     ],
-  };
-  seedHeatmapThemes(scenario, structuredClone(HEATMAP_TABLE), themes);
+  });
   await page.goto("/heatmap?view=board");
 
-  await expect(main(page).getByText("반도체가 가장 많이 올랐고 은행이 가장 많이 내렸습니다")).toBeVisible();
-  await expect(atlas(page).getByText("오른 테마 1")).toBeVisible();
+  await expect(main(page).getByText("조선은 3종목이 모두 올랐습니다")).toBeVisible();
+  await expect(themeCell(page, "together").getByRole("button")).toHaveAttribute("aria-pressed", "true");
+  await expect(atlas(page).getByText("오른 테마 2")).toBeVisible();
   await expect(atlas(page).getByText("내린 테마 1")).toBeVisible();
-  const rising = (await themeCell(page, "rising").boundingBox())!;
+  const rising = (await themeCell(page, "together").boundingBox())!;
   const falling = (await themeCell(page, "falling").boundingBox())!;
   expect(rising.y + rising.height).toBeLessThan(falling.y);
 });
 
-test("테마 칸에 올리면 그 자리에서 종목 칸이 펼쳐지고 메뉴가 열린 동안 남으며 떠나면 접힌다", async ({ page, scenario }) => {
-  seedHeatmapThemes(scenario, structuredClone(HEATMAP_TABLE));
-  await page.goto("/heatmap?view=board");
-  await expect(atlas(page).locator(".hm-tile")).toHaveCount(0);
-  await themeCell(page, "chips").hover();
-  const tiles = bloom(page, "반도체").locator(".hm-tile");
-  await expect(tiles).toHaveCount(2);
-  await expect(bloom(page, "지주")).toHaveCount(0);
-
-  await tiles.first().click({ button: "right" });
-  const menu = page.getByRole("menu").first();
-  await expect(menu).toBeVisible();
-  await menu.getByRole("menuitem").first().hover();
-  await expect(tiles).toHaveCount(2);
-  await page.keyboard.press("Escape");
-  await expect(menu).toHaveCount(0);
-  await main(page).getByRole("tab", { name: "히트맵" }).hover();
-  await expect(tiles).toHaveCount(0);
-
-  await themeCell(page, "chips").hover();
-  await bloom(page, "반도체").locator('.hm-tile[data-code="005930"]').click();
-  await expect(page).toHaveURL(/\/chart$/);
-});
-
-test("칸에 올리자마자 누르고 늦게 떼도 확대되고, 하나뿐인 종목을 펼친 칸에서 빼도 다른 테마는 계속 펼쳐진다", async ({ page, scenario }) => {
+test("오른쪽에서 마지막 종목까지 빼면 지도에서 그 테마가 빠지고 되돌리면 돌아온다", async ({ page, scenario }) => {
   seedHeatmapThemes(scenario, structuredClone(HEATMAP_TABLE), {
     revision: 100,
     themes: [
@@ -167,25 +144,15 @@ test("칸에 올리자마자 누르고 늦게 떼도 확대되고, 하나뿐인 
     ],
   });
   await page.goto("/heatmap?view=board");
-  await themeCell(page, "chips").hover();
-  await page.mouse.down();
-  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 250)));
-  await page.mouse.up();
-  await expect(page).toHaveURL(/[?&]zoom=chips(&|$)/);
-  await page.keyboard.press("Escape");
-  await expect(page).not.toHaveURL(/[?&]zoom=/);
-
-  await main(page).getByRole("tab", { name: "히트맵" }).hover();
-  await themeCell(page, "chips").hover();
-  await bloom(page, "반도체").locator(".hm-tile").click({ button: "right" });
-  await page.getByRole("menu", { name: "삼성전자 칸 동작" }).getByRole("menuitem", { name: "이 테마에서 빼기" }).click();
+  const removeOnly = async (theme: string, stock: string) => {
+    await detail(page, theme).locator(".hm-list-row").click({ button: "right" });
+    await page.getByRole("menu", { name: `${stock} 칸 동작` }).getByRole("menuitem", { name: "이 테마에서 빼기" }).click();
+  };
+  await openTheme(page, "반도체");
+  await removeOnly("반도체", "삼성전자");
   await expect(themeCell(page, "chips")).toHaveCount(0);
-  const left = (await themeCell(page, "holding").boundingBox())!;
-  await page.mouse.move(left.x + left.width / 2, left.y + left.height / 2, { steps: 3 });
-  await expect(bloom(page, "지주").locator(".hm-tile")).toHaveCount(1);
-
-  await bloom(page, "지주").locator(".hm-tile").click({ button: "right" });
-  await page.getByRole("menu", { name: "삼성물산 칸 동작" }).getByRole("menuitem", { name: "이 테마에서 빼기" }).click();
+  await openTheme(page, "지주");
+  await removeOnly("지주", "삼성물산");
   await expect(atlas(page).getByText("종목이 담긴 테마가 없습니다")).toBeVisible();
   await page.keyboard.press("Control+z");
   await expect(themeCell(page, "holding")).toBeVisible();

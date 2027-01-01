@@ -1,100 +1,90 @@
-import { type CSSProperties, type MouseEvent, useCallback, useEffect, useMemo, useRef } from "react";
+import { type CSSProperties, type MouseEvent, type PointerEvent, useCallback, useMemo, useRef } from "react";
 import { useSearchParams } from "react-router";
 import type { LeadingSector } from "../../api/generated/LeadingSector";
 import type { LeadingSectorMember } from "../../api/generated/LeadingSectorMember";
 import type { LeadingSectors } from "../../api/generated/LeadingSectors";
 import { formatKrwCompact, formatPercent, formatPrice } from "../../lib/format";
-import { DEFAULT_COLOR_RANGE, needsStrongInk, rateFill, rateSide } from "../../lib/heat/colors";
+import { rateFill, rateSide } from "../../lib/heat/colors";
 import { fitTileText, rateSlotOf, type TextWidth, type TileTextSizes } from "../../lib/heat/tileFit";
 import { TipRow, TipTitle } from "../overlay/TipContent";
 import { usePointerTip } from "../overlay/usePointerTip";
 import { useSendSymbol } from "../pages/sendSymbol";
 import { arrange } from "./arrange";
-import { cardsPerRow, koreanMonthDay, type NewsGroup, sectorTraded, shownMembers, slippedFromHigh, STAR_QUESTIONS } from "./leadingSectors";
+import { cardRows, koreanMonthDay, type NewsGroup, sectorTraded, shownMembers, slippedFromHigh, STAR_QUESTIONS } from "./leadingSectors";
 import { SectorStars, Star } from "./SectorStars";
+import { DEFAULT_RANGE } from "./settings";
 import type { TileRect } from "./treemap";
 import { useElementSize } from "./useElementSize";
-import { useEscapeKey } from "./useEscapeKey";
+import { useHoverPlate } from "./useHoverPlate";
 import { useTileTextWidth } from "./useTileTextWidth";
 
 const SECTOR_PARAM = "sector";
-const NARROWEST_CARD = 300;
+const NARROWEST_CARD = 250;
 const CARD_GAP = 8;
 const TILE_GAP = 3;
+const LARGEST_NAME = 20;
+const DAILY_LIMIT_RATE = 30;
+const LEAD_ROW_WEIGHT = 1.2;
+const EARLIER_ROW_WEIGHT = 0.85;
 
-const tileSizes = (rect: TileRect, largest: number): TileTextSizes => {
-  const name = Math.min(largest, Math.max(11, Math.round(Math.sqrt(rect.w * rect.h) / 7)));
+const tileSizes = (rect: TileRect): TileTextSizes => {
+  const name = Math.min(LARGEST_NAME, Math.max(11, Math.round(Math.sqrt(rect.w * rect.h) / 7)));
   return { name, rate: Math.max(11, Math.round(name * 0.86)) };
 };
 
-interface MemberTileProps {
-  member: LeadingSectorMember;
-  rect: TileRect;
-  largest: number;
-  widthOf: TextWidth;
-  onOpen?(member: LeadingSectorMember): void;
-}
-
-function MemberTile({ member, rect, largest, widthOf, onOpen }: MemberTileProps) {
+function MemberTile({ member, rect, widthOf }: { member: LeadingSectorMember; rect: TileRect; widthOf: TextWidth }) {
   const rate = formatPercent(member.changeRate);
   const w = rect.w - TILE_GAP;
   const h = rect.h - TILE_GAP;
-  const fitted = fitTileText(member.name, rateSlotOf(rate), w, h, tileSizes(rect, largest), widthOf);
-  const label = `${member.name} ${rate}`;
-  const look = {
-    className: "hm-lead-tile",
-    "data-code": member.symbol,
-    "data-side": rateSide(member.changeRate),
-    "data-strong": needsStrongInk(member.changeRate, DEFAULT_COLOR_RANGE),
-    style: { width: w, height: h, backgroundColor: rateFill(member.changeRate, DEFAULT_COLOR_RANGE) },
-  };
-  const text = fitted && (
-    <>
-      <b style={{ fontSize: `${fitted.nameSize}px` }}>{fitted.lines.map((line, index) => <span key={index}>{line}</span>)}</b>
-      {fitted.rateSize !== null && <span style={{ fontSize: `${fitted.rateSize}px` }}>{rate}</span>}
-    </>
-  );
+  const fitted = fitTileText(member.name, rateSlotOf(rate), w, h, tileSizes(rect), widthOf);
   return (
-    <li aria-label={label} style={{ left: rect.x, top: rect.y }}>
-      {onOpen ? <button type="button" {...look} aria-label={label} data-opens-chart="press" onClick={() => onOpen(member)}>{text}</button> : <span {...look}>{text}</span>}
+    <li aria-label={`${member.name} ${rate}`} style={{ left: rect.x, top: rect.y }}>
+      <span className="hm-lead-tile" data-code={member.symbol} data-side={rateSide(member.changeRate)} style={{ width: w, height: h, backgroundColor: rateFill(member.changeRate, DEFAULT_RANGE) }}>
+        {fitted && (
+          <>
+            <b style={{ fontSize: `${fitted.nameSize}px` }}>{fitted.lines.map((line, index) => <span key={index}>{line}</span>)}</b>
+            {fitted.rateSize !== null && <span style={{ fontSize: `${fitted.rateSize}px` }}>{rate}</span>}
+          </>
+        )}
+      </span>
     </li>
   );
 }
 
-function MemberTiles({ members, largest, onOpen }: { members: readonly LeadingSectorMember[]; largest: number; onOpen?(member: LeadingSectorMember): void }) {
+function useMemberTip(members: readonly LeadingSectorMember[]) {
+  const { tip, showTip, hideTip } = usePointerTip();
+  const byCode = useMemo(() => new Map(members.map((member) => [member.symbol, member])), [members]);
+  const showMember = (event: PointerEvent<HTMLElement>) => {
+    const member = byCode.get((event.target as Element).closest<HTMLElement>("[data-code]")?.dataset.code ?? "");
+    if (!member || event.pointerType === "touch") return hideTip();
+    showTip(event, member.symbol, () => (
+      <>
+        <TipTitle>{member.name}</TipTitle>
+        <TipRow name="현재가">{formatPrice(member.price, false)}</TipRow>
+        <TipRow name="등락률" tone={rateSide(member.changeRate)}>{formatPercent(member.changeRate)}</TipRow>
+        <TipRow name="고가" tone={rateSide(member.highRate)}>{formatPercent(member.highRate)}</TipRow>
+        <TipRow name="거래대금">{formatKrwCompact(member.tradedMillionWon, "short")}</TipRow>
+      </>
+    ));
+  };
+  return { tip, showMember, hideTip };
+}
+
+function MemberTiles({ members }: { members: readonly LeadingSectorMember[] }) {
   const box = useRef<HTMLUListElement>(null);
   const size = useElementSize(box);
   const widthOf = useTileTextWidth();
-  const { tip, showTip, hideTip } = usePointerTip();
-  const byCode = useMemo(() => new Map(members.map((member) => [member.symbol, member])), [members]);
+  const { tip, showMember, hideTip } = useMemberTip(members);
   const rects = useMemo(
     () => arrange(members.map((member) => ({ code: member.symbol, ...member })), "even", "traded", size.w + TILE_GAP, size.h + TILE_GAP).rects,
     [members, size.w, size.h],
   );
   return (
     <>
-      <ul
-        ref={box}
-        className="hm-lead-tiles"
-        aria-label="종목"
-        onPointerMove={(event) => {
-          const member = byCode.get((event.target as Element).closest<HTMLElement>(".hm-lead-tile")?.dataset.code ?? "");
-          if (!member || event.pointerType === "touch") return hideTip();
-          showTip(event, member.symbol, () => (
-            <>
-              <TipTitle>{member.name}</TipTitle>
-              <TipRow name="현재가">{formatPrice(member.price, false)}</TipRow>
-              <TipRow name="등락률" tone={rateSide(member.changeRate)}>{formatPercent(member.changeRate)}</TipRow>
-              <TipRow name="고가" tone={rateSide(member.highRate)}>{formatPercent(member.highRate)}</TipRow>
-              <TipRow name="거래대금">{formatKrwCompact(member.tradedMillionWon, "short")}</TipRow>
-            </>
-          ));
-        }}
-        onPointerLeave={hideTip}
-      >
+      <ul ref={box} className="hm-lead-tiles" aria-label="종목" onPointerMove={showMember} onPointerLeave={hideTip}>
         {size.w > 0 && size.h > 0 && members.map((member) => {
           const rect = rects.get(member.symbol);
-          return rect && <MemberTile key={member.symbol} member={member} rect={rect} largest={largest} widthOf={widthOf} onOpen={onOpen} />;
+          return rect && <MemberTile key={member.symbol} member={member} rect={rect} widthOf={widthOf} />;
         })}
       </ul>
       {tip}
@@ -102,102 +92,132 @@ function MemberTiles({ members, largest, onOpen }: { members: readonly LeadingSe
   );
 }
 
-function SectorFacts({ sector }: { sector: LeadingSector }) {
-  return (
-    <>
-      {slippedFromHigh(sector.members) && <span className="hm-lead-slipped">고가에서 밀림</span>}
-      <span className="hm-lead-traded">{formatKrwCompact(sectorTraded(sector), "short")}</span>
-    </>
-  );
-}
+const SectorTraded = ({ sector }: { sector: LeadingSector }) => <span className="hm-lead-traded">{formatKrwCompact(sectorTraded(sector), "short")}</span>;
 
 const Summary = ({ sector }: { sector: LeadingSector }) => <p className="hm-lead-summary"><a href={sector.article.url} target="_blank" rel="noopener noreferrer">{sector.summary}</a></p>;
 
-function SectorCard({ sector, onOpen }: { sector: LeadingSector; onOpen(name: string): void }) {
+function SectorCard({ sector, selected, onSelect }: { sector: LeadingSector; selected: boolean; onSelect(name: string): void }) {
   const members = useMemo(() => shownMembers(sector.members), [sector.members]);
-  const openFromCard = (event: MouseEvent<HTMLElement>) => {
+  const selectFromCard = (event: MouseEvent<HTMLElement>) => {
     const target = event.target as Element;
-    if (event.currentTarget.contains(target) && !target.closest("a, button")) onOpen(sector.name);
+    if (event.currentTarget.contains(target) && !target.closest("a, button")) onSelect(sector.name);
   };
   return (
-    <section className="hm-lead-sector" aria-label={sector.name} onClick={openFromCard}>
+    <section className="hm-lead-sector" aria-label={sector.name} data-selected={selected ? "" : undefined} onClick={selectFromCard}>
       <header className="hm-lead-head">
         <h2 className="hm-lead-name page-part-title">
-          <button type="button" data-sector={sector.name} aria-label={`${sector.name} 크게 보기`} onClick={() => onOpen(sector.name)}>{sector.name}</button>
+          <button type="button" aria-pressed={selected} onClick={() => onSelect(sector.name)}>{sector.name}</button>
         </h2>
         <SectorStars name={sector.name} stars={sector.stars} />
-        <SectorFacts sector={sector} />
+        <SectorTraded sector={sector} />
       </header>
       <Summary sector={sector} />
-      <MemberTiles members={members} largest={20} />
+      <MemberTiles members={members} />
     </section>
   );
 }
 
-function SectorDetail({ sector, onClose }: { sector: LeadingSector; onClose(): void }) {
-  const back = useRef<HTMLButtonElement>(null);
+const barShare = (rate: number) => ({ "--bar-share": Math.min(Math.max(rate, 0) / DAILY_LIMIT_RATE, 1) }) as CSSProperties;
+
+function MemberBars({ members }: { members: readonly LeadingSectorMember[] }) {
   const send = useSendSymbol();
-  useEffect(() => back.current?.focus({ preventScroll: true }), []);
-  useEscapeKey(true, onClose);
+  const { plate, track } = useHoverPlate(".hm-lead-stock");
+  const { tip, showMember, hideTip } = useMemberTip(members);
+  const strongestFirst = useMemo(() => [...members].sort((a, b) => b.changeRate - a.changeRate), [members]);
   return (
-    <section className="hm-lead-detail" aria-label={`${sector.name} 크게 보기`}>
-      <header className="hm-lead-head">
-        <button ref={back} type="button" className="btn" onClick={onClose}>전체 보기</button>
-        <h2 className="hm-lead-name page-part-title">{sector.name}</h2>
-        <SectorFacts sector={sector} />
+    <div className="hm-theme-table">
+      <div className="hm-lead-cols" aria-hidden="true">
+        <span>종목 {members.length}</span>
+        <span>고가까지</span>
+        <span>등락률</span>
+        <span>거래대금</span>
+      </div>
+      <div className="hm-row-plates" {...track}>
+        <span ref={plate} className="hm-hover-plate" aria-hidden="true" />
+        <ul aria-label="종목" onPointerMove={showMember} onPointerLeave={hideTip}>
+          {strongestFirst.map((member) => (
+            <li key={member.symbol}>
+              <button
+                type="button"
+                className="hm-lead-stock"
+                data-opens-chart="press"
+                data-code={member.symbol}
+                aria-label={`${member.name} ${formatPercent(member.changeRate)}, 고가 ${formatPercent(member.highRate)}`}
+                onClick={() => send({ code: member.symbol, name: member.name })}
+              >
+                <span className="hm-lead-stock-name">{member.name}</span>
+                <span className="hm-lead-bar"><i data-part="high" style={barShare(member.highRate)} /><i data-part="now" style={barShare(member.changeRate)} /></span>
+                <span className="hm-lead-row-rate" data-side={rateSide(member.changeRate)}>{formatPercent(member.changeRate)}</span>
+                <span className="hm-lead-row-traded">{formatKrwCompact(member.tradedMillionWon, "short")}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
+      {tip}
+    </div>
+  );
+}
+
+function SectorDetail({ sector }: { sector: LeadingSector }) {
+  return (
+    <section className="hm-theme-detail hm-lead-detail" aria-label={`${sector.name} 목록`}>
+      <header className="hm-theme-head">
+        <h2 className="hm-theme-title page-section-title">{sector.name}</h2>
+        {slippedFromHigh(sector.members) && <span className="hm-lead-slipped">고가에서 밀림</span>}
+        <SectorTraded sector={sector} />
       </header>
       <Summary sector={sector} />
-      <ul className="hm-lead-reasons" aria-label="호재의 별">
+      <ul className="hm-lead-why-list" aria-label="호재의 별">
         {STAR_QUESTIONS.map(([key, label]) => (
           <li key={key} data-met={sector.stars[key].met ? "" : undefined}>
-            <b><Star filled={sector.stars[key].met} />{label}</b>
+            <Star filled={sector.stars[key].met} />
+            <b>{label}</b>
             <span>{sector.stars[key].reason}</span>
           </li>
         ))}
       </ul>
-      <MemberTiles members={sector.members} largest={34} onOpen={(member) => send({ code: member.symbol, name: member.name })} />
+      <MemberBars members={sector.members} />
     </section>
   );
 }
+
+const rowWeight = (groupIndex: number, rowIndex: number) => (groupIndex > 0 ? EARLIER_ROW_WEIGHT : rowIndex === 0 ? LEAD_ROW_WEIGHT : 1);
+const growBy = (weight: number) => ({ "--grow": weight }) as CSSProperties;
 
 export function LeadingSectorsBoard({ groups }: { groups: readonly NewsGroup[] }) {
   const board = useRef<HTMLDivElement>(null);
   const { w } = useElementSize(board);
   const [params, setParams] = useSearchParams();
-  const openName = params.get(SECTOR_PARAM);
-  const opened = groups.flatMap((group) => group.sectors).find((sector) => sector.name === openName);
-  const closed = useRef<string | null>(null);
+  const sectors = groups.flatMap((group) => group.sectors);
+  const shown = sectors.find((sector) => sector.name === params.get(SECTOR_PARAM)) ?? sectors[0];
 
-  const show = useCallback((name: string | null) => {
+  const select = useCallback((name: string) => {
     setParams((current) => {
       const next = new URLSearchParams(current);
-      if (name === null) next.delete(SECTOR_PARAM);
-      else next.set(SECTOR_PARAM, name);
+      next.set(SECTOR_PARAM, name);
       return next;
-    });
+    }, { replace: true });
   }, [setParams]);
-  const close = useCallback(() => show(null), [show]);
-
-  useEffect(() => {
-    if (opened) {
-      closed.current = opened.name;
-      return;
-    }
-    if (closed.current === null) return;
-    board.current?.querySelector<HTMLElement>(`[data-sector="${CSS.escape(closed.current)}"]`)?.focus();
-    closed.current = null;
-  }, [opened]);
 
   return (
-    <div ref={board} className="hm-lead-board">
-      {opened ? <SectorDetail key={opened.name} sector={opened} onClose={close} /> : groups.map((group) => (
-        <section key={group.label} className="hm-lead-group" aria-label={group.label}>
-          <h3 className="hm-lead-label">{group.label}</h3>
-          <div className="hm-lead-cards" style={{ "--per-row": cardsPerRow(group.sectors.length, w, NARROWEST_CARD, CARD_GAP) } as CSSProperties}>
-            {group.sectors.map((sector) => <SectorCard key={sector.name} sector={sector} onOpen={show} />)}
-          </div>
-        </section>
-      ))}
+    <div className="hm-theme-stage">
+      <div ref={board} className="hm-stage-map hm-lead-board">
+        {groups.map((group, groupIndex) => {
+          const rows = cardRows(group.sectors, w, NARROWEST_CARD, CARD_GAP);
+          return (
+            <section key={group.label} className="hm-lead-group" aria-label={group.label} style={growBy(rows.reduce((sum, _, index) => sum + rowWeight(groupIndex, index), 0))}>
+              {groupIndex > 0 && <h3 className="hm-lead-label">{group.label}</h3>}
+              {rows.map((row, rowIndex) => (
+                <div key={rowIndex} className="hm-lead-cards" data-lead={groupIndex === 0 && rowIndex === 0 ? "" : undefined} style={growBy(rowWeight(groupIndex, rowIndex))}>
+                  {row.map((sector) => <SectorCard key={sector.name} sector={sector} selected={sector === shown} onSelect={select} />)}
+                </div>
+              ))}
+            </section>
+          );
+        })}
+      </div>
+      {shown && <SectorDetail key={shown.name} sector={shown} />}
     </div>
   );
 }
@@ -207,9 +227,8 @@ export function LeadingSectorsOverview({ answer }: { answer: LeadingSectors }) {
   if (day === null || day.sectors.length === 0) return null;
   return (
     <section className="hm-overview" aria-label="주도섹터 요약">
-      <p className="hm-headline">주도섹터</p>
       <div className="hm-overview-stats">
-        <span>{koreanMonthDay(day.date)}{!answer.isToday && " 분석입니다"}</span>
+        <span>{koreanMonthDay(day.date)}{!answer.isToday && " 분석"}</span>
         <span>{day.sectors.length}개 섹터</span>
       </div>
     </section>

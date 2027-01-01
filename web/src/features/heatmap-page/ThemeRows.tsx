@@ -15,11 +15,10 @@ import type { SortMode } from "./settings";
 import type { ThemeChoice } from "./themeQuickEdit";
 import { TileMenu, type TileMenuState } from "./TileMenu";
 import type { InlineEditActions } from "./useHeatmapInlineEdit";
-import type { Wings, WingSeat } from "./wings";
 
 export const MIN_STOCK_RATE_SCALE = 5;
 
-export type RowVariant = "plain" | "wings";
+export type RowVariant = "plain" | "bars";
 
 export type ListDrag =
   | { kind: "group"; themeId: string }
@@ -45,16 +44,15 @@ export function useVisibleThemes(
   }), [sections, names, sort, needle]);
 }
 
-function WingBar({ rate, scale, range }: { rate: number | null; scale: number; range: ColorRange }) {
+function RateBar({ rate, scale, range }: { rate: number | null; scale: number; range: ColorRange }) {
   const share = rate === null ? 0 : Math.min(Math.abs(rate) / scale, 1);
-  return <i className="hm-wing-bar" aria-hidden="true" style={{ "--wing-share": share, backgroundColor: rate === null ? "var(--raised)" : rateFill(rate, range) } as CSSProperties} />;
+  return <i className="hm-rate-bar" aria-hidden="true" style={{ "--bar-share": share, backgroundColor: rate === null ? "var(--raised)" : rateFill(rate, range) } as CSSProperties} />;
 }
 
 interface RowProps {
   themeId: string;
   row: SnapshotRow;
   variant?: RowVariant;
-  seat?: WingSeat;
   rateScale?: number;
   range?: ColorRange;
   desktop?: boolean;
@@ -87,7 +85,6 @@ export const ListRow = memo(function ListRow({
   themeId,
   row,
   variant = "plain",
-  seat,
   rateScale = MIN_STOCK_RATE_SCALE,
   range = DEFAULT_COLOR_RANGE,
   desktop = true,
@@ -204,7 +201,7 @@ export const ListRow = memo(function ListRow({
   );
 
   return (
-    <li className="hm-list-item" data-drop-row={dropMark} data-wing={seat?.side} style={seat && ({ "--wing-line": seat.line } as CSSProperties)}>
+    <li className="hm-list-item" data-drop-row={dropMark}>
       <div
         role="button"
         tabIndex={0}
@@ -244,7 +241,7 @@ export const ListRow = memo(function ListRow({
         <span className="hm-list-row-grip" aria-hidden="true">
           <GripIcon size={11} />
         </span>
-        {variant === "wings" && <WingBar rate={rate} scale={rateScale} range={range} />}
+        {variant === "bars" && <RateBar rate={rate} scale={rateScale} range={range} />}
         <span className="hm-list-name">{row.name}</span>
         {priceMarks}
         {rateMarks}
@@ -273,7 +270,6 @@ interface ThemeRowsProps {
   section: HeatmapSection;
   rows: readonly SnapshotRow[];
   variant?: RowVariant;
-  wings?: Wings;
   rateScale?: number;
   range?: ColorRange;
   names: ReadonlyMap<SymbolCode, string>;
@@ -293,7 +289,6 @@ export function ThemeRows({
   section,
   rows,
   variant,
-  wings,
   rateScale,
   range,
   names,
@@ -347,7 +342,6 @@ export function ThemeRows({
             themeId={section.key}
             row={row}
             variant={variant}
-            seat={wings?.seats.get(row.code)}
             rateScale={rateScale}
             range={range}
             desktop={desktop}
@@ -366,7 +360,6 @@ export function ThemeRows({
             onStockDragChange={onStockDragChange}
           />
         ))}
-        {wings?.still && <li className="hm-wing-still" aria-hidden="true" style={{ "--wing-line": wings.stillLine } as CSSProperties}>{wings.still}</li>}
       </ul>
       {menu && (
         <TileMenu

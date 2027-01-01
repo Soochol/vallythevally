@@ -9,6 +9,7 @@ import {
   HEATMAP_VIEWS,
   loadHeatmapPrefs,
   MAP_LAYOUTS,
+  parseDesktopSettings,
   parseSettings,
   parseStoredPrefs,
   saveHeatmapPrefs,
@@ -65,7 +66,7 @@ describe("기본값과 주소 파싱", () => {
       order: "rate",
       map: "all",
       size: "even",
-      range: 8,
+      range: 20,
       look: "calm",
       zoom: null,
     });
@@ -80,7 +81,7 @@ describe("기본값과 주소 파싱", () => {
       order: "rate",
       map: "all",
       size: "even",
-      range: 8,
+      range: 20,
       look: "calm",
       zoom: null,
     });
@@ -206,6 +207,21 @@ describe("기본값과 주소 파싱", () => {
   });
 });
 
+test("PC는 저장했거나 주소로 연 리스트를 히트맵으로 연다", () => {
+  const stored: StoredHeatmapPrefs = { ...DEFAULT_PREFS, view: "list", byView: { ...DEFAULT_PREFS.byView, list: { sort: "name", order: "custom" } } };
+  expect(parseDesktopSettings(new URLSearchParams(""), stored)).toEqual(DEFAULT_SETTINGS);
+  expect(parseDesktopSettings(new URLSearchParams("view=list&sort=name&size=equal"))).toEqual({ ...DEFAULT_SETTINGS, size: "equal" });
+  expect(parseDesktopSettings(new URLSearchParams("view=leading")).view).toBe("leading");
+});
+
+test("처음 값을 그대로 저장해 둔 색 범위는 지금의 처음 값으로 옮기고 고른 값은 지킨다", () => {
+  const range = (saved: object) => parseStoredPrefs(JSON.stringify(saved)).range;
+  expect(range({ range: 8 })).toBe(20);
+  expect(range({ range: 15 })).toBe(15);
+  expect(range({ range: 8, defaultRange: 20 })).toBe(8);
+  expect(range({ range: 20, defaultRange: 20 })).toBe(20);
+});
+
 describe("모양", () => {
   test("고른 모양은 주소와 저장 설정에 남고 모르는 값은 고요로 떨어진다", () => {
     const led = { ...DEFAULT_SETTINGS, look: "led" } as const;
@@ -269,7 +285,7 @@ describe("저장 설정 파싱과 스토리지 입출력", () => {
       },
       map: "themes",
       size: "equal",
-      range: 8,
+      range: 20,
       look: "calm",
     });
     expect("zoom" in partial).toBe(false);
@@ -293,7 +309,7 @@ describe("저장 설정 파싱과 스토리지 입출력", () => {
       look: "calm",
     };
     saveHeatmapPrefs(next, storage);
-    expect(storage.getItem(HEATMAP_PREFS_STORAGE_KEY)).toBe(JSON.stringify(next));
+    expect(storage.getItem(HEATMAP_PREFS_STORAGE_KEY)).toBe(JSON.stringify({ ...next, defaultRange: 20 }));
     expect(loadHeatmapPrefs(storage)).toEqual(next);
 
     expect(loadHeatmapPrefs(null)).toEqual(DEFAULT_PREFS);

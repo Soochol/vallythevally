@@ -245,17 +245,16 @@ test("등락률순 배치에서 가로세로 비 4:1을 넘는 타일은 72개 �
   expect(stretched).toBeLessThanOrEqual(4);
 });
 
-test("리스트 탭은 여덟 테마를 왼쪽에 두고 고른 테마의 종목만 42px 줄로 보인다", async ({ page, scenario }) => {
+test("오른쪽 한 장은 고른 테마의 종목만 42px 줄로 보이고 이름이 잘리지 않는다", async ({ page, scenario }) => {
   seedWideBoard(scenario, wideTable());
-  await page.goto("/heatmap?view=list");
-  await expect(main(page).locator(".hm-theme-item")).toHaveCount(8);
+  await page.goto("/heatmap");
+  await expect(main(page).locator(".hm-theme-cell")).toHaveCount(8);
   await expect(main(page).locator(".hm-list-row")).toHaveCount(9);
   const rowBox = (await main(page).locator(".hm-list-row").first().boundingBox())!;
-  const itemBox = (await main(page).locator(".hm-theme-item").first().boundingBox())!;
+  const mapBox = (await main(page).locator(".hm-stage-map").boundingBox())!;
   expect(rowBox.height).toBe(42);
-  expect(itemBox.height).toBe(34);
-  expect(itemBox.x + itemBox.width).toBeLessThan(rowBox.x);
-  const clipped = await main(page).locator(".hm-theme-name, .hm-list-name").evaluateAll((nodes) => nodes.filter((node) => node.scrollWidth > node.clientWidth).map((node) => node.textContent));
+  expect(mapBox.x + mapBox.width).toBeLessThan(rowBox.x);
+  const clipped = await main(page).locator(".hm-cell-name, .hm-list-name").evaluateAll((nodes) => nodes.filter((node) => node.scrollWidth > node.clientWidth).map((node) => node.textContent));
   expect(clipped).toEqual([]);
 });
 
@@ -276,32 +275,32 @@ test("2560×1440에서 본문이 스테이지 폭을 채우고 통합 지도와 
   expect(gapAboveBar(atlasBox)).toBeGreaterThanOrEqual(4);
   expect(gapAboveBar(atlasBox)).toBeLessThanOrEqual(16);
 
-  await main(page).locator(".hm-cell-open").first().click();
+  await main(page).locator(".hm-theme-actions").getByRole("button", { name: /확대$/ }).click();
   await expect(main(page).locator(".hm-zoom-map-wrap .hm-tile").first()).toBeVisible();
   const zoomMapBox = (await main(page).locator(".hm-zoom-map-wrap").boundingBox())!;
   expect(gapAboveBar(zoomMapBox)).toBeGreaterThanOrEqual(4);
   expect(gapAboveBar(zoomMapBox)).toBeLessThanOrEqual(16);
 });
 
-test("종목 표가 화면보다 길면 표만 스크롤돼 마지막 종목까지 보이고 테마 목록과 열 머리는 제자리에 있다", async ({ page, scenario }) => {
+test("종목 표가 화면보다 길면 표만 스크롤돼 마지막 종목까지 보이고 지도와 열 머리는 제자리에 있다", async ({ page, scenario }) => {
   await page.setViewportSize({ width: 1280, height: 480 });
   seedWideBoard(scenario, wideTable());
-  await page.goto("/heatmap?view=list");
+  await page.goto("/heatmap");
   await expect(main(page).locator(".hm-list-row")).toHaveCount(9);
   await floatBarSettled(page);
   const topOf = async (selector: string) => (await main(page).locator(selector).first().boundingBox())!.y;
-  const before = [await topOf(".hm-theme-item"), await topOf(".hm-theme-cols"), await topOf(".hm-toolbar")];
+  const before = [await topOf(".hm-theme-cell"), await topOf(".hm-theme-cols"), await topOf(".hm-toolbar")];
 
   const lastRow = main(page).locator(".hm-list-row").last();
   expect(await main(page).locator(".hm-theme-table").evaluate((el) => { el.scrollTop = el.scrollHeight; return el.scrollTop; })).toBeGreaterThan(0);
-  expect([await topOf(".hm-theme-item"), await topOf(".hm-theme-cols"), await topOf(".hm-toolbar")]).toEqual(before);
+  expect([await topOf(".hm-theme-cell"), await topOf(".hm-theme-cols"), await topOf(".hm-toolbar")]).toEqual(before);
   const barBox = (await main(page).locator(".page-float-bar").boundingBox())!;
   const lastRowBox = (await lastRow.boundingBox())!;
   expect(lastRowBox.y + lastRowBox.height).toBeLessThanOrEqual(barBox.y);
 });
 
 async function scrollToolbarScroller(page: Page) {
-  return main(page).locator(".hm-sticky-head").evaluate((head: Element) => {
+  return main(page).locator(".page-frame-bar").evaluate((head: Element) => {
     let scroller: Element = document.scrollingElement!;
     for (let el = head.parentElement; el; el = el.parentElement) {
       const overflowY = getComputedStyle(el).overflowY;
@@ -355,7 +354,6 @@ async function expectToolbarPinned(page: Page) {
 }
 
 const PINNED_VIEWS = [
-  { name: "리스트", path: "/heatmap?view=list", ready: ".hm-list-row", phone: { width: 390, height: 844 } },
   { name: "통합 지도", path: "/heatmap?view=board", ready: ".hm-atlas", phone: { width: 844, height: 390 } },
   { name: "테마별 지도", path: "/heatmap?view=board&map=themes", ready: ".hm-map", phone: { width: 390, height: 844 } },
   { name: "테마 확대", path: "/heatmap?view=board&zoom=theme-0", ready: ".hm-zoom", phone: { width: 390, height: 844 } },
