@@ -991,9 +991,16 @@ pub enum WindowContent {
         #[serde(default, skip_serializing_if = "is_default_news_scope")]
         #[ts(optional)]
         scope: Option<NewsScope>,
+        #[serde(default, skip_serializing_if = "is_graph_off")]
+        #[ts(optional)]
+        graph: Option<bool>,
     },
     #[serde(rename = "normal_order")]
     NormalOrder,
+}
+
+fn is_graph_off(graph: &Option<bool>) -> bool {
+    *graph != Some(true)
 }
 
 fn is_default_news_scope(scope: &Option<NewsScope>) -> bool {

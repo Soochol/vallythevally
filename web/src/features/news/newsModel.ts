@@ -4,16 +4,21 @@ import type { NewsItem } from "../../api/generated/NewsItem";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { kstDateOf } from "../../chart/barJump";
 import { parseKstDate } from "../../lib/kstDate";
+import type { DayPoint } from "../watch/dayLine";
 
 export interface NewsDateGroup {
   readonly date: KstDate;
   readonly items: readonly NewsItem[];
 }
 
+export const DAY_START_MINUTE = 480;
+export const DAY_END_MINUTE = 1_200;
+
 export type ReturnTone = "up" | "down" | "flat";
 
 const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"] as const;
 const SECONDS_PER_DAY = 86_400;
+const KST_OFFSET_SECONDS = 32_400;
 
 function compareDesc(a: string, b: string): number {
   if (a === b) return 0;
@@ -69,6 +74,27 @@ export function computeDailyReturns(bars: readonly Bar[]): ReadonlyMap<KstDate, 
     returns.set(kstDateOf(curr.t), ((curr.c - prev.c) / prev.c) * 100);
   }
   return returns;
+}
+
+export function previousCloses(bars: readonly Bar[]): ReadonlyMap<KstDate, number> {
+  const sorted = [...bars].sort((a, b) => a.t - b.t);
+  return new Map(sorted.slice(1).flatMap((bar, index) => (sorted[index]!.c > 0 ? [[kstDateOf(bar.t), sorted[index]!.c] as const] : [])));
+}
+
+const minuteShare = (minute: number): number =>
+  Math.max(0, Math.min(1, (minute - DAY_START_MINUTE) / (DAY_END_MINUTE - DAY_START_MINUTE)));
+
+export function timeShare(time: string): number {
+  const [hour, minute] = formatNewsTime(time).split(":").map(Number);
+  return minuteShare((hour ?? 0) * 60 + (minute ?? 0));
+}
+
+export function dayPointsOf(bars: readonly Bar[], previousClose: number): DayPoint[] {
+  return bars.flatMap((bar) => {
+    const minute = Math.floor(((bar.t + KST_OFFSET_SECONDS) % SECONDS_PER_DAY) / 60);
+    if (minute < DAY_START_MINUTE || minute > DAY_END_MINUTE) return [];
+    return [{ x: minuteShare(minute), rate: (bar.c / previousClose - 1) * 100 }];
+  });
 }
 
 export function formatNewsShortDate(date: KstDate): string {

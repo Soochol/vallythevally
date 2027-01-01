@@ -169,10 +169,10 @@ const WINDOW_STATES: { readonly [K in WindowKind]: WindowStateCodec<K> } = {
     toWire: (state) => state,
   },
   news: {
-    accepts: (w) => absent(w.scope) || isNewsScope(w.scope),
+    accepts: (w) => (absent(w.scope) || isNewsScope(w.scope)) && (absent(w.graph) || typeof w.graph === "boolean"),
     restore: (wire) => {
       const scope = normalizeNewsScope(wire.scope);
-      return { ...base(wire), kind: wire.kind, ...(scope !== undefined ? { scope } : {}) };
+      return { ...base(wire), kind: wire.kind, ...(scope !== undefined ? { scope } : {}), ...(wire.graph === true ? { graph: true } : {}) };
     },
     toWire: (state) => state,
   },

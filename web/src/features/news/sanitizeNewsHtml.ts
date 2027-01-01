@@ -173,9 +173,21 @@ function sanitizeNode(node: Node): SafeNewsNode[] {
   return rawChildren;
 }
 
+const WIRE_LINE_BREAK = String.fromCharCode(7);
+const EDGE_BREAKS = /^(?:\s|<br\s*\/?>)+|(?:\s|<br\s*\/?>)+$/gi;
+
+function wireBreaksToParagraphs(html: string): string {
+  if (!html.includes(WIRE_LINE_BREAK)) return html;
+  return html
+    .split(WIRE_LINE_BREAK)
+    .map((part) => part.replace(EDGE_BREAKS, ""))
+    .filter((part) => part.length > 0)
+    .join("<br><br>");
+}
+
 export function sanitizeNewsHtml(html: string): SafeNewsNode[] {
   if (html.trim().length === 0) return [];
-  const doc = new DOMParser().parseFromString(html, "text/html");
+  const doc = new DOMParser().parseFromString(wireBreaksToParagraphs(html), "text/html");
   const rawNodes: SafeNewsNode[] = [];
   for (const child of Array.from(doc.body.childNodes)) {
     rawNodes.push(...sanitizeNode(child));

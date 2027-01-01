@@ -192,6 +192,12 @@ export function patchNewsWindow(w: WindowState, scope: NewsScope): WindowState {
   return nextScope === undefined ? rest : { ...rest, scope: nextScope };
 }
 
+export function patchNewsGraph(w: WindowState, graph: boolean): WindowState {
+  if (w.kind !== "news" || (w.graph ?? false) === graph) return w;
+  const { graph: _old, ...rest } = w;
+  return graph ? { ...rest, graph } : rest;
+}
+
 export function applyPeriodSettingsToWindow(
   w: WindowState,
   profile: PeriodProfile,

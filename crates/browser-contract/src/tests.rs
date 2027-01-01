@@ -486,15 +486,18 @@ fn period_wire_names_match_domain() {
 
 #[test]
 fn news_window_and_dto_json_shape() {
-    let default_win = LayoutWindow { id: WindowId::try_from("n1".to_string()).unwrap(), link: Some(LinkColor::A), content: WindowContent::News { scope: Some(NewsScope::Symbol) } };
+    let default_win = LayoutWindow { id: WindowId::try_from("n1".to_string()).unwrap(), link: Some(LinkColor::A), content: WindowContent::News { scope: Some(NewsScope::Symbol), graph: None } };
     assert_eq!(serde_json::to_value(&default_win).unwrap(), json!({"id": "n1", "link": "a", "kind": "news"}));
 
     let none_win: LayoutWindow = serde_json::from_value(json!({"id": "n1", "link": null, "kind": "news"})).unwrap();
-    assert_eq!(none_win.content, WindowContent::News { scope: None });
+    assert_eq!(none_win.content, WindowContent::News { scope: None, graph: None });
 
     let all_win: LayoutWindow = serde_json::from_value(json!({"id": "n2", "link": null, "kind": "news", "scope": "all"})).unwrap();
-    assert_eq!(all_win.content, WindowContent::News { scope: Some(NewsScope::All) });
+    assert_eq!(all_win.content, WindowContent::News { scope: Some(NewsScope::All), graph: None });
     assert_eq!(serde_json::to_value(&all_win).unwrap(), json!({"id": "n2", "link": null, "kind": "news", "scope": "all"}));
+    let related_win: LayoutWindow = serde_json::from_value(json!({"id": "n4", "link": null, "kind": "news", "scope": "related", "graph": true})).unwrap();
+    assert_eq!(related_win.content, WindowContent::News { scope: Some(NewsScope::Related), graph: Some(true) });
+    assert_eq!(serde_json::to_value(&related_win).unwrap(), json!({"id": "n4", "link": null, "kind": "news", "scope": "related", "graph": true}));
     assert!(serde_json::from_value::<LayoutWindow>(json!({"id": "n3", "link": null, "kind": "news", "scope": "sector"})).is_err());
 
     let page = NewsPage {

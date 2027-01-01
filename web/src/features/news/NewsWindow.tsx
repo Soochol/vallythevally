@@ -25,43 +25,43 @@ import {
   filterNewsByTitle,
   formatNewsDateLabel,
   formatNewsShortDate,
-  formatNewsTime,
-  formatReturnRate,
   groupNewsByDate,
   isWeekendKstDate,
   mergeNewsItems,
   nextDayUnixSec,
-  returnTone,
+  previousCloses,
 } from "./newsModel";
-import { NewsBody } from "./NewsBody";
-import { type SafeNewsNode, sanitizeNewsHtml } from "./sanitizeNewsHtml";
+import { type ArticleReader, type BodyEntry, NewsDay } from "./NewsDay";
+import { isAboutSymbol, singleStories, storiesOfDay } from "./newsStories";
+import { sanitizeNewsHtml } from "./sanitizeNewsHtml";
 import "./news.css";
 import { particle } from "../../lib/josa";
 
 const POLL_INTERVAL_MS = 30_000;
-const EMPTY_RETURNS: ReadonlyMap<KstDate, number> = new Map();
+const FILLED_STORIES = 6;
+const CROWDED_ITEMS = 20;
+const MAX_FILL_PAGES = 2;
+const NO_RATES: ReadonlyMap<KstDate, number> = new Map();
 
 const SCOPE_OPTIONS: readonly SegmentedOption<NewsScope>[] = [
   { value: "symbol", label: "종목" },
+  { value: "related", label: "관련" },
   { value: "all", label: "전체" },
 ];
 
 type ListStatus = "idle" | "loading" | "ready" | "error";
 
-type BodyEntry =
-  | { readonly status: "loading" }
-  | { readonly status: "ok"; readonly pressName: string | null; readonly nodes: readonly SafeNewsNode[] }
-  | { readonly status: "error" };
-
 interface DailyReturnsState {
   readonly returns: ReadonlyMap<KstDate, number>;
+  readonly previousCloses: ReadonlyMap<KstDate, number>;
   readonly loaded: boolean;
   readonly earliestDate: KstDate | null;
   readonly latestDate: KstDate | null;
 }
 
 const INITIAL_RETURNS_STATE: DailyReturnsState = {
-  returns: EMPTY_RETURNS,
+  returns: NO_RATES,
+  previousCloses: NO_RATES,
   loaded: false,
   earliestDate: null,
   latestDate: null,
@@ -73,14 +73,19 @@ export function NewsWindow({ id }: { readonly id: WindowId }) {
   const collapsed = useSymbolRowCollapsed(id);
   const scope = useLayoutStore<NewsScope>((s) => {
     const win = s.layout.windows.find((w) => w.id === id);
-    return win?.kind === "news" && win.scope === "all" ? "all" : "symbol";
+    return (win?.kind === "news" ? win.scope : undefined) ?? "symbol";
   });
+  const graph = useLayoutStore((s) => {
+    const win = s.layout.windows.find((w) => w.id === id);
+    return win?.kind === "news" && win.graph === true;
+  });
+  const bySymbol = scope !== "all";
   const link = useLayoutStore((s) => s.layout.windows.find((w) => w.id === id)?.link ?? null);
   const code = useLinkedSymbol(id);
 
   const isStock = code !== null && !isIndexCode(code);
   const canFetch = scope === "all" || isStock;
-  const symbolInfo = useSymbolInfo(scope === "symbol" && isStock ? code : null);
+  const symbolInfo = useSymbolInfo(bySymbol && isStock ? code : null);
   const symbolLabel = symbolInfo.data?.name ?? code ?? "";
 
   const [selectedDate, setSelectedDate] = useState<KstDate | null>(null);
@@ -97,6 +102,7 @@ export function NewsWindow({ id }: { readonly id: WindowId }) {
   const [, setBodyVersion] = useState(0);
 
   const requestSeqRef = useRef(0);
+  const fillPagesRef = useRef(0);
   const listDateRef = useRef<KstDate | null>(null);
   const loadMoreAbortRef = useRef<AbortController | null>(null);
   const bodyAbortRef = useRef<AbortController | null>(null);
@@ -170,6 +176,7 @@ export function NewsWindow({ id }: { readonly id: WindowId }) {
     setExpandedId(null);
     setLoadingMore(false);
     setLoadMoreError(false);
+    fillPagesRef.current = 0;
 
     if (!canFetch) {
       setListStatus("idle");
@@ -180,7 +187,7 @@ export function NewsWindow({ id }: { readonly id: WindowId }) {
     const controller = new AbortController();
     const date = selectedDate ?? currentKstDate();
     listDateRef.current = date;
-    const symbol = scope === "symbol" ? code : null;
+    const symbol = bySymbol ? code : null;
 
     void fetchNewsList({ date, symbol, cursor: null }, controller.signal).then((result) => {
       if (controller.signal.aborted || requestSeqRef.current !== seq) return;
@@ -196,7 +203,7 @@ export function NewsWindow({ id }: { readonly id: WindowId }) {
     return () => {
       controller.abort();
     };
-  }, [canFetch, scope, code, selectedDate, reloadToken, abortBodyFetch]);
+  }, [canFetch, bySymbol, code, selectedDate, reloadToken, abortBodyFetch]);
 
   useEffect(() => {
     fetchedBarsRef.current = null;
@@ -214,7 +221,7 @@ export function NewsWindow({ id }: { readonly id: WindowId }) {
   }, [items, selectedDate]);
 
   useEffect(() => {
-    if (scope !== "symbol" || !isStock || code === null || dateBounds === null) return;
+    if (!bySymbol || !isStock || code === null || dateBounds === null) return;
     const prev = fetchedBarsRef.current;
     if (prev && prev.code === code && prev.minDate <= dateBounds.minDate && prev.maxDate >= dateBounds.maxDate) {
       return;
@@ -244,6 +251,7 @@ export function NewsWindow({ id }: { readonly id: WindowId }) {
         fetchedBarsRef.current = { code: targetCode, minDate, maxDate };
         setDailyReturns({
           returns: computeDailyReturns(allBars),
+          previousCloses: previousCloses(allBars),
           loaded: true,
           earliestDate: allBars.length > 0 ? kstDateOf(allBars[0]!.t) : null,
           latestDate: lastBar ? kstDateOf(lastBar.t) : null,
@@ -258,7 +266,7 @@ export function NewsWindow({ id }: { readonly id: WindowId }) {
     return () => {
       controller.abort();
     };
-  }, [scope, isStock, code, dateBounds]);
+  }, [bySymbol, isStock, code, dateBounds]);
 
   const live = useLiveGate(canFetch && selectedDate === null && listStatus === "ready");
 
@@ -270,7 +278,7 @@ export function NewsWindow({ id }: { readonly id: WindowId }) {
       const controller = new AbortController();
       pollAbort = controller;
       const seq = requestSeqRef.current;
-      const symbol = scope === "symbol" ? code : null;
+      const symbol = bySymbol ? code : null;
       void fetchNewsList({ date: currentKstDate(), symbol, cursor: null }, controller.signal).then((result) => {
         if (controller.signal.aborted || requestSeqRef.current !== seq || !result.ok) return;
         setItems((prev) => {
@@ -289,7 +297,7 @@ export function NewsWindow({ id }: { readonly id: WindowId }) {
       window.clearInterval(timer);
       pollAbort?.abort();
     };
-  }, [live, scope, code]);
+  }, [live, bySymbol, code]);
 
   useLayoutEffect(() => {
     const anchor = scrollAnchorRef.current;
@@ -362,7 +370,7 @@ export function NewsWindow({ id }: { readonly id: WindowId }) {
     setLoadMoreError(false);
 
     const date = listDateRef.current ?? selectedDate ?? currentKstDate();
-    const symbol = scope === "symbol" ? code : null;
+    const symbol = bySymbol ? code : null;
     void fetchNewsList({ date, symbol, cursor: nextCursor }, controller.signal).then((result) => {
       if (controller.signal.aborted || requestSeqRef.current !== seq) return;
       setLoadingMore(false);
@@ -373,17 +381,39 @@ export function NewsWindow({ id }: { readonly id: WindowId }) {
         setLoadMoreError(true);
       }
     });
-  }, [loadingMore, nextCursor, canFetch, selectedDate, scope, code]);
+  }, [loadingMore, nextCursor, canFetch, selectedDate, bySymbol, code]);
 
   const trimmedQuery = searchQuery.trim();
   const hasQuery = trimmedQuery.length > 0;
-  const filteredItems = useMemo(() => filterNewsByTitle(items, searchQuery), [items, searchQuery]);
+  const shownItems = useMemo(() => {
+    const titled = filterNewsByTitle(items, searchQuery);
+    return scope === "symbol" && code !== null ? titled.filter((item) => isAboutSymbol(item, code)) : titled;
+  }, [items, searchQuery, scope, code]);
   const groups = useMemo(
-    () => groupNewsByDate(filteredItems, selectedDate, hasQuery),
-    [filteredItems, selectedDate, hasQuery],
+    () =>
+      groupNewsByDate(shownItems, selectedDate, hasQuery).map((group) => ({
+        date: group.date,
+        stories: scope === "symbol" ? storiesOfDay(group.items) : singleStories(group.items),
+      })),
+    [shownItems, selectedDate, hasQuery, scope],
   );
+  const storyCount = groups.reduce((sum, group) => sum + group.stories.length, 0);
+
+  useEffect(() => {
+    if (scope !== "symbol" || listStatus !== "ready" || hasQuery || loadMoreError) return;
+    if (storyCount >= FILLED_STORIES || items.length < CROWDED_ITEMS || fillPagesRef.current >= MAX_FILL_PAGES) return;
+    if (nextCursor === null || loadingMore) return;
+    fillPagesRef.current += 1;
+    loadMore();
+  }, [scope, listStatus, hasQuery, loadMoreError, storyCount, items.length, nextCursor, loadingMore, loadMore]);
 
   const today = currentKstDate();
+  const reader: ArticleReader = {
+    expandedId,
+    entryOf: (articleId) => bodyCacheRef.current.get(articleId),
+    toggle: toggleItem,
+    reload: loadArticle,
+  };
   const headingText = scope === "all" ? "전체 뉴스" : symbolLabel || "뉴스";
 
   const renderDateTrigger = () => {
@@ -433,10 +463,10 @@ export function NewsWindow({ id }: { readonly id: WindowId }) {
   };
 
   const renderContent = () => {
-    if (scope === "symbol" && code === null) {
+    if (bySymbol && code === null) {
       return <UnlinkedEmptyState id={id} />;
     }
-    if (scope === "symbol" && code !== null && isIndexCode(code)) {
+    if (bySymbol && code !== null && isIndexCode(code)) {
       return (
         <div className="news-state-wrap">
           <EmptyState
@@ -469,13 +499,20 @@ export function NewsWindow({ id }: { readonly id: WindowId }) {
           </div>
         );
       }
-      const subject = scope === "symbol" ? symbolLabel || code || "종목" : "전체";
+      if (scope === "symbol" && items.length > 0) {
+        return (
+          <div className="news-state-wrap">
+            <EmptyState title={`${symbolLabel}만 다룬 기사가 없습니다`} action="관련 기사 보기" onAction={() => setScope("related")} />
+          </div>
+        );
+      }
+      const subject = bySymbol ? symbolLabel || code || "종목" : "전체";
       return (
         <div className="news-state-wrap">
           <EmptyState
             title={`최근 ${subject} 뉴스가 없습니다`}
-            action={scope === "symbol" ? "전체 뉴스 보기" : undefined}
-            onAction={scope === "symbol" ? () => setScope("all") : undefined}
+            action={bySymbol ? "전체 뉴스 보기" : undefined}
+            onAction={bySymbol ? () => setScope("all") : undefined}
           />
         </div>
       );
@@ -483,9 +520,10 @@ export function NewsWindow({ id }: { readonly id: WindowId }) {
     return (
       <div ref={scrollRef} className="news-scroll" data-testid="news-scroll">
         {groups.map((group) => {
-          const rate = scope === "symbol" ? dailyReturns.returns.get(group.date) : undefined;
-          const showClosed =
-            scope === "symbol" &&
+          const rate = bySymbol ? dailyReturns.returns.get(group.date) : undefined;
+          const previousClose = dailyReturns.previousCloses.get(group.date);
+          const closed =
+            bySymbol &&
             rate === undefined &&
             dailyReturns.loaded &&
             (isWeekendKstDate(group.date) ||
@@ -493,66 +531,22 @@ export function NewsWindow({ id }: { readonly id: WindowId }) {
                 dailyReturns.latestDate !== null &&
                 group.date > dailyReturns.earliestDate &&
                 group.date < dailyReturns.latestDate));
+          const line =
+            graph && bySymbol && code !== null && previousClose !== undefined
+              ? { symbol: code, previousClose, live: live && group.date === today }
+              : null;
           return (
-            <section key={group.date} className="news-day" data-date={group.date}>
-              <button
-                type="button"
-                className="news-day-bar"
-                title="이 날짜부터 보기"
-                onClick={() => handleSelectDate(group.date)}
-              >
-                <span className="news-day-label">{formatNewsDateLabel(group.date)}</span>
-                {rate !== undefined && (
-                  <span className="news-return num" data-tone={returnTone(rate)}>
-                    {formatReturnRate(rate)}
-                  </span>
-                )}
-                {showClosed && <span className="win-tag">휴장</span>}
-              </button>
-              {group.items.length === 0 ? (
-                <div className="news-day-empty">이날 뉴스가 없습니다</div>
-              ) : (
-                group.items.map((item) => {
-                  const open = expandedId === item.id;
-                  const entry = bodyCacheRef.current.get(item.id);
-                  const pressLabel = entry?.status === "ok" ? (entry.pressName ?? item.pressName) : item.pressName;
-                  const showInline = open || (scope === "all" && item.symbolName !== null);
-                  return (
-                    <article key={item.id} className="news-item" data-open={open ? "" : undefined}>
-                      <button
-                        type="button"
-                        className="news-row"
-                        aria-expanded={open}
-                        onClick={() => toggleItem(item)}
-                      >
-                        <span className="news-row-time num">{formatNewsTime(item.time)}</span>
-                        <span className="news-row-title">{item.title}</span>
-                      </button>
-                      {showInline && (
-                        <div className="news-in">
-                          <div className="news-in-content">
-                            <div className="news-meta">
-                              {open && pressLabel.length > 0 && <span>{pressLabel}</span>}
-                              {scope === "all" && item.symbolName !== null && <span>{item.symbolName}</span>}
-                            </div>
-                            {open && entry?.status === "loading" && (
-                              <Skeleton shape="line" rows={3} label="기사 본문 불러오는 중" />
-                            )}
-                            {open && entry?.status === "error" && (
-                              <div className="news-body-error">
-                                <span>본문을 불러오지 못했습니다.</span>
-                                <TextButton onClick={() => loadArticle(item)}>다시 시도</TextButton>
-                              </div>
-                            )}
-                            {open && entry?.status === "ok" && <NewsBody nodes={entry.nodes} />}
-                          </div>
-                        </div>
-                      )}
-                    </article>
-                  );
-                })
-              )}
-            </section>
+            <NewsDay
+              key={group.date}
+              date={group.date}
+              stories={group.stories}
+              scope={scope}
+              rate={rate}
+              closed={closed}
+              line={line}
+              reader={reader}
+              onSelectDate={handleSelectDate}
+            />
           );
         })}
         {nextCursor !== null && (
@@ -572,7 +566,7 @@ export function NewsWindow({ id }: { readonly id: WindowId }) {
     );
   };
 
-  const hideSymbolTitle = collapsed && scope === "symbol";
+  const hideSymbolTitle = collapsed && bySymbol;
 
   return (
     <div className="news-window">
@@ -583,6 +577,16 @@ export function NewsWindow({ id }: { readonly id: WindowId }) {
         trailing={
           <>
             {renderDateTrigger()}
+            {bySymbol && (
+              <TextButton
+                data-testid="news-graph-btn"
+                pressed={graph}
+                title="그날의 주가 선에 기사가 나온 때를 점으로 표시"
+                onClick={() => useLayoutStore.getState().setNewsGraph(id, !graph)}
+              >
+                주가
+              </TextButton>
+            )}
             <label className="news-search">
               <input
                 type="search"
