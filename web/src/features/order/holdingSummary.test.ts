@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Quote } from "../../api/generated/Quote";
 import type { TradingHolding } from "../../api/generated/TradingHolding";
-import { atLivePrice, atWatchQuote, averageRowPrice, costTitle, etfOrEtnAfterHoursText, formatFillTime, holdingOf, isEtfOrEtnAfterHours, liveWatchQuote, profitDisplay, profitText, sellableFill, sellOrderQuantity, sellQuantityAtPrice, shortBuyableText, shortProfitText, toggledUnit } from "./holdingSummary";
+import { atLivePrice, atWatchQuote, averageRowPrice, costTitle, formatFillTime, holdingOf, liveWatchQuote, profitDisplay, profitText, sellableFill, sellOrderQuantity, sellQuantityAtPrice, shortBuyableText, shortProfitText, toggledUnit } from "./holdingSummary";
 import { sellableQuantity } from "./orderCheck";
 import { groupOpenOrders, groupWithPending } from "./orderRules";
 import type { PendingWrite } from "./pendingWrites";
@@ -181,45 +181,6 @@ describe("평단가 점", () => {
   it("ETF는 ETF 호가 단위로 맞춘다", () => {
     expect(averageRowPrice([70_045, 70_040, 70_035], 70_041, "etf")).toBe(70_040);
     expect(averageRowPrice([70_045, 70_035], 70_041, "etf")).toBeNull();
-  });
-});
-
-describe("ETF·ETN 장 시간", () => {
-  const kst = (iso: string) => Math.floor(Date.parse(`${iso}+09:00`) / 1000);
-  const COMMON = { kind: "common", nxtEnabled: false } as const;
-  const ETF = { kind: "etf", nxtEnabled: false } as const;
-  it("보통주는 수요일 19:50에도 해당하지 않는다", () => {
-    expect(isEtfOrEtnAfterHours(kst("2026-11-18T19:50:00"), COMMON)).toBe(false);
-  });
-  it("수요일 16:30 NXT 미거래 ETF는 해당하고 15:29와 20:00에는 해당하지 않는다", () => {
-    expect(isEtfOrEtnAfterHours(kst("2026-11-18T16:30:00"), ETF)).toBe(true);
-    expect(isEtfOrEtnAfterHours(kst("2026-11-18T15:29:00"), ETF)).toBe(false);
-    expect(isEtfOrEtnAfterHours(kst("2026-11-18T20:00:00"), ETF)).toBe(false);
-  });
-  it("NXT 거래 ETF는 해당하지 않는다", () => {
-    expect(isEtfOrEtnAfterHours(kst("2026-11-18T16:30:00"), { kind: "etf", nxtEnabled: true })).toBe(false);
-  });
-  it("종목 정보가 없으면 해당하지 않는다", () => {
-    expect(isEtfOrEtnAfterHours(kst("2026-11-18T16:30:00"), null)).toBe(false);
-  });
-  it("NXT 미거래 ETN은 수요일 16:30에 해당하고 15:29와 20:00에는 해당하지 않는다", () => {
-    const etn = { kind: "etn", nxtEnabled: false } as const;
-    expect(isEtfOrEtnAfterHours(kst("2026-11-18T16:30:00"), etn)).toBe(true);
-    expect(isEtfOrEtnAfterHours(kst("2026-11-18T15:29:00"), etn)).toBe(false);
-    expect(isEtfOrEtnAfterHours(kst("2026-11-18T20:00:00"), etn)).toBe(false);
-  });
-  it("NXT 거래 ETN과 인프라투자금융·뮤추얼펀드는 16:30에 해당하지 않는다", () => {
-    expect(isEtfOrEtnAfterHours(kst("2026-11-18T16:30:00"), { kind: "etn", nxtEnabled: true })).toBe(false);
-    expect(isEtfOrEtnAfterHours(kst("2026-11-18T16:30:00"), { kind: "infrastructure", nxtEnabled: false })).toBe(false);
-    expect(isEtfOrEtnAfterHours(kst("2026-11-18T16:30:00"), { kind: "mutualFund", nxtEnabled: false })).toBe(false);
-  });
-  it("개장 지연일(수능 10:00~16:30)은 15:30~16:29에 차단하지 않고 16:30부터 차단하며 안내 문구도 16:30을 따른다", () => {
-    const csat = { openMinute: 600, closeMinute: 990 };
-    const etf = { kind: "etf", nxtEnabled: false } as const;
-    expect(isEtfOrEtnAfterHours(kst("2026-11-19T15:30:00"), etf, csat)).toBe(false);
-    expect(isEtfOrEtnAfterHours(kst("2026-11-19T16:29:59"), etf, csat)).toBe(false);
-    expect(isEtfOrEtnAfterHours(kst("2026-11-19T16:30:00"), etf, csat)).toBe(true);
-    expect(etfOrEtnAfterHoursText(csat)).toBe("ETF·ETN은 16:30 뒤 거래되지 않습니다");
   });
 });
 

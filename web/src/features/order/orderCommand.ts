@@ -6,16 +6,14 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import type { Venue } from "../../api/generated/Venue";
-import { useServerCalendarStore } from "../../api/serverMode";
 import { formatPrice } from "../../lib/format";
-import { tradingHoursForTime } from "../../lib/marketSession";
 import type { PriceBounds, TickRule } from "../../lib/tick";
 import { formatShares } from "../market-window/format";
 import type { AmendBatch } from "./amendBatch";
 import { UNSUPPORTED_TEXT } from "./statusText";
 import { afterHoursName, UNSUPPORTED_AFTER_HOURS_TEXT } from "./afterHoursOrder";
 import type { OrderConfirmRequest } from "./OrderConfirm";
-import { etfOrEtnAfterHoursText, isEtfOrEtnAfterHours, sellQuantityAtPrice } from "./holdingSummary";
+import { sellQuantityAtPrice } from "./holdingSummary";
 import type { CurrentAccount } from "./orderAccount";
 import { AMEND_UNSUPPORTED_TEXT, canAmend, priceKindSupported } from "../../orders/order/orderCapabilities";
 import { setOrderFunding } from "./orderApi";
@@ -83,6 +81,7 @@ export interface OrderCommandSink {
   readonly readPending: () => readonly PendingWrite[];
   readonly capacityNow: (capacity: Capacity) => Capacity;
   readonly nowMs: () => number;
+  readonly regularOrderBlockNow: (symbol: SymbolInfo | undefined) => string | null;
   readonly lastPriceNow: () => number | null;
   readonly krxLastNow: () => number | null;
   readonly stopGateNow: (capabilities: TradingCapabilities) => StopLimitGate;
@@ -124,7 +123,10 @@ export const checkContextOf = ({ capacity, nxtNotTraded, quotes }: Pick<OrderCom
   quotes,
 });
 
+type Guard = (action: () => void) => void;
+
 interface Submission {
+  readonly guard: Guard;
   readonly entry: OrderEntry;
   readonly route: string;
   readonly funding: OrderFunding;
@@ -173,7 +175,7 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
     action();
   };
 
-  const guardNewOrder = (action: () => void): void => {
+  const guardNewOrder: Guard = (action) => {
     guardReplayLock(() => {
       const block = readContext().newOrderBlock ?? null;
       if (block !== null) {
@@ -227,10 +229,10 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
     return true;
   };
 
-  const refusedEtfAfterHours = (ctx: OrderCommandContext): boolean => {
-    const nowSec = Math.floor(sink.nowMs() / 1000);
-    const hours = tradingHoursForTime(nowSec, useServerCalendarStore.getState().tradingHours);
-    return refusedBy(isEtfOrEtnAfterHours(nowSec, ctx.symbolInfo ?? null, hours) ? etfOrEtnAfterHoursText(hours) : null);
+  const guardRegularOrder: Guard = (action) => {
+    guardNewOrder(() => {
+      if (!refusedBy(sink.regularOrderBlockNow(readContext().symbolInfo))) action();
+    });
   };
 
   const reachProblem = (ctx: OrderCommandContext, price: number, expected: Reach, stop: boolean): string | null => {
@@ -248,7 +250,7 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
   const submit = (ctx: OrderCommandContext, submission: Submission) => {
     const { entry, evalPrice } = submission;
     const send = (confirmHighValue: boolean) => {
-      guardNewOrder(() => {
+      submission.guard(() => {
         const latest = readContext();
         if (refusedBy(submission.recheck?.(latest) ?? null)) return;
         const latestCheck = checkOrder(entry, checkContextNow(latest));
@@ -300,15 +302,15 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
   };
 
   const place = (side: OrderSide, price: number, cappedQuantity?: number) => {
-    guardNewOrder(() => {
+    guardRegularOrder(() => {
       const ctx = readContext();
-      if (refusedEtfAfterHours(ctx)) return;
       const resend = (quantity: number) => place(side, price, quantity);
       const sized = sizeOrder(ctx, { side, orderType: "limit", price, cappedQuantity, resend });
       if (sized === null) return;
       const { quantity } = sized.entry;
       const funding = ctx.funding ?? "cash";
       submit(ctx, {
+        guard: guardRegularOrder,
         entry: sized.entry,
         route: routeLabel(ctx.orderVenue),
         funding,
@@ -325,9 +327,8 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
   };
 
   const placeOnReach = (side: OrderSide, shown: ReachOrder, cappedQuantity?: number) => {
-    guardNewOrder(() => {
+    guardRegularOrder(() => {
       const ctx = readContext();
-      if (refusedEtfAfterHours(ctx)) return;
       const { order } = shown;
       const price = limitPriceOf(order);
       const trigger = order.kind === "stop_limit" ? order.trigger : undefined;
@@ -340,6 +341,7 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
       const funding = ctx.funding ?? "cash";
       const figures = trigger === undefined ? `${formatPrice(price, false)}원` : `${stopWord(side)} ${formatPrice(trigger, false)}원 → 지정가 ${formatPrice(price, false)}원`;
       submit(ctx, {
+        guard: guardRegularOrder,
         entry: sized.entry,
         route: trigger === undefined ? routeLabel(ctx.orderVenue) : "KRX",
         funding,
@@ -543,10 +545,9 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
   };
 
   const placeTyped = (entry: OrderEntry) => {
-    guardNewOrder(() => {
+    guardRegularOrder(() => {
       const ctx = readContext();
       const { side, orderType, price, quantity: orderQuantity } = entry;
-      if (refusedEtfAfterHours(ctx)) return;
       if (orderType === AFTER_HOURS_CLOSE_ENTRY || !priceKindSupported(ctx.capabilities, orderType)) {
         sink.say({ tone: "error", text: "이 계좌는 선택한 주문 유형을 지원하지 않습니다" });
         return;
@@ -560,6 +561,7 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
       const isLimit = orderType === "limit";
       const funding = ctx.funding ?? "cash";
       submit(ctx, {
+        guard: guardRegularOrder,
         entry,
         route: routeLabel(ctx.orderVenue),
         funding,
@@ -593,6 +595,7 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
       const placement = { session, closePrice, fillsFrom, routeNote: ctx.orderVenue === "krx" ? null : `${routeLabel(ctx.orderVenue)} 설정이어도 KRX로 보냄` };
       const evalPrice = sized.check.evaluationPrice;
       submit(ctx, {
+        guard: guardNewOrder,
         entry: sized.entry,
         route: "KRX",
         funding,

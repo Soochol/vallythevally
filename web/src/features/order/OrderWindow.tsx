@@ -42,7 +42,7 @@ import { OrderStatusBar } from "./OrderStatusBar";
 import { UnresolvedOrders } from "./UnresolvedOrders";
 import { AfterHoursTotalCell, type AfterHoursCellProps, OrderTotalCell } from "./OrderTotals";
 import { afterHoursBasis, afterHoursName, afterHoursQuantityReference, closePriceOf } from "./afterHoursOrder";
-import { afterHoursGateNow, useAfterHoursOrderGate } from "./useAfterHoursOrderGate";
+import { placeAfterHoursNow, useAfterHoursOrderGate } from "./useAfterHoursOrderGate";
 import { afterHoursPriceBlock } from "./orderCheck";
 import { QuantityRow } from "./QuantityRow";
 import { ReplayLockRow } from "./ReplayLockRow";
@@ -240,10 +240,7 @@ function OrderBody({
       },
       cancelOrders: commands.cancelOrders,
       cancelOne: commands.cancelOne,
-      place: (side) => {
-        const now = afterHoursGateNow(capabilities);
-        if (now.kind === "open") commands.placeAfterHours(side, { session: now.session, closePrice: closePriceOf(now.session, closes), fillsFrom: now.fillsFrom });
-      },
+      place: (side) => placeAfterHoursNow(commands, capabilities, side, closes),
     };
   }, [footer.view, afterHoursGate, closes, buyRatioActive, buying, quantity, capabilities, data.afterHoursGroups, canOrder, commands.cancelOrders, commands.cancelOne, commands.placeAfterHours]);
   const hasHolding = holding !== null;
@@ -332,7 +329,6 @@ function OrderBody({
               krxLast={krxLast}
               rule={market.tickRule}
               bounds={market.bounds}
-              info={symbolInfo}
               session={session}
               input={entryInput}
               mode={settings.presetMode}

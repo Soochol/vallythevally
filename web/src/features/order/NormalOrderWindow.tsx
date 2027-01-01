@@ -33,7 +33,7 @@ import { OrderLockBand } from "./OrderLockBand";
 import { isAmendableOrder, openOrderPriceText, orderSideLabel, typedQuantity } from "./orderRules";
 import { OrderSettingsPopover } from "./OrderSettingsPopover";
 import { type AfterHoursOrderGate, afterHoursButtonText, afterHoursHintOf, afterHoursName, afterHoursPriceHint, afterHoursTypeTitle, closePriceOf } from "./afterHoursOrder";
-import { afterHoursGateNow, useAfterHoursOrderGate } from "./useAfterHoursOrderGate";
+import { placeAfterHoursNow, useAfterHoursOrderGate } from "./useAfterHoursOrderGate";
 import { OrderStatusBar } from "./OrderStatusBar";
 import { ReplayLockRow } from "./ReplayLockRow";
 import { UnresolvedOrders } from "./UnresolvedOrders";
@@ -171,7 +171,8 @@ function NormalOrderBody({
   const isAfterHours = entryType === AFTER_HOURS_CLOSE_ENTRY;
   const afterHoursOpen = isAfterHours && afterHoursGate.kind === "open" ? afterHoursGate : null;
   const afterHoursShut = isAfterHours && afterHoursOpen === null;
-  const closePrice = afterHoursOpen === null ? null : closePriceOf(afterHoursOpen.session, { previousClose: market.feed.previousClose, krxClose: market.krxClose });
+  const closes = { previousClose: market.feed.previousClose, krxClose: market.krxClose };
+  const closePrice = afterHoursOpen === null ? null : closePriceOf(afterHoursOpen.session, closes);
   const sellable = data.capacity.sellableQuantity;
   const side: OrderSide = tab === "sell" ? "sell" : "buy";
   const isLimit = entryType === "limit";
@@ -231,8 +232,7 @@ function NormalOrderBody({
       commands.placeTyped({ side, orderType: entryType, price: enteredPrice, quantity });
       return;
     }
-    const now = afterHoursGateNow(route.capabilities);
-    if (now.kind === "open") commands.placeAfterHours(side, { session: now.session, closePrice: closePriceOf(now.session, { previousClose: market.feed.previousClose, krxClose: market.krxClose }), fillsFrom: now.fillsFrom });
+    placeAfterHoursNow(commands, route.capabilities, side, closes);
   };
 
   const pressedChip = isLimit ? (priceChips.find((chip) => chip.key === "last" && chip.price === price) ?? priceChips.find((chip) => chip.price === price))?.key ?? null : null;
@@ -253,8 +253,9 @@ function NormalOrderBody({
 
   const titledByHead = useWindowHeadSlot(id, "inline") !== null;
   const sideLabel = orderSideLabel(side, funding === "credit");
-  const ctaDisabled = !canOrder || afterHoursShut || check.block !== null;
-  const ctaText = submitText({ shutTitle: afterHoursShut ? afterHoursTypeTitle(afterHoursGate) : null, afterHoursOpen, block: check.block, entryType, sideLabel, quantity, estimatedWon });
+  const shutTitle = afterHoursShut ? afterHoursTypeTitle(afterHoursGate) : canOrder && !isAfterHours ? session.sessionBlock : null;
+  const ctaDisabled = !canOrder || shutTitle !== null || check.block !== null;
+  const ctaText = submitText({ shutTitle, afterHoursOpen, block: check.block, entryType, sideLabel, quantity, estimatedWon });
 
   return (
     <div className="no-win" data-testid="normal-order-window" data-symbol={code} data-venue={route.venue} data-writable={canOrder ? "" : undefined}>
@@ -553,7 +554,7 @@ function NormalOrderBody({
             data-side={side}
             data-testid="normal-order-submit"
             disabled={ctaDisabled}
-            title={afterHoursShut ? ctaText : undefined}
+            title={shutTitle ?? undefined}
             onKeyDown={ignoreHeldEnter}
             onClick={submitOrder}
           >

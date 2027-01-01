@@ -3,16 +3,11 @@ import type { OrderSide } from "../../api/generated/OrderSide";
 import type { Quote } from "../../api/generated/Quote";
 import type { TradingBalance } from "../../api/generated/TradingBalance";
 import type { TradingHolding } from "../../api/generated/TradingHolding";
-import type { SymbolKind } from "../../api/generated/SymbolKind";
-import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { SIDE_LABEL } from "../../lib/orderSide";
-import { isMarketOpen } from "../../lib/time";
 import { formatPercent, formatPrice, MINUS } from "../../lib/format";
 import type { TickRule } from "../../lib/tick";
-import { DEFAULT_TRADING_HOURS, formatClockMinute, isAfterMarketUnsupported, sessionSchedule, type TradingHours } from "../../lib/marketSession";
 import { liveTradedQuoteOf, type WatchQuote } from "../../stores/quoteBook";
 import { formatShares, formatWon } from "../market-window/format";
-import { secondOfDay } from "../../feed/tradeTape";
 import type { Position, ReplayHolding, SideFillSummary, UnknownPositionReason } from "../../journal/replayFills";
 import { type LadderFillSummary, snapToTick } from "../replay-fills/rowFills";
 import { bookPriceOf, groupKey, type PriceGroup } from "./orderRules";
@@ -276,27 +271,6 @@ export function averageRowPrice(rowPrices: readonly (number | null)[], average: 
   if (average === null || !(average > 0)) return null;
   const quoted = snapToTick(average, rule);
   return rowPrices.includes(quoted) ? quoted : null;
-}
-
-const AFTER_HOURS_END_SECOND = 20 * 3600;
-
-export interface EtfOrEtnSymbol {
-  readonly kind: SymbolKind;
-  readonly nxtEnabled: boolean;
-}
-
-export function etfOrEtnAfterHoursText(hours: TradingHours = DEFAULT_TRADING_HOURS): string {
-  return `ETF·ETN은 ${formatClockMinute(hours.closeMinute)} 뒤 거래되지 않습니다`;
-}
-
-export function isEtfOrEtnAfterHours(
-  now: UnixSeconds,
-  symbol: EtfOrEtnSymbol | null,
-  hours: TradingHours = DEFAULT_TRADING_HOURS,
-): boolean {
-  if (!isMarketOpen(now) || !isAfterMarketUnsupported(symbol)) return false;
-  const second = secondOfDay(now);
-  return second >= sessionSchedule(hours).regularClose && second < AFTER_HOURS_END_SECOND;
 }
 
 export const formatFillTime = (time: string): string => (/^\d{6}$/.test(time) ? `${time.slice(0, 2)}:${time.slice(2, 4)}:${time.slice(4, 6)}` : time);
