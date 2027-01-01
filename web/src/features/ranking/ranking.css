@@ -25,7 +25,7 @@
 .rk-table td { height:var(--row-pair-h); padding:0 0 0 var(--s2); overflow:hidden; line-height:1.25; text-align:left; white-space:nowrap; }
 .rk-table td:first-child { padding-left:calc(var(--win-pad-x) - var(--s1)); border-radius:var(--r-m) 0 0 var(--r-m); }
 .rk-table td:last-child { padding-right:calc(var(--win-pad-x) - var(--s1)); border-radius:0 var(--r-m) var(--r-m) 0; }
-.rk-line { position:relative; isolation:isolate; cursor:pointer; outline:none; }
+.rk-line { cursor:pointer; outline:none; }
 .rk-line:hover > td { background:var(--hover); }
 .rk-line[data-active] > td { background:var(--accent-soft); }
 .rk-table td > small { display:block; margin-top:var(--s0); font-size:var(--fs-row-sub); color:var(--text-2); }
@@ -50,8 +50,6 @@
 .rk-day-dot { position:absolute; left:100%; width:5px; height:5px; border-radius:50%; background:var(--text-3); transform:translate(-50%, -50%); }
 .rk-day-dot[data-tone="up"] { background:var(--up); }
 .rk-day-dot[data-tone="down"] { background:var(--down); }
-.rk-line > td > :not(.rk-day-backdrop) { position:relative; }
-.rk-day-backdrop { position:absolute; inset:0; width:100%; height:100%; opacity:.3; pointer-events:none; }
 svg[data-tone] > :is(.rk-day-before, .rk-day-since) { fill:none; stroke:var(--text-3); stroke-linejoin:round; vector-effect:non-scaling-stroke; }
 svg[data-tone="up"] > :is(.rk-day-before, .rk-day-since) { stroke:var(--up); }
 svg[data-tone="down"] > :is(.rk-day-before, .rk-day-since) { stroke:var(--down); }

@@ -141,7 +141,7 @@ function serveDay(scenario: Scenario) {
   );
 }
 
-test("줄마다 오늘의 선이 있고 30위 안에 든 때부터만 짙으며, 좁은 창에서는 글자 뒤로 간다", async ({ page, scenario }, info) => {
+test("줄마다 오늘의 선이 있고 30위 안에 든 때부터만 짙으며, 좁은 창에서는 빠진다", async ({ page, scenario }, info) => {
   serveRankings(scenario, { rows: () => rankingRows(8) });
   serveDay(scenario);
   openLayout(scenario);
@@ -157,7 +157,7 @@ test("줄마다 오늘의 선이 있고 30위 안에 든 때부터만 짙으며,
 
   await shapeWindow(page, { width: 300 });
   await expect(page.locator("[data-day-line]")).toHaveCount(0);
-  await expect(rowOf(page, "000660").locator("[data-day-backdrop]")).toHaveCount(1);
+  await expect(page.locator(".rk-line svg[data-tone]")).toHaveCount(0);
   await expect.poll(() => overflow(page)).toBeLessThanOrEqual(0);
 
   await shapeWindow(page, { width: 520 });

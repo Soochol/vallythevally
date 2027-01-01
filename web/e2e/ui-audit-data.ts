@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import type { Fundamentals } from "../src/api/generated/Fundamentals";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
+import { boardTheme, themeBoardOf } from "./fixtures/heatmap-data";
 import { DEFAULT_LAYOUT_ID, cell, expect, type Scenario } from "./harness";
 
 export const CLOCK = "20261109100000";
@@ -118,19 +119,8 @@ const investorDay = (index: number) => {
 };
 
 export function serveWindowData(scenario: Scenario): void {
-  scenario.reply((url) => url.pathname === "/api/kiwoom-themes", {
-    body: {
-      periodDays: 1,
-      fetchedAt: 1_764_200_000,
-      themes: [
-        { code: "319", name: "반도체 장비", stockCount: 12, changeRate: 3.42, periodReturn: 3.42, rising: 10, falling: 2, leaders: ["SK하이닉스", "삼성전자"] },
-        { code: "320", name: "2차전지", stockCount: 18, changeRate: -1.87, periodReturn: -1.87, rising: 4, falling: 14, leaders: ["LG화학"] },
-        { code: "321", name: "인터넷 서비스", stockCount: 7, changeRate: 0.64, periodReturn: 0.64, rising: 4, falling: 3, leaders: ["NAVER"] },
-      ],
-      pages: 1,
-      complete: true,
-      skipped: 0,
-    },
+  scenario.reply((url) => url.pathname === "/api/heatmap/board", {
+    body: themeBoardOf([boardTheme("319", "반도체 장비", 3.42), boardTheme("320", "2차전지", -1.87), boardTheme("321", "인터넷 서비스", 0.64)]),
   });
   scenario.reply((url) => url.pathname === "/api/symbols/005930/investor-days", {
     body: { unit: "amount", symbol: "005930", from: "2026-08-11", to: "2026-11-09", coverage: { kind: "whole_range" }, days: [4, 3, 2, 0].map(investorDay), source: "kiwoom", skippedDays: [], undatedRows: [] },

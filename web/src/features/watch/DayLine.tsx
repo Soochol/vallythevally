@@ -63,17 +63,6 @@ export function DayLineCell({ code }: { readonly code: SymbolCode }) {
   );
 }
 
-export function DayLineBackdrop({ code }: { readonly code: SymbolCode }) {
-  const points = useSymbolPoints(code);
-  const ink = useContext(DayInkContext);
-  if (points.length === 0) return null;
-  return (
-    <svg className="watch-day-backdrop" data-day-backdrop="" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-      <path d={fillPath(points, rowRise)} fill={`url(#${fillInk(ink)})`} />
-    </svg>
-  );
-}
-
 interface MemoAverageProps {
   readonly name: string;
   readonly codes: readonly SymbolCode[];

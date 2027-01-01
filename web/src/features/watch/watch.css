@@ -601,14 +601,6 @@ li[data-leaving] > [data-main] {
 .watch-day-dot[data-tone="down"] {
   background: var(--down);
 }
-.watch-day-backdrop {
-  position: absolute;
-  inset: 0 var(--s1);
-  width: calc(100% - var(--s2));
-  height: 100%;
-  opacity: 0.4;
-  pointer-events: none;
-}
 .watch-overlay-readout {
   padding: 0 var(--s2);
   border-radius: 11px;

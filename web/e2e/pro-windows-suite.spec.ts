@@ -2,21 +2,11 @@ import type { Locator } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { DENSITY_STORAGE_KEY } from "../src/persist/density";
 import { whaleSummaryOf } from "../src/test/whaleSummary";
+import { boardTheme, themeBoardOf } from "./fixtures/heatmap-data";
 import { activateWindowById, DEFAULT_LAYOUT_ID, expect, test } from "./harness";
 import { addWindow } from "./workspace-overview";
 
 test("신규 창 2종(테마·미니그리드)을 창 더하기에서 열고 미니그리드 열·종목을 편집한다", async ({ page, scenario }) => {
-  scenario.on("/api/kiwoom-themes", () => ({
-    status: 200,
-    body: {
-      periodDays: 1,
-      fetchedAt: 1_764_200_000,
-      themes: [],
-      pages: 1,
-      complete: true,
-      skipped: 0,
-    },
-  }));
   scenario.on("/api/symbols/042700", () => ({
     status: 200,
     body: {
@@ -128,17 +118,7 @@ test("순위·테마·고래·미니그리드 창의 머리·열 머리·줄 높
       },
     };
   });
-  scenario.on("/api/kiwoom-themes", () => ({
-    status: 200,
-    body: {
-      periodDays: 1,
-      fetchedAt: 1_764_200_000,
-      themes: [{ code: "100", name: "반도체", changeRate: 3.1, stockCount: 10, rising: 8, falling: 2 }],
-      pages: 1,
-      complete: true,
-      skipped: 0,
-    },
-  }));
+  scenario.on("/api/heatmap/board", () => ({ body: themeBoardOf([boardTheme("100", "반도체", 3.1)]) }));
   for (const code of ["005930", "000660", "035420", "035720"]) {
     scenario.on(`/api/symbols/${code}/order-book`, () => ({
       status: 200,
@@ -162,7 +142,7 @@ test("순위·테마·고래·미니그리드 창의 머리·열 머리·줄 높
 
   await activateWindowById(page, "themes");
   expect((await measure(page.getByTestId("themes-window").locator(".thm-bar"))).height).toBe(32);
-  expect(await measure(page.getByTestId("theme-row-100"))).toEqual({ height: 32, fontSize: 14 });
+  expect(await measure(page.getByTestId("theme-row-100"))).toEqual({ height: 52, fontSize: 14 });
 
   await activateWindowById(page, "whale");
   scenario.live.emit({
@@ -194,7 +174,7 @@ test("순위·테마·고래·미니그리드 창의 머리·열 머리·줄 높
 
   await activateWindowById(page, "themes");
   expect((await measure(page.getByTestId("themes-window").locator(".thm-bar"))).height).toBe(32);
-  expect(await measure(page.getByTestId("theme-row-100"))).toEqual({ height: 26, fontSize: 14 });
+  expect(await measure(page.getByTestId("theme-row-100"))).toEqual({ height: 46, fontSize: 14 });
 
   await activateWindowById(page, "whale");
   expect((await measure(whaleWin.locator(".win-toolbar"))).height).toBe(32);
@@ -203,75 +183,4 @@ test("순위·테마·고래·미니그리드 창의 머리·열 머리·줄 높
 
   await activateWindowById(page, "tape_matrix");
   expect((await measure(page.getByTestId("tape-matrix-toolbar"))).height).toBe(24);
-});
-
-test("테마 리더보드는 갱신 실패 유지·주도 표지·누락 안내·300px 비율 무넘침을 지킨다", async ({ page, scenario }) => {
-  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
-  const windows: LayoutWindow[] = [
-    ...layout.windows,
-    { id: "themes", link: null, kind: "themes" },
-  ];
-  scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
-
-  let themeCalls = 0;
-  scenario.on("/api/kiwoom-themes", () => {
-    themeCalls += 1;
-    if (themeCalls > 1) {
-      return {
-        status: 500,
-        body: { error: { code: "internal", message: "일시 오류", reason: null, retryAt: null, manualActionRequired: false } },
-      };
-    }
-    return {
-      status: 200,
-      body: {
-        periodDays: 1,
-        fetchedAt: 1_764_200_000,
-        themes: [
-          { code: "319", name: "조선기자재", stockCount: 345, changeRate: 3.21, periodReturn: 8.0, rising: 120, falling: 180, leaders: ["한화오션"] },
-        ],
-        pages: 2,
-        complete: false,
-        skipped: 3,
-      },
-    };
-  });
-  scenario.on("/api/kiwoom-themes/319", () => ({
-    status: 200,
-    body: {
-      code: "319",
-      periodDays: 1,
-      fetchedAt: 1_764_200_000,
-      members: [
-        { symbol: "010140", name: "삼성중공업", price: 12_000, changeRate: 5.5, periodReturn: 6.0, volume: 1_200_000, limit: "none" },
-        { symbol: "042660", name: "한화오션", price: 42_000, changeRate: 2.1, periodReturn: 4.0, volume: 900_000, limit: "none" },
-      ],
-    },
-  }));
-
-  await page.clock.install({ time: scenario.now });
-  await page.goto("/chart");
-  await activateWindowById(page, "themes");
-
-  const win = page.getByTestId("themes-window");
-  const row = win.getByTestId("theme-row-319");
-  await expect(row).toBeVisible();
-  await expect(win).toContainText("일부만 받음 · 3개 빠짐");
-  await expect(page.getByTestId("themes-live-status")).toBeVisible();
-
-  await row.click();
-  await expect(win.getByTestId("theme-member-010140").locator(".win-tag")).toHaveCount(0);
-  await expect(win.getByTestId("theme-member-042660").locator(".win-tag")).toHaveText("주도");
-
-  await win.evaluate((el) => {
-    const target = el as HTMLElement;
-    target.style.width = "300px";
-    target.style.maxWidth = "300px";
-  });
-  const rowOverflow = await row.evaluate((el) => el.scrollWidth - el.clientWidth);
-  expect(rowOverflow).toBeLessThanOrEqual(0);
-
-  await page.clock.fastForward(46_000);
-  await expect(win.getByTestId("themes-stale")).toBeVisible();
-  await expect(row).toBeVisible();
 });

@@ -21,7 +21,7 @@ import { Menu, type MenuItem } from "../menu/Menu";
 import { insertMemoAboveRow, searchAboveRow } from "./watchlistEdits";
 import { watchRowMoveItem } from "./WatchRowTransferMenu";
 import type { DayLinePlace } from "./columns";
-import { DayLineBackdrop, DayLineCell } from "./DayLine";
+import { DayLineCell } from "./DayLine";
 import { openWatchSymbol } from "./openWatchSymbol";
 import { NameCell, QuoteCells, quoteCellIds } from "./QuoteCells";
 import { type WatchMenuMark, type WatchRowHint } from "./watchMenuPreview";
@@ -156,7 +156,6 @@ function WatchRowFrame({ list, code, groupId, index, columns, line, template, se
       }`}
     >
       {hint !== null && hint !== "leaving" && <span className="watch-gap" data-testid="watch-gap" aria-hidden="true">{hint.gap}</span>}
-      {line === "backdrop" && !unknown && <DayLineBackdrop code={code} />}
       <ViOnsetMark code={code} />
       <button
         ref={button}

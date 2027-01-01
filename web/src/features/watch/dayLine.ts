@@ -55,25 +55,28 @@ export function rateAt(points: readonly DayPoint[], x: number): number | null {
   return before.rate + (after.rate - before.rate) * share;
 }
 
-export function averageShape({ lines, cellMinutes, from, to }: WatchDay, codes: readonly SymbolCode[]): DayShape | null {
-  const members = codes.flatMap((code) => lines.get(code) ?? []);
+export function averageShape({ lines, cellMinutes, from, to }: WatchDay, codes: readonly SymbolCode[], weightOf: (code: SymbolCode) => number = () => 1): DayShape | null {
+  const members = codes.flatMap((code) => {
+    const line = lines.get(code);
+    return line === undefined ? [] : [{ line, weight: weightOf(code) }];
+  });
   const rates: number[] = [];
   let startMinute: number | null = null;
   for (let minute = from; minute < to; minute += cellMinutes) {
     let sum = 0;
-    let count = 0;
-    for (const line of members) {
+    let total = 0;
+    for (const { line, weight } of members) {
       const rate = line.rates[Math.floor((minute - line.startMinute) / cellMinutes)];
       if (rate === undefined) continue;
-      sum += rate;
-      count += 1;
+      sum += rate * weight;
+      total += weight;
     }
-    if (count === 0) {
+    if (total === 0) {
       if (startMinute !== null) rates.push(rates.at(-1)!);
       continue;
     }
     startMinute ??= minute;
-    rates.push(sum / count);
+    rates.push(sum / total);
   }
   return startMinute === null ? null : { startMinute, rates };
 }

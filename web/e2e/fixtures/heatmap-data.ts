@@ -1,3 +1,6 @@
+import type { HeatmapBoard } from "../../src/api/generated/HeatmapBoard";
+import type { HeatmapBoardMember } from "../../src/api/generated/HeatmapBoardMember";
+import type { HeatmapBoardTheme } from "../../src/api/generated/HeatmapBoardTheme";
 import type { HeatmapFlowSeries } from "../../src/api/generated/HeatmapFlowSeries";
 import type { HeatmapThemes } from "../../src/api/generated/HeatmapThemes";
 import type { Quote } from "../../src/api/generated/Quote";
@@ -104,3 +107,17 @@ export const KIWOOM_CATALOG: KiwoomCatalog = {
     { id: "kiwoom-777", name: "에코프로 단독", symbols: ["086520"] },
   ],
 };
+
+const SAMPLE_MEMBERS: readonly HeatmapBoardMember[] = [
+  { symbol: "000660", name: "SK하이닉스", price: 200_000, changeRate: 4.2, tradedMillionWon: 300_000 },
+  { symbol: "005930", name: "삼성전자", price: 70_000, changeRate: 1.1, tradedMillionWon: 200_000 },
+];
+
+export function boardTheme(id: string, name: string, weightedRate: number, members: readonly HeatmapBoardMember[] = SAMPLE_MEMBERS): HeatmapBoardTheme {
+  const tradedMillionWon = members.reduce((sum, member) => sum + (member.tradedMillionWon ?? 0), 0);
+  const rising = members.filter((member) => member.changeRate > 0).length;
+  const falling = members.filter((member) => member.changeRate < 0).length;
+  return { id, name, summary: { weightedRate, tradedMillionWon, rising, flat: members.length - rising - falling, falling, leader: members[0]!.symbol }, members: [...members], missing: [] };
+}
+
+export const themeBoardOf = (themes: readonly HeatmapBoardTheme[], asOf: number = QUOTED_AT): HeatmapBoard => ({ revision: 1, order: "rate", asOf, source: "mine", catalog: null, themes: [...themes] });

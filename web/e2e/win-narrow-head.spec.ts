@@ -108,7 +108,7 @@ for (const window of SIDE_WINDOWS) {
     seed(scenario, [window], 320);
     serveEmptyTrades(scenario);
     scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/program-trades`, { body: { symbol: CODE, date: "2026-11-09", points: [], truncated: false } });
-    scenario.on("/api/kiwoom-themes", () => ({ status: 503, body: { error: "unavailable", message: "준비 중" } }));
+    scenario.on("/api/heatmap/board", () => ({ status: 503, body: { error: "unavailable", message: "준비 중" } }));
     await openChart(page);
     const frame = canvasWindow(page, window.id);
     const head = windowHeaderById(page, window.id);

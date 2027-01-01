@@ -63,7 +63,7 @@ test("미연결 시 멀티호가·테마·장전 창은 공통 연결 안내를 
 
   await waitFor(() => expect(screen.getAllByText("시세 연결 전입니다")).toHaveLength(3));
   expect(screen.getAllByRole("button", { name: "연결" })).toHaveLength(3);
-  expect(api.calls.filter((call) => call.pathname.startsWith("/api/kiwoom/themes"))).toEqual([]);
+  expect(api.calls.filter((call) => call.pathname.startsWith("/api/heatmap/board"))).toEqual([]);
   client.clear();
 });
 

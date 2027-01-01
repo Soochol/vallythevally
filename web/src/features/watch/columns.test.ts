@@ -11,16 +11,16 @@ test("켠 열은 오늘의 선 옆에 들 때까지 고래, 프로그램 차례�
   expect(fitWatchRow(["whale"], 448, 13).shown).toEqual(["whale"]);
 });
 
-test("오늘의 선은 310px부터 제 자리를 갖고 그보다 좁으면 글자 뒤로 간다", () => {
+test("오늘의 선은 310px부터 제 자리를 갖고 그보다 좁으면 빠진다", () => {
   expect(fitWatchRow([], 310, 14).line).toBe("column");
-  expect(fitWatchRow([], 309, 14).line).toBe("backdrop");
+  expect(fitWatchRow([], 309, 14).line).toBe("none");
   expect(lineFittedWidth(14)).toBe(24 + 30 + 8 + 104 + 8 + 82 + 8 + 46);
 });
 
 test("폭은 13px보다 큰 행 글자에서만 늘고 로고 칸은 그대로다", () => {
   expect(fittedWidth(["program"], 14)).toBe(24 + 30 + 8 + 104 + 8 + 82 + 8 + 126 + 8 + 69);
   expect(fittedWidth(["program"], 11)).toBe(fittedWidth(["program"], 13));
-  expect(columnTemplate({ shown: [], line: "backdrop" }, 13)).toBe("30px minmax(0,1fr) 76px");
+  expect(columnTemplate({ shown: [], line: "none" }, 13)).toBe("30px minmax(0,1fr) 76px");
   expect(columnTemplate({ shown: ["program"], line: "column" }, 13)).toBe("30px minmax(96px,0.7fr) minmax(46px,1fr) 64px 76px");
 });
 

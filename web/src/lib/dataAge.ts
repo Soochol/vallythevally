@@ -3,7 +3,6 @@ export const DATA_CADENCE_SECONDS = {
   heatmapBoard: 30,
   heatmapFlow: 60,
   marketOverview: 60,
-  themes: 45,
 } as const;
 
 export type DataCadence = keyof typeof DATA_CADENCE_SECONDS;

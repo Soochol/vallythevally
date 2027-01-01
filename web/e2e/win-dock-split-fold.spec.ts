@@ -5,6 +5,7 @@ import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { CREATABLE_WINDOW_KINDS, isLadderKind, type WindowKind } from "../src/layout/kinds";
 import { listGroups } from "../src/layout/dock/tree";
 import { parsePlacement, type DockNode } from "../src/layout/placement";
+import { boardTheme, themeBoardOf } from "./fixtures/heatmap-data";
 import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved, saveLayout, type Scenario } from "./harness";
 import { expectNothingToUndo } from "./fixtures/layout-commands";
 import { BASE, CODE, FUNDAMENTAL_FIGURES, ordersOn, pinQuote, SETTINGS, snapshot, test, tradingApi } from "./order-window";
@@ -58,16 +59,7 @@ function seedMarketApis(scenario: Scenario) {
       skippedRows: 0,
     },
   });
-  scenario.reply((url) => url.pathname === "/api/kiwoom-themes", {
-    body: {
-      periodDays: 1,
-      fetchedAt: 1_764_200_000,
-      themes: [{ code: "100", name: "반도체", changeRate: 3.1, stockCount: 10, rising: 8, falling: 2 }],
-      pages: 1,
-      complete: true,
-      skipped: 0,
-    },
-  });
+  scenario.reply((url) => url.pathname === "/api/heatmap/board", { body: themeBoardOf([boardTheme("100", "반도체", 3.1)]) });
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/investor-days`, {
     body: {
       symbol: CODE,

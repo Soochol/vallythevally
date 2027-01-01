@@ -47,14 +47,3 @@ export function RankDayLine({ row }: { readonly row: RankingRow }) {
     </span>
   );
 }
-
-export function RankDayBackdrop({ row }: { readonly row: RankingRow }) {
-  const day = useRankDay(row);
-  if (day === null) return null;
-  return (
-    <svg className="rk-day-backdrop" data-day-backdrop="" viewBox="0 0 100 100" preserveAspectRatio="none" data-tone={direction(day.rate)} aria-hidden="true">
-      {day.before.length > 1 && <path className="rk-day-before" d={strokePath(day.before, rowRise)} />}
-      {day.since.length > 1 && <path className="rk-day-since" d={strokePath(day.since, rowRise)} />}
-    </svg>
-  );
-}

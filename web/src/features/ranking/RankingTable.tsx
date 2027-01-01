@@ -8,7 +8,7 @@ import { useDensity } from "../../stores/ui";
 import { LIST_COLUMN_GAP, LIST_MARK_WIDTH } from "../list/listRow";
 import { SymbolMark } from "../list/SymbolMark";
 import { useFitted } from "../list/useFitted";
-import { RankDayBackdrop, RankDayLine } from "./RankDayLine";
+import { RankDayLine } from "./RankDayLine";
 import { type Column, extraColumn, RANK_WIDTH, type RankingLine, type RankingPart, RANKING_EXTRA_WIDTH, RANKING_QUOTE_WIDTH, fitRankingParts, rankingLine } from "./rankingColumns";
 import { findRankingRowElement, type RankingActiveRowStore } from "./rankingKeys";
 import { RANKING_NAME } from "../../layout/windows/rankingKinds";
@@ -52,13 +52,12 @@ interface RowProps {
   row: RankingRow;
   line: RankingLine;
   parts: readonly RankingPart[];
-  lined: boolean;
   activeRow: RankingActiveRowStore;
   onChoose(row: RankingRow): void;
   onOpenMenu(code: SymbolCode, x: number, y: number): void;
 }
 
-function RankingTableRowFrame({ windowId, row, line, parts, lined, activeRow, onChoose, onOpenMenu }: RowProps) {
+function RankingTableRowFrame({ windowId, row, line, parts, activeRow, onChoose, onOpenMenu }: RowProps) {
   const active = useIsActiveRankingRow(activeRow, row.code);
   const withQuote = parts.includes("quote");
   const extra = parts.includes("extra") ? extraColumn(line) : null;
@@ -82,7 +81,6 @@ function RankingTableRowFrame({ windowId, row, line, parts, lined, activeRow, on
       {parts.includes("rank") && <td className="rk-rank">{row.rank}</td>}
       {parts.includes("mark") && <td><SymbolMark code={row.code} name={row.name} /></td>}
       <td className="rk-name">
-        {lined && !parts.includes("line") && <RankDayBackdrop row={row} />}
         <b title={[row.name, ...untold.map((c) => `${c.label} ${c.cell(row).text}`)].join("\n")}>{row.name}</b>
         <small><Figure column={line.price} row={row} /></small>
       </td>
@@ -193,7 +191,6 @@ export function RankingTable({ windowId = null, ranking, rows, activeRow, lined,
               row={row}
               line={line}
               parts={parts}
-              lined={lined}
               activeRow={activeRow}
               onChoose={onChoose}
               onOpenMenu={openMenu}

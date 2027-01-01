@@ -13,7 +13,7 @@ const EXTRA_WIDTH = 64;
 const LINE_MIN = 46;
 const LINE_BESIDE_EXTRAS = 126;
 
-export type DayLinePlace = "column" | "backdrop";
+export type DayLinePlace = "column" | "none";
 
 export interface WatchFit {
   readonly shown: readonly WatchExtraColumn[];
@@ -39,5 +39,5 @@ export const fittedWidth = (shown: readonly WatchExtraColumn[], rowFontPx: numbe
 
 export function fitWatchRow(chosen: readonly WatchExtraColumn[], width: number, rowFontPx: number, edgePx = LIST_EDGE): WatchFit {
   const shown = fitByPriority(chosen, { keepOrder: WATCH_EXTRA_COLUMNS, fits: (kept) => fittedWidth(kept, rowFontPx, edgePx) <= width });
-  return { shown, line: lineFittedWidth(rowFontPx, edgePx) <= width ? "column" : "backdrop" };
+  return { shown, line: lineFittedWidth(rowFontPx, edgePx) <= width ? "column" : "none" };
 }
