@@ -34,6 +34,7 @@ const KEY_ID = /^[A-Za-z0-9_-]{43}$/;
 export interface EngineSink {
   vault?(report: VaultReport): void;
   state?(state: EngineState): void;
+  heldByOldTab?(held: boolean): void;
   keys?(keys: readonly EngineKeyListing[], appOnly?: readonly AppOnlyAccountListing[]): void;
   event?(event: EngineAppEvent): void;
   locked?(): void;
@@ -150,6 +151,7 @@ export class EnginePort {
   private retryCount = 0;
   private vaultKeys = 0;
   private vaultReport: VaultReport = VAULT_UNKNOWN;
+  private oldTabHolds = false;
   private bridgePromise: Promise<ShellBridgeConfig | null> | null = null;
   private bridgeResolved = false;
   private bridgeValue: ShellBridgeConfig | null = null;
@@ -210,6 +212,7 @@ export class EnginePort {
     this.retryCount = 0;
     this.vaultKeys = 0;
     this.clearKeysRequestId = null;
+    this.reportOldTab(false);
     this.reportVault(VAULT_UNKNOWN);
     this.setState("off");
   }
@@ -286,6 +289,12 @@ export class EnginePort {
     if (this.current === next) return;
     this.current = next;
     for (const sink of [...this.sinks]) sink.state?.(next);
+  }
+
+  private reportOldTab(held: boolean): void {
+    if (this.oldTabHolds === held) return;
+    this.oldTabHolds = held;
+    for (const sink of [...this.sinks]) sink.heldByOldTab?.(held);
   }
 
   private reportVault(next: VaultReport): void {
@@ -384,6 +393,7 @@ export class EnginePort {
         this.readyTimer = null;
         this.clearRetryTimer();
         this.closeWorkerPort();
+        this.reportOldTab(false);
         for (const sink of [...this.sinks]) sink.locked?.();
         this.setState("off");
         return;
@@ -427,6 +437,7 @@ export class EnginePort {
     if (!(status.keys > 0)) {
       this.clearRetryTimer();
       this.retryCount = 0;
+      this.reportOldTab(false);
       if (this.current === "unavailable") this.setState("off");
       return;
     }
@@ -484,6 +495,7 @@ export class EnginePort {
     this.readyTimer = null;
     this.clearRetryTimer();
     this.retryCount = 0;
+    this.reportOldTab(false);
     this.setState("ready");
     const active = this.activeWants();
     if (wantedSymbols(active.demand).length > 0 || active.demand.held.length > 0) this.postWants(active);
@@ -491,7 +503,7 @@ export class EnginePort {
 
   private retryDelayFor(cause: UnavailableCause): number | null {
     if (cause === "other_engine") return OTHER_ENGINE_RETRY_MS;
-    if (cause === "load_failed" || cause === "timeout") {
+    if (cause === "load_failed" || cause === "timeout" || cause === "session_unavailable") {
       if (this.retryCount >= MAX_LOAD_RETRIES) return null;
       this.retryCount += 1;
       return LOAD_FAILED_RETRY_MS;
@@ -504,6 +516,7 @@ export class EnginePort {
     this.readyTimer = null;
     this.clearRetryTimer();
     this.closeWorkerPort();
+    this.reportOldTab(cause === "other_engine");
     this.setState("unavailable");
     const delay = this.frame !== null && this.vaultKeys > 0 ? this.retryDelayFor(cause) : null;
     if (delay === null) return;

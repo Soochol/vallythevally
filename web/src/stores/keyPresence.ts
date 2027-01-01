@@ -33,6 +33,7 @@ interface OwnerRecord {
 interface KeyPresenceState {
   readonly vault: VaultReport;
   readonly engine: EngineState;
+  readonly engineHeldByOldTab: boolean;
   readonly listings: readonly EngineKeyListing[];
   readonly knownKeyIds: ReadonlySet<string>;
   readonly keyRemovals: number;
@@ -47,6 +48,7 @@ interface KeyPresenceState {
   readonly owners: Readonly<Record<string, OwnerRecord>>;
   setVault(vault: VaultReport): void;
   setEngine(engine: EngineState): void;
+  setEngineHeldByOldTab(held: boolean): void;
   receiveKeys(listings: readonly EngineKeyListing[], appOnly?: readonly AppOnlyAccountListing[]): void;
   receiveEvent(event: EngineAppEvent): void;
   setOwner(id: string, owner: KeyOwner, detail?: OwnerDetail): void;
@@ -99,11 +101,13 @@ const only = <T,>(record: Readonly<Record<string, T>>, ids: ReadonlySet<string>)
 export const useKeyPresenceStore = create<KeyPresenceState>()((set) => ({
   vault: VAULT_UNKNOWN,
   engine: "off",
+  engineHeldByOldTab: false,
   knownKeyIds: new Set<string>(),
   keyRemovals: 0,
   ...EMPTY,
   setVault: (vault) => set({ vault }),
   setEngine: (engine) => set(engine === "ready" || engine === "starting" ? { engine } : { engine, ...EMPTY }),
+  setEngineHeldByOldTab: (engineHeldByOldTab) => set({ engineHeldByOldTab }),
   receiveKeys: (listings, appOnly = []) =>
     set((state) => {
       const knownKeyIds = new Set([...listings, ...appOnly].map((key) => key.id));
