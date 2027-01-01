@@ -1,3 +1,5 @@
+import { mkdir, readFile } from "node:fs/promises";
+import path from "node:path";
 import type { Page } from "@playwright/test";
 import { bookFrame, IP_REJECTED, TOKEN_OK, tradeFrame } from "./fixtures/kiwoom-direct/synthetic";
 import { CODE, hubStreams, kstMs, marketLayout, OTHER, postToEngine, registeredSymbols, seedVaultKeys, sendTo, showDirectMeta, storeVaultKey, test } from "./fixtures/direct-app";
@@ -22,6 +24,18 @@ async function openWithKey(page: Page, withBook = true) {
     await activateWindow(page, /^10호가/);
     await expect(page.getByTestId("book-window")).toBeVisible();
   }
+}
+
+const EVIDENCE_DIR = path.resolve("../target/e2e-evidence");
+const STATIC = path.resolve(process.env.VALLY_E2E_STATIC_DIR ?? "dist");
+
+async function serveNextEngineVersion(page: Page) {
+  await page.route(/\/assets\/vault-(?!shared)[^/]+\.js$/, async (route) => {
+    const script = await readFile(path.join(STATIC, new URL(route.request().url()).pathname), "utf8");
+    const next = script.replace(/\/assets\/worker-[\w-]+\.js/g, (url) => `${url}?next`);
+    expect(next).not.toBe(script);
+    await route.fulfill({ contentType: "text/javascript", headers: { "access-control-allow-origin": "*" }, body: next });
+  });
 }
 
 async function openKeySettings(page: Page) {
@@ -387,6 +401,30 @@ test("알림과 계정 팝오버의 연결 알림은 키가 없으면 등록을 
   await expect(quoteState(page)).toHaveText("시세 연결됨");
   await expect(keyCard(page)).toHaveCount(0);
   expect(await accountPopover(page).innerText()).not.toMatch(FORBIDDEN);
+});
+
+test("배포 전에 연 탭이 연결을 쥐고 있으면 새 탭은 그 탭을 새로고침하라고 안내하고, 그 탭을 닫으면 저절로 이어진다", async ({ page: oldTab, context, scenario, kiwoom }) => {
+  await showDirectMeta(context);
+  marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
+  await openWithKey(oldTab, false);
+  await expect.poll(() => kiwoom.tokenRequests.length).toBe(1);
+
+  const newTab = await context.newPage();
+  await serveNextEngineVersion(newTab);
+  await newTab.setViewportSize({ width: 1440, height: 900 });
+  await newTab.goto("/chart");
+  await expect(cell(newTab)).toHaveAttribute("aria-busy", "false");
+  await openKeySettings(newTab);
+  const notice = newTab.getByTestId("direct-keys").getByText(/이전 버전으로 열린 다른 탭이 연결을 쓰고 있습니다/);
+  await expect(notice).toBeVisible();
+  await mkdir(EVIDENCE_DIR, { recursive: true });
+  await newTab.screenshot({ path: path.join(EVIDENCE_DIR, "engine-held-by-old-tab.png") });
+  expect(kiwoom.tokenRequests).toHaveLength(1);
+
+  await oldTab.close();
+  await expect(rowOf(newTab)).toHaveCount(1);
+  await expect(notice).toHaveCount(0);
+  await expect.poll(() => kiwoom.tokenRequests.length).toBe(2);
 });
 
 test("알림과 계정 팝오버의 연결 알림은 발급이 막히면 IP 등록 안내 하나만 보인다", async ({ page, context, scenario, kiwoom }) => {

@@ -473,6 +473,22 @@ test("엔진이 뜨는 중이거나 뜨지 못하면 빈 상태와 갈라 말한
   unmount();
 });
 
+test("이전 버전 탭이 연결을 쥐고 있으면 다시 시도하는 동안에도 그 탭을 새로고침하라고 안내한다", () => {
+  act(() => {
+    state().setEngineHeldByOldTab(true);
+    state().setEngine("unavailable");
+  });
+  const { unmount } = renderTab();
+  for (const engine of ["starting", "unavailable"] as const) {
+    act(() => state().setEngine(engine));
+    expect(screen.getByText(/이전 버전으로 열린 다른 탭이 연결을 쓰고 있습니다/)).toBeTruthy();
+    expect(screen.queryByText(/시작하지 못했습니다/)).toBeNull();
+    expect(screen.queryByText("연결할 증권사를 고르세요")).toBeNull();
+  }
+  act(() => state().setEngineHeldByOldTab(false));
+  unmount();
+});
+
 test("meta가 꺼져 있으면 아무것도 그리지 않고, 증권사 제목·계좌 줄 말고는 낱말 규칙을 지킨다", () => {
   const { container, unmount } = renderTab();
   const texts = [...container.querySelectorAll("*")]

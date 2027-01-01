@@ -604,8 +604,10 @@ describe("앱 쪽 엔진 포트(직통 MessagePort 브리지)", () => {
     }
   });
 
-  test("B2: other_engine으로 unavailable이 되면 일정 시간 뒤 engine_hello를 다시 보내 ready로 회복하고 version 불일치는 재시도하지 않는다", () => {
+  test("B2: 이전 버전 탭이 엔진을 쥐면 회복할 때까지 그렇게 알리며 다시 시도하고, 로그인 확인 실패는 세 번까지 다시 시도하며, version 불일치는 재시도하지 않는다", () => {
     const rig = new Rig();
+    const held: boolean[] = [];
+    rig.port.subscribe({ heldByOldTab: (value) => held.push(value) });
     rig.port.start();
     rig.port.command({ type: "want_symbols", symbols: ["005930"] });
     rig.fromVault({ type: "ready", status: status(["kiwoom"]) });
@@ -616,11 +618,13 @@ describe("앱 쪽 엔진 포트(직통 MessagePort 브리지)", () => {
 
     rig.advance(5_000);
     expect(rig.port.state).toBe("starting");
+    expect(held).toEqual([true]);
     expect(rig.framePosted).toHaveLength(2);
     const secondPort = new FakeWorkerPort();
     rig.fromVault({ type: "engine_port", version: ENGINE_VERSION }, ORIGIN, rig.frameWindow, [secondPort]);
     secondPort.fromWorker({ type: "ready", version: ENGINE_VERSION });
     expect(rig.port.state).toBe("ready");
+    expect(held).toEqual([true, false]);
     expect(secondPort.posted.at(-1)).toEqual({ type: "command", id: expect.any(Number), command: { type: "want_symbols", symbols: ["005930"] } });
 
     const mismatch = new Rig();
@@ -637,9 +641,15 @@ describe("앱 쪽 엔진 포트(직통 MessagePort 브리지)", () => {
     noSession.fromVault({ type: "ready", status: status(["kiwoom"]) });
     noSession.fromVault({ type: "engine_unavailable", reason: "session_unavailable" });
     expect(noSession.port.state).toBe("unavailable");
+    for (let attempt = 2; attempt <= 4; attempt += 1) {
+      noSession.advance(10_000);
+      expect(noSession.port.state).toBe("starting");
+      expect(noSession.framePosted).toHaveLength(attempt);
+      noSession.fromVault({ type: "engine_unavailable", reason: "session_unavailable" });
+    }
     noSession.advance(60_000);
     expect(noSession.port.state).toBe("unavailable");
-    expect(noSession.framePosted).toHaveLength(1);
+    expect(noSession.framePosted).toHaveLength(4);
   });
 
   test("B3: startEnginePort는 stop() 뒤 start()를 다시 부르면 caller·controls·ledger 감시와 가시성 리스너를 모두 되살린다", () => {

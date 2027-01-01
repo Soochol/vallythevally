@@ -133,6 +133,7 @@ export function startEnginePort(vault: VaultLocation, now: () => number = Date.n
       owner.engineState(state);
       ledger?.engineUp(state === "ready");
     },
+    heldByOldTab: (held) => presence.getState().setEngineHeldByOldTab(held),
     keys: (keys, appOnly) => {
       presence.getState().receiveKeys(keys, appOnly);
       owner.keys(keys);

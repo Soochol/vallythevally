@@ -11,6 +11,7 @@ import {
   ACCOUNT_HIDE_ACTION,
   ACCOUNT_SHOW_ACTION,
   CONNECT_ACCOUNT_ACTION,
+  ENGINE_HELD_BY_OLD_TAB_TEXT,
   ENGINE_UNAVAILABLE_TEXT,
   KEYS_TITLE,
   LOADING_TEXT,
@@ -91,6 +92,7 @@ export function DirectKeysPanel() {
   const enabled = readDirectEnabled();
   const groups = useBrokerGroups();
   const engine = useKeyPresenceStore((state) => state.engine);
+  const heldByOldTab = useKeyPresenceStore((state) => state.engineHeldByOldTab);
   const panelRef = useRef<HTMLElement>(null);
   const [expandedBroker, setExpandedBroker] = useState<Broker | null>(null);
 
@@ -106,7 +108,11 @@ export function DirectKeysPanel() {
 
   return (
     <section ref={panelRef} aria-label={KEYS_TITLE} className="sys-groups" data-testid="direct-keys">
-      {engine === "unavailable" && <Notice tone="danger">{ENGINE_UNAVAILABLE_TEXT}</Notice>}
+      {heldByOldTab ? (
+        <Notice tone="warning">{ENGINE_HELD_BY_OLD_TAB_TEXT}</Notice>
+      ) : (
+        engine === "unavailable" && <Notice tone="danger">{ENGINE_UNAVAILABLE_TEXT}</Notice>
+      )}
       {groups.length > 0 ? (
         <>
           <DirectOverview showIp={expandedBroker === null && !groups.some((group) => group.ipRefused)} />
@@ -125,7 +131,7 @@ export function DirectKeysPanel() {
             </div>
           </div>
         </>
-      ) : engine === "starting" ? (
+      ) : heldByOldTab ? null : engine === "starting" ? (
         <div className="bk-grp bk-empty">
           <p role="status" className="text-m text-text-3">
             {LOADING_TEXT}
