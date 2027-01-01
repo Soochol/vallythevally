@@ -357,6 +357,15 @@ impl Server {
         .await;
     }
 
+    pub async fn wait_for_etf_folder_read(&self) {
+        self.addr().await;
+        let mut reads = self.state().etf.watch_folder_reads();
+        self.guarded("ETF 폴더 첫 읽기", async {
+            reads.wait_for(|reads| *reads >= 1).await.map(drop).expect("ETF 폴더 읽기를 기다리는 동안 서버가 멈췄습니다");
+        })
+        .await;
+    }
+
     pub async fn wait_for_shared_reread(&self) {
         self.addr().await;
         let mut polls = self.watch_shared_polls();
