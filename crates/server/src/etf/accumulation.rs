@@ -538,8 +538,7 @@ impl AccumulationCache {
         let Some(dir) = st.etf().pdf_dir().map(PathBuf::from) else {
             return empty_response(span, style, direction, 0, &[]);
         };
-        let catalog = st.etf().catalog();
-        let catalog_revision = st.etf().revision();
+        let (catalog_revision, catalog) = st.etf().versioned_catalog();
         let ma_generation = st.etf_screener().store_generation().await.ok();
         let symbols_revision = st.etf_symbols().revision();
         let key = (span, style, direction);
