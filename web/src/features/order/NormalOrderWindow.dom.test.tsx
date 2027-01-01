@@ -131,6 +131,50 @@ test("같은 연동 그룹과 같은 종목의 가격 클릭만 지정가로 전
   expect(inputOf("normal-order-price-input").value).toBe("70,300");
 });
 
+test("가격에서 Enter를 누르면 수량, 한 번 더 누르면 주문 단추로 옮겨 가고 눌린 채 반복되는 Enter는 주문하지 않는다", async () => {
+  const env = setupOrderEnv();
+  const id = setupNormalOrderLayout("a");
+  renderWithProviders(<NormalOrderWindow id={id} />);
+  const price = inputOf("normal-order-price-input");
+  const quantity = inputOf("normal-order-qty-input");
+  const submit = buttonOf("normal-order-submit");
+  await waitFor(() => expect(price.value).toBe("70,000"));
+  await waitFor(() => expect(submit.disabled).toBe(false));
+
+  price.focus();
+  fireEvent.keyDown(price, { key: "ArrowUp" });
+  expect(price.value).toBe("70,100");
+  fireEvent.keyDown(price, { key: "ArrowDown" });
+  expect(price.value).toBe("70,000");
+  fireEvent.keyDown(price, { key: "Enter", repeat: true });
+  expect(document.activeElement).toBe(price);
+  fireEvent.keyDown(price, { key: "Enter" });
+  expect(document.activeElement).toBe(quantity);
+
+  fireEvent.keyDown(quantity, { key: "ArrowUp" });
+  expect(quantity.value).toBe("11");
+  fireEvent.keyDown(quantity, { key: "Enter" });
+  expect(document.activeElement).toBe(submit);
+  expect(fireEvent.keyDown(submit, { key: "Enter", repeat: true })).toBe(false);
+  expect(fireEvent.keyDown(submit, { key: "Enter" })).toBe(true);
+  expect(env.placedBodies()).toEqual([]);
+});
+
+test("같은 값인 빠른 가격은 현재가 하나만 켜지고 비율과 금액은 단추 하나로 오간다", async () => {
+  setupOrderEnv();
+  const id = setupNormalOrderLayout("a");
+  renderWithProviders(<NormalOrderWindow id={id} />);
+  await waitFor(() => expect(inputOf("normal-order-price-input").value).toBe("70,000"));
+  const pressed = () => screen.getByRole("group", { name: "호가 바로 입력" }).querySelectorAll('[aria-pressed="true"]');
+  expect([...pressed()].map((chip) => chip.textContent)).toEqual(["현재가"]);
+
+  expect(screen.getByRole("group", { name: "비율 프리셋" })).toBeTruthy();
+  fireEvent.click(buttonOf("normal-order-preset-switch"));
+  expect(screen.getByRole("group", { name: "금액 프리셋" })).toBeTruthy();
+  fireEvent.click(buttonOf("normal-order-preset-switch"));
+  expect(screen.getByRole("group", { name: "비율 프리셋" })).toBeTruthy();
+});
+
 test("미체결 탭에서 인라인 정정과 취소를 실행한다", async () => {
   const env = setupOrderEnv({
     openOrders: [openOrder("0000101", "buy", BASE - 100, 5)],

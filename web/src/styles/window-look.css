@@ -156,7 +156,8 @@
     .od-qty[data-fit~=scroll] .od-presets { flex-shrink:1; min-width:0; overflow-x:auto; scrollbar-width:none; }
 
     .no-tabs, .no-seg, .no-chips { display:flex; gap:var(--s5); padding:0; border:0; background:none; box-shadow:none; }
-    .no-chips { justify-content:flex-end; }
+    .no-chips { justify-content:flex-end; gap:var(--s3); }
+    @container win (width < 360px) { .no-chips { gap:var(--s2); } }
     :is(.no-tab, .no-seg-btn, .no-chip) { flex:none; width:auto; padding:0; border:0; background:none; box-shadow:none; color:var(--text-3); font-weight:400; }
     .no-tab { font-size:var(--fs-m); }
     :is(.no-seg-btn, .no-chip)[aria-pressed=true] { background:none; color:var(--text); font-weight:600; }
@@ -173,8 +174,6 @@
     :is(.tm-card, .tm-empty) { background:none; border-color:transparent; }
     .news-search input { border-color:transparent; background:none; }
     .no-seg-btn:disabled { color:var(--text-off); }
-    .no-preset-seg { background:none; }
-    .no-preset-seg button[aria-pressed=true] { background:none; box-shadow:none; }
   }
 }
 

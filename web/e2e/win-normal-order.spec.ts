@@ -130,3 +130,34 @@ test("좁은 일반주문 창은 현금만 억 단위로 줄이고 수량과 손
   await win.evaluate((element) => { element.closest<HTMLElement>(".window-frame")!.style.width = "420px"; });
   await expect.poll(shown).toEqual({ full: true, short: "none" });
 });
+
+test("가장 작은 창에서도 주문 단추가 보이고 키보드만으로 가격과 수량을 넣어 주문한다", async ({ page, scenario }) => {
+  ordersOn(scenario);
+  const api = tradingApi(scenario);
+  const win = await openNormalOrderRig(page, scenario);
+  await win.evaluate((element) => {
+    const frame = element.closest<HTMLElement>(".window-frame")!;
+    frame.style.width = "280px";
+    frame.style.height = "360px";
+  });
+  const submit = win.getByTestId("normal-order-submit");
+  await expect(submit).toBeInViewport({ ratio: 1 });
+  const overflow = await win.evaluate((element) => {
+    const body = element.querySelector(".no-body")!;
+    const rows = [...element.querySelectorAll(".no-under")];
+    return { body: body.scrollWidth - body.clientWidth, rows: rows.map((row) => row.scrollWidth - row.clientWidth) };
+  });
+  expect(overflow).toEqual({ body: 0, rows: [0, 0] });
+
+  await win.getByTestId("normal-order-price-input").click();
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("Enter");
+  await expect(win.getByTestId("normal-order-qty-input")).toBeFocused();
+  await page.keyboard.type("7");
+  await page.keyboard.press("Enter");
+  await expect(submit).toBeFocused();
+  expect(api.kiwoomOrders).toHaveLength(0);
+  await page.keyboard.press("Enter");
+  await expect.poll(() => api.kiwoomOrders.length).toBe(1);
+  expect(api.kiwoomOrders[0]!.body).toMatchObject({ ord_uv: String(BASE + 100), ord_qty: "7" });
+});
