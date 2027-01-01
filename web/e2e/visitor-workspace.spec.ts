@@ -386,12 +386,12 @@ test("방문자의 옆 막대에는 로그인 없이 들어갈 수 있는 메뉴
   const rail = page.getByRole("navigation", { name: "옆 막대" });
   await expect(rail.getByRole("button", { name: /지표 코드/ })).toBeVisible();
   await expect(rail.getByRole("button", { name: /^레이아웃:/ })).toBeVisible();
-  await expect(rail.getByRole("link")).toHaveText(["시장"]);
+  await expect(rail.getByRole("link")).toHaveText(["시장", "캘린더"]);
   await expect(rail.getByRole("button", { name: "채팅" })).toHaveCount(0);
 
   await rail.getByRole("link", { name: "시장" }).click();
   await expect(page.getByTestId("logged-in-home")).toBeVisible();
-  await expect(rail.getByRole("link")).toHaveText(["시장", "차트"]);
+  await expect(rail.getByRole("link")).toHaveText(["시장", "차트", "캘린더"]);
   await rail.getByRole("link", { name: "차트" }).click();
   await expect(page).toHaveURL(/\/chart/);
   await expect(page.locator("[data-canvas-window]")).toHaveCount(WINDOW_IDS.length);
@@ -754,8 +754,8 @@ test("차트를 연 적 없는 시장 화면도 범위가 닫히면 60초 안에
 
   await changeAccessWithinMinute(page, scenario, "closed");
 
-  await expect(nav).toHaveCount(0);
-  await expect(page.getByRole("navigation", { name: "옆 막대" }).getByRole("link")).toHaveText(["시장"]);
+  await expect(nav.getByRole("link", { name: "차트" })).toHaveCount(0);
+  await expect(page.getByRole("navigation", { name: "옆 막대" }).getByRole("link")).toHaveText(["시장", "캘린더"]);
   await expect(page).toHaveURL(/\/$/);
   expect(closedReads(scenario, "closed")).toEqual([]);
 });
