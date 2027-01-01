@@ -590,7 +590,7 @@ test("로그아웃 시장의 지수를 움직인 종목에서 누른 종목의 �
   await page.goto("/");
   await page.locator("[data-section='breadth']").scrollIntoViewIfNeeded();
   const breadth = page.locator("[data-section='breadth']");
-  await breadth.getByRole("button", { name: /^코스피를 움직인 종목/ }).click();
+  await breadth.getByRole("button", { name: /^지수를 움직인 종목/ }).click();
   await breadthStocks(page).filter({ hasText: "SK하이닉스" }).click();
 
   await expect(page).toHaveURL(/\/chart/);
