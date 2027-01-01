@@ -281,18 +281,26 @@ test("1366×768에서 비운영자 옆 막대는 스크롤 없이 모두 들어�
   }
 });
 
-test("작업 영역과 히트맵에서 운영·채팅·거래소 세로 위치가 같고 묶음 사이는 어디나 16px이다", async ({ page, scenario }) => {
+test("작업 영역과 히트맵에서 운영·채팅·거래소 세로 위치가 같고 이어진 아이콘 사이는 모두 8px이다", async ({ page, scenario }) => {
   setupPublicOpsSession(scenario, { roles: ["operator"] });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/chart");
   await expect(rail(page)).toBeVisible();
 
-  const groupGaps = () =>
-    rail(page).evaluate((el) => {
-      const groups = [...el.querySelectorAll(".page-rail-group")].map((group) => ({ box: group.getBoundingClientRect(), common: group.matches(".page-rail-common") }));
-      return groups.slice(1).flatMap(({ box, common }, index) => (common ? [] : [Math.round(box.top - groups[index]!.box.bottom)]));
+  const iconGaps = (group: string) =>
+    rail(page).locator(`[data-group="${group}"]`).locator("a, button").evaluateAll((items) => {
+      const boxes = items.map((item) => item.getBoundingClientRect());
+      return boxes.slice(1).map((box, index) => box.top - boxes[index]!.bottom);
     });
-  expect(await groupGaps()).toEqual([16, 16, 16, 16, 16]);
+  const expectEvenIcons = async (pages: number) => {
+    expect(await iconGaps("pages")).toEqual(Array(pages - 1).fill(8));
+    expect(await iconGaps("common")).toEqual([8, 8, 8]);
+    expect(await iconGaps("settings")).toEqual([8]);
+    const chat = (await rail(page).getByRole("button", { name: /^채팅/ }).boundingBox())!;
+    const venue = (await rail(page).getByRole("combobox", { name: "거래소", exact: true }).boundingBox())!;
+    expect(venue.y - chat.y - chat.height).toBe(8);
+  };
+  await expectEvenIcons(9);
 
   const opsLink = railLink(page, "운영");
   const workspaceOpsBox = (await opsLink.boundingBox())!;
@@ -305,7 +313,7 @@ test("작업 영역과 히트맵에서 운영·채팅·거래소 세로 위치�
   await expect(page).toHaveURL(/\/heatmap$/);
   await expect(page.getByRole("main", { name: "히트맵", exact: true })).toBeVisible();
 
-  expect(await groupGaps()).toEqual([16, 16, 16, 16]);
+  await expectEvenIcons(8);
   expect((await opsLink.boundingBox())!.y).toBe(workspaceOpsBox.y);
   const heatmapChatBox = (await chatButton.boundingBox())!;
   const heatmapVenueBox = (await venueCombo.boundingBox())!;
