@@ -58,3 +58,9 @@ test("잘못된 색 토큰이나 굵기는 뷰 타입 가드가 거절한다", (
   expect(isIndexIntradayView({ styles: { kospi: { width: 5 } } })).toBe(false);
   expect(isIndexIntradayView({ styles: { kospi: { width: 0 } } })).toBe(false);
 });
+
+test("기간과 종목은 처음 값이 아닐 때만 저장한다", () => {
+  expect(normalizeIndexIntradayView({ range: "today", stock: false })).toBeUndefined();
+  expect(normalizeIndexIntradayView({ range: "fiveDays", stock: true })).toEqual({ range: "fiveDays", stock: true });
+  expect(isIndexIntradayView({ range: "month" })).toBe(false);
+});

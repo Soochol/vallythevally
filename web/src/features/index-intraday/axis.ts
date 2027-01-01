@@ -2,7 +2,7 @@ import { MINUS } from "../../lib/format";
 import type { NumericRange } from "../../lib/intradayTimeAxis";
 import type { IntradayPoint } from "./percent";
 
-const Y_STEP_CANDIDATES = [0.1, 0.2, 0.25, 0.5, 1, 2, 5, 10, 20] as const;
+const Y_STEP_CANDIDATES = [0.1, 0.2, 0.25, 0.5, 1, 2, 5, 10, 20, 50, 100] as const;
 const EMPTY_HALF = 0.5;
 const MIN_Y_SPAN = 0.2;
 const DATA_SIDE_PAD = 0.1;

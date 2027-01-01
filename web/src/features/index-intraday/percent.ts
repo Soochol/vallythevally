@@ -6,6 +6,12 @@ import { DAY_SECONDS, KST_OFFSET_SECONDS, kstDay } from "../../lib/kst";
 
 export const OBSERVATION_DAY_CUTOFF_SECONDS = (7 * 60 + 45) * 60;
 
+export const FIVE_DAYS = 5;
+export const SESSION_START_MINUTE = 9 * 60;
+export const SESSION_MINUTES = 6 * 60 + 30;
+export const DAY_SLOT_MINUTES = SESSION_MINUTES + 1;
+export const FIVE_DAY_BAR_MINUTES = 5;
+
 export interface IntradayPoint {
   readonly minute: number;
   readonly close: number;
@@ -95,6 +101,11 @@ export function accumulateLiveQuote(
   return { day, byMinute: next, latestQuote: quote };
 }
 
+export function inSession(t: UnixSeconds): boolean {
+  const offset = kstMinuteOfDay(t) - SESSION_START_MINUTE;
+  return offset >= 0 && offset <= SESSION_MINUTES;
+}
+
 function normalizeLive(live: Quote | LiveMinuteBuckets | null | undefined): LiveMinuteBuckets | null {
   if (!live) return null;
   if ("byMinute" in live) return live;
@@ -155,6 +166,48 @@ export function buildIntradaySeries(
     lastPct: last.pct,
     latestMinute: last.minute,
   };
+}
+
+export type DayCloses = ReadonlyMap<number, ReadonlyMap<number, number>>;
+
+export function closesByDay(barPage: BarsPage, live: LiveMinuteBuckets | null): DayCloses {
+  const days = new Map<number, Map<number, number>>();
+  const put = (day: number, minute: number, close: number) => {
+    const offset = minute - SESSION_START_MINUTE;
+    if (close <= 0 || offset < 0) return;
+    const closes = days.get(day) ?? new Map<number, number>();
+    closes.set(Math.min(offset, SESSION_MINUTES), close);
+    days.set(day, closes);
+  };
+  const bars = collectBars(barPage);
+  const lastBar = bars.at(-1);
+  const openFrom = lastBar !== undefined && kstDay(lastBar.t) === live?.day ? kstMinuteOfDay(lastBar.t) : 0;
+  const liveCloses = [...(live?.byMinute ?? [])].filter(([minute]) => minute >= openFrom);
+  const settled = openFrom > 0 && liveCloses.length > 0 ? bars.slice(0, -1) : bars;
+  for (const bar of settled) put(kstDay(bar.t), kstMinuteOfDay(bar.t) + FIVE_DAY_BAR_MINUTES - 1, bar.c);
+  if (live !== null) {
+    for (const [minute, price] of liveCloses) put(live.day, minute, price);
+  }
+  return days;
+}
+
+export function latestDays(lines: readonly DayCloses[]): number[] {
+  return [...new Set(lines.flatMap((closes) => [...closes.keys()]))].sort((a, b) => a - b).slice(-FIVE_DAYS);
+}
+
+export function buildFiveDaySeries(closes: DayCloses, dailyPage: BarsPage | null, days: readonly number[]): SeriesIntradayData | null {
+  if (days.length === 0) return null;
+  const base = pickBaseClose(dailyPage ? collectBars(dailyPage) : [], days[0]!);
+  if (base === null) return null;
+  const points = days.flatMap((day, index) =>
+    [...(closes.get(day) ?? [])]
+      .sort(([a], [b]) => a - b)
+      .map(([offset, close]) => ({ minute: index * DAY_SLOT_MINUTES + offset, close, change: close - base, pct: ((close - base) / base) * 100 })),
+  );
+  const last = points.at(-1);
+  if (last === undefined) return null;
+  const day = days[Math.floor(last.minute / DAY_SLOT_MINUTES)]!;
+  return { day, dayLabel: formatMonthDay(day), base, points, lastPrice: last.close, lastChange: last.change, lastPct: last.pct, latestMinute: last.minute };
 }
 
 export function pointAtOrBefore(points: readonly IntradayPoint[], minute: number): IntradayPoint | null {

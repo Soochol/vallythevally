@@ -167,7 +167,7 @@ const STYLE: Record<string, WindowStyle> = {
     ],
   },
   "지수 당일": {
-    toolbar: NONE, summary: NONE, colhead: NONE, pressed: 0,
+    toolbar: NONE, summary: NONE, colhead: NONE, pressed: 1,
     popovers: [{ name: "지수 당일 설정", open: '[aria-label="지수 당일 설정"]' }],
   },
   "일별 투자자": {

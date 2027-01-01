@@ -18,6 +18,8 @@ interface SeriesFixture {
   readonly pcts: readonly number[];
 }
 
+const ALL_SERIES: IndexSeries[] = ["kospi", "kosdaq", "kospi200"];
+
 const DEFAULT_FIXTURES: Readonly<Record<"IDX:001" | "IDX:101" | "IDX:201", SeriesFixture>> = {
   "IDX:001": { base: 2650, pcts: [0.0, 0.2, 0.42] },
   "IDX:101": { base: 730, pcts: [0.0, 0.18, 0.41] },
@@ -108,12 +110,13 @@ async function placeIndexWindowCanvas(
   scenario: Scenario,
   windowWidthPx: number,
   saved: { readonly series?: IndexSeries[]; readonly view?: IndexIntradayView; readonly link?: LinkColor } = {},
+  chartSymbol?: string,
 ) {
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const ui = scenario.documents.uiState();
   scenario.documents.saveUiState({ ...ui, placementMode: "canvas", revision: ui.revision + 1 });
   const link = saved.link ?? null;
-  const windows = [...withFirstChart(layout, { link }), { id: "index_intraday", kind: "index_intraday", ...saved, link } as const];
+  const windows = [...withFirstChart(layout, { link, ...(chartSymbol === undefined ? {} : { symbol: chartSymbol }) }), { id: "index_intraday", kind: "index_intraday", series: ALL_SERIES, ...saved, link } as const];
   const rects = Object.fromEntries(
     windows.map((w, index) =>
       w.id === "index_intraday"
@@ -131,18 +134,18 @@ async function placeIndexWindowCanvas(
   await page.goto("/chart");
 }
 
-test("새 창은 세 지수의 선과 범례를 하나씩 보이고 칩·읽기 줄·멈추기·선물이 없다", async ({ page, scenario }) => {
+test("새 창은 코스피와 코스닥의 선과 범례를 하나씩 보이고 칩·읽기 줄·멈추기·선물이 없다", async ({ page, scenario }) => {
   registerIndexBars(scenario);
   await page.goto("/chart");
   await openIndexIntradayWindow(page);
 
-  await expect(win(page).locator("[data-series-line]")).toHaveCount(3);
-  await expect(win(page).locator("[data-series-label]")).toHaveCount(3);
+  await expect(win(page).locator("[data-series-line]")).toHaveCount(2);
+  await expect(win(page).locator("[data-series-label]")).toHaveCount(2);
   for (const line of await win(page).locator("[data-series-line]").all()) await expect(line).toHaveAttribute("stroke-width", "2");
   await expect(label(page, "kospi")).toContainText("코스피");
   await expect(label(page, "kospi")).toContainText("+0.42%");
   await expect(win(page).getByText("+0.42%")).toHaveCount(1);
-  await expect(win(page).getByRole("button")).toHaveCount(3);
+  await expect(win(page).getByRole("button")).toHaveCount(2);
   await expect(page.getByTestId("index-intraday-settings-button")).toHaveCount(1);
   await expect(win(page)).not.toContainText("선물");
   await expect(win(page).locator("svg pattern")).toHaveCount(0);
@@ -174,7 +177,7 @@ test("이름표를 누르거나 Enter를 누르면 연동된 차트가 그 지�
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   await expect(win(page).locator("[data-series-line]")).toHaveCount(3);
-  expect(savedIndexWindow(scenario)?.series).toBeUndefined();
+  expect(savedIndexWindow(scenario)?.series).toEqual(ALL_SERIES);
 
   await page.reload();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
@@ -192,10 +195,10 @@ test("설정에서 코스닥을 끄면 선과 이름표가 사라지고 새로�
   await expect(label(page, "kosdaq")).toHaveCount(0);
   await page.keyboard.press("Escape");
   await page.keyboard.press("Control+s");
-  await pollSaved(() => savedIndexWindow(scenario)?.series).toEqual(["kospi", "kospi200"]);
+  await pollSaved(() => savedIndexWindow(scenario)?.series).toEqual(["kospi"]);
 
   await page.reload();
-  await expect(win(page).locator("[data-series-line]")).toHaveCount(2);
+  await expect(win(page).locator("[data-series-line]")).toHaveCount(1);
   await expect(win(page).locator('[data-series-line="kosdaq"]')).toHaveCount(0);
 });
 
@@ -253,12 +256,12 @@ test("한 지수만 받지 못하면 그 이름표에서 다시 받는다", asyn
   await page.goto("/chart");
   await openIndexIntradayWindow(page);
   await expect(label(page, "kosdaq")).toContainText("다시 받기");
-  await expect(win(page).locator("[data-series-line]")).toHaveCount(2);
+  await expect(win(page).locator("[data-series-line]")).toHaveCount(1);
 
   broken = false;
   await label(page, "kosdaq").click();
   await expect(label(page, "kosdaq")).toHaveAttribute("data-value", "+0.41%");
-  await expect(win(page).locator("[data-series-line]")).toHaveCount(3);
+  await expect(win(page).locator("[data-series-line]")).toHaveCount(2);
 });
 
 test("오늘 분봉이 비고 어제 분봉만 있으면 가장 좁은 창에서도 직전 거래일을 보인다", async ({ page, scenario }) => {
@@ -330,6 +333,81 @@ test("시리즈 선 색과 굵기를 바꾸면 SVG에 즉시 반영되고 새로
   await expect(reloadedLine).toHaveAttribute("data-series-width", "4");
   await expect(reloadedLine).toHaveAttribute("stroke-width", "4");
   await expect(win(page).locator('[data-series-line="kosdaq"]')).toHaveAttribute("data-series-color", "pal-red-soft");
+});
+
+const WEEK = ["2026-11-03", "2026-11-04", "2026-11-05", "2026-11-06", "2026-11-09"] as const;
+const STOCK = "005930";
+
+function registerStockAndWeek(scenario: Scenario) {
+  const closes: Readonly<Record<string, { readonly base: number; readonly step: number }>> = {
+    "IDX:001": { base: 2500, step: 25 },
+    "IDX:101": { base: 700, step: -7 },
+    [STOCK]: { base: 50_000, step: 1_000 },
+  };
+  scenario.on(
+    (url) => url.pathname === "/api/bars" && (url.searchParams.get("symbol") ?? "") in closes,
+    (request) => {
+      const query = new URL(request.url()).searchParams;
+      const symbol = query.get("symbol")!;
+      const period = (query.get("period") ?? "D") as BarsPage["period"];
+      const { base, step } = closes[symbol]!;
+      const at = (iso: string, close: number): Bar => ({ t: kstSec(iso), o: close, h: close, l: close, c: close, v: 1000 });
+      const daily = ["2026-11-02", ...WEEK.slice(0, -1)].map((day, index) => at(`${day}T00:00:00`, base + step * index));
+      const minutes = (period === "1m" ? WEEK.slice(-1) : WEEK).flatMap((day) => {
+        const close = base + step * (WEEK.indexOf(day) + 1);
+        return [at(`${day}T09:00:00`, close), at(`${day}T10:00:00`, close)];
+      });
+      const body: BarsPage = { symbol, venue: symbol === STOCK ? "krx" : null, period, bars: period === "D" ? daily : minutes, current: null, nextBefore: null, seq: null };
+      return { body };
+    },
+  );
+  scenario.on((url) => url.pathname === "/api/quotes", () => ({ body: [] }));
+}
+
+const headChoice = (page: Page, name: string) => page.locator('section[data-canvas-window="index_intraday"]').getByRole("button", { name, exact: true });
+
+test("종목을 켜면 연동된 차트의 종목이 겹치고 새로고침 뒤에도 켜져 있다", async ({ page, scenario }) => {
+  registerStockAndWeek(scenario);
+  await placeIndexWindowCanvas(page, scenario, 437, { link: "a", series: ["kospi", "kosdaq"] }, STOCK);
+  const stockLabel = win(page).locator('[data-series-label="stock"]');
+  await expect(win(page).locator("[data-series-line]")).toHaveCount(2);
+  await expect(headChoice(page, "종목")).toHaveAttribute("aria-pressed", "false");
+
+  await headChoice(page, "종목").click();
+  await expect(win(page).locator('[data-series-line="stock"]')).toHaveCount(1);
+  await expect(stockLabel).toContainText("삼성전자");
+  await expect(stockLabel).toHaveAttribute("data-value", "+1.85%");
+  await expect(stockLabel.locator(".idx-label-price")).toHaveText("55,000");
+  await expect(stockLabel.locator(".idx-label-price")).toHaveAttribute("data-sign", "up");
+  await expect(label(page, "kosdaq").locator(".idx-label-price")).toHaveAttribute("data-sign", "down");
+
+  await page.keyboard.press("Control+s");
+  await pollSaved(() => savedIndexWindow(scenario)?.view).toEqual({ stock: true });
+  await page.reload();
+  await expect(win(page).locator('[data-series-line="stock"]')).toHaveCount(1);
+  await headChoice(page, "종목").click();
+  await expect(win(page).locator("[data-series-line]")).toHaveCount(2);
+});
+
+test("5일을 고르면 다섯 거래일을 5거래일 전 종가에서 잇고 포인터를 올리면 날짜와 시각을 보인다", async ({ page, scenario }) => {
+  registerStockAndWeek(scenario);
+  await placeIndexWindowCanvas(page, scenario, 437, { series: ["kospi", "kosdaq"] });
+  await expect(label(page, "kospi")).toHaveAttribute("data-value", "+0.96%");
+
+  await headChoice(page, "5일").click();
+  await expect(label(page, "kospi")).toHaveAttribute("data-value", "+5.00%");
+  await expect(label(page, "kosdaq")).toHaveAttribute("data-value", "-5.00%");
+  await expect(win(page).locator("[data-day-tick]")).toHaveText(["11-03", "11-04", "11-05", "11-06", "11-09"]);
+
+  const line = (await win(page).locator('[data-series-line="kospi"]').boundingBox())!;
+  const plot = (await win(page).locator(".idx-plot-wrap").boundingBox())!;
+  await page.mouse.move(line.x + 3, plot.y + plot.height * 0.5);
+  await expect(win(page).locator("[data-hover-time-badge]")).toHaveAttribute("data-hover-time-badge", /^11-03 09:\d\d$/);
+  await expect(label(page, "kospi")).toHaveAttribute("data-value", "+1.00%");
+
+  await headChoice(page, "오늘").click();
+  await expect(win(page).locator("[data-day-tick]")).toHaveCount(0);
+  await expect(label(page, "kospi")).toHaveAttribute("data-value", "+0.96%");
 });
 
 interface Box {
