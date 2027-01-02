@@ -2,7 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import { canvasWidthAt } from "./canvas-width";
 import { fillDaysAsked } from "./fixtures/journal-direct";
 import {
-  atSec, barOf, bookOf, chartRegion, clickTimelineAtSecond, clockOf, CLOCK_START, DATE, frame, GROUP_B, openExplore, orderOf, playOf, pointAtBar, saveShot, secOfDay, secondOf,
+  atSec, barOf, bookOf, chartRegion, clickTimelineAtSecond, clockOf, CLOCK_START, DATE, frame, generateDay, GROUP_B, MIDNIGHT, openExplore, orderOf, playOf, pointAtBar, saveShot, secOfDay, secondOf,
 } from "./group-replay-fixture";
 import { judgeFillMarks } from "./fill-mark-judgement";
 import { canvasWindow, expect } from "./harness";
@@ -125,6 +125,41 @@ test("탐색 중에는 차트와 시간 막대에 그날 체결이 모두 보이
   await expect.poll(() => chartMarksOf(page)).toHaveLength(2);
   await expect.poll(() => dotSecondsOf(page)).toEqual(dotSeconds.slice(0, 3));
   await saveShot(page, "replay-my-fills-2-chart-dots");
+});
+
+test("최고가 봉에서 팔고 최저가 봉에서 사면 최고·최저 화살표와 글자가 매매 세모와 수량 바깥으로 나간다", async ({ page, scenario }) => {
+  const { bars1m } = generateDay(GROUP_B);
+  const highest = Math.max(...bars1m.map((bar) => bar.h));
+  const lowest = Math.min(...bars1m.map((bar) => bar.l));
+  const timeOf = (bar: { t: number }) => {
+    const second = bar.t - MIDNIGHT + 10;
+    return [Math.floor(second / 3600), Math.floor(second / 60) % 60, second % 60].map((part) => String(part).padStart(2, "0")).join("");
+  };
+  const peak = bars1m.find((bar) => bar.h === highest)!;
+  const trough = bars1m.find((bar) => bar.l === lowest)!;
+  const settings = WIDE_CHART.windows.map((entry) => (entry.kind === "chart" ? { ...entry, chartSettings: { ...entry.chartSettings!, showExtremes: true } } : entry));
+  await openFills(page, scenario, {
+    plan: { ...WIDE_CHART, windows: settings },
+    history: { [TODAY]: BOUGHT_TODAY, [DATE]: [hynix("0000101", "buy", 5, lowest, timeOf(trough)), hynix("0000102", "sell", 5, highest, timeOf(peak))] },
+  });
+  await openExplore(page, CHART);
+  await pointMinute(page, 9, 9);
+  await expect.poll(() => chartMarksOf(page)).toHaveLength(2);
+  const outwardGaps = () => frame(page, CHART).evaluate((root) => ["high", "low"].map((side) => {
+    const tag = root.querySelector(`.chart-extreme[data-extreme=${side}]`)!;
+    const price = tag.parentElement!.getBoundingClientRect().y + new DOMMatrix(getComputedStyle(tag).transform).f;
+    const arrow = tag.querySelector(":scope > i")!.getBoundingClientRect();
+    const label = tag.querySelector(":scope > span")!.getBoundingClientRect();
+    return side === "high" ? { arrow: price - arrow.bottom, label: arrow.top - label.bottom } : { arrow: arrow.top - price, label: label.top - arrow.bottom };
+  }));
+  const TRADE_MARK_DEPTH = 22;
+  await expect(async () => {
+    for (const gap of await outwardGaps()) {
+      expect(gap.arrow).toBeGreaterThan(TRADE_MARK_DEPTH);
+      expect(gap.label).toBeGreaterThanOrEqual(0);
+    }
+  }).toPass();
+  await saveShot(page, "replay-my-fills-extremes");
 });
 
 test("호가 복기의 평단가 점은 그 시각의 평단가 줄에 찍히고 일부 매도에는 그대로이며 모두 팔면 사라지고 복기를 끄면 지금 계좌 값으로 돌아온다", async ({ page, scenario }) => {

@@ -179,13 +179,13 @@
 .pane-dnd-ghost[data-visible="true"] { display: inline-flex; }
 .chart-extreme { position:absolute; left:0; top:0; z-index:var(--z-chart-extreme); pointer-events:none; }
 .chart-extreme[hidden] { display:none; }
-.chart-extreme>i { position:absolute; left:-4px; width:8px; height:5px; }
+.chart-extreme>i { position:absolute; left:-3px; width:7px; height:10px; }
 .chart-extreme>span { position:absolute; left:0; top:0; color:var(--text-3); font-size:var(--fs-xs); line-height:16px; white-space:nowrap; font-variant-numeric:tabular-nums; text-shadow:0 0 2px var(--chart-bg), 0 0 2px var(--chart-bg), 0 0 3px var(--chart-bg); }
 .chart-extreme b { font-weight:500; }
 .chart-extreme em { display:inline-block; min-width:4.5em; margin-left:var(--s0); text-align:left; font-style:normal; }
 .chart-extreme em:empty { display:none; }
-.chart-extreme[data-extreme=high]>i { top:-8px; background:var(--up); clip-path:polygon(0 0, 100% 0, 50% 100%); }
-.chart-extreme[data-extreme=low]>i { top:3px; background:var(--down); clip-path:polygon(50% 0, 100% 100%, 0 100%); }
+.chart-extreme[data-extreme=high]>i { top:-13px; background:var(--up); clip-path:polygon(3px 0, 4px 0, 4px 8px, 6.3px 5.7px, 7px 6.4px, 3.5px 10px, 0 6.4px, 0.7px 5.7px, 3px 8px); }
+.chart-extreme[data-extreme=low]>i { top:3px; background:var(--down); clip-path:polygon(3px 10px, 4px 10px, 4px 2px, 6.3px 4.3px, 7px 3.6px, 3.5px 0, 0 3.6px, 0.7px 4.3px, 3px 2px); }
 .chart-extreme[data-extreme=high] b { color:var(--up); }
 .chart-extreme[data-extreme=low] b { color:var(--down); }
 .chart-jump-chip {

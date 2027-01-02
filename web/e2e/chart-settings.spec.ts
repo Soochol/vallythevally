@@ -725,7 +725,7 @@ test("봉 값 등락률 스위치는 시·고·저·종 옆에 직전 봉 종가
   }).toPass();
 });
 
-test("화면 내 최고·최저 삼각형은 극값 봉의 최고가 3px 위와 최저가 3px 아래에 놓이고 글자는 그 바깥쪽에 온다", async ({ page, scenario }) => {
+test("화면 내 최고·최저 화살표는 극값 봉의 최고가 3px 위와 최저가 3px 아래에 놓이고 글자는 그 바깥쪽에 온다", async ({ page, scenario }) => {
   const bars = Array.from({ length: 300 }, (_, i) => {
     const h = 100_000 - i * 100;
     return { t: START + i * DAY, o: h - 200, h, l: h - 500, c: h - 300, v: 1000 };
@@ -860,7 +860,7 @@ test("기본 설정의 봉 값 줄은 좁은 데스크톱 칸에서도 지금처
   expect(row.height).toBeLessThan(first.height * 1.5);
 });
 
-test("분봉에서 지표 패널이 좌측 축을 써도 화면 내 최고·최저 삼각형과 글자는 극값 캔들 자리에 정확히 놓인다", async ({ page, scenario }) => {
+test("분봉에서 지표 패널이 좌측 축을 써도 화면 내 최고·최저 화살표와 글자는 극값 캔들 자리에 정확히 놓인다", async ({ page, scenario }) => {
   const kstAt = (hh: number, mm: number) =>
     Date.parse(`2026-11-06T${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}:00+09:00`) / 1000;
   const makeBars = (startH: number, startM: number, count: number, highIdx: number, lowIdx: number): Bar[] => {

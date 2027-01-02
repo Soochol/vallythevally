@@ -9,6 +9,7 @@ import { isMinutePeriod } from "../lib/symbol";
 import { toChartTime } from "../lib/time";
 import { subscribeTheme } from "../persist/theme";
 import type { ChartExtension, ChartHost } from "./extensions";
+import type { ExtremeBox } from "./extremeTags";
 import { readThemeTokens } from "./theme";
 import { type OwnTrade, placeTradeMarks } from "./tradeMarks";
 
@@ -128,12 +129,23 @@ interface Placed {
   readonly text: string;
 }
 
+function legibleMarks(placed: readonly Placed[], widths: readonly number[]): boolean[] {
+  const legible = placed.map(() => true);
+  for (const side of ["buy", "sell"] as const) {
+    const members = placed.flatMap((mark, index) => (mark.side === side ? [index] : []));
+    const verdict = legibleLabels(members.map((index) => ({ x: placed[index]!.x, width: widths[index]! })));
+    members.forEach((index, at) => (legible[index] = verdict[at]!));
+  }
+  return legible;
+}
+
 interface Palette {
   readonly buy: string;
   readonly sell: string;
   readonly halo: string;
   readonly note: string;
   readonly font: string;
+  readonly fontSize: number;
 }
 
 class MarkPrimitive implements ISeriesPrimitive<Time> {
@@ -187,12 +199,7 @@ class MarkPrimitive implements ISeriesPrimitive<Time> {
       }
       context.textAlign = "center";
       const widths = placed.map((mark) => context.measureText(mark.text).width);
-      const legible = new Array<boolean>(placed.length).fill(true);
-      for (const side of ["buy", "sell"] as const) {
-        const members = placed.flatMap((mark, index) => (mark.side === side ? [index] : []));
-        const verdict = legibleLabels(members.map((index) => ({ x: placed[index]!.x, width: widths[index]! })));
-        members.forEach((index, at) => (legible[index] = verdict[at]!));
-      }
+      const legible = legibleMarks(placed, widths);
       placed.forEach((mark, index) => {
         if (mark.x < 0 || mark.x > mediaSize.width) return;
         const color = mark.side === "buy" ? palette.buy : palette.sell;
@@ -232,6 +239,7 @@ export class FillMarks implements ChartExtension {
   private readonly stopTheme: () => void;
   private series: ISeriesApi<SeriesType, Time> | null = null;
   private palette: Palette | null = null;
+  private measure: CanvasRenderingContext2D | null = null;
   private cache: { bars: readonly Bar[]; length: number; firstT: UnixSeconds | null; lastT: UnixSeconds | null; period: Period; set: MarkSet | null; marks: readonly FillMark[] } | null = null;
 
   constructor(private readonly host: ChartHost, private readonly source: FillMarkSource<MarkSet>) {
@@ -265,6 +273,24 @@ export class FillMarks implements ChartExtension {
     delete this.host.el.dataset.fillMarks;
   }
 
+  markBoxes(): readonly ExtremeBox[] {
+    const placed = this.place();
+    if (placed.length === 0) return [];
+    const { font, fontSize } = this.paletteNow();
+    const measure = (this.measure ??= document.createElement("canvas").getContext("2d"));
+    if (measure !== null) measure.font = font;
+    const widths = placed.map(({ text }) => measure?.measureText(text).width ?? 0);
+    const legible = legibleMarks(placed, widths);
+    return placed.flatMap(({ x, y, side, text }, index) => {
+      const box = (halfWidth: number, from: number, to: number): ExtremeBox => side === "buy"
+        ? { left: x - halfWidth, right: x + halfWidth, top: y + from, bottom: y + to }
+        : { left: x - halfWidth, right: x + halfWidth, top: y - to, bottom: y - from };
+      const base = ARROW_GAP + ARROW_HEIGHT;
+      const arrow = box(ARROW_HALF_WIDTH, ARROW_GAP, base);
+      return text === "" || !legible[index] ? [arrow] : [arrow, box(widths[index]! / 2, base + TEXT_GAP, base + TEXT_GAP + fontSize)];
+    });
+  }
+
   private attachSeries(): void {
     this.series = this.host.series();
     this.series.attachPrimitive(this.primitive);
@@ -273,6 +299,7 @@ export class FillMarks implements ChartExtension {
   private sync(): void {
     this.marks();
     this.primitive.redraw();
+    this.host.marksMoved();
   }
 
   private marks(): readonly FillMark[] {
@@ -298,7 +325,7 @@ export class FillMarks implements ChartExtension {
   private paletteNow(): Palette {
     if (this.palette === null) {
       const tokens = readThemeTokens(this.host.el);
-      this.palette = { buy: tokens.up, sell: tokens.down, halo: tokens.chartBg, note: tokens.text2, font: `${tokens.fontSize}px ${tokens.fontFamily}` };
+      this.palette = { buy: tokens.up, sell: tokens.down, halo: tokens.chartBg, note: tokens.text2, font: `${tokens.fontSize}px ${tokens.fontFamily}`, fontSize: tokens.fontSize };
     }
     return this.palette;
   }
