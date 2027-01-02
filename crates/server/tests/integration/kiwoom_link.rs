@@ -748,15 +748,13 @@ async fn an_acknowledged_caller_joined_to_a_flight_does_not_reconnect_after_a_di
         async move { link.connect(false).await }
     });
     held.arrived().await;
-    let acknowledged = tokio::spawn({
-        let link = link.clone();
-        async move { link.connect(true).await }
-    });
-    server.settled().await;
+    let acknowledged = link.connect(true);
+    tokio::pin!(acknowledged);
+    assert!(futures::poll!(acknowledged.as_mut()).is_pending());
     link.disconnect();
     held.release();
     plain.await.unwrap();
-    let outcome = acknowledged.await.unwrap();
+    let outcome = acknowledged.await;
     server.settled().await;
     assert_eq!(server.link_state(), LinkState::Disconnected, "outcome {outcome:?} {:?}", fake.api_ids());
     server.stop().await;
