@@ -1,0 +1,4 @@
+.jump-failure-place { position:absolute; inset-inline:var(--s2); bottom:36px; z-index:var(--z-chart-hud); container-type:inline-size; pointer-events:none; }
+.jump-failure { width:fit-content; margin:0 auto; padding:var(--s2) var(--s4); border-radius:21px; background:var(--menu-drop-bg); box-shadow:var(--shadow-context); color:var(--text); font-size:var(--fs-b); text-align:center; word-break:keep-all; text-wrap:balance; transform-origin:center bottom; animation:context-drop var(--dur-drop-open) var(--ease-drop-open); }
+@container (width < 460px) { .jump-failure-dot { display:none; } .jump-failure-part { display:block; } }
+@media (prefers-reduced-motion: reduce) { .jump-failure { animation:none; } }

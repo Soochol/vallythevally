@@ -217,6 +217,7 @@ describe("DrawingOverlay 에디터 해제 회귀", () => {
       onDrawingTargets: () => () => {},
       coverAxis: () => {},
       lastPricePlace: () => null,
+      marksMoved: () => undefined,
     };
 
     surface = new DrawingSurface(host, CELL_ID, drawingSync(queryClient, layoutReceipt));

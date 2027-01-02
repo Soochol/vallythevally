@@ -5,7 +5,7 @@ import { ChevronLeftIcon, ChevronRightIcon } from "../../ui/icons";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { labelOfPage } from "../page-rail/pages";
 import { PageFrame } from "../pages/PageFrame";
-import { BriefArticles, Sources } from "./BriefParts";
+import { BriefArticles, Sources, StockMove, StockName } from "./BriefParts";
 import { BRIEF_SLOTS, citedCount, dateParam, dayTitle, shownBrief } from "./briefModel";
 import { ClosingBoard } from "./ClosingBoard";
 import { EveningBoard } from "./EveningBoard";
@@ -33,6 +33,7 @@ function BriefBody({ brief }: { readonly brief: MarketBrief }) {
         <header className="brief-head">
           <h2 className="page-frame-title">{brief.headline}</h2>
           <p>{brief.summary.text} <Sources ids={brief.summary.sources} /></p>
+          {brief.board.slot === "20" && brief.board.lead.map((stock) => <div key={stock.code} className="brief-lead"><StockName {...stock} />{stock.evening !== null && <small>정규장 종가 → 저녁</small>}<StockMove {...stock} /></div>)}
         </header>
         <BriefBoard brief={brief} />
         <footer className="brief-note">인용한 기사와 공시 {citedCount(brief)}건 · 기사와 공시, 시세를 바탕으로 쓴 글입니다. 투자 권유가 아닙니다.</footer>

@@ -9,7 +9,7 @@ import { copyDisplayBars, displayBars, type History } from "./barFeed";
 import { barAtRightEdge, type JumpAnchor, jumpAnchor, jumpHeld, type JumpOutcome, jumpRoute, kstDateOf, lastBarBefore, type PeriodKeepAnchor, periodKeepAnchor, periodKeepCappedNotice, periodKeepNotice } from "./barJump";
 import type { AxisSizer } from "./axisSizer";
 import type { ChartTickReplay } from "./chartTickReplay";
-import { barIndexAt, type CellStatus, type CellView, type HistoryEnd, type JumpRequest, type ReadyStatus } from "./chartTypes";
+import { barIndexAt, type CellStatus, type CellView, type ChartNoticeTone, type HistoryEnd, type JumpRequest, type ReadyStatus } from "./chartTypes";
 import type { ShownBars } from "./shownBars";
 import type { ChartViewport } from "./chartViewport";
 import type { CompareLayer } from "./compare";
@@ -106,7 +106,7 @@ export interface ChartTimeTravelHost {
   readonly onStatus: (status: CellStatus) => void;
   readonly onJumpBadge?: (state: JumpBadgeState | null) => void;
   readonly liveFocus?: () => ChartTimeTravelLiveFocus;
-  readonly onNotice?: (message: string) => void;
+  readonly onNotice?: (message: string, tone: ChartNoticeTone) => void;
   readonly feed: () => JumpableFeed;
   readonly viewport: () => ChartViewport;
   readonly savedMode: () => SavedMode;
@@ -686,12 +686,12 @@ export class ChartTimeTravel {
       this.applyDayCutoff(cutoff, "cutoff");
       if (!end.inInterval) {
         const notice = periodKeepNotice("previous", date, "D");
-        if (notice) this.host.onNotice?.(notice);
+        if (notice) this.host.onNotice?.(notice, "info");
       }
       return;
     }
     const notice = periodKeepNotice(reached === "failed" ? "failed" : "empty", date, "D");
-    if (notice) this.host.onNotice?.(notice);
+    if (notice) this.host.onNotice?.(notice, "failed");
     this.applyDayCutoff(null, "live");
   }
 
@@ -892,10 +892,10 @@ export class ChartTimeTravel {
     this.pendingKeep = null;
     this.jumpInterval = null;
     if (outcome === "capped") {
-      this.host.onNotice?.(periodKeepCappedNotice(keep.date, this.host.period()));
+      this.host.onNotice?.(periodKeepCappedNotice(keep.date, this.host.period()), "failed");
     } else {
       const notice = periodKeepNotice(outcome, keep.date, this.host.period());
-      if (notice) this.host.onNotice?.(notice);
+      if (notice) this.host.onNotice?.(notice, "failed");
     }
     const feed = this.host.feed();
     if (feed.activeDate !== null) {
@@ -929,7 +929,7 @@ export class ChartTimeTravel {
         return;
       }
       const notice = periodKeepNotice(outcome, keep.date, this.host.period());
-      if (notice) this.host.onNotice?.(notice);
+      if (notice) this.host.onNotice?.(notice, "info");
       this.commitReady(this.isPastView());
     } finally {
       if (token === this.jumpToken) {
@@ -971,7 +971,7 @@ export class ChartTimeTravel {
           this.applyDayCutoff(cutoff, "cutoff");
           if (end && !end.inInterval) {
             const notice = periodKeepNotice("previous", pendingDayCutoff, "D");
-            if (notice) this.host.onNotice?.(notice);
+            if (notice) this.host.onNotice?.(notice, "info");
           }
           return;
         }
@@ -983,7 +983,7 @@ export class ChartTimeTravel {
           return;
         }
         const notice = periodKeepNotice("empty", pendingDayCutoff, "D");
-        if (notice) this.host.onNotice?.(notice);
+        if (notice) this.host.onNotice?.(notice, "failed");
       }
     }
     this.host.savedMode().consumeReplace();

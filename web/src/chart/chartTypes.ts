@@ -117,6 +117,8 @@ export interface HoverBar {
   readonly previousClose: number | null;
 }
 
+export type ChartNoticeTone = "info" | "failed";
+
 export interface ControllerDeps {
   readonly lastPriceGlow?: boolean;
   readonly crosshairExitsOnTouchEnd?: boolean;
@@ -146,7 +148,7 @@ export interface ControllerDeps {
   onCorner?: (corner: { width: number; height: number }) => void;
   onJumpBadge?: (state: JumpBadgeState | null) => void;
   onMatchedDay?: (day: KstDate | null) => void;
-  onNotice?: (message: string) => void;
+  onNotice?: (message: string, tone: ChartNoticeTone) => void;
   onSource?: (source: ChartSource | null) => void;
   onReplayGoCursor?: (visible: boolean) => void;
 }

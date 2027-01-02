@@ -15,12 +15,15 @@ export function extremeChange(price: number, last: number, basis: ExtremeBasis):
   return from === 0 ? null : formatPercent((to - from) / from * 100);
 }
 
-const MARK_CLEARANCE_PX = 9;
+const ARROW_GAP_PX = 3;
+const ARROW_HEIGHT_PX = 10;
+const MARK_CLEARANCE_PX = ARROW_GAP_PX + ARROW_HEIGHT_PX;
 const LABEL_HEIGHT_PX = 16;
 const PANE_EDGE_PX = 8;
 const LEGEND_GAP_PX = 8;
 
 export const EXTREME_LANE_PX = MARK_CLEARANCE_PX + LABEL_HEIGHT_PX + 1;
+export const MARK_LANE_PX = 24;
 
 export interface ExtremeBox {
   readonly left: number;
@@ -33,6 +36,7 @@ export interface ExtremeSurface {
   readonly paneWidth: number;
   readonly paneHeight: number;
   readonly legend: readonly ExtremeBox[];
+  readonly marks: readonly ExtremeBox[];
 }
 
 export interface ExtremeLabelSlot {
@@ -52,21 +56,43 @@ export function extremeLabelSlot(side: ExtremeSide, y: number, surface: ExtremeS
   };
 }
 
+export function extremeShift(side: ExtremeSide, x: number, y: number, labelWidth: number, surface: ExtremeSurface): number {
+  const direction = side === "high" ? -1 : 1;
+  const depth = MARK_CLEARANCE_PX + LABEL_HEIGHT_PX;
+  const room = Math.max(0, (side === "high" ? y : surface.paneHeight - y) - depth);
+  const near = surface.marks
+    .map((box) => (side === "high"
+      ? { left: box.left, right: box.right, from: y - box.bottom, to: y - box.top }
+      : { left: box.left, right: box.right, from: box.top - y, to: box.bottom - y }))
+    .sort((a, b) => a.from - b.from);
+  let shift = 0;
+  for (const box of near) {
+    const slot = extremeLabelSlot(side, y + direction * shift, surface);
+    const left = Math.min(Math.max(slot.minLeft, x - labelWidth / 2), slot.maxRight - labelWidth);
+    if (box.right <= left || left + labelWidth <= box.left) continue;
+    if (box.from < shift + depth && shift < box.to) shift = box.to;
+  }
+  return Math.ceil(Math.min(shift, room));
+}
+
 class Tag {
   readonly root = document.createElement("div");
   private readonly price = document.createElement("b");
   private readonly change = document.createElement("em");
   private readonly label = document.createElement("span");
+  private readonly arrow = document.createElement("i");
   private lastHidden = true;
   private lastTransform = "";
   private lastLabelTransform = "";
+  private lastArrowTransform = "";
+  private labelWidth: number | null = null;
 
   constructor(private readonly side: ExtremeSide) {
     this.root.className = "chart-extreme";
     this.root.dataset.extreme = side;
     this.root.hidden = true;
     this.label.append(this.price, " ", this.change);
-    this.root.append(document.createElement("i"), this.label);
+    this.root.append(this.arrow, this.label);
   }
 
   show(tag: ExtremeTag | null, surface: ExtremeSurface): void {
@@ -84,9 +110,19 @@ class Tag {
       this.root.style.transform = transform;
     }
     const change = tag.change ?? "";
-    if (this.price.textContent !== tag.price) this.price.textContent = tag.price;
-    if (this.change.textContent !== change) this.change.textContent = change;
-    const slot = extremeLabelSlot(this.side, y, surface);
+    if (this.price.textContent !== tag.price || this.change.textContent !== change) {
+      this.price.textContent = tag.price;
+      this.change.textContent = change;
+      this.labelWidth = null;
+    }
+    const shift = surface.marks.length === 0 ? 0 : extremeShift(this.side, x, y, (this.labelWidth ??= this.label.offsetWidth), surface);
+    const moved = this.side === "high" ? -shift : shift;
+    const arrowTransform = moved === 0 ? "" : `translateY(${moved}px)`;
+    if (this.lastArrowTransform !== arrowTransform) {
+      this.lastArrowTransform = arrowTransform;
+      this.arrow.style.transform = arrowTransform;
+    }
+    const slot = extremeLabelSlot(this.side, y + moved, surface);
     const left = `min(max(${Math.ceil(slot.minLeft) - x}px, -50%), ${Math.floor(slot.maxRight) - x}px - 100%)`;
     const labelTransform = `translate(${left}, ${slot.top - y}px)`;
     if (this.lastLabelTransform !== labelTransform) {

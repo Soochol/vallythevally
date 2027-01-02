@@ -1,6 +1,14 @@
+import contextlib
+import dataclasses
 import importlib.util
+import io
+import json
+import os
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location("merge_queue", Path(__file__).with_name("merge-queue.py"))
 queue = importlib.util.module_from_spec(spec)
@@ -94,6 +102,85 @@ class LandActions(unittest.TestCase):
             queue.land_actions([candidate(1), candidate(2), candidate(3)], ["success", "failure", "success"]),
             [("merge", candidate(1)), ("eject", candidate(2))],
         )
+
+
+    def test_a_candidate_already_tested_in_its_pr_merges_without_a_ci_result(self):
+        tested = dataclasses.replace(candidate(1), already_tested=True)
+        self.assertEqual(queue.land_actions([tested], ["skipped", "skipped", "skipped"]), [("merge", tested)])
+
+    def test_a_skipped_candidate_that_was_not_tested_is_not_merged(self):
+        self.assertEqual(queue.land_actions([candidate(1)], ["skipped"]), [])
+
+
+def artifact(head_sha="a" * 40, expired=False, head_repository_id=1):
+    return {"expired": expired, "workflow_run": {"head_sha": head_sha, "head_repository_id": head_repository_id, "repository_id": 1}}
+
+
+class ProvesTested(unittest.TestCase):
+    def test_an_artifact_of_the_same_head_proves_it(self):
+        self.assertTrue(queue.proves_tested([artifact("b" * 40), artifact()], "a" * 40))
+
+    def test_other_heads_expired_artifacts_and_forks_do_not(self):
+        self.assertFalse(queue.proves_tested([artifact("b" * 40), artifact(expired=True), artifact(head_repository_id=2)], "a" * 40))
+
+
+class BuildRound(unittest.TestCase):
+    def setUp(self):
+        scratch = Path(__file__).resolve().parent.parent / "target/merge-queue-tests"
+        scratch.mkdir(parents=True, exist_ok=True)
+        tempdir = tempfile.TemporaryDirectory(dir=scratch)
+        self.addCleanup(tempdir.cleanup)
+        self.origin = Path(tempdir.name) / "origin"
+        self.clone = Path(tempdir.name) / "clone"
+        self.origin.mkdir()
+        self.git(self.origin, "init", "-q", "-b", "main")
+        self.git(self.origin, "config", "uploadpack.allowAnySHA1InWant", "true")
+        self.commit("base.txt")
+        self.git(self.origin, "clone", "-q", str(self.origin), str(self.clone))
+        previous = os.getcwd()
+        self.addCleanup(os.chdir, previous)
+        os.chdir(self.clone)
+
+    def git(self, root, *arguments):
+        identity = ["-c", "user.name=test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false"]
+        return subprocess.run(["git", *identity, *arguments], cwd=root, check=True, capture_output=True, text=True).stdout.strip()
+
+    def commit(self, path):
+        target = self.origin / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(path, encoding="utf-8")
+        self.git(self.origin, "add", "-A")
+        self.git(self.origin, "commit", "-q", "-m", path)
+        return self.git(self.origin, "rev-parse", "HEAD")
+
+    def pull_request(self, number, path):
+        self.git(self.origin, "checkout", "-q", "-b", f"pr-{number}", "main")
+        head = self.commit(path)
+        self.git(self.origin, "checkout", "-q", "main")
+        return dataclasses.replace(entry(number), head_sha=head)
+
+    def build(self, ready, tested_heads=()):
+        def answer(*arguments, check=True):
+            artifacts = [artifact(head) for head in tested_heads]
+            return subprocess.CompletedProcess(arguments, 0, json.dumps({"artifacts": artifacts}), "")
+
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "owner/name"}), patch.object(queue, "gh", answer), contextlib.redirect_stdout(io.StringIO()):
+            return queue.build(ready)[1]
+
+    def test_a_tested_first_entry_lands_alone_without_ci(self):
+        first, second = self.pull_request(1, "one.txt"), self.pull_request(2, "two.txt")
+        candidates = self.build([first, second], [first.head_sha])
+        self.assertEqual([(item.number, item.already_tested) for item in candidates], [(1, True)])
+        self.assertEqual(queue.slot_outputs(candidates), {"first": "", "second": "", "third": ""})
+
+    def test_untested_entries_run_ci_together(self):
+        first, second = self.pull_request(1, "one.txt"), self.pull_request(2, "two.txt")
+        candidates = self.build([first, second])
+        self.assertEqual([(item.number, item.already_tested) for item in candidates], [(1, False), (2, False)])
+
+    def test_a_tested_entry_that_changes_the_workflows_runs_ci_again(self):
+        changed = self.pull_request(1, ".github/workflows/ci.yml")
+        self.assertEqual([item.already_tested for item in self.build([changed], [changed.head_sha])], [False])
 
 
 class SlotOutputs(unittest.TestCase):

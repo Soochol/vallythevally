@@ -9,10 +9,11 @@ from us_market import SECTORS, figure_values
 FORECAST = re.compile(r"전망|관측|예상|가능성|기대(?:된|됩|감에)|주목|수혜|유망|이어질|할 수 있|될 수 있|(?<!사상 )(?<!역대 )최고치")
 CLOCK = re.compile(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]")
 PERCENT = re.compile(r"\d+\.\d+(?=%)")
-LONGEST = {"headline": 38, "summary": 150, "story": 330, "abroad": 90, "moments": 16, "world": 75, "korea": 85, "beats": 75, "issues": 125, "rest": 95, "surges": 40}
-LONGEST_TITLE = {"story": 34, "world": 20}
+LONGEST = {"headline": 38, "summary": 150, "story": 330, "abroad": 90, "korea": 85, "beats": 75, "issues": 125, "causes": 45, "company": 70, "rest": 95, "surges": 40}
+LONGEST_TITLE = {"story": 34}
 STEP_WORDS = ("장 전", "같은 밤", "마감 뒤")
-NO_FULL_SENTENCE = ("headline", "moments")
+NO_FULL_SENTENCE = ("headline",)
+NEEDS_ARTICLE = ("beats", "causes", "company")
 LARGE_TECH_MOVE = 1.5
 LEADERS = 3
 PLAIN_ENDING = re.compile(r"(?<!니)다(?:\.|$)")
@@ -47,31 +48,26 @@ def with_known_names(brief, source):
     def kept(item):
         return {key: [name for name in value if name in known[key]] if key in known else value for key, value in item.items()}
 
-    return {field: [kept(item) for item in value] if isinstance(value, list) else value for field, value in brief.items()}
+    return {field: [kept(item) for item in value] if isinstance(value, list) else kept(value) for field, value in brief.items()}
 
 
-def without_idle_themes(brief, source):
-    if source["slot"] != "16":
-        return brief
-    prices = brief_facts.Prices(source)
-    large = {entry["name"] for entry in brief_facts.moved_themes(prices, prices.days[-1])}
+def without_unreported(brief):
+    def reported(item):
+        return any(key.startswith("N") for key in item["sources"])
 
-    def worth_telling(item):
-        return any(key.startswith("N") for key in item["sources"]) or large & set(item["themes"])
-
-    return {**brief, "rest": [item for item in brief["rest"] if worth_telling(item)]}
+    return {field: [item for item in value if reported(item)] if field in NEEDS_ARTICLE else value for field, value in brief.items()}
 
 
 def problems(brief, texts, source):
     known = known_names(source)
     prices = brief_facts.Prices(source)
-    surged = {prices.names[code] for code, _ in brief_facts.surged_stocks(prices, prices.days[-1])}
+    surged = {prices.names[code] for code, *_ in brief_facts.surged_stocks(prices, prices.days[-1])}
     found, abroad = [], abroad_numbers(source)
     for entry in entries(brief):
         item, label = entry["item"], entry["label"]
         if "when" in item and (problem := step_problem(item["when"], texts, entry["sources"])):
             found.append((label, problem))
-        if entry["field"] in ("abroad", "world") and not set(entry["sources"]) <= abroad:
+        if entry["field"] == "abroad" and not set(entry["sources"]) <= abroad:
             found.append((label, "해외 언론 자료가 아닌 출처"))
         if item.get("step", 1) > len(brief.get("story", [None])):
             found.append((label, f"story에 없는 줄 번호 {item['step']}"))
@@ -106,13 +102,13 @@ def style(brief):
             if number in said:
                 found.append((label, f"{said[number]}에 쓴 숫자 {number}%를 되풀이함"))
             said.setdefault(number, label)
-        if entry["field"] == "rest" and "issues" in brief and set(entry["sources"]) <= used:
+        if entry["field"] in ("rest", "company") and "issues" in brief and set(entry["sources"]) <= used:
             found.append((label, "이슈에 쓴 기사를 되풀이함"))
     return found
 
 
 def unsaid_gauges(brief, source, articles):
-    told, found = " ".join(entry["text"] for entry in entries(brief) if entry["field"] not in ("headline", "moments")), []
+    told, found = " ".join(entry["text"] for entry in entries(brief) if entry["field"] != "headline"), []
     for entry in source.get("us", {}).get("unusual", []):
         called = GAUGE_CALLED.get(entry["name"], (entry["name"].split("/")[0],))
         if any(word in told for word in called):
@@ -123,18 +119,18 @@ def unsaid_gauges(brief, source, articles):
     return found
 
 
-def unsaid_themes(brief, source, articles):
+def unexplained_themes(brief, source, articles):
     if source["slot"] != "16":
         return []
     prices = brief_facts.Prices(source)
-    said, found = {name for field in ("issues", "rest") for item in brief[field] for name in item["themes"]}, []
+    said, found = {name for item in brief["issues"] for name in item["themes"]} | {item["name"] for item in brief["causes"]}, []
     for theme in brief_facts.moved_themes(prices, prices.days[-1]):
         if theme["name"] in said:
             continue
         leaders = theme["members"][:LEADERS] if theme["median"] > 0 else theme["members"][-LEADERS:]
         telling = [key for key, text in articles.items() if theme["name"] in text or any(name in text for name, _ in leaders)]
-        reason = f"기사 {', '.join(telling[:5])}에 까닭이 있으면 까닭을, 없으면 움직인 사실만" if telling else "까닭을 전한 기사가 없으니 움직인 사실만"
-        found.append(f"{theme['name']} {brief_facts.percent_text(theme['median'])}: 크게 움직인 테마인데 issues와 rest의 themes에 없음. {reason} rest에 씀")
+        if telling:
+            found.append(f"{theme['name']} {brief_facts.percent_text(theme['median'])}: 크게 움직인 테마의 까닭이 없음. 기사 {', '.join(telling[:5])}에 까닭이 있으면 causes에 쓰고, 없으면 그대로 둠")
     return found
 
 

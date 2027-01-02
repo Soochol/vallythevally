@@ -78,6 +78,16 @@ python3 -I scripts/check-test-features.py
 
 시험 빌드는 합친 feature로 컴파일하므로, 크레이트의 `Cargo.toml`에 빠진 feature 선언은 시험에서 드러나지 않는다. PR CI `rust-checks` 작업의 배포 묶음별 `cargo check --lib --bins` 단계가 dev-dependency 없이 `cargo check --lib --bins`를 돌려 잡는다. 크레이트를 함께 고르면 feature가 합쳐지므로 배포 스크립트(`deploy/server-build`, `deploy/multiuser-build`, `deploy/collector-build`)의 `-p` 묶음마다 따로 돌린다. 배포 묶음을 바꾸면 `scripts/ci_rust_checks.py`(`.github/workflows/ci.yml`의 `rust-checks` 작업에서 실행)의 해당 목록도 함께 바꾼다.
 
+## CI가 Rust 시험을 건너뛰는 때
+
+PR과 머지 큐의 CI는 웹과 문서만 바뀌었으면 Rust 시험, clippy, 배포 묶음 검사를 건너뛴다. 모르는 경로가 하나라도 있으면 전부 돌린다. 머지 뒤 `main`의 CI는 언제나 전부 돌리고, 배포는 그 CI가 통과한 커밋만 한다. 판단은 [`scripts/ci_scope.py`](../scripts/ci_scope.py)가 한다.
+
+Rust 코드나 시험이 `web/`이나 `docs/`의 파일을 새로 읽으면 같은 파일의 `WEB_INPUTS_OF_RUST`에 더한다. 빠뜨리면 아래 검사가 실패한다. 경로를 문자열 하나로 적은 것만 찾으므로, 조각을 이어 만들지 않는다.
+
+```sh
+python3 -I scripts/test-ci-scope.py
+```
+
 ## 크레이트 층 검사
 
 실행 파일을 가진 워크스페이스 크레이트는 다른 워크스페이스 크레이트의 normal 의존 대상이 되지 않는다. dev·build 의존은 괜찮다. 실행 파일 크레이트를 라이브러리처럼 쓰면 그 크레이트를 쓰는 모든 실행 파일이 전체를 링크하고 빌드 범위가 커지기 때문이다.

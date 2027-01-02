@@ -3,6 +3,7 @@ from brief_facts import CLOSING_MINUTE, MARKETS, REGULAR_OPEN, closed_path, perc
 DAY_MINUTES = 1440
 TURN_SHARE = 0.34
 LEAST_TURN = 0.12
+LEAST_REVERSAL = 0.3
 
 
 def moment(opened, minute):
@@ -47,6 +48,12 @@ def turns(points):
     if way and best is not found[-1]:
         found.append(best)
     return found if found[-1][0] == points[-1][0] else [*found, points[-1]]
+
+
+def reversal(points):
+    close = points[-1][1]
+    minute, percent = max(points, key=lambda point: abs(point[1] - close))
+    return (minute, percent) if minute != points[0][0] and abs(percent - close) >= LEAST_REVERSAL else None
 
 
 def fall_word(value, lowest, turned):

@@ -24,8 +24,8 @@ EMPTY_BODY = 150
 SYMBOL_NEWS = 12
 SLOT_NAMES = {"06": "장전", "16": "정규장 마감", "20": "하루 마감"}
 HEADINGS = {
-    "summary": "요약", "story": "간밤의 이야기", "abroad": "이야기에 붙는 해외 언론", "moments": "그래프에 적는 시각", "korea": "이어진 국내 종목", "world": "해외 언론이 본 간밤", "beats": "장중 흐름",
-    "issues": "핵심 셋", "rest": "그 밖의 소식", "surges": "크게 오른 종목",
+    "summary": "요약", "story": "간밤의 이야기", "abroad": "이야기에 붙는 해외 언론", "korea": "이어진 국내 종목", "company": "국내 기업 소식", "beats": "장중 흐름",
+    "issues": "핵심 셋", "causes": "테마의 까닭", "rest": "그 밖의 소식", "surges": "크게 오른 종목",
 }
 
 
@@ -79,7 +79,7 @@ def read_articles(news, slot, date, model, moved):
 
 def explain_surges(source, model):
     prices = brief_facts.Prices(source)
-    codes = {code: prices.names[code] for code, _ in brief_facts.surged_stocks(prices, prices.days[-1])}
+    codes = {code: prices.names[code] for code, *_ in brief_facts.surged_stocks(prices, prices.days[-1])}
     told = " ".join(f"{item['title']} {item['body']}" for item in source["articles"])
     unsaid = {code: name for code, name in codes.items() if name not in told}
     if not unsaid:
@@ -102,6 +102,16 @@ def read_abroad(source, model, wanted):
     return picked, spent
 
 
+def told_at_close(date):
+    path = KEPT / date / "16" / "brief.json"
+    result = json.loads(path.read_text()) if path.exists() else {"held": True}
+    if result["held"]:
+        return [], set()
+    said = [item for field in ("issues", "company") for item in result["brief"].get(field, [])]
+    cited = {key for item in said for key in item["sources"] if key in result["articles"]}
+    return [f"{item['title']}: {item['text']}" for item in said], {key_of(item) for key in cited if "seq" in (item := result["articles"][key])}
+
+
 def night_before(date):
     return (datetime.strptime(date, "%Y-%m-%d") - timedelta(days=1)).date().isoformat()
 
@@ -121,8 +131,11 @@ def prepare(args):
         if source["closed"] and source["us"]["session"] != night_before(args.date):
             raise NothingToWrite(f"{args.date}은 우리 시장도 간밤의 미국장도 쉬었습니다")
     news = source.pop("news")
+    if args.slot != "16":
+        source["told"], used = told_at_close(args.date if args.slot == "20" else source["previous"])
+        news = [item for item in news if key_of(item) not in used]
     prices = brief_facts.Prices(source)
-    surged = [prices.names[code] for code, _ in brief_facts.surged_stocks(prices, prices.days[-1])] if args.slot == "16" else []
+    surged = [prices.names[code] for code, *_ in brief_facts.surged_stocks(prices, prices.days[-1])] if args.slot == "16" else []
     themes = [f"{theme['name']} {brief_facts.percent_text(theme['median'])}" for theme in brief_facts.moved_themes(prices, prices.days[-1])] if args.slot == "16" else []
     unusual = [brief_facts.unusual_text(entry) for entry in source["us"]["unusual"]] if args.slot == "06" else []
     wanted = {"크게 오른 종목": surged, "크게 움직인 테마": themes, "평소보다 크게 움직인 지표": unusual}

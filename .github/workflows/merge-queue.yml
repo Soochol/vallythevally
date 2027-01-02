@@ -19,6 +19,7 @@ jobs:
   plan:
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: write
       pull-requests: write
     outputs:
@@ -66,7 +67,7 @@ jobs:
 
   land:
     needs: [plan, ci-1, ci-2, ci-3]
-    if: always() && needs.plan.result == 'success' && needs.plan.outputs.first != ''
+    if: always() && needs.plan.result == 'success' && needs.plan.outputs.candidates != '[]'
     runs-on: ubuntu-latest
     permissions:
       contents: write

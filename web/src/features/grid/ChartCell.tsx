@@ -17,6 +17,7 @@ import { useCodeStage } from "../../stores/customIndicatorStage";
 import { cellDrawing, useDrawingSession } from "../../stores/drawingSession";
 import { useGroupDateStore } from "../../stores/groupDate";
 import { useJumpBadgeStore, useViewedPastDate } from "../../stores/jumpBadge";
+import { showJumpFailure } from "../../stores/jumpFailure";
 import { useMatchedDayStore } from "../../stores/matchedDay";
 import { chartNumber, chartWindows, useCell, useLayoutStore } from "../../stores/layout";
 import { useMarketSource } from "../../stores/kiwoomLink";
@@ -36,6 +37,7 @@ import { useShownSettings } from "../indicator-command/preview";
 import { useIndicatorGhost } from "../indicator-command/ghost";
 import { removeIndicatorWithUndo } from "../indicator-inspector/removalUndo";
 import { CompanyMark } from "../list/SymbolMark";
+import { JumpFailureDrop } from "../jump/JumpFailureDrop";
 import { useChartDateJump } from "../jump/useChartDateJump";
 import { InlineSymbolInput } from "../market-window/InlineSymbolInput";
 import { SimilarChartOverlay } from "../similar/SimilarChartOverlay";
@@ -155,7 +157,10 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
       socket: marketSocket,
       onJumpBadge: (next) => useJumpBadgeStore.getState().setJumpBadge(cellIdRef.current, next),
       onMatchedDay: (day) => useMatchedDayStore.getState().setMatchedDay(cellIdRef.current, day),
-      onNotice: (message) => useSelectionStore.getState().showToast(message),
+      onNotice: (message, tone) => {
+        useSelectionStore.getState().showToast(message);
+        if (tone === "failed") showJumpFailure(cellIdRef.current, message);
+      },
       onIndicatorCommand: (id, command, anchor, field) => {
         if (command !== "edit") return runIndicatorCommand(cellIdRef.current, id, command);
         openIndicatorBubble(cellIdRef.current, id, anchor, field ?? null);
@@ -353,6 +358,7 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
         reasonAnchor,
       )}
       {symbolAnchor && <ChartReplayFills ctl={ctl} cellId={cellId} symbol={cell.symbol} period={cell.period} />}
+      <JumpFailureDrop cellId={cellId} />
       <ChartCellOverlays
         venueAnchor={venueAnchor}
         venue={venue}

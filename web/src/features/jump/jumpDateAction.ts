@@ -1,7 +1,8 @@
 import type { KstDate } from "../../api/generated/KstDate";
-import { type JumpOutcome, periodKeepNotice } from "../../chart/barJump";
+import { jumpFailed, type JumpOutcome, periodKeepNotice } from "../../chart/barJump";
 import type { WindowId } from "../../layout/kinds";
 import { useJumpBadgeStore } from "../../stores/jumpBadge";
+import { clearJumpFailure, showJumpFailure } from "../../stores/jumpFailure";
 import { useSelectionStore } from "../../stores/selection";
 import { controllerFor } from "../grid/controllers";
 import { getWorkspaceSurface } from "../surface/workspaceSurface";
@@ -11,17 +12,21 @@ function notifyFallback(cellId: WindowId, outcome: JumpOutcome, date: KstDate): 
   const period = getWorkspaceSurface().chart(cellId)?.period;
   if (!period) return;
   const notice = periodKeepNotice(outcome, date, period);
-  if (notice) useSelectionStore.getState().showToast(notice);
+  if (!notice) return;
+  useSelectionStore.getState().showToast(notice);
+  if (jumpFailed(outcome)) showJumpFailure(cellId, notice);
 }
 
 export async function jumpCellToDate(cellId: WindowId, date: KstDate): Promise<void> {
   useJumpBadgeStore.getState().closeCalendar();
+  clearJumpFailure(cellId);
   const outcome = await controllerFor(cellId)?.jumpToDate(date);
   if (!outcome || outcome === "live") return;
   notifyFallback(cellId, outcome, date);
 }
 
 export async function stepCellJumpDate(cellId: WindowId, dir: -1 | 1): Promise<void> {
+  clearJumpFailure(cellId);
   const result = await controllerFor(cellId)?.stepJumpDate(dir);
   if (!result) return;
   if (result.outcome === "live") {

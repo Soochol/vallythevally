@@ -8,6 +8,8 @@ LABEL = "queue"
 SLOT_OUTPUTS = ("first", "second", "third")
 DEPTH = len(SLOT_OUTPUTS)
 CHECK = "ci-ok"
+TREE_ARTIFACT = "tested-tree-"
+CI_DEFINITION = ".github"
 BOT_NAME = "github-actions[bot]"
 BOT_EMAIL = "41898282+github-actions[bot]@users.noreply.github.com"
 QUERY = """
@@ -51,6 +53,7 @@ class Candidate:
     number: int
     head_sha: str
     tested_sha: str
+    already_tested: bool = False
 
 
 def ci_state(contexts):
@@ -101,14 +104,14 @@ def triage(entries):
 
 
 def slot_outputs(candidates):
-    tested = [candidate.tested_sha for candidate in candidates] + [""] * DEPTH
+    tested = ["" if candidate.already_tested else candidate.tested_sha for candidate in candidates] + [""] * DEPTH
     return dict(zip(SLOT_OUTPUTS, tested))
 
 
 def land_actions(candidates, results):
     actions = []
     for candidate, result in zip(candidates, results):
-        if result == "success":
+        if candidate.already_tested or result == "success":
             actions.append(("merge", candidate))
             continue
         if result == "failure":
@@ -142,6 +145,23 @@ def eject(number, reason):
     print(f"#{number} 뺌: {reason}")
 
 
+def proves_tested(artifacts, head_sha):
+    return any(
+        not artifact["expired"]
+        and artifact["workflow_run"]["head_sha"] == head_sha
+        and artifact["workflow_run"]["head_repository_id"] == artifact["workflow_run"]["repository_id"]
+        for artifact in artifacts
+    )
+
+
+def passed_in_pr(entry, base):
+    if run("git", "diff", "--name-only", base, "HEAD", "--", CI_DEFINITION).stdout.strip():
+        return False
+    tree = run("git", "rev-parse", "HEAD^{tree}").stdout.strip()
+    answer = gh("api", f"repos/{repo()}/actions/artifacts?name={TREE_ARTIFACT}{tree}&per_page=100", check=False)
+    return answer.returncode == 0 and proves_tested(json.loads(answer.stdout)["artifacts"], entry.head_sha)
+
+
 def build(ready):
     run("git", "config", "user.name", BOT_NAME)
     run("git", "config", "user.email", BOT_EMAIL)
@@ -161,6 +181,9 @@ def build(ready):
             eject(entry.number, "main과 합칠 때 충돌합니다.")
             continue
         tested = run("git", "rev-parse", "HEAD").stdout.strip()
+        if not candidates and passed_in_pr(entry, base):
+            print(f"#{entry.number} PR CI가 같은 파일로 통과해 다시 돌리지 않습니다")
+            return base, [Candidate(number=entry.number, head_sha=entry.head_sha, tested_sha=tested, already_tested=True)]
         run("git", "push", "--quiet", "--force", "origin", f"HEAD:refs/heads/mq/{len(candidates) + 1}")
         candidates.append(Candidate(number=entry.number, head_sha=entry.head_sha, tested_sha=tested))
         print(f"#{entry.number} 검증 사본 mq/{len(candidates)} = {tested}")
