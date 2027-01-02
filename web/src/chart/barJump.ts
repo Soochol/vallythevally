@@ -109,6 +109,8 @@ export function lastBarBefore(bars: readonly Bar[], interval: BarInterval, perio
 
 export type JumpOutcome = "moved" | "previous" | "empty" | "failed" | "cancelled";
 
+export const jumpFailed = (outcome: JumpOutcome): boolean => outcome === "empty" || outcome === "failed";
+
 export interface JumpResult {
   period: Period;
   outcome: JumpOutcome;

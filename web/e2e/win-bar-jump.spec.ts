@@ -339,6 +339,14 @@ test("빈 첫 페이지면 모드에 들지 않고 키움이 주지 않는다는
   await scrollTo(page, 1, 8);
   await (await openJumpMenu(page, scenario, 8)).getByRole("menuitem", { name: /^분봉차트에서 보기 · / }).click();
   await expect(toasts(page)).toContainText(`${date} 분봉을 받을 수 없습니다`);
+  const failure = cell(page, 1).getByTestId("jump-failure");
+  await expect(failure).toHaveText(`${date} 분봉을 받을 수 없습니다 · 분봉은 대개 최근 1년까지입니다`);
+  await expect(failure).toBeInViewport({ ratio: 1 });
+  await expect(cell(page, 2).getByTestId("jump-failure")).toHaveCount(0);
+  await expect(failure.locator(".jump-failure-dot")).toBeVisible();
+  await page.setViewportSize({ width: 820, height: 620 });
+  await expect(failure.locator(".jump-failure-dot")).toBeHidden();
+  await expect(failure).toBeInViewport({ ratio: 1 });
   await expect(badge(page, 2)).toBeHidden();
   await expect(chartOf(cell(page, 2))).toHaveAttribute("data-last-bar-t", String(last));
   await expect.poll(() => scenario.live.subscriptions().some((s) => s.symbol === SYMBOL && s.period === "5m")).toBe(true);
@@ -359,6 +367,7 @@ test("분봉 차트의 달력에서 1년보다 이른 날짜를 고르면 1년�
   for (let month = 0; month < 13; month++) await cal.getByRole("button", { name: "이전 달", exact: true }).click();
   await cal.locator('[data-date="2025-10-10"]').click();
   await expect(toasts(page)).toContainText("2025-10-10 분봉을 받을 수 없습니다 · 분봉은 대개 최근 1년까지입니다");
+  await expect(cell(page, 1).getByTestId("jump-failure")).toBeInViewport({ ratio: 1 });
   await expect(toasts(page)).not.toContainText("분봉을 받지 못했습니다");
   await expect(badge(page, 1)).toBeHidden();
   await expect(chart).toHaveAttribute("data-bar-count", count);

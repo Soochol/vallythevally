@@ -12,6 +12,7 @@ import { windowId } from "../../layout/kinds";
 import { PERIOD_LABEL } from "../../lib/symbol";
 import { shownVenue, venueLabel } from "../../lib/venue";
 import { useJumpBadgeStore } from "../../stores/jumpBadge";
+import { showJumpFailure } from "../../stores/jumpFailure";
 import { useMarketSource } from "../../stores/kiwoomLink";
 import { marketSocket } from "../../stores/realtime";
 import { useSelectionStore } from "../../stores/selection";
@@ -21,6 +22,7 @@ import { attachController } from "../grid/controllers";
 import type { ChartSource } from "../../api/savedSource";
 import type { HoverBar } from "../../chart/chartTypes";
 import { useChartCellRuntime } from "../grid/useChartCellRuntime";
+import { JumpFailureDrop } from "../jump/JumpFailureDrop";
 import { marketFeatureOn } from "../status/marketFeed";
 import { usePhoneStockStore } from "./store";
 
@@ -183,7 +185,10 @@ export function PhoneStockChart({
       onStatus: (next) => onStatusRef.current(next),
       socket: gated.socket,
       onJumpBadge: (next) => useJumpBadgeStore.getState().setJumpBadge(PHONE_STOCK_CELL_ID, next),
-      onNotice: (message) => useSelectionStore.getState().showToast(message),
+      onNotice: (message, tone) => {
+        useSelectionStore.getState().showToast(message);
+        if (tone === "failed") showJumpFailure(PHONE_STOCK_CELL_ID, message);
+      },
       onIndicatorCommand: (id, command) => {
         const store = usePhoneStockStore.getState();
         if (command === "toggle") store.toggleIndicatorVisible(id);
@@ -311,6 +316,7 @@ export function PhoneStockChart({
       className="phone-stock-chart-cell"
     >
       <div ref={chartEl} className="phone-stock-chart-canvas" />
+      <JumpFailureDrop cellId={PHONE_STOCK_CELL_ID} />
       <ChartCellOverlays
         venueAnchor={venueAnchor}
         venue={venue}

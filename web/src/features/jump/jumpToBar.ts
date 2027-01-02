@@ -1,5 +1,6 @@
-import { type JumpAnchor, type JumpChart, type JumpResult, jumpNotice, jumpTargets } from "../../chart/barJump";
+import { type JumpAnchor, type JumpChart, jumpFailed, type JumpResult, jumpNotice, jumpTargets } from "../../chart/barJump";
 import type { WindowId } from "../../layout/kinds";
+import { clearJumpFailure, showJumpFailure } from "../../stores/jumpFailure";
 import { chartWindows, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { controllerFor } from "../grid/controllers";
@@ -13,11 +14,19 @@ export async function jumpToBar(sourceId: WindowId): Promise<void> {
 
 export async function jumpToAnchor(sourceId: WindowId, anchor: JumpAnchor): Promise<void> {
   const toast = useSelectionStore.getState().showToast;
+  clearJumpFailure(sourceId);
   const charts = chartWindows(useLayoutStore.getState().layout);
   const targets = jumpTargets(charts, sourceId, anchor.period);
-  if (targets.length === 0) return toast(NO_JUMP_TARGET);
-  const text = jumpNotice(await moveCharts(charts, targets, anchor), anchor.date);
+  if (targets.length === 0) {
+    toast(NO_JUMP_TARGET);
+    showJumpFailure(sourceId, NO_JUMP_TARGET);
+    return;
+  }
+  const results = await moveCharts(charts, targets, anchor);
+  const text = jumpNotice(results, anchor.date);
   if (text) toast(text);
+  const failure = jumpNotice(results.filter((result) => jumpFailed(result.outcome)), anchor.date);
+  if (failure) showJumpFailure(sourceId, failure);
 }
 
 function moveCharts(charts: readonly JumpChart[], targets: readonly WindowId[], anchor: JumpAnchor): Promise<JumpResult[]> {
